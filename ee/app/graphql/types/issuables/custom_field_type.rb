@@ -9,6 +9,7 @@ module Types
       connection_type_class Types::CountableConnectionType
 
       authorize :read_custom_field
+      authorize_granular_token skip_reason: :parent_authorizes
 
       def self.authorization_scopes
         super + [:ai_workflows]

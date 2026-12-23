@@ -103,7 +103,20 @@ export const getPreferredLocales = () => {
   // The GitLab language may or may not contain a country code,
   // so we create the short version as well, e.g. de-AT => de
   const lang = gitlabLanguage.substring(0, 2);
-  const locales = navigator.languages.filter((l) => l.startsWith(lang));
+  // navigator.languages should contain BCP 47 tags, but some environments leak
+  // HTTP quality values ("en;q=0.9") or raw POSIX locales ("en_US.UTF-8@posix").
+  // Salvage the language[-territory] part and drop anything still invalid.
+  const validLanguages = navigator.languages
+    .map((l) => {
+      const tag = l.split(/[;@.,]/)[0].trim();
+      try {
+        return Intl.getCanonicalLocales(tag.replace(/_/g, '-'))[0];
+      } catch {
+        return undefined;
+      }
+    })
+    .filter(Boolean);
+  const locales = validLanguages.filter((l) => l.startsWith(lang));
   if (!locales.includes(gitlabLanguage)) {
     locales.push(gitlabLanguage);
   }

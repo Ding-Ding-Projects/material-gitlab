@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe GitlabSubscriptions::HandRaiseLeadsController, feature_category: :acquisition do
-  describe 'POST /-/gitlab_subscriptions/hand_raise_leads' do
+  describe 'POST /-/gitlab_subscriptions/hand_raise_leads', :saas_gitlab_com_subscriptions do
     let_it_be(:user) { create(:user, :with_namespace) }
     let_it_be(:namespace) { create(:group, developers: user) }
     let_it_be(:namespace_id) { namespace.id.to_s }
@@ -30,8 +30,6 @@ RSpec.describe GitlabSubscriptions::HandRaiseLeadsController, feature_category: 
     end
 
     before do
-      stub_saas_features(gitlab_com_subscriptions: true)
-
       allow_next_instance_of(GitlabSubscriptions::CreateHandRaiseLeadService) do |service|
         allow(service).to receive(:execute).and_return(hand_raise_lead_result)
       end
@@ -54,7 +52,7 @@ RSpec.describe GitlabSubscriptions::HandRaiseLeadsController, feature_category: 
             existing_plan: namespace.actual_plan_name,
             glm_source: 'gitlab.com'
           }
-        expect_next_instance_of(GitlabSubscriptions::CreateHandRaiseLeadService) do |service|
+        expect_next_instance_of(GitlabSubscriptions::CreateHandRaiseLeadService, user: user) do |service|
           expected_params = ActionController::Parameters.new(post_params)
                                                         .permit!
                                                         .merge(hand_raise_lead_extra_params)
@@ -83,6 +81,12 @@ RSpec.describe GitlabSubscriptions::HandRaiseLeadsController, feature_category: 
 
         it { is_expected.to have_gitlab_http_status(:forbidden) }
       end
+
+      context 'when rate limited' do
+        let(:hand_raise_lead_result) { ServiceResponse.error(message: '_fail_', reason: :rate_limited) }
+
+        it { is_expected.to have_gitlab_http_status(:too_many_requests) }
+      end
     end
 
     context 'when not authenticated' do
@@ -90,7 +94,7 @@ RSpec.describe GitlabSubscriptions::HandRaiseLeadsController, feature_category: 
     end
   end
 
-  describe 'POST /-/gitlab_subscriptions/hand_raise_leads/track_cart_abandonment' do
+  describe 'POST /-/gitlab_subscriptions/hand_raise_leads/track_cart_abandonment', :saas_gitlab_com_subscriptions do
     let_it_be(:user) { create(:user, :with_namespace, onboarding_status_email_opt_in: true) }
     let_it_be(:namespace) { create(:group) }
 
@@ -106,8 +110,6 @@ RSpec.describe GitlabSubscriptions::HandRaiseLeadsController, feature_category: 
     end
 
     before do
-      stub_saas_features(gitlab_com_subscriptions: true)
-
       allow_next_instance_of(GitlabSubscriptions::TrackCartAbandonmentService) do |service|
         allow(service).to receive(:execute).and_return(service_result)
       end

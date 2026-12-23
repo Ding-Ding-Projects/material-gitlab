@@ -3,7 +3,7 @@ import { GlButton } from '@gitlab/ui';
 
 import Api from '~/api';
 import { createAlert } from '~/alert';
-import IssuableList from '~/vue_shared/issuable/list/components/issuable_list_root.vue';
+import IssuableList from '~/issuable/list/components/issuable_list_root.vue';
 import axios from '~/lib/utils/axios_utils';
 import { updateHistory, setUrlParams, queryToObject } from '~/lib/utils/url_utility';
 
@@ -18,7 +18,7 @@ import {
 } from '~/vue_shared/components/filtered_search_bar/constants';
 import UserToken from '~/vue_shared/components/filtered_search_bar/tokens/user_token.vue';
 import LabelToken from '~/vue_shared/components/filtered_search_bar/tokens/label_token.vue';
-import { DEFAULT_PAGE_SIZE } from '~/vue_shared/issuable/list/constants';
+import { DEFAULT_PAGE_SIZE } from '~/issuable/list/constants';
 import workItemTypesConfigurationQuery from '~/work_items/graphql/work_item_types_configuration.query.graphql';
 
 import { testCaseTabs, availableSortOptions } from '../constants';

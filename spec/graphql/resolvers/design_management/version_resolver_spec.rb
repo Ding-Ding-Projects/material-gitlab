@@ -19,7 +19,7 @@ RSpec.describe Resolvers::DesignManagement::VersionResolver, feature_category: :
     project.add_developer(developer)
   end
 
-  context 'the current user is not authorized' do
+  context 'when the current user is not authorized' do
     let(:current_user) { create(:user) }
 
     it 'generates an error on resolution' do
@@ -29,10 +29,10 @@ RSpec.describe Resolvers::DesignManagement::VersionResolver, feature_category: :
     end
   end
 
-  context 'the current user is authorized' do
+  context 'when the current user is authorized' do
     let(:current_user) { developer }
 
-    context 'the id parameter is provided' do
+    context 'when the id parameter is provided' do
       it 'returns the specified version' do
         expect(resolve_version).to eq(version)
       end

@@ -94,5 +94,12 @@ describe('GroupMembersTable', () => {
 
       expect(rows.at(0).text()).toContain(MOCK_CONTRIBUTIONS[2].user.name);
     });
+
+    it('passes the new sort column and direction back to the table', async () => {
+      findTable().vm.$emit('sort-changed', { sortBy: 'repoPushed', sortDesc: true });
+      await nextTick();
+
+      expect(findTable().props()).toMatchObject({ sortBy: 'repoPushed', sortDesc: true });
+    });
   });
 });

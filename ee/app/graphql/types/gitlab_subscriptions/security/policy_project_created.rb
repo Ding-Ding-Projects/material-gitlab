@@ -8,6 +8,10 @@ module Types
         graphql_name 'PolicyProjectCreated'
         description 'Response of security policy creation.'
 
+        # Returned only by Subscription.securityPolicyProjectCreated, which requires read_security_policy
+        # on the project or group. The project authorizes itself.
+        authorize_granular_token parent_authorizes: :read_security_policy
+
         field :project, Types::ProjectType,
           null: true,
           description: 'Security Policy Project that was created.'

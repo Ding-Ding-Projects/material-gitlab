@@ -9,7 +9,7 @@ module Types
       For example: 12.3334
     DESC
 
-    def self.coerce_input(value, ctx)
+    def self.coerce_input(value, _ctx)
       case value
       when Float
         value
@@ -22,7 +22,7 @@ module Types
       end
     end
 
-    def self.coerce_result(value, ctx)
+    def self.coerce_result(value, _ctx)
       value.to_f
     end
   end

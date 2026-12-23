@@ -16,10 +16,9 @@ module Ci
     def perform(pipeline_id)
       pipeline = Ci::Pipeline.find_by_id(pipeline_id)
       return unless pipeline
-      return if pipeline.project.approval_merge_request_rules.empty?
+      return unless ApprovalMergeRequestRule.for_project(pipeline.project_id).exists?
 
-      # rubocop: disable CodeReuse/ActiveRecord -- To avoid N+1 queries
-      merge_requests_as_base_pipeline = pipeline.merge_requests_as_base_pipeline.where.not(head_pipeline_id: nil)
+      merge_requests_as_base_pipeline = pipeline.merge_requests_as_base_pipeline
 
       merge_requests_as_base_pipeline.each_batch(of: EACH_BATCH_COUNT) do |batch, index|
         # Limit the number of merge requests we end up updating so this
@@ -27,10 +26,9 @@ module Ci
         # This limits the amount to 2000 open MRs with a matching SHA in a project.
         break if index > MAX_BATCHES_COUNT
 
-        head_pipelines = ::Ci::Pipeline.id_in(batch.pluck(:head_pipeline_id)).complete
+        head_pipelines = ::Ci::Pipeline.id_in(batch.pluck(:head_pipeline_id)).complete # rubocop: disable CodeReuse/ActiveRecord -- To avoid N+1 queries
         head_pipelines.each { |pipeline| ::Ci::SyncReportsToApprovalRulesService.new(pipeline).execute }
       end
-      # rubocop: enable CodeReuse/ActiveRecord
     end
   end
 end

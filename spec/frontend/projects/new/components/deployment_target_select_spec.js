@@ -51,7 +51,7 @@ describe('Deployment target select', () => {
   });
 
   it('renders the correct label', () => {
-    expect(findFormGroup().attributes('label')).toBe('Project deployment target (optional)');
+    expect(findFormGroup().props('label')).toBe('Project deployment target (optional)');
   });
 
   it('renders a select with the disabled default option', () => {
@@ -64,44 +64,50 @@ describe('Deployment target select', () => {
     ${null}                                  | ${true}       | ${false}
     ${DEPLOYMENT_TARGET_SELECTIONS[0].value} | ${false}      | ${false}
     ${DEPLOYMENT_TARGET_SELECTIONS[0].value} | ${true}       | ${true}
-  `('Snowplow tracking event', ({ selectedTarget, formSubmitted, eventSent }) => {
-    beforeEach(() => {
-      findSelect().vm.$emit('input', selectedTarget);
+  `(
+    'Snowplow tracking event when selectedTarget is $selectedTarget and formSubmitted is $formSubmitted',
+    ({ selectedTarget, formSubmitted, eventSent }) => {
+      beforeEach(() => {
+        findSelect().vm.$emit('input', selectedTarget);
 
-      if (formSubmitted) {
-        const form = document.getElementById(NEW_PROJECT_FORM);
-        form.dispatchEvent(new Event('submit'));
-      }
-    });
+        if (formSubmitted) {
+          const form = document.getElementById(NEW_PROJECT_FORM);
+          form.dispatchEvent(new Event('submit'));
+        }
+      });
 
-    if (eventSent) {
-      it(`is sent, when the the selectedTarget is ${selectedTarget} and the formSubmitted is ${formSubmitted} `, () => {
-        expect(trackingSpy).toHaveBeenCalledWith(undefined, DEPLOYMENT_TARGET_EVENT, {
-          label: DEPLOYMENT_TARGET_LABEL,
-          property: selectedTarget,
+      if (eventSent) {
+        it('is sent', () => {
+          expect(trackingSpy).toHaveBeenCalledWith(undefined, DEPLOYMENT_TARGET_EVENT, {
+            label: DEPLOYMENT_TARGET_LABEL,
+            property: selectedTarget,
+          });
         });
-      });
-    } else {
-      it(`is not sent, when the the selectedTarget is ${selectedTarget} and the formSubmitted is ${formSubmitted} `, () => {
-        expect(trackingSpy).toHaveBeenCalledTimes(0);
-      });
-    }
-  });
+      } else {
+        it('is not sent', () => {
+          expect(trackingSpy).toHaveBeenCalledTimes(0);
+        });
+      }
+    },
+  );
 
   describe.each`
     selectedTarget                           | isTextShown
     ${null}                                  | ${false}
     ${DEPLOYMENT_TARGET_SELECTIONS[0].value} | ${true}
     ${DEPLOYMENT_TARGET_SELECTIONS[1].value} | ${false}
-  `('K8s education text', ({ selectedTarget, isTextShown }) => {
-    beforeEach(() => {
-      findSelect().vm.$emit('input', selectedTarget);
-    });
+  `(
+    'K8s education text when selected option is $selectedTarget',
+    ({ selectedTarget, isTextShown }) => {
+      beforeEach(() => {
+        findSelect().vm.$emit('input', selectedTarget);
+      });
 
-    it(`is ${!isTextShown ? 'not ' : ''}shown when selected option is ${selectedTarget}`, () => {
-      expect(findText().exists()).toBe(isTextShown);
-    });
-  });
+      it(`is ${!isTextShown ? 'not ' : ''}shown`, () => {
+        expect(findText().exists()).toBe(isTextShown);
+      });
+    },
+  );
 
   describe('when user clicks on the docs link', () => {
     beforeEach(async () => {

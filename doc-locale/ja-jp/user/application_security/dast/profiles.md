@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Dynamic Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: DASTプロファイル
 ---
 
@@ -99,7 +99,7 @@ dast:
 
 サイトの検証パイプラインをアクティブ化するには、`dast-validation-runner`というタグを持つRunnerを定義するか、タグなしのジョブを実行できるRunnerを定義する必要があります。
 
-前提要件: 
+前提条件: 
 
 - DASTスキャンでプロファイルを使用している場合は、スキャンに関連付けられているブランチにプッシュできる必要があります。
 
@@ -116,7 +116,7 @@ dast:
 
 ### サイトプロファイルの削除 {#delete-a-site-profile}
 
-前提要件: 
+前提条件: 
 
 - DASTスキャンでプロファイルを使用している場合は、スキャンに関連付けられているブランチにプッシュできる必要があります。
 
@@ -139,7 +139,7 @@ dast:
 
 アクティブなスキャンを実行するには、サイトの検証が必要です。
 
-前提要件: 
+前提条件: 
 
 - 検証ジョブを実行するには、Runnerがプロジェクトで使用可能である必要があります。
 

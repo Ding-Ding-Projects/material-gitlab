@@ -5,13 +5,18 @@ module API
     feature_category :groups_and_projects
 
     params do
-      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       desc 'Download a project avatar' do
         detail 'Downloads a project avatar. You can access this endpoint without authentication if the project is ' \
           'publicly accessible. This feature was introduced in GitLab 16.9.'
+        failure [
+          { code: 403, message: 'Forbidden' },
+          { code: 404, message: 'Not found' }
+        ]
         tags %w[avatars]
+        produces %w[application/octet-stream]
         success code: 200
       end
 

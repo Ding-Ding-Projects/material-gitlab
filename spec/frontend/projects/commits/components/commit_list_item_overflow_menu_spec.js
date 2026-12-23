@@ -101,5 +101,17 @@ describe('CommitListItemOverflowMenu', () => {
         href: `${mockProjectRootPath}/-/tree/${mockCommit.sha}`,
       });
     });
+
+    describe('when a file path is set', () => {
+      beforeEach(() => {
+        createComponent({ currentPath: 'app/models/user.rb' });
+      });
+
+      it('links to the blob at the commit SHA', () => {
+        expect(findBrowseFilesItem().props('item').href).toBe(
+          `${mockProjectRootPath}/-/blob/${mockCommit.sha}/app/models/user.rb`,
+        );
+      });
+    });
   });
 });

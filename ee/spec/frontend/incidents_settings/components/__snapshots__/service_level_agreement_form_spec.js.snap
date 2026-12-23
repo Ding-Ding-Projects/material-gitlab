@@ -2,7 +2,7 @@
 
 exports[`Alert integration settings form should match the default snapshot 1`] = `
 <gl-tab-stub
-  active=""
+  active="true"
   title="Incident settings"
   titlelinkclass=""
 >
@@ -24,10 +24,10 @@ exports[`Alert integration settings form should match the default snapshot 1`] =
       </span>
     </gl-form-checkbox-stub>
     <gl-form-group-stub
-      invalid-feedback=""
+      invalidfeedback=""
       label="Time limit"
-      label-for="sla-duration"
       labeldescription=""
+      labelfor="sla-duration"
       optionaltext="(optional)"
       state="true"
     >
@@ -44,13 +44,21 @@ exports[`Alert integration settings form should match the default snapshot 1`] =
         />
         <gl-form-select-stub
           class="gl-border-gray-400 gl-leading-normal gl-ml-3 gl-w-auto"
+          disabledfield="disabled"
+          htmlfield="html"
+          labelfield="label"
           options="[object Object],[object Object]"
+          optionsfield="options"
           selectclass=""
+          selectsize="0"
+          textfield="text"
           value="minutes"
+          valuefield="value"
         />
       </div>
     </gl-form-group-stub>
     <gl-button-stub
+      accessibledisabled="true"
       buttontextclasses=""
       category="primary"
       icon=""

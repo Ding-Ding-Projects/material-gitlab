@@ -15,10 +15,7 @@ export default {
   },
   computed: {
     commitPath() {
-      // Search for all occurences of "$COMMIT_SHA" within the given template, eg.: "/base/project/path/-/commit/$COMMIT_SHA"
-      // NOTE: This should be swapped to using `String.prototype.replaceAll` and a raw string, once browser supported is wider (https://caniuse.com/?search=replaceAll)
-      const allCommitShaPlaceHolders = /\$COMMIT_SHA/g;
-      return this.commitPathTemplate.replace(allCommitShaPlaceHolders, this.value);
+      return this.commitPathTemplate.replaceAll('$COMMIT_SHA', this.value);
     },
   },
 };

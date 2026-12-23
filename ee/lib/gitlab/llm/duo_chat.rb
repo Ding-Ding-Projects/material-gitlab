@@ -6,29 +6,26 @@ module Gitlab
       include Gitlab::Utils::StrongMemoize
 
       SCOPELESS_CONTROLLERS = %w[search].freeze
+      CREDITS_UNAVAILABLE_REASONS = %i[usage_billing_forbidden namespace_missing].freeze
 
       def self.duo_scope_hash(user, project, group, controller_name)
         if SCOPELESS_CONTROLLERS.include?(controller_name)
-          { namespace: user.default_duo_namespace, default_namespace_applied: true }
+          { namespace: ::Ai::UserAuthorizer.for(user).default_duo_namespace, default_namespace_applied: true }
         elsif project&.persisted?
           { project: project, default_namespace_applied: false }
         elsif group&.persisted?
           { namespace: group, default_namespace_applied: false }
         else # rubocop:disable Lint/DuplicateBranch -- readability
-          { namespace: user.default_duo_namespace, default_namespace_applied: true }
+          { namespace: ::Ai::UserAuthorizer.for(user).default_duo_namespace, default_namespace_applied: true }
         end
       end
 
-      def initialize(user:, container: nil, project: nil, group: nil)
+      def initialize(user:, container: nil)
         @user = user
 
         container = nil unless container&.persisted?
-        project = nil unless project&.persisted?
-        group = nil unless group&.persisted?
 
-        @container = container || project || group
-        @project = project
-        @group = group
+        @container = container
       end
 
       def enabled_for_container?
@@ -42,13 +39,13 @@ module Gitlab
       end
 
       def agentic_mode_available?
-        user.can?(:access_duo_agentic_chat, container)
+        Ability.allowed?(user, :access_duo_agentic_chat, container)
       end
 
       def classic_chat_available?
         return false unless user
 
-        user.can?(:access_duo_classic_chat, container)
+        Ability.allowed?(user, :access_duo_classic_chat, container)
       end
 
       def show_duo_entry_point?
@@ -67,6 +64,13 @@ module Gitlab
         usage_quota_result.reason == :usage_billing_forbidden
       end
 
+      def credits_unavailable_reason
+        return unless user
+
+        reason = usage_quota_result.reason
+        reason if CREDITS_UNAVAILABLE_REASONS.include?(reason)
+      end
+
       def chat_disabled_reason
         return unless container
 
@@ -81,11 +85,11 @@ module Gitlab
         # However, this is required only for SaaS. For Self-Managed instances we can skip this check.
         return true unless ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
 
-        !!user.governing_namespace(container)
+        !!::Ai::UserAuthorizer.for(user).governing_namespace(container)
       end
 
       def user_model_selection_enabled?
-        namespace_to_use = user.governing_namespace(container&.root_ancestor)
+        namespace_to_use = ::Ai::UserAuthorizer.for(user).governing_namespace(container&.root_ancestor)
 
         return false unless namespace_to_use
 
@@ -101,11 +105,11 @@ module Gitlab
 
       private
 
-      attr_reader :user, :container, :project, :group
+      attr_reader :user, :container
 
       def usage_quota_result
         ::Ai::UsageQuotaService
-          .new(user: user, namespace: group || project&.group)
+          .new(user: user, namespace: container.is_a?(Project) ? container.group : container)
           .execute
       end
       strong_memoize_attr :usage_quota_result

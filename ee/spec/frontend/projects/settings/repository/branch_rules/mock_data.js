@@ -256,6 +256,7 @@ export const createBranchRuleMockResponse = {
 };
 
 export const branchRulePropsMock = {
+  ruleId: 'gid://gitlab/Projects/BranchRule/1',
   name: 'main',
   isDefault: true,
   matchingBranchesCount: 1,

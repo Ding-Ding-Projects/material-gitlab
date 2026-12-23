@@ -484,9 +484,9 @@ export class AwardsHandler {
           callback();
         }
       })
-      .catch(() =>
+      .catch((error) =>
         createAlert({
-          message: __('Something went wrong on our end.'),
+          message: error.response?.data?.message || __('Something went wrong on our end.'),
         }),
       );
   }

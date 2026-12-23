@@ -11,6 +11,40 @@ RSpec.describe Packages::Cleanup::ExecutePolicyWorker, feature_category: :packag
     expect(described_class.get_deduplicate_strategy).to eq(:none)
   end
 
+  describe '#perform' do
+    let_it_be(:failed_policy) do
+      create(:packages_cleanup_policy, :runnable).tap { |policy| policy.update_column(:next_run_at, 2.days.ago) }
+    end
+
+    let_it_be(:remaining_policy) { create(:packages_cleanup_policy, :runnable) }
+
+    let(:job_tracker) { instance_double(LimitedCapacity::JobTracker, register: true, remove: nil, count: 0) }
+
+    before_all do
+      create(:generic_package, project: failed_policy.project)
+      create(:generic_package, project: remaining_policy.project)
+    end
+
+    it 'tracks a policy timeout and re-enqueues the worker for the remaining policy' do
+      worker.jid = 'package-cleanup-policy-timeout'
+      stub_application_setting(package_registry_cleanup_policies_worker_capacity: 1)
+      allow(worker).to receive(:job_tracker).and_return(job_tracker)
+      allow(worker).to receive(:set_metric)
+      allow(worker).to receive(:log_extra_metadata_on_done)
+      error = ActiveRecord::QueryCanceled.new('statement timeout')
+
+      expect_next_instance_of(::Packages::Cleanup::ExecutePolicyService, failed_policy) do |service|
+        expect(service).to receive(:execute).and_raise(error)
+      end
+
+      expect(Gitlab::ErrorTracking).to receive(:track_exception).with(error, project_id: failed_policy.project_id)
+      expect(worker).to receive(:log_extra_metadata_on_done).with(:execution_error, 'ActiveRecord::QueryCanceled')
+      expect(described_class).to receive(:perform_async)
+
+      worker.perform
+    end
+  end
+
   describe '#perform_work' do
     subject(:perform_work) { worker.perform_work }
 
@@ -53,6 +87,7 @@ RSpec.describe Packages::Cleanup::ExecutePolicyWorker, feature_category: :packag
           expect_log_extra_metadata(:execution_timeout, false)
           expect_log_extra_metadata(:marked_package_files_total_count, 1)
           expect_log_extra_metadata(:unique_package_id_and_file_name_total_count, 1)
+          expect_log_extra_metadata(:marked_packages_total_count, 0)
 
           expect { perform_work }
             .to change { package.package_files.installable.count }.by(-1)
@@ -76,6 +111,7 @@ RSpec.describe Packages::Cleanup::ExecutePolicyWorker, feature_category: :packag
             expect_log_extra_metadata(:execution_timeout, true)
             expect_log_extra_metadata(:marked_package_files_total_count, 1)
             expect_log_extra_metadata(:unique_package_id_and_file_name_total_count, 1)
+            expect_log_extra_metadata(:marked_packages_total_count, 0)
 
             expect { perform_work }
               .to change { policy.reload.next_run_at.future? }.from(false).to(true)
@@ -98,6 +134,7 @@ RSpec.describe Packages::Cleanup::ExecutePolicyWorker, feature_category: :packag
           expect_log_extra_metadata(:execution_timeout, false)
           expect_log_extra_metadata(:marked_package_files_total_count, 0)
           expect_log_extra_metadata(:unique_package_id_and_file_name_total_count, 0)
+          expect_log_extra_metadata(:marked_packages_total_count, 0)
 
           expect { perform_work }
             .to change { policy2.reload.next_run_at.future? }.from(false).to(true)
@@ -111,6 +148,26 @@ RSpec.describe Packages::Cleanup::ExecutePolicyWorker, feature_category: :packag
       let_it_be(:package) { create(:generic_package, project: policy.project) }
 
       it_behaves_like 'not executing any policy'
+    end
+
+    context 'with runnable policy that only deletes generic packages not downloaded' do
+      let_it_be(:policy) do
+        create(:packages_cleanup_policy, :runnable, keep_n_duplicated_package_files: 'all',
+          delete_generic_packages_not_downloaded_in_days: 30)
+      end
+
+      let_it_be(:package) { create(:generic_package, project: policy.project, created_at: 40.days.ago) }
+      let_it_be(:package_file) { create(:package_file, package: package, created_at: 40.days.ago) }
+
+      it 'executes the policy' do
+        expect_log_extra_metadata(:project_id, policy.project_id)
+        expect_log_extra_metadata(:execution_timeout, false)
+        expect_log_extra_metadata(:marked_package_files_total_count, 1)
+        expect_log_extra_metadata(:unique_package_id_and_file_name_total_count, 0)
+        expect_log_extra_metadata(:marked_packages_total_count, 1)
+
+        expect { perform_work }.to change { package.reload.status }.from('default').to('pending_destruction')
+      end
     end
 
     def expect_log_extra_metadata(key, value)

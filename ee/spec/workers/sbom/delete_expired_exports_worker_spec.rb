@@ -8,6 +8,7 @@ RSpec.describe Sbom::DeleteExpiredExportsWorker, feature_category: :dependency_m
     let!(:expired_recently) { create(:dependency_list_export, :with_file, expires_at: 1.hour.ago) }
     let!(:expiring_soon) { create(:dependency_list_export, expires_at: 1.hour.from_now) }
     let!(:not_set) { create(:dependency_list_export, expires_at: nil) }
+    let!(:expired_part) { create(:dependency_list_export_part, :exported, dependency_list_export: expired_recently) }
 
     subject(:perform) { described_class.new.perform }
 
@@ -20,6 +21,14 @@ RSpec.describe Sbom::DeleteExpiredExportsWorker, feature_category: :dependency_m
         .and change { exists?(expired_recently) }.from(true).to(false)
         .and not_change { exists?(expiring_soon) }
         .and not_change { exists?(not_set) }
+    end
+
+    it 'deletes the export parts and their uploads', :sidekiq_inline do
+      part_uploads = Upload.for_model_type_and_id(Dependencies::DependencyListExport::Part, expired_part.id)
+
+      expect { perform }
+        .to change { Dependencies::DependencyListExport::Part.exists?(expired_part.id) }.from(true).to(false)
+        .and change { part_uploads.count }.from(1).to(0)
     end
 
     it 'deletes the file from the file storage', :sidekiq_inline do

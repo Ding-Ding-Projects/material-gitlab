@@ -23,9 +23,10 @@ RSpec.describe CommitSignatures::GpgSignature, feature_category: :source_code_ma
 
   it_behaves_like 'having unique enum values'
   it_behaves_like 'commit signature' do
-    let(:signature_attributes) { { commit_sha: commit_sha } }
+    let(:signature_attributes) { { commit_sha: commit_sha, project: signature.project } }
   end
 
+  it_behaves_like 'project-scoped commit signature'
   it_behaves_like 'signature with type checking', :gpg
 
   describe 'associations' do

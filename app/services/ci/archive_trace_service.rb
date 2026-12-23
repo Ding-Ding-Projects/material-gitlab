@@ -9,30 +9,72 @@ module Ci
     LOOP_TIMEOUT = 55.minutes
     LOOP_LIMIT = 2000
     BATCH_SIZE = 100
+    CURSOR_KEY = 'ci:archive_trace_service:batch_execute:cursor'
+    # Past the trace chunks' Redis TTL, builds the cursor skipped have lost their logs anyway.
+    CURSOR_TTL = Ci::BuildTraceChunks::RedisBase::CHUNK_REDIS_TTL
 
-    # rubocop: disable CodeReuse/ActiveRecord
     def batch_execute(worker_name:)
-      start_time = Time.current
-      in_lock(EXCLUSIVE_LOCK_KEY, ttl: LOCK_TIMEOUT, retries: 1) do
-        Ci::Build.with_stale_live_trace.find_each(batch_size: BATCH_SIZE).with_index do |build, index|
-          break if Time.current - start_time > LOOP_TIMEOUT
-
-          if index > LOOP_LIMIT
-            Sidekiq.logger.warn(class: worker_name, message: 'Loop limit reached.', job_id: build.id)
-            break
-          end
-
-          begin
-            execute(build, worker_name: worker_name)
-          rescue StandardError
-            next
-          end
-        end
+      unless Feature.enabled?(:ci_archive_traces_cron_cursor, :instance)
+        return legacy_batch_execute(worker_name: worker_name)
       end
+
+      start_time = Time.current
+      stats = { processed: 0, skipped_archived_pipeline: 0, limit_reached: false, over_time: false }
+
+      in_lock(EXCLUSIVE_LOCK_KEY, ttl: LOCK_TIMEOUT, retries: 1) do
+        cursor, pass_end = read_cursor
+        # Builds could keep getting chunks faster than a window is read, so a pass stops at the newest
+        # build when it started. Without the bound it would chase new builds and never finish.
+        pass_end ||= Ci::BuildTraceChunk.last_build_id || 0
+        stats[:cursor_start] = cursor
+        stats[:pass_end] = pass_end
+
+        loop do
+          break stats[:over_time] = true if over_time?(start_time)
+
+          build_keys = Ci::BuildTraceChunk.build_keys_after(cursor, up_to: pass_end, limit: BATCH_SIZE)
+          break cursor = nil if build_keys.empty?
+
+          Ci::Build.stale_with_keys(build_keys).eager_load_for_archiving_trace.each do |build|
+            # Skipped here so they don't use up the loop limit.
+            if archived_pipeline?(build)
+              cursor = build.id
+              stats[:skipped_archived_pipeline] += 1
+              next
+            end
+
+            if stats[:processed] >= LOOP_LIMIT
+              Sidekiq.logger.warn(class: worker_name, message: 'Loop limit reached.', job_id: build.id)
+              break stats[:limit_reached] = true
+            end
+
+            break stats[:over_time] = true if over_time?(start_time)
+
+            cursor = build.id
+            stats[:processed] += 1
+            archive_stale_build(build, worker_name)
+          end
+
+          stopped = stats[:limit_reached] || stats[:over_time]
+          # Jump past builds that aren't stale yet, or the same window is read again.
+          # The next pass picks them up if Ci::ArchiveTraceWorker hasn't archived them.
+          cursor = build_keys.last.first unless stopped
+          # Saved per window, so an interrupted or failing run keeps its progress.
+          write_cursor(cursor, pass_end)
+          break if stopped
+        end
+
+        stats[:completed_cycle] = cursor.nil?
+        stats[:cursor_end] = cursor
+        write_cursor(cursor, pass_end)
+      end
+
+      stats
     end
-    # rubocop: enable CodeReuse/ActiveRecord
 
     def execute(job, worker_name:)
+      return if job.pipeline.archived?
+
       unless job.trace.archival_attempts_available?
         Sidekiq.logger.warn(class: worker_name, message: 'The job is out of archival attempts.', job_id: job.id)
 
@@ -67,6 +109,66 @@ module Ci
     end
 
     private
+
+    # rubocop: disable CodeReuse/ActiveRecord -- existing query, removed with the ci_archive_traces_cron_cursor flag
+    def legacy_batch_execute(worker_name:)
+      start_time = Time.current
+      in_lock(EXCLUSIVE_LOCK_KEY, ttl: LOCK_TIMEOUT, retries: 1) do
+        Ci::Build.with_stale_live_trace.eager_load_for_archiving_trace
+          .find_each(batch_size: BATCH_SIZE).with_index do |build, index|
+          break if Time.current - start_time > LOOP_TIMEOUT
+
+          if index > LOOP_LIMIT
+            Sidekiq.logger.warn(class: worker_name, message: 'Loop limit reached.', job_id: build.id)
+            break
+          end
+
+          begin
+            execute(build, worker_name: worker_name)
+          rescue StandardError
+            next
+          end
+        end
+      end
+    end
+    # rubocop: enable CodeReuse/ActiveRecord
+
+    # One failing build mustn't stop the run; execute already reports archival errors.
+    def archive_stale_build(build, worker_name)
+      execute(build, worker_name: worker_name)
+    rescue StandardError
+      nil
+    end
+
+    # Their trace metadata partitions may be detached, so they can't be archived.
+    # A build without a pipeline goes to execute instead, which records the failure.
+    def archived_pipeline?(build)
+      build.pipeline&.archived?
+    end
+
+    def over_time?(start_time)
+      Time.current - start_time > LOOP_TIMEOUT
+    end
+
+    # Returns [cursor, pass_end]. A missing cursor starts a new pass from 0 with no pass end yet.
+    def read_cursor
+      cursor, pass_end = Gitlab::Redis::SharedState.with { |redis| redis.hmget(CURSOR_KEY, 'cursor', 'pass_end') }
+
+      # An unreadable value starts a new pass instead of failing every run until the key expires.
+      [Integer(cursor, exception: false) || 0, Integer(pass_end, exception: false)]
+    end
+
+    # Both values live in one hash so they expire together, and a nil cursor ends the pass.
+    def write_cursor(cursor, pass_end)
+      Gitlab::Redis::SharedState.with do |redis|
+        next redis.del(CURSOR_KEY) if cursor.nil?
+
+        redis.pipelined do |pipeline|
+          pipeline.hset(CURSOR_KEY, 'cursor', cursor, 'pass_end', pass_end)
+          pipeline.expire(CURSOR_KEY, CURSOR_TTL)
+        end
+      end
+    end
 
     def failed_archive_counter
       @failed_archive_counter ||=

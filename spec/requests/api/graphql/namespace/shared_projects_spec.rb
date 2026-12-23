@@ -83,6 +83,30 @@ RSpec.describe 'Query.group.sharedProjects', feature_category: :groups_and_proje
     end
   end
 
+  context 'when the group is in a different organization than the current organization' do
+    let_it_be(:other_organization) { create(:organization) }
+    let_it_be(:other_organization_group) { create(:group, :public, organization: other_organization, owners: user) }
+    let_it_be(:other_organization_project) do
+      create(:project, :public, namespace: create(:group, :public, organization: other_organization))
+    end
+
+    let(:query) do
+      graphql_query_for(
+        'group',
+        { 'fullPath' => other_organization_group.full_path },
+        query_graphql_field('sharedProjects', shared_projects_args, fields)
+      )
+    end
+
+    before_all do
+      create(:project_group_link, project: other_organization_project, group: other_organization_group)
+    end
+
+    it 'returns shared projects' do
+      expect(result).to contain_exactly(a_graphql_entity_for(other_organization_project))
+    end
+  end
+
   context 'when searching' do
     let(:shared_projects_args) { { search: 'foo' } }
 

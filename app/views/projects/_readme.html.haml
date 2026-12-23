@@ -7,7 +7,7 @@
   - compare_path = project_compare_index_path(@project, from:  @repository&.root_ref, to: @ref)
 
 - if (readme = @repository.readme) && readme.rich_viewer
-  .tree-holder.gl-mt-5
+  .tree-holder
     #js-repository-blob-header-app{ data: {
       project_id: @project.id,
       ref: ref,

@@ -2,7 +2,6 @@
 
 module Security
   class UnenforceablePolicyRulesNotificationService
-    include Gitlab::Utils::StrongMemoize
     include ::Security::ScanResultPolicies::RelatedPipelines
     include ::Security::ScanResultPolicies::VulnerabilityStatesHelper
     include ::Security::ScanResultPolicies::PolicyLogger

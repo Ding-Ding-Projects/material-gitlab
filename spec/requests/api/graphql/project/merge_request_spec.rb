@@ -59,17 +59,175 @@ RSpec.describe 'getting merge request information nested in a project', feature_
     end
   end
 
+  describe 'granular PAT authorization for the user permissions of the merge request users' do
+    using RSpec::Parameterized::TableSyntax
+
+    let_it_be(:participant) { create(:user, developer_of: project) }
+
+    before_all do
+      merge_request.assignees << participant
+      merge_request.reviewers << participant
+    end
+
+    def post_with_token(user_scopes)
+      pat = create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project),
+        permissions: %w[read_project read_merge_request], additional_scopes: user_scopes)
+      query = graphql_query_for(:project, { full_path: project.full_path },
+        query_graphql_field(:merge_request, { iid: merge_request.iid.to_s }, fields))
+
+      post_graphql(query, token: { personal_access_token: pat })
+    end
+
+    where(:fields, :path) do
+      'author { userPermissions { createSnippet } }' | %i[author user_permissions]
+      'assignees { nodes { userPermissions { createSnippet } } }'    | [:assignees, :nodes, 0, :user_permissions]
+      'reviewers { nodes { userPermissions { createSnippet } } }'    | [:reviewers, :nodes, 0, :user_permissions]
+      'participants { nodes { userPermissions { createSnippet } } }' | [:participants, :nodes, 0, :user_permissions]
+    end
+
+    with_them do
+      it 'returns the user permissions to a token that can also read users', :aggregate_failures do
+        post_with_token([{ boundary: ::Authz::Boundary.for(:user), permissions: %w[read_user] }])
+
+        expect(graphql_errors).to be_nil
+        expect(graphql_data_at(:project, :merge_request, *path)).to be_present
+      end
+
+      it 'does not return them to a token that cannot read users' do
+        post_with_token([])
+
+        expect(graphql_data_at(:project, :merge_request, *path)).to be_nil
+      end
+    end
+  end
+
+  describe 'granular PAT authorization for the merge request interaction' do
+    let_it_be(:reviewer) { create(:user, developer_of: project) }
+
+    before_all do
+      merge_request.merge_request_reviewers.create!(reviewer: reviewer, state: :requested_changes)
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL',
+      [:read_project, :read_merge_request] do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:query) do
+        graphql_query_for(
+          :project,
+          { full_path: project.full_path },
+          query_graphql_field(
+            :merge_request,
+            { iid: merge_request.iid.to_s },
+            'reviewers { nodes { mergeRequestInteraction { reviewState } } }'
+          )
+        )
+      end
+
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    end
+
+    it 'returns the review state for a granular token that can read the merge request' do
+      assignable = ->(permission) { ::Authz::PermissionGroups::Assignable.for_permission(permission).first.name }
+      pat = create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project),
+        permissions: [assignable.call(:read_project), assignable.call(:read_merge_request)],
+        additional_scopes: [{ boundary: ::Authz::Boundary.for(:user),
+                              permissions: [assignable.call(:read_user)] }])
+      query = graphql_query_for(
+        :project,
+        { full_path: project.full_path },
+        query_graphql_field(
+          :merge_request,
+          { iid: merge_request.iid.to_s },
+          'reviewers { nodes { mergeRequestInteraction { reviewState } } }'
+        )
+      )
+
+      post_graphql(query, token: { personal_access_token: pat })
+
+      expect(graphql_data_at(:project, :merge_request, :reviewers, :nodes, 0, :merge_request_interaction))
+        .to eq({ 'reviewState' => 'REQUESTED_CHANGES' })
+    end
+  end
+
+  describe 'granular PAT authorization for the types below the merge request' do
+    let_it_be(:private_project) { create(:project, :repository, :private) }
+    let_it_be(:user) { create(:user, developer_of: private_project) }
+    let_it_be(:private_merge_request) { create(:merge_request, source_project: private_project) }
+    let_it_be(:diff_note) do
+      create(:diff_note_on_merge_request, noteable: private_merge_request, project: private_project)
+    end
+
+    let(:boundary_object) { private_project }
+    let(:query) do
+      graphql_query_for(
+        :project,
+        { full_path: private_project.full_path },
+        query_graphql_field(:merge_request, { iid: private_merge_request.iid.to_s }, merge_request_fields)
+      )
+    end
+
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    context 'with the mergeability checks' do
+      let(:merge_request_fields) { 'mergeabilityChecks { identifier status }' }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_merge_request] do
+        let(:skipped_data_path) { %i[project merge_request mergeability_checks] }
+      end
+    end
+
+    context 'with the diff refs' do
+      let(:merge_request_fields) { 'diffRefs { baseSha headSha startSha }' }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_merge_request, :read_note] do
+        let(:skipped_data_path) { %i[project merge_request diff_refs] }
+      end
+
+      it_behaves_like 'denying a granular token that only authorizes the parent of a field',
+        [:read_project, :read_merge_request] do
+        let(:parent_data_path) { %i[project merge_request] }
+        let(:field_data_path) { %i[project merge_request diff_refs] }
+      end
+    end
+
+    context 'with the truncated diff lines of the diff discussion' do
+      let(:merge_request_fields) { 'discussions { nodes { truncatedDiffLines { newLine text } } }' }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_merge_request, :read_note] do
+        let(:skipped_data_path) { [:project, :merge_request, :discussions, :nodes, 0, :truncated_diff_lines] }
+      end
+    end
+
+    context 'with the permissions of the diff discussion' do
+      let(:merge_request_fields) { 'discussions { nodes { userPermissions { resolveNote } } }' }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_merge_request, :read_note] do
+        let(:skipped_data_path) { [:project, :merge_request, :discussions, :nodes, 0, :user_permissions] }
+      end
+    end
+
+    context 'with the diff refs of the diff note position' do
+      let(:merge_request_fields) { 'notes { nodes { position { diffRefs { baseSha headSha startSha } } } }' }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_merge_request, :read_note] do
+        let(:skipped_data_path) { [:project, :merge_request, :notes, :nodes, 0, :position, :diff_refs] }
+      end
+    end
+  end
+
   it_behaves_like 'a working graphql query' do
-    # we exclude Project.pipeline because it needs arguments,
-    # codequalityReportsComparer because it is behind a feature flag
-    # and runners because the user is not an admin and therefore has no access
-    # and inboundAllowlistCount, groupsAllowlistCount, groupAllowlistAutopopulatedIds,
-    #   inboundAllowlistAutopopulatedIds the user has no access
-    # mergeTrains because it is a licensed feature
+    # Known reasons: mergeTrains is licensed, runners and the allowlist fields need maintainer access.
+    # No reason is recorded for the other entries, e.g. pipeline and codequalityReportsComparer.
     let(:excluded) do
       %w[jobs pipeline runners codequalityReportsComparer
         mlModels inboundAllowlistCount groupsAllowlistCount mergeTrains ciJobTokenAuthLogs mlExperiments
-        groupAllowlistAutopopulatedIds inboundAllowlistAutopopulatedIds]
+        groupAllowlistAutopopulatedIds inboundAllowlistAutopopulatedIds unprotectedBranches]
     end
 
     let(:mr_fields) { all_graphql_fields_for('MergeRequest', excluded: excluded) }
@@ -123,6 +281,28 @@ RSpec.describe 'getting merge request information nested in a project', feature_
 
       expect(graphql_data_at(:project, :merge_request, :reviewers, :nodes)).to match_array(expected)
       expect(graphql_data_at(:project, :merge_request, :participants, :nodes)).to include(*expected)
+    end
+
+    context 'when the merge_request has more reviewers than the schema-wide page-size default' do
+      let(:mr_fields) do
+        <<~SELECT
+        reviewers { nodes { id } }
+        SELECT
+      end
+
+      before do
+        allow(GitlabSchema).to receive(:default_max_page_size).and_return(2)
+        merge_request.reviewers << create_list(:user, 3)
+      end
+
+      it 'returns reviewers beyond the default page size' do
+        post_graphql(query, current_user: current_user)
+
+        returned_count = graphql_data_at(:project, :merge_request, :reviewers, :nodes).size
+
+        expect(returned_count).to eq(merge_request.reviewers.count)
+        expect(returned_count).to be > GitlabSchema.default_max_page_size
+      end
     end
   end
 
@@ -212,6 +392,28 @@ RSpec.describe 'getting merge request information nested in a project', feature_
       end
     end
 
+    context 'when the repository no longer exists' do
+      let_it_be(:project) { create(:project, :repository, :public) }
+      let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+
+      let(:mr_fields) { 'diffStatsSummary { fileCount additions deletions changes }' }
+
+      before do
+        merge_request.metrics.update!(added_lines: nil, removed_lines: nil)
+        project.repository.remove
+        project.repository.expire_exists_cache
+      end
+
+      it 'returns empty stats instead of an error' do
+        post_graphql(query, current_user: current_user)
+
+        expect(graphql_errors).to be_blank
+        expect(merge_request_graphql_data['diffStatsSummary']).to eq(
+          'fileCount' => 0, 'additions' => 0, 'deletions' => 0, 'changes' => 0
+        )
+      end
+    end
+
     context 'when a path includes a non UTF-8 character' do
       let_it_be(:diff_stats) do
         diff_stat = Gitaly::DiffStats.new(
@@ -264,6 +466,88 @@ RSpec.describe 'getting merge request information nested in a project', feature_
         graphql_query
 
         expect(merged_at).to be_nil
+      end
+    end
+  end
+
+  describe 'timeToMerge' do
+    let(:time_to_merge) { merge_request_graphql_data['timeToMerge'] }
+
+    subject(:graphql_query) { post_graphql(query, current_user: current_user) }
+
+    context 'when the merge request is merged' do
+      let_it_be(:created_at) { 1.week.ago.change(usec: 0) }
+
+      before do
+        merge_request.update!(created_at: created_at)
+        merge_request.mark_as_merged
+        merge_request.metrics.update!(merged_at: created_at + 1.hour + 0.1.seconds)
+      end
+
+      it 'returns the seconds from creation to merge, rounded up' do
+        graphql_query
+
+        expect(time_to_merge).to eq(1.hour.to_i + 1)
+      end
+
+      context 'when the metrics row was created after the merge, as in imports' do
+        before do
+          merge_request.metrics.update!(created_at: created_at + 1.day)
+        end
+
+        it 'measures from the creation of the merge request' do
+          graphql_query
+
+          expect(time_to_merge).to eq(1.hour.to_i + 1)
+        end
+      end
+
+      context 'when the merge time is before the creation time' do
+        before do
+          merge_request.metrics.update!(merged_at: created_at - 1.minute)
+        end
+
+        it 'returns a negative value' do
+          graphql_query
+
+          expect(time_to_merge).to eq(-1.minute.to_i)
+        end
+      end
+
+      context 'when the metrics row has no merge time' do
+        before do
+          merge_request.metrics.update!(merged_at: nil)
+        end
+
+        it 'returns nil' do
+          graphql_query
+
+          expect(time_to_merge).to be_nil
+        end
+      end
+
+      context 'when the merge request has no metrics' do
+        before do
+          merge_request.metrics.destroy!
+        end
+
+        it 'returns nil' do
+          graphql_query
+
+          expect(time_to_merge).to be_nil
+        end
+      end
+    end
+
+    context 'when the merge request is not merged' do
+      before do
+        merge_request.metrics.update!(merged_at: 1.day.ago)
+      end
+
+      it 'returns nil even if the metrics row has a merge time' do
+        graphql_query
+
+        expect(time_to_merge).to be_nil
       end
     end
   end
@@ -530,7 +814,7 @@ RSpec.describe 'getting merge request information nested in a project', feature_
 
       shared_examples 'scalable query for interaction fields' do
         before do
-          ([user] + other_users).each { project.add_guest(_1) }
+          ([user] + other_users).each { |member| project.add_guest(member) }
         end
 
         it 'does not suffer from N+1' do

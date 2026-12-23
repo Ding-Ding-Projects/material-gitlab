@@ -48,7 +48,7 @@ const groupRunnersWaitTimeHistory = {
   },
 };
 
-describe('RunnerActiveList', () => {
+describe('GroupRunnersWaitTimes', () => {
   let wrapper;
   let groupRunnerWaitTimesHandler;
   let groupRunnerWaitTimeHistoryHandler;

@@ -2,14 +2,14 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::AlertManagement::Payload do
+RSpec.describe Gitlab::AlertManagement::Payload, feature_category: :incident_management do
   describe '#parse' do
     let_it_be(:project) { build_stubbed(:project) }
 
     let(:payload) { {} }
 
     context 'without a monitoring_tool specified by caller' do
-      subject { described_class.parse(project, payload) }
+      subject(:parsed_payload) { described_class.parse(project, payload) }
 
       context 'without a monitoring tool in the payload' do
         it { is_expected.to be_a Gitlab::AlertManagement::Payload::Generic }
@@ -29,7 +29,7 @@ RSpec.describe Gitlab::AlertManagement::Payload do
     end
 
     context 'with monitoring_tool specified by caller' do
-      subject { described_class.parse(project, payload, monitoring_tool: monitoring_tool) }
+      subject(:parsed_payload) { described_class.parse(project, payload, monitoring_tool: monitoring_tool) }
 
       context 'as Prometheus' do
         let(:monitoring_tool) { 'Prometheus' }
@@ -49,7 +49,7 @@ RSpec.describe Gitlab::AlertManagement::Payload do
     context 'with integration specified by caller' do
       let(:integration) { instance_double(AlertManagement::HttpIntegration) }
 
-      subject { described_class.parse(project, payload, integration: integration) }
+      subject(:parsed_payload) { described_class.parse(project, payload, integration: integration) }
 
       it 'passes an integration to a specific payload' do
         expect(::Gitlab::AlertManagement::Payload::Generic)
@@ -57,7 +57,7 @@ RSpec.describe Gitlab::AlertManagement::Payload do
           .with(project: project, payload: payload, integration: integration)
           .and_call_original
 
-        subject
+        parsed_payload
       end
     end
   end

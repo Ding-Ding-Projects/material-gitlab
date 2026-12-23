@@ -10,6 +10,7 @@ import {
 import { s__ } from '~/locale';
 import { getSelectedOptionsText } from '~/lib/utils/listbox_helpers';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
+import { ALL_ID } from 'ee/security_dashboard/components/shared/filtered_search/constants';
 
 const ALL_ACTIVITY_VALUE = 'ALL';
 
@@ -34,6 +35,10 @@ export const GROUPS = [
     text: s__('SecurityReports|Policy violations'),
     options: [ITEMS.DISMISSED_IN_MR],
     icon: 'flag',
+    // Temporary until https://gitlab.com/gitlab-org/gitlab/-/work_items/628673: only the
+    // PostgreSQL finder resolves policy violations, and a tracked ref filter sends the dependency
+    // query to Elasticsearch, which does not index them.
+    blockedByTrackedRefFilter: true,
   },
 ];
 
@@ -64,6 +69,7 @@ export default {
       required: true,
     },
   },
+  emits: ['destroy'],
   data() {
     // Default values are set on page load by parent component, when there is no query parameter.
     // Subsequent token mounts should use the ALL value because clearing tokens should reset to
@@ -88,12 +94,45 @@ export default {
       return getSelectedOptionsText({
         options: Object.values(ITEMS),
         selected: this.selectedActivities,
-        placeholder: this.$options.i18n.allItemsText,
+        placeholder: s__('SecurityReports|All activity'),
         maxOptionsShown: 2,
       });
     },
+    isCompatibleWithAppliedTrackedRefFilter() {
+      return (this.config.appliedTrackedRefs ?? []).every((ref) => ref === ALL_ID);
+    },
+    blockedActivityValues() {
+      return this.$options.activityTokenGroups
+        .filter((group) => group.blockedByTrackedRefFilter)
+        .flatMap((group) => group.options.map((option) => option.value));
+    },
+  },
+  watch: {
+    isCompatibleWithAppliedTrackedRefFilter() {
+      this.dropValueWhenOutOfScope();
+    },
+  },
+  mounted() {
+    // A watcher does not run for a value the token already holds on its first render.
+    this.dropValueWhenOutOfScope();
   },
   methods: {
+    dropValueWhenOutOfScope() {
+      if (this.isCompatibleWithAppliedTrackedRefFilter) return;
+
+      const hasBlockedValue = this.selectedActivities.some((activity) =>
+        this.blockedActivityValues.includes(activity),
+      );
+
+      if (hasBlockedValue) {
+        this.$emit('destroy');
+      }
+    },
+    isGroupBlocked(group) {
+      return (
+        Boolean(group.blockedByTrackedRefFilter) && !this.isCompatibleWithAppliedTrackedRefFilter
+      );
+    },
     resetSelected() {
       this.selectedActivities = [];
     },
@@ -107,10 +146,6 @@ export default {
     isActivitySelected(name) {
       return this.selectedActivities.includes(name);
     },
-  },
-  i18n: {
-    label: s__('SecurityReports|Activity'),
-    allItemsText: s__('SecurityReports|All activity'),
   },
 };
 </script>
@@ -140,8 +175,21 @@ export default {
             <gl-badge :icon="group.icon" />
           </div>
         </gl-dropdown-section-header>
+        <div
+          v-if="isGroupBlocked(group)"
+          :key="`${group.text}-blocked`"
+          class="gl-p-2 gl-text-subtle"
+          data-testid="policy-violations-blocked-by-ref"
+        >
+          {{
+            s__(
+              "SecurityReports|Policy violations aren't available for a specific tracked ref. Set Tracked ref to All tracked refs or clear the ref filter.",
+            )
+          }}
+        </div>
         <gl-filtered-search-suggestion
           v-for="activity in group.options"
+          v-else
           :key="activity.value"
           :value="activity.value"
         >

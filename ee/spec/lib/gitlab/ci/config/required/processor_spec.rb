@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Ci::Config::Required::Processor, feature_category: :pipeline_composition do
-  subject { described_class.new(config).perform }
+  subject(:processed_config) { described_class.new(config).perform }
 
   let(:config) { { image: 'image:1.0.0' } }
 
@@ -19,7 +19,7 @@ RSpec.describe Gitlab::Ci::Config::Required::Processor, feature_category: :pipel
         let(:required_ci_template_name) { 'invalid_template_name' }
 
         it 'raises an error' do
-          expect { subject }.to raise_error(Gitlab::Ci::Config::Required::Processor::RequiredError)
+          expect { processed_config }.to raise_error(Gitlab::Ci::Config::Required::Processor::RequiredError)
         end
       end
 
@@ -27,7 +27,7 @@ RSpec.describe Gitlab::Ci::Config::Required::Processor, feature_category: :pipel
         let(:required_ci_template_name) { 'Android' }
 
         it 'merges the template content with the config' do
-          expect(subject).to include(image: 'eclipse-temurin:17-jdk-jammy')
+          expect(processed_config).to include(image: 'eclipse-temurin:17-jdk-jammy')
         end
       end
     end
@@ -36,7 +36,7 @@ RSpec.describe Gitlab::Ci::Config::Required::Processor, feature_category: :pipel
       let(:required_ci_template_name) { nil }
 
       it 'returns the unmodified config' do
-        expect(subject).to eq(config)
+        expect(processed_config).to eq(config)
       end
     end
 
@@ -44,7 +44,7 @@ RSpec.describe Gitlab::Ci::Config::Required::Processor, feature_category: :pipel
       let(:required_ci_template_name) { "" }
 
       it 'returns the unmodified config' do
-        expect(subject).to eq(config)
+        expect(processed_config).to eq(config)
       end
     end
   end
@@ -55,7 +55,7 @@ RSpec.describe Gitlab::Ci::Config::Required::Processor, feature_category: :pipel
     end
 
     it 'returns the unmodified config' do
-      expect(subject).to eq(config)
+      expect(processed_config).to eq(config)
     end
   end
 end

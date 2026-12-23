@@ -2,6 +2,8 @@
 
 module ApprovalRules
   class FinalizeService
+    include Gitlab::Utils::StrongMemoize
+
     attr_reader :merge_request
 
     def initialize(merge_request)
@@ -12,6 +14,9 @@ module ApprovalRules
       return unless merge_request.merged?
 
       merge_request.finalize_rules do
+        # Reads CODEOWNERS from Gitaly, so resolve it before the transaction opens
+        wrapped_code_owner_rules.each(&:approvals_required_pre_merge)
+
         ApplicationRecord.transaction do
           handling_of_rules
 
@@ -33,20 +38,37 @@ module ApprovalRules
     end
 
     def update_code_owner_rules
-      wrapped_rules = merge_request.approval_rules.code_owner.map do |rule|
+      wrapped_code_owner_rules.each(&:finalize!)
+    end
+
+    def wrapped_code_owner_rules
+      merge_request.approval_rules.code_owner.map do |rule|
         ApprovalWrappedRule.wrap(merge_request, rule)
       end
-
-      wrapped_rules.each(&:finalize!)
     end
+    strong_memoize_attr :wrapped_code_owner_rules
 
     def merge_group_members_into_users
       merge_request.approval_rules.each do |rule|
-        rule.users |= rule.group_users
+        insert_group_users(rule)
+
         applicable_post_merge = rule.applicable_to_branch?(merge_request.target_branch)
 
         rule.update!(applicable_post_merge: applicable_post_merge)
       end
+    end
+
+    # Assigning through the habtm association validates every User record, so insert the join rows directly
+    def insert_group_users(rule)
+      user_ids = rule.group_user_ids - rule.user_ids
+      return if user_ids.empty?
+
+      rows = user_ids.map do |user_id|
+        { approval_merge_request_rule_id: rule.id, user_id: user_id, project_id: merge_request.target_project_id }
+      end
+
+      ApprovalMergeRequestRulesUser.insert_all(rows, unique_by: [:approval_merge_request_rule_id, :user_id])
+      rule.users.reset
     end
 
     def copy_project_rules
@@ -65,14 +87,14 @@ module ApprovalRules
         groups = project_rule.groups.public_or_visible_to_user(merge_request.author)
         applicable_post_merge = project_rule.applies_to_branch?(merge_request.target_branch)
 
-        new_rule = merge_request.approval_rules.build(
-          project_rule.attributes.slice(*attributes_to_slice)
-          .merge(users: users, groups: groups,
-            applicable_post_merge: applicable_post_merge)
-        )
+        attributes = project_rule.attributes.slice(*attributes_to_slice)
+        attributes = attributes.merge(applicable_post_merge: applicable_post_merge)
+
+        new_rule = merge_request.approval_rules.build(attributes)
 
         if new_rule.valid?
           new_rule.save!
+          copy_approvers(new_rule, users, groups)
         else
           merge_request.approval_rules.delete(new_rule)
 
@@ -81,6 +103,21 @@ module ApprovalRules
           )
         end
       end
+    end
+
+    # Building the rule with `users:` makes autosave validate every User record
+    # inside the transaction, so insert the join rows directly instead.
+    def copy_approvers(rule, users, groups)
+      rows = users.map(&:id).uniq.map do |user_id|
+        { approval_merge_request_rule_id: rule.id, user_id: user_id, project_id: merge_request.target_project_id }
+      end
+
+      if rows.any?
+        ApprovalMergeRequestRulesUser.insert_all(rows, unique_by: [:approval_merge_request_rule_id, :user_id])
+        rule.users.reset
+      end
+
+      rule.groups = groups
     end
   end
 end

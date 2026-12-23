@@ -124,5 +124,45 @@ RSpec.describe Keeps::QuarantineFlakyTests, feature_category: :tooling do
       expect(change.reviewers).to eq(['@john_doe'])
       expect(change.description).to include('creates a new user')
     end
+
+    context 'when the example has no description' do
+      where(:example_source, :quarantined_source) do
+        url = 'https://gitlab.com/gitlab-org/gitlab/-/issues/12345'
+        body = 'expect(User.create).to be_valid'
+        nested_body = 'expect { User.create! }.not_to raise_error'
+
+        [
+          ["it do\n    #{body}\n  end", "it nil, quarantine: '#{url}' do\n    #{body}\n  end"],
+          ["it { #{body} }", "it(nil, quarantine: '#{url}') { #{body} }"],
+          ["it { #{nested_body} }", "it(nil, quarantine: '#{url}') { #{nested_body} }"],
+          ["specify  { #{nested_body} }", "specify(nil, quarantine: '#{url}') { #{nested_body} }"],
+          ["specify do\n    #{body}\n  end", "specify nil, quarantine: '#{url}' do\n    #{body}\n  end"]
+        ]
+      end
+
+      let(:spec_content) do
+        <<~RUBY
+          # frozen_string_literal: true
+
+          RSpec.describe User do
+            #{example_source}
+          end
+        RUBY
+      end
+
+      with_them do
+        it 'identifies and quarantines the example' do
+          allow(gitlab_api_helper).to receive(:query_api).and_yield(flaky_issue)
+          changes = []
+          keep.each_identified_change { |identified_change| changes << identified_change }
+
+          expect(changes.size).to eq(3)
+
+          keep.make_change!(changes.first)
+
+          expect(File.read(spec_file_path)).to eq(spec_content.sub(example_source, quarantined_source))
+        end
+      end
+    end
   end
 end

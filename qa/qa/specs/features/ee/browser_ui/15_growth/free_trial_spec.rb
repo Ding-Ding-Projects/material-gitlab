@@ -2,7 +2,8 @@
 
 module QA
   RSpec.describe 'Growth', :requires_admin, only: { subdomain: :staging }, feature_category: :acquisition do
-    describe 'SaaS trials' do
+    # Trials depend on the CustomersDot integration, which Cells do not have: https://gitlab.com/gitlab-com/gl-infra/tenant-scale/cells-infrastructure/team/-/work_items/978
+    describe 'SaaS trials', :skip_cells do
       let(:api_client) { Runtime::API::Client.as_admin }
       let(:user) do
         create(:user, :hard_delete, email: "test-user-#{SecureRandom.hex(4)}@gitlab.com", api_client: api_client)

@@ -2,11 +2,18 @@
 
 module Ci
   class Partition < Ci::ApplicationRecord
+    ignore_column :builds_id_range, remove_with: '19.9', remove_after: '2027-01-21' # https://gitlab.com/gitlab-org/gitlab/-/work_items/638408
+
     INITIAL_PARTITION_VALUE = 100
     LAST_STATIC_PARTITION_VALUE = 102
     DEFAULT_PARTITION_VALUES = (INITIAL_PARTITION_VALUE..LAST_STATIC_PARTITION_VALUE).to_a.freeze
 
     RECENT_PARTITIONS_COUNT = 3
+    CURRENT_ID_CACHE_KEY = 'ci:partition:current_id'
+    CURRENT_ID_CACHE_TTL = 1.minute
+    MAX_ID_CACHE_KEY = 'ci:partition:max_id'
+    ARCHIVED_AT_BY_ID_CACHE_KEY = 'ci:partition:archived_at_by_id'
+    PARTITION_SYNC_CACHE_TTL = 1.minute
 
     validates :id, :status, presence: true
     validates :status, uniqueness: { if: ->(partition) { partition.status_changed? && partition.current? } }
@@ -54,6 +61,13 @@ module Ci
         with_status(:current).first
       end
 
+      # Per process, so other processes see a partition switch up to CURRENT_ID_CACHE_TTL late.
+      def cached_current_id
+        Gitlab::ProcessMemoryCache.cache_backend.fetch(
+          CURRENT_ID_CACHE_KEY, expires_in: CURRENT_ID_CACHE_TTL, skip_nil: true
+        ) { current&.id }
+      end
+
       def recent_ids
         ids = with_status(:current, :active).order(id: :desc).limit(RECENT_PARTITIONS_COUNT).pluck(:id)
         ids.presence || [INITIAL_PARTITION_VALUE]
@@ -71,11 +85,36 @@ module Ci
           .first
       end
 
-      def provisioning(partition_id)
-        Ci::Partition
-          .id_after(partition_id)
-          .order(id: :asc)
-          .first
+      def exists_after?(partition_id)
+        cached_max_id.to_i > partition_id
+      end
+
+      def all_archived?(ids)
+        ids.present? && ids.all? { |id| archived_at_by_id.key?(id) }
+      end
+
+      def archived_since(ids)
+        archived_at_by_id.values_at(*ids).max if all_archived?(ids)
+      end
+
+      private
+
+      # @note Per process, so a partition sync sees a new row up to PARTITION_SYNC_CACHE_TTL late. Its database
+      #   partitions follow on the next sync, and the row only turns ready once they all exist.
+      def cached_max_id
+        Gitlab::ProcessMemoryCache.cache_backend.fetch(
+          MAX_ID_CACHE_KEY, expires_in: PARTITION_SYNC_CACHE_TTL, skip_nil: true
+        ) { maximum(:id) }
+      end
+
+      # @note `archived` is terminal and only the archive event reaches it, so a row's `updated_at` is when
+      #   that partition was archived. Per process, like cached_max_id.
+      def archived_at_by_id
+        Gitlab::ProcessMemoryCache.cache_backend.fetch(
+          ARCHIVED_AT_BY_ID_CACHE_KEY, expires_in: PARTITION_SYNC_CACHE_TTL
+        ) do
+          with_status(:archived).select(:id, :updated_at).to_h { |partition| [partition.id, partition.updated_at] }
+        end
       end
     end
 

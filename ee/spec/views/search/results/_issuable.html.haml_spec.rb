@@ -29,21 +29,21 @@ RSpec.describe "search/results/_issuable", :with_current_organization, feature_c
 
     allow(namespace).to receive(:to_reference_base).and_return('namespace_reference')
     allow(issue).to receive(:to_reference).and_return("some_reference")
-    allow(view).to receive(:presented_labels_sorted_by_title).and_return([label, scoped_label])
-    allow(view).to receive(:project_issue_path).and_return("/some/path")
-    allow(view).to receive(:issuable_path).and_return("/some/path")
-    allow(label).to receive(:filter_path).and_return("/some/path")
-    allow(label).to receive(:text_color_class).and_return("#FFFFFF")
-    allow(scoped_label).to receive(:filter_path).and_return("/some/path")
-    allow(scoped_label).to receive(:text_color_class).and_return("#FFFFFF")
+    allow(view).to receive_messages(
+      presented_labels_sorted_by_title: [label, scoped_label],
+      project_issue_path: "/some/path",
+      issuable_path: "/some/path"
+    )
+    allow(label).to receive_messages(filter_path: "/some/path", text_color_class: "#FFFFFF")
+    allow(scoped_label).to receive_messages(filter_path: "/some/path", text_color_class: "#FFFFFF")
   end
 
   context "when issuable has labels" do
     it "displays the label" do
       render partial: 'search/results/issuable', locals: { issuable: issue }
 
-      expect(rendered).to have_selector('.gl-label.gl-label-scoped', text: 'foobar')
-      expect(rendered).to have_selector('.gl-label', text: label.title)
+      expect(rendered).to have_css('.gl-label.gl-label-scoped', text: 'foobar')
+      expect(rendered).to have_css('.gl-label', text: label.title)
     end
   end
 end

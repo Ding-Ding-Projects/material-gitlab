@@ -16,7 +16,7 @@ RSpec.describe Gitlab::Checks::FileSizeCheck::HookEnvironmentAwareAnyOversizedBl
   let(:changes) { [{ newrev: 'master' }] }
 
   describe '#find' do
-    subject { any_quarantined_blobs.find }
+    subject(:oversized_blobs) { any_quarantined_blobs.find }
 
     let(:stubbed_result) { 'stubbed' }
 
@@ -25,7 +25,7 @@ RSpec.describe Gitlab::Checks::FileSizeCheck::HookEnvironmentAwareAnyOversizedBl
         expect(instance).to receive(:find).and_return(stubbed_result)
       end
 
-      expect(subject).to eq(stubbed_result)
+      expect(oversized_blobs).to eq(stubbed_result)
     end
 
     context 'with hook env' do
@@ -38,7 +38,7 @@ RSpec.describe Gitlab::Checks::FileSizeCheck::HookEnvironmentAwareAnyOversizedBl
         end
 
         it 'returns an emtpy array' do
-          expect(subject).to eq([])
+          expect(oversized_blobs).to eq([])
         end
 
         context 'when the file is over the limit' do
@@ -51,8 +51,8 @@ RSpec.describe Gitlab::Checks::FileSizeCheck::HookEnvironmentAwareAnyOversizedBl
               end
 
               it 'returns an array with the blobs that are over the limit' do
-                expect(subject.size).to eq(1)
-                expect(subject.first).to be_kind_of(Gitlab::Git::Blob)
+                expect(oversized_blobs.size).to eq(1)
+                expect(oversized_blobs.first).to be_kind_of(Gitlab::Git::Blob)
               end
             end
 
@@ -62,7 +62,7 @@ RSpec.describe Gitlab::Checks::FileSizeCheck::HookEnvironmentAwareAnyOversizedBl
               end
 
               it 'filters out the blobs in the repo' do
-                expect(subject).to eq([])
+                expect(oversized_blobs).to eq([])
               end
             end
           end

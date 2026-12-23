@@ -10,7 +10,7 @@ RSpec.describe Ci::RunnerJobsFinder, '#execute', factory_default: :keep, feature
   let_it_be(:pipeline) { create_default(:ci_pipeline, project: project) }
   let_it_be(:runner) { create(:ci_runner, :instance) }
   let_it_be(:user) { create(:user, developer_of: project) }
-  let_it_be(:runner_manager) { create(:ci_runner_machine, runner: runner) }
+  let_it_be(:runner_manager) { create(:ci_runner_manager, runner: runner) }
   let_it_be(:jobs) { create_list(:ci_build, 5, runner_manager: runner_manager, project: project) }
 
   let(:params) { {} }
@@ -42,10 +42,6 @@ RSpec.describe Ci::RunnerJobsFinder, '#execute', factory_default: :keep, feature
   end
 
   context 'when user is developer' do
-    before_all do
-      project.add_developer(user)
-    end
-
     it { is_expected.to match_array(jobs) }
   end
 
@@ -67,8 +63,24 @@ RSpec.describe Ci::RunnerJobsFinder, '#execute', factory_default: :keep, feature
     end
   end
 
+  context 'when the user has no authorized project' do
+    let_it_be(:user) { create(:user) }
+
+    it 'returns no jobs without querying' do
+      expect(execute).to be_null_relation
+    end
+
+    context 'when ci_rate_limit_rest_runner_job_list_completed_statuses is disabled' do
+      before do
+        stub_feature_flags(ci_rate_limit_rest_runner_job_list_completed_statuses: false)
+      end
+
+      it { is_expected.not_to be_null_relation }
+    end
+  end
+
   context 'when params contains status' do
-    Ci::HasStatus::AVAILABLE_STATUSES.each do |target_status|
+    Ci::Build::RUNNER_JOB_LIST_STATUSES.each do |target_status|
       context "when status is #{target_status}" do
         let(:params) { { status: target_status } }
         let(:exception_status) { (Ci::HasStatus::AVAILABLE_STATUSES - [target_status]).first }
@@ -81,10 +93,27 @@ RSpec.describe Ci::RunnerJobsFinder, '#execute', factory_default: :keep, feature
         end
       end
     end
+
+    context 'with a status a runner job cannot have' do
+      # A runner never leaves its job pending, so the pending `jobs` only exist in specs
+      let(:params) { { status: 'pending' } }
+
+      it 'returns no jobs without querying' do
+        expect(execute).to be_null_relation
+      end
+
+      context 'when ci_rate_limit_rest_runner_job_list_completed_statuses is disabled' do
+        before do
+          stub_feature_flags(ci_rate_limit_rest_runner_job_list_completed_statuses: false)
+        end
+
+        it { is_expected.to match_array(jobs) }
+      end
+    end
   end
 
   context 'when system_id is specified' do
-    let_it_be(:runner_manager2) { create(:ci_runner_machine, runner: runner) }
+    let_it_be(:runner_manager2) { create(:ci_runner_manager, runner: runner) }
     let_it_be(:job2) { create(:ci_build, runner_manager: runner_manager2, project: project) }
 
     let(:params) { { system_id: runner_manager.system_xid } }
@@ -142,6 +171,74 @@ RSpec.describe Ci::RunnerJobsFinder, '#execute', factory_default: :keep, feature
 
     it 'returns jobs from projects with enabled repository and builds' do
       is_expected.to include(*enabled_jobs)
+    end
+  end
+
+  context 'with lateral authorization' do
+    subject(:lateral_jobs) { described_class.new(runner, user, params).execute }
+
+    it 'keeps permission checks correlated with each job', :aggregate_failures do
+      sql = lateral_jobs.to_sql
+
+      expect(sql).to include('CROSS JOIN LATERAL', 'OFFSET 0', 'LIMIT 1')
+      expect(sql).to include('ci_project_mirrors', 'p_ci_builds')
+    end
+
+    context 'when filtering by status' do
+      let(:params) { { status: 'success' } }
+
+      it 'applies the status filter outside the authorization join', :aggregate_failures do
+        _, lateral_and_outer_query = lateral_jobs.to_sql.split('CROSS JOIN LATERAL (', 2)
+        lateral_query, outer_query = lateral_and_outer_query.split(') allowed_project', 2)
+
+        expect(lateral_query).not_to include('"p_ci_builds"."status"')
+        expect(outer_query).to include('"p_ci_builds"."status"')
+      end
+    end
+
+    it 'returns only authorized jobs in the requested order' do
+      inaccessible_project = create(:project)
+      create(:ci_build, runner: runner, project: inaccessible_project)
+      successful_jobs = create_list(:ci_build, 2, runner: runner, project: project, status: :success)
+      create(:ci_build, runner: runner, project: project, status: :failed)
+      filtered_jobs = described_class
+        .new(runner, user, { status: 'success', order_by: 'id', sort: 'desc' })
+        .execute
+
+      expect(filtered_jobs.to_a).to eq(successful_jobs.reverse)
+    end
+
+    it 'preserves the full authorized count for pagination' do
+      inaccessible_project = create(:project)
+      create(:ci_build, runner: runner, project: inaccessible_project)
+
+      expect(lateral_jobs.count).to eq(jobs.size)
+    end
+
+    context 'when the user is an admin', :enable_admin_mode do
+      let(:user) { create(:user, :admin) }
+
+      it 'does not add an authorization join' do
+        expect(lateral_jobs.to_sql).not_to include('LATERAL')
+      end
+    end
+
+    context 'when system_id is specified' do
+      let(:params) { { system_id: runner_manager.system_xid } }
+
+      it 'uses lateral authorization with the runner manager scope' do
+        expect(lateral_jobs.to_sql).to include('CROSS JOIN LATERAL')
+        expect(lateral_jobs).to match_array(jobs)
+      end
+    end
+
+    context 'when keyset pagination is requested' do
+      let(:params) { { pagination: 'keyset', order_by: 'id', sort: 'desc' } }
+
+      it 'uses lateral authorization for keyset pagination' do
+        expect(lateral_jobs.to_sql).to include('CROSS JOIN LATERAL')
+        expect(lateral_jobs).to match_array(jobs)
+      end
     end
   end
 end

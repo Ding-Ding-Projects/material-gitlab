@@ -19,7 +19,7 @@ module Achievements
     private
 
     def allowed?
-      current_user&.can?(:destroy_user_achievement, user_achievement)
+      Ability.allowed?(current_user, :delete_user_achievement, user_achievement)
     end
 
     def error_no_permissions

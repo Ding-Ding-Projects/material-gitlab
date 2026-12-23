@@ -11,7 +11,7 @@ RSpec.describe Mutations::VirtualRegistries::Container::Upstream::Test, feature_
   let(:params) { { group_path: group.full_path, url: 'http://example.com' } }
   let(:mutation) { described_class.new(object: nil, context: query_context, field: nil) }
 
-  specify { expect(described_class).to require_graphql_authorizations(:create_virtual_registry) }
+  specify { expect(described_class).to require_graphql_authorizations(:update_virtual_registry) }
 
   describe '#resolve' do
     subject(:resolve) { mutation.resolve(**params) }
@@ -157,6 +157,17 @@ RSpec.describe Mutations::VirtualRegistries::Container::Upstream::Test, feature_
   end
 
   describe '#ready?' do
+    where(:params) do
+      [
+        [{ id: 'gid://gitlab/VirtualRegistries::Container::Upstream/1' }],
+        [{ group_path: 'group', url: 'http://example.com' }]
+      ]
+    end
+
+    with_them do
+      it { expect(mutation.ready?(**params)).to be(true) }
+    end
+
     context 'when neither id nor group_path and url are provided' do
       let(:params) { {} }
 
@@ -170,6 +181,17 @@ RSpec.describe Mutations::VirtualRegistries::Container::Upstream::Test, feature_
 
     context 'when only group_path is provided without url' do
       let(:params) { { group_path: group.full_path } }
+
+      it 'raises an argument error' do
+        expect { mutation.ready?(**params) }.to raise_error(
+          Gitlab::Graphql::Errors::ArgumentError,
+          'Either id or groupPath and url are required'
+        )
+      end
+    end
+
+    context 'when only url is provided' do
+      let(:params) { { url: 'http://example.com' } }
 
       it 'raises an argument error' do
         expect { mutation.ready?(**params) }.to raise_error(

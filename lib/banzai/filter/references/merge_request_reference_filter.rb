@@ -19,7 +19,9 @@ module Banzai
         def object_link_content_html_extras(object, matches)
           extras = super
 
-          if commit_ref = object_link_commit_ref(object, matches)
+          commit_ref = object_link_commit_ref(object, matches)
+
+          if commit_ref
             klass = reference_class(:commit, tooltip: false)
 
             commit_ref_tag = doc.document.create_element("span")
@@ -66,16 +68,21 @@ module Banzai
         end
 
         def object_link_commit(object, matches)
-          return unless matches.names.include?('query') && query = matches[:query]
+          return unless matches.names.include?('query')
+
+          query = matches[:query]
+          return unless query
 
           # Removes leading "?". CGI.parse expects "arg1&arg2&arg3"
           params = CGI.parse(query.sub(/^\?/, ''))
 
-          return unless commit_sha = params['commit_id']&.first
+          commit_sha = params['commit_id'].first
+          return unless commit_sha
 
-          if commit = find_commit_by_sha(object, commit_sha)
-            Commit.from_hash(commit.to_hash, object.project)
-          end
+          commit = find_commit_by_sha(object, commit_sha)
+          return unless commit
+
+          Commit.from_hash(commit.to_hash, object.project)
         end
 
         def find_commit_by_sha(object, commit_sha)
@@ -88,7 +95,7 @@ module Banzai
 
         def preloaded_all_commits(object)
           commits = object.all_commits
-          preloads = if Feature.enabled?(:mr_diff_commits_read_new_table, object.project)
+          preloads = if MergeRequestDiffCommit.read_new_commits_table?(object.target_project_id)
                        [{ merge_request_commits_metadata: [:commit_author, :committer] }]
                      else
                        [:commit_author, :committer, :merge_request_commits_metadata]

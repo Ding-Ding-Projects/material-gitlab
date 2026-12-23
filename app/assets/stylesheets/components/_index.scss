@@ -1,8 +1,11 @@
 @import './avatar';
 @import './action_card_component';
+@import './analytics_panel_state';
 @import './content_editor';
+@import './dashboard_panel_body';
 @import './deployment_instance';
 @import './detail_page';
+@import './focus_carousel';
 @import './multiple_choice_selector';
 @import './ref_selector';
 @import './related_items_list';
@@ -11,3 +14,5 @@
 @import './upload_dropzone/upload_dropzone';
 @import './whats_new';
 @import './code_flow';
+@import './scroll_scrim';
+@import './user_status_bubble';

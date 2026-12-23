@@ -43,7 +43,92 @@ RSpec.shared_examples_for 'wikis API returns list of wiki pages' do
   end
 end
 
+RSpec.shared_examples_for 'wikis API list loads meta records without per-page last-commit lookups' do
+  let!(:pages) do
+    [create(:wiki_page, wiki: wiki, title: 'page1'), create(:wiki_page, wiki: wiki, title: 'page2')]
+  end
+
+  context 'when the pages have meta records' do
+    let!(:metas) { pages.map(&:find_or_create_meta) }
+
+    it 'returns their IDs without looking up last commits', :aggregate_failures do
+      allow(Gitlab::GitalyClient).to receive(:call).and_call_original
+
+      get api(url, user)
+
+      expect(json_response.pluck('wiki_page_meta_id')).to eq(metas.map(&:id))
+      expect(Gitlab::GitalyClient).not_to have_received(:call)
+        .with(anything, :commit_service, :last_commit_for_path, any_args)
+      expect(Gitlab::GitalyClient).not_to have_received(:call)
+        .with(anything, :commit_service, :list_last_commits_for_tree, any_args)
+    end
+
+    it 'does not run more queries for more pages' do
+      control = ActiveRecord::QueryRecorder.new(skip_cached: false) { get api(url, user) }
+
+      create(:wiki_page, wiki: wiki, title: 'page3').find_or_create_meta
+
+      expect { get api(url, user) }.not_to exceed_all_query_limit(control)
+    end
+  end
+
+  context 'when only some pages have meta records' do
+    let!(:metas) { pages.map(&:find_or_create_meta) }
+    # In its own directory: a lookup for every page would make a second batched call.
+    let!(:page_without_meta) { create(:wiki_page, wiki: wiki, title: 'other/page3') }
+
+    before do
+      allow(Gitlab::GitalyClient).to receive(:call).and_call_original
+    end
+
+    it 'looks up the last commit only for the page without one', :aggregate_failures do
+      expect { get api(url, user) }.to change { WikiPage::Meta.count }.by(1)
+
+      expect(json_response.pluck('slug', 'wiki_page_meta_id').to_h).to eq(
+        pages.first.slug => metas.first.id,
+        pages.second.slug => metas.second.id,
+        page_without_meta.slug => WikiPage::Meta.last.id
+      )
+      expect(Gitlab::GitalyClient).to have_received(:call)
+        .with(anything, :commit_service, :list_last_commits_for_tree, any_args).once
+    end
+  end
+
+  context 'when the pages have no meta records' do
+    before do
+      allow(Gitlab::GitalyClient).to receive(:call).and_call_original
+    end
+
+    it 'creates them from one batched last-commit lookup', :aggregate_failures do
+      expect { get api(url, user) }.to change { WikiPage::Meta.count }.by(2)
+
+      expect(Gitlab::GitalyClient).to have_received(:call)
+        .with(anything, :commit_service, :list_last_commits_for_tree, any_args).once
+      expect(Gitlab::GitalyClient).not_to have_received(:call)
+        .with(anything, :commit_service, :last_commit_for_path, any_args)
+    end
+
+    context 'when the batched lookup times out' do
+      before do
+        allow(Gitlab::GitalyClient).to receive(:call)
+          .with(anything, :commit_service, :list_last_commits_for_tree, any_args)
+          .and_raise(GRPC::DeadlineExceeded)
+      end
+
+      it 'falls back to one last-commit lookup per page', :aggregate_failures do
+        expect { get api(url, user) }.to change { WikiPage::Meta.count }.by(2)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(Gitlab::GitalyClient).to have_received(:call)
+          .with(anything, :commit_service, :last_commit_for_path, any_args).twice
+      end
+    end
+  end
+end
+
 RSpec.shared_examples_for 'wikis API returns wiki page' do
+  include WikiHelpers
+
   subject(:request) { get api(url, user), params: params }
 
   shared_examples 'returns wiki page' do
@@ -86,7 +171,7 @@ RSpec.shared_examples_for 'wikis API returns wiki page' do
     before do
       wiki.update_page(page.page, content: new_content, message: 'updated page')
 
-      expect(page.count_versions).to eq(2)
+      expect(wiki_page_versions(page).size).to eq(2)
 
       request
     end
@@ -230,5 +315,79 @@ RSpec.shared_examples_for 'wiki API uploads wiki attachment' do
 
     expect(response).to have_gitlab_http_status(:created)
     expect(json_response).to eq result_hash.deep_stringify_keys
+  end
+end
+
+RSpec.shared_examples_for 'wiki API rate limits unauthenticated reads' do
+  let(:current_user) { nil }
+  let(:reader) { create(:user) }
+
+  it_behaves_like 'rate limited endpoint', rate_limit_key: :wiki_read_unauthenticated do
+    def request
+      get api(wiki_read_path(container))
+    end
+
+    def request_with_second_scope
+      get api(wiki_read_path(other_container))
+    end
+  end
+
+  context 'when the limit is reached', :freeze_time, :clean_gitlab_redis_rate_limiting do
+    before do
+      stub_application_setting(wiki_read_request_limit_unauthenticated: 2)
+    end
+
+    it 'blocks further unauthenticated requests to the same wiki only' do
+      2.times do
+        get api(wiki_read_path(container))
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      get api(wiki_read_path(container))
+      expect(response).to have_gitlab_http_status(:too_many_requests)
+
+      get api(wiki_read_path(other_container))
+      expect(response).to have_gitlab_http_status(:ok)
+
+      get api(wiki_read_path(container), reader)
+      expect(response).to have_gitlab_http_status(:ok)
+    end
+  end
+
+  context 'when the limit is disabled in application settings', :clean_gitlab_redis_rate_limiting do
+    before do
+      stub_application_setting(wiki_read_request_limit_unauthenticated: 0)
+    end
+
+    it 'does not block requests' do
+      3.times do
+        get api(wiki_read_path(container))
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+  end
+
+  context 'when wiki_read_unauthenticated_rate_limit_enforce is enabled for another wiki only', :freeze_time,
+    :clean_gitlab_redis_rate_limiting do
+    before do
+      stub_feature_flags(wiki_read_unauthenticated_rate_limit_enforce: other_container)
+      stub_application_setting(wiki_read_request_limit_unauthenticated: 2)
+    end
+
+    it 'does not block unauthenticated reads over the limit' do
+      3.times do
+        get api(wiki_read_path(container))
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
+    it 'blocks unauthenticated reads over the limit on the wiki it is enabled for' do
+      3.times { get api(wiki_read_path(other_container)) }
+
+      expect(response).to have_gitlab_http_status(:too_many_requests)
+    end
   end
 end

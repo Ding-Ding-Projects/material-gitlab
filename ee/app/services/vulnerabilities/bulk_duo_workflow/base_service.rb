@@ -3,7 +3,6 @@
 module Vulnerabilities
   module BulkDuoWorkflow
     class BaseService < ::BaseProjectService
-      include Gitlab::Allowable
       include Gitlab::Utils::StrongMemoize
 
       NOT_IMPLEMENTED_ERROR = "#{name} subclasses must implement #perform".freeze
@@ -39,6 +38,10 @@ module Vulnerabilities
         ServiceResponse.error(message: _('No active execution'), reason: ERROR_REASONS[:not_found])
       end
 
+      def already_started_error
+        ServiceResponse.error(message: _('Execution already started'), reason: ERROR_REASONS[:already_started])
+      end
+
       private
 
       def perform
@@ -50,8 +53,7 @@ module Vulnerabilities
       end
 
       def authorized?
-        can?(current_user, :execute_vulnerability_duo_workflow, project) &&
-          Feature.enabled?(:bulk_vulnerabilities_duo_workflow_api, project)
+        Ability.allowed?(current_user, :execute_vulnerability_duo_workflow, project)
       end
     end
   end

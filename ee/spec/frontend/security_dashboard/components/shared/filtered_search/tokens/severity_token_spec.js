@@ -93,34 +93,38 @@ describe('Severity Token component', () => {
       await clickDropdownItem('ALL');
     });
 
-    it('toggles the item selection when clicked on', async () => {
-      await clickDropdownItem('CRITICAL', 'HIGH');
-
-      expect(isOptionChecked('ALL')).toBe(false);
-      expect(isOptionChecked('CRITICAL')).toBe(true);
-      expect(isOptionChecked('HIGH')).toBe(true);
-
-      // Select All items
-      await clickDropdownItem('ALL');
-
-      allOptionsExcept('ALL').forEach((value) => {
-        expect(isOptionChecked(value)).toBe(false);
+    describe('when clicked on', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('CRITICAL', 'HIGH');
       });
 
-      // Select low
-      await clickDropdownItem('LOW');
+      it('toggles the item selection', async () => {
+        expect(isOptionChecked('ALL')).toBe(false);
+        expect(isOptionChecked('CRITICAL')).toBe(true);
+        expect(isOptionChecked('HIGH')).toBe(true);
 
-      expect(isOptionChecked('LOW')).toBe(true);
-      allOptionsExcept('LOW').forEach((value) => {
-        expect(isOptionChecked(value)).toBe(false);
-      });
+        // Select All items
+        await clickDropdownItem('ALL');
 
-      // Unselecting low should select all items once again
-      await clickDropdownItem('LOW');
+        allOptionsExcept('ALL').forEach((value) => {
+          expect(isOptionChecked(value)).toBe(false);
+        });
 
-      expect(isOptionChecked('ALL')).toBe(true);
-      allOptionsExcept('ALL').forEach((value) => {
-        expect(isOptionChecked(value)).toBe(false);
+        // Select low
+        await clickDropdownItem('LOW');
+
+        expect(isOptionChecked('LOW')).toBe(true);
+        allOptionsExcept('LOW').forEach((value) => {
+          expect(isOptionChecked(value)).toBe(false);
+        });
+
+        // Unselecting low should select all items once again
+        await clickDropdownItem('LOW');
+
+        expect(isOptionChecked('ALL')).toBe(true);
+        allOptionsExcept('ALL').forEach((value) => {
+          expect(isOptionChecked(value)).toBe(false);
+        });
       });
     });
   });
@@ -137,24 +141,44 @@ describe('Severity Token component', () => {
       await clickDropdownItem('ALL');
     });
 
-    it('shows "All severities" when "All severities" option is selected', async () => {
-      await clickDropdownItem('ALL');
-      expect(findSlotView().text()).toBe('All severities');
+    describe('when "All severities" option is selected', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('ALL');
+      });
+
+      it('shows "All severities"', () => {
+        expect(findSlotView().text()).toBe('All severities');
+      });
     });
 
-    it('shows "Critical, High" when critical and high severities are selected', async () => {
-      await clickDropdownItem('CRITICAL', 'HIGH');
-      expect(findSlotView().text()).toBe('Critical, High');
+    describe('when critical and high severities are selected', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('CRITICAL', 'HIGH');
+      });
+
+      it('shows "Critical, High"', () => {
+        expect(findSlotView().text()).toBe('Critical, High');
+      });
     });
 
-    it('shows "Critical, High +1 more" when more than 2 options are selected', async () => {
-      await clickDropdownItem('CRITICAL', 'HIGH', 'LOW');
-      expect(findSlotView().text()).toBe('Critical, High +1 more');
+    describe('when more than 2 options are selected', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('CRITICAL', 'HIGH', 'LOW');
+      });
+
+      it('shows "Critical, High +1 more"', () => {
+        expect(findSlotView().text()).toBe('Critical, High +1 more');
+      });
     });
 
-    it('shows "Low" when only low severity is selected', async () => {
-      await clickDropdownItem('LOW');
-      expect(findSlotView().text()).toBe('Low');
+    describe('when only low severity is selected', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('LOW');
+      });
+
+      it('shows "Low"', () => {
+        expect(findSlotView().text()).toBe('Low');
+      });
     });
   });
 });

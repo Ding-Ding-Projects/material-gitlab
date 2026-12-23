@@ -25,22 +25,28 @@ RSpec.describe Mutations::Issues::PromoteToEpic, feature_category: :team_plannin
       expect(epic).not_to be_nil
       expect(epic.title).to eq(issue.title)
       expect(epic.group).to eq(epic_group)
-      expect(subject[:errors]).to be_empty
+      expect(mutation_result[:errors]).to be_empty
     end
   end
 
   describe '#resolve' do
-    let(:mutated_issue) { subject[:issue] }
-    let(:epic) { subject[:epic] }
+    let(:mutated_issue) { mutation_result[:issue] }
+    let(:epic) { mutation_result[:epic] }
 
-    subject { mutation.resolve(project_path: issue.project.full_path, iid: issue.iid, group_path: new_epic_group&.full_path) }
+    subject(:mutation_result) do
+      mutation.resolve(
+        project_path: issue.project.full_path,
+        iid: issue.iid,
+        group_path: new_epic_group&.full_path
+      )
+    end
 
     it 'raises an error if the resource is not accessible to the user' do
-      expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+      expect { mutation_result }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
     end
 
     context 'when issue is accessible to the user' do
-      before do
+      before_all do
         project.add_developer(current_user)
       end
 
@@ -48,12 +54,12 @@ RSpec.describe Mutations::Issues::PromoteToEpic, feature_category: :team_plannin
         it 'returns the issue and the errors', :aggregate_failures do
           expect(mutated_issue).to eq(issue)
           expect(epic).to be_nil
-          expect(subject[:errors]).to eq(['Cannot promote issue due to insufficient permissions.'])
+          expect(mutation_result[:errors]).to eq(['Cannot promote issue due to insufficient permissions.'])
         end
       end
 
       context 'when the user can promote the issue' do
-        before do
+        before_all do
           group.add_reporter(current_user)
         end
 
@@ -62,11 +68,11 @@ RSpec.describe Mutations::Issues::PromoteToEpic, feature_category: :team_plannin
         end
 
         context 'when destination group does not exist' do
-          let(:new_epic_group) { double('group', full_path: 'non-existing') }
+          let(:new_epic_group) { instance_double(Group, full_path: 'non-existing') }
           let(:user) { create(:user, :admin) }
 
           it 'raises an error if the resource is not accessible to the user' do
-            expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+            expect { mutation_result }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
           end
         end
       end

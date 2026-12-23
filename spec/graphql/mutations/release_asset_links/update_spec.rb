@@ -65,7 +65,7 @@ RSpec.describe Mutations::ReleaseAssetLinks::Update, feature_category: :release_
       let(:mutation_arguments) { super().merge(link_type: nil) }
 
       it 'raises a validation error' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ArgumentError, 'if the linkType argument is provided, it cannot be null')
+        expect { ready }.to raise_error(Gitlab::Graphql::Errors::ArgumentError, 'if the linkType argument is provided, it cannot be null')
       end
     end
   end
@@ -75,7 +75,7 @@ RSpec.describe Mutations::ReleaseAssetLinks::Update, feature_category: :release_
       mutation.resolve(**mutation_arguments)
     end
 
-    let(:updated_link) { subject[:link] }
+    let(:updated_link) { resolve[:link] }
 
     context 'when the current user has access to update the link' do
       context 'name' do
@@ -95,7 +95,7 @@ RSpec.describe Mutations::ReleaseAssetLinks::Update, feature_category: :release_
               let!(:protected_tag) { create(:protected_tag, :developers_can_create, name: '*', project: project) }
 
               it 'does not have errors' do
-                subject
+                resolve
 
                 expect(resolve).to include(errors: [])
               end
@@ -105,7 +105,7 @@ RSpec.describe Mutations::ReleaseAssetLinks::Update, feature_category: :release_
               let!(:protected_tag) { create(:protected_tag, :maintainers_can_create, name: '*', project: project) }
 
               it 'raises a resource access error' do
-                expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+                expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
               end
             end
           end
@@ -183,7 +183,7 @@ RSpec.describe Mutations::ReleaseAssetLinks::Update, feature_category: :release_
       let(:current_user) { reporter }
 
       it 'raises an error' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
 
@@ -193,7 +193,7 @@ RSpec.describe Mutations::ReleaseAssetLinks::Update, feature_category: :release_
       end
 
       it 'raises an error' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
   end

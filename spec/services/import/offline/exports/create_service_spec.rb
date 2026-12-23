@@ -6,8 +6,8 @@ RSpec.describe Import::Offline::Exports::CreateService, :aggregate_failures, fea
   describe '#execute' do
     let_it_be(:current_user) { create(:user) }
     let_it_be(:organization) { create(:organization) }
-    let_it_be(:groups) { create_list(:group, 2, owners: current_user) }
-    let_it_be(:projects) { create_list(:project, 2, maintainers: current_user) }
+    let_it_be(:groups) { create_list(:group, 2, owners: current_user, organization: organization) }
+    let_it_be(:projects) { create_list(:project, 2, maintainers: current_user, organization: organization) }
     let(:source_hostname) { 'http://localhost' }
     let(:portable_params) { (groups + projects).map { |portable| { full_path: portable.full_path } } }
     let(:storage_config) do
@@ -24,7 +24,7 @@ RSpec.describe Import::Offline::Exports::CreateService, :aggregate_failures, fea
     end
 
     subject(:result) do
-      described_class.new(current_user, portable_params, storage_config, organization.id).execute
+      described_class.new(current_user, portable_params, storage_config).execute
     end
 
     before do
@@ -78,8 +78,22 @@ RSpec.describe Import::Offline::Exports::CreateService, :aggregate_failures, fea
       expect(relation_exports.pluck(:project_id)).to match_array([projects[0].id, projects[1].id, nil, nil])
     end
 
-    it 'sets the organization_id on the offline export' do
+    it 'sets the organization_id from the exported resources' do
       expect(result.payload).to have_attributes(organization_id: organization.id)
+      expect(result.payload.configuration).to have_attributes(organization_id: organization.id)
+    end
+
+    context 'when resources belong to different organizations' do
+      let_it_be(:other_organization_group) do
+        create(:group, owners: current_user, organization: create(:organization))
+      end
+
+      let(:portable_params) do
+        [{ full_path: groups[0].full_path }, { full_path: other_organization_group.full_path }]
+      end
+
+      it_behaves_like 'an error response',
+        error: 'All exported resources must belong to the same organization'
     end
 
     context 'when GitLab URL contains embedded credentials' do
@@ -215,6 +229,14 @@ RSpec.describe Import::Offline::Exports::CreateService, :aggregate_failures, fea
           .and be_error
           .and have_attributes(message: include(invalid_portable_error, *invalid_paths))
       end
+    end
+
+    context 'when none of the portables exist' do
+      let(:portable_params) { [{ full_path: 'nonexistent/group' }, { full_path: 'nonexistent/project' }] }
+
+      it_behaves_like 'an error response',
+        error: 'You do not have permission to export the following resources or they do not exist: ' \
+          'nonexistent/group, nonexistent/project'
     end
 
     context 'when portable params are not provided' do

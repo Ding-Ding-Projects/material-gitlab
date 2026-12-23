@@ -13,7 +13,9 @@ module Ci
       sidekiq_options retry: 1, dead: false
 
       def perform
-        DropRunningService.new.execute
+        over_time = DropRunningService.new.execute
+
+        log_extra_metadata_on_done(:over_time, over_time)
       end
     end
   end

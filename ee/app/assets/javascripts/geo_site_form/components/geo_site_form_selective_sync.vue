@@ -10,33 +10,9 @@ import GeoSiteFormShards from './geo_site_form_shards.vue';
 export default {
   name: 'GeoSiteFormSelectiveSync',
   i18n: {
-    syncSettings: s__('Geo|Synchronization settings'),
-    syncSubtitle: s__('Geo|Set what should be replicated by this secondary site.'),
     learnMore: __('Learn more'),
     selectiveSyncFieldLabel: s__('Geo|Selective synchronization'),
-    selectiveSyncFieldDescriptionOld: s__('Geo|Choose specific groups or storage shards.'),
-    selectiveSyncPopoverTextOld: s__(
-      'Geo|Geo allows you to choose specific groups or storage shards to replicate.',
-    ),
-    selectiveSyncFieldDescriptionNew: s__(
-      'Geo|Choose specific groups, storage shards, or organizations.',
-    ),
-    selectiveSyncPopoverTextNew: s__(
-      'Geo|Geo allows you to choose specific groups, storage shards, or organizations to replicate.',
-    ),
-    namespacesSelectFieldLabel: s__('Geo|Groups to synchronize'),
-    shardsSelectFieldLabel: s__('Geo|Shards to synchronize'),
-    organizationsSelectFieldLabel: s__('Geo|Organizations to synchronize'),
     objectStorageFieldLabel: s__('Geo|Object Storage replication'),
-    objectStorageFieldDescription: s__(
-      'Geo|If enabled, GitLab will handle Object Storage replication using Geo.',
-    ),
-    objectStorageFieldPopoverText: s__(
-      'Geo|Geo can replicate objects stored in Object Storage (AWS S3, or other compatible object storage).',
-    ),
-    objectStorageCheckboxLabel: s__(
-      'Geo|Allow this secondary site to replicate content on Object Storage',
-    ),
   },
   components: {
     GlFormGroup,
@@ -74,13 +50,15 @@ export default {
     },
     selectiveSyncFieldDescription() {
       return this.selectiveSyncOrganizationsAvailable
-        ? this.$options.i18n.selectiveSyncFieldDescriptionNew
-        : this.$options.i18n.selectiveSyncFieldDescriptionOld;
+        ? s__('Geo|Choose specific groups, storage shards, or organizations.')
+        : s__('Geo|Choose specific groups or storage shards.');
     },
     selectiveSyncPopoverText() {
       return this.selectiveSyncOrganizationsAvailable
-        ? this.$options.i18n.selectiveSyncPopoverTextNew
-        : this.$options.i18n.selectiveSyncPopoverTextOld;
+        ? s__(
+            'Geo|Geo allows you to choose specific groups, storage shards, or organizations to replicate.',
+          )
+        : s__('Geo|Geo allows you to choose specific groups or storage shards to replicate.');
     },
     selectiveSyncNamespaces() {
       return this.siteData.selectiveSyncType === this.selectiveSyncTypes.NAMESPACES.value;
@@ -106,9 +84,9 @@ export default {
 
 <template>
   <div ref="geoSiteFormSelectiveSyncContainer">
-    <h2 class="gl-my-5 gl-text-size-h2">{{ $options.i18n.syncSettings }}</h2>
+    <h2 class="gl-my-5 gl-text-size-h2">{{ s__('Geo|Synchronization settings') }}</h2>
     <p class="gl-mb-5">
-      {{ $options.i18n.syncSubtitle }}
+      {{ s__('Geo|Set what should be replicated by this secondary site.') }}
     </p>
     <gl-form-group
       :description="selectiveSyncFieldDescription"
@@ -147,7 +125,7 @@ export default {
     </gl-form-group>
     <gl-form-group
       v-if="selectiveSyncNamespaces"
-      :label="$options.i18n.namespacesSelectFieldLabel"
+      :label="s__('Geo|Groups to synchronize')"
       label-for="site-synchronization-namespaces-field"
     >
       <geo-site-form-namespaces
@@ -158,7 +136,7 @@ export default {
     </gl-form-group>
     <gl-form-group
       v-if="selectiveSyncShards"
-      :label="$options.i18n.shardsSelectFieldLabel"
+      :label="s__('Geo|Shards to synchronize')"
       label-for="site-synchronization-shards-field"
     >
       <geo-site-form-shards
@@ -170,7 +148,7 @@ export default {
     </gl-form-group>
     <gl-form-group
       v-if="selectiveSyncOrganizations"
-      :label="$options.i18n.organizationsSelectFieldLabel"
+      :label="s__('Geo|Organizations to synchronize')"
       label-for="site-synchronization-organizations-field"
     >
       <geo-site-form-organizations
@@ -180,7 +158,7 @@ export default {
       />
     </gl-form-group>
     <gl-form-group
-      :description="$options.i18n.objectStorageFieldDescription"
+      :description="s__('Geo|If enabled, GitLab will handle Object Storage replication using Geo.')"
       data-testid="object-storage-form-group"
     >
       <template #label>
@@ -196,7 +174,11 @@ export default {
             :title="$options.i18n.objectStorageFieldLabel"
           >
             <p class="gl-text-base">
-              {{ $options.i18n.objectStorageFieldPopoverText }}
+              {{
+                s__(
+                  'Geo|Geo can replicate objects stored in Object Storage (AWS S3, or other compatible object storage).',
+                )
+              }}
             </p>
             <gl-link :href="$options.OBJECT_STORAGE_MORE_INFO" target="_blank">{{
               $options.i18n.learnMore
@@ -206,7 +188,7 @@ export default {
       </template>
       <!-- eslint-disable vue/no-mutating-props -->
       <gl-form-checkbox id="site-object-storage-field" v-model="siteData.syncObjectStorage">{{
-        $options.i18n.objectStorageCheckboxLabel
+        s__('Geo|Allow this secondary site to replicate content on Object Storage')
       }}</gl-form-checkbox>
       <!-- eslint-enable vue/no-mutating-props -->
     </gl-form-group>

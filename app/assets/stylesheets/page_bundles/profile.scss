@@ -1,9 +1,6 @@
 @import 'mixins_and_variables_and_functions';
 @import 'framework/mixins';
 
-$profile-grid-gap: 2rem;
-$profile-grid-flex: 1fr;
-
 .edit-user {
   .emoji-menu-toggle-button {
     @include emoji-menu-toggle-button;
@@ -31,11 +28,6 @@ $profile-grid-flex: 1fr;
   }
 }
 
-.calendar-help {
-  // Match width of calendar
-  max-width: 864px;
-}
-
 .user-profile-activity {
   &:not(:last-child)::before {
     @include vertical-line(16px, 10px);
@@ -44,65 +36,8 @@ $profile-grid-flex: 1fr;
   }
 }
 
-.user-calendar-activities {
-  direction: ltr;
-
-  .str-truncated {
-    max-width: 70%;
-  }
-}
-
-.user-contrib-text {
-  font-size: 11px;
-  fill: var(--gl-text-color-subtle);
-}
-
-.user-profile {
-  position: relative;
-
-  // Home panel show profile sidebar
-  // information on top
-  @include gl-container-width-down(lg, panel) {
-    display: flex;
-    flex-direction: column;
-
-    .user-profile-sidebar {
-      order: -1;
-      flex-basis: 100%;
-    }
-  }
-
-  @include gl-container-width-up(lg, panel) {
-    display: grid;
-    grid-template-columns: $profile-grid-flex;
-    gap: $profile-grid-gap;
-
-    .profile-header {
-      position: sticky;
-      top: 0;
-      height: $calc-application-viewport-height;
-      padding-left: $gl-spacing-scale-2;
-    }
-  }
-
-  .activities-block {
-    // stylelint-disable-next-line gitlab/no-gl-class
-    .gl-label-scoped {
-      --label-inset-border: inset 0 0 0 1px currentColor;
-    }
-  }
-}
-
 .key-created-at {
   line-height: 42px;
-}
-
-.key-list-item {
-  .key-list-item-info {
-    @include gl-container-width-up(sm, panel) {
-      float: left;
-    }
-  }
 }
 
 .ssh-keys-list {
@@ -118,35 +53,6 @@ $profile-grid-flex: 1fr;
   li {
     padding: 3px 0;
     border: 0;
-  }
-}
-
-.user-profile-with-sidebar {
-  z-index: 2;
-
-  @include gl-container-width-up(lg, panel) {
-    display: grid;
-    grid-template-columns: $profile-grid-flex $right-sidebar-width;
-    gap: $profile-grid-gap;
-  }
-}
-
-
-.user-profile-sidebar,
-.user-profile-content {
-  min-width: 1px; // grid overflow fix
-}
-
-.provider-btn-group {
-  display: inline-block;
-  margin-right: 10px;
-  margin-bottom: 10px;
-  border-radius: 3px;
-  @apply gl-border;
-
-  &:last-child {
-    margin-right: 0;
-    margin-bottom: 0;
   }
 }
 
@@ -176,7 +82,7 @@ $profile-grid-flex: 1fr;
   @apply gl-bg-subtle;
 }
 
-.user-activity-content, .user-calendar-activities {
+.user-activity-content {
   position: relative;
 
   .system-note-image {
@@ -191,4 +97,12 @@ $profile-grid-flex: 1fr;
       fill: var(--gl-status-neutral-icon-color) !important;
     }
   }
+}
+
+// The profile README (users/profile/readme/components/profile_readme.vue) wraps the
+// repository README preview. The wrapper provides the border so it stays intact when
+// the content is truncated, so drop the preview's own border and outer margin.
+.profile-readme .readme-holder {
+  margin: 0;
+  border: 0;
 }

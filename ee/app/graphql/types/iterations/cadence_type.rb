@@ -21,8 +21,8 @@ module Types
       field :iterations_in_advance, GraphQL::Types::Int,
         null: true, description: 'Number of future iterations to schedule in addition to the current one.'
 
-      field :start_date, Types::TimeType,
-        null: true, description: 'Timestamp of the automation start date.'
+      field :start_date, Types::DateType,
+        null: true, description: 'Automation start date.'
 
       field :automatic, GraphQL::Types::Boolean,
         null: true, description: 'Whether the iteration cadence should automatically generate upcoming iterations.'

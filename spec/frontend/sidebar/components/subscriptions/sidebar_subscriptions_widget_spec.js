@@ -1,10 +1,11 @@
 import { GlAnimatedNotificationIcon } from '@gitlab/ui';
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import { createAlert } from '~/alert';
 import SidebarSubscriptionWidget from '~/sidebar/components/subscriptions/sidebar_subscriptions_widget.vue';
 import issueSubscribedQuery from '~/sidebar/queries/issue_subscribed.query.graphql';
@@ -54,6 +55,9 @@ describe('Sidebar Subscriptions Widget', () => {
         iid: '1',
         issuableType,
       },
+      directives: {
+        GlTooltip: createMockDirective('gl-tooltip'),
+      },
     });
   };
 
@@ -70,6 +74,17 @@ describe('Sidebar Subscriptions Widget', () => {
       expect(findSubscribeButton().exists()).toBe(true);
       expect(findNotificationIconIsOn()).toBe(true);
     });
+
+    it('shows the tooltip on top', () => {
+      expect(getBinding(findSubscribeButton().element, 'gl-tooltip').value).toEqual({
+        placement: 'top',
+      });
+    });
+
+    it('labels the button "Notifications" and sets aria-pressed to false', () => {
+      expect(findSubscribeButton().attributes('aria-label')).toBe('Notifications');
+      expect(findSubscribeButton().attributes('aria-pressed')).toBe('false');
+    });
   });
 
   describe('when user is subscribed to the issue', () => {
@@ -84,15 +99,24 @@ describe('Sidebar Subscriptions Widget', () => {
       expect(findSubscribeButton().exists()).toBe(true);
       expect(findNotificationIconIsOn()).toBe(false);
     });
+
+    it('labels the button "Notifications" and sets aria-pressed to true', () => {
+      expect(findSubscribeButton().attributes('aria-label')).toBe('Notifications');
+      expect(findSubscribeButton().attributes('aria-pressed')).toBe('true');
+    });
   });
 
-  it('displays an alert message when query is rejected', async () => {
-    createComponent({
-      subscriptionsQueryHandler: jest.fn().mockRejectedValue('Houston, we have a problem'),
+  describe('when query is rejected', () => {
+    beforeEach(async () => {
+      createComponent({
+        subscriptionsQueryHandler: jest.fn().mockRejectedValue('Houston, we have a problem'),
+      });
+      await waitForPromises();
     });
-    await waitForPromises();
 
-    expect(createAlert).toHaveBeenCalled();
+    it('displays an alert message', () => {
+      expect(createAlert).toHaveBeenCalled();
+    });
   });
 
   describe('merge request', () => {
@@ -104,21 +128,31 @@ describe('Sidebar Subscriptions Widget', () => {
       expect(findNotificationIcon().exists()).toBe(true);
     });
 
+    it('shows the tooltip at the bottom', () => {
+      createComponent({ issuableType: 'merge_request' });
+
+      expect(getBinding(findSubscribeButton().element, 'gl-tooltip').value).toEqual({
+        placement: 'bottom',
+      });
+    });
+
     it('is disabled while loading', () => {
       createComponent({ issuableType: 'merge_request' });
 
       expect(findSubscribeButton().attributes('disabled')).toBeDefined();
     });
 
-    it('displays toast when mutation is successful', async () => {
-      createComponent({ issuableType: 'merge_request' });
-      await waitForPromises();
+    describe('when mutation is successful', () => {
+      beforeEach(async () => {
+        createComponent({ issuableType: 'merge_request' });
+        await waitForPromises();
+        await findSubscribeButton().vm.$emit('click');
+        await waitForPromises();
+      });
 
-      await findSubscribeButton().vm.$emit('click');
-
-      await waitForPromises();
-
-      expect(toast).toHaveBeenCalledWith('Notifications turned on.');
+      it('displays toast', () => {
+        expect(toast).toHaveBeenCalledWith('Notifications turned on.');
+      });
     });
   });
 });

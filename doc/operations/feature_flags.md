@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Create and maintain custom feature flags for your application.
 title: Feature flags
 ---
@@ -55,6 +55,66 @@ To create and enable a feature flag:
 
 To change these settings, select **Edit** ({{< icon name="pencil" >}})
 next to any feature flag in the list.
+
+## Restrict who can manage feature flags
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/8239) in GitLab 19.4 [with a feature flag](../administration/feature_flags/_index.md) named `feature_flag_management_permissions`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+By default, any project member with at least the Developer role can create, update,
+toggle, and delete feature flags. To meet change-control or compliance requirements,
+you can raise this threshold.
+
+Prerequisites:
+
+- You must have at least the Maintainer role for the project.
+- To change the minimum role away from `owner` or `no_one_allowed`, you must have the
+  Owner role for the project.
+
+To set the minimum role:
+
+1. In the left sidebar, select **Search or go to** and find your project.
+1. Select **Settings** > **CI/CD**.
+1. Expand **Feature flags**.
+1. Select a role.
+1. Select **Save changes**.
+
+Alternatively, set the minimum role with the
+[Update feature flag settings](../api/feature_flags.md#update-feature-flag-settings) REST endpoint:
+
+```shell
+curl --request PUT \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --url "https://gitlab.example.com/api/v4/projects/<project_id>/feature_flags_settings?minimum_role=maintainer"
+```
+
+You can also set it as the `feature_flags_minimum_role` attribute of the
+[Update a project](../api/projects.md#update-a-project) endpoint, to configure several
+project settings in one request.
+
+The setting accepts one of the following values:
+
+| Value            | Who can manage feature flags |
+|------------------|------------------------------|
+| `developer`      | Members with at least the Developer role. This is the default and matches the behavior in earlier GitLab versions. |
+| `maintainer`     | Members with at least the Maintainer role. |
+| `owner`          | Members with the Owner role. |
+| `no_one_allowed` | No one, including instance administrators. Use this value to freeze feature flag management entirely. |
+
+Members below the threshold can still view feature flags and their status if they have at least
+the Developer role, but cannot create, update, toggle, or delete them. They also cannot create,
+edit, or delete [user lists](#user-list), because a user list changes which users a flag applies to.
+
+> [!warning]
+> A Maintainer can set `owner` or `no_one_allowed`, but then cannot change it back.
+> Only a member with the Owner role can move the setting off either value.
 
 ## Maximum number of feature flags
 
@@ -115,6 +175,11 @@ The rollout percentage can be from 0% to 100%.
 
 Selecting a consistency based on User IDs functions the same as the [percent of Users](#percent-of-users) rollout.
 
+The **Group ID** field defaults to `default` and must contain 1 to 32 lowercase letters.
+Strategies across flags with the same group ID and stickiness ID select the same users at the same
+rollout percentage.
+Change the group ID to get an independent rollout bucket.
+
 > [!warning]
 > Selecting **Random** provides inconsistent application behavior for individual users.
 
@@ -133,8 +198,13 @@ but not anonymous users.
 [Percent rollout](#percent-rollout) with a consistency based on **User IDs** has the same
 behavior. You should use percent rollout because it's more flexible than percent of users.
 
+The **Group ID** field defaults to `default` and must contain 1 to 32 lowercase letters.
+Strategies across flags with the same group ID and user ID select the same users at the same rollout
+percentage.
+Change the group ID to get an independent rollout bucket.
+
 > [!warning]
-> If the percent of users strategy is selected, then the Unleash client **must** be given a user
+> If the percent of users strategy is selected, then the Unleash client must be given a user
 > ID for the feature to be enabled. See the [Ruby example](#ruby-application-example) below.
 
 ### User IDs
@@ -147,7 +217,7 @@ Enter user IDs as a comma-separated list of values (for example,
 User IDs are identifiers for your application users. They do not need to be GitLab users.
 
 > [!warning]
-> The Unleash client **must** be given a user ID for the feature to be enabled for
+> The Unleash client must be given a user ID for the feature to be enabled for
 > target users. See the [Ruby example](#ruby-application-example) below.
 
 ### User List
@@ -350,7 +420,13 @@ else
 end
 ```
 
-### Unleash Proxy example
+<!--- start_remove The following content will be removed on remove_date: '2026-11-26' -->
+
+### Unleash Proxy example (deprecated)
+
+> [!warning]
+> Unleash Proxy was [deprecated](https://github.com/Unleash/unleash-proxy/blob/main/README.md) on 2023-09-06.
+> EOL is scheduled for 2026-11-26.
 
 As of [Unleash Proxy](https://docs.getunleash.io/reference/unleash-proxy) version
 0.2, the proxy is compatible with feature flags.
@@ -382,6 +458,8 @@ docker run \
 There is a limitation when using the Unleash Proxy where each proxy instance can request flags only for the environment named in `UNLEASH_APP_NAME`. The Proxy sends
 this to GitLab on behalf of the client, which means the client can't override it.
 
+<!--- end_remove -->
+
 ## Feature flag related issues
 
 {{< details >}}
@@ -395,7 +473,7 @@ You can link related issues to a feature flag. In the feature flag **Linked issu
 select the `+` button and input the issue reference number or the full URL of the issue.
 The issues then appear in the related feature flag and the other way round.
 
-This feature is similar to the [linked issues](../user/project/issues/related_issues.md) feature.
+This feature is similar to the [linked issues](../user/work_items/linked_items.md) feature.
 
 ## Performance factors
 
@@ -407,20 +485,36 @@ For more information, see [using feature flags](#using-feature-flags).
 ### Maximum supported clients in application nodes
 
 GitLab accepts as many client requests as possible until it hits the [rate limit](../rate_limits/_index.md).
-The feature flag API is considered **Unauthenticated traffic (from a given IP address)**. For GitLab.com, see the [GitLab.com specific limits](../user/gitlab_com/_index.md).
+The feature flag API is considered **Unauthenticated traffic** and is limited for each source IP address.
+For GitLab.com, see the [GitLab.com specific limits](../user/gitlab_com/_index.md).
+
+Because the rate limit applies to each source IP, all clients behind a shared egress address draw on one quota, together with any other GitLab.com traffic from that address.
 
 The polling rate is configurable in SDKs. Provided that all clients are requesting from the same IP:
 
 - At one request per minute, supports approximately 500 clients (8 RPS).
 - At one request per 15 sec, supports approximately 125 clients.
 
-For applications looking for a more scalable solution, you should use [Unleash Proxy](#unleash-proxy-example).
-On GitLab.com, you should use Unleash Proxy to reduce the chance of being rate limited across endpoints.
-This proxy server sits between the server and clients. It makes requests to the server on behalf of the client groups,
-so the number of outbound requests can be greatly reduced. If you still get `429` responses, increase the `UNLEASH_FETCH_INTERVAL` value in the Unleash Proxy.
+To increase available throughput, distribute clients across multiple egress addresses. Because the limit is for each source IP, this requires no application change.
 
-There is also an [issue](https://gitlab.com/gitlab-org/gitlab/-/issues/295472) to give more
-capacity to the current rate limit.
+For applications that need to reduce outbound request volume, the Unleash Proxy sits
+between your clients and GitLab. It makes requests on behalf of client groups, so many
+client-side evaluations collapse into a small number of outbound calls. If you run the
+proxy and still receive `429` responses, increase its `UNLEASH_FETCH_INTERVAL` value.
+
+The Unleash Proxy is deprecated upstream and reaches planned end of life on November 26, 2026. After that date, no further releases, including security releases, are planned. It continues to work against the GitLab feature flags API and remains the only component known to do so.
+
+> [!warning]
+> Unleash Edge, the [recommended](https://docs.getunleash.io/unleash-edge/migrate-from-proxy) replacement
+> for Unleash Proxy, is not compatible with GitLab. The incompatibility is structural, not a matter of
+> configuration:
+>
+> - Environment model. GitLab implements a pre-v4 Unleash environment model. From Unleash v4 onward,
+>   the environment is encoded in the API key.
+> - Token format. Edge requires valid Unleash tokens. GitLab issues per-project instance IDs,
+>   which are not Unleash tokens.
+> - Custom activation strategies. GitLab environment segregation relies on custom activation strategies.
+>   The Unleash Proxy supports these through `UNLEASH_CUSTOM_STRATEGIES_FILE`. Edge has no equivalent.
 
 ### Recovering from network errors
 

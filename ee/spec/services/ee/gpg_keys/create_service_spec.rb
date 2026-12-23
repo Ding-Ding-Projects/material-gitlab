@@ -7,7 +7,7 @@ RSpec.describe GpgKeys::CreateService, feature_category: :source_code_management
 
   let(:params) { attributes_for(:gpg_key) }
 
-  subject { described_class.new(user, params) }
+  subject(:create_service) { described_class.new(user, params) }
 
   describe '.audit' do
     context 'when licensed' do
@@ -16,7 +16,7 @@ RSpec.describe GpgKeys::CreateService, feature_category: :source_code_management
       end
 
       it 'creates an audit event', :aggregate_failures do
-        expect { subject.execute }.to change { GpgKey.count }.by(1)
+        expect { create_service.execute }.to change { GpgKey.count }.by(1)
                                                             .and change { AuditEventReader.count }.by(1)
 
         key = user.gpg_keys.last
@@ -37,26 +37,26 @@ RSpec.describe GpgKeys::CreateService, feature_category: :source_code_management
         stub_licensed_features(admin_audit_log: false, audit_events: false, extended_audit_events: false)
       end
 
-      it 'creates an audit event' do
-        expect { subject.execute }.to change { GpgKey.count }.by(1)
+      it 'does not create an audit event' do
+        expect { create_service.execute }.to change { GpgKey.count }.by(1)
                                                             .and not_change(AuditEventReader, :count)
       end
     end
   end
 
   it 'returns the correct value' do
-    expect(subject.execute).to eq(GpgKey.last)
+    expect(create_service.execute).to eq(GpgKey.last)
   end
 
   context 'when create operation fails' do
     let(:params) { attributes_for(:gpg_key).except(:key) }
 
     it 'does not create an audit event' do
-      expect { subject.execute }.not_to change { AuditEventReader.count }
+      expect { create_service.execute }.not_to change { AuditEventReader.count }
     end
 
     it 'returns the correct value' do
-      expect(subject.execute).to be_a_new(GpgKey)
+      expect(create_service.execute).to be_a_new(GpgKey)
     end
   end
 end

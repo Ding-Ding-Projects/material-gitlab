@@ -17,8 +17,10 @@ RSpec.describe Projects::LfsPointers::LfsDownloadLinkListService, feature_catego
 
   let(:invalid_object_response) do
     [
-      'oid' => 'whatever',
-      'size' => 123
+      {
+        'oid' => 'whatever',
+        'size' => 123
+      }
     ]
   end
 
@@ -89,7 +91,7 @@ RSpec.describe Projects::LfsPointers::LfsDownloadLinkListService, feature_catego
           remote_uri,
           {
             body: { operation: 'download', objects: batch.map { |k, v| { oid: k, size: v } } }.to_json,
-            headers: subject.send(:headers)
+            headers: service.send(:headers)
           }
         ).and_return(response)
       end
@@ -198,7 +200,7 @@ RSpec.describe Projects::LfsPointers::LfsDownloadLinkListService, feature_catego
       end
     end
 
-    context 'credentials' do
+    context 'with credentials' do
       context 'when the download link and the lfs_endpoint have the same host' do
         context 'when lfs_endpoint has credentials' do
           let(:import_url) { 'http://user:password@www.gitlab.com/demo/repo.git' }
@@ -254,7 +256,7 @@ RSpec.describe Projects::LfsPointers::LfsDownloadLinkListService, feature_catego
       end
 
       it 'raises an error' do
-        expect { subject.send(:download_links_for, new_oids) }.to raise_error(described_class::DownloadLinksError)
+        expect { service.send(:download_links_for, new_oids) }.to raise_error(described_class::DownloadLinksError)
       end
 
       it 'logs the sanitized endpoint and response details for troubleshooting', :aggregate_failures do
@@ -268,7 +270,7 @@ RSpec.describe Projects::LfsPointers::LfsDownloadLinkListService, feature_catego
           )
         )
 
-        expect { subject.send(:download_links_for, new_oids) }.to raise_error(described_class::DownloadLinksError)
+        expect { service.send(:download_links_for, new_oids) }.to raise_error(described_class::DownloadLinksError)
       end
     end
 
@@ -284,12 +286,12 @@ RSpec.describe Projects::LfsPointers::LfsDownloadLinkListService, feature_catego
       end
 
       it 'raises a DownloadLinksRequestUnauthorizedError' do
-        expect { subject.send(:download_links_for, new_oids) }
+        expect { service.send(:download_links_for, new_oids) }
           .to raise_error(described_class::DownloadLinksRequestUnauthorizedError)
       end
 
       it 'is a kind of DownloadLinksError so existing rescues still catch it' do
-        expect { subject.send(:download_links_for, new_oids) }
+        expect { service.send(:download_links_for, new_oids) }
           .to raise_error(described_class::DownloadLinksError)
       end
 
@@ -304,7 +306,7 @@ RSpec.describe Projects::LfsPointers::LfsDownloadLinkListService, feature_catego
           )
         )
 
-        expect { subject.send(:download_links_for, new_oids) }
+        expect { service.send(:download_links_for, new_oids) }
           .to raise_error(described_class::DownloadLinksRequestUnauthorizedError)
       end
 
@@ -332,7 +334,7 @@ RSpec.describe Projects::LfsPointers::LfsDownloadLinkListService, feature_catego
           expect(payload[:response_body]).to include('http://*****:*****@www.gitlab.com/demo/repo.git')
         end
 
-        expect { subject.send(:download_links_for, new_oids) }
+        expect { service.send(:download_links_for, new_oids) }
           .to raise_error(described_class::DownloadLinksRequestUnauthorizedError)
       end
 
@@ -344,14 +346,14 @@ RSpec.describe Projects::LfsPointers::LfsDownloadLinkListService, feature_catego
 
         expect(Gitlab::AppLogger).to receive(:error).with(hash_including(:response_body))
 
-        expect { subject.send(:download_links_for, new_oids) }
+        expect { service.send(:download_links_for, new_oids) }
           .to raise_error(described_class::DownloadLinksRequestUnauthorizedError)
       end
 
       it 'still raises the caller error if logging itself fails', :aggregate_failures do
         allow(Gitlab::AppLogger).to receive(:error).and_raise(StandardError, 'logging boom')
 
-        expect { subject.send(:download_links_for, new_oids) }
+        expect { service.send(:download_links_for, new_oids) }
           .to raise_error(described_class::DownloadLinksRequestUnauthorizedError)
       end
     end
@@ -362,7 +364,7 @@ RSpec.describe Projects::LfsPointers::LfsDownloadLinkListService, feature_catego
         allow(response).to receive(:body).and_return(body)
         allow(Gitlab::HTTP).to receive(:post).and_return(response)
 
-        expect { subject.send(:download_links_for, new_oids) }.to raise_error(described_class::DownloadLinksError)
+        expect { service.send(:download_links_for, new_oids) }.to raise_error(described_class::DownloadLinksError)
       end
     end
 
@@ -373,11 +375,58 @@ RSpec.describe Projects::LfsPointers::LfsDownloadLinkListService, feature_catego
 
   describe '#parse_response_links' do
     it 'does not add oid entry if href not found' do
-      expect(subject).to receive(:log_error).with("Link for Lfs Object with oid whatever not found or invalid.")
+      expect(service).to receive(:log_error).with("Link for Lfs Object with oid whatever not found or invalid.")
 
-      result = subject.send(:parse_response_links, invalid_object_response)
+      result = service.send(:parse_response_links, invalid_object_response)
 
       expect(result).to be_empty
+    end
+  end
+
+  context 'with an authorization header' do
+    let(:import_url) { 'https://github.com/demo/repo.git' }
+    let(:authorization_origin) { URI.parse(import_url) }
+
+    subject(:service) do
+      described_class.new(
+        project,
+        remote_uri: remote_uri,
+        authorization_header: 'Basic token',
+        authorization_origin: authorization_origin
+      )
+    end
+
+    it 'sends the header without following redirects' do
+      service.each_link(new_oids) { |_| nil }
+
+      expect(Gitlab::HTTP).to have_received(:post).with(
+        remote_uri,
+        hash_including(
+          follow_redirects: false,
+          headers: hash_including('Authorization' => 'Basic token')
+        )
+      )
+    end
+
+    where(
+      endpoint: [
+        'https://lfs.example.com/demo/repo.git/info/lfs/objects/batch',
+        'http://github.com/demo/repo.git/info/lfs/objects/batch',
+        'https://github.com:8443/demo/repo.git/info/lfs/objects/batch',
+        'https://user:pass@github.com/demo/repo.git/info/lfs/objects/batch',
+        '/demo/repo.git/info/lfs/objects/batch'
+      ]
+    )
+
+    with_them do
+      let(:remote_uri) { URI.parse(endpoint) }
+
+      it 'does not send the header to an endpoint outside the repository origin' do
+        expect { service.each_link(new_oids) { |_| nil } }
+          .to raise_error(described_class::UntrustedAuthorizationOriginError)
+
+        expect(Gitlab::HTTP).not_to have_received(:post)
+      end
     end
   end
 end

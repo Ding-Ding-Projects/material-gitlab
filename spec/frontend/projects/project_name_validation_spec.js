@@ -1,5 +1,5 @@
 import { resetHTMLFixture, setHTMLFixture } from 'helpers/fixtures';
-import { validateProjectName, initProjectNameValidation } from '~/projects/project_name_validation';
+import { validateProjectName } from '~/projects/project_name_validation';
 
 describe('Project name validation', () => {
   describe('with DOM', () => {
@@ -26,102 +26,72 @@ describe('Project name validation', () => {
     });
 
     describe('validateProjectName', () => {
-      it('shows the error and sets ARIA attributes when the name is invalid', () => {
-        input.value = '.invalid';
+      describe('when the name is invalid', () => {
+        let result;
 
-        const result = validateProjectName(input, error, description);
+        beforeEach(() => {
+          input.value = '.invalid';
+          result = validateProjectName(input, error, description);
+        });
 
-        expect(result).toBe(true);
-        expect(error.innerText).toBe(
-          'Project name must start with a letter, digit, basic emoji, or underscore.',
-        );
-        expect(error.classList.contains('gl-hidden')).toBe(false);
-        expect(description.classList.contains('gl-hidden')).toBe(true);
-        expect(input.getAttribute('aria-invalid')).toBe('true');
-        expect(input.getAttribute('aria-describedby')).toBe('js-project-name-edit-error');
+        it('shows the error and sets ARIA attributes', () => {
+          expect(result).toBe(true);
+          expect(error.innerText).toBe(
+            'Project name must start with a letter, digit, basic emoji, or underscore.',
+          );
+          expect(error.classList.contains('gl-hidden')).toBe(false);
+          expect(description.classList.contains('gl-hidden')).toBe(true);
+          expect(input.getAttribute('aria-invalid')).toBe('true');
+          expect(input.getAttribute('aria-describedby')).toBe('js-project-name-edit-error');
+        });
       });
 
-      it('shows the required error when the name is empty', () => {
-        input.value = '   ';
+      describe('when the name is empty', () => {
+        let result;
 
-        const result = validateProjectName(input, error, description);
+        beforeEach(() => {
+          input.value = '   ';
+          result = validateProjectName(input, error, description);
+        });
 
-        expect(result).toBe(true);
-        expect(error.innerText).toBe('Project name is required.');
+        it('shows the required error', () => {
+          expect(result).toBe(true);
+          expect(error.innerText).toBe('Project name is required.');
+        });
       });
 
-      it('hides the error and restores the description when the name is valid', () => {
-        input.value = 'valid-name';
+      describe('when the name is valid', () => {
+        let result;
 
-        const result = validateProjectName(input, error, description);
+        beforeEach(() => {
+          input.value = 'valid-name';
+          result = validateProjectName(input, error, description);
+        });
 
-        expect(result).toBe(false);
-        expect(error.classList.contains('gl-hidden')).toBe(true);
-        expect(description.classList.contains('gl-hidden')).toBe(false);
-        expect(input.getAttribute('aria-invalid')).toBe('false');
-        expect(input.getAttribute('aria-describedby')).toBe('js-project-name-edit-description');
+        it('hides the error and restores the description', () => {
+          expect(result).toBe(false);
+          expect(error.classList.contains('gl-hidden')).toBe(true);
+          expect(description.classList.contains('gl-hidden')).toBe(false);
+          expect(input.getAttribute('aria-invalid')).toBe('false');
+          expect(input.getAttribute('aria-describedby')).toBe('js-project-name-edit-description');
+        });
       });
 
-      it('removes aria-describedby when no description is provided and the name is valid', () => {
-        input.value = 'valid-name';
+      describe('when no description is provided and the name is valid', () => {
+        beforeEach(() => {
+          input.value = 'valid-name';
+          validateProjectName(input, error, null);
+        });
 
-        validateProjectName(input, error, null);
-
-        expect(input.getAttribute('aria-describedby')).toBe(null);
+        it('removes aria-describedby', () => {
+          expect(input.getAttribute('aria-describedby')).toBe(null);
+        });
       });
 
-      it('returns false when the error element is missing', () => {
-        expect(validateProjectName(input, null, description)).toBe(false);
-      });
-    });
-
-    describe('initProjectNameValidation', () => {
-      let form;
-
-      beforeEach(() => {
-        form = document.querySelector('.js-general-settings-form');
-        initProjectNameValidation();
-      });
-
-      it('validates on keyup', () => {
-        input.value = '.invalid';
-
-        input.dispatchEvent(new KeyboardEvent('keyup'));
-
-        expect(error.classList.contains('gl-hidden')).toBe(false);
-        expect(input.getAttribute('aria-invalid')).toBe('true');
-      });
-
-      it('validates on change', () => {
-        input.value = '.invalid';
-
-        input.dispatchEvent(new Event('change'));
-
-        expect(error.classList.contains('gl-hidden')).toBe(false);
-      });
-
-      it('prevents form submission and stops propagation when the name is invalid', () => {
-        input.value = '.invalid';
-
-        const bubbleHandler = jest.fn();
-        document.body.addEventListener('submit', bubbleHandler);
-
-        const event = new Event('submit', { bubbles: true, cancelable: true });
-        form.dispatchEvent(event);
-
-        expect(event.defaultPrevented).toBe(true);
-        expect(bubbleHandler).not.toHaveBeenCalled();
-
-        document.body.removeEventListener('submit', bubbleHandler);
-      });
-
-      it('does not prevent form submission when the name is valid', () => {
-        input.value = 'valid-name';
-
-        const event = new Event('submit', { bubbles: true, cancelable: true });
-        form.dispatchEvent(event);
-
-        expect(event.defaultPrevented).toBe(false);
+      describe('when the error element is missing', () => {
+        it('returns false', () => {
+          expect(validateProjectName(input, null, description)).toBe(false);
+        });
       });
     });
   });

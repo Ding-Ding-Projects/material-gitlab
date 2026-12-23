@@ -20,7 +20,7 @@ RSpec.describe 'Merge requests > User mass updates', :js, feature_category: :cod
     sign_in(user)
   end
 
-  context 'status' do
+  context 'for status' do
     describe 'close merge request' do
       before do
         visit project_merge_requests_path(project)
@@ -29,7 +29,7 @@ RSpec.describe 'Merge requests > User mass updates', :js, feature_category: :cod
       it 'closes merge request', :js do
         change_status('Closed')
 
-        expect(page).to have_selector('.merge-request', count: 0)
+        expect(page).to have_css('.merge-request', count: 0)
       end
     end
 
@@ -43,7 +43,7 @@ RSpec.describe 'Merge requests > User mass updates', :js, feature_category: :cod
         quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/3870' do
         change_status('Open')
 
-        expect(page).to have_selector('.merge-request', count: 0)
+        expect(page).to have_css('.merge-request', count: 0)
       end
     end
 
@@ -52,11 +52,11 @@ RSpec.describe 'Merge requests > User mass updates', :js, feature_category: :cod
 
       click_button 'Bulk edit'
 
-      expect(page).not_to have_button 'Select state'
+      expect(page).to have_no_button 'Select state'
     end
   end
 
-  context 'assignee' do
+  context 'for assignee' do
     describe 'set assignee' do
       before do
         visit project_merge_requests_path(project)
@@ -78,12 +78,12 @@ RSpec.describe 'Merge requests > User mass updates', :js, feature_category: :cod
       it 'removes assignee from the merge request' do
         change_assignee('Unassigned')
 
-        expect(find('.merge-request')).not_to have_link "Assigned to #{user.name}"
+        expect(find('.merge-request')).to have_no_link "Assigned to #{user.name}"
       end
     end
   end
 
-  context 'milestone' do
+  context 'for milestone' do
     let!(:milestone) { create(:milestone, project: project) }
 
     describe 'set milestone' do
@@ -108,7 +108,7 @@ RSpec.describe 'Merge requests > User mass updates', :js, feature_category: :cod
       it 'removes milestone from the merge request' do
         change_milestone("No milestone")
 
-        expect(find('.merge-request')).not_to have_content milestone.title
+        expect(find('.merge-request')).to have_no_content milestone.title
       end
     end
   end

@@ -69,25 +69,30 @@ describe('PolicyExceptions', () => {
       ]);
     });
 
-    it('does not remove custom_roles when other than roles exception is removed', () => {
-      createComponent({
-        propsData: {
-          exceptions: mockSelectedExceptions,
-        },
+    describe('when other than roles exception is removed', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: {
+            exceptions: mockSelectedExceptions,
+          },
+        });
+
+        findPolicyExceptionsSelectedList().vm.$emit('remove', BRANCHES);
       });
 
-      findPolicyExceptionsSelectedList().vm.$emit('remove', BRANCHES);
-      expect(wrapper.emitted('changed')).toEqual([
-        [
-          'bypass_settings',
-          {
-            branches: mockBranchPatterns,
-            groups: [{ id: 1, name: 'group1' }],
-            custom_roles: ['1', '2'],
-            roles: ['maintainer', 'developer'],
-          },
-        ],
-      ]);
+      it('does not remove custom_roles', () => {
+        expect(wrapper.emitted('changed')).toEqual([
+          [
+            'bypass_settings',
+            {
+              branches: mockBranchPatterns,
+              groups: [{ id: 1, name: 'group1' }],
+              custom_roles: ['1', '2'],
+              roles: ['maintainer', 'developer'],
+            },
+          ],
+        ]);
+      });
     });
   });
 });

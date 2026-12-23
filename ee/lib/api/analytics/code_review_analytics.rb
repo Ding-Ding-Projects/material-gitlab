@@ -41,17 +41,25 @@ module API
 
       resource :analytics do
         desc 'List code review information about project' do
+          detail 'Retrieves code review analytics data for a specific project.'
           success code: 200, model: ::API::Entities::Analytics::CodeReview::MergeRequest
+          is_array true
           tags %w[code_review_analytics]
+          failure [
+            { code: 400, message: 'Bad request' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' }
+          ]
         end
         params do
-          requires :project_id, type: Integer, desc: 'Project ID'
+          requires :project_id, type: Integer, desc: 'ID of the project.'
           use :negatable_params
           use :pagination
-          optional :not, type: Hash, desc: 'Filters by the specified parameters' do
+          optional :not, type: Hash, desc: 'Return merge requests that do not match the specified parameters.' do
             use :negatable_params
           end
         end
+        route_setting :tier, :premium
         route_setting :authorization,
           permissions: :read_code_review_analytics, boundary_type: :project, boundary_param: :project_id
         get 'code_review' do

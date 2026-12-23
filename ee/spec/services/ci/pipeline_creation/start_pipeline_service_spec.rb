@@ -3,7 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Ci::PipelineCreation::StartPipelineService, feature_category: :continuous_integration do
-  let(:pipeline) { build(:ci_pipeline) }
+  let_it_be(:project) { create(:project) }
+  let(:pipeline) { build(:ci_pipeline, project: project) }
 
   subject(:service) { described_class.new(pipeline) }
 
@@ -12,7 +13,7 @@ RSpec.describe Ci::PipelineCreation::StartPipelineService, feature_category: :co
       expect(Ci::PipelineCreation::DropNotRunnableBuildsService)
         .to receive(:new)
         .with(pipeline)
-        .and_return(double('service', execute: true))
+        .and_return(instance_double(Ci::PipelineCreation::DropNotRunnableBuildsService, execute: true))
 
       service.execute
     end

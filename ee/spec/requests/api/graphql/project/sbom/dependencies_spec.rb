@@ -7,6 +7,7 @@ RSpec.describe 'Query.project(fullPath).dependencies', feature_category: :depend
   include GraphqlHelpers
 
   let_it_be(:project) { create(:project) }
+  let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
   let_it_be(:current_user) { create(:user, developer_of: project) }
   let_it_be(:variables) { { full_path: project.full_path } }
   let_it_be(:fields) do
@@ -33,7 +34,7 @@ RSpec.describe 'Query.project(fullPath).dependencies', feature_category: :depend
 
   let(:query) { pagination_query }
 
-  let!(:occurrences) { create_list(:sbom_occurrence, 5, project: project) }
+  let!(:occurrences) { create_list(:sbom_occurrence, 5, project: project, pipeline: pipeline) }
   let(:nodes_path) { %i[project dependencies nodes] }
 
   def pagination_query(params = {})
@@ -90,7 +91,7 @@ RSpec.describe 'Query.project(fullPath).dependencies', feature_category: :depend
   it_behaves_like 'when dependencies graphql query sorted by license'
 
   context 'when dependencies have no source data' do
-    let!(:occurrences) { create_list(:sbom_occurrence, 5, project: project, source: nil) }
+    let!(:occurrences) { create_list(:sbom_occurrence, 5, project: project, source: nil, pipeline: pipeline) }
 
     it 'returns nil for data which originates from a source' do
       subject
@@ -125,7 +126,9 @@ RSpec.describe 'Query.project(fullPath).dependencies', feature_category: :depend
   end
 
   context 'when dependencies have no version data' do
-    let!(:occurrences) { create_list(:sbom_occurrence, 5, project: project, component_version: nil) }
+    let!(:occurrences) do
+      create_list(:sbom_occurrence, 5, project: project, component_version: nil, pipeline: pipeline)
+    end
 
     it 'returns a nil version' do
       subject
@@ -167,7 +170,7 @@ RSpec.describe 'Query.project(fullPath).dependencies', feature_category: :depend
       parent = occurrences.first
 
       # create 1 occurrence and 1 graph path
-      occ = create(:sbom_occurrence, project: project)
+      occ = create(:sbom_occurrence, project: project, pipeline: pipeline)
       create(:sbom_graph_path, descendant: occ, ancestor: parent, project: project)
 
       # capture control query count the current set of occurrences
@@ -177,7 +180,7 @@ RSpec.describe 'Query.project(fullPath).dependencies', feature_category: :depend
       end.count
 
       # create multiple occurrences
-      occurrence_list = create_list(:sbom_occurrence, 5, project: project)
+      occurrence_list = create_list(:sbom_occurrence, 5, project: project, pipeline: pipeline)
       occurrence_list.each do |occ|
         create(:sbom_graph_path, descendant: occ, ancestor: parent, project: project)
       end
@@ -185,6 +188,81 @@ RSpec.describe 'Query.project(fullPath).dependencies', feature_category: :depend
       expect do
         post_graphql(query, current_user: current_user, variables: variables)
       end.not_to exceed_query_limit(control_count)
+    end
+  end
+
+  describe 'vulnerabilities and vulnerabilityCount fields' do
+    let_it_be(:fields) do
+      <<~FIELDS
+        id
+        vulnerabilityCount
+        vulnerabilities(first: 2) {
+          pageInfo { hasNextPage }
+          nodes { id policyViolations }
+        }
+      FIELDS
+    end
+
+    def link_vulnerabilities(occurrence, count)
+      create_list(:vulnerability, count, :with_finding, project: project).each do |vulnerability|
+        create(:sbom_occurrences_vulnerability, occurrence: occurrence, vulnerability: vulnerability, project: project)
+      end
+    end
+
+    it 'returns one page of vulnerabilities and the full count for each dependency' do
+      occurrences.each { |occurrence| link_vulnerabilities(occurrence, 3) }
+
+      subject
+
+      expect(graphql_data_at(*nodes_path)).to all(include(
+        'vulnerabilityCount' => 3,
+        'vulnerabilities' => include('pageInfo' => { 'hasNextPage' => true }, 'nodes' => have_attributes(size: 2))
+      ))
+    end
+
+    it 'gives every dependency its own next page when they share one cursor', :aggregate_failures do
+      vulnerability_ids = occurrences.first(2).to_h do |occurrence|
+        [occurrence.to_gid.to_s, link_vulnerabilities(occurrence, 3).map { |vulnerability| vulnerability.to_gid.to_s }]
+      end
+
+      cursor = vulnerability_pages.dig(vulnerability_ids.each_key.first, 'pageInfo', 'endCursor')
+      second_pages = vulnerability_pages(after: cursor)
+
+      vulnerability_ids.each do |dependency_id, ids|
+        expect(second_pages.dig(dependency_id, 'nodes')).to eq([{ 'id' => ids.last }])
+      end
+    end
+
+    def vulnerability_pages(after: nil)
+      args = after ? %(first: 2, after: "#{after}") : 'first: 2'
+      selection = "dependencies { nodes { id vulnerabilities(#{args}) { pageInfo { endCursor } nodes { id } } } }"
+
+      post_graphql(graphql_query_for(:project, variables, selection), current_user: current_user)
+
+      graphql_data_at(*nodes_path).to_h { |node| [node['id'], node['vulnerabilities']] }
+    end
+
+    context 'with page arguments' do
+      where(:page_args) { ['first: 2', 'last: 2'] }
+
+      with_them do
+        let(:fields) { "id vulnerabilityCount vulnerabilities(#{page_args}) { nodes { id policyViolations } }" }
+
+        it 'does not add queries per dependency' do
+          occurrences.first(2).each { |occurrence| link_vulnerabilities(occurrence, 3) }
+          post_graphql(query, current_user: current_user, variables: variables)
+
+          control = ActiveRecord::QueryRecorder.new do
+            post_graphql(query, current_user: current_user, variables: variables)
+          end
+
+          occurrences.drop(2).each { |occurrence| link_vulnerabilities(occurrence, 3) }
+
+          expect do
+            post_graphql(query, current_user: current_user, variables: variables)
+          end.not_to exceed_query_limit(control)
+        end
+      end
     end
   end
 
@@ -198,7 +276,7 @@ RSpec.describe 'Query.project(fullPath).dependencies', feature_category: :depend
 
     it 'returns the count of tracked refs for each dependency' do
       occurrence_with_refs = occurrences.first
-      create_list(:sbom_occurrence_ref, 3, occurrence: occurrence_with_refs, project: project)
+      create_list(:sbom_occurrence_ref, 3, occurrence: occurrence_with_refs, project: project, pipeline: pipeline)
 
       subject
 
@@ -210,7 +288,7 @@ RSpec.describe 'Query.project(fullPath).dependencies', feature_category: :depend
 
     it 'avoids N+1 database queries' do
       parent = occurrences.first
-      create(:sbom_occurrence_ref, occurrence: parent, project: project)
+      create(:sbom_occurrence_ref, occurrence: parent, project: project, pipeline: pipeline)
 
       # capture control query count for the current set of occurrences
       post_graphql(query, current_user: current_user, variables: variables)
@@ -219,9 +297,9 @@ RSpec.describe 'Query.project(fullPath).dependencies', feature_category: :depend
       end.count
 
       # create multiple occurrences, each with their own tracked ref
-      occurrence_list = create_list(:sbom_occurrence, 5, project: project)
+      occurrence_list = create_list(:sbom_occurrence, 5, project: project, pipeline: pipeline)
       occurrence_list.each do |occ|
-        create(:sbom_occurrence_ref, occurrence: occ, project: project)
+        create(:sbom_occurrence_ref, occurrence: occ, project: project, pipeline: pipeline)
       end
 
       expect do
@@ -243,13 +321,13 @@ RSpec.describe 'Query.project(fullPath).dependencies', feature_category: :depend
     let_it_be(:license_spdx) { 'MIT' }
     let_it_be(:another_license_spdx) { 'Apache-2.0' }
     let_it_be(:occurrence_with_dismissal) do
-      create(:sbom_occurrence, project: project, licenses: [
+      create(:sbom_occurrence, project: project, pipeline: pipeline, licenses: [
         { 'name' => 'MIT License', 'spdx_identifier' => license_spdx, 'url' => 'https://opensource.org/licenses/MIT' }
       ])
     end
 
     let_it_be(:occurrence_without_dismissal) do
-      create(:sbom_occurrence, project: project, licenses: [
+      create(:sbom_occurrence, project: project, pipeline: pipeline, licenses: [
         { 'name' => 'Apache License 2.0', 'spdx_identifier' => another_license_spdx, 'url' => 'https://www.apache.org/licenses/LICENSE-2.0' }
       ])
     end
@@ -258,7 +336,11 @@ RSpec.describe 'Query.project(fullPath).dependencies', feature_category: :depend
       create(:merge_request, target_project: project, source_project: project, source_branch: 'feature-dismissal')
     end
 
-    let_it_be(:security_policy) { create(:security_policy, name: 'Test Security Policy') }
+    let_it_be(:security_policy) do
+      create(:security_policy, name: 'Test Security Policy',
+        security_orchestration_policy_configuration: create(:security_orchestration_policy_configuration,
+          security_policy_management_project: project))
+    end
 
     let_it_be(:policy_dismissal) do
       create(:policy_dismissal,
@@ -313,7 +395,12 @@ RSpec.describe 'Query.project(fullPath).dependencies', feature_category: :depend
         create(:merge_request, target_project: project, source_project: project, source_branch: 'feature-another')
       end
 
-      let_it_be(:another_security_policy) { create(:security_policy, name: 'Another Policy') }
+      let_it_be(:another_security_policy) do
+        create(:security_policy, name: 'Another Policy',
+          security_orchestration_policy_configuration: create(:security_orchestration_policy_configuration,
+            security_policy_management_project: project))
+      end
+
       let_it_be(:another_policy_dismissal) do
         create(:policy_dismissal,
           project: project,
@@ -381,7 +468,7 @@ RSpec.describe 'Query.project(fullPath).dependencies', feature_category: :depend
 
     context 'when dependency has multiple licenses with different dismissals' do
       let_it_be(:multi_license_occurrence) do
-        create(:sbom_occurrence, project: project, licenses: [
+        create(:sbom_occurrence, project: project, pipeline: pipeline, licenses: [
           { 'name' => 'MIT License', 'spdx_identifier' => 'MIT', 'url' => 'https://opensource.org/licenses/MIT' },
           { 'name' => 'GPL-3.0', 'spdx_identifier' => 'GPL-3.0', 'url' => 'https://www.gnu.org/licenses/gpl-3.0.html' }
         ])
@@ -448,7 +535,7 @@ RSpec.describe 'Query.project(fullPath).dependencies', feature_category: :depend
 
     it 'avoids N+1 database queries' do
       2.times do |i|
-        occ = create(:sbom_occurrence, project: project, licenses: [
+        occ = create(:sbom_occurrence, project: project, pipeline: pipeline, licenses: [
           { 'name' => "License-#{i}", 'spdx_identifier' => "LIC-#{i}", 'url' => "https://example.com/license-#{i}" }
         ])
         mr = create(:merge_request,
@@ -469,6 +556,49 @@ RSpec.describe 'Query.project(fullPath).dependencies', feature_category: :depend
       end.not_to(
         exceed_query_limit(1).for_query(/SELECT "security_policy_dismissals"\.\* FROM "security_policy_dismissals"/)
       )
+    end
+  end
+
+  describe 'licenses field in a group with security policy configurations', :use_clean_rails_memory_store_caching do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:group_project) { create(:project, group: group) }
+    let_it_be(:group_pipeline) { create(:ci_pipeline, project: group_project) }
+    let_it_be(:policy_configuration) do
+      create(:security_orchestration_policy_configuration, :namespace, namespace: group)
+    end
+
+    let(:fields) { 'name packager location { blobPath path } licenses { name spdxIdentifier url }' }
+    let(:query) do
+      graphql_query_for(:project, { full_path: group_project.full_path }, query_nodes(:dependencies, fields))
+    end
+
+    before_all do
+      group_project.add_developer(current_user)
+    end
+
+    before do
+      stub_licensed_features(dependency_scanning: true, security_dashboard: true,
+        security_orchestration_policies: true)
+
+      # The policy YAML is read from Gitaly on a cache miss; steady state is a cache hit.
+      policy_configuration.policy_hash
+    end
+
+    it 'checks the license overrides experiment once per request, not once per dependency' do
+      create(:sbom_occurrence, :mit, project: group_project, pipeline: group_pipeline)
+      post_graphql(query, current_user: current_user) # warm up per-process caches
+
+      control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+        post_graphql(query, current_user: current_user)
+      end
+
+      create_list(:sbom_occurrence, 3, :mit, project: group_project, pipeline: group_pipeline)
+
+      expect do
+        post_graphql(query, current_user: current_user)
+      end.not_to exceed_all_query_limit(control)
+
+      expect(graphql_data_at(:project, :dependencies, :nodes).size).to eq(4)
     end
   end
 
@@ -497,10 +627,37 @@ RSpec.describe 'Query.project(fullPath).dependencies', feature_category: :depend
         stub_feature_flags(vulnerabilities_across_contexts: true)
       end
 
-      it 'does not return an error' do
+      # Only Elasticsearch applies the filter, so an instance that cannot serve the index has to
+      # say so rather than answer with a list the filter was never applied to.
+      it 'returns an error when the index cannot serve the request' do
         subject
 
-        expect_graphql_errors_to_be_empty
+        expect_graphql_errors_to_include('The tracked_ref_ids filter is not available.')
+      end
+
+      context 'when the index is available', :elastic_delete_by_query, :elasticsearch_settings_enabled do
+        before do
+          ensure_elasticsearch_index!
+        end
+
+        it 'does not return an error' do
+          subject
+
+          expect_graphql_errors_to_be_empty
+        end
+
+        # Nested so the index is available and the flag is the only thing withholding the filter.
+        context 'when the tracked-ref routing flag is disabled' do
+          before do
+            stub_feature_flags(project_dependency_tracked_ref: false)
+          end
+
+          it 'returns an error' do
+            subject
+
+            expect_graphql_errors_to_include('The tracked_ref_ids filter is not available.')
+          end
+        end
       end
     end
   end
@@ -528,7 +685,150 @@ RSpec.describe 'Query.project(fullPath).dependencies', feature_category: :depend
         stub_feature_flags(vulnerabilities_across_contexts: true)
       end
 
-      it 'does not return an error' do
+      it 'returns an error when the index cannot serve the request' do
+        subject
+
+        expect_graphql_errors_to_include('The tracked_refs_scope filter is not available.')
+      end
+
+      context 'when the index is available', :elastic_delete_by_query, :elasticsearch_settings_enabled do
+        before do
+          ensure_elasticsearch_index!
+        end
+
+        it 'does not return an error' do
+          subject
+
+          expect_graphql_errors_to_be_empty
+        end
+
+        # Nested so the index is available and the flag is the only thing withholding the filter.
+        context 'when the tracked-ref routing flag is disabled' do
+          before do
+            stub_feature_flags(project_dependency_tracked_ref: false)
+          end
+
+          it 'returns an error' do
+            subject
+
+            expect_graphql_errors_to_include('The tracked_refs_scope filter is not available.')
+          end
+        end
+      end
+    end
+  end
+
+  describe 'reachability field' do
+    let_it_be(:default_context) { create(:security_project_tracked_context, :default, project: project) }
+    let_it_be(:feature_context) { create(:security_project_tracked_context, :tracked, project: project) }
+    let_it_be(:occurrence) { create(:sbom_occurrence, project: project, pipeline: pipeline) }
+
+    let(:args) { {} }
+    let(:query) do
+      graphql_query_for(:project, variables, query_nodes(:dependencies, 'id reachability', args: args))
+    end
+
+    let(:reachability) do
+      graphql_data_at(:project, :dependencies, :nodes)
+        .find { |node| node['id'] == occurrence.to_gid.to_s }['reachability']
+    end
+
+    before_all do
+      create(:sbom_occurrence_ref, occurrence: occurrence, project: project, tracked_context: default_context,
+        reachability: :not_found)
+      create(:sbom_occurrence_ref, occurrence: occurrence, project: project, tracked_context: feature_context,
+        reachability: :in_use)
+    end
+
+    before do
+      stub_feature_flags(vulnerabilities_across_contexts: true)
+    end
+
+    it 'returns the default branch value when no ref filter is given' do
+      subject
+
+      expect(reachability).to eq('NOT_FOUND')
+    end
+
+    context 'when filtered by a tracked ref', :elastic_delete_by_query, :elasticsearch_settings_enabled do
+      let(:args) { { tracked_ref_ids: [feature_context.to_global_id] } }
+
+      before do
+        ::Elastic::ProcessBookkeepingService.track!(*::Sbom::OccurrenceRef.by_occurrence(occurrence.id).to_a)
+        ensure_elasticsearch_index!
+      end
+
+      it 'returns the value for that ref' do
+        subject
+
+        expect(reachability).to eq('IN_USE')
+      end
+    end
+
+    context 'when the refs have no reachability written yet' do
+      before do
+        Sbom::OccurrenceRef.by_occurrence(occurrence.id).update_all(reachability: nil)
+        Sbom::Occurrence.id_in(occurrence.id).update_all(reachability: Enums::Sbom.reachability_types[:in_use])
+      end
+
+      it 'falls back to the occurrence value' do
+        subject
+
+        expect(reachability).to eq('IN_USE')
+      end
+    end
+
+    it 'does not add a query per dependency' do
+      post_graphql(query, current_user: current_user, variables: variables)
+      control = ActiveRecord::QueryRecorder.new { post_graphql(query, current_user: current_user, variables: variables) }
+
+      create(:sbom_occurrence, :with_refs, project: project, pipeline: pipeline, tracked_contexts: [default_context])
+
+      expect { post_graphql(query, current_user: current_user, variables: variables) }
+        .not_to exceed_query_limit(control)
+    end
+  end
+
+  describe 'malware filter combined with tracked refs' do
+    let_it_be(:default_context) { create(:security_project_tracked_context, :default, project: project) }
+    let_it_be(:non_default_context) { create(:security_project_tracked_context, project: project) }
+
+    let(:conflict_error) { 'The malware filter cannot be combined with non-default tracked refs.' }
+    let(:query) { graphql_query_for(:project, variables, query_nodes(:dependencies, 'id', args: args)) }
+
+    context 'when combined with the ALL_REFS scope' do
+      let(:args) { { malware: true, tracked_refs_scope: :ALL_REFS } }
+
+      it 'returns an error' do
+        subject
+
+        expect_graphql_errors_to_include(conflict_error)
+      end
+    end
+
+    context 'when combined with a non-default tracked ref' do
+      let(:args) { { malware: true, tracked_ref_ids: [non_default_context.to_global_id] } }
+
+      it 'returns an error' do
+        subject
+
+        expect_graphql_errors_to_include(conflict_error)
+      end
+    end
+
+    context 'when combined with only default tracked refs', :elastic_delete_by_query, :elasticsearch_settings_enabled do
+      let_it_be(:default_occurrence) do
+        create(:sbom_occurrence, :with_refs, project: project, tracked_contexts: [default_context])
+      end
+
+      let(:args) { { malware: true, tracked_ref_ids: [default_context.to_global_id] } }
+
+      before do
+        ::Elastic::ProcessBookkeepingService.track!(*::Sbom::OccurrenceRef.all.to_a)
+        ensure_elasticsearch_index!
+      end
+
+      it 'resolves without an error' do
         subject
 
         expect_graphql_errors_to_be_empty
@@ -549,24 +849,40 @@ RSpec.describe 'Query.project(fullPath).dependencies', feature_category: :depend
       stub_licensed_features(dependency_scanning: true, security_dashboard: true)
     end
 
-    context 'when a dependency has a GLAM identifier' do
-      before do
-        vuln = create(:vulnerability, :with_finding, project: project)
-        vuln.vulnerability_read.update!(identifier_names: ['GLAM-0001'])
-        create(:sbom_occurrences_vulnerability, occurrence: occurrences.first, vulnerability: vuln)
-      end
+    context 'when a dependency matches a malware advisory' do
+      using RSpec::Parameterized::TableSyntax
 
-      it 'returns true' do
+      let(:occurrence) { occurrences.first }
+
+      def malware_for(occurrence)
         post_graphql(query, current_user: current_user, variables: variables)
 
-        node = graphql_data_at(:project, :dependencies, :nodes)
-                 .find { |n| n['id'] == occurrences.first.to_gid.to_s }
+        graphql_data_at(:project, :dependencies, :nodes)
+          .find { |n| n['id'] == occurrence.to_gid.to_s }
+          &.fetch('malware')
+      end
 
-        expect(node['malware']).to be true
+      where(:case_name, :withdrawn_date, :expected) do
+        'the advisory is active'          | nil          | true
+        'the advisory has been withdrawn' | Date.current | false
+      end
+
+      with_them do
+        before do
+          create(:pm_malware_affected_package,
+            malware_advisory: create(:pm_malware_advisory, withdrawn_date: withdrawn_date),
+            purl_type: occurrence.purl_type,
+            package_name: occurrence.name,
+            affected_range: "=#{occurrence.version}")
+        end
+
+        it 'reports the expected malware status' do
+          expect(malware_for(occurrence)).to be expected
+        end
       end
     end
 
-    context 'when the feature flag is enabled and no GLAM identifier is present' do
+    context 'when the feature flag is enabled and no advisory matches' do
       it 'returns false' do
         post_graphql(query, current_user: current_user, variables: variables)
 
@@ -574,16 +890,25 @@ RSpec.describe 'Query.project(fullPath).dependencies', feature_category: :depend
       end
     end
 
-    context 'when the feature flag is disabled' do
-      before do
-        stub_feature_flags(dependency_malware_field_project: false)
+    it 'resolves the whole page with a single advisory lookup' do
+      occurrences.each do |occ|
+        create(:pm_malware_affected_package,
+          malware_advisory: create(:pm_malware_advisory),
+          purl_type: occ.purl_type,
+          package_name: occ.name,
+          affected_range: "=#{occ.version}")
       end
 
-      it 'returns nil' do
+      recorder = ActiveRecord::QueryRecorder.new do
         post_graphql(query, current_user: current_user, variables: variables)
-
-        expect(graphql_data_at(:project, :dependencies, :nodes).first['malware']).to be_nil
       end
+
+      nodes = graphql_data_at(:project, :dependencies, :nodes)
+
+      # Asserted first so the query count below cannot pass vacuously: the field has to have
+      # actually resolved for every node before one lookup is a meaningful claim.
+      expect(nodes.count { |node| node['malware'] }).to eq(occurrences.size)
+      expect(recorder.log.count { |sql| sql.include?('pm_malware_affected_packages') }).to eq(1)
     end
 
     context 'when querying multiple dependencies' do
@@ -596,7 +921,7 @@ RSpec.describe 'Query.project(fullPath).dependencies', feature_category: :depend
       end
 
       it 'avoids N+1 database queries on vulnerability_reads' do
-        create_list(:sbom_occurrence, 3, project: project).each do |occurrence|
+        create_list(:sbom_occurrence, 3, project: project, pipeline: pipeline).each do |occurrence|
           vuln = create(:vulnerability, :with_finding, project: project)
           vuln.vulnerability_read.update!(identifier_names: ['CVE-2021-1234'])
           create(:sbom_occurrences_vulnerability, occurrence: occurrence, vulnerability: vuln)

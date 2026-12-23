@@ -154,7 +154,7 @@ module SecretsManagement
     def secrets_manager_client
       jwt = TestJwt.new.encoded
 
-      TestClient.new(jwt: jwt)
+      TestClient.new(jwt: jwt, root_token: OpenbaoTestSetup::ROOT_TOKEN)
     end
 
     def create_project_secret(
@@ -233,6 +233,28 @@ module SecretsManagement
       secrets_permission
     end
 
+    # Group principals were removed. Policies created before the removal can
+    # still exist in OpenBao, so specs write one directly to assert it is ignored.
+    def create_legacy_group_policies(secrets_manager, group_id, read_value: false)
+      namespace_path = secrets_manager.full_namespace_path
+      client = secrets_manager_client.with_namespace(namespace_path)
+      data_path = secrets_manager.ci_full_path('*')
+      metadata_path = secrets_manager.ci_metadata_full_path('*')
+
+      management = SecretsManagement::AclPolicy.new("users/direct/group_#{group_id}")
+      %w[create update delete list scan].each { |cap| management.add_capability(data_path, cap) }
+      %w[read create update delete list scan].each { |cap| management.add_capability(metadata_path, cap) }
+      management.add_capability(secrets_manager.detailed_metadata_path('*'), 'list')
+      client.set_policy(management)
+
+      return unless read_value
+
+      api = SecretsManagement::AclPolicy.new("api/users/direct/group_#{group_id}")
+      api.add_capability(data_path, 'read')
+      api.add_capability(metadata_path, 'list')
+      client.set_policy(api)
+    end
+
     # Forces a user's existing grant to be expired in OpenBao. OpenBao enforces the
     # policy-path `expiration` against its own wall clock, which Rails time-travel
     # cannot move, and the update API rejects a past expiry. So we rewrite the
@@ -245,11 +267,11 @@ module SecretsManagement
     end
 
     def secret_rotation_info_for_project_secret(project, name, version = 1)
-      ProjectSecretRotationInfo.for_secret(project, name, version)
+      ProjectSecretRotationInfo.find_by_version(project, name, version)
     end
 
     def secret_rotation_info_for_group_secret(group, name, version = 1)
-      GroupSecretRotationInfo.for_secret(group, name, version)
+      GroupSecretRotationInfo.find_by_version(group, name, version)
     end
 
     def update_kv_secret_with_metadata(mount_path, secret_path, value, custom_metadata)
@@ -283,9 +305,10 @@ module SecretsManagement
         "Expected policy '#{policy_name}' to exist, but it was not found"
     end
 
-    def expect_policy_not_to_exist(namespace_path, path)
-      secrets_manager_client.with_namespace(namespace_path)
-      expect(secrets_manager_client.get_raw_policy(path)).to be_nil
+    def expect_policy_not_to_exist(namespace_path, policy_name)
+      client = secrets_manager_client.with_namespace(namespace_path)
+      expect(client.get_raw_policy(policy_name)).to be_nil,
+        "Expected policy '#{policy_name}' not to exist, but it was found"
     end
 
     def expect_project_to_have_no_policies(project_namespace)
@@ -366,7 +389,16 @@ module SecretsManagement
         .not_to raise_error
     end
 
-    def expect_namespace_not_to_exist(namespace_path)
+    # OpenBao deletes parent namespaces asynchronously; the namespace stays readable
+    # (tainted) for a moment after the delete request returns, so poll before asserting.
+    def expect_namespace_not_to_exist(namespace_path, attempts: 20, interval: 0.1)
+      (attempts - 1).times do
+        read_namespace(namespace_path)
+        sleep interval
+      rescue SecretsManagerClient::ApiError
+        return
+      end
+
       expect { read_namespace(namespace_path) }
         .to raise_error(SecretsManagerClient::ApiError)
     end

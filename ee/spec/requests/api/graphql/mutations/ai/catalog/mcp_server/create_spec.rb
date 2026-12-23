@@ -173,6 +173,21 @@ RSpec.describe Mutations::Ai::Catalog::McpServer::Create, :with_current_organiza
     )
   end
 
+  context 'when user is an admin', :enable_admin_mode do
+    let_it_be(:admin) { create(:admin) }
+
+    before do
+      allow(::Ai::Catalog).to receive(:mcp_servers_available?).with(admin).and_return(true)
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :create_ai_catalog_mcp_server do
+      let(:user) { admin }
+      let(:boundary_object) { :instance }
+      let(:authz_mutation) { graphql_mutation(:ai_catalog_mcp_server_create, params, 'errors') }
+      let(:request) { post_graphql_mutation(authz_mutation, token: { personal_access_token: pat }) }
+    end
+  end
+
   context 'with minimal required fields' do
     let(:params) do
       {

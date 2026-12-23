@@ -25,6 +25,6 @@ RSpec.describe 'admin/data_management/index.html.haml', :enable_admin_mode, feat
   end
 
   it 'renders #js-admin-data-management' do
-    expect(rendered).to have_selector('#js-admin-data-management')
+    expect(rendered).to have_css('#js-admin-data-management')
   end
 end

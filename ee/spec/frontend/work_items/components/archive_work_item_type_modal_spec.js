@@ -65,16 +65,24 @@ describe('ArchiveWorkItemTypeModal', () => {
   const findModal = () => wrapper.findComponent(GlModal);
 
   describe('visibility', () => {
-    it('is not visible when workItemType is null', () => {
-      createWrapper({ props: { workItemType: null } });
+    describe('when workItemType is null', () => {
+      beforeEach(() => {
+        createWrapper({ props: { workItemType: null } });
+      });
 
-      expect(findModal().props('visible')).toBe(false);
+      it('is not visible', () => {
+        expect(findModal().props('visible')).toBe(false);
+      });
     });
 
-    it('is visible when workItemType is provided', () => {
-      createWrapper({ props: { workItemType: mockActiveWorkItemType } });
+    describe('when workItemType is provided', () => {
+      beforeEach(() => {
+        createWrapper({ props: { workItemType: mockActiveWorkItemType } });
+      });
 
-      expect(findModal().props('visible')).toBe(true);
+      it('is visible', () => {
+        expect(findModal().props('visible')).toBe(true);
+      });
     });
   });
 
@@ -124,19 +132,22 @@ describe('ArchiveWorkItemTypeModal', () => {
       });
     });
 
-    it('does not include fullPath when it is empty', async () => {
-      createWrapper({
-        props: { workItemType: mockActiveWorkItemType, fullPath: '' },
+    describe('when it is empty', () => {
+      beforeEach(async () => {
+        createWrapper({
+          props: { workItemType: mockActiveWorkItemType, fullPath: '' },
+        });
+        findModal().vm.$emit('primary', { preventDefault: jest.fn() });
+        await waitForPromises();
       });
 
-      findModal().vm.$emit('primary', { preventDefault: jest.fn() });
-      await waitForPromises();
-
-      expect(successMutationHandler).toHaveBeenCalledWith({
-        input: {
-          id: mockActiveWorkItemType.id,
-          archive: true,
-        },
+      it('does not include fullPath', () => {
+        expect(successMutationHandler).toHaveBeenCalledWith({
+          input: {
+            id: mockActiveWorkItemType.id,
+            archive: true,
+          },
+        });
       });
     });
 
@@ -160,16 +171,19 @@ describe('ArchiveWorkItemTypeModal', () => {
       expect(wrapper.emitted('close')).toHaveLength(1);
     });
 
-    it('emits error event when mutation returns errors', async () => {
-      createWrapper({
-        props: { workItemType: mockActiveWorkItemType },
-        mutationHandler: errorMutationHandler,
+    describe('when mutation returns errors', () => {
+      beforeEach(async () => {
+        createWrapper({
+          props: { workItemType: mockActiveWorkItemType },
+          mutationHandler: errorMutationHandler,
+        });
+        findModal().vm.$emit('primary', { preventDefault: jest.fn() });
+        await waitForPromises();
       });
 
-      findModal().vm.$emit('primary', { preventDefault: jest.fn() });
-      await waitForPromises();
-
-      expect(wrapper.emitted('error')).toEqual([[{ message: 'Something went wrong' }]]);
+      it('emits error event', () => {
+        expect(wrapper.emitted('error')).toEqual([[{ message: 'Something went wrong' }]]);
+      });
     });
 
     it('emits error event on network error', async () => {
@@ -198,12 +212,15 @@ describe('ArchiveWorkItemTypeModal', () => {
   });
 
   describe('modal hidden event', () => {
-    it('emits close when modal is hidden', () => {
-      createWrapper({ props: { workItemType: mockActiveWorkItemType } });
+    describe('when modal is hidden', () => {
+      beforeEach(() => {
+        createWrapper({ props: { workItemType: mockActiveWorkItemType } });
+        findModal().vm.$emit('hidden');
+      });
 
-      findModal().vm.$emit('hidden');
-
-      expect(wrapper.emitted('close')).toHaveLength(1);
+      it('emits close', () => {
+        expect(wrapper.emitted('close')).toHaveLength(1);
+      });
     });
   });
 });

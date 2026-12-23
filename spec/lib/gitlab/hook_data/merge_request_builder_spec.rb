@@ -52,6 +52,7 @@ RSpec.describe Gitlab::HookData::MergeRequestBuilder, feature_category: :code_re
         first_contribution
         detailed_merge_status
         merged_at
+        file_count
       ].freeze
 
       expect(data).to include(*expected_additional_attributes)
@@ -75,6 +76,39 @@ RSpec.describe Gitlab::HookData::MergeRequestBuilder, feature_category: :code_re
 
         it 'is false' do
           expect(data[:target_branch_protected]).to be(false)
+        end
+      end
+    end
+
+    describe 'file_count' do
+      it 'returns the number of files in the latest diff' do
+        expect(data[:file_count]).to eq(20)
+      end
+
+      it 'does not count the diff files' do
+        expect { data }.not_to make_queries_matching(/FROM "merge_request_diff_files"/)
+      end
+
+      context 'when the merge request has no diff' do
+        let_it_be(:merge_request_without_diff) { create(:merge_request, :skip_diff_creation) }
+        let(:builder) { described_class.new(merge_request_without_diff) }
+
+        it 'returns 0' do
+          expect(data[:file_count]).to eq(0)
+        end
+      end
+
+      context 'when the stored count is missing or at the sentinel' do
+        where(stored_files_count: [nil, MergeRequestDiff::FILES_COUNT_SENTINEL])
+
+        with_them do
+          before do
+            merge_request.merge_request_diff.update_column(:files_count, stored_files_count)
+          end
+
+          it 'counts the diff files' do
+            expect(data[:file_count]).to eq(20)
+          end
         end
       end
     end

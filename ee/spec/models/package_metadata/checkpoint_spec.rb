@@ -8,7 +8,8 @@ RSpec.describe PackageMetadata::Checkpoint, feature_category: :software_composit
       advisories: 1,
       licenses: 2,
       cve_enrichment: 3,
-      malware_advisories: 4
+      malware_advisories: 4,
+      package_versions: 5
     }
   end
 
@@ -44,6 +45,37 @@ RSpec.describe PackageMetadata::Checkpoint, feature_category: :software_composit
         :purl_type
       ).scoped_to([:data_type, :version_format]).ignoring_case_sensitivity
     end
+
+    context 'when the data type is cve_enrichment' do
+      subject { build(:pm_checkpoint, data_type: 'cve_enrichment') }
+
+      it { is_expected.not_to validate_presence_of(:purl_type) }
+    end
+  end
+
+  describe 'a CVE enrichment checkpoint' do
+    let(:attributes) { { data_type: 'cve_enrichment', version_format: 'v2', purl_type: nil } }
+
+    it 'is stored without a purl_type' do
+      expect(create(:pm_checkpoint, **attributes)).to be_persisted
+    end
+
+    it 'is unique per data_type and version_format', :aggregate_failures do
+      create(:pm_checkpoint, **attributes)
+      duplicate = build(:pm_checkpoint, **attributes)
+
+      expect(duplicate).not_to be_valid
+      expect { duplicate.save!(validate: false) }.to raise_error(ActiveRecord::RecordNotUnique)
+    end
+  end
+
+  describe 'a checkpoint for any other data type' do
+    it 'is not stored without a purl_type' do
+      checkpoint = build(:pm_checkpoint, data_type: 'advisories', purl_type: nil)
+
+      expect { checkpoint.save!(validate: false) }
+        .to raise_error(ActiveRecord::StatementInvalid, /check_pm_checkpoints_data_type_and_purl_type/)
+    end
   end
 
   describe '.with_path_components' do
@@ -58,7 +90,28 @@ RSpec.describe PackageMetadata::Checkpoint, feature_category: :software_composit
     end
   end
 
-  describe '.with_advisories_by_purl_type' do
+  describe '.sync_positions' do
+    let_it_be(:updated_at) { Time.zone.parse('2026-12-01 10:00:00') }
+    let_it_be(:licenses) do
+      create(:pm_checkpoint, data_type: 'licenses', purl_type: 'npm', version_format: 'v2',
+        sequence: 7, chunk: 3, updated_at: updated_at)
+    end
+
+    let_it_be(:other_data_type) { create(:pm_checkpoint, data_type: 'cve_enrichment', purl_type: nil) }
+    let_it_be(:other_purl_type) { create(:pm_checkpoint, data_type: 'licenses', purl_type: 'pypi') }
+
+    it 'returns the position of each checkpoint of the data types and purl types', :aggregate_failures do
+      result = described_class.sync_positions(%w[licenses advisories], %w[npm])
+
+      expect(result).to eq([['licenses', 'npm', 'v2', 7, 3, updated_at]])
+    end
+
+    it 'returns nothing when no checkpoint matches' do
+      expect(described_class.sync_positions(%w[malware_advisories], %w[npm])).to be_empty
+    end
+  end
+
+  describe '.advisory_purl_type_sequences' do
     let_it_be(:checkpoints) do
       [
         create(:pm_checkpoint, :v2, :advisories, sequence: 123, purl_type: :npm),
@@ -68,44 +121,84 @@ RSpec.describe PackageMetadata::Checkpoint, feature_category: :software_composit
 
     subject(:result) { described_class.advisory_purl_type_sequences }
 
-    it 'returns the sequence for each advisory purl type' do
-      is_expected.to eq({
-        'maven' => 456,
-        'npm' => 123
-      })
-    end
-  end
-
-  describe '.for_advisories' do
-    subject(:for_advisories) { described_class.for_advisories }
-
-    context 'when there are no advisory checkpoints' do
-      let_it_be(:license_checkpoint) { create(:pm_checkpoint, data_type: 'licenses') }
-      let_it_be(:cve_checkpoint) { create(:pm_checkpoint, data_type: 'cve_enrichment') }
-
-      it { is_expected.to be_empty }
+    context 'when only v2 checkpoints exist' do
+      it 'returns the sequence for each advisory purl type' do
+        is_expected.to eq({ 'maven' => 456, 'npm' => 123 })
+      end
     end
 
-    context 'when there is one advisory checkpoint' do
-      let_it_be(:advisory_checkpoint) { create(:pm_checkpoint, data_type: 'advisories') }
-      let_it_be(:license_checkpoint) { create(:pm_checkpoint, data_type: 'licenses') }
+    context 'when a purl type has only a v3 checkpoint' do
+      let_it_be(:v3_only) do
+        create(:pm_checkpoint, :advisories, version_format: 'v3', sequence: 789, purl_type: :pypi)
+      end
 
-      it { is_expected.to contain_exactly(advisory_checkpoint) }
+      it 'includes it' do
+        is_expected.to eq({ 'maven' => 456, 'npm' => 123, 'pypi' => 789 })
+      end
     end
 
-    context 'when there are multiple advisory checkpoints' do
-      let_it_be(:advisory_checkpoint1) { create(:pm_checkpoint, data_type: 'advisories', purl_type: 'npm') }
-      let_it_be(:advisory_checkpoint2) { create(:pm_checkpoint, data_type: 'advisories', purl_type: 'maven') }
-      let_it_be(:license_checkpoint) { create(:pm_checkpoint, data_type: 'licenses') }
+    context 'when a purl type has a checkpoint in both formats' do
+      context 'and v3 is newer' do
+        let_it_be(:npm_v3) do
+          create(:pm_checkpoint, :advisories, version_format: 'v3', sequence: 999, purl_type: :npm)
+        end
 
-      it 'returns all advisory checkpoints' do
-        expect(for_advisories).to contain_exactly(advisory_checkpoint1, advisory_checkpoint2)
+        it 'reports the v3 sequence' do
+          is_expected.to eq({ 'maven' => 456, 'npm' => 999 })
+        end
+      end
+
+      context 'and v2 is newer' do
+        let_it_be(:npm_v3) do
+          create(:pm_checkpoint, :advisories, version_format: 'v3', sequence: 100, purl_type: :npm)
+        end
+
+        it 'reports the v2 sequence' do
+          is_expected.to eq({ 'maven' => 456, 'npm' => 123 })
+        end
+      end
+    end
+
+    context 'when a registry is partway through a full sync' do
+      let_it_be(:bootstrapping) do
+        create(:pm_checkpoint, :advisories, version_format: 'v3', purl_type: :conan,
+          sequence: 1_700_000_000, full_sync_target_sequence: 1_700_000_000)
+      end
+
+      it 'leaves it out' do
+        is_expected.to eq({ 'maven' => 456, 'npm' => 123 })
+      end
+
+      context 'and the same registry also has a finished v2 checkpoint' do
+        let_it_be(:finished_v2) do
+          create(:pm_checkpoint, :v2, :advisories, purl_type: :conan, sequence: 1_600_000_000)
+        end
+
+        it 'reports the finished one rather than the newer in-progress one' do
+          is_expected.to eq({ 'maven' => 456, 'npm' => 123, 'conan' => 1_600_000_000 })
+        end
+      end
+    end
+
+    context 'when another data type has checkpoints' do
+      let_it_be(:malware) do
+        create(:pm_checkpoint, data_type: 'malware_advisories', version_format: 'v3',
+          sequence: 111, purl_type: :conan)
+      end
+
+      it 'leaves them out' do
+        is_expected.to eq({ 'maven' => 456, 'npm' => 123 })
       end
     end
   end
 
-  describe '.for_malware_advisories' do
-    subject(:for_malware_advisories) { described_class.for_malware_advisories }
+  describe '.for_dataset' do
+    subject(:for_dataset) { described_class.for_dataset(data_type, version_format) }
+
+    # The sync services pass Strings from their config, so both key types have to
+    # resolve to the same enum values.
+    let(:data_type) { :malware_advisories }
+    let(:version_format) { 'v3' }
 
     context 'when there are no malware advisory checkpoints' do
       let_it_be(:advisory_checkpoint) { create(:pm_checkpoint, data_type: 'advisories') }
@@ -126,7 +219,57 @@ RSpec.describe PackageMetadata::Checkpoint, feature_category: :software_composit
       let_it_be(:advisory_checkpoint) { create(:pm_checkpoint, data_type: 'advisories') }
 
       it 'returns only the malware advisory checkpoints' do
-        expect(for_malware_advisories).to contain_exactly(malware_checkpoint1, malware_checkpoint2)
+        expect(for_dataset).to contain_exactly(malware_checkpoint1, malware_checkpoint2)
+      end
+
+      context 'when the same data type also has rows under another version format' do
+        let(:data_type) { 'licenses' }
+        let(:version_format) { 'v3' }
+
+        let_it_be(:licenses_v2) do
+          create(:pm_checkpoint, data_type: 'licenses', version_format: 'v2', purl_type: 'npm', sequence: 1735689600)
+        end
+
+        let_it_be(:licenses_v3) do
+          create(:pm_checkpoint, data_type: 'licenses', version_format: 'v3', purl_type: 'npm', sequence: 0)
+        end
+
+        it 'returns only the requested version format, so a v3 run cannot pick up a v2 bookmark' do
+          expect(for_dataset).to contain_exactly(licenses_v3)
+        end
+      end
+
+      context 'when the data type is given as a String, as the sync services pass it' do
+        let(:data_type) { 'malware_advisories' }
+
+        it 'resolves to the same checkpoints as the symbol form' do
+          expect(for_dataset).to contain_exactly(malware_checkpoint1, malware_checkpoint2)
+        end
+      end
+    end
+  end
+
+  describe '.for_finding_advisories' do
+    subject(:for_finding_advisories) { described_class.for_finding_advisories }
+
+    context 'when there are no advisory checkpoints of either kind' do
+      let_it_be(:license_checkpoint) { create(:pm_checkpoint, data_type: 'licenses') }
+      let_it_be(:cve_checkpoint) { create(:pm_checkpoint, data_type: 'cve_enrichment', purl_type: 'maven') }
+
+      it { is_expected.to be_empty }
+    end
+
+    context 'when both advisory kinds exist alongside other data types' do
+      let_it_be(:advisory_checkpoint) { create(:pm_checkpoint, data_type: 'advisories', purl_type: 'npm') }
+
+      let_it_be(:malware_checkpoint) do
+        create(:pm_checkpoint, data_type: 'malware_advisories', version_format: 'v3', purl_type: 'npm')
+      end
+
+      let_it_be(:license_checkpoint) { create(:pm_checkpoint, data_type: 'licenses', purl_type: 'maven') }
+
+      it 'returns both advisory kinds and excludes the data types that produce no findings' do
+        expect(for_finding_advisories).to contain_exactly(advisory_checkpoint, malware_checkpoint)
       end
     end
   end
@@ -173,59 +316,69 @@ RSpec.describe PackageMetadata::Checkpoint, feature_category: :software_composit
     end
   end
 
-  describe '.synced_since' do
-    let_it_be(:old_checkpoint) { create(:pm_checkpoint, sequence: 100) }
-    let_it_be(:middle_checkpoint) { create(:pm_checkpoint, sequence: 500) }
-    let_it_be(:recent_checkpoint) { create(:pm_checkpoint, sequence: 1000) }
+  describe '.full_sync_finished' do
+    let_it_be(:finished) { create(:pm_checkpoint, sequence: 100) }
+    let_it_be(:never_synced) { create(:pm_checkpoint, sequence: 0, chunk: 0) }
+    let_it_be(:snapshot_in_progress) { create(:pm_checkpoint, sequence: 100, full_sync_target_sequence: 200) }
 
-    subject(:synced_since) { described_class.synced_since(epoch_seconds) }
-
-    context 'when epoch_seconds is before all checkpoints' do
-      let(:epoch_seconds) { 50 }
-
-      it 'returns all checkpoints' do
-        expect(synced_since).to contain_exactly(old_checkpoint, middle_checkpoint, recent_checkpoint)
-      end
-    end
-
-    context 'when epoch_seconds matches a checkpoint sequence' do
-      let(:epoch_seconds) { 500 }
-
-      it 'returns checkpoints with sequence greater than or equal to epoch_seconds' do
-        expect(synced_since).to contain_exactly(middle_checkpoint, recent_checkpoint)
-      end
-    end
-
-    context 'when epoch_seconds is between checkpoint sequences' do
-      let(:epoch_seconds) { 600 }
-
-      it 'returns only checkpoints with sequence greater than or equal to epoch_seconds' do
-        expect(synced_since).to contain_exactly(recent_checkpoint)
-      end
-    end
-
-    context 'when epoch_seconds is after all checkpoints' do
-      let(:epoch_seconds) { 2000 }
-
-      it { is_expected.to be_empty }
-    end
-
-    context 'when epoch_seconds is zero' do
-      let(:epoch_seconds) { 0 }
-
-      it 'returns all checkpoints' do
-        expect(synced_since).to contain_exactly(old_checkpoint, middle_checkpoint, recent_checkpoint)
-      end
+    it 'returns only checkpoints whose full sync has finished' do
+      expect(described_class.full_sync_finished).to contain_exactly(finished)
     end
   end
 
-  describe '#first_sync?' do
-    subject(:first_sync) { checkpoint.first_sync? }
+  describe '.full_sync_finished_purl_types' do
+    before do
+      create(:pm_checkpoint, purl_type: :npm, data_type: :package_versions, version_format: :v3)
+      create(:pm_checkpoint, purl_type: :pypi, data_type: :package_versions, version_format: :v3,
+        full_sync_target_sequence: 1)
+      create(:pm_checkpoint, purl_type: :maven, data_type: :advisories, version_format: :v3)
+      create(:pm_checkpoint, purl_type: :gem, data_type: :package_versions, version_format: :v2)
+    end
+
+    it 'returns the given purl types whose full sync of the dataset has finished' do
+      expect(described_class.full_sync_finished_purl_types('package_versions', 'v3', %w[npm pypi maven gem golang]))
+        .to eq(%w[npm])
+    end
+  end
+
+  describe '.ingested_since' do
+    let_it_be(:time) { Time.zone.parse('2024-06-01 12:00:00 UTC') }
+    let_it_be(:before_checkpoint) { create(:pm_checkpoint, sequence: 100, updated_at: time - 1.second) }
+    let_it_be(:boundary_checkpoint) { create(:pm_checkpoint, sequence: 100, updated_at: time) }
+    let_it_be(:after_checkpoint) { create(:pm_checkpoint, sequence: 100, updated_at: time + 1.second) }
+
+    subject(:ingested_since) { described_class.ingested_since(time) }
+
+    it 'returns checkpoints updated at or after the time' do
+      expect(ingested_since).to contain_exactly(boundary_checkpoint, after_checkpoint)
+    end
+
+    it 'keeps sub-second precision' do
+      expect(described_class.ingested_since(time + 0.5.seconds)).to contain_exactly(after_checkpoint)
+    end
+
+    it 'ignores the sequence' do
+      old_export = create(:pm_checkpoint, sequence: 1, updated_at: time + 1.hour)
+      future_export = create(:pm_checkpoint, sequence: (time + 1.day).to_i, updated_at: time - 1.hour)
+
+      expect(ingested_since).to include(old_export)
+      expect(ingested_since).not_to include(future_export)
+    end
+
+    context 'when the time is after all checkpoints' do
+      subject(:ingested_since) { described_class.ingested_since(time + 1.day) }
+
+      it { is_expected.to be_empty }
+    end
+  end
+
+  describe '#full_dataset_pending?' do
+    subject(:full_dataset_pending) { checkpoint.full_dataset_pending? }
 
     context 'when the checkpoint has never synced (sequence 0)' do
       let(:checkpoint) { build(:pm_checkpoint, sequence: 0, full_sync_target_sequence: nil) }
 
-      it { expect(first_sync).to be(true) }
+      it { expect(full_dataset_pending).to be(true) }
     end
 
     context 'when a full sync is in progress (full_sync_target_sequence set)' do
@@ -233,23 +386,23 @@ RSpec.describe PackageMetadata::Checkpoint, feature_category: :software_composit
         build(:pm_checkpoint, sequence: 1_700_000_000, full_sync_target_sequence: 1_700_000_500)
       end
 
-      it { expect(first_sync).to be(true) }
+      it { expect(full_dataset_pending).to be(true) }
     end
 
     context 'when the checkpoint is finalized (sequence set, no marker)' do
       let(:checkpoint) { build(:pm_checkpoint, sequence: 1_700_000_000, full_sync_target_sequence: nil) }
 
-      it { expect(first_sync).to be(false) }
+      it { expect(full_dataset_pending).to be(false) }
     end
   end
 
   describe '#update' do
     let(:data_type) { 'licenses' }
-    let(:version_format) { 'v1' }
+    let(:version_format) { 'v2' }
     let(:purl_type) { 'npm' }
 
     let!(:checkpoint) do
-      create(:pm_checkpoint, data_type: 'licenses', version_format: 'v1', purl_type: 'npm',
+      create(:pm_checkpoint, data_type: 'licenses', version_format: 'v2', purl_type: 'npm',
         sequence: 0, chunk: 0)
     end
 
@@ -276,7 +429,7 @@ RSpec.describe PackageMetadata::Checkpoint, feature_category: :software_composit
       end
 
       context 'and it is version_format' do
-        let(:version_format) { 'v2' }
+        let(:version_format) { 'v3' }
 
         it 'does not update the checkpoint' do
           expect { update! }.not_to change { [checkpoint.reload.sequence, checkpoint.reload.chunk] }
@@ -290,30 +443,6 @@ RSpec.describe PackageMetadata::Checkpoint, feature_category: :software_composit
           expect { update! }.not_to change { [checkpoint.reload.sequence, checkpoint.reload.chunk] }
         end
       end
-    end
-  end
-end
-
-RSpec.describe PackageMetadata::NullCheckpoint, feature_category: :software_composition_analysis do
-  subject(:null_checkpoint) { described_class.new }
-
-  describe '#update' do
-    it 'accepts any number of arguments without raising an error' do
-      # rubocop:disable Rails/SaveBang -- There is no `update!` method since NullCheckpoint isn't ActiveRecord
-      expect { null_checkpoint.update }.not_to raise_error
-      expect { null_checkpoint.update(sequence: 1, chunk: 2) }.not_to raise_error
-      # rubocop:enable Rails/SaveBang
-    end
-
-    it 'returns nil' do
-      expect(null_checkpoint.update).to be_nil
-      expect(null_checkpoint.update(sequence: 1, chunk: 2)).to be_nil
-    end
-  end
-
-  describe '#blank?' do
-    it 'always returns true' do
-      expect(null_checkpoint.blank?).to be true
     end
   end
 end

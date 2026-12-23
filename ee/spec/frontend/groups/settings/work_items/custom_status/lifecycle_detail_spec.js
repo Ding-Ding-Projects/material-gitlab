@@ -60,10 +60,10 @@ describe('LifecycleDetail', () => {
   const findRemoveLifecycleButton = () =>
     wrapper.findComponentByTestId(`remove-lifecycle-${lifecycleId}`);
   const findConfirmationModal = () => wrapper.findComponent(RemoveLifecycleConfirmationModal);
-  const removeLifecycleSucessHandler = jest.fn().mockResolvedValue(removeLifecycleSuccessResponse);
+  const removeLifecycleSuccessHandler = jest.fn().mockResolvedValue(removeLifecycleSuccessResponse);
 
   const createWrapper = (props = {}) => {
-    mockApollo = createMockApollo([[removeLifecycleMutation, removeLifecycleSucessHandler]]);
+    mockApollo = createMockApollo([[removeLifecycleMutation, removeLifecycleSuccessHandler]]);
 
     wrapper = shallowMountExtended(LifecycleDetail, {
       apolloProvider: mockApollo,
@@ -101,7 +101,7 @@ describe('LifecycleDetail', () => {
       ]);
     });
 
-    it('renders lifecycle form with correct props when not a default cycle', () => {
+    it('renders lifecycle form with correct props for a non-default lifecycle', () => {
       expect(findLifecycleForm().props('isLifecycleTemplate')).toBe(false);
     });
 
@@ -118,51 +118,64 @@ describe('LifecycleDetail', () => {
       });
     });
 
-    it('displays usage section when work item types exist', () => {
+    it('displays usage section for a lifecycle with work item types', () => {
       expect(findUsageSection().exists()).toBe(true);
       expect(findUsageSection().text()).toContain('Usage:');
     });
 
-    it('shows a list box to change lifecycle when the work item types length is more than one', () => {
+    it('shows a list box to change lifecycle for more than one work item type', () => {
       expect(findChangeLifecycleButton().exists()).toBe(false);
       expect(findChangeLifecycleListBox().exists()).toBe(true);
     });
 
-    it('shows a button to change the lifecycle when the work item types length is one', () => {
-      createWrapper({
-        showUsageSection: true,
-        lifecycle: {
-          ...mockLifecycle,
-          workItemTypes: [
-            {
-              id: 'gid://gitlab/WorkItems::Type/1',
-              name: 'Issue',
-              iconName: 'work-item-issue',
-              __typename: 'WorkItemType',
-            },
-          ],
-        },
+    describe('when the lifecycle has one work item type', () => {
+      beforeEach(() => {
+        createWrapper({
+          showUsageSection: true,
+          lifecycle: {
+            ...mockLifecycle,
+            workItemTypes: [
+              {
+                id: 'gid://gitlab/WorkItems::Type/1',
+                name: 'Issue',
+                iconName: 'work-item-issue',
+                __typename: 'WorkItemType',
+              },
+            ],
+          },
+        });
       });
 
-      expect(findChangeLifecycleButton().exists()).toBe(true);
-      expect(findChangeLifecycleListBox().exists()).toBe(false);
+      it('shows a button to change the lifecycle', () => {
+        expect(findChangeLifecycleButton().exists()).toBe(true);
+        expect(findChangeLifecycleListBox().exists()).toBe(false);
+      });
     });
 
-    it('displays the not usage section when `showNotInUseSection` to be true and no work item types associated to lifecycle', () => {
-      createWrapper({
-        showNotInUseSection: true,
-        lifecycle: {
-          ...mockLifecycle,
-          workItemTypes: [],
-        },
+    describe('when `showNotInUseSection` is true and the lifecycle has no work item types', () => {
+      beforeEach(() => {
+        createWrapper({
+          showNotInUseSection: true,
+          lifecycle: {
+            ...mockLifecycle,
+            workItemTypes: [],
+          },
+        });
       });
 
-      expect(findNotUsageSection().exists()).toBe(true);
+      it('displays the not usage section', () => {
+        expect(findNotUsageSection().exists()).toBe(true);
+      });
     });
 
-    it('does not display the not in use section when `showNotInUseSection` be true but has work item types associated to lifecycles', () => {
-      createWrapper({ showNotInUseSection: true });
-      expect(findNotUsageSection().exists()).toBe(false);
+    describe('when `showNotInUseSection` is true and the lifecycle has work item types', () => {
+      beforeEach(() => {
+        createWrapper({ showNotInUseSection: true });
+      });
+
+      it('does not display the not in use section', () => {
+        expect(findNotUsageSection().exists()).toBe(false);
+      });
     });
   });
 
@@ -171,7 +184,7 @@ describe('LifecycleDetail', () => {
       createWrapper({ isLifecycleTemplate: true });
     });
 
-    it('renders lifecycle form with correct props when default lifecycle', () => {
+    it('renders lifecycle form with correct props for a default lifecycle', () => {
       expect(findLifecycleForm().props('isLifecycleTemplate')).toBe(true);
     });
   });
@@ -207,12 +220,21 @@ describe('LifecycleDetail', () => {
       expect(findNotUsageSection().exists()).toBe(true);
     });
 
-    it('does not show the remove lifecycle button when the showRemoveLifecycleCta is false', () => {
-      createWrapper({ showRemoveLifecycleCta: false });
-      expect(findRemoveLifecycleButton().exists()).toBe(false);
+    describe('when showRemoveLifecycleButton is false', () => {
+      beforeEach(() => {
+        createWrapper({
+          lifecycle: lifecycleWithoutTypes,
+          showNotInUseSection: true,
+          showRemoveLifecycleButton: false,
+        });
+      });
+
+      it('does not show the remove lifecycle button', () => {
+        expect(findRemoveLifecycleButton().exists()).toBe(false);
+      });
     });
 
-    it('shows confirmation modal when remove button is clicked', async () => {
+    it('shows confirmation modal on remove button click', async () => {
       findRemoveLifecycleButton().vm.$emit('click');
       await nextTick();
 
@@ -220,7 +242,7 @@ describe('LifecycleDetail', () => {
       expect(findConfirmationModal().props('lifecycleName')).toBe(mockLifecycle.name);
     });
 
-    it('hides confirmation modal when cancel is emitted', async () => {
+    it('hides confirmation modal on cancel', async () => {
       // First show the modal
       findRemoveLifecycleButton().vm.$emit('click');
       await nextTick();
@@ -245,7 +267,7 @@ describe('LifecycleDetail', () => {
       });
 
       it('calls mutation with correct variables', () => {
-        expect(removeLifecycleSucessHandler).toHaveBeenCalledWith({
+        expect(removeLifecycleSuccessHandler).toHaveBeenCalledWith({
           input: {
             namespacePath: 'test-group',
             id: mockLifecycle.id,

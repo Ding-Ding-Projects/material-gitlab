@@ -16,7 +16,6 @@ RSpec.describe MergeRequestPolicy, feature_category: :code_review_workflow do
 
   subject(:policy) { described_class.new(user, merge_request) }
 
-  # :permission, :is_allowed
   def permission_table_for_guest
     :read_merge_request            | true
     :create_todo                   | true
@@ -30,7 +29,6 @@ RSpec.describe MergeRequestPolicy, feature_category: :code_review_workflow do
     :mark_note_as_internal         | false
   end
 
-  # :permission, :is_allowed
   def permission_table_for_reporter
     :read_merge_request            | true
     :create_todo                   | true
@@ -44,7 +42,6 @@ RSpec.describe MergeRequestPolicy, feature_category: :code_review_workflow do
     :mark_note_as_internal         | true
   end
 
-  # :permission, :is_allowed
   def permission_table_for_planner(public_merge_request: false)
     :read_merge_request            | true
     :create_todo                   | true
@@ -89,21 +86,20 @@ RSpec.describe MergeRequestPolicy, feature_category: :code_review_workflow do
   end
 
   context 'when user is a direct project member' do
-    let(:project) { create(:project, :public) }
+    let_it_be_with_reload(:project) do
+      create(:project, :public, guests: [guest, author], planners: planner, developers: [developer, bot])
+    end
 
-    before do
-      project.add_guest(guest)
-      project.add_guest(author)
-      project.add_planner(planner)
-      project.add_developer(developer)
-      project.add_developer(bot)
+    let_it_be_with_reload(:merge_request) do
+      create(:merge_request, source_project: project, target_project: project, author: author)
     end
 
     context 'when merge request is public' do
-      let(:merge_request) { create(:merge_request, source_project: project, target_project: project, author: author) }
-
       context 'and user is author' do
-        let(:author) { user }
+        let(:merge_request) do
+          create(:merge_request, source_project: project, target_project: project, author: user,
+            source_branch: 'authored-feature')
+        end
 
         context 'and the user is a guest' do
           let(:user) { guest }
@@ -150,7 +146,13 @@ RSpec.describe MergeRequestPolicy, feature_category: :code_review_workflow do
       end
 
       context 'with private project' do
-        let_it_be(:project) { create(:project, :private) }
+        let_it_be(:project) do
+          create(:project, :private, guests: [guest, author], planners: planner, developers: [developer, bot])
+        end
+
+        let_it_be_with_reload(:merge_request) do
+          create(:merge_request, source_project: project, target_project: project, author: author)
+        end
 
         context 'when the user is a guest' do
           let(:user) { guest }
@@ -168,8 +170,6 @@ RSpec.describe MergeRequestPolicy, feature_category: :code_review_workflow do
     end
 
     context 'when merge requests have been disabled' do
-      let!(:merge_request) { create(:merge_request, source_project: project, target_project: project, author: author) }
-
       before do
         project.project_feature.update!(merge_requests_access_level: ProjectFeature::DISABLED)
       end
@@ -208,8 +208,6 @@ RSpec.describe MergeRequestPolicy, feature_category: :code_review_workflow do
     end
 
     context 'when merge requests are private' do
-      let!(:merge_request) { create(:merge_request, source_project: project, target_project: project, author: author) }
-
       before do
         project.update!(visibility_level: Gitlab::VisibilityLevel::PUBLIC)
         project.project_feature.update!(merge_requests_access_level: ProjectFeature::PRIVATE)
@@ -243,7 +241,7 @@ RSpec.describe MergeRequestPolicy, feature_category: :code_review_workflow do
     end
 
     context 'when merge request is unlocked' do
-      let(:merge_request) do
+      let_it_be_with_reload(:merge_request) do
         create(:merge_request, :closed, source_project: project, target_project: project, author: author)
       end
 
@@ -273,7 +271,7 @@ RSpec.describe MergeRequestPolicy, feature_category: :code_review_workflow do
     end
 
     context 'when merge request is locked' do
-      let(:merge_request) do
+      let_it_be_with_reload(:merge_request) do
         create(:merge_request, :closed, discussion_locked: true, source_project: project, target_project: project,
           author: author)
       end
@@ -332,10 +330,11 @@ RSpec.describe MergeRequestPolicy, feature_category: :code_review_workflow do
         developers: [developer, bot])
     end
 
-    let(:merge_request) { create(:merge_request, source_project: project, target_project: project, author: author) }
-
     context 'when the project is public' do
-      let(:project) { create(:project, :public, group: group) }
+      let_it_be_with_reload(:project) { create(:project, :public, group: group) }
+      let_it_be_with_reload(:merge_request) do
+        create(:merge_request, source_project: project, target_project: project, author: author)
+      end
 
       context 'when the user is the merge request author' do
         let(:user) { author }
@@ -417,7 +416,10 @@ RSpec.describe MergeRequestPolicy, feature_category: :code_review_workflow do
     end
 
     context 'when project is private' do
-      let(:project) { create(:project, :private, group: group) }
+      let_it_be(:project) { create(:project, :private, group: group) }
+      let_it_be_with_reload(:merge_request) do
+        create(:merge_request, source_project: project, target_project: project, author: author)
+      end
 
       describe 'a guest' do
         let(:user) { guest }
@@ -456,18 +458,17 @@ RSpec.describe MergeRequestPolicy, feature_category: :code_review_workflow do
   end
 
   context 'when user is an inherited member from a shared group' do
-    let(:project) { create(:project, :public) }
-    let(:merge_request) { create(:merge_request, source_project: project, target_project: project, author: user) }
-    let(:user) { author }
-
-    before do
-      project.add_guest(author)
+    let_it_be(:project) { create(:project, :public, guests: author) }
+    let(:merge_request) do
+      build_stubbed(:merge_request, source_project: project, target_project: project, author: user)
     end
+
+    let(:user) { author }
 
     context 'and group is given developer access' do
       let(:user) { non_team_member }
 
-      before do
+      before_all do
         group = create(:group)
         project.project_group_links.create!(
           group: group,
@@ -500,10 +501,10 @@ RSpec.describe MergeRequestPolicy, feature_category: :code_review_workflow do
   end
 
   context 'when user is not a project member' do
-    let(:project) { create(:project, :public) }
+    let_it_be_with_reload(:project) { create(:project, :public) }
+    let_it_be_with_reload(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
 
     context 'when merge request is public' do
-      let(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
       let(:user) { non_team_member }
 
       it 'disallows approving the merge request' do
@@ -528,7 +529,6 @@ RSpec.describe MergeRequestPolicy, feature_category: :code_review_workflow do
     end
 
     context 'when merge requests are disabled' do
-      let!(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
       let(:user) { non_team_member }
 
       before do
@@ -539,7 +539,6 @@ RSpec.describe MergeRequestPolicy, feature_category: :code_review_workflow do
     end
 
     context 'when merge requests are private' do
-      let!(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
       let(:user) { non_team_member }
 
       before do
@@ -551,7 +550,7 @@ RSpec.describe MergeRequestPolicy, feature_category: :code_review_workflow do
     end
 
     context 'when merge request is locked' do
-      let(:merge_request) do
+      let_it_be_with_reload(:merge_request) do
         create(:merge_request, :closed, discussion_locked: true, source_project: project, target_project: project)
       end
 
@@ -564,12 +563,11 @@ RSpec.describe MergeRequestPolicy, feature_category: :code_review_workflow do
   end
 
   context 'when user is anonymous' do
-    let(:project) { create(:project, :public) }
+    let_it_be(:project) { create(:project, :public) }
+    let_it_be_with_reload(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
     let(:user) { nil }
 
     context 'when merge request is public' do
-      let(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
-
       it 'disallows creating todos and updating subscriptions' do
         expect_disallowed(:create_todo, :update_subscription)
       end
@@ -630,6 +628,113 @@ RSpec.describe MergeRequestPolicy, feature_category: :code_review_workflow do
       let(:user) { nil }
 
       it { expect_disallowed(*work_item_relation_permissions) }
+    end
+  end
+
+  context 'when the project is archived' do
+    let_it_be(:owner) { create(:user) }
+    let_it_be(:project) { create(:project, :archived, owners: owner) }
+
+    context 'with a closed merge request' do
+      let_it_be(:merge_request) { create(:merge_request, :closed, source_project: project, author: owner) }
+
+      subject { described_class.new(owner, merge_request) }
+
+      it { expect_disallowed(:reopen_merge_request) }
+    end
+
+    context 'with an open merge request' do
+      let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+
+      subject { described_class.new(owner, merge_request) }
+
+      it { expect_disallowed(:approve_merge_request) }
+    end
+  end
+
+  describe 'create_merge_request_review' do
+    let_it_be(:public_project) { create(:project, :public, guests: guest) }
+    let_it_be(:merge_request) { create(:merge_request, source_project: public_project) }
+
+    context 'when the user is a project member' do
+      let(:user) { guest }
+
+      it { expect_allowed(:create_merge_request_review) }
+    end
+
+    context 'when the user is not a project member' do
+      let(:user) { non_team_member }
+
+      it { expect_disallowed(:create_merge_request_review) }
+    end
+
+    context 'when merge requests are private' do
+      let_it_be(:private_mr_project) { create(:project, :public, :merge_requests_private, guests: guest) }
+      let_it_be(:merge_request) { create(:merge_request, source_project: private_mr_project) }
+      let(:user) { guest }
+
+      it { expect_disallowed(:create_merge_request_review) }
+    end
+
+    context 'when the merge request is hidden' do
+      let_it_be(:banned_author) { create(:user, :banned) }
+      let_it_be(:merge_request) do
+        create(:merge_request, :unique_branches, source_project: public_project, author: banned_author)
+      end
+
+      let(:user) { guest }
+
+      it { expect_disallowed(:create_merge_request_review) }
+    end
+
+    context 'when the user is the author' do
+      let_it_be(:merge_request) do
+        create(:merge_request, :unique_branches, source_project: public_project, author: non_team_member)
+      end
+
+      let(:user) { non_team_member }
+
+      it { expect_allowed(:update_merge_request) }
+      it { expect_disallowed(:create_merge_request_review) }
+    end
+  end
+
+  describe '.preload_for_batch_checks' do
+    let_it_be(:merge_requests) do
+      create_list(:project, 2).map { |project| create(:merge_request, :skip_diff_creation, source_project: project) }
+    end
+
+    def read_checked_associations(merge_request)
+      merge_request.author
+      merge_request.assignees.to_a
+      merge_request.target_project.project_feature
+    end
+
+    it 'loads the authors and projects the checks read' do
+      records = MergeRequest.id_in(merge_requests).to_a
+
+      described_class.preload_for_batch_checks(records, developer)
+      # Warms up process-wide caches, such as the EE Geo check, that run once per process.
+      read_checked_associations(records.first)
+
+      expect { records.each { |merge_request| read_checked_associations(merge_request) } }
+        .not_to exceed_query_limit(0)
+    end
+
+    context 'when the merge requests are in one project' do
+      let_it_be(:merge_requests) do
+        create_list(:merge_request, 2, :unique_branches, :skip_diff_creation, source_project: create(:project))
+      end
+
+      it 'loads only the authors and project' do
+        records = MergeRequest.id_in(merge_requests).to_a
+
+        described_class.preload_for_batch_checks(records, developer)
+
+        expect(records.map { |merge_request| merge_request.association(:author) }).to all(be_loaded)
+        expect(records.map { |merge_request| merge_request.association(:target_project) }).to all(be_loaded)
+        expect(records.none? { |merge_request| merge_request.association(:assignees).loaded? }).to be(true)
+      end
     end
   end
 end

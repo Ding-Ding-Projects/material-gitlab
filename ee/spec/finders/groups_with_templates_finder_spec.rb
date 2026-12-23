@@ -19,15 +19,16 @@ RSpec.describe GroupsWithTemplatesFinder, :saas, feature_category: :source_code_
   let_it_be(:subgroup_5) { create(:group, parent: subgroup_4, name: 'subgroup-5') }
 
   let(:group_id) { nil }
+  let(:group_1_subscription) { create(:gitlab_subscription, :ultimate, namespace: group_1) }
 
   before do
-    group_1.update!(custom_project_templates_group_id: subgroup_1.id)
-    group_2.update!(custom_project_templates_group_id: subgroup_2.id)
-    group_3.update!(custom_project_templates_group_id: subgroup_3.id)
+    create(:namespace_template_setting, namespace: group_1, custom_project_templates_group_id: subgroup_1.id)
+    create(:namespace_template_setting, namespace: group_2, custom_project_templates_group_id: subgroup_2.id)
+    create(:namespace_template_setting, namespace: group_3, custom_project_templates_group_id: subgroup_3.id)
     create(:project, namespace: subgroup_1)
     create(:project, namespace: subgroup_2)
     create(:project, namespace: subgroup_3)
-    create(:gitlab_subscription, :ultimate, namespace: group_1)
+    group_1_subscription
     create(:gitlab_subscription, :premium, namespace: group_2)
     create(:group_member, user: user, group: subgroup_1)
     create(:group_member, user: user, group: subgroup_4)
@@ -41,18 +42,27 @@ RSpec.describe GroupsWithTemplatesFinder, :saas, feature_category: :source_code_
         is_expected.to contain_exactly(group_1, group_2, group_3)
       end
 
-      context 'when namespace checked' do
-        before do
-          stub_saas_features(gitlab_com_subscriptions: true)
-        end
-
+      context 'when namespace checked', :saas_gitlab_com_subscriptions do
         it 'returns groups on ultimate/premium plan' do
           is_expected.to contain_exactly(group_1, group_2)
         end
 
+        context 'when a subscription has hosted_plan_name_uid but no hosted_plan_id' do
+          let(:group_1_subscription) do
+            create(:gitlab_subscription, namespace: group_1, hosted_plan: nil,
+              hosted_plan_name_uid: Plan::PLAN_NAME_UID_LIST[:ultimate])
+          end
+
+          it 'matches the group via the uid, not the id' do
+            expect(GitlabSubscription.where(id: group_1_subscription.id).pick(:hosted_plan_id)).to be_nil
+
+            is_expected.to contain_exactly(group_1, group_2)
+          end
+        end
+
         context 'with subgroup with template' do
           before do
-            subgroup_4.update!(custom_project_templates_group_id: subgroup_5.id)
+            create(:namespace_template_setting, namespace: subgroup_4, custom_project_templates_group_id: subgroup_5.id)
             create(:project, namespace: subgroup_5)
           end
 
@@ -72,7 +82,7 @@ RSpec.describe GroupsWithTemplatesFinder, :saas, feature_category: :source_code_
 
       context 'with subgroup with template' do
         before do
-          subgroup_4.update!(custom_project_templates_group_id: subgroup_5.id)
+          create(:namespace_template_setting, namespace: subgroup_4, custom_project_templates_group_id: subgroup_5.id)
           create(:project, namespace: subgroup_5)
         end
 
@@ -96,7 +106,7 @@ RSpec.describe GroupsWithTemplatesFinder, :saas, feature_category: :source_code_
 
         context 'with subgroup with template' do
           before do
-            subgroup_4.update!(custom_project_templates_group_id: subgroup_5.id)
+            create(:namespace_template_setting, namespace: subgroup_4, custom_project_templates_group_id: subgroup_5.id)
             create(:project, namespace: subgroup_5)
           end
 

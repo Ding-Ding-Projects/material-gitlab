@@ -11,6 +11,6 @@ RSpec.describe 'User activates Emails on push', feature_category: :source_code_m
 
     click_test_then_save_integration(expect_test_to_fail: false)
 
-    expect(page).to have_content('Emails on push settings saved and active.')
+    expect(page).to have_text('Emails on push settings saved and active.')
   end
 end

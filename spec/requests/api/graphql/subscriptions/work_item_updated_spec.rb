@@ -45,10 +45,6 @@ RSpec.describe Subscriptions::WorkItemUpdated, feature_category: :team_planning 
 
     let(:subscribe) { work_item_subscription('workItemUpdated', task, current_user, access_token: granular_token) }
 
-    before do
-      stub_feature_flags(granular_personal_access_tokens: true)
-    end
-
     context 'with the required permission' do
       let(:granular_token) do
         create(:granular_pat, user: reporter, boundary: ::Authz::Boundary.for(project), permissions: :read_work_item)

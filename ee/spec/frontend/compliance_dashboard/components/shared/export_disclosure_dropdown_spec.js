@@ -52,9 +52,8 @@ describe('ExportApp component', () => {
     const tooltip = getBinding(findGlDisclosureDropdownItems().at(index).element, 'gl-tooltip');
     expect(tooltip.value).toMatchObject({
       title: `${text} You will be emailed after the export is processed.`,
-      boundary: 'viewport',
-      customClass: 'gl-pointer-events-none',
       placement: 'left',
+      noninteractive: true,
     });
   };
 
@@ -134,9 +133,12 @@ describe('ExportApp component', () => {
     });
 
     describe.each`
-      scenario            | inputValue         | expectedFormGroupState | buttonDisabled
-      ${'valid commit'}   | ${'123abc'}        | ${'true'}              | ${false}
-      ${'invalid commit'} | ${'__invalidHash'} | ${undefined}           | ${true}
+      scenario                  | inputValue         | expectedFormGroupState | buttonDisabled
+      ${'valid commit'}         | ${'123abc'}        | ${'true'}              | ${false}
+      ${'valid SHA-1 commit'}   | ${'a'.repeat(40)}  | ${'true'}              | ${false}
+      ${'valid SHA-256 commit'} | ${'a'.repeat(64)}  | ${'true'}              | ${false}
+      ${'too long commit'}      | ${'a'.repeat(65)}  | ${undefined}           | ${true}
+      ${'invalid commit'}       | ${'__invalidHash'} | ${undefined}           | ${true}
     `(
       'when the commit input is a $scenario',
       ({ inputValue, expectedFormGroupState, buttonDisabled }) => {

@@ -12,6 +12,15 @@ RSpec.describe Gitlab::EtagCaching::Router::Rails, feature_category: :portfolio_
     expect(result.name).to eq 'epic_realtime_changes'
   end
 
+  it 'matches an epic realtime_changes endpoint whose group path carries an organization prefix' do
+    result = described_class.match(
+      double(path_info: '/groups/o/my-org/my-group/and-subgroup/-/epics/1/realtime_changes')
+    )
+
+    expect(result).to be_present
+    expect(result.name).to eq 'epic_realtime_changes'
+  end
+
   it 'does not match invalid epic realtime_changes endpoint' do
     result = described_class.match(
       double(path_info: '/groups/my-group/-/and-subgroup/-/epics/1/realtime_changes')

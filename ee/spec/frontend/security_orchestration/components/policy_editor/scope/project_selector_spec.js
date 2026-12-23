@@ -32,12 +32,12 @@ describe('ProjectSelector', () => {
       propsData: {
         groupFullPath: 'gitlab-org',
         projects: { excluding: [] },
+        useLinkedGroupsProjects: true,
         ...propsData,
       },
       provide: {
         designatedAsCsp: false,
         assignedPolicyProject: null,
-        namespaceType: NAMESPACE_TYPES.GROUP,
         ...provide,
       },
     });
@@ -75,29 +75,37 @@ describe('ProjectSelector', () => {
     describe('non-csp group', () => {
       const mockAssignedPolicyProject = { fullPath: 'security/policy-project' };
 
-      it('renders group projects selector when exception type is selected and no SPP assigned', () => {
-        createComponent({
-          propsData: { exceptionType: EXCEPT_PROJECTS },
+      describe('when exception type is selected and no SPP assigned', () => {
+        beforeEach(() => {
+          createComponent({
+            propsData: { exceptionType: EXCEPT_PROJECTS },
+          });
         });
 
-        expect(findGroupProjectsDropdown().exists()).toBe(true);
-        expect(findGroupProjectsDropdown().props('withProjectCount')).toBe(true);
-        expect(findInstanceProjectsDropdown().exists()).toBe(false);
-        expect(findLinkedGroupsProjectsDropdown().exists()).toBe(false);
+        it('renders group projects selector', () => {
+          expect(findGroupProjectsDropdown().exists()).toBe(true);
+          expect(findGroupProjectsDropdown().props('withProjectCount')).toBe(true);
+          expect(findInstanceProjectsDropdown().exists()).toBe(false);
+          expect(findLinkedGroupsProjectsDropdown().exists()).toBe(false);
+        });
       });
 
-      it('renders group projects selector when exceptions are disabled', () => {
-        createComponent({
-          propsData: {
-            projects: {
-              including: [],
+      describe('when exceptions are disabled', () => {
+        beforeEach(() => {
+          createComponent({
+            propsData: {
+              projects: {
+                including: [],
+              },
             },
-          },
+          });
         });
 
-        expect(findExceptionTypeSelector().exists()).toBe(false);
-        expect(findGroupProjectsDropdown().exists()).toBe(true);
-        expect(findInstanceProjectsDropdown().exists()).toBe(false);
+        it('renders group projects selector', () => {
+          expect(findExceptionTypeSelector().exists()).toBe(false);
+          expect(findGroupProjectsDropdown().exists()).toBe(true);
+          expect(findInstanceProjectsDropdown().exists()).toBe(false);
+        });
       });
 
       it('renders the correct exception options', () => {
@@ -111,34 +119,64 @@ describe('ProjectSelector', () => {
         expect(itemValues).not.toContain(EXCEPT_PERSONAL_PROJECTS);
       });
 
-      it('renders LinkedGroupsProjectsDropdown when SPP is assigned', () => {
-        createComponent({
-          propsData: {
-            exceptionType: EXCEPT_PROJECTS,
-          },
-          provide: {
-            assignedPolicyProject: mockAssignedPolicyProject,
-          },
+      describe('when SPP is assigned', () => {
+        beforeEach(() => {
+          createComponent({
+            propsData: {
+              exceptionType: EXCEPT_PROJECTS,
+            },
+            provide: {
+              assignedPolicyProject: mockAssignedPolicyProject,
+            },
+          });
         });
 
-        expect(findLinkedGroupsProjectsDropdown().exists()).toBe(true);
-        expect(findGroupProjectsDropdown().exists()).toBe(false);
-        expect(findInstanceProjectsDropdown().exists()).toBe(false);
+        it('renders LinkedGroupsProjectsDropdown', () => {
+          expect(findLinkedGroupsProjectsDropdown().exists()).toBe(true);
+          expect(findGroupProjectsDropdown().exists()).toBe(false);
+          expect(findInstanceProjectsDropdown().exists()).toBe(false);
+        });
       });
 
-      it('renders GroupProjectsDropdown at project level even when SPP is assigned', () => {
-        createComponent({
-          propsData: {
-            exceptionType: EXCEPT_PROJECTS,
-          },
-          provide: {
-            namespaceType: NAMESPACE_TYPES.PROJECT,
-            assignedPolicyProject: mockAssignedPolicyProject,
-          },
+      describe('when SPP is assigned at project level', () => {
+        beforeEach(() => {
+          createComponent({
+            propsData: {
+              exceptionType: EXCEPT_PROJECTS,
+              useLinkedGroupsProjects: false,
+            },
+            provide: {
+              assignedPolicyProject: mockAssignedPolicyProject,
+            },
+          });
         });
 
-        expect(findGroupProjectsDropdown().exists()).toBe(true);
-        expect(findLinkedGroupsProjectsDropdown().exists()).toBe(false);
+        it('renders GroupProjectsDropdown', () => {
+          expect(findGroupProjectsDropdown().exists()).toBe(true);
+          expect(findLinkedGroupsProjectsDropdown().exists()).toBe(false);
+        });
+      });
+
+      describe('when SPP is assigned and the level is not passed', () => {
+        beforeEach(() => {
+          wrapper = shallowMountExtended(ProjectSelector, {
+            propsData: {
+              groupFullPath: 'gitlab-org',
+              projects: { excluding: [] },
+              exceptionType: EXCEPT_PROJECTS,
+            },
+            provide: {
+              designatedAsCsp: false,
+              assignedPolicyProject: mockAssignedPolicyProject,
+              namespaceType: NAMESPACE_TYPES.GROUP,
+            },
+          });
+        });
+
+        it('renders GroupProjectsDropdown and ignores the provided namespaceType', () => {
+          expect(findGroupProjectsDropdown().exists()).toBe(true);
+          expect(findLinkedGroupsProjectsDropdown().exists()).toBe(false);
+        });
       });
 
       it('selects projects from LinkedGroupsProjectsDropdown', () => {
@@ -165,70 +203,90 @@ describe('ProjectSelector', () => {
       });
 
       describe('securityPolicyEligibleProjectsDropdown feature flag', () => {
-        const createAtGroupLevelWithSpp = (glFeatures) =>
+        const createAtGroupLevelWithSpp = (features) =>
           createComponent({
             propsData: { exceptionType: EXCEPT_PROJECTS },
             provide: {
               assignedPolicyProject: mockAssignedPolicyProject,
-              glFeatures,
+              features,
             },
           });
 
-        it('renders EligibleProjectsDropdown when the flag is enabled', () => {
-          createAtGroupLevelWithSpp({ securityPolicyEligibleProjectsDropdown: true });
+        describe('when the flag is enabled', () => {
+          beforeEach(() => {
+            createAtGroupLevelWithSpp({ security_policy_eligible_projects_dropdown: true });
+          });
 
-          expect(findEligibleProjectsDropdown().exists()).toBe(true);
-          expect(findLinkedGroupsProjectsDropdown().exists()).toBe(false);
+          it('renders EligibleProjectsDropdown', () => {
+            expect(findEligibleProjectsDropdown().exists()).toBe(true);
+            expect(findLinkedGroupsProjectsDropdown().exists()).toBe(false);
+          });
         });
 
-        it('renders LinkedGroupsProjectsDropdown when the flag is disabled', () => {
-          createAtGroupLevelWithSpp({ securityPolicyEligibleProjectsDropdown: false });
+        describe('when the flag is disabled', () => {
+          beforeEach(() => {
+            createAtGroupLevelWithSpp({ security_policy_eligible_projects_dropdown: false });
+          });
 
-          expect(findLinkedGroupsProjectsDropdown().exists()).toBe(true);
-          expect(findEligibleProjectsDropdown().exists()).toBe(false);
+          it('renders LinkedGroupsProjectsDropdown', () => {
+            expect(findLinkedGroupsProjectsDropdown().exists()).toBe(true);
+            expect(findEligibleProjectsDropdown().exists()).toBe(false);
+          });
         });
       });
     });
 
     describe('csp group', () => {
-      it('renders instance projects selector when exception type is selected', () => {
-        createComponent({
-          propsData: { exceptionType: EXCEPT_PROJECTS },
-          provide: { designatedAsCsp: true },
+      describe('when exception type is selected', () => {
+        beforeEach(() => {
+          createComponent({
+            propsData: { exceptionType: EXCEPT_PROJECTS },
+            provide: { designatedAsCsp: true },
+          });
         });
 
-        expect(findGroupProjectsDropdown().exists()).toBe(false);
-        expect(findInstanceProjectsDropdown().exists()).toBe(true);
+        it('renders instance projects selector', () => {
+          expect(findGroupProjectsDropdown().exists()).toBe(false);
+          expect(findInstanceProjectsDropdown().exists()).toBe(true);
+        });
       });
 
-      it('renders instance projects selector when exceptions are disabled', () => {
-        createComponent({
-          propsData: {
-            projects: {
-              including: [],
+      describe('when exceptions are disabled', () => {
+        beforeEach(() => {
+          createComponent({
+            propsData: {
+              projects: {
+                including: [],
+              },
             },
-          },
-          provide: { designatedAsCsp: true },
+            provide: { designatedAsCsp: true },
+          });
         });
 
-        expect(findExceptionTypeSelector().exists()).toBe(false);
-        expect(findGroupProjectsDropdown().exists()).toBe(false);
-        expect(findInstanceProjectsDropdown().exists()).toBe(true);
+        it('renders instance projects selector', () => {
+          expect(findExceptionTypeSelector().exists()).toBe(false);
+          expect(findGroupProjectsDropdown().exists()).toBe(false);
+          expect(findInstanceProjectsDropdown().exists()).toBe(true);
+        });
       });
 
-      it('does not show projects dropdown when EXCEPT_PERSONAL_PROJECTS is selected', () => {
-        createComponent({
-          propsData: {
-            projects: {
-              excluding: [{ type: 'personal' }],
+      describe('when EXCEPT_PERSONAL_PROJECTS is selected', () => {
+        beforeEach(() => {
+          createComponent({
+            propsData: {
+              projects: {
+                excluding: [{ type: 'personal' }],
+              },
+              exceptionType: EXCEPT_PERSONAL_PROJECTS,
             },
-            exceptionType: EXCEPT_PERSONAL_PROJECTS,
-          },
-          provide: { designatedAsCsp: true },
+            provide: { designatedAsCsp: true },
+          });
         });
 
-        expect(findInstanceProjectsDropdown().exists()).toBe(false);
-        expect(findGroupProjectsDropdown().exists()).toBe(false);
+        it('does not show projects dropdown', () => {
+          expect(findInstanceProjectsDropdown().exists()).toBe(false);
+          expect(findGroupProjectsDropdown().exists()).toBe(false);
+        });
       });
 
       it('renders the correct exception options', () => {
@@ -242,94 +300,136 @@ describe('ProjectSelector', () => {
         expect(itemValues).toContain(EXCEPT_PERSONAL_PROJECTS);
       });
 
-      it('renders group exception type selector when projectScopeType is ALL_PROJECTS_IN_GROUP', () => {
-        createComponent({
-          propsData: { projectScopeType: ALL_PROJECTS_IN_GROUP },
-          provide: { designatedAsCsp: true },
+      describe('when projectScopeType is ALL_PROJECTS_IN_GROUP', () => {
+        beforeEach(() => {
+          createComponent({
+            propsData: { projectScopeType: ALL_PROJECTS_IN_GROUP },
+            provide: { designatedAsCsp: true },
+          });
         });
 
-        expect(findGroupExceptionTypeSelector().exists()).toBe(true);
+        it('renders group exception type selector', () => {
+          expect(findGroupExceptionTypeSelector().exists()).toBe(true);
+        });
       });
 
-      it('does not render group exception type selector when projectScopeType is not ALL_PROJECTS_IN_GROUP', () => {
-        createComponent({ provide: { designatedAsCsp: true } });
-
-        expect(findGroupExceptionTypeSelector().exists()).toBe(false);
-      });
-
-      it('renders scoped groups dropdown when EXCEPT_GROUPS is selected and projectScopeType is ALL_PROJECTS_IN_GROUP', () => {
-        createComponent({
-          propsData: { groupExceptionType: EXCEPT_GROUPS, projectScopeType: ALL_PROJECTS_IN_GROUP },
-          provide: { designatedAsCsp: true },
+      describe('when projectScopeType is not ALL_PROJECTS_IN_GROUP', () => {
+        beforeEach(() => {
+          createComponent({ provide: { designatedAsCsp: true } });
         });
 
-        expect(findScopedGroupsDropdown().exists()).toBe(true);
-        expect(findScopedGroupsDropdown().props('useDescendantGroups')).toBe(false);
+        it('does not render group exception type selector', () => {
+          expect(findGroupExceptionTypeSelector().exists()).toBe(false);
+        });
       });
 
-      it('does not render scoped groups dropdown when WITHOUT_EXCEPTIONS is selected', () => {
-        createComponent({
-          propsData: {
-            groupExceptionType: WITHOUT_EXCEPTIONS,
-            projectScopeType: ALL_PROJECTS_IN_GROUP,
-          },
-          provide: { designatedAsCsp: true },
+      describe('when EXCEPT_GROUPS is selected and projectScopeType is ALL_PROJECTS_IN_GROUP', () => {
+        beforeEach(() => {
+          createComponent({
+            propsData: {
+              groupExceptionType: EXCEPT_GROUPS,
+              projectScopeType: ALL_PROJECTS_IN_GROUP,
+            },
+            provide: { designatedAsCsp: true },
+          });
         });
 
-        expect(findScopedGroupsDropdown().exists()).toBe(false);
+        it('renders scoped groups dropdown', () => {
+          expect(findScopedGroupsDropdown().exists()).toBe(true);
+          expect(findScopedGroupsDropdown().props('useDescendantGroups')).toBe(false);
+        });
       });
 
-      it('falls back to WITHOUT_EXCEPTIONS text when groupExceptionType is invalid', () => {
-        createComponent({
-          propsData: {
-            groupExceptionType: 'invalid_type',
-            projectScopeType: ALL_PROJECTS_IN_GROUP,
-          },
-          provide: { designatedAsCsp: true },
+      describe('when WITHOUT_EXCEPTIONS is selected', () => {
+        beforeEach(() => {
+          createComponent({
+            propsData: {
+              groupExceptionType: WITHOUT_EXCEPTIONS,
+              projectScopeType: ALL_PROJECTS_IN_GROUP,
+            },
+            provide: { designatedAsCsp: true },
+          });
         });
 
-        expect(findGroupExceptionTypeSelector().props('toggleText')).toBe(
-          'without group exceptions',
-        );
+        it('does not render scoped groups dropdown', () => {
+          expect(findScopedGroupsDropdown().exists()).toBe(false);
+        });
+      });
+
+      describe('when groupExceptionType is invalid', () => {
+        beforeEach(() => {
+          createComponent({
+            propsData: {
+              groupExceptionType: 'invalid_type',
+              projectScopeType: ALL_PROJECTS_IN_GROUP,
+            },
+            provide: { designatedAsCsp: true },
+          });
+        });
+
+        it('falls back to WITHOUT_EXCEPTIONS text', () => {
+          expect(findGroupExceptionTypeSelector().props('toggleText')).toBe(
+            'without group exceptions',
+          );
+        });
       });
     });
 
     describe('non-csp group - group exception', () => {
-      it('renders group exception type selector when projectScopeType is ALL_PROJECTS_IN_GROUP', () => {
-        createComponent({
-          propsData: { projectScopeType: ALL_PROJECTS_IN_GROUP },
-          provide: { designatedAsCsp: false },
+      describe('when projectScopeType is ALL_PROJECTS_IN_GROUP', () => {
+        beforeEach(() => {
+          createComponent({
+            propsData: { projectScopeType: ALL_PROJECTS_IN_GROUP },
+            provide: { designatedAsCsp: false },
+          });
         });
 
-        expect(findGroupExceptionTypeSelector().exists()).toBe(true);
+        it('renders group exception type selector', () => {
+          expect(findGroupExceptionTypeSelector().exists()).toBe(true);
+        });
       });
 
-      it('does not render group exception type selector when projectScopeType is not ALL_PROJECTS_IN_GROUP', () => {
-        createComponent({ provide: { designatedAsCsp: false } });
-
-        expect(findGroupExceptionTypeSelector().exists()).toBe(false);
-      });
-
-      it('renders scoped groups dropdown with useDescendantGroups when EXCEPT_GROUPS is selected and projectScopeType is ALL_PROJECTS_IN_GROUP', () => {
-        createComponent({
-          propsData: { groupExceptionType: EXCEPT_GROUPS, projectScopeType: ALL_PROJECTS_IN_GROUP },
-          provide: { designatedAsCsp: false },
+      describe('when projectScopeType is not ALL_PROJECTS_IN_GROUP', () => {
+        beforeEach(() => {
+          createComponent({ provide: { designatedAsCsp: false } });
         });
 
-        expect(findScopedGroupsDropdown().exists()).toBe(true);
-        expect(findScopedGroupsDropdown().props('useDescendantGroups')).toBe(true);
+        it('does not render group exception type selector', () => {
+          expect(findGroupExceptionTypeSelector().exists()).toBe(false);
+        });
       });
 
-      it('does not render scoped groups dropdown when WITHOUT_EXCEPTIONS is selected', () => {
-        createComponent({
-          propsData: {
-            groupExceptionType: WITHOUT_EXCEPTIONS,
-            projectScopeType: ALL_PROJECTS_IN_GROUP,
-          },
-          provide: { designatedAsCsp: false },
+      describe('when EXCEPT_GROUPS is selected and projectScopeType is ALL_PROJECTS_IN_GROUP', () => {
+        beforeEach(() => {
+          createComponent({
+            propsData: {
+              groupExceptionType: EXCEPT_GROUPS,
+              projectScopeType: ALL_PROJECTS_IN_GROUP,
+            },
+            provide: { designatedAsCsp: false },
+          });
         });
 
-        expect(findScopedGroupsDropdown().exists()).toBe(false);
+        it('renders scoped groups dropdown with useDescendantGroups', () => {
+          expect(findScopedGroupsDropdown().exists()).toBe(true);
+          expect(findScopedGroupsDropdown().props('useDescendantGroups')).toBe(true);
+        });
+      });
+
+      describe('when WITHOUT_EXCEPTIONS is selected', () => {
+        beforeEach(() => {
+          createComponent({
+            propsData: {
+              groupExceptionType: WITHOUT_EXCEPTIONS,
+              projectScopeType: ALL_PROJECTS_IN_GROUP,
+            },
+            provide: { designatedAsCsp: false },
+          });
+        });
+
+        it('does not render scoped groups dropdown', () => {
+          expect(findScopedGroupsDropdown().exists()).toBe(false);
+        });
       });
     });
   });
@@ -384,19 +484,23 @@ describe('ProjectSelector', () => {
     });
 
     describe('error state', () => {
-      it('emits error when projects loading fails', () => {
-        createComponent({
-          propsData: {
-            projects: {
-              including: mappedProjects,
+      describe('when projects loading fails', () => {
+        beforeEach(() => {
+          createComponent({
+            propsData: {
+              projects: {
+                including: mappedProjects,
+              },
             },
-          },
-          provide: { designatedAsCsp },
+            provide: { designatedAsCsp },
+          });
         });
 
-        findProjectSelector().vm.$emit('projects-query-error');
+        it('emits error', () => {
+          findProjectSelector().vm.$emit('projects-query-error');
 
-        expect(wrapper.emitted('error')).toEqual([['Failed to load group projects']]);
+          expect(wrapper.emitted('error')).toEqual([['Failed to load group projects']]);
+        });
       });
 
       it('does not render initial error state for a dropdown', () => {
@@ -411,17 +515,22 @@ describe('ProjectSelector', () => {
         expect(findProjectSelector().props('state')).toBe(true);
       });
 
-      it('renders error state for a dropdown when form is dirty', () => {
-        createComponent({
-          propsData: {
-            isDirty: true,
-            projects: {
-              including: [],
+      describe('when form is dirty', () => {
+        beforeEach(() => {
+          createComponent({
+            propsData: {
+              isDirty: true,
+              projects: {
+                including: [],
+              },
             },
-          },
-          provide: { designatedAsCsp },
+            provide: { designatedAsCsp },
+          });
         });
-        expect(findProjectSelector().props('state')).toBe(false);
+
+        it('renders error state for a dropdown', () => {
+          expect(findProjectSelector().props('state')).toBe(false);
+        });
       });
     });
   });
@@ -597,15 +706,19 @@ describe('ProjectSelector', () => {
       expect(findScopedGroupsDropdown().props('selected')).toEqual(expected);
     });
 
-    it('emits error when groups loading fails', () => {
-      createComponent({
-        propsData: { groupExceptionType: EXCEPT_GROUPS, projectScopeType: ALL_PROJECTS_IN_GROUP },
-        provide: { designatedAsCsp: true },
+    describe('when groups loading fails', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: { groupExceptionType: EXCEPT_GROUPS, projectScopeType: ALL_PROJECTS_IN_GROUP },
+          provide: { designatedAsCsp: true },
+        });
       });
 
-      findScopedGroupsDropdown().vm.$emit('linked-items-query-error');
+      it('emits error', () => {
+        findScopedGroupsDropdown().vm.$emit('linked-items-query-error');
 
-      expect(wrapper.emitted('error')).toEqual([['Failed to load groups']]);
+        expect(wrapper.emitted('error')).toEqual([['Failed to load groups']]);
+      });
     });
   });
 
@@ -661,15 +774,19 @@ describe('ProjectSelector', () => {
       expect(findScopedGroupsDropdown().props('selected')).toEqual([groups[0].id, groups[1].id]);
     });
 
-    it('emits error when groups loading fails', () => {
-      createComponent({
-        propsData: { groupExceptionType: EXCEPT_GROUPS, projectScopeType: ALL_PROJECTS_IN_GROUP },
-        provide: { designatedAsCsp: false },
+    describe('when groups loading fails', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: { groupExceptionType: EXCEPT_GROUPS, projectScopeType: ALL_PROJECTS_IN_GROUP },
+          provide: { designatedAsCsp: false },
+        });
       });
 
-      findScopedGroupsDropdown().vm.$emit('linked-items-query-error');
+      it('emits error', () => {
+        findScopedGroupsDropdown().vm.$emit('linked-items-query-error');
 
-      expect(wrapper.emitted('error')).toEqual([['Failed to load groups']]);
+        expect(wrapper.emitted('error')).toEqual([['Failed to load groups']]);
+      });
     });
   });
 });

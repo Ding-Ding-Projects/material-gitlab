@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::ImportExport::WikiRepoSaver do
+RSpec.describe Gitlab::ImportExport::WikiRepoSaver, feature_category: :importers do
   describe 'bundle a wiki Git repo' do
     let_it_be(:user) { create(:user) }
     let_it_be(:project, freeze: false) { create(:project, :wiki_repo) }
@@ -12,8 +12,11 @@ RSpec.describe Gitlab::ImportExport::WikiRepoSaver do
     let(:wiki_bundler) { described_class.new(exportable: project, shared: shared) }
     let!(:project_wiki) { ProjectWiki.new(project, user) }
 
-    before do
+    before_all do
       project.add_maintainer(user)
+    end
+
+    before do
       allow_next_instance_of(Gitlab::ImportExport) do |instance|
         allow(instance).to receive(:storage_path).and_return(export_path)
       end
@@ -31,6 +34,10 @@ RSpec.describe Gitlab::ImportExport::WikiRepoSaver do
 
     context 'when the repo is empty' do
       let!(:project) { create(:project) }
+
+      before do
+        project.add_maintainer(user)
+      end
 
       it 'bundles the repo successfully' do
         expect(wiki_bundler.save).to be true

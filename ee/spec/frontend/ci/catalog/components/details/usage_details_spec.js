@@ -179,22 +179,30 @@ describe('UsageDetails', () => {
       });
     });
 
-    it('emits next-page when next button is clicked', () => {
-      createComponent();
+    describe('when next button is clicked', () => {
+      beforeEach(() => {
+        createComponent();
 
-      findPagination().vm.$emit('next');
-
-      expect(wrapper.emitted('next-page')).toHaveLength(1);
-    });
-
-    it('emits prev-page when previous button is clicked', () => {
-      createComponent({
-        pageInfo: mockPageInfoPage2,
+        findPagination().vm.$emit('next');
       });
 
-      findPagination().vm.$emit('prev');
+      it('emits next-page', () => {
+        expect(wrapper.emitted('next-page')).toHaveLength(1);
+      });
+    });
 
-      expect(wrapper.emitted('prev-page')).toHaveLength(1);
+    describe('when previous button is clicked', () => {
+      beforeEach(() => {
+        createComponent({
+          pageInfo: mockPageInfoPage2,
+        });
+
+        findPagination().vm.$emit('prev');
+      });
+
+      it('emits prev-page', () => {
+        expect(wrapper.emitted('prev-page')).toHaveLength(1);
+      });
     });
   });
 
@@ -269,27 +277,39 @@ describe('UsageDetails', () => {
   });
 
   describe('loading state', () => {
-    it('shows the in-table loading spinner when isLoading is true', () => {
-      createComponent({ isLoading: true });
+    describe('when isLoading is true', () => {
+      beforeEach(() => {
+        createComponent({ isLoading: true });
+      });
 
-      expect(findLoadingIcon().exists()).toBe(true);
-      expect(findTable().exists()).toBe(false);
+      it('shows the in-table loading spinner', () => {
+        expect(findLoadingIcon().exists()).toBe(true);
+        expect(findTable().exists()).toBe(false);
+      });
     });
 
-    it('shows the table when isLoading is false', () => {
-      createComponent({ isLoading: false });
+    describe('when isLoading is false', () => {
+      beforeEach(() => {
+        createComponent({ isLoading: false });
+      });
 
-      expect(findLoadingIcon().exists()).toBe(false);
-      expect(findTable().exists()).toBe(true);
+      it('shows the table', () => {
+        expect(findLoadingIcon().exists()).toBe(false);
+        expect(findTable().exists()).toBe(true);
+      });
     });
   });
 
   describe('empty results with active filter', () => {
-    it('shows the table with no-results text when componentUsages is empty', () => {
-      createComponent({ componentUsages: [] });
+    describe('when componentUsages is empty', () => {
+      beforeEach(() => {
+        createComponent({ componentUsages: [] });
+      });
 
-      expect(findTable().exists()).toBe(true);
-      expect(findTable().text()).toContain('No results found');
+      it('shows the table with no-results text', () => {
+        expect(findTable().exists()).toBe(true);
+        expect(findTable().text()).toContain('No results found');
+      });
     });
   });
 
@@ -304,20 +324,30 @@ describe('UsageDetails', () => {
       expect(findSortDirectionButton().attributes('aria-label')).toBe('Sort direction: ascending');
     });
 
-    it('emits sort with the combined value when a sort option is selected', async () => {
-      findSortListbox().vm.$emit('select', 'LAST_USED');
-      await nextTick();
+    describe('when a sort option is selected', () => {
+      beforeEach(async () => {
+        findSortListbox().vm.$emit('select', 'LAST_USED');
+        await nextTick();
+      });
 
-      expect(wrapper.emitted('sort')).toEqual([['LAST_USED_ASC']]);
+      it('emits sort with the combined value', () => {
+        expect(wrapper.emitted('sort')).toEqual([['LAST_USED_ASC']]);
+      });
     });
 
-    it('emits sort with DESC and flips the icon when toggling direction', async () => {
-      findSortDirectionButton().vm.$emit('click');
-      await nextTick();
+    describe('when toggling direction', () => {
+      beforeEach(async () => {
+        findSortDirectionButton().vm.$emit('click');
+        await nextTick();
+      });
 
-      expect(wrapper.emitted('sort')).toEqual([['OLDEST_VERSION_DESC']]);
-      expect(findSortDirectionButton().props('icon')).toBe('sort-highest');
-      expect(findSortDirectionButton().attributes('aria-label')).toBe('Sort direction: descending');
+      it('emits sort with DESC and flips the icon', () => {
+        expect(wrapper.emitted('sort')).toEqual([['OLDEST_VERSION_DESC']]);
+        expect(findSortDirectionButton().props('icon')).toBe('sort-highest');
+        expect(findSortDirectionButton().attributes('aria-label')).toBe(
+          'Sort direction: descending',
+        );
+      });
     });
 
     it('combines selection and direction in subsequent emits', async () => {

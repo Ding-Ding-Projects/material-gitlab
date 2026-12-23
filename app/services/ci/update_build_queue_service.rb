@@ -46,11 +46,11 @@ module Ci
     def remove!(build)
       removed = build.all_queuing_entries.delete_all
 
-      if removed > 0
-        metrics.increment_queue_operation(:build_queue_pop)
+      return unless removed > 0
 
-        build.id
-      end
+      metrics.increment_queue_operation(:build_queue_pop)
+
+      build.id
     end
 
     ##
@@ -76,8 +76,6 @@ module Ci
     # Remove a runtime build tracking entry for a runner build (used for queuing and for runner fleet dashboard).
     #
     def untrack(build, transition)
-      return if build.runner.nil?
-
       raise InvalidQueueTransition unless transition.from == 'running'
 
       transition.within_transaction do

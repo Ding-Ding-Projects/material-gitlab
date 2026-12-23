@@ -111,18 +111,6 @@
   }
 }
 
-.blob-new-page-title,
-.blob-edit-page-title {
-  margin: 19px 0 21px;
-  vertical-align: top;
-  display: inline-block;
-
-  @include gl-container-width-down(lg, panel) {
-    display: block;
-    margin: 19px 0 12px;
-  }
-}
-
 .template-selectors-menu {
   display: flex;
   vertical-align: top;
@@ -133,19 +121,4 @@
     padding: 0;
     border-left: 0;
   }
-}
-
-.template-selector-dropdowns-wrap {
-  display: flex;
-  vertical-align: top;
-
-  @include gl-container-width-down(lg, panel) {
-    display: block;
-    width: 100%;
-    margin: 0 0 16px;
-  }
-}
-
-.popover.suggest-gitlab-ci-yml {
-  z-index: $header-zindex - 1;
 }

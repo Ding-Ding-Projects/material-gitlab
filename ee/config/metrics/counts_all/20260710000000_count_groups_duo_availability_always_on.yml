@@ -1,9 +1,9 @@
 ---
 key_path: settings.count_groups_duo_availability_always_on
 description: Count how many groups have their Duo availability setting configured to `Always on`
-product_group: provision
+product_group: entitlements
 product_categories:
-- duo_setting
+- health_and_connectivity
 value_type: number
 status: active
 milestone: "19.3"

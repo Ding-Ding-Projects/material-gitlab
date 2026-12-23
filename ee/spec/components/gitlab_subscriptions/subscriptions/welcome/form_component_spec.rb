@@ -42,11 +42,11 @@ RSpec.describe GitlabSubscriptions::Subscriptions::Welcome::FormComponent, :aggr
   subject(:component) { page }
 
   it 'renders the welcome heading' do
-    is_expected.to have_content(s_('InProductMarketing|Welcome to GitLab'))
+    is_expected.to have_text(s_('InProductMarketing|Welcome to GitLab'))
   end
 
   it 'renders the setup description' do
-    is_expected.to have_content(s_('InProductMarketing|Set up your GitLab environment.'))
+    is_expected.to have_text(s_('InProductMarketing|Set up your GitLab environment.'))
   end
 
   it 'renders the form container' do

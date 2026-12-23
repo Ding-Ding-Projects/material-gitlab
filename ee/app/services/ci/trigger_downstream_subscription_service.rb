@@ -8,7 +8,7 @@ module Ci
         # to the downstream project's creator.
         ::Ci::CreatePipelineService.new(
           subscription.downstream_project,
-          (subscription.author || subscription.downstream_project.creator),
+          subscription.author || subscription.downstream_project.creator,
           ref: subscription.downstream_project.default_branch
         ).execute(:pipeline) do |downstream_pipeline|
           downstream_pipeline.build_source_project(source_project: pipeline.project)

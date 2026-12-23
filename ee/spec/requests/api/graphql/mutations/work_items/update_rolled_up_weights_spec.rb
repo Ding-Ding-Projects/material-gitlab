@@ -57,48 +57,79 @@ RSpec.describe 'Rolled up weight updates on work item changes', :aggregate_failu
   end
 
   describe 'closing a work item' do
-    let(:work_item) { child_task_1 }
-    let(:input) { { id: work_item.to_gid.to_s, stateEvent: 'CLOSE' } }
-    let(:expected_event_class) { WorkItems::WorkItemClosedEvent }
-    let(:expected_state) { 'closed' }
-    let(:expected_total_weight) { 10 } # 3 + 2 + 5
-    let(:expected_completed_weight) { 3 } # Only child_task_1 is closed
+    context 'with child tasks' do
+      let(:work_item) { child_task_1 }
+      let(:input) { { id: work_item.to_gid.to_s, stateEvent: 'CLOSE' } }
+      let(:expected_event_class) { WorkItems::WorkItemClosedEvent }
+      let(:expected_state) { 'closed' }
+      let(:expected_total_weight) { 10 } # 3 + 2 + 5
+      let(:expected_completed_weight) { 3 } # Only child_task_1 is closed
 
-    before do
-      # Ensure all tasks start as open
-      [child_task_1, child_task_2, child_task_3].each { |task| task.update!(state: :opened) }
+      before do
+        # Ensure all tasks start as open
+        [child_task_1, child_task_2, child_task_3].each { |task| task.update!(state: :opened) }
+      end
+
+      include_examples 'updates rolled up weights correctly'
+
+      context 'when closing multiple tasks sequentially' do
+        it 'updates completed weight incrementally' do
+          # Close first task
+          post_graphql_mutation(
+            graphql_mutation(:workItemUpdate, { id: child_task_1.to_gid.to_s, stateEvent: 'CLOSE' }),
+            current_user: current_user
+          )
+
+          parent_weights = parent_work_item.reload.weights_source
+          expect(parent_weights&.rolled_up_completed_weight).to eq(3)
+
+          # Close second task
+          post_graphql_mutation(
+            graphql_mutation(:workItemUpdate, { id: child_task_2.to_gid.to_s, stateEvent: 'CLOSE' }),
+            current_user: current_user
+          )
+
+          parent_weights = parent_work_item.reload.weights_source
+          expect(parent_weights&.rolled_up_completed_weight).to eq(5) # 3 + 2
+
+          # Close third task
+          post_graphql_mutation(
+            graphql_mutation(:workItemUpdate, { id: child_task_3.to_gid.to_s, stateEvent: 'CLOSE' }),
+            current_user: current_user
+          )
+
+          parent_weights = parent_work_item.reload.weights_source
+          expect(parent_weights&.rolled_up_completed_weight).to eq(10) # 3 + 2 + 5
+        end
+      end
     end
 
-    include_examples 'updates rolled up weights correctly'
+    context 'without its own weight through the status widget' do
+      let_it_be_with_reload(:epic) { create(:work_item, :epic, namespace: group) }
+      let_it_be_with_reload(:weightless_issue) { create(:work_item, :issue, project: project) }
+      let_it_be_with_reload(:weighted_task) { create(:work_item, :task, project: project, weight: 3) }
 
-    context 'when closing multiple tasks sequentially' do
-      it 'updates completed weight incrementally' do
-        # Close first task
+      before_all do
+        create(:parent_link, work_item: weightless_issue, work_item_parent: epic)
+        create(:parent_link, work_item: weighted_task, work_item_parent: weightless_issue)
+        WorkItems::Weights::UpdateWeightsService.new([weightless_issue, epic]).execute
+      end
+
+      before do
+        stub_licensed_features(epics: true, issue_weights: true, work_item_status: true)
+      end
+
+      it "counts its children's weight in the parent's completed weight" do
+        status = build(:work_item_system_defined_status, :done)
+
         post_graphql_mutation(
-          graphql_mutation(:workItemUpdate, { id: child_task_1.to_gid.to_s, stateEvent: 'CLOSE' }),
+          graphql_mutation(:workItemUpdate,
+            { id: weightless_issue.to_gid.to_s, statusWidget: { status: status.to_global_id.to_s } }),
           current_user: current_user
         )
 
-        parent_weights = parent_work_item.reload.weights_source
-        expect(parent_weights&.rolled_up_completed_weight).to eq(3)
-
-        # Close second task
-        post_graphql_mutation(
-          graphql_mutation(:workItemUpdate, { id: child_task_2.to_gid.to_s, stateEvent: 'CLOSE' }),
-          current_user: current_user
-        )
-
-        parent_weights = parent_work_item.reload.weights_source
-        expect(parent_weights&.rolled_up_completed_weight).to eq(5) # 3 + 2
-
-        # Close third task
-        post_graphql_mutation(
-          graphql_mutation(:workItemUpdate, { id: child_task_3.to_gid.to_s, stateEvent: 'CLOSE' }),
-          current_user: current_user
-        )
-
-        parent_weights = parent_work_item.reload.weights_source
-        expect(parent_weights&.rolled_up_completed_weight).to eq(10) # 3 + 2 + 5
+        expect(weightless_issue.reload.state).to eq('closed')
+        expect(epic.reload.weights_source.rolled_up_completed_weight).to eq(3)
       end
     end
   end

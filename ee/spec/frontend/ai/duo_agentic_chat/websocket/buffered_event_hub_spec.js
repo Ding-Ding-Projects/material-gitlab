@@ -274,7 +274,10 @@ describe('BufferedEventHub', () => {
 
       hub.$emit('open', { type: 'open' });
 
-      expect(captureExceptionForDuoChat).toHaveBeenCalledWith(error);
+      expect(captureExceptionForDuoChat).toHaveBeenCalledWith(error, {
+        tags: undefined,
+        extra: undefined,
+      });
     });
 
     it('continues processing after a subscriber throws', () => {
@@ -303,7 +306,10 @@ describe('BufferedEventHub', () => {
         }),
       );
 
-      expect(captureExceptionForDuoChat).toHaveBeenCalledWith(error);
+      expect(captureExceptionForDuoChat).toHaveBeenCalledWith(error, {
+        tags: undefined,
+        extra: undefined,
+      });
     });
   });
 });

@@ -20,18 +20,23 @@ describe('content_editor/services/upload_helpers', () => {
   let renderedMarkdown;
 
   beforeEach(() => {
-    const formData = new FormData();
-    formData.append('file', file);
-
     renderedMarkdown = parseHTML(renderedAttachmentLinkFixture);
 
     mock = new MockAdapter(axios);
-    mock.onPost(uploadsPath, formData).reply(HTTP_STATUS_OK, successResponse);
+    mock.onPost(uploadsPath).reply(HTTP_STATUS_OK, successResponse);
     renderMarkdown = jest.fn().mockResolvedValue({ body: renderedAttachmentLinkFixture });
   });
 
   afterEach(() => {
     mock.restore();
+  });
+
+  it('posts the file to the uploads path', async () => {
+    await uploadFile({ uploadsPath, renderMarkdown, file });
+
+    const uploadedFile = mock.history.post[0].data.get('file');
+    expect(uploadedFile.name).toBe(file.name);
+    expect(uploadedFile.size).toBe(file.size);
   });
 
   it('returns src and canonicalSrc of uploaded file', async () => {

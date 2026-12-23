@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Projects::Analytics::CycleAnalytics::StagesController do
+RSpec.describe Projects::Analytics::CycleAnalytics::StagesController, feature_category: :value_stream_management do
   let_it_be(:user) { create(:user) }
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, group: group) }
@@ -215,6 +215,35 @@ RSpec.describe Projects::Analytics::CycleAnalytics::StagesController do
         get action, params: params
 
         expect(json_response).to eq([])
+      end
+    end
+
+    context 'when the page is past the maximum' do
+      before_all do
+        project.add_developer(user)
+      end
+
+      it 'returns an empty page without querying records' do
+        expect(Gitlab::Analytics::CycleAnalytics::DataCollector).not_to receive(:new)
+
+        get action, params: params.merge(page: described_class::MAX_RECORDS_PAGE + 1)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).to eq([])
+      end
+
+      it 'queries records on the maximum page without offering a next page' do
+        relation = Issue.none.page(described_class::MAX_RECORDS_PAGE)
+        allow(relation).to receive(:next_page).and_return(described_class::MAX_RECORDS_PAGE + 1)
+
+        expect_next_instance_of(Gitlab::Analytics::CycleAnalytics::RecordsFetcher) do |instance|
+          expect(instance).to receive(:serialized_records).and_yield(relation).and_return([])
+        end
+
+        get action, params: params.merge(page: described_class::MAX_RECORDS_PAGE)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response.headers['X-Next-Page']).to be_blank
       end
     end
 

@@ -14,6 +14,59 @@ RSpec.describe API::GroupProtectedBranches, feature_category: :source_code_manag
     create(:protected_branch, project: nil, group: group, name: protected_name)
   end
 
+  before do
+    stub_licensed_features(group_protected_branches: true)
+  end
+
+  describe 'feature availability' do
+    let(:routes) do
+      [
+        [:get, "/groups/#{target_group.id}/protected_branches"],
+        [:get, "/groups/#{target_group.id}/protected_branches/#{protected_name}"],
+        [:post, "/groups/#{target_group.id}/protected_branches"],
+        [:patch, "/groups/#{target_group.id}/protected_branches/#{protected_name}"],
+        [:delete, "/groups/#{target_group.id}/protected_branches/#{protected_name}"]
+      ]
+    end
+
+    shared_examples_for 'all routes return 404' do
+      it 'returns 404 for every route', :aggregate_failures do
+        routes.each do |method, route|
+          public_send(method, api(route, owner), params: { name: protected_name })
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
+      end
+    end
+
+    context 'when the group_protected_branches feature is not available' do
+      let(:target_group) { group }
+
+      before do
+        stub_licensed_features(group_protected_branches: false)
+      end
+
+      it_behaves_like 'all routes return 404'
+    end
+
+    context 'when the group is a subgroup' do
+      let_it_be(:subgroup, freeze: false) { create(:group, parent: group) }
+
+      let(:target_group) { subgroup }
+
+      before_all do
+        subgroup.add_owner(owner)
+
+        # Skip validation: validate_not_subgroup blocks this row, but we need it so
+        # the 404 comes from the root-group guard rather than a missing branch.
+        #
+        build(:protected_branch, project: nil, group: subgroup, name: 'feature').save!(validate: false)
+      end
+
+      it_behaves_like 'all routes return 404'
+    end
+  end
+
   describe "GET /groups/:id/protected_branches" do
     let(:params) { {} }
     let(:route) { "/groups/#{group.id}/protected_branches" }
@@ -80,8 +133,7 @@ RSpec.describe API::GroupProtectedBranches, feature_category: :source_code_manag
 
       context 'with member_role access levels' do
         before do
-          stub_licensed_features(custom_roles: true)
-          stub_feature_flags(custom_roles_for_protected_branches: true)
+          stub_licensed_features(custom_roles: true, group_protected_branches: true)
           member_role = create(:member_role, namespace: group)
           pb = create(:protected_branch, project: nil, group: group)
           create(:protected_branch_push_access_level, protected_branch: pb, member_role: member_role)
@@ -170,7 +222,7 @@ RSpec.describe API::GroupProtectedBranches, feature_category: :source_code_manag
 
       context 'when custom roles are licensed' do
         before do
-          stub_licensed_features(custom_roles: true)
+          stub_licensed_features(custom_roles: true, group_protected_branches: true)
           protected_branch.push_access_levels.create!(
             member_role: member_role, access_level: member_role.base_access_level
           )
@@ -209,31 +261,15 @@ RSpec.describe API::GroupProtectedBranches, feature_category: :source_code_manag
           expect(merge_level['member_role_id']).to eq(member_role.id)
           expect(merge_level['member_role_name']).to eq(member_role.name)
         end
-
-        context 'when custom_roles_for_protected_branches is disabled' do
-          before do
-            stub_feature_flags(custom_roles_for_protected_branches: false)
-          end
-
-          it 'does not expose member_role_id or member_role_name', :aggregate_failures do
-            get api(route, owner)
-
-            expect(response).to have_gitlab_http_status(:ok)
-            json_response['push_access_levels'].each do |level|
-              expect(level).not_to have_key('member_role_id')
-              expect(level).not_to have_key('member_role_name')
-            end
-          end
-        end
       end
 
       context 'when custom roles are unlicensed' do
         before do
-          stub_licensed_features(custom_roles: true)
+          stub_licensed_features(custom_roles: true, group_protected_branches: true)
           protected_branch.push_access_levels.create!(
             member_role: member_role, access_level: member_role.base_access_level
           )
-          stub_licensed_features(custom_roles: false)
+          stub_licensed_features(custom_roles: false, group_protected_branches: true)
         end
 
         it 'does not expose member_role_id or member_role_name', :aggregate_failures do
@@ -296,7 +332,7 @@ RSpec.describe API::GroupProtectedBranches, feature_category: :source_code_manag
             }.compact
           end
 
-          it do
+          it 'protects the branch with the given settings, defaulting the omitted ones' do
             post post_endpoint, params: api_params
 
             expect_protection_to_be_successful
@@ -320,10 +356,10 @@ RSpec.describe API::GroupProtectedBranches, feature_category: :source_code_manag
 
         with_them do
           before do
-            stub_licensed_features(code_owner_approval_required: feature_available)
+            stub_licensed_features(code_owner_approval_required: feature_available, group_protected_branches: true)
           end
 
-          it do
+          it 'sets code_owner_approval_required only when the feature is available and requested' do
             post post_endpoint, params: { name: branch_name, code_owner_approval_required: param_value }
 
             expect_protection_to_be_successful
@@ -376,7 +412,7 @@ RSpec.describe API::GroupProtectedBranches, feature_category: :source_code_manag
 
         context 'when custom roles are licensed' do
           before do
-            stub_licensed_features(custom_roles: true)
+            stub_licensed_features(custom_roles: true, group_protected_branches: true)
           end
 
           it 'can protect a branch with a custom role allowed to merge, push, and unprotect', :aggregate_failures do
@@ -409,29 +445,11 @@ RSpec.describe API::GroupProtectedBranches, feature_category: :source_code_manag
               expect(response).to have_gitlab_http_status(:unprocessable_entity)
             end
           end
-
-          context 'when feature flag is disabled' do
-            before do
-              stub_feature_flags(custom_roles_for_protected_branches: false)
-            end
-
-            it 'returns an error', :aggregate_failures do
-              post post_endpoint, params: {
-                name: branch_name,
-                allowed_to_merge: [{ member_role_id: member_role.id }]
-              }
-
-              expect(response).to have_gitlab_http_status(:unprocessable_entity)
-              expect(json_response['message']).to include(
-                'Merge access levels member role is not licensed for the root namespace'
-              )
-            end
-          end
         end
 
         context 'when custom roles are unlicensed' do
           before do
-            stub_licensed_features(custom_roles: false)
+            stub_licensed_features(custom_roles: false, group_protected_branches: true)
           end
 
           it 'returns an error', :aggregate_failures do
@@ -507,7 +525,7 @@ RSpec.describe API::GroupProtectedBranches, feature_category: :source_code_manag
 
       context 'when custom roles are licensed' do
         before do
-          stub_licensed_features(custom_roles: true)
+          stub_licensed_features(custom_roles: true, group_protected_branches: true)
         end
 
         it 'adds a member role access level to merge, push, and unprotect', :aggregate_failures do
@@ -535,28 +553,11 @@ RSpec.describe API::GroupProtectedBranches, feature_category: :source_code_manag
             expect(response).to have_gitlab_http_status(:unprocessable_entity)
           end
         end
-
-        context 'when feature flag is disabled' do
-          before do
-            stub_feature_flags(custom_roles_for_protected_branches: false)
-          end
-
-          it 'returns an error', :aggregate_failures do
-            patch api(route, user), params: {
-              allowed_to_merge: [{ member_role_id: member_role.id }]
-            }
-
-            expect(response).to have_gitlab_http_status(:unprocessable_entity)
-            expect(json_response['message']).to include(
-              'Merge access levels member role is not licensed for the root namespace'
-            )
-          end
-        end
       end
 
       context 'when custom roles are unlicensed' do
         before do
-          stub_licensed_features(custom_roles: false)
+          stub_licensed_features(custom_roles: false, group_protected_branches: true)
         end
 
         it 'returns an error', :aggregate_failures do
@@ -609,7 +610,7 @@ RSpec.describe API::GroupProtectedBranches, feature_category: :source_code_manag
 
     context 'when a policy restricts rule deletion' do
       it "prevents deletion of the protected branch rule" do
-        disallow(:destroy_protected_branch, protected_branch)
+        disallow(:delete_protected_branch, protected_branch)
 
         delete delete_endpoint
 

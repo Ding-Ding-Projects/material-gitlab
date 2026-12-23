@@ -6,7 +6,7 @@ export default () => {
 
   if (!el) return false;
 
-  const { mergeAfter, paramKey } = el.dataset;
+  const { mergeAfter, mergeBefore, paramKey } = el.dataset;
 
   return initVueApp({
     el,
@@ -14,6 +14,7 @@ export default () => {
     component: MergeScheduleInput,
     props: {
       mergeAfter,
+      mergeBefore,
       paramKey,
     },
   });

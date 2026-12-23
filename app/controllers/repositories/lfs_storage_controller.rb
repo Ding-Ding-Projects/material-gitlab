@@ -23,7 +23,11 @@ module Repositories
 
       return render_lfs_not_found unless lfs_object.project_allowed_access?(project)
 
-      send_upload(lfs_object.file, send_params: { content_type: "application/octet-stream" })
+      send_upload(
+        lfs_object.file,
+        send_params: { content_type: "application/octet-stream" },
+        download_mode: lfs_object.file.resolved_download_mode(requested_mode: download_mode_param)
+      )
     end
 
     def upload_authorize
@@ -78,16 +82,24 @@ module Repositories
       %w[upload_authorize upload_finalize].include? action_name
     end
 
+    def permitted_params
+      params.permit(:oid, :size, :file, :download_mode)
+    end
+
+    def download_mode_param
+      permitted_params[:download_mode]
+    end
+
     def oid
-      params[:oid].to_s
+      permitted_params[:oid].to_s
     end
 
     def size
-      params[:size].to_i
+      permitted_params[:size].to_i
     end
 
     def uploaded_file
-      params[:file]
+      permitted_params[:file]
     end
   end
 end

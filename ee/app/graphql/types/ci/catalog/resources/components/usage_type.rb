@@ -8,7 +8,10 @@ module Types
           # rubocop: disable Graphql/AuthorizeTypes -- We do not need authorization here as it is taken care of in ProjectUsageResolver.
           class UsageType < BaseObject
             graphql_name 'CiCatalogResourceComponentUsage'
+            feature_category :pipeline_composition
             description 'Represents a component usage in a project'
+
+            authorize_granular_token parent_authorizes: :read_ci_component_usage
 
             field :name, GraphQL::Types::String, null: true,
               description: 'Name of the component.'

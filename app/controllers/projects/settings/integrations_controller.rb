@@ -6,19 +6,16 @@ module Projects
       include ::Integrations::Params
       include ::InternalRedirect
 
-      before_action :authorize_admin_integrations!
-      before_action :ensure_integration_enabled, only: [:edit, :update, :test]
-      before_action :integration, only: [:edit, :update, :test]
+      before_action :authorize_read_integration!, only: :index
+      before_action :authorize_update_integration!, only: [:edit, :update, :test, :delivery_logging]
+      before_action :ensure_integration_enabled, only: [:edit, :update, :test, :delivery_logging]
+      before_action :integration, only: [:edit, :update, :test, :delivery_logging]
       before_action :default_integration, only: [:edit, :update]
       before_action :web_hook_logs, only: [:edit, :update]
       before_action -> { check_test_rate_limit! }, only: :test
 
       before_action :render_404, only: [:edit, :update, :test], if: -> do
         integration.is_a?(::Integrations::Prometheus) && Feature.enabled?(:remove_monitor_metrics)
-      end
-
-      before_action only: [:edit] do
-        push_frontend_feature_flag(:finer_filters_for_integrations, project)
       end
 
       respond_to :html
@@ -41,9 +38,8 @@ module Projects
         if use_inherited_settings?(attributes)
           integration.inherit_from_id = default_integration.id
 
-          if updated = integration.save(context: :manual_change)
-            ::Integrations::Propagation::BulkUpdateService.new(default_integration, [integration]).execute
-          end
+          updated = integration.save(context: :manual_change)
+          ::Integrations::Propagation::BulkUpdateService.new(default_integration, [integration]).execute if updated
         else
           attributes[:inherit_from_id] = nil
           integration.attributes = attributes
@@ -75,10 +71,32 @@ module Projects
         end
       end
 
+      def delivery_logging
+        hook = integration.try(:service_hook)
+        return render_404 unless hook
+
+        result = ::WebHooks::UpdateService.new(current_user).execute(hook, delivery_logging_params)
+        edit_path = edit_project_settings_integration_path(project, integration)
+
+        if result.success?
+          redirect_to edit_path, notice: s_('Integrations|Delivery logging settings saved.')
+        else
+          redirect_to edit_path, alert: result.message
+        end
+      end
+
       private
 
+      def delivery_logging_params
+        params.require(:hook).permit(:log_successful_deliveries, :log_failed_deliveries)
+      end
+
+      def permitted_params
+        params.permit(:id, :event, :redirect_to, :page)
+      end
+
       def redirect_path
-        safe_redirect_path(params[:redirect_to]).presence ||
+        safe_redirect_path(permitted_params[:redirect_to]).presence ||
           edit_project_settings_integration_path(project, integration)
       end
 
@@ -94,7 +112,8 @@ module Projects
           }
         end
 
-        result = ::Integrations::Test::ProjectService.new(integration, current_user, params[:event]).execute
+        test_service = ::Integrations::Test::ProjectService.new(integration, current_user, permitted_params[:event])
+        result = test_service.execute
 
         unless result[:success]
           return {
@@ -124,7 +143,7 @@ module Projects
       end
 
       def integration
-        @integration ||= project.find_or_initialize_integration(params[:id])
+        @integration ||= project.find_or_initialize_integration(permitted_params[:id])
       end
 
       def default_integration
@@ -134,7 +153,10 @@ module Projects
       def web_hook_logs
         return unless integration.try(:service_hook).present?
 
-        @web_hook_logs ||= integration.service_hook.web_hook_logs.recent.page(params[:page]).without_count
+        @web_hook_logs ||= integration.service_hook.web_hook_logs
+                                      .recent
+                                      .page(permitted_params[:page])
+                                      .without_count
       end
 
       def ensure_integration_enabled
@@ -152,13 +174,15 @@ module Projects
       end
 
       def check_test_rate_limit!
-        check_rate_limit!(:project_testing_integration, scope: [@project, current_user]) do
+        check_rate_limit!(:project_testing_integration, scope: { project: @project, user: current_user }) do
           render json: {
             error: true,
-            message: _('This endpoint has been requested too many times. Try again later.')
+            message: Gitlab::ApplicationRateLimiter.throttled_error_message
           }, status: :ok
         end
       end
     end
   end
 end
+
+Projects::Settings::IntegrationsController.prepend_mod

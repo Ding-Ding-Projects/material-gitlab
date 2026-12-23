@@ -20,6 +20,14 @@ module WorkItems
       end
 
       def execute
+        verification_response = verification_error
+        return verification_response if verification_response
+
+        data_sync_action
+      end
+
+      # Memoized because the type checks consume their params, so execute must reuse this result.
+      def verification_error
         verification_response = verify_work_item_action_permission
         return verification_response if verification_response.error?
 
@@ -29,12 +37,14 @@ module WorkItems
         type_response = verify_target_work_item_type
         return type_response if type_response.error?
 
-        data_sync_action
+        conversion_response = verify_target_type_convertible
+        return conversion_response if conversion_response.error?
+
+        nil
       end
+      strong_memoize_attr :verification_error
 
       private
-
-      def verify_work_item_action_permission!; end
 
       def data_sync_action; end
 
@@ -72,11 +82,13 @@ module WorkItems
       end
 
       def verify_target_work_item_type
-        return success({}) if skip_target_work_item_type_resolution?
-        return success({}) if skip_target_work_item_type_resolution_for_epic?
-
+        # Consume these before any early return: leftover keys end up in the
+        # copied work item's create params and raise UnknownAttributeError.
         target_type_id_param = params.delete(:target_work_item_type_id)
         target_type_name_param = params.delete(:target_work_item_type_name)
+
+        return success({}) if skip_target_work_item_type_resolution?
+        return success({}) if skip_target_work_item_type_resolution_for_epic?
 
         # A type _name_ comes from the `/move` and `/clone` quick actions,
         # where the user typed `[type:NAME]` and expects an actionable error
@@ -108,6 +120,16 @@ module WorkItems
 
         @resolved_target_work_item_type = type
         success({})
+      end
+
+      def verify_target_type_convertible
+        return success({}) if resolved_target_work_item_type.can_be_conversion_target?
+        return success({}) if resolved_target_work_item_type == work_item.work_item_type
+
+        error(
+          s_('DataSync|Unable to perform this action. Work items cannot be converted to this type.'),
+          :unprocessable_entity
+        )
       end
 
       # Override to skip resolution entirely (e.g., same-namespace moves).

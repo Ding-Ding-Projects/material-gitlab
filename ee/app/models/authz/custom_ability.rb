@@ -33,6 +33,8 @@ module Authz
       return false if resource.is_a?(::Group) && !ability.group_ability_enabled?
       return false if resource.is_a?(::Project) && !ability.project_ability_enabled?
       return false if resource.blank? && !ability.admin_ability_enabled?
+      # A personal agent never acts as an admin, even when its owner holds an admin role.
+      return false if resource.blank? && ::Gitlab::Auth::PersonalAgent.acting_for?(user)
 
       custom_roles_enabled?
     end

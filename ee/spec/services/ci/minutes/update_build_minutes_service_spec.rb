@@ -17,25 +17,33 @@ RSpec.describe Ci::Minutes::UpdateBuildMinutesService, feature_category: :hosted
       started_at: build_created_at, finished_at: build_created_at + duration)
   end
 
-  let(:namespace_usage) { Ci::Minutes::NamespaceMonthlyUsage.find_or_create_current(namespace_id: namespace.id) }
   let(:project_usage) { Ci::Minutes::ProjectMonthlyUsage.find_or_create_current(project_id: project.id) }
 
-  subject { described_class.new(project, nil).execute(build) }
+  # Namespace usage may be spread across shards, so read it as an aggregate.
+  def namespace_amount_used
+    Ci::Minutes::NamespaceMonthlyUsage.total_current_minutes_used(namespace.id)
+  end
+
+  def namespace_shared_runners_duration
+    Ci::Minutes::NamespaceMonthlyUsage.all_current_usages(namespace.id).sum(:shared_runners_duration)
+  end
+
+  subject(:update_minutes) { described_class.new(project, nil).execute(build) }
 
   describe '#execute', :aggregate_failures, :freeze_time do
     shared_examples 'does nothing' do
       it 'does not update monthly usages' do
-        expect { subject }.to not_change { Ci::Minutes::NamespaceMonthlyUsage.count }
+        expect { update_minutes }.to not_change { Ci::Minutes::NamespaceMonthlyUsage.count }
           .and not_change { Ci::Minutes::ProjectMonthlyUsage.count }
       end
     end
 
     shared_examples 'updates usage' do |expected_ci_minutes, expected_shared_runners_duration|
       it 'tracks the usage on a monthly basis' do
-        subject
+        update_minutes
 
-        expect(namespace_usage.amount_used.to_f).to eq(expected_ci_minutes)
-        expect(namespace_usage.shared_runners_duration).to eq(expected_shared_runners_duration)
+        expect(namespace_amount_used.to_f).to eq(expected_ci_minutes)
+        expect(namespace_shared_runners_duration).to eq(expected_shared_runners_duration)
 
         expect(project_usage.amount_used.to_f).to eq(expected_ci_minutes)
         expect(project_usage.shared_runners_duration).to eq(expected_shared_runners_duration)
@@ -54,7 +62,7 @@ RSpec.describe Ci::Minutes::UpdateBuildMinutesService, feature_category: :hosted
             expect(service).to receive(:execute)
           end
 
-          subject
+          update_minutes
         end
       end
 
@@ -66,7 +74,7 @@ RSpec.describe Ci::Minutes::UpdateBuildMinutesService, feature_category: :hosted
         it 'does not send an email' do
           expect(Ci::Minutes::EmailNotificationService).not_to receive(:new)
 
-          subject
+          update_minutes
         end
       end
 
@@ -78,10 +86,10 @@ RSpec.describe Ci::Minutes::UpdateBuildMinutesService, feature_category: :hosted
         end
 
         it 'updates only the shared runners duration' do
-          expect { subject }.to change { Ci::Minutes::NamespaceMonthlyUsage.count }
+          expect { update_minutes }.to change { Ci::Minutes::NamespaceMonthlyUsage.count }
 
-          expect(namespace_usage.amount_used).to eq(0)
-          expect(namespace_usage.shared_runners_duration).to eq(build.duration)
+          expect(namespace_amount_used).to eq(0)
+          expect(namespace_shared_runners_duration).to eq(build.duration)
 
           expect(project_usage.amount_used).to eq(0)
           expect(project_usage.shared_runners_duration).to eq(build.duration)
@@ -90,7 +98,7 @@ RSpec.describe Ci::Minutes::UpdateBuildMinutesService, feature_category: :hosted
         it 'does not send an email' do
           expect(Ci::Minutes::EmailNotificationService).not_to receive(:new)
 
-          subject
+          update_minutes
         end
       end
 
@@ -110,7 +118,7 @@ RSpec.describe Ci::Minutes::UpdateBuildMinutesService, feature_category: :hosted
         it_behaves_like 'updates usage', 220, 200 + 1.hour
 
         it 'creates tracking event' do
-          expect { subject }.to trigger_internal_events("track_ci_build_minutes_with_runner_type")
+          expect { update_minutes }.to trigger_internal_events("track_ci_build_minutes_with_runner_type")
             .with(
               namespace: namespace,
               additional_properties: { value: 60.0, label: 'instance_type' }
@@ -139,7 +147,7 @@ RSpec.describe Ci::Minutes::UpdateBuildMinutesService, feature_category: :hosted
       it_behaves_like 'does nothing'
 
       it 'tracks event' do
-        expect { subject }.to trigger_internal_events("track_ci_build_minutes_with_runner_type")
+        expect { update_minutes }.to trigger_internal_events("track_ci_build_minutes_with_runner_type")
           .with(
             namespace: namespace,
             additional_properties: { value: 60.0, label: nil }
@@ -177,13 +185,13 @@ RSpec.describe Ci::Minutes::UpdateBuildMinutesService, feature_category: :hosted
             }.stringify_keys
           )
 
-        subject
+        update_minutes
       end
 
       it 'does not update instance usage' do
         expect(::Ci::Minutes::UpdateProjectAndNamespaceUsageWorker).not_to receive(:perform_async)
 
-        subject
+        update_minutes
       end
 
       context 'with sidekiq integrated', :sidekiq_inline do
@@ -196,7 +204,7 @@ RSpec.describe Ci::Minutes::UpdateBuildMinutesService, feature_category: :hosted
         end
 
         it 'increases the usage' do
-          subject
+          update_minutes
 
           usage = find_usage
 
@@ -217,7 +225,7 @@ RSpec.describe Ci::Minutes::UpdateBuildMinutesService, feature_category: :hosted
           end
 
           it 'increases the usage' do
-            subject
+            update_minutes
 
             usage = find_usage
 

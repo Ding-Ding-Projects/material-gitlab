@@ -14,7 +14,7 @@ module Search
 
       concurrency_limit -> { 100 }
 
-      defer_on_database_health_signal :gitlab_main, [:zoekt_nodes, :zoekt_indices, :zoekt_tasks], 10.minutes
+      defer_on_database_health_signal :gitlab_main, [:zoekt_repositories, :zoekt_tasks], 10.minutes
 
       def perform(project_id, options = {})
         return false unless ::Search::Zoekt.licensed_and_indexing_enabled?

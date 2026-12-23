@@ -5,14 +5,14 @@ require 'spec_helper'
 RSpec.describe GroupSaml::Identity::DestroyService, feature_category: :system_access do
   let(:identity) { create(:group_saml_identity) }
 
-  subject { described_class.new(identity) }
+  subject(:destroy_service) { described_class.new(identity) }
 
   before do
     identity.saml_provider.group.add_guest(identity.user)
   end
 
   it "prevents future Group SAML logins" do
-    subject.execute
+    destroy_service.execute
 
     expect(identity).to be_destroyed
   end
@@ -20,18 +20,18 @@ RSpec.describe GroupSaml::Identity::DestroyService, feature_category: :system_ac
   it "does not use a transaction" do
     expect(::Identity).not_to receive(:transaction)
 
-    subject.execute
+    destroy_service.execute
   end
 
   it "uses a transaction when transactional is set" do
     expect(::Identity).to receive(:transaction).and_yield.once
 
-    subject.execute(transactional: true)
+    destroy_service.execute(transactional: true)
   end
 
   it "removes access to the group" do
     expect do
-      subject.execute
+      destroy_service.execute
     end.to change { GroupMember.count }.by(-1)
   end
 
@@ -39,13 +39,13 @@ RSpec.describe GroupSaml::Identity::DestroyService, feature_category: :system_ac
     identity.saml_provider.group.members.first.update!(access_level: Gitlab::Access::OWNER)
 
     expect do
-      subject.execute
+      destroy_service.execute
     end.not_to change { GroupMember.count }
   end
 
   it 'logs an audit event' do
     expect do
-      subject.execute
+      destroy_service.execute
     end.to change { AuditEventReader.count }.by(1)
   end
 end

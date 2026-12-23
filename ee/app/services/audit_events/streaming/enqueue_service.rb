@@ -16,7 +16,11 @@ module AuditEvents
 
       # Aggressive publish timeout so NATS unavailability cannot hang the
       # (often request-thread) audit path: on timeout we fall back to Sidekiq.
-      PUBLISH_TIMEOUT = 0.1 # seconds
+      # Aggressive publish timeout so NATS unavailability cannot hang the
+      # (often request-thread) audit path: on timeout we fall back to Sidekiq.
+      # Kept at 0.25s: at 0.1s most timeouts were late acks NATS still stored,
+      # so the Sidekiq fallback delivered the event twice.
+      PUBLISH_TIMEOUT = 0.25 # seconds
 
       # Version of the NATS message envelope. Bump this only for a released
       # envelope change so consumers can branch to stay compatible across a
@@ -25,15 +29,14 @@ module AuditEvents
       # project_namespace, published_at, and the serialized event.
       PAYLOAD_SCHEMA_VERSION = 1
 
-      # @param audit_event [::AuditEvent, AuditEvents::GroupAuditEvent,
+      # @param audit_event [AuditEvents::GroupAuditEvent,
       #   AuditEvents::ProjectAuditEvent, AuditEvents::UserAuditEvent,
       #   AuditEvents::InstanceAuditEvent] the event to stream
       # @param event_name [String] audit event type
       # @param use_json [Boolean] when true, the serialized event is passed
       #   in the job payload instead of being fetched from the database
       # @param model_class [String, nil] class name used by the worker to
-      #   locate the event when `use_json` is false; omitted for the legacy
-      #   ::AuditEvent model
+      #   locate the event when `use_json` is false
       def initialize(audit_event, event_name:, use_json: false, model_class: nil)
         @audit_event = audit_event
         @event_name = event_name
@@ -43,6 +46,15 @@ module AuditEvents
 
       def execute
         ensure_stable_id!
+
+        # Shadow mode: publish to NATS to put the consumer under real load, but
+        # always keep delivering through Sidekiq so the customer is still served
+        # by the live path and no event is lost (the consumer skips the actual
+        # send). Overrides the normal either/or routing below.
+        if shadow_mode?
+          publish_to_nats_for_shadow if shadow_publish?
+          return ::AuditEvents::AuditEventStreamingWorker.perform_async(*sidekiq_args)
+        end
 
         return if streamed_via_nats?
 
@@ -78,12 +90,12 @@ module AuditEvents
       def streamed_via_nats?
         return false unless use_nats?
 
-        published = publish_to_nats
-        track_publish_result(published)
+        published, error = publish_to_nats
+        track_publish_result(published, error)
         published
       rescue StandardError => e
-        ::Gitlab::ErrorTracking.log_exception(e, event_name: event_name)
-        track_publish_result(false)
+        ::Gitlab::ErrorTracking.log_exception(e, event_name: event_name, fallback_reason: fallback_reason(e))
+        track_publish_result(false, e)
         false
       end
 
@@ -93,15 +105,48 @@ module AuditEvents
         audit_event.stream_id ||= SecureRandom.uuid
       end
 
+      def shadow_mode?
+        ::Gitlab::Nats.enabled? &&
+          ::Feature.enabled?(:audit_event_streaming_nats_shadow_mode, :instance)
+      end
+
+      # Shadow publish is gated separately from the consumer's shadow drain so
+      # publishing can be stopped while the consumer keeps draining and
+      # discarding the backlog, clearing the stream with no delivery to
+      # customers before shadow mode itself is turned off.
+      def shadow_publish?
+        ::Feature.enabled?(:audit_event_streaming_nats_shadow_publish, :instance)
+      end
+
+      # Best-effort publish so the consumer gets real load; failures must never
+      # block the Sidekiq path that actually delivers the event in shadow mode.
+      # Records the same publish/fallback metrics as the live path so the
+      # dashboards preview how NATS would perform once it is the real transport.
+      def publish_to_nats_for_shadow
+        published, error = publish_to_nats
+        track_publish_result(published, error)
+      rescue StandardError => e
+        ::Gitlab::ErrorTracking.log_exception(e, event_name: event_name, fallback_reason: fallback_reason(e))
+        track_publish_result(false, e)
+      end
+
       # Layered routing:
       # 1. Gitlab::Nats.enabled? - capability (connection settings present)
       #    plus the operator-controlled application setting.
       # 2. audit_event_streaming_via_nats - short-lived per-root-group
       #    rollout flag; to be removed once the rollout completes, leaving
       #    Gitlab::Nats.enabled? as the sole gate.
+      # 3. audit_event_streaming_nats_auto_route - otherwise, route to NATS when
+      #    no active destination expects the single-event format, because the
+      #    NATS path always delivers batches.
       def use_nats?
         return false unless ::Gitlab::Nats.enabled?
 
+        rollout_flag_enabled? || auto_route?
+      end
+
+      # @return [Boolean]
+      def rollout_flag_enabled?
         root_group = audit_event.root_group_entity
 
         if root_group
@@ -112,11 +157,39 @@ module AuditEvents
         end
       end
 
-      # Returns true when the message was acknowledged by the NATS server.
-      # Any failure is logged and reported as false so the caller falls back
-      # to the Sidekiq path (at-least-once delivery is preserved; consumers
-      # deduplicate via the stable event ID).
+      # @return [Boolean]
+      def auto_route?
+        return false unless ::Feature.enabled?(:audit_event_streaming_nats_auto_route, :instance)
+
+        !single_payload_destination_present?
+      end
+
+      # Instance destinations are checked too because the batched dispatcher
+      # delivers every event to them as well as to the group's destinations.
+      #
+      # @return [Boolean]
+      def single_payload_destination_present?
+        group_single_payload_destination_present? ||
+          ::AuditEvents::Instance::ExternalStreamingDestination.active.single_payload_format.exists?
+      end
+
+      # @return [Boolean]
+      def group_single_payload_destination_present?
+        root_group = audit_event.root_group_entity
+        return false unless root_group
+
+        root_group.external_audit_event_streaming_destinations.active.single_payload_format.exists?
+      end
+
+      # Publishes and reports the outcome. Any failure is logged and reported
+      # so the caller falls back to the Sidekiq path (at-least-once delivery is
+      # preserved; consumers deduplicate via the stable event ID).
+      #
+      # @return [Array(Boolean, StandardError, nil)] whether the server
+      #   acknowledged, and the failure (nil on success) for reason
+      #   classification.
       def publish_to_nats
+        started = ::Gitlab::Metrics::System.monotonic_time
         subject = nats_subject
 
         ::Gitlab::Nats.client.publish(
@@ -126,15 +199,22 @@ module AuditEvents
           timeout: PUBLISH_TIMEOUT
         )
 
-        true
+        [true, nil]
       rescue StandardError => e
         ::Gitlab::ErrorTracking.log_exception(
           e,
           event_name: event_name,
-          subject: subject
+          subject: subject,
+          fallback_reason: fallback_reason(e)
         )
 
-        false
+        [false, e]
+      ensure
+        # In ensure so we capture the time the caller's thread was blocked on
+        # every path (ack, fallback, or timeout).
+        ::Gitlab::Metrics::AuditEventStreamingSlis.record_publish_duration(
+          ::Gitlab::Metrics::System.monotonic_time - started
+        )
       end
 
       def nats_subject
@@ -159,7 +239,7 @@ module AuditEvents
           # and compares in UTC too, so consumer-lag is an unambiguous instant
           # difference independent of the app or host time zone.
           published_at: Time.current.utc.iso8601(3),
-          event: audit_event.as_json(methods: [:root_group_entity_id, :stream_id])
+          event: audit_event.as_json
         })
       end
 
@@ -187,10 +267,25 @@ module AuditEvents
       end
       strong_memoize_attr :streamable_namespace
 
-      def track_publish_result(published)
-        # A false result means the publish was not acknowledged and the caller
-        # falls back to the Sidekiq path.
-        ::Gitlab::Metrics::AuditEventStreamingSlis.record_publish(fallback: !published)
+      def track_publish_result(published, error = nil)
+        ::Gitlab::Metrics::AuditEventStreamingSlis.record_publish(
+          fallback: !published,
+          reason: (fallback_reason(error) if error)
+        )
+      end
+
+      # Classifies a publish failure into a bounded reason for the fallback
+      # metric (never the raw class/message, to keep counter cardinality fixed).
+      #
+      # @param error [StandardError]
+      # @return [Symbol] one of Gitlab::Metrics::AuditEventStreamingSlis::FALLBACK_REASONS
+      def fallback_reason(error)
+        case error
+        when ::NATS::IO::Timeout then :timeout
+        when ::Gitlab::Nats::Client::ConnectionError then :connection_lost
+        when ::NATS::JetStream::Error then :server_error
+        else :unexpected
+        end
       end
 
       def sidekiq_args

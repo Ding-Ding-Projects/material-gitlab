@@ -8,7 +8,7 @@ RSpec.describe Dora::DailyMetrics::RefreshWorker, feature_category: :continuous_
   let(:worker) { described_class.new }
 
   describe '#perform' do
-    subject { worker.perform(environment_id, date.to_s) }
+    subject(:perform) { worker.perform(environment_id, date.to_s) }
 
     let(:environment_id) { environment.id }
     let(:date) { Time.current.to_date }
@@ -16,14 +16,14 @@ RSpec.describe Dora::DailyMetrics::RefreshWorker, feature_category: :continuous_
     it 'refreshes the DORA metrics on the environment and date' do
       expect(::Dora::DailyMetrics).to receive(:refresh!).with(environment, date)
 
-      subject
+      perform
     end
 
     context 'when the date is not parsable' do
       let(:date) { 'abc' }
 
       it 'raises an error' do
-        expect { subject }.to raise_error(Date::Error)
+        expect { perform }.to raise_error(Date::Error)
       end
     end
 
@@ -33,7 +33,7 @@ RSpec.describe Dora::DailyMetrics::RefreshWorker, feature_category: :continuous_
       it 'does not refresh' do
         expect(::Dora::DailyMetrics).not_to receive(:refresh!)
 
-        subject
+        perform
       end
     end
   end

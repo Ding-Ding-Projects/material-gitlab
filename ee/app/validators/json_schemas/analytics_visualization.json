@@ -60,6 +60,38 @@
         "options",
         "type"
       ],
+      "if": {
+        "required": [
+          "options"
+        ],
+        "properties": {
+          "options": {
+            "required": [
+              "showTrends"
+            ],
+            "properties": {
+              "showTrends": {
+                "const": true
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "properties": {
+              "query": {
+                "properties": {
+                  "extendToPreviousPeriod": {
+                    "const": false
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
       "title": "AnalyticsVisualization"
     },
     "Data": {
@@ -69,7 +101,6 @@
         "type": {
           "enum": [
             "glql",
-            "cube_analytics",
             "value_stream",
             "usage_overview",
             "usage_count",
@@ -481,6 +512,36 @@
         "refetchOnSort": {
           "type": "boolean"
         },
+        "expandableRows": {
+          "type": "boolean"
+        },
+        "showActions": {
+          "type": "boolean"
+        },
+        "emptyState": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            }
+          }
+        },
+        "showTrends": {
+          "type": "boolean"
+        },
+        "trendMetric": {
+          "type": "string"
+        },
+        "expandRowsBy": {
+          "type": "string"
+        },
+        "subtitle": {
+          "type": "string"
+        },
         "fields": {
           "type": "array",
           "items": {
@@ -517,6 +578,7 @@
                   "DiffLineChanges",
                   "CalculatePercent",
                   "FormatNumber",
+                  "FormatText",
                   "FormatTime",
                   "FormatTimeRange",
                   "MergeRequestLink",
@@ -915,6 +977,24 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "dateField": {
+          "type": "string"
+        },
+        "dateRange": {
+          "$ref": "#/definitions/DateRange"
+        },
+        "extendToPreviousPeriod": {
+          "type": "boolean"
+        },
+        "filterFields": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "targetBranch"
+            ]
+          }
+        },
         "glql": {
           "type": "string"
         }

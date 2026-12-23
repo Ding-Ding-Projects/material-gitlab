@@ -1,10 +1,10 @@
 # frozen_string_literal: true
 
 module Projects
-  class AllProtectedBranchesRulePolicy < ::Projects::BranchRulePolicy
-    # These conditions override ones set in EE::Projects::BranchRulePolicy as
-    # Projects::AllProtectedBranchesRule objects do not have a ProtectedBranch
-    # associated with them so cannot have unprotect restrictions applied.
-    condition(:unprotect_restrictions_enabled) { false }
+  class AllProtectedBranchesRulePolicy < BasePolicy
+    delegate(:project) { @subject.project }
+
+    rule { ~can?(:_read_custom_branch_rule) }.prevent :read_branch_rule
+    rule { ~can?(:_delete_custom_branch_rule) }.prevent :delete_branch_rule
   end
 end

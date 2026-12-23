@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::ActiveContext::Queries::Code, feature_category: :code_suggestions do
+RSpec.describe Ai::ActiveContext::Queries::Code, feature_category: :semantic_code_search do
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project) }
   let(:search_term) { 'dummy search term' }
@@ -111,6 +111,7 @@ RSpec.describe Ai::ActiveContext::Queries::Code, feature_category: :code_suggest
     context 'when semantic search is available' do
       before do
         allow(::ActiveContext::Logger).to receive(:info)
+        allow(::ActiveContext::Config).to receive(:logger).and_return(logger)
         allow(::ActiveContext).to receive(:indexing?).and_return(true)
 
         allow_next_instance_of(::ActiveContext::EmbeddingModel) do |embedding_model|
@@ -127,6 +128,8 @@ RSpec.describe Ai::ActiveContext::Queries::Code, feature_category: :code_suggest
           build_es_query_result(es_docs)
         end
       end
+
+      let(:logger) { instance_double(::Gitlab::ActiveContext::Logger, info: nil, warn: nil) }
 
       let_it_be(:collection) do
         create(:ai_active_context_collection, :code_collection).tap do |c|
@@ -317,11 +320,7 @@ RSpec.describe Ai::ActiveContext::Queries::Code, feature_category: :code_suggest
 
             allow(Ai::ActiveContext::Code::Repository).to receive(:find_by)
               .with(hash_including(project_id: project.id)).and_return(ac_repository)
-
-            allow(::ActiveContext::Config).to receive(:logger).and_return(logger)
           end
-
-          let(:logger) { instance_double(::Gitlab::ActiveContext::Logger, warn: nil) }
 
           it 'catches the error and logs it' do
             expect(logger).to receive(:warn).with({
@@ -330,7 +329,8 @@ RSpec.describe Ai::ActiveContext::Queries::Code, feature_category: :code_suggest
               "exception_class" => "ActiveRecord::ActiveRecordError",
               "exception_message" => "There is an error",
               "ai_active_context_code_repository_id" => ac_repository.id,
-              "project_id" => project.id
+              "project_id" => project.id,
+              "gl_organization_id" => project.organization_id
             })
 
             expect { codebase_query.filter(project_or_id: project) }.not_to raise_error
@@ -465,15 +465,58 @@ RSpec.describe Ai::ActiveContext::Queries::Code, feature_category: :code_suggest
         end
       end
 
-      context 'when a project has no code embeddings' do
-        shared_examples 'returns no code embeddings error result' do
-          it 'returns a result with the expected error_code and error_message' do
-            expect(result).not_to be_success
-            expect(result.error_code).to eq(Ai::ActiveContext::Queries::Result::ERROR_NO_EMBEDDINGS)
+      context 'when the user cannot read the project code' do
+        let_it_be(:unreadable_project) { create(:project, :private, group: sub_group) }
 
-            expect(result.error_message(target_class: Project, target_id: project_id)).to eq(
-              "Project '#{project_id}' has no embeddings - #{expected_error_detail}"
+        context 'when the project is passed as an ID' do
+          it 'raises ProjectNotFound without searching or triggering ad-hoc indexing' do
+            expect(::Ai::ActiveContext::Collections::Code).not_to receive(:search)
+            expect(Ai::ActiveContext::Code::AdHocIndexingWorker).not_to receive(:perform_async)
+
+            expect { codebase_query.filter(project_or_id: unreadable_project.id) }.to raise_error(
+              described_class::ProjectNotFound, "Could not find project: #{unreadable_project.id}."
             )
+          end
+        end
+
+        context 'when the project is passed as a Project object' do
+          it 'raises ProjectNotFound without searching or triggering ad-hoc indexing' do
+            expect(::Ai::ActiveContext::Collections::Code).not_to receive(:search)
+            expect(Ai::ActiveContext::Code::AdHocIndexingWorker).not_to receive(:perform_async)
+
+            expect { codebase_query.filter(project_or_id: unreadable_project) }.to raise_error(
+              described_class::ProjectNotFound, "Could not find project: #{unreadable_project.inspect}."
+            )
+          end
+        end
+      end
+
+      context 'when a project has no code embeddings' do
+        shared_examples 'returns no code embeddings result' do |result_key|
+          let(:expected_success) { false }
+          let(:expected_status_code) { :unprocessable_entity }
+          let(:logged_project) { project }
+          let(:extra_logging_values) { {} }
+
+          it 'returns a result with the expected success, status_code and detail' do
+            expect(logger).to receive(:info).with(
+              {
+                'class_name' => described_class.name,
+                'message' => result_key.to_s,
+                ::Labkit::Fields::HTTP_STATUS_CODE => Rack::Utils.status_code(expected_status_code),
+                ::Labkit::Fields::GL_PROJECT_ID => logged_project.id,
+                ::Labkit::Fields::GL_ROOT_NAMESPACE_ID => logged_project.root_namespace.id,
+                ::Labkit::Fields::GL_ORGANIZATION_ID => logged_project.organization_id,
+                'ai_active_context_code_repository_id' => nil,
+                'ai_active_context_code_repository_state' => nil
+              }.merge(extra_logging_values)
+            )
+
+            expect(result.success?).to eq(expected_success)
+            expect(result.status_code).to eq(expected_status_code)
+
+            result_message = described_class::ADHOC_INDEXING_RESULTS[result_key][:message]
+            expect(result.detail).to eq("Project '#{project_id}' has no embeddings - #{result_message}")
           end
         end
 
@@ -510,8 +553,9 @@ RSpec.describe Ai::ActiveContext::Queries::Code, feature_category: :code_suggest
             result
           end
 
-          it_behaves_like 'returns no code embeddings error result' do
-            let(:expected_error_detail) { described_class::MESSAGE_INITIAL_INDEXING_STARTED }
+          it_behaves_like 'returns no code embeddings result', :initial_indexing_started do
+            let(:expected_success) { true }
+            let(:expected_status_code) { :accepted }
           end
 
           context 'when triggering the ad-hoc indexing worker returns a falsey value' do
@@ -520,21 +564,18 @@ RSpec.describe Ai::ActiveContext::Queries::Code, feature_category: :code_suggest
                 .and_return(nil)
             end
 
-            it_behaves_like 'returns no code embeddings error result' do
-              let(:expected_error_detail) { described_class::MESSAGE_ADHOC_INDEXING_TRIGGER_FAILED }
+            it_behaves_like 'returns no code embeddings result', :initial_indexing_ongoing do
+              let(:expected_success) { true }
+              let(:expected_status_code) { :accepted }
             end
           end
 
           context 'when ad-hoc indexing is rate limited for the namespace' do
             before do
               allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-                .with(:semantic_code_search_ad_hoc_indexing, scope: [root_namespace])
+                .with(:semantic_code_search_ad_hoc_indexing, scope: { namespace: root_namespace })
                 .and_return(true)
-
-              allow(::ActiveContext::Config).to receive(:logger).and_return(logger)
             end
-
-            let(:logger) { instance_double(::Gitlab::ActiveContext::Logger, warn: nil) }
 
             it 'does not trigger ad-hoc indexing' do
               expect(Ai::ActiveContext::Code::AdHocIndexingWorker).not_to receive(:perform_async)
@@ -542,24 +583,12 @@ RSpec.describe Ai::ActiveContext::Queries::Code, feature_category: :code_suggest
               result
             end
 
-            it 'logs a warning' do
-              expect(logger).to receive(:warn).with({
-                "class_name" => "Ai::ActiveContext::Queries::Code",
-                "message" => "Ad-hoc indexing rate limited for namespace",
-                "project_id" => project.id,
-                "namespace_id" => root_namespace.id
-              })
-
-              result
+            it_behaves_like 'returns no code embeddings result', :indexing_rate_limited do
+              let(:expected_status_code) { :too_many_requests }
             end
 
-            it_behaves_like 'returns no code embeddings error result' do
-              let(:expected_error_detail) do
-                [
-                  described_class::MESSAGE_ADHOC_INDEXING_TRIGGER_FAILED,
-                  described_class::MESSAGE_INDEXING_RATE_LIMITED
-                ].join(', ')
-              end
+            it 'includes the rate limit name' do
+              expect(result.extra_details).to eq(rate_limit_name: :semantic_code_search_ad_hoc_indexing)
             end
           end
 
@@ -567,11 +596,7 @@ RSpec.describe Ai::ActiveContext::Queries::Code, feature_category: :code_suggest
             before do
               allow(Ai::ActiveContext::Code::AdHocIndexingWorker).to receive(:perform_async)
                 .and_raise(StandardError, "There is an error")
-
-              allow(::ActiveContext::Config).to receive(:logger).and_return(logger)
             end
-
-            let(:logger) { instance_double(::Gitlab::ActiveContext::Logger, warn: nil) }
 
             it 'logs the error' do
               expect(logger).to receive(:warn).with({
@@ -579,14 +604,15 @@ RSpec.describe Ai::ActiveContext::Queries::Code, feature_category: :code_suggest
                 "message" => "Failed to trigger ad-hoc indexing",
                 "exception_class" => "StandardError",
                 "exception_message" => "There is an error",
-                "project_id" => project_id
+                "project_id" => project_id,
+                "gl_organization_id" => project.organization_id
               })
 
               result
             end
 
-            it_behaves_like 'returns no code embeddings error result' do
-              let(:expected_error_detail) { described_class::MESSAGE_ADHOC_INDEXING_TRIGGER_FAILED }
+            it_behaves_like 'returns no code embeddings result', :adhoc_indexing_trigger_failed do
+              let(:expected_status_code) { :internal_server_error }
             end
           end
 
@@ -602,8 +628,9 @@ RSpec.describe Ai::ActiveContext::Queries::Code, feature_category: :code_suggest
               result
             end
 
-            it_behaves_like 'returns no code embeddings error result' do
-              let(:expected_error_detail) { described_class::MESSAGE_INITIAL_INDEXING_STARTED }
+            it_behaves_like 'returns no code embeddings result', :initial_indexing_started do
+              let(:expected_success) { true }
+              let(:expected_status_code) { :accepted }
             end
           end
 
@@ -620,16 +647,32 @@ RSpec.describe Ai::ActiveContext::Queries::Code, feature_category: :code_suggest
               result
             end
 
-            it_behaves_like 'returns no code embeddings error result' do
-              let(:expected_error_detail) { described_class::MESSAGE_INITIAL_INDEXING_STARTED }
+            it_behaves_like 'returns no code embeddings result', :initial_indexing_started do
+              let(:expected_success) { true }
+              let(:expected_status_code) { :accepted }
             end
           end
 
+          context 'when the user is not authorized to trigger ad-hoc indexing' do
+            before do
+              allow(codebase_query).to receive(:user_authorized_for_ad_hoc_indexing?)
+                .with(user, project).and_return(false)
+            end
+
+            it 'does not trigger ad-hoc indexing' do
+              expect(Ai::ActiveContext::Code::AdHocIndexingWorker).not_to receive(:perform_async)
+              expect(::Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+                .with(:semantic_code_search_ad_hoc_indexing, anything)
+
+              result
+            end
+
+            it_behaves_like 'returns no code embeddings result', :adhoc_indexing_not_authorized
+          end
+
           context 'when not eligible for code embeddings' do
-            shared_examples 'returns an error result with "use another source" message' do
-              it_behaves_like 'returns no code embeddings error result' do
-                let(:expected_error_detail) { described_class::MESSAGE_NOT_ELIGIBLE }
-              end
+            shared_examples 'returns an error result with "not eligible" message' do
+              it_behaves_like 'returns no code embeddings result', :not_eligible
             end
 
             context 'when project has duo_features_enabled setting = false' do
@@ -637,7 +680,7 @@ RSpec.describe Ai::ActiveContext::Queries::Code, feature_category: :code_suggest
                 project.project_setting.update!(duo_features_enabled: false)
               end
 
-              it_behaves_like 'returns an error result with "use another source" message'
+              it_behaves_like 'returns an error result with "not eligible" message'
             end
 
             context 'when project has no enabled namespace' do
@@ -645,7 +688,7 @@ RSpec.describe Ai::ActiveContext::Queries::Code, feature_category: :code_suggest
                 enabled_namespace.reload.update!(state: :pending)
               end
 
-              it_behaves_like 'returns an error result with "use another source" message'
+              it_behaves_like 'returns an error result with "not eligible" message'
             end
 
             context "when not in GA and project's root namespace has experiment features disabled" do
@@ -654,7 +697,7 @@ RSpec.describe Ai::ActiveContext::Queries::Code, feature_category: :code_suggest
                 root_namespace.reload.namespace_settings.update!(experiment_features_enabled: false)
               end
 
-              it_behaves_like 'returns an error result with "use another source" message'
+              it_behaves_like 'returns an error result with "not eligible" message'
             end
           end
         end
@@ -665,6 +708,7 @@ RSpec.describe Ai::ActiveContext::Queries::Code, feature_category: :code_suggest
           end
 
           let(:project_id) { project_2.id }
+          let(:ac_repository) { ::Ai::ActiveContext::Code::Repository.find_by(project_id: project_id) }
 
           it 'does not trigger ad-hoc indexing' do
             expect(Ai::ActiveContext::Code::AdHocIndexingWorker).not_to receive(:perform_async)
@@ -672,8 +716,27 @@ RSpec.describe Ai::ActiveContext::Queries::Code, feature_category: :code_suggest
             result
           end
 
-          it_behaves_like 'returns no code embeddings error result' do
-            let(:expected_error_detail) { described_class::MESSAGE_INDEXING_FAILED }
+          it_behaves_like 'returns no code embeddings result', :previous_indexing_failed do
+            let(:logged_project) { project_2 }
+            let(:extra_logging_values) do
+              {
+                'ai_active_context_code_repository_id' => ac_repository.id,
+                'ai_active_context_code_repository_state' => 'failed'
+              }
+            end
+          end
+
+          it 'builds the result from the ADHOC_INDEXING_RESULTS entry' do
+            expect(Ai::ActiveContext::Queries::Result).to receive(:adhoc_indexing_result).with(
+              success: false,
+              status_code: :unprocessable_entity,
+              target_class: 'Project',
+              target_id: project_id,
+              message: 'a previous indexing for the project failed, please use another tool or context source',
+              extra_details: {}
+            ).and_call_original
+
+            result
           end
         end
 
@@ -683,6 +746,7 @@ RSpec.describe Ai::ActiveContext::Queries::Code, feature_category: :code_suggest
           end
 
           let(:project_id) { project_2.id }
+          let(:ac_repository) { ::Ai::ActiveContext::Code::Repository.find_by(project_id: project_id) }
 
           it 'does not trigger ad-hoc indexing' do
             expect(Ai::ActiveContext::Code::AdHocIndexingWorker).not_to receive(:perform_async)
@@ -690,8 +754,17 @@ RSpec.describe Ai::ActiveContext::Queries::Code, feature_category: :code_suggest
             result
           end
 
-          it_behaves_like 'returns no code embeddings error result' do
-            let(:expected_error_detail) { described_class::MESSAGE_INITIAL_INDEXING_ONGOING }
+          it_behaves_like 'returns no code embeddings result', :initial_indexing_ongoing do
+            let(:logged_project) { project_2 }
+            let(:extra_logging_values) do
+              {
+                'ai_active_context_code_repository_id' => ac_repository.id,
+                'ai_active_context_code_repository_state' => 'pending'
+              }
+            end
+
+            let(:expected_success) { true }
+            let(:expected_status_code) { :accepted }
           end
         end
 
@@ -702,6 +775,7 @@ RSpec.describe Ai::ActiveContext::Queries::Code, feature_category: :code_suggest
           end
 
           let(:project_id) { project_2.id }
+          let(:ac_repository) { ::Ai::ActiveContext::Code::Repository.find_by(project_id: project_id) }
 
           it 'triggers ad-hoc indexing' do
             expect(Ai::ActiveContext::Code::AdHocIndexingWorker).to receive(:perform_async).with(project_2.id)
@@ -709,8 +783,17 @@ RSpec.describe Ai::ActiveContext::Queries::Code, feature_category: :code_suggest
             result
           end
 
-          it_behaves_like 'returns no code embeddings error result' do
-            let(:expected_error_detail) { described_class::MESSAGE_INITIAL_INDEXING_STARTED }
+          it_behaves_like 'returns no code embeddings result', :initial_indexing_started do
+            let(:logged_project) { project_2 }
+            let(:extra_logging_values) do
+              {
+                'ai_active_context_code_repository_id' => ac_repository.id,
+                'ai_active_context_code_repository_state' => 'deleted'
+              }
+            end
+
+            let(:expected_success) { true }
+            let(:expected_status_code) { :accepted }
           end
         end
       end

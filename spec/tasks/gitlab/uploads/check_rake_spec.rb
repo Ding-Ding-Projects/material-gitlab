@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'gitlab:uploads rake tasks', :silence_stdout do
+RSpec.describe 'gitlab:uploads rake tasks', :silence_stdout, feature_category: :geo_replication do
   describe 'check' do
     let!(:upload) { create(:upload, path: Rails.root.join('spec/fixtures/banana_sample.gif')) }
 

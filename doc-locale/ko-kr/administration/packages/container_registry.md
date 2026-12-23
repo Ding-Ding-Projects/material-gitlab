@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Container Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "GitLab 컨테이너 레지스트리를 구성 및 관리합니다. 저장소 백엔드, 가비지 컬렉션 및 인증을 포함합니다."
 title: GitLab 컨테이너 레지스트리 관리
 ---

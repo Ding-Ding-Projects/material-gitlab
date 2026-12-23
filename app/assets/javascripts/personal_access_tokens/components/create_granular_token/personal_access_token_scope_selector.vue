@@ -1,9 +1,9 @@
 <script>
 import { GlFormGroup, GlFormRadioGroup, GlFormRadio } from '@gitlab/ui';
 import { s__ } from '~/locale';
+import { ACCESS_SELECTED_MEMBERSHIPS_ENUM } from '~/vue_shared/access_tokens/constants';
 import {
   ACCESS_PERSONAL_PROJECTS_ENUM,
-  ACCESS_SELECTED_MEMBERSHIPS_ENUM,
   ACCESS_ALL_MEMBERSHIPS_ENUM,
 } from '~/personal_access_tokens/constants';
 
@@ -38,35 +38,31 @@ export default {
     },
     groupAccessOptions() {
       return [
-        { text: this.$options.i18n.personalProjects, value: ACCESS_PERSONAL_PROJECTS_ENUM },
-        { text: this.$options.i18n.allMemberships, value: ACCESS_ALL_MEMBERSHIPS_ENUM },
         {
-          text: this.$options.i18n.selectedMemberships,
+          text: s__('AccessTokens|Only my personal projects'),
+          value: ACCESS_PERSONAL_PROJECTS_ENUM,
+        },
+        {
+          text: s__('AccessTokens|All groups and projects I have access to'),
+          value: ACCESS_ALL_MEMBERSHIPS_ENUM,
+        },
+        {
+          text: s__('AccessTokens|Only specific groups or projects I have access to'),
           value: ACCESS_SELECTED_MEMBERSHIPS_ENUM,
-          helpText: this.$options.i18n.selectedMembershipsHelpText,
+          helpText: s__('AccessTokens|Adding a group includes its subgroups and projects'),
         },
       ];
     },
-  },
-  i18n: {
-    groupAccess: s__('AccessTokens|Group and project access'),
-    groupAccessDescription: s__(
-      'AccessTokens|Required only if you add group and project resources.',
-    ),
-    personalProjects: s__('AccessTokens|Only my personal projects'),
-    allMemberships: s__("AccessTokens|All groups and projects that I'm a member of"),
-    selectedMemberships: s__("AccessTokens|Only specific groups or projects that I'm a member of"),
-    selectedMembershipsHelpText: s__(
-      'AccessTokens|Adding a group includes its subgroups and projects',
-    ),
   },
 };
 </script>
 
 <template>
   <div>
-    <h2 class="gl-heading-3 gl-mb-2">{{ $options.i18n.groupAccess }}</h2>
-    <div class="gl-mb-2 gl-text-subtle">{{ $options.i18n.groupAccessDescription }}</div>
+    <h2 class="gl-heading-3 gl-mb-2">{{ s__('AccessTokens|Group and project access') }}</h2>
+    <div class="gl-mb-2 gl-text-subtle">
+      {{ s__('AccessTokens|Required only if you add group and project resources.') }}
+    </div>
 
     <div v-if="error" class="invalid-feedback gl-block">{{ error }}</div>
 
@@ -85,6 +81,6 @@ export default {
       </gl-form-radio-group>
     </gl-form-group>
 
-    <slot name="namespace-selector"></slot>
+    <slot name="namespace-selector" />
   </div>
 </template>

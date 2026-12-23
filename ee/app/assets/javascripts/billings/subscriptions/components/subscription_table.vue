@@ -1,8 +1,7 @@
 <script>
 import { GlButton } from '@gitlab/ui';
 import { escape } from 'lodash-es';
-// eslint-disable-next-line no-restricted-imports
-import { mapActions, mapState, mapGetters } from 'vuex';
+import { mapActions, mapState } from 'pinia';
 import { getSubscriptionData } from 'ee/fulfillment/shared_queries/subscription_actions.customer.query.graphql';
 import { getTemporaryExtensionData } from 'ee/fulfillment/shared_queries/temporary_extension.customer.query.graphql';
 import { removeTrialSuffix } from 'ee/billings/billings_util';
@@ -13,6 +12,7 @@ import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
 import Tracking from '~/tracking';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
+import { useBillingsSubscription } from '../store';
 import SubscriptionTableRow from './subscription_table_row.vue';
 
 // eslint-disable-next-line max-params
@@ -62,6 +62,7 @@ export default {
   },
   data() {
     return {
+      temporaryExtension: undefined,
       subscription: null,
     };
   },
@@ -77,7 +78,6 @@ export default {
         return this.isFreePlan;
       },
     },
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     temporaryExtension: {
       query: getTemporaryExtensionData,
       variables() {
@@ -94,8 +94,14 @@ export default {
     },
   },
   computed: {
-    ...mapState(['isLoadingSubscription', 'hasErrorSubscription', 'plan', 'tables']),
-    ...mapGetters(['isFreePlan', 'tableKey']),
+    ...mapState(useBillingsSubscription, [
+      'isLoadingSubscription',
+      'hasErrorSubscription',
+      'plan',
+      'tables',
+      'isFreePlan',
+      'tableKey',
+    ]),
     isSubscription() {
       return !this.isFreePlan;
     },
@@ -158,7 +164,7 @@ export default {
     this.fetchSubscription();
   },
   methods: {
-    ...mapActions(['fetchSubscription']),
+    ...mapActions(useBillingsSubscription, ['fetchSubscription']),
     isLast(index) {
       return index === this.visibleRows.length - 1;
     },

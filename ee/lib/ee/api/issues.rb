@@ -7,13 +7,19 @@ module EE
 
       prepended do
         params do
-          requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+          requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
         end
 
         resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
           namespace ':id/issues/:issue_iid/metric_images' do
             desc 'Authorize metric image upload' do
               detail 'Authorizes uploading a metric image for a specified incident.'
+              success code: 200
+              failure [
+                { code: 401, message: 'Unauthorized' },
+                { code: 403, message: 'Forbidden' },
+                { code: 404, message: 'Not found' }
+              ]
               tags ['metric_images']
             end
             route_setting :authorization, skip_granular_token_authorization: :workhorse_pre_authorization
@@ -35,12 +41,18 @@ module EE
             desc 'Upload a metric image for an incident' do
               detail 'Uploads a screenshot of metric charts for an incident. Available only for incidents.'
               success ::API::Entities::IssuableMetricImage
+              failure [
+                { code: 400, message: 'Bad request' },
+                { code: 401, message: 'Unauthorized' },
+                { code: 403, message: 'Forbidden' },
+                { code: 404, message: 'Not found' }
+              ]
               tags ['metric_images']
             end
             params do
               requires :file, type: ::API::Validations::Types::WorkhorseFile, desc: 'The image file to be uploaded', documentation: { type: 'file' }
-              optional :url, type: String, desc: 'The url to view more metric info'
-              optional :url_text, type: String, desc: 'A description of the image or URL'
+              optional :url, type: String, desc: 'URL to view more metric information.'
+              optional :url_text, type: String, desc: 'Description of the image or URL.'
             end
             route_setting :authorization, permissions: :create_issuable_metric_image, boundary_type: :project
             post do
@@ -64,14 +76,20 @@ module EE
 
             desc 'List all metric images for an incident' do
               detail 'Lists all metric images for an incident.'
+              failure [
+                { code: 401, message: 'Unauthorized' },
+                { code: 403, message: 'Forbidden' },
+                { code: 404, message: 'Not found' }
+              ]
               tags ['metric_images']
               success ::API::Entities::IssuableMetricImage
+              is_array true
             end
             route_setting :authorization, permissions: :read_issuable_metric_image, boundary_type: :project
             get do
               issue = find_project_issue(params[:issue_iid])
 
-              if can?(current_user, :read_issuable_metric_image, issue)
+              if Ability.allowed?(current_user, :read_issuable_metric_image, issue)
                 issue = ::IssuesFinder.new(
                   current_user,
                   project_id: user_project.id,
@@ -87,12 +105,18 @@ module EE
             desc 'Update a metric image for an incident' do
               detail 'Updates a metric image for an incident.'
               success ::API::Entities::IssuableMetricImage
+              failure [
+                { code: 400, message: 'Bad request' },
+                { code: 401, message: 'Unauthorized' },
+                { code: 403, message: 'Forbidden' },
+                { code: 404, message: 'Not found' }
+              ]
               tags ['metric_images']
             end
             params do
-              requires :metric_image_id, type: Integer, desc: 'The ID of metric image'
-              optional :url, type: String, desc: 'The url to view more metric info'
-              optional :url_text, type: String, desc: 'A description of the image or URL'
+              requires :metric_image_id, type: Integer, desc: 'ID of the metric image.'
+              optional :url, type: String, desc: 'URL to view more metric information.'
+              optional :url_text, type: String, desc: 'Description of the image or URL.'
             end
             route_setting :authorization, permissions: :update_issuable_metric_image, boundary_type: :project
             put ':metric_image_id' do
@@ -113,11 +137,17 @@ module EE
 
             desc 'Delete a metric image from an incident' do
               detail 'Deletes a metric image from an incident.'
-              success ::API::Entities::IssuableMetricImage
+              success code: 204, message: 'Metric image was deleted'
+              failure [
+                { code: 400, message: 'Bad request' },
+                { code: 401, message: 'Unauthorized' },
+                { code: 403, message: 'Forbidden' },
+                { code: 404, message: 'Not found' }
+              ]
               tags ['metric_images']
             end
             params do
-              requires :metric_image_id, type: Integer, desc: 'The ID of metric image'
+              requires :metric_image_id, type: Integer, desc: 'ID of the metric image.'
             end
             route_setting :authorization, permissions: :delete_issuable_metric_image, boundary_type: :project
             delete ':metric_image_id' do

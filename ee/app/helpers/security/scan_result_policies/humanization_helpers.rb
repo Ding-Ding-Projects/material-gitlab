@@ -14,7 +14,9 @@ module Security
         when :require_password_to_approve
           s_("ApprovalSettings|Require user re-authentication (password or SAML) to approve")
         when :remove_approvals_with_new_commit
-          "#{s_('ApprovalSettings|When a commit is added:')} #{s_('ApprovalSettings|Remove all approvals')}"
+          s_('ApprovalSettings|When a commit is added: Remove all approvals')
+        when :remove_code_owner_approvals_with_new_commit
+          s_('ApprovalSettings|When a commit is added: Remove approvals by Code Owners if their files changed')
         when :block_branch_modification
           s_("ScanResultPolicy|Prevent branch modification")
         when :prevent_pushing_and_force_pushing

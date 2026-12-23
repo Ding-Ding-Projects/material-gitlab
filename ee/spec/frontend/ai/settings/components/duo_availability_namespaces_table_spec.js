@@ -179,12 +179,16 @@ describe('DuoAvailabilityNamespacesTable', () => {
   });
 
   describe('empty state', () => {
-    it('renders the empty state when there are no groups', async () => {
-      createComponent({ queryHandler: jest.fn().mockResolvedValue(buildGroupsResponse([])) });
-      await waitForPromises();
+    describe('when there are no groups', () => {
+      beforeEach(async () => {
+        createComponent({ queryHandler: jest.fn().mockResolvedValue(buildGroupsResponse([])) });
+        await waitForPromises();
+      });
 
-      expect(findEmptyState().exists()).toBe(true);
-      expect(findTable().exists()).toBe(false);
+      it('renders the empty state', () => {
+        expect(findEmptyState().exists()).toBe(true);
+        expect(findTable().exists()).toBe(false);
+      });
     });
   });
 
@@ -199,15 +203,19 @@ describe('DuoAvailabilityNamespacesTable', () => {
   });
 
   describe('query error', () => {
-    it('shows an alert when the query fails', async () => {
-      createComponent({ queryHandler: jest.fn().mockRejectedValue(new Error('nope')) });
-      await waitForPromises();
+    describe('when the query fails', () => {
+      beforeEach(async () => {
+        createComponent({ queryHandler: jest.fn().mockRejectedValue(new Error('nope')) });
+        await waitForPromises();
+      });
 
-      expect(createAlert).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: 'An error occurred while loading the group list.',
-        }),
-      );
+      it('shows an alert', () => {
+        expect(createAlert).toHaveBeenCalledWith(
+          expect.objectContaining({
+            message: 'An error occurred while loading the group list.',
+          }),
+        );
+      });
     });
   });
 
@@ -261,6 +269,18 @@ describe('DuoAvailabilityNamespacesTable', () => {
       it('renders the reset button', () => {
         expect(findResetButton().exists()).toBe(true);
       });
+
+      it('labels the action button', () => {
+        expect(findResetButton().text()).toBe('Reset override');
+      });
+
+      it('names the group in the action button tooltip and aria-label', () => {
+        const button = findResetButton();
+        const expectedLabel = 'Reset override for Override Group';
+
+        expect(getBinding(button.element, 'gl-tooltip').value).toBe(expectedLabel);
+        expect(button.attributes('aria-label')).toBe(expectedLabel);
+      });
     });
 
     describe('an admin-locked group (the introducer of the lock)', () => {
@@ -292,7 +312,9 @@ describe('DuoAvailabilityNamespacesTable', () => {
 
       it('renders a tooltip on the locked value span', () => {
         const tooltip = getBinding(findLockedValue().element, 'gl-tooltip');
-        expect(tooltip.value).toBe('This group has an admin lock. Click Reset to remove it.');
+        expect(tooltip.value).toBe(
+          "This group has an admin lock. Click 'Reset override' to change this value.",
+        );
       });
     });
 
@@ -316,27 +338,57 @@ describe('DuoAvailabilityNamespacesTable', () => {
     });
   });
 
-  describe('pagination', () => {
-    it('does not render pagination when there is only one page', async () => {
-      createComponent({
-        queryHandler: jest.fn().mockResolvedValue(buildGroupsResponse([GROUP_OVERRIDE])),
-      });
-      await waitForPromises();
-
-      expect(findPagination().exists()).toBe(false);
-    });
-
-    it('renders pagination when there is a next page', async () => {
+  describe('column alignment', () => {
+    beforeEach(async () => {
       createComponent({
         queryHandler: jest
           .fn()
-          .mockResolvedValue(
-            buildGroupsResponse([GROUP_OVERRIDE], { hasNextPage: true, endCursor: 'CURSOR20' }),
-          ),
+          .mockResolvedValue(buildGroupsResponse([GROUP_OVERRIDE, GROUP_ADMIN_LOCKED])),
       });
       await waitForPromises();
+    });
 
-      expect(findPagination().exists()).toBe(true);
+    it('left-aligns the locked availability value with the column header', () => {
+      expect(findLockedValue().classes()).not.toContain('gl-px-3');
+    });
+
+    it('right-aligns the actions header to match the right-aligned cell content', () => {
+      const actionsHeader = wrapper.findAll('thead th').at(3);
+
+      expect(actionsHeader.text()).toBe('Actions');
+      expect(actionsHeader.classes()).toContain('gl-text-right');
+    });
+  });
+
+  describe('pagination', () => {
+    describe('when there is only one page', () => {
+      beforeEach(async () => {
+        createComponent({
+          queryHandler: jest.fn().mockResolvedValue(buildGroupsResponse([GROUP_OVERRIDE])),
+        });
+        await waitForPromises();
+      });
+
+      it('does not render pagination', () => {
+        expect(findPagination().exists()).toBe(false);
+      });
+    });
+
+    describe('when there is a next page', () => {
+      beforeEach(async () => {
+        createComponent({
+          queryHandler: jest
+            .fn()
+            .mockResolvedValue(
+              buildGroupsResponse([GROUP_OVERRIDE], { hasNextPage: true, endCursor: 'CURSOR20' }),
+            ),
+        });
+        await waitForPromises();
+      });
+
+      it('renders pagination', () => {
+        expect(findPagination().exists()).toBe(true);
+      });
     });
 
     it('re-queries with the next cursor on @next', async () => {
@@ -376,34 +428,46 @@ describe('DuoAvailabilityNamespacesTable', () => {
   });
 
   describe('filter prop', () => {
-    it('resets the cursor and re-queries when the filter changes', async () => {
-      const queryHandler = jest.fn().mockResolvedValue(buildGroupsResponse([GROUP_OVERRIDE]));
-      createComponent({ queryHandler, props: { filter: { search: 'foo' } } });
-      await waitForPromises();
+    describe('when the filter changes', () => {
+      let queryHandler;
 
-      await wrapper.setProps({ filter: { search: 'bar' } });
-      await waitForPromises();
+      beforeEach(async () => {
+        queryHandler = jest.fn().mockResolvedValue(buildGroupsResponse([GROUP_OVERRIDE]));
+        createComponent({ queryHandler, props: { filter: { search: 'foo' } } });
+        await waitForPromises();
+      });
 
-      expect(queryHandler).toHaveBeenLastCalledWith(
-        expect.objectContaining({ search: 'bar', first: 20 }),
-      );
-      expect(queryHandler).toHaveBeenLastCalledWith(
-        expect.not.objectContaining({ after: expect.anything() }),
-      );
+      it('resets the cursor and re-queries', async () => {
+        await wrapper.setProps({ filter: { search: 'bar' } });
+        await waitForPromises();
+
+        expect(queryHandler).toHaveBeenLastCalledWith(
+          expect.objectContaining({ search: 'bar', first: 20 }),
+        );
+        expect(queryHandler).toHaveBeenLastCalledWith(
+          expect.not.objectContaining({ after: expect.anything() }),
+        );
+      });
     });
 
-    it('re-queries the network when switching back to a previously-viewed filter', async () => {
-      const queryHandler = jest.fn().mockResolvedValue(buildGroupsResponse([GROUP_OVERRIDE]));
-      createComponent({ queryHandler, props: { filter: { adminLocked: true } } });
-      await waitForPromises();
+    describe('when switching back to a previously-viewed filter', () => {
+      let queryHandler;
 
-      await wrapper.setProps({ filter: { adminLocked: false } });
-      await waitForPromises();
+      beforeEach(async () => {
+        queryHandler = jest.fn().mockResolvedValue(buildGroupsResponse([GROUP_OVERRIDE]));
+        createComponent({ queryHandler, props: { filter: { adminLocked: true } } });
+        await waitForPromises();
+      });
 
-      await wrapper.setProps({ filter: { adminLocked: true } });
-      await waitForPromises();
+      it('re-queries the network', async () => {
+        await wrapper.setProps({ filter: { adminLocked: false } });
+        await waitForPromises();
 
-      expect(queryHandler).toHaveBeenCalledTimes(3);
+        await wrapper.setProps({ filter: { adminLocked: true } });
+        await waitForPromises();
+
+        expect(queryHandler).toHaveBeenCalledTimes(3);
+      });
     });
   });
 
@@ -426,18 +490,24 @@ describe('DuoAvailabilityNamespacesTable', () => {
       });
     });
 
-    it('does not call the mutation when selecting the currently active value', async () => {
-      const setMutationHandler = jest.fn().mockResolvedValue(setMutationSuccess());
-      createComponent({
-        queryHandler: jest.fn().mockResolvedValue(buildGroupsResponse([GROUP_OVERRIDE])),
-        setMutationHandler,
+    describe('when selecting the currently active value', () => {
+      let setMutationHandler;
+
+      beforeEach(async () => {
+        setMutationHandler = jest.fn().mockResolvedValue(setMutationSuccess());
+        createComponent({
+          queryHandler: jest.fn().mockResolvedValue(buildGroupsResponse([GROUP_OVERRIDE])),
+          setMutationHandler,
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      findListbox(GROUP_OVERRIDE.id).vm.$emit('select', GROUP_OVERRIDE.duoAvailability);
-      await waitForPromises();
+      it('does not call the mutation', async () => {
+        findListbox(GROUP_OVERRIDE.id).vm.$emit('select', GROUP_OVERRIDE.duoAvailability);
+        await waitForPromises();
 
-      expect(setMutationHandler).not.toHaveBeenCalled();
+        expect(setMutationHandler).not.toHaveBeenCalled();
+      });
     });
 
     it('refetches groups and clears the row spinner on success', async () => {
@@ -528,10 +598,50 @@ describe('DuoAvailabilityNamespacesTable', () => {
       expect(findCascadeList().text()).toContain('override-group/sub');
     });
 
-    it('re-runs the mutation with clearDescendants=true when the cascade modal is confirmed', async () => {
-      const setMutationHandler = jest
-        .fn()
-        .mockResolvedValueOnce(
+    describe('when the cascade modal is confirmed', () => {
+      let setMutationHandler;
+
+      beforeEach(async () => {
+        setMutationHandler = jest
+          .fn()
+          .mockResolvedValueOnce(
+            setMutationSuccess({
+              availability: null,
+              adminLocked: null,
+              conflictingAncestor: null,
+              affectedAdminLockedDescendants: {
+                nodes: [{ id: 'gid://gitlab/Group/5', fullPath: 'override-group/sub' }],
+              },
+              errors: ['A subgroup already has an admin-locked GitLab Duo availability override.'],
+            }),
+          )
+          .mockResolvedValueOnce(setMutationSuccess());
+        createComponent({
+          queryHandler: jest.fn().mockResolvedValue(buildGroupsResponse([GROUP_OVERRIDE])),
+          setMutationHandler,
+        });
+        await waitForPromises();
+      });
+
+      it('re-runs the mutation with clearDescendants=true', async () => {
+        findListbox(GROUP_OVERRIDE.id).vm.$emit('select', 'ALWAYS_ON');
+        await waitForPromises();
+
+        findCascadeModal().vm.$emit('primary');
+        await waitForPromises();
+
+        expect(setMutationHandler).toHaveBeenLastCalledWith({
+          groupId: GROUP_OVERRIDE.id,
+          availability: 'ALWAYS_ON',
+          clearDescendants: true,
+        });
+        expect(findCascadeModal().props('visible')).toBe(false);
+      });
+    });
+
+    describe('when the cascade modal is canceled', () => {
+      beforeEach(async () => {
+        const setMutationHandler = jest.fn().mockResolvedValue(
           setMutationSuccess({
             availability: null,
             adminLocked: null,
@@ -541,54 +651,24 @@ describe('DuoAvailabilityNamespacesTable', () => {
             },
             errors: ['A subgroup already has an admin-locked GitLab Duo availability override.'],
           }),
-        )
-        .mockResolvedValueOnce(setMutationSuccess());
-      createComponent({
-        queryHandler: jest.fn().mockResolvedValue(buildGroupsResponse([GROUP_OVERRIDE])),
-        setMutationHandler,
+        );
+        createComponent({
+          queryHandler: jest.fn().mockResolvedValue(buildGroupsResponse([GROUP_OVERRIDE])),
+          setMutationHandler,
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      findListbox(GROUP_OVERRIDE.id).vm.$emit('select', 'ALWAYS_ON');
-      await waitForPromises();
+      it('clears the row spinner', async () => {
+        findListbox(GROUP_OVERRIDE.id).vm.$emit('select', 'ALWAYS_ON');
+        await waitForPromises();
 
-      findCascadeModal().vm.$emit('primary');
-      await waitForPromises();
+        findCascadeModal().vm.$emit('canceled');
+        await nextTick();
 
-      expect(setMutationHandler).toHaveBeenLastCalledWith({
-        groupId: GROUP_OVERRIDE.id,
-        availability: 'ALWAYS_ON',
-        clearDescendants: true,
+        expect(findCascadeModal().props('visible')).toBe(false);
+        expect(findListbox(GROUP_OVERRIDE.id).props('loading')).toBe(false);
       });
-      expect(findCascadeModal().props('visible')).toBe(false);
-    });
-
-    it('clears the row spinner when the cascade modal is canceled', async () => {
-      const setMutationHandler = jest.fn().mockResolvedValue(
-        setMutationSuccess({
-          availability: null,
-          adminLocked: null,
-          conflictingAncestor: null,
-          affectedAdminLockedDescendants: {
-            nodes: [{ id: 'gid://gitlab/Group/5', fullPath: 'override-group/sub' }],
-          },
-          errors: ['A subgroup already has an admin-locked GitLab Duo availability override.'],
-        }),
-      );
-      createComponent({
-        queryHandler: jest.fn().mockResolvedValue(buildGroupsResponse([GROUP_OVERRIDE])),
-        setMutationHandler,
-      });
-      await waitForPromises();
-
-      findListbox(GROUP_OVERRIDE.id).vm.$emit('select', 'ALWAYS_ON');
-      await waitForPromises();
-
-      findCascadeModal().vm.$emit('canceled');
-      await nextTick();
-
-      expect(findCascadeModal().props('visible')).toBe(false);
-      expect(findListbox(GROUP_OVERRIDE.id).props('loading')).toBe(false);
     });
 
     it('shows a generic alert for untyped mutation errors', async () => {
@@ -616,71 +696,91 @@ describe('DuoAvailabilityNamespacesTable', () => {
       });
     });
 
-    it('shows an alert when the mutation rejects', async () => {
-      const setMutationHandler = jest.fn().mockRejectedValue(new Error('network error'));
-      createComponent({
-        queryHandler: jest.fn().mockResolvedValue(buildGroupsResponse([GROUP_OVERRIDE])),
-        setMutationHandler,
+    describe('when the mutation rejects', () => {
+      beforeEach(async () => {
+        const setMutationHandler = jest.fn().mockRejectedValue(new Error('network error'));
+        createComponent({
+          queryHandler: jest.fn().mockResolvedValue(buildGroupsResponse([GROUP_OVERRIDE])),
+          setMutationHandler,
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      findListbox(GROUP_OVERRIDE.id).vm.$emit('select', 'ALWAYS_ON');
-      await waitForPromises();
+      it('shows an alert', async () => {
+        findListbox(GROUP_OVERRIDE.id).vm.$emit('select', 'ALWAYS_ON');
+        await waitForPromises();
 
-      expect(createAlert).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: 'An error occurred while updating the availability.',
-        }),
-      );
+        expect(createAlert).toHaveBeenCalledWith(
+          expect.objectContaining({
+            message: 'An error occurred while updating the availability.',
+          }),
+        );
+      });
     });
   });
 
   describe('reset flow', () => {
-    it('opens the reset modal when the reset button is clicked', async () => {
-      createComponent({
-        queryHandler: jest.fn().mockResolvedValue(buildGroupsResponse([GROUP_OVERRIDE])),
+    describe('when the reset button is clicked', () => {
+      beforeEach(async () => {
+        createComponent({
+          queryHandler: jest.fn().mockResolvedValue(buildGroupsResponse([GROUP_OVERRIDE])),
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      findResetButton().vm.$emit('click');
-      await nextTick();
+      it('opens the reset modal', async () => {
+        findResetButton().vm.$emit('click');
+        await nextTick();
 
-      expect(findResetModal().props('visible')).toBe(true);
-      expect(findResetModal().props('title')).toBe('Reset Override Group to inherited value?');
+        expect(findResetModal().props('visible')).toBe(true);
+        expect(findResetModal().props('title')).toBe('Reset Override Group to inherited value?');
+      });
     });
 
-    it('calls the clear mutation when the reset modal is confirmed', async () => {
-      const clearMutationHandler = jest.fn().mockResolvedValue(clearMutationSuccess());
-      createComponent({
-        queryHandler: jest.fn().mockResolvedValue(buildGroupsResponse([GROUP_OVERRIDE])),
-        clearMutationHandler,
+    describe('when the reset modal is confirmed', () => {
+      let clearMutationHandler;
+
+      beforeEach(async () => {
+        clearMutationHandler = jest.fn().mockResolvedValue(clearMutationSuccess());
+        createComponent({
+          queryHandler: jest.fn().mockResolvedValue(buildGroupsResponse([GROUP_OVERRIDE])),
+          clearMutationHandler,
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      findResetButton().vm.$emit('click');
-      await nextTick();
-      findResetModal().vm.$emit('primary');
-      await waitForPromises();
+      it('calls the clear mutation', async () => {
+        findResetButton().vm.$emit('click');
+        await nextTick();
+        findResetModal().vm.$emit('primary');
+        await waitForPromises();
 
-      expect(clearMutationHandler).toHaveBeenCalledWith({ groupId: GROUP_OVERRIDE.id });
-      expect(findResetModal().props('visible')).toBe(false);
+        expect(clearMutationHandler).toHaveBeenCalledWith({ groupId: GROUP_OVERRIDE.id });
+        expect(findResetModal().props('visible')).toBe(false);
+      });
     });
 
-    it('does not call the clear mutation when the reset modal is canceled', async () => {
-      const clearMutationHandler = jest.fn().mockResolvedValue(clearMutationSuccess());
-      createComponent({
-        queryHandler: jest.fn().mockResolvedValue(buildGroupsResponse([GROUP_OVERRIDE])),
-        clearMutationHandler,
+    describe('when the reset modal is canceled', () => {
+      let clearMutationHandler;
+
+      beforeEach(async () => {
+        clearMutationHandler = jest.fn().mockResolvedValue(clearMutationSuccess());
+        createComponent({
+          queryHandler: jest.fn().mockResolvedValue(buildGroupsResponse([GROUP_OVERRIDE])),
+          clearMutationHandler,
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      findResetButton().vm.$emit('click');
-      await nextTick();
-      findResetModal().vm.$emit('canceled');
-      await nextTick();
+      it('does not call the clear mutation', async () => {
+        findResetButton().vm.$emit('click');
+        await nextTick();
+        findResetModal().vm.$emit('canceled');
+        await nextTick();
 
-      expect(clearMutationHandler).not.toHaveBeenCalled();
-      expect(findResetModal().props('visible')).toBe(false);
+        expect(clearMutationHandler).not.toHaveBeenCalled();
+        expect(findResetModal().props('visible')).toBe(false);
+      });
     });
 
     it('refetches groups on successful reset', async () => {
@@ -720,24 +820,28 @@ describe('DuoAvailabilityNamespacesTable', () => {
       });
     });
 
-    it('shows an alert when the clear mutation rejects', async () => {
-      const clearMutationHandler = jest.fn().mockRejectedValue(new Error('network error'));
-      createComponent({
-        queryHandler: jest.fn().mockResolvedValue(buildGroupsResponse([GROUP_OVERRIDE])),
-        clearMutationHandler,
+    describe('when the clear mutation rejects', () => {
+      beforeEach(async () => {
+        const clearMutationHandler = jest.fn().mockRejectedValue(new Error('network error'));
+        createComponent({
+          queryHandler: jest.fn().mockResolvedValue(buildGroupsResponse([GROUP_OVERRIDE])),
+          clearMutationHandler,
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      findResetButton().vm.$emit('click');
-      await nextTick();
-      findResetModal().vm.$emit('primary');
-      await waitForPromises();
+      it('shows an alert', async () => {
+        findResetButton().vm.$emit('click');
+        await nextTick();
+        findResetModal().vm.$emit('primary');
+        await waitForPromises();
 
-      expect(createAlert).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: 'An error occurred while resetting the availability.',
-        }),
-      );
+        expect(createAlert).toHaveBeenCalledWith(
+          expect.objectContaining({
+            message: 'An error occurred while resetting the availability.',
+          }),
+        );
+      });
     });
   });
 });

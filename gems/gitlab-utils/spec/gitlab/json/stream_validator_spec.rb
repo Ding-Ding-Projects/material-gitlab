@@ -86,6 +86,8 @@ RSpec.describe Gitlab::Json::StreamValidator do
       "-1.23E-1" | 8
       "1.5E1000" | 8
       "-2.0e123456789" | 14
+      "123".b | 3
+      "-1.23e10".b | 8
       '"simple"' | 8
       '"hello world"' | 13
       '""' | 2
@@ -426,6 +428,24 @@ RSpec.describe Gitlab::Json::StreamValidator do
         end
       end
 
+      context 'when a negative integer has exactly the digit limit' do
+        let(:json) { '{"key":-12345}' } # 5 digits, limit is 5; the sign is not a digit
+
+        it 'does not raise' do
+          expect { parse }.not_to raise_error
+        end
+      end
+
+      context 'when a negative integer exceeds the digit limit' do
+        let(:json) { '{"key":-123456}' } # 6 digits, limit is 5
+
+        it 'raises NumericValueTooLargeError before invoking Oj' do
+          expect(::Oj).not_to receive(:sc_parse)
+
+          expect { parse }.to raise_error(described_class::NumericValueTooLargeError, 'Numeric value too large')
+        end
+      end
+
       context 'when digits appear after the integer portion but should not count toward the limit' do
         where(:description, :json) do
           'long fractional part' | "{\"key\":1.#{'9' * 100}}"
@@ -451,6 +471,101 @@ RSpec.describe Gitlab::Json::StreamValidator do
         with_them do
           it 'does not raise, since strings are not integers' do
             expect { parse }.not_to raise_error
+          end
+        end
+      end
+
+      context 'when a string ends with an escaped backslash' do
+        let(:json) { '{"a":"x\\\\"}' }
+
+        it 'does not raise' do
+          expect { parse }.not_to raise_error
+        end
+      end
+
+      context 'when an oversized integer follows a string ending with an escaped backslash' do
+        let(:json) { '["x\\\\",1234567]' }
+
+        it 'raises NumericValueTooLargeError' do
+          expect(::Oj).not_to receive(:sc_parse)
+
+          expect { parse }.to raise_error(described_class::NumericValueTooLargeError, 'Numeric value too large')
+        end
+      end
+
+      context 'when a fraction is followed by an oversized integer' do
+        let(:json) { '[1.5,1234567]' }
+
+        it 'raises NumericValueTooLargeError' do
+          expect(::Oj).not_to receive(:sc_parse)
+
+          expect { parse }.to raise_error(described_class::NumericValueTooLargeError, 'Numeric value too large')
+        end
+      end
+
+      context 'when a comment containing a quote precedes an oversized integer' do
+        where(:json) do
+          [
+            '/* " */ [1234567]',
+            "// \"\n[1234567]",
+            '/* " */ [1234567] /* " */',
+            "[//\r1234567\n]",
+            "[//\f1234567\n]"
+          ]
+        end
+
+        with_them do
+          it 'raises NumericValueTooLargeError before invoking Oj' do
+            expect(::Oj).not_to receive(:sc_parse)
+
+            expect { parse }.to raise_error(described_class::NumericValueTooLargeError, 'Numeric value too large')
+          end
+        end
+      end
+
+      context 'when an unterminated comment runs to the end of the body' do
+        where(:json) do
+          [
+            '["1234567"] // say "hi',
+            '["1234567"] /* say "hi'
+          ]
+        end
+
+        with_them do
+          it 'treats the rest of the body as a comment' do
+            expect { parse }.not_to raise_error
+          end
+        end
+      end
+
+      context 'when a string is unterminated and contains an oversized digit run' do
+        let(:json) { '["abc 1234567]' }
+
+        it 'raises InvalidJsonError before invoking Oj' do
+          expect(::Oj).not_to receive(:sc_parse)
+
+          expect { parse }.to raise_error(described_class::InvalidJsonError)
+        end
+      end
+
+      context 'when the body is a long string spanning many scan chunks' do
+        let(:long_string) { "#{'a' * (1024 * 1024)}123456#{'a' * (1024 * 1024)}" }
+
+        context 'and the oversized digit run is inside the string' do
+          let(:json) { %({"note":"#{long_string}"}) }
+
+          it 'does not raise' do
+            expect { parse }.not_to raise_error
+          end
+        end
+
+        context 'and an oversized integer follows the string' do
+          let(:json) { %({"note":"#{long_string}","id":1234567}) }
+
+          it 'raises NumericValueTooLargeError' do
+            expect(::Oj).not_to receive(:sc_parse)
+
+            expect { parse }.to raise_error(described_class::NumericValueTooLargeError, 'Numeric value too large')
           end
         end
       end

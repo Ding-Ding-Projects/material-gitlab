@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSubscriptions::SubscriptionsUsage::UserUsage, feature_category: :consumables_cost_management do
+RSpec.describe GitlabSubscriptions::SubscriptionsUsage::UserUsage, feature_category: :usage_visibility do
   let_it_be(:non_group_member_user) { create(:user) }
   let_it_be(:active_user) { create(:user, name: 'Steve Jobs', username: 'active_user', email: 'firstuser@email.test') }
   let_it_be(:active_user2) { create(:user, name: 'active_user', username: 'user_active') }
@@ -35,7 +35,8 @@ RSpec.describe GitlabSubscriptions::SubscriptionsUsage::UserUsage, feature_categ
   subject(:user_usage) { described_class.new(subscription_usage: subscription_usage) }
 
   before do
-    allow(subscription_usage).to receive(:subscription_usage_client).and_return(subscription_usage_client)
+    allow(subscription_usage).to receive_messages(subscription_usage_client: subscription_usage_client,
+      organization: nil)
   end
 
   describe "#daily_usage" do
@@ -473,7 +474,8 @@ RSpec.describe GitlabSubscriptions::SubscriptionsUsage::UserUsage, feature_categ
               monthlyWaiverCreditsUsed: 10.78,
               overageCreditsUsed: 10.91,
               paidTierTrialCreditsUsed: 3.45,
-              totalCreditsUsed: 50.34
+              totalCreditsUsed: 50.34,
+              nonBillableCreditsUsed: 1.5
             },
             {
               userId: service_user.id,
@@ -483,7 +485,8 @@ RSpec.describe GitlabSubscriptions::SubscriptionsUsage::UserUsage, feature_categ
               monthlyWaiverCreditsUsed: 15.0,
               overageCreditsUsed: 5.0,
               paidTierTrialCreditsUsed: 2.0,
-              totalCreditsUsed: 40.0
+              totalCreditsUsed: 0.0,
+              nonBillableCreditsUsed: 40.0
             },
             {
               userId: service_account.id,
@@ -495,6 +498,17 @@ RSpec.describe GitlabSubscriptions::SubscriptionsUsage::UserUsage, feature_categ
               paidTierTrialCreditsUsed: 0.0,
               totalCreditsUsed: 0.0,
               entityType: 'NON_HUMAN'
+            },
+            {
+              userId: active_user2.id,
+              totalCredits: 10.0,
+              creditsUsed: 0.0,
+              monthlyCommitmentCreditsUsed: 0.0,
+              monthlyWaiverCreditsUsed: 0.0,
+              overageCreditsUsed: 0.0,
+              paidTierTrialCreditsUsed: 0.0,
+              totalCreditsUsed: 0.0,
+              nonBillableCreditsUsed: 0.0
             }
           ],
           pageInfo: {
@@ -508,6 +522,7 @@ RSpec.describe GitlabSubscriptions::SubscriptionsUsage::UserUsage, feature_categ
 
       before do
         allow(subscription_usage_client).to receive(:get_consumers).and_return({ consumers: consumers_response })
+        allow(subscription_usage).to receive_messages(subscription_target: :namespace, namespace: group)
       end
 
       context 'with sort :total_credits_used_desc' do
@@ -531,8 +546,15 @@ RSpec.describe GitlabSubscriptions::SubscriptionsUsage::UserUsage, feature_categ
             monthly_commitment_credits_used: 30.56,
             monthly_waiver_credits_used: 10.78,
             overage_credits_used: 10.91,
-            paid_tier_trial_credits_used: 3.45
+            paid_tier_trial_credits_used: 3.45,
+            non_billable_credits_used: 1.5
           )
+        end
+
+        it 'keeps consumers with only non-billable usage' do
+          result = user_usage.users(sort: :total_credits_used_desc, first: 10)
+
+          expect(result.map(&:id)).to include(service_user.id)
         end
 
         it 'includes pagination info' do
@@ -546,6 +568,40 @@ RSpec.describe GitlabSubscriptions::SubscriptionsUsage::UserUsage, feature_categ
           result = user_usage.users(sort: :total_credits_used_desc, first: 10)
 
           expect(result.map(&:id)).not_to include(service_account.id)
+        end
+
+        it 'filters out members with neither billable nor non-billable usage' do
+          result = user_usage.users(sort: :total_credits_used_desc, first: 10)
+
+          expect(result.map(&:id)).not_to include(active_user2.id)
+        end
+
+        context 'with an organization' do
+          let_it_be(:organization) { create(:organization) }
+
+          let(:consumers_response) do
+            {
+              nodes: [active_user, non_group_member_user, service_user].map do |user|
+                { userId: user.id, totalCreditsUsed: 10.0, nonBillableCreditsUsed: 0.0 }
+              end,
+              pageInfo: {}
+            }
+          end
+
+          before_all do
+            create(:organization_user, organization: organization, user: active_user)
+            create(:organization_user, organization: organization, user: non_group_member_user)
+          end
+
+          before do
+            allow(subscription_usage).to receive(:organization).and_return(organization)
+          end
+
+          it "returns the organization's users, including non-members of the nominated group" do
+            result = user_usage.users(sort: :total_credits_used_desc, first: 10)
+
+            expect(result.map(&:id)).to eq([active_user.id, non_group_member_user.id])
+          end
         end
       end
 
@@ -594,6 +650,50 @@ RSpec.describe GitlabSubscriptions::SubscriptionsUsage::UserUsage, feature_categ
           result = user_usage.users(sort: :total_credits_used_desc, first: 10)
 
           expect(result.map(&:id)).to eq([active_user.id])
+        end
+      end
+
+      context 'when a returned user id does not belong to the namespace hierarchy' do
+        let(:consumers_response) do
+          {
+            nodes: [
+              { userId: active_user.id, totalCredits: 100.0, creditsUsed: 50.0,
+                monthlyCommitmentCreditsUsed: 30.0, monthlyWaiverCreditsUsed: 10.0, overageCreditsUsed: 10.0,
+                paidTierTrialCreditsUsed: 3.0, totalCreditsUsed: 50.0 },
+              { userId: non_group_member_user.id, totalCredits: 80.0, creditsUsed: 40.0,
+                monthlyCommitmentCreditsUsed: 20.0, monthlyWaiverCreditsUsed: 15.0, overageCreditsUsed: 5.0,
+                paidTierTrialCreditsUsed: 2.0, totalCreditsUsed: 40.0 },
+              { userId: subgroup_user.id, totalCredits: 60.0, creditsUsed: 30.0,
+                monthlyCommitmentCreditsUsed: 10.0, monthlyWaiverCreditsUsed: 10.0, overageCreditsUsed: 5.0,
+                paidTierTrialCreditsUsed: 1.0, totalCreditsUsed: 30.0 },
+              { userId: project_user.id, totalCredits: 40.0, creditsUsed: 20.0,
+                monthlyCommitmentCreditsUsed: 10.0, monthlyWaiverCreditsUsed: 5.0, overageCreditsUsed: 5.0,
+                paidTierTrialCreditsUsed: 1.0, totalCreditsUsed: 20.0 }
+            ],
+            pageInfo: { hasNextPage: false, hasPreviousPage: false, startCursor: 'start', endCursor: 'end' }
+          }
+        end
+
+        it 'only returns users from the namespace hierarchy, maintaining order' do
+          result = user_usage.users(sort: :total_credits_used_desc, first: 10)
+
+          expect(result.map(&:id)).to eq([active_user.id, subgroup_user.id, project_user.id])
+
+          expect(result.map(&:id)).not_to include(non_group_member_user.id)
+        end
+
+        context 'when subscription_target is :instance' do
+          before do
+            allow(subscription_usage).to receive_messages(subscription_target: :instance, namespace: nil)
+          end
+
+          it 'returns every user on the instance that CustomersDot reported' do
+            result = user_usage.users(sort: :total_credits_used_desc, first: 10)
+
+            expect(result.map(&:id)).to eq(
+              [active_user.id, non_group_member_user.id, subgroup_user.id, project_user.id]
+            )
+          end
         end
       end
 

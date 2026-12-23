@@ -6,10 +6,6 @@ import PipelineSubscriptionsForm from './pipeline_subscriptions_form.vue';
 
 export default {
   name: 'PipelineSubscriptionsTable',
-  i18n: {
-    newBtnText: s__('PipelineSubscriptions|Add new'),
-    deleteTooltip: s__('PipelineSubscriptions|Delete subscription'),
-  },
   fields: [
     {
       key: 'project',
@@ -66,7 +62,7 @@ export default {
   emits: ['refetch-subscriptions', 'show-modal'],
   computed: {
     toggleText() {
-      return this.showActions ? this.$options.i18n.newBtnText : '';
+      return this.showActions ? s__('PipelineSubscriptions|Add new') : '';
     },
   },
 };
@@ -111,7 +107,7 @@ export default {
       </template>
 
       <template #cell(project)="{ item }">
-        <gl-link :href="item.project.webUrl">{{ item.project.name }}</gl-link>
+        <gl-link :href="item.project.webPath">{{ item.project.name }}</gl-link>
       </template>
 
       <template #cell(namespace)="{ item }">
@@ -122,7 +118,7 @@ export default {
         <gl-button
           v-if="showActions"
           v-gl-tooltip
-          :title="$options.i18n.deleteTooltip"
+          :title="s__('PipelineSubscriptions|Delete subscription')"
           category="tertiary"
           size="small"
           icon="remove"

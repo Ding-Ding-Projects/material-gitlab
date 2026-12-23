@@ -31,7 +31,7 @@ module EE
           .preload(project: [:project_feature])
           .select do |job|
             job.project.organization_id == processable.project.organization_id &&
-              user.can?(:read_build, job)
+              Ability.allowed?(user, :read_build, job)
           end
       end
 

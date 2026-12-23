@@ -4,7 +4,7 @@ class MergeRequest::Metrics < ApplicationRecord
   include Ci::Partitionable::AssociationFinder
 
   belongs_to :merge_request, inverse_of: :metrics
-  belongs_to :pipeline, class_name: 'Ci::Pipeline', foreign_key: :pipeline_id
+  belongs_to :pipeline, class_name: 'Ci::Pipeline'
   belongs_to :latest_closed_by, class_name: 'User'
   belongs_to :merged_by, class_name: 'User'
   belongs_to :target_project, class_name: 'Project', inverse_of: :merge_requests
@@ -28,7 +28,7 @@ class MergeRequest::Metrics < ApplicationRecord
     def record!(mr)
       inserted_columns = %i[merge_request_id target_project_id updated_at created_at]
       sql = <<~SQL
-        INSERT INTO #{self.table_name} (#{inserted_columns.join(', ')})
+        INSERT INTO #{table_name} (#{inserted_columns.join(', ')})
         VALUES (#{mr.id}, #{mr.target_project_id}, NOW(), NOW())
         ON CONFLICT (merge_request_id)
         DO UPDATE SET

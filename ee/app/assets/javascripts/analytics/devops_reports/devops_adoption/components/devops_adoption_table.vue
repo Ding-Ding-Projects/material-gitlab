@@ -127,6 +127,10 @@ export default {
     setSelectedNamespace(namespace) {
       this.selectedNamespace = namespace;
     },
+    onSortChanged({ sortBy, sortDesc }) {
+      this.sortBy = sortBy;
+      this.sortDesc = sortDesc;
+    },
     headerSlotName(key) {
       return `head(${key})`;
     },
@@ -159,10 +163,11 @@ export default {
     <gl-table
       :fields="tableHeaderFields"
       :items="enabledNamespaces"
-      :sort-by.sync="sortBy"
-      :sort-desc.sync="sortDesc"
+      :sort-by="sortBy"
+      :sort-desc="sortDesc"
       thead-class="gl-border-t-0 gl-border-b-solid gl-border-b-1 gl-border-b-default"
       stacked="sm"
+      @sort-changed="onSortChanged"
     >
       <template v-for="header in tableHeaderFields" #[headerSlotName(header.key)]>
         <div :key="header.key" class="gl-flex gl-items-center">

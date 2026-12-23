@@ -32,8 +32,8 @@ RSpec.describe SecretsManagement::ProjectSecrets::ListNeedingRotationService, :g
   describe '#execute', :aggregate_failures do
     subject(:result) { service.execute }
 
-    context 'when user is a developer and no permissions' do
-      let(:user) { create(:user, developer_of: project) }
+    context 'when user is a reporter and no permissions' do
+      let(:user) { create(:user, reporter_of: project) }
 
       it 'returns an error' do
         provision_project_secrets_manager(secrets_manager, user)

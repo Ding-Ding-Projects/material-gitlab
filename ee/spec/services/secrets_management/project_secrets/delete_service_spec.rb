@@ -61,6 +61,14 @@ RSpec.describe SecretsManagement::ProjectSecrets::DeleteService, :gitlab_secrets
         end
 
         it_behaves_like 'an operation requiring an exclusive project secret operation lease'
+
+        it_behaves_like 'a service deleting secret rotation information rows' do
+          let_it_be(:other_parent) { create(:project) }
+
+          let(:rotation_info_factory) { :project_secret_rotation_info }
+          let(:parent_association) { :project }
+          let(:parent) { project }
+        end
       end
 
       context 'when multiple secrets share the same policy' do
@@ -166,6 +174,62 @@ RSpec.describe SecretsManagement::ProjectSecrets::DeleteService, :gitlab_secrets
         end
       end
 
+      context 'when the user can delete secrets but not read their metadata' do
+        let_it_be(:reporter) { create(:user, reporter_of: project) }
+
+        let(:service) { described_class.new(project, reporter) }
+        let(:actions) { %w[delete read_value] }
+
+        before do
+          update_project_secrets_permission(
+            user: user, project: project, actions: actions, principal: { id: reporter.id, type: 'User' }
+          )
+        end
+
+        it 'deletes the secret' do
+          expect(result).to be_success
+          expect_kv_secret_not_to_exist(
+            secrets_manager.full_project_namespace_path, secrets_manager.ci_secrets_mount_path,
+            secrets_manager.ci_data_path(name)
+          )
+        end
+
+        context 'when the grant has no delete' do
+          let(:actions) { %w[read_value] }
+
+          it 'raises the permission error' do
+            expect { result }.to raise_error(SecretsManagement::SecretsManagerClient::ApiError, /permission denied/)
+          end
+        end
+      end
+
+      context 'when the secret has a value but no custom metadata' do
+        let(:malformed_name) { 'MALFORMED_SECRET' }
+
+        subject(:malformed_result) { service.execute(malformed_name) }
+
+        before do
+          secrets_manager_client
+            .with_namespace(secrets_manager.full_project_namespace_path)
+            .update_kv_secret(secrets_manager.ci_secrets_mount_path, secrets_manager.ci_data_path(malformed_name), 'x')
+        end
+
+        it 'deletes the secret and leaves other policies alone' do
+          expect(malformed_result).to be_success
+          expect(malformed_result.payload[:secret]).to have_attributes(branch: nil, environment: nil)
+
+          expect_kv_secret_not_to_exist(
+            secrets_manager.full_project_namespace_path,
+            secrets_manager.ci_secrets_mount_path,
+            secrets_manager.ci_data_path(malformed_name)
+          )
+          expect_policy_to_exist(
+            secrets_manager.full_project_namespace_path,
+            secrets_manager.ci_policy_name(environment, branch)
+          )
+        end
+      end
+
       context 'when the secret does not exist' do
         let(:nonexistent_name) { 'NONEXISTENT_SECRET' }
 
@@ -178,9 +242,9 @@ RSpec.describe SecretsManagement::ProjectSecrets::DeleteService, :gitlab_secrets
       end
     end
 
-    context 'when user is a developer and no permissions' do
+    context 'when user is a reporter and no permissions' do
       let_it_be_with_reload(:secrets_manager) { create(:project_secrets_manager, project: project) }
-      let(:user) { create(:user, developer_of: project) }
+      let(:user) { create(:user, reporter_of: project) }
 
       subject(:result) { service.execute(name) }
 
@@ -192,26 +256,25 @@ RSpec.describe SecretsManagement::ProjectSecrets::DeleteService, :gitlab_secrets
       end
     end
 
-    context "when project's group has proper permissions" do
+    context "when only a leftover group policy exists" do
       let(:group) { create(:group) }
       let(:project) { create(:project, group: group) }
       let(:secrets_manager) { create(:project_secrets_manager, project: project) }
 
-      let(:user) { create(:user, developer_of: project) }
+      # Group principals were removed. A policy left in OpenBao grants nothing,
+      # even to a member of that group.
+      let(:user) { create(:user, developer_of: group) }
+      let(:owner) { create(:user, owner_of: project) }
 
       subject(:result) { service.execute(name) }
 
       before do
-        provision_project_secrets_manager(secrets_manager, user)
-        update_project_secrets_permission(
-          user: user, project: project, actions: %w[
-            write delete read
-          ], principal: { id: group.id, type: 'Group' }
-        )
+        provision_project_secrets_manager(secrets_manager, owner)
+        create_legacy_group_policies(secrets_manager, group.id)
 
         # Create a secret to delete
         create_project_secret(
-          user: user,
+          user: owner,
           project: project,
           name: name,
           value: value,
@@ -221,8 +284,46 @@ RSpec.describe SecretsManagement::ProjectSecrets::DeleteService, :gitlab_secrets
         )
       end
 
-      it 'returns success' do
+      it 'returns a permission denied error' do
+        expect { result }
+        .to raise_error(SecretsManagement::SecretsManagerClient::ApiError,
+          "1 error occurred:\n\t* permission denied\n\n")
+      end
+    end
+
+    context 'when the project secrets manager was read from a replica that has not replayed the activation' do
+      let(:secrets_manager) { create(:project_secrets_manager, project: project) }
+
+      subject(:result) { service.execute(name) }
+
+      before do
+        provision_project_secrets_manager(secrets_manager, user)
+        create_project_secret(user: user, project: project, name: name, value: value, branch: branch,
+          environment: environment, description: description)
+      end
+
+      include_context 'with a secrets manager read from a replica that has not replayed the activation'
+
+      it 'deletes the secret' do
         expect(result).to be_success
+        expect(result.payload[:secret].name).to eq(name)
+      end
+    end
+
+    context 'when the active project secrets manager stores an old root namespace' do
+      let(:secrets_manager) { create(:project_secrets_manager, project: project) }
+
+      subject(:result) { service.execute(name) }
+
+      before do
+        provision_project_secrets_manager(secrets_manager, user)
+      end
+
+      include_context 'with an active secrets manager on an old root namespace'
+
+      it 'returns an error' do
+        expect(result).to be_error
+        expect(result.message).to eq('Secrets manager is not active')
       end
     end
 

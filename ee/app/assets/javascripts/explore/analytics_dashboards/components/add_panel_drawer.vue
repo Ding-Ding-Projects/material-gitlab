@@ -89,7 +89,7 @@ export default {
     @close="handleClose"
   >
     <template #title>
-      <h4 class="gl-m-0">{{ s__('AnalyticsDashboards|Add panel') }}</h4>
+      <h2 class="gl-heading-scale-500 gl-m-0">{{ s__('AnalyticsDashboards|Add panel') }}</h2>
     </template>
 
     <template #default>

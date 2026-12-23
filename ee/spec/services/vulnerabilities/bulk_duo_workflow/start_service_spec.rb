@@ -60,6 +60,25 @@ RSpec.describe Vulnerabilities::BulkDuoWorkflow::StartService,
         expect(worker).to have_received(:perform_async).with(id, execution.execution_id)
       end
     end
+
+    it 'tracks the started execution' do
+      expect { response }
+        .to trigger_internal_events('start_vulnerability_bulk_duo_workflow')
+              .with(
+                user: current_user,
+                project: project,
+                additional_properties: {
+                  label: workflow,
+                  value: 3
+                }
+              )
+              .exactly(1).times
+              .and increment_usage_metrics(
+                'counts.count_total_start_vulnerability_bulk_duo_workflow_monthly',
+                'counts.count_total_start_vulnerability_bulk_duo_workflow_weekly',
+                'counts.count_total_start_vulnerability_bulk_duo_workflow'
+              )
+    end
   end
 
   describe '#execute' do
@@ -104,30 +123,9 @@ RSpec.describe Vulnerabilities::BulkDuoWorkflow::StartService,
     context 'with SAST resolution workflow' do
       let(:workflow) { 'resolve_sast_vulnerability/v1' }
       let(:worker) { ::Vulnerabilities::TriggerResolutionWorkflowWorker }
-      let(:resolved_ids) { [100, 200, 300] }
-
-      before do
-        allow(::Vulnerabilities::Finding).to receive(:by_uuid).with(%w[1 2 3]).and_return(relation)
-        allow(relation).to receive(:select).with(:id).and_return(relation)
-
-        allow(::Vulnerabilities::Flag).to receive(:by_finding_id).with(relation).and_return(relation)
-        allow(relation).to receive(:false_positive).and_return(relation)
-        allow(relation).to receive(:pluck_with_limit).with(3, :id).and_return(resolved_ids)
-      end
+      let(:resolved_ids) { %w[1 2 3] }
 
       it_behaves_like 'starts execution and triggers workflow'
-
-      it 'resolves false positive flag ids' do
-        response
-
-        expect(::Vulnerabilities::Finding).to have_received(:by_uuid).with(%w[1 2 3])
-
-        expect(relation).to have_received(:select).with(:id)
-
-        expect(::Vulnerabilities::Flag).to have_received(:by_finding_id).with(relation)
-        expect(relation).to have_received(:false_positive)
-        expect(relation).to have_received(:pluck_with_limit).with(3, :id)
-      end
     end
 
     context 'when start does not succeed' do
@@ -149,6 +147,10 @@ RSpec.describe Vulnerabilities::BulkDuoWorkflow::StartService,
           expect(response.message).to eq('Execution already started')
           expect(response.reason).to eq(Vulnerabilities::BulkDuoWorkflow::BaseService::ERROR_REASONS[:already_started])
         end
+
+        it 'does not track the started execution' do
+          expect { response }.not_to trigger_internal_events('start_vulnerability_bulk_duo_workflow')
+        end
       end
 
       context 'when the execution is in an invalid state' do
@@ -162,6 +164,10 @@ RSpec.describe Vulnerabilities::BulkDuoWorkflow::StartService,
           expect(response.message).to eq('Execution cannot be started')
           expect(response.reason).to eq(Vulnerabilities::BulkDuoWorkflow::BaseService::ERROR_REASONS[:invalid_state])
         end
+
+        it 'does not track the started execution' do
+          expect { response }.not_to trigger_internal_events('start_vulnerability_bulk_duo_workflow')
+        end
       end
 
       context 'when starting the execution fails' do
@@ -173,6 +179,10 @@ RSpec.describe Vulnerabilities::BulkDuoWorkflow::StartService,
           expect(response).to be_error
           expect(response.message).to eq('Unable to start execution')
           expect(response.reason).to eq(Vulnerabilities::BulkDuoWorkflow::BaseService::ERROR_REASONS[:start_failed])
+        end
+
+        it 'does not track the started execution' do
+          expect { response }.not_to trigger_internal_events('start_vulnerability_bulk_duo_workflow')
         end
       end
     end

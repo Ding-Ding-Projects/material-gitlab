@@ -5,9 +5,7 @@ module Gitlab
     module Reports
       module CoverageFuzzing
         class Report
-          attr_reader :regression
-          attr_reader :exit_code
-          attr_reader :crashes
+          attr_reader :exit_code, :crashes
 
           def initialize
             @crashes = []

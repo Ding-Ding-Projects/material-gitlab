@@ -40,7 +40,7 @@ RSpec.describe 'Profile > Emails', feature_category: :user_profile do
       email = user.emails.find_by(email: user.email)
       expect(email).to be_present
       expect(page).to have_content("#{user.email} Verified")
-      expect(page).not_to have_content("#{user.email} Unverified")
+      expect(page).to have_no_content("#{user.email} Unverified")
     end
 
     it 'does not add an invalid email' do
@@ -59,7 +59,7 @@ RSpec.describe 'Profile > Emails', feature_category: :user_profile do
     expect(page).to have_content("my@email.com")
 
     click_link('Remove')
-    expect(page).not_to have_content("my@email.com")
+    expect(page).to have_no_content("my@email.com")
   end
 
   it 'user confirms email' do
@@ -87,7 +87,7 @@ RSpec.describe 'Profile > Emails', feature_category: :user_profile do
     email.update_attribute(:confirmation_sent_at, nil)
     visit profile_emails_path
 
-    expect(page).not_to have_content('Resend confirmation email')
+    expect(page).to have_no_content('Resend confirmation email')
     expect(page).to have_content('Send confirmation email')
   end
 
@@ -109,6 +109,6 @@ RSpec.describe 'Profile > Emails', feature_category: :user_profile do
     email2.confirm
 
     visit profile_emails_path
-    expect(page).not_to have_content('Unverified secondary email addresses are automatically deleted after three days')
+    expect(page).to have_no_content('Unverified secondary email addresses are automatically deleted after three days')
   end
 end

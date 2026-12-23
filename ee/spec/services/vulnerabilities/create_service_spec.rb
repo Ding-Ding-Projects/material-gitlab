@@ -83,6 +83,27 @@ RSpec.describe Vulnerabilities::CreateService, feature_category: :vulnerability_
       expect(vulnerability[:solution]).to eq(solution)
     end
 
+    it 'marks the project as vulnerable' do
+      expect { subject }.to change { project.reload.project_setting.has_vulnerabilities? }.from(false).to(true)
+    end
+
+    context 'when called inside a Sec transaction' do
+      it 'marks the project as vulnerable once the transaction commits' do
+        SecApplicationRecord.transaction { subject }
+
+        expect(project.reload.project_setting.has_vulnerabilities?).to be(true)
+      end
+
+      it 'does not mark the project as vulnerable when the transaction rolls back' do
+        SecApplicationRecord.transaction do
+          subject
+          raise ActiveRecord::Rollback
+        end
+
+        expect(project.reload.project_setting.has_vulnerabilities?).to be(false)
+      end
+    end
+
     it 'creates vulnerability read record when present_on_default_branch is true' do
       expect { subject }.to change { Vulnerabilities::Read.count }.by(1)
 
@@ -209,6 +230,29 @@ RSpec.describe Vulnerabilities::CreateService, feature_category: :vulnerability_
         expect { subject }.to change { project.vulnerabilities.count }.by(1)
         expect(vulnerability.state).to eq('confirmed')
       end
+
+      it 'sets confirmation information' do
+        freeze_time do
+          subject
+
+          expect(vulnerability.confirmed_at).to be_like_time(Time.current)
+          expect(vulnerability.confirmed_by_id).to eq(user.id)
+        end
+      end
+    end
+
+    context 'when the state is set to resolved' do
+      subject { described_class.new(project, user, finding_id: finding.id, state: 'resolved').execute }
+
+      it 'creates a resolved vulnerability and sets resolution information' do
+        freeze_time do
+          expect { subject }.to change { project.vulnerabilities.count }.by(1)
+
+          expect(vulnerability.state).to eq('resolved')
+          expect(vulnerability.resolved_at).to be_like_time(Time.current)
+          expect(vulnerability.resolved_by_id).to eq(user.id)
+        end
+      end
     end
 
     context 'when present_on_default_branch parameter is sent' do
@@ -216,7 +260,17 @@ RSpec.describe Vulnerabilities::CreateService, feature_category: :vulnerability_
 
       it 'creates a new vulnerability with the given present_on_default_branch' do
         expect { subject }.to change { project.vulnerabilities.count }.by(1)
-        expect(vulnerability.present_on_default_branch).to eq(false)
+        expect(vulnerability.present_on_default_branch).to be(false)
+      end
+
+      it 'marks the project as vulnerable' do
+        expect { subject }.to change { project.reload.project_setting.has_vulnerabilities? }.from(false).to(true)
+      end
+
+      it 'does not update the vulnerability statistics' do
+        expect { subject }.to not_change { Vulnerabilities::Statistic.count }
+          .and not_change { Vulnerabilities::NamespaceStatistic.count }
+          .and not_change { Security::InventoryFilter.count }
       end
     end
 
@@ -225,6 +279,10 @@ RSpec.describe Vulnerabilities::CreateService, feature_category: :vulnerability_
 
       it 'adds expected error to the response' do
         expect(subject.errors.messages).to eq(expected_error_messages)
+      end
+
+      it 'does not mark the project as vulnerable' do
+        expect { subject }.not_to change { project.reload.project_setting.has_vulnerabilities? }.from(false)
       end
     end
 
@@ -238,6 +296,10 @@ RSpec.describe Vulnerabilities::CreateService, feature_category: :vulnerability_
       it 'does not associate vulnerability with the finding' do
         expect(Vulnerability.where(finding_id: finding.id).count).to eq(0)
       end
+
+      it 'does not mark the project as vulnerable' do
+        expect { subject }.not_to change { project.reload.project_setting.has_vulnerabilities? }.from(false)
+      end
     end
 
     context 'when a vulnerability already exists for a specific finding' do
@@ -249,10 +311,14 @@ RSpec.describe Vulnerabilities::CreateService, feature_category: :vulnerability_
         expect(subject.errors.messages).to eq(expected_error_messages)
       end
 
-      it 'does not update vulnerability statistics' do
-        subject
+      it 'does not mark the project as vulnerable' do
+        expect { subject }.not_to change { project.reload.project_setting.has_vulnerabilities? }.from(false)
+      end
 
+      it 'does not update vulnerability statistics' do
         expect(Vulnerabilities::Statistics::UpdateService).not_to receive(:update_for)
+
+        subject
       end
     end
 

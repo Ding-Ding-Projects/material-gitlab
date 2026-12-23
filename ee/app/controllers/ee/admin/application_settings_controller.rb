@@ -30,7 +30,6 @@ module EE
         before_action :new_license, only: [:general]
         before_action :scim_token, only: [:general]
         before_action :push_frontend_license_features, only: [:general]
-        before_action :push_secrets_manager_frontend_feature_flags, only: [:general]
 
         before_action :check_microsoft_group_sync_available, only: [:update_microsoft_application]
         before_action :find_or_initialize_microsoft_application, only: [:general, :update_microsoft_application]
@@ -112,7 +111,7 @@ module EE
 
           @user_can_update_semantic_search_model = @active_context_connection.present? &&
             ::Ai::ActiveContext.user_selects_embedding_model? &&
-            current_user.can?(:manage_instance_model_selection) # rubocop: disable Gitlab/Authz/PermissionCheck -- there is no specific permission
+            Ability.allowed?(current_user, :update_model_selection)
         end
 
         def active_context_collection_embedding_models(collection_class)
@@ -137,9 +136,10 @@ module EE
         end
 
         def scim_token
-          scim_token = ScimOauthAccessToken.find_for_instance
+          scim_token = ScimOauthAccessToken.first
 
           @scim_token_url = scim_token.as_entity_json[:scim_api_url] if scim_token
+          @saml_provider_enabled = ::Gitlab::Auth::Saml::Config.enabled?
         end
 
         def update_microsoft_application
@@ -189,6 +189,8 @@ module EE
 
         # License feature => attribute name
         {
+          admin_audit_log: :audit_events_api_limit,
+          audit_events: [:project_audit_events_api_limit, :group_audit_events_api_limit],
           custom_project_templates: :custom_project_templates_group_id,
           email_additional_text: :email_additional_text,
           custom_file_templates: :file_template_project_id,
@@ -248,8 +250,10 @@ module EE
 
         if License.feature_available?(:elastic_search)
           attrs += [
-            elasticsearch_shards: {},
-            elasticsearch_replicas: {}
+            {
+              elasticsearch_shards: {},
+              elasticsearch_replicas: {}
+            }
           ]
         end
 
@@ -276,19 +280,28 @@ module EE
           attrs << :disabled_direct_code_suggestions
         end
 
-        attrs << :auto_duo_code_review_enabled if ::ApplicationSetting.current.auto_duo_code_review_settings_available?
+        setting = ::ApplicationSetting.current
+
+        if ::Gitlab::Duo::CodeReview.automatic_review_available?(setting)
+          attrs += %i[auto_duo_code_review_enabled auto_duo_code_review_on_push_enabled]
+        end
+
+        attrs << :duo_code_review_decisions_enabled if ::Gitlab::Duo::CodeReview.decisions_settings_available?(setting)
+
+        if ::Gitlab::Duo::CodeReview.level_settings_available?(setting)
+          attrs += %i[duo_code_review_depth_allowed duo_code_review_default_depth]
+        end
+
         attrs << :duo_workflows_default_image_registry
 
-        if ::ApplicationSetting.current.instance_built_in_project_templates_enabled_available?
+        if setting.instance_built_in_project_templates_enabled_available?
           attrs << :built_in_project_templates_enabled
           attrs << :lock_built_in_project_templates_enabled
         end
 
-        attrs << :duo_template_project_id if ::ApplicationSetting.current.duo_template_project_available?
+        attrs << :duo_template_project_id if setting.duo_template_project_available?
 
-        attrs << :dependency_firewall_enabled if ::ApplicationSetting.current.dependency_firewall_setting_available?
-
-        attrs
+        attrs + saas_application_setting_attributes + security_and_compliance_setting_attributes(setting)
       end
       # rubocop:enable Metrics/PerceivedComplexity
       # rubocop:enable Metrics/CyclomaticComplexity
@@ -312,6 +325,69 @@ module EE
 
       private
 
+      def saas_application_setting_attributes
+        attrs = []
+        attrs << { sms_cost_restricted_dial_codes: [] } if ::Gitlab::Saas.feature_available?(:identity_verification)
+        attrs
+      end
+
+      def security_and_compliance_setting_attributes(setting)
+        attrs = []
+        attrs << :dependency_firewall_enabled if setting.dependency_firewall_setting_available?
+
+        if setting.ai_governance_setting_available?
+          attrs += %i[
+            ai_governance_enabled lock_ai_governance_enabled
+            ai_audit_events_storage_enabled lock_ai_audit_events_storage_enabled
+          ]
+          attrs += ::Ai::Governance::SubSettings::SETTINGS_WITH_LOCKS
+        end
+
+        attrs
+      end
+
+      override :duo_enabled_for_manifest?
+      def duo_enabled_for_manifest?
+        true
+      end
+
+      override :mcp_enabled_for_manifest?
+      def mcp_enabled_for_manifest?
+        duo_enabled_for_manifest? && ::Feature.enabled?(:slack_duo_mcp_server, current_user)
+      end
+
+      override :perform_update
+      def perform_update
+        super
+
+        configure_slack_mcp_server if configure_slack_mcp_server?
+      end
+
+      def configure_slack_mcp_server?
+        params.permit(application_setting: [:slack_app_id])[:application_setting].key?(:slack_app_id) &&
+          @application_setting.errors.empty? &&
+          @application_setting.slack_app_id.present? &&
+          @application_setting.slack_app_secret.present? &&
+          helpers.slack_mcp_server_configurable?
+      end
+
+      def configure_slack_mcp_server
+        # The model's Slack app exemption reads the client ID from the settings cached for this request.
+        ::Gitlab::CurrentSettings.expire_current_application_settings
+
+        result = ::Ai::Catalog::McpServers::ConfigureSlackService.new(
+          organization: admin_current_organization,
+          current_user: current_user,
+          client_id: @application_setting.slack_app_id
+        ).execute
+        return if result.success?
+
+        flash[:alert] = safe_format(
+          s_('SlackIntegration|Could not configure the Slack MCP server. %{errors}'),
+          errors: result.message.to_sentence
+        )
+      end
+
       def verify_subscriptions_available!
         render_404 unless ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
       end
@@ -327,12 +403,8 @@ module EE
         push_licensed_feature(:disable_private_profiles)
       end
 
-      def push_secrets_manager_frontend_feature_flags
-        push_frontend_feature_flag(:secrets_manager_paid_experience)
-      end
-
       def new_license
-        @new_license ||= License.new(data: params[:trial_key])
+        @new_license ||= License.new(data: params.permit(:trial_key)[:trial_key])
       end
 
       # rubocop:disable CodeReuse/ActiveRecord -- splitting out legacy code

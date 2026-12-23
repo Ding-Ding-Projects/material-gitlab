@@ -6,7 +6,9 @@ module API
     class ApplicationWithSecret < Entities::Application
       expose :secret, documentation: {
         type: 'String',
-        example: 'ee1dd64b6adc89cf7e2c23099301ccc2c61b441064e9324d963c46902a85ec34'
+        example: 'ee1dd64b6adc89cf7e2c23099301ccc2c61b441064e9324d963c46902a85ec34',
+        desc: 'Client secret of the application. Returned only when the application is created or its ' \
+          'secret is renewed.'
       } do |application, _options|
         application.plaintext_secret
       end

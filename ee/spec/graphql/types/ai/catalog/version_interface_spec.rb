@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Types::Ai::Catalog::VersionInterface, feature_category: :workflow_catalog do
+RSpec.describe Types::Ai::Catalog::VersionInterface, feature_category: :ai_catalog_curation do
   it 'has the correct name' do
     expect(described_class.graphql_name).to eq('AiCatalogItemVersion')
   end
@@ -33,6 +33,18 @@ RSpec.describe Types::Ai::Catalog::VersionInterface, feature_category: :workflow
     subject(:resolve_type) { described_class.resolve_type(version, context) }
 
     it { is_expected.to eq(Types::Ai::Catalog::AgentVersionType) }
+
+    context 'when the item is a skill' do
+      let(:version) { build(:ai_catalog_skill_version) }
+
+      it { is_expected.to eq(Types::Ai::Catalog::SkillVersionType) }
+    end
+
+    context 'when the item is a Software Factory' do
+      let(:version) { build(:ai_catalog_software_factory_version) }
+
+      it { is_expected.to eq(Types::Ai::Catalog::SoftwareFactoryVersionType) }
+    end
 
     context 'when item_type of item is unknown' do
       before do

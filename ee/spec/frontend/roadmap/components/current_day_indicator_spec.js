@@ -118,17 +118,20 @@ describe('CurrentDayIndicator', () => {
     });
 
     describe.each`
-      firstDayName  | firstDayOfWeek | timeframeItem           | expectedLeftOffset
-      ${'Saturday'} | ${6}           | ${new Date(2023, 4, 6)} | ${'left: 93%;'}
-      ${'Sunday'}   | ${0}           | ${new Date(2023, 4, 7)} | ${'left: 7%;'}
-      ${'Monday'}   | ${1}           | ${new Date(2023, 4, 8)} | ${'left: 21%;'}
+      firstDayName  | firstDayOfWeek | timeframeItem           | currentDate              | expectedLeftOffset
+      ${'Saturday'} | ${6}           | ${new Date(2023, 4, 6)} | ${new Date(2023, 4, 6)}  | ${'left: 7%;'}
+      ${'Sunday'}   | ${0}           | ${new Date(2023, 4, 7)} | ${new Date(2023, 4, 7)}  | ${'left: 7%;'}
+      ${'Monday'}   | ${1}           | ${new Date(2023, 4, 8)} | ${new Date(2023, 4, 8)}  | ${'left: 7%;'}
+      ${'Monday'}   | ${1}           | ${new Date(2023, 4, 8)} | ${new Date(2023, 4, 14)} | ${'left: 93%;'}
+      ${'Saturday'} | ${6}           | ${new Date(2023, 4, 6)} | ${new Date(2023, 4, 12)} | ${'left: 93%;'}
     `(
-      'with first day of week set to $firstDayName',
-      ({ firstDayOfWeek, timeframeItem, expectedLeftOffset }) => {
-        useFakeDate(timeframeItem);
-        window.gon.first_day_of_week = firstDayOfWeek;
+      'with first day of week set to $firstDayName and today $currentDate',
+      ({ firstDayOfWeek, timeframeItem, currentDate, expectedLeftOffset }) => {
+        useFakeDate(currentDate);
 
         beforeEach(() => {
+          window.gon.first_day_of_week = firstDayOfWeek;
+
           createComponent({
             presetType: PRESET_TYPES.WEEKS,
             timeframeItem,

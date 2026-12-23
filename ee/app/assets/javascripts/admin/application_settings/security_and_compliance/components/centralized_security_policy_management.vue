@@ -1,7 +1,14 @@
 <script>
 import { debounce } from 'lodash-es';
 import produce from 'immer';
-import { GlAvatarLabeled, GlButton, GlCollapsibleListbox, GlTooltipDirective } from '@gitlab/ui';
+import {
+  GlAvatarLabeled,
+  GlButton,
+  GlCollapsibleListbox,
+  GlCollapsibleListboxFooter,
+  GlCollapsibleListboxFooterButton,
+  GlTooltipDirective,
+} from '@gitlab/ui';
 import { visitUrl } from '~/lib/utils/url_utility';
 import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
 import { TYPENAME_GROUP } from '~/graphql_shared/constants';
@@ -56,6 +63,8 @@ export default {
     GlAvatarLabeled,
     GlButton,
     GlCollapsibleListbox,
+    GlCollapsibleListboxFooter,
+    GlCollapsibleListboxFooterButton,
   },
   directives: {
     GlTooltip: GlTooltipDirective,
@@ -108,7 +117,7 @@ export default {
   created() {
     this.handleSearch = debounce(this.setSearchValue, DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
   },
-  destroyed() {
+  unmounted() {
     this.handleSearch.cancel();
   },
   methods: {
@@ -193,18 +202,14 @@ export default {
       </template>
 
       <template #footer>
-        <div
-          class="gl-flex gl-flex-col gl-border-t-1 gl-border-t-dropdown-divider !gl-p-2 !gl-pt-0 gl-border-t-solid"
-        >
-          <gl-button
-            category="tertiary"
-            class="!gl-mt-2 !gl-justify-start"
+        <gl-collapsible-listbox-footer>
+          <gl-collapsible-listbox-footer-button
             data-testid="create-group-button"
             @click="handleCreateGroup"
           >
             {{ __('New group') }}
-          </gl-button>
-        </div>
+          </gl-collapsible-listbox-footer-button>
+        </gl-collapsible-listbox-footer>
       </template>
     </gl-collapsible-listbox>
     <div>

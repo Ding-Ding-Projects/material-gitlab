@@ -48,12 +48,47 @@ module EE
           user_policy: :admin_group
         )
         validate_settings_param_for_admin(
+          param_key: :duo_scheduled_triggers_enabled,
+          user_policy: :admin_group
+        )
+        validate_settings_param_for_admin(
+          param_key: :lock_duo_scheduled_triggers_enabled,
+          user_policy: :admin_group
+        )
+        validate_settings_param_for_admin(
+          param_key: :duo_code_suggestions_enabled,
+          user_policy: :admin_group
+        )
+        validate_settings_param_for_admin(
+          param_key: :lock_duo_code_suggestions_enabled,
+          user_policy: :admin_group
+        )
+        validate_settings_param_for_admin(
           param_key: :ai_audit_events_storage_enabled,
           user_policy: :update_storage_ai_audit_events
         )
         validate_settings_param_for_admin(
           param_key: :lock_ai_audit_events_storage_enabled,
           user_policy: :update_storage_ai_audit_events
+        )
+        validate_settings_param_for_admin(
+          param_key: :ai_governance_enabled,
+          user_policy: :admin_group
+        )
+        validate_settings_param_for_admin(
+          param_key: :lock_ai_governance_enabled,
+          user_policy: :admin_group
+        )
+        ::Ai::Governance::SubSettings::SETTINGS_WITH_LOCKS.each do |param_key|
+          validate_settings_param_for_admin(param_key: param_key, user_policy: :update_storage_ai_audit_events)
+        end
+        validate_settings_param_for_admin(
+          param_key: :ai_agent_governance_enforcement,
+          user_policy: :admin_group
+        )
+        validate_settings_param_for_admin(
+          param_key: :lock_ai_agent_governance_enforcement,
+          user_policy: :admin_group
         )
         validate_settings_param_for_root_group(
           param_key: :disable_invite_members,
@@ -65,10 +100,22 @@ module EE
         )
         validate_settings_param_for_root_group(
           param_key: :dependency_firewall_enabled,
-          user_policy: :admin_group
+          user_policy: :update_dependency_firewall_setting
         )
         validate_settings_param_for_admin(
           param_key: :auto_duo_code_review_enabled,
+          user_policy: :admin_group
+        )
+        validate_settings_param_for_admin(
+          param_key: :duo_code_review_decisions_enabled,
+          user_policy: :admin_group
+        )
+        validate_settings_param_for_admin(
+          param_key: :duo_code_review_depth_allowed,
+          user_policy: :admin_group
+        )
+        validate_settings_param_for_admin(
+          param_key: :duo_code_review_default_depth,
           user_policy: :admin_group
         )
         validate_settings_param_for_admin(
@@ -78,14 +125,22 @@ module EE
 
         handle_web_based_commit_signing_lock
         validate_policy_store_experiment_enablement
+        filter_duo_code_review_decision_params
 
         super
       end
 
       private
 
+      def filter_duo_code_review_decision_params
+        return if ::Gitlab::Duo::CodeReview.decisions_settings_available?(group)
+
+        settings_params.delete(:duo_code_review_decisions_enabled)
+      end
+
       def validate_policy_store_experiment_enablement
         return unless ::Gitlab::Utils.to_boolean(settings_params[:policy_store_experiment_enabled])
+        return if group.namespace_settings.policy_store_experiment_enabled?
 
         blocking_reason = policy_store_experiment_blocking_reason
         return unless blocking_reason
@@ -99,7 +154,7 @@ module EE
       def policy_store_experiment_blocking_reason
         return s_('GroupSettings|The Policy Store experiment is only available on top-level groups.') unless group.root?
 
-        unless ::Feature.enabled?(:security_policies_v2, group)
+        unless ::Feature.enabled?(:security_policies_v2, group) && ::Govern::PolicyPlatform.available?
           return s_('GroupSettings|The Policy Store experiment feature is not available.')
         end
 
@@ -107,6 +162,7 @@ module EE
           return s_('GroupSettings|The Policy Store experiment is not enabled for this instance.')
         end
 
+        return if ::Feature.enabled?(:policy_store_v1_coexistence, group)
         return unless existing_security_policies?
 
         s_('GroupSettings|The Policy Store experiment cannot be enabled while the group has security ' \
@@ -114,16 +170,17 @@ module EE
       end
 
       def existing_security_policies?
-        config_ids = group.all_security_orchestration_policy_configurations(include_invalid: true).map(&:id)
-        return false if config_ids.blank?
+        configuration_ids = group.all_security_orchestration_policy_configurations(include_invalid: true).map(&:id) +
+          group.all_descendant_security_orchestration_policy_configurations(include_invalid: true).map(&:id)
+        return false if configuration_ids.blank?
 
-        ::Security::Policy.for_policy_configuration_ids(config_ids).undeleted.exists?
+        ::Security::Policy.for_policy_configuration_ids(configuration_ids).undeleted.exists?
       end
 
       def can_update_prevent_forking?
         return true unless settings_params.key?(:prevent_forking_outside_group)
 
-        if can?(current_user, :change_prevent_group_forking, group)
+        if Ability.allowed?(current_user, :change_prevent_group_forking, group)
           true
         else
           settings_params.delete(:prevent_forking_outside_group)
@@ -135,7 +192,7 @@ module EE
       def can_update_service_access_tokens_expiration_enforced?
         return true unless settings_params.key?(:service_access_tokens_expiration_enforced)
 
-        return true if group.root? && can?(current_user, :admin_service_accounts, group)
+        return true if group.root? && Ability.allowed?(current_user, :admin_service_accounts, group)
 
         settings_params.delete(:service_access_tokens_expiration_enforced)
         false

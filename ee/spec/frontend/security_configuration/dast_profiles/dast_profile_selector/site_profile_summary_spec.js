@@ -133,15 +133,19 @@ describe('DastSiteProfileSummary', () => {
       expect(findValidateButton().exists()).toBe(false);
     });
 
-    it('should render modal when clicked', async () => {
-      createFullComponent({
-        propsData: { profile: getProfileByStatus(DAST_SITE_VALIDATION_STATUS.NONE) },
+    describe('when clicked', () => {
+      beforeEach(async () => {
+        createFullComponent({
+          propsData: { profile: getProfileByStatus(DAST_SITE_VALIDATION_STATUS.NONE) },
+        });
+
+        findValidateButton().vm.$emit('click');
+        await nextTick();
       });
 
-      findValidateButton().vm.$emit('click');
-      await nextTick();
-
-      expect(findModal().exists()).toBe(true);
+      it('should render modal', () => {
+        expect(findModal().exists()).toBe(true);
+      });
     });
 
     describe('Polling', () => {

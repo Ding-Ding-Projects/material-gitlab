@@ -20,7 +20,7 @@ module Gitlab
     end
 
     def title
-      _('A quarterly reconciliation is due on %{date}') % { date: formatted_date }
+      format(_('A quarterly reconciliation is due on %{date}'), date: formatted_date)
     end
 
     def body

@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Group badges API
 ---
 
@@ -46,7 +46,7 @@ GET /groups/:id/badges
 | `name`    | string         | no  | Name of the badges to return (case-sensitive). |
 
 ```shell
-curl \
+curl --request GET \
   --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/groups/:id/badges?name=Coverage"
 ```
@@ -81,7 +81,7 @@ GET /groups/:id/badges/:badge_id
 | `badge_id` | integer | yes   | The badge ID |
 
 ```shell
-curl \
+curl --request GET \
   --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/groups/:id/badges/:badge_id"
 ```
@@ -119,7 +119,7 @@ POST /groups/:id/badges
 curl --request POST \
   --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/groups/:id/badges" \
-  --data "link_url=https://gitlab.com/gitlab-org/gitlab-foss/commits/master&image_url=https://shields.io/my/badge1&name=mybadge&position=0"
+  --data "link_url=https://gitlab.com/gitlab-org/gitlab-foss/-/commits/master&image_url=https://shields.io/my/badge1&name=mybadge&position=0"
 ```
 
 Example response:
@@ -128,9 +128,9 @@ Example response:
 {
   "id": 1,
   "name": "mybadge",
-  "link_url": "https://gitlab.com/gitlab-org/gitlab-foss/commits/master",
+  "link_url": "https://gitlab.com/gitlab-org/gitlab-foss/-/commits/master",
   "image_url": "https://shields.io/my/badge1",
-  "rendered_link_url": "https://gitlab.com/gitlab-org/gitlab-foss/commits/master",
+  "rendered_link_url": "https://gitlab.com/gitlab-org/gitlab-foss/-/commits/master",
   "rendered_image_url": "https://shields.io/my/badge1",
   "kind": "group"
 }
@@ -164,9 +164,9 @@ Example response:
 {
   "id": 1,
   "name": "mybadge",
-  "link_url": "https://gitlab.com/gitlab-org/gitlab-foss/commits/master",
+  "link_url": "https://gitlab.com/gitlab-org/gitlab-foss/-/commits/master",
   "image_url": "https://shields.io/my/badge",
-  "rendered_link_url": "https://gitlab.com/gitlab-org/gitlab-foss/commits/master",
+  "rendered_link_url": "https://gitlab.com/gitlab-org/gitlab-foss/-/commits/master",
   "rendered_image_url": "https://shields.io/my/badge",
   "kind": "group"
 }
@@ -206,7 +206,7 @@ GET /groups/:id/badges/render
 | `image_url` | string | yes | URL of the badge image |
 
 ```shell
-curl \
+curl --request GET \
   --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/groups/:id/badges/render?link_url=http%3A%2F%2Fexample.com%2Fci_status.svg%3Fproject%3D%25%7Bproject_path%7D%26ref%3D%25%7Bdefault_branch%7D&image_url=https%3A%2F%2Fshields.io%2Fmy%2Fbadge"
 ```

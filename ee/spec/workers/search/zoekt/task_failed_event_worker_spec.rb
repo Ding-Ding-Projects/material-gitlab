@@ -57,6 +57,65 @@ RSpec.describe Search::Zoekt::TaskFailedEventWorker, :zoekt_settings_enabled, fe
         }.by(-1)
         expect(repo.state).to eq('failed')
       end
+
+      context 'when chaining replica ready events' do
+        let(:index) { repo.zoekt_index }
+
+        before do
+          allow(logger).to receive(:info)
+          index.update!(state: :initializing)
+        end
+
+        it 'publishes IndexMarkedAsReadyEvent when the failed repository was the last uncompleted one' do
+          expect { consume_event(subscriber: described_class, event: event) }
+            .to publish_event(Search::Zoekt::IndexMarkedAsReadyEvent).with({})
+        end
+
+        it 'does not publish when the index has other uncompleted repositories' do
+          create(:zoekt_repository, zoekt_index: index, state: :pending)
+
+          expect { consume_event(subscriber: described_class, event: event) }
+            .not_to publish_event(Search::Zoekt::IndexMarkedAsReadyEvent)
+        end
+
+        it 'does not publish when the index is not initializing' do
+          index.update!(state: :ready)
+
+          expect { consume_event(subscriber: described_class, event: event) }
+            .not_to publish_event(Search::Zoekt::IndexMarkedAsReadyEvent)
+        end
+
+        it 'does not query the index or its repositories when the loaded index is ready' do
+          index.update!(state: :ready)
+
+          recorder = ActiveRecord::QueryRecorder.new { consume_event(subscriber: described_class, event: event) }
+
+          expect(recorder.log).not_to include(a_string_matching(/FROM "zoekt_indices" WHERE .*"state" = .* LIMIT/))
+          expect(recorder.log).not_to include(a_string_matching(/ORDER BY "zoekt_repositories"\."state"/))
+        end
+
+        context 'when zoekt_chain_replica_ready_events is disabled' do
+          before do
+            stub_feature_flags(zoekt_chain_replica_ready_events: false)
+          end
+
+          it 'does not publish' do
+            expect { consume_event(subscriber: described_class, event: event) }
+              .not_to publish_event(Search::Zoekt::IndexMarkedAsReadyEvent)
+          end
+        end
+      end
+    end
+
+    context 'when retries_left is greater than one and the index is initializing' do
+      before do
+        repo.zoekt_index.update!(state: :initializing)
+      end
+
+      it 'does not publish IndexMarkedAsReadyEvent because the repository goes back to pending' do
+        expect { consume_event(subscriber: described_class, event: event) }
+          .not_to publish_event(Search::Zoekt::IndexMarkedAsReadyEvent)
+      end
     end
   end
 end

@@ -14,7 +14,7 @@ RSpec.describe 'Group settings > Permissions', :with_current_organization, featu
     it 'is available' do
       visit edit_group_path(group)
 
-      expect(page).to have_selector('#group_emails_enabled')
+      expect(page).to have_css('#group_emails_enabled')
     end
 
     it 'accepts the changed state' do
@@ -41,7 +41,7 @@ RSpec.describe 'Group settings > Permissions', :with_current_organization, featu
       visit edit_group_path(subgroup)
 
       expect(page).to have_text "Permissions"
-      expect(page).not_to have_selector('#group_prevent_sharing_groups_outside_hierarchy')
+      expect(page).to have_no_css('#group_prevent_sharing_groups_outside_hierarchy')
     end
   end
 

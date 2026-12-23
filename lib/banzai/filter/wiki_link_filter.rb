@@ -50,9 +50,7 @@ module Banzai
 
         rewritten_value = apply_rewrite_rules(html_attr.value)
 
-        if html_attr.value != rewritten_value
-          preserve_original_link(html_attr, node)
-        end
+        preserve_original_link(html_attr, node) if html_attr.value != rewritten_value
 
         html_attr.value = rewritten_value
       rescue URI::Error, Addressable::URI::InvalidURIError
@@ -61,7 +59,7 @@ module Banzai
 
       def preserve_original_link(html_attr, node)
         return if html_attr.blank?
-        return if node.value?('data-canonical-src')
+        return if node.key?('data-canonical-src')
 
         node.set_attribute('data-canonical-src', html_attr.value)
       end

@@ -59,9 +59,8 @@ module Mutations
           params: merge_params
         )
 
-        if error = validate(merge_request, merge_service, merge_params)
-          return { merge_request: merge_request, errors: [error] }
-        end
+        error = validate(merge_request, merge_service, merge_params)
+        return { merge_request: merge_request, errors: [error] } if error
 
         merge_request.update(merge_error: nil, squash: merge_params[:squash])
 

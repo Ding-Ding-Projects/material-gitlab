@@ -29,7 +29,7 @@ module Security
       private
 
       def permitted?
-        current_user.can?(:admin_security_attributes, category.namespace)
+        Ability.allowed?(current_user, :admin_security_attributes, category.namespace)
       end
 
       def success(deleted_category_gid, deleted_attributes_id_to_gid, category_id)
@@ -65,6 +65,7 @@ module Security
           target: category,
           message: "Deleted security category #{category.name}",
           additional_details: {
+            organization_id: category.namespace.organization_id,
             category_name: category.name,
             category_description: category.description,
             attributes_count: category.security_attributes.count

@@ -49,7 +49,7 @@ module Dashboard
         params = {}
         params[:organization] = organization if organization
 
-        return params if user.can?(:read_all_resources)
+        return params if Ability.allowed?(user, :read_all_resources)
 
         params.merge(min_access_level: ProjectMember::DEVELOPER)
       end
@@ -57,7 +57,7 @@ module Dashboard
       def select_available_projects(projects)
         projects
           .select { |project| feature.blank? || project.feature_available?(feature) }
-          .select { |project| ability.blank? || user.can?(ability, project) }
+          .select { |project| ability.blank? || Ability.allowed?(user, ability, project) }
       end
 
       def find_invalid_ids(projects_to_add, project_ids)

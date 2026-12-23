@@ -2,7 +2,7 @@
 
 module Projects
   class LogsController < Projects::ApplicationController
-    feature_category :observability
+    feature_category :incident_management
 
     before_action :authorize_read_observability!
 

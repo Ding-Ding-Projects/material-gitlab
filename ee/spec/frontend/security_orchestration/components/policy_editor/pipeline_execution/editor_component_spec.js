@@ -74,7 +74,6 @@ describe('EditorComponent', () => {
         ...propsData,
       },
       provide: {
-        disableScanPolicyUpdate: false,
         namespacePath: defaultProjectPath,
         policyEditorEmptyStateSvgPath,
         scanPolicyDocumentationPath,
@@ -102,6 +101,10 @@ describe('EditorComponent', () => {
   const findActionSection = () => wrapper.findComponent(ActionSection);
   const findRuleSection = () => wrapper.findComponent(RuleSection);
   const findDisabledAction = () => wrapper.findComponentByTestId('disabled-action');
+  const findEnforceOnChildPipelines = () =>
+    wrapper.findComponentByTestId('enforce-on-child-pipelines');
+  const findEnforceOnChildPipelinesHelp = () =>
+    wrapper.findByTestId('enforce-on-child-pipelines-help');
   const findSkipCiSelector = () => wrapper.findComponent(SkipCiSelector);
 
   describe('when url params are passed', () => {
@@ -169,7 +172,7 @@ describe('EditorComponent', () => {
       expect(findActionSection().exists()).toBe(true);
       expect(findRuleSection().exists()).toBe(true);
       expect(findEmptyState().exists()).toBe(false);
-      expect(findDisabledAction().props()).toEqual({ disabled: false, error });
+      expect(findDisabledAction().props()).toEqual({ disabled: false, error, alertTitle: '' });
     });
 
     it('renders the default policy editor layout with variables', () => {
@@ -199,7 +202,7 @@ describe('EditorComponent', () => {
 
     it('disables the action if there is an action validation error', () => {
       factoryWithExistingPolicy({ policy: mockInvalidPipelineExecutionObject });
-      expect(findDisabledAction().props()).toEqual({ disabled: true, error });
+      expect(findDisabledAction().props()).toEqual({ disabled: true, error, alertTitle: '' });
       expect(findActionSection().exists()).toBe(true);
       expect(findActionSection().props('variablesOverride')).toEqual({
         allowed: false,
@@ -340,7 +343,7 @@ describe('EditorComponent', () => {
 
   describe('empty page', () => {
     it('renders', () => {
-      factory({ provide: { disableScanPolicyUpdate: true } });
+      factory({ propsData: { disableScanPolicyUpdate: true } });
       expect(findPolicyEditorLayout().exists()).toBe(false);
       expect(findActionSection().exists()).toBe(false);
       expect(findRuleSection().exists()).toBe(false);
@@ -350,6 +353,9 @@ describe('EditorComponent', () => {
       expect(emptyState.props('primaryButtonLink')).toMatch(scanPolicyDocumentationPath);
       expect(emptyState.props('primaryButtonLink')).toMatch('pipeline-execution-policy-editor');
       expect(emptyState.props('svgPath')).toBe(policyEditorEmptyStateSvgPath);
+      expect(emptyState.props('description')).toBe(
+        'Pipeline execution policies can only be created by project owners.',
+      );
     });
   });
 
@@ -505,6 +511,62 @@ describe('EditorComponent', () => {
       factory({ propsData: { existingPolicy: { ...mockSchedulePipelineExecutionObject } } });
 
       expect(findSkipCiSelector().exists()).toBe(false);
+    });
+  });
+
+  describe('enforce on child pipelines', () => {
+    describe('when the policy does not set it', () => {
+      beforeEach(() => {
+        factory();
+      });
+
+      it('renders the toggle off', () => {
+        expect(findEnforceOnChildPipelines().props('value')).toBe(false);
+      });
+
+      it('renders the label left of the toggle and the help text above it', () => {
+        expect(findEnforceOnChildPipelines().props('labelPosition')).toBe('left');
+        expect(findEnforceOnChildPipelinesHelp().text()).toBe(
+          'Also run policy jobs in child pipelines created with trigger:include.',
+        );
+      });
+
+      describe('when the toggle is changed', () => {
+        it('updates the policy and yaml', async () => {
+          await findEnforceOnChildPipelines().vm.$emit('change', true);
+
+          expect(findPolicyEditorLayout().props('policy').enforce_on_child_pipelines).toBe(true);
+          expect(findPolicyEditorLayout().props('yamlEditorValue')).toContain(
+            'enforce_on_child_pipelines: true',
+          );
+
+          await findEnforceOnChildPipelines().vm.$emit('change', false);
+
+          expect(findPolicyEditorLayout().props('yamlEditorValue')).toContain(
+            'enforce_on_child_pipelines: false',
+          );
+        });
+      });
+    });
+
+    describe('when the policy enables it', () => {
+      beforeEach(() => {
+        factoryWithExistingPolicy({ policy: { enforce_on_child_pipelines: true } });
+      });
+
+      it('renders the toggle on', () => {
+        expect(findEnforceOnChildPipelines().props('value')).toBe(true);
+      });
+    });
+
+    describe('when the policy is a scheduled pipeline policy', () => {
+      beforeEach(() => {
+        factory({ propsData: { existingPolicy: { ...mockSchedulePipelineExecutionObject } } });
+      });
+
+      it('does not render the toggle', () => {
+        expect(findEnforceOnChildPipelines().exists()).toBe(false);
+      });
     });
   });
 

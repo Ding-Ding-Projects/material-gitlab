@@ -65,6 +65,7 @@ module Gitlab
           description: absolute_image_urls(merge_request.description),
           detailed_merge_status: detailed_merge_status,
           draft: merge_request.draft?,
+          file_count: merge_request.merge_request_diff.files_count,
           first_contribution: merge_request.first_contribution?,
           human_time_change: merge_request.human_time_change,
           human_time_estimate: merge_request.human_time_estimate,

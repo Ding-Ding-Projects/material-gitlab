@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Search::Zoekt::Replica, feature_category: :global_search do
+  using RSpec::Parameterized::TableSyntax
+
   let_it_be(:namespace) { create(:group) }
   let_it_be_with_reload(:zoekt_enabled_namespace) { create(:zoekt_enabled_namespace, namespace: namespace) }
   let_it_be_with_reload(:zoekt_replica) { create(:zoekt_replica, zoekt_enabled_namespace: zoekt_enabled_namespace) }
@@ -199,6 +201,36 @@ RSpec.describe Search::Zoekt::Replica, feature_category: :global_search do
     end
   end
 
+  describe '.pluck_time_to_ready_attributes' do
+    let_it_be(:enrolled_at) { 2.hours.ago }
+    let_it_be_with_reload(:other_enabled_namespace) { create(:zoekt_enabled_namespace) }
+    let_it_be_with_reload(:changed_replica) { create(:zoekt_replica, zoekt_enabled_namespace: other_enabled_namespace) }
+
+    before do
+      zoekt_enabled_namespace.update_column(:created_at, enrolled_at)
+      other_enabled_namespace.update_column(:created_at, enrolled_at)
+      created_at = 1.hour.ago
+      zoekt_replica.update_columns(created_at: created_at, updated_at: created_at)
+      changed_replica.update_columns(created_at: 1.hour.ago, updated_at: 1.minute.ago)
+      create_list(:zoekt_index, 2, :ready, replica: zoekt_replica, zoekt_enabled_namespace: zoekt_enabled_namespace)
+      create(:zoekt_index, :ready, replica: changed_replica, zoekt_enabled_namespace: other_enabled_namespace)
+    end
+
+    it 'returns one row per replica with its enrollment time and whether it is ready for the first time' do
+      expect(described_class.with_all_ready_indices.pluck_time_to_ready_attributes).to contain_exactly(
+        [zoekt_replica.id, be_like_time(enrolled_at), true],
+        [changed_replica.id, be_like_time(enrolled_at), false]
+      )
+    end
+
+    it 'does not record a replica created more than 3 days after enablement' do
+      zoekt_enabled_namespace.update_column(:created_at, 4.days.ago)
+
+      expect(described_class.with_all_ready_indices.pluck_time_to_ready_attributes)
+        .to include([zoekt_replica.id, anything, false])
+    end
+  end
+
   describe 'scopes' do
     let_it_be_with_reload(:replica_1_idx_1) do
       create(:zoekt_index, replica: zoekt_replica, zoekt_enabled_namespace: zoekt_replica.zoekt_enabled_namespace)
@@ -236,6 +268,34 @@ RSpec.describe Search::Zoekt::Replica, feature_category: :global_search do
       end
     end
 
+    describe '.retiring and .not_retiring' do
+      let_it_be(:retiring_replica) do
+        create(:zoekt_replica, zoekt_enabled_namespace: zoekt_enabled_namespace, retiring_at: Time.current)
+      end
+
+      it 'splits replicas by whether they are retiring', :aggregate_failures do
+        expect(described_class.retiring).to contain_exactly(retiring_replica)
+        expect(described_class.not_retiring).to include(zoekt_replica)
+        expect(described_class.not_retiring).not_to include(retiring_replica)
+      end
+    end
+
+    describe '.ordered_by_retiring_at' do
+      it 'returns the oldest moves first' do
+        newer = create(:zoekt_replica, zoekt_enabled_namespace: zoekt_enabled_namespace, retiring_at: 1.hour.ago)
+        older = create(:zoekt_replica, zoekt_enabled_namespace: zoekt_enabled_namespace, retiring_at: 2.hours.ago)
+
+        expect(described_class.retiring.ordered_by_retiring_at).to eq([older, newer])
+      end
+    end
+
+    describe '.with_index_on_node' do
+      it 'returns replicas with an index on the node' do
+        expect(described_class.with_index_on_node(replica_1_idx_1.node)).to contain_exactly(zoekt_replica)
+        expect(described_class.with_index_on_node(create(:zoekt_node))).to be_empty
+      end
+    end
+
     describe '.without_indices' do
       subject(:scope) { described_class.without_indices }
 
@@ -250,6 +310,72 @@ RSpec.describe Search::Zoekt::Replica, feature_category: :global_search do
       it 'does not return replicas with indices' do
         expect(scope).not_to include(zoekt_replica)
       end
+    end
+  end
+
+  describe '#indexed_only_on?' do
+    let_it_be(:node) { create(:zoekt_node) }
+    let_it_be(:other_node) { create(:zoekt_node) }
+
+    before do
+      create(:zoekt_index, node: node, replica: zoekt_replica, zoekt_enabled_namespace: zoekt_enabled_namespace)
+    end
+
+    it 'is true only when every index is on one of the nodes', :aggregate_failures do
+      expect(zoekt_replica.indexed_only_on?([node.id])).to be(true)
+      expect(zoekt_replica.indexed_only_on?([other_node.id])).to be(false)
+    end
+  end
+
+  describe '#ready_projects_not_ready_in?' do
+    let_it_be(:project) { create(:project) }
+    let_it_be(:other_replica) { create(:zoekt_replica, zoekt_enabled_namespace: zoekt_enabled_namespace) }
+    let_it_be(:index) do
+      create(:zoekt_index, replica: zoekt_replica, zoekt_enabled_namespace: zoekt_enabled_namespace)
+    end
+
+    let_it_be(:other_index) do
+      create(:zoekt_index, replica: other_replica, zoekt_enabled_namespace: zoekt_enabled_namespace)
+    end
+
+    let_it_be_with_reload(:repository) { create(:zoekt_repository, project: project, zoekt_index: index) }
+    let_it_be_with_reload(:other_repository) { create(:zoekt_repository, project: project, zoekt_index: other_index) }
+
+    subject(:not_ready_in) { zoekt_replica.ready_projects_not_ready_in?(described_class.id_in(other_replica.id)) }
+
+    where(:state, :other_state, :expected) do
+      :ready   | :failed       | true
+      :ready   | :pending      | true
+      :ready   | :initializing | true
+      :ready   | :ready        | false
+      :ready   | :orphaned     | false
+      :failed  | :failed       | false
+      :pending | :pending      | false
+    end
+
+    with_them do
+      before do
+        repository.update!(state: state)
+        other_repository.update!(state: other_state)
+      end
+
+      it { is_expected.to be(expected) }
+    end
+  end
+
+  describe '#on_node_over_high_watermark?' do
+    let_it_be_with_reload(:node) { create(:zoekt_node, total_bytes: 100, used_bytes: 50) }
+
+    before do
+      create(:zoekt_index, node: node, replica: zoekt_replica, zoekt_enabled_namespace: zoekt_enabled_namespace)
+    end
+
+    it 'is true only while one of its nodes is over the high watermark' do
+      expect(zoekt_replica).not_to be_on_node_over_high_watermark
+
+      node.update!(used_bytes: 80)
+
+      expect(zoekt_replica).to be_on_node_over_high_watermark
     end
   end
 

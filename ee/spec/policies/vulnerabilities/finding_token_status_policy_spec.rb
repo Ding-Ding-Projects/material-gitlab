@@ -15,15 +15,17 @@ RSpec.describe Vulnerabilities::FindingTokenStatusPolicy, feature_category: :sec
     stub_licensed_features(security_dashboard: true)
   end
 
+  it { is_expected.to delegate_to(VulnerabilityPolicy) }
+
   context "when the current user has developer access to the vulnerability's project" do
     before_all do
       project.add_developer(user)
     end
 
-    it { is_expected.to be_allowed(:read_finding_token_status) }
+    it { expect_allowed(:read_finding_token_status) }
   end
 
   context "when the current user does not have developer access to the vulnerability's project" do
-    it { is_expected.to be_disallowed(:read_finding_token_status) }
+    it { expect_disallowed(:read_finding_token_status) }
   end
 end

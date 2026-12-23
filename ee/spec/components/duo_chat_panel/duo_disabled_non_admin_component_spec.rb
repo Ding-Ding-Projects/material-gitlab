@@ -32,16 +32,22 @@ RSpec.describe DuoChatPanel::DuoDisabledNonAdminComponent, :aggregate_failures, 
   end
 
   it 'renders the #duo-chat-panel element' do
-    is_expected.to have_selector('#duo-chat-panel')
+    is_expected.to have_css('#duo-chat-panel')
   end
 
   it 'has the duo-chat-panel class' do
-    is_expected.to have_selector('.duo-chat-panel')
+    is_expected.to have_css('.duo-chat-panel')
   end
 
   it 'renders with correct data attributes' do
     expect_duo_chat_panel_attributes(expected_data_attributes)
-    is_expected.not_to have_css('#duo-chat-panel[data-project-id]')
+    is_expected.to have_no_css('#duo-chat-panel[data-project-id]')
+  end
+
+  describe 'auto_expand field' do
+    it 'is "false" even though the user has not dismissed the auto-expand callout' do
+      is_expected.to have_css('#duo-chat-panel[data-auto-expand="false"]')
+    end
   end
 
   context 'when container is a Project' do
@@ -67,19 +73,21 @@ RSpec.describe DuoChatPanel::DuoDisabledNonAdminComponent, :aggregate_failures, 
     end
 
     it 'renders the #duo-chat-panel element' do
-      is_expected.to have_selector('#duo-chat-panel')
+      is_expected.to have_css('#duo-chat-panel')
     end
 
     it 'renders with correct data attributes' do
       expect_duo_chat_panel_attributes(expected_data_attributes)
-      is_expected.not_to have_css('#duo-chat-panel[data-namespace-id]')
+      is_expected.to have_no_css('#duo-chat-panel[data-namespace-id]')
     end
   end
 
   def expect_duo_chat_panel_attributes(data_attributes)
     data_attributes.each do |attribute, value|
       is_expected
-        .to have_selector("#duo-chat-panel[data-#{attribute.to_s.dasherize}='#{value}']")
+        .to have_css("#duo-chat-panel[data-#{attribute.to_s.dasherize}='#{value}']")
     end
   end
+
+  it_behaves_like 'a Duo Chat panel blocked state rendered from the MFE'
 end

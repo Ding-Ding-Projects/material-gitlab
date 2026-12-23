@@ -12,7 +12,10 @@ RSpec.describe ::Groups::Security::ComplianceDashboard::ExportsController, featu
 
   describe 'GET #compliance_status_report' do
     before do
-      stub_licensed_features(group_level_compliance_dashboard: true)
+      stub_licensed_features(
+        group_level_compliance_dashboard: true,
+        group_level_compliance_adherence_report: true
+      )
       sign_in user
     end
 
@@ -47,21 +50,44 @@ RSpec.describe ::Groups::Security::ComplianceDashboard::ExportsController, featu
     end
 
     context 'when feature is not licensed' do
-      before do
-        stub_licensed_features(group_level_compliance_dashboard: false)
+      context 'when the compliance dashboard is not licensed' do
+        before do
+          stub_licensed_features(group_level_compliance_dashboard: false)
+        end
+
+        it 'returns 404' do
+          request_export
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
       end
 
-      it 'returns 404' do
-        request_export
+      context 'when the compliance adherence report is not licensed' do
+        before do
+          stub_licensed_features(
+            group_level_compliance_dashboard: true,
+            group_level_compliance_adherence_report: false
+          )
+        end
 
-        expect(response).to have_gitlab_http_status(:not_found)
+        it 'returns 404 without enqueueing an export' do
+          expect(::ComplianceManagement::ComplianceFramework::ProjectRequirementStatuses::ExportService)
+            .not_to receive(:new)
+
+          request_export
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
       end
     end
   end
 
   describe 'GET #violations_report' do
     before do
-      stub_licensed_features(group_level_compliance_dashboard: true)
+      stub_licensed_features(
+        group_level_compliance_dashboard: true,
+        group_level_compliance_violations_report: true
+      )
       sign_in user
     end
 
@@ -95,14 +121,33 @@ RSpec.describe ::Groups::Security::ComplianceDashboard::ExportsController, featu
     end
 
     context 'when feature is not licensed' do
-      before do
-        stub_licensed_features(group_level_compliance_dashboard: false)
+      context 'when the compliance dashboard is not licensed' do
+        before do
+          stub_licensed_features(group_level_compliance_dashboard: false)
+        end
+
+        it 'returns 404' do
+          request_export
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
       end
 
-      it 'returns 404' do
-        request_export
+      context 'when the compliance violations report is not licensed' do
+        before do
+          stub_licensed_features(
+            group_level_compliance_dashboard: true,
+            group_level_compliance_violations_report: false
+          )
+        end
 
-        expect(response).to have_gitlab_http_status(:not_found)
+        it 'returns 404 without enqueueing an export' do
+          expect(::ComplianceManagement::Groups::ComplianceViolations::ExportService).not_to receive(:new)
+
+          request_export
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
       end
     end
   end

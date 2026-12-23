@@ -13,10 +13,10 @@ class MergeRequestCleanupRefsWorker
   feature_category :code_review_workflow
   idempotent!
 
-  # Hard-coded to 4 for now. Will be configurable later on via application settings.
-  # This means, there can only be 4 jobs running at the same time at maximum.
+  # At most this many jobs run concurrently. The ops flag raises the cap, for
+  # example while draining a backlog of cleanup schedules.
   MAX_RUNNING_JOBS = 4
-  FAILURE_THRESHOLD = 3
+  INCREASED_MAX_RUNNING_JOBS = 6
 
   def perform_work
     unless merge_request
@@ -31,8 +31,13 @@ class MergeRequestCleanupRefsWorker
     if result[:status] == :success
       merge_request_cleanup_schedule.complete!
     else
-      if merge_request_cleanup_schedule.failed_count < FAILURE_THRESHOLD
+      failed_count = merge_request_cleanup_schedule.failed_count
+
+      # Retry immediately first to recover from transient errors, then back off for longer outages.
+      if failed_count < MergeRequest::CleanupSchedule::FAILURE_THRESHOLD
         merge_request_cleanup_schedule.retry!
+      elsif failed_count < MergeRequest::CleanupSchedule::MAX_FAILURE_THRESHOLD
+        merge_request_cleanup_schedule.retry_later!
       else
         merge_request_cleanup_schedule.mark_as_failed!
       end
@@ -51,7 +56,11 @@ class MergeRequestCleanupRefsWorker
   end
 
   def max_running_jobs
-    MAX_RUNNING_JOBS
+    if Feature.enabled?(:increased_merge_request_cleanup_refs_capacity, :instance, type: :ops)
+      INCREASED_MAX_RUNNING_JOBS
+    else
+      MAX_RUNNING_JOBS
+    end
   end
 
   private

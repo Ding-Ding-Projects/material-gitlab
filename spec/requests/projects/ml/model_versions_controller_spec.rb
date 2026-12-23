@@ -42,6 +42,8 @@ RSpec.describe Projects::Ml::ModelVersionsController, feature_category: :mlops d
       is_expected.to render_template('projects/ml/model_versions/show')
     end
 
+    it { is_expected.to have_request_urgency(:low) }
+
     it 'fetches the correct model_version' do
       show_request
 
@@ -57,6 +59,15 @@ RSpec.describe Projects::Ml::ModelVersionsController, feature_category: :mlops d
 
     context 'when version and model id are correct but project is not' do
       let(:request_project) { another_project }
+
+      it { is_expected.to have_gitlab_http_status(:not_found) }
+    end
+
+    context 'when the model is marked for deletion' do
+      let(:marked_model) { create(:ml_models, project: project, deleted_on: Time.current) }
+      let(:marked_version) { create(:ml_model_versions, model: marked_model) }
+      let(:model_id) { marked_version.model_id }
+      let(:version_id) { marked_version.id }
 
       it { is_expected.to have_gitlab_http_status(:not_found) }
     end
@@ -85,6 +96,8 @@ RSpec.describe Projects::Ml::ModelVersionsController, feature_category: :mlops d
     it 'renders the template' do
       is_expected.to render_template('projects/ml/model_versions/edit')
     end
+
+    it { is_expected.to have_request_urgency(:default) }
 
     it 'fetches the correct model_version' do
       edit_request
@@ -135,6 +148,8 @@ RSpec.describe Projects::Ml::ModelVersionsController, feature_category: :mlops d
       is_expected.to render_template('projects/ml/model_versions/new')
     end
 
+    it { is_expected.to have_request_urgency(:default) }
+
     it 'fetches the correct model' do
       show_request
 
@@ -143,6 +158,12 @@ RSpec.describe Projects::Ml::ModelVersionsController, feature_category: :mlops d
 
     context 'when model id does not exist' do
       let(:model_id) { non_existing_record_id }
+
+      it { is_expected.to have_gitlab_http_status(:not_found) }
+    end
+
+    context 'when the model is marked for deletion' do
+      let(:model_id) { create(:ml_models, project: project, deleted_on: Time.current).id }
 
       it { is_expected.to have_gitlab_http_status(:not_found) }
     end

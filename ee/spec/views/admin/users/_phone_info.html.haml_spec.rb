@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe 'admin/users/_phone_info.html.haml', :saas, feature_category: :system_access do
   include ApplicationHelper
 
-  let_it_be_with_reload(:user) { create(:user) }
+  let(:user) { build_stubbed(:user) }
 
   def render
     super(
@@ -27,7 +27,7 @@ RSpec.describe 'admin/users/_phone_info.html.haml', :saas, feature_category: :sy
 
   context 'when user is validated' do
     before do
-      create(
+      build_stubbed(
         :phone_number_validation,
         user: user,
         validated_at: Date.parse('2023-09-20'),

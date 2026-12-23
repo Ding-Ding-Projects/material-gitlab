@@ -27,24 +27,20 @@ class NoteEntity < API::Entities::Note
     note_presenter(note).note_html
   end
 
-  expose :body_first_line_html do |note|
-    note_presenter(note).note_first_line_html
-  end
-
   expose :last_edited_at, if: ->(note, _) { note.edited? }
   expose :last_edited_by, using: NoteUserEntity, if: ->(note, _) { note.edited? }
 
   expose :current_user do
     expose :can_edit do |note|
-      can?(current_user, :admin_note, note)
+      Ability.allowed?(current_user, :update_note, note)
     end
 
     expose :can_award_emoji do |note|
-      can?(current_user, :award_emoji, note)
+      Ability.allowed?(current_user, :award_emoji, note)
     end
 
     expose :can_resolve do |note|
-      note.resolvable? && can?(current_user, :resolve_note, note)
+      note.resolvable? && Ability.allowed?(current_user, :resolve_note, note)
     end
 
     expose :can_resolve_discussion do |note|
@@ -79,7 +75,7 @@ class NoteEntity < API::Entities::Note
   expose :emoji_awardable?, as: :emoji_awardable
   expose :award_emoji, if: ->(note, _) { note.emoji_awardable? }, using: AwardEmojiEntity
 
-  expose :report_abuse_path do |note| # @deprecated To be removed in API version 5
+  expose :report_abuse_path do |_note| # @deprecated To be removed in API version 5
     add_category_abuse_reports_path
   end
 
@@ -87,7 +83,7 @@ class NoteEntity < API::Entities::Note
     noteable_note_url(note)
   end
 
-  expose :resolve_path, if: ->(note, _) { note.part_of_discussion? && note.resolvable? } do |note|
+  expose :resolve_path, if: ->(note, _) { note.part_of_discussion? && note.resolvable? } do |_note|
     next unless discussion.project
 
     resolve_project_discussion_path(discussion.project, discussion.noteable_collection_name, discussion.noteable, discussion.id)

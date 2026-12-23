@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Build::Artifacts::Metadata::Entry do
+RSpec.describe Gitlab::Ci::Build::Artifacts::Metadata::Entry, feature_category: :job_artifacts do
   let(:entries) do
     { 'path/' => {},
       'path/dir_1/' => {},
@@ -24,6 +24,21 @@ RSpec.describe Gitlab::Ci::Build::Artifacts::Metadata::Entry do
 
   def entry(path)
     described_class.new(path, entries)
+  end
+
+  describe '#descendants' do
+    it 'returns entries at every depth under the directory' do
+      expect(entry('path/dir_1/').descendants).to contain_exactly(
+        entry('path/dir_1/file_1'),
+        entry('path/dir_1/file_b'),
+        entry('path/dir_1/subdir/'),
+        entry('path/dir_1/subdir/subfile')
+      )
+    end
+
+    it 'returns no entries for a file even if other paths share its prefix' do
+      expect(entry('path/second_dir').descendants).to be_empty
+    end
   end
 
   describe '/file/with/absolute_path', path: '/file/with/absolute_path' do
@@ -68,7 +83,7 @@ RSpec.describe Gitlab::Ci::Build::Artifacts::Metadata::Entry do
 
       it { is_expected.to all(be_an_instance_of(described_class)) }
 
-      it do
+      it 'returns the files and subdirectory directly inside dir_1' do
         is_expected.to contain_exactly(
           entry('path/dir_1/file_1'),
           entry('path/dir_1/file_b'),
@@ -83,7 +98,7 @@ RSpec.describe Gitlab::Ci::Build::Artifacts::Metadata::Entry do
       it { is_expected.to all(be_file) }
       it { is_expected.to all(be_an_instance_of(described_class)) }
 
-      it do
+      it 'returns only the files directly inside dir_1' do
         is_expected.to contain_exactly(
           entry('path/dir_1/file_1'),
           entry('path/dir_1/file_b')
@@ -106,7 +121,7 @@ RSpec.describe Gitlab::Ci::Build::Artifacts::Metadata::Entry do
         it { is_expected.to all(be_directory) }
         it { is_expected.to all(be_an_instance_of(described_class)) }
 
-        it do
+        it 'returns the subdirectory and the parent directory' do
           is_expected.to contain_exactly(
             entry('path/dir_1/subdir/'),
             entry('path/')
@@ -146,9 +161,9 @@ RSpec.describe Gitlab::Ci::Build::Artifacts::Metadata::Entry do
     it { is_expected.not_to have_parent }
 
     describe '#children' do
-      subject { |example| path(example).children }
+      subject(:children) { |example| path(example).children }
 
-      it { expect(subject.count).to eq 3 }
+      it { expect(children.count).to eq 3 }
     end
   end
 
@@ -162,12 +177,12 @@ RSpec.describe Gitlab::Ci::Build::Artifacts::Metadata::Entry do
     describe '#blob' do
       let(:file_entry) { |example| path(example) }
 
-      subject { file_entry.blob }
+      subject(:blob) { file_entry.blob }
 
       it 'returns a blob representing the entry data' do
-        expect(subject).to be_a(Blob)
-        expect(subject.path).to eq(file_entry.path)
-        expect(subject.size).to eq(file_entry.metadata[:size])
+        expect(blob).to be_a(Blob)
+        expect(blob.path).to eq(file_entry.path)
+        expect(blob.size).to eq(file_entry.metadata[:size])
       end
     end
   end

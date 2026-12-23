@@ -12,6 +12,7 @@ RSpec.describe AuditEvents::AiAuditEvent, feature_category: :duo_agent_platform 
     {
       cloud_event_id: cloud_event_id,
       event_name: 'ai_llm_input_sent',
+      created_at: Time.current,
       author_id: user.id,
       project_id: project.id,
       workflow_id: 42,
@@ -37,7 +38,37 @@ RSpec.describe AuditEvents::AiAuditEvent, feature_category: :duo_agent_platform 
     it { is_expected.to validate_presence_of(:cloud_event_id) }
     it { is_expected.to validate_presence_of(:event_name) }
     it { is_expected.to validate_presence_of(:author_id) }
-    it { is_expected.to validate_presence_of(:workflow_id) }
+
+    describe 'workflow or governance session presence' do
+      subject(:event) { described_class.new(valid_attrs.merge(keys)) }
+
+      context 'with only workflow_id' do
+        let(:keys) { { workflow_id: 42, ai_governance_session_id: nil } }
+
+        it { is_expected.to be_valid }
+      end
+
+      context 'with only ai_governance_session_id' do
+        let(:keys) { { workflow_id: nil, ai_governance_session_id: 7 } }
+
+        it { is_expected.to be_valid }
+      end
+
+      context 'with both' do
+        let(:keys) { { workflow_id: 42, ai_governance_session_id: 7 } }
+
+        it { is_expected.to be_valid }
+      end
+
+      context 'with neither' do
+        let(:keys) { { workflow_id: nil, ai_governance_session_id: nil } }
+
+        it 'is invalid', :aggregate_failures do
+          expect(event).not_to be_valid
+          expect(event.errors[:base].join).to include('workflow_id', 'ai_governance_session_id')
+        end
+      end
+    end
   end
 
   describe 'scopes' do
@@ -100,6 +131,94 @@ RSpec.describe AuditEvents::AiAuditEvent, feature_category: :duo_agent_platform 
     end
   end
 
+  describe '.bulk_store_to_clickhouse' do
+    let(:created_at) { Time.utc(2026, 1, 1, 12, 30, 45, 123456) }
+    let(:first_event) { described_class.new(valid_attrs.merge(created_at: created_at, ai_governance_session_id: 7)) }
+    let(:second_event) do
+      described_class.new(valid_attrs.merge(cloud_event_id: SecureRandom.uuid, event_name: 'ai_tool_invoked'))
+    end
+
+    # Stubbed, so the rspec jobs that skip :click_house examples cover this method too.
+    it 'sends the storable events as one async insert', :aggregate_failures do
+      invalid_event = described_class.new(valid_attrs.merge(cloud_event_id: SecureRandom.uuid, event_name: nil))
+
+      expect(ClickHouse::Client).to receive(:insert_csv).with(
+        a_string_including('INSERT INTO ai_audit_events', 'SETTINGS async_insert=1, wait_for_async_insert=1'),
+        an_instance_of(File),
+        :main
+      )
+
+      expect(described_class.bulk_store_to_clickhouse([invalid_event, first_event])).to eq(1)
+    end
+
+    it 'sends no query when no event is storable', :aggregate_failures do
+      invalid_event = described_class.new(valid_attrs.merge(event_name: nil))
+
+      expect(ClickHouse::Client).not_to receive(:insert_csv)
+
+      expect(described_class.bulk_store_to_clickhouse([])).to eq(0)
+      expect(described_class.bulk_store_to_clickhouse([invalid_event])).to eq(0)
+    end
+
+    context 'with ClickHouse', :click_house do
+      def select_rows(ids)
+        ClickHouse::Client.select(
+          format(
+            "SELECT * FROM ai_audit_events FINAL WHERE id IN (%{ids}) ORDER BY event_name",
+            ids: ids.map { |id| ClickHouse::Client::Quoting.quote(id) }.join(', ')
+          ),
+          :main
+        )
+      end
+
+      it 'writes every to_clickhouse_csv_row column', :aggregate_failures do
+        expect(described_class.bulk_store_to_clickhouse([first_event])).to eq(1)
+
+        row = select_rows([cloud_event_id]).sole
+
+        expect(row).to include(
+          'id' => cloud_event_id,
+          'event_name' => 'ai_llm_input_sent',
+          'author_id' => user.id,
+          'project_id' => project.id,
+          'group_id' => nil,
+          'ip_address' => '127.0.0.1',
+          'workflow_id' => 42,
+          'ai_governance_session_id' => 7,
+          'traversal_path' => first_event.to_clickhouse_csv_row[:traversal_path]
+        )
+        expect(row['traversal_path']).to eq(project.project_namespace.traversal_path(with_organization: true))
+        expect(row['created_at']).to eq(created_at)
+        expect(Gitlab::Json.safe_parse(row['details'])).to eq('model' => 'claude-3')
+      end
+
+      it 'writes a multi-event batch' do
+        expect(described_class.bulk_store_to_clickhouse([first_event, second_event])).to eq(2)
+
+        expect(select_rows([first_event.cloud_event_id, second_event.cloud_event_id]).pluck('event_name'))
+          .to eq(%w[ai_llm_input_sent ai_tool_invoked])
+      end
+
+      it 'skips invalid events and events without created_at while inserting the rest', :aggregate_failures do
+        invalid_event = described_class.new(valid_attrs.merge(cloud_event_id: SecureRandom.uuid, event_name: nil))
+        timeless_event = described_class.new(valid_attrs.merge(cloud_event_id: SecureRandom.uuid, created_at: nil))
+
+        expect(described_class.bulk_store_to_clickhouse([invalid_event, timeless_event, first_event])).to eq(1)
+
+        expect(select_rows([invalid_event, timeless_event, first_event].map(&:cloud_event_id)).pluck('id'))
+          .to eq([cloud_event_id])
+      end
+
+      it 'leaves one row per id when the same events are inserted twice' do
+        2.times do
+          described_class.bulk_store_to_clickhouse([first_event, second_event])
+        end
+
+        expect(select_rows([first_event.cloud_event_id, second_event.cloud_event_id]).size).to eq(2)
+      end
+    end
+  end
+
   describe '#store_to_clickhouse' do
     it 'adds a row to the ClickHouse write buffer' do
       expect(ClickHouse::WriteBuffer).to receive(:add).with('ai_audit_events', anything)
@@ -119,8 +238,19 @@ RSpec.describe AuditEvents::AiAuditEvent, feature_category: :duo_agent_platform 
     it 'returns a hash with all expected keys' do
       expect(row.keys).to contain_exactly(
         :id, :event_name, :created_at, :author_id, :project_id,
-        :group_id, :ip_address, :workflow_id, :details
+        :group_id, :ip_address, :workflow_id, :ai_governance_session_id, :details, :traversal_path
       )
+    end
+
+    context 'when the event belongs to a session only' do
+      before do
+        event.workflow_id = nil
+        event.ai_governance_session_id = 7
+      end
+
+      it 'carries the session id and a nil workflow_id' do
+        expect(row).to include(workflow_id: nil, ai_governance_session_id: 7)
+      end
     end
 
     it 'uses cloud_event_id as the ClickHouse id' do
@@ -145,9 +275,61 @@ RSpec.describe AuditEvents::AiAuditEvent, feature_category: :duo_agent_platform 
       expect(row[:ip_address]).to eq('')
     end
 
-    it 'rounds created_at to 3 decimal places' do
+    it 'emits created_at as a full microsecond UTC string' do
       event.created_at = Time.zone.at(1_000_000.123456)
-      expect(row[:created_at]).to eq(1_000_000.123)
+      expect(row[:created_at]).to eq('1970-01-12 13:46:40.123456')
+    end
+
+    it 'normalizes created_at to UTC before formatting' do
+      event.created_at = Time.find_zone('Asia/Karachi').local(2026, 9, 15, 15, 12, 2, 654321)
+      expect(row[:created_at]).to eq('2026-09-15 10:12:02.654321')
+    end
+
+    describe 'traversal_path' do
+      it 'uses the traversal path of the project project_namespace' do
+        expect(row[:traversal_path]).to eq(project.project_namespace.traversal_path(with_organization: true))
+      end
+
+      it 'produces a stable value across repeated calls' do
+        first_call_value = event.to_clickhouse_csv_row[:traversal_path]
+
+        expect(event.to_clickhouse_csv_row[:traversal_path]).to eq(first_call_value)
+      end
+
+      context 'when only namespace_id is set (group-scoped event)' do
+        let_it_be(:ns_group) { create(:group) }
+        let(:event) do
+          described_class.new(valid_attrs.merge(project_id: nil, namespace_id: ns_group.id))
+        end
+
+        it 'uses the traversal path of the group' do
+          expect(row[:traversal_path]).to eq(ns_group.traversal_path(with_organization: true))
+        end
+      end
+
+      context 'when both project_id and namespace_id are blank' do
+        let(:event) { described_class.new(valid_attrs.merge(project_id: nil, namespace_id: nil)) }
+
+        it 'falls back to the ClickHouse DEFAULT sentinel' do
+          expect(row[:traversal_path]).to eq('0/')
+        end
+      end
+
+      context 'when project_id points to a missing project' do
+        let(:event) { described_class.new(valid_attrs.merge(project_id: non_existing_record_id)) }
+
+        it 'falls back to the ClickHouse DEFAULT sentinel' do
+          expect(row[:traversal_path]).to eq('0/')
+        end
+      end
+
+      context 'when namespace_id points to a missing group' do
+        let(:event) { described_class.new(valid_attrs.merge(project_id: nil, namespace_id: non_existing_record_id)) }
+
+        it 'falls back to the ClickHouse DEFAULT sentinel' do
+          expect(row[:traversal_path]).to eq('0/')
+        end
+      end
     end
   end
 
@@ -177,6 +359,76 @@ RSpec.describe AuditEvents::AiAuditEvent, feature_category: :duo_agent_platform 
         "Names in ALLOWED_EVENT_NAMES without a YAML definition under " \
           "(ee/)config/audit_events/types/: #{missing.inspect}. " \
           "Either add the YAML or remove from the constant."
+    end
+
+    it 'still allows the existing Duo event names' do
+      expect(described_class::ALLOWED_EVENT_NAMES).to include(
+        'ai_agent_session_started',
+        'ai_agent_session_ended',
+        'ai_llm_input_sent',
+        'ai_llm_response_received',
+        'ai_llm_request_failed',
+        'ai_tool_invoked',
+        'ai_tool_response_received',
+        'ai_tool_execution_failed',
+        'ai_tool_execution_retried',
+        'ai_web_search_invoked',
+        'ai_web_fetch_invoked',
+        'ai_user_input_received',
+        'ai_user_output_displayed'
+      )
+    end
+
+    it 'allows the Claude Code event names' do
+      expect(described_class::ALLOWED_EVENT_NAMES).to include(
+        'ai_claude_agent_session_started',
+        'ai_claude_user_input_received',
+        'ai_claude_response_received',
+        'ai_claude_tool_invoked',
+        'ai_claude_tool_response_received',
+        'ai_claude_tool_execution_failed',
+        'ai_claude_content_unavailable'
+      )
+    end
+
+    it 'allows the tool call policy event names' do
+      expect(described_class::ALLOWED_EVENT_NAMES)
+        .to include('ai_tool_call_policy_matched', 'ai_tool_call_policy_evaluation_failed')
+    end
+  end
+
+  describe '.find_session_event' do
+    let_it_be(:workflow) { create(:duo_workflows_workflow) }
+    let_it_be(:event) { create(:audit_events_ai_audit_event, workflow_id: workflow.id, created_at: 1.hour.ago) }
+    let_it_be(:session_event) do
+      create(:audit_events_ai_audit_event, workflow_id: nil, ai_governance_session_id: 11, created_at: 1.hour.ago)
+    end
+
+    def find(event, range: (event.created_at - 1.second)..(event.created_at + 1.second), **session_key)
+      described_class.find_session_event(session_key, cloud_event_id: event.cloud_event_id, created_at: range)
+    end
+
+    it 'finds the event of the workflow within the time range', :aggregate_failures do
+      expect(find(event, workflow_id: workflow.id)).to eq(event)
+      expect(find(event, workflow_id: non_existing_record_id)).to be_nil
+      expect(find(event, workflow_id: workflow.id,
+        range: (event.created_at + 1.minute)..(event.created_at + 2.minutes))).to be_nil
+    end
+
+    it 'finds the event of the AI governance session within the time range', :aggregate_failures do
+      expect(find(session_event, ai_governance_session_id: 11)).to eq(session_event)
+      expect(find(session_event, ai_governance_session_id: 12)).to be_nil
+      expect(find(session_event, workflow_id: workflow.id)).to be_nil
+    end
+  end
+
+  describe 'COMPLIANCE_VIOLATION_EVENT_NAME' do
+    it 'is never accepted from clients' do
+      expect(described_class::ALLOWED_EVENT_NAMES).not_to include(described_class::COMPLIANCE_VIOLATION_EVENT_NAME)
+    end
+
+    it 'is a registered Gitlab::Audit::Type::Definition' do
+      expect(Gitlab::Audit::Type::Definition.defined?(described_class::COMPLIANCE_VIOLATION_EVENT_NAME)).to be(true)
     end
   end
 
@@ -233,6 +485,26 @@ RSpec.describe AuditEvents::AiAuditEvent, feature_category: :duo_agent_platform 
         'session_id' => 'session-abc123',
         'agent_id' => 'duo-workflow'
       )
+    end
+
+    context 'when ai_governance_session_id is set and workflow_id is nil' do
+      let(:session_id) { 42 }
+      let(:governance_event) do
+        build(:audit_events_ai_audit_event, target_project: project,
+          workflow_id: nil, ai_governance_session_id: session_id)
+      end
+
+      it 'uses ai_governance_session_id as target_id' do
+        expect(governance_event.target_id).to eq(session_id)
+      end
+
+      it 'returns Ai::Governance::Session as target_type' do
+        expect(governance_event.target_type).to eq('Ai::Governance::Session')
+      end
+
+      it 'builds target_details from ai_governance_session_id' do
+        expect(governance_event.target_details).to eq("External agent session #{session_id}")
+      end
     end
 
     context 'when only namespace_id is set (group-scoped event)' do

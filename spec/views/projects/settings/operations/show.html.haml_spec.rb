@@ -10,16 +10,13 @@ RSpec.describe 'projects/settings/operations/show' do
     create(:project_error_tracking_setting, project: project)
   end
 
-  let_it_be(:prometheus_integration) { create(:prometheus_integration, project: project) }
-
   before do
     assign :project, project
 
-    allow(view).to receive(:error_tracking_setting)
-      .and_return(error_tracking_setting)
-    allow(view).to receive(:prometheus_integration)
-      .and_return(prometheus_integration)
-    allow(view).to receive(:current_user).and_return(user)
+    allow(view).to receive_messages(
+      error_tracking_setting: error_tracking_setting,
+      current_user: user
+    )
   end
 
   describe 'Operations > Alerts' do
@@ -28,6 +25,27 @@ RSpec.describe 'projects/settings/operations/show' do
 
       expect(rendered).to have_content _('Alerts')
       expect(rendered).to have_content _('Display alerts from all configured monitoring tools.')
+    end
+  end
+
+  describe 'Operations > Incidents' do
+    it 'renders the incident settings' do
+      render
+
+      expect(rendered).to have_css('.js-incidents-settings')
+    end
+
+    context 'when the user cannot update incident management settings' do
+      before do
+        allow(view).to receive(:can?).and_call_original
+        allow(view).to receive(:can?).with(user, :update_incident_management_setting, project).and_return(false)
+      end
+
+      it 'does not render the incident settings' do
+        render
+
+        expect(rendered).to have_no_css('.js-incidents-settings')
+      end
     end
   end
 

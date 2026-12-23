@@ -27,6 +27,8 @@ module Sbom
       return unless project
 
       in_lock(lease_key, ttl: LEASE_TTL, sleep_sec: LEASE_TRY_AFTER) { update_sbom_occurrences }
+
+      reindex_occurrence_refs
     end
 
     private
@@ -44,6 +46,14 @@ module Sbom
     def update_sbom_occurrences
       project.sbom_occurrences.each_batch(of: BATCH_SIZE) do |batch|
         batch.update_all(traversal_ids: project.namespace.traversal_ids)
+      end
+    end
+
+    def reindex_occurrence_refs
+      return unless ::Search::Elastic::SbomOccurrenceRefIndexHelper.indexing_allowed?
+
+      ::Sbom::OccurrenceRef.by_project(project_id).each_batch(of: BATCH_SIZE) do |batch|
+        ::Sbom::BulkEsOperationService.new(batch).execute
       end
     end
   end

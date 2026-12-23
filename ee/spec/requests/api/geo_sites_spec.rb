@@ -8,13 +8,13 @@ RSpec.describe API::GeoSites, :aggregate_failures, :request_store, :geo, :promet
 
   include_context 'custom session'
 
-  let!(:admin) { create(:admin) }
-  let!(:user) { create(:user) }
-  let!(:primary) { create(:geo_node, :primary) }
-  let!(:secondary) { create(:geo_node) }
-  let!(:secondary_status) { create(:geo_node_status, :healthy, geo_node: secondary) }
+  let_it_be(:admin) { create(:admin) }
+  let_it_be(:user) { create(:user) }
+  let_it_be_with_reload(:primary) { create(:geo_node, :primary) }
+  let_it_be_with_reload(:secondary) { create(:geo_node) }
+  let_it_be_with_refind(:secondary_status) { create(:geo_node_status, :healthy, geo_node: secondary) }
   let(:unexisting_site_id) { non_existing_record_id }
-  let(:group_to_sync) { create(:group) }
+  let_it_be(:group_to_sync) { create(:group) }
 
   # rubocop:disable RSpec/AnyInstanceOf
 
@@ -76,8 +76,8 @@ RSpec.describe API::GeoSites, :aggregate_failures, :request_store, :geo, :promet
     end
 
     context 'with organization_ids parameter' do
-      let(:organization1) { create(:organization) }
-      let(:organization2) { create(:organization) }
+      let_it_be(:organization1) { create(:organization) }
+      let_it_be(:organization2) { create(:organization) }
 
       context 'when geo_selective_sync_by_organizations feature flag is enabled' do
         it 'accepts organization_ids parameter' do
@@ -416,8 +416,8 @@ RSpec.describe API::GeoSites, :aggregate_failures, :request_store, :geo, :promet
     end
 
     context 'with organization_ids parameter' do
-      let(:organization1) { create(:organization) }
-      let(:organization2) { create(:organization) }
+      let_it_be(:organization1) { create(:organization) }
+      let_it_be(:organization2) { create(:organization) }
 
       it 'updates organization_ids parameter' do
         params = {

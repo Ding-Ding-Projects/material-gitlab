@@ -16,7 +16,7 @@ RSpec.describe 'Analytics Dashboards', :js, feature_category: :value_stream_mana
     sign_in(user)
     visit group_analytics_dashboards_path(group)
 
-    expect(page).to have_content _(" You do not have the permission to access this page")
+    expect(page).to have_text _(" You do not have the permission to access this page")
   end
 
   context 'with a valid user' do
@@ -38,7 +38,7 @@ RSpec.describe 'Analytics Dashboards', :js, feature_category: :value_stream_mana
         end
 
         it 'renders the dashboard list correctly' do
-          expect(page).to have_content _('Analytics dashboards')
+          expect(page).to have_text _('Analytics dashboards')
         end
 
         context 'when a custom dashboard configuration exists' do
@@ -59,25 +59,25 @@ RSpec.describe 'Analytics Dashboards', :js, feature_category: :value_stream_mana
 
             expect(dashboard_items.length).to eq(4)
 
-            expect(vsd_dashboard).to have_content _('Value Streams Dashboard')
+            expect(vsd_dashboard).to have_text _('Value stream dashboard')
             expect(vsd_dashboard).to have_selector(dashboard_by_gitlab_testid)
 
-            expect(contribution_dashboard).to have_content _('Contributions Dashboard')
+            expect(contribution_dashboard).to have_text _('Contributions Dashboard')
             expect(contribution_dashboard).to have_selector(dashboard_by_gitlab_testid)
 
-            expect(dora_metrics_dashboard).to have_content _('DORA metrics analytics')
+            expect(dora_metrics_dashboard).to have_text _('DORA metrics analytics')
             expect(dora_metrics_dashboard).to have_selector(dashboard_by_gitlab_testid)
 
-            expect(custom_dashboard).to have_content _('Custom VSD')
-            expect(custom_dashboard).to have_content _('VSD from fixture')
-            expect(custom_dashboard).not_to have_selector(dashboard_by_gitlab_testid)
+            expect(custom_dashboard).to have_text _('Custom VSD')
+            expect(custom_dashboard).to have_text _('VSD from fixture')
+            expect(custom_dashboard).to have_no_selector(dashboard_by_gitlab_testid)
           end
         end
 
         it_behaves_like 'has value streams dashboard link'
       end
 
-      context 'for Value Streams Dashboard' do
+      context 'for Value stream dashboard' do
         context 'with default configuration' do
           before do
             visit_group_value_streams_dashboard(group)
@@ -109,17 +109,17 @@ RSpec.describe 'Analytics Dashboards', :js, feature_category: :value_stream_mana
           end
 
           it 'renders custom VSD' do
-            expect(page).to have_content _('VSD from fixture')
+            expect(page).to have_text _('VSD from fixture')
 
             within find_by_testid('analytics-dashboard') do |panel|
-              expect(panel).to have_content _('Custom Panel 1')
+              expect(panel).to have_text _('Custom Panel 1')
             end
           end
 
           it 'does not render 404 when refreshing the page' do
             visit current_path
 
-            expect(page).to have_content _('VSD from fixture')
+            expect(page).to have_text _('VSD from fixture')
           end
         end
 
@@ -141,7 +141,7 @@ RSpec.describe 'Analytics Dashboards', :js, feature_category: :value_stream_mana
           it 'renders error' do
             find_by_testid('panel-not-exists').hover
 
-            expect(page).to have_content(_('Something is wrong with your panel visualization configuration.'))
+            expect(page).to have_text(_('Something is wrong with your panel visualization configuration.'))
             expect(page).to have_link(text: 'troubleshooting documentation')
           end
         end

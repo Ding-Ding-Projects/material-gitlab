@@ -136,12 +136,16 @@ describe('Output component', () => {
       expect(wrapper.find('.prompt span').exists()).toBe(true);
     });
 
-    it("renders as plain text when doesn't recognise other types", () => {
-      const unknownType = json.cells[7];
-      createComponent(unknownType.outputs[0]);
+    describe("when doesn't recognise other types", () => {
+      beforeEach(() => {
+        const unknownType = json.cells[7];
+        createComponent(unknownType.outputs[0]);
+      });
 
-      expect(wrapper.find('pre').exists()).toBe(true);
-      expect(wrapper.text()).toContain('testing');
+      it('renders as plain text', () => {
+        expect(wrapper.find('pre').exists()).toBe(true);
+        expect(wrapper.text()).toContain('testing');
+      });
     });
   });
 });

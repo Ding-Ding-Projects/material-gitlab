@@ -7,6 +7,10 @@ module Gitlab
         class Parser
           ParseError = Class.new(Expression::ExpressionError)
 
+          def self.seed(statement)
+            new(Expression::Lexer.new(statement).tokens)
+          end
+
           def initialize(tokens)
             @tokens = tokens.to_enum
             @nodes = []
@@ -42,10 +46,6 @@ module Gitlab
             raise ParseError, 'Empty parse tree'                 if results.count < 1
 
             results.pop
-          end
-
-          def self.seed(statement)
-            new(Expression::Lexer.new(statement).tokens)
           end
 
           private

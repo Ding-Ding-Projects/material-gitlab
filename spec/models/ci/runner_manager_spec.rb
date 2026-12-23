@@ -9,7 +9,7 @@ RSpec.describe Ci::RunnerManager, feature_category: :fleet_visibility do
   it_behaves_like 'having unique enum values'
 
   it_behaves_like 'it has loose foreign keys' do
-    let(:factory_name) { :ci_runner_machine }
+    let(:factory_name) { :ci_runner_manager }
   end
 
   it { is_expected.to belong_to(:runner) }
@@ -30,7 +30,7 @@ RSpec.describe Ci::RunnerManager, feature_category: :fleet_visibility do
 
     context 'with a persisted runner_manager' do
       let_it_be(:runner) { create(:ci_runner, :group, groups: [group]) }
-      let_it_be_with_refind(:runner_manager) { create(:ci_runner_machine, runner: runner) }
+      let_it_be_with_refind(:runner_manager) { create(:ci_runner_manager, runner: runner) }
 
       it 'includes id and runner_type in the WHERE clause when reloading' do
         recorder = ActiveRecord::QueryRecorder.new { runner_manager.reload }
@@ -60,7 +60,7 @@ RSpec.describe Ci::RunnerManager, feature_category: :fleet_visibility do
 
       context 'with another runner_manager for the same runner' do
         let_it_be(:other_runner_manager) do
-          create(:ci_runner_machine, runner: runner, system_xid: 'other-system')
+          create(:ci_runner_manager, runner: runner, system_xid: 'other-system')
         end
 
         it 'destroys only the target record, not all managers for the runner' do
@@ -85,13 +85,13 @@ RSpec.describe Ci::RunnerManager, feature_category: :fleet_visibility do
     it { is_expected.to validate_length_of(:ip_address).is_at_most(1024) }
 
     context 'when runner manager is instance type', :aggregate_failures do
-      let(:runner_manager) { build(:ci_runner_machine, runner_type: :instance_type) }
+      let(:runner_manager) { build(:ci_runner_manager, runner_type: :instance_type) }
 
       it { expect(runner_manager).to be_valid }
 
       context 'when organization_id is present' do
         let(:runner_manager) do
-          build(:ci_runner_machine, runner: build(:ci_runner, organization_id: non_existing_record_id))
+          build(:ci_runner_manager, runner: build(:ci_runner, organization_id: non_existing_record_id))
         end
 
         it 'is invalid' do
@@ -105,7 +105,7 @@ RSpec.describe Ci::RunnerManager, feature_category: :fleet_visibility do
     describe 'config' do
       context 'when runner has config' do
         it 'is valid' do
-          runner_manager = build(:ci_runner_machine, config: { gpus: "all" })
+          runner_manager = build(:ci_runner_manager, config: { gpus: "all" })
 
           expect(runner_manager).to be_valid
         end
@@ -113,7 +113,7 @@ RSpec.describe Ci::RunnerManager, feature_category: :fleet_visibility do
 
       context 'when runner has an invalid config' do
         it 'is invalid' do
-          runner_manager = build(:ci_runner_machine, config: { test: 1 })
+          runner_manager = build(:ci_runner_manager, config: { test: 1 })
 
           expect(runner_manager).not_to be_valid
         end
@@ -123,7 +123,7 @@ RSpec.describe Ci::RunnerManager, feature_category: :fleet_visibility do
     describe 'runtime features' do
       context 'when runner has runtime features' do
         it 'is valid' do
-          runner_manager = build(:ci_runner_machine, runtime_features: { cancelable: true })
+          runner_manager = build(:ci_runner_manager, runtime_features: { cancelable: true })
 
           expect(runner_manager).to be_valid
         end
@@ -131,7 +131,7 @@ RSpec.describe Ci::RunnerManager, feature_category: :fleet_visibility do
 
       context 'when runner has an runtime features' do
         it 'is invalid' do
-          runner_manager = build(:ci_runner_machine, runtime_features: { cancelable: 1 })
+          runner_manager = build(:ci_runner_manager, runtime_features: { cancelable: 1 })
 
           expect(runner_manager).not_to be_valid
         end
@@ -140,7 +140,7 @@ RSpec.describe Ci::RunnerManager, feature_category: :fleet_visibility do
 
     describe 'labels' do
       context 'when runner has labels' do
-        let(:runner_manager) { build(:ci_runner_machine, labels: labels) }
+        let(:runner_manager) { build(:ci_runner_manager, labels: labels) }
 
         context 'with valid labels' do
           let(:labels) { { 'environment' => 'production', 'team' => 'backend' } }
@@ -155,7 +155,7 @@ RSpec.describe Ci::RunnerManager, feature_category: :fleet_visibility do
         end
 
         context 'when no labels are specified' do
-          let(:runner_manager) { build(:ci_runner_machine) }
+          let(:runner_manager) { build(:ci_runner_manager) }
 
           it 'defaults to empty hash' do
             expect(runner_manager.labels).to eq({})
@@ -175,9 +175,9 @@ RSpec.describe Ci::RunnerManager, feature_category: :fleet_visibility do
     end
 
     let_it_be(:runner) { create(:ci_runner, :instance) }
-    let_it_be(:never_contacted_runner_manager) { create(:ci_runner_machine, :unregistered, runner: runner) }
-    let_it_be(:offline_runner_manager) { create(:ci_runner_machine, :offline, runner: runner) }
-    let_it_be(:online_runner_manager) { create(:ci_runner_machine, :almost_offline, runner: runner) }
+    let_it_be(:never_contacted_runner_manager) { create(:ci_runner_manager, :unregistered, runner: runner) }
+    let_it_be(:offline_runner_manager) { create(:ci_runner_manager, :offline, runner: runner) }
+    let_it_be(:online_runner_manager) { create(:ci_runner_manager, :almost_offline, runner: runner) }
 
     describe '.online' do
       subject(:runner_managers) { described_class.online }
@@ -208,7 +208,7 @@ RSpec.describe Ci::RunnerManager, feature_category: :fleet_visibility do
 
       let!(:stale_runner_manager1) do
         create(
-          :ci_runner_machine,
+          :ci_runner_manager,
           runner: runner,
           created_at: described_class.stale_deadline - 1.second,
           contacted_at: nil
@@ -217,7 +217,7 @@ RSpec.describe Ci::RunnerManager, feature_category: :fleet_visibility do
 
       let!(:stale_runner_manager2) do
         create(
-          :ci_runner_machine,
+          :ci_runner_manager,
           runner: runner,
           created_at: 8.days.ago,
           contacted_at: described_class.stale_deadline - 1.second
@@ -250,12 +250,186 @@ RSpec.describe Ci::RunnerManager, feature_category: :fleet_visibility do
     it { is_expected.to eq(7.days.ago) }
   end
 
+  describe '.not_contacted_since', :freeze_time do
+    subject(:runner_managers) { described_class.not_contacted_since(1.day.ago) }
+
+    let!(:never_contacted) { create(:ci_runner_manager, created_at: 2.days.ago, contacted_at: nil) }
+    let!(:contacted_before) { create(:ci_runner_manager, created_at: 3.days.ago, contacted_at: 2.days.ago) }
+    let!(:contacted_after) { create(:ci_runner_manager, created_at: 3.days.ago, contacted_at: 1.hour.ago) }
+    let!(:created_after) { create(:ci_runner_manager, created_at: 1.hour.ago, contacted_at: nil) }
+
+    it 'returns managers created and last contacted before the deadline, or never contacted' do
+      expect(runner_managers).to contain_exactly(never_contacted, contacted_before)
+    end
+  end
+
+  describe '.runner_keys_created_since', :freeze_time do
+    let_it_be(:runner_a) { create(:ci_runner) }
+    let_it_be(:runner_b) { create(:ci_runner) }
+
+    before do
+      create_list(:ci_runner_manager, 2, runner: runner_a, created_at: 5.minutes.ago)
+      create(:ci_runner_manager, runner: runner_b, created_at: 1.hour.ago)
+    end
+
+    it 'returns each runner that created a manager since the time once' do
+      expect(described_class.runner_keys_created_since(10.minutes.ago, limit: 10))
+        .to contain_exactly([runner_a.id, runner_a.runner_type])
+    end
+
+    it 'returns at most the limit' do
+      expect(described_class.runner_keys_created_since(2.hours.ago, limit: 1).size).to eq(1)
+    end
+  end
+
+  describe '.count_for_runner_key' do
+    let_it_be(:runner_a) { create(:ci_runner) }
+
+    before do
+      create_list(:ci_runner_manager, 3, runner: runner_a)
+      create(:ci_runner_manager)
+    end
+
+    it 'counts the managers of the runner' do
+      expect(described_class.count_for_runner_key(runner_a.id, runner_a.runner_type, limit: 10)).to eq(3)
+    end
+
+    it 'counts at most the limit' do
+      expect(described_class.count_for_runner_key(runner_a.id, runner_a.runner_type, limit: 2)).to eq(2)
+    end
+  end
+
+  describe '.delete_stale', :freeze_time do
+    let_it_be(:project_runner) { create(:ci_runner, :project, projects: [create(:project)]) }
+    let_it_be(:group_runner) { create(:ci_runner, :group, groups: [create(:group)]) }
+
+    let!(:stale_project_managers) do
+      [
+        create(:ci_runner_manager, runner: project_runner, created_at: 8.days.ago, contacted_at: 8.days.ago),
+        create(:ci_runner_manager, runner: project_runner, created_at: 8.days.ago, contacted_at: nil)
+      ]
+    end
+
+    let!(:new_never_contacted_manager) { create(:ci_runner_manager, runner: project_runner, contacted_at: nil) }
+    let!(:active_manager) do
+      create(:ci_runner_manager, runner: project_runner, created_at: 8.days.ago, contacted_at: 1.hour.ago)
+    end
+
+    let!(:stale_group_manager) do
+      create(:ci_runner_manager, runner: group_runner, created_at: 8.days.ago, contacted_at: 8.days.ago)
+    end
+
+    it 'deletes the stale managers of the runner type only' do
+      expect(described_class.delete_stale(runner_type: :project_type, limit: 10)).to eq([2, 2])
+
+      expect(described_class.all).to contain_exactly(new_never_contacted_manager, active_manager, stale_group_manager)
+    end
+
+    it 'deletes at most the limit' do
+      expect { described_class.delete_stale(runner_type: :project_type, limit: 1) }
+        .to change { described_class.count }.by(-1)
+    end
+
+    it 'deletes the longest stale managers first' do
+      newer_manager, never_contacted_manager = stale_project_managers
+      # Created last, so that an order by id would pick it last.
+      oldest_manager = create(:ci_runner_manager, runner: project_runner, created_at: 10.days.ago,
+        contacted_at: 9.days.ago)
+
+      # The limit covers the never contacted manager and the older of the two contacted ones.
+      described_class.delete_stale(runner_type: :project_type, limit: 2)
+
+      expect(described_class.project_type).to include(newer_manager)
+      expect(described_class.project_type).not_to include(never_contacted_manager, oldest_manager)
+    end
+
+    it 'deletes the never contacted managers in id order' do
+      never_contacted_manager = stale_project_managers.second
+      later_never_contacted_manager =
+        create(:ci_runner_manager, runner: project_runner, created_at: 8.days.ago, contacted_at: nil)
+
+      described_class.delete_stale(runner_type: :project_type, limit: 1)
+
+      expect(described_class.project_type).to include(later_never_contacted_manager)
+      expect(described_class.project_type).not_to include(never_contacted_manager)
+    end
+
+    it 'returns 0 when nothing matches' do
+      expect(described_class.delete_stale(runner_type: :instance_type, limit: 10)).to eq([0, 0])
+    end
+
+    it 'keeps a manager that contacts GitLab after being selected' do
+      manager_contacting_later = stale_project_managers.first
+
+      allow(described_class).to receive(:not_contacted_since).and_wrap_original do |original, *args|
+        original.call(*args).tap do |scope|
+          # The DELETE builds on the scope with `id_in(ids)`, after the ids have been selected.
+          allow(scope).to receive(:id_in).and_wrap_original do |id_in_original, *id_in_args|
+            manager_contacting_later.update_columns(contacted_at: Time.current)
+            id_in_original.call(*id_in_args)
+          end
+        end
+      end
+
+      expect(described_class.delete_stale(runner_type: :project_type, limit: 10)).to eq([2, 1])
+
+      expect(described_class.project_type).to include(manager_contacting_later)
+    end
+  end
+
+  describe '.delete_not_contacted_since', :freeze_time do
+    let_it_be(:runner_a) { create(:ci_runner) }
+
+    let!(:idle_managers) do
+      create_list(:ci_runner_manager, 2, runner: runner_a, created_at: 3.days.ago, contacted_at: 3.days.ago)
+    end
+
+    let!(:active_manager) do
+      create(:ci_runner_manager, runner: runner_a, created_at: 3.days.ago, contacted_at: 1.hour.ago)
+    end
+
+    let!(:other_runner_manager) { create(:ci_runner_manager, created_at: 3.days.ago, contacted_at: 3.days.ago) }
+
+    it 'deletes the idle managers of the runner only' do
+      expect(described_class.delete_not_contacted_since(runner_a, 1.day.ago, limit: 10)).to eq(2)
+
+      expect(described_class.all).to contain_exactly(active_manager, other_runner_manager)
+    end
+
+    it 'deletes at most the limit' do
+      expect { described_class.delete_not_contacted_since(runner_a, 1.day.ago, limit: 1) }
+        .to change { described_class.count }.by(-1)
+    end
+
+    it 'returns 0 when nothing matches' do
+      expect(described_class.delete_not_contacted_since(runner_a, 4.days.ago, limit: 10)).to eq(0)
+    end
+
+    it 'keeps a manager that contacts GitLab after being selected' do
+      manager_contacting_later = idle_managers.first
+
+      allow(described_class).to receive(:not_contacted_since).and_wrap_original do |original, *args|
+        original.call(*args).tap do |scope|
+          # The DELETE builds on the scope with `where(id: ids)`, after the ids have been selected.
+          allow(scope).to receive(:where).and_wrap_original do |where_original, *where_args|
+            manager_contacting_later.update_columns(contacted_at: Time.current)
+            where_original.call(*where_args)
+          end
+        end
+      end
+
+      expect(described_class.delete_not_contacted_since(runner_a, 1.day.ago, limit: 10)).to eq(1)
+
+      expect(described_class.all).to contain_exactly(manager_contacting_later, active_manager, other_runner_manager)
+    end
+  end
+
   describe '.for_runner' do
     subject(:runner_managers) { described_class.for_runner(runner_arg) }
 
     let_it_be(:runner_a) { create(:ci_runner) }
-    let_it_be(:runner_manager_a1) { create(:ci_runner_machine, runner: runner_a) }
-    let_it_be(:runner_manager_a2) { create(:ci_runner_machine, runner: runner_a) }
+    let_it_be(:runner_manager_a1) { create(:ci_runner_manager, runner: runner_a) }
+    let_it_be(:runner_manager_a2) { create(:ci_runner_manager, runner: runner_a) }
 
     context 'with single runner' do
       let(:runner_arg) { runner_a }
@@ -273,7 +447,7 @@ RSpec.describe Ci::RunnerManager, feature_category: :fleet_visibility do
       let(:runner_arg) { [runner_a, runner_b] }
 
       let_it_be(:runner_b) { create(:ci_runner) }
-      let_it_be(:runner_manager_b1) { create(:ci_runner_machine, runner: runner_b) }
+      let_it_be(:runner_manager_b1) { create(:ci_runner_manager, runner: runner_b) }
 
       it { is_expected.to contain_exactly(runner_manager_a1, runner_manager_a2, runner_manager_b1) }
     end
@@ -284,9 +458,9 @@ RSpec.describe Ci::RunnerManager, feature_category: :fleet_visibility do
 
     let_it_be(:runner_a) { create(:ci_runner) }
     let_it_be(:runner_b) { create(:ci_runner) }
-    let_it_be(:runner_manager_a1) { create(:ci_runner_machine, runner: runner_a, system_xid: 'id1') }
-    let_it_be(:runner_manager_a2) { create(:ci_runner_machine, runner: runner_a, system_xid: 'id2') }
-    let_it_be(:runner_manager_b1) { create(:ci_runner_machine, runner: runner_b, system_xid: 'id1') }
+    let_it_be(:runner_manager_a1) { create(:ci_runner_manager, runner: runner_a, system_xid: 'id1') }
+    let_it_be(:runner_manager_a2) { create(:ci_runner_manager, runner: runner_a, system_xid: 'id2') }
+    let_it_be(:runner_manager_b1) { create(:ci_runner_manager, runner: runner_b, system_xid: 'id1') }
 
     context 'with single system id' do
       let(:system_xid) { 'id2' }
@@ -322,9 +496,9 @@ RSpec.describe Ci::RunnerManager, feature_category: :fleet_visibility do
 
     let_it_be(:runner_a) { create(:ci_runner) }
     let_it_be(:runner_b) { create(:ci_runner) }
-    let_it_be(:runner_manager_a1) { create(:ci_runner_machine, runner: runner_a, version: runner_version1.version) }
-    let_it_be(:runner_manager_a2) { create(:ci_runner_machine, runner: runner_a, version: runner_version2.version) }
-    let_it_be(:runner_manager_b1) { create(:ci_runner_machine, runner: runner_b, version: runner_version2.version) }
+    let_it_be(:runner_manager_a1) { create(:ci_runner_manager, runner: runner_a, version: runner_version1.version) }
+    let_it_be(:runner_manager_a2) { create(:ci_runner_manager, runner: runner_a, version: runner_version2.version) }
+    let_it_be(:runner_manager_b1) { create(:ci_runner_manager, runner: runner_b, version: runner_version2.version) }
 
     subject { described_class.aggregate_upgrade_status_by_runner_id }
 
@@ -336,37 +510,48 @@ RSpec.describe Ci::RunnerManager, feature_category: :fleet_visibility do
     end
   end
 
-  describe '.ids_with_running_builds' do
-    subject(:result) { described_class.ids_with_running_builds(ids) }
+  describe '.ids_with_running_builds_for_runner_managers' do
+    subject(:result) { described_class.ids_with_running_builds_for_runner_managers(runner_managers) }
 
     let_it_be(:runner) { create(:ci_runner) }
 
     let_it_be(:manager_with_running_build) do
-      create(:ci_runner_machine, runner: runner).tap do |manager|
+      create(:ci_runner_manager, runner: runner).tap do |manager|
         create(:ci_build, :picked, runner_manager: manager)
       end
     end
 
     let_it_be(:manager_without_running_build) do
-      create(:ci_runner_machine, runner: runner).tap do |manager|
+      create(:ci_runner_manager, runner: runner).tap do |manager|
         create(:ci_build, :canceling, runner_manager: manager)
       end
     end
 
-    context 'when ids include a manager with a running build' do
-      let(:ids) { [manager_with_running_build.id, manager_without_running_build.id] }
-
-      it { is_expected.to contain_exactly(manager_with_running_build.id) }
+    let_it_be(:other_runner_manager_with_running_build) do
+      create(:ci_runner_manager).tap do |manager|
+        create(:ci_build, :picked, runner_manager: manager)
+      end
     end
 
-    context 'when ids include only managers without running builds' do
-      let(:ids) { [manager_without_running_build.id] }
+    context 'when managers of several runners have running builds' do
+      let(:runner_managers) do
+        [manager_with_running_build, manager_without_running_build, other_runner_manager_with_running_build]
+      end
+
+      it 'returns the managers with running builds in one query' do
+        expect { result }.not_to exceed_query_limit(1)
+        expect(result).to contain_exactly(manager_with_running_build.id, other_runner_manager_with_running_build.id)
+      end
+    end
+
+    context 'when only another manager of the runner has running builds' do
+      let(:runner_managers) { [manager_without_running_build] }
 
       it { is_expected.to be_empty }
     end
 
-    context 'when ids is empty' do
-      let(:ids) { [] }
+    context 'when runner_managers is empty' do
+      let(:runner_managers) { [] }
 
       it { is_expected.to be_empty }
     end
@@ -375,8 +560,8 @@ RSpec.describe Ci::RunnerManager, feature_category: :fleet_visibility do
   describe '.order_id_desc' do
     subject(:scope) { described_class.order_id_desc }
 
-    let_it_be(:runner_manager1) { create(:ci_runner_machine) }
-    let_it_be(:runner_manager2) { create(:ci_runner_machine) }
+    let_it_be(:runner_manager1) { create(:ci_runner_manager) }
+    let_it_be(:runner_manager2) { create(:ci_runner_manager) }
 
     specify { expect(described_class.all).to eq([runner_manager1, runner_manager2]) }
     it { is_expected.to eq([runner_manager2, runner_manager1]) }
@@ -385,10 +570,10 @@ RSpec.describe Ci::RunnerManager, feature_category: :fleet_visibility do
   describe '.order_contacted_at_desc', :freeze_time do
     subject(:scope) { described_class.order_contacted_at_desc }
 
-    let_it_be(:runner_manager1) { create(:ci_runner_machine, contacted_at: 1.second.ago) }
-    let_it_be(:runner_manager2) { create(:ci_runner_machine, contacted_at: 3.seconds.ago) }
-    let_it_be(:runner_manager3) { create(:ci_runner_machine, contacted_at: nil) }
-    let_it_be(:runner_manager4) { create(:ci_runner_machine, contacted_at: 2.seconds.ago) }
+    let_it_be(:runner_manager1) { create(:ci_runner_manager, contacted_at: 1.second.ago) }
+    let_it_be(:runner_manager2) { create(:ci_runner_manager, contacted_at: 3.seconds.ago) }
+    let_it_be(:runner_manager3) { create(:ci_runner_manager, contacted_at: nil) }
+    let_it_be(:runner_manager4) { create(:ci_runner_manager, contacted_at: 2.seconds.ago) }
 
     it { is_expected.to eq([runner_manager1, runner_manager4, runner_manager2, runner_manager3]) }
   end
@@ -396,9 +581,9 @@ RSpec.describe Ci::RunnerManager, feature_category: :fleet_visibility do
   describe '.with_upgrade_status' do
     subject(:scope) { described_class.with_upgrade_status(upgrade_status) }
 
-    let_it_be(:runner_manager_14_0_0) { create(:ci_runner_machine, version: '14.0.0') }
-    let_it_be(:runner_manager_14_1_0) { create(:ci_runner_machine, version: '14.1.0') }
-    let_it_be(:runner_manager_14_1_1) { create(:ci_runner_machine, version: '14.1.1') }
+    let_it_be(:runner_manager_14_0_0) { create(:ci_runner_manager, version: '14.0.0') }
+    let_it_be(:runner_manager_14_1_0) { create(:ci_runner_manager, version: '14.1.0') }
+    let_it_be(:runner_manager_14_1_1) { create(:ci_runner_manager, version: '14.1.1') }
 
     before_all do
       create(:ci_runner_version, version: '14.0.0', status: :available)
@@ -434,9 +619,9 @@ RSpec.describe Ci::RunnerManager, feature_category: :fleet_visibility do
   describe '.with_version_prefix' do
     subject { described_class.with_version_prefix(version_prefix) }
 
-    let_it_be(:runner_manager1) { create(:ci_runner_machine, version: '15.11.0') }
-    let_it_be(:runner_manager2) { create(:ci_runner_machine, version: '15.9.0') }
-    let_it_be(:runner_manager3) { create(:ci_runner_machine, version: '15.11.5') }
+    let_it_be(:runner_manager1) { create(:ci_runner_manager, version: '15.11.0') }
+    let_it_be(:runner_manager2) { create(:ci_runner_manager, version: '15.9.0') }
+    let_it_be(:runner_manager3) { create(:ci_runner_manager, version: '15.11.5') }
 
     context 'with a prefix string of "15."' do
       let(:version_prefix) { "15." }
@@ -496,7 +681,7 @@ RSpec.describe Ci::RunnerManager, feature_category: :fleet_visibility do
   end
 
   describe '#status', :freeze_time, :clean_gitlab_redis_cache do
-    let(:runner_manager) { build(:ci_runner_machine, *Array.wrap(traits)) }
+    let(:runner_manager) { build(:ci_runner_manager, *Array.wrap(traits)) }
 
     subject(:status) { runner_manager.status }
 
@@ -555,7 +740,7 @@ RSpec.describe Ci::RunnerManager, feature_category: :fleet_visibility do
   end
 
   describe '#heartbeat', :freeze_time do
-    let(:runner_manager) { create(:ci_runner_machine, version: '15.0.0', updated_at: 1.day.ago) }
+    let(:runner_manager) { create(:ci_runner_manager, version: '15.0.0', updated_at: 1.day.ago) }
     let(:executor) { 'shell' }
     let(:values) do
       {
@@ -860,6 +1045,132 @@ RSpec.describe Ci::RunnerManager, feature_category: :fleet_visibility do
       end
     end
 
+    context 'when limiting version updates per runner', :clean_gitlab_redis_cache do
+      let(:runner) { runner_manager.runner }
+      let(:worker) { Ci::Runners::ProcessRunnerVersionUpdateWorker }
+      let(:versions_key) { "ci:runner:#{runner.id}:version_update_digests" }
+
+      before do
+        # Keeps the persisted version at 15.0.0, so a version is only remembered in the attributes cache
+        runner_manager.update!(contacted_at: Time.current)
+
+        allow(worker).to receive(:perform_async)
+        allow(Gitlab::AppJsonLogger).to receive(:info)
+      end
+
+      def send_version(manager, version)
+        manager.heartbeat(version: version)
+      end
+
+      def forget_cached_attributes(manager)
+        Gitlab::Redis::Cache.with { |redis| redis.del(manager.send(:cache_attribute_key)) }
+        manager.clear_memoization(:cached_attributes_reader)
+      end
+
+      it 'sets a fixed 1 hour window on the first version' do
+        send_version(runner_manager, '15.0.1')
+
+        Gitlab::Redis::Cache.with do |redis|
+          expect(redis.smembers(versions_key)).to contain_exactly(Digest::SHA256.hexdigest('15.0.1'))
+          expect(redis.ttl(versions_key)).to be_within(5).of(1.hour.to_i)
+        end
+      end
+
+      it 'does not extend the window when another version is added' do
+        send_version(runner_manager, '15.0.1')
+        Gitlab::Redis::Cache.with { |redis| redis.expire(versions_key, 100) }
+
+        send_version(runner_manager, '15.0.2')
+
+        Gitlab::Redis::Cache.with do |redis|
+          expect(redis.scard(versions_key)).to eq(2)
+          expect(redis.ttl(versions_key)).to be <= 100
+        end
+      end
+
+      it 'does not track the version when it is unchanged' do
+        send_version(runner_manager, '15.0.1')
+        Gitlab::Redis::Cache.with { |redis| redis.del(versions_key) }
+
+        send_version(runner_manager, '15.0.1')
+
+        Gitlab::Redis::Cache.with { |redis| expect(redis.exists?(versions_key)).to be(false) }
+      end
+
+      it 'enqueues a repeated version only once' do
+        send_version(runner_manager, '15.0.1')
+        forget_cached_attributes(runner_manager)
+        send_version(runner_manager, '15.0.1')
+
+        expect(worker).to have_received(:perform_async).with('15.0.1').once
+      end
+
+      it 'enqueues the version of new managers of the same runner only once' do
+        create_list(:ci_runner_manager, 3, runner: runner, version: nil).each do |manager|
+          send_version(manager, '15.0.1')
+        end
+
+        expect(worker).to have_received(:perform_async).with('15.0.1').once
+      end
+
+      it 'enqueues each version only once when flapping between versions' do
+        %w[15.0.1 15.0.2 15.0.1 15.0.2].each { |version| send_version(runner_manager, version) }
+
+        expect(worker).to have_received(:perform_async).with('15.0.1').once
+        expect(worker).to have_received(:perform_async).with('15.0.2').once
+      end
+
+      it 'tracks versions separately for each runner' do
+        other_manager = create(:ci_runner_manager, version: nil)
+
+        send_version(runner_manager, '15.0.1')
+        send_version(other_manager, '15.0.1')
+
+        expect(worker).to have_received(:perform_async).with('15.0.1').twice
+      end
+
+      context 'when the runner is over the limit' do
+        before do
+          stub_const("#{described_class}::MAX_RUNNER_VERSIONS_PER_WINDOW", 2)
+        end
+
+        it 'does not enqueue and logs the skipped version' do
+          %w[15.0.1 15.0.2 15.0.3].each { |version| send_version(runner_manager, version) }
+
+          expect(worker).to have_received(:perform_async).twice
+          expect(worker).not_to have_received(:perform_async).with('15.0.3')
+          expect(Gitlab::AppJsonLogger).to have_received(:info).with(
+            a_hash_including(runner_id: runner.id, runner_manager_id: runner_manager.id,
+              versions_count: 3, limit: 2)
+          ).once
+        end
+      end
+
+      context 'when Redis raises an error while tracking versions' do
+        where(:error_class) do
+          [::Redis::CannotConnectError, ::RedisClient::CannotConnectError]
+        end
+
+        with_them do
+          before do
+            Gitlab::Redis::Cache.with do |redis|
+              allow(redis).to receive(:multi).and_raise(error_class)
+            end
+          end
+
+          it 'enqueues, tracks the exception and completes the heartbeat' do
+            expect(Gitlab::ErrorTracking).to receive(:track_exception)
+              .with(an_instance_of(error_class), runner_id: runner.id, runner_manager_id: runner_manager.id)
+
+            expect { send_version(runner_manager, '15.0.1') }.not_to raise_error
+
+            expect(worker).to have_received(:perform_async).with('15.0.1').once
+            expect(runner_manager.version).to eq('15.0.1')
+          end
+        end
+      end
+    end
+
     def expect_redis_update(values = anything)
       values_json = values == anything ? anything : Gitlab::Json.dump(values)
 
@@ -880,7 +1191,7 @@ RSpec.describe Ci::RunnerManager, feature_category: :fleet_visibility do
   end
 
   describe '#builds' do
-    let_it_be(:runner_manager) { create(:ci_runner_machine) }
+    let_it_be(:runner_manager) { create(:ci_runner_manager) }
 
     subject(:builds) { runner_manager.builds }
 
@@ -889,7 +1200,7 @@ RSpec.describe Ci::RunnerManager, feature_category: :fleet_visibility do
     context 'with an existing build' do
       let!(:existing_build) { create(:ci_build) }
       let!(:runner_machine_build) do
-        create(:ci_runner_machine_build, runner_manager: runner_manager, build: existing_build)
+        create(:ci_runner_manager_build, runner_manager: runner_manager, build: existing_build)
       end
 
       it { is_expected.to contain_exactly existing_build }
@@ -897,14 +1208,14 @@ RSpec.describe Ci::RunnerManager, feature_category: :fleet_visibility do
   end
 
   describe '#supports_after_script_on_cancel?' do
-    let(:runner_manager) { build_stubbed(:ci_runner_machine) }
+    let(:runner_manager) { build_stubbed(:ci_runner_manager) }
 
     subject { runner_manager.supports_after_script_on_cancel? }
 
     it { is_expected.to be false }
 
     context 'when the feature is available' do
-      let(:runner_manager) { build_stubbed(:ci_runner_machine, :cancel_gracefully_feature) }
+      let(:runner_manager) { build_stubbed(:ci_runner_manager, :cancel_gracefully_feature) }
 
       it { is_expected.to be true }
     end

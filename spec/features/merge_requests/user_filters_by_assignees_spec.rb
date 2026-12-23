@@ -16,23 +16,23 @@ RSpec.describe 'Merge Requests > User filters by assignees', :js, feature_catego
     visit project_merge_requests_path(project)
   end
 
-  context 'filtering by assignee:none' do
+  context 'when filtering by assignee:none' do
     it 'applies the filter' do
       select_tokens 'Assignee', '=', 'None', submit: true
 
       expect(page).to have_issuable_counts(open: 1, closed: 0, all: 1)
-      expect(page).not_to have_content 'Bugfix1'
+      expect(page).to have_no_content 'Bugfix1'
       expect(page).to have_content 'Bugfix2'
     end
   end
 
-  context 'filtering by assignee=@username' do
+  context 'when filtering by assignee=@username' do
     it 'applies the filter' do
       select_tokens 'Assignee', '=', user.username, submit: true
 
       expect(page).to have_issuable_counts(open: 1, closed: 0, all: 1)
       expect(page).to have_content 'Bugfix1'
-      expect(page).not_to have_content 'Bugfix2'
+      expect(page).to have_no_content 'Bugfix2'
     end
   end
 end

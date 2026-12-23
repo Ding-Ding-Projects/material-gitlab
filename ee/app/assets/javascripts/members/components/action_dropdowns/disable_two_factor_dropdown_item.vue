@@ -40,7 +40,7 @@ export default {
 <template>
   <gl-disclosure-dropdown-item @action="showDisableTwoFactorModal(modalData)">
     <template v-if="glSlots().default" #list-item>
-      <slot></slot>
+      <slot />
     </template>
   </gl-disclosure-dropdown-item>
 </template>

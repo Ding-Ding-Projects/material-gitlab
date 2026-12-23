@@ -7,33 +7,26 @@
       - if @diff_file.submodule?
         .rd-diff-file-header-submodule{ data: { testid: 'rd-diff-file-header-submodule' } }><
           = helpers.sprite_icon('folder-git', file_icon: true, css_class: 'rd-submodule-icon', aria_label: s_('RapidDiffs|Submodule'))
-          %h2.rd-diff-file-title{ id: heading_id }><
+          %h2.rd-diff-file-title{ id: heading_id, class: status_title_class, aria: { label: status_title_label } }><
             = helpers.submodule_link(@diff_file.blob, @diff_file.content_sha, @diff_file.repository)
         = copy_path_button
       - else
-        -# TODO: add icons for file types
+        - link_options = { class: 'rd-diff-file-link has-tooltip', title: s_('RapidDiffs|Open file in new tab'), target: '_blank' }
+        - if symlink?
+          = helpers.sprite_icon('symlink', variant: :subtle, css_class: 'rd-symlink-icon', aria_label: s_('RapidDiffs|Symlink'))
         - if @diff_file.renamed_file?
-          - old_path, new_path = helpers.mark_inline_diffs(@diff_file.old_path, @diff_file.new_path)
           %h2.rd-diff-file-title{ id: heading_id, aria: { label: moved_title_label } }><
-            = link_to file_link, { class: 'rd-diff-file-link has-tooltip', title: s_('RapidDiffs|Open file in new tab'), target: '_blank' } do
-              = old_path
-              %span.rd-diff-file-moved>< →
-              = new_path
+            - if file_link
+              = link_to renamed_file_title, file_link, link_options
+            - else
+              = renamed_file_title
         - else
-          %h2.rd-diff-file-title{ id: heading_id }><
-            = link_to file_link, { class: 'rd-diff-file-link has-tooltip', title: s_('RapidDiffs|Open file in new tab'), target: '_blank' } do
-              - chunks = file_title_chunks
-              - chunks[:path_parts].each do |part|
-                = part
-                = '/'
-                -# allow paths to wrap around '/' symbols for better visuals
-                %wbr><
-              = chunks[:filename]
-          - if @diff_file.deleted_file?
-            %span.rd-diff-file-deleted><= _("deleted")
+          %h2.rd-diff-file-title{ id: heading_id, class: status_title_class, aria: { label: status_title_label } }><
+            - if file_link
+              = link_to file_title, file_link, link_options
+            - else
+              = file_title
           = copy_path_button
-        - if @diff_file.mode_changed?
-          %small.rd-file-mode-change>< #{@diff_file.a_mode}&nbsp;→&nbsp;#{@diff_file.b_mode}
         - if @diff_file.stored_externally? && @diff_file.external_storage == :lfs
           = helpers.gl_badge_tag(_('LFS'), variant: :neutral)
     .rd-diff-file-info
@@ -44,6 +37,19 @@
             = data[:title]
       - else
         .rd-diff-file-stats{ data: { testid: 'rd-diff-file-stats' }, aria: { label: stats_label } }
+          - if mode_change.type
+            - label = mode_change_label
+            - attributes = { title: label, role: 'img', aria: { label: label }, data: { testid: 'rd-file-mode-change' } }
+            - case mode_change.type
+            - when :executable_gained
+              %span.rd-file-mode-change.rd-file-mode-chmod.rd-file-mode-change-gained.has-tooltip{ attributes }><
+                +x
+            - when :executable_lost
+              %span.rd-file-mode-change.rd-file-mode-chmod.rd-file-mode-change-lost.has-tooltip{ attributes }><
+                −x
+            - when :other
+              %code.rd-file-mode-change.rd-file-mode-raw.has-tooltip{ attributes }><
+                #{mode_change.old_mode}&nbsp;→&nbsp;#{mode_change.new_mode}
           - if @diff_file.binary?
             - if @diff_file.new_file? && new_blob_size
               %span.rd-stats-added +#{pretty_print_bytes(new_blob_size)}
@@ -56,8 +62,10 @@
                 %span.rd-stats-removed −#{pretty_print_bytes(binary_size_delta.abs)}
               %span (#{pretty_print_bytes(new_blob_size)})
           - else
-            %span.rd-stats-added +#{@diff_file.added_lines}
-            %span.rd-stats-removed −#{@diff_file.removed_lines}
+            - if @diff_file.added_lines > 0
+              %span.rd-stats-added +#{@diff_file.added_lines}
+            - if @diff_file.removed_lines > 0
+              %span.rd-stats-removed −#{@diff_file.removed_lines}
       = before_file_menu
       - unless menu_items.empty?
         .rd-diff-file-options-menu

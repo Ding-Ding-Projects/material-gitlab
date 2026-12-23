@@ -12,17 +12,19 @@ module EE
         def file_paths_validations
           validations = [super].flatten
 
-          if validate_code_owners?
-            validations << validate_code_owners
-          end
+          validations << validate_code_owners if validate_code_owners?
 
           validations
         end
 
         def validate_code_owners?
-          return false if updated_from_web? || user_access.can_push_to_branch?(branch_name)
+          # Ordered cheapest-first so a large multi-ref push skips the expensive
+          # can_push_to_branch? (Redis + SQL per ref) whenever the branch has no
+          # code-owner approval requirement. Result is unchanged.
+          return false if updated_from_web?
+          return false unless project.branch_requires_code_owner_approval?(branch_name)
 
-          project.branch_requires_code_owner_approval?(branch_name)
+          !user_access.can_push_to_branch?(branch_name)
         end
 
         def validate_code_owners

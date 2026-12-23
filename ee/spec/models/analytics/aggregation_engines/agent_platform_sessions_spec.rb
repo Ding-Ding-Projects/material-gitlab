@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Analytics::AggregationEngines::AgentPlatformSessions, :click_house, time_travel_to: '2026-01-30',
   type: :aggregation_engine,
-  feature_category: :product_analytics do
+  feature_category: :value_stream_management do
   let(:engine) { described_class.new(context: engine_context) }
   let(:engine_context) { { scope: ClickHouse::Client::QueryBuilder.new(described_class.table_name) } }
 
@@ -33,10 +33,16 @@ RSpec.describe Analytics::AggregationEngines::AgentPlatformSessions, :click_hous
     clickhouse_fixture(:ai_usage_events, events_data)
   end
 
+  # Sessions are keyed on a project, except when `namespace` is given instead, which mimics a
+  # session that is not scoped to a project and therefore carries no `project_id` in `extras`.
   def event_data(data)
+    namespace = data[:project]&.project_namespace || data[:namespace]
+    extras = data.slice(*%i[environment flow_type session_id])
+    extras[:project_id] = data[:project].id if data[:project]
+
     data.slice(*%i[user_id event timestamp]).merge(
-      namespace_path: data[:project].project_namespace.traversal_path(with_organization: false),
-      extras: data.slice(*%i[environment flow_type session_id]).merge(project_id: data[:project].id)
+      traversal_path: data.fetch(:traversal_path) { namespace.traversal_path(with_organization: true) },
+      extras: extras
     )
   end
 
@@ -104,6 +110,25 @@ RSpec.describe Analytics::AggregationEngines::AgentPlatformSessions, :click_hous
       it 'returns only records for projects within the subgroup' do
         expect(result).to have_attributes(size: 1)
         expect(result.map { |r| r['session_id'] }).to match_array([2])
+      end
+    end
+
+    context 'when object is an organization' do
+      let(:object) { group.organization }
+
+      let(:sessions_data) do
+        [
+          { session_id: 1, user_id: 1, flow_type: 'duo_chat', project: project_in_group,
+            created_at: 10.days.ago, environment: 'prod' },
+          { session_id: 2, user_id: 2, flow_type: 'duo_chat', project: other_project,
+            created_at: 10.days.ago, environment: 'prod' },
+          { session_id: 3, user_id: 3, flow_type: 'duo_chat', traversal_path: '0/',
+            created_at: 10.days.ago, environment: 'prod' }
+        ]
+      end
+
+      it 'returns every record, also records without a namespace' do
+        expect(result.map { |r| r['session_id'] }).to contain_exactly(1, 2, 3)
       end
     end
 
@@ -215,6 +240,128 @@ RSpec.describe Analytics::AggregationEngines::AgentPlatformSessions, :click_hous
       end
     end
 
+    describe 'project_id' do
+      let_it_be(:project2) { create(:project) }
+      let_it_be(:namespace) { create(:group) }
+
+      let(:sessions_data) do
+        [
+          {
+            session_id: 1,
+            user_id: 1,
+            flow_type: 'chat',
+            project: project1,
+            created_at: 10.days.ago,
+            environment: 'prod'
+          },
+          {
+            session_id: 2,
+            user_id: 1,
+            flow_type: 'software_development',
+            project: project1,
+            created_at: 40.days.ago,
+            environment: 'prod'
+          },
+          {
+            session_id: 3,
+            user_id: 2,
+            flow_type: 'chat',
+            project: project1,
+            created_at: 10.days.ago,
+            environment: 'prod'
+          },
+          {
+            session_id: 4,
+            user_id: 2,
+            flow_type: 'chat',
+            project: project2,
+            created_at: 10.days.ago,
+            environment: 'prod'
+          },
+          # Not scoped to a project, so `project_id` is stored as `0`.
+          {
+            session_id: 5,
+            user_id: 2,
+            flow_type: 'chat',
+            namespace: namespace,
+            created_at: 10.days.ago,
+            environment: 'prod'
+          }
+        ]
+      end
+
+      it 'groups sessions by project_id' do
+        request = {
+          dimensions: [{ identifier: :project_id }],
+          metrics: [{ identifier: :total_count }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return(match_array([
+          { project_id: project1.id, total_count: 3 },
+          { project_id: project2.id, total_count: 1 },
+          { project_id: 0, total_count: 1 }
+        ]))
+      end
+
+      it 'groups sessions by project_id with project request' do
+        request = {
+          dimensions: [{ identifier: :project }],
+          metrics: [{ identifier: :total_count }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return(match_array([
+          { project_id: project1.id, total_count: 3 },
+          { project_id: project2.id, total_count: 1 },
+          { project_id: 0, total_count: 1 }
+        ]))
+      end
+
+      it 'counts chat sessions per project' do
+        request = {
+          dimensions: [{ identifier: :project_id }],
+          metrics: [{ identifier: :total_count }],
+          filters: [{ identifier: :flow_type, values: 'chat' }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return(match_array([
+          { project_id: project1.id, total_count: 2 },
+          { project_id: project2.id, total_count: 1 },
+          { project_id: 0, total_count: 1 }
+        ]))
+      end
+
+      it 'groups sessions by project_id and monthly bucket' do
+        request = {
+          dimensions: [
+            { identifier: :project_id },
+            { identifier: :created_event_at, parameters: { granularity: 'monthly' } }
+          ],
+          metrics: [{ identifier: :total_count }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return(match_array([
+          { project_id: project1.id, created_event_at_granularity_monthly: Date.new(2025, 12, 1), total_count: 1 },
+          { project_id: project1.id, created_event_at_granularity_monthly: Date.new(2026, 1, 1), total_count: 2 },
+          { project_id: project2.id, created_event_at_granularity_monthly: Date.new(2026, 1, 1), total_count: 1 },
+          { project_id: 0, created_event_at_granularity_monthly: Date.new(2026, 1, 1), total_count: 1 }
+        ]))
+      end
+
+      it 'orders projects by session count' do
+        request = {
+          dimensions: [{ identifier: :project_id }],
+          metrics: [{ identifier: :total_count }],
+          order: [{ identifier: :total_count, direction: :desc }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return([
+          { project_id: project1.id, total_count: 3 },
+          a_hash_including(total_count: 1),
+          a_hash_including(total_count: 1)
+        ])
+      end
+    end
+
     describe 'created_event_at' do
       let(:sessions_data) do
         [
@@ -264,8 +411,8 @@ RSpec.describe Analytics::AggregationEngines::AgentPlatformSessions, :click_hous
         }
 
         expect(engine).to execute_aggregation(request).and_return(match_array([
-          { created_event_at_monthly: 10.days.ago.beginning_of_month.to_date, total_count: 2 },
-          { created_event_at_monthly: 100.days.ago.beginning_of_month.to_date, total_count: 1 }
+          { created_event_at_granularity_monthly: 10.days.ago.beginning_of_month.to_date, total_count: 2 },
+          { created_event_at_granularity_monthly: 100.days.ago.beginning_of_month.to_date, total_count: 1 }
         ]))
       end
 
@@ -276,8 +423,8 @@ RSpec.describe Analytics::AggregationEngines::AgentPlatformSessions, :click_hous
         }
 
         expect(engine).to execute_aggregation(request).and_return(match_array([
-          { created_event_at_weekly: 10.days.ago.beginning_of_week.to_date, total_count: 2 },
-          { created_event_at_weekly: 100.days.ago.beginning_of_week.to_date, total_count: 1 }
+          { created_event_at_granularity_weekly: 10.days.ago.beginning_of_week.to_date, total_count: 2 },
+          { created_event_at_granularity_weekly: 100.days.ago.beginning_of_week.to_date, total_count: 1 }
         ]))
       end
     end
@@ -449,6 +596,67 @@ RSpec.describe Analytics::AggregationEngines::AgentPlatformSessions, :click_hous
         expect(engine).to execute_aggregation(request).and_return(match_array([
           { flow_type: 'duo_chat', users_count: 2 },
           { flow_type: 'code_review', users_count: 1 }
+        ]))
+      end
+    end
+
+    describe 'features_count' do
+      let(:sessions_data) do
+        [
+          {
+            session_id: 1,
+            user_id: 1,
+            flow_type: 'duo_chat',
+            project: project1,
+            created_at: 10.days.ago,
+            environment: 'prod'
+          },
+          {
+            session_id: 2,
+            user_id: 1,
+            flow_type: 'code_review',
+            project: project1,
+            created_at: 10.days.ago,
+            environment: 'prod'
+          },
+          {
+            session_id: 3,
+            user_id: 1,
+            flow_type: 'duo_chat',
+            project: project1,
+            created_at: 10.days.ago,
+            environment: 'prod'
+          },
+          {
+            session_id: 4,
+            user_id: 2,
+            flow_type: 'duo_chat',
+            project: project1,
+            created_at: 10.days.ago,
+            environment: 'prod'
+          }
+        ]
+      end
+
+      it 'counts distinct flow types' do
+        request = {
+          metrics: [{ identifier: :features_count }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return([
+          { features_count: 2 }
+        ])
+      end
+
+      it 'counts distinct flow types grouped by user' do
+        request = {
+          dimensions: [{ identifier: :user_id }],
+          metrics: [{ identifier: :features_count }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return(match_array([
+          { user_id: 1, features_count: 2 },
+          { user_id: 2, features_count: 1 }
         ]))
       end
     end
@@ -696,12 +904,19 @@ RSpec.describe Analytics::AggregationEngines::AgentPlatformSessions, :click_hous
             { identifier: :"duration.min" },
             { identifier: :"duration.max" },
             { identifier: :"duration.mean" },
-            { identifier: :"duration.quantile", parameters: { quantile: 0.5 } }
+            { identifier: :"duration.quantile", parameters: { quantile: 0.5 } },
+            { identifier: :"duration.sum" }
           ]
         }
 
         expect(engine).to execute_aggregation(request).and_return([
-          { duration__min: 30, duration__max: 120, duration__mean: 75.0, duration__quantile_d2cba: 75.0 }
+          {
+            duration__min: 30,
+            duration__max: 120,
+            duration__mean: 75.0,
+            duration__quantile_d2cba: 75.0,
+            duration__sum: 300
+          }
         ])
       end
 
@@ -821,6 +1036,136 @@ RSpec.describe Analytics::AggregationEngines::AgentPlatformSessions, :click_hous
       end
     end
 
+    describe 'user_id_not' do
+      it 'excludes sessions for the given user GlobalID' do
+        request = {
+          metrics: [{ identifier: :total_count }],
+          filters: [{ identifier: :user_id_not, values: "gid://gitlab/User/1" }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return([
+          { total_count: 3 }
+        ])
+      end
+    end
+
+    describe 'flow_type_not' do
+      it 'excludes sessions with the given flow_type' do
+        request = {
+          metrics: [{ identifier: :total_count }],
+          filters: [{ identifier: :flow_type_not, values: 'duo_chat' }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return([
+          { total_count: 3 }
+        ])
+      end
+
+      it 'excludes sessions with any of the given flow_types' do
+        request = {
+          metrics: [{ identifier: :total_count }],
+          filters: [{ identifier: :flow_type_not, values: %w[duo_chat code_review] }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return([
+          { total_count: 1 }
+        ])
+      end
+    end
+
+    describe 'project_id' do
+      let_it_be(:project2) { create(:project) }
+
+      let(:sessions_data) do
+        [
+          {
+            session_id: 1,
+            user_id: 1,
+            flow_type: 'chat',
+            project: project1,
+            created_at: 10.days.ago,
+            environment: 'prod'
+          },
+          {
+            session_id: 2,
+            user_id: 1,
+            flow_type: 'chat',
+            project: project2,
+            created_at: 10.days.ago,
+            environment: 'prod'
+          }
+        ]
+      end
+
+      it 'filters sessions by single project GlobalID' do
+        request = {
+          metrics: [{ identifier: :total_count }],
+          filters: [{ identifier: :project_id, values: project1.to_global_id.to_s }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return([
+          { total_count: 1 }
+        ])
+      end
+
+      it 'filters sessions by multiple project GlobalIDs' do
+        request = {
+          metrics: [{ identifier: :total_count }],
+          filters: [{ identifier: :project_id,
+                      values: [project1.to_global_id.to_s, project2.to_global_id.to_s] }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return([
+          { total_count: 2 }
+        ])
+      end
+
+      it 'excludes sessions for the given project GlobalID' do
+        request = {
+          metrics: [{ identifier: :total_count }],
+          filters: [{ identifier: :project_id_not, values: project1.to_global_id.to_s }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return([
+          { total_count: 1 }
+        ])
+      end
+
+      context 'with a session that is not scoped to a project' do
+        let(:sessions_data) do
+          [
+            {
+              session_id: 1,
+              user_id: 1,
+              flow_type: 'chat',
+              project: project1,
+              created_at: 10.days.ago,
+              environment: 'prod'
+            },
+            {
+              session_id: 2,
+              user_id: 1,
+              flow_type: 'chat',
+              namespace: project1.project_namespace,
+              created_at: 10.days.ago,
+              environment: 'prod'
+            }
+          ]
+        end
+
+        it 'returns the unscoped session, because the column holds `0` rather than NULL' do
+          request = {
+            metrics: [{ identifier: :total_count }],
+            filters: [{ identifier: :project_id_not, values: project1.to_global_id.to_s }]
+          }
+
+          expect(engine).to execute_aggregation(request).and_return([
+            { total_count: 1 }
+          ])
+        end
+      end
+    end
+
     describe 'created_event_at' do
       it 'filters sessions by created_event_at start date' do
         request = {
@@ -855,6 +1200,33 @@ RSpec.describe Analytics::AggregationEngines::AgentPlatformSessions, :click_hous
         ])
       end
     end
+
+    describe 'features_count' do
+      it 'keeps only users within the given range of distinct flow types' do
+        request = {
+          dimensions: [{ identifier: :user_id }],
+          metrics: [{ identifier: :features_count }],
+          filters: [{ identifier: :features_count, values: (2..) }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return([
+          { user_id: 3, features_count: 2 }
+        ])
+      end
+
+      it 'filters out users above the range' do
+        request = {
+          dimensions: [{ identifier: :user_id }],
+          metrics: [{ identifier: :features_count }],
+          filters: [{ identifier: :features_count, values: (..1) }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return(match_array([
+          { user_id: 1, features_count: 1 },
+          { user_id: 2, features_count: 1 }
+        ]))
+      end
+    end
   end
 
   describe '#count' do
@@ -870,7 +1242,7 @@ RSpec.describe Analytics::AggregationEngines::AgentPlatformSessions, :click_hous
     end
 
     it 'returns the number of aggregated rows via a database query' do
-      request = Gitlab::Database::Aggregation::Request.new(
+      request = Gitlab::Analytics::Aggregation::Request.new(
         dimensions: [{ identifier: :flow_type }],
         metrics: [{ identifier: :total_count }]
       )
@@ -973,6 +1345,7 @@ RSpec.describe Analytics::AggregationEngines::AgentPlatformSessions, :click_hous
           { identifier: :total_count },
           { identifier: :finished_count },
           { identifier: :users_count },
+          { identifier: :features_count },
           { identifier: :mean_duration },
           { identifier: :completion_rate },
           { identifier: :duration_quantile, parameters: { quantile: 0.5 } },
@@ -981,7 +1354,8 @@ RSpec.describe Analytics::AggregationEngines::AgentPlatformSessions, :click_hous
         filters: [
           { identifier: :user_id, values: %w[gid://gitlab/User/1 gid://gitlab/User/2] },
           { identifier: :flow_type, values: %w[duo_chat code_review] },
-          { identifier: :created_event_at, values: (60.days.ago..5.days.ago) }
+          { identifier: :created_event_at, values: (60.days.ago..5.days.ago) },
+          { identifier: :features_count, values: (1..) }
         ],
         order: [{ identifier: :user_id, direction: :desc }, { identifier: :mean_duration, direction: :desc }]
       }
@@ -997,10 +1371,11 @@ RSpec.describe Analytics::AggregationEngines::AgentPlatformSessions, :click_hous
         {
           flow_type: 'code_review',
           user_id: 2,
-          created_event_at_monthly: 12.days.ago.beginning_of_month.to_date,
+          created_event_at_granularity_monthly: 12.days.ago.beginning_of_month.to_date,
           total_count: 2,
           finished_count: 1,
           users_count: 1,
+          features_count: 1,
           mean_duration: 60.0,
           completion_rate: 0.5,
           duration_quantile_d2cba: 60.0,
@@ -1010,10 +1385,11 @@ RSpec.describe Analytics::AggregationEngines::AgentPlatformSessions, :click_hous
         {
           flow_type: 'code_review',
           user_id: 1,
-          created_event_at_monthly: 10.days.ago.beginning_of_month.to_date,
+          created_event_at_granularity_monthly: 10.days.ago.beginning_of_month.to_date,
           total_count: 1,
           finished_count: 1,
           users_count: 1,
+          features_count: 1,
           mean_duration: 150.0,
           completion_rate: 1.0,
           duration_quantile_d2cba: 150.0,
@@ -1023,10 +1399,11 @@ RSpec.describe Analytics::AggregationEngines::AgentPlatformSessions, :click_hous
         {
           flow_type: 'duo_chat',
           user_id: 1,
-          created_event_at_monthly: 15.days.ago.beginning_of_month.to_date,
+          created_event_at_granularity_monthly: 15.days.ago.beginning_of_month.to_date,
           total_count: 1,
           finished_count: 1,
           users_count: 1,
+          features_count: 1,
           mean_duration: 120.0,
           completion_rate: 1.0,
           duration_quantile_d2cba: 120.0,
@@ -1036,10 +1413,11 @@ RSpec.describe Analytics::AggregationEngines::AgentPlatformSessions, :click_hous
         {
           flow_type: 'duo_chat',
           user_id: 1,
-          created_event_at_monthly: 50.days.ago.beginning_of_month.to_date,
+          created_event_at_granularity_monthly: 50.days.ago.beginning_of_month.to_date,
           total_count: 1,
           finished_count: 1,
           users_count: 1,
+          features_count: 1,
           mean_duration: 90.0,
           completion_rate: 1.0,
           duration_quantile_d2cba: 90.0,

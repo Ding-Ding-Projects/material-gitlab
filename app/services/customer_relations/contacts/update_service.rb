@@ -15,6 +15,10 @@ module CustomerRelations
 
       private
 
+      def allowed?
+        Ability.allowed?(current_user, :update_crm_contact, group)
+      end
+
       def handle_active_param
         return if params[:active].nil?
 

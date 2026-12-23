@@ -11,7 +11,10 @@ module GitlabSubscriptions
     def execute
       return ServiceResponse.error(message: 'User opt-in required to track credits purchase') unless user_opted_in?
 
-      enqueue_worker
+      credits = previous_monthly_commitment_credits
+      return ServiceResponse.error(message: 'Monthly commitment unavailable') if credits.nil?
+
+      enqueue_worker(credits)
 
       ServiceResponse.success
     end
@@ -24,12 +27,28 @@ module GitlabSubscriptions
       user.onboarding_status_email_opt_in
     end
 
-    def enqueue_worker
+    def previous_monthly_commitment_credits
+      return monthly_commitment_credits unless Feature.enabled?(:cart_abandonment_server_side_credits, namespace)
+
+      response = GitlabSubscriptions::FetchMonthlyCommitmentService
+        .new(namespace_id: namespace.id, cache_mode: :read)
+        .execute
+
+      response.payload[:total_credits] if response.success?
+    rescue ::Gitlab::SubscriptionPortal::SubscriptionUsageClient::ResponseError
+      # The client already reports these to error tracking.
+      nil
+    rescue StandardError => e
+      ::Gitlab::ErrorTracking.track_exception(e, namespace_id: namespace.id)
+      nil
+    end
+
+    def enqueue_worker(credits)
       GitlabSubscriptions::CartAbandonmentCreditsPurchaseWorker.perform_in(
         3.hours,
         user.id,
         namespace.id,
-        monthly_commitment_credits
+        credits
       )
     end
   end

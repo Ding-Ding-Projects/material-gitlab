@@ -3,7 +3,6 @@ import { GlButton } from '@gitlab/ui';
 import { createAlert, VARIANT_INFO } from '~/alert';
 import Poll from '~/lib/utils/poll';
 import axios from '~/lib/utils/axios_utils';
-import { s__ } from '~/locale';
 import { calculateRemainingMilliseconds, isValidDateString } from '~/lib/utils/datetime_utility';
 import { I18N_PHONE_NUMBER_VERIFICATION_UNAVAILABLE } from '../constants';
 import InternationalPhoneInput from './international_phone_input.vue';
@@ -48,7 +47,7 @@ export default {
   mounted() {
     this.setSendAllowedOn(this.phoneNumber?.sendAllowedAfter);
   },
-  beforeDestroy() {
+  beforeUnmount() {
     this.stopPolling();
   },
   methods: {
@@ -122,9 +121,6 @@ export default {
       this.poll = null;
     },
   },
-  i18n: {
-    verifyWithCreditCard: s__('IdentityVerification|Verify with a credit card instead?'),
-  },
 };
 </script>
 <template>
@@ -171,7 +167,7 @@ export default {
       class="gl-mt-5 gl-text-sm"
       data-testid="verify-with-card-btn"
       @click="$emit('exemption-requested')"
-      >{{ $options.i18n.verifyWithCreditCard }}</gl-button
+      >{{ s__('IdentityVerification|Verify with a credit card instead?') }}</gl-button
     >
   </div>
 </template>

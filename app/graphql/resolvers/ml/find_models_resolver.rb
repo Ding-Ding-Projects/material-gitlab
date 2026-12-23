@@ -29,6 +29,8 @@ module Resolvers
         }
 
         ::Projects::Ml::ModelFinder.new(object, find_params).execute
+          .including_user
+          .including_latest_version_project
       end
     end
   end

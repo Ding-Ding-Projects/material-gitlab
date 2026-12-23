@@ -122,21 +122,35 @@ describe('AttributeScopesList', () => {
       expect(findExcludingIn(section).find('p').classes()).toContain('gl-font-bold');
     });
 
-    it('renders a "+ N more" hint when more attributes exist than were loaded', () => {
-      createComponent({ attributeScopes: [businessImpactTruncated] });
+    describe('when more attributes exist than were loaded', () => {
+      let section;
 
-      const section = findSections().at(0);
-      // 5 total - 2 loaded = 3, 4 total - 1 loaded = 3
-      expect(findIncludingMore(section).text()).toBe('+ 3 more');
-      expect(findExcludingMore(section).text()).toBe('+ 3 more');
+      beforeEach(() => {
+        createComponent({ attributeScopes: [businessImpactTruncated] });
+
+        section = findSections().at(0);
+      });
+
+      it('renders a "+ N more" hint', () => {
+        // 5 total - 2 loaded = 3, 4 total - 1 loaded = 3
+        expect(findIncludingMore(section).text()).toBe('+ 3 more');
+        expect(findExcludingMore(section).text()).toBe('+ 3 more');
+      });
     });
 
-    it('does not render a "+ N more" hint when all attributes are loaded', () => {
-      createComponent({ attributeScopes: [application] });
+    describe('when all attributes are loaded', () => {
+      let section;
 
-      const section = findSections().at(0);
-      expect(findIncludingMore(section).exists()).toBe(false);
-      expect(findExcludingMore(section).exists()).toBe(false);
+      beforeEach(() => {
+        createComponent({ attributeScopes: [application] });
+
+        section = findSections().at(0);
+      });
+
+      it('does not render a "+ N more" hint', () => {
+        expect(findIncludingMore(section).exists()).toBe(false);
+        expect(findExcludingMore(section).exists()).toBe(false);
+      });
     });
   });
 
@@ -175,10 +189,14 @@ describe('AttributeScopesList', () => {
       expect(findCount().text()).toBe('3 attributes');
     });
 
-    it('uses singular form when total is 1', () => {
-      createComponent({ attributeScopes: [application], compact: true });
+    describe('when total is 1', () => {
+      beforeEach(() => {
+        createComponent({ attributeScopes: [application], compact: true });
+      });
 
-      expect(findCount().text()).toBe('1 attribute');
+      it('uses singular form', () => {
+        expect(findCount().text()).toBe('1 attribute');
+      });
     });
 
     it('counts the server-side total, not just the loaded attributes', () => {
@@ -188,10 +206,14 @@ describe('AttributeScopesList', () => {
       expect(findCount().text()).toBe('5 attributes');
     });
 
-    it('renders nothing when no category has including attributes', () => {
-      createComponent({ attributeScopes: [exposure], compact: true });
+    describe('when no category has including attributes', () => {
+      beforeEach(() => {
+        createComponent({ attributeScopes: [exposure], compact: true });
+      });
 
-      expect(findIncluding().exists()).toBe(false);
+      it('renders nothing', () => {
+        expect(findIncluding().exists()).toBe(false);
+      });
     });
 
     it('omits the "Including:" prefix', () => {

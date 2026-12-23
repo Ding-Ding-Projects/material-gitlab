@@ -23,13 +23,11 @@ FactoryBot.modify do
     end
 
     trait :published do
-      after(:create) do |issue|
-        issue.create_status_page_published_incident!
-      end
+      after(:create, &:create_status_page_published_incident!)
     end
 
     trait :with_sla do
-      issuable_sla
+      issuable_sla { association(:issuable_sla, issue: instance, strategy: :build) }
     end
 
     trait :with_synced_epic do

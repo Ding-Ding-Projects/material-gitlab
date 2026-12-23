@@ -72,23 +72,20 @@ module Security
       end
 
       def present_in_scan?(existing_identifier)
-        primary_identifiers.any? do |incoming_identifier|
-          incoming_identifier.external_type == existing_identifier.external_type &&
-            incoming_identifier.external_id == existing_identifier.external_id
-        end
+        scanned_identifier_keys.include?(
+          [existing_identifier.external_type, existing_identifier.external_id]
+        )
       end
 
-      # rubocop:disable CodeReuse/ActiveRecord
       def existing_identifiers_for(vulnerabilities)
-        unresolved_findings = ::Vulnerabilities::Finding.where(
-          vulnerability_id: vulnerabilities.select(:vulnerability_id)
+        unresolved_findings = ::Vulnerabilities::Finding.by_vulnerability(
+          vulnerabilities.select(:vulnerability_id)
         )
 
-        ::Vulnerabilities::Identifier.where(
-          id: unresolved_findings.select(:primary_identifier_id)
+        ::Vulnerabilities::Identifier.id_in(
+          unresolved_findings.select(:primary_identifier_id)
         )
       end
-      # rubocop:enable CodeReuse/ActiveRecord
 
       def vulnerabilities_resolved_on_default_branch
         ::Vulnerabilities::Read
@@ -100,7 +97,13 @@ module Security
       end
 
       def primary_identifier_types
-        primary_identifiers.map(&:external_type).uniq
+        @primary_identifier_types ||= primary_identifiers.map(&:external_type).to_set
+      end
+
+      def scanned_identifier_keys
+        @scanned_identifier_keys ||= primary_identifiers.map do |identifier|
+          [identifier.external_type, identifier.external_id]
+        end.to_set
       end
     end
   end

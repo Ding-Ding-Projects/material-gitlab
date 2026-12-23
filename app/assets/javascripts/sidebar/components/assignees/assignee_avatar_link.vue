@@ -1,5 +1,5 @@
 <script>
-import { GlTooltipDirective, GlLink } from '@gitlab/ui';
+import { GlLink } from '@gitlab/ui';
 import { TYPE_ISSUE, TYPE_MERGE_REQUEST } from '~/issues/constants';
 import { isGid, getIdFromGraphQLId } from '~/graphql_shared/utils';
 import AssigneeAvatar from './assignee_avatar.vue';
@@ -9,9 +9,6 @@ export default {
   components: {
     AssigneeAvatar,
     GlLink,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   props: {
     user: {
@@ -33,7 +30,7 @@ export default {
       return this.isMergeRequest && !canMerge;
     },
     assigneeUrl() {
-      return this.user.web_url || this.user.webUrl;
+      return this.user.webPath;
     },
     assigneeId() {
       return isGid(this.user.id) ? getIdFromGraphQLId(this.user.id) : this.user.id;
@@ -55,7 +52,7 @@ export default {
     <!-- use gl-flex so that slot can be appropriately styled -->
     <span class="gl-flex">
       <assignee-avatar :user="user" :img-size="24" :issuable-type="issuableType" />
-      <slot></slot>
+      <slot />
     </span>
   </gl-link>
 </template>

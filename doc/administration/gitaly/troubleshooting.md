@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Gitaly
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting Gitaly
 ---
 
@@ -27,7 +27,7 @@ When using standalone Gitaly servers, you must make sure they are the same versi
 as GitLab to ensure full compatibility:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Gitaly servers**.
+1. In the left sidebar, select **Instance overview** > **Gitaly servers**.
 1. Confirm all Gitaly servers indicate that they are up to date.
 
 ## Find storage resource details
@@ -238,7 +238,7 @@ Confirm the following are all true:
   ```
 
 To fix this problem, confirm that your [`gitlab-secrets.json` file](configure_gitaly.md#configure-gitaly-servers)
-on the Gitaly server matches the one on Gitaly client. If it doesn't match,
+on the Gitaly server matches the one on the Gitaly client. If it doesn't match,
 update the secrets file on the Gitaly server to match the Gitaly client, then
 [reconfigure](../restart_gitlab.md#reconfigure-a-linux-package-installation).
 
@@ -318,7 +318,7 @@ echo $http_proxy
 echo $https_proxy
 ```
 
-If either of these variables have a value, your Gitaly CLI connections may be getting routed through
+If either of these variables has a value, your Gitaly CLI connections may be getting routed through
 a proxy which cannot connect to Gitaly.
 
 To remove the proxy setting, run the following commands (depending on which variables had values):
@@ -442,16 +442,24 @@ and:
 
 ## Gitaly fails to fork processes stored on `noexec` file systems
 
-Applying the `noexec` option to a mount point (for example, `/var`) causes Gitaly to throw `permission denied` errors
-related to forking processes. For example:
+Applying the `noexec` option to a mount point (for example, `/var`) causes Gitaly to fail with `permission denied` errors
+when it tries to run its bundled binaries. For example:
 
-```shell
-fork/exec /var/opt/gitlab/gitaly/run/gitaly-2057/gitaly-git2go: permission denied
+```plaintext
+creating Git command factory: setting up Git execution environment: constructing Git environment: checking bundled Git binary "gitaly-git-mvcc": permission denied
 ```
 
 To resolve this, remove the `noexec` option from the file system mount. An alternative is to change the Gitaly runtime directory:
 
-1. Add `gitaly['runtime_dir'] = '<PATH_WITH_EXEC_PERM>'` to `/etc/gitlab/gitlab.rb` and specify a location without `noexec` set.
+1. In `/etc/gitlab/gitlab.rb`, set `runtime_dir` in `gitaly['configuration']` to a location without `noexec` set:
+
+   ```ruby
+   gitaly['configuration'] = {
+     # ...
+     runtime_dir: '<PATH_WITH_EXEC_PERM>',
+   }
+   ```
+
 1. Run `sudo gitlab-ctl reconfigure`.
 
 ## Commit signing fails with `invalid argument` or `invalid data`
@@ -607,7 +615,7 @@ In GitLab 17.0, support for configuring storages with duplicate paths [was remov
 must remove duplicate storage configuration from `gitaly` configuration.
 
 > [!warning]
-> Only use this Rake task when the old and new storages share the same disk path on the same Gitaly server. Using the this Rake task in any other situation
+> Only use this Rake task when the old and new storages share the same disk path on the same Gitaly server. Using this Rake task in any other situation
 > causes the repository to become unavailable. Use the [project repository storage moves API](../../api/project_repository_storage_moves.md) to transfer
 > projects between storages in all other situations.
 

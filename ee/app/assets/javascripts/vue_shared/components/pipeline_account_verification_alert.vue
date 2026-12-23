@@ -1,21 +1,18 @@
 <script>
-import { GlAlert } from '@gitlab/ui';
+import { GlAlert, GlButton } from '@gitlab/ui';
 import { s__ } from '~/locale';
 
 const DEFAULT_TITLE = s__(
   'IdentityVerification|Before you can run pipelines, we need to verify your account.',
 );
+const DEFAULT_DESCRIPTION = s__(
+  `IdentityVerification|We won't ask you for this information again. It will never be used for marketing purposes.`,
+);
+const DEFAULT_BUTTON_TEXT = s__('IdentityVerification|Verify my account');
 
 export default {
   name: 'PipelineAccountVerificationAlert',
-  components: { GlAlert },
-  i18n: {
-    title: DEFAULT_TITLE,
-    description: s__(
-      `IdentityVerification|We won't ask you for this information again. It will never be used for marketing purposes.`,
-    ),
-    buttonText: s__('IdentityVerification|Verify my account'),
-  },
+  components: { GlAlert, GlButton },
   inject: ['identityVerificationRequired', 'identityVerificationPath'],
   props: {
     title: {
@@ -23,10 +20,35 @@ export default {
       required: false,
       default: DEFAULT_TITLE,
     },
+    description: {
+      type: String,
+      required: false,
+      default: DEFAULT_DESCRIPTION,
+    },
+    buttonText: {
+      type: String,
+      required: false,
+      default: DEFAULT_BUTTON_TEXT,
+    },
     dismissible: {
       type: Boolean,
       required: false,
       default: true,
+    },
+    openInNewTab: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    buttonVariant: {
+      type: String,
+      required: false,
+      default: 'confirm',
+    },
+    sticky: {
+      type: Boolean,
+      required: false,
+      default: false,
     },
   },
   data() {
@@ -46,12 +68,22 @@ export default {
   <gl-alert
     v-if="identityVerificationRequired && isVisible"
     :title="title"
-    :primary-button-text="$options.i18n.buttonText"
-    :primary-button-link="identityVerificationPath"
     :dismissible="dismissible"
     variant="danger"
+    :sticky="sticky"
     @dismiss="dismissAlert"
   >
-    {{ $options.i18n.description }}
+    {{ description }}
+    <template #actions>
+      <gl-button
+        class="gl-alert-action"
+        category="primary"
+        :variant="buttonVariant"
+        :href="identityVerificationPath"
+        :target="openInNewTab ? '_blank' : undefined"
+      >
+        {{ buttonText }}
+      </gl-button>
+    </template>
   </gl-alert>
 </template>

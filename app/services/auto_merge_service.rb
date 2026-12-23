@@ -28,6 +28,8 @@ class AutoMergeService < BaseService
 
   def execute(merge_request, strategy = nil)
     strategy ||= preferred_strategy(merge_request)
+    return update(merge_request) if repeated_set?(merge_request, strategy)
+
     instance = auto_merge_service_instance(merge_request, strategy)
 
     return :failed unless instance&.available_for?(merge_request)
@@ -78,6 +80,13 @@ class AutoMergeService < BaseService
   end
 
   private
+
+  def repeated_set?(merge_request, strategy)
+    merge_request.auto_merge_enabled? &&
+      merge_request.auto_merge_strategy == strategy &&
+      merge_request.merge_user_id.present? &&
+      merge_request.can_be_merged_by?(current_user)
+  end
 
   def auto_merge_service_instance(merge_request, strategy)
     strong_memoize_with(:auto_merge_service_instance, merge_request, strategy) do

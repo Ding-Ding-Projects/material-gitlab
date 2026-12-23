@@ -19,7 +19,7 @@
     > This change affects you only if you're using the [GitLab NGINX chart](https://docs.gitlab.com/charts/charts/nginx/),
     > and you have set your own NGINX RBAC rules.
     >
-    > If you're using your own [external NGINX chart](https://docs.gitlab.com/charts/advanced/external-nginx/),
+    > If you're using your own [external NGINX chart](https://docs.gitlab.com/charts/advanced/external-ingress/nginx/),
     > or you're using the GitLab NGINX chart without any NGINX RBAC rules changes, this deprecation doesn't apply to you.
 
     In GitLab 17.6 (Helm chart 8.6), the GitLab chart updated the default NGINX

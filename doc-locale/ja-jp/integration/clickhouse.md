@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 title: ClickHouse
 ---
@@ -414,7 +414,7 @@ GitLab Self-Managed用ClickHouseの場合、バージョンアップグレード
 
 アップグレードする前に下記をご確認ください:
 
-1. 破壊的な変更については、[ClickHouseのリリースノート](https://clickhouse.com/docs/category/changelog)をご確認ください。
+1. 破壊的変更については、[ClickHouseのリリースノート](https://clickhouse.com/docs/category/changelog)をご確認ください。
 1. GitLabのバージョンとの[互換性](#supported-clickhouse-versions)を確認してください。
 1. 非本番環境でアップグレードをテストしてください。
 1. 想定されるダウンタイムに備えるか、HAクラスターではローリングアップグレード戦略を採用してください。

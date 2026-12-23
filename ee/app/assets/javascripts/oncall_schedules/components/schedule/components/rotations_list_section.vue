@@ -109,7 +109,7 @@ export default {
           class="details-cell gl-sticky gl-left-0 gl-float-left gl-flex gl-items-center gl-justify-between"
         >
           <span
-            v-gl-tooltip="{ boundary: 'viewport', title: rotation.name }"
+            v-gl-tooltip="{ title: rotation.name }"
             class="gl-truncate gl-text-subtle"
             :aria-label="rotation.name"
             :data-testid="`rotation-name-${rotation.id}`"
@@ -122,7 +122,7 @@ export default {
           >
             <gl-button
               v-gl-modal="editRotationModalId"
-              v-gl-tooltip="{ boundary: 'viewport' }"
+              v-gl-tooltip
               category="tertiary"
               :title="$options.i18n.editRotationLabel"
               icon="pencil"
@@ -130,7 +130,7 @@ export default {
               @click="setRotationToUpdate(rotation)"
             /><gl-button
               v-gl-modal="deleteRotationModalId"
-              v-gl-tooltip="{ boundary: 'viewport' }"
+              v-gl-tooltip
               category="tertiary"
               :title="$options.i18n.deleteRotationLabel"
               icon="remove"

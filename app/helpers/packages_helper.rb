@@ -24,7 +24,7 @@ module PackagesHelper
   end
 
   def terraform_module_presenter(package)
-    presenter = ::Packages::TerraformModule::PackagePresenter.new(package)
+    presenter = ::Packages::TerraformModule::PackagePresenter.new(package, current_user)
     presenter.to_json
   end
 
@@ -81,12 +81,12 @@ module PackagesHelper
 
   def can_delete_packages?(project)
     Gitlab.config.packages.enabled &&
-      Ability.allowed?(current_user, :destroy_package, project)
+      Ability.allowed?(current_user, :delete_package, project)
   end
 
   def can_delete_group_packages?(group)
     group.packages_feature_enabled? &&
-      Ability.allowed?(current_user, :destroy_package, group)
+      Ability.allowed?(current_user, :delete_package, group)
   end
 
   def group_packages_template_data(group)

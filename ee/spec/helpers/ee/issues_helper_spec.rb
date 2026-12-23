@@ -3,16 +3,14 @@
 require "spec_helper"
 
 RSpec.describe EE::IssuesHelper, feature_category: :team_planning do
-  let_it_be(:group) { create :group }
-  let_it_be(:project) { create :project, group: group }
-  let_it_be(:issue) { create :issue, project: project }
+  let(:issue) { build_stubbed(:issue) }
 
   describe '#show_timeline_view_toggle?' do
     subject { helper.show_timeline_view_toggle?(issue) }
 
     it { is_expected.to be_falsy }
 
-    context 'issue is an incident' do
+    context 'when issue is an incident' do
       let(:issue) { build_stubbed(:incident) }
 
       it { is_expected.to be_falsy }
@@ -43,9 +41,7 @@ RSpec.describe EE::IssuesHelper, feature_category: :team_planning do
     let(:current_user) { double.as_null_object }
 
     before do
-      allow(helper).to receive(:current_user).and_return(current_user)
-      allow(helper).to receive(:image_path).and_return('#')
-      allow(helper).to receive(:url_for).and_return('#')
+      allow(helper).to receive_messages(current_user: current_user, image_path: '#', url_for: '#')
     end
 
     context 'when features are enabled' do
@@ -65,8 +61,6 @@ RSpec.describe EE::IssuesHelper, feature_category: :team_planning do
           has_blocked_issues_feature: 'true',
           has_issuable_health_status_feature: 'true',
           has_issue_weights_feature: 'true',
-          has_okrs_feature: 'true',
-          has_quality_management_feature: 'true',
           has_scoped_labels_feature: 'true'
         }
 
@@ -97,8 +91,6 @@ RSpec.describe EE::IssuesHelper, feature_category: :team_planning do
           has_blocked_issues_feature: 'false',
           has_issuable_health_status_feature: 'false',
           has_issue_weights_feature: 'false',
-          has_okrs_feature: 'false',
-          has_quality_management_feature: 'false',
           has_scoped_labels_feature: 'false'
         }
 

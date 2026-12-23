@@ -1,9 +1,10 @@
-# @feature_category: consumables_cost_management
+# @feature_category: usage_visibility
 
 #import "~/graphql_shared/fragments/page_info.fragment.graphql"
 
 query getSubscriptionCreditsUsageOverview(
   $namespacePath: ID
+  $organizationId: OrganizationsOrganizationID
   $startDate: ISO8601Date
   $endDate: ISO8601Date
   $usersListFirst: Int
@@ -15,6 +16,7 @@ query getSubscriptionCreditsUsageOverview(
 ) {
   subscriptionUsage(
     namespacePath: $namespacePath # SaaS subscription root group
+    organizationId: $organizationId
     startDate: $startDate
     endDate: $endDate
     flowTypes: $flowTypes
@@ -26,9 +28,8 @@ query getSubscriptionCreditsUsageOverview(
     endDate
 
     creditsUsed
-    dailyAverage
 
-    dailyUsage @gl_introduced(version: "18.11.0") {
+    dailyUsage {
       creditsUsed
       date
     }
@@ -48,9 +49,10 @@ query getSubscriptionCreditsUsageOverview(
           name
           username
           avatarUrl
-          entityType @gl_introduced(version: "19.0.0")
-          usage @gl_introduced(version: "19.0.0") {
+          entityType
+          usage {
             totalCreditsUsed
+            nonBillableCreditsUsed
           }
           blockedStatus {
             blocked

@@ -1,16 +1,10 @@
 <script>
-import { GlButton, GlEmptyState, GlLoadingIcon } from '@gitlab/ui';
-import { s__ } from '~/locale';
+import { GlButton, GlButtonGroup, GlEmptyState, GlLoadingIcon } from '@gitlab/ui';
 import PageHeading from '~/vue_shared/components/page_heading.vue';
-import {
-  STATUS_AWAITING_APPROVAL,
-  STATUS_DEGRADED,
-  STATUS_DEPLOYING,
-  STATUS_HEALTHY,
-  statusSortOrderMap,
-} from '../constants';
-import cdApplicationsQuery from '../graphql/cd_applications.query.graphql';
+import { VIEW_GRID, VIEW_LIST, VIEW_MODE_KEY } from '../constants';
+import cdApplicationsQuery from '../graphql/applications/cd_applications.query.graphql';
 import ApplicationCard from './application_card.vue';
+import ManageAccessPanel from './manage_access_panel.vue';
 import NewApplicationPanel from './new_application_panel.vue';
 import FilterBar from './shared/filter_bar.vue';
 
@@ -20,17 +14,21 @@ export default {
     ApplicationCard,
     FilterBar,
     GlButton,
+    GlButtonGroup,
     GlEmptyState,
     GlLoadingIcon,
+    ManageAccessPanel,
     NewApplicationPanel,
     PageHeading,
   },
   data() {
     return {
       organization: null,
+      isManageAccessPanelOpen: false,
       isPanelOpen: false,
       searchTerm: '',
-      selectedStatus: null,
+      selectedApplication: null,
+      viewMode: localStorage.getItem(VIEW_MODE_KEY) ?? VIEW_GRID,
     };
   },
   apollo: {
@@ -39,7 +37,6 @@ export default {
       variables() {
         return {
           search: this.searchTerm.trim(),
-          statuses: this.selectedStatus,
         };
       },
     },
@@ -48,10 +45,8 @@ export default {
     applications() {
       return this.organization?.cdApplications.nodes || [];
     },
-    displayedApplications() {
-      return this.applications.toSorted(
-        (a, b) => statusSortOrderMap[a.status] - statusSortOrderMap[b.status],
-      );
+    isGridView() {
+      return this.viewMode === VIEW_GRID;
     },
     isLoading() {
       return this.$apollo.queries.organization.loading;
@@ -60,45 +55,28 @@ export default {
       return this.organization?.id;
     },
     showFilterEmptyState() {
-      return this.searchTerm || this.selectedStatus;
-    },
-    statusButtons() {
-      return [
-        {
-          text: s__('ContinuousDeployment|All'),
-          id: null,
-          count: this.applications.length,
-        },
-        {
-          id: STATUS_AWAITING_APPROVAL,
-          count: this.applications.filter((app) => app.status === STATUS_AWAITING_APPROVAL).length,
-          text: s__('ContinuousDeployment|Awaiting approval'),
-        },
-        {
-          id: STATUS_DEGRADED,
-          count: this.applications.filter((app) => app.status === STATUS_DEGRADED).length,
-          text: s__('ContinuousDeployment|Degraded'),
-        },
-        {
-          id: STATUS_DEPLOYING,
-          count: this.applications.filter((app) => app.status === STATUS_DEPLOYING).length,
-          text: s__('ContinuousDeployment|Deploying'),
-        },
-        {
-          id: STATUS_HEALTHY,
-          count: this.applications.filter((app) => app.status === STATUS_HEALTHY).length,
-          text: s__('ContinuousDeployment|Healthy'),
-        },
-      ];
+      return this.searchTerm;
     },
   },
   methods: {
     clearFilters() {
       this.searchTerm = '';
-      this.selectedStatus = null;
+    },
+    handleManageAccess(application) {
+      this.selectedApplication = application;
+      this.isPanelOpen = false;
+      this.isManageAccessPanelOpen = true;
     },
     refetchQuery() {
       this.$apollo.queries.organization.refetch();
+    },
+    setGridView() {
+      this.viewMode = VIEW_GRID;
+      localStorage.setItem(VIEW_MODE_KEY, VIEW_GRID);
+    },
+    setListView() {
+      this.viewMode = VIEW_LIST;
+      localStorage.setItem(VIEW_MODE_KEY, VIEW_LIST);
     },
   },
 };
@@ -108,30 +86,57 @@ export default {
   <div>
     <page-heading :heading="s__('ContinuousDeployment|Applications')">
       <template #actions>
-        <gl-button variant="confirm" @click="isPanelOpen = true">
+        <gl-button-group>
+          <gl-button
+            icon="applications"
+            :selected="isGridView"
+            :aria-label="s__('ContinuousDeployment|Grid view')"
+            data-testid="grid-view-button"
+            @click="setGridView"
+          />
+          <gl-button
+            icon="list-bulleted"
+            :selected="!isGridView"
+            :aria-label="s__('ContinuousDeployment|List view')"
+            data-testid="list-view-button"
+            @click="setListView"
+          />
+        </gl-button-group>
+        <gl-button
+          variant="confirm"
+          data-testid="new-application-button"
+          @click="isPanelOpen = true"
+        >
           {{ s__('ContinuousDeployment|New application') }}
         </gl-button>
       </template>
     </page-heading>
 
     <filter-bar
-      :filters="statusButtons"
       :search-placeholder="s__('ContinuousDeployment|Search by name or description')"
       :search-term="searchTerm"
-      :selected-filter-id="selectedStatus"
-      @filter-selected="selectedStatus = $event"
       @search="searchTerm = $event"
     />
 
     <gl-loading-icon v-if="isLoading" size="lg" class="gl-mt-5" />
 
-    <template v-else-if="displayedApplications.length">
-      <!-- eslint-disable-next-line tailwindcss/no-arbitrary-value -->
-      <div class="gl-mt-5 gl-grid gl-grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gl-gap-3">
+    <template v-else-if="applications.length">
+      <!-- eslint-disable tailwindcss/no-arbitrary-value -->
+      <div
+        class="gl-mt-5 gl-gap-3"
+        :class="{
+          'gl-grid': isGridView,
+          'gl-grid-cols-[repeat(auto-fill,minmax(16rem,1fr))]': isGridView,
+        }"
+      >
+        <!-- eslint-enable tailwindcss/no-arbitrary-value -->
         <application-card
-          v-for="application in displayedApplications"
+          v-for="application in applications"
           :key="application.id"
+          :class="{ 'gl-mb-3': !isGridView }"
           :application="application"
+          :is-grid-view="isGridView"
+          @manage-access="handleManageAccess(application)"
         />
       </div>
     </template>
@@ -171,6 +176,12 @@ export default {
       :organization-id="organizationId"
       @close="isPanelOpen = false"
       @create="refetchQuery"
+    />
+
+    <manage-access-panel
+      :application="selectedApplication"
+      :open="isManageAccessPanelOpen"
+      @close="isManageAccessPanelOpen = false"
     />
   </div>
 </template>

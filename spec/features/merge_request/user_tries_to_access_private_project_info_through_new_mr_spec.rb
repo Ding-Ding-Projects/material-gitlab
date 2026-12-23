@@ -43,7 +43,7 @@ RSpec.describe 'Merge Request > User tries to access private project information
     end
 
     it "does not mention the project the user can't see the repo of" do
-      expect(page).not_to have_content('nothing-to-see-here')
+      expect(page).to have_no_text('nothing-to-see-here')
     end
 
     context 'when the user enters label information from the private project in the querystring' do
@@ -59,7 +59,7 @@ RSpec.describe 'Merge Request > User tries to access private project information
       end
 
       it 'does not expose the label name' do
-        expect(page).not_to have_content(inaccessible_label.name)
+        expect(page).to have_no_text(inaccessible_label.name)
       end
     end
   end

@@ -11,9 +11,16 @@ module API
         expose :id, documentation: { type: 'Integer', format: 'int64', example: 8 }
         expose :description, documentation: { type: 'String', example: 'test-1-20150125' }
         # TODO: remove in v5 https://gitlab.com/gitlab-org/gitlab/-/issues/415159
-        expose(:ip_address, documentation: { type: 'String', example: '127.0.0.1' }) { |_runner, _options| nil }
+        expose(:ip_address, documentation: {
+          type: 'String', example: '127.0.0.1',
+          desc: 'Always `null`. Deprecated. Use the runner manager fields in the GraphQL API instead.'
+        }) { |_runner, _options| nil }
         # TODO Remove in v5 in favor of `paused` for REST calls, see https://gitlab.com/gitlab-org/gitlab/-/issues/375709
-        expose :active, documentation: { type: 'Boolean', example: true }
+        expose :active,
+          documentation: {
+            type: 'Boolean', example: true,
+            desc: 'If `true`, the runner is allowed to receive jobs. Deprecated. Use `paused` instead.'
+          }
         expose :paused, documentation: { type: 'Boolean', example: false } do |runner|
           !runner.active
         end
@@ -22,7 +29,8 @@ module API
           documentation: { type: 'String', values: ::Ci::Runner.runner_types.keys, example: 'instance_type' }
         expose :name, documentation: { type: 'String', example: 'test' }
         expose :online?, as: :online, documentation: { type: 'Boolean', example: true }
-        expose :creator, as: :created_by, using: Entities::UserBasic, documentation: { type: 'Entities::UserBasic' },
+        expose :creator, as: :created_by, using: ::API::Entities::UserBasic,
+          documentation: { type: 'Entities::UserBasic' },
           if: proc { |runner, _options| Ability.allowed?(options[:current_user], :read_user, runner.creator) }
         expose :created_at, documentation: { type: 'DateTime', example: '2025-05-03T00:00:00.000Z' }
         # DEPRECATED

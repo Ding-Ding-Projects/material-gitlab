@@ -1,5 +1,14 @@
 <script>
-import { GlForm, GlButton, GlSprintf, GlLink, GlFormFields, GlFormInput } from '@gitlab/ui';
+import {
+  GlForm,
+  GlButton,
+  GlCollapsibleListboxFooter,
+  GlCollapsibleListboxFooterButton,
+  GlSprintf,
+  GlLink,
+  GlFormFields,
+  GlFormInput,
+} from '@gitlab/ui';
 import { formValidators } from '@gitlab/ui/src/utils';
 import csrf from '~/lib/utils/csrf';
 import { __, s__ } from '~/locale';
@@ -34,6 +43,8 @@ export default {
     ListboxInput,
     GlForm,
     GlButton,
+    GlCollapsibleListboxFooter,
+    GlCollapsibleListboxFooterButton,
     GlFormInput,
     GlSprintf,
     GlLink,
@@ -74,6 +85,7 @@ export default {
     return {
       serverValidations: { new_group_name: this.namespaceData.createErrors },
       formValues: {},
+      submitting: false,
       // eslint-disable-next-line vue/no-unused-properties
       skipCountryStateQueries: false, // used by mixin
     };
@@ -120,6 +132,9 @@ export default {
         result.new_group_name = {
           label: __('New group name'),
           groupAttrs: {
+            labelDescription: s__(
+              'InProductMarketing|A group is your workspace for managing members and settings',
+            ),
             class: 'gl-col-span-12',
           },
           validators: [formValidators.required(__('You must enter a new group name.'))],
@@ -233,6 +248,9 @@ export default {
   },
   methods: {
     onSubmit() {
+      if (this.submitting) return;
+
+      this.submitting = true;
       trackSaasTrialLeadSubmit(this.gtmSubmitEventLabel, this.userData.emailDomain);
       this.$refs.form.$el.submit();
     },
@@ -241,11 +259,6 @@ export default {
     },
   },
   i18n: {
-    firstNameLabel: LEADS_FIRST_NAME_LABEL,
-    lastNameLabel: LEADS_LAST_NAME_LABEL,
-    companyNameLabel: LEADS_COMPANY_NAME_LABEL,
-    phoneNumberLabel: LEADS_PHONE_NUMBER_LABEL,
-    phoneNumberDescription: TRIAL_PHONE_DESCRIPTION,
     countryPrompt: LEADS_COUNTRY_PROMPT,
     statePrompt: TRIAL_STATE_PROMPT,
     buttonText: s__('Trial|Activate my trial'),
@@ -253,9 +266,6 @@ export default {
     gitlabSubscription: TRIAL_GITLAB_SUBSCRIPTION_AGREEMENT,
     privacyStatement: TRIAL_PRIVACY_STATEMENT,
     cookiePolicy: TRIAL_COOKIE_POLICY,
-    creditsNote: s__(
-      'Trial|Any purchased GitLab Credits will continue to be used during your trial.',
-    ),
   },
   formId: 'create-trial-form',
 };
@@ -293,19 +303,14 @@ export default {
           @select="(val) => input && input(val)"
         >
           <template v-if="showCreateGroupButton" #footer="{ onSelect }">
-            <div
-              class="gl-flex gl-flex-col gl-border-t-1 gl-border-t-dropdown-divider !gl-p-2 !gl-pt-0 gl-border-t-solid"
-            >
-              <gl-button
-                category="tertiary"
-                block
-                class="!gl-mt-2 !gl-justify-start"
+            <gl-collapsible-listbox-footer>
+              <gl-collapsible-listbox-footer-button
                 data-testid="footer-bottom-button"
                 @click="handleCreateGroupClick(onSelect)"
               >
                 {{ __('Create group') }}
-              </gl-button>
-            </div>
+              </gl-collapsible-listbox-footer-button>
+            </gl-collapsible-listbox-footer>
           </template>
         </listbox-input>
       </template>
@@ -366,6 +371,7 @@ export default {
       data-testid="submit-button"
       class="js-no-auto-disable gl-w-full"
       :disabled="isLoadingCountryOrState"
+      :loading="submitting"
     >
       {{ $options.i18n.buttonText }}
     </gl-button>
@@ -390,7 +396,7 @@ export default {
       </gl-sprintf>
 
       <div class="gl-mt-5">
-        {{ $options.i18n.creditsNote }}
+        {{ s__('Trial|Any purchased GitLab Credits will continue to be used during your trial.') }}
       </div>
     </div>
   </gl-form>

@@ -17,7 +17,7 @@ module WebHooks
     end
 
     def execute(web_hook)
-      return error(DENIED, 401) unless authorized?(web_hook)
+      return error(DENIED, 403) unless authorized?(web_hook)
 
       if web_hook.destroy
         after_destroy(web_hook)
@@ -38,7 +38,7 @@ module WebHooks
     end
 
     def authorized?(web_hook)
-      Ability.allowed?(current_user, :admin_web_hook, web_hook)
+      Ability.allowed?(current_user, :delete_webhook, web_hook)
     end
   end
 end

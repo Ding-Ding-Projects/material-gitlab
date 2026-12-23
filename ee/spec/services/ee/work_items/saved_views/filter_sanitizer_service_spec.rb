@@ -350,6 +350,120 @@ RSpec.describe WorkItems::SavedViews::FilterSanitizerService, feature_category: 
       end
     end
 
+    describe 'scoped label wildcard validation' do
+      let_it_be(:label) { create(:group_label, group: group, title: 'frontend') }
+
+      context 'when scoped labels are licensed' do
+        before do
+          stub_licensed_features(scoped_labels: true)
+        end
+
+        context 'with a scoped label wildcard' do
+          let(:filter_data) { { label_wildcard_ids: ['workflow::*'] } }
+
+          it 'applies the wildcard without warning', :aggregate_failures do
+            expect(result.payload[:filters][:label_name]).to eq(['workflow::*'])
+            expect(result.payload[:warnings]).to be_empty
+          end
+        end
+
+        context 'with multiple scoped label wildcards' do
+          let(:filter_data) { { label_wildcard_ids: %w[workflow::* priority::*] } }
+
+          it 'applies every wildcard without warning', :aggregate_failures do
+            expect(result.payload[:filters][:label_name]).to eq(%w[workflow::* priority::*])
+            expect(result.payload[:warnings]).to be_empty
+          end
+        end
+
+        context 'with a legacy label_wildcard_id string' do
+          let(:filter_data) { { label_wildcard_id: 'workflow::*' } }
+
+          it 'applies the wildcard without warning', :aggregate_failures do
+            expect(result.payload[:filters][:label_name]).to eq(['workflow::*'])
+            expect(result.payload[:warnings]).to be_empty
+          end
+        end
+      end
+
+      context 'when scoped labels are not licensed' do
+        before do
+          stub_licensed_features(scoped_labels: false)
+        end
+
+        context 'with a scoped label wildcard' do
+          let(:filter_data) { { label_wildcard_ids: ['workflow::*'] } }
+
+          it 'drops the filter and warns that it was not applied', :aggregate_failures do
+            expect(result.payload[:filters]).not_to have_key(:label_name)
+            expect(result.payload[:warnings]).to contain_exactly(
+              { field: :label_name,
+                message: 'Label filter not applied: this namespace is not licensed for ' \
+                  'scoped labels (workflow::*)' }
+            )
+          end
+        end
+
+        context 'with multiple scoped label wildcards' do
+          let(:filter_data) { { label_wildcard_ids: %w[priority::* workflow::*] } }
+
+          it 'names every dropped wildcard in a single warning', :aggregate_failures do
+            expect(result.payload[:filters]).not_to have_key(:label_name)
+            expect(result.payload[:warnings]).to contain_exactly(
+              { field: :label_name,
+                message: 'Label filter not applied: this namespace is not licensed for ' \
+                  'scoped labels (priority::*, workflow::*)' }
+            )
+          end
+        end
+
+        context 'with a legacy label_wildcard_id string' do
+          let(:filter_data) { { label_wildcard_id: 'workflow::*' } }
+
+          it 'drops the filter and warns', :aggregate_failures do
+            expect(result.payload[:filters]).not_to have_key(:label_name)
+            expect(result.payload[:warnings].first[:field]).to eq(:label_name)
+          end
+        end
+
+        context 'with a scoped label wildcard alongside a plain wildcard' do
+          let(:filter_data) { { label_wildcard_ids: %w[Any workflow::*] } }
+
+          it 'keeps the plain wildcard and warns about the scoped one', :aggregate_failures do
+            expect(result.payload[:filters][:label_name]).to eq(['Any'])
+            expect(result.payload[:warnings].first[:field]).to eq(:label_name)
+          end
+        end
+
+        context 'with a scoped label wildcard alongside resolvable label IDs' do
+          let(:filter_data) { { label_wildcard_ids: ['workflow::*'], label_ids: [label.id] } }
+
+          it 'still applies the resolved labels', :aggregate_failures do
+            expect(result.payload[:filters][:label_name]).to eq([label.title])
+            expect(result.payload[:warnings].first[:field]).to eq(:label_name)
+          end
+        end
+
+        context 'with a scoped label wildcard in the negated context' do
+          let(:filter_data) { { not: { label_wildcard_ids: ['workflow::*'] } } }
+
+          it 'drops the filter and warns under the negated key', :aggregate_failures do
+            expect(result.payload[:filters][:not]).to be_blank
+            expect(result.payload[:warnings].first[:field]).to eq(:not_label_name)
+          end
+        end
+
+        context 'with a scoped label wildcard in the unioned context' do
+          let(:filter_data) { { or: { label_wildcard_ids: ['workflow::*'] } } }
+
+          it 'drops the filter and warns under the unioned key', :aggregate_failures do
+            expect(result.payload[:filters][:or]).to be_blank
+            expect(result.payload[:warnings].first[:field]).to eq(:or_label_names)
+          end
+        end
+      end
+    end
+
     describe 'error handling' do
       context 'when an ArgumentError is raised during validation' do
         let(:filter_data) { { iteration_id: [1] } }

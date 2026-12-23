@@ -28,7 +28,16 @@ module Mutations
           null: true,
           description: 'Whether the feature is enabled.'
 
+        field :warnings, [GraphQL::Types::String],
+          null: true,
+          experiment: { milestone: '19.7' },
+          description: 'Messages from warn-mode settings policies that flagged the change ' \
+            'without blocking it. The setting was still updated.'
+
         authorize :enable_secret_push_protection
+
+        authorize_granular_token permissions: :update_security_setting,
+          boundary_argument: :namespace_path, boundary_type: :project
 
         def resolve(namespace_path:, enable:)
           project = authorized_find!(project_path: namespace_path)
@@ -37,7 +46,8 @@ module Mutations
           response = ::Security::Configuration::SetSecretPushProtectionService
             .execute(current_user: current_user, project: project, enable: enable)
 
-          { pre_receive_secret_detection_enabled: response.payload[:enabled], errors: response.errors }
+          { pre_receive_secret_detection_enabled: response.payload[:enabled],
+            warnings: response.payload[:warnings].to_a, errors: response.errors }
         end
 
         private

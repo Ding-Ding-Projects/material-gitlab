@@ -25,13 +25,13 @@ RSpec.describe 'Merge request > User selects branches for new MR', :js, feature_
     page.within '.content' do
       click_link 'Create merge request'
     end
-    expect(page).to have_content('Source branch')
-    expect(page).to have_content('Target branch')
+    expect(page).to have_text('Source branch')
+    expect(page).to have_text('Target branch')
 
     first('.js-source-branch').click
     find('.gl-new-dropdown-item', match: :first).click
 
-    expect(page).to have_content "b83d6e3"
+    expect(page).to have_text "b83d6e3"
   end
 
   it 'selects the target branch sha when a tag with the same name exists' do
@@ -41,8 +41,8 @@ RSpec.describe 'Merge request > User selects branches for new MR', :js, feature_
       click_link 'Create merge request'
     end
 
-    expect(page).to have_content('Source branch')
-    expect(page).to have_content('Target branch')
+    expect(page).to have_text('Source branch')
+    expect(page).to have_text('Target branch')
 
     find('.js-source-branch').click
     select_listbox_item('master')
@@ -51,7 +51,7 @@ RSpec.describe 'Merge request > User selects branches for new MR', :js, feature_
     find('.gl-listbox-search-input').native.send_keys 'v1.1.0'
     select_listbox_item('v1.1.0')
 
-    expect(page).to have_content "b83d6e3"
+    expect(page).to have_text "b83d6e3"
   end
 
   it 'generates a diff for an orphaned branch' do
@@ -62,18 +62,18 @@ RSpec.describe 'Merge request > User selects branches for new MR', :js, feature_
     click_button "Compare branches"
     click_link "Changes"
 
-    expect(page).to have_content "README.md"
-    expect(page).to have_content "wm.png"
+    expect(page).to have_text "README.md"
+    expect(page).to have_text "wm.png"
 
     fill_in "merge_request_title", with: "Orphaned MR test"
     click_button "Create merge request"
 
-    page.within 'main' do
+    page.within '.panel-header-inner-actions' do
       click_button 'Code'
       click_button "Check out branch"
     end
 
-    expect(page).to have_content 'git checkout -b \'orphaned-branch\' \'origin/orphaned-branch\''
+    expect(page).to have_text 'git checkout -b \'orphaned-branch\' \'origin/orphaned-branch\''
   end
 
   context 'when target project cannot be viewed by the current user' do
@@ -82,8 +82,8 @@ RSpec.describe 'Merge request > User selects branches for new MR', :js, feature_
 
       visit project_new_merge_request_path(project, merge_request: { target_project_id: private_project.id })
 
-      expect(page).not_to have_content private_project.full_path
-      expect(page).to have_content project.full_path
+      expect(page).to have_text project.full_path
+      expect(page).to have_no_text private_project.full_path
     end
   end
 
@@ -93,15 +93,15 @@ RSpec.describe 'Merge request > User selects branches for new MR', :js, feature_
 
       visit project_new_merge_request_path(project, merge_request: { source_project_id: private_project.id })
 
-      expect(page).not_to have_content private_project.full_path
-      expect(page).to have_content project.full_path
+      expect(page).to have_text project.full_path
+      expect(page).to have_no_text private_project.full_path
     end
   end
 
   it 'populates source branch button' do
     visit project_new_merge_request_path(project, change_branches: true, merge_request: { target_branch: 'master', source_branch: 'fix' })
 
-    expect(find('.js-source-branch')).to have_content('fix')
+    expect(find('.js-source-branch')).to have_text('fix')
   end
 
   context 'on changes tab' do
@@ -128,9 +128,9 @@ RSpec.describe 'Merge request > User selects branches for new MR', :js, feature_
   it 'does not allow non-existing branches' do
     visit project_new_merge_request_path(project, merge_request: { target_branch: 'non-exist-target', source_branch: 'non-exist-source' })
 
-    expect(page).to have_content('The form contains the following errors')
-    expect(page).to have_content('Source branch "non-exist-source" does not exist')
-    expect(page).to have_content('Target branch "non-exist-target" does not exist')
+    expect(page).to have_text('The form contains the following errors')
+    expect(page).to have_text('Source branch "non-exist-source" does not exist')
+    expect(page).to have_text('Target branch "non-exist-target" does not exist')
   end
 
   context 'when a branch contains commits that both delete and add the same image' do
@@ -139,36 +139,63 @@ RSpec.describe 'Merge request > User selects branches for new MR', :js, feature_
 
       click_link "Changes"
 
-      expect(page).to have_content "6049019_460s.jpg"
+      expect(page).to have_text "6049019_460s.jpg"
     end
   end
 
   # Isolates a regression (see #24627)
   it 'does not show error messages on initial form' do
     visit project_new_merge_request_path(project)
-    expect(page).not_to have_selector('#error_explanation')
-    expect(page).not_to have_content('The form contains the following error')
+    expect(page).to have_no_css('#error_explanation')
+    expect(page).to have_no_text('The form contains the following error')
   end
 
-  context 'when a new merge request has a pipeline' do
-    let!(:pipeline) do
-      create(:ci_pipeline, sha: project.commit('fix').id, ref: 'fix', project: project)
+  context 'when the commits of a new merge request have pipelines', feature_category: :continuous_integration do
+    let_it_be(:head_commit) { project.commit('fix') }
+
+    # `fix` is two commits ahead of `master`, so the compare holds both commits.
+    let_it_be(:head_pipeline) { create(:ci_pipeline, project: project, ref: 'fix', sha: head_commit.id) }
+    let_it_be(:older_pipeline) { create(:ci_pipeline, project: project, ref: 'fix', sha: head_commit.parent_id) }
+
+    # Created last, so its id is never a prefix of the other ids in the page text.
+    let_it_be(:tag_pipeline) do
+      create(:ci_pipeline, project: project, ref: 'v1.0.0', tag: true, sha: head_commit.id)
     end
 
-    it 'shows pipelines for a new merge request' do
-      visit project_new_merge_request_path(
-        project,
-        merge_request: { target_branch: 'master', source_branch: 'fix' })
+    let(:new_merge_request_path) do
+      project_new_merge_request_path(project, merge_request: { target_branch: 'master', source_branch: 'fix' })
+    end
 
-      page.within('.merge-request') do
-        click_link 'Pipelines'
+    it 'limits the count on the Pipelines tab' do
+      stub_const('Projects::MergeRequests::ApplicationController::PIPELINE_DISPLAY_LIMIT', 1)
 
-        expect(page).to have_content "##{pipeline.id}"
+      visit new_merge_request_path
 
-        within('.merge-request-tabs') do
-          expect(page).to have_link('Pipelines 1')
-        end
+      expect(find('a[data-action="pipelines"] .gl-tab-counter-badge')).to have_text('1+', exact: true)
+    end
+
+    it 'lists the branch pipelines of every commit in the compare' do
+      visit new_merge_request_path
+
+      expect(page).to have_css('li.new-tab.active')
+      expect(page).to have_css('a[data-action="new"][aria-current="page"]')
+
+      # The sidebar has a Pipelines link too, so click the tab itself.
+      find('a[data-action="pipelines"]').click
+
+      expect(page).to have_css('li.pipelines-tab.active')
+      expect(page).to have_css('a[data-action="pipelines"][aria-current="page"]')
+      expect(page).to have_no_css('a[data-action="new"][aria-current="page"]')
+
+      within('#pipelines') do
+        expect(page).to have_text("##{head_pipeline.id}")
+        expect(page).to have_text("##{older_pipeline.id}")
+        expect(page).to have_testid('pipeline-table-row', count: 2)
+        expect(page).to have_no_text("##{tag_pipeline.id}")
       end
+
+      # The list can send its own count once it loads. It must match the count the server rendered.
+      expect(find('a[data-action="pipelines"] .gl-tab-counter-badge')).to have_text('2', exact: true)
     end
   end
 

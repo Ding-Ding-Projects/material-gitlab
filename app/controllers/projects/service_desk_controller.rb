@@ -11,7 +11,14 @@ class Projects::ServiceDeskController < Projects::ApplicationController
   end
 
   def update
-    Projects::UpdateService.new(project, current_user, { service_desk_enabled: params[:service_desk_enabled] }).execute
+    if invalid_service_desk_enabled_param?
+      return render json: { message: s_('ServiceDesk|Service Desk enabled must be true or false.') },
+        status: :unprocessable_entity
+    end
+
+    unless service_desk_enabled_param.nil?
+      Projects::UpdateService.new(project, current_user, { service_desk_enabled: service_desk_enabled_param }).execute
+    end
 
     cleanup_custom_email_if_disabled
 
@@ -27,12 +34,23 @@ class Projects::ServiceDeskController < Projects::ApplicationController
   private
 
   def cleanup_custom_email_if_disabled
-    return unless Gitlab::Utils.to_boolean(params[:service_desk_enabled]) == false
+    return unless service_desk_enabled_param == false
     return if project.service_desk_enabled?
     return unless project.service_desk_setting&.custom_email.present?
 
     ServiceDesk::CustomEmails::DestroyService.new(project: project, current_user: current_user).execute
   end
+
+  def invalid_service_desk_enabled_param?
+    permitted = params.permit(:service_desk_enabled)
+
+    permitted.key?(:service_desk_enabled) && [true, false, 'true', 'false'].exclude?(permitted[:service_desk_enabled])
+  end
+
+  def service_desk_enabled_param
+    Gitlab::Utils.to_boolean(params.permit(:service_desk_enabled)[:service_desk_enabled])
+  end
+  strong_memoize_attr :service_desk_enabled_param
 
   def setting_params
     params.permit(*allowed_update_attributes)

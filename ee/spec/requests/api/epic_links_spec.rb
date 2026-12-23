@@ -17,16 +17,16 @@ RSpec.describe API::EpicLinks, feature_category: :portfolio_management do
 
       group.add_developer(user)
 
-      subject
+      api_request
 
       expect(response).to have_gitlab_http_status(:forbidden)
     end
 
-    context 'unauthenticated user' do
+    context 'when user is unauthenticated' do
       let(:user) { nil }
 
       it 'returns 401 unauthorized error' do
-        subject
+        api_request
 
         expect(response).to have_gitlab_http_status(:unauthorized)
       end
@@ -35,7 +35,7 @@ RSpec.describe API::EpicLinks, feature_category: :portfolio_management do
     it 'returns 404 not found error for a user without permissions to see the group' do
       group.update!(visibility_level: Gitlab::VisibilityLevel::PRIVATE)
 
-      subject
+      api_request
 
       expect(response).to have_gitlab_http_status(:not_found)
     end
@@ -45,7 +45,7 @@ RSpec.describe API::EpicLinks, feature_category: :portfolio_management do
     let(:url) { "/groups/#{group_path}/epics/#{epic.iid}/epics" }
     let(:features_when_forbidden) { { epics: false } }
 
-    subject { get api(url, user) }
+    subject(:api_request) { get api(url, user) }
 
     it_behaves_like 'user does not have access'
 
@@ -58,7 +58,7 @@ RSpec.describe API::EpicLinks, feature_category: :portfolio_management do
       let_it_be(:child_epic2) { create(:epic, group: group, parent: epic, relative_position: 100) }
 
       it 'returns 200 status' do
-        subject
+        api_request
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(response).to match_response_schema('public_api/v4/epics', dir: 'ee')
@@ -68,6 +68,7 @@ RSpec.describe API::EpicLinks, feature_category: :portfolio_management do
       it_behaves_like 'authorizing granular token permissions', :read_epic_link do
         let(:boundary_object) { group }
         let(:request) { get api(url, personal_access_token: pat) }
+
         before do
           group.add_guest(user)
         end
@@ -86,7 +87,7 @@ RSpec.describe API::EpicLinks, feature_category: :portfolio_management do
         end
 
         it 'returns children from any group hierarchy' do
-          subject
+          api_request
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(response).to match_response_schema('public_api/v4/epics', dir: 'ee')
@@ -120,7 +121,7 @@ RSpec.describe API::EpicLinks, feature_category: :portfolio_management do
     let_it_be(:child_epic) { create(:epic, group: group) }
     let(:url) { "/groups/#{group_path}/epics/#{epic.iid}/epics/#{child_epic.id}" }
 
-    subject { post api(url, user) }
+    subject(:api_request) { post api(url, user) }
 
     it_behaves_like 'user does not have access'
 
@@ -140,7 +141,7 @@ RSpec.describe API::EpicLinks, feature_category: :portfolio_management do
 
       context 'and group is public and user is not a member' do
         it 'returns 403' do
-          subject
+          api_request
 
           expect(response).to have_gitlab_http_status(:forbidden)
         end
@@ -152,7 +153,7 @@ RSpec.describe API::EpicLinks, feature_category: :portfolio_management do
         end
 
         it 'returns 201 status' do
-          subject
+          api_request
 
           expect(response).to have_gitlab_http_status(:created)
           expect(response).to match_response_schema('public_api/v4/epic', dir: 'ee')
@@ -163,6 +164,52 @@ RSpec.describe API::EpicLinks, feature_category: :portfolio_management do
           let(:boundary_object) { group }
           let(:request) { post api(url, personal_access_token: pat) }
         end
+
+        context 'when the user is rate limited', :clean_gitlab_redis_rate_limiting do
+          before do
+            allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+            allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+              .with(:work_item_hierarchy_add_children, scope: { user: user }, cost: 1)
+              .and_return(true)
+          end
+
+          it 'returns 429 and does not add the child epic' do
+            api_request
+
+            expect(response).to have_gitlab_http_status(:too_many_requests)
+            expect(json_response['message']['error'])
+              .to eq('This endpoint has been requested too many times. Try again later.')
+            expect(epic.reload.children).not_to include(child_epic)
+          end
+        end
+
+        context 'when the user is over the limit and the feature flag is disabled',
+          :clean_gitlab_redis_rate_limiting do
+          let(:log_state) do
+            'applimiter_work_item_hierarchy_add_children:limit_work_item_hierarchy_add_children_by_user_log:log'
+          end
+
+          before do
+            stub_feature_flags(work_item_hierarchy_add_children_limits: false)
+            stub_application_setting(work_item_hierarchy_add_children_limit: 1)
+            Gitlab::ApplicationRateLimiter.throttled?(:work_item_hierarchy_add_children, scope: { user: user })
+          end
+
+          it 'adds the child epic and logs the request', :aggregate_failures do
+            # RequestStore::Middleware clears the store when the request ends, so read the state while it runs.
+            states = []
+            allow(Gitlab::Instrumentation::RateLimitState).to receive(:track).and_wrap_original do |original, *args|
+              original.call(*args)
+              states.concat(Gitlab::Instrumentation::RateLimitState.payload.fetch(:rate_limit_state, []))
+            end
+
+            api_request
+
+            expect(response).to have_gitlab_http_status(:created)
+            expect(epic.reload.children).to include(child_epic)
+            expect(states).to include(log_state)
+          end
+        end
       end
 
       context 'when target epic cannot be read' do
@@ -172,7 +219,7 @@ RSpec.describe API::EpicLinks, feature_category: :portfolio_management do
         it 'returns 404 status' do
           group.add_guest(user)
 
-          subject
+          api_request
 
           expect(response).to have_gitlab_http_status(:not_found)
         end
@@ -183,7 +230,7 @@ RSpec.describe API::EpicLinks, feature_category: :portfolio_management do
   describe 'POST /groups/:id/epics/:epic_iid/epics' do
     let(:url) { "/groups/#{group_path}/-/epics/#{epic.iid}/epics" }
 
-    subject { post api(url, user), params: { title: 'child epic' } }
+    subject(:api_request) { post api(url, user), params: { title: 'child epic' } }
 
     it_behaves_like 'user does not have access'
 
@@ -194,22 +241,25 @@ RSpec.describe API::EpicLinks, feature_category: :portfolio_management do
 
       context 'when user is not a member' do
         it 'returns 403' do
-          subject
+          api_request
 
           expect(response).to have_gitlab_http_status(:forbidden)
         end
       end
 
       context 'when user is a guest' do
-        before do
+        before_all do
           group.add_guest(user)
+        end
+
+        before do
           # TODO: remove threshold after epic-work item sync
           # issue: https://gitlab.com/gitlab-org/gitlab/-/issues/438295
           allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(140)
         end
 
         it 'returns 403 status' do
-          subject
+          api_request
 
           expect(response).to have_gitlab_http_status(:forbidden)
         end
@@ -224,7 +274,7 @@ RSpec.describe API::EpicLinks, feature_category: :portfolio_management do
         end
 
         it 'returns 201 status' do
-          subject
+          api_request
 
           child_epic = Epic.last
           expect(response).to have_gitlab_http_status(:created)
@@ -247,7 +297,7 @@ RSpec.describe API::EpicLinks, feature_category: :portfolio_management do
           let_it_be(:epic) { create(:epic, group: group, confidential: true) }
 
           it 'copies the confidentiality status from the parent epic' do
-            subject
+            api_request
 
             expect(Epic.last).to be_confidential
           end
@@ -279,7 +329,7 @@ RSpec.describe API::EpicLinks, feature_category: :portfolio_management do
 
     let(:url) { "/groups/#{group_path}/epics/#{epic.iid}/epics/#{child_epic.id}" }
 
-    subject { put api(url, user), params: { move_before_id: sibling_1.id, move_after_id: sibling_2.id } }
+    subject(:api_request) { put api(url, user), params: { move_before_id: sibling_1.id, move_after_id: sibling_2.id } }
 
     it_behaves_like 'user does not have access'
 
@@ -294,7 +344,7 @@ RSpec.describe API::EpicLinks, feature_category: :portfolio_management do
         end
 
         it 'returns status 200' do
-          subject
+          api_request
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(response).to match_response_schema('public_api/v4/epics', dir: 'ee')
@@ -314,7 +364,7 @@ RSpec.describe API::EpicLinks, feature_category: :portfolio_management do
           let(:url) { "/groups/#{group_path}/epics/#{epic.iid}/epics/#{other_child.id}" }
 
           it 'returns status 404 if user is not a member' do
-            subject
+            api_request
 
             expect(response).to have_gitlab_http_status(:not_found)
           end
@@ -322,7 +372,7 @@ RSpec.describe API::EpicLinks, feature_category: :portfolio_management do
           it 'returns status 200 if user has guest access' do
             other_group.add_guest(user)
 
-            subject
+            api_request
 
             expect(response).to have_gitlab_http_status(:ok)
             expect(response).to match_response_schema('public_api/v4/epics', dir: 'ee')
@@ -338,7 +388,7 @@ RSpec.describe API::EpicLinks, feature_category: :portfolio_management do
 
       context 'when user does not have permissions to reorder epics' do
         it 'returns status 403' do
-          subject
+          api_request
 
           expect(response).to have_gitlab_http_status(:forbidden)
         end
@@ -351,7 +401,7 @@ RSpec.describe API::EpicLinks, feature_category: :portfolio_management do
     let(:url) { "/groups/#{group_path}/epics/#{epic.iid}/epics/#{child_epic.id}" }
     let(:features_when_forbidden) { { epics: false } }
 
-    subject { delete api(url, user) }
+    subject(:api_request) { delete api(url, user) }
 
     it_behaves_like 'user does not have access'
 
@@ -362,7 +412,7 @@ RSpec.describe API::EpicLinks, feature_category: :portfolio_management do
 
       context 'and group is public and user is not a member' do
         it 'returns 403' do
-          subject
+          api_request
 
           expect(response).to have_gitlab_http_status(:forbidden)
         end
@@ -374,7 +424,7 @@ RSpec.describe API::EpicLinks, feature_category: :portfolio_management do
         end
 
         it 'returns 200 status' do
-          subject
+          api_request
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(response).to match_response_schema('public_api/v4/epic', dir: 'ee')
@@ -391,7 +441,7 @@ RSpec.describe API::EpicLinks, feature_category: :portfolio_management do
           let_it_be(:child_epic) { create(:epic, group: group, parent: epic, confidential: true) }
 
           it 'returns status 403' do
-            subject
+            api_request
 
             expect(response).to have_gitlab_http_status(:forbidden)
           end
@@ -402,25 +452,25 @@ RSpec.describe API::EpicLinks, feature_category: :portfolio_management do
         let_it_be(:child_epic) { create(:epic, group: other_group, parent: epic) }
 
         context "when user is not a member of the child's group" do
-          before do
+          before_all do
             group.add_guest(user)
           end
 
           it 'returns 404 status' do
-            subject
+            api_request
 
             expect(response).to have_gitlab_http_status(:not_found)
           end
         end
 
         context "when user has guest access to child's group" do
-          before do
+          before_all do
             group.add_guest(user)
             other_group.add_guest(user)
           end
 
           it 'returns 200 status' do
-            subject
+            api_request
 
             expect(response).to have_gitlab_http_status(:ok)
             expect(response).to match_response_schema('public_api/v4/epic', dir: 'ee')
@@ -436,12 +486,12 @@ RSpec.describe API::EpicLinks, feature_category: :portfolio_management do
       end
 
       context 'when user is developer' do
-        before do
+        before_all do
           group.add_developer(user)
         end
 
         it 'returns 403 status' do
-          subject
+          api_request
 
           expect(response).to have_gitlab_http_status(:forbidden)
         end

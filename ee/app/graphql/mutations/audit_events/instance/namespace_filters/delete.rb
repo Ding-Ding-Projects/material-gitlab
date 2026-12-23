@@ -6,9 +6,11 @@ module Mutations
       module NamespaceFilters
         class Delete < Base
           graphql_name 'AuditEventsInstanceDestinationNamespaceFilterDelete'
+          authorize :update_audit_event_streaming_destination
 
           authorize_granular_token permissions: :update_audit_event_streaming_destination,
-            boundary: :instance, boundary_type: :instance
+            boundary: :instance, boundary_type: :instance,
+            assignable_when: [:admin]
 
           argument :namespace_filter_id, ::Types::GlobalIDType[::AuditEvents::Instance::NamespaceFilter],
             required: true,

@@ -132,13 +132,17 @@ RSpec.describe API::MemberRoles, :api, feature_category: :system_access do
     let(:current_user) { authorized_user }
 
     context "when params are invalid" do
-      let(:params) { { base_access_level: 1 } }
+      where(:base_access_level) { [1, ::Gitlab::Access::OWNER] }
 
-      it "returns a 400 error", :aggregate_failures do
-        create_member_role
+      with_them do
+        let(:params) { { base_access_level: base_access_level, role_permission => true } }
 
-        expect(response).to have_gitlab_http_status(:bad_request)
-        expect(json_response['error']).to match(/base_access_level does not have a valid value/)
+        it "returns a 400 error", :aggregate_failures do
+          create_member_role
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['error']).to match(/base_access_level does not have a valid value/)
+        end
       end
     end
 
@@ -260,6 +264,21 @@ RSpec.describe API::MemberRoles, :api, feature_category: :system_access do
     it_behaves_like "creating member role"
     it_behaves_like 'creating regular role failures'
     it_behaves_like "it is available only on SaaS"
+
+    context "when base access level is Minimal Access" do
+      let(:current_user) { owner }
+
+      before do
+        params['base_access_level'] = ::Gitlab::Access::MINIMAL_ACCESS
+      end
+
+      it "creates the member role", :aggregate_failures do
+        expect { create_member_role }.to change { member_roles.count }.by(1)
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response['base_access_level']).to eq(::Gitlab::Access::MINIMAL_ACCESS)
+      end
+    end
 
     context "when group is not a root group" do
       let(:group) { create(:group, parent: group_with_member_roles) }

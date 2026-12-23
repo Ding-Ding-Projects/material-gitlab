@@ -27,7 +27,6 @@ describe('codeowners validation', () => {
   let wrapper;
 
   const createComponent = async ({
-    props = {},
     isResolved = true,
     validateCodeownerFileData = validateCodeownerFile,
   } = {}) => {
@@ -50,7 +49,6 @@ describe('codeowners validation', () => {
       apolloProvider: createMockApollo([[validateCodeownerFileQuery, mockResolver]]),
       propsData: {
         ...propsMock,
-        ...props,
       },
     });
     await waitForPromises();

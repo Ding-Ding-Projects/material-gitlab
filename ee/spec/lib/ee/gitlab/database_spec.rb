@@ -27,7 +27,7 @@ RSpec.describe Gitlab::Database do
         )
       end
 
-      it do
+      it 'returns the database config names for the given schema' do
         expect(described_class.db_config_names(with_schema: gitlab_schema))
           .to eq(expected)
       end
@@ -41,7 +41,7 @@ RSpec.describe Gitlab::Database do
         allow(Gitlab::Geo).to receive(:current_node) { geo_node }
       end
 
-      context 'is Geo secondary node' do
+      context 'when it is a Geo secondary node' do
         let(:geo_node) { create(:geo_node) }
 
         it 'returns true' do
@@ -49,7 +49,7 @@ RSpec.describe Gitlab::Database do
         end
       end
 
-      context 'is Geo primary node' do
+      context 'when it is a Geo primary node' do
         let(:geo_node) { create(:geo_node, :primary) }
 
         it 'returns false when is Geo primary node' do

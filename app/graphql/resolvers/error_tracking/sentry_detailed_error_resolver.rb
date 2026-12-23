@@ -3,7 +3,11 @@
 module Resolvers
   module ErrorTracking
     class SentryDetailedErrorResolver < BaseResolver
+      include SentryFieldCallLimit
+
       type Types::ErrorTracking::SentryDetailedErrorType, null: true
+
+      limit_sentry_field_calls 1
 
       argument :id, ::Types::GlobalIDType[::Gitlab::ErrorTracking::DetailedError],
         required: true,
@@ -16,6 +20,9 @@ module Resolvers
           current_user,
           { issue_id: id.model_id, tracking_event: :error_tracking_view_details }
         ).execute
+
+        raise_resource_not_available_error!(response[:message]) if response[:http_status] == :too_many_requests
+
         issue = response[:issue]
         issue.gitlab_project = project if issue
 

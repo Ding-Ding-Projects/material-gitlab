@@ -145,15 +145,6 @@ export const MUTATION_AI_ACTION_DEFAULT_RESPONSE = jest.fn().mockResolvedValue({
   data: { aiAction: { errors: [] } },
 });
 
-export const MUTATION_AI_ACTION_GLOBAL_ERROR = jest.fn().mockResolvedValue({
-  data: { aiAction: null },
-  errors: [{ message: 'mutation global error' }],
-});
-
-export const MUTATION_AI_ACTION_ERROR = jest.fn().mockResolvedValue({
-  data: { aiAction: { errors: ['mutation ai action error'] } },
-});
-
 export const TEST_ALL_BLOBS_INFO_GRAPHQL_SUCCESS_RESPONSE = {
   data: {
     project: {

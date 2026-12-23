@@ -12,6 +12,10 @@ module QA
       UnknownFeatureFlagError = Class.new(RuntimeError)
       DefinitionFileError = Class.new(RuntimeError)
 
+      # How long a flag change can take to reach every GitLab process (per-process cache TTL in lib/feature.rb)
+      # https://gitlab.com/gitlab-org/gitlab/-/work_items/650447
+      CACHE_EXPIRY_SECONDS = 60
+
       class << self
         # Documentation: https://docs.gitlab.com/ee/api/features.html
 

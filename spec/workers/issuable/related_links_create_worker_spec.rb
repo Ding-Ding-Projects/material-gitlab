@@ -28,7 +28,7 @@ RSpec.describe Issuable::RelatedLinksCreateWorker, feature_category: :portfolio_
     create(:support_bot)
   end
 
-  subject { described_class.new.perform(params) }
+  subject(:perform_worker) { described_class.new.perform(params) }
 
   describe '#perform' do
     it 'calls #relate_issuable on SystemNoteService' do
@@ -39,11 +39,11 @@ RSpec.describe Issuable::RelatedLinksCreateWorker, feature_category: :portfolio_
       expect(SystemNoteService).to receive(:relate_issuable).with(target1, issuable, user)
       expect(SystemNoteService).to receive(:relate_issuable).with(target2, issuable, user)
 
-      subject
+      perform_worker
     end
 
     it 'creates correct notes' do
-      subject
+      perform_worker
 
       expect(issuable.notes.last.note)
         .to eq("marked as related to #{target1.to_reference} and #{target2.to_reference}")
@@ -78,21 +78,21 @@ RSpec.describe Issuable::RelatedLinksCreateWorker, feature_category: :portfolio_
         params['user_id'] = non_existing_record_id
 
         expect(Sidekiq.logger).not_to receive(:error)
-        expect { subject }.not_to change { Note.count }
+        expect { perform_worker }.not_to change { Note.count }
       end
 
       it 'does nothing when issuable is not found' do
         params['issuable_id'] = non_existing_record_id
 
         expect(Sidekiq.logger).not_to receive(:error)
-        expect { subject }.not_to change { Note.count }
+        expect { perform_worker }.not_to change { Note.count }
       end
 
       it 'does nothing when links are not found' do
         params['link_ids'] = [non_existing_record_id]
 
         expect(Sidekiq.logger).not_to receive(:error)
-        expect { subject }.not_to change { Note.count }
+        expect { perform_worker }.not_to change { Note.count }
       end
 
       it 'logs error when issuable_class is invalid' do
@@ -101,10 +101,10 @@ RSpec.describe Issuable::RelatedLinksCreateWorker, feature_category: :portfolio_
         expect(Sidekiq.logger).to receive(:error).with({
           worker: described_class.to_s,
           message: "Failed to complete job (user_id:#{user.id}, issuable_id:#{issuable.id}, " \
-                   "issuable_class:FooBar): Unknown class 'FooBar'"
+            "issuable_class:FooBar): Unknown class 'FooBar'"
         })
 
-        subject
+        perform_worker
       end
 
       context 'when notes are not created' do
@@ -118,12 +118,12 @@ RSpec.describe Issuable::RelatedLinksCreateWorker, feature_category: :portfolio_
           expect(Sidekiq.logger).to receive(:error).with({
             worker: described_class.to_s,
             message: "Failed to complete job (user_id:#{user.id}, issuable_id:#{issuable.id}, " \
-                     "issuable_class:#{issuable.class.name}): Could not create notes: " \
-                     "{noteable_id: #{target2.id}, reference_ids: [#{issuable.id}]}, " \
-                     "{noteable_id: #{issuable.id}, reference_ids: #{[target1.id, target2.id]}}"
+              "issuable_class:#{issuable.class.name}): Could not create notes: " \
+              "{noteable_id: #{target2.id}, reference_ids: [#{issuable.id}]}, " \
+              "{noteable_id: #{issuable.id}, reference_ids: #{[target1.id, target2.id]}}"
           })
 
-          subject
+          perform_worker
         end
       end
     end

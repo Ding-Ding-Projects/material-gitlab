@@ -5,10 +5,10 @@ require 'spec_helper'
 RSpec.describe UserGroupNotificationSettingsFinder, feature_category: :team_planning do
   let_it_be(:user) { create(:user) }
 
-  subject { described_class.new(user, Group.where(id: groups.map(&:id))).execute }
+  subject(:settings) { described_class.new(user, Group.where(id: groups.map(&:id))).execute }
 
   def attributes(&proc)
-    subject.map(&proc).uniq
+    settings.map(&proc).uniq
   end
 
   context 'when the groups have no existing notification settings' do
@@ -16,7 +16,7 @@ RSpec.describe UserGroupNotificationSettingsFinder, feature_category: :team_plan
       let_it_be(:groups) { create_list(:group, 3) }
 
       it 'is a default Global notification setting', :aggregate_failures do
-        expect(subject.count).to eq(3)
+        expect(settings.count).to eq(3)
         expect(attributes(&:notification_email)).to match_array([nil])
         expect(attributes(&:level)).to match_array(['global'])
       end
@@ -46,7 +46,7 @@ RSpec.describe UserGroupNotificationSettingsFinder, feature_category: :team_plan
         end
 
         it 'only returns the two queried groups' do
-          expect(subject.count).to eq(2)
+          expect(settings.count).to eq(2)
         end
       end
 
@@ -65,7 +65,7 @@ RSpec.describe UserGroupNotificationSettingsFinder, feature_category: :team_plan
         end
 
         it 'has the same email and level set', :aggregate_failures do
-          expect(subject.count).to eq(1)
+          expect(settings.count).to eq(1)
           expect(attributes(&:level)).to match_array(['global'])
           expect(attributes(&:notification_email)).to match_array(['ancestor@example.com'])
         end
@@ -86,7 +86,7 @@ RSpec.describe UserGroupNotificationSettingsFinder, feature_category: :team_plan
         end
 
         it 'still inherits the notification settings' do
-          expect(subject.count).to eq(1)
+          expect(settings.count).to eq(1)
           expect(attributes(&:level)).to match_array(['participating'])
           expect(attributes(&:notification_email)).to match_array([ancestor_email.email])
         end
@@ -112,7 +112,7 @@ RSpec.describe UserGroupNotificationSettingsFinder, feature_category: :team_plan
         expect(result.count).to eq(3)
       end
 
-      context 'preloading `emails_enabled`' do
+      context 'when preloading `emails_enabled`' do
         let_it_be(:root_group) { create(:group) }
         let_it_be(:sub_group) { create(:group, parent: root_group) }
         let_it_be(:sub_sub_group) { create(:group, parent: sub_group) }

@@ -21,7 +21,7 @@ module Sidebars
 
         override :title
         def title
-          s_('Admin|Overview')
+          s_('Admin|Instance overview')
         end
 
         override :sprite_icon
@@ -63,7 +63,7 @@ module Sidebars
           build_menu_item(
             title: _('Users'),
             link: admin_users_path,
-            active_routes: { controller: 'admin/users' },
+            active_routes: { controller: ['admin/users', 'admin/cohorts'] },
             item_id: :users,
             container_html_options: { 'data-testid': 'admin-overview-users-link' }
           ) { can?(current_user, :read_admin_users) }

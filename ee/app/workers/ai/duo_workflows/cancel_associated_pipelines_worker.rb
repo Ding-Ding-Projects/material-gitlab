@@ -23,9 +23,12 @@ module Ai
         pipelines.each do |pipeline|
           next unless pipeline.cancelable?
 
+          # rate_limit: false because this is an automated caller that cancels every
+          # associated pipeline in a loop; it must not be throttled like a user's clicks.
           result = ::Ci::CancelPipelineService.new(
             pipeline: pipeline,
-            current_user: user
+            current_user: user,
+            rate_limit: false
           ).execute
 
           next unless result.error?
@@ -33,6 +36,7 @@ module Ai
           Gitlab::ErrorTracking.log_exception(
             StandardError.new("Failed to cancel pipeline"),
             workflow_id: workflow.id,
+            Labkit::Fields::GL_ORGANIZATION_ID => workflow.organization_id,
             pipeline_id: pipeline.id,
             message: result.message
           )

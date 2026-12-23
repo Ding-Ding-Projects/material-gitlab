@@ -19,7 +19,7 @@ RSpec.describe Projects::ProjectMembersHelper, feature_category: :groups_and_pro
       create_schedule_with_user(project, current_user)
     end
 
-    it 'does not execute N+1' do
+    it 'does not execute N+1', :request_store do
       control = ActiveRecord::QueryRecorder.new do
         call_project_members_app_data_json
       end
@@ -63,13 +63,12 @@ RSpec.describe Projects::ProjectMembersHelper, feature_category: :groups_and_pro
   end
 
   describe '#project_member_header_subtext' do
+    let(:project_with_group) { build_stubbed(:project, group: build_stubbed(:group)) }
     let(:base_subtext) { "You can invite a new member to <strong>#{current_project.name}</strong> or invite another group." }
     let(:cannot_invite_subtext_for_com) { "You cannot invite a new member to <strong>#{current_project.name}</strong>. User invitations are disabled by the group owner." }
     let(:cannot_invite_subtext_for_self_managed) { "You cannot invite a new member to <strong>#{current_project.name}</strong>. User invitations are disabled by the instance administrator." }
     let(:standard_subtext) { "^#{base_subtext}$" }
     let(:enforcement_subtext) { "^#{base_subtext}<br />To manage seats for all members" }
-
-    let_it_be(:project_with_group) { create(:project, group: create(:group)) }
 
     where(:com, :can_invite_member, :can_admin_member, :enforce_free_user_cap, :subtext, :current_project) do
       true | true | true | true | ref(:standard_subtext) | ref(:project)
@@ -93,28 +92,59 @@ RSpec.describe Projects::ProjectMembersHelper, feature_category: :groups_and_pro
       true | false |  false | false | ref(:cannot_invite_subtext_for_com) | ref(:project_with_group)
     end
 
-    before do
-      assign(:project, current_project)
+    with_them do
+      before do
+        assign(:project, current_project)
 
-      allow(helper).to receive(:can?).with(current_user, :invite_project_members, current_project)
-                                     .and_return(can_invite_member)
-      allow(::Gitlab::Saas).to receive(:feature_available?).with(:group_disable_invite_members).and_return(com)
+        stub_ability(
+          current_user, current_project,
+          invite_project_members: can_invite_member,
+          create_project_member: can_invite_member
+        )
 
-      if can_invite_member
-        allow(helper).to receive(:can?).with(current_user, :admin_group_member, current_project.root_ancestor)
-                                       .and_return(can_admin_member)
-        allow(helper).to receive(:can?).with(current_user, :admin_project_member, current_project)
-                                       .and_return(can_invite_member)
+        if current_project.group
+          stub_ability(current_user, current_project.root_ancestor, admin_group_member: can_admin_member)
+        end
+
+        stub_saas_features(group_disable_invite_members: com)
+
+        allow_next_instance_of(::Namespaces::FreeUserCap::Enforcement, current_project.root_ancestor) do |instance|
+          allow(instance).to receive(:enforce_cap?).and_return(enforce_free_user_cap)
+        end
       end
 
-      allow_next_instance_of(::Namespaces::FreeUserCap::Enforcement, current_project.root_ancestor) do |instance|
-        allow(instance).to receive(:enforce_cap?).and_return(enforce_free_user_cap)
+      it 'contains expected text' do
+        expect(helper.project_member_header_subtext(current_project)).to match(subtext)
       end
     end
 
-    with_them do
-      it 'contains expected text' do
-        expect(helper.project_member_header_subtext(current_project)).to match(subtext)
+    context 'when the project or a parent group is archived' do
+      let(:archived_project) { build_stubbed(:project, :archived) }
+      let(:project_in_archived_group) { build_stubbed(:project, group: build_stubbed(:group, :archived)) }
+      let(:archived_project_member_subtext) do
+        "You cannot invite a new member to <strong>#{current_project.name}</strong> " \
+          "because it, or an ancestor group, is archived."
+      end
+
+      before do
+        assign(:project, current_project)
+        stub_ability(current_user, current_project, invite_project_members: false)
+      end
+
+      context 'when the project itself is archived' do
+        let(:current_project) { archived_project }
+
+        it 'explains that the project is archived instead of blaming invitation settings' do
+          expect(helper.project_member_header_subtext(current_project)).to eq(archived_project_member_subtext)
+        end
+      end
+
+      context 'when the project is in an archived group' do
+        let(:current_project) { project_in_archived_group }
+
+        it 'explains that the project is archived instead of blaming invitation settings' do
+          expect(helper.project_member_header_subtext(current_project)).to eq(archived_project_member_subtext)
+        end
       end
     end
   end

@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Ci::Trace::RemoteChecksum, feature_category: :continuous_integration do
+  using RSpec::Parameterized::TableSyntax
+
   let_it_be(:job) { create(:ci_build, :success) }
 
   let(:file_store) { JobArtifactUploader::Store::LOCAL }
@@ -12,7 +14,7 @@ RSpec.describe Gitlab::Ci::Trace::RemoteChecksum, feature_category: :continuous_
   let(:fetcher) { described_class.new(trace_artifact) }
 
   describe '#md5_checksum' do
-    subject { fetcher.md5_checksum }
+    subject(:md5_checksum) { fetcher.md5_checksum }
 
     context 'when the file is stored locally' do
       it { is_expected.to be_nil }
@@ -32,14 +34,50 @@ RSpec.describe Gitlab::Ci::Trace::RemoteChecksum, feature_category: :continuous_
 
         context 'with AWS as provider' do
           it { is_expected.to eq(checksum) }
+
+          it 'looks up the artifact in its partition' do
+            fetcher
+
+            recorder = ActiveRecord::QueryRecorder.new { fetcher.md5_checksum }
+            artifact_queries = recorder.log.grep(/FROM "p_ci_job_artifacts"/)
+
+            expect(artifact_queries).to be_present
+            expect(artifact_queries).to all(include('"p_ci_job_artifacts"."partition_id" ='))
+          end
+
+          context 'with the encryption and ETag of the HEAD response' do
+            let(:multipart_etag) { "#{checksum}-2" }
+
+            where(:encryption_attribute, :encryption, :etag, :result) do
+              :encryption                    | nil            | ref(:checksum)       | ref(:checksum)
+              :encryption                    | 'AES256'       | ref(:checksum)       | ref(:checksum)
+              :encryption                    | 'aws:kms'      | ref(:checksum)       | nil
+              :encryption                    | 'aws:kms:dsse' | ref(:checksum)       | nil
+              :encryption                    | nil            | ref(:multipart_etag) | nil
+              'X-Amz-Server-Side-Encryption' | 'AES256'       | ref(:checksum)       | ref(:checksum)
+              'X-Amz-Server-Side-Encryption' | 'aws:kms'      | ref(:checksum)       | nil
+            end
+
+            with_them do
+              before do
+                attributes = { :etag => etag, encryption_attribute => encryption }
+                spy_file = instance_double(CarrierWave::Storage::Fog::File, attributes: attributes)
+
+                allow_next_found_instance_of(Ci::JobArtifact) do |trace_artifact|
+                  allow(trace_artifact.file).to receive(:file) { spy_file }
+                end
+              end
+
+              it { is_expected.to eq(result) }
+            end
+          end
         end
 
         context 'with Google as provider' do
           before do
-            spy_file = spy(:file)
-            expect(fetcher).to receive(:provider_google?) { true }
-            expect(fetcher).not_to receive(:provider_aws?) { false }
-            allow(spy_file).to receive(:attributes).and_return(metadata)
+            spy_file = instance_double(CarrierWave::Storage::Fog::File, attributes: metadata)
+            expect(fetcher).to receive(:provider_google?).and_return(true)
+            expect(fetcher).not_to receive(:provider_aws?)
 
             allow_next_found_instance_of(Ci::JobArtifact) do |trace_artifact|
               allow(trace_artifact.file).to receive(:file) { spy_file }
@@ -50,7 +88,7 @@ RSpec.describe Gitlab::Ci::Trace::RemoteChecksum, feature_category: :continuous_
             let(:metadata) { {} }
 
             it 'raises an exception' do
-              expect { subject }.to raise_error KeyError, /content_md5/
+              expect { md5_checksum }.to raise_error KeyError, /content_md5/
             end
           end
 
@@ -65,8 +103,8 @@ RSpec.describe Gitlab::Ci::Trace::RemoteChecksum, feature_category: :continuous_
           let(:file_store) { JobArtifactUploader::Store::REMOTE }
 
           before do
-            expect(fetcher).to receive(:provider_aws?) { false }
-            expect(fetcher).to receive(:provider_google?) { false }
+            expect(fetcher).to receive(:provider_aws?).and_return(false)
+            expect(fetcher).to receive(:provider_google?).and_return(false)
           end
 
           it { is_expected.to be_nil }

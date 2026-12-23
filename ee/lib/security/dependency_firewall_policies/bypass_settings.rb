@@ -5,6 +5,23 @@ module Security
     class BypassSettings
       include Gitlab::Utils::StrongMemoize
 
+      class << self
+        # @note Checks the token lists of several policies in one query, so a caller that holds many policies
+        #   does not query once per policy. It shares the definition of an active token with the instance check.
+        def access_token_bypassed?(all_settings, user)
+          return false unless user
+
+          token_ids = all_settings.flat_map(&:access_token_ids).uniq
+          return false if token_ids.empty?
+
+          bypassing_access_tokens(user, token_ids).exists?
+        end
+
+        def bypassing_access_tokens(user, token_ids)
+          user.personal_access_tokens.active.id_in(token_ids)
+        end
+      end
+
       def initialize(bypass_settings)
         @bypass_settings = bypass_settings || {}
       end
@@ -62,15 +79,23 @@ module Security
         return false unless user
         return false if access_token_ids.empty?
 
-        user.personal_access_tokens
-            .active
-            .id_in(access_token_ids)
-            .exists?
+        bypassing_access_tokens(user).exists?
+      end
+
+      def bypassing_access_token_ids(user)
+        return [] unless user
+        return [] if access_token_ids.empty?
+
+        bypassing_access_tokens(user).pluck_primary_key
       end
 
       private
 
       attr_reader :bypass_settings
+
+      def bypassing_access_tokens(user)
+        self.class.bypassing_access_tokens(user, access_token_ids)
+      end
     end
   end
 end

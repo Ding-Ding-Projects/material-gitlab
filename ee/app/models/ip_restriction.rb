@@ -31,8 +31,6 @@ class IpRestriction < ApplicationRecord
   end
 
   def allow_root_group_only
-    if group&.parent_id
-      errors.add(:base, _('IP subnet restriction only allowed for top-level groups'))
-    end
+    errors.add(:base, _('IP subnet restriction only allowed for top-level groups')) if group&.parent_id
   end
 end

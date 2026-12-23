@@ -34,7 +34,7 @@ export default {
 <template>
   <import-projects-table :provider-title="providerTitle" v-bind="$attrs">
     <template v-if="glSlots().actions" #actions>
-      <slot name="actions"></slot>
+      <slot name="actions" />
     </template>
     <template #incompatible-repos-warning>
       <gl-alert

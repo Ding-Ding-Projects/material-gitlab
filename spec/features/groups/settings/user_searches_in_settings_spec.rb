@@ -4,10 +4,9 @@ require 'spec_helper'
 
 RSpec.describe 'User searches group settings', :js, feature_category: :groups_and_projects do
   let_it_be(:user) { create(:user) }
-  let_it_be(:group) { create(:group) }
+  let_it_be(:group) { create(:group, owners: user) }
 
   before do
-    group.add_owner(user)
     sign_in(user)
   end
 
@@ -16,7 +15,7 @@ RSpec.describe 'User searches group settings', :js, feature_category: :groups_an
       visit edit_group_path(group)
     end
 
-    it_behaves_like 'can search settings', 'Naming', 'Permissions'
+    it_behaves_like 'can search and expand collapsed settings', 'Naming', 'Permissions'
   end
 
   context 'in Repository page' do
@@ -24,7 +23,7 @@ RSpec.describe 'User searches group settings', :js, feature_category: :groups_an
       visit group_settings_repository_path(group)
     end
 
-    it_behaves_like 'can search settings', 'Deploy tokens', 'Default branch'
+    it_behaves_like 'can search and expand collapsed settings', 'Deploy tokens', 'Default branch'
   end
 
   context 'in CI/CD page' do
@@ -32,7 +31,7 @@ RSpec.describe 'User searches group settings', :js, feature_category: :groups_an
       visit group_settings_ci_cd_path(group)
     end
 
-    it_behaves_like 'can search settings', 'Variables', 'Auto DevOps'
+    it_behaves_like 'can search and expand collapsed settings', 'Variables', 'Auto DevOps'
   end
 
   context 'in Packages and registries page' do

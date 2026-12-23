@@ -29,9 +29,9 @@ tasks:
         # ensure gdk.yml has correct instance settings
         gdk config set gitlab.rails.port 443  |& tee -a /workspace/startup.log
         gdk config set gitlab.rails.https.enabled true  |& tee -a /workspace/startup.log
-        gdk config set webpack.host 127.0.0.1  |& tee -a /workspace/startup.log
-        gdk config set webpack.static false  |& tee -a /workspace/startup.log
-        gdk config set webpack.live_reload false  |& tee -a /workspace/startup.log
+        gdk config set rspack.host 127.0.0.1  |& tee -a /workspace/startup.log
+        gdk config set rspack.static false  |& tee -a /workspace/startup.log
+        gdk config set rspack.live_reload false  |& tee -a /workspace/startup.log
         # reconfigure GDK
         echo "$(date) – Reconfiguring GDK" | tee -a /workspace/startup.log
         gdk reconfigure
@@ -60,9 +60,9 @@ tasks:
         gdk config set gitlab.rails.hostname $(gp url 3000 | sed -e 's+^http[s]*://++')
         gdk config set gitlab.rails.port 443
         gdk config set gitlab.rails.https.enabled true
-        gdk config set webpack.host 127.0.0.1
-        gdk config set webpack.static false
-        gdk config set webpack.live_reload false
+        gdk config set rspack.host 127.0.0.1
+        gdk config set rspack.static false
+        gdk config set rspack.live_reload false
         # reconfigure GDK
         echo "$(date) – Reconfiguring GDK" | tee -a /workspace/startup.log
         gdk reconfigure
@@ -106,7 +106,7 @@ ports:
     onOpen: notify
   - port: 3010  # gitlab-pages
     onOpen: ignore
-  - port: 3808  # webpack
+  - port: 3808  # rspack
     onOpen: ignore
   - port: 5000  # auto_devops
     onOpen: ignore

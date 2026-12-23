@@ -23,11 +23,9 @@ RSpec.shared_examples 'Wiki redirection' do
 
   before do
     sign_in(user)
-    visit(wiki_path(wiki, action: :pages))
   end
 
-  context 'when pages and directories are renamed in order from child to parent',
-    quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/24077' do
+  context 'when pages and directories are renamed in order from child to parent' do
     before do
       # rubocop:disable Rails/SaveBang -- Not an ActiveRecord object
       wiki.find_page('parent/child/grandchild').update(title: 'new-grandchild')
@@ -61,7 +59,7 @@ RSpec.shared_examples 'Wiki redirection' do
       it 'redirects old path to new path' do
         visit wiki_page_path(wiki, old_path)
 
-        expect(page).to have_content("The page at #{old_path} has been moved to #{new_path}.")
+        expect(page).to have_text("The page at #{old_path} has been moved to #{new_path}.")
       end
     end
 
@@ -78,13 +76,13 @@ RSpec.shared_examples 'Wiki redirection' do
       it 'does not redirect old path anywhere' do
         visit wiki_page_path(wiki, old_path)
 
-        expect(page).to have_no_content("The page at #{old_path}")
+        expect(page).to have_testid('wiki-404')
+        expect(page).to have_no_text("The page at #{old_path}")
       end
     end
   end
 
-  context 'when pages and directories are renamed in order from parent to child',
-    quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/24077' do
+  context 'when pages and directories are renamed in order from parent to child' do
     before do
       # rubocop:disable Rails/SaveBang -- Not an ActiveRecord object
       wiki.find_page('parent').update(title: 'new-parent')
@@ -122,7 +120,7 @@ RSpec.shared_examples 'Wiki redirection' do
       it 'redirects old path to new path' do
         visit wiki_page_path(wiki, old_path)
 
-        expect(page).to have_content("The page at #{old_path} has been moved to #{new_path}.")
+        expect(page).to have_text("The page at #{old_path} has been moved to #{new_path}.")
       end
     end
   end
@@ -155,7 +153,7 @@ RSpec.shared_examples 'Wiki redirection' do
       it 'redirects old path to new path' do
         visit wiki_page_path(wiki, old_path)
 
-        expect(page).to have_content("The page at #{old_path} has been moved to #{new_path}.")
+        expect(page).to have_text("The page at #{old_path} has been moved to #{new_path}.")
       end
     end
   end

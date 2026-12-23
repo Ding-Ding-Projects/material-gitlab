@@ -1,8 +1,8 @@
 ---
 stage: Agent Foundations
 group: AI Catalog
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
-title: External agents
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+title: External agents in the AI Catalog
 ---
 
 {{< details >}}
@@ -21,9 +21,10 @@ title: External agents
 {{< history >}}
 
 - Introduced on GitLab.com in GitLab 18.3 [with a feature flag](../../../administration/feature_flags/_index.md) named `ai_flow_triggers`. Enabled by default.
-- Renamed from CLI agents in GitLab 18.6
+- Renamed from CLI agents in GitLab 18.6.
 - Claude Code Agent and Codex Agent enabled on GitLab Self-Managed and GitLab Dedicated in GitLab 18.6.
 - Enabling in groups [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/578318) in GitLab 18.7 [with a feature flag](../../../administration/feature_flags/_index.md) named `ai_catalog_agents`. Enabled on GitLab.com.
+- Feature flag `ai_catalog_agents` [removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/580685) in GitLab 18.9.
 - Enabling directly in projects as a maintainer [introduced](https://gitlab.com/groups/gitlab-org/-/work_items/20743) in GitLab 18.10 [with a feature flag](../../../administration/feature_flags/_index.md) named `ai_catalog_project_level_enablement`. Enabled on GitLab.com, GitLab Self-Managed, and GitLab Dedicated by default.
 - Feature flag `ai_catalog_project_level_enablement` removed in GitLab 18.11.
 - **Merge request ready** trigger event type [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/592454) in GitLab 19.0 with a [flag](../../../administration/feature_flags/_index.md) named `merge_request_ready_flow_trigger`. Disabled by default.
@@ -31,16 +32,24 @@ title: External agents
 - **Merge request** trigger event type with the **Approved** action [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/237081) in GitLab 19.1.
 - **Work item created** trigger event type [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/599985) in GitLab 19.1.
 - **Merge request ready** trigger event type [generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/598421) in GitLab 19.1. Feature flag `merge_request_ready_flow_trigger` removed.
+- Feature flag `ai_flow_triggers` [removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/560138) in GitLab 19.1.
 - **Work item status changed** trigger event type [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/599983) in GitLab 19.2.
+- **Merge request** trigger event type with the **Created** action [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/242698) in GitLab 19.4.
 
 {{< /history >}}
 
 > [!flag]
-> The availability of this feature is controlled by a feature flag and enabled for verified customers.
-> In order to enable external agents for your customer namespace or GitLab instance, contact GitLab support.
+> The availability of this feature is controlled by a feature flag.
+> The flag is enabled by default.
+> To create a custom external agent on GitLab Self-Managed, the `ai_catalog_create_third_party_flows` feature flag must also be enabled.
 
 GitLab Duo agents work in parallel to help you create code, research results,
 and perform tasks simultaneously.
+
+An external agent is any agent, such as Claude Code, Codex, or Cursor, that connects to GitLab.
+In the AI Catalog, you can enable external agents that run in CI/CD pipelines.
+To record sessions of coding agents that run on a developer's computer, see
+[Connect external agents to the AI Governance dashboard](../../ai-governance/externally-connected-agents.md).
 
 You can create an agent and integrate it with an external
 AI model provider to customize it to your organization's needs.
@@ -103,8 +112,8 @@ The following integrations have been tested by GitLab and are available:
 Before you can create an agent and integrate it with an external AI model
 provider, you must meet the [prerequisites for the GitLab Duo Agent Platform](../_index.md#prerequisites).
 
-Managed external agents can use GitLab-managed credentials and can be enabled in groups
-without additional agent configuration necessary.
+Managed external agents can use GitLab-managed credentials and do not require additional agent configuration.
+You turn on each agent in the projects where you use it.
 
 Required steps to enable and use managed agents:
 
@@ -160,7 +169,7 @@ To use the Develop with Gemini Agent:
 
 - Add the following environment variables to the CI/CD settings of your project:
 
-  - `GOOGLE_CREDENTIALS` - Add the location of the Google credentials JSON file. For details, see [`GOOGLE_APPLICATION_CREDENTIALS` environment variable](https://docs.cloud.google.com/docs/authentication/application-default-credentials#GAC).
+  - `GOOGLE_CREDENTIALS` - The contents of the Google credentials JSON file. For details, see [`GOOGLE_APPLICATION_CREDENTIALS` environment variable](https://docs.cloud.google.com/docs/authentication/application-default-credentials#GAC).
   - `GOOGLE_CLOUD_PROJECT`
   - `GOOGLE_CLOUD_LOCATION`
 
@@ -225,7 +234,14 @@ You can also add external agents with the [API](../../../api/admin/ai_catalog.md
 
 {{< /history >}}
 
+> [!flag]
+> The availability of custom external agents is controlled by a feature flag.
+> For more information, see the history details of [Create a custom external agent](#create-a-custom-external-agent).
+
 External agents use GitLab-managed credentials through an AI Gateway.
+
+The Claude Code Agent and Codex Agent are already configured to use GitLab-managed credentials.
+You set `injectGatewayToken` only in the configuration of a custom external agent.
 
 When you use GitLab-managed credentials:
 
@@ -238,6 +254,8 @@ The following environment variables are automatically injected when `injectGatew
 - `AI_FLOW_AI_GATEWAY_HEADERS`: formatted headers for API requests
 
 GitLab-managed credentials are available for only Anthropic Claude and OpenAI Codex.
+
+To authenticate an agent to the GitLab API, see [Authenticate to the GitLab API](#authenticate-to-the-gitlab-api).
 
 ### Supported models
 
@@ -254,8 +272,6 @@ Anthropic Claude:
 
 OpenAI Codex:
 
-- `gpt-5`
-- `gpt-5-mini-2025-08-07`
 - `gpt-5.1`
 - `gpt-5.1-2025-11-13`
 - `gpt-5.2-2025-12-11`
@@ -264,9 +280,23 @@ OpenAI Codex:
 - `gpt-5.4-mini`
 - `gpt-5.4-nano`
 
+> [!note]
+> On GitLab.com, the top-level group can [restrict Agentic Chat to specific models](../model_selection.md#select-a-model-for-agentic-chat).
+> If it does, external agents can use only those models.
+> Add the models your agent uses to the list.
+> This restriction is controlled by a feature flag.
+> For more information, see the history of that topic.
+
 ## Configure CI/CD variables
 
-Add variables to your project to determine how GitLab connects to the third-party provider.
+The CI/CD variables that you add to your project depend on the following configuration requirements of each external agent:
+
+- The Claude Code Agent and Codex Agent use GitLab-managed credentials and do not require any variables.
+- The Amazon Q Developer Agent and Develop with Gemini Agent require your own credentials for the AI model provider.
+- A custom external agent requires the variables that its configuration declares.
+
+GitLab also sets [CI/CD variables for external agents](#cicd-variables-for-external-agents).
+You do not configure these variables.
 
 Prerequisites:
 
@@ -282,33 +312,106 @@ To add or update a variable in the project settings:
    - **Environments**: Select **All (default)**.
    - **Visibility**: Select the desired visibility.
 
-     For the API key and personal access token variables, select **Masked** or
+     For the API key variables, select **Masked** or
      **Masked and hidden**.
+     A masked value cannot contain spaces, so you cannot mask `GOOGLE_CREDENTIALS`
+     when the value is a service account key.
    - Clear the **Protect variable** checkbox.
    - Clear the **Expand variable reference** checkbox.
    - **Description (optional)**: Enter a variable description.
    - **Key**: Enter the environment variable name of the CI/CD variable
-     (for example, `GITLAB_HOST`).
-   - **Value**: The value of the API key, personal access token, or host.
+     (for example, `AWS_REGION_NAME`).
+   - **Value**: Enter the value of the variable.
 1. Select **Add variable**.
 
 For more information, see how to [add CI/CD variables to a project's settings](../../../ci/variables/_index.md#define-a-cicd-variable-in-the-ui).
 
+By default, an external agent does not receive the CI/CD variables of the project, group, or instance.
+GitLab passes a variable to the agent only if the agent configuration lists the variable name under `variables`.
+
+The following cases apply to whether you add a variable to the configuration:
+
+- For a GitLab-managed external agent, the variable names are already listed.
+  You only add the variables in the CI/CD settings.
+- For a custom external agent, you must also add the variable names to the configuration.
+  For example:
+
+  ```yaml
+  image: node:22-slim
+  commands:
+    - my-agent-script.sh
+  variables:
+    - MY_API_KEY
+  ```
+
 ### CI/CD variables for external agents
 
-The following CI/CD variables are available:
+GitLab sets variables in the job that runs the external agent.
+Do not add these variables to the CI/CD settings.
+Based on the event, some values can be empty, such as the goal and discussion ID.
 
-| Integration                | Environment variable         | Description |
-|----------------------------|------------------------------|-------------|
-| All                        | `GITLAB_TOKEN_<integration>` | Personal access token for the service account user. |
-| All                        | `GITLAB_HOST`                | GitLab instance hostname (for example, `gitlab.com`). |
-| All                        | `ADDITIONAL_INSTRUCTIONS`    | Additional instructions that the agent includes in prompts. |
-| Amazon Q                   | `AWS_SECRET_NAME`            | AWS Secret Manager secret name. |
-| Amazon Q                   | `AWS_REGION_NAME`            | AWS region name. |
-| Amazon Q                   | `AMAZON_Q_SIGV4`             | Amazon Q Sig V4 credentials. |
-| Google Gemini CLI          | `GOOGLE_CREDENTIALS`         | JSON credentials file contents. |
-| Google Gemini CLI          | `GOOGLE_CLOUD_PROJECT`       | Google Cloud project ID. |
-| Google Gemini CLI          | `GOOGLE_CLOUD_LOCATION`      | Google Cloud project location. |
+The variables that GitLab sets include:
+
+| Environment variable         | Description |
+|------------------------------|-------------|
+| `AI_FLOW_GITLAB_TOKEN`       | OAuth token for authenticating to the GitLab API. |
+| `AI_FLOW_GITLAB_HOSTNAME`    | Hostname of the GitLab instance (for example, `gitlab.com`). |
+| `AI_FLOW_PROJECT_PATH`       | Full path of the project (for example, `my-group/my-project`). |
+| `AI_FLOW_CONTEXT`            | JSON-serialized parent object. In merge requests, includes the diff and comments (up to a limit). In issues or epics, includes the comments (up to a limit). |
+| `AI_FLOW_INPUT`              | For a mention, the discussion thread up to the comment that mentions the agent (up to a limit). For a pipeline event, the webhook payload as JSON. For other events, the internal ID (IID) of the issue, merge request, or work item. |
+| `AI_FLOW_EVENT`              | Type of event (for example, `mention`). |
+| `AI_FLOW_GOAL`               | Goal set on the automation for the event that fired, if a goal is set. |
+| `AI_FLOW_DISCUSSION_ID`      | ID of the discussion that contains the progress comment from the service account. For a mention, the discussion that contains the mention. |
+| `DUO_WORKFLOW_SOURCE_BRANCH` | For a pipeline event on a branch, the name of the branch. |
+| `DUO_WORKFLOW_WORKFLOW_ID`   | ID of the agent session. `glab` sends this ID with API requests, so notes and merge requests that the agent creates are linked to the session, and flows that the agent starts run as [child sessions](../automations/_index.md#flows-that-start-other-flows). |
+| `GIT_AUTHOR_NAME`            | Name of the service account. |
+| `GIT_AUTHOR_EMAIL`           | Commit email of the service account. |
+| `GIT_COMMITTER_NAME`         | Name of the user who triggered the agent. For a merge conflict or a merged merge request, the name of the merge request author. |
+| `GIT_COMMITTER_EMAIL`        | Commit email of the user who triggered the agent. For a merge conflict or a merged merge request, the commit email of the merge request author. |
+| `AI_FLOW_AI_GATEWAY_TOKEN`   | Authentication token for the AI Gateway. Set only when `injectGatewayToken` is `true`. |
+| `AI_FLOW_AI_GATEWAY_HEADERS` | Formatted headers for API requests. Set only when `injectGatewayToken` is `true`. |
+
+You set the following variables in the CI/CD settings, depending on the external agent:
+
+| Agent                          | Environment variable      | Description |
+|--------------------------------|---------------------------|-------------|
+| Claude Code Agent, Codex Agent | `ADDITIONAL_INSTRUCTIONS` | Optional. Additional instructions that the agent includes in prompts. |
+| Amazon Q Developer Agent       | `AWS_ACCESS_KEY_ID`       | AWS access key ID. |
+| Amazon Q Developer Agent       | `AWS_SECRET_ACCESS_KEY`   | AWS secret access key. |
+| Amazon Q Developer Agent       | `AWS_REGION_NAME`         | AWS region name. |
+| Amazon Q Developer Agent       | `AMAZON_Q_SIGV4`          | Any non-empty value (for example, `1`). Turns on Signature Version 4 (SigV4) authentication with the AWS access key. |
+| Develop with Gemini Agent      | `GOOGLE_CREDENTIALS`      | JSON credentials file contents. |
+| Develop with Gemini Agent      | `GOOGLE_CLOUD_PROJECT`    | Google Cloud project ID. |
+| Develop with Gemini Agent      | `GOOGLE_CLOUD_LOCATION`   | Google Cloud project location. |
+| Custom external agent          | Any declared variable     | Variables listed under `variables` in the agent configuration, such as provider credentials. |
+
+## Authenticate to the GitLab API
+
+Every external agent receives a GitLab OAuth token set as the environment variable `AI_FLOW_GITLAB_TOKEN`.
+These tokens are limited to the scope granted to them. They can only access
+[GitLab API endpoints with the `ai_workflows` scope](../../../editor_extensions/software_development.md#apis-that-the-flow-has-access-to).
+Endpoints outside that scope are refused even when the token is sent correctly.
+
+To call the GitLab API from an external agent, send `AI_FLOW_GITLAB_TOKEN` as an `Authorization: Bearer` token.
+If you use the `PRIVATE-TOKEN` header to send the token, the API returns `401 Unauthorized`.
+
+```shell
+curl --header "Authorization: Bearer $AI_FLOW_GITLAB_TOKEN" \
+  "https://$AI_FLOW_GITLAB_HOSTNAME/api/v4/user"
+```
+
+To use the `glab` CLI in your agent, write the token to `~/.config/glab-cli/config.yml`
+and set `is_oauth2: "true"` so that `glab` sends the token correctly:
+
+```yaml
+hosts:
+  $AI_FLOW_GITLAB_HOSTNAME:
+    token: $AI_FLOW_GITLAB_TOKEN
+    is_oauth2: "true"
+```
+
+The GitLab-managed Claude and Codex agents use this same pattern.
+For working examples, see [external agent configuration examples](external_examples.md).
 
 ## Authenticate with ID tokens
 
@@ -353,16 +456,16 @@ For more information about the token payload, see
 {{< history >}}
 
 - Enabling a public agent for multiple projects [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/600526) in GitLab 19.2 [with a feature flag](../../../administration/feature_flags/_index.md) named `ai_catalog_bulk_item_consumer_create`. Enabled by default.
+- Feature flag `ai_catalog_bulk_item_consumer_create` removed in GitLab 19.4.
 
 {{< /history >}}
-
-> [!flag]
-> The availability of this feature is controlled by a feature flag.
-> For more information, see the history.
 
 Enable an agent to trigger it from an issue, merge request, or discussion.
 
 When you enable an agent in a project, it is enabled in the top-level group for that project at the same time.
+
+To simultaneously enable a public agent in up to 100 projects,
+enable it from the AI Catalog.
 
 Prerequisites:
 
@@ -378,10 +481,12 @@ To enable an external agent:
 1. In the left sidebar, select **AI** > **Agents**.
 1. Select the **Managed** tab, then select the agent you want to enable.
 1. In the upper-right corner, select **Enable**.
-1. Under **Project**, select the project you want to enable the agent in.
-1. For **Add triggers**, select:
-   - One or more [trigger event types](../triggers/_index.md#trigger-event-types).
-   - If needed for the trigger event type, a trigger event action.
+1. Optional. In the **Instructions** field, enter what the agent should do each time it runs.
+   For more information, see [Add instructions](../automations/_index.md#add-instructions).
+1. Under **Runs when**, review the [events](../automations/_index.md#event-types) that trigger the external agent.
+   By default, the agent runs on **Mention**, **Assign**, and **Assign reviewer**.
+   - To add an event, select **Add condition** > **On an event**.
+   - To change or remove an event, select the edit or delete icon next to it.
 1. Select **Enable**.
 
 {{< /tab >}}
@@ -394,14 +499,17 @@ To enable an external agent:
 1. Select **AI Catalog**, then select the **Agents** tab.
 1. Select the agent you want to enable.
 1. In the upper-right corner, select **Enable**.
-1. Under **Project**, select the project you want to enable the agent in.
+1. Under **Select projects**, select the project you want to enable the agent in.
 
-   To turn on a public or restricted agent for multiple projects, from the **Project** dropdown list,
-   select the relevant projects. You can select up to 100 projects.
+   To turn on a public agent for multiple projects, select the relevant projects.
+   You can select up to 100 projects.
 
-1. For **Add triggers**, select:
-   - One or more [trigger event types](../triggers/_index.md#trigger-event-types).
-   - If needed for the trigger event type, a trigger event action.
+1. Optional. In the {{< ui text="DuoAgentsPlatform|Instructions" >}} field, enter what the agent should do each time it runs.
+   For more information, see [add instructions](../automations/_index.md#add-instructions).
+1. Under **Conditions**, review the [events](../automations/_index.md#event-types) that trigger the external agent.
+   By default, the agent runs on **Mention**, **Assign**, and **Assign reviewer**.
+   - To add an event, select **Add condition** > **On an event**.
+   - To change or remove an event, select the edit or delete icon next to it.
 1. Select **Enable**.
 
 {{< /tab >}}
@@ -416,22 +524,22 @@ follows this naming convention: `ai-<agent>-<group>`.
 
 ## Enable in a project
 
-If an external agent is already enabled in a top-level group, you can enable it in the group's projects.
-
 Prerequisites:
 
-- You must have the Maintainer or Owner role for the project.
-- The agent must be enabled in the project's top-level group.
+- Have the Maintainer or Owner role for the project.
 
 To enable an external agent in a project:
 
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **AI** > **Agents**.
-1. In the upper-right corner, select **Enable agent from group**.
-1. From the dropdown list, select the external agent you want to enable.
-1. For **Add triggers**, select:
-   - One or more [trigger event types](../triggers/_index.md#trigger-event-types).
-   - If needed for the trigger event type, a trigger event action.
+1. Select the **AI Catalog** tab, then select the external agent you want to enable.
+1. In the upper-right corner, select **Enable**.
+1. Optional. In the **Instructions** field, enter what the agent should do each time it runs.
+   For more information, see [Add instructions](../automations/_index.md#add-instructions).
+1. Under **Runs when**, review the [events](../automations/_index.md#event-types) that trigger the external agent.
+   By default, the agent runs on **Mention**, **Assign**, and **Assign reviewer**.
+   - To add an event, select **Add condition** > **On an event**.
+   - To change or remove an event, select the edit or delete icon next to it.
 1. Select **Enable**.
 
 The external agent appears in the project's **AI** > **Agents** list.
@@ -445,15 +553,13 @@ Prerequisites:
 
 - You must have the Developer, Maintainer, or Owner role for the project.
 - For GitLab-managed external agents and custom external agents created in the AI Catalog, the external agent must be enabled in your project.
-- To allow the agent to push to agent-created branches (branches starting with ^duo/(fix|feature|refactor|docs/).*`), you might have to create [branch rules](../../project/repository/branches/branch_rules.md).
+- To allow the agent to push to agent-created branches (branches starting with `^duo/(fix|feature|refactor|docs)/.*`), you might have to create [branch rules](../../project/repository/branches/branch_rules.md).
 
 1. In your project, open an issue, merge request, or epic.
 1. Mention, assign, or request a review from the service account user.
    For example:
 
-   ```plaintext
-   @service-account-username Can you help analyze this code change?
-   ```
+   > `@service-account-username` Can you help analyze this code change?
 
 1. After the external agent has completed the task, you see a confirmation, and either a
    ready-to-merge change or an inline comment.
@@ -487,7 +593,7 @@ Instead, use a [GitLab-managed external agent](#quickstart-for-gitlab-managed-ex
 The preferred workflow is:
 
 1. Create the agent in the AI Catalog.
-1. Enable the agent for your project and specify a trigger that determines how you call the agent.
+1. Enable the agent for your project and specify an automation that determines how you call the agent.
 
 In this case, a service account is created for you.
 When the agent runs, it uses a combination of the user's memberships and the service account memberships.
@@ -501,12 +607,9 @@ If you'd prefer, you can [create an external agent manually](#create-an-external
 
 - Roles that can view private agents [expanded](https://gitlab.com/gitlab-org/gitlab/-/work_items/582507) in GitLab 18.7.
 - Restricted visibility [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/603253) in GitLab 19.3 [with a feature flag](../../../administration/feature_flags/_index.md) named `ai_catalog_internal_visibility`. Enabled by default.
+- Generally available in GitLab 19.4. Feature flag `ai_catalog_internal_visibility` removed.
 
 {{< /history >}}
-
-> [!flag]
-> The **Restricted** visibility option is controlled by a feature flag named `ai_catalog_internal_visibility`.
-> For more information, see the history.
 
 When you create a custom external agent, you select a project to manage it and choose
 whether the agent is public, private, or restricted.
@@ -538,12 +641,9 @@ You cannot make a public or restricted agent private if the agent has been turne
 {{< history >}}
 
 - Restricted visibility [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/603253) in GitLab 19.3 [with a feature flag](../../../administration/feature_flags/_index.md) named `ai_catalog_internal_visibility`. Enabled by default.
+- Generally available in GitLab 19.4. Feature flag `ai_catalog_internal_visibility` removed.
 
 {{< /history >}}
-
-> [!flag]
-> The **Restricted** visibility option is controlled by a feature flag named `ai_catalog_internal_visibility`.
-> For more information, see the history.
 
 Start by creating the external agent in the AI Catalog.
 
@@ -577,7 +677,7 @@ If you prefer to not follow the UI flow, you can create an external agent manual
 
 1. Create a configuration file in your project.
 1. Create a service account.
-1. Create a trigger that determines how you call the agent.
+1. Create an automation that determines how you call the agent.
 1. Use the agent.
 
 In this case, you manually create the service account that is used to run the agent.
@@ -640,9 +740,9 @@ permissions, ask your instance administrator or top-level group Owner for help.
 When adding the service account to your project, you must enter the exact name
 of the service account. If you enter the wrong name, the external agent does not work.
 
-#### Create a trigger
+#### Create an automation
 
-You must now [create a trigger](../triggers/_index.md), which determines when the external agent runs.
+You must now [create an automation](../automations/_index.md), which determines when the external agent runs.
 
 For example, you can specify the agent to be triggered when you mention a service account
 in a discussion, or when you assign the service account as a reviewer.
@@ -666,6 +766,8 @@ When external agents are turned off:
   in the project under **AI** > **Agents** > **Enabled**.
 - External agents created in the project appear
   under **AI** > **Agents** > **Managed**, but cannot be modified or executed.
+- GitLab stops capturing sessions of coding agents that run on a developer's computer,
+  unless the `ai_governance_session_gate` feature flag is enabled. The flag is disabled by default.
 - [Custom agents](custom.md) and [foundational agents](foundational_agents/_index.md) remain available.
 
 {{< tabs >}}
@@ -679,8 +781,8 @@ Prerequisites:
 1. In the top bar, select **Search or go to** and find your group.
 1. In the left sidebar, select **Settings** > **GitLab Duo**.
 1. Select **Change configuration**.
-1. Under **Custom and external agents and flows**, select or clear the
-   **Allow external agents** checkbox.
+1. Under {{< ui text="AiPowered|Agents" >}}, turn the {{< ui text="DuoAgentPlatform|External agents" >}} toggle on or off.
+   If the {{< ui text="AiPowered|Agents" >}} toggle is off, you cannot change this setting.
 1. Select **Save changes**.
 
 This setting cascades to all subgroups in the group.

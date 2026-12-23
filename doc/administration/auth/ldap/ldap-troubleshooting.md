@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting LDAP
 ---
 
@@ -167,7 +167,7 @@ To resolve, ask the user to enter their LDAP username and password into the **LD
 
 #### Invalid credentials on sign-in
 
-If that the sign-in credentials used are accurate on LDAP, ensure the following
+If the sign-in credentials used are accurate on LDAP, ensure the following
 are true for the user in question:
 
 - Make sure the user you are binding with has enough permissions to read the user's
@@ -190,7 +190,7 @@ Prerequisites:
 - Administrator access.
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Users**.
+1. In the left sidebar, select **Instance overview** > **Users**.
 1. Select the name of the affected user.
 1. In the upper-right corner, select **Edit**.
 1. Change the user's access level from `Regular` to `Administrator` (or vice versa).
@@ -330,7 +330,7 @@ uid: John
 There's a lot here, so let's go over what could be helpful when debugging.
 
 First, GitLab looks for all users that have previously
-signed in with LDAP and iterate on them. Each user's sync starts with
+signed in with LDAP and iterates on them. Each user's sync starts with
 the following line that contains the user's username and email, as they
 exist in GitLab now:
 
@@ -439,7 +439,7 @@ things to debug the situation.
 - Check that the user has an LDAP identity:
   1. Sign in to GitLab as an administrator user.
   1. In the upper-right corner, select **Admin**.
-  1. In the left sidebar, select **Overview** > **Users**.
+  1. In the left sidebar, select **Instance overview** > **Users**.
   1. Search for the user.
   1. Open the user by selecting their name. Do not select **Edit**.
   1. Select the **Identities** tab. There should be an LDAP identity with
@@ -450,7 +450,7 @@ things to debug the situation.
   and press **Sync now** (sync one group) or [run the group sync Rake task](../../raketasks/ldap.md#run-a-group-sync)
   (sync all groups).
 
-If all of the checks looks good, jump in to a little more advanced debugging in
+If all of the checks look good, jump in to a little more advanced debugging in
 the rails console.
 
 1. Enter the [rails console](#rails-console).
@@ -703,7 +703,7 @@ does not do this:
 
 ### User DN and email have changed
 
-If both the primary email **and** the DN change in LDAP, GitLab cannot identify the correct LDAP record of a user. As a
+If both the primary email and the DN change in LDAP, GitLab cannot identify the correct LDAP record of a user. As a
 result, GitLab blocks that user. So that GitLab can find the LDAP record, update the user's existing GitLab profile with
 at least either:
 
@@ -847,6 +847,19 @@ multiple or redundant LDAP identities.
 
 If one of those identities was added for an older LDAP provider that is no longer in use, [remove the `identity` records that relate to the removed LDAP server](#remove-the-identity-records-that-relate-to-the-removed-ldap-server).
 
+## Group sync fails with an LDAP search error
+
+When an LDAP search fails during group sync, [`application_json.log`](../../logs/_index.md#application_jsonlog) contains the following message:
+
+```plaintext
+LDAP search error code: <code>, message: <message>
+```
+
+To identify the cause, look up the result code in your LDAP server's documentation.
+
+GitLab stops group sync for the affected group and leaves group memberships unchanged. For more
+information, see [Failed LDAP searches](ldap_synchronization.md#failed-ldap-searches).
+
 ## Debugging Tools
 
 ### LDAP check
@@ -978,7 +991,7 @@ adfind -h ad.example.org:636 -ssl -u "CN=GitLabSRV,CN=Users,DC=GitLab,DC=org" -u
 
 **Return single object using filter**
 
-You can also retrieve a single object by **specifying** the object name or full **DN**. In this example we specify the object name only `CN=Leroy Fox`.
+You can also retrieve a single object by specifying the object name or full DN. In this example we specify the object name only `CN=Leroy Fox`.
 
 ```shell
 adfind -h ad.example.org:636 -ssl -u "CN=GitLabSRV,CN=Users,DC=GitLab,DC=org" -up Password1 -b "OU=GitLab INT,DC=GitLab,DC=org" -f "(&(objectcategory=person)(CN=Leroy Fox))"

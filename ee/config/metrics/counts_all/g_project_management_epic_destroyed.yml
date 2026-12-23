@@ -5,7 +5,7 @@ data_category: optional
 # allow data aggregation.
 key_path: redis_hll_counters.epics_usage.g_project_management_epic_destroyed
 description: Count of unique active users destroying epics
-product_group: product_planning
+product_group: portfolio_planning
 product_categories:
 - portfolio_management
 value_type: number

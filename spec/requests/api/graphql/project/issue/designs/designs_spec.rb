@@ -117,7 +117,7 @@ RSpec.describe 'Getting designs related to an issue', feature_category: :design_
 
         post_graphql(cursored_query, current_user: current_user)
 
-        new_data = Gitlab::Json.parse(response.body).fetch('data')
+        new_data = Gitlab::Json::SafeParser.parse(response.body).fetch('data')
 
         expect(response_designs(new_data)).to match_array(expected_designs.drop(2))
       end
@@ -213,7 +213,7 @@ RSpec.describe 'Getting designs related to an issue', feature_category: :design_
         end
       end
 
-      context 'viewing the original version, when one design was created' do
+      context 'when viewing the original version and one design was created' do
         let(:version) { all_versions.first }
 
         before do
@@ -252,7 +252,7 @@ RSpec.describe 'Getting designs related to an issue', feature_category: :design_
         end
       end
 
-      context 'viewing the second version, when one design was created' do
+      context 'when viewing the second version and one design was created' do
         let(:version) { all_versions.second }
 
         before do
@@ -298,7 +298,7 @@ RSpec.describe 'Getting designs related to an issue', feature_category: :design_
         end
       end
 
-      context 'viewing the last version, when one design was deleted and one was updated' do
+      context 'when viewing the last version and one design was deleted and one was updated' do
         let(:version) { all_versions.last }
         let!(:second_design_update) do
           create(:design_action, :with_image_v432x230, design: second_design, version: version, event: 'modification')
@@ -389,12 +389,35 @@ RSpec.describe 'Getting designs related to an issue', feature_category: :design_
 
       it 'returns the notes for the design' do
         expect(design_response.dig('notes', 'edges')).to eq(
-          ['node' => { 'id' => note.to_global_id.to_s }]
+          [{ 'node' => { 'id' => note.to_global_id.to_s } }]
         )
       end
 
       it 'returns a note_count for the design' do
         expect(design_response['notesCount']).to eq(1)
+      end
+    end
+
+    describe 'granular token authorization' do
+      let(:design_query) { 'designs { nodes { id } } versions { nodes { id } }' }
+      let(:pat) do
+        create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project),
+          permissions: [:read_project, :read_work_item])
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_project, :read_issue, :read_design] do
+        let(:user) { current_user }
+        let(:boundary_object) { project }
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+      end
+
+      it 'returns the design collection with its designs and versions', :aggregate_failures do
+        post_graphql(query, token: { personal_access_token: pat })
+
+        expect(graphql_errors).to be_nil
+        expect(design_collection.dig('designs', 'nodes')).to contain_exactly('id' => design.to_global_id.to_s)
+        expect(design_collection.dig('versions', 'nodes'))
+          .to contain_exactly('id' => design.versions.first.to_global_id.to_s)
       end
     end
   end

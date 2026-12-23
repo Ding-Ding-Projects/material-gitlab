@@ -80,6 +80,29 @@ RSpec.describe 'Querying a container virtual registry', :aggregate_failures, fea
             'registriesCount' => 1
           )
         end
+
+        context 'with a fine-grained personal access token' do
+          let(:user) { current_user }
+          let(:boundary_object) { group }
+          let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+          it_behaves_like 'authorizing granular token permissions for GraphQL', :read_container_virtual_registry
+
+          context 'when the token can read virtual registries' do
+            let(:pat) do
+              create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(group),
+                permissions: %w[read_virtual_registry])
+            end
+
+            it 'returns the registry with its upstreams' do
+              request
+
+              expect_graphql_errors_to_be_empty
+              expect(graphql_data_at(:virtualRegistriesContainerRegistry, :registryUpstreams, :upstream, :name))
+                .to contain_exactly('name')
+            end
+          end
+        end
       end
 
       context 'when multiple upstreams exist' do

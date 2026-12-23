@@ -1,12 +1,12 @@
 import MockAdapter from 'axios-mock-adapter';
 import { createTestingPinia } from '@pinia/testing';
-import { TEST_HOST } from 'helpers/test_constants';
-import axios from '~/lib/utils/axios_utils';
 import {
   HTTP_STATUS_INTERNAL_SERVER_ERROR,
   HTTP_STATUS_NO_CONTENT,
   HTTP_STATUS_OK,
-} from '~/lib/utils/http_status';
+} from '@gitlab/frontend-utils';
+import { TEST_HOST } from 'helpers/test_constants';
+import axios from '~/lib/utils/axios_utils';
 import {
   useArtifactsList,
   clearEtagPoll,
@@ -127,16 +127,24 @@ describe('Artifacts list store', () => {
   });
 
   describe('title getter', () => {
-    it('returns loading message when loading', () => {
-      store.isLoading = true;
+    describe('when loading', () => {
+      beforeEach(() => {
+        store.isLoading = true;
+      });
 
-      expect(store.title).toBe('Loading artifacts');
+      it('returns loading message', () => {
+        expect(store.title).toBe('Loading artifacts');
+      });
     });
 
-    it('returns error message when has error', () => {
-      store.hasError = true;
+    describe('when has error', () => {
+      beforeEach(() => {
+        store.hasError = true;
+      });
 
-      expect(store.title).toBe('An error occurred while fetching the artifacts');
+      it('returns error message', () => {
+        expect(store.title).toBe('An error occurred while fetching the artifacts');
+      });
     });
 
     it('returns artifacts count message', () => {

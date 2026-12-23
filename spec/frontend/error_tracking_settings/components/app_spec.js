@@ -40,7 +40,7 @@ describe('error tracking settings app', () => {
 
     wrapper = extendedWrapper(
       shallowMount(ErrorTrackingSettings, {
-        pinia,
+        global: { plugins: [pinia] },
         propsData: { ...props },
         provide: {
           glFeatures,
@@ -86,11 +86,16 @@ describe('error tracking settings app', () => {
       expect(wrapper.find('.js-error-tracking-button').attributes('disabled')).toBeUndefined();
     });
 
-    it('disables the button when saving', async () => {
-      store.settingsLoading = true;
+    describe('when saving', () => {
+      beforeEach(async () => {
+        store.settingsLoading = true;
 
-      await nextTick();
-      expect(wrapper.find('.js-error-tracking-button').attributes('disabled')).toBeDefined();
+        await nextTick();
+      });
+
+      it('disables the button', () => {
+        expect(wrapper.find('.js-error-tracking-button').attributes('disabled')).toBeDefined();
+      });
     });
   });
 
@@ -151,21 +156,37 @@ describe('error tracking settings app', () => {
         expect(findElementWithText(findBackendSettingsRadioButtons(), 'GitLab')).toHaveLength(1);
       });
 
-      it('hides the Sentry settings when GitLab is selected as a tracking-backend', async () => {
-        expect(findSentrySettings().exists()).toBe(true);
+      describe('when GitLab is not selected as a tracking-backend', () => {
+        it('shows the Sentry settings', () => {
+          expect(findSentrySettings().exists()).toBe(true);
+        });
+      });
 
-        await enableGitLabErrorTracking();
+      describe('when GitLab is selected as a tracking-backend', () => {
+        beforeEach(async () => {
+          await enableGitLabErrorTracking();
+        });
 
-        expect(findSentrySettings().exists()).toBe(false);
+        it('hides the Sentry settings', () => {
+          expect(findSentrySettings().exists()).toBe(false);
+        });
       });
 
       describe('GitLab DSN section', () => {
-        it('is visible when GitLab is selected as a tracking-backend and DSN is present', async () => {
-          expect(findDsnSettings().exists()).toBe(false);
+        describe('when GitLab is not selected as a tracking-backend', () => {
+          it('is not visible', () => {
+            expect(findDsnSettings().exists()).toBe(false);
+          });
+        });
 
-          await enableGitLabErrorTracking();
+        describe('when GitLab is selected as a tracking-backend and DSN is present', () => {
+          beforeEach(async () => {
+            await enableGitLabErrorTracking();
+          });
 
-          expect(findDsnSettings().exists()).toBe(true);
+          it('is visible', () => {
+            expect(findDsnSettings().exists()).toBe(true);
+          });
         });
 
         it('renders GitLab DSN string in readonly input', async () => {
@@ -193,18 +214,19 @@ describe('error tracking settings app', () => {
         });
       });
 
-      it.each([true, false])(
-        'calls the `updateIntegrated` action when the setting changes to `%s`',
-        (integrated) => {
+      describe.each([true, false])('when the setting changes to `%s`', (integrated) => {
+        beforeEach(() => {
           // The component's created() fires updateIntegrated once on mount; clear before asserting.
           store.updateIntegrated.mockClear();
 
           findBackendSettingsRadioGroup().vm.$emit('change', integrated);
+        });
 
+        it('calls the `updateIntegrated` action', () => {
           expect(store.updateIntegrated).toHaveBeenCalledTimes(1);
           expect(store.updateIntegrated).toHaveBeenCalledWith(integrated);
-        },
-      );
+        });
+      });
     });
   });
 });

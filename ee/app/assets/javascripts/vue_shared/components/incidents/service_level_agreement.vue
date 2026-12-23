@@ -11,12 +11,6 @@ import { s__, sprintf } from '~/locale';
 
 export default {
   name: 'ServiceLevelAgreement',
-  i18n: {
-    achievedSLAText: s__('IncidentManagement|Achieved SLA'),
-    missedSLAText: s__('IncidentManagement|Missed SLA'),
-    longTitle: s__('IncidentManagement|%{hours} hours, %{minutes} minutes remaining'),
-    shortTitle: s__('IncidentManagement|%{minutes} minutes remaining'),
-  },
   // Refresh the timer display every 15 minutes.
   REFRESH_INTERVAL: 15 * 60 * 1000,
   directives: {
@@ -75,10 +69,10 @@ export default {
     },
     hasNoTimeRemainingText() {
       if (this.isClosed) {
-        return this.$options.i18n.achievedSLAText;
+        return s__('IncidentManagement|Achieved SLA');
       }
 
-      return this.$options.i18n.missedSLAText;
+      return s__('IncidentManagement|Missed SLA');
     },
     slaText() {
       if (this.hasNoTimeRemaining) {
@@ -99,15 +93,18 @@ export default {
       const hours = Math.floor(this.remainingTime / 1000 / 60 / 60);
 
       if (hours > 0) {
-        return sprintf(this.$options.i18n.longTitle, { hours, minutes });
+        return sprintf(s__('IncidentManagement|%{hours} hours, %{minutes} minutes remaining'), {
+          hours,
+          minutes,
+        });
       }
-      return sprintf(this.$options.i18n.shortTitle, { minutes });
+      return sprintf(s__('IncidentManagement|%{minutes} minutes remaining'), { minutes });
     },
   },
   mounted() {
     this.timer = setInterval(this.refreshTime, this.$options.REFRESH_INTERVAL);
   },
-  beforeDestroy() {
+  beforeUnmount() {
     clearTimeout(this.timer);
   },
   methods: {

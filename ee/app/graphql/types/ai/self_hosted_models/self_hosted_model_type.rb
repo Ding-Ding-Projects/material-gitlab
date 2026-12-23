@@ -7,12 +7,16 @@ module Types
         graphql_name 'AiSelfHostedModel'
         description 'Self-hosted LLM servers'
 
+        authorize_granular_token permissions: :read_ai_self_hosted_model, boundary: :instance, boundary_type: :instance
+
         field :api_token, String, null: true, description: 'Optional API key for the self-hosted model server.'
         field :created_at, Types::TimeType, null: false, description: 'Timestamp of creation.'
         field :endpoint, String, null: true, description: 'Endpoint of the self-hosted model server.'
         field :has_api_token, Boolean,
           null: false,
           description: 'Indicates if an API key is set for the self-hosted model server.'
+        field :iam_role, String, null: true,
+          description: 'IAM role ARN that the AI Gateway assumes when calling Amazon Bedrock.'
         field :id,
           ::Types::GlobalIDType[::Ai::SelfHostedModel],
           null: false,

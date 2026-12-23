@@ -51,16 +51,16 @@ module Issues
     end
 
     # overridden in EE
-    def after_close(issue, _status, closed_via: nil, notifications: true, system_note: true)
+    def after_close(issue, _status, closed_via: nil, notifications: true, system_note: true, old_associations: {})
       event_service.close_issue(issue, current_user)
       create_note(issue, closed_via) if system_note
 
       if current_user.project_bot?
         log_audit_event(issue, current_user, "#{issue.issue_type}_closed_by_project_bot",
-          "Closed #{issue.issue_type.humanize(capitalize: false)} #{issue.title}")
+          "Closed #{issue.work_item_type_with_default.name} #{issue.title}")
       end
 
-      closed_via = _("commit %{commit_id}") % { commit_id: closed_via.id } if closed_via.is_a?(Commit)
+      closed_via = format(_("commit %{commit_id}"), commit_id: closed_via.id) if closed_via.is_a?(Commit)
 
       if notifications
         user = current_user
@@ -71,7 +71,7 @@ module Issues
 
       todo_service.close_issue(issue, current_user)
       perform_incident_management_actions(issue)
-      execute_hooks(issue, 'close')
+      execute_hooks(issue, 'close', old_associations: old_associations)
       invalidate_cache_counts(issue, users: issue.assignees)
       issue.invalidate_project_counter_caches
       track_incident_action(current_user, issue, :incident_closed)
@@ -81,13 +81,23 @@ module Issues
       Milestones::ClosedIssuesCountService.new(issue.milestone).delete_cache if issue.milestone
 
       track_work_item_close(issue)
+      track_software_factory_work_item_close(issue)
       GraphqlTriggers.work_item_updated(issue)
 
       issue
     end
 
+    def track_software_factory_work_item_close(work_item)
+      Gitlab::WorkItems::Instrumentation::TrackingService.track_software_factory_event(
+        work_item: work_item,
+        current_user: current_user,
+        event: Gitlab::WorkItems::Instrumentation::EventActions::SOFTWARE_FACTORY_CLOSE,
+        labels: work_item.labels
+      )
+    end
+
     def can_close?(issue, skip_authorization: false)
-      skip_authorization || can?(current_user, :update_issue, issue) || issue.is_a?(ExternalIssue)
+      skip_authorization || Ability.allowed?(current_user, :update_issue, issue) || issue.is_a?(ExternalIssue)
     end
 
     def perform_incident_management_actions(issue)

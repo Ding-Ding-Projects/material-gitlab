@@ -39,6 +39,45 @@ close instead, which is what a dropped connection looks like:
 gl.dwsMockSocket.close(1006);
 ```
 
+## Queue responses for reconnections
+
+Against a live GDK, you cannot manually drive the client into its give-up state. Each reconnect
+after a close reaches the real Duo Workflow Service, gets a real reply, and that reply resets the
+retry counter, since any received frame counts as progress. `MAX_WS_RETRIES` is 3, so the client
+needs four consecutive failures to give up, but a live backend keeps answering. Measured: eight
+consecutive drops produced nine connections and zero give-ups.
+
+`gl.dwsMockSocket.queue(entries)` fixes this by scripting responses for connections that do not
+exist yet, one entry consumed per new connection, in order. `gl.dwsMockSocket.clearQueue()`
+discards whatever is left, so subsequent connections reach the real server again. `queue` accepts a
+single entry or an array.
+
+| Entry | Effect |
+| --- | --- |
+| `{ close: 1006 }` (optionally with `reason: 'text'`) | Closes the new connection instead of letting it reach the server |
+| `{ message: '{"newCheckpoint":{}}' }` | Delivers the given JSON as a message on the new connection |
+| `{ error: true }` | Fires an error event on the new connection |
+
+Any entry can carry `times: n` to repeat it, so scripting three failures in a row is one call. An
+unusable entry throws immediately and names the accepted shapes.
+
+The queue only affects connections opened after you call `queue`; your current connection is
+untouched, so you trigger the first failure yourself. A scripted response is applied after the
+client is told the connection opened and has sent its open-time payload. A scripted close then
+stands in for the server's reply: the wrapped socket is detached and closed before the network can
+answer, so the real reply cannot arrive and cannot reset the counter. Once the queue empties,
+connections behave normally again. The queue lives in the stream worker, so terminating the worker
+or reloading the page empties it.
+
+```javascript
+gl.dwsMockSocket.queue({ close: 1006, times: 3 }); // answer the next 3 reconnects
+gl.dwsMockSocket.close(1006);                      // start the cascade
+```
+
+Watch the console: each attempt logs `[duo-chat][stream] reconnecting`, and the fourth failure
+surfaces the connection error alert. Clicking Retry then reconnects against the real service,
+because the queue is spent.
+
 ## When it is active
 
 `DWS_MOCK_WEBSOCKET_ENABLED` is true when `NODE_ENV` is `development` or `test`. Anywhere

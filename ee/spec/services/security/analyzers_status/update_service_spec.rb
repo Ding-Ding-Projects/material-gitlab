@@ -3,10 +3,14 @@
 require 'spec_helper'
 
 RSpec.describe Security::AnalyzersStatus::UpdateService, feature_category: :security_asset_inventories do
+  using RSpec::Parameterized::TableSyntax
+
+  include_context 'with bl_security enabled for the instance'
+
   let_it_be(:root_group) { create(:group) }
   let_it_be(:group) { create(:group, parent: root_group) }
   let_it_be(:project) { create(:project, group: group) }
-  let_it_be(:pipeline) { create(:ci_empty_pipeline, project: project) }
+  let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
   let_it_be(:traversal_ids) { group.traversal_ids }
 
   let(:service) { described_class.new(pipeline) }
@@ -109,7 +113,7 @@ RSpec.describe Security::AnalyzersStatus::UpdateService, feature_category: :secu
   describe '#execute' do
     subject(:execute) { service.execute }
 
-    context 'when pipeline doesnt exist' do
+    context 'when pipeline does not exist' do
       let(:service) { described_class.new(nil) }
 
       it 'returns nil without processing' do
@@ -119,7 +123,7 @@ RSpec.describe Security::AnalyzersStatus::UpdateService, feature_category: :secu
       include_examples 'does not call inventory filters service'
     end
 
-    context 'when project doesnt exist' do
+    context 'when project does not exist' do
       before do
         allow(pipeline).to receive(:project).and_return(nil)
       end
@@ -232,6 +236,320 @@ RSpec.describe Security::AnalyzersStatus::UpdateService, feature_category: :secu
             expect(Security::AnalyzerProjectStatus.find_by(project: project, analyzer_type: :sast_iac))
               .to have_attributes(status: 'success', build_id: kics_build.id)
             expect(Security::AnalyzerProjectStatus.find_by(project: project, analyzer_type: :sast)).to be_nil
+          end
+        end
+
+        context 'when a sast scan has business logic agentic findings' do
+          # The Business Logic Security analyzer runs in a duo_workflow workload whose CI job is
+          # generically named 'workload', so it is recognised by its report scanner external_id.
+          let(:scan_pipeline) do
+            create(:ee_ci_pipeline, :duo_workflow_workload, project: project, ref: 'refs/workloads/abc123')
+          end
+
+          let(:service) { described_class.new(scan_pipeline) }
+
+          let!(:workload_build) do
+            create(:ci_build, :success, pipeline: scan_pipeline, name: 'workload')
+          end
+
+          let!(:bl_scan) do
+            create(:security_scan,
+              scan_type: :sast,
+              pipeline: scan_pipeline,
+              project: project,
+              build: workload_build,
+              latest: true,
+              status: :succeeded)
+          end
+
+          let!(:bl_scanner) do
+            create(:vulnerabilities_scanner, project: project, external_id: 'gitlab_bl_security_analyzer')
+          end
+
+          before do
+            create(:security_finding, scan: bl_scan, scanner: bl_scanner)
+          end
+
+          it 'creates a business_logic status (covered) and no sast status' do
+            execute
+
+            expect(Security::AnalyzerProjectStatus.find_by(project: project, analyzer_type: :business_logic))
+              .to have_attributes(status: 'success', build_id: workload_build.id)
+            expect(Security::AnalyzerProjectStatus.find_by(project: project, analyzer_type: :sast)).to be_nil
+          end
+
+          it "scopes the findings lookup to the scan's findings partition" do
+            expect(Security::Finding).to receive(:by_partition_number)
+              .with(bl_scan.findings_partition_number).and_call_original
+
+            execute
+          end
+
+          context 'on a regular (non-workload) pipeline' do
+            let(:scan_pipeline) { pipeline }
+
+            it 'keeps the scan as sast without querying its findings' do
+              expect(Security::Finding).not_to receive(:by_partition_number)
+
+              execute
+
+              expect(Security::AnalyzerProjectStatus.find_by(project: project, analyzer_type: :business_logic))
+                .to be_nil
+              expect(Security::AnalyzerProjectStatus.find_by(project: project, analyzer_type: :sast))
+                .to have_attributes(status: 'success')
+            end
+          end
+
+          context 'on a workload pipeline of another flow' do
+            let(:scan_pipeline) do
+              create(:ee_ci_pipeline, :duo_workflow_workload, project: project, ref: 'refs/workloads/abc123',
+                workflow_definition: 'software_development')
+            end
+
+            it 'keeps the scan as sast' do
+              execute
+
+              expect(Security::AnalyzerProjectStatus.find_by(project: project, analyzer_type: :business_logic))
+                .to be_nil
+              expect(Security::AnalyzerProjectStatus.find_by(project: project, analyzer_type: :sast))
+                .to have_attributes(status: 'success')
+            end
+          end
+
+          context 'on a trusted workload pipeline of another flow reporting the same scanner' do
+            let(:scan_pipeline) do
+              create(:ee_ci_pipeline, :duo_workflow_workload, project: project, ref: 'refs/workloads/abc123',
+                workflow_definition: 'Trigger - nightly scan', trigger_event_type: :scheduled)
+            end
+
+            it 'keeps the scan as sast, since the business_logic type belongs to the BLSA flow' do
+              execute
+
+              expect(Security::AnalyzerProjectStatus.find_by(project: project, analyzer_type: :business_logic))
+                .to be_nil
+              expect(Security::AnalyzerProjectStatus.find_by(project: project, analyzer_type: :sast))
+                .to have_attributes(status: 'success')
+            end
+          end
+
+          context 'when agentic analyzer ingestion is disabled' do
+            before do
+              stub_feature_flags(agentic_analyzer_security_ingestion: false)
+            end
+
+            it 'creates no status without querying its findings' do
+              expect(Security::Finding).not_to receive(:by_scanners)
+
+              expect { execute }.not_to change { Security::AnalyzerProjectStatus.count }
+            end
+          end
+        end
+
+        context 'when a sast scan has SkillGuard agentic findings' do
+          let(:scan_pipeline) do
+            create(:ee_ci_pipeline, :duo_workflow_workload, project: project, ref: 'refs/workloads/abc123',
+              workflow_definition: 'skill_analyzer/v1', trigger_event_type: :pipeline_hooks)
+          end
+
+          let(:service) { described_class.new(scan_pipeline) }
+          let!(:workload_build) { create(:ci_build, :success, pipeline: scan_pipeline, name: 'workload') }
+
+          let!(:skillguard_scan) do
+            create(:security_scan, scan_type: :sast, pipeline: scan_pipeline, project: project,
+              build: workload_build, latest: true, status: :succeeded)
+          end
+
+          before do
+            # The project also has the BL scanner, so the lookup must map the finding to the right one.
+            create(:vulnerabilities_scanner, project: project, external_id: 'gitlab_bl_security_analyzer')
+            skillguard_scanner = create(:vulnerabilities_scanner, project: project, external_id: 'skill_analyzer')
+            create(:security_finding, scan: skillguard_scan, scanner: skillguard_scanner)
+          end
+
+          it 'creates a skillguard status and no sast or business_logic status', :aggregate_failures do
+            execute
+
+            expect(Security::AnalyzerProjectStatus.find_by(project: project, analyzer_type: :skillguard))
+              .to have_attributes(status: 'success', build_id: workload_build.id)
+            expect(Security::AnalyzerProjectStatus.find_by(project: project, analyzer_type: :sast)).to be_nil
+            expect(Security::AnalyzerProjectStatus.find_by(project: project, analyzer_type: :business_logic))
+              .to be_nil
+          end
+
+          context 'when the skillguard_analyzer feature flag is disabled' do
+            before do
+              stub_feature_flags(skillguard_analyzer: false)
+            end
+
+            it 'creates no status' do
+              expect { execute }.not_to change { Security::AnalyzerProjectStatus.count }
+            end
+          end
+
+          context 'when business logic ingestion is disabled' do
+            before do
+              stub_feature_flags(agentic_analyzer_security_ingestion: false)
+            end
+
+            it 'still creates a skillguard status and no sast status', :aggregate_failures do
+              execute
+
+              expect(Security::AnalyzerProjectStatus.find_by(project: project, analyzer_type: :skillguard))
+                .to have_attributes(status: 'success', build_id: workload_build.id)
+              expect(Security::AnalyzerProjectStatus.find_by(project: project, analyzer_type: :sast)).to be_nil
+            end
+          end
+        end
+
+        context 'when a sast scan has no agentic findings' do
+          let(:scan_pipeline) { pipeline }
+          let(:service) { described_class.new(scan_pipeline) }
+          let(:report_scanner_external_id) { 'gitlab_bl_security_analyzer' }
+
+          let!(:workload_build) { create(:ci_build, :success, pipeline: scan_pipeline, name: 'workload') }
+          let!(:scan) do
+            create(:security_scan, scan_type: :sast, pipeline: scan_pipeline, project: project,
+              build: workload_build, latest: true, status: :succeeded)
+          end
+
+          before do
+            allow_next_found_instance_of(Security::Scan) do |instance|
+              allow(instance).to receive(:report_scanner_external_id).and_return(report_scanner_external_id)
+            end
+          end
+
+          def status_for(analyzer_type)
+            Security::AnalyzerProjectStatus.find_by(project: project, analyzer_type: analyzer_type)
+          end
+
+          context 'on a duo_workflow workload pipeline' do
+            let(:scan_pipeline) do
+              create(:ee_ci_pipeline, :duo_workflow_workload, project: project, ref: 'refs/workloads/abc123')
+            end
+
+            it 'recognizes a clean business logic scan from its report scanner' do
+              execute
+
+              expect(status_for(:business_logic)).to have_attributes(status: 'success', build_id: workload_build.id)
+              expect(status_for(:sast)).to be_nil
+            end
+
+            context 'when the report scanner is SkillGuard' do
+              let(:report_scanner_external_id) { 'skill_analyzer' }
+              let(:scan_pipeline) do
+                create(:ee_ci_pipeline, :duo_workflow_workload, project: project, ref: 'refs/workloads/abc123',
+                  workflow_definition: 'skill_analyzer/v1', trigger_event_type: :pipeline_hooks)
+              end
+
+              it 'recognizes a clean SkillGuard scan', :aggregate_failures do
+                execute
+
+                expect(status_for(:skillguard)).to have_attributes(status: 'success', build_id: workload_build.id)
+                expect(status_for(:business_logic)).to be_nil
+                expect(status_for(:sast)).to be_nil
+              end
+            end
+
+            context 'when the report scanner is another SAST analyzer' do
+              let(:report_scanner_external_id) { 'semgrep' }
+
+              it 'keeps the scan as sast' do
+                execute
+
+                expect(status_for(:business_logic)).to be_nil
+                expect(status_for(:sast)).to have_attributes(status: 'success')
+              end
+            end
+
+            context 'when the scan did not succeed' do
+              # A trusted run of a flow that is not an agentic analyzer.
+              let(:scan_pipeline) do
+                create(:ee_ci_pipeline, :duo_workflow_workload, project: project, ref: 'refs/workloads/abc123',
+                  workflow_definition: 'Trigger - nightly scan', trigger_event_type: :scheduled)
+              end
+
+              let!(:scan) do
+                create(:security_scan, scan_type: :sast, pipeline: scan_pipeline, project: project,
+                  build: workload_build, latest: true, status: :job_failed)
+              end
+
+              it 'keeps the scan as sast without querying findings or parsing the report' do
+                expect(Security::Finding).not_to receive(:by_partition_number)
+                allow_next_found_instance_of(Security::Scan) do |instance|
+                  expect(instance).not_to receive(:report_scanner_external_id)
+                end
+
+                execute
+
+                expect(status_for(:business_logic)).to be_nil
+                expect(status_for(:sast)).to have_attributes(status: 'failed')
+              end
+
+              context 'when the workload ran an agentic analyzer flow' do
+                let(:scan_pipeline) do
+                  create(:ee_ci_pipeline, :duo_workflow_workload, project: project, ref: 'refs/workloads/abc123',
+                    workflow_definition: flow_reference, trigger_event_type: :pipeline_hooks)
+                end
+
+                where(:flow_reference, :analyzer_type) do
+                  'skill_analyzer/v1'        | :skillguard
+                  'bl_security/experimental' | :business_logic
+                end
+
+                with_them do
+                  it 'attributes the failure to that analyzer instead of sast', :aggregate_failures do
+                    execute
+
+                    expect(status_for(analyzer_type)).to have_attributes(status: 'failed', build_id: workload_build.id)
+                    expect(status_for(:sast)).to be_nil
+                  end
+                end
+
+                context 'when the skillguard_analyzer feature flag is disabled' do
+                  let(:flow_reference) { 'skill_analyzer/v1' }
+
+                  before do
+                    stub_feature_flags(skillguard_analyzer: false)
+                  end
+
+                  it 'creates no status' do
+                    expect { execute }.not_to change { Security::AnalyzerProjectStatus.count }
+                  end
+                end
+              end
+            end
+
+            context 'when the scan has business logic findings' do
+              before do
+                bl_scanner = create(:vulnerabilities_scanner, project: project,
+                  external_id: 'gitlab_bl_security_analyzer')
+                create(:security_finding, scan: scan, scanner: bl_scanner)
+              end
+
+              it 'recognizes the scan without parsing the report' do
+                allow_next_found_instance_of(Security::Scan) do |instance|
+                  expect(instance).not_to receive(:report_scanner_external_id)
+                end
+
+                execute
+
+                expect(status_for(:business_logic)).to have_attributes(status: 'success')
+              end
+            end
+          end
+
+          context 'on a regular pipeline' do
+            it 'does not query findings or parse the report and keeps the scan as sast' do
+              expect(Security::Finding).not_to receive(:by_partition_number)
+              allow_next_found_instance_of(Security::Scan) do |instance|
+                expect(instance).not_to receive(:report_scanner_external_id)
+              end
+
+              execute
+
+              expect(status_for(:business_logic)).to be_nil
+              expect(status_for(:sast)).to have_attributes(status: 'success')
+            end
           end
         end
 
@@ -462,6 +780,89 @@ RSpec.describe Security::AnalyzersStatus::UpdateService, feature_category: :secu
             end
           end
 
+          context 'when the pipeline is a business logic security scan pipeline' do
+            let_it_be_with_reload(:ds_status) do
+              create(:analyzer_project_status, project: project, analyzer_type: :dependency_scanning, status: :success,
+                consecutive_absence_count: 2)
+            end
+
+            # The default branch HEAD has moved since the scan, so its sha no longer matches.
+            let(:scan_pipeline) do
+              create(:ee_ci_pipeline, :duo_workflow_workload, project: project, ref: 'refs/workloads/abc123',
+                sha: 'a' * 40)
+            end
+
+            let(:service) { described_class.new(scan_pipeline) }
+
+            before do
+              create(:security_scan, scan_type: :sast, pipeline: scan_pipeline, project: project, latest: true,
+                status: :succeeded)
+            end
+
+            it 'does not count the CI analyzers missing from it as absent' do
+              expect { execute }
+                .to not_change { ds_status.reload.consecutive_absence_count }
+                .and not_change { ds_status.reload.status }
+            end
+
+            context 'when agentic analyzer ingestion is disabled' do
+              before do
+                stub_feature_flags(agentic_analyzer_security_ingestion: false)
+              end
+
+              it 'still does not count them as absent' do
+                expect { execute }.not_to change { ds_status.reload.consecutive_absence_count }
+              end
+            end
+          end
+
+          context 'when the pipeline is a child pipeline' do
+            let_it_be_with_reload(:ds_status) do
+              create(:analyzer_project_status, project: project, analyzer_type: :dependency_scanning, status: :success,
+                consecutive_absence_count: 2)
+            end
+
+            let(:child_pipeline) { create(:ci_pipeline, child_of: pipeline) }
+            let(:service) { described_class.new(child_pipeline) }
+
+            it 'does not count the analyzers missing from it as absent' do
+              expect { execute }
+                .to not_change { ds_status.reload.consecutive_absence_count }
+                .and not_change { ds_status.reload.status }
+            end
+
+            context 'when it runs a scanner' do
+              let_it_be_with_reload(:sast_status) do
+                create(:analyzer_project_status, project: project, analyzer_type: :sast, status: :stale,
+                  consecutive_absence_count: 3)
+              end
+
+              before do
+                create(:security_scan, scan_type: :sast, pipeline: child_pipeline, project: project, latest: true,
+                  status: :succeeded)
+              end
+
+              it 'records the scanner status without counting the others as absent' do
+                execute
+
+                expect(sast_status.reload).to have_attributes(status: 'success', consecutive_absence_count: 0)
+                expect(ds_status.reload.consecutive_absence_count).to eq(2)
+              end
+            end
+
+            context 'when analyzer_status_ignore_child_pipeline_absences is disabled' do
+              before do
+                stub_feature_flags(analyzer_status_ignore_child_pipeline_absences: false)
+              end
+
+              it 'counts them as absent, as before' do
+                expect { execute }
+                  .to change { ds_status.reload.consecutive_absence_count }.from(2).to(3)
+                  .and change { ds_status.reload.status }.from('success').to('stale')
+              end
+            end
+          end
+
           context 'when an absent analyzer reaches the threshold' do
             let_it_be_with_reload(:sast_status) do
               create(:analyzer_project_status, project: project, analyzer_type: :sast, status: :success,
@@ -524,7 +925,7 @@ RSpec.describe Security::AnalyzersStatus::UpdateService, feature_category: :secu
           end
 
           context 'when an absent analyzer preserves its last run reference' do
-            let!(:previous_pipeline) { create(:ci_empty_pipeline, project: project) }
+            let!(:previous_pipeline) { create(:ci_pipeline, project: project) }
             let!(:previous_sast_build) { create(:ci_build, :sast, :success, pipeline: previous_pipeline) }
             let(:previous_last_call) { 1.week.ago }
 

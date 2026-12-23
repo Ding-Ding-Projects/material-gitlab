@@ -4,8 +4,6 @@ module Gitlab
   module Memory
     class Watchdog
       class SidekiqEventReporter
-        include ::Gitlab::Utils::StrongMemoize
-
         delegate :threshold_violated, :started, :stopped, :logger, to: :event_reporter
 
         def initialize(logger: ::Sidekiq.logger)

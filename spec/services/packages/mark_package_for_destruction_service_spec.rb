@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Packages::MarkPackageForDestructionService, :aggregate_failures, feature_category: :package_registry do
   let_it_be(:user) { create(:user) }
-  let_it_be_with_reload(:package) { create(:pypi_package) }
+  let_it_be_with_reload(:package) { create(:pypi_package, without_package_files: true) }
 
   shared_examples 'marks the package for destruction' do
     it 'marks the package for destruction' do
@@ -88,7 +88,7 @@ RSpec.describe Packages::MarkPackageForDestructionService, :aggregate_failures, 
       end
 
       context 'with npm package' do
-        let_it_be_with_reload(:package) { create(:npm_package) }
+        let_it_be_with_reload(:package) { create(:npm_package, without_package_files: true) }
 
         it 'returns a success ServiceResponse' do
           expect(package).to receive(:sync_npm_metadata_cache).and_call_original
@@ -99,7 +99,7 @@ RSpec.describe Packages::MarkPackageForDestructionService, :aggregate_failures, 
       end
 
       context 'with rubygems package' do
-        let_it_be_with_reload(:package) { create(:rubygems_package) }
+        let_it_be_with_reload(:package) { create(:rubygems_package, without_package_files: true) }
 
         it 'enqueues spec file generation' do
           expect(Packages::Rubygems::CreateSpecFilesWorker).to receive(:perform_async).with(package.project_id)
@@ -136,7 +136,7 @@ RSpec.describe Packages::MarkPackageForDestructionService, :aggregate_failures, 
       end
 
       context 'with maven package' do
-        let_it_be_with_reload(:package) { create(:maven_package) }
+        let_it_be_with_reload(:package) { create(:maven_package, without_package_files: true) }
 
         it 'returns a success ServiceResponse' do
           expect(package).to receive(:sync_maven_metadata).and_call_original
@@ -144,6 +144,16 @@ RSpec.describe Packages::MarkPackageForDestructionService, :aggregate_failures, 
         end
 
         it_behaves_like 'an instrumented service'
+      end
+
+      context 'with cargo package' do
+        let_it_be_with_reload(:package) { create(:cargo_package, :with_metadatum, without_package_files: true) }
+
+        it 'returns a success ServiceResponse' do
+          expect(execute).to be_success
+        end
+
+        it_behaves_like 'marks the package for destruction'
       end
     end
 

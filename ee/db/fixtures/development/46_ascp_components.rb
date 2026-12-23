@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-DATA_SENSITIVITY_LEVELS = %w[low medium high].freeze
-
 Gitlab::Seeder.quiet do
   # Seed ASCP components and security contexts for projects that have ASCP scans
   Security::Ascp::Scan.includes(:project).find_each do |scan|
@@ -65,7 +63,8 @@ Gitlab::Seeder.quiet do
         summary: "Security context for #{component.title}",
         authentication_model: 'JWT-based authentication',
         authorization_model: 'Role-based access control',
-        data_sensitivity: DATA_SENSITIVITY_LEVELS.sample
+        data_sensitivity: Security::Ascp::SecurityContext::DATA_SENSITIVITIES.sample,
+        security_boundary: Security::Ascp::SecurityContext::SECURITY_BOUNDARIES.sample(2)
       )
 
       # Create security guidelines for each context

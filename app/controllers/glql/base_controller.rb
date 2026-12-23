@@ -4,13 +4,28 @@ module Glql
   class BaseController < GraphqlController
     before_action :set_namespace_context, only: [:execute] # rubocop:disable Rails/LexicallyScopedActionFilter -- execute is defined in the parent GraphqlController
 
+    feature_category :glql
+
     rescue_from ::Analytics::Glql::QueryService::GlqlQueryLockedError do |exception|
       log_exception(exception)
 
       render_error(exception.message, status: :forbidden)
     end
 
+    # GraphqlController takes the category from the X-Gitlab-Feature-Category header, which names
+    # the page that embeds the GLQL view. Every request here is a GLQL query, so ignore it.
+    override :feature_category
+    def feature_category
+      self.class.feature_category_for_action(action_name).to_s
+    end
+
     protected
+
+    # Overrides GraphqlController#execute_multiplex to reject batched queries:
+    # GLQL's rate limits live in execute_single_query, which multiplex skips.
+    def execute_multiplex
+      raise ::Gitlab::Graphql::Errors::ArgumentError, 'GLQL does not support batched queries'
+    end
 
     # Overrides GraphqlController#execute_single_query to add rate limiting for
     # GLQL queries.
@@ -35,6 +50,12 @@ module Glql
       )
 
       # Handle rate limiting
+      if result[:retry_after]
+        response.headers['Retry-After'] = result[:retry_after].to_s
+        render_error(result[:errors].first[:message], status: :too_many_requests)
+        return
+      end
+
       if result[:rate_limited]
         raise ::Analytics::Glql::QueryService::GlqlQueryLockedError,
           result[:errors].first[:message]

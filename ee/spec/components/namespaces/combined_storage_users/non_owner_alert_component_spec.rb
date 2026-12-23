@@ -38,8 +38,8 @@ RSpec.describe Namespaces::CombinedStorageUsers::NonOwnerAlertComponent, :saas,
       it 'renders the alert' do
         render_inline(component)
 
-        expect(page).to have_content(alert_title)
-        expect(page).to have_content(contact_owner_message)
+        expect(page).to have_text(alert_title)
+        expect(page).to have_text(contact_owner_message)
       end
 
       it 'renders all the expected tracking items' do
@@ -64,7 +64,7 @@ RSpec.describe Namespaces::CombinedStorageUsers::NonOwnerAlertComponent, :saas,
         it 'does not render the alert' do
           render_inline(component)
 
-          expect(page).not_to have_content(alert_title)
+          expect(page).to have_no_text(alert_title)
         end
       end
 
@@ -84,7 +84,7 @@ RSpec.describe Namespaces::CombinedStorageUsers::NonOwnerAlertComponent, :saas,
         it 'does render the alert' do
           render_inline(component)
 
-          expect(page).to have_content(alert_title)
+          expect(page).to have_text(alert_title)
         end
       end
 
@@ -93,7 +93,7 @@ RSpec.describe Namespaces::CombinedStorageUsers::NonOwnerAlertComponent, :saas,
           namespace.additional_purchased_storage_size = 10_240
           render_inline(component)
 
-          expect(page).to have_content('15 GiB')
+          expect(page).to have_text('15 GiB')
         end
       end
     end
@@ -104,7 +104,7 @@ RSpec.describe Namespaces::CombinedStorageUsers::NonOwnerAlertComponent, :saas,
       it 'does not render the alert' do
         render_inline(component)
 
-        expect(page).not_to have_content(alert_title)
+        expect(page).to have_no_text(alert_title)
       end
     end
   end
@@ -118,7 +118,7 @@ RSpec.describe Namespaces::CombinedStorageUsers::NonOwnerAlertComponent, :saas,
       it 'does not render the alert' do
         render_inline(component)
 
-        expect(page).not_to have_content(alert_title)
+        expect(page).to have_no_text(alert_title)
       end
     end
 
@@ -126,7 +126,7 @@ RSpec.describe Namespaces::CombinedStorageUsers::NonOwnerAlertComponent, :saas,
       it 'does not render the alert' do
         render_inline(component)
 
-        expect(page).not_to have_content(alert_title)
+        expect(page).to have_no_text(alert_title)
       end
     end
   end
@@ -138,7 +138,7 @@ RSpec.describe Namespaces::CombinedStorageUsers::NonOwnerAlertComponent, :saas,
       it 'does not render the alert' do
         render_inline(component)
 
-        expect(page).not_to have_content(alert_title)
+        expect(page).to have_no_text(alert_title)
       end
     end
 
@@ -150,7 +150,7 @@ RSpec.describe Namespaces::CombinedStorageUsers::NonOwnerAlertComponent, :saas,
       it 'does render the alert' do
         render_inline(component)
 
-        expect(page).to have_content(alert_title)
+        expect(page).to have_text(alert_title)
       end
     end
   end
@@ -161,7 +161,7 @@ RSpec.describe Namespaces::CombinedStorageUsers::NonOwnerAlertComponent, :saas,
     it 'does not render the alert' do
       render_inline(component)
 
-      expect(page).not_to have_content(alert_title)
+      expect(page).to have_no_text(alert_title)
     end
   end
 end

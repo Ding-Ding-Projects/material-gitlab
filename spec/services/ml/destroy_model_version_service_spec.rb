@@ -36,6 +36,29 @@ RSpec.describe Ml::DestroyModelVersionService, feature_category: :mlops do
       end
     end
 
+    context 'when the package of the model version has no files' do
+      let!(:model_version) { create(:ml_model_versions, :with_package, model: model) }
+      let!(:package) { model_version.package }
+
+      it 'destroys the package after the audit event' do
+        expect(Gitlab::Audit::Auditor).to receive(:audit).with(audit_event).ordered.and_call_original
+        expect(Packages::MlModel::DestroyOrphanedPackagesService).to receive(:new).ordered.and_call_original
+
+        expect { execute_service }.to change { Packages::Package.count }.by(-1)
+        expect(Packages::Package.find_by(id: package.id)).to be_nil
+      end
+    end
+
+    context 'when the package of the model version has files' do
+      let!(:model_version) { create(:ml_model_versions, :with_package, model: model) }
+      let!(:package_file) { create(:package_file, package: model_version.package) }
+
+      it 'keeps the package for Packages::CleanupPackageFileWorker' do
+        expect { execute_service }.not_to change { Packages::Package.count }
+        expect(model_version.package.reload).to be_pending_destruction
+      end
+    end
+
     context 'when model version has no package' do
       let(:model_version) { create(:ml_model_versions, model: model) }
 

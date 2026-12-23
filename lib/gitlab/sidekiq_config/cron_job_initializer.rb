@@ -55,6 +55,23 @@ module Gitlab
             'sync_service_token_worker',
             { 'cron' => "#{rand(60)} * * * * UTC" }
           )
+
+          Gitlab.ee do
+            Gitlab::SidekiqConfig::CronJobs.config.set_job(
+              'ai_duo_workflows_sync_session_credits_cron_worker',
+              { 'cron' => cron_for_session_credits_sync_v2 }
+            )
+          end
+        end
+
+        # Every 6 hours, since each namespace job costs at least one rate-limited CustomersDot
+        # request. The minute and hour offsets are per instance, so instances do not all sync
+        # at once and the minute differs from the v1 cron while both run.
+        def cron_for_session_credits_sync_v2
+          uuid = Gitlab::CurrentSettings.uuid || GITLAB_INSTANCE_UUID_NOT_SET
+          digest = Digest::SHA256.hexdigest("#{uuid}session_credits_sync_v2").to_i(16)
+
+          "#{digest % 60} #{(digest / 60) % 6}-23/6 * * * UTC"
         end
 
         # Computes a per-instance random schedule from the instance UUID so that

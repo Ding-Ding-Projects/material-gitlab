@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::NotesForAiFinder, feature_category: :duo_chat do
+RSpec.describe Ai::NotesForAiFinder, feature_category: :chat_engine do
   let_it_be(:issue) { create(:issue) }
   let_it_be(:user) { create(:user) }
 

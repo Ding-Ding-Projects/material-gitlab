@@ -1,7 +1,8 @@
 <script>
-import { GlModal, GlSprintf, GlPopover, GlIcon, GlButton, GlLink } from '@gitlab/ui';
+import { GlModal, GlSprintf, GlLink } from '@gitlab/ui';
 import GITLAB_LOGO_SVG_URL from '@gitlab/svgs/dist/illustrations/gitlab_logo.svg?url';
 import UserGroupCalloutDismisser from '~/vue_shared/components/user_group_callout_dismisser.vue';
+import FreeVsPremiumComparisonTable from 'ee/vue_shared/subscription/components/free_vs_premium_comparison_table.vue';
 import {
   DUO_CHAT_FEATURE_ID,
   getTrialActiveFeatureHighlights,
@@ -16,11 +17,9 @@ export default {
   components: {
     GlModal,
     GlSprintf,
-    GlPopover,
-    GlIcon,
-    GlButton,
     GlLink,
     UserGroupCalloutDismisser,
+    FreeVsPremiumComparisonTable,
   },
   mixins: [trackingMixin],
   props: {
@@ -61,24 +60,18 @@ export default {
   },
   i18n: {
     title: s__('EndOfTrialModal|Your trial has ended'),
-    body: s__(
-      'EndOfTrialModal|Upgrade %{name} to Premium to maintain access to advanced features and keep your workflow running smoothly.',
-    ),
-    bodyGeneralized: s__(
-      'EndOfTrialModal|Upgrade %{name} to Premium for advanced features, or purchase GitLab Credits to power your usage.',
-    ),
-    explorePlansPrompt: s__(
-      'EndOfTrialModal|Not sure which plan is right for you? %{explorePlansLink}.',
-    ),
-    explorePlans: s__('EndOfTrialModal|Explore plans'),
   },
   gitlabLogoUrl: GITLAB_LOGO_SVG_URL,
   DUO_CHAT_FEATURE_ID,
   computed: {
     bodyMessage() {
       return this.creditsGeneralizationUi
-        ? this.$options.i18n.bodyGeneralized
-        : this.$options.i18n.body;
+        ? s__(
+            'EndOfTrialModal|Upgrade %{name} to Premium for advanced features, or purchase GitLab Credits to power your usage.',
+          )
+        : s__(
+            'EndOfTrialModal|Upgrade %{name} to Premium to maintain access to advanced features and keep your workflow running smoothly.',
+          );
     },
     features() {
       const { features } = getTrialActiveFeatureHighlights({
@@ -89,6 +82,19 @@ export default {
       });
 
       return features;
+    },
+    rows() {
+      return [
+        {
+          id: 'sourceCodeManagement',
+          title: s__('EndOfTrialModal|Source Code Management & CI/CD'),
+          freeIncluded: true,
+        },
+        ...this.features.map((feature) => ({
+          ...feature,
+          freeIncluded: this.hasMonthlyCreditCommitment && this.isDuoChatFeature(feature),
+        })),
+      ];
     },
     actionPrimary() {
       return {
@@ -124,9 +130,6 @@ export default {
   methods: {
     isDuoChatFeature(feature) {
       return feature.id === this.$options.DUO_CHAT_FEATURE_ID;
-    },
-    featureId(id) {
-      return `${id}EndOfTrialModal`;
     },
     primary() {
       this.trackEvent('click_upgrade_end_of_trial_modal');
@@ -198,7 +201,7 @@ export default {
             <img
               :alt="__('GitLab logo')"
               :src="$options.gitlabLogoUrl"
-              class="gl-ml-7 gl-h-9 gl-w-9"
+              class="gl-ml-6 gl-h-9 gl-w-9"
             />
           </div>
         </template>
@@ -212,122 +215,23 @@ export default {
           </gl-sprintf>
           <gl-sprintf
             v-if="!hasMonthlyCreditCommitment"
-            :message="$options.i18n.explorePlansPrompt"
+            :message="
+              s__('EndOfTrialModal|Not sure which plan is right for you? %{explorePlansLink}.')
+            "
           >
             <template #explorePlansLink>
-              <gl-link :href="explorePlansPath">{{ $options.i18n.explorePlans }}</gl-link>
+              <gl-link :href="explorePlansPath">{{ s__('EndOfTrialModal|Explore plans') }}</gl-link>
             </template>
           </gl-sprintf>
         </div>
 
-        <div class="gl-flex gl-px-3 gl-pb-4 gl-pt-6">
-          <div class="gl-mt-1 gl-flex gl-basis-3/5 gl-flex-col">
-            <div class="gl-h-9"></div>
-
-            <div class="gl-border-t gl-flex gl-h-12 gl-items-center sm:gl-h-9">
-              <span class="gl-ml-5">{{
-                s__('EndOfTrialModal|Source Code Management & CI/CD')
-              }}</span>
-            </div>
-
-            <template v-for="feature in features">
-              <div
-                :key="featureId(feature.id)"
-                class="gl-border-t gl-flex gl-h-11 gl-items-center sm:gl-h-9"
-              >
-                <span :id="featureId(feature.id)" class="gl-ml-5 gl-underline">{{
-                  feature.title
-                }}</span>
-
-                <gl-popover
-                  :target="featureId(feature.id)"
-                  :title="feature.title"
-                  show-close-button
-                  @shown="popoverShow(feature.id)"
-                >
-                  <gl-sprintf
-                    v-if="feature.descriptionWithCreditsLink"
-                    :message="feature.descriptionWithCreditsLink"
-                  >
-                    <template #creditsLink="{ content }">
-                      <gl-link :href="feature.docsLink" target="_blank">{{ content }}</gl-link>
-                    </template>
-                  </gl-sprintf>
-                  <template v-else>
-                    {{ feature.descriptionWithoutCredits || feature.description }}
-                  </template>
-
-                  <gl-button
-                    v-if="!feature.hideButton"
-                    target="_blank"
-                    data-testid="end-of-trial-modal-popover-buttons"
-                    class="gl-mt-3 gl-w-full"
-                    :href="feature.purchaseCreditsUrl || feature.docsLink"
-                    variant="confirm"
-                    @click="popoverClick(feature.id)"
-                  >
-                    {{ feature.buttonText || __('Learn more') }}
-                  </gl-button>
-                </gl-popover>
-              </div>
-            </template>
-          </div>
-
-          <div class="gl-mt-1 gl-flex gl-basis-1/5 gl-flex-col gl-text-center">
-            <div class="gl-flex gl-h-9 gl-items-center gl-justify-center gl-font-bold">
-              {{ __('Free') }}
-            </div>
-
-            <div class="gl-border-t gl-flex gl-h-12 gl-items-center gl-justify-center sm:gl-h-9">
-              <gl-icon name="check" />
-            </div>
-
-            <template v-for="feature in features">
-              <div
-                :key="featureId(feature.id)"
-                class="gl-border-t gl-flex gl-h-11 gl-items-center gl-justify-center sm:gl-h-9"
-              >
-                <gl-icon
-                  :name="
-                    hasMonthlyCreditCommitment && isDuoChatFeature(feature) ? 'check' : 'close'
-                  "
-                />
-              </div>
-            </template>
-          </div>
-
-          <div class="gradient-border gl-border gl-flex gl-basis-1/5 gl-flex-col gl-text-center">
-            <div class="gl-mx-3 gl-flex gl-h-9 gl-items-center gl-justify-center gl-font-bold">
-              {{ __('Premium') }}
-            </div>
-
-            <div class="gl-border-t gl-flex gl-h-12 gl-items-center gl-justify-center sm:gl-h-9">
-              <gl-icon name="check" />
-            </div>
-
-            <template v-for="feature in features">
-              <div
-                :key="featureId(feature.id)"
-                class="gl-border-t gl-flex gl-h-11 gl-items-center gl-justify-center sm:gl-h-9"
-              >
-                <gl-icon name="check" />
-              </div>
-            </template>
-          </div>
-        </div>
+        <free-vs-premium-comparison-table
+          :rows="rows"
+          show-feature-popovers
+          @popover-shown="popoverShow"
+          @popover-click="popoverClick"
+        />
       </gl-modal>
     </template>
   </user-group-callout-dismisser>
 </template>
-
-<style>
-.gradient-border {
-  border: 2px solid transparent;
-  border-radius: 0.5rem;
-  background-origin: border-box;
-  background-clip: content-box, border-box;
-  background-image:
-    linear-gradient(var(--gl-background-color-overlap)),
-    linear-gradient(to bottom, #ff31e0, #c80043);
-}
-</style>

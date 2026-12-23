@@ -9,7 +9,7 @@ identifiers:
 - user
 product_group: acquisition
 product_categories:
-- duo_setting
+- duo_service_infra
 milestone: '17.6'
 introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/169498
 tiers:

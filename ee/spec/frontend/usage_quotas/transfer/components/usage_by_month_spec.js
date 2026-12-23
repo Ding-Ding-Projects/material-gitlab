@@ -57,12 +57,12 @@ describe('UsageByMonth', () => {
 
     it('renders `GlAreaChart` component and correctly passes props', () => {
       expect(findGlAreaChart().props()).toMatchObject({
-        data: [{ name: UsageByMonth.i18n.DATA_NAME, data: defaultPropsData.chartData }],
+        data: [{ name: 'Transfer data used by month', data: defaultPropsData.chartData }],
         option: {
           grid: { left: 80 },
           xAxis: { name: UsageByMonth.i18n.MONTH, type: 'category' },
           yAxis: {
-            name: UsageByMonth.i18n.USAGE,
+            name: 'Usage',
             nameGap: 65,
             axisLabel: { formatter: expect.any(Function) },
           },

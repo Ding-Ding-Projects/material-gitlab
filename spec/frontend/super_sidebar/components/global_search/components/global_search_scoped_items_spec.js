@@ -108,60 +108,69 @@ describe('GlobalSearchScopedItems', () => {
       injectUsersScope.mockClear();
     });
 
-    it('applies injectRegexSearch when item.text is SCOPE_SEARCH_PROJECT', () => {
-      const mockSearchGroup = {
-        name: 'Test Group',
-        items: [
-          {
-            text: SCOPE_SEARCH_PROJECT,
-            href: '/test-project-href',
-            description: 'Search in project',
-          },
-        ],
-      };
+    describe('when item.text is SCOPE_SEARCH_PROJECT', () => {
+      beforeEach(() => {
+        const mockSearchGroup = {
+          name: 'Test Group',
+          items: [
+            {
+              text: SCOPE_SEARCH_PROJECT,
+              href: '/test-project-href',
+              description: 'Search in project',
+            },
+          ],
+        };
+        createComponent({}, { scopedSearchGroup: () => mockSearchGroup });
+      });
 
-      createComponent({}, { scopedSearchGroup: () => mockSearchGroup });
-
-      expect(injectRegexSearch).toHaveBeenCalledWith('/test-project-href');
-      expect(findItemLinks()[0]).toBe('/test-project-href/injected-regex');
+      it('applies injectRegexSearch', () => {
+        expect(injectRegexSearch).toHaveBeenCalledWith('/test-project-href');
+        expect(findItemLinks()[0]).toBe('/test-project-href/injected-regex');
+      });
     });
 
-    it('applies injectUsersScope when commandChar is USER_HANDLE', () => {
-      const mockSearchGroup = {
-        name: 'Test Group',
-        items: [
-          {
-            text: 'some-other-text',
-            href: '/test-users-href',
-            description: 'Search for users',
-          },
-        ],
-      };
+    describe('when commandChar is USER_HANDLE', () => {
+      beforeEach(() => {
+        const mockSearchGroup = {
+          name: 'Test Group',
+          items: [
+            {
+              text: 'some-other-text',
+              href: '/test-users-href',
+              description: 'Search for users',
+            },
+          ],
+        };
+        createComponent({ commandChar: USER_HANDLE }, { scopedSearchGroup: () => mockSearchGroup });
+      });
 
-      createComponent({ commandChar: USER_HANDLE }, { scopedSearchGroup: () => mockSearchGroup });
-
-      expect(injectUsersScope).toHaveBeenCalledWith('/test-users-href');
-      expect(findItemLinks()[0]).toBe('/test-users-href/injected-users-scope');
+      it('applies injectUsersScope', () => {
+        expect(injectUsersScope).toHaveBeenCalledWith('/test-users-href');
+        expect(findItemLinks()[0]).toBe('/test-users-href/injected-users-scope');
+      });
     });
 
-    it('returns original href when no conditions are met', () => {
-      const mockSearchGroup = {
-        name: 'Test Group',
-        items: [
-          {
-            text: 'some-random-text',
-            href: '/original-href',
-            description: 'Regular search',
-          },
-        ],
-      };
+    describe('when no conditions are met', () => {
+      beforeEach(() => {
+        const mockSearchGroup = {
+          name: 'Test Group',
+          items: [
+            {
+              text: 'some-random-text',
+              href: '/original-href',
+              description: 'Regular search',
+            },
+          ],
+        };
+        createComponent({ commandChar: '>' }, { scopedSearchGroup: () => mockSearchGroup });
+      });
 
-      createComponent({ commandChar: '>' }, { scopedSearchGroup: () => mockSearchGroup });
+      it('returns original href', () => {
+        expect(injectRegexSearch).not.toHaveBeenCalled();
+        expect(injectUsersScope).not.toHaveBeenCalled();
 
-      expect(injectRegexSearch).not.toHaveBeenCalled();
-      expect(injectUsersScope).not.toHaveBeenCalled();
-
-      expect(findItemLinks()[0]).toBe('/original-href');
+        expect(findItemLinks()[0]).toBe('/original-href');
+      });
     });
   });
 });

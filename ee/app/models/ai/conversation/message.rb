@@ -3,8 +3,6 @@
 module Ai
   module Conversation
     class Message < ApplicationRecord
-      include Gitlab::Utils::StrongMemoize
-
       self.table_name = :ai_conversation_messages
 
       belongs_to :organization, class_name: 'Organizations::Organization'

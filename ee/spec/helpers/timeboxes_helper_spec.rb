@@ -2,24 +2,49 @@
 
 require 'spec_helper'
 
-RSpec.describe TimeboxesHelper do
+RSpec.describe TimeboxesHelper, feature_category: :team_planning do
   describe '#can_generate_chart?' do
     using RSpec::Parameterized::TableSyntax
 
     where(:supports_milestone_charts, :start_date, :due_date, :can_generate_chart) do
-      false | nil        | nil        | false
-      true  | Date.today | Date.today | true
-      true  | Date.today | nil        | false
-      true  | nil        | Date.today | false
-      true  | nil        | nil        | false
+      false | nil          | nil          | false
+      true  | Date.current | Date.current | true
+      true  | Date.current | nil          | false
+      true  | nil          | Date.current | false
+      true  | nil          | nil          | false
     end
 
     subject { helper.can_generate_chart?(milestone) }
 
-    let(:milestone) { double('Milestone', supports_milestone_charts?: supports_milestone_charts, start_date: start_date, due_date: due_date) }
+    let(:milestone) { instance_double(Milestone, supports_milestone_charts?: supports_milestone_charts, start_date: start_date, due_date: due_date) }
 
     with_them do
       it { is_expected.to eq(can_generate_chart) }
+    end
+  end
+
+  describe '#show_burndown_alert?' do
+    let(:user) { build_stubbed(:user) }
+    let(:project) { build_stubbed(:project) }
+    let(:milestone) { build_stubbed(:milestone, project: project, start_date: nil, due_date: nil) }
+
+    subject { helper.show_burndown_alert?(milestone) }
+
+    before do
+      allow(helper).to receive_messages(current_user: user, can?: false)
+      allow(milestone).to receive(:supports_milestone_charts?).and_return(true)
+    end
+
+    it 'shows the alert to a user who can update the milestone' do
+      allow(helper).to receive(:can?).with(user, :update_milestone, project).and_return(true)
+
+      is_expected.to be(true)
+    end
+
+    it 'hides the alert from a user who cannot update the milestone' do
+      allow(helper).to receive(:can?).with(user, :update_milestone, project).and_return(false)
+
+      is_expected.to be(false)
     end
   end
 
@@ -30,10 +55,13 @@ RSpec.describe TimeboxesHelper do
     let(:yesterday_formatted) { yesterday.strftime(format) }
     let(:tomorrow_formatted) { tomorrow.strftime(format) }
 
-    context 'iteration' do
+    context 'with iteration' do
       # Iterations always have start and due dates, so only A-B format is expected
       it 'formats properly' do
-        iteration = build(:iteration, start_date: yesterday, due_date: tomorrow)
+        group = build_stubbed(:group)
+        cadence = build_stubbed(:iterations_cadence, group: group)
+        iteration = build_stubbed(:iteration, group: group, iterations_cadence: cadence,
+          start_date: yesterday, due_date: tomorrow)
 
         expect(timebox_date_range(iteration)).to eq("#{yesterday_formatted}–#{tomorrow_formatted}")
       end
@@ -46,13 +74,13 @@ RSpec.describe TimeboxesHelper do
     subject { legacy_milestone?(milestone) }
 
     describe 'without any ResourceStateEvents' do
-      let(:milestone) { double('Milestone', created_at: Date.current) }
+      let(:milestone) { instance_double(Milestone, created_at: Date.current) }
 
       it { is_expected.to be_nil }
     end
 
     describe 'with ResourceStateEvent created before milestone' do
-      let(:milestone) { double('Milestone', created_at: Date.current) }
+      let(:milestone) { instance_double(Milestone, created_at: Date.current) }
 
       before do
         create_resource_state_event(issue, Date.yesterday)
@@ -62,7 +90,7 @@ RSpec.describe TimeboxesHelper do
     end
 
     describe 'with ResourceStateEvent created same day as milestone' do
-      let(:milestone) { double('Milestone', created_at: Date.current) }
+      let(:milestone) { instance_double(Milestone, created_at: Date.current) }
 
       before do
         create_resource_state_event(issue)
@@ -72,7 +100,7 @@ RSpec.describe TimeboxesHelper do
     end
 
     describe 'with ResourceStateEvent created after milestone' do
-      let(:milestone) { double('Milestone', created_at: Date.yesterday) }
+      let(:milestone) { instance_double(Milestone, created_at: Date.yesterday) }
 
       before do
         create_resource_state_event(issue)
@@ -124,9 +152,5 @@ RSpec.describe TimeboxesHelper do
 
   def create_resource_state_event(issue, created_at = Date.current)
     create(:resource_state_event, issue: issue, created_at: created_at)
-  end
-
-  def stub_can_admin_milestone(ability)
-    allow(helper).to receive(:can?).with(user, :admin_milestone, milestone.resource_parent).and_return(ability)
   end
 end

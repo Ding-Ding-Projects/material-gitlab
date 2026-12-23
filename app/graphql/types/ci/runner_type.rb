@@ -80,7 +80,7 @@ module Types
         description: 'Job execution status of the runner.'
       field :jobs, ::Types::Ci::JobInterface.connection_type, null: true,
         description: 'Jobs assigned to the runner. This field can only be resolved for one runner in any single request.',
-        authorize: :read_builds,
+        authorize: :read_runner_job,
         resolver: ::Resolvers::Ci::RunnerJobsResolver
       field :locked, GraphQL::Types::Boolean, null: true,
         description: 'Indicates the runner is locked.'
@@ -121,6 +121,9 @@ module Types
       field :token_expires_at, Types::TimeType, null: true,
         description: 'Runner token expiration time.',
         authorize: :read_runner_sensitive_data
+      field :uuid, GraphQL::Types::String, null: false,
+        complexity: 0,
+        description: 'UUID of the runner.'
 
       markdown_field :maintenance_note_html, null: true, authorize: :update_runner
 
@@ -137,7 +140,8 @@ module Types
       end
 
       def ephemeral_register_url
-        return unless context[:current_user]&.can?(:read_ephemeral_token, runner) && runner.registration_available?
+        return unless Ability.allowed?(context[:current_user], :read_ephemeral_token, runner)
+        return unless runner.registration_available?
 
         case runner.runner_type
         when 'instance_type'
@@ -165,7 +169,7 @@ module Types
             .select(:id, 'COUNT(ci_runner_projects.id) as count')
             .left_outer_joins(:runner_projects)
             .id_in(ids)
-            .group(:id) # rubocop: disable CodeReuse/ActiveRecord
+            .group(:id) # rubocop: disable CodeReuse/ActiveRecord -- batch count query used only by this field
             .index_by(&:id)
 
           ids.each { |id| loader.call(id, counts[id]&.count) }
@@ -190,7 +194,7 @@ module Types
       end
 
       def can_read_all_runners?
-        context[:current_user]&.can?(:read_admin_cicd)
+        Ability.allowed?(context[:current_user], :read_admin_cicd)
       end
     end
   end

@@ -29,9 +29,10 @@ module Gitlab
       def plural_information
         return @plural_information if defined?(@plural_information)
 
-        if plural_line = entry_data[:msgstr].detect { |metadata_line| metadata_line.starts_with?('Plural-Forms: ') }
-          @plural_information = Hash[plural_line.scan(/(\w+)=([^;\n]+)/)]
-        end
+        plural_line = entry_data[:msgstr].detect { |metadata_line| metadata_line.starts_with?('Plural-Forms: ') }
+        return unless plural_line
+
+        @plural_information = Hash[plural_line.scan(/(\w+)=([^;\n]+)/)]
       end
     end
   end

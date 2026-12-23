@@ -8,21 +8,15 @@ RSpec.describe Projects::GoogleCloud::ServiceAccountsController, feature_categor
   describe 'GET index', :snowplow do
     let_it_be(:url) { project_google_cloud_service_accounts_path(project).to_s }
 
-    let_it_be(:user_guest) { create(:user) }
-    let_it_be(:user_developer) { create(:user) }
-    let_it_be(:user_maintainer) { create(:user) }
+    let_it_be(:user_guest) { create(:user, guest_of: project) }
+    let_it_be(:user_developer) { create(:user, developer_of: project) }
+    let_it_be(:user_maintainer) { create(:user, maintainer_of: project) }
     let_it_be(:user_creator) { project.creator }
 
     let_it_be(:unauthorized_members) { [user_guest, user_developer] }
     let_it_be(:authorized_members) { [user_maintainer, user_creator] }
 
     let_it_be(:google_client_error) { Google::Apis::ClientError.new('client-error') }
-
-    before do
-      project.add_guest(user_guest)
-      project.add_developer(user_developer)
-      project.add_maintainer(user_maintainer)
-    end
 
     context 'when a public request is made' do
       it 'returns not found on GET request' do
@@ -107,10 +101,12 @@ RSpec.describe Projects::GoogleCloud::ServiceAccountsController, feature_categor
           before do
             allow_next_instance_of(GoogleApi::CloudPlatform::Client) do |client|
               mock_service_account = Struct.new(:project_id, :unique_id, :email).new(123, 456, 'em@ai.l')
-              allow(client).to receive(:list_projects).and_return([])
-              allow(client).to receive(:validate_token).and_return(true)
-              allow(client).to receive(:create_service_account).and_return(mock_service_account)
-              allow(client).to receive(:create_service_account_key).and_return({})
+              allow(client).to receive_messages(
+                list_projects: [],
+                validate_token: true,
+                create_service_account: mock_service_account,
+                create_service_account_key: {}
+              )
               allow(client).to receive(:grant_service_account_roles)
             end
           end
@@ -146,10 +142,12 @@ RSpec.describe Projects::GoogleCloud::ServiceAccountsController, feature_categor
           before do
             allow_next_instance_of(GoogleApi::CloudPlatform::Client) do |client|
               mock_service_account = Struct.new(:project_id, :unique_id, :email).new(123, 456, 'em@ai.l')
-              allow(client).to receive(:list_projects).and_return([{}, {}, {}])
-              allow(client).to receive(:validate_token).and_return(true)
-              allow(client).to receive(:create_service_account).and_return(mock_service_account)
-              allow(client).to receive(:create_service_account_key).and_return({})
+              allow(client).to receive_messages(
+                list_projects: [{}, {}, {}],
+                validate_token: true,
+                create_service_account: mock_service_account,
+                create_service_account_key: {}
+              )
               allow(client).to receive(:grant_service_account_roles)
             end
           end

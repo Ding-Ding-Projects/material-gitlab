@@ -7,6 +7,8 @@ module Resolvers
 
       type ::Types::Cd::ArtifactSourceType.connection_type, null: true
 
+      max_page_size 20
+
       alias_method :service, :object
 
       def resolve_with_lookahead(**)

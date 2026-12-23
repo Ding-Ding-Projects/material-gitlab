@@ -13,12 +13,12 @@ RSpec.describe "User edits merge request with blocking MRs", :js, feature_catego
     sign_in(user)
   end
 
-  context 'feature is enabled' do
+  context 'when feature is enabled' do
     before do
       stub_licensed_features(blocking_merge_requests: true)
     end
 
-    context 'user can see the other MR' do
+    context 'when user can see the other MR' do
       let(:blocked_text) { 'Depends on 1 merge request' }
 
       before do
@@ -32,7 +32,7 @@ RSpec.describe "User edits merge request with blocking MRs", :js, feature_catego
 
         click_button 'Save changes'
 
-        expect(page).to have_content(blocked_text)
+        expect(page).to have_text(blocked_text)
       end
 
       it 'can see and remove an existing blocking MR' do
@@ -40,16 +40,16 @@ RSpec.describe "User edits merge request with blocking MRs", :js, feature_catego
 
         visit edit_project_merge_request_path(project, merge_request)
 
-        expect(page).to have_content(other_mr.to_reference(full: true))
+        expect(page).to have_text(other_mr.to_reference(full: true))
 
         click_button "Remove #{other_mr.to_reference(full: true)}"
         click_button 'Save changes'
 
-        expect(page).not_to have_content(blocked_text)
+        expect(page).to have_no_text(blocked_text)
       end
     end
 
-    context 'user cannot see the other MR' do
+    context 'when user cannot see the other MR' do
       it 'cannot add the other MR' do
         visit edit_project_merge_request_path(project, merge_request)
 
@@ -57,7 +57,7 @@ RSpec.describe "User edits merge request with blocking MRs", :js, feature_catego
 
         click_button 'Save changes'
 
-        expect(page).not_to have_content('Depends on 1 merge request')
+        expect(page).to have_no_text('Depends on 1 merge request')
       end
 
       it 'sees the existing MR as hidden and can remove it' do
@@ -65,17 +65,17 @@ RSpec.describe "User edits merge request with blocking MRs", :js, feature_catego
 
         visit edit_project_merge_request_path(project, merge_request)
 
-        expect(page).to have_content('1 inaccessible merge request')
+        expect(page).to have_text('1 inaccessible merge request')
 
         click_button 'Remove 1 inaccessible merge request'
         click_button 'Save changes'
 
-        expect(page).not_to have_content('Depends on 1 merge request')
+        expect(page).to have_no_text('Depends on 1 merge request')
       end
     end
   end
 
-  context 'feature is disabled' do
+  context 'when feature is disabled' do
     before do
       stub_licensed_features(blocking_merge_requests: false)
     end
@@ -83,7 +83,7 @@ RSpec.describe "User edits merge request with blocking MRs", :js, feature_catego
     it 'cannot see the blocking MR controls' do
       visit edit_project_merge_request_path(project, merge_request)
 
-      expect(page).not_to have_content('Blocking merge requests')
+      expect(page).to have_no_text('Blocking merge requests')
     end
   end
 end

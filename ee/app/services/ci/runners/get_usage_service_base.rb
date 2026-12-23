@@ -46,13 +46,33 @@ module Ci
             reason: :insufficient_permissions)
         end
 
-        data = ::ClickHouse::Client.select(clickhouse_query, :main)
+        data = with_namespace_context do
+          ::ClickHouse::Client.select(clickhouse_query, :main)
+        end
         ServiceResponse.success(payload: data)
       end
 
       private
 
       attr_reader :scope, :runner_type, :from_date, :to_date, :max_item_count, :additional_group_by_columns
+
+      # Attributes the ClickHouse query to the scope's namespace so its cost is
+      # recorded per root namespace. A Project is not a Namespace, so it is
+      # mapped to its project_namespace (a namespace record that is always
+      # present and carries traversal_ids); passing the bare Project would be
+      # silently dropped by the context type check. A nil scope is admin/global
+      # and has no namespace to attribute.
+      def with_namespace_context(&block)
+        namespace =
+          case scope
+          when ::Project then scope.project_namespace
+          when ::Group then scope
+          end
+
+        return yield unless namespace
+
+        ::Gitlab::ApplicationContext.with_context(namespace: namespace, &block)
+      end
 
       def clickhouse_query
         grouping_columns = ["#{bucket_column}_bucket", *additional_group_by_columns].join(', ')

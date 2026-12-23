@@ -21,11 +21,4 @@ describe('Groups Observability Page', () => {
     expect(initObservability).toHaveBeenCalledTimes(1);
     expect(initObservability).toHaveBeenCalledWith();
   });
-
-  it('does not initialize when required DOM element is missing', async () => {
-    document.body.innerHTML = '';
-    await import('~/pages/groups/observability');
-
-    expect(initObservability).not.toHaveBeenCalled();
-  });
 });

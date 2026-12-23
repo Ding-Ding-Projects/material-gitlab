@@ -5,7 +5,7 @@ module CredentialsInventoryActions
   include CredentialsInventoryHelper
 
   def index
-    credentials = filter_credentials.page(params[:page])
+    credentials = filter_credentials.page(credentials_params[:page])
     credentials = credentials.preload_granular_scopes if show_personal_access_tokens?
 
     @credentials = credentials.preload_users.without_count.load
@@ -18,7 +18,7 @@ module CredentialsInventoryActions
   end
 
   def destroy
-    key = KeysFinder.new({ users: users, key_type: 'ssh' }).find_by_id(params[:id])
+    key = KeysFinder.new({ users: users, key_type: 'ssh' }).find_by_id(credentials_params[:id])
 
     return render_404 if key.nil?
 
@@ -33,14 +33,16 @@ module CredentialsInventoryActions
   end
 
   def revoke
-    personal_access_token = personal_access_token_finder.find_by_id(params[:id] || params[:credential_id])
+    personal_access_token = personal_access_token_finder.find_by_id(
+      credentials_params[:id] || credentials_params[:credential_id]
+    )
     return render_404 unless personal_access_token
-    return render_404 if params[:resource_id] && !resource_type
+    return render_404 if credentials_params[:resource_id] && !resource_type
 
     result = revoke_service(
       personal_access_token,
       resource_type: resource_type,
-      resource_id: params[:resource_id]
+      resource_id: credentials_params[:resource_id]
     ).execute
 
     if result.success?
@@ -50,10 +52,14 @@ module CredentialsInventoryActions
       flash[:alert] = result.message
     end
 
-    redirect_to credentials_inventory_path(page: params[:page])
+    redirect_to credentials_inventory_path(page: credentials_params[:page])
   end
 
   private
+
+  def credentials_params
+    params.permit(:page, :id, :credential_id, :resource_id, :resource_type)
+  end
 
   def filter_credentials
     if show_personal_access_tokens?
@@ -108,7 +114,7 @@ module CredentialsInventoryActions
   end
 
   def resource_type
-    type = params[:resource_type]
+    type = credentials_params[:resource_type]
     return unless type == "Group" || type == "Project"
 
     type.constantize

@@ -7,7 +7,7 @@ module Gitlab
         change_existing_tags: 'You are not allowed to change existing tags on this project.',
         update_protected_tag: 'Protected tags cannot be updated.',
         delete_protected_tag: 'You are not allowed to delete protected tags from this project. ' \
-                              'Only a project maintainer or owner can delete a protected tag.',
+          'Only a project maintainer or owner can delete a protected tag.',
         delete_protected_tag_non_web: 'You can only delete protected tags using the web interface.',
         create_protected_tag: 'You are not allowed to create this tag as it is protected.',
         default_branch_collision: 'You cannot use default branch name to create a tag',
@@ -36,7 +36,10 @@ module Gitlab
       private
 
       def tag_checks
-        return unless tag_exists? && user_access.cannot_do_action?(:admin_tag)
+        return unless tag_exists?
+
+        permission = deletion? ? :delete_repository_tag : :update_repository_tag
+        return unless user_access.cannot_do_action?(permission)
 
         raise GitAccess::ForbiddenError, ERROR_MESSAGES[:change_existing_tags]
       end
@@ -94,7 +97,7 @@ module Gitlab
       def validate_protected_tag_deletion!
         return unless deletion?
 
-        unless user_access.user.can?(:delete_protected_tag, project)
+        unless Ability.allowed?(user_access.user, :delete_protected_tag, project)
           raise(GitAccess::ForbiddenError, ERROR_MESSAGES[:delete_protected_tag])
         end
 

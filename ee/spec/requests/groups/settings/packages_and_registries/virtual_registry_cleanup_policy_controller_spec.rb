@@ -26,10 +26,10 @@ RSpec.describe Groups::Settings::PackagesAndRegistries::VirtualRegistryCleanupPo
 
       it_behaves_like 'returning response status', :ok
 
-      it 'renders template' do
+      it 'renders the cleanup policy page' do
         request
 
-        expect(response).to render_template(:index)
+        expect(response.body).to have_css('#js-virtual-registries-cleanup-policy-form')
       end
 
       context 'when both virtual registries are unavailable' do

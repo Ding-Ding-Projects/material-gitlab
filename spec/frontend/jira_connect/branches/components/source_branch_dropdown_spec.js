@@ -172,9 +172,10 @@ describe('SourceBranchDropdown', () => {
         });
 
         describe('when full page of branches returns', () => {
-          const fullPageBranchNames = Array(BRANCHES_PER_PAGE)
-            .fill(1)
-            .map((_, i) => mockBranchNames[i % mockBranchNames.length]);
+          const fullPageBranchNames = Array.from(
+            { length: BRANCHES_PER_PAGE },
+            (_, i) => `branch-${i}`,
+          );
 
           beforeEach(async () => {
             createComponent({

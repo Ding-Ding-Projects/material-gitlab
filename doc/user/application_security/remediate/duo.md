@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
-group: Security Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Vulnerability Management
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Resolve vulnerabilities with AI
 ---
 
@@ -9,7 +9,7 @@ title: Resolve vulnerabilities with AI
 
 - Tier: Ultimate
 - Add-on: GitLab Duo Enterprise, GitLab Duo with Amazon Q
-- Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
+- Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated, GitLab Dedicated for Government
 
 {{< /details >}}
 
@@ -128,7 +128,7 @@ Vulnerability Resolution is available in the following workflows:
 
 Prerequisites:
 
-- The Maintainer or Owner role for the project.
+- The Developer, Security Manager, Maintainer, or Owner role for the project.
 - The vulnerability must be a SAST finding from a supported analyzer:
   - Any [GitLab-supported analyzer](../sast/analyzers.md).
   - A properly integrated third-party SAST scanner that reports the vulnerability location and a CWE Identifier for each vulnerability.
@@ -136,18 +136,19 @@ Prerequisites:
 
 To resolve a vulnerability from the vulnerability report:
 
-1. In the left sidebar, select **Search or go to** and find your project.
+1. In the top bar, select **Search or go to** and find your project.
 1. Select **Secure** > **Vulnerability report**.
 1. Optional. To remove the default filters, select **Clear** ({{< icon name="clear" >}}).
 1. Above the list of vulnerabilities, select the filter bar.
-1. In the dropdown list that appears, select **Activity**, then select **Vulnerability Resolution available** in the **GitLab Duo (AI)** category.
+1. In the dropdown list that appears, select **Activity**, then select **Vulnerability Resolution available** in the **GitLab Duo resolution** category.
 1. Select outside the filter field. The vulnerability severity totals and list of matching vulnerabilities are updated.
 1. Select the SAST vulnerability you want resolved.
-   - A blue icon is shown next to vulnerabilities that support Vulnerability Resolution.
+   - If {{< ui text="DuoSAST|Turn on SAST vulnerability resolution workflow" >}} is off for the project,
+     a blue icon appears next to vulnerabilities that support Vulnerability Resolution.
 1. In the upper-right corner, select **Resolve with AI**. If that button is not shown, select
    **AI actions**, then select **Resolve with AI**.
    > [!warning]
-   > If this project is a public project be aware that creating an MR will publicly expose the
+   > If this project is a public project, be aware that creating an MR will publicly expose the
    > vulnerability and offered resolution. To create the MR privately,
    > [create a private fork](../../project/merge_requests/confidential.md), then repeat this
    > process.
@@ -176,7 +177,7 @@ Vulnerability Resolution automatically creates a merge request suggestion commen
 
 Prerequisites:
 
-- The Maintainer or Owner role for the project.
+- The Developer, Security Manager, Maintainer, or Owner role for the project.
 - The vulnerability must be a SAST finding from a supported analyzer:
   - Any [GitLab-supported analyzer](../sast/analyzers.md).
   - A properly integrated third-party SAST scanner that reports the vulnerability location and a CWE Identifier for each vulnerability.
@@ -184,7 +185,7 @@ Prerequisites:
 
 To resolve a vulnerability finding:
 
-1. In the left sidebar, select **Search or go to** and find your project.
+1. In the top bar, select **Search or go to** and find your project.
 1. Select **Merge requests**.
 1. Select a merge request.
    - Vulnerability findings supported by Vulnerability Resolution are indicated by the tanuki AI icon ({{< icon name="tanuki-ai" >}}).
@@ -201,7 +202,7 @@ Vulnerability Resolution sometimes cannot generate a suggested fix. Common cause
 - False positive detected:
   - Before proposing a fix, the AI model assesses whether the vulnerability is valid. It may judge that the vulnerability is not a true vulnerability, or isn't worth fixing.
   - This can happen if the vulnerability occurs in test code. Your organization might still choose to fix vulnerabilities even if they happen in test code, but models sometimes assess these to be false positives.
-  - If you agree that the vulnerability is a false-positive or is not worth fixing, you should [dismiss the vulnerability](../vulnerabilities/_index.md#vulnerability-status-values) and [select a matching reason](../vulnerabilities/_index.md#vulnerability-dismissal-reasons).
+  - If you agree that the vulnerability is a false positive or is not worth fixing, you should [dismiss the vulnerability](../vulnerabilities/_index.md#vulnerability-status-values) and [select a matching reason](../vulnerabilities/_index.md#vulnerability-dismissal-reasons).
     - To customize your SAST configuration or report a problem with a GitLab SAST rule, see [SAST rules](../sast/rules.md).
 - Temporary or unexpected error:
   - The error message may state that `an unexpected error has occurred`, `the upstream AI provider request timed out`, `something went wrong`, or a similar cause.

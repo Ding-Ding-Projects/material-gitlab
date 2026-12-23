@@ -6,6 +6,8 @@ module Types
       graphql_name 'RiskScoreByProject'
       description 'Risk score information for a specific project.'
 
+      authorize_granular_token parent_authorizes: :read_vulnerability
+
       field :project, Types::ProjectType,
         null: true,
         experiment: { milestone: '18.4' },

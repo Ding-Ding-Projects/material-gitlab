@@ -20,11 +20,15 @@ RSpec.describe Dast::ScannerProfilesBuild, :dynamic_analysis,
       let(:ci_build) { build(:ci_build, project_id: 1) }
       let(:scanner_profile) { build(:dast_scanner_profile, project_id: 2) }
 
-      subject { build(:dast_scanner_profiles_build, ci_build: ci_build, dast_scanner_profile: scanner_profile) }
+      subject(:scanner_profiles_build) do
+        build(:dast_scanner_profiles_build,
+          ci_build: ci_build, dast_scanner_profile: scanner_profile)
+      end
 
       it 'is not valid', :aggregate_failures do
-        expect(subject).not_to be_valid
-        expect(subject.errors.full_messages).to include('Ci build project_id must match dast_scanner_profile.project_id')
+        expect(scanner_profiles_build).not_to be_valid
+        expect(scanner_profiles_build.errors.full_messages)
+          .to include('Ci build project_id must match dast_scanner_profile.project_id')
       end
     end
   end

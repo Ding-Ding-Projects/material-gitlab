@@ -18,7 +18,7 @@ RSpec.describe 'devise/shared/_error_messages', feature_category: :system_access
       it 'shows errors' do
         render
 
-        expect(rendered).to have_selector('#error_explanation')
+        expect(rendered).to have_css('#error_explanation')
         expect(rendered).to have_content('Invalid name')
         expect(rendered).to have_content('Invalid password')
       end
@@ -30,7 +30,7 @@ RSpec.describe 'devise/shared/_error_messages', feature_category: :system_access
       it 'does not show errors' do
         render
 
-        expect(rendered).not_to have_selector('#error_explanation')
+        expect(rendered).to have_no_css('#error_explanation')
       end
     end
   end

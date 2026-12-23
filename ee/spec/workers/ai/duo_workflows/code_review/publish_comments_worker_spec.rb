@@ -2,15 +2,22 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::DuoWorkflows::CodeReview::PublishCommentsWorker, feature_category: :duo_code_review do
+RSpec.describe Ai::DuoWorkflows::CodeReview::PublishCommentsWorker, feature_category: :dap_code_review do
   subject(:worker) { described_class.new }
 
-  let_it_be(:project) { create(:project, :repository) }
-  let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
+  let_it_be(:project) { create(:project) }
+  let_it_be(:merge_request) do
+    create(:merge_request, :skip_diff_creation, source_project: project, target_project: project)
+  end
+
   let_it_be(:user) { create(:user) }
 
   let(:review_output) { '<review><comment file="a.rb" old_line="" new_line="1">Fix this</comment></review>' }
   let(:workflow_id) { 42 }
+
+  it 'opts out of the composite identity passthrough' do
+    expect(described_class.skip_composite_identity_passthrough?).to be(true)
+  end
 
   describe 'deduplication configuration' do
     it 'is idempotent' do

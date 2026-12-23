@@ -31,7 +31,7 @@ describe('JiraIssuesFields', () => {
 
     wrapper = mountFn(JiraIssuesFields, {
       propsData: { ...defaultProps, ...props },
-      pinia,
+      global: { plugins: [pinia] },
       stubs: ['jira-issue-creation-vulnerabilities'],
       ...options,
     });
@@ -147,10 +147,14 @@ describe('JiraIssuesFields', () => {
         });
       });
 
-      it('emits "request-jira-issue-types` when the jira-vulnerabilities component requests to fetch issue types', async () => {
-        await findJiraForVulnerabilities().vm.$emit('request-jira-issue-types');
+      describe('when the jira-vulnerabilities component requests to fetch issue types', () => {
+        beforeEach(async () => {
+          await findJiraForVulnerabilities().vm.$emit('request-jira-issue-types');
+        });
 
-        expect(wrapper.emitted('request-jira-issue-types')).toHaveLength(1);
+        it('emits "request-jira-issue-types"', () => {
+          expect(wrapper.emitted('request-jira-issue-types')).toHaveLength(1);
+        });
       });
     });
   });

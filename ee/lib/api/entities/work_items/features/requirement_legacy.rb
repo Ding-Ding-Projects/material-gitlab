@@ -6,7 +6,10 @@ module API
       module Features
         class RequirementLegacy < Grape::Entity
           expose :legacy_iid,
-            documentation: { type: 'Integer', example: 1 },
+            documentation: {
+              type: 'Integer', example: 1,
+              desc: 'Internal ID of the legacy requirement linked to the work item. Null if none is linked.'
+            },
             expose_nil: true
         end
       end

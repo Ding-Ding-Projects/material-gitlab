@@ -1,7 +1,11 @@
 import VueApollo from 'vue-apollo';
-import { mockSubscriptionCreditsUsageData } from 'ee_jest/usage_quotas/wallet_agnostic_credits_dashboard/mock_data';
+import {
+  mockSubscriptionCreditsUsageData,
+  mockSubscriptionNonBillableUsageData,
+} from 'ee_jest/usage_quotas/wallet_agnostic_credits_dashboard/mock_data';
 import { createMockClient } from 'helpers/mock_apollo_helper';
 import subscriptionCreditsUsageQuery from '../graphql/get_subscription_credits_usage_overview.query.graphql';
+import subscriptionNonBillableUsageQuery from '../graphql/get_subscription_non_billable_usage.query.graphql';
 import WalletAgnosticCreditsDashboard from './app.vue';
 
 const mockData = mockSubscriptionCreditsUsageData.data.subscriptionUsage;
@@ -11,19 +15,25 @@ const mockResponse = (overrides = {}) => ({
 });
 
 const meta = {
-  title: 'ee/usage_quotas/wallet_agnostic_credits_dashboard/app',
+  title: 'ee/usage_quotas/wallet_agnostic_credits_dashboard/index/components/app',
   component: WalletAgnosticCreditsDashboard,
 };
 
 export default meta;
 
 const createTemplate = (config = {}) => {
-  const { queryHandler = () => Promise.resolve(mockResponse()) } = config;
+  const {
+    queryHandler = () => Promise.resolve(mockResponse()),
+    nonBillableUsageHandler = () => Promise.resolve(mockSubscriptionNonBillableUsageData),
+  } = config;
 
   const resolvers = {};
 
   const defaultClient = createMockClient(
-    [[subscriptionCreditsUsageQuery, queryHandler]],
+    [
+      [subscriptionCreditsUsageQuery, queryHandler],
+      [subscriptionNonBillableUsageQuery, nonBillableUsageHandler],
+    ],
     resolvers,
   );
 
@@ -48,6 +58,18 @@ const createTemplate = (config = {}) => {
 
 export const Default = {
   render: createTemplate(),
+};
+
+export const WithoutNonBillableUsage = {
+  render: (...args) =>
+    createTemplate({
+      nonBillableUsageHandler: () =>
+        Promise.resolve({
+          data: {
+            subscriptionUsage: { __typename: 'GitlabSubscriptionUsage', nonBillableUsage: [] },
+          },
+        }),
+    })(...args),
 };
 
 export const EmptyDailyUsage = {
@@ -89,7 +111,7 @@ export const OutdatedClient = {
       ...createTemplate({
         queryHandler: () => Promise.resolve(mockResponse({ isOutdatedClient: true })),
       })(...args),
-      beforeDestroy() {
+      beforeUnmount() {
         window.gon = originalGon;
       },
     };

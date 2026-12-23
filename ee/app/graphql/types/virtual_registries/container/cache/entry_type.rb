@@ -9,6 +9,8 @@ module Types
           description 'Represents a cache entry for an upstream container registry.'
 
           authorize :read_virtual_registry
+          authorize_granular_token permissions: :read_container_virtual_registry_upstream_cache_entry, boundary: :group,
+            boundary_type: :group
           implements Types::VirtualRegistries::Cache::EntryInterface
         end
       end

@@ -26,7 +26,7 @@ module ExternalStatusChecks
     end
 
     def authorized?
-      current_user.can?(:create_external_status_check, container)
+      Ability.allowed?(current_user, :create_external_status_check, container)
     end
 
     def access_denied_error

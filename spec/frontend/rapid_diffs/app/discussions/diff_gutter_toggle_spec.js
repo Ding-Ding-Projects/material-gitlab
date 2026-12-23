@@ -29,44 +29,74 @@ describe('DiffGutterToggle', () => {
     });
   };
 
-  it('renders nothing when there are no discussions', () => {
-    createComponent();
-    expect(wrapper.find('[data-gutter-toggle]').exists()).toBe(false);
+  describe('when there are no discussions', () => {
+    beforeEach(() => {
+      createComponent();
+    });
+
+    it('renders nothing', () => {
+      expect(wrapper.find('[data-gutter-toggle]').exists()).toBe(false);
+    });
   });
 
-  it('renders collapse button when discussions are expanded', () => {
-    createComponent([createDiscussion()]);
-    expect(findCollapseToggle().exists()).toBe(true);
-    expect(wrapper.findComponent(GlIcon).props('name')).toBe('collapse');
+  describe('when discussions are expanded', () => {
+    beforeEach(() => {
+      createComponent([createDiscussion()]);
+    });
+
+    it('renders collapse button', () => {
+      expect(findCollapseToggle().exists()).toBe(true);
+      expect(wrapper.findComponent(GlIcon).props('name')).toBe('collapse');
+    });
   });
 
-  it('renders avatars when discussions are collapsed', () => {
-    createComponent([createDiscussion()], false);
-    expect(findCollapseToggle().exists()).toBe(false);
-    expect(wrapper.findAllComponents(GlAvatar)).toHaveLength(1);
+  describe('when discussions are collapsed', () => {
+    beforeEach(() => {
+      createComponent([createDiscussion()], false);
+    });
+
+    it('renders avatars', () => {
+      expect(findCollapseToggle().exists()).toBe(false);
+      expect(wrapper.findAllComponents(GlAvatar)).toHaveLength(1);
+    });
   });
 
-  it('renders more count when there are many notes', () => {
-    const notes = Array.from({ length: 5 }, (_, i) => ({
-      id: `note-${i}`,
-      note: `Comment ${i}`,
-      author: { name: `Author ${i}`, avatar_url: `avatar${i}.png`, id: i },
-    }));
-    createComponent([createDiscussion({ notes })], false);
-    expect(findGutterAvatars()).toHaveLength(3);
-    expect(findMoreCount().text()).toBe('+2');
+  describe('when there are many notes', () => {
+    beforeEach(() => {
+      const notes = Array.from({ length: 5 }, (_, i) => ({
+        id: `note-${i}`,
+        note: `Comment ${i}`,
+        author: { name: `Author ${i}`, avatar_url: `avatar${i}.png`, id: i },
+      }));
+      createComponent([createDiscussion({ notes })], false);
+    });
+
+    it('renders more count', () => {
+      expect(findGutterAvatars()).toHaveLength(3);
+      expect(findMoreCount().text()).toBe('+2');
+    });
   });
 
-  it('emits toggle with true when collapse button is clicked', () => {
-    createComponent([createDiscussion()]);
-    findCollapseToggle().trigger('click');
-    expect(wrapper.emitted('toggle')).toStrictEqual([[true]]);
+  describe('when collapse button is clicked', () => {
+    beforeEach(() => {
+      createComponent([createDiscussion()]);
+      findCollapseToggle().trigger('click');
+    });
+
+    it('emits toggle with true', () => {
+      expect(wrapper.emitted('toggle')).toStrictEqual([[true]]);
+    });
   });
 
-  it('emits toggle with false when avatar is clicked', () => {
-    createComponent([createDiscussion()], false);
-    wrapper.find('button').trigger('click');
-    expect(wrapper.emitted('toggle')).toStrictEqual([[false]]);
+  describe('when avatar is clicked', () => {
+    beforeEach(() => {
+      createComponent([createDiscussion()], false);
+      wrapper.find('button').trigger('click');
+    });
+
+    it('emits toggle with false', () => {
+      expect(wrapper.emitted('toggle')).toStrictEqual([[false]]);
+    });
   });
 
   it('retains focus on button after collapsing', async () => {

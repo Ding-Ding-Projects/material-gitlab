@@ -18,7 +18,7 @@ RSpec.describe DastSiteValidationsFinder, feature_category: :dynamic_application
       expect(finder).to eq([dast_site_validation_3, dast_site_validation_2, dast_site_validation_1])
     end
 
-    context 'filtering by most_recent' do
+    context 'when filtering by most_recent' do
       let(:params) { { most_recent: true } }
 
       it 'returns the matching dast_site_validations' do
@@ -32,7 +32,7 @@ RSpec.describe DastSiteValidationsFinder, feature_category: :dynamic_application
       end
     end
 
-    context 'filtering by project_id' do
+    context 'when filtering by project_id' do
       let(:params) { { project_id: dast_site_validation_2.project.id } }
 
       it 'returns the matching dast_site_validations' do
@@ -48,7 +48,7 @@ RSpec.describe DastSiteValidationsFinder, feature_category: :dynamic_application
       end
     end
 
-    context 'filtering by url_base' do
+    context 'when filtering by url_base' do
       let(:params) { { url_base: dast_site_validation_1.url_base } }
 
       it 'returns the matching dast_site_validations' do
@@ -56,7 +56,7 @@ RSpec.describe DastSiteValidationsFinder, feature_category: :dynamic_application
       end
     end
 
-    context 'filtering by *' do
+    context 'when filtering by *' do
       let(:params) { { project_id: dast_site_validation_1.project.id, url_base: dast_site_validation_1.url_base, most_recent: true } }
 
       it 'returns the matching dast_site_validations' do

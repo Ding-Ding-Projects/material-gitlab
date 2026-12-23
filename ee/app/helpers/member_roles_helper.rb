@@ -83,10 +83,18 @@ module MemberRolesHelper
   # Roles and permissions page.
   def sign_in_restrictions_settings_path
     return unless License.feature_available?(:custom_roles)
-    return unless MemberRole.admin.any?
+    return unless admin_roles_exist?
     return if Gitlab::CurrentSettings.admin_mode && Gitlab::CurrentSettings.require_admin_two_factor_authentication
 
     general_admin_application_settings_path(anchor: 'js-signin-settings')
   end
   strong_memoize_attr :sign_in_restrictions_settings_path
+
+  def admin_roles_exist?
+    if Feature.enabled?(:extract_admin_roles_from_member_roles, :instance)
+      Authz::AdminRole.any?
+    else
+      MemberRole.admin.any?
+    end
+  end
 end

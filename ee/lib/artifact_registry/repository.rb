@@ -1,45 +1,76 @@
 # frozen_string_literal: true
 
 module ArtifactRegistry
-  class Repository
-    def initialize(attributes = {})
-      @attributes = attributes || {}
+  class Repository < ValueObject
+    include TimeCoercion
+
+    KIND_HOSTED = 'hosted'
+    KIND_REMOTE = 'remote'
+    KIND_VIRTUAL = 'virtual'
+
+    attr_reader :permissions
+
+    expose_attribute :id, :name, :format, :kind, :visibility, :description,
+      :artifacts_count, :downloads_count, :size_bytes, :created_by, :updated_by
+
+    def initialize(attributes = {}, permissions = nil)
+      super(attributes)
+      @permissions = permissions
     end
 
-    def id
-      @attributes['id']
+    def packages?
+      Formats::PACKAGE_FORMATS.include?(format)
     end
 
-    def name
-      @attributes['name']
+    def images?
+      Formats::IMAGE_FORMATS.include?(format)
     end
 
-    def format
-      @attributes['format']
+    # `packages` or `images`; nil for a format GitLab does not know.
+    def collection
+      Formats::REGISTRY[format]&.collection
     end
 
-    def kind
-      @attributes['kind']
+    # @return [Boolean] whether the format's versions carry file rows; Debian, RPM, and Go versions have none
+    def files?
+      Formats::FILE_FORMATS.include?(format)
     end
 
-    def visibility
-      @attributes['visibility']
+    # @return [Boolean] whether Artifact Registry serves version statistics for the format; Go does, without file rows
+    def version_statistics?
+      Formats::VERSION_STATISTICS_FORMATS.include?(format)
     end
 
-    def description
-      @attributes['description']
+    def npm?
+      format == 'npm'
     end
 
-    def artifacts_count
-      @attributes['artifacts_count']
+    def rpm?
+      format == 'rpm'
     end
 
-    def downloads_count
-      @attributes['downloads_count']
+    def debian?
+      format == 'debian'
     end
 
-    def size_bytes
-      @attributes['size_bytes']
+    def hosted?
+      kind == KIND_HOSTED
+    end
+
+    def remote?
+      kind == KIND_REMOTE
+    end
+
+    def virtual?
+      kind == KIND_VIRTUAL
+    end
+
+    # @note A virtual repository, or one whose format GitLab does not know, takes none, because its lists
+    #   resolve null.
+    def artifact_filters
+      return [] if virtual? || Formats::ARTIFACT_FORMATS.exclude?(format)
+
+      Formats.artifact_filters(format)
     end
 
     def created_at
@@ -50,26 +81,10 @@ module ArtifactRegistry
       parse_time(@attributes['last_updated_at'])
     end
 
-    def created_by
-      @attributes['created_by']
-    end
-
-    def updated_by
-      @attributes['updated_by']
-    end
-
     def settings
-      @attributes['settings'] || {}
-    end
+      settings = @attributes['settings']
 
-    private
-
-    def parse_time(value)
-      return unless value
-
-      DateTime.iso8601(value)
-    rescue ArgumentError, TypeError
-      nil
+      settings.is_a?(Hash) ? settings : {}
     end
   end
 end

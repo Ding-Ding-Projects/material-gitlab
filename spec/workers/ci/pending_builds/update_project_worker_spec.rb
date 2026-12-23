@@ -30,7 +30,7 @@ RSpec.describe Ci::PendingBuilds::UpdateProjectWorker, '#perform', feature_categ
       let(:job_args) { [pending_build.project_id, update_params] }
 
       it 'updates the pending builds' do
-        subject
+        perform_idempotent_work
 
         expect(pending_build.reload.namespace_id).to eq(update_params['namespace_id'])
       end

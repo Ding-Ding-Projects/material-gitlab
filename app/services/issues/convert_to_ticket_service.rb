@@ -3,6 +3,7 @@
 module Issues
   class ConvertToTicketService < ::BaseContainerService
     include Gitlab::Utils::StrongMemoize
+    include ServiceDesk::ExternalParticipantsRestriction
 
     def initialize(target:, current_user:, email:)
       super(container: target.resource_parent, current_user: current_user)
@@ -15,11 +16,19 @@ module Issues
 
     def execute
       return error_service_desk_disabled unless ::ServiceDesk.enabled?(project)
-      return error_underprivileged unless current_user.can?(:"admin_#{target.to_ability_name}", target)
+      return error_underprivileged unless Ability.allowed?(current_user, :"admin_#{target.to_ability_name}", target)
+
+      restriction_error = external_participants_error
+      return restriction_error if restriction_error
+
       return error_already_ticket if ticket?
       return error_invalid_email unless valid_email?
+      return error_participant_limit_reached unless within_participant_limit?
 
-      update_target
+      update_result = update_target
+      return error(Array.wrap(update_result[:message]).to_sentence) unless update_result[:status] == :success
+
+      add_email_participant
       add_note
 
       ServiceResponse.success(message: success_message)
@@ -40,7 +49,9 @@ module Issues
           service_desk_reply_to: email
         }
       ).execute(target)
+    end
 
+    def add_email_participant
       # Migrate to IssueEmailParticipants::CreateService
       # https://gitlab.com/gitlab-org/gitlab/-/issues/440456
       return if email_participant_exists?
@@ -80,6 +91,13 @@ module Issues
       target.issue_email_participants.with_emails([email]).exists?
     end
     strong_memoize_attr :email_participant_exists?
+
+    # @note Checked before the update, so a refusal never leaves a half-converted
+    #   ticket. A failed update still uses the email's slot for the day.
+    # @return [Boolean]
+    def within_participant_limit?
+      email_participant_exists? || ::ServiceDesk::ExternalParticipantLimiter.new(project).allow?(email)
+    end
 
     def target_confidentiality
       return true if project.service_desk_setting.nil?
@@ -121,6 +139,13 @@ module Issues
     def error_invalid_email
       error(
         s_("ServiceDesk|Cannot convert issue to ticket because no email was provided or the format was invalid.")
+      )
+    end
+
+    def error_participant_limit_reached
+      error(
+        s_("ServiceDesk|Cannot convert issue to ticket because the namespace reached its daily limit " \
+          "for new email participants. Try again later.")
       )
     end
 

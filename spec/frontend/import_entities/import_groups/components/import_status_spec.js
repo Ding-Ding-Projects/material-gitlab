@@ -77,17 +77,19 @@ describe('Group import status component', () => {
       expect(findGlLink().exists()).toBe(false);
     });
 
-    it('renders with correct link when failuresHref is passed', () => {
-      const mockFailuresHref = '/failures/11';
+    describe('when failuresHref is passed', () => {
+      it('renders with correct link', () => {
+        const mockFailuresHref = '/failures/11';
 
-      createComponent({
-        props: {
-          failuresHref: mockFailuresHref,
-          status: STATUSES.FINISHED,
-        },
+        createComponent({
+          props: {
+            failuresHref: mockFailuresHref,
+            status: STATUSES.FINISHED,
+          },
+        });
+
+        expect(findGlLink().attributes('href')).toBe(mockFailuresHref);
       });
-
-      expect(findGlLink().attributes('href')).toBe(mockFailuresHref);
     });
   });
 });

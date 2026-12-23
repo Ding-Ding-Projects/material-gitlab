@@ -3,7 +3,8 @@ import RegistryUpstreamItem from './registry_upstream_item.vue';
 
 export default {
   component: RegistryUpstreamItem,
-  title: 'ee/virtual_registries/registry_upstream_item',
+  title:
+    'ee/packages_and_registries/virtual_registries/components/common/registries/show/registry_upstream_item',
   argTypes: {
     reorderUpstream: {
       description: 'Emitted when the upstream is reordered',
@@ -41,7 +42,7 @@ const Template = (_, { argTypes }) => ({
   provide: {
     glAbilities: {
       updateVirtualRegistry: true,
-      destroyVirtualRegistry: true,
+      deleteVirtualRegistry: true,
     },
     editUpstreamPathTemplate: 'path/:id/edit',
     showUpstreamPathTemplate: 'path/:id',

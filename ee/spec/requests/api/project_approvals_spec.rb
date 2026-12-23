@@ -225,7 +225,7 @@ RSpec.describe API::ProjectApprovals, :aggregate_failures, feature_category: :so
         let(:admin_mode) { true }
       end
 
-      context 'updates merge requests settings' do
+      context 'when updating merge requests settings' do
         it_behaves_like 'updates merge requests settings when possible' do
           let(:current_user) { admin }
           let(:admin_mode) { true }

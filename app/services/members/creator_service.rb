@@ -42,6 +42,8 @@ module Members
         return [] unless invitees.present?
 
         sources = Array.wrap(sources) if sources.is_a?(ApplicationRecord) # For single source
+        # Each source is locked in turn, so lock them in a fixed order to avoid deadlocks.
+        sources = sources.sort_by { |source| [source.class.polymorphic_name, source.id] }
 
         Gitlab::Database::QueryAnalyzers::PreventCrossDatabaseModification.temporary_ignore_tables_in_transaction(
           %w[users user_preferences user_details emails identities], url: 'https://gitlab.com/gitlab-org/gitlab/-/issues/424276'
@@ -161,11 +163,18 @@ module Members
         end
 
         if users.present? || users_by_emails.present?
-          # helps not have to perform another query per user id to see if the member exists later on when fetching
-          existing_members = source.members_and_requesters.with_user(users + users_by_emails.values).index_by(&:user_id)
+          existing_members = lock_and_find_existing_members(source, users + users_by_emails.values.compact)
         end
 
         [parsed_emails, users, existing_members, users_by_emails]
+      end
+
+      # Locking first means the lookup sees members that a concurrent request just added.
+      # Loading them all at once saves a query per user when each member is built.
+      def lock_and_find_existing_members(source, invited_users)
+        Member.lock_source(source) if Feature.enabled?(:lock_member_creation, source)
+
+        source.members_and_requesters.with_user(invited_users).index_by(&:user_id)
       end
     end
 
@@ -203,6 +212,13 @@ module Members
       return add_not_valid_org_error if source.organization&.isolated? && !same_org?
 
       commit_changes
+
+      # run_after_commit_or_now evaluates its block via instance_eval on the
+      # receiver, so builder/member must be captured as locals rather than
+      # referenced via attr_reader inside the block.
+      member_builder = builder_instance
+      committed_member = member
+      committed_member.run_after_commit_or_now { member_builder.after_commit(committed_member) }
     end
 
     def can_commit_member?
@@ -305,7 +321,11 @@ module Members
     end
 
     def find_or_build_member
-      @member = builder.new(source, invitee, existing_members).execute
+      @member = builder_instance.execute
+    end
+
+    def builder_instance
+      @builder_instance ||= builder.new(source, invitee, existing_members)
     end
 
     def ldap

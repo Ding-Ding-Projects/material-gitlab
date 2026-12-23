@@ -24,8 +24,6 @@ RSpec.shared_examples 'partner token service' do
   describe '.process_finding_async' do
     before do
       findings.each { |f| allow(f).to receive(:token_type).and_return('AWS') }
-      allow(Security::SecretDetection::PartnerTokens::Registry)
-        .to receive(:partner_for).with('AWS').and_return('AWS')
     end
 
     it 'passes correct arguments to worker' do
@@ -60,8 +58,6 @@ RSpec.shared_examples 'partner token service' do
     context 'with non-partner tokens' do
       before do
         findings.each { |f| allow(f).to receive(:token_type).and_return('some_other_token') }
-        allow(Security::SecretDetection::PartnerTokens::Registry)
-          .to receive(:partner_for).with('some_other_token').and_return(nil)
       end
 
       it 'does not enqueue worker' do
@@ -82,8 +78,16 @@ RSpec.shared_examples 'partner token service' do
       )
     end
 
+    let(:outcomes) { Gitlab::Metrics::SecretDetection::ValidityCheckOutcomes }
+
+    def outcome_labels(outcome, reason: :none)
+      { token_type: 'AWS', verifier: :partner, trigger: :manual, outcome: outcome, reason: reason }
+    end
+
     before do
+      allow(finding).to receive(:token_type).and_return('AWS')
       allow(Security::SecretDetection::PartnerTokensClient).to receive(:new).and_return(client)
+      allow(outcomes).to receive(:increment)
     end
 
     context 'when all checks pass' do
@@ -95,6 +99,14 @@ RSpec.shared_examples 'partner token service' do
         expect(described_class).to receive(:save_result).with(finding, result)
 
         described_class.process_partner_finding(finding)
+      end
+
+      it 'counts the check as started and its verdict', :aggregate_failures do
+        described_class.process_partner_finding(finding)
+
+        expect(outcomes).to have_received(:increment).twice
+        expect(outcomes).to have_received(:increment).with(outcome_labels(:started))
+        expect(outcomes).to have_received(:increment).with(outcome_labels(:active))
       end
     end
 
@@ -108,6 +120,14 @@ RSpec.shared_examples 'partner token service' do
 
         described_class.process_partner_finding(finding)
       end
+
+      it 'counts the check as started and abandoned', :aggregate_failures do
+        described_class.process_partner_finding(finding)
+
+        expect(outcomes).to have_received(:increment).twice
+        expect(outcomes).to have_received(:increment).with(outcome_labels(:started))
+        expect(outcomes).to have_received(:increment).with(outcome_labels(:abandoned, reason: :invalid_config))
+      end
     end
 
     context 'when rate limited' do
@@ -119,6 +139,89 @@ RSpec.shared_examples 'partner token service' do
         expect(client).not_to receive(:verify_token)
 
         described_class.process_partner_finding(finding)
+      end
+
+      it 'counts the check as started and abandoned', :aggregate_failures do
+        described_class.process_partner_finding(finding)
+
+        expect(outcomes).to have_received(:increment).twice
+        expect(outcomes).to have_received(:increment).with(outcome_labels(:started))
+        expect(outcomes).to have_received(:increment).with(outcome_labels(:abandoned, reason: :rate_limited))
+      end
+    end
+
+    context 'when the partner API raises' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:error, :reason) do
+        Security::SecretDetection::PartnerTokens::BaseClient::RateLimitError | :rate_limited
+        Security::SecretDetection::PartnerTokens::BaseClient::NetworkError | :error
+      end
+
+      with_them do
+        before do
+          allow(client).to receive_messages(valid_config?: true, rate_limited?: false)
+          allow(client).to receive(:verify_token).and_raise(error)
+        end
+
+        it 'counts the check as started and abandoned, and re-raises', :aggregate_failures do
+          expect { described_class.process_partner_finding(finding) }.to raise_error(error)
+
+          expect(outcomes).to have_received(:increment).twice
+          expect(outcomes).to have_received(:increment).with(outcome_labels(:started))
+          expect(outcomes).to have_received(:increment).with(outcome_labels(:abandoned, reason: reason))
+        end
+      end
+    end
+
+    context 'when the token type is not a partner token' do
+      before do
+        allow(finding).to receive(:token_type).and_return('some_other_token')
+      end
+
+      it 'does not build a client or count an outcome', :aggregate_failures do
+        expect(Security::SecretDetection::PartnerTokensClient).not_to receive(:new)
+
+        described_class.process_partner_finding(finding)
+
+        expect(outcomes).not_to have_received(:increment)
+      end
+    end
+  end
+
+  describe '.eligible_partner_finding?' do
+    context 'when the check is restricted to the GSS scanner' do
+      before do
+        allow(gss_finding).to receive(:token_type).and_return('Github Personal Access Token')
+        allow(gitleaks_finding).to receive(:token_type).and_return('Github Personal Access Token')
+      end
+
+      it 'accepts a finding from the GSS scanner' do
+        expect(described_class.eligible_partner_finding?(gss_finding)).to be(true)
+      end
+
+      it 'rejects a finding from the gitleaks-based analyzer' do
+        expect(described_class.eligible_partner_finding?(gitleaks_finding)).to be(false)
+      end
+    end
+
+    context 'when the check is not restricted to the GSS scanner' do
+      before do
+        allow(gitleaks_finding).to receive(:token_type).and_return('AWS')
+      end
+
+      it 'accepts a finding from the gitleaks-based analyzer' do
+        expect(described_class.eligible_partner_finding?(gitleaks_finding)).to be(true)
+      end
+    end
+
+    context 'when the token type is not a partner token' do
+      before do
+        allow(gitleaks_finding).to receive(:token_type).and_return('some_other_token')
+      end
+
+      it 'rejects the finding' do
+        expect(described_class.eligible_partner_finding?(gitleaks_finding)).to be(false)
       end
     end
   end

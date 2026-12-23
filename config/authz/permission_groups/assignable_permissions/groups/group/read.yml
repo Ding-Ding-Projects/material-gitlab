@@ -10,6 +10,7 @@ permissions:
   - read_descendant_group
   - read_group
   - read_group_invited_group
+  - read_group_transfer
   - read_group_transfer_location
   - read_shared_group
   - read_shared_project

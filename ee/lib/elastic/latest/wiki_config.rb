@@ -23,6 +23,8 @@ module Elastic
         indexes :rid, type: :keyword
         indexes :oid, type: :keyword, index_options: 'docs', normalizer: :sha_normalizer
         indexes :traversal_ids, type: :keyword
+        indexes :organization_id, type: :long
+        indexes :organization_traversal_ids, type: :keyword
 
         indexes :visibility_level, type: :integer
         indexes :wiki_access_level, type: :integer

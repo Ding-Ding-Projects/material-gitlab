@@ -9,7 +9,7 @@ RSpec.describe AwardEmojiPolicy do
   subject { described_class.new(user, award_emoji) }
 
   shared_examples 'when the user can read the awardable' do
-    context do
+    context 'when the project is public' do
       let(:project) { create(:project, :public) }
 
       it { expect_allowed(:read_emoji) }
@@ -17,7 +17,7 @@ RSpec.describe AwardEmojiPolicy do
   end
 
   shared_examples 'when the user cannot read the awardable' do
-    context do
+    context 'when the project is private' do
       let(:project) { create(:project, :private) }
 
       it { expect_disallowed(:read_emoji) }
@@ -32,7 +32,7 @@ RSpec.describe AwardEmojiPolicy do
   end
 
   context 'when the awardable is a merge request' do
-    let(:awardable) { create(:merge_request, source_project: project) }
+    let(:awardable) { create(:merge_request, :skip_diff_creation, source_project: project) }
 
     include_examples 'when the user can read the awardable'
     include_examples 'when the user cannot read the awardable'
@@ -50,5 +50,9 @@ RSpec.describe AwardEmojiPolicy do
 
     include_examples 'when the user can read the awardable'
     include_examples 'when the user cannot read the awardable'
+  end
+
+  describe 'delegation' do
+    it { expect(described_class).to delegate_to(IssuePolicy) }
   end
 end

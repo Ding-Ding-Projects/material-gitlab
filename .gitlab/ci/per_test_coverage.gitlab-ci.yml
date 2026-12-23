@@ -9,6 +9,8 @@ variables:
   GLCI_PER_TEST_COVERAGE_QUEUE_FOSS_PATH: "tmp/per-test-coverage-queue-foss.txt"
   GLCI_PER_TEST_COVERAGE_QUEUE_EE_PATH: "tmp/per-test-coverage-queue-ee.txt"
   GLCI_PER_TEST_COVERAGE_QUEUE_JEST_PATH: "tmp/per-test-coverage-queue-jest.txt"
+  GLCI_PER_TEST_COVERAGE_QUEUE_FOSS_CLICKHOUSE_PATH: "tmp/per-test-coverage-queue-foss-clickhouse.txt"
+  GLCI_PER_TEST_COVERAGE_QUEUE_EE_CLICKHOUSE_PATH: "tmp/per-test-coverage-queue-ee-clickhouse.txt"
   GLCI_PER_TEST_COVERAGE_CHILD_PIPELINE_TEMPLATE: ".gitlab/ci/per_test_coverage/child_pipeline_template.erb"
   GLCI_PER_TEST_COVERAGE_JEST_CHILD_PIPELINE_TEMPLATE: ".gitlab/ci/per_test_coverage/jest_child_pipeline_template.erb"
   GLCI_PER_TEST_COVERAGE_PARALLEL_NODES: "88"
@@ -55,6 +57,7 @@ per-test-coverage:pipeline-generate:
         -t "${GLCI_PER_TEST_COVERAGE_CHILD_PIPELINE_TEMPLATE}" \
         -k "${KNAPSACK_RSPEC_SUITE_REPORT_PATH}" \
         -f "${GLCI_PER_TEST_COVERAGE_QUEUE_FOSS_PATH}" \
+        -c "${GLCI_PER_TEST_COVERAGE_QUEUE_FOSS_CLICKHOUSE_PATH}" \
         -j "${DEFAULT_RSPEC_PREDICTIVE_JOB_TAGS}" \
         -n "${GLCI_PER_TEST_COVERAGE_PARALLEL_NODES}" \
         -o tmp/per-test-coverage-child-pipeline-foss.yml
@@ -64,6 +67,7 @@ per-test-coverage:pipeline-generate:
         -t "${GLCI_PER_TEST_COVERAGE_CHILD_PIPELINE_TEMPLATE}" \
         -k "${KNAPSACK_RSPEC_SUITE_REPORT_PATH}" \
         -f "${GLCI_PER_TEST_COVERAGE_QUEUE_EE_PATH}" \
+        -c "${GLCI_PER_TEST_COVERAGE_QUEUE_EE_CLICKHOUSE_PATH}" \
         -j "${DEFAULT_RSPEC_PREDICTIVE_JOB_TAGS}" \
         -n "${GLCI_PER_TEST_COVERAGE_PARALLEL_NODES}" \
         -o tmp/per-test-coverage-child-pipeline-ee.yml \
@@ -91,6 +95,8 @@ per-test-coverage:pipeline-generate:
       - tmp/per-test-coverage-queue-foss.txt
       - tmp/per-test-coverage-queue-ee.txt
       - tmp/per-test-coverage-queue-jest.txt
+      - tmp/per-test-coverage-queue-foss-clickhouse.txt
+      - tmp/per-test-coverage-queue-ee-clickhouse.txt
 
 per-test-coverage:trigger:
   extends:
@@ -103,12 +109,10 @@ per-test-coverage:trigger:
       artifacts: false
     - job: "compile-test-assets"
       artifacts: false
-    # The jest child jobs pull compile-fe-islands
-    # artifacts through cross-pipeline needs, which do not wait for the parent
-    # jobs to finish. Gate the trigger on them so the child is created only
-    # after their artifacts exist; otherwise the jest shards race ahead and
-    # fail with missing_dependency_failure.
-    - job: "compile-fe-islands"
+    # Missing these needs 404s the fixture download and breaks jest specs.
+    - job: "rspec-all frontend_fixture"
+      artifacts: false
+    - job: "rspec-all frontend_fixture clickhouse"
       artifacts: false
     - job: "per-test-coverage:pipeline-generate"
       artifacts: true

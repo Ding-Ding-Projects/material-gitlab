@@ -213,6 +213,12 @@ RSpec.describe ContainerRegistry::Tag, feature_category: :container_registry do
           it_behaves_like 'using the value manually set on created_at'
         end
       end
+
+      it 'returns empty annotations for a v1 manifest' do
+        stub_feature_flags(container_registry_tag_labels: true)
+
+        expect(tag.annotations).to eq({})
+      end
     end
 
     context 'when image is a helm chart' do
@@ -238,6 +244,17 @@ RSpec.describe ContainerRegistry::Tag, feature_category: :container_registry do
 
         it_behaves_like 'using the value manually set on created_at'
       end
+
+      describe '#labels' do
+        before do
+          stub_feature_flags(container_registry_tag_labels: true)
+        end
+
+        it 'returns an empty hash for a config blob without a config key' do
+          expect(tag.labels).to eq({})
+          expect(WebMock).to have_requested(:get, 'http://registry.gitlab/v2/group/test/blobs/sha256:65a07b841ece031e6d0ec5eb948eacb17aa6d7294cdeb01d5348e86242951487')
+        end
+      end
     end
 
     context 'for schema v2' do
@@ -260,6 +277,127 @@ RSpec.describe ContainerRegistry::Tag, feature_category: :container_registry do
         subject { tag.total_size }
 
         it { is_expected.to eq(2319870) }
+      end
+
+      describe '#annotations' do
+        subject(:annotations) { tag.annotations }
+
+        let(:manifest_body) do
+          Gitlab::Json::SafeParser.parse(File.read(Rails.root.join('spec/fixtures/container_registry/tag_manifest.json'))).merge(
+            'mediaType' => 'application/vnd.oci.image.manifest.v1+json',
+            'annotations' => {
+              'org.opencontainers.image.title' => 'My OCI Image',
+              'org.opencontainers.image.version' => '2.0.0'
+            }
+          ).to_json
+        end
+
+        before do
+          stub_request(:get, 'http://registry.gitlab/v2/group/test/manifests/tag')
+            .with(headers: headers)
+            .to_return(
+              status: 200,
+              body: manifest_body,
+              headers: { 'Content-Type' => 'application/vnd.oci.image.manifest.v1+json' })
+        end
+
+        context 'when the feature flag is disabled' do
+          before do
+            stub_feature_flags(container_registry_tag_labels: false)
+          end
+
+          it 'returns an empty hash without fetching the manifest' do
+            expect(tag).not_to receive(:manifest)
+
+            expect(annotations).to eq({})
+          end
+        end
+
+        context 'when the feature flag is enabled' do
+          before do
+            stub_feature_flags(container_registry_tag_labels: true)
+          end
+
+          it 'returns the manifest annotations' do
+            expect(annotations).to eq(
+              'org.opencontainers.image.title' => 'My OCI Image',
+              'org.opencontainers.image.version' => '2.0.0'
+            )
+          end
+
+          context 'when the manifest annotations are not a map of strings' do
+            let(:manifest_body) do
+              Gitlab::Json::SafeParser.parse(
+                File.read(Rails.root.join('spec/fixtures/container_registry/tag_manifest.json'))
+              ).merge('annotations' => 'not a map').to_json
+            end
+
+            it { is_expected.to eq({}) }
+          end
+
+          context 'when the manifest has no annotations' do
+            let(:manifest_body) do
+              File.read(Rails.root.join('spec/fixtures/container_registry/tag_manifest.json'))
+            end
+
+            it { is_expected.to eq({}) }
+          end
+
+          context 'when the config blob also has an annotations key' do
+            before do
+              stub_request(:get, 'http://registry.gitlab/v2/group/test/blobs/sha256:d7a513a663c1a6dcdba9ed832ca53c02ac2af0c333322cd6ca92936d1d9917ac')
+                .with(headers: { 'Accept' => 'application/octet-stream' })
+                .to_return(
+                  status: 200,
+                  body: {
+                    config: {
+                      annotations: { 'org.opencontainers.image.description' => 'from config' }
+                    }
+                  }.to_json)
+            end
+
+            it 'ignores the config blob, which is not an OCI annotation location' do
+              expect(annotations).to eq(
+                'org.opencontainers.image.title' => 'My OCI Image',
+                'org.opencontainers.image.version' => '2.0.0'
+              )
+            end
+          end
+
+          context 'when the manifest is not a Hash (Docker manifest list)' do
+            before do
+              allow(tag).to receive(:manifest).and_return('unparsed manifest list')
+            end
+
+            it { is_expected.to eq({}) }
+          end
+
+          context 'when the manifest is an OCI index (multi-arch tag)' do
+            let(:manifest_body) do
+              {
+                schemaVersion: 2,
+                mediaType: 'application/vnd.oci.image.index.v1+json',
+                manifests: [
+                  {
+                    mediaType: 'application/vnd.oci.image.manifest.v1+json',
+                    digest: "sha256:#{'a' * 64}",
+                    size: 1234,
+                    platform: { architecture: 'amd64', os: 'linux' }
+                  }
+                ],
+                annotations: { 'org.opencontainers.image.title' => 'My Multi-arch Image' }
+              }.to_json
+            end
+
+            it 'returns the index annotations' do
+              expect(annotations).to eq('org.opencontainers.image.title' => 'My Multi-arch Image')
+            end
+
+            it 'returns no labels, since an index has no config blob' do
+              expect(tag.labels).to eq({})
+            end
+          end
+        end
       end
 
       context 'for config processing' do
@@ -305,6 +443,113 @@ RSpec.describe ContainerRegistry::Tag, feature_category: :container_registry do
           end
 
           it_behaves_like 'a processable'
+
+          describe '#labels' do
+            let(:blob_url) { 'http://registry.gitlab/v2/group/test/blobs/sha256:d7a513a663c1a6dcdba9ed832ca53c02ac2af0c333322cd6ca92936d1d9917ac' }
+
+            context 'when the feature flag is enabled' do
+              before do
+                stub_feature_flags(container_registry_tag_labels: true)
+              end
+
+              it 'returns the labels from the config blob' do
+                expect(tag.labels).to eq(
+                  'com.example.vendor' => 'ACME Inc',
+                  'com.example.version' => '1.0',
+                  'description' => 'Test image with labels'
+                )
+              end
+
+              context 'when the config blob is not valid JSON' do
+                before do
+                  stub_request(:get, blob_url)
+                    .with(headers: { 'Accept' => 'application/octet-stream' })
+                    .to_return(status: 200, body: "architecture: amd64\nconfig:\n  Labels:\n    a: b\n")
+                end
+
+                it 'returns an empty hash' do
+                  expect(tag.labels).to eq({})
+                end
+              end
+
+              context 'when the config descriptor is over the registry size limit' do
+                before do
+                  allow(tag.config_blob).to receive(:size).and_return(described_class::CONFIG_SIZE_LIMIT + 1)
+                end
+
+                it 'returns an empty hash without fetching the config blob' do
+                  expect(tag.labels).to eq({})
+                  expect(WebMock).not_to have_requested(:get, blob_url)
+                end
+              end
+
+              context 'when the config descriptor is exactly at the limit' do
+                before do
+                  allow(tag.config_blob).to receive(:size).and_return(described_class::CONFIG_SIZE_LIMIT)
+                end
+
+                it 'returns the labels' do
+                  expect(tag.labels).to include('com.example.vendor' => 'ACME Inc')
+                end
+              end
+
+              context 'when the config body is exactly at the limit' do
+                let(:body_at_size_limit) do
+                  config = { config: { Labels: { 'a' => 'b' }, Padding: '' } }
+                  config[:config][:Padding] = 'x' * (described_class::CONFIG_SIZE_LIMIT - config.to_json.bytesize)
+                  config.to_json
+                end
+
+                before do
+                  stub_request(:get, blob_url)
+                    .with(headers: { 'Accept' => 'application/octet-stream' })
+                    .to_return(status: 200, body: body_at_size_limit)
+                end
+
+                it 'returns the labels' do
+                  allow(tag.config_blob).to receive(:size).and_return(100)
+
+                  expect(body_at_size_limit.bytesize).to eq(described_class::CONFIG_SIZE_LIMIT)
+                  expect(tag.labels).to eq('a' => 'b')
+                end
+              end
+
+              context 'when the descriptor understates the config size' do
+                let(:oversized_body) do
+                  { config: { Labels: { 'a' => 'b' }, Padding: 'x' * described_class::CONFIG_SIZE_LIMIT } }.to_json
+                end
+
+                before do
+                  stub_request(:get, blob_url)
+                    .with(headers: { 'Accept' => 'application/octet-stream' })
+                    .to_return(status: 200, body: oversized_body)
+                end
+
+                it 'returns an empty hash when the declared size is smaller than the real one' do
+                  allow(tag.config_blob).to receive(:size).and_return(100)
+
+                  expect(tag.labels).to eq({})
+                end
+
+                it 'returns an empty hash when the descriptor has no size' do
+                  allow(tag.config_blob).to receive(:size).and_return(nil)
+
+                  expect(tag.labels).to eq({})
+                end
+              end
+            end
+
+            context 'when the feature flag is disabled' do
+              before do
+                stub_feature_flags(container_registry_tag_labels: false)
+              end
+
+              it 'returns an empty hash without fetching the config blob' do
+                expect(tag.labels).to eq({})
+                expect(WebMock).not_to have_requested(:get, blob_url)
+              end
+            end
+          end
         end
 
         context 'when externally stored' do
@@ -454,12 +699,9 @@ RSpec.describe ContainerRegistry::Tag, feature_category: :container_registry do
     end
 
     context 'for a Docker manifest list whose body contains image-manifest substrings' do
-      # A manifest list is returned as an unparsed String (its media type is not
-      # JSON-registered in BaseClient), so manifest['layers'] / manifest['config']
-      # are String#[] substring matches, not key lookups. A body that happens to
-      # contain "layers", "fsLayers", or "config" would feed a truthy substring to
-      # #layers and #config_blob and resurrect the issue 603051 500 without the
-      # is_a?(Hash) guards. This pins those guards as load-bearing.
+      # A manifest list is an unparsed String, so manifest['layers'] is a substring
+      # match, not a key lookup. Without the is_a?(Hash) guards, a body containing
+      # "layers", "fsLayers" or "config" would resurrect the issue 603051 500.
       before do
         stub_request(:get, 'http://registry.gitlab/v2/group/test/manifests/tag')
           .with(headers: headers)

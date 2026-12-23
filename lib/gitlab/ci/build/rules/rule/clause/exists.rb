@@ -82,7 +82,14 @@ module Gitlab
 
         def worktree_paths(context, top_level_only)
           return [] unless context.project
+          return fetch_worktree_paths(context, top_level_only) unless @project_path
+          return [] unless context.sha
 
+          key = [self.class.to_s, '#worktree_paths', context.project.id, context.sha, top_level_only]
+          Gitlab::SafeRequestStore.fetch(key) { fetch_worktree_paths(context, top_level_only) }
+        end
+
+        def fetch_worktree_paths(context, top_level_only)
           if top_level_only
             context.top_level_worktree_paths
           else
@@ -103,7 +110,7 @@ module Gitlab
         def exact_matches?(paths, exact_globs)
           exact_globs.any? do |glob|
             if glob.end_with?("/")
-              paths.bsearch { |path| path.start_with?(glob) }
+              paths.bsearch { |path| path >= glob }&.start_with?(glob)
             else
               paths.bsearch { |path| glob <=> path }
             end
@@ -121,6 +128,8 @@ module Gitlab
         end
 
         def pattern_matches?(paths, pattern_globs, context)
+          return false if paths.empty?
+
           comparisons = paths.size * pattern_globs.size
 
           if comparisons > MAX_PATTERN_COMPARISONS
@@ -136,7 +145,9 @@ module Gitlab
           end
 
           pattern_globs.any? do |glob|
-            Gitlab::SafeRequestStore.fetch("ci_rules_exists_pattern_matches_#{context.project&.id}_#{glob}") do
+            key = "ci_rules_exists_pattern_matches_#{context.project.id}_#{context.sha}_#{glob}"
+
+            Gitlab::SafeRequestStore.fetch(key) do
               paths.any? do |path|
                 pattern_match?(glob, path)
               end
@@ -199,10 +210,12 @@ module Gitlab
         end
 
         def find_context_sha(project, context)
-          return project.commit&.sha unless @ref
+          ref = @ref ? expand_value_nested(@ref, context) : nil
+          commit = Gitlab::SafeRequestStore.fetch([self.class.to_s, '#find_context_sha', project.id, ref]) do
+            ref ? project.commit(ref) : project.commit
+          end
 
-          ref = expand_value_nested(@ref, context)
-          commit = project.commit(ref)
+          return commit&.sha unless ref
 
           unless commit
             raise Rules::Rule::Clause::ParseError,

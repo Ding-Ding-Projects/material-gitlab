@@ -6,12 +6,12 @@ RSpec.describe Gitlab::Utils::DelegatorOverride::Error do
   let(:error) { described_class.new('foo', 'Target', '/path/to/target', 'Delegator', '/path/to/delegator') }
 
   describe '#to_s' do
-    subject { error.to_s }
+    subject(:message) { error.to_s }
 
-    it {
+    it 'returns the formatted error message' do
       expected = "Delegator#foo is overriding Target#foo. " \
-                 "delegator_location: /path/to/delegator target_location: /path/to/target"
-      expect(subject).to eq(expected)
-    }
+        "delegator_location: /path/to/delegator target_location: /path/to/target"
+      expect(message).to eq(expected)
+    end
   end
 end

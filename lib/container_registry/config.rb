@@ -15,5 +15,12 @@ module ContainerRegistry
 
       data[key]
     end
+
+    # Docker format: config.Labels
+    def labels
+      return {} unless data.is_a?(Hash) && data['config'].is_a?(Hash)
+
+      ContainerRegistry::MetadataMap.sanitize(data['config']['Labels'])
+    end
   end
 end

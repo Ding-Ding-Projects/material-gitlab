@@ -29,7 +29,7 @@ RSpec.describe ::Integrations::Test::ProjectService, feature_category: :not_owne
           create(:google_cloud_platform_workload_identity_federation_integration, project: project)
         end
 
-        let(:client_double) { instance_double('::GoogleCloud::ArtifactRegistry::Client') }
+        let(:client_double) { instance_double(::GoogleCloud::ArtifactRegistry::Client) }
 
         before do
           stub_saas_features(google_cloud_support: true)

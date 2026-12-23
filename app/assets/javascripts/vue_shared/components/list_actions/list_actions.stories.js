@@ -16,7 +16,7 @@ import {
 
 export default {
   component: ListActions,
-  title: 'vue_shared/list_actions',
+  title: 'vue_shared/components/list_actions/list_actions',
   decorators: [makeContainer({ height: '115px' })],
   parameters: {
     docs: {
@@ -56,7 +56,7 @@ Default.args = {
       },
     },
     [ACTION_EDIT]: {
-      href: '/?path=/story/vue-shared-list-actions--default',
+      href: '/?path=/story/vue-shared-components-list-actions-list-actions--default',
     },
     [ACTION_ARCHIVE]: {
       // eslint-disable-next-line no-alert

@@ -32,16 +32,15 @@ module Ci
 
     # Dependencies local to the given pipeline
     def local
-      strong_memoize(:local) do
-        next [] if no_local_dependencies_specified?
-        next [] unless processable.pipeline_id # we don't have any dependency when creating the pipeline
+      return [] if no_local_dependencies_specified?
+      return [] unless processable.pipeline_id # we don't have any dependency when creating the pipeline
 
-        deps = model_class.where(pipeline_id: processable.pipeline_id, partition_id: processable.partition_id).latest
-        deps = find_dependencies(processable, deps)
+      deps = model_class.where(pipeline_id: processable.pipeline_id, partition_id: processable.partition_id).latest
+      deps = find_dependencies(processable, deps)
 
-        from_dependencies(deps).to_a
-      end
+      from_dependencies(deps).to_a
     end
+    strong_memoize_attr :local
 
     def find_dependencies(processable, deps)
       if processable.scheduling_type_dag?
@@ -52,39 +51,29 @@ module Ci
     end
 
     # Dependencies from the same parent-pipeline hierarchy excluding
-    # the current job's pipeline
+    # the current job's pipeline. Only successful jobs can provide artifacts,
+    # so we filter the (any-status) hierarchy jobs down to successful ones.
     def cross_pipeline
-      strong_memoize(:cross_pipeline) do
-        fetch_dependencies_in_hierarchy
-      end
+      existing_cross_pipeline_dependencies.select(&:success?)
     end
+    strong_memoize_attr :cross_pipeline
 
     # Dependencies that are defined by project and ref
     def cross_project
       []
     end
 
-    def fetch_dependencies_in_hierarchy
-      deps_specifications = specified_cross_pipeline_dependencies
-      return [] if deps_specifications.empty?
+    # All jobs (any status) in the pipeline hierarchy matching the specified cross-pipeline dependencies.
+    def existing_cross_pipeline_dependencies
+      return [] if expanded_cross_pipeline_dependencies.empty?
 
-      deps_specifications = expand_variables_and_validate(deps_specifications)
-      jobs_in_pipeline_hierarchy(deps_specifications)
+      jobs_in_pipeline_hierarchy(expanded_cross_pipeline_dependencies, model_class.latest)
     end
+    strong_memoize_attr :existing_cross_pipeline_dependencies
 
-    def jobs_in_pipeline_hierarchy(deps_specifications)
-      all_pipeline_ids = []
-      all_job_names = []
-
-      deps_specifications.each do |spec|
-        all_pipeline_ids << spec[:pipeline]
-        all_job_names << spec[:job]
-      end
-
-      model_class.latest.success
-        .in_pipelines(processable.pipeline.same_family_pipeline_ids)
-        .in_pipelines(all_pipeline_ids.uniq)
-        .by_name(all_job_names.uniq)
+    def jobs_in_pipeline_hierarchy(deps_specifications, scope)
+      in_pipeline_hierarchy(scope)
+        .by_name(deps_specifications.map { |spec| spec[:job] }.uniq)
         .select do |dependency|
           # the query may not return exact matches pipeline-job, so we filter
           # them separately.
@@ -95,8 +84,41 @@ module Ci
         end
     end
 
-    def expand_variables_and_validate(specifications)
-      specifications.filter_map do |spec|
+    # @note Filters on partition_id too, so PostgreSQL reads only the partitions that hold these pipelines.
+    def in_pipeline_hierarchy(scope)
+      return scope.none if cross_pipeline_pairs.empty?
+
+      scope.where([:commit_id, :partition_id] => cross_pipeline_pairs)
+    end
+
+    def all_pipelines_in_hierarchy?(pipeline_ids)
+      (pipeline_ids - cross_pipeline_pairs.map(&:first)).empty?
+    end
+
+    # (id, partition_id) of the requested pipelines that are in this pipeline's hierarchy.
+    # The limit lets the query stop once every requested id is found.
+    def cross_pipeline_pairs
+      return [] unless processable.pipeline_id # the pipeline is not saved yet, so it has no hierarchy
+
+      ids = expanded_cross_pipeline_dependencies.map { |spec| spec.fetch(:pipeline) }.uniq
+
+      same_family_pipeline_pairs.where(pipeline_id: ids).limit(ids.size).pluck(:pipeline_id, :partition_id)
+    end
+    strong_memoize_attr :cross_pipeline_pairs
+
+    # Only child pipelines walk up to the root; other same-project sources must not widen the family.
+    def same_family_pipeline_pairs
+      return same_project_hierarchy.family_objects if processable.pipeline.parent_pipeline?
+
+      same_project_hierarchy.base_and_descendants
+    end
+
+    def same_project_hierarchy
+      ::Gitlab::Ci::PipelineSourceHierarchy.new(processable.pipeline, options: { project_condition: :same })
+    end
+
+    def expanded_cross_pipeline_dependencies
+      specified_cross_pipeline_dependencies.filter_map do |spec|
         pipeline = ExpandVariables.expand(spec[:pipeline].to_s, processable_variables).to_i
         # current pipeline is not allowed because local dependencies
         # should be used instead.
@@ -104,12 +126,33 @@ module Ci
 
         job = ExpandVariables.expand(spec[:job], processable_variables)
 
-        { job: job, pipeline: pipeline }
+        { job: job, pipeline: pipeline, optional: !!spec[:optional] }
       end
     end
+    strong_memoize_attr :expanded_cross_pipeline_dependencies
 
+    # Required jobs must succeed. Optional jobs may be absent but must target
+    # a valid pipeline, and any existing job must still succeed.
     def valid_cross_pipeline?
-      cross_pipeline.size == specified_cross_pipeline_dependencies.size
+      # Current-pipeline dependencies are omitted during expansion but remain invalid here.
+      return false unless expanded_cross_pipeline_dependencies.size == specified_cross_pipeline_dependencies.size
+
+      missing_dependencies = expanded_cross_pipeline_dependencies.reject do |spec|
+        existing_cross_pipeline_dependencies.any? do |dependency|
+          dependency.success? && spec[:pipeline] == dependency.pipeline_id && spec[:job] == dependency.name
+        end
+      end
+
+      # Missing required dependencies invalidates the build.
+      return false if missing_dependencies.any? { |spec| !spec[:optional] }
+      return true if missing_dependencies.empty?
+
+      # Missing optional dependencies must still target the same pipeline hierarchy.
+      pipeline_ids = missing_dependencies.map { |spec| spec.fetch(:pipeline) }.uniq
+      return false unless all_pipelines_in_hierarchy?(pipeline_ids)
+
+      # Optionality permits absent jobs, not existing jobs that failed.
+      existing_cross_pipeline_dependencies.all?(&:success?)
     end
 
     def valid_local?
@@ -148,10 +191,9 @@ module Ci
     end
 
     def specified_cross_pipeline_dependencies
-      strong_memoize(:specified_cross_pipeline_dependencies) do
-        specified_cross_dependencies.select { |dep| dep[:pipeline] && dep[:artifacts] }
-      end
+      specified_cross_dependencies.select { |dep| dep[:pipeline] && dep[:artifacts] }
     end
+    strong_memoize_attr :specified_cross_pipeline_dependencies
 
     def specified_cross_dependencies
       Array(processable.options[:cross_dependencies])

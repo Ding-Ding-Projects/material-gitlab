@@ -17,7 +17,6 @@ import { formatAncestors } from '~/work_items/utils';
 import { workItemTask } from '../../mock_data';
 import {
   workItemAncestorsQueryResponse,
-  workItemAncestorsFeaturesQueryResponse,
   workItemEmptyAncestorsQueryResponse,
   workItemThreeAncestorsQueryResponse,
   workItemInaccessibleAncestorsQueryResponse,
@@ -46,11 +45,7 @@ describe('WorkItemAncestors', () => {
   const findDisclosureHierarchy = () => wrapper.findComponent(DisclosureHierarchy);
   const findPopover = () => wrapper.findComponent(GlPopover);
 
-  const createComponent = ({
-    props = {},
-    options = {},
-    ancestorsQueryHandler = workItemAncestorsQueryHandler,
-  } = {}) => {
+  const createComponent = ({ ancestorsQueryHandler = workItemAncestorsQueryHandler } = {}) => {
     mockApollo = createMockApollo([
       [workItemAncestorsQuery, ancestorsQueryHandler],
       [workItemAncestorsUpdatedSubscription, workItemAncestorsUpdatedSubscriptionHandler],
@@ -59,9 +54,7 @@ describe('WorkItemAncestors', () => {
       apolloProvider: mockApollo,
       propsData: {
         workItem: workItemTask,
-        ...props,
       },
-      ...options,
     });
   };
 
@@ -75,24 +68,28 @@ describe('WorkItemAncestors', () => {
     expect(workItemAncestorsQueryHandler).toHaveBeenCalled();
   });
 
-  it('displays DisclosureHierarchy component with ancestors when work item has at least one ancestor', () => {
+  it('displays DisclosureHierarchy component with ancestors of a work item that has at least one', () => {
     expect(findDisclosureHierarchy().exists()).toBe(true);
     expect(findDisclosureHierarchy().props('items')).toEqual(
       expect.objectContaining(formatAncestors(workItemAncestorsQueryResponse.data.workItem)),
     );
   });
 
-  it('does not include `ANCESTOR_NOT_AVAILABLE` item when ancestors are accessible', () => {
+  it('does not include `ANCESTOR_NOT_AVAILABLE` item if ancestors are accessible', () => {
     expect(findDisclosureHierarchy().props('items')).toEqual(
       expect.not.objectContaining(ANCESTOR_NOT_AVAILABLE),
     );
   });
 
-  it('does not display DisclosureHierarchy component when work item has no ancestor', async () => {
-    wrapper = createComponent({ ancestorsQueryHandler: workItemEmptyAncestorsQueryHandler });
-    await waitForPromises();
+  describe('when work item has no ancestor', () => {
+    beforeEach(async () => {
+      wrapper = createComponent({ ancestorsQueryHandler: workItemEmptyAncestorsQueryHandler });
+      await waitForPromises();
+    });
 
-    expect(findDisclosureHierarchy().exists()).toBe(false);
+    it('does not display DisclosureHierarchy component', () => {
+      expect(findDisclosureHierarchy().exists()).toBe(false);
+    });
   });
 
   it('displays work item info in popover on hover and focus', () => {
@@ -108,7 +105,12 @@ describe('WorkItemAncestors', () => {
   it('calls the work item updated subscription', () => {
     expect(workItemAncestorsUpdatedSubscriptionHandler).toHaveBeenCalledWith({
       id: workItemTask.id,
-      useWorkItemFeatures: false,
+    });
+  });
+
+  it('passes the work item id to the query', () => {
+    expect(workItemAncestorsQueryHandler).toHaveBeenCalledWith({
+      id: workItemTask.id,
     });
   });
 
@@ -132,14 +134,18 @@ describe('WorkItemAncestors', () => {
     });
   });
 
-  it('creates alert when the query fails', async () => {
-    createComponent({ ancestorsQueryHandler: workItemAncestorsFailureHandler });
-    await waitForPromises();
+  describe('when the query fails', () => {
+    beforeEach(async () => {
+      createComponent({ ancestorsQueryHandler: workItemAncestorsFailureHandler });
+      await waitForPromises();
+    });
 
-    expect(createAlert).toHaveBeenCalledWith({
-      captureError: true,
-      error: expect.any(Object),
-      message: 'Something went wrong while fetching ancestors.',
+    it('creates alert', () => {
+      expect(createAlert).toHaveBeenCalledWith({
+        captureError: true,
+        error: expect.any(Object),
+        message: 'Something went wrong while fetching ancestors.',
+      });
     });
   });
 
@@ -168,7 +174,7 @@ describe('WorkItemAncestors', () => {
     });
 
     describe('DisclosureHierarchy component', () => {
-      it('includes `ANCESTOR_NOT_AVAILABLE` item when there is parent is at root level', () => {
+      it('includes `ANCESTOR_NOT_AVAILABLE` item if the parent is at root level', () => {
         expect(findDisclosureHierarchy().props('items')).toEqual([ANCESTOR_NOT_AVAILABLE]);
       });
 
@@ -187,45 +193,4 @@ describe('WorkItemAncestors', () => {
       });
     });
   });
-
-  describe.each`
-    state         | flagEnabled | response                                  | provide
-    ${'disabled'} | ${false}    | ${workItemAncestorsQueryResponse}         | ${{}}
-    ${'enabled'}  | ${true}     | ${workItemAncestorsFeaturesQueryResponse} | ${{ glFeatures: { workItemFeaturesField: true } }}
-  `(
-    'when the workItemFeaturesField feature flag is $state',
-    ({ flagEnabled, response, provide }) => {
-      let queryHandler;
-
-      beforeEach(async () => {
-        queryHandler = jest.fn().mockResolvedValue(response);
-        wrapper = createComponent({
-          ancestorsQueryHandler: queryHandler,
-          options: { provide },
-        });
-        await waitForPromises();
-      });
-
-      it('passes useWorkItemFeatures to the query', () => {
-        expect(queryHandler).toHaveBeenCalledWith({
-          id: workItemTask.id,
-          useWorkItemFeatures: flagEnabled,
-        });
-      });
-
-      it('passes useWorkItemFeatures to the subscription', () => {
-        expect(workItemAncestorsUpdatedSubscriptionHandler).toHaveBeenCalledWith({
-          id: workItemTask.id,
-          useWorkItemFeatures: flagEnabled,
-        });
-      });
-
-      it('renders ancestors', () => {
-        expect(findDisclosureHierarchy().exists()).toBe(true);
-        expect(findDisclosureHierarchy().props('items')).toEqual(
-          expect.objectContaining(formatAncestors(response.data.workItem)),
-        );
-      });
-    },
-  );
 });

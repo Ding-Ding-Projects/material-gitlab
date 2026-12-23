@@ -73,9 +73,7 @@ module Gitlab
 
           flows = ::Ai::Catalog::FoundationalFlow.all
 
-          ::Ai::Catalog::Flows::SeedFoundationalFlowsService.new(
-            organization: group.organization
-          ).execute
+          ::Ai::Catalog::Flows::SeedFoundationalFlowsService.new.execute
 
           ::Ai::CascadeDuoSettingsService.new(
             {
@@ -103,8 +101,9 @@ module Gitlab
           end
         end
 
+        # rubocop: disable CodeReuse/ActiveRecord -- SystemDefined::AddOn is a fixed items model, not a real AR model
         def create_add_on_purchase!(group, add_on_name, purchase_xid, message)
-          add_on = ::GitlabSubscriptions::AddOn.find_or_create_by_name(add_on_name)
+          add_on = ::GitlabSubscriptions::SystemDefined::AddOn.find_by!(name: add_on_name.to_s)
           response = ::GitlabSubscriptions::AddOnPurchases::CreateService.new(group, add_on, {
             quantity: 100,
             started_on: Time.current,
@@ -117,6 +116,7 @@ module Gitlab
           response.payload[:add_on_purchase].update!(users: [admin])
           puts message
         end
+        # rubocop: enable CodeReuse/ActiveRecord
       end
 
       class SelfManagedStrategy < BaseStrategy
@@ -165,7 +165,7 @@ module Gitlab
         def configure_ai_gateway_url!
           puts "Configuring the local AI Gateway URL...."
 
-          ::Gitlab::CurrentSettings.current_application_settings.update!(ai_gateway_url: ai_gateway_url)
+          ::Gitlab::CurrentSettings.update!(ai_gateway_url: ai_gateway_url)
         end
 
         def ai_gateway_url
@@ -198,7 +198,7 @@ module Gitlab
         def ensure_application_settings!
           puts "Enabling application settings...."
 
-          Gitlab::CurrentSettings.current_application_settings.update!(
+          Gitlab::CurrentSettings.update!(
             check_namespace_plan: true,
             allow_local_requests_from_web_hooks_and_services: true,
             instance_level_ai_beta_features_enabled: true,
@@ -210,10 +210,10 @@ module Gitlab
         def ensure_group_subscription!(group)
           puts "Activating an Ultimate license to the group...."
 
-          plan = Plan.find_or_create_by(name: "ultimate", title: "Ultimate")
+          plan = ::GitlabSubscriptions::SystemDefined::Plan.find_by(name: "ultimate")
 
           GitlabSubscription.find_or_create_by(namespace: group).tap do |subscription|
-            subscription.update!(hosted_plan_id: plan.id, seats: 100)
+            subscription.update!(hosted_plan_name_uid: plan.plan_name_uid_before_type_cast, seats: 100)
           end
         end
         # rubocop:enable CodeReuse/ActiveRecord
@@ -273,7 +273,6 @@ module Gitlab
 
           Gitlab::Duo::Developments::FeatureFlagEnabler.execute
           ::Feature.enable(:enable_hamilton_in_user_preferences)
-          ::Feature.enable(:organization_switching)
 
           # forbid_composite_identities_to_run_pipelines is disabled by default.
           # We disable it here for development to allow testing.

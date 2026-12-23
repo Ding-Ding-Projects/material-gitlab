@@ -3,7 +3,7 @@ key_path: count_distinct_user_id_from_insights_issue_chart_item_clicked_28d
 description: Count of unique users that clicked on an Insights issue chart item in the last 28 days.
 product_group: optimize
 product_categories:
-- product_analytics
+- value_stream_management
 performance_indicator_type: []
 value_type: number
 status: active

@@ -185,6 +185,9 @@ module RuboCop
                   next
                 end
 
+                # DeclarativePolicy merges these into the pending options, so the scope still applies.
+                next if option_merging_call?(node)
+
               when :block, :numblock
                 send_node = node.send_node
 
@@ -207,6 +210,10 @@ module RuboCop
               pending_scope = nil
               pending_scope_node = nil
             end
+          end
+
+          def option_merging_call?(node)
+            node.receiver.nil? && %i[with_score desc with_options].include?(node.method_name)
           end
 
           def collect_top_level_children(ast)
@@ -367,7 +374,7 @@ module RuboCop
                               .gsub(/([a-z\d])([A-Z])/, '\1_\2')
                               .downcase}.rb"
 
-            %w[app/policies ee/app/policies].each do |dir|
+            (%w[app/policies ee/app/policies] + Dir['domains/*/{,ee/}app/policies']).each do |dir|
               full_path = File.join(Dir.pwd, dir, relative_path)
               return full_path if File.exist?(full_path)
             end

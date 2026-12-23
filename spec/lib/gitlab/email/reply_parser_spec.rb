@@ -17,6 +17,14 @@ RSpec.describe Gitlab::Email::ReplyParser, feature_category: :team_planning do
       expect(test_parse_body("asdf" * 30)).to eq("")
     end
 
+    it "returns an empty string if the body contains a MIME trigger phrase" do
+      expect(test_parse_body("Subject: Hi\n\nContent-Type: broken")).to eq("")
+    end
+
+    it "returns an empty string if the charset cannot be decoded" do
+      expect(test_parse_body("Content-Type: text/plain; charset=bogus\n\nHello")).to eq("")
+    end
+
     it "returns an empty string if there is no reply content" do
       expect(test_parse_body(fixture_file("emails/no_content_reply.eml"))).to eq("")
     end
@@ -163,8 +171,8 @@ RSpec.describe Gitlab::Email::ReplyParser, feature_category: :team_planning do
         )
     end
 
-    context 'properly renders email reply from gmail web client', feature_category: :service_desk do
-      it do
+    context 'for email reply from gmail web client', feature_category: :service_desk do
+      it 'converts an html-only reply to Markdown, keeping details blocks as html' do
         expect(test_parse_body(fixture_file("emails/html_only.eml")))
         .to eq(
           <<-BODY.strip_heredoc.chomp
@@ -289,7 +297,38 @@ RSpec.describe Gitlab::Email::ReplyParser, feature_category: :team_planning do
         .to contain_exactly(body, reply)
     end
 
-    context 'non-UTF-8 content' do
+    context 'when the reply contains bullet-only lines', feature_category: :service_desk do
+      it "preserves content that follows lone `-` and `*` bullet lines" do
+        expect(test_parse_body(fixture_file("emails/bullet_list_reply.eml")))
+          .to eq(
+            <<-BODY.strip_heredoc.chomp
+              I looked at the proposal and would like the following changes:
+
+                 -
+
+                 Rename the first field on the form.
+                 *
+
+                 Add a short description below it.
+            BODY
+          )
+      end
+
+      it "preserves content in a quoted-printable non-ASCII bullet reply" do
+        reply = test_parse_body(fixture_file("emails/bullet_list_reply_quoted_printable.eml"))
+
+        expect(reply).to include('würde ich')
+        expect(reply).to include('ändern, dass sie kürzer ist')
+        expect(reply).to include('Eine weitere Anpassung.')
+      end
+
+      it "still trims genuine multi-character delimiters such as a signature separator" do
+        expect(test_parse_body(fixture_file("emails/signature_delimiter_reply.eml")))
+          .to eq('This is the actual reply body.')
+      end
+    end
+
+    context 'with non-UTF-8 content' do
       let(:charset) { '; charset=Shift_JIS' }
       let(:raw_content) do
         <<-BODY.strip_heredoc.chomp
@@ -317,7 +356,7 @@ RSpec.describe Gitlab::Email::ReplyParser, feature_category: :team_planning do
 
       # This test would raise an exception if encoding is not handled properly
       # Issue: https://gitlab.com/gitlab-org/gitlab/-/issues/364329
-      context 'charset is absent and reply trimming is disabled' do
+      context 'when charset is absent and reply trimming is disabled' do
         let(:charset) { '' }
 
         it "parses body under UTF-8 encoding" do
@@ -328,7 +367,7 @@ RSpec.describe Gitlab::Email::ReplyParser, feature_category: :team_planning do
         end
       end
 
-      context 'multipart email' do
+      context 'with multipart email' do
         let(:raw_content) do
           <<-BODY.strip_heredoc.chomp
             From: Jake the Dog <alan@adventuretime.ooo>
@@ -356,7 +395,7 @@ RSpec.describe Gitlab::Email::ReplyParser, feature_category: :team_planning do
       end
     end
 
-    context 'iso-8859-2 content' do
+    context 'with iso-8859-2 content' do
       let(:raw_content) do
         <<-BODY.strip_heredoc.chomp
           From: Jake the Dog <jake@adventuretime.ooo>
@@ -384,7 +423,7 @@ RSpec.describe Gitlab::Email::ReplyParser, feature_category: :team_planning do
 
       it "parses body under UTF-8 encoding" do
         expect(test_parse_body(raw_content, { trim_reply: false }))
-          .to eq(<<-BODY.strip_heredoc.chomp)
+          .to eq(<<~BODY.chomp)
             Body of encoding iso-8859-2 test: ťžščľžťťč\r\n\r\n
           BODY
       end

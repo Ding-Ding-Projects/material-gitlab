@@ -18,15 +18,6 @@ export default {
       required: true,
     },
   },
-  i18n: {
-    title: s__('AdminSelfHostedModels|Edit self-hosted model'),
-    description: s__(
-      'AdminSelfHostedModels|Edit the AI model that can be used for GitLab Duo self-hosted features.',
-    ),
-    errorMessage: s__(
-      'AdminSelfHostedModels|An error occurred while loading the self-hosted model. Please try again.',
-    ),
-  },
   mutationData: {
     name: SELF_HOSTED_MODEL_MUTATIONS.UPDATE,
     mutation: updateSelfHostedModelMutation,
@@ -49,7 +40,9 @@ export default {
       },
       error(error) {
         createAlert({
-          message: this.$options.i18n.errorMessage,
+          message: s__(
+            'AdminSelfHostedModels|An error occurred while loading the self-hosted model. Please try again.',
+          ),
           error,
           captureError: true,
         });
@@ -65,9 +58,13 @@ export default {
 </script>
 <template>
   <div>
-    <h1>{{ $options.i18n.title }}</h1>
+    <h1 class="gl-heading-1 gl-m-0">{{ s__('AdminSelfHostedModels|Edit self-hosted model') }}</h1>
     <p class="gl-pb-2 gl-pt-3">
-      {{ $options.i18n.description }}
+      {{
+        s__(
+          'AdminSelfHostedModels|Edit the AI model that can be used for GitLab Duo self-hosted features.',
+        )
+      }}
     </p>
     <self-hosted-model-form
       v-if="!isLoading"

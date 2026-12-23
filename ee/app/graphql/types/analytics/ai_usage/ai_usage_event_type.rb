@@ -7,6 +7,8 @@ module Types
       class AiUsageEventType < BaseObject
         graphql_name 'AiUsageEvent'
 
+        authorize_granular_token parent_authorizes: :read_enterprise_ai_analytics
+
         field :timestamp,
           Types::TimeType,
           null: false,
@@ -28,6 +30,11 @@ module Types
 
         def user
           Gitlab::Graphql::Loaders::BatchModelLoader.new(User, object['user_id']).find
+        end
+
+        def extras
+          value = object['extras']
+          value.is_a?(String) ? ::Gitlab::Json::SafeParser.parse(value) : value
         end
       end
       # rubocop:enable Graphql/AuthorizeTypes

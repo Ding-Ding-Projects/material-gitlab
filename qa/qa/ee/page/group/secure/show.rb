@@ -8,7 +8,7 @@ module QA
           class Show < QA::Page::Base
             include Page::Component::SecureReport
 
-            view 'ee/app/assets/javascripts/security_dashboard/components/shared/project_security_status_chart.vue' do
+            view 'ee/app/assets/javascripts/security_dashboard/components/legacy/legacy_project_security_status_chart.vue' do
               element 'project-name-text', required: true
             end
 

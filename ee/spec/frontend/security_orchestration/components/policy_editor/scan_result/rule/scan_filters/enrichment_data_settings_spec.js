@@ -91,16 +91,20 @@ describe('EnrichmentDataSettings', () => {
       createComponent();
     });
 
-    it('emits change event with ignore when radio changes to ignore', () => {
-      findRadioGroup().vm.$emit('change', ENRICHMENT_DATA_ACTIONS.IGNORE);
+    describe('when radio changes to ignore', () => {
+      it('emits change event with ignore', () => {
+        findRadioGroup().vm.$emit('change', ENRICHMENT_DATA_ACTIONS.IGNORE);
 
-      expect(wrapper.emitted('change')).toEqual([[ENRICHMENT_DATA_ACTIONS.IGNORE]]);
+        expect(wrapper.emitted('change')).toEqual([[ENRICHMENT_DATA_ACTIONS.IGNORE]]);
+      });
     });
 
-    it('emits change event with block when radio changes to block', () => {
-      findRadioGroup().vm.$emit('change', ENRICHMENT_DATA_ACTIONS.BLOCK);
+    describe('when radio changes to block', () => {
+      it('emits change event with block', () => {
+        findRadioGroup().vm.$emit('change', ENRICHMENT_DATA_ACTIONS.BLOCK);
 
-      expect(wrapper.emitted('change')).toEqual([[ENRICHMENT_DATA_ACTIONS.BLOCK]]);
+        expect(wrapper.emitted('change')).toEqual([[ENRICHMENT_DATA_ACTIONS.BLOCK]]);
+      });
     });
   });
 
@@ -115,6 +119,21 @@ describe('EnrichmentDataSettings', () => {
       expect(radioItems).toHaveLength(2);
       expect(radioItems.at(0).props('value')).toBe(ENRICHMENT_DATA_ACTIONS.BLOCK);
       expect(radioItems.at(1).props('value')).toBe(ENRICHMENT_DATA_ACTIONS.IGNORE);
+    });
+  });
+
+  describe('help link', () => {
+    beforeEach(() => {
+      createComponent();
+    });
+
+    it('links each option popover to the security policies documentation', () => {
+      const popovers = findPopovers();
+
+      expect(popovers).toHaveLength(ENRICHMENT_DATA_ACTION_OPTIONS.length);
+      popovers.wrappers.forEach((popover) => {
+        expect(popover.props('href')).toBe('/help/user/application_security/policies/_index.md');
+      });
     });
   });
 });

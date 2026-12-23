@@ -5,6 +5,7 @@ module Banzai
   # reference.
   module CrossProjectReference
     include Banzai::Filter::Concerns::ContextAccessors
+    include Banzai::Filter::Concerns::ReferenceResolving
 
     # Given a cross-project reference string, get the Project record
     #
@@ -23,7 +24,7 @@ module Banzai
         # optimization to reuse the parent_per_reference query information
         reference_cache.parent_per_reference[ref || reference_cache.current_parent_path]
       else
-        Project.find_by_full_path(ref)
+        reference_resolver.projects.find_by_full_path(ref)
       end
     end
   end

@@ -5,24 +5,12 @@ class RescheduleRemoveDuplicateDefaultTrackedContexts < Gitlab::Database::Migrat
   restrict_gitlab_migration gitlab_schema: :gitlab_main_org
 
   MIGRATION = "RemoveDuplicateDefaultTrackedContexts"
-  DELAY_INTERVAL = 2.minutes
-  BATCH_SIZE = 10_000
-  SUB_BATCH_SIZE = 20
 
   def up
-    delete_batched_background_migration(MIGRATION, :projects, :id, [])
-
-    queue_batched_background_migration(
-      MIGRATION,
-      :projects,
-      :id,
-      job_interval: DELAY_INTERVAL,
-      batch_size: BATCH_SIZE,
-      sub_batch_size: SUB_BATCH_SIZE
-    )
+    # no-op: superseded by MarkDuplicateDefaultTrackedContextsAsNonDefault
   end
 
   def down
-    delete_batched_background_migration(MIGRATION, :projects, :id, [])
+    # no-op
   end
 end

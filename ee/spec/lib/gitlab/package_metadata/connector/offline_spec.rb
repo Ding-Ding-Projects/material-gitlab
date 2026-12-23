@@ -22,11 +22,16 @@ RSpec.describe ::Gitlab::PackageMetadata::Connector::Offline, feature_category: 
 
     subject(:data) { connector.data_after(checkpoint).to_a }
 
+    before do
+      allow(Dir).to receive(:glob).and_call_original
+      allow(Dir).to receive(:glob).with("*/*.#{file_suffix}", base: file_prefix).and_return(paths)
+    end
+
     context "when no checkpoint is given" do
       let(:seq) { nil }
       let(:chunk) { nil }
 
-      it do
+      it 'returns every data file in sequence order' do
         is_expected.to match([
           have_attributes(sequence: 0, chunk: 0), have_attributes(sequence: 1, chunk: 0),
           have_attributes(sequence: 2, chunk: 0), have_attributes(sequence: 3, chunk: 0)
@@ -39,7 +44,7 @@ RSpec.describe ::Gitlab::PackageMetadata::Connector::Offline, feature_category: 
         let(:seq) { 2 }
         let(:chunk) { 1 }
 
-        it do
+        it 'returns every data file from the start' do
           is_expected.to match([
             have_attributes(sequence: 0, chunk: 0), have_attributes(sequence: 1, chunk: 0),
             have_attributes(sequence: 2, chunk: 0), have_attributes(sequence: 3, chunk: 0)
@@ -51,7 +56,7 @@ RSpec.describe ::Gitlab::PackageMetadata::Connector::Offline, feature_category: 
         let(:seq) { 4 }
         let(:chunk) { 0 }
 
-        it do
+        it 'returns every data file from the start' do
           is_expected.to match([
             have_attributes(sequence: 0, chunk: 0), have_attributes(sequence: 1, chunk: 0),
             have_attributes(sequence: 2, chunk: 0), have_attributes(sequence: 3, chunk: 0)
@@ -63,7 +68,7 @@ RSpec.describe ::Gitlab::PackageMetadata::Connector::Offline, feature_category: 
         let(:seq) { 1 }
         let(:chunk) { 0 }
 
-        it do
+        it 'returns only the data files after the checkpoint' do
           is_expected.to match([
             have_attributes(sequence: 2, chunk: 0), have_attributes(sequence: 3, chunk: 0)
           ])
@@ -101,29 +106,84 @@ RSpec.describe ::Gitlab::PackageMetadata::Connector::Offline, feature_category: 
 
   subject(:data_files) { connector.data_after(checkpoint).to_a }
 
-  before do
-    allow(Dir).to receive(:glob).and_call_original
-    allow(Dir).to receive(:glob).with("*/*.#{file_suffix}", base: file_prefix).and_return(paths)
-    allow(File).to receive(:open).and_call_original
-    paths.each do |path|
-      fullpath = File.absolute_path(path, file_prefix)
-      allow(File).to receive(:open).with(fullpath, 'r').and_return(StringIO.new)
-    end
+  with_them do
+    let(:version_format) { 'v2' }
+    let(:file_suffix) { 'ndjson' }
+
+    it_behaves_like 'it provides correct data'
   end
 
-  with_them do
-    context 'when version_format v1' do
-      let(:version_format) { 'v1' }
-      let(:file_suffix) { 'csv' }
+  # A real directory tree, not a stubbed Dir.glob: the prefix the connector
+  # resolves to on disk is the behaviour under test, so a stub would assert
+  # itself rather than the layout.
+  context 'when reading a vendored export directory' do
+    let(:tmpdir) { Dir.mktmpdir }
 
-      it_behaves_like 'it provides correct data'
+    # CVE enrichment is the one data type synced without a purl_type.
+    let(:sync_config) do
+      PackageMetadata::SyncConfiguration.new('cve_enrichment', :offline, tmpdir, 'v2', nil)
     end
 
-    context 'when version_format v2' do
-      let(:version_format) { 'v2' }
-      let(:file_suffix) { 'ndjson' }
+    subject(:data) { connector.data_after(nil).to_a }
 
-      it_behaves_like 'it provides correct data'
+    after do
+      FileUtils.remove_entry(tmpdir)
+    end
+
+    def write_chunk(*segments)
+      path = File.join(tmpdir, *segments)
+      FileUtils.mkdir_p(File.dirname(path))
+      File.write(path, "{}\n")
+    end
+
+    context 'when the CVE enrichment export is mirrored verbatim' do
+      before do
+        write_chunk('v2', 'cve_enrichment', '0', '000000000.ndjson')
+        write_chunk('v2', 'cve_enrichment', '0', '000000001.ndjson')
+      end
+
+      it 'reads the chunks nested under the data type' do
+        is_expected.to match([
+          have_attributes(sequence: 0, chunk: 0), have_attributes(sequence: 0, chunk: 1)
+        ])
+      end
+
+      it 'lists a file removed after the listing without opening it' do
+        files = connector.data_after(nil)
+        File.delete(File.join(tmpdir, 'v2', 'cve_enrichment', '0', '000000001.ndjson'))
+
+        expect(files.to_a).to match([
+          have_attributes(sequence: 0, chunk: 0), have_attributes(sequence: 0, chunk: 1)
+        ])
+      end
+    end
+
+    context 'when the CVE enrichment export was flattened by hand' do
+      before do
+        write_chunk('v2', '0', '000000000.ndjson')
+        write_chunk('v2', '0', '000000001.ndjson')
+      end
+
+      it 'keeps reading the chunks at the shallower prefix' do
+        is_expected.to match([
+          have_attributes(sequence: 0, chunk: 0), have_attributes(sequence: 0, chunk: 1)
+        ])
+      end
+    end
+
+    context 'when the config has a purl type' do
+      let(:sync_config) do
+        PackageMetadata::SyncConfiguration.new('licenses', :offline, tmpdir, 'v2', :npm)
+      end
+
+      before do
+        write_chunk('v2', 'npm', '1787609092', '000000000.ndjson')
+        write_chunk('v2', 'npm', 'licenses', '99', '000000000.ndjson')
+      end
+
+      it 'reads the registry directory and ignores a data type directory inside it' do
+        is_expected.to match_array([have_attributes(sequence: 1787609092, chunk: 0)])
+      end
     end
   end
 end

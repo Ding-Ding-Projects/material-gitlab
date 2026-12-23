@@ -86,7 +86,7 @@ RSpec.describe Groups::PushRulesController, feature_category: :source_code_manag
         group.add_developer(user)
       end
 
-      context 'push rules unlicensed' do
+      context 'when push rules are unlicensed' do
         before do
           stub_licensed_features(push_rules: false)
         end
@@ -98,7 +98,7 @@ RSpec.describe Groups::PushRulesController, feature_category: :source_code_manag
         end
       end
 
-      context 'push rules licensed' do
+      context 'when push rules are licensed' do
         before do
           stub_licensed_features(push_rules: true)
         end
@@ -201,13 +201,38 @@ RSpec.describe Groups::PushRulesController, feature_category: :source_code_manag
       sign_in(user)
     end
 
-    context 'push rules licensed' do
+    context 'when push rules are licensed' do
       before do
         stub_licensed_features(push_rules: true)
       end
 
-      PushRule::SETTINGS_WITH_GLOBAL_DEFAULT.each do |rule_attr|
-        context "Updating #{rule_attr} rule" do
+      context 'as a maintainer without the permission for the action' do
+        before_all do
+          group.add_maintainer(user)
+        end
+
+        it 'returns 404 without create_push_rule when the group has no push rule' do
+          stub_ability(user, group, create_push_rule: false)
+
+          push_rule_update
+
+          expect(response).to have_gitlab_http_status(:not_found)
+          expect(group.reload.group_push_rule).to be_nil
+        end
+
+        it 'returns 404 without update_push_rule when the group has a push rule' do
+          create(:group_push_rule, group: group, prevent_secrets: false)
+          stub_ability(user, group, update_push_rule: false)
+
+          push_rule_update
+
+          expect(response).to have_gitlab_http_status(:not_found)
+          expect(group.reload.group_push_rule.prevent_secrets).to be(false)
+        end
+      end
+
+      %i[reject_unsigned_commits commit_committer_check reject_non_dco_commits].each do |rule_attr|
+        context "when updating #{rule_attr} rule" do
           let(:push_rule) { group.reload.group_push_rule }
 
           before do
@@ -227,7 +252,7 @@ RSpec.describe Groups::PushRulesController, feature_category: :source_code_manag
           end
 
           context 'as a maintainer user' do
-            before do
+            before_all do
               group.add_maintainer(user)
             end
 
@@ -263,7 +288,7 @@ RSpec.describe Groups::PushRulesController, feature_category: :source_code_manag
           end
 
           context 'as a developer user' do
-            before do
+            before_all do
               group.add_developer(user)
             end
 

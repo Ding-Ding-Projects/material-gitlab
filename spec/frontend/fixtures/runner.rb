@@ -18,11 +18,11 @@ RSpec.describe 'Runner (JavaScript fixtures)', feature_category: :fleet_visibili
   end
 
   let_it_be(:runner_mach_1, freeze: false) do
-    create(:ci_runner_machine, runner: runner, version: '1.0.0', contacted_at: Time.current)
+    create(:ci_runner_manager, runner: runner, version: '1.0.0', contacted_at: Time.current)
   end
 
   let_it_be(:runner_mach_2, freeze: false) do
-    create(:ci_runner_machine, runner: runner, version: '1.0.0', contacted_at: Time.current)
+    create(:ci_runner_manager, runner: runner, version: '1.0.0', contacted_at: Time.current)
   end
 
   let_it_be(:group_runner, freeze: false) { create(:ci_runner, :group, groups: [group]) }
@@ -212,7 +212,7 @@ RSpec.describe 'Runner (JavaScript fixtures)', feature_category: :fleet_visibili
   describe 'as group owner', GraphQL::Query do
     let_it_be(:group_owner, freeze: false) { create(:user) }
 
-    before do
+    before_all do
       group.add_owner(group_owner)
     end
 

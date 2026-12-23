@@ -12,16 +12,6 @@ const SCANNER_PROFILE_INFO = helpPagePath('user/application_security/dast/profil
 
 export default {
   name: 'DastSiteProfileSelector',
-  i18n: {
-    emptyStateHeader: s__('DastProfiles|Site profile'),
-    emptyStateContentHeader: s__('DastProfiles|No site profile selected'),
-    emptyStateContent: s__('DastProfiles|Select a site profile to run a DAST scan'),
-    selectProfileButton: s__('DastProfiles|Select site profile'),
-    changeProfileButton: s__('DastProfiles|Change site profile'),
-    siteProfileDescription: s__(
-      'DastProfiles|A site profile defines the attributes and configuration details of your deployed application, website, or API. %{linkStart}Learn more%{linkEnd}.',
-    ),
-  },
   SCANNER_PROFILE_INFO,
   components: {
     EmptyState,
@@ -49,8 +39,8 @@ export default {
     },
     actionButtonText() {
       return this.hasSiteProfileSelector
-        ? this.$options.i18n.changeProfileButton
-        : this.$options.i18n.selectProfileButton;
+        ? s__('DastProfiles|Change site profile')
+        : s__('DastProfiles|Select site profile');
     },
     isProfileInUse() {
       return this.selectedProfile?.id === this.profileIdInUse;
@@ -69,10 +59,16 @@ export default {
   <div>
     <div class="gl-mb-4">
       <h4 class="gl-mb-2 gl-mt-0 gl-text-lg">
-        {{ $options.i18n.emptyStateHeader }}
+        {{ s__('DastProfiles|Site profile') }}
       </h4>
       <p>
-        <gl-sprintf :message="$options.i18n.siteProfileDescription">
+        <gl-sprintf
+          :message="
+            s__(
+              'DastProfiles|A site profile defines the attributes and configuration details of your deployed application, website, or API. %{linkStart}Learn more%{linkEnd}.',
+            )
+          "
+        >
           <template #link="{ content }">
             <gl-link :href="$options.SCANNER_PROFILE_INFO">{{ content }}</gl-link>
           </template>
@@ -82,10 +78,10 @@ export default {
 
     <empty-state v-if="!hasSiteProfileSelector" class="gl-mb-4">
       <template #header>
-        {{ $options.i18n.emptyStateContentHeader }}
+        {{ s__('DastProfiles|No site profile selected') }}
       </template>
       <template #content>
-        {{ $options.i18n.emptyStateContent }}
+        {{ s__('DastProfiles|Select a site profile to run a DAST scan') }}
       </template>
     </empty-state>
 

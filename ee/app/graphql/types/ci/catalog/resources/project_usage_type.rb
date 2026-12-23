@@ -7,7 +7,10 @@ module Types
         # rubocop: disable Graphql/AuthorizeTypes -- Authorization is handled in the resolver
         class ProjectUsageType < BaseObject
           graphql_name 'CiCatalogResourceProjectUsage'
+          feature_category :pipeline_composition
           description 'A project that uses components from a catalog resource'
+
+          authorize_granular_token parent_authorizes: :read_project_component_usages
 
           field :project, ::Types::ProjectType, null: true,
             experiment: { milestone: '18.11' },

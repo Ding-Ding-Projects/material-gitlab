@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe PrometheusAdapter, feature_category: :observability do
+RSpec.describe PrometheusAdapter, feature_category: :incident_management do
   # Temporary dummy class to test PrometheusAdapter independently.
   # The original PrometheusIntegration class has been removed, but we keep
   # this spec to ensure the concern itself is still covered. The adapter
@@ -17,7 +17,7 @@ RSpec.describe PrometheusAdapter, feature_category: :observability do
     subject { integration.build_query_args(*args) }
 
     context 'when active record models are included' do
-      let(:args) { [double(:environment, id: 12)] }
+      let(:args) { [instance_double(Environment, id: 12)] }
 
       it 'serializes by id' do
         is_expected.to eq [12]

@@ -6,7 +6,7 @@ import {
   SUFFIX_NEVER,
 } from 'ee/security_orchestration/components/policy_editor/pipeline_execution/constants';
 
-describe('SuffixEditor', () => {
+describe('SuffixSelector', () => {
   let wrapper;
 
   const createComponent = (propsData = {}) => {

@@ -93,7 +93,7 @@ RSpec.describe 'Merge request > User sees security policy with scan finding rule
       it 'merge blocked text is present' do
         visit(merge_request_path)
         wait_for_requests
-        expect(page).to have_content 'Merge blocked'
+        expect(page).to have_text 'Merge blocked'
       end
     end
 
@@ -101,7 +101,7 @@ RSpec.describe 'Merge request > User sees security policy with scan finding rule
       it 'merge blocked text is not present', :aggregate_failures do
         visit(merge_request_path)
         wait_for_requests
-        expect(page).to have_no_content 'Merge blocked'
+        expect(page).to have_no_text 'Merge blocked'
         expect(page).to have_button('Merge', exact: true)
       end
     end

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ErrorTracking::Error, type: :model, feature_category: :observability do
+RSpec.describe ErrorTracking::Error, feature_category: :incident_management do
   let_it_be_with_reload(:error) { create(:error_tracking_error) }
 
   describe 'relationships' do
@@ -33,17 +33,23 @@ RSpec.describe ErrorTracking::Error, type: :model, feature_category: :observabil
       )
 
       expect(reported_error.id).to eq(error.id)
-      expect(reported_error.last_seen_at).to eq(timestamp)
+      expect(reported_error.last_seen_at).to be_like_time(timestamp)
       expect(reported_error.description).to eq('Lorem ipsum')
     end
   end
 
   describe '.sort_by_attribute' do
-    let!(:error2) { create(:error_tracking_error, first_seen_at: Time.zone.now - 2.weeks, last_seen_at: Time.zone.now - 1.week) }
-    let!(:error3) { create(:error_tracking_error, first_seen_at: Time.zone.now - 3.weeks, last_seen_at: Time.zone.now.yesterday) }
-    let!(:errors) { [error, error2, error3] }
+    let_it_be_with_reload(:error2) do
+      create(:error_tracking_error, project: error.project, first_seen_at: Time.zone.now - 2.weeks, last_seen_at: Time.zone.now - 1.week)
+    end
 
-    subject { described_class.where(id: errors).sort_by_attribute(sort) }
+    let_it_be_with_reload(:error3) do
+      create(:error_tracking_error, project: error.project, first_seen_at: Time.zone.now - 3.weeks, last_seen_at: Time.zone.now.yesterday)
+    end
+
+    let(:errors) { [error, error2, error3] }
+
+    subject(:sorted_errors) { described_class.where(id: errors).sort_by_attribute(sort) }
 
     context 'id desc by default' do
       let(:sort) { nil }
@@ -85,13 +91,13 @@ RSpec.describe ErrorTracking::Error, type: :model, feature_category: :observabil
   end
 
   describe '#to_sentry_detailed_error' do
-    let_it_be_with_reload(:event) { create(:error_tracking_error_event, error: error) }
+    let_it_be(:event) { create(:error_tracking_error_event, error: error) }
 
-    subject { error.to_sentry_detailed_error }
+    subject(:detailed_error) { error.to_sentry_detailed_error }
 
     it { is_expected.to be_kind_of(Gitlab::ErrorTracking::DetailedError) }
-    it { expect(subject.integrated).to be_truthy }
-    it { expect(subject.first_release_version).to eq('db853d7') }
-    it { expect(subject.last_release_version).to eq('db853d7') }
+    it { expect(detailed_error.integrated).to be_truthy }
+    it { expect(detailed_error.first_release_version).to eq('db853d7') }
+    it { expect(detailed_error.last_release_version).to eq('db853d7') }
   end
 end

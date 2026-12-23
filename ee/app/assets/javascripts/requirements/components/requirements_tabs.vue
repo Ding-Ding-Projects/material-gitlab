@@ -13,8 +13,6 @@ import { filterState } from '../constants';
 export default {
   name: 'RequirementsTabs',
   i18n: {
-    exportAsCsvLabel: __('Export as CSV'),
-    importRequirementsLabel: __('Import requirements'),
     actionsLabel: __('Actions'),
   },
   directives: {
@@ -65,13 +63,13 @@ export default {
     actionsDropdownItems() {
       return [
         {
-          text: this.$options.i18n.exportAsCsvLabel,
+          text: __('Export as CSV'),
           action: () => {
             this.$emit('click-export-requirements');
           },
         },
         {
-          text: this.$options.i18n.importRequirementsLabel,
+          text: __('Import requirements'),
           action: () => {
             this.$emit('click-import-requirements');
           },

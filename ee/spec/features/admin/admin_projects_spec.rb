@@ -22,8 +22,8 @@ RSpec.describe 'Admin Projects', feature_category: :permissions do
       it 'does not render admin-only action buttons' do
         visit admin_projects_path
 
-        expect(page).not_to have_content("New Project")
-        expect(page).to have_content(authorized_project.name)
+        expect(page).to have_no_text("New Project")
+        expect(page).to have_text(authorized_project.name)
 
         within_testid("projects-list-item-#{authorized_project.id}") do
           expect(has_testid?('projects-list-item-actions')).to be false
@@ -33,7 +33,7 @@ RSpec.describe 'Admin Projects', feature_category: :permissions do
       it 'displays projects the user is not a member of' do
         visit admin_projects_path
 
-        expect(page).to have_content(unauthorized_project.name)
+        expect(page).to have_text(unauthorized_project.name)
       end
     end
 
@@ -51,8 +51,8 @@ RSpec.describe 'Admin Projects', feature_category: :permissions do
       it 'shows the project without admin-only buttons' do
         visit admin_project_path(project)
 
-        expect(page).to have_content project.name
-        expect(page).not_to have_content("Edit")
+        expect(page).to have_text project.name
+        expect(page).to have_no_text("Edit")
       end
     end
   end
@@ -71,19 +71,19 @@ RSpec.describe 'Admin Projects', feature_category: :permissions do
       it 'renders admin-only buttons' do
         visit admin_projects_path
 
-        expect(page).to have_content("New Project")
+        expect(page).to have_text("New Project")
       end
 
       it 'renders admin-only action buttons' do
         visit admin_projects_path
 
-        expect(page).to have_content(project.name)
+        expect(page).to have_text(project.name)
 
         find_by_testid('projects-list-item-actions').click
 
         within_testid('projects-list-item-actions') do
-          expect(page).to have_content('Edit')
-          expect(page).to have_content('Delete')
+          expect(page).to have_text('Edit')
+          expect(page).to have_text('Delete')
         end
       end
     end

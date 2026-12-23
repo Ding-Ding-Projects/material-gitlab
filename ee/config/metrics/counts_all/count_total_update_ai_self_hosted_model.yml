@@ -1,7 +1,7 @@
 ---
 key_path: counts.count_total_update_ai_self_hosted_model
 description: Count of self hosted AI models updated
-product_group: custom_models
+product_group: ai_model_services
 product_categories:
 - self-hosted_models
 performance_indicator_type: []

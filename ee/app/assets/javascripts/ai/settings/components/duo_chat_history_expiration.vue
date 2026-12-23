@@ -15,10 +15,6 @@ const EXPIRATION_COLUMNS = [
 
 export default {
   name: 'DuoChatHistoryExpirationForm',
-  i18n: {
-    sectionTitle: s__('AiPowered|GitLab Duo Chat conversations'),
-    subtitleText: s__('AiPowered|Chat conversations expire:'),
-  },
   components: {
     GlFormRadioGroup,
     GlFormInput,
@@ -51,8 +47,8 @@ export default {
 <template>
   <div>
     <gl-form-group
-      :label-description="$options.i18n.subtitleText"
-      :label="$options.i18n.sectionTitle"
+      :label-description="s__('AiPowered|Chat conversations expire:')"
+      :label="s__('AiPowered|GitLab Duo Chat conversations')"
       label-for="history-expiration-days"
       class="gl-my-4"
     >

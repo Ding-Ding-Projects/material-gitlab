@@ -6,6 +6,7 @@ module GitlabSubscriptions
     FREE_SEAT = :free
     PLAN_SEAT = :plan
     SYSTEM_SEAT = :system
+    SECURITY_MANAGER_SEAT = :security_manager
 
     FREE_TIER = :free
     PREMIUM_TIER = :premium
@@ -17,6 +18,7 @@ module GitlabSubscriptions
         ::Gitlab::Access::GUEST => BASE_SEAT,
         ::Gitlab::Access::PLANNER => BASE_SEAT,
         ::Gitlab::Access::REPORTER => BASE_SEAT,
+        ::Gitlab::Access::SECURITY_MANAGER => BASE_SEAT,
         ::Gitlab::Access::DEVELOPER => BASE_SEAT,
         ::Gitlab::Access::MAINTAINER => BASE_SEAT,
         ::Gitlab::Access::OWNER => BASE_SEAT
@@ -26,6 +28,7 @@ module GitlabSubscriptions
         ::Gitlab::Access::GUEST => FREE_SEAT,
         ::Gitlab::Access::PLANNER => PLAN_SEAT,
         ::Gitlab::Access::REPORTER => BASE_SEAT,
+        ::Gitlab::Access::SECURITY_MANAGER => SECURITY_MANAGER_SEAT,
         ::Gitlab::Access::DEVELOPER => BASE_SEAT,
         ::Gitlab::Access::MAINTAINER => BASE_SEAT,
         ::Gitlab::Access::OWNER => BASE_SEAT

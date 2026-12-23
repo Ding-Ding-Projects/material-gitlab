@@ -52,9 +52,9 @@ RSpec.describe GitlabSubscriptions::API::Internal::Users, :aggregate_failures, :
     let_it_be(:user) { create(:user) }
     let_it_be(:admin) { create(:admin) }
     let(:network) { 'American Express' }
-    let(:holder_name) {  'John Smith' }
-    let(:last_digits) {  '1111' }
-    let(:expiration_year) { Date.today.year + 10 }
+    let(:holder_name) { 'John Smith' }
+    let(:last_digits) { '1111' }
+    let(:expiration_year) { Date.current.year + 10 }
     let(:expiration_month) { 1 }
     let(:expiration_date) { Date.new(expiration_year, expiration_month, -1) }
     let(:credit_card_validated_at) { Time.utc(2020, 1, 1) }
@@ -182,6 +182,105 @@ RSpec.describe GitlabSubscriptions::API::Internal::Users, :aggregate_failures, :
       context 'when the user does not exist' do
         it 'returns a not found response' do
           get user_permissions_path(namespace.id, non_existing_record_id), headers: internal_api_headers
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
+      end
+    end
+  end
+
+  describe 'GET /internal/gitlab_subscriptions/organizations/:organization_id/user_permissions/:user_id' do
+    let_it_be(:organization) { create(:organization) }
+    let_it_be(:user) { create(:user) }
+
+    def organization_user_permissions_path(organization_id, user_id)
+      internal_api("organizations/#{organization_id}/user_permissions/#{user_id}")
+    end
+
+    context 'when unauthenticated' do
+      it 'returns an authentication error' do
+        get organization_user_permissions_path(organization.id, user.id)
+
+        expect(response).to have_gitlab_http_status(:unauthorized)
+      end
+    end
+
+    context 'when authenticated as the subscription portal' do
+      before do
+        stub_internal_api_authentication
+        allow(::GitlabSubscriptions::OrganizationBilling).to receive(:nominated?).and_return(true)
+      end
+
+      context 'when the user is an organization owner' do
+        it 'returns true for edit_billing' do
+          create(:organization_user, :owner, organization: organization, user: user)
+
+          get organization_user_permissions_path(organization.id, user.id), headers: internal_api_headers
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['edit_billing']).to be true
+        end
+      end
+
+      context 'when the user is a default organization user' do
+        it 'returns false for edit_billing' do
+          create(:organization_user, organization: organization, user: user, access_level: :default)
+
+          get organization_user_permissions_path(organization.id, user.id), headers: internal_api_headers
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['edit_billing']).to be false
+        end
+      end
+
+      context 'when the user is a group owner but not an organization owner' do
+        it 'returns false for edit_billing' do
+          group = create(:group, organization: organization)
+          group.add_owner(user)
+
+          get organization_user_permissions_path(organization.id, user.id), headers: internal_api_headers
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['edit_billing']).to be false
+        end
+      end
+
+      context 'when the user is a blocked organization owner' do
+        it 'returns false for edit_billing' do
+          blocked_user = create(:user, :blocked)
+          create(:organization_user, :owner, organization: organization, user: blocked_user)
+
+          get organization_user_permissions_path(organization.id, blocked_user.id), headers: internal_api_headers
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['edit_billing']).to be false
+        end
+      end
+
+      context 'when organization billing is not nominated' do
+        it 'returns false for edit_billing for an organization owner' do
+          allow(::GitlabSubscriptions::OrganizationBilling).to receive(:nominated?).and_return(false)
+          create(:organization_user, :owner, organization: organization, user: user)
+
+          get organization_user_permissions_path(organization.id, user.id), headers: internal_api_headers
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['edit_billing']).to be false
+        end
+      end
+
+      context 'when the organization does not exist' do
+        it 'returns a not found response' do
+          get organization_user_permissions_path(non_existing_record_id, user.id), headers: internal_api_headers
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
+      end
+
+      context 'when the user does not exist' do
+        it 'returns a not found response' do
+          get organization_user_permissions_path(organization.id, non_existing_record_id),
+            headers: internal_api_headers
 
           expect(response).to have_gitlab_http_status(:not_found)
         end

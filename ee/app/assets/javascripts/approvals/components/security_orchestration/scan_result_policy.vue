@@ -4,10 +4,6 @@ import { __ } from '~/locale';
 
 export default {
   name: 'ScanResultPolicy',
-  i18n: {
-    details: __('View details'),
-    allProtectedBranches: __('All protected branches'),
-  },
   components: {
     GlButton,
     GlIcon,
@@ -25,9 +21,7 @@ export default {
     },
     branches() {
       const allRulesBranches = this.policy.rules?.flatMap(({ branches = [] }) => branches);
-      return allRulesBranches.length
-        ? allRulesBranches.join(', ')
-        : this.$options.i18n.allProtectedBranches;
+      return allRulesBranches.length ? allRulesBranches.join(', ') : __('All protected branches');
     },
     approvalsRequired() {
       return this.policyAction.approvals_required;
@@ -57,7 +51,7 @@ export default {
     </td>
     <td>
       <gl-button category="tertiary" size="small" variant="confirm" @click="updateSelected()">
-        {{ $options.i18n.details }}
+        {{ __('View details') }}
         <gl-icon :name="iconName" />
       </gl-button>
     </td>

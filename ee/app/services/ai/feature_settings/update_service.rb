@@ -12,7 +12,11 @@ module Ai
       end
 
       def execute
-        if feature_setting.update(@params)
+        feature_setting.assign_attributes(@params)
+
+        return ServiceResponse.success(payload: feature_setting) if unchanged?
+
+        if feature_setting.save
           audit_event
           track_update_events
 
@@ -25,6 +29,10 @@ module Ai
       private
 
       attr_accessor :feature_setting, :user
+
+      def unchanged?
+        feature_setting.persisted? && !feature_setting.changed?
+      end
 
       def audit_event
         audit_context = {

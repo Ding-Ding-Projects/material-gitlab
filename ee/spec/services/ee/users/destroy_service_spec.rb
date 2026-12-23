@@ -34,12 +34,40 @@ RSpec.describe Users::DestroyService, feature_category: :user_management do
     subject(:operation) { service.execute(user) }
 
     context 'when admin mode is disabled' do
+      let(:user) { build_stubbed(:user) }
+
       it 'raises access denied' do
         expect { operation }.to raise_error(::Gitlab::Access::AccessDeniedError)
       end
     end
 
     context 'when admin mode is enabled', :enable_admin_mode do
+      context 'with rows in every handles_removal_of table' do
+        before do
+          create(:project_authorization_reverification, user: user)
+          create(:oauth_consent_grant, user: user)
+          create(:import_user_credential, user: user)
+          create(:bulk_import_export, user: user)
+          create(:abuse_user_metadata, user: user)
+          create(:workforce_person, user: user)
+          create(:namespace_ai_user_memory, user: user)
+          create(:organization_ai_user_memory, user: user)
+          create(:ai_group_oauth_app_disabled_user, user: user)
+          create(:namespace_ai_settings).update_column(:external_agent_service_account_id, user.id)
+        end
+
+        it_behaves_like 'a service that removes its handles_removal_of rows' do
+          let(:removal_service) { service }
+          let(:removal_parent) { user }
+          let(:removal_execute_args) { [user] }
+
+          # @note The ghost user migration deletes the user after the service schedules it.
+          def finish_removal
+            Users::MigrateRecordsToGhostUserService.new(user, current_user, Gitlab::Utils::ExecutionTracker.new).execute
+          end
+        end
+      end
+
       context 'for audit event' do
         it_behaves_like 'auditable', audit_name: 'user_destroyed' do
           let(:author) { current_user }
@@ -170,7 +198,7 @@ RSpec.describe Users::DestroyService, feature_category: :user_management do
       end
 
       context 'when project is a mirror' do
-        let(:project) { create(:project, :mirror, mirror_user_id: user.id) }
+        let(:project) { create(:project, :mirror, mirror_user: user, namespace: current_user.namespace) }
 
         it 'disables mirror and does not assign a new mirror_user' do
           expect(::Gitlab::ErrorTracking).to receive(:track_exception)

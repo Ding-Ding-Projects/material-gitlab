@@ -32,7 +32,7 @@ describe('PersonalAccessTokenScopeSelector', () => {
 
   it('renders radio buttons for group access options', () => {
     expect(findFormGroup().exists()).toBe(true);
-    expect(findFormGroup().attributes('label-for')).toBe('group-access');
+    expect(findFormGroup().props('labelFor')).toBe('group-access');
 
     expect(findRadioGroup().exists()).toBe(true);
     expect(findRadioGroup().attributes('id')).toBe('group-access');
@@ -43,13 +43,11 @@ describe('PersonalAccessTokenScopeSelector', () => {
     expect(findRadioButtons().at(0).text()).toContain('Only my personal projects');
 
     expect(findRadioButtons().at(1).attributes('value')).toBe('ALL_MEMBERSHIPS');
-    expect(findRadioButtons().at(1).text()).toContain(
-      "All groups and projects that I'm a member of",
-    );
+    expect(findRadioButtons().at(1).text()).toContain('All groups and projects I have access to');
 
     expect(findRadioButtons().at(2).attributes('value')).toBe('SELECTED_MEMBERSHIPS');
     expect(findRadioButtons().at(2).text()).toContain(
-      "Only specific groups or projects that I'm a member of",
+      'Only specific groups or projects I have access to',
     );
   });
 
@@ -63,18 +61,26 @@ describe('PersonalAccessTokenScopeSelector', () => {
     expect(findRadioGroup().attributes('checked')).toBe('ALL_MEMBERSHIPS');
   });
 
-  it('emits the selected value when the user changes the access option', () => {
-    findRadioGroup().vm.$emit('input', 'PERSONAL_PROJECTS');
+  describe('when the user changes the access option', () => {
+    beforeEach(() => {
+      findRadioGroup().vm.$emit('input', 'PERSONAL_PROJECTS');
+    });
 
-    expect(wrapper.emitted('input')).toEqual([['PERSONAL_PROJECTS']]);
+    it('emits the selected value', () => {
+      expect(wrapper.emitted('input')).toEqual([['PERSONAL_PROJECTS']]);
+    });
   });
 
   describe('error handling', () => {
-    it('shows error message when error prop is provided', () => {
-      createComponent({ error: 'Set group and project access.' });
+    describe('when error prop is provided', () => {
+      beforeEach(() => {
+        createComponent({ error: 'Set group and project access.' });
+      });
 
-      expect(findErrorMessage().exists()).toBe(true);
-      expect(findErrorMessage().text()).toBe('Set group and project access.');
+      it('shows error message', () => {
+        expect(findErrorMessage().exists()).toBe(true);
+        expect(findErrorMessage().text()).toBe('Set group and project access.');
+      });
     });
   });
 });

@@ -45,7 +45,21 @@ RSpec.describe 'admin/registrations/profiles/new', feature_category: :onboarding
 
     expect(rendered).to have_field('user[email]')
     expect(rendered).to have_css('label', text: 'Email')
-    expect(rendered).not_to have_css('label', text: 'Business email')
+    expect(rendered).to have_no_css('label', text: 'Business email')
+  end
+
+  it 'does not prefill the email field with the account address', :aggregate_failures do
+    render
+
+    expect(rendered).to have_field('user[email]')
+    expect(rendered).to have_no_css("input[name='user[email]'][value]")
+  end
+
+  it 'lets the browser autofill the email and explains which address to use', :aggregate_failures do
+    render
+
+    expect(rendered).to have_css("input[name='user[email]'][autocomplete='email']")
+    expect(rendered).to have_content(_('Please use an email address or domain you control.'))
   end
 
   it 'renders the organization name field with label "Organization name" (not "Company name")' do
@@ -53,7 +67,7 @@ RSpec.describe 'admin/registrations/profiles/new', feature_category: :onboarding
 
     expect(rendered).to have_field('user[user_detail_attributes][company]')
     expect(rendered).to have_css('label', text: 'Organization name')
-    expect(rendered).not_to have_css('label', text: 'Company name')
+    expect(rendered).to have_no_css('label', text: 'Company name')
   end
 
   it 'marks all profile fields as required' do
@@ -86,6 +100,6 @@ RSpec.describe 'admin/registrations/profiles/new', feature_category: :onboarding
   it 'does not mount any Vue components' do
     render
 
-    expect(rendered).not_to have_css('[data-component]')
+    expect(rendered).to have_no_css('[data-component]')
   end
 end

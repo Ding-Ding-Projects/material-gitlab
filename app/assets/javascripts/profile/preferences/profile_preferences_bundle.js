@@ -1,9 +1,9 @@
-import Vue from 'vue';
-import { GlToast } from '@gitlab/ui';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import { initListboxInputs } from '~/vue_shared/components/listbox_input/init_listbox_inputs';
 import ProfilePreferences from './components/profile_preferences.vue';
+import ProfilePreferencesIntegrations from './components/integrations.vue';
 import ColorModeSelector from './components/color_mode_selector.vue';
+import { initPreferencesTabs } from './preferences_tabs';
 
 function initColorModeSelector() {
   const el = document.querySelector('#js-color-mode-selector');
@@ -54,53 +54,51 @@ function initTextEditorPreference() {
   handleCheckboxChange();
 }
 
-function initOrbitSubsettings() {
-  const mainCheckbox = document.querySelector('input[type="checkbox"][name="user[orbit_enabled]"]');
-  const subsettingsContainer = document.querySelector('[data-testid="orbit-subsettings"]');
+function initIntegrations() {
+  const el = document.querySelector('#js-profile-preferences-integrations');
 
-  if (!mainCheckbox || !subsettingsContainer) return;
+  if (!el) return null;
 
-  const subCheckboxes = [
-    ...subsettingsContainer.querySelectorAll('input[type="checkbox"][name^="user[orbit_"]'),
-  ];
+  const { integrationViews, userFields, extensionsMarketplaceUrl } = el.dataset;
 
-  const handleMainChange = () => {
-    if (mainCheckbox.checked) {
-      subsettingsContainer.classList.remove('gl-hidden');
-      for (const checkbox of subCheckboxes) {
-        checkbox.checked = true;
-      }
-    } else {
-      subsettingsContainer.classList.add('gl-hidden');
-    }
-  };
-
-  mainCheckbox.addEventListener('change', handleMainChange);
+  return initVueApp({
+    el,
+    name: 'ProfilePreferencesIntegrationsRoot',
+    component: ProfilePreferencesIntegrations,
+    provide: {
+      integrationViews: JSON.parse(integrationViews),
+      userFields: JSON.parse(userFields),
+      extensionsMarketplaceUrl,
+    },
+  });
 }
 
 export default () => {
   initListboxInputs();
   initTextEditorPreference();
-  initOrbitSubsettings();
   initColorModeSelector();
+  initIntegrations();
 
   const el = document.querySelector('#js-profile-preferences-app');
   const formEl = document.querySelector('#profile-preferences-form');
-  const shouldParse = ['integrationViews', 'colorModes', 'themes', 'userFields'];
+  const { colorModes, themes, bodyClasses } = el.dataset;
 
-  const provide = Object.keys(el.dataset).reduce(
-    (memo, key) => {
-      let value = el.dataset[key];
-      if (shouldParse.includes(key)) {
-        value = JSON.parse(value);
-      }
-
-      return { ...memo, [key]: value };
+  const app = initVueApp({
+    el,
+    name: 'ProfilePreferencesApp',
+    component: ProfilePreferences,
+    provide: {
+      formEl,
+      colorModes: JSON.parse(colorModes),
+      themes: JSON.parse(themes),
+      bodyClasses,
     },
-    { formEl },
-  );
+  });
 
-  Vue.use(GlToast);
+  // After every Vue app has mounted, so deep links to their fields (for example
+  // `#user_gitpod_enabled`) can find their element and open the right tab.
+  const tabsEl = document.querySelector('.js-preferences-tabs');
+  if (tabsEl) initPreferencesTabs({ tabsEl, formEl });
 
-  return initVueApp({ el, name: 'ProfilePreferencesApp', provide, component: ProfilePreferences });
+  return app;
 };

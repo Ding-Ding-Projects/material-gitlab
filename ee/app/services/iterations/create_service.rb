@@ -2,7 +2,6 @@
 
 module Iterations
   class CreateService
-    include Gitlab::Allowable
     include Gitlab::Utils::StrongMemoize
 
     # Parent can either a group or a project
@@ -16,7 +15,7 @@ module Iterations
 
     def execute
       return ::ServiceResponse.error(message: _('Operation not allowed'), http_status: 403) unless
-          parent.feature_available?(:iterations) && can?(current_user, :create_iteration, parent)
+          parent.feature_available?(:iterations) && Ability.allowed?(current_user, :create_iteration, parent)
 
       if cadence_uses_automatic_scheduling?
         return ::ServiceResponse.error(

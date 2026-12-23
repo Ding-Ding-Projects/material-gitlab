@@ -28,7 +28,7 @@ RSpec.describe ::Gitlab::Middleware::PathTraversalCheck, feature_category: :shar
       Rack::MockRequest.env_for(path_with_query_params, method: method)
     end
 
-    subject { described_class.new(fake_app).call(env) }
+    subject(:call) { described_class.new(fake_app).call(env) }
 
     shared_examples 'no issue' do
       it 'does not log or reject the request' do
@@ -45,7 +45,7 @@ RSpec.describe ::Gitlab::Middleware::PathTraversalCheck, feature_category: :shar
             duration: an_instance_of(Float)
           )
 
-        expect(subject).to eq(fake_response)
+        expect(call).to eq(fake_response)
       end
     end
 
@@ -73,7 +73,7 @@ RSpec.describe ::Gitlab::Middleware::PathTraversalCheck, feature_category: :shar
             duration: an_instance_of(Float)
           )
 
-        expect(subject).to eq(described_class::REJECT_RESPONSE)
+        expect(call).to eq(described_class::REJECT_RESPONSE)
       end
     end
 
@@ -194,7 +194,7 @@ RSpec.describe ::Gitlab::Middleware::PathTraversalCheck, feature_category: :shar
               expect(::Gitlab::Instrumentation::Middleware::PathTraversalCheck).not_to receive(:duration)
               expect(::Gitlab::Metrics::Middleware::PathTraversalCheck).not_to receive(:increment)
 
-              subject
+              call
             end
           end
         end

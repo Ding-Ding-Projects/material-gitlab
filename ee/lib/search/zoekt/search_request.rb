@@ -3,6 +3,8 @@
 module Search
   module Zoekt
     class SearchRequest
+      LANGUAGE_AGGREGATION = 'language'
+
       def initialize(current_user:, query:, **options)
         @query = query
         @current_user = current_user
@@ -26,6 +28,8 @@ module Search
         }
 
         payload[:query] = built_query if top_level_query?
+
+        payload[:aggregations] = [LANGUAGE_AGGREGATION] if options[:aggregation_mode]
 
         file_match_offset = options.fetch(:file_match_offset, 0)
         payload[:file_match_offset] = file_match_offset if file_match_offset > 0
@@ -62,6 +66,7 @@ module Search
           group_id: options[:group_id],
           project_id: options[:project_id],
           filters: options[:filters],
+          known_languages: options[:known_languages],
           use_traversal_id_queries: use_traversal_id_queries?
         })
       end
@@ -77,7 +82,8 @@ module Search
             repo_ids: repo_ids,
             use_traversal_id_queries: use_traversal_id_queries?,
             current_user: current_user,
-            filters: options[:filters]
+            filters: options[:filters],
+            known_languages: options[:known_languages]
           }
 
           { query: CodeQueryBuilder.build(query: query, options: builder_options), endpoint: node.search_base_url }

@@ -2,9 +2,9 @@
 
 require 'spec_helper'
 
-RSpec.describe ProtectedEnvironments::DeployAccessLevel do
+RSpec.describe ProtectedEnvironments::DeployAccessLevel, feature_category: :continuous_delivery do
   describe 'validations' do
-    it do
+    it 'restricts group_inheritance_type to the defined group inheritance types' do
       is_expected.to validate_inclusion_of(:group_inheritance_type)
                           .in_array(ProtectedEnvironments::Authorizable::GROUP_INHERITANCE_TYPE.values)
     end

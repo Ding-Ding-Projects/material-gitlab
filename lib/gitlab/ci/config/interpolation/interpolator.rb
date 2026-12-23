@@ -99,7 +99,15 @@ module Gitlab
           end
 
           def inputs
-            @inputs ||= Inputs.new(spec, args)
+            @inputs ||= Inputs.new(spec, args, interpolate_defaults: default_interpolation_enabled?)
+          end
+
+          # @note The pipeline project stays the same across includes, unlike `external_context.project`.
+          def default_interpolation_enabled?
+            project = external_context&.pipeline&.project
+            return false unless project
+
+            ::Feature.enabled?(:ci_inputs_default_interpolation, project)
           end
 
           def context
@@ -109,7 +117,11 @@ module Gitlab
           end
 
           def template
-            @template ||= Template.new(content, context)
+            @template ||= Template.new(content, context, size_tracker: size_tracker)
+          end
+
+          def size_tracker
+            external_context&.interpolation_size_tracker || SizeTracker.new
           end
 
           def component_data

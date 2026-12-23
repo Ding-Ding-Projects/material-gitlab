@@ -66,36 +66,56 @@ describe('IssuableHeader component', () => {
 
   describe('status badge', () => {
     describe('variant', () => {
-      it('is `success` when status is open', () => {
-        createComponent({ issuableState: STATUS_OPEN });
+      describe('when status is open', () => {
+        beforeEach(() => {
+          createComponent({ issuableState: STATUS_OPEN });
+        });
 
-        expect(findStatusBadge().props('variant')).toBe('success');
+        it('is `success`', () => {
+          expect(findStatusBadge().props('variant')).toBe('success');
+        });
       });
 
-      it('is `success` when status is reopened', () => {
-        createComponent({ issuableState: STATUS_REOPENED });
+      describe('when status is reopened', () => {
+        beforeEach(() => {
+          createComponent({ issuableState: STATUS_REOPENED });
+        });
 
-        expect(findStatusBadge().props('variant')).toBe('success');
+        it('is `success`', () => {
+          expect(findStatusBadge().props('variant')).toBe('success');
+        });
       });
 
-      it('is `info` when status is closed', () => {
-        createComponent({ issuableState: STATUS_CLOSED });
+      describe('when status is closed', () => {
+        beforeEach(() => {
+          createComponent({ issuableState: STATUS_CLOSED });
+        });
 
-        expect(findStatusBadge().props('variant')).toBe('info');
+        it('is `info`', () => {
+          expect(findStatusBadge().props('variant')).toBe('info');
+        });
       });
     });
 
     describe('icon', () => {
-      it('renders when statusIcon prop exists', () => {
-        createComponent({ statusIcon: 'issues' });
+      describe('when statusIcon prop exists', () => {
+        beforeEach(() => {
+          createComponent({ statusIcon: 'issues' });
+        });
 
-        expect(findStatusBadge().props('icon')).toBe('issues');
+        it('renders', () => {
+          expect(findStatusBadge().props('icon')).toBe('issues');
+        });
       });
 
-      it('does not render when statusIcon prop does not exist', () => {
-        createComponent({ statusIcon: '' });
+      describe('when statusIcon prop does not exist', () => {
+        beforeEach(() => {
+          createComponent({ statusIcon: '' });
+        });
 
-        expect(findStatusBadge().findComponent(GlIcon).exists()).toBe(false);
+        it('does not render', () => {
+          expect(findStatusBadge().findComponent(GlIcon).exists()).toBe(false);
+        });
       });
     });
 
@@ -107,79 +127,119 @@ describe('IssuableHeader component', () => {
   });
 
   describe('confidential badge', () => {
-    it('renders when issuable is confidential', () => {
-      createComponent({ confidential: true });
+    describe('when issuable is confidential', () => {
+      beforeEach(() => {
+        createComponent({ confidential: true });
+      });
 
-      expect(findConfidentialityBadge().props()).toEqual({
-        issuableType: 'issue',
-        workspaceType: 'project',
-        hideTextInSmallScreens: false,
+      it('renders', () => {
+        expect(findConfidentialityBadge().props()).toEqual({
+          issuableType: 'issue',
+          workspaceType: 'project',
+          hideTextInSmallScreens: false,
+        });
       });
     });
 
-    it('does not render when issuable is not confidential', () => {
-      createComponent({ confidential: false });
+    describe('when issuable is not confidential', () => {
+      beforeEach(() => {
+        createComponent({ confidential: false });
+      });
 
-      expect(findConfidentialityBadge().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findConfidentialityBadge().exists()).toBe(false);
+      });
     });
   });
 
   describe('blocked badge', () => {
-    it('renders when issuable is blocked', () => {
-      createComponent({ blocked: true });
+    describe('when issuable is blocked', () => {
+      beforeEach(() => {
+        createComponent({ blocked: true });
+      });
 
-      expect(findBlockedBadge().props('issuableType')).toBe('issue');
+      it('renders', () => {
+        expect(findBlockedBadge().props('issuableType')).toBe('issue');
+      });
     });
 
-    it('does not render when issuable is not blocked', () => {
-      createComponent({ blocked: false });
+    describe('when issuable is not blocked', () => {
+      beforeEach(() => {
+        createComponent({ blocked: false });
+      });
 
-      expect(findBlockedBadge().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findBlockedBadge().exists()).toBe(false);
+      });
     });
   });
 
   describe('hidden badge', () => {
-    it('renders when issuable is hidden', () => {
-      createComponent({ isHidden: true });
+    describe('when issuable is hidden', () => {
+      beforeEach(() => {
+        createComponent({ isHidden: true });
+      });
 
-      expect(findHiddenBadge().exists()).toBe(true);
+      it('renders', () => {
+        expect(findHiddenBadge().exists()).toBe(true);
+      });
     });
 
-    it('does not render when issuable is not hidden', () => {
-      createComponent({ isHidden: false });
+    describe('when issuable is not hidden', () => {
+      beforeEach(() => {
+        createComponent({ isHidden: false });
+      });
 
-      expect(findHiddenBadge().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findHiddenBadge().exists()).toBe(false);
+      });
     });
   });
 
   describe('imported badge', () => {
-    it('renders when issuable is imported', () => {
-      createComponent({ isImported: true });
+    describe('when issuable is imported', () => {
+      beforeEach(() => {
+        createComponent({ isImported: true });
+      });
 
-      expect(findImportedBadge().exists()).toBe(true);
+      it('renders', () => {
+        expect(findImportedBadge().exists()).toBe(true);
+      });
     });
 
-    it('does not render when issuable is not imported', () => {
-      createComponent({ isImported: false });
+    describe('when issuable is not imported', () => {
+      beforeEach(() => {
+        createComponent({ isImported: false });
+      });
 
-      expect(findImportedBadge().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findImportedBadge().exists()).toBe(false);
+      });
     });
   });
 
   describe('work item type icon', () => {
-    it('renders when showWorkItemTypeIcon=true and work item type exists', () => {
-      createComponent({ showWorkItemTypeIcon: true, issuableType: 'issue' });
+    describe('when showWorkItemTypeIcon=true and work item type exists', () => {
+      beforeEach(() => {
+        createComponent({ showWorkItemTypeIcon: true, issuableType: 'issue' });
+      });
 
-      expect(findWorkItemTypeIcon().props()).toMatchObject({
-        showText: true,
-        workItemType: 'issue',
+      it('renders', () => {
+        expect(findWorkItemTypeIcon().props()).toMatchObject({
+          showText: true,
+          workItemType: 'issue',
+        });
       });
     });
 
-    it('does not render when showWorkItemTypeIcon=false', () => {
-      createComponent({ showWorkItemTypeIcon: false });
+    describe('when showWorkItemTypeIcon=false', () => {
+      beforeEach(() => {
+        createComponent({ showWorkItemTypeIcon: false });
+      });
 
-      expect(findWorkItemTypeIcon().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findWorkItemTypeIcon().exists()).toBe(false);
+      });
     });
   });
 
@@ -220,10 +280,14 @@ describe('IssuableHeader component', () => {
   });
 
   describe('first contribution icon', () => {
-    it('renders when isFirstContribution=true', () => {
-      createComponent({ isFirstContribution: true });
+    describe('when isFirstContribution=true', () => {
+      beforeEach(() => {
+        createComponent({ isFirstContribution: true });
+      });
 
-      expect(findFirstContributionIcon().props('ariaLabel')).toBe('1st contribution!');
+      it('renders', () => {
+        expect(findFirstContributionIcon().props('ariaLabel')).toBe('1st contribution!');
+      });
     });
 
     it('has tooltip', () => {
@@ -233,24 +297,36 @@ describe('IssuableHeader component', () => {
       expect(findFirstContributionIcon().attributes('title')).toBe('1st contribution!');
     });
 
-    it('does not render when isFirstContribution=false', () => {
-      createComponent({ isFirstContribution: false });
+    describe('when isFirstContribution=false', () => {
+      beforeEach(() => {
+        createComponent({ isFirstContribution: false });
+      });
 
-      expect(findFirstContributionIcon()).toBeUndefined();
+      it('does not render', () => {
+        expect(findFirstContributionIcon()).toBeUndefined();
+      });
     });
   });
 
   describe('task status', () => {
-    it('renders task status text when `taskCompletionStatus` prop is defined', () => {
-      createComponent();
+    describe('when `taskCompletionStatus` prop is defined', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(wrapper.text()).toContain('0 of 5 checklist items completed');
+      it('renders task status text', () => {
+        expect(wrapper.text()).toContain('0 of 5 checklist items completed');
+      });
     });
 
-    it('does not render task status text when tasks count is 0', () => {
-      createComponent({ taskCompletionStatus: { count: 0, completedCount: 0 } });
+    describe('when tasks count is 0', () => {
+      beforeEach(() => {
+        createComponent({ taskCompletionStatus: { count: 0, completedCount: 0 } });
+      });
 
-      expect(wrapper.text()).not.toContain('checklist item');
+      it('does not render task status text', () => {
+        expect(wrapper.text()).not.toContain('checklist item');
+      });
     });
   });
 
@@ -287,6 +363,16 @@ describe('IssuableHeader component', () => {
         expect(dispatchEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'click' }));
       });
     });
+
+    describe('when showSidebarToggle is false', () => {
+      beforeEach(() => {
+        createComponent({ showSidebarToggle: false });
+      });
+
+      it('does not render', () => {
+        expect(findToggleButton().exists()).toBe(false);
+      });
+    });
   });
 
   describe('header actions', () => {
@@ -300,35 +386,51 @@ describe('IssuableHeader component', () => {
   describe('ticket callout', () => {
     useFakeDate(2026, 0, 14); // 2026-01-14
 
-    it('renders when ticket type && logged in && before end date', () => {
-      window.gon = { ...window.gon, current_user_id: 1 };
-      createComponent({ issuableType: TYPE_TICKET, showWorkItemTypeIcon: true });
+    describe('when ticket type && logged in && before end date', () => {
+      beforeEach(() => {
+        window.gon = { ...window.gon, current_user_id: 1 };
+        createComponent({ issuableType: TYPE_TICKET, showWorkItemTypeIcon: true });
+      });
 
-      expect(findPopover().text()).toBe(
-        'Issues created from Service Desk are now Tickets. Filter by type "Ticket" to see only these items.',
-      );
+      it('renders', () => {
+        expect(findPopover().text()).toBe(
+          'Issues created from Service Desk are now Tickets. Filter by type "Ticket" to see only these items.',
+        );
+      });
     });
 
-    it('does not render when another type', () => {
-      window.gon = { ...window.gon, current_user_id: 1 };
-      createComponent({ issuableType: TYPE_ISSUE, showWorkItemTypeIcon: true });
+    describe('when another type', () => {
+      beforeEach(() => {
+        window.gon = { ...window.gon, current_user_id: 1 };
+        createComponent({ issuableType: TYPE_ISSUE, showWorkItemTypeIcon: true });
+      });
 
-      expect(findPopover().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findPopover().exists()).toBe(false);
+      });
     });
 
-    it('does not render when dismissal has been persisted in local storage', () => {
-      localStorage.setItem(TICKET_CALLOUT_DISMISSED_KEY, 'true');
-      window.gon = { ...window.gon, current_user_id: 1 };
-      createComponent({ issuableType: TYPE_TICKET, showWorkItemTypeIcon: true });
+    describe('when dismissal has been persisted in local storage', () => {
+      beforeEach(() => {
+        localStorage.setItem(TICKET_CALLOUT_DISMISSED_KEY, 'true');
+        window.gon = { ...window.gon, current_user_id: 1 };
+        createComponent({ issuableType: TYPE_TICKET, showWorkItemTypeIcon: true });
+      });
 
-      expect(findPopover().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findPopover().exists()).toBe(false);
+      });
     });
 
-    it('does not render when not logged in', () => {
-      window.gon = { ...window.gon, current_user_id: undefined };
-      createComponent({ issuableType: TYPE_TICKET, showWorkItemTypeIcon: true });
+    describe('when not logged in', () => {
+      beforeEach(() => {
+        window.gon = { ...window.gon, current_user_id: undefined };
+        createComponent({ issuableType: TYPE_TICKET, showWorkItemTypeIcon: true });
+      });
 
-      expect(findPopover().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findPopover().exists()).toBe(false);
+      });
     });
 
     describe('when date falls after end date', () => {

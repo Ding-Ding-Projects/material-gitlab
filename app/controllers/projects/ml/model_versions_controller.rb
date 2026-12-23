@@ -4,6 +4,7 @@ module Projects
   module Ml
     class ModelVersionsController < ::Projects::ApplicationController
       feature_category :mlops
+      urgency :low, [:show]
       before_action :authorize_read_model_registry!
       before_action :authorize_write_model_registry!, only: [:new, :edit]
       before_action :set_model_version, only: [:show, :edit]

@@ -98,29 +98,37 @@ describe('BaseItemsDropdown', () => {
 
   describe('selected items', () => {
     const selected = [mockedItemsIds[0], mockedItemsIds[1]];
-    it('renders selected items when ids are Strings', () => {
-      createComponent({
-        propsData: {
-          items: mockedItems,
-          selected,
-        },
+    describe('when ids are Strings', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: {
+            items: mockedItems,
+            selected,
+          },
+        });
       });
 
-      expect(findDropdown().props('selected')).toEqual(selected);
-      expect(findDropdown().props('toggleText')).toBe('text_1, text_2');
+      it('renders selected items', () => {
+        expect(findDropdown().props('selected')).toEqual(selected);
+        expect(findDropdown().props('toggleText')).toBe('text_1, text_2');
+      });
     });
 
-    it('renders selected items when ids are Numbers', () => {
-      const selectedNumbers = selected.map(Number);
-      createComponent({
-        propsData: {
-          items: mockedItems,
-          selected: selectedNumbers,
-        },
+    describe('when ids are Numbers', () => {
+      beforeEach(() => {
+        const selectedNumbers = selected.map(Number);
+        createComponent({
+          propsData: {
+            items: mockedItems,
+            selected: selectedNumbers,
+          },
+        });
       });
 
-      expect(findDropdown().props('selected')).toEqual(['1', '2']);
-      expect(findDropdown().props('toggleText')).toBe('text_1, text_2');
+      it('renders selected items', () => {
+        expect(findDropdown().props('selected')).toEqual(['1', '2']);
+        expect(findDropdown().props('toggleText')).toBe('text_1, text_2');
+      });
     });
   });
 
@@ -144,15 +152,14 @@ describe('BaseItemsDropdown', () => {
   });
 
   describe('null/undefined selected handling', () => {
-    it.each`
+    describe.each`
       selected     | multiple | expectedSelected | description
       ${null}      | ${false} | ${''}            | ${'null with multiple=false'}
       ${undefined} | ${false} | ${''}            | ${'undefined with multiple=false'}
       ${''}        | ${false} | ${''}            | ${'empty string with multiple=false'}
       ${null}      | ${true}  | ${[]}            | ${'null with multiple=true'}
-    `(
-      'does not crash when selected is $description',
-      ({ selected, multiple, expectedSelected }) => {
+    `('when selected is $description', ({ selected, multiple, expectedSelected }) => {
+      it('does not crash', () => {
         expect(() => {
           createComponent({
             propsData: {
@@ -165,20 +172,24 @@ describe('BaseItemsDropdown', () => {
 
         expect(findDropdown().props('selected')).toEqual(expectedSelected);
         expect(findDropdown().props('toggleText')).toBe('Select projects');
-      },
-    );
+      });
+    });
   });
 
   describe('select all button with infinite scroll', () => {
-    it('shows select all label when infiniteScroll is false', () => {
-      createComponent({
-        propsData: {
-          items: mockedItems,
-          infiniteScroll: false,
-        },
+    describe('when infiniteScroll is false', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: {
+            items: mockedItems,
+            infiniteScroll: false,
+          },
+        });
       });
 
-      expect(findDropdown().props('showSelectAllButtonLabel')).toBe('Select all');
+      it('shows select all label', () => {
+        expect(findDropdown().props('showSelectAllButtonLabel')).toBe('Select all');
+      });
     });
   });
 
@@ -206,20 +217,24 @@ describe('BaseItemsDropdown', () => {
   });
 
   describe('search', () => {
-    it('renders correct text when search is performed with selected items', async () => {
-      createComponent({
-        propsData: {
-          items: mockedItems,
-          selected: [mockedItemsIds[0], mockedItemsIds[1]],
-        },
+    describe('when search is performed with selected items', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: {
+            items: mockedItems,
+            selected: [mockedItemsIds[0], mockedItemsIds[1]],
+          },
+        });
       });
 
-      expect(findDropdown().props('toggleText')).toEqual('text_1, text_2');
+      it('renders correct text', async () => {
+        expect(findDropdown().props('toggleText')).toEqual('text_1, text_2');
 
-      await wrapper.setProps({ items: [mockedItems[2]] });
-      await findDropdown().vm.$emit('search', 'text_3');
+        await wrapper.setProps({ items: [mockedItems[2]] });
+        await findDropdown().vm.$emit('search', 'text_3');
 
-      expect(findDropdown().props('toggleText')).toEqual('text_1, text_2');
+        expect(findDropdown().props('toggleText')).toEqual('text_1, text_2');
+      });
     });
   });
 
@@ -232,16 +247,23 @@ describe('BaseItemsDropdown', () => {
   });
 
   describe('list-item slot', () => {
-    it('renders the default item content when no slot is provided', () => {
-      createComponent({
-        propsData: { items: mockedItems },
-        ...listItemStub({ value: '1', text: 'text_1', fullPath: 'fullPath_1' }),
+    describe('when no slot is provided', () => {
+      let truncates;
+
+      beforeEach(() => {
+        createComponent({
+          propsData: { items: mockedItems },
+          ...listItemStub({ value: '1', text: 'text_1', fullPath: 'fullPath_1' }),
+        });
+
+        truncates = wrapper.findAllComponents(GlTruncate);
       });
 
-      const truncates = wrapper.findAllComponents(GlTruncate);
-      expect(truncates).toHaveLength(2);
-      expect(truncates.at(0).props('text')).toBe('text_1');
-      expect(truncates.at(1).props('text')).toBe('fullPath_1');
+      it('renders the default item content', () => {
+        expect(truncates).toHaveLength(2);
+        expect(truncates.at(0).props('text')).toBe('text_1');
+        expect(truncates.at(1).props('text')).toBe('fullPath_1');
+      });
     });
 
     it('renders a caller-provided list-item slot instead of the default', () => {

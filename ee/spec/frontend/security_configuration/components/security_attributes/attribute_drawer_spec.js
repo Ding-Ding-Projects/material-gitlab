@@ -58,13 +58,18 @@ describe('AttributeDrawer', () => {
     expect(wrapper.vm.$refs.form.onSubmit).toHaveBeenCalled();
   });
 
-  it('emits save-attribute event when form is submitted', async () => {
-    const newAttribute = { id: undefined, name: 'Attribute' };
-    wrapper.findComponent(SecurityAttributeForm).vm.$emit('saved', newAttribute);
+  describe('when form is submitted', () => {
+    let newAttribute;
 
-    await waitForPromises();
+    beforeEach(async () => {
+      newAttribute = { id: undefined, name: 'Attribute' };
+      wrapper.findComponent(SecurityAttributeForm).vm.$emit('saved', newAttribute);
+      await waitForPromises();
+    });
 
-    expect(wrapper.emitted()).toEqual({ 'save-attribute': [[newAttribute]] });
+    it('emits save-attribute event', () => {
+      expect(wrapper.emitted()).toEqual({ 'save-attribute': [[newAttribute]] });
+    });
   });
 
   it('does not render delete button in ADD mode', () => {

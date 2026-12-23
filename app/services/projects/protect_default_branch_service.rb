@@ -39,7 +39,7 @@ module Projects
       # branches, so we skip the authorization check in this service class.
       ProtectedBranches::CreateService
         .new(project, project.creator, params)
-        .execute(skip_authorization: true)
+        .execute(skip_authorization: true, skip_rate_limit: true)
     end
 
     # overridden in EE

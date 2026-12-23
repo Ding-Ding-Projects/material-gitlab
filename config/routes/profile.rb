@@ -23,15 +23,19 @@ resource :profile, only: [] do
     end
 
     resource :notifications, only: [:show, :update] do
-      scope(
-        path: 'groups/*id',
-        id: Gitlab::PathRegex.full_namespace_route_regex,
-        as: :group,
-        controller: :groups,
-        constraints: { format: /(html|json)/ }
-      ) do
-        patch '/', action: :update
-        put '/', action: :update
+      # Drawn once: *id is a full group path, which already carries the
+      # organization prefix for a non-default organization.
+      unless @organization_scoped_routes
+        scope(
+          path: 'groups/*id',
+          id: Gitlab::PathRegex.full_namespace_route_regex,
+          as: :group,
+          controller: :groups,
+          constraints: { format: /(html|json)/ }
+        ) do
+          patch '/', action: :update
+          put '/', action: :update
+        end
       end
     end
 

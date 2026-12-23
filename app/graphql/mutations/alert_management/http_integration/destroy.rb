@@ -6,6 +6,8 @@ module Mutations
       class Destroy < HttpIntegrationBase
         graphql_name 'HttpIntegrationDestroy'
 
+        authorize :delete_http_integration
+
         authorize_granular_token permissions: :delete_http_integration,
           boundary_argument: :id, boundary: :project, boundary_type: :project
 

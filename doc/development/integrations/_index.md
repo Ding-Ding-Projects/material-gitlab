@@ -59,7 +59,7 @@ Here we would have `#url`, `#url=`, and `#url_changed?` to manage the `url` fiel
 These accessors should access the fields stored in `Integration#properties` directly on the model, just like other `ActiveRecord` attributes.
 
 You should always access the fields through their `getters` and not interact with the `properties` hash directly.
-You **must not** write to the `properties` hash, you **must** use the generated setter method instead. Direct writes to this
+You must not write to the `properties` hash, you must use the generated setter method instead. Direct writes to this
 hash are not persisted.
 
 To see how these fields are exposed in the frontend form for the integration,
@@ -469,7 +469,7 @@ Sensitive fields are not exposed over the API. Sensitive fields are those fields
 
 By default, integrations can apply to a specific project or group, or
 to an entire instance.
-Most integrations only act in a project context, but can be still configured
+Most integrations only act in a project context, but can still be configured
 for the group and instance.
 
 For some integrations it can make sense to only make it available on certain levels (project, group, or instance).
@@ -478,6 +478,16 @@ To do that, the integration must be removed from `Integration::INTEGRATION_NAMES
 - `Integration::PROJECT_LEVEL_ONLY_INTEGRATION_NAMES` to only allow enabling on the project level.
 - `Integration::INSTANCE_LEVEL_ONLY_INTEGRATION_NAMES` to only allow enabling on the instance level.
 - `Integration::PROJECT_AND_GROUP_LEVEL_ONLY_INTEGRATION_NAMES` to prevent enabling on the instance level.
+- `Integration.group_specific_integration_names` to only allow enabling on the group level.
+
+To restrict an integration to some groups, for example, top-level groups only, override the
+`available_for_group?` class method. To stop a group or instance integration from being copied to
+descendant groups and projects, override `propagatable?` to return `false`.
+
+In GitLab Enterprise Edition, an audit event is recorded when you create, update, or delete an
+integration from its settings page or the REST API. For new integrations, you do not need to add
+code for audit events. If you save an integration another way, for example, through its own installation
+flow, GitLab does not record the event, and you must call `Integrations::AuditService` yourself.
 
 When developing a new integration, we also recommend you gate the availability behind a
 [feature flag](../feature_flags/_index.md) in `Integration.available_integration_names`.

@@ -1,9 +1,9 @@
 ---
 key_path: counts.count_total_create_ai_catalog_item_consumer
 description: Count of Ai::Catalog::ItemConsumer creations
-product_group: workflow_catalog
+product_group: ai_catalog
 product_categories:
-- workflow_catalog
+- ai_catalog_curation
 performance_indicator_type: []
 value_type: number
 status: active

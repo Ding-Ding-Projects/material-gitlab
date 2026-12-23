@@ -19,7 +19,7 @@ module VirtualRegistries
             end
 
             def allowed?
-              can?(current_user, :update_virtual_registry, upstream)
+              Ability.allowed?(current_user, :update_virtual_registry, upstream)
             end
           end
         end

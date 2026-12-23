@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe EpicSerializer, feature_category: :duo_chat do
+RSpec.describe EpicSerializer, feature_category: :chat_engine do
   let_it_be(:group) { build_stubbed(:group) }
   let_it_be(:resource) { build_stubbed(:epic, group: group) }
   let_it_be(:user) { build(:user) }

@@ -58,9 +58,14 @@ describe('createNoPreviewDiscussionsAdapter', () => {
     position: { old_path: oldPath, new_path: newPath, old_line: oldLine, new_line: newLine },
   });
 
-  it('does not show alert when there are no discussions', () => {
-    mountAdapter();
-    expect(createAlert).not.toHaveBeenCalled();
+  describe('when there are no discussions', () => {
+    beforeEach(() => {
+      mountAdapter();
+    });
+
+    it('does not show alert', () => {
+      expect(createAlert).not.toHaveBeenCalled();
+    });
   });
 
   it("forwards the diff file's refs to findDiscussionsForFile", () => {
@@ -146,31 +151,45 @@ describe('createNoPreviewDiscussionsAdapter', () => {
     expect(createAlert).not.toHaveBeenCalled();
   });
 
-  it('dismisses the alert when all discussions are removed', async () => {
-    const mockDismiss = jest.fn();
-    createAlert.mockReturnValue({ dismiss: mockDismiss });
-    mountAdapter();
-    useDiscussions().discussions = [lineDiscussion('disc-1')];
-    await nextTick();
-    useDiscussions().discussions = [];
-    await nextTick();
-    expect(mockDismiss).toHaveBeenCalled();
-    expect(createAlert).toHaveBeenCalledTimes(1);
+  describe('when all discussions are removed', () => {
+    let mockDismiss;
+
+    beforeEach(async () => {
+      mockDismiss = jest.fn();
+      createAlert.mockReturnValue({ dismiss: mockDismiss });
+      mountAdapter();
+      useDiscussions().discussions = [lineDiscussion('disc-1')];
+      await nextTick();
+      useDiscussions().discussions = [];
+      await nextTick();
+    });
+
+    it('dismisses the alert', () => {
+      expect(mockDismiss).toHaveBeenCalled();
+      expect(createAlert).toHaveBeenCalledTimes(1);
+    });
   });
 
-  it('dismisses old alert and creates a new one when the discussion count changes', async () => {
-    const mockDismiss = jest.fn();
-    createAlert.mockReturnValue({ dismiss: mockDismiss });
-    mountAdapter();
-    useDiscussions().discussions = [lineDiscussion('disc-1')];
-    await nextTick();
-    useDiscussions().discussions = [
-      lineDiscussion('disc-1'),
-      lineDiscussion('disc-2', { oldLine: 2 }),
-    ];
-    await nextTick();
-    expect(mockDismiss).toHaveBeenCalledTimes(1);
-    expect(createAlert).toHaveBeenCalledTimes(2);
+  describe('when the discussion count changes', () => {
+    let mockDismiss;
+
+    beforeEach(async () => {
+      mockDismiss = jest.fn();
+      createAlert.mockReturnValue({ dismiss: mockDismiss });
+      mountAdapter();
+      useDiscussions().discussions = [lineDiscussion('disc-1')];
+      await nextTick();
+      useDiscussions().discussions = [
+        lineDiscussion('disc-1'),
+        lineDiscussion('disc-2', { oldLine: 2 }),
+      ];
+      await nextTick();
+    });
+
+    it('dismisses old alert and creates a new one', () => {
+      expect(mockDismiss).toHaveBeenCalledTimes(1);
+      expect(createAlert).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('dismisses the alert on cleanup', async () => {

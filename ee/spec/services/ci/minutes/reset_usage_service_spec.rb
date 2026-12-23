@@ -6,7 +6,7 @@ RSpec.describe Ci::Minutes::ResetUsageService, feature_category: :hosted_runners
   include AfterNextHelpers
 
   describe '#execute' do
-    subject { described_class.new(namespace).execute }
+    subject(:execute) { described_class.new(namespace).execute }
 
     context 'when project has namespace_statistics' do
       let_it_be(:namespace) { create(:namespace, :with_used_build_minutes_limit) }
@@ -18,7 +18,7 @@ RSpec.describe Ci::Minutes::ResetUsageService, feature_category: :hosted_runners
       end
 
       it 'clears the amount used and notification levels', :aggregate_failures do
-        subject
+        execute
 
         namespace_usage.reload
         expect(namespace_usage.amount_used).to eq(0)
@@ -27,25 +27,25 @@ RSpec.describe Ci::Minutes::ResetUsageService, feature_category: :hosted_runners
       end
 
       it 'clears legacy counters' do
-        subject
+        execute
 
         expect(namespace.namespace_statistics.reload.shared_runners_seconds).to eq(0)
       end
 
       it 'resets legacy timer' do
-        subject
+        execute
 
         expect(namespace.namespace_statistics.reload.shared_runners_seconds_last_reset).to be_like_time(Time.current)
       end
 
       it 'successfully clears minutes' do
-        expect(subject).to be_truthy
+        expect(execute).to be_truthy
       end
 
       it 'expires the CachedQuota' do
         expect_next(Gitlab::Ci::Minutes::CachedQuota).to receive(:expire!)
 
-        subject
+        execute
       end
     end
 
@@ -53,7 +53,7 @@ RSpec.describe Ci::Minutes::ResetUsageService, feature_category: :hosted_runners
       let(:namespace) { create(:namespace) }
 
       it 'successfully clears minutes' do
-        expect(subject).to be_truthy
+        expect(execute).to be_truthy
       end
     end
   end

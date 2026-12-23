@@ -7,5 +7,7 @@ module Ml
     validates :name, :value, length: { maximum: 250 }, presence: true
 
     belongs_to :candidate, class_name: 'Ml::Candidate'
+
+    scope :for_candidates, ->(candidates) { where(candidate_id: candidates.select(:id)) }
   end
 end

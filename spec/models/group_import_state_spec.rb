@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe GroupImportState do
+RSpec.describe GroupImportState, feature_category: :importers do
   describe 'validations' do
     let_it_be(:group) { create(:group) }
 
@@ -87,6 +87,161 @@ RSpec.describe GroupImportState do
         group_import_state.fail_op
 
         expect(group_import_state.last_error).to be_nil
+      end
+    end
+  end
+
+  describe '#request_channel', :clean_gitlab_redis_shared_state do
+    let_it_be(:group_import_state) { create(:group_import_state) }
+
+    it 'returns nil when nothing was stored' do
+      expect(group_import_state.request_channel).to be_nil
+    end
+
+    it 'round-trips a symbol as a string' do
+      group_import_state.request_channel = :ui
+
+      expect(group_import_state.request_channel).to eq('ui')
+    end
+
+    it 'is scoped per group' do
+      group_import_state.request_channel = :congregate
+
+      other_state = create(:group_import_state)
+
+      expect(other_state.request_channel).to be_nil
+    end
+
+    it 'does not write anything when given a blank value' do
+      group_import_state.request_channel = nil
+
+      expect(group_import_state.request_channel).to be_nil
+    end
+  end
+
+  describe 'import state transitions', :clean_gitlab_redis_shared_state do
+    context 'when transitioning from created to started' do
+      it 'tracks the start_group_import internal event' do
+        group_import_state = create(:group_import_state, :created, jid: 'group_import_state_start')
+
+        expect { group_import_state.start }
+          .to trigger_internal_events('start_group_import')
+          .with(
+            namespace: group_import_state.group,
+            user: group_import_state.user,
+            additional_properties: { label: 'gitlab_group_export' }
+          )
+      end
+
+      it 'includes request_channel when one was captured' do
+        group_import_state = create(:group_import_state, :created, jid: 'group_import_state_start')
+        group_import_state.request_channel = :congregate
+
+        expect { group_import_state.start }
+          .to trigger_internal_events('start_group_import')
+          .with(
+            namespace: group_import_state.group,
+            user: group_import_state.user,
+            additional_properties: { label: 'gitlab_group_export', request_channel: 'congregate' }
+          )
+      end
+    end
+
+    context 'when transitioning from started to finished' do
+      it 'tracks the finish_group_import internal event without request_channel' do
+        group_import_state = create(:group_import_state, :started)
+        group_import_state.request_channel = :ui
+
+        expect { group_import_state.finish }
+          .to trigger_internal_events('finish_group_import')
+          .with(
+            namespace: group_import_state.group,
+            user: group_import_state.user,
+            additional_properties: { label: 'gitlab_group_export' }
+          )
+      end
+    end
+
+    context 'when transitioning to failed' do
+      it 'tracks the fail_group_import internal event without request_channel' do
+        group_import_state = create(:group_import_state, :started)
+        group_import_state.request_channel = :ui
+
+        expect { group_import_state.fail_op }
+          .to trigger_internal_events('fail_group_import')
+          .with(
+            namespace: group_import_state.group,
+            user: group_import_state.user,
+            additional_properties: { label: 'gitlab_group_export' }
+          )
+      end
+    end
+
+    context 'when the group has relation failures' do
+      let_it_be_with_reload(:group_import_state) { create(:group_import_state, :started) }
+      let_it_be(:group_import_failures) do
+        [
+          ['labels', 'ActiveRecord::StatementInvalid'],
+          ['labels', 'ActiveRecord::RecordNotUnique'],
+          ['milestones', 'ActiveRecord::StatementInvalid'],
+          ['milestones', 'ActiveRecord::RecordNotUnique'],
+          [nil, 'ActiveRecord::RecordNotUnique']
+        ].each do |relation_key, exception_class|
+          create(
+            :import_failure, group: group_import_state.group,
+            relation_key: relation_key, exception_class: exception_class, retry_count: 0
+          )
+
+          create(
+            :import_failure, group: group_import_state.group,
+            relation_key: relation_key, exception_class: exception_class, retry_count: nil
+          )
+        end
+      end
+
+      shared_examples 'tracks rolled-up failed relation events' do |transition|
+        it "fires one fail_import_relation event per relation and exception_class on #{transition}" do
+          properties = {
+            namespace: group_import_state.group,
+            user: group_import_state.user
+          }
+
+          additional_properties = {
+            label: described_class::IMPORT_LABEL,
+            value: 2
+          }
+
+          expect { group_import_state.public_send(:"#{transition}!") }
+            .to trigger_internal_events('fail_import_relation')
+              .with(**properties, additional_properties: additional_properties
+                .merge(property: 'ActiveRecord::StatementInvalid', relation_key: 'labels')).once
+            .and trigger_internal_events('fail_import_relation')
+              .with(**properties, additional_properties: additional_properties
+                .merge(property: 'ActiveRecord::RecordNotUnique', relation_key: 'labels')).once
+            .and trigger_internal_events('fail_import_relation')
+              .with(**properties, additional_properties: additional_properties
+                .merge(property: 'ActiveRecord::StatementInvalid', relation_key: 'milestones')).once
+            .and trigger_internal_events('fail_import_relation')
+              .with(**properties, additional_properties: additional_properties
+                .merge(property: 'ActiveRecord::RecordNotUnique', relation_key: 'milestones')).once
+            .and trigger_internal_events('fail_import_relation')
+              .with(**properties, additional_properties: additional_properties
+                .merge(property: 'ActiveRecord::RecordNotUnique')).once
+        end
+      end
+
+      it_behaves_like 'tracks rolled-up failed relation events', :finish
+      it_behaves_like 'tracks rolled-up failed relation events', :fail_op
+
+      it 'ignores retried failures' do
+        group_import_state = create(:group_import_state, :created)
+        create(
+          :import_failure, group: group_import_state.group,
+          relation_key: 'badges', exception_class: 'ActiveRecord::QueryCanceled', retry_count: 1
+        )
+
+        expect { group_import_state.fail_op }
+          .not_to trigger_internal_events('fail_import_relation')
       end
     end
   end

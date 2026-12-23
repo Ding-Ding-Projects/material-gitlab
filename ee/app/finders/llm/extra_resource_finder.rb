@@ -39,7 +39,8 @@ module Llm
 
     def find_project(project_fullpath)
       project = Project.find_by_full_path(project_fullpath)
-      return unless project && @current_user.can?(:read_code, project) && project.repository && ai_allowed?(project)
+      return unless project && Ability.allowed?(@current_user, :read_code, project)
+      return unless project.repository && ai_allowed?(project)
 
       project
     end

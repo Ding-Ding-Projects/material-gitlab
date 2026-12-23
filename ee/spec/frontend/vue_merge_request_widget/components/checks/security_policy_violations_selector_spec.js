@@ -40,15 +40,17 @@ describe('SecurityPolicyViolationsSelector', () => {
     });
   });
 
-  it.each`
+  describe.each`
     index | mode
     ${0}  | ${EXCEPTION_MODE}
     ${1}  | ${WARN_MODE}
-  `('emits select event with mode when button is clicked', ({ index, mode }) => {
-    const buttons = wrapper.findAllComponents(GlButton);
+  `('when button $index is clicked', ({ index, mode }) => {
+    beforeEach(() => {
+      wrapper.findAllComponents(GlButton).at(index).vm.$emit('click');
+    });
 
-    buttons.at(index).vm.$emit('click');
-
-    expect(wrapper.emitted('select')).toEqual([[mode]]);
+    it('emits select event with mode', () => {
+      expect(wrapper.emitted('select')).toEqual([[mode]]);
+    });
   });
 });

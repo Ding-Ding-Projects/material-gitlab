@@ -3,8 +3,12 @@ import initGroupAnalytics from 'ee/analytics/group_analytics/group_analytics_bun
 import { shouldQrtlyReconciliationMount } from 'ee/billings/qrtly_reconciliation';
 import initVueAlerts from '~/vue_alerts';
 import initTierBadgeTrigger from 'ee/groups/init_tier_badge_trigger';
+import { initTrialFirstStepsChecklist } from 'ee/trials/first_steps_checklist';
+import { initGroupPageRetrialCard } from 'ee/groups/init_group_page_retrial_card';
 
 initGroupAnalytics();
 initVueAlerts();
 shouldQrtlyReconciliationMount();
 initTierBadgeTrigger();
+initTrialFirstStepsChecklist();
+initGroupPageRetrialCard();

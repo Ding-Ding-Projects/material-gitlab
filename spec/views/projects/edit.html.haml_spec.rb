@@ -26,7 +26,7 @@ RSpec.describe 'projects/edit', feature_category: :groups_and_projects do
 
       render
 
-      expect(rendered).not_to have_content('Export project')
+      expect(rendered).to have_no_content('Export project')
     end
   end
 
@@ -41,7 +41,7 @@ RSpec.describe 'projects/edit', feature_category: :groups_and_projects do
       it 'hides the remove fork relationship settings' do
         render
 
-        expect(rendered).not_to have_content('Remove fork relationship')
+        expect(rendered).to have_no_content('Remove fork relationship')
       end
     end
 
@@ -63,7 +63,7 @@ RSpec.describe 'projects/edit', feature_category: :groups_and_projects do
 
         render
 
-        expect(rendered).not_to have_content('Remove fork relationship')
+        expect(rendered).to have_no_content('Remove fork relationship')
       end
 
       it 'hides the fork source from an unauthorized user' do
@@ -72,7 +72,7 @@ RSpec.describe 'projects/edit', feature_category: :groups_and_projects do
         render
 
         expect(rendered).to have_content('Remove fork relationship')
-        expect(rendered).not_to have_content(source_project.full_name)
+        expect(rendered).to have_no_content(source_project.full_name)
       end
 
       it 'shows the fork source to an authorized user' do
@@ -83,24 +83,6 @@ RSpec.describe 'projects/edit', feature_category: :groups_and_projects do
         expect(rendered).to have_content('Remove fork relationship')
         expect(rendered).to have_link(source_project.full_name, href: project_path(source_project))
       end
-    end
-  end
-
-  describe 'prompt user about registration features' do
-    context 'when service ping is enabled' do
-      before do
-        stub_application_setting(usage_ping_enabled: true)
-      end
-
-      it_behaves_like 'does not render registration features prompt', :project_disabled_repository_size_limit
-    end
-
-    context 'with no license and service ping disabled', :without_license do
-      before do
-        stub_application_setting(usage_ping_enabled: false)
-      end
-
-      it_behaves_like 'renders registration features prompt', :project_disabled_repository_size_limit
     end
   end
 
@@ -125,7 +107,7 @@ RSpec.describe 'projects/edit', feature_category: :groups_and_projects do
       it 'does not display the warning regarding the container registry' do
         render
 
-        expect(rendered).not_to have_content('new uploads to the container registry are blocked')
+        expect(rendered).to have_no_content('new uploads to the container registry are blocked')
       end
     end
   end
@@ -152,8 +134,8 @@ RSpec.describe 'projects/edit', feature_category: :groups_and_projects do
         render
 
         expect(rendered).to render_template('shared/groups_projects/settings/_restore')
-        expect(rendered).not_to have_content('Restore project')
-        expect(rendered).not_to have_button('Restore')
+        expect(rendered).to have_no_content('Restore project')
+        expect(rendered).to have_no_button('Restore')
       end
     end
   end

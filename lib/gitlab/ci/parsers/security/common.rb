@@ -6,6 +6,7 @@ module Gitlab
       module Security
         class Common
           SecurityReportParserError = Class.new(Gitlab::Ci::Parsers::ParserError)
+          MAX_INVALID_ENCODING_PATHS = 5
 
           def self.parse!(json_data, report, signatures_enabled: false, validate: false)
             new(json_data, report, signatures_enabled: signatures_enabled, validate: validate).parse!
@@ -21,8 +22,9 @@ module Gitlab
 
           def parse!
             sanitize_json_data
-            set_report_version
+            return report_data unless scrub_invalid_encoding!
 
+            set_report_version
             return report_data unless valid?
 
             raise SecurityReportParserError, "Invalid report format" unless report_data.is_a?(Hash)
@@ -52,6 +54,62 @@ module Gitlab
             report.add_warning('Parsing', 'Report artifact contained unicode null characters which are escaped during the ingestion.')
           end
 
+          # @note PostgreSQL rejects strings with invalid encoding. Invalid values are scrubbed to
+          #   keep the rest of the report; an invalid hash key means the report is malformed.
+          # @return [Boolean] false when an invalid hash key was reported as an error
+          def scrub_invalid_encoding!
+            key_paths = []
+            scrubbed_paths = []
+            scrub_strings(report_data, [], key_paths, scrubbed_paths)
+
+            if key_paths.any?
+              report.add_error('Parsing', "Report artifact contains a field name with invalid UTF-8 encoding at: #{format_paths(key_paths)}")
+              return false
+            end
+
+            if scrubbed_paths.any?
+              report.add_warning('Parsing', "Report artifact contained strings with invalid UTF-8 encoding which were replaced during the ingestion at: #{format_paths(scrubbed_paths)}")
+            end
+
+            true
+          end
+
+          # The message is stored in processing_errors and processing_warnings, so an invalid
+          # hash key in a path would make the message itself unstorable.
+          def format_paths(paths)
+            listed = paths.first(MAX_INVALID_ENCODING_PATHS).join(', ').scrub
+            listed += " and #{paths.size - MAX_INVALID_ENCODING_PATHS} more" if paths.size > MAX_INVALID_ENCODING_PATHS
+            listed
+          end
+
+          def scrub_strings(value, path, key_paths, scrubbed_paths)
+            case value
+            when Hash
+              value.each do |key, child|
+                path.push(key)
+                key_paths << path.join('/') if key.is_a?(String) && !key.valid_encoding?
+                value[key] = scrub_child(child, path, key_paths, scrubbed_paths)
+                path.pop
+              end
+            when Array
+              value.each_with_index do |child, index|
+                path.push(index)
+                value[index] = scrub_child(child, path, key_paths, scrubbed_paths)
+                path.pop
+              end
+            end
+          end
+
+          def scrub_child(child, path, key_paths, scrubbed_paths)
+            if child.is_a?(String) && !child.valid_encoding?
+              scrubbed_paths << path.join('/')
+              return child.scrub
+            end
+
+            scrub_strings(child, path, key_paths, scrubbed_paths)
+            child
+          end
+
           def valid?
             return true unless validate
 
@@ -68,7 +126,11 @@ module Gitlab
               report_data,
               report.type,
               report.version
-            )
+            ).tap do |validator|
+              if Feature.enabled?(:security_report_per_vulnerability_schema_validation, project)
+                validator.extend(Validators::PerVulnerabilityValidation)
+              end
+            end
           end
 
           # New Oj parsers are not thread safe, therefore,
@@ -102,9 +164,9 @@ module Gitlab
           end
 
           def create_findings
-            if report_data["vulnerabilities"]
-              report_data["vulnerabilities"].each { |finding| create_finding(finding) }
-            end
+            return unless report_data["vulnerabilities"]
+
+            report_data["vulnerabilities"].each { |finding| create_finding(finding) }
           end
 
           def create_finding(data, remediations = [])
@@ -160,7 +222,7 @@ module Gitlab
               end
             end
 
-            signature_algorithms.map do |algorithm, values|
+            signature_algorithms.filter_map do |algorithm, values|
               value = values.join('|')
               signature = ::Gitlab::Ci::Reports::Security::FindingSignature.new(
                 algorithm_type: algorithm,
@@ -169,7 +231,7 @@ module Gitlab
               )
 
               signature if signature.valid?
-            end.compact
+            end
           end
 
           def create_scan
@@ -205,7 +267,7 @@ module Gitlab
               name: scanner_data['name'],
               vendor: scanner_data.dig('vendor', 'name'),
               version: scanner_data['version'],
-              primary_identifiers: create_scan_primary_identifiers)
+              primary_identifiers: create_scan_primary_identifiers&.dup)
           end
 
           # TODO: primary_identifiers should be initialized on the
@@ -213,7 +275,7 @@ module Gitlab
           def create_scan_primary_identifiers
             return unless scan_data.is_a?(Hash) && scan_data['primary_identifiers']
 
-            scan_data['primary_identifiers'].map do |identifier|
+            @scan_primary_identifiers ||= scan_data['primary_identifiers'].map do |identifier|
               ::Gitlab::Ci::Reports::Security::Identifier.new(
                 external_type: identifier['type'],
                 external_id: identifier['value'],
@@ -225,7 +287,7 @@ module Gitlab
           def create_identifiers(identifiers)
             return [] unless identifiers.is_a?(Array)
 
-            identifiers.map { |identifier| create_identifier(identifier) }.compact
+            identifiers.filter_map { |identifier| create_identifier(identifier) }
           end
 
           def create_identifier(identifier)
@@ -242,7 +304,7 @@ module Gitlab
           def create_flags(flags)
             return [] unless flags.is_a?(Array)
 
-            flags.map { |flag| create_flag(flag) }.compact
+            flags.filter_map { |flag| create_flag(flag) }
           end
 
           def create_flag(flag)
@@ -254,7 +316,7 @@ module Gitlab
           def create_links(links)
             return [] unless links.is_a?(Array)
 
-            links.map { |link| create_link(link) }.compact
+            links.filter_map { |link| create_link(link) }
           end
 
           def create_link(link)

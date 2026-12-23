@@ -5,7 +5,6 @@ module MergeRequests
     self.table_name = 'status_check_responses'
 
     include ShaAttribute
-    include EachBatch
 
     TIMEOUT_INTERVAL = 2 # in minutes
 
@@ -17,7 +16,7 @@ module MergeRequests
     belongs_to :merge_request
     belongs_to :external_status_check, class_name: 'MergeRequests::ExternalStatusCheck'
 
-    enum :status, %w[passed failed pending]
+    enum :status, { passed: 0, failed: 1, pending: 2 }
 
     validates :merge_request, presence: true
     validates :external_status_check, presence: true

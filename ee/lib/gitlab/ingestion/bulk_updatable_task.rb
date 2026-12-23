@@ -78,10 +78,23 @@ module Gitlab
         col.sql_type_metadata.sql_type
       end
 
+      # Important Note:
+      #   Sorting the VALUES list by the primary key is important to prevent
+      #   deadlock errors. The bulk UPDATE locks the matched rows in the order
+      #   they appear in the VALUES list, so concurrent ingestion transactions
+      #   (e.g. advisory-driven CVS scans and pipeline report ingestion) that
+      #   touch the same rows must acquire those row locks in a consistent
+      #   order. See gitlab-org/gitlab#606404.
       def values
         attributes.map { |attribute_map| build_values_for(attribute_map) }
+                  .sort_by { |row| row[primary_key_index] }
                   .then { |serialized_attributes| Arel::Nodes::ValuesList.new(serialized_attributes) }
                   .to_sql
+      end
+
+      def primary_key_index
+        attribute_names.index { |name| name.to_s == primary_key.to_s } ||
+          raise(ArgumentError, "Primary key `#{primary_key}` not found in attribute_names: #{attribute_names.inspect}")
       end
 
       def build_values_for(attribute_map)

@@ -1,8 +1,8 @@
 ---
 stage: Fulfillment
 group: Provision
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
-description: GraphQL APIを使用して、GitLab Duoシートをユーザーに割り当てます。前提条件、クエリ、ミューテーション、およびアドオンシートの割り当てを効率的に管理する方法について説明します。
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
+description: GraphQL APIを使用して、GitLab Duoシートをユーザーに割り当てます。前提条件、クエリ、ミューテーション、アドオンシートの割り当ての効率的な管理方法について説明します。
 title: GraphQLを使用してGitLab Duoシートを割り当てる
 ---
 
@@ -23,7 +23,7 @@ title: GraphQLを使用してGitLab Duoシートを割り当てる
 
 ## 前提条件 {#prerequisites}
 
-- 割り当てを行うグループのオーナーロールが必要です。
+- シートの割り当て先となるグループのオーナーロールが必要です。
 - `api`スコープを持つパーソナルアクセストークンが必要です。
 
 ## アドオン購入IDを取得する {#get-the-add-on-purchase-id}
@@ -93,11 +93,11 @@ mutation {
 
 1. アドオン購入IDのコード抜粋をコピーします。
 1. GraphQLを開きます。
-1. 左側のウィンドウで、[アドオン購入IDの取得](#get-the-add-on-purchase-id)のためのクエリを入力します。
-1. **再生**を選択します。
-1. 繰り返し特定のユーザーにGitLab Duoシートを割り当てます。
+1. 左側のウィンドウで、[アドオン購入IDを取得](#get-the-add-on-purchase-id)するためのクエリを入力します。
+1. **Play**を選択します。
+1. この手順を繰り返して、特定のユーザーにGitLab Duoシートを割り当てます。
 
 ## 関連トピック {#related-topics}
 
-- [GraphQL API Resources](reference/_index.md)
-- [フラグメントやインターフェースのようなGraphQL固有のエンティティ](https://graphql.org/learn/)
+- [GraphQL APIのリソース](reference/_index.md)
+- [フラグメントやインターフェースなど、GraphQL固有のエンティティ](https://graphql.org/learn/)

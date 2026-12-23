@@ -47,7 +47,8 @@ RSpec.describe API::Analytics::ProjectDeploymentFrequency, feature_category: :va
       status: :success,
       project: project,
       environment: env,
-      finished_at: finished_at)
+      finished_at: finished_at,
+      deployable: nil)
   end
 
   before do

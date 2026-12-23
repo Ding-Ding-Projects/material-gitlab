@@ -70,6 +70,20 @@ RSpec.describe Projects::AutocompleteSourcesController do
           expect(response).to have_gitlab_http_status(:ok)
           expect(json_response).to be_present
         end
+
+        it 'excludes the assign quick action when the work item does not support assignees', :aggregate_failures do
+          sign_in(user)
+
+          allow_next_found_instance_of(WorkItem) do |work_item|
+            allow(work_item).to receive(:supports_assignee?).and_return(false)
+          end
+
+          get :commands, format: :json, params: { namespace_id: group.path, project_id: public_project.path, type: issuable_type, type_id: issuable_iid }
+
+          command_names = json_response.pluck('name')
+          expect(command_names).to include('title')
+          expect(command_names).not_to include('assign')
+        end
       end
 
       context 'with merge request' do
@@ -161,6 +175,33 @@ RSpec.describe Projects::AutocompleteSourcesController do
       it 'returns 400 when no target type specified' do
         expect { get :members, format: :json, params: { namespace_id: group.path, project_id: project.path } }
           .to raise_error(ActionController::ParameterMissing)
+      end
+
+      it 'passes the search param to the participants service' do
+        expect(::Projects::ParticipantsService)
+          .to receive(:new).with(public_project, user, hash_including('search' => 'ali'))
+          .and_call_original
+
+        get :members, format: :json, params: {
+          namespace_id: group.path, project_id: public_project.path,
+          type: issue.class.name, type_id: issue.iid, search: 'ali'
+        }
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      context 'when usernames are passed in the mentioned param' do
+        let_it_be(:mentioned_user) { create(:user, username: 'zzz_mentioned', guest_of: public_project) }
+
+        it 'includes a mentioned member that does not match the search', :aggregate_failures do
+          get :members, format: :json, params: {
+            namespace_id: group.path, project_id: public_project.path,
+            type: issue.class.name, type_id: issue.iid, search: user.username, mentioned: [mentioned_user.username]
+          }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response.pluck('username')).to include(mentioned_user.username)
+        end
       end
 
       shared_examples 'all members are returned' do

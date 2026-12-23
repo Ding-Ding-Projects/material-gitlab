@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
 group: Security Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: SASTの誤検出判定
 description: SAST検出結果における誤検出の自動検出とフィルタリング。
 ---
@@ -76,7 +76,7 @@ GitLab Duoの分析が実行され、結果が脆弱性の詳細ページに表�
 
 1. 左サイドバーで、**検索または移動先**を選択し、グループを見つけます。
 1. **設定** > **GitLab Duo**を選択します。
-1. **基本フローを許可**の下で、**SAST誤検出**チェックボックスを選択します。
+1. **基本フローを許可**で、**SAST誤検出判定**チェックボックスを選択します。
 1. **変更を保存**を選択します。
 
 #### プロジェクトをオンにする {#turn-on-for-a-project}
@@ -93,10 +93,10 @@ GitLab Duoの分析が実行され、結果が脆弱性の詳細ページに表�
 
 ## 信頼度スコア {#confidence-scores}
 
-信頼度スコアは、GitLab Duoの評価がどの程度正しいかの推定値です:
+信頼度スコアは、GitLab Duoの評価が正しい可能性を示す推定値です:
 
 - **誤検出の可能性が高い（80〜100%）**: GitLab Duoは、検出結果が誤検出である可能性が非常に高いと判断しています。
-- **誤検出の可能性あり（60〜79%）**: GitLab Duoは、検出結果が誤検出である可能性があると一定の確信を持っていますが、手動での確認を推奨します。
+- **誤検出の可能性あり（60〜79%）**: GitLab Duoは、検出結果が誤検出である可能性が一定程度あると判断していますが、手動レビューを推奨しています。
 - **誤検出の可能性は低い（60%未満）**: GitLab Duoは、検出結果が誤検出であるとは考えていません。脆弱性を無視する前に、手動での確認を強く推奨します。
 
 ## 誤検出を無視する {#dismissing-false-positives}
@@ -110,7 +110,7 @@ GitLab Duoの分析により脆弱性が誤検出と識別された場合、次�
 
 1. 上部のバーで、**検索または移動先**を選択して、プロジェクトを見つけます。
 1. **セキュリティ** > **脆弱性レポート**を選択します。
-1. 無視する脆弱性を選択します。
+1. 却下する脆弱性を選択します。
 1. **ステータスを変更**を選択します。
 1. **ステータス**ドロップダウンリストから、**却下済み**を選択します。
 1. **Set dismissal reason**ドロップダウンリストから、**偽陽性**を選択します。

@@ -6,12 +6,13 @@ module RuboCop
   module Cop
     module API
       # Prevents adding `expose` calls to high-impact REST API entities that
-      # affect many endpoints. Create a new, feature-bounded entity instead.
+      # affect many endpoints. Rearchitect to avoid needing the field, make the field
+      # opt-in, or create a new, feature-bounded entity instead.
       #
       # The cop loads an allowlist YAML file that maps each protected entity file
       # to its `usage_radius` (the number of endpoints the entity is exposed on)
-      # and the permitted field names (`fields`). Any `expose` call whose first
-      # argument is a symbol not in the allowlist is flagged as an offense, and the
+      # and the permitted field names (`fields`). Any `expose` call with a symbol
+      # or string argument not in the allowlist is flagged as an offense, and the
       # message reports the entity's usage radius. When a symbol appears multiple
       # times in the allowlist (e.g. exposed with different `as:` aliases), the cop
       # flags all occurrences of that field when the source file has more `expose`
@@ -40,12 +41,14 @@ module RuboCop
         include CodeReuseHelpers
 
         MSG = 'Do not add `expose` calls to high-impact entities. ' \
-          'Create a new, feature-bounded entity instead. ' \
+          'Rearchitect to avoid needing the field, make the field opt-in, ' \
+          'or create a new, feature-bounded entity instead. ' \
           'See https://docs.gitlab.com/development/api_styleguide/#high-impact-entities-and-feature-bounded-entities'
 
         IMPACT_MSG = 'Do not add `expose` calls to high-impact entities. ' \
           'This field would be exposed on ~%{usage_radius} API endpoints. ' \
-          'Create a new, feature-bounded entity instead. ' \
+          'Rearchitect to avoid needing the field, make the field opt-in, ' \
+          'or create a new, feature-bounded entity instead. ' \
           'See https://docs.gitlab.com/development/api_styleguide/#high-impact-entities-and-feature-bounded-entities'
 
         RESTRICT_ON_SEND = %i[expose].freeze
@@ -75,10 +78,7 @@ module RuboCop
           entry = allowlist_entry_for(file_path_for_node(node))
           return unless entry
 
-          field_name = extract_field_name(node)
-          return unless field_name
-
-          @exposures_by_field[field_name] << node
+          extract_field_names(node).each { |field_name| @exposures_by_field[field_name] << node }
         end
 
         alias_method :on_csend, :on_send
@@ -120,11 +120,8 @@ module RuboCop
           format(IMPACT_MSG, usage_radius: usage_radius)
         end
 
-        def extract_field_name(node)
-          first_arg = node.first_argument
-          return unless first_arg&.sym_type?
-
-          first_arg.value.to_s
+        def extract_field_names(node)
+          node.arguments.select { |arg| arg.type?(:sym, :str) }.map { |arg| arg.value.to_s }
         end
       end
     end

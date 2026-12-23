@@ -11,7 +11,7 @@ RSpec.describe Mutations::AlertManagement::HttpIntegration::Destroy, feature_cat
   let(:integration) { create(:alert_management_http_integration, project: project) }
   let(:args) { { id: GitlabSchema.id_from_object(integration) } }
 
-  specify { expect(described_class).to require_graphql_authorizations(:admin_operations) }
+  specify { expect(described_class).to require_graphql_authorizations(:delete_http_integration) }
 
   describe '#resolve' do
     subject(:resolve) { mutation_for(project, current_user).resolve(**args) }
@@ -48,7 +48,7 @@ RSpec.describe Mutations::AlertManagement::HttpIntegration::Destroy, feature_cat
 
     context 'when resource is not accessible to the user' do
       it 'raises an error if the resource is not accessible to the user' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
   end

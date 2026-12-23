@@ -73,7 +73,7 @@ RSpec.describe EE::AuthHelper, feature_category: :system_access do
       allow(::Gitlab::Auth::Ldap::Config).to receive(:servers).and_return([ldap_server_config])
     end
 
-    context 'LDAP server with optional smartcard auth' do
+    context 'when LDAP server has optional smartcard auth' do
       let(:smartcard_auth_status) { 'optional' }
 
       it 'returns true' do
@@ -85,7 +85,7 @@ RSpec.describe EE::AuthHelper, feature_category: :system_access do
       end
     end
 
-    context 'LDAP server with required smartcard auth' do
+    context 'when LDAP server has required smartcard auth' do
       let(:smartcard_auth_status) { 'required' }
 
       it 'returns true' do
@@ -97,7 +97,7 @@ RSpec.describe EE::AuthHelper, feature_category: :system_access do
       end
     end
 
-    context 'LDAP server with disabled smartcard auth' do
+    context 'when LDAP server has disabled smartcard auth' do
       let(:smartcard_auth_status) { false }
 
       it 'returns false' do
@@ -109,7 +109,7 @@ RSpec.describe EE::AuthHelper, feature_category: :system_access do
       end
     end
 
-    context 'no matching LDAP server' do
+    context 'without matching LDAP server' do
       let(:smartcard_auth_status) { 'optional' }
 
       it 'returns false' do
@@ -131,7 +131,7 @@ RSpec.describe EE::AuthHelper, feature_category: :system_access do
       }
     end
 
-    subject { smartcard_login_button_category(provider_name) }
+    subject(:button_category) { smartcard_login_button_category(provider_name) }
 
     before do
       allow(::Gitlab::Auth::Smartcard).to receive(:enabled?).and_return(true)
@@ -142,7 +142,7 @@ RSpec.describe EE::AuthHelper, feature_category: :system_access do
       let(:smartcard_auth_status) { 'optional' }
 
       it 'returns the correct button category' do
-        expect(subject).to eq(:secondary)
+        expect(button_category).to eq(:secondary)
       end
     end
 
@@ -150,7 +150,7 @@ RSpec.describe EE::AuthHelper, feature_category: :system_access do
       let(:smartcard_auth_status) { 'required' }
 
       it 'returns the correct button category' do
-        expect(subject).to eq(:primary)
+        expect(button_category).to eq(:primary)
       end
     end
   end
@@ -357,7 +357,7 @@ RSpec.describe EE::AuthHelper, feature_category: :system_access do
 
     context 'when user can create service accounts' do
       before do
-        allow(helper).to receive(:can?).with('dummy_user', :create_service_account, group).and_return(true)
+        stub_ability('dummy_user', group, create_service_account: true)
       end
 
       it 'returns data for the service accounts UI with enabled as true' do
@@ -384,7 +384,7 @@ RSpec.describe EE::AuthHelper, feature_category: :system_access do
 
     context 'when user cannot create service accounts' do
       before do
-        allow(helper).to receive(:can?).with('dummy_user', :create_service_account, group).and_return(false)
+        stub_ability('dummy_user', group, create_service_account: false)
       end
 
       it 'returns data for the service accounts UI with enabled as false' do
@@ -407,7 +407,7 @@ RSpec.describe EE::AuthHelper, feature_category: :system_access do
 
     context 'when user can create service accounts' do
       before do
-        allow(helper).to receive(:can?).with(anything, :create_service_account, project).and_return(true)
+        stub_ability('dummy_user', project, create_service_account: true)
       end
 
       it 'returns data for the service accounts UI with enabled as true' do
@@ -434,7 +434,7 @@ RSpec.describe EE::AuthHelper, feature_category: :system_access do
 
     context 'when user cannot create service accounts' do
       before do
-        allow(helper).to receive(:can?).with(anything, :create_service_account, project).and_return(false)
+        stub_ability('dummy_user', project, create_service_account: false)
       end
 
       it 'returns data for the service accounts UI with enabled as false' do

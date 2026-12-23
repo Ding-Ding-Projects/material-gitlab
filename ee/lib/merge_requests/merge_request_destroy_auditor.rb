@@ -16,7 +16,6 @@ module MergeRequests
 
       audit_context = {
         name: event_name,
-        stream_only: true,
         author: current_user,
         target: merge_request,
         scope: merge_request.resource_parent,

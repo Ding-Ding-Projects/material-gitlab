@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::Evaluators::ReviewMergeRequest, feature_category: :duo_code_review do
+RSpec.describe Gitlab::Llm::Evaluators::ReviewMergeRequest, feature_category: :dap_code_review do
   describe '#execute' do
     subject(:evaluation_response) { described_class.new(user:, tracking_context:, options:).execute }
 

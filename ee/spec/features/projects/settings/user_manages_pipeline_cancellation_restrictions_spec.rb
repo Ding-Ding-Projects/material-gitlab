@@ -49,7 +49,7 @@ RSpec.describe 'User manages pipeline cancellation restrictions', :js, feature_c
     end
 
     it 'does not display radio options' do
-      expect(page).not_to have_selector('[data-testid="pipeline-cancel-restrictions"]')
+      expect(page).to have_no_testid('pipeline-cancel-restrictions')
     end
   end
 end

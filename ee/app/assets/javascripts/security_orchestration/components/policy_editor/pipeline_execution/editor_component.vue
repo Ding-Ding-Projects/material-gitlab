@@ -1,8 +1,7 @@
 <script>
-import { GlEmptyState } from '@gitlab/ui';
+import { GlEmptyState, GlToggle } from '@gitlab/ui';
 import { debounce } from 'lodash-es';
-import { setUrlFragment, queryToObject } from '~/lib/utils/url_utility';
-import { s__, __ } from '~/locale';
+import { setUrlFragment, queryToObject } from '@gitlab/frontend-utils';
 import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
 import SkipCiSelector from 'ee/security_orchestration/components/policy_editor/skip_ci_selector.vue';
 import { extractPolicyContent } from 'ee/security_orchestration/components/utils';
@@ -11,7 +10,6 @@ import {
   ACTIONS_LABEL,
   EDITOR_MODE_RULE,
   EDITOR_MODE_YAML,
-  PARSING_ERROR_MESSAGE,
   SECURITY_POLICY_ACTIONS,
 } from '../constants';
 import { doesFileExist, getMergeRequestConfig, policyBodyToYaml, policyToYaml } from '../utils';
@@ -28,6 +26,7 @@ import {
 import { CONDITIONS_LABEL, DEFAULT_PIPELINE_EXECUTION_POLICY, SCHEDULE } from './constants';
 
 export default {
+  name: 'PipelineExecutionEditorComponent',
   ACTION: 'actions',
   EDITOR_MODE_RULE,
   EDITOR_MODE_YAML,
@@ -36,25 +35,23 @@ export default {
     ACTION_SECTION_DISABLE_ERROR,
     ACTIONS_LABEL,
     CONDITIONS_LABEL,
-    PARSING_ERROR_MESSAGE,
-    notOwnerButtonText: __('Learn more'),
-    configurationTitle: s__('SecurityOrchestration|Additional configuration'),
   },
   components: {
     ActionSection,
     DisabledSection,
     GlEmptyState,
+    GlToggle,
     EditorLayout,
     RuleSection,
     SkipCiSelector,
   },
-  inject: [
-    'disableScanPolicyUpdate',
-    'namespacePath',
-    'policyEditorEmptyStateSvgPath',
-    'scanPolicyDocumentationPath',
-  ],
+  inject: ['namespacePath', 'policyEditorEmptyStateSvgPath', 'scanPolicyDocumentationPath'],
   props: {
+    disableScanPolicyUpdate: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
     errorSources: {
       type: Array,
       required: false,
@@ -139,7 +136,7 @@ export default {
   created() {
     this.handleFileValidation = debounce(this.doesFileExist, DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
   },
-  destroyed() {
+  unmounted() {
     this.handleFileValidation.cancel();
   },
   methods: {
@@ -270,7 +267,7 @@ export default {
     <template #settings>
       <disabled-section v-if="!isScheduledPolicy" :disabled="false">
         <template #title>
-          <h4>{{ $options.i18n.configurationTitle }}</h4>
+          <h4>{{ s__('SecurityOrchestration|Additional configuration') }}</h4>
         </template>
 
         <skip-ci-selector
@@ -278,15 +275,38 @@ export default {
           :skip-ci-configuration="policy.skip_ci"
           @changed="handleUpdateProperty"
         />
+
+        <div class="gl-mt-5">
+          <p class="gl-mb-3" data-testid="enforce-on-child-pipelines-help">
+            {{
+              s__(
+                'SecurityOrchestration|Also run policy jobs in child pipelines created with trigger:include.',
+              )
+            }}
+          </p>
+          <div class="gl-flex gl-min-h-8 gl-items-center">
+            <gl-toggle
+              :value="Boolean(policy.enforce_on_child_pipelines)"
+              :label="s__('SecurityOrchestration|Enforce the policy in child pipelines')"
+              label-position="left"
+              data-testid="enforce-on-child-pipelines"
+              @change="handleUpdateProperty('enforce_on_child_pipelines', $event)"
+            />
+          </div>
+        </div>
       </disabled-section>
     </template>
   </editor-layout>
 
   <gl-empty-state
     v-else
-    :description="$options.i18n.notOwnerDescription"
+    :description="
+      s__(
+        'SecurityOrchestration|Pipeline execution policies can only be created by project owners.',
+      )
+    "
     :primary-button-link="documentationPath"
-    :primary-button-text="$options.i18n.notOwnerButtonText"
+    :primary-button-text="__('Learn more')"
     :svg-path="policyEditorEmptyStateSvgPath"
     :svg-height="null"
     title=""

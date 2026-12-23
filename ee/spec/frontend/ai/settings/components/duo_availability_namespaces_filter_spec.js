@@ -90,25 +90,31 @@ describe('DuoAvailabilityNamespacesFilter', () => {
       expect(wrapper.emitted('filter')[0]).toEqual([{}]);
     });
 
-    it('emits adminLocked=true when the adminLocked token value is "true"', () => {
-      emitSubmit([{ type: 'adminLocked', value: { data: 'true' } }]);
+    describe('when the adminLocked token value is "true"', () => {
+      it('emits adminLocked=true', () => {
+        emitSubmit([{ type: 'adminLocked', value: { data: 'true' } }]);
 
-      expect(wrapper.emitted('filter')[0]).toEqual([{ adminLocked: true }]);
+        expect(wrapper.emitted('filter')[0]).toEqual([{ adminLocked: true }]);
+      });
     });
 
-    it('emits adminLocked=false when the adminLocked token value is "false"', () => {
-      emitSubmit([{ type: 'adminLocked', value: { data: 'false' } }]);
+    describe('when the adminLocked token value is "false"', () => {
+      it('emits adminLocked=false', () => {
+        emitSubmit([{ type: 'adminLocked', value: { data: 'false' } }]);
 
-      expect(wrapper.emitted('filter')[0]).toEqual([{ adminLocked: false }]);
+        expect(wrapper.emitted('filter')[0]).toEqual([{ adminLocked: false }]);
+      });
     });
 
-    it('uses the last adminLocked token when multiple are present', () => {
-      emitSubmit([
-        { type: 'adminLocked', value: { data: 'true' } },
-        { type: 'adminLocked', value: { data: 'false' } },
-      ]);
+    describe('when multiple adminLocked tokens are present', () => {
+      it('uses the last adminLocked token', () => {
+        emitSubmit([
+          { type: 'adminLocked', value: { data: 'true' } },
+          { type: 'adminLocked', value: { data: 'false' } },
+        ]);
 
-      expect(wrapper.emitted('filter')[0]).toEqual([{ adminLocked: false }]);
+        expect(wrapper.emitted('filter')[0]).toEqual([{ adminLocked: false }]);
+      });
     });
 
     it('emits duoAvailability as an array of the selected values', () => {
@@ -149,10 +155,12 @@ describe('DuoAvailabilityNamespacesFilter', () => {
       ]);
     });
 
-    it('emits an empty object when there is nothing to filter by', () => {
-      emitSubmit([]);
+    describe('when there is nothing to filter by', () => {
+      it('emits an empty object', () => {
+        emitSubmit([]);
 
-      expect(wrapper.emitted('filter')[0]).toEqual([{}]);
+        expect(wrapper.emitted('filter')[0]).toEqual([{}]);
+      });
     });
   });
 

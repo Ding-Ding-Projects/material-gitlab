@@ -2,18 +2,15 @@
 
 module Projects
   module Security
-    class DashboardController < Projects::ApplicationController
-      include SecurityAndCompliancePermissions
-      include SecurityDashboardsPermissions
+    class DashboardController < VulnerabilityBaseController
       include GovernUsageProjectTracking
 
       before_action do
         push_force_frontend_feature_flag(:vulnerabilities_across_contexts, ::Security::VAC.enabled?(project))
-        push_frontend_feature_flag(:security_dashboard_agentic_adoption, project)
         push_frontend_ability(ability: :access_advanced_vulnerability_management, resource: project, user: current_user)
+        push_frontend_feature_flag(:security_dashboard_resolved_by_source_chart, project)
+        push_frontend_feature_flag(:security_dashboard_funnel_report_types, project.root_ancestor, type: :beta)
       end
-
-      alias_method :vulnerable, :project
 
       feature_category :vulnerability_management
       urgency :low

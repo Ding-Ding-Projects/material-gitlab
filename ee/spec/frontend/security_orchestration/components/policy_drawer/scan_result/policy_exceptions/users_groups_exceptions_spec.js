@@ -108,7 +108,7 @@ describe('UsersGroupsExceptions', () => {
 
     it('renders accordion with correct header level', () => {
       expect(findAccordion().exists()).toBe(true);
-      expect(findAccordion().props('headerLevel')).toBe(3);
+      expect(findAccordion().props('headerLevel')).toBe(5);
     });
 
     it('displays correct title with zero count', () => {
@@ -119,9 +119,11 @@ describe('UsersGroupsExceptions', () => {
       expect(findPolicyExceptionsLoader()).toHaveLength(0);
     });
 
-    it('does not show user or group sections when no data', () => {
-      expect(findUserTitle().exists()).toBe(false);
-      expect(findGroupTitle().exists()).toBe(false);
+    describe('when no data', () => {
+      it('does not show user or group sections', () => {
+        expect(findUserTitle().exists()).toBe(false);
+        expect(findGroupTitle().exists()).toBe(false);
+      });
     });
   });
 
@@ -139,12 +141,16 @@ describe('UsersGroupsExceptions', () => {
       expect(findAccordionItem().props('title')).toBe('Users and Groups (4)');
     });
 
-    it('shows loading state when accordion is opened', async () => {
-      await findAccordionItem().vm.$emit('input', true);
+    describe('when accordion is opened', () => {
+      beforeEach(async () => {
+        await findAccordionItem().vm.$emit('input', true);
+      });
 
-      expect(findPolicyExceptionsLoader()).toHaveLength(2);
-      expect(findUsersLoader().props('label')).toBe('Loading users');
-      expect(findGroupsLoader().props('label')).toBe('Loading groups');
+      it('shows loading state', () => {
+        expect(findPolicyExceptionsLoader()).toHaveLength(2);
+        expect(findUsersLoader().props('label')).toBe('Loading users');
+        expect(findGroupsLoader().props('label')).toBe('Loading groups');
+      });
     });
   });
 
@@ -193,16 +199,21 @@ describe('UsersGroupsExceptions', () => {
       expect(findUserItems()).toHaveLength(2);
     });
 
-    it('shows fallback user IDs when loading fails', async () => {
-      searchProjectMembersHandler.mockRejectedValue(new Error('Network error'));
+    describe('when loading fails', () => {
+      beforeEach(async () => {
+        searchProjectMembersHandler.mockRejectedValue(new Error('Network error'));
 
-      await findAccordionItem().vm.$emit('input', true);
-      await waitForPromises();
+        await findAccordionItem().vm.$emit('input', true);
 
-      expect(findUserTitle().exists()).toBe(true);
-      expect(findFallbackUserIds()).toHaveLength(2);
-      expect(findFallbackUserIds().at(0).text()).toContain('id: 1');
-      expect(findFallbackUserIds().at(1).text()).toContain('id: 2');
+        await waitForPromises();
+      });
+
+      it('shows fallback user IDs', () => {
+        expect(findUserTitle().exists()).toBe(true);
+        expect(findFallbackUserIds()).toHaveLength(2);
+        expect(findFallbackUserIds().at(0).text()).toContain('id: 1');
+        expect(findFallbackUserIds().at(1).text()).toContain('id: 2');
+      });
     });
   });
 
@@ -249,16 +260,21 @@ describe('UsersGroupsExceptions', () => {
       expect(findGroupItems().at(1).findComponent(GlTruncate).props('text')).toBe('Group Two');
     });
 
-    it('shows fallback group IDs when loading fails', async () => {
-      getGroupsHandler.mockRejectedValue(new Error('Network error'));
+    describe('when loading fails', () => {
+      beforeEach(async () => {
+        getGroupsHandler.mockRejectedValue(new Error('Network error'));
 
-      await findAccordionItem().vm.$emit('input', true);
-      await waitForPromises();
+        await findAccordionItem().vm.$emit('input', true);
 
-      expect(findGroupTitle().exists()).toBe(true);
-      expect(findFallbackGroupIds()).toHaveLength(2);
-      expect(findFallbackGroupIds().at(0).text()).toContain('id: 10');
-      expect(findFallbackGroupIds().at(1).text()).toContain('id: 20');
+        await waitForPromises();
+      });
+
+      it('shows fallback group IDs', () => {
+        expect(findGroupTitle().exists()).toBe(true);
+        expect(findFallbackGroupIds()).toHaveLength(2);
+        expect(findFallbackGroupIds().at(0).text()).toContain('id: 10');
+        expect(findFallbackGroupIds().at(1).text()).toContain('id: 20');
+      });
     });
   });
 
@@ -307,38 +323,53 @@ describe('UsersGroupsExceptions', () => {
       });
     });
 
-    it('does not trigger loading when accordion is closed', async () => {
-      await findAccordionItem().vm.$emit('input', false);
+    describe('when accordion is closed', () => {
+      beforeEach(async () => {
+        await findAccordionItem().vm.$emit('input', false);
+      });
 
-      expect(searchProjectMembersHandler).not.toHaveBeenCalled();
-      expect(getGroupsHandler).not.toHaveBeenCalled();
+      it('does not trigger loading', () => {
+        expect(searchProjectMembersHandler).not.toHaveBeenCalled();
+        expect(getGroupsHandler).not.toHaveBeenCalled();
+      });
     });
 
-    it('only loads data once when accordion is opened multiple times', async () => {
-      searchProjectMembersHandler.mockResolvedValue({
-        data: {
-          project: { id: '1', projectMembers: { nodes: mockLoadedUsers, pageInfo: {} } },
-        },
+    describe('when accordion is opened multiple times', () => {
+      let firstUserCallCount;
+      let firstGroupCallCount;
+
+      beforeEach(async () => {
+        searchProjectMembersHandler.mockResolvedValue({
+          data: {
+            project: { id: '1', projectMembers: { nodes: mockLoadedUsers, pageInfo: {} } },
+          },
+        });
+
+        getGroupsHandler.mockResolvedValue({
+          data: {
+            groups: { nodes: mockLoadedGroups, pageInfo: {} },
+          },
+        });
+
+        // First open
+        await findAccordionItem().vm.$emit('input', true);
+
+        await waitForPromises();
+
+        firstUserCallCount = searchProjectMembersHandler.mock.calls.length;
+
+        firstGroupCallCount = getGroupsHandler.mock.calls.length;
+
+        // Second open
+        await findAccordionItem().vm.$emit('input', true);
+
+        await waitForPromises();
       });
-      getGroupsHandler.mockResolvedValue({
-        data: {
-          groups: { nodes: mockLoadedGroups, pageInfo: {} },
-        },
+
+      it('only loads data once', () => {
+        expect(searchProjectMembersHandler.mock.calls).toHaveLength(firstUserCallCount);
+        expect(getGroupsHandler.mock.calls).toHaveLength(firstGroupCallCount);
       });
-
-      // First open
-      await findAccordionItem().vm.$emit('input', true);
-      await waitForPromises();
-
-      const firstUserCallCount = searchProjectMembersHandler.mock.calls.length;
-      const firstGroupCallCount = getGroupsHandler.mock.calls.length;
-
-      // Second open
-      await findAccordionItem().vm.$emit('input', true);
-      await waitForPromises();
-
-      expect(searchProjectMembersHandler.mock.calls).toHaveLength(firstUserCallCount);
-      expect(getGroupsHandler.mock.calls).toHaveLength(firstGroupCallCount);
     });
   });
 });

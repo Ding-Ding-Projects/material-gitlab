@@ -8,6 +8,8 @@ module Types
       graphql_name 'WorkItemLifecycle'
       description 'Represents a lifecycle for work items'
 
+      authorize_granular_token parent_authorizes: :read_work_item
+
       def self.authorization_scopes
         super + [:ai_workflows]
       end

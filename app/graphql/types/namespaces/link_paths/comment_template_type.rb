@@ -6,6 +6,8 @@ module Types
       class CommentTemplateType < BaseObject # rubocop:disable Graphql/AuthorizeTypes -- parent is already authorized
         graphql_name 'CommentTemplatePath'
 
+        authorize_granular_token parent_authorizes: :read_namespace
+
         field :href,
           GraphQL::Types::String,
           null: false,

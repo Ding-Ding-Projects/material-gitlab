@@ -2,17 +2,13 @@
 
 require 'spec_helper'
 
-RSpec.describe Resolvers::Ai::ChatMessagesResolver, feature_category: :duo_chat do
+RSpec.describe Resolvers::Ai::ChatMessagesResolver, feature_category: :chat_engine do
   include GraphqlHelpers
 
   describe '#resolve' do
-    let_it_be(:project) { create(:project) }
-    let_it_be(:user) { create(:user).tap { |u| project.add_developer(u) } }
-    let_it_be(:another_user) do
-      create(:user).tap do |u|
-        project.add_developer(u)
-      end
-    end
+    let_it_be(:user) { create(:user) }
+    let_it_be(:another_user) { create(:user) }
+    let_it_be(:project) { create(:project, developers: [user, another_user]) }
 
     let(:args) { {} }
 
@@ -27,12 +23,12 @@ RSpec.describe Resolvers::Ai::ChatMessagesResolver, feature_category: :duo_chat 
         create(:ai_conversation_thread, user: user, conversation_type: :duo_chat_legacy)
       end
 
-      let!(:message) do
-        create(:ai_conversation_message, created_at: Time.new(2020, 2, 2, 17, 30, 45, '+00:00'),
-          thread: thread, message_xid: 'message_xid')
-      end
-
       shared_examples_for 'message response' do
+        let!(:message) do
+          create(:ai_conversation_message, created_at: Time.new(2020, 2, 2, 17, 30, 45, '+00:00'),
+            thread: thread, message_xid: 'message_xid')
+        end
+
         it 'returns the message' do
           expect(resolver).to match([message])
         end

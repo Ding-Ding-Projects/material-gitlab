@@ -2,8 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Projects::DuoAgentsPlatform', :saas_gitlab_com_subscriptions, type: :request,
-  feature_category: :workflow_catalog do
+RSpec.describe 'Projects::DuoAgentsPlatform', :saas_gitlab_com_subscriptions,
+  feature_category: :ai_catalog_curation do
   let_it_be(:developer) { create(:user, :with_namespace) }
   let_it_be(:maintainer) { create(:user, :with_namespace) }
   let_it_be(:reporter) { create(:user, :with_namespace) }
@@ -46,7 +46,140 @@ RSpec.describe 'Projects::DuoAgentsPlatform', :saas_gitlab_com_subscriptions, ty
         it 'pushes feature flags to frontend' do
           get project_automate_agent_sessions_path(project)
 
-          expect(response.body).to include('aiCatalogThirdPartyFlows')
+          expect(response.body).to have_pushed_frontend_feature_flags(
+            aiCatalogThirdPartyFlows: true,
+            aiCatalogSkills: true,
+            aiCatalogFlowAgentReferences: true
+          )
+        end
+
+        it 'pushes the flow variables feature flag scoped to the project' do
+          stub_feature_flags(ai_catalog_flow_variables: project)
+
+          get project_automate_agent_sessions_path(project)
+
+          expect(response.body).to have_pushed_frontend_feature_flags(aiCatalogFlowVariables: true)
+        end
+
+        context 'when ai_catalog_flow_variables is enabled for another project' do
+          before do
+            stub_feature_flags(ai_catalog_flow_variables: create(:project))
+          end
+
+          it 'pushes the flow variables feature flag as disabled' do
+            get project_automate_agent_sessions_path(project)
+
+            expect(response.body).to have_pushed_frontend_feature_flags(aiCatalogFlowVariables: false)
+          end
+        end
+
+        context 'when ai_catalog_group_inherited_consumers is enabled for another group' do
+          before do
+            stub_feature_flags(ai_catalog_group_inherited_consumers: create(:group))
+          end
+
+          it 'does not push the flag for this project' do
+            get project_automate_agent_sessions_path(project)
+
+            expect(response.body).to have_pushed_frontend_feature_flags(aiCatalogGroupInheritedConsumers: false)
+          end
+        end
+
+        it 'pushes ai_catalog_group_inherited_consumers scoped to the root ancestor' do
+          stub_feature_flags(ai_catalog_group_inherited_consumers: group)
+
+          get project_automate_agent_sessions_path(project)
+
+          expect(response.body).to have_pushed_frontend_feature_flags(aiCatalogGroupInheritedConsumers: true)
+        end
+
+        context 'when dap_software_factory is enabled for another group' do
+          before do
+            stub_feature_flags(dap_software_factory: create(:group))
+          end
+
+          it 'does not push the flag for this project' do
+            get project_automate_agent_sessions_path(project)
+
+            expect(response.body).to have_pushed_frontend_feature_flags(dapSoftwareFactory: false)
+          end
+        end
+
+        context 'when the project is in a subgroup' do
+          let_it_be(:subgroup_project) { create(:project, group: create(:group, parent: group)) }
+
+          before do
+            subgroup_project.project_setting.update!(duo_remote_flows_enabled: true, duo_features_enabled: true)
+          end
+
+          it 'pushes dap_software_factory scoped to the root ancestor' do
+            stub_feature_flags(dap_software_factory: group)
+
+            get project_automate_agent_sessions_path(subgroup_project)
+
+            expect(response.body).to have_pushed_frontend_feature_flags(dapSoftwareFactory: true)
+          end
+        end
+
+        it 'pushes dap_software_factory scoped to the project' do
+          stub_feature_flags(dap_software_factory: project)
+
+          get project_automate_agent_sessions_path(project)
+
+          expect(response.body).to have_pushed_frontend_feature_flags(dapSoftwareFactory: true)
+        end
+
+        context 'when ai_catalog_dap_factories is enabled for another project' do
+          before do
+            stub_feature_flags(ai_catalog_dap_factories: create(:project))
+          end
+
+          it 'does not push the flag for this project' do
+            get project_automate_agent_sessions_path(project)
+
+            expect(response.body).to have_pushed_frontend_feature_flags(aiCatalogDapFactories: false)
+          end
+        end
+
+        it 'pushes ai_catalog_dap_factories scoped to the project' do
+          stub_feature_flags(ai_catalog_dap_factories: project)
+
+          get project_automate_agent_sessions_path(project)
+
+          expect(response.body).to have_pushed_frontend_feature_flags(aiCatalogDapFactories: true)
+        end
+
+        context 'when ai_catalog_flow_agent_references is enabled for another project' do
+          before do
+            stub_feature_flags(ai_catalog_flow_agent_references: create(:project, group: group))
+          end
+
+          it 'does not push the flag for this project' do
+            get project_automate_agent_sessions_path(project)
+
+            expect(response.body).to have_pushed_frontend_feature_flags(aiCatalogFlowAgentReferences: false)
+          end
+        end
+
+        it 'pushes ai_catalog_flow_agent_references scoped to the project' do
+          stub_feature_flags(ai_catalog_flow_agent_references: project)
+
+          get project_automate_agent_sessions_path(project)
+
+          expect(response.body).to have_pushed_frontend_feature_flags(aiCatalogFlowAgentReferences: true)
+        end
+
+        context 'when experiment and beta features are not available for the project' do
+          before do
+            allow(::Gitlab::Llm::StageCheck).to receive(:available?)
+              .with(project, :ai_catalog_flow_agent_references).and_return(false)
+          end
+
+          it 'does not push ai_catalog_flow_agent_references' do
+            get project_automate_agent_sessions_path(project)
+
+            expect(response.body).to have_pushed_frontend_feature_flags(aiCatalogFlowAgentReferences: false)
+          end
         end
 
         context 'when accessing a specific agent session' do
@@ -71,6 +204,25 @@ RSpec.describe 'Projects::DuoAgentsPlatform', :saas_gitlab_com_subscriptions, ty
 
             expect(response).to have_gitlab_http_status(:not_found)
           end
+
+          it 'returns 404 when the user cannot read the session' do
+            foreign_workflow = create(:duo_workflows_workflow, project: project, user: maintainer,
+              messaging_callback_context: { 'adapter' => 'slack' })
+
+            get project_automate_path(project, vueroute: "agent-sessions/#{foreign_workflow.id}")
+
+            expect(response).to have_gitlab_http_status(:not_found)
+          end
+
+          it 'renders another user note-mention session (gitlab_duo_note)' do
+            foreign_workflow = create(:duo_workflows_workflow, project: project, user: maintainer,
+              environment: :web,
+              messaging_callback_context: { 'adapter' => 'gitlab_duo_note', 'note_id' => 1 })
+
+            get project_automate_path(project, vueroute: "agent-sessions/#{foreign_workflow.id}")
+
+            expect(response).to have_gitlab_http_status(:ok)
+          end
         end
       end
 
@@ -89,22 +241,10 @@ RSpec.describe 'Projects::DuoAgentsPlatform', :saas_gitlab_com_subscriptions, ty
           allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :ai_catalog).and_return(false)
         end
 
-        it 'renders the agent sessions page because ai_catalog_public_explore is enabled' do
+        it 'renders the agent sessions page' do
           get project_automate_agent_sessions_path(project)
 
           expect(response).to have_gitlab_http_status(:ok)
-        end
-
-        context 'and ai_catalog_public_explore is disabled' do
-          before do
-            stub_feature_flags(ai_catalog_public_explore: false)
-          end
-
-          it 'returns a 404' do
-            get project_automate_agent_sessions_path(project)
-
-            expect(response).to have_gitlab_http_status(:not_found)
-          end
         end
       end
 
@@ -144,6 +284,38 @@ RSpec.describe 'Projects::DuoAgentsPlatform', :saas_gitlab_com_subscriptions, ty
 
         expect(response).to have_gitlab_http_status(:not_found)
       end
+
+      context 'when requesting the bare automate route' do
+        it 'returns 200 because the route serves the AI Catalog' do
+          get project_automate_path(project)
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+
+        context 'when ai_catalog_unified_views is disabled' do
+          before do
+            stub_feature_flags(ai_catalog_unified_views: false)
+          end
+
+          it 'returns 404' do
+            get project_automate_path(project)
+
+            expect(response).to have_gitlab_http_status(:not_found)
+          end
+        end
+      end
+    end
+
+    context 'when the Duo Agent Platform is not enabled for the namespace' do
+      before do
+        group.ai_settings.update!(duo_agent_platform_enabled: false)
+      end
+
+      it 'returns 404' do
+        get project_automate_agent_sessions_path(project)
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
     end
 
     context 'when vueroute is agents' do
@@ -169,9 +341,7 @@ RSpec.describe 'Projects::DuoAgentsPlatform', :saas_gitlab_com_subscriptions, ty
     end
 
     context 'when vueroute is flow-triggers' do
-      context 'when user can manage ai flow triggers' do
-        let(:user) { maintainer }
-
+      context 'when user can read but not manage ai flow triggers' do
         it 'renders successfully' do
           get project_automate_flow_triggers_path(project)
 
@@ -179,7 +349,9 @@ RSpec.describe 'Projects::DuoAgentsPlatform', :saas_gitlab_com_subscriptions, ty
         end
       end
 
-      context 'when user cannot manage ai flow triggers' do
+      context 'when user cannot read ai flow triggers' do
+        let(:user) { reporter }
+
         it 'returns 404' do
           get project_automate_flow_triggers_path(project)
 
@@ -221,91 +393,6 @@ RSpec.describe 'Projects::DuoAgentsPlatform', :saas_gitlab_com_subscriptions, ty
       end
     end
 
-    context 'when vueroute is onboarding' do
-      before do
-        stub_feature_flags(duo_agent_onboarding: true)
-
-        allow_next_instance_of(Repository) do |repo|
-          allow(repo).to receive_messages(exists?: true, blob_at: nil)
-        end
-
-        allow_next_instance_of(Gitlab::CodeOwners::Loader) do |loader|
-          allow(loader).to receive(:members).and_return([])
-        end
-      end
-
-      context 'when user has duo_workflow access' do
-        it 'returns successfully' do
-          get project_automate_onboarding_path(project)
-
-          expect(response).to have_gitlab_http_status(:ok)
-        end
-
-        it 'pushes the onboarding setup path and initializer state', :aggregate_failures do
-          get project_automate_onboarding_path(project)
-
-          expect(response.body).to include('onboarding_setup_path')
-          expect(response.body).to include('onboarding_initializers')
-          expect(response.body).to include('init_project_context')
-          expect(response.body).to include('init_execution_env')
-          expect(response.body).to include('init_mr_review_instructions')
-          expect(response.body).to include('init_codeowners')
-          expect(response.body).to include('init_chat_rules')
-        end
-
-        it 'pushes the readiness state and the manage-project ability', :aggregate_failures do
-          get project_automate_onboarding_path(project)
-
-          expect(response.body).to include('onboarding_readiness')
-          expect(response.body).to include('dap_available')
-          expect(response.body).to include('environment_healthy')
-          expect(response.body).to include('group_settings_path')
-          expect(response.body).to include('onboarding_capabilities')
-          expect(response.body).to include('can_admin_project')
-        end
-
-        context 'when an onboarding workflow is tracked for an initializer' do
-          let!(:persisted_workflow) { create(:duo_workflows_workflow, :running, project: project) }
-
-          before do
-            allow_next_instance_of(Ai::Catalog::Onboarding::WorkflowTracker) do |tracker|
-              allow(tracker).to receive(:workflow_for).and_return(nil)
-              allow(tracker).to receive(:workflow_for).with('init_project_context').and_return(persisted_workflow)
-            end
-          end
-
-          it 'reflects the tracked workflow status and id in the gon payload', :aggregate_failures do
-            get project_automate_onboarding_path(project)
-
-            expect(response.body).to include('"status":"running"')
-            expect(response.body).to include("\"workflow_id\":#{persisted_workflow.id}")
-          end
-        end
-      end
-
-      context 'when the feature flag is disabled' do
-        before do
-          stub_feature_flags(duo_agent_onboarding: false)
-        end
-
-        it 'returns 404' do
-          get project_automate_onboarding_path(project)
-
-          expect(response).to have_gitlab_http_status(:not_found)
-        end
-      end
-
-      context 'when user lacks duo_workflow access' do
-        let(:user) { reporter }
-
-        it 'returns 404' do
-          get project_automate_onboarding_path(project)
-
-          expect(response).to have_gitlab_http_status(:not_found)
-        end
-      end
-    end
-
     context 'when vueroute is mcp-servers' do
       context 'when user can read mcp servers' do
         it 'returns successfully' do
@@ -322,6 +409,97 @@ RSpec.describe 'Projects::DuoAgentsPlatform', :saas_gitlab_com_subscriptions, ty
 
         it 'returns 404' do
           get project_automate_mcp_servers_path(project)
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
+      end
+    end
+
+    context 'when vueroute is skills' do
+      context 'when the ai_catalog_skills feature flag is enabled' do
+        it 'returns successfully' do
+          get project_automate_skills_path(project)
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+
+        context 'when user cannot read catalog items' do
+          let_it_be(:project) { create(:project, :public, group: group) }
+          let_it_be(:non_member) { create(:user) }
+          let(:user) { non_member }
+
+          it 'returns 404' do
+            get project_automate_skills_path(project)
+
+            expect(response).to have_gitlab_http_status(:not_found)
+          end
+        end
+      end
+
+      context 'when the ai_catalog_skills feature flag is disabled' do
+        before do
+          stub_feature_flags(ai_catalog_skills: false)
+        end
+
+        it 'returns 404' do
+          get project_automate_skills_path(project)
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
+      end
+    end
+
+    context 'when vueroute is software-factory' do
+      let(:user) { maintainer }
+
+      it 'returns successfully' do
+        get project_automate_software_factory_path(project)
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      context 'when the dap_software_factory feature flag is disabled' do
+        before do
+          stub_feature_flags(dap_software_factory: false)
+        end
+
+        it 'returns 404' do
+          get project_automate_software_factory_path(project)
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
+      end
+
+      context 'when the ai_catalog_dap_factories feature flag is disabled' do
+        before do
+          stub_feature_flags(ai_catalog_dap_factories: false)
+        end
+
+        it 'returns 404' do
+          get project_automate_software_factory_path(project)
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
+      end
+
+      context 'when user cannot update ai flow triggers' do
+        let(:user) { developer }
+
+        it 'returns 404' do
+          get project_automate_software_factory_path(project)
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
+      end
+
+      context 'when user cannot read ai flow triggers' do
+        before do
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(user, :read_ai_flow_trigger, project).and_return(false)
+        end
+
+        it 'returns 404' do
+          get project_automate_software_factory_path(project)
 
           expect(response).to have_gitlab_http_status(:not_found)
         end
@@ -357,85 +535,19 @@ RSpec.describe 'Projects::DuoAgentsPlatform', :saas_gitlab_com_subscriptions, ty
     end
   end
 
-  describe 'POST /:namespace/:project/-/automate/onboarding/setup' do
-    let(:run_result) { ServiceResponse.success(payload: { workflow_id: 42 }) }
-
-    before do
-      stub_feature_flags(duo_agent_onboarding: true)
-
-      allow_next_instance_of(Ai::Catalog::Onboarding::RunService) do |svc|
-        allow(svc).to receive(:execute).and_return(run_result)
-      end
-    end
-
-    def post_setup(params = { event_type: 'init_project_context' })
-      post project_automate_onboarding_setup_path(project), params: params
-    end
-
-    context 'when the feature flag is disabled' do
-      before do
-        stub_feature_flags(duo_agent_onboarding: false)
-      end
-
-      it 'returns 404' do
-        post_setup
-
-        expect(response).to have_gitlab_http_status(:not_found)
-      end
-    end
-
-    context 'when the user lacks duo_workflow access' do
-      let(:user) { reporter }
-
-      it 'returns 403' do
-        post_setup
-
-        expect(response).to have_gitlab_http_status(:forbidden)
-      end
-    end
-
-    context 'when the run succeeds' do
-      it 'returns 201 with the workflow id', :aggregate_failures do
-        post_setup
-
-        expect(response).to have_gitlab_http_status(:created)
-        expect(json_response['workflow_id']).to eq(42)
-      end
-
-      it 'passes the initializer key to the run service' do
-        expect(Ai::Catalog::Onboarding::RunService).to receive(:new).with(
-          project: project, current_user: user, params: { event_type: 'improve_ci' }
-        ).and_return(instance_double(Ai::Catalog::Onboarding::RunService, execute: run_result))
-
-        post_setup(event_type: 'improve_ci')
-      end
-    end
-
-    context 'when the run fails' do
-      let(:run_result) { ServiceResponse.error(message: 'nope') }
-
-      it 'returns 422 with the error message', :aggregate_failures do
-        post_setup
-
-        expect(response).to have_gitlab_http_status(:unprocessable_entity)
-        expect(json_response['message']).to eq('nope')
-      end
-    end
-  end
-
   describe 'feature category assignment' do
-    it 'returns workflow_catalog for the agents route' do
+    it 'returns ai_catalog_curation for the agents route' do
       controller = Projects::DuoAgentsPlatformController.new
       allow(controller).to receive(:params).and_return(ActionController::Parameters.new(vueroute: 'agents'))
 
-      expect(controller.feature_category).to eq('workflow_catalog')
+      expect(controller.feature_category).to eq('ai_catalog_curation')
     end
 
-    it 'returns workflow_catalog for the flows route' do
+    it 'returns ai_catalog_curation for the flows route' do
       controller = Projects::DuoAgentsPlatformController.new
       allow(controller).to receive(:params).and_return(ActionController::Parameters.new(vueroute: 'flows'))
 
-      expect(controller.feature_category).to eq('workflow_catalog')
+      expect(controller.feature_category).to eq('ai_catalog_curation')
     end
 
     it 'returns duo_agent_platform for the triggers route' do
@@ -452,11 +564,11 @@ RSpec.describe 'Projects::DuoAgentsPlatform', :saas_gitlab_com_subscriptions, ty
       expect(controller.feature_category).to eq('duo_agent_platform')
     end
 
-    it 'returns workflow_catalog when no vueroute is set' do
+    it 'returns ai_catalog_curation when no vueroute is set' do
       controller = Projects::DuoAgentsPlatformController.new
       allow(controller).to receive(:params).and_return(ActionController::Parameters.new({}))
 
-      expect(controller.feature_category).to eq('workflow_catalog')
+      expect(controller.feature_category).to eq('ai_catalog_curation')
     end
   end
 end

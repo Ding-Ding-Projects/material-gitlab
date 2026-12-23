@@ -6,14 +6,8 @@ module Users
 
     attr_reader :wrapper_options, :dismiss_options
 
-    # Due to the way rendering in the controller/rack context happens
-    # we need to make this a separate module to execute call
-    # instead of defining this in the base dismissible class.
-    # When we put this in the base dismissible class it renders parent
-    # inside of parent as each class along the way will execute a parent
-    # render.
-    # This placement and then calling inside the child classes
-    # solves that.
+    # @note Keep `call` in this module, which each component includes. In a shared superclass,
+    #   each class in the chain renders its parent, so the parent renders inside itself.
     def call
       if wrapper_options?
         render_with_wrapper_options(wrapper_options)

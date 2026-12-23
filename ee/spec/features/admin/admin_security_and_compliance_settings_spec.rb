@@ -4,9 +4,11 @@ require 'spec_helper'
 
 RSpec.describe 'Admin updates Security and Compliance settings', feature_category: :vulnerability_management do
   let_it_be(:admin) { create(:admin) }
+  let_it_be(:default_organization) { create(:organization) }
 
   before do
     stub_env('IN_MEMORY_APPLICATION_SETTINGS', 'false')
+    allow(Organizations::Organization).to receive(:default_organization).and_return(default_organization)
     sign_in(admin)
     enable_admin_mode!(admin)
     stub_licensed_features(sast: true)
@@ -23,7 +25,7 @@ RSpec.describe 'Admin updates Security and Compliance settings', feature_categor
         click_button 'Save changes'
       end
 
-      expect(page).to have_content 'Application settings saved successfully'
+      expect(page).to have_text 'Application settings saved successfully'
       expect(current_settings.security_scan_stale_after_days).to eq(45)
     end
 
@@ -33,7 +35,7 @@ RSpec.describe 'Admin updates Security and Compliance settings', feature_categor
         click_button 'Save changes'
       end
 
-      expect(page).to have_content 'must be between 7 and 90 days'
+      expect(page).to have_text 'must be between 7 and 90 days'
     end
 
     it 'validates maximum retention period' do
@@ -42,7 +44,7 @@ RSpec.describe 'Admin updates Security and Compliance settings', feature_categor
         click_button 'Save changes'
       end
 
-      expect(page).to have_content 'must be between 7 and 90 days'
+      expect(page).to have_text 'must be between 7 and 90 days'
     end
 
     it 'persists the setting value after page reload' do
@@ -51,7 +53,7 @@ RSpec.describe 'Admin updates Security and Compliance settings', feature_categor
         click_button 'Save changes'
       end
 
-      expect(page).to have_content 'Application settings saved successfully'
+      expect(page).to have_text 'Application settings saved successfully'
 
       visit security_and_compliance_admin_application_settings_path
 

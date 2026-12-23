@@ -18,7 +18,7 @@ module Routing
       project_environment_path(environment.project, environment, *args)
     end
 
-    def environment_delete_path(environment, *args)
+    def environment_delete_path(environment, *_args)
       expose_path(api_v4_projects_environments_path(id: environment.project.id, environment_id: environment.id))
     end
 
@@ -81,7 +81,7 @@ module Routing
       end
     end
 
-    def toggle_subscription_path(entity, *args)
+    def toggle_subscription_path(entity, *_args)
       if entity.is_a?(Issue)
         toggle_subscription_project_issue_path(entity.project, entity)
       else

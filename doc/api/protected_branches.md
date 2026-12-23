@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Repository Services
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Protected branches API
 ---
 
@@ -17,6 +17,27 @@ Use this API to manage [protected branches](../user/project/repository/branches/
 GitLab Premium and GitLab Ultimate support more granular protections for pushing to branches.
 Administrators can grant permission to modify and push to protected branches only to deploy keys,
 instead of specific users.
+
+In push, merge, and unprotect access levels, `group_id` and `deploy_key_id` are `null` if you cannot
+view the group or deploy key. In that case, `access_level_description` is `Group` or `Deploy key`.
+
+## Rate limits
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267714) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `protected_branch_write_rate_limit_enforce`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+By default, each user can protect or unprotect branches 5,000 times every hour in each top-level group or personal namespace.
+Protect and unprotect requests share this limit.
+Requests to update a protected branch do not count against it.
+Administrators can change the limit with the `protected_branch_write_limit` [application setting](settings.md#available-settings).
+After you reach the limit, you receive [`429 Too Many Requests`](rest/troubleshooting.md#status-codes).
 
 ## Valid access levels
 
@@ -84,6 +105,7 @@ following response attributes:
 | `push_access_levels[].id`                        | integer | ID of the push access level configuration. |
 | `push_access_levels[].member_role_id`            | integer | ID of the custom member role with push access. Ultimate only. |
 | `push_access_levels[].user_id`                   | integer | ID of the user with push access. Premium and Ultimate only. |
+{.sortable}
 
 In the following example request, the project ID is `5`.
 
@@ -235,6 +257,7 @@ following response attributes:
 | `push_access_levels[].id`                        | integer | ID of the push access level configuration. |
 | `push_access_levels[].member_role_id`            | integer | ID of the custom member role with push access. Ultimate only. |
 | `push_access_levels[].user_id`                   | integer | ID of the user with push access. Premium and Ultimate only. |
+{.sortable}
 
 In the following example request, the project ID is `5` and branch name is `main`:
 
@@ -307,11 +330,17 @@ Example response:
 - `deploy_key_id` configuration [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/166598) in GitLab 17.5.
 - `deploy_key_id` configuration [moved](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/224542) from GitLab Premium to GitLab Free in GitLab 18.10.
 - `member_role_id` parameter [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/241819) in GitLab 19.2 [with a feature flag](../administration/feature_flags/_index.md) named `custom_roles_for_protected_branches`. Disabled by default.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/594891) in GitLab 19.4. Feature flag `custom_roles_for_protected_branches` removed.
 
 {{< /history >}}
 
 Protect a single repository branch or several project repository
 branches using a wildcard protected branch.
+
+By default, GitLab protects a project's default branch when the branch is created,
+based on the [initial default branch protection](../user/project/repository/branches/default.md#protect-initial-default-branches) settings.
+If the branch or wildcard is already protected, the API returns `409 Conflict`.
+To change an existing protection, update the protected branch instead.
 
 ```plaintext
 POST /projects/:id/protected_branches
@@ -331,6 +360,7 @@ Supported attributes:
 | `merge_access_level`           | integer           | No       | Access levels allowed to merge. Default is `40` (Maintainer role). |
 | `push_access_level`            | integer           | No       | Access levels allowed to push. Default is `40` (Maintainer role). |
 | `unprotect_access_level`       | integer           | No       | Access levels allowed to unprotect. Default is `40` (Maintainer role). `0` (No access) is not valid. |
+{.sortable}
 
 When you configure access levels:
 
@@ -375,6 +405,7 @@ following response attributes:
 | `unprotect_access_levels[].id`                       | integer | ID of the unprotect access level configuration. |
 | `unprotect_access_levels[].member_role_id`           | integer | ID of the custom member role with unprotect access. Ultimate only. |
 | `unprotect_access_levels[].user_id`                  | integer | ID of the user with unprotect access. Premium and Ultimate only. |
+{.sortable}
 
 In the following example request, the project ID is `5` and branch name is `*-stable`.
 
@@ -609,12 +640,6 @@ The following example response includes:
 
 {{< /details >}}
 
-{{< history >}}
-
-- Moved to GitLab Premium in 13.9.
-
-{{< /history >}}
-
 Example request:
 
 ```shell
@@ -762,6 +787,7 @@ curl --request DELETE \
 
 - `deploy_key_id` configuration [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/166598) in GitLab 17.5.
 - `member_role_id` parameter [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/241819) in GitLab 19.2 [with a feature flag](../administration/feature_flags/_index.md) named `custom_roles_for_protected_branches`. Disabled by default.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/594891) in GitLab 19.5. Feature flag `custom_roles_for_protected_branches` removed.
 
 {{< /history >}}
 
@@ -778,10 +804,11 @@ Supported attributes:
 | `id`                           | integer or string | Yes      | ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths). |
 | `name`                         | string            | Yes      | Name of the branch or wildcard. |
 | `allow_force_push`             | boolean           | No       | If `true`, members who can push to this branch can also force push. |
-| `allowed_to_merge`             | array             | No       | Array of merge access levels, with each described by a hash of the form `{user_id: integer}`, `{group_id: integer}`, `{member_role_id: integer}`, or `{access_level: integer}`. `user_id`, `group_id`, and `access_level` are Premium and Ultimate only. `member_role_id` is Ultimate only. |
-| `allowed_to_push`              | array             | No       | Array of push access levels, with each described by a hash of the form `{user_id: integer}`, `{group_id: integer}`, `{member_role_id: integer}`, `{deploy_key_id: integer}`, or `{access_level: integer}`. `user_id`, `group_id`, and `access_level` are Premium and Ultimate only. `member_role_id` is Ultimate only. |
+| `allowed_to_merge`             | array             | No       | Array of merge access levels, with each described by a hash of the form `{user_id: integer}`, `{group_id: integer}`, `{member_role_id: integer}`, `{access_level: integer}`, or `{id: integer, _destroy: true}` to destroy an existing access level. `user_id`, `group_id`, and `access_level` are Premium and Ultimate only. `member_role_id` is Ultimate only. |
+| `allowed_to_push`              | array             | No       | Array of push access levels, with each described by a hash of the form `{user_id: integer}`, `{group_id: integer}`, `{member_role_id: integer}`, `{deploy_key_id: integer}`, `{access_level: integer}`, or `{id: integer, _destroy: true}` to destroy an existing access level. `user_id`, `group_id`, and `access_level` are Premium and Ultimate only. `member_role_id` is Ultimate only. |
 | `allowed_to_unprotect`         | array             | No       | Array of unprotect access levels, with each described by a hash of the form `{user_id: integer}`, `{group_id: integer}`, `{member_role_id: integer}`, `{access_level: integer}`, or `{id: integer, _destroy: true}` to destroy an existing access level. `user_id`, `group_id`, and `access_level` are Premium and Ultimate only. `member_role_id` is Ultimate only. Access level `No access` is not available for this field. |
 | `code_owner_approval_required` | boolean           | No       | If `true`, prevents pushes to this branch if it matches an item in the [`CODEOWNERS` file](../user/project/codeowners/_index.md). Premium and Ultimate only. |
+{.sortable}
 
 For information about how access levels interact when you set multiple values,
 see [protect repository branches](#protect-repository-branches).
@@ -817,6 +844,7 @@ following response attributes:
 | `unprotect_access_levels[].id`                       | integer | ID of the unprotect access level configuration. |
 | `unprotect_access_levels[].member_role_id`           | integer | ID of the custom member role with unprotect access. Ultimate only. |
 | `unprotect_access_levels[].user_id`                  | integer | ID of the user with unprotect access. Premium and Ultimate only. |
+{.sortable}
 
 Example request:
 

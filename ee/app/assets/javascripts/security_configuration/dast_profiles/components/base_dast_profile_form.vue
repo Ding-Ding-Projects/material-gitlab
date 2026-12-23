@@ -13,12 +13,6 @@ export default {
     GlForm,
     GlModal,
   },
-  i18n: {
-    discardChangesHeader: s__('OnDemandScans|You have unsaved changes'),
-    discardChangesText: s__(
-      'OnDemandScans|Do you want to discard the changes or keep editing this profile? Unsaved changes will be lost.',
-    ),
-  },
   modal: {
     actionPrimary: {
       text: s__('OnDemandScans|Discard changes'),
@@ -69,7 +63,6 @@ export default {
       isLoading: false,
       showAlert: false,
       errors: [],
-      sharedData: {},
     };
   },
   watch: {
@@ -148,7 +141,7 @@ export default {
 <template>
   <gl-form novalidate @submit.prevent="onSubmit">
     <h2 v-if="showHeader" class="gl-mb-6" data-testid="header">
-      <slot name="title"></slot>
+      <slot name="title" />
     </h2>
 
     <gl-alert
@@ -159,8 +152,8 @@ export default {
       :dismissible="false"
     >
       <template v-if="glSlots()['policy-profile-notice']" #default
-        ><slot name="policy-profile-notice"></slot
-      ></template>
+        ><slot name="policy-profile-notice"
+      /></template>
     </gl-alert>
 
     <gl-alert
@@ -170,13 +163,13 @@ export default {
       data-testid="dast-profile-form-alert"
       @dismiss="hideErrors"
     >
-      <slot name="error-message"></slot>
+      <slot name="error-message" />
       <ul v-if="errors.length" class="gl-mb-0 gl-mt-3">
         <li v-for="error in errors" :key="error" v-text="error"></li>
       </ul>
     </gl-alert>
 
-    <slot></slot>
+    <slot />
 
     <gl-button
       :disabled="isPolicyProfile"
@@ -201,7 +194,7 @@ export default {
       size="sm"
       :modal-id="$options.modalId"
       :visible="sharedData.showDiscardChangesModal"
-      :title="$options.i18n.discardChangesHeader"
+      :title="s__('OnDemandScans|You have unsaved changes')"
       :action-primary="$options.modal.actionPrimary"
       :action-cancel="$options.modal.actionCancel"
       ok-variant="danger"
@@ -210,7 +203,11 @@ export default {
       @canceled="keepEditing"
       @primary="discard"
     >
-      {{ $options.i18n.discardChangesText }}
+      {{
+        s__(
+          'OnDemandScans|Do you want to discard the changes or keep editing this profile? Unsaved changes will be lost.',
+        )
+      }}
     </gl-modal>
   </gl-form>
 </template>

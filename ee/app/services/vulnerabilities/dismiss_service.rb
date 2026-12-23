@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require_dependency 'vulnerabilities/base_service'
-
 module Vulnerabilities
   class DismissService < BaseService
     include Security::ScanResultPolicies::SyncOnVulnerabilityStateChange
@@ -49,7 +47,8 @@ module Vulnerabilities
 
       if Feature.enabled?(:turn_off_vulnerability_read_create_db_trigger_function, @project)
         Vulnerabilities::Reads::UpsertService.new(@vulnerability,
-          { state: :dismissed, dismissal_reason: @dismissal_reason }, projects: @project).execute
+          { state: :dismissed, dismissal_reason: @dismissal_reason }, projects: @project,
+          findings: Array(@vulnerability.finding)).execute
       else
         # When the trigger is active, it handles state updates but not dismissal_reason
         @vulnerability.vulnerability_read&.update(dismissal_reason: @dismissal_reason)
@@ -74,7 +73,7 @@ module Vulnerabilities
         feedback_type: 'dismissal',
         comment: @comment,
         dismissal_reason: @dismissal_reason,
-        pipeline: @project.latest_ingested_security_pipeline,
+        pipeline: @project.vulnerability_statistic&.pipeline,
         finding_uuid: finding.uuid,
         dismiss_vulnerability: false,
         migrated_to_state_transition: true
@@ -95,11 +94,12 @@ module Vulnerabilities
       @vulnerability.errors.add(
         :base,
         :finding_dismissal_error,
-        message: _("failed to dismiss associated finding(id=%{finding_id}): %{message}") %
-          {
-            finding_id: finding.id,
-            message: message
-          })
+        message: format(_("failed to dismiss associated finding(id=%{finding_id}): %{message}"),
+          finding_id: finding.id, message: message))
+    end
+
+    def required_permission
+      :dismiss_vulnerability
     end
   end
 end

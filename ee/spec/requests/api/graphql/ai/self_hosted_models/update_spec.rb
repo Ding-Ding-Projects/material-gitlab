@@ -43,12 +43,19 @@ RSpec.describe 'Updating a self-hosted model', feature_category: :"self-hosted_m
     context 'when the user does not have write access' do
       let(:current_user) { create(:user) }
 
-      it_behaves_like 'performs the right authorization'
+      it_behaves_like 'performs the right authorization', :update_ai_self_hosted_model
       it_behaves_like 'a mutation that returns a top-level access error'
     end
 
     context 'when the user has write access' do
-      it_behaves_like 'performs the right authorization'
+      it_behaves_like 'performs the right authorization', :update_ai_self_hosted_model
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :update_ai_self_hosted_model do
+        let(:user) { current_user }
+        let(:boundary_object) { :instance }
+        let(:authz_mutation) { graphql_mutation(mutation_name, mutation_params, 'errors') }
+        let(:request) { post_graphql_mutation(authz_mutation, token: { personal_access_token: pat }) }
+      end
 
       context 'when there are ActiveRecord validation errors' do
         let(:mutation_params) do
@@ -102,6 +109,31 @@ RSpec.describe 'Updating a self-hosted model', feature_category: :"self-hosted_m
           expect(self_hosted_model.endpoint).to eq('https://new-test-endpoint.com')
           expect(self_hosted_model.identifier).to eq('provider/some-model-2')
           expect(self_hosted_model.provider).to eq('api')
+        end
+
+        context 'with a granular token' do
+          let(:model_mutation) { graphql_mutation(mutation_name, mutation_params, 'errors selfHostedModel { name }') }
+          let(:model_response) { graphql_mutation_response(mutation_name) }
+
+          it 'returns the model to a token that can also read self-hosted models', :aggregate_failures do
+            pat = create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(:instance),
+              permissions: %i[update_ai_self_hosted_model read_ai_self_hosted_model])
+
+            post_graphql_mutation(model_mutation, token: { personal_access_token: pat })
+
+            expect_graphql_errors_to_be_empty
+            expect(model_response.dig('selfHostedModel', 'name')).to eq('new-test-deployment')
+          end
+
+          it 'updates the model without returning it to a token that can only update it', :aggregate_failures do
+            pat = create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(:instance),
+              permissions: :update_ai_self_hosted_model)
+
+            post_graphql_mutation(model_mutation, token: { personal_access_token: pat })
+
+            expect(model_response['selfHostedModel']).to be_nil
+            expect(self_hosted_model.reload.name).to eq('new-test-deployment')
+          end
         end
       end
     end

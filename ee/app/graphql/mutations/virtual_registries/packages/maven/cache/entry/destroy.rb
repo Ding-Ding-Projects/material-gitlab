@@ -9,6 +9,9 @@ module Mutations
             class Destroy < ::Mutations::VirtualRegistries::Cache::Entry::Destroy
               graphql_name 'MavenCacheEntryDelete'
 
+              authorize_granular_token permissions: :delete_maven_virtual_registry_upstream_cache_entry,
+                boundary_type: :group, per_target: true
+
               field :cache_entry,
                 ::Types::VirtualRegistries::Packages::Maven::Cache::EntryType,
                 null: true,
@@ -22,7 +25,7 @@ module Mutations
 
               def available?(entry)
                 ::VirtualRegistries::Packages::Maven.virtual_registry_available?(
-                  entry.group, current_user, :destroy_virtual_registry
+                  entry.group, current_user, :delete_virtual_registry
                 )
               end
             end

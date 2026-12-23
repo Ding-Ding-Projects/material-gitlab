@@ -38,7 +38,13 @@ export default {
       required: false,
       default: PQL_PRODUCT_INTERACTION,
     },
+    namespaceId: {
+      type: Number,
+      required: false,
+      default: null,
+    },
   },
+  emits: ['click'],
   computed: {
     // eslint-disable-next-line vue/no-unused-properties -- used by Tracking mixin for analytics tracking
     tracking() {
@@ -51,11 +57,13 @@ export default {
   methods: {
     openModal() {
       this.trackBtnClick();
+      this.$emit('click');
 
-      eventHub.$emit('openModal', {
+      eventHub.$emit('open-modal', {
         productInteraction: this.productInteraction,
         ctaTracking: this.ctaTracking,
         glmContent: this.glmContent,
+        namespaceId: this.namespaceId,
       });
     },
     trackBtnClick() {

@@ -124,7 +124,7 @@ module Gitlab
 
       def update_refs(ref_list:)
         request = Enumerator.new do |y|
-          ref_list.each_slice(100) do |refs|
+          ref_list.each_slice(100).with_index do |refs, index|
             updates = refs.map do |ref_pair|
               Gitaly::UpdateReferencesRequest::Update.new(
                 old_object_id: ref_pair[:old_sha],
@@ -133,7 +133,11 @@ module Gitlab
               )
             end
 
-            y.yield Gitaly::UpdateReferencesRequest.new(repository: @gitaly_repo, updates: updates)
+            # Only the first request in the stream may carry the repository.
+            y.yield Gitaly::UpdateReferencesRequest.new(
+              repository: (@gitaly_repo if index == 0),
+              updates: updates
+            )
           end
         end
 
@@ -171,6 +175,13 @@ module Gitlab
           raise Gitlab::Git::InvalidRefFormatError, "references have an invalid format: #{detailed_error.invalid_format.refs.join(',')}"
         when :references_locked
           raise Gitlab::Git::ReferencesLockedError
+        when :reference_conflict
+          conflict = detailed_error.reference_conflict
+
+          raise Gitlab::Git::ReferenceConflictError.new(
+            existing_reference_name: conflict.existing_reference_name,
+            conflicting_reference_name: conflict.conflicting_reference_name
+          )
         else
           raise e
         end
@@ -237,14 +248,15 @@ module Gitlab
       end
 
       # peel_tags slows down the request by a factor of 3-4
-      def list_refs(patterns = [Gitlab::Git::BRANCH_REF_PREFIX], pointing_at_oids: [], peel_tags: false, dynamic_timeout: nil, sort_by: nil, pagination_params: nil, ignore_case: false)
+      def list_refs(patterns = [Gitlab::Git::BRANCH_REF_PREFIX], pointing_at_oids: [], peel_tags: false, dynamic_timeout: nil, sort_by: nil, pagination_params: nil, ignore_case: false, exclude_patterns: [])
         request = Gitaly::ListRefsRequest.new(
           repository: @gitaly_repo,
           patterns: patterns.map { |p| encode_binary(p) },
           pointing_at_oids: pointing_at_oids,
           peel_tags: peel_tags,
           pagination_params: pagination_params,
-          ignore_case: ignore_case
+          ignore_case: ignore_case,
+          exclude_patterns: exclude_patterns.map { |p| encode_binary(p) }
         )
         request.sort_by = Gitlab::GitalyClient::ListRefsSort.new(sort_by).gitaly_sort_by if sort_by
 
@@ -262,10 +274,6 @@ module Gitlab
       end
 
       private
-
-      def consume_refs_response(response)
-        response.flat_map { |message| message.names.map { |name| yield(name) } }
-      end
 
       def consume_list_refs_response(response)
         RefCollectionWithNextCursor.new(response)
@@ -353,10 +361,10 @@ module Gitlab
         hash = {
           id: response.commit_id,
           message: message,
-          authored_date: Time.at(response.commit_author.date.seconds),
+          authored_date: Time.at(response.commit_author.date.seconds).utc,
           author_name: response.commit_author.name.dup,
           author_email: response.commit_author.email.dup,
-          committed_date: Time.at(response.commit_committer.date.seconds),
+          committed_date: Time.at(response.commit_committer.date.seconds).utc,
           committer_name: response.commit_committer.name.dup,
           committer_email: response.commit_committer.email.dup
         }

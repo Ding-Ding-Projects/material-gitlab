@@ -46,8 +46,7 @@ RSpec.shared_examples 'geo base sync fetch' do
     let(:fetch_repository) { subject.send(:fetch_repository) }
 
     before do
-      allow(subject).to receive(:fetch_geo_mirror).and_return(true)
-      allow(subject).to receive(:clone_geo_mirror).and_return(true)
+      allow(subject).to receive_messages(fetch_geo_mirror: true, clone_geo_mirror: true)
       allow(repository).to receive(:update_root_ref)
     end
 

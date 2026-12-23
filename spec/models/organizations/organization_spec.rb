@@ -2,14 +2,15 @@
 
 require 'spec_helper'
 
-RSpec.describe Organizations::Organization, type: :model, feature_category: :organization do
+RSpec.describe Organizations::Organization, feature_category: :organization do
   let_it_be_with_refind(:organization) { create(:organization) }
 
   it_behaves_like 'cells claimable model',
     subject_type: Cells::Claimable::CLAIMS_SUBJECT_TYPE::ORGANIZATION,
     subject_key: :id,
     source_type: Cells::Claimable::CLAIMS_SOURCE_TYPE::RAILS_TABLE_ORGANIZATIONS,
-    claiming_attributes: [:path, :id]
+    claiming_attributes: [:path, :id],
+    organization_key: :id
 
   describe 'associations' do
     it { is_expected.to have_one(:organization_detail).inverse_of(:organization).autosave(true) }
@@ -369,23 +370,64 @@ RSpec.describe Organizations::Organization, type: :model, feature_category: :org
       end
     end
 
-    describe '.with_namespace_path' do
+    describe '.find_by_namespace_path_with_isolation_record' do
       let_it_be(:group) { create(:group, organization: organization) }
-      let(:path) { group.path }
 
-      subject(:match) { described_class.with_namespace_path(path) }
+      subject(:match) { described_class.find_by_namespace_path_with_isolation_record(path) }
 
-      context 'when namespace path belongs to an organiation' do
-        it 'returns associated organization' do
-          expect(match).to contain_exactly(group.organization)
+      context 'when namespace path belongs to an organization' do
+        let(:path) { group.path }
+
+        it 'returns the associated organization' do
+          expect(match).to eq(organization)
         end
       end
 
-      context 'when namespace path does not have an organiation' do
-        let(:path) { non_existing_record_id }
+      context 'when namespace path differs in case' do
+        let(:path) { group.path.upcase }
+
+        it 'returns the associated organization' do
+          expect(match).to eq(organization)
+        end
+      end
+
+      context 'when the path is a redirect route of a renamed namespace' do
+        let_it_be(:redirect_route) { create(:redirect_route, source: group, path: 'former-namespace-path') }
+
+        let(:path) { 'former-namespace-path' }
+
+        it 'returns the associated organization' do
+          expect(match).to eq(organization)
+        end
+      end
+
+      context 'when no namespace matches the path' do
+        let(:path) { 'not-a-namespace' }
 
         it 'returns nil' do
-          expect(match).to be_empty
+          expect(match).to be_nil
+        end
+      end
+    end
+
+    describe '.find_by_personal_snippet_id_with_isolation_record' do
+      let_it_be(:snippet) { create(:personal_snippet, organization: organization) }
+
+      subject(:match) { described_class.find_by_personal_snippet_id_with_isolation_record(snippet_id) }
+
+      context 'when the snippet exists' do
+        let(:snippet_id) { snippet.id }
+
+        it 'returns the organization owning the snippet' do
+          expect(match).to eq(organization)
+        end
+      end
+
+      context 'when the snippet does not exist' do
+        let(:snippet_id) { non_existing_record_id }
+
+        it 'returns nil' do
+          expect(match).to be_nil
         end
       end
     end
@@ -433,21 +475,6 @@ RSpec.describe Organizations::Organization, type: :model, feature_category: :org
       it 'returns true' do
         expect(to_be_removed.destroy).to eq(to_be_removed)
       end
-    end
-  end
-
-  describe '#owner_user_ids' do
-    let_it_be(:organization_users) { create_list(:organization_user, 3, :owner, organization: organization) }
-
-    it 'returns the owner user ids' do
-      expect(organization.owner_user_ids).to contain_exactly(*organization_users.map(&:user_id))
-    end
-
-    it 'memoize results' do
-      ActiveRecord::QueryRecorder.new { organization.owner_user_ids }
-      second_query = ActiveRecord::QueryRecorder.new { organization.owner_user_ids }
-
-      expect(second_query.count).to eq(0)
     end
   end
 
@@ -524,40 +551,45 @@ RSpec.describe Organizations::Organization, type: :model, feature_category: :org
         expect(organization.empty?).to be(false)
       end
     end
-  end
 
-  describe '#read_only_enforced?' do
-    subject(:read_only_enforced?) { organization.read_only_enforced? }
-
-    context 'when the organization is read-only' do
+    context 'when the organization has snippets' do
       before do
-        organization.update_column(:state, described_class.states[:read_only])
+        create(:personal_snippet, organization: organization)
       end
 
-      context 'when the enforcement feature flag is enabled' do
-        before do
-          stub_feature_flags(organization_read_only_enforcement: organization)
-        end
-
-        it { is_expected.to be(true) }
-      end
-
-      context 'when the enforcement feature flag is disabled' do
-        before do
-          stub_feature_flags(organization_read_only_enforcement: false)
-        end
-
-        it { is_expected.to be(false) }
+      it 'returns false' do
+        expect(organization.empty?).to be(false)
       end
     end
 
-    context 'when the organization is active' do
+    context 'when the organization has topics' do
       before do
-        organization.update_column(:state, described_class.states[:active])
-        stub_feature_flags(organization_read_only_enforcement: organization)
+        create(:topic, organization: organization)
       end
 
-      it { is_expected.to be(false) }
+      it 'returns false' do
+        expect(organization.empty?).to be(false)
+      end
+    end
+
+    context 'when the organization has integrations' do
+      before do
+        create(:integration, :instance, organization: organization)
+      end
+
+      it 'returns false' do
+        expect(organization.empty?).to be(false)
+      end
+    end
+
+    context 'when the organization has system hooks' do
+      before do
+        create(:system_hook, organization: organization)
+      end
+
+      it 'returns false' do
+        expect(organization.empty?).to be(false)
+      end
     end
   end
 
@@ -580,59 +612,27 @@ RSpec.describe Organizations::Organization, type: :model, feature_category: :org
     end
   end
 
-  describe '#user?' do
-    let_it_be(:user) { create :user }
+  describe '#under_maintenance?' do
+    let_it_be_with_reload(:organization) { create(:organization) }
 
-    subject { organization.user?(user) }
+    subject(:under_maintenance?) { organization.under_maintenance? }
 
-    context 'when user is an organization user' do
-      before do
-        create :organization_user, organization: organization, user: user
+    context 'when the enforcement feature flag is enabled' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:state, :expected) do
+        :active                     | false
+        :maintenance_initialization | true
+        :maintenance                | true
       end
 
-      it { is_expected.to be true }
-    end
+      with_them do
+        before do
+          organization.update_column(:state, Organizations::Organization.states[state])
+        end
 
-    context 'when user is not an organization user' do
-      it { is_expected.to be false }
-    end
-  end
-
-  describe '#owner?' do
-    let_it_be_with_reload(:user) { create(:user) }
-
-    subject { organization.owner?(user) }
-
-    context 'when user is an owner' do
-      before do
-        create(:organization_user, :owner, organization: organization, user: user)
+        it { is_expected.to eq(expected) }
       end
-
-      it { is_expected.to be true }
-    end
-
-    context 'when user is not an owner' do
-      before do
-        create(:organization_user, organization: organization, user: user)
-      end
-
-      it { is_expected.to be false }
-    end
-
-    context 'when user is not an organization user' do
-      it { is_expected.to be false }
-    end
-  end
-
-  describe '#add_owner' do
-    let_it_be_with_reload(:user) { create(:user) }
-
-    before_all do
-      organization.add_owner(user)
-    end
-
-    it 'adds user as an owner', quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/463107' do
-      expect(organization.owner?(user)).to be(true)
     end
   end
 
@@ -647,6 +647,10 @@ RSpec.describe Organizations::Organization, type: :model, feature_category: :org
 
   describe '#scoped_paths?' do
     it { expect(organization.scoped_paths?).to be(true) }
+  end
+
+  describe '#scoped_path' do
+    it { expect(organization.scoped_path).to eq(organization.path) }
   end
 
   describe '#root_path' do
@@ -687,7 +691,7 @@ RSpec.describe Organizations::Organization, type: :model, feature_category: :org
       end
 
       with_them do
-        it { is_expected.to contain_exactly(*expected_organizations) }
+        it { is_expected.to match_array(expected_organizations) }
       end
     end
 
@@ -698,7 +702,7 @@ RSpec.describe Organizations::Organization, type: :model, feature_category: :org
       end
 
       with_them do
-        it { is_expected.to contain_exactly(*expected_organizations) }
+        it { is_expected.to match_array(expected_organizations) }
       end
     end
   end
@@ -837,6 +841,15 @@ RSpec.describe Organizations::Organization, type: :model, feature_category: :org
       end
     end
 
+    describe '#traversal_path' do
+      it 'returns the organization prefix of the namespace traversal paths', :aggregate_failures do
+        group = create(:group, organization: organization)
+
+        expect(organization.traversal_path).to eq("#{organization.id}/")
+        expect(group.traversal_path(with_organization: true)).to start_with(organization.traversal_path)
+      end
+    end
+
     describe '#name' do
       context 'when organization is default' do
         it 'returns Default' do
@@ -847,6 +860,10 @@ RSpec.describe Organizations::Organization, type: :model, feature_category: :org
 
     describe '#scoped_paths?' do
       it { expect(default_organization.scoped_paths?).to be(false) }
+    end
+
+    describe '#scoped_path' do
+      it { expect(default_organization.scoped_path).to be_nil }
     end
 
     describe '#root_path' do

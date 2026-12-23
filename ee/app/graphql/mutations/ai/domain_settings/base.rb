@@ -5,7 +5,12 @@ module Mutations
     module DomainSettings
       # rubocop: disable GraphQL/GraphqlName -- It's an abstraction not meant to be used in the schema
       class Base < BaseMutation
-        VALID_DOMAIN_REGEX = /\A(\*\.)?([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}\z/
+        VALID_DOMAIN_REGEX = ::Ai::NormalizesDomainLists::VALID_DOMAIN_REGEX
+        DOMAIN_ATTRIBUTES = {
+          'allowed' => :allowed_domains,
+          'denied' => :denied_domains,
+          'web_search_denied' => :web_search_denied_domains
+        }.freeze
 
         argument :action, ::Types::Ai::DomainSettingActionEnum,
           required: true,
@@ -33,16 +38,20 @@ module Mutations
           action == 'add'
         end
 
-        def allowing?(domain_setting_type)
-          domain_setting_type == 'allowed'
+        def domain_attribute(domain_setting_type)
+          DOMAIN_ATTRIBUTES.fetch(domain_setting_type)
+        end
+
+        def web_search?(domain_setting_type)
+          domain_setting_type == 'web_search_denied'
         end
 
         def valid_domain?(domain)
           VALID_DOMAIN_REGEX.match?(domain)
         end
 
-        def normalize_domains(domains)
-          domains.map(&:downcase)
+        def normalize_domains(domains, domain_setting_type)
+          ::Ai::NormalizesDomainLists.normalize(domain_attribute(domain_setting_type), domains)
         end
 
         def validate_domains(action, domains)
@@ -67,6 +76,22 @@ module Mutations
 
         def error_result(errors)
           { added_domains: nil, removed_domains: nil, errors: errors }
+        end
+
+        def update_domain_list(ai_settings, action, domain_setting_type, domains)
+          attribute = domain_attribute(domain_setting_type)
+          current_domains = nil
+
+          saved = ai_settings.with_lock do
+            current_domains = ai_settings[attribute] || []
+            ai_settings.update(attribute => compute_updated_domains(current_domains, action, domains))
+          end
+
+          return error_result(ai_settings.errors.full_messages) unless saved
+
+          yield
+
+          build_result(action, current_domains, ai_settings[attribute] || [])
         end
       end
       # rubocop: enable GraphQL/GraphqlName

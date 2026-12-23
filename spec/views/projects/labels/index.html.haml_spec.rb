@@ -29,7 +29,7 @@ RSpec.describe 'projects/labels/index.html.haml', :aggregate_failures, feature_c
 
       it 'shows the prioritized labels section' do
         expect(rendered).to have_css('.prioritized-labels')
-        expect(rendered).not_to have_css('.prioritized-labels.gl-hidden')
+        expect(rendered).to have_no_css('.prioritized-labels.gl-hidden')
         expect(rendered).to have_text(prioritized_label.title)
       end
 
@@ -57,7 +57,7 @@ RSpec.describe 'projects/labels/index.html.haml', :aggregate_failures, feature_c
       end
 
       it 'does not show active label' do
-        expect(rendered).not_to have_text(label.title)
+        expect(rendered).to have_no_text(label.title)
       end
     end
   end
@@ -90,7 +90,7 @@ RSpec.describe 'projects/labels/index.html.haml', :aggregate_failures, feature_c
 
     it 'still shows the prioritized labels section (even though empty)' do
       expect(rendered).to have_css('.prioritized-labels')
-      expect(rendered).not_to have_css('.prioritized-labels.gl-hidden')
+      expect(rendered).to have_no_css('.prioritized-labels.gl-hidden')
     end
 
     it 'shows empty state for prioritized labels' do

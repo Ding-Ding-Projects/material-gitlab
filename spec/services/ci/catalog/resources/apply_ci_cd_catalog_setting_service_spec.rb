@@ -3,14 +3,10 @@
 require 'spec_helper'
 
 RSpec.describe Ci::Catalog::Resources::ApplyCiCdCatalogSettingService, feature_category: :pipeline_composition do
-  let_it_be(:user) { create(:user) }
   let_it_be_with_reload(:project) { create(:project, :catalog_resource_with_components) }
+  let_it_be(:user) { create(:user, owner_of: project) }
 
   let(:service) { described_class.new(project, user, enabled: enabled) }
-
-  before_all do
-    project.add_owner(user)
-  end
 
   describe '#execute' do
     context 'when enabled is nil' do

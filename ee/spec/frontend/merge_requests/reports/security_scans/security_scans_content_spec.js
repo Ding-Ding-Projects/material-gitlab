@@ -1,5 +1,5 @@
 import { nextTick } from 'vue';
-import { GlButton, GlDisclosureDropdown, GlLink } from '@gitlab/ui';
+import { GlButton, GlDisclosureDropdown, GlLink, GlSprintf } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { stubComponent } from 'helpers/stub_component';
 import { useMockLocationHelper } from 'helpers/mock_window_location_helper';
@@ -8,9 +8,9 @@ import SecurityScansContent from 'ee/merge_requests/reports/security_scans/secur
 import StatusIcon from '~/vue_merge_request_widget/components/widget/status_icon.vue';
 import HelpPopover from '~/vue_shared/components/help_popover.vue';
 import SummaryText from 'ee/vue_merge_request_widget/widgets/security_reports/summary_text.vue';
-import SummaryHighlights from 'ee/vue_shared/security_reports/components/summary_highlights.vue';
+import SummaryHighlights from 'ee/vulnerability_management_domain/components/summary_highlights.vue';
 import ReportDetails from 'ee/vue_merge_request_widget/widgets/security_reports/mr_widget_security_report_details.vue';
-import VulnerabilityFindingModal from 'ee/security_dashboard/components/pipeline/vulnerability_finding_modal.vue';
+import VulnerabilityFindingModal from 'ee/vulnerability_report/components/pipeline/vulnerability_finding_modal.vue';
 import { CRITICAL, HIGH } from 'ee/vulnerabilities/constants';
 
 describe('SecurityScansContent', () => {
@@ -22,6 +22,7 @@ describe('SecurityScansContent', () => {
     sourceProjectFullPath: 'namespace/project',
     sourceBranch: 'feature-branch',
     iid: 456,
+    mergeRequestPath: '/gitlab-org/gitlab/-/merge_requests/456',
     isPipelineActive: false,
     pipeline: {
       iid: 123,
@@ -34,6 +35,7 @@ describe('SecurityScansContent', () => {
   const DEFAULT_PROVIDE = {
     findingReports: [],
     totalNewFindings: 0,
+    allReportsNotCompared: false,
     highlights: {},
     topLevelErrorMessage: '',
     hasAtLeastOneReportWithMaxNewVulnerabilities: false,
@@ -58,6 +60,7 @@ describe('SecurityScansContent', () => {
       },
       stubs: {
         GlButton,
+        GlSprintf,
         VulnerabilityFindingModal: stubComponent(VulnerabilityFindingModal),
       },
     });
@@ -67,7 +70,7 @@ describe('SecurityScansContent', () => {
   const findStatusIcon = () => wrapper.findComponent(StatusIcon);
   const findSummaryText = () => wrapper.findComponent(SummaryText);
   const findSummaryHighlights = () => wrapper.findComponent(SummaryHighlights);
-  const findActionButton = () => wrapper.findByText('View all pipeline findings');
+  const findActionButton = () => wrapper.findByText('View latest pipeline findings');
   const findDisclosureDropdown = () => wrapper.findComponent(GlDisclosureDropdown);
   const findHelpPopover = () => wrapper.findComponent(HelpPopover);
   const findLearnMoreLink = () => findHelpPopover().findComponent(GlLink);
@@ -128,7 +131,7 @@ describe('SecurityScansContent', () => {
         );
       });
 
-      it('does not show actions when no pipeline path', () => {
+      it('does not show actions', () => {
         expect(findActionButton().exists()).toBe(false);
       });
     });
@@ -160,7 +163,7 @@ describe('SecurityScansContent', () => {
       });
 
       it('still shows action button', () => {
-        expect(findSecurityScansSummary().text()).toContain('View all pipeline findings');
+        expect(findSecurityScansSummary().text()).toContain('View latest pipeline findings');
       });
 
       it('shows help popover', () => {
@@ -191,7 +194,7 @@ describe('SecurityScansContent', () => {
         expect(findSecurityScansSummary().text()).toContain('No security scans enabled.');
       });
 
-      it('does not show actions when no scans are enabled', () => {
+      it('does not show actions', () => {
         expect(findActionButton().exists()).toBe(false);
       });
 
@@ -231,15 +234,19 @@ describe('SecurityScansContent', () => {
   });
 
   describe('StatusIcon', () => {
-    it.each`
+    describe.each`
       scenario            | statusIconName | expected
       ${'error'}          | ${'error'}     | ${'error'}
       ${'findings exist'} | ${'warning'}   | ${'warning'}
       ${'no findings'}    | ${'success'}   | ${'success'}
-    `('shows $expected icon when $scenario', ({ statusIconName, expected }) => {
-      createComponent({ provide: { statusIconName } });
+    `('when the scenario is $scenario', ({ statusIconName, expected }) => {
+      beforeEach(() => {
+        createComponent({ provide: { statusIconName } });
+      });
 
-      expect(findStatusIcon().props('iconName')).toBe(expected);
+      it('shows the matching icon', () => {
+        expect(findStatusIcon().props('iconName')).toBe(expected);
+      });
     });
   });
 
@@ -256,37 +263,84 @@ describe('SecurityScansContent', () => {
       expect(findSummaryText().props('isLoading')).toBe(false);
     });
 
-    it('passes showAtLeastHint when report has max vulnerabilities', () => {
-      createComponent({ provide: { hasAtLeastOneReportWithMaxNewVulnerabilities: true } });
+    describe('when report has max vulnerabilities', () => {
+      beforeEach(() => {
+        createComponent({ provide: { hasAtLeastOneReportWithMaxNewVulnerabilities: true } });
+      });
 
-      expect(findSummaryText().props('showAtLeastHint')).toBe(true);
+      it('passes showAtLeastHint', () => {
+        expect(findSummaryText().props('showAtLeastHint')).toBe(true);
+      });
+    });
+  });
+
+  describe('when no report was compared', () => {
+    const findNoBaselineLine = () => wrapper.findByTestId('no-baseline-for-all-reports');
+
+    it('says the findings are for the source branch only and explains why', () => {
+      createComponent({
+        mr: { targetBranch: 'main', targetBranchTreePath: '/root/project/-/tree/main' },
+        provide: { allReportsNotCompared: true },
+      });
+
+      expect(findSummaryText().props('sourceBranchOnly')).toBe(true);
+      expect(findNoBaselineLine().text()).toBe(
+        'No security scans on main to compare with. Learn more.',
+      );
+      const [branchLink, learnMoreLink] = findNoBaselineLine().findAllComponents(GlLink).wrappers;
+      expect(branchLink.attributes('href')).toBe('/root/project/-/tree/main');
+      expect(learnMoreLink.attributes('href')).toBe(
+        '/help/user/project/merge_requests/reports#how-findings-are-compared',
+      );
+    });
+
+    describe('when reports were compared', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('does not explain missing scans', () => {
+        expect(findNoBaselineLine().exists()).toBe(false);
+      });
     });
   });
 
   describe('SummaryHighlights', () => {
-    it('does not render when totalNewFindings is 0', () => {
-      createComponent({ provide: { totalNewFindings: 0 } });
-
-      expect(findSummaryHighlights().exists()).toBe(false);
-    });
-
-    it('does not render when loading', () => {
-      createComponent({
-        provide: { totalNewFindings: 5, isLoadingScans: true, loadingMessage: 'Loading…' },
+    describe('when totalNewFindings is 0', () => {
+      beforeEach(() => {
+        createComponent({ provide: { totalNewFindings: 0 } });
       });
 
-      expect(findSummaryHighlights().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findSummaryHighlights().exists()).toBe(false);
+      });
     });
 
-    it('renders when findings exist and not loading', () => {
-      createComponent({
-        provide: {
-          totalNewFindings: 5,
-          highlights: { [CRITICAL]: 1, [HIGH]: 2, other: 2 },
-        },
+    describe('when loading', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: { totalNewFindings: 5, isLoadingScans: true, loadingMessage: 'Loading…' },
+        });
       });
 
-      expect(findSummaryHighlights().exists()).toBe(true);
+      it('does not render', () => {
+        expect(findSummaryHighlights().exists()).toBe(false);
+      });
+    });
+
+    describe('when findings exist and not loading', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: {
+            totalNewFindings: 5,
+            highlights: { [CRITICAL]: 1, [HIGH]: 2, other: 2 },
+          },
+        });
+      });
+
+      it('renders', () => {
+        expect(findSummaryHighlights().exists()).toBe(true);
+      });
     });
 
     it('passes highlights prop', () => {
@@ -314,29 +368,43 @@ describe('SecurityScansContent', () => {
       expect(findActionButton().exists()).toBe(true);
     });
 
+    it('explains in a tooltip that only the latest pipeline findings are shown', () => {
+      expect(findPipelineSecurityButton().attributes('title')).toBe(
+        "Shows findings from this merge request's latest pipeline. Findings from other pipelines that ran for the same commit are not included.",
+      );
+    });
+
     it('links to pipeline security page', () => {
       expect(findPipelineSecurityButton().attributes('href')).toBe(MOCK_BUTTON_HREF);
     });
 
-    it('returns undefined when pipeline path is missing', () => {
-      createComponent({ mr: { pipeline: {} } });
+    describe('when pipeline path is missing', () => {
+      beforeEach(() => {
+        createComponent({ mr: { pipeline: {} } });
+      });
 
-      expect(findPipelineSecurityButton()).toBeUndefined();
+      it('returns undefined', () => {
+        expect(findPipelineSecurityButton()).toBeUndefined();
+      });
+
+      it('does not render disclosure dropdown', () => {
+        expect(findDisclosureDropdown().exists()).toBe(false);
+      });
     });
 
     it('renders disclosure dropdown with correct items', () => {
       expect(findDisclosureDropdown().props('items')).toEqual([
         {
-          text: 'View all pipeline findings',
+          text: 'View latest pipeline findings',
           href: MOCK_BUTTON_HREF,
         },
       ]);
     });
 
-    it('does not render disclosure dropdown when pipeline path is missing', () => {
-      createComponent({ mr: { pipeline: {} } });
-
-      expect(findDisclosureDropdown().exists()).toBe(false);
+    it('explains in a tooltip on the mobile dropdown that only the latest pipeline findings are shown', () => {
+      expect(findDisclosureDropdown().attributes('title')).toBe(
+        "Shows findings from this merge request's latest pipeline. Findings from other pipelines that ran for the same commit are not included.",
+      );
     });
   });
 
@@ -359,17 +427,21 @@ describe('SecurityScansContent', () => {
   });
 
   describe('ReportDetails', () => {
-    it('does not render when loading', () => {
-      createComponent({
-        provide: {
-          findingReports: [{ reportType: 'SAST', full: { numberOfNewFindings: 1 } }],
-          hasFindings: true,
-          isLoadingScans: true,
-          loadingMessage: 'Loading…',
-        },
+    describe('when loading', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: {
+            findingReports: [{ reportType: 'SAST', full: { numberOfNewFindings: 1 } }],
+            hasFindings: true,
+            isLoadingScans: true,
+            loadingMessage: 'Loading…',
+          },
+        });
       });
 
-      expect(findReportDetails()).toHaveLength(0);
+      it('does not render', () => {
+        expect(findReportDetails()).toHaveLength(0);
+      });
     });
 
     it('renders ReportDetails for each report', () => {
@@ -399,81 +471,104 @@ describe('SecurityScansContent', () => {
       expect(findReportDetails().at(0).props()).toMatchObject({
         report,
         mr: expect.objectContaining({ iid: DEFAULT_MR_PROPS.iid }),
-        widgetName: 'SecurityScansContent',
         isReportsPage: true,
       });
     });
 
-    it('does not render when no findings and no errors', () => {
-      createComponent({
-        provide: {
-          findingReports: [{ reportType: 'SAST', full: { numberOfNewFindings: 1 } }],
-          hasFindings: false,
-          hasFindingReportErrors: false,
-        },
+    describe('when no findings and no errors', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: {
+            findingReports: [{ reportType: 'SAST', full: { numberOfNewFindings: 1 } }],
+            hasFindings: false,
+            hasFindingReportErrors: false,
+          },
+        });
       });
 
-      expect(findReportDetails()).toHaveLength(0);
+      it('does not render', () => {
+        expect(findReportDetails()).toHaveLength(0);
+      });
     });
 
-    it('renders when only fixed findings exist (no new findings)', () => {
-      createComponent({
-        provide: {
-          findingReports: [
-            { reportType: 'SAST', full: { numberOfNewFindings: 0, numberOfFixedFindings: 2 } },
-          ],
-          hasFindings: true,
-          totalNewFindings: 0,
-        },
+    describe('when only fixed findings exist (no new findings)', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: {
+            findingReports: [
+              { reportType: 'SAST', full: { numberOfNewFindings: 0, numberOfFixedFindings: 2 } },
+            ],
+            hasFindings: true,
+            totalNewFindings: 0,
+          },
+        });
       });
 
-      expect(findReportDetails()).toHaveLength(1);
+      it('renders', () => {
+        expect(findReportDetails()).toHaveLength(1);
+      });
     });
 
-    it('renders when hasFindings is true', () => {
-      createComponent({
-        provide: {
-          findingReports: [{ reportType: 'SAST', full: { numberOfNewFindings: 1 } }],
-          hasFindings: true,
-        },
+    describe('when hasFindings is true', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: {
+            findingReports: [{ reportType: 'SAST', full: { numberOfNewFindings: 1 } }],
+            hasFindings: true,
+          },
+        });
       });
 
-      expect(findReportDetails()).toHaveLength(1);
+      it('renders', () => {
+        expect(findReportDetails()).toHaveLength(1);
+      });
     });
 
-    it('renders when hasFindingReportErrors is true', () => {
-      createComponent({
-        provide: {
-          findingReports: [{ reportType: 'SAST', full: { numberOfNewFindings: 1 } }],
-          hasFindingReportErrors: true,
-        },
+    describe('when hasFindingReportErrors is true', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: {
+            findingReports: [{ reportType: 'SAST', full: { numberOfNewFindings: 1 } }],
+            hasFindingReportErrors: true,
+          },
+        });
       });
 
-      expect(findReportDetails()).toHaveLength(1);
+      it('renders', () => {
+        expect(findReportDetails()).toHaveLength(1);
+      });
     });
 
-    it('does not render when topLevelErrorMessage exists', () => {
-      createComponent({
-        provide: {
-          findingReports: [{ reportType: 'SAST', full: { numberOfNewFindings: 1 } }],
-          hasFindings: true,
-          topLevelErrorMessage: 'Error occurred',
-        },
+    describe('when topLevelErrorMessage exists', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: {
+            findingReports: [{ reportType: 'SAST', full: { numberOfNewFindings: 1 } }],
+            hasFindings: true,
+            topLevelErrorMessage: 'Error occurred',
+          },
+        });
       });
 
-      expect(findReportDetails()).toHaveLength(0);
+      it('does not render', () => {
+        expect(findReportDetails()).toHaveLength(0);
+      });
     });
 
-    it('does not render when statusMessage is set', () => {
-      createComponent({
-        provide: {
-          findingReports: [{ reportType: 'SAST', full: { numberOfNewFindings: 1 } }],
-          hasFindings: true,
-          statusMessage: 'No security scans enabled.',
-        },
+    describe('when statusMessage is set', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: {
+            findingReports: [{ reportType: 'SAST', full: { numberOfNewFindings: 1 } }],
+            hasFindings: true,
+            statusMessage: 'No security scans enabled.',
+          },
+        });
       });
 
-      expect(findReportDetails()).toHaveLength(0);
+      it('does not render', () => {
+        expect(findReportDetails()).toHaveLength(0);
+      });
     });
   });
 
@@ -504,10 +599,14 @@ describe('SecurityScansContent', () => {
       expect(findVulnerabilityFindingModal().exists()).toBe(false);
     });
 
-    it('renders modal when modal-data event is emitted', async () => {
-      await openModalWithFinding(createFinding());
+    describe('when modal-data event is emitted', () => {
+      beforeEach(async () => {
+        await openModalWithFinding(createFinding());
+      });
 
-      expect(findVulnerabilityFindingModal().exists()).toBe(true);
+      it('renders modal', () => {
+        expect(findVulnerabilityFindingModal().exists()).toBe(true);
+      });
     });
 
     it('passes correct props to modal', async () => {
@@ -521,10 +620,11 @@ describe('SecurityScansContent', () => {
         projectFullPath: DEFAULT_MR_PROPS.targetProjectFullPath,
         sourceProjectFullPath: DEFAULT_MR_PROPS.sourceProjectFullPath,
         mergeRequestId: DEFAULT_MR_PROPS.id,
+        pipelinesPath: '/gitlab-org/gitlab/-/merge_requests/456/pipelines',
       });
     });
 
-    it('clears modal when hidden event is emitted', async () => {
+    it('clears the modal on the hidden event', async () => {
       await openModalWithFinding(createFinding());
       expect(findVulnerabilityFindingModal().exists()).toBe(true);
 
@@ -534,24 +634,34 @@ describe('SecurityScansContent', () => {
       expect(findVulnerabilityFindingModal().exists()).toBe(false);
     });
 
-    it('calls updateFindingState when dismissed event is emitted', async () => {
-      const finding = createFinding();
-      await openModalWithFinding(finding);
+    describe('when dismissed event is emitted', () => {
+      let finding;
 
-      findVulnerabilityFindingModal().vm.$emit('dismissed');
-      await nextTick();
+      beforeEach(async () => {
+        finding = createFinding();
+        await openModalWithFinding(finding);
+        findVulnerabilityFindingModal().vm.$emit('dismissed');
+        await nextTick();
+      });
 
-      expect(mockUpdateFindingState).toHaveBeenCalledWith(finding.uuid, 'dismissed');
+      it('calls updateFindingState', () => {
+        expect(mockUpdateFindingState).toHaveBeenCalledWith(finding.uuid, 'dismissed');
+      });
     });
 
-    it('calls updateFindingState when detected event is emitted', async () => {
-      const finding = createFinding({ state: 'dismissed' });
-      await openModalWithFinding(finding);
+    describe('when detected event is emitted', () => {
+      let finding;
 
-      findVulnerabilityFindingModal().vm.$emit('detected');
-      await nextTick();
+      beforeEach(async () => {
+        finding = createFinding({ state: 'dismissed' });
+        await openModalWithFinding(finding);
+        findVulnerabilityFindingModal().vm.$emit('detected');
+        await nextTick();
+      });
 
-      expect(mockUpdateFindingState).toHaveBeenCalledWith(finding.uuid, 'detected');
+      it('calls updateFindingState', () => {
+        expect(mockUpdateFindingState).toHaveBeenCalledWith(finding.uuid, 'detected');
+      });
     });
 
     describe('resolve with AI', () => {
@@ -559,14 +669,17 @@ describe('SecurityScansContent', () => {
 
       const aiCommentUrl = `${TEST_HOST}/project/merge_requests/2#note_1`;
 
-      it('redirects and closes modal when resolve-with-ai-success is emitted', async () => {
-        await openModalWithFinding(createFinding());
+      describe('when resolve-with-ai-success is emitted', () => {
+        beforeEach(async () => {
+          await openModalWithFinding(createFinding());
+          findVulnerabilityFindingModal().vm.$emit('resolve-with-ai-success', aiCommentUrl);
+          await nextTick();
+        });
 
-        findVulnerabilityFindingModal().vm.$emit('resolve-with-ai-success', aiCommentUrl);
-        await nextTick();
-
-        expect(window.location.assign).toHaveBeenCalledWith(aiCommentUrl);
-        expect(findVulnerabilityFindingModal().exists()).toBe(false);
+        it('redirects and closes modal', () => {
+          expect(window.location.assign).toHaveBeenCalledWith(aiCommentUrl);
+          expect(findVulnerabilityFindingModal().exists()).toBe(false);
+        });
       });
     });
   });

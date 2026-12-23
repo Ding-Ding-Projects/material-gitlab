@@ -105,19 +105,23 @@ describe('HeaderActionsConfidentialityToggle', () => {
     expect(mockMutation).toHaveBeenCalled();
   });
 
-  it('shows an error alert when toggling confidentiality fails', async () => {
-    createComponent({
-      queryHandler: jest.fn().mockResolvedValue(mockConfidentialityQueryResponse),
-      mutationHandler: jest.fn().mockResolvedValue(mockConfidentialityMutationErrorResponse),
+  describe('when toggling confidentiality fails', () => {
+    beforeEach(async () => {
+      createComponent({
+        queryHandler: jest.fn().mockResolvedValue(mockConfidentialityQueryResponse),
+        mutationHandler: jest.fn().mockResolvedValue(mockConfidentialityMutationErrorResponse),
+      });
+
+      wrapper.findComponent(GlDisclosureDropdownItem).vm.$emit('action');
+
+      await waitForPromises();
     });
 
-    wrapper.findComponent(GlDisclosureDropdownItem).vm.$emit('action');
-
-    await waitForPromises();
-
-    expect(createAlert).toHaveBeenCalledWith({
-      message: 'An error occurred',
+    it('shows an error alert', () => {
+      expect(createAlert).toHaveBeenCalledWith({
+        message: 'An error occurred',
+      });
+      expect(mockMutation).toHaveBeenCalled();
     });
-    expect(mockMutation).toHaveBeenCalled();
   });
 });

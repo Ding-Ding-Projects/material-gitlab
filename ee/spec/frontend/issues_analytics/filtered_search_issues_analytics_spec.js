@@ -1,6 +1,14 @@
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import FilteredSearchIssueAnalytics from 'ee/issues_analytics/filtered_search_issues_analytics';
 import IssuableFilteredSearchTokenKeys from 'ee/filtered_search/issuable_filtered_search_token_keys';
+import { useIssuesAnalytics } from 'ee/issues_analytics/stores';
+import { pinia } from '~/pinia/instance';
+import { historyPushState } from '~/lib/utils/common_utils';
+
+jest.mock('~/lib/utils/common_utils', () => ({
+  ...jest.requireActual('~/lib/utils/common_utils'),
+  historyPushState: jest.fn(),
+}));
 
 describe('FilteredSearchIssueAnalytics', () => {
   describe('Token keys', () => {
@@ -48,5 +56,29 @@ describe('FilteredSearchIssueAnalytics', () => {
         });
       },
     );
+  });
+
+  describe('updateObject', () => {
+    beforeEach(() => {
+      setHTMLFixture(
+        `<div class="filtered-search-box-input-container"><input class="filtered-search" /></div>`,
+      );
+    });
+
+    afterEach(() => {
+      resetHTMLFixture();
+    });
+
+    it('pushes the path to the history and updates the filters in the store', () => {
+      const store = useIssuesAnalytics(pinia);
+      const component = new FilteredSearchIssueAnalytics({});
+
+      component.updateObject('?author_username=bob&label_name[]=a&label_name[]=b');
+
+      expect(historyPushState).toHaveBeenCalledWith(
+        '?author_username=bob&label_name[]=a&label_name[]=b',
+      );
+      expect(store.filters).toEqual({ author_username: 'bob', label_name: ['a', 'b'] });
+    });
   });
 });

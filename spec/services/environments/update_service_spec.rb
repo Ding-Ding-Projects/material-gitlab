@@ -13,24 +13,24 @@ RSpec.describe Environments::UpdateService, feature_category: :environment_manag
   let(:params) { {} }
 
   describe '#execute' do
-    subject { service.execute(environment) }
+    subject(:execute) { service.execute(environment) }
 
     let(:params) { { external_url: 'https://gitlab.com/', description: 'description', auto_stop_setting: :with_action } }
 
     it 'updates the external URL' do
-      expect { subject }.to change { environment.reload.external_url }.to('https://gitlab.com/')
+      expect { execute }.to change { environment.reload.external_url }.to('https://gitlab.com/')
     end
 
     it 'updates the description' do
-      expect { subject }.to change { environment.reload.description }.to('description')
+      expect { execute }.to change { environment.reload.description }.to('description')
     end
 
     it 'updates the auto stop setting' do
-      expect { subject }.to change { environment.reload.auto_stop_setting }.to('with_action')
+      expect { execute }.to change { environment.reload.auto_stop_setting }.to('with_action')
     end
 
     it 'returns successful response' do
-      response = subject
+      response = execute
 
       expect(response).to be_success
       expect(response.payload[:environment]).to eq(environment)
@@ -50,7 +50,7 @@ RSpec.describe Environments::UpdateService, feature_category: :environment_manag
       end
 
       it 'returns successful response' do
-        response = subject
+        response = execute
 
         expect(response).to be_success
         expect(response.payload[:environment].cluster_agent).to eq(cluster_agent)
@@ -62,7 +62,7 @@ RSpec.describe Environments::UpdateService, feature_category: :environment_manag
         let!(:authorization) { nil }
 
         it 'returns an error' do
-          response = subject
+          response = execute
 
           expect(response).to be_error
           expect(response.message).to eq('Unauthorized to access the cluster agent in this project')
@@ -81,7 +81,7 @@ RSpec.describe Environments::UpdateService, feature_category: :environment_manag
       end
 
       it 'returns successful response' do
-        response = subject
+        response = execute
 
         expect(response).to be_success
         expect(response.payload[:environment].cluster_agent).to be_nil
@@ -92,7 +92,7 @@ RSpec.describe Environments::UpdateService, feature_category: :environment_manag
       let(:params) { { external_url: 'http://${URL}', kubernetes_namespace: "invalid" } }
 
       it 'returns an error' do
-        response = subject
+        response = execute
 
         expect(response).to be_error
         expect(response.message).to match_array(["External url URI is invalid",
@@ -105,10 +105,10 @@ RSpec.describe Environments::UpdateService, feature_category: :environment_manag
       let(:params) { { auto_stop_setting: :invalid } }
 
       it 'returns an error' do
-        response = subject
+        response = execute
 
         expect(response).to be_error
-        expect(response.message).to match_array("'invalid' is not a valid auto_stop_setting")
+        expect(response.message).to contain_exactly(start_with("'invalid' is not a valid auto_stop_setting"))
         expect(response.payload[:environment]).to eq(environment)
       end
     end
@@ -117,7 +117,7 @@ RSpec.describe Environments::UpdateService, feature_category: :environment_manag
       let(:params) { { external_url: 'https://gitlab.com/', slug: 'prod' } }
 
       it 'ignores the parameter' do
-        response = subject
+        response = execute
 
         expect(response).to be_success
         expect(response.payload[:environment].external_url).to eq('https://gitlab.com/')
@@ -129,7 +129,7 @@ RSpec.describe Environments::UpdateService, feature_category: :environment_manag
       let(:current_user) { reporter }
 
       it 'returns an error' do
-        response = subject
+        response = execute
 
         expect(response).to be_error
         expect(response.message).to eq('Unauthorized to update the environment')

@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Measure the carbon emissions from your cloud infrastructure and applications with Carmen.
 title: Carmen
 ---
@@ -139,7 +139,7 @@ To view results:
 
 1. Go to your pipeline.
 1. Select the `carbon-report` job.
-1. Under **Job artifacts**, select **Browse**.
+1. Under {{< ui text="Job|Job artifacts" >}}, select {{< ui text="Job|Browse" >}}.
 1. Open the `CO2_<date>.csv` file.
 
 The report includes the following fields:

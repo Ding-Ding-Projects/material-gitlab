@@ -10,10 +10,6 @@ RSpec.describe RemoteDevelopment::Files, feature_category: :workspaces do
   end
 
   describe "hot reloading for constants" do
-    let(:root_path) { File.expand_path("../../../", __dir__.to_s) }
-    let(:script_path) { "settings/default_devfile.yaml" }
-    let(:full_script_path) { File.join(root_path, "lib/remote_development", script_path) }
-
     it "updates constants when file content changes" do
       # Verify initial state of the script file
       expect(described_class::DEFAULT_DEVFILE_YAML).to match(/schemaVersion/)

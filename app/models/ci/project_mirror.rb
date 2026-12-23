@@ -11,12 +11,23 @@ module Ci
     has_many :builds, primary_key: :project_id, foreign_key: :project_id, inverse_of: :project_mirror
     has_many :pipelines, primary_key: :project_id, foreign_key: :project_id, inverse_of: :project_mirror
 
+    validates :organization_id, presence: true
+
     scope :by_namespace_id, ->(namespace_id) { where(namespace_id: namespace_id) }
     scope :by_project_id, ->(project_id) { where(project_id: project_id) }
 
     class << self
       def sync!(event)
-        upsert({ project_id: event.project_id, namespace_id: event.project.namespace_id }, unique_by: :project_id)
+        project = event.project
+
+        upsert(
+          {
+            project_id: event.project_id,
+            namespace_id: project.namespace_id,
+            organization_id: project.organization_id
+          },
+          unique_by: :project_id
+        )
       end
     end
   end

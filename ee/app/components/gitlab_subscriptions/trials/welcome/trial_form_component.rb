@@ -48,7 +48,7 @@ module GitlabSubscriptions
           {
             firstName: params[:first_name].presence || user.first_name || '',
             lastName: params[:last_name].presence || user.last_name || '',
-            showNameFields: user.last_name.blank?,
+            showNameFields: show_name_fields?,
             emailDomain: user.email_domain,
             companyName: params[:company_name] || user.company,
             country: params[:country] || '',
@@ -59,6 +59,13 @@ module GitlabSubscriptions
             setupForCompany: params[:onboarding_status_setup_for_company] || '',
             registrationObjective: params[:onboarding_status_registration_objective] || ''
           }
+        end
+
+        def show_name_fields?
+          # Uses the service's blank check, so the form never hides a name the service rejects.
+          [user.first_name, user.last_name].any? do |name|
+            ::Onboarding::TrialNamespaceCreateService.blank_lead_value?(name)
+          end
         end
 
         def submit_path

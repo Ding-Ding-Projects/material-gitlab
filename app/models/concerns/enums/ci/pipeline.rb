@@ -21,7 +21,9 @@ module Enums
           composite_identity_forbidden: 28,
           pipeline_ref_creation_failure: 29,
           filtered_by_no_pipeline: 30,
-          gitaly_unavailable: 31
+          gitaly_unavailable: 31,
+          seed_timeout: 32,
+          job_candidates_limit_exceeded: 33
         }
       end
 
@@ -119,7 +121,7 @@ module Enums
       end
 
       def self.ci_and_security_orchestration_sources
-        ci_sources.merge(sources.slice(:security_orchestration_policy))
+        ci_sources.merge(sources.slice(:security_orchestration_policy, :pipeline_execution_policy_schedule))
       end
 
       # Returns the `Hash` to use for creating the `config_sources` enum for

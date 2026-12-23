@@ -84,7 +84,7 @@ export default {
     @action="showRemoveMemberModal(modalData)"
   >
     <template v-if="glSlots().default" #list-item>
-      <slot></slot>
+      <slot />
     </template>
   </gl-disclosure-dropdown-item>
 </template>

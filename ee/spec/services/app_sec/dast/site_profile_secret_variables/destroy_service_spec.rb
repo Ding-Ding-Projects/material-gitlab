@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe AppSec::Dast::SiteProfileSecretVariables::DestroyService do
+RSpec.describe AppSec::Dast::SiteProfileSecretVariables::DestroyService, feature_category: :dynamic_application_security_testing do
   include GraphqlHelpers
 
   let_it_be(:user) { create(:user) }

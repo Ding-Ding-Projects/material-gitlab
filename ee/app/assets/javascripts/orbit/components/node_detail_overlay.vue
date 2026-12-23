@@ -11,7 +11,6 @@ const TOP_TYPES_LIMIT = 5;
 
 export default defineComponent({
   name: 'NodeDetailOverlay',
-  compatConfig: { MODE: 3 },
   props: {
     node: {
       type: Object,

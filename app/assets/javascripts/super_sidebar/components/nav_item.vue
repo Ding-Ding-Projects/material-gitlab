@@ -11,12 +11,6 @@ import {
 import { ariaCurrent } from '../utils';
 
 export default {
-  i18n: {
-    pin: s__('Navigation|Pin %{title}'),
-    pinItem: s__('Navigation|Pin item'),
-    unpin: s__('Navigation|Unpin %{title}'),
-    unpinItem: s__('Navigation|Unpin item'),
-  },
   name: 'NavItem',
   components: {
     GlAvatar,
@@ -171,12 +165,12 @@ export default {
       return this.item.avatar_shape || 'rect';
     },
     pinAriaLabel() {
-      return sprintf(this.$options.i18n.pin, {
+      return sprintf(s__('Navigation|Pin %{title}'), {
         title: this.item.title,
       });
     },
     unpinAriaLabel() {
-      return sprintf(this.$options.i18n.unpin, {
+      return sprintf(s__('Navigation|Unpin %{title}'), {
         title: this.item.title,
       });
     },
@@ -218,6 +212,10 @@ export default {
     togglePointerEvents() {
       this.canClickPinButton = this.isMouseIn;
     },
+    // eslint-disable-next-line vue/no-unused-properties -- invoked externally via this.$refs.currentPageItem in sidebar_menu.vue
+    focus() {
+      (this.$refs.navLink?.$el || this.$refs.navLink)?.focus();
+    },
   },
 };
 </script>
@@ -232,6 +230,7 @@ export default {
   >
     <component
       :is="linkComponent"
+      ref="navLink"
       v-bind="linkProps"
       class="gl-nav-item super-sidebar-nav-item m3-shell-nav-item show-on-focus-or-hover--control hide-on-focus-or-hover--control"
       :class="computedLinkClasses"
@@ -312,8 +311,8 @@ export default {
     </component>
     <gl-button
       v-if="showPinButton"
-      v-gl-tooltip.noninteractive.right.viewport="
-        isPinned ? $options.i18n.unpinItem : $options.i18n.pinItem
+      v-gl-tooltip.noninteractive.right="
+        isPinned ? s__('Navigation|Unpin item') : s__('Navigation|Pin item')
       "
       :aria-label="isPinned ? unpinAriaLabel : pinAriaLabel"
       category="tertiary"

@@ -1,14 +1,12 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
-import { GlToast } from '@gitlab/ui';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
-import AnalyticsDashboardsBreadcrumbs from '~/analytics/shared/components/analytics_dashboards_breadcrumbs.vue';
+import AnalyticsDashboardsBreadcrumbs from '~/explore/analytics_dashboards/components/analytics_dashboards_breadcrumbs.vue';
 import createDefaultClient from '~/lib/graphql';
 import { injectVueAppBreadcrumbs } from '~/lib/utils/breadcrumbs';
 import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
 import { observable } from '~/lib/utils/observable';
-import { convertToGraphQLId } from '~/graphql_shared/utils';
-import { TYPENAME_USER } from '~/graphql_shared/constants';
 import App from './pages/app.vue';
 import createRouter from './router';
 
@@ -19,15 +17,17 @@ export default () => {
     return false;
   }
 
-  const { exploreAnalyticsDashboardsPath } = convertObjectPropsToCamelCase(el.dataset);
+  const {
+    exploreAnalyticsDashboardsPath,
+    dataSourceClickhouse,
+    mergeRequestThroughputDataSourceClickhouse,
+    gitlabCreditsDashboardPath,
+  } = convertObjectPropsToCamelCase(el.dataset);
 
   Vue.use(VueApollo);
-  Vue.use(GlToast);
   const apolloProvider = new VueApollo({
     defaultClient: createDefaultClient(),
   });
-
-  const currentUserId = convertToGraphQLId(TYPENAME_USER, gon.current_user_id);
 
   // This is a mini state to help the breadcrumb have the correct name
   const breadcrumbState = observable('explore_analytics_dashboards_breadcrumb', {
@@ -50,10 +50,12 @@ export default () => {
     provide: {
       exploreAnalyticsDashboardsPath,
       breadcrumbState,
+      dataSourceClickhouse: parseBoolean(dataSourceClickhouse),
+      mergeRequestThroughputDataSourceClickhouse: parseBoolean(
+        mergeRequestThroughputDataSourceClickhouse,
+      ),
+      gitlabCreditsDashboardPath,
     },
     component: App,
-    props: {
-      currentUserId,
-    },
   });
 };

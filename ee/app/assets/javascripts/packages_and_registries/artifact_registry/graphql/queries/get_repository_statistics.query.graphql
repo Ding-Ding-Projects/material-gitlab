@@ -1,0 +1,18 @@
+# @feature_category: artifact_registry
+
+query getArtifactRegistryRepositoryStatistics(
+  $organizationId: OrganizationsOrganizationID!
+  $name: String!
+) {
+  organization(id: $organizationId) {
+    id
+    artifactCentralRepository(name: $name) {
+      id
+      name
+      statistics {
+        packagesCount
+        imagesCount
+      }
+    }
+  }
+}

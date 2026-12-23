@@ -46,6 +46,7 @@ describe('CiCdCatalogWrapper', () => {
 
   const findReleaseButton = () => wrapper.findByTestId('release-button');
   const findSettingsButton = () => wrapper.findByTestId('settings-button');
+  const findPublished = () => wrapper.findByTestId('published');
 
   describe('settings data', () => {
     const scopedSlots = {
@@ -104,6 +105,34 @@ describe('CiCdCatalogWrapper', () => {
             message: 'There was a problem fetching the CI/CD Catalog setting.',
           });
         });
+      });
+    });
+  });
+
+  describe('isPublished', () => {
+    const scopedSlots = {
+      default: `<div v-if="props.isPublished" data-testid="published"></div>`,
+    };
+
+    beforeEach(() => {
+      catalogReleasesHandler = jest.fn().mockResolvedValue(catalogReleasesResponse);
+    });
+
+    describe.each`
+      scenario                         | isPublished
+      ${'the resource is published'}   | ${true}
+      ${'the resource is unpublished'} | ${false}
+    `('when $scenario', ({ isPublished }) => {
+      beforeEach(async () => {
+        catalogSettingsHandler = jest
+          .fn()
+          .mockResolvedValue(generateCatalogSettingsResponse(true, isPublished));
+
+        await createComponent({ scopedSlots });
+      });
+
+      it(`passes isPublished as ${isPublished}`, () => {
+        expect(findPublished().exists()).toBe(isPublished);
       });
     });
   });

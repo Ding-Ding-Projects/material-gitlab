@@ -7,7 +7,7 @@ module Resolvers
 
       alias_method :project, :object
 
-      def resolve(**args)
+      def resolve(**_args)
         BatchLoader::GraphQL.for(project.id).batch do |project_ids, loader|
           results = ::Ci::DailyBuildGroupReportResult
             .by_projects(project_ids)

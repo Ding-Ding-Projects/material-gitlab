@@ -41,16 +41,22 @@ describe('ee/oncall_schedules/components/schedule/components/preset_days/days_he
       expect(findSublabels()).toHaveLength(HOURS_IN_DAY);
     });
 
-    it('renders time indicator and bolded dark label when the hour matches current time', () => {
-      const currentDate = new Date();
-      mountComponent({ timeframeItem: currentDate });
+    describe('when the hour matches current time', () => {
+      let currentDate;
 
-      const hourSublabel = findSublabels().at(currentDate.getHours());
+      beforeEach(() => {
+        currentDate = new Date();
+        mountComponent({ timeframeItem: currentDate });
+      });
 
-      expect(hourSublabel.classes('!gl-text-default')).toBe(true);
-      expect(hourSublabel.classes('gl-font-bold')).toBe(true);
+      it('renders time indicator and bolded dark label', () => {
+        const hourSublabel = findSublabels().at(currentDate.getHours());
 
-      expect(findDaysHeaderCurrentIndicator().exists()).toBe(true);
+        expect(hourSublabel.classes('!gl-text-default')).toBe(true);
+        expect(hourSublabel.classes('gl-font-bold')).toBe(true);
+
+        expect(findDaysHeaderCurrentIndicator().exists()).toBe(true);
+      });
     });
   });
 });

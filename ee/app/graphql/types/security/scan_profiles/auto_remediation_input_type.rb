@@ -32,6 +32,22 @@ module Types
           required: false,
           experiment: { milestone: '19.3' },
           description: 'Maximum number of open auto-remediation merge requests at once.'
+
+        argument :runner_tags, [GraphQL::Types::String],
+          required: false,
+          experiment: { milestone: '19.6' },
+          description: 'Runner tags applied to the auto-remediation job.'
+
+        argument :batch_updates, GraphQL::Types::Boolean,
+          required: false,
+          experiment: { milestone: '19.7' },
+          description: 'Whether to batch updates into one merge request per lockfile.'
+
+        argument :max_updates_per_batch, GraphQL::Types::Int,
+          required: false,
+          experiment: { milestone: '19.7' },
+          description: 'Maximum number of dependency updates in one batch merge request. ' \
+            'Further updates wait for the next run.'
       end
     end
   end

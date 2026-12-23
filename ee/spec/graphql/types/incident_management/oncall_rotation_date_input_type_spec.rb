@@ -15,7 +15,7 @@ RSpec.describe ::Types::IncidentManagement::OncallRotationDateInputType, feature
   end
 
   shared_examples 'invalid date format' do |date|
-    context "like #{date}" do
+    context "when date is like #{date}" do
       let(:date) { date }
 
       it 'raises an argument error' do
@@ -25,7 +25,7 @@ RSpec.describe ::Types::IncidentManagement::OncallRotationDateInputType, feature
   end
 
   shared_examples 'invalid time format' do |time|
-    context "like #{time}" do
+    context "when time is like #{time}" do
       let(:time) { time }
 
       it 'raises an argument error' do
@@ -35,7 +35,7 @@ RSpec.describe ::Types::IncidentManagement::OncallRotationDateInputType, feature
   end
 
   shared_examples 'invalid parsed datetime' do |date|
-    context "like #{date}" do
+    context "when date is like #{date}" do
       let(:date) { date }
 
       it 'raises an argument error' do

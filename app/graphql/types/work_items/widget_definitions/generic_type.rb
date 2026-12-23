@@ -8,6 +8,8 @@ module Types
         graphql_name 'WorkItemWidgetDefinitionGeneric'
         description 'Represents a generic widget definition'
 
+        authorize_granular_token skip_reason: :parent_authorizes
+
         implements ::Types::WorkItems::WidgetDefinitionInterface
       end
       # rubocop:enable Graphql/AuthorizeTypes

@@ -10,12 +10,22 @@ module Mutations
 
           include Mixins::CommonMethods
 
+          authorize_granular_token permissions: :delete_devops_adoption, boundary_type: :group, per_target: true
+
           argument :id, [::Types::GlobalIDType[::Analytics::DevopsAdoption::EnabledNamespace]],
             required: true,
             description: 'One or many IDs of the enabled namespaces to disable.'
 
           def resolve(id:, **)
             enabled_namespaces = GlobalID::Locator.locate_many(id)
+            if enabled_namespaces.any? { |ns| ns.display_namespace.nil? } &&
+                context[:access_token].try(:granular?)
+              raise_resource_not_available_error!
+            end
+
+            authorize_granular_token_targets!(
+              enabled_namespaces.flat_map { |ns| [ns.namespace, ns.display_namespace] }.compact.uniq
+            )
 
             with_authorization_handler do
               service = ::Analytics::DevopsAdoption::EnabledNamespaces::BulkDeleteService

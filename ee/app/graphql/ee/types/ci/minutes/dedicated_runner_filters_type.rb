@@ -9,6 +9,8 @@ module EE
           graphql_name 'CiDeletedRunner'
           description 'Reference to a deleted runner'
 
+          authorize_granular_token parent_authorizes: :read_dedicated_hosted_runner_usage
+
           field :id, ::Types::GlobalIDType[::Ci::Runner], null: false,
             description: 'Global ID of the deleted runner.'
         end
@@ -21,6 +23,8 @@ module EE
           include ::Gitlab::Utils::StrongMemoize
 
           authorize :read_dedicated_hosted_runner_usage
+          authorize_granular_token permissions: :read_dedicated_hosted_runner_usage, boundary: :instance,
+            boundary_type: :instance, assignable_when: [:admin]
 
           DeletedRunner = Struct.new(:db_id) do
             def to_global_id

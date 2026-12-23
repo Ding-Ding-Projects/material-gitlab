@@ -5,10 +5,6 @@ require 'spec_helper'
 RSpec.describe Ai::AmazonQ::DestroyService, feature_category: :ai_agents do
   let_it_be(:organization) { create(:common_organization) }
 
-  before do
-    stub_current_organization(organization)
-  end
-
   describe '#execute' do
     let_it_be(:user) { create(:admin) }
     let_it_be(:service_account) { create(:service_account) }
@@ -16,7 +12,6 @@ RSpec.describe Ai::AmazonQ::DestroyService, feature_category: :ai_agents do
     let_it_be(:role_arn) { SecureRandom.hex }
     let_it_be(:add_on_purchase) { create(:gitlab_subscription_add_on_purchase, :duo_amazon_q) }
 
-    let(:params) { { role_arn: 'a' } }
     let(:status) { 204 }
     let(:body) { nil }
 
@@ -34,7 +29,7 @@ RSpec.describe Ai::AmazonQ::DestroyService, feature_category: :ai_agents do
       )
     end
 
-    subject(:instance) { described_class.new(user) }
+    subject(:instance) { described_class.new(user, organization: organization) }
 
     it 'returns ServiceResponse.success' do
       result = instance.execute
@@ -123,22 +118,24 @@ RSpec.describe Ai::AmazonQ::DestroyService, feature_category: :ai_agents do
     end
 
     it 'destroys the instance integration' do
-      integration = create(:amazon_q_integration)
+      integration = create(:amazon_q_integration, organization: organization)
+      other_integration = create(:amazon_q_integration, organization: create(:organization))
       project_integration = create(:amazon_q_integration, instance: false, project: create(:project),
         inherit_from_id: integration.id)
       group_integration = create(:amazon_q_integration, instance: false, group: create(:group),
         inherit_from_id: integration.id)
 
-      expect { instance.execute }.to change { Integrations::AmazonQ.count }.from(3).to(0)
+      expect { instance.execute }.to change { Integrations::AmazonQ.count }.from(4).to(1)
       expect { integration.reload }.to raise_error(ActiveRecord::RecordNotFound)
+      expect(other_integration.reload).to be_persisted
       expect { project_integration.reload }.to raise_error(ActiveRecord::RecordNotFound)
       expect { group_integration.reload }.to raise_error(ActiveRecord::RecordNotFound)
     end
 
     it 'returns an error if amazon q instance integration is not deleted' do
-      integration = create(:amazon_q_integration)
+      integration = create(:amazon_q_integration, organization: organization)
 
-      expect(Integrations::AmazonQ).to receive(:for_instance).and_return([integration])
+      expect(Integrations::AmazonQ).to receive(:for_organization).with(organization.id).and_return([integration])
       expect(integration).to receive(:destroy).and_return(false)
       integration.errors.add(:base, 'Integration error')
 

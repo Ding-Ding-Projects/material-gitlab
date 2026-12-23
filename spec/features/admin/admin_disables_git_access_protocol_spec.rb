@@ -6,7 +6,7 @@ RSpec.describe 'Admin disables Git access protocol', :js, feature_category: :sou
   include StubENV
   include MobileHelpers
 
-  let(:project) { create(:project, :empty_repo) }
+  let_it_be(:project) { create(:project, :empty_repo) }
   let(:admin) { create(:admin) }
 
   before do
@@ -23,17 +23,17 @@ RSpec.describe 'Admin disables Git access protocol', :js, feature_category: :sou
     it 'shows only SSH url' do
       visit_project
 
-      expect(page).to have_content("git clone #{project.ssh_url_to_repo}")
+      expect(page).to have_text("git clone #{project.ssh_url_to_repo}")
 
       find('[data-testid="code-dropdown"] button').click
 
       within_testid('code-dropdown') do
-        expect(page).to have_content('Clone with SSH')
-        expect(page).not_to have_content('Clone with HTTP')
+        expect(page).to have_text('Clone with SSH')
+        expect(page).to have_no_text('Clone with HTTP')
       end
     end
 
-    context 'mobile component' do
+    context 'for mobile component' do
       it 'shows only the SSH clone information' do
         resize_screen_xs
         visit_project
@@ -42,8 +42,8 @@ RSpec.describe 'Admin disables Git access protocol', :js, feature_category: :sou
           find('.dropdown-toggle').click
         end
 
-        expect(page).to have_content('Copy SSH clone URL')
-        expect(page).not_to have_content('Copy HTTP clone URL')
+        expect(page).to have_text('Copy SSH clone URL')
+        expect(page).to have_no_text('Copy HTTP clone URL')
       end
     end
   end
@@ -58,15 +58,15 @@ RSpec.describe 'Admin disables Git access protocol', :js, feature_category: :sou
 
       find('[data-testid="code-dropdown"] button').click
 
-      expect(page).to have_content("git clone #{project.http_url_to_repo}")
+      expect(page).to have_text("git clone #{project.http_url_to_repo}")
 
       within_testid('code-dropdown') do
-        expect(page).to have_content('Clone with HTTP')
-        expect(page).not_to have_content('Clone with SSH')
+        expect(page).to have_text('Clone with HTTP')
+        expect(page).to have_no_text('Clone with SSH')
       end
     end
 
-    context 'mobile component' do
+    context 'for mobile component' do
       it 'shows only the HTTP clone information' do
         resize_screen_xs
         visit_project
@@ -75,8 +75,8 @@ RSpec.describe 'Admin disables Git access protocol', :js, feature_category: :sou
           find('.dropdown-toggle').click
         end
 
-        expect(page).to have_content('Copy HTTP clone URL')
-        expect(page).not_to have_content('Copy SSH clone URL')
+        expect(page).to have_text('Copy HTTP clone URL')
+        expect(page).to have_no_text('Copy SSH clone URL')
       end
     end
   end
@@ -90,17 +90,17 @@ RSpec.describe 'Admin disables Git access protocol', :js, feature_category: :sou
     it 'shows default SSH url and protocol selection dropdown' do
       visit_project
 
-      expect(page).to have_content("git clone #{project.ssh_url_to_repo}")
+      expect(page).to have_text("git clone #{project.ssh_url_to_repo}")
 
       find('[data-testid="code-dropdown"] button').click
 
       within_testid('code-dropdown') do
-        expect(page).to have_content('Clone with SSH')
-        expect(page).to have_content('Clone with HTTP')
+        expect(page).to have_text('Clone with SSH')
+        expect(page).to have_text('Clone with HTTP')
       end
     end
 
-    context 'mobile component' do
+    context 'for mobile component' do
       it 'shows both SSH and HTTP clone information' do
         resize_screen_xs
         visit_project
@@ -109,8 +109,8 @@ RSpec.describe 'Admin disables Git access protocol', :js, feature_category: :sou
           find('.dropdown-toggle').click
         end
 
-        expect(page).to have_content('Copy HTTP clone URL')
-        expect(page).to have_content('Copy SSH clone URL')
+        expect(page).to have_text('Copy HTTP clone URL')
+        expect(page).to have_text('Copy SSH clone URL')
       end
     end
   end
@@ -138,5 +138,7 @@ RSpec.describe 'Admin disables Git access protocol', :js, feature_category: :sou
       find('#application_setting_enabled_git_access_protocol').find(:xpath, "option[#{value}]").select_option
       click_on 'Save'
     end
+
+    expect(page).to have_text(_('Application settings saved successfully'))
   end
 end

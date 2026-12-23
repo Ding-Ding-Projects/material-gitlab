@@ -11,6 +11,7 @@ module Types
       include Gitlab::Graphql::Authorize::AuthorizeResource
 
       authorize :read_runner_cloud_provisioning_info
+      authorize_granular_token parent_authorizes: :read_runner_cloud_provisioning_info
 
       field :project_setup_shell_script, GraphQL::Types::String, null: true,
         description: 'Instructions for setting up a Google Cloud project.'

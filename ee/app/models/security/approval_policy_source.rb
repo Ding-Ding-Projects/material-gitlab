@@ -1,9 +1,11 @@
 # frozen_string_literal: true
 
 module Security
-  # TODO: Remove this adapter once the `deprecate_scan_result_policies` feature flag
-  # is fully enabled and `Security::ScanResultPolicyRead` is dropped. Callers should
-  # then interact with `Security::ApprovalPolicyRule` directly.
+  # TODO: Remove this adapter once `Security::ScanResultPolicyRead` is dropped
+  # (https://gitlab.com/gitlab-org/gitlab/-/work_items/617802). Callers should
+  # then interact with `Security::ApprovalPolicyRule` directly. Until then,
+  # approval rules with a NULL approval_policy_rule_id still exist in production,
+  # so scan_result_policy_read remains the fallback source for them.
   class ApprovalPolicySource
     include ::Gitlab::Utils::StrongMemoize
 
@@ -36,11 +38,7 @@ module Security
     end
 
     def resolved_approval_policy_rule
-      if use_approval_policy_rule?
-        approval_policy_rule
-      else
-        scan_result_policy_read&.approval_policy_rule
-      end
+      approval_policy_rule || scan_result_policy_read&.approval_policy_rule
     end
     strong_memoize_attr :resolved_approval_policy_rule
 
@@ -59,7 +57,7 @@ module Security
     delegate :orchestration_policy_idx, :rule_idx, to: :scan_result_policy_read, allow_nil: true
 
     def role_approvers
-      if use_approval_policy_rule?
+      if approval_policy_rule
         approval_policy_rule.role_approvers(action_idx: action_idx)
       else
         scan_result_policy_read&.role_approvers || []
@@ -68,7 +66,7 @@ module Security
     strong_memoize_attr :role_approvers
 
     def custom_roles
-      if use_approval_policy_rule?
+      if approval_policy_rule
         approval_policy_rule.custom_roles(action_idx: action_idx)
       else
         scan_result_policy_read&.custom_roles || []
@@ -77,7 +75,7 @@ module Security
     strong_memoize_attr :custom_roles
 
     def custom_role_ids_with_permission
-      if use_approval_policy_rule?
+      if approval_policy_rule
         approval_policy_rule.custom_role_ids_with_permission(project: project, action_idx: action_idx)
       else
         scan_result_policy_read&.custom_role_ids_with_permission || []
@@ -85,19 +83,11 @@ module Security
     end
 
     def license_states
-      if use_approval_policy_rule?
-        approval_policy_rule.license_states || []
-      else
-        scan_result_policy_read&.license_states || []
-      end
+      delegation_target&.license_states || []
     end
 
     def licenses
-      if use_approval_policy_rule?
-        approval_policy_rule.licenses || {}
-      else
-        scan_result_policy_read&.licenses || {}
-      end
+      delegation_target&.licenses || {}
     end
 
     def policy_name(rule_name)
@@ -122,18 +112,12 @@ module Security
       rule_obj.scanner_configurations.map(&:to_h)
     end
 
-    def use_approval_policy_rule?
-      approval_policy_rule.present? && Feature.enabled?(:deprecate_scan_result_policies, project)
-    end
-    strong_memoize_attr :use_approval_policy_rule?
-
     private
 
     attr_reader :project, :scan_result_policy_read, :approval_policy_rule, :action_idx
 
     def delegation_target
-      use_approval_policy_rule? ? approval_policy_rule : scan_result_policy_read
+      approval_policy_rule || scan_result_policy_read
     end
-    strong_memoize_attr :delegation_target
   end
 end

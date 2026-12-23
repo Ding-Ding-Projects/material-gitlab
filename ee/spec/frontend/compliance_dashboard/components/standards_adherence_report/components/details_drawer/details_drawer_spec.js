@@ -33,7 +33,7 @@ describe('DetailsDrawer', () => {
       complianceFramework: { name: 'Framework' },
       project: {
         name: 'Project Name',
-        webUrl: 'https://gitlab.com/project',
+        webPath: '/project',
         complianceControlStatus: {
           nodes: [
             { complianceRequirementsControl: { id: 'control-1' } },
@@ -58,10 +58,14 @@ describe('DetailsDrawer', () => {
       expect(drawer.props('zIndex')).toBe(DRAWER_Z_INDEX);
     });
 
-    it('does not render drawer content when status is null', () => {
-      createComponent({ status: null });
+    describe('when status is null', () => {
+      beforeEach(() => {
+        createComponent({ status: null });
+      });
 
-      expect(wrapper.findComponent(GlDrawer).props('open')).toBe(false);
+      it('does not render drawer content', () => {
+        expect(wrapper.findComponent(GlDrawer).props('open')).toBe(false);
+      });
     });
 
     it('renders framework badge', () => {
@@ -78,15 +82,19 @@ describe('DetailsDrawer', () => {
       const link = wrapper.findComponent(GlLink);
 
       expect(link.exists()).toBe(true);
-      expect(link.props('href')).toBe('https://gitlab.com/project');
+      expect(link.props('href')).toBe('/project');
       expect(link.text()).toBe('Project Name');
     });
 
-    it('renders requirement description when available', () => {
-      createComponent();
+    describe('when requirement description is available', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(wrapper.text()).toContain('Description');
-      expect(wrapper.text()).toContain('Requirement Description');
+      it('renders requirement description', () => {
+        expect(wrapper.text()).toContain('Description');
+        expect(wrapper.text()).toContain('Requirement Description');
+      });
     });
 
     it('renders status section with correct counts', () => {
@@ -96,6 +104,17 @@ describe('DetailsDrawer', () => {
       expect(wrapper.text()).toContain('Failed controls: 3');
       expect(wrapper.text()).toContain('Pending controls: 2');
       expect(wrapper.text()).toContain('Passed controls: 1');
+      expect(wrapper.text()).not.toContain('Not applicable controls');
+    });
+
+    describe('when notApplicableCount is present', () => {
+      beforeEach(() => {
+        createComponent({ status: { ...status, notApplicableCount: 4 } });
+      });
+
+      it('renders not applicable count', () => {
+        expect(wrapper.text()).toContain('Not applicable controls: 4');
+      });
     });
 
     it('renders statuses list with filtered statuses', () => {
@@ -108,12 +127,15 @@ describe('DetailsDrawer', () => {
   });
 
   describe('events', () => {
-    it('emits close event when drawer is closed', () => {
-      createComponent();
+    describe('when drawer is closed', () => {
+      beforeEach(() => {
+        createComponent();
+        wrapper.findComponent(GlDrawer).vm.$emit('close');
+      });
 
-      wrapper.findComponent(GlDrawer).vm.$emit('close');
-
-      expect(wrapper.emitted('close')).toHaveLength(1);
+      it('emits close event', () => {
+        expect(wrapper.emitted('close')).toHaveLength(1);
+      });
     });
   });
 });

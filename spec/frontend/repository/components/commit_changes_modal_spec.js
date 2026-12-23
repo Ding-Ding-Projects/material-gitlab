@@ -15,7 +15,6 @@ import { RENDER_ALL_SLOTS_TEMPLATE, stubComponent } from 'helpers/stub_component
 import setWindowLocation from 'helpers/set_window_location_helper';
 import CommitChangesModal from '~/repository/components/commit_changes_modal.vue';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
-import { sprintf } from '~/locale';
 
 jest.mock('~/lib/utils/csrf', () => ({ token: 'mock-csrf-token' }));
 
@@ -29,8 +28,6 @@ const initialProps = {
   emptyRepo: false,
   handleFormSubmit: jest.fn(),
 };
-
-const { i18n } = CommitChangesModal;
 
 describe('CommitChangesModal', () => {
   let wrapper;
@@ -82,15 +79,11 @@ describe('CommitChangesModal', () => {
   };
 
   describe('LFS files', () => {
-    const lfsTitleText = i18n.LFS_WARNING_TITLE;
-    const primaryLfsText = sprintf(i18n.LFS_WARNING_PRIMARY_CONTENT, {
-      branch: initialProps.targetBranch,
-    });
-
-    const secondaryLfsText = sprintf(i18n.LFS_WARNING_SECONDARY_CONTENT, {
-      linkStart: '',
-      linkEnd: '',
-    });
+    const lfsTitleText = "The file you're about to delete is tracked by LFS";
+    const primaryLfsText =
+      'If you delete the file, it will be removed from the branch some-target-branch.';
+    const secondaryLfsText =
+      'This file will still take up space in your LFS storage. How do I remove tracked objects from Git LFS?';
 
     describe('LFS warning', () => {
       beforeEach(() => createComponent({ props: { isUsingLfs: true } }));
@@ -101,13 +94,17 @@ describe('CommitChangesModal', () => {
         expect(findModal().text()).toContain(secondaryLfsText);
       });
 
-      it('hides the LFS content when the continue button is clicked', async () => {
-        findModal().vm.$emit('primary', { preventDefault: jest.fn() });
-        await nextTick();
+      describe('when the continue button is clicked', () => {
+        beforeEach(async () => {
+          findModal().vm.$emit('primary', { preventDefault: jest.fn() });
+          await nextTick();
+        });
 
-        expect(findModal().props('title')).not.toBe(lfsTitleText);
-        expect(findModal().text()).not.toContain(primaryLfsText);
-        expect(findModal().text()).not.toContain(secondaryLfsText);
+        it('hides the LFS content', () => {
+          expect(findModal().props('title')).not.toBe(lfsTitleText);
+          expect(findModal().text()).not.toContain(primaryLfsText);
+          expect(findModal().text()).not.toContain(secondaryLfsText);
+        });
       });
     });
   });
@@ -127,7 +124,7 @@ describe('CommitChangesModal', () => {
     expect(findSlot().exists()).toBe(false);
   });
 
-  it('renders the body slot when one is provided', () => {
+  it('renders a provided body slot', () => {
     createComponent({
       slots: {
         body: '<div data-testid="test-slot">test body slot</div>',
@@ -136,10 +133,10 @@ describe('CommitChangesModal', () => {
     expect(findSlot().text()).toBe('test body slot');
   });
 
-  it('renders the form field slot when one is provided', () => {
+  it('renders a provided form field slot', () => {
     createComponent({
       slots: {
-        body: '<div data-testid="test-slot">test form fields slot</div>',
+        'form-fields': '<div data-testid="test-slot">test form fields slot</div>',
       },
     });
     expect(findSlot().text()).toBe('test form fields slot');
@@ -171,69 +168,119 @@ describe('CommitChangesModal', () => {
       expect(findForm().attributes('action')).toBe(initialProps.actionPath);
     });
 
-    it('shows the correct form fields when repo is empty', () => {
-      createComponent({ props: { emptyRepo: true } });
-      expect(findCommitTextarea().exists()).toBe(true);
-      expect(findRadioGroup().exists()).toBe(false);
-      expect(findModal().text()).toContain(
-        'GitLab will create a default branch, main, and commit your changes.',
-      );
+    describe('when repo is empty', () => {
+      beforeEach(() => {
+        createComponent({ props: { emptyRepo: true } });
+      });
+
+      it('shows the correct form fields', () => {
+        expect(findCommitTextarea().exists()).toBe(true);
+        expect(findRadioGroup().exists()).toBe(false);
+        expect(findModal().text()).toContain(
+          'GitLab will create a default branch, main, and commit your changes.',
+        );
+      });
     });
 
-    it('shows the correct form fields when commit to current branch', () => {
-      createComponent();
-      expect(findCommitTextarea().exists()).toBe(true);
-      expect(findRadioGroup()).toHaveLength(2);
-      expect(findCurrentBranchRadioOption().text()).toContain(initialProps.originalBranch);
-      expect(findNewBranchRadioOption().text()).toBe('Commit to a new branch');
+    describe('when commit to current branch', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('shows the correct form fields', () => {
+        expect(findCommitTextarea().exists()).toBe(true);
+        expect(findRadioGroup()).toHaveLength(2);
+        expect(findCurrentBranchRadioOption().text()).toContain(initialProps.originalBranch);
+        expect(findNewBranchRadioOption().text()).toBe('Commit to a new branch');
+        expect(findBranchNameInput().exists()).toBe(false);
+      });
     });
 
-    it('shows the correct form fields when commit to new branch', async () => {
-      createComponent();
-      expect(findBranchNameInput().exists()).toBe(false);
+    describe('when commit to new branch', () => {
+      beforeEach(async () => {
+        createComponent();
 
-      findFormRadioGroup().vm.$emit('input', true);
-      await nextTick();
+        findFormRadioGroup().vm.$emit('input', true);
+        await nextTick();
+      });
 
-      expect(findBranchNameInput().exists()).toBe(true);
-      expect(findCreateMrCheckbox().text()).toBe('Create a merge request for this change');
+      it('shows the correct form fields', () => {
+        expect(findBranchNameInput().exists()).toBe(true);
+        expect(findCreateMrCheckbox().text()).toBe('Create a merge request for this change');
+      });
     });
 
-    it('shows the correct form fields when `canPushToBranch` is `false`', () => {
-      createComponent({ props: { canPushToBranch: false, canPushCode: true } });
-      expect(wrapper.vm.$data.form.fields.branch_name.value).toBe('some-target-branch');
-      expect(findCommitTextarea().exists()).toBe(true);
-      expect(findRadioGroup().exists()).toBe(false);
-      expect(findBranchNameInput().exists()).toBe(true);
-      expect(findBranchNameLabel().text()).toBe(
-        "You don't have permission to commit to main. Learn more.",
-      );
-      expect(findCreateMrCheckbox().text()).toBe('Create a merge request for this change');
+    describe('when `canPushToBranch` is `false`', () => {
+      beforeEach(() => {
+        createComponent({ props: { canPushToBranch: false, canPushCode: true } });
+      });
+
+      it('shows the correct form fields', () => {
+        expect(wrapper.vm.$data.form.fields.branch_name.value).toBe('some-target-branch');
+        expect(findCommitTextarea().exists()).toBe(true);
+        expect(findRadioGroup().exists()).toBe(false);
+        expect(findBranchNameInput().exists()).toBe(true);
+        expect(findBranchNameLabel().text()).toBe(
+          "You can't commit directly to main, so your changes go to a new branch. Learn more about protected branches.",
+        );
+        expect(findCreateMrCheckbox().text()).toBe('Create a merge request for this change');
+      });
     });
 
-    describe('when `canPushToCode` is `false`', () => {
+    describe('when the original ref is a commit SHA', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            canPushToBranch: false,
+            canPushCode: true,
+            originalBranch: 'b83d6e391c22777fca1ed3012fce84f633d7fed0',
+          },
+        });
+      });
+
+      it('asks for a new branch', () => {
+        expect(findRadioGroup().exists()).toBe(false);
+        expect(findBranchNameInput().exists()).toBe(true);
+        expect(findBranchNameLabel().text()).toBe(
+          "You're viewing commit b83d6e39, which isn't a branch. Commit your changes to a new branch.",
+        );
+        expect(findCreateMrCheckbox().exists()).toBe(true);
+      });
+    });
+
+    describe('when `canPushCode` is `false`', () => {
       const commitInBranchMessage =
         'Your changes can be committed to main because a merge request is open.';
 
-      it('shows the correct form fields when `branchAllowsCollaboration` is `true`', () => {
-        createComponent({ props: { canPushCode: false, branchAllowsCollaboration: true } });
-        expect(findCommitTextarea().exists()).toBe(true);
-        expect(findRadioGroup().exists()).toBe(false);
-        expect(findModal().text()).toContain(commitInBranchMessage);
-        expect(findBranchInForkMessage().exists()).toBe(false);
+      describe('when `branchAllowsCollaboration` is `true`', () => {
+        beforeEach(() => {
+          createComponent({ props: { canPushCode: false, branchAllowsCollaboration: true } });
+        });
+
+        it('shows the correct form fields', () => {
+          expect(findCommitTextarea().exists()).toBe(true);
+          expect(findRadioGroup().exists()).toBe(false);
+          expect(findModal().text()).toContain(commitInBranchMessage);
+          expect(findBranchInForkMessage().exists()).toBe(false);
+        });
       });
 
-      it('shows the correct form fields when `branchAllowsCollaboration` is `false`', () => {
-        createComponent({
-          props: {
-            canPushCode: false,
-            branchAllowsCollaboration: false,
-          },
+      describe('when `branchAllowsCollaboration` is `false`', () => {
+        beforeEach(() => {
+          createComponent({
+            props: {
+              canPushCode: false,
+              branchAllowsCollaboration: false,
+            },
+          });
         });
-        expect(findCommitTextarea().exists()).toBe(true);
-        expect(findRadioGroup().exists()).toBe(false);
-        expect(findModal().text()).not.toContain(commitInBranchMessage);
-        expect(findBranchInForkMessage().exists()).toBe(true);
+
+        it('shows the correct form fields', () => {
+          expect(findCommitTextarea().exists()).toBe(true);
+          expect(findRadioGroup().exists()).toBe(false);
+          expect(findModal().text()).not.toContain(commitInBranchMessage);
+          expect(findBranchInForkMessage().exists()).toBe(true);
+        });
       });
     });
 
@@ -409,14 +456,25 @@ describe('CommitChangesModal', () => {
     const error = 'Test error message';
     beforeEach(() => createComponent({ props: { error } }));
 
-    it('displays error message when error prop is provided', () => {
+    it('displays error message', () => {
       expect(findError().text()).toBe(error);
     });
 
-    it('does not display error message when error prop is null', () => {
-      createComponent({ props: { error: null } });
+    it('preserves newlines in multi-line error messages', () => {
+      const longErrorMessage = 'Line one\nLine two\nLine three';
+      createComponent({ props: { error: longErrorMessage } });
+      expect(findError().element.textContent).toBe(longErrorMessage);
+      expect(findError().classes()).toContain('gl-whitespace-pre-line');
+    });
 
-      expect(findError().exists()).toBe(false);
+    describe('when error prop is null', () => {
+      beforeEach(() => {
+        createComponent({ props: { error: null } });
+      });
+
+      it('does not display error message', () => {
+        expect(findError().exists()).toBe(false);
+      });
     });
   });
 });

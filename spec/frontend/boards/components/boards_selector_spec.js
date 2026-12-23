@@ -177,12 +177,18 @@ describe('BoardsSelector', () => {
           );
         });
 
-        it('shows only matching boards when filtering', async () => {
-          const filterTerm = 'board1';
-          const expectedCount = boards.filter((board) => board.name.includes(filterTerm)).length;
+        describe('when filtering', () => {
+          let expectedCount;
 
-          await fillSearchBox(filterTerm);
-          expect(findDropdown().props('items')).toHaveLength(expectedCount);
+          beforeEach(async () => {
+            const filterTerm = 'board1';
+            expectedCount = boards.filter((board) => board.name.includes(filterTerm)).length;
+            await fillSearchBox(filterTerm);
+          });
+
+          it('shows only matching boards', () => {
+            expect(findDropdown().props('items')).toHaveLength(expectedCount);
+          });
         });
 
         it('shows message if there are no matching boards', async () => {
@@ -193,83 +199,103 @@ describe('BoardsSelector', () => {
       });
 
       describe('recent boards section', () => {
-        it('shows only when boards are greater than 10', () => {
-          expect(projectRecentBoardsQueryHandlerSuccess).toHaveBeenCalled();
+        describe('when boards are greater than 10', () => {
+          it('shows', () => {
+            expect(projectRecentBoardsQueryHandlerSuccess).toHaveBeenCalled();
 
-          expect(findDropdown().props('items')).toHaveLength(2);
-          expect(findDropdown().props('items')[0].text).toBe('Recent');
-          expect(findDropdown().props('items')[1].text).toBe('All');
+            expect(findDropdown().props('items')).toHaveLength(2);
+            expect(findDropdown().props('items')[0].text).toBe('Recent');
+            expect(findDropdown().props('items')[1].text).toBe('All');
+          });
         });
 
-        it('does not show when boards are less than 10', async () => {
-          await createComponent({ projectBoardsQueryHandler: smallBoardsQueryHandlerSuccess });
-
-          await nextTick();
-
-          expect(findDropdown().props('items')).toHaveLength(0);
-        });
-
-        it('does not show when recentIssueBoards api returns empty array', async () => {
-          await createComponent({
-            projectRecentBoardsQueryHandler: emptyRecentBoardsQueryHandlerSuccess,
+        describe('when boards are less than 10', () => {
+          beforeEach(async () => {
+            await createComponent({ projectBoardsQueryHandler: smallBoardsQueryHandlerSuccess });
+            await nextTick();
           });
 
-          await nextTick();
-
-          expect(findDropdown().props('items')).toHaveLength(0);
+          it('does not show', () => {
+            expect(findDropdown().props('items')).toHaveLength(0);
+          });
         });
 
-        it('does not show when search is active', async () => {
-          fillSearchBox('Random string');
+        describe('when recentIssueBoards api returns empty array', () => {
+          beforeEach(async () => {
+            await createComponent({
+              projectRecentBoardsQueryHandler: emptyRecentBoardsQueryHandlerSuccess,
+            });
+            await nextTick();
+          });
 
-          await nextTick();
-          expect(findDropdown().props('items')).toHaveLength(0);
+          it('does not show', () => {
+            expect(findDropdown().props('items')).toHaveLength(0);
+          });
+        });
+
+        describe('when search is active', () => {
+          beforeEach(async () => {
+            fillSearchBox('Random string');
+            await nextTick();
+          });
+
+          it('does not show', () => {
+            expect(findDropdown().props('items')).toHaveLength(0);
+          });
         });
       });
     });
   });
 
   describe('fetching all boards', () => {
-    it.each`
+    describe.each`
       boardType            | queryHandler                        | notCalledHandler
       ${NAMESPACE_GROUP}   | ${groupBoardsQueryHandlerSuccess}   | ${projectBoardsQueryHandlerSuccess}
       ${NAMESPACE_PROJECT} | ${projectBoardsQueryHandlerSuccess} | ${groupBoardsQueryHandlerSuccess}
-    `('fetches $boardType boards', async ({ boardType, queryHandler, notCalledHandler }) => {
-      await createComponent({
-        isGroupBoard: boardType === NAMESPACE_GROUP,
-        isProjectBoard: boardType === NAMESPACE_PROJECT,
+    `('when board type is $boardType', ({ boardType, queryHandler, notCalledHandler }) => {
+      beforeEach(async () => {
+        await createComponent({
+          isGroupBoard: boardType === NAMESPACE_GROUP,
+          isProjectBoard: boardType === NAMESPACE_PROJECT,
+        });
+
+        // Emits gl-dropdown show event to simulate the dropdown is opened at initialization time
+        findDropdown().vm.$emit('shown');
+
+        await waitForPromises();
       });
 
-      // Emits gl-dropdown show event to simulate the dropdown is opened at initialization time
-      findDropdown().vm.$emit('shown');
-
-      await waitForPromises();
-
-      expect(queryHandler).toHaveBeenCalled();
-      expect(notCalledHandler).not.toHaveBeenCalled();
+      it('fetches boards', () => {
+        expect(queryHandler).toHaveBeenCalled();
+        expect(notCalledHandler).not.toHaveBeenCalled();
+      });
     });
 
-    it.each`
+    describe.each`
       boardType
       ${NAMESPACE_GROUP}
       ${NAMESPACE_PROJECT}
-    `('sets error when fetching $boardType boards fails', async ({ boardType }) => {
-      await createComponent({
-        isGroupBoard: boardType === NAMESPACE_GROUP,
-        isProjectBoard: boardType === NAMESPACE_PROJECT,
-        projectBoardsQueryHandler: projectBoardsQueryHandlerSuccess,
-        groupBoardsQueryHandler: groupBoardsQueryHandlerSuccess,
+    `('when fetching $boardType boards fails', ({ boardType }) => {
+      beforeEach(async () => {
+        await createComponent({
+          isGroupBoard: boardType === NAMESPACE_GROUP,
+          isProjectBoard: boardType === NAMESPACE_PROJECT,
+          projectBoardsQueryHandler: projectBoardsQueryHandlerSuccess,
+          groupBoardsQueryHandler: groupBoardsQueryHandlerSuccess,
+        });
+
+        // Emits gl-dropdown show event to simulate the dropdown is opened at initialization time
+        findDropdown().vm.$emit('shown');
+
+        await waitForPromises();
+
+        const boardQuery = boardType === NAMESPACE_GROUP ? groupBoardsQuery : projectBoardsQuery;
+        await mockApollo.rejectQuery(boardQuery, new Error('error'));
       });
 
-      // Emits gl-dropdown show event to simulate the dropdown is opened at initialization time
-      findDropdown().vm.$emit('shown');
-
-      await waitForPromises();
-
-      const boardQuery = boardType === NAMESPACE_GROUP ? groupBoardsQuery : projectBoardsQuery;
-      await mockApollo.rejectQuery(boardQuery, new Error('error'));
-
-      expect(cacheUpdates.setError).toHaveBeenCalled();
+      it('sets error', () => {
+        expect(cacheUpdates.setError).toHaveBeenCalled();
+      });
     });
   });
 
@@ -308,51 +334,166 @@ describe('BoardsSelector', () => {
       expect(findBoardForm().exists()).toBe(false);
     });
 
-    it('shows board form when boardModalForm prop is set', async () => {
-      await createComponent({
-        props: {
-          boardModalForm: formType.new,
-        },
+    describe('when boardModalForm prop is set', () => {
+      beforeEach(async () => {
+        await createComponent({
+          props: {
+            boardModalForm: formType.new,
+          },
+        });
       });
-      expect(findBoardForm().exists()).toBe(true);
+
+      it('shows board form', () => {
+        expect(findBoardForm().exists()).toBe(true);
+      });
     });
 
-    it('emits show-board-modal when BoardForm emits cancel', async () => {
-      await createComponent({
-        props: {
-          boardModalForm: formType.new,
-        },
+    describe('when BoardForm emits cancel', () => {
+      beforeEach(async () => {
+        await createComponent({
+          props: {
+            boardModalForm: formType.new,
+          },
+        });
+        findBoardForm().vm.$emit('cancel');
+        await nextTick();
       });
 
-      findBoardForm().vm.$emit('cancel');
+      it('emits show-board-modal', () => {
+        expect(wrapper.emitted('show-board-modal')).toEqual([['']]);
+      });
+    });
+
+    describe('when clicking on create board button', () => {
+      beforeEach(async () => {
+        await createComponent({ isProjectBoard: true });
+        findDropdown().vm.$emit('shown');
+        await waitForPromises();
+        await mockApollo.resolveQuery(projectBoardsQuery);
+        await mockApollo.resolveQuery(projectRecentBoardsQuery);
+        wrapper.findComponent(GlButton).vm.$emit('click');
+      });
+
+      it('emits show-board-modal with new', () => {
+        expect(wrapper.emitted('show-board-modal')).toEqual([[formType.new]]);
+      });
+    });
+
+    describe('when BoardForm emits show-board-modal', () => {
+      beforeEach(async () => {
+        await createComponent({
+          isProjectBoard: true,
+          props: {
+            boardModalForm: formType.edit,
+          },
+        });
+        findBoardForm().vm.$emit('show-board-modal', formType.delete);
+      });
+
+      it('emits show-board-modal', () => {
+        expect(wrapper.emitted('show-board-modal')).toEqual([[formType.delete]]);
+      });
+    });
+
+    describe('when BoardForm emits add-board', () => {
+      const newBoard = {
+        id: 'gid://gitlab/Board/99',
+        name: 'new board',
+        weight: 0,
+        __typename: 'Board',
+      };
+      let boardsQueryCallsBeforeAdd;
+
+      const emitAddBoard = async () => {
+        boardsQueryCallsBeforeAdd = smallBoardsQueryHandlerSuccess.mock.calls.length;
+        findBoardForm().vm.$emit('add-board', newBoard);
+        await nextTick();
+      };
+
+      beforeEach(async () => {
+        await createComponent({
+          isProjectBoard: true,
+          projectBoardsQueryHandler: smallBoardsQueryHandlerSuccess,
+          projectRecentBoardsQueryHandler: emptyRecentBoardsQueryHandlerSuccess,
+          props: { boardModalForm: formType.new },
+        });
+
+        findDropdown().vm.$emit('shown');
+        await waitForPromises();
+      });
+
+      describe('after the boards list has loaded', () => {
+        beforeEach(async () => {
+          await mockApollo.resolveQuery(projectBoardsQuery);
+          await mockApollo.resolveQuery(projectRecentBoardsQuery);
+
+          await emitAddBoard();
+        });
+
+        it('adds the board to the list', () => {
+          expect(findDropdown().props('items')).toEqual(
+            expect.arrayContaining([{ text: newBoard.name, value: 99 }]),
+          );
+        });
+
+        it('switches to the new board', () => {
+          expect(wrapper.emitted('switch-board')).toEqual([[newBoard.id]]);
+        });
+
+        it('does not fetch the boards list again', () => {
+          expect(smallBoardsQueryHandlerSuccess).toHaveBeenCalledTimes(boardsQueryCallsBeforeAdd);
+        });
+      });
+
+      describe('while the boards list is still loading', () => {
+        beforeEach(async () => {
+          await emitAddBoard();
+        });
+
+        it('switches to the new board', () => {
+          expect(wrapper.emitted('switch-board')).toEqual([[newBoard.id]]);
+        });
+
+        it('fetches the boards list again', async () => {
+          await mockApollo.resolveQuery(projectBoardsQuery);
+          await waitForPromises();
+
+          expect(smallBoardsQueryHandlerSuccess).toHaveBeenCalledTimes(
+            boardsQueryCallsBeforeAdd + 1,
+          );
+        });
+      });
+    });
+  });
+
+  describe('document title', () => {
+    const originalTitle = document.title;
+
+    afterEach(() => {
+      document.title = originalTitle;
+    });
+
+    it('replaces only the board-name segment, preserving prefix and suffix', async () => {
+      document.title = 'Issue Boards · Old board · Boards · Flight · GitLab';
+      await createComponent({ isProjectBoard: true, props: { board: mockBoard } });
+
+      wrapper.setProps({ board: { ...mockBoard, name: 'New board' } });
       await nextTick();
 
-      expect(wrapper.emitted('show-board-modal')).toEqual([['']]);
+      expect(document.title).toBe('Issue Boards · New board · Boards · Flight · GitLab');
     });
 
-    it('emits show-board-modal with new when clicking on create board button', async () => {
-      await createComponent({ isProjectBoard: true });
-
-      findDropdown().vm.$emit('shown');
-      await waitForPromises();
-
-      await mockApollo.resolveQuery(projectBoardsQuery);
-      await mockApollo.resolveQuery(projectRecentBoardsQuery);
-
-      wrapper.findComponent(GlButton).vm.$emit('click');
-      expect(wrapper.emitted('show-board-modal')).toEqual([[formType.new]]);
-    });
-
-    it('emits show-board-modal when BoardForm emits show-board-modal', async () => {
-      await createComponent({
-        isProjectBoard: true,
-        props: {
-          boardModalForm: formType.edit,
-        },
+    describe('when the title is not segmented', () => {
+      beforeEach(async () => {
+        document.title = 'GitLab';
+        await createComponent({ isProjectBoard: true, props: { board: mockBoard } });
+        wrapper.setProps({ board: { ...mockBoard, name: 'New board' } });
+        await nextTick();
       });
 
-      findBoardForm().vm.$emit('show-board-modal', formType.delete);
-      expect(wrapper.emitted('show-board-modal')).toEqual([[formType.delete]]);
+      it('falls back to the bare board name', () => {
+        expect(document.title).toBe('New board');
+      });
     });
   });
 });

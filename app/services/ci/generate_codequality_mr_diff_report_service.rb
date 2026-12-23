@@ -12,7 +12,7 @@ module Ci
       {
         status: :parsed,
         key: key(base_pipeline, head_pipeline),
-        data: head_pipeline.pipeline_artifacts.find_by_file_type(:code_quality_mr_diff).present.for_files(merge_request)
+        data: mr_diff_data(merge_request, head_pipeline)
       }
     rescue StandardError => e
       Gitlab::ErrorTracking.track_exception(e, project_id: project.id)
@@ -25,6 +25,16 @@ module Ci
 
     def latest?(base_pipeline, head_pipeline, data)
       data&.fetch(:key, nil) == key(base_pipeline, head_pipeline)
+    end
+
+    private
+
+    def mr_diff_data(merge_request, head_pipeline)
+      report = head_pipeline.pipeline_artifacts.find_by_file_type(:code_quality_mr_diff).present
+      data = report.for_files(merge_request)
+      return { files: {} } unless report.readable_by?(current_user)
+
+      data
     end
   end
 end

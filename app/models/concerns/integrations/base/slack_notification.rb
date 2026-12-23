@@ -20,6 +20,11 @@ module Integrations
           super + %w[alert]
         end
 
+        override :group_only_events
+        def group_only_events
+          ChatNotification::GROUP_ONLY_SUPPORTED_EVENTS
+        end
+
         def help
           # noop
         end
@@ -39,13 +44,6 @@ module Integrations
         return Integrations::ChatMessage::AlertMessage.new(data) if object_kind == 'alert'
 
         super
-      end
-
-      override :supported_events
-      def supported_events
-        additional = group_level? ? %w[group_mention group_confidential_mention] : []
-
-        (super + additional).freeze
       end
 
       override :configurable_channels?

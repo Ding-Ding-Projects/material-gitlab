@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Project forks API
 ---
 
@@ -41,7 +41,7 @@ POST /projects/:id/fork
 | `namespace_path`         | string            | No       | The path of the namespace that the project is forked to. |
 | `namespace`              | integer or string | No       | _(Deprecated)_ The ID or path of the namespace that the project is forked to. |
 | `path`                   | string            | No       | The path assigned to the resultant project after forking. |
-| `visibility`             | string            | No       | The [visibility level](projects.md#project-visibility-level) assigned to the resultant project after forking. |
+| `visibility`             | string            | No       | The [visibility level](projects.md#project-visibility-level) assigned to the resultant project after forking. The resulting visibility is never less restrictive than the upstream project's visibility or the target namespace's visibility. If you pass a less restrictive value, GitLab uses a more restrictive value instead. |
 
 > [!note]
 > When using a service account to fork a project, you must provide either `namespace_id` or `namespace_path`.
@@ -50,7 +50,21 @@ POST /projects/:id/fork
 
 ## List all forks of a project
 
+{{< history >}}
+
+- `X-Total` and `X-Total-Pages` headers [omitted for searches](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/280159) in GitLab 19.8 [with a feature flag](../administration/feature_flags/_index.md) named `projects_api_skip_search_count`. Disabled by default.
+
+{{< /history >}}
+
 List all forks of the specified project. Only returns forks that are accessible to you.
+
+> [!flag]
+> The availability of this change to the pagination headers is controlled by a feature flag.
+> For more information, see the history.
+
+When the feature flag is enabled and you use the `search` attribute with offset-based pagination, the
+response omits the `X-Total` and `X-Total-Pages` headers and the `rel="last"` link. For more information,
+see [List all projects](projects.md#list-all-projects).
 
 ```plaintext
 GET /projects/:id/forks
@@ -63,7 +77,7 @@ Supported attributes:
 | `id`                          | integer or string | Yes      | The ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths). |
 | `archived`                    | boolean           | No       | Limit by archived status. |
 | `membership`                  | boolean           | No       | Limit by projects that the current user is a member of. |
-| `min_access_level`            | integer           | No       | Limit to projects where the current user has at least the specified access level. Possible values: `5` (Minimal access), `10` (Guest), `15` (Planner), `20` (Reporter), `25` (Security Manager), `30` (Developer), `40` (Maintainer), or `50` (Owner). |
+| `min_access_level`            | integer           | No       | Limit to projects where the current user has at least the specified access level. Possible values: `10` (Guest), `15` (Planner), `20` (Reporter), `25` (Security Manager), `30` (Developer), `40` (Maintainer), or `50` (Owner). |
 | `order_by`                    | string            | No       | Return projects ordered by `id`, `name`, `path`, `created_at`, `updated_at`, `star_count`, or `last_activity_at` fields. Default is `created_at`. |
 | `owned`                       | boolean           | No       | Limit by projects explicitly owned by the current user. |
 | `search`                      | string            | No       | Return list of projects matching the search criteria. |
@@ -178,6 +192,7 @@ Create a fork relationship between two specified projects.
 Prerequisites:
 
 - You must be an administrator or be assigned the Owner role on the project.
+- Both project repositories must use the same object format, SHA-1 or SHA-256.
 
 ```plaintext
 POST /projects/:id/fork/:forked_from_id

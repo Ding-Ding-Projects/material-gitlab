@@ -4,7 +4,7 @@ import waitForPromises from 'helpers/wait_for_promises';
 import RunnerTags from 'ee/on_demand_scans_form/components/runner_tags.vue';
 import { createMockApolloProvider } from 'ee_jest/vue_shared/components/runner_tags_dropdown/mocks/apollo_mock';
 
-describe('RunnersTag', () => {
+describe('RunnerTags', () => {
   let wrapper;
 
   const createComponent = (propsData = {}, handlers) => {

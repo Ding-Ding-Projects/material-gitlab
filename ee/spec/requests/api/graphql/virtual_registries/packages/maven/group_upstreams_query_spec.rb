@@ -96,6 +96,35 @@ RSpec.describe 'Querying maven upstream registries for top-level group', feature
         expect(maven_upstreams_response['count']).to eq(1)
       end
 
+      context 'with a fine-grained personal access token' do
+        let(:user) { current_user }
+        let(:boundary_object) { group }
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL',
+          [:read_group, :read_maven_virtual_registry_upstream]
+
+        it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_group do
+          let(:parent_data_path) { %i[group] }
+          let(:field_data_path) { %i[group virtualRegistriesPackagesMavenUpstreams] }
+        end
+
+        context 'when the token can read virtual registries' do
+          let(:pat) do
+            create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(group),
+              permissions: %w[read_group read_virtual_registry])
+          end
+
+          it 'returns the upstreams', :aggregate_failures do
+            request
+
+            expect_graphql_errors_to_be_empty
+            expect(graphql_data_at(:group, :virtualRegistriesPackagesMavenUpstreams, :nodes, :name))
+              .to contain_exactly('test upstream')
+          end
+        end
+      end
+
       context 'with username field authorization' do
         it 'returns null for a guest' do
           expect(maven_upstreams_response['nodes']).to all(include('username' => nil))
@@ -167,10 +196,8 @@ RSpec.describe 'Querying maven upstream registries for top-level group', feature
           end.not_to exceed_query_limit(control_count)
           expect_graphql_errors_to_be_empty
 
-          # Scoped check is needed for rules_count: the unscoped check is fooled by
-          # QueryDiff#reject_groups_with_different_parameters, which cancels out the
-          # extra COUNT query as "same query, different parameters" when going from 1
-          # to 2 upstreams (each with a distinct remote_upstream_id in the WHERE clause).
+          # Scope the query check to rules: `QueryDiff` otherwise discounts the extra COUNT
+          # as the same query with a different `remote_upstream_id`.
           expect do
             post_graphql(query, current_user: second_user)
           end.not_to exceed_query_limit(control_count)

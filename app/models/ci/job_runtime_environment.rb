@@ -9,13 +9,14 @@ module Ci
     self.primary_key = :build_id
 
     query_constraints :build_id, :partition_id
-    partitionable scope: :build, partitioned: true
+    partitionable partitioned: true
 
     before_validation :ensure_project_id, on: :create
 
     belongs_to :build,
       class_name: 'Ci::Build',
       foreign_key: [:build_id, :partition_id],
+      primary_key: [:id, :partition_id],
       inverse_of: :job_runtime_environment
     belongs_to :runtime_environment, optional: true, class_name: 'Ci::RuntimeEnvironment',
       inverse_of: :job_runtime_environments
@@ -25,7 +26,13 @@ module Ci
     validates :build, presence: true
     validates :project_id, presence: true
 
-    def self.runner_machine_id_for(runtime_environment_id)
+    def self.runner_machine_id_for(build)
+      return unless ::Feature.enabled?(:ci_suspendable_environment_runner_routing, build.project,
+        type: :gitlab_com_derisk)
+
+      runtime_environment_id = build.job_runtime_environment&.runtime_environment_id
+      return unless runtime_environment_id
+
       in_partition(Ci::Partition.recent_ids)
         .where(runtime_environment_id: runtime_environment_id)
         .where.not(runner_machine_id: nil)

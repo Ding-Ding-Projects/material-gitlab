@@ -7,14 +7,16 @@ module Mutations
         graphql_name 'GroupSecretsManagerInitialize'
 
         include Mutations::ResolvesGroup
-        include Gitlab::InternalEventsTracking
         include ::SecretsManagement::MutationErrorHandling
         include ::SecretsManagement::RequiresActiveNamespace
         include ::SecretsManagement::EnforcesWriteEntitlement
+        include ::SecretsManagement::EnforcesInitializeRateLimit
 
         enforces_write_entitlement_for :group_secrets_manager, find_by: :group_path
 
         authorize :provision_secrets_manager
+        authorize_granular_token permissions: :provision_secrets_manager,
+          boundary_argument: :group_path, boundary_type: :group
 
         argument :group_path,
           GraphQL::Types::ID,
@@ -29,13 +31,13 @@ module Mutations
         def resolve(group_path:)
           group = authorized_find!(group_path: group_path)
           raise_if_namespace_inactive!(group)
+          return initialize_rate_limited_response(:group_secrets_manager) if initialize_rate_limited?(group)
 
           result = ::SecretsManagement::GroupSecretsManagers::InitializeService
             .new(group, current_user)
             .execute
 
           if result.success?
-            track_event(group)
             {
               group_secrets_manager: result.payload[:group_secrets_manager],
               errors: []
@@ -49,14 +51,6 @@ module Mutations
         end
 
         private
-
-        def track_event(group)
-          track_internal_event(
-            'enable_ci_secrets_manager_for_group',
-            namespace: group,
-            user: current_user
-          )
-        end
 
         def find_object(group_path:)
           resolve_group(full_path: group_path)

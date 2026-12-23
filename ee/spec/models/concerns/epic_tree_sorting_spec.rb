@@ -44,7 +44,7 @@ RSpec.describe EpicTreeSorting do
         expect(siblings(epic1)).to match_array(idents)
       end
 
-      context 'there is an ID collision' do
+      context 'when there is an ID collision' do
         let(:max_epic_issue_id) { EpicIssue.maximum(:id) }
         let(:max_epic_id) { Epic.maximum(:id) }
         let_it_be(:colliding_issue) { create(:issue, project: project) }

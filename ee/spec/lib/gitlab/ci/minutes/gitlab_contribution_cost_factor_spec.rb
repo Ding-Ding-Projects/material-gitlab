@@ -40,7 +40,7 @@ RSpec.describe Gitlab::Ci::Minutes::GitlabContributionCostFactor, feature_catego
       stub_feature_flags(ci_minimal_cost_factor_for_gitlab_namespaces: gitlab_group)
 
       if is_merge_request
-        merge_request = create(:merge_request,
+        merge_request = create(:merge_request, :skip_diff_creation,
           source_project: source_project,
           target_project: target_project
         )

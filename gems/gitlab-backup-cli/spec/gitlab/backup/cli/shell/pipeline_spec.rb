@@ -17,7 +17,9 @@ RSpec.describe Gitlab::Backup::Cli::Shell::Pipeline do
     FileUtils.rm_rf(tmpdir)
   end
 
-  it { respond_to :shell_commands }
+  it 'responds to shell_commands' do
+    expect(pipeline.new(printf_command)).to respond_to(:shell_commands)
+  end
 
   describe '#initialize' do
     it 'accepts a single argument' do

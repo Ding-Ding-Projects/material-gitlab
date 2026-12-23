@@ -3,39 +3,28 @@
 require 'spec_helper'
 
 RSpec.describe Ai::Orbit::Settings, feature_category: :duo_agent_platform do
+  using RSpec::Parameterized::TableSyntax
+
   let_it_be_with_reload(:user) { create(:user) }
 
-  # All feature flags default to enabled in the GitLab test suite, so
-  # platform-availability flags (`knowledge_graph`, `orbit_foundational_agent`)
-  # and the per-user preference flag (`orbit_user_preference`) are on
-  # unless an individual context stubs them off. The Knowledge Graph service
-  # config does NOT default on, so it is stubbed here: `platform_available?`
-  # now sources the `:knowledge_graph` gate from
-  # `Analytics::KnowledgeGraph.enabled_for?`, which also requires the service
-  # to be configured on the instance.
-
+  # The Knowledge Graph service does not default on in tests.
   before do
     stub_config(knowledge_graph: { 'enabled' => true })
-    # Default user to a non-team-member so the killswitch rules apply
-    # without the team-member default-on shortcut. The team-member
-    # branch is exercised in its own context below.
-    allow(user).to receive(:gitlab_team_member?).and_return(false)
   end
 
   shared_examples 'a subsetting predicate' do |predicate, subsetting_key|
     describe ".#{predicate}" do
       subject(:result) { described_class.public_send(predicate, user) }
 
-      it 'returns false without a user' do
-        expect(described_class.public_send(predicate, nil)).to be(false)
+      before do
+        stub_saas_features(gitlab_com_subscriptions: false)
+        stub_ee_application_setting(orbit_dap_enabled_by_default: true)
+        stub_licensed_features(orbit: true)
+        create(:gitlab_subscription_add_on_purchase, :orbit_promo, :self_managed)
       end
 
-      context 'when knowledge_graph is disabled' do
-        before do
-          stub_feature_flags(knowledge_graph: false)
-        end
-
-        it { is_expected.to be(false) }
+      it 'returns false without a user' do
+        expect(described_class.public_send(predicate, nil)).to be(false)
       end
 
       context 'when the Knowledge Graph service is not configured on the instance' do
@@ -46,58 +35,36 @@ RSpec.describe Ai::Orbit::Settings, feature_category: :duo_agent_platform do
         it { is_expected.to be(false) }
       end
 
-      context 'when orbit_foundational_agent is disabled' do
+      context 'when Orbit in Duo is off' do
         before do
-          stub_feature_flags(orbit_foundational_agent: false)
+          stub_ee_application_setting(orbit_dap_enabled_by_default: false)
         end
 
         it { is_expected.to be(false) }
       end
 
-      context 'when orbit_user_preference flag is disabled (legacy default)' do
-        before do
-          stub_feature_flags(orbit_user_preference: false)
-        end
+      it 'returns false when this subsetting is off' do
+        user.user_preference.update!(orbit_settings: { subsetting_key => false })
 
-        it 'returns true regardless of the saved user preference' do
-          user.user_preference.update!(orbit_settings: { 'enabled' => false })
-
-          expect(result).to be(true)
-        end
-
-        it 'returns false without a user' do
-          expect(described_class.public_send(predicate, nil)).to be(false)
-        end
+        expect(result).to be(false)
       end
 
-      context 'when orbit_user_preference flag is enabled (default)' do
-        it 'returns false when the killswitch is off' do
-          user.user_preference.update!(orbit_settings: { 'enabled' => false, subsetting_key => true })
+      it 'returns true when this subsetting is on' do
+        user.user_preference.update!(orbit_settings: { subsetting_key => true })
 
-          expect(result).to be(false)
-        end
+        expect(result).to be(true)
+      end
 
-        it 'returns false when only this subsetting is off' do
-          settings = { 'enabled' => true }
-          described_class::SUBSETTINGS.each_value { |k| settings[k] = true }
-          settings[subsetting_key] = false
+      it 'returns true when the subsetting key is absent (defaults to true)' do
+        user.user_preference.update!(orbit_settings: {})
 
-          user.user_preference.update!(orbit_settings: settings)
+        expect(result).to be(true)
+      end
 
-          expect(result).to be(false)
-        end
+      it 'ignores a stored enabled value' do
+        user.user_preference.update!(orbit_settings: { 'enabled' => false, subsetting_key => true })
 
-        it 'returns true when the killswitch and this subsetting are on' do
-          user.user_preference.update!(orbit_settings: { 'enabled' => true, subsetting_key => true })
-
-          expect(result).to be(true)
-        end
-
-        it 'returns true when the killswitch is on and the subsetting key is absent (defaults to true)' do
-          user.user_preference.update!(orbit_settings: { 'enabled' => true })
-
-          expect(result).to be(true)
-        end
+        expect(result).to be(true)
       end
     end
   end
@@ -107,136 +74,56 @@ RSpec.describe Ai::Orbit::Settings, feature_category: :duo_agent_platform do
   it_behaves_like 'a subsetting predicate', :foundational_enabled?, 'orbit_other_foundational_agents_enabled'
   it_behaves_like 'a subsetting predicate', :custom_agents_enabled?, 'orbit_custom_agents_enabled'
 
-  describe 'GitLab team member default-on for the standalone agent' do
+  describe 'a GitLab team member' do
     before do
       allow(user).to receive(:gitlab_team_member?).and_return(true)
+      stub_saas_features(gitlab_com_subscriptions: false)
+      stub_ee_application_setting(orbit_dap_enabled_by_default: true)
+      stub_licensed_features(orbit: true)
+      create(:gitlab_subscription_add_on_purchase, :orbit_promo, :self_managed)
     end
 
-    context 'when the user has not saved their /preferences form' do
-      it 'returns true for agent_enabled?' do
-        expect(user.user_preference.orbit_settings).not_to have_key('enabled')
+    it 'can turn the standalone agent subsetting off' do
+      user.user_preference.update!(orbit_settings: { 'orbit_agent_enabled' => false })
 
-        expect(described_class.agent_enabled?(user)).to be(true)
-      end
-
-      it 'still gates on the platform-availability flags' do
-        stub_feature_flags(orbit_foundational_agent: false)
-
-        expect(described_class.agent_enabled?(user)).to be(false)
-      end
-
-      it 'does not affect chat, foundational, or custom_agents subsettings' do
-        expect(described_class.chat_enabled?(user)).to be(false)
-        expect(described_class.foundational_enabled?(user)).to be(false)
-        expect(described_class.custom_agents_enabled?(user)).to be(false)
-      end
-    end
-
-    context 'when the user has saved the form with the killswitch on' do
-      before do
-        user.user_preference.update!(orbit_settings: { 'enabled' => true, 'orbit_agent_enabled' => true })
-      end
-
-      it 'follows the normal subsetting path' do
-        expect(described_class.agent_enabled?(user)).to be(true)
-      end
-    end
-
-    context 'when the user has explicitly opted out via the killswitch' do
-      before do
-        user.user_preference.update!(orbit_settings: { 'enabled' => false })
-      end
-
-      it 'respects the saved value and returns false' do
-        expect(described_class.agent_enabled?(user)).to be(false)
-      end
-    end
-
-    context 'when the user has the killswitch on but explicitly disabled the agent subsetting' do
-      before do
-        user.user_preference.update!(orbit_settings: { 'enabled' => true, 'orbit_agent_enabled' => false })
-      end
-
-      it 'respects the explicit subsetting opt-out' do
-        expect(described_class.agent_enabled?(user)).to be(false)
-      end
-    end
-
-    context 'when the per-user preference flag is disabled (legacy default)' do
-      before do
-        stub_feature_flags(orbit_user_preference: false)
-      end
-
-      it 'returns true via the legacy path without consulting team-member status' do
-        expect(described_class.agent_enabled?(user)).to be(true)
-      end
+      expect(described_class.agent_enabled?(user)).to be(false)
     end
   end
 
-  describe '.user_preference_flag_enabled?' do
-    it 'mirrors the orbit_user_preference feature flag' do
-      expect(described_class.user_preference_flag_enabled?(user)).to be(true)
-
-      stub_feature_flags(orbit_user_preference: false)
-
-      expect(described_class.user_preference_flag_enabled?(user)).to be(false)
-    end
-  end
-
-  describe '.user_preference_section_visible?' do
-    subject(:visible) { described_class.user_preference_section_visible?(user) }
+  describe '.orbit_in_duo_on?' do
+    subject(:on) { described_class.orbit_in_duo_on?(user) }
 
     it 'returns false without a user' do
-      expect(described_class.user_preference_section_visible?(nil)).to be(false)
+      expect(described_class.orbit_in_duo_on?(nil)).to be(false)
     end
 
-    context 'when the platform-availability flags are off' do
-      it 'returns false when knowledge_graph is disabled' do
-        stub_feature_flags(knowledge_graph: false)
-
-        expect(visible).to be(false)
-      end
-
-      it 'returns false when orbit_foundational_agent is disabled' do
-        stub_feature_flags(orbit_foundational_agent: false)
-
-        expect(visible).to be(false)
-      end
-    end
-
-    # The config gate must be the ONLY thing hiding the section here: on
-    # self-managed with the :orbit license present, available_for? would
-    # otherwise return true, so a failing config check is what keeps it hidden.
-    context 'when licensed on self-managed but the service is not configured' do
-      before do
-        stub_saas_features(gitlab_com_subscriptions: false)
-        stub_licensed_features(orbit: true)
-        stub_config(knowledge_graph: { 'enabled' => false })
-      end
-
-      it { is_expected.to be(false) }
-    end
-
-    context 'on GitLab.com' do
+    context 'on GitLab.com', :saas_gitlab_com_subscriptions do
       let(:finder) { instance_double(::Analytics::KnowledgeGraph::GoverningNamespaceFinder) }
       let(:candidates) { instance_double(ActiveRecord::Relation) }
 
       before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-        allow(::Analytics::KnowledgeGraph::GoverningNamespaceFinder).to receive(:new).with(user).and_return(finder)
+        allow(::Analytics::KnowledgeGraph::GoverningNamespaceFinder).to receive(:for).with(user).and_return(finder)
         allow(finder).to receive(:candidates).and_return(candidates)
       end
 
       it 'returns true when the user is in a participating namespace' do
         allow(candidates).to receive(:exists?).and_return(true)
 
-        expect(visible).to be(true)
+        expect(on).to be(true)
       end
 
       it 'returns false when the user is not in a participating namespace' do
         allow(candidates).to receive(:exists?).and_return(false)
 
-        expect(visible).to be(false)
+        expect(on).to be(false)
+      end
+
+      it 'returns false when the service is not configured, without consulting the finder' do
+        stub_config(knowledge_graph: { 'enabled' => false })
+
+        expect(::Analytics::KnowledgeGraph::GoverningNamespaceFinder).not_to receive(:new)
+
+        expect(on).to be(false)
       end
 
       it 'does not fall back to the instance license' do
@@ -244,46 +131,112 @@ RSpec.describe Ai::Orbit::Settings, feature_category: :duo_agent_platform do
 
         expect(::Analytics::KnowledgeGraph::OrbitLicense).not_to receive(:available_for?)
 
-        visible
+        on
+      end
+    end
+
+    context 'with real GitLab.com membership', :saas, :use_clean_rails_memory_store_caching,
+      :saas_gitlab_com_subscriptions do
+      let_it_be(:root_group) { create(:group) }
+      let_it_be(:subgroup) { create(:group, parent: root_group) }
+      let_it_be(:root_member) { create(:user) }
+      let_it_be(:subgroup_only_member) { create(:user) }
+
+      before_all do
+        create(:gitlab_subscription_add_on_purchase, :orbit_promo, namespace: root_group)
+        create(:knowledge_graph_enabled_namespace, namespace: root_group)
+        root_group.add_developer(root_member)
+        subgroup.add_developer(subgroup_only_member)
+      end
+
+      it 'counts a direct member of the Orbit-on root group with the orbit_promo add-on' do
+        expect(described_class.orbit_in_duo_on?(root_member)).to be(true)
+      end
+
+      it 'counts a Reporter+ member of only a subgroup of that root' do
+        expect(described_class.orbit_in_duo_on?(subgroup_only_member)).to be(true)
       end
     end
 
     context 'on a self-managed instance' do
+      where(:admin_default, :licensed, :expected) do
+        [
+          [true, true, true],
+          [true, false, false],
+          [false, true, false],
+          [false, false, false]
+        ]
+      end
+
+      with_them do
+        before do
+          stub_saas_features(gitlab_com_subscriptions: false)
+          stub_ee_application_setting(orbit_dap_enabled_by_default: admin_default)
+          stub_licensed_features(orbit: licensed)
+          create(:gitlab_subscription_add_on_purchase, :orbit_promo, :self_managed) if licensed
+        end
+
+        it { is_expected.to be(expected) }
+      end
+    end
+
+    context 'with caching on GitLab.com', :saas, :use_clean_rails_memory_store_caching,
+      :saas_gitlab_com_subscriptions do
+      let(:cache_key) { ['users', user.id, described_class::PARTICIPATING_CACHE_KEY] }
+      let(:finder) { instance_double(::Analytics::KnowledgeGraph::GoverningNamespaceFinder) }
+      let(:candidates) { instance_double(ActiveRecord::Relation) }
+
       before do
-        stub_saas_features(gitlab_com_subscriptions: false)
+        allow(::Analytics::KnowledgeGraph::GoverningNamespaceFinder).to receive(:for).and_return(finder)
+        allow(finder).to receive(:candidates).and_return(candidates)
       end
 
-      it 'returns true when the :orbit license is available' do
-        stub_licensed_features(orbit: true)
+      context 'when the result is positive' do
+        before do
+          allow(candidates).to receive(:exists?).and_return(true)
+        end
 
-        expect(visible).to be(true)
+        it 'resolves the finder only once within the cache window' do
+          expect(::Analytics::KnowledgeGraph::GoverningNamespaceFinder).to receive(:for).once
+
+          2.times { described_class.orbit_in_duo_on?(user) }
+        end
+
+        it 'caches the result with the positive TTL' do
+          allow(Rails.cache).to receive(:write).and_call_original
+
+          described_class.orbit_in_duo_on?(user)
+
+          expect(Rails.cache).to have_received(:write).with(
+            cache_key, true, expires_in: described_class::POSITIVE_CACHE_PERIOD
+          )
+        end
       end
 
-      it 'returns false when the :orbit license is not available' do
-        stub_licensed_features(orbit: false)
+      context 'when the result is negative' do
+        before do
+          allow(candidates).to receive(:exists?).and_return(false)
+        end
 
-        expect(visible).to be(false)
+        it 'caches the result with the negative TTL' do
+          allow(Rails.cache).to receive(:write).and_call_original
+
+          described_class.orbit_in_duo_on?(user)
+
+          expect(Rails.cache).to have_received(:write).with(
+            cache_key, false, expires_in: described_class::NEGATIVE_CACHE_PERIOD
+          )
+        end
+
+        it 'returns the new result after expire_participating_cache' do
+          described_class.orbit_in_duo_on?(user)
+          allow(candidates).to receive(:exists?).and_return(true)
+
+          described_class.expire_participating_cache(user)
+
+          expect(described_class.orbit_in_duo_on?(user)).to be(true)
+        end
       end
-    end
-  end
-
-  describe '.killswitch_on?' do
-    it 'returns false without a user' do
-      expect(described_class.killswitch_on?(nil)).to be(false)
-    end
-
-    it 'reflects the saved orbit_enabled value, ignoring platform flags' do
-      user.user_preference.update!(orbit_settings: { 'enabled' => true })
-
-      # Platform flags off: gate predicates would return false, but
-      # killswitch_on? is purely a UI-state read of the saved value.
-      stub_feature_flags(knowledge_graph: false, orbit_foundational_agent: false)
-
-      expect(described_class.killswitch_on?(user)).to be(true)
-
-      user.user_preference.update!(orbit_settings: { 'enabled' => false })
-
-      expect(described_class.killswitch_on?(user)).to be(false)
     end
   end
 

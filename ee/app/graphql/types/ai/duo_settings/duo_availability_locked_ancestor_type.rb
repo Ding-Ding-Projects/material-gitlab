@@ -8,6 +8,9 @@ module Types
         graphql_name 'AdminDuoAvailabilityLockedAncestor'
         description 'The ancestor group that introduced an admin-locked GitLab Duo availability override.'
 
+        authorize_granular_token permissions: :read_namespace_duo_availability, boundary: :instance,
+          boundary_type: :instance, assignable_when: [:admin]
+
         field :id, ::Types::GlobalIDType[::Group],
           null: false,
           description: 'Global ID of the locking ancestor group.'

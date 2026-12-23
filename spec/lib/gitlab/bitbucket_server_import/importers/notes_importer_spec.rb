@@ -12,8 +12,13 @@ RSpec.describe Gitlab::BitbucketServerImport::Importers::NotesImporter, feature_
     )
   end
 
-  let_it_be(:pull_request_1) { create(:merge_request, source_project: project, iid: 100, source_branch: 'branch_1') }
-  let_it_be(:pull_request_2) { create(:merge_request, source_project: project, iid: 101, source_branch: 'branch_2') }
+  let_it_be(:pull_request_1) do
+    create(:merge_request, :skip_diff_creation, source_project: project, iid: 100, source_branch: 'branch_1')
+  end
+
+  let_it_be(:pull_request_2) do
+    create(:merge_request, :skip_diff_creation, source_project: project, iid: 101, source_branch: 'branch_2')
+  end
 
   let_it_be(:page_hash_1) do
     { limit: 100, page_offset: 1 }
@@ -116,7 +121,7 @@ RSpec.describe Gitlab::BitbucketServerImport::Importers::NotesImporter, feature_
   describe '#execute', :clean_gitlab_redis_shared_state do
     context 'when a max merge request IID was cached during pre-allocation' do
       let!(:locally_created_mr) do
-        create(:merge_request, source_project: project, iid: 102, source_branch: 'branch_3')
+        create(:merge_request, :skip_diff_creation, source_project: project, iid: 102, source_branch: 'branch_3')
       end
 
       before do

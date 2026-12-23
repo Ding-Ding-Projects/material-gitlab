@@ -1,14 +1,17 @@
 import { Editor } from '@tiptap/vue-2';
 import { isFunction, flatMap } from 'lodash-es';
 import eventHubFactory from '~/helpers/event_hub_factory';
+import { iframeRenderingEnabled } from '~/behaviors/markdown/render_iframe';
 import { PROVIDE_SERIALIZER_OR_RENDERER_ERROR } from '../constants';
 import * as builtInExtensions from '../extensions';
+import createCollaborationExtensions from './create_collaboration_extensions';
 import { ContentEditor } from './content_editor';
 import MarkdownSerializer from './markdown_serializer';
 import createGlApiMarkdownDeserializer from './gl_api_markdown_deserializer';
 import AssetResolver from './asset_resolver';
 import trackInputRulesAndShortcuts from './track_input_rules_and_shortcuts';
 import AutocompleteHelper from './autocomplete_helper';
+import { cacheRenderedCodeBlocks, isRougeHighlightEnabled } from './rouge_highlight_plugin';
 
 const createTiptapEditor = ({ extensions = [], ...options } = {}) =>
   new Editor({
@@ -26,8 +29,9 @@ export const createContentEditor = ({
   supportsTableOfContents = false,
   enableAutocomplete,
   autocompleteDataSources = {},
-  sidebarMediator = {},
+  threadParticipants = [],
   codeSuggestionsConfig = {},
+  collaborationProvider = null,
 } = {}) => {
   if (!isFunction(renderMarkdown)) {
     throw new Error(PROVIDE_SERIALIZER_OR_RENDERER_ERROR);
@@ -39,15 +43,28 @@ export const createContentEditor = ({
 
   const autocompleteHelper = new AutocompleteHelper({
     dataSourceUrls: autocompleteDataSources,
-    sidebarMediator,
+    threadParticipants,
   });
+  const rougeHighlightCache = new Map();
   const deserializer = createGlApiMarkdownDeserializer({
-    render: renderMarkdown,
+    render: isRougeHighlightEnabled()
+      ? async (markdown) => {
+          const rendered = await renderMarkdown(markdown);
+          cacheRenderedCodeBlocks(rougeHighlightCache, rendered.body);
+          return rendered;
+        }
+      : renderMarkdown,
   });
 
-  const { Suggestions, DrawioDiagram, TableOfContents, ...otherExtensions } = builtInExtensions;
+  const { Suggestions, DrawioDiagram, TableOfContents, History, Iframe, ...otherExtensions } =
+    builtInExtensions;
 
-  const builtInContentEditorExtensions = flatMap(otherExtensions).map((ext) =>
+  // Yjs tracks history per client, so it ships its own undo manager.
+  const enabledExtensions = collaborationProvider
+    ? otherExtensions
+    : { History, ...otherExtensions };
+
+  const builtInContentEditorExtensions = flatMap(enabledExtensions).map((ext) =>
     ext.configure({
       uploadsPath,
       renderMarkdown,
@@ -55,6 +72,7 @@ export const createContentEditor = ({
       codeSuggestionsConfig,
       serializer,
       assetResolver,
+      rougeHighlightCache,
     }),
   );
 
@@ -64,8 +82,14 @@ export const createContentEditor = ({
     allExtensions.push(Suggestions.configure({ autocompleteHelper, serializer }));
   if (drawioEnabled) allExtensions.push(DrawioDiagram.configure({ uploadsPath, assetResolver }));
   if (supportsTableOfContents) allExtensions.push(TableOfContents);
+  if (collaborationProvider)
+    allExtensions.push(...createCollaborationExtensions({ provider: collaborationProvider }));
+  const iframeEnabled = iframeRenderingEnabled();
+  if (iframeEnabled) allExtensions.push(Iframe);
 
-  const trackedExtensions = allExtensions.map(trackInputRulesAndShortcuts);
+  const trackedExtensions = allExtensions.map((extension) =>
+    trackInputRulesAndShortcuts(extension),
+  );
   const tiptapEditor = createTiptapEditor({ extensions: trackedExtensions, ...tiptapOptions });
 
   autocompleteHelper.tiptapEditor = tiptapEditor;
@@ -78,7 +102,9 @@ export const createContentEditor = ({
     assetResolver,
     drawioEnabled,
     supportsTableOfContents,
+    iframeEnabled,
     codeSuggestionsConfig,
     autocompleteHelper,
+    collaborationProvider,
   });
 };

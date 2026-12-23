@@ -2,8 +2,6 @@
 
 module MergeRequests
   class CreateBlockService
-    include ::Gitlab::Allowable
-
     def initialize(user:, merge_request:, blocking_merge_request_id:)
       @user = user
       @merge_request = merge_request
@@ -11,7 +9,7 @@ module MergeRequests
     end
 
     def execute
-      unless can?(user, :update_merge_request, merge_request)
+      unless Ability.allowed?(user, :update_merge_request, merge_request)
         return ::ServiceResponse.error(message: _("Lacking permissions to update the merge request"),
           reason: :forbidden)
       end
@@ -22,7 +20,7 @@ module MergeRequests
         return ::ServiceResponse.error(message: _("Blocking merge request not found"), reason: :not_found)
       end
 
-      unless can?(user, :read_merge_request, blocking_mr)
+      unless Ability.allowed?(user, :read_merge_request, blocking_mr)
         return ::ServiceResponse.error(message: _("Lacking permissions to the blocking merge request"),
           reason: :forbidden)
       end

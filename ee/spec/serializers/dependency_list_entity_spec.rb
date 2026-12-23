@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe DependencyListEntity do
+RSpec.describe DependencyListEntity, feature_category: :dependency_management do
   describe '#as_json' do
     let(:entity) do
       described_class.represent(items, pipeline: pipeline, request: request)
@@ -10,10 +10,9 @@ RSpec.describe DependencyListEntity do
 
     let(:request) { EntityRequest.new(project: project, user: user) }
     let(:collection) { [build_stubbed(:sbom_occurrence)] }
-    let(:no_items_status) { :no_dependencies }
 
     # rubocop:disable RSpec/FactoryBot/AvoidCreate -- Need persisted records
-    let_it_be(:project) { create(:project, :repository, :private) }
+    let_it_be(:project) { create(:project, :private) }
     let_it_be(:developer) { create(:user) }
     # rubocop:enable RSpec/FactoryBot/AvoidCreate
 

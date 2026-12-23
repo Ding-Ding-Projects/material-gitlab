@@ -245,6 +245,27 @@ RSpec.describe Deployments::LinkMergeRequestsService, feature_category: :continu
 
         expect(deploy.merge_requests).to match_array([merge_request_1, merge_request_2])
       end
+
+      it 'does not reference merge_requests in the diff-table statements', :aggregate_failures do
+        recorder = ActiveRecord::QueryRecorder.new { link_merge_requests_for_range }
+
+        diff_table_statements = recorder.log.grep(/\bmerge_request_diffs\b/)
+
+        expect(diff_table_statements).not_to be_empty
+        expect(diff_table_statements.grep(/\bmerge_requests\b/)).to be_empty
+      end
+
+      context 'when feature flag link_merge_requests_by_head_commit_sha_without_cross_join is disabled' do
+        before do
+          stub_feature_flags(link_merge_requests_by_head_commit_sha_without_cross_join: false)
+        end
+
+        it "links merge requests by the HEAD commit sha of the MR's diff" do
+          link_merge_requests_for_range
+
+          expect(deploy.merge_requests).to match_array([merge_request_1, merge_request_2])
+        end
+      end
     end
 
     context "when merge request is fast-forward merged and commits are squashed" do
@@ -316,6 +337,48 @@ RSpec.describe Deployments::LinkMergeRequestsService, feature_category: :continu
 
       expect(deploy.merge_requests).to include(mr1, mr2)
       expect(deploy.merge_requests).not_to include(mr3)
+    end
+
+    context 'when the deployment is for a tag' do
+      let(:environment) { create(:environment, project: project) }
+      let!(:merged_into_default_branch) do
+        create(:merge_request, :merged, source_project: project, target_project: project,
+          source_branch: 'in-tag', target_branch: project.default_branch)
+      end
+
+      let!(:merged_into_other_branch) do
+        create(:merge_request, :merged, source_project: project, target_project: project,
+          source_branch: 'other-branch', target_branch: 'foo')
+      end
+
+      it 'links merged merge requests targeting the default branch when it contains the tag commit' do
+        behind_head = project.repository.commits(project.default_branch, limit: 2).last
+        deploy = create(:deployment, :success, project: project, environment: environment, ref: 'v1.1.0', tag: true,
+          sha: behind_head.id)
+
+        described_class.new(deploy).link_all_merged_merge_requests
+
+        expect(deploy.merge_requests).to contain_exactly(merged_into_default_branch)
+      end
+
+      it 'links nothing when the repository has no head commit' do
+        deploy = create(:deployment, :success, project: project, environment: environment, ref: 'v1.1.0', tag: true,
+          sha: project.commit(project.default_branch).id)
+        allow(project.repository).to receive(:head_commit).and_return(nil)
+
+        described_class.new(deploy).link_all_merged_merge_requests
+
+        expect(deploy.merge_requests).to be_empty
+      end
+
+      it 'links nothing when the default branch does not contain the tag commit' do
+        deploy = create(:deployment, :success, project: project, environment: environment, ref: 'v1.1.0', tag: true,
+          sha: project.commit('feature').id)
+
+        described_class.new(deploy).link_all_merged_merge_requests
+
+        expect(deploy.merge_requests).to be_empty
+      end
     end
   end
 end

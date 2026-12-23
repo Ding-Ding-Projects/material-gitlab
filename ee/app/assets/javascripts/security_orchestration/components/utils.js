@@ -1,5 +1,5 @@
-import { safeLoad } from 'js-yaml';
 import { isEmpty, uniqueId, isObject } from 'lodash-es';
+import { parsePolicyYaml } from 'ee/security_orchestration/policy_yaml';
 import { NAMESPACE_TYPES } from 'ee/security_orchestration/constants';
 import spepTestRunUpdatedSubscription from 'ee/security_orchestration/graphql/subscriptions/spep_test_run_updated.subscription.graphql';
 import {
@@ -11,6 +11,10 @@ import { TEST_RUN_STATES } from 'ee/security_orchestration/components/policies/c
 import { APPROVAL_POLICY_TYPE, POLICY_TYPE_COMPONENT_OPTIONS } from './constants';
 
 export const isPolicyInherited = (source) => source?.inherited === true;
+
+export const isProjectPolicySource = (source) =>
+  // eslint-disable-next-line no-underscore-dangle
+  source?.__typename === 'ProjectSecurityPolicySource';
 
 export const policyHasNamespace = (source) => Boolean(source?.namespace);
 
@@ -75,7 +79,7 @@ export const extractPolicyContent = ({ manifest, type, withType = false }) => {
   const defaultPayload = {};
 
   try {
-    const parsedYaml = safeLoad(manifest, { json: true });
+    const parsedYaml = parsePolicyYaml(manifest);
     /**
      * Remove type property from yaml
      * Type now is a parent property
@@ -134,7 +138,7 @@ export const fromYaml = ({ manifest, type = APPROVAL_POLICY_TYPE, addIds = true 
     return addIds ? addIdsToPolicy(payload) : payload;
   } catch {
     /**
-     * Catch parsing error of safeLoad
+     * Catch the YAML parsing error
      */
     return {};
   }
@@ -181,14 +185,10 @@ export const isDefaultMode = (policyScope) => {
   );
 };
 
-export const checkForPerformanceRisk = ({ policy, namespaceType, projectsCount }) => {
+export const checkForPerformanceRisk = ({ policy, projectsCount }) => {
   const PROJECTS_COUNT_PERFORMANCE_LIMIT = 1000;
 
-  return (
-    hasScheduledRule(policy) &&
-    isGroup(namespaceType) &&
-    projectsCount > PROJECTS_COUNT_PERFORMANCE_LIMIT
-  );
+  return hasScheduledRule(policy) && projectsCount > PROJECTS_COUNT_PERFORMANCE_LIMIT;
 };
 
 const ACTIVE_TEST_RUN_STATES = [
@@ -206,6 +206,8 @@ export const createSpepTestRunSubscription = (getterProp, setterProp) => ({
     return { testRunId: this[getterProp]?.id };
   },
   result({ data: { securityPolicyScheduleTestRunUpdated } }) {
+    // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+    // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
     if (securityPolicyScheduleTestRunUpdated) {
       this[setterProp] = securityPolicyScheduleTestRunUpdated;
     }

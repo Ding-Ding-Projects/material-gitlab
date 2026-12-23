@@ -1,5 +1,5 @@
 <script>
-import { GlButton, GlButtonGroup, GlIcon, GlTooltipDirective, GlToastMixin } from '@gitlab/ui';
+import { GlButton, GlButtonGroup, GlTooltipDirective, GlToastMixin } from '@gitlab/ui';
 import { s__ } from '~/locale';
 import { reportToSentry } from '~/ci/utils';
 import { isLoggedIn } from '~/lib/utils/common_utils';
@@ -12,7 +12,6 @@ export default {
   components: {
     GlButton,
     GlButtonGroup,
-    GlIcon,
   },
   directives: {
     GlTooltip: GlTooltipDirective,
@@ -109,22 +108,24 @@ export default {
   <gl-button-group>
     <gl-button
       v-gl-tooltip
-      class="star-btn"
-      size="medium"
+      class="star-btn @max-sm:!gl-pr-1"
+      button-text-classes="gl-sr-only @sm:gl-not-sr-only"
+      size="small"
       data-testid="star-button"
+      :icon="starIcon"
       :title="tooltip"
       :href="starHref"
       :disabled="isLoading"
       @click="setStarStatus()"
     >
-      <gl-icon :name="starIcon" :size="16" />
       {{ starText }}
     </gl-button>
     <gl-button
       v-gl-tooltip
       class="star-count"
+      button-text-classes="gl-text-sm gl-font-semibold"
       data-testid="star-count"
-      size="medium"
+      size="small"
       :href="starrersPath"
       :title="s__('ProjectOverview|Starrers')"
     >

@@ -11,7 +11,7 @@ RSpec.describe Resolvers::Security::ProjectSecurityExclusionResolver, feature_ca
     let_it_be(:active_exclusion) { create(:project_security_exclusion, :with_rule, project: project) }
     let_it_be(:inactive_exclusion) { create(:project_security_exclusion, :with_raw_value, :inactive, project: project) }
 
-    it do
+    it 'has the expected type' do
       expect(described_class).to have_nullable_graphql_type(
         Types::Security::ProjectSecurityExclusionType.connection_type
       )

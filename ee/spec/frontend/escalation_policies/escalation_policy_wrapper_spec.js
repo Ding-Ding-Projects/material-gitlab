@@ -137,38 +137,62 @@ describe('Escalation Policies Wrapper', () => {
   });
 
   describe('Escalation policy empty state', () => {
-    it('should allow to create policy when user is at least a maintainer', async () => {
-      await mountComponent({ isShallowExtendedMount: false });
-
-      expect(findEmptyState().props('title')).toBe(i18n.emptyState.title);
-      expect(wrapper.findByText(i18n.emptyState.description).exists()).toBe(true);
-      expect(wrapper.findByRole('button', { name: i18n.emptyState.button }).exists()).toBe(true);
-    });
-
-    it('should show message about role restrictions when user is below maintainer level', async () => {
-      await mountComponent({
-        userCanCreateEscalationPolicy: false,
-        isShallowExtendedMount: false,
+    describe('when user is at least a maintainer', () => {
+      beforeEach(async () => {
+        await mountComponent({ isShallowExtendedMount: false });
       });
 
-      expect(findEmptyState().props('title')).toBe(i18n.emptyState.title);
-      expect(wrapper.findComponent(GlLink).exists()).toBe(true);
-      expect(wrapper.findByRole('button', { name: i18n.emptyState.button }).exists()).toBe(false);
+      it('should allow to create policy', () => {
+        expect(findEmptyState().props('title')).toBe(i18n.emptyState.title);
+        expect(wrapper.findByText(i18n.emptyState.description).exists()).toBe(true);
+        expect(wrapper.findByRole('button', { name: i18n.emptyState.button }).exists()).toBe(true);
+      });
+    });
+
+    describe('when user is below maintainer level', () => {
+      beforeEach(async () => {
+        await mountComponent({
+          userCanCreateEscalationPolicy: false,
+          isShallowExtendedMount: false,
+        });
+      });
+
+      it('should show message about role restrictions', () => {
+        expect(findEmptyState().props('title')).toBe(i18n.emptyState.title);
+        expect(wrapper.findComponent(GlLink).exists()).toBe(true);
+        expect(wrapper.findByRole('button', { name: i18n.emptyState.button }).exists()).toBe(false);
+      });
     });
   });
 
   describe('Escalation policy created toast', () => {
-    it('shows a confirmation toast when a policy is created', async () => {
-      await mountComponent({
-        loading: false,
-        escalationPolicies: mockEscalationPolicies,
+    describe('when no policy is created', () => {
+      beforeEach(async () => {
+        await mountComponent({
+          loading: false,
+          escalationPolicies: mockEscalationPolicies,
+        });
       });
-      expect(showToast).not.toHaveBeenCalled();
 
-      findEscalationPolicyModal().vm.$emit('policy-created');
-      await nextTick();
+      it('does not show a confirmation toast', () => {
+        expect(showToast).not.toHaveBeenCalled();
+      });
+    });
 
-      expect(showToast).toHaveBeenCalledWith(i18n.policyCreatedAlert.title);
+    describe('when a policy is created', () => {
+      beforeEach(async () => {
+        await mountComponent({
+          loading: false,
+          escalationPolicies: mockEscalationPolicies,
+        });
+
+        findEscalationPolicyModal().vm.$emit('policy-created');
+        await nextTick();
+      });
+
+      it('shows a confirmation toast', () => {
+        expect(showToast).toHaveBeenCalledWith(i18n.policyCreatedAlert.title);
+      });
     });
   });
 });

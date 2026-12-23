@@ -45,6 +45,15 @@ module Search
         raise NotImplementedError
       end
 
+      # Override to drop records that cannot be serialized into a reference, such as a row
+      # whose cross-database parent is gone. Runs after max_id is taken, so the cursor still
+      # advances past whatever is skipped.
+      def referenceable_documents(documents)
+        documents
+      end
+
+      def preload_for_serialization(documents); end
+
       def bookkeeping_service
         ::Elastic::ProcessInitialBookkeepingService
       end
@@ -91,7 +100,9 @@ module Search
 
             max_id = documents.maximum(document_primary_key).to_i
 
+            documents = referenceable_documents(documents)
             documents.select!(&:maintaining_elasticsearch?) if limit_indexing?
+            preload_for_serialization(documents) if documents.any?
 
             bookkeeping_service.track!(*documents)
             set_migration_state(current_id: max_id)

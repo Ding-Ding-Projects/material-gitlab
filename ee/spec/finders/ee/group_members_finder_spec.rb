@@ -138,28 +138,12 @@ RSpec.describe GroupMembersFinder, feature_category: :groups_and_projects do
       end
       # rubocop: enable Layout/ArrayAlignment
       with_them do
-        context 'when `use_user_group_member_roles_members_page` feature flag is disabled' do
-          before do
-            stub_feature_flags(use_user_group_member_roles_members_page: false)
-          end
-
-          it 'returns correct members' do
-            expect(result.to_a).to match_array(expected_members.map { |name| members[name] })
-          end
-        end
-
-        context 'when `use_user_group_member_roles_members_page` feature flag is enabled' do
-          before do
-            stub_feature_flags(use_user_group_member_roles_members_page: true)
-          end
-
-          it 'returns correct members' do
-            expect(result.to_a).to match_array(expected_members.map { |name| members[name] })
-          end
+        it 'returns correct members' do
+          expect(result.to_a).to match_array(expected_members.map { |name| members[name] })
         end
       end
 
-      context 'member roles' do
+      context 'with member roles' do
         subject(:shared_member_roles) do
           described_class
             .new(groups[:sub_group], params: { with_custom_role: true })
@@ -177,29 +161,73 @@ RSpec.describe GroupMembersFinder, feature_category: :groups_and_projects do
           ]
         end
 
-        context 'when `use_user_group_member_roles_members_page` feature flag is disabled' do
-          before do
-            stub_feature_flags(use_user_group_member_roles_members_page: false)
-          end
-
-          it 'returns the correct member roles of the members shared through group sharing' do
-            expect(shared_member_roles).to match_array(expected_member_roles)
-          end
-        end
-
-        context 'when `use_user_group_member_roles_members_page` feature flag is enabled' do
-          before do
-            stub_feature_flags(use_user_group_member_roles_members_page: true)
-          end
-
-          it 'returns the correct member roles of the members shared through group sharing' do
-            expect(shared_member_roles).to match_array(expected_member_roles)
-          end
+        it 'returns the correct member roles of the members shared through group sharing' do
+          expect(shared_member_roles).to match_array(expected_member_roles)
         end
       end
     end
 
-    context 'minimal access' do
+    context 'when an invited group is shared with more than one group' do
+      let_it_be(:root_group) { create(:group) }
+      let_it_be(:custom_role) { create(:member_role, :guest, namespace: root_group) }
+
+      let_it_be(:invitee_group) { create(:group, parent: root_group) }
+      let_it_be(:invitee_user) { create(:user) }
+      let_it_be(:invitee_member) do
+        create(:group_member, :developer, user: invitee_user, source: invitee_group)
+      end
+
+      let_it_be(:invitee_user2) { create(:user) }
+      let_it_be(:invitee_member2) do
+        create(:group_member, :owner, user: invitee_user2, source: invitee_group)
+      end
+
+      let_it_be(:group_shared_with_owner_role) { create(:group, parent: root_group) }
+      let_it_be(:group_shared_with_custom_role) { create(:group, parent: root_group) }
+
+      before do
+        stub_licensed_features(custom_roles: true)
+
+        create(:group_group_link, :owner,
+          shared_group: group_shared_with_owner_role,
+          shared_with_group: invitee_group)
+        create(:group_group_link, :guest,
+          shared_group: group_shared_with_custom_role,
+          shared_with_group: invitee_group,
+          member_role: custom_role)
+      end
+
+      subject(:shared_members) do
+        described_class
+          .new(viewed_group)
+          .execute(include_relations: [:shared_from_groups])
+          .to_a
+      end
+
+      context 'when viewing the group that invited the invitee group using the Owner role' do
+        let(:viewed_group) { group_shared_with_owner_role }
+
+        it 'returns the correct member roles for the members shared through group sharing', :aggregate_failures do
+          expect(shared_members.size).to eq(2)
+          expect(shared_members.map(&:user_id)).to match_array([invitee_user.id, invitee_user2.id])
+          expect(shared_members.map(&:member_role_id)).to all(be_nil)
+          expect(shared_members.map(&:access_level)).to match_array([Gitlab::Access::DEVELOPER, Gitlab::Access::OWNER])
+        end
+      end
+
+      context 'when viewing the group that invited the invitee group using the custom role' do
+        let(:viewed_group) { group_shared_with_custom_role }
+
+        it 'returns the correct member roles for the members shared through group sharing', :aggregate_failures do
+          expect(shared_members.size).to eq(2)
+          expect(shared_members.map(&:user_id)).to match_array([invitee_user.id, invitee_user2.id])
+          expect(shared_members.map(&:member_role_id)).to all(eq(custom_role.id))
+          expect(shared_members.map(&:access_level)).to all(eq(Gitlab::Access::GUEST))
+        end
+      end
+    end
+
+    context 'with minimal access' do
       let_it_be(:group_minimal_access_membership) do
         create(:group_member, :minimal_access, source: group)
       end
@@ -229,7 +257,7 @@ RSpec.describe GroupMembersFinder, feature_category: :groups_and_projects do
       end
     end
 
-    context 'filter by enterprise users', :saas do
+    context 'when filtering by enterprise users', :saas do
       let_it_be(:enterprise_user_member_1_of_root_group) { group.add_developer(create(:user, enterprise_group_id: group.id)) }
       let_it_be(:enterprise_user_member_2_of_root_group) { group.add_developer(create(:user, enterprise_group_id: group.id)) }
 
@@ -251,7 +279,7 @@ RSpec.describe GroupMembersFinder, feature_category: :groups_and_projects do
         context 'when requested by owner' do
           let(:current_user) { group_owner_membership.user }
 
-          context 'direct members of the group' do
+          context 'for direct members of the group' do
             it 'returns Enterprise members when the filter is `true`' do
               result = described_class.new(group, current_user, params: { enterprise: 'true' }).execute
 
@@ -306,14 +334,16 @@ RSpec.describe GroupMembersFinder, feature_category: :groups_and_projects do
       end
     end
 
-    context 'filter by max role' do
+    context 'when filtering by max role' do
       let_it_be(:member_role) { create(:member_role, :guest, namespace: group) }
       let_it_be(:member_with_custom_role) { create(:group_member, :guest, group: group, member_role: member_role) }
       let_it_be(:member_without_custom_role) { create(:group_member, :guest, group: group) }
 
-      subject(:by_max_role) { described_class.new(group, create(:user), params: { max_role: max_role }).execute }
+      let(:current_user) { build_stubbed(:user) }
 
-      context 'filter by custom role ID' do
+      subject(:by_max_role) { described_class.new(group, current_user, params: { max_role: max_role }).execute }
+
+      context 'when filtering by custom role ID' do
         describe 'provided member role ID is incorrect' do
           using RSpec::Parameterized::TableSyntax
 
@@ -337,7 +367,7 @@ RSpec.describe GroupMembersFinder, feature_category: :groups_and_projects do
         end
       end
 
-      context 'filter by max role minimal access' do
+      context 'when filtering by max role minimal access' do
         let(:max_role) { 'static-5' }
 
         let_it_be(:member_with_minimal_access) { create(:group_member, :minimal_access, source: group) }

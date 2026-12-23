@@ -13,7 +13,7 @@ RSpec.describe 'New project from template', :js, feature_category: :groups_and_p
 
   context 'create from template' do
     before do
-      page.find('a[href="#create_from_template"]').click
+      click_link href: '#create_from_template'
       wait_for_requests
     end
 

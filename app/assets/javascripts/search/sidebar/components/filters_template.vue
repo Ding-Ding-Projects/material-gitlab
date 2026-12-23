@@ -18,8 +18,8 @@ export default {
     GlForm,
   },
   computed: {
-    ...mapState(['sidebarDirty', 'searchType']),
-    ...mapGetters(['currentScope', 'hasMissingProjectContext']),
+    ...mapState(['searchType']),
+    ...mapGetters(['currentScope', 'hasMissingProjectContext', 'hasAppliedFilters']),
     showApplyButton() {
       return !(
         this.searchType === SEARCH_TYPE_ZOEKT &&
@@ -52,7 +52,7 @@ export default {
     :aria-label="__('Search filters')"
     @submit.prevent="applyQueryWithTracking"
   >
-    <slot></slot>
+    <slot />
     <div class="gl-mt-4 gl-flex gl-items-center">
       <gl-button
         v-if="showApplyButton"
@@ -64,7 +64,7 @@ export default {
         {{ __('Apply') }}
       </gl-button>
       <gl-button
-        v-if="sidebarDirty"
+        v-if="hasAppliedFilters"
         category="tertiary"
         class="gl-ml-auto"
         data-testid="search-reset-filters-btn"

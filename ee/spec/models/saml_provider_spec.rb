@@ -145,14 +145,14 @@ RSpec.describe SamlProvider, feature_category: :system_access do
     describe 'git_check_enforced' do
       let_it_be(:group) { create(:group) }
 
-      context 'sso is enforced' do
+      context 'when sso is enforced' do
         it 'git_check_enforced is valid' do
           expect(build(:saml_provider, group: group, enabled: true, enforced_sso: true, git_check_enforced: true)).to be_valid
           expect(build(:saml_provider, group: group, enabled: true, enforced_sso: true, git_check_enforced: false)).to be_valid
         end
       end
 
-      context 'sso is not enforced' do
+      context 'when sso is not enforced' do
         it 'git_check_enforced is invalid when set to true' do
           expect(build(:saml_provider, group: group, enabled: true, enforced_sso: false, git_check_enforced: true)).to be_invalid
         end

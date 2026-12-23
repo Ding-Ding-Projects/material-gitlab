@@ -46,7 +46,12 @@ module Resolvers
       argument :sort, GraphQL::Types::String,
         required: false,
         description: "Sort order of results. Format: `<field_name>_<sort_direction>`, " \
-          "for example: `id_desc` or `name_asc`",
+          "for example: `id_desc` or `name_asc`. Use `similarity` to rank results by closeness " \
+          "to `search`. `similarity` applies only when `search` is given and results are already " \
+          "scoped to the current user's memberships, such as with `ownedOnly: true` or " \
+          "`allAvailable: false`. Filtering by `visibilityLevel` to public or internal groups " \
+          "only disables `similarity`, because the results are then no longer scoped by " \
+          "membership. Results fall back to `id_desc` when `similarity` does not apply.",
         default_value: 'name_asc'
 
       argument :parent_path, GraphQL::Types::ID,
@@ -94,10 +99,17 @@ module Resolvers
       def resolve_groups(parent_path: nil, **args)
         sanitized_args = sanitize_sort_args(unpack_negated_args(args))
         sanitized_args[:parent] = find_authorized_parent!(parent_path) if parent_path
+        sanitized_args = sanitized_args.merge(allow_similarity_sort: true)
 
-        GroupsFinder
-          .new(context[:current_user], sanitized_args)
-          .execute
+        return GroupsFinder.new(current_user, sanitized_args).execute unless advanced_finder_enabled?
+
+        # Argument names and defaults are unchanged, so results match whichever backend
+        # Namespaces::GroupsFinder picks.
+        ::Namespaces::GroupsFinder.new(current_user, sanitized_args).execute
+      end
+
+      def advanced_finder_enabled?
+        Feature.enabled?(:namespaces_advanced_groups_finder, current_user)
       end
 
       # GroupsFinder takes flat params, so negated arguments are merged into the top level.

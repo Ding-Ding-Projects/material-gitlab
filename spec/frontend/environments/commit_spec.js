@@ -13,11 +13,10 @@ describe('~/environments/components/commit.vue', () => {
     commit = resolvedEnvironment.lastDeployment.commit;
   });
 
-  const createWrapper = ({ propsData = {} } = {}) =>
+  const createWrapper = () =>
     mountExtended(Commit, {
       propsData: {
         commit,
-        ...propsData,
       },
     });
 

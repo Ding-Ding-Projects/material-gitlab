@@ -292,7 +292,7 @@ describe('CodeBlockFilePath', () => {
         });
         expect(findFilePathInput().attributes('state')).toBe(state);
         expect(findFilePathWrapper().attributes('state')).toBe(state);
-        expect(findFilePathWrapper().attributes('invalid-feedback')).toBe(message);
+        expect(findFilePathWrapper().props('invalidFeedback')).toBe(message);
       });
 
       it('is invalid when the file path is empty and has been modified by the user', async () => {
@@ -305,9 +305,7 @@ describe('CodeBlockFilePath', () => {
         await findFilePathInput().vm.$emit('input', '');
         expect(findFilePathInput().attributes('state')).toBe(undefined);
         expect(findFilePathWrapper().attributes('state')).toBe(undefined);
-        expect(findFilePathWrapper().attributes('invalid-feedback')).toBe(
-          "The file path can't be empty",
-        );
+        expect(findFilePathWrapper().props('invalidFeedback')).toBe("The file path can't be empty");
       });
     });
 

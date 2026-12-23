@@ -1,13 +1,9 @@
 <script>
 import { GlButton, GlLink, GlPopover, GlSprintf } from '@gitlab/ui';
 import UserCalloutDismisser from '~/vue_shared/components/user_callout_dismisser.vue';
-import { s__ } from '~/locale';
 
 export default {
   name: 'SettingPopover',
-  i18n: {
-    buttonText: s__("ScanResultPolicy|Don't show me this again"),
-  },
   components: {
     GlButton,
     GlLink,
@@ -70,7 +66,7 @@ export default {
             </gl-sprintf>
           </slot>
           <gl-button class="gl-mt-3" size="small" @click="dismiss">
-            {{ $options.i18n.buttonText }}
+            {{ s__("ScanResultPolicy|Don't show me this again") }}
           </gl-button>
         </gl-popover>
       </template>

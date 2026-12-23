@@ -15,6 +15,7 @@ RSpec.describe 'Organization cd_application', feature_category: :continuous_deli
   let_it_be(:organization_owner) { create(:organization_user, :owner, organization: organization).user }
   let_it_be(:organization_member) { create(:organization_user, organization: organization).user }
   let_it_be(:non_member) { create(:user) }
+  let_it_be(:owner_pat) { create(:personal_access_token, user: organization_owner) }
 
   let(:current_user) { organization_owner }
   let(:application_gid) { application.to_global_id.to_s }
@@ -72,11 +73,16 @@ RSpec.describe 'Organization cd_application', feature_category: :continuous_deli
     post_graphql(
       query,
       current_user: current_user,
-      variables: { id: organization.to_global_id.to_s, applicationId: application_gid }
+      variables: { id: organization.to_global_id.to_s, applicationId: application_gid },
+      token: current_user == organization_owner ? { personal_access_token: owner_pat } : {}
     )
   end
 
   context 'when the user is an organization owner' do
+    let_it_be(:rollout) do
+      create(:cd_rollout, version_set: create(:cd_version_set, application: application), application: application)
+    end
+
     it 'returns the application with its details', :aggregate_failures do
       post_query
 
@@ -97,8 +103,6 @@ RSpec.describe 'Organization cd_application', feature_category: :continuous_deli
 
     it 'returns the distinct environments the application has rolled out to' do
       staging = create(:cd_environment, :staging, organization: organization)
-      version_set = create(:cd_version_set, application: application)
-      rollout = create(:cd_rollout, version_set: version_set, application: application)
       create(:cd_rollout_environment, rollout: rollout, environment: staging)
 
       post_query
@@ -120,8 +124,6 @@ RSpec.describe 'Organization cd_application', feature_category: :continuous_deli
 
     it 'returns the deployments actuated by the application and the last deployed timestamp' do
       environment = create(:cd_environment, organization: organization)
-      version_set = create(:cd_version_set, application: application)
-      rollout = create(:cd_rollout, version_set: version_set, application: application)
       rollout_environment = create(:cd_rollout_environment, rollout: rollout, environment: environment)
       deployment = create(:cd_deployment, service: service_a, rollout_environment: rollout_environment,
         state: :healthy, finished_at: 1.hour.ago)
@@ -157,8 +159,6 @@ RSpec.describe 'Organization cd_application', feature_category: :continuous_deli
     end
 
     it 'avoids N+1 queries when fetching the application environments' do
-      version_set = create(:cd_version_set, application: application)
-      rollout = create(:cd_rollout, version_set: version_set, application: application)
       create(:cd_rollout_environment, rollout: rollout,
         environment: create(:cd_environment, organization: organization))
 
@@ -178,8 +178,6 @@ RSpec.describe 'Organization cd_application', feature_category: :continuous_deli
 
     it 'avoids N+1 queries when fetching the application deployments' do
       environment = create(:cd_environment, organization: organization)
-      version_set = create(:cd_version_set, application: application)
-      rollout = create(:cd_rollout, version_set: version_set, application: application)
       rollout_environment = create(:cd_rollout_environment, rollout: rollout, environment: environment)
       create(:cd_deployment, service: service_a, rollout_environment: rollout_environment)
 
@@ -206,6 +204,41 @@ RSpec.describe 'Organization cd_application', feature_category: :continuous_deli
           variables: { id: organization.to_global_id.to_s, applicationId: application.to_global_id.to_s },
           token: { personal_access_token: pat }
         )
+      end
+    end
+
+    context 'when selecting user permissions' do
+      let(:query) do
+        <<~QUERY
+          query organizationCdApplication($id: OrganizationsOrganizationID!, $applicationId: CdApplicationID!) {
+            organization(id: $id) {
+              id
+              cdApplication(id: $applicationId) {
+                userPermissions { readCdApplication }
+              }
+            }
+          }
+        QUERY
+      end
+
+      let(:user) { organization_owner }
+      let(:boundary_object) { :instance }
+      let(:request) do
+        post_graphql(
+          query,
+          variables: { id: organization.to_global_id.to_s, applicationId: application_gid },
+          token: { personal_access_token: pat }
+        )
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_cd_application, :read_organization] do
+        let(:skipped_data_path) { %i[organization cd_application user_permissions read_cd_application] }
+      end
+
+      it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_organization do
+        let(:parent_data_path) { %i[organization id] }
+        let(:field_data_path) { %i[organization cd_application] }
       end
     end
   end
@@ -370,6 +403,7 @@ RSpec.describe 'Organization cd_application', feature_category: :continuous_deli
 
     let_it_be(:superseding_rollout_environment) do
       create(:cd_rollout_environment, rollout: superseding_rollout, state: :completed,
+        environment: create(:cd_environment, organization: organization),
         previous_version_set: superseded_release)
     end
 

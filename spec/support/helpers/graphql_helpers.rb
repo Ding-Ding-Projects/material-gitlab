@@ -158,9 +158,9 @@ module GraphqlHelpers
     ::Gitlab::SafeRequestStore.ensure_request_store do
       prepared_args = case arg_style
                       when :internal_prepared
-                        args_internal_prepared(field, args: args, query_ctx: query_ctx, parent: parent, extras: extras, query: query)
+                        args_internal_prepared(field, args: args, parent: parent, extras: extras, query: query)
                       else
-                        args_internal(field, args: args, query_ctx: query_ctx, parent: parent, extras: extras, query: query)
+                        args_internal(field, args: args, extras: extras)
                       end
 
       if prepared_args.class <= GraphQL::ExecutionError
@@ -188,9 +188,9 @@ module GraphqlHelpers
   #   - the `prepare` method of a type is not called.  Whether as a proc or as a method
   #     on the type, it's not called. For example `:cluster_id` in ee/app/graphql/resolvers/vulnerabilities_resolver.rb,
   #     or `prepare` in app/graphql/types/range_input_type.rb, used by Types::TimeframeInputType
-  def args_internal(field, args:, query_ctx:, parent:, extras:, query:)
+  def args_internal(field, args:, extras:)
     arguments = GraphqlHelpers.deep_transform_args(args, field)
-    arguments.merge!(extras.reject { |k, v| v == :not_given })
+    arguments.merge!(extras.reject { |_k, v| v == :not_given })
   end
 
   # Pros:
@@ -203,9 +203,9 @@ module GraphqlHelpers
   #     external values, because there is no easy way to handle them.
   #
   # take internal style args, and force them into client style args
-  def args_internal_prepared(field, args:, query_ctx:, parent:, extras:, query:)
+  def args_internal_prepared(field, args:, parent:, extras:, query:)
     arguments = GraphqlHelpers.as_graphql_argument_literals(args)
-    arguments.merge!(extras.reject { |k, v| v == :not_given })
+    arguments.merge!(extras.reject { |_k, v| v == :not_given })
 
     # Use public API to properly prepare the args for use by the resolver.
     # It uses `coerce_arguments` under the covers
@@ -215,7 +215,7 @@ module GraphqlHelpers
     end
 
     if prepared_args.respond_to?(:merge_extras)
-      prepared_args = prepared_args.merge_extras(extras.reject { |k, v| v == :not_given })
+      prepared_args = prepared_args.merge_extras(extras.reject { |_k, v| v == :not_given })
     end
 
     prepared_args.respond_to?(:keyword_arguments) ? prepared_args.keyword_arguments : prepared_args
@@ -334,7 +334,9 @@ module GraphqlHelpers
   end
 
   def graphql_mutation(name, input, fields = nil, excluded = [], operation_name = nil, &block)
-    raise ArgumentError, 'Please pass either `fields` parameter or a block to `#graphql_mutation`, but not both.' if fields.present? && block
+    if fields.present? && block
+      raise ArgumentError, 'Please pass either `fields` parameter or a block to `#graphql_mutation`, but not both.'
+    end
 
     name = name.graphql_name if name.respond_to?(:graphql_name)
     mutation_name = GraphqlHelpers.fieldnamerize(name)
@@ -383,7 +385,7 @@ module GraphqlHelpers
   # prepare_variables({ nested: { hash_values: { are_supported: true } } })
   #   => { 'nested' => { 'hashValues' => { 'areSupported' => true } } }
   def prepare_variables(input)
-    return input.map { prepare_variables(_1) } if input.is_a?(Array)
+    return input.map { |item| prepare_variables(item) } if input.is_a?(Array)
     return input.to_s if input.is_a?(GlobalID) || input.is_a?(Symbol)
     return input unless input.is_a?(Hash)
 
@@ -480,8 +482,16 @@ module GraphqlHelpers
   DEFAULT_EXCLUSIONS = [
     'agentPlan', # FieldCallCount limit
     'aiCatalogItems', # FieldCallCount limit
+    'conflictFiles', # FieldCallCount limit
+    'duoCodeReviewDefaultLevel', # FieldCallCount limit
+    'governSettingsPreview', # FieldCallCount limit
     'isEnabledInManagedByProject',
-    'linkedWorkItems' # FieldCallCount limit
+    'linkedWorkItems', # FieldCallCount limit
+    'itemCounts', # FieldCallCount limit
+    'securityCategories', # raises without read_security_attribute
+    'softwareFactoryStages', # FieldCallCount limit
+    'mergePipeline', # FieldCallCount limit
+    'unprotectedBranches' # FieldCallCount limit
   ].freeze
 
   def all_graphql_fields_for(class_name, max_depth: 3, excluded: [])
@@ -744,13 +754,13 @@ module GraphqlHelpers
   def required_arguments?(field)
     return field.requires_argument? if field.is_a?(::Types::BaseField)
 
-    if (meta = field.try(:metadata)) && meta[:type_class]
-      required_arguments?(meta[:type_class])
-    elsif args = field.try(:arguments)
-      args.values.any? { |argument| argument.type.non_null? }
-    else
-      false
-    end
+    meta = field.try(:metadata)
+    return required_arguments?(meta[:type_class]) if meta && meta[:type_class]
+
+    args = field.try(:arguments)
+    return false unless args
+
+    args.values.any? { |argument| argument.type.non_null? }
   end
 
   def io_value?(value)
@@ -842,9 +852,7 @@ module GraphqlHelpers
       variables: variables
     )
 
-    if raise_on_error && r.to_h['errors'].present?
-      raise NoData, r.to_h['errors']
-    end
+    raise NoData, r.to_h['errors'] if raise_on_error && r.to_h['errors'].present?
 
     r
   end
@@ -909,7 +917,7 @@ module GraphqlHelpers
   def a_graphql_entity_for(model = nil, *fields, **attrs)
     raise ArgumentError, 'model is nil' if model.nil? && fields.any?
 
-    attrs.transform_keys! { GraphqlHelpers.fieldnamerize(_1) }
+    attrs.transform_keys! { |key| GraphqlHelpers.fieldnamerize(key) }
     attrs['id'] = global_id_of(model).to_s if model
     fields.each do |name|
       attrs[GraphqlHelpers.fieldnamerize(name)] = model.public_send(name)
@@ -923,9 +931,11 @@ module GraphqlHelpers
   # A lookahead that selects everything
   def positive_lookahead
     double(selected?: true, selects?: true).tap do |selection|
-      allow(selection).to receive(:selection).and_return(selection)
-      allow(selection).to receive(:selections).and_return(double(find: selection))
-      allow(selection).to receive(:map).and_return(double(include?: true))
+      allow(selection).to receive_messages(
+        selection: selection,
+        selections: double(find: selection),
+        map: double(include?: true)
+      )
       allow(selection).to receive_message_chain(:field, :type, :list?).and_return(false)
     end
   end

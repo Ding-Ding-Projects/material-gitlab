@@ -15,7 +15,7 @@ class ProjectSnippetPolicy < BasePolicy
   end
 
   rule { ~is_author }.policy do
-    prevent :_admin_authored_snippet
+    prevent :_delete_authored_snippet
     prevent :_read_authored_snippet
     prevent :_update_authored_snippet
   end
@@ -24,12 +24,12 @@ class ProjectSnippetPolicy < BasePolicy
 
   rule { can?(:_read_authored_snippet) }.enable :_read_private_snippet
   rule { can?(:_update_authored_snippet) }.enable :update_snippet
-  rule { can?(:_admin_authored_snippet) }.enable :admin_snippet
+  rule { can?(:_delete_authored_snippet) }.enable :delete_snippet
 
   rule { hidden & ~can?(:read_all_resources) }.policy do
     prevent :read_snippet
     prevent :update_snippet
-    prevent :admin_snippet
+    prevent :delete_snippet
     prevent :read_note
   end
 

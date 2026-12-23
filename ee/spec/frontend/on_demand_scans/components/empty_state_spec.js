@@ -45,16 +45,20 @@ describe('EmptyState', () => {
     expect(findGlEmptyState().text()).toMatch(text);
   });
 
-  it('does not pass primary props when no-primary-button is true', () => {
-    createComponent({
-      noPrimaryButton: true,
+  describe('when no-primary-button is true', () => {
+    beforeEach(() => {
+      createComponent({
+        noPrimaryButton: true,
+      });
     });
 
-    expect(findGlEmptyState().props('primaryButtonLink')).toBe(
-      defaultGlEmptyStateProp('primaryButtonLink'),
-    );
-    expect(findGlEmptyState().props('primaryButtonLink')).toBe(
-      defaultGlEmptyStateProp('primaryButtonLink'),
-    );
+    it('does not pass primary props', () => {
+      expect(findGlEmptyState().props('primaryButtonLink')).toBe(
+        defaultGlEmptyStateProp('primaryButtonLink'),
+      );
+      expect(findGlEmptyState().props('primaryButtonText')).toBe(
+        defaultGlEmptyStateProp('primaryButtonText'),
+      );
+    });
   });
 });

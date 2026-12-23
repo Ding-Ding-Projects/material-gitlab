@@ -44,6 +44,15 @@ module SecretsManagement
       def enqueue_provision_worker(task)
         ProvisionProjectSecretsManagerTaskWorker.perform_async(task.id)
       end
+
+      def track_enabled_event
+        track_internal_event(
+          'enable_ci_secrets_manager_for_project',
+          project: project,
+          namespace: project.namespace,
+          user: current_user
+        )
+      end
     end
   end
 end

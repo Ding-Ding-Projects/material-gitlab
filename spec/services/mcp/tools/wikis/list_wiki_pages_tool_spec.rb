@@ -9,7 +9,7 @@ RSpec.describe Mcp::Tools::Wikis::ListWikiPagesTool, feature_category: :mcp_serv
 
   let(:params) { { project_id: project.full_path } }
 
-  subject(:tool) { described_class.new(current_user: user, params: params) }
+  subject(:tool) { described_class.new(current_user: user, params: params, access_token: nil) }
 
   before_all do
     project.add_developer(user)
@@ -51,7 +51,7 @@ RSpec.describe Mcp::Tools::Wikis::ListWikiPagesTool, feature_category: :mcp_serv
 
   describe 'versioning' do
     it 'registers version 0.1.0' do
-      expect(tool.version).to eq(Mcp::Tools::Concerns::Constants::VERSIONS[:v0_1_0])
+      expect(tool.version).to eq('0.1.0')
     end
 
     it 'has correct operation name for project' do
@@ -167,8 +167,9 @@ RSpec.describe Mcp::Tools::Wikis::ListWikiPagesTool, feature_category: :mcp_serv
 
         expect(processed[:isError]).to be(true)
         expect(processed[:content].first[:text]).to eq(
-          "Project not found, or you do not have access to it."
+          "Project not found or inaccessible"
         )
+        expect(Mcp::Tools::Base::Response.error_reason(processed)).to eq(:not_found)
       end
     end
 
@@ -180,6 +181,7 @@ RSpec.describe Mcp::Tools::Wikis::ListWikiPagesTool, feature_category: :mcp_serv
 
         expect(processed[:isError]).to be(true)
         expect(processed[:content].first[:text]).to include("This wiki isn't available")
+        expect(Mcp::Tools::Base::Response.error_reason(processed)).to eq(:unauthorized)
       end
     end
 
@@ -191,6 +193,7 @@ RSpec.describe Mcp::Tools::Wikis::ListWikiPagesTool, feature_category: :mcp_serv
 
         expect(processed[:isError]).to be(true)
         expect(processed[:content].first[:text]).to include("This wiki isn't available")
+        expect(Mcp::Tools::Base::Response.error_reason(processed)).to eq(:error)
       end
     end
 
@@ -289,6 +292,7 @@ RSpec.describe Mcp::Tools::Wikis::ListWikiPagesTool, feature_category: :mcp_serv
         expect(result[:content].first[:text]).to include(
           "This wiki isn't available"
         )
+        expect(Mcp::Tools::Base::Response.error_reason(result)).to eq(:bad_request)
       end
     end
   end

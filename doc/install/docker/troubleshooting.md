@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting GitLab running in a Docker container
 ---
 
@@ -136,7 +136,7 @@ If you use a `docker-compose.yml` file, you can set the `shm_size` key.
 
 ## Docker containers exhaust space due to the `json-file`
 
-Docker uses the [`json-file` default logging driver](https://docs.docker.com/config/containers/logging/configure/#configure-the-default-logging-driver), which performs no log rotation by default. As a result of this lack of rotation, log files stored by the `json-file` driver can consume a significant amount of disk space for containers that generate a lot of output. This can lead to disk space exhaustion. To address this, use [`journald`](https://docs.docker.com/engine/logging/drivers/journald/) as the logging driver when available, or [another supported driver](https://docs.docker.com/config/containers/logging/configure/#supported-logging-drivers) with native rotation support.
+Docker uses the [`json-file` default logging driver](https://docs.docker.com/engine/logging/configure/#configure-the-default-logging-driver), which performs no log rotation by default. As a result of this lack of rotation, log files stored by the `json-file` driver can consume a significant amount of disk space for containers that generate a lot of output. This can lead to disk space exhaustion. To address this, use [`journald`](https://docs.docker.com/engine/logging/drivers/journald/) as the logging driver when available, or [another supported driver](https://docs.docker.com/engine/logging/configure/#supported-logging-drivers) with native rotation support.
 
 ## Buffer overflow error when starting Docker
 
@@ -181,7 +181,7 @@ If a container fails to start and keeps restarting, you cannot use `docker exec`
 Start a shell in the image directly instead:
 
 ```shell
-docker run --rm -it --entrypoint /bin/bash gitlab/gitlab-ee:<version>
+docker run --rm -it --entrypoint /bin/bash gitlab/gitlab-ee:<version>-ee.0
 ```
 
 Use this shell to inspect the expected directory structure and compare it with the
@@ -200,3 +200,19 @@ the Ubuntu 22.04 Linux package, which is built with newer `glibc` versions.
 This problem does not occur in newer container runtime tools like [Docker 20.10.10](https://github.com/moby/moby/pull/42836).
 
 To resolve this issue, update Docker to version 20.10.10 or later.
+
+## SSH does not start after customizing configuration
+
+If Git over SSH stops working after you add a file to the `sshd_config.d` directory, the file might contain an invalid setting.
+
+To find the error, run the configuration check:
+
+```shell
+sudo docker exec gitlab /usr/sbin/sshd -t -f /assets/sshd_config
+```
+
+The output names the file and line. Fix or remove the dropped in file, then restart the container:
+
+```shell
+sudo docker restart gitlab
+```

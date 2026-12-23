@@ -223,24 +223,7 @@ RSpec.describe Ai::ModelSelection::NamespaceFeatureSetting, feature_category: :"
     end
   end
 
-  describe '.with_non_default_code_completions' do
-    let_it_be(:namespaces) { create_list(:group, 3) }
-    let_it_be(:namespace1_id) { namespaces[1].id }
-    let_it_be(:namespace2_id) { namespaces[2].id }
-
-    let_it_be(:feature_setting2) do
-      create(
-        :ai_namespace_feature_setting,
-        feature: :code_completions,
-        offered_model_ref: 'claude_sonnet_3_7',
-        namespace_id: namespace1_id
-      )
-    end
-
-    subject(:result) do
-      described_class.with_non_default_code_completions(namespace_ids)
-    end
-
+  describe '.enabled_features_for' do
     describe '.enabled_features_for with duo_agent_platform feature flag' do
       let(:namespace) { create(:group) }
 
@@ -263,52 +246,92 @@ RSpec.describe Ai::ModelSelection::NamespaceFeatureSetting, feature_category: :"
       end
     end
 
-    context 'with feature_discovery_search' do
+    context 'with bl_security' do
       describe '.enabled_features_for' do
         let(:namespace) { create(:group) }
 
-        context 'when experiment features are not enabled for the namespace' do
-          it 'excludes feature_discovery_search' do
-            enabled_features = described_class.enabled_features_for(namespace)
-            expect(enabled_features.keys).not_to include(:feature_discovery_search)
-          end
+        before do
+          namespace.namespace_settings.update!(experiment_features_enabled: true)
         end
 
-        context 'when experiment features are enabled for the namespace' do
-          before do
-            namespace.namespace_settings.update!(experiment_features_enabled: true)
-          end
+        it 'excludes bl_security when the feature flag is disabled for the namespace' do
+          stub_feature_flags(bl_security_analyzer: false)
 
-          it 'excludes feature_discovery_search when the feature flag is disabled for the namespace' do
-            stub_feature_flags(feature_discovery_gemini_search: false)
+          expect(described_class.enabled_features_for(namespace).keys).not_to include(:bl_security)
+        end
 
-            enabled_features = described_class.enabled_features_for(namespace)
-            expect(enabled_features.keys).not_to include(:feature_discovery_search)
-          end
+        it 'includes bl_security when the feature flag is enabled for the namespace' do
+          stub_feature_flags(bl_security_analyzer: namespace)
 
-          it 'includes feature_discovery_search when the feature flag is enabled for the namespace' do
-            stub_feature_flags(feature_discovery_gemini_search: namespace)
-
-            enabled_features = described_class.enabled_features_for(namespace)
-            expect(enabled_features.keys).to include(:feature_discovery_search)
-          end
+          expect(described_class.enabled_features_for(namespace).keys).to include(:bl_security)
         end
       end
     end
 
-    context 'when a namespace has the default model selected' do
-      let(:namespace_ids) { [namespace2_id] }
+    context 'with vulnerability_context_flow' do
+      describe '.enabled_features_for' do
+        let(:namespace) { create(:group) }
 
-      it 'returns an empty array' do
-        expect(result).to be_empty
+        before do
+          namespace.namespace_settings.update!(experiment_features_enabled: true)
+        end
+
+        it 'excludes vulnerability_context_flow when the feature flag is disabled for the namespace' do
+          stub_feature_flags(sdlc_context_agent_trigger: false)
+
+          expect(described_class.enabled_features_for(namespace).keys).not_to include(:vulnerability_context_flow)
+        end
+
+        it 'includes vulnerability_context_flow when the feature flag is enabled for the namespace' do
+          stub_feature_flags(sdlc_context_agent_trigger: namespace)
+
+          expect(described_class.enabled_features_for(namespace).keys).to include(:vulnerability_context_flow)
+        end
       end
     end
 
-    context 'when mixing default and non-default model selections' do
-      let(:namespace_ids) { [namespace1_id, namespace2_id] }
+    context 'with risk_assessment' do
+      describe '.enabled_features_for' do
+        let(:namespace) { create(:group) }
 
-      it 'returns only the records with non-default code completion settings' do
-        expect(result).to contain_exactly(feature_setting2)
+        before do
+          namespace.namespace_settings.update!(experiment_features_enabled: true)
+        end
+
+        it 'excludes risk_assessment when the feature flag is disabled for the namespace' do
+          stub_feature_flags(duo_mr_risk_assessment: false)
+
+          expect(described_class.enabled_features_for(namespace).keys).not_to include(:risk_assessment)
+        end
+
+        it 'includes risk_assessment when the feature flag is enabled for the namespace' do
+          stub_feature_flags(duo_mr_risk_assessment: namespace)
+
+          expect(described_class.enabled_features_for(namespace).keys).to include(:risk_assessment)
+        end
+      end
+    end
+
+    context 'with review_merge_request_dap_standard' do
+      describe '.enabled_features_for' do
+        let(:namespace) { create(:group) }
+
+        before do
+          namespace.namespace_settings.update!(experiment_features_enabled: true)
+        end
+
+        it 'excludes review_merge_request_dap_standard when the feature flag is disabled for the namespace' do
+          stub_feature_flags(duo_code_review_standard_flow: false)
+
+          expect(described_class.enabled_features_for(namespace).keys)
+            .not_to include(:review_merge_request_dap_standard)
+        end
+
+        it 'includes review_merge_request_dap_standard when the feature flag is enabled for the namespace' do
+          stub_feature_flags(duo_code_review_standard_flow: namespace)
+
+          expect(described_class.enabled_features_for(namespace).keys).to include(:review_merge_request_dap_standard)
+        end
       end
     end
   end

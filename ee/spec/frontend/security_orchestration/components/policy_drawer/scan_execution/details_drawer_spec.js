@@ -63,23 +63,33 @@ describe('DetailsDrawer component', () => {
       expect(findConfigurationRow().exists()).toBe(true);
     });
 
-    it('renders copy informing when there are no actions', () => {
-      createComponent({
-        ...mockProjectScanExecutionPolicy,
-        yaml: mockNoActionsScanExecutionManifest,
+    describe('when there are no actions', () => {
+      beforeEach(() => {
+        createComponent({
+          ...mockProjectScanExecutionPolicy,
+          yaml: mockNoActionsScanExecutionManifest,
+        });
       });
-      expect(findActions().text()).toContain('No action');
+
+      it('renders copy informing', () => {
+        expect(findActions().text()).toContain('No action');
+      });
     });
 
-    it('renders actions information when there are multiple actions', () => {
-      createComponent({
-        ...mockProjectScanExecutionPolicy,
-        yaml: mockMultipleActionsScanExecutionManifest,
+    describe('when there are multiple actions', () => {
+      beforeEach(() => {
+        createComponent({
+          ...mockProjectScanExecutionPolicy,
+          yaml: mockMultipleActionsScanExecutionManifest,
+        });
       });
-      expect(findActions().text()).not.toContain('No action');
-      expect(trimText(findActions().text())).toContain(
-        'Run Container scanning with the following options: Automatically selected runners With the default security job template Run a Secret detection scan with the following options: Automatically selected runners With the default security job template Run a SAST scan with the following options: Automatically selected runners With the default security job template',
-      );
+
+      it('renders actions information', () => {
+        expect(findActions().text()).not.toContain('No action');
+        expect(trimText(findActions().text())).toContain(
+          'Run Container scanning with the following options: Automatically selected runners With the default security job template Run a Secret detection scan with the following options: Automatically selected runners With the default security job template Run a SAST scan with the following options: Automatically selected runners With the default security job template',
+        );
+      });
     });
 
     it('renders tags and variables', () => {
@@ -113,9 +123,14 @@ describe('DetailsDrawer component', () => {
       expect(findToggleList().exists()).toBe(true);
     });
 
-    it('renders when unsupported attributes are provided', () => {
-      createComponent(mockUnsupportedAttributeScanExecutionPolicy);
-      expect(findGlSprintf().exists()).toBe(true);
+    describe('when unsupported attributes are provided', () => {
+      beforeEach(() => {
+        createComponent(mockUnsupportedAttributeScanExecutionPolicy);
+      });
+
+      it('renders', () => {
+        expect(findGlSprintf().exists()).toBe(true);
+      });
     });
   });
 
@@ -138,11 +153,15 @@ describe('DetailsDrawer component', () => {
       );
     });
 
-    it('renders configuration row when there is a configuration', () => {
-      createComponent(mockProjectScanExecutionWithConfigurationPolicy);
+    describe('when there is a configuration', () => {
+      beforeEach(() => {
+        createComponent(mockProjectScanExecutionWithConfigurationPolicy);
+      });
 
-      expect(findConfigurationRow().exists()).toBe(true);
-      expect(findSkipCiConfiguration().props('configuration')).toEqual({ allowed: true });
+      it('renders configuration row', () => {
+        expect(findConfigurationRow().exists()).toBe(true);
+        expect(findSkipCiConfiguration().props('configuration')).toEqual({ allowed: true });
+      });
     });
   });
 });

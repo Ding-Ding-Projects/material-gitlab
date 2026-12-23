@@ -48,6 +48,26 @@ RSpec.describe ::Authn::Applications::DestroyService, feature_category: :system_
           expect { service.execute }.not_to change { AuditEventReader.count }
         end
       end
+
+      context 'when the application is owned by a group' do
+        let_it_be(:group) { create(:group) }
+
+        let_it_be(:user) { create(:user, owner_of: group) }
+        let(:application) { create(:oauth_application, :group_owned, owner: group) }
+
+        it 'creates an audit event scoped to the group' do
+          expect(::Gitlab::Audit::Auditor).to receive(:audit).with(
+            hash_including(name: 'oauth_application_deleted', author: user, scope: group, target: application)
+          )
+
+          service.execute
+        end
+
+        it 'creates an AuditEvent record with Group entity type' do
+          expect { service.execute }.to change { AuditEventReader.count }.by(1)
+          expect(AuditEventReader.last.entity_type).to eq('Group')
+        end
+      end
     end
   end
 end

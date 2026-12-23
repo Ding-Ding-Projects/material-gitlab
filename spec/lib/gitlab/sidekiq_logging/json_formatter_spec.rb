@@ -2,14 +2,14 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::SidekiqLogging::JSONFormatter do
+RSpec.describe Gitlab::SidekiqLogging::JSONFormatter, feature_category: :application_instrumentation do
   let(:message) { 'This is a test' }
-  let(:now) { Time.now }
+  let(:now) { Time.current }
   let(:timestamp) { now.utc.to_f }
   let(:timestamp_iso8601) { now.iso8601(3) }
 
   describe 'with a Hash' do
-    subject { Gitlab::Json.parse(described_class.new.call('INFO', now, 'my program', hash_input)) }
+    subject(:json) { Gitlab::Json.parse(described_class.new.call('INFO', now, 'my program', hash_input)) }
 
     let(:hash_input) do
       {
@@ -42,13 +42,13 @@ RSpec.describe Gitlab::SidekiqLogging::JSONFormatter do
         }
       )
 
-      expect(subject).to eq(expected_output)
+      expect(json).to eq(expected_output)
     end
 
     it 'removes jobstr from the hash' do
       hash_input[:jobstr] = 'job string'
 
-      expect(subject).not_to include('jobstr')
+      expect(json).not_to include('jobstr')
     end
 
     it 'does not modify the input hash' do
@@ -68,7 +68,7 @@ RSpec.describe Gitlab::SidekiqLogging::JSONFormatter do
 
           expected_args = hash_input['args'].take(3).map(&:to_s) + ['...']
 
-          expect(subject['args']).to eq(expected_args)
+          expect(json['args']).to eq(expected_args)
         end
       end
 
@@ -77,14 +77,14 @@ RSpec.describe Gitlab::SidekiqLogging::JSONFormatter do
           hash_input['args'] = [1, 'foo', 'bar']
           hash_input['class'] = 'WebHookWorker'
 
-          expect(subject['args']).to eq(['1', '[FILTERED]', 'bar'])
+          expect(json['args']).to eq(['1', '[FILTERED]', 'bar'])
         end
       end
 
       it 'properly flattens arguments to a String' do
         hash_input['args'] = [1, "test", 2, { 'test' => 1 }]
 
-        expect(subject['args']).to eq(["1", "test", "2", { 'test' => 1 }.to_s])
+        expect(json['args']).to eq(["1", "test", "2", { 'test' => 1 }.to_s])
       end
     end
 
@@ -103,15 +103,17 @@ RSpec.describe Gitlab::SidekiqLogging::JSONFormatter do
         it 'logs as the correct integer' do
           hash_input['retry'] = retry_in_job
 
-          expect(subject['retry']).to eq(retry_in_logs)
+          expect(json['retry']).to eq(retry_in_logs)
         end
       end
     end
   end
 
   describe 'with a String' do
+    subject(:formatter) { described_class.new }
+
     it 'accepts strings with no changes' do
-      result = subject.call('DEBUG', now, 'my string', message)
+      result = formatter.call('DEBUG', now, 'my string', message)
 
       data = Gitlab::Json.parse(result)
       expected_output = {

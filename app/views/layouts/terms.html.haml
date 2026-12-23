@@ -5,7 +5,7 @@
   = render "layouts/head"
 
   %body{ data: body_data }
-    .terms{ class: page_class }
+    .terms{ class: [page_class, 'gl-@container/panel'] }
       = render 'layouts/header/read_only_banner'
       = render "layouts/flash"
 

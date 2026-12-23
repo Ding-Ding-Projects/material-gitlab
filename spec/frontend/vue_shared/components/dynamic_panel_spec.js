@@ -1,4 +1,5 @@
 import { mount } from '@vue/test-utils';
+import { nextTick } from 'vue';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import DynamicPanel from '~/vue_shared/components/dynamic_panel.vue';
 import PanelActions from '~/vue_shared/components/panel_actions.vue';
@@ -33,10 +34,15 @@ describe('DynamicPanel', () => {
     expect(wrapper.text()).toContain('Panel body');
   });
 
-  it('emits close when the close button is clicked', async () => {
-    createComponent();
-    await findPanelActions().vm.$emit('close');
-    expect(wrapper.emitted('close')).toHaveLength(1);
+  describe('when the close button is clicked', () => {
+    beforeEach(async () => {
+      createComponent();
+      await findPanelActions().vm.$emit('close');
+    });
+
+    it('emits close', () => {
+      expect(wrapper.emitted('close')).toHaveLength(1);
+    });
   });
 
   it('provides panelHeadingTag as h2 to descendants', () => {
@@ -65,14 +71,24 @@ describe('DynamicPanel', () => {
   });
 
   describe('footer slot', () => {
-    it('does not render the footer when no footer slot is provided', () => {
-      createComponent();
-      expect(findFooter().exists()).toBe(false);
+    describe('when no footer slot is provided', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('does not render the footer', () => {
+        expect(findFooter().exists()).toBe(false);
+      });
     });
 
-    it('renders the footer when footer slot content is provided', () => {
-      createComponent({ slots: { footer: 'Panel footer' } });
-      expect(findFooter().text()).toContain('Panel footer');
+    describe('when footer slot content is provided', () => {
+      beforeEach(() => {
+        createComponent({ slots: { footer: 'Panel footer' } });
+      });
+
+      it('renders the footer', () => {
+        expect(findFooter().text()).toContain('Panel footer');
+      });
     });
   });
 
@@ -89,42 +105,134 @@ describe('DynamicPanel', () => {
   });
 
   describe('fluidLayout prop', () => {
-    it('applies container-limited when gon.fluid_layout is not set', () => {
-      createComponent();
-      expect(findContainer().classes()).toContain('container-limited');
+    describe('when gon.fluid_layout is not set', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('applies container-limited', () => {
+        expect(findContainer().classes()).toContain('container-limited');
+      });
     });
 
-    it('does not apply container-limited when gon.fluid_layout is true', () => {
-      window.gon = { fluid_layout: true };
-      createComponent();
-      expect(findContainer().classes()).not.toContain('container-limited');
+    describe('when gon.fluid_layout is true', () => {
+      beforeEach(() => {
+        window.gon = { fluid_layout: true };
+        createComponent();
+      });
+
+      it('does not apply container-limited', () => {
+        expect(findContainer().classes()).not.toContain('container-limited');
+      });
     });
 
-    it('applies container-limited when gon.fluid_layout is false', () => {
-      window.gon = { fluid_layout: false };
-      createComponent();
-      expect(findContainer().classes()).toContain('container-limited');
+    describe('when gon.fluid_layout is false', () => {
+      beforeEach(() => {
+        window.gon = { fluid_layout: false };
+        createComponent();
+      });
+
+      it('applies container-limited', () => {
+        expect(findContainer().classes()).toContain('container-limited');
+      });
     });
 
-    it('does not apply container-limited when fluidLayout prop is true', () => {
-      createComponent({ propsData: { fluidLayout: true } });
-      expect(findContainer().classes()).not.toContain('container-limited');
+    describe('when fluidLayout prop is true', () => {
+      beforeEach(() => {
+        createComponent({ propsData: { fluidLayout: true } });
+      });
+
+      it('does not apply container-limited', () => {
+        expect(findContainer().classes()).not.toContain('container-limited');
+      });
     });
 
-    it('prop overrides gon.fluid_layout when explicitly set to false', () => {
-      window.gon = { fluid_layout: true };
-      createComponent({ propsData: { fluidLayout: false } });
-      expect(findContainer().classes()).toContain('container-limited');
+    describe('when the fluidLayout prop is false and gon.fluid_layout is true', () => {
+      beforeEach(() => {
+        window.gon = { fluid_layout: true };
+        createComponent({ propsData: { fluidLayout: false } });
+      });
+
+      it('applies container-limited', () => {
+        expect(findContainer().classes()).toContain('container-limited');
+      });
+    });
+  });
+
+  describe('shouldFillContent prop', () => {
+    const fillClasses = ['gl-flex', 'gl-flex-col', 'gl-flex-1', 'gl-min-h-0'];
+    const findContentInner = () => wrapper.findByTestId('panel-content-inner');
+    const findContent = () => wrapper.findByTestId('panel-content');
+
+    describe('when shouldFillContent is false', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('does not apply flex classes to the content wrapper chain', () => {
+        fillClasses.forEach((cls) => {
+          expect(findContentInner().classes()).not.toContain(cls);
+          expect(findContainer().classes()).not.toContain(cls);
+          expect(findContent().classes()).not.toContain(cls);
+        });
+      });
+    });
+
+    describe('when shouldFillContent is true', () => {
+      beforeEach(() => {
+        createComponent({ propsData: { shouldFillContent: true } });
+      });
+
+      it('applies flex classes to the content wrapper chain', () => {
+        fillClasses.forEach((cls) => {
+          expect(findContentInner().classes()).toContain(cls);
+          expect(findContainer().classes()).toContain(cls);
+          expect(findContent().classes()).toContain(cls);
+        });
+      });
     });
   });
 
   describe('maximize event', () => {
-    it('is emitted when PanelActions emits maximize', async () => {
-      createComponent({ propsData: { maximizeUrl: '/full/page' } });
+    describe('when PanelActions emits maximize', () => {
       const mockEvent = new MouseEvent('click');
-      await findPanelActions().vm.$emit('maximize', mockEvent);
-      expect(wrapper.emitted('maximize')).toHaveLength(1);
-      expect(wrapper.emitted('maximize')[0][0]).toBe(mockEvent);
+
+      beforeEach(async () => {
+        createComponent({ propsData: { maximizeUrl: '/full/page' } });
+        await findPanelActions().vm.$emit('maximize', mockEvent);
+      });
+
+      it('emits maximize with the click event', () => {
+        expect(wrapper.emitted('maximize')).toHaveLength(1);
+        expect(wrapper.emitted('maximize')[0][0]).toBe(mockEvent);
+      });
+    });
+  });
+
+  describe('panel content height', () => {
+    const findScrollContainer = () => wrapper.findByTestId('panel-content-inner');
+
+    it('sets --panel-content-inner-height on its own scroll container so nested panels do not collide', async () => {
+      createComponent();
+      const el = findScrollContainer().element;
+      jest.spyOn(el, 'getBoundingClientRect').mockReturnValue({ height: 742 });
+
+      window.dispatchEvent(new Event('resize'));
+      await nextTick();
+
+      expect(el.style.getPropertyValue('--panel-content-inner-height')).toBe('742px');
+    });
+
+    it('stops updating the height after the component is destroyed', async () => {
+      createComponent();
+      const el = findScrollContainer().element;
+      await nextTick();
+      jest.spyOn(el, 'getBoundingClientRect').mockReturnValue({ height: 742 });
+      wrapper.destroy();
+
+      window.dispatchEvent(new Event('resize'));
+
+      expect(el.style.getPropertyValue('--panel-content-inner-height')).not.toBe('742px');
     });
   });
 });

@@ -5,7 +5,7 @@ module Repositories
     include ApplicationWorker
 
     data_consistency :delayed
-    feature_category :source_code_management
+    feature_category :repository_services
     urgency :low
     defer_on_database_health_signal :gitlab_main, []
     deduplicate :until_executed
@@ -38,9 +38,9 @@ module Repositories
         return
       end
 
-      authentication_error_message = if !user.can?(:access_git)
+      authentication_error_message = if !Ability.allowed?(user, :access_git)
                                        'The mirror user is not allowed to perform any git operations.'
-                                     elsif !user.can?(:push_code_to_protected_branches, project)
+                                     elsif !Ability.allowed?(user, :push_code_to_protected_branches, project)
                                        'The mirror user is not allowed to push code to all branches on this project.'
                                      end
 

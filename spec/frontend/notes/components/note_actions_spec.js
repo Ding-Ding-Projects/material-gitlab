@@ -9,7 +9,10 @@ import Vue, { nextTick } from 'vue';
 import { PiniaVuePlugin } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
 import { stubComponent } from 'helpers/stub_component';
+import { extendedWrapper } from 'helpers/vue_test_utils_helper';
+import waitForPromises from 'helpers/wait_for_promises';
 import { TEST_HOST } from 'spec/test_constants';
+import { createAlert } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
 import noteActions from '~/notes/components/note_actions.vue';
 import EmojiPicker from '~/emoji/components/picker.vue';
@@ -21,9 +24,16 @@ import { useLegacyDiffs } from '~/diffs/stores/legacy_diffs';
 import { useNotes } from '~/notes/store/legacy_notes';
 import { useDiscussions } from '~/notes/store/discussions';
 import { globalAccessorPlugin } from '~/pinia/plugins';
-import { userDataMock } from '../mock_data';
+import { isLoggedIn } from '~/lib/utils/common_utils';
+import { userDataMock, noteableDataMock } from '../mock_data';
 
 Vue.use(PiniaVuePlugin);
+
+jest.mock('~/alert');
+jest.mock('~/lib/utils/common_utils', () => ({
+  ...jest.requireActual('~/lib/utils/common_utils'),
+  isLoggedIn: jest.fn(),
+}));
 
 describe('noteActions', () => {
   let wrapper;
@@ -38,7 +48,12 @@ describe('noteActions', () => {
   const findUserAccessRoleBadgeText = (idx) => findUserAccessRoleBadge(idx).text().trim();
   const findTimelineButton = () => wrapper.findComponent(TimelineEventButton);
   const findReportAbuseButton = () => wrapper.findComponent(`[data-testid="report-abuse-button"]`);
-  const findDisclosureDropdownGroup = () => wrapper.findComponent(GlDisclosureDropdownGroup);
+  const findBorderedDropdownGroups = () =>
+    wrapper.findAllComponents(GlDisclosureDropdownGroup).filter((group) => group.props('bordered'));
+  const findCompactActionsGroup = () => wrapper.find('[data-testid="compact-actions-group"]');
+  const findEditMenuItem = () => wrapper.findComponent('[data-testid="edit-note-action"]');
+  const findViewSessionMenuItem = () =>
+    wrapper.findComponent('[data-testid="view-session-action"]');
   const findFeedbackButton = () => wrapper.find('[data-testid="amazon-q-feedback-button"]');
   const findDeleteButton = () => wrapper.find('.js-note-delete');
   const findEditButton = () => wrapper.find('.js-note-edit');
@@ -65,9 +80,20 @@ describe('noteActions', () => {
 
   const mountNoteActions = (propsData) => {
     return shallowMount(noteActions, {
-      pinia,
+      global: { plugins: [pinia] },
       propsData,
       stubs: {
+        DuoCodeReviewLevelBadge: stubComponent({
+          name: 'DuoCodeReviewLevelBadge',
+          props: { level: { type: String, required: true } },
+        }),
+        ViewSessionButton: stubComponent({
+          name: 'ViewSessionButton',
+          props: {
+            sessionId: { type: Number, required: true },
+            asDropdownItem: { type: Boolean, required: false, default: false },
+          },
+        }),
         GlDisclosureDropdown: stubComponent(GlDisclosureDropdown, {
           methods: {
             close: mockCloseDropdown,
@@ -144,29 +170,52 @@ describe('noteActions', () => {
       expect(wrapper.find('[data-testid="note-emoji-button"]').exists()).toBe(true);
     });
 
+    describe('when the award fails', () => {
+      const message = 'This item has the maximum number of emoji reactions.';
+
+      beforeEach(async () => {
+        useNotes().toggleAwardRequest.mockRejectedValue({ response: { data: { message } } });
+
+        wrapper.findComponent(EmojiPicker).vm.$emit('click', 'thumbsup');
+        await waitForPromises();
+      });
+
+      it('shows the server message', () => {
+        expect(createAlert).toHaveBeenCalledWith({ message });
+      });
+    });
+
     describe('actions dropdown group', () => {
-      it('should render the dropdown group when canReportAsAbuse is true', async () => {
-        wrapper.setProps({ canReportAsAbuse: true });
-        await nextTick();
-        expect(findDisclosureDropdownGroup().exists()).toBe(true);
+      describe('when canReportAsAbuse is true', () => {
+        it('should render the dropdown group', async () => {
+          wrapper.setProps({ canReportAsAbuse: true, canEdit: false });
+          await nextTick();
+          expect(findBorderedDropdownGroups()).toHaveLength(1);
+        });
       });
 
-      it('should render the dropdown group when canEdit is true', async () => {
-        wrapper.setProps({ canEdit: true });
-        await nextTick();
-        expect(findDisclosureDropdownGroup().exists()).toBe(true);
+      describe('when canEdit is true', () => {
+        it('should render the dropdown group', async () => {
+          wrapper.setProps({ canReportAsAbuse: false, canEdit: true });
+          await nextTick();
+          expect(findBorderedDropdownGroups()).toHaveLength(1);
+        });
       });
 
-      it('should render the dropdown group when both canReportAsAbuse and canEdit are true', async () => {
-        wrapper.setProps({ canReportAsAbuse: true, canEdit: true });
-        await nextTick();
-        expect(findDisclosureDropdownGroup().exists()).toBe(true);
+      describe('when both canReportAsAbuse and canEdit are true', () => {
+        it('should render the dropdown group', async () => {
+          wrapper.setProps({ canReportAsAbuse: true, canEdit: true });
+          await nextTick();
+          expect(findBorderedDropdownGroups()).toHaveLength(1);
+        });
       });
 
-      it('should not render the dropdown group when neither canReportAsAbuse nor canEdit is true', async () => {
-        wrapper.setProps({ canReportAsAbuse: false, canEdit: false });
-        await nextTick();
-        expect(findDisclosureDropdownGroup().exists()).toBe(false);
+      describe('when neither canReportAsAbuse nor canEdit is true', () => {
+        it('should not render the dropdown group', async () => {
+          wrapper.setProps({ canReportAsAbuse: false, canEdit: false });
+          await nextTick();
+          expect(findBorderedDropdownGroups()).toHaveLength(0);
+        });
       });
     });
 
@@ -175,10 +224,12 @@ describe('noteActions', () => {
         expect(wrapper.find('.js-note-edit').exists()).toBe(true);
       });
 
-      it('emits `handle-edit` when the edit button is clicked', () => {
-        wrapper.findComponent('.js-note-edit').vm.$emit('click');
+      describe('when the edit button is clicked', () => {
+        it('emits `handle-edit`', () => {
+          wrapper.findComponent('.js-note-edit').vm.$emit('click');
 
-        expect(wrapper.emitted('handle-edit')).toEqual([[]]);
+          expect(wrapper.emitted('handle-edit')).toEqual([[]]);
+        });
       });
 
       it('should be possible to report abuse to admin', () => {
@@ -189,22 +240,24 @@ describe('noteActions', () => {
         expect(findCopyLinkButton().exists()).toBe(true);
       });
 
-      it('should not show copy link action when `noteUrl` prop is empty', async () => {
-        wrapper.setProps({
-          ...props,
-          author: {
-            avatar_url: 'mock_path',
-            id: 26,
-            name: 'Example Maintainer',
-            path: '/ExampleMaintainer',
-            state: 'active',
-            username: 'ExampleMaintainer',
-          },
-          noteUrl: '',
-        });
+      describe('when `noteUrl` prop is empty', () => {
+        it('should not show copy link action', async () => {
+          wrapper.setProps({
+            ...props,
+            author: {
+              avatar_url: 'mock_path',
+              id: 26,
+              name: 'Example Maintainer',
+              path: '/ExampleMaintainer',
+              state: 'active',
+              username: 'ExampleMaintainer',
+            },
+            noteUrl: '',
+          });
 
-        await nextTick();
-        expect(findCopyLinkButton().exists()).toBe(false);
+          await nextTick();
+          expect(findCopyLinkButton().exists()).toBe(false);
+        });
       });
 
       it('should be possible to delete comment', () => {
@@ -331,22 +384,26 @@ describe('noteActions', () => {
       expect(findReportAbuseButton().exists()).toBe(false);
     });
 
-    it('should render actions dropdown with copy link and report abuse button when canReportAsAbuse is true', () => {
-      wrapper = mountNoteActions({
-        ...props,
-        canDelete: false,
-        canEdit: false,
-        canAwardEmoji: false,
-        canReportAsAbuse: true,
+    describe('when canReportAsAbuse is true', () => {
+      beforeEach(() => {
+        wrapper = mountNoteActions({
+          ...props,
+          canDelete: false,
+          canEdit: false,
+          canAwardEmoji: false,
+          canReportAsAbuse: true,
+        });
       });
 
-      expect(findMoreActionsDropdown().exists()).toBe(true);
-      expect(findCopyLinkButton().exists()).toBe(true);
-      expect(findReportAbuseButton().exists()).toBe(true);
+      it('should render actions dropdown with copy link and report abuse button', () => {
+        expect(findMoreActionsDropdown().exists()).toBe(true);
+        expect(findCopyLinkButton().exists()).toBe(true);
+        expect(findReportAbuseButton().exists()).toBe(true);
 
-      expect(findDeleteButton().exists()).toBe(false);
-      expect(findEditButton().exists()).toBe(false);
-      expect(findFeedbackButton().exists()).toBe(false);
+        expect(findDeleteButton().exists()).toBe(false);
+        expect(findEditButton().exists()).toBe(false);
+        expect(findFeedbackButton().exists()).toBe(false);
+      });
     });
   });
 
@@ -434,12 +491,14 @@ describe('noteActions', () => {
         });
       });
 
-      it('when timeline-event-button emits click-promote-comment-to-event, dispatches action', () => {
-        expect(useNotes().promoteCommentToTimelineEvent).not.toHaveBeenCalled();
+      describe('when timeline-event-button emits click-promote-comment-to-event', () => {
+        it('dispatches action', () => {
+          expect(useNotes().promoteCommentToTimelineEvent).not.toHaveBeenCalled();
 
-        findTimelineButton().vm.$emit('click-promote-comment-to-event');
+          findTimelineButton().vm.$emit('click-promote-comment-to-event');
 
-        expect(useNotes().promoteCommentToTimelineEvent).toHaveBeenCalledTimes(1);
+          expect(useNotes().promoteCommentToTimelineEvent).toHaveBeenCalledTimes(1);
+        });
       });
     });
   });
@@ -455,18 +514,22 @@ describe('noteActions', () => {
       });
     });
 
-    it('renders the feedback button when isAmazonQCodeReview is true', () => {
-      expect(findFeedbackButton().exists()).toBe(true);
-      expect(findFeedbackButton().text()).toBe('Provide feedback on code review');
+    describe('when isAmazonQCodeReview is true', () => {
+      it('renders the feedback button', () => {
+        expect(findFeedbackButton().exists()).toBe(true);
+        expect(findFeedbackButton().text()).toBe('Provide feedback on code review');
+      });
     });
 
-    it('renders the feedback modal when isAmazonQCodeReview is true and feedback not received', () => {
-      // The modal should be rendered when feedbackReceived is false
-      expect(wrapper.vm.feedbackReceived).toBe(false);
+    describe('when isAmazonQCodeReview is true and feedback not received', () => {
+      it('renders the feedback modal', () => {
+        // The modal should be rendered when feedbackReceived is false
+        expect(wrapper.vm.feedbackReceived).toBe(false);
 
-      // Check that the modal component is conditionally rendered
-      const feedbackModal = wrapper.findComponent({ ref: 'feedbackModal' });
-      expect(feedbackModal.exists()).toBe(true);
+        // Check that the modal component is conditionally rendered
+        const feedbackModal = wrapper.findComponent({ ref: 'feedbackModal' });
+        expect(feedbackModal.exists()).toBe(true);
+      });
     });
 
     it('hides the feedback modal after feedback is submitted', async () => {
@@ -502,27 +565,34 @@ describe('noteActions', () => {
       expect(findFeedbackButton().exists()).toBe(false);
     });
 
-    it('tracks feedback with correct parameters when submitted', () => {
-      const trackSpy = jest.spyOn(wrapper.vm, 'track').mockImplementation(() => {});
-      const feedbackData = {
-        feedbackOptions: ['helpful'],
-        extendedFeedback: 'Great review!',
-      };
+    describe('when submitted', () => {
+      let trackSpy;
+      let feedbackData;
 
-      wrapper.vm.trackFeedback(feedbackData);
-
-      expect(trackSpy).toHaveBeenCalledWith('amazon_q_code_review_feedback', {
-        action: 'amazon_q',
-        label: 'code_review_feedback',
-        property: feedbackData.feedbackOptions,
-        extra: {
-          extendedFeedback: feedbackData.extendedFeedback,
-          note_id: wrapper.vm.noteId,
-        },
+      beforeEach(() => {
+        trackSpy = jest.spyOn(wrapper.vm, 'track').mockImplementation(() => {});
+        feedbackData = {
+          feedbackOptions: ['helpful'],
+          extendedFeedback: 'Great review!',
+        };
       });
 
-      // Verify that feedbackReceived is set to true after tracking
-      expect(wrapper.vm.feedbackReceived).toBe(true);
+      it('tracks feedback with correct parameters', () => {
+        wrapper.vm.trackFeedback(feedbackData);
+
+        expect(trackSpy).toHaveBeenCalledWith('amazon_q_code_review_feedback', {
+          action: 'amazon_q',
+          label: 'code_review_feedback',
+          property: feedbackData.feedbackOptions,
+          extra: {
+            extendedFeedback: feedbackData.extendedFeedback,
+            note_id: wrapper.vm.noteId,
+          },
+        });
+
+        // Verify that feedbackReceived is set to true after tracking
+        expect(wrapper.vm.feedbackReceived).toBe(true);
+      });
     });
   });
 
@@ -537,8 +607,10 @@ describe('noteActions', () => {
       });
     });
 
-    it('does not render the feedback button when isAmazonQCodeReview is false', () => {
-      expect(findFeedbackButton().exists()).toBe(false);
+    describe('when isAmazonQCodeReview is false', () => {
+      it('does not render the feedback button', () => {
+        expect(findFeedbackButton().exists()).toBe(false);
+      });
     });
 
     it('still renders other action buttons correctly', () => {
@@ -591,6 +663,20 @@ describe('noteActions', () => {
         expect(ariaLabel).toContain('Test comment with HTML');
       });
 
+      it('should only use the first line of the note', async () => {
+        wrapper = mountNoteActions({
+          ...props,
+          notePreview: '<p dir="auto">First line</p>\n<p dir="auto">Second paragraph</p>',
+          canEdit: true,
+        });
+
+        await nextTick();
+
+        expect(findEditButton().attributes('aria-label')).toBe(
+          `Edit comment, @${props.author.username}: 'First line'`,
+        );
+      });
+
       it('should truncate long note preview to 7 words', async () => {
         wrapper = mountNoteActions({
           ...props,
@@ -607,6 +693,24 @@ describe('noteActions', () => {
         // Should not contain words after the 7th word
         expect(ariaLabel).not.toContain('that');
         expect(ariaLabel).not.toContain('should');
+      });
+
+      describe('when note preview is short and has repeated whitespace', () => {
+        beforeEach(async () => {
+          wrapper = mountNoteActions({
+            ...props,
+            notePreview: '<p>Done.  Thanks</p>',
+            canEdit: true,
+          });
+
+          await nextTick();
+        });
+
+        it('should not add an ellipsis', () => {
+          expect(findEditButton().attributes('aria-label')).toBe(
+            `Edit comment, @${props.author.username}: 'Done.  Thanks'`,
+          );
+        });
       });
     });
 
@@ -632,7 +736,7 @@ describe('noteActions', () => {
 
       const mountWithEmojiPicker = (propsData) => {
         return shallowMount(noteActions, {
-          pinia,
+          global: { plugins: [pinia] },
           propsData,
           stubs: {
             EmojiPicker,
@@ -671,21 +775,25 @@ describe('noteActions', () => {
         expect(ariaLabel).toContain('This is a test comment');
       });
 
-      it('passes toggle-aria-label without preview when notePreview is empty', () => {
-        wrapper = mountWithEmojiPicker({
-          ...props,
-          notePreview: '',
-          canAwardEmoji: true,
-          canReportAsAbuse: true,
+      describe('when notePreview is empty', () => {
+        beforeEach(() => {
+          wrapper = mountWithEmojiPicker({
+            ...props,
+            notePreview: '',
+            canAwardEmoji: true,
+            canReportAsAbuse: true,
+          });
         });
 
-        expect(findEmojiPicker().props('toggleAriaLabel')).toBe(
-          `Add reaction to @${props.author.username}`,
-        );
+        it('passes toggle-aria-label without preview', () => {
+          expect(findEmojiPicker().props('toggleAriaLabel')).toBe(
+            `Add reaction to @${props.author.username}`,
+          );
 
-        expect(findMoreActionsDropdown().props('toggleAriaLabel')).toBe(
-          `More actions for @${props.author.username}`,
-        );
+          expect(findMoreActionsDropdown().props('toggleAriaLabel')).toBe(
+            `More actions for @${props.author.username}`,
+          );
+        });
       });
     });
   });
@@ -722,10 +830,13 @@ describe('noteActions', () => {
         expect(findAbuseCategorySelector().exists()).toBe(false);
       });
 
-      it('opens the drawer when report abuse button is clicked', async () => {
-        await findReportAbuseButton().vm.$emit('action');
+      describe('when report abuse button is clicked', () => {
+        it('opens the drawer', async () => {
+          await findReportAbuseButton().vm.$emit('action');
 
-        expect(findAbuseCategorySelector().props('showDrawer')).toEqual(true);
+          expect(findAbuseCategorySelector().props('showDrawer')).toEqual(true);
+          expect(findAbuseCategorySelector().props('reportedUserId')).toBe(props.authorId);
+        });
       });
 
       it('closes the drawer', async () => {
@@ -735,6 +846,398 @@ describe('noteActions', () => {
         await nextTick();
 
         expect(findAbuseCategorySelector().exists()).toEqual(false);
+      });
+    });
+
+    describe('when a posting user is given', () => {
+      beforeEach(() => {
+        useNotes().setUserData(userDataMock);
+        wrapper = mountNoteActions({ ...props, canReportAsAbuse: true, reportedUserId: 99 });
+      });
+
+      it('reports the posting user', async () => {
+        await findReportAbuseButton().vm.$emit('action');
+
+        expect(findAbuseCategorySelector().props('reportedUserId')).toBe(99);
+      });
+    });
+  });
+
+  describe('Duo Code Review level badge', () => {
+    const findLevelBadge = () => wrapper.findComponent({ name: 'DuoCodeReviewLevelBadge' });
+
+    it('does not render without a review level', () => {
+      wrapper = mountNoteActions(props);
+
+      expect(findLevelBadge().exists()).toBe(false);
+    });
+
+    it('renders the review level', () => {
+      wrapper = mountNoteActions({ ...props, duoCodeReviewLevel: 'standard' });
+
+      expect(findLevelBadge().props('level')).toBe('standard');
+    });
+  });
+
+  describe('view session button', () => {
+    const findViewSessionButton = () => wrapper.findComponent({ name: 'ViewSessionButton' });
+
+    describe('when the note has no linked session', () => {
+      beforeEach(() => {
+        wrapper = mountNoteActions(props);
+      });
+
+      it('does not render the view session button', () => {
+        expect(findViewSessionButton().exists()).toBe(false);
+      });
+    });
+
+    describe('when the note has a linked session', () => {
+      beforeEach(() => {
+        wrapper = mountNoteActions({ ...props, duoSessionId: 42 });
+      });
+
+      it('renders the view session button', () => {
+        expect(findViewSessionButton().exists()).toBe(true);
+      });
+
+      it('passes the session id to the view session button', () => {
+        expect(findViewSessionButton().props('sessionId')).toBe(42);
+      });
+    });
+  });
+
+  describe('narrow-width actions', () => {
+    beforeEach(() => {
+      useNotes().setUserData(userDataMock);
+    });
+
+    it('hides the inline view session and edit buttons below the panel sm breakpoint', () => {
+      wrapper = mountNoteActions({ ...props, canEdit: true, duoSessionId: 42 });
+
+      const inlineViewSessionButton = wrapper
+        .findAllComponents({ name: 'ViewSessionButton' })
+        .filter((button) => !button.props('asDropdownItem'))
+        .at(0);
+
+      expect(inlineViewSessionButton.classes()).toEqual(
+        expect.arrayContaining(['gl-hidden', '@sm/panel:gl-inline-flex']),
+      );
+      expect(findEditButton().classes()).toEqual(
+        expect.arrayContaining(['js-note-edit', 'gl-hidden', '@sm/panel:gl-inline-flex']),
+      );
+    });
+
+    it('renders the actions group first in the overflow menu, hidden at the panel sm breakpoint', () => {
+      wrapper = mountNoteActions({ ...props, canEdit: true, duoSessionId: 42 });
+
+      expect(findCompactActionsGroup().classes()).toContain('@sm/panel:gl-hidden');
+      expect(wrapper.findAllComponents(GlDisclosureDropdownGroup).at(0).element).toBe(
+        findCompactActionsGroup().element,
+      );
+    });
+
+    describe('when the note has a linked session', () => {
+      beforeEach(() => {
+        wrapper = mountNoteActions({ ...props, canEdit: false, duoSessionId: 42 });
+      });
+
+      it('renders the view session menu item', () => {
+        expect(findViewSessionMenuItem().props()).toMatchObject({
+          sessionId: 42,
+          asDropdownItem: true,
+        });
+        expect(findEditMenuItem().exists()).toBe(false);
+      });
+    });
+
+    describe('when there is no linked session', () => {
+      beforeEach(() => {
+        wrapper = mountNoteActions({ ...props, canEdit: true });
+      });
+
+      it('renders only the edit menu item', () => {
+        expect(findCompactActionsGroup().exists()).toBe(true);
+        expect(findViewSessionMenuItem().exists()).toBe(false);
+        expect(findEditMenuItem().text()).toBe('Edit comment');
+      });
+    });
+
+    it('does not render the actions group without a linked session or edit permission', () => {
+      wrapper = mountNoteActions({ ...props, canEdit: false });
+
+      expect(findCompactActionsGroup().exists()).toBe(false);
+    });
+
+    it('emits `handle-edit` from the edit menu item, like the inline button', () => {
+      wrapper = mountNoteActions({ ...props, canEdit: true });
+
+      findEditMenuItem().vm.$emit('action');
+      wrapper.findComponent('.js-note-edit').vm.$emit('click');
+
+      expect(wrapper.emitted('handle-edit')).toEqual([[], []]);
+    });
+  });
+
+  describe('comment todo', () => {
+    const findAddCommentTodoItem = () => wrapper.findComponentByTestId('comment-todo-action');
+    const findMarkCommentTodoDoneItem = () =>
+      wrapper.findComponentByTestId('comment-todo-done-action');
+
+    const openMoreActions = () => {
+      findMoreActionsDropdown().vm.$emit('shown');
+      return nextTick();
+    };
+
+    const mountWithTodo = ({ todoForComment = true, ...todoProps } = {}) => {
+      wrapper = extendedWrapper(
+        shallowMount(noteActions, {
+          global: { plugins: [pinia] },
+          propsData: { ...props, ...todoProps },
+          provide: { glFeatures: { todoForComment } },
+          stubs: {
+            GlDisclosureDropdown: stubComponent(GlDisclosureDropdown, {
+              methods: { close: mockCloseDropdown },
+            }),
+            GlDisclosureDropdownGroup,
+            GlDisclosureDropdownItem,
+          },
+        }),
+      );
+    };
+
+    beforeEach(() => {
+      isLoggedIn.mockReturnValue(true);
+      useNotes().setUserData(userDataMock);
+      useNotes().noteableData = { ...noteableDataMock, noteableType: 'MergeRequest' };
+    });
+
+    it('does not render the to-do items until the menu opens', () => {
+      mountWithTodo();
+
+      expect(findAddCommentTodoItem().exists()).toBe(false);
+      expect(wrapper.emitted('more-actions-shown')).toBeUndefined();
+    });
+
+    describe('when the menu opens', () => {
+      beforeEach(() => {
+        mountWithTodo();
+      });
+
+      it('emits more-actions-shown', async () => {
+        await openMoreActions();
+
+        expect(wrapper.emitted('more-actions-shown')).toHaveLength(1);
+      });
+    });
+
+    it.each(['mouseover', 'focusin'])(
+      'emits more-actions-shown once on %s, before the menu opens',
+      async (eventName) => {
+        mountWithTodo();
+        await findMoreActionsDropdown().trigger(eventName);
+
+        expect(wrapper.emitted('more-actions-shown')).toHaveLength(1);
+        expect(findAddCommentTodoItem().exists()).toBe(false);
+
+        await openMoreActions();
+
+        expect(wrapper.emitted('more-actions-shown')).toHaveLength(1);
+        expect(findAddCommentTodoItem().exists()).toBe(true);
+      },
+    );
+
+    describe('when todoForComment is disabled', () => {
+      beforeEach(() => {
+        mountWithTodo({ todoForComment: false });
+      });
+
+      it('does not emit more-actions-shown on mouseover', async () => {
+        await findMoreActionsDropdown().trigger('mouseover');
+
+        expect(wrapper.emitted('more-actions-shown')).toBeUndefined();
+      });
+
+      it('hides both to-do items', async () => {
+        await openMoreActions();
+
+        expect(findAddCommentTodoItem().exists()).toBe(false);
+        expect(findMarkCommentTodoDoneItem().exists()).toBe(false);
+      });
+    });
+
+    describe('when the comment has no to-do', () => {
+      beforeEach(() => {
+        mountWithTodo();
+      });
+
+      it('renders the add to-do item', async () => {
+        await openMoreActions();
+
+        expect(findAddCommentTodoItem().text()).toContain('Add a to-do');
+        expect(findMarkCommentTodoDoneItem().exists()).toBe(false);
+      });
+    });
+
+    describe('when the comment has a to-do', () => {
+      beforeEach(() => {
+        mountWithTodo({ hasCommentTodo: true });
+      });
+
+      it('renders the mark done item', async () => {
+        await openMoreActions();
+
+        expect(findMarkCommentTodoDoneItem().text()).toBe('Mark as done');
+        expect(findAddCommentTodoItem().exists()).toBe(false);
+      });
+    });
+
+    it('shows a New badge on the add to-do item', async () => {
+      mountWithTodo();
+      await openMoreActions();
+
+      expect(wrapper.findByTestId('comment-todo-new-badge').text()).toBe('New');
+    });
+
+    it('renders the add to-do item after the common actions and outside the bordered group', async () => {
+      mountWithTodo({ canReportAsAbuse: true, canEdit: true, canAwardEmoji: true });
+      await openMoreActions();
+
+      const itemName = (item) => {
+        if (item.classes('js-note-delete')) return 'delete';
+        if (item.classes('js-btn-copy-note-link')) return 'copy-link';
+        return item.attributes('data-testid');
+      };
+      const allItems = wrapper
+        .findAllComponents(GlDisclosureDropdownItem)
+        .wrappers.map((item) => itemName(item));
+      const borderedGroups = findBorderedDropdownGroups();
+      const groupItems = borderedGroups
+        .at(borderedGroups.length - 1)
+        .findAllComponents(GlDisclosureDropdownItem)
+        .wrappers.map((item) => itemName(item));
+
+      expect(groupItems).toEqual(['report-abuse-button', 'delete']);
+      expect(allItems.indexOf('comment-todo-action')).toBe(
+        allItems.indexOf('report-abuse-button') - 1,
+      );
+      expect(allItems.indexOf('comment-todo-action')).toBeGreaterThan(
+        allItems.indexOf('copy-link'),
+      );
+    });
+
+    describe('when the user cannot edit or report abuse', () => {
+      beforeEach(() => {
+        mountWithTodo({ canReportAsAbuse: false, canEdit: false });
+      });
+
+      it('renders the to-do item', async () => {
+        await openMoreActions();
+
+        expect(findAddCommentTodoItem().exists()).toBe(true);
+      });
+    });
+
+    describe.each`
+      hasCommentTodo | findItem                               | testId                                | item
+      ${false}       | ${() => findAddCommentTodoItem()}      | ${'comment-todo-action-loading'}      | ${'add'}
+      ${true}        | ${() => findMarkCommentTodoDoneItem()} | ${'comment-todo-done-action-loading'} | ${'mark done'}
+    `(
+      'when the to-do state is loaded for the $item item',
+      ({ hasCommentTodo, findItem, testId }) => {
+        beforeEach(async () => {
+          mountWithTodo({ hasCommentTodo });
+          await openMoreActions();
+        });
+
+        it('enables the item with no spinner', () => {
+          expect(findItem().props('disabled')).toBe(false);
+          expect(wrapper.findByTestId(testId).exists()).toBe(false);
+        });
+      },
+    );
+
+    it.each`
+      hasCommentTodo | findItem                               | testId                                | item
+      ${false}       | ${() => findAddCommentTodoItem()}      | ${'comment-todo-action-loading'}      | ${'add'}
+      ${true}        | ${() => findMarkCommentTodoDoneItem()} | ${'comment-todo-done-action-loading'} | ${'mark done'}
+    `(
+      'keeps the $item item visible and disabled with a spinner while the to-do state loads or changes',
+      async ({ hasCommentTodo, findItem, testId }) => {
+        mountWithTodo({ hasCommentTodo, isCommentTodoLoading: true });
+        await openMoreActions();
+
+        expect(findItem().exists()).toBe(true);
+        expect(findItem().props('disabled')).toBe(true);
+        expect(wrapper.findByTestId(testId).exists()).toBe(true);
+      },
+    );
+
+    describe('when the user is signed out', () => {
+      beforeEach(() => {
+        isLoggedIn.mockReturnValue(false);
+      });
+
+      it('hides both to-do items', async () => {
+        mountWithTodo({ hasCommentTodo: true });
+        await openMoreActions();
+
+        expect(findAddCommentTodoItem().exists()).toBe(false);
+        expect(findMarkCommentTodoDoneItem().exists()).toBe(false);
+      });
+
+      it('does not emit more-actions-shown on mouseover', async () => {
+        mountWithTodo();
+        await findMoreActionsDropdown().trigger('mouseover');
+
+        expect(wrapper.emitted('more-actions-shown')).toBeUndefined();
+      });
+    });
+
+    it.each`
+      noteableType      | exists   | description
+      ${'MergeRequest'} | ${true}  | ${'renders the add to-do item for a note on the merge request'}
+      ${'Commit'}       | ${false} | ${'hides the add to-do item for a commit note on a merge request page'}
+    `('$description', async ({ noteableType, exists }) => {
+      mountWithTodo({ noteableType });
+      await openMoreActions();
+
+      expect(findAddCommentTodoItem().exists()).toBe(exists);
+    });
+
+    it('does not emit more-actions-shown for a commit note on a merge request page', async () => {
+      mountWithTodo({ noteableType: 'Commit' });
+      await findMoreActionsDropdown().trigger('mouseover');
+      await openMoreActions();
+
+      expect(wrapper.emitted('more-actions-shown')).toBeUndefined();
+    });
+
+    describe('when the add to-do item is actioned', () => {
+      beforeEach(() => {
+        mountWithTodo();
+      });
+
+      it('emits create-comment-todo', async () => {
+        await openMoreActions();
+
+        findAddCommentTodoItem().vm.$emit('action');
+
+        expect(wrapper.emitted('create-comment-todo')).toHaveLength(1);
+      });
+    });
+
+    describe('when the mark done item is actioned', () => {
+      beforeEach(() => {
+        mountWithTodo({ hasCommentTodo: true });
+      });
+
+      it('emits mark-comment-todo-done', async () => {
+        await openMoreActions();
+
+        findMarkCommentTodoDoneItem().vm.$emit('action');
+
+        expect(wrapper.emitted('mark-comment-todo-done')).toHaveLength(1);
       });
     });
   });

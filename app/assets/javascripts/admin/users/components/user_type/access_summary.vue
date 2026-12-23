@@ -16,30 +16,30 @@ export default {
     <section>
       <gl-icon name="admin" /> <span>{{ __('Admin area') }}</span>
       <div v-if="glSlots()['admin-content']" :class="$options.contentClass">
-        <slot name="admin-content"></slot>
+        <slot name="admin-content" />
       </div>
       <ul v-if="glSlots()['admin-list']" :class="$options.listClass">
-        <slot name="admin-list"></slot>
+        <slot name="admin-list" />
       </ul>
     </section>
 
     <section>
       <gl-icon name="group" /> <span>{{ __('Groups and projects') }}</span>
       <div v-if="glSlots()['group-content']" :class="$options.contentClass">
-        <slot name="group-content"></slot>
+        <slot name="group-content" />
       </div>
       <ul v-if="glSlots()['group-list']" :class="$options.listClass">
-        <slot name="group-list"></slot>
+        <slot name="group-list" />
       </ul>
     </section>
 
     <section>
       <gl-icon name="settings" /> <span>{{ s__('AdminUsers|Groups and project settings') }}</span>
       <div v-if="glSlots()['settings-content']" :class="$options.contentClass">
-        <slot name="settings-content"></slot>
+        <slot name="settings-content" />
       </div>
       <ul v-if="glSlots()['settings-list']" :class="$options.listClass">
-        <slot name="settings-list"></slot>
+        <slot name="settings-list" />
       </ul>
     </section>
   </div>

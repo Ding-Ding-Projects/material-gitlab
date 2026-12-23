@@ -1,8 +1,8 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import FilteredSearchDropdownManager from '~/filtered_search/filtered_search_dropdown_manager';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 
 describe('Filtered Search Dropdown Manager', () => {
   let mock;

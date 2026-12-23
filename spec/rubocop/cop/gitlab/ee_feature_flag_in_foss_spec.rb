@@ -96,22 +96,6 @@ RSpec.describe RuboCop::Cop::Gitlab::EeFeatureFlagInFoss, feature_category: :sca
       'ROUTING_FEATURE_FLAG = :foss_flag'
   end
 
-  describe 'limit_feature_flag=' do
-    include_examples 'offense for EE-only flag in FOSS',
-      'self.limit_feature_flag = :ee_only_flag', 'ee_only_flag'
-
-    include_examples 'no offense for FOSS flag',
-      'self.limit_feature_flag = :foss_flag'
-  end
-
-  describe 'limit_feature_flag_for_override=' do
-    include_examples 'offense for EE-only flag in FOSS',
-      'self.limit_feature_flag_for_override = :ee_only_flag', 'ee_only_flag'
-
-    include_examples 'no offense for FOSS flag',
-      'self.limit_feature_flag_for_override = :foss_flag'
-  end
-
   describe 'string feature flags' do
     include_examples 'offense for EE-only flag in FOSS',
       'Feature.enabled?("ee_only_flag")', 'ee_only_flag'
@@ -152,9 +136,7 @@ RSpec.describe RuboCop::Cop::Gitlab::EeFeatureFlagInFoss, feature_category: :sca
     end
   end
 
-  describe '#external_dependency_checksum' do
-    it 'returns a SHA256 digest used by RuboCop to invalidate cache' do
-      expect(cop.external_dependency_checksum).to match(/^\h{64}$/)
-    end
+  it 'has no external_dependency_checksum, so EE flag changes do not reset the RuboCop cache' do
+    expect(cop.external_dependency_checksum).to be_nil
   end
 end

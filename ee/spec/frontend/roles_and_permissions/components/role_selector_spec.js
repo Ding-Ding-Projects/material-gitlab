@@ -98,14 +98,16 @@ describe('RoleSelector', () => {
         createComponent();
       });
 
-      it('emits an event with the correct values when selecting a dropdown item', async () => {
-        for await (const [index, { accessLevel, memberRoleId, value }] of flatten.entries()) {
-          await selectListboxItem(value);
+      describe('when selecting a dropdown item', () => {
+        it('emits an event with the correct values', async () => {
+          for await (const [index, { accessLevel, memberRoleId, value }] of flatten.entries()) {
+            await selectListboxItem(value);
 
-          expect(wrapper.emitted('on-select')[index]).toEqual([
-            { selectedStandardRoleValue: accessLevel, selectedCustomRoleValue: memberRoleId },
-          ]);
-        }
+            expect(wrapper.emitted('on-select')[index]).toEqual([
+              { selectedStandardRoleValue: accessLevel, selectedCustomRoleValue: memberRoleId },
+            ]);
+          }
+        });
       });
     });
   });

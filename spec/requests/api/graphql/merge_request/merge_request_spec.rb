@@ -28,6 +28,53 @@ RSpec.describe 'Query.merge_request(id)', feature_category: :code_review_workflo
     end
   end
 
+  context 'when the merge request comes from a private fork' do
+    include ProjectForksHelper
+
+    let_it_be(:target_project) { create(:project, :repository, :public) }
+    let_it_be(:fork_owner) { create(:user) }
+    let_it_be(:forked_project) do
+      fork_project(target_project, fork_owner, repository: true).tap do |fork|
+        fork.update!(visibility_level: Gitlab::VisibilityLevel::PRIVATE)
+      end
+    end
+
+    let_it_be(:fork_merge_request, freeze: false) do
+      create(:merge_request, :skip_diff_creation, source_project: forked_project, target_project: target_project,
+        source_branch: 'feature', target_branch: 'master')
+    end
+
+    let(:merge_request_params) { { 'id' => global_id_of(fork_merge_request) } }
+
+    before do
+      sha = fork_merge_request.commit_shas.first
+
+      create(:note_on_commit, project: target_project, commit_id: sha, note: 'target commit comment',
+        created_at: 2.minutes.ago)
+      create(:note_on_commit, project: forked_project, commit_id: sha, note: 'private fork commit comment',
+        created_at: 1.minute.ago)
+
+      # Building discussions loads commit notes' commits from Gitaly, which this field doesn't declare.
+      allow(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception).and_call_original
+      allow(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
+        .with(having_attributes(message: a_string_including('discussions unexpectedly calls Gitaly')))
+    end
+
+    it 'does not return the fork commit notes to users who cannot read the fork', :aggregate_failures do
+      field_selection = 'discussions { nodes { notes { nodes { body } } } }'
+
+      post_graphql(graphql_query_for('mergeRequest', merge_request_params, field_selection),
+        current_user: create(:user))
+
+      bodies = graphql_dig_at(merge_request_data, :discussions, :nodes)
+        .flat_map { |discussion| discussion['notes']['nodes'] }
+        .pluck('body')
+
+      expect(bodies).to include('target commit comment')
+      expect(bodies).not_to include('private fork commit comment')
+    end
+  end
+
   context 'when the user does have access' do
     before do
       project.add_reporter(current_user)
@@ -87,6 +134,168 @@ RSpec.describe 'Query.merge_request(id)', feature_category: :code_review_workflo
       end
     end
 
+    describe 'reviewDiscussions' do
+      let_it_be(:reviewer) { create(:user) }
+      let_it_be(:review) { create(:review, author: reviewer, merge_request: merge_request, project: project) }
+
+      let_it_be(:existing_thread_note) do
+        create(:discussion_note_on_merge_request, noteable: merge_request, project: project, note: 'earlier comment')
+      end
+
+      let_it_be(:review_reply) do
+        create(:discussion_note_on_merge_request, noteable: merge_request, project: project, author: reviewer,
+          review: review, in_reply_to: existing_thread_note, note: 'review reply')
+      end
+
+      let_it_be(:review_thread_note) do
+        create(:discussion_note_on_merge_request, noteable: merge_request, project: project, author: reviewer,
+          review: review, note: 'review thread')
+      end
+
+      let_it_be(:unrelated_note) do
+        create(:note, noteable: merge_request, project: project, note: 'outside the review')
+      end
+
+      let_it_be(:other_review) { create(:review, author: reviewer, merge_request: merge_request, project: project) }
+      let_it_be(:other_review_note) do
+        create(:discussion_note_on_merge_request, noteable: merge_request, project: project, author: reviewer,
+          review: other_review, note: 'another review')
+      end
+
+      def review_discussion_bodies(review_gid)
+        post_graphql(
+          graphql_query_for('mergeRequest', merge_request_params, <<~GRAPHQL),
+            reviewDiscussions(reviewId: "#{review_gid}") {
+              nodes { notes { nodes { body reviewId } } }
+            }
+          GRAPHQL
+          current_user: current_user
+        )
+
+        graphql_dig_at(merge_request_data, :review_discussions, :nodes)
+          .map { |discussion| discussion['notes']['nodes'].pluck('body') }
+      end
+
+      it 'returns the discussions the review touched, each with all of its notes' do
+        expect(review_discussion_bodies(review.to_global_id)).to eq([
+          ['earlier comment', 'review reply'],
+          ['review thread']
+        ])
+      end
+
+      it 'returns nothing for a review without notes' do
+        empty_review = create(:review, author: reviewer, merge_request: merge_request, project: project)
+
+        expect(review_discussion_bodies(empty_review.to_global_id)).to be_empty
+      end
+
+      it 'returns nothing for a review of another merge request' do
+        foreign_review = create(:review)
+        create(:discussion_note_on_merge_request, noteable: foreign_review.merge_request,
+          project: foreign_review.project, review: foreign_review)
+
+        expect(review_discussion_bodies(foreign_review.to_global_id)).to be_empty
+      end
+
+      it 'does not run more queries for more discussions, replies, and authors', :aggregate_failures do
+        measured_review = create(:review, author: reviewer, merge_request: merge_request, project: project)
+        first_note = create(:discussion_note_on_merge_request, noteable: merge_request, project: project,
+          author: reviewer, review: measured_review)
+        create(:award_emoji, awardable: first_note, user: create(:user))
+
+        review_query = graphql_query_for('mergeRequest', merge_request_params, <<~GRAPHQL)
+          reviewDiscussions(reviewId: "#{measured_review.to_global_id}") {
+            nodes {
+              id
+              resolved
+              notes {
+                nodes {
+                  id body reviewId system
+                  author { username }
+                  awardEmoji { nodes { name user { username } } }
+                }
+              }
+            }
+          }
+        GRAPHQL
+
+        # Warm up, so one-off lookups do not count against the control.
+        post_graphql(review_query, current_user: current_user)
+
+        control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+          post_graphql(review_query, current_user: current_user)
+        end
+
+        thread_start = create(:discussion_note_on_merge_request, noteable: merge_request, project: project,
+          author: create(:user))
+        reply = create(:discussion_note_on_merge_request, noteable: merge_request, project: project,
+          author: reviewer, review: measured_review, in_reply_to: thread_start)
+        create(:discussion_note_on_merge_request, noteable: merge_request, project: project,
+          author: create(:user), in_reply_to: thread_start)
+        create(:discussion_note_on_merge_request, noteable: merge_request, project: project, author: reviewer,
+          review: measured_review)
+        create(:award_emoji, awardable: thread_start, user: create(:user))
+        create(:award_emoji, awardable: reply, user: create(:user))
+
+        expect { post_graphql(review_query, current_user: current_user) }
+          .not_to exceed_all_query_limit(control)
+
+        expect(graphql_dig_at(merge_request_data, :review_discussions, :nodes).size).to eq(3)
+      end
+
+      context 'when the review holds diff notes' do
+        let_it_be(:diff_merge_request) { create(:merge_request) }
+        let_it_be(:diff_project) { diff_merge_request.project }
+        let_it_be(:diff_review) do
+          create(:review, author: reviewer, merge_request: diff_merge_request, project: diff_project)
+        end
+
+        let(:merge_request_params) { { 'id' => global_id_of(diff_merge_request) } }
+
+        before_all do
+          diff_project.add_developer(current_user)
+        end
+
+        it 'does not run more queries for more diff discussions', :aggregate_failures do
+          create(:diff_note_on_merge_request, noteable: diff_merge_request, project: diff_project,
+            author: reviewer, review: diff_review)
+
+          review_query = graphql_query_for('mergeRequest', merge_request_params, <<~GRAPHQL)
+            reviewDiscussions(reviewId: "#{diff_review.to_global_id}") {
+              nodes {
+                id
+                truncatedDiffLines { type oldLine newLine text }
+                notes { nodes { id body reviewId author { username } } }
+              }
+            }
+          GRAPHQL
+
+          # Warm up, so one-off lookups do not count against the control.
+          post_graphql(review_query, current_user: current_user)
+
+          control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+            post_graphql(review_query, current_user: current_user)
+          end
+
+          other_file_note = create(:diff_note_on_merge_request, noteable: diff_merge_request, project: diff_project,
+            author: reviewer, review: diff_review,
+            position: build(:text_diff_position, :added, file: 'files/ruby/regex.rb', new_line: 22,
+              diff_refs: diff_merge_request.diff_refs))
+          create(:diff_note_on_merge_request, noteable: diff_merge_request, project: diff_project,
+            author: create(:user), in_reply_to: other_file_note)
+
+          expect { post_graphql(review_query, current_user: current_user) }
+            .not_to exceed_all_query_limit(control)
+
+          diff_line_sets = graphql_dig_at(merge_request_data, :review_discussions, :nodes)
+            .pluck('truncatedDiffLines')
+
+          expect(diff_line_sets.size).to eq(2)
+          expect(diff_line_sets).to all(be_present)
+        end
+      end
+    end
+
     describe 'discussionsWithActivity' do
       let_it_be(:label) { create(:label, project: project) }
       let_it_be(:milestone) { create(:milestone, project: project) }
@@ -126,7 +335,7 @@ RSpec.describe 'Query.merge_request(id)', feature_category: :code_review_workflo
 
         expect(notes).to include(a_hash_including('body' => 'a user comment', 'system' => false))
 
-        system_bodies = notes.select { |note| note['system'] }.map { |note| note['body'] }
+        system_bodies = notes.select { |note| note['system'] }.pluck('body')
 
         expect(system_bodies).to include(
           a_string_matching(/added .*label/),
@@ -143,7 +352,7 @@ RSpec.describe 'Query.merge_request(id)', feature_category: :code_review_workflo
         GRAPHQL
 
         expect(notes).to all(include('system' => false))
-        expect(notes.map { |note| note['body'] }).to include('a user comment')
+        expect(notes.pluck('body')).to include('a user comment')
       end
 
       it 'are absent from the standard discussions field', :aggregate_failures do
@@ -153,7 +362,7 @@ RSpec.describe 'Query.merge_request(id)', feature_category: :code_review_workflo
           }
         GRAPHQL
 
-        bodies = notes.map { |note| note['body'] }
+        bodies = notes.pluck('body')
 
         expect(bodies).to include('a user comment')
         expect(bodies).not_to include(a_string_matching(/added .*label/))

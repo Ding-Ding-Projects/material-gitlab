@@ -1,5 +1,6 @@
 #import "./jira_import.fragment.graphql"
 
+# @feature_category: importers
 query getJiraImportDetails($fullPath: ID!) {
   project(fullPath: $fullPath) {
     id

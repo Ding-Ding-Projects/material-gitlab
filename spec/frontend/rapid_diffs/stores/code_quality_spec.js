@@ -1,15 +1,16 @@
 import { setActivePinia } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
 import MockAdapter from 'axios-mock-adapter';
+import {
+  HTTP_STATUS_BAD_REQUEST,
+  HTTP_STATUS_OK,
+  HTTP_STATUS_NO_CONTENT,
+  HTTP_STATUS_INTERNAL_SERVER_ERROR,
+} from '@gitlab/frontend-utils';
 import waitForPromises from 'helpers/wait_for_promises';
 import { createAlert } from '~/alert';
 import { useCodeQuality } from '~/rapid_diffs/stores/code_quality';
 import axios from '~/lib/utils/axios_utils';
-import {
-  HTTP_STATUS_OK,
-  HTTP_STATUS_NO_CONTENT,
-  HTTP_STATUS_INTERNAL_SERVER_ERROR,
-} from '~/lib/utils/http_status';
 
 jest.mock('~/alert');
 
@@ -51,53 +52,97 @@ describe('Code quality store', () => {
       expect(store.loaded).toBe(true);
     });
 
-    it('stores null when there are no new errors', async () => {
-      mockAxios.onGet(endpoint).reply(HTTP_STATUS_OK, { new_errors: [] }, {});
+    describe('when there are no new errors', () => {
+      beforeEach(async () => {
+        mockAxios.onGet(endpoint).reply(HTTP_STATUS_OK, { new_errors: [] }, {});
 
-      store.fetchCodeQuality();
-      await waitForPromises();
+        store.fetchCodeQuality();
+        await waitForPromises();
+      });
 
-      expect(store.files).toBeNull();
-      expect(store.loaded).toBe(true);
+      it('stores null', () => {
+        expect(store.files).toBeNull();
+        expect(store.loaded).toBe(true);
+      });
     });
 
-    it('does not mark the store as loaded when the response is not OK', async () => {
-      mockAxios.onGet(endpoint).reply(HTTP_STATUS_NO_CONTENT, undefined, {});
+    describe('when the response is not OK', () => {
+      beforeEach(async () => {
+        mockAxios.onGet(endpoint).reply(HTTP_STATUS_NO_CONTENT, undefined, {});
 
-      store.fetchCodeQuality();
-      await waitForPromises();
+        store.fetchCodeQuality();
+        await waitForPromises();
+      });
 
-      expect(store.loaded).toBe(false);
+      it('does not mark the store as loaded', () => {
+        expect(store.loaded).toBe(false);
+      });
     });
 
-    it('does nothing when there is no endpoint', async () => {
-      store.endpoint = null;
-      store.fetchCodeQuality();
-      await waitForPromises();
-      expect(mockAxios.history.get).toHaveLength(0);
+    describe('when there is no endpoint', () => {
+      beforeEach(async () => {
+        store.endpoint = null;
+        store.fetchCodeQuality();
+        await waitForPromises();
+      });
+
+      it('does nothing', () => {
+        expect(mockAxios.history.get).toHaveLength(0);
+      });
     });
 
-    it('does nothing when already loaded', async () => {
-      store.loaded = true;
-      store.fetchCodeQuality();
-      await waitForPromises();
-      expect(mockAxios.history.get).toHaveLength(0);
+    describe('when already loaded', () => {
+      beforeEach(async () => {
+        store.loaded = true;
+        store.fetchCodeQuality();
+        await waitForPromises();
+      });
+
+      it('does nothing', () => {
+        expect(mockAxios.history.get).toHaveLength(0);
+      });
     });
 
-    it('stops polling and shows an alert when the request fails', async () => {
-      mockAxios.onGet(endpoint).reply(HTTP_STATUS_INTERNAL_SERVER_ERROR, {}, {});
+    describe('when the request fails', () => {
+      beforeEach(async () => {
+        mockAxios.onGet(endpoint).reply(HTTP_STATUS_INTERNAL_SERVER_ERROR, {}, {});
 
-      store.fetchCodeQuality();
-      await waitForPromises();
+        store.fetchCodeQuality();
+        await waitForPromises();
+      });
 
-      expect(createAlert).toHaveBeenCalledTimes(1);
-      expect(createAlert).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: 'Failed to load code quality findings. Try reloading the page.',
-          captureError: true,
-        }),
-      );
-      expect(store.loaded).toBe(false);
+      it('stops polling and shows an alert', () => {
+        expect(createAlert).toHaveBeenCalledTimes(1);
+        expect(createAlert).toHaveBeenCalledWith(
+          expect.objectContaining({
+            message: 'Failed to load code quality findings. Try reloading the page.',
+            captureError: true,
+          }),
+        );
+        expect(store.loaded).toBe(false);
+      });
+    });
+
+    describe('when the head pipeline has no code quality reports', () => {
+      beforeEach(async () => {
+        mockAxios
+          .onGet(endpoint)
+          .reply(
+            HTTP_STATUS_BAD_REQUEST,
+            { status_reason: 'This merge request does not have codequality reports' },
+            {},
+          );
+
+        store.fetchCodeQuality();
+        await waitForPromises();
+      });
+
+      it('shows no alert', () => {
+        expect(createAlert).not.toHaveBeenCalled();
+        expect(store.files).toBeNull();
+        expect(store.loaded).toBe(false);
+        expect(mockAxios.history.get).toHaveLength(1);
+      });
     });
   });
 

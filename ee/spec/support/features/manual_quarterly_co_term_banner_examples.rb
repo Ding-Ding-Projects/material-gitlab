@@ -3,13 +3,13 @@
 RSpec.shared_examples 'manual quarterly co-term banner' do |path_to_visit:|
   shared_examples 'a visible manual quarterly co-term banner' do
     it 'displays a banner' do
-      expect(page).to have_selector('[data-testid="manual-quarterly-co-term-banner"]')
+      expect(page).to have_testid('manual-quarterly-co-term-banner')
     end
   end
 
   shared_examples 'a hidden manual quarterly co-term banner' do
     it 'does not display a banner' do
-      expect(page).not_to have_selector('[data-testid="manual-quarterly-co-term-banner"]')
+      expect(page).to have_no_testid('manual-quarterly-co-term-banner')
     end
   end
 

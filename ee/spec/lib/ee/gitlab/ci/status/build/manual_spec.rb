@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Status::Build::Manual do
+RSpec.describe Gitlab::Ci::Status::Build::Manual, feature_category: :deployment_management do
   let_it_be(:user) { create(:user) }
   let_it_be_with_refind(:job) { create(:ci_build, :manual, :deploy_to_production, :with_deployment) }
 
@@ -55,7 +55,7 @@ RSpec.describe Gitlab::Ci::Status::Build::Manual do
         allow(job).to receive(:has_outdated_deployment?).and_return(true)
       end
 
-      it { expect(illustration[:content]).to match(/This deployment job does not run automatically and must be started manually, but it's older than the latest deployment, and therefore can't run./) }
+      it { expect(illustration[:content]).to match(/This deployment job must be started manually, but it cannot run because it is older than the latest deployment./) }
     end
   end
 end

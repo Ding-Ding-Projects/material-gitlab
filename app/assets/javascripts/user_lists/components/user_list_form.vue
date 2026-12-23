@@ -1,6 +1,5 @@
 <script>
 import { GlButton, GlFormGroup, GlFormInput, GlLink, GlSprintf } from '@gitlab/ui';
-import { s__ } from '~/locale';
 
 export default {
   name: 'UserListForm',
@@ -42,14 +41,6 @@ export default {
       'gl-bg-subtle',
     ],
   },
-  translations: {
-    formLabel: s__('UserLists|Feature flag user list'),
-    formSubtitle: s__(
-      'UserLists|Lists allow you to define a set of users to be used with feature flags. %{linkStart}Read more about feature flag lists.%{linkEnd}',
-    ),
-    nameLabel: s__('UserLists|Name'),
-    cancelButtonLabel: s__('UserLists|Cancel'),
-  },
   data() {
     return {
       name: this.userList.name,
@@ -67,9 +58,16 @@ export default {
     <div class="gl-mt-7 gl-flex">
       <div class="gl-mr-7 gl-basis-0">
         <h4 class="gl-min-width-fit-content gl-whitespace-nowrap">
-          {{ $options.translations.formLabel }}
+          {{ s__('UserLists|Feature flag user list') }}
         </h4>
-        <gl-sprintf :message="$options.translations.formSubtitle" class="gl-text-subtle">
+        <gl-sprintf
+          :message="
+            s__(
+              'UserLists|Lists allow you to define a set of users to be used with feature flags. %{linkStart}Read more about feature flag lists.%{linkEnd}',
+            )
+          "
+          class="gl-text-subtle"
+        >
           <template #link="{ content }">
             <gl-link :href="userListsDocsPath" data-testid="user-list-docs-link">
               {{ content }}
@@ -78,11 +76,7 @@ export default {
         </gl-sprintf>
       </div>
       <div class="gl-ml-7 gl-grow">
-        <gl-form-group
-          label-for="user-list-name"
-          :label="$options.translations.nameLabel"
-          class="gl-mb-7"
-        >
+        <gl-form-group label-for="user-list-name" :label="s__('UserLists|Name')" class="gl-mb-7">
           <gl-form-input id="user-list-name" v-model="name" data-testid="user-list-name" required />
         </gl-form-group>
         <div :class="$options.classes.actionContainer">
@@ -90,7 +84,7 @@ export default {
             {{ saveButtonLabel }}
           </gl-button>
           <gl-button :href="cancelPath" data-testid="user-list-cancel">
-            {{ $options.translations.cancelButtonLabel }}
+            {{ s__('UserLists|Cancel') }}
           </gl-button>
         </div>
       </div>

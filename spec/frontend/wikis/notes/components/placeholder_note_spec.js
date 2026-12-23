@@ -27,22 +27,27 @@ describe('PlaceholderNote', () => {
       wrapper = createWrapper();
     });
 
-    it('should render user avatar with link to current user path when set', () => {
+    it('should render user avatar with link to current user path', () => {
       const avatarLink = wrapper.findComponent(GlAvatarLink);
       expect(avatarLink.attributes('href')).toBe(currentUserData.path);
     });
 
-    it('user avatar ref should default to web url when current user path is not set', () => {
-      wrapper = createWrapper({
-        provideData: {
-          currentUserData: {
-            ...currentUserData,
-            path: null,
+    describe('when current user path is not set', () => {
+      beforeEach(() => {
+        wrapper = createWrapper({
+          provideData: {
+            currentUserData: {
+              ...currentUserData,
+              path: null,
+            },
           },
-        },
+        });
       });
-      const avatarLink = wrapper.findComponent(GlAvatarLink);
-      expect(avatarLink.attributes('href')).toBe(currentUserData.web_url);
+
+      it('user avatar ref should default to web url', () => {
+        const avatarLink = wrapper.findComponent(GlAvatarLink);
+        expect(avatarLink.attributes('href')).toBe(currentUserData.web_url);
+      });
     });
 
     describe('user avatar', () => {
@@ -70,24 +75,28 @@ describe('PlaceholderNote', () => {
         noteHeader = wrapper.findByTestId('wiki-placeholder-note-header');
       });
 
-      it('should render user link with href to current user path when set', () => {
+      it('should render user link with href to current user path', () => {
         const userLink = noteHeader.find('a');
         expect(userLink.attributes('href')).toBe(currentUserData.path);
       });
 
-      it('user link href should default to web url when current user path is not set', () => {
-        wrapper = createWrapper({
-          provideData: {
-            currentUserData: {
-              ...currentUserData,
-              path: null,
+      describe('when current user path is not set', () => {
+        beforeEach(() => {
+          wrapper = createWrapper({
+            provideData: {
+              currentUserData: {
+                ...currentUserData,
+                path: null,
+              },
             },
-          },
+          });
+          noteHeader = wrapper.findByTestId('wiki-placeholder-note-header');
         });
-        noteHeader = wrapper.findByTestId('wiki-placeholder-note-header');
 
-        const userLink = noteHeader.find('a');
-        expect(userLink.attributes('href')).toBe(`${currentUserData.web_url}`);
+        it('user link href should default to web url', () => {
+          const userLink = noteHeader.find('a');
+          expect(userLink.attributes('href')).toBe(`${currentUserData.web_url}`);
+        });
       });
 
       it('should render note header text correctly', async () => {

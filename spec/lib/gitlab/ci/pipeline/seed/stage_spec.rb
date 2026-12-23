@@ -4,8 +4,8 @@ require 'spec_helper'
 
 RSpec.describe Gitlab::Ci::Pipeline::Seed::Stage, feature_category: :pipeline_composition do
   let(:project) { create(:project, :small_repo) }
-  let(:pipeline) { create(:ci_empty_pipeline, project: project) }
-  let(:previous_stages) { [] }
+  let(:pipeline) { create(:ci_pipeline, project: project) }
+  let(:job_lookup) { Gitlab::Ci::Pipeline::Seed::JobLookup.new }
   let(:seed_context) { Gitlab::Ci::Pipeline::Seed::Context.new(pipeline, root_variables: []) }
 
   let(:attributes) do
@@ -17,21 +17,29 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Stage, feature_category: :pipeline_co
       scheduling_type: :stage }
   end
 
-  subject do
-    described_class.new(seed_context, attributes, previous_stages)
+  subject(:stage) do
+    described_class.new(seed_context, attributes, job_lookup)
   end
 
   describe '#size' do
     it 'returns a number of jobs in the stage' do
-      expect(subject.size).to eq 2
+      expect(stage.size).to eq 2
     end
   end
 
   describe '#attributes' do
     it 'returns hash attributes of a stage' do
-      expect(subject.attributes).to be_a Hash
-      expect(subject.attributes)
+      expect(stage.attributes).to be_a Hash
+      expect(stage.attributes)
         .to include(:name, :position, :pipeline, :project)
+    end
+  end
+
+  describe '#position' do
+    let(:attributes) { { name: 'test', index: 3, builds: [] } }
+
+    it 'returns the stage index' do
+      expect(stage.position).to eq(3)
     end
   end
 
@@ -59,14 +67,38 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Stage, feature_category: :pipeline_co
 
   describe '#seeds' do
     it 'returns build seeds' do
-      expect(subject.seeds).to all(be_a Gitlab::Ci::Pipeline::Seed::Build)
+      expect(stage.seeds).to all(be_a Gitlab::Ci::Pipeline::Seed::Build)
+    end
+
+    context 'when every build is excluded by a rules parse error' do
+      let(:attributes) do
+        {
+          name: 'test',
+          index: 0,
+          builds: [
+            {
+              name: 'rspec',
+              scheduling_type: :stage,
+              options: { script: ['test'] },
+              rules: [{ changes: { paths: ['README.md'], compare_to: 'invalid-ref' } }]
+            }
+          ],
+          scheduling_type: :stage
+        }
+      end
+
+      it 'keeps them as failed jobs so the error stays visible', :aggregate_failures do
+        expect(stage.seeds.map(&:name)).to contain_exactly('rspec')
+        expect(stage).to be_included
+        expect(stage.seeds.first).to be_rules_parse_failure
+      end
     end
 
     it 'returns build seeds including valid attributes' do
-      expect(subject.seeds.size).to eq 2
-      expect(subject.seeds.map(&:attributes)).to all(include(ref: 'master'))
-      expect(subject.seeds.map(&:attributes)).to all(include(tag: false))
-      expect(subject.seeds.map(&:attributes)).to all(include(project: pipeline.project))
+      expect(stage.seeds.size).to eq 2
+      expect(stage.seeds.map(&:attributes)).to all(include(ref: 'master'))
+      expect(stage.seeds.map(&:attributes)).to all(include(tag: false))
+      expect(stage.seeds.map(&:attributes)).to all(include(project: pipeline.project))
     end
 
     context 'when a ref is protected' do
@@ -77,7 +109,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Stage, feature_category: :pipeline_co
       end
 
       it 'returns protected builds' do
-        expect(subject.seeds.map(&:attributes)).to all(include(protected: true))
+        expect(stage.seeds.map(&:attributes)).to all(include(protected: true))
       end
     end
 
@@ -89,45 +121,34 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Stage, feature_category: :pipeline_co
       end
 
       it 'returns unprotected builds' do
-        expect(subject.seeds.map(&:attributes)).to all(include(protected: false))
+        expect(stage.seeds.map(&:attributes)).to all(include(protected: false))
       end
     end
 
     it 'filters seeds using only/except policies' do
-      expect(subject.seeds.map(&:attributes)).to satisfy do |seeds|
+      expect(stage.seeds.map(&:attributes)).to satisfy do |seeds|
         seeds.any? { |hash| hash.fetch(:name) == 'rspec' }
       end
 
-      expect(subject.seeds.map(&:attributes)).not_to satisfy do |seeds|
+      expect(stage.seeds.map(&:attributes)).not_to satisfy do |seeds|
         seeds.any? { |hash| hash.fetch(:name) == 'deploy' }
       end
     end
   end
 
-  describe '#seeds_names' do
-    it 'returns all job names' do
-      expect(subject.seeds_names).to contain_exactly(
-        'rspec', 'spinach')
-    end
-
-    it 'returns a set' do
-      expect(subject.seeds_names).to be_a(Set)
-    end
-  end
-
   describe '#seeds_errors' do
     it 'returns all errors from seeds' do
-      expect(subject.seeds.first)
-        .to receive(:errors) { ["build error"] }
+      expect(stage.seeds.first)
+        .to receive(:errors).and_return(["build error"])
 
-      expect(subject.errors).to contain_exactly(
+      expect(stage.errors).to contain_exactly(
         "build error")
     end
   end
 
   describe '#to_resource' do
     it 'builds a valid stage object with all builds' do
-      subject.to_resource.save!
+      stage.to_resource.save!
 
       expect(pipeline.reload.stages.count).to eq 1
       expect(pipeline.reload.builds.count).to eq 2
@@ -141,11 +162,11 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Stage, feature_category: :pipeline_co
     end
 
     it 'can not be persisted without explicit pipeline assignment' do
-      stage = subject.to_resource
+      stage_resource = stage.to_resource
 
       pipeline.save!
 
-      expect(stage).not_to be_persisted
+      expect(stage_resource).not_to be_persisted
       expect(pipeline.reload.stages.count).to eq 0
       expect(pipeline.reload.builds.count).to eq 0
     end

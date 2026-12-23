@@ -3,7 +3,6 @@
 module Import
   class ReassignPlaceholderUserRecordsWorker
     include ApplicationWorker
-    include Gitlab::Utils::StrongMemoize
 
     BACKOFF_PERIOD = 1.minute.freeze
 

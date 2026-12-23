@@ -44,6 +44,18 @@ RSpec.describe Issuables::CustomFields::ArchiveService, feature_category: :team_
     end
   end
 
+  context 'when archive_custom_field is denied' do
+    before do
+      allow(Ability).to receive(:allowed?).and_call_original
+      allow(Ability).to receive(:allowed?).with(user, :archive_custom_field, group).and_return(false)
+    end
+
+    it 'returns an error' do
+      expect(response).to be_error
+      expect(response.message).to eq(described_class::NotAuthorizedError.message)
+    end
+  end
+
   context 'when user does not have access' do
     let(:user) { create(:user, guest_of: group) }
 

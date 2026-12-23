@@ -24,7 +24,7 @@ RSpec.describe Elastic::NamespaceUpdate, feature_category: :global_search do
         namespace.update!(parent_id: parent_namespace.id)
       end
 
-      describe 'when transfering a group' do
+      describe 'when transferring a group' do
         let_it_be_with_reload(:group) { create(:group) }
         let_it_be(:parent) { create(:group) }
         let_it_be(:user) { create(:user) }
@@ -46,7 +46,7 @@ RSpec.describe Elastic::NamespaceUpdate, feature_category: :global_search do
         end
       end
 
-      describe 'when transfering a project' do
+      describe 'when transferring a project' do
         let_it_be_with_reload(:project) { create(:project) }
         let_it_be(:group) { create(:group) }
         let_it_be(:user) { create(:user) }

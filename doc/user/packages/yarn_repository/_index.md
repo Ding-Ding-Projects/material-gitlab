@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Publish packages with Yarn
 ---
 
@@ -23,7 +23,7 @@ achieve. For more information, review the [guidance on tokens](../package_regist
 ### Configure Yarn for publication
 
 To configure Yarn to publish to the package registry, edit your `.yarnrc.yml` file.
-You can find this file in root directory of your project, in the same place as the `package.json` file.
+You can find this file in the root directory of your project, in the same place as the `package.json` file.
 
 - Edit `.yarnrc.yml` and add the following configuration:
 
@@ -75,7 +75,7 @@ You can use pipeline variables when you publish with CI/CD.
 1. Create an authentication token for your project or group:
 
    1. In the top bar, select **Search or go to** and find your project or group.
-   1. In the left sidebar, select **Settings** > **Repository** > **Deploy Tokens**.
+   1. In the left sidebar, select **Settings** > **Repository** > **Deploy tokens**.
    1. Create a deployment token with `read_package_registry` and `write_package_registry` scopes and copy the generated token.
    1. In the left sidebar, select **Settings** > **CI/CD** > **Variables**.
    1. Select `Add variable` and use the following settings:
@@ -418,7 +418,7 @@ When using Yarn Classic with the GitLab package registry, you might receive
 a `401 Unauthorized` error even though your authentication token is valid.
 The error message might look like:
 
-```shell
+```plaintext
 error Couldn't find package "@scope/my-package" on the "npm" registry.
 ```
 
@@ -466,7 +466,7 @@ If you use `yarn install` from a Dockerfile, when you build the Dockerfile you m
 #6 ...
 ```
 
-To resolve this issue, [add an exclamation mark (`!`)](https://docs.docker.com/build/building/context/#negating-matches) to every Yarn-related path in your [.dockerignore](https://docs.docker.com/build/building/context/#dockerignore-files) file.
+To resolve this issue, [add an exclamation mark (`!`)](https://docs.docker.com/build/concepts/context/#negating-matches) to every Yarn-related path in your [.dockerignore](https://docs.docker.com/build/concepts/context/#dockerignore-files) file.
 
 ```dockerfile
 **

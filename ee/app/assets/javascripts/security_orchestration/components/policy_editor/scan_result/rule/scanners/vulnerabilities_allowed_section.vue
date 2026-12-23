@@ -1,6 +1,5 @@
 <script>
 import { GlSprintf } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import SectionLayout from 'ee/security_orchestration/components/policy_editor/section_layout.vue';
 import {
   ANY_OPERATOR,
@@ -11,12 +10,6 @@ import { getSelectedVulnerabilitiesOperator } from 'ee/security_orchestration/co
 
 export default {
   VULNERABILITIES_ALLOWED_OPERATORS,
-  i18n: {
-    vulnerabilitiesAllowed: s__('SecurityOrchestration|vulnerabilities allowed'),
-    sentenceText: s__(
-      'SecurityOrchestration|Finds %{vulnerabilitiesNumber} vulnerability type that matches all the following criteria:',
-    ),
-  },
   name: 'VulnerabilitiesAllowedSection',
   components: {
     GlSprintf,
@@ -49,13 +42,19 @@ export default {
 <template>
   <section-layout class="gl-bg-default" content-classes="!gl-gap-0" :show-remove-button="false">
     <template #content>
-      <gl-sprintf :message="$options.i18n.sentenceText">
+      <gl-sprintf
+        :message="
+          s__(
+            'SecurityOrchestration|Finds %{vulnerabilitiesNumber} vulnerability type that matches all the following criteria:',
+          )
+        "
+      >
         <template #vulnerabilitiesNumber>
           <number-range-select
             id="scanner-vulnerabilities-allowed"
             class="gl-mx-3"
             :value="vulnerabilitiesAllowed"
-            :label="$options.i18n.vulnerabilitiesAllowed"
+            :label="s__('SecurityOrchestration|vulnerabilities allowed')"
             :selected="selectedOperator"
             :operators="$options.VULNERABILITIES_ALLOWED_OPERATORS"
             @operator-change="handleOperatorChange"

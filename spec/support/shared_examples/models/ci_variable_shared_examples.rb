@@ -2,6 +2,7 @@
 
 RSpec.shared_examples 'CI variable' do
   it { is_expected.to include_module(Ci::HasVariable) }
+  it { is_expected.to include_module(Ci::HasVariableKey) }
 
   describe "variable type" do
     it 'defines variable types' do

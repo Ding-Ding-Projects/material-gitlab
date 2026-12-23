@@ -16,6 +16,7 @@ import Draggable from '~/lib/utils/vue3compat/draggable_compat.vue';
 import issueMoveListMutation from 'ee/boards/graphql/issue_move_list.mutation.graphql';
 import { mockList, boardListQueryResponse } from 'jest/boards/mock_data';
 import {
+  rawIssue,
   mockIssues,
   mockGroupIssuesResponse,
   mockLists,
@@ -45,10 +46,11 @@ describe('IssuesLaneList', () => {
     listProps = {},
     collapsed = false,
     isUnassignedIssuesLane = false,
-    canAdminEpic = false,
+    canUpdateEpic = false,
     highlightedLists = [],
     totalIssuesCount = 2,
     showNewForm = false,
+    issues = mockIssues,
     listsIssuesQueryHandler = listIssuesQueryHandlerSuccess,
     moveIssueMutationHandler = moveIssueMutationHandlerSuccess,
     createIssueMutationHandler = createIssueMutationHandlerSuccess,
@@ -110,9 +112,9 @@ describe('IssuesLaneList', () => {
       propsData: {
         boardId: 'gid://gitlab/Board/1',
         list: listMock,
-        issues: mockIssues,
+        issues,
         canAdminList: true,
-        canAdminEpic,
+        canUpdateEpic,
         isUnassignedIssuesLane,
         filterParams: {},
         lists: mockLists,
@@ -171,12 +173,12 @@ describe('IssuesLaneList', () => {
       createComponent();
     });
 
-    it('user cannot drag on epic lane if canAdminEpic is false', () => {
+    it('user cannot drag on epic lane if canUpdateEpic is false', () => {
       expect(findList().exists()).toBe(true);
       expect(findDraggable().exists()).toBe(false);
     });
 
-    it('user can drag on unassigned lane if canAdminEpic is false', () => {
+    it('user can drag on unassigned lane if canUpdateEpic is false', () => {
       createComponent({ isUnassignedIssuesLane: true });
 
       expect(findList().exists()).toBe(false);
@@ -187,7 +189,7 @@ describe('IssuesLaneList', () => {
   describe('drag & drop issue', () => {
     describe('handleDragOnStart', () => {
       it('adds a class `is-dragging` to document body', () => {
-        createComponent({ canAdminEpic: true });
+        createComponent({ canUpdateEpic: true });
 
         expect(document.body.classList.contains('is-dragging')).toBe(false);
 
@@ -199,7 +201,7 @@ describe('IssuesLaneList', () => {
 
     describe('handleDragOnEnd', () => {
       it('removes class `is-dragging` from document body', () => {
-        createComponent({ canAdminEpic: true });
+        createComponent({ canUpdateEpic: true });
 
         document.body.classList.add('is-dragging');
 
@@ -222,12 +224,15 @@ describe('IssuesLaneList', () => {
     });
 
     describe('highlighting', () => {
-      it('scrolls to column when highlighted', async () => {
-        createComponent({ highlightedLists: [mockList.id] });
+      describe('when highlighted', () => {
+        beforeEach(async () => {
+          createComponent({ highlightedLists: [mockList.id] });
+          await nextTick();
+        });
 
-        await nextTick();
-
-        expect(wrapper.element.scrollIntoView).toHaveBeenCalled();
+        it('scrolls to column', () => {
+          expect(wrapper.element.scrollIntoView).toHaveBeenCalled();
+        });
       });
     });
   });
@@ -270,34 +275,41 @@ describe('IssuesLaneList', () => {
       from: { dataset: { listId: 'gid://gitlab/List/1' } },
     };
 
-    it.each`
+    describe.each`
       isUnassignedIssuesLane | queryCalledTimes | performsQuery
       ${true}                | ${1}             | ${true}
       ${false}               | ${0}             | ${false}
     `(
-      'fetches issues $performsQuery when isUnassignedIssuesLane is $isUnassignedIssuesLane',
-      async ({ isUnassignedIssuesLane, queryCalledTimes }) => {
-        createComponent({ isUnassignedIssuesLane });
+      'when isUnassignedIssuesLane is $isUnassignedIssuesLane',
+      ({ isUnassignedIssuesLane, queryCalledTimes, performsQuery }) => {
+        beforeEach(async () => {
+          createComponent({ isUnassignedIssuesLane });
 
-        await waitForPromises();
+          await waitForPromises();
+        });
 
-        expect(listIssuesQueryHandlerSuccess).toHaveBeenCalledTimes(queryCalledTimes);
+        it(`fetches issues: ${performsQuery}`, () => {
+          expect(listIssuesQueryHandlerSuccess).toHaveBeenCalledTimes(queryCalledTimes);
+        });
       },
     );
 
-    it('sets error when fetching unassigned issues fails', async () => {
-      createComponent({
-        isUnassignedIssuesLane: true,
-        listsIssuesQueryHandler: queryHandlerFailure,
+    describe('when fetching unassigned issues fails', () => {
+      beforeEach(async () => {
+        createComponent({
+          isUnassignedIssuesLane: true,
+          listsIssuesQueryHandler: queryHandlerFailure,
+        });
+        await waitForPromises();
       });
 
-      await waitForPromises();
-
-      expect(cacheUpdates.setError).toHaveBeenCalled();
+      it('sets error', () => {
+        expect(cacheUpdates.setError).toHaveBeenCalled();
+      });
     });
 
     it('calls moveIssue mutation on drag & drop card', async () => {
-      createComponent({ canAdminEpic: true });
+      createComponent({ canUpdateEpic: true });
 
       await waitForPromises();
 
@@ -308,19 +320,109 @@ describe('IssuesLaneList', () => {
       expect(moveIssueMutationHandlerSuccess).toHaveBeenCalled();
     });
 
-    it('sets error when moveIssue mutation fails', async () => {
-      createComponent({
-        canAdminEpic: true,
-        moveIssueMutationHandler: queryHandlerFailure,
-      });
-
+    it('evicts the work item the drawer caches for the moved issue', async () => {
+      cacheUpdates.evictWorkItemForIssue = jest.fn();
+      createComponent({ canUpdateEpic: true });
       await waitForPromises();
 
       endDrag(endDragVariables);
-
       await waitForPromises();
 
-      expect(cacheUpdates.setError).toHaveBeenCalled();
+      expect(cacheUpdates.evictWorkItemForIssue).toHaveBeenCalledWith({
+        cache: mockApollo.clients.defaultClient.cache,
+        issueId: mockIssues[0].id,
+      });
+    });
+
+    describe('when issues from different projects in the lane share an iid', () => {
+      const issueInProject = { ...rawIssue, referencePath: 'gitlab-org/gitlab-test#27' };
+      const issueInSubgroupProject = {
+        ...rawIssue,
+        id: 'gid://gitlab/Issue/437',
+        referencePath: 'gitlab-org/test-subgroup/gitlab-test#27',
+      };
+      const sameIidIssues = [issueInProject, issueInSubgroupProject];
+
+      beforeEach(() => {
+        cacheUpdates.evictWorkItemForIssue = jest.fn();
+      });
+
+      describe.each`
+        draggedIssue              | otherIssue                | projectPath
+        ${issueInProject}         | ${issueInSubgroupProject} | ${'gitlab-org/gitlab-test'}
+        ${issueInSubgroupProject} | ${issueInProject}         | ${'gitlab-org/test-subgroup/gitlab-test'}
+      `(
+        'when the issue from $projectPath is dragged',
+        ({ draggedIssue, otherIssue, projectPath }) => {
+          let moveIssueMutationHandler;
+
+          beforeEach(async () => {
+            moveIssueMutationHandler = jest.fn().mockResolvedValue({
+              data: {
+                issuableMoveList: {
+                  issuable: {
+                    ...rawIssue,
+                    id: draggedIssue.id,
+                    referencePath: draggedIssue.referencePath,
+                  },
+                  errors: [],
+                  __typename: 'IssueMoveListPayload',
+                },
+              },
+            });
+            createComponent({
+              canUpdateEpic: true,
+              issues: sameIidIssues,
+              moveIssueMutationHandler,
+            });
+            await waitForPromises();
+
+            endDrag({
+              ...endDragVariables,
+              item: {
+                dataset: {
+                  draggableItemType: DraggableItemTypes.card,
+                  itemId: draggedIssue.id,
+                  itemIid: draggedIssue.iid,
+                  itemPath: draggedIssue.referencePath,
+                },
+              },
+            });
+            await waitForPromises();
+          });
+
+          it('moves that issue', () => {
+            expect(moveIssueMutationHandler).toHaveBeenCalledWith(
+              expect.objectContaining({ iid: '27', projectPath }),
+            );
+            expect(cacheUpdates.evictWorkItemForIssue).toHaveBeenCalledWith(
+              expect.objectContaining({ issueId: draggedIssue.id }),
+            );
+          });
+
+          it('does not touch the other issue', () => {
+            expect(cacheUpdates.evictWorkItemForIssue).not.toHaveBeenCalledWith(
+              expect.objectContaining({ issueId: otherIssue.id }),
+            );
+          });
+        },
+      );
+    });
+
+    describe('when moveIssue mutation fails', () => {
+      beforeEach(async () => {
+        createComponent({
+          canUpdateEpic: true,
+          moveIssueMutationHandler: queryHandlerFailure,
+        });
+        await waitForPromises();
+        endDrag(endDragVariables);
+        await waitForPromises();
+      });
+
+      it('sets error', () => {
+        expect(cacheUpdates.setError).toHaveBeenCalled();
+      });
     });
 
     it('creates issue in unassigned issues lane', async () => {
@@ -329,7 +431,7 @@ describe('IssuesLaneList', () => {
           id: mockList.id,
         },
         isUnassignedIssuesLane: true,
-        canAdminEpic: true,
+        canUpdateEpic: true,
         showNewForm: true,
       });
 
@@ -343,25 +445,34 @@ describe('IssuesLaneList', () => {
       expect(createIssueMutationHandlerSuccess).toHaveBeenCalled();
     });
 
-    it('sets error when creating issue in unassigned issues lane fails', async () => {
-      createComponent({
-        listProps: {
-          id: mockList.id,
-        },
-        isUnassignedIssuesLane: true,
-        canAdminEpic: true,
-        showNewForm: true,
-        createIssueMutationHandler: queryHandlerFailure,
+    describe('when creating issue in unassigned issues lane fails', () => {
+      beforeEach(async () => {
+        createComponent({
+          listProps: {
+            id: mockList.id,
+          },
+          isUnassignedIssuesLane: true,
+          canUpdateEpic: true,
+          showNewForm: true,
+          createIssueMutationHandler: queryHandlerFailure,
+        });
+        await waitForPromises();
       });
 
-      await waitForPromises();
+      it('renders the new issue form', () => {
+        expect(findNewIssueForm().exists()).toBe(true);
+      });
 
-      expect(findNewIssueForm().exists()).toBe(true);
-      findNewIssueForm().vm.$emit('add-new-issue', { title: 'Foo' });
+      describe('when the new issue is submitted', () => {
+        beforeEach(async () => {
+          findNewIssueForm().vm.$emit('add-new-issue', { title: 'Foo' });
+          await waitForPromises();
+        });
 
-      await waitForPromises();
-
-      expect(cacheUpdates.setError).toHaveBeenCalled();
+        it('sets error', () => {
+          expect(cacheUpdates.setError).toHaveBeenCalled();
+        });
+      });
     });
   });
 });

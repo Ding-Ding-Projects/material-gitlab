@@ -34,6 +34,9 @@ RSpec.describe 'Assigning a user to a member role', feature_category: :permissio
         memberRole {
           id
         }
+        adminRole {
+          id
+        }
       }
     FIELDS
   end
@@ -60,6 +63,7 @@ RSpec.describe 'Assigning a user to a member role', feature_category: :permissio
       expect(mutation_response['errors']).to be_empty
       expect(response_object['user']['id']).to eq(user_global_id)
       expect(response_object['memberRole']['id']).to eq(member_role_global_id)
+      expect(response_object['adminRole']['id']).to eq(member_role_global_id)
     end
 
     it 'creates a new user member role' do
@@ -79,11 +83,7 @@ RSpec.describe 'Assigning a user to a member role', feature_category: :permissio
   end
 
   context 'when current user is an admin', :enable_admin_mode do
-    context 'when on SaaS' do
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
-
+    context 'when on SaaS', :saas_gitlab_com_subscriptions do
       it_behaves_like 'custom role assignment'
     end
 
@@ -103,11 +103,67 @@ RSpec.describe 'Assigning a user to a member role', feature_category: :permissio
 
         let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
       end
+
+      context 'when requesting the created user member role' do
+        let(:mutation) do
+          graphql_mutation(
+            :member_role_to_user_assign,
+            { user_id: GitlabSchema.id_from_object(assignee).to_s, member_role_id: member_role_global_id },
+            'errors userMemberRole { id }'
+          )
+        end
+
+        let(:pat) do
+          create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(:instance),
+            permissions: permissions.map { |p| ::Authz::PermissionGroups::Assignable.preferred_for_permission(p).name })
+        end
+
+        before do
+          post_graphql_mutation(mutation, token: { personal_access_token: pat })
+        end
+
+        context 'when the token also authorizes reading admin roles' do
+          let(:permissions) { [:assign_member_role, :read_admin_role] }
+
+          it 'returns the user member role', :aggregate_failures do
+            expect_graphql_errors_to_be_empty
+            expect(mutation_response.dig('userMemberRole', 'id'))
+              .to eq(Users::UserMemberRole.find_by!(user: assignee).to_global_id.to_s)
+          end
+        end
+
+        context 'when the token only authorizes assigning member roles' do
+          let(:permissions) { [:assign_member_role] }
+
+          it 'assigns the role without returning it', :aggregate_failures do
+            expect(Users::UserMemberRole.find_by(user: assignee)).to be_present
+            expect(mutation_response['userMemberRole']).to be_nil
+          end
+        end
+      end
     end
 
     context 'when on self-managed' do
       context 'with valid member_role_id' do
         it_behaves_like 'custom role assignment'
+      end
+
+      context 'when admin roles are read from admin_roles' do
+        before do
+          stub_feature_flags(extract_admin_roles_from_member_roles: true)
+        end
+
+        it 'returns the admin role and no member role', :aggregate_failures do
+          post_graphql_mutation(mutation, current_user: current_user)
+
+          response_object = mutation_response['userMemberRole']
+
+          expect(mutation_response['errors']).to be_empty
+          expect(response_object['user']['id']).to eq(user_global_id)
+          expect(response_object['memberRole']).to be_nil
+          expect(response_object['adminRole']['id']).to eq(member_role_global_id)
+          expect(Authz::UserAdminRole.find_by(user: user).admin_role_id).to eq(member_role.id)
+        end
       end
 
       context 'when the provided custom role is not an admin role' do

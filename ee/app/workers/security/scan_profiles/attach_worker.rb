@@ -14,7 +14,10 @@ module Security
 
       feature_category :security_testing_configuration
 
-      def perform(group_id, scan_profile_id, current_user_id, operation_id = nil, traverse_hierarchy = true)
+      def perform(
+        group_id, scan_profile_id, current_user_id, operation_id = nil, traverse_hierarchy = true,
+        params = {}
+      )
         return unless load_resources(group_id, scan_profile_id, current_user_id)
 
         @operation_id = operation_id
@@ -25,7 +28,8 @@ module Security
           @scan_profile,
           current_user: @user,
           traverse_hierarchy: traverse_hierarchy,
-          operation_id: @operation_id
+          operation_id: @operation_id,
+          mode: params.fetch('mode', 'set').to_sym
         )
 
         track_and_finalize(result) if @operation_id

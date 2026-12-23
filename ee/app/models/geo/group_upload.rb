@@ -43,11 +43,6 @@ module Geo
       inverse_of: :group_upload,
       class_name: 'Geo::GroupUploadState'
 
-    scope :with_verification_state, ->(state) {
-      joins(:group_upload_state)
-        .where(group_upload_states: { verification_state: verification_state_value(state) })
-    }
-
     scope :namespace_id_in, ->(ids) { where(namespace_id: ids) }
 
     def verification_state_object

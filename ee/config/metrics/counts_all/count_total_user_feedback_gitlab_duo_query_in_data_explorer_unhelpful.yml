@@ -3,7 +3,7 @@ key_path: counts.count_total_user_feedback_gitlab_duo_query_in_data_explorer_unh
 description: Count of user feedback "unhelpful" GitLab Duo generated queries within the data explorer
 product_group: platform_insights
 product_categories:
-- duo_chat
+- chat_engine
 performance_indicator_type: []
 value_type: number
 status: active

@@ -51,9 +51,14 @@ describe('Issue title suggestions component', () => {
     expect(findCrudComponent().isVisible()).toBe(false);
   });
 
-  it('does not render when loading', () => {
-    createComponent();
-    expect(findCrudComponent().isVisible()).toBe(false);
+  describe('when loading', () => {
+    beforeEach(() => {
+      createComponent();
+    });
+
+    it('does not render', () => {
+      expect(findCrudComponent().isVisible()).toBe(false);
+    });
   });
 
   it('does not render with empty issues data', async () => {
@@ -74,17 +79,20 @@ describe('Issue title suggestions component', () => {
     expect(findCrudComponent().isVisible()).toBe(false);
   });
 
-  it('does not render when the path is not a valid project path', async () => {
-    const emptyProjectResponse = {
-      data: {
-        project: null,
-      },
-    };
+  describe('when the path is not a valid project path', () => {
+    beforeEach(async () => {
+      const emptyProjectResponse = {
+        data: {
+          project: null,
+        },
+      };
+      createComponent({ queryResponse: jest.fn().mockResolvedValue(emptyProjectResponse) });
+      await waitForDebounce();
+    });
 
-    createComponent({ queryResponse: jest.fn().mockResolvedValue(emptyProjectResponse) });
-    await waitForDebounce();
-
-    expect(wrapper.isVisible()).toBe(false);
+    it('does not render', () => {
+      expect(wrapper.isVisible()).toBe(false);
+    });
   });
 
   describe('with data', () => {

@@ -67,41 +67,41 @@ RSpec.describe Gitlab::DependencyLinker::CargoTomlLinker, feature_category: :sou
       CONTENT
     end
 
-    subject { Gitlab::Highlight.highlight(file_name, file_content) }
+    subject(:highlighted_text) { Gitlab::Highlight.highlight(file_name, file_content) }
 
     def link(name, url)
       %(<a href="#{url}" rel="nofollow noreferrer noopener" target="_blank">#{name}</a>)
     end
 
     it 'links dependencies' do
-      expect(subject).to include(link('chrono', 'https://crates.io/crates/chrono'))
-      expect(subject).to include(link('xml-rs', 'https://crates.io/crates/xml-rs'))
-      expect(subject).to include(link('memchr', 'https://crates.io/crates/memchr'))
-      expect(subject).to include(link('commandspec', 'https://crates.io/crates/commandspec'))
-      expect(subject).to include(link('thread_local', 'https://crates.io/crates/thread_local'))
+      expect(highlighted_text).to include(link('chrono', 'https://crates.io/crates/chrono'))
+      expect(highlighted_text).to include(link('xml-rs', 'https://crates.io/crates/xml-rs'))
+      expect(highlighted_text).to include(link('memchr', 'https://crates.io/crates/memchr'))
+      expect(highlighted_text).to include(link('commandspec', 'https://crates.io/crates/commandspec'))
+      expect(highlighted_text).to include(link('thread_local', 'https://crates.io/crates/thread_local'))
     end
 
     it 'links dependencies that use an inline table' do
-      expect(subject).to include(link('indicatif', 'https://crates.io/crates/indicatif'))
+      expect(highlighted_text).to include(link('indicatif', 'https://crates.io/crates/indicatif'))
     end
 
     it 'links dependencies that include a version but no registry' do
-      expect(subject).to include(link('rand', 'https://crates.io/crates/rand'))
+      expect(highlighted_text).to include(link('rand', 'https://crates.io/crates/rand'))
     end
 
     it 'does not contain metadata identified as package' do
-      expect(subject).not_to include(link('version', 'https://crates.io/crates/version'))
+      expect(highlighted_text).not_to include(link('version', 'https://crates.io/crates/version'))
     end
 
     it 'does not link dependencies without a version' do
-      expect(subject).not_to include(link('path-ignored', 'https://crates.io/crates/path-ignored'))
-      expect(subject).not_to include(link('git-ignored', 'https://crates.io/crates/git-ignored'))
-      expect(subject).not_to include(link('bracked-ignored', 'https://crates.io/crates/bracked-ignored'))
+      expect(highlighted_text).not_to include(link('path-ignored', 'https://crates.io/crates/path-ignored'))
+      expect(highlighted_text).not_to include(link('git-ignored', 'https://crates.io/crates/git-ignored'))
+      expect(highlighted_text).not_to include(link('bracked-ignored', 'https://crates.io/crates/bracked-ignored'))
     end
 
     it 'does not link dependencies with a custom registry' do
-      expect(subject).not_to include(link('registry-ignored', 'https://crates.io/crates/registry-ignored'))
-      expect(subject).not_to include(link('custom-rand', 'https://crates.io/crates/custom-rand'))
+      expect(highlighted_text).not_to include(link('registry-ignored', 'https://crates.io/crates/registry-ignored'))
+      expect(highlighted_text).not_to include(link('custom-rand', 'https://crates.io/crates/custom-rand'))
     end
 
     context 'when file contents contain special regular expressions' do
@@ -120,9 +120,9 @@ RSpec.describe Gitlab::DependencyLinker::CargoTomlLinker, feature_category: :sou
 
       it 'protects against malicious backtracking' do
         expect do
-          Timeout.timeout(Gitlab::OtherMarkup::RENDER_TIMEOUT.seconds) { subject }
+          Timeout.timeout(Gitlab::OtherMarkup::RENDER_TIMEOUT.seconds) { highlighted_text }
         end.not_to raise_error
-        expect(subject).to include(link('chrono', 'https://crates.io/crates/chrono'))
+        expect(highlighted_text).to include(link('chrono', 'https://crates.io/crates/chrono'))
       end
     end
   end

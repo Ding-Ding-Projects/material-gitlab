@@ -1,3 +1,4 @@
+# @feature_category: team_planning
 mutation mergeRequestSetLabels($input: MergeRequestSetLabelsInput!) {
   updateIssuableLabels: mergeRequestSetLabels(input: $input) {
     errors

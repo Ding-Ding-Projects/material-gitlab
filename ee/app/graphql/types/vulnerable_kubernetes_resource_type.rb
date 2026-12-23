@@ -7,6 +7,8 @@ module Types
     graphql_name 'VulnerableKubernetesResource'
     description 'Represents a vulnerable Kubernetes resource. Used in vulnerability location data'
 
+    authorize_granular_token parent_authorizes: :read_vulnerability
+
     def self.authorization_scopes
       super + [:ai_workflows]
     end
@@ -35,4 +37,5 @@ module Types
       ::Gitlab::Graphql::Loaders::BatchModelLoader.new(::Clusters::Agent, object['agent_id']).find
     end
   end
+  # rubocop: enable Graphql/AuthorizeTypes
 end

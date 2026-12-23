@@ -17,7 +17,7 @@ class Import::ManifestProviderRepoEntity < Import::BaseProviderRepoEntity
   private
 
   def import_project_target(owner, name, user)
-    namespace = user.can_create_group? ? owner : user.namespace_path
+    namespace = Ability.allowed?(user, :create_group) ? owner : user.namespace_path
     "#{namespace}/#{name}"
   end
 end

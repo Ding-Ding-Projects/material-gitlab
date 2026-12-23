@@ -51,6 +51,6 @@ export default {
         <span :class="getLineClasses(endLineNumber)">{{ endLineNumber }}</span>
       </template>
     </gl-sprintf>
-    <slot></slot>
+    <slot />
   </div>
 </template>

@@ -35,6 +35,7 @@ module EE
             .project
             .security_policies
             .type_approval_policy
+            .enabled
             .block_branch_modification
             .preload_approval_policy_rules
 

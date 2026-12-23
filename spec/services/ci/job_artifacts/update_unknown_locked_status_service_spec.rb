@@ -8,8 +8,8 @@ RSpec.describe Ci::JobArtifacts::UpdateUnknownLockedStatusService, :clean_gitlab
 
   let(:service) { described_class.new }
 
-  describe '.execute' do
-    subject { service.execute }
+  describe '#execute' do
+    subject(:execute) { service.execute }
 
     let_it_be(:locked_pipeline) { create(:ci_pipeline, :artifacts_locked) }
     let_it_be(:pipeline) { create(:ci_pipeline, :unlocked) }
@@ -48,7 +48,7 @@ RSpec.describe Ci::JobArtifacts::UpdateUnknownLockedStatusService, :clean_gitlab
       end
 
       it 'destroys the artifact when the pipeline is unlocked' do
-        expect { subject }.to change { Ci::JobArtifact.exists?(unknown_unlocked_artifact.id) }.from(true).to(false)
+        expect { execute }.to change { Ci::JobArtifact.exists?(unknown_unlocked_artifact.id) }.from(true).to(false)
       end
 
       it 'does not update ci_job_artifact rows with known locked values' do
@@ -60,7 +60,7 @@ RSpec.describe Ci::JobArtifacts::UpdateUnknownLockedStatusService, :clean_gitlab
       end
 
       it 'logs the counts of affected artifacts' do
-        expect(subject).to eq({ removed: 1, locked: 1 })
+        expect(execute).to eq({ removed: 1, locked: 1 })
       end
     end
 
@@ -75,7 +75,7 @@ RSpec.describe Ci::JobArtifacts::UpdateUnknownLockedStatusService, :clean_gitlab
         end
 
         it 'affects the earliest expired artifact first' do
-          subject
+          execute
 
           expect(unknown_locked_artifact.reload.locked).to eq('artifacts_locked')
           expect(unknown_unlocked_artifact.reload.locked).to eq('unknown')
@@ -92,7 +92,7 @@ RSpec.describe Ci::JobArtifacts::UpdateUnknownLockedStatusService, :clean_gitlab
         end
 
         it 'affects the most recently expired artifact first' do
-          subject
+          execute
 
           expect(unknown_locked_artifact.reload.locked).to eq('artifacts_locked')
           expect(unknown_unlocked_artifact.reload.locked).to eq('unknown')
@@ -125,7 +125,7 @@ RSpec.describe Ci::JobArtifacts::UpdateUnknownLockedStatusService, :clean_gitlab
       end
 
       it 'raises an error and' do
-        expect { subject }.to raise_error(Gitlab::ExclusiveLeaseHelpers::FailedToObtainLockError)
+        expect { execute }.to raise_error(Gitlab::ExclusiveLeaseHelpers::FailedToObtainLockError)
       end
     end
 
@@ -135,7 +135,7 @@ RSpec.describe Ci::JobArtifacts::UpdateUnknownLockedStatusService, :clean_gitlab
       end
 
       it 'does not raise error' do
-        expect { subject }.not_to raise_error
+        expect { execute }.not_to raise_error
       end
 
       it 'reports the number of destroyed artifacts' do

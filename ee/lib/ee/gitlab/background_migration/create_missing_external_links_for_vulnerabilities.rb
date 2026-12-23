@@ -181,7 +181,9 @@ module EE
           def by_project
             return if @project_keys.blank?
 
-            %(project in \(#{escape_quotes(@project_keys.join(','))}\))
+            quoted_keys = @project_keys.map { |key| %("#{escape_quotes(key.to_s)}") }.join(',')
+
+            %(project in \(#{quoted_keys}\))
           end
 
           def by_description

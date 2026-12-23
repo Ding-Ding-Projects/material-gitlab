@@ -51,6 +51,11 @@ func NewHTTPResponseWriter(rw http.ResponseWriter) *HTTPResponseWriter {
 	}
 }
 
+// Unwrap preserves response-controller support hidden by the embedded interface.
+func (w *HTTPResponseWriter) Unwrap() http.ResponseWriter {
+	return w.CountingResponseWriter
+}
+
 // Log records Git HTTP request metrics including bytes transferred and service type
 func (w *HTTPResponseWriter) Log(r *http.Request, writtenIn int64) {
 	service := getService(r)

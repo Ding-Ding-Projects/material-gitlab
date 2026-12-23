@@ -6,7 +6,7 @@ RSpec.describe Ci::PrepareBuildService, feature_category: :continuous_integratio
   describe '#execute' do
     let(:build) { create(:ci_build, :preparing) }
 
-    subject { described_class.new(build).execute }
+    subject(:execute) { described_class.new(build).execute }
 
     before do
       allow(build).to receive(:prerequisites).and_return(prerequisites)
@@ -16,7 +16,7 @@ RSpec.describe Ci::PrepareBuildService, feature_category: :continuous_integratio
       it 'enqueues the build' do
         expect(build).to receive(:enqueue_preparing).once
 
-        subject
+        execute
       end
     end
 
@@ -27,7 +27,7 @@ RSpec.describe Ci::PrepareBuildService, feature_category: :continuous_integratio
       it 'completes each prerequisite' do
         expect(prerequisites).to all(receive(:complete!))
 
-        subject
+        execute
       end
 
       include_examples 'build enqueueing'
@@ -40,7 +40,7 @@ RSpec.describe Ci::PrepareBuildService, feature_category: :continuous_integratio
         it 'drops the build' do
           expect(build).to receive(:drop).with(:unmet_prerequisites).once
 
-          subject
+          execute
         end
       end
 
@@ -54,7 +54,7 @@ RSpec.describe Ci::PrepareBuildService, feature_category: :continuous_integratio
           expect(Gitlab::ErrorTracking).to receive(:track_exception)
             .with(instance_of(Kubeclient::HttpError), hash_including(build_id: build.id))
 
-          subject
+          execute
         end
       end
     end

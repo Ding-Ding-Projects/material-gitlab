@@ -6,9 +6,16 @@ module API
       module Features
         class Labels < Grape::Entity
           expose :allows_scoped_labels, as: :allows_scoped_labels,
-            documentation: { type: 'Boolean', example: true }
+            documentation: {
+              type: 'Boolean', example: true,
+              desc: 'Whether scoped labels are available in the project or group. With scoped labels, ' \
+                'a work item can have only one label per key, such as one `priority::` label.'
+            }
           expose :labels, using: ::API::Entities::WorkItems::Label,
-            documentation: { type: 'Entities::WorkItems::Label', is_array: true }
+            documentation: {
+              type: 'Entities::WorkItems::Label', is_array: true,
+              desc: 'Labels applied to the work item. Empty if it has no labels.'
+            }
 
           private
 

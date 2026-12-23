@@ -46,7 +46,14 @@ module Gitlab
           return unless from_address
 
           add_email_participants
-          send_thank_you_email unless reply_email?
+
+          return if reply_email?
+
+          if email_rate_limiter.rate_limit_batch!(1)
+            email_rate_limiter.post_suppression_notice(@work_item)
+          else
+            send_thank_you_email
+          end
         end
 
         def metrics_event
@@ -94,15 +101,40 @@ module Gitlab
         end
 
         def project_from_key
-          return unless match = service_desk_key.match(PROJECT_KEY_PATTERN)
+          match = service_desk_key.match(PROJECT_KEY_PATTERN)
+          return unless match
 
-          Project.with_service_desk_key(match[:key]).find do |project|
+          projects = Project.with_service_desk_key(match[:key]).select do |project|
             valid_project_key?(project, match[:slug])
           end
+
+          # A lossy full_path_slug means different routes can collapse to the
+          # same service desk address (for example an ancestor group rename on a
+          # self-managed instance without a Topology Service claim). Refuse to
+          # route to an arbitrary match: fail closed so the sender receives a
+          # generic ProjectNotFound rejection instead of the email reaching the
+          # wrong project.
+          if projects.size > 1
+            log_service_desk_key_collision(match, projects)
+            return
+          end
+
+          projects.first
         end
 
         def valid_project_key?(project, slug)
           project.present? && slug == project.full_path_slug
+        end
+
+        def log_service_desk_key_collision(match, projects)
+          logger.warn(
+            build_structured_payload_labkit(
+              Labkit::Fields::LOG_MESSAGE => 'Service desk email address slug collision, refusing to route',
+              Labkit::Fields::ADDITIONAL_DETAILS =>
+                "slug: '#{match[:slug]}', key: '#{match[:key]}', " \
+                "colliding_project_ids: #{projects.map(&:id).sort.join(', ')}"
+            )
+          )
         end
 
         def create_work_item_or_note
@@ -122,19 +154,22 @@ module Gitlab
         end
 
         def create_work_item!
+          template, template_params, template_widget_params, template_type = interpret_template
+
           result = ::WorkItems::CreateService.new(
             container: project,
             current_user: support_bot,
             params: {
-              work_item_type_id: work_item_type_id,
-              title: mail.subject,
-              description: message_including_template,
+              work_item_type_id: template_type&.id || work_item_type_id,
+              title: mail.subject.presence || _("(no subject)"),
+              description: message_including_template(template),
               confidential: ticket_confidential?,
               external_author: from_address,
               extra_params: {
                 cc: mail.cc
               }
-            },
+            }.merge(template_params),
+            widget_params: template_widget_params,
             perform_spam_check: false
           ).execute
 
@@ -170,6 +205,7 @@ module Gitlab
         def create_note_from_reply_email
           @work_item = work_item_from_reply_to
 
+          validate_note_rate_limit!(external_author: from_address)
           create_note(message_including_reply)
 
           reopen_issue_on_external_participant_note(
@@ -185,12 +221,33 @@ module Gitlab
           Gitlab::Metrics::BackgroundTransaction.current&.add_event(:service_desk_thank_you_email)
         end
 
-        def message_including_template
+        def message_including_template(template)
           description = message_including_reply_or_only_quotes
-          template_content = service_desk_setting&.issue_template_content
 
-          description += "  \n" + template_content if template_content.present?
+          description += "  \n#{template}" if template.present?
           description
+        end
+
+        # @note Only the project's template is interpreted. The email content is
+        #   user generated and must never run quick actions.
+        def interpret_template
+          template_content = service_desk_setting&.issue_template_content
+          return [nil, {}, {}] if template_content.blank?
+
+          target = ::WorkItem.new(
+            project: project, namespace: project.project_namespace, work_item_type_id: work_item_type_id
+          )
+          template, updates, = ::QuickActions::InterpretService
+            .new(container: project, current_user: support_bot)
+            .execute(template_content, target)
+
+          updates.delete(:internal_note)
+          # A disabled or archived type would reject the whole email, so keep the ticket type instead.
+          template_type = updates.delete(:work_item_type)
+          template_type = nil unless template_type&.enabled?
+          transformed = target.transform_quick_action_params(updates)
+
+          [template, transformed[:common], transformed[:widgets], template_type]
         end
 
         def service_desk_setting
@@ -233,22 +290,36 @@ module Gitlab
         end
 
         def add_email_participants
-          # Migrate this to ::IssueEmailParticipants::CreateService
-          # See https://gitlab.com/gitlab-org/gitlab/-/merge_requests/137147#note_1652104416
-          @work_item.issue_email_participants.create(email: from_address)
+          add_sender_participant
 
           add_external_participants_from_cc
+        end
+
+        # @note Senders email in themselves, so like ticket authors they skip the daily
+        #   external participant limit, but not the maximum number of participants.
+        def add_sender_participant
+          return if max_participants_reached?
+
+          @work_item.issue_email_participants.create(email: from_address)
+        end
+
+        def max_participants_reached?
+          @work_item.issue_email_participants.count >= ::IssueEmailParticipants::CreateService::MAX_NUMBER_OF_RECORDS
         end
 
         def add_external_participants_from_cc
           return if project.service_desk_setting.nil?
           return unless project.service_desk_setting.add_external_participants_from_cc?
 
-          ::IssueEmailParticipants::CreateService.new(
+          response = ::IssueEmailParticipants::CreateService.new(
             target: @work_item,
             current_user: support_bot,
             emails: cc_addresses.excluding(service_desk_addresses)
           ).execute
+
+          return if response.payload[:limited_emails].blank?
+
+          ::ServiceDesk::ExternalParticipantLimiter.new(project).post_limit_notice(@work_item)
         end
 
         def service_desk_addresses
@@ -266,6 +337,11 @@ module Gitlab
           Users::Internal.in_organization(project.organization_id).support_bot
         end
         strong_memoize_attr :support_bot
+
+        def email_rate_limiter
+          ::ServiceDesk::EmailRateLimiter.new(project)
+        end
+        strong_memoize_attr :email_rate_limiter
       end
     end
   end

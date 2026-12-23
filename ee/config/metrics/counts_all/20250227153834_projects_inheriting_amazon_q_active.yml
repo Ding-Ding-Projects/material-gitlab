@@ -3,7 +3,7 @@ key_path: counts.projects_inheriting_amazon_q_active
 description: Count of inherited projects with active integrations for AmazonQ
 product_group: duo_chat
 product_categories:
-- duo_chat
+- chat_engine
 value_type: number
 status: active
 milestone: "17.10"

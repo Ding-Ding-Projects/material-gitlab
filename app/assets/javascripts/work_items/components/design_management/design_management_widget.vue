@@ -9,7 +9,6 @@ import { isLoggedIn } from '~/lib/utils/common_utils';
 import { TYPENAME_DESIGN_VERSION } from '~/graphql_shared/constants';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { findDesignsWidget, canRouterNav, trackCrudCollapse } from '~/work_items/utils';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
 import DesignDropzone from '~/vue_shared/components/upload_dropzone/upload_dropzone.vue';
 import {
@@ -34,7 +33,6 @@ import ArchiveDesignButton from './archive_design_button.vue';
 
 export default {
   name: 'DesignManagementWidget',
-  isLoggedIn: isLoggedIn(),
   components: {
     GlAlert,
     GlButton,
@@ -49,7 +47,6 @@ export default {
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [glFeatureFlagsMixin()],
   inject: ['fullPath'],
   props: {
     workItemId: {
@@ -123,7 +120,6 @@ export default {
         return {
           id: this.workItemId,
           atVersion: this.designsVersion,
-          useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
         };
       },
       update(data) {
@@ -144,7 +140,9 @@ export default {
         return !this.workItemId;
       },
       error() {
-        this.error = this.$options.i18n.designLoadingError;
+        this.error = s__(
+          'DesignManagement|An error occurred while loading designs. Please try again.',
+        );
       },
     },
   },
@@ -161,6 +159,9 @@ export default {
     };
   },
   computed: {
+    isLoggedIn() {
+      return isLoggedIn();
+    },
     isMobile() {
       return hasTouchCapability();
     },
@@ -204,7 +205,7 @@ export default {
     },
     isDraggingDisabled() {
       return (
-        !this.$options.isLoggedIn ||
+        !this.isLoggedIn ||
         !this.isLatestVersion ||
         !this.canReorderDesign ||
         this.isReorderingInProgress ||
@@ -231,7 +232,6 @@ export default {
         variables: {
           id: this.workItemId,
           atVersion: null,
-          useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
         },
       };
     },
@@ -272,9 +272,6 @@ export default {
     },
   },
   unmounted() {
-    this.toggleOffPasteListener();
-  },
-  destroyed() {
     this.toggleOffPasteListener();
   },
   methods: {
@@ -501,12 +498,7 @@ export default {
     draggable: '.js-design-tile',
   },
   i18n: {
-    designLoadingError: s__(
-      'DesignManagement|An error occurred while loading designs. Please try again.',
-    ),
     archiveDesignText: s__('DesignManagement|Archive selected'),
-    allDesignsArchived: s__('DesignManagement|All designs have been archived.'),
-    uploadDesignOverlayText: s__('DesignManagement|Drop your images to start the upload.'),
   },
   VALID_DESIGN_FILE_MIMETYPE,
 };
@@ -520,7 +512,7 @@ export default {
     @mouseenter="toggleOnPasteListener"
     @mouseleave="toggleOffPasteListener"
   >
-    <slot v-if="!hasDesignsAndVersions" name="empty-state"></slot>
+    <slot v-if="!hasDesignsAndVersions" name="empty-state" />
     <crud-component
       v-if="hasDesignsAndVersions"
       anchor-name="designs"
@@ -528,6 +520,8 @@ export default {
       :title="s__('DesignManagement|Designs')"
       data-testid="designs-root"
       class="gl-relative !gl-mt-0"
+      title-container-class="!gl-py-0"
+      actions-container-class="!gl-my-2"
       :body-class="crudBodyClass"
       is-collapsible
       persist-collapsed-state
@@ -610,13 +604,15 @@ export default {
           show-upload-design-overlay
           validate-design-upload-on-dragover
           :accept-design-formats="$options.VALID_DESIGN_FILE_MIMETYPE.mimetype"
-          :upload-design-overlay-text="$options.i18n.uploadDesignOverlayText"
+          :upload-design-overlay-text="
+            s__('DesignManagement|Drop your images to start the upload.')
+          "
           @change="$emit('upload', $event)"
           @error="$emit('error')"
           @dragenter="dismissError"
         >
           <p v-if="!hasDesigns" class="gl-mb-0 gl-px-5 gl-py-4 gl-text-subtle">
-            {{ $options.i18n.allDesignsArchived }}
+            {{ s__('DesignManagement|All designs have been archived.') }}
           </p>
           <vue-draggable
             :value="designs"

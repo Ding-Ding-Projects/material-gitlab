@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe 'Projects > Settings > User renames a project', feature_category: :groups_and_projects do
-  let(:user) { create(:user) }
+  let_it_be(:user) { create(:user) }
   let(:project) { create(:project, namespace: user.namespace, path: 'gitlab', name: 'sample') }
 
   before do
@@ -69,13 +69,13 @@ RSpec.describe 'Projects > Settings > User renames a project', feature_category:
 
         fill_in('Project name', with: 'valid name')
 
-        expect(page).not_to have_content(invalid_message)
+        expect(page).to have_no_content(invalid_message)
       end
     end
   end
 
   context 'when changing project path', :js do
-    let(:project) { create(:project, :repository, namespace: user.namespace, path: 'gitlabhq') }
+    let_it_be_with_refind(:project) { create(:project, :repository, namespace: user.namespace, path: 'gitlabhq') }
 
     before(:context) do
       TestEnv.clean_test_path

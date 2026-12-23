@@ -17,11 +17,12 @@ RSpec.describe Mutations::Labels::Create, feature_category: :api do
   let(:query) { GraphQL::Query.new(empty_schema, document: nil, context: {}, variables: {}) }
   let(:context) { GraphQL::Query::Context.new(query: query, values: { current_user: user }) }
   let(:mutation) { described_class.new(object: nil, context: context, field: nil) }
-  let(:mutated_label) { subject[:label] }
 
   shared_examples 'create labels mutation' do
     describe '#resolve' do
-      subject { mutation.resolve(attributes.merge(extra_params)) }
+      subject(:resolve) { mutation.resolve(attributes.merge(extra_params)) }
+
+      let(:mutated_label) { resolve[:label] }
 
       context 'when the user does not have permission to create a label' do
         before do
@@ -29,7 +30,7 @@ RSpec.describe Mutations::Labels::Create, feature_category: :api do
         end
 
         it 'raises an error' do
-          expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+          expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
         end
       end
 
@@ -45,7 +46,7 @@ RSpec.describe Mutations::Labels::Create, feature_category: :api do
     end
   end
 
-  specify { expect(described_class).to require_graphql_authorizations(:admin_label) }
+  specify { expect(described_class).to require_graphql_authorizations(:create_label) }
 
   context 'when creating a project label' do
     let_it_be(:parent) { create(:project) }
@@ -64,13 +65,13 @@ RSpec.describe Mutations::Labels::Create, feature_category: :api do
   end
 
   describe '#ready?' do
-    subject { mutation.ready?(**attributes.merge(extra_params)) }
+    subject(:ready) { mutation.ready?(**attributes.merge(extra_params)) }
 
     context 'when passing both project_path and group_path' do
       let(:extra_params) { { project_path: 'foo', group_path: 'bar' } }
 
       it 'raises an argument error' do
-        expect { subject }
+        expect { ready }
           .to raise_error(Gitlab::Graphql::Errors::ArgumentError, /Exactly one of/)
       end
     end
@@ -79,7 +80,7 @@ RSpec.describe Mutations::Labels::Create, feature_category: :api do
       let(:extra_params) { { project_path: 'foo' } }
 
       it 'does not raise an error' do
-        expect { subject }.not_to raise_error
+        expect { ready }.not_to raise_error
       end
     end
   end

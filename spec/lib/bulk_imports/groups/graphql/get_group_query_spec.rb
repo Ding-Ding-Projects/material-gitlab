@@ -14,7 +14,7 @@ RSpec.describe BulkImports::Groups::Graphql::GetGroupQuery, feature_category: :i
     it 'returns query variables based on entity information' do
       expected = { full_path: tracker.entity.source_full_path }
 
-      expect(subject.variables).to eq(expected)
+      expect(query.variables).to eq(expected)
     end
   end
 
@@ -22,7 +22,7 @@ RSpec.describe BulkImports::Groups::Graphql::GetGroupQuery, feature_category: :i
     it 'returns data path' do
       expected = %w[data group]
 
-      expect(subject.data_path).to eq(expected)
+      expect(query.data_path).to eq(expected)
     end
   end
 
@@ -30,7 +30,7 @@ RSpec.describe BulkImports::Groups::Graphql::GetGroupQuery, feature_category: :i
     it 'returns pagination information path' do
       expected = %w[data group page_info]
 
-      expect(subject.page_info_path).to eq(expected)
+      expect(query.page_info_path).to eq(expected)
     end
   end
 end

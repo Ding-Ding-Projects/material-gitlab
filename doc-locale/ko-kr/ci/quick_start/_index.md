@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLab에서 첫 번째 CI/CD 파이프라인을 구성하고 실행합니다.
 title: '튜토리얼: 첫 번째 GitLab CI/CD 파이프라인 만들고 실행하기'
 ---

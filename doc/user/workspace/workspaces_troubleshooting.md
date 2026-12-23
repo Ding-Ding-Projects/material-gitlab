@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Remote Development
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Agentic Preview
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Create a GitLab workspaces proxy to authenticate and authorize workspaces in your cluster.
 title: Troubleshooting workspaces
 ---
@@ -80,8 +80,8 @@ If the names are different, rename the folder to match the agent name exactly.
 Verify the agent is connected to GitLab:
 
 1. Go to your group.
-1. Select **Operate** > **Kubernetes clusters**.
-1. Verify if **Connection status** is **Connected**. If not connected, check the agent logs:
+1. Select {{< ui text="Navigation|Operate" >}} > {{< ui text="Kubernetes clusters" >}}.
+1. Verify if {{< ui text="ClusterAgents|Connection status" >}} is {{< ui text="ClusterAgents|Connected" >}}. If not connected, check the agent logs:
 
    ```shell
    kubectl logs -f -l app=gitlab-agent -n gitlab-workspaces
@@ -94,7 +94,7 @@ scheme.
 
 To resolve this issue:
 
-1. Add the `wss://` prefix to your `TF_VAR_kas_address` variable. For example: `wss://kas.gitlab.com`.
+1. Add the `grpcs://` or `wss://` prefix to your `TF_VAR_kas_address` variable. For example: `grpcs://kas.gitlab.com`.
 1. Update your configuration and redeploy the agent.
 
 ## Error: `ImagePullBackOff` when starting workspace in offline environment
@@ -153,13 +153,13 @@ infrastructure problems, or revoked repository permissions.
 
 To resolve this issue:
 
-1. When prompted to select another workspace in the error dialog, select **Cancel**.
-1. From the VS Code menu, select **File** > **Open Folder**.
-1. Go to the `/projects` directory and select **OK**.
-1. In the **EXPLORER** panel, check for a directory with the same name as your project.
+1. When prompted to select another workspace in the error dialog, select {{< external-ui text="Cancel" >}}.
+1. From the VS Code menu, select {{< external-ui text="File" >}} > {{< external-ui text="Open Folder" >}}.
+1. Go to the `/projects` directory and select {{< external-ui text="OK" >}}.
+1. In the {{< external-ui text="EXPLORER" >}} panel, check for a directory with the same name as your project.
    - If the directory is missing, the Git clone operation failed completely.
    - If the directory exists but is empty, the clone operation started but didn't complete.
-1. Open a terminal. From the menu, select **Terminal** > **New Terminal**.
+1. Open a terminal. From the menu, select {{< external-ui text="Terminal" >}} > {{< external-ui text="New Terminal" >}}.
 1. Go to the workspace logs directory:
 
    ```shell

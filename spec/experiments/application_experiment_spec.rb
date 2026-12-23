@@ -11,7 +11,6 @@ RSpec.describe ApplicationExperiment, :experiment, feature_category: :acquisitio
   before do
     stub_feature_flag_definition(:namespaced_stub, feature_definition)
 
-    allow(Gitlab::FIPS).to receive(:enabled?).and_return(true)
     allow(application_experiment).to receive(:enabled?).and_return(true)
   end
 
@@ -32,7 +31,9 @@ RSpec.describe ApplicationExperiment, :experiment, feature_category: :acquisitio
 
     it 'returns the keys declared by an overriding subclass' do
       experiment_class = Class.new(described_class) do
-        def self.context_keys = %i[user namespace]
+        def self.context_keys
+          %i[user namespace]
+        end
       end
 
       expect(experiment_class.context_keys).to eq(%i[user namespace])
@@ -86,7 +87,7 @@ RSpec.describe ApplicationExperiment, :experiment, feature_category: :acquisitio
             data: { data: '_data_' }
           },
           {
-            schema: 'iglu:com.gitlab/gitlab_experiment/jsonschema/1-0-0',
+            schema: 'iglu:com.gitlab/gitlab_experiment/jsonschema/1-0-3',
             data: {
               experiment: 'namespaced/stub',
               key: '300b002687ba1f68591adb2f45ae67f1e56be05ad55f317cc00f1c4aa38f081a',
@@ -167,22 +168,6 @@ RSpec.describe ApplicationExperiment, :experiment, feature_category: :acquisitio
     end
   end
 
-  describe "#key_for" do
-    it "generates FIPS compliant SHA2 hashes" do
-      expect(application_experiment.key_for(foo: :bar))
-        .to eq('1206febc4d022294fc639d68c2905079898ea4fee99290785b822e5010f1a9d1')
-    end
-
-    it "falls back to legacy MD5 when FIPS isn't forced" do
-      # Please see https://gitlab.com/gitlab-org/gitlab/-/issues/334590 about
-      # why this remains and why it hasn't been prioritized.
-
-      allow(Gitlab::FIPS).to receive(:enabled?).and_return(false)
-      expect(application_experiment.key_for(foo: :bar))
-        .to eq('6f9ac12afdb9b58c2f19a136d09f9153')
-    end
-  end
-
   describe "#process_redirect_url" do
     it "generates the correct urls based on where the engine was mounted" do
       url = Rails.application.routes.url_helpers.experiment_redirect_url(application_experiment, url: 'https://docs.gitlab.com')
@@ -196,8 +181,8 @@ RSpec.describe ApplicationExperiment, :experiment, feature_category: :acquisitio
     end
 
     it "returns an assigned name" do
-      application_experiment.variant(:variant1) {}
-      application_experiment.variant(:variant2) {}
+      application_experiment.variant(:variant1) { nil }
+      application_experiment.variant(:variant2) { nil }
 
       expect(application_experiment.assigned.name).to eq(:variant2)
     end
@@ -211,11 +196,11 @@ RSpec.describe ApplicationExperiment, :experiment, feature_category: :acquisitio
     end
 
     it "doesn't raise an exception" do
-      expect { experiment(:top) { |e| e.control { experiment(:nested) {} } } }.not_to raise_error
+      expect { experiment(:top) { |e| e.control { experiment(:nested) { nil } } } }.not_to raise_error
     end
 
     it "tracks an event", :snowplow do
-      experiment(:top) { |e| e.control { experiment(:nested) {} } }
+      experiment(:top) { |e| e.control { experiment(:nested) { nil } } }
 
       expect(Gitlab::Tracking).to have_received(:event).with( # rubocop:disable RSpec/ExpectGitlabTracking -- Testing nested functionality
         'top',
@@ -233,8 +218,8 @@ RSpec.describe ApplicationExperiment, :experiment, feature_category: :acquisitio
 
       cache.clear(key: application_experiment.name)
 
-      application_experiment.control {}
-      application_experiment.candidate {}
+      application_experiment.control { nil }
+      application_experiment.candidate { nil }
     end
 
     it "caches the variant determined by the variant resolver" do

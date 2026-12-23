@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Diff::SuggestionDiff do
+RSpec.describe Gitlab::Diff::SuggestionDiff, feature_category: :code_review_workflow do
   describe '#diff_lines' do
     let(:from_content) do
       <<-BLOB.strip_heredoc
@@ -38,11 +38,9 @@ RSpec.describe Gitlab::Diff::SuggestionDiff do
       ]
     end
 
-    subject { described_class.new(suggestion).diff_lines }
+    subject(:diff_lines) { described_class.new(suggestion).diff_lines }
 
     it 'returns diff lines with correct line numbers' do
-      diff_lines = subject
-
       expect(diff_lines).to all(be_a(Gitlab::Diff::Line))
 
       expected_diff_lines.each_with_index do |expected_line, index|

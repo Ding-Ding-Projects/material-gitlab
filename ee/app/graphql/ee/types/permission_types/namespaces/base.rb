@@ -8,9 +8,12 @@ module EE
           extend ActiveSupport::Concern
 
           prepended do
-            ability_field :generate_description
             ability_field :bulk_admin_epic
             ability_field :create_epic
+            ability_field :create_test_case, experiment: { milestone: '19.7' }
+            ability_field :generate_description
+
+            include ::Security::PolicyPermissions
           end
         end
       end

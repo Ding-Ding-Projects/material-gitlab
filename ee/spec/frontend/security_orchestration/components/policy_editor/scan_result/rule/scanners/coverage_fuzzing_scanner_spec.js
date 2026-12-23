@@ -44,23 +44,29 @@ describe('CoverageFuzzingScanner', () => {
       createComponent();
     });
 
-    it('emits changed event when BaseSeverityStatusScanner emits changed', () => {
-      const payload = { branches: ['main'] };
+    describe('when BaseSeverityStatusScanner emits changed', () => {
+      it('emits changed event', () => {
+        const payload = { branches: ['main'] };
 
-      findBaseSeverityStatusScanner().vm.$emit('changed', payload);
+        findBaseSeverityStatusScanner().vm.$emit('changed', payload);
 
-      expect(wrapper.emitted('changed')).toHaveLength(1);
-      expect(wrapper.emitted('changed')[0][0]).toEqual(payload);
+        expect(wrapper.emitted('changed')).toHaveLength(1);
+        expect(wrapper.emitted('changed')[0][0]).toEqual(payload);
+      });
     });
   });
 
   describe('remove scanner', () => {
-    it('emits remove event when BaseSeverityStatusScanner emits remove', () => {
-      createComponent();
+    describe('when BaseSeverityStatusScanner emits remove', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      findBaseSeverityStatusScanner().vm.$emit('remove');
+      it('emits remove event', () => {
+        findBaseSeverityStatusScanner().vm.$emit('remove');
 
-      expect(wrapper.emitted('remove')).toHaveLength(1);
+        expect(wrapper.emitted('remove')).toHaveLength(1);
+      });
     });
   });
 });

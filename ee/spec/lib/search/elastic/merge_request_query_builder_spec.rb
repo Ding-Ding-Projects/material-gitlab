@@ -25,6 +25,31 @@ RSpec.describe ::Search::Elastic::MergeRequestQueryBuilder, :elastic_helpers, fe
 
   subject(:build) { described_class.build(query: query, options: options) }
 
+  # Returns the sub-hash carrying the given `_name`, so a spec can assert the
+  # field being queried: asserting `_name`s alone passes even when the filter
+  # targets an unmapped field. Normalised through JSON, so keys are Strings.
+  def hashes_with_name(node, name)
+    case node
+    when Hash
+      found = node.values.flat_map { |value| hashes_with_name(value, name) }
+      found.unshift(node) if node['_name'] == name
+      found
+    when Array
+      node.flat_map { |value| hashes_with_name(value, name) }
+    else
+      []
+    end
+  end
+
+  def filter_named(query, name)
+    normalized = ::Gitlab::Json::SafeParser.parse(::Gitlab::Json.dump(query))
+    hashes = hashes_with_name(normalized, name)
+
+    expect(hashes.size).to eq(1), "expected exactly one filter named #{name}, found #{hashes.size}"
+
+    hashes.first
+  end
+
   it 'contains all expected filters' do
     assert_names_in_query(build, with: %w[
       merge_request:multi_match:and:search_terms
@@ -143,6 +168,129 @@ RSpec.describe ::Search::Elastic::MergeRequestQueryBuilder, :elastic_helpers, fe
           assert_names_in_query(build, with: %w[filters:level:project])
         end
       end
+
+      context 'when a member is below the merge_requests Reporter minimum' do
+        let_it_be(:planner_user) { create(:user) }
+        let_it_be(:guest_user) { create(:user) }
+        let_it_be(:non_member_user) { create(:user) }
+        let_it_be(:merge_requests_enabled_project) do
+          create(:project, :private, guests: [guest_user], planners: [planner_user])
+        end
+
+        let(:relaxed_filter_names) do
+          %w[
+            filters:permissions:global:private_access:merge_requests_access_level:enabled
+            filters:permissions:global:private_access:project:member
+          ]
+        end
+
+        let(:base_options) do
+          {
+            current_user: current_user,
+            project_ids: [merge_requests_enabled_project.id],
+            group_ids: [],
+            search_level: 'global',
+            public_and_internal_projects: false
+          }
+        end
+
+        context 'with a Planner member' do
+          let(:current_user) { planner_user }
+
+          it 'adds the relaxed merge_requests filter' do
+            assert_names_in_query(build, with: relaxed_filter_names)
+          end
+
+          it 'restricts the relaxed filter to the ENABLED feature access level' do
+            query = build.extend(Hashie::Extensions::DeepFind)
+            terms = query.deep_find_all(:terms).find { |t| t[:_name] == relaxed_filter_names.first }
+
+            expect(terms[:merge_requests_access_level]).to eq([::ProjectFeature::ENABLED])
+          end
+
+          it 'authorizes the project through the merge request target project field' do
+            query = build.extend(Hashie::Extensions::DeepFind)
+            terms = query.deep_find_all(:terms).find { |t| t[:_name] == relaxed_filter_names.last }
+
+            expect(terms[:target_project_id]).to contain_exactly(merge_requests_enabled_project.id)
+          end
+        end
+
+        context 'with a Guest member' do
+          let(:current_user) { guest_user }
+
+          it 'does not add the relaxed merge_requests filter' do
+            assert_names_in_query(build, without: relaxed_filter_names)
+          end
+        end
+
+        context 'with a non-member' do
+          let(:current_user) { non_member_user }
+
+          it 'does not add the relaxed merge_requests filter' do
+            assert_names_in_query(build, without: relaxed_filter_names)
+          end
+        end
+
+        context 'with a Reporter member' do
+          let_it_be(:reporter_user) { create(:user) }
+
+          let(:current_user) { reporter_user }
+
+          before_all do
+            merge_requests_enabled_project.add_reporter(reporter_user)
+          end
+
+          it 'keeps the Reporter minimum for the PRIVATE feature access level' do
+            assert_names_in_query(build,
+              with: %w[filters:permissions:global:private_access:merge_requests_access_level:enabled_or_private])
+          end
+        end
+
+        context 'when access comes from group membership' do
+          let_it_be(:group_planner_user) { create(:user) }
+          let_it_be(:private_group) { create(:group, :private, planners: [group_planner_user]) }
+
+          let(:current_user) { group_planner_user }
+
+          it 'adds the relaxed merge_requests filter for the group ancestry' do
+            assert_names_in_query(build,
+              with: %w[filters:permissions:global:private_access:merge_requests_access_level:enabled
+                filters:permissions:global:private_access:ancestry_filter:descendants])
+          end
+
+          it 'scopes the ancestry filter to the group the Planner belongs to' do
+            query = build.extend(Hashie::Extensions::DeepFind)
+            prefixes = query.deep_find_all(:prefix).select do |p|
+              p.dig(:traversal_ids, :_name) == 'filters:permissions:global:private_access:ancestry_filter:descendants'
+            end
+
+            expect(prefixes.map { |p| p.dig(:traversal_ids, :value) })
+              .to contain_exactly(private_group.elastic_namespace_ancestry)
+          end
+        end
+
+        context 'when an external member accesses an internal project' do
+          let_it_be(:external_planner_user) { create(:user, :external) }
+          let_it_be(:internal_project) { create(:project, :internal, planners: [external_planner_user]) }
+
+          let(:current_user) { external_planner_user }
+          let(:base_options) do
+            {
+              current_user: current_user,
+              project_ids: [internal_project.id],
+              group_ids: [],
+              search_level: 'global',
+              public_and_internal_projects: true
+            }
+          end
+
+          it 'adds the relaxed merge_requests filter for public and internal projects' do
+            assert_names_in_query(build,
+              with: %w[filters:permissions:global:public_and_internal_access:merge_requests_access_level:enabled])
+          end
+        end
+      end
     end
 
     describe 'source_branch' do
@@ -185,6 +333,126 @@ RSpec.describe ::Search::Elastic::MergeRequestQueryBuilder, :elastic_helpers, fe
 
         it 'applies the filter' do
           assert_names_in_query(build, with: %w[filters:not_target_branch])
+        end
+      end
+    end
+
+    describe 'assignees' do
+      let_it_be(:assignee_user) { create(:user) }
+      let_it_be(:other_user) { create(:user) }
+
+      it 'does not apply assignee filters by default' do
+        assert_names_in_query(build,
+          without: %w[
+            filters:assignee_ids
+            filters:not_assignee_ids
+          ])
+      end
+
+      context 'when assignee_ids option is provided' do
+        let(:options) { base_options.merge(assignee_ids: [assignee_user.id, other_user.id]) }
+
+        it 'applies the filter' do
+          assert_names_in_query(build, with: %w[filters:assignee_ids])
+        end
+
+        it 'queries the merge request assignee_ids field' do
+          assignee_filter = filter_named(build, 'filters:assignee_ids')
+
+          expect(assignee_filter['must']).to contain_exactly(
+            { 'term' => { 'assignee_ids' => assignee_user.id } },
+            { 'term' => { 'assignee_ids' => other_user.id } }
+          )
+        end
+      end
+
+      context 'when not_assignee_ids option is provided' do
+        let(:options) { base_options.merge(not_assignee_ids: [assignee_user.id]) }
+
+        it 'applies the filter' do
+          assert_names_in_query(build, with: %w[filters:not_assignee_ids])
+        end
+
+        it 'queries the merge request assignee_ids field' do
+          assignee_filter = filter_named(build, 'filters:not_assignee_ids')
+
+          expect(assignee_filter['assignee_ids']).to eq([assignee_user.id])
+        end
+      end
+    end
+
+    describe 'created_at' do
+      it 'does not apply created_at filters by default' do
+        assert_names_in_query(build, without: %w[filters:created_after filters:created_before])
+      end
+
+      context 'when created_after option is provided' do
+        let(:options) { base_options.merge(created_after: '2025-01-01T00:00:00Z') }
+
+        it 'applies the filter' do
+          assert_names_in_query(build, with: %w[filters:created_after])
+        end
+
+        it 'queries the created_at field' do
+          created_filter = filter_named(build, 'filters:created_after')
+
+          expect(created_filter['must']).to eq({ 'range' => { 'created_at' => { 'gte' => '2025-01-01T00:00:00Z' } } })
+        end
+      end
+
+      context 'when created_before option is provided' do
+        let(:options) { base_options.merge(created_before: '2025-12-31T23:59:59Z') }
+
+        it 'applies the filter' do
+          assert_names_in_query(build, with: %w[filters:created_before])
+        end
+      end
+
+      context 'when both created_after and created_before options are provided' do
+        let(:options) do
+          base_options.merge(created_after: '2025-01-01T00:00:00Z', created_before: '2025-12-31T23:59:59Z')
+        end
+
+        it 'applies both filters' do
+          assert_names_in_query(build, with: %w[filters:created_after filters:created_before])
+        end
+      end
+    end
+
+    describe 'updated_at' do
+      it 'does not apply updated_at filters by default' do
+        assert_names_in_query(build, without: %w[filters:updated_after filters:updated_before])
+      end
+
+      context 'when updated_after option is provided' do
+        let(:options) { base_options.merge(updated_after: '2025-01-01T00:00:00Z') }
+
+        it 'applies the filter' do
+          assert_names_in_query(build, with: %w[filters:updated_after])
+        end
+
+        it 'queries the updated_at field' do
+          updated_filter = filter_named(build, 'filters:updated_after')
+
+          expect(updated_filter['must']).to eq({ 'range' => { 'updated_at' => { 'gte' => '2025-01-01T00:00:00Z' } } })
+        end
+      end
+
+      context 'when updated_before option is provided' do
+        let(:options) { base_options.merge(updated_before: '2025-12-31T23:59:59Z') }
+
+        it 'applies the filter' do
+          assert_names_in_query(build, with: %w[filters:updated_before])
+        end
+      end
+
+      context 'when both updated_after and updated_before options are provided' do
+        let(:options) do
+          base_options.merge(updated_after: '2025-01-01T00:00:00Z', updated_before: '2025-12-31T23:59:59Z')
+        end
+
+        it 'applies both filters' do
+          assert_names_in_query(build, with: %w[filters:updated_after filters:updated_before])
         end
       end
     end

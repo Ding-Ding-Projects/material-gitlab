@@ -59,7 +59,7 @@ describe('TracingListFilteredSearch', () => {
       expect(findDateRangeFilter().props('defaultMinDate')).toEqual(new Date('2024-05-08'));
     });
 
-    it('emits the filter event when the date range is changed', async () => {
+    it('emits the filter event on changing the date range', async () => {
       const dateRange = {
         value: '5m',
       };
@@ -98,7 +98,7 @@ describe('TracingListFilteredSearch', () => {
         expect(findAlert().exists()).toBe(true);
       });
 
-      it('clears the alert when selecting a correct date range', async () => {
+      it('clears the alert on selecting a correct date range', async () => {
         await findDateRangeFilter().vm.$emit('on-date-range-selected', {
           value: 'custom',
           startDate: new Date('2022-01-01'),
@@ -126,14 +126,14 @@ describe('TracingListFilteredSearch', () => {
       );
     });
 
-    it('emits the filter event when the search is submitted', async () => {
+    it('emits the filter event on submitting the search', async () => {
       const filterObj = {
         service: [{ operator: '=', value: 'some-service' }],
       };
 
       const filterTokens = filterObjToFilterToken(filterObj);
 
-      findFilteredSearchBar().vm.$emit('onFilter', filterTokens);
+      findFilteredSearchBar().vm.$emit('on-filter', filterTokens);
       await nextTick();
 
       expect(wrapper.emitted('filter')).toEqual([
@@ -153,8 +153,8 @@ describe('TracingListFilteredSearch', () => {
       expect(findFilteredSearchBar().props('initialSortBy')).toBe(wrapper.props('initialSort'));
     });
 
-    it('emits sort event onSort', () => {
-      findFilteredSearchBar().vm.$emit('onSort', 'duration_desc');
+    it('emits sort event on-sort', () => {
+      findFilteredSearchBar().vm.$emit('on-sort', 'duration_desc');
 
       expect(wrapper.emitted('sort')).toStrictEqual([['duration_desc']]);
     });

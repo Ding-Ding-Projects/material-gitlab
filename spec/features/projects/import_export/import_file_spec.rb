@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe 'Import/Export - project import integration test', :js, feature_category: :importers do
   let(:user) { create(:user) }
-  let(:file) { File.join(Rails.root, 'spec', 'features', 'projects', 'import_export', 'test_project_export.tar.gz') }
+  let(:file) { Rails.root.join("spec/features/projects/import_export/test_project_export.tar.gz").to_s }
   let(:export_path) { "#{Dir.tmpdir}/import_file_spec" }
 
   before do
@@ -23,9 +23,6 @@ RSpec.describe 'Import/Export - project import integration test', :js, feature_c
   context 'when selecting the namespace' do
     let(:user) { create(:admin) }
     let!(:namespace) { user.namespace }
-    let(:random_hex) { SecureRandom.hex }
-    let(:project_name) { 'Test Project Name' + random_hex }
-    let(:project_path) { 'test-project-name' + random_hex }
 
     it 'user imports an exported project successfully', :sidekiq_might_not_need_inline do
       visit new_project_path

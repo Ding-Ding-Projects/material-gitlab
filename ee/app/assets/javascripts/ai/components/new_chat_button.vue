@@ -1,17 +1,25 @@
 <script>
 // eslint-disable-next-line no-restricted-imports
 import { mapActions, mapState } from 'vuex';
-import { GlAvatar, GlButton, GlTooltipDirective, GlCollapsibleListbox, GlIcon } from '@gitlab/ui';
+import { uniqueId } from 'lodash-es';
+import {
+  GlAvatar,
+  GlButton,
+  GlTooltip,
+  GlTooltipDirective,
+  GlCollapsibleListbox,
+  GlIcon,
+} from '@gitlab/ui';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
-import { agentAvatarEntityId } from 'ee/ai/utils';
+import { agentAvatarEntityId } from 'ee/ai/shared/utils/agent_avatar_utils';
 import { __ } from '~/locale';
 import { ROUTE_TO_TAB } from 'ee/ai/duo_agents_platform/router/constants';
 import {
+  catalogAgentsFromResponse,
   getCatalogAgentsQuery,
   getFoundationalAgentsQuery,
   fetchMoreConfiguredAgents,
-} from '../duo_agentic_chat/utils/apollo_utils';
-import { catalogAgentsFromResponse } from '../duo_agentic_chat/utils/agent_utils';
+} from 'ee/ai/shared/utils/agent_catalog_utils';
 
 export default {
   name: 'NewChatButton',
@@ -20,13 +28,12 @@ export default {
     GlIcon,
     GlButton,
     GlCollapsibleListbox,
+    GlTooltip,
   },
   directives: {
     GlTooltip: GlTooltipDirective,
   },
   i18n: {
-    addNewChat: __('Add new chat'),
-    chatVerifiedAgent: __('Created and maintained by GitLab'),
     newLabel: __('New GitLab Duo Chat'),
   },
   props: {
@@ -63,7 +70,7 @@ export default {
         skip() {
           return !this.isAgentSelectEnabled;
         },
-        // NOTE any update here should also be made to ee/app/assets/javascripts/ai/duo_agentic_chat/components/duo_agentic_chat_state_manager.vue
+        // NOTE any update here should also be made to ee/app/assets/javascripts/duo_home/agentic_chat/components/duo_agentic_chat_state_manager_light.vue
         update: catalogAgentsFromResponse,
         result({ data }) {
           const pageInfo = data?.aiCatalogConfiguredItems?.pageInfo;
@@ -95,12 +102,17 @@ export default {
       catalogAgents: [],
       foundationalAgents: [],
       searchTerm: '',
+      isDropdownOpen: false,
+      toggleId: uniqueId('ai-new-chat-toggle-'),
     };
   },
   computed: {
     ...mapState(['currentAgent']),
     activeTab() {
       return ROUTE_TO_TAB[this.$route?.name];
+    },
+    tooltipText() {
+      return this.isChatDisabled ? this.chatDisabledTooltip : this.$options.i18n.newLabel;
     },
     agents() {
       return [...this.foundationalAgents, ...this.catalogAgents].map((agent) => ({
@@ -155,6 +167,10 @@ export default {
     onSearch(text) {
       this.searchTerm = text.toLowerCase();
     },
+    onHidden() {
+      this.isDropdownOpen = false;
+      this.clearSearchInput();
+    },
     clearSearchInput() {
       this.searchTerm = '';
 
@@ -176,63 +192,68 @@ export default {
 </script>
 
 <template>
-  <gl-collapsible-listbox
-    v-if="hasManyAgents"
-    ref="customAgentSelector"
-    :title="$options.i18n.addNewChat"
-    :toggle-text="$options.i18n.addNewChat"
-    :aria-label="$options.i18n.addNewChat"
-    :header-text="__('Choose an agent')"
-    :selected="selectedAgentValue"
-    :items="dropdownItems"
-    data-testid="add-new-agent-toggle"
-    category="primary"
-    variant="default"
-    size="small"
-    icon="pencil-square"
-    positioning-strategy="fixed"
-    class="ai-nav-icon-agents"
-    searchable
-    fluid-width
-    text-sr-only
-    no-caret
-    multiple
-    @select="onSelect"
-    @hidden="clearSearchInput"
-    @search="onSearch"
-  >
-    <template #list-item="{ item }">
-      <span class="gl-flex">
-        <gl-avatar
-          :size="24"
-          :entity-id="$options.agentAvatarEntityId(item.id)"
-          :entity-name="item.name"
-          :src="item.avatarUrl"
-          shape="circle"
-        />
-        <span class="gl-flex gl-w-31 gl-flex-col gl-pl-3">
-          <span class="gl-mb-1 gl-inline-block gl-break-all gl-font-bold">
-            {{ item.name }}
-            <gl-icon
-              v-if="item.foundational"
-              v-gl-tooltip
-              name="tanuki-verified"
-              variant="subtle"
-              :title="$options.i18n.chatVerifiedAgent"
-            />
-          </span>
-          <span
-            v-gl-tooltip.bottom.viewport
-            :title="item.description"
-            class="gl-line-clamp-3 gl-text-sm gl-text-subtle"
-            data-testid="new-agent-description"
-          >
-            {{ item.description }}
+  <div v-if="hasManyAgents" class="gl-inline-flex" @pointerleave="$emit('hide-tooltips')">
+    <gl-collapsible-listbox
+      ref="customAgentSelector"
+      :toggle-id="toggleId"
+      :toggle-text="$options.i18n.newLabel"
+      :toggle-class="{ 'gl-opacity-5': isChatDisabled }"
+      :header-text="__('Choose an agent')"
+      :selected="selectedAgentValue"
+      :items="dropdownItems"
+      data-testid="add-new-agent-toggle"
+      category="primary"
+      variant="default"
+      size="small"
+      icon="pencil-square"
+      positioning-strategy="fixed"
+      class="ai-nav-icon-agents"
+      searchable
+      fluid-width
+      text-sr-only
+      no-caret
+      multiple
+      @select="onSelect"
+      @shown="isDropdownOpen = true"
+      @hidden="onHidden"
+      @search="onSearch"
+    >
+      <template #list-item="{ item }">
+        <span class="gl-flex">
+          <gl-avatar
+            :size="24"
+            :entity-id="$options.agentAvatarEntityId(item.id)"
+            :entity-name="item.name"
+            :src="item.avatarUrl"
+            shape="circle"
+          />
+          <span class="gl-flex gl-w-31 gl-flex-col gl-pl-3">
+            <span class="gl-mb-1 gl-inline-block gl-break-all gl-font-bold">
+              {{ item.name }}
+              <gl-icon
+                v-if="item.foundational"
+                v-gl-tooltip
+                name="tanuki-verified"
+                variant="subtle"
+                :title="__('Created and maintained by GitLab')"
+              />
+            </span>
+            <span
+              v-gl-tooltip.bottom
+              :title="item.description"
+              class="gl-line-clamp-3 gl-text-sm gl-text-subtle"
+              data-testid="new-agent-description"
+            >
+              {{ item.description }}
+            </span>
           </span>
         </span>
-      </span>
-    </template>
-  </gl-collapsible-listbox>
+      </template>
+    </gl-collapsible-listbox>
+    <gl-tooltip v-if="!isDropdownOpen" :target="toggleId" placement="left">
+      {{ tooltipText }}
+    </gl-tooltip>
+  </div>
   <gl-button
     v-else
     v-gl-tooltip.left
@@ -243,7 +264,7 @@ export default {
     category="primary"
     variant="default"
     :aria-label="$options.i18n.newLabel"
-    :title="isChatDisabled ? chatDisabledTooltip : $options.i18n.newLabel"
+    :title="tooltipText"
     :aria-disabled="isChatDisabled"
     data-testid="ai-new-toggle"
     @mouseout="$emit('hide-tooltips')"

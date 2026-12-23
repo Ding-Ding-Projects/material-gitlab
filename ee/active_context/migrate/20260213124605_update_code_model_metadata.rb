@@ -8,11 +8,11 @@ class UpdateCodeModelMetadata < ActiveContext::Migration[1.0]
   end
 
   def skip?
-    ::Gitlab::AiGateway.has_self_hosted_ai_gateway?
+    ::Ai::ActiveContext.user_selects_embedding_model?
   end
 
   def metadata
-    model_metadata = { model_ref: 'text_embedding_005_vertex', field: 'embeddings_v1' }
+    model_metadata = { model_ref: 'text_embedding_005_vertex', field: 'embeddings_v1', model_type: 'gitlab_managed' }
 
     {
       current_indexing_embedding_model: model_metadata,

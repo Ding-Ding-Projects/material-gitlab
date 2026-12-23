@@ -37,6 +37,17 @@ RSpec.describe 'UserAddOnAssignmentBulkCreate', feature_category: :seat_cost_man
     end
   end
 
+  shared_examples 'records the bulk seat assignment author' do
+    it 'records the signed-in user on each create version' do
+      post_graphql_mutation(mutation, current_user: current_user)
+
+      versions = GitlabSubscriptions::UserAddOnAssignmentVersion.where(purchase_id: add_on_purchase.id, event: 'create')
+      expect(versions.pluck(:user_id, :whodunnit)).to contain_exactly(
+        [assignee_user.id, current_user.id.to_s], [assignee_user_2.id, current_user.id.to_s]
+      )
+    end
+  end
+
   shared_examples 'partial success response' do
     it 'returns expected response' do
       post_graphql_mutation(mutation, current_user: current_user)
@@ -152,11 +163,7 @@ RSpec.describe 'UserAddOnAssignmentBulkCreate', feature_category: :seat_cost_man
     }
   end
 
-  context 'on Gitlab.com/Saas' do
-    before do
-      stub_saas_features(gitlab_com_subscriptions: true)
-    end
-
+  context 'on Gitlab.com/Saas', :saas_gitlab_com_subscriptions do
     let_it_be(:current_user) { create(:user) }
     let_it_be(:namespace) { create(:group) }
     let_it_be_with_reload(:add_on_purchase) do
@@ -177,6 +184,45 @@ RSpec.describe 'UserAddOnAssignmentBulkCreate', feature_category: :seat_cost_man
       end
 
       it_behaves_like 'success response'
+      it_behaves_like 'records the bulk seat assignment author'
+
+      context 'when the user reaches the bulk create rate limit', :freeze_time, :clean_gitlab_redis_rate_limiting do
+        let_it_be(:other_owner) { create(:user, owner_of: namespace) }
+
+        let(:limit) { 2 }
+
+        before do
+          stub_application_setting(user_add_on_assignment_bulk_create_limit: limit)
+          2.times { post_graphql_mutation(mutation, current_user: current_user) }
+          add_on_purchase.assigned_users.delete_all
+        end
+
+        it 'rejects the next call without assigning seats', :aggregate_failures do
+          expect { post_graphql_mutation(mutation, current_user: current_user) }
+            .not_to change { add_on_purchase.assigned_users.count }
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+          expect_graphql_errors_to_include(Gitlab::ApplicationRateLimiter.throttled_error_message)
+        end
+
+        it 'does not limit another user', :aggregate_failures do
+          post_graphql_mutation(mutation, current_user: other_owner)
+
+          expect_graphql_errors_to_be_empty
+          expect(add_on_purchase.assigned_users.count).to eq(2)
+        end
+
+        context 'when the limit is 0' do
+          let(:limit) { 0 }
+
+          it 'does not limit the user', :aggregate_failures do
+            post_graphql_mutation(mutation, current_user: current_user)
+
+            expect_graphql_errors_to_be_empty
+            expect(add_on_purchase.assigned_users.count).to eq(2)
+          end
+        end
+      end
 
       it_behaves_like 'authorizing granular token permissions for GraphQL', :create_add_on_assignment do
         let(:user) { current_user }
@@ -240,6 +286,8 @@ RSpec.describe 'UserAddOnAssignmentBulkCreate', feature_category: :seat_cost_man
     let_it_be_with_reload(:add_on_purchase) do
       create(:gitlab_subscription_add_on_purchase, :self_managed, add_on: add_on)
     end
+
+    it_behaves_like 'records the bulk seat assignment author'
 
     it_behaves_like 'authorizing granular token permissions for GraphQL', :create_add_on_assignment do
       let(:user) { current_user }

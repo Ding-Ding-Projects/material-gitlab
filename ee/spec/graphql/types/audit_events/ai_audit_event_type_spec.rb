@@ -3,8 +3,12 @@
 require 'spec_helper'
 
 RSpec.describe GitlabSchema.types['AiAuditEvent'], feature_category: :duo_agent_platform do
+  include GraphqlHelpers
+
   it 'has the expected fields' do
-    expected_fields = %i[id event_name created_at workflow_id ip_address details author human_author]
+    expected_fields = %i[
+      id event_name created_at workflow_id session_id ip_address details author human_author compliance_violations
+    ]
 
     expect(described_class).to have_graphql_fields(*expected_fields)
   end
@@ -13,8 +17,12 @@ RSpec.describe GitlabSchema.types['AiAuditEvent'], feature_category: :duo_agent_
     expect(described_class.fields['id'].type.to_type_signature).to eq('ID!')
   end
 
-  it 'exposes workflowId as non-null GraphQL ID' do
-    expect(described_class.fields['workflowId'].type.to_type_signature).to eq('ID!')
+  it 'exposes workflowId as nullable GraphQL ID' do
+    expect(described_class.fields['workflowId'].type.to_type_signature).to eq('ID')
+  end
+
+  it 'exposes sessionId as nullable AI governance session global ID' do
+    expect(described_class.fields['sessionId'].type.to_type_signature).to eq('AiGovernanceSessionID')
   end
 
   it 'exposes createdAt as non-null Time' do
@@ -44,8 +52,62 @@ RSpec.describe GitlabSchema.types['AiAuditEvent'], feature_category: :duo_agent_
 
     # Lightweight stand-ins for the GraphQL field resolver mechanics. We only
     # care that `hash_or_attr` reads from the right place on each backend.
-    def resolve(field_name, record)
-      described_class.send(:new, record, {}).public_send(field_name)
+    def resolve(field_name, record, context = {})
+      described_class.send(:new, record, context).public_send(field_name)
+    end
+
+    describe 'compliance_violations' do
+      let_it_be(:project) { create(:project, :in_group) }
+      let_it_be(:user) { create(:user, owner_of: project) }
+      let_it_be(:control) { create(:compliance_requirements_control, namespace: project.root_namespace) }
+      let_it_be(:violation) do
+        create(:project_compliance_violation, :ai_audit_event,
+          project: project, namespace: project.namespace, compliance_control: control)
+      end
+
+      let(:ar_record) { instance_double(::AuditEvents::AiAuditEvent, id: 42, cloud_event_id: violation.audit_event_cloud_id) }
+      let(:hash_row) { { 'id' => violation.audit_event_cloud_id } }
+
+      before do
+        stub_licensed_features(project_level_compliance_violations_report: true)
+      end
+
+      it 'resolves readable violations for both ActiveRecord records and ClickHouse hash rows', :aggregate_failures do
+        [ar_record, hash_row].each do |record|
+          expect(batch_sync { resolve(:compliance_violations, record, { current_user: user }) }).to eq([violation])
+        end
+      end
+    end
+
+    describe 'workflow_id and session_id' do
+      using RSpec::Parameterized::TableSyntax
+
+      let(:session_gid) { ::Gitlab::GlobalId.build(model_name: 'Ai::Governance::Session', id: 9) }
+
+      where(:workflow_id, :ai_governance_session_id, :expected_workflow_id, :expected_session_id) do
+        7   | 0   | 7   | nil
+        7   | nil | 7   | nil
+        0   | 9   | nil | ref(:session_gid)
+        nil | 9   | nil | ref(:session_gid)
+      end
+
+      with_them do
+        let(:ar_record) do
+          instance_double(::AuditEvents::AiAuditEvent, workflow_id: workflow_id,
+            ai_governance_session_id: ai_governance_session_id)
+        end
+
+        let(:hash_row) do
+          { 'workflow_id' => workflow_id, 'ai_governance_session_id' => ai_governance_session_id }
+        end
+
+        it 'returns the ID only when it is set, for both backends', :aggregate_failures do
+          [ar_record, hash_row].each do |record|
+            expect(resolve(:workflow_id, record)).to eq(expected_workflow_id)
+            expect(resolve(:session_id, record)).to eq(expected_session_id)
+          end
+        end
+      end
     end
 
     context 'with an ActiveRecord record (Postgres path)' do
@@ -67,6 +129,18 @@ RSpec.describe GitlabSchema.types['AiAuditEvent'], feature_category: :duo_agent_
 
       it 'prefers cloud_event_id for the GraphQL id' do
         expect(resolve(:id, record)).to eq(cloud_event_id)
+      end
+
+      context 'without a cloud_event_id' do
+        let(:record) do
+          instance_double(::AuditEvents::AiAuditEvent, id: 42, cloud_event_id: nil, details: nil)
+        end
+
+        it 'returns no compliance violations without querying, since the row id is not a UUID' do
+          expect(::ComplianceManagement::Projects::ComplianceViolation).not_to receive(:for_audit_event_cloud_ids)
+
+          expect(resolve(:compliance_violations, record)).to eq([])
+        end
       end
 
       it 'returns event_name, workflow_id, and created_at directly' do
@@ -195,6 +269,58 @@ RSpec.describe GitlabSchema.types['AiAuditEvent'], feature_category: :duo_agent_
       context 'when details JSON does not contain human_author_id' do
         it 'returns nil for human_author' do
           expect(resolve(:human_author, record)).to be_nil
+        end
+      end
+    end
+
+    context 'with a Hash row without details (ClickHouse page row)' do
+      let_it_be(:human) { create(:user) }
+
+      let(:record) do
+        { 'id' => cloud_event_id, 'event_name' => 'ai_llm_input_sent', 'workflow_id' => 7,
+          'ai_governance_session_id' => 0, 'traversal_path' => '1/2/', 'author_id' => author.id }
+      end
+
+      let(:loaded_details) { { cloud_event_id => %({"token_count":12,"human_author_id":#{human.id}}) } }
+
+      before do
+        allow(::AuditEvents::AiAuditEvents::ClickHouseFinder).to receive(:details_by_id)
+          .with([record]).and_return(loaded_details)
+      end
+
+      it 'loads details lazily and parses them' do
+        expect(batch_sync { resolve(:details, record) }).to eq('token_count' => 12, 'human_author_id' => human.id)
+      end
+
+      it 'resolves human_author from the loaded details' do
+        expect(batch_sync { resolve(:human_author, record) }).to eq(human)
+      end
+
+      it 'returns nil for human_author when the loaded details have no human_author_id' do
+        loaded_details[cloud_event_id] = '{"token_count":12}'
+
+        expect(batch_sync { resolve(:human_author, record) }).to be_nil
+      end
+
+      it 'loads details once for details and human_author' do
+        instance = described_class.send(:new, record, {})
+
+        expect(::AuditEvents::AiAuditEvents::ClickHouseFinder)
+          .to receive(:details_by_id).once.and_return(loaded_details)
+
+        batch_sync { [instance.details, instance.human_author] }
+      end
+
+      it 'pools rows of one kind into one lookup and keeps workflow and session rows apart' do
+        other_workflow_record = record.merge('id' => SecureRandom.uuid, 'workflow_id' => 8)
+        session_record = record.merge('id' => SecureRandom.uuid, 'workflow_id' => 0, 'ai_governance_session_id' => 5)
+
+        finder = ::AuditEvents::AiAuditEvents::ClickHouseFinder
+        expect(finder).to receive(:details_by_id).with([record, other_workflow_record]).and_return({})
+        expect(finder).to receive(:details_by_id).with([session_record]).and_return({})
+
+        batch_sync do
+          [resolve(:details, record), resolve(:details, other_workflow_record), resolve(:details, session_record)]
         end
       end
     end

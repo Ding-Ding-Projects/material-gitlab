@@ -20,11 +20,15 @@ describe('AttributeRows', () => {
   const findExperimentNotice = () => wrapper.findByTestId('experiment-notice');
 
   describe('initial rendering', () => {
-    it('renders a single empty row when policyScope is empty', () => {
-      createComponent();
+    describe('when policyScope is empty', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findRows()).toHaveLength(1);
-      expect(findFirstSelector().props('policyScope')).toEqual({});
+      it('renders a single empty row', () => {
+        expect(findRows()).toHaveLength(1);
+        expect(findFirstSelector().props('policyScope')).toEqual({});
+      });
     });
 
     it('renders the experiment notice banner', () => {
@@ -81,30 +85,36 @@ describe('AttributeRows', () => {
       ]);
     });
 
-    it('recomputes disabled keys when a row changes category', async () => {
-      findSelectors()
-        .at(0)
-        .vm.$emit('changed', { new_category: { including: [] } });
-      await nextTick();
+    describe('when a row changes category', () => {
+      it('recomputes disabled keys', async () => {
+        findSelectors()
+          .at(0)
+          .vm.$emit('changed', { new_category: { including: [] } });
+        await nextTick();
 
-      expect(findSelectors().at(1).props('disabledCategoryKeys')).toEqual(['new_category']);
+        expect(findSelectors().at(1).props('disabledCategoryKeys')).toEqual(['new_category']);
+      });
     });
   });
 
   describe('add row', () => {
-    it('appends an empty row when the Add button is clicked', async () => {
-      createComponent({
-        propsData: {
-          policyScope: { business_impact: { including: [{ id: 1 }] } },
-        },
+    describe('when the Add button is clicked', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: {
+            policyScope: { business_impact: { including: [{ id: 1 }] } },
+          },
+        });
       });
 
-      expect(findRows()).toHaveLength(1);
+      it('appends an empty row', async () => {
+        expect(findRows()).toHaveLength(1);
 
-      await findAddRowButton().vm.$emit('click');
+        await findAddRowButton().vm.$emit('click');
 
-      expect(findRows()).toHaveLength(2);
-      expect(findSelectors().at(1).props('policyScope')).toEqual({});
+        expect(findRows()).toHaveLength(2);
+        expect(findSelectors().at(1).props('policyScope')).toEqual({});
+      });
     });
 
     it('disables the Add button while any row is empty', async () => {
@@ -120,15 +130,19 @@ describe('AttributeRows', () => {
       expect(findAddRowButton().props('disabled')).toBe(false);
     });
 
-    it('disables the Add button when the disabled prop is true', () => {
-      createComponent({
-        propsData: {
-          disabled: true,
-          policyScope: { business_impact: { including: [{ id: 1 }] } },
-        },
+    describe('when the disabled prop is true', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: {
+            disabled: true,
+            policyScope: { business_impact: { including: [{ id: 1 }] } },
+          },
+        });
       });
 
-      expect(findAddRowButton().props('disabled')).toBe(true);
+      it('disables the Add button', () => {
+        expect(findAddRowButton().props('disabled')).toBe(true);
+      });
     });
 
     it('disables the Add button once every available category has a row', async () => {
@@ -201,15 +215,19 @@ describe('AttributeRows', () => {
       expect(findRows()).toHaveLength(1);
     });
 
-    it('hides the remove button when only one row is rendered', () => {
-      createComponent({
-        propsData: {
-          policyScope: { business_impact: { including: [{ id: 1 }] } },
-        },
+    describe('when only one row is rendered', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: {
+            policyScope: { business_impact: { including: [{ id: 1 }] } },
+          },
+        });
       });
 
-      expect(findRows()).toHaveLength(1);
-      expect(findRemoveButtons()).toHaveLength(0);
+      it('hides the remove button', () => {
+        expect(findRows()).toHaveLength(1);
+        expect(findRemoveButtons()).toHaveLength(0);
+      });
     });
 
     it('shows the remove button on every row once a second row is added', async () => {
@@ -249,23 +267,27 @@ describe('AttributeRows', () => {
       });
     });
 
-    it('produces a scope with two category keys when two rows are filled', async () => {
-      createComponent();
+    describe('when two rows are filled', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      findSelectors()
-        .at(0)
-        .vm.$emit('changed', { business_impact: { including: [] } });
-      await nextTick();
+      it('produces a scope with two category keys', async () => {
+        findSelectors()
+          .at(0)
+          .vm.$emit('changed', { business_impact: { including: [] } });
+        await nextTick();
 
-      await findAddRowButton().vm.$emit('click');
+        await findAddRowButton().vm.$emit('click');
 
-      findSelectors()
-        .at(1)
-        .vm.$emit('changed', { exposure: { including: [{ id: 3 }] } });
+        findSelectors()
+          .at(1)
+          .vm.$emit('changed', { exposure: { including: [{ id: 3 }] } });
 
-      expect(wrapper.emitted('changed').at(-1)[0]).toEqual({
-        business_impact: { including: [] },
-        exposure: { including: [{ id: 3 }] },
+        expect(wrapper.emitted('changed').at(-1)[0]).toEqual({
+          business_impact: { including: [] },
+          exposure: { including: [{ id: 3 }] },
+        });
       });
     });
   });
@@ -281,83 +303,99 @@ describe('AttributeRows', () => {
   });
 
   describe('external policyScope changes', () => {
-    it('rebuilds rows when the parent replaces policyScope with a different set of categories', async () => {
-      createComponent({
-        propsData: {
-          policyScope: { business_impact: { including: [{ id: 1 }] } },
-        },
+    describe('when the parent replaces policyScope with a different set of categories', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: {
+            policyScope: { business_impact: { including: [{ id: 1 }] } },
+          },
+        });
       });
 
-      expect(findRows()).toHaveLength(1);
-      expect(findSelectors().at(0).props('policyScope')).toEqual({
-        business_impact: { including: [{ id: 1 }] },
-      });
-
-      await wrapper.setProps({
-        policyScope: {
+      it('rebuilds rows', async () => {
+        expect(findRows()).toHaveLength(1);
+        expect(findSelectors().at(0).props('policyScope')).toEqual({
           business_impact: { including: [{ id: 1 }] },
-          exposure: { including: [{ id: 3 }] },
-        },
-      });
+        });
 
-      expect(findRows()).toHaveLength(2);
-      expect(findSelectors().at(1).props('policyScope')).toEqual({
-        exposure: { including: [{ id: 3 }] },
-      });
-    });
-
-    it('rebuilds rows when a category’s including ids change externally on the same set of keys', async () => {
-      createComponent({
-        propsData: {
-          policyScope: { business_impact: { including: [{ id: 1 }] } },
-        },
-      });
-
-      await wrapper.setProps({
-        policyScope: { business_impact: { including: [{ id: 7 }, { id: 8 }] } },
-      });
-
-      expect(findSelectors().at(0).props('policyScope')).toEqual({
-        business_impact: { including: [{ id: 7 }, { id: 8 }] },
-      });
-    });
-
-    it('does not rebuild rows when the round-tripped policyScope matches the current aggregate', async () => {
-      createComponent({
-        propsData: {
-          policyScope: { business_impact: { including: [{ id: 1 }] } },
-        },
-      });
-
-      const originalInstance = findSelectors().at(0).vm;
-
-      await wrapper.setProps({
-        policyScope: { business_impact: { including: [{ id: 1 }] } },
-      });
-
-      expect(findSelectors().at(0).vm).toBe(originalInstance);
-    });
-
-    it('ignores reserved-key-only changes when deciding whether to rebuild', async () => {
-      createComponent({
-        propsData: {
+        await wrapper.setProps({
           policyScope: {
-            projects: { excluding: [{ id: 1 }] },
+            business_impact: { including: [{ id: 1 }] },
+            exposure: { including: [{ id: 3 }] },
+          },
+        });
+
+        expect(findRows()).toHaveLength(2);
+        expect(findSelectors().at(1).props('policyScope')).toEqual({
+          exposure: { including: [{ id: 3 }] },
+        });
+      });
+    });
+
+    describe('when a category’s including ids change externally on the same set of keys', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: {
+            policyScope: { business_impact: { including: [{ id: 1 }] } },
+          },
+        });
+      });
+
+      it('rebuilds rows', async () => {
+        await wrapper.setProps({
+          policyScope: { business_impact: { including: [{ id: 7 }, { id: 8 }] } },
+        });
+
+        expect(findSelectors().at(0).props('policyScope')).toEqual({
+          business_impact: { including: [{ id: 7 }, { id: 8 }] },
+        });
+      });
+    });
+
+    describe('when the round-tripped policyScope matches the current aggregate', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: {
+            policyScope: { business_impact: { including: [{ id: 1 }] } },
+          },
+        });
+      });
+
+      it('does not rebuild rows', async () => {
+        const originalInstance = findSelectors().at(0).vm;
+
+        await wrapper.setProps({
+          policyScope: { business_impact: { including: [{ id: 1 }] } },
+        });
+
+        expect(findSelectors().at(0).vm).toBe(originalInstance);
+      });
+    });
+
+    describe('when only reserved keys change', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: {
+            policyScope: {
+              projects: { excluding: [{ id: 1 }] },
+              business_impact: { including: [{ id: 1 }] },
+            },
+          },
+        });
+      });
+
+      it('does not rebuild rows', async () => {
+        const originalInstance = findSelectors().at(0).vm;
+
+        await wrapper.setProps({
+          policyScope: {
+            projects: { excluding: [{ id: 2 }] },
             business_impact: { including: [{ id: 1 }] },
           },
-        },
+        });
+
+        expect(findSelectors().at(0).vm).toBe(originalInstance);
       });
-
-      const originalInstance = findSelectors().at(0).vm;
-
-      await wrapper.setProps({
-        policyScope: {
-          projects: { excluding: [{ id: 2 }] },
-          business_impact: { including: [{ id: 1 }] },
-        },
-      });
-
-      expect(findSelectors().at(0).vm).toBe(originalInstance);
     });
   });
 

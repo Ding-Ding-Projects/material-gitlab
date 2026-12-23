@@ -1,7 +1,7 @@
 ---
-stage: Tenant Scale
+stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Disaster Recovery (Geo)
 description: Recover from a disaster, using a Geo instance.
 ---
@@ -25,7 +25,7 @@ Some [known issues](../_index.md#known-issues) exist.
 
 ## Secondary sites with selective synchronization enabled
 
-Promoting a secondary site with selective synchronization enabled results in **permanent data loss**
+Promoting a secondary site with selective synchronization enabled results in permanent data loss
 for all data that was not replicated to that secondary site. For more information, see
 [Promoting a secondary site with selective synchronization enabled](../replication/selective_synchronization.md#promoting-a-secondary-site-with-selective-synchronization-enabled).
 
@@ -125,7 +125,7 @@ order to avoid unnecessary data loss.
 
 > [!warning]
 > If the primary site goes offline, there may be data saved on the primary site
-> that have not been replicated to the secondary site. This data should be treated
+> that has not been replicated to the secondary site. This data should be treated
 > as lost if you proceed.
 
 If an outage on the primary site happens, you should do everything possible to
@@ -198,7 +198,7 @@ Note the following when promoting a secondary:
      sudo gitlab-ctl geo promote
      ```
 
-   - To promote the secondary site to primary **without any further confirmation**:
+   - To promote the secondary site to primary without any further confirmation:
 
      ```shell
      sudo gitlab-ctl geo promote --force
@@ -209,14 +209,24 @@ Note the following when promoting a secondary:
 1. If successful, the secondary site is now promoted to the primary site.
 
 When you run `gitlab-ctl geo promote`, a [`gitlab-cluster.json`](#the-gitlab-clusterjson-file)
-file is created on the node. The file overrides Geo role settings in `gitlab.rb`
-when you reconfigure.
+file is created on the node.
+The file overrides Geo settings in `gitlab.rb` when you reconfigure.
+Depending on your GitLab version and configuration, the tracking database configuration
+can remain after promotion.
+To remove the tracking database configuration, complete the next step.
 
 ### Step 3. Removing the former secondary's tracking database
 
-If you have any `geo_secondary[]` configuration options enabled in your `/etc/gitlab/gitlab.rb`
-file, comment them out or remove them, and then [reconfigure GitLab](../../restart_gitlab.md#reconfigure-a-linux-package-installation)
+In your `/etc/gitlab/gitlab.rb` file, comment out or remove `geo_secondary_role` from `roles`,
+and any `geo_secondary[]` configuration options.
+Then [reconfigure GitLab](../../restart_gitlab.md#reconfigure-a-linux-package-installation)
 for the changes to take effect.
+
+If the reconfigure output says that PostgreSQL has settings that require a restart, restart PostgreSQL:
+
+```shell
+sudo gitlab-ctl restart postgresql
+```
 
 At this point, your promoted site is the new primary GitLab site. Optionally, if you wish to set up Geo again as a new secondary site, you can [bring the old site back as a secondary](bring_primary_back.md#configure-the-former-primary-site-to-be-a-secondary-site).
 
@@ -230,7 +240,7 @@ At this point, your promoted site is the new primary GitLab site. Optionally, if
      sudo gitlab-ctl geo promote
      ```
 
-   - To promote the secondary site to primary **without any further confirmation**:
+   - To promote the secondary site to primary without any further confirmation:
 
      ```shell
      sudo gitlab-ctl geo promote --force
@@ -244,7 +254,7 @@ At this point, your promoted site is the new primary GitLab site. Optionally, if
      sudo gitlab-ctl geo promote
      ```
 
-   - To promote the secondary site to primary **without any further confirmation**:
+   - To promote the secondary site to primary without any further confirmation:
 
      ```shell
      sudo gitlab-ctl geo promote --force
@@ -268,7 +278,7 @@ when you reconfigure.
      sudo gitlab-ctl geo promote
      ```
 
-   - To promote the secondary site to primary **without any further confirmation**:
+   - To promote the secondary site to primary without any further confirmation:
 
      ```shell
      sudo gitlab-ctl geo promote --force
@@ -282,7 +292,7 @@ when you reconfigure.
      sudo gitlab-ctl geo promote
      ```
 
-   - To promote the secondary site to primary **without any further confirmation**:
+   - To promote the secondary site to primary without any further confirmation:
 
      ```shell
      sudo gitlab-ctl geo promote --force
@@ -302,7 +312,7 @@ with the secondary site:
    sets the database to read-write. The instructions vary depending on where your database is hosted:
    - [Amazon RDS](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_ReadRepl.html#USER_ReadRepl.Promote)
    - [Azure PostgreSQL](https://learn.microsoft.com/en-us/azure/postgresql/single-server/how-to-read-replicas-portal#stop-replication)
-   - [Google Cloud SQL](https://cloud.google.com/sql/docs/mysql/replication/manage-replicas#promote-replica)
+   - [Google Cloud SQL](https://docs.cloud.google.com/sql/docs/postgres/replication/manage-replicas#promote-replica)
    - For other external PostgreSQL databases, save the following script in your
      secondary site, for example `/tmp/geo_promote.sh`, and modify the connection
      parameters to match your environment. Then, execute it to promote the replica:
@@ -333,7 +343,7 @@ with the secondary site:
      sudo gitlab-ctl geo promote
      ```
 
-   - To promote the secondary site to primary **without any further confirmation**:
+   - To promote the secondary site to primary without any further confirmation:
 
      ```shell
      sudo gitlab-ctl geo promote --force
@@ -347,7 +357,7 @@ with the secondary site:
      sudo gitlab-ctl geo promote
      ```
 
-   - To promote the secondary site to primary **without any further confirmation**:
+   - To promote the secondary site to primary without any further confirmation:
 
      ```shell
      sudo gitlab-ctl geo promote --force
@@ -473,7 +483,7 @@ and after that you also need two extra steps.
 1. Re-enable migrations now that PostgreSQL is restarted and listening on the
    private address.
 
-   Edit `/etc/gitlab/gitlab.rb` and **change** the configuration to `true`:
+   Edit `/etc/gitlab/gitlab.rb` and change the configuration to `true`:
 
    ```ruby
    gitlab_rails['auto_migrate'] = true
@@ -500,7 +510,7 @@ Found data inside the gitlabhq_production database! If you are sure you are in t
 After you have confirmed that you are on the appropriate secondary site, initiate the replication with `--force`.
 
 > [!warning]
-> Using `--force` causes **all existing data in the database on that secondary server to be deleted**.
+> Using `--force` causes all existing data in the database on that secondary server to be deleted.
 
 ## Promoting a secondary Geo cluster in the GitLab Helm chart
 
@@ -555,7 +565,7 @@ must disable the primary site:
      sudo gitlab-ctl geo promote
      ```
 
-   - To promote the secondary site node external to the Kubernetes cluster to primary **without any further confirmation**:
+   - To promote the secondary site node external to the Kubernetes cluster to primary without any further confirmation:
 
      ```shell
      sudo gitlab-ctl geo promote --force
@@ -615,8 +625,8 @@ must disable the primary site:
    helm upgrade --install --version <current Chart version> gitlab-geo gitlab/gitlab --namespace gitlab -f gitlab.yaml
    ```
 
-1. Verify you can connect to the newly promoted primary using the URL used previously for the secondary.
-1. Success! The secondary has now been promoted to primary.
+1. Verify you can connect to the newly promoted primary cluster with the URL used previously for the secondary cluster.
+1. Success! The secondary cluster has now been promoted to primary.
 
 ### Step 4. (Optional) Promote the OpenBao HA cluster
 
@@ -629,7 +639,7 @@ After the PostgreSQL replica is promoted to primary, restart the OpenBao pods so
 reconnect to the database now that it's writable:
 
 ```shell
-kubectl --namespace gitlab rollout restart deployment -l app=openbao
+kubectl --namespace gitlab rollout restart deployment -l app.kubernetes.io/name=openbao
 ```
 
 #### Configure JWT authentication
@@ -640,15 +650,15 @@ support failover to a secondary site that uses a different domain. For more info
 
 #### Restore the unseal secret if needed
 
-The unseal key on the secondary cluster must be the same as the one on the primary key,
-otherwise OpenBao won't be able to unseal the vault on the secondary.
+The unseal key on the secondary cluster must be the same as the one on the primary cluster.
+Otherwise, OpenBao cannot unseal the vault on the secondary cluster.
 
 If there's a mismatch, restore the `gitlab-openbao-unseal` secret on the secondary cluster
 from your [secrets backup](https://docs.gitlab.com/charts/backup-restore/backup/#back-up-the-secrets),
 then restart the OpenBao pods:
 
 ```shell
-kubectl --namespace gitlab rollout restart deployment -l app=openbao
+kubectl --namespace gitlab rollout restart deployment -l app.kubernetes.io/name=openbao
 ```
 
 #### Verify OpenBao is functional
@@ -656,7 +666,7 @@ kubectl --namespace gitlab rollout restart deployment -l app=openbao
 1. Check that all OpenBao pods are running:
 
    ```shell
-   kubectl --namespace gitlab get pods -l app=openbao
+   kubectl --namespace gitlab get pods -l app.kubernetes.io/name=openbao
    ```
 
 1. Test OpenBao integration by running a CI pipeline that uses a

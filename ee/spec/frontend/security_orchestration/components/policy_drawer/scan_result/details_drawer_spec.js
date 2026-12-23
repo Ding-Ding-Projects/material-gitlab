@@ -15,6 +15,7 @@ import MalwareBlockingAlert from 'ee/security_orchestration/components/policy_dr
 import {
   disabledSendBotMessageActionScanResultManifest,
   enabledSendBotMessageActionScanResultManifest,
+  mockDefaultBranchesScanResultManifest,
   mockProjectScanResultPolicy,
   mockProjectWithAllApproverTypesScanResultPolicy,
   mockProjectApprovalSettingsScanResultPolicy,
@@ -48,13 +49,13 @@ describe('DetailsDrawer component', () => {
 
   const findMalwareBlockingAlert = () => wrapper.findComponent(MalwareBlockingAlert);
 
-  const factory = ({ props, provide = {}, glFeatures = {} } = {}) => {
+  const factory = ({ props, glFeatures = {} } = {}) => {
     wrapper = shallowMountExtended(DetailsDrawer, {
       propsData: {
         policy: mockProjectScanResultPolicy,
         ...props,
       },
-      provide: { namespaceType: NAMESPACE_TYPES.PROJECT, glFeatures, ...provide },
+      provide: { namespaceType: NAMESPACE_TYPES.PROJECT, glFeatures },
       stubs: {
         DrawerLayout,
         GlSprintf,
@@ -110,47 +111,67 @@ describe('DetailsDrawer component', () => {
       });
 
       describe('send bot message', () => {
-        it('hides the text when it is disabled', () => {
-          factory({
-            props: {
-              policy: {
-                ...mockProjectWithAllApproverTypesScanResultPolicy,
-                yaml: disabledSendBotMessageActionScanResultManifest,
+        describe('when it is disabled', () => {
+          beforeEach(() => {
+            factory({
+              props: {
+                policy: {
+                  ...mockProjectWithAllApproverTypesScanResultPolicy,
+                  yaml: disabledSendBotMessageActionScanResultManifest,
+                },
               },
-            },
+            });
           });
-          expect(findBotMessage().exists()).toBe(false);
-          expect(findApprovalSubheader().exists()).toBe(false);
+
+          it('hides the text', () => {
+            expect(findBotMessage().exists()).toBe(false);
+            expect(findApprovalSubheader().exists()).toBe(false);
+          });
         });
 
-        it('shows the message when the action is not included', () => {
-          factory({ props: { policy: mockProjectScanResultPolicy } });
-          expect(findBotMessage().text()).toBe('Send a bot message when the conditions match.');
+        describe('when the action is not included', () => {
+          beforeEach(() => {
+            factory({ props: { policy: mockProjectScanResultPolicy } });
+          });
+
+          it('shows the message', () => {
+            expect(findBotMessage().text()).toBe('Send a bot message when the conditions match.');
+          });
         });
 
-        it('shows the message when the action is enabled', () => {
-          factory({
-            props: {
-              policy: {
-                ...mockProjectWithAllApproverTypesScanResultPolicy,
-                yaml: enabledSendBotMessageActionScanResultManifest,
+        describe('when the action is enabled', () => {
+          beforeEach(() => {
+            factory({
+              props: {
+                policy: {
+                  ...mockProjectWithAllApproverTypesScanResultPolicy,
+                  yaml: enabledSendBotMessageActionScanResultManifest,
+                },
               },
-            },
+            });
           });
-          expect(findBotMessage().text()).toBe('Send a bot message when the conditions match.');
+
+          it('shows the message', () => {
+            expect(findBotMessage().text()).toBe('Send a bot message when the conditions match.');
+          });
         });
 
-        it('shows the message when there are zero actions is enabled', () => {
-          factory({
-            props: {
-              policy: {
-                ...mockProjectWithAllApproverTypesScanResultPolicy,
-                yaml: zeroActionsScanResultManifest,
+        describe('when there are zero actions', () => {
+          beforeEach(() => {
+            factory({
+              props: {
+                policy: {
+                  ...mockProjectWithAllApproverTypesScanResultPolicy,
+                  yaml: zeroActionsScanResultManifest,
+                },
               },
-            },
+            });
           });
-          expect(findBotMessage().exists()).toBe(true);
-          expect(findApprovalSubheader().exists()).toBe(false);
+
+          it('shows the message', () => {
+            expect(findBotMessage().exists()).toBe(true);
+            expect(findApprovalSubheader().exists()).toBe(false);
+          });
         });
       });
 
@@ -198,35 +219,66 @@ describe('DetailsDrawer component', () => {
         expect(findToggleList().exists()).toBe(false);
       });
 
-      it('renders the summary for a license rule when licenses are present', () => {
+      it('renders the capitalized criteria message for a security scan rule with branch exceptions', () => {
         factory({
           props: {
             policy: {
               ...mockProjectScanResultPolicy,
-              yaml: allowDenyScanResultLicenseNonEmptyManifest,
+              yaml: mockDefaultBranchesScanResultManifest.replace(
+                'branches: []',
+                'branches: []\n    branch_exceptions:\n      - main',
+              ),
             },
           },
         });
-        expect(findSummary().text()).toContain(
-          'When license scanner finds any license matching  that is pre-existing and is in an open merge request targeting any protected branch.',
-        );
         expect(findToggleList().exists()).toBe(true);
+        expect(findSummary().text()).toContain('And all the following apply:');
+      });
+
+      describe('when licenses are present', () => {
+        beforeEach(() => {
+          factory({
+            props: {
+              policy: {
+                ...mockProjectScanResultPolicy,
+                yaml: allowDenyScanResultLicenseNonEmptyManifest,
+              },
+            },
+          });
+        });
+
+        it('renders the summary for a license rule', () => {
+          expect(findSummary().text()).toContain(
+            'When license scanner finds any license matching  that is pre-existing and is in an open merge request targeting any protected branch.',
+          );
+          expect(findToggleList().exists()).toBe(true);
+        });
       });
     });
 
     describe('license overrides', () => {
-      it('does not render LicenseOverridesViewList when no overrides are present', () => {
-        factory();
-        expect(findLicenseOverridesViewList().exists()).toBe(false);
+      describe('when no overrides are present', () => {
+        beforeEach(() => {
+          factory();
+        });
+
+        it('does not render LicenseOverridesViewList', () => {
+          expect(findLicenseOverridesViewList().exists()).toBe(false);
+        });
       });
 
-      it('renders LicenseOverridesViewList when license overrides are present', () => {
-        factory({
-          props: {
-            policy: { ...mockProjectScanResultPolicy, yaml: licenseOverridesScanResultManifest },
-          },
+      describe('when license overrides are present', () => {
+        beforeEach(() => {
+          factory({
+            props: {
+              policy: { ...mockProjectScanResultPolicy, yaml: licenseOverridesScanResultManifest },
+            },
+          });
         });
-        expect(findLicenseOverridesViewList().exists()).toBe(true);
+
+        it('renders LicenseOverridesViewList', () => {
+          expect(findLicenseOverridesViewList().exists()).toBe(true);
+        });
       });
 
       it('passes the correct items to LicenseOverridesViewList', () => {
@@ -258,33 +310,40 @@ describe('DetailsDrawer component', () => {
   });
 
   describe('policy exceptions bypass options', () => {
-    it('renders the policy exceptions when exceptions present in yaml', () => {
-      factory({
-        props: {
-          policy: { ...mockProjectScanResultPolicy, yaml: mockPolicyExceptionsScanResultManifest },
-        },
+    describe('when exceptions present in yaml', () => {
+      beforeEach(() => {
+        factory({
+          props: {
+            policy: {
+              ...mockProjectScanResultPolicy,
+              yaml: mockPolicyExceptionsScanResultManifest,
+            },
+          },
+        });
       });
 
-      expect(findPolicyExceptions().exists()).toBe(true);
-      expect(findPolicyExceptions().props('exceptions')).toEqual({
-        branches: [
-          {
-            source: {
-              pattern: 'master',
+      it('renders the policy exceptions', () => {
+        expect(findPolicyExceptions().exists()).toBe(true);
+        expect(findPolicyExceptions().props('exceptions')).toEqual({
+          branches: [
+            {
+              source: {
+                pattern: 'master',
+              },
+              target: {
+                name: '*test',
+              },
             },
-            target: {
-              name: '*test',
+            {
+              source: {
+                pattern: 'main',
+              },
+              target: {
+                name: '*test2',
+              },
             },
-          },
-          {
-            source: {
-              pattern: 'main',
-            },
-            target: {
-              name: '*test2',
-            },
-          },
-        ],
+          ],
+        });
       });
     });
   });
@@ -489,52 +548,57 @@ actions:
       actionApprovers: [{}],
     };
 
-    it('renders the alert when the flag is on and a scanner blocks malware', () => {
-      factory({
-        props: { policy: maliciousPolicy },
-        glFeatures: { securityPoliciesMalwareAttribute: true },
+    describe('when a scanner blocks malware', () => {
+      beforeEach(() => {
+        factory({
+          props: { policy: maliciousPolicy },
+        });
       });
 
-      expect(findMalwareBlockingAlert().exists()).toBe(true);
+      it('renders the alert', () => {
+        expect(findMalwareBlockingAlert().exists()).toBe(true);
+      });
     });
 
-    it('does not render the alert when the feature flag is off', () => {
-      factory({ props: { policy: maliciousPolicy } });
+    describe('when no scanner blocks malware', () => {
+      beforeEach(() => {
+        factory();
+      });
 
-      expect(findMalwareBlockingAlert().exists()).toBe(false);
-    });
-
-    it('does not render the alert when no scanner blocks malware', () => {
-      factory({ glFeatures: { securityPoliciesMalwareAttribute: true } });
-
-      expect(findMalwareBlockingAlert().exists()).toBe(false);
+      it('does not render the alert', () => {
+        expect(findMalwareBlockingAlert().exists()).toBe(false);
+      });
     });
   });
 
   describe('deny allow license exceptions table', () => {
-    it.each`
+    describe.each`
       yaml                                          | isDenied
       ${allowDenyScanResultLicenseNonEmptyManifest} | ${false}
       ${denyScanResultLicenseNonEmptyManifest}      | ${true}
-    `('renders allow deny list when license packages exist', ({ yaml, isDenied }) => {
-      factory({
-        props: {
-          policy: {
-            ...mockProjectScanResultPolicy,
-            yaml,
+    `('when license packages exist and isDenied is $isDenied', ({ yaml, isDenied }) => {
+      beforeEach(() => {
+        factory({
+          props: {
+            policy: {
+              ...mockProjectScanResultPolicy,
+              yaml,
+            },
           },
-        },
+        });
       });
 
-      expect(findDenyAllowViewList().exists()).toBe(true);
-      expect(findDenyAllowViewList().props('isDenied')).toBe(isDenied);
-      expect(findDenyAllowViewList().props('items')).toEqual([
-        { license: { value: 'MIT', text: 'MIT' }, exceptions: [] },
-        {
-          license: { value: 'NPM', text: 'NPM' },
-          exceptions: ['pkg:npm40angular/animation', 'pkg:npm40angular/animation@12.3.1'],
-        },
-      ]);
+      it('renders allow deny list', () => {
+        expect(findDenyAllowViewList().exists()).toBe(true);
+        expect(findDenyAllowViewList().props('isDenied')).toBe(isDenied);
+        expect(findDenyAllowViewList().props('items')).toEqual([
+          { license: { value: 'MIT', text: 'MIT' }, exceptions: [] },
+          {
+            license: { value: 'NPM', text: 'NPM' },
+            exceptions: ['pkg:npm40angular/animation', 'pkg:npm40angular/animation@12.3.1'],
+          },
+        ]);
+      });
     });
   });
 });

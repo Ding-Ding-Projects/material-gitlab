@@ -28,22 +28,22 @@ query getBranchRulesDetailsEE($projectPath: ID!, $buildMissing: Boolean = false)
                   id
                   name
                   avatarUrl
-                  webUrl
+                  webPath @gl_introduced(version: "19.7.0")
                 }
                 user {
                   id
                   name
                   username
                   avatarUrl
-                  webUrl
+                  webPath
                 }
               }
             }
           }
           modificationBlockedByPolicy
           protectedFromPushBySecurityPolicy
-          warnModificationBlockedByPolicy @gl_introduced(version: "18.8.0")
-          warnProtectedFromPushBySecurityPolicy @gl_introduced(version: "18.8.0")
+          warnModificationBlockedByPolicy
+          warnProtectedFromPushBySecurityPolicy
           pushAccessLevels {
             edges {
               node {
@@ -57,13 +57,13 @@ query getBranchRulesDetailsEE($projectPath: ID!, $buildMissing: Boolean = false)
                   id
                   name
                   avatarUrl
-                  webUrl
+                  webPath @gl_introduced(version: "19.7.0")
                 }
                 user {
                   id
                   name
                   avatarUrl
-                  webUrl
+                  webPath
                   username
                 }
                 deployKey {

@@ -1,8 +1,11 @@
 import Vue from 'vue';
 import VueRouter from 'vue-router';
+import VueApollo from 'vue-apollo';
 import { shallowMount } from '@vue/test-utils';
 import { initSinglePageApplication } from '~/vue_shared/spa';
+import createDefaultClient from '~/lib/graphql';
 import { injectVueAppBreadcrumbs } from '~/lib/utils/breadcrumbs';
+import SpaBreadcrumbs from '~/vue_shared/spa/components/spa_breadcrumbs.vue';
 import { activeNavigationWatcher } from '~/vue_shared/spa/utils/';
 import { resetHTMLFixture, setHTMLFixture } from 'helpers/fixtures';
 import RootComponent from '~/vue_shared/spa/components/spa_root.vue';
@@ -118,8 +121,30 @@ describe('initSinglePageApplication', () => {
         });
       });
 
-      it('calls the utility function for breadcrumbs', () => {
-        expect(injectVueAppBreadcrumbs).toHaveBeenCalled();
+      it('injects the default breadcrumbs component', () => {
+        expect(injectVueAppBreadcrumbs).toHaveBeenCalledWith(
+          mockRouter,
+          SpaBreadcrumbs,
+          expect.anything(),
+        );
+      });
+    });
+
+    describe('when breadcrumbComponent is provided', () => {
+      it('injects the provided component', () => {
+        const breadcrumbComponent = { name: 'CustomBreadcrumbs', render: (h) => h('div') };
+
+        initSinglePageApplication({
+          el: mockEl,
+          router: mockRouter,
+          breadcrumbComponent,
+        });
+
+        expect(injectVueAppBreadcrumbs).toHaveBeenCalledWith(
+          mockRouter,
+          breadcrumbComponent,
+          expect.anything(),
+        );
       });
     });
 
@@ -148,22 +173,6 @@ describe('initSinglePageApplication', () => {
         });
 
         expect(app.$options.provide).toEqual(provide);
-      });
-    });
-
-    describe('when passing propsData', () => {
-      it('passes propsData to Vue instance', () => {
-        const propsData = {
-          random: 'prop',
-        };
-
-        const app = initSinglePageApplication({
-          el: mockEl,
-          router: mockRouter,
-          propsData,
-        });
-
-        expect(app.$options.propsData).toEqual(propsData);
       });
     });
   });
@@ -207,52 +216,26 @@ describe('initSinglePageApplication', () => {
       });
     });
 
-    describe('when passing additional options', () => {
-      it('passes Pinia store through options', () => {
-        const mockPiniaStore = {
-          install: jest.fn(),
-          state: jest.fn(() => ({})),
-          scope: {},
-        };
+    describe('when apolloProvider is provided', () => {
+      let app;
+      let providedApolloProvider;
 
-        const options = {
-          pinia: mockPiniaStore,
-        };
+      beforeEach(() => {
+        providedApolloProvider = new VueApollo({ defaultClient: {} });
 
-        const app = initSinglePageApplication({
+        app = initSinglePageApplication({
           el: mockEl,
           router: mockRouter,
-          options,
+          apolloProvider: providedApolloProvider,
         });
-
-        expect(app.$options.pinia).toBe(mockPiniaStore);
       });
 
-      it('passes multiple additional options to Vue instance', () => {
-        const customDirective = {
-          bind() {},
-          update() {},
-        };
+      it('uses the provided Apollo provider', () => {
+        expect(app.$options.apolloProvider).toBe(providedApolloProvider);
+      });
 
-        const options = {
-          directives: {
-            customDirective,
-          },
-          methods: {
-            customMethod() {
-              return 'method result';
-            },
-          },
-        };
-
-        const app = initSinglePageApplication({
-          el: mockEl,
-          router: mockRouter,
-          options,
-        });
-
-        expect(app.$options.directives.customDirective).toBe(customDirective);
-        expect(app.$options.methods.customMethod).toBe(options.methods.customMethod);
+      it('does not create another Apollo provider', () => {
+        expect(createDefaultClient).not.toHaveBeenCalled();
       });
     });
   });

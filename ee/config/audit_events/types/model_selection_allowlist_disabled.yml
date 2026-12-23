@@ -1,0 +1,10 @@
+---
+name: model_selection_allowlist_disabled
+description: The model allowlist for an AI feature is disabled for an instance or top-level group
+introduced_by_issue: https://gitlab.com/gitlab-org/gitlab/-/work_items/645859
+introduced_by_mr: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/249434
+feature_category: model_selection
+milestone: '19.8'
+saved_to_database: true
+streamed: true
+scope: [Instance, Group]

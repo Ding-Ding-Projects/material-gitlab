@@ -1,8 +1,9 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require_relative '../../../../../app/models/concerns/checksummable'
 
-RSpec.describe Gitlab::Ci::Trace::SectionParser do
+RSpec.describe Gitlab::Ci::Trace::SectionParser, feature_category: :continuous_integration do
   def lines_with_pos(text)
     pos = 0
     StringIO.new(text).each_line do |line|
@@ -22,23 +23,23 @@ RSpec.describe Gitlab::Ci::Trace::SectionParser do
 
   let(:lines) { build_lines('') }
 
-  subject { described_class.new(lines) }
+  subject(:parser) { described_class.new(lines) }
 
   describe '#sections' do
     before do
-      subject.parse!
+      parser.parse!
     end
 
     context 'empty trace' do
       let(:lines) { build_lines('') }
 
-      it { expect(subject.sections).to be_empty }
+      it { expect(parser.sections).to be_empty }
     end
 
     context 'with a sectionless trace' do
       let(:lines) { build_lines("line 1\nline 2\n") }
 
-      it { expect(subject.sections).to be_empty }
+      it { expect(parser.sections).to be_empty }
     end
 
     context 'with trace markers' do
@@ -48,10 +49,10 @@ RSpec.describe Gitlab::Ci::Trace::SectionParser do
       let(:section_b) { section('b', start_time, section_b_duration, "another line\n") }
       let(:lines) { build_lines(section_a + section_b) }
 
-      it { expect(subject.sections.size).to eq(2) }
-      it { expect(subject.sections[1][:name]).to eq('b') }
-      it { expect(subject.sections[1][:date_start]).to eq(start_time) }
-      it { expect(subject.sections[1][:date_end]).to eq(start_time + section_b_duration) }
+      it { expect(parser.sections.size).to eq(2) }
+      it { expect(parser.sections[1][:name]).to eq('b') }
+      it { expect(parser.sections[1][:date_start]).to eq(start_time) }
+      it { expect(parser.sections[1][:date_end]).to eq(start_time + section_b_duration) }
     end
   end
 
@@ -60,11 +61,11 @@ RSpec.describe Gitlab::Ci::Trace::SectionParser do
       let(:lines) { build_lines('section_section_section_') }
 
       it 'must find 3 possible section start but no complete sections' do
-        expect(subject).to receive(:find_next_marker).exactly(3).times.and_call_original
+        expect(parser).to receive(:find_next_marker).exactly(3).times.and_call_original
 
-        subject.parse!
+        parser.parse!
 
-        expect(subject.sections).to be_empty
+        expect(parser.sections).to be_empty
       end
     end
 
@@ -74,11 +75,11 @@ RSpec.describe Gitlab::Ci::Trace::SectionParser do
       let(:lines) { build_lines(trace) }
 
       it 'must handle correctly byte positioning' do
-        expect(subject).to receive(:find_next_marker).twice.and_call_original
+        expect(parser).to receive(:find_next_marker).twice.and_call_original
 
-        subject.parse!
+        parser.parse!
 
-        sections = subject.sections
+        sections = parser.sections
 
         expect(sections.size).to eq(1)
         s = sections[0]

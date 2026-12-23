@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe TaskListToggleService, feature_category: :markdown do
   let(:markdown) do
-    <<~EOT
+    <<~MARKDOWN
       * [ ] Task 1
       * [x] Task 2
 
@@ -20,7 +20,7 @@ RSpec.describe TaskListToggleService, feature_category: :markdown do
       + [ ] No-break space (U+00A0)
 
       2) [ ] Another item
-    EOT
+    MARKDOWN
   end
 
   let(:markdown_html) do
@@ -218,6 +218,20 @@ RSpec.describe TaskListToggleService, feature_category: :markdown do
     expect(toggler.execute).to be_falsey
   end
 
+  it 'returns falsey if a concurrent edit removed the targeted line' do
+    original_markdown = "Intro\n\n- [ ] Task to toggle"
+    current_markdown = 'Intro'
+    toggler = described_class.new(
+      current_markdown,
+      parse_markdown(current_markdown),
+      toggle_as_checked: true,
+      line_source: original_markdown.lines[2].chomp,
+      line_sourcepos: '3:4-3:4'
+    )
+
+    expect(toggler.execute).to be_falsey
+  end
+
   it 'returns falsey if there was nothing to change' do
     toggler = described_class.new(
       markdown, markdown_html,
@@ -274,10 +288,10 @@ RSpec.describe TaskListToggleService, feature_category: :markdown do
 
   it 'properly handles tasks in a blockquote' do
     markdown =
-      <<~EOT
+      <<~MARKDOWN
         > > * [ ] Task 1
         > * [x] Task 2
-      EOT
+      MARKDOWN
 
     markdown_html = parse_markdown(markdown)
     toggler = described_class.new(
@@ -299,14 +313,14 @@ RSpec.describe TaskListToggleService, feature_category: :markdown do
 
   it 'properly handles a GitLab blockquote' do
     markdown =
-      <<~EOT
+      <<~MARKDOWN
         >>>
         gitlab blockquote
         >>>
 
         * [ ] Task 1
         * [x] Task 2
-      EOT
+      MARKDOWN
 
     markdown_html = parse_markdown(markdown)
     toggler = described_class.new(
@@ -329,10 +343,10 @@ RSpec.describe TaskListToggleService, feature_category: :markdown do
   context 'when clicking an embedded subtask' do
     it 'properly handles it inside an unordered list' do
       markdown =
-        <<~EOT
+        <<~MARKDOWN
           - - [ ] Task 1
             - [x] Task 2
-        EOT
+        MARKDOWN
 
       markdown_html = parse_markdown(markdown)
       toggler = described_class.new(
@@ -354,10 +368,10 @@ RSpec.describe TaskListToggleService, feature_category: :markdown do
 
     it 'properly handles it inside an ordered list' do
       markdown =
-        <<~EOT
+        <<~MARKDOWN
           1. - [ ] Task 1
              - [x] Task 2
-        EOT
+        MARKDOWN
 
       markdown_html = parse_markdown(markdown)
       toggler = described_class.new(
@@ -380,7 +394,7 @@ RSpec.describe TaskListToggleService, feature_category: :markdown do
 
   context 'with tables' do
     let(:markdown) do
-      <<~EOT
+      <<~MARKDOWN
         A delicious table awaits:
 
         | omg | no way | for me?? |
@@ -400,7 +414,7 @@ RSpec.describe TaskListToggleService, feature_category: :markdown do
         >    | [x] | [ ]  | [ ]  |   [ ] |
 
         Shrimple.
-      EOT
+      MARKDOWN
     end
 
     it 'toggles precisely what is asked for' do
@@ -461,10 +475,10 @@ RSpec.describe TaskListToggleService, feature_category: :markdown do
 
     context 'when a multi-byte character precedes the checkbox on the same line' do
       let(:markdown) do
-        <<~EOT
+        <<~MARKDOWN
           | 🐰 | [ ] | [ ] |
           | -- | --- | --- |
-        EOT
+        MARKDOWN
       end
 
       it 'correctly locates and modifies the target checkbox' do
@@ -495,6 +509,109 @@ RSpec.describe TaskListToggleService, feature_category: :markdown do
     end
   end
 
+  context 'with markdown task edge cases' do
+    shared_examples 'checks the task' do |line_source:, checked_line_source:, line_sourcepos:|
+      it 'checks the task in the markdown and the HTML', :aggregate_failures do
+        toggler = described_class.new(
+          markdown,
+          markdown_html,
+          toggle_as_checked: true,
+          line_source: line_source,
+          line_sourcepos: line_sourcepos
+        )
+
+        expect(toggler.execute).to be_truthy
+
+        line_index = Banzai::Filter::MarkdownFilter.parse_sourcepos(line_sourcepos)[:start][:line]
+        expect(toggler.updated_markdown.split("\n")[line_index]).to eq checked_line_source
+
+        checkbox = toggler_updated_fragment(toggler).css(
+          "input.task-list-item-checkbox[data-checkbox-sourcepos='#{line_sourcepos}']").first
+        expect(checkbox['checked']).not_to be_nil
+        expect(checkbox['disabled']).not_to be_nil
+      end
+    end
+
+    context 'with commented tasks' do
+      let(:markdown) do
+        <<~MARKDOWN
+          <!-- comment text -->
+
+          text
+
+          <!-- - [ ] commented out task -->
+
+          <!--
+          - [ ] a
+          -->
+
+          - [ ] b
+        MARKDOWN
+      end
+
+      it_behaves_like 'checks the task',
+        line_source: '- [ ] b', checked_line_source: '- [x] b', line_sourcepos: '11:4-11:4'
+    end
+
+    context 'with tasks in code blocks' do
+      let(:markdown) do
+        <<~MARKDOWN
+          ```
+          - [ ] a
+          ```
+
+          - [ ] b
+        MARKDOWN
+      end
+
+      it_behaves_like 'checks the task',
+        line_source: '- [ ] b', checked_line_source: '- [x] b', line_sourcepos: '5:4-5:4'
+    end
+
+    context 'with a summary with no blank line after it' do
+      let(:markdown) do
+        <<~MARKDOWN
+          <details>
+          <summary>No blank line after summary element breaks task list</summary>
+          1. [ ] People Ops: do such and such
+          </details>
+
+          * [ ] Task 1
+        MARKDOWN
+      end
+
+      it_behaves_like 'checks the task',
+        line_source: '* [ ] Task 1', checked_line_source: '* [x] Task 1', line_sourcepos: '6:4-6:4'
+    end
+
+    context 'with a task list inside a properly formatted summary' do
+      let(:markdown) do
+        <<~MARKDOWN
+          <details open>
+          <summary>Valid detail/summary with tasklist</summary>
+
+          - [ ] People Ops: do such and such
+
+          </details>
+
+          * [x] Task 1
+        MARKDOWN
+      end
+
+      it_behaves_like 'checks the task',
+        line_source: '- [ ] People Ops: do such and such',
+        checked_line_source: '- [x] People Ops: do such and such',
+        line_sourcepos: '4:4-4:4'
+    end
+
+    context 'with markdown starting with a new line character' do
+      let(:markdown) { "\n- [ ] Task 1\n" }
+
+      it_behaves_like 'checks the task',
+        line_source: '- [ ] Task 1', checked_line_source: '- [x] Task 1', line_sourcepos: '2:4-2:4'
+    end
+  end
+
   describe '.adjust_sourcepos' do
     let(:sourcepos) { { start: { line: 10, column: 5 }, end: { line: 10, column: 8 } } }
 
@@ -512,6 +629,49 @@ RSpec.describe TaskListToggleService, feature_category: :markdown do
       result = described_class.adjust_sourcepos(sourcepos)
 
       expect(result).to eq(sourcepos)
+    end
+  end
+
+  context 'with grid tables' do
+    let(:markdown) do
+      <<~MARKDOWN
+        +---------------+---------------+
+        | Tasks         | More tasks    |
+        +===============+===============+
+        | - [ ] first   | 1. [x] third  |
+        | - [ ] second  |               |
+        +---------------+---------------+
+      MARKDOWN
+    end
+
+    it 'toggles a task in a list in a cell' do
+      toggler = described_class.new(
+        markdown,
+        markdown_html,
+        toggle_as_checked: true,
+        line_source: '| - [ ] second  |               |',
+        line_sourcepos: '5:6-5:6'
+      )
+
+      expect(toggler.execute).to be_truthy
+      expect(toggler.updated_markdown.lines[4]).to eq "| - [x] second  |               |\n"
+
+      checkboxes = toggler_updated_fragment(toggler).css('table td input.task-list-item-checkbox')
+      expect(checkboxes.pluck('data-checkbox-sourcepos')).to eq(%w[4:6-4:6 5:6-5:6 4:23-4:23])
+      expect(checkboxes.map { |checkbox| checkbox.key?('checked') }).to eq([false, true, true])
+    end
+
+    it 'toggles a task in an ordered list in a cell' do
+      toggler = described_class.new(
+        markdown,
+        markdown_html,
+        toggle_as_checked: false,
+        line_source: '| - [ ] first   | 1. [x] third  |',
+        line_sourcepos: '4:23-4:23'
+      )
+
+      expect(toggler.execute).to be_truthy
+      expect(toggler.updated_markdown.lines[3]).to eq "| - [ ] first   | 1. [ ] third  |\n"
     end
   end
 

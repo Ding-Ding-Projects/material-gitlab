@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::DependencyLinker::PodspecJsonLinker do
+RSpec.describe Gitlab::DependencyLinker::PodspecJsonLinker, feature_category: :source_code_management do
   describe '.support?' do
     it 'supports *.podspec.json' do
       expect(described_class.support?('Reachability.podspec.json')).to be_truthy
@@ -63,36 +63,73 @@ RSpec.describe Gitlab::DependencyLinker::PodspecJsonLinker do
       CONTENT
     end
 
-    subject { Gitlab::Highlight.highlight(file_name, file_content) }
+    subject(:highlighted_text) { Gitlab::Highlight.highlight(file_name, file_content) }
 
     def link(name, url)
       %(<a href="#{url}" rel="nofollow noreferrer noopener" target="_blank">#{name}</a>)
     end
 
     it 'links the gem name' do
-      expect(subject).to include(link('AFNetworking', 'https://cocoapods.org/pods/AFNetworking'))
+      expect(highlighted_text).to include(link('AFNetworking', 'https://cocoapods.org/pods/AFNetworking'))
     end
 
     it 'links the license' do
-      expect(subject).to include(link('MIT', 'http://choosealicense.com/licenses/mit/'))
+      expect(highlighted_text).to include(link('MIT', 'http://choosealicense.com/licenses/mit/'))
     end
 
     it 'links the homepage' do
-      expect(subject).to include(link('https://github.com/AFNetworking/AFNetworking', 'https://github.com/AFNetworking/AFNetworking'))
+      expect(highlighted_text).to include(link('https://github.com/AFNetworking/AFNetworking', 'https://github.com/AFNetworking/AFNetworking'))
     end
 
     it 'links the source URL' do
-      expect(subject).to include(link('https://github.com/AFNetworking/AFNetworking.git', 'https://github.com/AFNetworking/AFNetworking.git'))
+      expect(highlighted_text).to include(link('https://github.com/AFNetworking/AFNetworking.git', 'https://github.com/AFNetworking/AFNetworking.git'))
     end
 
     it 'links dependencies' do
-      expect(subject).to include(link('AFNetworking/Serialization', 'https://cocoapods.org/pods/AFNetworking'))
-      expect(subject).to include(link('AFNetworking/Reachability', 'https://cocoapods.org/pods/AFNetworking'))
-      expect(subject).to include(link('AFNetworking/Security', 'https://cocoapods.org/pods/AFNetworking'))
+      expect(highlighted_text).to include(link('AFNetworking/Serialization', 'https://cocoapods.org/pods/AFNetworking'))
+      expect(highlighted_text).to include(link('AFNetworking/Reachability', 'https://cocoapods.org/pods/AFNetworking'))
+      expect(highlighted_text).to include(link('AFNetworking/Security', 'https://cocoapods.org/pods/AFNetworking'))
     end
 
     it 'does not link subspec names' do
-      expect(subject).not_to include(link('NSURLConnection', 'https://cocoapods.org/pods/NSURLConnection'))
+      expect(highlighted_text).not_to include(link('NSURLConnection', 'https://cocoapods.org/pods/NSURLConnection'))
+    end
+
+    context 'when `dependencies` is not a hash' do
+      let(:file_content) do
+        <<-CONTENT.strip_heredoc
+          {
+            "dependencies": ["Alamofire"],
+            "subspecs": [{ "dependencies": "wrong" }]
+          }
+        CONTENT
+      end
+
+      it 'does not link it' do
+        expect(highlighted_text).not_to include(%(<a href))
+      end
+    end
+
+    context 'when `subspecs` is malformed' do
+      where(subspecs: ['[1]', '[true]', '{ "a": {} }'])
+
+      with_them do
+        let(:file_content) { %({ "name": "AFNetworking", "subspecs": #{subspecs} }) }
+
+        it 'links the rest of the file' do
+          expect(highlighted_text).to include(link('AFNetworking', 'https://cocoapods.org/pods/AFNetworking'))
+        end
+      end
+    end
+
+    context 'when the top level is not a hash' do
+      where(file_content: ['[1]', '1', 'true'])
+
+      with_them do
+        it 'does not link anything' do
+          expect(highlighted_text).not_to include(%(<a href))
+        end
+      end
     end
   end
 end

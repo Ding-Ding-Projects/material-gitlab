@@ -1,15 +1,10 @@
 <script>
 import { GlButton, GlForm, GlCollapsibleListbox, GlTooltipDirective } from '@gitlab/ui';
-import { s__, __ } from '~/locale';
 import { EMPTY_TYPE, GROUP_TYPE, ROLE_TYPE, USER_TYPE } from 'ee/security_orchestration/constants';
 import UserSelect from 'ee/security_orchestration/components/shared/user_select.vue';
 import RoleSelect from 'ee/security_orchestration/components/shared/role_select.vue';
 import SectionLayout from '../../section_layout.vue';
-import {
-  ADD_APPROVER_LABEL,
-  APPROVER_TYPE_LIST_ITEMS,
-  DEFAULT_APPROVER_DROPDOWN_TEXT,
-} from '../lib/actions';
+import { APPROVER_TYPE_LIST_ITEMS, DEFAULT_APPROVER_DROPDOWN_TEXT } from '../lib/actions';
 import GroupSelect from './group_select.vue';
 
 export default {
@@ -126,11 +121,6 @@ export default {
       this.$emit('select-items', payload);
     },
   },
-  i18n: {
-    ADD_APPROVER_LABEL,
-    disabledTitle: s__('SecurityOrchestration|You can select this option only once.'),
-    multipleApproverTypesHumanizedTemplate: __('or'),
-  },
 };
 </script>
 
@@ -157,9 +147,9 @@ export default {
         >
           <template #list-item="{ item }">
             <span
-              v-gl-tooltip.right.viewport="{
+              v-gl-tooltip.right="{
                 disabled: !item.disabled,
-                title: $options.i18n.disabledTitle,
+                title: s__('SecurityOrchestration|You can select this option only once.'),
               }"
               class="gl-flex"
               data-testid="list-item-content"
@@ -197,7 +187,7 @@ export default {
           data-testid="additional-text"
           class="gl-mb-0 gl-ml-0 gl-mt-2 @md/panel:gl-ml-3 @md/panel:gl-mt-0"
         >
-          {{ $options.i18n.multipleApproverTypesHumanizedTemplate }}
+          {{ __('or') }}
         </p>
       </gl-form>
     </template>

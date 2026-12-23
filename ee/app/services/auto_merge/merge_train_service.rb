@@ -34,29 +34,38 @@ module AutoMerge
 
     override :cancel
     def cancel(merge_request)
-      # Before dropping a merge request from a merge train, get the next
-      # merge request in order to refresh it later.
-      next_car = merge_request.merge_train_car&.any_next
+      # A removal restarts the pipelines of the cars behind it. System
+      # removals go through #abort and do not count toward this limit.
+      if ::Gitlab::ApplicationRateLimiter.throttled?(:merge_train_removal, scope: { user: current_user })
+        return error(::Gitlab::ApplicationRateLimiter.throttled_error_message, 429)
+      end
 
       super do
-        if merge_request.merge_train_car&.destroy
+        car = merge_request.merge_train_car
+
+        if car&.destroy
           SystemNoteService.cancel_merge_train(merge_request, project, current_user)
-          next_car.outdate_pipeline if next_car&.active?
+          outdate_next_car(car)
         end
       end
     end
 
     override :abort
     def abort(merge_request, reason, process_next: true)
-      # Before dropping a merge request from a merge train, get the next
-      # merge request in order to refresh it later.
-      next_car = merge_request.merge_train_car&.any_next
-
       super(merge_request, reason) do
-        if merge_request.merge_train_car&.destroy
+        car = merge_request.merge_train_car
+
+        if car&.destroy
           SystemNoteService.abort_merge_train(merge_request, project, current_user, reason)
-          GraphqlTriggers.merge_request_merge_status_updated(merge_request)
-          next_car.outdate_pipeline if next_car&.active? && process_next
+          # Rescued so a failed broadcast does not skip the car's own cleanup
+          # callbacks, which share this after-commit queue.
+          car.run_after_commit do
+            GraphqlTriggers.merge_request_merge_status_updated(merge_request)
+          rescue StandardError => e
+            Gitlab::ErrorTracking.track_exception(e, merge_request_id: merge_request.id)
+          end
+
+          outdate_next_car(car) if process_next
         end
       end
     end
@@ -86,6 +95,15 @@ module AutoMerge
 
     private
 
+    # @note Looked up and locked after the destroy, so a successor removed
+    #   concurrently is skipped in favour of the car now behind the removed one.
+    # @param car [MergeTrains::Car] the car that was just destroyed
+    # @return [void]
+    def outdate_next_car(car)
+      next_car = car.any_next(lock: true)
+      next_car.outdate_pipeline if next_car&.active?
+    end
+
     override :skippable_available_for_checks
     def skippable_available_for_checks(merge_request)
       # Skip the conflict check when coming from
@@ -100,8 +118,20 @@ module AutoMerge
         AutoMergeService::STRATEGY_ADD_TO_MERGE_TRAIN_WHEN_CHECKS_PASS
 
       super.merge(
-        skip_conflict_check: skip_conflict_check
+        skip_conflict_check: skip_conflict_check || readd_after_completed_train_pipeline?(merge_request)
       )
+    end
+
+    # A merge request dropped from the train keeps that train's finished pipeline as its
+    # head pipeline. Every push to a busy target branch marks it unchecked, so the conflict
+    # check returns `checking`, which hides this strategy and offers
+    # add_to_merge_train_when_checks_pass in its place.
+    # See https://gitlab.com/gitlab-org/gitlab/-/issues/627635.
+    def readd_after_completed_train_pipeline?(merge_request)
+      pipeline = merge_request.diff_head_pipeline
+      return false unless pipeline
+
+      !merge_request.on_train? && pipeline.completed_merge_train_pipeline?
     end
 
     override :clearable_auto_merge_parameters

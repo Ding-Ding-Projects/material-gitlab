@@ -57,7 +57,7 @@ module Iterations
       # in related_groups have the same ancestor root group,
       # and here we get the group and its ancestors
       # https://gitlab.com/gitlab-org/gitlab/issues/11539
-      Group.preset_root_ancestor_for(groups)
+      ::Namespaces::Preloaders::SameRootAncestorPreloader.new(groups).execute
 
       DeclarativePolicy.user_scope do
         groups.select { |group| Ability.allowed?(current_user, :read_iteration_cadence, group) }

@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Install Vault with a cluster management project
 ---
 
@@ -12,7 +12,7 @@ title: Install Vault with a cluster management project
 
 {{< /details >}}
 
-[HashiCorp Vault](https://www.vaultproject.io/) is a secrets management solution which
+[HashiCorp Vault](https://developer.hashicorp.com/vault) is a secrets management solution which
 can be used to safely manage and store passwords, credentials, certificates, and more. A Vault
 installation could be leveraged to provide a single secure data store for credentials
 used in your applications, GitLab CI/CD jobs, and more. It could also serve as a way of

@@ -14,7 +14,8 @@ RSpec.describe Gitlab::Llm::Utils::Authorizer, feature_category: :ai_abstraction
 
     context 'when user is allowed' do
       before do
-        allow(user).to receive(:can?).with(:access_duo_features, container).and_return(true)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :access_duo_features, container).and_return(true)
       end
 
       it "returns an authorized response" do
@@ -35,7 +36,8 @@ RSpec.describe Gitlab::Llm::Utils::Authorizer, feature_category: :ai_abstraction
       end
 
       before do
-        allow(user).to receive(:can?).with(:access_duo_features, container).and_return(false)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :access_duo_features, container).and_return(false)
       end
 
       it "returns an error not found response when the user isn't a member of the container" do
@@ -74,7 +76,8 @@ RSpec.describe Gitlab::Llm::Utils::Authorizer, feature_category: :ai_abstraction
         let(:container) { create(:namespace) }
 
         before do
-          allow(user).to receive(:can?).with(:access_duo_features, container).and_return(true)
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(user, :access_duo_features, container).and_return(true)
         end
 
         it 'authorizes namespace containers' do
@@ -86,7 +89,8 @@ RSpec.describe Gitlab::Llm::Utils::Authorizer, feature_category: :ai_abstraction
         let(:container) { user.namespace || create(:user_namespace, owner: user) }
 
         before do
-          allow(user).to receive(:can?).with(:access_duo_features, container).and_return(true)
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(user, :access_duo_features, container).and_return(true)
         end
 
         it 'authorizes personal namespace' do
@@ -122,8 +126,9 @@ RSpec.describe Gitlab::Llm::Utils::Authorizer, feature_category: :ai_abstraction
     end
 
     context 'when resource container is authorized' do
-      it 'calls user.can? with the appropriate arguments' do
-        expect(user).to receive(:can?).with('read_issue', resource)
+      it 'calls Ability.allowed? with the appropriate arguments' do
+        allow(Ability).to receive(:allowed?).and_call_original
+        expect(Ability).to receive(:allowed?).with(user, 'read_issue', resource)
 
         response
       end
@@ -150,8 +155,9 @@ RSpec.describe Gitlab::Llm::Utils::Authorizer, feature_category: :ai_abstraction
         let(:resource) { create(:merge_request, source_project: project) }
 
         before do
-          allow(user).to receive(:can?).with("read_merge_request", resource).and_return(true)
-          allow(user).to receive(:can?).with(:access_duo_features, project).and_return(true)
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(user, "read_merge_request", resource).and_return(true)
+          allow(Ability).to receive(:allowed?).with(user, :access_duo_features, project).and_return(true)
         end
 
         it 'authorizes merge request access' do
@@ -163,8 +169,9 @@ RSpec.describe Gitlab::Llm::Utils::Authorizer, feature_category: :ai_abstraction
         let(:resource) { create(:project_snippet, project: project) }
 
         before do
-          allow(user).to receive(:can?).with("read_snippet", resource).and_return(true)
-          allow(user).to receive(:can?).with(:access_duo_features, project).and_return(true)
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(user, "read_snippet", resource).and_return(true)
+          allow(Ability).to receive(:allowed?).with(user, :access_duo_features, project).and_return(true)
         end
 
         it 'authorizes snippet access' do
@@ -176,8 +183,9 @@ RSpec.describe Gitlab::Llm::Utils::Authorizer, feature_category: :ai_abstraction
         let(:resource) { create(:epic, group: group) }
 
         before do
-          allow(user).to receive(:can?).with('read_epic', resource).and_return(true)
-          allow(user).to receive(:can?).with(:access_duo_features, group).and_return(true)
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(user, 'read_epic', resource).and_return(true)
+          allow(Ability).to receive(:allowed?).with(user, :access_duo_features, group).and_return(true)
         end
 
         it 'authorizes epic access' do
@@ -191,7 +199,8 @@ RSpec.describe Gitlab::Llm::Utils::Authorizer, feature_category: :ai_abstraction
 
       before do
         allow(resource).to receive(:resource_parent).and_return(nil)
-        allow(user).to receive(:can?).with("read_user", resource).and_return(true)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, "read_user", resource).and_return(true)
       end
 
       it 'handles resources without parent container' do
@@ -202,8 +211,9 @@ RSpec.describe Gitlab::Llm::Utils::Authorizer, feature_category: :ai_abstraction
 
     context 'when resource_parent authorization fails' do
       before do
-        allow(user).to receive(:can?).with("read_issue", resource).and_return(true)
-        allow(user).to receive(:can?).with(:access_duo_features, project).and_return(false)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, "read_issue", resource).and_return(true)
+        allow(Ability).to receive(:allowed?).with(user, :access_duo_features, project).and_return(false)
       end
 
       it 'returns appropriate message for members' do
@@ -215,7 +225,8 @@ RSpec.describe Gitlab::Llm::Utils::Authorizer, feature_category: :ai_abstraction
 
     context 'when user lacks read permission on resource' do
       before do
-        allow(user).to receive(:can?).with("read_issue", resource).and_return(false)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, "read_issue", resource).and_return(false)
       end
 
       it 'returns not found message' do

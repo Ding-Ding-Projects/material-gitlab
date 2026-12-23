@@ -6,6 +6,15 @@ module Types
     class LinkedItemType < BaseObject
       graphql_name 'LinkedWorkItemType'
 
+      # Each object is the linked work item itself, which can belong to another project or group than the
+      # issue, epic or work item it is linked from, so a token is checked against the linked item's own
+      # boundary, with the same directive as WorkItemType.
+      authorize_granular_token permissions: :read_work_item,
+        boundaries: [
+          { boundary: :project, boundary_type: :project },
+          { boundary: :namespace, boundary_type: :group }
+        ]
+
       def self.authorization_scopes
         super + [:ai_workflows]
       end

@@ -1,0 +1,13 @@
+# @feature_category: source_code_management
+#import "ee/projects/commits/graphql/fragments/commit_agent_sessions.fragment.graphql"
+
+query getCommitAgentSessions($projectPath: ID!, $ref: String!) {
+  project(fullPath: $projectPath) {
+    id
+    repository {
+      commit(ref: $ref) {
+        ...CommitAgentSessions
+      }
+    }
+  }
+}

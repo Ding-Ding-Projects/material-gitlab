@@ -7,7 +7,7 @@ module Types
         graphql_name 'DuoWorkflowToolCallApprovalMatch'
         description 'Approval match details for a Duo Workflow tool call.'
 
-        authorize_granular_token skip_reason: :parent_authorizes
+        authorize_granular_token parent_authorizes: :read_duo_workflow
 
         field :matched, GraphQL::Types::Boolean,
           null: false,

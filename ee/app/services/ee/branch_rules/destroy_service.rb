@@ -6,9 +6,13 @@ module EE
       private
 
       def execute_on_all_branches_rule
-        response = destroy_approval_project_rules
+        if project.licensed_feature_available?(:multiple_approval_rules)
+          response = destroy_approval_project_rules
 
-        return response if response.error?
+          return response if response.error?
+        end
+
+        return ::ServiceResponse.success unless project.licensed_feature_available?(:external_status_checks)
 
         destroy_external_status_checks
       end
@@ -26,7 +30,13 @@ module EE
 
         return ::ServiceResponse.success if errors.blank?
 
-        ::ServiceResponse.error(message: "Failed to delete approval #{'rule'.pluralize(errors.count)}.")
+        message = if errors.one?
+                    s_('BranchRules|Failed to delete approval rule.')
+                  else
+                    s_('BranchRules|Failed to delete approval rules.')
+                  end
+
+        ::ServiceResponse.error(message: message)
       end
 
       def destroy_external_status_checks
@@ -40,7 +50,13 @@ module EE
 
         return ::ServiceResponse.success if errors.blank?
 
-        ::ServiceResponse.error(message: "Failed to delete external status #{'check'.pluralize(errors.count)}.")
+        message = if errors.one?
+                    s_('BranchRules|Failed to delete external status check.')
+                  else
+                    s_('BranchRules|Failed to delete external status checks.')
+                  end
+
+        ::ServiceResponse.error(message: message)
       end
     end
   end

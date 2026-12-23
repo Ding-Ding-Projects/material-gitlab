@@ -21,12 +21,6 @@ module BreadcrumbsHelper
     @breadcrumb_title = title
   end
 
-  def add_to_breadcrumb_collapsed_links(link, location: :before)
-    @breadcrumb_collapsed_links ||= {}
-    @breadcrumb_collapsed_links[location] ||= []
-    @breadcrumb_collapsed_links[location] << link
-  end
-
   def push_to_schema_breadcrumb(text, href, avatar = nil)
     schema_breadcrumb_list.push({ text: text, href: href, avatar: avatar })
   end
@@ -49,7 +43,7 @@ module BreadcrumbsHelper
   def breadcrumbs_as_json
     schema_breadcrumb_list.map do |breadcrumb|
       {
-        text: breadcrumb[:text],
+        text: breadcrumb[:text].to_s,
         href: breadcrumb[:href],
         avatarPath: breadcrumb[:avatar]
       }
@@ -68,12 +62,6 @@ module BreadcrumbsHelper
     if @breadcrumbs_extra_links&.any?
       @breadcrumbs_extra_links.each do |el|
         push_to_schema_breadcrumb(el[:text], el[:link])
-      end
-    end
-
-    if @breadcrumb_collapsed_links&.[](:after)&.any?
-      @breadcrumb_collapsed_links[:after].each do |el|
-        push_to_schema_breadcrumb(el[:text], el[:href], el[:avatar_url])
       end
     end
 

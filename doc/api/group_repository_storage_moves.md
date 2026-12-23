@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Remote Development
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Documentation for the REST API for moving the storage for repositories in a GitLab group.
 title: Group repository storage moves API
 ---
@@ -60,7 +60,8 @@ are [paginated](rest/_index.md#pagination).
 Example request:
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/group_repository_storage_moves"
 ```
 
@@ -74,6 +75,7 @@ Example response:
     "state": "scheduled",
     "source_storage_name": "default",
     "destination_storage_name": "storage2",
+    "error_message": null,
     "group": {
       "id": 283,
       "web_url": "https://gitlab.example.com/groups/testgroup",
@@ -103,7 +105,8 @@ Supported attributes:
 Example request:
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/groups/1/repository_storage_moves"
 ```
 
@@ -117,6 +120,7 @@ Example response:
     "state": "scheduled",
     "source_storage_name": "default",
     "destination_storage_name": "storage2",
+    "error_message": null,
     "group": {
       "id": 283,
       "web_url": "https://gitlab.example.com/groups/testgroup",
@@ -143,7 +147,8 @@ Supported attributes:
 Example request:
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/group_repository_storage_moves/1"
 ```
 
@@ -156,6 +161,7 @@ Example response:
   "state": "scheduled",
   "source_storage_name": "default",
   "destination_storage_name": "storage2",
+  "error_message": null,
   "group": {
     "id": 283,
     "web_url": "https://gitlab.example.com/groups/testgroup",
@@ -182,7 +188,8 @@ Supported attributes:
 Example request:
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/groups/1/repository_storage_moves/1"
 ```
 
@@ -195,6 +202,7 @@ Example response:
   "state": "scheduled",
   "source_storage_name": "default",
   "destination_storage_name": "storage2",
+  "error_message": null,
   "group": {
     "id": 283,
     "web_url": "https://gitlab.example.com/groups/testgroup",
@@ -240,6 +248,7 @@ Example response:
   "state": "scheduled",
   "source_storage_name": "default",
   "destination_storage_name": "storage2",
+  "error_message": null,
   "group": {
     "id": 283,
     "web_url": "https://gitlab.example.com/groups/testgroup",

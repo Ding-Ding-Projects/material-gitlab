@@ -22,7 +22,7 @@ module EE
       end
 
       rule { protected_environment }.policy do
-        prevent :destroy_deployment
+        prevent :delete_deployment
       end
 
       rule { needs_approval & ~has_approval_rules & can?(:update_deployment) }.policy do

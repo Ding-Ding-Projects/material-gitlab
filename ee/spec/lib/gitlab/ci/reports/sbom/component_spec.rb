@@ -240,6 +240,33 @@ RSpec.describe Gitlab::Ci::Reports::Sbom::Component, feature_category: :dependen
     end
   end
 
+  describe '#skip_reason' do
+    subject { component.skip_reason }
+
+    context 'when component_type is invalid' do
+      let(:component_type) { 'invalid' }
+
+      it { is_expected.to eq('unsupported component type') }
+    end
+
+    context 'when purl_type is invalid' do
+      let(:purl_type) { 'invalid' }
+
+      it { is_expected.to eq('unsupported package URL type') }
+    end
+
+    context 'when component_type and purl_type are invalid' do
+      let(:component_type) { 'invalid' }
+      let(:purl_type) { 'invalid' }
+
+      it { is_expected.to eq('unsupported component type') }
+    end
+
+    context 'when the component is ingestible' do
+      it { is_expected.to be_nil }
+    end
+  end
+
   describe '#reachability' do
     subject { component.reachability }
 

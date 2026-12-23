@@ -2,8 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe Elastic::Migration, :elastic do
-  let(:logger) { double('Gitlab::Elasticsearch::Logger') }
+RSpec.describe Elastic::Migration, :elastic, feature_category: :global_search do
+  let(:logger) { instance_double(Gitlab::Elasticsearch::Logger) }
   let(:migration_class) do
     Class.new(described_class) do
       def migrate
@@ -42,6 +42,14 @@ RSpec.describe Elastic::Migration, :elastic do
   describe '#space_required_bytes' do
     it 'raises exception for original class' do
       expect { bare_migration.space_required_bytes }.to raise_error(NotImplementedError)
+    end
+  end
+
+  describe '.dedicated_with_es?' do
+    it 'delegates to Gitlab::Dedicated.feature_available?' do
+      allow(Gitlab::Dedicated).to receive(:feature_available?).with(:elasticsearch_on_dedicated).and_return(true)
+
+      expect(described_class.dedicated_with_es?).to be(true)
     end
   end
 end

@@ -87,6 +87,39 @@ RSpec.describe Gitlab::OtherMarkup, :aggregate_failures, feature_category: :wiki
       end
     end
 
+    context 'with embedded content' do
+      before do
+        stub_application_setting(iframe_rendering_enabled: true, iframe_rendering_allowlist: %w[youtube])
+      end
+
+      let(:embed) { doc.at_css('.js-render-iframe') }
+
+      context 'with an iframe' do
+        let(:input) do
+          '#+html: <iframe src="https://www.youtube.com/embed/abc123" width="560" height="315"></iframe>'
+        end
+
+        it 'renders the iframe as an embed' do
+          expect(embed).to be_present
+          expect(embed['data-iframe-src']).to eq('https://www.youtube.com/embed/abc123')
+          expect(embed['data-width']).to eq('560')
+          expect(embed['data-height']).to eq('315')
+          expect(doc.at_css('iframe')).to be_nil
+        end
+      end
+
+      context 'with an iframe from a provider that is not allowed' do
+        let(:input) { '#+html: <iframe src="https://example.com/embed/abc123"></iframe>' }
+
+        it 'renders the iframe as an image' do
+          expect(embed).to be_nil
+          expect(doc.at_css('iframe')).to be_nil
+          expect(doc.at_css('img')).to be_present
+          expect(doc.at_css('img')['src']).to eq('https://example.com/embed/abc123')
+        end
+      end
+    end
+
     context 'with a source code block' do
       let(:input) do
         <<~ORG
@@ -336,7 +369,7 @@ RSpec.describe Gitlab::OtherMarkup, :aggregate_failures, feature_category: :wiki
 
         output = <<~HTML
           <img class="plantuml" src="https://plantuml.com/plantuml/png/U9npoazIqBLJSCp9J4wrKiX8pSd9vm9pGA9E-Kb0iKm0o4SAt000" data-diagram="plantuml" data-diagram-src="data:text/plain;base64,Qm9iIC0+IEFsaWNlOiBoZWxsbwpBbGljZSAtPiBCb2I6IGhp">
-          <p>Caption with <strong>bold</strong> and <em>italic</em></p>
+          <p class="caption">Caption with <strong>bold</strong> and <em>italic</em></p>
         HTML
 
         expect(rendered).to include(output.strip)
@@ -377,6 +410,61 @@ RSpec.describe Gitlab::OtherMarkup, :aggregate_failures, feature_category: :wiki
         expect(pre[:class]).to include('js-render-math')
       end
     end
+
+    context 'with image directive and width' do
+      let(:input) do
+        <<~RST
+          .. image:: https://example.com/image.png
+             :width: 50%
+        RST
+      end
+
+      it 'scales the image to the requested width' do
+        img = doc.at_css('img')
+
+        expect(img).to be_present
+        expect(img['style']).to include('width: 50%')
+      end
+    end
+
+    context 'with figure directive and width' do
+      let(:input) do
+        <<~RST
+          .. figure:: https://example.com/figure.png
+             :width: 400px
+             :figwidth: 50%
+
+             This is a figure caption.
+        RST
+      end
+
+      it 'scales the figure and image to the requested widths' do
+        img = doc.at_css('img')
+        figure_or_div = doc.at_css('figure, div.figure')
+
+        expect(img).to be_present
+        expect(img['style']).to include('width: 400px')
+        expect(figure_or_div).to be_present
+        expect(figure_or_div['style']).to include('width: 50%')
+      end
+    end
+
+    context 'with wiki pipeline and image width' do
+      let(:input) do
+        <<~RST
+          .. image:: https://example.com/example.png
+             :width: 50%
+        RST
+      end
+
+      it 'preserves image dimension styles when rendering wiki content' do
+        wiki_doc = Nokogiri::HTML5.fragment(render(file_name, input, context.merge(pipeline: :wiki, project: nil)))
+        img = wiki_doc.at_css('img')
+
+        expect(img).to be_present
+        expect(img['style']).to include('width: 50%')
+      end
+    end
   end
 
   context 'when rdoc content' do
@@ -403,26 +491,30 @@ RSpec.describe Gitlab::OtherMarkup, :aggregate_failures, feature_category: :wiki
         RDOC
       end
 
-      it 'preserves existing heading IDs and adds anchor links for table of contents' do
+      it 'adds heading IDs and anchor links for table of contents' do
         headings = doc.css('h1, h2, h3, h4, h5, h6')
 
         expect(headings.size).to eq(7)
 
-        # RDoc generates heading IDs with a `label-` prefix.
         headings.each do |heading|
-          expect(heading['id']).to start_with('user-content-label-')
-          expect(heading.at_css('a.anchor')['href']).to start_with('#label-')
+          expect(heading['id']).to start_with('user-content-')
+          expect(heading.at_css('a.anchor')).to be_present
         end
+
+        expect(doc.at_css('h1')['id']).to eq('user-content-heading-1')
+        expect(doc.at_css('h1 a.anchor')['href']).to eq('#heading-1')
+        expect(doc.at_css('h6')['id']).to eq('user-content-heading-6')
+        expect(doc.at_css('h6 a.anchor')['href']).to eq('#heading-6')
       end
     end
   end
 
-  context 'XSS Checks' do
+  context 'for XSS Checks' do
     links = {
       'links' => {
         file: 'file.rdoc',
         input: 'XSS[JaVaScriPt:alert(1)]',
-        output: "\n" + '<p><a>XSS</a></p>' + "\n"
+        output: "\n<p>XSS</p>\n"
       }
     }
     links.each do |name, data|
@@ -588,7 +680,45 @@ RSpec.describe Gitlab::OtherMarkup, :aggregate_failures, feature_category: :wiki
     end
   end
 
-  context 'RedCloth markup' do
+  context 'when the markup renderer raises an ArgumentError' do
+    let(:file_name) { 'README.org' }
+    let(:context) { {} }
+    # org-ruby: code markup inside a bare internal link leaves more `%s` placeholders than snippets
+    let(:input) { "See [[foo ~bar~ baz]] for <b>details</b>\n" }
+
+    it 'tracks the error and renders the input as escaped plain text' do
+      expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
+        instance_of(ArgumentError),
+        project_id: nil, file_name: file_name,
+        class_name: described_class.name.demodulize
+      )
+
+      rendered = render(file_name, input, context)
+
+      expect(rendered).to eq_html("<p>See [[foo ~bar~ baz]] for &lt;b&gt;details&lt;/b&gt;\n</p>")
+    end
+  end
+
+  context 'when the markup renderer raises a RegexpError' do
+    let(:file_name) { 'README.org' }
+    let(:context) { {} }
+    # org-ruby builds a Regexp from the unescaped `#+TODO:` keyword
+    let(:input) { "#+TODO: TODO[ DONE\n* TODO[ <b>task</b>\n" }
+
+    it 'tracks the error and renders the input as escaped plain text' do
+      expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
+        instance_of(RegexpError),
+        project_id: nil, file_name: file_name,
+        class_name: described_class.name.demodulize
+      )
+
+      rendered = render(file_name, input, context)
+
+      expect(rendered).to eq_html("<p>#+TODO: TODO[ DONE\n<br />* TODO[ &lt;b&gt;task&lt;/b&gt;\n</p>")
+    end
+  end
+
+  context 'for RedCloth markup' do
     let(:file_name) { 'file.textile' }
     let(:rendered) { render(file_name, input, context) }
     let(:doc) { Nokogiri::HTML.fragment(rendered) }
@@ -663,7 +793,7 @@ RSpec.describe Gitlab::OtherMarkup, :aggregate_failures, feature_category: :wiki
 
     it 'protects against malicious backtracking',
       quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/5638' do
-      test_text = '<A' + ('A' * 54773)
+      test_text = "<A#{'A' * 54773}"
 
       expect do
         Timeout.timeout(Gitlab::OtherMarkup::RENDER_TIMEOUT.seconds) do

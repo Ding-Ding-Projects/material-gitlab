@@ -24,6 +24,9 @@
 // or lifecycle hooks) is reported without a fix and needs a manual pass.
 // See scripts/frontend/codemods/vue3_init_vue_app.mjs for the batch codemod
 // built on top of this rule.
+//
+// The rule also reports `vm.$mount(target)` without a fix: Vue 2 replaces
+// `target`, but @vue/compat renders inside it and keeps it in the DOM.
 
 const HELPER_SOURCE = '~/lib/utils/vue3compat/init_vue_app';
 const HELPER_NAME = 'initVueApp';
@@ -180,6 +183,8 @@ export const vue3InitVueApp = {
     fixable: 'code',
     schema: [],
     messages: {
+      noMountTarget:
+        'Vue 3 renders inside the `$mount` target and keeps it, while Vue 2 replaces it. Mount the app with initVueApp(...) from {{helperSource}} and pass the target as `el`.',
       useInitVueApp:
         'Bootstrap this app with initVueApp(...) from {{helperSource}} instead of `new Vue(...)` so the Vue 3 runtime avoids the legacy global-mount API.',
       useInitVueAppManual:
@@ -235,6 +240,22 @@ export const vue3InitVueApp = {
           )
         ) {
           helperImportPresent = true;
+        }
+      },
+
+      CallExpression(node) {
+        const { callee } = node;
+        if (
+          callee.type === 'MemberExpression' &&
+          !callee.computed &&
+          callee.property.name === '$mount' &&
+          node.arguments.length > 0
+        ) {
+          context.report({
+            node,
+            messageId: 'noMountTarget',
+            data: { helperSource: HELPER_SOURCE },
+          });
         }
       },
 

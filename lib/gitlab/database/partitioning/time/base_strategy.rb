@@ -7,20 +7,30 @@ module Gitlab
         class BaseStrategy < Gitlab::Database::Partitioning::BaseStrategy
           RETAIN_FOREVER = :ever
 
-          attr_reader :model, :partitioning_key, :retain_for, :retain_non_empty_partitions, :analyze_interval,
+          attr_reader :model, :partitioning_key, :retain_non_empty_partitions, :analyze_interval,
             :retain_detached_partitions_for
 
           delegate :table_name, to: :model
 
           def initialize(
             model, partitioning_key, retain_for:, retain_non_empty_partitions: false,
-            analyze_interval: nil, retain_detached_partitions_for: nil)
+            analyze_interval: nil, retain_detached_partitions_for: nil, detach_concurrently: false)
             @model = model
             @partitioning_key = partitioning_key
-            @retain_for = retention_period(retain_for)
+            @retain_for = retain_for.respond_to?(:call) ? retain_for : retention_period(retain_for)
             @retain_non_empty_partitions = retain_non_empty_partitions
-            @analyze_interval = analyze_interval
+            @analyze_interval = analyze_interval || DEFAULT_ANALYZE_INTERVAL
+            @default_analyze_interval = analyze_interval.nil?
+            @detach_concurrently = detach_concurrently
             @retain_detached_partitions_for = validate_detached_retention!(retain_detached_partitions_for)
+          end
+
+          # A callable is evaluated on every read, so a retention period held in
+          # application settings applies at the partition manager's next run.
+          def retain_for
+            return retention_period(@retain_for.call) if @retain_for.respond_to?(:call)
+
+            @retain_for
           end
 
           def current_partitions
@@ -70,8 +80,8 @@ module Gitlab
             return retain_for if retain_for.is_a?(ActiveSupport::Duration)
 
             raise ArgumentError,
-              "retain_for must be an ActiveSupport::Duration (for example, `6.months`) " \
-                "or `:ever` to retain all partitions, got: #{retain_for.inspect}"
+              "retain_for must be an ActiveSupport::Duration (for example, `6.months`), " \
+                "`:ever` to retain all partitions, or a callable returning either, got: #{retain_for.inspect}"
           end
 
           # Validates `retain_detached_partitions_for`. `nil` means the caller
@@ -89,8 +99,8 @@ module Gitlab
             TimePartition.new(table_name, lower_bound, upper_bound, partition_name: partition_name(lower_bound))
           end
 
-          def pruning_old_partitions?
-            retain_for.present?
+          def pruning_old_partitions?(retention)
+            retention.present?
           end
         end
       end

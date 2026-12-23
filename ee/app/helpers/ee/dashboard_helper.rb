@@ -4,6 +4,11 @@ module EE
   module DashboardHelper
     extend ::Gitlab::Utils::Override
 
+    def duo_home_available?
+      ::Feature.enabled?(:sdlc_duo_home, current_user) &&
+        ::Ability.allowed?(current_user, :access_duo_agentic_chat)
+    end
+
     def controller_action_to_child_dashboards(controller = controller_name, action = action_name)
       case "#{controller}##{action}"
       when 'projects#index', 'root#index', 'projects#starred'

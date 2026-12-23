@@ -36,6 +36,20 @@ RSpec.describe ElasticAssociationIndexerWorker, feature_category: :global_search
 
           worker.perform(*job_args)
         end
+
+        context 'when the associations include snippets' do
+          let(:indexed_associations) { %w[issues snippets] }
+
+          it 'updates only the snippets, which are indexed regardless of their project' do
+            expect_next_found_instance_of(Project) do |p|
+              expect(p).to receive(:use_elasticsearch?).and_return(false)
+            end
+            expect(Elastic::ProcessBookkeepingService)
+              .to receive(:maintain_indexed_associations).with(an_instance_of(Project), %w[snippets])
+
+            worker.perform(*job_args)
+          end
+        end
       end
 
       it 'updates associations for the object' do

@@ -5,8 +5,7 @@ require 'spec_helper'
 RSpec.describe Gitlab::GithubImport::Stage::ImportBaseDataWorker, feature_category: :importers do
   let_it_be(:project) { create(:project) }
 
-  let(:importer) { double(:importer) }
-  let(:client) { double(:client) }
+  let(:client) { instance_double(Gitlab::GithubImport::Client) }
 
   subject(:worker) { described_class.new }
 
@@ -15,6 +14,8 @@ RSpec.describe Gitlab::GithubImport::Stage::ImportBaseDataWorker, feature_catego
   describe '#import' do
     it 'imports the base data of a project' do
       described_class::IMPORTERS.each do |klass|
+        importer = instance_double(klass)
+
         expect(klass)
           .to receive(:new)
           .with(project, client)

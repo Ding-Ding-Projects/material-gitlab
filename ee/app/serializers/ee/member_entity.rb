@@ -11,9 +11,7 @@ module EE
 
       expose :group_managed_account?, as: :group_managed_account
 
-      expose :can_override do |member|
-        member.can_override?
-      end
+      expose :can_override?, as: :can_override
 
       expose :override, as: :is_overridden
 
@@ -39,7 +37,7 @@ module EE
     end
 
     def using_license
-      can?(current_user, :read_billable_member, group) && object.user&.using_gitlab_com_seat?(group)
+      Ability.allowed?(current_user, :read_billable_member, group) && object.user&.using_gitlab_com_seat?(group)
     end
   end
 end

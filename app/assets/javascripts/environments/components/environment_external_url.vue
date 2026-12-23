@@ -1,6 +1,5 @@
 <script>
 import { GlTooltipDirective, GlButton } from '@gitlab/ui';
-import { s__ } from '~/locale';
 
 /**
  * Renders the external url link in environments table.
@@ -19,17 +18,13 @@ export default {
       required: true,
     },
   },
-  i18n: {
-    title: s__('Environments|Open live environment'),
-    open: s__('Environments|Open'),
-  },
 };
 </script>
 <template>
   <gl-button
     v-gl-tooltip
-    :title="$options.i18n.title"
-    :aria-label="$options.i18n.title"
+    :title="s__('Environments|Open live environment')"
+    :aria-label="s__('Environments|Open live environment (opens in a new tab)')"
     :href="externalUrl"
     is-unsafe-link
     class="external-url"
@@ -37,6 +32,6 @@ export default {
     icon="external-link"
     rel="noopener noreferrer nofollow"
   >
-    {{ $options.i18n.open }}
+    {{ s__('Environments|Open') }}
   </gl-button>
 </template>

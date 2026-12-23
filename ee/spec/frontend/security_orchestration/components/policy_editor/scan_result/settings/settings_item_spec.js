@@ -51,11 +51,16 @@ describe('SettingsItem', () => {
       expect(findAllCheckBoxes().at(1).attributes('checked')).toBeUndefined();
     });
 
-    it('emits selected setting when updated', () => {
-      createComponent();
-      findAllCheckBoxes().at(0).vm.$emit('change', true);
+    describe('when updated', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(wrapper.emitted('update')).toEqual([[{ key: 'test', value: true }]]);
+      it('emits selected setting', () => {
+        findAllCheckBoxes().at(0).vm.$emit('change', true);
+
+        expect(wrapper.emitted('update')).toEqual([[{ key: 'test', value: true }]]);
+      });
     });
 
     it('should not display link if no link is provided', () => {
@@ -95,36 +100,53 @@ describe('SettingsItem', () => {
         expect(findBlockGroupBranchModification().exists()).toBe(false);
       });
 
-      it('does show the block group branch modification for project settings when it is disabled', () => {
-        createComponent({ propsData: { settings: { [BLOCK_GROUP_BRANCH_MODIFICATION]: false } } });
-        expect(findBlockGroupBranchModification().exists()).toBe(true);
-        expect(findAllCheckBoxes().at(0).attributes('checked')).toBe(undefined);
-      });
-
-      it('does show the block group branch modification for project settings when it is enabled', () => {
-        createComponent({ propsData: { settings: { [BLOCK_GROUP_BRANCH_MODIFICATION]: true } } });
-        expect(findBlockGroupBranchModification().exists()).toBe(true);
-        expect(findBlockGroupBranchModification().props()).toMatchObject({
-          enabled: true,
-          exceptions: [],
+      describe('when it is disabled', () => {
+        beforeEach(() => {
+          createComponent({
+            propsData: { settings: { [BLOCK_GROUP_BRANCH_MODIFICATION]: false } },
+          });
         });
-        expect(findAllCheckBoxes().at(0).attributes('checked')).toBe('true');
+
+        it('does show the block group branch modification for project settings', () => {
+          expect(findBlockGroupBranchModification().exists()).toBe(true);
+          expect(findAllCheckBoxes().at(0).attributes('checked')).toBe(undefined);
+        });
       });
 
-      it('does show the block group branch modification for project settings when it is enabled with exceptions', () => {
-        createComponent({
-          propsData: {
-            settings: {
-              [BLOCK_GROUP_BRANCH_MODIFICATION]: { enabled: true, exceptions: ['releases/*'] },
+      describe('when it is enabled', () => {
+        beforeEach(() => {
+          createComponent({ propsData: { settings: { [BLOCK_GROUP_BRANCH_MODIFICATION]: true } } });
+        });
+
+        it('does show the block group branch modification for project settings', () => {
+          expect(findBlockGroupBranchModification().exists()).toBe(true);
+          expect(findBlockGroupBranchModification().props()).toMatchObject({
+            enabled: true,
+            exceptions: [],
+          });
+          expect(findAllCheckBoxes().at(0).attributes('checked')).toBe('true');
+        });
+      });
+
+      describe('when it is enabled with exceptions', () => {
+        beforeEach(() => {
+          createComponent({
+            propsData: {
+              settings: {
+                [BLOCK_GROUP_BRANCH_MODIFICATION]: { enabled: true, exceptions: ['releases/*'] },
+              },
             },
-          },
+          });
         });
-        expect(findBlockGroupBranchModification().exists()).toBe(true);
-        expect(findBlockGroupBranchModification().props()).toMatchObject({
-          enabled: true,
-          exceptions: ['releases/*'],
+
+        it('does show the block group branch modification for project settings', () => {
+          expect(findBlockGroupBranchModification().exists()).toBe(true);
+          expect(findBlockGroupBranchModification().props()).toMatchObject({
+            enabled: true,
+            exceptions: ['releases/*'],
+          });
+          expect(findAllCheckBoxes().at(0).attributes('checked')).toBe('true');
         });
-        expect(findAllCheckBoxes().at(0).attributes('checked')).toBe('true');
       });
     });
   });
@@ -176,28 +198,56 @@ describe('SettingsItem', () => {
         expect(findBlockBranchModificationSettingPopover().props('showPopover')).toBe(false);
       });
 
-      it('displays when the setting is unchecked and "All protected branches" is selected by at least one rule', () => {
-        createComponent({
-          propsData: {
-            rules: [{ branch_type: ALL_PROTECTED_BRANCHES.value }],
-            settings: {
-              [BLOCK_BRANCH_MODIFICATION]: false,
+      describe('when the setting is unchecked and "All protected branches" is selected by at least one rule', () => {
+        beforeEach(() => {
+          createComponent({
+            propsData: {
+              rules: [{ branch_type: ALL_PROTECTED_BRANCHES.value }],
+              settings: {
+                [BLOCK_BRANCH_MODIFICATION]: false,
+              },
             },
-          },
+          });
         });
-        expect(findBlockBranchModificationSettingPopover().props('showPopover')).toBe(true);
+
+        it('displays', () => {
+          expect(findBlockBranchModificationSettingPopover().props('showPopover')).toBe(true);
+        });
       });
-      it('displays when the setting is unchecked and specific protected branches is selected by at least one rule', () => {
-        createComponent({
-          propsData: {
-            rules: [{ branch_type: ALL_PROTECTED_BRANCHES.value }],
-            settings: {
-              [BLOCK_BRANCH_MODIFICATION]: false,
+      describe('when the setting is unchecked and specific protected branches is selected by at least one rule', () => {
+        beforeEach(() => {
+          createComponent({
+            propsData: {
+              rules: [{ branches: ['main'] }],
+              settings: {
+                [BLOCK_BRANCH_MODIFICATION]: false,
+              },
             },
-          },
+          });
         });
-        expect(findBlockBranchModificationSettingPopover().props('showPopover')).toBe(true);
+
+        it('displays', () => {
+          expect(findBlockBranchModificationSettingPopover().props('showPopover')).toBe(true);
+        });
       });
+    });
+  });
+
+  describe('help link', () => {
+    beforeEach(() => {
+      createComponent({
+        propsData: {
+          settings: {
+            [BLOCK_BRANCH_MODIFICATION]: true,
+          },
+        },
+      });
+    });
+
+    it('links the block branch modification popover to the protected branches documentation', () => {
+      expect(findBlockBranchModificationSettingPopover().props('link')).toBe(
+        '/help/user/project/repository/branches/protected.html',
+      );
     });
   });
 });

@@ -7,6 +7,8 @@ module Types
         graphql_name 'UserNamespaceMetadata'
         implements ::Types::Namespaces::Metadata
 
+        authorize_granular_token parent_authorizes: :read_namespace
+
         def issue_repositioning_disabled?
           false
         end

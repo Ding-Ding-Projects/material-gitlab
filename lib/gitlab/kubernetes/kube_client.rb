@@ -159,11 +159,14 @@ module Gitlab
       private
 
       def validate_url!
-        return if Gitlab::CurrentSettings.allow_local_requests_from_web_hooks_and_services?
+        # The local-requests setting only controls the local-network checks;
+        # the cloud metadata block in UrlBlocker applies unconditionally.
+        allow_local = Gitlab::CurrentSettings.allow_local_requests_from_web_hooks_and_services?
 
         Gitlab::HTTP_V2::UrlBlocker.validate!(
           api_prefix,
-          allow_local_network: false,
+          allow_local_network: allow_local,
+          allow_localhost: allow_local,
           schemes: %w[http https],
           deny_all_requests_except_allowed: Gitlab::CurrentSettings.deny_all_requests_except_allowed?,
           outbound_local_requests_allowlist: Gitlab::CurrentSettings.outbound_local_requests_whitelist # rubocop:disable Naming/InclusiveLanguage -- existing setting

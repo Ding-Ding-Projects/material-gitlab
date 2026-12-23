@@ -7,12 +7,17 @@ module Types
         graphql_name 'ProjectNamespaceLinks'
         implements ::Types::Namespaces::LinkPaths
 
+        authorize_granular_token parent_authorizes: :read_namespace
+
         field :new_work_item_email_address,
           GraphQL::Types::String,
           null: true,
+          scopes: [:api],
           description: 'Email address that can be used to create a new work item in this project. ' \
             'Returns null if incoming email is not configured. More details on how to configure incoming email ' \
-            'is in this [documentation](https://docs.gitlab.com/administration/incoming_email/#set-it-up).'
+            'is in this [documentation](https://docs.gitlab.com/administration/incoming_email/#set-it-up).',
+          directives: granular_scope_directive(
+            permissions: :create_work_item, boundary: :project, boundary_type: :project)
 
         field :releases_path,
           GraphQL::Types::String,

@@ -27,12 +27,12 @@ import { useLocalStorageSpy } from 'helpers/local_storage_helper';
 import * as utils from '~/work_items/utils';
 import {
   getIssueDetailsResponse,
-  workItemHierarchyTreeResponse,
-  workItemHierarchyPaginatedTreeResponse,
-  workItemHierarchyTreeEmptyResponse,
-  workItemHierarchyNoUpdatePermissionResponse,
+  workItemHierarchyTreeFeaturesResponse,
+  workItemHierarchyPaginatedTreeFeaturesResponse,
+  workItemHierarchyTreeEmptyFeaturesResponse,
+  workItemHierarchyNoUpdatePermissionFeaturesResponse,
   workItemByIidResponseFactory,
-  workItemHierarchyTreeSingleClosedItemResponse,
+  workItemHierarchyTreeSingleClosedItemFeaturesResponse,
 } from 'ee_else_ce_jest/work_items/mock_data';
 
 jest.mock('~/alert');
@@ -47,10 +47,12 @@ describe('WorkItemLinks', () => {
   let wrapper;
   let mockApollo;
 
-  const responseWithAddChildPermission = jest.fn().mockResolvedValue(workItemHierarchyTreeResponse);
+  const responseWithAddChildPermission = jest
+    .fn()
+    .mockResolvedValue(workItemHierarchyTreeFeaturesResponse);
   const responseWithoutAddChildPermission = jest
     .fn()
-    .mockResolvedValue(workItemByIidResponseFactory({ adminParentLink: false }));
+    .mockResolvedValue(workItemByIidResponseFactory({ updateWorkItemHierarchy: false }));
 
   const createComponent = async ({
     fetchHandler = responseWithAddChildPermission,
@@ -97,16 +99,20 @@ describe('WorkItemLinks', () => {
     setWindowLocation('');
   });
 
-  it.each`
+  describe.each`
     expectedAssertion    | workItemFetchHandler                 | value
     ${'renders'}         | ${responseWithAddChildPermission}    | ${true}
     ${'does not render'} | ${responseWithoutAddChildPermission} | ${false}
   `(
-    '$expectedAssertion "Add" button in hierarchy widget header when "userPermissions.adminParentLink" is $value',
-    async ({ workItemFetchHandler, value }) => {
-      await createComponent({ fetchHandler: workItemFetchHandler });
+    'when "userPermissions.updateWorkItemHierarchy" is $value',
+    ({ expectedAssertion, workItemFetchHandler, value }) => {
+      beforeEach(async () => {
+        await createComponent({ fetchHandler: workItemFetchHandler });
+      });
 
-      expect(findToggleFormDropdown().exists()).toBe(value);
+      it(`${expectedAssertion} "Add" button in hierarchy widget header`, () => {
+        expect(findToggleFormDropdown().exists()).toBe(value);
+      });
     },
   );
 
@@ -145,7 +151,7 @@ describe('WorkItemLinks', () => {
   describe('when no child links', () => {
     beforeEach(async () => {
       await createComponent({
-        fetchHandler: jest.fn().mockResolvedValue(workItemHierarchyTreeEmptyResponse),
+        fetchHandler: jest.fn().mockResolvedValue(workItemHierarchyTreeEmptyFeaturesResponse),
       });
     });
 
@@ -165,19 +171,27 @@ describe('WorkItemLinks', () => {
       expect(findCrudComponent().props('collapsed')).toBe(false);
     });
 
-    it('is not collapsed when children exist', async () => {
-      await createComponent();
-
-      expect(findCrudComponent().props('collapsed')).toBe(false);
-    });
-
-    it('is not collapsed when there are no children but an error occurred', async () => {
-      await createComponent({
-        fetchHandler: jest.fn().mockRejectedValue(new Error('Some error')),
+    describe('when children exist', () => {
+      beforeEach(async () => {
+        await createComponent();
       });
 
-      expect(findCrudComponent().props('collapsed')).toBe(false);
-      expect(findErrorMessage().exists()).toBe(true);
+      it('is not collapsed', () => {
+        expect(findCrudComponent().props('collapsed')).toBe(false);
+      });
+    });
+
+    describe('when there are no children but an error occurred', () => {
+      beforeEach(async () => {
+        await createComponent({
+          fetchHandler: jest.fn().mockRejectedValue(new Error('Some error')),
+        });
+      });
+
+      it('is not collapsed', () => {
+        expect(findCrudComponent().props('collapsed')).toBe(false);
+        expect(findErrorMessage().exists()).toBe(true);
+      });
     });
   });
 
@@ -188,13 +202,19 @@ describe('WorkItemLinks', () => {
     expect(findWorkItemLinkChildrenWrapper().props().children).toHaveLength(1);
   });
 
-  it('shows an alert when list loading fails', async () => {
-    const errorMessage = 'Some error';
-    await createComponent({
-      fetchHandler: jest.fn().mockRejectedValue(new Error(errorMessage)),
+  describe('when list loading fails', () => {
+    let errorMessage;
+
+    beforeEach(async () => {
+      errorMessage = 'Some error';
+      await createComponent({
+        fetchHandler: jest.fn().mockRejectedValue(new Error(errorMessage)),
+      });
     });
 
-    expect(findErrorMessage().text()).toBe(errorMessage);
+    it('shows an alert', () => {
+      expect(findErrorMessage().text()).toBe(errorMessage);
+    });
   });
 
   it('displays number of children', async () => {
@@ -207,7 +227,9 @@ describe('WorkItemLinks', () => {
   describe('when no permission to update', () => {
     beforeEach(async () => {
       await createComponent({
-        fetchHandler: jest.fn().mockResolvedValue(workItemHierarchyNoUpdatePermissionResponse),
+        fetchHandler: jest
+          .fn()
+          .mockResolvedValue(workItemHierarchyNoUpdatePermissionFeaturesResponse),
       });
     });
 
@@ -241,7 +263,10 @@ describe('WorkItemLinks', () => {
       const [child] = findWorkItemLinkChildrenWrapper().props('children');
       const event = { preventDefault: jest.fn() };
 
-      findWorkItemLinkChildrenWrapper().vm.$emit('select-child', { event, child });
+      findWorkItemLinkChildrenWrapper().vm.$emit('select-child', {
+        event,
+        child: { ...child, webUrl: 'https://example.com/ignored' },
+      });
 
       expect(event.preventDefault).toHaveBeenCalled();
       expect(visitUrl).toHaveBeenCalledWith('/gitlab-org/gitlab-test/-/work_items/13');
@@ -261,35 +286,43 @@ describe('WorkItemLinks', () => {
     beforeEach(async () => {
       workItemTreeQueryHandler = jest
         .fn()
-        .mockResolvedValue(workItemHierarchyPaginatedTreeResponse);
+        .mockResolvedValue(workItemHierarchyPaginatedTreeFeaturesResponse);
 
       await createComponent({
         fetchHandler: workItemTreeQueryHandler,
       });
     });
 
-    it('shows work-item-children-load-more component when hasNextPage is true and node is expanded', () => {
+    it('shows work-item-children-load-more component if hasNextPage is true and node is expanded', () => {
       const loadMore = findWorkItemChildrenLoadMore();
       expect(loadMore.exists()).toBe(true);
       expect(loadMore.props('fetchNextPageInProgress')).toBe(false);
     });
 
-    it('queries next page children when work-item-children-load-more emits "fetch-next-page"', async () => {
-      findWorkItemChildrenLoadMore().vm.$emit('fetch-next-page');
-      await waitForPromises();
+    describe('when work-item-children-load-more emits "fetch-next-page"', () => {
+      beforeEach(async () => {
+        findWorkItemChildrenLoadMore().vm.$emit('fetch-next-page');
+        await waitForPromises();
+      });
 
-      expect(workItemTreeQueryHandler).toHaveBeenCalled();
+      it('queries next page children', () => {
+        expect(workItemTreeQueryHandler).toHaveBeenCalled();
+      });
     });
 
-    it('shows alert message when fetching next page fails', async () => {
-      jest.spyOn(wrapper.vm.$apollo.queries.workItem, 'fetchMore').mockRejectedValueOnce({});
-      findWorkItemChildrenLoadMore().vm.$emit('fetch-next-page');
-      await waitForPromises();
+    describe('when fetching next page fails', () => {
+      beforeEach(async () => {
+        jest.spyOn(wrapper.vm.$apollo.queries.workItem, 'fetchMore').mockRejectedValueOnce({});
+        findWorkItemChildrenLoadMore().vm.$emit('fetch-next-page');
+        await waitForPromises();
+      });
 
-      expect(createAlert).toHaveBeenCalledWith({
-        captureError: true,
-        error: expect.any(Object),
-        message: 'Something went wrong while fetching children.',
+      it('shows alert message', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          captureError: true,
+          error: expect.any(Object),
+          message: 'Something went wrong while fetching children.',
+        });
       });
     });
   });
@@ -320,7 +353,7 @@ describe('WorkItemLinks', () => {
       expect(findMoreActions().props('showViewRoadmapAction')).toBe(false);
     });
 
-    it('toggles hiddenMetadataKeys when display options are toggled', async () => {
+    it('toggles hiddenMetadataKeys as display options are toggled', async () => {
       await createComponent();
 
       expect(findWorkItemLinkChildrenWrapper().props('hiddenMetadataKeys')).toEqual([]);
@@ -359,7 +392,9 @@ describe('WorkItemLinks', () => {
 
   it('displays no child items open message', async () => {
     await createComponent({
-      fetchHandler: jest.fn().mockResolvedValue(workItemHierarchyTreeSingleClosedItemResponse),
+      fetchHandler: jest
+        .fn()
+        .mockResolvedValue(workItemHierarchyTreeSingleClosedItemFeaturesResponse),
     });
 
     expect(wrapper.findByTestId('work-item-no-child-items-open').exists()).toBe(false);

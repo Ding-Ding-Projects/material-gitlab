@@ -4,7 +4,7 @@ module Vulnerabilities
   class IssueLinkEntity < Grape::Entity
     include RequestAwareEntity
 
-    expose :issue_iid do |issue_link|
+    expose :issue_iid, documentation: { type: 'Integer' } do |issue_link|
       issue_link.issue.iid
     end
 
@@ -21,7 +21,7 @@ module Vulnerabilities
     private
 
     def can_read_issue?
-      can?(current_user, :read_issue, issue_link.issue)
+      Ability.allowed?(current_user, :read_issue, issue_link.issue)
     end
 
     # The request can be either nil or an instance of `EntityRequest`.

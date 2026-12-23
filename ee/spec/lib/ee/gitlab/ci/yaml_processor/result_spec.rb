@@ -34,7 +34,7 @@ RSpec.describe Gitlab::Ci::YamlProcessor::Result, feature_category: :pipeline_co
         include_context 'with pipeline policy context'
 
         let(:creating_policy_pipeline) { true }
-        let(:pipeline) { FactoryBot.build(:ci_empty_pipeline, ref: 'master') }
+        let(:pipeline) { FactoryBot.build(:ci_pipeline, ref: 'master') }
         let(:ci_config) do
           Gitlab::Ci::Config.new(config_content, user: user, pipeline_policy_context: pipeline_policy_context,
             pipeline: pipeline)

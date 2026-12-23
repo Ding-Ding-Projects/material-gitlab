@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Search::SemanticSearch::RakeTaskExecutorService, :silence_stdout, feature_category: :global_search do
+RSpec.describe Search::SemanticSearch::RakeTaskExecutorService, :silence_stdout, feature_category: :semantic_code_search do
   let(:logger) { instance_double(Logger) }
   let(:service) { described_class.new(logger: logger) }
 
@@ -40,13 +40,17 @@ RSpec.describe Search::SemanticSearch::RakeTaskExecutorService, :silence_stdout,
       allow(Ai::ActiveContext::Collections::Code).to receive(:indexing?).and_return(true)
       allow(Ai::ActiveContext::Connection).to receive(:active).and_return(connection)
       allow(Ai::ActiveContext::Code::Repository).to receive_messages(count: 10, ready: repos, pending: repos,
-        code_indexing_in_progress: repos, embedding_indexing_in_progress: repos, failed: repos)
-      allow(repos).to receive(:count).and_return(5, 2, 1, 1, 1)
+        code_indexing_in_progress: repos, embedding_indexing_in_progress: repos, pending_retry: repos, failed: repos)
+      allow(repos).to receive(:count).and_return(5, 2, 1, 1, 0, 1)
       allow(Ai::ActiveContext::Queues::Code).to receive_messages(queue_size: 100, number_of_shards: 4,
         shard_limit: 1000)
       allow(Ai::ActiveContext::Queues::CodeBackfill).to receive_messages(queue_size: 50, number_of_shards: 2,
         shard_limit: 500)
+      allow(Ai::ActiveContext::Queues::CodeRetry).to receive(:queue_size).and_return(4)
       allow(ActiveContext::RetryQueue).to receive(:queue_size).and_return(10)
+      allow(ActiveContext::SecondRetryQueue).to receive(:queue_size).and_return(7)
+      allow(ActiveContext::ThirdRetryQueue).to receive(:queue_size).and_return(3)
+      allow(ActiveContext::FourthRetryQueue).to receive(:queue_size).and_return(1)
       allow(ActiveContext::DeadQueue).to receive(:queue_size).and_return(5)
     end
 
@@ -70,6 +74,7 @@ RSpec.describe Search::SemanticSearch::RakeTaskExecutorService, :silence_stdout,
       expect(logger).to receive(:info).with(/Total:.*10/)
       expect(logger).to receive(:info).with(/Ready:.*5.*\(50%\)/)
       expect(logger).to receive(:info).with(/Pending:.*2.*\(20%\)/)
+      expect(logger).to receive(:info).with(/Pending retry:.*0.*\(0%\)/)
 
       service.execute(:info)
     end
@@ -78,7 +83,11 @@ RSpec.describe Search::SemanticSearch::RakeTaskExecutorService, :silence_stdout,
       expect(logger).to receive(:info).with(/Embedding Queues/)
       expect(logger).to receive(:info).with(/Code queue:.*100/)
       expect(logger).to receive(:info).with(/Backfill queue:.*50/)
+      expect(logger).to receive(:info).with(/Code retry:.*4/)
       expect(logger).to receive(:info).with(/Retry queue:.*10/)
+      expect(logger).to receive(:info).with(/Second retry queue:.*7/)
+      expect(logger).to receive(:info).with(/Third retry queue:.*3/)
+      expect(logger).to receive(:info).with(/Fourth retry queue:.*1/)
       expect(logger).to receive(:info).with(/Dead queue:.*5/)
       expect(logger).to receive(:info).with(/Note: Queue is processed every 1 minute \(up to \d+ items at once\)/)
 

@@ -4,10 +4,8 @@ require 'fast_spec_helper'
 require 'rspec-parameterized'
 require 'gitlab/dangerfiles/spec_helper'
 
-require_relative '../../../tooling/danger/database'
+require_relative '../../../danger/plugins/database'
 require_relative '../../../tooling/danger/project_helper'
-require_relative '../../../tooling/danger/prevent_index_creation_suggestion'
-require_relative '../../../tooling/danger/prevent_column_addition_suggestion'
 
 RSpec.describe Tooling::Danger::Database, feature_category: :tooling do
   include_context "with dangerfile"
@@ -48,6 +46,12 @@ RSpec.describe Tooling::Danger::Database, feature_category: :tooling do
   describe '#find_migration_files_before' do
     it 'returns migrations that are before the cutoff' do
       expect(database.find_migration_files_before(migration_files, cutoff).length).to eq(8)
+    end
+
+    it 'ignores migration files without a timestamp' do
+      files = migration_files + ['db/migrate/README.md']
+
+      expect(database.find_migration_files_before(files, cutoff).length).to eq(8)
     end
   end
 
@@ -120,16 +124,26 @@ RSpec.describe Tooling::Danger::Database, feature_category: :tooling do
             database: []
           },
           impacted_files: %w[app/models/concerns/test.rb]
+        },
+        'with database changes in a domain model' => {
+          modified_files: %w[domains/cd/app/models/test.rb domains/cd/ee/app/models/ee/test.rb],
+          changed_lines: ['+scope :blah, ->() { where(hidden: false) }'],
+          changes_by_category: {
+            database: []
+          },
+          impacted_files: %w[domains/cd/app/models/test.rb domains/cd/ee/app/models/ee/test.rb]
         }
       }
     end
 
     with_them do
       before do
-        allow(fake_helper).to receive(:modified_files).and_return(modified_files)
-        allow(fake_helper).to receive(:all_changed_files).and_return(modified_files)
-        allow(fake_helper).to receive(:changed_lines).and_return(changed_lines)
-        allow(fake_helper).to receive(:changes_by_category).and_return(changes_by_category)
+        allow(fake_helper).to receive_messages(
+          modified_files: modified_files,
+          all_changed_files: modified_files,
+          changed_lines: changed_lines,
+          changes_by_category: changes_by_category
+        )
       end
 
       it 'returns database changes' do
@@ -209,6 +223,44 @@ RSpec.describe Tooling::Danger::Database, feature_category: :tooling do
         expect(database).to receive(:warn)
           .with(described_class::MIGRATION_TYPE_WARNING_MESSAGE)
         check_migration_type
+      end
+    end
+  end
+
+  describe '#check_deleted_migrations' do
+    subject(:check_deleted_migrations) { database.check_deleted_migrations(file_names) }
+
+    context 'when no migrations are deleted' do
+      let(:file_names) { ['app/models/user.rb', 'db/structure.sql', 'spec/migrations/foo_spec.rb'] }
+
+      it 'does not warn' do
+        expect(database).not_to receive(:warn)
+        check_deleted_migrations
+      end
+    end
+
+    context 'when migrations are deleted' do
+      let(:file_names) do
+        [
+          'db/migrate/20250128120000_add_column_to_users.rb',
+          'db/post_migrate/20250128120001_remove_column_from_users.rb',
+          'ee/db/geo/migrate/20250128120002_add_geo_table.rb',
+          'app/models/user.rb'
+        ]
+      end
+
+      it 'warns listing only the deleted migrations' do
+        expected = format(
+          described_class::DELETED_MIGRATION_WARNING_MESSAGE,
+          migrations: [
+            '* `db/migrate/20250128120000_add_column_to_users.rb`',
+            '* `db/post_migrate/20250128120001_remove_column_from_users.rb`',
+            '* `ee/db/geo/migrate/20250128120002_add_geo_table.rb`'
+          ].join("\n")
+        )
+
+        expect(database).to receive(:warn).with(expected)
+        check_deleted_migrations
       end
     end
   end
@@ -304,6 +356,64 @@ RSpec.describe Tooling::Danger::Database, feature_category: :tooling do
 
         check_prevent_column_addition_disabled
       end
+    end
+  end
+
+  describe '#check_not_null_column_disabled' do
+    let(:fake_project_helper) { instance_double(Tooling::Danger::ProjectHelper, file_lines: []) }
+    let(:file_names) { [] }
+
+    subject(:check_not_null_column_disabled) do
+      database.check_not_null_column_disabled(file_names)
+    end
+
+    before do
+      allow(database).to receive(:project_helper).and_return(fake_project_helper)
+    end
+
+    context 'when no migrations are in file list' do
+      let(:file_names) { ['app/models/user.rb'] }
+
+      it 'does not create a suggestion' do
+        expect(Tooling::Danger::NotNullColumnSuggestion).not_to receive(:new)
+        check_not_null_column_disabled
+      end
+    end
+
+    context 'when migration is in file list' do
+      let(:file_names) { ['db/migrate/20260000000000_add_priority_to_projects.rb'] }
+
+      it 'creates a suggestion' do
+        suggestion = instance_double(Tooling::Danger::NotNullColumnSuggestion, suggest: nil)
+        expect(Tooling::Danger::NotNullColumnSuggestion).to receive(:new)
+          .with(file_names.first, context: database).and_return(suggestion)
+
+        check_not_null_column_disabled
+      end
+    end
+
+    context 'when geo migration is in file list' do
+      let(:file_names) { ['ee/db/geo/migrate/20260000000000_add_priority_to_projects.rb'] }
+
+      it 'creates a suggestion' do
+        suggestion = instance_double(Tooling::Danger::NotNullColumnSuggestion, suggest: nil)
+        expect(Tooling::Danger::NotNullColumnSuggestion).to receive(:new)
+          .with(file_names.first, context: database).and_return(suggestion)
+
+        check_not_null_column_disabled
+      end
+    end
+  end
+
+  describe '#database_reviewer_spin' do
+    let(:fake_roulette) { double('roulette') } # rubocop:disable RSpec/VerifiedDoubles -- Danger::Roulette plugin class isn't loaded in this fast spec
+    let(:spin) { double('spin') } # rubocop:disable RSpec/VerifiedDoubles -- Gitlab::Dangerfiles::Spin isn't loaded in this fast spec
+
+    it 'spins the roulette for the database category only' do
+      allow(database).to receive(:roulette).and_return(fake_roulette)
+      expect(fake_roulette).to receive(:spin).with(nil, [:database]).and_return([spin])
+
+      expect(database.database_reviewer_spin).to eq(spin)
     end
   end
 end

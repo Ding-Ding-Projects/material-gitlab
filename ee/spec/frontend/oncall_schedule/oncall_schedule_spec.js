@@ -1,8 +1,9 @@
-import { GlButton, GlCard, GlIcon, GlCollapse, GlCollapsibleListbox } from '@gitlab/ui';
+import { GlAlert, GlButton, GlCard, GlIcon, GlCollapse, GlCollapsibleListbox } from '@gitlab/ui';
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import mockTimezones from 'test_fixtures/timezones/full.json';
 import OnCallSchedule, { i18n } from 'ee/oncall_schedules/components/oncall_schedule.vue';
+import AddEditRotationModal from 'ee/oncall_schedules/components/rotations/components/add_edit_rotation_modal.vue';
 import RotationsListSection from 'ee/oncall_schedules/components/schedule/components/rotations_list_section.vue';
 import ScheduleTimelineSection from 'ee/oncall_schedules/components/schedule/components/schedule_timeline_section.vue';
 import * as utils from 'ee/oncall_schedules/components/schedule/utils';
@@ -12,6 +13,7 @@ import createMockApollo from 'helpers/mock_apollo_helper';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import * as dateTimeUtility from '~/lib/utils/datetime/date_calculation_utility';
+import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { getOncallSchedulesQueryResponseWithRotations } from './mocks/apollo_mock';
 
 Vue.use(VueApollo);
@@ -44,8 +46,6 @@ describe('On-call schedule', () => {
     getShiftsForRotationsQueryHandler = jest
       .fn()
       .mockResolvedValue(getOncallSchedulesQueryResponseWithRotations),
-    props = {},
-    provide = {},
     userCanCreateSchedule = true,
     presetType = PRESET_TYPES.WEEKS,
   } = {}) => {
@@ -58,7 +58,6 @@ describe('On-call schedule', () => {
       propsData: {
         schedule,
         scheduleIndex,
-        ...props,
       },
       data() {
         return {
@@ -70,7 +69,6 @@ describe('On-call schedule', () => {
         timezones: mockTimezones,
         projectPath,
         userCanCreateSchedule,
-        ...provide,
       },
       stubs: {
         GlCard,
@@ -90,6 +88,7 @@ describe('On-call schedule', () => {
   const findScheduleHeader = () => wrapper.findByTestId('schedule-header');
   const findRotationsHeader = () => wrapper.findByTestId('rotations-header');
   const findRotations = () => wrapper.findByTestId('rotations-body');
+  const findRotationsError = () => wrapper.findComponent(GlAlert);
   const findRotationsShiftPreset = () => wrapper.findComponent(GlCollapsibleListbox);
   const findAddRotationsBtn = () => findRotationsHeader().findComponent(GlButton);
   const findScheduleTimeline = () => findRotations().findComponent(ScheduleTimelineSection);
@@ -100,6 +99,8 @@ describe('On-call schedule', () => {
   const findCollapsible = () => wrapper.findComponent(GlCollapse);
   const findCollapsibleIcon = () => wrapper.findComponent(GlIcon);
   const findEditAndDeleteButtons = () => wrapper.findByTestId('schedule-edit-button-group');
+  const findAddRotationModal = () => wrapper.findAllComponents(AddEditRotationModal).at(0);
+  const findEditRotationModal = () => wrapper.findAllComponents(AddEditRotationModal).at(1);
 
   describe('Timeframe schedule card header information', () => {
     const timezone = lastTz.identifier;
@@ -125,6 +126,30 @@ describe('On-call schedule', () => {
         scheduleIndex: 0,
       });
       expect(findScheduleHeader()).not.toContain(mockSchedule.description);
+    });
+
+    describe('when the timezone is not in the timezones list', () => {
+      const schedule = { ...mockSchedule, timezone: 'UTC' };
+
+      beforeEach(() => {
+        createComponent({ schedule });
+      });
+
+      it('shows the description and the stored timezone without an offset', () => {
+        expect(findScheduleHeader().text()).toContain(`${mockSchedule.description} | UTC`);
+        expect(findScheduleHeader().text()).not.toContain('(UTC');
+      });
+
+      describe('when there is no description', () => {
+        beforeEach(() => {
+          createComponent({ schedule: { ...schedule, description: null } });
+        });
+
+        it('shows only the stored timezone', () => {
+          expect(findScheduleHeader().text()).toContain('UTC');
+          expect(findScheduleHeader().text()).not.toContain('|');
+        });
+      });
     });
   });
 
@@ -205,7 +230,7 @@ describe('On-call schedule', () => {
 
       it('should query with a two week timeframe', () => {
         const expectedVariables = {
-          iids: [mockSchedule.iid],
+          iid: mockSchedule.iid,
           projectPath: 'group/project',
           startsAt: new Date('2020-07-06'),
           endsAt: new Date('2020-07-20'),
@@ -239,7 +264,7 @@ describe('On-call schedule', () => {
 
       it('should query with a two week timeframe', () => {
         const expectedVariables = {
-          iids: [mockSchedule.iid],
+          iid: mockSchedule.iid,
           projectPath: 'group/project',
           startsAt: new Date('2020-07-06'),
           endsAt: new Date('2020-07-07'),
@@ -252,24 +277,90 @@ describe('On-call schedule', () => {
   });
 
   describe('with Apollo mock', () => {
-    it('renders rotations list from API response when resolved', async () => {
-      createComponent();
+    describe('when the rotations query resolves', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+      });
+
+      it('renders rotations list from API response', () => {
+        expect(findRotationsList().props('rotations')).toHaveLength(4);
+
+        expect(findRotationsList().props('rotations')).toEqual(
+          getOncallSchedulesQueryResponseWithRotations.data.project
+            .incidentManagementOncallSchedules.nodes[0].rotations.nodes,
+        );
+      });
+    });
+
+    describe('when the rotations query is skipped', () => {
+      beforeEach(async () => {
+        createComponent({ scheduleIndex: 1 });
+        await waitForPromises();
+      });
+
+      it('does not render rotations list from API response', () => {
+        expect(findRotationsList().props('rotations')).toHaveLength(0);
+        expect(findRotationsList().props('rotations')).toEqual([]);
+      });
+    });
+
+    describe.each`
+      errorType           | queryHandler
+      ${'GraphQL errors'} | ${jest.fn().mockResolvedValue({ errors: [{ message: 'GraphQL error' }] })}
+      ${'network errors'} | ${jest.fn().mockRejectedValue(new Error('Network error'))}
+    `('when the query returns $errorType', ({ queryHandler }) => {
+      let captureException;
+
+      beforeEach(async () => {
+        captureException = jest.spyOn(Sentry, 'captureException');
+
+        createComponent({ getShiftsForRotationsQueryHandler: queryHandler });
+        await waitForPromises();
+      });
+
+      it('shows an error and hides rotations', () => {
+        expect(findRotationsError().exists()).toBe(true);
+        expect(findRotations().exists()).toBe(false);
+        expect(captureException).toHaveBeenCalled();
+      });
+    });
+
+    it('restores rotations after a later successful timeframe query', async () => {
+      const getShiftsForRotationsQueryHandler = jest
+        .fn()
+        .mockRejectedValueOnce(new Error('Network error'))
+        .mockResolvedValueOnce(getOncallSchedulesQueryResponseWithRotations);
+
+      createComponent({ getShiftsForRotationsQueryHandler });
+      await waitForPromises();
+
+      expect(findRotationsError().exists()).toBe(true);
+      expect(findRotations().exists()).toBe(false);
+
+      findLoadNextTimeframeBtn().vm.$emit('click');
+      await waitForPromises();
+
+      expect(findRotationsError().exists()).toBe(false);
+      expect(findRotationsList().props('rotations')).toHaveLength(4);
+    });
+
+    it('hides previously loaded rotations after a later timeframe query fails', async () => {
+      const getShiftsForRotationsQueryHandler = jest
+        .fn()
+        .mockResolvedValueOnce(getOncallSchedulesQueryResponseWithRotations)
+        .mockRejectedValueOnce(new Error('Network error'));
+
+      createComponent({ getShiftsForRotationsQueryHandler });
       await waitForPromises();
 
       expect(findRotationsList().props('rotations')).toHaveLength(4);
 
-      expect(findRotationsList().props('rotations')).toEqual(
-        getOncallSchedulesQueryResponseWithRotations.data.project.incidentManagementOncallSchedules
-          .nodes[0].rotations.nodes,
-      );
-    });
-
-    it('does not renders rotations list from API response when skipped', async () => {
-      createComponent({ scheduleIndex: 1 });
+      findLoadNextTimeframeBtn().vm.$emit('click');
       await waitForPromises();
 
-      expect(findRotationsList().props('rotations')).toHaveLength(0);
-      expect(findRotationsList().props('rotations')).toEqual([]);
+      expect(findRotationsError().exists()).toBe(true);
+      expect(findRotations().exists()).toBe(false);
     });
   });
 
@@ -280,6 +371,22 @@ describe('On-call schedule', () => {
 
     it('does not render edit and delete buttons', () => {
       expect(findEditAndDeleteButtons().exists()).toBe(false);
+    });
+  });
+
+  describe('rotation updates', () => {
+    it('re-emits "rotation-updated" with the message and options from the add rotation modal', () => {
+      findAddRotationModal().vm.$emit('rotation-updated', 'Rotation created', { created: true });
+
+      expect(wrapper.emitted('rotation-updated')).toEqual([
+        ['Rotation created', { created: true }],
+      ]);
+    });
+
+    it('re-emits "rotation-updated" with only the message from the edit rotation modal', () => {
+      findEditRotationModal().vm.$emit('rotation-updated', 'Rotation edited');
+
+      expect(wrapper.emitted('rotation-updated')).toEqual([['Rotation edited', undefined]]);
     });
   });
 });

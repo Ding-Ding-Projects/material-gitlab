@@ -7,10 +7,6 @@ import BranchSelector from '../shared/branch_selector.vue';
 
 export default {
   name: 'BranchSwitcher',
-  i18n: {
-    dropdownHeader: __('Switch branch'),
-    fetchError: __('Unable to fetch branch list for this project.'),
-  },
   components: {
     BranchSelector,
   },
@@ -72,7 +68,7 @@ export default {
     showFetchError() {
       this.$emit('show-error', {
         type: DEFAULT_FAILURE,
-        reasons: [this.$options.i18n.fetchError],
+        reasons: [__('Unable to fetch branch list for this project.')],
       });
     },
   },
@@ -81,7 +77,7 @@ export default {
 
 <template>
   <branch-selector
-    :dropdown-header="$options.i18n.dropdownHeader"
+    :dropdown-header="__('Switch branch')"
     :current-branch-name="currentBranch"
     :pagination-limit="paginationLimit"
     @select-branch="selectBranch"

@@ -8,7 +8,7 @@ module EE
       prepended do
         helpers do
           params :optional_params_ee do
-            optional :approvals_before_merge, type: Integer, desc: 'Number of approvals required before this can be merged'
+            optional :approvals_before_merge, type: Integer, desc: 'Number of approvals required before the merge request can be merged. [Deprecated](https://gitlab.com/gitlab-org/gitlab/-/issues/353097) in GitLab 16.0. Premium and Ultimate only.'
             optional :approval_rules_attributes, type: Array, documentation: { hidden: true } do
               optional :id, type: Integer, desc: 'The ID of a rule'
               optional :approvals_required, type: Integer, desc: 'Total number of approvals required'
@@ -18,21 +18,20 @@ module EE
           params :optional_merge_requests_search_params do
             optional :approver_ids,
               types: [String, Array], array_none_any: true,
-              desc: 'Return merge requests which have specified the users with the given IDs as an individual approver'
+              desc: 'Return merge requests that have all specified users as eligible approvers according to the approval rules. `None` returns merge requests with no eligible approvers, and `Any` returns merge requests with at least one eligible approver. Premium and Ultimate only.'
             optional :approved_by_ids,
               types: [String, Array], array_none_any: true,
-              desc: 'Return merge requests which have been approved by the specified users with the given IDs'
+              desc: 'Return merge requests approved by all the users with the given `id`, up to 5 users. `None` returns merge requests with no approvals, and `Any` returns merge requests with an approval.'
             optional :approved_by_usernames,
               types: [String, Array], array_none_any: true,
-              desc: 'Return merge requests which have been approved by the specified users with the given
-            usernames'
+              desc: 'Return merge requests approved by all the users with the given `username`, up to 5 users. `None` returns merge requests with no approvals, and `Any` returns merge requests with an approval.'
             mutually_exclusive :approved_by_ids, :approved_by_usernames
           end
 
           params :optional_merge_params_ee do
             optional :skip_merge_train,
               type: Grape::API::Boolean,
-              desc: 'If `true` skips train restart when merging immediately in a merge train configured project.'
+              desc: 'If `true`, skips the merge train restart when merging immediately in a project configured for merge trains.'
           end
 
           def ci_params

@@ -27,6 +27,7 @@ module DependencyManagement
         pipeline = Ci::Pipeline.find_by(id: pipeline_id) # rubocop:disable CodeReuse/ActiveRecord -- Single lookup; no finder abstraction needed for one-time pipeline fetch
 
         return unless pipeline&.project
+        return unless DependencyManagement::SecurityUpdate::Eligibility.trigger_pipeline?(pipeline)
 
         DependencyManagement::SecurityUpdate::SchedulerService.execute(project: pipeline.project)
       end

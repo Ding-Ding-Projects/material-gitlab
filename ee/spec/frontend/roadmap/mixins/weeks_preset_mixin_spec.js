@@ -47,22 +47,30 @@ describe('WeeksPresetMixin', () => {
 
   describe('methods', () => {
     describe('hasStartDateForWeek', () => {
-      it('returns true when Epic.startDate falls within timeframeItem', () => {
-        wrapper = createComponent({
-          epic: { ...mockEpic, startDate: mockTimeframeWeeks[1] },
-          timeframeItem: mockTimeframeWeeks[1],
+      describe('when Epic.startDate falls within timeframeItem', () => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            epic: { ...mockEpic, startDate: mockTimeframeWeeks[1] },
+            timeframeItem: mockTimeframeWeeks[1],
+          });
         });
 
-        expect(wrapper.vm.hasStartDateForWeek(mockTimeframeWeeks[1])).toBe(true);
+        it('returns true', () => {
+          expect(wrapper.vm.hasStartDateForWeek(mockTimeframeWeeks[1])).toBe(true);
+        });
       });
 
-      it('returns false when Epic.startDate does not fall within timeframeItem', () => {
-        wrapper = createComponent({
-          epic: { ...mockEpic, startDate: mockTimeframeWeeks[0] },
-          timeframeItem: mockTimeframeWeeks[1],
+      describe('when Epic.startDate does not fall within timeframeItem', () => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            epic: { ...mockEpic, startDate: mockTimeframeWeeks[0] },
+            timeframeItem: mockTimeframeWeeks[1],
+          });
         });
 
-        expect(wrapper.vm.hasStartDateForWeek(mockTimeframeWeeks[1])).toBe(false);
+        it('returns false', () => {
+          expect(wrapper.vm.hasStartDateForWeek(mockTimeframeWeeks[1])).toBe(false);
+        });
       });
     });
 
@@ -145,28 +153,40 @@ describe('WeeksPresetMixin', () => {
     });
 
     describe('getTimelineBarStartOffsetForWeeks', () => {
-      it('returns empty string when Epic startDate is out of range', () => {
-        wrapper = createComponent({
-          epic: { ...mockEpic, startDateOutOfRange: true },
+      describe('when Epic startDate is out of range', () => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            epic: { ...mockEpic, startDateOutOfRange: true },
+          });
         });
 
-        expect(wrapper.vm.getTimelineBarStartOffsetForWeeks(wrapper.vm.epic)).toBe('');
+        it('returns empty string', () => {
+          expect(wrapper.vm.getTimelineBarStartOffsetForWeeks(wrapper.vm.epic)).toBe('');
+        });
       });
 
-      it('returns empty string when Epic startDate is undefined and endDate is out of range', () => {
-        wrapper = createComponent({
-          epic: { ...mockEpic, startDateUndefined: true, endDateOutOfRange: true },
+      describe('when Epic startDate is undefined and endDate is out of range', () => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            epic: { ...mockEpic, startDateUndefined: true, endDateOutOfRange: true },
+          });
         });
 
-        expect(wrapper.vm.getTimelineBarStartOffsetForWeeks(wrapper.vm.epic)).toBe('');
+        it('returns empty string', () => {
+          expect(wrapper.vm.getTimelineBarStartOffsetForWeeks(wrapper.vm.epic)).toBe('');
+        });
       });
 
-      it('return `left: 0;` when Epic startDate is first day of the week', () => {
-        wrapper = createComponent({
-          epic: { ...mockEpic, startDate: mockTimeframeWeeks[0] },
+      describe('when Epic startDate is first day of the week', () => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            epic: { ...mockEpic, startDate: mockTimeframeWeeks[0] },
+          });
         });
 
-        expect(wrapper.vm.getTimelineBarStartOffsetForWeeks(wrapper.vm.epic)).toBe('left: 0;');
+        it('return `left: 0;`', () => {
+          expect(wrapper.vm.getTimelineBarStartOffsetForWeeks(wrapper.vm.epic)).toBe('left: 0;');
+        });
       });
 
       it('returns proportional `left` value based on Epic startDate and days in the week', () => {
@@ -174,7 +194,25 @@ describe('WeeksPresetMixin', () => {
           epic: { ...mockEpic, startDate: new Date(2018, 0, 15) },
         });
 
-        expect(wrapper.vm.getTimelineBarStartOffsetForWeeks(wrapper.vm.epic)).toContain('left: 38');
+        expect(wrapper.vm.getTimelineBarStartOffsetForWeeks(wrapper.vm.epic)).toContain(
+          'left: 25.7',
+        );
+      });
+
+      it('starts the bar at the start of the day, so the bar ends at the end of the due date', () => {
+        const epic = {
+          ...mockEpic,
+          startDate: new Date(2018, 0, 17), // Wednesday
+          endDate: new Date(2018, 0, 20), // Saturday, same week
+        };
+        wrapper = createComponent({ timeframeItem: mockTimeframeWeeks[2], epic });
+
+        const left = parseFloat(
+          wrapper.vm.getTimelineBarStartOffsetForWeeks(wrapper.vm.epic).replace('left: ', ''),
+        );
+        const width = wrapper.vm.getTimelineBarWidthForWeeks();
+
+        expect(left + width).toBeCloseTo(180); // Ends at the end of the week cell.
       });
     });
 
@@ -190,12 +228,12 @@ describe('WeeksPresetMixin', () => {
         });
 
         /*
-          Visual illustration of the example spec:
+          Visual illustration of the example spec (measured from weeks[2]):
 
           - Each timeframe is 180px wide.
-          - The timebar width should be approximately 540px + 154.3px + 154.3px or 849px.
-          - In the below, [2017-12-31] is understood as a timeframe that covers -
-            the week starting on Dec 31, 2017 (ending on Jan 6, 2018).
+          - The timebar width is approximately 154px + 180px + 154px, or 488px.
+          - The last week includes the due date (Friday 2 Feb), so it is 6 days
+            wide, not 5. [2017-12-31] covers the week of 31 Dec 2017 to 6 Jan 2018.
 
           mockTimeframeWeeks =
              Epic start date                                  Epic end date
@@ -203,15 +241,115 @@ describe('WeeksPresetMixin', () => {
                .                                                   .
                .                                                   .
           [ [2017-12-31][2018-01-07][2018-01-14][2018-01-21][2018-01-28] ]
-               <--------------- timeline bar width ---------------->
-               <--   --><---- 180px * 3 frames = 540px ----><--  -->
-                  ^                                             ^
-             approximately 154px                                ^
-                                                        ~ approximately 154px
+                                             <--- bar from weeks[2] --->
+                                             <-- 154 --><- 180 -><- 154 ->
         */
-        const expectedTimelineBarWidth = 462; // in px;
+        const expectedTimelineBarWidth = 488; // in px;
 
         expect(Math.floor(wrapper.vm.getTimelineBarWidthForWeeks())).toBe(expectedTimelineBarWidth);
+      });
+    });
+  });
+
+  describe.each`
+    firstDayName  | firstDayOfWeek
+    ${'Sunday'}   | ${0}
+    ${'Monday'}   | ${1}
+    ${'Saturday'} | ${6}
+  `('timeline bar when the first day of the week is $firstDayName', ({ firstDayOfWeek }) => {
+    const CELL_WIDTH = 180;
+    const DAY_WIDTH = CELL_WIDTH / 7;
+    let weeks;
+
+    // Dates are given as an offset in days from the first day of `weeks[2]`.
+    const dayOfWeeks2 = (offset) => {
+      const date = new Date(weeks[2]);
+      date.setDate(date.getDate() + offset);
+      return date;
+    };
+
+    const renderBar = ({ startOffset, endOffset }) => {
+      const epic = {
+        ...mockEpic,
+        startDate: dayOfWeeks2(startOffset),
+        endDate: dayOfWeeks2(endOffset),
+      };
+
+      wrapper = createComponent({ epic, timeframe: weeks, timeframeItem: weeks[2] });
+
+      const { style } = wrapper.find('.epic-bar').element;
+
+      return { left: style.left, width: parseFloat(style.width) };
+    };
+
+    beforeEach(() => {
+      window.gon.first_day_of_week = firstDayOfWeek;
+      weeks = getTimeframeForRangeType({
+        timeframeRangeType: DATE_RANGES.CURRENT_QUARTER,
+        presetType: PRESET_TYPES.WEEKS,
+        initialDate: mockTimeframeInitialDate,
+      });
+    });
+
+    it('starts the timeline at the first day of the week', () => {
+      expect(weeks[2].getDay()).toBe(firstDayOfWeek);
+    });
+
+    it('fills the cell for a bar from the first to the last day of one week', () => {
+      const { left, width } = renderBar({ startOffset: 0, endOffset: 6 });
+
+      expect(left).toBe('0px');
+      expect(width).toBeCloseTo(CELL_WIDTH);
+    });
+
+    it('positions a bar that starts on the last day of the week at the end of the cell', () => {
+      const { left, width } = renderBar({ startOffset: 6, endOffset: 6 });
+
+      expect(parseFloat(left)).toBeCloseTo(6 * DAY_WIDTH);
+      expect(width).toBeCloseTo(DAY_WIDTH);
+    });
+
+    it('positions a bar that starts on the second day of the week', () => {
+      const { left, width } = renderBar({ startOffset: 1, endOffset: 3 });
+
+      expect(parseFloat(left)).toBeCloseTo(DAY_WIDTH);
+      expect(width).toBeCloseTo(3 * DAY_WIDTH);
+    });
+
+    it('spans the full weeks for a bar from the first day to the last day of a later week', () => {
+      const { left, width } = renderBar({ startOffset: 0, endOffset: 20 });
+
+      // Three full weeks, including the last day of the third week
+      expect(left).toBe('0px');
+      expect(width).toBeCloseTo(3 * CELL_WIDTH);
+    });
+
+    it('includes the due date for a bar that is due on the first day of a later week', () => {
+      const { width } = renderBar({ startOffset: 0, endOffset: 14 });
+
+      expect(width).toBeCloseTo(2 * CELL_WIDTH + DAY_WIDTH);
+    });
+
+    it.each([0, 1, 3, 6])(
+      'ends a bar that starts on day %i at the end of its due date',
+      (startOffset) => {
+        const { left, width } = renderBar({ startOffset, endOffset: 6 });
+
+        expect(parseFloat(left) + width).toBeCloseTo(CELL_WIDTH);
+      },
+    );
+
+    describe('when it ends on the last day', () => {
+      let left;
+      let width;
+
+      beforeEach(() => {
+        ({ left, width } = renderBar({ startOffset: 1, endOffset: 13 }));
+      });
+
+      it('keeps a bar that starts mid-week the same length', () => {
+        expect(parseFloat(left)).toBeCloseTo(DAY_WIDTH);
+        expect(width).toBeCloseTo(6 * DAY_WIDTH + 7 * DAY_WIDTH);
       });
     });
   });

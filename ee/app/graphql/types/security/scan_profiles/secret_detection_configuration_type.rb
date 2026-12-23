@@ -33,6 +33,37 @@ module Types
         field :ruleset_git_reference, GraphQL::Types::String,
           null: true,
           description: 'Git reference of the remote ruleset configuration to use.'
+
+        field :enable_gss, GraphQL::Types::Boolean,
+          null: true,
+          feature_category: :secret_detection,
+          experiment: { milestone: '19.8' },
+          description: 'Indicates whether to run the GitLab Secret Scanning analyzer instead of the default analyzer.'
+
+        field :gss_enable_generic_secrets, GraphQL::Types::Boolean,
+          null: true,
+          feature_category: :secret_detection,
+          experiment: { milestone: '19.8' },
+          description: 'Indicates whether GitLab Secret Scanning detects generic secrets.'
+
+        field :gss_min_confidence, ::Types::Security::ScanProfiles::GssMinConfidenceEnum,
+          null: true,
+          feature_category: :secret_detection,
+          experiment: { milestone: '19.8' },
+          description: 'Minimum confidence level of findings reported by GitLab Secret Scanning.'
+
+        # rubocop:disable GraphQL/ExtractType -- flat shape mirrors the profile configuration keys
+        field :gss_analyzer_version, GraphQL::Types::String,
+          null: true,
+          feature_category: :secret_detection,
+          experiment: { milestone: '19.8' },
+          description: 'Version tag of the GitLab Secret Scanning analyzer image.'
+        # rubocop:enable GraphQL/ExtractType
+
+        field :runner_tags, [GraphQL::Types::String],
+          null: true,
+          experiment: { milestone: '19.7' },
+          description: 'Runner tags set on the jobs the profile injects.'
       end
       # rubocop:enable Graphql/AuthorizeTypes
     end

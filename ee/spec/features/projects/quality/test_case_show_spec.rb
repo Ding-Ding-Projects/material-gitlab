@@ -6,7 +6,7 @@ RSpec.describe 'Test cases', :js, feature_category: :quality_management do
   include ListboxHelpers
 
   let_it_be(:user) { create(:user) }
-  let_it_be(:project) { create(:project, :repository) }
+  let_it_be(:project) { create(:project, :repository, developers: user) }
   let_it_be(:label_bug) { create(:label, project: project, title: 'bug') }
   let_it_be(:label_doc) { create(:label, project: project, title: 'documentation') }
   let_it_be_with_reload(:test_case) do
@@ -22,8 +22,8 @@ RSpec.describe 'Test cases', :js, feature_category: :quality_management do
   end
 
   before do
-    project.add_developer(user)
     stub_licensed_features(quality_management: true)
+    stub_feature_flags(work_item_test_case_migration: false)
     sign_in(user)
   end
 
@@ -45,7 +45,7 @@ RSpec.describe 'Test cases', :js, feature_category: :quality_management do
 
         expect(page).to have_button('Archive')
         expect(page).to have_link('New test case', href: new_project_quality_test_case_path(project))
-        expect(page).not_to have_button('Options')
+        expect(page).to have_no_button('Options')
       end
 
       it 'archives test case' do
@@ -157,10 +157,10 @@ RSpec.describe 'Test cases', :js, feature_category: :quality_management do
             within_testid('sidebar-confidentiality') do
               click_button('Edit')
 
-              expect(page).to have_content(
+              expect(page).to have_text(
                 'You are going to turn on confidentiality. ' \
-                'Only project members with at least the Planner role ' \
-                'can view or be notified about this test case.'
+                  'Only project members with at least the Planner role ' \
+                  'can view or be notified about this test case.'
               )
 
               click_button('Turn on')
@@ -168,7 +168,7 @@ RSpec.describe 'Test cases', :js, feature_category: :quality_management do
               wait_for_requests
 
               expect(test_case.reload.confidential).to be(true)
-              expect(page).to have_content(
+              expect(page).to have_text(
                 'Confidential'
               )
             end
@@ -186,9 +186,9 @@ RSpec.describe 'Test cases', :js, feature_category: :quality_management do
             within_testid('sidebar-confidentiality') do
               click_button('Edit')
 
-              expect(page).to have_content(
+              expect(page).to have_text(
                 'You are going to turn off the confidentiality. ' \
-                'This means everyone will be able to see this test case.' \
+                  'This means everyone will be able to see this test case.'
               )
 
               click_button('Turn off')
@@ -196,7 +196,7 @@ RSpec.describe 'Test cases', :js, feature_category: :quality_management do
               wait_for_requests
 
               expect(test_case.reload.confidential).to be(false)
-              expect(page).to have_content('Not confidential')
+              expect(page).to have_text('Not confidential')
             end
           end
         end

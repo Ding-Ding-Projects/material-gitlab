@@ -110,24 +110,28 @@ describe('Packages protection rules project settings', () => {
     expect(findDrawer().props('open')).toBe(false);
   });
 
-  it('hides table when no protection rules exist', async () => {
-    createComponent({
-      packagesProtectionRuleQueryResolver: jest.fn().mockResolvedValue(
-        packagesProtectionRuleQueryPayload({
-          nodes: [],
-          pageInfo: {
-            hasNextPage: false,
-            hasPreviousPage: false,
-            startCursor: null,
-            endCursor: null,
-          },
-        }),
-      ),
+  describe('when no protection rules exist', () => {
+    beforeEach(async () => {
+      createComponent({
+        packagesProtectionRuleQueryResolver: jest.fn().mockResolvedValue(
+          packagesProtectionRuleQueryPayload({
+            nodes: [],
+            pageInfo: {
+              hasNextPage: false,
+              hasPreviousPage: false,
+              startCursor: null,
+              endCursor: null,
+            },
+          }),
+        ),
+      });
+      await waitForPromises();
     });
-    await waitForPromises();
 
-    expect(wrapper.findComponent(GlTable).exists()).toBe(false);
-    expect(findEmptyText().exists()).toBe(true);
+    it('hides table', () => {
+      expect(wrapper.findComponent(GlTable).exists()).toBe(false);
+      expect(findEmptyText().exists()).toBe(true);
+    });
   });
 
   describe('table "package protection rules"', () => {
@@ -197,18 +201,23 @@ describe('Packages protection rules project settings', () => {
         );
       });
 
-      it('show alert when GraphQL request fails', async () => {
+      describe('when GraphQL request fails', () => {
         const protectionRuleQueryResolverRejectedErrorMessage = 'Error protectionRuleQueryResolver';
-        const packagesProtectionRuleQueryResolver = jest
-          .fn()
-          .mockRejectedValue(new Error(protectionRuleQueryResolverRejectedErrorMessage));
 
-        createComponent({ packagesProtectionRuleQueryResolver });
+        beforeEach(async () => {
+          const packagesProtectionRuleQueryResolver = jest
+            .fn()
+            .mockRejectedValue(new Error(protectionRuleQueryResolverRejectedErrorMessage));
 
-        await waitForPromises();
+          createComponent({ packagesProtectionRuleQueryResolver });
 
-        expect(findAlert().isVisible()).toBe(true);
-        expect(findAlert().text()).toBe(protectionRuleQueryResolverRejectedErrorMessage);
+          await waitForPromises();
+        });
+
+        it('show alert', () => {
+          expect(findAlert().isVisible()).toBe(true);
+          expect(findAlert().text()).toBe(protectionRuleQueryResolverRejectedErrorMessage);
+        });
       });
 
       describe('when button "Previous" is clicked', () => {
@@ -419,7 +428,7 @@ describe('Packages protection rules project settings', () => {
     describe('when modal button "primary" clicked', () => {
       const clickOnModalPrimaryBtn = () => findModal().vm.$emit('primary');
 
-      it('disables the button when graphql mutation is executed', async () => {
+      it('disables the delete button while the graphql mutation is executed', async () => {
         await createComponentAndClickButtonDeleteInTableRow();
 
         await clickOnModalPrimaryBtn();

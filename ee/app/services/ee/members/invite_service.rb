@@ -12,7 +12,7 @@ module EE
           queued_users[member_id] = member.errors.delete(:base, :queued).first
         end
 
-        super(member)
+        super
       end
     end
   end

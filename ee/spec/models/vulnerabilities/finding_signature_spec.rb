@@ -4,10 +4,10 @@ require 'spec_helper'
 
 RSpec.describe Vulnerabilities::FindingSignature, feature_category: :vulnerability_management do
   let_it_be(:default_finding) { create(:vulnerabilities_finding) }
-  let_it_be(:signature) { create(:vulnerabilities_finding_signature, finding: default_finding) }
+  let_it_be(:signature) { build(:vulnerabilities_finding_signature, finding: default_finding) }
 
   describe 'associations' do
-    it { is_expected.to belong_to(:finding).class_name('Vulnerabilities::Finding').with_foreign_key('finding_id') }
+    it { is_expected.to belong_to(:finding).class_name('Vulnerabilities::Finding') }
   end
 
   describe 'validations' do
@@ -17,18 +17,18 @@ RSpec.describe Vulnerabilities::FindingSignature, feature_category: :vulnerabili
   end
 
   describe '.by_project' do
-    let(:project) { create(:project) }
-    let(:finding) { create(:vulnerabilities_finding, project: project) }
-    let!(:expected_signature) { create(:vulnerabilities_finding_signature, finding: finding) }
+    let!(:expected_signature) { create(:vulnerabilities_finding_signature, finding: default_finding) }
 
-    subject { described_class.by_project(project) }
+    subject { described_class.by_project(default_finding.project) }
 
     it { is_expected.to eq([expected_signature]) }
   end
 
   describe '.by_signature_sha' do
     let(:signature_sha) { ::Digest::SHA1.digest(SecureRandom.hex(50)) }
-    let!(:expected_signature) { create(:vulnerabilities_finding_signature, signature_sha: signature_sha) }
+    let!(:expected_signature) do
+      create(:vulnerabilities_finding_signature, finding: default_finding, signature_sha: signature_sha)
+    end
 
     subject { described_class.by_signature_sha(signature_sha) }
 
@@ -36,9 +36,15 @@ RSpec.describe Vulnerabilities::FindingSignature, feature_category: :vulnerabili
   end
 
   describe '.by_finding_id' do
-    let!(:finding) { create(:vulnerabilities_finding) }
+    let!(:finding) do
+      create(:vulnerabilities_finding,
+        project: default_finding.project,
+        primary_identifier: default_finding.primary_identifier,
+        scanner: default_finding.scanner)
+    end
+
     let!(:finding_signature) { create(:vulnerabilities_finding_signature, finding: finding) }
-    let!(:another_finding_signature) { create(:vulnerabilities_finding_signature) }
+    let!(:another_finding_signature) { create(:vulnerabilities_finding_signature, finding: default_finding) }
 
     subject { described_class.by_finding_id(finding.id) }
 
@@ -90,7 +96,9 @@ RSpec.describe Vulnerabilities::FindingSignature, feature_category: :vulnerabili
 
   describe '#signature_hex' do
     let(:signature_sha) { Digest::SHA1.digest('constant_value') }
-    let(:signature) { create(:vulnerabilities_finding_signature, signature_sha: signature_sha) }
+    let(:signature) do
+      build(:vulnerabilities_finding_signature, finding: default_finding, signature_sha: signature_sha)
+    end
 
     subject { signature.signature_hex }
 
@@ -100,7 +108,7 @@ RSpec.describe Vulnerabilities::FindingSignature, feature_category: :vulnerabili
   context 'with loose foreign key on vulnerability_finding_signatures.project_id' do
     it_behaves_like 'cleanup by a loose foreign key' do
       let_it_be(:parent) { create(:project) }
-      let_it_be(:model) { create(:vulnerabilities_finding_signature, project_id: parent.id) }
+      let_it_be(:model) { create(:vulnerabilities_finding_signature, finding: default_finding, project_id: parent.id) }
     end
   end
 end

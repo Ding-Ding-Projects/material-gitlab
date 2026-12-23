@@ -16,7 +16,7 @@ RSpec.shared_examples 'search confidential notes shared examples' do
 
     context 'for anonymous user' do
       it 'filters confidential notes' do
-        expect_search_results(nil, 'notes', expected_objects: []) do |user|
+        expect_search_results(nil, 'notes', expected_objects: []) do |_user|
           described_class.new(nil, search: 'note').execute
         end
       end

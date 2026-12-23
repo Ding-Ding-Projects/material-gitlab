@@ -26,14 +26,14 @@ RSpec.describe IterationsFinder, feature_category: :team_planning do
   let(:parent) { project_1 }
   let(:params) { { parent: parent, include_ancestors: true } }
 
-  subject { described_class.new(user, params).execute }
+  subject(:iterations) { described_class.new(user, params).execute }
 
   context 'without permissions' do
     context 'with project as parent' do
       let(:params) { { parent: parent } }
 
       it 'returns none' do
-        expect(subject).to be_empty
+        expect(iterations).to be_empty
       end
     end
 
@@ -41,7 +41,7 @@ RSpec.describe IterationsFinder, feature_category: :team_planning do
       let(:params) { { parent: group } }
 
       it 'returns none' do
-        expect(subject).to be_empty
+        expect(iterations).to be_empty
       end
     end
 
@@ -59,8 +59,8 @@ RSpec.describe IterationsFinder, feature_category: :team_planning do
         params[:include_ancestors] = true
         params[:include_descendants] = true
 
-        expect(subject.to_a).to eq([root_group_iteration_public])
-        expect(subject).not_to include(subgroup_iteration_private)
+        expect(iterations.to_a).to eq([root_group_iteration_public])
+        expect(iterations).not_to include(subgroup_iteration_private)
       end
     end
 
@@ -76,6 +76,40 @@ RSpec.describe IterationsFinder, feature_category: :team_planning do
     end
   end
 
+  context 'when user is support bot' do
+    let_it_be(:user) { create(:support_bot) }
+
+    before do
+      allow(::ServiceDesk).to receive(:supported?).and_return(service_desk_supported)
+    end
+
+    context 'when service desk is supported' do
+      let(:service_desk_supported) { true }
+
+      it 'returns iterations for the group and its ancestors' do
+        expect(iterations).to include(started_group_iteration, ancestor_group_iteration, root_group_iteration)
+      end
+
+      it 'checks read_iteration on each group' do
+        allow(Ability).to receive(:allowed?).and_call_original
+
+        [group, ancestor_group, root].each do |g|
+          expect(Ability).to receive(:allowed?).with(user, :read_iteration, g).once.and_call_original
+        end
+
+        iterations
+      end
+    end
+
+    context 'when service desk is not supported' do
+      let(:service_desk_supported) { false }
+
+      it 'returns none' do
+        expect(iterations).to be_empty
+      end
+    end
+  end
+
   context 'with permissions' do
     before_all do
       ancestor_group.add_reporter(user)
@@ -84,23 +118,31 @@ RSpec.describe IterationsFinder, feature_category: :team_planning do
       project_1.add_reporter(user)
     end
 
-    context 'iterations fetched from project' do
+    it 'uses read_group filtering instead of checking read_iteration on each group' do
+      allow(Ability).to receive(:allowed?).and_call_original
+
+      expect(Ability).not_to receive(:allowed?).with(user, :read_iteration, an_instance_of(Group))
+
+      iterations
+    end
+
+    context 'when iterations are fetched from project' do
       let(:params) { { parent: parent } }
 
       it 'returns iterations for projects' do
-        expect(subject).to contain_exactly(closed_iteration, started_group_iteration, upcoming_group_iteration)
+        expect(iterations).to contain_exactly(closed_iteration, started_group_iteration, upcoming_group_iteration)
       end
     end
 
-    context 'iterations fetched from group' do
+    context 'when iterations are fetched from group' do
       let(:params) { { parent: group } }
 
       it 'returns iterations for groups' do
-        expect(subject).to contain_exactly(closed_iteration, started_group_iteration, upcoming_group_iteration)
+        expect(iterations).to contain_exactly(closed_iteration, started_group_iteration, upcoming_group_iteration)
       end
 
       context 'with filters' do
-        context 'by iteration_wildcard_id' do
+        context 'when filtering by iteration_wildcard_id' do
           let_it_be(:started_group_iteration2) { create(:current_iteration, :skip_future_date_validation, iterations_cadence: iteration_cadence1, group: iteration_cadence1.group, title: 'one test', start_date: 2.days.ago, due_date: Date.today) }
 
           before do
@@ -108,37 +150,63 @@ RSpec.describe IterationsFinder, feature_category: :team_planning do
           end
 
           it 'returns CURRENT iterations without ancestors' do
-            expect(subject).to contain_exactly(started_group_iteration, started_group_iteration2)
+            expect(iterations).to contain_exactly(started_group_iteration, started_group_iteration2)
           end
 
           context 'when iteration_cadence_id is provided' do
             it 'returns CURRENT iteration for the given cadence' do
               params[:iteration_cadence_ids] = iteration_cadence1.id
 
-              expect(subject).to contain_exactly(started_group_iteration2)
+              expect(iterations).to contain_exactly(started_group_iteration2)
             end
           end
         end
       end
     end
 
-    context 'iterations for project with ancestors' do
+    context 'when iterations are fetched for project with ancestors' do
       it 'orders iterations by due date and title' do
-        expect(subject.to_a).to eq([root_group_iteration, closed_iteration, ancestor_closed_iteration, started_group_iteration, ancestor_group_iteration, upcoming_group_iteration].sort_by { |a| [a.due_date, a.title, a.id] })
+        expect(iterations.to_a).to eq(
+          [
+            root_group_iteration,
+            closed_iteration,
+            ancestor_closed_iteration,
+            started_group_iteration,
+            ancestor_group_iteration,
+            upcoming_group_iteration
+          ].sort_by { |a| [a.due_date, a.title, a.id] }
+        )
       end
     end
 
-    context 'iterations for group with descendants' do
+    context 'when iterations are fetched for group with descendants' do
       let(:params) { { parent: group, include_ancestors: false, include_descendants: true } }
 
       it 'returns iterations for descendent groups and projects' do
-        expect(subject.to_a).to eq([closed_iteration, started_group_iteration, upcoming_group_iteration, subgroup_iteration].sort_by { |a| [a.due_date, a.title, a.id] })
+        expect(iterations.to_a).to eq(
+          [
+            closed_iteration,
+            started_group_iteration,
+            upcoming_group_iteration,
+            subgroup_iteration
+          ].sort_by { |a| [a.due_date, a.title, a.id] }
+        )
       end
 
       it 'returns iterations for ancestor/descendent groups and projects' do
         params[:include_ancestors] = true
 
-        expect(subject.to_a).to eq([root_group_iteration, ancestor_closed_iteration, ancestor_group_iteration, closed_iteration, started_group_iteration, upcoming_group_iteration, subgroup_iteration].sort_by { |a| [a.due_date, a.title, a.id] })
+        expect(iterations.to_a).to eq(
+          [
+            root_group_iteration,
+            ancestor_closed_iteration,
+            ancestor_group_iteration,
+            closed_iteration,
+            started_group_iteration,
+            upcoming_group_iteration,
+            subgroup_iteration
+          ].sort_by { |a| [a.due_date, a.title, a.id] }
+        )
       end
     end
 
@@ -146,37 +214,49 @@ RSpec.describe IterationsFinder, feature_category: :team_planning do
       it 'filters by all states' do
         params[:state] = 'all'
 
-        expect(subject).to contain_exactly(root_group_iteration, ancestor_closed_iteration, ancestor_group_iteration, closed_iteration, started_group_iteration, upcoming_group_iteration)
+        expect(iterations).to contain_exactly(
+          root_group_iteration,
+          ancestor_closed_iteration,
+          ancestor_group_iteration,
+          closed_iteration,
+          started_group_iteration,
+          upcoming_group_iteration
+        )
       end
 
       it 'filters by current state' do
         params[:state] = 'current'
 
-        expect(subject).to contain_exactly(root_group_iteration, ancestor_group_iteration, started_group_iteration)
+        expect(iterations).to contain_exactly(root_group_iteration, ancestor_group_iteration, started_group_iteration)
       end
 
       it 'filters by invalid state' do
         params[:state] = 'started'
 
-        expect { subject }.to raise_error(ArgumentError, "Unknown state filter: started")
+        expect { iterations }.to raise_error(ArgumentError, "Unknown state filter: started")
       end
 
       it 'filters by opened state' do
         params[:state] = 'opened'
 
-        expect(subject).to contain_exactly(root_group_iteration, upcoming_group_iteration, ancestor_group_iteration, started_group_iteration)
+        expect(iterations).to contain_exactly(
+          root_group_iteration,
+          upcoming_group_iteration,
+          ancestor_group_iteration,
+          started_group_iteration
+        )
       end
 
       it 'filters by closed state' do
         params[:state] = 'closed'
 
-        expect(subject).to contain_exactly(ancestor_closed_iteration, closed_iteration)
+        expect(iterations).to contain_exactly(ancestor_closed_iteration, closed_iteration)
       end
 
       it 'filters by title' do
         params[:title] = 'one test'
 
-        expect(subject.to_a).to contain_exactly(started_group_iteration)
+        expect(iterations.to_a).to contain_exactly(started_group_iteration)
       end
 
       context "with search params" do
@@ -190,7 +270,7 @@ RSpec.describe IterationsFinder, feature_category: :team_planning do
           it { is_expected.to match_array(expected_iterations) }
         end
 
-        context 'filters by title' do
+        context 'when filtering by title' do
           let(:all_iterations) { [closed_iteration, started_group_iteration, upcoming_group_iteration, root_group_iteration, ancestor_group_iteration, ancestor_closed_iteration] }
 
           where(:search, :fields_to_search, :expected_iterations) do
@@ -219,39 +299,39 @@ RSpec.describe IterationsFinder, feature_category: :team_planning do
           params[:search] = "foobar"
           params[:in] = [:foo, :bar]
 
-          expect { subject }.to raise_error(ArgumentError, "Unknown in param value(s): foo, bar")
+          expect { iterations }.to raise_error(ArgumentError, "Unknown in param value(s): foo, bar")
         end
       end
 
       it 'filters by ID' do
         params[:id] = upcoming_group_iteration.id
 
-        expect(subject).to contain_exactly(upcoming_group_iteration)
+        expect(iterations).to contain_exactly(upcoming_group_iteration)
       end
 
       it 'filters by cadence' do
         params[:iteration_cadence_ids] = iteration_cadence1.id
 
-        expect(subject).to contain_exactly(upcoming_group_iteration)
+        expect(iterations).to contain_exactly(upcoming_group_iteration)
       end
 
       it 'filters by multiple cadences' do
         params[:iteration_cadence_ids] = [iteration_cadence1.id, iteration_cadence2.id]
 
-        expect(subject).to contain_exactly(closed_iteration, started_group_iteration, upcoming_group_iteration)
+        expect(iterations).to contain_exactly(closed_iteration, started_group_iteration, upcoming_group_iteration)
       end
 
-      context 'by updated_at' do
+      context 'when filtering by updated_at' do
         it 'returns iterations filtered only by updated_before' do
           params[:updated_before] = 3.days.ago.iso8601
 
-          expect(subject).to contain_exactly(closed_iteration, started_group_iteration)
+          expect(iterations).to contain_exactly(closed_iteration, started_group_iteration)
         end
 
         it 'returns iterations filtered only by updated_after' do
           params[:updated_after] = 7.days.ago.iso8601
 
-          expect(subject).to contain_exactly(
+          expect(iterations).to contain_exactly(
             started_group_iteration,
             upcoming_group_iteration,
             ancestor_group_iteration,
@@ -263,61 +343,63 @@ RSpec.describe IterationsFinder, feature_category: :team_planning do
         it 'returns iterations filtered by updated_after and updated_before' do
           params.merge!(updated_before: 3.days.ago.iso8601, updated_after: 7.days.ago)
 
-          expect(subject).to contain_exactly(started_group_iteration)
+          expect(iterations).to contain_exactly(started_group_iteration)
         end
       end
 
-      context 'by iteration_wildcard_id' do
+      context 'when filtering by iteration_wildcard_id' do
         before do
           params[:iteration_wildcard_id] = 'CURRENT'
         end
 
         it 'returns CURRENT iterations' do
-          expect(subject).to contain_exactly(ancestor_group_iteration, root_group_iteration, started_group_iteration)
+          expect(iterations).to contain_exactly(ancestor_group_iteration, root_group_iteration, started_group_iteration)
         end
 
         it 'returns CURRENT iteration for the specified cadence' do
           params[:iteration_cadence_ids] = started_group_iteration.iterations_cadence.id
 
-          expect(subject).to contain_exactly(started_group_iteration)
+          expect(iterations).to contain_exactly(started_group_iteration)
         end
       end
 
-      context 'by timeframe' do
+      context 'when filtering by timeframe' do
         it 'returns iterations with start_date and due_date between timeframe' do
           params.merge!(start_date: 1.day.ago, end_date: 3.days.from_now)
 
-          expect(subject).to match_array([started_group_iteration, upcoming_group_iteration, ancestor_group_iteration, root_group_iteration])
+          expect(iterations).to match_array(
+            [started_group_iteration, upcoming_group_iteration, ancestor_group_iteration, root_group_iteration]
+          )
         end
 
         it 'returns iterations which start before the timeframe' do
           params.merge!(start_date: 4.days.ago, end_date: 3.days.ago)
 
-          expect(subject).to match_array([closed_iteration, ancestor_closed_iteration])
+          expect(iterations).to match_array([closed_iteration, ancestor_closed_iteration])
         end
 
         it 'returns iterations which end after the timeframe' do
           params.merge!(start_date: 3.days.from_now, end_date: 5.days.from_now)
 
-          expect(subject).to match_array([upcoming_group_iteration])
+          expect(iterations).to match_array([upcoming_group_iteration])
         end
 
         describe 'when one of the timeframe params are missing' do
           it 'does not filter by timeframe if start_date is missing' do
             only_end_date = described_class.new(user, params.merge(end_date: 1.year.ago)).execute
 
-            expect(only_end_date).to eq(subject)
+            expect(only_end_date).to eq(iterations)
           end
 
           it 'does not filter by timeframe if end_date is missing' do
             only_start_date = described_class.new(user, params.merge(start_date: 1.year.from_now)).execute
 
-            expect(only_start_date).to eq(subject)
+            expect(only_start_date).to eq(iterations)
           end
         end
       end
 
-      context 'sorting' do
+      context 'when sorting' do
         let(:cadence1_iterations) { [upcoming_group_iteration] }
         let(:cadence2_iterations) { [closed_iteration, started_group_iteration] }
         let(:cadence3_iterations) { [root_group_iteration] }
@@ -325,7 +407,16 @@ RSpec.describe IterationsFinder, feature_category: :team_planning do
 
         shared_examples 'sorted by the default order' do
           it 'sorts by the default order (due_date, title, id asc)' do
-            expect(subject).to eq([closed_iteration, ancestor_closed_iteration, started_group_iteration, root_group_iteration, ancestor_group_iteration, upcoming_group_iteration])
+            expect(iterations).to eq(
+              [
+                closed_iteration,
+                ancestor_closed_iteration,
+                started_group_iteration,
+                root_group_iteration,
+                ancestor_group_iteration,
+                upcoming_group_iteration
+              ]
+            )
           end
         end
 
@@ -342,13 +433,22 @@ RSpec.describe IterationsFinder, feature_category: :team_planning do
         it 'sorts correctly by cadence_and_due_date_asc' do
           params[:sort] = :cadence_and_due_date_asc
 
-          expect(subject).to eq([*cadence1_iterations, *cadence2_iterations, *cadence3_iterations, *cadence5_iterations])
+          expect(iterations).to eq(
+            [*cadence1_iterations, *cadence2_iterations, *cadence3_iterations, *cadence5_iterations]
+          )
         end
 
         it 'sorts correctly by cadence_and_due_date_desc' do
           params[:sort] = :cadence_and_due_date_desc
 
-          expect(subject).to eq([*cadence1_iterations.reverse, *cadence2_iterations.reverse, *cadence3_iterations.reverse, *cadence5_iterations.reverse])
+          expect(iterations).to eq(
+            [
+              *cadence1_iterations.reverse,
+              *cadence2_iterations.reverse,
+              *cadence3_iterations.reverse,
+              *cadence5_iterations.reverse
+            ]
+          )
         end
       end
     end

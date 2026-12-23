@@ -86,9 +86,7 @@ module Elastic
       end
 
       def repository_specific_options(options)
-        if options[:repository_id].nil?
-          options = options.merge(repository_id: repository_id)
-        end
+        options = options.merge(repository_id: repository_id) if options[:repository_id].nil?
 
         options
       end

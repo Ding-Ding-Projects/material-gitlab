@@ -25,7 +25,7 @@ RSpec.describe 'Reset namespace compute usage', :js, feature_category: :hosted_r
           click_button 'Reset compute usage'
         end
 
-        expect(page).to have_selector('.gl-toast')
+        expect(page).to have_css('.gl-toast')
         expect(page).to have_current_path(%r{#{namespace.path}}, ignore_query: true)
 
         expect(namespace.reload.ci_minutes_usage.total_minutes_used).to eq(0)
@@ -47,7 +47,7 @@ RSpec.describe 'Reset namespace compute usage', :js, feature_category: :hosted_r
         click_button 'Reset compute usage'
 
         expect(page).to have_current_path(%r{#{namespace.path}}, ignore_query: true)
-        expect(page).to have_selector('.gl-toast')
+        expect(page).to have_css('.gl-toast')
       end
     end
   end
@@ -78,7 +78,7 @@ RSpec.describe 'Reset namespace compute usage', :js, feature_category: :hosted_r
     end
 
     it 'does not display reset compute usage callout' do
-      expect(page).not_to have_link('Reset compute usage')
+      expect(page).to have_no_link('Reset compute usage')
     end
   end
 

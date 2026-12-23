@@ -1,5 +1,6 @@
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import {
+  appendParam,
   convertGraphQLVarsToRestParams as ceConvertGraphQLVarsToRestParams,
   WILDCARD_MAP as CE_WILDCARD_MAP,
 } from '~/work_items/list/graphql/rest/rest_filter_params_mapper';
@@ -24,17 +25,6 @@ function mapHealthStatus(value) {
     return value.map((v) => HEALTH_STATUS_GRAPHQL_TO_REST[v] ?? v);
   }
   return HEALTH_STATUS_GRAPHQL_TO_REST[value] ?? value;
-}
-
-function appendParam(params, key, value) {
-  if (value === null || value === undefined) return;
-  if (Array.isArray(value)) {
-    value.forEach((v) => {
-      if (v !== null && v !== undefined) params.append(`${key}[]`, v);
-    });
-  } else {
-    params.append(key, value);
-  }
 }
 
 export function convertGraphQLVarsToRestParams(vars) {
@@ -65,7 +55,13 @@ export function convertGraphQLVarsToRestParams(vars) {
   appendParam(params, 'health_status_filter', mapHealthStatus(vars.healthStatusFilter));
   appendParam(params, 'iteration_id', vars.iterationId);
   appendParam(params, 'iteration_wildcard_id', WILDCARD_MAP[vars.iterationWildcardId]);
-  appendParam(params, 'iteration_cadence_id', vars.iterationCadenceId);
+  appendParam(
+    params,
+    'iteration_cadence_id',
+    Array.isArray(vars.iterationCadenceId)
+      ? vars.iterationCadenceId.map((id) => getIdFromGraphQLId(id))
+      : getIdFromGraphQLId(vars.iterationCadenceId),
+  );
 
   if (vars.status) {
     if (vars.status.id) {

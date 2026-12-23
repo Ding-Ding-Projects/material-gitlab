@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe "getting a project's linked observability metrics", feature_category: :observability do
+RSpec.describe "getting a project's linked observability metrics", feature_category: :incident_management do
   include GraphqlHelpers
 
   let_it_be(:current_user) { create(:user) }
@@ -156,6 +156,41 @@ RSpec.describe "getting a project's linked observability metrics", feature_categ
       post_graphql(query, current_user: current_user)
 
       expect(metrics).to be_nil
+    end
+  end
+
+  context 'when authenticated with a granular personal access token' do
+    let(:user) { current_user }
+    let(:boundary_object) { project }
+    let(:fields) { 'nodes { name }' }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    before do
+      stub_licensed_features(observability: true)
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_project, :read_observability]
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+      let(:parent_data_path) { %i[project] }
+      let(:field_data_path) { %i[project observability_metrics_links] }
+    end
+
+    context 'with read_project and read_observability' do
+      let(:pat) do
+        create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project),
+          permissions: [:read_project, :read_observability].map do |permission|
+            ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+          end)
+      end
+
+      it 'returns the metrics linked to the project', :aggregate_failures do
+        request
+
+        expect_graphql_errors_to_be_empty
+        expect(graphql_data_at(:project, :observability_metrics_links, :nodes, :name))
+          .to match_array([metric, metric2, metric3, metric4, metric5].map(&:metric_name))
+      end
     end
   end
 end

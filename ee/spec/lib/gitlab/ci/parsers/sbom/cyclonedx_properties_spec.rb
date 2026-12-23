@@ -11,7 +11,7 @@ RSpec.describe Gitlab::Ci::Parsers::Sbom::CyclonedxProperties, feature_category:
     end
 
     context 'when report does not have valid properties' do
-      let(:properties) { ['name' => 'foo', 'value' => 'bar'] }
+      let(:properties) { [{ 'name' => 'foo', 'value' => 'bar' }] }
 
       it { is_expected.to be_nil }
     end

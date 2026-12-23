@@ -27,6 +27,7 @@ RSpec.describe Types::Ci::JobType, feature_category: :continuous_integration do
       id
       inputsSpec
       inputs
+      jobDescription
       kind
       manual_job
       manual_variables
@@ -64,6 +65,9 @@ RSpec.describe Types::Ci::JobType, feature_category: :continuous_integration do
       trace
       failure_message
       exit_code
+      expanded_environment_name
+      user_id
+      has_outdated_deployment
     ]
 
     expect(described_class).to have_graphql_fields(*expected_fields)
@@ -90,6 +94,39 @@ RSpec.describe Types::Ci::JobType, feature_category: :continuous_integration do
       it 'returns nil' do
         is_expected.to be_nil
       end
+    end
+  end
+
+  describe '#job_description' do
+    subject { resolve_field(:job_description, job, current_user: user, object_type: described_class) }
+
+    let_it_be(:user) { create(:user) }
+    let_it_be(:project) { create(:project, :repository) }
+
+    context 'when the job is a build with a description' do
+      let(:job) { create(:ci_build, project: project, options: { script: 'echo', description: 'Unit tests' }) }
+
+      it { is_expected.to eq('Unit tests') }
+    end
+
+    context 'when the job is a build without a description' do
+      let(:job) { create(:ci_build, project: project) }
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the job is a bridge with a description' do
+      let(:job) do
+        create(:ci_bridge, project: project, options: { trigger: { project: 'my/project' }, description: 'Deploy' })
+      end
+
+      it { is_expected.to eq('Deploy') }
+    end
+
+    context 'when the job is a generic commit status' do
+      let(:job) { create(:generic_commit_status, project: project, description: 'Deployed externally') }
+
+      it { is_expected.to be_nil }
     end
   end
 
@@ -135,7 +172,7 @@ RSpec.describe Types::Ci::JobType, feature_category: :continuous_integration do
     let_it_be(:user) { create(:user) }
 
     context 'when not triggered' do
-      let_it_be(:pipeline) { create(:ci_empty_pipeline, project: project) }
+      let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
       let_it_be(:build) { create(:ci_build, pipeline: pipeline, project: project, user: user) }
 
       it 'returns false' do
@@ -146,7 +183,7 @@ RSpec.describe Types::Ci::JobType, feature_category: :continuous_integration do
 
     context 'when triggered' do
       let_it_be(:trigger) { create(:ci_trigger, project: project) }
-      let_it_be(:pipeline) { create(:ci_empty_pipeline, trigger: trigger, project: project) }
+      let_it_be(:pipeline) { create(:ci_pipeline, trigger: trigger, project: project) }
       let_it_be(:build) { create(:ci_build, pipeline: pipeline, project: project, user: user) }
 
       it 'returns true' do

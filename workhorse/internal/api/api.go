@@ -11,14 +11,16 @@ import (
 	"net/http"
 	"net/textproto"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
-	"gitlab.com/gitlab-org/gitaly/v18/proto/go/gitalypb"
+	"gitlab.com/gitlab-org/gitaly/v19/proto/go/gitalypb"
 
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/config"
+	"gitlab.com/gitlab-org/gitlab/workhorse/internal/headers"
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/helper"
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/helper/fail"
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/log"
@@ -114,6 +116,13 @@ type ObjectStorageParams struct {
 	GoCloudConfig config.GoCloudConfig
 }
 
+// MaximumSizeResponse is the response Rails chooses for an upload over MaximumSize.
+type MaximumSizeResponse struct {
+	StatusCode  int
+	ContentType string
+	Body        string
+}
+
 // RemoteObject represents URLs for getting, deleting and storing objects in an object storage service.
 type RemoteObject struct {
 	// GetURL is an S3 GetObject URL
@@ -151,6 +160,15 @@ type McpServerConfig struct {
 	Trusted          bool
 }
 
+// DuoWorkflowAdditionalContext is a context item Rails adds to the client's
+// start request, such as the user's memory sent as a user rule.
+type DuoWorkflowAdditionalContext struct {
+	Category string
+	ID       string
+	Content  string
+	Metadata string
+}
+
 // DuoWorkflowServiceConfig holds configuration for a Duo Workflow service endpoint.
 type DuoWorkflowServiceConfig struct {
 	URI     string
@@ -165,8 +183,33 @@ type DuoWorkflow struct {
 	McpServers                map[string]McpServerConfig
 	LockConcurrentFlow        bool
 	// ServerCapabilities is a list of capability strings provided by Rails.
-	ServerCapabilities  []string
-	TimeoutHTTPRequests bool
+	ServerCapabilities       []string
+	TimeoutHTTPRequests      bool
+	SkipInternalMcpHandshake bool
+	// MaxConcurrentActions is how many of the actions workhorse executes
+	// itself (HTTP requests, MCP tool calls, self-hosted tracking) may run at
+	// the same time in one workflow. 0 or 1 runs them one at a time.
+	MaxConcurrentActions int
+	// WorkflowID is the workflow Rails authorized this request for. For
+	// server-side execution workhorse starts that workflow itself rather than
+	// one from the caller's request body; on the WebSocket path the client's
+	// StartWorkflowRequest must name it.
+	WorkflowID string
+	// Detached runs a server-side execution request without holding the
+	// request open: workhorse answers 202 once Duo Workflow Service accepts
+	// the start request and keeps running the workflow on its own.
+	Detached bool
+	// GitlabToken authenticates the HTTP actions workhorse runs against the
+	// GitLab API on the agent's behalf. Workhorse doesn't forward it to Duo
+	// Workflow Service.
+	GitlabToken string
+	// ClientIP is the IP of the user a server-side execution runs for, as
+	// recorded by Rails. When set, the requests workhorse makes on the user's
+	// behalf send it as X-Forwarded-For instead of the incoming chain.
+	ClientIP string
+	// AdditionalContext is appended to the additional context of the client's
+	// start request.
+	AdditionalContext []DuoWorkflowAdditionalContext
 }
 
 // Response represents a structure containing various GitLab-related environment variables.
@@ -181,6 +224,10 @@ type Response struct {
 	// GL_REPOSITORY is an environment variable used by gitlab-shell hooks during
 	// 'git push' and 'git pull'
 	GL_REPOSITORY string // nolint:revive // used as env variable
+
+	// RootNamespace is the X-Gitlab-Namespace header of the authorization
+	// response, for handlers that write the client response themselves
+	RootNamespace string `json:"-"`
 
 	// ID of the scoped user for composite identity
 	GlScopedUserID string
@@ -206,6 +253,8 @@ type Response struct {
 	// TmpPath is the path where we should store temporary files
 	// This is set by authorization middleware
 	TempPath string
+	// LocalTempPath is the local temp dir for direct uploads; TempPath takes precedence when set.
+	LocalTempPath string
 	// RemoteObject is provided by the GitLab Rails application
 	// and defines a way to store object on remote storage
 	RemoteObject RemoteObject
@@ -225,10 +274,21 @@ type Response struct {
 	ProcessLsif bool
 	// The maximum accepted size in bytes of the upload
 	MaximumSize int64
+	// MaximumSizeResponse replaces the default 413 response when the upload is over MaximumSize
+	MaximumSizeResponse *MaximumSizeResponse
 	// A list of permitted hash functions. If empty, then all available are permitted.
 	UploadHashFunctions []string
 	// NeedAudit indicates whether git events should be audited to rails.
 	NeedAudit bool `json:"NeedAudit"`
+	// PendingRepositoryCreation means the repository does not exist yet. Workhorse
+	// creates it on the git-receive-pack POST, once the client's object format is known.
+	PendingRepositoryCreation bool
+	// PendingRepositoryDefaultBranch is the branch HEAD points to in a repository
+	// created for PendingRepositoryCreation.
+	PendingRepositoryDefaultBranch string
+	// BundleURIDedicatedRPC routes protocol v2 `command=bundle-uri` requests to Gitaly's
+	// AdvertiseBundleURI RPC instead of PostUploadPackWithSidechannel.
+	BundleURIDedicatedRPC bool
 	// Gob contains settings for the GitLab Observability Backend (GOB).
 	Gob GOBSettings `json:"gob"`
 
@@ -239,6 +299,20 @@ type Response struct {
 	// Consumed by the oauthproxy package for the gradual rollout of OAuth
 	// handling to the IAM Auth service (gitlab-org/gitlab#594504).
 	Destination string `json:"destination"`
+	// Reason is the register_routing cause, mapped onto the log's reason.
+	Reason string `json:"reason"`
+}
+
+// LocalTempDir returns the directory to use for local temp files.
+// TempPath wins (local-storage installs), then LocalTempPath (direct-upload), then os.TempDir().
+func (r *Response) LocalTempDir() string {
+	if r.TempPath != "" {
+		return r.TempPath
+	}
+	if r.LocalTempPath != "" {
+		return r.LocalTempPath
+	}
+	return os.TempDir()
 }
 
 // GitalyServer represents configuration parameters for a Gitaly server,
@@ -338,6 +412,15 @@ func (api *API) newRequest(r *http.Request, suffix string) *http.Request {
 	authReq.Header.Del("Trailer")
 	authReq.Header.Del("Upgrade")
 
+	// HTTP Router headers describe how the router classified the original client
+	// request. This subrequest never passed through the router, so forwarding
+	// them would pollute Rails logs and double-count router metrics.
+	for key := range authReq.Header {
+		if strings.HasPrefix(key, "X-Gitlab-Http-Router-") {
+			authReq.Header.Del(key)
+		}
+	}
+
 	// Also forward the Host header, which is excluded from the Header map by the http library.
 	// This allows the Host header received by the backend to be consistent with other
 	// requests not going through gitlab-workhorse.
@@ -423,6 +506,7 @@ func (api *API) PreAuthorize(suffix string, r *http.Request) (_ *http.Response, 
 	if err := json.NewDecoder(httpResponse.Body).Decode(authResponse); err != nil {
 		return nil, nil, fmt.Errorf("preAuthorizeHandler: decode authorization response: %v", err)
 	}
+	authResponse.RootNamespace = httpResponse.Header.Get(headers.GitlabNamespaceHeader)
 
 	return httpResponse, authResponse, nil
 }
@@ -461,8 +545,19 @@ type PreAuthorizer interface {
 	PreAuthorizeHandler(next HandleFunc, suffix string) http.Handler
 }
 
+// RejectionHandler handles a pre-authorization response that is not an auth
+// response, such as a 429. It returns false to have the response passed back
+// to the client unchanged.
+type RejectionHandler func(w http.ResponseWriter, r *http.Request, rejection *http.Response) bool
+
 // PreAuthorizeHandler creates an HTTP handler that pre-authorizes requests.
 func (api *API) PreAuthorizeHandler(next HandleFunc, suffix string) http.Handler {
+	return api.PreAuthorizeHandlerWithRejection(next, suffix, nil)
+}
+
+// PreAuthorizeHandlerWithRejection is PreAuthorizeHandler with onRejected
+// given the first chance to answer a rejected pre-authorization.
+func (api *API) PreAuthorizeHandlerWithRejection(next HandleFunc, suffix string, onRejected RejectionHandler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		httpResponse, authResponse, err := api.PreAuthorize(suffix, r)
 		if httpResponse != nil {
@@ -477,7 +572,9 @@ func (api *API) PreAuthorizeHandler(next HandleFunc, suffix string) http.Handler
 		// The response couldn't be interpreted as a valid auth response, so
 		// pass it back (mostly) unmodified
 		if httpResponse != nil && authResponse == nil {
-			passResponseBack(httpResponse, w, r)
+			if onRejected == nil || !onRejected(w, r, httpResponse) {
+				passResponseBack(httpResponse, w, r)
+			}
 			return
 		}
 
@@ -519,15 +616,17 @@ func copyAuthHeader(httpResponse *http.Response, w http.ResponseWriter) {
 }
 
 // These are internal headers that may be returned by the rails backend. They should not be passed back to the client.
+// Keys use canonical casing because http.Transport canonicalizes response header keys before passResponseBack ranges over them.
 var sensitiveHeaders = map[string]bool{
-	"gitlab-workhorse-send-data": true,
-	"gitlab-sv":                  true,
-	"gitlab-lb":                  true,
+	headers.GitlabWorkhorseSendDataHeader: true,
+	headers.GitlabSvHeader:                true,
+	headers.GitlabLbHeader:                true,
 }
 
 func passResponseBack(httpResponse *http.Response, w http.ResponseWriter, r *http.Request) {
 	// NGINX response buffering is disabled on this path (with
-	// X-Accel-Buffering: no) but we still want to free up the Puma thread
+	// X-Accel-Buffering: no, when nginx_response_buffering_control is on)
+	// but we still want to free up the Puma thread
 	// that generated httpResponse as fast as possible. To do this we buffer
 	// the entire response body in memory before sending it on.
 	responseBody, err := bufferResponse(httpResponse.Body)

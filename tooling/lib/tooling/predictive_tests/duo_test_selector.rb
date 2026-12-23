@@ -8,6 +8,8 @@ require 'fileutils'
 require 'benchmark'
 require 'logger'
 
+require_relative '../domains'
+
 module Tooling
   module PredictiveTests
     # rubocop:disable Gitlab/Json -- not rails
@@ -15,15 +17,16 @@ module Tooling
       CONFIDENCE_THRESHOLD = 0.7
       PROMPT_FILE = 'tooling/lib/tooling/predictive_tests/duo_test_selection_prompt.txt'
       DUO_OUTPUT_FILE = 'duo_feature_specs.json'
+      FEATURE_SPEC_PATH = %r{\A#{Tooling::Domains::PATH_PREFIX}(?:ee/)?spec/features/}
+      EE_FEATURE_SPEC_PATH = %r{\A#{Tooling::Domains::PATH_PREFIX}ee/spec/features/}
 
       # Safety limits
       MAX_DIFF_LINES = 5000
       MAX_CHANGED_FILES = 50
-      # Conservative byte limit for the raw diff passed via env var.
-      # macOS ARG_MAX is ~1 MB; Linux is ~2 MB (args + env combined).
-      # The diff is JSON-wrapped before being set as DUO_WORKFLOW_ADDITIONAL_CONTEXT_CONTENT,
-      # and ARG_MAX applies to the combined size of all env vars + CLI arguments.
-      # 100 KB (~1,250 lines at 80 chars/line) leaves headroom for inherited env and the JSON wrapper.
+      # Conservative byte limit for the raw diff, which is embedded in the goal and passed as
+      # the DUO_WORKFLOW_GOAL env var. Linux caps a single env string at MAX_ARG_STRLEN
+      # (128 KiB), and ARG_MAX (~2 MB on Linux, ~1 MB on macOS) caps all args + env combined.
+      # 100 KB (~1,250 lines at 80 chars/line) plus the ~20 KB prompt stays under 128 KiB.
       MAX_DIFF_BYTES = 100_000
 
       def initialize(git_diff: nil, changed_files: nil, logger: nil)
@@ -64,7 +67,7 @@ module Tooling
 
         if diff.bytesize > MAX_DIFF_BYTES
           @logger.warn "⚠️  Very large diff: #{diff.bytesize} bytes (limit: #{MAX_DIFF_BYTES})"
-          @logger.warn "     Skipping Duo analysis to avoid OS ARG_MAX limits"
+          @logger.warn "     Skipping Duo analysis to stay under MAX_ARG_STRLEN (128 KiB)"
           return low_confidence_result(
             "Very large diff (#{diff.bytesize} bytes exceeds #{MAX_DIFF_BYTES} limit). Skipping Duo Test Selection.",
             changed_files
@@ -97,7 +100,7 @@ module Tooling
 
         response = nil
         elapsed_time = Benchmark.realtime do
-          response = call_duo_cli(prompt, diff)
+          response = call_duo_cli(prompt)
         end
 
         @logger.debug "⏱️  Duo CLI response time: #{elapsed_time.round(2)}s"
@@ -121,7 +124,7 @@ module Tooling
       end
 
       # rubocop:disable Gitlab/NoCodeCoverageComment -- only called when no diff is injected, untestable with frozen $?
-      # :nocov:
+      # simplecov:disable
       # Used as a fallback for local development when running outside of CI.
       def get_git_diff
         diff = `git diff HEAD~1 HEAD 2>/dev/null`.strip
@@ -135,7 +138,7 @@ module Tooling
 
         nil
       end
-      # :nocov:
+      # simplecov:enable
       # rubocop:enable Gitlab/NoCodeCoverageComment
 
       def extract_changed_files(diff)
@@ -144,25 +147,36 @@ module Tooling
 
       def build_prompt(diff)
         base_prompt = File.read(PROMPT_FILE)
+        # A NUL byte makes Open3 raise ArgumentError when the goal is set as an env var
+        diff = diff.delete("\0")
 
         @logger.debug "📏 Diff size: #{diff.lines.count} lines (#{diff.length} chars)"
 
+        # The diff is embedded in the goal: it is the one input every Duo flow reads. Context
+        # items (DUO_WORKFLOW_ADDITIONAL_CONTEXT_CONTENT) are dropped by registry flows such as
+        # the default developer flow: https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/work_items/3510
         <<~PROMPT
           #{base_prompt}
 
-          The git diff is provided as additional context.
+          The git diff is below, enclosed in <git_diff></git_diff> tags.
+
+          <git_diff>
+          #{diff}
+          </git_diff>
 
           Analyze this diff and return your JSON response with directories and individual files.
         PROMPT
       end
 
-      def call_duo_cli(prompt, diff)
+      def call_duo_cli(prompt)
         @logger.debug "🤖 Calling Duo CLI..."
 
         # Remove any existing output file so we can detect if Duo wrote a new one
         FileUtils.rm_f(DUO_OUTPUT_FILE)
 
-        cmd = ['duo', 'run', '--goal', prompt, '--log-level', 'info']
+        # The goal (prompt + diff) goes through DUO_WORKFLOW_GOAL rather than --goal to keep it out
+        # of argv. Both are capped at MAX_ARG_STRLEN (128 KiB per string) on Linux, see MAX_DIFF_BYTES.
+        cmd = ['duo', 'run', '--log-level', 'info']
 
         gitlab_token = ENV['DUO_TEST_SELECTION_TOKEN']
 
@@ -172,19 +186,18 @@ module Tooling
           @logger.warn "⚠️  DUO_TEST_SELECTION_TOKEN not set - will try default Duo CLI auth"
         end
 
-        context_items = JSON.generate([{ category: 'file', content: diff.to_s, metadata: {} }])
-        @logger.debug "📦 Passing diff as context item via DUO_WORKFLOW_ADDITIONAL_CONTEXT_CONTENT"
+        @logger.debug "📦 Passing the goal with the embedded diff via DUO_WORKFLOW_GOAL"
 
         env = {
           'GITLAB_TOKEN' => gitlab_token,
-          'DUO_WORKFLOW_ADDITIONAL_CONTEXT_CONTENT' => context_items
+          'DUO_WORKFLOW_GOAL' => prompt
         }
 
         begin
           combined_output, status = Open3.capture2e(env, *cmd)
         rescue Errno::E2BIG
-          @logger.error "❌ OS ARG_MAX exceeded when invoking duo CLI (diff: #{diff.bytesize} bytes). " \
-            "The combined size of environment variables and arguments exceeded the OS limit. "
+          @logger.error "❌ Goal exceeds MAX_ARG_STRLEN (128 KiB per env string) when invoking duo CLI " \
+            "(goal: #{prompt.bytesize} bytes)."
           return
         end
 
@@ -290,8 +303,7 @@ module Tooling
         end
 
         specs.uniq.select do |spec|
-          spec.start_with?('spec/features/', 'ee/spec/features/') &&
-            spec.end_with?('_spec.rb')
+          spec.match?(FEATURE_SPEC_PATH) && spec.end_with?('_spec.rb')
         end
       end
 
@@ -322,7 +334,7 @@ module Tooling
     end
 
     # rubocop:disable Gitlab/NoCodeCoverageComment -- CLI entrypoint, only executed when run directly
-    # :nocov:
+    # simplecov:disable
     if __FILE__ == $PROGRAM_NAME
       OptionParser.new do |opts|
         opts.banner = "Usage: #{File.basename($PROGRAM_NAME)} [options]"
@@ -377,8 +389,8 @@ module Tooling
           puts "Note: Duo found #{result[:specs].length} specs but confidence is below threshold."
           puts "Duo recommends to run all system tests for safety."
         else
-          ce = result[:specs].count { |s| s.start_with?('spec/features/') }
-          ee = result[:specs].count { |s| s.start_with?('ee/spec/features/') }
+          ee = result[:specs].count { |s| s.match?(DuoTestSelector::EE_FEATURE_SPEC_PATH) }
+          ce = result[:specs].length - ee
 
           puts "✅ Recommended: #{result[:specs].length} feature spec files)"
           puts "  - CE: #{ce}, EE: #{ee}\n\n"
@@ -408,7 +420,7 @@ module Tooling
         exit 1
       end
     end
-    # :nocov:
+    # simplecov:enable
     # rubocop:enable Gitlab/NoCodeCoverageComment
 
     # rubocop:enable Gitlab/Json

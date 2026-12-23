@@ -51,6 +51,10 @@ RSpec.describe ::RemoteDevelopment::Settings::GitlabConfigReader, feature_catego
   context "when the type from GitLab.config does not match the declared remote development setting type" do
     let(:gitlab_kas_external_url_type) { Integer }
 
+    before do
+      allow(Gitlab).to receive_message_chain(:config, :gitlab_kas, :external_url) { "value from file" }
+    end
+
     it "returns an err Result containing a read failed message with details" do
       expect(result).to be_err_result(
         RemoteDevelopment::Settings::Messages::SettingsGitlabConfigReadFailed.new(

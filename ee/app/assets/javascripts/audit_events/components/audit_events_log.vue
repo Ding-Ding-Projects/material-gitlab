@@ -1,7 +1,7 @@
 <script>
-// eslint-disable-next-line no-restricted-imports
-import { mapActions, mapState, mapGetters } from 'vuex';
+import { mapActions, mapState } from 'pinia';
 import { createToken } from '../token_utils';
+import { useAuditEvents } from '../store';
 import AuditEventsExportButton from './audit_events_export_button.vue';
 import AuditEventsFilter from './audit_events_filter.vue';
 import AuditEventsTable from './audit_events_table.vue';
@@ -26,8 +26,13 @@ export default {
     'filterTokenValues',
   ],
   computed: {
-    ...mapState(['filterValue', 'startDate', 'endDate', 'sortBy']),
-    ...mapGetters(['buildExportHref']),
+    ...mapState(useAuditEvents, [
+      'filterValue',
+      'startDate',
+      'endDate',
+      'sortBy',
+      'buildExportHref',
+    ]),
     exportHref() {
       return this.buildExportHref(this.exportUrl);
     },
@@ -41,7 +46,12 @@ export default {
     }
   },
   methods: {
-    ...mapActions(['setDateRange', 'setFilterValue', 'setSortBy', 'searchForAuditEvents']),
+    ...mapActions(useAuditEvents, [
+      'setDateRange',
+      'setFilterValue',
+      'setSortBy',
+      'searchForAuditEvents',
+    ]),
   },
 };
 </script>

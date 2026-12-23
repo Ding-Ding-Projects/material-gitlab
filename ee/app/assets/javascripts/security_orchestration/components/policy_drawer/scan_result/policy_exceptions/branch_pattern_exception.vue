@@ -40,7 +40,7 @@ export default {
 </script>
 
 <template>
-  <gl-accordion :header-level="3">
+  <gl-accordion :header-level="5">
     <gl-accordion-item :title="title">
       <ul class="gl-list-none gl-pl-4">
         <li

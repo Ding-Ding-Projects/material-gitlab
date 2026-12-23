@@ -11,34 +11,16 @@ RSpec.describe 'Unified free flow for user picking just me and creating a projec
   end
 
   with_them do
-    context 'when remove_onboarding_tutorial_pages is enabled' do
-      it 'registers the user and creates a group and project reaching the new project page', :sidekiq_inline do
-        sign_up_method.call
+    it 'registers the user and creates a group and project reaching the new project page', :sidekiq_inline do
+      sign_up_method.call
 
-        ensure_onboarding { expect_to_see_unified_welcome_form }
-        expect_to_send_iterable_request(comment: nil)
+      ensure_onboarding { expect_to_see_unified_welcome_form }
+      expect_to_send_iterable_request(comment: nil)
 
-        fills_in_unified_welcome_form
-        click_on 'Continue'
+      fills_in_unified_welcome_form
+      click_on 'Continue'
 
-        expect(page).to have_current_path(new_project_path, ignore_query: true)
-      end
-    end
-
-    context 'when remove_onboarding_tutorial_pages is disabled' do
-      it 'registers the user and creates a group and project reaching onboarding', :sidekiq_inline do
-        stub_feature_flags(remove_onboarding_tutorial_pages: false)
-
-        sign_up_method.call
-
-        ensure_onboarding { expect_to_see_unified_welcome_form }
-        expect_to_send_iterable_request(comment: nil)
-
-        fills_in_unified_welcome_form
-        click_on 'Continue'
-
-        expect_to_be_in_learn_gitlab
-      end
+      expect(page).to have_current_path(new_project_path, ignore_query: true)
     end
   end
 

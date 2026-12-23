@@ -35,6 +35,7 @@ end
 
 RSpec.shared_examples 'with secure type' do |secure_type, params|
   let(:secure_type) { secure_type }
+
   it_behaves_like "a correct instrumented metric value and query",
     { time_frame: params[:time_frame], data_source: 'database', options: { secure_type: secure_type } }
 end

@@ -8,7 +8,7 @@ RSpec.describe 'gitlab:pages', :silence_stdout, feature_category: :pages do
   end
 
   describe 'gitlab:pages:deployments:migrate_to_object_storage' do
-    subject { run_rake_task('gitlab:pages:deployments:migrate_to_object_storage') }
+    subject(:execute) { run_rake_task('gitlab:pages:deployments:migrate_to_object_storage') }
 
     before do
       stub_pages_object_storage(::Pages::DeploymentUploader, enabled: object_storage_enabled)
@@ -22,7 +22,7 @@ RSpec.describe 'gitlab:pages', :silence_stdout, feature_category: :pages do
 
       context 'and remote storage is defined' do
         it 'migrates file to remote storage' do
-          subject
+          execute
 
           expect(deployment.reload.file_store).to eq(ObjectStorage::Store::REMOTE)
         end
@@ -32,7 +32,7 @@ RSpec.describe 'gitlab:pages', :silence_stdout, feature_category: :pages do
         let(:object_storage_enabled) { false }
 
         it 'fails to migrate to remote storage' do
-          subject
+          execute
 
           expect(deployment.reload.file_store).to eq(ObjectStorage::Store::LOCAL)
         end
@@ -43,7 +43,7 @@ RSpec.describe 'gitlab:pages', :silence_stdout, feature_category: :pages do
       let(:store) { ObjectStorage::Store::REMOTE }
 
       it 'file stays on remote storage' do
-        subject
+        execute
 
         expect(deployment.reload.file_store).to eq(ObjectStorage::Store::REMOTE)
       end
@@ -51,7 +51,7 @@ RSpec.describe 'gitlab:pages', :silence_stdout, feature_category: :pages do
   end
 
   describe 'gitlab:pages:deployments:migrate_to_local' do
-    subject { run_rake_task('gitlab:pages:deployments:migrate_to_local') }
+    subject(:execute) { run_rake_task('gitlab:pages:deployments:migrate_to_local') }
 
     before do
       stub_pages_object_storage(::Pages::DeploymentUploader, enabled: object_storage_enabled)
@@ -65,7 +65,7 @@ RSpec.describe 'gitlab:pages', :silence_stdout, feature_category: :pages do
 
       context 'and job has remote file store defined' do
         it 'migrates file to local storage' do
-          subject
+          execute
 
           expect(deployment.reload.file_store).to eq(ObjectStorage::Store::LOCAL)
         end
@@ -76,7 +76,7 @@ RSpec.describe 'gitlab:pages', :silence_stdout, feature_category: :pages do
       let(:store) { ObjectStorage::Store::LOCAL }
 
       it 'file stays on local storage' do
-        subject
+        execute
 
         expect(deployment.reload.file_store).to eq(ObjectStorage::Store::LOCAL)
       end

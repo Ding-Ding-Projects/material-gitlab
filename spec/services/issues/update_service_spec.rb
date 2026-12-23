@@ -51,10 +51,20 @@ RSpec.describe Issues::UpdateService, :mailer, :request_store, feature_category:
 
     it_behaves_like 'issuable update service updating last_edited_at values' do
       let(:issuable) { issue }
+
       subject(:update_issuable) { update_issue(update_params) }
     end
 
-    context 'valid params' do
+    it_behaves_like 'issuable update service checking lock_version' do
+      let(:issuable) { issue }
+      let(:assignable_label) { label }
+
+      def update_issuable_with(params)
+        update_issue(params)
+      end
+    end
+
+    context 'with valid params' do
       let(:opts) do
         {
           title: 'New title',
@@ -152,6 +162,46 @@ RSpec.describe Issues::UpdateService, :mailer, :request_store, feature_category:
         subject(:execute_service) { update_issue(opts) }
       end
 
+      describe 'updated_changes passed to the work_item_updated trigger' do
+        def expect_updated_changes(matcher, opts)
+          expect(GraphqlTriggers).to receive(:work_item_updated).with(
+            issue, updated_changes: matcher
+          ).and_call_original
+
+          update_issue(opts)
+        end
+
+        it 'reports a title change' do
+          expect_updated_changes(include('title'), { title: 'new title' })
+        end
+
+        it 'reports a milestone change' do
+          expect_updated_changes(include('milestone_id'), { milestone_id: milestone.id })
+        end
+
+        it 'reports a label change' do
+          expect_updated_changes(include('labels'), { label_ids: [label.id] })
+        end
+
+        it 'reports an assignee change' do
+          expect_updated_changes(include('assignees'), { assignee_ids: [user2.id] })
+        end
+
+        it 'reports a label removal' do
+          update_issue({ label_ids: [label.id] })
+
+          expect_updated_changes(include('labels'), { label_ids: [] })
+        end
+
+        it 'reports an assignee removal' do
+          expect_updated_changes(include('assignees'), { assignee_ids: [] })
+        end
+
+        it 'does not report labels or assignees when they are untouched' do
+          expect_updated_changes(exclude('labels', 'assignees'), { description: 'new description' })
+        end
+      end
+
       context 'when updating milestone' do
         before do
           update_issue({ milestone_id: nil })
@@ -193,7 +243,7 @@ RSpec.describe Issues::UpdateService, :mailer, :request_store, feature_category:
           expect(issue.sentry_issue).to be_kind_of(SentryIssue)
         end
 
-        context 'user is a guest' do
+        context 'when user is a guest' do
           let(:user) { guest }
 
           it 'does not assign the sentry error' do
@@ -289,7 +339,7 @@ RSpec.describe Issues::UpdateService, :mailer, :request_store, feature_category:
         expect(issue.confidential).to be_falsey
       end
 
-      context 'changing issue_type' do
+      context 'when changing issue_type' do
         let_it_be(:label_1) { create(:label, project: project, title: 'incident') }
         let_it_be(:label_2) { create(:label, project: project, title: 'missed-sla') }
 
@@ -297,7 +347,7 @@ RSpec.describe Issues::UpdateService, :mailer, :request_store, feature_category:
           stub_licensed_features(quality_management: true)
         end
 
-        context 'from issue to incident' do
+        context 'when changing from issue to incident' do
           it_behaves_like 'incident issue' do
             before do
               update_issue(**opts, issue_type: 'incident')
@@ -332,7 +382,7 @@ RSpec.describe Issues::UpdateService, :mailer, :request_store, feature_category:
           end
         end
 
-        context 'from incident to issue' do
+        context 'when changing from incident to issue' do
           let(:issue) { create(:incident, project: project) }
 
           it 'changed from an incident to an issue type' do
@@ -349,7 +399,7 @@ RSpec.describe Issues::UpdateService, :mailer, :request_store, feature_category:
             end
           end
 
-          context 'filtering the incident label' do
+          context 'when filtering the incident label' do
             let(:issue) { create(:incident, project: project, labels: [label_1, label_2]) }
             let(:params) { { label_ids: [label_1.id, label_2.id], remove_label_ids: [] } }
 
@@ -359,7 +409,7 @@ RSpec.describe Issues::UpdateService, :mailer, :request_store, feature_category:
           end
         end
 
-        context 'from issue to restricted issue types' do
+        context 'when changing from issue to restricted issue types' do
           context 'without sufficient permissions' do
             let(:user) { guest }
 
@@ -456,6 +506,19 @@ RSpec.describe Issues::UpdateService, :mailer, :request_store, feature_category:
           expect(issue.relative_position).to be_between(issue1.relative_position, issue2.relative_position)
         end
 
+        it 'includes relative_position in the published event updated attributes' do
+          opts[:move_between_ids] = [issue1.id, issue2.id]
+
+          published_events = []
+          allow(Gitlab::EventStore).to receive(:publish) { |event| published_events << event }
+
+          update_issue(opts)
+
+          event = published_events.find { |e| e.is_a?(::WorkItems::WorkItemUpdatedEvent) }
+
+          expect(event.data[:updated_attributes]).to include('relative_position')
+        end
+
         context 'when block_issue_positioning flag is enabled' do
           before do
             stub_feature_flags(block_issue_repositioning: true)
@@ -473,8 +536,8 @@ RSpec.describe Issues::UpdateService, :mailer, :request_store, feature_category:
 
       it 'rebalances if needed on the left' do
         range = described_class::NO_REBALANCING_NEEDED
-        issue1 = create(:issue, project: project, relative_position: range.first - 100)
-        issue2 = create(:issue, project: project, relative_position: range.first)
+        issue1 = create(:issue, project: project, relative_position: range.first.to_i - 100)
+        issue2 = create(:issue, project: project, relative_position: range.first.to_i)
         issue.update!(relative_position: RelativePositioning::START_POSITION)
 
         opts[:move_between_ids] = [issue1.id, issue2.id]
@@ -487,8 +550,8 @@ RSpec.describe Issues::UpdateService, :mailer, :request_store, feature_category:
 
       it 'rebalances if needed on the right' do
         range = described_class::NO_REBALANCING_NEEDED
-        issue1 = create(:issue, project: project, relative_position: range.last)
-        issue2 = create(:issue, project: project, relative_position: range.last + 100)
+        issue1 = create(:issue, project: project, relative_position: range.last.to_i)
+        issue2 = create(:issue, project: project, relative_position: range.last.to_i + 100)
         issue.update!(relative_position: RelativePositioning::START_POSITION)
 
         opts[:move_between_ids] = [issue1.id, issue2.id]
@@ -626,7 +689,7 @@ RSpec.describe Issues::UpdateService, :mailer, :request_store, feature_category:
         end
       end
 
-      context 'after_save callback to store_mentions' do
+      context 'for after_save callback to store_mentions' do
         let(:issue) { create(:issue, title: 'Old title', description: "simple description", project: project, author: create(:user)) }
         let(:labels) { create_pair(:label, project: project) }
         let(:milestone) { create(:milestone, project: project) }
@@ -757,7 +820,7 @@ RSpec.describe Issues::UpdateService, :mailer, :request_store, feature_category:
       end
     end
 
-    context 'todos' do
+    context 'for todos' do
       let!(:todo) { create(:todo, :assigned, user: user, project: project, target: issue, author: user2) }
 
       context 'when the title change' do
@@ -813,14 +876,14 @@ RSpec.describe Issues::UpdateService, :mailer, :request_store, feature_category:
       end
 
       context 'when a new assignee added' do
-        subject { update_issue(assignees: issue.assignees + [user2]) }
+        subject(:updated_issue) { update_issue(assignees: issue.assignees + [user2]) }
 
         it 'creates only 1 new todo' do
-          expect { subject }.to change { Todo.count }.by(1)
+          expect { updated_issue }.to change { Todo.count }.by(1)
         end
 
         it 'creates a todo for new assignee' do
-          subject
+          updated_issue
 
           attributes = {
             project: project,
@@ -835,7 +898,7 @@ RSpec.describe Issues::UpdateService, :mailer, :request_store, feature_category:
           expect(Todo.where(attributes).count).to eq(1)
         end
 
-        context 'issue is incident type' do
+        context 'when issue is incident type' do
           let(:issue) { create(:incident, project: project) }
           let(:current_user) { user }
 
@@ -1140,7 +1203,7 @@ RSpec.describe Issues::UpdateService, :mailer, :request_store, feature_category:
       end
     end
 
-    context 'updating labels' do
+    context 'when updating labels' do
       let(:label_a) { label }
       let(:label_b) { label2 }
       let(:label_c) { label3 }
@@ -1162,7 +1225,7 @@ RSpec.describe Issues::UpdateService, :mailer, :request_store, feature_category:
       end
     end
 
-    context 'updating dates' do
+    context 'when updating dates' do
       subject(:result) { described_class.new(container: project, current_user: user, params: params).execute(issue) }
 
       let(:updated_date) { 1.week.from_now.to_date }
@@ -1208,7 +1271,36 @@ RSpec.describe Issues::UpdateService, :mailer, :request_store, feature_category:
       end
     end
 
-    context 'updating asssignee_id' do
+    context 'when updating assignee_id' do
+      context 'when unassigning a user from a confidential issue', :use_clean_rails_memory_store_caching do
+        let(:issue) { create(:issue, :confidential, project: project, author: user) }
+
+        it 'resolves the assignment to-do when the former assignee loses access', :aggregate_failures do
+          update_issue(assignee_ids: [guest.id])
+          todo = guest.todos.find_by!(action: Todo::ASSIGNED, target: issue)
+          expect(issue.readable_by?(guest)).to be(true)
+          expect(guest.todos_pending_count).to eq(1)
+
+          update_issue(assignee_ids: [])
+
+          expect(issue.reload.assignees).to be_empty
+          expect(todo.reload).to be_done
+          expect(guest.todos_pending_count).to eq(0)
+        end
+
+        it 'keeps the assignment to-do pending when the former assignee retains access', :aggregate_failures do
+          update_issue(assignee_ids: [user2.id])
+          todo = user2.todos.find_by!(action: Todo::ASSIGNED, target: issue)
+          expect(user2.todos_pending_count).to eq(1)
+
+          update_issue(assignee_ids: [])
+
+          expect(issue.reload.assignees).to be_empty
+          expect(todo.reload).to be_pending
+          expect(user2.todos_pending_count).to eq(1)
+        end
+      end
+
       it 'changes assignee' do
         expect_next_instance_of(NotificationService::Async) do |service|
           expect(service).to receive(:reassigned_issue).with(issue, user, [user3])
@@ -1342,13 +1434,13 @@ RSpec.describe Issues::UpdateService, :mailer, :request_store, feature_category:
       end
     end
 
-    context 'updating mentions' do
+    context 'when updating mentions' do
       let(:mentionable) { issue }
 
       include_examples 'updating mentions', described_class
     end
 
-    context 'updating severity' do
+    context 'when updating severity' do
       let(:opts) { { severity: 'low' } }
 
       shared_examples 'updates the severity' do |expected_severity|
@@ -1468,7 +1560,7 @@ RSpec.describe Issues::UpdateService, :mailer, :request_store, feature_category:
       end
     end
 
-    context 'updating escalation status' do
+    context 'when updating escalation status' do
       let(:opts) { { escalation_status: { status: 'acknowledged' } } }
       let(:escalation_update_class) { ::IncidentManagement::IssuableEscalationStatuses::AfterUpdateService }
 
@@ -1547,10 +1639,10 @@ RSpec.describe Issues::UpdateService, :mailer, :request_store, feature_category:
       end
     end
 
-    context 'duplicate issue' do
+    context 'with duplicate issue' do
       let(:canonical_issue) { create(:issue, project: project) }
 
-      context 'invalid canonical_issue_id' do
+      context 'with invalid canonical_issue_id' do
         it 'does not call the duplicate service' do
           expect(Issues::DuplicateService).not_to receive(:new)
 
@@ -1558,7 +1650,7 @@ RSpec.describe Issues::UpdateService, :mailer, :request_store, feature_category:
         end
       end
 
-      context 'valid canonical_issue_id' do
+      context 'with valid canonical_issue_id' do
         it 'calls the duplicate service with both issues' do
           expect_next_instance_of(Issues::DuplicateService) do |service|
             expect(service).to receive(:execute).with(issue, canonical_issue)
@@ -1569,11 +1661,11 @@ RSpec.describe Issues::UpdateService, :mailer, :request_store, feature_category:
       end
     end
 
-    context 'move issue to another project or group' do
+    context 'when moving issue to another project or group' do
       shared_examples 'move issue to another project' do
         let_it_be(:target_project, freeze: false) { create(:project, maintainers: user) }
 
-        context 'valid project' do
+        context 'with valid project' do
           it 'calls the move service with the proper issue and project' do
             expect_next_instance_of(::WorkItems::DataSync::MoveService) do |service|
               expect(service).to receive(:execute).and_call_original
@@ -1612,12 +1704,74 @@ RSpec.describe Issues::UpdateService, :mailer, :request_store, feature_category:
 
           update_issue(target_container: target_project, target_work_item_type_id: type_id)
         end
+
+        context 'when the converted type cannot have the issue children' do
+          let(:type_id) { build(:work_item_system_defined_type, :task).id }
+          let(:task_child) { create(:work_item, :task, project: project) }
+
+          before do
+            create(:parent_link, work_item_parent: WorkItem.find(issue.id), work_item: task_child)
+          end
+
+          it 'reports the failed move while preserving an unrelated edit', :aggregate_failures do
+            validation_message = format(
+              _('cannot be changed to %{new_type} with these child item types.'), new_type: 'Task'
+            )
+            update_service = described_class.new(
+              container: project, current_user: user,
+              params: { title: 'Edited title', target_container: target_project, target_work_item_type_id: type_id }
+            )
+
+            result = update_service.execute(issue)
+
+            expect(result.errors.full_messages).to include(
+              "#{WorkItem.human_attribute_name(:work_item_type_id)} #{validation_message}"
+            )
+            expect(issue.reload).to have_attributes(title: 'Edited title', state: 'opened', moved_to_id: nil)
+            expect(task_child.reload.parent_link.work_item_parent_id).to eq(issue.id)
+            expect(WorkItem.where(namespace_id: target_project.project_namespace_id)).to be_empty
+            expect(find_notes('moved')).to be_empty
+            expect(task_child.notes.joins(:system_note_metadata).where(system_note_metadata: { action: 'moved' }))
+              .to be_empty
+          end
+        end
+
+        context 'when the target type is unavailable' do
+          let(:type_id) { non_existing_record_id }
+
+          it 'adds the string move error to the source issue', :aggregate_failures do
+            result = update_issue(target_container: target_project, target_work_item_type_id: type_id)
+
+            expect(result.errors[:base]).to contain_exactly(
+              'Unable to move. The selected work item type is not available in the target namespace.'
+            )
+            expect(issue.reload).to have_attributes(state: 'opened', moved_to_id: nil)
+            expect(WorkItem.where(namespace_id: target_project.project_namespace_id)).to be_empty
+          end
+        end
+      end
+
+      context 'when moving a ticket whose author is unavailable at the destination' do
+        let_it_be(:support_bot) { create(:support_bot) }
+        let_it_be(:target_project) { create(:project, maintainers: user) }
+        let(:issue) do
+          create(:work_item, :ticket, project: project, author: support_bot,
+            service_desk_reply_to: 'user@example.com')
+        end
+
+        it 'adds each validation message rather than an array error', :aggregate_failures do
+          result = update_issue(target_container: target_project)
+
+          expect(result.errors[:base]).to contain_exactly(a_string_matching(/could not be found or is not accessible/))
+          expect(issue.reload).to have_attributes(state: 'opened', moved_to_id: nil)
+          expect(WorkItem.where(namespace_id: target_project.project_namespace_id)).to be_empty
+        end
       end
     end
 
-    context 'clone an issue' do
+    context 'when cloning an issue' do
       shared_examples 'clone an issue' do
-        context 'clone' do
+        context 'when cloning' do
           let_it_be(:target_project, freeze: false) { create(:project) }
 
           before_all do
@@ -1635,7 +1789,7 @@ RSpec.describe Issues::UpdateService, :mailer, :request_store, feature_category:
             expect(new_issue.title).to eq(issue.title)
           end
 
-          context 'clone an issue with notes' do
+          context 'when cloning an issue with notes' do
             it 'calls the move service with the proper issue and project' do
               expect_next_instance_of(::WorkItems::DataSync::CloneService) do |service|
                 expect(service).to receive(:execute).and_call_original
@@ -1681,7 +1835,76 @@ RSpec.describe Issues::UpdateService, :mailer, :request_store, feature_category:
       end
     end
 
-    context 'when changing relative position of an issue ' do
+    context 'when a target container is given' do
+      let_it_be(:target_project, freeze: false) { create(:project, maintainers: user) }
+
+      context 'when the issue update is invalid' do
+        %i[target_container target_clone_container].each do |param|
+          it "does not create an issue in the target project with #{param}" do
+            expect { update_issue(title: '', param => target_project) }
+              .not_to change { target_project.issues.count }
+
+            expect(issue.reload).to be_opened
+            expect(issue.title).not_to eq('')
+          end
+
+          it "returns the validation error with #{param}" do
+            result = update_issue(title: '', param => target_project)
+
+            expect(result.errors[:title]).to be_present
+          end
+        end
+
+        it 'does not move the issue when the type change is not allowed' do
+          expect { update_issue(issue_type: 'task', target_container: target_project) }
+            .not_to change { target_project.issues.count }
+
+          expect(issue.errors.full_messages).to include(a_string_matching(/can not be changed to Task/))
+          expect(issue.reload).to be_opened
+        end
+      end
+
+      context 'when the issue carries errors from an earlier operation' do
+        before do
+          issue.errors.add(:base, 'Stale error')
+        end
+
+        it 'moves the issue' do
+          expect { update_issue(target_container: target_project) }
+            .to change { target_project.issues.count }.by(1)
+
+          expect(issue.reload.moved_to).to be_present
+        end
+
+        it 'clones the issue' do
+          expect { update_issue(target_clone_container: target_project) }
+            .to change { target_project.issues.count }.by(1)
+        end
+
+        it 'does not move the issue when the update is also invalid' do
+          expect { update_issue(title: '', target_container: target_project) }
+            .not_to change { target_project.issues.count }
+        end
+      end
+
+      context 'when merge request creation is rate limited' do
+        before do
+          allow_next_instance_of(MergeRequests::CreateFromIssueService) do |service|
+            allow(service).to receive(:execute)
+              .and_raise(RateLimitedService::RateLimitedError.new(key: :x, rate_limiter: nil))
+          end
+        end
+
+        it 'still moves the issue' do
+          expect { update_issue(create_merge_request: {}, target_container: target_project) }
+            .to change { target_project.issues.count }.by(1)
+
+          expect(issue.reload.moved_to).to be_present
+        end
+      end
+    end
+
+    context 'when changing relative position of an issue' do
       it 'raises an error for invalid move ids' do
         opts = { move_between_ids: [9000, non_existing_record_id] }
 
@@ -1695,7 +1918,7 @@ RSpec.describe Issues::UpdateService, :mailer, :request_store, feature_category:
       let(:closed_issuable) { create(:closed_issue, :unchanged, project: project) }
     end
 
-    context 'broadcasting issue assignee updates' do
+    context 'when broadcasting issue assignee updates' do
       let(:update_params) { { assignee_ids: [user2.id] } }
 
       it 'triggers the GraphQL subscription' do
@@ -1725,6 +1948,92 @@ RSpec.describe Issues::UpdateService, :mailer, :request_store, feature_category:
       let_it_be(:assignee) { create(:user, maintainer_of: project) }
       let(:existing_issue) { create(:issue, project: project, description: old_description) }
       let(:updated_issuable) { described_class.new(container: project, current_user: user, params: params).execute(existing_issue) }
+    end
+  end
+
+  describe 'rate limiting' do
+    subject(:update_issue) { update_issue_title('New title') }
+
+    def update_issue_title(title, without_rate_limiting: false)
+      service = described_class.new(container: project, current_user: user, params: { title: title })
+
+      without_rate_limiting ? service.execute_without_rate_limiting(issue) : service.execute(issue)
+    end
+
+    it 'is scoped to the user on the work_item_update key' do
+      limiter = described_class.rate_limiter_scoped_and_keyed
+
+      expect(limiter.key).to eq(:work_item_update)
+      expect(limiter.opts[:scope]).to eq({ user: :current_user })
+    end
+
+    context 'when the user is throttled' do
+      before do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:work_item_update, scope: { user: user }, users_allowlist: []).and_return(true)
+      end
+
+      it 'raises a rate limited error and does not update the issue' do
+        expect { update_issue }.to raise_error(RateLimitedService::RateLimitedError)
+        expect(issue.reload.title).to eq('Old title')
+      end
+    end
+
+    context 'when the limit is changed in the application settings', :freeze_time, :clean_gitlab_redis_rate_limiting do
+      before do
+        stub_application_setting(work_item_update_limit: 2)
+      end
+
+      it 'raises a rate limited error after the configured number of updates' do
+        2.times { |i| update_issue_title("Title #{i}") }
+
+        expect { update_issue }.to raise_error(RateLimitedService::RateLimitedError)
+        expect(issue.reload.title).to eq('Title 1')
+      end
+
+      it 'does not count updates run without rate limiting' do
+        2.times { |i| update_issue_title("Title #{i}", without_rate_limiting: true) }
+
+        expect { update_issue }.to change { issue.reload.title }.to('New title')
+      end
+    end
+
+    context 'when the limit is set to 0', :freeze_time, :clean_gitlab_redis_rate_limiting do
+      before do
+        stub_application_setting(work_item_update_limit: 0)
+      end
+
+      it 'does not rate limit the updates' do
+        2.times { |i| update_issue_title("Title #{i}") }
+
+        expect { update_issue }.to change { issue.reload.title }.to('New title')
+      end
+    end
+
+    context 'when the user is the support bot' do
+      let_it_be(:support_bot) { create(:support_bot) }
+
+      it 'updates the issue without checking the limit' do
+        expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?).with(:work_item_update, anything)
+
+        described_class.new(container: project, current_user: support_bot, params: { title: 'New title' }).execute(issue)
+
+        expect(issue.reload.title).to eq('New title')
+      end
+    end
+
+    context 'when the work_item_update_rate_limit feature flag is disabled', :freeze_time, :clean_gitlab_redis_rate_limiting do
+      before do
+        stub_feature_flags(work_item_update_rate_limit: false)
+        stub_application_setting(work_item_update_limit: 1)
+      end
+
+      it 'counts the updates in log mode without rate limiting them' do
+        update_issue_title('First title')
+
+        expect { update_issue }.to change { issue.reload.title }.to('New title')
+      end
     end
   end
 end

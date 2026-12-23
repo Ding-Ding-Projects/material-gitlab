@@ -3,7 +3,7 @@
 require "spec_helper"
 
 RSpec.describe Files::MultiService, feature_category: :source_code_management do
-  subject { described_class.new(project, user, commit_params) }
+  subject(:service) { described_class.new(project, user, commit_params) }
 
   let(:project) { create(:project, :repository) }
   let(:repository) { project.repository }
@@ -34,12 +34,13 @@ RSpec.describe Files::MultiService, feature_category: :source_code_management do
   end
 
   let(:actions) { [default_action] }
+  let(:start_branch) { branch_name }
 
   let(:commit_params) do
     {
       commit_message: commit_message,
       branch_name: branch_name,
-      start_branch: branch_name,
+      start_branch: start_branch,
       actions: actions
     }
   end
@@ -51,7 +52,7 @@ RSpec.describe Files::MultiService, feature_category: :source_code_management do
   describe '#execute' do
     context 'with a valid action' do
       it 'returns a hash with the :success status' do
-        results = subject.execute
+        results = service.execute
 
         expect(results[:status]).to eq(:success)
       end
@@ -61,7 +62,7 @@ RSpec.describe Files::MultiService, feature_category: :source_code_management do
       let(:action) { 'rename' }
 
       it 'returns a hash with the :error status' do
-        results = subject.execute
+        results = service.execute
 
         expect(results[:status]).to eq(:error)
         expect(results[:message]).to match(/Unknown action/)
@@ -75,7 +76,7 @@ RSpec.describe Files::MultiService, feature_category: :source_code_management do
         end
 
         it 'rejects the commit' do
-          results = subject.execute
+          results = service.execute
 
           expect(results[:status]).to eq(:error)
           expect(results[:message]).to match(new_file_path)
@@ -86,7 +87,7 @@ RSpec.describe Files::MultiService, feature_category: :source_code_management do
         let(:actions) { [default_action.merge(last_commit_id: branch_commit_id)] }
 
         it 'accepts the commit' do
-          results = subject.execute
+          results = service.execute
 
           expect(results[:status]).to eq(:success)
         end
@@ -94,7 +95,7 @@ RSpec.describe Files::MultiService, feature_category: :source_code_management do
 
       context 'when the file have not been modified' do
         it 'accepts the commit' do
-          results = subject.execute
+          results = service.execute
 
           expect(results[:status]).to eq(:success)
         end
@@ -113,20 +114,21 @@ RSpec.describe Files::MultiService, feature_category: :source_code_management do
       end
 
       it 'accepts the commit' do
-        results = subject.execute
+        results = service.execute
 
         expect(results[:status]).to eq(:success)
       end
 
       it 'updates the execute_filemode of the file' do
-        expect { subject.execute }.to change { repository.blob_at_branch(branch_name, file_path).mode }.from('100644').to('100755')
+        expect { service.execute }
+          .to change { repository.blob_at_branch(branch_name, file_path).mode }.from('100644').to('100755')
       end
 
       context "when the file doesn't exists" do
         let(:file_path) { 'files/wrong_path.rb' }
 
         it 'rejects the commit' do
-          results = subject.execute
+          results = service.execute
 
           expect(results[:status]).to eq(:error)
           expect(results[:message]).to eq("A file with this name doesn't exist")
@@ -138,7 +140,7 @@ RSpec.describe Files::MultiService, feature_category: :source_code_management do
       let(:action) { 'move' }
       let(:new_file_path) { 'files/ruby/new_popen.rb' }
 
-      let(:result) { subject.execute }
+      let(:result) { service.execute }
       let(:blob) { repository.blob_at_branch(branch_name, new_file_path) }
 
       context 'when original file has been updated' do
@@ -181,6 +183,20 @@ RSpec.describe Files::MultiService, feature_category: :source_code_management do
           end
         end
       end
+
+      context 'when the destination path is an existing directory' do
+        # 'files/ruby' is a directory in the test repository.
+        let(:original_file_path) { 'README.md' }
+        let(:new_file_path) { 'files/ruby' }
+
+        it 'rejects the commit and leaves the directory untouched' do
+          pending 'UserCommitFiles replaces the directory instead of reporting a collision: ' \
+            'https://gitlab.com/gitlab-org/gitaly/-/merge_requests/9267'
+
+          expect(result[:status]).to eq(:error)
+          expect(repository.commit(branch_name).tree_entry(new_file_path)[:type]).to eq(:tree)
+        end
+      end
     end
 
     context 'when creating a file matching an LFS filter' do
@@ -192,16 +208,26 @@ RSpec.describe Files::MultiService, feature_category: :source_code_management do
         allow(project).to receive(:lfs_enabled?).and_return(true)
       end
 
-      it 'creates an LFS pointer' do
-        subject.execute
+      shared_examples 'creates an LFS pointer' do
+        it 'creates an LFS pointer' do
+          service.execute
 
-        blob = repository.blob_at('lfs', new_file_path)
+          blob = repository.blob_at(branch_name, new_file_path)
 
-        expect(blob.data).to start_with(Gitlab::Git::LfsPointerFile::VERSION_LINE)
+          expect(blob.data).to start_with(Gitlab::Git::LfsPointerFile::VERSION_LINE)
+        end
+
+        it 'links the LfsObject to the project' do
+          expect do
+            service.execute
+          end.to change { project.lfs_objects.count }.by(1)
+        end
       end
 
+      it_behaves_like 'creates an LFS pointer'
+
       it "creates an LfsObject with the file's content" do
-        subject.execute
+        service.execute
 
         expect(LfsObject.last.file.read).to eq file_content
       end
@@ -211,25 +237,35 @@ RSpec.describe Files::MultiService, feature_category: :source_code_management do
         let(:file_content) { Base64.encode64(raw_file_content) }
         let(:actions) { [default_action.merge(encoding: 'base64')] }
 
-        it 'creates an LFS pointer' do
-          subject.execute
-
-          blob = repository.blob_at('lfs', new_file_path)
-
-          expect(blob.data).to start_with(Gitlab::Git::LfsPointerFile::VERSION_LINE)
-        end
+        it_behaves_like 'creates an LFS pointer'
 
         it "creates an LfsObject with the file's content" do
-          subject.execute
+          service.execute
 
           expect(LfsObject.last.file.read).to eq raw_file_content
         end
       end
 
-      it 'links the LfsObject to the project' do
-        expect do
-          subject.execute
-        end.to change { project.lfs_objects.count }.by(1)
+      context 'when creating a new branch in the same commit' do
+        let(:branch_name) { 'new-lfs-branch' }
+
+        let!(:original_commit_id) do
+          Gitlab::Git::Commit.last_for_path(project.repository, 'lfs', original_file_path).sha
+        end
+
+        context 'with start_branch' do
+          let(:start_branch) { 'lfs' }
+
+          it_behaves_like 'creates an LFS pointer'
+        end
+
+        context 'with start_sha' do
+          let(:start_branch) { nil }
+          let(:start_sha) { repository.commit('lfs').sha }
+          let(:commit_params) { super().merge(start_sha: start_sha) }
+
+          it_behaves_like 'creates an LFS pointer'
+        end
       end
     end
 
@@ -240,15 +276,38 @@ RSpec.describe Files::MultiService, feature_category: :source_code_management do
       it 'does not check the last commit' do
         expect(Gitlab::Git::Commit).not_to receive(:last_for_path)
 
-        subject.execute
+        service.execute
       end
 
       it 'creates the file' do
-        subject.execute
+        service.execute
 
         blob = project.repository.blob_at_branch(branch_name, new_file_path)
 
         expect(blob).to be_present
+      end
+    end
+
+    context 'with target_sha' do
+      def execute_with(target_sha)
+        described_class.new(project, user, commit_params.merge(target_sha: target_sha)).execute
+      end
+
+      it 'passes it to the commit' do
+        expect(repository).to receive(:commit_files)
+          .with(anything, hash_including(target_sha: branch_commit_id)).and_call_original
+
+        expect(execute_with(branch_commit_id)[:status]).to eq(:success)
+      end
+
+      it 'fails when the branch moved away from it' do
+        expect(execute_with(repository.commit("#{branch_name}~1").sha)[:status]).to eq(:error)
+      end
+
+      it 'passes nil when it is not given, so the commit reads the branch head' do
+        expect(repository).to receive(:commit_files).with(anything, hash_including(target_sha: nil)).and_call_original
+
+        expect(service.execute[:status]).to eq(:success)
       end
     end
 
@@ -264,7 +323,7 @@ RSpec.describe Files::MultiService, feature_category: :source_code_management do
       end
 
       it 'is still a success' do
-        expect(subject.execute[:status]).to eq(:success)
+        expect(service.execute[:status]).to eq(:success)
       end
     end
   end

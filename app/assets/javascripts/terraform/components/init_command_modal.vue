@@ -1,22 +1,11 @@
 <script>
 import { GlModal, GlSprintf, GlLink } from '@gitlab/ui';
-import { __, s__ } from '~/locale';
+import { __ } from '~/locale';
 import SimpleCopyButton from '~/vue_shared/components/simple_copy_button.vue';
 
 export default {
   name: 'InitCommandModal',
   i18n: {
-    title: s__('Terraform|Terraform init'),
-    explanatoryText: s__(
-      `Terraform|To access this Terraform state from your local computer, use either GitLab CLI (glab) or the REST API.`,
-    ),
-    explanatoryGlabText: s__(
-      `Terraform|Recommended. Run the following command with glab. You must use glab 1.66 or later:`,
-    ),
-    explanatoryPlainText: s__(
-      `Terraform|Alternatively, use the Terraform or OpenTofu CLI directly. You must use a personal access token with the scope set to api. %{linkStart}How do I create a personal access token?%{linkEnd}.`,
-    ),
-    closeText: __('Close'),
     copyToClipboardText: __('Copy'),
   },
   components: {
@@ -40,7 +29,7 @@ export default {
   computed: {
     closeModalProps() {
       return {
-        text: this.$options.i18n.closeText,
+        text: __('Close'),
         attributes: {},
       };
     },
@@ -75,15 +64,23 @@ terraform init \\
   <gl-modal
     ref="initCommandModal"
     :modal-id="modalId"
-    :title="$options.i18n.title"
+    :title="s__('Terraform|Terraform init')"
     :action-cancel="closeModalProps"
   >
     <p data-testid="init-command-explanatory-text">
-      {{ $options.i18n.explanatoryText }}
+      {{
+        s__(
+          'Terraform|To access this Terraform state from your local computer, use either GitLab CLI (glab) or the REST API.',
+        )
+      }}
     </p>
 
     <p data-testid="init-command-explanatory-glab-text">
-      {{ $options.i18n.explanatoryGlabText }}
+      {{
+        s__(
+          'Terraform|Recommended. Run the following command with glab. You must use glab 1.66 or later:',
+        )
+      }}
     </p>
 
     <div class="gl-mb-3 gl-flex">
@@ -100,7 +97,13 @@ terraform init \\
     </div>
 
     <p data-testid="init-command-explanatory-plain-text">
-      <gl-sprintf :message="$options.i18n.explanatoryPlainText">
+      <gl-sprintf
+        :message="
+          s__(
+            'Terraform|Alternatively, use the Terraform or OpenTofu CLI directly. You must use a personal access token with the scope set to api. %{linkStart}How do I create a personal access token?%{linkEnd}.',
+          )
+        "
+      >
         <template #link="{ content }">
           <gl-link :href="accessTokensPath" target="_blank">{{ content }}</gl-link>
         </template>

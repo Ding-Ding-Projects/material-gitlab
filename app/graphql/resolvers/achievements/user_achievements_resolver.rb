@@ -17,13 +17,13 @@ module Resolvers
 
       def unconditional_includes
         [
-          { achievement: [:namespace] }
+          :user,
+          { achievement: [{ namespace: :route }] }
         ]
       end
 
       def preloads
         {
-          user: [:user],
           awarded_by_user: [:awarded_by_user],
           revoked_by_user: [:revoked_by_user]
         }

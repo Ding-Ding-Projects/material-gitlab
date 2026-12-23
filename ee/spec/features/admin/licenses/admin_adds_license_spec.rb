@@ -15,13 +15,13 @@ RSpec.describe "Admin add license", :js, feature_category: :plan_provisioning do
     enable_admin_mode!(admin)
   end
 
-  context 'default state' do
+  context 'in default state' do
     before do
       visit(general_admin_application_settings_path)
     end
 
     it 'has the correct headline' do
-      expect(page).to have_content("Add License")
+      expect(page).to have_text("Add License")
     end
 
     it 'has unselected EULA checkbox by default' do
@@ -45,7 +45,7 @@ RSpec.describe "Admin add license", :js, feature_category: :plan_provisioning do
     end
   end
 
-  context "uploading license" do
+  context "when uploading license" do
     before do
       visit(general_admin_application_settings_path)
 
@@ -71,8 +71,8 @@ RSpec.describe "Admin add license", :js, feature_category: :plan_provisioning do
         it "uploads license" do
           attach_and_upload(path)
 
-          expect(page).to have_content("The license was successfully uploaded and is now active.")
-                    .and have_content(new_license.licensee.each_value.first)
+          expect(page).to have_text("The license was successfully uploaded and is now active.")
+                    .and have_text(new_license.licensee.each_value.first)
         end
       end
 
@@ -86,9 +86,9 @@ RSpec.describe "Admin add license", :js, feature_category: :plan_provisioning do
             attach_and_upload(path)
 
             expect(page)
-              .to have_content("The license was successfully uploaded and will be active from "\
+              .to have_text("The license was successfully uploaded and will be active from "\
                 "#{new_license.starts_at}. You can see the details below.")
-              .and have_content(new_license.licensee.each_value.first)
+              .and have_text(new_license.licensee.each_value.first)
           end
         end
 
@@ -103,7 +103,7 @@ RSpec.describe "Admin add license", :js, feature_category: :plan_provisioning do
             attach_and_upload(path)
 
             expect(page)
-              .to have_content("The license was successfully uploaded and will be active from "\
+              .to have_text("The license was successfully uploaded and will be active from "\
               "#{new_license.starts_at}. You can see the details below.")
           end
         end
@@ -119,7 +119,7 @@ RSpec.describe "Admin add license", :js, feature_category: :plan_provisioning do
       it "doesn't upload license" do
         attach_and_upload(path)
 
-        expect(page).to have_content("This license has already expired.")
+        expect(page).to have_text("This license has already expired.")
       end
     end
   end

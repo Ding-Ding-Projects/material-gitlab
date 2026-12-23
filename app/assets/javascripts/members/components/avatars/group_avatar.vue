@@ -1,5 +1,5 @@
 <script>
-import { GlAvatarLink, GlAvatarLabeled, GlTooltipDirective } from '@gitlab/ui';
+import { GlAvatarLink, GlAvatarLabeled } from '@gitlab/ui';
 import { __ } from '~/locale';
 import PrivateIcon from '../icons/private_icon.vue';
 import { AVATAR_SIZE } from '../../constants';
@@ -7,9 +7,6 @@ import { AVATAR_SIZE } from '../../constants';
 export default {
   name: 'GroupAvatar',
   components: { GlAvatarLink, GlAvatarLabeled, PrivateIcon },
-  directives: {
-    GlTooltip: GlTooltipDirective,
-  },
   i18n: {
     private: __('Private'),
   },

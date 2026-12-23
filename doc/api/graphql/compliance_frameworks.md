@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Compliance
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Compliance frameworks GraphQL API
 ---
 
@@ -84,6 +84,7 @@ Available template IDs:
 | `csa_ccm_v4` | CSA CCM v4 |
 | `cyber_essentials` | Cyber Essentials |
 | `dora` | DORA |
+| `eu_ai_act` | EU AI Act |
 | `fedramp_high_r5` | FedRAMP High |
 | `fedramp_low_r5` | FedRAMP Low |
 | `fedramp_moderate_r5` | FedRAMP Moderate |
@@ -92,11 +93,13 @@ Available template IDs:
 | `irap_secret` | IRAP Secret |
 | `irap_top_secret` | IRAP Top Secret |
 | `ismap` | ISMAP |
-| `iso_27001:2022` | ISO 27001:2022 |
+| `iso_27001-2022` | ISO 27001:2022 |
 | `nis_2` | NIS 2 |
 | `nist_800-171_r3_cmmc` | NIST 800-171 Rev. 3 CMMC |
 | `nist_800-218_v1-1` | NIST SP 800-218 |
 | `nist_800-53_r5` | NIST 800-53 Revision 5 |
+| `nist_ai_rmf` | NIST AI RMF |
+| `pci_dss_v4-0-1` | PCI DSS v4.0.1 |
 | `soc2` | SOC 2 |
 | `tisax` | TISAX |
 

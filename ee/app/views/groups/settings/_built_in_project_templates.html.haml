@@ -1,4 +1,4 @@
-- return unless @group.built_in_project_templates_enabled_available?
+- return unless ::Projects::GroupTemplateAvailability.new(@group).built_in_project_templates_enabled_available?
 
 - expanded = expanded_by_default?
 - setting_locked = cascading_namespace_setting_locked?(:built_in_project_templates_enabled, @group)

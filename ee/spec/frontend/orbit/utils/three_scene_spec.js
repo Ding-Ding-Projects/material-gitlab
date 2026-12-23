@@ -139,10 +139,14 @@ describe('GraphScene', () => {
       expect(graphScene.renderer.setSize).toHaveBeenCalledWith(1024, 768);
     });
 
-    it('is a no-op when renderer is null', () => {
-      graphScene.renderer = null;
+    describe('when renderer is null', () => {
+      beforeEach(() => {
+        graphScene.renderer = null;
+      });
 
-      expect(() => graphScene.resize(800, 600)).not.toThrow();
+      it('is a no-op', () => {
+        expect(() => graphScene.resize(800, 600)).not.toThrow();
+      });
     });
   });
 

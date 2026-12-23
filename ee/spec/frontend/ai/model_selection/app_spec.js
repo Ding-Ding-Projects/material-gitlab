@@ -58,32 +58,40 @@ describe('ModelSelectionApp', () => {
     );
   });
 
-  it('passes the correct loading state to `FeatureSettings` when data is loading', () => {
-    createComponent();
+  describe('when data is loading', () => {
+    it('passes the correct loading state to `FeatureSettings`', () => {
+      createComponent();
 
-    expect(findFeatureSettings().props('isLoading')).toBe(true);
+      expect(findFeatureSettings().props('isLoading')).toBe(true);
+    });
   });
 
-  it('passes the correct props to `FeatureSettings` when the query succeeds', async () => {
-    createComponent();
-
-    await waitForPromises();
-
-    expect(findFeatureSettings().props('isLoading')).toBe(false);
-    expect(findFeatureSettings().props('featureSettings')).toEqual(mockAiFeatureSettings);
-  });
-
-  it('displays an error message when the query throws an error', async () => {
-    createComponent({
-      apolloHandlers: [[aiNamespaceFeatureSettingsQuery, jest.fn().mockRejectedValue('ERROR')]],
+  describe('when the query succeeds', () => {
+    beforeEach(async () => {
+      createComponent();
+      await waitForPromises();
     });
 
-    await waitForPromises();
+    it('passes the correct props to `FeatureSettings`', () => {
+      expect(findFeatureSettings().props('isLoading')).toBe(false);
+      expect(findFeatureSettings().props('featureSettings')).toEqual(mockAiFeatureSettings);
+    });
+  });
 
-    expect(createAlert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        message: 'An error occurred while loading the AI feature settings. Please try again.',
-      }),
-    );
+  describe('when the query throws an error', () => {
+    beforeEach(async () => {
+      createComponent({
+        apolloHandlers: [[aiNamespaceFeatureSettingsQuery, jest.fn().mockRejectedValue('ERROR')]],
+      });
+      await waitForPromises();
+    });
+
+    it('displays an error message', () => {
+      expect(createAlert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: 'An error occurred while loading the AI feature settings. Please try again.',
+        }),
+      );
+    });
   });
 });

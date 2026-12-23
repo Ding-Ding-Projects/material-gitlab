@@ -2,10 +2,13 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSchema.types['ProjectSetting'], feature_category: :duo_code_review do
+RSpec.describe GitlabSchema.types['ProjectSetting'], feature_category: :dap_code_review do
   it 'includes project setting fields' do
     expected_fields = %w[
       ai_audit_events_storage_enabled
+      ai_governance_dap_dashboard_enabled
+      ai_governance_external_agents_dashboard_enabled
+      ai_governance_mcp_auditing_enabled
       duo_features_enabled
       project
       web_based_commit_signing_enabled

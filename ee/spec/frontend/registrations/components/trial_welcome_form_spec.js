@@ -234,55 +234,79 @@ describe('TrialWelcomeForm', () => {
     });
 
     describe('country field', () => {
-      it('does not show country field when Apollo is loading countries', async () => {
-        wrapper = await createComponent({ countriesLoading: true });
-        await nextTick();
+      describe('when Apollo is loading countries', () => {
+        beforeEach(async () => {
+          wrapper = await createComponent({ countriesLoading: true });
+          await nextTick();
+        });
 
-        expect(fieldsProps()).not.toHaveProperty('country');
+        it('does not show country field', () => {
+          expect(fieldsProps()).not.toHaveProperty('country');
+        });
       });
 
-      it('shows country field when Apollo is not loading countries', async () => {
-        wrapper = await createComponent();
-        await nextTick();
+      describe('when Apollo is not loading countries', () => {
+        beforeEach(async () => {
+          wrapper = await createComponent();
+          await nextTick();
+        });
 
-        expect(fieldsProps()).toHaveProperty('country');
+        it('shows country field', () => {
+          expect(fieldsProps()).toHaveProperty('country');
+        });
       });
     });
 
     describe('state field', () => {
-      it('does not show state field when Apollo is loading states', async () => {
-        wrapper = await createComponent({ statesLoading: true });
-        await nextTick();
+      describe('when Apollo is loading states', () => {
+        beforeEach(async () => {
+          wrapper = await createComponent({ statesLoading: true });
+          await nextTick();
+        });
 
-        expect(fieldsProps()).not.toHaveProperty('state');
+        it('does not show state field', () => {
+          expect(fieldsProps()).not.toHaveProperty('state');
+        });
       });
 
-      it('shows state field when country requires states and states are loaded', async () => {
-        wrapper = await createComponent({
-          userData: { ...defaultUserData, country: COUNTRY_WITH_STATES },
+      describe('when country requires states and states are loaded', () => {
+        beforeEach(async () => {
+          wrapper = await createComponent({
+            userData: { ...defaultUserData, country: COUNTRY_WITH_STATES },
+          });
+          await nextTick();
         });
-        await nextTick();
 
-        expect(fieldsProps()).toHaveProperty('state');
-        expect(findStateSelect().exists()).toBe(true);
+        it('shows state field', () => {
+          expect(fieldsProps()).toHaveProperty('state');
+          expect(findStateSelect().exists()).toBe(true);
+        });
       });
 
-      it('does not show state field when country does not require states', async () => {
-        wrapper = await createComponent({
-          userData: { ...defaultUserData, country: 'NL' },
+      describe('when country does not require states', () => {
+        beforeEach(async () => {
+          wrapper = await createComponent({
+            userData: { ...defaultUserData, country: 'NL' },
+          });
+          await nextTick();
         });
-        await nextTick();
 
-        expect(fieldsProps()).not.toHaveProperty('state');
+        it('does not show state field', () => {
+          expect(fieldsProps()).not.toHaveProperty('state');
+        });
       });
 
-      it('does not show state field by default when no country is selected', async () => {
-        wrapper = await createComponent({
-          userData: { ...defaultUserData, country: '', state: '' },
+      describe('when no country is selected', () => {
+        beforeEach(async () => {
+          wrapper = await createComponent({
+            userData: { ...defaultUserData, country: '', state: '' },
+          });
+          await nextTick();
         });
-        await nextTick();
 
-        expect(fieldsProps()).not.toHaveProperty('state');
+        it('does not show state field', () => {
+          expect(fieldsProps()).not.toHaveProperty('state');
+        });
       });
     });
 
@@ -301,14 +325,14 @@ describe('TrialWelcomeForm', () => {
         expect(fieldsProps().project_name.label).toBe('Project name');
       });
 
-      it('updates group and project names when company name changes', () => {
+      it('updates group and project names on company name input', () => {
         findCompanyNameInput().vm.$emit('input', 'company name');
 
         expect(formValues().group_name).toBe('company name-group');
         expect(formValues().project_name).toBe('company name-project');
       });
 
-      it('does not clear group and project names when company name is cleared', () => {
+      it('does not clear group and project names after the company name is cleared', () => {
         findCompanyNameInput().vm.$emit('input', 'company name');
 
         expect(formValues().group_name).toBe('company name-group');
@@ -438,6 +462,7 @@ describe('TrialWelcomeForm', () => {
           value     | result
           ${null}   | ${'First name is required.'}
           ${''}     | ${'First name is required.'}
+          ${'   '}  | ${'First name is required.'}
           ${'John'} | ${''}
         `('validates first_name with value of `$value`', ({ value, result }) => {
           const firstNameValidator = fieldsProps().first_name.validators[0];
@@ -448,6 +473,7 @@ describe('TrialWelcomeForm', () => {
           value    | result
           ${null}  | ${'Last name is required.'}
           ${''}    | ${'Last name is required.'}
+          ${'   '} | ${'Last name is required.'}
           ${'Doe'} | ${''}
         `('validates last_name with value of `$value`', ({ value, result }) => {
           const lastNameValidator = fieldsProps().last_name.validators[0];
@@ -461,6 +487,7 @@ describe('TrialWelcomeForm', () => {
         value       | result
         ${null}     | ${'Company name is required.'}
         ${''}       | ${'Company name is required.'}
+        ${'   '}    | ${'Company name is required.'}
         ${'TestCo'} | ${''}
       `('validates the company_name with value of `$value`', ({ value, result }) => {
         const companyNameValidator = fieldsProps().company_name.validators[0];
@@ -475,6 +502,7 @@ describe('TrialWelcomeForm', () => {
         const groupNameValidator = fieldsProps().group_name.validators[0];
 
         expect(groupNameValidator('')).toBe('Group name is required.');
+        expect(groupNameValidator('   ')).toBe('Group name is required.');
         expect(groupNameValidator('My Test Group')).toBe('');
       });
     });
@@ -486,6 +514,7 @@ describe('TrialWelcomeForm', () => {
         const projectNameValidator = fieldsProps().project_name.validators[0];
 
         expect(projectNameValidator('')).toBe('Project name is required.');
+        expect(projectNameValidator('   ')).toBe('Project name is required.');
         expect(projectNameValidator('My Test Project')).toBe('');
       });
     });
@@ -700,19 +729,50 @@ describe('TrialWelcomeForm', () => {
       expect(submitSpy).toHaveBeenCalled();
     });
 
-    describe('namespace create errors', () => {
-      it('passes namespace create errors to GlFormFields when createErrors exist', async () => {
-        const serverValidations = { group_name: ['Error msg'] };
-        wrapper = await createComponent({ serverValidations });
+    it('tracks and submits the form only once on repeated submits', async () => {
+      const submitSpy = jest.fn();
+      wrapper.vm.$refs.form.$el.submit = submitSpy;
 
-        expect(findFormFields().props('serverValidations')).toEqual(serverValidations);
+      findFormFields().vm.$emit('submit');
+      findFormFields().vm.$emit('submit');
+      await nextTick();
+
+      expect(trackSaasTrialLeadSubmit).toHaveBeenCalledTimes(1);
+      expect(submitSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows the submit button as loading after submit', async () => {
+      wrapper.vm.$refs.form.$el.submit = jest.fn();
+
+      findFormFields().vm.$emit('submit');
+      await nextTick();
+
+      expect(findContinueButton().props('loading')).toBe(true);
+    });
+
+    describe('namespace create errors', () => {
+      describe('when createErrors exist', () => {
+        const serverValidations = { group_name: ['Error msg'] };
+
+        beforeEach(async () => {
+          wrapper = await createComponent({ serverValidations });
+        });
+
+        it('passes namespace create errors to GlFormFields', () => {
+          expect(findFormFields().props('serverValidations')).toEqual(serverValidations);
+        });
       });
 
-      it('passes empty server validations to GlFormFields when valid', async () => {
+      describe('when there are no namespace create errors', () => {
         const serverValidations = {};
-        wrapper = await createComponent({ serverValidations });
 
-        expect(findFormFields().props('serverValidations')).toEqual(serverValidations);
+        beforeEach(async () => {
+          wrapper = await createComponent({ serverValidations });
+        });
+
+        it('passes empty server validations to GlFormFields', () => {
+          expect(findFormFields().props('serverValidations')).toEqual(serverValidations);
+        });
       });
     });
 

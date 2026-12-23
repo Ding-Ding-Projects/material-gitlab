@@ -9,10 +9,6 @@ import ServiceAccountsTokenSelector from './service_accounts_token_selector.vue'
 
 export default {
   name: 'ServiceAccountsItem',
-  i18n: {
-    accountsHeader: s__('ScanResultPolicy|Select service accounts'),
-    serviceAccountDefaultText: s__('ScanResultPolicy|Select service account'),
-  },
   components: {
     GlButton,
     GlCollapsibleListbox,
@@ -63,7 +59,7 @@ export default {
       return this.selectedItem?.tokens?.map(({ id }) => id) || [];
     },
     toggleText() {
-      return this.selectedServiceAccount.name || this.$options.i18n.serviceAccountDefaultText;
+      return this.selectedServiceAccount.name || s__('ScanResultPolicy|Select service account');
     },
     listBoxItems() {
       const alreadySelectedItems = ({ id }) =>
@@ -86,7 +82,7 @@ export default {
   created() {
     this.debouncedSearch = debounce(this.setSearchTerm, DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
   },
-  destroyed() {
+  unmounted() {
     this.debouncedSearch.cancel();
   },
   methods: {
@@ -123,7 +119,7 @@ export default {
         class="gl-w-full gl-flex-1"
         :loading="loading"
         :items="filteredItems"
-        :header-text="$options.i18n.accountsHeader"
+        :header-text="s__('ScanResultPolicy|Select service accounts')"
         :toggle-text="toggleText"
         :selected="selectedId"
         @search="debouncedSearch"

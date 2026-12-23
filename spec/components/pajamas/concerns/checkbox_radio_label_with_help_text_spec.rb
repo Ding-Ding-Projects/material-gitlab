@@ -3,7 +3,7 @@
 require "spec_helper"
 
 RSpec.describe Pajamas::Concerns::CheckboxRadioLabelWithHelpText do
-  let(:form) { instance_double('ActionView::Helpers::FormBuilder') }
+  let(:form) { instance_double(ActionView::Helpers::FormBuilder) }
   let(:component_class) do
     Class.new do
       attr_reader(
@@ -45,7 +45,7 @@ RSpec.describe Pajamas::Concerns::CheckboxRadioLabelWithHelpText do
         @help_text_argument
       end
 
-      def format_options(options:, css_classes: [], additional_options: {})
+      def format_options(**)
         {}
       end
 

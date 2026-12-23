@@ -5,7 +5,7 @@ import DuoGovernanceInfoCard from 'ee/ai/settings/components/duo_governance_info
 describe('DuoGovernanceInfoCard', () => {
   let wrapper;
 
-  const duoGovernancePath = '/groups/test/-/settings/gitlab_duo/governance';
+  const duoGovernancePath = '/groups/test/-/automate/governance';
 
   const createComponent = (injected = {}) => {
     wrapper = shallowMountExtended(DuoGovernanceInfoCard, {

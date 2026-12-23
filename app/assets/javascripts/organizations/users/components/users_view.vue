@@ -1,5 +1,5 @@
 <script>
-import { GlButton, GlLoadingIcon, GlKeysetPagination, GlTooltipDirective } from '@gitlab/ui';
+import { GlButton, GlLoadingIcon, GlKeysetPagination } from '@gitlab/ui';
 import UsersTable from '~/vue_shared/components/users_table/users_table.vue';
 import UserDetailsDrawer from '~/organizations/users/components/user_details_drawer.vue';
 import {
@@ -13,20 +13,10 @@ import {
   ACCESS_LEVEL_OWNER,
   ACCESS_LEVEL_LABEL,
 } from '~/organizations/shared/constants';
-import { __, s__ } from '~/locale';
+import { __ } from '~/locale';
 
 export default {
   name: 'UsersView',
-  i18n: {
-    errorMessage: s__(
-      'Organization|An error occurred updating the organization role. Please try again.',
-    ),
-    successMessage: s__('Organization|Organization role was updated successfully.'),
-    disabledRoleListboxTooltipText: s__('Organization|Organizations must have at least one owner.'),
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
-  },
   components: {
     GlButton,
     GlLoadingIcon,
@@ -85,7 +75,7 @@ export default {
       this.$emit('role-change');
     },
     userAccessLevelLabel(user) {
-      return ACCESS_LEVEL_LABEL[user.accessLevel.stringValue];
+      return ACCESS_LEVEL_LABEL[user.accessLevel?.stringValue];
     },
   },
 };

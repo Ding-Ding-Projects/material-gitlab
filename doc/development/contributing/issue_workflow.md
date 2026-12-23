@@ -7,7 +7,7 @@ title: Issues workflow
 
 ## Creating an issue
 
-**Before you submit an issue, [search the issue tracker](https://gitlab.com/gitlab-org/gitlab/-/issues)**
+Before you submit an issue, [search the issue tracker](https://gitlab.com/gitlab-org/gitlab/-/issues)
 for similar entries. Someone else might have already had the same bug or feature proposal.
 If you find an existing issue, show your support with an emoji reaction and add your notes to the discussion.
 
@@ -19,6 +19,8 @@ To submit a bug:
   The text in the comments (`<!-- ... -->`) should help you with which information to include.
 - To report a suspected security vulnerability, follow the
   [disclosure process on the GitLab.com website](https://about.gitlab.com/security/disclosure/).
+  If you report it in the issue tracker, use the
+  [**Vulnerability Disclosure** issue template](https://gitlab.com/gitlab-org/gitlab/-/work_items/new?description_template=Vulnerability%20Disclosure&issue[confidential]=true) and make sure the issue is confidential when you create it.
 
 > [!warning]
 > Do not create publicly viewable issues for suspected security vulnerabilities.
@@ -26,7 +28,7 @@ To submit a bug:
 ### Feature proposals
 
 To create a feature proposal, open an issue in the issue tracker using the
-[**Feature Proposal - detailed** issue template](https://gitlab.com/gitlab-org/gitlab/-/issues/new?description_template=Feature%20proposal%20-%20detailed).
+[**Feature Proposal - detailed** issue template](https://gitlab.com/gitlab-org/gitlab/-/work_items/new?description_template=Feature%20proposal%20-%20detailed).
 
 In order to help track feature proposals, we use the
 [`~"type::feature"`](https://gitlab.com/gitlab-org/gitlab/-/issues?label_name=type::feature) label.
@@ -63,8 +65,8 @@ Before trying to solve an issue, take the following steps:
 
 ## Working on the issue
 
-Leave a note to indicate you wish to work on the issue and would like to be assigned
-(mention the author and/or `@gitlab-org/coaches`).
+To work on an issue, use the [issue finder](https://contributors.gitlab.com/issues)
+on the [contributor platform](https://contributors.gitlab.com) to assign yourself.
 
 If you are stuck or did not properly understand the issue you can ask the author or
 the community for help.
@@ -97,8 +99,8 @@ below will make it easy to manage this, without unnecessary overhead.
 1. If you don't agree with a set weight, discuss with other developers until
    consensus is reached about the weight
 1. Issue weights are an abstract measurement of complexity of the issue. Do not
-   relate issue weight directly to time. This is called [anchoring](https://en.wikipedia.org/wiki/Anchoring_(cognitive_bias))
-   and something you want to avoid.
+   relate issue weight directly to time. This is called [anchoring](https://en.wikipedia.org/wiki/Anchoring_(cognitive_bias)),
+   and it's something you want to avoid.
 1. Something that has a weight of 1 (or no weight) is really small and simple.
    Something that is 9 is rewriting a large fundamental part of GitLab,
    which might lead to many hard problems to solve. Changing some text in GitLab
@@ -162,5 +164,5 @@ The maintainer must always agree before an outstanding discussion is resolved in
 this manner, and will be the one to create the issue. The title and description
 should be of the same quality as those created
 [in the usual manner](../labels/_index.md#technical-debt-and-deferred-ux) - in particular, the issue title
-**must not** begin with `Follow-up`! The creating maintainer should also expect
+must not begin with `Follow-up`! The creating maintainer should also expect
 to be involved in some capacity when work begins on the follow-up issue.

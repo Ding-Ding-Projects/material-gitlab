@@ -53,7 +53,7 @@ module StatusPage
     end
 
     def can_publish?
-      user&.can?(:publish_status_page, project)
+      Ability.allowed?(user, :publish_status_page, project)
     end
 
     def status_page_enabled?

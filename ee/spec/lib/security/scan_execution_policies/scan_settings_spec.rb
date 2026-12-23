@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe Security::ScanExecutionPolicies::ScanSettings, feature_category: :security_policy_management do
   describe '#ignore_default_before_after_script' do

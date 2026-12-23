@@ -11,7 +11,7 @@ module Tooling
 
       def initialize(changed_files, view_base_folder: 'app/views')
         @changed_files = changed_files
-        @view_base_folders = folders_for_available_editions(view_base_folder)
+        @view_base_folders = with_domain_folders(folders_for_available_editions(view_base_folder))
       end
 
       def execute

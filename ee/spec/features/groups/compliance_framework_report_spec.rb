@@ -58,7 +58,7 @@ RSpec.describe 'Groups > Compliance framework', :js, feature_category: :complian
         expect(framework_element.find(:xpath, "../../../../..")
                                 .find(associated_project_selector).text).to eq(project_3.name)
 
-        expect(page).not_to have_content(project_2.name)
+        expect(page).to have_no_content(project_2.name)
       end
 
       context 'with new projects', :sidekiq_inline do
@@ -91,13 +91,13 @@ RSpec.describe 'Groups > Compliance framework', :js, feature_category: :complian
 
         it 'removes compliance framework from associated project', :aggregate_failures do
           delete_compliance_framework(compliance_framework_to_delete.name, group)
-          expect(page).not_to have_content(compliance_framework_to_delete.name)
+          expect(page).to have_no_content(compliance_framework_to_delete.name)
           visit group_security_compliance_dashboard_path(group, vueroute: :projects)
           wait_for_requests
-          expect(page).not_to have_content(compliance_framework_to_delete.name)
+          expect(page).to have_no_content(compliance_framework_to_delete.name)
           visit(project_path(project_1))
           wait_for_requests
-          expect(page).not_to have_content(compliance_framework_to_delete.name)
+          expect(page).to have_no_content(compliance_framework_to_delete.name)
         end
       end
 
@@ -110,7 +110,7 @@ RSpec.describe 'Groups > Compliance framework', :js, feature_category: :complian
         it 'can bulk apply compliance frameworks to projects', :aggregate_failures do
           visit group_security_compliance_dashboard_path(group, vueroute: :projects)
           wait_for_requests
-          find_by_testid('select-all-projects-checkbox').click
+          find('[data-testid="select-all-projects-checkbox"]:not([disabled])').click
           find_by_testid('choose-bulk-action').click
           find_by_testid('listbox-item-apply').click
           find_by_testid('choose-framework').click
@@ -137,18 +137,18 @@ RSpec.describe 'Groups > Compliance framework', :js, feature_category: :complian
           it 'can remove compliance framework from both projects' do
             visit group_security_compliance_dashboard_path(group, vueroute: :projects)
             wait_for_requests
-            find_by_testid('select-all-projects-checkbox').click
+            find('[data-testid="select-all-projects-checkbox"]:not([disabled])').click
             find_by_testid('choose-bulk-action').click
             find_by_testid('listbox-item-remove').click
             find_by_testid('choose-framework').click
             find_by_testid("listbox-item-#{global_id_of(compliance_framework_for_bulk_action1)}").click
-            click_button('Remove')
+            find_by_testid('apply-bulk-operation-button').click
             wait_for_requests
-            expect(page).not_to have_content(compliance_framework_for_bulk_action1.name)
+            expect(page).to have_no_content(compliance_framework_for_bulk_action1.name)
 
             visit(project_path(project_2))
             wait_for_requests
-            expect(page).not_to have_content(compliance_framework_for_bulk_action1.name)
+            expect(page).to have_no_content(compliance_framework_for_bulk_action1.name)
           end
         end
 
@@ -210,7 +210,7 @@ RSpec.describe 'Groups > Compliance framework', :js, feature_category: :complian
 
   def associated_compliance_framework_labels(project_name)
     labels = []
-    within(find('tr', text: project_name)) do
+    within('tr', text: project_name) do
       all('[data-testid="compliance-framework-label"]').each do |elem|
         labels << elem.text
       end

@@ -134,8 +134,7 @@ RSpec.describe PostReceiveService, :geo, feature_category: :source_code_manageme
             stub_ee_application_setting(repository_size_limit: 10.gigabytes)
 
             allow_next_instance_of(Namespaces::Storage::RepositoryLimit::Enforcement) do |root_storage_size|
-              allow(root_storage_size).to receive(:current_size).and_return(55)
-              allow(root_storage_size).to receive(:limit).and_return(10)
+              allow(root_storage_size).to receive_messages(current_size: 55, limit: 10)
             end
           end
 
@@ -196,8 +195,7 @@ RSpec.describe PostReceiveService, :geo, feature_category: :source_code_manageme
 
         before do
           allow_next_instance_of(Namespaces::Storage::RootSize) do |root_storage_size|
-            allow(root_storage_size).to receive(:current_size).and_return(11.5)
-            allow(root_storage_size).to receive(:limit).and_return(12)
+            allow(root_storage_size).to receive_messages(current_size: 11.5, limit: 12)
           end
         end
 
@@ -210,11 +208,11 @@ RSpec.describe PostReceiveService, :geo, feature_category: :source_code_manageme
 
           it 'returns warning message' do
             expect(subject).to match_array([{ "message" => "##### WARNING ##### You have used 96% of the storage quota for #{project.namespace.name} " \
-                                                           "(11 B of 12 B). If #{project.namespace.name} exceeds the storage quota, " \
-                                                           "all projects in the namespace will be locked and actions will be restricted. " \
-                                                           "To manage storage, or purchase additional storage, " \
-                                                           "see http://localhost/help/user/storage_usage_quotas.md#manage-storage-usage. " \
-                                                           "To learn more about restricted actions, see http://localhost/help/user/read_only_namespaces.md#restricted-actions", "type" => "alert" }])
+                                                "(11 B of 12 B). If #{project.namespace.name} exceeds the storage quota, " \
+                                                "all projects in the namespace will be locked and actions will be restricted. " \
+                                                "To manage storage, or purchase additional storage, " \
+                                                "see http://localhost/help/user/storage_usage_quotas.md#manage-storage-usage. " \
+                                                "To learn more about restricted actions, see http://localhost/help/user/read_only_namespaces.md#restricted-actions", "type" => "alert" }])
           end
         end
 
@@ -228,11 +226,11 @@ RSpec.describe PostReceiveService, :geo, feature_category: :source_code_manageme
 
           it 'returns warning message' do
             expect(subject).to match_array([{ "message" => "##### WARNING ##### You have used 96% of the storage quota for #{group.name} " \
-                                                           "(11 B of 12 B). If #{group.name} exceeds the storage quota, " \
-                                                           "all projects in the namespace will be locked and actions will be restricted. " \
-                                                           "To manage storage, or purchase additional storage, " \
-                                                           "see http://localhost/help/user/storage_usage_quotas.md#manage-storage-usage. " \
-                                                           "To learn more about restricted actions, see http://localhost/help/user/read_only_namespaces.md#restricted-actions", "type" => "alert" }])
+                                                "(11 B of 12 B). If #{group.name} exceeds the storage quota, " \
+                                                "all projects in the namespace will be locked and actions will be restricted. " \
+                                                "To manage storage, or purchase additional storage, " \
+                                                "see http://localhost/help/user/storage_usage_quotas.md#manage-storage-usage. " \
+                                                "To learn more about restricted actions, see http://localhost/help/user/read_only_namespaces.md#restricted-actions", "type" => "alert" }])
           end
         end
       end

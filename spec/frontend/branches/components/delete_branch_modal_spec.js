@@ -1,5 +1,5 @@
-import { GlButton, GlModal, GlFormInput, GlSprintf } from '@gitlab/ui';
-import { shallowMount } from '@vue/test-utils';
+import { GlModal, GlFormGroup, GlFormInput } from '@gitlab/ui';
+import { mount } from '@vue/test-utils';
 import { stubComponent } from 'helpers/stub_component';
 import { extendedWrapper } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
@@ -21,7 +21,7 @@ const createComponent = () => {
   hideMock = jest.fn();
 
   wrapper = extendedWrapper(
-    shallowMount(DeleteBranchModal, {
+    mount(DeleteBranchModal, {
       stubs: {
         GlModal: stubComponent(GlModal, {
           template:
@@ -31,9 +31,6 @@ const createComponent = () => {
             hide: hideMock,
           },
         }),
-        GlButton,
-        GlFormInput,
-        GlSprintf,
       },
     }),
   );
@@ -43,6 +40,7 @@ const findModal = () => wrapper.findComponent(GlModal);
 const findModalMessage = () => wrapper.findByTestId('modal-message');
 const findDeleteButton = () => wrapper.findComponentByTestId('delete-branch-confirmation-button');
 const findCancelButton = () => wrapper.findComponentByTestId('delete-branch-cancel-button');
+const findFormGroup = () => wrapper.findComponent(GlFormGroup);
 const findFormInput = () => wrapper.findComponent(GlFormInput);
 const findForm = () => wrapper.find('form');
 const createSubmitFormSpy = () => jest.spyOn(findForm().element, 'submit');
@@ -74,19 +72,24 @@ describe('Delete branch modal', () => {
   });
 
   describe('Deleting a regular branch', () => {
-    const expectedTitle = 'Delete branch. Are you ABSOLUTELY SURE?';
-    const expectedWarning = "You're about to permanently delete the branch test_modal.";
+    const expectedTitle = 'Delete branch?';
+    const expectedWarning =
+      "You're about to permanently delete the branch test_modal. This cannot be undone.";
     const expectedMessage = `${expectedWarning} ${expectedUnmergedWarning}`;
 
     it('renders the modal correctly', () => {
       expect(findModal().props('title')).toBe(expectedTitle);
       expect(findModalMessage().text()).toMatchInterpolatedText(expectedMessage);
-      expect(findCancelButton().text()).toBe('Cancel, keep branch');
-      expect(findDeleteButton().text()).toBe('Yes, delete branch');
+      expect(findCancelButton().text()).toBe('Cancel');
+      expect(findDeleteButton().text()).toBe('Delete branch');
       expect(findForm().attributes('action')).toBe(deletePath);
     });
 
-    it('submits the form when the delete button is clicked', () => {
+    it('does not render the branch name confirmation input', () => {
+      expect(findFormGroup().exists()).toBe(false);
+    });
+
+    it('submits the form on delete button click', () => {
       const submitSpy = createSubmitFormSpy();
 
       expect(submitSpy).not.toHaveBeenCalled();
@@ -97,7 +100,7 @@ describe('Delete branch modal', () => {
       expect(submitSpy).toHaveBeenCalled();
     });
 
-    it('calls show on the modal when a `open-modal` event is received through the event hub', () => {
+    it('calls show on the modal after an `open-modal` event through the event hub', () => {
       expect(showMock).not.toHaveBeenCalled();
 
       emitOpenModal();
@@ -105,7 +108,7 @@ describe('Delete branch modal', () => {
       expect(showMock).toHaveBeenCalled();
     });
 
-    it('calls hide on the modal when cancel button is clicked', () => {
+    it('calls hide on the modal on cancel button click', () => {
       expect(hideMock).not.toHaveBeenCalled();
 
       findCancelButton().vm.$emit('click');
@@ -115,12 +118,11 @@ describe('Delete branch modal', () => {
   });
 
   describe('Deleting a protected branch (for owner or maintainer)', () => {
-    const expectedTitleProtected = 'Delete protected branch. Are you ABSOLUTELY SURE?';
+    const expectedTitleProtected = 'Delete protected branch?';
     const expectedWarningProtected =
-      "You're about to permanently delete the protected branch test_modal.";
+      "You're about to permanently delete the protected branch test_modal. This cannot be undone.";
     const expectedMessageProtected = `${expectedWarningProtected} ${expectedUnmergedWarning}`;
-    const expectedConfirmationText =
-      'After you confirm and select Yes, delete protected branch, you cannot recover this branch. Please type the following to confirm: test_modal';
+    const expectedConfirmationText = 'Enter the following to confirm: test_modal';
 
     beforeEach(() => {
       emitOpenModal({
@@ -139,12 +141,14 @@ describe('Delete branch modal', () => {
 
       it('renders the protected branch name confirmation form with expected text and action', () => {
         expect(findForm().text()).toMatchInterpolatedText(expectedConfirmationText);
+        expect(findFormInput().attributes('id')).toBe('delete-branch-input');
+        expect(findForm().find('label').attributes('for')).toBe('delete-branch-input');
         expect(findForm().attributes('action')).toBe(deletePath);
       });
 
       it('renders the buttons with the correct button text', () => {
-        expect(findCancelButton().text()).toBe('Cancel, keep branch');
-        expect(findDeleteButton().text()).toBe('Yes, delete protected branch');
+        expect(findCancelButton().text()).toBe('Cancel');
+        expect(findDeleteButton().text()).toBe('Delete protected branch');
       });
     });
 
@@ -152,48 +156,64 @@ describe('Delete branch modal', () => {
       expect(findDeleteButton().props('disabled')).toBe(true);
     });
 
-    it('enables the delete button when branch name is confirmed and fires submit', async () => {
-      triggerFormInput(branchName);
+    describe('when the branch name is confirmed', () => {
+      beforeEach(async () => {
+        triggerFormInput(branchName);
+        await waitForPromises();
+      });
 
-      await waitForPromises();
+      it('submits the form on delete click', () => {
+        expect(findDeleteButton().props('disabled')).not.toBe(true);
 
-      expect(findDeleteButton().props('disabled')).not.toBe(true);
+        const submitSpy = createSubmitFormSpy();
 
-      const submitSpy = createSubmitFormSpy();
+        expect(submitSpy).not.toHaveBeenCalled();
 
-      expect(submitSpy).not.toHaveBeenCalled();
+        findDeleteButton().vm.$emit('click');
 
-      findDeleteButton().vm.$emit('click');
+        expect(submitSpy).toHaveBeenCalled();
+      });
 
-      expect(submitSpy).toHaveBeenCalled();
+      it('submits the form on form submit', () => {
+        expect(findDeleteButton().props('disabled')).not.toBe(true);
+
+        const submitSpy = createSubmitFormSpy();
+
+        expect(submitSpy).not.toHaveBeenCalled();
+
+        findForm().trigger('submit');
+
+        expect(submitSpy).toHaveBeenCalled();
+      });
     });
 
-    it('enables the delete button when branch name is confirmed and form submits', async () => {
-      triggerFormInput(branchName);
+    describe('when the modal is opened again', () => {
+      beforeEach(async () => {
+        triggerFormInput(branchName);
+        await waitForPromises();
+        emitOpenModal({ isProtectedBranch: true });
+        await waitForPromises();
+      });
 
-      await waitForPromises();
-
-      expect(findDeleteButton().props('disabled')).not.toBe(true);
-
-      const submitSpy = createSubmitFormSpy();
-
-      expect(submitSpy).not.toHaveBeenCalled();
-
-      findForm().trigger('submit');
-
-      expect(submitSpy).toHaveBeenCalled();
+      it('clears the entered branch name', () => {
+        expect(findDeleteButton().props('disabled')).toBe(true);
+      });
     });
 
-    it('doesn`t fire when form submits', async () => {
-      triggerFormInput();
+    describe('when a wrong branch name is entered', () => {
+      beforeEach(async () => {
+        triggerFormInput();
 
-      await waitForPromises();
+        await waitForPromises();
+      });
 
-      const submitSpy = createSubmitFormSpy();
+      it('does not submit the form on form submit', () => {
+        const submitSpy = createSubmitFormSpy();
 
-      findForm().trigger('submit');
+        findForm().trigger('submit');
 
-      expect(submitSpy).not.toHaveBeenCalled();
+        expect(submitSpy).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -202,7 +222,7 @@ describe('Delete branch modal', () => {
       emitOpenModal({ merged: true });
     });
 
-    it('does not include the unmerged branch warning when merged is true', () => {
+    it('does not include the unmerged branch warning', () => {
       expect(findModalMessage().text()).not.toContain(expectedUnmergedWarning);
     });
   });

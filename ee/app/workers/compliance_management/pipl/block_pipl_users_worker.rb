@@ -4,7 +4,6 @@ module ComplianceManagement
   module Pipl
     class BlockPiplUsersWorker
       include ApplicationWorker
-      include ::Gitlab::Utils::StrongMemoize
 
       urgency :low
       idempotent!

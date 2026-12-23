@@ -170,7 +170,7 @@ RSpec.describe 'getting epics information', feature_category: :portfolio_managem
     let_it_be(:epic) { create(:epic, group: group) }
 
     it 'can lookahead to prevent N+1 queries' do
-      create_list(:event, 3, :created, target: epic, group: group)
+      create_list(:event, 3, :created, target: epic, group: group, project: nil)
 
       control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
         query_epics_with_events(1)
@@ -186,6 +186,43 @@ RSpec.describe 'getting epics information', feature_category: :portfolio_managem
       data = graphql_data(fresh_response_data)
       events = graphql_dig_at(data, :group, :epics, :nodes, :events, :nodes)
       expect(events.count).to eq(3)
+    end
+
+    context 'with a granular personal access token' do
+      let_it_be(:private_group) { create(:group, :private, maintainers: user) }
+      let_it_be(:private_epic) { create(:epic, group: private_group) }
+      let_it_be(:epic_event) { create(:event, :created, target: private_epic, group: private_group, project: nil) }
+
+      let(:boundary_object) { private_group }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+      let(:query) do
+        epic_fields = query_graphql_field('epic', { 'iid' => private_epic.iid.to_s }, 'id events { nodes { id } }')
+
+        graphql_query_for('group', { 'fullPath' => private_group.full_path }, epic_fields)
+      end
+
+      it_behaves_like 'denying a granular token that only authorizes the parent of a field', %i[read_group read_epic] do
+        let(:parent_data_path) { %i[group epic] }
+        let(:field_data_path) { %i[group epic events] }
+      end
+
+      context 'when the token can also read the events of the group' do
+        let(:pat) do
+          create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(private_group),
+            permissions: %i[read_group read_epic read_event].map do |permission|
+              ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+            end)
+        end
+
+        it 'returns the events of the epic', :aggregate_failures do
+          request
+
+          expect_graphql_errors_to_be_empty
+          expect(graphql_data_at(:group, :epic, :events, :nodes).pluck('id'))
+            .to contain_exactly(epic_event.to_global_id.to_s)
+        end
+      end
     end
   end
 
@@ -498,6 +535,37 @@ RSpec.describe 'getting epics information', feature_category: :portfolio_managem
       let(:expected_link_type) { 'is_blocked_by' }
       let(:expected_work_item) { blocking_work_item }
     end
+
+    # A private group, so that a token without permissions cannot read the epic as a public one.
+    context 'when the epic is in a private group' do
+      let_it_be(:private_group) { create(:group, :private, maintainers: user) }
+      let_it_be(:private_project) { create(:project, group: private_group) }
+      let_it_be(:private_epic) { create(:epic, :with_synced_work_item, group: private_group) }
+      let_it_be(:private_work_item) { create(:work_item, :issue, project: private_project) }
+      let_it_be(:private_link) { create(:work_item_link, source: private_work_item, target: private_epic.work_item) }
+
+      let(:private_query) do
+        epic_fields = query_graphql_field('epic', { 'iid' => private_epic.iid.to_s },
+          'linkedWorkItems { nodes { linkId linkType workItem { id } } }')
+
+        graphql_query_for('group', { 'fullPath' => private_group.full_path }, epic_fields)
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_group, :read_work_item] do
+        let(:boundary_object) { private_group }
+        let(:request) { post_graphql(private_query, token: { personal_access_token: pat }) }
+      end
+
+      it 'returns the linked work item in a project of the group to a granular token on the group' do
+        pat = create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(private_group),
+          permissions: [:read_group, :read_work_item])
+
+        post_graphql(private_query, token: { personal_access_token: pat })
+
+        expect(graphql_dig_at(graphql_data, :group, :epic, :linked_work_items, :nodes, :work_item, :id))
+          .to contain_exactly(private_work_item.to_global_id.to_s)
+      end
+    end
   end
 
   def query_epics_with_events(number)
@@ -558,7 +626,7 @@ RSpec.describe 'getting epics information', feature_category: :portfolio_managem
     actual_epics = nodes.pluck('id')
     expected_epics = epics.map { |epic| epic.to_global_id.to_s }
 
-    expect(actual_epics).to contain_exactly(*expected_epics)
+    expect(actual_epics).to match_array(expected_epics)
     expect(graphql_errors).to be_nil
   end
 end

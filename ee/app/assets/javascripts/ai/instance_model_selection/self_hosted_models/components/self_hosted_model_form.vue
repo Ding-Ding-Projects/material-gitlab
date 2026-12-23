@@ -1,11 +1,13 @@
 <script>
-import { GlButton, GlForm, GlFormFields, GlLink, GlSprintf } from '@gitlab/ui';
+import { GlButton, GlCard, GlForm, GlFormFields, GlLink, GlSprintf } from '@gitlab/ui';
 import { formValidators } from '@gitlab/ui/src/utils';
+import { omit } from 'lodash-es';
+import { visitUrlWithAlerts } from '@gitlab/frontend-utils';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
-import { visitUrlWithAlerts } from '~/lib/utils/url_utility';
 import { s__, sprintf } from '~/locale';
 import { createAlert } from '~/alert';
+import { INSTANCE_MODEL_SELECTION_ROUTE_NAMES } from 'ee/ai/instance_model_selection/constants';
 
 import InputCopyToggleVisibility from '~/vue_shared/components/input_copy_toggle_visibility/input_copy_toggle_visibility.vue';
 import {
@@ -25,17 +27,16 @@ const identifierPrefixByPlatform = {
 };
 
 const identifierPrefixForPlatform = (platform) => identifierPrefixByPlatform[platform] || '';
-const baseFormFieldClasses = ['gl-bg-subtle', 'gl-w-full', 'gl-p-6', 'gl-pb-2', 'gl-m-0'];
-const baseFormFields = {
+const baseFormFieldClasses = ['gl-w-full', 'gl-mb-5'];
+const nameFormField = {
   name: {
     label: s__('AdminSelfHostedModels|Deployment name'),
     validators: [
       formValidators.required(s__('AdminSelfHostedModels|Please enter a deployment name.')),
     ],
   },
-  platform: {
-    label: s__('AdminSelfHostedModels|Platform'),
-  },
+};
+const modelFormField = {
   model: {
     label: s__('AdminSelfHostedModels|Model family'),
     validators: [formValidators.required(s__('AdminSelfHostedModels|Please select a model.'))],
@@ -66,6 +67,33 @@ const apiFormFields = {
     },
   },
 };
+// Role names cannot contain a slash and are at most 64 characters. Keep this in sync with
+// Ai::SelfHostedModel::IAM_ROLE_ARN_REGEX.
+const IAM_ROLE_ARN_REGEX =
+  /^arn:aws(-cn|-us-gov)?:iam::\d{12}:role\/(?:[\w+=,.@-]+\/)*[\w+=,.@-]{1,64}$/;
+// The maximum length AWS documents for an IAM role ARN.
+const IAM_ROLE_MAX_LENGTH = 2048;
+const IAM_ROLE_PLACEHOLDER = 'arn:aws:iam::123456789012:role/role-name';
+const isValidIamRole = (val) => val.length <= IAM_ROLE_MAX_LENGTH && IAM_ROLE_ARN_REGEX.test(val);
+const bedrockFormFields = {
+  iamRole: {
+    label: s__('AdminSelfHostedModels|IAM role to assume'),
+    validators: [
+      formValidators.factory(
+        s__(
+          'AdminSelfHostedModels|Enter a valid role ARN (for example, arn:aws:iam::123456789012:role/role-name).',
+        ),
+        (val) => val === '' || isValidIamRole(val),
+      ),
+    ],
+    groupAttrs: {
+      class: baseFormFieldClasses,
+    },
+    inputAttrs: {
+      placeholder: IAM_ROLE_PLACEHOLDER,
+    },
+  },
+};
 const cloudPlatformFormFields = (identifierPrefix) => ({
   identifier: {
     label: s__('AdminSelfHostedModels|Model identifier'),
@@ -93,6 +121,7 @@ export default {
   name: 'SelfHostedModelForm',
   components: {
     GlButton,
+    GlCard,
     GlForm,
     GlFormFields,
     GlLink,
@@ -103,7 +132,7 @@ export default {
     PlatformSelector,
     TestConnectionButton,
   },
-  inject: ['basePath', 'betaModelsEnabled'],
+  inject: ['basePath', 'betaModelsEnabled', 'instanceId'],
   props: {
     submitButtonText: {
       type: String,
@@ -119,37 +148,33 @@ export default {
       required: false,
       default: () => ({}),
     },
-  },
-  emits: ['submit'],
-  i18n: {
-    defaultError: s__(
-      'AdminSelfHostedModels|There was an error saving the self-hosted model. Please try again.',
-    ),
-    nonUniqueDeploymentNameError: s__(
-      'AdminSelfHostedModels|Please enter a unique deployment name.',
-    ),
-    invalidEndpointError: s__('AdminSelfHostedModels|Please add a valid endpoint.'),
-    awsSetupMessage: s__(
-      'AdminSelfHostedModels|To fully set up AWS credentials for this model please refer to the %{linkStart}AWS Bedrock Configuration Guide%{linkEnd}',
-    ),
-    vertexAiSetupMessage: s__(
-      'AdminSelfHostedModels|To fully set up Google Cloud credentials for this model please refer to the %{linkStart}Google Vertex AI Configuration Guide%{linkEnd}',
-    ),
+    cancelRouteName: {
+      type: String,
+      required: false,
+      default: null,
+    },
   },
   formId: 'self-hosted-model-form',
+  iamRoleHelpUrl: helpPagePath(
+    'administration/gitlab_duo_self_hosted/supported_llm_serving_platforms',
+    {
+      anchor: 'assume-an-iam-role-with-aws-bedrock',
+    },
+  ),
   cloudPlatformSetupUrl: helpPagePath(
     'administration/gitlab_duo_self_hosted/supported_llm_serving_platforms',
     {
       anchor: 'cloud-hosted-model-deployments',
     },
   ),
-  baseFormFieldClasses,
+  nameFormField,
   data() {
     const {
       name = '',
       model = '',
       endpoint = '',
       identifier = '',
+      iamRole = '',
       apiToken = '',
       provider = SELF_HOSTED_MODEL_PLATFORMS.API,
     } = this.initialFormValues;
@@ -159,6 +184,7 @@ export default {
         name,
         endpoint,
         identifier,
+        iamRole: iamRole || '',
         model: model.toUpperCase(),
       },
       platform: provider,
@@ -174,11 +200,12 @@ export default {
     cloudPlatformFields() {
       return cloudPlatformFormFields(this.cloudPlatformIdentifierPrefix);
     },
-    formFields() {
+    platformFormFields() {
       const platformFields = this.isApiPlatform ? apiFormFields : this.cloudPlatformFields;
       const fields = {
-        ...baseFormFields,
+        ...modelFormField,
         ...platformFields,
+        ...(this.isBedrockPlatform ? bedrockFormFields : {}),
       };
 
       fields.identifier.inputAttrs = {
@@ -188,7 +215,7 @@ export default {
       return fields;
     },
     hasValidInput() {
-      const { name, model, endpoint, identifier } = this.baseFormValues;
+      const { name, model, endpoint, identifier, iamRole } = this.baseFormValues;
 
       if (name === '' || model === '' || identifier === '') {
         return false;
@@ -198,13 +225,33 @@ export default {
         return endpoint !== '' && identifier.length <= 255;
       }
 
+      if (this.isBedrockPlatform && iamRole && !isValidIamRole(iamRole)) {
+        return false;
+      }
+
       return identifier.startsWith(this.cloudPlatformIdentifierPrefix) && identifier.length <= 255;
     },
     isEditing() {
       return Boolean(this.initialFormValues.id);
     },
+    modelsTabPath() {
+      return this.$router.resolve({ name: INSTANCE_MODEL_SELECTION_ROUTE_NAMES.MODELS }).href;
+    },
+    savedPath() {
+      return this.isEditing ? this.modelsTabPath : this.basePath;
+    },
+    cancelPath() {
+      if (this.isEditing) return this.modelsTabPath;
+
+      return this.cancelRouteName
+        ? this.$router.resolve({ name: this.cancelRouteName }).href
+        : this.basePath;
+    },
     isApiPlatform() {
       return this.platform === SELF_HOSTED_MODEL_PLATFORMS.API;
+    },
+    isBedrockPlatform() {
+      return this.platform === SELF_HOSTED_MODEL_PLATFORMS.BEDROCK;
     },
     successMessage() {
       if (this.isEditing) {
@@ -215,8 +262,12 @@ export default {
     },
     platformSetupMessage() {
       return this.platform === SELF_HOSTED_MODEL_PLATFORMS.BEDROCK
-        ? this.$options.i18n.awsSetupMessage
-        : this.$options.i18n.vertexAiSetupMessage;
+        ? s__(
+            'AdminSelfHostedModels|To fully set up AWS credentials for this model please refer to the %{linkStart}AWS Bedrock Configuration Guide%{linkEnd}',
+          )
+        : s__(
+            'AdminSelfHostedModels|To fully set up Google Cloud credentials for this model please refer to the %{linkStart}Google Vertex AI Configuration Guide%{linkEnd}',
+          );
     },
     formValues() {
       /*
@@ -225,6 +276,8 @@ export default {
         going GA in 17.9 - the columns should be made nullable as a more permanent solution.
         https://gitlab.com/gitlab-org/gitlab/-/issues/507966
       */
+      const valuesWithoutIamRole = omit(this.baseFormValues, 'iamRole');
+
       if (!this.isApiPlatform) {
         const endpoint =
           this.platform === SELF_HOSTED_MODEL_PLATFORMS.VERTEX_AI
@@ -232,7 +285,8 @@ export default {
             : BEDROCK_DUMMY_ENDPOINT;
 
         return {
-          ...this.baseFormValues,
+          ...valuesWithoutIamRole,
+          ...this.iamRoleValues,
           endpoint,
           apiToken: '',
           provider: this.platform,
@@ -242,8 +296,17 @@ export default {
       return {
         apiToken: this.apiToken,
         provider: this.platform,
-        ...this.baseFormValues,
+        ...valuesWithoutIamRole,
+        ...this.iamRoleValues,
       };
+    },
+    // Only Bedrock models use an IAM role. When the platform changes away from Bedrock on a
+    // model that has a stored role, send an empty value so the role is cleared.
+    iamRoleValues() {
+      if (this.isBedrockPlatform) return { iamRole: this.baseFormValues.iamRole };
+      if (this.initialFormValues.iamRole) return { iamRole: '' };
+
+      return {};
     },
     identifierPlaceholder() {
       if (!this.isApiPlatform) {
@@ -303,7 +366,7 @@ export default {
           }
 
           this.isSaving = false;
-          visitUrlWithAlerts(this.basePath, [
+          visitUrlWithAlerts(this.savedPath, [
             {
               message: this.successMessage,
               variant: 'success',
@@ -312,7 +375,9 @@ export default {
         }
       } catch (error) {
         createAlert({
-          message: this.$options.i18n.defaultError,
+          message: s__(
+            'AdminSelfHostedModels|There was an error saving the self-hosted model. Please try again.',
+          ),
           error,
           captureError: true,
         });
@@ -322,6 +387,13 @@ export default {
     onModelUpdate(selectedModel) {
       this.onInputField({ name: 'model' });
       this.baseFormValues.model = selectedModel;
+    },
+    // The name field and the platform-dependent fields render in separate
+    // GlFormFields instances that share baseFormValues, so merge each instance's
+    // emitted values instead of replacing the object (which would drop the
+    // other instance's fields).
+    onFormValuesInput(values) {
+      this.baseFormValues = { ...this.baseFormValues, ...values };
     },
     // clears the validation error
     onInputField({ name }) {
@@ -346,13 +418,13 @@ export default {
       if (error.includes(SERVER_VALIDATION_ERRORS.endpoint)) {
         this.serverValidations = {
           ...this.serverValidations,
-          endpoint: this.$options.i18n.invalidEndpointError,
+          endpoint: s__('AdminSelfHostedModels|Please add a valid endpoint.'),
         };
       }
       if (error.includes(SERVER_VALIDATION_ERRORS.name)) {
         this.serverValidations = {
           ...this.serverValidations,
-          name: this.$options.i18n.nonUniqueDeploymentNameError,
+          name: s__('AdminSelfHostedModels|Please enter a unique deployment name.'),
         };
       }
 
@@ -368,64 +440,99 @@ export default {
 };
 </script>
 <template>
-  <gl-form :id="$options.formId" class="gl-max-w-62" @submit.prevent="onSubmit">
+  <gl-form :id="$options.formId" @submit.prevent="onSubmit">
     <gl-form-fields
-      :key="`${platform}-form-fields`"
-      v-model="baseFormValues"
-      :fields="formFields"
+      :values="baseFormValues"
+      :fields="$options.nameFormField"
       :form-id="$options.formId"
       :server-validations="serverValidations"
+      @input="onFormValuesInput"
       @input-field="onInputField"
-      @submit="$emit('submit', baseFormValues)"
     >
       <template #group(name)-label-description>
         {{ s__('AdminSelfHostedModels|A unique and descriptive name for your deployment.') }}
       </template>
-
-      <template #input(platform)>
-        <platform-selector :platform="platform" @update:platform="onPlatformUpdate" />
-      </template>
-
-      <template #after(platform)>
-        <beta-features-alert
-          v-if="!betaModelsEnabled"
-          :message="
-            s__(
-              'AdminSelfHostedModels|More models are available in beta. You can %{linkStart}turn on self-hosted model beta features%{linkEnd}.',
-            )
-          "
-        />
-      </template>
-
-      <template #group(model)-label-description>
-        {{
-          s__(
-            'AdminSelfHostedModels|Select an appropriate model family from the list of approved GitLab models.',
-          )
-        }}
-      </template>
-
-      <template #input(model)>
-        <model-selector
-          :selected-model="baseFormValues.model"
-          :is-loading="isSaving"
-          @update:model="onModelUpdate"
-        />
-      </template>
-
-      <template #group(endpoint)-label-description>
-        {{
-          s__(
-            'AdminSelfHostedModels|Specify the URL endpoint where your self-hosted model is accessible',
-          )
-        }}
-      </template>
-
-      <template #group(identifier)-label-description>
-        {{ identifierLabelDescription }}
-      </template>
     </gl-form-fields>
-    <div :class="[...$options.baseFormFieldClasses, 'gl-pb-6']">
+
+    <gl-card class="gl-mb-5" header-class="gl-flex gl-items-center gl-justify-between">
+      <template #header>
+        <span id="platform-selector-label" class="gl-font-bold">{{
+          s__('AdminSelfHostedModels|Platform')
+        }}</span>
+        <platform-selector
+          :platform="platform"
+          label-id="platform-selector-label"
+          @update:platform="onPlatformUpdate"
+        />
+      </template>
+
+      <beta-features-alert
+        v-if="!betaModelsEnabled"
+        class="gl-mb-5"
+        :message="
+          s__(
+            'AdminSelfHostedModels|More models are available in beta. You can %{linkStart}turn on self-hosted model beta features%{linkEnd}.',
+          )
+        "
+      />
+
+      <gl-form-fields
+        :key="`${platform}-form-fields`"
+        :values="baseFormValues"
+        :fields="platformFormFields"
+        :form-id="$options.formId"
+        :server-validations="serverValidations"
+        @input="onFormValuesInput"
+        @input-field="onInputField"
+      >
+        <template #group(model)-label-description>
+          {{
+            s__(
+              'AdminSelfHostedModels|Select an appropriate model family from the list of approved GitLab models.',
+            )
+          }}
+        </template>
+
+        <template #input(model)>
+          <model-selector
+            :selected-model="baseFormValues.model"
+            :is-loading="isSaving"
+            @update:model="onModelUpdate"
+          />
+        </template>
+
+        <template #group(endpoint)-label-description>
+          {{
+            s__(
+              'AdminSelfHostedModels|Specify the URL endpoint where your self-hosted model is accessible',
+            )
+          }}
+        </template>
+
+        <template #group(identifier)-label-description>
+          {{ identifierLabelDescription }}
+        </template>
+
+        <template #group(iamRole)-label-description>
+          <gl-sprintf
+            :message="
+              s__(
+                'AdminSelfHostedModels|Optional. Enter the ARN of an IAM role the AI Gateway assumes through AWS Security Token Service (STS) %{codeStart}AssumeRole%{codeEnd} to call Amazon Bedrock. The role\'s trust policy must require your GitLab instance ID, %{instanceId}, as %{codeStart}sts:ExternalId%{codeEnd}. %{linkStart}How do I configure LLM platforms%{linkEnd}?',
+              )
+            "
+          >
+            <template #instanceId>
+              <code>{{ instanceId }}</code>
+            </template>
+            <template #code="{ content }">
+              <code>{{ content }}</code>
+            </template>
+            <template #link="{ content }">
+              <gl-link :href="$options.iamRoleHelpUrl" target="_blank">{{ content }}</gl-link>
+            </template>
+          </gl-sprintf>
+        </template>
+      </gl-form-fields>
       <input-copy-toggle-visibility
         v-if="isApiPlatform"
         v-model="apiToken"
@@ -445,8 +552,9 @@ export default {
           <gl-link :href="$options.cloudPlatformSetupUrl" target="_blank">{{ content }} </gl-link>
         </template>
       </gl-sprintf>
-    </div>
-    <div class="gl-pt-6">
+    </gl-card>
+
+    <div class="gl-pt-3">
       <gl-button
         type="submit"
         variant="confirm"
@@ -461,7 +569,7 @@ export default {
         :disabled="!hasValidInput"
         :connection-test-input="formValues"
       />
-      <gl-button :href="basePath">
+      <gl-button :href="cancelPath">
         {{ __('Cancel') }}
       </gl-button>
     </div>

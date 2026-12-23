@@ -72,7 +72,7 @@ module MergeRequests
     strong_memoize_attr :merge_request_project
 
     def unknown_user
-      Gitlab::Audit::DeletedAuthor.new(id: -4, name: 'Unknown User')
+      Gitlab::Audit::DeletedAuthor.new(id: Gitlab::Audit::NullAuthor::UNKNOWN_USER_AUTHOR_ID, name: 'Unknown User')
     end
 
     def eligible_to_run?

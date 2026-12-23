@@ -14,6 +14,6 @@ RSpec.describe 'user_settings/personal_access_tokens/granular_new.html.haml', fe
   it 'shows the granular personal access token form' do
     render
 
-    expect(rendered).to have_selector('div#js-create-granular-token-app')
+    expect(rendered).to have_css('div#js-create-granular-token-app')
   end
 end

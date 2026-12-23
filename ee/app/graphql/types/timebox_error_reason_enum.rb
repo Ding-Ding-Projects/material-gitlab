@@ -8,5 +8,6 @@ module Types
     value 'UNSUPPORTED', 'This type does not support timebox reports.', value: :unsupported_type
     value 'MISSING_DATES', 'One or both of start_date and due_date is missing.', value: :missing_dates
     value 'TOO_MANY_EVENTS', 'There are too many events.', value: :too_many_events
+    value 'TOO_MANY_DATA_POINTS', 'There are too many data points to chart.', value: :too_many_data_points
   end
 end

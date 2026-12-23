@@ -8,6 +8,14 @@ RSpec.describe Groups::MarkForDeletionService, feature_category: :groups_and_pro
 
   subject(:result) { described_class.new(group, user, {}).execute }
 
+  context 'for Elasticsearch' do
+    it 'enqueues a reindex of the group and its descendants' do
+      expect(::Search::Elastic::GroupActiveStateWorker).to receive(:perform_async).with(group.id)
+
+      result
+    end
+  end
+
   context 'for audit events' do
     it 'logs audit event' do
       allow(::Gitlab::Audit::Auditor).to receive(:audit).and_call_original

@@ -70,7 +70,8 @@ RSpec.describe 'Profile > Chat', feature_category: :integrations do
       it 'second use of link is denied' do
         visit authorize_path
 
-        expect(page).to have_gitlab_http_status(:not_found)
+        expect(page).to have_gitlab_http_status(:gone)
+        expect(page).to have_content(s_('Integrations|This link has expired'))
       end
     end
 
@@ -81,14 +82,15 @@ RSpec.describe 'Profile > Chat', feature_category: :integrations do
 
       it 'goes to list of chat names and do not see chat account' do
         expect(page).to have_current_path(user_settings_integration_accounts_path, ignore_query: true)
-        expect(page).not_to have_content('my_chat_team')
-        expect(page).not_to have_content('my_chat_user')
+        expect(page).to have_no_content('my_chat_team')
+        expect(page).to have_no_content('my_chat_user')
       end
 
       it 'second use of link is denied' do
         visit authorize_path
 
-        expect(page).to have_gitlab_http_status(:not_found)
+        expect(page).to have_gitlab_http_status(:gone)
+        expect(page).to have_content(s_('Integrations|This link has expired'))
       end
     end
   end

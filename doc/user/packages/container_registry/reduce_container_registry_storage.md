@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Container Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Reduce container registry storage
 description: Tips for monitoring and reducing storage usage for GitLab container registries.
 ---
@@ -44,8 +44,8 @@ To view storage usage for a project:
 1. In the top bar, select **Search or go to** and find your project.
 1. Do one of the following:
    - To view total storage usage, select **Settings** > **Usage quotas**.
-     Under **Namespace entities**, select **Container Registry** to view individual repositories.
-   - To view storage usage by repository directly, select **Deploy** > **Container Registry**.
+     Under **Namespace entities**, select **Container registry** to view individual repositories.
+   - To view storage usage by repository directly, select **Deploy** > **Container registry**.
 
 You can also use:
 
@@ -203,7 +203,7 @@ And a container repository with these tags:
 - `production-v43`, published 6 days ago.
 - `production-v42`, published 11 days ago.
 - `dev-v44`, published 2 days ago.
-- `dev-v43`, published 5 day ago.
+- `dev-v43`, published 5 days ago.
 - `dev-v42`, published 10 days ago.
 - `v44`, published yesterday.
 - `v43`, published 12 days ago.
@@ -218,8 +218,8 @@ You can interpret the rules as applying with this precedence:
      because they match the **Keep tags matching** rule.
    - The `v44` tag must be kept because it's the most recent, matching the **Keep the most recent** rule.
 1. The remove rules have lower precedence, and tags are only deleted if all rules match.
-   For the tags not matching any keep rules (`dev-44`, `dev-v43`, `dev-v42`, `v43`, and `v42`):
-   - `dev-44` and `dev-43` do not match the **Remove tags older than**, and are kept.
+   For the tags not matching any keep rules (`dev-v44`, `dev-v43`, `dev-v42`, `v43`, and `v42`):
+   - `dev-v44` and `dev-v43` do not match the **Remove tags older than**, and are kept.
    - `dev-v42`, `v43`, and `v42` match both **Remove tags older than** and **Remove tags matching**
      rules, so these three tags can be deleted.
 
@@ -303,7 +303,7 @@ Here are some examples of regex patterns you can use:
 {{< /details >}}
 
 Cleanup policies are executed as a background process. Depending on the number of tags to delete,
-the process can take awhile to complete.
+the process can take a while to complete.
 
 You can use the following application settings to prevent server resource starvation:
 
@@ -329,7 +329,7 @@ To change these settings in the **Admin** area:
 
 1. In the upper-right corner, select **Admin**.
 1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **Container Registry**.
+1. Expand **Container registry**.
 
 ### Use the cleanup policy API
 
@@ -341,7 +341,7 @@ Examples:
   any images with the name `main`, and the policy is enabled:
 
   ```shell
-  curl --fail-with-body --request PUT --header 'Content-Type: application/json;charset=UTF-8'
+  curl --fail-with-body --request PUT --header 'Content-Type: application/json;charset=UTF-8' \
        --header "PRIVATE-TOKEN: <your_access_token>" \
        --data-binary '{"container_expiration_policy_attributes":{"cadence":"1month","enabled":true,"keep_n":1,"older_than":"14d","name_regex":".*","name_regex_keep":".*-main"}}' \
        "https://gitlab.example.com/api/v4/projects/2"

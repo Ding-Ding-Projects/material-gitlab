@@ -15,7 +15,11 @@ module EE
         validates :member_role_id, uniqueness: { scope: protected_ref_fk, allow_nil: true }
         validates :member_role, presence: true, if: -> { member_role_id.present? }
 
-        validate :validate_member_role_namespace, if: -> { member_role_id.present? }, unless: :importing?
+        with_options if: :member_role?, unless: :importing? do
+          validate :validate_custom_roles_licensed
+          validate :validate_member_role_not_admin
+          validate :validate_member_role_namespace
+        end
       end
 
       class_methods do
@@ -31,17 +35,16 @@ module EE
       super
     end
 
-    def custom_roles_for_protected_branches_enabled?(current_project = nil)
+    def custom_roles_licensed?(current_project = nil)
       group = current_project&.root_ancestor ||
         protected_ref_project&.root_ancestor ||
         protected_branch_group&.root_ancestor
-      group&.licensed_feature_available?(:custom_roles) &&
-        ::Feature.enabled?(:custom_roles_for_protected_branches, group)
+      group&.licensed_feature_available?(:custom_roles)
     end
 
     private
 
-    def humanize_member_role
+    def humanize_member_role(_current_user)
       member_role&.name || 'Custom Role'
     end
 
@@ -55,7 +58,7 @@ module EE
     # Member role based AccessLevel records specify the member_role_id
     # which can perform the action.
     def member_role_access_allowed?(current_user, current_project)
-      return false unless custom_roles_for_protected_branches_enabled?(current_project)
+      return false unless custom_roles_licensed?(current_project)
       return false unless member_role?
 
       member = find_member_for_user(current_user, current_project)
@@ -82,18 +85,23 @@ module EE
         project.group&.members_with_parents&.find_by(user_id: current_user.id)
     end
 
-    def validate_member_role_namespace
-      unless custom_roles_for_protected_branches_enabled?
-        errors.add(:member_role, 'is not licensed for the root namespace')
-        return
-      end
+    def validate_custom_roles_licensed
+      return if custom_roles_licensed?
 
+      errors.add(:member_role, 'is not licensed for the root namespace')
+    end
+
+    def validate_member_role_not_admin
+      return unless member_role&.admin_related_role?
+
+      errors.add(:member_role, 'cannot be an admin role')
+    end
+
+    def validate_member_role_namespace
       return unless member_role
 
       root_namespace = protected_ref_project&.root_namespace || protected_branch_group&.root_ancestor
-      return unless root_namespace
-
-      return if member_role.namespace_id == root_namespace.id
+      return if member_role.namespace_scope_matches?(root_namespace)
 
       errors.add(:member_role, 'must belong to the same root namespace as the project or group')
     end

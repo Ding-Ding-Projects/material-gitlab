@@ -43,9 +43,11 @@ describe('checkRules', () => {
     );
   });
 
-  it('prioritises the start-rule message when multiple rules fail', () => {
-    expect(checkRules('-abc!')).toBe(
-      'Project name must start with a letter, digit, basic emoji, or underscore.',
-    );
+  describe('when multiple rules fail', () => {
+    it('prioritises the start-rule message', () => {
+      expect(checkRules('-abc!')).toBe(
+        'Project name must start with a letter, digit, basic emoji, or underscore.',
+      );
+    });
   });
 });

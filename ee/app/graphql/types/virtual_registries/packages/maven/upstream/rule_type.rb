@@ -10,6 +10,8 @@ module Types
             description 'Represents a Maven upstream rule.'
 
             authorize :read_virtual_registry
+            authorize_granular_token permissions: :read_maven_virtual_registry_upstream, boundary: :group,
+              boundary_type: :group
 
             implements ::Types::VirtualRegistries::Upstream::RuleInterface
           end

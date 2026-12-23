@@ -30,21 +30,35 @@ describe('EE Analytics Dashboards utils', () => {
       expect(parseGlqlTitle(glql)).toBe('My open issues');
     });
 
-    it('returns "Untitled" when the query has no frontmatter title', () => {
-      expect(parseGlqlTitle('assignee = currentUser()')).toBe('Untitled');
+    describe('when the query has no frontmatter title', () => {
+      it('returns "Untitled"', () => {
+        expect(parseGlqlTitle('assignee = currentUser()')).toBe('Untitled');
+      });
     });
 
-    it('returns "Untitled" when the frontmatter defines other fields but no title', () => {
-      const glql = ['---', 'display: table', '---', 'assignee = currentUser()'].join('\n');
+    describe('when the frontmatter defines other fields but no title', () => {
+      let glql;
 
-      expect(parseGlqlTitle(glql)).toBe('Untitled');
+      beforeEach(() => {
+        glql = ['---', 'display: table', '---', 'assignee = currentUser()'].join('\n');
+      });
+
+      it('returns "Untitled"', () => {
+        expect(parseGlqlTitle(glql)).toBe('Untitled');
+      });
     });
 
-    it('returns "Untitled" when the frontmatter is malformed rather than throwing', () => {
-      const glql = ['---', 'title: [unclosed bracket', '---', 'type = Issue'].join('\n');
+    describe('when the frontmatter is malformed', () => {
+      let glql;
 
-      expect(() => parseGlqlTitle(glql)).not.toThrow();
-      expect(parseGlqlTitle(glql)).toBe('Untitled');
+      beforeEach(() => {
+        glql = ['---', 'title: [unclosed bracket', '---', 'type = Issue'].join('\n');
+      });
+
+      it('returns "Untitled" rather than throwing', () => {
+        expect(() => parseGlqlTitle(glql)).not.toThrow();
+        expect(parseGlqlTitle(glql)).toBe('Untitled');
+      });
     });
   });
 
@@ -56,7 +70,7 @@ describe('EE Analytics Dashboards utils', () => {
         visualization,
         gridAttributes: {
           width: 6,
-          height: 3,
+          height: 41,
         },
       });
     });
@@ -78,15 +92,18 @@ describe('EE Analytics Dashboards utils', () => {
   describe('serializePanelsForMutation', () => {
     const visualization = { type: 'Glql', options: {} };
 
-    it('returns an empty array when there are no panels', () => {
-      expect(serializePanelsForMutation()).toEqual([]);
-      expect(serializePanelsForMutation([])).toEqual([]);
+    describe('when there are no panels', () => {
+      it('returns an empty array', () => {
+        expect(serializePanelsForMutation()).toEqual([]);
+        expect(serializePanelsForMutation([])).toEqual([]);
+      });
     });
 
-    it('maps the visualization to visualizationConfig and drops the client-side id', () => {
+    it('drops the client-side id and loadPriority', () => {
       const panels = [
         {
           id: 'panel-1',
+          loadPriority: 0,
           title: 'Open issues',
           visualization,
           gridAttributes: { xPos: 0, yPos: 0, width: 3, height: 1 },
@@ -96,7 +113,7 @@ describe('EE Analytics Dashboards utils', () => {
       expect(serializePanelsForMutation(panels)).toEqual([
         {
           title: 'Open issues',
-          visualizationConfig: visualization,
+          visualization,
           gridAttributes: { xPos: 0, yPos: 0, width: 3, height: 1 },
         },
       ]);
@@ -117,7 +134,7 @@ describe('EE Analytics Dashboards utils', () => {
         {
           title: 'My merge requests',
           options: { foo: 'bar' },
-          visualizationConfig: visualization,
+          visualization,
           gridAttributes: { width: 6, height: 3 },
         },
       ]);
@@ -130,8 +147,8 @@ describe('EE Analytics Dashboards utils', () => {
       ];
 
       expect(serializePanelsForMutation(panels)).toEqual([
-        { title: 'One', visualizationConfig: visualization },
-        { title: 'Two', visualizationConfig: visualization },
+        { title: 'One', visualization },
+        { title: 'Two', visualization },
       ]);
     });
   });

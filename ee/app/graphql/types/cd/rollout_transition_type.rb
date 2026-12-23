@@ -4,6 +4,7 @@ module Types
   module Cd
     class RolloutTransitionType < ::Types::BaseObject
       graphql_name 'CdRolloutTransition'
+      feature_category :continuous_delivery
       description 'Continuous deployment rollout transition journal entry.'
 
       connection_type_class Types::CountableConnectionType
@@ -48,6 +49,10 @@ module Types
       field :reason, GraphQL::Types::String,
         null: true,
         description: 'Reason for the transition.'
+
+      field :resolution_reason, GraphQL::Types::String,
+        null: true,
+        description: 'Reason given when resolving an approval gate, for an approve/reject transition.'
 
       field :triggered_by, GraphQL::Types::String,
         null: true,

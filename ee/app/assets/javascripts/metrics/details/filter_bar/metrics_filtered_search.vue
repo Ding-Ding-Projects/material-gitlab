@@ -1,7 +1,6 @@
 <script>
 import { GlFilteredSearchToken, GlButton, GlLoadingIcon } from '@gitlab/ui';
 
-import { s__ } from '~/locale';
 import { OPERATORS_IS_NOT } from '~/vue_shared/components/filtered_search_bar/constants';
 import FilteredSearchBar from '~/vue_shared/components/filtered_search_bar/filtered_search_bar_root.vue';
 import { OPERATORS_LIKE_NOT } from '~/observability/constants';
@@ -34,11 +33,6 @@ export default {
     GroupByFilter,
     GlButton,
     GlLoadingIcon,
-  },
-  i18n: {
-    searchInputPlaceholder: s__('ObservabilityMetrics|Filter dimensions…'),
-    search: s__('ObservabilityMetrics|Search'),
-    cancel: s__('ObservabilityMetrics|Cancel'),
   },
   props: {
     searchMetadata: {
@@ -128,13 +122,13 @@ export default {
       class="filtered-search-box gl-flex gl-border-none"
       recent-searches-storage-key="recent-metrics-filter-search"
       namespace="metrics-details-filtered-search"
-      :search-input-placeholder="$options.i18n.searchInputPlaceholder"
+      :search-input-placeholder="s__('ObservabilityMetrics|Filter dimensions…')"
       :tokens="availableTokens"
       :initial-filter-value="filters"
       terms-as-tokens
       :show-search-button="false"
-      @onFilter="onFilter"
-      @onInput="onInput"
+      @on-filter="onFilter"
+      @on-input="onInput"
     />
 
     <hr class="gl-my-3" />
@@ -161,10 +155,10 @@ export default {
     >
       <template v-if="loading">
         <gl-loading-icon size="sm" inline color="light" />
-        {{ $options.i18n.cancel }}
+        {{ s__('ObservabilityMetrics|Cancel') }}
       </template>
       <template v-else>
-        {{ $options.i18n.search }}
+        {{ s__('ObservabilityMetrics|Search') }}
       </template>
     </gl-button>
   </div>

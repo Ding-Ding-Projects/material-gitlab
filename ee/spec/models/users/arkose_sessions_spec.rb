@@ -39,12 +39,7 @@ RSpec.describe Users::ArkoseSession, :saas, feature_category: :instance_resilien
 
   describe '.create_for_user_from_verify_response' do
     let(:user) { create(:user) }
-    # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-    # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-    # subject, or an in-memory mutation that survives reload/refind). Do not
-    # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-    # (see gitlab-org/gitlab#602925).
-    let_it_be(:json_verify_response, freeze: false) do
+    let(:json_verify_response) do
       Gitlab::Json.parse(File.read(Rails.root.join('ee/spec/fixtures/arkose/successfully_solved_ec_response.json')))
     end
 
@@ -57,10 +52,8 @@ RSpec.describe Users::ArkoseSession, :saas, feature_category: :instance_resilien
     end
 
     context 'when verify response has empty telltale list' do
-      let_it_be(:json_verify_response, freeze: false) do
-        json_verify_response.tap do |response|
-          response['session_details']['telltale_list'] = []
-        end
+      before do
+        json_verify_response['session_details']['telltale_list'] = []
       end
 
       it 'creates an ArkoseSession from a valid verify response with no telltales' do
@@ -70,7 +63,7 @@ RSpec.describe Users::ArkoseSession, :saas, feature_category: :instance_resilien
     end
 
     context 'when verify response is invalid' do
-      let_it_be(:json_verify_response, freeze: false) do
+      let(:json_verify_response) do
         Gitlab::Json.parse(File.read(Rails.root.join('ee/spec/fixtures/arkose/invalid_token.json')))
       end
 

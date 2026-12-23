@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require_relative '../../../../app/services/search/zoekt/rake_task_executor_service'
 
 RSpec.describe Search::RakeTask::Zoekt, :silence_stdout, feature_category: :global_search do
   let(:stdout_logger) { instance_double(Logger) }

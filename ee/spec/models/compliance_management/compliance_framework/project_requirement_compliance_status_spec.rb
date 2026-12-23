@@ -20,14 +20,16 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ProjectRequirementComp
     it { is_expected.to validate_presence_of(:pass_count) }
     it { is_expected.to validate_presence_of(:fail_count) }
     it { is_expected.to validate_presence_of(:pending_count) }
-    it { is_expected.to validate_presence_of(:project) }
-    it { is_expected.to validate_presence_of(:namespace) }
-    it { is_expected.to validate_presence_of(:compliance_requirement) }
-    it { is_expected.to validate_presence_of(:compliance_framework) }
+    it { is_expected.to validate_presence_of(:not_applicable_count) }
+    it { is_expected.to validate_presence_of(:project_id) }
+    it { is_expected.to validate_presence_of(:namespace_id) }
+    it { is_expected.to validate_presence_of(:compliance_requirement_id) }
+    it { is_expected.to validate_presence_of(:compliance_framework_id) }
 
     it { is_expected.to validate_numericality_of(:pass_count).only_integer.is_greater_than_or_equal_to(0) }
     it { is_expected.to validate_numericality_of(:fail_count).only_integer.is_greater_than_or_equal_to(0) }
     it { is_expected.to validate_numericality_of(:pending_count).only_integer.is_greater_than_or_equal_to(0) }
+    it { is_expected.to validate_numericality_of(:not_applicable_count).only_integer.is_greater_than_or_equal_to(0) }
 
     describe 'uniqueness validation' do
       subject { build(:project_requirement_compliance_status) }
@@ -764,6 +766,59 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ProjectRequirementComp
     end
   end
 
+  describe 'saving a record that was fetched without its associations' do
+    let_it_be(:namespace) { create(:group) }
+    # Tables the record's own columns already identify. A SELECT against any of them while saving a
+    # counter update means a validation reached for an association instead of the foreign key.
+    let(:association_tables) do
+      %w[projects namespaces compliance_requirements compliance_management_frameworks
+        project_compliance_framework_settings]
+    end
+
+    let_it_be(:project) { create(:project, namespace: namespace) }
+    let_it_be(:compliance_framework) { create(:compliance_framework, namespace: namespace) }
+    let_it_be(:requirement) { create(:compliance_requirement, framework: compliance_framework) }
+
+    before_all do
+      create(:compliance_framework_project_setting, project: project,
+        compliance_management_framework: compliance_framework)
+      create(:project_requirement_compliance_status, project: project, compliance_requirement: requirement)
+    end
+
+    def association_selects(recorder)
+      recorder.log.select do |sql|
+        sql.start_with?('SELECT') && association_tables.any? { |table| sql.include?(%("#{table}")) }
+      end
+    end
+
+    it 'does not load any association to validate it' do
+      status = described_class.for_project_and_requirement(project.id, requirement.id).first
+
+      recorder = ActiveRecord::QueryRecorder.new do
+        status.update!(pass_count: 1, fail_count: 0, pending_count: 0, updated_at: Time.current)
+      end
+
+      expect(association_selects(recorder)).to be_empty
+    end
+
+    # Validating ids instead of associations is only safe while the database rejects a missing or
+    # dangling reference itself. If a constraint is dropped, this fails and names the column, so the
+    # presence validations have to go back to the associations.
+    it 'has the database constraints the id-based validations rely on', :aggregate_failures do
+      foreign_keys = described_class.connection.foreign_keys(described_class.table_name)
+
+      {
+        'project_id' => 'projects',
+        'namespace_id' => 'namespaces',
+        'compliance_requirement_id' => 'compliance_requirements',
+        'compliance_framework_id' => 'compliance_management_frameworks'
+      }.each do |column, referenced_table|
+        expect(described_class.columns_hash[column].null).to be(false)
+        expect(foreign_keys).to include(have_attributes(column: column, to_table: referenced_table))
+      end
+    end
+  end
+
   describe '.find_or_create_project_and_requirement' do
     let_it_be(:namespace) { create(:group) }
     let_it_be(:project) { create(:project, namespace: namespace) }
@@ -793,6 +848,12 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ProjectRequirementComp
         expect(status.fail_count).to eq(0)
         expect(status.pending_count).to eq(0)
       end
+
+      it 'initializes not_applicable_count to 0' do
+        status = described_class.find_or_create_project_and_requirement(project, requirement)
+
+        expect(status.not_applicable_count).to eq(0)
+      end
     end
 
     context 'when record exists' do
@@ -810,6 +871,33 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ProjectRequirementComp
         expect do
           described_class.find_or_create_project_and_requirement(project, requirement)
         end.not_to change { described_class.count }
+      end
+
+      # A record fetched with .first has no associations loaded, so every caller that touches
+      # .project or .compliance_requirement pays a SELECT. The finder already holds both objects,
+      # so it hands them over. Without this, RefreshStatusService#permitted? and #control_statuses
+      # each re-read a record the caller passed in.
+      it 'returns the record with project and compliance_requirement already loaded',
+        :aggregate_failures do
+        status = described_class.find_or_create_project_and_requirement(project, requirement)
+
+        expect(status.association(:project)).to be_loaded
+        expect(status.association(:compliance_requirement)).to be_loaded
+        expect(status.project).to eq(project)
+        expect(status.compliance_requirement).to eq(requirement)
+      end
+
+      # Asserting the total, not just the cost of reading the associations: eager loading them with
+      # includes() would also make the reads free, while still paying a query per association. The
+      # caller already holds both objects, so a usable record should cost exactly one query.
+      it 'costs one query in total, including reading both associations' do
+        recorder = ActiveRecord::QueryRecorder.new do
+          status = described_class.find_or_create_project_and_requirement(project, requirement)
+          status.project
+          status.compliance_requirement
+        end
+
+        expect(recorder.count).to eq(1)
       end
     end
 
@@ -1049,7 +1137,7 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ProjectRequirementComp
       it 'returns zeros for all counts' do
         result = described_class.coverage_statistics([])
 
-        expect(result).to eq({ passed: 0, failed: 0, pending: 0 })
+        expect(result).to eq({ passed: 0, failed: 0, pending: 0, not_applicable: 0 })
       end
     end
 
@@ -1090,14 +1178,38 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ProjectRequirementComp
         expect(result).to eq({
           passed: 1,
           failed: 1,
-          pending: 1
+          pending: 1,
+          not_applicable: 0
         })
       end
 
       it 'only counts statuses for specified project_ids' do
         result = described_class.coverage_statistics([project1.id])
 
-        expect(result).to eq({ passed: 1, failed: 0, pending: 0 })
+        expect(result).to eq({ passed: 1, failed: 0, pending: 0, not_applicable: 0 })
+      end
+    end
+
+    context 'when requirement statuses have not_applicable controls' do
+      let_it_be(:requirement2) do
+        create(:compliance_requirement, framework: compliance_framework, namespace: namespace)
+      end
+
+      before_all do
+        create(:project_requirement_compliance_status, project: project1, compliance_requirement: requirement,
+          pass_count: 2, fail_count: 0, pending_count: 0, not_applicable_count: 3)
+        create(:project_requirement_compliance_status, project: project2, compliance_requirement: requirement,
+          pass_count: 0, fail_count: 0, pending_count: 0, not_applicable_count: 2)
+        create(:project_requirement_compliance_status, project: project3, compliance_requirement: requirement,
+          pass_count: 0, fail_count: 1, pending_count: 0, not_applicable_count: 1)
+        create(:project_requirement_compliance_status, project: project3, compliance_requirement: requirement2,
+          pass_count: 0, fail_count: 0, pending_count: 1, not_applicable_count: 1)
+      end
+
+      it 'counts pass with not_applicable as passed and only not_applicable as not_applicable' do
+        result = described_class.coverage_statistics([project1.id, project2.id, project3.id])
+
+        expect(result).to eq({ passed: 1, failed: 1, pending: 1, not_applicable: 1 })
       end
     end
   end

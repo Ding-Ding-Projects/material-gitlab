@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Projects::ComplianceStandards::Adherence, type: :model, feature_category: :compliance_management do
+RSpec.describe Projects::ComplianceStandards::Adherence, feature_category: :compliance_management do
   describe 'validations' do
     let_it_be(:group) { create(:group) }
     let_it_be(:group_project) { create(:project, namespace: group) }

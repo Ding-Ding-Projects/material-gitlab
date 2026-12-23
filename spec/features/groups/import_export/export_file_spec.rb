@@ -9,8 +9,11 @@ RSpec.describe 'Group Export', :js, feature_category: :importers do
   let_it_be(:group) { create(:group) }
 
   context 'when the signed in user has the required permission level' do
-    before do
+    before_all do
       group.add_owner(user)
+    end
+
+    before do
       sign_in(user)
     end
 
@@ -27,9 +30,11 @@ RSpec.describe 'Group Export', :js, feature_category: :importers do
   end
 
   context 'when the signed in user does not have the required permission level' do
-    before do
+    before_all do
       group.add_guest(user)
+    end
 
+    before do
       sign_in(user)
     end
 
@@ -37,7 +42,7 @@ RSpec.describe 'Group Export', :js, feature_category: :importers do
       visit edit_group_path(group)
 
       expect(page).to have_content('Page not found')
-      expect(page).not_to have_content('Export group')
+      expect(page).to have_no_content('Export group')
     end
   end
 end

@@ -12,7 +12,7 @@ RSpec.describe Groups::AutocompleteService, feature_category: :groups_and_projec
   let_it_be(:user) { create(:user, developer_of: group) }
   let_it_be_with_reload(:epic) { create(:epic, group: group, author: user) }
 
-  subject { described_class.new(group, user) }
+  subject(:service) { described_class.new(group, user) }
 
   def expect_labels_to_equal(labels, expected_labels)
     extract_title = ->(label) { label['title'] }
@@ -29,7 +29,7 @@ RSpec.describe Groups::AutocompleteService, feature_category: :groups_and_projec
       end
 
       it 'includes epic work item icon in list' do
-        issues = subject.issues.map(&:icon_name)
+        issues = service.issues.map(&:icon_name)
 
         expect(issues).to include('work-item-issue', 'work-item-epic')
       end
@@ -48,7 +48,7 @@ RSpec.describe Groups::AutocompleteService, feature_category: :groups_and_projec
       end
 
       it 'marks already assigned as set' do
-        results = subject.labels_as_hash(epic)
+        results = service.labels_as_hash(epic)
         expected_labels = [label1, label2, parent_group_label]
 
         expect_labels_to_equal(results, expected_labels)
@@ -56,9 +56,9 @@ RSpec.describe Groups::AutocompleteService, feature_category: :groups_and_projec
         assigned_label_titles = epic.labels.map(&:title)
         results.each do |hash|
           if assigned_label_titles.include?(hash['title'])
-            expect(hash[:set]).to eq(true)
+            expect(hash[:set]).to be(true)
           else
-            expect(hash.key?(:set)).to eq(false)
+            expect(hash.key?(:set)).to be(false)
           end
         end
       end
@@ -81,7 +81,7 @@ RSpec.describe Groups::AutocompleteService, feature_category: :groups_and_projec
     end
 
     it 'returns epics from group' do
-      result = subject.epics.map { |epic| epic.slice(expected_attributes) }
+      result = service.epics.map { |epic| epic.slice(expected_attributes) }
 
       expect(result).to contain_exactly(epic.slice(expected_attributes))
     end
@@ -89,7 +89,7 @@ RSpec.describe Groups::AutocompleteService, feature_category: :groups_and_projec
     it 'returns only confidential epics if confidential_only is true' do
       confidential_epic = create(:epic, :confidential, group: group)
 
-      result = subject.epics(confidential_only: true)
+      result = service.epics(confidential_only: true)
                  .map { |epic| epic.slice(expected_attributes) }
 
       expect(result).to contain_exactly(confidential_epic.slice(expected_attributes))
@@ -105,7 +105,7 @@ RSpec.describe Groups::AutocompleteService, feature_category: :groups_and_projec
       create(:iteration, iterations_cadence: create(:iterations_cadence, group: other_group))
     end
 
-    subject { described_class.new(group, user).iterations }
+    subject(:iterations) { described_class.new(group, user).iterations }
 
     context 'when the iterations feature is unavailable' do
       before do
@@ -132,14 +132,12 @@ RSpec.describe Groups::AutocompleteService, feature_category: :groups_and_projec
     let(:service) { described_class.new(group, user) }
 
     before do
-      allow(service).to receive(:can?).and_return(true)
+      stub_licensed_features(group_wikis: true)
       create(:wiki_page, wiki: wiki, title: 'page1', content: 'content1')
     end
 
     context 'when user can read wiki' do
-      it 'returns wiki pages' do
-        allow(service).to receive(:can?).and_return(true)
-
+      it 'returns wiki pages', :aggregate_failures do
         results = service.wikis
 
         expect(results.size).to eq(1)
@@ -183,11 +181,15 @@ RSpec.describe Groups::AutocompleteService, feature_category: :groups_and_projec
     end
 
     context 'when user cannot read wiki' do
-      it 'returns empty array' do
-        service = described_class.new(group, nil)
-        allow(service).to receive(:can?).and_return(false)
+      let_it_be(:private_group) { create(:group, :private) }
+      let_it_be_with_reload(:private_wiki) { create(:group_wiki, group: private_group) }
 
-        results = service.wikis
+      before do
+        create(:wiki_page, wiki: private_wiki, title: 'private page', content: 'private content')
+      end
+
+      it 'returns empty array' do
+        results = described_class.new(private_group, user).wikis
 
         expect(results).to be_empty
       end
@@ -195,13 +197,16 @@ RSpec.describe Groups::AutocompleteService, feature_category: :groups_and_projec
   end
 
   describe '#vulnerability' do
-    let_it_be_with_refind(:project) { create(:project, group: group).tap(&:mark_as_vulnerable!) }
+    let_it_be_with_refind(:project) do
+      create(:project, group: group).tap { |project| project.project_setting.mark_as_vulnerable! }
+    end
+
     let_it_be(:vulnerability) { create(:vulnerability, :with_read, project: project) }
     let_it_be(:guest) { create(:user) }
 
     let(:autocomplete_user) { user }
 
-    subject { described_class.new(group, autocomplete_user).vulnerabilities.map(&:id) }
+    subject(:vulnerability_ids) { described_class.new(group, autocomplete_user).vulnerabilities.map(&:id) }
 
     context 'when the feature is not available' do
       context 'when the user is not allowed' do
@@ -209,7 +214,7 @@ RSpec.describe Groups::AutocompleteService, feature_category: :groups_and_projec
       end
 
       context 'when the user is allowed' do
-        before do
+        before_all do
           project.add_developer(user)
         end
 
@@ -229,7 +234,7 @@ RSpec.describe Groups::AutocompleteService, feature_category: :groups_and_projec
       end
 
       context 'when the user is allowed' do
-        before do
+        before_all do
           project.add_developer(user)
         end
 
@@ -251,10 +256,10 @@ RSpec.describe Groups::AutocompleteService, feature_category: :groups_and_projec
         it 'returns available commands' do
           available_commands = [
             :todo, :unsubscribe, :react, :shrug, :tableflip, :title, :close,
-            :child_epic, :remove_child_epic, :parent_epic, :remove_parent_epic, :confidential
+            :child_epic, :remove_child_epic, :parent_epic, :remove_parent_epic, :confidential, :internal_note
           ]
 
-          expect(subject.commands(epic).map { |c| c[:name] }).to match_array(available_commands)
+          expect(service.commands(epic).map { |c| c[:name] }).to match_array(available_commands)
         end
       end
 
@@ -265,10 +270,10 @@ RSpec.describe Groups::AutocompleteService, feature_category: :groups_and_projec
 
         it 'returns available commands' do
           available_commands = [
-            :todo, :unsubscribe, :react, :shrug, :tableflip, :title, :close, :confidential
+            :todo, :unsubscribe, :react, :shrug, :tableflip, :title, :close, :confidential, :internal_note
           ]
 
-          expect(subject.commands(epic).map { |c| c[:name] }).to match_array(available_commands)
+          expect(service.commands(epic).map { |c| c[:name] }).to match_array(available_commands)
         end
       end
     end

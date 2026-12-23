@@ -11,12 +11,23 @@ module Gitlab
     # - The original container path (if redirected)
     #
     # @returns [HasRepository, Project, String, String]
+    ORGANIZATION_ROUTE_PREFIX_REGEX =
+      %r{\A#{Gitlab::PathRegex::ORGANIZATION_ROUTE_SCOPE}/#{Gitlab::PathRegex.organization_route_regex}/}
+
+    # Anchored variant of Gitlab::PathRegex.personal_snippet_repository_path_regex
+    # (private there), with a capture for the snippet id.
+    PERSONAL_SNIPPET_REPOSITORY_PATH_REGEX = %r{
+      \A(?:#{Gitlab::PathRegex::ORGANIZATION_ROUTE_SCOPE}/#{Gitlab::PathRegex.organization_route_regex}/)?
+      snippets/(?<id>\d+)\z
+    }x
+
     def self.parse(path)
-      repo_path = path.delete_prefix('/').delete_suffix('.git')
+      repo_path = normalize(path)
 
       # Detect the repo type based on the path, the first one tried is the project
       # type, which does not have a suffix.
-      Gitlab::GlRepository.types.each do |_name, type|
+      # `lazy` keeps the early stop: types after the first match are not tried.
+      parsed = Gitlab::GlRepository.types.each_value.lazy.filter_map do |type|
         # If the project path does not end with the defined suffix, try the next
         # type.
         # We'll always try to find a project with an empty suffix (for the
@@ -29,14 +40,44 @@ module Gitlab
         next unless container
 
         redirected_path = repo_path if redirected?(container, repo_path)
-        return [container, project, type, redirected_path]
-      end
+        [container, project, type, redirected_path]
+      end.first
 
       # When a project did not exist, the parsed repo_type would be empty.
       # In that case, we want to continue with a regular project repository. As we
       # could create the project if the user pushing is allowed to do so.
-      [nil, nil, Gitlab::GlRepository.default_type, nil]
+      parsed || [nil, nil, Gitlab::GlRepository.default_type, nil]
     end
+
+    def self.personal_snippet_id(path)
+      normalize(path)[PERSONAL_SNIPPET_REPOSITORY_PATH_REGEX, 'id']
+    end
+
+    # Top-level namespace path of a repository path (`group/sub/project.git`
+    # -> `group`, `group.wiki.git` -> `group`), or nil. A namespace hierarchy
+    # belongs to a single organization, so this is enough to resolve it before
+    # the container is looked up. A bare single segment (`project.git`) is
+    # skipped: it can only be an EE project alias, which may match an unrelated
+    # top-level namespace.
+    def self.top_level_namespace_path(path)
+      repo_path = normalize(path)
+      return if repo_path.blank?
+
+      # A root that carries the organization prefix has the route path `o/<organization>/<group>`.
+      prefix = repo_path[ORGANIZATION_ROUTE_PREFIX_REGEX].to_s
+      repo_path = repo_path.delete_prefix(prefix)
+
+      namespace_path, separator = repo_path.partition('/')
+      return prefix + namespace_path if separator.present?
+
+      type = Gitlab::GlRepository.types.values.find { |t| t.suffix && repo_path.end_with?(t.path_suffix) }
+      prefix + repo_path.delete_suffix(type.path_suffix) if type
+    end
+
+    def self.normalize(path)
+      path.to_s.delete_prefix('/').delete_suffix('.git')
+    end
+    private_class_method :normalize
 
     # Returns an array containing:
     # - The repository container
@@ -77,6 +118,12 @@ module Gitlab
     # - snippets/1
     # - h5bp/html5-boilerplate/snippets/53
     def self.find_snippet(snippet_path)
+      # The ID alone names a personal snippet. Checking the organization prefix
+      # would tell a caller which organization owns a snippet they cannot read,
+      # so a prefix that does not match is a moved path instead.
+      personal_snippet_id = snippet_path[PERSONAL_SNIPPET_REPOSITORY_PATH_REGEX, 'id']
+      return Snippet.find_by_id_and_project(id: personal_snippet_id, project: nil) if personal_snippet_id
+
       snippet_id, project_path = extract_snippet_info(snippet_path)
       return unless snippet_id
 

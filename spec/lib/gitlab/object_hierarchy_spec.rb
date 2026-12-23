@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::ObjectHierarchy do
+RSpec.describe Gitlab::ObjectHierarchy, feature_category: :groups_and_projects do
   let_it_be_with_reload(:parent) { create(:group) }
   let_it_be(:child1) { create(:group, parent: parent) }
   let_it_be(:child2) { create(:group, parent: child1) }
@@ -114,24 +114,24 @@ RSpec.describe Gitlab::ObjectHierarchy do
   end
 
   describe '#max_descendants_depth' do
-    subject { described_class.new(base_relation, options: options).max_descendants_depth }
+    subject(:max_depth) { described_class.new(base_relation, options: options).max_descendants_depth }
 
     context 'when base relation is empty' do
       let(:base_relation) { Group.where(id: nil) }
 
-      it { expect(subject).to be_nil }
+      it { expect(max_depth).to be_nil }
     end
 
     context 'when base has no children' do
       let(:base_relation) { Group.where(id: child2) }
 
-      it { expect(subject).to eq(1) }
+      it { expect(max_depth).to eq(1) }
     end
 
     context 'when base has grandchildren' do
       let(:base_relation) { Group.where(id: parent) }
 
-      it { expect(subject).to eq(3) }
+      it { expect(max_depth).to eq(3) }
     end
   end
 

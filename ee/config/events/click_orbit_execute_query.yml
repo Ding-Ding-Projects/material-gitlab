@@ -1,12 +1,12 @@
 ---
-description: User executes a query in the Orbit explorer query panel
+description: User runs a query on the Query editor tab of the Orbit dashboard
 internal_events: true
 action: click_orbit_execute_query
 identifiers:
 - user
 - namespace
 - project
-product_group: knowledge_graph
+product_group: context_systems
 product_categories:
 - knowledge_graph
 milestone: '19.1'

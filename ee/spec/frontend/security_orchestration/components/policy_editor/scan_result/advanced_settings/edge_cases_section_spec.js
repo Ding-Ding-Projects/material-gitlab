@@ -35,74 +35,112 @@ describe('EdgeCasesSection', () => {
       expect(findPopover().exists()).toBe(true);
     });
 
-    it('emits when unblock rules checkbox is clicked', () => {
-      findUnblockRulesCheckbox().vm.$emit('change', true);
-      expect(wrapper.emitted('changed')).toEqual([
-        ['policy_tuning', { unblock_rules_using_execution_policies: true }],
-      ]);
+    describe('when unblock rules checkbox is clicked', () => {
+      beforeEach(() => {
+        findUnblockRulesCheckbox().vm.$emit('change', true);
+      });
+
+      it('emits', () => {
+        expect(wrapper.emitted('changed')).toEqual([
+          ['policy_tuning', { unblock_rules_using_execution_policies: true }],
+        ]);
+      });
     });
   });
 
   describe('when edge cases setting is selected', () => {
-    it('renders the selected unblock rules checkbox when YAML value is enabled', () => {
-      createComponent({ policyTuning: { unblock_rules_using_execution_policies: true } });
-      expect(findUnblockRulesCheckbox().attributes('checked')).toBe('true');
+    describe('when YAML value is enabled', () => {
+      beforeEach(() => {
+        createComponent({ policyTuning: { unblock_rules_using_execution_policies: true } });
+      });
+
+      it('renders the selected unblock rules checkbox', () => {
+        expect(findUnblockRulesCheckbox().attributes('checked')).toBe('true');
+      });
     });
   });
 
   describe('time window feature', () => {
-    it('renders time window checkbox when feature flag is enabled', () => {
-      createComponent();
-      expect(findTimeWindowCheckbox().exists()).toBe(true);
-      expect(findTimeWindowCheckbox().text()).toContain(
-        'Use time window for target pipeline comparison',
-      );
+    describe('with the default policy tuning', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('renders time window checkbox', () => {
+        expect(findTimeWindowCheckbox().exists()).toBe(true);
+        expect(findTimeWindowCheckbox().text()).toContain(
+          'Use time window for target pipeline comparison',
+        );
+      });
     });
 
-    it('renders time window input when time window is enabled', () => {
-      createComponent({ policyTuning: { security_report_time_window: 60 } });
-      expect(findTimeWindowInput().exists()).toBe(true);
-      expect(findTimeWindowGroup().exists()).toBe(true);
-      expect(findTimeWindowInput().attributes('value')).toBe('60');
+    describe('when time window is enabled', () => {
+      beforeEach(() => {
+        createComponent({ policyTuning: { security_report_time_window: 60 } });
+      });
+
+      it('renders time window input', () => {
+        expect(findTimeWindowInput().exists()).toBe(true);
+        expect(findTimeWindowGroup().exists()).toBe(true);
+        expect(findTimeWindowInput().attributes('value')).toBe('60');
+      });
     });
 
-    it('does not render time window input when time window is not enabled', () => {
-      createComponent();
-      expect(findTimeWindowInput().exists()).toBe(false);
-      expect(findTimeWindowGroup().exists()).toBe(false);
+    describe('when time window is not enabled', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('does not render time window input', () => {
+        expect(findTimeWindowInput().exists()).toBe(false);
+        expect(findTimeWindowGroup().exists()).toBe(false);
+      });
     });
 
-    it('enables time window when checkbox is checked', async () => {
-      createComponent();
-      findTimeWindowCheckbox().vm.$emit('change', true);
-      await nextTick();
+    describe('when checkbox is checked', () => {
+      beforeEach(async () => {
+        createComponent();
+        findTimeWindowCheckbox().vm.$emit('change', true);
+        await nextTick();
+      });
 
-      expect(findTimeWindowInput().exists()).toBe(true);
-      expect(wrapper.emitted('changed')).toEqual([
-        [
-          'policy_tuning',
-          { unblock_rules_using_execution_policies: false, security_report_time_window: 1 },
-        ],
-      ]);
+      it('enables time window', () => {
+        expect(findTimeWindowInput().exists()).toBe(true);
+        expect(wrapper.emitted('changed')).toEqual([
+          [
+            'policy_tuning',
+            { unblock_rules_using_execution_policies: false, security_report_time_window: 1 },
+          ],
+        ]);
+      });
     });
 
-    it('disables time window when checkbox is unchecked', async () => {
-      createComponent({ policyTuning: { security_report_time_window: 60 } });
-      findTimeWindowCheckbox().vm.$emit('change', false);
-      await nextTick();
+    describe('when checkbox is unchecked', () => {
+      beforeEach(async () => {
+        createComponent({ policyTuning: { security_report_time_window: 60 } });
+        findTimeWindowCheckbox().vm.$emit('change', false);
+        await nextTick();
+      });
 
-      expect(findTimeWindowInput().exists()).toBe(false);
-      expect(wrapper.emitted('changed')).toEqual([
-        ['policy_tuning', { security_report_time_window: undefined }],
-      ]);
+      it('disables time window', () => {
+        expect(findTimeWindowInput().exists()).toBe(false);
+        expect(wrapper.emitted('changed')).toEqual([
+          ['policy_tuning', { security_report_time_window: undefined }],
+        ]);
+      });
     });
 
-    it('emits when time window input value changes', () => {
-      createComponent({ policyTuning: { security_report_time_window: 60 } });
-      findTimeWindowInput().vm.$emit('input', '120');
-      expect(wrapper.emitted('changed')).toEqual([
-        ['policy_tuning', { security_report_time_window: 120 }],
-      ]);
+    describe('when time window input value changes', () => {
+      beforeEach(() => {
+        createComponent({ policyTuning: { security_report_time_window: 60 } });
+        findTimeWindowInput().vm.$emit('input', '120');
+      });
+
+      it('emits', () => {
+        expect(wrapper.emitted('changed')).toEqual([
+          ['policy_tuning', { security_report_time_window: 120 }],
+        ]);
+      });
     });
 
     it('validates time window input range', () => {

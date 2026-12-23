@@ -15,25 +15,25 @@ RSpec.describe AsCte do
   let(:name) { :klass_cte }
 
   describe '.as_cte' do
-    subject { query.as_cte(name) }
+    subject(:cte) { query.as_cte(name) }
 
-    it { expect(subject).to be_a(Gitlab::SQL::CTE) }
-    it { expect(subject.query).to eq(query) }
-    it { expect(subject.table.name).to eq(name.to_s) }
+    it { expect(cte).to be_a(Gitlab::SQL::CTE) }
+    it { expect(cte.query).to eq(query) }
+    it { expect(cte.table.name).to eq(name.to_s) }
 
     context 'with materialized parameter' do
-      subject { query.as_cte(name, materialized: materialized).to_arel.to_sql }
+      subject(:cte_sql) { query.as_cte(name, materialized: materialized).to_arel.to_sql }
 
       context 'as true' do
         let(:materialized) { true }
 
-        it { expect(subject).to match(/MATERIALIZE/) }
+        it { expect(cte_sql).to match(/MATERIALIZE/) }
       end
 
       context 'as false' do
         let(:materialized) { false }
 
-        it { expect(subject).not_to match(/MATERIALIZE/) }
+        it { expect(cte_sql).not_to match(/MATERIALIZE/) }
       end
     end
   end

@@ -1,5 +1,5 @@
 <script>
-import { GlToast, GlToastMixin } from '@gitlab/ui';
+import { GlToastMixin } from '@gitlab/ui';
 import Sortable from 'sortablejs';
 import Vue from 'vue';
 import getIssueDetailsQuery from 'ee_else_ce/work_items/graphql/get_issue_details.query.graphql';
@@ -10,6 +10,7 @@ import { createAlert } from '~/alert';
 import { TYPE_ISSUE } from '~/issues/constants';
 import { __, s__, sprintf } from '~/locale';
 import { getSortableDefaultOptions, isDragging } from '~/sortable/utils';
+import { installRevertOnEscapePlugin } from '~/sortable/plugins/revert_on_escape';
 import TaskList from '~/task_list';
 import { addHierarchyChild, removeHierarchyChild } from '~/work_items/graphql/cache_utils';
 import createWorkItemMutation from '~/work_items/graphql/create_work_item.mutation.graphql';
@@ -26,13 +27,13 @@ import animateMixin from '../mixins/animate';
 import {
   convertDescriptionWithNewSort,
   deleteTaskListItem,
+  disableTaskListItem,
+  enableTaskListItem,
   extractTaskTitleAndDescription,
   insertNextToTaskListItemText,
-  taskListSortableOptions,
+  listSortableOptions,
 } from '../utils';
 import TaskListItemActions from './task_list_item_actions.vue';
-
-Vue.use(GlToast);
 
 export default {
   name: 'ShowDescription',
@@ -147,16 +148,26 @@ export default {
       this.renderGFM();
     },
   },
+  created() {
+    // This property is intentionally not reactive.
+    this.sortables = [];
+  },
   mounted() {
     eventHub.$on('convert-task-list-item', this.convertTaskListItem);
     eventHub.$on('delete-task-list-item', this.deleteTaskListItem);
+    eventHub.$on('disable-task-list-item', this.disableTaskListItem);
+    eventHub.$on('enable-task-list-item', this.enableTaskListItem);
 
+    installRevertOnEscapePlugin();
     this.renderGFM();
   },
-  beforeDestroy() {
+  beforeUnmount() {
     eventHub.$off('convert-task-list-item', this.convertTaskListItem);
     eventHub.$off('delete-task-list-item', this.deleteTaskListItem);
+    eventHub.$off('disable-task-list-item', this.disableTaskListItem);
+    eventHub.$off('enable-task-list-item', this.enableTaskListItem);
 
+    this.destroySortableLists();
     this.removeAllPointerEventListeners();
   },
   methods: {
@@ -178,18 +189,25 @@ export default {
         });
 
         this.removeAllPointerEventListeners();
+        this.destroySortableLists();
         this.renderSortableLists();
         this.renderTaskListItemActions();
       }
     },
+    destroySortableLists() {
+      while (this.sortables.length > 0) {
+        this.sortables.pop().destroy();
+      }
+    },
     renderSortableLists() {
       // We exclude GLFM table of contents which have a `section-nav` class on the root `ul`.
-      // We also exclude footnotes, which are in an `ol` inside a `section.footnotes`.
+      // We also exclude footnotes, which are in an `ol` inside a `section.footnotes`,
+      // and lists inside tables: there is no guarantee they're cleanly reorderable in the source text.
       const lists = this.$el.querySelectorAll?.(
         '.description .md > ul:not(.section-nav), .description .md > ul:not(.section-nav) ul, .description :not(section.footnotes) > ol',
       );
       lists?.forEach((list) => {
-        if (list.children.length <= 1) {
+        if (list.closest('table') || list.children.length <= 1) {
           return;
         }
 
@@ -198,17 +216,20 @@ export default {
           this.addPointerEventListeners(listItem, '.drag-icon');
         });
 
-        Sortable.create(
-          list,
-          getSortableDefaultOptions({
-            forceFallback: true,
-            handle: '.drag-icon',
-            ...taskListSortableOptions,
-            onUpdate: (event) => {
-              const description = convertDescriptionWithNewSort(this.descriptionText, event.to);
-              this.$emit('save-description', description);
-            },
-          }),
+        this.sortables.push(
+          Sortable.create(
+            list,
+            getSortableDefaultOptions({
+              forceFallback: true,
+              revertOnEscape: true,
+              handle: '.drag-icon',
+              ...listSortableOptions,
+              onUpdate: (event) => {
+                const description = convertDescriptionWithNewSort(this.descriptionText, event.to);
+                this.$emit('save-description', description);
+              },
+            }),
+          ),
         );
       });
     },
@@ -267,11 +288,11 @@ export default {
 
       this.$emit('task-list-update-failed');
     },
-    createTaskListItemActions() {
+    createTaskListItemActions(enabled) {
       const app = new Vue({
         el: document.createElement('div'),
         name: 'TaskListItemActionsRoot',
-        provide: { id: this.issueId, issuableType: this.issuableType },
+        provide: { id: this.issueId, issuableType: this.issuableType, enabled },
         render: (createElement) => createElement(TaskListItemActions),
       });
       return app.$el;
@@ -295,13 +316,28 @@ export default {
       const { newDescription } = deleteTaskListItem(this.descriptionText, sourcepos);
       this.$emit('save-description', newDescription);
     },
+    disableTaskListItem({ id, sourcepos }) {
+      if (this.issueId !== id) {
+        return;
+      }
+      const { newDescription } = disableTaskListItem(this.descriptionText, sourcepos);
+      this.$emit('save-description', newDescription);
+    },
+    enableTaskListItem({ id, sourcepos }) {
+      if (this.issueId !== id) {
+        return;
+      }
+      const { newDescription } = enableTaskListItem(this.descriptionText, sourcepos);
+      this.$emit('save-description', newDescription);
+    },
     renderTaskListItemActions() {
       const taskListItems = this.$el.querySelectorAll?.(
-        '.task-list-item:not(.inapplicable, table .task-list-item)',
+        '.task-list-item:not(table .task-list-item)',
       );
 
       taskListItems?.forEach((item) => {
-        const dropdown = this.createTaskListItemActions();
+        // Checkbox state is managed by TaskList and is disabled while updating, so use the class.
+        const dropdown = this.createTaskListItemActions(!item.classList.contains('inapplicable'));
         insertNextToTaskListItemText(dropdown, item);
         this.addPointerEventListeners(item, '.task-list-item-actions');
         this.hasTaskListItemActions = true;

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe UsersStarProject, type: :model do
+RSpec.describe UsersStarProject, feature_category: :groups_and_projects do
   let_it_be(:project1) { create(:project) }
   let_it_be(:project2) { create(:project) }
   let_it_be(:user_active) { create(:user, state: 'active', name: 'user2', private_profile: true) }
@@ -44,6 +44,15 @@ RSpec.describe UsersStarProject, type: :model do
       end
     end
 
+    describe '.lock_for_user_and_project' do
+      it 'returns the star of the user on the project with a row lock', :aggregate_failures do
+        scope = described_class.lock_for_user_and_project(user_active, project1)
+
+        expect(scope).to contain_exactly(users_star_project1)
+        expect(scope.to_sql).to include('FOR UPDATE')
+      end
+    end
+
     describe '.with_public_profile' do
       it 'returns only records of users with public profile' do
         expect(described_class.with_public_profile).to contain_exactly(users_star_project2)
@@ -55,13 +64,15 @@ RSpec.describe UsersStarProject, type: :model do
     context 'on after_create' do
       context 'if user is active' do
         it 'increments star count of project' do
-          expect { user_active.toggle_star(project1) }.to change { project1.reload.star_count }.by(1)
+          expect { create(:users_star_project, project: project1, user: user_active) }
+            .to change { project1.reload.star_count }.by(1)
         end
       end
 
       context 'if user is not active' do
         it 'does not increment star count of project' do
-          expect { user_blocked.toggle_star(project1) }.not_to change { project1.reload.star_count }
+          expect { create(:users_star_project, project: project1, user: user_blocked) }
+            .not_to change { project1.reload.star_count }
         end
       end
     end

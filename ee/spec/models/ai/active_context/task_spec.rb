@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::ActiveContext::Task, feature_category: :global_search do
+RSpec.describe Ai::ActiveContext::Task, feature_category: :semantic_code_search do
   let_it_be(:connection) { create(:ai_active_context_connection) }
 
   describe 'associations' do
@@ -115,6 +115,26 @@ RSpec.describe Ai::ActiveContext::Task, feature_category: :global_search do
         expect(described_class.by_name("Task 1")).to eq([task1])
       end
     end
+
+    describe '.by_collection_name' do
+      let!(:task1) do
+        create(:ai_active_context_task, connection: connection, params: { collection: 'collection_1' })
+      end
+
+      let!(:task2) do
+        create(:ai_active_context_task, connection: connection, params: { collection: 'collection_2' })
+      end
+
+      let!(:task_without_collection) { create(:ai_active_context_task, connection: connection, params: {}) }
+
+      it 'returns only the tasks matching the specified collection name' do
+        expect(described_class.by_collection_name('collection_1')).to eq([task1])
+      end
+
+      it 'returns an empty collection when no task matches' do
+        expect(described_class.by_collection_name('collection_3')).to be_empty
+      end
+    end
   end
 
   describe '.current' do
@@ -143,6 +163,72 @@ RSpec.describe Ai::ActiveContext::Task, feature_category: :global_search do
 
       it 'returns nil' do
         expect(described_class.current).to be_nil
+      end
+    end
+  end
+
+  describe '.latest_by_name_and_collection' do
+    subject(:latest_task) do
+      described_class.latest_by_name_and_collection(name: 'Task 1', collection_name: 'collection_1')
+    end
+
+    context 'when there are tasks matching the name and collection' do
+      let_it_be(:older_task) do
+        create(:ai_active_context_task, connection: connection, name: 'Task 1',
+          params: { collection: 'collection_1' })
+      end
+
+      let_it_be(:newer_task) do
+        create(:ai_active_context_task, :completed, connection: connection, name: 'Task 1',
+          params: { collection: 'collection_1' })
+      end
+
+      let_it_be(:other_name_task) do
+        create(:ai_active_context_task, connection: connection, name: 'Task 2',
+          params: { collection: 'collection_1' })
+      end
+
+      let_it_be(:other_collection_task) do
+        create(:ai_active_context_task, connection: connection, name: 'Task 1',
+          params: { collection: 'collection_2' })
+      end
+
+      it 'returns the most recently created task with that name and collection' do
+        expect(latest_task).to eq(newer_task)
+      end
+    end
+
+    context 'when the matching task has an inactive connection' do
+      let_it_be(:inactive_connection) { create(:ai_active_context_connection, active: false) }
+      let_it_be(:task) do
+        create(:ai_active_context_task, connection: inactive_connection, name: 'Task 1',
+          params: { collection: 'collection_1' })
+      end
+
+      it 'returns nil' do
+        expect(latest_task).to be_nil
+      end
+    end
+
+    context 'when there are no tasks matching the name' do
+      let_it_be(:task) do
+        create(:ai_active_context_task, connection: connection, name: 'Task 2',
+          params: { collection: 'collection_1' })
+      end
+
+      it 'returns nil' do
+        expect(latest_task).to be_nil
+      end
+    end
+
+    context 'when there are no tasks matching the collection' do
+      let_it_be(:task) do
+        create(:ai_active_context_task, connection: connection, name: 'Task 1',
+          params: { collection: 'collection_2' })
+      end
+
+      it 'returns nil' do
+        expect(latest_task).to be_nil
       end
     end
   end

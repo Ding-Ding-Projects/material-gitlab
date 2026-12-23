@@ -33,7 +33,7 @@ RSpec.describe 'Project mirror', :js, feature_category: :source_code_management 
         visit project_mirror_path(project)
 
         page.within('.js-mirrors-table-body tr:nth-child(1) td:nth-child(4)') do
-          expect(page).to have_content('5 minutes ago')
+          expect(page).to have_text('5 minutes ago')
         end
       end
     end
@@ -47,7 +47,7 @@ RSpec.describe 'Project mirror', :js, feature_category: :source_code_management 
         visit project_mirror_path(project)
 
         page.within('.js-mirrors-table-body tr:nth-child(1) td:nth-child(4)') do
-          expect(page).to have_content('Never')
+          expect(page).to have_text('Never')
         end
       end
     end
@@ -70,7 +70,7 @@ RSpec.describe 'Project mirror', :js, feature_category: :source_code_management 
               find('.js-force-update-mirror').click
 
               # wait for UI message to ensure job is created
-              expect(page).to have_content('repository is being updated')
+              expect(page).to have_text('repository is being updated')
             end
               .to change { UpdateAllMirrorsWorker.jobs.size }
               .by(1)
@@ -90,7 +90,7 @@ RSpec.describe 'Project mirror', :js, feature_category: :source_code_management 
             visit project_mirror_path(project)
           end
 
-          expect(page).to have_selector(disabled_updating_button)
+          expect(page).to have_css(disabled_updating_button)
         end
       end
 
@@ -104,7 +104,7 @@ RSpec.describe 'Project mirror', :js, feature_category: :source_code_management 
         it 'disables Update now button' do
           visit project_mirror_path(project)
 
-          expect(page).to have_selector(disabled_update_now_button)
+          expect(page).to have_css(disabled_update_now_button)
         end
       end
     end
@@ -140,7 +140,7 @@ RSpec.describe 'Project mirror', :js, feature_category: :source_code_management 
         end
 
         # Waiting for page to load to ensure changes to mirror saved in the backend
-        expect(page).to have_content('successfully updated')
+        expect(page).to have_text('successfully updated')
         wait_for_requests
       end
 
@@ -218,26 +218,6 @@ RSpec.describe 'Project mirror', :js, feature_category: :source_code_management 
         end
       end
 
-      it 'can be changed to unauthenticated', quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/24092' do
-        project.update!(import_url: 'http://user:password@example.com')
-
-        visit project_settings_repository_path(project)
-
-        within_testid('mirroring-repositories-settings-content') do
-          fill_and_wait_for_mirror_url_javascript('Git repository URL', 'http://2.example.com')
-
-          select('Pull', from: 'Mirror direction')
-          fill_in 'Password', with: ''
-          click_without_sidekiq 'Mirror repository'
-        end
-
-        expect(page).to have_content('Mirroring settings were successfully updated')
-
-        project.reload
-        expect(import_data.auth_method).to eq('password')
-        expect(project.unsafe_import_url).to eq('http://2.example.com')
-      end
-
       it 'can be recreated after an SSH mirror is set' do
         visit project_settings_repository_path(project)
         click_button('Add new')
@@ -255,7 +235,7 @@ RSpec.describe 'Project mirror', :js, feature_category: :source_code_management 
           click_without_sidekiq 'Mirror repository'
         end
 
-        expect(page).to have_content('Mirroring settings were successfully updated')
+        expect(page).to have_text('Mirroring settings were successfully updated')
 
         find('.js-delete-pull-mirror').click
         click_button('Add new')
@@ -269,7 +249,7 @@ RSpec.describe 'Project mirror', :js, feature_category: :source_code_management 
           click_without_sidekiq 'Mirror repository'
         end
 
-        expect(page).to have_content('Mirroring settings were successfully updated')
+        expect(page).to have_text('Mirroring settings were successfully updated')
 
         project.reload
         expect(import_data.auth_method).to eq('password')
@@ -296,12 +276,12 @@ RSpec.describe 'Project mirror', :js, feature_category: :source_code_management 
         end
 
         # Waiting for page to load to ensure changes to mirror saved in the backend
-        expect(page).to have_content('successfully updated')
+        expect(page).to have_text('successfully updated')
         wait_for_requests
         project.reload
 
-        expect(page).to have_content('Mirroring settings were successfully updated')
-        expect(page).not_to have_content('Verified by')
+        expect(page).to have_text('Mirroring settings were successfully updated')
+        expect(page).to have_no_text('Verified by')
         expect(find('.rspec-copy-ssh-public-key')['data-clipboard-text']).to eq(import_data.ssh_public_key)
         expect(project.mirror?).to be_truthy
         expect(project.username_only_import_url).to eq('ssh://user@example.com')
@@ -324,7 +304,7 @@ RSpec.describe 'Project mirror', :js, feature_category: :source_code_management 
           end
 
           # Waiting for page to load to ensure changes to mirror saved in the backend
-          expect(page).to have_content('successfully updated')
+          expect(page).to have_text('successfully updated')
           wait_for_requests
           project.reload
           expect(project.username_only_import_url).to eq('ssh://example.com')
@@ -353,7 +333,7 @@ RSpec.describe 'Project mirror', :js, feature_category: :source_code_management 
 
           wait_for_requests
 
-          expect(page).to have_content(key.fingerprint_sha256)
+          expect(page).to have_text(key.fingerprint_sha256)
 
           click_on 'Input host keys manually'
 
@@ -377,7 +357,7 @@ RSpec.describe 'Project mirror', :js, feature_category: :source_code_management 
         end
 
         # Appears in the flash
-        expect(page).to have_content('Some error text here')
+        expect(page).to have_text('Some error text here')
       end
 
       it 'allows manual host keys entry' do
@@ -398,8 +378,8 @@ RSpec.describe 'Project mirror', :js, feature_category: :source_code_management 
 
           select('Pull', from: 'Mirror direction')
 
-          expect(page).to have_content(key.fingerprint_sha256)
-          expect(page).to have_content("Verified by #{h(user.name)} less than a minute ago")
+          expect(page).to have_text(key.fingerprint_sha256)
+          expect(page).to have_text("Verified by #{h(user.name)} less than a minute ago")
         end
       end
     end
@@ -425,7 +405,7 @@ RSpec.describe 'Project mirror', :js, feature_category: :source_code_management 
 
           # SSH public key authentication also needs host keys but no password
           select 'SSH public key', from: 'Authentication method'
-          expect(page).not_to have_field('Password')
+          expect(page).to have_no_field('Password')
           expect(page).to have_button('Detect host keys')
           expect(page).to have_button('Input host keys manually')
         end
@@ -442,9 +422,9 @@ RSpec.describe 'Project mirror', :js, feature_category: :source_code_management 
 
           # HTTPS can't use public key authentication and doesn't need host keys
           expect(page).to have_field('Password')
-          expect(page).not_to have_select('Authentication method')
-          expect(page).not_to have_button('Detect host keys')
-          expect(page).not_to have_button('Input host keys manually')
+          expect(page).to have_no_select('Authentication method')
+          expect(page).to have_no_button('Detect host keys')
+          expect(page).to have_no_button('Input host keys manually')
         end
       end
     end

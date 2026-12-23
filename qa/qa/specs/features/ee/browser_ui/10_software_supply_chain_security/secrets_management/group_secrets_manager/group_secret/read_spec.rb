@@ -59,11 +59,15 @@ module QA
           end
         end
 
-        it 'returns 404 when Reporter has no read permissions' do
+        it 'shows the read denied alert when Reporter has no permissions' do
           Flow::Login.while_signed_in(as: reporter) do
             visit("#{group.web_url}/-/secrets")
 
-            expect(page).to have_text('404: Page not found')
+            EE::Page::Group::Secure::SecretsManager.perform do |secrets_page|
+              expect(secrets_page).to have_read_denied_alert
+              # Checked after the alert, so the page has rendered.
+              expect(secrets_page).to have_no_empty_state_new_secret_button
+            end
           end
         end
       end

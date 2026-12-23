@@ -1,0 +1,11 @@
+---
+name: isolate_template_export_upload
+description: Save each custom project template export into an upload of the new project
+  instead of one upload shared by every creation from the same template and user.
+feature_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/538811
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/283309
+rollout_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/649542
+milestone: '19.8'
+group: group::import
+type: gitlab_com_derisk
+default_enabled: false

@@ -26,6 +26,11 @@
         - restricted_level_checkboxes(f).each do |checkbox|
           = checkbox
 
+    .form-group
+      = f.gitlab_ui_checkbox_component :project_topics_require_authentication,
+          s_('AdminSettings|Require authentication to view project topics'),
+          help_text: s_('AdminSettings|Hide project topics from unauthenticated users in the UI and API, including topics on public projects.')
+
     = render_if_exists 'admin/application_settings/ldap_access_setting', form: f
 
     = render_if_exists 'admin/application_settings/saml_group_locks_setting', form: f

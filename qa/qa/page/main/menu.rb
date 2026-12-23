@@ -21,6 +21,9 @@ module QA
         view 'app/assets/javascripts/super_sidebar/components/user_menu.vue' do
           element 'user-dropdown', required: !Runtime::Env.phone_layout?
           element 'user-avatar-content', required: !Runtime::Env.phone_layout?
+        end
+
+        view 'app/assets/javascripts/super_sidebar/components/user_menu_content.vue' do
           element 'sign-out-link'
           element 'edit-profile-link'
           element 'preferences-item'
@@ -173,7 +176,7 @@ module QA
         #   end
         def canary?
           checked = within_user_menu do
-            next false unless has_element?('gitlab-next-toggle', wait: 1)
+            next false unless has_element?('gitlab-next-toggle')
 
             within_element('gitlab-next-toggle') do
               find('button.gl-toggle')[:class].include?('is-checked')

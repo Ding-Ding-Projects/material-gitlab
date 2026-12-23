@@ -9,8 +9,8 @@ RSpec.describe Sidebars::YourWork::Menus::OrbitMenu, feature_category: :knowledg
   let(:menu) { described_class.new(context) }
 
   describe '#title' do
-    it 'returns Orbit' do
-      expect(menu.title).to eq('Orbit')
+    it 'returns GitLab Orbit' do
+      expect(menu.title).to eq('GitLab Orbit')
     end
   end
 
@@ -23,21 +23,10 @@ RSpec.describe Sidebars::YourWork::Menus::OrbitMenu, feature_category: :knowledg
   describe '#render?' do
     before do
       stub_config(knowledge_graph: { 'enabled' => true })
-      stub_feature_flags(knowledge_graph: true)
     end
 
-    it 'returns true when feature flag is enabled and service is configured' do
+    it 'returns true when service is configured' do
       expect(menu.render?).to be(true)
-    end
-
-    context 'when feature flag is disabled' do
-      before do
-        stub_feature_flags(knowledge_graph: false)
-      end
-
-      it 'returns false' do
-        expect(menu.render?).to be(false)
-      end
     end
 
     context 'when service is not configured' do

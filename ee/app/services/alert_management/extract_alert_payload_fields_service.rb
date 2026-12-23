@@ -42,7 +42,7 @@ module AlertManagement
     end
 
     def allowed?
-      current_user&.can?(:admin_operations, project)
+      Ability.allowed?(current_user, :read_http_integration, project)
     end
   end
 end

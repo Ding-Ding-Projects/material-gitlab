@@ -23,7 +23,6 @@ RSpec.describe ::Ai::ModelSelection::SelectionApplicable, feature_category: :"se
 
     let(:included_class) do
       Class.new do
-        include Gitlab::Utils::StrongMemoize
         include ::Ai::ModelSelection::SelectionApplicable
 
         def initialize(current_user)
@@ -146,7 +145,6 @@ RSpec.describe ::Ai::ModelSelection::SelectionApplicable, feature_category: :"se
   context 'when the methods are not implemented', :saas do
     let(:unimplemented_class) do
       Class.new do
-        include Gitlab::Utils::StrongMemoize
         include ::Ai::ModelSelection::SelectionApplicable
       end
     end

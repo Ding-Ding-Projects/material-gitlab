@@ -9,6 +9,7 @@ module Repositories
 
     before_action :ensure_ssh_git_http_authenticated, if: :ssh_over_http_request?
     before_action :access_check
+    before_action :check_push_rate_limit, only: :git_receive_pack
     prepend_before_action :deny_head_requests, only: [:info_refs]
 
     rescue_from Gitlab::GitAccess::ForbiddenError, with: :render_403_with_exception
@@ -55,6 +56,8 @@ module Repositories
 
     private
 
+    attr_reader :shell_deploy_key
+
     def deny_head_requests
       head :forbidden if request.head?
     end
@@ -79,18 +82,66 @@ module Repositories
     end
 
     def handle_shell_authentication
-      return unless shell_api_request?
+      return unless shell_api_payload
 
-      payload, = ::Gitlab::Shell.verify_api_request(request.headers)
-      return unless payload
-
-      user = identify(payload['gl_id'])
+      user = identify(shell_api_payload['gl_id'])
       return unless user.is_a?(User)
+
+      if shell_api_claims
+        result = shell_api_claims.verify(user)
+        return log_rejected_shell_claims(result) if result.error?
+
+        @shell_deploy_key = result.payload[:deploy_key]
+      end
 
       @authentication_result = ::Gitlab::Auth::Result.new(
         user, project, :gitlab_shell,
         ::Gitlab::Auth.read_write_project_authentication_abilities
       )
+    end
+
+    def shell_api_payload
+      return unless ssh_over_http_request? && shell_api_request?
+
+      payload, = ::Gitlab::Shell.verify_api_request(request.headers)
+      payload
+    end
+    strong_memoize_attr :shell_api_payload
+
+    def shell_api_claims
+      return unless shell_api_payload
+      return unless Feature.enabled?(:cells_shell_jwt_key_claims, :instance)
+
+      ::Gitlab::Shell::ApiRequestClaims.new(shell_api_payload)
+    end
+    strong_memoize_attr :shell_api_claims
+
+    def shell_client_ip
+      shell_api_claims&.client_ip
+    end
+    strong_memoize_attr :shell_client_ip
+
+    def log_rejected_shell_claims(result)
+      ::Gitlab::AuthLogger.warn(
+        Labkit::Fields::LOG_MESSAGE => result.message,
+        Labkit::Fields::ADDITIONAL_DETAILS => "#{result.reason}, gl_key_id: #{result.payload[:gl_key_id].inspect}",
+        Labkit::Fields::GL_PROJECT_PATH => project&.full_path
+      )
+    end
+
+    # gitlab-shell sends the SSH client IP it passed to /allowed, because request.ip is
+    # gitlab-shell's egress address. It must be set before authentication, as policies are cached.
+    def set_current_ip_address(&block)
+      return super unless shell_client_ip
+
+      ::Gitlab::IpAddressState.with(shell_client_ip, &block) # rubocop: disable CodeReuse/ActiveRecord -- not an ActiveRecord model
+    end
+
+    def set_current_context
+      super do
+        ::Gitlab::ApplicationContext.push(remote_ip: shell_client_ip) if shell_client_ip
+        yield
+      end
     end
 
     # SSH-over-HTTP endpoints require a recognized authentication result. If the
@@ -112,8 +163,12 @@ module Repositories
 
     def render_ssh_git_http_ok(command)
       set_workhorse_internal_api_content_type
-      render json: Gitlab::Workhorse.git_http_ok(repository, repo_type, user, command,
+      payload = Gitlab::Workhorse.git_http_ok(repository, repo_type, user, command,
         show_all_refs: false, need_audit: need_git_audit_event?)
+      # Match direct SSH: gitlab-shell sends GL_ID key-<id> so Gitaly hooks authorize the
+      # deploy key, but keeps the owner as user_id in Gitaly call metadata.
+      payload[:GL_ID] = shell_deploy_key.shell_id if shell_deploy_key
+      render json: payload
     end
 
     def render_not_found
@@ -131,7 +186,7 @@ module Repositories
     def git_command
       case action_name
       when 'info_refs'
-        params[:service]
+        params.permit(:service)[:service]
       when 'ssh_upload_pack'
         'git-upload-pack'
       when 'ssh_receive_pack'
@@ -145,6 +200,7 @@ module Repositories
       set_workhorse_internal_api_content_type
 
       params = { authentication_context: authentication_result.authentication_context }
+      params.merge!(pending_repository_params)
       yield(params) if block_given?
 
       render json: Gitlab::Workhorse.git_http_ok(repository, repo_type, user, action_name, **params)
@@ -166,6 +222,21 @@ module Repositories
       render plain: message || exception.message, status: :service_unavailable
     end
 
+    def check_push_rate_limit
+      render_push_rate_limited if push_rate_limited?
+    end
+
+    def push_rate_limited?
+      repo_type.project? &&
+        Gitlab::Repositories::PushRateLimit.throttled?(request: request, user: user, project: project)
+    end
+
+    def render_push_rate_limited
+      response.headers['Retry-After'] = Gitlab::Repositories::PushRateLimit.retry_after.to_s
+      response.headers['RateLimit-Name'] = Gitlab::Repositories::PushRateLimit::KEY.to_s
+      render plain: Gitlab::Repositories::PushRateLimit::MESSAGE, status: :too_many_requests
+    end
+
     def update_fetch_statistics
       return unless project
       return if Gitlab::Database.read_only?
@@ -181,7 +252,21 @@ module Repositories
         repository_path: repository_path,
         redirected_path: redirected_path,
         auth_result_type: auth_result_type,
-        personal_access_token: personal_access_token)
+        personal_access_token: personal_access_token,
+        oauth_access_token: oauth_access_token,
+        supports_pending_repository_creation: workhorse_can_create_repository?)
+    end
+
+    # Same default branch Projects::CreateService gives an eagerly created repository
+    def pending_repository_params
+      return {} unless access.pending_repository_creation?
+
+      { pending_repository_default_branch: project.default_branch_or_main }
+    end
+
+    # Only info_refs and git_receive_pack tell Workhorse to create the repository.
+    def workhorse_can_create_repository?
+      !ssh_over_http_request? && git_command == 'git-receive-pack'
     end
 
     def git_access_protocol
@@ -189,6 +274,7 @@ module Repositories
     end
 
     def access_actor
+      return shell_deploy_key if shell_deploy_key
       return user if user
 
       :ci if ci?
@@ -207,14 +293,10 @@ module Repositories
     def log_user_activity
       Users::ActivityService.new(author: user, project: project, namespace: project&.namespace).execute
 
-      return unless project && user
+      # `user` can be a DeployToken here, and its ID would match an unrelated user.
+      return unless project && user.is_a?(User)
 
-      Gitlab::EventStore.publish(
-        Users::ActivityEvent.new(data: {
-          user_id: user.id,
-          namespace_id: project.root_ancestor.id
-        })
-      )
+      Gitlab::EventStore.publish(Users::ActivityEvent.build(user: user, resource_parent: project))
     end
 
     def append_info_to_payload(payload)

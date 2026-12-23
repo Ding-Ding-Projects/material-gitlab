@@ -11,6 +11,8 @@ module Security
         @db_policy = db_policy
         @yaml_policy = yaml_policy
         @policy_index = policy_index
+        # Rearranged policies are re-indexed before the diff is computed, so keep the stored index
+        @original_policy_index = db_policy.policy_index
       end
 
       def diff
@@ -33,6 +35,8 @@ module Security
 
       private
 
+      attr_reader :original_policy_index
+
       def db_policy_hash
         db_policy.to_policy_hash
       end
@@ -42,7 +46,7 @@ module Security
         # policy type cannot be updated, so it can be ignored
         all_keys = (Array.wrap(db_policy_hash.keys) + Array.wrap(yaml_policy.keys)).uniq - [:rules, :type]
         all_keys.each do |key|
-          db_value = db_policy_hash[key]
+          db_value = key == :policy_index ? original_policy_index : db_policy_hash[key]
           yaml_value = yaml_policy[key]
 
           next if db_value == yaml_value || (db_value.blank? && yaml_value.blank?)
@@ -52,8 +56,17 @@ module Security
       end
 
       def compare_rules(diff)
-        db_rules = Array.wrap(db_policy.rules)
-        yaml_rules = Array.wrap(yaml_policy[:rules])
+        # Schemas of rule-less policy types allow extra keys, so a stray `rules:` must not be diffed
+        return unless db_policy.supports_policy_rules?
+
+        # Skipped rules are never stored, so pairing by position would misalign every rule after one
+        skipped = ->(rule_hash) do
+          Security::Policy.skip_unsupported_rule?(
+            db_policy.type.to_sym, rule_hash, db_policy.security_orchestration_policy_configuration)
+        end
+
+        db_rules = Array.wrap(db_policy.rules).reject { |rule| skipped.call(rule.typed_content.deep_symbolize_keys) }
+        yaml_rules = Array.wrap(yaml_policy[:rules]).reject { |rule| skipped.call(rule) }
 
         created = []
         deleted = []

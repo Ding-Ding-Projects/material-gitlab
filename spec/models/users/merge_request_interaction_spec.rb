@@ -13,7 +13,7 @@ RSpec.describe ::Users::MergeRequestInteraction, feature_category: :code_review_
 
   describe 'declarative policy delegation' do
     it 'delegates to the merge request' do
-      expect(subject.declarative_policy_subject).to eq(merge_request)
+      expect(interaction.declarative_policy_subject).to eq(merge_request)
     end
   end
 
@@ -23,7 +23,7 @@ RSpec.describe ::Users::MergeRequestInteraction, feature_category: :code_review_
     end
 
     context 'when the user can merge' do
-      before do
+      before_all do
         project.add_maintainer(user)
       end
 
@@ -37,7 +37,7 @@ RSpec.describe ::Users::MergeRequestInteraction, feature_category: :code_review_
     end
 
     context 'when the user can update the MR' do
-      before do
+      before_all do
         project.add_developer(user)
       end
 
@@ -91,6 +91,24 @@ RSpec.describe ::Users::MergeRequestInteraction, feature_category: :code_review_
       end
 
       it { is_expected.to be_approved }
+    end
+  end
+
+  describe '#approved_at' do
+    subject { interaction.approved_at }
+
+    context 'when the user has not approved the MR' do
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the user has approved the MR' do
+      before do
+        merge_request.approved_by_users << user
+      end
+
+      it 'returns the approval record timestamp' do
+        is_expected.to be_like_time(merge_request.approvals.find_by(user_id: user.id).created_at)
+      end
     end
   end
 

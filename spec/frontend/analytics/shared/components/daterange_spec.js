@@ -42,18 +42,26 @@ describe('Daterange component', () => {
     });
 
     describe('with a minDate being set', () => {
-      it('emits the change event with the minDate when the user enters a start date before the minDate', async () => {
-        const startDate = new Date('2019-09-01');
-        const endDate = new Date('2019-09-30');
-        const minDate = new Date('2019-06-01');
+      describe('when the user enters a start date before the minDate', () => {
+        let startDate;
+        let endDate;
+        let minDate;
 
-        factory({ show: true, startDate, endDate, minDate }, mountExtended);
-        const input = findDaterangePicker().find('input');
+        beforeEach(async () => {
+          startDate = new Date('2019-09-01');
+          endDate = new Date('2019-09-30');
+          minDate = new Date('2019-06-01');
 
-        input.element.value = '2019-01-01';
-        await input.trigger('change');
+          factory({ show: true, startDate, endDate, minDate }, mountExtended);
+          const input = findDaterangePicker().find('input');
 
-        expect(wrapper.emitted().change).toEqual([[{ startDate: minDate, endDate }]]);
+          input.element.value = '2019-01-01';
+          await input.trigger('change');
+        });
+
+        it('emits the change event with the minDate', () => {
+          expect(wrapper.emitted().change).toEqual([[{ startDate: minDate, endDate }]]);
+        });
       });
     });
 

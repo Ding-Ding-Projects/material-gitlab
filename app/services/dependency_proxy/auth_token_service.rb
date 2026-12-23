@@ -4,20 +4,12 @@ module DependencyProxy
   class AuthTokenService < DependencyProxy::BaseService
     attr_reader :token
 
-    def initialize(token)
-      @token = token
-    end
-
-    def execute
-      JSONWebToken::HMACToken.decode(token, ::Auth::ContainerProxyAuthenticationService.secret).first
-    end
-
     # TODO: Rename to make it obvious how it's used in Gitlab::Auth::RequestAuthenticator
     # which is to return an <object>.<id> that is used as a rack-attack discriminator
     # that way it cannot be confused with `.user_or_token_from_jwt`
     # https://gitlab.com/gitlab-org/gitlab/-/issues/454518
     def self.user_or_deploy_token_from_jwt(raw_jwt)
-      token_payload = self.new(raw_jwt).execute
+      token_payload = new(raw_jwt).execute
 
       if token_payload['user_id']
         User.find(token_payload['user_id'])
@@ -64,6 +56,14 @@ module DependencyProxy
 
     def self.get_deploy_token(raw_token)
       DeployToken.active.find_by_token(raw_token)
+    end
+
+    def initialize(token)
+      @token = token
+    end
+
+    def execute
+      JSONWebToken::HMACToken.decode(token, ::Auth::ContainerProxyAuthenticationService.secrets).first
     end
   end
 end

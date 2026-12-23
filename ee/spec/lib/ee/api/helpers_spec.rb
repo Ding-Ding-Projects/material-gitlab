@@ -30,7 +30,9 @@ RSpec.describe EE::API::Helpers, feature_category: :shared do
     let(:invalid_geo_auth_header) { "#{::Gitlab::Geo::BaseRequest::GITLAB_GEO_AUTH_TOKEN_TYPE}...Test" }
 
     it 'rescues from ::Gitlab::Geo::InvalidDecryptionKeyError' do
-      expect_any_instance_of(::Gitlab::Geo::JwtRequestDecoder).to receive(:decode) { raise ::Gitlab::Geo::InvalidDecryptionKeyError }
+      expect_next_instance_of(::Gitlab::Geo::JwtRequestDecoder) do |instance|
+        expect(instance).to receive(:decode) { raise ::Gitlab::Geo::InvalidDecryptionKeyError }
+      end
 
       header 'Authorization', invalid_geo_auth_header
       get 'protected', params: { current_user: 'test' }
@@ -39,7 +41,9 @@ RSpec.describe EE::API::Helpers, feature_category: :shared do
     end
 
     it 'rescues from ::Gitlab::Geo::InvalidSignatureTimeError' do
-      allow_any_instance_of(::Gitlab::Geo::JwtRequestDecoder).to receive(:decode) { raise ::Gitlab::Geo::InvalidSignatureTimeError }
+      allow_next_instance_of(::Gitlab::Geo::JwtRequestDecoder) do |instance|
+        allow(instance).to receive(:decode) { raise ::Gitlab::Geo::InvalidSignatureTimeError }
+      end
 
       header 'Authorization', invalid_geo_auth_header
       get 'protected', params: { current_user: 'test' }
@@ -48,7 +52,9 @@ RSpec.describe EE::API::Helpers, feature_category: :shared do
     end
 
     it 'returns unauthorized response when scope is not valid' do
-      allow_any_instance_of(::Gitlab::Geo::JwtRequestDecoder).to receive(:decode).and_return(scope: 'invalid_scope')
+      allow_next_instance_of(::Gitlab::Geo::JwtRequestDecoder) do |instance|
+        allow(instance).to receive(:decode).and_return(scope: 'invalid_scope')
+      end
 
       header 'Authorization', 'test'
       get 'protected', params: { current_user: 'test' }
@@ -72,7 +78,7 @@ RSpec.describe EE::API::Helpers, feature_category: :shared do
       expect { helpers_instance.authorize_change_param(project, :change_commit_committer_check) }.not_to raise_error
     end
 
-    context 'unauthorized param' do
+    context 'with unauthorized param' do
       let(:exception) { Exception.new('Forbidden') }
 
       before do
@@ -116,13 +122,13 @@ RSpec.describe EE::API::Helpers, feature_category: :shared do
         helpers_instance.instance_variable_set(:@current_user, job.user)
       end
 
-      context 'public project' do
+      context 'with public project' do
         it 'returns requested project' do
           expect(helpers_instance.find_project!(project.id)).to eq(project)
         end
       end
 
-      context 'private project without access' do
+      context 'with private project without access' do
         before do
           project.update_column(:visibility_level, Gitlab::VisibilityLevel.level_value('private'))
         end
@@ -178,7 +184,7 @@ RSpec.describe EE::API::Helpers, feature_category: :shared do
   end
 
   describe '#find_subscription_add_on!' do
-    subject(:find_or_create_subscription_add_on!) { helper.find_or_create_subscription_add_on!(name) }
+    subject(:find_subscription_add_on!) { helper.find_subscription_add_on!(name) }
 
     let(:helper) do
       klass = Class.new do
@@ -189,7 +195,7 @@ RSpec.describe EE::API::Helpers, feature_category: :shared do
       klass.new
     end
 
-    let(:name) { GitlabSubscriptions::AddOn.names.each_key.first }
+    let(:name) { GitlabSubscriptions::SystemDefined::AddOn.names.each_key.first }
 
     context 'when add-on name is not a defined one' do
       let(:name) { 'non-existing-add-on' }
@@ -197,25 +203,15 @@ RSpec.describe EE::API::Helpers, feature_category: :shared do
       it 'returns not found' do
         allow(helper).to receive(:not_found!).and_raise(ActiveRecord::RecordNotFound)
 
-        expect { find_or_create_subscription_add_on! }.to raise_error(ActiveRecord::RecordNotFound)
-      end
-    end
-
-    context 'when add-on does not exist' do
-      it 'creates the add-on' do
-        expect { find_or_create_subscription_add_on! }.to change { GitlabSubscriptions::AddOn.count }
-        expect(GitlabSubscriptions::AddOn.last).to have_attributes(
-          name: name,
-          description: GitlabSubscriptions::AddOn.descriptions[name.to_sym]
-        )
+        expect { find_subscription_add_on! }.to raise_error(ActiveRecord::RecordNotFound)
       end
     end
 
     context 'when add-on exists' do
       it 'returns found add-on' do
-        subscription_add_on = create(:gitlab_subscription_add_on, name: name)
+        subscription_add_on = GitlabSubscriptions::SystemDefined::AddOn.find_by!(name: name)
 
-        expect(find_or_create_subscription_add_on!).to eq(subscription_add_on)
+        expect(find_subscription_add_on!).to eq(subscription_add_on)
       end
     end
   end
@@ -227,7 +223,7 @@ RSpec.describe EE::API::Helpers, feature_category: :shared do
     end
 
     let(:namespace) { create(:group) }
-    let(:subscription_add_on) { create(:gitlab_subscription_add_on) }
+    let(:subscription_add_on) { GitlabSubscriptions::SystemDefined::AddOn.find_by!(name: 'code_suggestions') }
 
     shared_examples 'not found' do
       it 'returns not found' do

@@ -6,7 +6,7 @@ RSpec.describe Gitlab::InstrumentationHelper do
   describe '.add_instrumentation_data', :request_store, feature_category: :global_search do
     let(:payload) { {} }
 
-    subject { described_class.add_instrumentation_data(payload) }
+    subject(:execute) { described_class.add_instrumentation_data(payload) }
 
     # We don't want to interact with Elasticsearch in GitLab FOSS so we test
     # this in ee/ only. The code exists in FOSS and won't do anything.
@@ -14,7 +14,7 @@ RSpec.describe Gitlab::InstrumentationHelper do
       it 'adds Elasticsearch data' do
         ensure_elasticsearch_index!
 
-        subject
+        execute
 
         expect(payload[:elasticsearch_calls]).to be > 0
         expect(payload[:elasticsearch_duration_s]).to be > 0
@@ -35,7 +35,7 @@ RSpec.describe Gitlab::InstrumentationHelper do
         search_results = Search::Zoekt::SearchResults.new(nil, 'query', nil, group_id: group.id, node_id: node_id)
         search_results.objects('blobs')
 
-        subject
+        execute
 
         expect(payload[:zoekt_calls]).to be > 0
         expect(payload[:zoekt_duration_s]).to be > 0

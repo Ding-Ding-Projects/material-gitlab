@@ -1,5 +1,5 @@
 <script>
-import { GlTooltipDirective, GlModal } from '@gitlab/ui';
+import { GlModal } from '@gitlab/ui';
 import { createAlert } from '~/alert';
 import { __, s__, sprintf } from '~/locale';
 import deleteEnvironmentMutation from '../graphql/mutations/delete_environment.mutation.graphql';
@@ -9,9 +9,6 @@ export default {
   name: 'DeleteEnvironmentModal',
   components: {
     GlModal,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   props: {
     environment: {

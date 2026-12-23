@@ -12,6 +12,12 @@ This document outlines the process for developing AI features for GitLab Duo Sel
 For the current list of models available to GitLab team members for development purposes, see the
 [supported models documentation](../../administration/gitlab_duo_self_hosted/supported_models_and_hardware_requirements.md#supported-models).
 
+### Gaining access to OpenAI
+
+To gain access to OpenAI, first create an [access request](https://gitlab.com/gitlab-com/team-member-epics/access-requests/-/work_items) and assign to `@wortschi`, `@timzallmann`, or `@mnohr` once approved.
+
+Once access is granted, navigate to `https://platform.openai.com/api-keys` to create an API key.
+
 ### Gaining access to models on Fireworks AI
 
 To gain access to Fireworks AI, first create an [access request in the Lumos App Store](https://handbook.gitlab.com/handbook/security/corporate/systems/lumos/ar/).
@@ -56,7 +62,7 @@ Alternatively, to generate access keys on AWS, you can follow this [video on how
 
 ## Setting up your GDK environment
 
-GitLab Duo Self-Hosted requires that your GDK environment runs on Self-Managed mode. It does not work in Multi-Tenant/SaaS mode.
+GitLab Duo Self-Hosted requires that your GDK environment runs on GitLab Self-Managed mode. It does not work in Multi-Tenant/SaaS mode.
 
 To set up your GDK environment to run the GitLab Duo Self-Hosted, follow the steps in this [AI development documentation](_index.md#run-gitlabduosetup-task), under **GitLab Self-Managed / Dedicated mode**.
 
@@ -78,10 +84,13 @@ To use the hosted models, set the following environment variables on your AI Gat
    AIGW_LOGGING__ENABLE_LITELLM_LOGGING=true
    ```
 
-1. In the `GDK_ROOT/env.runit` file, set the following variables:
+1. In the `env` section of the
+   [`GDK_ROOT/gdk.yml`](https://gitlab-org.gitlab.io/gitlab-development-kit/configuration/#environment-variables) file,
+   set the following variables:
 
-   ```plaintext
-   export GITLAB_SIMULATE_SAAS=0
+   ```yaml
+   env:
+     GITLAB_SIMULATE_SAAS: "0"
    ```
 
 1. Restart your GDK for the changes to take effect using `gdk restart`.

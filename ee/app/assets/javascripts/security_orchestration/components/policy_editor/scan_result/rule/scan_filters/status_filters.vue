@@ -8,7 +8,6 @@ export default {
   NEWLY_DETECTED,
   PREVIOUSLY_EXISTING,
   i18n: {
-    secondFilterLabel: __('or'),
     firstFilterLabel: s__('ScanResultPolicy|Status is:'),
   },
   name: 'StatusFilters',
@@ -37,9 +36,7 @@ export default {
       return Boolean(this.filters[NEWLY_DETECTED] && this.filters[PREVIOUSLY_EXISTING]);
     },
     secondFilterLabel() {
-      return this.allFiltersSelected
-        ? this.$options.i18n.secondFilterLabel
-        : this.$options.i18n.firstFilterLabel;
+      return this.allFiltersSelected ? __('or') : this.$options.i18n.firstFilterLabel;
     },
     secondFilterLabelClasses() {
       const baseClasses = '!gl-text-base !gl-w-12 !gl-pl-0';

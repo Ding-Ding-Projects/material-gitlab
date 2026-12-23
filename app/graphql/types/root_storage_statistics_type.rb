@@ -4,6 +4,8 @@ module Types
   class RootStorageStatisticsType < BaseObject
     graphql_name 'RootStorageStatistics'
 
+    authorize_granular_token parent_authorizes: :read_namespace
+
     authorize :read_statistics
 
     field :build_artifacts_size, GraphQL::Types::Float, null: false, description: 'CI artifacts size in bytes.'

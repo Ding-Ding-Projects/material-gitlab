@@ -6,7 +6,7 @@ module API
 
     before { authenticate_non_get! }
 
-    feature_category :source_code_management
+    feature_category :repository_services
 
     helpers do
       def find_merge_request_approval_rule(merge_request, id)
@@ -15,8 +15,8 @@ module API
     end
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
-      requires :merge_request_iid, type: Integer, desc: 'The IID of a merge request'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
+      requires :merge_request_iid, type: Integer, desc: 'Internal ID of the merge request.'
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       segment ':id/merge_requests/:merge_request_iid/approval_rules' do
@@ -24,11 +24,13 @@ module API
           detail 'Lists all approval rules and any associated details for a specified merge request. Use the `page` ' \
             'and `per_page` pagination parameters to restrict the list of approval rules.'
           success ::API::Entities::MergeRequestApprovalRule
+          is_array true
           tags %w[merge_request_approvals]
         end
         params do
           use :pagination
         end
+        route_setting :tier, :premium
         route_setting :authorization, permissions: :read_merge_request_approval_rule, boundary_type: :project
         get '/', urgency: :low do
           merge_request = find_merge_request_with_access(params[:merge_request_iid])
@@ -43,18 +45,19 @@ module API
         desc 'Create an approval rule for a merge request' do
           detail 'Creates an approval rule for a specified merge request. If `approval_project_rule_id` is set with ' \
             'the ID of an existing approval rule from the project, this endpoint copies the values for `name`, ' \
-            '`users`, and `groups` from the project rule.'
+            '`users`, and `groups` from the project rule, and uses the `approvals_required` value you specify.'
           success ::API::Entities::MergeRequestApprovalRule
           tags %w[merge_request_approvals]
         end
         params do
-          requires :name, type: String, desc: 'The name of the approval rule'
-          requires :approvals_required, type: Integer, desc: 'The number of required approvals for this rule'
-          optional :approval_project_rule_id, type: Integer, desc: 'The ID of a project-level approval rule'
-          optional :user_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'The user ids for this rule'
-          optional :group_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'The group ids for this rule'
-          optional :usernames, type: Array[String], coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce, desc: 'The usernames for this rule'
+          requires :name, type: String, desc: 'Name of the approval rule. Limited to 1024 characters.'
+          requires :approvals_required, type: Integer, desc: 'Number of required approvals for the rule.'
+          optional :approval_project_rule_id, type: Integer, desc: 'ID of a project-level approval rule.'
+          optional :user_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'IDs of users to add as approvers. If used with `usernames`, adds both lists of users.'
+          optional :group_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'IDs of groups to add as approvers.'
+          optional :usernames, type: Array[String], coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce, desc: 'Usernames of users to add as approvers. If used with `user_ids`, adds both lists of users.'
         end
+        route_setting :tier, :premium
         route_setting :authorization, permissions: :create_merge_request_approval_rule, boundary_type: :project
         post do
           merge_request = find_merge_request_with_access(params[:merge_request_iid], :update_approvers)
@@ -68,7 +71,7 @@ module API
         end
 
         params do
-          requires :approval_rule_id, type: Integer, desc: 'The ID of a merge request approval rule'
+          requires :approval_rule_id, type: Integer, desc: 'ID of the merge request approval rule.'
         end
         segment ':approval_rule_id' do
           desc 'Retrieve an approval rule for a specific merge request' do
@@ -77,8 +80,9 @@ module API
             tags %w[merge_request_approvals]
           end
           params do
-            requires :approval_rule_id, type: Integer, desc: 'The ID of a merge request approval rule'
+            requires :approval_rule_id, type: Integer, desc: 'ID of the merge request approval rule.'
           end
+          route_setting :tier, :premium
           route_setting :authorization, permissions: :read_merge_request_approval_rule, boundary_type: :project
           get do
             merge_request = find_merge_request_with_access(params[:merge_request_iid])
@@ -95,14 +99,15 @@ module API
             tags %w[merge_request_approvals]
           end
           params do
-            requires :approval_rule_id, type: Integer, desc: 'The ID of a merge request approval rule'
-            optional :name, type: String, desc: 'The name of the approval rule'
-            optional :approvals_required, type: Integer, desc: 'The number of required approvals for this rule'
-            optional :user_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'The user ids for this rule'
-            optional :group_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'The group ids for this rule'
-            optional :usernames, type: Array[String], coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce, desc: 'The group ids for this rule'
-            optional :remove_hidden_groups, type: Boolean, desc: 'Whether hidden groups should be removed'
+            requires :approval_rule_id, type: Integer, desc: 'ID of the merge request approval rule.'
+            optional :name, type: String, desc: 'Name of the approval rule. Limited to 1024 characters.'
+            optional :approvals_required, type: Integer, desc: 'Number of required approvals for the rule.'
+            optional :user_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'IDs of users to add as approvers. If used with `usernames`, adds both lists of users.'
+            optional :group_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'IDs of groups to add as approvers.'
+            optional :usernames, type: Array[String], coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce, desc: 'Usernames of users to add as approvers. If used with `user_ids`, adds both lists of users.'
+            optional :remove_hidden_groups, type: Boolean, desc: 'If `true`, removes hidden groups.'
           end
+          route_setting :tier, :premium
           route_setting :authorization, permissions: :update_merge_request_approval_rule, boundary_type: :project
           put do
             merge_request = find_merge_request_with_access(params[:merge_request_iid], :update_approvers)
@@ -124,8 +129,9 @@ module API
             tags %w[merge_request_approvals]
           end
           params do
-            requires :approval_rule_id, type: Integer, desc: 'The ID of a merge request approval rule'
+            requires :approval_rule_id, type: Integer, desc: 'ID of the merge request approval rule.'
           end
+          route_setting :tier, :premium
           route_setting :authorization, permissions: :delete_merge_request_approval_rule, boundary_type: :project
           delete do
             merge_request = find_merge_request_with_access(params[:merge_request_iid], :update_approvers)

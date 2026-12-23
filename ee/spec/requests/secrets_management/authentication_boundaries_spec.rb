@@ -31,64 +31,107 @@ RSpec.describe 'Secrets Manager Access Control', :gitlab_secrets_manager, featur
     SecretsManagement::GroupSecretsManagerJwt.new(current_user: user, group: group).encoded
   end
 
+  let_it_be(:namespace) { create(:namespace) }
+  let_it_be(:root_group) { create(:group) }
+  let_it_be(:root_group_owner) { create(:user, owner_of: root_group) }
+
+  let_it_be_with_reload(:project) { create(:project, :repository, namespace: namespace) }
+  let_it_be_with_reload(:project_in_same_namespace) { create(:project, :repository, namespace: namespace) }
+  let_it_be(:project_in_root_group) do
+    create(:project, :repository, namespace: root_group, creator: root_group_owner)
+  end
+
+  let_it_be(:project_owner) { create(:user, owner_of: project) }
+  let_it_be(:project_developer) { create(:user, developer_of: project) }
+  let_it_be(:owner_of_project_in_same_namespace) { create(:user, owner_of: project_in_same_namespace) }
+
+  let_it_be(:forked_project) { fork_project(project, project_owner, repository: true) }
+
+  let_it_be(:merge_request) do
+    create(:merge_request, :skip_diff_creation, source_project: forked_project, source_branch: 'feature',
+      target_project: project, target_branch: 'master')
+  end
+
+  let_it_be_with_refind(:project_secrets_manager) { create(:project_secrets_manager, project: project) }
+  let_it_be_with_refind(:secrets_manager_of_project_in_same_namespace) do
+    create(:project_secrets_manager, project: project_in_same_namespace)
+  end
+
+  let_it_be_with_refind(:secrets_manager_of_forked_project) do
+    create(:project_secrets_manager, project: forked_project)
+  end
+
+  let_it_be_with_reload(:root_group_secrets_manager) { create(:group_secrets_manager, group: root_group) }
+
+  let_it_be_with_refind(:project_pipeline) do
+    create(
+      :ci_pipeline,
+      project: project,
+      sha: project.commit.id,
+      ref: project.default_branch,
+      status: 'success',
+      user: project_developer
+    )
+  end
+
+  let_it_be_with_refind(:pipeline_of_project_in_same_namespace) do
+    create(
+      :ci_pipeline,
+      project: project_in_same_namespace,
+      sha: project_in_same_namespace.commit.id,
+      ref: project_in_same_namespace.default_branch,
+      status: 'success',
+      user: owner_of_project_in_same_namespace
+    )
+  end
+
+  let_it_be_with_refind(:merge_request_pipeline_from_forked_project_running_in_original_project) do
+    create(
+      :ci_pipeline,
+      source: :merge_request_event,
+      merge_request: merge_request,
+      project: project,
+      ref: merge_request.ref_path,
+      status: 'success',
+      user: project_owner
+    )
+  end
+
+  let_it_be_with_refind(:merge_request_pipeline_from_forked_project_running_in_forked_project) do
+    create(
+      :ci_pipeline,
+      source: :merge_request_event,
+      merge_request: merge_request,
+      project: forked_project,
+      ref: merge_request.ref_path,
+      status: 'success',
+      user: project_owner
+    )
+  end
+
+  let_it_be(:pipeline_in_root_group_project) do
+    create(:ci_pipeline, project: project_in_root_group, sha: project_in_root_group.commit.id,
+      ref: project_in_root_group.default_branch, status: 'success', user: root_group_owner)
+  end
+
+  let_it_be_with_refind(:build_in_root_group_project) do
+    create(:ee_ci_build, pipeline: pipeline_in_root_group_project, user: root_group_owner)
+  end
+
   describe 'JWT Authentication Scenarios' do
     context 'with project-level authentication' do
       using RSpec::Parameterized::TableSyntax
 
       # Project-specific resources
-      let_it_be(:namespace_one) { create(:namespace) }
       let_it_be(:namespace_two) { create(:namespace) }
 
-      let_it_be_with_reload(:project) { create(:project, :repository, namespace: namespace_one) }
-      let_it_be_with_reload(:project_in_same_namespace) { create(:project, :repository, namespace: namespace_one) }
       let_it_be_with_reload(:project_in_different_namespace) { create(:project, :repository, namespace: namespace_two) }
 
-      let_it_be(:project_owner) { create(:user, owner_of: project) }
       let_it_be(:forked_project_owner) { project_owner }
-      let_it_be(:project_developer) { create(:user, developer_of: project) }
-      let_it_be(:owner_of_project_in_same_namespace) { create(:user, owner_of: project_in_same_namespace) }
       let_it_be(:owner_of_project_in_different_namespace) { create(:user, owner_of: project_in_different_namespace) }
-
-      let_it_be(:forked_project) { fork_project(project, project_owner, repository: true) }
-
-      let_it_be(:merge_request) do
-        create(:merge_request, source_project: forked_project, source_branch: 'feature', target_project: project,
-          target_branch: 'master')
-      end
-
-      let_it_be_with_refind(:project_secrets_manager) { create(:project_secrets_manager, project: project) }
-      let_it_be_with_refind(:secrets_manager_of_project_in_same_namespace) do
-        create(:project_secrets_manager, project: project_in_same_namespace)
-      end
 
       let_it_be_with_refind(:secrets_manager_of_project_in_different_namespace) do
         create(:project_secrets_manager, project: project_in_different_namespace)
-      end
-
-      let_it_be_with_refind(:secrets_manager_of_forked_project) do
-        create(:project_secrets_manager, project: forked_project)
-      end
-
-      let_it_be_with_refind(:project_pipeline) do
-        create(
-          :ci_pipeline,
-          project: project,
-          sha: project.commit.id,
-          ref: project.default_branch,
-          status: 'success',
-          user: project_developer
-        )
-      end
-
-      let_it_be_with_refind(:pipeline_of_project_in_same_namespace) do
-        create(
-          :ci_pipeline,
-          project: project_in_same_namespace,
-          sha: project_in_same_namespace.commit.id,
-          ref: project_in_same_namespace.default_branch,
-          status: 'success',
-          user: owner_of_project_in_same_namespace
-        )
       end
 
       let_it_be_with_refind(:pipeline_of_project_in_different_namespace) do
@@ -102,46 +145,25 @@ RSpec.describe 'Secrets Manager Access Control', :gitlab_secrets_manager, featur
         )
       end
 
-      let_it_be_with_refind(:merge_request_pipeline_from_forked_project_running_in_original_project) do
-        create(
-          :ci_pipeline,
-          source: :merge_request_event,
-          merge_request: merge_request,
-          project: project,
-          ref: merge_request.ref_path,
-          status: 'success',
-          user: project_owner
-        )
+      let_it_be_with_refind(:project_build) do
+        create(:ee_ci_build, pipeline: project_pipeline, user: project_developer)
       end
 
-      let_it_be_with_refind(:merge_request_pipeline_from_forked_project_running_in_forked_project) do
-        create(
-          :ci_pipeline,
-          source: :merge_request_event,
-          merge_request: merge_request,
-          project: forked_project,
-          ref: merge_request.ref_path,
-          status: 'success',
-          user: project_owner
-        )
-      end
-
-      let(:project_build) { create(:ee_ci_build, pipeline: project_pipeline, user: project_developer) }
-      let(:build_of_project_in_same_namespace) do
+      let_it_be_with_refind(:build_of_project_in_same_namespace) do
         create(:ee_ci_build, pipeline: pipeline_of_project_in_same_namespace, user: owner_of_project_in_same_namespace)
       end
 
-      let(:build_of_project_in_different_namespace) do
+      let_it_be_with_refind(:build_of_project_in_different_namespace) do
         create(:ee_ci_build, pipeline: pipeline_of_project_in_different_namespace,
           user: owner_of_project_in_different_namespace)
       end
 
-      let(:forked_project_build_running_in_original_project) do
+      let_it_be_with_refind(:forked_project_build_running_in_original_project) do
         create(:ee_ci_build, pipeline: merge_request_pipeline_from_forked_project_running_in_original_project,
           user: project_owner)
       end
 
-      let(:forked_project_build_running_in_forked_project) do
+      let_it_be_with_refind(:forked_project_build_running_in_forked_project) do
         create(:ee_ci_build, pipeline: merge_request_pipeline_from_forked_project_running_in_forked_project,
           user: project_owner)
       end
@@ -309,33 +331,36 @@ RSpec.describe 'Secrets Manager Access Control', :gitlab_secrets_manager, featur
       # unrelated_group
       #   - project_in_unrelated_group
 
-      let_it_be(:root_group) { create(:group) }
       let_it_be(:subgroup) { create(:group, parent: root_group) }
       let_it_be(:child_subgroup) { create(:group, parent: subgroup) }
       let_it_be(:sibling_group) { create(:group, parent: root_group) }
       let_it_be(:unrelated_group) { create(:group) }
 
-      let_it_be(:project_in_root_group) { create(:project, :repository, namespace: root_group) }
-      let_it_be(:project_in_subgroup) { create(:project, :repository, namespace: subgroup) }
-      let_it_be(:project_in_child_subgroup) { create(:project, :repository, namespace: child_subgroup) }
-      let_it_be(:project_in_sibling_group) { create(:project, :repository, namespace: sibling_group) }
-      let_it_be(:project_in_unrelated_group) { create(:project, :repository, namespace: unrelated_group) }
+      let_it_be(:project_in_subgroup) do
+        create(:project, :repository, namespace: subgroup, creator: root_group_owner)
+      end
+
+      let_it_be(:project_in_child_subgroup) do
+        create(:project, :repository, namespace: child_subgroup, creator: root_group_owner)
+      end
+
+      let_it_be(:project_in_sibling_group) do
+        create(:project, :repository, namespace: sibling_group, creator: root_group_owner)
+      end
+
+      let_it_be(:project_in_unrelated_group) do
+        create(:project, :repository, namespace: unrelated_group, creator: root_group_owner)
+      end
+
       let_it_be(:forked_project_from_subgroup) { fork_project(project_in_subgroup, subgroup_owner, repository: true) }
 
-      let_it_be(:root_group_owner) { create(:user, owner_of: root_group) }
       let_it_be(:subgroup_owner) { create(:user, owner_of: subgroup) }
       let_it_be(:child_subgroup_owner) { create(:user, owner_of: child_subgroup) }
       let_it_be(:unrelated_group_user) { create(:user, owner_of: unrelated_group) }
 
-      let_it_be_with_reload(:root_group_secrets_manager) { create(:group_secrets_manager, group: root_group) }
       let_it_be_with_reload(:subgroup_secrets_manager) { create(:group_secrets_manager, group: subgroup) }
 
       # Group pipelines
-      let_it_be(:pipeline_in_root_group_project) do
-        create(:ci_pipeline, project: project_in_root_group, sha: project_in_root_group.commit.id,
-          ref: project_in_root_group.default_branch, status: 'success', user: root_group_owner)
-      end
-
       let_it_be(:pipeline_in_subgroup_project) do
         create(:ci_pipeline, project: project_in_subgroup, sha: project_in_subgroup.commit.id,
           ref: project_in_subgroup.default_branch, status: 'success', user: subgroup_owner)
@@ -362,10 +387,6 @@ RSpec.describe 'Secrets Manager Access Control', :gitlab_secrets_manager, featur
       end
 
       # Group builds
-      let(:build_in_root_group_project) do
-        create(:ee_ci_build, pipeline: pipeline_in_root_group_project, user: root_group_owner)
-      end
-
       let(:build_in_subgroup_project) do
         create(:ee_ci_build, pipeline: pipeline_in_subgroup_project, user: subgroup_owner)
       end
@@ -549,37 +570,7 @@ RSpec.describe 'Secrets Manager Access Control', :gitlab_secrets_manager, featur
     context 'with cross-type authentication (project vs group isolation)' do
       using RSpec::Parameterized::TableSyntax
 
-      # Cross-type resources (minimal setup for isolation tests)
-      let_it_be(:namespace) { create(:namespace) }
-      let_it_be(:project) { create(:project, :repository, namespace: namespace) }
-      let_it_be(:project_owner) { create(:user, owner_of: project) }
-      let_it_be_with_refind(:project_secrets_manager) { create(:project_secrets_manager, project: project) }
-
-      let_it_be(:root_group) { create(:group) }
-      let_it_be(:project_in_root_group) { create(:project, :repository, namespace: root_group) }
-      let_it_be(:root_group_owner) { create(:user, owner_of: root_group) }
-      let_it_be_with_reload(:root_group_secrets_manager) { create(:group_secrets_manager, group: root_group) }
-
-      let_it_be_with_refind(:project_pipeline) do
-        create(
-          :ci_pipeline,
-          project: project,
-          sha: project.commit.id,
-          ref: project.default_branch,
-          status: 'success',
-          user: project_owner
-        )
-      end
-
-      let_it_be(:pipeline_in_root_group_project) do
-        create(:ci_pipeline, project: project_in_root_group, sha: project_in_root_group.commit.id,
-          ref: project_in_root_group.default_branch, status: 'success', user: root_group_owner)
-      end
-
       let(:project_build) { create(:ee_ci_build, pipeline: project_pipeline, user: project_owner) }
-      let(:build_in_root_group_project) do
-        create(:ee_ci_build, pipeline: pipeline_in_root_group_project, user: root_group_owner)
-      end
 
       before do
         clean_all_kv_secrets_engines
@@ -684,16 +675,7 @@ RSpec.describe 'Secrets Manager Access Control', :gitlab_secrets_manager, featur
     end
 
     context 'with group pipeline authentication using environment and protected ref claims' do
-      let_it_be(:root_group) { create(:group) }
-      let_it_be(:project_in_root_group) { create(:project, :repository, namespace: root_group) }
-      let_it_be(:root_group_owner) { create(:user, owner_of: root_group) }
-      let_it_be_with_reload(:root_group_secrets_manager) { create(:group_secrets_manager, group: root_group) }
       let_it_be(:environment) { create(:environment, project: project_in_root_group, name: 'production') }
-
-      let_it_be(:pipeline_in_root_group_project) do
-        create(:ci_pipeline, project: project_in_root_group, sha: project_in_root_group.commit.id,
-          ref: project_in_root_group.default_branch, status: 'success', user: root_group_owner)
-      end
 
       let(:build_with_environment) do
         create(:ee_ci_build, :with_deployment, pipeline: pipeline_in_root_group_project,
@@ -765,80 +747,78 @@ RSpec.describe 'Secrets Manager Access Control', :gitlab_secrets_manager, featur
         expect(policies).to include("pipelines/combined/unprotected/env/#{env_hex}")
       end
     end
+
+    context 'when a custom CI/CD ID token issuer URL is configured' do
+      let_it_be_with_refind(:project_build) do
+        create(:ee_ci_build, pipeline: project_pipeline, user: project_owner)
+      end
+
+      let(:custom_issuer_url) { 'https://oidc-bucket.s3.example.com' }
+
+      let(:project_pipeline_mount) do
+        {
+          auth_mount: project_secrets_manager.ci_auth_mount,
+          role: project_secrets_manager.ci_auth_role,
+          use_cel_auth: true,
+          auth_namespace: project_secrets_manager.full_project_namespace_path,
+          namespace: project_secrets_manager.full_project_namespace_path
+        }
+      end
+
+      let(:group_pipeline_mount) do
+        {
+          auth_mount: root_group_secrets_manager.ci_auth_mount,
+          role: root_group_secrets_manager.ci_auth_role,
+          use_cel_auth: true,
+          auth_namespace: root_group_secrets_manager.full_group_namespace_path,
+          namespace: root_group_secrets_manager.full_group_namespace_path
+        }
+      end
+
+      before do
+        allow(Gitlab.config.ci_id_tokens).to receive(:issuer_url).and_return(custom_issuer_url)
+
+        clean_all_kv_secrets_engines
+        provision_project_secrets_manager(project_secrets_manager, project_owner)
+        provision_group_secrets_manager(root_group_secrets_manager, root_group_owner)
+      end
+
+      it 'authenticates a pipeline on the project pipeline auth mount' do
+        client = SecretsManagement::TestClient.new(jwt: project_secrets_manager.ci_jwt(project_build),
+          **project_pipeline_mount)
+
+        result = client.jwt_login
+
+        expect(result[:success]).to be(true), result[:error]
+        expect(result[:token]).to be_present
+      end
+
+      it 'authenticates a pipeline on the group pipeline auth mount' do
+        client = SecretsManagement::TestClient.new(
+          jwt: root_group_secrets_manager.ci_jwt(build_in_root_group_project), **group_pipeline_mount
+        )
+
+        result = client.jwt_login
+
+        expect(result[:success]).to be(true), result[:error]
+        expect(result[:token]).to be_present
+      end
+
+      it 'still rejects a pipeline token that carries the custom issuer' do
+        claims = JWT.decode(project_secrets_manager.ci_jwt(project_build), nil, false).first
+        signing_key = OpenSSL::PKey::RSA.new(Gitlab::CurrentSettings.ci_jwt_signing_key)
+        jwt = JWT.encode(claims.merge('iss' => custom_issuer_url), signing_key, 'RS256')
+        client = SecretsManagement::TestClient.new(jwt: jwt, **project_pipeline_mount)
+
+        result = client.jwt_login
+
+        expect(result[:success]).to be(false)
+        expect(result[:error]).to include('invalid issuer (iss) claim')
+      end
+    end
   end
 
   describe 'JWT Authorization Scenarios' do
-    # Project authorization resources
-    let_it_be(:namespace) { create(:namespace) }
-    let_it_be_with_reload(:project) { create(:project, :repository, namespace: namespace) }
-    let_it_be(:project_in_same_namespace) { create(:project, :repository, namespace: namespace) }
-    let_it_be(:project_owner) { create(:user, owner_of: project) }
-    let_it_be(:forked_project_owner) { project_owner }
-    let_it_be(:project_developer) { create(:user, developer_of: project) }
-    let_it_be(:owner_of_project_in_same_namespace) { create(:user, owner_of: project_in_same_namespace) }
-
-    let_it_be(:forked_project) { fork_project(project, project_owner, repository: true) }
-
-    let_it_be_with_refind(:project_secrets_manager) { create(:project_secrets_manager, project: project) }
-    let_it_be_with_refind(:secrets_manager_of_project_in_same_namespace) do
-      create(:project_secrets_manager, project: project_in_same_namespace)
-    end
-
-    let_it_be_with_refind(:secrets_manager_of_forked_project) do
-      create(:project_secrets_manager, project: forked_project)
-    end
-
-    let_it_be(:merge_request) do
-      create(:merge_request, source_project: forked_project, source_branch: 'feature', target_project: project,
-        target_branch: 'master')
-    end
-
-    let_it_be_with_refind(:project_pipeline) do
-      create(
-        :ci_pipeline,
-        project: project,
-        sha: project.commit.id,
-        ref: project.default_branch,
-        status: 'success',
-        user: project_developer
-      )
-    end
-
-    let_it_be_with_refind(:pipeline_of_project_in_same_namespace) do
-      create(
-        :ci_pipeline,
-        project: project_in_same_namespace,
-        sha: project_in_same_namespace.commit.id,
-        ref: project_in_same_namespace.default_branch,
-        status: 'success',
-        user: owner_of_project_in_same_namespace
-      )
-    end
-
-    let_it_be_with_refind(:merge_request_pipeline_from_forked_project_running_in_original_project) do
-      create(
-        :ci_pipeline,
-        source: :merge_request_event,
-        merge_request: merge_request,
-        project: project,
-        ref: merge_request.ref_path,
-        status: 'success',
-        user: project_owner
-      )
-    end
-
-    let_it_be_with_refind(:merge_request_pipeline_from_forked_project_running_in_forked_project) do
-      create(
-        :ci_pipeline,
-        source: :merge_request_event,
-        merge_request: merge_request,
-        project: forked_project,
-        ref: merge_request.ref_path,
-        status: 'success',
-        user: project_owner
-      )
-    end
-
     let(:project_build) { create(:ee_ci_build, pipeline: project_pipeline, user: project_developer) }
     let(:build_of_project_in_same_namespace) do
       create(:ee_ci_build, pipeline: pipeline_of_project_in_same_namespace, user: owner_of_project_in_same_namespace)
@@ -933,7 +913,8 @@ RSpec.describe 'Secrets Manager Access Control', :gitlab_secrets_manager, featur
 
     let(:base_secrets_manager_client) do
       SecretsManagement::SecretsManagerClient.new(
-        jwt: build_secrets_manager_jwt(user: project_owner, project: project)
+        jwt: build_secrets_manager_jwt(user: project_owner, project: project),
+        namespace: project_secrets_manager.full_project_namespace_path
       )
     end
 
@@ -975,51 +956,35 @@ RSpec.describe 'Secrets Manager Access Control', :gitlab_secrets_manager, featur
   end
 
   describe 'Group JWT Authorization Scenarios' do
-    let_it_be(:group) { create(:group) }
-    let_it_be(:project_in_group) { create(:project, :repository, namespace: group) }
-    let_it_be(:group_owner) { create(:user, owner_of: group) }
-    let_it_be_with_reload(:group_secrets_manager) { create(:group_secrets_manager, group: group) }
-
-    let_it_be(:pipeline_in_group_project) do
-      create(:ci_pipeline, project: project_in_group, sha: project_in_group.commit.id,
-        ref: project_in_group.default_branch, status: 'success', user: group_owner)
-    end
-
-    let(:group_build) { create(:ee_ci_build, pipeline: pipeline_in_group_project, user: group_owner) }
-
     let(:group_secrets_manager_jwt_client) do
-      jwt = build_group_secrets_manager_jwt(user: group_owner, group: group)
+      jwt = build_group_secrets_manager_jwt(user: root_group_owner, group: root_group)
       SecretsManagement::TestClient.new(
         jwt: jwt,
-        namespace: group_secrets_manager.full_group_namespace_path
+        namespace: root_group_secrets_manager.full_group_namespace_path
       )
     end
 
     let(:group_pipeline_client) do
       SecretsManagement::TestClient.new(
-        jwt: group_secrets_manager.ci_jwt(group_build),
-        auth_mount: group_secrets_manager.ci_auth_mount,
-        role: group_secrets_manager.ci_auth_role,
+        jwt: root_group_secrets_manager.ci_jwt(build_in_root_group_project),
+        auth_mount: root_group_secrets_manager.ci_auth_mount,
+        role: root_group_secrets_manager.ci_auth_role,
         use_cel_auth: true,
-        auth_namespace: group_secrets_manager.full_group_namespace_path,
-        namespace: group_secrets_manager.full_group_namespace_path
+        auth_namespace: root_group_secrets_manager.full_group_namespace_path,
+        namespace: root_group_secrets_manager.full_group_namespace_path
       )
     end
 
     let(:group_user_client) do
-      jwt = build_group_user_jwt(user: group_owner, group: group)
+      jwt = build_group_user_jwt(user: root_group_owner, group: root_group)
       SecretsManagement::TestClient.new(
         jwt: jwt,
-        auth_mount: group_secrets_manager.user_auth_mount,
-        role: group_secrets_manager.user_auth_role,
+        auth_mount: root_group_secrets_manager.user_auth_mount,
+        role: root_group_secrets_manager.user_auth_role,
         use_cel_auth: true,
-        auth_namespace: group_secrets_manager.full_group_namespace_path,
-        namespace: group_secrets_manager.full_group_namespace_path
+        auth_namespace: root_group_secrets_manager.full_group_namespace_path,
+        namespace: root_group_secrets_manager.full_group_namespace_path
       )
-    end
-
-    before_all do
-      group.add_owner(group_owner)
     end
 
     shared_examples 'group permission denied' do
@@ -1034,7 +999,7 @@ RSpec.describe 'Secrets Manager Access Control', :gitlab_secrets_manager, featur
     context 'for actions that can only be done by group_secrets_manager_jwt' do
       before do
         clean_all_kv_secrets_engines
-        provision_group_secrets_manager(group_secrets_manager, group_owner)
+        provision_group_secrets_manager(root_group_secrets_manager, root_group_owner)
       end
 
       it 'enables listing policies using GroupSecretsManagerJwt' do

@@ -11,7 +11,7 @@ module Authn
       data_consistency :sticky
       feature_category :system_access
       concurrency_limit -> { 1 }
-      defer_on_database_health_signal :gitlab_main, [:oauth_access_tokens], 5.minutes
+      defer_on_database_health_signal :gitlab_main, [:oauth_access_tokens, :iam_outbox], 5.minutes
 
       MAX_RUNTIME = 3.minutes
       REQUEUE_DELAY = 3.minutes
@@ -28,11 +28,12 @@ module Authn
         # rubocop: disable CodeReuse/ActiveRecord -- We don't want to expose this as a scope until we can provide an index.
         OauthAccessToken.where('id > ?', cursor.to_i).each_batch(of: BATCH_SIZE) do |batch|
           batch.each_batch(of: SUB_BATCH_SIZE) do |sub_batch|
-            old_revoked_tokens = sub_batch
-                                   .where(revoked_at: ..cutoff_date)
-                                   .select(:id)
+            old_revoked_tokens = sub_batch.where(revoked_at: ..cutoff_date)
             # rubocop: enable CodeReuse/ActiveRecord
-            sub_batch_count = old_revoked_tokens.delete_all
+            sub_batch_count = OauthAccessToken.transaction do
+              OauthAccessToken.record_iam_outbox_deletes(old_revoked_tokens)
+              old_revoked_tokens.select(:id).delete_all
+            end
             log_sub_batch_deleted(sub_batch_count)
 
             total_deleted_count += sub_batch_count

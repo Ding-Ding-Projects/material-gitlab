@@ -32,38 +32,44 @@ describe('ThResizable', () => {
     expect(wrapper.findByTestId('resize-handle').exists()).toBe(true);
   });
 
-  it('applies correct styles when resizing', async () => {
-    createComponent();
-    const th = wrapper.find('th');
+  describe('when resizing', () => {
+    let th;
 
-    // Simulate start of resize
-    await findResizeHandle().trigger('mousedown', { clientX: 100 });
-
-    // Simulate mouse move
-    document.dispatchEvent(new MouseEvent('mousemove', { clientX: 150 }));
-    await nextTick();
+    beforeEach(async () => {
+      createComponent();
+      th = wrapper.find('th');
+      await findResizeHandle().trigger('mousedown', { clientX: 100 });
+      document.dispatchEvent(new MouseEvent('mousemove', { clientX: 150 }));
+      await nextTick();
+    });
 
     // initial width = 50, deltaX = 50, expected = 50 + 50 = 100
-    expect(th.element.style.minWidth).toBe('100px');
-    expect(th.element.style.maxWidth).toBe('100px');
+    it('applies correct styles', () => {
+      expect(th.element.style.minWidth).toBe('100px');
+      expect(th.element.style.maxWidth).toBe('100px');
+    });
   });
 
-  it('applies correct styles when resizing ends', async () => {
-    createComponent();
-    const th = wrapper.find('th');
+  describe('when resizing ends', () => {
+    let th;
 
-    // Start and end resize
-    await findResizeHandle().trigger('mousedown', { clientX: 100 });
-    document.dispatchEvent(new MouseEvent('mousemove', { clientX: 150 }));
-    document.dispatchEvent(new MouseEvent('mouseup'));
-    await nextTick();
+    beforeEach(async () => {
+      createComponent();
+      th = wrapper.find('th');
+      await findResizeHandle().trigger('mousedown', { clientX: 100 });
+      document.dispatchEvent(new MouseEvent('mousemove', { clientX: 150 }));
+      document.dispatchEvent(new MouseEvent('mouseup'));
+      await nextTick();
+    });
 
     // initial width = 50, deltaX = 50, expected = 50 + 50 = 100
-    expect(th.element.style.minWidth).toBe('100px');
-    expect(th.element.style.maxWidth).toBe('100px');
+    it('applies correct styles', () => {
+      expect(th.element.style.minWidth).toBe('100px');
+      expect(th.element.style.maxWidth).toBe('100px');
 
-    expect(wrapper.emitted('resize')).toHaveLength(1);
-    expect(wrapper.emitted('resize')[0]).toEqual([100]);
+      expect(wrapper.emitted('resize')).toHaveLength(1);
+      expect(wrapper.emitted('resize')[0]).toEqual([100]);
+    });
   });
 
   it('updates resize handle height on mouseover', async () => {

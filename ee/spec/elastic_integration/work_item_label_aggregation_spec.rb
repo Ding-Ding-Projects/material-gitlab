@@ -9,8 +9,8 @@ RSpec.describe 'WorkItem label filter with type aggregations', :elastic, :sideki
   let_it_be(:project) { create(:project, group: group) }
   let_it_be(:label) { create(:group_label, group: group, title: 'bug') }
 
-  let_it_be(:issue_type) { WorkItems::TypesFramework::Provider.new.find_by_base_type(:issue) }
-  let_it_be(:task_type) { WorkItems::TypesFramework::Provider.new.find_by_base_type(:task) }
+  let_it_be(:issue_type) { build(:work_item_system_defined_type, :issue) }
+  let_it_be(:task_type) { build(:work_item_system_defined_type, :task) }
 
   let_it_be(:issue_with_label) do
     create(:work_item, :issue, project: project, title: 'search term', labels: [label])
@@ -62,7 +62,7 @@ RSpec.describe 'WorkItem label filter with type aggregations', :elastic, :sideki
     end
 
     it 'returns counts only for labeled work items when label filter is applied' do
-      options = base_options.merge(label_name: [label.title])
+      options = base_options.merge(label_names: [label.title])
       query_hash = query_builder.build(query: 'search term', options: options)
 
       response = client.search(index: options[:index_name], body: query_hash)
@@ -77,7 +77,7 @@ RSpec.describe 'WorkItem label filter with type aggregations', :elastic, :sideki
 
     it 'returns zero counts when filtering by a label that no work items have' do
       non_existent_label = create(:group_label, group: group, title: 'nonexistent')
-      options = base_options.merge(label_name: [non_existent_label.title])
+      options = base_options.merge(label_names: [non_existent_label.title])
       query_hash = query_builder.build(query: 'search term', options: options)
 
       response = client.search(index: options[:index_name], body: query_hash)
@@ -99,7 +99,7 @@ RSpec.describe 'WorkItem label filter with type aggregations', :elastic, :sideki
       end
 
       it 'applies AND logic for multiple label filters' do
-        options = base_options.merge(label_name: [label.title, feature_label.title])
+        options = base_options.merge(label_names: [label.title, feature_label.title])
         query_hash = query_builder.build(query: 'search term', options: options)
 
         response = client.search(index: options[:index_name], body: query_hash)

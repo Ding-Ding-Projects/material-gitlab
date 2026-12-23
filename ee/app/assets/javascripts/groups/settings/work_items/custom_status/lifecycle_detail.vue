@@ -141,7 +141,7 @@ export default {
   >
     <div class="gl-mb-3" @mouseenter="cardHover = true" @mouseleave="cardHover = false">
       <span v-if="showRadioSelection" :data-testid="`lifecycle-${lifecycleId}-select`">
-        <slot name="radio-selection"></slot>
+        <slot name="radio-selection" />
       </span>
 
       <lifecycle-name-form
@@ -160,7 +160,7 @@ export default {
         </div>
       </div>
 
-      <slot name="detail-footer"></slot>
+      <slot name="detail-footer" />
     </div>
 
     <div

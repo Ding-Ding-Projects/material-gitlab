@@ -12,7 +12,7 @@ module Banzai
       end
 
       def references_relation
-        Project
+        reference_resolver.projects
       end
     end
   end

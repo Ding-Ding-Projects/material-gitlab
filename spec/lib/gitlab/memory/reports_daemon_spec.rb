@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Memory::ReportsDaemon, :aggregate_failures do
+RSpec.describe Gitlab::Memory::ReportsDaemon, :aggregate_failures, feature_category: :durability_metrics do
   let(:reporter) { instance_double(Gitlab::Memory::Reporter) }
   let(:reports) { nil }
 
@@ -11,7 +11,7 @@ RSpec.describe Gitlab::Memory::ReportsDaemon, :aggregate_failures do
   describe '#run_thread' do
     before do
       # make sleep no-op
-      allow(daemon).to receive(:sleep) {}
+      allow(daemon).to receive(:sleep).and_return(nil)
 
       # let alive return 3 times: true, true, false
       allow(daemon).to receive(:alive).and_return(true, true, false)

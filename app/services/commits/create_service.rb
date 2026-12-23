@@ -3,6 +3,8 @@
 module Commits
   class CreateService < ::BaseService
     ValidationError = Class.new(StandardError)
+    # A permission failure, not a bad request: REST callers pass its forbidden status through.
+    ForbiddenError = Class.new(ValidationError)
     class ChangeError < StandardError
       attr_reader :error_code
 
@@ -34,6 +36,9 @@ module Commits
     rescue ChangeError => ex
       Gitlab::ErrorTracking.log_exception(ex)
       error(ex.message, pass_back: { error_code: ex.error_code })
+    rescue ForbiddenError => ex
+      Gitlab::ErrorTracking.log_exception(ex)
+      error(ex.message, :forbidden)
     rescue ValidationError,
       Gitlab::Git::Index::IndexError,
       Gitlab::Git::CommitError,
@@ -74,9 +79,7 @@ module Commits
     def validate_permissions!
       allowed = ::Gitlab::UserAccess.new(current_user, container: project).can_push_to_branch?(@branch_name)
 
-      unless allowed
-        raise_error("You are not allowed to push into this branch")
-      end
+      raise_error("You are not allowed to push into this branch") unless allowed
     end
 
     def validate_start_sha!
@@ -94,29 +97,29 @@ module Commits
     def validate_on_branch!
       return unless @start_branch
 
-      if !@start_project.empty_repo? && !@start_project.repository.branch_exists?(@start_branch)
-        raise_error('You can only create or edit files when you are on a branch')
-      end
+      return if @start_project.empty_repo? || @start_project.repository.branch_exists?(@start_branch)
+
+      raise_error('You can only create or edit files when you are on a branch')
     end
 
     def validate_branch_existence!
-      if !project.empty_repo? && different_branch? && repository.branch_exists?(@branch_name) && !force?
-        if @revert
-          raise_error("A branch called '#{@branch_name}' already exists. Create merge request with that branch?")
-        else
-          raise_error(
-            "A branch called '#{@branch_name}' already exists. Switch to that branch in order to make changes"
-          )
-        end
+      return if project.empty_repo? || !different_branch? || !repository.branch_exists?(@branch_name) || force?
+
+      if @revert
+        raise_error("A branch called '#{@branch_name}' already exists. Create merge request with that branch?")
+      else
+        raise_error(
+          "A branch called '#{@branch_name}' already exists. Switch to that branch in order to make changes"
+        )
       end
     end
 
     def validate_new_branch_name!
       result = ::Branches::ValidateNewService.new(project).execute(@branch_name, force: force?)
 
-      if result[:status] == :error
-        raise_error("Something went wrong when we tried to create '#{@branch_name}' for you: #{result[:message]}")
-      end
+      return unless result[:status] == :error
+
+      raise_error("Something went wrong when we tried to create '#{@branch_name}' for you: #{result[:message]}")
     end
   end
 end

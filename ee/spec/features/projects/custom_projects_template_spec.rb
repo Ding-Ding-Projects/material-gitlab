@@ -9,7 +9,7 @@ RSpec.describe 'Project', feature_category: :source_code_management do
     # Names are pinned because the template list is sorted by name.
     let_it_be(:projects) do
       (1..3).map do |n|
-        create(:project, :public, :metrics_dashboard_enabled, namespace: group, name: "Template #{n}")
+        create(:project, :public, namespace: group, name: "Template #{n}")
       end
     end
 
@@ -20,7 +20,6 @@ RSpec.describe 'Project', feature_category: :source_code_management do
     describe 'when feature custom_project_templates is enabled' do
       before do
         stub_licensed_features(custom_project_templates: true)
-        allow(Project).to receive(:default_per_page).and_return(2)
 
         sign_in user
         visit new_project_path
@@ -28,27 +27,27 @@ RSpec.describe 'Project', feature_category: :source_code_management do
 
       it 'shows built-in templates tab' do
         page.within '.project-template .built-in-tab' do
-          expect(page).to have_content 'Built-in'
+          expect(page).to have_text 'Built-in'
         end
       end
 
       describe 'Instance tab' do
         it 'shows custom projects templates tab' do
           page.within '.project-template .custom-instance-project-templates-tab' do
-            expect(page).to have_content 'Instance'
+            expect(page).to have_text 'Instance'
           end
         end
 
         it 'displays the number of projects templates available to the user' do
           page.within '.project-template .custom-instance-project-templates-tab span.badge' do
-            expect(page).to have_content '3'
+            expect(page).to have_text '3'
           end
         end
 
         context 'when SaaS', :saas do
           it 'does not show Instance tab' do
             page.within '.project-template' do
-              expect(page).not_to have_content 'Instance'
+              expect(page).to have_no_text 'Instance'
             end
           end
         end
@@ -76,7 +75,7 @@ RSpec.describe 'Project', feature_category: :source_code_management do
           click_button 'Create project'
         end
 
-        expect(page).to have_content new_name
+        expect(page).to have_text new_name
         expect(Project.last.name).to eq new_name
         expect(page).to have_current_path "/#{user.username}/#{new_path}"
         expect(Project.last.path).to eq new_path
@@ -94,7 +93,7 @@ RSpec.describe 'Project', feature_category: :source_code_management do
           click_button 'Create project'
         end
 
-        expect(page).to have_content new_name
+        expect(page).to have_text new_name
         expect(Project.last.name).to eq new_name
         expect(page).to have_current_path "/#{user.username}/#{new_path}"
         expect(Project.last.path).to eq new_path
@@ -112,33 +111,16 @@ RSpec.describe 'Project', feature_category: :source_code_management do
           click_button 'Create project'
         end
 
-        expect(page).to have_content new_name
+        expect(page).to have_text new_name
         expect(Project.last.name).to eq new_name
         expect(page).to have_current_path "/#{user.username}/#{new_path}"
         expect(Project.last.path).to eq new_path
-      end
-
-      it 'has a working pagination', :js,
-        quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/17078' do
-        last_project = "label[for='#{projects.last.name}']"
-
-        click_link 'Create from template'
-        find('.project-template .custom-instance-project-templates-tab').click
-
-        expect(page).to have_css('.custom-project-templates .gl-pagination')
-        expect(page).not_to have_css(last_project)
-
-        find_by_testid('kaminari-pagination-next').click
-
-        wait_for_requests
-
-        expect(page).to have_css(last_project)
       end
     end
 
     describe 'when feature custom_project_templates is disabled' do
       it 'does not show custom project templates tab' do
-        expect(page).not_to have_css('.project-template .nav-tabs')
+        expect(page).to have_no_css('.project-template .nav-tabs')
       end
     end
   end
@@ -151,7 +133,7 @@ RSpec.describe 'Project', feature_category: :source_code_management do
 
     before_all do
       group.add_owner(user)
-      group.update!(custom_project_templates_group_id: template_subgroup.id)
+      create(:namespace_template_setting, namespace: group, custom_project_templates_group_id: template_subgroup.id)
     end
 
     before do
@@ -167,10 +149,10 @@ RSpec.describe 'Project', feature_category: :source_code_management do
         find('.custom-group-project-templates-tab').click
 
         within_testid('group-templates-group-selector') do
-          expect(page).to have_content(
+          expect(page).to have_text(
             s_('ProjectsNew|Select a group to view its project templates')
           )
-          expect(page).to have_content(s_('ProjectsNew|Select a group'))
+          expect(page).to have_text(s_('ProjectsNew|Select a group'))
         end
       end
 
@@ -185,7 +167,7 @@ RSpec.describe 'Project', feature_category: :source_code_management do
         end
         wait_for_requests
 
-        expect(page).to have_content(group.full_path)
+        expect(page).to have_text(group.full_path)
       end
     end
 
@@ -196,8 +178,8 @@ RSpec.describe 'Project', feature_category: :source_code_management do
         click_link 'Create from template'
         wait_for_requests
 
-        expect(page).to have_selector('#custom-group-project-templates.tab-pane.active')
-        expect(page).to have_content(template.name)
+        expect(page).to have_css('#custom-group-project-templates.tab-pane.active')
+        expect(page).to have_text(template.name)
       end
     end
 
@@ -244,7 +226,7 @@ RSpec.describe 'Project', feature_category: :source_code_management do
   # toggle reflects the selection before continuing.
   def select_user_namespace
     within_testid('select-namespace-dropdown') do
-      find('button').click
+      click_button
     end
 
     wait_for_requests

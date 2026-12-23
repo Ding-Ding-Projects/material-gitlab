@@ -1,11 +1,13 @@
 <script>
 import { GlCollapsibleListbox, GlTooltipDirective } from '@gitlab/ui';
 import { debounce } from 'lodash-es';
+import { createAlert } from '~/alert';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { TYPENAME_GROUP } from '~/graphql_shared/constants';
 import { convertToGraphQLId, getIdFromGraphQLId } from '~/graphql_shared/utils';
 import {
   DEBOUNCE_DELAY,
+  I18N_ENABLE_NAMESPACE_MUTATION_ERROR,
   I18N_GROUP_DROPDOWN_TEXT,
   I18N_GROUP_DROPDOWN_HEADER,
   I18N_ADMIN_DROPDOWN_TEXT,
@@ -62,6 +64,11 @@ export default {
     'fetch-groups',
     'track-modal-open-state',
   ],
+  data() {
+    return {
+      alert: null,
+    };
+  },
   computed: {
     dropdownTitle() {
       return this.isGroup ? I18N_GROUP_DROPDOWN_TEXT : I18N_ADMIN_DROPDOWN_TEXT;
@@ -86,11 +93,20 @@ export default {
       });
     },
   },
-  beforeDestroy() {
+  beforeUnmount() {
     clearTimeout(this.timeout);
     this.timeout = null;
+    this.dismissAlert();
   },
   methods: {
+    dismissAlert() {
+      this.alert?.dismiss();
+      this.alert = null;
+    },
+    showError(message) {
+      this.dismissAlert();
+      this.alert = createAlert({ message });
+    },
     namespaceIdByGroupId(groupId) {
       return this.enabledNamespaces.nodes?.find(
         (enabledNamespace) => getIdFromGraphQLId(enabledNamespace.namespace.id) === groupId,
@@ -122,11 +138,19 @@ export default {
               bulkEnableDevopsAdoptionNamespaces: { enabledNamespaces, errors: requestErrors },
             } = data;
 
-            if (!requestErrors.length) this.$emit('enabled-namespaces-added', enabledNamespaces);
+            // Rows created before a rejected one are persisted, so the table gets them either way.
+            if (enabledNamespaces.length) this.$emit('enabled-namespaces-added', enabledNamespaces);
+
+            if (requestErrors.length) {
+              this.showError(requestErrors[0]);
+            } else {
+              this.dismissAlert();
+            }
           },
         })
         .catch((error) => {
           Sentry.captureException(error);
+          this.showError(I18N_ENABLE_NAMESPACE_MUTATION_ERROR);
         });
     },
     disableGroup(ids) {

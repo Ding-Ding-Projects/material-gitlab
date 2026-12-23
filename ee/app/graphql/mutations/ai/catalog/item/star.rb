@@ -8,6 +8,15 @@ module Mutations
           graphql_name 'AiCatalogItemStar'
 
           authorize :read_ai_catalog_item
+          # Starring is a per-user preference (`Ai::Catalog::ItemStar` is keyed on item + user), so a
+          # token scoped to the acting user can star any item it can read. The project boundary takes
+          # precedence when the item belongs to a project; foundational items have no project and fall
+          # back to the user boundary instead of failing to resolve a boundary at all.
+          authorize_granular_token permissions: :star_ai_catalog_item,
+            boundaries: [
+              { boundary_argument: :id, boundary: :project, boundary_type: :project },
+              { boundary: :user, boundary_type: :user }
+            ]
 
           argument :id,
             ::Types::GlobalIDType[::Ai::Catalog::Item],

@@ -11,7 +11,7 @@ additional_properties:
     description: Name of the archived or unarchived work item type
   property:
     description: Whether the type was archived (true) or unarchived (false)
-product_group: project_management
+product_group: work_items
 product_categories:
   - team_planning
 milestone: '18.11'

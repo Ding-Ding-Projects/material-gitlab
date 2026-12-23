@@ -150,13 +150,11 @@ describe('admin/application_settings/runner_token_expiration/components/chronic_
 
         expect(wrapper.emitted('valid')).toEqual([
           [{ valid: true, feedback: '' }],
-          [{ valid: false, feedback: ChronicDurationInput.i18n.INVALID_INPUT_FEEDBACK }],
+          [{ valid: false, feedback: 'Please enter a valid time interval' }],
         ]);
         expect(textElement.validity.valid).toBe(false);
         expect(textElement.validity.customError).toBe(true);
-        expect(textElement.validationMessage).toBe(
-          ChronicDurationInput.i18n.INVALID_INPUT_FEEDBACK,
-        );
+        expect(textElement.validationMessage).toBe('Please enter a valid time interval');
         expect(hiddenElement.validity.valid).toBe(false);
         expect(hiddenElement.validity.customError).toBe(true);
         // Hidden elements do not have validationMessage
@@ -202,38 +200,46 @@ describe('admin/application_settings/runner_token_expiration/components/chronic_
           createComponent({ value: null, integerRequired: false });
         });
 
-        it('emits valid when input is integer', async () => {
-          textFormInput.vm.$emit('input', '2hr20min');
-          await nextTick();
+        describe('when input is integer', () => {
+          beforeEach(async () => {
+            textFormInput.vm.$emit('input', '2hr20min');
+            await nextTick();
+          });
 
-          expect(wrapper.emitted('change')).toEqual([[MOCK_VALUE]]);
-          expect(wrapper.emitted('valid')).toEqual([
-            [{ valid: null, feedback: '' }],
-            [{ valid: true, feedback: '' }],
-          ]);
-          expect(textElement.validity.valid).toBe(true);
-          expect(textElement.validity.customError).toBe(false);
-          expect(textElement.validationMessage).toBe('');
-          expect(hiddenElement.validity.valid).toBe(true);
-          expect(hiddenElement.validity.customError).toBe(false);
-          expect(hiddenElement.validationMessage).toBe('');
+          it('emits valid', () => {
+            expect(wrapper.emitted('change')).toEqual([[MOCK_VALUE]]);
+            expect(wrapper.emitted('valid')).toEqual([
+              [{ valid: null, feedback: '' }],
+              [{ valid: true, feedback: '' }],
+            ]);
+            expect(textElement.validity.valid).toBe(true);
+            expect(textElement.validity.customError).toBe(false);
+            expect(textElement.validationMessage).toBe('');
+            expect(hiddenElement.validity.valid).toBe(true);
+            expect(hiddenElement.validity.customError).toBe(false);
+            expect(hiddenElement.validationMessage).toBe('');
+          });
         });
 
-        it('emits valid when input is decimal', async () => {
-          textFormInput.vm.$emit('input', '1.5s');
-          await nextTick();
+        describe('when input is decimal', () => {
+          beforeEach(async () => {
+            textFormInput.vm.$emit('input', '1.5s');
+            await nextTick();
+          });
 
-          expect(wrapper.emitted('change')).toEqual([[1.5]]);
-          expect(wrapper.emitted('valid')).toEqual([
-            [{ valid: null, feedback: '' }],
-            [{ valid: true, feedback: '' }],
-          ]);
-          expect(textElement.validity.valid).toBe(true);
-          expect(textElement.validity.customError).toBe(false);
-          expect(textElement.validationMessage).toBe('');
-          expect(hiddenElement.validity.valid).toBe(true);
-          expect(hiddenElement.validity.customError).toBe(false);
-          expect(hiddenElement.validationMessage).toBe('');
+          it('emits valid', () => {
+            expect(wrapper.emitted('change')).toEqual([[1.5]]);
+            expect(wrapper.emitted('valid')).toEqual([
+              [{ valid: null, feedback: '' }],
+              [{ valid: true, feedback: '' }],
+            ]);
+            expect(textElement.validity.valid).toBe(true);
+            expect(textElement.validity.customError).toBe(false);
+            expect(textElement.validationMessage).toBe('');
+            expect(hiddenElement.validity.valid).toBe(true);
+            expect(hiddenElement.validity.customError).toBe(false);
+            expect(hiddenElement.validationMessage).toBe('');
+          });
         });
       });
 
@@ -242,46 +248,52 @@ describe('admin/application_settings/runner_token_expiration/components/chronic_
           createComponent({ value: null });
         });
 
-        it('emits valid when input is integer', async () => {
-          textFormInput.vm.$emit('input', '2hr20min');
-          await nextTick();
+        describe('when input is integer', () => {
+          beforeEach(async () => {
+            textFormInput.vm.$emit('input', '2hr20min');
+            await nextTick();
+          });
 
-          expect(wrapper.emitted('change')).toEqual([[MOCK_VALUE]]);
-          expect(wrapper.emitted('valid')).toEqual([
-            [{ valid: null, feedback: '' }],
-            [{ valid: true, feedback: '' }],
-          ]);
-          expect(textElement.validity.valid).toBe(true);
-          expect(textElement.validity.customError).toBe(false);
-          expect(textElement.validationMessage).toBe('');
-          expect(hiddenElement.validity.valid).toBe(true);
-          expect(hiddenElement.validity.customError).toBe(false);
-          expect(hiddenElement.validationMessage).toBe('');
+          it('emits valid', () => {
+            expect(wrapper.emitted('change')).toEqual([[MOCK_VALUE]]);
+            expect(wrapper.emitted('valid')).toEqual([
+              [{ valid: null, feedback: '' }],
+              [{ valid: true, feedback: '' }],
+            ]);
+            expect(textElement.validity.valid).toBe(true);
+            expect(textElement.validity.customError).toBe(false);
+            expect(textElement.validationMessage).toBe('');
+            expect(hiddenElement.validity.valid).toBe(true);
+            expect(hiddenElement.validity.customError).toBe(false);
+            expect(hiddenElement.validationMessage).toBe('');
+          });
         });
 
-        it('emits invalid when input is decimal', async () => {
-          textFormInput.vm.$emit('input', '1.5s');
-          await nextTick();
+        describe('when input is decimal', () => {
+          beforeEach(async () => {
+            textFormInput.vm.$emit('input', '1.5s');
+            await nextTick();
+          });
 
-          expect(wrapper.emitted('change')).toBeUndefined();
-          expect(wrapper.emitted('valid')).toEqual([
-            [{ valid: null, feedback: '' }],
-            [
-              {
-                valid: false,
-                feedback: ChronicDurationInput.i18n.INVALID_DECIMAL_FEEDBACK,
-              },
-            ],
-          ]);
-          expect(textElement.validity.valid).toBe(false);
-          expect(textElement.validity.customError).toBe(true);
-          expect(textElement.validationMessage).toBe(
-            ChronicDurationInput.i18n.INVALID_DECIMAL_FEEDBACK,
-          );
-          expect(hiddenElement.validity.valid).toBe(false);
-          expect(hiddenElement.validity.customError).toBe(true);
-          // Hidden elements do not have validationMessage
-          expect(hiddenElement.validationMessage).toBe('');
+          it('emits invalid', () => {
+            expect(wrapper.emitted('change')).toBeUndefined();
+            expect(wrapper.emitted('valid')).toEqual([
+              [{ valid: null, feedback: '' }],
+              [
+                {
+                  valid: false,
+                  feedback: 'An integer value is required for seconds',
+                },
+              ],
+            ]);
+            expect(textElement.validity.valid).toBe(false);
+            expect(textElement.validity.customError).toBe(true);
+            expect(textElement.validationMessage).toBe('An integer value is required for seconds');
+            expect(hiddenElement.validity.valid).toBe(false);
+            expect(hiddenElement.validity.customError).toBe(true);
+            // Hidden elements do not have validationMessage
+            expect(hiddenElement.validationMessage).toBe('');
+          });
         });
       });
     });

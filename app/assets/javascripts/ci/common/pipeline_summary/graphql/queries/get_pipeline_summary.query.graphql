@@ -1,4 +1,6 @@
+# @feature_category: pipeline_composition
 #import "~/graphql_shared/fragments/ci_icon.fragment.graphql"
+#import "~/ci/pipeline_mini_graph/graphql/fragments/pipeline_mini_graph_with_upstream.fragment.graphql"
 
 query getPipelineSummary($fullPath: ID!, $iid: ID!, $includeCommitInfo: Boolean!) {
   project(fullPath: $fullPath) {
@@ -14,52 +16,8 @@ query getPipelineSummary($fullPath: ID!, $iid: ID!, $includeCommitInfo: Boolean!
         label
         ...CiIcon
       }
-      downstream {
-        nodes {
-          id
-          iid
-          name
-          detailedStatus {
-            id
-            detailsPath
-            icon
-            label
-            tooltip
-          }
-          path
-          project {
-            id
-            name
-            fullPath
-          }
-        }
-      }
       finishedAt
-      stages {
-        nodes {
-          id
-          name
-          detailedStatus {
-            id
-            icon
-            label
-            tooltip
-          }
-        }
-      }
-      upstream {
-        id
-        project {
-          id
-          name
-        }
-        detailedStatus {
-          id
-          detailsPath
-          icon
-          label
-        }
-      }
+      ...PipelineMiniGraphWithUpstream
     }
   }
 }

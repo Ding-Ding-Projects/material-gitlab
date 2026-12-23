@@ -26,6 +26,7 @@ module Gitlab
             runner_configuration_error: 'runner configuration error',
             runner_external_dependency_failure: 'runner external dependency failure',
             runner_interrupted: 'runner interrupted',
+            runtime_environment_unavailable: 'runtime environment unavailable',
             archived_failure: 'archived failure',
             unmet_prerequisites: 'unmet prerequisites',
             scheduler_failure: 'scheduler failure',
@@ -42,6 +43,8 @@ module Gitlab
             bridge_pipeline_is_child_pipeline: 'creation of child pipeline not allowed from another child pipeline',
             downstream_pipeline_creation_failed: 'downstream pipeline can not be created',
             secrets_provider_not_found: 'secrets provider can not be found',
+            secrets_manager_access_denied: 'namespace does not have access to GitLab Secrets Manager',
+            secrets_manager_source_not_accessible: 'secret source group is not accessible from this project',
             reached_max_descendant_pipelines_depth: 'reached maximum depth of child pipelines',
             reached_max_pipeline_hierarchy_size: 'downstream pipeline tree is too large',
             project_deleted: 'pipeline project was deleted',
@@ -51,18 +54,25 @@ module Gitlab
             trace_size_exceeded: 'log size limit exceeded',
             builds_disabled: 'project builds are disabled',
             environment_creation_failure: 'environment creation failure',
+            rules_parse_failure: 'rules could not be evaluated',
             deployment_rejected: 'deployment rejected',
             ip_restriction_failure: 'IP address restriction failure',
             duo_workflow_not_allowed: 'Duo Workflow cannot run on this runner',
+            duo_workflow_connection_failure: 'Duo Workflow connection failure',
             failed_outdated_deployment_job: 'failed outdated deployment job',
             reached_downstream_pipeline_trigger_rate_limit: 'Too many downstream pipelines triggered in the last minute. Try again later.',
             job_router_failure: 'The Job Router failed to run this job.',
             job_token_expired: 'job token has expired',
-            id_token_burned_project_path: 'CI ID token issuance disabled for this project path'
+            pipeline_variables_file_missing: 'pipeline variables file is missing',
+            id_token_burned_project_path: 'ID token issuance disabled for this project path',
+            id_token_target_audience_not_allowed: 'ID token target_audience only allowed for the token exchange'
           }.freeze
           # rubocop: enable Layout/LineLength
 
-          private_constant :REASONS
+          # Only these reasons store a job message; looking it up for others costs a query per failed job.
+          JOB_MESSAGE_REASONS = %i[job_router_failure rules_parse_failure].freeze
+
+          private_constant :REASONS, :JOB_MESSAGE_REASONS
 
           def status_tooltip
             base_message
@@ -72,7 +82,7 @@ module Gitlab
             base_message
           end
 
-          def self.matches?(build, user)
+          def self.matches?(build, _user)
             build.failed?
           end
 
@@ -83,18 +93,19 @@ module Gitlab
           private
 
           def base_message
-            "#{s_('CiStatusLabel|Failed')} #{description}"
+            format(s_('CiStatusLabel|Failed %{description}'), description: description)
           end
 
           def description
-            return "- (#{failure_reason_message})" unless subject.failure_reason.to_sym == :job_router_failure
+            reason = subject.failure_reason.to_sym
 
-            custom_message = fetch_custom_message
-            if custom_message.present?
-              "- (#{failure_reason_message} #{custom_message})"
-            else
-              "- (#{failure_reason_message} Please contact your administrator.)"
-            end
+            detail = fetch_custom_message if JOB_MESSAGE_REASONS.include?(reason)
+            detail = 'Please contact your administrator.' if detail.blank? && reason == :job_router_failure
+
+            return "- (#{failure_reason_message})" if detail.blank?
+            return "- (#{failure_reason_message}: #{detail})" if reason == :rules_parse_failure
+
+            "- (#{failure_reason_message} #{detail})"
           end
 
           def fetch_custom_message

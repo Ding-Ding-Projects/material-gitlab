@@ -70,6 +70,19 @@ export default {
       required: false,
       default: null,
     },
+    // Renders the heading as its own settings section instead of a form-group
+    // label; the table and its behaviour are identical.
+    sectioned: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    sectionedHeadingTag: {
+      type: String,
+      required: false,
+      default: 'h2',
+      validator: (value) => ['h2', 'h3', 'h4'].includes(value),
+    },
     disabledCheckbox: {
       type: Boolean,
       required: false,
@@ -159,8 +172,26 @@ export default {
 
 <template>
   <div class="gl-mb-4">
-    <gl-form-group :label="s__('AiPowered|Restrict access based on group membership')">
-      <p class="gl-mb-5 gl-text-subtle">
+    <template v-if="sectioned">
+      <component
+        :is="sectionedHeadingTag"
+        class="gl-heading-4 gl-mb-1"
+        data-testid="namespace-access-rules-heading"
+      >
+        {{ s__('AiPowered|Restrict access based on group membership') }}
+      </component>
+      <p class="gl-mb-4 gl-text-subtle">
+        {{
+          s__(
+            'AiPowered|Restrict access to GitLab Duo. By default, all eligible users can access all configured AI features.',
+          )
+        }}
+      </p>
+    </template>
+    <gl-form-group
+      :label="sectioned ? null : s__('AiPowered|Restrict access based on group membership')"
+    >
+      <p v-if="!sectioned" class="gl-mb-5 gl-text-subtle">
         {{
           s__(
             'AiPowered|Restrict access to GitLab Duo. By default, all eligible users can access all configured AI features.',

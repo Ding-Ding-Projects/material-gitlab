@@ -3,7 +3,7 @@
 require 'spec_helper'
 require 'support/shared_examples/lib/gitlab/local_and_remote_storage_migration_shared_examples'
 
-RSpec.describe Gitlab::LocalAndRemoteStorageMigration::ArtifactMigrater do
+RSpec.describe Gitlab::LocalAndRemoteStorageMigration::ArtifactMigrater, feature_category: :job_artifacts do
   before do
     stub_artifacts_object_storage(enabled: true)
   end

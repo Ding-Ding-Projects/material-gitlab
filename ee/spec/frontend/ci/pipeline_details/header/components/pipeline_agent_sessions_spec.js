@@ -64,10 +64,14 @@ describe('PipelineAgentSessions', () => {
       );
     });
 
-    it('skips the query when pipelineIid is not set', () => {
-      createComponent({ provide: { pipelineIid: '' } });
+    describe('when pipelineIid is not set', () => {
+      beforeEach(() => {
+        createComponent({ provide: { pipelineIid: '' } });
+      });
 
-      expect(queryHandler).not.toHaveBeenCalled();
+      it('skips the query', () => {
+        expect(queryHandler).not.toHaveBeenCalled();
+      });
     });
 
     it('calls createAlert on query error', async () => {
@@ -95,15 +99,25 @@ describe('PipelineAgentSessions', () => {
   });
 
   describe('SHOW_SESSION event', () => {
-    it('refetches the sessions when the event is emitted', async () => {
+    it('queries the sessions once before the event is emitted', async () => {
       createComponent();
       await waitForPromises();
+
       expect(queryHandler).toHaveBeenCalledTimes(1);
+    });
 
-      eventHub.$emit(SHOW_SESSION);
-      await waitForPromises();
+    describe('when the event is emitted', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
 
-      expect(queryHandler).toHaveBeenCalledTimes(2);
+        eventHub.$emit(SHOW_SESSION);
+        await waitForPromises();
+      });
+
+      it('refetches the sessions', () => {
+        expect(queryHandler).toHaveBeenCalledTimes(2);
+      });
     });
 
     // Asserted through the hub rather than by emitting after destroy: a destroyed
@@ -127,8 +141,20 @@ describe('PipelineAgentSessions', () => {
 
     it('passes all fetched sessions to the list', async () => {
       const sessions = [
-        buildSession({ id: 'gid://gitlab/Ai::DuoWorkflows::Workflow/1', status: 'RUNNING' }),
-        buildSession({ id: 'gid://gitlab/Ai::DuoWorkflows::Workflow/2', status: 'FINISHED' }),
+        buildSession({
+          id: 'gid://gitlab/Ai::DuoWorkflows::Workflow/1',
+          status: 'RUNNING',
+          userPermissions: undefined,
+          restartedAs: undefined,
+          sourceType: undefined,
+        }),
+        buildSession({
+          id: 'gid://gitlab/Ai::DuoWorkflows::Workflow/2',
+          status: 'FINISHED',
+          userPermissions: undefined,
+          restartedAs: undefined,
+          sourceType: undefined,
+        }),
       ];
       const handler = jest.fn().mockResolvedValue(buildQueryResponse(sessions));
       createComponent({ handler });

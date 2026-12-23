@@ -36,6 +36,14 @@ RSpec.describe Banzai::Filter::IssuableReferenceExpansionFilter, feature_categor
     expect(doc.css('a').last.text).to eq('Google')
   end
 
+  it 'extracts through the resolver shared with the pipeline run', :request_store do
+    resolver = Banzai::ReferenceResolver.new
+    link = create_link(closed_issue.to_reference, issue: closed_issue.id, reference_type: 'issue')
+    expect(resolver).to receive(:request_store_key).with(:banzai_collection_cache).at_least(:once).and_call_original
+
+    filter(link, context, { reference_resolver: resolver })
+  end
+
   it 'ignores non-issuable links' do
     link = create_link('text', project: project.id, reference_type: 'issue')
     doc = filter(link, context)
@@ -234,7 +242,18 @@ RSpec.describe Banzai::Filter::IssuableReferenceExpansionFilter, feature_categor
 
         expect(doc.css('a').last.text).to eq(
           "#{issuable.title} (#{issuable.to_reference}) • #{assignees[0].name}, #{assignees[1].name}+ " \
-          "• #{milestone.title}"
+            "• #{milestone.title}"
+        )
+      end
+
+      it 'omits a milestone the user cannot read #security' do
+        private_milestone = create(:milestone, group: create(:group, :private))
+        issuable.class.where(id: issuable.id).update_all(milestone_id: private_milestone.id)
+
+        doc = filter(link, context)
+
+        expect(doc.css('a').last.text).to eq(
+          "#{issuable.title} (#{issuable.to_reference}) • #{assignees[0].name}, #{assignees[1].name}+"
         )
       end
 
@@ -333,6 +352,44 @@ RSpec.describe Banzai::Filter::IssuableReferenceExpansionFilter, feature_categor
       expect(doc.css('a').last.text).to eq("#{merge_request.to_reference} (merged)")
     end
 
+    it 'translates the merged state' do
+      merge_request = create_merge_request(:merged)
+
+      link = create_link(
+        merge_request.to_reference,
+        merge_request: merge_request.id,
+        reference_type: 'merge_request'
+      )
+
+      allow_next_instance_of(described_class) do |instance|
+        allow(instance).to receive(:s_).and_call_original
+        allow(instance).to receive(:s_).with('IssuableStatus|merged').and_return('fusionnée')
+      end
+
+      doc = filter(link, context)
+
+      expect(doc.css('a').last.text).to eq("#{merge_request.to_reference} (fusionnée)")
+    end
+
+    it 'translates the closed state' do
+      merge_request = create_merge_request(:closed)
+
+      link = create_link(
+        merge_request.to_reference,
+        merge_request: merge_request.id,
+        reference_type: 'merge_request'
+      )
+
+      allow_next_instance_of(described_class) do |instance|
+        allow(instance).to receive(:s_).and_call_original
+        allow(instance).to receive(:s_).with('IssuableStatus|closed').and_return('fermée')
+      end
+
+      doc = filter(link, context)
+
+      expect(doc.css('a').last.text).to eq("#{merge_request.to_reference} (fermée)")
+    end
+
     it 'shows title for references with +' do
       merge_request = create_merge_request(:opened, title: 'Some merge request')
 
@@ -384,7 +441,18 @@ RSpec.describe Banzai::Filter::IssuableReferenceExpansionFilter, feature_categor
 
         expect(doc.css('a').last.text).to eq(
           "#{merge_request.title} (#{merge_request.to_reference}) • #{assignees[0].name}, #{assignees[1].name} • " \
-          "#{milestone.title}"
+            "#{milestone.title}"
+        )
+      end
+
+      it 'omits a milestone the user cannot read #security' do
+        private_milestone = create(:milestone, group: create(:group, :private))
+        MergeRequest.where(id: merge_request.id).update_all(milestone_id: private_milestone.id)
+
+        doc = filter(link, context)
+
+        expect(doc.css('a').last.text).to eq(
+          "#{merge_request.title} (#{merge_request.to_reference}) • #{assignees[0].name}, #{assignees[1].name}"
         )
       end
 
@@ -414,7 +482,9 @@ RSpec.describe Banzai::Filter::IssuableReferenceExpansionFilter, feature_categor
             filter(link, context)
           end
 
-          expect(control.count).to eq 10
+          # Includes the preloads for the read_milestone check on the milestone's project.
+          # EE runs one more query, a group lookup.
+          expect(control.count).to eq(Gitlab.ee? ? 14 : 13)
 
           # +1 from configurable work item types cache (custom_types lookup)
           expect do

@@ -16,7 +16,7 @@ module Search
 
       concurrency_limit -> { 100 }
 
-      defer_on_database_health_signal :gitlab_main, [:zoekt_nodes, :zoekt_indices, :zoekt_tasks], 10.minutes
+      defer_on_database_health_signal :gitlab_main, [:zoekt_repositories, :zoekt_tasks], 10.minutes
 
       # Accepts a batch of tasks: perform([[project_id, task_type, options], ...])
       def perform(tasks)

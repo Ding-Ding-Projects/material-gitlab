@@ -2,7 +2,6 @@
 import { GlDrawer } from '@gitlab/ui';
 import { DRAWER_Z_INDEX } from '~/lib/utils/constants';
 import { getContentWrapperHeight } from '~/lib/utils/dom_utils';
-import { __ } from '~/locale';
 import { EDITOR_APP_DRAWER_NONE } from '~/ci/pipeline_editor/constants';
 import FirstPipelineSection from './sections/first_pipeline_section.vue';
 import GettingStartedSection from './sections/getting_started_section.vue';
@@ -12,9 +11,6 @@ import VisualizeAndLintSection from './sections/visualize_and_lint_section.vue';
 
 export default {
   name: 'PipelineEditorDrawer',
-  i18n: {
-    title: __('Help'),
-  },
   components: {
     FirstPipelineSection,
     GettingStartedSection,
@@ -56,7 +52,7 @@ export default {
     @close="closeDrawer"
   >
     <template #title>
-      <h2 class="gl-m-0 gl-text-lg">{{ $options.i18n.title }}</h2>
+      <h2 class="gl-heading-scale-500 gl-m-0">{{ __('Help') }}</h2>
     </template>
     <div class="gl-mb-5">
       <getting-started-section />

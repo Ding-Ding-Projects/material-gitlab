@@ -43,7 +43,7 @@ module Gitlab
           end
 
           def diff_with(other_report)
-            base = self.licenses
+            base = licenses
             head = other_report&.licenses || []
 
             {
@@ -54,7 +54,7 @@ module Gitlab
           end
 
           def diff_with_including_new_dependencies_for_unchanged_licenses(other_report, include_version: true)
-            base = self.licenses
+            base = licenses
             head = other_report&.licenses || []
 
             diff_with(other_report).tap do |licenses|

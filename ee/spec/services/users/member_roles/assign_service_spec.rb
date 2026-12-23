@@ -48,7 +48,7 @@ RSpec.describe Users::MemberRoles::AssignService, feature_category: :permissions
 
           it 'creates the correct associations' do
             expect { assign_member_role }.to change {
-              join_record_klass.exists?(user: user, member_role: admin_role_1)
+              join_record_klass.exists?(user: user, role_attribute => admin_role_1)
             }.from(false).to(true)
           end
 
@@ -97,12 +97,12 @@ RSpec.describe Users::MemberRoles::AssignService, feature_category: :permissions
         end
 
         context 'when the user has another admin role assigned' do
-          let!(:user_member_role) { create(join_factory_klass_name, member_role: admin_role_1, user: user) }
+          let!(:user_member_role) { create(join_factory_klass_name, role_attribute => admin_role_1, user: user) }
 
           let(:member_role_param) { admin_role_2 }
 
           it 'updates the record' do
-            expect { assign_member_role }.to change { user_member_role.reload.member_role }
+            expect { assign_member_role }.to change { user_member_role.reload.public_send(role_attribute) }
               .from(admin_role_1).to(admin_role_2)
           end
 
@@ -155,7 +155,7 @@ RSpec.describe Users::MemberRoles::AssignService, feature_category: :permissions
         let(:member_role_param) { nil }
 
         context 'when a user member role already exists' do
-          let!(:user_member_role) { create(join_factory_klass_name, member_role: admin_role_1, user: user) }
+          let!(:user_member_role) { create(join_factory_klass_name, role_attribute => admin_role_1, user: user) }
 
           it 'deletes the existing record' do
             expect { assign_member_role }.to change { join_record_klass.count }.by(-1)
@@ -239,6 +239,7 @@ RSpec.describe Users::MemberRoles::AssignService, feature_category: :permissions
   context 'with member admin roles' do
     let_it_be(:join_record_klass) { ::Users::UserMemberRole }
     let_it_be(:join_factory_klass_name) { :user_member_role }
+    let_it_be(:role_attribute) { :member_role }
     let_it_be(:admin_role_1) { create(:member_role, :admin, name: 'Admin role 1') }
     let_it_be(:admin_role_2) { create(:member_role, :admin, name: 'Admin role 2') }
 
@@ -247,11 +248,45 @@ RSpec.describe Users::MemberRoles::AssignService, feature_category: :permissions
     end
 
     it_behaves_like 'assigns roles correctly'
+
+    context 'when the flag is enabled only for the current user', :enable_admin_mode do
+      before do
+        stub_feature_flags(extract_admin_roles_from_member_roles: current_user)
+      end
+
+      it 'writes to user_member_roles' do
+        expect { assign_member_role }.to change { join_record_klass.count }.by(1)
+      end
+    end
+
+    context 'when the flag is enabled', :enable_admin_mode do
+      before do
+        stub_feature_flags(extract_admin_roles_from_member_roles: true)
+      end
+
+      it 'assigns the copy of the role in admin_roles' do
+        expect { assign_member_role }.to change {
+          ::Authz::UserAdminRole.exists?(user: user, admin_role_id: admin_role_1.id)
+        }.from(false).to(true)
+      end
+
+      context 'when the role has no copy in admin_roles' do
+        before do
+          ::Authz::AdminRole.where(id: admin_role_1.id).delete_all
+        end
+
+        it 'returns an error' do
+          expect(assign_member_role).to be_error
+          expect(assign_member_role.message).to eq('Admin role not found')
+        end
+      end
+    end
   end
 
   context 'with admin roles' do
     let_it_be(:join_record_klass) { ::Authz::UserAdminRole }
     let_it_be(:join_factory_klass_name) { :user_admin_role }
+    let_it_be(:role_attribute) { :admin_role }
     let_it_be(:admin_role_1) { create(:admin_role, name: 'Admin role 1') }
     let_it_be(:admin_role_2) { create(:admin_role, name: 'Admin role 2') }
 

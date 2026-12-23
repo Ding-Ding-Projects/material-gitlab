@@ -58,5 +58,32 @@ RSpec.describe 'Toggling the resolve status of a discussion', feature_category: 
       it_behaves_like 'a mutation that returns errors in the response',
         errors: ['Discussion failed to be resolved']
     end
+
+    context 'when one request toggles more threads than the rate limit', :clean_gitlab_redis_rate_limiting do
+      let(:other_discussion) do
+        create(:diff_note_on_merge_request, noteable: noteable, project: project).to_discussion
+      end
+
+      let(:query) do
+        <<~GQL
+          mutation {
+            first: discussionToggleResolve(input: { id: "#{discussion.to_global_id}", resolve: true }) { errors }
+            second: discussionToggleResolve(input: { id: "#{other_discussion.to_global_id}", resolve: true }) { errors }
+          }
+        GQL
+      end
+
+      before do
+        stub_application_setting(discussions_resolve_limit: 1)
+      end
+
+      it 'stops at the limit and returns too many requests', :aggregate_failures do
+        post_graphql(query, current_user: current_user)
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(discussion.first_note.reload).to be_resolved
+        expect(other_discussion.first_note.reload).not_to be_resolved
+      end
+    end
   end
 end

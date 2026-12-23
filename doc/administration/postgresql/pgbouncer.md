@@ -1,7 +1,7 @@
 ---
 stage: Data Access
 group: Database Operations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Working with the bundled PgBouncer service
 ---
 
@@ -85,9 +85,45 @@ This content has been moved to a [new location](replication_and_failover.md#conf
 1. Run `gitlab-ctl reconfigure`
 1. At this point, your instance should connect to the database through PgBouncer. If you are having issues, see the [Troubleshooting](#troubleshooting) section
 
+## Authentication
+
+The bundled PgBouncer authenticates clients with
+[`auth_query`](https://www.pgbouncer.org/config.html#auth_query).
+PgBouncer connects to the database as the `pgbouncer` user and calls the `public.pg_shadow_lookup`
+function to get the password hash of the connecting user.
+
+The Linux package creates and maintains this function, and its definition might change in future releases.
+For this reason, the bundled PgBouncer is supported only with PostgreSQL managed by the Linux package.
+For any other PostgreSQL, deploy and manage your own PgBouncer.
+For more information, see [connection pooling](../../install/cloud-services.md#connection-pooling).
+
+When `postgresql['pgbouncer_user_password']` is set, `gitlab-ctl reconfigure` creates or updates
+the function in the GitLab application databases.
+If you change `pgbouncer['auth_query']` from its default, the function is not created.
+
+Some databases are not covered by `gitlab-ctl reconfigure`, such as a manually created Praefect database.
+For these databases, create the function yourself:
+
+```sql
+CREATE OR REPLACE FUNCTION public.pg_shadow_lookup(in i_username text, out username text, out password text) RETURNS record AS $$
+BEGIN
+    SELECT usename, passwd FROM pg_catalog.pg_shadow
+    WHERE usename = i_username INTO username, password;
+    RETURN;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+REVOKE ALL ON FUNCTION public.pg_shadow_lookup(text) FROM public, pgbouncer;
+GRANT EXECUTE ON FUNCTION public.pg_shadow_lookup(text) TO pgbouncer;
+```
+
+`gitlab-ctl reconfigure` does not update functions that you create manually.
+After you upgrade GitLab, compare the function with the version in the documentation for your
+GitLab version, and update the function if it has changed.
+
 ## Backups
 
-Do not backup or restore GitLab through a PgBouncer connection: it causes a GitLab outage.
+Do not back up or restore GitLab through a PgBouncer connection: it causes a GitLab outage.
 
 [Read more about this and how to reconfigure backups](../backup_restore/backup_gitlab.md#back-up-and-restore-for-installations-using-pgbouncer).
 
@@ -132,7 +168,7 @@ sudo gitlab-ctl pgb-console
 
 To get some basic information about the instance:
 
-```shell
+```plaintext
 pgbouncer=# show databases; show clients; show servers;
         name         |   host    | port |      database       | force_user | pool_size | reserve_pool | pool_mode | max_connections | current_connections
 ---------------------+-----------+------+---------------------+------------+-----------+--------------+-----------+-----------------+---------------------

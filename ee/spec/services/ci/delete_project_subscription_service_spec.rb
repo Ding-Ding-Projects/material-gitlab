@@ -25,12 +25,12 @@ RSpec.describe ::Ci::DeleteProjectSubscriptionService, feature_category: :contin
       end
 
       it 'returns a success response with the payload' do
-        project = subject.payload
+        project = result.payload
         expect(project).to eq(subscription.downstream_project)
       end
 
       it 'decreases the DB record by 1' do
-        expect { subject }.to change { ::Ci::Subscriptions::Project.count }.by(-1)
+        expect { result }.to change { ::Ci::Subscriptions::Project.count }.by(-1)
       end
 
       context 'when the feature is locked' do
@@ -45,7 +45,7 @@ RSpec.describe ::Ci::DeleteProjectSubscriptionService, feature_category: :contin
         end
 
         it 'does not delete the record' do
-          expect { subject }.to not_change { ::Ci::Subscriptions::Project.count }
+          expect { result }.to not_change { ::Ci::Subscriptions::Project.count }
         end
       end
 
@@ -53,14 +53,13 @@ RSpec.describe ::Ci::DeleteProjectSubscriptionService, feature_category: :contin
         let(:subscription) { nil }
 
         it 'returns a service error with the relevant message' do
-          result = subject
           expect(result.payload).to eq({})
           expect(result.errors.first).to eq('Failed to delete subscription.')
           expect(result.reason).to eq('Subscription does not exist.')
         end
 
         it 'does not delete the record' do
-          expect { subject }.to not_change { ::Ci::Subscriptions::Project.count }
+          expect { result }.to not_change { ::Ci::Subscriptions::Project.count }
         end
       end
 
@@ -71,7 +70,6 @@ RSpec.describe ::Ci::DeleteProjectSubscriptionService, feature_category: :contin
         end
 
         it 'returns the error message' do
-          result = subject
           expect(result.message).to eq(['Downstream project An error occurred.'])
         end
       end
@@ -85,7 +83,7 @@ RSpec.describe ::Ci::DeleteProjectSubscriptionService, feature_category: :contin
       end
 
       it 'does not delete the record' do
-        expect { subject }.to not_change { ::Ci::Subscriptions::Project.count }
+        expect { result }.to not_change { ::Ci::Subscriptions::Project.count }
       end
     end
   end

@@ -20,7 +20,10 @@ RSpec.describe API::RubygemPackages, feature_category: :package_registry do
   let_it_be(:personal_access_token) { create(:personal_access_token) }
   let_it_be(:user) { personal_access_token.user }
   let_it_be(:job) { create(:ci_build, :running, user: user, project: project) }
-  let_it_be(:deploy_token) { create(:deploy_token, read_package_registry: true, write_package_registry: true, projects: [project]) }
+  let_it_be(:deploy_token) do
+    create(:deploy_token, read_package_registry: true, write_package_registry: true, projects: [project])
+  end
+
   let_it_be(:headers) { {} }
 
   let(:snowplow_gitlab_standard_context) { snowplow_context }
@@ -107,7 +110,7 @@ RSpec.describe API::RubygemPackages, feature_category: :package_registry do
 
     let(:url) { api("/projects/#{project.id}/packages/rubygems/#{file_name}") }
 
-    subject { get(url, headers: headers) }
+    subject(:perform_request) { get(url, headers: headers) }
 
     context 'with valid project' do
       where(:visibility, :user_role, :member, :token_type, :valid_token, :expected_status) do
@@ -148,12 +151,12 @@ RSpec.describe API::RubygemPackages, feature_category: :package_registry do
     context 'with successful download' do
       let(:headers) { { 'HTTP_AUTHORIZATION' => personal_access_token.token } }
 
-      before do
+      before_all do
         project.add_guest(user)
       end
 
       it 'returns the spec file', :aggregate_failures do
-        subject
+        perform_request
 
         expect(response.media_type).to eq('application/octet-stream')
         expect(response.headers['X-Sendfile']).to eq(spec_file.file.path)
@@ -169,24 +172,24 @@ RSpec.describe API::RubygemPackages, feature_category: :package_registry do
       end
 
       context 'with a guest' do
-        before do
+        before_all do
           project.add_guest(user)
         end
 
         it 'denies download when not enough permissions' do
-          subject
+          perform_request
 
           expect(response).to have_gitlab_http_status(:forbidden)
         end
       end
 
       context 'with a reporter' do
-        before do
+        before_all do
           project.add_reporter(user)
         end
 
         it 'returns the spec file', :aggregate_failures do
-          subject
+          perform_request
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(response.headers['X-Sendfile']).to eq(spec_file.file.path)
@@ -195,16 +198,19 @@ RSpec.describe API::RubygemPackages, feature_category: :package_registry do
     end
 
     context 'with credentials sent as HTTP Basic auth' do
+      before_all do
+        project.add_guest(user)
+      end
+
       before do
         project.update_column(:visibility_level, Gitlab::VisibilityLevel::PRIVATE)
-        project.add_guest(user)
       end
 
       context 'with a personal access token (the form gem and bundle send)' do
         let(:headers) { basic_auth_header('__token__', personal_access_token.token) }
 
         it 'returns the spec file' do
-          subject
+          perform_request
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(response.headers['X-Sendfile']).to eq(spec_file.file.path)
@@ -215,7 +221,7 @@ RSpec.describe API::RubygemPackages, feature_category: :package_registry do
         let(:headers) { deploy_token_basic_auth_header(deploy_token) }
 
         it 'returns the spec file' do
-          subject
+          perform_request
 
           expect(response).to have_gitlab_http_status(:ok)
         end
@@ -226,14 +232,14 @@ RSpec.describe API::RubygemPackages, feature_category: :package_registry do
       let(:url) { api("/projects/#{project.id}/packages/rubygems/latest_specs.4.8.gz") }
       let(:headers) { { 'HTTP_AUTHORIZATION' => personal_access_token.token } }
 
-      before do
+      before_all do
         project.add_guest(user)
       end
 
       it 'enqueues a regeneration and returns not found', :aggregate_failures do
         expect(::Packages::Rubygems::CreateSpecFilesWorker).to receive(:perform_async).with(project.id)
 
-        subject
+        perform_request
 
         expect(response).to have_gitlab_http_status(:not_found)
       end
@@ -243,14 +249,14 @@ RSpec.describe API::RubygemPackages, feature_category: :package_registry do
       let(:url) { api("/projects/#{project.id}/packages/rubygems/not_a_spec_index.gz") }
       let(:headers) { { 'HTTP_AUTHORIZATION' => personal_access_token.token } }
 
-      before do
+      before_all do
         project.add_guest(user)
       end
 
       it 'does not enqueue a regeneration and returns bad request', :aggregate_failures do
         expect(::Packages::Rubygems::CreateSpecFilesWorker).not_to receive(:perform_async)
 
-        subject
+        perform_request
 
         expect(response).to have_gitlab_http_status(:bad_request)
       end
@@ -276,14 +282,14 @@ RSpec.describe API::RubygemPackages, feature_category: :package_registry do
 
   describe 'GET /api/v4/projects/:project_id/packages/rubygems/quick/Marshal.4.8/:file_name' do
     let_it_be(:package) do
-      create(:rubygems_package, project: project, name: 'package', version: '0.0.1')
+      create(:rubygems_package, project: project, name: 'package', version: '0.0.1', without_package_files: true)
     end
 
     let_it_be(:gemspec_file) { create(:package_file, :gemspec_rz, package: package) }
 
     let(:url) { api("/projects/#{project.id}/packages/rubygems/quick/Marshal.4.8/package-0.0.1.gemspec.rz") }
 
-    subject { get(url, headers: headers) }
+    subject(:perform_request) { get(url, headers: headers) }
 
     context 'with valid project' do
       where(:visibility, :user_role, :member, :token_type, :valid_token, :expected_status) do
@@ -339,12 +345,12 @@ RSpec.describe API::RubygemPackages, feature_category: :package_registry do
       let(:headers) { { 'HTTP_AUTHORIZATION' => personal_access_token.token } }
       let(:snowplow_gitlab_standard_context) { snowplow_context }
 
-      before do
+      before_all do
         project.add_guest(user)
       end
 
       it 'returns the gemspec file', :aggregate_failures do
-        subject
+        perform_request
 
         expect(response.media_type).to eq('application/octet-stream')
         expect(response.headers['X-Sendfile']).to eq(gemspec_file.file.path)
@@ -362,24 +368,24 @@ RSpec.describe API::RubygemPackages, feature_category: :package_registry do
       end
 
       context 'with a guest' do
-        before do
+        before_all do
           project.add_guest(user)
         end
 
         it 'denies download when not enough permissions' do
-          subject
+          perform_request
 
           expect(response).to have_gitlab_http_status(:forbidden)
         end
       end
 
       context 'with a reporter' do
-        before do
+        before_all do
           project.add_reporter(user)
         end
 
         it 'returns the gemspec file', :aggregate_failures do
-          subject
+          perform_request
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(response.headers['X-Sendfile']).to eq(gemspec_file.file.path)
@@ -391,7 +397,7 @@ RSpec.describe API::RubygemPackages, feature_category: :package_registry do
       let(:url) { api("/projects/#{project.id}/packages/rubygems/quick/Marshal.4.8/invalid.txt") }
       let(:headers) { { 'HTTP_AUTHORIZATION' => personal_access_token.token } }
 
-      before do
+      before_all do
         project.add_guest(user)
       end
 
@@ -402,7 +408,7 @@ RSpec.describe API::RubygemPackages, feature_category: :package_registry do
       let(:url) { api("/projects/#{project.id}/packages/rubygems/quick/Marshal.4.8/nonexistent-1.0.0.gemspec.rz") }
       let(:headers) { { 'HTTP_AUTHORIZATION' => personal_access_token.token } }
 
-      before do
+      before_all do
         project.add_guest(user)
       end
 
@@ -421,7 +427,7 @@ RSpec.describe API::RubygemPackages, feature_category: :package_registry do
       let(:headers) { { 'HTTP_AUTHORIZATION' => pat.token } }
       let(:request) { get(url, headers: headers) }
 
-      before do
+      before_all do
         project.add_developer(user)
       end
     end
@@ -435,9 +441,10 @@ RSpec.describe API::RubygemPackages, feature_category: :package_registry do
 
     let(:url) { api("/projects/#{project.id}/packages/rubygems/gems/#{file_name}") }
 
-    subject { get(url, headers: headers) }
+    subject(:perform_request) { get(url, headers: headers) }
 
     context 'with valid project' do
+      # rubocop:disable Layout/LineLength -- keep table aligned
       where(:visibility, :user_role, :member, :token_type, :valid_token, :shared_examples_name, :expected_status) do
         :public  | :developer  | true  | :personal_access_token | true  | 'Rubygems gem download'            | :success
         :public  | :guest      | true  | :personal_access_token | true  | 'Rubygems gem download'            | :success
@@ -478,6 +485,7 @@ RSpec.describe API::RubygemPackages, feature_category: :package_registry do
         :private | :developer  | true  | :deploy_token          | true  | 'Rubygems gem download'            | :success
         :private | :developer  | true  | :deploy_token          | false | 'rejects rubygems packages access' | :unauthorized
       end
+      # rubocop:enable Layout/LineLength
 
       with_them do
         let(:token) { valid_token ? tokens[token_type] : 'invalid-token123' }
@@ -495,7 +503,9 @@ RSpec.describe API::RubygemPackages, feature_category: :package_registry do
     end
 
     context 'with access to package registry for everyone' do
-      let(:snowplow_gitlab_standard_context) { { project: project, namespace: project.namespace, property: 'i_package_rubygems_user' } }
+      let(:snowplow_gitlab_standard_context) do
+        { project: project, namespace: project.namespace, property: 'i_package_rubygems_user' }
+      end
 
       before do
         project.update!(visibility_level: Gitlab::VisibilityLevel::PRIVATE)
@@ -514,12 +524,12 @@ RSpec.describe API::RubygemPackages, feature_category: :package_registry do
       end
 
       context 'with a guest' do
-        before do
+        before_all do
           project.add_guest(user)
         end
 
         it 'denies download when not enough permissions' do
-          subject
+          perform_request
 
           expect(response).to have_gitlab_http_status(:forbidden)
         end
@@ -531,14 +541,16 @@ RSpec.describe API::RubygemPackages, feature_category: :package_registry do
     end
 
     context 'with package files pending destruction' do
-      let_it_be(:package_file_pending_destruction) { create(:package_file, :pending_destruction, :xml, package: package, file_name: file_name) }
+      let_it_be(:package_file_pending_destruction) do
+        create(:package_file, :pending_destruction, :xml, package: package, file_name: file_name)
+      end
 
       before do
         project.update_column(:visibility_level, Gitlab::VisibilityLevel::PUBLIC)
       end
 
       it 'does not return them' do
-        subject
+        perform_request
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(response.body).not_to eq(package_file_pending_destruction.file.file.read)
@@ -554,7 +566,7 @@ RSpec.describe API::RubygemPackages, feature_category: :package_registry do
       let(:headers) { { 'HTTP_AUTHORIZATION' => pat.token } }
       let(:request) { get(url, headers: headers) }
 
-      before do
+      before_all do
         project.add_developer(user)
       end
     end
@@ -566,9 +578,10 @@ RSpec.describe API::RubygemPackages, feature_category: :package_registry do
     let(:url) { api("/projects/#{project.id}/packages/rubygems/api/v1/gems/authorize") }
     let(:headers) { {} }
 
-    subject { post(url, headers: headers) }
+    subject(:perform_request) { post(url, headers: headers) }
 
     context 'with valid project' do
+      # rubocop:disable Layout/LineLength -- keep table aligned
       where(:visibility, :user_role, :member, :token_type, :valid_token, :shared_examples_name, :expected_status) do
         :public  | :developer  | true  | :personal_access_token | true  | 'process rubygems workhorse authorization' | :success
         :public  | :guest      | true  | :personal_access_token | true  | 'rejects rubygems packages access'         | :forbidden
@@ -609,6 +622,7 @@ RSpec.describe API::RubygemPackages, feature_category: :package_registry do
         :private | :developer  | true  | :deploy_token          | true  | 'process rubygems workhorse authorization' | :success
         :private | :developer  | true  | :deploy_token          | false | 'rejects rubygems packages access'         | :unauthorized
       end
+      # rubocop:enable Layout/LineLength
 
       with_them do
         let(:token) { valid_token ? tokens[token_type] : 'invalid-token123' }
@@ -640,7 +654,7 @@ RSpec.describe API::RubygemPackages, feature_category: :package_registry do
     let(:file_key) { :file }
     let(:send_rewritten_field) { true }
 
-    subject do
+    subject(:perform_request) do
       workhorse_finalize(
         api(url),
         method: :post,
@@ -652,6 +666,7 @@ RSpec.describe API::RubygemPackages, feature_category: :package_registry do
     end
 
     context 'with valid project' do
+      # rubocop:disable Layout/LineLength -- keep table aligned
       where(:visibility, :user_role, :member, :token_type, :valid_token, :shared_examples_name, :expected_status) do
         :public  | :developer  | true  | :personal_access_token | true  | 'process rubygems upload'          | :created
         :public  | :guest      | true  | :personal_access_token | true  | 'rejects rubygems packages access' | :forbidden
@@ -692,6 +707,7 @@ RSpec.describe API::RubygemPackages, feature_category: :package_registry do
         :private | :developer  | true  | :deploy_token          | true  | 'process rubygems upload'          | :created
         :private | :developer  | true  | :deploy_token          | false | 'rejects rubygems packages access' | :unauthorized
       end
+      # rubocop:enable Layout/LineLength
 
       with_them do
         let(:token) { valid_token ? tokens[token_type] : 'invalid-token123' }
@@ -708,18 +724,18 @@ RSpec.describe API::RubygemPackages, feature_category: :package_registry do
         it_behaves_like params[:shared_examples_name], params[:user_role], params[:expected_status], params[:member]
       end
 
-      context 'failed package file save' do
+      context 'when package file save fails' do
         let(:user_headers) { { 'HTTP_AUTHORIZATION' => personal_access_token.token } }
         let(:headers) { user_headers.merge(workhorse_headers) }
 
-        before do
+        before_all do
           project.add_developer(user)
         end
 
         it 'does not create package record', :aggregate_failures do
           allow(Packages::CreatePackageFileService).to receive(:new).and_raise(StandardError)
 
-          expect { subject }
+          expect { perform_request }
               .to not_change { ::Packages::Rubygems::Package.for_projects(project).count }
               .and not_change { Packages::PackageFile.count }
           expect(response).to have_gitlab_http_status(:error)
@@ -745,20 +761,21 @@ RSpec.describe API::RubygemPackages, feature_category: :package_registry do
         )
       end
 
-      before do
+      before_all do
         project.add_developer(user)
       end
     end
   end
 
   describe 'GET /api/v4/projects/:project_id/packages/rubygems/api/v1/dependencies' do
-    let_it_be(:package) { create(:rubygems_package, project: project) }
+    let_it_be(:package) { create(:rubygems_package, project: project, without_package_files: true) }
 
     let(:url) { api("/projects/#{project.id}/packages/rubygems/api/v1/dependencies") }
 
     subject { get(url, headers: headers, params: params) }
 
     context 'with valid project' do
+      # rubocop:disable Layout/LineLength -- keep table aligned
       where(:visibility, :user_role, :member, :token_type, :valid_token, :shared_examples_name, :expected_status) do
         :public  | :developer  | true  | :personal_access_token | true  | 'dependency endpoint success'      | :success
         :public  | :guest      | true  | :personal_access_token | true  | 'dependency endpoint success'      | :success
@@ -799,6 +816,7 @@ RSpec.describe API::RubygemPackages, feature_category: :package_registry do
         :private | :developer  | true  | :deploy_token          | true  | 'dependency endpoint success'      | :success
         :private | :developer  | true  | :deploy_token          | false | 'rejects rubygems packages access' | :unauthorized
       end
+      # rubocop:enable Layout/LineLength
 
       with_them do
         let(:token) { valid_token ? tokens[token_type] : 'invalid-token123' }
@@ -834,7 +852,7 @@ RSpec.describe API::RubygemPackages, feature_category: :package_registry do
       let(:headers) { { 'HTTP_AUTHORIZATION' => pat.token } }
       let(:request) { get(url, headers: headers) }
 
-      before do
+      before_all do
         project.add_developer(user)
       end
     end

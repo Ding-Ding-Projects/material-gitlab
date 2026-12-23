@@ -1,5 +1,5 @@
 <script>
-import { GlAvatarLink, GlAvatar, GlTable, GlLink, GlTooltip } from '@gitlab/ui';
+import { GlAvatarLink, GlAvatar, GlTable, GlLink } from '@gitlab/ui';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
 import { s__ } from '~/locale';
 import { createAlert, VARIANT_DANGER } from '~/alert';
@@ -18,9 +18,6 @@ export default {
     GlAvatar,
     GlLink,
     ModelVersionActionsDropdown,
-  },
-  directives: {
-    GlTooltip,
   },
   inject: ['canWriteModelRegistry'],
   props: {
@@ -94,7 +91,7 @@ export default {
     <template #cell(author)="{ item: { author } }">
       <gl-avatar-link
         v-if="author"
-        :href="author.webUrl"
+        :href="author.webPath"
         :title="author.name"
         class="js-user-link !gl-text-subtle"
       >

@@ -11,7 +11,7 @@ module Search
       QUERY_COMPONENTS = {
         ::Search::Elastic::Filters => [
           :by_type,
-          :by_search_level_and_membership,
+          :by_combined_search_level_and_membership,
           :by_archived
         ],
         ::Search::Elastic::Formats => %i[source_fields size]
@@ -23,13 +23,26 @@ module Search
       def extra_options
         {
           doc_type: DOC_TYPE,
-          features: [:issues, :merge_requests]
+          features: [:issues, :merge_requests],
+          relaxed_feature_access: {
+            merge_requests: {
+              min_access_level: Gitlab::Access::GUEST,
+              feature_access_levels: [::ProjectFeature::ENABLED]
+            }
+          },
+          # Group milestones store the group's visibility in the field project milestones use.
+          namespace_visibility_field: :visibility_level,
+          project_document_field: :project_id,
+          # Group milestones are inherited, so group-level search also returns ancestor group milestones.
+          include_ancestor_groups: true
         }
       end
 
       override :prepare_options
       def prepare_options
         options[:fields] = options[:fields].presence || FIELDS
+        options[:use_project_authorization] = true
+        options[:use_group_authorization] = true
       end
 
       override :build_initial_query_hash

@@ -9,10 +9,6 @@ module Import
     attr_reader :params, :current_user
 
     def execute(access_params, provider)
-      if rate_limited?
-        return error(_('This endpoint has been requested too many times. Try again later.'), :too_many_requests)
-      end
-
       context_error = validate_context
       return context_error if context_error
 
@@ -36,10 +32,6 @@ module Import
       log_error(e)
     end
 
-    def rate_limited?
-      Gitlab::ApplicationRateLimiter.throttled?(:github_import, scope: current_user)
-    end
-
     def create_project(access_params, provider)
       Gitlab::LegacyGithubImport::ProjectCreator.new(
         repo,
@@ -48,7 +40,12 @@ module Import
         current_user,
         type: provider,
         **access_params
-      ).execute(extra_project_attrs)
+      ).execute(
+        extra_project_attrs
+          .deep_merge(refresh_credentials_attrs(access_params))
+          .deep_merge(user_credential_attrs(access_params))
+          .deep_merge(object_format_attrs(provider))
+      )
     end
 
     def repo
@@ -60,7 +57,7 @@ module Import
     end
 
     def target_namespace
-      @target_namespace ||= target_namespaces.find_by_full_path(target_namespace_path)
+      @target_namespace ||= Namespace.find_by_full_path(target_namespace_path)
     end
 
     def extra_project_attrs
@@ -88,10 +85,43 @@ module Import
 
     private
 
-    def target_namespaces
-      return Namespace unless params[:organization_id].present?
+    # Gitea 1.22+ reports the source object format. Projects::ImportService
+    # creates the repository later and needs it to fetch a SHA256 source.
+    #
+    # @param provider [Symbol] :github or :gitea
+    # @return [Hash] project attributes to merge
+    def object_format_attrs(provider)
+      return {} unless provider == :gitea && repo[:object_format_name] == Repository::FORMAT_SHA256
+      return {} unless Feature.enabled?(:support_sha256_repositories, current_user)
 
-      Namespace.in_organization(params[:organization_id])
+      { import_data: { data: { repository_object_format: Repository::FORMAT_SHA256 } } }
+    end
+
+    def refresh_credentials_attrs(access_params)
+      credentials = access_params.slice(:refresh_token, :expires_at, :refresh_token_expires_at)
+      return {} if credentials[:refresh_token].blank?
+
+      { import_data: { credentials: credentials } }
+    end
+
+    def user_credential_attrs(access_params)
+      credential_id = access_params[:user_credential_id]
+      return {} if credential_id.blank? || !::Feature.enabled?(:github_import_reuse_user_credential, current_user)
+
+      credential = current_user.import_user_credentials.find_by_id(credential_id)
+      return {} unless linkable_credential?(credential, access_params)
+
+      { import_data: { data: { user_credential_id: credential.id } } }
+    end
+
+    # The token check keeps a PAT, or a token rotated since sign-in, from linking to a credential
+    # whose token differs from the one the import uses. The host check keeps the import from
+    # reading a credential stored for another GitHub host. Only a non-expiring token is linked.
+    def linkable_credential?(credential, access_params)
+      return false unless credential&.non_expiring?
+
+      credential.access_token == access_params[:github_access_token] &&
+        credential.provider_host == ::Gitlab::Utils.parse_url(repo[:clone_url])&.host&.downcase
     end
 
     def validate_access_token

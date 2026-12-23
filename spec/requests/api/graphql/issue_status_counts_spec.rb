@@ -42,8 +42,11 @@ RSpec.describe 'getting Issue counts by status', feature_category: :team_plannin
     end
 
     context 'with project permissions' do
-      before do
+      before_all do
         project.add_developer(current_user)
+      end
+
+      before do
         post_graphql(query, current_user: current_user)
       end
 

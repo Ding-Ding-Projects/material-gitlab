@@ -17,7 +17,7 @@ export default {
       {{ title }}
     </h3>
     <div class="gl-text-subtle">
-      <slot></slot>
+      <slot />
     </div>
   </div>
 </template>

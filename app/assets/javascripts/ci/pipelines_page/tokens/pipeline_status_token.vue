@@ -1,5 +1,6 @@
 <script>
 import { GlFilteredSearchToken, GlFilteredSearchSuggestion, GlIcon } from '@gitlab/ui';
+import { getCiStatusIcon } from '~/ci/common/status_icons';
 import { s__ } from '~/locale';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
 
@@ -26,49 +27,49 @@ export default {
       return [
         {
           class: 'ci-status-icon-canceled',
-          icon: 'status_canceled',
+          icon: getCiStatusIcon('canceled'),
           text: s__('Pipeline|Canceled'),
           value: 'canceled',
         },
         {
           class: 'ci-status-icon-created',
-          icon: 'status_created',
+          icon: getCiStatusIcon('created'),
           text: s__('Pipeline|Created'),
           value: 'created',
         },
         {
           class: 'ci-status-icon-failed',
-          icon: 'status_failed',
+          icon: getCiStatusIcon('failed'),
           text: s__('Pipeline|Failed'),
           value: 'failed',
         },
         {
           class: 'ci-status-icon-manual',
-          icon: 'status_manual',
+          icon: getCiStatusIcon('manual'),
           text: s__('Pipeline|Manual'),
           value: 'manual',
         },
         {
           class: 'ci-status-icon-success',
-          icon: 'status_success',
+          icon: getCiStatusIcon('success'),
           text: s__('Pipeline|Passed'),
           value: 'success',
         },
         {
           class: 'ci-status-icon-pending',
-          icon: 'status_pending',
+          icon: getCiStatusIcon('pending'),
           text: s__('Pipeline|Pending'),
           value: 'pending',
         },
         {
           class: 'ci-status-icon-running',
-          icon: 'status_running',
+          icon: getCiStatusIcon('running'),
           text: s__('Pipeline|Running'),
           value: 'running',
         },
         {
           class: 'ci-status-icon-skipped',
-          icon: 'status_skipped',
+          icon: getCiStatusIcon('skipped'),
           text: s__('Pipeline|Skipped'),
           value: 'skipped',
         },

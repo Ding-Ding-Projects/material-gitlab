@@ -1,14 +1,14 @@
 ---
 stage: AI Clients
 group: Developer Clients
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Command-line interface tool that brings the GitLab Duo Agent Platform to your terminal.
 title: GitLab Duo CLI (`duo`)
 ---
 
 {{< details >}}
 
-- Tier: Premium, Ultimate
+- Tier: [Free](../../subscriptions/gitlab_credits.md#for-the-free-tier), Premium, Ultimate
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
@@ -24,14 +24,20 @@ title: GitLab Duo CLI (`duo`)
 
 - Introduced as [experiment](../../policy/development_stages_support.md#experiment) in GitLab 18.9.
 - [Added](https://gitlab.com/gitlab-org/cli/-/merge_requests/2838) to the GitLab CLI as an experiment in `glab` 1.87.0, during the GitLab 18.9 release.
+- [Moved](https://gitlab.com/groups/gitlab-org/-/work_items/20165) from GitLab Premium to GitLab Free with GitLab Credits in GitLab 18.10 for GitLab.com.
 - [Changed](https://gitlab.com/groups/gitlab-org/-/work_items/19716) from experiment to beta in GitLab 18.11.
+- [Moved](https://gitlab.com/groups/gitlab-org/-/work_items/20165) from GitLab Premium to GitLab Free with GitLab Credits in GitLab 19.0 for GitLab Self-Managed.
 - [Generally available](https://gitlab.com/groups/gitlab-org/-/work_items/19717) as GitLab Duo CLI 9.0.0 in GitLab 19.2.
 
 {{< /history >}}
 
-The GitLab Duo CLI is a command-line interface tool that brings [GitLab Duo Agentic Chat](../gitlab_duo_chat/agentic_chat.md)
+The GitLab Duo CLI is a command-line interface tool that brings the GitLab Duo Agent Platform
 to your terminal. Available for use with any operating system and editor, use the CLI to ask complex
 questions about your codebase and to autonomously perform actions on your behalf.
+
+In GitLab 19.4 and later, the GitLab Duo CLI uses the [Developer Flow](../project/merge_requests/developer.md#use-the-flow-in-the-gitlab-duo-cli),
+the same flow that creates merge requests from issues in the GitLab UI.
+The flow runs where you run the CLI, in both interactive and headless mode.
 
 The GitLab Duo CLI can help you:
 
@@ -59,9 +65,10 @@ the GitLab Duo Agent Platform, including `chat-rules.md`, `AGENTS.md`, and `SKIL
 
 ## Get started
 
-1. [Set up](set_up.md) the GitLab Duo CLI.
+1. [Install and set up](set_up.md) the GitLab Duo CLI.
 1. [Use](use.md) the GitLab Duo CLI, either in interactive or headless mode.
 1. [Customize](customize.md) the GitLab Duo CLI to better fit your workflow or use case.
+1. Change [settings](settings.md) for yourself, or enforce them for your organization.
 1. Review the [reference documentation](reference.md) to learn more about how you can use the GitLab Duo CLI.
 
 ## Manage GitLab Duo CLI access
@@ -86,13 +93,17 @@ Prerequisites:
 
 - You must be an administrator.
 
-1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **GitLab Duo**.
-1. Select **Change configuration**.
-1. Under **GitLab Duo CLI**, select or clear the **Turn on GitLab Duo CLI access** checkbox.
-1. Select **Save changes**.
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="GitLab Duo" >}}.
+1. Select {{< ui text="AiPowered|Change configuration" >}}.
+1. Under {{< ui text="AiPowered|GitLab Duo CLI" >}}, select or clear the {{< ui text="AiPowered|Turn on GitLab Duo CLI access" >}} checkbox.
+1. Select {{< ui text="Save changes" >}}.
+
+To enforce GitLab Duo CLI settings on users' machines, see [managed settings file](settings.md#managed-settings-file).
 
 ## Update the GitLab Duo CLI
+
+To install the GitLab Duo CLI for the first time, see [set up](set_up.md).
 
 To manually update the GitLab Duo CLI to the latest version, run the command for your setup:
 
@@ -108,9 +119,24 @@ glab duo cli --update
 
 {{< tab title="duo" >}}
 
+To update the compiled binary, run the install script again.
+
+On macOS and Linux:
+
 ```shell
-npm install --global @gitlab/duo-cli@latest
+bash <(curl --fail --silent --show-error --location "https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/raw/main/packages/cli/app/scripts/install_duo_cli.sh")
 ```
+
+On Windows:
+
+```shell
+irm "https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/raw/main/packages/cli/app/scripts/install_duo_cli.ps1" | iex
+```
+
+If you previously installed the GitLab Duo CLI through npm, it no longer receives updates.
+
+To get the latest version of the CLI, uninstall the npm package with `npm uninstall --global @gitlab/duo-cli`,
+then run the previous script to install the compiled binary instead.
 
 {{< /tab >}}
 
@@ -119,11 +145,12 @@ npm install --global @gitlab/duo-cli@latest
 ## Contribute to the GitLab Duo CLI
 
 For information on contributing to the GitLab Duo CLI, see the
-[development guide](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/blob/main/packages/cli/docs/development.md).
+[development guide](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/blob/main/packages/cli/app/docs/development.md).
 
 ## Related topics
 
-- [GitLab Duo CLI complete reference](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/blob/main/packages/cli/docs/cli-reference.md)
+- [GitLab Duo CLI complete reference](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/blob/main/packages/cli/app/docs/cli-reference.md)
 - [Security considerations for editor extensions](../../editor_extensions/security_considerations.md)
+- [Local sandbox](../../editor_extensions/local_sandbox.md)
 - [GitLab CLI](https://docs.gitlab.com/cli/)
 - [Customize GitLab Duo Agent Platform](../duo_agent_platform/customize/_index.md)

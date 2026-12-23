@@ -1,7 +1,7 @@
 ---
 stage: GitLab Delivery
 group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Prometheusを使用したGitLabのモニタリング
 ---
 
@@ -226,7 +226,7 @@ GitLabを外部のPrometheusサーバーでモニタリングできるように�
    ```
 
 1. GitLabでは、バンドルされている各サービスの[exporter](#bundled-software-metrics)がネットワークアドレスでリッスンするように設定しているため、インスタンスのファイアウォールを更新し、有効になっているexporterに対してはPrometheusのIPからのトラフィックのみを許可するようにしてください。exporterサービスと[それぞれの](../../package_information/defaults.md#ports)ポートをまとめた完全なリストは、こちらを参照してください。
-1. 変更を反映させるため、[GitLabを再設定](../../restart_gitlab.md#reconfigure-a-linux-package-installation)します。
+1. 変更を適用するため、[GitLabを再設定](../../restart_gitlab.md#reconfigure-a-linux-package-installation)します。
 1. Prometheusサーバーの設定ファイルを編集します。
 1. 各ノードのexporterを、Prometheusサーバーの[スクレイプターゲット設定](https://prometheus.io/docs/prometheus/latest/configuration/configuration/#%3Cscrape_config%3E)に追加します。たとえば、`static_configs`を使用したサンプルスニペットは次のとおりです。
 

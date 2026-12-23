@@ -56,7 +56,7 @@ export const createNewMenuGroups = [
   },
 ];
 
-export const mergeRequestMenuGroup = [
+const mergeRequestMenuGroup = [
   {
     name: 'Merge requests',
     items: [

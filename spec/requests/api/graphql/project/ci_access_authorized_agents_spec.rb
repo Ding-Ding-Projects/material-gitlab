@@ -56,7 +56,7 @@ RSpec.describe 'Project.ci_access_authorized_agents', feature_category: :deploym
     end
 
     context 'when user is developer in the agent management project' do
-      before do
+      before_all do
         agent_management_project.add_developer(deployment_developer)
       end
 
@@ -94,7 +94,7 @@ RSpec.describe 'Project.ci_access_authorized_agents', feature_category: :deploym
     end
 
     context 'when user is developer in the agent management project' do
-      before do
+      before_all do
         agent_management_project.add_developer(deployment_developer)
       end
 
@@ -119,6 +119,58 @@ RSpec.describe 'Project.ci_access_authorized_agents', feature_category: :deploym
       authorized_agents = subject.dig('data', 'project', 'ciAccessAuthorizedAgents', 'nodes')
 
       expect(authorized_agents).to be_empty
+    end
+  end
+
+  context 'with a fine-grained personal access token' do
+    let_it_be(:ci_access) { create(:agent_ci_access_project_authorization, agent: agent, project: deployment_project) }
+
+    let(:boundary_object) { deployment_project }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_project, :read_cluster_agent] do
+      let(:skipped_data_path) { [:project, :ci_access_authorized_agents, :nodes, 0, :config] }
+    end
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+      let(:parent_data_path) { %i[project] }
+      let(:field_data_path) { %i[project ci_access_authorized_agents] }
+    end
+
+    context 'when the agent belongs to another project the user can read' do
+      let(:node_data_path) { [:project, :ci_access_authorized_agents, :nodes, 0] }
+      let(:agent_project_scopes) { [] }
+      let(:pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(deployment_project),
+          permissions: %w[read_project read_cluster_agent], additional_scopes: agent_project_scopes)
+      end
+
+      before_all do
+        agent_management_project.add_developer(deployment_developer)
+      end
+
+      it 'returns the authorization without the agent', :aggregate_failures do
+        request
+
+        expect(graphql_errors).to be_nil
+        expect(graphql_data_at(*node_data_path, :config)).to be_present
+        expect(graphql_data_at(*node_data_path, :agent)).to be_nil
+      end
+
+      context 'when the token can also read the cluster agents of that project' do
+        let(:agent_project_scopes) do
+          [{ boundary: ::Authz::Boundary.for(agent_management_project), permissions: %w[read_cluster_agent] }]
+        end
+
+        it 'returns the agent', :aggregate_failures do
+          request
+
+          expect(graphql_errors).to be_nil
+          expect(graphql_data_at(*node_data_path, :agent)).to include('id' => agent.to_global_id.to_s,
+            'name' => agent.name)
+        end
+      end
     end
   end
 end

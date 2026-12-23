@@ -7,8 +7,8 @@ RSpec.describe Resolvers::UserDiscussionsCountResolver, feature_category: :team_
 
   describe '#resolve' do
     let_it_be(:user) { create(:user) }
-    let_it_be(:project) { create(:project, :repository, :public) }
-    let_it_be(:private_project) { create(:project, :repository, :private) }
+    let_it_be(:project) { create(:project, :public) }
+    let_it_be(:private_project) { create(:project, :private) }
 
     specify do
       expect(described_class).to have_nullable_graphql_type(GraphQL::Types::Int)

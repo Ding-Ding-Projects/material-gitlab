@@ -10,7 +10,7 @@ RSpec.describe DataTransfer::ProjectDataTransferFinder, feature_category: :sourc
   let(:to_date) { Date.new(2023, 1, 1) }
 
   describe '#execute' do
-    let(:subject) { described_class.new(project: project_1, from: from_date, to: to_date, user: user) }
+    subject(:finder) { described_class.new(project: project_1, from: from_date, to: to_date, user: user) }
 
     before do
       create(:project_data_transfer, project: project_1, date: '2022-01-01')
@@ -20,11 +20,11 @@ RSpec.describe DataTransfer::ProjectDataTransferFinder, feature_category: :sourc
     end
 
     it 'returns the correct number of egress' do
-      expect(subject.execute.size).to eq(2)
+      expect(finder.execute.size).to eq(2)
     end
 
     it 'returns the correct values' do
-      first_result = subject.execute.first
+      first_result = finder.execute.first
       expect(first_result.attributes).to include(
         {
           'project_id' => project_1.id,
@@ -43,16 +43,17 @@ RSpec.describe DataTransfer::ProjectDataTransferFinder, feature_category: :sourc
       let(:to_date) { Date.new(2021, 1, 1) }
 
       it 'returns nothing' do
-        expect(subject.execute).to be_empty
+        expect(finder.execute).to be_empty
       end
     end
 
     context 'when there are no results for specified project' do
       let_it_be(:project_3) { create(:project) }
-      let(:subject) { described_class.new(project: project_3, from: from_date, to: to_date, user: user) }
+
+      subject(:finder) { described_class.new(project: project_3, from: from_date, to: to_date, user: user) }
 
       it 'returns nothing' do
-        expect(subject.execute).to be_empty
+        expect(finder.execute).to be_empty
       end
     end
 
@@ -61,7 +62,7 @@ RSpec.describe DataTransfer::ProjectDataTransferFinder, feature_category: :sourc
       let(:to_date) { nil }
 
       it 'return all values for a project', :aggregate_failures do
-        results = subject.execute
+        results = finder.execute
         expect(results.size).to eq(3)
         results.each do |result|
           expect(result.project).to eq(project_1)
@@ -73,7 +74,7 @@ RSpec.describe DataTransfer::ProjectDataTransferFinder, feature_category: :sourc
       let(:user) { build(:user) }
 
       it 'returns nothing' do
-        expect(subject.execute).to be_empty
+        expect(finder.execute).to be_empty
       end
     end
   end

@@ -5,6 +5,7 @@ class GroupChildEntity < Grape::Entity
   include RequestAwareEntity
   include MarkupHelper
   include Namespaces::DeletableHelper
+  include Gitlab::Utils::StrongMemoize
 
   expose :id, :name, :description, :visibility, :full_name, :path, :full_path,
     :created_at, :updated_at, :avatar_url
@@ -48,11 +49,11 @@ class GroupChildEntity < Grape::Entity
   expose :web_url
 
   expose :permission do |instance|
-    membership&.human_access
+    permission_name
   end
 
   expose :permission_integer do |instance|
-    membership&.access_level
+    permission_level
   end
 
   expose :marked_for_deletion_on
@@ -104,7 +105,7 @@ class GroupChildEntity < Grape::Entity
 
   # For both group and project
   expose :marked_for_deletion do |instance| # rubocop:disable Style/SymbolProc -- Avoid a `ArgumentError: wrong number of arguments (given 1, expected 0)` error
-    instance.scheduled_for_deletion_in_hierarchy_chain?
+    instance.deletion_in_progress_or_scheduled_in_hierarchy_chain?
   end
 
   # For both group and project
@@ -116,7 +117,7 @@ class GroupChildEntity < Grape::Entity
   private
 
   def access_group_counts?(group)
-    !project? && can?(request.current_user, :read_counts, group)
+    !project? && Ability.allowed?(request.current_user, :read_counts, group)
   end
 
   # rubocop: disable CodeReuse/ActiveRecord
@@ -126,6 +127,23 @@ class GroupChildEntity < Grape::Entity
     @membership ||= request.current_user.members.find_by(source: object)
   end
   # rubocop: enable CodeReuse/ActiveRecord
+
+  # Projects resolve the effective level, so access inherited from the parent group counts.
+  # Groups keep the direct row, matching Types::GroupType#max_access_level.
+  def permission_level
+    return membership&.access_level unless project?
+    return unless request.current_user
+
+    level = request.current_user.max_member_access_for_project(object.id)
+    level if level > ::Gitlab::Access::NO_ACCESS
+  end
+  strong_memoize_attr :permission_level
+
+  def permission_name
+    return membership&.human_access unless project?
+
+    ::Gitlab::Access.human_access(permission_level) if permission_level
+  end
 
   def project?
     object.is_a?(Project)
@@ -165,13 +183,11 @@ class GroupChildEntity < Grape::Entity
   end
 
   def can_leave?
-    return false unless request.current_user
+    user = request.current_user
+    return false unless user
 
-    if project?
-      request.current_user.can_leave_project?(object)
-    else
-      request.current_user.can_leave_group?(object)
-    end
+    ability = project? ? :delete_project_member : :delete_group_member
+    Ability.allowed?(user, ability, object.member(user))
   end
 
   def cross_project_ability_allowed?(ability)
@@ -181,10 +197,10 @@ class GroupChildEntity < Grape::Entity
       # Avoid checking rights for each project, as it might be expensive if the
       # user cannot read cross project. Cross project access is prevent when external
       # authorization is enabled
-      can?(request.current_user, :read_cross_project) &&
-        can?(request.current_user, ability, object)
+      Ability.allowed?(request.current_user, :read_cross_project) &&
+        Ability.allowed?(request.current_user, ability, object)
     else
-      can?(request.current_user, ability, object)
+      Ability.allowed?(request.current_user, ability, object)
     end
   end
 

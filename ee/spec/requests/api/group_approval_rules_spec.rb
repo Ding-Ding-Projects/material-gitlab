@@ -77,10 +77,72 @@ RSpec.describe API::GroupApprovalRules, :aggregate_failures, feature_category: :
     context 'when the user is an auditor' do
       let(:current_user) { create(:user, :auditor) }
 
-      it 'returns 403' do
+      it 'returns the group approval rules' do
         request
 
-        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.pluck('id')).to match_array(approval_rules.map(&:id))
+      end
+    end
+
+    describe 'group visibility in access levels #security' do
+      let_it_be_with_reload(:project) do
+        create(:project, :public, :repository, creator: user_with_access, group: group)
+      end
+
+      let_it_be(:private_group) { create(:group, :private) }
+      let_it_be(:public_group) { create(:group, :public) }
+      let_it_be(:owner_in_private_group) { create(:user, owner_of: group, guest_of: private_group) }
+      let_it_be(:protected_branch) { create(:protected_branch, project: project) }
+
+      let(:levels) { json_response.first.dig('protected_branches', 0, 'push_access_levels') }
+
+      before do
+        stub_licensed_features(merge_request_approvers: true, multiple_approval_rules: true,
+          protected_refs_for_users: true)
+        create(:project_group_link, project: project, group: access_level_group,
+          group_access: Gitlab::Access::DEVELOPER)
+        create(:protected_branch_push_access_level, protected_branch: protected_branch, group: access_level_group)
+      end
+
+      context 'with a private group' do
+        let(:access_level_group) { private_group }
+
+        context 'when the caller cannot read the group' do
+          it 'hides the group ID and name' do
+            request
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(levels).to include(a_hash_including('group_id' => nil, 'access_level_description' => 'Group'))
+            expect(response.body).not_to include(private_group.name)
+          end
+        end
+
+        context 'when the caller is a group member' do
+          let(:current_user) { owner_in_private_group }
+
+          it 'returns the group ID and name' do
+            request
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(levels).to include(
+              a_hash_including('group_id' => private_group.id, 'access_level_description' => private_group.name)
+            )
+          end
+        end
+      end
+
+      context 'with a public group' do
+        let(:access_level_group) { public_group }
+
+        it 'returns the group ID and name to a caller who is not a member' do
+          request
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(levels).to include(
+            a_hash_including('group_id' => public_group.id, 'access_level_description' => public_group.name)
+          )
+        end
       end
     end
   end

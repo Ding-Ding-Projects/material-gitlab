@@ -18,7 +18,7 @@ module AuditEvents
     end
 
     def set_sorting
-      params[:sort] = set_sort_order
+      params[:sort] = set_sort_order # rubocop:disable Rails/StrongParams -- assigns the normalized sort value back to params
     end
   end
 end

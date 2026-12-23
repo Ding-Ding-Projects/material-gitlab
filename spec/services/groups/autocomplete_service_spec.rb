@@ -9,7 +9,7 @@ RSpec.describe Groups::AutocompleteService, feature_category: :groups_and_projec
 
   let_it_be(:user) { create(:user) }
 
-  subject { described_class.new(group, user) }
+  subject(:service) { described_class.new(group, user) }
 
   before_all do
     group.add_developer(user)
@@ -27,7 +27,7 @@ RSpec.describe Groups::AutocompleteService, feature_category: :groups_and_projec
     let_it_be(:parent_group_label) { create(:group_label, group: group.parent) }
 
     it 'returns labels from own group and ancestor groups' do
-      results = subject.labels_as_hash(nil)
+      results = service.labels_as_hash(nil)
 
       expected_labels = [label1, label2, parent_group_label]
 
@@ -38,7 +38,7 @@ RSpec.describe Groups::AutocompleteService, feature_category: :groups_and_projec
       let!(:archived_label) { create(:group_label, :archived, group: group) }
 
       it 'does not return archived labels' do
-        results = subject.labels_as_hash(nil)
+        results = service.labels_as_hash(nil)
 
         expected_labels = [label1, label2, parent_group_label]
 
@@ -54,7 +54,7 @@ RSpec.describe Groups::AutocompleteService, feature_category: :groups_and_projec
     let_it_be(:sub_group_project_issue) { create(:issue, confidential: true, project: sub_group_project) }
 
     it 'returns issues in group and subgroups' do
-      issues = subject.issues
+      issues = service.issues
 
       expect(issues.map(&:iid)).to contain_exactly(
         project_issue.iid, sub_group_project_issue.iid
@@ -66,7 +66,7 @@ RSpec.describe Groups::AutocompleteService, feature_category: :groups_and_projec
     end
 
     it 'returns only confidential issues if confidential_only is true' do
-      issues = subject.issues(confidential_only: true)
+      issues = service.issues(confidential_only: true)
 
       expect(issues.map(&:iid)).to contain_exactly(sub_group_project_issue.iid)
       expect(issues.map(&:title)).to contain_exactly(sub_group_project_issue.title)
@@ -94,12 +94,12 @@ RSpec.describe Groups::AutocompleteService, feature_category: :groups_and_projec
     let_it_be(:project) { create(:project, group: group) }
     let_it_be(:sub_group_project) { create(:project, group: sub_group) }
 
-    let!(:project_mr) { create(:merge_request, source_project: project) }
-    let!(:sub_group_project_mr) { create(:merge_request, source_project: sub_group_project) }
+    let!(:project_mr) { create(:merge_request, :skip_diff_creation, source_project: project) }
+    let!(:sub_group_project_mr) { create(:merge_request, :skip_diff_creation, source_project: sub_group_project) }
 
     it 'returns merge requests in group and subgroups' do
-      expect(subject.merge_requests.map(&:iid)).to contain_exactly(project_mr.iid, sub_group_project_mr.iid)
-      expect(subject.merge_requests.map(&:title)).to contain_exactly(project_mr.title, sub_group_project_mr.title)
+      expect(service.merge_requests.map(&:iid)).to contain_exactly(project_mr.iid, sub_group_project_mr.iid)
+      expect(service.merge_requests.map(&:title)).to contain_exactly(project_mr.title, sub_group_project_mr.title)
     end
   end
 
@@ -121,16 +121,16 @@ RSpec.describe Groups::AutocompleteService, feature_category: :groups_and_projec
       end
 
       it 'returns milestones from groups and subgroups' do
-        subject = described_class.new(public_subgroup, user)
+        autocomplete = described_class.new(public_subgroup, user)
 
-        expect(subject.milestones.map(&:iid)).to contain_exactly(group_milestone.iid, subgroup_milestone.iid)
-        expect(subject.milestones.map(&:title)).to contain_exactly(group_milestone.title, subgroup_milestone.title)
+        expect(autocomplete.milestones.map(&:iid)).to contain_exactly(group_milestone.iid, subgroup_milestone.iid)
+        expect(autocomplete.milestones.map(&:title)).to contain_exactly(group_milestone.title, subgroup_milestone.title)
       end
     end
 
     it 'returns milestones from group' do
-      expect(subject.milestones.map(&:iid)).to contain_exactly(group_milestone.iid)
-      expect(subject.milestones.map(&:title)).to contain_exactly(group_milestone.title)
+      expect(service.milestones.map(&:iid)).to contain_exactly(group_milestone.iid)
+      expect(service.milestones.map(&:title)).to contain_exactly(group_milestone.title)
     end
 
     it 'returns milestones from groups and subgroups' do

@@ -1,0 +1,24 @@
+#import "./decision.fragment.graphql"
+
+# @feature_category: team_planning
+query workItemDecisions($fullPath: ID!, $iid: String!) {
+  namespace(fullPath: $fullPath) {
+    id
+    workItem(iid: $iid) {
+      id
+      # Kept out of the shared WorkItemPermissions fragment, which is already at the complexity limit.
+      userPermissions {
+        createWorkItemDecision @gl_introduced(version: "19.8.0")
+      }
+      features {
+        decisionLog {
+          decisions {
+            nodes {
+              ...Decision
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -130,7 +130,7 @@ RSpec.describe Gitlab::Gfm::UploadsRewriter, feature_category: :shared do
     describe '#needs_rewrite?' do
       subject { rewriter.needs_rewrite? }
 
-      it { is_expected.to eq true }
+      it { is_expected.to be true }
     end
   end
 
@@ -221,6 +221,40 @@ RSpec.describe Gitlab::Gfm::UploadsRewriter, feature_category: :shared do
       let(:target_uploader_class) { project_uploader_class }
 
       it_behaves_like 'rewrites text contains links to uploads'
+    end
+  end
+
+  context 'with other markdown on the same line as an upload' do
+    let_it_be(:source_container) { create(:project) }
+    let_it_be(:target_container) { create(:project) }
+
+    let(:uploader) { build(:file_uploader, container: source_container) }
+
+    where(:template) do
+      [
+        '- [ ] **Step 1** Text: ![image](%{url})',
+        'See [docs] and ![image](%{url})',
+        '[![image](%{url})](https://example.com)',
+        "[![image](%{url})](/uploads/#{'f' * 32}/doc.pdf)",
+        '[![logo](/assets/logo.png)](%{url})',
+        '[the spec](%{url})',
+        '![a [b [c]]](%{url})',
+        '![a [b](/x) c](%{url})',
+        '![x [a]([b]) y](%{url})',
+        '![`]`](%{url})'
+      ]
+    end
+
+    with_them do
+      it 'keeps the surrounding markdown and the link text, and copies the upload', :aggregate_failures do
+        text = format(template, url: uploader.to_h[:url])
+
+        moved_text = described_class.new(text, nil, source_container, user).rewrite(target_container)
+        new_secret = moved_text[%r{/uploads/(\h{32})/}, 1]
+
+        expect(new_secret).not_to eq(uploader.secret)
+        expect(moved_text).to eq(format(template, url: uploader.to_h[:url].sub(uploader.secret, new_secret)))
+      end
     end
   end
 end

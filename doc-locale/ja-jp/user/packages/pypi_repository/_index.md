@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: パッケージレジストリのPyPIパッケージ
 ---
 
@@ -32,7 +32,7 @@ GitLabパッケージレジストリを使用する場合、GitLabレジスト�
 - グループの設定でパッケージ転送をオフにします。
 - パッケージのインストール時に、[`--index-url`フラグと`--no-index`フラグ](#security-implications)の両方を使用します。
 
-前提要件: 
+前提条件: 
 
 - グループのオーナーロールを持っている必要があります。
 
@@ -128,7 +128,7 @@ https://gitlab.example.com/api/v4/groups/<group_id>/-/packages/pypi
 
 twineを使用してパッケージを公開できます。
 
-前提要件:
+前提条件:
 
 - [パッケージレジストリで認証](#authenticate-with-the-gitlab-package-registry)する必要があります。
 - [バージョン文字列が有効](#use-valid-version-strings)である必要があります。

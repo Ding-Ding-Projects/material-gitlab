@@ -3,6 +3,6 @@
 FactoryBot.define do
   factory :vulnerability_finding_remediation, class: 'Vulnerabilities::FindingRemediation' do
     finding factory: :vulnerabilities_finding
-    remediation factory: :vulnerabilities_remediation
+    remediation { association(:vulnerabilities_remediation, project: finding.project) }
   end
 end

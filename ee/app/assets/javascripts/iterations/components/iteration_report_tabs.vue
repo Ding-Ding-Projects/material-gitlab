@@ -11,10 +11,6 @@ import IterationReportIssues from './iteration_report_issues.vue';
 
 export default {
   name: 'IterationReportTabs',
-  i18n: {
-    emptyStateDescription: __('Try grouping with different labels'),
-    emptyStateTitle: __('There are no issues with the selected labels'),
-  },
   selectOptions: [
     {
       value: GROUP_BY_NONE,
@@ -70,7 +66,6 @@ export default {
     totalIterationIssueCount: {
       type: Number,
       required: true,
-      default: 0,
     },
   },
   data() {
@@ -169,7 +164,6 @@ export default {
 
         <div v-if="shouldShowFilterByLabel" class="gl-my-3 gl-flex gl-basis-1/2 gl-items-center">
           <label class="gl-mb-0 gl-mr-2 gl-whitespace-nowrap">{{ __('Filter by label') }}</label>
-          <!-- eslint-disable vue/v-on-event-hyphenation -- labels_select_root is a shared component that emits the camelCase `updateSelectedLabels` event -->
           <labels-select
             :allow-label-create="false"
             allow-label-edit
@@ -179,9 +173,8 @@ export default {
             :labels-fetch-path="labelsFetchPath"
             :selected-labels="selectedLabels"
             :variant="$options.VARIANT_STANDALONE"
-            @updateSelectedLabels="handleUpdateSelectedLabels"
+            @update-selected-labels="handleUpdateSelectedLabels"
           />
-          <!-- eslint-enable vue/v-on-event-hyphenation -->
         </div>
       </div>
 
@@ -201,10 +194,10 @@ export default {
 
       <gl-empty-state
         v-if="showEmptyState"
-        :description="$options.i18n.emptyStateDescription"
+        :description="__('Try grouping with different labels')"
         :svg-path="svgPath"
         :svg-height="null"
-        :title="$options.i18n.emptyStateTitle"
+        :title="__('There are no issues with the selected labels')"
       />
 
       <iteration-report-issues

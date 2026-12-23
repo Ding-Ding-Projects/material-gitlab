@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'validate database config' do
+RSpec.describe 'validate database config', feature_category: :database do
   include StubENV
 
   let(:rails_configuration) { Rails::Application::Configuration.new(Rails.root) }

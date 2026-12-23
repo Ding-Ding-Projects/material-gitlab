@@ -1,7 +1,7 @@
 import { GlFilteredSearchToken } from '@gitlab/ui';
 import { __, s__ } from '~/locale';
 import { helpPagePath } from '~/helpers/help_page_helper';
-import { SORT_DIRECTION } from 'ee/geo_shared/constants';
+import { SORT_DIRECTION } from 'ee/geo_domain/constants';
 import { OPERATORS_IS } from '~/vue_shared/components/filtered_search_bar/constants';
 
 export const FILTER_STATES = {
@@ -68,6 +68,11 @@ export const GEO_BULK_ACTION_MODAL_ID = 'geo-bulk-action';
 
 export const GEO_TROUBLESHOOTING_LINK = helpPagePath(
   'administration/geo/replication/troubleshooting/_index.md',
+);
+
+export const GEO_REPLICABLE_FETCH_ERROR_LINK = helpPagePath(
+  'administration/geo/replication/troubleshooting/client_http.md',
+  { anchor: 'error-there-was-an-error-fetching-the' },
 );
 
 export const GEO_SHARED_STATUS_STATES = {

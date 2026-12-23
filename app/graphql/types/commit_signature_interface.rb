@@ -25,7 +25,7 @@ module Types
       Types::CommitSignatures::X509SignatureType,
       Types::CommitSignatures::SshSignatureType
 
-    def self.resolve_type(object, context)
+    def self.resolve_type(object, _context)
       case object
       when ::CommitSignatures::GpgSignature
         Types::CommitSignatures::GpgSignatureType

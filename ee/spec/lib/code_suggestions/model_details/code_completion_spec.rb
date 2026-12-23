@@ -145,15 +145,89 @@ RSpec.describe CodeSuggestions::ModelDetails::CodeCompletion, feature_category: 
     end
   end
 
-  describe '#saas_primary_model_class' do
-    it_behaves_like 'selects the correct model' do
-      subject(:actual_result) { completions_model_details.saas_primary_model_class }
+  describe '#pinned_model_metadata' do
+    subject(:pinned_model_metadata) { completions_model_details.pinned_model_metadata }
 
-      let(:expected_fireworks_codestral_result) do
-        CodeSuggestions::Prompts::CodeCompletion::FireworksCodestral
+    before do
+      allow(Gitlab).to receive(:org_or_com?).and_return(false)
+    end
+
+    context 'when code completions is set to the GitLab default' do
+      it { is_expected.to be_nil }
+    end
+
+    context 'when code completions is self-hosted' do
+      before do
+        create(:ai_feature_setting,
+          self_hosted_model: create(:ai_self_hosted_model),
+          provider: :self_hosted,
+          feature: 'code_completions')
       end
 
-      let(:expected_self_hosted_model_result) { nil }
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the code completions feature setting has no provider assigned' do
+      before do
+        create(:ai_feature_setting, provider: :unassigned, feature: 'code_completions')
+      end
+
+      it { is_expected.to be_nil }
+
+      it 'keeps serving the default model details' do
+        expect(completions_model_details.current_model).to eq({
+          model_provider: 'fireworks_ai',
+          model_name: 'codestral-2508'
+        })
+      end
+    end
+
+    context 'when a model is pinned' do
+      before do
+        create(:instance_model_selection_feature_setting,
+          feature: 'code_completions',
+          offered_model_ref: 'claude_sonnet_3_5')
+      end
+
+      it 'returns the AI Gateway model metadata for the pinned model' do
+        expect(pinned_model_metadata).to eq({
+          provider: 'gitlab',
+          feature_setting: 'code_completions',
+          identifier: 'claude_sonnet_3_5'
+        })
+      end
+    end
+
+    context 'when the pinned model was remapped' do
+      before do
+        create(:instance_model_selection_feature_setting,
+          feature: 'code_completions',
+          offered_model_ref: 'codestral_2501_vertex')
+      end
+
+      it 'returns the replacement model identifier' do
+        expect(pinned_model_metadata).to eq({
+          provider: 'gitlab',
+          feature_setting: 'code_completions',
+          identifier: 'codestral_2508_vertex'
+        })
+      end
+    end
+  end
+
+  describe '#remap_model_metadata' do
+    it 'replaces a deprecated GitLab model identifier' do
+      metadata = { provider: 'gitlab', feature_setting: 'code_completions', identifier: 'codestral_2501_vertex' }
+
+      expect(completions_model_details.remap_model_metadata(metadata)).to eq(
+        metadata.merge(identifier: 'codestral_2508_vertex')
+      )
+    end
+
+    it 'keeps a self-hosted identifier that matches a deprecated ref' do
+      metadata = { provider: 'openai', name: 'codestral', identifier: 'codestral_2501_vertex' }
+
+      expect(completions_model_details.remap_model_metadata(metadata)).to eq(metadata)
     end
   end
 

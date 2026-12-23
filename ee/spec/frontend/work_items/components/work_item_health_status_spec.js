@@ -17,11 +17,7 @@ import {
   healthStatusTextMap,
 } from 'ee/sidebar/constants';
 
-import {
-  createWorkItemQueryResponseWithFeatures,
-  updateWorkItemMutationResponse,
-  workItemByIidResponseFactory,
-} from '../mock_data';
+import { updateWorkItemMutationResponse, workItemByIidResponseFactory } from '../mock_data';
 
 describe('WorkItemHealthStatus component', () => {
   Vue.use(VueApollo);
@@ -34,14 +30,13 @@ describe('WorkItemHealthStatus component', () => {
   const findSidebarDropdownWidget = () => wrapper.findComponent(WorkItemSidebarDropdownWidget);
 
   const showDropdown = () => {
-    findSidebarDropdownWidget().vm.$emit('dropdownShown');
+    findSidebarDropdownWidget().vm.$emit('dropdown-shown');
   };
 
   const createComponent = async ({
     canUpdate = true,
     healthStatus,
     mutationHandler = jest.fn().mockResolvedValue(updateWorkItemMutationResponse),
-    glFeatures = {},
     workItemQueryResponse = workItemByIidResponseFactory({
       canUpdate,
       canDelete: true,
@@ -55,9 +50,6 @@ describe('WorkItemHealthStatus component', () => {
         [workItemByIidQuery, workItemQueryHandler],
         [updateWorkItemMutation, mutationHandler],
       ]),
-      provide: {
-        glFeatures,
-      },
       propsData: {
         workItemId,
         workItemIid: '1',
@@ -112,7 +104,7 @@ describe('WorkItemHealthStatus component', () => {
         });
 
         showDropdown();
-        await findSidebarDropdownWidget().vm.$emit('updateValue', selected);
+        await findSidebarDropdownWidget().vm.$emit('update-value', selected);
 
         expect(mutationSpy).toHaveBeenCalledWith({
           input: {
@@ -121,47 +113,20 @@ describe('WorkItemHealthStatus component', () => {
               healthStatus: expectedStatus,
             },
           },
-          useWorkItemFeatures: false,
         });
       },
     );
 
-    describe('when workItemFeaturesField feature flag is enabled', () => {
-      let mutationSpy;
-
-      beforeEach(async () => {
-        mutationSpy = jest.fn().mockResolvedValue(updateWorkItemMutationResponse);
-        await createComponent({
-          mutationHandler: mutationSpy,
-          glFeatures: { workItemFeaturesField: true },
-          workItemQueryResponse: createWorkItemQueryResponseWithFeatures(),
-        });
-      });
-
-      it('passes useWorkItemFeatures as true to the mutation', async () => {
-        showDropdown();
-        findSidebarDropdownWidget().vm.$emit('updateValue', HEALTH_STATUS_ON_TRACK);
-        await waitForPromises();
-
-        expect(mutationSpy).toHaveBeenCalledWith({
-          input: {
-            id: workItemId,
-            healthStatusWidget: {
-              healthStatus: HEALTH_STATUS_ON_TRACK,
-            },
-          },
-          useWorkItemFeatures: true,
-        });
-      });
-    });
-
-    it('changes the health status to null when clicked on Clear', async () => {
+    it('changes the health status to null on Clear', async () => {
       const mutationSpy = jest.fn().mockResolvedValue(updateWorkItemMutationResponse);
-      await createComponent({ healthStatus: HEALTH_STATUS_ON_TRACK, mutationHandler: mutationSpy });
+      await createComponent({
+        healthStatus: HEALTH_STATUS_ON_TRACK,
+        mutationHandler: mutationSpy,
+      });
       showDropdown();
       await nextTick();
 
-      findSidebarDropdownWidget().vm.$emit('updateValue', null);
+      findSidebarDropdownWidget().vm.$emit('update-value', null);
 
       await nextTick();
 
@@ -176,45 +141,49 @@ describe('WorkItemHealthStatus component', () => {
             healthStatus: null,
           },
         },
-        useWorkItemFeatures: false,
       });
     });
 
-    it('emits an error when there is a GraphQL error', async () => {
-      const response = {
-        data: {
-          workItemUpdate: {
-            errors: ['Error!'],
-            workItem: {},
+    describe('when there is a GraphQL error', () => {
+      beforeEach(async () => {
+        const response = {
+          data: {
+            workItemUpdate: {
+              errors: ['Error!'],
+              workItem: {},
+            },
           },
-        },
-      };
-      await createComponent({
-        mutationHandler: jest.fn().mockResolvedValue(response),
+        };
+        await createComponent({
+          mutationHandler: jest.fn().mockResolvedValue(response),
+        });
+        showDropdown();
+        await findSidebarDropdownWidget().vm.$emit('update-value', HEALTH_STATUS_ON_TRACK);
+        await waitForPromises();
       });
 
-      showDropdown();
-
-      await findSidebarDropdownWidget().vm.$emit('updateValue', HEALTH_STATUS_ON_TRACK);
-      await waitForPromises();
-
-      expect(wrapper.emitted('error')).toEqual([
-        ['Something went wrong while updating the Task. Please try again.'],
-      ]);
+      it('emits an error', () => {
+        expect(wrapper.emitted('error')).toEqual([
+          ['Something went wrong while updating the Task. Please try again.'],
+        ]);
+      });
     });
 
-    it('emits an error when there is a network error', async () => {
-      await createComponent({
-        mutationHandler: jest.fn().mockRejectedValue(new Error()),
+    describe('when there is a network error', () => {
+      beforeEach(async () => {
+        await createComponent({
+          mutationHandler: jest.fn().mockRejectedValue(new Error()),
+        });
+        showDropdown();
+        await findSidebarDropdownWidget().vm.$emit('update-value', HEALTH_STATUS_ON_TRACK);
+        await waitForPromises();
       });
 
-      showDropdown();
-      await findSidebarDropdownWidget().vm.$emit('updateValue', HEALTH_STATUS_ON_TRACK);
-      await waitForPromises();
-
-      expect(wrapper.emitted('error')).toEqual([
-        ['Something went wrong while updating the Task. Please try again.'],
-      ]);
+      it('emits an error', () => {
+        expect(wrapper.emitted('error')).toEqual([
+          ['Something went wrong while updating the Task. Please try again.'],
+        ]);
+      });
     });
 
     it('tracks updating the health status', async () => {
@@ -222,7 +191,7 @@ describe('WorkItemHealthStatus component', () => {
       await createComponent({ isEditing: true });
 
       showDropdown();
-      await findSidebarDropdownWidget().vm.$emit('updateValue', HEALTH_STATUS_ON_TRACK);
+      await findSidebarDropdownWidget().vm.$emit('update-value', HEALTH_STATUS_ON_TRACK);
 
       expect(trackingSpy).toHaveBeenCalledWith(TRACKING_CATEGORY_SHOW, 'updated_health_status', {
         category: TRACKING_CATEGORY_SHOW,
@@ -233,16 +202,20 @@ describe('WorkItemHealthStatus component', () => {
     });
   });
   describe('health status rendered text', () => {
-    it.each`
+    describe.each`
       healthStatus                     | text
       ${HEALTH_STATUS_ON_TRACK}        | ${healthStatusTextMap[HEALTH_STATUS_ON_TRACK]}
       ${HEALTH_STATUS_NEEDS_ATTENTION} | ${healthStatusTextMap[HEALTH_STATUS_NEEDS_ATTENTION]}
       ${HEALTH_STATUS_AT_RISK}         | ${healthStatusTextMap[HEALTH_STATUS_AT_RISK]}
       ${null}                          | ${HEALTH_STATUS_I18N_NONE}
-    `('renders "$text" when health status = "$healthStatus"', async ({ healthStatus, text }) => {
-      await createComponent({ healthStatus });
+    `('when health status = "$healthStatus"', ({ healthStatus, text }) => {
+      beforeEach(async () => {
+        await createComponent({ healthStatus });
+      });
 
-      expect(wrapper.text()).toContain(text);
+      it(`renders "${text}"`, () => {
+        expect(wrapper.text()).toContain(text);
+      });
     });
   });
 });

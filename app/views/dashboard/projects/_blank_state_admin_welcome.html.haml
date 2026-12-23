@@ -10,7 +10,7 @@
     href: new_project_path,
     link_options: { data: { testid: 'new-project-button' }})
 
-  - if current_user.can_create_group?
+  - if can?(current_user, :create_group)
     = render Onboarding::ActionCardComponent.new(title: _('Create a group'),
       description: _('Groups are a great way to organize projects and people.'),
       icon: 'group',

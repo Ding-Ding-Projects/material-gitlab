@@ -6,13 +6,13 @@ RSpec.describe HealthController, feature_category: :database do
   include StubENV
 
   let(:token) { Gitlab::CurrentSettings.health_check_access_token }
-  let(:whitelisted_ip) { '1.1.1.1' }
-  let(:not_whitelisted_ip) { '2.2.2.2' }
+  let(:allowlisted_ip) { '1.1.1.1' }
+  let(:not_allowlisted_ip) { '2.2.2.2' }
   let(:params) { {} }
   let(:headers) { {} }
 
   before do
-    allow(Settings.monitoring).to receive(:ip_whitelist).and_return([whitelisted_ip])
+    allow(Settings.monitoring).to receive(:ip_whitelist).and_return([allowlisted_ip])
     stub_storage_settings({}) # Hide the broken storage
     stub_env('IN_MEMORY_APPLICATION_SETTINGS', 'false')
   end
@@ -53,18 +53,18 @@ RSpec.describe HealthController, feature_category: :database do
       end
     end
 
-    context 'accessed from whitelisted ip' do
+    context 'accessed from allowlisted ip' do
       before do
-        stub_remote_addr(whitelisted_ip)
+        stub_remote_addr(allowlisted_ip)
       end
 
       it_behaves_like 'endpoint responding with health data'
       it_behaves_like 'endpoint not querying database'
     end
 
-    context 'accessed from not whitelisted ip' do
+    context 'accessed from not allowlisted ip' do
       before do
-        stub_remote_addr(not_whitelisted_ip)
+        stub_remote_addr(not_allowlisted_ip)
       end
 
       it_behaves_like 'endpoint not querying database'
@@ -85,7 +85,7 @@ RSpec.describe HealthController, feature_category: :database do
           end
 
           it 'responds with readiness checks data' do
-            expect(Gitlab::HealthChecks::MasterCheck).to receive(:check) { true }
+            expect(Gitlab::HealthChecks::MasterCheck).to receive(:check).and_return(true)
 
             subject
 
@@ -94,7 +94,7 @@ RSpec.describe HealthController, feature_category: :database do
           end
 
           it 'responds with readiness checks data when a failure happens' do
-            expect(Gitlab::HealthChecks::MasterCheck).to receive(:check) { false }
+            expect(Gitlab::HealthChecks::MasterCheck).to receive(:check).and_return(false)
 
             subject
 
@@ -113,7 +113,7 @@ RSpec.describe HealthController, feature_category: :database do
           end
 
           it 'does not invoke MasterCheck, succeedes' do
-            expect(Gitlab::HealthChecks::MasterCheck).not_to receive(:check) { true }
+            expect(Gitlab::HealthChecks::MasterCheck).not_to receive(:check)
 
             subject
 
@@ -216,9 +216,9 @@ RSpec.describe HealthController, feature_category: :database do
       end
     end
 
-    context 'accessed from whitelisted ip' do
+    context 'accessed from allowlisted ip' do
       before do
-        stub_remote_addr(whitelisted_ip)
+        stub_remote_addr(allowlisted_ip)
       end
 
       it_behaves_like 'endpoint responding with readiness data'
@@ -232,9 +232,9 @@ RSpec.describe HealthController, feature_category: :database do
       end
     end
 
-    context 'accessed from not whitelisted ip' do
+    context 'accessed from not allowlisted ip' do
       before do
-        stub_remote_addr(not_whitelisted_ip)
+        stub_remote_addr(not_allowlisted_ip)
       end
 
       it_behaves_like 'endpoint not found'
@@ -268,17 +268,17 @@ RSpec.describe HealthController, feature_category: :database do
       end
     end
 
-    context 'accessed from whitelisted ip' do
+    context 'accessed from allowlisted ip' do
       before do
-        stub_remote_addr(whitelisted_ip)
+        stub_remote_addr(allowlisted_ip)
       end
 
       it_behaves_like 'endpoint responding with liveness data'
     end
 
-    context 'accessed from not whitelisted ip' do
+    context 'accessed from not allowlisted ip' do
       before do
-        stub_remote_addr(not_whitelisted_ip)
+        stub_remote_addr(not_allowlisted_ip)
       end
 
       it_behaves_like 'endpoint not found'

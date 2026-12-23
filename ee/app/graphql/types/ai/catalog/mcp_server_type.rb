@@ -10,6 +10,7 @@ module Types
 
         description 'An MCP (Model Context Protocol) server'
         authorize :read_ai_catalog_mcp_server
+        authorize_granular_token permissions: :read_ai_catalog_mcp_server, boundary: :user, boundary_type: :user
 
         field :id,
           GraphQL::Types::ID,

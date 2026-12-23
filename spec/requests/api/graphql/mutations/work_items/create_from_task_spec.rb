@@ -37,7 +37,7 @@ RSpec.describe "Create a work item from a task in a work item's description", fe
     create(:support_bot)
   end
 
-  context 'the user is not allowed to update a work item' do
+  context 'when the user is not allowed to update a work item' do
     let(:current_user) { create(:user) }
 
     it_behaves_like 'a mutation that returns a top-level access error'

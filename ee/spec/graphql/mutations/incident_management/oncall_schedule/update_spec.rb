@@ -31,7 +31,7 @@ RSpec.describe Mutations::IncidentManagement::OncallSchedule::Update, feature_ca
         .resolve(args)
     end
 
-    context 'user has access to project' do
+    context 'when user has access to project' do
       before_all do
         project.add_maintainer(current_user)
       end
@@ -47,9 +47,10 @@ RSpec.describe Mutations::IncidentManagement::OncallSchedule::Update, feature_ca
 
       context 'when OncallSchedules::UpdateService responds with an error' do
         before do
-          allow_any_instance_of(::IncidentManagement::OncallSchedules::UpdateService)
-            .to receive(:execute)
-            .and_return(ServiceResponse.error(payload: { oncall_schedule: nil }, message: 'Name has already been taken'))
+          allow_next_instance_of(::IncidentManagement::OncallSchedules::UpdateService) do |instance|
+            allow(instance).to receive(:execute)
+              .and_return(ServiceResponse.error(payload: { oncall_schedule: nil }, message: 'Name has already been taken'))
+          end
         end
 
         it 'returns errors' do

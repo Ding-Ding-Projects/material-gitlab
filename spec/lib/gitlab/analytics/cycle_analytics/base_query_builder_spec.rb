@@ -2,10 +2,22 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Analytics::CycleAnalytics::BaseQueryBuilder do
+RSpec.describe Gitlab::Analytics::CycleAnalytics::BaseQueryBuilder, feature_category: :value_stream_management do
   let_it_be(:project) { create(:project, :empty_repo) }
-  let_it_be(:mr1) { create(:merge_request, target_project: project, source_project: project, allow_broken: true, created_at: 3.months.ago) }
-  let_it_be(:mr2) { create(:merge_request, target_project: project, source_project: project, allow_broken: true, created_at: 1.month.ago) }
+  let_it_be(:mr1) do
+    create(
+      :merge_request, :skip_diff_creation,
+      target_project: project, source_project: project, allow_broken: true, created_at: 3.months.ago
+    )
+  end
+
+  let_it_be(:mr2) do
+    create(
+      :merge_request, :skip_diff_creation,
+      target_project: project, source_project: project, allow_broken: true, created_at: 1.month.ago
+    )
+  end
+
   let_it_be(:user) { create(:user) }
 
   let(:params) { { current_user: user } }
@@ -24,13 +36,13 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::BaseQueryBuilder do
 
   before do
     mr1.metrics.update!(merged_at: 1.month.ago)
-    mr2.metrics.update!(merged_at: Time.now)
+    mr2.metrics.update!(merged_at: Time.current)
     freeze_time
   end
 
   context 'when an unknown parent class is given' do
     it 'raises error' do
-      stage = instance_double('Analytics::CycleAnalytics::Stage', parent: Issue.new)
+      stage = instance_double(Analytics::CycleAnalytics::Stage, parent: Issue.new)
 
       expect { described_class.new(stage: stage) }.to raise_error(/unknown parent_class: Issue/)
     end
@@ -63,7 +75,10 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::BaseQueryBuilder do
   end
 
   it 'scopes query within the target project' do
-    other_mr = create(:merge_request, source_project: create(:project), allow_broken: true, created_at: 2.months.ago)
+    other_mr = create(
+      :merge_request, :skip_diff_creation,
+      source_project: create(:project), allow_broken: true, created_at: 2.months.ago
+    )
     other_mr.metrics.update!(merged_at: 1.month.ago)
 
     params[:from] = 1.year.ago
@@ -72,8 +87,19 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::BaseQueryBuilder do
   end
 
   describe 'in progress filter' do
-    let_it_be(:mr3) { create(:merge_request, :opened, target_project: project, source_project: project, allow_broken: true, created_at: 3.months.ago) }
-    let_it_be(:mr4) { create(:merge_request, :closed, target_project: project, source_project: project, allow_broken: true, created_at: 1.month.ago) }
+    let_it_be(:mr3) do
+      create(
+        :merge_request, :skip_diff_creation, :opened,
+        target_project: project, source_project: project, allow_broken: true, created_at: 3.months.ago
+      )
+    end
+
+    let_it_be(:mr4) do
+      create(
+        :merge_request, :skip_diff_creation, :closed,
+        target_project: project, source_project: project, allow_broken: true, created_at: 1.month.ago
+      )
+    end
 
     before do
       params[:from] = 5.months.ago

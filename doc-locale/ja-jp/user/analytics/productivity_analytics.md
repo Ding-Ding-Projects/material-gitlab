@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Optimize
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: 生産性分析
 ---
 
@@ -37,7 +37,7 @@ title: 生産性分析
 
 ## 生産性分析を表示 {#view-productivity-analytics}
 
-前提要件:
+前提条件:
 
 - グループのレポーターロール以上が必要です。
 

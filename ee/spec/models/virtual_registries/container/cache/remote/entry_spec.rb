@@ -284,6 +284,27 @@ RSpec.describe VirtualRegistries::Container::Cache::Remote::Entry, :aggregate_fa
     end
   end
 
+  describe '#digest_addressed?' do
+    using RSpec::Parameterized::TableSyntax
+
+    let(:digest) { "sha256:#{'a' * 64}" }
+    let(:cache_entry) { build(:virtual_registries_container_cache_remote_entry, relative_path:) }
+
+    subject { cache_entry.digest_addressed? }
+
+    where(:relative_path_template, :expected) do
+      '/my/image/manifests/%{digest}' | true
+      '/my/image/blobs/%{digest}'     | true
+      '/my/image/manifests/latest'    | false
+    end
+
+    with_them do
+      let(:relative_path) { format(relative_path_template, digest:) }
+
+      it { is_expected.to be(expected) }
+    end
+  end
+
   describe '#filename' do
     let(:cache_entry) { build(:virtual_registries_container_cache_remote_entry) }
 

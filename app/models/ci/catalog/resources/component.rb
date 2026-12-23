@@ -18,11 +18,16 @@ module Ci
         # BulkInsertSafe must be included after the `has_many` declaration, otherwise it raises
         # an error about the save callback that is auto generated for this association.
         include BulkInsertSafe
+        include ::Ci::Catalog::OrderedInputs
+
+        MAX_SPEC_SIZE = 256.kilobytes
 
         enum :component_type, { template: 1 }
 
-        validates :spec, json_schema: { filename: 'catalog_resource_component_spec' }
+        # A lambda, so that stub_const takes effect in specs
+        validates :spec, json_schema: { filename: 'catalog_resource_component_spec', size_limit: -> { MAX_SPEC_SIZE } }
         validates :version, :catalog_resource, :project, :name, presence: true
+        validate :validate_inputs_count
 
         def self.names_by_ids(component_ids)
           where(id: component_ids).select(:id, :name)
@@ -40,6 +45,15 @@ module Ci
 
         def include_path
           "$CI_SERVER_FQDN/#{project.full_path}/#{name}@#{version.name}"
+        end
+
+        private
+
+        def validate_inputs_count
+          inputs = spec.is_a?(Hash) && spec.stringify_keys['inputs']
+          return unless inputs.is_a?(Hash) && inputs.size > ::Gitlab::Ci::Config::Header::Inputs::MAX_INPUTS
+
+          errors.add(:spec, "cannot declare more than #{::Gitlab::Ci::Config::Header::Inputs::MAX_INPUTS} inputs")
         end
       end
     end

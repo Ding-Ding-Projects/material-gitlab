@@ -17,7 +17,7 @@ module UserPermissions
     attr_reader :current_user
 
     def allowed?
-      current_user.can?(:export_user_permissions)
+      Ability.allowed?(current_user, :export_user_permissions)
     end
 
     def csv_builder

@@ -33,5 +33,21 @@ RSpec.describe WebHooks::AdminDestroyService, :sidekiq_inline, feature_category:
         expect { webhook_destroyed }.not_to change { AuditEventReader.count }
       end
     end
+
+    context 'when destroying a system hook' do
+      let_it_be(:organization) { create(:organization) }
+      let(:web_hook) { create(:system_hook, organization: organization) }
+
+      it 'records the event at instance scope with the organization in the details', :aggregate_failures do
+        expect { webhook_destroyed }.to change { AuditEvents::InstanceAuditEvent.count }.by(1)
+
+        expect(AuditEvents::InstanceAuditEvent.last).to have_attributes(
+          author_id: -1,
+          target_type: "SystemHook",
+          target_details: "Hook #{web_hook.id}",
+          details: include(organization_id: organization.id)
+        )
+      end
+    end
   end
 end

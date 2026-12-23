@@ -71,7 +71,9 @@ export default {
     v-on="glListeners()"
   >
     <template #title>
-      <h2 class="gl-mt-0 gl-text-size-h2" data-testid="title">{{ $options.i18n.addExclusions }}</h2>
+      <h2 class="gl-heading-scale-500 gl-my-0" data-testid="title">
+        {{ $options.i18n.addExclusions }}
+      </h2>
     </template>
 
     <template #default>

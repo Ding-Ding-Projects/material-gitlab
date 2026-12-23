@@ -5,7 +5,10 @@ module Types
     # rubocop: disable Graphql/AuthorizeTypes
     class EpicUserPreferencesType < BaseObject
       graphql_name 'BoardEpicUserPreferences'
+      feature_category :planning_views
       description 'Represents user preferences for a board epic'
+
+      authorize_granular_token parent_authorizes: :read_epic
 
       field :collapsed, GraphQL::Types::Boolean,
         null: false,

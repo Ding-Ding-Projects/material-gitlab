@@ -127,7 +127,7 @@ RSpec.describe "Projects > Settings > Pipelines settings", feature_category: :co
 
           page.within '#autodevops-settings' do
             expect(find_field('project_auto_devops_attributes_enabled')).not_to be_checked
-            expect(page).not_to have_content('instance enabled')
+            expect(page).to have_no_content('instance enabled')
           end
         end
       end
@@ -141,7 +141,7 @@ RSpec.describe "Projects > Settings > Pipelines settings", feature_category: :co
           visit project_settings_ci_cd_path(project)
 
           page.within '#autodevops-settings' do
-            expect(page).not_to have_content('instance enabled')
+            expect(page).to have_no_content('instance enabled')
             expect(find_field('project_auto_devops_attributes_enabled')).not_to be_checked
             check 'Default to Auto DevOps pipeline'
             click_on 'Save changes'
@@ -153,7 +153,7 @@ RSpec.describe "Projects > Settings > Pipelines settings", feature_category: :co
 
           page.within '#autodevops-settings' do
             expect(find_field('project_auto_devops_attributes_enabled')).to be_checked
-            expect(page).not_to have_content('instance enabled')
+            expect(page).to have_no_content('instance enabled')
           end
         end
 
@@ -189,6 +189,33 @@ RSpec.describe "Projects > Settings > Pipelines settings", feature_category: :co
               expect(find_field('project_auto_devops_attributes_enabled')).to be_checked
             end
           end
+        end
+      end
+    end
+
+    describe 'Artifacts' do
+      context 'when keep_latest_artifact is enabled instance-wide' do
+        before do
+          stub_application_setting(keep_latest_artifact: true)
+        end
+
+        it 'shows the artifacts settings' do
+          visit project_settings_ci_cd_path(project)
+
+          expect(page).to have_css('#js-artifacts-settings')
+        end
+      end
+
+      context 'when keep_latest_artifact is disabled instance-wide' do
+        before do
+          stub_application_setting(keep_latest_artifact: false)
+        end
+
+        it 'does not show the artifacts settings', :aggregate_failures do
+          visit project_settings_ci_cd_path(project)
+
+          expect(page).to have_css('#js-general-pipeline-settings')
+          expect(page).to have_no_css('#js-artifacts-settings')
         end
       end
     end

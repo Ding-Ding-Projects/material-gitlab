@@ -4,6 +4,8 @@ module Gitlab
   module Duo
     module Administration
       class VerifySelfHostedSetup
+        AGENT_PLATFORM_SECTION = 'GitLab Duo Agent Platform'
+
         attr_reader :ai_gateway_url, :diagnostics
 
         def initialize(username)
@@ -21,7 +23,7 @@ module Gitlab
             For additional logs, enable 'enabled_instance_verbose_ai_logs' instance setting via
             Rails console:
             ```
-            ::Gitlab::CurrentSettings.current_application_settings.update!(enabled_instance_verbose_ai_logs: true)
+            ::Gitlab::CurrentSettings.update!(enabled_instance_verbose_ai_logs: true)
             ```
 
           MSG
@@ -65,11 +67,10 @@ module Gitlab
         def verify_feature_settings!
           puts "Checking feature settings and model assignments..."
 
-          feature_settings = ::Ai::FeatureSetting.all
           total_features = 0
           feature_data = []
           # rubocop:disable CodeReuse/ActiveRecord -- Need to preload associations for performance
-          feature_settings.includes(:self_hosted_model).find_each do |setting|
+          ::Ai::FeatureSetting.all.includes(:self_hosted_model).find_each do |setting|
             model = setting.self_hosted_model
             next unless model # Skip if no self-hosted model is associated
 
@@ -85,6 +86,7 @@ module Gitlab
             total_features += 1
           end
           # rubocop:enable CodeReuse/ActiveRecord
+          unserved_data = unserved_features
 
           models_with_features_count = feature_data.map { |f| f[:model_id] }.uniq.count # rubocop:disable Rails/Pluck -- Working with array of hashes, not ActiveRecord
 
@@ -114,7 +116,45 @@ module Gitlab
             end
           end
 
+          report_unserved_features(unserved_data)
+
           puts ""
+        end
+
+        def unserved_features
+          settings = ::Ai::FeatureSettings::FeatureSettingFinder.new.execute.values_at(:dap, :classic).flatten
+
+          unless agent_platform_settings_shown?
+            settings = settings.reject { |setting| setting.main_feature == AGENT_PLATFORM_SECTION }
+          end
+
+          unserved = settings.select do |setting|
+            setting.ai_self_hosted_model_id.nil? && (setting.vendored? || setting.unassigned?)
+          end
+
+          unserved.map { |setting| { feature_type: setting.feature, provider: setting.provider } }
+        end
+
+        def agent_platform_settings_shown?
+          return true unless ::License.current&.offline_cloud_license?
+
+          ::GitlabSubscriptions::AddOnPurchase.for_self_managed.for_self_hosted_dap.active.exists?
+        end
+
+        def report_unserved_features(unserved_data)
+          @diagnostics[:feature_settings][:unserved_features] = unserved_data
+
+          return if unserved_data.empty?
+
+          summary = "#{unserved_data.count} feature(s) not served by a self-hosted model"
+          @diagnostics[:feature_settings][:unserved_features_warning] = summary
+
+          puts "   #{summary} ⚠"
+          unserved_data.each do |feature|
+            puts "     #{feature[:feature_type]}: #{feature[:provider]}"
+          end
+          puts "   To serve them with a self-hosted model, assign one on the Admin area GitLab Duo page,"
+          puts "   under Configure models for GitLab Duo, on the AI-native features tab."
         end
 
         def verify_ai_gateway_url!
@@ -456,6 +496,7 @@ module Gitlab
 
         def test_model_endpoint(model)
           start_time = Time.current
+          test_url = model_probe_url(model)
 
           begin
             headers = {
@@ -465,8 +506,6 @@ module Gitlab
             }
 
             headers['authorization'] = "Bearer #{model.api_token}" if model.api_token.present?
-
-            test_url = "#{model.endpoint.chomp('/')}/v1/models"
 
             response = Gitlab::HTTP.get(test_url,
               headers: headers,
@@ -491,13 +530,19 @@ module Gitlab
               model_id: model.id,
               model_name: model.name,
               status: 'ERROR',
-              endpoint: "#{model.endpoint.chomp('/')}/v1/models",
+              endpoint: test_url,
               error: e.class.name,
               error_message: e.message,
               response_time_ms: ((Time.current - start_time) * 1000).round(2),
               has_auth: model.api_token.present?
             }
           end
+        end
+
+        # The documented endpoint already ends in /v1; without stripping it,
+        # a correct endpoint is probed at /v1/v1/models.
+        def model_probe_url(model)
+          "#{model.endpoint.chomp('/').delete_suffix('/v1')}/v1/models"
         end
 
         def verify_agent_platform_websocket!

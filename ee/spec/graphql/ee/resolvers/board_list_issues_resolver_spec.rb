@@ -34,7 +34,7 @@ RSpec.describe Resolvers::BoardListIssuesResolver, feature_category: :planning_v
   end
 
   describe '#resolve' do
-    context 'filtering by epic' do
+    context 'when filtering by epic' do
       before do
         stub_licensed_features(epics: true)
       end
@@ -83,7 +83,7 @@ RSpec.describe Resolvers::BoardListIssuesResolver, feature_category: :planning_v
       end
     end
 
-    context 'filtering by weight' do
+    context 'when filtering by weight' do
       it 'accepts weight wildcard id none' do
         result = resolve_board_list_issues({ filters: { weight_wildcard_id: 'NONE' } })
 
@@ -108,7 +108,7 @@ RSpec.describe Resolvers::BoardListIssuesResolver, feature_category: :planning_v
         it_behaves_like 'raises error on mutually exclusive arguments'
       end
 
-      context 'filtering by negated weight' do
+      context 'when filtering by negated weight' do
         it 'filters by negated weight' do
           result = resolve_board_list_issues({ filters: { not: { weight: '3' } } })
 
@@ -117,7 +117,7 @@ RSpec.describe Resolvers::BoardListIssuesResolver, feature_category: :planning_v
       end
     end
 
-    context 'filtering by iteration' do
+    context 'when filtering by iteration' do
       it 'accepts iteration title' do
         result = resolve_board_list_issues({ filters: { iteration_title: iteration.title } })
 
@@ -147,7 +147,7 @@ RSpec.describe Resolvers::BoardListIssuesResolver, feature_category: :planning_v
         end
       end
 
-      context 'filtering by negated iteration' do
+      context 'when filtering by negated iteration' do
         it 'accepts iteration wildcard id' do
           result = resolve_board_list_issues({ filters: { not: { iteration_wildcard_id: 'CURRENT' } } })
 
@@ -156,7 +156,7 @@ RSpec.describe Resolvers::BoardListIssuesResolver, feature_category: :planning_v
       end
     end
 
-    context 'filtering by iteration cadence' do
+    context 'when filtering by iteration cadence' do
       it 'returns issues associated with an iteration cadence' do
         result = resolve_board_list_issues({ filters: { iteration_cadence_id: [iteration.iterations_cadence.to_global_id] } })
 
@@ -164,14 +164,14 @@ RSpec.describe Resolvers::BoardListIssuesResolver, feature_category: :planning_v
       end
     end
 
-    context 'filtering by iids' do
+    context 'when filtering by iids' do
       it 'filters by iids' do
         result = resolve_board_list_issues({ filters: { iids: [issue1.iid, issue3.iid] } })
 
         expect(result).to contain_exactly(issue1, issue3)
       end
 
-      context 'filtering by negated iids' do
+      context 'when filtering by negated iids' do
         it 'filters by negated iid' do
           result = resolve_board_list_issues({ filters: { not: { iids: [issue1.iid, issue3.iid] } } })
 

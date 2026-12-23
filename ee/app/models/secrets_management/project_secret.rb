@@ -10,7 +10,10 @@ module SecretsManagement
 
     validates :project, presence: true
 
-    validates :branch, presence: true
+    validates :branch,
+      presence: true,
+      bytesize: { maximum: -> { MAX_CUSTOM_METADATA_VALUE_BYTES } },
+      format: { with: CUSTOM_METADATA_VALUE_FORMAT, message: CUSTOM_METADATA_VALUE_FORMAT_MESSAGE }
 
     # Add methods to track attribute changes
     def branch=(val)

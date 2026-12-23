@@ -10,6 +10,8 @@ module Resolvers
       authorizes_object!
       authorize :read_security_resource
 
+      authorize_granular_token permissions: :read_vulnerability, boundary: :project, boundary_type: :project
+
       description 'Approval policy violations detected for the merge request.'
 
       def resolve(**_args)

@@ -4,8 +4,14 @@ require 'spec_helper'
 
 RSpec.describe ::Packages::TerraformModule::PackagesFinder, feature_category: :package_registry do
   let_it_be(:project) { create(:project) }
-  let_it_be_with_reload(:package1) { create(:terraform_module_package, project: project, version: '1.0.0') }
-  let_it_be(:package2) { create(:terraform_module_package, project: project, version: '2.0.0', name: package1.name) }
+  let_it_be_with_reload(:package1) do
+    create(:terraform_module_package, project: project, version: '1.0.0', without_package_files: true)
+  end
+
+  let_it_be(:package2) do
+    create(:terraform_module_package, project: project, version: '2.0.0', name: package1.name,
+      without_package_files: true)
+  end
 
   let(:params) { {} }
 

@@ -1,6 +1,5 @@
 import { GlSorting, GlFilteredSearch } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
-import { markRaw } from 'vue';
 import { FILTERED_SEARCH_TERM } from '~/vue_shared/components/filtered_search_bar/constants';
 import component from '~/vue_shared/components/registry/registry_search.vue';
 
@@ -13,7 +12,7 @@ describe('Registry Search', () => {
   const defaultProps = {
     filters: [],
     sorting: { sort: 'asc', orderBy: 'name' },
-    tokens: [{ type: 'foo', token: markRaw({}) }],
+    tokens: [{ type: 'foo', token: {} }],
     sortableFields: [
       { label: 'name', orderBy: 'name' },
       { label: 'baz', orderBy: 'bar' },
@@ -54,12 +53,16 @@ describe('Registry Search', () => {
       });
     });
 
-    it('emits filter-changed when value changes', () => {
-      mountComponent();
+    describe('when value changes', () => {
+      beforeEach(() => {
+        mountComponent();
 
-      findFilteredSearch().vm.$emit('input', 'foo');
+        findFilteredSearch().vm.$emit('input', 'foo');
+      });
 
-      expect(wrapper.emitted('filter-changed')).toEqual([['foo']]);
+      it('emits filter-changed', () => {
+        expect(wrapper.emitted('filter-changed')).toEqual([['foo']]);
+      });
     });
 
     it('emits filter-submit and query-changed on submit event', () => {
@@ -94,7 +97,7 @@ describe('Registry Search', () => {
     it('on sort change emits sorting-changed event', () => {
       mountComponent();
 
-      findPackageListSorting().vm.$emit('sortDirectionChange');
+      findPackageListSorting().vm.$emit('sort-direction-change');
       expect(wrapper.emitted('sorting-changed')).toEqual([[{ sort: 'desc' }]]);
       expect(wrapper.emitted('query-changed')).toEqual([
         [{ ...defaultQueryChangedPayload, sort: 'desc' }],
@@ -104,7 +107,7 @@ describe('Registry Search', () => {
     it('on sort item click emits sorting-changed event', () => {
       mountComponent();
 
-      findPackageListSorting().vm.$emit('sortByChange', 'bar');
+      findPackageListSorting().vm.$emit('sort-by-change', 'bar');
 
       expect(wrapper.emitted('sorting-changed')).toEqual([
         [{ orderBy: defaultProps.sortableFields[1].orderBy }],

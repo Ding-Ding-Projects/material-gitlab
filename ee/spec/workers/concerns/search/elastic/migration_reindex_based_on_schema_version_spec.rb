@@ -27,7 +27,6 @@ RSpec.describe Search::Elastic::MigrationReindexBasedOnSchemaVersion, feature_ca
 
   context 'with a properly implemented migration class' do
     let(:version) { 30231204134928 }
-    let(:new_schema_version) { 2 }
     let(:document_type) { WorkItem }
 
     let(:helper) { ::Search::Elastic::Helper.default }
@@ -575,8 +574,9 @@ RSpec.describe Search::Elastic::MigrationReindexBasedOnSchemaVersion, feature_ca
         context 'when using search API' do
           it 'processes records' do
             expected_count = objects.size
-            expect(migration.send(:bookkeeping_service)).to receive(:track!).once.and_call_original do |*refs|
+            expect(migration.send(:bookkeeping_service)).to receive(:track!).once.and_wrap_original do |original, *refs|
               expect(refs.count).to eq(expected_count)
+              original.call(*refs)
             end
 
             migration.migrate

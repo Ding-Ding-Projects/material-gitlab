@@ -195,6 +195,69 @@ RSpec.describe Security::PipelineExecutionProjectSchedule, feature_category: :se
         expect(schedule.next_run_applied_delay).to be <= 3600
       end
     end
+
+    describe 'first run time_window distribution when created shortly before trigger' do
+      let_it_be(:security_policy) { create(:security_policy, :pipeline_execution_schedule_policy) }
+
+      # Weekly cron: every Friday at 19:00 Singapore time
+      let(:cron) { '0 19 * * 5' }
+      let(:cron_timezone) { 'Asia/Singapore' }
+      let(:time_window_seconds) { 60.hours.to_i } # 216000 seconds
+
+      let(:schedule) do
+        build(
+          :security_pipeline_execution_project_schedule,
+          security_policy: security_policy,
+          cron: cron,
+          cron_timezone: cron_timezone,
+          time_window_seconds: time_window_seconds)
+      end
+
+      # Friday 17:00 SGT = 2 hours before 19:00 trigger
+      let(:friday_before_trigger) { Time.find_zone('Asia/Singapore').parse('2024-12-20 17:00:00') }
+
+      it 'uses the full time_window for initial creation, not compressed to time until trigger', :aggregate_failures do
+        travel_to(friday_before_trigger) do
+          cron_parser = Gitlab::Ci::CronParser.new(cron, cron_timezone)
+          first_trigger = cron_parser.next_time_from(friday_before_trigger)
+          second_trigger = cron_parser.next_time_from(first_trigger)
+
+          expect((first_trigger - friday_before_trigger).to_i).to eq(2.hours.to_i)
+
+          seconds_until_second = (second_trigger - friday_before_trigger).to_i
+          expect(time_window_seconds).to be < seconds_until_second
+
+          allow(Random).to receive(:rand).with(time_window_seconds).and_return(time_window_seconds - 1)
+
+          schedule.save!
+
+          expect(schedule.next_run_applied_delay).to eq(time_window_seconds - 1)
+          expect(schedule.next_run_at).to eq(first_trigger + (time_window_seconds - 1).seconds)
+        end
+      end
+
+      it 'caps the window for subsequent runs (schedule_next_run!) to prevent overlap' do
+        cron_parser = Gitlab::Ci::CronParser.new(cron, cron_timezone)
+        first_trigger = cron_parser.next_time_from(friday_before_trigger)
+
+        travel_to(friday_before_trigger) do
+          schedule.save!
+        end
+
+        travel_to(first_trigger) do
+          next_trigger = cron_parser.next_time_from(first_trigger)
+          seconds_until_next = (next_trigger - first_trigger).to_i # 1 week
+
+          expect(time_window_seconds).to be < seconds_until_next
+
+          allow(Random).to receive(:rand).with(time_window_seconds).and_return(1000)
+
+          schedule.schedule_next_run!
+
+          expect(schedule.next_run_applied_delay).to eq(1000)
+        end
+      end
+    end
   end
 
   context 'with cron schedulable with delay' do
@@ -260,6 +323,89 @@ RSpec.describe Security::PipelineExecutionProjectSchedule, feature_category: :se
 
         expect(policy_management_project_result).to be_nil
       end
+    end
+  end
+
+  describe '#policy_still_valid?' do
+    let_it_be(:policy_management_project) { create(:project) }
+    let_it_be(:schedule_project) { create(:project) }
+    let_it_be_with_reload(:policy_configuration) do
+      create(:security_orchestration_policy_configuration,
+        security_policy_management_project: policy_management_project)
+    end
+
+    let_it_be_with_reload(:security_policy) do
+      create(:security_policy, :pipeline_execution_schedule_policy,
+        security_orchestration_policy_configuration: policy_configuration,
+        security_policy_management_project: policy_management_project)
+    end
+
+    let_it_be_with_reload(:schedule) do
+      create(:security_pipeline_execution_project_schedule,
+        security_policy: security_policy,
+        project: schedule_project)
+    end
+
+    let_it_be(:policy_project_link) do
+      create(:security_policy_project_link,
+        security_policy: security_policy,
+        project: schedule_project)
+    end
+
+    subject(:policy_still_valid?) { schedule.policy_still_valid? }
+
+    context 'when policy is valid and management projects match' do
+      it { is_expected.to be(true) }
+    end
+
+    context 'when policy management project has been reassigned' do
+      let_it_be(:new_policy_project) { create(:project) }
+
+      before do
+        policy_configuration.update!(security_policy_management_project: new_policy_project)
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when policy is disabled' do
+      before do
+        security_policy.update!(enabled: false)
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when policy is soft-deleted (negative policy_index)' do
+      before do
+        security_policy.update!(policy_index: -1)
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when policy is no longer linked to the project' do
+      before do
+        allow(schedule.security_policy).to receive(:linked_to_project?).with(schedule.project).and_return(false)
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when policy configuration is deleted' do
+      before do
+        allow(schedule.security_policy).to receive(:security_orchestration_policy_configuration).and_return(nil)
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when security_policy is nil' do
+      before do
+        allow(schedule).to receive(:security_policy).and_return(nil)
+      end
+
+      it { is_expected.to be(false) }
     end
   end
 

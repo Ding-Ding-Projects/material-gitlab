@@ -32,6 +32,11 @@ RSpec.describe Security::ScanResultPolicies::FindingsFinder, feature_category: :
     create(:security_finding, :with_finding_data, solution: '', remediation_byte_offsets: [], scan: dependency_scan)
   end
 
+  let_it_be(:placeholder_solution_finding) do
+    create(:security_finding, :with_finding_data, remediation_byte_offsets: [], scan: dependency_scan,
+      solution: 'Unfortunately, there is no solution available yet.')
+  end
+
   before do
     create(:vulnerabilities_finding, :dismissed, project: project, uuid: dismissed_finding.uuid)
 
@@ -134,7 +139,7 @@ RSpec.describe Security::ScanResultPolicies::FindingsFinder, feature_category: :
     context 'with fix_available true' do
       let(:params) { { fix_available: true } }
 
-      it do
+      it 'returns all findings except those with no solution or a placeholder solution' do
         is_expected.to contain_exactly(
           high_severity_finding,
           container_scanning_finding,
@@ -148,7 +153,7 @@ RSpec.describe Security::ScanResultPolicies::FindingsFinder, feature_category: :
     context 'with fix_available false' do
       let(:params) { { fix_available: false } }
 
-      it { is_expected.to contain_exactly(no_fix_available_finding) }
+      it { is_expected.to contain_exactly(no_fix_available_finding, placeholder_solution_finding) }
     end
 
     context 'when pipeline is empty' do
@@ -190,6 +195,24 @@ RSpec.describe Security::ScanResultPolicies::FindingsFinder, feature_category: :
         let(:params) { { uuids: [] } }
 
         it { is_expected.to match_array(all_findings) }
+      end
+
+      context 'when a finding has a context_unaware_uuid that differs from its uuid' do
+        let_it_be(:context_aware_finding) do
+          create(:security_finding, :with_finding_data, scan: dependency_scan, context_unaware_uuid: SecureRandom.uuid)
+        end
+
+        context 'when given the context_unaware_uuid' do
+          let(:params) { { uuids: [context_aware_finding.context_unaware_uuid] } }
+
+          it { is_expected.to contain_exactly(context_aware_finding) }
+        end
+
+        context 'when given the context-aware uuid' do
+          let(:params) { { uuids: [context_aware_finding.uuid] } }
+
+          it { is_expected.to be_empty }
+        end
       end
     end
 

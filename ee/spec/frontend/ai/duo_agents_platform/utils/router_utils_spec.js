@@ -132,24 +132,32 @@ describe('safeRouterPush', () => {
       mockRouter.push.mockRejectedValue(new Error('fail'));
     });
 
-    it('passes component tag to Sentry when provided', async () => {
-      await safeRouterPush(mockRouter, { name: 'r' }, { component: 'MyComp' }).catch(() => {});
+    describe('when provided', () => {
+      beforeEach(async () => {
+        await safeRouterPush(mockRouter, { name: 'r' }, { component: 'MyComp' }).catch(() => {});
+      });
 
-      expect(Sentry.captureException).toHaveBeenCalledWith(
-        expect.any(Error),
-        expect.objectContaining({ tags: expect.objectContaining({ vue_component: 'MyComp' }) }),
-      );
+      it('passes component tag to Sentry', () => {
+        expect(Sentry.captureException).toHaveBeenCalledWith(
+          expect.any(Error),
+          expect.objectContaining({ tags: expect.objectContaining({ vue_component: 'MyComp' }) }),
+        );
+      });
     });
 
-    it('omits component tag when not provided', async () => {
-      await safeRouterPush(mockRouter, { name: 'r' }).catch(() => {});
+    describe('when not provided', () => {
+      beforeEach(async () => {
+        await safeRouterPush(mockRouter, { name: 'r' }).catch(() => {});
+      });
 
-      expect(Sentry.captureException).toHaveBeenCalledWith(
-        expect.any(Error),
-        expect.objectContaining({
-          tags: expect.not.objectContaining({ vue_component: expect.anything() }),
-        }),
-      );
+      it('omits component tag', () => {
+        expect(Sentry.captureException).toHaveBeenCalledWith(
+          expect.any(Error),
+          expect.objectContaining({
+            tags: expect.not.objectContaining({ vue_component: expect.anything() }),
+          }),
+        );
+      });
     });
   });
 });

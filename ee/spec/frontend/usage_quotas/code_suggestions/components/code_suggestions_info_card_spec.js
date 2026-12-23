@@ -361,38 +361,48 @@ describe('CodeSuggestionsInfoCard', () => {
             });
           });
 
-          it('visits the correct url and tracks the purchase seats button when clicked', () => {
-            const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+          describe('when the purchase seats button is clicked', () => {
+            let trackEventSpy;
 
-            findPurchaseSeatsButton().vm.$emit('click');
+            beforeEach(() => {
+              ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+              findPurchaseSeatsButton().vm.$emit('click');
+            });
 
-            expect(trackEventSpy).toHaveBeenCalledWith(
-              'click_purchase_seats_button_group_duo_usage_page',
-              {
-                label: 'duo_pro_purchase_seats',
-              },
-              'groups:usage_quotas:index',
-            );
+            it('visits the correct url and tracks the purchase seats button', () => {
+              expect(trackEventSpy).toHaveBeenCalledWith(
+                'click_purchase_seats_button_group_duo_usage_page',
+                {
+                  label: 'duo_pro_purchase_seats',
+                },
+                'groups:usage_quotas:index',
+              );
 
-            expect(visitUrl).toHaveBeenCalledWith(
-              `${defaultProvide.addDuoProHref}?ref_source=group_usage_quotas_page`,
-            );
+              expect(visitUrl).toHaveBeenCalledWith(
+                `${defaultProvide.addDuoProHref}?ref_source=group_usage_quotas_page`,
+              );
+            });
           });
 
-          it('visits the correct url and tracks the learn more link when clicked', () => {
-            const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+          describe('when the learn more link is clicked', () => {
+            let trackEventSpy;
 
-            findCodeSuggestionsLearnMoreLink().vm.$emit('click');
+            beforeEach(() => {
+              ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+              findCodeSuggestionsLearnMoreLink().vm.$emit('click');
+            });
 
-            expect(trackEventSpy).toHaveBeenCalledWith(
-              'click_marketing_link_group_duo_usage_page',
-              {
-                label: 'duo_pro_marketing_page',
-              },
-              'groups:usage_quotas:index',
-            );
+            it('visits the correct url and tracks the learn more link', () => {
+              expect(trackEventSpy).toHaveBeenCalledWith(
+                'click_marketing_link_group_duo_usage_page',
+                {
+                  label: 'duo_pro_marketing_page',
+                },
+                'groups:usage_quotas:index',
+              );
 
-            expect(visitUrl).toHaveBeenCalledWith(`${PROMO_URL}/gitlab-duo/`);
+              expect(visitUrl).toHaveBeenCalledWith(`${PROMO_URL}/gitlab-duo/`);
+            });
           });
         });
 
@@ -432,20 +442,25 @@ describe('CodeSuggestionsInfoCard', () => {
             expect(findPurchaseSeatsButton().exists()).toBe(false);
           });
 
-          it('visits the correct url and tracks the learn more link when clicked', () => {
-            const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+          describe('when the learn more link is clicked', () => {
+            let trackEventSpy;
 
-            findCodeSuggestionsLearnMoreLink().vm.$emit('click');
+            beforeEach(() => {
+              ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+              findCodeSuggestionsLearnMoreLink().vm.$emit('click');
+            });
 
-            expect(trackEventSpy).toHaveBeenCalledWith(
-              'click_marketing_link_group_duo_usage_page',
-              {
-                label: 'duo_enterprise_marketing_page',
-              },
-              'groups:usage_quotas:index',
-            );
+            it('visits the correct url and tracks the learn more link', () => {
+              expect(trackEventSpy).toHaveBeenCalledWith(
+                'click_marketing_link_group_duo_usage_page',
+                {
+                  label: 'duo_enterprise_marketing_page',
+                },
+                'groups:usage_quotas:index',
+              );
 
-            expect(visitUrl).toHaveBeenCalledWith(`${PROMO_URL}/gitlab-duo/`);
+              expect(visitUrl).toHaveBeenCalledWith(`${PROMO_URL}/gitlab-duo/`);
+            });
           });
         });
       });

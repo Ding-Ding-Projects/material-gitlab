@@ -4,14 +4,21 @@ query getAiGovernanceMetrics(
   $projectFullPath: ID!
   $isProject: Boolean = false
   $timeframe: AiGovernanceMetricsTimeframe
+  $agentClass: AiGovernanceAgentClass
+  $includeToolCalls: Boolean = false
 ) {
   group(fullPath: $groupFullPath) @skip(if: $isProject) {
     id
-    aiGovernanceMetrics(timeframe: $timeframe) {
+    aiGovernanceMetrics(timeframe: $timeframe, agentClass: $agentClass) {
       agents {
         count
         previousCount
         trend {
+          bucketStart
+          count
+        }
+        cumulativeTrend {
+          bucketStart
           count
         }
       }
@@ -19,6 +26,23 @@ query getAiGovernanceMetrics(
         count
         previousCount
         trend {
+          bucketStart
+          count
+        }
+        cumulativeTrend {
+          bucketStart
+          count
+        }
+      }
+      toolCalls @include(if: $includeToolCalls) {
+        count
+        previousCount
+        trend {
+          bucketStart
+          count
+        }
+        cumulativeTrend {
+          bucketStart
           count
         }
       }
@@ -26,11 +50,16 @@ query getAiGovernanceMetrics(
   }
   project(fullPath: $projectFullPath) @include(if: $isProject) {
     id
-    aiGovernanceMetrics(timeframe: $timeframe) {
+    aiGovernanceMetrics(timeframe: $timeframe, agentClass: $agentClass) {
       agents {
         count
         previousCount
         trend {
+          bucketStart
+          count
+        }
+        cumulativeTrend {
+          bucketStart
           count
         }
       }
@@ -38,6 +67,23 @@ query getAiGovernanceMetrics(
         count
         previousCount
         trend {
+          bucketStart
+          count
+        }
+        cumulativeTrend {
+          bucketStart
+          count
+        }
+      }
+      toolCalls @include(if: $includeToolCalls) {
+        count
+        previousCount
+        trend {
+          bucketStart
+          count
+        }
+        cumulativeTrend {
+          bucketStart
           count
         }
       }

@@ -6,15 +6,15 @@ RSpec.describe 'Milestones through GroupQuery', feature_category: :team_planning
   include GraphqlHelpers
 
   let_it_be(:user) { create(:user) }
-  let_it_be(:now) { Time.now }
+  let_it_be(:today) { Date.current }
 
   describe 'Get list of milestones from a group' do
     let_it_be(:parent_group) { create(:group) }
     let_it_be(:group) { create(:group, parent: parent_group) }
     let_it_be(:milestone_1) { create(:milestone, group: group) }
-    let_it_be(:milestone_2) { create(:milestone, group: group, state: :closed, start_date: now, due_date: now + 1.day) }
-    let_it_be(:milestone_3) { create(:milestone, group: group, start_date: now, due_date: now + 2.days) }
-    let_it_be(:milestone_4) { create(:milestone, group: group, state: :closed, start_date: now - 2.days, due_date: now - 1.day) }
+    let_it_be(:milestone_2) { create(:milestone, group: group, state: :closed, start_date: today, due_date: today + 1.day) }
+    let_it_be(:milestone_3) { create(:milestone, group: group, start_date: today, due_date: today + 2.days) }
+    let_it_be(:milestone_4) { create(:milestone, group: group, state: :closed, start_date: today - 2.days, due_date: today - 1.day) }
     let_it_be(:milestone_from_other_group) { create(:milestone, group: create(:group)) }
     let_it_be(:parent_milestone) { create(:milestone, group: parent_group) }
 
@@ -51,7 +51,6 @@ RSpec.describe 'Milestones through GroupQuery', feature_category: :team_planning
 
     context 'when filtering by timeframe' do
       it 'fetches milestones between timeframe start and end arguments' do
-        today = Date.today
         fetch_milestones(user, { timeframe: { start: today.to_s, end: (today + 2.days).to_s } })
 
         expect_array_response(milestone_2.to_global_id.to_s, milestone_3.to_global_id.to_s)
@@ -67,7 +66,7 @@ RSpec.describe 'Milestones through GroupQuery', feature_category: :team_planning
     end
 
     context 'when including milestones from decendants' do
-      let_it_be(:accessible_group) { create(:group, :private, parent: group) }
+      let_it_be(:accessible_group) { create(:group, :private, parent: group, developers: user) }
       let_it_be(:accessible_project) { create(:project, group: accessible_group) }
       let_it_be(:inaccessible_group) { create(:group, :private, parent: group) }
       let_it_be(:inaccessible_project) { create(:project, :private, group: group) }
@@ -77,10 +76,6 @@ RSpec.describe 'Milestones through GroupQuery', feature_category: :team_planning
       let_it_be(:submilestone_4) { create(:milestone, project: inaccessible_project) }
 
       let(:args) { { include_descendants: true } }
-
-      before do
-        accessible_group.add_developer(user)
-      end
 
       context 'when including decendants' do
         let(:args) { { include_descendants: true } }
@@ -146,7 +141,7 @@ RSpec.describe 'Milestones through GroupQuery', feature_category: :team_planning
   describe 'ensures each field returns the correct value' do
     let_it_be(:group) { create(:group) }
     let_it_be(:project) { create(:project, group: group) }
-    let_it_be(:milestone) { create(:milestone, group: group, start_date: now, due_date: now + 1.day) }
+    let_it_be(:milestone) { create(:milestone, group: group, start_date: today, due_date: today + 1.day) }
     let_it_be(:open_issue) { create(:issue, project: project, milestone: milestone) }
     let_it_be(:closed_issue) { create(:issue, :closed, project: project, milestone: milestone) }
 
@@ -193,7 +188,7 @@ RSpec.describe 'Milestones through GroupQuery', feature_category: :team_planning
       )
     end
 
-    context 'milestone statistics' do
+    context 'for milestone statistics' do
       let(:milestone_query) do
         %(
           stats {

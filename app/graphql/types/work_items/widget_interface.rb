@@ -11,6 +11,8 @@ module Types
         ::Types::WorkItems::WidgetTypeEnum,
         null: true,
         description: 'Widget type.',
+        # Resolved from the already-loaded widget, so it costs nothing to return.
+        complexity: 0,
         scopes: [:api, :read_api, :ai_workflows]
 
       # Whenever a new widget is added make sure to update the spec to avoid N + 1 queries in
@@ -35,7 +37,10 @@ module Types
         ::WorkItems::Widgets::CrmContacts => ::Types::WorkItems::Widgets::CrmContactsType,
         ::WorkItems::Widgets::EmailParticipants => ::Types::WorkItems::Widgets::EmailParticipantsType,
         ::WorkItems::Widgets::LinkedResources => ::Types::WorkItems::Widgets::LinkedResourcesType,
-        ::WorkItems::Widgets::ErrorTracking => ::Types::WorkItems::Widgets::ErrorTrackingType
+        ::WorkItems::Widgets::ErrorTracking => ::Types::WorkItems::Widgets::ErrorTrackingType,
+        ::WorkItems::Widgets::EscalationStatus => ::Types::WorkItems::Widgets::EscalationStatusType,
+        ::WorkItems::Widgets::Severity => ::Types::WorkItems::Widgets::SeverityType,
+        ::WorkItems::Widgets::Requester => ::Types::WorkItems::Widgets::RequesterType
       }.freeze
 
       def self.type_mappings

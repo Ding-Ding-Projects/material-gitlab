@@ -56,10 +56,53 @@ describe('GeoSiteFormCapacities', () => {
     wrapper.find('#site-verification-capacity-field');
   const findGeoSiteFormReverificationIntervalField = () =>
     wrapper.find('#site-reverification-interval-field');
+  const findBlobDownloadTimeoutField = () => wrapper.find('#site-blob-download-timeout-field');
   const findErrorMessage = () => wrapper.find('.invalid-feedback');
   const findFieldLabel = (id) => wrapper.vm.formGroups.find((el) => el.id === id).label;
+  const findFieldDescription = (id) => wrapper.vm.formGroups.find((el) => el.id === id).description;
 
   describe('template', () => {
+    describe('blob download timeout', () => {
+      it('is hidden on the primary site', () => {
+        createComponent({ siteData: { ...MOCK_SITE, primary: true } });
+
+        expect(findBlobDownloadTimeoutField().exists()).toBe(false);
+      });
+
+      it('shows the saved timeout and help text on a secondary site', () => {
+        createComponent({ siteData: { ...MOCK_SITE, blobDownloadTimeout: 43200 } });
+        const description = findFieldDescription('site-blob-download-timeout-field');
+
+        expect(findBlobDownloadTimeoutField().element.value).toBe('43200');
+        expect(wrapper.text()).toContain('Blob download timeout');
+        expect(wrapper.text()).toContain(description);
+        expect(description).toContain('28800 (8 hours)');
+        expect(description).toContain('86400 (24 hours)');
+      });
+
+      it.each([
+        ['', true],
+        [0, true],
+        [1, false],
+        [28800, false],
+        [43200, false],
+        [86400, false],
+        [86401, true],
+        [1.5, true],
+      ])('validates timeout %s (error: %s)', async (value, invalid) => {
+        const siteData = { ...MOCK_SITE, blobDownloadTimeout: 60 };
+        createComponent({ siteData });
+
+        await findBlobDownloadTimeoutField().setValue(value);
+
+        expect(findBlobDownloadTimeoutField().classes('is-invalid')).toBe(invalid);
+        expect(siteData.blobDownloadTimeout).toBe(String(value));
+        if (invalid) {
+          expect(findErrorMessage().text()).toContain('Blob download timeout');
+        }
+      });
+    });
+
     describe.each`
       primarySite | description                                                                                   | link
       ${true}     | ${'Set verification limit and frequency.'}                                                    | ${REVERIFICATION_MORE_INFO}
@@ -138,124 +181,128 @@ describe('GeoSiteFormCapacities', () => {
       },
     );
 
-    describe.each`
-      data    | showError | errorMessage
-      ${null} | ${true}   | ${"can't be blank"}
-      ${''}   | ${true}   | ${"can't be blank"}
-      ${-1}   | ${true}   | ${'should be between 1-999'}
-      ${0}    | ${true}   | ${'should be between 1-999'}
-      ${1}    | ${false}  | ${null}
-      ${999}  | ${false}  | ${null}
-      ${1000} | ${true}   | ${'should be between 1-999'}
-    `(`errors`, ({ data, showError, errorMessage }) => {
-      describe('when site is primary', () => {
-        beforeEach(() => {
-          createComponent({
-            siteData: { ...defaultProps.siteData, primary: true },
-          });
-        });
-
-        describe('Verification Capacity Field', () => {
+    describe('errors', () => {
+      describe.each`
+        data    | showError | errorMessage
+        ${null} | ${true}   | ${"can't be blank"}
+        ${''}   | ${true}   | ${"can't be blank"}
+        ${-1}   | ${true}   | ${'should be between 1-999'}
+        ${0}    | ${true}   | ${'should be between 1-999'}
+        ${1}    | ${false}  | ${null}
+        ${999}  | ${false}  | ${null}
+        ${1000} | ${true}   | ${'should be between 1-999'}
+      `('when data is $data', ({ data, showError, errorMessage }) => {
+        describe('when site is primary', () => {
           beforeEach(() => {
-            findGeoSiteFormVerificationCapacityField().setValue(data);
+            createComponent({
+              siteData: { ...defaultProps.siteData, primary: true },
+            });
           });
 
-          it(`${showError ? 'shows' : 'hides'} error when data is ${data}`, () => {
-            expect(findGeoSiteFormVerificationCapacityField().classes('is-invalid')).toBe(
-              showError,
-            );
-            if (showError) {
-              expect(findErrorMessage().text()).toBe(
-                `${findFieldLabel('site-verification-capacity-field')} ${errorMessage}`,
+          describe('Verification Capacity Field', () => {
+            beforeEach(() => {
+              findGeoSiteFormVerificationCapacityField().setValue(data);
+            });
+
+            it(`${showError ? 'shows' : 'hides'} error`, () => {
+              expect(findGeoSiteFormVerificationCapacityField().classes('is-invalid')).toBe(
+                showError,
               );
-            }
+              if (showError) {
+                expect(findErrorMessage().text()).toBe(
+                  `${findFieldLabel('site-verification-capacity-field')} ${errorMessage}`,
+                );
+              }
+            });
+          });
+
+          describe('Reverification Interval Field', () => {
+            beforeEach(() => {
+              findGeoSiteFormReverificationIntervalField().setValue(data);
+            });
+
+            it(`${showError ? 'shows' : 'hides'} error`, () => {
+              expect(findGeoSiteFormReverificationIntervalField().classes('is-invalid')).toBe(
+                showError,
+              );
+              if (showError) {
+                expect(findErrorMessage().text()).toBe(
+                  `${findFieldLabel('site-reverification-interval-field')} ${errorMessage}`,
+                );
+              }
+            });
           });
         });
 
-        describe('Reverification Interval Field', () => {
+        describe('when site is secondary', () => {
           beforeEach(() => {
-            findGeoSiteFormReverificationIntervalField().setValue(data);
+            createComponent();
           });
 
-          it(`${showError ? 'shows' : 'hides'} error when data is ${data}`, () => {
-            expect(findGeoSiteFormReverificationIntervalField().classes('is-invalid')).toBe(
-              showError,
-            );
-            if (showError) {
-              expect(findErrorMessage().text()).toBe(
-                `${findFieldLabel('site-reverification-interval-field')} ${errorMessage}`,
+          describe('Repository Capacity Field', () => {
+            beforeEach(() => {
+              findGeoSiteFormRepositoryCapacityField().setValue(data);
+            });
+
+            it(`${showError ? 'shows' : 'hides'} error`, () => {
+              expect(findGeoSiteFormRepositoryCapacityField().classes('is-invalid')).toBe(
+                showError,
               );
-            }
-          });
-        });
-      });
-
-      describe('when site is secondary', () => {
-        beforeEach(() => {
-          createComponent();
-        });
-
-        describe('Repository Capacity Field', () => {
-          beforeEach(() => {
-            findGeoSiteFormRepositoryCapacityField().setValue(data);
+              if (showError) {
+                expect(findErrorMessage().text()).toBe(
+                  `${findFieldLabel('site-repository-capacity-field')} ${errorMessage}`,
+                );
+              }
+            });
           });
 
-          it(`${showError ? 'shows' : 'hides'} error when data is ${data}`, () => {
-            expect(findGeoSiteFormRepositoryCapacityField().classes('is-invalid')).toBe(showError);
-            if (showError) {
-              expect(findErrorMessage().text()).toBe(
-                `${findFieldLabel('site-repository-capacity-field')} ${errorMessage}`,
+          describe('File Capacity Field', () => {
+            beforeEach(() => {
+              findGeoSiteFormFileCapacityField().setValue(data);
+            });
+
+            it(`${showError ? 'shows' : 'hides'} error`, () => {
+              expect(findGeoSiteFormFileCapacityField().classes('is-invalid')).toBe(showError);
+              if (showError) {
+                expect(findErrorMessage().text()).toBe(
+                  `${findFieldLabel('site-file-capacity-field')} ${errorMessage}`,
+                );
+              }
+            });
+          });
+
+          describe('Container Repository Capacity Field', () => {
+            beforeEach(() => {
+              findGeoSiteFormContainerRepositoryCapacityField().setValue(data);
+            });
+
+            it(`${showError ? 'shows' : 'hides'} error`, () => {
+              expect(findGeoSiteFormContainerRepositoryCapacityField().classes('is-invalid')).toBe(
+                showError,
               );
-            }
+              if (showError) {
+                expect(findErrorMessage().text()).toBe(
+                  `${findFieldLabel('site-container-repository-capacity-field')} ${errorMessage}`,
+                );
+              }
+            });
           });
-        });
 
-        describe('File Capacity Field', () => {
-          beforeEach(() => {
-            findGeoSiteFormFileCapacityField().setValue(data);
-          });
+          describe('Verification Capacity Field', () => {
+            beforeEach(() => {
+              findGeoSiteFormVerificationCapacityField().setValue(data);
+            });
 
-          it(`${showError ? 'shows' : 'hides'} error when data is ${data}`, () => {
-            expect(findGeoSiteFormFileCapacityField().classes('is-invalid')).toBe(showError);
-            if (showError) {
-              expect(findErrorMessage().text()).toBe(
-                `${findFieldLabel('site-file-capacity-field')} ${errorMessage}`,
+            it(`${showError ? 'shows' : 'hides'} error`, () => {
+              expect(findGeoSiteFormVerificationCapacityField().classes('is-invalid')).toBe(
+                showError,
               );
-            }
-          });
-        });
-
-        describe('Container Repository Capacity Field', () => {
-          beforeEach(() => {
-            findGeoSiteFormContainerRepositoryCapacityField().setValue(data);
-          });
-
-          it(`${showError ? 'shows' : 'hides'} error when data is ${data}`, () => {
-            expect(findGeoSiteFormContainerRepositoryCapacityField().classes('is-invalid')).toBe(
-              showError,
-            );
-            if (showError) {
-              expect(findErrorMessage().text()).toBe(
-                `${findFieldLabel('site-container-repository-capacity-field')} ${errorMessage}`,
-              );
-            }
-          });
-        });
-
-        describe('Verification Capacity Field', () => {
-          beforeEach(() => {
-            findGeoSiteFormVerificationCapacityField().setValue(data);
-          });
-
-          it(`${showError ? 'shows' : 'hides'} error when data is ${data}`, () => {
-            expect(findGeoSiteFormVerificationCapacityField().classes('is-invalid')).toBe(
-              showError,
-            );
-            if (showError) {
-              expect(findErrorMessage().text()).toBe(
-                `${findFieldLabel('site-verification-capacity-field')} ${errorMessage}`,
-              );
-            }
+              if (showError) {
+                expect(findErrorMessage().text()).toBe(
+                  `${findFieldLabel('site-verification-capacity-field')} ${errorMessage}`,
+                );
+              }
+            });
           });
         });
       });

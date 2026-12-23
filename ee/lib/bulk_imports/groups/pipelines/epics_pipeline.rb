@@ -16,19 +16,16 @@ module BulkImports
 
           return unless epic
 
-          if context.importer_user_mapping_enabled?
+          # BulkImports::EpicObjectCreator#create_epic creates a new Epic object instead of saving the one
+          # built by RelationFactory and referenced in the original_users_map. This line updates the
+          # original_users_map with the newly created Epic object.
+          original_users_map[epic] = original_users_map.entries.find do |entry|
+            entry.first.is_a?(Epic) && entry.first.iid == epic.iid
+          end.last
 
-            # BulkImports::EpicObjectCreator#create_epic creates a new Epic object instead of saving the one
-            # built by RelationFactory and referenced in the original_users_map. This line updates the
-            # original_users_map with the newly created Epic object.
-            original_users_map[epic] = original_users_map.entries.find do |entry|
-              entry.first.is_a?(Epic) && entry.first.iid == epic.iid
-            end.last
+          copy_epic_user_references_to_work_items(original_users_map)
 
-            copy_epic_user_references_to_work_items(original_users_map)
-
-            push_placeholder_references(original_users_map)
-          end
+          push_placeholder_references(original_users_map)
 
           epic
         end

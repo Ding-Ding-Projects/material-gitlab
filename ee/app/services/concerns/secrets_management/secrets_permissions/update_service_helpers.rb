@@ -5,8 +5,6 @@ module SecretsManagement
     module UpdateServiceHelpers
       extend ActiveSupport::Concern
 
-      INTERNAL_CAPABILITIES = %w[list scan].freeze
-
       def execute(principal_id:, principal_type:, actions:, expired_at:)
         with_exclusive_lease_for(resource) do
           execute_update_permission(
@@ -45,6 +43,7 @@ module SecretsManagement
         # themselves fail, moving the failure window rather than closing it.
         store_management_policy(secrets_permission)
         store_api_policy(secrets_permission)
+        expire_user_capabilities(secrets_permission.principal_type, secrets_permission.principal_id)
 
         ServiceResponse.success(payload: { secrets_permission: secrets_permission })
       rescue SecretsManagement::SecretsManagerClient::ApiError => e
@@ -65,11 +64,10 @@ module SecretsManagement
 
         policy = client.get_policy(policy_name) || AclPolicy.new(policy_name)
 
-        caps = secrets_permission.management_capabilities
         update_policy_paths(
           policy,
           secrets_manager,
-          { data: caps[:data] + INTERNAL_CAPABILITIES, metadata: caps[:metadata] + INTERNAL_CAPABILITIES },
+          secrets_permission.management_capabilities,
           secrets_permission.normalized_expired_at
         )
 
@@ -97,32 +95,34 @@ module SecretsManagement
       end
 
       def update_policy_paths(policy, secrets_manager, path_capabilities, expired_at)
-        data_path = secrets_manager.ci_full_path('*')
-        metadata_path = secrets_manager.ci_metadata_full_path('*')
-        detailed_metadata_path = secrets_manager.detailed_metadata_path('*')
-
-        # Clear existing capabilities for these paths
-        policy.paths[data_path].capabilities.clear if policy.paths[data_path]
-        policy.paths[metadata_path].capabilities.clear if policy.paths[metadata_path]
-        policy.paths[detailed_metadata_path].capabilities.clear if policy.paths[detailed_metadata_path]
-
-        path_capabilities[:data].uniq.each do |capability|
-          policy.add_capability(data_path, capability, user: current_user)
+        {
+          secrets_manager.ci_full_path('*') => path_capabilities[:data],
+          secrets_manager.ci_metadata_full_path('*') => path_capabilities[:metadata],
+          secrets_manager.detailed_metadata_path('*') => path_capabilities[:detailed_metadata]
+        }.each do |path, capabilities|
+          # Kept even with no capabilities: the list service reads granted_by and
+          # expired_at from these paths. An empty path grants nothing, but OpenBao uses
+          # the most specific match, so it would shadow a broader glob added later.
+          policy_path = policy.paths[path] ||= AclPolicyPath.new(path)
+          policy_path.capabilities = Set.new(capabilities)
+          policy_path.granted_by = current_user.id
+          policy_path.expired_at = expired_at
         end
-        path_capabilities[:metadata].uniq.each do |capability|
-          policy.add_capability(metadata_path, capability, user: current_user)
-        end
-        policy.add_capability(detailed_metadata_path, 'list', user: current_user)
-
-        policy.paths[data_path].expired_at = expired_at
-        policy.paths[metadata_path].expired_at = expired_at
-        policy.paths[detailed_metadata_path].expired_at = expired_at
       end
 
       def error_response(secrets_permission)
         ServiceResponse.error(
           message: secrets_permission.errors.full_messages.to_sentence,
           payload: { secrets_permission: secrets_permission }
+        )
+      end
+
+      # Only a user grant maps to one cached capabilities entry; see `EffectiveCapabilitiesService.expire_for_user`.
+      def expire_user_capabilities(principal_type, principal_id)
+        return unless principal_type == SecretsManagement::BaseSecretsPermission::PRINCIPAL_TYPES[:user]
+
+        UserPermissions::EffectiveCapabilitiesService.expire_for_user(
+          secrets_manager: secrets_manager, user_id: principal_id.to_i
         )
       end
     end

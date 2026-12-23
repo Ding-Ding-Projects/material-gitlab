@@ -19,7 +19,7 @@ RSpec.describe Admin::Ai::TermsAndConditionsController, :enable_admin_mode, feat
     context 'when the user is not authorized' do
       it 'performs the right authorization correctly' do
         allow(Ability).to receive(:allowed?).and_call_original
-        expect(Ability).to receive(:allowed?).with(admin, :manage_self_hosted_models_settings).and_return(false)
+        expect(Ability).to receive(:allowed?).with(admin, :update_ai_self_hosted_model_setting).and_return(false)
 
         perform_request
 

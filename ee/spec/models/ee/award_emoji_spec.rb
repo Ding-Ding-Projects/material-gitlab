@@ -50,7 +50,7 @@ RSpec.describe AwardEmoji, feature_category: :team_planning do
   end
 
   describe 'validations' do
-    context 'custom emoji' do
+    context 'for custom emoji' do
       let_it_be(:emoji) { create(:custom_emoji, name: 'partyparrot', namespace: group) }
 
       before_all do

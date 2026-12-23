@@ -60,6 +60,34 @@ describe('content/components/wrappers/image_spec', () => {
     });
   });
 
+  describe('when the image has a float', () => {
+    beforeEach(() => {
+      createWrapper({
+        type: { name: 'image' },
+        attrs: { src: 'image.png', alt: 'My Image', float: 'left' },
+      });
+    });
+
+    it('floats the wrapper', () => {
+      expect(wrapper.findComponent(NodeViewWrapper).classes()).toContain('glfm-float-left');
+    });
+  });
+
+  describe('when the image has no float', () => {
+    beforeEach(() => {
+      createWrapper({ type: { name: 'image' }, attrs: { src: 'image.png', alt: 'My Image' } });
+    });
+
+    it('does not float the wrapper', () => {
+      expect(
+        wrapper
+          .findComponent(NodeViewWrapper)
+          .classes()
+          .some((name) => name.startsWith('glfm-float-')),
+      ).toBe(false);
+    });
+  });
+
   it('hides the wrapper component if it is a stale upload', () => {
     createWrapper({
       type: { name: 'image' },

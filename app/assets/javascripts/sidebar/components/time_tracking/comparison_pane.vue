@@ -1,6 +1,10 @@
 <script>
 import { GlProgressBar, GlTooltipDirective } from '@gitlab/ui';
-import { parseSeconds, stringifyTime } from '~/lib/utils/datetime_utility';
+import {
+  localizeTimeTrackingDuration,
+  parseSeconds,
+  stringifyTime,
+} from '~/lib/utils/datetime_utility';
 import { s__, sprintf } from '~/locale';
 
 export default {
@@ -40,7 +44,7 @@ export default {
       return parseSeconds(diffSeconds, { limitToHours: this.limitToHours });
     },
     timeRemainingHumanReadable() {
-      return stringifyTime(this.parsedTimeRemaining);
+      return localizeTimeTrackingDuration(stringifyTime(this.parsedTimeRemaining));
     },
     timeRemainingTooltip() {
       const { timeRemainingHumanReadable, timeRemainingMinutes } = this;

@@ -24,8 +24,8 @@ module Security
                            .including_approval_policy_rule
         return if approval_rules.empty?
 
-        if !preexisting_states && !scanner.results_available?
-          log_update_approval_rule('No SBOM reports found for the pipeline')
+        if !preexisting_states && (!scanner.results_available? || pipeline_hierarchy_incomplete?)
+          log_update_approval_rule(no_results_message)
           return
         end
 
@@ -33,7 +33,7 @@ module Security
         return if filtered_rules.empty?
 
         evaluate_rules(filtered_rules)
-        evaluation.save
+        evaluation.save(pipeline: pipeline)
       end
 
       private
@@ -103,8 +103,33 @@ module Security
         rule.approval_policy_source&.licenses.present?
       end
 
+      def no_results_message
+        if source_pipeline.present? && !source_pipeline.complete_or_manual?
+          return 'Waiting for the pipeline to complete before evaluating SBOM reports'
+        end
+
+        if pipeline_hierarchy_incomplete?
+          return 'Waiting for the pipeline hierarchy to complete before evaluating SBOM reports'
+        end
+
+        'No SBOM reports found for the pipeline'
+      end
+
+      # @note A child pipeline triggered without `strategy: depend` can still run after its parent
+      #   completes. Its own completion re-runs this evaluation, so wait for it instead of passing early.
+      def pipeline_hierarchy_incomplete?
+        return false if pipeline.nil? || !include_child_pipeline_sboms?
+
+        incomplete = root_pipeline.self_and_project_descendants
+          .without_statuses(::Ci::Pipeline.completed_with_manual_statuses)
+
+        root_pipeline.latest_self_and_project_descendants(incomplete).any?
+      end
+      strong_memoize_attr :pipeline_hierarchy_incomplete?
+
       def scanner
-        ::Gitlab::LicenseScanning.scanner_for_pipeline(project, source_pipeline)
+        ::Gitlab::LicenseScanning.scanner_for_pipeline(project, source_pipeline,
+          self_and_project_descendants: include_child_pipeline_sboms?)
       end
       strong_memoize_attr :scanner
 
@@ -114,17 +139,33 @@ module Security
 
       def target_branch_report(approval_rule)
         pipeline = target_branch_pipeline(approval_rule)
+        # Matches `latest_comparison_pipeline_with_sbom_reports`, which counts SBOM reports in child pipelines.
         strong_memoize_with(:target_branch_report_by_pipeline, pipeline&.id) do
-          ::Gitlab::LicenseScanning.scanner_for_pipeline(project, pipeline).report
+          ::Gitlab::LicenseScanning.scanner_for_pipeline(project, pipeline,
+            self_and_project_descendants: include_child_pipeline_sboms?).report
         end
       end
+
+      def include_child_pipeline_sboms?
+        Feature.enabled?(:license_policy_child_pipeline_sboms, project)
+      end
+      strong_memoize_attr :include_child_pipeline_sboms?
 
       def evaluation
         @evaluation ||= Security::SecurityOrchestrationPolicies::PolicyRuleEvaluationService.new(merge_request)
       end
 
       def source_pipeline
-        return pipeline if pipeline.nil? || pipeline.has_sbom_reports?
+        return pipeline if pipeline.nil?
+
+        # Each pipeline in a hierarchy evaluates the same rules when it finishes,
+        # so all of them read the whole hierarchy or the last one to finish wins.
+        if include_child_pipeline_sboms? &&
+            root_pipeline.has_self_or_descendant_reports?(::Ci::JobArtifact.of_report_type(:sbom))
+          return root_pipeline
+        end
+
+        return pipeline if pipeline.has_sbom_reports?
 
         # We use dependency_scanning_reports instead of SBOM reports because
         # container scanning job also generates SBOM reports. We might pick a pipeline with CS job and not DS job.
@@ -132,6 +173,11 @@ module Security
         pipeline_with_dependency_scanning_reports(related_pipelines(pipeline)) || pipeline
       end
       strong_memoize_attr :source_pipeline
+
+      def root_pipeline
+        pipeline.root_ancestor
+      end
+      strong_memoize_attr :root_pipeline
 
       def target_branch_pipeline(approval_rule)
         strong_memoize_with(:target_branch_pipeline, approval_rule) do

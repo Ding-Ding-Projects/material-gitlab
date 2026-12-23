@@ -7,6 +7,8 @@ RSpec.describe Types::Ci::PipelineType, feature_category: :continuous_integratio
 
   specify { expect(described_class.graphql_name).to eq('Pipeline') }
 
+  specify { expect(described_class).to require_graphql_authorizations(:read_pipeline) }
+
   specify { expect(described_class.interfaces).to include(::Types::Ci::PipelineInterface) }
 
   specify { expect(described_class).to expose_permissions_using(Types::PermissionTypes::Ci::Pipeline) }
@@ -47,6 +49,9 @@ RSpec.describe Types::Ci::PipelineType, feature_category: :continuous_integratio
       warnings
       commit
       commit_path
+      commit_title
+      commit_author_name
+      commit_author_gravatar
       uses_needs
       test_report_summary
       test_suite
@@ -89,6 +94,7 @@ RSpec.describe Types::Ci::PipelineType, feature_category: :continuous_integratio
         code_quality_report_summary
         compute_minutes
         duo_workflows
+        duo_workflow_links
       ]
     end
 
@@ -244,8 +250,26 @@ RSpec.describe Types::Ci::PipelineType, feature_category: :continuous_integratio
       it 'returns the manual variables with nil values' do
         expect(manual_variables.size).to eq(1)
         expect(manual_variables.first['key']).to eq('KEY_1')
-        expect(manual_variables.first['value']).to eq(nil)
+        expect(manual_variables.first['value']).to be_nil
         expect(manual_variables.first.keys).to match_array(%w[id key value])
+      end
+    end
+
+    context 'when the pipeline variables file is missing from storage' do
+      let(:user_access_level) { :owner }
+
+      before do
+        pipeline.pipeline_artifacts_pipeline_variables.file.remove!
+      end
+
+      it 'returns an error for the manual variables and resolves the other fields', :aggregate_failures do
+        expect(data.dig('data', 'project', 'pipeline')).to include('iid' => pipeline.iid.to_s, 'manualVariables' => nil)
+        expect(data['errors']).to contain_exactly(
+          a_hash_including(
+            'message' => 'Pipeline variables file is missing.',
+            'path' => %w[project pipeline manualVariables]
+          )
+        )
       end
     end
   end
@@ -344,7 +368,7 @@ RSpec.describe Types::Ci::PipelineType, feature_category: :continuous_integratio
 
       it 'returns false without querying builds' do
         expect(::Ci::Build).not_to receive(:retryable_pipeline_keys)
-        expect(retryable).to eq(false)
+        expect(retryable).to be(false)
       end
     end
 
@@ -354,7 +378,7 @@ RSpec.describe Types::Ci::PipelineType, feature_category: :continuous_integratio
       end
 
       it 'returns false' do
-        expect(retryable).to eq(false)
+        expect(retryable).to be(false)
       end
     end
 
@@ -364,7 +388,7 @@ RSpec.describe Types::Ci::PipelineType, feature_category: :continuous_integratio
       end
 
       it 'returns true' do
-        expect(retryable).to eq(true)
+        expect(retryable).to be(true)
       end
     end
 
@@ -374,7 +398,7 @@ RSpec.describe Types::Ci::PipelineType, feature_category: :continuous_integratio
       end
 
       it 'returns true' do
-        expect(retryable).to eq(true)
+        expect(retryable).to be(true)
       end
     end
 
@@ -399,7 +423,7 @@ RSpec.describe Types::Ci::PipelineType, feature_category: :continuous_integratio
         project.add_developer(second_user)
       end
 
-      it 'does not issue N+1 queries' do
+      it 'does not issue N+1 queries', :request_store do
         pipeline_2 = create(:ci_pipeline, project: project)
         create(:ci_build, :failed, pipeline: pipeline)
         create(:ci_build, :failed, pipeline: pipeline_2)
@@ -506,7 +530,7 @@ RSpec.describe Types::Ci::PipelineType, feature_category: :continuous_integratio
       end
 
       it 'returns false' do
-        expect(stuck).to eq(false)
+        expect(stuck).to be(false)
       end
     end
 
@@ -516,7 +540,7 @@ RSpec.describe Types::Ci::PipelineType, feature_category: :continuous_integratio
       end
 
       it 'returns true' do
-        expect(stuck).to eq(true)
+        expect(stuck).to be(true)
       end
     end
 
@@ -528,7 +552,7 @@ RSpec.describe Types::Ci::PipelineType, feature_category: :continuous_integratio
       end
 
       it 'returns false' do
-        expect(stuck).to eq(false)
+        expect(stuck).to be(false)
       end
     end
 
@@ -542,7 +566,7 @@ RSpec.describe Types::Ci::PipelineType, feature_category: :continuous_integratio
       end
 
       it 'returns true' do
-        expect(stuck).to eq(true)
+        expect(stuck).to be(true)
       end
     end
 
@@ -565,7 +589,7 @@ RSpec.describe Types::Ci::PipelineType, feature_category: :continuous_integratio
         create(:ci_build, :pending, pipeline: pipeline2)
       end
 
-      it 'does not scale queries with the number of pipelines' do
+      it 'does not scale queries with the number of pipelines', :request_store do
         baseline = ActiveRecord::QueryRecorder.new do
           GitlabSchema.execute(query, context: { current_user: user }).as_json
         end

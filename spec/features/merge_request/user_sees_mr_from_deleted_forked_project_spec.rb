@@ -26,7 +26,7 @@ RSpec.describe 'Merge request > User sees MR from deleted forked project',
   end
 
   it 'user can access merge request' do
-    expect(page).to have_content 'Test merge request'
-    expect(page).to have_content "(removed):#{merge_request.source_branch}"
+    expect(page).to have_text 'Test merge request'
+    expect(page).to have_text "(removed):#{merge_request.source_branch}"
   end
 end

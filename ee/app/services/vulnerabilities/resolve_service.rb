@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require_dependency 'vulnerabilities/base_state_transition_service'
-
 module Vulnerabilities
   class ResolveService < BaseStateTransitionService
     include Gitlab::InternalEventsTracking
@@ -33,7 +31,8 @@ module Vulnerabilities
         )
 
         Vulnerabilities::Reads::UpsertService.new(@vulnerability,
-          { state: :resolved, auto_resolved: @auto_resolved }, projects: @project).execute
+          { state: :resolved, auto_resolved: @auto_resolved }, projects: @project,
+          findings: Array(@vulnerability.finding)).execute
       end
     end
 
@@ -43,6 +42,10 @@ module Vulnerabilities
 
     def can_transition?
       !@vulnerability.resolved?
+    end
+
+    def required_permission
+      :resolve_vulnerability
     end
   end
 end

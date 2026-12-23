@@ -44,6 +44,10 @@ RSpec.describe API::VirtualRegistries::Packages::Maven::Endpoints, :aggregate_fa
 
       it_behaves_like 'virtual registry invalid oauth token'
     end
+
+    context 'with an IAM-issued oauth token' do
+      it_behaves_like 'virtual registry IAM oauth token', success_shared_example_name: success_shared_example_name
+    end
   end
 
   describe 'GET /api/v4/virtual_registries/packages/maven/:id/*path' do
@@ -88,7 +92,7 @@ RSpec.describe API::VirtualRegistries::Packages::Maven::Endpoints, :aggregate_fa
 
         expected_restrict_forwarded_response_headers = {
           'Enabled' => true,
-          'AllowList' => described_class::ALLOWED_RESPONSE_HEADERS
+          'AllowList' => %w[Content-Length Content-Type Last-Modified X-Checksum-Md5 X-Checksum-Sha1]
         }
         expected_resp_headers = described_class::EXTRA_RESPONSE_HEADERS.deep_transform_values do |value|
           [value]
@@ -161,7 +165,7 @@ RSpec.describe API::VirtualRegistries::Packages::Maven::Endpoints, :aggregate_fa
 
         expected_restrict_forwarded_response_headers = {
           'Enabled' => true,
-          'AllowList' => described_class::ALLOWED_RESPONSE_HEADERS
+          'AllowList' => %w[Content-Length Content-Type Last-Modified X-Checksum-Md5 X-Checksum-Sha1]
         }
 
         expect(send_data_type).to eq('send-dependency')
@@ -182,10 +186,11 @@ RSpec.describe API::VirtualRegistries::Packages::Maven::Endpoints, :aggregate_fa
       let(:headers) { { 'Private-Token' => personal_access_token.token } }
 
       context 'with successful handle request service responses' do
-        let_it_be(:cache_entry) do
+        let_it_be_with_reload(:cache_entry) do
           create(
             :virtual_registries_packages_maven_cache_remote_entry,
             content_type: 'text/xml',
+            upstream_last_modified_at: Time.utc(2026, 1, 2),
             upstream: upstream,
             group_id: upstream.group_id,
             relative_path: "/#{path}"
@@ -198,12 +203,62 @@ RSpec.describe API::VirtualRegistries::Packages::Maven::Endpoints, :aggregate_fa
         end
 
         context 'when the handle request service returns download_file' do
-          it 'returns the workhorse send_url response' do
+          it 'returns the local file with the upstream modification time' do
             request
 
             expect(response).to have_gitlab_http_status(:ok)
             expect(response.media_type).to eq(cache_entry.content_type)
+            expect(response.headers['Last-Modified']).to eq(cache_entry.upstream_last_modified_at.httpdate)
             # this is a direct download from the file system, workhorse is not involved
+            expect(response.headers[Gitlab::Workhorse::SEND_DATA_HEADER]).to be_nil
+            expect(response.headers[Gitlab::Workhorse::SENDFILE_LAST_MODIFIED_HEADER]).to be_nil
+          end
+
+          context 'with Workhorse sendfile support' do
+            let(:headers) { super().merge('X-Sendfile-Type' => 'X-Sendfile') }
+
+            it 'passes the upstream modification time with the file path' do
+              request
+
+              expect(response).to have_gitlab_http_status(:ok)
+              expect(response.headers['X-Sendfile']).to eq(cache_entry.file.path)
+              expect(response.headers[Gitlab::Workhorse::SENDFILE_LAST_MODIFIED_HEADER])
+                .to eq(cache_entry.upstream_last_modified_at.httpdate)
+            end
+          end
+
+          context 'with object storage' do
+            before do
+              stub_object_storage_uploader(
+                config: ::VirtualRegistries::Cache::EntryUploader.object_store_options,
+                uploader: ::VirtualRegistries::Cache::EntryUploader
+              )
+              cache_entry.file.migrate!(ObjectStorage::Store::REMOTE)
+            end
+
+            it 'overrides the object storage modification time with the upstream date' do
+              request
+
+              expect(response).to have_gitlab_http_status(:ok)
+              _, send_data = workhorse_send_data
+              expect(send_data['ResponseHeaders']['Last-Modified'])
+                .to eq([cache_entry.upstream_last_modified_at.httpdate])
+            end
+          end
+
+          it 'avoids N+1 queries on a cache hit when more upstreams are added' do
+            # Loading upstreams costs one query per upstream type, so the control has both types.
+            create(:virtual_registries_packages_maven_registry_upstream, :with_local_upstream, registry: registry)
+            # The first request writes one-time state (for example token last_used_at), which would pad the control.
+            get api(url), headers: headers
+            control = ActiveRecord::QueryRecorder.new { get api(url), headers: headers }
+
+            create_list(:virtual_registries_packages_maven_registry_upstream, 2, registry: registry)
+            create_list(:virtual_registries_packages_maven_registry_upstream, 2, :with_local_upstream,
+              registry: registry)
+
+            expect { get api(url), headers: headers }.not_to exceed_query_limit(control)
+            expect(response).to have_gitlab_http_status(:ok)
             expect(response.headers[Gitlab::Workhorse::SEND_DATA_HEADER]).to be_nil
           end
         end
@@ -237,6 +292,52 @@ RSpec.describe API::VirtualRegistries::Packages::Maven::Endpoints, :aggregate_fa
             end
 
             it_behaves_like 'returning the workhorse send_url response'
+          end
+        end
+
+        context 'when the file is in a local upstream' do
+          let_it_be(:package_project) { create(:project, namespace: group) }
+          let_it_be(:package_file) do
+            create(:maven_package, project: package_project).package_files.find { |pf| pf.file_name.end_with?('.jar') }
+          end
+
+          let_it_be(:path) { "#{package_file.package.maven_metadatum.path}/#{package_file.file_name}" }
+          let_it_be(:local_upstream) do
+            create(
+              :virtual_registries_packages_maven_local_upstream,
+              registries: [registry],
+              local_project: package_project,
+              group: group
+            )
+          end
+
+          before do
+            stub_request(:head, upstream.url_for(path)).to_return(status: 404)
+          end
+
+          shared_examples 'returning the local file with its content type' do
+            it 'returns the file with a content type derived from its name' do
+              request
+
+              expect(response).to have_gitlab_http_status(:ok)
+              expect(response.media_type).to eq('application/java-archive')
+            end
+          end
+
+          it_behaves_like 'returning the local file with its content type'
+
+          context 'with a local cache entry' do
+            before_all do
+              create(
+                :virtual_registries_packages_maven_cache_local_entry,
+                group: group,
+                upstream: local_upstream,
+                relative_path: "/#{path}",
+                package_file: package_file
+              )
+            end
+
+            it_behaves_like 'returning the local file with its content type'
           end
         end
       end
@@ -280,6 +381,20 @@ RSpec.describe API::VirtualRegistries::Packages::Maven::Endpoints, :aggregate_fa
         end
       end
 
+      it_behaves_like 'package final store path authorize rate limit' do
+        def send_final_store_path_request(extra_headers = {})
+          get api(url), headers: headers.merge(extra_headers)
+        end
+      end
+
+      context 'with a HEAD request' do
+        it_behaves_like 'package final store path authorize rate limit' do
+          def send_final_store_path_request(extra_headers = {})
+            head api(url), headers: headers.merge(extra_headers)
+          end
+        end
+      end
+
       it_behaves_like 'rate limited endpoint', rate_limit_key: :virtual_registries_endpoints_api_limit do
         let_it_be(:other_group) { create(:group, owners: user) }
         let_it_be(:other_registry) { create(:virtual_registries_packages_maven_registry, group: other_group) }
@@ -319,6 +434,28 @@ RSpec.describe API::VirtualRegistries::Packages::Maven::Endpoints, :aggregate_fa
         end
 
         it_behaves_like 'returning the workhorse send_dependency response'
+      end
+
+      context 'when the service asks to overwrite the cache entry' do
+        let(:service_response) do
+          ServiceResponse.success(
+            payload: {
+              action: :workhorse_upload_url,
+              action_params: { url: upstream.url_for(path), upstream: upstream, overwrite: true }
+            }
+          )
+        end
+
+        it 'authorizes a temp upload' do
+          expect(::VirtualRegistries::Cache::EntryUploader).to receive(:workhorse_authorize)
+            .with(has_length: true, maximum_size: described_class::MAX_FILE_SIZE)
+            .and_call_original
+
+          request
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(response.headers[Gitlab::Workhorse::SEND_DATA_HEADER]).to start_with('send-dependency:')
+        end
       end
 
       it_behaves_like 'authorizing granular token permissions', :download_maven_package_file do
@@ -378,7 +515,10 @@ RSpec.describe API::VirtualRegistries::Packages::Maven::Endpoints, :aggregate_fa
     let(:file_upload) { fixture_file_upload('spec/fixtures/packages/maven/my-app-1.0-20180724.124855-1.pom') }
     let(:gid_header) { { described_class::UPSTREAM_GID_HEADER => upstream.to_global_id.to_s } }
     let(:additional_headers) do
-      gid_header.merge(::Gitlab::Workhorse::SEND_DEPENDENCY_CONTENT_TYPE_HEADER => 'text/xml')
+      gid_header.merge(
+        ::Gitlab::Workhorse::SEND_DEPENDENCY_CONTENT_TYPE_HEADER => 'text/xml',
+        'Last-Modified' => 'Fri, 02 Jan 2026 00:00:00 GMT'
+      )
     end
 
     let(:headers) { workhorse_headers.merge(additional_headers) }
@@ -418,6 +558,7 @@ RSpec.describe API::VirtualRegistries::Packages::Maven::Endpoints, :aggregate_fa
         expect(upstream.default_cache_entries.search_by_relative_path(path).last).to have_attributes(
           relative_path: "/#{path}",
           upstream_etag: nil,
+          upstream_last_modified_at: Time.utc(2026, 1, 2),
           upstream_checked_at: Time.zone.now,
           file_sha1: kind_of(String),
           file_md5: kind_of(String)
@@ -462,6 +603,17 @@ RSpec.describe API::VirtualRegistries::Packages::Maven::Endpoints, :aggregate_fa
         end
 
         it_behaves_like 'returning response status', :bad_request
+      end
+
+      context 'with an empty file' do
+        let(:file_upload) { fixture_file_upload(Tempfile.new('empty').path) }
+
+        it 'accepts the upload without caching the file' do
+          expect { request }.not_to change { upstream.cache_entries.count }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(response.body).to eq('')
+        end
       end
 
       it_behaves_like 'authorizing granular token permissions', :upload_maven_package_file do

@@ -12,7 +12,7 @@ module ExceedQueryLimitHelpers
       return combined_counts if @show_common_queries
 
       combined_counts
-        .transform_values { select_suffixes_with_diffs(_1) }
+        .transform_values { |suffixes| select_suffixes_with_diffs(suffixes) }
         .reject { |_prefix, suffs| suffs.empty? }
     end
 
@@ -310,7 +310,7 @@ RSpec::Matchers.define :issue_fewer_queries_than do
     MSG
   end
 
-  failure_message_when_negated do |actual|
+  failure_message_when_negated do |_actual|
     <<~MSG
     Expected query count of #{actual_count} to be less than #{expected_count}
 
@@ -319,7 +319,7 @@ RSpec::Matchers.define :issue_fewer_queries_than do
   end
 end
 
-RSpec::Matchers.define :issue_same_number_of_queries_as do |expected|
+RSpec::Matchers.define :issue_same_number_of_queries_as do |_expected|
   supports_block_expectations
 
   include ExceedQueryLimitHelpers
@@ -375,7 +375,7 @@ RSpec::Matchers.define :issue_same_number_of_queries_as do |expected|
     MSG
   end
 
-  failure_message_when_negated do |actual|
+  failure_message_when_negated do |_actual|
     <<~MSG
     Expected #{actual_count} not to equal #{expected_count_message}
 
@@ -395,7 +395,7 @@ RSpec::Matchers.define :issue_same_number_of_queries_as do |expected|
   end
 end
 
-RSpec::Matchers.define :exceed_all_query_limit do |expected|
+RSpec::Matchers.define :exceed_all_query_limit do |_expected|
   supports_block_expectations
 
   include ExceedQueryLimitHelpers
@@ -409,7 +409,7 @@ RSpec::Matchers.define :exceed_all_query_limit do |expected|
     end
   end
 
-  failure_message_when_negated do |actual|
+  failure_message_when_negated do |_actual|
     failure_message
   end
 
@@ -419,7 +419,7 @@ RSpec::Matchers.define :exceed_all_query_limit do |expected|
 end
 
 # Excludes cached methods from the query count
-RSpec::Matchers.define :exceed_query_limit do |expected|
+RSpec::Matchers.define :exceed_query_limit do |_expected|
   supports_block_expectations
 
   include ExceedQueryLimitHelpers
@@ -433,12 +433,12 @@ RSpec::Matchers.define :exceed_query_limit do |expected|
     end
   end
 
-  failure_message_when_negated do |actual|
+  failure_message_when_negated do |_actual|
     failure_message
   end
 end
 
-RSpec::Matchers.define :match_query_count do |expected|
+RSpec::Matchers.define :match_query_count do |_expected|
   supports_block_expectations
 
   include ExceedQueryLimitHelpers
@@ -470,7 +470,7 @@ RSpec::Matchers.define :match_query_count do |expected|
     verify_count(&block)
   end
 
-  failure_message_when_negated do |actual|
+  failure_message_when_negated do |_actual|
     failure_message
   end
 end

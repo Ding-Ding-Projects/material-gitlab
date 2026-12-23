@@ -114,7 +114,7 @@ RSpec.describe IncidentManagement::OncallUsersFinder, feature_category: :inciden
           it { is_expected.to contain_exactly(user_1, user_2, user_4) }
         end
 
-        context 'before rotations have started' do
+        context 'when rotations have not started yet' do
           let(:oncall_at) { before_shifts }
 
           it { is_expected.to be_empty }

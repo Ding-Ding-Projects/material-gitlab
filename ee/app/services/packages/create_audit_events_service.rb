@@ -43,7 +43,7 @@ module Packages
     def initial_audit_context
       {
         name: event_name,
-        author: current_user || ::Gitlab::Audit::NullAuthor.new,
+        author: current_user || ::Gitlab::Audit::UnauthenticatedAuthor.new(name: '(System)'),
         scope: ::Group.new,
         target: ::Gitlab::Audit::NullTarget.new,
         additional_details: { auth_token_type: }

@@ -13,6 +13,7 @@ module Ci
       end
 
       def execute
+        rate_limited_response # count the attempt before the access check; super returns it
         return forbidden_to_save unless allowed_to_save?
 
         prepare_inputs_for_update

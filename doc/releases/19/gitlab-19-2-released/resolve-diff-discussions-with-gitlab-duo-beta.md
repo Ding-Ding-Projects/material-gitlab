@@ -1,5 +1,5 @@
 ---
-title: "Resolve review discussions with GitLab Duo (Beta)"
+title: "Resolve review discussions with GitLab Duo (beta)"
 offering: [ gitlab_com, self_managed, gitlab_dedicated ]
 tier: [ Premium, Ultimate ]
 stage: ai_coding

@@ -10,7 +10,7 @@ RSpec.describe Gitlab::Ci::Status::Factory, feature_category: :continuous_integr
   context 'when object has a core status' do
     Ci::HasStatus::AVAILABLE_STATUSES.each do |simple_status|
       context "when simple core status is #{simple_status}" do
-        let(:resource) { double('resource', status: simple_status) }
+        let(:resource) { instance_double(Ci::Build, status: simple_status) }
 
         let(:expected_status) do
           Gitlab::Ci::Status.const_get(simple_status.to_s.camelize, false)
@@ -32,7 +32,7 @@ RSpec.describe Gitlab::Ci::Status::Factory, feature_category: :continuous_integr
   end
 
   context 'when resource supports multiple extended statuses' do
-    let(:resource) { double('resource', status: :success) }
+    let(:resource) { instance_double(Ci::Build, status: :success) }
 
     let(:first_extended_status) do
       Class.new(SimpleDelegator) do

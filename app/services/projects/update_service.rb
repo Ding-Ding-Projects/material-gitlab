@@ -40,6 +40,14 @@ module Projects
       # If the block added errors, don't try to save the project
       return update_failed! if project.errors.any?
 
+      # Handle avatar removal: both nil and empty string mean remove the avatar.
+      # Map to CarrierWave's `remove_avatar` virtual attribute so the file is
+      # only removed inside the save lifecycle, after validations pass.
+      if params.key?(:avatar) && (params[:avatar].nil? || params[:avatar] == '')
+        params.delete(:avatar)
+        params[:remove_avatar] = true
+      end
+
       update_project!
       after_update
 
@@ -81,12 +89,34 @@ module Projects
         raise_validation_error(s_('UpdateProject|New visibility level not allowed!'))
       end
 
+      validate_import_source_enabled
       validate_default_branch_change
       validate_renaming_project_with_tags
       validate_restrict_user_defined_variables_change
+      validate_feature_flags_minimum_role_change
       validate_pages_primary_domain
       validate_pages_access_level
       validate_ci_inbound_job_token_scope_change
+    end
+
+    def validate_import_source_enabled
+      return if params[:import_url].blank? && params[:username_only_import_url].blank?
+
+      mirror_after_update =
+        if params.key?(:mirror)
+          ::Gitlab::Utils.to_boolean(params[:mirror])
+        else
+          ::Gitlab::ImportSources.pull_mirror?(project)
+        end
+
+      return if mirror_after_update
+
+      import_type = params[:import_type].presence || 'git'
+      return if ::Gitlab::ImportSources.enabled?(import_type)
+
+      message = format(s_('UpdateProject|%{import_type} import source is disabled'), import_type: import_type)
+      project.errors.add(:base, :import_source_disabled, message: message)
+      raise_validation_error(message)
     end
 
     def validate_ci_inbound_job_token_scope_change
@@ -102,9 +132,16 @@ module Projects
 
     def validate_restrict_user_defined_variables_change
       return unless changing_restrict_user_defined_variables? || changing_pipeline_variables_minimum_override_role?
-      return if can?(current_user, :update_pipeline_variable_override_setting, project)
+      return if Ability.allowed?(current_user, :update_pipeline_variable_override_setting, project)
 
       raise_api_error(s_("UpdateProject|Changing the restrict_user_defined_variables or ci_pipeline_variables_minimum_override_role is not allowed"))
+    end
+
+    def validate_feature_flags_minimum_role_change
+      return unless changing_feature_flags_minimum_role?
+      return if Ability.allowed?(current_user, :update_feature_flags_minimum_role_setting, project)
+
+      raise_api_error(s_("UpdateProject|Changing the feature_flags_minimum_role is not allowed"))
     end
 
     def validate_default_branch_change
@@ -230,11 +267,11 @@ module Projects
 
     # overridden by EE module
     def remove_unallowed_params
-      params.delete(:emails_enabled) unless can?(current_user, :set_emails_disabled, project)
+      params.delete(:emails_enabled) unless Ability.allowed?(current_user, :set_emails_disabled, project)
 
       params.delete(:runner_registration_enabled) if Gitlab::CurrentSettings.valid_runner_registrars.exclude?('project')
 
-      params.delete(:max_artifacts_size) unless can?(current_user, :update_max_artifacts_size, project)
+      params.delete(:max_artifacts_size) unless Ability.allowed?(current_user, :update_max_artifacts_size, project)
     end
 
     def after_update
@@ -347,6 +384,13 @@ module Projects
       project.ci_pipeline_variables_minimum_override_role != new_pipeline_variables_minimum_override_role
     end
 
+    def changing_feature_flags_minimum_role?
+      new_feature_flags_minimum_role = params[:feature_flags_minimum_role]
+      return false if new_feature_flags_minimum_role.nil?
+
+      project.feature_flags_minimum_role != new_feature_flags_minimum_role
+    end
+
     def enabling_wiki?
       return false if project.wiki_enabled?
 
@@ -365,7 +409,7 @@ module Projects
 
       new_repository_storage && project.repository.exists? &&
         project.repository_storage != new_repository_storage &&
-        can?(current_user, :change_repository_storage, project)
+        Ability.allowed?(current_user, :change_repository_storage, project)
     end
 
     def build_topics

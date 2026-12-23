@@ -3,6 +3,7 @@
 RSpec.shared_examples 'ciQueueingHistory' do
   before do
     stub_licensed_features(required_license => true)
+    allow(::Gitlab::ClickHouse).to receive(:siphon_enabled?).and_return(true)
   end
 
   context 'when ClickHouse database is not configured' do
@@ -55,7 +56,7 @@ RSpec.shared_examples 'ciQueueingHistory' do
         runner_manager: runner.runner_managers.first)
     end
 
-    insert_ci_builds_to_click_house(builds)
+    insert_ci_builds_to_click_house_and_siphon(builds)
 
     expect(ci_queueing_history['timeSeries']).to eq([
       { 'p50' => 360, 'p75' => 360, 'p90' => 360, 'p95' => 360, 'p99' => 360,
@@ -80,7 +81,7 @@ RSpec.shared_examples 'ciQueueingHistory' do
         runner_manager: runner.runner_managers.first)
     end
 
-    insert_ci_builds_to_click_house(builds)
+    insert_ci_builds_to_click_house_and_siphon(builds)
 
     expect(ci_queueing_history['timeSeries']).to eq([
       { 'p50' => 60, 'p75' => 60, 'p90' => 60, 'p95' => 60, 'p99' => 60,
@@ -117,7 +118,7 @@ RSpec.shared_examples 'ciQueueingHistory' do
           runner_manager: runner.runner_managers.first)
       end
 
-      insert_ci_builds_to_click_house(builds)
+      insert_ci_builds_to_click_house_and_siphon(builds)
 
       expect(ci_queueing_history['timeSeries']).to eq([
         { 'p50' => 60, 'p75' => 60, 'p90' => 60, 'p95' => 60, 'p99' => 60,
@@ -135,6 +136,39 @@ RSpec.shared_examples 'ciQueueingHistory' do
       execute_query
 
       expect_graphql_errors_to_include('Maximum of 37 5-minute intervals can be requested')
+    end
+  end
+end
+
+RSpec.shared_examples 'ciQueueingHistory with a granular token' do |permissions|
+  let(:user) { current_user }
+  let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+  before do
+    stub_licensed_features(required_license => true)
+
+    insert_ci_builds_to_click_house_and_siphon([
+      build_stubbed(:ci_build,
+        :success,
+        created_at: starting_time,
+        queued_at: starting_time,
+        started_at: starting_time + 6.minutes,
+        finished_at: starting_time + 20.minutes,
+        runner: runner,
+        runner_manager: runner.runner_managers.first)
+    ])
+  end
+
+  it_behaves_like 'authorizing granular token permissions for GraphQL', permissions
+
+  it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type', permissions do
+    let(:skipped_data_path) { [*parent_data_path, :ci_queueing_history, :time_series, :p50] }
+  end
+
+  context 'with read_runner_usage instead of read_runner_job_statistics' do
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field',
+      Array(permissions) - [:read_jobs_statistics] + [:read_runner_usage] do
+      let(:field_data_path) { [*parent_data_path, :ci_queueing_history] }
     end
   end
 end

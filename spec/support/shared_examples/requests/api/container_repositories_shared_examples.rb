@@ -14,7 +14,7 @@ RSpec.shared_examples 'rejected container repository access' do |user_type, stat
   end
 end
 
-RSpec.shared_examples 'returns repositories for allowed users' do |user_type, scope|
+RSpec.shared_examples 'returns repositories for allowed users' do |user_type, _scope|
   context "for #{user_type}" do
     it 'returns a list of repositories' do
       subject

@@ -4,16 +4,13 @@ module Resolvers
   class ReleasesResolver < BaseResolver
     type Types::ReleaseType.connection_type, null: true
 
+    authorize_granular_token permissions: :read_release, boundary: :itself, boundary_type: :project
+
     argument :sort, Types::ReleaseSortEnum,
       required: false, default_value: :released_at_desc,
       description: 'Sort releases by given criteria.'
 
     alias_method :project, :object
-
-    # This resolver has a custom singular resolver
-    def self.single
-      Resolvers::ReleaseResolver
-    end
 
     SORT_TO_PARAMS_MAP = {
       released_at_desc: { order_by: 'released_at', sort: 'desc' },
@@ -21,6 +18,11 @@ module Resolvers
       created_desc: { order_by: 'created_at', sort: 'desc' },
       created_asc: { order_by: 'created_at', sort: 'asc' }
     }.freeze
+
+    # This resolver has a custom singular resolver
+    def self.single
+      Resolvers::ReleaseResolver
+    end
 
     def resolve(sort:)
       ReleasesFinder.new(

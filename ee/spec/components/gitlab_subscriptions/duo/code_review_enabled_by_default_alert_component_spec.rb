@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSubscriptions::Duo::CodeReviewEnabledByDefaultAlertComponent, feature_category: :duo_code_review do
+RSpec.describe GitlabSubscriptions::Duo::CodeReviewEnabledByDefaultAlertComponent, feature_category: :dap_code_review do
   let(:current_user) { build_stubbed(:user) }
   let(:group) { build_stubbed(:group) }
 
@@ -13,14 +13,15 @@ RSpec.describe GitlabSubscriptions::Duo::CodeReviewEnabledByDefaultAlertComponen
   end
 
   before do
+    allow(Ability).to receive(:allowed?).and_call_original
     stub_default_url_options(host: 'test.host')
     allow(group).to receive(:namespace_settings).and_return(namespace_settings)
-    allow(current_user).to receive(:can?).with(:admin_group, group).and_return(true)
+    allow(Ability).to receive(:allowed?).with(current_user, :admin_group, group).and_return(true)
   end
 
   it 'renders the alert with correct content', :aggregate_failures do
-    expect(component).to have_content('Automated code review is enabled')
-    expect(component).to have_content(
+    expect(component).to have_text('Automated code review is enabled')
+    expect(component).to have_text(
       'Code Review flow automatically reviews your merge requests to help you ship better code, faster.'
     )
     expect(component).to have_link(
@@ -47,17 +48,17 @@ RSpec.describe GitlabSubscriptions::Duo::CodeReviewEnabledByDefaultAlertComponen
     let(:current_user) { nil }
 
     it 'does not render the alert' do
-      is_expected.not_to have_content('Automated code review is enabled')
+      is_expected.to have_no_text('Automated code review is enabled')
     end
   end
 
   context 'when user cannot admin the group' do
     before do
-      allow(current_user).to receive(:can?).with(:admin_group, group).and_return(false)
+      allow(Ability).to receive(:allowed?).with(current_user, :admin_group, group).and_return(false)
     end
 
     it 'does not render the alert' do
-      is_expected.not_to have_content('Automated code review is enabled')
+      is_expected.to have_no_text('Automated code review is enabled')
     end
   end
 
@@ -67,7 +68,7 @@ RSpec.describe GitlabSubscriptions::Duo::CodeReviewEnabledByDefaultAlertComponen
     end
 
     it 'does not render the alert' do
-      is_expected.not_to have_content('Automated code review is enabled')
+      is_expected.to have_no_text('Automated code review is enabled')
     end
   end
 
@@ -77,7 +78,7 @@ RSpec.describe GitlabSubscriptions::Duo::CodeReviewEnabledByDefaultAlertComponen
     end
 
     it 'does not render the alert' do
-      is_expected.not_to have_content('Automated code review is enabled')
+      is_expected.to have_no_text('Automated code review is enabled')
     end
   end
 end

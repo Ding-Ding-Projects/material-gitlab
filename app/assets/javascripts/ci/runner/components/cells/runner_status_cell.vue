@@ -1,6 +1,4 @@
 <script>
-import { GlTooltipDirective } from '@gitlab/ui';
-
 import RunnerStatusBadge from '../runner_status_badge.vue';
 import RunnerPausedBadge from '../runner_paused_badge.vue';
 import RunnerJobStatusBadge from '../runner_job_status_badge.vue';
@@ -11,9 +9,6 @@ export default {
     RunnerStatusBadge,
     RunnerPausedBadge,
     RunnerJobStatusBadge,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   props: {
     runner: {

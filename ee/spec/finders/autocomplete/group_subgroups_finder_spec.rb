@@ -21,11 +21,11 @@ RSpec.describe Autocomplete::GroupSubgroupsFinder, feature_category: :groups_and
       grandchild_1.shared_with_groups << invited_to_subgroup
     end
 
-    subject { described_class.new(current_user, params).execute }
+    subject(:subgroups) { described_class.new(current_user, params).execute }
 
     it 'returns subgroups', :aggregate_failures do
-      expect(subject.count).to eq(2)
-      expect(subject).to contain_exactly(subgroup_1, subgroup_2)
+      expect(subgroups.count).to eq(2)
+      expect(subgroups).to contain_exactly(subgroup_1, subgroup_2)
     end
 
     context 'when include_parent_shared_groups parameter is true' do
@@ -35,8 +35,8 @@ RSpec.describe Autocomplete::GroupSubgroupsFinder, feature_category: :groups_and
       end
 
       it 'returns subgroups and shared groups' do
-        expect(subject.count).to eq(4)
-        expect(subject).to contain_exactly(
+        expect(subgroups.count).to eq(4)
+        expect(subgroups).to contain_exactly(
           subgroup_1,
           subgroup_2,
           grandchild_1,
@@ -50,8 +50,8 @@ RSpec.describe Autocomplete::GroupSubgroupsFinder, feature_category: :groups_and
       end
 
       it 'returns subgroups and their descendants', :aggregate_failures do
-        expect(subject.count).to eq(3)
-        expect(subject).to contain_exactly(subgroup_1, subgroup_2, grandchild_1)
+        expect(subgroups.count).to eq(3)
+        expect(subgroups).to contain_exactly(subgroup_1, subgroup_2, grandchild_1)
       end
     end
 
@@ -61,8 +61,8 @@ RSpec.describe Autocomplete::GroupSubgroupsFinder, feature_category: :groups_and
       end
 
       it 'returns only the searched for subgroups' do
-        expect(subject.count).to eq(1)
-        expect(subject).to contain_exactly(subgroup_1)
+        expect(subgroups.count).to eq(1)
+        expect(subgroups).to contain_exactly(subgroup_1)
       end
     end
 
@@ -72,7 +72,7 @@ RSpec.describe Autocomplete::GroupSubgroupsFinder, feature_category: :groups_and
       end
 
       it 'limits the result' do
-        expect(subject.count).to eq(1)
+        expect(subgroups.count).to eq(1)
       end
     end
 
@@ -80,7 +80,40 @@ RSpec.describe Autocomplete::GroupSubgroupsFinder, feature_category: :groups_and
       let(:current_user) { member_in_subgroup }
 
       it 'raises an error' do
-        expect { subject }.to raise_error(ActiveRecord::RecordNotFound)
+        expect { subgroups }.to raise_error(ActiveRecord::RecordNotFound)
+      end
+    end
+
+    describe 'finder selection' do
+      context 'when the feature flag is disabled' do
+        before do
+          stub_feature_flags(namespaces_advanced_groups_finder: false)
+        end
+
+        it 'uses GroupsFinder' do
+          expect(GroupsFinder).to receive(:new).and_call_original
+          expect(Namespaces::GroupsFinder).not_to receive(:new)
+
+          subgroups
+        end
+      end
+
+      context 'when the feature flag is enabled' do
+        before do
+          stub_feature_flags(namespaces_advanced_groups_finder: true)
+        end
+
+        it 'uses Namespaces::GroupsFinder' do
+          expect(Namespaces::GroupsFinder).to receive(:new).and_call_original
+
+          subgroups
+        end
+
+        it 'still applies the limit' do
+          stub_const("#{described_class}::LIMIT", 1)
+
+          expect(subgroups.count).to eq(1)
+        end
       end
     end
   end

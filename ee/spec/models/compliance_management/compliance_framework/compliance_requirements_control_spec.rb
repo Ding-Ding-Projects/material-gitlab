@@ -57,7 +57,7 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ComplianceRequirements
 
     it { is_expected.to validate_length_of(:expression).is_at_most(255) }
 
-    describe '#validate_name_with_expression' do
+    describe '#validate_expression_matches_control' do
       let_it_be(:compliance_requirement) { create(:compliance_requirement) }
 
       let(:control) do
@@ -85,6 +85,190 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ComplianceRequirements
         it 'passes validation' do
           expect(control.valid?).to be(true)
         end
+      end
+
+      context 'when the name has no predefined control' do
+        let(:control_name) { 'external_control' }
+        let(:expression_json) { { operator: '=', field: 'default_branch_name', value: 'main' }.to_json }
+
+        it 'reports the name error without adding an expression error', :aggregate_failures do
+          expect(control).to be_invalid
+          expect(control.errors[:name]).to include('is not a predefined compliance control.')
+          expect(control.errors[:expression]).to be_empty
+        end
+      end
+
+      context 'when parsing the expression adds an error' do
+        let(:control_name) { 'default_branch_name_matches' }
+        let(:expression_json) { '{' }
+
+        it 'stops at the parsing error' do
+          control.send(:validate_expression_matches_control)
+
+          expect(control.errors[:expression]).to contain_exactly('should be a valid json object.')
+        end
+      end
+
+      context 'when the default branch name is an exact name chosen for the requirement' do
+        let(:control_name) { 'default_branch_name_matches' }
+        let(:expression_json) { { operator: '=', field: 'default_branch_name', value: 'develop' }.to_json }
+
+        it 'passes validation' do
+          expect(control).to be_valid
+        end
+      end
+
+      context 'when the default branch name contains a comma' do
+        let(:control_name) { 'default_branch_name_matches' }
+        let(:expression_json) { { operator: '=', field: 'default_branch_name', value: 'release,hotfix' }.to_json }
+
+        it 'accepts the literal branch name' do
+          expect(control).to be_valid
+        end
+      end
+
+      context 'when the default branch value is an array' do
+        let(:control_name) { 'default_branch_name_matches' }
+        let(:expression_json) { { operator: '=', field: 'default_branch_name', value: %w[main develop] }.to_json }
+
+        it 'rejects the expression' do
+          expect(control).to be_invalid
+        end
+      end
+
+      context 'when the default branch name is a pattern' do
+        let(:control_name) { 'default_branch_name_matches' }
+        let(:expression_json) { { operator: '=', field: 'default_branch_name', value: 'main*' }.to_json }
+
+        it 'rejects the expression' do
+          expect(control).to be_invalid
+          expect(control.errors.full_messages).to include('Expression must be a valid branch name.')
+        end
+      end
+
+      context 'when the default branch name starts with a slash' do
+        let(:control_name) { 'default_branch_name_matches' }
+        let(:expression_json) { { operator: '=', field: 'default_branch_name', value: '/release' }.to_json }
+
+        it 'rejects the expression' do
+          expect(control).to be_invalid
+          expect(control.errors[:expression]).to include('must be a valid branch name.')
+        end
+      end
+
+      context 'when the default branch name expression is omitted' do
+        let(:control_name) { 'default_branch_name_matches' }
+        let(:expression_json) { nil }
+
+        it 'uses main' do
+          expect(control).to be_valid
+          expect(control.expression_as_hash(symbolize_names: true)).to include(value: 'main')
+        end
+      end
+
+      context 'when the default branch name expression uses another operator' do
+        let(:control_name) { 'default_branch_name_matches' }
+        let(:expression_json) { { operator: '!=', field: 'default_branch_name', value: 'main' }.to_json }
+
+        it 'rejects the expression' do
+          expect(control).to be_invalid
+          expect(control.errors.full_messages)
+            .to include('Expression does not match the name of the predefined control.')
+        end
+      end
+    end
+  end
+
+  describe '#set_predefined_expression' do
+    let_it_be(:compliance_requirement) { create(:compliance_requirement) }
+
+    let(:control) do
+      build(:compliance_requirements_control,
+        name: 'default_branch_protected',
+        control_type: control_type,
+        compliance_requirement: compliance_requirement,
+        expression: expression)
+    end
+
+    context 'when the expression is omitted for an internal control' do
+      let(:control_type) { 'internal' }
+      let(:expression) { nil }
+
+      it 'derives the expression from the name', :aggregate_failures do
+        expect(control).to be_valid
+        expect(control.expression_as_hash(symbolize_names: true))
+          .to eq(ComplianceManagement::ControlExpression.find('default_branch_protected').expression)
+      end
+
+      it 'persists the derived expression' do
+        control.save!
+
+        expect(control.reload.expression_as_hash(symbolize_names: true))
+          .to eq({ field: 'default_branch_protected', operator: '=', value: true })
+      end
+    end
+
+    context 'when the name changes after a previous validation' do
+      let(:control_type) { 'internal' }
+      let(:expression) { nil }
+
+      # Guards against memoizing the predefined control lookup: a stale lookup would derive
+      # the previous name's expression and still pass validate_expression_matches_control.
+      it 'derives the expression for the new name', :aggregate_failures do
+        control.valid?
+
+        control.name = 'scanner_sast_running'
+        control.expression = nil
+
+        expect(control).to be_valid
+        expect(control.expression_as_hash(symbolize_names: true))
+          .to eq({ field: 'scanner_sast_running', operator: '=', value: true })
+      end
+    end
+
+    context 'when the expression is blank for an internal control' do
+      let(:control_type) { 'internal' }
+      let(:expression) { '' }
+
+      it 'derives the expression from the name' do
+        expect(control).to be_valid
+      end
+    end
+
+    context 'when an expression is supplied' do
+      let(:control_type) { 'internal' }
+      let(:expression) { { operator: '=', field: 'default_branch_protected', value: true }.to_json }
+
+      it 'leaves the supplied expression untouched' do
+        expect { control.valid? }.not_to change { control.expression }
+      end
+    end
+
+    context 'when the name has no predefined expression' do
+      let(:control_type) { 'internal' }
+      let(:expression) { nil }
+
+      before do
+        control.name = 'external_control'
+      end
+
+      it 'leaves the expression blank so the presence validation still fails', :aggregate_failures do
+        expect(control).to be_invalid
+        expect(control.expression).to be_nil
+        expect(control.errors.full_messages).to include("Expression can't be blank")
+      end
+    end
+
+    context 'when the control is external' do
+      let(:control) do
+        build(:compliance_requirements_control, :external,
+          compliance_requirement: compliance_requirement,
+          expression: nil)
+      end
+
+      it 'does not derive an expression', :aggregate_failures do
+        expect(control).to be_valid
+        expect(control.expression).to be_nil
       end
     end
   end
@@ -250,6 +434,16 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ComplianceRequirements
         expect(new_control.errors.full_messages)
           .to contain_exactly("Compliance requirement cannot have more than 5 controls")
       end
+
+      it 'allows an existing control to be updated' do
+        existing_control = compliance_requirement_1.compliance_requirements_controls
+          .find_by(name: :default_branch_protected)
+
+        existing_control.name = :auth_sso_enabled
+        existing_control.expression = { operator: '=', field: 'auth_sso_enabled', value: true }.to_json
+
+        expect(existing_control.valid?).to be(true)
+      end
     end
   end
 
@@ -400,7 +594,7 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ComplianceRequirements
     end
   end
 
-  describe '#validate_internal_expression' do
+  describe '#validate_expression_schema' do
     let_it_be(:compliance_requirement) { create(:compliance_requirement) }
 
     context 'when the expression is not a json' do

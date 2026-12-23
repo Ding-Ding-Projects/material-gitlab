@@ -17,6 +17,13 @@ module Onboarding
     PROJECT_FLOW = 'project_flow'
     LEAD_FLOW = 'lead_flow'
 
+    # Per-user limits on the creates each step makes. The welcome controller checks them before calling this service.
+    RATE_LIMIT_KEYS = {
+      FULL => %i[groups_create projects_create],
+      GROUP_FLOW => %i[groups_create projects_create],
+      PROJECT_FLOW => %i[projects_create]
+    }.freeze
+
     def initialize(user:, params:, plan_id:, step:, namespace_id: nil, project_id: nil)
       @user = user
       @params = params
@@ -68,7 +75,7 @@ module Onboarding
     end
 
     def namespace_eligible?
-      user.can?(:admin_namespace, namespace) # rubocop:disable Gitlab/Authz/PermissionCheck -- aligning with what we have in TrialNamespaceCreateService.
+      Ability.allowed?(user, :admin_namespace, namespace) # rubocop:disable Gitlab/Authz/PermissionCheck -- aligning with what we have in TrialNamespaceCreateService.
     end
 
     def valid_existing_namespace?
@@ -76,7 +83,7 @@ module Onboarding
     end
 
     def valid_existing_project?
-      project && user.can?(:admin_project, project) # rubocop:disable Gitlab/Authz/PermissionCheck -- aligning with what we have in TrialNamespaceCreateService.
+      project && Ability.allowed?(user, :admin_project, project) # rubocop:disable Gitlab/Authz/PermissionCheck -- aligning with what we have in TrialNamespaceCreateService.
     end
 
     def valid_existing_namespace_and_project?
@@ -84,14 +91,14 @@ module Onboarding
     end
 
     def full_flow
-      return not_found unless user.can_create_group?
+      return not_found unless Ability.allowed?(user, :create_group)
       return not_found unless user.can_create_project?
 
       group_flow
     end
 
     def group_flow
-      return not_found unless user.can_create_group?
+      return not_found unless Ability.allowed?(user, :create_group)
 
       response = create_group
       @namespace = response[:group]
@@ -156,7 +163,7 @@ module Onboarding
     def submit_lead
       persist_company_name
 
-      response = GitlabSubscriptions::CreateHandRaiseLeadService.new.execute(lead_params)
+      response = GitlabSubscriptions::CreateHandRaiseLeadService.new(user: user).execute(lead_params)
 
       if response.success?
         success

@@ -1,5 +1,5 @@
 ---
-title: Review prior months of Credits usage (Beta)
+title: Review prior months of Credits usage (beta)
 stage: fulfillment
 level: secondary
 tier: [ Premium, Ultimate ]

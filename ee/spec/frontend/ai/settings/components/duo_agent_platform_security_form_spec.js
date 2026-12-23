@@ -7,12 +7,11 @@ import DuoAgentPlatformSecurityForm from 'ee/ai/settings/components/duo_agent_pl
 let wrapper;
 
 const selfHostedDuoAgentPlatformServiceSecure = false;
-const createComponent = ({ props = {} } = {}) => {
+const createComponent = () => {
   wrapper = extendedWrapper(
     shallowMount(DuoAgentPlatformSecurityForm, {
       propsData: {
         value: selfHostedDuoAgentPlatformServiceSecure,
-        ...props,
       },
       stubs: {
         GlFormCheckbox,
@@ -55,11 +54,13 @@ describe('DuoAgentPlatformSecurityForm', () => {
       expect(findSecureCheckbox().props('checked')).toBe(selfHostedDuoAgentPlatformServiceSecure);
     });
 
-    it('emits secure-change event when toggled', async () => {
-      findSecureCheckbox().vm.$emit('input', true);
-      await nextTick();
+    describe('when toggled', () => {
+      it('emits secure-change event', async () => {
+        findSecureCheckbox().vm.$emit('input', true);
+        await nextTick();
 
-      expect(wrapper.emitted('secure-change')).toEqual([[true]]);
+        expect(wrapper.emitted('secure-change')).toEqual([[true]]);
+      });
     });
   });
 });

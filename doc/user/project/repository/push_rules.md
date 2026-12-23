@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Repository Services
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Use push rules to control the content and format of Git commits your repository accepts. Set standards for commit messages, and block secrets or credentials from being added accidentally.
 title: Push rules
 ---
@@ -16,9 +16,8 @@ title: Push rules
 Push rules are [`pre-receive` Git hooks](https://git-scm.com/book/en/v2/Customizing-Git-Git-Hooks#:~:text=pre%2Dreceive,with%20the%20push.) you
 can enable in a user-friendly interface. Push rules give you more control over what
 can and can't be pushed to your repository. While GitLab offers
-[protected branches](branches/protected.md), you may need more specific rules, such as:
+[protected branches](branches/protected.md), you might need more specific rules, such as:
 
-- Evaluating the contents of a commit.
 - Confirming commit messages match expected formats.
 - Enforcing [branch name rules](branches/_index.md#name-your-branch).
 - Evaluating the details of files.
@@ -28,6 +27,10 @@ can and can't be pushed to your repository. While GitLab offers
 GitLab uses [RE2 syntax](https://github.com/google/re2/wiki/Syntax) for regular expressions
 in push rules. You can test them at the [regex101 regex tester](https://regex101.com/).
 Each regular expression is limited to 511 characters.
+
+RE2 does not support the `/pattern/flags` format.
+To set a flag, add it to the start of the expression.
+For example, use `(?i)pattern` for case-insensitive pattern matching.
 
 For custom push rules use [server hooks](../../../administration/server_hooks.md).
 
@@ -180,7 +183,7 @@ Use these rules for your commit messages:
     The word boundary character (`\b`) prevents false negatives, because Git adds a
     newline character (`\n`) to the end of the commit message.
 
-  Commit messages created in GitLab UI set `\r\n` as a newline character.
+  Commit messages created in the GitLab UI set `\r\n` as a newline character.
   Use `(\r\n?|\n)` instead of `\n` in your regular expression to correctly match
   it.
 
@@ -219,6 +222,12 @@ Some validation examples:
   -JIRA$
   ```
 
+- Branches must start with `feature/`, in any combination of uppercase and lowercase letters.
+
+  ```plaintext
+  (?i)^feature/
+  ```
+
 - Branches must be between `4` and `15` characters long,
   accepting only lowercase letters, numbers, and dashes.
 
@@ -230,16 +239,15 @@ Some validation examples:
 
 Use these rules to prevent unintended consequences.
 
-- **Reject unsigned commits**: Commit [must be signed](signed_commits/_index.md). This rule
-  can block some legitimate commits [created in the Web IDE](#reject-unsigned-commits-and-the-web-ide),
-  and allow [unsigned commits created by GitLab to appear in commit history](#require-signed-commits).
+- **Reject unsigned commits**: Commit [must be signed](signed_commits/_index.md).
+  [Unsigned commits created in GitLab](#require-signed-commits) can still appear in commit history.
 - **Do not allow users to remove Git tags with `git push`**: Users cannot use `git push` to remove Git tags.
 
 ## Validate files
 
 Use these rules to validate files contained in the commit.
 
-- **Prevent pushing secret files**: Files must not contain [secrets](#prevent-pushing-secrets-to-the-repository).
+- **Prevent pushing secret files**: Filenames must not match a [known secret file pattern](#prevent-pushing-secrets-to-the-repository).
 - **Prohibited filenames**: Files that do not exist in the repository
   must not match the regular expression. To allow all filenames, leave empty. See [common examples](#prohibit-files-by-name).
 - **Maximum file size**: Added or updated files must not exceed this
@@ -297,6 +305,12 @@ Files blocked by this rule are listed below. For a complete list of criteria, re
   - `/config/server_ed25519_sk`
   - `id_ed25519_sk`
   - `.id_ed25519_sk`
+- Private MLDSA44_ED25519 SSH keys:
+  - `/ssh/id_mldsa44_ed25519`
+  - `/.ssh/personal_mldsa44_ed25519`
+  - `/config/server_mldsa44_ed25519`
+  - `id_mldsa44_ed25519`
+  - `.id_mldsa44_ed25519`
 - Any files ending with these suffixes:
   - `*.pem`
   - `*.key`
@@ -354,7 +368,7 @@ These examples use common regex string boundary patterns:
     ^directory-name\/config\.yml$
     ```
 
-- In any location - This example prevents pushing any file named `install.exe`:
+- In any location, this example prevents pushing any file named `install.exe`:
 
   ```plaintext
   (^|\/)install\.exe$
@@ -405,21 +419,6 @@ To enable the **Reject unsigned commits** push rule:
 1. Expand **Push rules**.
 1. Select **Reject unsigned commits**.
 1. Select **Save push rules**.
-
-### Reject unsigned commits and the Web IDE
-
-If a project has the **Reject unsigned commits** push rule, users cannot create commits through
-the GitLab Web IDE by default.
-
-To allow committing through the Web IDE in a project with this push rule, a GitLab administrator
-must disable the feature flag `reject_unsigned_commits_by_gitlab`:
-
-```ruby
-Feature.disable(:reject_unsigned_commits_by_gitlab)
-```
-
-When this feature flag is disabled, commits created in the Web IDE are allowed without signatures.
-For more information, see [enable or disable the feature](../../../administration/feature_flags/_index.md#enable-or-disable-the-feature).
 
 ## Reject commits that aren't DCO certified
 

@@ -58,7 +58,7 @@ RSpec.describe 'Projects (JavaScript fixtures)', type: :controller, feature_cate
     end
   end
 
-  describe 'Storage', feature_category: :consumables_cost_management do
+  describe 'Storage', feature_category: :usage_visibility do
     describe GraphQL::Query, type: :request do
       include GraphqlHelpers
       context 'for project storage statistics query' do
@@ -238,8 +238,8 @@ RSpec.describe GraphQL::Query, type: :request, feature_category: :groups_and_pro
     end
 
     before do
-      user.toggle_star(project)
-      user.toggle_star(project2)
+      Projects::ToggleStarService.new(project: project, current_user: user).execute
+      Projects::ToggleStarService.new(project: project2, current_user: user).execute
     end
 
     base_input_path = 'projects/your_work/graphql/queries/'

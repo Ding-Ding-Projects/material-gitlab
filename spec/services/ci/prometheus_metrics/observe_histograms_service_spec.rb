@@ -40,8 +40,8 @@ RSpec.describe Ci::PrometheusMetrics::ObserveHistogramsService, feature_category
 
     it 'returns an empty body and status code' do
       is_expected.to be_success
-      expect(subject.http_status).to eq(:created)
-      expect(subject.payload).to eq({})
+      expect(execute.http_status).to eq(:created)
+      expect(execute.payload).to eq({})
     end
   end
 
@@ -51,7 +51,7 @@ RSpec.describe Ci::PrometheusMetrics::ObserveHistogramsService, feature_category
     end
 
     it 'raises ActiveRecord::RecordNotFound error' do
-      expect { subject }.to raise_error ActiveRecord::RecordNotFound
+      expect { execute }.to raise_error ActiveRecord::RecordNotFound
     end
   end
 

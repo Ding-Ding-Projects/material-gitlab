@@ -1,9 +1,11 @@
 import { useMockIntersectionObserver } from 'helpers/mock_dom_observer';
 import { InfiniteScroller } from '~/infinite_scroller';
 import { resetHTMLFixture, setHTMLFixture } from 'helpers/fixtures';
+import waitForPromises from 'helpers/wait_for_promises';
 
 describe('Infinite scroller', () => {
   let fetchNextPage;
+  let rejectNextPage;
   let resolveNextPage;
   let resolveLastPage;
   let limit;
@@ -36,7 +38,8 @@ describe('Infinite scroller', () => {
     limit = 20;
     fetchNextPage = jest.fn((offset, abortSignal) => {
       signal = abortSignal;
-      return new Promise((resolve) => {
+      return new Promise((resolve, reject) => {
+        rejectNextPage = reject;
         resolveNextPage = (nextPage = { count: limit, html: `<div>content</div>` }) =>
           resolve(nextPage);
         resolveLastPage = (nextPage = { count: 0, html: `<div>empty</div>` }) => resolve(nextPage);
@@ -53,6 +56,7 @@ describe('Infinite scroller', () => {
   });
 
   afterEach(() => {
+    scroller?.destroy();
     resetHTMLFixture();
   });
 
@@ -133,25 +137,183 @@ describe('Infinite scroller', () => {
     expect(getContent().textContent).toBe('content');
   });
 
-  it('shows empty message when content is empty', async () => {
-    createScroller();
-    triggerNextPage();
-    await resolveLastPage();
-    expect(getContent().textContent).toBe('empty');
+  describe('when content is empty', () => {
+    beforeEach(async () => {
+      createScroller();
+      triggerNextPage();
+      await resolveLastPage();
+    });
+
+    it('shows empty message', () => {
+      expect(getContent().textContent).toBe('empty');
+    });
   });
 
-  it('shows loading element when loading starts', () => {
-    createScroller();
-    triggerNextPage();
-    expect(getLoading().style.visibility).toBe('');
-    resolveLastPage();
+  describe('when loading starts', () => {
+    beforeEach(() => {
+      createScroller();
+      triggerNextPage();
+    });
+
+    afterEach(() => {
+      resolveLastPage();
+    });
+
+    it('shows loading element', () => {
+      expect(getLoading().style.visibility).toBe('');
+    });
   });
 
-  it('hides loading element when loading ends', async () => {
-    createScroller();
-    triggerNextPage();
-    await resolveLastPage();
-    expect(getLoading().style.visibility).toBe('hidden');
+  describe('when loading ends', () => {
+    beforeEach(async () => {
+      createScroller();
+      triggerNextPage();
+      await resolveLastPage();
+    });
+
+    it('hides loading element', () => {
+      expect(getLoading().style.visibility).toBe('hidden');
+    });
+  });
+
+  describe('when loading fails', () => {
+    beforeEach(async () => {
+      createScroller();
+      triggerNextPage();
+      rejectNextPage(new Error('Failed to load page'));
+      await waitForPromises();
+    });
+
+    it('hides the loading element', () => {
+      expect(getLoading().style.visibility).toBe('hidden');
+    });
+
+    it('does not retry on intersection', () => {
+      triggerNextPage();
+      expect(fetchNextPage).toHaveBeenCalledTimes(1);
+    });
+
+    describe('when a retry is requested', () => {
+      let retry;
+
+      beforeEach(() => {
+        retry = scroller.retry();
+      });
+
+      afterEach(async () => {
+        resolveLastPage();
+        await retry;
+      });
+
+      it('shows the loading element', () => {
+        expect(getLoading().style.visibility).toBe('');
+      });
+
+      it('requests the same page', () => {
+        expect(fetchNextPage).toHaveBeenNthCalledWith(2, 0, expect.any(AbortSignal));
+      });
+
+      it('does not start a duplicate request', async () => {
+        await scroller.retry();
+        expect(fetchNextPage).toHaveBeenCalledTimes(2);
+      });
+
+      describe('when the retry fails', () => {
+        beforeEach(async () => {
+          rejectNextPage(new Error('Failed again'));
+          await retry;
+        });
+
+        it('hides the loading element', () => {
+          expect(getLoading().style.visibility).toBe('hidden');
+        });
+
+        it('allows another retry of the same page', async () => {
+          const secondRetry = scroller.retry();
+          expect(fetchNextPage).toHaveBeenNthCalledWith(3, 0, expect.any(AbortSignal));
+          resolveLastPage();
+          await secondRetry;
+        });
+      });
+    });
+  });
+
+  describe('when a request is superseded', () => {
+    let requests;
+
+    beforeEach(() => {
+      requests = [];
+      fetchNextPage.mockImplementation(
+        (offset, abortSignal) =>
+          new Promise((resolve, reject) => {
+            requests.push({ abortSignal, offset, reject, resolve });
+          }),
+      );
+      createScroller();
+      triggerNextPage();
+      triggerNextPage();
+    });
+
+    afterEach(async () => {
+      requests.forEach(({ resolve }) => resolve({ count: 0, html: '<div>empty</div>' }));
+      await waitForPromises();
+    });
+
+    describe('when the previous request fails', () => {
+      beforeEach(async () => {
+        requests[0].reject(new Error('Failed to load page'));
+        await waitForPromises();
+      });
+
+      it('keeps the active request available for cancellation', async () => {
+        triggerNextPage();
+        expect(requests[1].abortSignal.aborted).toBe(true);
+        requests[1].reject(new Error('Request cancelled'));
+        requests[2].resolve({ count: 0, html: '<div>empty</div>' });
+        await waitForPromises();
+      });
+    });
+
+    describe('when the previous request fails after the current request succeeds', () => {
+      beforeEach(async () => {
+        requests[1].resolve({ count: limit, html: '<div>content</div>' });
+        await waitForPromises();
+        requests[0].reject(new Error('Failed to load page'));
+        await waitForPromises();
+      });
+
+      it('continues loading from the next offset', () => {
+        triggerNextPage();
+        expect(requests[2].offset).toBe(limit);
+      });
+    });
+
+    describe('when the previous request succeeds', () => {
+      beforeEach(async () => {
+        requests[0].resolve({ count: limit, html: '<div>stale content</div>' });
+        await waitForPromises();
+      });
+
+      it('discards the stale content', () => {
+        expect(getContent().textContent).toBe('');
+      });
+
+      describe('when the current request succeeds', () => {
+        beforeEach(async () => {
+          requests[1].resolve({ count: limit, html: '<div>content</div>' });
+          await waitForPromises();
+        });
+
+        it('inserts the current content', () => {
+          expect(getContent().textContent).toBe('content');
+        });
+
+        it('advances the offset only once', () => {
+          triggerNextPage();
+          expect(requests[2].offset).toBe(limit);
+        });
+      });
+    });
   });
 
   it('emits htmlInserted event', async () => {
@@ -181,5 +343,25 @@ describe('Infinite scroller', () => {
     signal.addEventListener('abort', abort);
     scroller.destroy();
     expect(abort).toHaveBeenCalled();
+  });
+
+  describe('when a request fails after destruction', () => {
+    let observe;
+
+    beforeEach(async () => {
+      createScroller();
+      const observer = IntersectionObserver.mock.results[0].value;
+      observe = jest.spyOn(observer, 'observe');
+      triggerNextPage();
+      scroller.destroy();
+      rejectNextPage(new Error('Failed to load page'));
+      await waitForPromises();
+    });
+
+    it('does not resume observing', () => {
+      triggerNextPage();
+      expect(observe).not.toHaveBeenCalled();
+      expect(fetchNextPage).toHaveBeenCalledTimes(1);
+    });
   });
 });

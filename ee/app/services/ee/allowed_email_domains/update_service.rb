@@ -10,7 +10,6 @@ module EE
   module AllowedEmailDomains
     class UpdateService
       include ::Gitlab::Utils::StrongMemoize
-      include ::Gitlab::Allowable
 
       def initialize(current_user, group, comma_separated_domains)
         @current_user = current_user
@@ -21,7 +20,7 @@ module EE
       def execute
         return unless domains_changed?
 
-        unless can?(current_user, :admin_group, group)
+        unless Ability.allowed?(current_user, :admin_group, group)
           group.errors.add(:allowed_email_domains, s_('GroupSettings|cannot be changed by you'))
           return
         end
@@ -55,9 +54,7 @@ module EE
         return unless domains_to_be_deleted.present?
 
         group.allowed_email_domains.each do |allowed_email_domain|
-          if domains_to_be_deleted.include?(allowed_email_domain.domain)
-            allowed_email_domain.mark_for_destruction
-          end
+          allowed_email_domain.mark_for_destruction if domains_to_be_deleted.include?(allowed_email_domain.domain)
         end
       end
 

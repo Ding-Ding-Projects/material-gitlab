@@ -97,9 +97,14 @@ module Gitlab
         #  :generated_files ::
         #    If the list of generated files is given, those files will be marked
         #    as generated.
+        #
+        #  :collapse_deleted_files ::
+        #    If true, deleted files are collapsed unless `expanded` is set. Only
+        #    where Rails enforces the limits, as for merge request diffs read from
+        #    the database, do they stop counting towards the line and byte limits.
         def filter_diff_options(options, default_options = {})
           allowed_options = [:ignore_whitespace_change, :max_files, :max_lines,
-            :limits, :expanded, :collect_all_paths, :generated_files, :offset_index]
+            :limits, :expanded, :collect_all_paths, :generated_files, :collapse_deleted_files, :offset_index]
 
           if default_options
             actual_defaults = default_options.dup
@@ -162,9 +167,12 @@ module Gitlab
           text.start_with?(BINARY_NOTICE_PATTERN)
         end
       end
-      def initialize(raw_diff, expanded: true, replace_invalid_utf8_chars: true, generated: nil)
+      def initialize(
+        raw_diff, expanded: true, replace_invalid_utf8_chars: true, generated: nil, skip_charset_detection: false
+      )
         @expanded = expanded
         @generated = generated
+        @skip_charset_detection = skip_charset_detection
 
         case raw_diff
         when Hash
@@ -231,6 +239,11 @@ module Gitlab
       # This is used by `to_hash` and `init_from_hash`.
       alias_method :too_large, :too_large?
 
+      # @note The stored external diff ended before this file's diff, so the empty diff is not the real change.
+      def external_diff_missing?
+        !!@external_diff_missing
+      end
+
       def prune!
         @diff = ''
         @line_count = 0
@@ -248,8 +261,23 @@ module Gitlab
       end
 
       def collapse!
+        @had_binary_notice ||= has_binary_notice?
         prune!
         @collapsed = true
+      end
+
+      # Records that the file was collapsed for being deleted, so the UI can give that as the reason.
+      def collapse_deleted!
+        collapse!
+        @collapsed_for_deletion = true
+      end
+
+      def collapsed_for_deletion?
+        !!@collapsed_for_deletion
+      end
+
+      def had_binary_notice?
+        !!@had_binary_notice
       end
 
       def overflow?
@@ -285,7 +313,11 @@ module Gitlab
       end
 
       def diff_should_be_converted?
-        !detect_binary?(@diff) || !@diff&.valid_encoding?
+        return false if @diff.nil?
+        # encode_utf8 returns valid UTF-8 untouched, so the charset scan cannot change the outcome.
+        return false if @skip_charset_detection && valid_utf8?(@diff)
+
+        !detect_binary?(@diff) || !@diff.valid_encoding?
       end
 
       def init_from_hash(hash)
@@ -294,6 +326,9 @@ module Gitlab
         SERIALIZE_KEYS.each do |key|
           send(:"#{key}=", raw_diff[key.to_sym]) # rubocop:disable GitlabSecurity/PublicSend
         end
+
+        # Not in SERIALIZE_KEYS, so `to_hash` never writes it to `merge_request_diff_files`.
+        @external_diff_missing = raw_diff[:external_diff_missing]
       end
 
       def init_from_gitaly(gitaly_diff)
@@ -315,6 +350,8 @@ module Gitlab
         @encoded_file_path = file_path_encoded?(gitaly_diff.to_path, @new_path) ||
           file_path_encoded?(gitaly_diff.from_path, @old_path)
 
+        # Gitaly prunes the patch of diffs it collapses, so keep its binary flag.
+        @had_binary_notice = gitaly_diff.binary if gitaly_diff.respond_to?(:binary)
         collapse! if gitaly_diff.respond_to?(:collapsed) && gitaly_diff.collapsed
         # Diffs exceeding limits returned from gitaly when "collect_all_paths" are enabled
         # are already pruned, but should be "collapsed" as they have no content

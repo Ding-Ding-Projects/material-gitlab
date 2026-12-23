@@ -152,6 +152,96 @@ func TestValidateIpAddress(t *testing.T) {
 			allowLocal:       false,
 			errorMessage:     "IP 255.255.255.255 is not allowed: limited broadcast IPs are not allowed",
 		},
+		{
+			name:             "Cloud Metadata IP Address (AWS/GCP/Azure)",
+			address:          "169.254.169.254:80",
+			allowedEndpoints: nil,
+			allowLocal:       false,
+			errorMessage:     "IP 169.254.169.254 is not allowed: cloud metadata endpoints are not allowed",
+		},
+		{
+			name:             "Cloud Metadata IP Address (Alibaba)",
+			address:          "100.100.100.200:80",
+			allowedEndpoints: nil,
+			allowLocal:       false,
+			errorMessage:     "IP 100.100.100.200 is not allowed: cloud metadata endpoints are not allowed",
+		},
+		{
+			name:             "Cloud Metadata IP Address (OCI)",
+			address:          "192.0.0.192:80",
+			allowedEndpoints: nil,
+			allowLocal:       false,
+			errorMessage:     "IP 192.0.0.192 is not allowed: cloud metadata endpoints are not allowed",
+		},
+		{
+			name:             "Cloud Metadata IP Address (AWS IPv6)",
+			address:          "[fd00:ec2::254]:80",
+			allowedEndpoints: nil,
+			allowLocal:       false,
+			errorMessage:     "IP fd00:ec2::254 is not allowed: cloud metadata endpoints are not allowed",
+		},
+		{
+			name:             "Cloud Metadata Zone-Qualified IP Address (AWS IPv6)",
+			address:          "[fd00:ec2::254%0]:80",
+			allowedEndpoints: nil,
+			allowLocal:       false,
+			errorMessage:     "IP fd00:ec2::254 is not allowed: cloud metadata endpoints are not allowed",
+		},
+		{
+			name:             "Cloud Metadata IPv4-Mapped IPv6 Address (AWS/GCP/Azure)",
+			address:          "[0:0:0:0:0:ffff:a9fe:a9fe]:80",
+			allowedEndpoints: nil,
+			allowLocal:       false,
+			errorMessage:     "IP 169.254.169.254 is not allowed: cloud metadata endpoints are not allowed",
+		},
+		{
+			name:             "Cloud Metadata IPv4-Mapped IPv6 Address (Alibaba)",
+			address:          "[0:0:0:0:0:ffff:6464:64c8]:80",
+			allowedEndpoints: nil,
+			allowLocal:       false,
+			errorMessage:     "IP 100.100.100.200 is not allowed: cloud metadata endpoints are not allowed",
+		},
+		{
+			name:             "Cloud Metadata IPv4-Mapped IPv6 Address (OCI)",
+			address:          "[0:0:0:0:0:ffff:c000:c0]:80",
+			allowedEndpoints: nil,
+			allowLocal:       false,
+			errorMessage:     "IP 192.0.0.192 is not allowed: cloud metadata endpoints are not allowed",
+		},
+		{
+			name:             "Cloud Metadata IP Address with allowed endpoint (not bypassable)",
+			address:          "169.254.169.254:80",
+			allowedEndpoints: []string{"169.254.169.254"},
+			allowLocal:       false,
+			errorMessage:     "IP 169.254.169.254 is not allowed: cloud metadata endpoints are not allowed",
+		},
+		{
+			name:             "Cloud Metadata IP Address with allowed endpoint in URL format (not bypassable)",
+			address:          "100.100.100.200:80",
+			allowedEndpoints: []string{"http://100.100.100.200"},
+			allowLocal:       false,
+			errorMessage:     "IP 100.100.100.200 is not allowed: cloud metadata endpoints are not allowed",
+		},
+		{
+			name:             "Cloud Metadata IP Address with allowed endpoint as IP network range (not bypassable)",
+			address:          "192.0.0.192:80",
+			allowedEndpoints: []string{"192.0.0.192/32"},
+			allowLocal:       false,
+			errorMessage:     "IP 192.0.0.192 is not allowed: cloud metadata endpoints are not allowed",
+		},
+		{
+			name:             "Cloud Metadata IP Address within allowed network range (not bypassable)",
+			address:          "100.100.100.200:80",
+			allowedEndpoints: []string{"100.64.0.0/10"},
+			allowLocal:       false,
+			errorMessage:     "IP 100.100.100.200 is not allowed: cloud metadata endpoints are not allowed",
+		},
+		{
+			name:             "Cloud Metadata Neighbor within allowed network range",
+			address:          "100.100.100.201:80",
+			allowedEndpoints: []string{"100.64.0.0/10"},
+			allowLocal:       false,
+		},
 	}
 
 	for _, tc := range tests {
@@ -164,6 +254,25 @@ func TestValidateIpAddress(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestValidateIpAddressMetadataNotBypassedByAllowlistedDomain(t *testing.T) {
+	// Save the original lookup IP function to restore later
+	originalLookupIP := lookupIPFunc
+	defer func() { lookupIPFunc = originalLookupIP }()
+
+	// The admin allowlists a domain whose DNS (controlled by the admin)
+	// resolves to a cloud metadata endpoint.
+	lookupIPFunc = func(hostname string) ([]net.IP, error) {
+		if hostname == "metadata-proxy.internal" {
+			return []net.IP{net.ParseIP("169.254.169.254")}, nil
+		}
+
+		return []net.IP{net.ParseIP("192.0.2.1")}, nil
+	}
+
+	err := validateIPAddress(false, []string{"metadata-proxy.internal"})("", "169.254.169.254:80", nil)
+	require.EqualError(t, err, "IP 169.254.169.254 is not allowed: cloud metadata endpoints are not allowed")
 }
 
 func TestParseCIDR(t *testing.T) {

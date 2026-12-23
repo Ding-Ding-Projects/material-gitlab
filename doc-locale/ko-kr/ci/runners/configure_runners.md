@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "시간 제한 설정, 민감한 정보 보호, 태그 및 변수로 동작 제어, GitLab 러너의 아티팩트 및 캐시 설정 구성"
 title: 러너 구성
 ---

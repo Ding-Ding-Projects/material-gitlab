@@ -37,7 +37,7 @@ RSpec.describe Users::SetNamespaceCommitEmailService, feature_category: :user_pr
     end
 
     context 'when current_user does not have permission to change namespace commit emails' do
-      let(:target_user) { create(:user) }
+      let(:target_user) { build_stubbed(:user) }
 
       it 'returns error message' do
         expect(service.execute.message)
@@ -69,7 +69,7 @@ RSpec.describe Users::SetNamespaceCommitEmailService, feature_category: :user_pr
 
     context 'when target user is not current user' do
       context 'when current user is an admin' do
-        let(:current_user) { create(:user, :admin) }
+        let(:current_user) { build_stubbed(:user, :admin) }
 
         context 'when admin mode is enabled', :enable_admin_mode do
           it 'creates namespace commit email' do
@@ -89,7 +89,7 @@ RSpec.describe Users::SetNamespaceCommitEmailService, feature_category: :user_pr
       end
 
       context 'when current user is not an admin' do
-        let(:current_user) { create(:user) }
+        let(:current_user) { build_stubbed(:user) }
 
         it 'returns error message' do
           expect(service.execute.message)

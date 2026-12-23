@@ -1,4 +1,0 @@
-{
-  "type": "array",
-  "items": { "$ref": "software_license_policy.json" }
-}

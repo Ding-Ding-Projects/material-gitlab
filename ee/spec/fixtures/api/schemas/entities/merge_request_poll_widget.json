@@ -17,21 +17,6 @@
             }
           }
         },
-        "pipeline_id": {
-          "type": "integer"
-        },
-        "can_read_vulnerability_feedback": {
-          "type": "boolean"
-        },
-        "create_vulnerability_feedback_issue_path": {
-          "type": "string"
-        },
-        "create_vulnerability_feedback_merge_request_path": {
-          "type": "string"
-        },
-        "create_vulnerability_feedback_dismissal_path": {
-          "type": "string"
-        },
         "merge_pipelines_enabled": {
           "type": "boolean"
         },

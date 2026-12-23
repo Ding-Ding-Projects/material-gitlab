@@ -39,6 +39,12 @@ RSpec.describe Security::SecurityOrchestrationPolicies::FetchPolicyApproversServ
         expect(response[:approvers][0]).to include(groups: [group])
         expect(response[:approvers][1]).to include(users: [user])
       end
+
+      it "looks up each action's group approvers only once" do
+        expect(Security::ApprovalGroupsFinder).to receive(:new).once.and_call_original
+
+        service.execute
+      end
     end
 
     context 'with group outside of the scope' do
@@ -145,17 +151,17 @@ RSpec.describe Security::SecurityOrchestrationPolicies::FetchPolicyApproversServ
 
         let(:action) { { type: "require_approval", approvals_required: 1, group_approvers: [group.name] } }
 
-        subject { service.execute }
+        subject(:result) { service.execute }
 
         context 'with security_policy_global_group_approvers_enabled setting disabled' do
           before do
             stub_ee_application_setting(security_policy_global_group_approvers_enabled: false)
           end
 
-          it 'excludes groups outside the container' do
-            expect(subject[:groups]).not_to include(other_group)
-            expect(subject[:all_groups]).not_to include(other_group)
-            expect(subject[:approvers].first[:all_groups]).not_to include(other_group)
+          it 'excludes groups outside the container', :aggregate_failures do
+            expect(result[:groups]).not_to include(other_group)
+            expect(result[:all_groups]).not_to include(other_group)
+            expect(result[:approvers].first[:all_groups]).not_to include(other_group)
           end
         end
 
@@ -164,10 +170,10 @@ RSpec.describe Security::SecurityOrchestrationPolicies::FetchPolicyApproversServ
             stub_ee_application_setting(security_policy_global_group_approvers_enabled: true)
           end
 
-          it 'includes groups outside the container' do
-            expect(subject[:groups]).to include(other_group)
-            expect(subject[:all_groups]).to include(other_group)
-            expect(subject[:approvers].first[:all_groups]).to include(other_group)
+          it 'includes groups outside the container', :aggregate_failures do
+            expect(result[:groups]).to include(other_group)
+            expect(result[:all_groups]).to include(other_group)
+            expect(result[:approvers].first[:all_groups]).to include(other_group)
           end
         end
       end
@@ -269,9 +275,27 @@ RSpec.describe Security::SecurityOrchestrationPolicies::FetchPolicyApproversServ
               stub_saas_features(gitlab_com_subscriptions: false)
             end
 
-            let(:member_role) { create(:member_role, :instance) }
+            let(:member_role) { create(:member_role, :instance, organization: container.organization) }
 
             it_behaves_like 'with custom_roles and roles'
+
+            context 'when the custom role belongs to a different organization' do
+              let(:member_role) { create(:member_role, :instance) }
+
+              it 'does not return it' do
+                response = service.execute
+
+                expect(response[:custom_roles]).to be_empty
+                expect(response[:approvers].first[:custom_roles]).to be_empty
+              end
+            end
+
+            context 'with nil container' do
+              let(:container) { nil }
+              let(:member_role) { create(:member_role, :instance) }
+
+              it_behaves_like 'with custom_roles and roles'
+            end
           end
         end
       end

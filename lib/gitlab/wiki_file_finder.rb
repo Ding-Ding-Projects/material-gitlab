@@ -16,7 +16,7 @@ module Gitlab
 
     override :search_paths
     def search_paths(query)
-      safe_query = Regexp.escape(query.tr(' ', '-'))
+      safe_query = query.split.map { |term| Regexp.escape(term) }.join('-+')
       safe_query = Regexp.new(safe_query, Regexp::IGNORECASE)
       paths = repository.ls_files(ref)
       paths.select { |path| valid_format_wiki_file?(path) }.grep(safe_query)

@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Rack::Multipart, feature_category: :tooling do # rubocop:disable RSpec/SpecFilePathFormat
-  def multipart_fixture(name, length, boundary = "AaB03x")
+  def multipart_fixture(_name, length, boundary = "AaB03x")
     data = <<MULTIPART
 --#{boundary}\r
 content-disposition: form-data; name="reply"\r

@@ -19,13 +19,11 @@ module ContainerRegistry
       clear_authorization_header: true,
       limit: 3,
       cookies: [],
-      callback: ->(response_env, request_env) do
+      callback: ->(_response_env, request_env) do
         request_env.request_headers.delete(::Faraday::FollowRedirects::Middleware::AUTH_HEADER)
 
         redirect_to = request_env.url
-        unless redirect_to.scheme.in?(ALLOWED_REDIRECT_SCHEMES)
-          raise ArgumentError, "Invalid scheme for #{redirect_to}"
-        end
+        raise ArgumentError, "Invalid scheme for #{redirect_to}" unless redirect_to.scheme.in?(ALLOWED_REDIRECT_SCHEMES)
       end
     }.freeze
 
@@ -97,9 +95,7 @@ module ContainerRegistry
     def upload_raw_blob(path, blob)
       digest = "sha256:#{Digest::SHA256.hexdigest(blob)}"
 
-      if upload_blob(path, blob, digest).success?
-        [blob, digest]
-      end
+      [blob, digest] if upload_blob(path, blob, digest).success?
     end
 
     def upload_blob(name, content, digest)

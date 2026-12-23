@@ -27,7 +27,8 @@ module Types
     # rubocop:disable GraphQL/ExtractType -- These are stored as user preferences
     field :use_work_items_view, GraphQL::Types::Boolean,
       description: 'Use work item view instead of legacy issue view.',
-      null: true
+      null: true,
+      deprecated: { reason: 'Work item view is always used', milestone: '19.5' }
 
     field :merge_request_dashboard_list_type, Types::MergeRequests::DashboardListTypeEnum,
       description: 'Merge request dashboard list rendering type.',
@@ -36,6 +37,12 @@ module Types
     field :merge_request_dashboard_show_drafts, GraphQL::Types::Boolean,
       description: 'Show draft merge requests on merge request dashboard.',
       null: true
+
+    field :sidebar_navigation_mode, Types::Users::SidebarNavigationModeEnum,
+      description: 'Navigation mode of the left sidebar. Applies only when the `hide_unpinned_sidebar_items` ' \
+        'feature flag is enabled; otherwise the sidebar shows all navigation categories.',
+      null: false,
+      experiment: { milestone: '19.6' }
 
     field :projects_sort,
       Types::Projects::ProjectSortEnum,
@@ -60,6 +67,18 @@ module Types
       null: true,
       description: 'Timezone of the user.',
       experiment: { milestone: '17.7' }
+
+    field :first_day_of_week,
+      Types::Users::FirstDayOfWeekEnum,
+      null: true,
+      description: 'First day of the week in calendars and date pickers. ' \
+        'Null when the user has not chosen one and the instance default applies.'
+
+    field :emoji_skin_tone,
+      Types::Users::EmojiSkinToneEnum,
+      null: false,
+      description: 'Default skin tone for emoji that have skin tone variants.',
+      experiment: { milestone: '19.6' }
 
     field :work_items_display_settings,
       type: GraphQL::Types::JSON,
@@ -87,6 +106,13 @@ module Types
       user_preference.projects_sort&.to_sym
     end
 
+    def first_day_of_week
+      day = user_preference.first_day_of_week
+
+      # Rows written before the inclusion validation can hold any integer.
+      day if ::UserPreference::FIRST_DAYS_OF_WEEK.value?(day)
+    end
+
     def organization_groups_projects_sort
       user_preference.organization_groups_projects_sort&.to_sym
     end
@@ -98,6 +124,11 @@ module Types
         user: user,
         marketplace_home_url: ::WebIde::ExtensionMarketplace.marketplace_home_url(user: user)
       )
+    end
+
+    # Deprecated: the work item view is always used, so the stored value is ignored.
+    def use_work_items_view
+      true
     end
   end
 end

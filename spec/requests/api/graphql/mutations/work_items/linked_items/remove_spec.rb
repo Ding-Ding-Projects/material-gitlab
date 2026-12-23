@@ -49,6 +49,23 @@ RSpec.describe "Remove items linked to a work item", feature_category: :portfoli
     it_behaves_like 'a mutation that returns a top-level access error'
   end
 
+  # Anyone can read work items in a public project, but only members can remove their links.
+  context 'when the user can read the work item but cannot remove its links' do
+    let_it_be(:public_work_item) { create(:work_item, project: create(:project, :public)) }
+    let_it_be(:public_link) { create(:work_item_link, source: public_work_item, target: related1) }
+
+    let(:current_user) { create(:user) }
+    let(:input) { { 'id' => public_work_item.to_global_id.to_s, 'workItemsIds' => [related1.to_global_id.to_s] } }
+
+    it 'returns a top-level access error and keeps the link', :aggregate_failures do
+      expect { post_graphql_mutation(mutation, current_user: current_user) }
+        .not_to change { WorkItems::RelatedWorkItemLink.count }
+
+      expect_graphql_errors_to_include(Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR)
+      expect(WorkItems::RelatedWorkItemLink.exists?(public_link.id)).to be(true)
+    end
+  end
+
   context 'when user has permissions to read the work item' do
     let(:current_user) { guest }
 
@@ -80,6 +97,12 @@ RSpec.describe "Remove items linked to a work item", feature_category: :portfoli
           'linkedItems' => { 'edges' => [] }, 'type' => 'LINKED_ITEMS'
         }
       )
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :delete_work_item_link do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
     end
 
     context 'when some items fail' do

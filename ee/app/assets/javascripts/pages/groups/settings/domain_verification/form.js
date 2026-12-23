@@ -1,4 +1,4 @@
-import { parseBoolean } from '~/lib/utils/common_utils';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initProjectSelects } from '~/vue_shared/components/entity_select/init_project_selects';
 
 export const initDomainVerificationForm = () => {

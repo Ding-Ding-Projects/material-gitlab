@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe API::Glql, feature_category: :custom_dashboards_foundation do
+RSpec.describe API::Glql, feature_category: :glql do
   let_it_be(:user) { create(:user) }
   let_it_be(:group) { create(:group, name: 'test-group', developers: user) }
   let_it_be(:project) { create(:project, name: 'test-project', path: 'test-project', namespace: group) }
@@ -167,7 +167,13 @@ RSpec.describe API::Glql, feature_category: :custom_dashboards_foundation do
           ['non-existent project', 'query: project = "test-group/non-existent" AND state = opened',
             'Error: Project does not exist or you do not have access to it'],
           ['non-existent group', 'query: group = "non-existent" AND state = opened',
-            'Error: Group does not exist or you do not have access to it']
+            'Error: Group does not exist or you do not have access to it'],
+          ['front matter config that is a list', "---\n- fields\n---\nstate = opened",
+            'Front matter configuration must be YAML key-value pairs'],
+          ['front matter config that is a number', "---\n42\n---\nstate = opened",
+            'Front matter configuration must be YAML key-value pairs'],
+          ['front matter config with only a comment', "---\n# note\n---\nstate = opened", 'Error: Unexpected'],
+          ['query that is not a string', 'query: 123', 'Query must be a string']
         ]
       end
 
@@ -177,6 +183,12 @@ RSpec.describe API::Glql, feature_category: :custom_dashboards_foundation do
 
           expect(response).to have_gitlab_http_status(:bad_request)
           expect(json_response['error']).to include(error_message)
+        end
+
+        it 'logs the error as api_error' do
+          expect(::API::API::LOGGER).to receive(:info).with(include(api_error: [a_string_including(error_message)]))
+
+          post api(endpoint, user), params: { glql_yaml: glql_yaml }
         end
       end
     end
@@ -214,12 +226,23 @@ RSpec.describe API::Glql, feature_category: :custom_dashboards_foundation do
     it 'returns 429 when rate limited' do
       yaml = "query: group = \"test-group\" AND state = opened"
       query_sha = Digest::SHA256.hexdigest(yaml)
-      allow(Gitlab::ApplicationRateLimiter).to receive(:peek).with(:glql, scope: query_sha).and_return(true)
+      allow(Gitlab::ApplicationRateLimiter).to receive(:peek).with(:glql,
+        scope: { query_sha: query_sha }).and_return(true)
 
       post api(endpoint, user), params: { glql_yaml: yaml }
 
       expect(response).to have_gitlab_http_status(:too_many_requests)
       expect(json_response['error']).to include('Query temporarily blocked')
+    end
+
+    it 'returns 429 with Retry-After when the DB-time budget is spent', :clean_gitlab_redis_rate_limiting do
+      stub_application_setting(glql_db_seconds_per_user_limit: 1)
+      Gitlab::ApplicationRateLimiter.throttled?(:glql_db_seconds_by_user, scope: { user: user }, cost: 2.0)
+
+      post api(endpoint, user), params: { glql_yaml: "query: group = \"test-group\" AND state = opened" }
+
+      expect(response).to have_gitlab_http_status(:too_many_requests)
+      expect(response.headers['Retry-After']).to eq(15.minutes.to_i.to_s)
     end
 
     context 'with query execution errors' do
@@ -233,6 +256,77 @@ RSpec.describe API::Glql, feature_category: :custom_dashboards_foundation do
 
         expect(response).to have_gitlab_http_status(:bad_request)
         expect(json_response['error']).to include('nonExistentField')
+      end
+
+      it 'logs the execution error as api_error' do
+        yaml = <<~YAML
+          fields: nonExistentField
+          query: group = "test-group" AND state = opened
+        YAML
+
+        expect(::API::API::LOGGER).to receive(:info).with(include(api_error: [a_string_including('nonExistentField')]))
+
+        post api(endpoint, user), params: { glql_yaml: yaml }
+      end
+
+      it 'returns 503 when the query times out', :clean_gitlab_redis_rate_limiting do
+        allow(GitlabSchema).to receive(:execute).and_raise(ActiveRecord::QueryCanceled)
+
+        post api(endpoint, user), params: { glql_yaml: "query: group = \"test-group\" AND state = opened" }
+
+        expect(response).to have_gitlab_http_status(:service_unavailable)
+        expect(json_response['error']).to eq('Query timed out')
+      end
+
+      it 'returns 503 when a ClickHouse query times out', :clean_gitlab_redis_rate_limiting do
+        allow(GitlabSchema).to receive(:execute).and_raise(ClickHouse::HttpClient::ReadTimeout)
+
+        expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+        post api(endpoint, user), params: { glql_yaml: "query: group = \"test-group\" AND state = opened" }
+
+        expect(response).to have_gitlab_http_status(:service_unavailable)
+        expect(json_response['error']).to eq('Query timed out')
+      end
+
+      it 'returns 500 and tracks the exception when query execution raises an unexpected error' do
+        error = RuntimeError.new('unexpected')
+        allow(GitlabSchema).to receive(:execute).and_raise(error)
+
+        expect(Gitlab::ErrorTracking).to receive(:track_exception).with(error)
+
+        post api(endpoint, user), params: { glql_yaml: "query: group = \"test-group\" AND state = opened" }
+
+        expect(response).to have_gitlab_http_status(:internal_server_error)
+      end
+
+      where(:error_class) do
+        [
+          Issuables::GroupMembersFilterable::TooManyGroupMembersError,
+          Issuables::GroupMembersFilterable::TooManyAssignedIssuesError
+        ]
+      end
+
+      with_them do
+        it 'returns 400 with the limit message when a group filter exceeds a finder limit' do
+          allow(GitlabSchema).to receive(:execute).and_raise(error_class, 'Group has too many members')
+
+          expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+          post api(endpoint, user), params: { glql_yaml: "query: group = \"test-group\" AND state = opened" }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['error']).to eq('Group has too many members')
+        end
+
+        it 'logs the limit message as api_error' do
+          allow(GitlabSchema).to receive(:execute).and_raise(error_class, 'Group has too many members')
+
+          expect(::API::API::LOGGER).to receive(:info)
+            .with(include(api_error: [a_string_including('Group has too many members')]))
+
+          post api(endpoint, user), params: { glql_yaml: "query: group = \"test-group\" AND state = opened" }
+        end
       end
     end
 
@@ -272,6 +366,45 @@ RSpec.describe API::Glql, feature_category: :custom_dashboards_foundation do
       post api(endpoint, user), params: { glql_yaml: "query: group = \"test-group\" AND state = opened" }
 
       expect(response).to have_gitlab_http_status(:ok)
+    end
+
+    context 'with GLQL SLI labels' do
+      let(:initialized_labels) { [] }
+      let(:recorded_labels) { [] }
+
+      before do
+        allow(Gitlab::Metrics::Sli::ErrorRate).to receive(:initialize_sli).and_wrap_original do |method, name, labels|
+          initialized_labels.concat(labels) if name == :glql
+          method.call(name, labels)
+        end
+        allow(Gitlab::Metrics::GlqlSlis).to receive(:record_error).and_wrap_original do |method, labels:, error:|
+          recorded_labels << labels
+          method.call(labels: labels, error: error)
+        end
+
+        Gitlab::Metrics::GlqlSlis.initialize_slis!
+      end
+
+      where(:headers, :client) do
+        [
+          [{}, 'other'],
+          [{ 'X-Gitlab-Duo-Workflow-Id' => '123' }, 'duo_agent']
+        ]
+      end
+
+      with_them do
+        it 'records labels the SLIs are initialized with' do
+          post api(endpoint, user),
+            params: { glql_yaml: "query: group = \"test-group\" AND state = opened" },
+            headers: headers
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(recorded_labels).to contain_exactly(
+            a_hash_including(endpoint_id: 'POST /api/:version/glql', client: client)
+          )
+          expect(initialized_labels).to include(recorded_labels.first)
+        end
+      end
     end
 
     context 'with variables from GLQL compilation' do
@@ -335,6 +468,20 @@ RSpec.describe API::Glql, feature_category: :custom_dashboards_foundation do
         )
         second_page_titles = get_issue_titles(json_response)
         expect(second_page_titles).not_to eq(first_page_titles)
+      end
+
+      it 'returns 400 when the after cursor is missing values' do
+        glql_yaml = "limit: 3\nquery: group = \"test-group\" AND state = opened"
+        post api(endpoint, user), params: { glql_yaml: glql_yaml }
+        cursor = Gitlab::Json::SafeParser.parse(Base64.urlsafe_decode64(json_response['data']['pageInfo']['endCursor']))
+        cursor_without_id = Base64.urlsafe_encode64(cursor.except('id').to_json)
+
+        expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+        post api(endpoint, user), params: { glql_yaml: glql_yaml, after: cursor_without_id }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['error']).to eq('Incorrect cursor values were given. Missing items: id')
       end
 
       it 'returns hasNextPage as false on last page' do
@@ -448,6 +595,85 @@ RSpec.describe API::Glql, feature_category: :custom_dashboards_foundation do
         glql_request
 
         expect(response).to have_gitlab_http_status(:bad_request)
+      end
+    end
+  end
+
+  describe 'GET /glql/schema' do
+    include GlqlSchemaHelpers
+
+    let(:schema_endpoint) { '/glql/schema' }
+
+    subject(:schema_request) { get api(schema_endpoint, user) }
+
+    # A token narrower than the route must not fare worse than presenting none,
+    # in either the granular or the legacy scope check.
+    it 'serves a granular token scoped to something else' do
+      pat = create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(:user),
+        permissions: ['read_notification_setting'])
+
+      get api(schema_endpoint, personal_access_token: pat)
+
+      expect(response).to have_gitlab_http_status(:ok)
+    end
+
+    it 'serves a token whose scope does not cover the API' do
+      token = create(:oauth_access_token, user: user, scopes: [:read_user])
+
+      get api(schema_endpoint, oauth_access_token: token)
+
+      expect(response).to have_gitlab_http_status(:ok)
+    end
+
+    # Built here, not compared against `Schema.document`, which would pass for
+    # whatever that method returned.
+    it 'returns the gem document with the display types added', :aggregate_failures do
+      schema_request
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(without_glql_descriptions(json_response)).to eq(
+        ::Glql.schema.merge('display_types' => Analytics::Glql::Schema::DISPLAY_TYPES)
+      )
+    end
+
+    it 'includes the detail a consumer needs to build a query', :aggregate_failures do
+      schema_request
+
+      mode = json_response['sources'].first['modes'].first
+      expect(mode['filter_fields'].first['value_types']).to be_present
+      expect(json_response['display_types'].pluck('name')).to include('list')
+      expect(json_response['functions'].pluck('name')).to include('today')
+      expect(json_response['version']).to eq(Glql::VERSION)
+    end
+
+    it 'returns the same document regardless of who asks' do
+      get api(schema_endpoint, user)
+      first = json_response
+
+      get api(schema_endpoint, create(:user))
+
+      expect(json_response).to eq(first)
+    end
+
+    # `Rack::ETag` gives us this for free, so pin it.
+    it 'lets a client revalidate instead of refetching', :aggregate_failures do
+      schema_request
+
+      etag = response.headers['ETag']
+      expect(etag).to be_present
+
+      get api(schema_endpoint, user), headers: { 'If-None-Match' => etag }
+
+      expect(response).to have_gitlab_http_status(:not_modified)
+      expect(response.body).to be_empty
+    end
+
+    context 'when unauthenticated' do
+      it 'serves the document anyway', :aggregate_failures do
+        get api(schema_endpoint)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['sources']).to be_present
       end
     end
   end

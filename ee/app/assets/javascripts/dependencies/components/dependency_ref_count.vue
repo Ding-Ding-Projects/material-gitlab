@@ -55,7 +55,7 @@ export default {
       this.fetchData();
     }, DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
   },
-  beforeDestroy() {
+  beforeUnmount() {
     this.search.cancel();
   },
   methods: {
@@ -85,7 +85,7 @@ export default {
 
         const nodes = data.project?.dependencyTrackedRefs?.nodes ?? [];
 
-        this.trackedRefs = nodes.map(mapItemToListboxFormat);
+        this.trackedRefs = nodes.map((item) => mapItemToListboxFormat(item));
       } catch (error) {
         createAlert({
           message: s__('Dependencies|There was a problem fetching the refs for this dependency.'),

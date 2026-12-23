@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Llm::GitCommandService, feature_category: :code_review_workflow do
-  subject { described_class.new(current_user, user, options) }
+  subject(:service) { described_class.new(current_user, user, options) }
 
   describe '#perform', :saas do
     let_it_be(:group) { create(:group_with_plan, plan: :ultimate_plan) }
@@ -32,7 +32,7 @@ RSpec.describe Llm::GitCommandService, feature_category: :code_review_workflow d
 
     shared_examples 'performing requests' do
       it 'responds successfully' do
-        response = subject.execute
+        response = service.execute
 
         expect(response).to be_success
         expect(response.payload).to eq({
@@ -68,14 +68,30 @@ RSpec.describe Llm::GitCommandService, feature_category: :code_review_workflow d
     it 'returns an error when messages are too big' do
       stub_const("#{described_class}::INPUT_CONTENT_LIMIT", 4)
 
-      expect(subject.execute).to be_error
+      expect(service.execute).to be_error
     end
 
-    it 'tracks user AI feature utilization',
-      quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/5274' do
+    it 'tracks user AI feature utilization' do
       expect(Gitlab::Tracking::AiTracking).to receive(:track_user_activity).with(user)
 
-      subject.execute
+      service.execute
+    end
+
+    context 'when the instance is on an offline cloud license and no AI Gateway URL is set' do
+      before do
+        create_current_license(cloud_licensing_enabled: true, offline_cloud_licensing_enabled: true)
+        stub_application_setting(ai_gateway_url: nil)
+      end
+
+      it 'responds with the message naming the setting and sends no request', :aggregate_failures do
+        expect(::Gitlab::Llm::AiGateway::Client).not_to receive(:new)
+        expect(Gitlab::Tracking::AiTracking).not_to receive(:track_user_activity)
+
+        response = service.execute
+
+        expect(response).to be_error
+        expect(response.message).to include('Set the "Local AI Gateway URL" in your GitLab Duo settings')
+      end
     end
   end
 end

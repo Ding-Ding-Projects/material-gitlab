@@ -52,9 +52,9 @@ RSpec.describe 'User views tags', :feature, feature_category: :source_code_manag
     end
   end
 
-  context 'rss' do
+  context 'for rss' do
     shared_examples 'has access to the tags RSS feed' do
-      it do
+      it 'responds with ok for the tags atom feed' do
         visit project_tags_path(project, format: :atom)
 
         expect(page).to have_gitlab_http_status(:ok)
@@ -62,7 +62,7 @@ RSpec.describe 'User views tags', :feature, feature_category: :source_code_manag
     end
 
     shared_examples 'does not have access to the tags RSS feed' do
-      it do
+      it 'redirects the tags atom feed to the sign-in page' do
         visit project_tags_path(project, format: :atom)
 
         expect(page).to have_current_path("/users/sign_in")
@@ -70,13 +70,16 @@ RSpec.describe 'User views tags', :feature, feature_category: :source_code_manag
     end
 
     context 'when project public' do
-      let(:project) { create(:project, :repository, visibility_level: Gitlab::VisibilityLevel::PUBLIC) }
+      let_it_be(:project) { create(:project, :repository, visibility_level: Gitlab::VisibilityLevel::PUBLIC) }
 
       context 'when user signed in' do
-        let(:user) { create(:user) }
+        let_it_be(:user) { create(:user) }
+
+        before_all do
+          project.add_developer(user)
+        end
 
         before do
-          project.add_developer(user)
           sign_in(user)
           visit project_tags_path(project)
         end
@@ -101,13 +104,16 @@ RSpec.describe 'User views tags', :feature, feature_category: :source_code_manag
     end
 
     context 'when project is not public' do
-      let(:project) { create(:project, :repository, visibility_level: Gitlab::VisibilityLevel::PRIVATE) }
+      let_it_be(:project) { create(:project, :repository, visibility_level: Gitlab::VisibilityLevel::PRIVATE) }
 
       context 'when user signed in' do
-        let(:user) { create(:user) }
+        let_it_be(:user) { create(:user) }
+
+        before_all do
+          project.add_developer(user)
+        end
 
         before do
-          project.add_developer(user)
           sign_in(user)
         end
 

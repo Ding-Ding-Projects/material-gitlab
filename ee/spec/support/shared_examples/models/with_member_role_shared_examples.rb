@@ -87,6 +87,33 @@ RSpec.shared_examples 'model with member role relation' do
         it { is_expected.to be_valid }
       end
 
+      context 'when the member role is an instance role' do
+        before do
+          model.member_role = create(:member_role, :instance, base_access_level: Gitlab::Access::DEVELOPER)
+        end
+
+        context 'when not on GitLab.com' do
+          before do
+            stub_saas_features(gitlab_com_subscriptions: false)
+          end
+
+          it { is_expected.to be_valid }
+        end
+
+        context 'when on GitLab.com' do
+          before do
+            stub_saas_features(gitlab_com_subscriptions: true)
+          end
+
+          it 'is invalid' do
+            expect(model).not_to be_valid
+            expect(model.errors.full_messages).to include(
+              a_string_including("must be in same hierarchy as custom role's namespace")
+            )
+          end
+        end
+      end
+
       context "when the member role namespace is outside the hierarchy of the model's group" do
         before do
           model.member_role = create(:member_role,

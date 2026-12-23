@@ -28,7 +28,7 @@ class Gitlab::Seeder::CustomizableCycleAnalytics
   GROUP_LABEL_COUNT = 10
 
   def initialize(project: nil)
-    @user = User.admins.first
+    @user = Gitlab::DatabaseImporters::AdminOrganizationImporter.seeded_admin
     @organization = @user.organization
     @project = project || create_vsm_project!
     @group = @project.group.root_ancestor
@@ -60,6 +60,9 @@ class Gitlab::Seeder::CustomizableCycleAnalytics
       puts "Successfully seeded '#{group.full_path}' group for Custom Value Stream Management!"
       puts "URL: #{Rails.application.routes.url_helpers.group_url(group)}"
     end
+  ensure
+    # The stages above travel without a block; reset so later seed files run at the real time.
+    travel_back
   end
 
   private
@@ -178,7 +181,7 @@ class Gitlab::Seeder::CustomizableCycleAnalytics
 
       travel_to(get_date_after(mr.created_at))
       mr.metrics.update!(merged_at: Time.now)
-      MergeRequestsClosingIssues.create!(issue: project.issues.sample, merge_request: mr)
+      MergeRequestIssue.create!(issue: project.issues.sample, merge_request: mr)
     end
   end
 

@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 保護ブランチAPI
 ---
 
@@ -50,7 +50,7 @@ UIで定義されているプロジェクトから[保護ブランチ](../user/p
 GET /projects/:id/protected_branches
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 |-----------|-------------------|----------|-------------|
@@ -198,7 +198,7 @@ PremiumまたはUltimateのGitLabユーザーは、`user_id`、`group_id`、お�
 GET /projects/:id/protected_branches/:name
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 |-----------|-------------------|----------|-------------|
@@ -304,7 +304,7 @@ PremiumまたはUltimateのGitLabユーザーは、`user_id`と`group_id`パラ�
 POST /projects/:id/protected_branches
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性                      | 型              | 必須 | 説明 |
 |--------------------------------|-------------------|----------|-------------|
@@ -709,7 +709,7 @@ curl --request POST \
 DELETE /projects/:id/protected_branches/:name
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 |-----------|-------------------|----------|-------------|
@@ -740,7 +740,7 @@ curl --request DELETE \
 PATCH /projects/:id/protected_branches/:name
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性                      | 型              | 必須 | 説明 |
 |--------------------------------|-------------------|----------|-------------|

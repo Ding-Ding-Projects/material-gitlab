@@ -4,9 +4,8 @@ require 'spec_helper'
 
 RSpec.describe ::Packages::Npm::PackageFinder, feature_category: :package_registry do
   let_it_be_with_reload(:project) { create(:project) }
-  let_it_be_with_refind(:package) { create(:npm_package, project: project) }
+  let_it_be_with_refind(:package) { create(:npm_package, project: project, without_package_files: true) }
 
-  let(:project) { package.project }
   let(:package_name) { package.name }
   let(:package_version) { package.version }
   let(:params) { { package_name: package_name, package_version: package_version }.compact }
@@ -16,12 +15,12 @@ RSpec.describe ::Packages::Npm::PackageFinder, feature_category: :package_regist
       project.update!(namespace: namespace)
     end
 
-    context 'that is a group' do
+    context 'when the namespace is a group' do
       let_it_be(:namespace) { create(:group) }
 
       it_behaves_like example_name
 
-      context 'within another group' do
+      context 'in another group' do
         let_it_be(:subgroup) { create(:group, parent: namespace) }
 
         before do
@@ -33,7 +32,7 @@ RSpec.describe ::Packages::Npm::PackageFinder, feature_category: :package_regist
       end
     end
 
-    context 'that is a user namespace' do
+    context 'when the namespace is a user namespace' do
       let_it_be(:user) { create(:user) }
       let_it_be(:namespace) { user.namespace }
 
@@ -96,7 +95,7 @@ RSpec.describe ::Packages::Npm::PackageFinder, feature_category: :package_regist
       it_behaves_like 'finding packages by name and version'
       it_behaves_like 'avoids N+1 database queries in the package registry'
 
-      context 'set to nil' do
+      context 'when set to nil' do
         let(:project) { nil }
 
         it { is_expected.to be_empty }
@@ -109,7 +108,7 @@ RSpec.describe ::Packages::Npm::PackageFinder, feature_category: :package_regist
       it_behaves_like 'accepting a namespace for', 'finding packages by name'
       it_behaves_like 'accepting a namespace for', 'finding packages by name and version'
 
-      context 'set to nil' do
+      context 'when set to nil' do
         let_it_be(:namespace) { nil }
 
         it { is_expected.to be_empty }
@@ -144,7 +143,9 @@ RSpec.describe ::Packages::Npm::PackageFinder, feature_category: :package_regist
         let_it_be(:subgroup1) { create(:group, parent: namespace) }
         let_it_be(:subgroup2) { create(:group, parent: namespace) }
         let_it_be(:project2) { create(:project, namespace: subgroup2) }
-        let_it_be(:package2) { create(:npm_package, name: package.name, project: project2) }
+        let_it_be(:package2) do
+          create(:npm_package, name: package.name, project: project2, without_package_files: true)
+        end
 
         before do
           project.update!(namespace: subgroup1)

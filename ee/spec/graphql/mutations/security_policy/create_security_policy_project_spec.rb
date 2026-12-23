@@ -14,9 +14,9 @@ RSpec.describe Mutations::SecurityPolicy::CreateSecurityPolicyProject, feature_c
 
     let(:current_user) { owner }
 
-    subject { mutation.resolve(full_path: container.full_path) }
+    subject(:mutation_result) { mutation.resolve(full_path: container.full_path) }
 
-    shared_context 'creates security policy project' do
+    shared_examples 'creates security policy project' do
       context 'when licensed feature is available' do
         before do
           stub_licensed_features(security_orchestration_policies: true)
@@ -30,7 +30,7 @@ RSpec.describe Mutations::SecurityPolicy::CreateSecurityPolicyProject, feature_c
           end
 
           it 'returns project' do
-            result = subject
+            result = mutation_result
 
             expect(result[:errors]).to be_empty
             expect(result[:project]).to eq(Project.last)
@@ -45,7 +45,7 @@ RSpec.describe Mutations::SecurityPolicy::CreateSecurityPolicyProject, feature_c
           end
 
           it 'raises exception' do
-            expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+            expect { mutation_result }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
           end
         end
       end
@@ -56,20 +56,20 @@ RSpec.describe Mutations::SecurityPolicy::CreateSecurityPolicyProject, feature_c
         end
 
         it 'raises exception' do
-          expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+          expect { mutation_result }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
         end
       end
     end
 
     context 'when both fullPath and projectPath are not provided' do
-      subject { mutation.resolve({}) }
+      subject(:mutation_result) { mutation.resolve({}) }
 
       before do
         stub_licensed_features(security_orchestration_policies: true)
       end
 
       it 'raises exception' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ArgumentError)
+        expect { mutation_result }.to raise_error(Gitlab::Graphql::Errors::ArgumentError)
       end
     end
 

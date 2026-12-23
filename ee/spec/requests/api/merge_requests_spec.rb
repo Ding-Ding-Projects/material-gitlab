@@ -5,13 +5,12 @@ require "spec_helper"
 RSpec.describe API::MergeRequests, feature_category: :code_review_workflow do
   include ProjectForksHelper
 
-  let_it_be(:user, freeze: false) { create(:user) }
-  let_it_be(:user2, freeze: false)      { create(:user) }
-  let_it_be(:project, freeze: false)    { create(:project, :public, :repository, creator: user, namespace: user.namespace, only_allow_merge_if_pipeline_succeeds: false, reporters: user) }
-  let_it_be(:milestone, freeze: false)  { create(:milestone, title: '1.0.0', project: project) }
-  let_it_be(:milestone1, freeze: false) { create(:milestone, title: '0.9', project: project) }
-  let_it_be(:label, freeze: false)      { create(:label, title: 'label', color: '#FFAABB', project: project) }
-  let_it_be(:label2, freeze: false)     { create(:label, title: 'a-test', color: '#FFFFFF', project: project) }
+  let_it_be_with_reload(:user) { create(:user) }
+  let_it_be_with_reload(:user2) { create(:user) }
+  let_it_be_with_reload(:project) { create(:project, :public, :repository, creator: user, namespace: user.namespace, only_allow_merge_if_pipeline_succeeds: false, reporters: user) }
+  let_it_be_with_reload(:milestone) { create(:milestone, title: '1.0.0', project: project) }
+  let_it_be_with_reload(:milestone1) { create(:milestone, title: '0.9', project: project) }
+  let_it_be_with_reload(:label) { create(:label, title: 'label', color: '#FFAABB', project: project) }
 
   let(:base_time)        { Time.now }
   let!(:merge_request)   { create(:merge_request, :simple, milestone: milestone1, author: user, assignees: [user, user2], source_project: project, target_project: project, title: "Test", created_at: base_time) }
@@ -203,8 +202,8 @@ RSpec.describe API::MergeRequests, feature_category: :code_review_workflow do
       end
     end
 
-    context 'multiple assignees' do
-      let(:other_user) { create(:user) }
+    context 'with multiple assignees' do
+      let_it_be(:other_user) { create(:user) }
       let(:params) do
         { assignee_ids: [user.id, other_user.id] }
       end
@@ -258,9 +257,9 @@ RSpec.describe API::MergeRequests, feature_category: :code_review_workflow do
       end
     end
 
-    context 'reviewers over the max limit' do
-      let(:user2) { create(:user) }
-      let(:user3) { create(:user) }
+    context 'with reviewers over the max limit' do
+      let_it_be_with_reload(:user2) { create(:user) }
+      let_it_be_with_reload(:user3) { create(:user) }
       let(:params) do
         { reviewer_ids: [user.id, user2.id, user3.id] }
       end
@@ -434,9 +433,9 @@ RSpec.describe API::MergeRequests, feature_category: :code_review_workflow do
       end
     end
 
-    context 'reviewers over the max limit' do
-      let(:user2) { create(:user) }
-      let(:user3) { create(:user) }
+    context 'with reviewers over the max limit' do
+      let_it_be_with_reload(:user2) { create(:user) }
+      let_it_be_with_reload(:user3) { create(:user) }
       let(:params) do
         { reviewer_ids: [user.id, user2.id, user3.id] }
       end
@@ -473,7 +472,7 @@ RSpec.describe API::MergeRequests, feature_category: :code_review_workflow do
       end
     end
 
-    context 'multiple assignees' do
+    context 'with multiple assignees' do
       context 'when licensed' do
         before do
           stub_licensed_features(multiple_merge_request_assignees: true)
@@ -505,7 +504,7 @@ RSpec.describe API::MergeRequests, feature_category: :code_review_workflow do
       end
     end
 
-    context 'between branches projects' do
+    context 'for between branches projects' do
       it "returns merge_request" do
         create_merge_request(squash: true)
 
@@ -517,7 +516,7 @@ RSpec.describe API::MergeRequests, feature_category: :code_review_workflow do
         expect(json_response['force_remove_source_branch']).to be_truthy
       end
 
-      context 'the approvals_before_merge param' do
+      context 'with the approvals_before_merge param' do
         context 'when the target project has disable_overriding_approvers_per_merge_request set to true' do
           before do
             project.update!(disable_overriding_approvers_per_merge_request: true)
@@ -544,7 +543,7 @@ RSpec.describe API::MergeRequests, feature_category: :code_review_workflow do
       end
     end
 
-    context 'when the project has approval rules', quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/9475' do
+    context 'when the project has approval rules' do
       let(:project_approvers) { create_list(:user, 3) }
       let!(:any_approver_rule) { create(:approval_project_rule, :any_approver_rule, project: project, approvals_required: 1) }
       let!(:regular_rule) { create(:approval_project_rule, project: project, users: project_approvers, approvals_required: 3) }
@@ -566,7 +565,8 @@ RSpec.describe API::MergeRequests, feature_category: :code_review_workflow do
         expect(merge_request_approval_rules).to include(a_hash_including('name' => any_approver_rule.name, 'rule_type' => 'any_approver', 'approvals_required' => 1))
         expect(merge_request_approval_rules).to include(a_hash_including('name' => regular_rule.name, 'rule_type' => 'regular', 'approvals_required' => 3))
 
-        expect(merge_request.approval_rules.map(&:user_ids)).to match_array([[], project_approvers.map(&:id)])
+        expect(merge_request.approval_rules.map(&:user_ids))
+          .to contain_exactly([], match_array(project_approvers.map(&:id)))
       end
     end
 
@@ -633,6 +633,36 @@ RSpec.describe API::MergeRequests, feature_category: :code_review_workflow do
           expect(merge_request.reload).not_to be_merged
           expect(merge_request.auto_merge_enabled?).to be(true)
           expect(merge_request.auto_merge_strategy).to eq(AutoMergeService::STRATEGY_MERGE_TRAIN)
+        end
+      end
+
+      context 'when a squash commit message was saved with the merge train' do
+        let(:merge_path) { api("/projects/#{project.id}/merge_requests/#{merge_request.iid}/merge", user) }
+        let(:committed_squash_message) do
+          project.commit(merge_request.reload.squash_commit_sha).message.chomp
+        end
+
+        before do
+          put merge_path, params: { auto_merge: true, squash: true, squash_commit_message: 'Saved with auto-merge' }
+        end
+
+        it 'saves the message while the merge request waits on the train' do
+          expect(merge_request.reload.on_train?).to be(true)
+          expect(merge_request.merge_params['squash_commit_message']).to eq('Saved with auto-merge')
+        end
+
+        it 'commits the default message when merged immediately without a message' do
+          put merge_path
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(committed_squash_message).to eq(merge_request.default_squash_commit_message.chomp)
+        end
+
+        it 'commits the message from the request when merged immediately with one' do
+          put merge_path, params: { squash_commit_message: 'Sent with the merge request' }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(committed_squash_message).to eq('Sent with the merge request')
         end
       end
 
@@ -743,8 +773,53 @@ RSpec.describe API::MergeRequests, feature_category: :code_review_workflow do
     end
   end
 
+  describe 'POST /projects/:id/merge_requests/:merge_request_iid/cancel_auto_merge' do
+    context 'when the user is over the merge train removal rate limit', :clean_gitlab_redis_rate_limiting do
+      let!(:merge_request) { create(:merge_request, :on_train, source_project: project, target_project: project) }
+
+      before do
+        stub_application_setting(merge_train_removal_limit_per_user: 1)
+        Gitlab::ApplicationRateLimiter.throttled?(:merge_train_removal, scope: { user: user })
+      end
+
+      it 'returns 429 with a Retry-After header and keeps the merge request on the train', :aggregate_failures do
+        post api("/projects/#{project.id}/merge_requests/#{merge_request.iid}/cancel_auto_merge", user)
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.headers['Retry-After']).to eq(60)
+        expect(json_response['message']).to eq(Gitlab::ApplicationRateLimiter.throttled_error_message)
+        expect(merge_request.reload).to be_on_train
+      end
+    end
+  end
+
+  describe 'POST /projects/:id/merge_requests/:merge_request_iid/cancel_merge_when_pipeline_succeeds' do
+    context 'when the user is over the merge train removal rate limit', :clean_gitlab_redis_rate_limiting do
+      let!(:merge_request) { create(:merge_request, :on_train, source_project: project, target_project: project) }
+
+      before do
+        stub_application_setting(merge_train_removal_limit_per_user: 1)
+        Gitlab::ApplicationRateLimiter.throttled?(:merge_train_removal, scope: { user: user })
+      end
+
+      it 'returns 201 with the error in the body and keeps the merge request on the train', :aggregate_failures do
+        post api(
+          "/projects/#{project.id}/merge_requests/#{merge_request.iid}/cancel_merge_when_pipeline_succeeds", user
+        )
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response).to include(
+          'status' => 'error',
+          'http_status' => 429,
+          'message' => Gitlab::ApplicationRateLimiter.throttled_error_message
+        )
+        expect(merge_request.reload).to be_on_train
+      end
+    end
+  end
+
   context 'when authenticated' do
-    context 'filter merge requests by assignee ID' do
+    context 'when filtering merge requests by assignee ID' do
       let!(:merge_request2) do
         create(:merge_request, :simple, assignees: [user2], source_project: project, target_project: project, source_branch: 'other-branch-2')
       end
@@ -756,9 +831,9 @@ RSpec.describe API::MergeRequests, feature_category: :code_review_workflow do
       end
     end
 
-    context 'filter merge requests by approval_user IDs' do
-      let(:approval_user) { create(:user) }
-      let!(:merge_request_with_approval_user) do
+    context 'when filtering merge requests by approval_user IDs' do
+      let_it_be_with_reload(:approval_user) { create(:user) }
+      let_it_be(:merge_request_with_approval_user) do
         mr = create(:merge_request, :simple, author: user, source_project: project, target_project: project, source_branch: 'other-branch')
         create(:approval_merge_request_rule, merge_request: mr, users: [approval_user])
         mr
@@ -873,7 +948,7 @@ RSpec.describe API::MergeRequests, feature_category: :code_review_workflow do
       end
     end
 
-    context 'filter merge requests by approved_by_ids' do
+    context 'when filtering merge requests by approved_by_ids' do
       let(:params) { { approved_by_ids: approvals_param, scope: :all } }
       let(:error) { "approved_by_ids should be an array, 'None' or 'Any'" }
       let(:user_attribute) { ->(user) { user.id } }
@@ -881,7 +956,7 @@ RSpec.describe API::MergeRequests, feature_category: :code_review_workflow do
       it_behaves_like 'filter merge requests by approved_by_x'
     end
 
-    context 'filter merge requests by approved_by_usernames' do
+    context 'when filtering merge requests by approved_by_usernames' do
       let(:params) { { approved_by_usernames: approvals_param, scope: :all } }
       let(:error) { "approved_by_usernames should be an array, 'None' or 'Any'" }
       let(:user_attribute) { ->(user) { user.username } }
@@ -908,7 +983,7 @@ RSpec.describe API::MergeRequests, feature_category: :code_review_workflow do
       end
 
       let_it_be(:unrestricted_project) do
-        create(:project, :repository, developers: [current_user])
+        create(:project, :repository, namespace: current_user.namespace, developers: [current_user])
       end
 
       let_it_be(:restricted_mr) do
@@ -922,7 +997,7 @@ RSpec.describe API::MergeRequests, feature_category: :code_review_workflow do
       end
 
       let(:user_ip) { allowed_ip }
-      let(:response_ids) { json_response.map { |mr| mr['id'] } }
+      let(:response_ids) { json_response.pluck('id') }
 
       before do
         stub_licensed_features(group_ip_restriction: true)
@@ -974,7 +1049,7 @@ RSpec.describe API::MergeRequests, feature_category: :code_review_workflow do
         end
       end
 
-      context 'query performance' do
+      context 'for query performance' do
         let(:user_ip) { denied_ip }
 
         it 'does not introduce N+1 queries for ability filtering' do
@@ -987,10 +1062,8 @@ RSpec.describe API::MergeRequests, feature_category: :code_review_workflow do
           create(:merge_request, :simple, source_project: unrestricted_project, target_project: unrestricted_project,
             source_branch: 'extra-unrestricted', author: current_user)
 
-          # The added merge requests each pull their own diff commit metadata, which
-          # `with_api_entity_associations` does not preload. That is unrelated to the ability
-          # filtering this example guards, so allow the same threshold the 'avoids N+1 queries'
-          # shared example in this file uses.
+          # Same threshold as the 'avoids N+1 queries' shared example: diff commit metadata
+          # isn't preloaded by `with_api_entity_associations`, unrelated to ability filtering.
           expect { get api('/merge_requests', current_user), params: { scope: 'all' } }
             .not_to exceed_query_limit(control).with_threshold(2)
         end

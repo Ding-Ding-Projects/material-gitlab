@@ -53,31 +53,17 @@ class Gitlab::PathLocksFinder
 
   private
 
-  # This returns hierarchy tokens for path
-  # app/models/project.rb => ['app', 'app/models', 'app/models/project.rb']
   def tokenize(path)
-    segments = path.split("/")
-
-    tokens = []
-    begin
-      tokens << segments.join("/")
-      segments.pop
-    end until segments.empty?
-
-    tokens
+    PathLock.path_and_ancestors(path)
   end
 
   # rubocop: disable CodeReuse/ActiveRecord
   def find_by_token(token)
-    if @non_locked_paths.include?(token)
-      return false
-    end
+    return false if @non_locked_paths.include?(token)
 
     lock = @project.path_locks.find_by(path: token)
 
-    unless lock
-      @non_locked_paths << token
-    end
+    @non_locked_paths << token unless lock
 
     lock
   end
@@ -93,7 +79,7 @@ class Gitlab::PathLocksFinder
 
   # rubocop: disable CodeReuse/ActiveRecord
   def find_downstream(path)
-    @project.path_locks.find_by("path LIKE ?", "#{sanitize_sql_like(path)}%")
+    @project.path_locks.find_by("path LIKE ?", "#{sanitize_sql_like(path.delete_suffix('/'))}/%")
   end
   # rubocop: enable CodeReuse/ActiveRecord
 end

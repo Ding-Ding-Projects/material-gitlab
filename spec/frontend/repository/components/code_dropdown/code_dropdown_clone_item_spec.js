@@ -52,8 +52,25 @@ describe('CodeDropdownCloneItem', () => {
       expect(wrapper.findComponent(GlFormInputGroup).props('value')).toBe(link);
     });
 
-    it('sets the copy tooltip text', () => {
+    it('renders a list item that is not itself a tab stop', () => {
+      expect(wrapper.element.tagName).toBe('LI');
+      expect(wrapper.attributes('tabindex')).toBeUndefined();
+    });
+
+    it('names the copy button "Copy URL" by default', () => {
       expect(findCopyButton().attributes('title')).toBe('Copy URL');
+      expect(findCopyButton().attributes('aria-label')).toBe('Copy URL');
+    });
+
+    describe('when copyButtonLabel is passed', () => {
+      beforeEach(() => {
+        createComponent({ ...defaultPropsData, copyButtonLabel: 'Copy SSH clone URL' });
+      });
+
+      it('names the copy button with copyButtonLabel', () => {
+        expect(findCopyButton().attributes('title')).toBe('Copy SSH clone URL');
+        expect(findCopyButton().attributes('aria-label')).toBe('Copy SSH clone URL');
+      });
     });
 
     it('sets the copy tooltip link', () => {
@@ -64,11 +81,15 @@ describe('CodeDropdownCloneItem', () => {
       expect(findCopyButton().attributes('data-testid')).toBe(testId);
     });
 
-    it('shows toast when dropdown item is clicked', async () => {
-      findCopyButton().vm.$emit('click');
-      await nextTick();
+    describe('when dropdown item is clicked', () => {
+      beforeEach(async () => {
+        findCopyButton().vm.$emit('click');
+        await nextTick();
+      });
 
-      expect(mockToastShow).toHaveBeenCalledWith('Copied');
+      it('shows toast', () => {
+        expect(mockToastShow).toHaveBeenCalledWith('Copied');
+      });
     });
 
     it('tracks the copy event if tracking is passed', async () => {

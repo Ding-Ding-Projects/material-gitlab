@@ -3,7 +3,7 @@
 # Only use Lograge for Rails
 unless Gitlab::Runtime.sidekiq?
   Rails.application.reloader.to_prepare do
-    filename = File.join(Rails.root, 'log', "#{Rails.env}_json.log")
+    filename = Rails.root.join("log", "#{Rails.env}_json.log").to_s
 
     Rails.application.configure do
       config.lograge.enabled = true
@@ -14,7 +14,7 @@ unless Gitlab::Runtime.sidekiq?
       config.lograge.formatter = Lograge::Formatters::Json.new
       config.lograge.logger = ActiveSupport::Logger.new(filename,
         level: Gitlab::Utils.to_rails_log_level(ENV["GITLAB_LOG_LEVEL"], :info))
-      config.lograge.before_format = ->(data, payload) do
+      config.lograge.before_format = ->(data, _payload) do
         data.delete(:error)
         data[:db_duration_s] = Gitlab::Utils.ms_to_round_sec(data.delete(:db)) if data[:db]
         data[:view_duration_s] = Gitlab::Utils.ms_to_round_sec(data.delete(:view)) if data[:view]

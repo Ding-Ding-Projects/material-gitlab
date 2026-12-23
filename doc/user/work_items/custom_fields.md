@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Create and use custom fields for work items to track specific information unique to your workflow. Configure field types to enhance planning and reporting capabilities."
 title: Custom fields
 ---
@@ -18,6 +18,12 @@ title: Custom fields
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/479571) in GitLab 17.11 [with a feature flag](../../administration/feature_flags/_index.md) named `custom_fields_feature`.
   Enabled on GitLab.com, GitLab Self-Managed, and GitLab Dedicated.
 - [Generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/479571) in GitLab 18.0. Feature flag `custom_fields_feature` removed.
+- Custom fields for tickets [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/580397) in GitLab 19.5 [with a feature flag](../../administration/feature_flags/_index.md) named
+  `work_item_ticket_migration`. Disabled by default.
+- Custom fields for tickets [enabled on GitLab.com, GitLab Self-Managed, and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/work_items/630485) in GitLab 19.6.
+- Custom fields for tickets [generally available](https://gitlab.com/groups/gitlab-org/-/work_items/10772) in GitLab 19.7.
+  Feature flag `work_item_ticket_migration` removed.
+- Date field type [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/510518) in GitLab 19.7.
 
 {{< /history >}}
 
@@ -33,6 +39,7 @@ Choose from various field types to accommodate different data requirements and p
 - Multi-select
 - Number
 - Text
+- Date
 
 ## Configure custom fields for a group
 
@@ -56,24 +63,25 @@ Prerequisites:
 
 To create a custom field:
 
-1. In the top bar, select **Search or go to** and find your group.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
    This group must be at the top level.
-1. In the left sidebar, select **Settings** > **Work items**.
-1. Select **Create field**.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="Work items" >}}.
+1. Select {{< ui text="WorkItem|Create field" >}}.
 1. Complete the fields:
-   - In **Type**, select what type the field should be:
+   - In {{< ui text="WorkItemCustomField|Type" >}}, select what type the field should be:
      - Single-select
      - Multi-select
      - Number
      - Text field
+     - Date
 
      The field type cannot be changed after you create the field.
-   - In **Use on**, select the work item types where you want this field to be available.
-   - In **Options** (on single-select and multi-select fields), enter the possible select options.
+   - In {{< ui text="WorkItemCustomField|Use on" >}}, select the work item types where you want this field to be available.
+   - In {{< ui text="WorkItemCustomField|Options" >}} (on single-select and multi-select fields), enter the possible select options.
      A single-select or multi-select field can have at most 50 select options.
      - Reorder options by dragging the grip icon ({{< icon name="grip" >}}) to the left of each option.
      - To add multiple options at once, select the input and paste a list of items, one per line.
-1. Select **Save**.
+1. Select {{< ui text="Save" >}}.
 
 ### Edit a custom field
 
@@ -87,12 +95,12 @@ Prerequisites:
 
 To edit a custom field:
 
-1. In the top bar, select **Search or go to** and find your group.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
    This group must be at the top level.
-1. In the left sidebar, select **Settings** > **Work items**.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="Work items" >}}.
 1. Next to the field you want to edit, select **Edit `<field name>`** ({{< icon name="pencil" >}}).
 1. Make changes to any of the fields.
-1. Select **Update**.
+1. Select {{< ui text="Update" >}}.
 
 ### Archive a custom field
 
@@ -105,9 +113,9 @@ Prerequisites:
 
 To archive a custom field:
 
-1. In the top bar, select **Search or go to** and find your group.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
    This group must be at the top level.
-1. In the left sidebar, select **Settings** > **Work items**.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="Work items" >}}.
 1. Next to the field you want to archive, select **Archive `<field name>`** ({{< icon name="archive" >}}).
 
 ### Unarchive a custom field
@@ -121,10 +129,10 @@ Prerequisites:
 
 To unarchive a custom field:
 
-1. In the top bar, select **Search or go to** and find your group.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
    This group must be at the top level.
-1. In the left sidebar, select **Settings** > **Work items**.
-1. Select the **Archived** tab to list archived fields.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="Work items" >}}.
+1. Select {{< ui text="WorkItem|Archived" >}} to list archived fields.
 1. Next to the field you want to unarchive, select **Unarchive `<field name>`** ({{< icon name="redo" >}}).
 
 ## Set custom field values for a work item
@@ -137,7 +145,7 @@ Prerequisites:
 - If you have the Guest role, you can set custom fields only when creating a work item.
 
 1. Go to a work item.
-1. In the right sidebar, find the section for the custom field you want to edit, and then select **Edit**.
+1. In the right sidebar, find the section for the custom field you want to edit, and then select {{< ui text="Edit" >}}.
 1. Enter or select the desired value.
    - A text field value can have at most 1024 characters.
 1. Select any area outside the field.
@@ -210,6 +218,20 @@ Text fields work well for:
 - Contact information
 - Brief notes or comments
 - URLs or links
+
+### Date fields
+
+Use date fields when:
+
+- You need to record a single date that the start date and due date do not cover.
+- You want each value to be a date instead of free-form text.
+
+Date fields work well for:
+
+- Launch or release dates
+- Customer commitment dates
+- Review or audit dates
+- Contract or renewal dates
 
 ## Naming conventions for custom fields
 

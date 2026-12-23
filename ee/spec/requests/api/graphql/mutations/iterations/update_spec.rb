@@ -33,9 +33,12 @@ RSpec.describe 'Updating an Iteration', feature_category: :team_planning do
   end
 
   context 'when the user does not have permission' do
+    before_all do
+      group.add_guest(current_user)
+    end
+
     before do
       stub_licensed_features(iterations: true)
-      group.add_guest(current_user)
     end
 
     it_behaves_like 'a mutation that returns a top-level access error'
@@ -57,8 +60,8 @@ RSpec.describe 'Updating an Iteration', feature_category: :team_planning do
 
       it_behaves_like 'a mutation that returns top-level errors' do
         let(:match_errors) do
-          include('The resource that you are attempting to access does not '\
-                  'exist or you don\'t have permission to perform this action')
+          include('The resource that you are attempting to access does not ' \
+            'exist or you don\'t have permission to perform this action')
         end
       end
     end

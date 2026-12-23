@@ -135,7 +135,6 @@ export default {
   },
   i18n: {
     frameworksDropdownPlaceholder,
-    createNewFramework: s__('ComplianceReport|Create a new framework'),
   },
 };
 </script>
@@ -158,7 +157,7 @@ export default {
     @hidden="updateFrameworks"
     @search="frameworkSearchQuery = $event"
   >
-    <template v-if="glSlots().toggle" #toggle><slot name="toggle"></slot></template>
+    <template v-if="glSlots().toggle" #toggle><slot name="toggle" /></template>
     <template #list-item="{ item }">
       <div class="gl-mr-2">
         <framework-badge popover-mode="hidden" :framework="getFrameworkById(item.value)" />
@@ -175,7 +174,7 @@ export default {
           class="!gl-mt-2 !gl-justify-start"
           @click="createNewFramework"
         >
-          {{ $options.i18n.createNewFramework }}
+          {{ s__('ComplianceReport|Create a new framework') }}
         </gl-button>
       </div>
     </template>

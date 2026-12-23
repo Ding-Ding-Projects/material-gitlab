@@ -7,6 +7,8 @@ module Types
         graphql_name 'TrialUsage'
         description 'Trial usage statistics'
 
+        authorize_granular_token parent_authorizes: :read_subscription_usage
+
         authorize :read_subscription_usage
 
         field :credits_used, GraphQL::Types::Float,

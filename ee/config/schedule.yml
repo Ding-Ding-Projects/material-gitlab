@@ -2,6 +2,10 @@
 # This is loaded in addition to config/schedule.yml when Gitlab.ee? is true
 ---
 
+ai_flow_schedule_worker:
+  class: Ai::FlowScheduleWorker
+  cron: "3-59/10 * * * *"
+
 ai_active_context_bulk_process_worker:
   class: Ai::ActiveContext::BulkProcessWorker
   cron: "*/1 * * * *"
@@ -22,13 +26,33 @@ ai_catalog_items_aggregate_last30_day_usage_worker:
   class: Ai::Catalog::Items::AggregateLast30DayUsageWorker
   cron: "0 0 * * *"
 
+ai_compliance_anthropic_schedule_ingestion_worker:
+  class: Ai::Compliance::Anthropic::ScheduleIngestionWorker
+  cron: "17 */6 * * *"
+
 ai_conversation_cleanup_cron_worker:
   class: Ai::Conversation::CleanupCronWorker
   cron: "0 * * * *"
 
+ai_dump_token_daily_usage_write_buffer_cron_worker:
+  class: Ai::DumpTokenDailyUsageWriteBufferCronWorker
+  cron: "*/5 * * * *"
+
+ai_duo_workflows_cleanup_session_capsules_worker:
+  class: Ai::DuoWorkflows::CleanupSessionCapsulesWorker
+  cron: "*/15 * * * *"
+
+ai_duo_workflows_cleanup_session_files_worker:
+  class: Ai::DuoWorkflows::CleanupSessionFilesWorker
+  cron: "40 * * * *"
+
 ai_duo_workflows_fail_stuck_workflows_worker:
   class: Ai::DuoWorkflows::FailStuckWorkflowsWorker
   cron: "*/30 * * * *"
+
+ai_duo_workflows_sync_session_credits_cron_worker:
+  class: Ai::DuoWorkflows::SyncSessionCreditsCronWorker
+  cron: ~  # set dynamically in lib/gitlab/sidekiq_config/cron_job_initializer.rb
 
 analytics_cycle_analytics_consistency_worker:
   class: Analytics::CycleAnalytics::ConsistencyWorker
@@ -54,9 +78,13 @@ analytics_dump_ai_user_metrics_database_write_buffer_cron_worker:
   class: Analytics::DumpAiUserMetricsWriteBufferCronWorker
   cron: "*/10 * * * *"
 
-analytics_refresh_ai_events_counts_cron_worker:
-  class: Analytics::AiAnalytics::EventsCountAggregationWorker
-  cron: "*/5 * * * *"
+analytics_knowledge_graph_auto_index_worker:
+  class: Analytics::KnowledgeGraph::AutoIndexWorker
+  cron: "0 * * * *"
+
+analytics_orbit_schedule_disable_ended_trials_worker:
+  class: Analytics::Orbit::ScheduleDisableEndedTrialsWorker
+  cron: "15 * * * *"
 
 analytics_value_stream_dashboard_count_worker:
   class: Analytics::ValueStreamDashboard::CountWorker
@@ -69,6 +97,46 @@ app_sec_dast_profile_schedule_worker:
 arkose_blocked_users_report_worker:
   class: Arkose::BlockedUsersReportWorker
   cron: "0 6 * * *"
+
+artifact_registry_air_gapped_usage_cron_worker:
+  class: ArtifactRegistry::AirGappedUsageCronWorker
+  cron: "0 1 * * * UTC"
+
+artifact_registry_billing_state_run_worker:
+  class: ArtifactRegistry::BillingStateRunWorker
+  cron: "*/30 * * * *"
+
+artifact_registry_connected_usage_cron_worker:
+  class: ArtifactRegistry::ConnectedUsageCronWorker
+  cron: "23 * * * *"
+
+artifact_registry_usage_limit_lift_sweep_worker:
+  class: ArtifactRegistry::UsageLimitLiftSweepWorker
+  cron: "*/5 * * * *"
+
+audit_events_streaming_nats_consumer_worker:
+  class: AuditEvents::Streaming::NatsConsumerWorker
+  cron: "*/1 * * * *"
+
+background_operation_dependency_firewall_prevented_packages_delete_expired:
+  class: Database::BackgroundOperation::CronEnqueueWorker
+  cron: "15 2 * * *"
+  args:
+    job_class_name: "DependencyFirewallPreventedPackagesDeleteExpired"
+    table_name: "dependency_firewall_prevented_packages"
+    column_name: "id"
+
+background_operation_work_item_agent_plan_versions_delete_expired:
+  class: Database::BackgroundOperation::CronEnqueueWorker
+  cron: "45 2 * * *"
+  args:
+    job_class_name: "WorkItemAgentPlanVersionsDeleteExpired"
+    table_name: "work_item_agent_plan_versions"
+    column_name: "id"
+
+cd_rollouts_prune_incoming_events_worker:
+  class: Cd::Rollouts::PruneIncomingEventsWorker
+  cron: "40 1 * * *"
 
 ci_namespace_mirrors_consistency_check_worker:
   class: Database::CiNamespaceMirrorsConsistencyCheckWorker
@@ -90,6 +158,10 @@ click_house_ci_finished_builds_sync_worker:
 
 click_house_dump_all_write_buffers_cron_worker:
   class: ClickHouse::DumpAllWriteBuffersCronWorker
+  cron: "*/2 * * * *"
+
+click_house_duo_workflows_model_aliases_sync_cron_worker:
+  class: ClickHouse::DuoWorkflowsModelAliasesSyncCronWorker
   cron: "*/5 * * * *"
 
 click_house_event_authors_consistency_cron_worker:
@@ -104,14 +176,14 @@ click_house_events_sync_worker:
   class: ClickHouse::EventsSyncWorker
   cron: "*/3 * * * *"
 
+click_house_namespace_organizations_sync_cron_worker:
+  class: ClickHouse::NamespaceOrganizationsSyncCronWorker
+  cron: "*/30 * * * *"
+
 click_house_rebuild_materialized_view_cron_worker:
   class: ClickHouse::RebuildMaterializedViewCronWorker
   cron: "*/10 * * * *"
 
-
-compliance_violations_consistency_worker:
-  class: ComplianceManagement::MergeRequests::ComplianceViolationsConsistencyWorker
-  cron: "0 1 * * *"
 
 delete_expired_dependency_exports_worker:
   class: Sbom::DeleteExpiredExportsWorker
@@ -120,6 +192,14 @@ delete_expired_dependency_exports_worker:
 delete_expired_vulnerability_exports_worker:
   class: Vulnerabilities::DeleteExpiredExportsWorker
   cron: "0 4 * * *"
+
+dependency_management_prune_remediations_worker:
+  class: DependencyManagement::PruneRemediationsWorker
+  cron: "40 4 * * *"
+
+search_elastic_change_trigger_cron_worker:
+  class: Search::Elastic::ChangeTriggerCronWorker
+  cron: "*/1 * * * *"
 
 search_elastic_cluster_reindexing_cron_worker:
   class: Search::Elastic::ClusterReindexingCronWorker
@@ -153,12 +233,20 @@ geo_ci_job_artifact_verification_summary_calculator_worker:
   class: Geo::CiJobArtifactVerificationSummaryCalculatorWorker
   cron: "* * * * *"
 
+geo_logical_replication_heartbeat_worker:
+  class: Geo::LogicalReplicationHeartbeatWorker
+  cron: "* * * * *"
+
 geo_metrics_update_worker:
   class: Geo::MetricsUpdateWorker
   cron: "*/1 * * * *"
 
 geo_prune_event_log_worker:
   class: Geo::PruneEventLogWorker
+  cron: "*/5 * * * *"
+
+geo_registry_blob_location_backfill_cron_worker:
+  class: Geo::RegistryBlobLocationBackfillCronWorker
   cron: "*/5 * * * *"
 
 geo_registry_sync_worker:
@@ -205,6 +293,10 @@ historical_data_worker:
   class: HistoricalDataWorker
   cron: "0 12 * * *"
 
+import_sync_repositories_schedule_repairs_cron_worker:
+  class: Import::Sync::Repositories::ScheduleRepairsCronWorker
+  cron: "*/30 * * * *"
+
 incident_management_persist_oncall_rotation_worker:
   class: IncidentManagement::OncallRotations::PersistAllRotationsShiftsJob
   cron: "*/5 * * * *"
@@ -244,6 +336,10 @@ ldap_sync_worker:
 licenses_reset_submit_license_usage_data_banner:
   class: Licenses::ResetSubmitLicenseUsageDataBannerWorker
   cron: "0 0 * * *"
+
+mcp_audit_close_idle_sessions_worker:
+  class: Mcp::Audit::CloseIdleSessionsWorker
+  cron: "*/5 * * * *"
 
 members_schedule_prune_deletions_worker:
   class: Members::SchedulePruneDeletionsWorker
@@ -285,6 +381,10 @@ package_metadata_malware_advisories_sync_worker:
   class: PackageMetadata::MalwareAdvisoriesSyncWorker
   cron: "*/5 * * * *"
 
+package_metadata_package_versions_sync_worker:
+  class: PackageMetadata::PackageVersionsSyncWorker
+  cron: "*/5 * * * *"
+
 pause_control_resume_worker:
   class: PauseControl::ResumeWorker
   cron: "*/5 * * * *"
@@ -317,6 +417,10 @@ emit_secrets_stored_billable_event_cron_worker:
   class: SecretsManagement::EmitSecretsStoredBillableEventCronWorker
   cron: "30 4 * * *"
 
+refresh_billable_usage_daily_totals_cron_worker:
+  class: Utilization::BillableUsage::RefreshDailyTotalsCronWorker
+  cron: "15 * * * *"
+
 report_security_policies_metrics_worker:
   class: Security::Policies::ReportSecurityPoliciesMetricsWorker
   cron: "*/1 * * * *"
@@ -341,6 +445,14 @@ search_zoekt_scheduling_worker:
   class: Search::Zoekt::SchedulingWorker
   cron: "*/1 * * * *"
 
+sec_namespace_mirrors_consistency_check_worker:
+  class: Database::SecNamespaceMirrorsConsistencyCheckWorker
+  cron: "1-57/4 * * * *"
+
+sec_project_mirrors_consistency_check_worker:
+  class: Database::SecProjectMirrorsConsistencyCheckWorker
+  cron: "3-59/4 * * * *"
+
 security_analyzer_namespace_statuses_schedule_worker:
   class: Security::AnalyzerNamespaceStatuses::ScheduleWorker
   cron: "0 8 * * 0"
@@ -352,6 +464,18 @@ security_create_orchestration_policy_worker:
 security_dependency_firewall_flush_activity_stats_write_buffer_cron_worker:
   class: Security::DependencyFirewall::FlushActivityStatsWriteBufferCronWorker
   cron: "*/5 * * * *"
+
+security_dependency_firewall_flush_prevented_packages_write_buffer_cron_worker:
+  class: Security::DependencyFirewall::FlushPreventedPackagesWriteBufferCronWorker
+  cron: "*/5 * * * *"
+
+security_dependency_firewall_schedule_daily_group_prevented_stats_refresh_cron_worker:
+  class: Security::DependencyFirewall::ScheduleDailyGroupPreventedStatsRefreshCronWorker
+  cron: "5 0 * * * UTC"
+
+security_dependency_firewall_schedule_daily_namespace_monitor_stats_refresh_cron_worker:
+  class: Security::DependencyFirewall::ScheduleDailyNamespaceMonitorStatsRefreshCronWorker
+  cron: "20 0 * * * UTC"
 
 security_destroy_expired_sbom_scans_worker:
   class: Security::VulnerabilityScanning::DestroyExpiredSbomScansWorker
@@ -377,9 +501,17 @@ security_scan_execution_policies_schedule_worker:
   class: Security::ScanExecutionPolicies::ScheduleWorker
   cron: "* * * * *"
 
+security_scan_result_policies_sweep_stale_running_violations_worker:
+  class: Security::ScanResultPolicies::SweepStaleRunningViolationsWorker
+  cron: "*/30 * * * *"
+
+govern_policy_engine_settings_drift_check_worker:
+  class: Govern::PolicyEngine::SettingsDriftCheckWorker
+  cron: "0 4 * * *"
+
 security_scans_purge_worker:
   class: Security::Scans::PurgeWorker
-  cron: "0 */4 * * 6,0"
+  cron: "0 */3 * * *"
 
 security_unassign_policy_configurations_for_expired_licenses_worker:
   class: Security::UnassignPolicyConfigurationsForExpiredLicensesCronWorker
@@ -432,3 +564,7 @@ vulnerability_orphaned_remediations_cleanup_worker:
 vulnerability_statistics_schedule_worker:
   class: Vulnerabilities::Statistics::ScheduleWorker
   cron: "15 1,20 * * *"
+
+workforce_schedule_hierarchy_syncs_worker:
+  class: Workforce::ScheduleHierarchySyncsWorker
+  cron: "23 3 * * *"

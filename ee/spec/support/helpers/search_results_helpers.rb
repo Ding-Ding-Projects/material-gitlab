@@ -1,11 +1,14 @@
 # frozen_string_literal: true
 
 module SearchResultHelpers
-  # @param target [Symbol] search target, e.g. "merge_requests", "blobs"
-  def expect_search_results(users, target, expected_count: nil, expected_objects: nil, pending: false, context: nil)
-    # TODO: https://gitlab.com/gitlab-org/gitlab/issues/32645
-    pending("https://gitlab.com/gitlab-org/gitlab/issues/32645") if pending
-
+  # @param users [User, nil, Array<User, nil>] users to search as; pass nil inside an array for an anonymous user
+  # @param target [String, Symbol] search target, e.g. "merge_requests", "blobs"
+  # @param expected_count [Integer, nil] expected value of the target's count method
+  # @param expected_objects [Array, nil] objects the target must return, in any order
+  # @param context [String, nil] prefix for the expected count failure message
+  # @yieldparam user [User, nil] user to search as
+  # @yieldreturn [Object] search results that respond to #objects(target)
+  def expect_search_results(users, target, expected_count: nil, expected_objects: nil, context: nil)
     users = Array(users)
     target = target.to_s
 
@@ -21,9 +24,7 @@ module SearchResultHelpers
         expect(actual_count).to eq(expected_count), "#{prefix}#{target} expected count to be #{expected_count} for #{user_name}, got #{actual_count}: #{objects}"
       end
 
-      if expected_objects
-        expect(objects).to contain_exactly(*expected_objects)
-      end
+      expect(objects).to match_array(expected_objects) if expected_objects
     end
   end
 end

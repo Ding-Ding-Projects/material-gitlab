@@ -60,7 +60,7 @@ RSpec.describe 'getting Incident Management on-call shifts', feature_category: :
     )
   end
 
-  context 'performance' do
+  context 'for performance' do
     shared_examples 'avoids N+1 queries' do
       specify do
         base_count = ActiveRecord::QueryRecorder.new do
@@ -83,6 +83,21 @@ RSpec.describe 'getting Incident Management on-call shifts', feature_category: :
       let(:action) { create(:incident_management_oncall_rotation, :with_participants, schedule: rotation.schedule) }
 
       it_behaves_like 'avoids N+1 queries'
+    end
+  end
+
+  context 'when authenticated with a granular personal access token' do
+    let(:user) { current_user }
+    let(:boundary_object) { project }
+    let(:fields) { 'nodes { rotations { nodes { participants { nodes { colorPalette } } } } }' }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_project, :read_incident_management_oncall_schedule] do
+      let(:skipped_data_path) do
+        [:project, :incident_management_oncall_schedules, :nodes, 0, :rotations, :nodes, 0, :participants, :nodes, 0,
+          :color_palette]
+      end
     end
   end
 end

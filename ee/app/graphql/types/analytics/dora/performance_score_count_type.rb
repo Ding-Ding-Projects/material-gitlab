@@ -8,6 +8,8 @@ module Types
         graphql_name 'DoraPerformanceScoreCount'
         description 'Aggregated DORA score counts for projects for the last complete month.'
 
+        authorize_granular_token parent_authorizes: :read_dora_metric
+
         connection_type_class PerformanceScoreConnectionType
 
         field :metric_name, GraphQL::Types::String,

@@ -29,6 +29,18 @@ describe('ListComponentScope', () => {
     expect(findPolicyScopeRenderer().props('isInstanceLevel')).toBe(true);
   });
 
+  it.each`
+    namespaceType              | linkedSppItems                | isGroup
+    ${NAMESPACE_TYPES.GROUP}   | ${[]}                         | ${true}
+    ${NAMESPACE_TYPES.PROJECT} | ${[{ id: '1' }, { id: '2' }]} | ${false}
+  `(
+    'passes isGroup=$isGroup to renderer on a $namespaceType page',
+    ({ namespaceType, linkedSppItems, isGroup }) => {
+      createComponent({ propsData: { linkedSppItems }, provide: { namespaceType } });
+      expect(findPolicyScopeRenderer().props('isGroup')).toBe(isGroup);
+    },
+  );
+
   it('forwards linkedSppItems to renderer', () => {
     const linkedSppItems = [{ id: '1' }, { id: '2' }];
     createComponent({ propsData: { linkedSppItems } });

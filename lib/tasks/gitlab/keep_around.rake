@@ -34,7 +34,7 @@ namespace :gitlab do
 
     def add_pipeline_shas(project, csv)
       logger.info "Checking pipeline shas..."
-      project.all_pipelines.select(:id, :sha, :before_sha).find_each do |pipeline|
+      ::Ci::ProjectPipelines.new(project).all_pipelines.select(:id, :sha, :before_sha).find_each do |pipeline|
         add_match(csv, pipeline.sha, ::Ci::Pipeline.name)
         # before_sha has a project fallback to produce a blank sha. For this
         # purpose we would prefer not to load project so we are loading the
@@ -55,7 +55,9 @@ namespace :gitlab do
       logger.info "Checking merge request diff shas..."
       [project, project.forked_from_project].compact.each do |project|
         MergeRequestDiff.by_project_id(project).each_batch(of: 100) do |batch|
-          batch.select(:id, :start_commit_sha, :head_commit_sha, :diff_type).each do |diff|
+          # Load full records: head_commit_sha falls back to the diff's commits
+          # when the column is NULL, and that fallback reads other attributes.
+          batch.each do |diff|
             next if diff.merge_head?
 
             add_match(csv, diff.start_commit_sha, MergeRequestDiff.name)

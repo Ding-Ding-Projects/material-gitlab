@@ -18,8 +18,9 @@ const DATA = {
 describe('TwoDimensionsAreaChart', () => {
   let wrapper;
 
-  const createComponent = (props = {}) => {
+  const createComponent = (props = {}, provide = {}) => {
     wrapper = shallowMountExtended(TwoDimensionsAreaChart, {
+      provide,
       propsData: {
         data: DATA,
         primaryDimension: PRIMARY_DIM,
@@ -57,6 +58,20 @@ describe('TwoDimensionsAreaChart', () => {
     ]);
   });
 
+  it('draws one page of groups, keeping every series', () => {
+    createComponent({
+      data: { nodes: [...DATA.nodes, { week: '2026-W25', language: 'go', totalCount: 1 }] },
+      page: 1,
+      pageSize: 2,
+    });
+
+    expect(findChart().props('data')).toEqual([
+      { name: 'ruby', stack: 'secondary-dimension', data: [['2026-W25', 0]] },
+      { name: 'python', stack: 'secondary-dimension', data: [['2026-W25', 0]] },
+      { name: 'go', stack: 'secondary-dimension', data: [['2026-W25', 1]] },
+    ]);
+  });
+
   it('labels the axes from both dimensions and the metric', () => {
     expect(findChart().props('option').xAxis).toMatchObject({
       name: 'Week by Language',
@@ -76,17 +91,21 @@ describe('TwoDimensionsAreaChart', () => {
       expect(yAxisOption().axisLabel.formatter(2500000)).toBe('2.5M');
     });
 
-    it('formats the y-axis as a compact duration when the metric is a quantile', () => {
-      createComponent({
-        metric: {
-          key: 'durationQuantile',
-          label: 'p95',
-          name: 'durationQuantile',
-          type: 'metric',
-        },
+    describe('when the metric is a quantile', () => {
+      beforeEach(() => {
+        createComponent({
+          metric: {
+            key: 'durationQuantile',
+            label: 'p95',
+            name: 'durationQuantile',
+            type: 'metric',
+          },
+        });
       });
 
-      expect(yAxisOption().axisLabel.formatter(10000)).toBe('2.8h');
+      it('formats the y-axis as a compact duration', () => {
+        expect(yAxisOption().axisLabel.formatter(10000)).toBe('2.8h');
+      });
     });
   });
 
@@ -198,6 +217,20 @@ describe('TwoDimensionsAreaChart', () => {
 
       expect(w.text()).toContain('1,234');
       expect(w.text()).toContain('567');
+    });
+  });
+
+  describe('accessible title', () => {
+    it('names the chart with the panel title inside a dashboard panel', () => {
+      createComponent({}, { getVisualizationTitle: () => 'Panel title' });
+
+      expect(findChart().attributes('accessible-title')).toBe('Panel title');
+    });
+
+    it('has no chart title outside a dashboard panel', () => {
+      createComponent();
+
+      expect(findChart().attributes('accessible-title')).toBe('');
     });
   });
 });

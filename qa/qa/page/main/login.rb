@@ -65,12 +65,9 @@ module QA
 
         def sign_in_using_credentials(user: nil, skip_page_validation: false, raise_on_invalid_login: true)
           using_wait_time 0 do
-            set_initial_password_if_present
+            prepare_sign_in
 
             test_user = user || Runtime::User::Store.test_user
-
-            # Requires refresh to get updated valid session cookie from server
-            page.refresh if QA::Runtime::Env.running_against_cell?
 
             if test_user.ldap_user?
               sign_in_using_ldap_credentials(user: test_user)
@@ -86,7 +83,7 @@ module QA
 
         def sign_in_using_admin_credentials
           using_wait_time 0 do
-            set_initial_password_if_present
+            prepare_sign_in
             sign_in_using_gitlab_credentials(user: admin_user)
           end
 
@@ -268,6 +265,15 @@ module QA
           fill_element 'password-field', Runtime::User.password
           fill_element 'password-confirmation-field', Runtime::User.password
           click_element 'change-password-button'
+        end
+
+        def prepare_sign_in
+          set_initial_password_if_present
+
+          # Requires refresh to swap the cell routing cookie for a valid session cookie from the server.
+          # Not needed when the HTTP Router routes the user by claims. Remove once no pipeline sets the cookie:
+          # https://gitlab.com/gitlab-com/gl-infra/tenant-scale/cells-infrastructure/team/-/work_items/978
+          page.refresh if QA::Runtime::Env.cell_routing_cookie?
         end
       end
     end

@@ -15,13 +15,10 @@ class ApprovalWrappedCodeOwnerRule < ApprovalWrappedRule
   end
 
   def branch_requires_code_owner_approval?
-    return false unless project.code_owner_approval_required_available?
-    return false if section_optional?
-
-    ProtectedBranch.branch_requires_code_owner_approval?(project, merge_request.target_branch)
+    # CODEOWNERS is checked last because it reads from Gitaly
+    ProtectedBranch.branch_requires_code_owner_approval?(project, merge_request.target_branch) &&
+      !section_optional?
   end
-
-  private
 
   def approvals_required_pre_merge
     strong_memoize(:approvals_required_pre_merge) do
@@ -31,6 +28,8 @@ class ApprovalWrappedCodeOwnerRule < ApprovalWrappedRule
       approval_rule.approvals_required
     end
   end
+
+  private
 
   def section_optional?
     Gitlab::CodeOwners.optional_section?(project, merge_request.target_branch_ref, section)

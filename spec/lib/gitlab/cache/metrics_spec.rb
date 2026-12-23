@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'prometheus/client'
 
 RSpec.describe Gitlab::Cache::Metrics, feature_category: :source_code_management do
   subject(:metrics) { described_class.new(metadata) }
@@ -33,7 +34,7 @@ RSpec.describe Gitlab::Cache::Metrics, feature_category: :source_code_management
   end
 
   describe '#increment_cache_hit' do
-    subject { metrics.increment_cache_hit(labels) }
+    subject(:increment_cache_hit) { metrics.increment_cache_hit(labels) }
 
     let(:labels) { {} }
 
@@ -49,7 +50,7 @@ RSpec.describe Gitlab::Cache::Metrics, feature_category: :source_code_management
           }
         ).once
 
-      subject
+      increment_cache_hit
     end
 
     context 'when labels redefine defaults' do
@@ -67,13 +68,13 @@ RSpec.describe Gitlab::Cache::Metrics, feature_category: :source_code_management
             }
           ).once
 
-        subject
+        increment_cache_hit
       end
     end
   end
 
   describe '#increment_cache_miss' do
-    subject { metrics.increment_cache_miss(labels) }
+    subject(:increment_cache_miss) { metrics.increment_cache_miss(labels) }
 
     let(:labels) { {} }
 
@@ -89,7 +90,7 @@ RSpec.describe Gitlab::Cache::Metrics, feature_category: :source_code_management
           }
         ).once
 
-      subject
+      increment_cache_miss
     end
 
     context 'when labels redefine defaults' do
@@ -107,7 +108,7 @@ RSpec.describe Gitlab::Cache::Metrics, feature_category: :source_code_management
             }
           ).once
 
-        subject
+        increment_cache_miss
       end
     end
   end

@@ -67,7 +67,7 @@ RSpec.describe 'notify/new_achievement_email.html.haml', feature_category: :user
     it 'does not render raw HTML tags', :skip_html_escaped_tags_check do
       render
 
-      expect(rendered).to have_no_selector('script')
+      expect(rendered).to have_no_css('script')
     end
   end
 
@@ -78,7 +78,7 @@ RSpec.describe 'notify/new_achievement_email.html.haml', feature_category: :user
       render
 
       expect(rendered).to have_content('<script>alert(1)</script>')
-      expect(rendered).to have_no_selector('script')
+      expect(rendered).to have_no_css('script')
     end
   end
 end

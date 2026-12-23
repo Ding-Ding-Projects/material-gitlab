@@ -2,7 +2,7 @@ import { GlFilteredSearchTokenSegment, GlFilteredSearchSuggestion } from '@gitla
 import { mount } from '@vue/test-utils';
 import { OPTIONS_NONE_ANY } from '~/vue_shared/components/filtered_search_bar/constants';
 import HealthToken from 'ee/vue_shared/components/filtered_search_bar/tokens/health_token.vue';
-import { HEALTH_SUGGESTIONS } from 'ee/vue_shared/components/filtered_search_bar//constants';
+import { HEALTH_SUGGESTIONS } from 'ee/vue_shared/components/filtered_search_bar/constants';
 import { mockHealthToken } from '../mock_data';
 
 describe('HealthToken', () => {

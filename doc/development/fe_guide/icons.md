@@ -9,11 +9,11 @@ We manage our own icon and illustration library in the [`gitlab-svgs`](https://g
 package. This package is published on [npm](https://www.npmjs.com/package/@gitlab/svgs),
 and is managed as a dependency with yarn. You can browse all available
 [icons and illustrations](https://design.gitlab.com/svgs/). To upgrade
-to a new version run `yarn upgrade @gitlab/svgs`.
+to a new version run `yarn up @gitlab/svgs`.
 
 ## Icons
 
-We are using SVG Icons in GitLab with a SVG Sprite.
+We are using SVG Icons in GitLab with an SVG Sprite.
 This means the icons are only loaded once, and are referenced through an ID.
 The sprite SVG is located under `/assets/icons.svg`.
 
@@ -22,26 +22,27 @@ The sprite SVG is located under `/assets/icons.svg`.
 To use a sprite Icon in HAML or Rails we use a specific helper function:
 
 ```ruby
-sprite_icon(icon_name, size: nil, css_class: '')
+sprite_icon(icon_name, size: nil, css_class: '', variant: nil)
 ```
 
 - **`icon_name`**: Use the `icon_name` for the SVG sprite in the list of
   ([GitLab SVGs](https://design.gitlab.com/svgs/)).
 - **`size` (optional)**: Use one of the following sizes: 16, 24, 32, 48, 72 (this
-  is translated into a `s16` class)
+  is translated into an `s16` class)
 - **`css_class` (optional)**: If you want to add additional CSS classes.
+- **`variant` (optional)**: Colors the icon with the matching `gl-fill-icon-*` class, for example `danger` adds `gl-fill-icon-danger`.
 
 **Example**
 
-```ruby
-= sprite_icon('issues', size: 72, css_class: 'icon-danger')
+```haml
+= sprite_icon('work-item-issue', size: 72, variant: 'danger')
 ```
 
 **Output from example above**
 
 ```html
-<svg class="s72 icon-danger">
-  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="/assets/icons.svg#issues"></use>
+<svg class="s72 gl-fill-icon-danger">
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="/assets/icons.svg#work-item-issue"></use>
 </svg>
 ```
 
@@ -64,7 +65,7 @@ export default {
 
 <template>
   <gl-icon
-    name="issues"
+    name="work-item-issue"
     :size="24"
     class="class-name"
   />
@@ -89,14 +90,14 @@ Use the following function inside JS to render an icon:
 
 To insert a loading spinner in HAML or Rails use the `gl_loading_icon` helper:
 
-```ruby
+```haml
 = gl_loading_icon
 ```
 
 You can include one or more of the following properties with the `gl_loading_icon` helper, as demonstrated
 by the examples that follow:
 
-- `inline` (optional): uses in an inline element if `true`, otherwise, a block element (default), with the spinner centered.
+- `inline` (optional): used in an inline element if `true`, otherwise, a block element (default), with the spinner centered.
 - `color` (optional): either `dark` (default) or `light`.
 - `size` (optional): either `sm` (default), `md`, `lg`, or `xl`.
 - `css_class` (optional): defaults to nothing, but can be used for utility classes to fine-tune alignment or spacing.
@@ -106,7 +107,7 @@ by the examples that follow:
 The following HAML expression generates a loading icon's markup and
 centers the icon.
 
-```ruby
+```haml
 = gl_loading_icon
 ```
 
@@ -115,7 +116,7 @@ centers the icon.
 The following HAML expression generates an inline loading icon's markup
 with a custom size. It also appends a margin utility class.
 
-```ruby
+```haml
 = gl_loading_icon(inline: true, size: 'lg', css_class: 'gl-mr-2')
 ```
 
@@ -155,7 +156,7 @@ Using the class `svg-content` around it ensures nice rendering.
 
 **Example**
 
-```ruby
+```haml
 .svg-content
   = image_tag 'illustrations/merge_requests.svg'
 ```
@@ -166,7 +167,7 @@ It is discouraged to pass down SVG paths from Rails. Instead of `Rails => Haml =
 
 To use an SVG illustration in a template import the SVG from `@gitlab/svgs`. You can find the available SVG paths via the [GitLab SVG Previewer](https://design.gitlab.com/svgs/illustrations).
 
-Below is an example of how to import an SVG illustration and use with the `GlEmptyState` component.
+Below is an example of how to import an SVG illustration and use it with the `GlEmptyState` component.
 
 Component:
 

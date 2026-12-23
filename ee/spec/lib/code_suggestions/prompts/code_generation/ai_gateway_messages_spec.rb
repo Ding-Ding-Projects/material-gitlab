@@ -3,12 +3,8 @@
 require 'spec_helper'
 require_relative 'ai_gateway_shared_examples'
 
-RSpec.describe CodeSuggestions::Prompts::CodeGeneration::AiGatewayMessages, feature_category: :code_suggestions do
+RSpec.describe CodeSuggestions::Prompts::CodeGeneration::AiGatewayMessages, :saas_gitlab_com_subscriptions, feature_category: :code_suggestions do
   let(:prompt_version) { 3 }
-
-  before do
-    stub_saas_features(gitlab_com_subscriptions: true)
-  end
 
   it_behaves_like 'code generation AI Gateway request params' do
     def expected_request_params

@@ -2,13 +2,19 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog, feature_category: :ai_catalog_curation do
   using RSpec::Parameterized::TableSyntax
 
-  describe '.available?' do
+  describe '.available_for_user?' do
     let_it_be(:user) { create(:user) }
 
-    subject(:available?) { described_class.available?(user) }
+    subject(:available?) { described_class.available_for_user?(user) }
+
+    context 'when user is nil' do
+      let(:user) { nil }
+
+      it { is_expected.to be(false) }
+    end
 
     context 'when SaaS', :saas do
       let_it_be(:non_member_group) do
@@ -84,8 +90,6 @@ RSpec.describe Ai::Catalog, feature_category: :workflow_catalog do
         let_it_be(:free_group) { create(:group, guests: user) }
 
         before do
-          user.instance_variable_set(:@gitlab_credits_purchases, nil)
-
           create(:gitlab_subscription_add_on_purchase, :gitlab_credits, namespace: free_group)
           create(:namespace_ai_settings, namespace: free_group, feature_settings: { duo_agent_platform_enabled: true })
         end
@@ -149,6 +153,58 @@ RSpec.describe Ai::Catalog, feature_category: :workflow_catalog do
     end
   end
 
+  describe '.available_for_project?' do
+    let(:project) { build(:project) }
+
+    subject(:available?) { described_class.available_for_project?(project) }
+
+    context 'when project is nil' do
+      let(:project) { nil }
+
+      it { is_expected.to be(false) }
+    end
+
+    where(:stage_check_available, :duo_features_enabled, :expectation) do
+      true  | true  | true
+      true  | false | false
+      false | true  | false
+      false | false | false
+    end
+
+    with_them do
+      before do
+        allow(::Gitlab::Llm::StageCheck).to receive(:available?)
+          .with(project, :ai_catalog).and_return(stage_check_available)
+        project.duo_features_enabled = duo_features_enabled
+      end
+
+      it { is_expected.to be expectation }
+    end
+  end
+
+  describe '.duo_agent_platform_available_for_user?' do
+    let_it_be(:user) { create(:user) }
+
+    it 'returns false without a user' do
+      expect(described_class.duo_agent_platform_available_for_user?(nil)).to be(false)
+    end
+
+    context 'when not SaaS' do
+      where(:dap_setting) { [true, false] }
+
+      with_them do
+        before do
+          ::Ai::Setting.for_organization(user.organization)
+            .update!(feature_settings: { duo_agent_platform_enabled: dap_setting })
+        end
+
+        it 'reads the organization setting' do
+          expect(described_class.duo_agent_platform_available_for_user?(user)).to be(dap_setting)
+        end
+      end
+    end
+  end
+
   describe '.duo_agent_platform_enabled_for_user?' do
     let_it_be_with_refind(:user) { create(:user) }
 
@@ -179,15 +235,14 @@ RSpec.describe Ai::Catalog, feature_category: :workflow_catalog do
     end
 
     context 'when SaaS', :saas do
-      where(:any_group_with_mcp_server_enabled, :result) do
-        true  | true
-        false | false
+      where(:group_trait, :result) do
+        :with_mcp_server_enabled  | true
+        :with_mcp_server_disabled | false
       end
 
       with_them do
         before do
-          allow(user).to receive(:any_group_with_mcp_server_enabled?)
-            .and_return(any_group_with_mcp_server_enabled)
+          create(:group, group_trait).add_developer(user)
         end
 
         it { is_expected.to be(result) }
@@ -307,6 +362,43 @@ RSpec.describe Ai::Catalog, feature_category: :workflow_catalog do
 
         it { is_expected.to eq(true_when_all_enabled) }
       end
+    end
+  end
+
+  describe '.provisioning_available?' do
+    let(:project) { build(:project) }
+
+    subject(:provisioning_available?) { described_class.provisioning_available?(project) }
+
+    where(:duo_features_enabled, :duo_features_enabled_locked, :expectation) do
+      true  | false | true
+      true  | true  | true
+      false | false | true
+      false | true  | false
+    end
+
+    with_them do
+      before do
+        allow(project).to receive(:duo_features_enabled).and_return(duo_features_enabled)
+        allow(project.project_setting).to receive(:duo_features_enabled_locked?)
+          .and_return(duo_features_enabled_locked)
+      end
+
+      it { is_expected.to be expectation }
+    end
+
+    context 'when project settings are unavailable' do
+      before do
+        allow(project).to receive_messages(duo_features_enabled: false, project_setting: nil)
+      end
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'when project is nil' do
+      let(:project) { nil }
+
+      it { is_expected.to be(false) }
     end
   end
 end

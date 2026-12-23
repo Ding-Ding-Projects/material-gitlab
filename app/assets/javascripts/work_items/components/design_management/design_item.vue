@@ -7,7 +7,7 @@ import {
   GlTooltipDirective,
 } from '@gitlab/ui';
 import { n__, __ } from '~/locale';
-import { designsProjectWorkItemPath } from '~/lib/utils/path_helpers/project';
+import { designsProjectWorkItemPath } from '~/lib/utils/path_helpers/work_items';
 import Timeago from '~/vue_shared/components/time_ago_tooltip.vue';
 import { ROUTES } from '../../constants';
 

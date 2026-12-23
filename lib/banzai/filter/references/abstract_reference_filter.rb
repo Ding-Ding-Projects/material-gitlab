@@ -25,7 +25,9 @@ module Banzai
         def references_in(text, pattern = object_class.reference_pattern)
           replace_references_in_text_with_html(Gitlab::Utils::Gsub.gsub_with_limit(text, pattern,
             limit: Banzai::Filter::FILTER_ITEM_LIMIT)) do |match_data|
-            if ident = identifier(match_data)
+            ident = identifier(match_data)
+
+            if ident
               yield match_data[0], ident, match_data.named_captures['project'],
                  match_data.named_captures['namespace'], match_data
             end
@@ -48,7 +50,7 @@ module Banzai
         #
         # This method has the contract that if a string `ref` refers to a
         # record `record`, then `parse_symbol(ref) == record_identifier(record)`.
-        def parse_symbol(symbol, match_data)
+        def parse_symbol(symbol, _match_data)
           symbol.to_i
         end
 
@@ -247,7 +249,7 @@ module Banzai
           wrap_link(link, object)
         end
 
-        def wrap_link(link, object)
+        def wrap_link(link, _object)
           link
         end
 
@@ -298,7 +300,7 @@ module Banzai
         # the default implementation of #object_link_content_html.
         #
         # Returns an Array of HTML Strings.  If you override this, ensure you return HTML by escaping any text.
-        def object_link_content_html_extras(object, matches)
+        def object_link_content_html_extras(_object, matches)
           extras = []
 
           if matches.names.include?("anchor") && matches[:anchor] && matches[:anchor] =~ /\A\#note_(\d+)\z/
@@ -312,7 +314,7 @@ module Banzai
           extras
         end
 
-        def object_link_title(object, matches)
+        def object_link_title(object, _matches)
           object.title
         end
 
@@ -328,7 +330,7 @@ module Banzai
 
         attr_accessor :reference_cache
 
-        def additional_object_attributes(object)
+        def additional_object_attributes(_object)
           {}
         end
       end

@@ -2,7 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe Mutations::Ai::Catalog::ItemConsumer::Create, feature_category: :workflow_catalog do
+RSpec.describe Mutations::Ai::Catalog::ItemConsumer::Create, :clean_gitlab_redis_rate_limiting,
+  feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
   include GraphqlHelpers
 
@@ -144,6 +145,52 @@ RSpec.describe Mutations::Ai::Catalog::ItemConsumer::Create, feature_category: :
     it_behaves_like 'an authorization failure'
   end
 
+  context 'when the user can read the catalog item but its visibility blocks the target project' do
+    let(:params) { super().except(:parent_item_consumer_id) }
+
+    shared_examples 'a visibility failure' do |message|
+      it 'returns the visibility reason and does not create a catalog item consumer', :aggregate_failures do
+        expect { execute }.not_to change { Ai::Catalog::ItemConsumer.count }
+
+        expect(graphql_errors).to be_nil
+        expect(graphql_data_at(:ai_catalog_item_consumer_create, :errors)).to contain_exactly(message)
+      end
+    end
+
+    context 'when the item is private in another project' do
+      let_it_be(:item, freeze: false) do
+        create(:ai_catalog_flow, :private, :with_released_version, project: item_project)
+      end
+
+      it_behaves_like 'a visibility failure', 'Item is private in another project'
+    end
+
+    context 'when the item is restricted to another top-level group' do
+      let_it_be(:item_group) { create(:group, guests: user) }
+      let_it_be(:item, freeze: false) do
+        create(:ai_catalog_flow, :restricted, :with_released_version, project: create(:project, group: item_group))
+      end
+
+      it_behaves_like 'a visibility failure',
+        "Item is restricted and cannot be used outside the owning project's top-level group"
+    end
+  end
+
+  context 'when the item has been deleted' do
+    before do
+      Ai::Catalog::Item.find(item.id).soft_delete
+    end
+
+    it 'returns the error and does not create a catalog item consumer', :aggregate_failures do
+      expect { execute }.not_to change { Ai::Catalog::ItemConsumer.count }
+
+      expect(graphql_errors).to be_nil
+      expect(graphql_data_at(:ai_catalog_item_consumer_create, :item_consumer)).to be_nil
+      expect(graphql_data_at(:ai_catalog_item_consumer_create, :errors))
+        .to contain_exactly(s_('AICatalog|Item cannot be enabled because it has been deleted'))
+    end
+  end
+
   context 'when target argument is provided neither group_id or project_id' do
     let(:target) { {} }
 
@@ -197,6 +244,172 @@ RSpec.describe Mutations::Ai::Catalog::ItemConsumer::Create, feature_category: :
 
   it_behaves_like 'a successful request', pinned_version_prefix: '3.2.1'
 
+  describe 'granular token authorization' do
+    let(:token_boundary_object) { consumer_project }
+    let(:token_permissions) { [:create_ai_catalog_item_consumer, :read_ai_catalog_item_consumer] }
+    let(:additional_scopes) do
+      [{ boundary: ::Authz::Boundary.for(:user), permissions: [assignable_name(:read_ai_catalog_item)] }]
+    end
+
+    let(:pat) do
+      create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(token_boundary_object),
+        permissions: token_permissions.map { |permission| assignable_name(permission) }.uniq,
+        additional_scopes: additional_scopes)
+    end
+
+    let(:mutation) { graphql_mutation(:ai_catalog_item_consumer_create, params, 'itemConsumer { id } errors') }
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+
+    def assignable_name(permission)
+      ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+    end
+
+    it 'returns the created item consumer', :aggregate_failures do
+      expect { request }.to change { Ai::Catalog::ItemConsumer.count }.by(1)
+
+      expect_graphql_errors_to_be_empty
+      expect(graphql_data_at(:ai_catalog_item_consumer_create, :item_consumer, :id))
+        .to eq(Ai::Catalog::ItemConsumer.find_by(project: consumer_project, item: item).to_global_id.to_s)
+    end
+
+    context 'when the token cannot read the item consumer' do
+      let(:token_permissions) { [:create_ai_catalog_item_consumer] }
+
+      it 'creates the item consumer without returning it', :aggregate_failures do
+        expect { request }.to change { Ai::Catalog::ItemConsumer.count }.by(1)
+
+        expect_graphql_errors_to_be_empty
+        expect(graphql_data_at(:ai_catalog_item_consumer_create, :item_consumer)).to be_nil
+        expect(Ai::Catalog::ItemConsumer.find_by(project: consumer_project, item: item)).to be_present
+      end
+    end
+
+    context 'when the token can only read item consumers' do
+      let(:token_permissions) { [:read_ai_catalog_item_consumer] }
+
+      it 'returns an access error and does not create an item consumer', :aggregate_failures do
+        expect { request }.not_to change { Ai::Catalog::ItemConsumer.count }
+
+        expect_graphql_errors_to_include(/requires a fine-grained personal access token/)
+      end
+    end
+
+    context 'when the token covers another project' do
+      let(:token_boundary_object) { item_project }
+
+      it 'returns an access error and does not create an item consumer', :aggregate_failures do
+        expect { request }.not_to change { Ai::Catalog::ItemConsumer.count }
+
+        expect_graphql_errors_to_include(/requires a fine-grained personal access token/)
+      end
+    end
+
+    context 'when the token cannot read catalog items' do
+      let(:additional_scopes) { [] }
+
+      it 'returns an access error and does not create an item consumer', :aggregate_failures do
+        expect { request }.not_to change { Ai::Catalog::ItemConsumer.count }
+
+        expect_graphql_errors_to_include(/you don't have permission to perform this action/)
+      end
+    end
+
+    context 'with a legacy token' do
+      let(:pat) { create(:personal_access_token, user: user, scopes: %w[api]) }
+
+      it 'returns the created item consumer', :aggregate_failures do
+        expect { request }.to change { Ai::Catalog::ItemConsumer.count }.by(1)
+
+        expect_graphql_errors_to_be_empty
+        expect(graphql_data_at(:ai_catalog_item_consumer_create, :item_consumer, :id))
+          .to eq(Ai::Catalog::ItemConsumer.find_by(project: consumer_project, item: item).to_global_id.to_s)
+      end
+
+      context 'when the group enforces fine-grained tokens' do
+        before do
+          ::NamespaceSetting.find_by!(namespace_id: consumer_group.id).update!(enforce_granular_tokens: true,
+            granular_tokens_enforced_after: Date.current)
+        end
+
+        it 'returns an access error and does not create an item consumer', :aggregate_failures do
+          expect { request }.not_to change { Ai::Catalog::ItemConsumer.count }
+
+          expect_graphql_errors_to_include(/requires a fine-grained personal access token/)
+        end
+      end
+    end
+
+    context 'with a group target' do
+      let_it_be(:target_group) { create(:group, owners: user) }
+      let_it_be(:target_group_project) { create(:project, group: target_group) }
+
+      let(:token_boundary_object) { target_group }
+      let(:params) { { item_id: item.to_global_id, target: { group_id: target_group.to_global_id } } }
+
+      before do
+        license = create(:license, plan: License::PREMIUM_PLAN)
+        stub_ee_application_setting(allow_top_level_group_owners_to_create_service_accounts: true)
+        allow(License).to receive(:current).and_return(license)
+        allow(license).to receive(:seats).and_return(User.service_account.count + 2)
+      end
+
+      it 'returns the created item consumer', :aggregate_failures do
+        expect { request }.to change { Ai::Catalog::ItemConsumer.count }.by(1)
+
+        expect_graphql_errors_to_be_empty
+        expect(graphql_data_at(:ai_catalog_item_consumer_create, :item_consumer, :id))
+          .to eq(Ai::Catalog::ItemConsumer.find_by(group: target_group, item: item).to_global_id.to_s)
+      end
+
+      context 'when the token covers only a project of the group' do
+        let(:token_boundary_object) { target_group_project }
+
+        it 'returns an access error and does not create an item consumer', :aggregate_failures do
+          expect { request }.not_to change { Ai::Catalog::ItemConsumer.count }
+
+          expect_graphql_errors_to_include(/requires a fine-grained personal access token/)
+        end
+      end
+
+      context 'when inheritance replaces the direct configuration of the group' do
+        let(:token_permissions) do
+          [:create_ai_catalog_item_consumer, :read_ai_catalog_item_consumer, :delete_ai_catalog_item_consumer]
+        end
+
+        let(:params) { super().merge(consumer_kind: 'INHERITANCE', replace_existing_direct_configurations: true) }
+
+        before do
+          create(:ai_catalog_item_consumer, group: target_group, item: item, pinned_version_prefix: '3.2.1',
+            service_account: create(:user, :service_account, provisioned_by_group: target_group))
+        end
+
+        def group_consumers
+          Ai::Catalog::ItemConsumer.where(group: target_group, item: item)
+        end
+
+        it 'replaces the direct configuration', :aggregate_failures do
+          request
+
+          expect_graphql_errors_to_be_empty
+          expect(group_consumers.direct).to be_empty
+          expect(graphql_data_at(:ai_catalog_item_consumer_create, :item_consumer, :id))
+            .to eq(group_consumers.inheritance.sole.to_global_id.to_s)
+        end
+
+        context 'when the token cannot delete item consumers' do
+          let(:token_permissions) { [:create_ai_catalog_item_consumer, :read_ai_catalog_item_consumer] }
+
+          it 'returns an access error and keeps the direct configuration', :aggregate_failures do
+            expect { request }.not_to change { Ai::Catalog::ItemConsumer.count }
+
+            expect_graphql_errors_to_include(/requires a fine-grained personal access token.*: Delete\]/)
+            expect(group_consumers.direct).to be_present
+          end
+        end
+      end
+    end
+  end
+
   context 'when a pinned_version is provided' do
     context 'and it is a released version' do
       let(:params) { super().merge(pinned_version: '1.2.3') }
@@ -205,12 +418,6 @@ RSpec.describe Mutations::Ai::Catalog::ItemConsumer::Create, feature_category: :
     end
 
     context 'and it does not resolve to a released version' do
-      # Item#resolve_version raises a dev exception on an unknown version; here that
-      # version is ordinary user input we validate, so swallow the raise in test env.
-      before do
-        allow(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
-      end
-
       let(:params) { super().merge(pinned_version: '9.9.9') }
 
       it 'returns an error and does not create a consumer' do
@@ -247,8 +454,36 @@ RSpec.describe Mutations::Ai::Catalog::ItemConsumer::Create, feature_category: :
       expect(service_account).to be_service_account
       expect(graphql_data_at(:ai_catalog_item_consumer_create, :item_consumer)).to match a_hash_including(
         'serviceAccount' => a_hash_including('id' => service_account.to_global_id.to_s),
-        'pinnedVersionPrefix' => '3.2.1'
+        'pinnedVersionPrefix' => '3.2.1',
+        'consumerKind' => 'DIRECT'
       )
+    end
+
+    context 'with consumerKind INHERITANCE' do
+      let(:params) { super().merge(consumer_kind: 'INHERITANCE') }
+
+      context 'when the ai_catalog_group_inherited_consumers feature flag is disabled' do
+        before do
+          stub_feature_flags(ai_catalog_group_inherited_consumers: false)
+        end
+
+        it 'returns an error and does not create a consumer', :aggregate_failures do
+          expect { execute }.not_to change { Ai::Catalog::ItemConsumer.count }
+
+          expect(graphql_data_at(:ai_catalog_item_consumer_create, :errors)).to include(
+            'Turning on agents and flows for a group and all its subgroups is not available'
+          )
+        end
+      end
+
+      it 'creates an inheritance-kind item consumer on the group', :aggregate_failures do
+        expect { execute }.to change { Ai::Catalog::ItemConsumer.count }.by(1)
+
+        expect(graphql_data_at(:ai_catalog_item_consumer_create, :item_consumer)).to match a_hash_including(
+          'group' => a_hash_including('id' => group.to_global_id.to_s),
+          'consumerKind' => 'INHERITANCE'
+        )
+      end
     end
   end
 
@@ -292,6 +527,73 @@ RSpec.describe Mutations::Ai::Catalog::ItemConsumer::Create, feature_category: :
         'project' => a_hash_including('id' => consumer_project.to_global_id.to_s),
         'pinnedVersionPrefix' => item.latest_released_version.version
       )
+    end
+  end
+
+  context 'when trigger_goals is provided' do
+    # Raw query and JSON variables for the same reason as trigger_filter below:
+    # `prepare_variables` would camelize the event-type keys inside the JSON-typed argument.
+    let(:trigger_goals) { { 'pipeline_hooks' => 'Summarise the failing jobs.' } }
+
+    let(:query) do
+      <<~MUTATION
+        mutation($input: AiCatalogItemConsumerCreateInput!) {
+          aiCatalogItemConsumerCreate(input: $input) {
+            errors
+          }
+        }
+      MUTATION
+    end
+
+    let(:input) do
+      {
+        target: { projectId: consumer_project.to_global_id.to_s },
+        itemId: item.to_global_id.to_s,
+        triggerTypes: %w[pipeline_hooks],
+        triggerGoals: trigger_goals
+      }
+    end
+
+    subject(:execute) { post_graphql(query, current_user: current_user, variables: { input: input }.to_json) }
+
+    it 'persists the goals on the auto-created flow trigger' do
+      expect { execute }.to change { Ai::FlowTrigger.count }.by(1)
+
+      expect(Ai::FlowTrigger.last).to have_attributes(
+        project_id: consumer_project.id,
+        event_types: [::Ai::FlowTrigger::EVENT_TYPES[:pipeline_hooks]],
+        goals: trigger_goals
+      )
+    end
+
+    context 'when trigger_goals references an event type not in trigger_types' do
+      let(:input) { super().merge(triggerTypes: %w[mention]) }
+
+      it 'returns a validation error and does not create a flow trigger' do
+        expect { execute }.not_to change { Ai::FlowTrigger.count }
+
+        expect(graphql_data_at(:ai_catalog_item_consumer_create, :errors)).to eq(
+          [format(
+            s_('AICatalog|Instructions cannot be set for an event type the trigger does not use: %{event_types}.'),
+            event_types: 'pipeline_hooks')]
+        )
+      end
+    end
+
+    # The JSON type accepts any JSON value, so a client can send a scalar or an array.
+    context 'when trigger_goals is not a JSON object' do
+      where(:trigger_goals) { [123, 'a string', [1, 2, 3], true] }
+
+      with_them do
+        it 'returns a validation error and does not create an item consumer or flow trigger' do
+          expect { execute }.to not_change { Ai::Catalog::ItemConsumer.count }
+            .and not_change { Ai::FlowTrigger.count }
+
+          expect(graphql_data_at(:ai_catalog_item_consumer_create, :errors)).to include(
+            'Instructions value at root is not an object'
+          )
+        end
+      end
     end
   end
 
@@ -347,7 +649,8 @@ RSpec.describe Mutations::Ai::Catalog::ItemConsumer::Create, feature_category: :
         expect { execute }.not_to change { Ai::FlowTrigger.count }
 
         expect(graphql_data_at(:ai_catalog_item_consumer_create, :errors)).to eq(
-          ['Flow trigger filter contains filters for event types not in event_types: pipeline_hooks']
+          [format(s_('AICatalog|Filters are set for events that are not selected: %{event_types}'),
+            event_types: 'pipeline_hooks')]
         )
       end
     end
@@ -361,9 +664,42 @@ RSpec.describe Mutations::Ai::Catalog::ItemConsumer::Create, feature_category: :
             .and not_change { Ai::FlowTrigger.count }
 
           expect(graphql_data_at(:ai_catalog_item_consumer_create, :errors)).to include(
-            'Flow trigger filter must be a valid json schema'
+            'Filter must be a valid json schema'
           )
         end
+      end
+    end
+
+    # A provisioning refusal drops the scheduled trigger but keeps the enablement,
+    # so the reason has to reach the client rather than only the log.
+    context 'when the scheduled trigger cannot be provisioned' do
+      let(:trigger_filter) { { 'scheduled' => { 'frequency' => 'DAILY', 'minute' => 30, 'hour' => 14 } } }
+      let(:input) { super().merge(triggerTypes: %w[scheduled]) }
+
+      let(:query) do
+        <<~MUTATION
+          mutation($input: AiCatalogItemConsumerCreateInput!) {
+            aiCatalogItemConsumerCreate(input: $input) {
+              errors
+              warnings
+            }
+          }
+        MUTATION
+      end
+
+      before do
+        allow_next_instance_of(::Ai::FlowTriggers::ProvisionAutonomousServiceAccountService) do |service|
+          allow(service).to receive(:execute).and_return(ServiceResponse.error(message: 'account quota reached'))
+        end
+      end
+
+      it 'creates the item consumer and reports the skipped trigger as a warning' do
+        expect { execute }.to change { Ai::Catalog::ItemConsumer.count }.by(1)
+          .and not_change { Ai::FlowTrigger.count }
+
+        expect(graphql_data_at(:ai_catalog_item_consumer_create, :errors)).to be_empty
+        expect(graphql_data_at(:ai_catalog_item_consumer_create, :warnings))
+          .to eq(['The scheduled automation was not created. account quota reached'])
       end
     end
   end
@@ -374,8 +710,10 @@ RSpec.describe Mutations::Ai::Catalog::ItemConsumer::Create, feature_category: :
       { 'field' => 'object_attributes.status', 'operator' => 'in', 'value' => %w[success failed] }
     end
 
-    let(:ref_rule) { { field: 'object_attributes.ref', operator: 'EQ', value: 'main' } }
-    let(:converted_ref_rule) { { 'field' => 'object_attributes.ref', 'operator' => 'eq', 'value' => 'main' } }
+    let(:canceled_rule) { { field: 'object_attributes.status', operator: 'EQ', value: 'canceled' } }
+    let(:converted_canceled_rule) do
+      { 'field' => 'object_attributes.status', 'operator' => 'eq', 'value' => 'canceled' }
+    end
 
     let(:filter_group) { { match: 'ALL', rules: [status_rule] } }
     let(:converted_filter_group) { { 'type' => 'group', 'match' => 'all', 'rules' => [converted_status_rule] } }
@@ -425,14 +763,14 @@ RSpec.describe Mutations::Ai::Catalog::ItemConsumer::Create, feature_category: :
 
     context 'when a rule contains a nested group' do
       let(:filter_group) do
-        super().merge(rules: [status_rule, { match: 'ANY', rules: [ref_rule] }])
+        super().merge(rules: [status_rule, { match: 'ANY', rules: [canceled_rule] }])
       end
 
       let(:converted_filter_group) do
         super().merge(
           'rules' => [
             converted_status_rule,
-            { 'type' => 'group', 'match' => 'any', 'rules' => [converted_ref_rule] }
+            { 'type' => 'group', 'match' => 'any', 'rules' => [converted_canceled_rule] }
           ]
         )
       end
@@ -441,12 +779,12 @@ RSpec.describe Mutations::Ai::Catalog::ItemConsumer::Create, feature_category: :
     end
 
     context 'when match is omitted' do
-      let(:filter_group) { { rules: [status_rule, { rules: [ref_rule] }] } }
+      let(:filter_group) { { rules: [status_rule, { rules: [canceled_rule] }] } }
 
       let(:converted_filter_group) do
         {
           'type' => 'group',
-          'rules' => [converted_status_rule, { 'type' => 'group', 'rules' => [converted_ref_rule] }]
+          'rules' => [converted_status_rule, { 'type' => 'group', 'rules' => [converted_canceled_rule] }]
         }
       end
 
@@ -454,7 +792,7 @@ RSpec.describe Mutations::Ai::Catalog::ItemConsumer::Create, feature_category: :
     end
 
     context 'when a rule item provides both rule and group fields' do
-      let(:filter_group) { { rules: [status_rule.merge(rules: [ref_rule])] } }
+      let(:filter_group) { { rules: [status_rule.merge(rules: [canceled_rule])] } }
 
       it_behaves_like 'a rule item that must provide exactly one variant'
     end
@@ -487,7 +825,7 @@ RSpec.describe Mutations::Ai::Catalog::ItemConsumer::Create, feature_category: :
       end
 
       with_them do
-        let(:filter_group) { { rules: [{ match: 'ANY', rules: [ref_rule] }.merge(rule_field)] } }
+        let(:filter_group) { { rules: [{ match: 'ANY', rules: [canceled_rule] }.merge(rule_field)] } }
 
         it 'returns a validation error and does not create a flow trigger' do
           expect { execute }.not_to change { Ai::FlowTrigger.count }
@@ -579,6 +917,29 @@ RSpec.describe Mutations::Ai::Catalog::ItemConsumer::Create, feature_category: :
       expect(graphql_data_at(:ai_catalog_item_consumer_create, :errors)).to be_empty
     end
 
+    it 'removes the project opt-out of the flow' do
+      opt_out = create(:ai_catalog_foundational_flow_opt_out,
+        project: consumer_project, catalog_item: foundational_flow)
+
+      expect { execute }.to change { Ai::Catalog::FoundationalFlowOptOut.exists?(opt_out.id) }.from(true).to(false)
+    end
+
+    context 'when the flow is already enabled in the project' do
+      before do
+        create(:ai_catalog_item_consumer, item: foundational_flow, project: consumer_project,
+          parent_item_consumer: foundational_flow_item_consumer)
+      end
+
+      it 'removes the project opt-out of the flow', :aggregate_failures do
+        opt_out = create(:ai_catalog_foundational_flow_opt_out,
+          project: consumer_project, catalog_item: foundational_flow)
+
+        expect { execute }
+          .to change { Ai::Catalog::FoundationalFlowOptOut.exists?(opt_out.id) }.from(true).to(false)
+          .and not_change { Ai::Catalog::ItemConsumer.count }
+      end
+    end
+
     context 'when trigger_types are provided' do
       let(:params) do
         super().merge(trigger_types: %w[mention assign])
@@ -591,6 +952,56 @@ RSpec.describe Mutations::Ai::Catalog::ItemConsumer::Create, feature_category: :
         expect(graphql_data_at(:ai_catalog_item_consumer_create, :errors)).to eq(
           ["You can't create triggers for foundational flows"]
         )
+      end
+    end
+  end
+
+  describe 'rate limiting', :freeze_time do
+    def exhaust_rate_limit_for(user)
+      30.times do
+        Gitlab::ApplicationRateLimiter.throttled?(:ai_catalog_item_consumer_create, scope: { user: user })
+      end
+    end
+
+    context 'when the rate limit is exceeded' do
+      before do
+        exhaust_rate_limit_for(current_user)
+      end
+
+      it 'returns an error and does not create a catalog item consumer' do
+        expect { execute }.not_to change { Ai::Catalog::ItemConsumer.count }
+
+        expect(graphql_data_at(:ai_catalog_item_consumer_create, :item_consumer)).to be_nil
+        expect(graphql_data_at(:ai_catalog_item_consumer_create, :errors)).to contain_exactly(
+          'You have enabled items too many times. Try again in a minute.'
+        )
+      end
+
+      it 'logs the throttled request with the user to the auth log' do
+        expect(Gitlab::AuthLogger).to receive(:error).with(
+          hash_including(
+            message: 'Application_Rate_Limiter_Request',
+            env: :ai_catalog_item_consumer_create_request_limit,
+            user_id: current_user.id,
+            username: current_user.username
+          )
+        )
+
+        execute
+      end
+    end
+
+    context 'when another user has exceeded the rate limit' do
+      let_it_be(:another_user) { create(:user) }
+
+      before do
+        exhaust_rate_limit_for(another_user)
+      end
+
+      it 'still creates the catalog item consumer for the current user' do
+        expect { execute }.to change { Ai::Catalog::ItemConsumer.count }.by(1)
+
+        expect(graphql_data_at(:ai_catalog_item_consumer_create, :errors)).to be_empty
       end
     end
   end

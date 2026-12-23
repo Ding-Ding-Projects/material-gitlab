@@ -122,20 +122,6 @@ export const trackSaasTrialSubmit = callIfSupported((selector, eventName) => {
   });
 });
 
-export const trackProjectImport = () => {
-  if (!isSupported()) {
-    return;
-  }
-
-  const importButtons = document.querySelectorAll('.js-import-project-btn');
-  importButtons.forEach((button) => {
-    button.addEventListener('click', () => {
-      const { platform } = button.dataset;
-      pushEvent('projectImport', { platform });
-    });
-  });
-};
-
 export const trackTrialAcceptTerms = () => {
   if (!isSupported()) {
     return;
@@ -168,30 +154,6 @@ export const pushEECproductAddToCartEvent = () => {
       },
     },
   });
-};
-
-export const trackCombinedGroupProjectForm = () => {
-  if (!isSupported()) {
-    return;
-  }
-
-  const form = document.querySelector('.js-groups-projects-form');
-  form.addEventListener('submit', () => {
-    pushEvent('combinedGroupProjectFormSubmit');
-  });
-};
-
-export const trackCompanyForm = (aboutYourCompanyType, emailDomain) => {
-  if (!isSupported()) {
-    return;
-  }
-
-  const eventData = {
-    aboutYourCompanyType,
-    valuableSignup: isValuableSignup(emailDomain),
-  };
-
-  pushEvent('aboutYourCompanyFormSubmit', eventData);
 };
 
 export const saasTrialWelcome = () => {

@@ -1,9 +1,9 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
-import AnalyticsDashboardsBreadcrumbs from '~/analytics/shared/components/analytics_dashboards_breadcrumbs.vue';
+import AnalyticsDashboardsBreadcrumbs from '~/explore/analytics_dashboards/components/analytics_dashboards_breadcrumbs.vue';
 import createDefaultClient from '~/lib/graphql';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import { injectVueAppBreadcrumbs } from '~/lib/utils/breadcrumbs';
 import { observable } from '~/lib/utils/observable';
 import DashboardsApp from './dashboards_app.vue';
@@ -17,15 +17,16 @@ export default () => {
   }
 
   const {
-    namespaceName,
     namespaceFullPath,
     isProject: isProjectStr,
     dashboardEmptyStateIllustrationPath,
     routerBase,
     dataSourceClickhouse,
+    mergeRequestThroughputDataSourceClickhouse,
     topicsExploreProjectsPath,
     overviewCountsAggregationEnabled,
     hasScopedLabelsFeature,
+    exploreDashboardsPath,
   } = el.dataset;
 
   const isProject = parseBoolean(isProjectStr);
@@ -75,12 +76,15 @@ export default () => {
       breadcrumbState,
       namespaceFullPath,
       isProject,
-      namespaceName,
       dashboardEmptyStateIllustrationPath,
       dataSourceClickhouse: parseBoolean(dataSourceClickhouse),
+      mergeRequestThroughputDataSourceClickhouse: parseBoolean(
+        mergeRequestThroughputDataSourceClickhouse,
+      ),
       topicsExploreProjectsPath,
       overviewCountsAggregationEnabled: parseBoolean(overviewCountsAggregationEnabled),
       hasScopedLabelsFeature: parseBoolean(hasScopedLabelsFeature),
+      exploreDashboardsPath,
     },
     component: DashboardsApp,
   });

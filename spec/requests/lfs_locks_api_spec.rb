@@ -7,10 +7,10 @@ RSpec.describe 'Git LFS File Locking API', feature_category: :source_code_manage
   include WorkhorseHelpers
 
   let_it_be(:project) { create(:project) }
-  let_it_be(:maintainer) { create(:user) }
-  let_it_be(:developer) { create(:user) }
-  let_it_be(:reporter) { create(:user) }
-  let_it_be(:guest) { create(:user) }
+  let_it_be(:maintainer) { create(:user, maintainer_of: project) }
+  let_it_be(:developer) { create(:user, developer_of: project) }
+  let_it_be(:reporter) { create(:user, reporter_of: project) }
+  let_it_be(:guest) { create(:user, guest_of: project) }
   let_it_be(:path) { 'README.md' }
 
   let(:user) { developer }
@@ -44,11 +44,6 @@ RSpec.describe 'Git LFS File Locking API', feature_category: :source_code_manage
 
   before do
     allow(Gitlab.config.lfs).to receive(:enabled).and_return(true)
-
-    project.add_maintainer(maintainer)
-    project.add_developer(developer)
-    project.add_reporter(reporter)
-    project.add_guest(guest)
   end
 
   describe 'Create File Lock endpoint' do
@@ -173,12 +168,33 @@ RSpec.describe 'Git LFS File Locking API', feature_category: :source_code_manage
         let(:user) { maintainer }
 
         it 'deletes the lock' do
-          project.add_maintainer(maintainer)
           post_lfs_json url, { force: true }, headers
 
           expect(response).to have_gitlab_http_status(:ok)
         end
       end
+    end
+  end
+
+  describe 'Current.organization resolution' do
+    let_it_be(:organization) { create(:organization) }
+    let_it_be(:org_group) { create(:group, organization: organization) }
+    let_it_be(:org_project) { create(:project, group: org_group, organization: organization) }
+
+    let(:url) { "#{org_project.http_url_to_repo}/info/lfs/locks" }
+
+    before_all do
+      org_project.add_developer(developer)
+    end
+
+    it 'resolves the organization owning the repository from the URL path', :aggregate_failures do
+      # Keep the application context readable after the request finishes
+      allow(Labkit::Context).to receive(:pop)
+
+      do_get url, nil, headers
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(Gitlab::ApplicationContext.current).to include('meta.organization_id' => organization.id)
     end
   end
 

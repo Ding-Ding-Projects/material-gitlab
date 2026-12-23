@@ -1,10 +1,10 @@
 import { GlCollapsibleListbox } from '@gitlab/ui';
 import AxiosMockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_NOT_FOUND, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { createAlert } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_NOT_FOUND, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import RevisionDropdown from '~/projects/compare/components/revision_dropdown.vue';
 import { logError } from '~/lib/logger';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
@@ -99,20 +99,23 @@ describe('RevisionDropdown component', () => {
     expect(Sentry.captureException).toHaveBeenCalledWith(mockError);
   });
 
-  it('makes a new request when refsProjectPath is changed', async () => {
-    jest.spyOn(axios, 'get');
+  describe('when refsProjectPath is changed', () => {
+    let newRefsProjectPath;
 
-    const newRefsProjectPath = 'new-selected-project-path';
-
-    createComponent();
-
-    wrapper.setProps({
-      ...defaultProps,
-      refsProjectPath: newRefsProjectPath,
+    beforeEach(async () => {
+      jest.spyOn(axios, 'get');
+      newRefsProjectPath = 'new-selected-project-path';
+      createComponent();
+      wrapper.setProps({
+        ...defaultProps,
+        refsProjectPath: newRefsProjectPath,
+      });
+      await waitForPromises();
     });
 
-    await waitForPromises();
-    expect(axios.get).toHaveBeenLastCalledWith(newRefsProjectPath);
+    it('makes a new request', () => {
+      expect(axios.get).toHaveBeenLastCalledWith(newRefsProjectPath);
+    });
   });
 
   describe('search', () => {
@@ -207,12 +210,16 @@ describe('RevisionDropdown component', () => {
     });
   });
 
-  it('emits `select` event when another revision is selected', () => {
-    findGlListbox().vm.$emit('select', 'some-branch');
+  describe('when another revision is selected', () => {
+    beforeEach(() => {
+      findGlListbox().vm.$emit('select', 'some-branch');
+    });
 
-    expect(wrapper.emitted('select-revision')[0][0]).toEqual({
-      direction: 'to',
-      revision: 'some-branch',
+    it('emits `select` event', () => {
+      expect(wrapper.emitted('select-revision')[0][0]).toEqual({
+        direction: 'to',
+        revision: 'some-branch',
+      });
     });
   });
 });

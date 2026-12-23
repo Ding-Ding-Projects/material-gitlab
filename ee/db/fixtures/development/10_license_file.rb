@@ -2,7 +2,7 @@
 
 Gitlab::Seeder.quiet do
   # Ensure ApplicationSettings record exists and has a uuid
-  Gitlab::CurrentSettings.current_application_settings
+  Gitlab::CurrentSettings.writable_application_settings
 
   Sidekiq::Worker.skipping_transaction_check do
     Rake::Task['gitlab:license:load'].invoke('verbose')

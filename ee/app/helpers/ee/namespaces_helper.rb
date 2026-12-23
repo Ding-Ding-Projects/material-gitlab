@@ -81,7 +81,7 @@ module EE
       # EE SaaS app data
       super.merge({
         namespace_plan_name: namespace.actual_plan_name.capitalize,
-        purchase_storage_url: buy_storage_path(namespace),
+        purchase_storage_url: usage_quotas_purchase_storage_url(namespace),
         buy_addon_target_attr: buy_addon_target_attr(namespace),
         per_project_storage_limit: per_project_storage_limit,
         namespace_storage_limit: namespace_storage_limit,
@@ -89,7 +89,7 @@ module EE
         above_size_limit: namespace.root_storage_size.above_size_limit?.to_s,
         subject_to_high_limit: namespace_subject_to_high_limit?(namespace).to_s,
         is_in_namespace_limits_pre_enforcement: is_in_namespace_limits_pre_enforcement.to_s,
-        total_repository_size_excess: namespace.total_repository_size_excess
+        total_repository_size_excess: namespace.actual_repository_size_excess
       })
     end
 
@@ -108,6 +108,16 @@ module EE
 
     private
 
+    # @note Under Organization billing storage is bought on the nominated group, so only people who can buy storage
+    #   for it get the link, and the page hides its purchase button without one.
+    def usage_quotas_purchase_storage_url(namespace)
+      billing_namespace = namespace.organization_billing_namespace
+      return buy_storage_path(namespace) unless billing_namespace
+      return unless can?(current_user, :update_gitlab_subscription_storage, billing_namespace)
+
+      buy_storage_path(billing_namespace)
+    end
+
     def more_minutes_url(namespace)
       ::Gitlab::Utils.add_url_parameters(
         ::Gitlab::Routing.url_helpers.subscription_portal_more_minutes_url,
@@ -116,7 +126,9 @@ module EE
     end
 
     def use_customers_dot_for_addon_path?(namespace)
-      namespace.user_namespace?
+      return true if namespace.user_namespace?
+
+      ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
     end
   end
 end

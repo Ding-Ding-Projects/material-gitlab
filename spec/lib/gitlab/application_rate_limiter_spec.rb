@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting, feature_category: :system_access do
+RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting, feature_category: :rate_limiting do
   include StubRequests
 
   let_it_be(:user) { create(:user) }
@@ -49,9 +49,22 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
   def labkit_limiter(name:, rule:)
     ::Labkit::RateLimit::Limiter.new(
       name: name,
-      rules: [rule],
+      rules: [labkit_bypass_rule(name), rule],
       redis: ::Gitlab::Redis::RateLimiting,
       logger: ::Gitlab::AppLogger
+    )
+  end
+
+  # Mirrors SupportedRateLimits.bypass_rule_for so these stubbed limiters exercise
+  # the same bypass-visibility behavior as the real registry.
+  def labkit_bypass_rule(limiter_name)
+    ::Labkit::RateLimit::Rule.new(
+      name: "#{limiter_name.delete_prefix('applimiter_')}_bypass",
+      match: { bypass_header: ::Gitlab::Throttle::BYPASS_HEADER_VALUE },
+      characteristics: [],
+      limit: 0,
+      period: 60,
+      action: :skip
     )
   end
 
@@ -74,7 +87,7 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
       end
 
       it 'returns false' do
-        expect(subject.throttled?(:test_action, scope: [user])).to eq(false)
+        expect(subject.throttled?(:test_action, scope: { user: user })).to be(false)
       end
     end
 
@@ -84,7 +97,7 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
           it 'raises an InvalidKeyError exception' do
             key = :key_not_in_labkit_registry
 
-            expect { subject.throttled?(key, scope: [user]) }.to raise_error(Gitlab::ApplicationRateLimiter::InvalidKeyError)
+            expect { subject.throttled?(key, scope: { user: user }) }.to raise_error(Gitlab::ApplicationRateLimiter::InvalidKeyError)
           end
         end
       end
@@ -94,7 +107,7 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
           it 'raises an InvalidKeyError exception' do
             key = labkit_registry.keys[0].to_s
 
-            expect { subject.throttled?(key, scope: [user]) }.to raise_error(Gitlab::ApplicationRateLimiter::InvalidKeyError)
+            expect { subject.throttled?(key, scope: { user: user }) }.to raise_error(Gitlab::ApplicationRateLimiter::InvalidKeyError)
           end
         end
 
@@ -102,7 +115,7 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
           it 'raises an InvalidKeyError exception' do
             key = 'key_not_in_labkit_registry'
 
-            expect { subject.throttled?(key, scope: [user]) }.to raise_error(Gitlab::ApplicationRateLimiter::InvalidKeyError)
+            expect { subject.throttled?(key, scope: { user: user }) }.to raise_error(Gitlab::ApplicationRateLimiter::InvalidKeyError)
           end
         end
       end
@@ -113,13 +126,29 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
         expect { subject.throttled?(:test_action, scope: nil) }
           .to raise_error(
             Gitlab::ApplicationRateLimiter::InvalidScopeError,
-            "scope cannot be nil. Use :global for global rate limits."
+            /scope must be a non-empty characteristic-keyed hash.*got NilClass/
           )
       end
 
-      it 'logs a warning when scope is nil' do
+      it 'raises an InvalidScopeError exception when scope is not a Hash' do
+        expect { subject.throttled?(:test_action, scope: [user]) }
+          .to raise_error(
+            Gitlab::ApplicationRateLimiter::InvalidScopeError,
+            /scope must be a non-empty characteristic-keyed hash.*got Array/
+          )
+      end
+
+      it 'names the empty case rather than reporting the Hash class' do
+        expect { subject.throttled?(:test_action, scope: {}) }
+          .to raise_error(
+            Gitlab::ApplicationRateLimiter::InvalidScopeError,
+            /scope must be a non-empty characteristic-keyed hash.*got an empty Hash/
+          )
+      end
+
+      it 'logs a warning when scope is invalid' do
         expect(Gitlab::AuthLogger).to receive(:warn).with(
-          message: 'Application_Rate_Limiter_Request_Without_Scope',
+          message: 'Application_Rate_Limiter_Request_With_Invalid_Scope',
           env: :test_action_request_limit
         )
 
@@ -128,13 +157,50 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
       end
     end
 
+    context 'when the scope is a characteristic-keyed hash' do
+      it 'keys the counter by the characteristics it fills' do
+        subject.throttled?(:test_action, scope: { user: user, project: project })
+
+        expected_key = "labkit:rl:{applimiter_test_action:limit_test_action:user:#{user.id}:project:#{project.id}}"
+
+        expect(Gitlab::Redis::RateLimiting.with { |r| r.get(expected_key) }.to_i).to eq(1)
+      end
+
+      # A nil value is dropped rather than rejected, so polymorphic callers can
+      # pass { project: project, group: nil } without branching on which one is
+      # set. labkit fills the empty slot with its '_unknown_' sentinel, so an
+      # explicit nil and an omitted key share one counter.
+      it 'treats a nil characteristic value as an omitted key' do
+        subject.throttled?(:test_action, scope: { user: user, project: nil })
+        subject.throttled?(:test_action, scope: { user: user })
+
+        expected_key = "labkit:rl:{applimiter_test_action:limit_test_action:user:#{user.id}:project:_unknown_}"
+
+        expect(Gitlab::Redis::RateLimiting.with { |r| r.get(expected_key) }.to_i).to eq(2)
+      end
+    end
+
     context 'when the key is valid' do
       it 'records the checked key in request storage', :request_store do
-        subject.throttled?(:test_action, scope: [user])
+        subject.throttled?(:test_action, scope: { user: user })
 
         expect(::Gitlab::Instrumentation::RateLimitingGates.payload)
           .to eq(::Gitlab::Instrumentation::RateLimitingGates::GATES => [:test_action])
       end
+    end
+
+    # rule_context (and therefore the labkit identifier) always carries
+    # bypass_header now, even as nil for ordinary calls. :bypass_header is not
+    # one of :test_action's declared characteristics, so labkit's Redis key
+    # (built only from a rule's own characteristics) must stay exactly as it
+    # was before this key existed.
+    it "does not let the always-present :bypass_header key affect the real rule's Redis key" do
+      subject.throttled?(:test_action, scope: { user: user, project: project })
+
+      expected_key = "labkit:rl:{applimiter_test_action:limit_test_action:user:#{user.id}:project:#{project.id}}"
+      count = Gitlab::Redis::RateLimiting.with { |r| r.get(expected_key) }
+
+      expect(count.to_i).to eq(1)
     end
 
     shared_examples 'throttles based on key and scope' do
@@ -149,7 +215,7 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
             subject.throttled?(
               :test_action, scope: scope, threshold: threshold, interval: interval
             )
-          ).to eq(false)
+          ).to be(false)
         end
 
         travel_to(start_time + 1.minute) do
@@ -157,16 +223,16 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
             subject.throttled?(
               :test_action, scope: scope, threshold: threshold, interval: interval
             )
-          ).to eq(true)
+          ).to be(true)
 
           # Assert that it does not affect other actions or scope
-          expect(subject.throttled?(:another_action, scope: scope)).to eq(false)
+          expect(subject.throttled?(:another_action, scope: scope)).to be(false)
 
           expect(
             subject.throttled?(
-              :test_action, scope: [user], threshold: threshold, interval: interval
+              :test_action, scope: { user: user }, threshold: threshold, interval: interval
             )
-          ).to eq(false)
+          ).to be(false)
         end
       end
 
@@ -180,39 +246,39 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
             subject.throttled?(
               :test_action, scope: scope, threshold: threshold, interval: interval
             )
-          ).to eq(false)
+          ).to be(false)
 
           2.times do
             expect(
               subject.throttled?(
                 :test_action, scope: scope, threshold: threshold, interval: interval, peek: true
               )
-            ).to eq(false)
+            ).to be(false)
           end
 
           expect(
             subject.throttled?(
               :test_action, scope: scope, threshold: threshold, interval: interval
             )
-          ).to eq(true)
+          ).to be(true)
 
           expect(
             subject.throttled?(
               :test_action, scope: scope, peek: true, threshold: threshold, interval: interval
             )
-          ).to eq(true)
+          ).to be(true)
         end
       end
     end
 
-    context 'when using ActiveRecord models as scope' do
-      let(:scope) { [user, project] }
+    context 'when using ActiveRecord models as scope values' do
+      let(:scope) { { user: user, project: project } }
 
       it_behaves_like 'throttles based on key and scope'
     end
 
     context 'when using a user allow list' do
-      let(:scope) { user }
+      let(:scope) { { user: user } }
       let(:start_time) { Time.current.beginning_of_hour }
 
       before do
@@ -225,7 +291,7 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
 
         it 'is not throttled' do
           travel_to(start_time + 1.minute) do
-            expect(subject.throttled?(:test_action, scope: scope, users_allowlist: allowlist)).to eq(false)
+            expect(subject.throttled?(:test_action, scope: scope, users_allowlist: allowlist)).to be(false)
           end
         end
       end
@@ -235,20 +301,229 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
 
         it 'is throttled' do
           travel_to(start_time + 1.minute) do
-            expect(subject.throttled?(:test_action, scope: scope, users_allowlist: allowlist)).to eq(true)
+            expect(subject.throttled?(:test_action, scope: scope, users_allowlist: allowlist)).to be(true)
           end
         end
       end
     end
 
-    context 'when using ActiveRecord models and strings as scope' do
-      let(:scope) { [project, 'app/controllers/groups_controller.rb'] }
+    context 'when using GITLAB_THROTTLE_USER_ALLOWLIST' do
+      let_it_be(:allowlisted_user) { create(:user) }
+
+      let(:start_time) { Time.current.beginning_of_hour }
+
+      before do
+        allow(Gitlab::RackAttack).to receive(:user_allowlist).and_return(Set.new([allowlisted_user.id]))
+        described_class.clear_memoization(:gitlab_throttle_user_allowlist)
+
+        travel_to(start_time) { subject.throttled?(:test_action, scope: scope) }
+      end
+
+      after do
+        described_class.clear_memoization(:gitlab_throttle_user_allowlist)
+      end
+
+      context 'when the user is in the allow list' do
+        let(:scope) { { user: allowlisted_user } }
+
+        it 'is not throttled' do
+          travel_to(start_time + 1.minute) do
+            expect(subject.throttled?(:test_action, scope: scope)).to be(false)
+          end
+        end
+      end
+
+      context 'when the user is not in the allow list' do
+        let(:scope) { { user: user } }
+
+        it 'is throttled' do
+          travel_to(start_time + 1.minute) do
+            expect(subject.throttled?(:test_action, scope: scope)).to be(true)
+          end
+        end
+      end
+    end
+
+    context 'with bypass_header' do
+      let(:start_time) { Time.current.beginning_of_hour }
+
+      before do
+        # Hit the rate limit before running examples
+        travel_to(start_time) { subject.throttled?(:test_action, scope: { user: user }) }
+      end
+
+      it "is never throttled once bypass_header is '1', even though the key is already over its limit",
+        :aggregate_failures do
+        travel_to(start_time + 1.minute) do
+          expect(subject.throttled?(:test_action, scope: { user: user })).to be(true)
+          expect(subject.throttled?(:test_action, scope: { user: user }, bypass_header: '1')).to be(false)
+        end
+      end
+    end
+
+    context 'when scoping by a subset of the rule characteristics' do
+      let(:scope) { { project: project } }
 
       it_behaves_like 'throttles based on key and scope'
     end
 
+    context 'when no rule characteristic has a value' do
+      let(:labkit_rules) do
+        { user_only_action: labkit_rule(name: 'limit_user_only_action', characteristics: %i[user], limit: 1, period: 1.minute) }
+      end
+
+      let(:labkit_registry) do
+        { user_only_action: labkit_limiter(name: 'applimiter_user_only_action', rule: labkit_rules.fetch(:user_only_action)) }
+      end
+
+      it 'raises an InvalidScopeError in dev/test' do
+        expect { subject.throttled?(:user_only_action, scope: { user: nil }) }
+          .to raise_error(Gitlab::ApplicationRateLimiter::InvalidScopeError, /no value for any characteristic/)
+      end
+
+      it 'tracks via ErrorTracking and continues when tracking does not raise' do
+        expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception).with(
+          an_instance_of(Gitlab::ApplicationRateLimiter::InvalidScopeError),
+          rate_limit_key: :user_only_action
+        )
+
+        expect(subject.throttled?(:user_only_action, scope: { user: nil })).to be(false)
+      end
+
+      it 'reports once per key and process outside dev and test' do
+        stub_const("#{described_class}::REPORTED_SKIPPED_LIMITS", Concurrent::Set.new)
+        allow(Gitlab).to receive(:dev_or_test_env?).and_return(false)
+
+        expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception).once
+
+        2.times { subject.throttled?(:user_only_action, scope: { user: nil }) }
+      end
+
+      it 'reports a string-keyed scope' do
+        expect { subject.throttled?(:user_only_action, scope: { 'user' => nil }) }
+          .to raise_error(Gitlab::ApplicationRateLimiter::InvalidScopeError, /no value for any characteristic/)
+      end
+
+      it 'treats an empty string or an unsaved record as no value', :aggregate_failures do
+        expect { subject.throttled?(:user_only_action, scope: { user: '' }) }
+          .to raise_error(Gitlab::ApplicationRateLimiter::InvalidScopeError, /no value for any characteristic/)
+        expect { subject.throttled?(:user_only_action, scope: { user: build(:user) }) }
+          .to raise_error(Gitlab::ApplicationRateLimiter::InvalidScopeError, /no value for any characteristic/)
+      end
+
+      it 'does not report when the limit is disabled' do
+        allow(Gitlab::ApplicationRateLimiter::LabkitAdapter::SupportedRateLimits)
+          .to receive(:limit_for).with(:user_only_action, context: anything).and_return(0)
+
+        expect(Gitlab::ErrorTracking).not_to receive(:track_and_raise_for_dev_exception)
+
+        expect(subject.throttled?(:user_only_action, scope: { user: nil })).to be(false)
+      end
+
+      context 'when the key shares one anonymous counter by design' do
+        before do
+          stub_const("#{described_class}::SHARED_ANONYMOUS_COUNTER_KEYS", %i[user_only_action])
+        end
+
+        it 'does not report a nil user and still counts', :aggregate_failures, :freeze_time do
+          expect(Gitlab::ErrorTracking).not_to receive(:track_and_raise_for_dev_exception)
+
+          expect(subject.throttled?(:user_only_action, scope: { user: nil })).to be(false)
+          expect(subject.throttled?(:user_only_action, scope: { user: nil })).to be(true)
+        end
+
+        it 'still reports an empty string or an unsaved record', :aggregate_failures do
+          expect { subject.throttled?(:user_only_action, scope: { user: '' }) }
+            .to raise_error(Gitlab::ApplicationRateLimiter::InvalidScopeError, /no value for any characteristic/)
+          expect { subject.throttled?(:user_only_action, scope: { user: build(:user) }) }
+            .to raise_error(Gitlab::ApplicationRateLimiter::InvalidScopeError, /no value for any characteristic/)
+        end
+      end
+    end
+
+    context 'when only some rule characteristics have a value' do
+      it 'still counts against the filled characteristics', :aggregate_failures, :freeze_time do
+        expect(subject.throttled?(:test_action, scope: { user: nil, project: project })).to be(false)
+        expect(subject.throttled?(:test_action, scope: { user: nil, project: project })).to be(true)
+      end
+    end
+
+    context 'when using a characteristic-keyed hash as scope' do
+      let(:scope) { { user: user, project: project } }
+
+      it_behaves_like 'throttles based on key and scope'
+
+      it 'shares its counter with string characteristic keys' do
+        start_time = Time.current.beginning_of_hour
+
+        travel_to(start_time) do
+          expect(subject.throttled?(:test_action, scope: { 'user' => user, 'project' => project })).to be(false)
+        end
+
+        travel_to(start_time + 1.minute) do
+          expect(subject.throttled?(:test_action, scope: scope)).to be(true)
+        end
+      end
+
+      context 'when a scope key is not a characteristic of the rule' do
+        it 'raises an InvalidScopeError in dev/test' do
+          expect { subject.throttled?(:test_action, scope: { users: user }) }
+            .to raise_error(Gitlab::ApplicationRateLimiter::InvalidScopeError, /users.*not characteristics/)
+        end
+
+        it 'raises an InvalidScopeError for an unknown string key' do
+          expect { subject.throttled?(:test_action, scope: { 'users' => user }) }
+            .to raise_error(Gitlab::ApplicationRateLimiter::InvalidScopeError, /users.*not characteristics/)
+        end
+
+        it 'tracks via ErrorTracking and continues when tracking does not raise' do
+          expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception).with(
+            an_instance_of(Gitlab::ApplicationRateLimiter::InvalidScopeError),
+            rate_limit_key: :test_action
+          )
+
+          expect(subject.throttled?(:test_action, scope: { users: user })).to be(false)
+        end
+
+        it 'reports only the unknown keys when no characteristic has a value' do
+          expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
+            .with(having_attributes(message: /not characteristics/), rate_limit_key: :test_action).once
+
+          subject.throttled?(:test_action, scope: { users: nil })
+        end
+
+        it 'rejects duplicate keys that normalize to the same symbol' do
+          expect { subject.throttled?(:test_action, scope: { user: user, 'user' => user }) }
+            .to raise_error(Labkit::RateLimit::Identifier::DuplicateNormalizedKeyError)
+        end
+      end
+
+      context 'when using a user allow list' do
+        let(:start_time) { Time.current.beginning_of_hour }
+        let(:allowlist) { [user.username.titlecase] }
+
+        it 'reads the user from the :user characteristic' do
+          travel_to(start_time) { subject.throttled?(:test_action, scope: scope) }
+
+          travel_to(start_time + 1.minute) do
+            expect(subject.throttled?(:test_action, scope: scope, users_allowlist: allowlist)).to be(false)
+          end
+        end
+
+        it 'reads the user from a string user characteristic' do
+          string_key_scope = { 'user' => user, 'project' => project }
+
+          travel_to(start_time) { subject.throttled?(:test_action, scope: string_key_scope) }
+
+          travel_to(start_time + 1.minute) do
+            expect(subject.throttled?(:test_action, scope: string_key_scope, users_allowlist: allowlist)).to be(false)
+          end
+        end
+      end
+    end
+
     context 'when threshold and interval are overridden by arguments' do
-      let(:scope) { [user, project] }
+      let(:scope) { { user: user, project: project } }
 
       it_behaves_like 'throttles based on key and scope' do
         let(:threshold) { 1 }
@@ -257,7 +532,7 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
     end
 
     context 'when an override cannot be consumed by the registered rule' do
-      let(:scope) { [user, project] }
+      let(:scope) { { user: user, project: project } }
 
       let(:labkit_registry) do
         labkit_rules.to_h do |key, rule|
@@ -360,13 +635,13 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
         expect { subject.resource_usage_throttled?(:test_action, scope: nil, resource_key: resource_key, threshold: threshold, interval: interval) }
           .to raise_error(
             Gitlab::ApplicationRateLimiter::InvalidScopeError,
-            "scope cannot be nil. Use :global for global rate limits."
+            /scope must be a non-empty characteristic-keyed hash.*got NilClass/
           )
       end
 
       it 'logs a warning when scope is nil' do
         expect(Gitlab::AuthLogger).to receive(:warn).with(
-          message: 'Application_Rate_Limiter_Request_Without_Scope',
+          message: 'Application_Rate_Limiter_Request_With_Invalid_Scope',
           env: :test_action_request_limit
         )
 
@@ -376,19 +651,19 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
     end
 
     it 'records the checked key in request storage' do
-      subject.resource_usage_throttled?(:test_action, scope: [user], resource_key: resource_key, threshold: threshold, interval: interval)
+      subject.resource_usage_throttled?(:test_action, scope: { user: user }, resource_key: resource_key, threshold: threshold, interval: interval)
 
       expect(::Gitlab::Instrumentation::RateLimitingGates.payload)
         .to eq(::Gitlab::Instrumentation::RateLimitingGates::GATES => [:test_action])
 
-      subject.resource_usage_throttled?(:another_action, scope: [user], resource_key: resource_key, threshold: threshold, interval: interval)
+      subject.resource_usage_throttled?(:another_action, scope: { user: user }, resource_key: resource_key, threshold: threshold, interval: interval)
 
       expect(::Gitlab::Instrumentation::RateLimitingGates.payload)
         .to eq(::Gitlab::Instrumentation::RateLimitingGates::GATES => [:test_action, :another_action])
     end
 
     describe 'incrementing resource usage once per unique resource' do
-      let(:scope) { [user, project] }
+      let(:scope) { { user: user, project: project } }
 
       let(:start_time) { Time.current.beginning_of_hour }
       let_it_be(:project2) { create(:project) }
@@ -401,7 +676,7 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
             subject.resource_usage_throttled?(
               :test_action, scope: scope, resource_key: resource_key, threshold: threshold, interval: interval
             )
-          ).to eq(false)
+          ).to be(false)
         end
 
         travel_to(start_time + 1.minute) do
@@ -409,7 +684,7 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
             subject.resource_usage_throttled?(
               :test_action, scope: scope, resource_key: resource_key, threshold: threshold, interval: interval
             )
-          ).to eq(true)
+          ).to be(true)
         end
       end
 
@@ -419,15 +694,15 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
             subject.resource_usage_throttled?(
               :test_action, scope: scope, resource_key: resource_key, threshold: threshold, interval: interval
             )
-          ).to eq(false)
+          ).to be(false)
         end
 
         travel_to(start_time + 1.minute) do
           expect(
             described_class.resource_usage_throttled?(
-              :test_action, scope: [user, project2], resource_key: resource_key, threshold: threshold, interval: interval
+              :test_action, scope: { user: user, project: project2 }, resource_key: resource_key, threshold: threshold, interval: interval
             )
-          ).to eq(false)
+          ).to be(false)
         end
       end
 
@@ -436,23 +711,23 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
     end
 
     context 'with peek' do
-      let(:scope) { [user, project] }
+      let(:scope) { { user: user, project: project } }
       let(:start_time) { Time.current.beginning_of_hour }
       let(:kwargs) { { scope: scope, resource_key: resource_key, threshold: threshold, interval: interval } }
 
       it 'allows peeking at the current resource usage without changing its value' do
         travel_to(start_time) do
           # increment usage up to threshold
-          expect(subject.resource_usage_throttled?(:test_action, **kwargs)).to eq(false)
+          expect(subject.resource_usage_throttled?(:test_action, **kwargs)).to be(false)
 
           # peeking at current usage returns false because the value is still the same as threshold
-          expect(subject.resource_usage_throttled?(:test_action, peek: true, **kwargs)).to eq(false)
+          expect(subject.resource_usage_throttled?(:test_action, peek: true, **kwargs)).to be(false)
 
           # increment again, current usage is now > threshold
-          expect(subject.resource_usage_throttled?(:test_action, **kwargs)).to eq(true)
+          expect(subject.resource_usage_throttled?(:test_action, **kwargs)).to be(true)
 
           # peeking again
-          expect(subject.resource_usage_throttled?(:test_action, peek: true, **kwargs)).to eq(true)
+          expect(subject.resource_usage_throttled?(:test_action, peek: true, **kwargs)).to be(true)
         end
       end
     end
@@ -466,7 +741,7 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
             subject.resource_usage_throttled?(
               :test_action, scope: scope, resource_key: resource_key, threshold: threshold, interval: interval
             )
-          ).to eq(false)
+          ).to be(false)
         end
 
         travel_to(start_time + 59.seconds) do
@@ -474,16 +749,16 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
             subject.resource_usage_throttled?(
               :test_action, scope: scope, resource_key: resource_key, threshold: threshold, interval: interval
             )
-          ).to eq(true)
+          ).to be(true)
 
           # Assert that it does not affect other actions or scope
-          expect(subject.resource_usage_throttled?(:another_action, scope: scope, resource_key: resource_key, threshold: threshold, interval: interval)).to eq(false)
+          expect(subject.resource_usage_throttled?(:another_action, scope: scope, resource_key: resource_key, threshold: threshold, interval: interval)).to be(false)
 
           expect(
             subject.resource_usage_throttled?(
-              :test_action, scope: [user], resource_key: resource_key, threshold: threshold, interval: interval
+              :test_action, scope: { user: user }, resource_key: resource_key, threshold: threshold, interval: interval
             )
-          ).to eq(false)
+          ).to be(false)
         end
       end
 
@@ -491,39 +766,61 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
       # Redis-side TTL that travel_to cannot move); see labkit's own specs.
     end
 
-    context 'when using ActiveRecord models as scope' do
-      let(:scope) { [user, project] }
+    context 'when using ActiveRecord models as scope values' do
+      let(:scope) { { user: user, project: project } }
 
       it_behaves_like 'throttles resource usage based on key and scope'
     end
 
-    context 'when using ActiveRecord models and strings as scope' do
-      let(:scope) { [project, 'app/controllers/groups_controller.rb'] }
+    context 'when scoping by a subset of the rule characteristics' do
+      let(:scope) { { project: project } }
 
       it_behaves_like 'throttles resource usage based on key and scope'
     end
   end
 
   describe '.throttled_request?', :freeze_time do
-    let(:request) { instance_double('Rack::Request') }
+    let(:request) { instance_double(Rack::Request) }
+
+    context 'the arguments forwarded to #throttled?' do
+      it 'omits :bypass_header when there is no header to report' do
+        expect(subject).to receive(:throttled?).with(:test_action, scope: { user: user }).and_return(false)
+
+        subject.throttled_request?(request, user, :test_action, scope: { user: user })
+      end
+
+      context 'when the bypass header is set' do
+        before do
+          allow(Gitlab::Throttle).to receive(:bypass_header).and_return('SOME_HEADER')
+          allow(request).to receive(:get_header).with('SOME_HEADER').and_return('1')
+        end
+
+        it 'forwards the raw header value as :bypass_header' do
+          expect(subject).to receive(:throttled?)
+            .with(:test_action, scope: { user: user }, bypass_header: '1').and_return(false)
+
+          subject.throttled_request?(request, user, :test_action, scope: { user: user })
+        end
+      end
+    end
 
     context 'when request is not over the limit' do
       it 'returns false and does not log the request' do
         expect(subject).not_to receive(:log_request)
 
-        expect(subject.throttled_request?(request, user, :test_action, scope: [user])).to eq(false)
+        expect(subject.throttled_request?(request, user, :test_action, scope: { user: user })).to be(false)
       end
     end
 
     context 'when request is over the limit' do
       before do
-        subject.throttled?(:test_action, scope: [user])
+        subject.throttled?(:test_action, scope: { user: user })
       end
 
       it 'returns true and logs the request' do
         expect(subject).to receive(:log_request).with(request, :test_action_request_limit, user)
 
-        expect(subject.throttled_request?(request, user, :test_action, scope: [user])).to eq(true)
+        expect(subject.throttled_request?(request, user, :test_action, scope: { user: user })).to be(true)
       end
 
       context 'when the bypass header is set' do
@@ -536,7 +833,7 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
 
           expect(subject).not_to receive(:log_request)
 
-          expect(subject.throttled_request?(request, user, :test_action, scope: [user])).to eq(false)
+          expect(subject.throttled_request?(request, user, :test_action, scope: { user: user })).to be(false)
         end
 
         it 'does not skip rate limit if set to something else than "1"' do
@@ -544,7 +841,28 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
 
           expect(subject).to receive(:log_request).with(request, :test_action_request_limit, user)
 
-          expect(subject.throttled_request?(request, user, :test_action, scope: [user])).to eq(true)
+          expect(subject.throttled_request?(request, user, :test_action, scope: { user: user })).to be(true)
+        end
+
+        it 'does not skip rate limit for a truthy-looking value other than "1"', :aggregate_failures do
+          allow(request).to receive(:get_header).with(Gitlab::Throttle.bypass_header).and_return('true')
+
+          expect(subject).to receive(:log_request).with(request, :test_action_request_limit, user)
+
+          expect(subject.throttled_request?(request, user, :test_action, scope: { user: user })).to be(true)
+        end
+
+        it 'does not increment the real rate-limit counter when bypassed' do
+          allow(request).to receive(:get_header).with(Gitlab::Throttle.bypass_header).and_return('1')
+
+          redis_key = "labkit:rl:{applimiter_test_action:limit_test_action:user:#{user.id}:project:_unknown_}"
+          count_before = Gitlab::Redis::RateLimiting.with { |r| r.get(redis_key) }
+
+          subject.throttled_request?(request, user, :test_action, scope: { user: user })
+
+          count_after = Gitlab::Redis::RateLimiting.with { |r| r.get(redis_key) }
+
+          expect(count_after).to eq(count_before)
         end
       end
     end
@@ -553,14 +871,140 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
   describe '.peek' do
     it 'peeks at the current state without changing its value' do
       freeze_time do
-        expect(subject.peek(:test_action, scope: [user])).to eq(false)
-        expect(subject.throttled?(:test_action, scope: [user])).to eq(false)
+        expect(subject.peek(:test_action, scope: { user: user })).to be(false)
+        expect(subject.throttled?(:test_action, scope: { user: user })).to be(false)
         2.times do
-          expect(subject.peek(:test_action, scope: [user])).to eq(false)
+          expect(subject.peek(:test_action, scope: { user: user })).to be(false)
         end
-        expect(subject.throttled?(:test_action, scope: [user])).to eq(true)
-        expect(subject.peek(:test_action, scope: [user])).to eq(true)
+        expect(subject.throttled?(:test_action, scope: { user: user })).to be(true)
+        expect(subject.peek(:test_action, scope: { user: user })).to be(true)
       end
+    end
+  end
+
+  describe '.charge_and_count' do
+    let(:scope) { { user: user } }
+
+    it 'returns the count after each charge, past the threshold' do
+      expect(subject.charge_and_count(:test_action, scope: scope, threshold: 5, cost: 3)).to eq(3)
+      expect(subject.charge_and_count(:test_action, scope: scope, threshold: 5, cost: 4)).to eq(7)
+    end
+
+    it 'shares the counter that .throttled? reads' do
+      subject.charge_and_count(:test_action, scope: scope, threshold: 5, cost: 5)
+
+      expect(subject.peek(:test_action, scope: scope, threshold: 5)).to be(false)
+      expect(subject.peek(:test_action, scope: scope, threshold: 4)).to be(true)
+    end
+
+    it 'tracks the rate limiting gate', :request_store do
+      subject.charge_and_count(:test_action, scope: scope, threshold: 5, cost: 1)
+
+      expect(::Gitlab::Instrumentation::RateLimitingGates.payload)
+        .to eq(::Gitlab::Instrumentation::RateLimitingGates::GATES => [:test_action])
+    end
+
+    it 'raises an InvalidKeyError for an unknown key' do
+      expect { subject.charge_and_count(:unknown_key, scope: scope, threshold: 5, cost: 1) }
+        .to raise_error(described_class::InvalidKeyError)
+    end
+
+    it 'raises an InvalidScopeError for an empty scope' do
+      expect { subject.charge_and_count(:test_action, scope: {}, threshold: 5, cost: 1) }
+        .to raise_error(described_class::InvalidScopeError)
+    end
+
+    shared_examples 'returns nil without charging' do
+      it 'returns nil and does not charge labkit' do
+        expect(described_class::LabkitAdapter).not_to receive(:run_count!)
+
+        expect(subject.charge_and_count(:test_action, scope: scope, threshold: threshold, cost: 1)).to be_nil
+      end
+    end
+
+    context 'when the threshold is 0' do
+      let(:threshold) { 0 }
+
+      it_behaves_like 'returns nil without charging'
+    end
+
+    context 'when the period is 0' do
+      let(:threshold) { 5 }
+      let(:labkit_rules) do
+        super().merge(test_action: labkit_rule(name: 'limit_test_action', characteristics: %i[user project], period: 0))
+      end
+
+      it_behaves_like 'returns nil without charging'
+    end
+
+    context 'when the scoped user is allowlisted' do
+      let(:threshold) { 5 }
+
+      before do
+        allow(::Gitlab::RackAttack).to receive(:user_allowlist).and_return([user.id])
+        described_class.clear_memoization(:gitlab_throttle_user_allowlist)
+      end
+
+      after do
+        described_class.clear_memoization(:gitlab_throttle_user_allowlist)
+      end
+
+      it_behaves_like 'returns nil without charging'
+    end
+
+    context 'with a count_distinct (set-mode) key' do
+      let(:threshold) { 5 }
+      let(:labkit_rules) do
+        super().merge(
+          test_action: ::Labkit::RateLimit::Rule.new(
+            name: 'limit_distinct_by_user',
+            characteristics: %i[user],
+            count_distinct: :project_id,
+            limit: ->(ctx) { ctx&.dig(:threshold) || 1 },
+            period: 1.minute,
+            action: :limit
+          )
+        )
+      end
+
+      it_behaves_like 'returns nil without charging'
+    end
+
+    context 'when labkit returns no count' do
+      before do
+        allow(described_class::LabkitAdapter).to receive(:run_count!).and_return(nil)
+      end
+
+      it 'returns nil' do
+        expect(subject.charge_and_count(:test_action, scope: scope, threshold: 5, cost: 1)).to be_nil
+      end
+    end
+  end
+
+  describe '.peek_count' do
+    let(:scope) { { user: user } }
+
+    it 'returns the count charged by .charge_and_count' do
+      subject.charge_and_count(:test_action, scope: scope, threshold: 5, cost: 3)
+
+      expect(subject.peek_count(:test_action, scope: scope, threshold: 5)).to eq(3)
+    end
+
+    it 'does not charge the counter' do
+      2.times { subject.peek_count(:test_action, scope: scope, threshold: 5) }
+
+      expect(subject.charge_and_count(:test_action, scope: scope, threshold: 5, cost: 1)).to eq(1)
+    end
+
+    it 'returns nil without reading labkit when the threshold is 0' do
+      expect(described_class::LabkitAdapter).not_to receive(:peek_count!)
+
+      expect(subject.peek_count(:test_action, scope: scope, threshold: 0)).to be_nil
+    end
+
+    it 'raises an InvalidKeyError for an unknown key' do
+      expect { subject.peek_count(:unknown_key, scope: scope, threshold: 5) }
+        .to raise_error(described_class::InvalidKeyError)
     end
   end
 
@@ -569,6 +1013,101 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
       expect(described_class::LabkitAdapter).to receive(:period_for).with(:test_action).and_call_original
 
       expect(described_class.period_for(:test_action)).to eq(2.minutes)
+    end
+  end
+
+  describe '.enforced_limit_for' do
+    let(:scope) { { user: user } }
+
+    it 'returns the limit registered for the key' do
+      expect(described_class.enforced_limit_for(:test_action, scope: scope)).to eq(1)
+    end
+
+    it 'returns 0 when the scoped user is allowlisted' do
+      expect(described_class.enforced_limit_for(:test_action, scope: scope, users_allowlist: [user.username])).to eq(0)
+    end
+
+    it 'returns 0 when the key has no period' do
+      allow(Gitlab::ApplicationRateLimiter::LabkitAdapter::SupportedRateLimits)
+        .to receive(:period_for).with(:test_action, context: nil).and_return(0)
+
+      expect(described_class.enforced_limit_for(:test_action, scope: scope)).to eq(0)
+    end
+
+    it 'returns 0 when the adapter does not handle the key' do
+      allow(Gitlab::ApplicationRateLimiter::LabkitAdapter::SupportedRateLimits).to receive(:rules).and_return({})
+
+      expect(described_class.enforced_limit_for(:test_action, scope: scope)).to eq(0)
+    end
+
+    context 'with a staged key' do
+      let(:enforced) { false }
+      let(:staged) do
+        Gitlab::ApplicationRateLimiter::LabkitAdapter::SupportedRateLimits.staged_rule(
+          enforce: ->(_scope) { enforced },
+          name: 'limit_staged_action',
+          characteristics: %i[user],
+          limit: 7,
+          period: 1.minute
+        )
+      end
+
+      before do
+        allow(Gitlab::ApplicationRateLimiter::LabkitAdapter::SupportedRateLimits).to receive_messages(
+          all: labkit_registry.merge(staged_action: labkit_limiter(name: 'applimiter_staged_action', rule: staged.rule)),
+          rules: labkit_rules.merge(staged_action: staged.rule),
+          staged_rules: { staged_action: staged }
+        )
+      end
+
+      it 'returns 0 while the key is in log mode' do
+        expect(described_class.enforced_limit_for(:staged_action, scope: scope)).to eq(0)
+      end
+
+      context 'when the key is enforced' do
+        let(:enforced) { true }
+
+        it 'returns the limit' do
+          expect(described_class.enforced_limit_for(:staged_action, scope: scope)).to eq(7)
+        end
+      end
+    end
+  end
+
+  describe '.parent_scope' do
+    it 'fills only :project for a project' do
+      project = build_stubbed(:project)
+
+      expect(described_class.parent_scope(project)).to eq(project: project)
+    end
+
+    it 'fills only :group for a group' do
+      group = build_stubbed(:group)
+
+      expect(described_class.parent_scope(group)).to eq(group: group)
+    end
+
+    it 'fills nothing for a nil parent' do
+      expect(described_class.parent_scope(nil)).to eq({})
+    end
+
+    it 'raises for an unsupported parent' do
+      expect { described_class.parent_scope(build_stubbed(:user)) }
+        .to raise_error(described_class::InvalidScopeError, /unsupported rate limit parent: User/)
+    end
+  end
+
+  describe '.throttled_error_message' do
+    it 'returns the shared rate limit error message' do
+      expect(described_class.throttled_error_message)
+        .to eq('This endpoint has been requested too many times. Try again later.')
+    end
+
+    it 'translates at call time, not at load time' do
+      Gitlab::I18n.with_locale('es') do
+        expect(described_class.throttled_error_message)
+          .to eq(_('This endpoint has been requested too many times. Try again later.'))
+      end
     end
   end
 
@@ -619,31 +1158,31 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
   end
 
   context 'when interval is 0' do
-    let(:scope) { user }
+    let(:scope) { { user: user } }
     let(:start_time) { Time.current.beginning_of_hour }
 
     it 'returns false' do
       travel_to(start_time) do
-        expect(described_class.throttled?(:test_action, scope: scope, interval: 0)).to eq(false)
+        expect(described_class.throttled?(:test_action, scope: scope, interval: 0)).to be(false)
       end
 
       travel_to(start_time + 1.minute) do
-        expect(described_class.throttled?(:test_action, scope: scope, interval: 0)).to eq(false)
+        expect(described_class.throttled?(:test_action, scope: scope, interval: 0)).to be(false)
       end
     end
   end
 
   context 'when threshold is 0' do
-    let(:scope) { user }
+    let(:scope) { { user: user } }
     let(:start_time) { Time.current.beginning_of_hour }
 
     it 'returns false' do
       travel_to(start_time) do
-        expect(described_class.throttled?(:test_action, scope: scope, threshold: 0)).to eq(false)
+        expect(described_class.throttled?(:test_action, scope: scope, threshold: 0)).to be(false)
       end
 
       travel_to(start_time + 1.minute) do
-        expect(described_class.throttled?(:test_action, scope: scope, threshold: 0)).to eq(false)
+        expect(described_class.throttled?(:test_action, scope: scope, threshold: 0)).to be(false)
       end
     end
   end
@@ -665,23 +1204,54 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
         [[:req, :key],
           [:keyreq, :scope],
           [:key, :resource],
+          [:key, :distinct_value],
           [:key, :threshold],
           [:key, :interval],
           [:key, :users_allowlist],
+          [:key, :peek],
+          [:key, :bypass_header],
+          [:key, :cost]]
+      )
+    end
+
+    # resource_usage_throttled? is for cost-mode/Sidekiq resource-usage checks,
+    # which have no HTTP request to read a bypass header from. If this ever
+    # gains a :bypass_header parameter, its own coverage needs to catch up too.
+    it 'does not accept a bypass_header parameter on resource_usage_throttled?' do
+      expect(described_class.method(:resource_usage_throttled?).parameters).to eq(
+        [[:req, :key],
+          [:keyreq, :scope],
+          [:keyreq, :resource_key],
+          [:keyreq, :threshold],
+          [:keyreq, :interval],
           [:key, :peek]]
       )
     end
 
     it 'returns a Boolean from throttled?' do
-      result = described_class.throttled?(:users_get_by_id, scope: user)
+      result = described_class.throttled?(:users_get_by_id, scope: { user: user })
       expect(result).to be(true).or be(false)
     end
 
-    context 'when the strategy does not match the labkit rule mode' do
-      it 'does not dispatch when a resource is provided for an INCR-mode key' do
+    context 'when a resource is provided for a key without count_distinct' do
+      it 'raises an InvalidResourceError in dev/test' do
+        expect { described_class.throttled?(:users_get_by_id, scope: { user: user }, resource: user) }
+          .to raise_error(described_class::InvalidResourceError, /resource: is not supported for users_get_by_id/)
+      end
+
+      it 'reports only the resource error when the scope is also blank' do
+        expect { described_class.throttled?(:users_get_by_id, scope: { user: nil }, resource: user) }
+          .to raise_error(described_class::InvalidResourceError, /resource: is not supported for users_get_by_id/)
+      end
+
+      it 'tracks via ErrorTracking and does not dispatch when tracking does not raise' do
+        expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception).with(
+          an_instance_of(described_class::InvalidResourceError),
+          rate_limit_key: :users_get_by_id
+        )
         expect(Gitlab::ApplicationRateLimiter::LabkitAdapter).not_to receive(:run!)
 
-        expect(described_class.throttled?(:users_get_by_id, scope: user, resource: user)).to be(false)
+        expect(described_class.throttled?(:users_get_by_id, scope: { user: user }, resource: user)).to be(false)
       end
     end
 
@@ -708,11 +1278,35 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
 
       it 'dispatches to the labkit adapter and forwards the resource id and overrides' do
         expect(Gitlab::ApplicationRateLimiter::LabkitAdapter).to receive(:run!)
-          .with(:users_get_by_id, scope: user,
-            context: { resource_id: project.id, threshold: 5, interval: 60 }, cost: nil).and_return(false)
+          .with(:users_get_by_id, scope: { user: user },
+            context: { resource_id: project.id, threshold: 5, interval: 60, bypass_header: nil },
+            cost: nil).and_return(false)
 
-        described_class.throttled?(:users_get_by_id, scope: user, resource: project,
+        described_class.throttled?(:users_get_by_id, scope: { user: user }, resource: project,
           threshold: 5, interval: 60)
+      end
+
+      it 'forwards a distinct_value as the counted member' do
+        expect(Gitlab::ApplicationRateLimiter::LabkitAdapter).to receive(:run!)
+          .with(:users_get_by_id, scope: { user: user },
+            context: { resource_id: 'digest', threshold: nil, interval: nil, bypass_header: nil },
+            cost: nil).and_return(false)
+
+        described_class.throttled?(:users_get_by_id, scope: { user: user }, distinct_value: 'digest')
+      end
+
+      it 'counts distinct values against the limit' do
+        2.times do
+          expect(described_class.throttled?(:users_get_by_id, scope: { user: user }, distinct_value: 'a')).to be(false)
+        end
+
+        expect(described_class.throttled?(:users_get_by_id, scope: { user: user }, distinct_value: 'b')).to be(true)
+      end
+
+      it 'rejects a resource and a distinct_value together' do
+        expect do
+          described_class.throttled?(:users_get_by_id, scope: { user: user }, resource: project, distinct_value: 'a')
+        end.to raise_error(ArgumentError, 'pass either resource or distinct_value, not both')
       end
     end
 
@@ -726,11 +1320,11 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
 
       it 'dispatches to the adapter forwarding the resolved threshold, interval and cost' do
         expect(Gitlab::ApplicationRateLimiter::LabkitAdapter).to receive(:run!)
-          .with(:main_db_duration_limit_per_worker, scope: 'SomeWorker',
+          .with(:main_db_duration_limit_per_worker, scope: { worker_name: 'SomeWorker' },
             context: hash_including(threshold: 1234, interval: 77), cost: 5.0).and_return(false)
 
         described_class.resource_usage_throttled?(:main_db_duration_limit_per_worker,
-          scope: 'SomeWorker', resource_key: resource_key, threshold: 1234, interval: 77)
+          scope: { worker_name: 'SomeWorker' }, resource_key: resource_key, threshold: 1234, interval: 77)
       end
     end
 
@@ -744,19 +1338,21 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
 
       it 'dispatches peek checks to the labkit adapter without incrementing' do
         expect(Gitlab::ApplicationRateLimiter::LabkitAdapter).to receive(:run_peek!)
-          .with(:update_namespace_name, scope: namespace, context: { resource_id: nil, threshold: nil, interval: nil })
+          .with(:update_namespace_name, scope: { namespace: namespace },
+            context: { resource_id: nil, threshold: nil, interval: nil, bypass_header: nil })
           .and_return(false)
         expect(Gitlab::ApplicationRateLimiter::LabkitAdapter).not_to receive(:run!)
 
-        expect(described_class.peek(:update_namespace_name, scope: namespace)).to be(false)
+        expect(described_class.peek(:update_namespace_name, scope: { namespace: namespace })).to be(false)
       end
 
       it 'returns the labkit peek decision' do
         expect(Gitlab::ApplicationRateLimiter::LabkitAdapter).to receive(:run_peek!)
-          .with(:update_namespace_name, scope: namespace, context: { resource_id: nil, threshold: nil, interval: nil })
+          .with(:update_namespace_name, scope: { namespace: namespace },
+            context: { resource_id: nil, threshold: nil, interval: nil, bypass_header: nil })
           .and_return(true)
 
-        expect(described_class.peek(:update_namespace_name, scope: namespace)).to be(true)
+        expect(described_class.peek(:update_namespace_name, scope: { namespace: namespace })).to be(true)
       end
     end
   end
@@ -770,6 +1366,100 @@ RSpec.describe Gitlab::ApplicationRateLimiter, :clean_gitlab_redis_rate_limiting
 
       expect(rule.limit.call).to eq(30)
       expect(rule.period).to eq(1.minute)
+    end
+  end
+
+  describe 'rules published to the rule store' do
+    let(:limits) { Gitlab::ApplicationRateLimiter::LabkitAdapter::SupportedRateLimits }
+    let(:user_scope) { { user: user } }
+    let(:project_user_scope) { { project: project, user: user } }
+
+    def publish_rule(limiter, name, limit:, period_s: 60, characteristics: %w[user])
+      proto = Labkit::RateLimit::Config::Proto
+      request = proto::PublishRulesRequest.new
+      request.rate_limits[limiter] = proto::RuleList.new(rules: [
+        proto::Rule.new(
+          name: name, action: :ACTION_LIMIT, characteristics: characteristics, limit: limit, period_s: period_s
+        )
+      ])
+
+      Labkit::RateLimit.rule_store.publish(request)
+      Labkit::RateLimit.rule_store.redis_store.refresh
+    end
+
+    def throttled_calls(key, count, **options)
+      Array.new(count) { described_class.throttled?(key, **options) }
+    end
+
+    around do |example|
+      original = Labkit::RateLimit.config.rule_store
+      Labkit::RateLimit.config.rule_store = Gitlab::RateLimit::RuleStore.new
+      example.run
+    ensure
+      Labkit::RateLimit.config.rule_store = original
+    end
+
+    before do
+      allow(limits).to receive(:all).and_call_original
+      allow(limits).to receive(:rules).and_call_original
+      allow(Gitlab::Runtime).to receive_messages(puma?: false, sidekiq?: false)
+      limits.reset!
+    end
+
+    after do
+      limits.reset!
+    end
+
+    context 'with an override of the code rule' do
+      it 'applies the published limit and period', :aggregate_failures do
+        publish_rule('applimiter_ai_action', 'limit_ai_actions_by_user', limit: 5)
+
+        expect(described_class.period_for(:ai_action)).to eq(60)
+        expect(described_class.enforced_limit_for(:ai_action, scope: user_scope)).to eq(5)
+        expect(throttled_calls(:ai_action, 6, scope: user_scope)).to eq(Array.new(5, false) + [true])
+      end
+
+      it 'applies when the setting of the key is 0', :aggregate_failures do
+        stub_application_setting(ci_lint_limit_per_user: 0)
+        publish_rule('applimiter_ci_lint', 'limit_ci_lint_by_user', limit: 2)
+
+        expect(throttled_calls(:ci_lint, 3, scope: user_scope)).to eq([false, false, true])
+      end
+
+      it 'wins over the threshold of the caller' do
+        publish_rule(
+          'applimiter_project_repositories_archive', 'limit_project_repository_archives_by_project_user',
+          limit: 1, characteristics: %w[project user]
+        )
+
+        expect(throttled_calls(:project_repositories_archive, 2, scope: project_user_scope, threshold: 100))
+          .to eq([false, true])
+      end
+    end
+
+    context 'with a rule that has a new name' do
+      it 'throttles next to the code rule, and period_for reports the code rule', :aggregate_failures do
+        publish_rule('applimiter_ai_action', 'ovr_a', limit: 2)
+
+        expect(throttled_calls(:ai_action, 3, scope: user_scope)).to eq([false, false, true])
+        expect(described_class.period_for(:ai_action)).to eq(8.hours.to_i)
+        expect(described_class.enforced_limit_for(:ai_action, scope: user_scope))
+          .to eq(Gitlab::CurrentSettings.ai_action_api_rate_limit)
+      end
+
+      it 'never runs when the setting of the key is 0' do
+        stub_application_setting(ci_lint_limit_per_user: 0)
+        publish_rule('applimiter_ci_lint', 'ovr_a', limit: 2)
+
+        expect(throttled_calls(:ci_lint, 4, scope: user_scope)).to all(be(false))
+      end
+
+      it 'throttles once the setting of the key is not 0' do
+        stub_application_setting(ci_lint_limit_per_user: 100)
+        publish_rule('applimiter_ci_lint', 'ovr_a', limit: 2)
+
+        expect(throttled_calls(:ci_lint, 3, scope: user_scope)).to eq([false, false, true])
+      end
     end
   end
 end

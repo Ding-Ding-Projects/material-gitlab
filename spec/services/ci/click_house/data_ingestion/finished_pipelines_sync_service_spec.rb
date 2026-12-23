@@ -7,6 +7,7 @@ RSpec.describe Ci::ClickHouse::DataIngestion::FinishedPipelinesSyncService, '#ex
   subject(:execute) { service.execute }
 
   let(:service) { described_class.new }
+  let(:boolean_type) { ActiveModel::Type::Boolean.new }
 
   let_it_be(:group) { create(:group, :nested) }
   let_it_be(:project1) { create(:project, group: group) }
@@ -208,6 +209,24 @@ RSpec.describe Ci::ClickHouse::DataIngestion::FinishedPipelinesSyncService, '#ex
         expect(record).to be_present
         expect(record[:finished_at]).to be_within(0.001.seconds).of(Time.at(0).utc)
         expect(record[:status]).to eq('failed')
+      end
+    end
+
+    context 'when the server parses DateTime input with best_effort' do
+      # best_effort is the server default from ClickHouse 26.5
+      let(:main_db) { ClickHouse::Client.configuration.databases[:main] }
+
+      before do
+        allow(main_db).to receive(:build_custom_uri).and_wrap_original do |method, extra_variables: {}|
+          method.call(extra_variables: extra_variables.merge(date_time_input_format: 'best_effort'))
+        end
+      end
+
+      it 'syncs pipelines with NULL timestamps' do
+        expect { execute }.to change { ci_finished_pipelines_row_count }.by(5)
+        expect(main_db).to have_received(:build_custom_uri).once
+        expect(ci_finished_pipelines)
+          .to contain_exactly_pipelines(pipeline1, pipeline2, pipeline3, pipeline4, pipeline_with_name)
       end
     end
   end
@@ -429,6 +448,7 @@ RSpec.describe Ci::ClickHouse::DataIngestion::FinishedPipelinesSyncService, '#ex
     ClickHouse::Client
       .select('SELECT *, date FROM ci_finished_pipelines', :main)
       .map(&:symbolize_keys)
+      .map { |row| row.merge(is_default_branch: boolean_type.cast(row[:is_default_branch])) }
   end
 
   def expected_pipeline_attributes(pipeline)

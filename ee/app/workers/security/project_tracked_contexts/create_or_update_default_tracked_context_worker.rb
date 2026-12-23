@@ -44,7 +44,7 @@ module Security
         return unless project_id
 
         Project.find_by_id(project_id).try do |project|
-          result = ProjectTrackedContexts::FindOrCreateService.project_default_branch(project).execute
+          result = ProjectTrackedContexts::FindOrCreateService.project_default_branch(project).execute!
 
           log_error(project, result.errors) if result.error?
         end

@@ -19,7 +19,8 @@ RSpec.describe Resolvers::ComplianceManagement::SecurityPolicies::PipelineExecut
     build(:pipeline_execution_policy, :variables_override_disallowed,
       name: 'Run my custom script in every pipeline',
       policy_scope: policy_scope,
-      content: { include: [content] }
+      content: { include: [content] },
+      enforce_on_child_pipelines: true
     )
   end
 
@@ -74,7 +75,8 @@ RSpec.describe Resolvers::ComplianceManagement::SecurityPolicies::PipelineExecut
               suffix: policy[:suffix],
               skip_ci: policy[:skip_ci],
               variables_override: policy[:variables_override],
-              no_pipeline: policy[:no_pipeline]
+              no_pipeline: policy[:no_pipeline],
+              enforce_on_child_pipelines: policy[:enforce_on_child_pipelines]
             }.deep_stringify_keys),
             config: policy_configuration,
             source: {

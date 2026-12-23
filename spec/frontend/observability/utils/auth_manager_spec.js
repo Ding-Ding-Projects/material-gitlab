@@ -65,13 +65,12 @@ describe('AuthManager', () => {
   });
 
   describe('color mode determination', () => {
-    it.each([
+    describe.each([
       ['gl-dark', 'dark'],
       ['gl-light', 'light'],
       ['gl-system', 'light'], // auto
-    ])(
-      'when system scheme is %s includes color mode %s as theme in authentication payload',
-      async (systemScheme, expectedColorMode) => {
+    ])('when system scheme is %s', (systemScheme, expectedColorMode) => {
+      beforeEach(async () => {
         getSystemColorScheme.mockReturnValue(systemScheme);
 
         const manager = new AuthManager(
@@ -82,7 +81,9 @@ describe('AuthManager', () => {
         manager.setCallbacks(mockOnAuthSuccess, mockOnAuthError);
 
         await manager.sendAuthMessage(mockIframe, true);
+      });
 
+      it(`includes color mode ${expectedColorMode} as theme in authentication payload`, () => {
         expect(mockIframe.contentWindow.postMessage).toHaveBeenCalledWith(
           {
             type: MESSAGE_TYPES.JWT_LOGIN,
@@ -98,8 +99,8 @@ describe('AuthManager', () => {
           },
           mockConfig.allowedOrigin,
         );
-      },
-    );
+      });
+    });
   });
 
   const createMockIframe = (overrides = {}) => ({
@@ -165,11 +166,15 @@ describe('AuthManager', () => {
       expect(authManager.isAuthSuccessful()).toBe(true);
     });
 
-    it('schedules iframe ready check when iframe not ready', async () => {
-      await authManager.sendAuthMessage(mockIframe, false);
+    describe('when iframe not ready', () => {
+      beforeEach(async () => {
+        await authManager.sendAuthMessage(mockIframe, false);
+      });
 
-      expect(timeoutCallbacks).toHaveLength(1);
-      expect(timeoutCallbacks[0].delay).toBe(50);
+      it('schedules iframe ready check', () => {
+        expect(timeoutCallbacks).toHaveLength(1);
+        expect(timeoutCallbacks[0].delay).toBe(50);
+      });
     });
 
     it.each([
@@ -197,22 +202,30 @@ describe('AuthManager', () => {
   });
 
   describe('retry mechanism', () => {
-    it('retries authentication when under max retries', () => {
-      authManager.scheduleRetryTimeout(mockIframe);
-      timeoutCallbacks[0].callback();
+    describe('when under max retries', () => {
+      beforeEach(() => {
+        authManager.scheduleRetryTimeout(mockIframe);
+        timeoutCallbacks[0].callback();
+      });
 
-      expect(mockIframe.contentWindow.postMessage).toHaveBeenCalled();
+      it('retries authentication', () => {
+        expect(mockIframe.contentWindow.postMessage).toHaveBeenCalled();
+      });
     });
 
-    it.each([
+    describe.each([
       ['max retries exceeded', { retryCount: 3 }],
       ['already authenticated', { isAuthenticated: true }],
-    ])('stops retrying when %s', (_, state) => {
-      authManager.setState(state);
-      authManager.scheduleRetryTimeout(mockIframe);
-      timeoutCallbacks[0].callback();
+    ])('when %s', (_, state) => {
+      beforeEach(() => {
+        authManager.setState(state);
+        authManager.scheduleRetryTimeout(mockIframe);
+        timeoutCallbacks[0].callback();
+      });
 
-      expect(mockOnAuthError).toHaveBeenCalledWith(expect.any(Error));
+      it('stops retrying', () => {
+        expect(mockOnAuthError).toHaveBeenCalledWith(expect.any(Error));
+      });
     });
   });
 
@@ -226,11 +239,15 @@ describe('AuthManager', () => {
       expect(authManager.isAuthSuccessful()).toBe(false);
     });
 
-    it('handles error callback without logging when no error provided', () => {
-      authManager.handleAuthenticationError();
+    describe('when no error provided', () => {
+      beforeEach(() => {
+        authManager.handleAuthenticationError();
+      });
 
-      expect(logError).not.toHaveBeenCalled();
-      expect(mockOnAuthError).toHaveBeenCalledWith(null);
+      it('handles error callback without logging', () => {
+        expect(logError).not.toHaveBeenCalled();
+        expect(mockOnAuthError).toHaveBeenCalledWith(null);
+      });
     });
 
     it('calls success callback and updates state', () => {

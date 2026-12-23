@@ -45,7 +45,7 @@ class CreateGithubWebhookWorker # rubocop:disable Scalability/IdempotentWorker
   end
 
   def access_token
-    @access_token ||= project.import_data.credentials[:user]
+    @access_token ||= ::Import::Github::RefreshOauthTokenService.new(project).stored_token
   end
 
   def webhook_url

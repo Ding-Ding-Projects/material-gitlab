@@ -39,7 +39,7 @@ export default {
     domainType: {
       type: String,
       required: true,
-      validator: (value) => ['ALLOWED', 'DENIED'].includes(value),
+      validator: (value) => ['ALLOWED', 'DENIED', 'WEB_SEARCH_DENIED'].includes(value),
     },
     title: {
       type: String,
@@ -58,18 +58,17 @@ export default {
       required: false,
       default: null,
     },
+    titleTag: {
+      type: String,
+      required: false,
+      default: 'h2',
+      validator: (value) => ['h2', 'h3', 'h4', 'h5'].includes(value),
+    },
   },
 
   i18n: {
     addDomain: s__('AiPowered|Add domain'),
-    search: s__('AiPowered|Search'),
-    searchDomains: s__('AiPowered|Search domains'),
-    remove: s__('AiPowered|Remove'),
-    add: s__('AiPowered|Add'),
-    domainAdded: s__('AiPowered|Domain added.'),
-    domainRemoved: s__('AiPowered|Domain removed.'),
     mutationFailed: s__('AiPowered|An error occurred. Please try again.'),
-    domainEmpty: s__('AiPowered|Domain cannot be empty.'),
   },
 
   apollo: {
@@ -171,7 +170,7 @@ export default {
 
       const domain = this.newDomain.trim();
       if (!domain) {
-        this.mutationError = this.$options.i18n.domainEmpty;
+        this.mutationError = s__('AiPowered|Domain cannot be empty.');
         return;
       }
 
@@ -191,7 +190,7 @@ export default {
         }
 
         await this.$apollo.queries.domains.refetch();
-        this.$toast.show(this.$options.i18n.domainAdded);
+        this.$toast.show(s__('AiPowered|Domain added.'));
         hideForm();
         this.clearSearch();
         this.newDomain = '';
@@ -220,7 +219,7 @@ export default {
         }
 
         await this.$apollo.queries.domains.refetch();
-        this.$toast.show(this.$options.i18n.domainRemoved);
+        this.$toast.show(s__('AiPowered|Domain removed.'));
       } catch {
         this.mutationError = this.$options.i18n.mutationFailed;
       } finally {
@@ -295,6 +294,7 @@ export default {
     <crud-component
       ref="crud"
       :title="title"
+      :title-tag="titleTag"
       :count="totalCount"
       :show-zero-count="true"
       :is-collapsible="true"
@@ -308,7 +308,7 @@ export default {
           icon="search"
           size="small"
           category="tertiary"
-          :aria-label="$options.i18n.search"
+          :aria-label="s__('AiPowered|Search')"
           data-testid="search-domain-btn"
           @click="toggleSearch(showForm, isFormVisible)"
         />
@@ -326,7 +326,7 @@ export default {
         <gl-search-box-by-type
           v-if="isSearchMode"
           ref="searchInput"
-          :placeholder="$options.i18n.searchDomains"
+          :placeholder="s__('AiPowered|Search domains')"
           :value="searchTerm"
           data-testid="search-input"
           @input="onSearchInput"
@@ -350,7 +350,7 @@ export default {
             data-testid="confirm-add-domain-btn"
             @click="addDomain(hideForm)"
           >
-            {{ $options.i18n.add }}
+            {{ __('Add') }}
           </gl-button>
         </div>
       </template>
@@ -382,7 +382,7 @@ export default {
               icon="close"
               size="small"
               category="tertiary"
-              :aria-label="$options.i18n.remove"
+              :aria-label="s__('AiPowered|Remove')"
               data-testid="remove-domain-btn"
               @click="removeDomain(domain)"
             />

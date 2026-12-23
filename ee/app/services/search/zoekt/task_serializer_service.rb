@@ -3,7 +3,6 @@
 module Search
   module Zoekt
     class TaskSerializerService
-      KNOWLEDGE_GRAPH_INDEXING_TIMEOUT_S = 1.5.hours.to_i
       attr_reader :task, :node
 
       def self.execute(...)
@@ -55,6 +54,7 @@ module Search
           Metadata: {
             project_id: project.id,
             traversal_ids: project.namespace_ancestry,
+            organization_traversal_ids: project.namespace.organization_namespace_ancestry,
             visibility_level: project.visibility_level,
             repository_access_level: project.repository_access_level,
             forked: project.forked? ? "t" : "f",
@@ -78,7 +78,7 @@ module Search
         return {} if ::Search::Zoekt.missing_repo?(project)
 
         repository_storage = project.repository_storage
-        connection_info = Gitlab::GitalyClient.connection_data(repository_storage)
+        connection_info = Gitlab::GitalyClient.connection_data(repository_storage, container: project)
         repository_path = "#{project.repository.disk_path}.git"
         address = connection_info['address']
 

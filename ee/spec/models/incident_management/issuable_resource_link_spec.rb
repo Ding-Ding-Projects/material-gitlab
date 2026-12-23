@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe IncidentManagement::IssuableResourceLink, type: :model do
+RSpec.describe IncidentManagement::IssuableResourceLink, feature_category: :incident_management do
   let_it_be(:issuable_resource_link) { create(:issuable_resource_link) }
   let_it_be(:issuable_resource_link1) { create(:issuable_resource_link, link_type: :slack, link_text: 'slack1') }
   let_it_be(:issuable_resource_link2) { create(:issuable_resource_link, link_type: :slack, link_text: 'slack2') }
@@ -19,7 +19,7 @@ RSpec.describe IncidentManagement::IssuableResourceLink, type: :model do
     it { is_expected.to validate_length_of(:link).is_at_most(2200) }
     it { is_expected.to validate_length_of(:link_text).is_at_most(255) }
 
-    it do
+    it 'validates uniqueness of link within the issue' do
       is_expected.to validate_uniqueness_of(:link).scoped_to(:issue_id).ignoring_case_sensitivity
         .with_message("already exists for this incident")
     end
@@ -72,11 +72,7 @@ RSpec.describe IncidentManagement::IssuableResourceLink, type: :model do
       )
     end
 
-    it 'returns zoom links for zoom_links' do
-      expect(described_class.zoom_links).to contain_exactly(issuable_resource_link)
-    end
-
-    it 'returns slack links for slack_links' do
+    it 'returns pagerduty links for pagerduty_links' do
       expect(described_class.pagerduty_links).to contain_exactly(
         issuable_resource_link3,
         issuable_resource_link4

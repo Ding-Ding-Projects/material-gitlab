@@ -7,7 +7,7 @@ module Resolvers
       include Gitlab::Graphql::Authorize::AuthorizeResource
 
       authorizes_object!
-      authorize :read_web_hook
+      authorize :read_webhook
 
       type Types::WebHooks::ProjectHookType.connection_type, null: true
 

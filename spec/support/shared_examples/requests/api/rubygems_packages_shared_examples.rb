@@ -93,7 +93,9 @@ RSpec.shared_examples 'process rubygems upload' do |user_type, status, add_membe
 
     it 'returns bad request if package creation fails' do
       error_response = ServiceResponse.error(message: 'Package creation failed', reason: :bad_request)
-      package_file_service_double = instance_double(::Packages::Rubygems::CreatePackageFileService, execute: error_response)
+      package_file_service_double = instance_double(
+        ::Packages::Rubygems::CreatePackageFileService, execute: error_response
+      )
 
       expect(::Packages::Rubygems::CreatePackageFileService).to receive(:new).and_return(package_file_service_double)
 
@@ -137,7 +139,7 @@ RSpec.shared_examples 'process rubygems upload' do |user_type, status, add_membe
 
     context 'with object storage enabled' do
       let(:tmp_object) do
-        fog_connection.directories.new(key: 'packages').files.create( # rubocop:disable Rails/SaveBang
+        fog_connection.directories.new(key: 'packages').files.create( # rubocop:disable Rails/SaveBang -- Fog's `files.create` is not an ActiveRecord method
           key: "tmp/uploads/#{file_name}",
           body: 'content'
         )
@@ -200,10 +202,15 @@ RSpec.shared_examples 'dependency endpoint success' do |user_type, status, add_m
       let(:expected_response) { Marshal.dump(%w[result result]) }
 
       it 'returns successfully', :aggregate_failures do
-        service_result = double('DependencyResolverService', execute: ServiceResponse.success(payload: 'result'))
+        service_result = instance_double(
+          Packages::Rubygems::DependencyResolverService,
+          execute: ServiceResponse.success(payload: 'result')
+        )
 
-        expect(Packages::Rubygems::DependencyResolverService).to receive(:new).with(project, anything, gem_name: 'foo').and_return(service_result)
-        expect(Packages::Rubygems::DependencyResolverService).to receive(:new).with(project, anything, gem_name: 'bar').and_return(service_result)
+        expect(Packages::Rubygems::DependencyResolverService).to receive(:new)
+          .with(project, anything, gem_name: 'foo').and_return(service_result)
+        expect(Packages::Rubygems::DependencyResolverService).to receive(:new)
+          .with(project, anything, gem_name: 'bar').and_return(service_result)
 
         subject
 
@@ -212,9 +219,13 @@ RSpec.shared_examples 'dependency endpoint success' do |user_type, status, add_m
       end
 
       it 'rejects if the service fails', :aggregate_failures do
-        service_result = double('DependencyResolverService', execute: ServiceResponse.error(message: 'rejected', http_status: :bad_request))
+        service_result = instance_double(
+          Packages::Rubygems::DependencyResolverService,
+          execute: ServiceResponse.error(message: 'rejected', http_status: :bad_request)
+        )
 
-        expect(Packages::Rubygems::DependencyResolverService).to receive(:new).with(project, anything, gem_name: 'foo').and_return(service_result)
+        expect(Packages::Rubygems::DependencyResolverService).to receive(:new)
+          .with(project, anything, gem_name: 'foo').and_return(service_result)
 
         subject
 

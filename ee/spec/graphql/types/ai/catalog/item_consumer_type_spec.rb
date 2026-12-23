@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Types::Ai::Catalog::ItemConsumerType, feature_category: :workflow_catalog do
+RSpec.describe Types::Ai::Catalog::ItemConsumerType, feature_category: :ai_catalog_curation do
   include GraphqlHelpers
 
   it 'has the correct name' do
@@ -13,16 +13,20 @@ RSpec.describe Types::Ai::Catalog::ItemConsumerType, feature_category: :workflow
     expected_fields = %w[
       group
       id
+      consumer_kind
       enabled
       flow_trigger
+      flow_triggers
       item
       organization
       parent_item_consumer
       pinned_item_version
       pinned_version_prefix
       service_account
+      software_factory
       project
       user_permissions
+      variables
       web_path
     ]
 
@@ -32,6 +36,40 @@ RSpec.describe Types::Ai::Catalog::ItemConsumerType, feature_category: :workflow
 
   it { expect(described_class).to require_graphql_authorizations(:read_ai_catalog_item_consumer) }
 
+  describe '#flow_triggers' do
+    let_it_be(:consumer) { create(:ai_catalog_item_consumer, :child_item_consumer) }
+
+    before do
+      allow(described_class).to receive(:authorized?).and_return(true)
+      allow(::Types::Ai::FlowTriggerType).to receive(:authorized?).and_return(true)
+    end
+
+    subject(:flow_triggers) do
+      batch_sync { ::Gitlab::Graphql::Lazy.force(resolve_field(:flow_triggers, consumer)) }
+    end
+
+    context 'when the consumer has multiple triggers' do
+      let_it_be(:trigger_one) do
+        create(:ai_flow_trigger, :for_catalog_consumer,
+          ai_catalog_item_consumer: consumer, project: consumer.project)
+      end
+
+      let_it_be(:trigger_two) do
+        create(:ai_flow_trigger, :for_catalog_consumer,
+          ai_catalog_item_consumer: consumer, project: consumer.project,
+          event_types: [::Ai::FlowTrigger::EVENT_TYPES[:pipeline_hooks]])
+      end
+
+      it 'returns every trigger ordered by id' do
+        expect(flow_triggers).to eq([trigger_one, trigger_two])
+      end
+    end
+
+    context 'when the consumer has no triggers' do
+      it { is_expected.to eq([]) }
+    end
+  end
+
   describe 'pinned_item_version field' do
     subject(:field) { described_class.fields['pinnedItemVersion'] }
 
@@ -40,6 +78,41 @@ RSpec.describe Types::Ai::Catalog::ItemConsumerType, feature_category: :workflow
 
       expect(extension).to be_present
       expect(extension.options).to eq(limit: 20)
+    end
+  end
+
+  describe '#pinned_item_version' do
+    subject(:pinned_item_version) { resolve_field(:pinned_item_version, consumer) }
+
+    before do
+      allow(described_class).to receive(:authorized?).and_return(true)
+    end
+
+    context 'when the consumer is not pinned' do
+      let_it_be(:created_consumer) { create(:ai_catalog_item_consumer, pinned_version_prefix: nil) }
+
+      let(:consumer) { Ai::Catalog::ItemConsumer.with_items_and_latest_versions.find(created_consumer.id) }
+
+      it 'returns the latest version with its item set to the consumer item' do
+        expect(pinned_item_version).to eq(consumer.item.latest_version)
+        expect(pinned_item_version.item).to be(consumer.item)
+      end
+    end
+
+    context 'when the consumer has no item' do
+      let(:consumer) { build_stubbed(:ai_catalog_item_consumer, item: nil) }
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when no version resolves' do
+      let(:consumer) { build_stubbed(:ai_catalog_item_consumer) }
+
+      before do
+        allow(consumer.item).to receive(:resolve_version).and_return(nil)
+      end
+
+      it { is_expected.to be_nil }
     end
   end
 

@@ -5,6 +5,8 @@ module Mutations
     class Transfer < BaseMutation
       graphql_name 'ProjectTransfer'
 
+      include Mutations::RateLimitable
+
       authorize :change_namespace
 
       authorize_granular_token permissions: :transfer_project,
@@ -28,6 +30,9 @@ module Mutations
 
       def resolve(id:, namespace_id:)
         project = authorized_find!(id)
+
+        verify_rate_limit!
+
         namespace = find_object(namespace_id)&.sync
 
         if namespace.is_a?(::Namespaces::ProjectNamespace)
@@ -36,17 +41,6 @@ module Mutations
         end
 
         service = ::Projects::TransferService.new(project, current_user)
-
-        if Feature.enabled?(:groups_and_projects_async_transfer, project.root_ancestor)
-          async_transfer(service, project, namespace)
-        else
-          sync_transfer(service, project, namespace)
-        end
-      end
-
-      private
-
-      def async_transfer(service, project, namespace)
         result = service.schedule_async_transfer(namespace)
 
         if result.success?
@@ -56,18 +50,10 @@ module Mutations
         end
       end
 
-      def sync_transfer(service, project, namespace)
-        # The synchronous transfer path issues more queries than the default threshold
-        # allows. Mirrors the existing exemption for the REST transfer action.
-        # See app/controllers/projects_controller.rb#disable_transfer_query_limiting.
-        Gitlab::QueryLimiting.disable!('https://gitlab.com/gitlab-org/gitlab/-/work_items/606043', new_threshold: 110)
+      private
 
-        if service.execute(namespace)
-          { project: project, errors: [] }
-        else
-          errors = project.errors[:new_namespace].presence || ['Transfer failed']
-          { project: project, errors: errors }
-        end
+      def verify_rate_limit!
+        raise_if_rate_limited!(:project_transfer, scope: { user: current_user })
       end
 
       def find_object(id)

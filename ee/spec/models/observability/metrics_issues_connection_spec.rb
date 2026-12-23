@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Observability::MetricsIssuesConnection, feature_category: :observability do
+RSpec.describe Observability::MetricsIssuesConnection, feature_category: :incident_management do
   describe 'associations' do
     it { is_expected.to belong_to(:issue).optional(false) }
   end
@@ -65,7 +65,7 @@ RSpec.describe Observability::MetricsIssuesConnection, feature_category: :observ
   end
 
   describe 'enum' do
-    it do
+    it 'defines metric_type enum values' do
       is_expected.to define_enum_for(:metric_type).with_values(
         gauge_type: 0,
         sum_type: 1,

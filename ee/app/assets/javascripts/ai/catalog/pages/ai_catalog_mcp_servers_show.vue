@@ -138,7 +138,7 @@ export default {
       <h2 class="gl-heading-3">
         {{ s__('AICatalog|MCP server configuration') }}
       </h2>
-      <dl class="gl-flex gl-flex-col gl-gap-5">
+      <div class="gl-flex gl-flex-col gl-gap-7">
         <form-section :title="s__('AICatalog|Configuration')" is-display>
           <ai-catalog-item-field :title="s__('AICatalog|Server URL')" data-testid="server-url">
             <gl-link :href="aiCatalogMcpServer.url" target="_blank" class="gl-font-monospace">
@@ -165,7 +165,7 @@ export default {
             data-testid="server-auth-type"
           />
         </form-section>
-      </dl>
+      </div>
     </div>
   </div>
 </template>

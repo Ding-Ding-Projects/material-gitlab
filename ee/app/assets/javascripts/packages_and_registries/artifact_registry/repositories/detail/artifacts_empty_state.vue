@@ -1,17 +1,37 @@
 <script>
 import emptyStateSvgPath from '@gitlab/svgs/dist/illustrations/empty-state/empty-package-md.svg';
-import { GlEmptyState, GlSprintf } from '@gitlab/ui';
+import { GlEmptyState, GlLink, GlSprintf } from '@gitlab/ui';
 import { s__ } from '~/locale';
-import { SETUP_SECTION_PUBLISH, SETUP_TOOLS } from '../../constants';
+import {
+  REPOSITORY_KIND_HOSTED,
+  REPOSITORY_KIND_REMOTE,
+  SETUP_SECTION_INSTALL,
+  SETUP_SECTION_PUBLISH,
+  SETUP_TOOLS,
+} from '../../constants';
 import { buildRepositoryClientUrl, isContainerFormat } from '../../utils';
-import SnippetCodeBlock from './setup_instructions/snippet_code_block.vue';
+import SnippetCodeBlock from '../../components/snippet_code_block.vue';
 import { setupSnippetSections } from './setup_instructions/snippets';
 import ToolSelector from './setup_instructions/tool_selector.vue';
+
+const hasCode = (blocks) => blocks.some(({ code }) => code);
+
+const toSteps = (blocks) =>
+  blocks.reduce((steps, block) => {
+    const current = steps.at(-1);
+
+    if (current && !block.startsStep && !(block.code && hasCode(current))) {
+      return [...steps.slice(0, -1), [...current, block]];
+    }
+
+    return [...steps, [block]];
+  }, []);
 
 export default {
   name: 'ArtifactRegistryArtifactsEmptyState',
   components: {
     GlEmptyState,
+    GlLink,
     GlSprintf,
     SnippetCodeBlock,
     ToolSelector,
@@ -26,6 +46,11 @@ export default {
       type: String,
       required: true,
     },
+    kind: {
+      type: String,
+      required: false,
+      default: REPOSITORY_KIND_HOSTED,
+    },
   },
   data() {
     return {
@@ -36,15 +61,26 @@ export default {
     readsImages() {
       return isContainerFormat(this.format);
     },
+    isRemote() {
+      return this.kind === REPOSITORY_KIND_REMOTE;
+    },
     title() {
-      const { imagesTitle, packagesTitle } = this.$options.i18n;
+      const { i18n } = this.$options;
 
-      return this.readsImages ? imagesTitle : packagesTitle;
+      if (this.isRemote) {
+        return this.readsImages ? i18n.remoteImagesTitle : i18n.remotePackagesTitle;
+      }
+
+      return this.readsImages ? i18n.imagesTitle : i18n.packagesTitle;
     },
     description() {
-      const { imagesDescription, packagesDescription } = this.$options.i18n;
+      const { i18n } = this.$options;
 
-      return this.readsImages ? imagesDescription : packagesDescription;
+      if (this.isRemote) {
+        return this.readsImages ? i18n.remoteImagesDescription : i18n.remotePackagesDescription;
+      }
+
+      return this.readsImages ? i18n.imagesDescription : i18n.packagesDescription;
     },
     tools() {
       return SETUP_TOOLS[this.format] ?? [];
@@ -60,19 +96,21 @@ export default {
       return buildRepositoryClientUrl({ clientBaseUrl, slug, format, name });
     },
     steps() {
-      const { format, activeTool: tool, name, repositoryUrl } = this;
+      const { format, kind, isRemote, activeTool: tool, slug, name, repositoryUrl } = this;
 
-      const [publishSection, ...setupSections] = setupSnippetSections({
+      const [usageSection, ...setupSections] = setupSnippetSections({
         format,
+        kind,
         tool,
-        section: SETUP_SECTION_PUBLISH,
+        section: isRemote ? SETUP_SECTION_INSTALL : SETUP_SECTION_PUBLISH,
+        slug,
         name,
         repositoryUrl,
       });
 
-      if (!publishSection) return [];
+      if (!usageSection) return [];
 
-      return [...setupSections, publishSection].flatMap(({ blocks }) => blocks);
+      return [...setupSections, usageSection].flatMap(({ blocks }) => toSteps(blocks));
     },
   },
   i18n: {
@@ -80,6 +118,16 @@ export default {
     imagesTitle: s__('ArtifactRegistry|There are no images in this repository yet'),
     packagesDescription: s__('ArtifactRegistry|Publish your first package to get started.'),
     imagesDescription: s__('ArtifactRegistry|Publish your first image to get started.'),
+    remotePackagesTitle: s__(
+      'ArtifactRegistry|There are no packages cached in this repository yet',
+    ),
+    remoteImagesTitle: s__('ArtifactRegistry|There are no images cached in this repository yet'),
+    remotePackagesDescription: s__(
+      'ArtifactRegistry|Configure your client to use this remote repository. Packages will appear here as you pull them.',
+    ),
+    remoteImagesDescription: s__(
+      'ArtifactRegistry|Configure your client to use this remote repository. Images will appear here as you pull them.',
+    ),
     cliCommands: s__('ArtifactRegistry|CLI commands'),
   },
   emptyStateSvgPath,
@@ -94,9 +142,13 @@ export default {
       :description="description"
     />
 
-    <div v-if="steps.length" class="gl-text-center" data-testid="empty-state-setup">
+    <section
+      v-if="steps.length"
+      class="gl-mx-auto gl-my-0 gl-max-w-xl gl-text-center"
+      data-testid="empty-state-setup"
+    >
       <div class="gl-mb-4 gl-flex gl-items-center gl-justify-center gl-gap-3">
-        <h3 class="gl-heading-3 gl-mb-0">{{ $options.i18n.cliCommands }}</h3>
+        <h3 class="gl-heading-4 gl-mb-0">{{ $options.i18n.cliCommands }}</h3>
 
         <tool-selector :format="format" :selected="activeTool" @select="selectedTool = $event" />
       </div>
@@ -108,17 +160,27 @@ export default {
           class="gl-mb-4"
           data-testid="empty-state-step"
         >
-          <p class="gl-mb-3">
-            <gl-sprintf :message="step.text">
-              <template #code="{ content }">
-                <code>{{ content }}</code>
-              </template>
-            </gl-sprintf>
-          </p>
+          <div v-for="(block, blockIndex) in step" :key="blockIndex">
+            <p class="gl-mb-3">
+              <gl-sprintf :message="block.text">
+                <template #code="{ content }">
+                  <code>{{ content }}</code>
+                </template>
+                <template #link="{ content }">
+                  <gl-link :href="block.link" target="_blank">{{ content }}</gl-link>
+                </template>
+              </gl-sprintf>
+            </p>
 
-          <snippet-code-block v-if="step.code" :snippet="step.code" :copy-text="step.copyText" />
+            <snippet-code-block
+              v-if="block.code"
+              :snippet="block.code"
+              :copy-text="block.copyText"
+              class="gl-mb-3"
+            />
+          </div>
         </li>
       </ol>
-    </div>
+    </section>
   </div>
 </template>

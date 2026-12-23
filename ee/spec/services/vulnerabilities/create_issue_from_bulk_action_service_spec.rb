@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Vulnerabilities::CreateIssueFromBulkActionService, '#execute', feature_category: :vulnerability_management do
   let_it_be(:group)   { create(:group) }
-  let_it_be(:project) { create(:project, :public, :repository, namespace: group) }
+  let_it_be(:project) { create(:project, :public, namespace: group) }
   let_it_be(:user)    { create(:user) }
 
   before_all do
@@ -40,13 +40,9 @@ RSpec.describe Vulnerabilities::CreateIssueFromBulkActionService, '#execute', fe
   end
 
   context 'when user does not have permission to create issue' do
-    let(:result) { described_class.new(project, user, {}).execute }
+    let_it_be(:private_project) { create(:project, :private) }
 
-    before do
-      allow_next_instance_of(described_class) do |instance|
-        allow(instance).to receive(:can?).with(user, :create_issue, project).and_return(false)
-      end
-    end
+    let(:result) { described_class.new(private_project, user, {}).execute }
 
     it 'returns expected error' do
       expect(result[:status]).to eq(:error)
@@ -75,7 +71,7 @@ RSpec.describe Vulnerabilities::CreateIssueFromBulkActionService, '#execute', fe
 
     context 'when the title of the vulnerability is longer than maximum issue title' do
       let(:max_title_length) { 255 }
-      let(:title) { ('a' * max_title_length) }
+      let(:title) { 'a' * max_title_length }
       let(:expected_title) { "Investigate vulnerabilities" }
 
       it_behaves_like 'a created issue'

@@ -2,7 +2,7 @@
 
 module Emails
   module Releases
-    def new_release_email(user_id, release, reason = nil)
+    def new_release_email(user_id, release, _reason = nil)
       @release = release
       @project = @release.project
       @target_url = namespace_project_releases_url(

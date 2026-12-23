@@ -162,10 +162,14 @@ describe('Sidebar participant component', () => {
       });
     });
 
-    it('does not render an icon when project member can merge', () => {
-      createComponent({ issuableType: TYPE_MERGE_REQUEST, canMerge: true });
+    describe('when project member can merge', () => {
+      beforeEach(() => {
+        createComponent({ issuableType: TYPE_MERGE_REQUEST, canMerge: true });
+      });
 
-      expect(findIcon().exists()).toBe(false);
+      it('does not render an icon', () => {
+        expect(findIcon().exists()).toBe(false);
+      });
     });
   });
 });

@@ -4,6 +4,7 @@ import { getDayDifference, localeDateFormat, newDate } from '~/lib/utils/datetim
 import { __ } from '~/locale';
 
 export default {
+  name: 'IssueDueDate',
   directives: {
     GlTooltip: GlTooltipDirective,
   },
@@ -36,7 +37,6 @@ export default {
     },
     dueDateTooltipProps() {
       return {
-        boundary: 'viewport',
         placement: 'left',
         title: this.dueDate
           ? `${this.$options.i18n.dueDateTitle}<br>${this.formattedDueDate}`

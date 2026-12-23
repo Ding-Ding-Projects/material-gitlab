@@ -5,6 +5,8 @@ require 'spec_helper'
 RSpec.describe Gitlab::Insights::Serializers::Chartjs::LineSerializer, feature_category: :value_stream_management do
   include_context 'Insights serializers context'
 
+  subject(:presented) { described_class.present(input) }
+
   let!(:expected) do
     {
       labels: ['January 2019', 'February 2019', 'March 2019'],
@@ -34,6 +36,6 @@ RSpec.describe Gitlab::Insights::Serializers::Chartjs::LineSerializer, feature_c
   end
 
   it 'returns the correct format' do
-    expect(subject).to eq(expected)
+    expect(presented).to eq(expected)
   end
 end

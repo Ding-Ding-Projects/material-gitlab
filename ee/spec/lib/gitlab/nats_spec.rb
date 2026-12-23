@@ -78,6 +78,26 @@ RSpec.describe Gitlab::Nats, feature_category: :audit_events do
       expect(described_class.send(:connection_options)).not_to have_key(:tls)
     end
 
+    context 'when running in Sidekiq' do
+      before do
+        allow(::Gitlab::Runtime).to receive(:sidekiq?).and_return(true)
+      end
+
+      it 'uses the Sidekiq inbox prefix' do
+        expect(described_class.send(:connection_options)).to include(inbox_prefix: '_INBOX_SK')
+      end
+    end
+
+    context 'when not running in Sidekiq' do
+      before do
+        allow(::Gitlab::Runtime).to receive(:sidekiq?).and_return(false)
+      end
+
+      it 'omits the inbox prefix' do
+        expect(described_class.send(:connection_options)).not_to have_key(:inbox_prefix)
+      end
+    end
+
     context 'with tls and connect_timeout configured' do
       let(:nats_config) do
         {

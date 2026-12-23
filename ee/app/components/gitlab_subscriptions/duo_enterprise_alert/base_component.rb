@@ -64,21 +64,6 @@ module GitlabSubscriptions
       def primary_cta
         s_('BillingPlans|Start free trial')
       end
-
-      def hand_raise_lead_data
-        {
-          glm_content: 'billing-group',
-          cta_tracking: {
-            action: 'hand_raise_form_viewed',
-            label: 'click_duo_enterprise_trial_billing_page'
-          }.to_json,
-          button_attributes: {
-            variant: 'confirm',
-            category: 'secondary',
-            class: 'gl-w-full @sm/panel:gl-w-auto'
-          }.to_json
-        }
-      end
     end
   end
 end

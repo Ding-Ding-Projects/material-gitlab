@@ -6,6 +6,7 @@ module Types
       # rubocop: disable Graphql/AuthorizeTypes -- cell-wide readable, no per-record authorization
       class BundledResourceType < BaseObject
         graphql_name 'CiCatalogBundledResource'
+        feature_category :pipeline_composition
         description 'A GitLab-maintained bundled CI/CD catalog resource on the current cell.'
 
         authorize_granular_token permissions: :read_catalog_bundled_resource,
@@ -43,6 +44,11 @@ module Types
           experiment: { milestone: '19.3' },
           description: 'Name of the latest version of the bundled catalog resource (for example, `v1.2.3`).'
         # rubocop:enable GraphQL/ExtractType
+
+        field :versions, Types::Ci::Catalog::BundledResources::VersionType.connection_type, null: true,
+          experiment: { milestone: '19.7' },
+          description: 'Versions of the bundled catalog resource, newest semantic version first.',
+          resolver: Resolvers::Ci::Catalog::BundledResources::VersionsResolver
 
         def latest_version_name
           BatchLoader::GraphQL.for(object).batch do |resources, loader|

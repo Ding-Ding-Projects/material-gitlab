@@ -39,7 +39,7 @@ class MergeRequestDiffEntity < Grape::Entity
     )
   end
 
-  expose :head_version_path do |merge_request_diff|
+  expose :head_version_path do |_merge_request_diff|
     project = merge_request.target_project
 
     next unless project && merge_request.diffable_merge_ref?

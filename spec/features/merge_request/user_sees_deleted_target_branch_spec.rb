@@ -15,10 +15,10 @@ RSpec.describe 'Merge request > User sees deleted target branch', :js, feature_c
   end
 
   it 'shows a message about missing target branch' do
-    expect(page).to have_content('The target branch feature does not exist')
+    expect(page).to have_text('The target branch feature does not exist')
   end
 
   it 'does not show link to target branch' do
-    expect(page).not_to have_selector('.mr-widget-body .js-branch-text a')
+    expect(page).to have_no_css('.mr-widget-body .js-branch-text a')
   end
 end

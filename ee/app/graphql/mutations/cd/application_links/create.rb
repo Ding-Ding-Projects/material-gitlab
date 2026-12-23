@@ -5,6 +5,7 @@ module Mutations
     module ApplicationLinks
       class Create < ::Mutations::BaseMutation
         graphql_name 'CdApplicationLinkCreate'
+        feature_category :continuous_delivery
         description 'Creates a link on a continuous deployment application.'
 
         authorize :create_cd_application_link

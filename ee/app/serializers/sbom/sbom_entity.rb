@@ -36,7 +36,19 @@ module Sbom
   end
 
   class SbomComponentsEntity < Grape::Entity
-    expose :name
+    include Gitlab::Utils::StrongMemoize
+
+    # Namespaced purl types (e.g. maven, npm) store the name as "<group>/<name>".
+    # Splitting it is opt-in so the default export stays backward compatible.
+    expose :group, expose_nil: false,
+      if: ->(_component, options) { options[:separate_component_group_and_name] } do |component|
+      split_name(component).first
+    end
+
+    expose :name do |component, options|
+      options[:separate_component_group_and_name] ? split_name(component).last : component[:name]
+    end
+
     expose :version, expose_nil: false
     expose :purl, expose_nil: false
     expose :type
@@ -45,6 +57,16 @@ module Sbom
 
       component[:licenses].map do |license|
         SbomLicenseEntity.represent(license)
+      end
+    end
+
+    private
+
+    # @param component [Hashie::Mash] the SBOM component being exported
+    # @return [Array<String, nil>] the group (nil when the name has no usable split) and the name
+    def split_name(component)
+      strong_memoize_with(:split_name, component) do
+        ::Enums::Sbom.split_namespaced_name(component[:name], component[:purl_type])
       end
     end
   end

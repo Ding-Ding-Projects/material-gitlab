@@ -89,6 +89,33 @@ export default {
         return acc;
       }, {});
     },
+    // Parent permission value -> values of its children marked includedInParent.
+    includedChildrenLookup() {
+      const lookup = {};
+      const collect = (permissions = []) =>
+        permissions.forEach(({ value, children }) => {
+          const included = children?.filter((child) => child.includedInParent);
+          const selectable = this.getSelectableValues(included?.map((child) => child.value));
+          if (selectable?.length) {
+            lookup[value] = selectable;
+          }
+          collect(children);
+        });
+
+      this.permissionsTree.forEach((category) => collect(category.permissions));
+      return lookup;
+    },
+    // Inverse of includedChildrenLookup: permission value -> values of the parents that include it.
+    includingParentsLookup() {
+      return Object.entries(this.includedChildrenLookup).reduce((acc, [parent, children]) => {
+        children.forEach((child) => {
+          acc[child] = acc[child] || [];
+          acc[child].push(parent);
+        });
+
+        return acc;
+      }, {});
+    },
     permissionsList() {
       return this.availablePermissions.map((permission) => {
         const isPreselected = isPermissionPreselected(permission, this.baseAccessLevel);
@@ -117,6 +144,20 @@ export default {
       return this.permissionsList.filter(({ checked }) => checked).length;
     },
   },
+  watch: {
+    // A role saved before an included permission existed has only the parent, so select the
+    // children it includes, as selecting the parent does.
+    availablePermissions() {
+      const selected = [...this.permissions];
+      this.permissions.forEach((permission) =>
+        this.selectIncludedPermissions(permission, selected),
+      );
+
+      if (selected.length !== this.permissions.length) {
+        this.emitPermissionsUpdate(selected);
+      }
+    },
+  },
   methods: {
     updatePermissions({ value }) {
       const selected = [...this.permissions];
@@ -125,10 +166,12 @@ export default {
         // Permission is being removed, remove it and deselect any child permissions.
         pull(selected, value);
         this.deselectChildPermissions(value, selected);
+        this.deselectIncludedPermissions(value, selected);
       } else {
         // Permission is being added, select it and select any parent permissions.
         selected.push(value);
         this.selectParentPermissions(value, selected);
+        this.selectIncludedPermissions(value, selected);
       }
 
       this.emitPermissionsUpdate(selected);
@@ -157,6 +200,26 @@ export default {
         if (selected.includes(child)) {
           pull(selected, child);
           this.deselectChildPermissions(child, selected);
+        }
+      });
+    },
+    // Selecting a parent selects the children it includes.
+    selectIncludedPermissions(permission, selected) {
+      this.includedChildrenLookup[permission]?.forEach((child) => {
+        if (!selected.includes(child)) {
+          selected.push(child);
+          this.selectParentPermissions(child, selected);
+        }
+      });
+    },
+    // Deselecting an included child also deselects the parent, which no longer has all of them.
+    // Deselecting the parent keeps the children, so an admin can remove one without starting over.
+    deselectIncludedPermissions(permission, selected) {
+      this.includingParentsLookup[permission]?.forEach((parent) => {
+        if (selected.includes(parent)) {
+          pull(selected, parent);
+          this.deselectChildPermissions(parent, selected);
+          this.deselectIncludedPermissions(parent, selected);
         }
       });
     },

@@ -186,6 +186,72 @@ RSpec.describe Groups::UpdateService, feature_category: :groups_and_projects do
     context 'crm params' do
       let(:params) { {} }
 
+      before do
+        internal_group.add_reporter(user)
+      end
+
+      context 'when the user cannot read contacts in the crm_source_group_id group' do
+        let(:params) { { crm_source_group_id: private_group.id } }
+
+        it 'returns an error and does not update crm_group' do
+          expect(described_class.new(public_group, user, params).execute).to be(false)
+
+          expect(public_group.errors).to contain_exactly(
+            "You don't have permission to use this group as the contact source, or customer relations is turned off in that group."
+          )
+          expect(public_group.reload.crm_group).to eq(public_group)
+        end
+      end
+
+      context 'when the current contact source is a group the user cannot read' do
+        before do
+          create(:crm_settings, group: public_group, source_group: private_group)
+        end
+
+        it 'clears the contact source' do
+          described_class.new(public_group, user, crm_source_group_id: '').execute
+
+          expect(public_group.errors).to be_empty
+          expect(public_group.reload.crm_settings.source_group).to be_nil
+        end
+
+        it 'disables crm without checking the contact source' do
+          described_class.new(public_group, user, crm_enabled: false, crm_source_group_id: private_group.id).execute
+
+          expect(public_group.errors).to be_empty
+          expect(public_group.reload.crm_enabled?).to be(false)
+        end
+      end
+
+      context 'when the crm_source_group_id group does not exist' do
+        let(:params) { { crm_source_group_id: non_existing_record_id } }
+
+        it 'returns the same error as for a group the user cannot read' do
+          expect(described_class.new(public_group, user, params).execute).to be(false)
+
+          expect(public_group.errors).to contain_exactly(
+            "You don't have permission to use this group as the contact source, or customer relations is turned off in that group."
+          )
+        end
+      end
+
+      context 'when the crm_source_group_id group has customer relations turned off' do
+        let(:crm_disabled_group) { create(:group, :crm_disabled) }
+        let(:params) { { crm_source_group_id: crm_disabled_group.id } }
+
+        before do
+          crm_disabled_group.add_owner(user)
+        end
+
+        it 'returns an error that names customer relations' do
+          expect(described_class.new(public_group, user, params).execute).to be(false)
+
+          expect(public_group.errors).to contain_exactly(
+            "You don't have permission to use this group as the contact source, or customer relations is turned off in that group."
+          )
+        end
+      end
+
       context 'when no existing crm_settings' do
         it 'when params not present, leave crm enabled' do
           described_class.new(public_group, user, params).execute
@@ -622,6 +688,14 @@ RSpec.describe Groups::UpdateService, feature_category: :groups_and_projects do
 
       expect { service.execute }.not_to change { internal_group.require_sha_for_merge }
     end
+
+    it 'does not update when the owner cannot update merge request settings' do
+      internal_group.add_member(user, Gitlab::Access::OWNER)
+      allow(Ability).to receive(:allowed?).and_call_original
+      allow(Ability).to receive(:allowed?).with(user, :update_merge_request_setting, internal_group).and_return(false)
+
+      expect { service.execute }.not_to change { internal_group.require_sha_for_merge }
+    end
   end
 
   context 'when updating #lock_require_sha_for_merge' do
@@ -785,7 +859,7 @@ RSpec.describe Groups::UpdateService, feature_category: :groups_and_projects do
       it 'updates default_branch_protection_defaults to match default_branch_protection' do
         internal_group.add_owner(user)
 
-        expect { service.execute }.to change { settings.default_branch_protection_defaults  }.from(Gitlab::Access::BranchProtection.protection_none.stringify_keys).to(expected_settings)
+        expect { service.execute }.to change { settings.default_branch_protection_defaults }.from(Gitlab::Access::BranchProtection.protection_none.stringify_keys).to(expected_settings)
       end
     end
 
@@ -881,7 +955,30 @@ RSpec.describe Groups::UpdateService, feature_category: :groups_and_projects do
           expect(subgroup.errors.full_messages.first).to match(/cannot be disabled when the parent group "Share with group lock" is enabled, except by the owner of the parent group/)
           expect(subgroup.reload.share_with_group_lock).to be_truthy
         end
+
+        it 'does not allow clearing share_with_group_lock' do
+          subgroup_owner = create(:user)
+          subgroup.add_owner(subgroup_owner)
+
+          described_class.new(subgroup, subgroup_owner, share_with_group_lock: nil).execute
+
+          expect(subgroup.reload.share_with_group_lock).to be(true)
+        end
       end
+    end
+  end
+
+  context 'when share_with_group_lock is blank' do
+    let!(:unlocked_group) { create(:group) }
+    let!(:unlocked_subgroup) { create(:group, parent: unlocked_group) }
+
+    it 'does not change the lock or lock subgroups' do
+      unlocked_group.add_owner(user)
+
+      described_class.new(unlocked_group, user, share_with_group_lock: '').execute
+
+      expect(unlocked_group.reload.share_with_group_lock).to be(false)
+      expect(unlocked_subgroup.reload.share_with_group_lock).to be(false)
     end
   end
 
@@ -925,6 +1022,34 @@ RSpec.describe Groups::UpdateService, feature_category: :groups_and_projects do
       expect(DisallowTwoFactorForSubgroupsWorker).to receive(:perform_async).with(group.id)
 
       subject
+    end
+  end
+
+  context 'when removing the avatar' do
+    let(:group) { create(:group, :with_avatar) }
+
+    before do
+      group.add_owner(user)
+    end
+
+    it 'removes the avatar when an empty value is passed' do
+      expect(update_group(group, user, avatar: '')).to be(true)
+      expect(group.reload.avatar?).to be(false)
+    end
+
+    it 'removes the avatar when nil is passed' do
+      expect(update_group(group, user, avatar: nil)).to be(true)
+      expect(group.reload.avatar?).to be(false)
+    end
+
+    it 'keeps the avatar when no avatar param is passed' do
+      expect(update_group(group, user, description: 'Updated')).to be(true)
+      expect(group.reload.avatar?).to be(true)
+    end
+
+    it 'keeps the avatar when the update fails validation' do
+      expect(update_group(group, user, avatar: '', name: '')).to be(false)
+      expect(group.reload.avatar?).to be(true)
     end
   end
 

@@ -34,7 +34,7 @@ RSpec.shared_examples 'execute epic hierarchy commands' do
     it 'does not add parameter to updates array' do
       _, updates = service.execute(content, target)
 
-      expect(updates[parameter_key]).to eq(nil)
+      expect(updates[parameter_key]).to be_nil
     end
   end
 
@@ -305,13 +305,15 @@ RSpec.shared_examples 'explain epic hierarchy commands' do
     end
   end
 
-  shared_examples 'without permissions for action' do |target_epic: nil, param_epic: nil|
+  shared_examples 'without permissions for action' do |target_permission: nil, param_permission: nil|
     before do
-      allow(current_user).to receive(:can?).and_call_original
-      allow(current_user).to receive(:can?).with(:use_quick_actions).and_return(true)
-      allow(current_user).to receive(:can?).with(:admin_all_resources).and_return(true)
-      allow(current_user).to receive(:can?).with(:"#{target_epic}_epic_tree_relation", epic).and_return(true)
-      allow(current_user).to receive(:can?).with(:"#{param_epic}_epic_tree_relation", epic2).and_return(false)
+      allow(Ability).to receive(:allowed?).and_call_original
+      allow(Ability).to receive(:allowed?).with(current_user, :use_quick_actions).and_return(true)
+      allow(Ability).to receive(:allowed?).with(current_user, :admin_all_resources).and_return(true)
+      allow(Ability).to receive(:allowed?)
+        .with(current_user, target_permission, epic).and_return(true)
+      allow(Ability).to receive(:allowed?)
+        .with(current_user, param_permission, epic2).and_return(false)
     end
 
     it 'returns unsuccessful execution message' do
@@ -354,7 +356,9 @@ RSpec.shared_examples 'explain epic hierarchy commands' do
     context 'when user has no permissions to relate the child epic' do
       let(:content) { "/child_epic #{epic2&.to_reference(epic)}" }
 
-      it_behaves_like 'without permissions for action', target_epic: :create, param_epic: :admin
+      it_behaves_like 'without permissions for action',
+        target_permission: :create_epic_tree_relation,
+        param_permission: :update_epic_link
     end
   end
 
@@ -411,7 +415,9 @@ RSpec.shared_examples 'explain epic hierarchy commands' do
         assign_epic_parent(epic2, epic)
       end
 
-      it_behaves_like 'without permissions for action', target_epic: :create, param_epic: :admin
+      it_behaves_like 'without permissions for action',
+        target_permission: :create_epic_tree_relation,
+        param_permission: :update_epic_link
     end
   end
 
@@ -449,7 +455,9 @@ RSpec.shared_examples 'explain epic hierarchy commands' do
     context 'when user has no permissions to relate the parent epic' do
       let(:content) { "/parent_epic #{epic2&.to_reference(epic)}" }
 
-      it_behaves_like 'without permissions for action', target_epic: :admin, param_epic: :create
+      it_behaves_like 'without permissions for action',
+        target_permission: :update_epic_link,
+        param_permission: :create_epic_tree_relation
     end
   end
 
@@ -499,7 +507,9 @@ RSpec.shared_examples 'explain epic hierarchy commands' do
         epic.parent = epic2
       end
 
-      it_behaves_like 'without permissions for action', target_epic: :admin, param_epic: :create
+      it_behaves_like 'without permissions for action',
+        target_permission: :update_epic_link,
+        param_permission: :create_epic_tree_relation
     end
   end
 end

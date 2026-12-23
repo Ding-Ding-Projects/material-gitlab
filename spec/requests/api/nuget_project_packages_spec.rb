@@ -110,8 +110,8 @@ RSpec.describe API::NugetProjectPackages, feature_category: :package_registry do
       end
 
       with_them do
-        before do
-          update_visibility_to(Gitlab::VisibilityLevel.const_get(visibility_level, false))
+        before_all do
+          update_visibility_to(Gitlab::VisibilityLevel.const_get(self.class.params[:visibility_level], false))
         end
 
         it_behaves_like 'process nuget v2 $metadata service request', params[:user_role], params[:expected_status],
@@ -121,7 +121,10 @@ RSpec.describe API::NugetProjectPackages, feature_category: :package_registry do
   end
 
   describe 'GET /api/v4/projects/:id/packages/nuget/metadata/*package_name/index' do
-    let_it_be(:packages) { create_list(:nuget_package, 5, :with_metadatum, name: package_name, project: project) }
+    let_it_be(:packages) do
+      create_list(:nuget_package, 5, :with_metadatum, name: package_name, project: project, without_package_files: true)
+    end
+
     let(:url) { "/projects/#{target.id}/packages/nuget/metadata/#{package_name}/index.json" }
 
     it_behaves_like 'handling nuget metadata requests with package name'
@@ -139,7 +142,10 @@ RSpec.describe API::NugetProjectPackages, feature_category: :package_registry do
   end
 
   describe 'GET /api/v4/projects/:id/packages/nuget/metadata/*package_name/*package_version' do
-    let_it_be(:package) { create(:nuget_package, :with_metadatum, name: package_name, project: project) }
+    let_it_be(:package) do
+      create(:nuget_package, :with_metadatum, name: package_name, project: project, without_package_files: true)
+    end
+
     let(:url) { "/projects/#{target.id}/packages/nuget/metadata/#{package_name}/#{package.version}.json" }
 
     it_behaves_like 'handling nuget metadata requests with package name and package version'
@@ -175,7 +181,9 @@ RSpec.describe API::NugetProjectPackages, feature_category: :package_registry do
   end
 
   describe 'GET /api/v4/projects/:id/packages/nuget/download/*package_name/index' do
-    let_it_be(:packages) { create_list(:nuget_package, 5, name: package_name, project: project) }
+    let_it_be(:packages) do
+      create_list(:nuget_package, 5, name: package_name, project: project, without_package_files: true)
+    end
 
     let(:url) { "/projects/#{target.id}/packages/nuget/download/#{package_name}/index.json" }
 
@@ -207,8 +215,8 @@ RSpec.describe API::NugetProjectPackages, feature_category: :package_registry do
         let(:token) { user_token ? personal_access_token.token : 'wrong' }
         let(:headers) { user_role == :anonymous ? {} : basic_auth_header(user.username, token) }
 
-        before do
-          update_visibility_to(Gitlab::VisibilityLevel.const_get(visibility_level, false))
+        before_all do
+          update_visibility_to(Gitlab::VisibilityLevel.const_get(self.class.params[:visibility_level], false))
         end
 
         it_behaves_like params[:shared_examples_name], params[:user_role], params[:expected_status], params[:member]
@@ -281,14 +289,141 @@ RSpec.describe API::NugetProjectPackages, feature_category: :package_registry do
         let(:headers) { user_role == :anonymous ? {} : basic_auth_header(user.username, token) }
         let(:snowplow_gitlab_standard_context) { snowplow_context(user_role: user_role) }
 
-        before do
-          update_visibility_to(Gitlab::VisibilityLevel.const_get(visibility_level, false))
+        before_all do
+          update_visibility_to(Gitlab::VisibilityLevel.const_get(self.class.params[:visibility_level], false))
         end
 
         it_behaves_like params[:shared_examples_name], params[:user_role], params[:expected_status], params[:member]
       end
 
       it_behaves_like 'accept get request on private project with access to package registry for everyone'
+    end
+
+    context 'with equivalent versions' do
+      let(:headers) { basic_auth_header(user.username, personal_access_token.token) }
+
+      before do
+        project.add_developer(user)
+      end
+
+      context 'when an equivalent version was pushed to the package' do
+        include_context 'workhorse headers'
+
+        let(:nuspec) do
+          fixture_file('packages/nuget/with_metadata.nuspec')
+            .sub('<version>1.2.3</version>', "<version>#{pushed_version}</version>")
+        end
+
+        # NuGet clients request the normalized version, 1.2.3 or 2.0.0-alpha. 1.0-rc.1 is another
+        # version, but the normalized version stored for 1.0-rc.1.0 is 1.0-rc.1, so its push finds it.
+        where(:stored_version, :pushed_version, :package_version) do
+          '1.2.3'         | '1.2.3.0'           | '1.2.3'
+          '1.2.3'         | '1.2.3.0'           | '1.2.3.0'
+          '1.2.3.0'       | '1.2.3'             | '1.2.3'
+          '2.0.0-alpha+b' | '2.0.0-alpha'       | '2.0.0-alpha'
+          '2.0.0-alpha'   | '2.0.0-alpha+build' | '2.0.0-alpha'
+          '1.0-rc.1.0'    | '1.0-rc.1'          | '1.0-rc.1'
+        end
+
+        with_them do
+          let!(:package) do
+            create(:nuget_package, :with_metadatum, project: project, name: 'DummyProject.WithMetadata',
+              version: stored_version)
+          end
+
+          before do
+            stub_package_file_object_storage(enabled: false)
+            allow_next_instance_of(::Packages::Nuget::ExtractRemoteMetadataFileService) do |service|
+              allow(service).to receive(:execute).and_return(ServiceResponse.success(payload: nuspec))
+            end
+          end
+
+          def push_package
+            workhorse_finalize(
+              api("/projects/#{project.id}/packages/nuget"),
+              method: :put,
+              file_key: :package,
+              params: {
+                package: fixture_file_upload('spec/fixtures/packages/nuget/package.nupkg'),
+                'package.remote_url' => 'http://example.com'
+              },
+              headers: headers.merge(workhorse_headers),
+              send_rewritten_field: true
+            )
+          end
+
+          it 'returns the file of that push', :aggregate_failures do
+            push_package
+
+            expect(response).to have_gitlab_http_status(:created)
+            pushed_file = ::Packages::PackageFile.last
+            expect(pushed_file.package).to eq(package)
+
+            get api(url), headers: headers
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(response.headers['X-Sendfile']).to eq(pushed_file.file.path)
+          end
+        end
+      end
+
+      context 'when equivalent versions are stored as separate packages' do
+        let_it_be(:four_parts) do
+          create(:nuget_package, :with_metadatum, project: project, name: package_name, version: '3.0.0.0',
+            created_at: 2.days.ago)
+        end
+
+        let_it_be(:two_parts) do
+          create(:nuget_package, :with_metadatum, project: project, name: package_name, version: '3.0',
+            created_at: 1.day.ago)
+        end
+
+        # 3.0.0.00 is neither the version nor the normalized version of either package.
+        let(:url) do
+          "/projects/#{project.id}/packages/nuget/download/#{package_name}/3.0.0.00/#{package_name}.3.0.0.00.nupkg"
+        end
+
+        it 'returns the file of the newest one', :aggregate_failures do
+          get api(url), headers: headers
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(response.headers['X-Sendfile']).to eq(two_parts.package_files.last.file.path)
+        end
+      end
+
+      context 'when only a shorter prerelease version is stored' do
+        # 1.0-beta.0 is another NuGet version. The finder still finds 1.0-beta, whose normalized
+        # version is 1.0-beta.0, but that package holds no 1.0-beta.0 file.
+        let_it_be(:shorter) do
+          create(:nuget_package, :with_metadatum, project: project, name: package_name, version: '1.0-beta')
+        end
+
+        let(:url) do
+          "/projects/#{project.id}/packages/nuget/download/#{package_name}/1.0-beta.0/#{package_name}.1.0-beta.0.nupkg"
+        end
+
+        it 'returns not found' do
+          get api(url), headers: headers
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
+      end
+
+      context 'when the package has no normalized version' do
+        # Found only by LOWER(version): NuGet versions are case-insensitive.
+        let_it_be(:no_metadatum) { create(:nuget_package, project: project, name: package_name, version: '1.0.0-RC') }
+
+        let(:url) do
+          "/projects/#{project.id}/packages/nuget/download/#{package_name}/1.0.0-rc/#{package_name}.1.0.0-rc.nupkg"
+        end
+
+        it 'returns its file', :aggregate_failures do
+          get api(url), headers: headers
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(response.headers['X-Sendfile']).to eq(no_metadatum.package_files.last.file.path)
+        end
+      end
     end
 
     it_behaves_like 'deploy token for package GET requests' do
@@ -420,7 +555,7 @@ RSpec.describe API::NugetProjectPackages, feature_category: :package_registry do
   end
 
   describe 'DELETE /api/v4/projects/:id/packages/nuget/*package_name/*package_version' do
-    let_it_be(:package) { create(:nuget_package, project: project, name: package_name) }
+    let_it_be(:package) { create(:nuget_package, project: project, name: package_name, without_package_files: true) }
 
     let(:url) { "/projects/#{target.id}/packages/nuget/#{package_name}/#{package.version}" }
 
@@ -498,11 +633,37 @@ RSpec.describe API::NugetProjectPackages, feature_category: :package_registry do
           end
         end
 
-        before do
-          update_visibility_to(Gitlab::VisibilityLevel.const_get(visibility.to_s.upcase, false))
+        before_all do
+          update_visibility_to(Gitlab::VisibilityLevel.const_get(self.class.params[:visibility].to_s.upcase, false))
         end
 
         it_behaves_like params[:shared_examples_name], params[:user_role], params[:expected_status], params[:auth]
+      end
+    end
+
+    context 'when equivalent versions are stored as separate packages' do
+      let_it_be(:four_parts) do
+        create(:nuget_package, :with_metadatum, project: project, name: package_name, version: '3.0.0.0',
+          created_at: 2.days.ago, without_package_files: true)
+      end
+
+      let_it_be(:two_parts) do
+        create(:nuget_package, :with_metadatum, project: project, name: package_name, version: '3.0',
+          created_at: 1.day.ago, without_package_files: true)
+      end
+
+      let(:headers) { basic_auth_header(user.username, personal_access_token.token) }
+      let(:url) { "/projects/#{project.id}/packages/nuget/#{package_name}/3.0.0.0" }
+
+      before do
+        project.add_maintainer(user)
+      end
+
+      it 'marks the package with that version for destruction', :aggregate_failures do
+        delete api(url), headers: headers
+
+        expect(response).to have_gitlab_http_status(:no_content)
+        expect(::Packages::Nuget::Package.pending_destruction).to contain_exactly(four_parts)
       end
     end
 
@@ -714,7 +875,9 @@ RSpec.describe API::NugetProjectPackages, feature_category: :package_registry do
     end
   end
 
+  # @note A `before_all` rollback leaves `project` holding the previous row's
+  #   visibility, so `update!` would see no change and skip the write.
   def update_visibility_to(visibility)
-    project.update!(visibility_level: visibility)
+    project.reload.update!(visibility_level: visibility)
   end
 end

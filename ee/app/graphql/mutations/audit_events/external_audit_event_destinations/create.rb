@@ -7,6 +7,7 @@ module Mutations
         graphql_name 'ExternalAuditEventDestinationCreate'
 
         include ::AuditEvents::LegacyDestinationSyncHelper
+        include ::Mutations::AuditEvents::DestinationRateLimitable
 
         authorize :admin_external_audit_events
 
@@ -35,6 +36,8 @@ module Mutations
 
         def resolve(destination_url:, group_path:, verification_token: nil, name: nil)
           group = authorized_find!(group_path)
+          return destination_rate_limited_response if destination_rate_limited?
+
           destination = ::AuditEvents::ExternalAuditEventDestination.new(group: group,
             destination_url: destination_url,
             verification_token: verification_token,

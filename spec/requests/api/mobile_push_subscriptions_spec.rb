@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe API::MobilePushSubscriptions, feature_category: :notifications do
+RSpec.describe API::MobilePushSubscriptions, feature_category: :mobile do
   let_it_be(:user) { create(:user) }
   let_it_be(:other_user) { create(:user) }
 
@@ -38,6 +38,29 @@ RSpec.describe API::MobilePushSubscriptions, feature_category: :notifications do
       end
     end
 
+    it 'registers a widget push token as its own kind and keeps the kind on re-registration' do
+      post api(path, user), params: params.merge(kind: 'widgets')
+
+      expect(response).to have_gitlab_http_status(:created)
+      subscription = user.mobile_device_push_subscriptions.order(:id).last
+      expect(subscription).to be_widgets_kind
+
+      post api(path, user), params: params
+
+      expect(response).to have_gitlab_http_status(:created)
+      expect(subscription.reload).to be_widgets_kind
+    end
+
+    it 'registers an alert token when no kind is given and refuses an unknown kind' do
+      post api(path, user), params: params
+
+      expect(user.mobile_device_push_subscriptions.order(:id).last).to be_alert_kind
+
+      post api(path, user), params: params.merge(kind: 'live_activity')
+
+      expect(response).to have_gitlab_http_status(:bad_request)
+    end
+
     it 'registers the device and returns 201 with id and created_at' do
       expect do
         post api(path, user), params: params.merge(
@@ -51,7 +74,8 @@ RSpec.describe API::MobilePushSubscriptions, feature_category: :notifications do
       end.to change { user.mobile_device_push_subscriptions.count }.by(1)
 
       expect(response).to have_gitlab_http_status(:created)
-      expect(json_response.keys).to contain_exactly('id', 'created_at')
+      expect(json_response.keys).to contain_exactly('id', 'created_at', 'content_key')
+      expect(json_response['content_key']).to eq('missing')
 
       subscription = user.mobile_device_push_subscriptions.order(:id).last
       expect(subscription.device_token).to eq(device_token)
@@ -63,6 +87,79 @@ RSpec.describe API::MobilePushSubscriptions, feature_category: :notifications do
       expect(subscription.locale).to eq('de')
       expect(subscription).to be_id_only_payload
       expect(subscription.last_seen_at).to be_present
+    end
+
+    describe 'content_key' do
+      let(:content_key) { Base64.strict_encode64(SecureRandom.random_bytes(32)) }
+
+      it 'stores the key and reports it present' do
+        post api(path, user), params: params.merge(content_key: content_key)
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response['content_key']).to eq('present')
+        expect(user.mobile_device_push_subscriptions.order(:id).last.content_key).to eq(content_key)
+      end
+
+      it 'keeps a stored key across a heartbeat that omits it and reports it present' do
+        create(:mobile_device_push_subscription, user: user, device_token: device_token, content_key: content_key)
+
+        post api(path, user), params: params
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response['content_key']).to eq('present')
+      end
+
+      context 'when the stored key is older than the maximum age' do
+        let(:max_age) { Notifications::MobileDevicePushSubscription::CONTENT_KEY_MAX_AGE }
+        let!(:existing) do
+          create(:mobile_device_push_subscription, user: user, device_token: device_token, content_key: content_key)
+            .tap { |sub| sub.update_column(:content_key_registered_at, (max_age + 1.day).ago) }
+        end
+
+        it 'reports it missing on a heartbeat and keeps using it' do
+          post api(path, user), params: params
+
+          expect(response).to have_gitlab_http_status(:created)
+          expect(json_response['content_key']).to eq('missing')
+          expect(existing.reload.content_key).to eq(content_key)
+        end
+
+        it 'stores a replacement key and reports it present' do
+          new_key = Base64.strict_encode64(SecureRandom.random_bytes(32))
+
+          post api(path, user), params: params.merge(content_key: new_key)
+
+          expect(response).to have_gitlab_http_status(:created)
+          expect(json_response['content_key']).to eq('present')
+          existing.reload
+          expect(existing.content_key).to eq(new_key)
+          expect(existing.content_key_registered_at).to be_within(1.minute).of(Time.current)
+        end
+      end
+
+      it 'sends a reassigned device identifiers only until it registers its own key' do
+        existing = create(:mobile_device_push_subscription, user: other_user, device_token: device_token,
+          content_key: content_key)
+
+        post api(path, user), params: params
+
+        expect(json_response['content_key']).to eq('missing')
+        expect(existing.reload.effective_payload_mode).to eq(:id_only)
+      end
+
+      it 'rejects a key that is not 32 base64-encoded bytes' do
+        post api(path, user), params: params.merge(content_key: Base64.strict_encode64('short'))
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['message']['content_key']).to be_present
+      end
+    end
+
+    it 'registers a macOS device when platform is macos' do
+      post api(path, user), params: params.merge(platform: 'macos')
+
+      expect(response).to have_gitlab_http_status(:created)
+      expect(user.mobile_device_push_subscriptions.order(:id).last).to be_macos
     end
 
     it 'upserts the existing subscription for the same token and environment' do
@@ -99,14 +196,17 @@ RSpec.describe API::MobilePushSubscriptions, feature_category: :notifications do
       expect(existing.reload).to be_id_only_payload
     end
 
-    it 'reassigns a token registered by another user' do
-      existing = create(:mobile_device_push_subscription, user: other_user, device_token: device_token)
+    it 'reassigns a token registered by another user without their content key' do
+      existing = create(:mobile_device_push_subscription, user: other_user, device_token: device_token,
+        content_key: Base64.strict_encode64(SecureRandom.random_bytes(32)))
 
       post api(path, user), params: params
 
       expect(response).to have_gitlab_http_status(:created)
       expect(json_response['id']).to eq(existing.id)
+      expect(json_response['content_key']).to eq('missing')
       expect(existing.reload.user).to eq(user)
+      expect(existing.content_key).to be_nil
       expect(other_user.mobile_device_push_subscriptions).to be_empty
     end
 
@@ -132,7 +232,7 @@ RSpec.describe API::MobilePushSubscriptions, feature_category: :notifications do
 
       expect(response).to have_gitlab_http_status(:bad_request)
       expect(json_response['message']['base'])
-        .to include('cannot have more than 1 push subscriptions per user')
+        .to include('cannot have more than 1 alert push subscriptions per user')
     end
 
     it 'returns 400 when a reassignment is blocked by the new user cap' do
@@ -144,7 +244,7 @@ RSpec.describe API::MobilePushSubscriptions, feature_category: :notifications do
 
       expect(response).to have_gitlab_http_status(:bad_request)
       expect(json_response['message']['base'])
-        .to include('cannot have more than 1 push subscriptions per user')
+        .to include('cannot have more than 1 alert push subscriptions per user')
       expect(existing.reload.user).to eq(other_user)
     end
 
@@ -156,6 +256,12 @@ RSpec.describe API::MobilePushSubscriptions, feature_category: :notifications do
 
     it 'returns 400 for an unknown apns_environment' do
       post api(path, user), params: params.merge(apns_environment: 'staging')
+
+      expect(response).to have_gitlab_http_status(:bad_request)
+    end
+
+    it 'returns 400 for an unknown platform' do
+      post api(path, user), params: params.merge(platform: 'android')
 
       expect(response).to have_gitlab_http_status(:bad_request)
     end
@@ -207,22 +313,18 @@ RSpec.describe API::MobilePushSubscriptions, feature_category: :notifications do
       expect(response).to have_gitlab_http_status(:no_content)
     end
 
-    it "does not destroy another user's subscription" do
-      other_subscription = create(
-        :mobile_device_push_subscription,
-        :sandbox,
-        user: other_user,
-        device_token: device_token
-      )
-      create(:mobile_device_push_subscription, user: user, device_token: device_token)
+    it 'destroys subscriptions another user registered for the token and returns 204' do
+      create(:mobile_device_push_subscription, user: other_user, device_token: device_token)
+      create(:mobile_device_push_subscription, :sandbox, user: other_user, device_token: device_token)
 
-      delete api(path, user), params: params
+      expect do
+        delete api(path, user), params: params
+      end.to change { other_user.mobile_device_push_subscriptions.count }.by(-2)
 
       expect(response).to have_gitlab_http_status(:no_content)
-      expect(Notifications::MobileDevicePushSubscription.exists?(other_subscription.id)).to be(true)
     end
 
-    it 'returns 404 when the user has no subscription with that token' do
+    it 'returns 404 when no subscription exists for that token' do
       delete api(path, user), params: params
 
       expect(response).to have_gitlab_http_status(:not_found)

@@ -8,7 +8,7 @@ module Analytics
 
     def execute(force: false)
       merge_requests.each do |mr|
-        metrics = ensure_metrics(mr)
+        metrics = mr.metrics || ensure_metrics(mr)
 
         next unless metrics
         next if !force && metric_already_present?(metrics)

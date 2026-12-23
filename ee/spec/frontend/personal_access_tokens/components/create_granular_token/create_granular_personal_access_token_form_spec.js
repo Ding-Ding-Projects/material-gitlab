@@ -5,9 +5,9 @@ import createMockApollo from 'helpers/mock_apollo_helper';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { stubComponent } from 'helpers/stub_component';
 import CreateGranularPersonalAccessTokenForm from '~/personal_access_tokens/components/create_granular_token/create_granular_personal_access_token_form.vue';
-import PersonalAccessTokenPermissionsSelector from '~/personal_access_tokens/components/create_granular_token/personal_access_token_permissions_selector.vue';
+import GranularPermissionsSelector from '~/vue_shared/access_tokens/components/granular_permissions_selector.vue';
 import createGranularPersonalAccessTokenMutation from '~/personal_access_tokens/graphql/create_granular_personal_access_token.mutation.graphql';
-import getAccessTokenPermissions from '~/personal_access_tokens/graphql/get_access_token_permissions.query.graphql';
+import getAccessTokenPermissions from '~/vue_shared/access_tokens/graphql/get_access_token_permissions.query.graphql';
 
 jest.mock('~/alert');
 
@@ -22,7 +22,7 @@ describe('CreateGranularPersonalAccessTokenForm - EE', () => {
     .fn()
     .mockResolvedValue({ data: { accessTokenPermissions: [] } });
 
-  const createComponent = ({ provide = {} } = {}) => {
+  const createComponent = () => {
     mockApollo = createMockApollo([
       [createGranularPersonalAccessTokenMutation, mockMutationHandler],
       [getAccessTokenPermissions, mockPermissionsHandler],
@@ -33,24 +33,19 @@ describe('CreateGranularPersonalAccessTokenForm - EE', () => {
       provide: {
         accessTokenMaxDate: '2025-12-31',
         accessTokenTableUrl: '/-/personal_access_tokens',
-        ...provide,
       },
       stubs: {
         GlSprintf,
-        PersonalAccessTokenPermissionsSelector: stubComponent(
-          PersonalAccessTokenPermissionsSelector,
-          {
-            template: '<div><slot name="header-actions" /></div>',
-          },
-        ),
+        GranularPermissionsSelector: stubComponent(GranularPermissionsSelector, {
+          template: '<div><slot name="header-actions" /></div>',
+        }),
         AskDapPermissions: true,
       },
     });
   };
 
   const findAskDapPermissions = () => wrapper.findComponent({ name: 'AskDapPermissions' });
-  const findPermissionsSelector = () =>
-    wrapper.findComponent(PersonalAccessTokenPermissionsSelector);
+  const findPermissionsSelector = () => wrapper.findComponent(GranularPermissionsSelector);
 
   describe('Duo permission suggestions', () => {
     beforeEach(() => {

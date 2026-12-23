@@ -90,6 +90,22 @@ RSpec.describe 'Deleting a MergeTrain Car', feature_category: :merge_trains do
       end
     end
 
+    context 'when the user is over the merge train removal rate limit', :clean_gitlab_redis_rate_limiting do
+      let(:current_user) { user }
+
+      before do
+        stub_application_setting(merge_train_removal_limit_per_user: 1)
+        Gitlab::ApplicationRateLimiter.throttled?(:merge_train_removal, scope: { user: user })
+      end
+
+      it_behaves_like 'a mutation that returns errors in the response',
+        errors: [Gitlab::ApplicationRateLimiter.throttled_error_message]
+
+      it 'keeps the car on the train' do
+        expect { post_mutation }.to not_change { MergeTrains::Car.count }
+      end
+    end
+
     context 'when the car does not exist' do
       let(:target_car_id) { build(:merge_train_car, id: non_existing_record_iid).to_gid }
 

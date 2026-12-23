@@ -2,7 +2,6 @@
 
 class ElasticsearchIndexedProject < ApplicationRecord
   include ElasticsearchIndexedContainer
-  include EachBatch
 
   self.primary_key = :project_id
 

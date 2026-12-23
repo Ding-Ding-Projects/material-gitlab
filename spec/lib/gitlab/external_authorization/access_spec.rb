@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::ExternalAuthorization::Access, :clean_gitlab_redis_cache do
+RSpec.describe Gitlab::ExternalAuthorization::Access, :clean_gitlab_redis_cache, feature_category: :system_access do
   subject(:access) { described_class.new(build(:user), 'dummy_label') }
 
   describe '#loaded?' do
@@ -28,13 +28,13 @@ RSpec.describe Gitlab::ExternalAuthorization::Access, :clean_gitlab_redis_cache 
   end
 
   describe 'load!' do
-    let(:fake_client) { double('ExternalAuthorization::Client') }
+    let(:fake_client) { instance_double(Gitlab::ExternalAuthorization::Client) }
     let(:fake_response) do
-      double(
-        'Response',
-        'successful?' => true,
-        'valid?' => true,
-        'reason' => nil
+      instance_double(
+        Gitlab::ExternalAuthorization::Response,
+        successful?: true,
+        valid?: true,
+        reason: nil
       )
     end
 
@@ -55,8 +55,7 @@ RSpec.describe Gitlab::ExternalAuthorization::Access, :clean_gitlab_redis_cache 
       end
 
       it 'assigns the accessibility, reason and loaded_at' do
-        allow(fake_response).to receive(:successful?).and_return(false)
-        allow(fake_response).to receive(:reason).and_return('Inaccessible label')
+        allow(fake_response).to receive_messages(successful?: false, reason: 'Inaccessible label')
 
         access.load!
 
@@ -71,8 +70,8 @@ RSpec.describe Gitlab::ExternalAuthorization::Access, :clean_gitlab_redis_cache 
 
       it 'stores the result in redis' do
         freeze_time do
-          fake_cache = double
-          expect(fake_cache).to receive(:store).with(true, nil, Time.now)
+          fake_cache = instance_double(Gitlab::ExternalAuthorization::Cache)
+          expect(fake_cache).to receive(:store).with(true, nil, Time.current)
           expect(access).to receive(:cache).and_return(fake_cache)
 
           access.load!
@@ -101,7 +100,7 @@ RSpec.describe Gitlab::ExternalAuthorization::Access, :clean_gitlab_redis_cache 
         end
 
         it 'does not store the result in redis' do
-          fake_cache = double
+          fake_cache = instance_double(Gitlab::ExternalAuthorization::Cache)
           expect(fake_cache).not_to receive(:store)
           allow(access).to receive(:cache).and_return(fake_cache)
 
@@ -111,7 +110,7 @@ RSpec.describe Gitlab::ExternalAuthorization::Access, :clean_gitlab_redis_cache 
     end
 
     context 'When loading from cache' do
-      let(:fake_cache) { double('ExternalAuthorization::Cache') }
+      let(:fake_cache) { instance_double(Gitlab::ExternalAuthorization::Cache) }
 
       before do
         allow(access).to receive(:cache).and_return(fake_cache)
@@ -119,7 +118,7 @@ RSpec.describe Gitlab::ExternalAuthorization::Access, :clean_gitlab_redis_cache 
 
       it 'does not load from the webservice' do
         freeze_time do
-          expect(fake_cache).to receive(:load).and_return([true, nil, Time.now])
+          expect(fake_cache).to receive(:load).and_return([true, nil, Time.current])
 
           expect(access).to receive(:load_from_cache).and_call_original
           expect(access).not_to receive(:load_from_service)

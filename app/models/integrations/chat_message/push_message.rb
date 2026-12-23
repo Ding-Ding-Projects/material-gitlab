@@ -3,11 +3,7 @@
 module Integrations
   module ChatMessage
     class PushMessage < BaseMessage
-      attr_reader :after
-      attr_reader :before
-      attr_reader :commits
-      attr_reader :ref
-      attr_reader :ref_type
+      attr_reader :after, :before, :commits, :ref, :ref_type
 
       def initialize(params)
         super
@@ -36,7 +32,7 @@ module Integrations
       end
 
       def attachment_color
-        '#345'
+        '#334455'
       end
 
       private
@@ -53,7 +49,7 @@ module Integrations
       end
 
       def format(string)
-        ::Slack::Messenger::Util::LinkFormatter.format(string)
+        SlackMarkdownSanitizer.format_links(string)
       end
 
       def commit_messages
@@ -110,7 +106,7 @@ module Integrations
         if new_branch?
           ['pushed new', ref_link, "to #{project_link}"]
         elsif removed_branch?
-          ['removed', ref, "from #{project_link}"]
+          ['removed', html ? strip_markup(ref) : ref, "from #{project_link}"]
         else
           ['pushed to', ref_link, "of #{project_link} (#{compare_link})"]
         end

@@ -1,6 +1,5 @@
 <script>
 import { GlIcon } from '@gitlab/ui';
-import { __, s__ } from '~/locale';
 import DastScanSchedule from 'ee/security_configuration/dast_profiles/components/dast_scan_schedule.vue';
 import scheduledDastProfilesQuery from '../../graphql/scheduled_dast_profiles.query.graphql';
 import {
@@ -22,8 +21,6 @@ export default {
   maxItemsCount: MAX_DAST_PROFILES_COUNT,
   tableFields: SCHEDULED_TAB_TABLE_FIELDS,
   i18n: {
-    title: __('Scheduled'),
-    emptyStateTitle: s__('OnDemandScans|There are no scheduled scans.'),
     emptyStateText: LEARN_MORE_TEXT,
   },
   methods: {
@@ -38,9 +35,9 @@ export default {
   <base-tab
     :max-items-count="$options.maxItemsCount"
     :query="$options.query"
-    :title="$options.i18n.title"
+    :title="__('Scheduled')"
     :fields="$options.tableFields"
-    :empty-state-title="$options.i18n.emptyStateTitle"
+    :empty-state-title="s__('OnDemandScans|There are no scheduled scans.')"
     :empty-state-text="$options.i18n.emptyStateText"
     v-bind="$attrs"
   >

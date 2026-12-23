@@ -1,3 +1,5 @@
+import { sortBy } from 'lodash-es';
+
 // Mirrors Gitlab::PathRegex::NAMESPACE_FORMAT_REGEX_JS (lib/gitlab/path_regex.rb),
 // the JS-compatible username/namespace pattern GitLab uses for client-side
 // username validation. Keep in sync with that constant. The `255` bound is
@@ -67,4 +69,46 @@ export function prioritizeMentionedMembers(members, mentionedUsernames) {
   const rest = members.filter((member) => rankOf(member) === undefined);
 
   return [...mentioned, ...rest];
+}
+
+// One short of the 10 listed `@` suggestions, so the issue or merge request
+// author, who leads the backend order, is still listed after the thread.
+const MAX_THREAD_PARTICIPANTS = 9;
+
+/**
+ * Lists the authors of a thread's notes, most recent first, so they can be
+ * boosted in `@` suggestions when replying. The current user is left out. Long
+ * threads keep the most recent authors and the one who started the thread.
+ *
+ * @param {Array<{username: String}>} authors - Note authors in thread order.
+ * @returns {String[]} Unique, lower-cased usernames.
+ */
+export function threadParticipantUsernames(authors) {
+  const currentUsername = window.gon?.current_username?.toLowerCase();
+  const usernames = authors
+    .map((author) => author?.username?.toLowerCase())
+    .filter((username) => username && username !== currentUsername);
+  const unique = [...new Set([...usernames].reverse())];
+  if (unique.length <= MAX_THREAD_PARTICIPANTS) return unique;
+
+  const recent = unique.slice(0, MAX_THREAD_PARTICIPANTS - 1);
+  const starter = usernames[0];
+  const last = recent.includes(starter) ? unique[MAX_THREAD_PARTICIPANTS - 1] : starter;
+  return [...recent, last];
+}
+
+/**
+ * Moves the signed-in user after the other members of the same match tier, so
+ * plain `@` mentions lead with the people you are likely to mention.
+ *
+ * @param {Array<{username: String}>} members - Already-sorted member items.
+ * @param {Function} tierOf - Returns the match tier of a member; lower sorts first.
+ * @returns {Array} Reordered member items.
+ */
+export function demoteCurrentUser(members, tierOf = () => 0) {
+  const username = window.gon?.current_username?.toLowerCase();
+  const isCurrentUser = (member) => member?.username?.toLowerCase() === username;
+  if (!username || !members.some((member) => isCurrentUser(member))) return members;
+
+  return sortBy(members, [tierOf, (member) => (isCurrentUser(member) ? 1 : 0)]);
 }

@@ -56,7 +56,7 @@ RSpec.shared_examples 'application settings examples' do
     it_behaves_like 'string of domains', :domain_denylist, :domain_denylist
 
     it 'sets multiple domain with file' do
-      setting.domain_denylist_file = File.open(Rails.root.join('spec/fixtures/', 'domain_denylist.txt'))
+      setting.domain_denylist_file = File.open(Rails.root.join('spec/fixtures/domain_denylist.txt'))
       expect(setting.domain_denylist).to contain_exactly('example.com', 'test.com', 'foo.bar')
     end
   end
@@ -98,7 +98,7 @@ RSpec.shared_examples 'application settings examples' do
         'example.com:8080'
       ]
 
-      ip_whitelist = [
+      ip_allowlist = [
         an_object_having_attributes(ip: IPAddr.new('192.168.1.1')),
         an_object_having_attributes(ip: IPAddr.new('127.0.0.0/8')),
         an_object_having_attributes(ip: IPAddr.new('::ffff:a00:2')),
@@ -110,7 +110,7 @@ RSpec.shared_examples 'application settings examples' do
         an_object_having_attributes(ip: IPAddr.new('[1:2:3:4:5::7:8]')),
         an_object_having_attributes(ip: IPAddr.new('[2001:db8:85a3:8d3:1319:8a2e:370:7348]'), port: 443)
       ]
-      domain_whitelist = [
+      domain_allowlist = [
         an_object_having_attributes(domain: 'example.com'),
         an_object_having_attributes(domain: 'subdomain.example.com'),
         an_object_having_attributes(domain: 'www.example.com'),
@@ -119,16 +119,16 @@ RSpec.shared_examples 'application settings examples' do
       ]
 
       expect(setting.outbound_local_requests_allowlist_arrays).to contain_exactly(
-        ip_whitelist, domain_whitelist
+        ip_allowlist, domain_allowlist
       )
     end
   end
 
-  context 'add_to_outbound_local_requests_whitelist' do
+  context 'add_to_outbound_local_requests_allowlist' do
     it 'adds entry to outbound_local_requests_whitelist' do
       setting.outbound_local_requests_whitelist = ['example.com']
 
-      setting.add_to_outbound_local_requests_whitelist(
+      setting.add_to_outbound_local_requests_allowlist(
         ['example.com', '127.0.0.1', 'gitlab.com']
       )
 
@@ -147,7 +147,7 @@ RSpec.shared_examples 'application settings examples' do
         [an_object_having_attributes(domain: 'example.com')]
       )
 
-      setting.add_to_outbound_local_requests_whitelist(
+      setting.add_to_outbound_local_requests_allowlist(
         ['example.com', 'gitlab.com']
       )
 
@@ -160,7 +160,7 @@ RSpec.shared_examples 'application settings examples' do
     it 'does not raise error with nil' do
       setting.outbound_local_requests_whitelist = nil
 
-      setting.add_to_outbound_local_requests_whitelist(['gitlab.com'])
+      setting.add_to_outbound_local_requests_allowlist(['gitlab.com'])
 
       expect(setting.outbound_local_requests_whitelist).to contain_exactly('gitlab.com')
       expect(setting.outbound_local_requests_allowlist_arrays).to contain_exactly(
@@ -294,13 +294,13 @@ RSpec.shared_examples 'application settings examples' do
   describe '#allowed_key_types' do
     context 'in non-FIPS mode', fips_mode: false do
       it 'includes all key types by default' do
-        expect(setting.allowed_key_types).to contain_exactly(*Gitlab::SSHPublicKey.supported_types)
+        expect(setting.allowed_key_types).to match_array(Gitlab::SSHPublicKey.supported_types)
       end
     end
 
     context 'in FIPS mode', :fips_mode do
-      it 'excludes DSA from supported key types' do
-        expect(setting.allowed_key_types).to contain_exactly(*Gitlab::SSHPublicKey.supported_types - %i[dsa])
+      it 'excludes DSA and MLDSA44_ED25519 from supported key types' do
+        expect(setting.allowed_key_types).to match_array(Gitlab::SSHPublicKey.supported_types - %i[dsa mldsa44_ed25519])
       end
     end
 
@@ -416,7 +416,7 @@ RSpec.shared_examples 'application settings examples' do
   describe '#archive_builds_older_than' do
     subject { setting.archive_builds_older_than }
 
-    context 'when the archive_builds_in_seconds is set' do
+    context 'when the archive_builds_in_seconds is set to a value' do
       before do
         setting.archive_builds_in_seconds = 3600
       end
@@ -424,7 +424,7 @@ RSpec.shared_examples 'application settings examples' do
       it { is_expected.to be_within(1.minute).of(1.hour.ago) }
     end
 
-    context 'when the archive_builds_in_seconds is set' do
+    context 'when the archive_builds_in_seconds is nil' do
       before do
         setting.archive_builds_in_seconds = nil
       end

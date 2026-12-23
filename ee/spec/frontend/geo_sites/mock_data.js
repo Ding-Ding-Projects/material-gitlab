@@ -14,6 +14,7 @@ export const MOCK_UNSORTED_REPLICABLE_TYPES = [
     dataManagementUrl: '/admin/data_management/repositories',
     replicationEnabled: true,
     verificationEnabled: true,
+    replicableGroup: null,
   },
   {
     dataType: 'repository',
@@ -26,6 +27,7 @@ export const MOCK_UNSORTED_REPLICABLE_TYPES = [
     dataManagementUrl: '/admin/data_management/designs',
     replicationEnabled: false,
     verificationEnabled: false,
+    replicableGroup: null,
   },
   {
     dataType: 'container_repository',
@@ -38,6 +40,7 @@ export const MOCK_UNSORTED_REPLICABLE_TYPES = [
     dataManagementUrl: '/admin/data_management/container_repositories',
     replicationEnabled: true,
     verificationEnabled: false,
+    replicableGroup: null,
   },
   {
     dataType: 'repository',
@@ -50,6 +53,7 @@ export const MOCK_UNSORTED_REPLICABLE_TYPES = [
     dataManagementUrl: '/admin/data_management/wikis',
     replicationEnabled: true,
     verificationEnabled: false,
+    replicableGroup: null,
   },
   {
     dataType: 'blob',
@@ -62,6 +66,7 @@ export const MOCK_UNSORTED_REPLICABLE_TYPES = [
     dataManagementUrl: '/admin/data_management/package_files',
     replicationEnabled: true,
     verificationEnabled: false,
+    replicableGroup: null,
   },
 ];
 
@@ -77,6 +82,7 @@ export const MOCK_SORTED_REPLICABLE_TYPES = [
     dataManagementUrl: '/admin/data_management/designs',
     replicationEnabled: false,
     verificationEnabled: false,
+    replicableGroup: null,
   },
   {
     dataType: 'repository',
@@ -89,6 +95,7 @@ export const MOCK_SORTED_REPLICABLE_TYPES = [
     dataManagementUrl: '/admin/data_management/repositories',
     replicationEnabled: true,
     verificationEnabled: true,
+    replicableGroup: null,
   },
   {
     dataType: 'repository',
@@ -101,6 +108,7 @@ export const MOCK_SORTED_REPLICABLE_TYPES = [
     dataManagementUrl: '/admin/data_management/wikis',
     replicationEnabled: true,
     verificationEnabled: false,
+    replicableGroup: null,
   },
   {
     dataType: 'blob',
@@ -113,6 +121,7 @@ export const MOCK_SORTED_REPLICABLE_TYPES = [
     dataManagementUrl: '/admin/data_management/package_files',
     replicationEnabled: true,
     verificationEnabled: false,
+    replicableGroup: null,
   },
   {
     dataType: 'container_repository',
@@ -125,8 +134,65 @@ export const MOCK_SORTED_REPLICABLE_TYPES = [
     dataManagementUrl: '/admin/data_management/container_repositories',
     replicationEnabled: true,
     verificationEnabled: false,
+    replicableGroup: null,
   },
 ];
+
+export const MOCK_UPLOAD_PARTITION_TYPES = [
+  {
+    dataType: 'blob',
+    dataTypeTitle: 'File',
+    dataTypeSortOrder: 1,
+    title: 'Group Upload',
+    titlePlural: 'Group Uploads',
+    name: 'group_upload',
+    namePlural: 'group_uploads',
+    dataManagementUrl: '/admin/data_management/group_uploads',
+    replicationEnabled: true,
+    verificationEnabled: false,
+    replicableGroup: 'uploads',
+  },
+  {
+    dataType: 'blob',
+    dataTypeTitle: 'File',
+    dataTypeSortOrder: 1,
+    title: 'Project Upload',
+    titlePlural: 'Project Uploads',
+    name: 'project_upload',
+    namePlural: 'project_uploads',
+    dataManagementUrl: '/admin/data_management/project_uploads',
+    replicationEnabled: true,
+    verificationEnabled: true,
+    replicableGroup: 'uploads',
+  },
+];
+
+export const MOCK_LEGACY_UPLOAD_TYPE = {
+  dataType: 'blob',
+  dataTypeTitle: 'File',
+  dataTypeSortOrder: 1,
+  title: 'Upload',
+  titlePlural: 'Uploads',
+  name: 'upload',
+  namePlural: 'uploads',
+  dataManagementUrl: '/admin/data_management/uploads',
+  replicationEnabled: true,
+  verificationEnabled: true,
+  replicableGroup: null,
+};
+
+export const MOCK_UPLOADS_GROUP_TYPE = {
+  dataType: 'blob',
+  dataTypeTitle: 'File',
+  dataTypeSortOrder: 1,
+  name: 'uploads',
+  namePlural: 'uploads',
+  titlePlural: 'Uploads',
+  replicationEnabled: true,
+  verificationEnabled: true,
+  replicableGroup: null,
+  children: MOCK_UPLOAD_PARTITION_TYPES,
+};
 
 export const MOCK_DATA_TYPES = [
   {
@@ -323,7 +389,7 @@ export const MOCK_SECONDARY_SITE = {
 
 export const MOCK_SITES = [MOCK_PRIMARY_SITE, MOCK_SECONDARY_SITE];
 
-export const MOCK_PRIMARY_SITE_RES = {
+const MOCK_PRIMARY_SITE_RES = {
   id: 1,
   name: 'Test Site 1',
   url: 'http://127.0.0.1:3001/',
@@ -332,7 +398,7 @@ export const MOCK_PRIMARY_SITE_RES = {
   current: true,
 };
 
-export const MOCK_SECONDARY_SITE_RES = {
+const MOCK_SECONDARY_SITE_RES = {
   id: 2,
   name: 'Test Site 2',
   url: 'http://127.0.0.1:3002/',
@@ -343,7 +409,7 @@ export const MOCK_SECONDARY_SITE_RES = {
 
 export const MOCK_SITES_RES = [MOCK_PRIMARY_SITE_RES, MOCK_SECONDARY_SITE_RES];
 
-export const MOCK_PRIMARY_SITE_STATUSES_RES = {
+const MOCK_PRIMARY_SITE_STATUSES_RES = {
   geo_node_id: 1, // geo_node_id to be converted to geo_site_id in => https://gitlab.com/gitlab-org/gitlab/-/issues/369140
   health_status: 'Healthy',
   repositories_count: 12,
@@ -358,7 +424,7 @@ export const MOCK_PRIMARY_SITE_STATUSES_RES = {
   web_edit_url: 'http://127.0.0.1:3001/admin/geo/sites/1',
 };
 
-export const MOCK_SECONDARY_SITE_STATUSES_RES = {
+const MOCK_SECONDARY_SITE_STATUSES_RES = {
   geo_node_id: 2, // geo_node_id to be converted to geo_site_id in => https://gitlab.com/gitlab-org/gitlab/-/issues/369140
   health_status: 'Healthy',
   repositories_count: 12,

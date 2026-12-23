@@ -6,7 +6,7 @@ module Types
       graphql_name 'IssuableResourceLinkType'
       description 'Issuable resource link type enum'
 
-      ::IncidentManagement::IssuableResourceLink.link_types.keys.each do |link_type|
+      ::IncidentManagement::IssuableResourceLink.link_types.each_key do |link_type|
         value link_type, value: link_type, description: "#{link_type.titleize} link type"
       end
     end

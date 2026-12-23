@@ -25,9 +25,7 @@ module Resolvers
         lists = board_lists(id)
         context.scoped_set!(:epic_filters, item_filters(epic_filters))
 
-        if load_preferences?(lookahead)
-          ::Boards::EpicList.preload_preferences_for_user(lists, current_user)
-        end
+        ::Boards::EpicList.preload_preferences_for_user(lists, current_user) if load_preferences?(lookahead)
 
         offset_pagination(apply_lookahead(lists))
       end
@@ -35,13 +33,13 @@ module Resolvers
       private
 
       def board_lists(id)
-        service = ::Boards::EpicLists::ListService.new(
+        service = ::Boards::Lists::ListService.new(
           epic_board.resource_parent,
           current_user,
           list_id: id&.model_id
         )
 
-        service.execute(epic_board, create_default_lists: false)
+        service.execute(epic_board)
       end
 
       def load_preferences?(lookahead)

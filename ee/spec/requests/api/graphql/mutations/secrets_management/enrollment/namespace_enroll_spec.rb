@@ -48,6 +48,13 @@ RSpec.describe 'Enroll a namespace in secrets manager', feature_category: :secre
         group.add_owner(current_user)
       end
 
+      it_behaves_like 'authorizing granular token permissions for GraphQL',
+        :create_secrets_manager_enrollment do
+        let(:user) { current_user }
+        let(:boundary_object) { group }
+        let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      end
+
       it 'enrolls the namespace', :aggregate_failures do
         post_mutation
 
@@ -101,14 +108,6 @@ RSpec.describe 'Enroll a namespace in secrets manager', feature_category: :secre
 
           expect(mutation_response['errors']).to include('some error')
         end
-      end
-
-      context 'when the namespace enrollment feature flag is disabled' do
-        before do
-          stub_feature_flags(secrets_manager_namespace_enrollment: false)
-        end
-
-        it_behaves_like 'a mutation on an unauthorized resource'
       end
 
       context 'when license is not available' do

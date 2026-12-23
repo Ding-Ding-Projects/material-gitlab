@@ -95,26 +95,35 @@ describe('RefTrackingListItem component', () => {
       });
     });
 
-    it('emits untrack event with tracked ref when untrack action is triggered', () => {
-      const dropdown = findDropdown();
-      const untrackAction = dropdown.props('items')[0].action;
+    describe('when untrack action is triggered', () => {
+      beforeEach(() => {
+        const dropdown = findDropdown();
+        const untrackAction = dropdown.props('items')[0].action;
+        untrackAction();
+      });
 
-      untrackAction();
-
-      expect(wrapper.emitted('untrack')).toHaveLength(1);
-      expect(wrapper.emitted('untrack')[0]).toEqual([createTrackedRef()]);
+      it('emits untrack event with tracked ref', () => {
+        expect(wrapper.emitted('untrack')).toHaveLength(1);
+        expect(wrapper.emitted('untrack')[0]).toEqual([createTrackedRef()]);
+      });
     });
 
-    it('disables the dropdown when the tracked ref is the default ref', () => {
-      createComponent({ trackedRef: createTrackedRef({ isDefault: true }) });
+    describe('when the tracked ref is the default ref', () => {
+      let dropdown;
 
-      const dropdown = findDropdown();
-      expect(dropdown.props('disabled')).toBe(true);
+      beforeEach(() => {
+        createComponent({ trackedRef: createTrackedRef({ isDefault: true }) });
+        dropdown = findDropdown();
+      });
+
+      it('disables the dropdown', () => {
+        expect(dropdown.props('disabled')).toBe(true);
+      });
     });
 
     it.each([true, false])(
-      'shows a tooltip on the dropdown when the tracked ref is the default ref: $isDefault',
-      ({ isDefault }) => {
+      'shows the dropdown tooltip matching whether the tracked ref is the default ref: %s',
+      (isDefault) => {
         createComponent({ trackedRef: createTrackedRef({ isDefault }) });
 
         expect(findDropdownTooltip().value).toBe(

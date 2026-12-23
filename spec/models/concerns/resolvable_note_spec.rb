@@ -5,17 +5,19 @@ require 'spec_helper'
 RSpec.describe Note, ResolvableNote, feature_category: :code_review_workflow do
   let_it_be(:project) { create(:project, :repository) }
   let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+  let_it_be(:current_user) { create(:user) }
 
-  subject { create(:discussion_note_on_merge_request, noteable: merge_request, project: project) }
+  subject(:note) { create(:discussion_note_on_merge_request, noteable: merge_request, project: project) }
 
-  context 'resolvability scopes' do
-    let_it_be(:note1) { create(:note, project: project) }
+  context 'for resolvability scopes' do
+    let_it_be(:issue) { create(:issue, project: project) }
+    let_it_be(:note1) { create(:note, project: project, noteable: issue) }
     let_it_be(:note2) { create(:diff_note_on_commit, project: project) }
     let_it_be(:note3) { create(:diff_note_on_merge_request, :resolved, noteable: merge_request, project: project) }
     let_it_be(:note4) { create(:discussion_note_on_merge_request, noteable: merge_request, project: project) }
-    let_it_be(:note5) { create(:discussion_note_on_issue, project: project) }
+    let_it_be(:note5) { create(:discussion_note_on_issue, noteable: issue, project: project) }
     let_it_be(:note6) { create(:discussion_note_on_merge_request, :system, noteable: merge_request, project: project) }
-    let_it_be(:note7) { create(:discussion_note_on_issue, :resolved, project: project) }
+    let_it_be(:note7) { create(:discussion_note_on_issue, :resolved, noteable: issue, project: project) }
 
     describe '.potentially_resolvable' do
       it 'includes diff and discussion notes on issues and merge requests' do
@@ -52,9 +54,11 @@ RSpec.describe Note, ResolvableNote, feature_category: :code_review_workflow do
   end
 
   describe ".resolve!" do
-    let(:current_user) { create(:user) }
     let!(:commit_note) { create(:diff_note_on_commit, project: project) }
-    let!(:resolved_note) { create(:discussion_note_on_merge_request, :resolved, noteable: merge_request, project: project) }
+    let!(:resolved_note) do
+      create(:discussion_note_on_merge_request, :resolved, noteable: merge_request, project: project)
+    end
+
     let!(:unresolved_note) { create(:discussion_note_on_merge_request, noteable: merge_request, project: project) }
 
     before do
@@ -76,7 +80,9 @@ RSpec.describe Note, ResolvableNote, feature_category: :code_review_workflow do
   end
 
   describe ".unresolve!" do
-    let!(:resolved_note) { create(:discussion_note_on_merge_request, :resolved, noteable: merge_request, project: project) }
+    let!(:resolved_note) do
+      create(:discussion_note_on_merge_request, :resolved, noteable: merge_request, project: project)
+    end
 
     before do
       described_class.unresolve!
@@ -92,204 +98,204 @@ RSpec.describe Note, ResolvableNote, feature_category: :code_review_workflow do
   end
 
   describe '#resolvable?' do
+    subject(:note) { build_stubbed(:discussion_note_on_merge_request, noteable: merge_request, project: project) }
+
     context "when potentially resolvable" do
       before do
-        allow(subject).to receive(:potentially_resolvable?).and_return(true)
+        allow(note).to receive(:potentially_resolvable?).and_return(true)
       end
 
       context "when a system note" do
         before do
-          subject.system = true
+          note.system = true
         end
 
         it "returns false" do
-          expect(subject.resolvable?).to be false
+          expect(note.resolvable?).to be false
         end
       end
 
       context "when a regular note" do
         it "returns true" do
-          expect(subject.resolvable?).to be true
+          expect(note.resolvable?).to be true
         end
       end
     end
 
     context "when not potentially resolvable" do
       before do
-        allow(subject).to receive(:potentially_resolvable?).and_return(false)
+        allow(note).to receive(:potentially_resolvable?).and_return(false)
       end
 
       it "returns false" do
-        expect(subject.resolvable?).to be false
+        expect(note.resolvable?).to be false
       end
     end
   end
 
   describe "#to_be_resolved?" do
+    subject(:note) { build_stubbed(:discussion_note_on_merge_request, noteable: merge_request, project: project) }
+
     context "when not resolvable" do
       before do
-        allow(subject).to receive(:resolvable?).and_return(false)
+        allow(note).to receive(:resolvable?).and_return(false)
       end
 
       it "returns false" do
-        expect(subject.to_be_resolved?).to be false
+        expect(note.to_be_resolved?).to be false
       end
     end
 
     context "when resolvable" do
       before do
-        allow(subject).to receive(:resolvable?).and_return(true)
+        allow(note).to receive(:resolvable?).and_return(true)
       end
 
       context "when resolved" do
         before do
-          allow(subject).to receive(:resolved?).and_return(true)
+          allow(note).to receive(:resolved?).and_return(true)
         end
 
         it "returns false" do
-          expect(subject.to_be_resolved?).to be false
+          expect(note.to_be_resolved?).to be false
         end
       end
 
       context "when not resolved" do
         before do
-          allow(subject).to receive(:resolved?).and_return(false)
+          allow(note).to receive(:resolved?).and_return(false)
         end
 
         it "returns true" do
-          expect(subject.to_be_resolved?).to be true
+          expect(note.to_be_resolved?).to be true
         end
       end
     end
   end
 
   describe "#resolved?" do
-    let(:current_user) { create(:user) }
-
     context 'when not resolvable' do
       before do
-        subject.resolve!(current_user)
+        note.resolve!(current_user)
 
-        allow(subject).to receive(:resolvable?).and_return(false)
+        allow(note).to receive(:resolvable?).and_return(false)
       end
 
       it 'returns false' do
-        expect(subject.resolved?).to be_falsey
+        expect(note.resolved?).to be_falsey
       end
     end
 
     context 'when resolvable' do
       context 'when the note has been resolved' do
         before do
-          subject.resolve!(current_user)
+          note.resolve!(current_user)
         end
 
         it 'returns true' do
-          expect(subject.resolved?).to be_truthy
+          expect(note.resolved?).to be_truthy
         end
       end
 
       context 'when the note has not been resolved' do
         it 'returns false' do
-          expect(subject.resolved?).to be_falsey
+          expect(note.resolved?).to be_falsey
         end
       end
     end
   end
 
   describe "#resolve!" do
-    let(:current_user) { create(:user) }
-
     context "when not resolvable" do
       before do
-        allow(subject).to receive(:resolvable?).and_return(false)
+        allow(note).to receive(:resolvable?).and_return(false)
       end
 
       it "returns false" do
-        expect(subject.resolve!(current_user)).to be_falsey
+        expect(note.resolve!(current_user)).to be_falsey
       end
 
       it "doesn't set resolved_at" do
-        subject.resolve!(current_user)
+        note.resolve!(current_user)
 
-        expect(subject.resolved_at).to be_nil
+        expect(note.resolved_at).to be_nil
       end
 
       it "doesn't set resolved_by" do
-        subject.resolve!(current_user)
+        note.resolve!(current_user)
 
-        expect(subject.resolved_by).to be_nil
+        expect(note.resolved_by).to be_nil
       end
 
       it "doesn't mark as resolved" do
-        subject.resolve!(current_user)
+        note.resolve!(current_user)
 
-        expect(subject.resolved?).to be false
+        expect(note.resolved?).to be false
       end
     end
 
     context "when resolvable" do
       before do
-        allow(subject).to receive(:resolvable?).and_return(true)
+        allow(note).to receive(:resolvable?).and_return(true)
       end
 
       context "when already resolved" do
-        let(:user) { create(:user) }
+        let_it_be(:user) { create(:user) }
 
         before do
-          subject.resolve!(user)
+          note.resolve!(user)
         end
 
         it "returns false" do
-          expect(subject.resolve!(current_user)).to be_falsey
+          expect(note.resolve!(current_user)).to be_falsey
         end
 
         it "doesn't change resolved_at" do
-          expect(subject.resolved_at).not_to be_nil
+          expect(note.resolved_at).not_to be_nil
 
-          expect { subject.resolve!(current_user) }.not_to change { subject.resolved_at }
+          expect { note.resolve!(current_user) }.not_to change { note.resolved_at }
         end
 
         it "doesn't change resolved_by" do
-          expect(subject.resolved_by).to eq(user)
+          expect(note.resolved_by).to eq(user)
 
-          expect { subject.resolve!(current_user) }.not_to change { subject.resolved_by }
+          expect { note.resolve!(current_user) }.not_to change { note.resolved_by }
         end
 
         it "doesn't change resolved status" do
-          expect(subject.resolved?).to be true
+          expect(note.resolved?).to be true
 
-          expect { subject.resolve!(current_user) }.not_to change { subject.resolved? }
+          expect { note.resolve!(current_user) }.not_to change { note.resolved? }
         end
       end
 
       context "when not yet resolved" do
         it "returns true" do
-          expect(subject.resolve!(current_user)).to be true
+          expect(note.resolve!(current_user)).to be true
         end
 
         it "sets resolved_at" do
-          subject.resolve!(current_user)
+          note.resolve!(current_user)
 
-          expect(subject.resolved_at).not_to be_nil
+          expect(note.resolved_at).not_to be_nil
         end
 
         it "sets resolved_by" do
-          subject.resolve!(current_user)
+          note.resolve!(current_user)
 
-          expect(subject.resolved_by).to eq(current_user)
+          expect(note.resolved_by).to eq(current_user)
         end
 
         it "marks as resolved" do
-          subject.resolve!(current_user)
+          note.resolve!(current_user)
 
-          expect(subject.resolved?).to be true
+          expect(note.resolved?).to be true
         end
 
         it "updates the updated_at timestamp", :freeze_time do
-          subject.resolve!(current_user)
+          note.resolve!(current_user)
 
-          expect(subject.updated_at).to be_like_time(Time.current)
+          expect(note.updated_at).to be_like_time(Time.current)
         end
       end
     end
@@ -297,59 +303,63 @@ RSpec.describe Note, ResolvableNote, feature_category: :code_review_workflow do
 
   describe "#unresolve!" do
     context "when not resolvable" do
+      subject(:note) { build_stubbed(:discussion_note_on_merge_request, noteable: merge_request, project: project) }
+
       before do
-        allow(subject).to receive(:resolvable?).and_return(false)
+        allow(note).to receive(:resolvable?).and_return(false)
       end
 
       it "returns false" do
-        expect(subject.unresolve!).to be_falsey
+        expect(note.unresolve!).to be_falsey
       end
     end
 
     context "when resolvable" do
       before do
-        allow(subject).to receive(:resolvable?).and_return(true)
+        allow(note).to receive(:resolvable?).and_return(true)
       end
 
       context "when resolved" do
-        let(:user) { create(:user) }
+        let_it_be(:user) { create(:user) }
 
         before do
-          subject.resolve!(user)
+          note.resolve!(user)
         end
 
         it "returns true" do
-          expect(subject.unresolve!).to be true
+          expect(note.unresolve!).to be true
         end
 
         it "unsets resolved_at" do
-          subject.unresolve!
+          note.unresolve!
 
-          expect(subject.resolved_at).to be_nil
+          expect(note.resolved_at).to be_nil
         end
 
         it "unsets resolved_by" do
-          subject.unresolve!
+          note.unresolve!
 
-          expect(subject.resolved_by).to be_nil
+          expect(note.resolved_by).to be_nil
         end
 
         it "unmarks as resolved" do
-          subject.unresolve!
+          note.unresolve!
 
-          expect(subject.resolved?).to be false
+          expect(note.resolved?).to be false
         end
 
         it "updates the updated_at timestamp", :freeze_time do
-          subject.unresolve!
+          note.unresolve!
 
-          expect(subject.updated_at).to be_like_time(Time.current)
+          expect(note.updated_at).to be_like_time(Time.current)
         end
       end
 
       context "when not resolved" do
+        subject(:note) { build_stubbed(:discussion_note_on_merge_request, noteable: merge_request, project: project) }
+
         it "returns false" do
-          expect(subject.unresolve!).to be_falsey
+          expect(note.unresolve!).to be_falsey
         end
       end
     end
@@ -357,9 +367,9 @@ RSpec.describe Note, ResolvableNote, feature_category: :code_review_workflow do
 
   describe "#potentially_resolvable?" do
     it 'returns false if noteable could not be found' do
-      allow(subject).to receive(:noteable).and_return(nil)
+      allow(note).to receive(:noteable).and_return(nil)
 
-      expect(subject.potentially_resolvable?).to be_falsey
+      expect(note.potentially_resolvable?).to be_falsey
     end
   end
 

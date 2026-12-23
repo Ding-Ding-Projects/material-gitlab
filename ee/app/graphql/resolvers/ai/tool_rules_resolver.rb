@@ -28,7 +28,12 @@ module Resolvers
         required: false,
         description: 'Filter tools by action type.'
 
-      def resolve_with_lookahead(full_path:, project_path: nil, search: nil, action_type: nil)
+      argument :source, Types::Ai::ToolSourceEnum,
+        required: false,
+        experiment: { milestone: '19.7' },
+        description: 'Filter tools by source.'
+
+      def resolve_with_lookahead(full_path:, project_path: nil, search: nil, action_type: nil, source: nil)
         namespace = authorized_find!(full_path: full_path)
         project = project_path ? ::Project.find_by_full_path(project_path) : nil
 
@@ -38,18 +43,31 @@ module Resolvers
           raise_resource_not_available_error! "Project does not belong to the namespace"
         end
 
-        service = ::Ai::ToolRules::ResolutionService.new(
-          namespace: namespace,
-          surface: :web,
-          project: project
-        )
+        namespace_rules = ::Ai::ToolRule.for_namespace(namespace.id).index_by(&:tool_name)
+        project_rules = project ? ::Ai::ToolRule.for_project(project.id).index_by(&:tool_name) : {}
 
-        effective_rules = service.effective_rules
         search_term = search&.downcase
         normalized_action_type = action_type&.to_sym
 
-        ::Ai::ToolRules::Registry.all_tool_names.filter_map do |tool_name|
-          build_tool_hash(tool_name, effective_rules, search_term, normalized_action_type)
+        catalogs = {
+          mcp_tools: ::Ai::ToolRules::GovernedMcpTools.for(namespace),
+          first_party_tools: ::Ai::ToolRules::FirstPartyTools.for(namespace)
+        }
+        fail_closed = ::Ai::ToolRules::GovernanceSurface.background_fail_closed?(namespace)
+        relaxed = ::Ai::ToolRules::GovernanceSurface.relaxed_defaults?(namespace)
+
+        ::Ai::ToolRules::Registry.rulable_tool_names(**catalogs).filter_map do |tool_name|
+          next unless matches_filters?(tool_name, search_term, normalized_action_type, source, catalogs)
+
+          ::Ai::ToolRules::ToolPresenter.tool_rule_for(
+            tool_name,
+            namespace_rule: namespace_rules[tool_name],
+            project_rule: project_rules[tool_name],
+            project_scoped: project.present?,
+            **catalogs,
+            fail_closed: fail_closed,
+            relaxed: relaxed
+          )
         end
       end
 
@@ -60,29 +78,13 @@ module Resolvers
         namespace&.root? ? namespace : nil
       end
 
-      def build_tool_hash(tool_name, effective_rules, search_term, normalized_action_type)
-        privilege_group = ::Ai::ToolRules::Registry::PRIVILEGE_GROUP_FOR[tool_name]
-        tool_action_type = ::Ai::ToolRules::Registry.action_type_for[tool_name]
+      def matches_filters?(tool_name, search_term, normalized_action_type, source, catalogs)
+        tool_action_type = ::Ai::ToolRules::Registry.action_type_of(tool_name, **catalogs)
+        return false if normalized_action_type && tool_action_type != normalized_action_type
+        return false if source && ::Ai::ToolRules::Registry.source_for(tool_name, **catalogs) != source
+        return true if search_term.blank? || tool_name.include?(search_term)
 
-        return if normalized_action_type && tool_action_type != normalized_action_type
-
-        display_name = ::Ai::ToolRules::ToolPresenter.display_name_for(tool_name)
-        return if search_term.present? && tool_name.exclude?(search_term) &&
-          display_name.downcase.exclude?(search_term)
-
-        rule = effective_rules[tool_name]
-        effective_default = ::Ai::ToolRules::Registry.default_permission_for(group_name: privilege_group)
-
-        {
-          id: tool_name,
-          name: display_name,
-          action_type: tool_action_type,
-          category: ::Ai::ToolRules::Registry::CATEGORY_FOR_GROUP[privilege_group],
-          source: ::Ai::ToolRules::Registry.source_for(tool_name),
-          web_access: rule&.web_access || effective_default,
-          local_access: rule&.local_access || effective_default,
-          background_access: rule&.background_access || ::Ai::ToolRules::Permissions.background_effective(effective_default)
-        }
+        ::Ai::ToolRules::ToolPresenter.display_name_for(tool_name).downcase.include?(search_term)
       end
     end
   end

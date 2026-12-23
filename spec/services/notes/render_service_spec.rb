@@ -5,9 +5,9 @@ require 'spec_helper'
 RSpec.describe Notes::RenderService, feature_category: :team_planning do
   describe '#execute' do
     it 'renders a Note' do
-      note = double(:note)
-      wiki = double(:wiki)
-      user = double(:user)
+      note = instance_double(Note)
+      wiki = instance_double(ProjectWiki)
+      user = instance_double(User)
 
       expect(Banzai::ObjectRenderer)
         .to receive(:new)
@@ -21,11 +21,11 @@ RSpec.describe Notes::RenderService, feature_category: :team_planning do
             xhtml: false
           }
         )
-        .and_call_original
-
-      expect_any_instance_of(Banzai::ObjectRenderer)
-        .to receive(:render)
-        .with([note], :note)
+        .and_wrap_original do |original, **kwargs|
+          original.call(**kwargs).tap do |renderer|
+            expect(renderer).to receive(:render).with([note], :note)
+          end
+        end
 
       described_class.new(user).execute(
         [note],

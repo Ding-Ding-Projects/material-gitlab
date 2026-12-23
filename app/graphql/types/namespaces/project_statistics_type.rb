@@ -11,6 +11,7 @@ module Types
       graphql_name 'NamespaceProjectStatistics'
 
       authorize :read_statistics
+      authorize_granular_token parent_authorizes: :read_group
 
       field :build_artifacts_size, GraphQL::Types::Float, null: true,
         description: 'Build artifacts size of the project in bytes.',

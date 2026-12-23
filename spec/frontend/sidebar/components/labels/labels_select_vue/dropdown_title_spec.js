@@ -44,13 +44,17 @@ describe('DropdownTitle', () => {
       expect(editBtnEl.text()).toBe('Edit');
     });
 
-    it('renders loading icon element when `labelsSelectInProgress` prop is true', async () => {
-      wrapper.setProps({
-        labelsSelectInProgress: true,
+    describe('when `labelsSelectInProgress` prop is true', () => {
+      beforeEach(async () => {
+        wrapper.setProps({
+          labelsSelectInProgress: true,
+        });
+        await nextTick();
       });
 
-      await nextTick();
-      expect(wrapper.findComponent(GlLoadingIcon).isVisible()).toBe(true);
+      it('renders loading icon element', () => {
+        expect(wrapper.findComponent(GlLoadingIcon).isVisible()).toBe(true);
+      });
     });
   });
 });

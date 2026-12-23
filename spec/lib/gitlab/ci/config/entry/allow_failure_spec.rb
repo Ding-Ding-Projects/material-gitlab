@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Ci::Config::Entry::AllowFailure do
+RSpec.describe Gitlab::Ci::Config::Entry::AllowFailure, feature_category: :pipeline_composition do
   let(:entry) { described_class.new(config.deep_dup) }
   let(:expected_config) { config }
 

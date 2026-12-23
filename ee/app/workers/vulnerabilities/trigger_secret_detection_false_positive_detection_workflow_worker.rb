@@ -23,11 +23,9 @@ module Vulnerabilities
       new.handle_retry_exhaustion(job)
     end
 
-    def perform(vulnerability_id, _execution_id = nil)
+    def perform(vulnerability_id, execution_id = nil)
       vulnerability = find_vulnerability(vulnerability_id)
       return unless vulnerability
-
-      return unless ::Feature.enabled?(:duo_secret_detection_false_positive, vulnerability.group)
 
       unless vulnerability.eligible_for_secret_detection_fp_detection?
         log_not_eligible(vulnerability)
@@ -49,14 +47,14 @@ module Vulnerabilities
         return
       end
 
-      service_account = find_service_account(consumer)
+      service_account = consumer.active_service_account
 
       unless service_account
         log_service_account_not_found(vulnerability, consumer, WORKFLOW_NAME)
         return
       end
 
-      result = trigger_workflow(vulnerability, user, consumer, service_account)
+      result = trigger_workflow(vulnerability, user, consumer, service_account, execution_id)
 
       if result.success?
         create_triggered_workflow_record(vulnerability, result)
@@ -80,7 +78,7 @@ module Vulnerabilities
       ::Vulnerability.find_by_id(vulnerability_id)
     end
 
-    def trigger_workflow(vulnerability, user, consumer, service_account)
+    def trigger_workflow(vulnerability, user, consumer, service_account, execution_id)
       project = vulnerability.project
 
       flow_params = {
@@ -88,9 +86,15 @@ module Vulnerabilities
         service_account: service_account,
         execute_workflow: true,
         event_type: 'sidekiq_worker',
+        source_type: :vulnerability_management,
         user_prompt: vulnerability.id.to_s,
-        additional_context: build_secret_detection_context(vulnerability)
+        skip_title_generation: true
       }
+      # A bulk run is started by a person, so only automatic runs are system-triggered.
+      unless execution_id
+        flow_params[:trigger_source] = :system
+        flow_params[:workflow_attributes] = { billing_subject: :service_account }
+      end
 
       ::Ai::Catalog::Flows::ExecuteService.new(
         project: project,
@@ -99,32 +103,13 @@ module Vulnerabilities
       ).execute
     end
 
-    def build_secret_detection_context(vulnerability)
-      return [] if vulnerability.finding&.secret_redacted?
-
-      raw_value = vulnerability.finding&.token_value
-      return [] if raw_value.blank?
-
-      [{
-        category: 'secret_detection_context',
-        content: { secret_value: raw_value }.to_json
-      }]
-    end
-
     def find_consumer(user, project)
       ::Ai::Catalog::ItemConsumersFinder.new(user, params: {
         project_id: project.id,
         item_type: Ai::Catalog::Item::FLOW_TYPE,
-        foundational_flow_reference: WORKFLOW_DEFINITION
+        foundational_flow_reference: WORKFLOW_DEFINITION,
+        include_inherited: false
       }).execute.first
-    end
-
-    def find_service_account(consumer)
-      if consumer.project.present?
-        consumer.parent_item_consumer&.service_account
-      else
-        consumer.service_account
-      end
     end
 
     def log_not_eligible(vulnerability)
@@ -147,6 +132,8 @@ module Vulnerabilities
     end
 
     def handle_error(result, vulnerability)
+      drop_unstarted_workflow(result)
+
       Gitlab::AppLogger.error(
         message: 'Failed to call Secret Detection workflow service for vulnerability',
         vulnerability_id: vulnerability.id,
@@ -155,8 +142,7 @@ module Vulnerabilities
         reason: result.reason
       )
 
-      raise StartWorkflowServiceError,
-        "Failed to call Secret Detection workflow service for vulnerability #{result.message}"
+      raise_start_error(result, "Failed to call Secret Detection workflow service for vulnerability #{result.message}")
     end
 
     def log_and_raise_exception(error, vulnerability_id)
@@ -168,7 +154,7 @@ module Vulnerabilities
 
     def create_triggered_workflow_record(vulnerability, response)
       ::Vulnerabilities::TriggeredWorkflow.create!(
-        vulnerability_occurrence_id: vulnerability.finding&.id,
+        vulnerability_occurrence_id: vulnerability.finding_id,
         workflow: response.payload[:workflow],
         workflow_name: :secrets_fp_detection
       )
@@ -189,7 +175,8 @@ module Vulnerabilities
         additional_properties: {
           label: 'automatic',
           value: vulnerability.id,
-          property: vulnerability.severity
+          property: vulnerability.severity,
+          ref_type: vulnerability.security_flow_ref_type
         }
       )
     end

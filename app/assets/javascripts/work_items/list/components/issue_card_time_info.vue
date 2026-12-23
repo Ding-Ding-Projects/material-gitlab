@@ -1,8 +1,6 @@
 <script>
-import { GlIcon, GlSkeletonLoader } from '@gitlab/ui';
 import { STATUS_CLOSED } from '~/issues/constants';
-import { getDueDateStatus, humanTimeframe, newDate } from '~/lib/utils/datetime_utility';
-import { __ } from '~/locale';
+import { localizeTimeTrackingDuration } from '~/lib/utils/datetime_utility';
 import { STATE_CLOSED, METADATA_KEYS } from '~/work_items/constants';
 import {
   findMilestoneWidget,
@@ -10,8 +8,9 @@ import {
   findTimeTrackingWidget,
   findHierarchyWidget,
 } from '~/work_items/utils';
-import IssuableMilestone from '~/vue_shared/issuable/list/components/issuable_milestone.vue';
+import IssuableMilestone from '~/issuable/list/components/issuable_milestone.vue';
 import WorkItemAttribute from '~/vue_shared/components/work_item_attribute.vue';
+import WorkItemDatesAttribute from '~/work_items/components/shared/work_item_dates_attribute.vue';
 import WorkItemParentMetadata from '~/work_items/components/shared/work_item_parent_metadata.vue';
 
 export default {
@@ -19,9 +18,8 @@ export default {
   components: {
     IssuableMilestone,
     WorkItemAttribute,
+    WorkItemDatesAttribute,
     WorkItemParentMetadata,
-    GlIcon,
-    GlSkeletonLoader,
   },
   constants: {
     METADATA_KEYS,
@@ -30,11 +28,6 @@ export default {
     issue: {
       type: Object,
       required: true,
-    },
-    detailLoading: {
-      type: Boolean,
-      required: false,
-      default: false,
     },
     hiddenMetadataKeys: {
       type: Array,
@@ -53,31 +46,20 @@ export default {
     dueDate() {
       return this.issue.dueDate || findStartAndDueDateWidget(this.issue)?.dueDate;
     },
-    datesText() {
-      if (this.startDate || this.dueDate) {
-        return humanTimeframe(newDate(this.startDate), newDate(this.dueDate));
-      }
-
-      return null;
+    hasDates() {
+      return Boolean(this.startDate || this.dueDate);
     },
     isClosed() {
       return this.issue.state === STATUS_CLOSED || this.issue.state === STATE_CLOSED;
     },
-    dueDateStatus() {
-      return getDueDateStatus(this.dueDate, !this.isClosed);
-    },
-    datesTooltipTitle() {
-      const { statusLabel } = this.dueDateStatus;
-      return statusLabel ? `${__('Dates')} (${statusLabel})` : __('Dates');
-    },
     startDate() {
-      return findStartAndDueDateWidget(this.issue)?.startDate;
+      return this.issue.startDate || findStartAndDueDateWidget(this.issue)?.startDate;
     },
     timeEstimate() {
-      return (
+      return localizeTimeTrackingDuration(
         findTimeTrackingWidget(this.issue)?.humanReadableAttributes?.timeEstimate ||
-        this.issue.humanTimeEstimate ||
-        this.issue.timeStats?.humanTimeEstimate
+          this.issue.humanTimeEstimate ||
+          this.issue.timeStats?.humanTimeEstimate,
       );
     },
     parent() {
@@ -94,36 +76,20 @@ export default {
       :parent="parent"
       :icon-size="12"
     />
-    <slot name="weight"></slot>
+    <slot name="weight" />
     <issuable-milestone
       v-if="milestone && !hiddenMetadataKeys.includes($options.constants.METADATA_KEYS.MILESTONE)"
       :milestone="milestone"
     />
-    <span v-else-if="detailLoading">
-      <gl-skeleton-loader :width="55" :lines="1" equal-width-lines />
-    </span>
-    <slot name="iteration"></slot>
-    <work-item-attribute
-      v-if="datesText && !hiddenMetadataKeys.includes($options.constants.METADATA_KEYS.DATES)"
-      anchor-id="issuable-due-date"
-      wrapper-component="button"
+    <slot name="iteration" />
+    <work-item-dates-attribute
+      v-if="hasDates && !hiddenMetadataKeys.includes($options.constants.METADATA_KEYS.DATES)"
       wrapper-component-class="issuable-due-date gl-text-subtle gl-bg-transparent gl-border-0 gl-p-0 focus-visible:gl-focus-inset"
-      :title="datesText"
-      :tooltip-text="datesTooltipTitle"
-      tooltip-placement="top"
-    >
-      <template #icon>
-        <gl-icon
-          :variant="dueDateStatus.iconVariant"
-          :name="dueDateStatus.iconName"
-          :size="12"
-          class="gl-shrink-0"
-        />
-      </template>
-    </work-item-attribute>
-    <span v-else-if="detailLoading">
-      <gl-skeleton-loader :width="30" :lines="1" equal-width-lines />
-    </span>
+      :start-date="startDate"
+      :due-date="dueDate"
+      :is-closed="isClosed"
+      :icon-size="12"
+    />
     <work-item-attribute
       v-if="timeEstimate"
       anchor-id="time-estimate"
@@ -135,9 +101,6 @@ export default {
       :tooltip-text="__('Estimate')"
       tooltip-placement="top"
     />
-    <span v-else-if="detailLoading">
-      <gl-skeleton-loader :width="25" :lines="1" equal-width-lines />
-    </span>
-    <slot></slot>
+    <slot />
   </div>
 </template>

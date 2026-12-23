@@ -4,6 +4,10 @@ module Ai
   module Catalog
     module Items
       class BaseAuditEventMessageService
+        def self.for_item(item)
+          "::Ai::Catalog::#{item.item_type.to_s.camelize.pluralize}::AuditEventMessageService".safe_constantize
+        end
+
         def initialize(event_type, item, params = {})
           @event_type = event_type
           @item = item
@@ -93,15 +97,44 @@ module Ai
         end
 
         def enable_messages
-          scope = params[:scope] || 'project/group'
-          version_name = item_consumer_version(params[:item_consumer])
-
-          ["Enabled #{item_type_label} for #{scope}: Pinned to #{version_name}"]
+          ["Enabled #{enablement_label} for #{enablement_scope}: Pinned to #{enablement_version}"]
         end
 
         def disable_messages
+          ["Disabled #{enablement_label} for #{enablement_scope}"]
+        end
+
+        # @note A descendant record names the item plainly; only the group-level record reads as inheriting.
+        def enablement_label
+          return item_type_label if inherited_descendant?
+          return "inheriting #{item_type_label}" if inheritance_kind?
+
+          item_type_label
+        end
+
+        # @note Inherited enablement applies to the group's descendants, not the group itself.
+        def enablement_scope
           scope = params[:scope] || 'project/group'
-          ["Disabled #{item_type_label} for #{scope}"]
+          return "#{scope} inherited from group #{params[:inherited_from]}" if inherited_descendant?
+          return "descendants of #{scope}" if inheritance_kind?
+
+          scope
+        end
+
+        def inheritance_kind?
+          params[:item_consumer]&.inheritance? || false
+        end
+
+        # @note Set when fanning out to a descendant project, which has no consumer record of its own.
+        def inherited_descendant?
+          params[:inherited_from].present?
+        end
+
+        def enablement_version
+          return item_consumer_version(params[:item_consumer]) if params[:item_consumer]
+          return "version #{params[:pinned_version]}" if params[:pinned_version].present?
+
+          'latest version'
         end
 
         def update_enabled_messages
@@ -109,7 +142,7 @@ module Ai
 
           return [] unless item_consumer.previous_changes.key?('pinned_version_prefix')
 
-          ["Updated enabled #{item_type_label} to #{item_consumer_version(item_consumer)}"]
+          ["Updated enabled #{enablement_label} to #{item_consumer_version(item_consumer)}"]
         end
 
         def restore_messages

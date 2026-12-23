@@ -26,7 +26,7 @@ RSpec.describe 'Projects > Settings > User changes default branch', feature_cate
     it 'does not show popover if the default branch can be changed', :aggregate_failures, :js do
       visit_repository_page
 
-      expect(default_branch_settings).not_to have_selector('[data-toggle="popover"]')
+      expect(default_branch_settings).to have_no_css('[data-toggle="popover"]')
       expect(default_branch_button).not_to be_disabled
     end
   end
@@ -43,8 +43,13 @@ RSpec.describe 'Projects > Settings > User changes default branch', feature_cate
         :js do
         visit_repository_page
 
-        expect(default_branch_settings).to have_selector('[data-toggle="popover"]')
-        expect(default_branch_button).to be_disabled
+        expect(default_branch_settings).to have_css('[data-toggle="popover"]')
+
+        # `be_disabled` reads the native property, which a Pajamas button no longer sets: it
+        # renders `aria-disabled` to stay focusable. Capybara's `:button` filter knows both.
+        within_testid('default-branch-dropdown') do
+          expect(page).to have_button(disabled: true)
+        end
       end
     end
   end

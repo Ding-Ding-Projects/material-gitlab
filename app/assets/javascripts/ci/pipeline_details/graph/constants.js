@@ -13,6 +13,7 @@ export const LAYER_VIEW = 'layer';
 
 export const SKIP_RETRY_MODAL_KEY = 'skip_retry_modal';
 export const VIEW_TYPE_KEY = 'pipeline_graph_view_type';
+export const SHOW_LINKS_KEY = 'pipeline_graph_show_links';
 
 export const SINGLE_JOB = 'single_job';
 export const JOB_DROPDOWN = 'job_dropdown';
@@ -25,6 +26,9 @@ export const IID_FAILURE = 'missing_iid';
 
 export const RETRY_ACTION_TITLE = 'Retry';
 export const MANUAL_ACTION_TITLE = 'Run';
+
+// Highlights both ends of a trigger job <-> downstream pipeline correlation on hover
+export const JOB_HOVER_CLASS = 'gl-shadow-x0-y0-b3-s1-blue-500';
 
 /*
   this poll interval is shared between the graph,

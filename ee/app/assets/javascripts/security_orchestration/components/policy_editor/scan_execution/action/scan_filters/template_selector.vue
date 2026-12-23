@@ -13,17 +13,9 @@ import {
 const VERSIONED_TEMPLATE_TYPES = Object.keys(VERSIONED_TEMPLATES);
 
 export default {
+  name: 'TemplateSelectorEE',
   i18n: {
     label: s__('SecurityOrchestration|Security job template'),
-    defaultTemplateInformation: s__(
-      'SecurityOrchestration|CI/CD template edition to be enforced. The default template is stable, but may not have all the features of the latest template.',
-    ),
-    latestTemplateInformation: s__(
-      'SecurityOrchestration|CI/CD template edition to be enforced. The latest edition may introduce breaking changes.',
-    ),
-    versionedTemplateInformation: s__(
-      'SecurityOrchestration|CI/CD template version to be enforced. Specific versions offer stability but may not include the latest features.',
-    ),
   },
   components: {
     GlCollapsibleListbox,
@@ -63,12 +55,18 @@ export default {
         this.selected !== LATEST_TEMPLATE &&
         this.selected !== DEFAULT_TEMPLATE
       ) {
-        return this.$options.i18n.versionedTemplateInformation;
+        return s__(
+          'SecurityOrchestration|CI/CD template version to be enforced. Specific versions offer stability but may not include the latest features.',
+        );
       }
 
       return this.selected === LATEST_TEMPLATE
-        ? this.$options.i18n.latestTemplateInformation
-        : this.$options.i18n.defaultTemplateInformation;
+        ? s__(
+            'SecurityOrchestration|CI/CD template edition to be enforced. The latest edition may introduce breaking changes.',
+          )
+        : s__(
+            'SecurityOrchestration|CI/CD template edition to be enforced. The default template is stable, but may not have all the features of the latest template.',
+          );
     },
   },
   methods: {

@@ -3,8 +3,16 @@
 require 'spec_helper'
 require_relative './shared_examples/events_tracking'
 
-RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::ItemConsumers::CreateService, :clean_gitlab_redis_rate_limiting,
+  feature_category: :ai_catalog_curation do
+  include_context 'with scheduled triggers available'
+
   include Ai::Catalog::TestHelpers
+
+  def self.unavailable_message(container_noun)
+    "This agent or flow isn't available for this #{container_noun}. " \
+      "Ask a Group Owner to check the GitLab Duo settings in the top-level group."
+  end
 
   let_it_be(:user) { create(:user) }
 
@@ -60,9 +68,14 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
   let(:container) { consumer_project }
   let(:item) { flow_item }
   let(:parent_item_consumer) { flow_parent_item_consumer }
-  let(:params) { { item:, parent_item_consumer: } }
+  let(:params) { { item: item, parent_item_consumer: parent_item_consumer, kind: :direct } }
 
   subject(:execute) { described_class.new(container: container, current_user: user, params: params).execute }
+
+  # @note A method rather than `let`, to stay under RSpec/MultipleMemoizedHelpers.
+  def logger
+    @logger ||= Ai::Catalog::Logger.build
+  end
 
   # The parent item consumers above are pinned to '1.2.3'. Create matching
   # released versions so `ItemConsumer#pinned_version` resolves cleanly when
@@ -80,9 +93,23 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
   end
 
   before do
+    allow(Ai::Catalog::Logger).to receive(:build).and_return(logger)
     enable_ai_catalog
     allow_next_instance_of(described_class) do |instance|
       allow(instance).to receive(:foundational_flow_not_in_allowlist?).and_return(false)
+    end
+  end
+
+  describe '#initialize' do
+    it 'rejects a generic authorization bypass' do
+      expect do
+        described_class.new(
+          container: container,
+          current_user: user,
+          params: params,
+          authorization_context: :skip_authorization
+        )
+      end.to raise_error(ArgumentError, 'Invalid system provisioning authorization context')
     end
   end
 
@@ -169,6 +196,7 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
       parent_item_consumer: parent_item_consumer,
       item: item,
       pinned_version_prefix: '3.2.1',
+      kind: 'direct',
       enabled: true,
       locked: true
     )
@@ -184,9 +212,45 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
     expect(member.access_level).to eq(Member::DEVELOPER)
   end
 
+  it 'does not leave a stale member access entry in the request store', :request_store do
+    execute
+
+    expect(consumer_project.team.max_member_access(service_account.id)).to eq(Member::DEVELOPER)
+  end
+
+  it 'does not sync authorizations in the foreground' do
+    expect(consumer_project.team).to receive(:add_member)
+      .with(anything, anything, hash_including(immediately_sync_authorizations: false))
+      .and_call_original
+    allow(consumer_project).to receive(:team).and_return(consumer_project.team)
+
+    execute
+  end
+
+  it 'does not enqueue a Software Factory trigger build' do
+    expect(Ai::DapFactory::ReconcileWorker).not_to receive(:perform_async)
+
+    expect(execute).to be_success
+  end
+
+  context 'when the project is the Duo workspace project' do
+    let_it_be(:consumer_project) do
+      create(:project, group: consumer_group, path: Ai::Messaging::WorkspaceProjectService::PROJECT_PATH)
+    end
+
+    it 'syncs authorizations in the foreground' do
+      expect(consumer_project.team).to receive(:add_member)
+        .with(anything, anything, hash_including(immediately_sync_authorizations: true))
+        .and_call_original
+      allow(consumer_project).to receive(:team).and_return(consumer_project.team)
+
+      execute
+    end
+  end
+
   context 'when a pinned_version is requested' do
     context 'and it resolves to a released version' do
-      let(:params) { { item: item, parent_item_consumer: parent_item_consumer, pinned_version: '1.2.3' } }
+      let(:params) { super().merge(pinned_version: '1.2.3') }
 
       it 'pins the consumer to the requested version instead of the latest' do
         execute
@@ -200,19 +264,13 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
         create(:ai_catalog_flow_version, :draft, item: flow_item, version: '9.9.9')
       end
 
-      let(:params) { { item: item, parent_item_consumer: parent_item_consumer, pinned_version: '9.9.9' } }
+      let(:params) { super().merge(pinned_version: '9.9.9') }
 
       it_behaves_like 'a failure', 'Pinned version must resolve to a released version of the agent or flow'
     end
 
     context 'and it does not resolve to any version' do
-      # Item#resolve_version raises a dev exception on an unknown version; here that
-      # version is ordinary user input we validate, so swallow the raise in test env.
-      before do
-        allow(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
-      end
-
-      let(:params) { { item: item, parent_item_consumer: parent_item_consumer, pinned_version: '8.8.8' } }
+      let(:params) { super().merge(pinned_version: '8.8.8') }
 
       it_behaves_like 'a failure', 'Pinned version must resolve to a released version of the agent or flow'
     end
@@ -235,7 +293,10 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
 
     context 'and a valid pinned_version is supplied' do
       let(:params) do
-        { item: managed_flow, parent_item_consumer: managed_parent_item_consumer, pinned_version: '2.0.0' }
+        {
+          item: managed_flow, parent_item_consumer: managed_parent_item_consumer,
+          pinned_version: '2.0.0', kind: :direct
+        }
       end
 
       it 'ignores the pin and tracks the latest released version' do
@@ -247,14 +308,11 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
     end
 
     context 'and an unreleased pinned_version is supplied' do
-      # Item#resolve_version raises a dev exception on an unknown version; here that
-      # version is ordinary user input we validate, so swallow the raise in test env.
-      before do
-        allow(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
-      end
-
       let(:params) do
-        { item: managed_flow, parent_item_consumer: managed_parent_item_consumer, pinned_version: '9.9.9' }
+        {
+          item: managed_flow, parent_item_consumer: managed_parent_item_consumer,
+          pinned_version: '9.9.9', kind: :direct
+        }
       end
 
       it_behaves_like 'a failure', 'Pinned version must resolve to a released version of the agent or flow'
@@ -300,7 +358,7 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
         .with(container, :ai_catalog_flows).and_return(flows_available)
     end
 
-    it_behaves_like 'a failure', "You don't have permission to enable this agent or flow, or it doesn't exist"
+    it_behaves_like 'a failure', unavailable_message('project')
 
     context 'and the ai_catalog_flows StageCheck also passes' do
       let(:flows_available) { true }
@@ -342,11 +400,13 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
       create(:project_member, project: consumer_project, user: service_account, access_level: Gitlab::Access::GUEST)
     end
 
-    it 'updates the membership with the correct permission' do
+    it 'keeps the existing role' do
+      expect(Members::Projects::CreatorService).not_to receive(:add_member)
+
       expect { execute }.to change { Ai::Catalog::ItemConsumer.count }
         .and not_change { consumer_project.members.count }
 
-      expect(existing_member.reload.access_level).to eq(Gitlab::Access::DEVELOPER)
+      expect(existing_member.reload.access_level).to eq(Gitlab::Access::GUEST)
     end
   end
 
@@ -365,6 +425,23 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
 
       expect(response).to be_success
       expect(consumer_project.team.max_member_access(service_account.id)).to eq(Gitlab::Access::MAINTAINER)
+    end
+  end
+
+  context 'when service account has lower inherited access' do
+    before_all do
+      consumer_group.add_reporter(service_account)
+    end
+
+    it 'adds a direct Developer project membership', :aggregate_failures, :request_store do
+      response = nil
+
+      expect { response = execute }.to change { Ai::Catalog::ItemConsumer.count }.by(1)
+        .and change { consumer_project.members.count }.by(1)
+
+      expect(response).to be_success
+      expect(consumer_project.member(service_account).access_level).to eq(Gitlab::Access::DEVELOPER)
+      expect(consumer_project.team.max_member_access(service_account.id)).to eq(Gitlab::Access::DEVELOPER)
     end
   end
 
@@ -390,10 +467,7 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
       user: user,
       project: consumer_project,
       namespace: nil,
-      additional_properties: stubbed_event_properties.merge(
-        label: 'true',
-        property: 'true'
-      )
+      additional_properties: item_consumer_event_properties
     ).and increment_usage_metrics('counts.count_total_create_ai_catalog_item_consumer')
   end
 
@@ -411,6 +485,25 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
 
   context 'when parent item consumer is not passed', :aggregate_failures do
     let_it_be(:parent_item_consumer) { nil }
+
+    context 'when system-provisioned' do
+      subject(:execute) do
+        authorization_context = ::Ai::Catalog::Flows::SystemProvisioningAuthorization.new(
+          project: container, item: item, parent_consumer: nil
+        )
+        # Provisioning authorization normally rejects a missing parent before the service guard.
+        allow(authorization_context).to receive(:item_consumer_failure_reason).and_return(nil)
+
+        described_class.new(
+          container: container,
+          current_user: user,
+          params: params.except(:parent_item_consumer),
+          authorization_context: authorization_context
+        ).execute
+      end
+
+      it_behaves_like 'a failure', 'Enable this agent or flow in the top-level group first'
+    end
 
     context 'when the top-level group of the project already has an item consumer for the same item' do
       it 'reuses the existing group item consumer as parent and creates only the project item consumer' do
@@ -431,7 +524,7 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
         create(:ai_catalog_flow_version, :released, item: new_flow_item, version: '2.0.0')
       end
 
-      let(:params) { { item: new_flow_item } }
+      let(:params) { { item: new_flow_item, kind: :direct } }
       let(:license) { create(:license, plan: License::PREMIUM_PLAN) }
 
       before do
@@ -451,14 +544,64 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
           project: consumer_project,
           parent_item_consumer: group_consumer,
           item: new_flow_item,
+          kind: 'direct',
           pinned_version_prefix: '2.0.0'
         )
 
         expect(group_consumer).to have_attributes(
           group: consumer_group,
           item: new_flow_item,
+          kind: 'direct',
           pinned_version_prefix: '2.0.0'
         )
+      end
+
+      context 'when the item has been deleted' do
+        before do
+          new_flow_item.soft_delete
+        end
+
+        it 'refuses the group consumer and creates no records', :aggregate_failures do
+          response = nil
+
+          expect { response = execute }.to not_change { Ai::Catalog::ItemConsumer.count }
+            .and not_change { User.count }
+          expect(response).to be_error
+          expect(response.message)
+            .to contain_exactly(s_('AICatalog|Item cannot be enabled because it has been deleted'))
+        end
+      end
+    end
+
+    context 'for every item type that can have a consumer' do
+      let(:license) { create(:license, plan: License::PREMIUM_PLAN) }
+
+      before do
+        stub_ee_application_setting(allow_top_level_group_owners_to_create_service_accounts: true)
+        allow(License).to receive(:current).and_return(license)
+        allow(license).to receive(:seats).and_return(User.service_account.count + 2)
+      end
+
+      # Foundational agents can't be stored, so they never have consumers. A factory can't be public,
+      # so it is covered in its own context.
+      excluded_types = [Ai::Catalog::Item::FOUNDATIONAL_AGENT_TYPE, Ai::Catalog::Item::SOFTWARE_FACTORY_TYPE].map(&:to_s)
+      (Ai::Catalog::Item.item_types.keys - excluded_types).each do |item_type|
+        context "when the item is a #{item_type}" do
+          it 'creates the project item consumer with a parent in the top-level group' do
+            new_item = create(:ai_catalog_item, item_type.to_sym, :public, :with_released_version,
+              project: item_project)
+
+            response = described_class.new(
+              container: consumer_project, current_user: user, params: { item: new_item, kind: :direct }
+            ).execute
+
+            expect(response).to be_success
+            expect(response.payload[:item_consumer].parent_item_consumer).to have_attributes(
+              group: consumer_group,
+              item: new_item
+            )
+          end
+        end
       end
     end
 
@@ -480,7 +623,7 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
           item: shared_flow_item, parent_item_consumer: group_parent)
 
         response = described_class.new(
-          container: consumer_project, current_user: user, params: { item: shared_flow_item }
+          container: consumer_project, current_user: user, params: { item: shared_flow_item, kind: :direct }
         ).execute
 
         expect(response).to be_success
@@ -515,7 +658,7 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
 
         expect do
           described_class.new(
-            container: consumer_project, current_user: user, params: { item: heal_item }
+            container: consumer_project, current_user: user, params: { item: heal_item, kind: :direct }
           ).execute
         end.to change { Ai::Catalog::ItemConsumer.count }.by(1)
           .and change { User.count }.by(1)
@@ -540,6 +683,28 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
       end
 
       it_behaves_like 'a failure', 'Project must belong to a group'
+
+      context 'when a parent item consumer is passed' do
+        let(:parent_item_consumer) { flow_parent_item_consumer }
+
+        it_behaves_like 'a failure', 'Project must belong to a group'
+      end
+    end
+
+    context 'when the item is unavailable for the project and auto-resolve creates the group parent' do
+      let_it_be_with_reload(:unresolved_flow_item) { create(:ai_catalog_flow, :public, project: item_project) }
+      let_it_be(:unresolved_flow_version) do
+        create(:ai_catalog_flow_version, :released, item: unresolved_flow_item, version: '2.0.0')
+      end
+
+      let(:params) { { item: unresolved_flow_item, kind: :direct } }
+
+      before do
+        allow(Gitlab::Llm::StageCheck).to receive(:available?)
+          .with(consumer_project, :ai_catalog_flows).and_return(false)
+      end
+
+      it_behaves_like 'a failure', unavailable_message('project')
     end
   end
 
@@ -563,6 +728,306 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
     end
   end
 
+  context 'when the item is a software_factory' do
+    let_it_be(:factory_item) do
+      create(:ai_catalog_software_factory, :restricted, :with_released_version,
+        project: create(:project, group: consumer_group))
+    end
+
+    let_it_be(:duo_core_purchase) { create(:gitlab_subscription_add_on_purchase, :duo_core, :self_managed) }
+
+    let(:item) { factory_item }
+    let(:params) { { item: item, kind: :direct } }
+
+    before do
+      ::Ai::Setting.for_organization(consumer_project.organization).update!(duo_core_features_enabled: true)
+    end
+
+    it 'creates the project consumer pinned to the latest released version, with a parent in the top-level group',
+      :aggregate_failures do
+      expect { execute }.to change { Ai::Catalog::ItemConsumer.count }.by(2)
+
+      item_consumer = execute.payload[:item_consumer]
+
+      expect(item_consumer).to have_attributes(
+        project: consumer_project,
+        item: item,
+        software_factory: true,
+        pinned_version_prefix: factory_item.latest_released_version.version
+      )
+      expect(item_consumer.parent_item_consumer).to have_attributes(group: consumer_group, item: item)
+    end
+
+    it 'records an enable audit event for the project and the top-level group' do
+      execute
+
+      pinned_to = "Pinned to version #{factory_item.latest_released_version.version}"
+      events = AuditEventReader.all.select do |event|
+        event.details[:event_name] == 'enable_ai_catalog_software_factory'
+      end
+
+      expect(events.map { |event| [event.entity_type, event.details[:custom_message]] }).to contain_exactly(
+        ['Project', "Enabled AI Software Factory for project: #{pinned_to}"],
+        ['Group', "Enabled AI Software Factory for group: #{pinned_to}"]
+      )
+    end
+
+    context 'when the ai_catalog_dap_factories feature flag is disabled' do
+      before do
+        stub_feature_flags(ai_catalog_dap_factories: false)
+      end
+
+      it_behaves_like 'a failure', "You don't have permission to enable this agent or flow"
+    end
+
+    context 'when enabled directly in the top-level group' do
+      let(:container) { consumer_group }
+
+      it_behaves_like 'a failure', "You don't have permission to enable this agent or flow"
+    end
+
+    context 'when the factory has been deleted and the top-level group already uses it' do
+      let(:item) { Ai::Catalog::Item.find(factory_item.id) }
+
+      before do
+        create(:ai_catalog_item_consumer, group: consumer_group, item: item)
+        item.soft_delete
+      end
+
+      it_behaves_like 'a failure', s_('AICatalog|Item cannot be enabled because it has been deleted')
+
+      it 'does not turn on the flows of the factory' do
+        allow_next_instance_of(Ai::DapFactory::PrepareService) do |preparation|
+          expect(preparation).not_to receive(:turn_on_flows)
+        end
+
+        execute
+      end
+    end
+
+    context 'when enabled in the project that owns the factory' do
+      let_it_be(:owner_project) { create(:project, group: consumer_group) }
+      let_it_be_with_reload(:owner_factory) do
+        create(:ai_catalog_software_factory, :private, :with_released_version, project: owner_project)
+      end
+
+      let(:container) { owner_project }
+      let(:item) { owner_factory }
+
+      it 'does not pin a version, so the consumer tracks the latest version' do
+        expect(execute.payload[:item_consumer].pinned_version_prefix).to be_nil
+      end
+    end
+
+    context 'when the project already has another software_factory' do
+      before do
+        create(:ai_catalog_item_consumer, :for_software_factory, project: consumer_project)
+      end
+
+      it_behaves_like 'a failure', 'Only one Software Factory can be enabled in a project'
+
+      context 'when a concurrent request passes the validation' do
+        before do
+          create(:ai_catalog_item_consumer, group: consumer_group, item: item)
+          allow(Ai::Catalog::ItemConsumer).to receive(:other_software_factory_enabled?).and_return(false)
+        end
+
+        it_behaves_like 'a failure', 'Only one Software Factory can be enabled in a project'
+      end
+
+      context 'when the user cannot enable a Software Factory' do
+        before do
+          stub_feature_flags(ai_catalog_dap_factories: false)
+        end
+
+        it_behaves_like 'a failure', "You don't have permission to enable this agent or flow"
+      end
+    end
+
+    it 'enqueues the trigger build for the new consumer' do
+      expect(Ai::DapFactory::ReconcileWorker).to receive(:perform_async) do |consumer_id, user_id|
+        expect(Ai::Catalog::ItemConsumer.find(consumer_id)).to have_attributes(project: consumer_project, item: item)
+        expect(user_id).to eq(user.id)
+      end
+
+      expect(execute).to be_success
+    end
+
+    context 'when the factory has no released version to pin' do
+      let_it_be(:factory_item, freeze: false) do
+        create(:ai_catalog_software_factory, :restricted, project: create(:project, group: consumer_group))
+      end
+
+      before_all do
+        create(:ai_catalog_software_factory_version, :draft, item: factory_item, version: '1.0.0')
+      end
+
+      it 'returns the pinned version error without checking the factory', :aggregate_failures do
+        expect(Ai::DapFactory::PrepareService).not_to receive(:new)
+
+        expect { execute }.not_to change { Ai::Catalog::ItemConsumer.count }
+        expect(execute).to be_error
+        expect(execute.message).to contain_exactly('Agent or flow has no latest released version to pin to')
+      end
+    end
+
+    context 'when the version needs a foundational flow that is off in the project' do
+      let_it_be_with_reload(:workplan_flow) do
+        create(:ai_catalog_flow, :public, project: item_project, foundational_flow_reference: 'workplan/v1')
+      end
+
+      let_it_be(:factory_item, freeze: false) do
+        create(:ai_catalog_software_factory, :restricted, project: create(:project, group: consumer_group))
+      end
+
+      before_all do
+        create(:work_item_custom_status, namespace: consumer_group, name: 'Planning')
+        create(:ai_catalog_flow_version, :released, item: workplan_flow, version: '1.0.0')
+        create(:ai_catalog_enabled_foundational_flow, namespace: consumer_group, catalog_item: workplan_flow)
+        create(:ai_catalog_software_factory_version, :released, item: factory_item, version: '0.1.0',
+          definition: factory_definition('Unknown'))
+        create(:ai_catalog_software_factory_version, :released, item: factory_item, version: '1.0.0',
+          definition: factory_definition('Planning'))
+      end
+
+      def project_items
+        Ai::Catalog::ItemConsumer.for_projects(consumer_project).map(&:item)
+      end
+
+      def factory_definition(plan_status)
+        file = { 'schema' => 2, 'name' => 'My factory', 'status' => { 'plan' => plan_status },
+                 'stages' => { 'plan' => { 'enabled' => true } } }
+        configuration = Gitlab::Ai::DapFactory::ProjectConfiguration::Parsers.parse(file.to_yaml).configuration
+
+        Gitlab::Ai::DapFactory::ProjectConfiguration::V2::Parser.dump(configuration)
+          .merge('system' => { 'definition_version' => 1 })
+      end
+
+      it 'turns on the flow, enables the factory and enqueues the trigger build' do
+        expect(Ai::DapFactory::ReconcileWorker).to receive(:perform_async)
+
+        expect(execute).to be_success
+        expect(project_items).to contain_exactly(factory_item, workplan_flow)
+      end
+
+      it 'returns the warnings of the project checks' do
+        stub_feature_flags(ai_flow_trigger_chaining: false)
+
+        expect(execute.payload[:warnings]).to contain_exactly(a_string_including('Flow chaining is off'))
+      end
+
+      context 'when the requested version fails the checks' do
+        let(:params) { super().merge(pinned_version: '0.1.0') }
+
+        it_behaves_like 'a failure', '"Unknown" is not a work item status in this project.'
+
+        context 'with the parent consumer passed in' do
+          let_it_be(:factory_parent_consumer) do
+            create(:ai_catalog_item_consumer, group: consumer_group, item: factory_item, pinned_version_prefix: '1.0.0')
+          end
+
+          let(:params) { super().merge(parent_item_consumer: factory_parent_consumer) }
+
+          it_behaves_like 'a failure', '"Unknown" is not a work item status in this project.'
+        end
+      end
+
+      context 'when the project has another factory and the parent consumer is passed in' do
+        let_it_be(:factory_parent_consumer) do
+          create(:ai_catalog_item_consumer, group: consumer_group, item: factory_item, pinned_version_prefix: '1.0.0')
+        end
+
+        let(:params) { super().merge(parent_item_consumer: factory_parent_consumer) }
+
+        before do
+          create(:ai_catalog_item_consumer, :for_software_factory, project: consumer_project)
+        end
+
+        it 'refuses the enable without turning on the flow', :aggregate_failures do
+          expect(execute).to be_error
+          expect(execute.message).to contain_exactly('Only one Software Factory can be enabled in a project')
+          expect(project_items).not_to include(workplan_flow)
+        end
+      end
+
+      context 'when the user has no permission to enable the factory' do
+        let_it_be(:developer) { create(:user, developer_of: consumer_project) }
+
+        subject(:execute) { described_class.new(container: container, current_user: developer, params: params).execute }
+
+        it 'returns the permission error without checking the factory', :aggregate_failures do
+          expect(Ai::DapFactory::PrepareService).not_to receive(:new)
+
+          response = execute
+
+          expect(response).to be_error
+          expect(response.message).to contain_exactly(
+            "You don't have permission to enable this agent or flow"
+          )
+          expect(project_items).to be_empty
+        end
+      end
+
+      context 'when the requested version is not released' do
+        before_all do
+          create(:ai_catalog_software_factory_version, :draft, item: factory_item, version: '9.9.9',
+            definition: factory_definition('Planning'))
+        end
+
+        let(:params) { super().merge(pinned_version: '9.9.9') }
+
+        it 'returns the error and turns on no flow in the project' do
+          response = execute
+
+          expect(response).to be_error
+          expect(response.message).to contain_exactly(
+            'Pinned version must resolve to a released version of the agent or flow'
+          )
+          expect(project_items).to be_empty
+        end
+      end
+
+      context 'when the user cannot enable a Software Factory' do
+        before do
+          stub_feature_flags(ai_catalog_dap_factories: false)
+        end
+
+        it_behaves_like 'a failure', "You don't have permission to enable this agent or flow"
+      end
+
+      context 'when the flow cannot be turned on' do
+        before do
+          workplan_flow.versions.update_all(release_date: nil)
+          workplan_flow.update!(latest_released_version: nil)
+        end
+
+        it 'returns the error and does not enable the factory in the project' do
+          expect(Ai::DapFactory::ReconcileWorker).not_to receive(:perform_async)
+
+          response = execute
+
+          expect(response).to be_error
+          expect(response.message).to contain_exactly(
+            "#{workplan_flow.name} could not be turned on: Agent or flow has no latest released version to pin to"
+          )
+          expect(project_items).to be_empty
+        end
+      end
+    end
+  end
+
+  context 'when saving raises RecordNotUnique from another index' do
+    before do
+      allow_next_instance_of(Ai::Catalog::ItemConsumer) do |consumer|
+        allow(consumer).to receive(:save).and_raise(ActiveRecord::RecordNotUnique)
+      end
+    end
+
+    it 're-raises the error' do
+      expect { execute }.to raise_error(ActiveRecord::RecordNotUnique)
+    end
+  end
+
   it_behaves_like 'when container is a group' do
     it 'creates a catalog item consumer with expected data' do
       execute
@@ -574,12 +1039,25 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
         item: item,
         enabled: true,
         locked: true,
+        kind: 'direct',
         pinned_version_prefix: '3.2.1'
       )
     end
 
     it 'does not add the service account as a member of the group' do
       expect { execute }.not_to change { group.members.count }
+    end
+
+    it 'does not queue adding the service account to the group projects for a direct consumer' do
+      expect(Ai::Catalog::AddInheritedServiceAccountMembersToHierarchyWorker).not_to receive(:perform_async)
+
+      execute
+    end
+
+    it 'does not queue the audit fan-out for a direct consumer' do
+      expect(Ai::Catalog::ItemConsumers::AuditInheritedEnablementWorker).not_to receive(:perform_async)
+
+      execute
     end
 
     it 'tracks internal event with group namespace' do
@@ -589,10 +1067,7 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
         user: user,
         project: nil,
         namespace: group,
-        additional_properties: stubbed_event_properties.merge(
-          label: 'true',
-          property: 'true'
-        )
+        additional_properties: item_consumer_event_properties
       )
     end
 
@@ -608,7 +1083,7 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
           .with(group, :ai_catalog_flows).and_return(flows_available)
       end
 
-      it_behaves_like 'a failure', "You don't have permission to enable this agent or flow, or it doesn't exist"
+      it_behaves_like 'a failure', unavailable_message('group')
 
       context 'and the ai_catalog_flows StageCheck also passes' do
         let(:flows_available) { true }
@@ -631,6 +1106,53 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
       it 'does not create a service account' do
         expect { execute }.not_to change { User.count }
       end
+
+      context 'when the agent is a foundational chat agent' do
+        # `group` is frozen by let_it_be, so read the setting through a fresh record.
+        let(:container) { Group.find(group.id) }
+
+        before do
+          allow(item).to receive(:foundational_chat_agent?).and_return(true)
+          # Foundational chat agents are rejected before this service, so tracking has
+          # no item type for them. Skip tracking to test only the permission check.
+          allow_next_instance_of(described_class) do |service|
+            allow(service).to receive(:track_item_consumer_event)
+          end
+          NamespaceSetting.where(namespace_id: group.id).update_all(duo_custom_agents_enabled: false)
+        end
+
+        it 'does not require the agent item consumer permission' do
+          expect(execute).to be_success
+        end
+      end
+    end
+
+    context 'when item is a skill' do
+      let(:item) { create(:ai_catalog_item, :skill, :public, :with_released_version, project: item_project) }
+
+      it 'creates the skill item consumer' do
+        expect { execute }.to change { Ai::Catalog::ItemConsumer.count }.by(1)
+      end
+
+      context 'when the user cannot create a skill item consumer' do
+        before do
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?)
+            .with(user, :create_ai_catalog_skill_item_consumer, group).and_return(false)
+        end
+
+        it_behaves_like 'a failure', unavailable_message('group')
+      end
+    end
+
+    context 'when item is a software factory' do
+      let(:item) { create(:ai_catalog_software_factory, :restricted, project: item_project) }
+
+      before do
+        create(:ai_catalog_software_factory_version, :released, item: item, version: '3.2.1')
+      end
+
+      it_behaves_like 'a failure', "You don't have permission to enable this agent or flow"
     end
 
     context 'when the item is already configured in the group' do
@@ -683,10 +1205,7 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
           user: user,
           project: nil,
           namespace: group,
-          additional_properties: stubbed_event_properties.merge(
-            label: 'true',
-            property: 'true'
-          )
+          additional_properties: item_consumer_event_properties
         )
       end
 
@@ -720,11 +1239,15 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
         end
 
         it 'logs the error and returns a failure without healing the orphan consumer' do
-          expect(Gitlab::AppLogger).to receive(:error).with(
-            "Failed to create service account with name 'ai-item_name-group-name': service account provisioning failed"
+          expect(logger).to receive(:error).with(
+            message: 'Failed to create service account',
+            service_account_username: 'ai-item_name-group-name',
+            error_message: 'service account provisioning failed'
           )
 
           response = execute
+
+          expect(logger.default_attributes).to include(item_id: item.id)
 
           expect(response).to be_error
           expect(response.message).to include('service account provisioning failed')
@@ -735,6 +1258,51 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
           expect { execute }.to not_change { User.count }
             .and not_change { Ai::Catalog::ItemConsumer.count }
         end
+      end
+    end
+
+    context 'when the service account creation limit is reached' do
+      let(:rate_limited_message) do
+        'Too many service accounts were created for flows in this group. Try again later.'
+      end
+
+      before do
+        allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:ai_catalog_service_account_creation, scope: { group: group }).and_return(true)
+      end
+
+      it 'returns a rate limited error without creating a user or a consumer' do
+        response = nil
+
+        expect { response = execute }.to not_change { User.count }
+          .and not_change { Ai::Catalog::ItemConsumer.count }
+
+        expect(response).to be_error
+        expect(response.reason).to eq(:rate_limited)
+        expect(response.message).to contain_exactly(rate_limited_message)
+      end
+    end
+
+    context 'when reuse_suffixed_ai_catalog_service_accounts is disabled and an unused base account exists' do
+      let_it_be_with_reload(:unused_service_account) do
+        build(
+          :user, :service_account, :with_namespace, username: 'ai-item_name-group-name', provisioned_by_group: group
+        ).tap do |user|
+          user.skip_ai_prefix_validation = true
+          user.save!
+        end
+      end
+
+      before do
+        stub_feature_flags(reuse_suffixed_ai_catalog_service_accounts: false)
+      end
+
+      it 'reuses the base service account instead of creating a new one' do
+        expect { execute }.to change { Ai::Catalog::ItemConsumer.count }.by(1)
+          .and not_change { User.count }
+
+        expect(Ai::Catalog::ItemConsumer.last.service_account).to eq(unused_service_account)
       end
     end
 
@@ -903,11 +1471,15 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
       end
 
       it 'logs the error' do
-        expect(Gitlab::AppLogger).to receive(:error).with(
-          "Failed to create service account with name 'ai-item_name-group-name': Username has already been taken"
+        expect(logger).to receive(:error).with(
+          message: 'Failed to create service account',
+          service_account_username: 'ai-item_name-group-name',
+          error_message: 'Username has already been taken'
         )
 
         execute
+
+        expect(logger.default_attributes).to include(item_id: item.id)
       end
 
       it_behaves_like 'a failure', 'Username has already been taken'
@@ -992,6 +1564,176 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
       end
     end
 
+    context 'when the base service account and a suffixed service account are both unused' do
+      let_it_be(:base_account) do
+        build(
+          :user, :service_account, :with_namespace, username: 'ai-item_name-group-name', provisioned_by_group: group
+        ).tap do |account|
+          account.skip_ai_prefix_validation = true
+          account.save!
+        end
+      end
+
+      let_it_be(:suffixed_account) do
+        build(
+          :user, :service_account, :with_namespace,
+          username: 'ai-item_name-group-name_0a1b2c', provisioned_by_group: group
+        ).tap do |account|
+          account.skip_ai_prefix_validation = true
+          account.save!
+        end
+      end
+
+      it 'reuses the base service account because it is the oldest' do
+        expect { execute }.to change { Ai::Catalog::ItemConsumer.count }.by(1)
+          .and not_change { User.count }
+        expect(Ai::Catalog::ItemConsumer.last.service_account).to eq(base_account)
+      end
+    end
+
+    context 'when earlier enablements left suffixed service accounts' do
+      def create_group_service_account(username, owner_group: group)
+        build(:user, :service_account, :with_namespace, username: username, provisioned_by_group: owner_group)
+          .tap do |account|
+            account.skip_ai_prefix_validation = true
+            account.save!
+          end
+      end
+
+      let_it_be(:base_account) { create_group_service_account('ai-item_name-group-name') }
+      let_it_be(:other_flow_item) { create(:ai_catalog_flow, :public, project: item_project, name: 'item_name') }
+
+      before_all do
+        create(:ai_catalog_item_consumer, group: group, item: other_flow_item, service_account: base_account)
+      end
+
+      it 'reuses the oldest unused suffixed service account' do
+        oldest = create_group_service_account('ai-item_name-group-name_0a1b2c')
+        create_group_service_account('ai-item_name-group-name_3d4e5f1')
+
+        expect { execute }.to change { Ai::Catalog::ItemConsumer.count }.by(1)
+          .and not_change { User.count }
+        expect(Ai::Catalog::ItemConsumer.last.service_account).to eq(oldest)
+      end
+
+      it 'gives the reused service account the name and avatar of this flow' do
+        reused = create_group_service_account('ai-item_name-group-name_0a1b2c')
+        reused.update!(name: 'Another flow')
+
+        execute
+
+        expect(reused.reload).to have_attributes(name: item.name, avatar: be_present)
+      end
+
+      it 'keeps the avatar of a service account that a custom flow used' do
+        reused = create_group_service_account('ai-item_name-group-name_0a1b2c')
+        reused.update!(avatar: Users::Internal.bot_avatar(image: 'custom-flow-3.png'))
+
+        execute
+
+        expect(reused.reload.avatar_identifier).to eq('custom-flow-3.png')
+      end
+
+      it 'replaces the avatar of a service account that a third-party flow used' do
+        reused = create_group_service_account('ai-item_name-group-name_0a1b2c')
+        reused.update!(avatar: Users::Internal.bot_avatar(image: 'external-agent.png'))
+
+        execute
+
+        expect(reused.reload.avatar_identifier).to match(/\Acustom-flow-\d+\.png\z/)
+      end
+
+      it 'keeps the existing avatar when the flow has no avatar' do
+        reused = create_group_service_account('ai-item_name-group-name_0a1b2c')
+        reused.update!(avatar: Users::Internal.bot_avatar(image: 'custom-flow-3.png'))
+        allow_next_instance_of(Ai::Avatars::LoadService) do |service|
+          allow(service).to receive(:execute).and_return(nil)
+        end
+
+        execute
+
+        expect(reused.reload.avatar_identifier).to eq('custom-flow-3.png')
+      end
+
+      it 'still reuses the service account when the name and avatar do not save' do
+        reused = create_group_service_account('ai-item_name-group-name_0a1b2c')
+        allow_next_found_instance_of(User) { |account| allow(account).to receive(:update).and_return(false) }
+
+        execute
+
+        expect(Ai::Catalog::ItemConsumer.last.service_account).to eq(reused)
+      end
+
+      context 'when reuse_suffixed_ai_catalog_service_accounts is disabled' do
+        before do
+          stub_feature_flags(reuse_suffixed_ai_catalog_service_accounts: false)
+        end
+
+        it 'creates a service account instead of reusing a suffixed one' do
+          create_group_service_account('ai-item_name-group-name_0a1b2c')
+
+          expect { execute }.to change { User.count }.by(1)
+        end
+      end
+
+      it 'skips a suffixed service account that another consumer uses' do
+        used = create_group_service_account('ai-item_name-group-name_0a1b2c')
+        unused = create_group_service_account('ai-item_name-group-name_3d4e5f')
+        other_item = create(:ai_catalog_flow, :public, project: item_project)
+        create(:ai_catalog_item_consumer, group: group, item: other_item, service_account: used)
+
+        execute
+
+        expect(Ai::Catalog::ItemConsumer.last.service_account).to eq(unused)
+      end
+
+      it 'skips a suffixed service account that is not active' do
+        create_group_service_account('ai-item_name-group-name_0a1b2c').block!
+        active = create_group_service_account('ai-item_name-group-name_3d4e5f')
+
+        execute
+
+        expect(Ai::Catalog::ItemConsumer.last.service_account).to eq(active)
+      end
+
+      it 'does not reuse accounts that only look similar or belong to another group' do
+        create_group_service_account('ai-item_name-group-name_zzzzzz')
+        create_group_service_account('ai-item_name-group-name_0a1b2c_x')
+        create_group_service_account('ai-itemxname-group-name_0a1b2c')
+        create_group_service_account('ai-item_name-group-name_4a5b6c', owner_group: create(:group))
+
+        expect { execute }.to change { User.count }.by(1)
+      end
+
+      context 'when a concurrent request takes the same account first' do
+        before do
+          create_group_service_account('ai-item_name-group-name_0a1b2c')
+
+          allow_next_instance_of(Ai::Catalog::ItemConsumer) do |item_consumer|
+            allow(item_consumer).to receive(:save).and_raise(
+              ActiveRecord::RecordNotUnique,
+              'duplicate key value violates unique constraint ' \
+                '"index_ai_catalog_item_consumers_on_service_account_id_unique"'
+            )
+          end
+        end
+
+        it_behaves_like 'a failure', 'The service account is already in use. Try again.'
+      end
+
+      context 'when an item consumer save hits another unique index' do
+        before do
+          allow_next_instance_of(Ai::Catalog::ItemConsumer) do |item_consumer|
+            allow(item_consumer).to receive(:save).and_raise(ActiveRecord::RecordNotUnique, 'other_index')
+          end
+        end
+
+        it 'raises the error' do
+          expect { execute }.to raise_error(ActiveRecord::RecordNotUnique, 'other_index')
+        end
+      end
+    end
+
     context 'when creating the service account fails' do
       before do
         allow(::Namespaces::ServiceAccounts::GroupCreateService).to receive_message_chain(:new, :execute)
@@ -1062,7 +1804,7 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
       context 'when the item is a custom flow' do
         let(:item) { flow_item }
 
-        it_behaves_like 'a failure', "You don't have permission to enable this agent or flow, or it doesn't exist"
+        it_behaves_like 'a failure', unavailable_message('group')
       end
 
       context 'when the item is a foundational flow' do
@@ -1124,7 +1866,7 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
       end
     end
 
-    it_behaves_like 'a failure', "You don't have permission to enable this agent or flow, or it doesn't exist"
+    it_behaves_like 'a failure', "You don't have permission to enable this agent or flow"
   end
 
   context 'when user is not authorized to read the catalog item' do
@@ -1137,7 +1879,135 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
       end
     end
 
-    it_behaves_like 'a failure', "You don't have permission to enable this agent or flow, or it doesn't exist"
+    it_behaves_like 'a failure', "You don't have permission to enable this agent or flow"
+  end
+
+  context 'when the project opted out of a foundational flow' do
+    let_it_be_with_refind(:opted_out_flow) do
+      create(:ai_catalog_flow, :public, project: item_project, foundational_flow_reference: 'code_review/v1')
+    end
+
+    let_it_be(:opted_out_flow_version) do
+      create(:ai_catalog_flow_version, :released, item: opted_out_flow, version: '1.0.0')
+    end
+
+    let_it_be(:opted_out_flow_parent_item_consumer) do
+      create(:ai_catalog_item_consumer, pinned_version_prefix: '1.0.0', group: consumer_group, item: opted_out_flow,
+        service_account: create(:user, :service_account, provisioned_by_group: consumer_group))
+    end
+
+    let_it_be_with_refind(:opt_out) do
+      create(:ai_catalog_foundational_flow_opt_out, project: consumer_project, catalog_item: opted_out_flow)
+    end
+
+    let(:item) { opted_out_flow }
+    let(:parent_item_consumer) { opted_out_flow_parent_item_consumer }
+
+    def execute_clearing_opt_out
+      described_class.new(container: container, current_user: user, params: params, clear_opt_out: true).execute
+    end
+
+    it 'keeps the opt-out by default, as when a sync creates the consumer', :aggregate_failures do
+      expect { execute }.not_to change { Ai::Catalog::FoundationalFlowOptOut.exists?(opt_out.id) }
+
+      expect(Ai::Catalog::ItemConsumer.for_projects(consumer_project.id).for_catalog_items(opted_out_flow.id)).to exist
+    end
+
+    it 'removes the opt-out when clear_opt_out is set', :aggregate_failures do
+      expect { execute_clearing_opt_out }
+        .to change { Ai::Catalog::FoundationalFlowOptOut.exists?(opt_out.id) }.from(true).to(false)
+
+      expect(Ai::Catalog::ItemConsumer.for_projects(consumer_project.id).for_catalog_items(opted_out_flow.id)).to exist
+    end
+
+    it 'removes the opt-out of a disable when the flow is enabled again', :aggregate_failures do
+      opt_out.destroy!
+      consumer = execute.payload[:item_consumer]
+
+      expect(Ai::Catalog::ItemConsumers::DestroyService.new(consumer, user).execute).to be_success
+      expect(Ai::Catalog::FoundationalFlowOptOut.for_projects(consumer_project.id).pluck(:catalog_item_id))
+        .to contain_exactly(opted_out_flow.id)
+
+      result = described_class.new(container: container, current_user: user,
+        params: { item: item, parent_item_consumer: parent_item_consumer, kind: :direct },
+        clear_opt_out: true).execute
+
+      expect(result).to be_success
+      expect(Ai::Catalog::FoundationalFlowOptOut.for_projects(consumer_project.id)).to be_empty
+    end
+
+    context 'when the flow is already enabled in the project' do
+      before do
+        create(:ai_catalog_item_consumer, project: consumer_project, item: opted_out_flow,
+          parent_item_consumer: parent_item_consumer)
+      end
+
+      it 'removes the opt-out when clear_opt_out is set', :aggregate_failures do
+        result = nil
+
+        expect { result = execute_clearing_opt_out }
+          .to change { Ai::Catalog::FoundationalFlowOptOut.exists?(opt_out.id) }.from(true).to(false)
+          .and not_change { Ai::Catalog::ItemConsumer.count }
+
+        expect(result).to be_error
+        expect(result.reason).to eq(:already_configured)
+      end
+
+      it 'keeps the opt-out by default', :aggregate_failures do
+        result = nil
+
+        expect { result = execute }.not_to change { Ai::Catalog::FoundationalFlowOptOut.exists?(opt_out.id) }
+        expect(result.reason).to eq(:already_configured)
+      end
+    end
+
+    it 'keeps the opt-outs of other projects' do
+      other_opt_out = create(:ai_catalog_foundational_flow_opt_out, catalog_item: opted_out_flow)
+
+      execute_clearing_opt_out
+
+      expect(Ai::Catalog::FoundationalFlowOptOut.all).to contain_exactly(other_opt_out)
+    end
+
+    context 'when the consumer is not saved' do
+      before do
+        allow_next_instance_of(Ai::Catalog::ItemConsumer) do |item_consumer|
+          allow(item_consumer).to receive(:save).and_return(false)
+        end
+      end
+
+      it 'keeps the opt-out' do
+        expect { execute_clearing_opt_out }.not_to change { Ai::Catalog::FoundationalFlowOptOut.count }
+      end
+    end
+
+    context 'when a flow that is not foundational is enabled in the project' do
+      let(:item) { flow_item }
+      let(:parent_item_consumer) { flow_parent_item_consumer }
+
+      before_all do
+        create(:ai_catalog_foundational_flow_opt_out, project: consumer_project, catalog_item: flow_item)
+      end
+
+      it 'keeps the opt-out of the flow' do
+        expect { execute_clearing_opt_out }.not_to change { Ai::Catalog::FoundationalFlowOptOut.count }
+        expect(Ai::Catalog::FoundationalFlowOptOut.for_projects(consumer_project.id)
+          .for_catalog_items(flow_item.id)).to exist
+      end
+    end
+
+    context 'when the foundational flow is enabled in the top-level group' do
+      include_context 'when container is a group'
+
+      let(:params) { { item: item, kind: :direct } }
+
+      it 'keeps the project opt-out', :aggregate_failures do
+        result = nil
+        expect { result = execute_clearing_opt_out }.not_to change { Ai::Catalog::FoundationalFlowOptOut.count }
+
+        expect(result).to be_success
+      end
+    end
   end
 
   context 'when item is a foundational flow that is not in the allow list' do
@@ -1180,7 +2050,7 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
     context 'when the item is a custom flow' do
       let(:item) { flow_item }
 
-      it_behaves_like 'a failure', "You don't have permission to enable this agent or flow, or it doesn't exist"
+      it_behaves_like 'a failure', unavailable_message('project')
     end
 
     context 'when the item is a foundational flow' do
@@ -1221,6 +2091,42 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
       end
 
       context 'when foundational flow has defined triggers' do
+        it 'creates triggers for a Maintainer when Duo features are disabled but unlocked', :aggregate_failures do
+          unlocked_group = create(:group)
+          unlocked_project = create(:project, group: unlocked_group)
+          maintainer = create(:user, maintainer_of: unlocked_project)
+          unlocked_group.namespace_settings.update!(
+            duo_foundational_flows_enabled: true,
+            duo_features_enabled: false,
+            lock_duo_features_enabled: false
+          )
+          unlocked_project.project_setting.update!(
+            duo_foundational_flows_enabled: true,
+            duo_features_enabled: false
+          )
+          foundational_flow = create(:ai_catalog_flow, :public, :with_released_version,
+            organization: unlocked_group.organization, foundational_flow_reference: 'developer/v1')
+          flow_service_account = create(:service_account, provisioned_by_group: unlocked_group)
+          parent_consumer = create(:ai_catalog_item_consumer, group: unlocked_group, item: foundational_flow,
+            service_account: flow_service_account)
+          create(:ai_catalog_enabled_foundational_flow, :for_project,
+            project: unlocked_project, catalog_item: foundational_flow)
+          allow_next_instance_of(described_class) do |instance|
+            allow(instance).to receive(:foundational_flow_not_in_allowlist?).and_call_original
+          end
+
+          expect(Ability.allowed?(maintainer, :provision_ai_catalog, unlocked_project)).to be(true)
+          expect(Ability.allowed?(maintainer, :create_ai_flow_trigger, unlocked_project)).to be(false)
+
+          expect do
+            described_class.new(
+              container: unlocked_project,
+              current_user: maintainer,
+              params: { item: foundational_flow, parent_item_consumer: parent_consumer, kind: :direct }
+            ).execute
+          end.to change { Ai::FlowTrigger.count }.by(1)
+        end
+
         it 'automatically creates triggers based on flow definition' do
           foundational_flow = create(:ai_catalog_flow, :public, project: item_project,
             name: 'developer_flow', foundational_flow_reference: 'developer/v1')
@@ -1230,7 +2136,7 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
           parent_consumer = create(:ai_catalog_item_consumer, pinned_version_prefix: '1.0.0',
             group: consumer_group, item: foundational_flow, service_account: flow_service_account)
 
-          params = { item: foundational_flow, parent_item_consumer: parent_consumer }
+          params = { item: foundational_flow, parent_item_consumer: parent_consumer, kind: :direct }
 
           expect do
             described_class.new(container: consumer_project, current_user: user, params: params).execute
@@ -1240,13 +2146,12 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
             project_id: consumer_project.id,
             event_types: [
               ::Ai::FlowTrigger::EVENT_TYPES[:assign],
-              ::Ai::FlowTrigger::EVENT_TYPES[:mention],
-              ::Ai::FlowTrigger::EVENT_TYPES[:merge_request]
+              ::Ai::FlowTrigger::EVENT_TYPES[:mention]
             ]
           )
         end
 
-        it 'sets flow_trigger_attributes with correct service account and project' do
+        it 'sets flow_triggers_attributes with correct service account and project' do
           foundational_flow = create(:ai_catalog_flow, :public, project: item_project,
             name: 'developer_flow', foundational_flow_reference: 'developer/v1')
           create(:ai_catalog_flow_version, :released, item: foundational_flow, version: '1.0.0')
@@ -1255,7 +2160,7 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
           parent_consumer = create(:ai_catalog_item_consumer, pinned_version_prefix: '1.0.0',
             group: consumer_group, item: foundational_flow, service_account: flow_service_account)
 
-          params = { item: foundational_flow, parent_item_consumer: parent_consumer }
+          params = { item: foundational_flow, parent_item_consumer: parent_consumer, kind: :direct }
 
           described_class.new(container: consumer_project, current_user: user, params: params).execute
 
@@ -1264,6 +2169,23 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
             project: consumer_project,
             description: "Auto-created triggers for #{foundational_flow.name}"
           )
+        end
+
+        it 'applies the flow definition default_trigger_filter to the trigger' do
+          foundational_flow = create(:ai_catalog_flow, :public, project: item_project,
+            name: 'bl_security_flow', foundational_flow_reference: 'bl_security/experimental')
+          create(:ai_catalog_flow_version, :released, item: foundational_flow, version: '1.0.0')
+
+          flow_service_account = create(:user, :service_account, provisioned_by_group: consumer_group)
+          parent_consumer = create(:ai_catalog_item_consumer, pinned_version_prefix: '1.0.0',
+            group: consumer_group, item: foundational_flow, service_account: flow_service_account)
+
+          params = { item: foundational_flow, parent_item_consumer: parent_consumer, kind: :direct }
+
+          described_class.new(container: consumer_project, current_user: user, params: params).execute
+
+          expect(Ai::FlowTrigger.last.filter)
+            .to eq(::Ai::Catalog::FoundationalFlow.bl_security_experimental.default_trigger_filter)
         end
       end
 
@@ -1277,7 +2199,7 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
           parent_consumer = create(:ai_catalog_item_consumer, pinned_version_prefix: '1.0.0',
             group: consumer_group, item: foundational_flow, service_account: flow_service_account)
 
-          params = { item: foundational_flow, parent_item_consumer: parent_consumer }
+          params = { item: foundational_flow, parent_item_consumer: parent_consumer, kind: :direct }
 
           expect do
             described_class.new(container: consumer_project, current_user: user, params: params).execute
@@ -1300,7 +2222,7 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
           parent_consumer = create(:ai_catalog_item_consumer, pinned_version_prefix: '1.0.0',
             group: consumer_group, item: foundational_flow, service_account: flow_service_account)
 
-          params = { item: foundational_flow, parent_item_consumer: parent_consumer }
+          params = { item: foundational_flow, parent_item_consumer: parent_consumer, kind: :direct }
 
           mock_flow_def = instance_double(::Ai::Catalog::FoundationalFlow, triggers: nil, flow_version: '1.0.0')
           allow(::Ai::Catalog::FoundationalFlow).to receive(:[]).with('code_review/v1').and_return(mock_flow_def)
@@ -1326,7 +2248,7 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
           parent_consumer = create(:ai_catalog_item_consumer, pinned_version_prefix: '1.0.0',
             group: consumer_group, item: foundational_flow, service_account: flow_service_account)
 
-          params = { item: foundational_flow, parent_item_consumer: parent_consumer }
+          params = { item: foundational_flow, parent_item_consumer: parent_consumer, kind: :direct }
 
           expect do
             described_class.new(container: consumer_project, current_user: user, params: params).execute
@@ -1391,7 +2313,7 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
             .with(user, :create_ai_foundational_flow_item_consumer, container).and_return(false)
         end
 
-        it_behaves_like 'a failure', "You don't have permission to enable this agent or flow, or it doesn't exist"
+        it_behaves_like 'a failure', unavailable_message('project')
       end
     end
   end
@@ -1446,7 +2368,7 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
           container).and_return(false)
       end
 
-      it_behaves_like 'a failure', "You don't have permission to enable this agent or flow, or it doesn't exist"
+      it_behaves_like 'a failure', unavailable_message('project')
     end
   end
 
@@ -1474,7 +2396,7 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
           .with(container, :ai_catalog_third_party_flows).and_return(third_party_flows_available)
       end
 
-      it_behaves_like 'a failure', "You don't have permission to enable this agent or flow, or it doesn't exist"
+      it_behaves_like 'a failure', unavailable_message('project')
 
       context 'and the third_party_flows_available StageCheck also passes' do
         let(:third_party_flows_available) { true }
@@ -1497,16 +2419,22 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
       )
     end
 
-    it 'sets flow_trigger_attributes with correct values' do
+    it 'sets flow_triggers_attributes with correct values' do
       execute
       item_consumer = Ai::Catalog::ItemConsumer.last
-      trigger = item_consumer.flow_trigger
+      trigger = item_consumer.flow_triggers.sole
 
       expect(trigger).to have_attributes(
         project: consumer_project,
         description: "Auto-created triggers for #{item.name}",
         event_types: [::Ai::FlowTrigger::EVENT_TYPES[:mention]]
       )
+    end
+
+    it 'leaves the goals empty when none are passed' do
+      execute
+
+      expect(Ai::FlowTrigger.last.goals).to eq({})
     end
 
     context 'with multiple trigger types' do
@@ -1552,19 +2480,356 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
 
         it_behaves_like(
           'a failure',
-          ['Flow trigger filter contains filters for event types not in event_types: pipeline_hooks']
+          [format(s_('AICatalog|Filters are set for events that are not selected: %{event_types}'),
+            event_types: 'pipeline_hooks')]
         )
       end
 
       it_behaves_like 'when container is a group' do
         let(:params) { super().merge(trigger_filter: trigger_filter).except(:trigger_types) }
 
-        it_behaves_like 'a failure', 'Triggers can only be set for projects'
+        it_behaves_like 'a failure', "Triggers can't be added when turning on an agent or flow directly for a group"
+      end
+    end
+
+    context 'with trigger_goals' do
+      let(:trigger_goals) { { 'mention' => 'Summarise the thread in three bullets.' } }
+
+      let(:params) { super().merge(trigger_types: %w[mention], trigger_goals: trigger_goals) }
+
+      it 'persists the goals on the created flow trigger' do
+        expect { execute }.to change { Ai::FlowTrigger.count }.by(1)
+
+        expect(Ai::FlowTrigger.last).to have_attributes(
+          project_id: consumer_project.id,
+          event_types: [::Ai::FlowTrigger::EVENT_TYPES[:mention]],
+          goals: trigger_goals
+        )
+      end
+
+      context 'when trigger_goals references an event type not in trigger_types' do
+        let(:params) { super().merge(trigger_types: %w[assign]) }
+
+        it_behaves_like(
+          'a failure',
+          [format(
+            s_('AICatalog|Instructions cannot be set for an event type the trigger does not use: %{event_types}.'),
+            event_types: 'mention')]
+        )
+      end
+
+      # Without trigger_goals in flow_triggers_not_allowed?, the enable drops the goal.
+      it_behaves_like 'when container is a group' do
+        let(:params) { super().merge(trigger_goals: trigger_goals).except(:trigger_types) }
+
+        it_behaves_like 'a failure', "Triggers can't be added when turning on an agent or flow directly for a group"
+      end
+
+      # GraphQL sends an explicit null as a key holding nil, so the guard above cannot see
+      # it. prepare_trigger_params drops the key before its own early returns.
+      it_behaves_like 'when container is a group' do
+        let(:params) { super().merge(trigger_goals: nil).except(:trigger_types) }
+
+        it 'treats an explicit null as no goal' do
+          expect(execute).to be_success
+          expect(Ai::Catalog::ItemConsumer.last.flow_triggers).to be_empty
+        end
+      end
+
+      it_behaves_like 'when container is a group' do
+        let(:params) { super().merge(trigger_types: nil).except(:trigger_goals) }
+
+        it 'treats an explicit null trigger_types as no trigger' do
+          expect(execute).to be_success
+          expect(Ai::Catalog::ItemConsumer.last.flow_triggers).to be_empty
+        end
+      end
+    end
+
+    context 'with a scheduled trigger type and schedule config' do
+      let(:trigger_filter) do
+        { 'scheduled' => { 'frequency' => 'DAILY', 'minute' => 30, 'hour' => 14 } }
+      end
+
+      let(:params) { super().merge(trigger_types: %w[scheduled], trigger_filter: trigger_filter) }
+
+      it 'materializes a flow schedule for the created trigger' do
+        expect { execute }.to change { Ai::FlowSchedule.count }.by(1)
+
+        trigger = Ai::Catalog::ItemConsumer.last.flow_triggers.sole
+        expect(trigger.flow_schedules.first).to have_attributes(
+          cron: '30 14 * * *',
+          project_id: consumer_project.id,
+          active: true
+        )
+      end
+
+      it 'provisions a dedicated account for the trigger rather than reusing the shared one' do
+        expect(execute).to be_success
+
+        trigger = Ai::Catalog::ItemConsumer.last.flow_triggers.sole
+        account = trigger.autonomous_service_account
+
+        expect(account).to be_service_account
+        expect(account).not_to eq(trigger.ai_catalog_item_consumer.service_account)
+        # An unattended run cannot act for a human, so the flag must be cleared.
+        expect(account.composite_identity_enforced).to be(false)
+        expect(consumer_project.team.member?(account)).to be(true)
+      end
+
+      context 'when the shared account already holds a role above the default' do
+        before_all do
+          consumer_project.add_maintainer(flow_parent_item_consumer.service_account)
+        end
+
+        it 'matches that role rather than the default' do
+          expect(execute).to be_success
+
+          account = Ai::Catalog::ItemConsumer.last.flow_triggers.sole.autonomous_service_account
+
+          expect(consumer_project.member(account).access_level).to eq(Gitlab::Access::MAINTAINER)
+        end
+      end
+
+      context 'when the shared account already holds a role below the default' do
+        before_all do
+          consumer_project.add_reporter(flow_parent_item_consumer.service_account)
+        end
+
+        it 'keeps the shared account role and matches it' do
+          expect(execute).to be_success
+
+          consumer = Ai::Catalog::ItemConsumer.last
+          account = consumer.flow_triggers.sole.autonomous_service_account
+
+          expect(consumer_project.member(consumer.active_service_account).access_level)
+            .to eq(Gitlab::Access::REPORTER)
+          expect(consumer_project.member(account).access_level).to eq(Gitlab::Access::REPORTER)
+        end
+
+        it 'audits the dedicated account at that role' do
+          audited = []
+          allow(Gitlab::Audit::Auditor).to receive(:audit) { |context| audited << context }
+
+          execute
+
+          account = Ai::Catalog::ItemConsumer.last.flow_triggers.sole.autonomous_service_account
+          event = audited.find do |context|
+            context[:name] == Ai::Catalog::ItemConsumers::ServiceAccountProvisionedAuditor::EVENT_NAME &&
+              context[:target] == account
+          end
+
+          expect(event[:additional_details][:access_level]).to eq(Gitlab::Access::REPORTER)
+        end
+      end
+
+      context 'when the shared account only inherits a role below the default' do
+        before_all do
+          consumer_group.add_guest(flow_parent_item_consumer.service_account)
+        end
+
+        it 'gives both accounts the default role' do
+          expect(execute).to be_success
+
+          consumer = Ai::Catalog::ItemConsumer.last
+          account = consumer.flow_triggers.sole.autonomous_service_account
+
+          expect(consumer_project.member(consumer.active_service_account).access_level)
+            .to eq(Gitlab::Access::DEVELOPER)
+          expect(consumer_project.member(account).access_level).to eq(Gitlab::Access::DEVELOPER)
+        end
+      end
+
+      it 'gives the dedicated account the same role as the shared account' do
+        expect(execute).to be_success
+
+        consumer = Ai::Catalog::ItemConsumer.last
+        account = consumer.flow_triggers.sole.autonomous_service_account
+
+        shared_level = consumer_project.member(consumer.active_service_account).access_level
+
+        # Asserted against each other, not a literal, so the two cannot drift
+        # if the shared account's role ever becomes configurable.
+        expect(consumer_project.member(account).access_level).to eq(shared_level)
+        expect(shared_level).to eq(Gitlab::Access::DEVELOPER)
+      end
+
+      # The account is provisioned before the consumer is saved, so the event has
+      # to be deferred or it reports a nil item_consumer_id.
+      it 'audits the provisioned account once the consumer can be identified' do
+        audited = []
+        allow(Gitlab::Audit::Auditor).to receive(:audit) { |context| audited << context }
+
+        execute
+
+        consumer = Ai::Catalog::ItemConsumer.last
+        account = consumer.flow_triggers.sole.autonomous_service_account
+        event = audited.find do |context|
+          context[:name] == Ai::Catalog::ItemConsumers::ServiceAccountProvisionedAuditor::EVENT_NAME &&
+            context[:target] == account
+        end
+
+        expect(event).to be_present
+        expect(event[:additional_details][:item_consumer_id]).to eq(consumer.id)
+      end
+
+      # The account is provisioned before the consumer is saved, so the rollback
+      # is what stops a failed save from leaving the account behind.
+      context 'when the consumer cannot be saved after the account is provisioned' do
+        before do
+          allow_next_instance_of(::Ai::Catalog::ItemConsumer) do |consumer|
+            allow(consumer).to receive(:save).and_return(false)
+          end
+        end
+
+        it 'rolls the provisioned account back' do
+          expect { execute }.to not_change { User.where(user_type: :service_account).count }
+            .and not_change { Ai::Catalog::ItemConsumer.count }
+            .and not_change { Ai::FlowTrigger.count }
+
+          expect(execute).to be_error
+        end
+      end
+
+      context 'when provisioning the account fails' do
+        before do
+          allow_next_instance_of(::Ai::FlowTriggers::ProvisionAutonomousServiceAccountService) do |provision_service|
+            allow(provision_service).to receive(:execute).and_return(
+              ServiceResponse.error(
+                message: 'account quota reached',
+                reason: ::Ai::FlowTriggers::ProvisionAutonomousServiceAccountService::ERROR_REASON_NOT_PROVISIONED
+              )
+            )
+          end
+        end
+
+        it 'enables the flow without the scheduled trigger' do
+          expect { expect(execute).to be_success }
+            .to change { Ai::Catalog::ItemConsumer.count }.by(1)
+            .and not_change { Ai::FlowTrigger.count }
+            .and not_change { Ai::FlowSchedule.count }
+
+          expect(Ai::Catalog::ItemConsumer.last.flow_triggers).to be_empty
+        end
+
+        it 'keeps the shared account it provisioned' do
+          expect(execute).to be_success
+
+          expect(Ai::Catalog::ItemConsumer.last.active_service_account).to be_present
+        end
+
+        it 'reports what was skipped' do
+          expect(execute.payload[:warnings])
+            .to contain_exactly('The scheduled automation was not created. account quota reached')
+        end
+
+        it 'logs the provisioning failure' do
+          allow(logger).to receive(:error).and_call_original
+
+          execute
+
+          expect(logger).to have_received(:error).with(
+            hash_including(
+              message: 'Failed to provision an autonomous service account',
+              error_message: a_string_including('account quota reached')
+            )
+          )
+          expect(logger.default_attributes).to include(item_id: item.id)
+        end
+      end
+
+      context 'when the account is created but cannot join the project' do
+        before do
+          allow_next_instance_of(::Ai::FlowTriggers::ProvisionAutonomousServiceAccountService) do |service|
+            allow(service).to receive(:add_to_project).and_return(
+              ServiceResponse.error(
+                message: 'seat limit reached',
+                reason: ::Ai::FlowTriggers::ProvisionAutonomousServiceAccountService::ERROR_REASON_MEMBERSHIP_FAILED
+              )
+            )
+          end
+        end
+
+        it 'rolls the enablement back rather than leaving the account behind' do
+          expect { execute }.to not_change { User.where(user_type: :service_account).count }
+            .and not_change { Ai::Catalog::ItemConsumer.count }
+            .and not_change { Ai::FlowTrigger.count }
+
+          expect(execute).to be_error
+          expect(execute.message).to include('seat limit reached')
+        end
+      end
+
+      context 'when the instance forbids inviting members' do
+        before do
+          stub_licensed_features(disable_invite_members: true)
+          stub_application_setting(disable_invite_members: true)
+        end
+
+        it 'enables the flow without the scheduled trigger with a warning' do
+          expect { expect(execute).to be_success }
+            .to change { Ai::Catalog::ItemConsumer.count }.by(1)
+            .and not_change { Ai::FlowTrigger.count }
+            .and not_change { Ai::FlowSchedule.count }
+
+          expect(Ai::Catalog::ItemConsumer.last.flow_triggers).to be_empty
+          expect(execute.payload[:warnings].first)
+            .to include('you do not have permission to add one to this project')
+        end
+      end
+
+      context 'when the shared account holds Owner' do
+        before_all do
+          consumer_project.add_member(flow_parent_item_consumer.service_account, Gitlab::Access::OWNER)
+        end
+
+        it 'enables the flow and explains the missing trigger' do
+          expect(execute).to be_success
+
+          expect(Ai::Catalog::ItemConsumer.last.flow_triggers).to be_empty
+          expect(execute.payload[:warnings].first)
+            .to include('cannot be granted to an autonomous service account')
+        end
+      end
+
+      context 'when the ai_flow_schedules feature flag is disabled' do
+        before do
+          stub_feature_flags(ai_flow_schedules: false)
+        end
+
+        it 'does not materialize a flow schedule' do
+          expect { execute }.not_to change { Ai::FlowSchedule.count }
+        end
+      end
+
+      context 'when materializing the flow schedule fails' do
+        before do
+          allow_next_instance_of(::Ai::FlowSchedules::SyncFromTriggerService) do |sync_service|
+            allow(sync_service).to receive(:execute).and_return(ServiceResponse.error(message: 'sync failed'))
+          end
+        end
+
+        it 'still creates the item consumer and logs the sync error', :aggregate_failures do
+          allow(logger).to receive(:error).and_call_original
+
+          expect { expect(execute).to be_success }
+            .to change { Ai::Catalog::ItemConsumer.count }.by(1)
+            .and not_change { Ai::FlowSchedule.count }
+
+          expect(logger).to have_received(:error).with(
+            hash_including(
+              message: 'Failed to sync flow schedule for item consumer',
+              flow_trigger_id: Ai::FlowTrigger.last.id,
+              error_message: a_string_including('sync failed')
+            )
+          )
+          expect(logger.default_attributes).to include(consumer_id: Ai::Catalog::ItemConsumer.last.id)
+        end
       end
     end
 
     it_behaves_like 'when container is a group' do
-      it_behaves_like 'a failure', "Triggers can only be set for projects"
+      it_behaves_like 'a failure', "Triggers can't be added when turning on an agent or flow directly for a group"
     end
 
     context 'when item is an agent' do
@@ -1574,8 +2839,8 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
       it_behaves_like(
         'a failure',
         [
-          "Flow trigger ai catalog item consumer must have an active service account",
-          "Flow trigger ai_catalog_item_consumer is not a flow"
+          s_('AICatalog|This flow does not have an active service account'),
+          s_('AICatalog|The selected item is not a flow')
         ]
       )
     end
@@ -1669,7 +2934,7 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
     end
 
     let(:user) { create(:user, maintainer_of: owner_project) }
-    let(:params) { { item: owner_flow_item, parent_item_consumer: owner_flow_parent_item_consumer } }
+    let(:params) { { item: owner_flow_item, parent_item_consumer: owner_flow_parent_item_consumer, kind: :direct } }
 
     subject(:execute) do
       described_class.new(container: owner_project, current_user: user, params: params).execute
@@ -1691,7 +2956,422 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
   context 'when the item is private to another project, and the user does not have permission to see the item' do
     let(:item) { create(:ai_catalog_flow) }
 
-    it_behaves_like 'a failure', "You don't have permission to enable this agent or flow, or it doesn't exist"
+    it_behaves_like 'a failure', "You don't have permission to enable this agent or flow"
+  end
+
+  context 'when the item has been deleted and the project does not use it' do
+    before do
+      item.soft_delete
+    end
+
+    it_behaves_like 'a failure', s_('AICatalog|Item cannot be enabled because it has been deleted')
+
+    context 'when the user cannot enable items in the project' do
+      let_it_be(:container) { create(:project, group: create(:group)) }
+
+      it_behaves_like 'a failure', "You don't have permission to enable this agent or flow"
+    end
+
+    context 'when the parent is resolved and the top-level group consumer lost its service account' do
+      let(:parent_item_consumer) { nil }
+
+      before do
+        flow_parent_item_consumer.update_column(:service_account_id, nil)
+      end
+
+      it_behaves_like 'a failure', s_('AICatalog|Item cannot be enabled because it has been deleted')
+
+      it 'does not heal the group consumer', :aggregate_failures do
+        expect { execute }.not_to change { User.count }
+        expect(flow_parent_item_consumer.reload.service_account_id).to be_nil
+      end
+    end
+  end
+
+  context 'when the item has been deleted and the project already uses it' do
+    before do
+      create(:ai_catalog_item_consumer, project: consumer_project, item: item,
+        parent_item_consumer: flow_parent_item_consumer)
+      item.soft_delete
+    end
+
+    it 'reports the item as already configured' do
+      expect(execute.reason).to eq(:already_configured)
+    end
+
+    context 'when the parent is resolved and the top-level group consumer lost its service account' do
+      let(:parent_item_consumer) { nil }
+      let(:license) { create(:license, plan: License::PREMIUM_PLAN) }
+
+      before do
+        stub_ee_application_setting(allow_top_level_group_owners_to_create_service_accounts: true)
+        allow(License).to receive(:current).and_return(license)
+        allow(license).to receive(:seats).and_return(User.service_account.count + 2)
+        flow_parent_item_consumer.update_column(:service_account_id, nil)
+      end
+
+      it 'heals the group consumer and reports the item as already configured', :aggregate_failures do
+        result = nil
+
+        expect { result = execute }.to change { User.service_account.count }.by(1)
+        expect(flow_parent_item_consumer.reload.service_account).to be_present
+        expect(result.reason).to eq(:already_configured)
+      end
+    end
+
+    context 'when the parent is resolved and the top-level group has no consumer for the item' do
+      let(:parent_item_consumer) { nil }
+
+      before do
+        Ai::Catalog::ItemConsumer.where(project: consumer_project, item: item)
+          .update_all(parent_item_consumer_id: nil)
+        flow_parent_item_consumer.destroy!
+      end
+
+      it 'refuses without creating a group consumer', :aggregate_failures do
+        result = nil
+
+        expect { result = execute }.not_to change { Ai::Catalog::ItemConsumer.where(group: consumer_group).count }
+        expect(result.message).to contain_exactly(s_('AICatalog|Item cannot be enabled because it has been deleted'))
+      end
+    end
+  end
+
+  context 'when the item has been deleted and the top-level group consumer lost its service account' do
+    include_context 'when container is a group'
+
+    let!(:orphan_consumer) do
+      create(:ai_catalog_item_consumer, group: group, item: item).tap do |consumer|
+        consumer.update_column(:service_account_id, nil)
+      end
+    end
+
+    before do
+      item.soft_delete
+    end
+
+    it 'heals the orphan with a new service account', :aggregate_failures do
+      expect { execute }.to change { User.service_account.count }.by(1)
+        .and not_change { Ai::Catalog::ItemConsumer.count }
+
+      expect(orphan_consumer.reload.service_account).to be_present
+    end
+  end
+
+  context 'when creating an inheritance consumer' do
+    it_behaves_like 'when container is a group' do
+      let(:params) { super().merge(kind: :inheritance) }
+
+      context 'when the ai_catalog_group_inherited_consumers feature flag is disabled' do
+        before do
+          stub_feature_flags(ai_catalog_group_inherited_consumers: false)
+        end
+
+        it_behaves_like 'a failure', 'Turning on agents and flows for a group and all its subgroups is not available'
+      end
+
+      context 'when item is a software_factory' do
+        let_it_be(:factory_item) do
+          create(:ai_catalog_software_factory, :restricted, :with_released_version,
+            project: create(:project, group: group))
+        end
+
+        let(:item) { factory_item }
+
+        it_behaves_like 'a failure', "A Software Factory can't be turned on using group inheritance"
+      end
+
+      it 'creates an inheritance-kind item consumer on the group', :aggregate_failures do
+        expect { execute }.to change { Ai::Catalog::ItemConsumer.count }.by(1)
+        expect(execute).to be_success
+
+        expect(Ai::Catalog::ItemConsumer.last).to have_attributes(
+          project: nil,
+          group: group,
+          item: item,
+          kind: 'inheritance',
+          enabled: true
+        )
+      end
+
+      it 'tracks internal event with the inheritance kind' do
+        stub_event_properties_builder
+
+        expect { execute }.to trigger_internal_events('create_ai_catalog_item_consumer').with(
+          user: user,
+          project: nil,
+          namespace: group,
+          additional_properties: item_consumer_event_properties(consumer_kind: 'inheritance')
+        )
+      end
+
+      it 'records the enablement as applying to the descendants of the group' do
+        execute
+
+        event_name = "enable_ai_catalog_#{item.item_type}"
+        audit_event = AuditEventReader.all.find { |event| event.details[:event_name] == event_name }
+        inheritance_consumer = Ai::Catalog::ItemConsumer.find_by(group: group, item: item, kind: :inheritance)
+
+        expect(audit_event.details[:custom_message]).to eq(
+          "Enabled inheriting AI #{item.human_item_type} for descendants of group: " \
+            "Pinned to version #{inheritance_consumer.pinned_version_prefix}"
+        )
+      end
+
+      it 'queues adding the service account to the group projects' do
+        allow(Ai::Catalog::AddInheritedServiceAccountMembersToHierarchyWorker).to receive(:perform_async)
+
+        execute
+
+        inheritance_consumer = Ai::Catalog::ItemConsumer.find_by(group: group, item: item, kind: :inheritance)
+        expect(Ai::Catalog::AddInheritedServiceAccountMembersToHierarchyWorker)
+          .to have_received(:perform_async).with(user.id, inheritance_consumer.id)
+      end
+
+      it 'queues the audit fan-out to the descendant projects', :request_store do
+        allow(Ai::Catalog::ItemConsumers::AuditInheritedEnablementWorker).to receive(:perform_async)
+        allow(Gitlab::RequestContext.instance).to receive(:client_ip).and_return('10.0.0.1')
+
+        execute
+
+        inheritance_consumer = Ai::Catalog::ItemConsumer.find_by(group: group, item: item, kind: :inheritance)
+
+        expect(Ai::Catalog::ItemConsumers::AuditInheritedEnablementWorker)
+          .to have_received(:perform_async)
+          .with(
+            user.id, group.id, item.id, "enable_ai_catalog_#{item.item_type}",
+            { 'pinned_version' => inheritance_consumer.pinned_version_prefix,
+              'created_at' => inheritance_consumer.created_at.iso8601(6), 'ip_address' => '10.0.0.1' }
+          )
+      end
+
+      context 'when there is no audit author' do
+        before do
+          allow_next_instance_of(described_class) do |instance|
+            allow(instance).to receive(:audit_author).and_return(nil)
+            allow(instance).to receive(:send_audit_events)
+          end
+        end
+
+        it 'does not queue the audit fan-out' do
+          expect(Ai::Catalog::ItemConsumers::AuditInheritedEnablementWorker).not_to receive(:perform_async)
+
+          expect(execute).to be_success
+        end
+      end
+
+      context 'when the item is an agent' do
+        let(:item) { agent_item }
+
+        it 'does not queue adding a service account to the group projects' do
+          expect(Ai::Catalog::AddInheritedServiceAccountMembersToHierarchyWorker).not_to receive(:perform_async)
+
+          expect(execute).to be_success
+        end
+
+        it 'still queues the audit fan-out to the descendant projects' do
+          expect(Ai::Catalog::ItemConsumers::AuditInheritedEnablementWorker).to receive(:perform_async)
+
+          expect(execute).to be_success
+        end
+      end
+
+      context 'when scheduled trigger_types are passed' do
+        let(:params) { super().merge(trigger_types: ['scheduled']) }
+
+        it_behaves_like 'a failure', 'Scheduled automations are not supported for group configurations'
+
+        it 'creates neither the consumer nor the trigger' do
+          expect { execute }.to not_change { Ai::Catalog::ItemConsumer.count }
+            .and not_change { Ai::FlowTrigger.count }
+        end
+      end
+
+      context 'when trigger_types are passed' do
+        let(:params) { super().merge(trigger_types: ['mention']) }
+
+        it 'creates a group-scoped flow trigger', :aggregate_failures do
+          expect { execute }.to change { Ai::FlowTrigger.count }.by(1)
+
+          expect(Ai::FlowTrigger.last).to have_attributes(
+            project: nil,
+            group: group,
+            event_types: [::Ai::FlowTrigger::EVENT_TYPES[:mention]]
+          )
+        end
+      end
+
+      context 'when the item is a foundational flow' do
+        let(:item) { create(:ai_catalog_flow, :public, :with_foundational_flow_reference, project: item_project) }
+
+        it_behaves_like 'a failure', "Foundational flows can't be turned on using group inheritance"
+      end
+
+      context 'when the group already has a direct consumer for the item' do
+        let(:params) { super().merge(replace_existing_direct_configurations: true) }
+
+        let(:direct_group_consumer) do
+          create(:ai_catalog_item_consumer,
+            group: group, item: item,
+            service_account: create(:user, :service_account, provisioned_by_group: group),
+            pinned_version_prefix: '3.2.1')
+        end
+
+        let(:project_consumer) do
+          create(:ai_catalog_item_consumer,
+            project: create(:project, group: group), item: item, parent_item_consumer: direct_group_consumer)
+        end
+
+        let(:project_trigger) do
+          create(:ai_flow_trigger,
+            ai_catalog_item_consumer: project_consumer, project: project_consumer.project,
+            user: nil, config_path: nil,
+            event_types: [::Ai::FlowTrigger::EVENT_TYPES[:scheduled]],
+            autonomous_service_account: create(:service_account, composite_identity_enforced: false))
+        end
+
+        let!(:project_schedule) { create(:ai_flow_schedule, flow_trigger: project_trigger) }
+
+        context 'when replace_existing_direct_configurations is not passed' do
+          let(:params) { super().except(:replace_existing_direct_configurations) }
+
+          it_behaves_like 'a failure',
+            'Inheritance replaces the existing group configuration ' \
+              'and any project configurations for this item. Confirm the replacement to continue.'
+
+          it 'does not destroy the existing direct group consumer' do
+            execute
+
+            expect(Ai::Catalog::ItemConsumer.exists?(direct_group_consumer.id)).to be(true)
+          end
+
+          it 'does not track a delete event' do
+            expect { execute }.not_to trigger_internal_events('delete_ai_catalog_item_consumer')
+          end
+        end
+
+        context 'when the item has been deleted' do
+          before do
+            item.soft_delete
+          end
+
+          it_behaves_like 'a failure', s_('AICatalog|Item cannot be enabled because it has been deleted')
+
+          it 'keeps the direct group consumer and its service account', :aggregate_failures do
+            execute
+
+            expect(Ai::Catalog::ItemConsumer.find(direct_group_consumer.id).service_account)
+              .to eq(direct_group_consumer.service_account)
+            expect(Ai::Catalog::ItemConsumer.exists?(project_consumer.id)).to be(true)
+          end
+        end
+
+        it 'tracks the delete event for the direct group consumer' do
+          stub_event_properties_builder
+
+          expect { execute }.to trigger_internal_events('delete_ai_catalog_item_consumer').with(
+            user: user,
+            project: nil,
+            namespace: group,
+            additional_properties: item_consumer_event_properties(consumer_kind: 'direct')
+          )
+        end
+
+        it 'reuses the service account and deletes the direct group consumer', :aggregate_failures do
+          service_account = direct_group_consumer.service_account
+
+          expect { execute }.not_to change { User.service_account.count }
+          expect(Ai::Catalog::ItemConsumer.exists?(direct_group_consumer.id)).to be(false)
+
+          inheritance_consumer = Ai::Catalog::ItemConsumer.find_by(group: group, item: item, kind: :inheritance)
+          expect(inheritance_consumer.service_account).to eq(service_account)
+        end
+
+        it 'queues adding the reused service account to the group projects' do
+          allow(Ai::Catalog::AddInheritedServiceAccountMembersToHierarchyWorker).to receive(:perform_async)
+
+          execute
+
+          inheritance_consumer = Ai::Catalog::ItemConsumer.find_by(group: group, item: item, kind: :inheritance)
+          expect(Ai::Catalog::AddInheritedServiceAccountMembersToHierarchyWorker)
+            .to have_received(:perform_async).with(user.id, inheritance_consumer.id)
+        end
+
+        it 'queues revoking the autonomous account of the replaced scheduled trigger' do
+          expect(::Ai::FlowTriggers::RevokeAutonomousAccountAccessWorker).to receive(:bulk_perform_for)
+            .with(user.id, [[project_trigger.autonomous_service_account_id, project_consumer.project_id]])
+
+          execute
+        end
+
+        context 'when creating the inheritance configuration fails' do
+          before do
+            allow_next_instance_of(Ai::Catalog::ItemConsumer) do |item_consumer|
+              allow(item_consumer).to receive(:save).and_return(false)
+            end
+          end
+
+          it 'does not queue revoking the autonomous account' do
+            expect(::Ai::FlowTriggers::RevokeAutonomousAccountAccessWorker).not_to receive(:bulk_perform_for)
+
+            execute
+          end
+        end
+
+        it 'cascade-deletes the descendant project consumer, its trigger, and its schedule',
+          :aggregate_failures do
+          execute
+
+          expect(Ai::Catalog::ItemConsumer.exists?(project_consumer.id)).to be(false)
+          expect(Ai::FlowTrigger.exists?(project_trigger.id)).to be(false)
+          expect(Ai::FlowSchedule.exists?(project_schedule.id)).to be(false)
+        end
+
+        context 'when the direct group consumer is an orphan with no service account' do
+          before do
+            direct_group_consumer.update!(service_account: nil)
+          end
+
+          it 'provisions a new service account and deletes the orphan', :aggregate_failures do
+            expect { execute }.to change { User.service_account.count }.by(1)
+
+            expect(execute).to be_success
+            expect(Ai::Catalog::ItemConsumer.exists?(direct_group_consumer.id)).to be(false)
+
+            inheritance_consumer = Ai::Catalog::ItemConsumer.find_by(group: group, item: item, kind: :inheritance)
+            expect(inheritance_consumer.service_account).to be_present
+          end
+        end
+      end
+    end
+  end
+
+  context 'when the project already inherits the item from its top-level group' do
+    let_it_be(:inherited_item) { create(:ai_catalog_flow, :public, :with_released_version, project: item_project) }
+
+    let_it_be(:inheritance_consumer) do
+      create(:ai_catalog_item_consumer, :inheritance, group: consumer_group, item: inherited_item)
+    end
+
+    let(:item) { inherited_item }
+    let(:parent_item_consumer) { nil }
+
+    it_behaves_like 'a failure',
+      "This agent or flow is already inherited from the group and can't be enabled separately"
+
+    it 'returns an :already_inherited reason' do
+      expect(execute.reason).to eq(:already_inherited)
+    end
+
+    context 'when the ai_catalog_group_inherited_consumers feature flag is disabled' do
+      before do
+        stub_feature_flags(ai_catalog_group_inherited_consumers: false)
+      end
+
+      # This isn't an ideal error within the flag disabled scenario, but it's an error protecting data integrity
+      # and so it can't be bypassed.
+      it_behaves_like 'a failure', "Agent or flow already enabled"
+    end
   end
 
   context 'when save fails' do
@@ -1701,7 +3381,7 @@ RSpec.describe Ai::Catalog::ItemConsumers::CreateService, feature_category: :wor
           :ai_catalog_item_consumer, :child_item_consumer, group: group, project: consumer_project
         )
         consumer.validate
-        allow(Ai::Catalog::ItemConsumer).to receive(:create).and_return(consumer)
+        allow(Ai::Catalog::ItemConsumer).to receive(:new).and_return(consumer)
       end
 
       it_behaves_like 'a failure', 'An agent or flow can only be enabled once per group or project'

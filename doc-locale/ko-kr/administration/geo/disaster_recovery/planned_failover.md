@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: 프라이머리 사이트를 보조 사이트로 승격하여 기본 점검 및 동기화 단계에 따라 최소한의 다운타임으로 GitLab을 마이그레이션하기 위해 Geo를 사용합니다.
 title: 계획된 페일오버를 위한 재해 복구
 ---

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Create an external audit event destination', feature_category: :audit_events do
+RSpec.describe 'Create an external audit event destination', :clean_gitlab_redis_rate_limiting, feature_category: :audit_events do
   include GraphqlHelpers
 
   let_it_be(:group) { create(:group) }
@@ -70,6 +70,8 @@ RSpec.describe 'Create an external audit event destination', feature_category: :
         }
       end
 
+      it_behaves_like 'a rate limited audit streaming destination mutation'
+
       it 'resolves group by full path' do
         expect(::Group).to receive(:find_by_full_path).with(group.full_path).twice
 
@@ -93,6 +95,23 @@ RSpec.describe 'Create an external audit event destination', feature_category: :
       it_behaves_like 'creates a legacy destination',
         AuditEvents::Group::ExternalStreamingDestination,
         -> { attributes }
+
+      context 'when the group is at the total destination limit' do
+        before do
+          stub_const('AuditEvents::Activatable::TOTAL_LIMIT', 1)
+          create(:audit_events_group_external_streaming_destination, :inactive, group: group)
+        end
+
+        it 'returns the limit error and does not create the destination', :aggregate_failures do
+          expect { mutate }.not_to change { AuditEvents::Group::ExternalStreamingDestination.count }
+
+          expect(mutation_response['errors']).to include(
+            'Maximum number of external audit event destinations (1) exceeded, including inactive ones. ' \
+              'Delete unused destinations to add more.'
+          )
+          expect(mutation_response['externalAuditEventDestination']).to be_nil
+        end
+      end
 
       context 'when category is aws' do
         let(:config) do

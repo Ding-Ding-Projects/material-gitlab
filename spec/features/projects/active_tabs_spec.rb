@@ -23,7 +23,7 @@ RSpec.describe 'Project active tab', :js, feature_category: :groups_and_projects
       visit project_path(project)
 
       within_testid('super-sidebar') do
-        expect(page).to have_selector('a[aria-current="page"]', count: 1)
+        expect(page).to have_css('a[aria-current="page"]', count: 1)
         expect(find('a[aria-current="page"]')).to have_content(project.name)
       end
     end
@@ -71,10 +71,14 @@ RSpec.describe 'Project active tab', :js, feature_category: :groups_and_projects
       visit project_issues_path(project)
     end
 
-    it_behaves_like 'page has active tab', 'Plan'
+    it_behaves_like 'page has active tab', 'Pinned'
+    it_behaves_like 'page has collapsed active tab', 'Plan'
 
     context 'on project Plan/Milestones' do
       before do
+        within_testid('super-sidebar') do
+          click_button('Plan')
+        end
         click_tab('Milestones')
       end
 
@@ -105,7 +109,8 @@ RSpec.describe 'Project active tab', :js, feature_category: :groups_and_projects
       visit project_project_members_path(project)
     end
 
-    it_behaves_like 'page has active tab', 'Manage'
+    it_behaves_like 'page has active tab', 'Pinned'
+    it_behaves_like 'page has collapsed active tab', 'Manage'
     it_behaves_like 'page has active sub tab', 'Members'
   end
 
@@ -162,7 +167,8 @@ RSpec.describe 'Project active tab', :js, feature_category: :groups_and_projects
           visit project_pipeline_path(project, pipeline)
         end
 
-        it_behaves_like 'page has active tab', _('Build')
+        it_behaves_like 'page has active tab', 'Pinned'
+        it_behaves_like 'page has collapsed active tab', _('Build')
         it_behaves_like 'page has active sub tab', _('Pipelines')
       end
 
@@ -171,7 +177,8 @@ RSpec.describe 'Project active tab', :js, feature_category: :groups_and_projects
           visit builds_project_pipeline_path(project, pipeline)
         end
 
-        it_behaves_like 'page has active tab', _('Build')
+        it_behaves_like 'page has active tab', 'Pinned'
+        it_behaves_like 'page has collapsed active tab', _('Build')
         it_behaves_like 'page has active sub tab', _('Pipelines')
       end
 
@@ -180,7 +187,8 @@ RSpec.describe 'Project active tab', :js, feature_category: :groups_and_projects
           visit failures_project_pipeline_path(project, pipeline)
         end
 
-        it_behaves_like 'page has active tab', _('Build')
+        it_behaves_like 'page has active tab', 'Pinned'
+        it_behaves_like 'page has collapsed active tab', _('Build')
         it_behaves_like 'page has active sub tab', _('Pipelines')
       end
 
@@ -189,7 +197,8 @@ RSpec.describe 'Project active tab', :js, feature_category: :groups_and_projects
           visit test_report_project_pipeline_path(project, pipeline)
         end
 
-        it_behaves_like 'page has active tab', _('Build')
+        it_behaves_like 'page has active tab', 'Pinned'
+        it_behaves_like 'page has collapsed active tab', _('Build')
         it_behaves_like 'page has active sub tab', _('Pipelines')
       end
     end

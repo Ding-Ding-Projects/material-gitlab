@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Analytics::AggregationEngines::Contributions, :click_house, time_travel_to: '2026-01-30',
   type: :aggregation_engine,
-  feature_category: :product_analytics do
+  feature_category: :value_stream_management do
   let(:engine) { described_class.new(context: engine_context) }
   let(:engine_context) { { scope: ClickHouse::Client::QueryBuilder.new(described_class.table_name) } }
 
@@ -126,6 +126,40 @@ end).to match_array(expected_ids)
   end
 
   describe 'dimensions' do
+    describe 'author_id' do
+      let(:contributions_data) do
+        [
+          { id: 1, author_id: 1, project: project1, created_at: 10.days.ago },
+          { id: 2, author_id: 1, project: project1, created_at: 10.days.ago },
+          { id: 3, author_id: 2, project: project1, created_at: 10.days.ago }
+        ]
+      end
+
+      it 'groups contributions by author_id' do
+        request = {
+          dimensions: [{ identifier: :author_id }],
+          metrics: [{ identifier: :total_count }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return(match_array([
+          { author_id: 1, total_count: 2 },
+          { author_id: 2, total_count: 1 }
+        ]))
+      end
+
+      it 'groups contributions by author_id with author request' do
+        request = {
+          dimensions: [{ identifier: :author }],
+          metrics: [{ identifier: :total_count }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return(match_array([
+          { author_id: 1, total_count: 2 },
+          { author_id: 2, total_count: 1 }
+        ]))
+      end
+    end
+
     describe 'created_at' do
       let(:contributions_data) do
         [
@@ -154,8 +188,8 @@ end).to match_array(expected_ids)
         }
 
         expect(engine).to execute_aggregation(request).and_return(match_array([
-          { created_at_weekly: 10.days.ago.beginning_of_week(:monday).to_date, total_count: 2 },
-          { created_at_weekly: 100.days.ago.beginning_of_week(:monday).to_date, total_count: 1 }
+          { created_at_granularity_weekly: 10.days.ago.beginning_of_week(:monday).to_date, total_count: 2 },
+          { created_at_granularity_weekly: 100.days.ago.beginning_of_week(:monday).to_date, total_count: 1 }
         ]))
       end
 
@@ -166,8 +200,8 @@ end).to match_array(expected_ids)
         }
 
         expect(engine).to execute_aggregation(request).and_return(match_array([
-          { created_at_daily: 10.days.ago.to_date, total_count: 2 },
-          { created_at_daily: 100.days.ago.to_date, total_count: 1 }
+          { created_at_granularity_daily: 10.days.ago.to_date, total_count: 2 },
+          { created_at_granularity_daily: 100.days.ago.to_date, total_count: 1 }
         ]))
       end
 
@@ -212,6 +246,30 @@ end).to match_array(expected_ids)
 
         expect(engine).to execute_aggregation(request).and_return([
           { total_count: 3 }
+        ])
+      end
+    end
+
+    describe 'author_id_not' do
+      it 'excludes a single author GlobalID' do
+        request = {
+          metrics: [{ identifier: :total_count }],
+          filters: [{ identifier: :author_id_not, values: "gid://gitlab/User/1" }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return([
+          { total_count: 2 }
+        ])
+      end
+
+      it 'excludes multiple author GlobalIDs' do
+        request = {
+          metrics: [{ identifier: :total_count }],
+          filters: [{ identifier: :author_id_not, values: %w[gid://gitlab/User/1 gid://gitlab/User/2] }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return([
+          { total_count: 1 }
         ])
       end
     end

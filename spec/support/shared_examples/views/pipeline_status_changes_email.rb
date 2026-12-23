@@ -39,6 +39,7 @@ RSpec.shared_examples 'pipeline status changes email' do
         expect(rendered).to have_content pipeline.user.name
 
         if status == :failed
+          expect(rendered).to have_content 'had 1 failed job'
           expect(rendered).to have_content build.name
           expect(rendered).to include("#{build.project.full_path}/-/jobs/#{build.id}") unless build.is_a?(Ci::Bridge)
         end

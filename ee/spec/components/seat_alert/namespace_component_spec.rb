@@ -35,7 +35,7 @@ RSpec.describe SeatAlert::NamespaceComponent, :aggregate_failures, :saas, featur
       end
 
       it 'renders the component' do
-        expect(component).to have_content('Your namespace is approaching its seat limit')
+        expect(component).to have_text('Your namespace is approaching its seat limit')
       end
     end
 
@@ -127,7 +127,7 @@ RSpec.describe SeatAlert::NamespaceComponent, :aggregate_failures, :saas, featur
       let(:billable_members_count) { 10 }
 
       it 'renders the reached component' do
-        expect(component).to have_content('Your namespace has reached its seat limit')
+        expect(component).to have_text('Your namespace has reached its seat limit')
       end
     end
 
@@ -139,7 +139,7 @@ RSpec.describe SeatAlert::NamespaceComponent, :aggregate_failures, :saas, featur
       let(:billable_members_count) { 12 }
 
       it 'renders the overage component' do
-        expect(component).to have_content('Your namespace has exceeded its seat limit')
+        expect(component).to have_text('Your namespace has exceeded its seat limit')
       end
     end
 
@@ -168,7 +168,7 @@ RSpec.describe SeatAlert::NamespaceComponent, :aggregate_failures, :saas, featur
         let(:subscription) { build_stubbed(:gitlab_subscription, :ultimate, namespace: group, seats: 3) }
 
         it 'still renders the component' do
-          expect(component).to have_content('Your namespace has reached its seat limit')
+          expect(component).to have_text('Your namespace has reached its seat limit')
         end
       end
     end
@@ -217,7 +217,7 @@ RSpec.describe SeatAlert::NamespaceComponent, :aggregate_failures, :saas, featur
           group: group
         ).and_return(false)
 
-        expect(component).to have_content(title)
+        expect(component).to have_text(title)
       end
     end
 

@@ -4,8 +4,10 @@ import { nextTick } from 'vue';
 import api from '~/api';
 import axios from '~/lib/utils/axios_utils';
 import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
+import Widget from '~/vue_merge_request_widget/components/widget/widget.vue';
 import LoadPerformanceWidget from 'ee/vue_merge_request_widget/widgets/load_performance/index.vue';
 import waitForPromises from 'helpers/wait_for_promises';
+import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import { baseLoadPerformance, headLoadPerformance } from '../../mock_data';
 
 describe('Load performance widget', () => {
@@ -17,13 +19,16 @@ describe('Load performance widget', () => {
     base_path: 'base.json',
   };
 
-  const createComponent = () => {
+  const findWidget = () => wrapper.findComponent(Widget);
+
+  const createComponent = ({ mrProps = {} } = {}) => {
     wrapper = mount(LoadPerformanceWidget, {
       propsData: {
         mr: {
           loadPerformance: {
             ...DEFAULT_LOAD_PERFORMANCE,
           },
+          ...mrProps,
         },
       },
     });
@@ -42,7 +47,7 @@ describe('Load performance widget', () => {
 
     await waitForPromises();
 
-    expect(wrapper.emitted('loaded')[1]).toContain(1);
+    expect(wrapper.emitted('loaded')).toEqual([[1, expect.any(String)]]);
   });
 
   describe('summary', () => {
@@ -149,6 +154,50 @@ describe('Load performance widget', () => {
       expect(listItems.at(1).text()).toBe('RPS: 8.99 (1.20) (+15%)');
       expect(listItems.at(2).text()).toBe('TTFB P95: 125.45 (24.23) (+24%)');
       expect(listItems.at(3).text()).toBe('Checks: 100.00%');
+    });
+  });
+
+  describe('"View report" button', () => {
+    const reportsTabPath = '/group/project/-/merge_requests/1/reports';
+    const reportPath = `${reportsTabPath}/load-performance`;
+    const { bindInternalEventDocument } = useMockInternalEventsTracking();
+
+    beforeEach(() => {
+      mock.onGet(DEFAULT_LOAD_PERFORMANCE.head_path).reply(HTTP_STATUS_OK, headLoadPerformance, {});
+      mock.onGet(DEFAULT_LOAD_PERFORMANCE.base_path).reply(HTTP_STATUS_OK, baseLoadPerformance, {});
+    });
+
+    describe('when the merge request has no reports tab', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+      });
+
+      it('is not rendered', () => {
+        expect(findWidget().props('actionButtons')).toHaveLength(0);
+      });
+    });
+
+    it('links to the report and navigates to it without a page reload', async () => {
+      createComponent({ mrProps: { reportsTabPath } });
+      await waitForPromises();
+
+      const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+      const pushState = jest.spyOn(window.history, 'pushState');
+      const dispatchEvent = jest.spyOn(window, 'dispatchEvent');
+      const [button] = findWidget().props('actionButtons');
+
+      expect(button).toMatchObject({ text: 'View report', href: reportPath });
+
+      button.onClick(button, { preventDefault: jest.fn() });
+
+      expect(pushState).toHaveBeenCalledWith(null, null, reportPath);
+      expect(dispatchEvent).toHaveBeenCalledWith(expect.any(PopStateEvent));
+      expect(trackEventSpy).toHaveBeenCalledWith(
+        'click_view_report_on_merge_request_widget',
+        { label: 'load_performance' },
+        undefined,
+      );
     });
   });
 });

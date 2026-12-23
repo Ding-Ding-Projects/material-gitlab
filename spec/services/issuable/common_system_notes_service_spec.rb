@@ -19,21 +19,21 @@ RSpec.describe Issuable::CommonSystemNotesService, feature_category: :team_plann
 
     context 'and issuable is an Issue' do
       it 'creates a system note for due_date set' do
-        issuable.update!(due_date: Date.today)
+        issuable.update!(due_date: Date.current)
 
         expect { execute_notes_service }.to change { issuable.notes.count }.from(0).to(1)
         expect(issuable.notes.last.note).to match('changed due date to')
       end
 
       it 'creates a system note for start_date set' do
-        issuable.update!(start_date: Date.today)
+        issuable.update!(start_date: Date.current)
 
         expect { execute_notes_service }.to change { issuable.notes.count }.from(0).to(1)
         expect(issuable.notes.last.note).to match('changed start date to')
       end
 
       it 'creates a note when both start and due date are changed' do
-        issuable.update!(start_date: Date.today, due_date: 1.week.from_now)
+        issuable.update!(start_date: Date.current, due_date: 1.week.from_now)
 
         expect { execute_notes_service }.to change { issuable.notes.count }.from(0).to(1)
         expect(issuable.notes.last.note).to match(/changed start date to.+and changed due date to/)
@@ -45,21 +45,21 @@ RSpec.describe Issuable::CommonSystemNotesService, feature_category: :team_plann
       let(:dates_source) { create(:work_items_dates_source, work_item: issuable) }
 
       it 'creates a system note for due_date set' do
-        dates_source.update!(due_date: Date.today)
+        dates_source.update!(due_date: Date.current)
 
         expect { execute_notes_service }.to change { issuable.notes.count }.from(0).to(1)
         expect(issuable.notes.last.note).to match('changed due date to')
       end
 
       it 'creates a system note for start_date set' do
-        dates_source.update!(start_date: Date.today)
+        dates_source.update!(start_date: Date.current)
 
         expect { execute_notes_service }.to change { issuable.notes.count }.from(0).to(1)
         expect(issuable.notes.last.note).to match('changed start date to')
       end
 
       it 'creates a note when both start and due date are changed' do
-        dates_source.update!(start_date: Date.today, due_date: 1.week.from_now)
+        dates_source.update!(start_date: Date.current, due_date: 1.week.from_now)
 
         expect { execute_notes_service }.to change { issuable.notes.count }.from(0).to(1)
         expect(issuable.notes.last.note).to match(/changed start date to.+and changed due date to/)
@@ -93,7 +93,9 @@ RSpec.describe Issuable::CommonSystemNotesService, feature_category: :team_plann
 
     context 'with merge requests Draft note' do
       context 'and adding Draft note' do
-        let(:issuable) { create(:merge_request, title: "merge request") }
+        let(:issuable) do
+          create(:merge_request, :skip_diff_creation, source_project: project, title: "merge request")
+        end
 
         it_behaves_like 'system note creation',
           { title: "Draft: merge request" },
@@ -109,7 +111,9 @@ RSpec.describe Issuable::CommonSystemNotesService, feature_category: :team_plann
       end
 
       context 'and removing Draft note' do
-        let(:issuable) { create(:merge_request, title: "Draft: merge request") }
+        let(:issuable) do
+          create(:merge_request, :skip_diff_creation, source_project: project, title: "Draft: merge request")
+        end
 
         it_behaves_like 'system note creation', { title: "merge request" }, 'marked this merge request as **ready**'
 
@@ -146,7 +150,7 @@ RSpec.describe Issuable::CommonSystemNotesService, feature_category: :team_plann
     it 'does not create system note for title and description' do
       issuable.save!
 
-      expect { subject }.not_to change { issuable.notes.count }
+      expect { execute_notes_service }.not_to change { issuable.notes.count }
     end
 
     it 'creates a resource label event for labels added' do
@@ -155,7 +159,7 @@ RSpec.describe Issuable::CommonSystemNotesService, feature_category: :team_plann
       issuable.labels << label
       issuable.save!
 
-      expect { subject }.to change { issuable.resource_label_events.count }.from(0).to(1)
+      expect { execute_notes_service }.to change { issuable.resource_label_events.count }.from(0).to(1)
 
       event = issuable.reload.resource_label_events.last
 
@@ -169,11 +173,11 @@ RSpec.describe Issuable::CommonSystemNotesService, feature_category: :team_plann
       let_it_be(:issuable) { create(:issue, project: project, milestone: milestone) }
 
       it 'does not create a system note for milestone set' do
-        expect { subject }.not_to change { issuable.notes.count }
+        expect { execute_notes_service }.not_to change { issuable.notes.count }
       end
 
       it 'creates a milestone change event' do
-        expect { subject }.to change { ResourceMilestoneEvent.count }.from(0).to(1)
+        expect { execute_notes_service }.to change { ResourceMilestoneEvent.count }.from(0).to(1)
       end
     end
 

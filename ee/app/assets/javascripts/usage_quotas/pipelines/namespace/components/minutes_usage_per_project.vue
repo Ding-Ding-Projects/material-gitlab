@@ -1,11 +1,6 @@
 <script>
 import { GlTab, GlTabs } from '@gitlab/ui';
-import HelpPopover from '~/vue_shared/components/help_popover.vue';
-import {
-  CI_CD_MINUTES_USAGE,
-  SHARED_RUNNER_USAGE,
-  SHARED_RUNNER_POPOVER_OPTIONS,
-} from '../constants';
+import { CI_CD_MINUTES_USAGE, SHARED_RUNNER_USAGE } from '../constants';
 import MinutesUsagePerProjectChart from './minutes_usage_per_project_chart.vue';
 import NoMinutesAlert from './no_minutes_alert.vue';
 
@@ -14,7 +9,6 @@ export default {
   components: {
     MinutesUsagePerProjectChart,
     NoMinutesAlert,
-    HelpPopover,
     GlTab,
     GlTabs,
   },
@@ -35,7 +29,6 @@ export default {
   },
   CI_CD_MINUTES_USAGE,
   SHARED_RUNNER_USAGE,
-  SHARED_RUNNER_POPOVER_OPTIONS,
 };
 </script>
 
@@ -49,13 +42,7 @@ export default {
         data-testid="minutes-by-project"
       />
     </gl-tab>
-    <gl-tab>
-      <template #title>
-        <div id="shared-runner-message-popover-container" class="gl-flex">
-          <span class="gl-mr-2">{{ $options.SHARED_RUNNER_USAGE }}</span>
-          <help-popover :options="$options.SHARED_RUNNER_POPOVER_OPTIONS" />
-        </div>
-      </template>
+    <gl-tab :title="$options.SHARED_RUNNER_USAGE">
       <no-minutes-alert v-if="!hasSharedRunnersMinutes" />
       <minutes-usage-per-project-chart
         v-else

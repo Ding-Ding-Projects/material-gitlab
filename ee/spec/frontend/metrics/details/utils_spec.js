@@ -8,7 +8,7 @@ import {
 } from 'ee/metrics/details/utils';
 import setWindowLocation from 'helpers/set_window_location_helper';
 import { useFakeDate } from 'helpers/fake_date';
-import { METRIC_TYPE } from 'ee/metrics//constants';
+import { METRIC_TYPE } from 'ee/metrics/constants';
 import {
   mockSumMetricWithNoTracesResponse,
   mockSumMetricWithTracesResponse,
@@ -162,14 +162,16 @@ describe('viewTracesUrlWithMetric', () => {
 });
 
 describe('isHistogram', () => {
-  it.each`
+  describe.each`
     metricType                | expected
     ${'Histogram'}            | ${true}
     ${'ExponentialHistogram'} | ${true}
     ${'Sum'}                  | ${false}
     ${'Gauge'}                | ${false}
-  `('returns $expected when metric type is $metricType', ({ metricType, expected }) => {
-    expect(isHistogram(metricType)).toBe(expected);
+  `('when metric type is $metricType', ({ metricType, expected }) => {
+    it(`returns ${expected}`, () => {
+      expect(isHistogram(metricType)).toBe(expected);
+    });
   });
 });
 

@@ -92,7 +92,7 @@ RSpec.describe 'Group-saml single-sign on registration flow', :js, :saas, featur
       end
 
       it_behaves_like 'auto accepts terms and redirects to the group path', -> do
-        expect(page).to have_link(href: user_path(user), visible: :hidden)
+        expect(page).to have_link(href: user_path(user))
       end
     end
 

@@ -60,7 +60,7 @@ RSpec.describe Gitlab::Geo::JwtRequestDecoder, feature_category: :geo_replicatio
       travel_to(2.minutes.ago) { expect { subject.decode }.to raise_error(Gitlab::Geo::InvalidSignatureTimeError) }
     end
 
-    context 'surfaces raised errors' do
+    context 'when errors are raised' do
       where(:raised_error, :expected_error) do
         [
           [Gitlab::Geo::InvalidDecryptionKeyError, Gitlab::Geo::InvalidDecryptionKeyError],
@@ -91,6 +91,22 @@ RSpec.describe Gitlab::Geo::JwtRequestDecoder, feature_category: :geo_replicatio
 
     it 'returns false when one given data doesnt match its corresponding decoded one' do
       expect(subject.valid_attributes?(input: 123, other_input: 'wrong value')).to be_falsey
+    end
+  end
+
+  describe '#valid_scope?' do
+    let(:data) { { scope: 'group/project' } }
+
+    it 'returns true when the decoded scope matches' do
+      expect(subject.valid_scope?('group/project')).to be_truthy
+    end
+
+    it 'returns false when the decoded scope differs' do
+      expect(subject.valid_scope?('group/other')).to be_falsey
+    end
+
+    it 'returns false when the header cannot be decoded' do
+      expect(described_class.new('invalid').valid_scope?('group/project')).to be_falsey
     end
   end
 end

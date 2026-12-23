@@ -21,6 +21,8 @@ module API
         namespace 'pages' do
           desc 'Indicates that pages API is enabled and auth token is valid' do
             detail 'This feature was introduced in GitLab 12.10.'
+            success code: 204
+            tags %w[pages]
           end
           route_setting :authorization, skip_granular_token_authorization: :pages_token_auth
           get "status" do
@@ -29,6 +31,11 @@ module API
 
           desc 'Get GitLab Pages domain configuration by hostname' do
             detail 'This feature was introduced in GitLab 12.3.'
+            success [
+              { code: 200, model: Entities::Internal::Pages::VirtualDomain },
+              { code: 204, message: 'No domain for this host' }
+            ]
+            tags %w[pages]
           end
           params do
             requires :host, type: String, desc: 'The host to query for'

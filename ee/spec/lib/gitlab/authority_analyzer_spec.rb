@@ -13,11 +13,11 @@ RSpec.describe Gitlab::AuthorityAnalyzer do
 
     let(:commits) do
       [
-        double(:commit, author: author),
-        double(:commit, author: user_a),
-        double(:commit, author: user_a),
-        double(:commit, author: user_b),
-        double(:commit, author: author)
+        instance_double(Commit, author: author),
+        instance_double(Commit, author: user_a),
+        instance_double(Commit, author: user_a),
+        instance_double(Commit, author: user_b),
+        instance_double(Commit, author: author)
       ]
     end
 

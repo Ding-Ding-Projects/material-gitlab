@@ -4,7 +4,6 @@ module Projects
   module Prometheus
     module Alerts
       class NotifyService < ::BaseProjectService
-        include Gitlab::Utils::StrongMemoize
         include ::AlertManagement::Responses
 
         # This set of keys identifies a payload as a valid Prometheus
@@ -25,6 +24,14 @@ module Projects
         # https://gitlab.com/gitlab-com/gl-infra/production/-/issues/6086
         PROCESS_MAX_ALERTS = 100
 
+        def self.processable?(payload)
+          # Workaround for https://gitlab.com/gitlab-org/gitlab/-/issues/220496
+          return false unless payload
+
+          REQUIRED_PAYLOAD_KEYS.subset?(payload.keys.to_set) &&
+            payload['version'] == SUPPORTED_VERSION
+        end
+
         def initialize(project, params)
           super(project: project, params: params.to_h)
         end
@@ -39,14 +46,6 @@ module Projects
           process_prometheus_alerts(integration)
 
           created
-        end
-
-        def self.processable?(payload)
-          # Workaround for https://gitlab.com/gitlab-org/gitlab/-/issues/220496
-          return false unless payload
-
-          REQUIRED_PAYLOAD_KEYS.subset?(payload.keys.to_set) &&
-            payload['version'] == SUPPORTED_VERSION
         end
 
         private

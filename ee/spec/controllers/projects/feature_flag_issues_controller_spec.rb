@@ -128,7 +128,7 @@ RSpec.describe Projects::FeatureFlagIssuesController, feature_category: :feature
       }])
     end
 
-    it 'does not make N+1 queries' do
+    it 'does not make N+1 queries', :request_store do
       feature_flag, _, _ = setup
       sign_in(developer)
 

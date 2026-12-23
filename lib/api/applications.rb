@@ -3,8 +3,11 @@
 module API
   # External applications API
   class Applications < ::API::Base
+    helpers ::API::Helpers::Authz::GranularScopesHelpers
+
+    APPLICATION_ACCESS_VALUES = ::Authz::GranularScopes::InstanceBoundaryRule::ALLOWED_ACCESS.map(&:to_s).freeze
+
     before do
-      set_current_organization
       authenticated_as_admin!
     end
 
@@ -12,12 +15,18 @@ module API
 
     resource :applications do
       desc 'Create a new application' do
-        detail 'This feature was introduced in GitLab 10.5'
+        detail 'Creates an application. Declaring granular scopes records the fine-grained permissions of the ' \
+          'application, as a set of access levels and permissions. GitLab creates the application and stores this ' \
+          'set in one step. If GitLab rejects the set, it does not create the application. While an application ' \
+          'has granular scopes, GitLab adds the `granular` scope to its `scopes`. The `granular_scopes` parameter ' \
+          'is behind a feature flag named `granular_oauth_tokens`, disabled by default. The `granular_scopes` ' \
+          'parameter was [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/631825) in GitLab 19.6.'
         success code: 200, model: Entities::ApplicationWithSecret
         failure [
           { code: 400, message: 'Bad request' },
           { code: 401, message: 'Unauthorized' },
-          { code: 403, message: 'Forbidden' }
+          { code: 403, message: 'Forbidden' },
+          { code: 404, message: 'Not found' }
         ]
         tags ['applications']
       end
@@ -25,30 +34,43 @@ module API
         requires :name, type: String, desc: 'Name of the application.', documentation: { example: 'MyApplication' }
         requires :redirect_uri, type: String, desc: 'Redirect URI of the application.', documentation: { example: 'https://redirect.uri' }
         requires :scopes, type: String,
-          desc: 'Scopes of the application. You can specify multiple scopes by separating\
-                                 each scope using a space',
+          desc: 'Scopes available to the application. Separate multiple scopes with a space.',
           allow_blank: false
 
         optional :confidential,
           type: Boolean,
           default: true,
-          desc: 'The application is used where the client secret can be kept confidential. Native mobile apps \
-                        and Single Page Apps are considered non-confidential. Defaults to true if not supplied'
+          desc: 'If `true`, the application can securely store client credentials, such as the client secret. ' \
+            'Non-confidential applications (such as native mobile apps and Single Page Apps) might expose client ' \
+            'credentials.'
+        use :granular_scope_params, access_values: APPLICATION_ACCESS_VALUES
       end
-      route_setting :authorization, permissions: :create_oauth_application, boundary_type: :instance
+      route_setting :authorization, permissions: :create_oauth_application, boundary_type: :instance,
+        assignable_when: [:admin]
       post do
-        application = ::Authn::OauthApplication.new(declared_params)
-        application.organization = Current.organization
+        # granular_scopes is nil when not sent and [] when sent empty, which declares an empty set
+        service = ::Applications::CreateService.new(current_user, request,
+          declared_params(include_missing: false).merge(organization: Current.organization),
+          access_token: access_token)
+        application = service.execute
+        declaration = service.declaration
 
-        if application.save
-          present application, with: Entities::ApplicationWithSecret
-        else
-          render_validation_error! application
-        end
+        render_granular_scopes_declaration_error!(declaration) if declaration&.error?
+        render_validation_error!(application, :forbidden) if service.error_reason == :forbidden
+        render_validation_error!(application) unless application.persisted?
+
+        ActiveRecord::Associations::Preloader.new(
+          records: [application], associations: { granular_scopes: :namespace }
+        ).call
+
+        present application, with: Entities::ApplicationWithSecret,
+          with_granular_scopes: Feature.enabled?(:granular_oauth_tokens, current_user),
+          project_ids_by_namespace_id: project_ids_by_namespace_id_for([application]),
+          warnings: declaration&.payload&.dig(:warnings)
       end
 
       desc 'Get applications' do
-        detail 'List all registered applications'
+        detail 'List all registered applications. The `secret` value is not returned.'
         success Entities::Application
         is_array true
         failure [
@@ -57,10 +79,66 @@ module API
         ]
         tags ['applications']
       end
-      route_setting :authorization, permissions: :read_oauth_application, boundary_type: :instance
+      route_setting :authorization, permissions: :read_oauth_application, boundary_type: :instance,
+        assignable_when: [:admin]
       get do
         applications = ApplicationsFinder.new.execute
         present applications, with: Entities::Application
+      end
+
+      desc 'Update an application' do
+        detail 'Updates an instance application. You cannot update the `redirect_uri` and `confidential` ' \
+          'attributes of an existing application. To change them, delete the application and create it again. ' \
+          '`granular_scopes` replaces the declared set of access levels and permissions, and an empty array clears ' \
+          'it. When an application that already declared a set gets a different one, GitLab revokes the consent ' \
+          'that users gave to the application, together with their access tokens and authorization codes. The ' \
+          '`granular_scopes` parameter requires the `granular_oauth_tokens` feature flag.'
+        success code: 200, model: Entities::Application
+        failure [
+          { code: 400, message: 'Bad request' },
+          { code: 401, message: 'Unauthorized' },
+          { code: 403, message: 'Forbidden' },
+          { code: 404, message: 'Not found' }
+        ]
+        tags ['applications']
+      end
+      params do
+        requires :id, type: Integer, desc: 'ID of the application. Not the `application_id`, which is the OAuth ' \
+                                       'client ID.'
+        optional :name, type: String, desc: 'Name of the application.', documentation: { example: 'MyApplication' }
+        optional :scopes, type: String,
+          desc: 'Scopes available to the application. Separate multiple scopes with a space.',
+          allow_blank: false
+        use :granular_scope_params, access_values: APPLICATION_ACCESS_VALUES
+      end
+      route_setting :authorization, permissions: :update_oauth_application, boundary_type: :instance,
+        assignable_when: [:admin]
+      put ':id' do
+        application = ApplicationsFinder.new(params).execute
+        break not_found!('Application') unless application
+
+        # The policy refuses dynamically registered and CIMD applications, which the finder also returns
+        authorize! :update_oauth_application, application
+
+        # granular_scopes is nil when not sent, which keeps the declared set, and [] when sent empty
+        update_params = declared_params(include_missing: false).except(:id)
+        granular_oauth_tokens = Feature.enabled?(:granular_oauth_tokens, current_user)
+
+        if update_params.key?(:granular_scopes) && !granular_oauth_tokens
+          render_api_error!('Fine-grained OAuth tokens are disabled.', :not_found)
+        end
+
+        service = ::Authn::Applications::UpdateService.new(
+          current_user, application, update_params, access_token: access_token
+        )
+        application = service.execute
+        declaration = service.declaration
+
+        render_granular_scopes_declaration_error!(declaration) if declaration&.error?
+        render_validation_error!(application, :forbidden) if service.error_reason == :forbidden
+        render_validation_error!(application) unless application.errors.empty?
+
+        present application, with: Entities::Application, **granular_scopes_present_options(application, declaration)
       end
 
       desc 'Delete an application' do
@@ -74,9 +152,11 @@ module API
         tags ['applications']
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the application (not the application_id)'
+        requires :id, type: Integer, desc: 'ID of the application. Not the `application_id`, which is the OAuth ' \
+                                       'client ID.'
       end
-      route_setting :authorization, permissions: :delete_oauth_application, boundary_type: :instance
+      route_setting :authorization, permissions: :delete_oauth_application, boundary_type: :instance,
+        assignable_when: [:admin]
       delete ':id' do
         application = ApplicationsFinder.new(params).execute
         break not_found!('Application') unless application
@@ -97,9 +177,11 @@ module API
         tags ['applications']
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of the application (not the application_id)'
+        requires :id, type: Integer, desc: 'ID of the application. Not the `application_id`, which is the OAuth ' \
+                                       'client ID.'
       end
-      route_setting :authorization, permissions: :renew_secret_oauth_application, boundary_type: :instance
+      route_setting :authorization, permissions: :renew_secret_oauth_application, boundary_type: :instance,
+        assignable_when: [:admin]
       post ':id/renew-secret' do
         application = ApplicationsFinder.new(params).execute
         break not_found!('Application') unless application

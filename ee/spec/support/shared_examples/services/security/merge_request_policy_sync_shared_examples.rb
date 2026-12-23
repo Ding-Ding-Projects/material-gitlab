@@ -17,11 +17,19 @@ RSpec.shared_examples_for 'synchronizes policies for a merge request' do
     end
 
     it 'schedules background jobs to sync policy approval rules' do
+      create(:report_approver_rule, :license_scanning, merge_request: merge_request)
+
       expect(Ci::SyncReportsToReportApprovalRulesWorker).to receive(:perform_async).ordered.with(head_pipeline.id)
       expect(Security::ScanResultPolicies::SyncMergeRequestApprovalsWorker)
         .to receive(:perform_async).ordered.with(head_pipeline.id, merge_request.id)
       expect(Security::UnenforceablePolicyRulesPipelineNotificationWorker)
         .to receive(:perform_async).ordered.with(head_pipeline.id)
+
+      execute
+    end
+
+    it 'does not schedule Ci::SyncReportsToReportApprovalRulesWorker without merge request approval rules' do
+      expect(Ci::SyncReportsToReportApprovalRulesWorker).not_to receive(:perform_async)
 
       execute
     end

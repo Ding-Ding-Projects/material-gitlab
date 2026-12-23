@@ -35,11 +35,17 @@ variables:
 
 include:
   - local: .gitlab/ci/version.yml
+  - local: .gitlab/ci/git-object-pool.yml
+  - local: .gitlab/ci/default-retry.yml
 
 default:
   tags:
     - gitlab-org
   image: ${GITLAB_DEPENDENCY_PROXY_ADDRESS}ruby:${RUBY_VERSION}
+  retry: !reference [.default-retry, retry]
+  hooks:
+    pre_get_sources_script:
+      - !reference [.git-object-pool, hooks, pre_get_sources_script]
   cache:
     key: "$[[inputs.gem_name]]-${RUBY_VERSION}"
     paths:
@@ -62,6 +68,7 @@ default:
   needs:
     - pipeline: $PARENT_PIPELINE_ID
       job: clone-gitlab-repo
+      optional: true
 
 .ruby_matrix:
   extends: .repo-from-artifacts

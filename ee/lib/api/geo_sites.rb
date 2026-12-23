@@ -44,55 +44,55 @@ module API
         tags %w[geo]
       end
       params do
-        optional :primary, type: Boolean, desc: 'Specifying whether this site will be primary. Defaults to false.'
-        optional :enabled, type: Boolean, desc: 'Specifying whether this site will be enabled. Defaults to true.'
+        optional :primary, type: Boolean, default: false, desc: 'If `true`, the site is the primary Geo site.'
+        optional :enabled, type: Boolean, default: true, desc: 'If `true`, the Geo site is enabled.'
         requires :name, type: String,
-          desc: 'The unique identifier for the Geo site. Must match `geo_node_name` if it is set in `gitlab.rb`, ' \
-                'otherwise it must match `external_url`'
-        requires :url, type: String, desc: 'The user-facing URL for the Geo site'
+          desc: 'Unique identifier for the Geo site. Must match `geo_node_name` if it is set in `gitlab.rb`, ' \
+                'otherwise it must match `external_url`.'
+        requires :url, type: String, desc: 'User-facing URL of the Geo site.'
         optional :internal_url, type: String,
-          desc: 'The URL defined on the primary site that secondary site should use to contact it. ' \
-                'Returns `url` if not set.'
-        optional :files_max_capacity, type: Integer,
-          desc: 'Control the maximum concurrency of LFS/attachment backfill for this secondary site. Defaults to 10.'
-        optional :repos_max_capacity, type: Integer,
-          desc: 'Control the maximum concurrency of repository backfill for this secondary site. Defaults to 25.'
-        optional :verification_max_capacity, type: Integer,
-          desc: 'Control the maximum concurrency of repository verification for this site. Defaults to 100.'
-        optional :container_repositories_max_capacity, type: Integer,
-          desc: 'Control the maximum concurrency of container repository sync for this site. Defaults to 10.'
-        optional :sync_object_storage, type: Boolean,
-          desc: 'Flag indicating if the secondary Geo site will replicate blobs in Object Storage. Defaults to false.'
+          desc: 'URL defined on the primary site that secondary sites use to contact it. Returns `url` if not set.'
+        optional :files_max_capacity, type: Integer, default: 10, values: 0..,
+          desc: 'Maximum concurrency of LFS and attachment backfill for the secondary site.'
+        optional :repos_max_capacity, type: Integer, default: 10, values: 0..,
+          desc: 'Maximum concurrency of repository backfill for the secondary site.'
+        optional :verification_max_capacity, type: Integer, default: 10, values: 0..,
+          desc: 'Maximum concurrency of verification for the site.'
+        optional :container_repositories_max_capacity, type: Integer, default: 2, values: 0..,
+          desc: 'Maximum concurrency of container repository sync for the site.'
+        optional :sync_object_storage, type: Boolean, default: false,
+          desc: 'If `true`, the secondary Geo site replicates blobs in object storage.'
         optional :selective_sync_type, type: String,
           desc: 'Limit syncing to only specific groups, or shards. Valid values: `"namespaces"`, `"shards"`, or `null`'
         optional :selective_sync_shards, type: Array[String],
           coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce,
-          desc: 'The repository storages whose projects should be synced, if `selective_sync_type` == `shards`'
+          desc: 'Repository storages to sync projects from if `selective_sync_type` is `shards`.'
         optional :selective_sync_namespace_ids, as: :namespace_ids, type: Array[Integer],
           coerce_with: Validations::Types::CommaSeparatedToIntegerArray.coerce,
-          desc: 'The IDs of groups that should be synced, if `selective_sync_type` == `namespaces`'
+          desc: 'IDs of groups to sync if `selective_sync_type` is `namespaces`.'
         optional :selective_sync_organization_ids,
           as: :organization_ids,
           type: Array[Integer],
           coerce_with: Validations::Types::CommaSeparatedToIntegerArray.coerce,
-          desc: 'The IDs of organizations that should be synced, if `selective_sync_type` == `organizations`'
+          desc: 'IDs of organizations to sync if `selective_sync_type` is `organizations`.'
         optional :minimum_reverification_interval, type: Integer,
-          desc: 'The interval (in days) in which the repository verification is valid. Once expired, it ' \
-                'will be reverified. This has no effect when set on a secondary site.'
+          desc: 'Interval, in days, after which verification expires and is repeated. Has no effect when ' \
+                'set on a secondary site.'
         optional :checksum_mismatch_report_threshold, type: Integer,
-          desc: 'The number of consecutive checksum mismatches on a secondary before it reports the resource ' \
-                'to the primary for self-heal re-verification. Read from the secondary site; has no effect ' \
-                'when set on the primary.'
+          desc: 'Number of consecutive checksum mismatches on a secondary site before it reports the resource to the ' \
+                'primary for self-heal re-verification. Read from the secondary site, and has no effect when set on ' \
+                'the primary.'
         optional :checksum_mismatch_self_heal_cooldown_minutes, type: Integer,
-          desc: 'The minimum time (in minutes) between self-heal re-verification triggers for the same ' \
-                'resource. Both the primary and each secondary use their own value: secondaries use it to ' \
-                'throttle re-reporting the same resource, and the primary uses it to throttle re-verifying an ' \
+          desc: 'Minimum time, in minutes, between self-heal re-verification triggers for the same resource. The ' \
+                'primary and each secondary site use their own value. Secondary sites use it to throttle ' \
+                're-reporting the same resource, and the primary uses it to throttle re-verifying an ' \
                 'already-verified resource.'
-        optional :blob_download_timeout, type: Integer,
+        optional :blob_download_timeout, type: Integer, default: 28800, values: 1..86400,
           desc: 'Maximum time (in seconds) for blob downloads during Geo sync. ' \
-                'Defaults to 28800 (8 hours). Maximum is 86400 (24 hours).'
+            '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/569919) in GitLab 18.10.'
       end
-      route_setting :authorization, permissions: :create_geo_site, boundary_type: :instance
+      route_setting :tier, :premium
+      route_setting :authorization, permissions: :create_geo_site, boundary_type: :instance, assignable_when: [:admin]
       post do
         create_params = declared_params(include_missing: false)
 
@@ -122,7 +122,8 @@ module API
       params do
         use :pagination
       end
-      route_setting :authorization, permissions: :read_geo_site, boundary_type: :instance
+      route_setting :tier, :premium
+      route_setting :authorization, permissions: :read_geo_site, boundary_type: :instance, assignable_when: [:admin]
       get do
         sites = GeoNode.all
 
@@ -132,7 +133,9 @@ module API
       # Example request:
       #   GET /geo_sites/status
       desc 'List all Geo site statuses' do
-        detail 'Lists all Geo site statuses.'
+        detail 'Lists all Geo site statuses. When the legacy `geo_upload_replication` and ' \
+          '`geo_upload_force_primary_checksumming` feature flags are disabled, the `uploads_*` fields are the sum ' \
+          'of the values for each upload type.'
         summary 'Get all Geo site statuses'
         success code: 200, model: ::API::Entities::GeoSiteStatus
         failure [
@@ -146,7 +149,8 @@ module API
       params do
         use :pagination
       end
-      route_setting :authorization, permissions: :read_geo_site, boundary_type: :instance
+      route_setting :tier, :premium
+      route_setting :authorization, permissions: :read_geo_site, boundary_type: :instance, assignable_when: [:admin]
       get '/status' do
         status = GeoNodeStatus.all
 
@@ -183,7 +187,8 @@ module API
           ]
           tags %w[geo]
         end
-        route_setting :authorization, permissions: :read_geo_site, boundary_type: :instance
+        route_setting :tier, :premium
+        route_setting :authorization, permissions: :read_geo_site, boundary_type: :instance, assignable_when: [:admin]
         get do
           not_found!('GeoSite') unless geo_site
 
@@ -193,7 +198,10 @@ module API
         # Example request:
         #   GET /geo_sites/:id/status
         desc 'Retrieve a Geo site status' do
-          detail 'Retrieves the status for a specified Geo site.'
+          detail 'Retrieves the status for a specified Geo site. When the legacy `geo_upload_replication` and ' \
+            '`geo_upload_force_primary_checksumming` feature flags are disabled, the `uploads_*` fields are the sum ' \
+            'of the values for each upload type. The `health_status` field is either `Healthy` or `Unhealthy`. The ' \
+            '`health` field can be empty, `Healthy`, or contain the actual error message.'
           summary 'Get Geo metrics for a single site'
           success code: 200, model: ::API::Entities::GeoSiteStatus
           failure [
@@ -206,9 +214,10 @@ module API
         end
         params do
           optional :refresh, type: Boolean,
-            desc: 'Attempt to fetch the latest status from the Geo site directly, ignoring the cache'
+            desc: 'If `true`, fetches the latest status from the Geo site directly, ignoring the cache.'
         end
-        route_setting :authorization, permissions: :read_geo_site, boundary_type: :instance
+        route_setting :tier, :premium
+        route_setting :authorization, permissions: :read_geo_site, boundary_type: :instance, assignable_when: [:admin]
         get 'status' do
           not_found!('GeoSite') unless geo_site
 
@@ -221,7 +230,8 @@ module API
         #   POST /geo_sites/:id/repair
         desc 'Repair a Geo site' do
           detail 'Repairs the OAuth authentication of a Geo site if there is an OAuth synchronization problem ' \
-            'between the primary or secondary Geo sites.'
+            'between the primary or secondary Geo sites. In that case, the message `There are no OAuth application ' \
+            'defined for this Geo node.` might be displayed.'
           summary 'Repair authentication of the Geo site'
           success code: 200, model: ::API::Entities::GeoSiteStatus
           failure [
@@ -232,7 +242,8 @@ module API
           ]
           tags %w[geo]
         end
-        route_setting :authorization, permissions: :repair_geo_site, boundary_type: :instance
+        route_setting :tier, :premium
+        route_setting :authorization, permissions: :repair_geo_site, boundary_type: :instance, assignable_when: [:admin]
         post 'repair' do
           not_found!('GeoSite') unless geo_site
 
@@ -259,55 +270,55 @@ module API
           tags %w[geo]
         end
         params do
-          optional :enabled, type: Boolean, desc: 'Flag indicating if the Geo site is enabled'
+          optional :enabled, type: Boolean, desc: 'If `true`, the Geo site is enabled.'
           optional :name, type: String,
-            desc: 'The unique identifier for the Geo site. Must match `geo_node_name` if it is set in gitlab.rb, ' \
-                  'otherwise it must match `external_url`'
-          optional :url, type: String, desc: 'The user-facing URL of the Geo site'
+            desc: 'Unique identifier for the Geo site. Must match `geo_node_name` if it is set in `gitlab.rb`, ' \
+                  'otherwise it must match `external_url`.'
+          optional :url, type: String, desc: 'User-facing URL of the Geo site.'
           optional :internal_url, type: String,
-            desc: 'The URL defined on the primary site that secondary sites should use to contact it. ' \
-                  'Returns `url` if not set.'
-          optional :files_max_capacity, type: Integer,
-            desc: 'Control the maximum concurrency of LFS/attachment backfill for this secondary site'
-          optional :repos_max_capacity, type: Integer,
-            desc: 'Control the maximum concurrency of repository backfill for this secondary site'
-          optional :verification_max_capacity, type: Integer,
-            desc: 'Control the maximum concurrency of repository verification for this site'
-          optional :container_repositories_max_capacity, type: Integer,
-            desc: 'Control the maximum concurrency of container repository sync for this site'
+            desc: 'URL defined on the primary site that secondary sites use to contact it. Returns `url` if not set.'
+          optional :files_max_capacity, type: Integer, values: 0..,
+            desc: 'Maximum concurrency of LFS and attachment backfill for the secondary site.'
+          optional :repos_max_capacity, type: Integer, values: 0..,
+            desc: 'Maximum concurrency of repository backfill for the secondary site.'
+          optional :verification_max_capacity, type: Integer, values: 0..,
+            desc: 'Maximum concurrency of verification for the site.'
+          optional :container_repositories_max_capacity, type: Integer, values: 0..,
+            desc: 'Maximum concurrency of container repository sync for the site.'
           optional :sync_object_storage, type: Boolean,
-            desc: 'Flag indicating if the secondary Geo site will replicate blobs in Object Storage'
+            desc: 'If `true`, the secondary Geo site replicates blobs in object storage.'
           optional :selective_sync_type, type: String,
             desc: 'Limit syncing to only specific groups, or shards. Valid values: `"namespaces"`, `"shards"`, ' \
                   'or `null`'
           optional :selective_sync_shards, type: Array[String],
             coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce,
-            desc: 'The repository storages whose projects should be synced, if `selective_sync_type` == `shards`'
+            desc: 'Repository storages to sync projects from if `selective_sync_type` is `shards`.'
           optional :selective_sync_namespace_ids, as: :namespace_ids, type: Array[Integer],
             coerce_with: Validations::Types::CommaSeparatedToIntegerArray.coerce,
-            desc: 'The IDs of groups that should be synced, if `selective_sync_type` == `namespaces`'
+            desc: 'IDs of groups to sync if `selective_sync_type` is `namespaces`.'
           optional :selective_sync_organization_ids,
             as: :organization_ids,
             type: Array[Integer],
             coerce_with: Validations::Types::CommaSeparatedToIntegerArray.coerce,
-            desc: 'The IDs of organizations that should be synced, if `selective_sync_type` == `organizations`'
+            desc: 'IDs of organizations to sync if `selective_sync_type` is `organizations`.'
           optional :minimum_reverification_interval, type: Integer,
-            desc: 'The interval (in days) in which the repository verification is valid. Once expired, it ' \
-                  'will be reverified. This has no effect when set on a secondary site.'
+            desc: 'Interval, in days, after which verification expires and is repeated. Has no effect ' \
+                  'when set on a secondary site.'
           optional :checksum_mismatch_report_threshold, type: Integer,
-            desc: 'The number of consecutive checksum mismatches on a secondary before it reports the resource ' \
-                  'to the primary for self-heal re-verification. Read from the secondary site; has no effect ' \
-                  'when set on the primary.'
+            desc: 'Number of consecutive checksum mismatches on a secondary site before it reports the resource to ' \
+                  'the primary for self-heal re-verification. Read from the secondary site, and has no effect when ' \
+                  'set on the primary.'
           optional :checksum_mismatch_self_heal_cooldown_minutes, type: Integer,
-            desc: 'The minimum time (in minutes) between self-heal re-verification triggers for the same ' \
-                  'resource. Both the primary and each secondary use their own value: secondaries use it to ' \
-                  'throttle re-reporting the same resource, and the primary uses it to throttle re-verifying ' \
-                  'an already-verified resource.'
-          optional :blob_download_timeout, type: Integer,
+            desc: 'Minimum time, in minutes, between self-heal re-verification triggers for the same resource. The ' \
+                  'primary and each secondary site use their own value. Secondary sites use it to throttle ' \
+                  're-reporting the same resource, and the primary uses it to throttle re-verifying an ' \
+                  'already-verified resource.'
+          optional :blob_download_timeout, type: Integer, values: 1..86400,
             desc: 'Maximum time (in seconds) for blob downloads during Geo sync. ' \
-                  'Defaults to 28800 (8 hours). Maximum is 86400 (24 hours).'
+              '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/569919) in GitLab 18.10.'
         end
-        route_setting :authorization, permissions: :update_geo_site, boundary_type: :instance
+        route_setting :tier, :premium
+        route_setting :authorization, permissions: :update_geo_site, boundary_type: :instance, assignable_when: [:admin]
         put do
           not_found!('GeoSite') unless geo_site
 
@@ -336,7 +347,8 @@ module API
           ]
           tags %w[geo]
         end
-        route_setting :authorization, permissions: :delete_geo_site, boundary_type: :instance
+        route_setting :tier, :premium
+        route_setting :authorization, permissions: :delete_geo_site, boundary_type: :instance, assignable_when: [:admin]
         delete do
           not_found!('GeoSite') unless geo_site
 

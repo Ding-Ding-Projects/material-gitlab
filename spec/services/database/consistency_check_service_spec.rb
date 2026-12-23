@@ -96,7 +96,7 @@ RSpec.describe Database::ConsistencyCheckService, feature_category: :cell do
           start_id: be_between(min_id, max_id),
           next_start_id: be_between(min_id, max_id)
         }
-        expect(consistency_check_service).to receive(:rand).with(min_id..max_id).and_call_original
+        expect(consistency_check_service).to receive(:rand).with(min_id..(max_id - batch_size)).and_call_original
         result = consistency_check_service.execute
         expect(result).to match(expected_result)
       end

@@ -14,6 +14,14 @@ RSpec.describe ::Ai::DuoWorkflows::WorkflowPresenter, feature_category: :duo_age
     end
   end
 
+  describe '#web_url' do
+    it 'delegates to the workflow' do
+      allow(workflow).to receive(:web_url).and_return('https://gitlab.example.com/group/project/-/automate/agent-sessions/1')
+
+      expect(presenter.web_url).to eq('https://gitlab.example.com/group/project/-/automate/agent-sessions/1')
+    end
+  end
+
   describe 'mcp_enabled' do
     let_it_be(:ai_settings) { build_stubbed(:namespace_ai_settings, duo_workflow_mcp_enabled: true) }
 
@@ -62,69 +70,192 @@ RSpec.describe ::Ai::DuoWorkflows::WorkflowPresenter, feature_category: :duo_age
     end
   end
 
+  # Persisted records are required: first_checkpoint/latest_checkpoint run real
+  # queries over workflow.checkpoints/checkpoint_headers, so build_stubbed won't do.
+  # rubocop:disable RSpec/FactoryBot/AvoidCreate -- see above
   describe 'first_checkpoint' do
-    it 'returns the earliest checkpoint of the workflow' do
-      earliest_checkpoint = instance_double(::Ai::DuoWorkflows::Checkpoint)
-      checkpoints_relation = double
+    # Checkpoint/CheckpointHeader have a composite [id, created_at]/[id, workflow_created_at]
+    # primary key (partitioning), so comparing full records is sensitive to timestamp
+    # precision (in-memory ns vs DB us) -- compare the scalar id instead, matching the
+    # convention already used for this in workflow_spec.rb.
+    subject(:first_checkpoint_id) { presenter.first_checkpoint(checkpoint_ns: checkpoint_ns)&.id&.first }
 
-      allow(workflow).to receive(:checkpoints).and_return(checkpoints_relation)
-      allow(checkpoints_relation).to receive(:earliest).and_return(earliest_checkpoint)
+    # refind, not reload: the legacy reader memoizes per lineage, and reload keeps the memo.
+    let_it_be_with_refind(:workflow) { create(:duo_workflows_workflow) }
+    let(:checkpoint_ns) { nil }
 
-      expect(presenter.first_checkpoint).to eq(earliest_checkpoint)
+    context 'when the workflow has checkpoints' do
+      let_it_be(:earliest) { create(:duo_workflows_checkpoint, workflow: workflow, thread_ts: 'ts-1') }
+      let_it_be(:newer) { create(:duo_workflows_checkpoint, workflow: workflow, thread_ts: 'ts-2') }
+
+      it { is_expected.to eq(earliest.id.first) }
+
+      context 'with a checkpoint_ns' do
+        let_it_be(:nested) do
+          create(:duo_workflows_checkpoint, workflow: workflow, thread_ts: 'ts-0', checkpoint_ns: 'delegation:task-1')
+        end
+
+        let(:checkpoint_ns) { 'delegation:task-1' }
+
+        it { is_expected.to eq(nested.id.first) }
+      end
     end
 
-    it 'returns nil when there are no checkpoints' do
-      checkpoints_relation = double
-
-      allow(workflow).to receive(:checkpoints).and_return(checkpoints_relation)
-      allow(checkpoints_relation).to receive(:earliest).and_return(nil)
-
-      expect(presenter.first_checkpoint).to be_nil
+    context 'when the workflow has no checkpoints' do
+      it { is_expected.to be_nil }
     end
 
-    it 'forwards checkpoint_ns to scope the lookup to one nested subgraph invocation' do
-      nested_checkpoint = instance_double(::Ai::DuoWorkflows::Checkpoint)
-      checkpoints_relation = double
+    context 'when the workflow reconstructs checkpoints from blobs' do
+      let_it_be_with_reload(:workflow) { create(:duo_workflows_workflow, incremental_checkpoints_enabled: true) }
+      let_it_be(:legacy_checkpoint) { create(:duo_workflows_checkpoint, workflow: workflow, thread_ts: 'ts-1') }
+      let_it_be(:earliest_header) { create(:duo_workflows_checkpoint_header, workflow: workflow, thread_ts: 'ts-0') }
 
-      allow(workflow).to receive(:checkpoints).and_return(checkpoints_relation)
-      allow(checkpoints_relation).to receive(:earliest).with(checkpoint_ns: 'delegation:task-1')
-        .and_return(nested_checkpoint)
+      it 'returns the earliest checkpoint header instead of reading the legacy table' do
+        expect(first_checkpoint_id).to eq(earliest_header.id.first)
+      end
 
-      expect(presenter.first_checkpoint(checkpoint_ns: 'delegation:task-1')).to eq(nested_checkpoint)
+      context 'with a checkpoint_ns' do
+        let_it_be(:nested_header) do
+          create(:duo_workflows_checkpoint_header, workflow: workflow, thread_ts: 'ts-2',
+            checkpoint_ns: 'delegation:task-1')
+        end
+
+        let(:checkpoint_ns) { 'delegation:task-1' }
+
+        it { is_expected.to eq(nested_header.id.first) }
+      end
     end
   end
 
   describe 'latest_checkpoint' do
-    it 'returns the latest checkpoint of the workflow' do
-      latest_checkpoint = instance_double(::Ai::DuoWorkflows::Checkpoint)
-      checkpoints_relation = double
+    # See the comment on first_checkpoint's subject: compare scalar ids, not full records.
+    subject(:latest_checkpoint_id) { presenter.latest_checkpoint(checkpoint_ns: checkpoint_ns)&.id&.first }
 
-      allow(workflow).to receive(:checkpoints).and_return(checkpoints_relation)
-      allow(checkpoints_relation).to receive(:latest).and_return(latest_checkpoint)
+    # refind, not reload: the legacy reader memoizes per lineage, and reload keeps the memo.
+    let_it_be_with_refind(:workflow) { create(:duo_workflows_workflow) }
+    let(:checkpoint_ns) { nil }
 
-      expect(presenter.latest_checkpoint).to eq(latest_checkpoint)
+    context 'when the workflow has checkpoints' do
+      let_it_be(:older) { create(:duo_workflows_checkpoint, workflow: workflow, thread_ts: 'ts-1') }
+      let_it_be(:latest) { create(:duo_workflows_checkpoint, workflow: workflow, thread_ts: 'ts-2') }
+
+      it { is_expected.to eq(latest.id.first) }
+
+      context 'with a checkpoint_ns' do
+        let_it_be(:nested) do
+          create(:duo_workflows_checkpoint, workflow: workflow, thread_ts: 'ts-3', checkpoint_ns: 'delegation:task-1')
+        end
+
+        let(:checkpoint_ns) { 'delegation:task-1' }
+
+        it { is_expected.to eq(nested.id.first) }
+      end
     end
 
-    it 'returns nil when there are no checkpoints' do
-      checkpoints_relation = double
-
-      allow(workflow).to receive(:checkpoints).and_return(checkpoints_relation)
-      allow(checkpoints_relation).to receive(:latest).and_return(nil)
-
-      expect(presenter.latest_checkpoint).to be_nil
+    context 'when the workflow has no checkpoints' do
+      it { is_expected.to be_nil }
     end
 
-    it 'forwards checkpoint_ns to scope the lookup to one nested subgraph invocation' do
-      nested_checkpoint = instance_double(::Ai::DuoWorkflows::Checkpoint)
-      checkpoints_relation = double
+    context 'when the workflow reconstructs checkpoints from blobs' do
+      let_it_be_with_reload(:workflow) { create(:duo_workflows_workflow, incremental_checkpoints_enabled: true) }
+      let_it_be(:legacy_checkpoint) { create(:duo_workflows_checkpoint, workflow: workflow, thread_ts: 'ts-1') }
+      let_it_be(:latest_header) { create(:duo_workflows_checkpoint_header, workflow: workflow, thread_ts: 'ts-2') }
 
-      allow(workflow).to receive(:checkpoints).and_return(checkpoints_relation)
-      allow(checkpoints_relation).to receive(:latest).with(checkpoint_ns: 'delegation:task-1')
-        .and_return(nested_checkpoint)
+      it 'returns the latest checkpoint header instead of reading the legacy table' do
+        expect(latest_checkpoint_id).to eq(latest_header.id.first)
+      end
 
-      expect(presenter.latest_checkpoint(checkpoint_ns: 'delegation:task-1')).to eq(nested_checkpoint)
+      context 'with a checkpoint_ns' do
+        let_it_be(:nested_header) do
+          create(:duo_workflows_checkpoint_header, workflow: workflow, thread_ts: 'ts-3',
+            checkpoint_ns: 'delegation:task-1')
+        end
+
+        let(:checkpoint_ns) { 'delegation:task-1' }
+
+        it { is_expected.to eq(nested_header.id.first) }
+      end
     end
   end
+
+  describe 'checkpoint_events' do
+    # See the comment on first_checkpoint's subject: compare scalar ids, not full records.
+    subject(:checkpoint_event_ids) { presenter.checkpoint_events.map { |row| row.id.first } }
+
+    let_it_be_with_reload(:workflow) { create(:duo_workflows_workflow, incremental_checkpoints_enabled: true) }
+    # Distinct created_at values: the legacy scope sorts on created_at first and only
+    # falls through to id. Equal timestamps would leave the primary sort key untested.
+    let_it_be(:older_checkpoint) do
+      create(:duo_workflows_checkpoint, workflow: workflow, thread_ts: 'ts-1', created_at: 2.hours.ago)
+    end
+
+    let_it_be(:latest_checkpoint) do
+      create(:duo_workflows_checkpoint, workflow: workflow, thread_ts: 'ts-2', created_at: 1.hour.ago)
+    end
+
+    let_it_be(:older_header) { create(:duo_workflows_checkpoint_header, workflow: workflow, thread_ts: 'ts-1') }
+    let_it_be(:latest_header) { create(:duo_workflows_checkpoint_header, workflow: workflow, thread_ts: 'ts-2') }
+
+    # The two tables have independent id sequences, so asserting on ids alone would
+    # only discriminate by accident. Assert the class as well.
+    shared_examples 'reads the legacy checkpoints table' do
+      it { is_expected.to eq([latest_checkpoint.id.first, older_checkpoint.id.first]) }
+
+      it { expect(presenter.checkpoint_events).to all(be_a(::Ai::DuoWorkflows::Checkpoint)) }
+    end
+
+    context 'when the workflow was not created with incremental checkpoints' do
+      before do
+        workflow.update!(incremental_checkpoints_enabled: false)
+      end
+
+      it_behaves_like 'reads the legacy checkpoints table'
+    end
+
+    context 'when the workflow reconstructs checkpoints from blobs' do
+      it 'returns the checkpoint headers newest-first instead of reading the legacy table', :aggregate_failures do
+        expect(checkpoint_event_ids).to eq([latest_header.id.first, older_header.id.first])
+        expect(presenter.checkpoint_events).to all(be_a(::Ai::DuoWorkflows::CheckpointHeader))
+      end
+    end
+
+    # The page and every event on it must agree on where to read from. Both ask the same
+    # workflow instance, so the membership lookup runs once, and no event can reconstruct
+    # while another reads the legacy row.
+    context 'when the newest header records no channel membership' do
+      subject(:presenter) { described_class.new(pre_column_workflow, current_user: user) }
+
+      let_it_be_with_reload(:pre_column_workflow) do
+        create(:duo_workflows_workflow, incremental_checkpoints_enabled: true)
+      end
+
+      before_all do
+        create(:duo_workflows_checkpoint, workflow: pre_column_workflow, thread_ts: 'ts-1')
+        create(:duo_workflows_checkpoint, workflow: pre_column_workflow, thread_ts: 'ts-2')
+        create(:duo_workflows_checkpoint_header, workflow: pre_column_workflow, thread_ts: 'ts-1',
+          channel_keys: [])
+        create(:duo_workflows_checkpoint_header, workflow: pre_column_workflow, thread_ts: 'ts-2',
+          channel_keys: nil)
+      end
+
+      it 'reads the legacy checkpoints table' do
+        expect(presenter.checkpoint_events).to all(be_a(::Ai::DuoWorkflows::Checkpoint))
+      end
+
+      it 'decides once for the page, not once per event' do
+        events = presenter.checkpoint_events.to_a
+
+        recorder = ActiveRecord::QueryRecorder.new do
+          events.each do |event|
+            ::Ai::DuoWorkflows::WorkflowCheckpointEventPresenter.new(event, current_user: user).duo_messages
+          end
+        end
+
+        expect(recorder.log.count { |query| query.include?('checkpoint_headers') }).to eq(0)
+      end
+    end
+  end
+  # rubocop:enable RSpec/FactoryBot/AvoidCreate
 
   describe 'flow_metadata_version' do
     context 'when flow_metadata_json is set' do
@@ -208,6 +339,28 @@ RSpec.describe ::Ai::DuoWorkflows::WorkflowPresenter, feature_category: :duo_age
       end
     end
 
+    context 'when workflow runs gitlab_duo/v1, which has no catalog item' do
+      it 'returns the flow display name' do
+        allow(workflow).to receive_messages(
+          ai_catalog_item_version_id: nil,
+          workflow_definition: 'gitlab_duo/v1'
+        )
+
+        expect(presenter.agent_name).to eq('GitLab Duo')
+      end
+    end
+
+    context 'when workflow runs another foundational flow with no catalog item' do
+      it 'returns nil, so Code Review sessions keep how they are shown' do
+        allow(workflow).to receive_messages(
+          ai_catalog_item_version_id: nil,
+          workflow_definition: 'code_review/v1'
+        )
+
+        expect(presenter.agent_name).to be_nil
+      end
+    end
+
     context 'when workflow has no agent information' do
       it 'returns nil' do
         allow(workflow).to receive_messages(
@@ -216,6 +369,28 @@ RSpec.describe ::Ai::DuoWorkflows::WorkflowPresenter, feature_category: :duo_age
         )
 
         expect(presenter.agent_name).to be_nil
+      end
+    end
+  end
+
+  describe '#flow_trigger' do
+    it 'returns nil when the workflow was not started by a trigger' do
+      expect(presenter.flow_trigger).to be_nil
+    end
+
+    # BatchModelLoader reads the trigger and its preloads from the database, so these records must be persisted.
+    context 'when the workflow was started by a trigger' do
+      let_it_be(:project) { create(:project) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- loaded by BatchModelLoader
+      let_it_be(:trigger) { create(:ai_flow_trigger, project: project) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- loaded by BatchModelLoader
+      let_it_be(:workflow) do
+        create(:duo_workflows_workflow, project: project, trigger_flow_trigger: trigger) # rubocop:disable RSpec/FactoryBot/AvoidCreate -- loaded by BatchModelLoader
+      end
+
+      it 'returns the trigger with its project namespace preloaded', :aggregate_failures do
+        result = ::Gitlab::Graphql::Lazy.force(presenter.flow_trigger)
+
+        expect(result).to eq(trigger)
+        expect(result.project.association(:project_namespace)).to be_loaded
       end
     end
   end

@@ -14,6 +14,9 @@ module Gitlab
             to: ::Namespaces::Groups::GroupArchivedEvent
           store.subscribe ::DependencyManagement::SecurityUpdate::SchedulerWorker,
             to: ::Sbom::SbomIngestedEvent
+          store.subscribe ::Sbom::TrackPolicyDismissalOccurrenceRefsWorker,
+            to: ::Security::PolicyDismissalPreservedEvent,
+            if: ->(_event) { ::Search::Elastic::SbomOccurrenceRefIndexHelper.indexing_allowed? }
         end
       end
     end

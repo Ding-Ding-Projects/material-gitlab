@@ -1,6 +1,6 @@
+import { DUO_CHAT_COMMAND_INPUT_FOCUS } from '@gitlab-mfe/context';
 // eslint-disable-next-line no-restricted-syntax -- test mocks viewport breakpoints used by the source component
 import { GlBreakpointInstance } from '@gitlab/ui/src/utils';
-import { GlDisclosureDropdown } from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
@@ -8,29 +8,44 @@ import { stubComponent } from 'helpers/stub_component';
 import { setHTMLFixture } from 'helpers/fixtures';
 import waitForPromises from 'helpers/wait_for_promises';
 import createMockApollo from 'helpers/mock_apollo_helper';
+import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import AIPanel from 'ee/ai/components/ai_panel.vue';
 import AiContentContainer from 'ee/ai/components/content_container.vue';
 import NavigationRail from 'ee/ai/components/navigation_rail.vue';
 import AccessiblePanelResizer from '~/vue_shared/components/accessible_panel_resizer.vue';
-import DuoAgenticChat from 'ee/ai/duo_agentic_chat/components/duo_agentic_chat_state_manager.vue';
+import RouterViewWithSlot from '~/vue_shared/spa/components/router_view_with_slot';
 import DuoChat from 'ee/ai/tanuki_bot/components/duo_chat_state_manager.vue';
 import { createRouter } from 'ee/ai/duo_agents_platform/router/ai_panel_router';
 import {
   AGENTS_PLATFORM_SHOW_ROUTE,
+  AGENTS_PLATFORM_SELECTION_ROUTE,
   AGENTS_PLATFORM_INDEX_ROUTE,
   AGENTIC_CHAT_SHOW_ROUTE,
   AGENTIC_CHAT_NEW_ROUTE,
   AGENTIC_CHAT_BLOCKED_ROUTE,
   AGENTIC_CHAT_HISTORY_ROUTE,
+  CLASSIC_CHAT_SHOW_ROUTE,
+  CLASSIC_CHAT_HISTORY_ROUTE,
+  MFE_POC_ROUTE,
+  MFE_POC_NEW_ROUTE,
   CLOSED_ROUTE,
 } from 'ee/ai/duo_agents_platform/router/constants';
-import { CHAT_MODES } from 'ee/ai/tanuki_bot/constants';
-import { duoChatGlobalState } from '~/super_sidebar/state';
+import { CHAT_MODES, duoChatGlobalState } from 'ee/ai/state';
+import { eventHub, TOGGLE_SESSION } from 'ee/ai/events/panel';
 import { cacheConfig, setMaximized } from 'ee/ai/graphql';
+import { dispatchDuoChatCommand } from 'ee/ai/duo_chat_host';
+import { createAlert } from '~/alert';
+import { setAgenticMode } from 'ee/ai/utils';
 
 Vue.use(VueApollo);
 
+jest.mock('~/alert');
 jest.mock('~/behaviors/markdown/render_gfm');
+jest.mock('ee/ai/duo_chat_host');
+jest.mock('ee/ai/utils', () => ({
+  ...jest.requireActual('ee/ai/utils'),
+  setAgenticMode: jest.fn(),
+}));
 
 describe('AiPanel', () => {
   let wrapper;
@@ -44,13 +59,8 @@ describe('AiPanel', () => {
         <slot
           v-if="title"
           name="active-tab"
-          :show-session-id="false"
-          :show-session-dropdown-tooltip="''"
-          :toggle-text="''"
-          :items="[]"
-          :show-session-dropdown="() => {}"
-          :hide-session-dropdown="() => {}"
           :handle-title-change="() => {}"
+          :handle-subtitle-change="() => {}"
           :handle-session-id-changed="() => {}"
         />
       </div>
@@ -62,11 +72,12 @@ describe('AiPanel', () => {
     propsData = {},
     provide = {},
     mountFn = shallowMountExtended,
+    stubs = {},
+    chatConfiguration: chatConfigurationOverrides = {},
   } = {}) => {
     const chatConfiguration = {
       agenticTitle: 'GitLab Duo Agentic Chat',
       classicTitle: 'GitLab Duo Chat',
-      agenticComponent: DuoAgenticChat,
       classicComponent: DuoChat,
       defaultProps: {
         isAgenticAvailable: true,
@@ -92,6 +103,7 @@ describe('AiPanel', () => {
         subscriptionActive: true,
         exploreAiCatalogPath: '/',
       },
+      ...chatConfigurationOverrides,
     };
 
     router = createRouter('/test', 'user', chatConfiguration);
@@ -124,6 +136,7 @@ describe('AiPanel', () => {
       stubs: {
         AiContentContainer: ContentContainerStub,
         NavigationRail,
+        ...stubs,
       },
     });
 
@@ -134,7 +147,6 @@ describe('AiPanel', () => {
   const findContentContainer = () => wrapper.findComponent(AiContentContainer);
   const findNavigationRail = () => wrapper.findComponent(NavigationRail);
   const findPageLayout = () => document.querySelector('.js-page-layout');
-  const findSessionMenu = () => wrapper.findComponent(GlDisclosureDropdown);
 
   const emitAndWait = async (finderFn, eventName, ...eventData) => {
     finderFn().vm.$emit(eventName, ...eventData);
@@ -150,6 +162,7 @@ describe('AiPanel', () => {
   beforeEach(() => {
     setHTMLFixture(`<div class="js-page-layout"></div>`);
     localStorage.clear();
+    sessionStorage.clear();
     duoChatGlobalState.chatMode = CHAT_MODES.AGENTIC;
     duoChatGlobalState.lastRoutePerTab = {};
   });
@@ -157,6 +170,22 @@ describe('AiPanel', () => {
   it('renders navigation rail', async () => {
     await createComponent();
     expect(findNavigationRail().exists()).toBe(true);
+  });
+
+  it('saves the chat mode the routed component asks for', async () => {
+    const RoutedComponent = { name: 'RoutedComponent', template: '<div />' };
+    await createComponent({
+      stubs: {
+        RouterViewWithSlot: stubComponent(RouterViewWithSlot, {
+          data: () => ({ RoutedComponent }),
+          template: '<div><slot :Component="RoutedComponent" /></div>',
+        }),
+      },
+    });
+
+    wrapper.findComponent(RoutedComponent).vm.$emit('change-agentic-mode', false);
+
+    expect(setAgenticMode).toHaveBeenCalledWith({ agenticMode: false, saveCookie: true });
   });
 
   describe('agent selection flow', () => {
@@ -169,13 +198,13 @@ describe('AiPanel', () => {
         await emitAndWait(findNavigationRail, 'new-chat');
 
         expect(findContentContainer().exists()).toBe(true);
-        expect(findContentContainer().props('title')).toBe('GitLab Duo Agentic Chat');
+        expect(findContentContainer().props('title')).toBe('GitLab Duo Chat');
       });
 
-      it('navigates to new chat route', async () => {
+      it('navigates to the MFE new chat route', async () => {
         await emitAndWait(findNavigationRail, 'new-chat');
 
-        expect(router.currentRoute.name).toBe(AGENTIC_CHAT_NEW_ROUTE);
+        expect(router.currentRoute.name).toBe(MFE_POC_NEW_ROUTE);
       });
     });
   });
@@ -237,7 +266,30 @@ describe('AiPanel', () => {
         await emitAndWait(findNavigationRail, 'new-chat');
 
         expect(findContentContainer().exists()).toBe(true);
-        expect(findContentContainer().props('title')).toBe('GitLab Duo Agentic Chat');
+        expect(findContentContainer().props('title')).toBe('GitLab Duo Chat');
+      });
+
+      it('shows an alert when opening a tab fails and dismisses it on a subsequent open', async () => {
+        const dismiss = jest.fn();
+        createAlert.mockReturnValue({ dismiss });
+        await createComponent({ routeName: CLOSED_ROUTE });
+
+        const routePushSpy = jest
+          .spyOn(router, 'push')
+          .mockRejectedValueOnce(new Error('Loading chunk failed'));
+
+        await emitAndWait(findNavigationRail, 'handle-tab-toggle', 'chat');
+
+        expect(findContentContainer().exists()).toBe(false);
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'Failed to open the GitLab Duo panel. Refresh the page and try again.',
+        });
+
+        routePushSpy.mockRestore();
+        await emitAndWait(findNavigationRail, 'handle-tab-toggle', 'chat');
+
+        expect(dismiss).toHaveBeenCalledTimes(1);
+        expect(findContentContainer().exists()).toBe(true);
       });
     });
 
@@ -301,6 +353,9 @@ describe('AiPanel', () => {
 
       describe('when sessions tab is toggled', () => {
         it('navigates to initialRoute', async () => {
+          // The outer beforeEach mount persists a history stack that would
+          // replay onto the router built below and change which route wins.
+          sessionStorage.clear();
           await createComponent({
             routeName: AGENTIC_CHAT_HISTORY_ROUTE,
           });
@@ -334,7 +389,7 @@ describe('AiPanel', () => {
       });
 
       it('shows chat panel with correct configuration', () => {
-        expect(findContentContainer().props('title')).toBe('GitLab Duo Agentic Chat');
+        expect(findContentContainer().props('title')).toBe('GitLab Duo Chat');
       });
     });
 
@@ -363,15 +418,103 @@ describe('AiPanel', () => {
 
     it('returns true when route name is AGENTS_PLATFORM_SHOW_ROUTE', async () => {
       await createComponent();
-      try {
-        await router.push({ name: AGENTS_PLATFORM_SHOW_ROUTE, params: { id: '123' } });
-      } catch (err) {
-        if (err.name !== 'NavigationDuplicated') throw err;
-      }
+      await router.push({ name: AGENTS_PLATFORM_SHOW_ROUTE, params: { id: '123' } });
       await nextTick();
       await waitForPromises();
       const showBackButton = findContentContainer().props('showBackButton');
       expect(showBackButton).toBe(true);
+    });
+  });
+
+  describe('session toggle', () => {
+    const toggleSession = async (id) => {
+      eventHub.$emit(TOGGLE_SESSION, { id });
+      await waitForPromises();
+    };
+
+    afterEach(() => {
+      duoChatGlobalState.openSessionId = null;
+    });
+
+    describe('when the panel shows a session', () => {
+      beforeEach(async () => {
+        await createComponent();
+        await router.push({ name: AGENTS_PLATFORM_SHOW_ROUTE, params: { id: '123' } });
+        await waitForPromises();
+      });
+
+      it('shares the id of the open session', () => {
+        expect(duoChatGlobalState.openSessionId).toBe(123);
+      });
+
+      describe('when that session is toggled', () => {
+        beforeEach(async () => {
+          await toggleSession(123);
+        });
+
+        it('closes the panel', () => {
+          expect(router.currentRoute.name).toBe(CLOSED_ROUTE);
+        });
+
+        it('shares that no session is open', () => {
+          expect(duoChatGlobalState.openSessionId).toBe(null);
+        });
+      });
+
+      describe('when another session is toggled', () => {
+        beforeEach(async () => {
+          await toggleSession(7);
+        });
+
+        it('shows that session instead', () => {
+          expect(router.currentRoute.name).toBe(AGENTS_PLATFORM_SHOW_ROUTE);
+          expect(duoChatGlobalState.openSessionId).toBe(7);
+        });
+      });
+    });
+
+    describe('when the panel is closed', () => {
+      beforeEach(async () => {
+        await createComponent({ routeName: CLOSED_ROUTE });
+      });
+
+      it('shares that no session is open', () => {
+        expect(duoChatGlobalState.openSessionId).toBe(null);
+      });
+
+      describe('when a session is toggled', () => {
+        beforeEach(async () => {
+          await toggleSession(123);
+        });
+
+        it('opens the panel on that session', () => {
+          expect(router.currentRoute.name).toBe(AGENTS_PLATFORM_SHOW_ROUTE);
+          expect(duoChatGlobalState.openSessionId).toBe(123);
+        });
+      });
+    });
+
+    describe('when the panel is torn down while showing a session', () => {
+      beforeEach(async () => {
+        jest.spyOn(eventHub, '$on');
+        jest.spyOn(eventHub, '$off');
+        await createComponent();
+        await router.push({ name: AGENTS_PLATFORM_SHOW_ROUTE, params: { id: '123' } });
+        await waitForPromises();
+        wrapper.destroy();
+      });
+
+      it('shares that no session is open', () => {
+        expect(duoChatGlobalState.openSessionId).toBe(null);
+      });
+
+      it('stops listening for session toggles', () => {
+        const [, toggleHandler] = eventHub.$on.mock.calls.find(
+          ([event]) => event === TOGGLE_SESSION,
+        );
+
+        expect(eventHub.$off).toHaveBeenCalledWith(TOGGLE_SESSION, toggleHandler);
+      });
     });
   });
 
@@ -399,28 +542,113 @@ describe('AiPanel', () => {
       await emitAndWait(findNavigationRail, 'handle-tab-toggle', 'sessions');
     });
 
-    it('hides the back button when the panel router has no navigation history', () => {
-      jest.spyOn(router, 'canGoBack').mockReturnValue(false);
+    describe('when not on a session route', () => {
+      beforeEach(() => {
+        jest.spyOn(router, 'canGoBack').mockReturnValue(true);
+      });
 
-      expect(findContentContainer().props('showBackButton')).toBe(false);
+      it('hides the back button', () => {
+        expect(findContentContainer().props('showBackButton')).toBe(false);
+      });
     });
 
-    it('shows the back button on a session route when the router has history', async () => {
-      jest.spyOn(router, 'canGoBack').mockReturnValue(true);
-      await router.push({ name: AGENTS_PLATFORM_SHOW_ROUTE, params: { id: 1 } });
-      await waitForPromises();
+    describe.each([true, false])('when on a session route and canGoBack is %s', (canGoBack) => {
+      beforeEach(async () => {
+        jest.spyOn(router, 'canGoBack').mockReturnValue(canGoBack);
+        await router.push({ name: AGENTS_PLATFORM_SHOW_ROUTE, params: { id: 1 } });
+        await waitForPromises();
+      });
 
-      expect(findContentContainer().props('showBackButton')).toBe(true);
+      it('shows the back button', () => {
+        expect(findContentContainer().props('showBackButton')).toBe(true);
+      });
     });
 
-    it('calls router.back() when the back button emits go-back', async () => {
-      jest.spyOn(router, 'canGoBack').mockReturnValue(true);
-      const backSpy = jest.spyOn(router, 'back').mockImplementation(() => {});
+    describe("when on a commit's sessions list", () => {
+      beforeEach(async () => {
+        await router.push({ name: AGENTS_PLATFORM_SELECTION_ROUTE, params: { ids: '1,2' } });
+        await waitForPromises();
+      });
 
-      findContentContainer().vm.$emit('go-back');
-      await waitForPromises();
+      it('shows the back button', () => {
+        expect(findContentContainer().props('showBackButton')).toBe(true);
+      });
+    });
 
-      expect(backSpy).toHaveBeenCalled();
+    describe('when the back button is clicked', () => {
+      let backSpy;
+
+      const goBack = async () => {
+        backSpy = jest.spyOn(router, 'back').mockImplementation(() => {});
+        pushSpy = jest.spyOn(router, 'push');
+        findContentContainer().vm.$emit('go-back');
+        await waitForPromises();
+      };
+
+      describe('when the router has history', () => {
+        beforeEach(async () => {
+          jest.spyOn(router, 'canGoBack').mockReturnValue(true);
+          await goBack();
+        });
+
+        it('calls router.back()', () => {
+          expect(backSpy).toHaveBeenCalled();
+          expect(pushSpy).not.toHaveBeenCalled();
+        });
+      });
+
+      describe("when on a commit's sessions list", () => {
+        beforeEach(async () => {
+          await router.push({ name: AGENTS_PLATFORM_SELECTION_ROUTE, params: { ids: '1,2' } });
+          await waitForPromises();
+          jest.spyOn(router, 'canGoBack').mockReturnValue(true);
+          await goBack();
+        });
+
+        it('navigates to the sessions list', () => {
+          expect(backSpy).not.toHaveBeenCalled();
+          expect(router.currentRoute.name).toBe(AGENTS_PLATFORM_INDEX_ROUTE);
+        });
+      });
+
+      describe('when going back fails to load a route chunk', () => {
+        it('shows an alert and dismisses it on a subsequent successful back navigation', async () => {
+          const dismiss = jest.fn();
+          createAlert.mockReturnValue({ dismiss });
+          jest.spyOn(router, 'canGoBack').mockReturnValue(true);
+          const failingBackSpy = jest
+            .spyOn(router, 'back')
+            .mockRejectedValueOnce(new Error('ChunkLoadError'));
+
+          findContentContainer().vm.$emit('go-back');
+          await waitForPromises();
+
+          expect(createAlert).toHaveBeenCalledWith({
+            message: 'Failed to open the GitLab Duo panel. Refresh the page and try again.',
+          });
+
+          failingBackSpy.mockResolvedValueOnce();
+          findContentContainer().vm.$emit('go-back');
+          await waitForPromises();
+
+          expect(dismiss).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      describe('when the router has no history', () => {
+        beforeEach(async () => {
+          await router.push({ name: AGENTS_PLATFORM_SHOW_ROUTE, params: { id: 1 } });
+          await waitForPromises();
+          jest.spyOn(router, 'canGoBack').mockReturnValue(false);
+          await goBack();
+        });
+
+        it('navigates to the sessions list', () => {
+          expect(backSpy).not.toHaveBeenCalled();
+          expect(pushSpy).toHaveBeenCalledWith({ name: AGENTS_PLATFORM_INDEX_ROUTE });
+          expect(router.currentRoute.name).toBe(AGENTS_PLATFORM_INDEX_ROUTE);
+        });
+      });
     });
   });
 
@@ -498,7 +726,6 @@ describe('AiPanel', () => {
             chatConfiguration: {
               agenticTitle: 'GitLab Duo Agentic Chat',
               classicTitle: 'GitLab Duo Chat',
-              agenticComponent: DuoAgenticChat,
               classicComponent: DuoChat,
               defaultProps: { isAgenticAvailable: true, isDuoAgentPlatformEnabled },
             },
@@ -521,7 +748,7 @@ describe('AiPanel', () => {
         },
       });
 
-      expect(findContentContainer().props('title')).toBe('GitLab Duo Agentic Chat');
+      expect(findContentContainer().props('title')).toBe('GitLab Duo Chat');
     });
 
     it('passes isMaximized and showBackButton to content container', async () => {
@@ -537,14 +764,40 @@ describe('AiPanel', () => {
     });
   });
 
-  describe('dynamic component rendering via slot', () => {
-    it('shows agentic chat title in agentic mode', async () => {
+  describe('focusing the chat input when the chat tab opens', () => {
+    afterEach(() => {
+      duoChatGlobalState.focusChatInput = false;
+    });
+
+    it('asks the agentic chat to focus its input', async () => {
       duoChatGlobalState.chatMode = CHAT_MODES.AGENTIC;
       await createComponent();
       await emitAndWait(findNavigationRail, 'handle-tab-toggle', 'sessions');
       await emitAndWait(findNavigationRail, 'handle-tab-toggle', 'chat');
 
-      expect(findContentContainer().props('title')).toBe('GitLab Duo Agentic Chat');
+      expect(dispatchDuoChatCommand).toHaveBeenCalledWith(DUO_CHAT_COMMAND_INPUT_FOCUS);
+      expect(duoChatGlobalState.focusChatInput).toBe(false);
+    });
+
+    it('sets the focus flag for the classic chat', async () => {
+      duoChatGlobalState.chatMode = CHAT_MODES.CLASSIC;
+      await createComponent();
+      await emitAndWait(findNavigationRail, 'handle-tab-toggle', 'sessions');
+      await emitAndWait(findNavigationRail, 'handle-tab-toggle', 'chat');
+
+      expect(duoChatGlobalState.focusChatInput).toBe(true);
+      expect(dispatchDuoChatCommand).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('dynamic component rendering via slot', () => {
+    it('shows the MFE chat route in agentic mode', async () => {
+      duoChatGlobalState.chatMode = CHAT_MODES.AGENTIC;
+      await createComponent();
+      await emitAndWait(findNavigationRail, 'handle-tab-toggle', 'sessions');
+      await emitAndWait(findNavigationRail, 'handle-tab-toggle', 'chat');
+
+      expect(router.currentRoute.name).toBe(MFE_POC_ROUTE);
     });
 
     it('shows classic chat title in classic mode', async () => {
@@ -556,13 +809,13 @@ describe('AiPanel', () => {
       expect(findContentContainer().props('title')).toBe('GitLab Duo Chat');
     });
 
-    it('switches title when chat mode changes from agentic to classic', async () => {
+    it('switches from the MFE to classic chat when chat mode changes from agentic to classic', async () => {
       duoChatGlobalState.chatMode = CHAT_MODES.AGENTIC;
       await createComponent();
       await emitAndWait(findNavigationRail, 'handle-tab-toggle', 'sessions');
       await emitAndWait(findNavigationRail, 'handle-tab-toggle', 'chat');
 
-      expect(findContentContainer().props('title')).toBe('GitLab Duo Agentic Chat');
+      expect(router.currentRoute.name).toBe(MFE_POC_ROUTE);
 
       duoChatGlobalState.chatMode = CHAT_MODES.CLASSIC;
       // Wait for the chatMode watcher to trigger router navigation
@@ -573,6 +826,99 @@ describe('AiPanel', () => {
       await nextTick();
 
       expect(findContentContainer().props('title')).toBe('GitLab Duo Chat');
+    });
+  });
+
+  describe('with an MFE server origin', () => {
+    const createMfeComponent = ({ propsData, ...options } = {}) =>
+      createComponent({
+        ...options,
+        propsData: { mfeServerOrigin: 'https://mfe.test/', ...propsData },
+      });
+
+    it('opens the panel on the MFE chat route instead of the native chat route', async () => {
+      await createMfeComponent({ routeName: AGENTIC_CHAT_SHOW_ROUTE });
+      await waitForPromises();
+
+      expect(router.currentRoute.name).toBe(MFE_POC_ROUTE);
+    });
+
+    it('routes the Chat tab to the MFE chat route', async () => {
+      await createMfeComponent({ routeName: AGENTS_PLATFORM_INDEX_ROUTE });
+
+      await emitAndWait(findNavigationRail, 'handle-tab-toggle', 'chat');
+      await waitForPromises();
+
+      expect(router.currentRoute.name).toBe(MFE_POC_ROUTE);
+    });
+
+    it('keeps the History tab on the native agentic history route', async () => {
+      await createMfeComponent({ routeName: MFE_POC_ROUTE });
+      pushSpy = jest.spyOn(router, 'push').mockResolvedValue();
+
+      await emitAndWait(findNavigationRail, 'handle-tab-toggle', 'history');
+
+      expect(pushSpy).toHaveBeenCalledWith({ name: AGENTIC_CHAT_HISTORY_ROUTE });
+    });
+
+    it('routes the new-chat action to the MFE new-chat route', async () => {
+      await createMfeComponent({ routeName: AGENTIC_CHAT_HISTORY_ROUTE });
+
+      await emitAndWait(findNavigationRail, 'new-chat');
+      await waitForPromises();
+
+      expect(router.currentRoute.name).toBe(MFE_POC_NEW_ROUTE);
+    });
+
+    describe('in classic mode', () => {
+      beforeEach(() => {
+        duoChatGlobalState.chatMode = CHAT_MODES.CLASSIC;
+      });
+
+      it.each`
+        tab          | expected
+        ${'chat'}    | ${CLASSIC_CHAT_SHOW_ROUTE}
+        ${'history'} | ${CLASSIC_CHAT_HISTORY_ROUTE}
+      `('keeps the $tab tab on the native classic route', async ({ tab, expected }) => {
+        await createMfeComponent({ routeName: AGENTS_PLATFORM_INDEX_ROUTE });
+        pushSpy = jest.spyOn(router, 'push').mockResolvedValue();
+
+        await emitAndWait(findNavigationRail, 'handle-tab-toggle', tab);
+
+        expect(pushSpy).toHaveBeenCalledWith({ name: expected });
+      });
+    });
+
+    describe('when the blocked state applies', () => {
+      const createBlockedComponent = (routeName) =>
+        createMfeComponent({ routeName, propsData: { shouldShowBlockedState: true } });
+
+      it('opens the panel on the MFE chat route', async () => {
+        await createBlockedComponent(AGENTIC_CHAT_SHOW_ROUTE);
+        await waitForPromises();
+
+        expect(router.currentRoute.name).toBe(MFE_POC_ROUTE);
+      });
+
+      it('routes the Chat tab to the blocked route', async () => {
+        await createBlockedComponent(AGENTS_PLATFORM_INDEX_ROUTE);
+        pushSpy = jest.spyOn(router, 'push').mockResolvedValue();
+
+        await emitAndWait(findNavigationRail, 'handle-tab-toggle', 'chat');
+
+        expect(pushSpy).toHaveBeenCalledWith({ name: AGENTIC_CHAT_BLOCKED_ROUTE });
+      });
+
+      it('lands on the MFE chat route when the router redirects the blocked route', async () => {
+        await createBlockedComponent(AGENTS_PLATFORM_INDEX_ROUTE);
+        pushSpy = jest.spyOn(router, 'push');
+
+        await emitAndWait(findNavigationRail, 'handle-tab-toggle', 'chat');
+        await waitForPromises();
+
+        expect(pushSpy).toHaveBeenCalledWith({ name: AGENTIC_CHAT_BLOCKED_ROUTE });
+        expect(router.currentRoute.name).toBe(MFE_POC_ROUTE);
+      });
     });
   });
 
@@ -616,7 +962,7 @@ describe('AiPanel', () => {
         await emitAndWait(findNavigationRail, 'handle-tab-toggle', 'chat');
       });
       it('returns chat tab with correct title', () => {
-        expect(findContentContainer().props('title')).toBe('GitLab Duo Agentic Chat');
+        expect(findContentContainer().props('title')).toBe('GitLab Duo Chat');
       });
     });
 
@@ -627,7 +973,7 @@ describe('AiPanel', () => {
       });
 
       it('returns new chat tab with correct title', () => {
-        expect(findContentContainer().props('title')).toBe('GitLab Duo Agentic Chat');
+        expect(findContentContainer().props('title')).toBe('GitLab Duo Chat');
       });
     });
 
@@ -646,21 +992,20 @@ describe('AiPanel', () => {
   describe('chat availability and fallback behavior', () => {
     describe('isAgenticMode behavior', () => {
       it.each`
-        isAgenticAvailable | chatMode              | expectedTitle
-        ${true}            | ${CHAT_MODES.AGENTIC} | ${'GitLab Duo Agentic Chat'}
-        ${false}           | ${CHAT_MODES.AGENTIC} | ${'GitLab Duo Chat'}
-        ${true}            | ${CHAT_MODES.CLASSIC} | ${'GitLab Duo Chat'}
-        ${false}           | ${CHAT_MODES.CLASSIC} | ${'GitLab Duo Chat'}
+        isAgenticAvailable | chatMode              | expectedRoute
+        ${true}            | ${CHAT_MODES.AGENTIC} | ${MFE_POC_ROUTE}
+        ${false}           | ${CHAT_MODES.AGENTIC} | ${CLASSIC_CHAT_SHOW_ROUTE}
+        ${true}            | ${CHAT_MODES.CLASSIC} | ${CLASSIC_CHAT_SHOW_ROUTE}
+        ${false}           | ${CHAT_MODES.CLASSIC} | ${CLASSIC_CHAT_SHOW_ROUTE}
       `(
-        'renders $expectedTitle when isAgenticAvailable is $isAgenticAvailable and chatMode is $chatMode',
-        async ({ isAgenticAvailable, chatMode, expectedTitle }) => {
+        'lands on $expectedRoute when isAgenticAvailable is $isAgenticAvailable and chatMode is $chatMode',
+        async ({ isAgenticAvailable, chatMode, expectedRoute }) => {
           duoChatGlobalState.chatMode = chatMode;
           await createComponent({
             provide: {
               chatConfiguration: {
                 agenticTitle: 'GitLab Duo Agentic Chat',
                 classicTitle: 'GitLab Duo Chat',
-                agenticComponent: DuoAgenticChat,
                 classicComponent: DuoChat,
                 defaultProps: {
                   isAgenticAvailable,
@@ -675,7 +1020,7 @@ describe('AiPanel', () => {
           await nextTick();
           await waitForPromises();
 
-          expect(findContentContainer().props('title')).toBe(expectedTitle);
+          expect(router.currentRoute.name).toBe(expectedRoute);
         },
       );
     });
@@ -683,11 +1028,11 @@ describe('AiPanel', () => {
 
   describe('chat mode switching', () => {
     describe('component switching based on chat mode', () => {
-      it('renders agentic chat component when in agentic mode', async () => {
+      it('renders the MFE chat route when in agentic mode', async () => {
         duoChatGlobalState.chatMode = CHAT_MODES.AGENTIC;
         await createComponent();
 
-        expect(findContentContainer().props('title')).toBe('GitLab Duo Agentic Chat');
+        expect(router.currentRoute.name).toBe(MFE_POC_ROUTE);
       });
 
       it('renders classic chat component when in classic mode', async () => {
@@ -701,7 +1046,7 @@ describe('AiPanel', () => {
         duoChatGlobalState.chatMode = CHAT_MODES.AGENTIC;
         await createComponent();
 
-        expect(findContentContainer().props('title')).toBe('GitLab Duo Agentic Chat');
+        expect(router.currentRoute.name).toBe(MFE_POC_ROUTE);
 
         duoChatGlobalState.chatMode = CHAT_MODES.CLASSIC;
         await nextTick();
@@ -723,7 +1068,7 @@ describe('AiPanel', () => {
         await createComponent();
 
         expect(findContentContainer().exists()).toBe(true);
-        expect(findContentContainer().props('title')).toBe('GitLab Duo Agentic Chat');
+        expect(router.currentRoute.name).toBe(MFE_POC_ROUTE);
       });
     });
 
@@ -787,9 +1132,8 @@ describe('AiPanel', () => {
           },
           provide: {
             chatConfiguration: {
-              agenticTitle: 'GitLab Duo Agentic Chat',
+              agenticTitle: overrides.agenticTitle ?? 'GitLab Duo Agentic Chat',
               classicTitle: 'GitLab Duo Chat',
-              agenticComponent: DuoAgenticChat,
               classicComponent: DuoChat,
               defaultProps: {
                 isAgenticAvailable: true,
@@ -799,6 +1143,7 @@ describe('AiPanel', () => {
                 ...overrides.defaultProps,
               },
             },
+            ...overrides.provide,
           },
         });
       };
@@ -810,10 +1155,10 @@ describe('AiPanel', () => {
         expect(findContentContainer().exists()).toBe(false);
       });
 
-      it('stays on agentic chat blocked route on mount when panel is already open', async () => {
+      it('redirects the blocked route to the MFE chat route on mount when panel is already open', async () => {
         await createDisabledAdminComponent();
 
-        expect(router.currentRoute.name).toBe(AGENTIC_CHAT_BLOCKED_ROUTE);
+        expect(router.currentRoute.name).toBe(MFE_POC_ROUTE);
       });
 
       it('renders content container with admin title when panel is open', async () => {
@@ -821,6 +1166,18 @@ describe('AiPanel', () => {
 
         expect(findContentContainer().exists()).toBe(true);
         expect(findContentContainer().props('title')).toBe('GitLab Duo Agent Platform');
+      });
+
+      // `agenticTitle` is the classic name in production: chat_component.rb
+      // always sends a `chatTitle`, so its 'GitLab Duo Agentic Chat' fallback
+      // never fires. Mirrored here so the title cannot be sourced from it.
+      it('names the chat rather than the platform under the redesign', async () => {
+        await createDisabledAdminComponent({
+          agenticTitle: 'GitLab Duo Chat',
+          provide: { glFeatures: { duoChatRedesign: true } },
+        });
+
+        expect(findContentContainer().props('title')).toBe('GitLab Duo Agentic Chat');
       });
 
       it('closes panel when chat tab is toggled again', async () => {
@@ -847,7 +1204,6 @@ describe('AiPanel', () => {
             chatConfiguration: {
               agenticTitle: 'GitLab Duo Agentic Chat',
               classicTitle: 'GitLab Duo Chat',
-              agenticComponent: DuoAgenticChat,
               classicComponent: DuoChat,
               defaultProps: {
                 isAgenticAvailable: true,
@@ -881,7 +1237,6 @@ describe('AiPanel', () => {
             chatConfiguration: {
               agenticTitle: 'GitLab Duo Agentic Chat',
               classicTitle: 'GitLab Duo Chat',
-              agenticComponent: DuoAgenticChat,
               classicComponent: DuoChat,
               defaultProps: {
                 isAgenticAvailable: true,
@@ -895,59 +1250,6 @@ describe('AiPanel', () => {
 
         expect(findContentContainer().exists()).toBe(false);
       });
-    });
-  });
-
-  describe('session information button', () => {
-    describe('when on agent platform show route', () => {
-      beforeEach(async () => {
-        await createComponent({
-          routeName: AGENTS_PLATFORM_INDEX_ROUTE,
-        });
-        await router.push({ name: AGENTS_PLATFORM_SHOW_ROUTE, params: { id: '123' } });
-        await nextTick();
-        await waitForPromises();
-      });
-
-      it('shows information button', () => {
-        expect(findContentContainer().props('showInformationButton')).toBe(true);
-        expect(findContentContainer().props('informationButtonLabel')).toBe('Session information');
-      });
-    });
-
-    describe('when not on agent platform show route', () => {
-      it('does not show information button', async () => {
-        await createComponent({
-          routeName: AGENTIC_CHAT_SHOW_ROUTE,
-        });
-        await nextTick();
-        await waitForPromises();
-
-        expect(findContentContainer().props('showInformationButton')).toBe(false);
-      });
-    });
-  });
-
-  describe('switch-to-active-tab from router-view', () => {
-    it('navigates to chat route', async () => {
-      await createComponent({ routeName: AGENTS_PLATFORM_INDEX_ROUTE });
-      pushSpy = jest.spyOn(router, 'push').mockResolvedValue();
-
-      await wrapper.vm.handleChangeTab('chat');
-      await waitForPromises();
-
-      expect(pushSpy).toHaveBeenCalledWith({ name: AGENTIC_CHAT_SHOW_ROUTE });
-    });
-  });
-
-  describe('session menu in header slot', () => {
-    beforeEach(async () => {
-      await createComponent();
-      await emitAndWait(findNavigationRail, 'handle-tab-toggle', 'chat');
-    });
-
-    it('does not render session menu when showSessionId is false', () => {
-      expect(findSessionMenu().exists()).toBe(false);
     });
   });
 
@@ -1135,6 +1437,68 @@ describe('AiPanel', () => {
     });
   });
 
+  describe('control instrumentation', () => {
+    const { bindInternalEventDocument } = useMockInternalEventsTracking();
+    const findResizer = () => wrapper.findComponent(AccessiblePanelResizer);
+    const trackEventSpy = () => bindInternalEventDocument(wrapper.element).trackEventSpy;
+
+    beforeEach(async () => {
+      jest.spyOn(GlBreakpointInstance, 'isDesktop').mockReturnValue(true);
+      duoChatGlobalState.aiPanelDragWidth = null;
+      setMaximized(false);
+      await createComponent({ routeName: AGENTIC_CHAT_SHOW_ROUTE });
+      await setMaximized(false);
+      await nextTick();
+    });
+
+    it('tracks a maximize event when the panel is expanded', async () => {
+      await emitAndWait(findContentContainer, 'toggle-maximize');
+
+      expect(trackEventSpy()).toHaveBeenCalledWith(
+        'maximize_duo_chat_panel',
+        { value: 400 },
+        undefined,
+      );
+    });
+
+    it('tracks a minimize event when the panel is collapsed', async () => {
+      await emitAndWait(findContentContainer, 'toggle-maximize');
+      await emitAndWait(findContentContainer, 'toggle-maximize');
+
+      expect(trackEventSpy()).toHaveBeenCalledWith(
+        'minimize_duo_chat_panel',
+        { value: 400 },
+        undefined,
+      );
+    });
+
+    it('tracks a single resize event once the width settles', async () => {
+      findResizer().vm.$emit('input', 600);
+      findResizer().vm.$emit('input', 720);
+      jest.advanceTimersByTime(500);
+      await nextTick();
+
+      expect(trackEventSpy()).toHaveBeenCalledTimes(1);
+      expect(trackEventSpy()).toHaveBeenCalledWith(
+        'resize_duo_chat_panel',
+        { value: 720 },
+        undefined,
+      );
+    });
+
+    it('does not track a resize event when the width is reset to null', async () => {
+      findResizer().vm.$emit('input', null);
+      jest.advanceTimersByTime(500);
+      await nextTick();
+
+      expect(trackEventSpy()).not.toHaveBeenCalledWith(
+        'resize_duo_chat_panel',
+        expect.anything(),
+        undefined,
+      );
+    });
+  });
+
   describe('when user is non-admin and duo is disabled', () => {
     const createNonAdminDisabledComponent = async (overrides = {}) => {
       await createComponent({
@@ -1147,7 +1511,6 @@ describe('AiPanel', () => {
           chatConfiguration: {
             agenticTitle: 'GitLab Duo Agentic Chat',
             classicTitle: 'GitLab Duo Chat',
-            agenticComponent: DuoAgenticChat,
             classicComponent: DuoChat,
             defaultProps: {
               isAgenticAvailable: true,
@@ -1168,10 +1531,10 @@ describe('AiPanel', () => {
       expect(findContentContainer().exists()).toBe(false);
     });
 
-    it('stays on agentic chat blocked route on mount when panel is already open', async () => {
+    it('redirects the blocked route to the MFE chat route on mount when panel is already open', async () => {
       await createNonAdminDisabledComponent();
 
-      expect(router.currentRoute.name).toBe(AGENTIC_CHAT_BLOCKED_ROUTE);
+      expect(router.currentRoute.name).toBe(MFE_POC_ROUTE);
     });
 
     it('renders content container with blocked-state title when panel is open', async () => {

@@ -1,7 +1,5 @@
 <script>
 import { GlTable, GlBadge, GlLoadingIcon, GlLink } from '@gitlab/ui';
-import { ACCESS_LEVEL_SECURITY_MANAGER_INTEGER } from '~/access_level/constants';
-import SecurityManagerNewBadge from '~/access_level/components/security_manager_new_badge.vue';
 import { s__ } from '~/locale';
 import { isCustomRole, isAdminRole } from '../../utils';
 import RoleActions from './role_actions.vue';
@@ -25,7 +23,7 @@ export const TABLE_FIELDS = [
 
 export default {
   name: 'RolesTable',
-  components: { GlTable, GlBadge, GlLoadingIcon, GlLink, RoleActions, SecurityManagerNewBadge },
+  components: { GlTable, GlBadge, GlLoadingIcon, GlLink, RoleActions },
   props: {
     roles: {
       type: Array,
@@ -40,9 +38,6 @@ export default {
   methods: {
     isCustomRole,
     isAdminRole,
-    isSecurityManagerRole({ accessLevel }) {
-      return accessLevel === ACCESS_LEVEL_SECURITY_MANAGER_INTEGER;
-    },
   },
   TABLE_FIELDS,
 };
@@ -65,7 +60,6 @@ export default {
         <gl-badge v-else-if="isAdminRole(item)" icon="admin" variant="info">
           {{ s__('MemberRole|Custom admin role') }}
         </gl-badge>
-        <security-manager-new-badge v-else-if="isSecurityManagerRole(item)" />
       </div>
     </template>
 

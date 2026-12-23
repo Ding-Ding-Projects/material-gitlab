@@ -39,7 +39,7 @@ Reports are widgets within the merge request that report information about chang
 
 ## Merge checks
 
-Merge checks are statuses that can either pass or fail and conditionally control the availability of the merge button being available within a merge request. The key distinguishing factor in a merge check is that users do not interact with the merge checks inside of the merge request, but are able to influence whether or not the check passes or fails. Results from the check are processed as true/false to determine whether or not a merge request can be merged.
+Merge checks are statuses that either pass or fail. They determine whether the merge button is available in a merge request. The key distinguishing factor in a merge check is that users do not interact with the merge checks inside of the merge request, but are able to influence whether or not the check passes or fails. Results from the check are processed as true/false to determine whether or not a merge request can be merged.
 
 Examples of merge checks include:
 

@@ -5,7 +5,7 @@ import WebIdeLink from './web_ide_link.vue';
 
 export default {
   component: WebIdeLink,
-  title: 'vue_shared/web_ide_link',
+  title: 'vue_shared/components/web_ide_link',
 };
 
 const createTemplate = (config = {}) => {

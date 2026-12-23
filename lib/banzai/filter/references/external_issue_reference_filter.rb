@@ -70,7 +70,7 @@ module Banzai
         # links have `gfm` and `gfm-issue` class names attached for styling.
         #
         # Returns nil if no replacements are made.
-        def object_link_filter(text, pattern, link_content_html: nil, link_reference: false)
+        def object_link_filter(text, _pattern, link_content_html: nil)
           references_in(text) do |match_text, id|
             klass = reference_class(:issue)
             data  = data_attribute(project: project.id, external_issue: id)

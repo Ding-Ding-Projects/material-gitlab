@@ -7,7 +7,7 @@ module API
     included do
       helpers do
         def board
-          board_parent.boards.find(params[:board_id])
+          @board ||= board_parent.boards.find(params[:board_id])
         end
 
         def create_board
@@ -16,17 +16,24 @@ module API
           response =
             ::Boards::CreateService.new(board_parent, current_user, { name: params[:name] }).execute
 
-          present response.payload[:board], with: Entities::Board
+          if response.error?
+            # render_validation_error! renders nothing when the board has no errors
+            render_validation_error!(response.payload[:board])
+            bad_request!(response.message)
+          end
+
+          present response.payload[:board], with: Entities::Board, topic_reader: current_user
         end
 
         def update_board
           service = ::Boards::UpdateService.new(board_parent, current_user, declared_params(include_missing: false))
-          service.execute(board)
 
-          if board.valid?
-            present board, with: Entities::Board
+          if service.execute(board)
+            present board, with: Entities::Board, topic_reader: current_user
           else
-            bad_request!("Failed to save board #{board.errors.messages}")
+            # render_validation_error! renders nothing when the board has no errors
+            render_validation_error!(board)
+            bad_request!('Failed to save board')
           end
         end
 
@@ -70,9 +77,7 @@ module API
         def destroy_list(list)
           destroy_conditionally!(list) do |list|
             service = ::Boards::Lists::DestroyService.new(board_parent, current_user)
-            if service.execute(list).error?
-              render_api_error!({ error: 'List could not be deleted!' }, 400)
-            end
+            render_api_error!({ error: 'List could not be deleted!' }, 400) if service.execute(list).error?
           end
         end
 
@@ -81,9 +86,9 @@ module API
         end
 
         params :update_params_ce do
-          optional :name, type: String, desc: 'The board name'
-          optional :hide_backlog_list, type: Grape::API::Boolean, desc: 'Hide the Open list'
-          optional :hide_closed_list, type: Grape::API::Boolean, desc: 'Hide the Closed list'
+          optional :name, type: String, desc: 'Name of the board. Maximum 255 characters.'
+          optional :hide_backlog_list, type: Grape::API::Boolean, desc: 'If `true`, hides the Open list.'
+          optional :hide_closed_list, type: Grape::API::Boolean, desc: 'If `true`, hides the Closed list.'
         end
 
         params :update_params_ee do

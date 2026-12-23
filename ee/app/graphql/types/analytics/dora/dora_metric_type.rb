@@ -7,6 +7,8 @@ module Types
       class DoraMetricType < BaseObject
         graphql_name 'DoraMetric'
 
+        authorize_granular_token parent_authorizes: :read_dora_metric
+
         field :date, GraphQL::Types::String, null: true, description: 'Date of the data point.'
 
         field :deployment_frequency, GraphQL::Types::Float, null: true,

@@ -116,7 +116,6 @@ export default {
             :target="buyAddonTargetAttr"
             category="primary"
             variant="confirm"
-            data-testid="purchase-more-storage"
             class="gl-absolute gl-right-4 gl-top-4"
           >
             {{ s__('UsageQuota|Buy storage') }}
@@ -126,7 +125,6 @@ export default {
             v-gl-modal-directive="'limited-access-modal-id'"
             category="primary"
             variant="confirm"
-            data-testid="purchase-more-storage"
             class="gl-absolute gl-right-4 gl-top-4"
           >
             {{ s__('UsageQuota|Buy storage') }}
@@ -144,7 +142,6 @@ export default {
           label-class="gl-text-lg"
           :value="Number(purchasedStorage)"
           plain-zero
-          data-testid="storage-purchased"
         />
       </div>
       <template v-if="showPercentageInfo">

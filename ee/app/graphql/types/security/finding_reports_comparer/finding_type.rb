@@ -15,7 +15,7 @@ module Types
           type: GraphQL::Types::String,
           null: true,
           description: 'UUIDv5 digest based on the vulnerability\'s report type, primary identifier, location, ' \
-                       'fingerprint, project identifier.'
+            'fingerprint, project identifier.'
 
         field :title,
           type: GraphQL::Types::String,
@@ -78,7 +78,7 @@ module Types
           null: true,
           experiment: { milestone: '18.11' },
           description: 'The severity that will be automatically applied after merge by a severity override policy. ' \
-                       'Returns `null` if no severity override policy matches.'
+            'Returns `null` if no severity override policy matches.'
 
         field :identifiers,
           type: [VulnerabilityIdentifierType],

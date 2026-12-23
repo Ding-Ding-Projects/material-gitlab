@@ -6,9 +6,6 @@ module Cd
 
     self.table_name = 'cd_rollouts'
 
-    ignore_column :environment_id, remove_with: '19.3', remove_after: '2026-08-15'
-    ignore_column :group_id, remove_with: '19.2', remove_after: '2026-07-15'
-
     TERMINAL_STATES = %i[completed failed cancelled].freeze
 
     belongs_to :version_set, class_name: 'Cd::VersionSet', inverse_of: :rollouts, optional: false
@@ -21,6 +18,11 @@ module Cd
       class_name: 'Cd::RolloutTransition', inverse_of: :rollout
     has_many :rollout_steps, -> { ordered },
       class_name: 'Cd::RolloutStep', inverse_of: :rollout
+    # The AutoFlow capabilities for this rollout's workflow, created by
+    # Cd::Rollouts::StartService (see Cd::RolloutWorkflowToken).
+    has_one :workflow_token, class_name: 'Cd::RolloutWorkflowToken', inverse_of: :rollout
+    has_many :rollout_channel_tokens, class_name: 'Cd::RolloutChannelToken', inverse_of: :rollout
+    has_many :incoming_events, class_name: 'Cd::RolloutIncomingEvent', inverse_of: :rollout
 
     populate_sharding_key :organization_id, source: :version_set
 
@@ -93,7 +95,12 @@ module Cd
       after_transition pending: :in_progress do |rollout|
         rollout.run_after_commit do
           GraphqlTriggers.cd_rollout_updated(rollout, nil)
+          rollout.notify_release_status_change
         end
+      end
+
+      after_transition any => TERMINAL_STATES do |rollout|
+        rollout.run_after_commit { rollout.notify_release_status_change }
       end
     end
 
@@ -121,6 +128,62 @@ module Cd
     # otherwise return nil for them.
     def self.states_for(statuses)
       statuses.flat_map { |status| STATES_BY_STATUS.fetch(status, []) }
+    end
+
+    def sync_state_from_steps!
+      return unless in_progress?
+
+      fail_rollout if rollout_steps.where(state: RolloutStep::FAILURE_STATES).exists?
+    end
+
+    def notify_release_status_change
+      affected_release_version_sets.each { |version_set| GraphqlTriggers.cd_version_set_updated(version_set) }
+    end
+
+    # A completed rollout also supersedes each environment's previous version set,
+    # so their statuses change alongside the target's.
+    def affected_release_version_sets
+      sets = [version_set]
+      sets.concat(rollout_environments.preload(:previous_version_set).filter_map(&:previous_version_set)) if completed?
+
+      sets.uniq
+    end
+
+    # Whether this rollout has an open approval gate: an unresolved
+    # request_approval in its transition journal. Approval is a gate, not a
+    # state, so this is derived rather than read off `state`.
+    # See Cd::RolloutTransition::GATE_EVENTS.
+    def open_approval_gate?
+      open_gate_transition.present?
+    end
+
+    # The request_approval transition currently open on this rollout, if any.
+    # Kept separate from open_approval_gate? for callers (e.g.
+    # Cd::Rollouts::ResolveGateService) that need the transition itself --
+    # for example to read its rollout_step -- rather than just a boolean;
+    # open_approval_gate? delegates here so both share the one query.
+    #
+    # Ties on created_at are broken by id, matching
+    # Cd::RolloutTransition.open_gate_rollout_ids. `reorder` (not `order`) is
+    # required here: the rollout_transitions association applies its own
+    # `ordered` (created_at ASC) scope, which `order` would only append to,
+    # leaving that ascending clause dominant over this method's own ordering.
+    def open_gate_transition
+      transition = rollout_transitions.gate_events.reorder(created_at: :desc, id: :desc).first
+
+      transition if transition&.event == Cd::RolloutTransition::EVENT_REQUEST_APPROVAL
+    end
+
+    # The channel token opened for the given rollout_step, if any. Callers
+    # resolving a gate pass the gate's own request_approval transition's
+    # rollout_step (see Cd::Rollouts::ResolveGateService) to get back the
+    # exact channel that step opened -- populated by
+    # Cd::Rollouts::WorkflowEvents::ChannelTokens#execute from the same event
+    # that opened the gate. `rollout_step: nil` matches tokens with no step
+    # reference, which is correct rather than a fallback: a gate opened for a
+    # non-step reason has no step to match against either.
+    def current_gate_channel_token(rollout_step)
+      rollout_channel_tokens.find_by(rollout_step: rollout_step)
     end
 
     private

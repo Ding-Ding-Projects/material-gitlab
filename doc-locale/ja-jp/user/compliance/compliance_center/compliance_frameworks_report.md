@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Compliance
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: コンプライアンスフレームワークレポート
 ---
 
@@ -38,7 +38,7 @@ title: コンプライアンスフレームワークレポート
 
 ## 新しいコンプライアンスフレームワークを作成 {#create-a-new-compliance-framework}
 
-前提要件: 
+前提条件: 
 
 - グループの管理者であるか、オーナーロールを持っている必要があります。
 
@@ -53,7 +53,7 @@ title: コンプライアンスフレームワークレポート
 
 ## コンプライアンスフレームワークを編集 {#edit-a-compliance-framework}
 
-前提要件: 
+前提条件: 
 
 - グループの管理者であるか、オーナーロールを持っている必要があります。
 
@@ -67,7 +67,7 @@ title: コンプライアンスフレームワークレポート
 
 ## コンプライアンスフレームワークを削除 {#delete-a-compliance-framework}
 
-前提要件: 
+前提条件: 
 
 - グループの管理者であるか、オーナーロールを持っている必要があります。
 
@@ -87,7 +87,7 @@ title: コンプライアンスフレームワークレポート
 
 {{< /history >}}
 
-前提要件:
+前提条件:
 
 - グループの管理者であるか、オーナーロールを持っている必要があります。
 
@@ -118,7 +118,7 @@ title: コンプライアンスフレームワークレポート
 
 グループ内のコンプライアンスフレームワークのレポートの内容をエクスポートします。レポートは、メールの添付ファイルが大きくなるのを避けるために、15 MBに切り詰められます。
 
-前提要件: 
+前提条件: 
 
 - グループの管理者であるか、オーナーロールを持っている必要があります。
 

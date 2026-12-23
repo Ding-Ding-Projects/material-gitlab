@@ -23,7 +23,7 @@ RSpec.describe 'Service Desk Ticket Tracker', :js, feature_category: :service_de
         click_link('Service Desk')
       end
 
-      expect(page).to have_content('Use Service Desk to connect with your users')
+      expect(page).to have_text('Use Service Desk to connect with your users')
     end
   end
 
@@ -41,7 +41,10 @@ RSpec.describe 'Service Desk Ticket Tracker', :js, feature_category: :service_de
     it 'shows service_desk_reply_to in header' do
       visit project_issue_path(project, ticket)
 
-      expect(page).to have_text('by service.desk@example.com via GitLab Support Bot')
+      expect(page).to have_testid('work-item-created', text: 'via email')
+      within_testid('work-item-requester') do
+        expect(page).to have_link('service.desk@example.com', href: 'mailto:service.desk@example.com')
+      end
     end
   end
 
@@ -56,8 +59,8 @@ RSpec.describe 'Service Desk Ticket Tracker', :js, feature_category: :service_de
             expect(page).to have_text('Use Service Desk to connect with your users')
             expect(page).to have_link('Learn more about Service Desk',
               href: help_page_path('user/project/service_desk/_index.md'))
-            expect(page).not_to have_link('Enable Service Desk')
-            expect(page).to have_content(::ServiceDesk::Emails.new(project).address)
+            expect(page).to have_no_link('Enable Service Desk')
+            expect(page).to have_text(::ServiceDesk::Emails.new(project).address)
           end
 
           context 'when user does not have permission to edit project settings' do
@@ -74,8 +77,8 @@ RSpec.describe 'Service Desk Ticket Tracker', :js, feature_category: :service_de
               expect(page).to have_text('Use Service Desk to connect with your users')
               expect(page).to have_link('Learn more about Service Desk',
                 href: help_page_path('user/project/service_desk/_index.md'))
-              expect(page).not_to have_link('Enable Service Desk')
-              expect(page).not_to have_content(::ServiceDesk::Emails.new(project).address)
+              expect(page).to have_no_link('Enable Service Desk')
+              expect(page).to have_no_text(::ServiceDesk::Emails.new(project).address)
             end
           end
         end

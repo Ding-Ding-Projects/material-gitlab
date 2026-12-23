@@ -161,14 +161,24 @@ describe('NamespaceLimitsStorageUsageOverviewCard', () => {
   });
 
   describe('skeleton loader', () => {
-    it('renders skeleton loader when loading prop is true', () => {
-      createComponent({ props: { loading: true } });
-      expect(findSkeletonLoaders().exists()).toBe(true);
+    describe('when loading prop is true', () => {
+      beforeEach(() => {
+        createComponent({ props: { loading: true } });
+      });
+
+      it('renders skeleton loader', () => {
+        expect(findSkeletonLoaders().exists()).toBe(true);
+      });
     });
 
-    it('does not render skeleton loader when loading prop is false', () => {
-      createComponent({ props: { loading: false } });
-      expect(findSkeletonLoaders().exists()).toBe(false);
+    describe('when loading prop is false', () => {
+      beforeEach(() => {
+        createComponent({ props: { loading: false } });
+      });
+
+      it('does not render skeleton loader', () => {
+        expect(findSkeletonLoaders().exists()).toBe(false);
+      });
     });
   });
 });

@@ -6,14 +6,14 @@ describe('BoardSettingsListType', () => {
   let wrapper;
   const activeList = {
     milestone: {
-      webUrl: 'https://gitlab.com/h5bp/html5-boilerplate/-/milestones/1',
+      webPath: '/h5bp/html5-boilerplate/-/milestones/1',
       title: 'Backlog',
     },
     iteration: {
-      webUrl: 'https://gitlab.com/h5bp/-/iterations/1',
+      webPath: '/groups/h5bp/-/iterations/1',
       title: 'Sprint 1',
     },
-    assignee: { webUrl: 'https://gitlab.com/root', name: 'root', username: 'root' },
+    assignee: { webPath: '/root', name: 'root', username: 'root' },
   };
   const createComponent = (props) => {
     wrapper = shallowMount(BoardSettingsListTypes, {
@@ -26,6 +26,14 @@ describe('BoardSettingsListType', () => {
       createComponent({ activeId: 1, boardListType: 'milestone' });
 
       expect(wrapper.find('.js-list-title').text()).toBe('Backlog');
+    });
+
+    it('links the milestone title to the milestone webPath', () => {
+      createComponent({ activeId: 1, boardListType: 'milestone' });
+
+      expect(wrapper.find('.js-list-title').attributes('href')).toBe(
+        '/h5bp/html5-boilerplate/-/milestones/1',
+      );
     });
 
     it('renders the correct list type text', () => {
@@ -42,6 +50,12 @@ describe('BoardSettingsListType', () => {
       expect(wrapper.find('.js-list-title').text()).toBe('Sprint 1');
     });
 
+    it('links the iteration title to the iteration webPath', () => {
+      createComponent({ activeId: 1, boardListType: 'iteration' });
+
+      expect(wrapper.find('.js-list-title').attributes('href')).toBe('/groups/h5bp/-/iterations/1');
+    });
+
     it('renders the correct list type text', () => {
       createComponent({ activeId: 1, boardListType: 'iteration' });
 
@@ -54,9 +68,7 @@ describe('BoardSettingsListType', () => {
       createComponent({ activeId: 1, boardListType: 'assignee' });
 
       expect(wrapper.findComponent(GlAvatarLink).exists()).toBe(true);
-      expect(wrapper.findComponent(GlAvatarLink).attributes('href')).toBe(
-        'https://gitlab.com/root',
-      );
+      expect(wrapper.findComponent(GlAvatarLink).attributes('href')).toBe('/root');
     });
 
     it('renders gl-avatar-labeled with "root" as username and name as "root"', () => {

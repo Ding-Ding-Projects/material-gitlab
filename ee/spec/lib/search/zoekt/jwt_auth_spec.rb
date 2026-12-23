@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'jwt'
 
 RSpec.describe ::Search::Zoekt::JwtAuth, feature_category: :global_search do
   describe '.secret_token' do

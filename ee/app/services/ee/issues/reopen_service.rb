@@ -4,7 +4,6 @@ module EE
   module Issues
     module ReopenService
       extend ::Gitlab::Utils::Override
-      include ::Gitlab::Utils::StrongMemoize
 
       private
 
@@ -47,20 +46,25 @@ module EE
       end
       # rubocop:enable Gitlab/ModuleWithInstanceVariables
 
+      override :after_reopen
       def after_reopen(issue, status)
-        ::Gitlab::EventStore.publish(
-          ::WorkItems::WorkItemReopenedEvent.new(data: {
-            id: issue.id,
-            namespace_id: issue.namespace_id
-          })
-        )
+        old_associations = status.nil? ? status_change_associations(issue) : {}
+
+        issue.run_after_commit_or_now do
+          ::Gitlab::EventStore.publish(
+            ::WorkItems::WorkItemReopenedEvent.new(data: {
+              id: issue.id,
+              namespace_id: issue.namespace_id
+            })
+          )
+        end
+
         update_status_after_state_change(issue, status)
 
-        return super unless work_item.synced_epic
+        super(issue, status, old_associations: old_associations)
 
-        super
         # Creating a system note changes `updated_at` for the issue
-        work_item.synced_epic.update_column(:updated_at, issue.updated_at)
+        work_item.synced_epic&.update_column(:updated_at, issue.updated_at)
       end
     end
   end

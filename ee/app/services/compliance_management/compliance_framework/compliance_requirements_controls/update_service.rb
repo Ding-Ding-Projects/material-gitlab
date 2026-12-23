@@ -4,7 +4,6 @@ module ComplianceManagement
   module ComplianceFramework
     module ComplianceRequirementsControls
       class UpdateService < BaseService
-        SENSITIVE_ATTRIBUTES = %w[secret_token encrypted_secret_token encrypted_secret_token_iv].freeze
         IGNORED_ATTRIBUTES = %w[updated_at encrypted_secret_token encrypted_secret_token_iv].freeze
 
         def initialize(control:, params:, current_user:)
@@ -28,7 +27,7 @@ module ComplianceManagement
         attr_reader :control
 
         def permitted?
-          can? current_user, :admin_compliance_framework, control.compliance_requirement.framework
+          Ability.allowed?(current_user, :admin_compliance_framework, control.compliance_requirement.framework)
         end
 
         def audit_changes

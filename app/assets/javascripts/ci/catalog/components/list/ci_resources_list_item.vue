@@ -17,21 +17,17 @@ import { cleanLeadingSeparator } from '~/lib/utils/url_utility';
 import { truncate } from '~/lib/utils/text_utility';
 import Markdown from '~/vue_shared/components/markdown/non_gfm_markdown.vue';
 import TopicBadges from '~/vue_shared/components/topic_badges.vue';
-import { CI_RESOURCE_DETAILS_PAGE_NAME } from '../../router/constants';
+import {
+  CI_BUNDLED_RESOURCE_DETAILS_PAGE_NAME,
+  CI_BUNDLED_RESOURCE_DETAILS_PATH_SEGMENT,
+  CI_RESOURCE_DETAILS_PAGE_NAME,
+} from '../../router/constants';
 import { VERIFICATION_LEVEL_UNVERIFIED, VISIBILITY_LEVEL_PRIVATE } from '../../constants';
 import CiVerificationBadge from '../shared/ci_verification_badge.vue';
 import ProjectVisibilityIcon from '../shared/project_visibility_icon.vue';
 
 export default {
   name: 'CiResourcesListItem',
-  i18n: {
-    components: s__('CiCatalog|Components:'),
-    lastRelease: s__('CiCatalog|Released %{date}'),
-    lastReleaseMissing: s__('CiCatalog|No release available'),
-    publishedMessage: s__('CiCatalog|Published %{timeAgo} by %{author}'),
-    publishedMessageNoAuthor: s__('CiCatalog|Published %{timeAgo}'),
-    unreleased: s__('CiCatalog|Unreleased'),
-  },
   descriptionTruncateWidth: 260,
   components: {
     CiVerificationBadge,
@@ -64,6 +60,11 @@ export default {
       required: false,
       default: true,
     },
+    isBundled: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
   },
   computed: {
     authorName() {
@@ -92,7 +93,9 @@ export default {
     },
     detailsPageResolved() {
       return this.$router.resolve({
-        name: CI_RESOURCE_DETAILS_PAGE_NAME,
+        name: this.isBundled
+          ? CI_BUNDLED_RESOURCE_DETAILS_PAGE_NAME
+          : CI_RESOURCE_DETAILS_PAGE_NAME,
         params: { id: this.resourceId },
       });
     },
@@ -120,21 +123,21 @@ export default {
     lastReleaseText() {
       if (this.latestVersion?.releasedAt) {
         const date = formatDate(this.latestVersion.releasedAt);
-        return sprintf(this.$options.i18n.lastRelease, { date });
+        return sprintf(s__('CiCatalog|Released %{date}'), { date });
       }
 
-      return this.$options.i18n.lastReleaseMissing;
+      return s__('CiCatalog|No release available');
     },
     latestVersion() {
       return this.resource?.versions?.nodes[0] || [];
     },
     publishedMessageText() {
       return this.showAuthor
-        ? this.$options.i18n.publishedMessage
-        : this.$options.i18n.publishedMessageNoAuthor;
+        ? s__('CiCatalog|Published %{timeAgo} by %{author}')
+        : s__('CiCatalog|Published %{timeAgo}');
     },
     name() {
-      return this.latestVersion?.name || this.$options.i18n.unreleased;
+      return this.latestVersion?.name || s__('CiCatalog|Unreleased');
     },
     releasedAt() {
       return getTimeago().format(this.latestVersion?.releasedAt);
@@ -183,7 +186,10 @@ export default {
       // open a new tab.
       e.preventDefault();
       // Push to the decoded URL to avoid all the / being encoded
-      this.$router.push({ path: decodeURIComponent(this.resourceId) });
+      const path = decodeURIComponent(this.resourceId);
+      this.$router.push({
+        path: this.isBundled ? `/${CI_BUNDLED_RESOURCE_DETAILS_PATH_SEGMENT}/${path}` : path,
+      });
     },
   },
 };
@@ -275,7 +281,7 @@ export default {
             data-testid="ci-resource-component-names"
             class="gl-mt-2 gl-inline-flex gl-flex-wrap gl-text-sm gl-text-default"
           >
-            <span class="gl-font-bold"> &#8226; {{ $options.i18n.components }} </span>
+            <span class="gl-font-bold"> &#8226; {{ s__('CiCatalog|Components:') }} </span>
             <gl-sprintf :message="componentNamesSprintfMessage">
               <template #component="{ content }">
                 <gl-truncate

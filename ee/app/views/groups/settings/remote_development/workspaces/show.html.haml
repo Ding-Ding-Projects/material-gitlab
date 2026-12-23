@@ -3,4 +3,5 @@
 
 #js-workspaces-settings{ data: {
   namespace: @group.full_path,
-  can_admin_cluster_agent_mapping: can?(current_user, :admin_namespace_cluster_agent_mapping, @group).to_s } }
+  can_create_cluster_agent_mapping: can?(current_user, :create_cluster_agent_mapping, @group).to_s,
+  can_delete_cluster_agent_mapping: can?(current_user, :delete_cluster_agent_mapping, @group).to_s } }

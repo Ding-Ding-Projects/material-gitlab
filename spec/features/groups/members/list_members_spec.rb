@@ -78,7 +78,7 @@ RSpec.describe 'Groups > Members > List members', :js, feature_category: :groups
 
       visit group_group_members_path(nested_group)
 
-      expect(first_row).to have_selector('gl-emoji[data-name="smirk"]')
+      expect(first_row).to have_css('gl-emoji[data-name="smirk"]')
     end
   end
 
@@ -112,7 +112,7 @@ RSpec.describe 'Groups > Members > List members', :js, feature_category: :groups
 
       visit group_group_members_path(group)
 
-      expect(find_member_row(user_with_2fa)).not_to have_content('2FA')
+      expect(find_member_row(user_with_2fa)).to have_no_content('2FA')
     end
 
     it 'shows 2FA badge to themselves' do

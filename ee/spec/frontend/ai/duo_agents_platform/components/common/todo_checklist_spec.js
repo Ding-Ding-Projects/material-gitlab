@@ -7,7 +7,8 @@ describe('TodoChecklist', () => {
 
   const findContainer = () => wrapper.findByTestId('todo-checklist-container');
   const findAllItems = () => wrapper.findAll('li');
-  const findAllIcons = () => wrapper.findAllComponents(GlIcon);
+  const findIcon = (index) => findAllItems().at(index).findComponent(GlIcon);
+  const findDescription = (index) => wrapper.findAllByTestId('todo-description').at(index);
   const findLoadingIcon = () => wrapper.findComponent(GlLoadingIcon);
 
   const createWrapper = (toolInfo = {}, props = {}) => {
@@ -33,24 +34,33 @@ describe('TodoChecklist', () => {
       expect(findAllItems()).toHaveLength(mockTodos.length);
     });
 
-    it('renders check icon for completed status', () => {
-      expect(findAllIcons().at(0).props('name')).toBe('check');
+    it.each`
+      status              | index | name                  | variant      | ariaLabel
+      ${'completed'}      | ${0}  | ${'status-success'}   | ${'success'} | ${'Completed'}
+      ${'pending'}        | ${2}  | ${'status-waiting'}   | ${'subtle'}  | ${'Pending'}
+      ${'cancelled'}      | ${3}  | ${'status-cancelled'} | ${'subtle'}  | ${'Canceled'}
+      ${'unknown_status'} | ${4}  | ${'status-waiting'}   | ${'subtle'}  | ${'Pending'}
+    `('renders a labelled $name icon for $status todos', ({ index, name, variant, ariaLabel }) => {
+      expect(findIcon(index).props()).toMatchObject({ name, variant, ariaLabel, size: 12 });
     });
 
-    it('renders loading icon for in_progress status', () => {
-      expect(findLoadingIcon().exists()).toBe(true);
+    it('renders a labelled loading icon for in_progress todos', () => {
+      expect(findLoadingIcon().props('label')).toBe('In progress');
     });
 
-    it('renders dash-circle icon for pending status', () => {
-      expect(findAllIcons().at(1).props('name')).toBe('dash-circle');
+    it('shrinks the loading icon to match the 12px status icons', () => {
+      expect(findLoadingIcon().classes()).toContain('todo-checklist-spinner');
     });
 
-    it('renders close icon for cancelled status', () => {
-      expect(findAllIcons().at(2).props('name')).toBe('close');
-    });
+    it('strikes through and de-emphasizes only cancelled todos', () => {
+      expect(findDescription(3).classes()).toEqual(
+        expect.arrayContaining(['gl-line-through', 'gl-text-subtle']),
+      );
 
-    it('renders dash-circle icon for unknown status string', () => {
-      expect(findAllIcons().at(3).props('name')).toBe('dash-circle');
+      [0, 1, 2, 4].forEach((index) => {
+        expect(findDescription(index).classes()).not.toContain('gl-line-through');
+        expect(findDescription(index).classes()).not.toContain('gl-text-subtle');
+      });
     });
 
     it('renders description text for each todo', () => {
@@ -104,8 +114,8 @@ describe('TodoChecklist', () => {
         expect(findLoadingIcon().exists()).toBe(false);
       });
 
-      it('renders a static icon instead', () => {
-        expect(findAllIcons().at(0).exists()).toBe(true);
+      it('renders the pending icon instead', () => {
+        expect(findIcon(0).props()).toMatchObject({ name: 'status-waiting', ariaLabel: 'Pending' });
       });
     });
   });

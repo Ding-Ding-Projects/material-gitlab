@@ -4,7 +4,7 @@ module SystemCheck
   module App
     class GitUserDefaultSSHConfigCheck < SystemCheck::BaseCheck
       # These files are allowed in the .ssh directory. The `config` file is not
-      # whitelisted as it may change the SSH client's behaviour dramatically.
+      # allowlisted as it may change the SSH client's behaviour dramatically.
       ALLOWLIST = %w[
         authorized_keys
         authorized_keys.lock
@@ -31,7 +31,7 @@ module SystemCheck
         end
 
         try_fixing_it("mkdir #{backup_dir}", *instructions)
-        for_more_information('doc/user/ssh.md#overriding-ssh-settings-on-the-gitlab-server')
+        for_more_information('doc/security/ssh_keys_restrictions.md#override-ssh-settings-on-the-gitlab-server')
         fix_and_rerun
       end
 
@@ -62,9 +62,9 @@ module SystemCheck
         @forbidden_files ||=
           begin
             present = Dir[File.join(ssh_dir, '*')]
-            whitelisted = ALLOWLIST.map { |basename| File.join(ssh_dir, basename) }
+            allowlisted = ALLOWLIST.map { |basename| File.join(ssh_dir, basename) }
 
-            present - whitelisted
+            present - allowlisted
           end
       end
     end

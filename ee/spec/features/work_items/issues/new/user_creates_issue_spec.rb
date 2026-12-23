@@ -82,7 +82,7 @@ RSpec.describe "User creates issue", :js, :saas, feature_category: :team_plannin
         select_listbox_item(iteration.title)
       end
 
-      click_button 'Create Issue'
+      click_button 'Create issue'
 
       expect(page).to have_css('h1', text: issue_title)
       within_testid('work-item-weight') do
@@ -109,7 +109,7 @@ RSpec.describe "User creates issue", :js, :saas, feature_category: :team_plannin
         select_listbox_item(epic.title)
       end
 
-      click_button 'Create Issue'
+      click_button 'Create issue'
 
       expect(page).to have_css('h1', text: issue_title)
       within_testid('work-item-parent') do
@@ -127,6 +127,10 @@ RSpec.describe "User creates issue", :js, :saas, feature_category: :team_plannin
     context 'for inherited issue template' do
       let_it_be(:template_project) { create(:project, :public, :repository) }
 
+      before_all do
+        group.add_owner(user)
+      end
+
       before do
         template_project.repository.create_file(
           user,
@@ -135,10 +139,9 @@ RSpec.describe "User creates issue", :js, :saas, feature_category: :team_plannin
           message: 'added issue template',
           branch_name: 'master')
 
-        group.add_owner(user)
         stub_licensed_features(custom_file_templates_for_namespace: true)
         create(:project_group_link, project: template_project, group: group)
-        group.update!(file_template_project_id: template_project.id)
+        create(:namespace_template_setting, namespace: group, file_template_project_id: template_project.id)
 
         visit new_project_issue_path(project, issuable_template: 'bug')
       end

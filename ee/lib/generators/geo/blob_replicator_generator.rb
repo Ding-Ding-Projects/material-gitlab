@@ -150,6 +150,12 @@ module Geo
       upload_partition? ? "    include ::Geo::PartitionUploadRegistry\n" : super
     end
 
+    def registry_extra_columns
+      columns = "      t.text :blob_path, limit: 1024\n"
+      columns += "      t.text :uploader_class, limit: 255\n" if upload_partition?
+      columns
+    end
+
     def registry_partition_class_methods
       return super unless upload_partition?
 

@@ -39,7 +39,37 @@ RSpec.describe Admin::SessionsController, :do_not_mock_admin_mode,
     end
   end
 
+  describe '#admin_route?' do
+    let_it_be(:admin) { create(:admin) }
+
+    before do
+      sign_in(admin)
+    end
+
+    it 'recognizes an EE admin route' do
+      expect(controller.send(:admin_route?, admin_geo_nodes_path)).to be(true)
+    end
+  end
+
   describe '#create' do
+    context 'when entering admin mode with a stored EE admin route' do
+      let_it_be(:admin) { create(:admin) }
+
+      before do
+        sign_in(admin)
+      end
+
+      it 'redirects to the stored EE admin route' do
+        controller.store_location_for(:redirect, admin_geo_nodes_path)
+        controller.current_user_mode.request_admin_mode!
+
+        post :create, params: { user: { password: admin.password } }
+
+        expect(response).to redirect_to(admin_geo_nodes_path)
+        expect(controller.current_user_mode.admin_mode?).to be(true)
+      end
+    end
+
     context 'when using two-factor authentication' do
       def authenticate_2fa(otp_user_id: user.id, **user_params)
         post(:create, params: { user: user_params }, session: { otp_user_id: otp_user_id })

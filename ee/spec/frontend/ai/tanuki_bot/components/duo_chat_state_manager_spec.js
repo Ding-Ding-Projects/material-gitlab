@@ -8,14 +8,20 @@ import { sendDuoChatCommand, setAgenticMode } from 'ee/ai/utils';
 import DuoChatStateManager from 'ee/ai/tanuki_bot/components/duo_chat_state_manager.vue';
 import DuoChatView from 'ee/ai/tanuki_bot/components/duo_chat_view.vue';
 import DuoChatDeleteThreadModal from 'ee/ai/components/duo_chat_delete_thread_modal.vue';
+import ChatModelSelector from 'ee/ai/shared/components/model_selection/chat_model_selector.vue';
 import TanukiBotSubscriptions from 'ee/ai/tanuki_bot/components/tanuki_bot_subscriptions.vue';
 import {
   GENIE_CHAT_RESET_MESSAGE,
   GENIE_CHAT_CLEAR_MESSAGE,
   GENIE_CHAT_NEW_MESSAGE,
-  DUO_CHAT_VIEWS,
 } from 'ee/ai/constants';
-import { CLASSIC_CHAT_SHOW_ROUTE } from 'ee/ai/duo_agents_platform/router/constants';
+import {
+  CLASSIC_CHAT_SHOW_ROUTE,
+  CLASSIC_CHAT_HISTORY_ROUTE,
+  CLASSIC_CHAT_NEW_ROUTE,
+  CLOSED_ROUTE,
+  AGENTIC_CHAT_SHOW_ROUTE,
+} from 'ee/ai/duo_agents_platform/router/constants';
 import chatMutation from 'ee/ai/graphql/chat.mutation.graphql';
 import chatWithNamespaceMutation from 'ee/ai/graphql/chat_with_namespace.mutation.graphql';
 import duoUserFeedbackMutation from 'ee/ai/graphql/duo_user_feedback.mutation.graphql';
@@ -25,9 +31,10 @@ import getAiMessagesWithThread from 'ee/ai/graphql/get_ai_messages_with_thread.q
 import getAiConversationThreads from 'ee/ai/graphql/get_ai_conversation_threads.query.graphql';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
+import { useLocalStorageSpy } from 'helpers/local_storage_helper';
 import { getMarkdown } from '~/rest_api';
 import waitForPromises from 'helpers/wait_for_promises';
-import { duoChatGlobalState } from '~/super_sidebar/state';
+import { CHAT_MODES, duoChatGlobalState } from 'ee/ai/state';
 import getAiSlashCommands from 'ee/ai/graphql/get_ai_slash_commands.query.graphql';
 import getAiChatContextPresets from 'ee/ai/graphql/get_ai_chat_context_presets.query.graphql';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
@@ -93,25 +100,49 @@ const docsUrlHost = 'docs.gitlab.com';
 const findSubscriptions = () => wrapper.findComponent(TanukiBotSubscriptions);
 
 let mockRouter;
+let mockRoute;
 let routePath;
 
+// The view now derives from $route.name, so tests seed a route rather than a
+// view. Known legacy routePath values map to their route name; routeName wins.
+const ROUTE_PATH_TO_NAME = {
+  '/chat': CLASSIC_CHAT_SHOW_ROUTE,
+  '/new': CLASSIC_CHAT_NEW_ROUTE,
+  '/history': CLASSIC_CHAT_HISTORY_ROUTE,
+};
+
+const MOCK_DEFAULT_PROPS = {
+  userId: MOCK_USER_ID,
+  resourceId: MOCK_RESOURCE_ID,
+  trustedUrls: [],
+};
+
 const createComponent = ({
-  initialState = {},
-  propsData = { userId: MOCK_USER_ID, resourceId: MOCK_RESOURCE_ID, trustedUrls: [] },
+  propsData = MOCK_DEFAULT_PROPS,
   data = {},
   stubs = {},
+  provide = {},
   routePath: customRoutePath = '/chat',
+  routeName = ROUTE_PATH_TO_NAME[customRoutePath] ?? CLASSIC_CHAT_SHOW_ROUTE,
+  routeParams = {},
 } = {}) => {
   routePath = customRoutePath;
+  // Mirror real Vue Router: pushing a named location updates the reactive
+  // $route so the route-derived multithreadedView/activeThread computeds
+  // re-evaluate.
+  // eslint-disable-next-line no-restricted-properties
+  mockRoute = Vue.observable({ name: routeName, path: routePath, params: routeParams });
   mockRouter = {
-    push: jest.fn(),
+    push: jest.fn((location) => {
+      if (location?.name) {
+        mockRoute.name = location.name;
+        mockRoute.params = location.params ?? {};
+      }
+    }),
   };
 
   const store = new Vuex.Store({
     actions: actionSpies,
-    state: {
-      ...initialState,
-    },
   });
 
   const apolloProvider = createMockApollo([
@@ -131,11 +162,12 @@ const createComponent = ({
     apolloProvider,
     propsData,
     stubs,
+    provide,
     data() {
       return data;
     },
     mocks: {
-      $route: { path: routePath },
+      $route: mockRoute,
       $router: mockRouter,
     },
   });
@@ -152,8 +184,6 @@ beforeEach(() => {
 afterEach(() => {
   jest.clearAllMocks();
   duoChatGlobalState.commands = [];
-  duoChatGlobalState.activeThread = undefined;
-  duoChatGlobalState.multithreadedView = DUO_CHAT_VIEWS.CHAT;
 });
 
 it('generates unique `clientSubscriptionId` using v4', () => {
@@ -161,6 +191,9 @@ it('generates unique `clientSubscriptionId` using v4', () => {
   expect(uuidv4).toHaveBeenCalled();
   expect(wrapper.vm.clientSubscriptionId).toBe('123');
 });
+
+// Draft persistence writes on mount, so every test needs its own store.
+useLocalStorageSpy();
 
 describe('rendering', () => {
   describe('when Duo Chat is shown', () => {
@@ -228,6 +261,8 @@ describe('when new commands are added to the global state', () => {
   beforeEach(async () => {
     originalRequestIdleCallback = window.requestIdleCallback;
     window.requestIdleCallback = (callback) => callback();
+    // Only classic mode queues commands for this chat.
+    duoChatGlobalState.chatMode = CHAT_MODES.CLASSIC;
 
     createComponent();
     await waitForPromises();
@@ -236,6 +271,7 @@ describe('when new commands are added to the global state', () => {
 
   afterEach(() => {
     duoChatGlobalState.commands = [];
+    duoChatGlobalState.chatMode = CHAT_MODES.AGENTIC;
     window.requestIdleCallback = originalRequestIdleCallback;
   });
 
@@ -266,26 +302,38 @@ describe('when new commands are added to the global state', () => {
     });
   });
 
-  it('ignores commands with autoSend: false (enqueued by openDuoChatWithAgent)', async () => {
-    duoChatGlobalState.commands = [
-      { resourceId: 'command::1', agent: { name: 'Planner' }, autoSend: false },
-    ];
-    await waitForPromises();
-
-    expect(chatMutationHandlerMock).not.toHaveBeenCalled();
-  });
-
   it('ignores commands without a question', async () => {
     duoChatGlobalState.commands = [{ resourceId: 'command::1' }];
     await waitForPromises();
 
     expect(chatMutationHandlerMock).not.toHaveBeenCalled();
   });
+
+  it('executes a command queued before mount (lazy-loaded classic chat)', async () => {
+    wrapper.destroy();
+    chatMutationHandlerMock.mockClear();
+    duoChatGlobalState.commands = [
+      { question: '/explain', resourceId: 'command::2', variables: {} },
+    ];
+
+    createComponent({ propsData: { userId: '1', mode: 'new' } });
+    await waitForPromises();
+
+    expect(chatMutationHandlerMock).toHaveBeenCalledTimes(1);
+    expect(chatMutationHandlerMock).toHaveBeenCalledWith({
+      clientSubscriptionId: '123',
+      question: '/explain',
+      resourceId: 'command::2',
+      projectId: null,
+      conversationType: 'DUO_CHAT',
+      threadId: undefined,
+    });
+    expect(duoChatGlobalState.commands).toEqual([]);
+  });
 });
 
 describe('events handling', () => {
   beforeEach(() => {
-    duoChatGlobalState.activeThread = undefined;
     createComponent();
   });
 
@@ -306,6 +354,21 @@ describe('events handling', () => {
         expect(duoChat.props('multiThreadedView')).toBe('chat');
         expect(duoChat.props('canceledRequestIds')).toEqual([]);
         expect(chatMutationHandlerMock).not.toHaveBeenCalled();
+      },
+    );
+
+    // A reset means start clean, so an abandoned new-chat draft must not come back.
+    it.each([GENIE_CHAT_NEW_MESSAGE, GENIE_CHAT_RESET_MESSAGE, GENIE_CHAT_CLEAR_MESSAGE])(
+      'drops the abandoned new-chat draft when "%s" is sent',
+      async (command) => {
+        createComponent();
+        findDuoChat().vm.$emit('send-chat-prompt', command);
+        await nextTick();
+
+        // The new-chat bucket is shared across chat modes, so it carries no variant.
+        expect(localStorage.removeItem).toHaveBeenCalledWith(
+          `autosave/duo_chat_draft_${MOCK_USER_ID.split('/').pop()}_new`,
+        );
       },
     );
 
@@ -479,10 +542,15 @@ describe('events handling', () => {
         createComponent({ routePath: '/history' });
         await waitForPromises();
 
-        findDuoChat().vm.$emit('thread-selected', { id: 'thread-123' });
+        findDuoChat().vm.$emit('thread-selected', {
+          id: 'gid://gitlab/Ai::Conversation::Thread/123',
+        });
         await waitForPromises();
 
-        expect(mockRouter.push).toHaveBeenCalledWith({ name: CLASSIC_CHAT_SHOW_ROUTE });
+        expect(mockRouter.push).toHaveBeenCalledWith({
+          name: CLASSIC_CHAT_SHOW_ROUTE,
+          params: { id: '123' },
+        });
       });
 
       it('navigates to /chat when sending a prompt from a new chat', async () => {
@@ -492,13 +560,62 @@ describe('events handling', () => {
         findDuoChat().vm.$emit('send-chat-prompt', MOCK_USER_MESSAGE.content);
         await waitForPromises();
 
-        expect(mockRouter.push).toHaveBeenCalledWith({ name: CLASSIC_CHAT_SHOW_ROUTE });
+        expect(mockRouter.push).toHaveBeenCalledWith(
+          expect.objectContaining({ name: CLASSIC_CHAT_SHOW_ROUTE }),
+        );
+      });
+
+      it('does not navigate when the panel closed while the prompt was in flight', async () => {
+        let resolveMutation;
+        chatMutationHandlerMock.mockImplementation(
+          () =>
+            new Promise((resolve) => {
+              resolveMutation = resolve;
+            }),
+        );
+        createComponent({ routePath: '/new' });
+        await waitForPromises();
+
+        findDuoChat().vm.$emit('send-chat-prompt', MOCK_USER_MESSAGE.content);
+        // The user closes the panel before the server assigns a thread id.
+        mockRouter.push({ name: CLOSED_ROUTE });
+        mockRouter.push.mockClear();
+
+        resolveMutation(MOCK_TANUKI_BOT_MUTATATION_RES);
+        await waitForPromises();
+
+        expect(mockRouter.push).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('session-id-changed emission', () => {
+      it('emits session-id-changed with null when no active thread exists', () => {
+        createComponent({ routePath: '/chat' });
+
+        expect(wrapper.emitted('session-id-changed')).toBeDefined();
+        expect(wrapper.emitted('session-id-changed')[0]).toEqual([null]);
+      });
+
+      it('emits session-id-changed with the numeric thread id when an active thread exists', () => {
+        createComponent({ routePath: '/chat', routeParams: { id: '42' } });
+
+        expect(wrapper.emitted('session-id-changed')).toBeDefined();
+        expect(wrapper.emitted('session-id-changed')[0]).toEqual(['42']);
+      });
+
+      it('emits session-id-changed when the active thread changes', async () => {
+        createComponent({ routePath: '/chat' });
+
+        mockRoute.params = { id: '99' };
+        await nextTick();
+
+        const emissions = wrapper.emitted('session-id-changed');
+        expect(emissions[emissions.length - 1]).toEqual(['99']);
       });
     });
 
     describe('switchMode', () => {
       beforeEach(() => {
-        duoChatGlobalState.activeThread = undefined;
         threadQueryHandlerMock.mockResolvedValue({
           data: {
             aiMessages: {
@@ -509,12 +626,14 @@ describe('events handling', () => {
       });
 
       it('loads active thread when mode is "chat" and activeThread exists', async () => {
-        duoChatGlobalState.activeThread = 'thread-123';
-        createComponent({ propsData: { userId: MOCK_USER_ID, mode: 'chat' } });
+        createComponent({
+          propsData: { userId: MOCK_USER_ID, mode: 'chat' },
+          routeParams: { id: '123' },
+        });
         await waitForPromises();
 
         expect(threadQueryHandlerMock).toHaveBeenCalledWith(
-          expect.objectContaining({ threadId: 'thread-123' }),
+          expect.objectContaining({ threadId: 'gid://gitlab/Ai::Conversation::Thread/123' }),
         );
         expect(actionSpies.setMessages).toHaveBeenCalledWith(expect.anything(), [
           MOCK_USER_MESSAGE,
@@ -523,7 +642,6 @@ describe('events handling', () => {
       });
 
       it('starts new chat when mode is "chat" and no activeThread exists', async () => {
-        duoChatGlobalState.activeThread = undefined;
         createComponent({ propsData: { userId: MOCK_USER_ID, mode: 'chat' } });
         await waitForPromises();
 
@@ -694,13 +812,12 @@ describe('Subscription Component', () => {
 
 describe('multi-threaded chat functionality', () => {
   beforeEach(async () => {
-    duoChatGlobalState.activeThread = undefined;
     createComponent();
     await waitForPromises();
   });
 
   describe('chat mutation selection and conversation type', () => {
-    const mockThreadId = 'thread-123';
+    const mockThreadId = 'gid://gitlab/Ai::Conversation::Thread/123';
     const mockMessagesData = {
       data: {
         aiMessages: {
@@ -841,6 +958,190 @@ describe('multi-threaded chat functionality', () => {
           }),
         );
       });
+
+      describe('when the route leaves the chat tab while the thread query is pending', () => {
+        let resolveQuery;
+
+        beforeEach(async () => {
+          threadQueryHandlerMock.mockImplementation(
+            () =>
+              new Promise((resolve) => {
+                resolveQuery = resolve;
+              }),
+          );
+          createComponent();
+          await waitForPromises();
+          mockRouter.push.mockClear();
+
+          findDuoChat().vm.$emit('thread-selected', {
+            id: 'gid://gitlab/Ai::Conversation::Thread/123',
+          });
+          // Simulate a stack replay closing the panel while the query for the
+          // previous thread selection is still in flight.
+          mockRouter.push({ name: CLOSED_ROUTE });
+          mockRouter.push.mockClear();
+
+          resolveQuery(mockMessagesData);
+          await waitForPromises();
+        });
+
+        it('does not navigate', () => {
+          expect(mockRouter.push).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('when the route is still on the chat tab when the query resolves', () => {
+        beforeEach(async () => {
+          threadQueryHandlerMock.mockResolvedValue(mockMessagesData);
+          createComponent({
+            routeName: CLASSIC_CHAT_HISTORY_ROUTE,
+            propsData: { ...MOCK_DEFAULT_PROPS, mode: 'history' },
+          });
+          await waitForPromises();
+          mockRouter.push.mockClear();
+
+          findDuoChat().vm.$emit('thread-selected', {
+            id: 'gid://gitlab/Ai::Conversation::Thread/123',
+          });
+          await waitForPromises();
+        });
+
+        it('navigates to the selected thread', () => {
+          expect(mockRouter.push).toHaveBeenCalledWith({
+            name: CLASSIC_CHAT_SHOW_ROUTE,
+            params: { id: '123' },
+          });
+        });
+      });
+
+      describe('when the route becomes an agentic chat route while the thread query is pending', () => {
+        let resolveQuery;
+
+        beforeEach(async () => {
+          threadQueryHandlerMock.mockImplementation(
+            () =>
+              new Promise((resolve) => {
+                resolveQuery = resolve;
+              }),
+          );
+          createComponent();
+          await waitForPromises();
+          mockRouter.push.mockClear();
+
+          findDuoChat().vm.$emit('thread-selected', {
+            id: 'gid://gitlab/Ai::Conversation::Thread/123',
+          });
+          // Simulate switching to agentic mode (e.g. via the agentic toggle)
+          // while the classic thread-selection query is still in flight.
+          mockRouter.push({ name: AGENTIC_CHAT_SHOW_ROUTE });
+          mockRouter.push.mockClear();
+
+          resolveQuery(mockMessagesData);
+          await waitForPromises();
+        });
+
+        it('does not navigate', () => {
+          expect(mockRouter.push).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('when the route is classic_chat_show_route with a different thread id', () => {
+        beforeEach(async () => {
+          threadQueryHandlerMock.mockResolvedValue(mockMessagesData);
+          createComponent({
+            propsData: { ...MOCK_DEFAULT_PROPS, mode: 'chat' },
+            routeParams: { id: '999' },
+          });
+          await waitForPromises();
+          mockRouter.push.mockClear();
+
+          findDuoChat().vm.$emit('thread-selected', {
+            id: 'gid://gitlab/Ai::Conversation::Thread/123',
+          });
+          await waitForPromises();
+        });
+
+        it('navigates to the newly selected thread', () => {
+          expect(mockRouter.push).toHaveBeenCalledWith({
+            name: CLASSIC_CHAT_SHOW_ROUTE,
+            params: { id: '123' },
+          });
+        });
+      });
+
+      describe('when a new chat is started while the thread query is pending', () => {
+        let resolveQuery;
+
+        beforeEach(async () => {
+          threadQueryHandlerMock.mockImplementation(
+            () =>
+              new Promise((resolve) => {
+                resolveQuery = resolve;
+              }),
+          );
+          createComponent({
+            routeName: CLASSIC_CHAT_HISTORY_ROUTE,
+            propsData: { ...MOCK_DEFAULT_PROPS, mode: 'history' },
+          });
+          await waitForPromises();
+
+          findDuoChat().vm.$emit('thread-selected', {
+            id: 'gid://gitlab/Ai::Conversation::Thread/123',
+          });
+          findDuoChat().vm.$emit('new-chat');
+          await waitForPromises();
+
+          actionSpies.setMessages.mockClear();
+          mockRouter.push.mockClear();
+
+          resolveQuery(mockMessagesData);
+          await waitForPromises();
+        });
+
+        it('does not restore the superseded conversation', () => {
+          expect(actionSpies.setMessages).not.toHaveBeenCalled();
+        });
+
+        it('does not navigate to the superseded thread', () => {
+          expect(mockRouter.push).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('when a second thread is selected while the first query is pending', () => {
+        let resolveFirstQuery;
+
+        beforeEach(async () => {
+          threadQueryHandlerMock.mockImplementationOnce(
+            () =>
+              new Promise((resolve) => {
+                resolveFirstQuery = resolve;
+              }),
+          );
+          threadQueryHandlerMock.mockResolvedValue(mockMessagesData);
+          createComponent({
+            routeName: CLASSIC_CHAT_HISTORY_ROUTE,
+            propsData: { ...MOCK_DEFAULT_PROPS, mode: 'history' },
+          });
+          await waitForPromises();
+
+          findDuoChat().vm.$emit('thread-selected', {
+            id: 'gid://gitlab/Ai::Conversation::Thread/111',
+          });
+          findDuoChat().vm.$emit('thread-selected', {
+            id: 'gid://gitlab/Ai::Conversation::Thread/222',
+          });
+          await waitForPromises();
+
+          mockRouter.push.mockClear();
+
+          resolveFirstQuery(mockMessagesData);
+          await waitForPromises();
+        });
+
+        it('does not navigate back to the first thread', () => {
+          expect(mockRouter.push).not.toHaveBeenCalled();
+        });
+      });
     });
 
     describe('onNewChat', () => {
@@ -854,6 +1155,70 @@ describe('multi-threaded chat functionality', () => {
         expect(duoChat.props('canceledRequestIds')).toEqual([]);
       });
 
+      describe('when coming from the history route', () => {
+        beforeEach(async () => {
+          createComponent({
+            routeName: CLASSIC_CHAT_HISTORY_ROUTE,
+            propsData: { ...MOCK_DEFAULT_PROPS, mode: 'history' },
+          });
+          mockRouter.push.mockClear();
+
+          findDuoChat().vm.$emit('new-chat');
+          await nextTick();
+        });
+
+        it('pushes the chat route', () => {
+          expect(mockRouter.push).toHaveBeenCalledWith(
+            expect.objectContaining({ name: CLASSIC_CHAT_SHOW_ROUTE }),
+          );
+        });
+      });
+
+      describe.each([
+        ['the chat route', CLASSIC_CHAT_SHOW_ROUTE],
+        ['the new-chat route', CLASSIC_CHAT_NEW_ROUTE],
+      ])('when already on %s', (_, routeName) => {
+        beforeEach(async () => {
+          createComponent({ routeName });
+          mockRouter.push.mockClear();
+
+          findDuoChat().vm.$emit('new-chat');
+          await nextTick();
+        });
+
+        it('does not push', () => {
+          expect(mockRouter.push).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('when a conversation is open', () => {
+        beforeEach(async () => {
+          // Mount in chat mode so the mount-time switchMode loads the thread
+          // instead of firing onNewChat, which would clear the id under test.
+          createComponent({
+            routeName: CLASSIC_CHAT_SHOW_ROUTE,
+            routeParams: { id: '123' },
+            propsData: { ...MOCK_DEFAULT_PROPS, mode: 'chat' },
+          });
+          await waitForPromises();
+          mockRouter.push.mockClear();
+
+          findDuoChat().vm.$emit('new-chat');
+          await nextTick();
+        });
+
+        it('drops the thread id from the route', () => {
+          expect(mockRouter.push).toHaveBeenCalledWith({
+            name: CLASSIC_CHAT_SHOW_ROUTE,
+            params: { id: undefined },
+          });
+        });
+
+        it('stops sending the previous thread id with the next prompt', () => {
+          expect(findSubscriptions().props('activeThreadId')).toBe('');
+        });
+      });
+
       it('clears duo chat commands when new chat is opened', async () => {
         duoChatGlobalState.commands = [{ question: 'test command' }];
         expect(duoChatGlobalState.commands).toHaveLength(1);
@@ -862,6 +1227,37 @@ describe('multi-threaded chat functionality', () => {
         await nextTick();
 
         expect(duoChatGlobalState.commands).toHaveLength(0);
+      });
+    });
+
+    describe('onBackToList', () => {
+      describe('when the panel switches to the history mode', () => {
+        beforeEach(async () => {
+          createComponent();
+          mockRouter.push.mockClear();
+
+          await wrapper.setProps({ mode: 'history' });
+        });
+
+        it('pushes the history route', () => {
+          expect(mockRouter.push).toHaveBeenCalledWith({ name: CLASSIC_CHAT_HISTORY_ROUTE });
+        });
+      });
+
+      describe('when already on the history route', () => {
+        // Landing on the history route must not re-navigate: mounting in
+        // history mode is itself the trigger, so nothing is cleared here.
+        beforeEach(async () => {
+          createComponent({
+            routeName: CLASSIC_CHAT_HISTORY_ROUTE,
+            propsData: { ...MOCK_DEFAULT_PROPS, mode: 'history' },
+          });
+          await nextTick();
+        });
+
+        it('does not push', () => {
+          expect(mockRouter.push).not.toHaveBeenCalled();
+        });
       });
     });
 
@@ -915,6 +1311,22 @@ describe('multi-threaded chat functionality', () => {
         // The deleted thread is removed from the cached list and the modal closes.
         expect(findDuoChat().props('threadList')).toEqual(remainingThreads);
         expect(findDeleteThreadModal().props('visible')).toBe(false);
+      });
+
+      // An unsent draft outlives the conversation it was written for otherwise.
+      it("drops the deleted thread's draft", async () => {
+        findDuoChat().vm.$emit('delete-thread', mockThreadId);
+        await nextTick();
+
+        findDeleteThreadModal().vm.$emit('confirm');
+        await waitForPromises();
+
+        const userLocalId = MOCK_USER_ID.split('/').pop();
+        const threadLocalId = mockThreadId.split('/').pop();
+
+        expect(localStorage.removeItem).toHaveBeenCalledWith(
+          `autosave/duo_chat_draft_${userLocalId}_classic_${threadLocalId}`,
+        );
       });
 
       it('shows a loading state on the modal while the mutation is in flight', async () => {
@@ -1127,6 +1539,38 @@ describe('Agentic Toggle', () => {
 
     it('does not render the GlToggle component', () => {
       expect(findGlToggle().exists()).toBe(false);
+    });
+  });
+
+  describe('when the newModelSelection feature flag is enabled', () => {
+    const findModelSelector = () => wrapper.findComponent(ChatModelSelector);
+
+    beforeEach(() => {
+      createComponent({
+        propsData: {
+          userId: MOCK_USER_ID,
+          resourceId: MOCK_RESOURCE_ID,
+          isAgenticAvailable: true,
+        },
+        provide: { glFeatures: { newModelSelection: true } },
+      });
+    });
+
+    it('renders the model selector in non-agentic mode', () => {
+      expect(findModelSelector().exists()).toBe(true);
+      expect(findModelSelector().props('agenticModeEnabled')).toBe(false);
+      expect(findModelSelector().props('showClassicChatButton')).toBe(true);
+    });
+
+    it('disables the selector while waiting on a response', () => {
+      expect(findModelSelector().props('disabled')).toBe(false);
+    });
+
+    it('switches to agentic mode when the selector requests it', async () => {
+      findModelSelector().vm.$emit('switch-to-classic', true);
+      await nextTick();
+
+      expect(setAgenticMode).toHaveBeenCalledWith({ agenticMode: true, saveCookie: true });
     });
   });
 });

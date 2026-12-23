@@ -26,20 +26,28 @@ describe('publish_method', () => {
   });
 
   describe('pipeline information', () => {
-    it('displays branch and commit when pipeline info exists', () => {
-      mountComponent(packageWithPipeline);
+    describe('when package has pipeline info', () => {
+      beforeEach(() => {
+        mountComponent(packageWithPipeline);
+      });
 
-      expect(findPipelineRef().exists()).toBe(true);
-      expect(findPipelineSha().exists()).toBe(true);
+      it('displays branch and commit', () => {
+        expect(findPipelineRef().exists()).toBe(true);
+        expect(findPipelineSha().exists()).toBe(true);
+      });
     });
 
-    it('does not show any pipeline details when no information exists', () => {
-      mountComponent(packageWithoutPipeline);
+    describe('when package has no pipeline info', () => {
+      beforeEach(() => {
+        mountComponent(packageWithoutPipeline);
+      });
 
-      expect(findPipelineRef().exists()).toBe(false);
-      expect(findPipelineSha().exists()).toBe(false);
-      expect(findManualPublish().exists()).toBe(true);
-      expect(findManualPublish().text()).toBe('Manually published');
+      it('does not show any pipeline details', () => {
+        expect(findPipelineRef().exists()).toBe(false);
+        expect(findPipelineSha().exists()).toBe(false);
+        expect(findManualPublish().exists()).toBe(true);
+        expect(findManualPublish().text()).toBe('Manually published');
+      });
     });
   });
 });

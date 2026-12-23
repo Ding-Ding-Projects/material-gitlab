@@ -5,51 +5,6 @@ module EE
     module IssuablesService
       extend ::Gitlab::Utils::Override
       include ActionView::Helpers::NumberHelper
-      include SafeFormatHelper
-
-      # Called when an AI agent flow starts processing an @mention on an issuable
-      # (Issue, MergeRequest, or WorkItem). Posts a durable progress note as a
-      # reply inside the mention thread. The note is later transitioned in-place
-      # (started to finished/failed) rather than destroyed.
-      #
-      # workflow   - The Ai::DuoWorkflows::Workflow that was started
-      # discussion - The discussion the mention note belongs to
-      #
-      # Example Note text:
-      #
-      #   "started [session 42](https://...) and will let you know when it's finished"
-      #
-      # Returns the created Note object
-      def duo_mention_started(workflow, discussion)
-        session_link = "[session #{workflow.id}](#{workflow.web_url})"
-        body = safe_format(
-          s_("Ai|started %{session_link} and will let you know when it's finished"),
-          session_link: session_link
-        )
-
-        # When the agent is mentioned in a new standalone comment, the original note
-        # is a plain Note (type: nil). Converting to a DiscussionNote ensures the
-        # progress note renders inline in the thread rather than as a standalone
-        # activity item.
-        if discussion.can_convert_to_discussion?
-          discussion = discussion.convert_to_discussion!
-          discussion.save
-        end
-
-        namespace_id = project&.namespace_id
-        duo_metadata =
-          namespace_id && ::Notes::NoteDuoMetadata.new(workflow_id: workflow.id, namespace_id: namespace_id)
-
-        ::Note.create(discussion.reply_attributes.merge(
-          project: project,
-          author: author,
-          note: body,
-          system: true,
-          discussion_id: discussion.id,
-          system_note_metadata: ::SystemNoteMetadata.new(action: 'duo_mention_started'),
-          duo_metadata: duo_metadata
-        ).compact)
-      end
 
       # Called when the health_status of an Issue is changed
       #
@@ -212,6 +167,18 @@ module EE
                end
 
         create_note(NoteSummary.new(noteable, project, author, body, action: 'checkin_reminder'))
+      end
+
+      WORKPLAN_NOTE_BODIES = {
+        added: 'added a workplan',
+        updated: 'updated the workplan',
+        removed: 'removed the workplan'
+      }.freeze
+
+      def change_workplan_note(change)
+        body = WORKPLAN_NOTE_BODIES.fetch(change)
+
+        create_note(NoteSummary.new(noteable, project, author, body, action: 'workplan'))
       end
 
       # Called when the an issue is published to a project's

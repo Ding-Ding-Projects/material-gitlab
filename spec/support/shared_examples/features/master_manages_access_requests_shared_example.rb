@@ -37,21 +37,21 @@ RSpec.shared_examples 'Maintainer manages access requests' do
     # Open modal
     click_on 'Deny access'
 
-    expect(page).not_to have_field "Also unassign this user from related issues and merge requests"
+    expect(page).to have_no_field "Also unassign this user from related issues and merge requests"
 
     click_on 'Deny access request'
 
     expect_no_visible_access_request(entity, user)
-    expect(page).not_to have_content user.name
+    expect(page).to have_no_content user.name
   end
 
-  def expect_visible_access_request(entity, user)
+  def expect_visible_access_request(_entity, user)
     expect(page).to have_content "Access requests 1"
 
     expect(page).to have_content user.name
   end
 
-  def expect_no_visible_access_request(entity, user)
-    expect(page).not_to have_content "Users requesting access to #{entity.name}"
+  def expect_no_visible_access_request(entity, _user)
+    expect(page).to have_no_content "Users requesting access to #{entity.name}"
   end
 end

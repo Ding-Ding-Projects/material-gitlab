@@ -22,13 +22,13 @@ RSpec.describe GroupLabel, feature_category: :team_planning do
   describe '#to_reference' do
     let(:label) { create(:group_label, title: 'feature') }
 
-    context 'using id' do
+    context 'when using id' do
       it 'returns a String reference to the object' do
         expect(label.to_reference).to eq "~#{label.id}"
       end
     end
 
-    context 'using name' do
+    context 'when using name' do
       it 'returns a String reference to the object' do
         expect(label.to_reference(format: :name)).to eq %(~"#{label.name}")
       end
@@ -39,7 +39,7 @@ RSpec.describe GroupLabel, feature_category: :team_planning do
       end
     end
 
-    context 'cross-project' do
+    context 'for cross-project' do
       let(:namespace) { build_stubbed(:namespace) }
       let(:source_project) { build_stubbed(:project, namespace: namespace) }
       let(:target_project) { build_stubbed(:project, namespace: namespace) }
@@ -51,7 +51,7 @@ RSpec.describe GroupLabel, feature_category: :team_planning do
       end
     end
 
-    context 'cross groups reference' do
+    context 'for cross groups reference' do
       let(:parent_group) { build_stubbed(:group) }
       let(:source_group) { build_stubbed(:group, parent: parent_group) }
       let(:target_group) { build_stubbed(:group, parent: parent_group) }
@@ -63,7 +63,7 @@ RSpec.describe GroupLabel, feature_category: :team_planning do
       end
     end
 
-    context 'cross group and project reference' do
+    context 'for cross group and project reference' do
       let(:parent_group) { build_stubbed(:group) }
       let(:source_group) { build_stubbed(:group, parent: parent_group) }
       let(:target_project) { build_stubbed(:project, namespace: parent_group) }
@@ -79,7 +79,7 @@ RSpec.describe GroupLabel, feature_category: :team_planning do
       end
     end
 
-    context 'using invalid format' do
+    context 'when using invalid format' do
       it 'raises error' do
         expect { label.to_reference(format: :invalid) }
           .to raise_error StandardError, /Unknown format/

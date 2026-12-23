@@ -28,6 +28,7 @@ module Deployments
       process_build!(deployment, approval)
 
       deployment.invalidate_cache
+      expire_pipeline_cache(deployment)
 
       success(approval: approval)
     end
@@ -64,6 +65,15 @@ module Deployments
       ::Gitlab::Audit::Auditor.audit(audit_context)
     end
 
+    # @note An approval that leaves the job manual changes no job status, so nothing
+    #   else expires the pipeline graph's ETag and polls keep returning the old graph.
+    def expire_pipeline_cache(deployment)
+      pipeline = deployment.deployable&.pipeline
+      return unless pipeline
+
+      ::Ci::ExpirePipelineCacheWorker.perform_async(pipeline.id, { 'partition_id' => pipeline.partition_id })
+    end
+
     def process_build!(deployment, approval)
       return unless deployment.deployable
 
@@ -95,7 +105,7 @@ module Deployments
 
       return _('This deployment is not waiting for approvals.') unless deployment.waiting_for_approval?
 
-      unless current_user&.can?(:approve_deployment, deployment)
+      unless Ability.allowed?(current_user, :approve_deployment, deployment)
         return _("You don't have permission to approve this deployment. Contact the project or group owner for help.")
       end
 

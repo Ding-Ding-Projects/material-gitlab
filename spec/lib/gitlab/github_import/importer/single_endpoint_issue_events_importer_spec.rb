@@ -43,7 +43,7 @@ RSpec.describe Gitlab::GithubImport::Importer::SingleEndpointIssueEventsImporter
   end
 
   describe '#collection_options' do
-    it do
+    it 'returns an empty hash' do
       expect(subject.collection_options).to eq({})
     end
   end
@@ -76,7 +76,7 @@ RSpec.describe Gitlab::GithubImport::Importer::SingleEndpointIssueEventsImporter
       it "doesn't assign event id" do
         subject.compose_associated_id!(issuable, event)
 
-        expect(event.id).to eq nil
+        expect(event.id).to be_nil
       end
     end
   end
@@ -93,8 +93,9 @@ RSpec.describe Gitlab::GithubImport::Importer::SingleEndpointIssueEventsImporter
 
   describe '#merge_requests_collection' do
     it 'returns all project merge requests excluding already imported parents' do
-      github_mr = create(:merge_request, source_project: project, target_project: project, imported_from: :github)
-      local_mr = create(:merge_request, source_project: project, target_project: project,
+      github_mr = create(:merge_request, :skip_diff_creation, source_project: project, target_project: project,
+        imported_from: :github)
+      local_mr = create(:merge_request, :skip_diff_creation, source_project: project, target_project: project,
         source_branch: 'other-branch', imported_from: :none)
 
       collection_ids = subject.merge_requests_collection.ids
@@ -171,7 +172,9 @@ RSpec.describe Gitlab::GithubImport::Importer::SingleEndpointIssueEventsImporter
 
     context 'with merge requests' do
       let!(:issuable) do
-        create(:merge_request, source_project: project, target_project: project, imported_from: :github)
+        create(
+          :merge_request, :skip_diff_creation, source_project: project, target_project: project, imported_from: :github
+        )
       end
 
       it 'imports each merge request event page by page' do
@@ -215,11 +218,13 @@ RSpec.describe Gitlab::GithubImport::Importer::SingleEndpointIssueEventsImporter
 
     context 'when a locally-created merge request exists alongside imported ones' do
       let!(:issuable) do
-        create(:merge_request, source_project: project, target_project: project, imported_from: :github)
+        create(
+          :merge_request, :skip_diff_creation, source_project: project, target_project: project, imported_from: :github
+        )
       end
 
       before do
-        create(:merge_request, source_project: project, target_project: project,
+        create(:merge_request, :skip_diff_creation, source_project: project, target_project: project,
           source_branch: 'other-branch', imported_from: :none)
       end
 

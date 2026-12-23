@@ -12,8 +12,10 @@ additional_properties:
     description: The feature being changed (eg. code_generations, summarize_review, etc.)
   selection_scope_gid:
     description: The global id of scope of the model being selected, it can be a namespace, project or user
+  organization_id:
+    description: ID of the organization that owns the namespace. Unlike the standard context `organization_id` (request-scoped `Current.organization`, can be nil), this always comes from the namespace. Absent for instance-level selections.
 
-product_group: custom_models
+product_group: ai_model_services
 product_categories:
 - self-hosted_models
 milestone: '18.2'

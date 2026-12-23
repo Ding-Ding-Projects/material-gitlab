@@ -3,7 +3,6 @@
 module Vulnerabilities
   class Feedback < ::SecApplicationRecord
     include Ci::Partitionable::AssociationFinder
-    include EachBatch
 
     self.table_name = 'vulnerability_feedback'
 
@@ -13,7 +12,7 @@ module Vulnerabilities
     belongs_to :author, class_name: 'User'
     belongs_to :issue
     belongs_to :merge_request
-    belongs_to :pipeline, class_name: 'Ci::Pipeline', foreign_key: :pipeline_id
+    belongs_to :pipeline, class_name: 'Ci::Pipeline'
     belongs_to :finding,
       primary_key: :uuid,
       foreign_key: :finding_uuid,
@@ -69,12 +68,12 @@ module Vulnerabilities
       validate_enums(feedback_params)
 
       feedback_by_uuid = find_by(feedback_params.slice(:feedback_type, :finding_uuid))
-      return feedback_by_uuid.tap { _1.assign_attributes(feedback_params) } if feedback_by_uuid
+      return feedback_by_uuid.tap { |feedback| feedback.assign_attributes(feedback_params) } if feedback_by_uuid
 
       feedback_params.slice(:category, :feedback_type)
                      .merge(finding_uuid: nil)
-                     .then { find_or_initialize_by(_1) }
-                     .tap { _1.assign_attributes(feedback_params) }
+                     .then { |attrs| find_or_initialize_by(attrs) }
+                     .tap { |feedback| feedback.assign_attributes(feedback_params) }
     end
 
     # Rails does not validate enums in select queries such as `find_or_initialize_by`,

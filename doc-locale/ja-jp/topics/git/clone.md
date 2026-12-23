@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: さまざまなプロトコル（SSHまたはHTTPS）とさまざまなIDEを使用して、GitLabサーバーからGitリポジトリのクローンを作成する方法を学びます。
 title: Gitリポジトリのクローンをローカルコンピューターに作成する
 ---
@@ -104,7 +104,7 @@ git clone https://<username>:<token>@gitlab.example.com/tanuki/awesome_project.g
 
 すべてのプロジェクトについて、GitLabユーザーインターフェースからVisual Studio Codeにクローンを作成できます。別の方法として、[VS Code用GitLab Workflow拡張機能](../../editor_extensions/visual_studio_code/_index.md)をインストールして、Visual Studio Codeからクローンを作成することもできます。
 
-前提要件:
+前提条件:
 
 - [Visual Studio Code](https://code.visualstudio.com/)をローカルマシンにインストールする必要があります。他のバージョンのVS Code、たとえばVS Code InsidersやVSCodiumなどはサポートされていません。
 - [ブラウザをIDEプロトコル用に設定](#configure-browsers-for-ide-protocols)します。
@@ -122,7 +122,7 @@ git clone https://<username>:<token>@gitlab.example.com/tanuki/awesome_project.g
 
 すべてのプロジェクトについて、GitLabユーザーインターフェースから[IntelliJ IDEA](https://www.jetbrains.com/idea/)にクローンを作成できます。
 
-前提要件:
+前提条件:
 
 - [IntelliJ IDEA](https://www.jetbrains.com/idea/)がローカルマシンにインストールされている必要があります。
 - [ブラウザをIDEプロトコル用に設定](#configure-browsers-for-ide-protocols)します。
@@ -147,7 +147,7 @@ git clone https://<username>:<token>@gitlab.example.com/tanuki/awesome_project.g
 
 1. Firefoxを開きます。
 1. 右上にある**Open application menu**（アプリケーションメニューを開く）（{{< icon name="hamburger" >}}）を選択します。
-1. **アプリケーション**セクションを検索するか、そこに移動します。
+1. **Applications**セクションを検索するか、そこに移動します。
 1. リストから目的のアプリケーションを見つけて選択します。たとえば、`vscode`や`jetbrains`です。
 1. ドロップダウンリストからVisual Studio CodeまたはIntelliJ IDEAを選択するか、**Use other...**を選択して実行可能ファイルを見つけます。
 

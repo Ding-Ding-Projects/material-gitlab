@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Ci::Config::Entry::Release::Assets do
+RSpec.describe Gitlab::Ci::Config::Entry::Release::Assets, feature_category: :release_orchestration do
   let(:entry) { described_class.new(config) }
 
   describe 'validation' do

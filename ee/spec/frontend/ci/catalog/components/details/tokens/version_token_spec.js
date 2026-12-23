@@ -49,14 +49,13 @@ describe('VersionToken', () => {
     await nextTick();
   };
 
-  const createComponent = ({ props = {}, handler = queryHandler } = {}) => {
+  const createComponent = ({ handler = queryHandler } = {}) => {
     const mockApollo = createMockApollo([[getCiCatalogResourceVersions, handler]]);
 
     wrapper = shallowMount(VersionToken, {
       apolloProvider: mockApollo,
       propsData: {
         ...defaultProps,
-        ...props,
       },
     });
   };
@@ -114,33 +113,41 @@ describe('VersionToken', () => {
       expect(findBaseToken().props('suggestionsLoading')).toBe(false);
     });
 
-    it('returns empty suggestions when no versions are found', async () => {
-      const emptyHandler = jest.fn().mockResolvedValue({
-        data: {
-          ciCatalogResource: {
-            id: 'gid://gitlab/Ci::Catalog::Resource/1',
-            webPath: '/root/my-component',
-            versions: {
-              nodes: [],
+    describe('when no versions are found', () => {
+      beforeEach(async () => {
+        const emptyHandler = jest.fn().mockResolvedValue({
+          data: {
+            ciCatalogResource: {
+              id: 'gid://gitlab/Ci::Catalog::Resource/1',
+              webPath: '/root/my-component',
+              versions: {
+                nodes: [],
+              },
             },
           },
-        },
+        });
+        createComponent({ handler: emptyHandler });
+
+        await triggerFetchSuggestions();
       });
-      createComponent({ handler: emptyHandler });
 
-      await triggerFetchSuggestions();
-
-      expect(findBaseToken().props('suggestions')).toEqual([]);
+      it('returns empty suggestions', () => {
+        expect(findBaseToken().props('suggestions')).toEqual([]);
+      });
     });
 
-    it('shows an alert when the query fails', async () => {
-      const errorHandler = jest.fn().mockRejectedValue(new Error('GraphQL error'));
-      createComponent({ handler: errorHandler });
+    describe('when the query fails', () => {
+      beforeEach(async () => {
+        const errorHandler = jest.fn().mockRejectedValue(new Error('GraphQL error'));
+        createComponent({ handler: errorHandler });
 
-      await triggerFetchSuggestions();
+        await triggerFetchSuggestions();
+      });
 
-      expect(createAlert).toHaveBeenCalledWith({
-        message: 'There was an error fetching versions.',
+      it('shows an alert', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'There was an error fetching versions.',
+        });
       });
     });
   });
@@ -165,24 +172,28 @@ describe('VersionToken', () => {
       },
     };
 
-    it('resolves an active token via cached versions when the suggestion list no longer contains it', async () => {
-      const handler = jest
-        .fn()
-        .mockResolvedValueOnce(firstSearchResponse)
-        .mockResolvedValueOnce(secondSearchResponse);
-      createComponent({ handler });
+    describe('when the suggestion list no longer contains the active version', () => {
+      beforeEach(async () => {
+        const handler = jest
+          .fn()
+          .mockResolvedValueOnce(firstSearchResponse)
+          .mockResolvedValueOnce(secondSearchResponse);
+        createComponent({ handler });
 
-      await triggerFetchSuggestions('1.0');
-      await triggerFetchSuggestions('2.0');
+        await triggerFetchSuggestions('1.0');
+        await triggerFetchSuggestions('2.0');
+      });
 
-      const activeTokenValue = findBaseToken().props('getActiveTokenValue')(
-        findBaseToken().props('suggestions'),
-        'gid://gitlab/Ci::Catalog::Resources::Version/1',
-      );
+      it('resolves an active token via cached versions', () => {
+        const activeTokenValue = findBaseToken().props('getActiveTokenValue')(
+          findBaseToken().props('suggestions'),
+          'gid://gitlab/Ci::Catalog::Resources::Version/1',
+        );
 
-      expect(activeTokenValue).toEqual({
-        value: 'gid://gitlab/Ci::Catalog::Resources::Version/1',
-        text: '1.0.0',
+        expect(activeTokenValue).toEqual({
+          value: 'gid://gitlab/Ci::Catalog::Resources::Version/1',
+          text: '1.0.0',
+        });
       });
     });
   });

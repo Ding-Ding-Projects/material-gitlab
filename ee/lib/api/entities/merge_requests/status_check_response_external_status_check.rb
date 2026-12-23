@@ -17,7 +17,7 @@ module API
         expose :external_url, documentation: { type: 'String', example: 'https://www.example.com' }
 
         def external_url
-          if options[:current_user]&.can?(:read_merge_request_status_check_url, object.project)
+          if Ability.allowed?(options[:current_user], :read_merge_request_status_check_url, object.project)
             return object.external_url&.[](/[^?]+/)
           end
 

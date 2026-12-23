@@ -44,8 +44,8 @@ export default {
     },
     badgeText({ status }) {
       return status === APPROVAL_STATUSES.APPROVED
-        ? this.$options.i18n.approved
-        : this.$options.i18n.rejected;
+        ? s__('Deployment|Approved')
+        : s__('Deployment|Rejected');
     },
     badgeTooltip(approval) {
       const relatedRule = this.approvalSummary.rules.find((rule) =>
@@ -64,22 +64,15 @@ export default {
         ACCESS_LEVEL[relatedRule.accessLevel?.stringValue]?.display;
 
       return approval.status === APPROVAL_STATUSES.APPROVED
-        ? sprintf(this.$options.i18n.approvedAs, { role })
-        : sprintf(this.$options.i18n.rejectedAs, { role });
+        ? sprintf(s__('Deployment|Approved as %{role}'), { role })
+        : sprintf(s__('Deployment|Rejected as %{role}'), { role });
     },
-  },
-  i18n: {
-    header: s__('Deployment|Approval Activity'),
-    approved: s__('Deployment|Approved'),
-    rejected: s__('Deployment|Rejected'),
-    approvedAs: s__('Deployment|Approved as %{role}'),
-    rejectedAs: s__('Deployment|Rejected as %{role}'),
   },
 };
 </script>
 <template>
   <div v-if="hasApprovals" class="issuable-discussion">
-    <h3>{{ $options.i18n.header }}</h3>
+    <h3>{{ s__('Deployment|Approval Activity') }}</h3>
 
     <ul class="notes main-notes-list timeline">
       <timeline-entry-item
@@ -89,7 +82,7 @@ export default {
         class="note note-wrapper note-comment"
       >
         <div class="timeline-avatar gl-float-left">
-          <gl-avatar-link :href="approval.user.webUrl">
+          <gl-avatar-link :href="approval.user.webPath">
             <gl-avatar
               :src="approval.user.avatarUrl"
               :entity-name="approval.user.username"
@@ -102,7 +95,7 @@ export default {
           <div class="note-header">
             <div class="note-header-info">
               <gl-link
-                :href="approval.user.webUrl"
+                :href="approval.user.webPath"
                 :data-username="approval.user.username"
                 :data-user-id="getUserId(approval)"
                 class="js-user-link"

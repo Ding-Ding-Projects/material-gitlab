@@ -3,42 +3,42 @@
 require 'spec_helper'
 
 RSpec.describe API::Helpers::PaginationStrategies, feature_category: :api do
-  subject { Class.new.include(described_class).new }
+  subject(:instance) { Class.new.include(described_class).new }
 
-  let(:expected_result) { double("result") }
-  let(:relation) { double("relation", klass: "SomeClass") }
+  let(:expected_result) { instance_double(ActiveRecord::Relation) }
+  let(:relation) { instance_double(ActiveRecord::Relation, klass: "SomeClass") }
   let(:params) { {} }
-  let(:current_user) { double("user") }
+  let(:current_user) { instance_double(User) }
 
   before do
-    allow(subject).to receive_messages(params: params, current_user: current_user)
+    allow(instance).to receive_messages(params: params, current_user: current_user)
   end
 
   describe '#paginate_with_strategies' do
-    let(:paginator) { double("paginator", paginate: expected_result, finalize: nil) }
+    let(:paginator) { instance_double(Gitlab::Pagination::OffsetPagination, paginate: expected_result, finalize: nil) }
 
     before do
-      allow(subject).to receive(:paginator).with(relation, nil, true).and_return(paginator)
+      allow(instance).to receive(:paginator).with(relation, nil, true).and_return(paginator)
     end
 
     it 'yields paginated relation' do
-      expect { |b| subject.paginate_with_strategies(relation, nil, &b) }.to yield_with_args(expected_result)
+      expect { |b| instance.paginate_with_strategies(relation, nil, &b) }.to yield_with_args(expected_result)
     end
 
     it 'calls #finalize with first value returned from block' do
-      return_value = double
+      return_value = Object.new
       expect(paginator).to receive(:finalize).with(return_value)
 
-      subject.paginate_with_strategies(relation, nil) do |records|
+      instance.paginate_with_strategies(relation, nil) do |_records|
         some_options = {}
         [return_value, some_options]
       end
     end
 
     it 'returns whatever the block returns' do
-      return_value = [double, double]
+      return_value = [Object.new, Object.new]
 
-      result = subject.paginate_with_strategies(relation, nil) do |records|
+      result = instance.paginate_with_strategies(relation, nil) do |_records|
         return_value
       end
 
@@ -47,9 +47,11 @@ RSpec.describe API::Helpers::PaginationStrategies, feature_category: :api do
 
     context "with paginator_params" do
       it 'correctly passes multiple parameters' do
-        expect(paginator).to receive(:paginate).with(relation, parameter_one: true, parameter_two: 'two')
+        expect(paginator).to receive(:paginate).with(relation, without_count: true, skip_default_order: true)
 
-        subject.paginate_with_strategies(relation, nil, paginator_params: { parameter_one: true, parameter_two: 'two' })
+        instance.paginate_with_strategies(
+          relation, nil, paginator_params: { without_count: true, skip_default_order: true }
+        )
       end
     end
   end
@@ -58,10 +60,10 @@ RSpec.describe API::Helpers::PaginationStrategies, feature_category: :api do
     context 'offset pagination' do
       let(:plan_limits) { Plan.default.actual_limits }
       let(:offset_limit) { plan_limits.offset_pagination_limit }
-      let(:paginator) { double("paginator") }
+      let(:paginator) { instance_double(Gitlab::Pagination::OffsetPagination) }
 
       before do
-        allow(subject).to receive(:keyset_pagination_enabled?).and_return(false)
+        allow(instance).to receive(:keyset_pagination_enabled?).and_return(false)
       end
 
       context 'when keyset pagination is available and enforced for the relation' do
@@ -73,13 +75,13 @@ RSpec.describe API::Helpers::PaginationStrategies, feature_category: :api do
 
         context 'when a request scope is given' do
           let(:params) { { per_page: 100, page: (offset_limit / 100) + 1 } }
-          let(:request_scope) { double("scope", actual_limits: plan_limits) }
+          let(:request_scope) { instance_double(Namespace, actual_limits: plan_limits) }
 
           context 'when the scope limit is exceeded' do
             it 'renders a 405 error' do
-              expect(subject).to receive(:error!).with(/maximum allowed offset/, 405)
+              expect(instance).to receive(:error!).with(/maximum allowed offset/, 405)
 
-              subject.paginator(relation, request_scope)
+              instance.paginator(relation, request_scope)
             end
 
             context 'when keyset pagination is not enforced' do
@@ -89,9 +91,9 @@ RSpec.describe API::Helpers::PaginationStrategies, feature_category: :api do
               end
 
               it 'returns no errors' do
-                expect(subject).not_to receive(:error!)
+                expect(instance).not_to receive(:error!)
 
-                subject.paginator(relation, request_scope)
+                instance.paginator(relation, request_scope)
               end
             end
           end
@@ -100,9 +102,9 @@ RSpec.describe API::Helpers::PaginationStrategies, feature_category: :api do
             let(:params) { { per_page: 100, page: offset_limit / 100 } }
 
             it 'delegates to OffsetPagination' do
-              expect(Gitlab::Pagination::OffsetPagination).to receive(:new).with(subject).and_return(paginator)
+              expect(Gitlab::Pagination::OffsetPagination).to receive(:new).with(instance).and_return(paginator)
 
-              expect(subject.paginator(relation, request_scope)).to eq(paginator)
+              expect(instance.paginator(relation, request_scope)).to eq(paginator)
             end
           end
         end
@@ -114,9 +116,9 @@ RSpec.describe API::Helpers::PaginationStrategies, feature_category: :api do
             let(:params) { { per_page: 100, page: (offset_limit / 100) + 1 } }
 
             it 'renders a 405 error' do
-              expect(subject).to receive(:error!).with(/maximum allowed offset/, 405)
+              expect(instance).to receive(:error!).with(/maximum allowed offset/, 405)
 
-              subject.paginator(relation)
+              instance.paginator(relation)
             end
           end
 
@@ -124,9 +126,9 @@ RSpec.describe API::Helpers::PaginationStrategies, feature_category: :api do
             let(:params) { { per_page: 100, page: offset_limit / 100 } }
 
             it 'delegates to OffsetPagination' do
-              expect(Gitlab::Pagination::OffsetPagination).to receive(:new).with(subject).and_return(paginator)
+              expect(Gitlab::Pagination::OffsetPagination).to receive(:new).with(instance).and_return(paginator)
 
-              expect(subject.paginator(relation)).to eq(paginator)
+              expect(instance.paginator(relation)).to eq(paginator)
             end
           end
         end
@@ -140,21 +142,21 @@ RSpec.describe API::Helpers::PaginationStrategies, feature_category: :api do
         end
 
         it 'delegates to OffsetPagination' do
-          expect(Gitlab::Pagination::OffsetPagination).to receive(:new).with(subject).and_return(paginator)
+          expect(Gitlab::Pagination::OffsetPagination).to receive(:new).with(instance).and_return(paginator)
 
-          expect(subject.paginator(relation)).to eq(paginator)
+          expect(instance.paginator(relation)).to eq(paginator)
         end
       end
     end
 
     context 'for keyset pagination' do
       let(:params) { { pagination: 'keyset' } }
-      let(:request_context) { double('request context') }
-      let(:pager) { double('pager') }
+      let(:request_context) { instance_double(Gitlab::Pagination::Keyset::RequestContext) }
+      let(:pager) { instance_double(Gitlab::Pagination::Keyset::Pager) }
 
       before do
-        allow(subject).to receive(:keyset_pagination_enabled?).and_return(true)
-        allow(Gitlab::Pagination::Keyset::RequestContext).to receive(:new).with(subject).and_return(request_context)
+        allow(instance).to receive(:keyset_pagination_enabled?).and_return(true)
+        allow(Gitlab::Pagination::Keyset::RequestContext).to receive(:new).with(instance).and_return(request_context)
       end
 
       context 'when keyset pagination is available' do
@@ -164,7 +166,7 @@ RSpec.describe API::Helpers::PaginationStrategies, feature_category: :api do
         end
 
         it 'delegates to Pager' do
-          expect(subject.paginator(relation)).to eq(pager)
+          expect(instance.paginator(relation)).to eq(pager)
         end
       end
 
@@ -174,28 +176,28 @@ RSpec.describe API::Helpers::PaginationStrategies, feature_category: :api do
         end
 
         it 'renders a 501 error' do
-          expect(subject).to receive(:error!).with(/not yet available/, 405)
+          expect(instance).to receive(:error!).with(/not yet available/, 405)
 
-          subject.paginator(relation)
+          instance.paginator(relation)
         end
       end
 
       context 'when cursor based keyset pagination is available' do
         before do
-          allow(subject).to receive(:cursor_based_keyset_pagination_supported?).and_return(true)
+          allow(instance).to receive(:cursor_based_keyset_pagination_supported?).and_return(true)
         end
 
         context 'when use_cursor is true - default' do
           before do
             allow(Gitlab::Pagination::CursorBasedKeyset).to receive(:available?).and_return(true)
             allow(Gitlab::Pagination::Keyset::CursorBasedRequestContext).to receive(:new)
-                                                                              .with(subject)
+                                                                              .with(instance)
                                                                               .and_return(request_context)
             allow(Gitlab::Pagination::Keyset::CursorPager).to receive(:new).with(request_context).and_return(pager)
           end
 
           it 'delegates to CursorPager' do
-            expect(subject.paginator(relation)).to eq(pager)
+            expect(instance.paginator(relation)).to eq(pager)
           end
         end
 
@@ -206,38 +208,38 @@ RSpec.describe API::Helpers::PaginationStrategies, feature_category: :api do
           end
 
           it 'delegates to Pager' do
-            expect(subject.paginator(relation, nil, false)).to eq(pager)
+            expect(instance.paginator(relation, nil, false)).to eq(pager)
           end
         end
       end
 
       context 'when cursor based keyset pagination is not supported' do
         before do
-          allow(subject).to receive(:cursor_based_keyset_pagination_supported?).and_return(false)
+          allow(instance).to receive(:cursor_based_keyset_pagination_supported?).and_return(false)
           allow(Gitlab::Pagination::Keyset).to receive(:available?).and_return(true)
           allow(Gitlab::Pagination::Keyset::Pager).to receive(:new).with(request_context).and_return(pager)
         end
 
         it 'delegate to keyset Pager' do
-          expect(subject.paginator(relation)).to eq(pager)
+          expect(instance.paginator(relation)).to eq(pager)
         end
       end
 
       context 'when cursor based keyset pagination is not available' do
         before do
-          allow(subject).to receive(:cursor_based_keyset_pagination_supported?).and_return(true)
+          allow(instance).to receive(:cursor_based_keyset_pagination_supported?).and_return(true)
           allow(Gitlab::Pagination::CursorBasedKeyset).to receive(:available?)
                                                             .with(request_context, relation)
                                                             .and_return(false)
           allow(Gitlab::Pagination::Keyset::CursorBasedRequestContext).to receive(:new)
-                                                                            .with(subject)
+                                                                            .with(instance)
                                                                             .and_return(request_context)
         end
 
         it 'renders a 501 error' do
-          expect(subject).to receive(:error!).with(/not yet available/, 405)
+          expect(instance).to receive(:error!).with(/not yet available/, 405)
 
-          subject.paginator(relation)
+          instance.paginator(relation)
         end
       end
     end

@@ -76,14 +76,21 @@ describe('StatusMapping', () => {
       expect(wrapper.emitted('initialise-mapping')[0][0]).toEqual(mockStatusMappings);
     });
 
-    it('shows error when we have it in props', async () => {
-      createComponent({ stepError: 'Some error while updating mapping' });
+    describe('when stepError prop is provided', () => {
+      beforeEach(() => {
+        createComponent({ stepError: 'Some error while updating mapping' });
+      });
 
-      expect(findError().exists()).toBe(true);
-      findError().vm.$emit('dismiss');
-      await nextTick();
+      it('shows error', () => {
+        expect(findError().exists()).toBe(true);
+      });
 
-      expect(wrapper.emitted('error-dismissed')).toHaveLength(1);
+      it('emits error-dismissed event on error dismissal', async () => {
+        findError().vm.$emit('dismiss');
+        await nextTick();
+
+        expect(wrapper.emitted('error-dismissed')).toHaveLength(1);
+      });
     });
   });
 
@@ -141,7 +148,7 @@ describe('StatusMapping', () => {
       expect(emittedMappings[0].newStatusId).toBe(newStatusId);
     });
 
-    it('updates internal status mappings when selection changes', async () => {
+    it('updates internal status mappings on selection change', async () => {
       const firstListbox = findListboxByIndex(0);
       const newStatusId = 'new-status-3';
 
@@ -152,7 +159,7 @@ describe('StatusMapping', () => {
       expect(updatedToggleText).toContain('Fatima Kutch');
     });
 
-    it('preserves other mappings when one is changed', async () => {
+    it('preserves the other mappings on changing one mapping', async () => {
       const secondListbox = findListboxByIndex(1);
       const newStatusId = 'new-status-1';
 
@@ -256,7 +263,7 @@ describe('StatusMapping', () => {
       });
     });
 
-    it('shows all items when search term is empty', async () => {
+    it('shows all items after the search term is cleared', async () => {
       const secondListBox = findListboxByIndex(1);
 
       // First apply a search filter
@@ -276,7 +283,7 @@ describe('StatusMapping', () => {
       expect(items).toHaveLength(2);
     });
 
-    it('triggers search event when user searches', async () => {
+    it('triggers search event on user search', async () => {
       const firstListbox = findListboxByIndex(0);
       const searchTerm = 'test search';
 

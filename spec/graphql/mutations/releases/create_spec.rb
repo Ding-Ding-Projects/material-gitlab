@@ -2,10 +2,10 @@
 
 require 'spec_helper'
 
-RSpec.describe Mutations::Releases::Create do
+RSpec.describe Mutations::Releases::Create, feature_category: :release_orchestration do
   include GraphqlHelpers
 
-  let_it_be_with_reload(:project) { create(:project, :public, :repository) }
+  let_it_be_with_reload(:project) { create(:project, :public, :small_repo) }
   let_it_be(:milestone_12_3) { create(:milestone, project: project, title: '12.3') }
   let_it_be(:milestone_12_4) { create(:milestone, project: project, title: '12.4') }
   let_it_be(:reporter) { create(:user, reporter_of: project) }
@@ -54,7 +54,7 @@ RSpec.describe Mutations::Releases::Create do
       mutation.resolve(**mutation_arguments)
     end
 
-    let(:new_release) { subject[:release] }
+    let(:new_release) { resolve[:release] }
 
     context 'when the current user has access to create releases' do
       let(:current_user) { developer }
@@ -85,7 +85,7 @@ RSpec.describe Mutations::Releases::Create do
 
       it 'creates the release with the correct milestone associations' do
         expected_milestone_titles = [milestone_12_3.title, milestone_12_4.title]
-        actual_milestone_titles = new_release.milestones.order_by_dates_and_title.map { |m| m.title }
+        actual_milestone_titles = new_release.milestones.order_by_dates_and_title.map(&:title)
 
         expect(actual_milestone_titles).to eq(expected_milestone_titles)
       end
@@ -120,7 +120,7 @@ RSpec.describe Mutations::Releases::Create do
           let!(:protected_tag) { create(:protected_tag, :developers_can_create, name: '*', project: project) }
 
           it 'does not have errors' do
-            subject
+            resolve
 
             expect(resolve).to include(errors: [])
           end
@@ -130,7 +130,7 @@ RSpec.describe Mutations::Releases::Create do
           let!(:protected_tag) { create(:protected_tag, :maintainers_can_create, name: '*', project: project) }
 
           it 'has an access error' do
-            subject
+            resolve
 
             expect(resolve).to include(errors: ['You are not allowed to create this tag as it is protected.'])
           end
@@ -142,7 +142,7 @@ RSpec.describe Mutations::Releases::Create do
       let(:current_user) { reporter }
 
       it 'raises an error' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
   end

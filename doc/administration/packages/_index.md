@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab package registry administration
 description: Administer the package registry.
 ---
@@ -65,7 +65,7 @@ Consider contributing to GitLab to add support for these formats.
 
 When downloading packages as dependencies in downstream projects, many requests are made through the
 Packages API. You may therefore reach enforced user and IP rate limits. To address this issue, you
-can define specific rate limits for the Packages API. For more details, see [package registry rate limits](../settings/package_registry_rate_limits.md).
+can define specific rate limits for the Packages API. For more details, see [package registry rate limits](../../rate_limits/api/package-registry.md).
 
 ## Enable or disable the package registry
 
@@ -120,7 +120,6 @@ The package registry is enabled by default. To disable it:
 1. Edit `docker-compose.yml`:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
        environment:
@@ -234,7 +233,7 @@ Docker and Kubernetes do not use local storage.
 
 ### Use object storage
 
-Instead of relying on the local storage, you can use an object storage to store
+Instead of relying on the local storage, you can use object storage to store
 packages.
 
 For more information, see how to use the

@@ -45,7 +45,7 @@ RSpec.describe ApprovalRules::ParamsFilteringService, feature_category: :code_re
           expected_group_ids = expected_groups.map(&:id)
 
           expect(rule2[:user_ids]).to be_empty
-          expect(rule2[:group_ids]).to contain_exactly(*expected_group_ids)
+          expect(rule2[:group_ids]).to match_array(expected_group_ids)
         end
       end
 
@@ -209,7 +209,10 @@ RSpec.describe ApprovalRules::ParamsFilteringService, feature_category: :code_re
     end
 
     context 'update' do
-      let_it_be(:merge_request) { create(:merge_request, target_project: project, source_project: project) }
+      let_it_be(:merge_request) do
+        create(:merge_request, :skip_diff_creation, target_project: project, source_project: project)
+      end
+
       let_it_be(:existing_private_group) { create(:group, :private) }
       let_it_be(:rule1) { create(:approval_merge_request_rule, merge_request: merge_request, users: [create(:user)]) }
       let_it_be(:rule2) { create(:approval_merge_request_rule, merge_request: merge_request, groups: [existing_private_group]) }
@@ -364,7 +367,7 @@ RSpec.describe ApprovalRules::ParamsFilteringService, feature_category: :code_re
 
     context 'when the project organization is isolated' do
       let(:merge_request) do
-        create(:merge_request, target_project: isolated_project, source_project: isolated_project)
+        create(:merge_request, :skip_diff_creation, target_project: isolated_project, source_project: isolated_project)
       end
 
       it 'excludes cross-org groups from visible_group_ids' do
@@ -388,7 +391,10 @@ RSpec.describe ApprovalRules::ParamsFilteringService, feature_category: :code_re
       let_it_be(:non_isolated_project, freeze: false) { create(:project, :repository, organization: other_organization) }
 
       let(:merge_request) do
-        create(:merge_request, target_project: non_isolated_project, source_project: non_isolated_project)
+        create(
+          :merge_request, :skip_diff_creation,
+          target_project: non_isolated_project, source_project: non_isolated_project
+        )
       end
 
       before_all do

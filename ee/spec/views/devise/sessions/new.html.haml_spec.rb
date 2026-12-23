@@ -61,15 +61,16 @@ RSpec.describe 'devise/sessions/new', feature_category: :system_access do
   end
 
   def stub_devise
-    allow(view).to receive(:devise_mapping).and_return(Devise.mappings[:user])
-    allow(view).to receive(:resource).and_return(spy)
-    allow(view).to receive(:resource_name).and_return(:user)
-    allow(view).to receive(:onboarding_status_tracking_label).and_return('free_registration')
+    allow(view).to receive_messages(
+      devise_mapping: Devise.mappings[:user],
+      resource: spy,
+      resource_name: :user,
+      onboarding_status_tracking_label: 'free_registration'
+    )
   end
 
   def disable_captcha
-    allow(view).to receive(:captcha_enabled?).and_return(false)
-    allow(view).to receive(:captcha_on_login_required?).and_return(false)
+    allow(view).to receive_messages(captcha_enabled?: false, captcha_on_login_required?: false)
   end
 
   def disable_gtm

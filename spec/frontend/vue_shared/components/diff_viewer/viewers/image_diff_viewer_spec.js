@@ -21,6 +21,11 @@ describe('ImageDiffViewer component', () => {
     wrapper = mount(ImageDiffViewer, { propsData: props, slots });
   };
 
+  const findViewModeButtons = () => wrapper.findAll('[data-testid="image-view-mode"]');
+  const findSelectedViewMode = () =>
+    findViewModeButtons().wrappers.find((button) => button.attributes('aria-pressed') === 'true');
+  const switchViewMode = (index) => findViewModeButtons().at(index).trigger('click');
+
   const triggerEvent = (eventName, el = wrapper.$el, clientX = 0) => {
     const event = new MouseEvent(eventName, {
       bubbles: true,
@@ -49,9 +54,12 @@ describe('ImageDiffViewer component', () => {
 
     expect(wrapper.find('.added img').element.src).toBe(GREEN_BOX_IMAGE_URL);
     expect(wrapper.find('.deleted img').element.src).toBe(RED_BOX_IMAGE_URL);
-    expect(wrapper.find('.view-modes-menu li.active').text()).toBe('2-up');
-    expect(wrapper.find('.view-modes-menu li:nth-child(2)').text()).toBe('Swipe');
-    expect(wrapper.find('.view-modes-menu li:nth-child(3)').text()).toBe('Onion skin');
+    expect(findViewModeButtons().wrappers.map((button) => button.text())).toEqual([
+      '2-up',
+      'Swipe',
+      'Onion skin',
+    ]);
+    expect(findSelectedViewMode().text()).toBe('2-up');
     expect(metaInfoElements).toHaveLength(2);
     expect(metaInfoElements.at(0).text()).toBe('2.00 KiB');
     expect(metaInfoElements.at(1).text()).toBe('1.00 KiB');
@@ -93,9 +101,22 @@ describe('ImageDiffViewer component', () => {
     });
 
     it('switches to Swipe Mode', async () => {
-      await wrapper.find('.view-modes-menu li:nth-child(2)').trigger('click');
+      await switchViewMode(1);
 
-      expect(wrapper.find('.view-modes-menu li.active').text()).toBe('Swipe');
+      expect(findSelectedViewMode().text()).toBe('Swipe');
+    });
+
+    it('sizes the new image frame to cover the larger of both images', async () => {
+      await switchViewMode(1);
+      const [oldImage, newImage] = wrapper.find('.swipe').findAllComponents(ImageViewer).wrappers;
+
+      oldImage.vm.$emit('img-loaded', { renderedWidth: 400, renderedHeight: 300 });
+      newImage.vm.$emit('img-loaded', { renderedWidth: 240, renderedHeight: 120 });
+      await nextTick();
+
+      expect(wrapper.find('.swipe .frame.added').attributes('style')).toBe(
+        'width: 402px; height: 302px;',
+      );
     });
   });
 
@@ -105,13 +126,13 @@ describe('ImageDiffViewer component', () => {
     });
 
     it('switches to Onion Skin Mode', async () => {
-      await wrapper.find('.view-modes-menu li:nth-child(3)').trigger('click');
+      await switchViewMode(2);
 
-      expect(wrapper.find('.view-modes-menu li.active').text()).toBe('Onion skin');
+      expect(findSelectedViewMode().text()).toBe('Onion skin');
     });
 
     it('has working drag handler', async () => {
-      await wrapper.find('.view-modes-menu li:nth-child(3)').trigger('click');
+      await switchViewMode(2);
 
       dragSlider(wrapper.find('.dragger').element, document, 20);
       await nextTick();

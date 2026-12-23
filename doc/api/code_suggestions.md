@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
-group: DAP Repository Flows
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: DAP Adoption
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Documentation for the REST API for Code Suggestions.
 title: Code Suggestions API
 ---
@@ -83,20 +83,42 @@ Example response:
 
 ```json
 {
-  "id": "id",
-  "model": {
-    "engine": "vertex-ai",
-    "name": "code-gecko"
-  },
-  "object": "text_completion",
-  "created": 1688557841,
   "choices": [
     {
       "text": "\n        if self.is_running:\n            self.speed += increment\n            print(\"The car's speed is now",
       "index": 0,
       "finish_reason": "length"
     }
-  ]
+  ],
+  "metadata": {
+    "model": {
+      "engine": "fireworks_ai",
+      "name": "codestral-2508",
+      "lang": "python",
+      "tokens_consumption_metadata": {
+        "input_tokens": 64,
+        "output_tokens": 24,
+        "max_output_tokens_used": false,
+        "context_tokens_sent": 0,
+        "context_tokens_used": 0
+      }
+    },
+    "timestamp": 1759680000,
+    "enabled_feature_flags": [],
+    "region": "us-central1"
+  },
+  "model": {
+    "engine": "fireworks_ai",
+    "name": "codestral-2508",
+    "lang": "python",
+    "tokens_consumption_metadata": {
+      "input_tokens": 64,
+      "output_tokens": 24,
+      "max_output_tokens_used": false,
+      "context_tokens_sent": 0,
+      "context_tokens_used": 0
+    }
+  }
 }
 ```
 
@@ -150,7 +172,7 @@ POST /code_suggestions/direct_access
 ```
 
 > [!note]
-> This endpoint rate-limits each user to 10 requests per 5-minute window.
+> This endpoint rate-limits each user to 50 requests per minute.
 
 Returns user-specific connection details which can be used by IDEs/clients to send `completion` requests directly to
 AI Gateway, including headers that must be proxied to the AI Gateway as well as the required authentication token.

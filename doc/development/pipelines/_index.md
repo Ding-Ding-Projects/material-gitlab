@@ -5,7 +5,7 @@ info: Any user with at least the Maintainer role can merge updates to this conte
 title: Pipelines for the GitLab project
 ---
 
-Pipelines for [`gitlab-org/gitlab`](https://gitlab.com/gitlab-org/gitlab) (as well as the `dev` instance's) is configured in the usual
+Pipelines for [`gitlab-org/gitlab`](https://gitlab.com/gitlab-org/gitlab) (as well as the `dev` instance's) are configured in the usual
 [`.gitlab-ci.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab-ci.yml)
 which itself includes files under
 [`.gitlab/ci/`](https://gitlab.com/gitlab-org/gitlab/-/tree/master/.gitlab/ci)
@@ -21,7 +21,7 @@ on the `dev.gitlab.com` mirror if they do not exist on that instance.
 
 ## Pipeline tiers
 
-A merge request will typically run several CI/CD pipelines. Depending on where the merge request is at in the approval process, we will trigger different kinds of pipelines. We call those kinds of pipelines **pipeline tiers**.
+A merge request will typically run several CI/CD pipelines. Depending on where the merge request is at in the approval process, we will trigger different kinds of pipelines. We call those kinds of pipelines pipeline tiers.
 
 We currently have three tiers:
 
@@ -29,14 +29,14 @@ We currently have three tiers:
 1. `pipeline::tier-2`: The merge request has at least one approval, but still requires more approvals
 1. `pipeline::tier-3`: The merge request has all the approvals it needs
 
-Typically, the lower the pipeline tier, the fastest the pipeline should be.
+Typically, the lower the pipeline tier, the faster the pipeline should be.
 The higher the pipeline tier, the more confidence the pipeline should give us by running more tests
 
 See the [Introduce "tiers" in MR pipelines](https://gitlab.com/groups/gitlab-org/quality/engineering-productivity/-/work_items/58) epic for more information on the implementation.
 
 ## Predictive test jobs before a merge request is approved
 
-**To reduce the pipeline cost and shorten the job duration, before a merge request is approved, the pipeline will run a predictive set of RSpec & Jest tests that are likely to fail for the merge request changes.**
+To reduce the pipeline cost and shorten the job duration, before a merge request is approved, the pipeline will run a predictive set of RSpec & Jest tests that are likely to fail for the merge request changes.
 
 After a merge request has been approved, the pipeline would contain the full RSpec & Jest tests. This will ensure that all tests
 have been run before a merge request is merged.
@@ -79,7 +79,7 @@ To identify the RSpec tests that are likely to fail in a merge request, we use *
 
 ##### Dynamic mappings
 
-First, we use the [`test_file_finder` gem](https://gitlab.com/gitlab-org/ruby/gems/test_file_finder), with dynamic mapping strategies coming from the [`Crystalball` gem](https://gitlab.com/gitlab-org/ruby/gems/crystalball))
+First, we use the [`test_file_finder` gem](https://gitlab.com/gitlab-org/ruby/gems/test_file_finder), with dynamic mapping strategies coming from the [`Crystalball` gem](https://gitlab.com/gitlab-org/ruby/gems/crystalball)
   ([see where it's used](https://gitlab.com/gitlab-org/gitlab/-/blob/2348d57cf4710f89b96b25de0cf33a455d38325e/tooling/lib/tooling/find_tests.rb#L20), and [the mapping strategies we use in Crystalball](https://gitlab.com/gitlab-org/gitlab/-/blob/master/spec/crystalball_env.rb)).
 
 In addition to `test_file_finder`, we have added several advanced mappings to detect even more tests to run:
@@ -104,7 +104,7 @@ In addition to `test_file_finder`, we have added several advanced mappings to de
 We use the [`test_file_finder` gem](https://gitlab.com/gitlab-org/ruby/gems/test_file_finder), with a static mapping maintained in the [`tests.yml` file](https://gitlab.com/gitlab-org/gitlab/-/blob/master/tests.yml) for special cases that cannot
   be mapped via dynamic mappings ([see where it's used](https://gitlab.com/gitlab-org/gitlab/-/blob/2348d57cf4710f89b96b25de0cf33a455d38325e/tooling/lib/tooling/find_tests.rb#L17)).
 
-The [test mappings](https://gitlab.com/gitlab-org/gitlab/-/blob/master/tests.yml) contain a map of each source files to a list of test files which is dependent of the source file.
+The [test mappings](https://gitlab.com/gitlab-org/gitlab/-/blob/master/tests.yml) contain a map of each source file to a list of test files which is dependent on the source file.
 
 #### Exceptional cases
 
@@ -118,7 +118,7 @@ In addition, there are a few circumstances where we would always run the full RS
 
 #### Have you encountered a problem with backend predictive tests?
 
-If so, have a look at [the Development Analytics RUNBOOK on predictive tests](https://gitlab.com/gitlab-org/quality/analytics/team/-/blob/main/runbooks/predictive-test-selection.md) for instructions on how to act upon predictive tests issues. Additionally, if you identified any test selection gaps, let `@gl-dx/development-analytics` know so that we can take the necessary steps to optimize test selections.
+If so, have a look at [the Development Health RUNBOOK on predictive tests](https://gitlab.com/gitlab-org/quality/analytics/team/-/blob/main/runbooks/predictive-test-selection.md) for instructions on how to act upon predictive tests issues. Additionally, if you identified any test selection gaps, let `@gl-dx/development-health` know so that we can take the necessary steps to optimize test selections.
 
 ### GitLab Duo system test selection
 
@@ -160,7 +160,7 @@ as the fallback on tier-2.
 #### Determining predictive Jest test files in a merge request
 
 To identify the jest tests that are likely to fail in a merge request, we pass a list of all the changed files into `jest` using the [`--findRelatedTests`](https://jestjs.io/docs/cli#--findrelatedtests-spaceseparatedlistofsourcefiles) option.
-In this mode, `jest` would resolve all the dependencies of related to the changed files, which include test files that have these files in the dependency chain.
+In this mode, `jest` would resolve all the dependencies related to the changed files, which include test files that have these files in the dependency chain.
 
 #### Exceptional cases
 
@@ -170,15 +170,39 @@ In addition, there are a few circumstances where we would always run the full Je
 - when the merge request is created by an automation (for example, Gitaly update or MR targeting a stable branch)
 - when the merge request is created in a security mirror
 - when relevant CI configuration file is changed (`.gitlab/ci/rules.gitlab-ci.yml`, `.gitlab/ci/frontend.gitlab-ci.yml`)
-- when any frontend dependency file is changed (for example, `package.json`, `yarn.lock`, `config/webpack.config.js`, `config/helpers/**/*.js`)
+- when any frontend dependency file is changed (for example, `package.json`, `yarn.lock`, `config/rspack.config.mjs`, `config/helpers/**/*.js`)
 - when any vendored JavaScript file is changed (for example, `vendor/assets/javascripts/**/*`)
 
 The `rules` definitions for full Jest tests are defined at `.frontend:rules:jest` in
 [`rules.gitlab-ci.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/42321b18b946c64d2f6f788c38844499a5ae9141/.gitlab/ci/rules.gitlab-ci.yml#L938-955).
 
+#### Frontend integration tests
+
+The frontend integration suite (`ee/spec/frontend/integration/`) runs predictively on every merge
+request tier. Merge request pipelines run `jest-integration predictive` with `--findRelatedTests`.
+`master` runs the full suite in `jest-integration`.
+
+Tier-3 pipelines also run the full suite when a merge request changes GraphQL types
+(`{,ee/}app/graphql/`), JSON schemas (`{,ee/}app/validators/json_schemas/`), vendored JavaScript
+(`vendor/assets/javascripts/`), or `babel.config.js`. Predictive selection cannot trace these files.
+
+On every tier, the exceptional cases above apply, plus changes to files that
+`--findRelatedTests` cannot trace:
+
+- The suite's shared setup: `ee/spec/frontend/integration/{server,test_setup}.js` and `core/`.
+- Any `handlers.js` or `fixture_variants/` under `ee/spec/frontend/integration/`. The MSW server
+  registers every area's handlers, so any spec may depend on them.
+- Jest setup shared with unit tests: `spec/frontend/environment.js`,
+  `spec/frontend/vue_compat_test_setup.js`, and the setup files and snapshot serializers in
+  `spec/frontend/__helpers__/`.
+- Fixture generators in `{,ee/}spec/frontend/fixtures/`, and `jest.config.{base,integration}.js`.
+
+See `.frontend:rules:jest-integration` and `.frontend:rules:jest-integration:predictive` in
+`rules.gitlab-ci.yml`.
+
 #### Have you encountered a problem with frontend predictive tests?
 
-If so, have a look at [the Development analytics RUNBOOK on predictive tests](https://gitlab.com/gitlab-org/quality/analytics/team/-/blob/main/runbooks/predictive-test-selection.md) for instructions on how to act upon predictive tests issues.
+If so, have a look at [the Development Health RUNBOOK on predictive tests](https://gitlab.com/gitlab-org/quality/analytics/team/-/blob/main/runbooks/predictive-test-selection.md) for instructions on how to act upon predictive tests issues.
 
 ### Fork pipelines
 
@@ -266,15 +290,20 @@ graph LR
 
 [We started using merge trains in June 2024](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/154540).
 
-At the moment, **Merge train pipelines don't run any tests**: they only enforce the
+At the moment, merge train pipelines don't run a full test pipeline: they mainly enforce the
 ["Merging a merge request" guidelines](../code_review.md#merging-a-merge-request)
 that already existed before the enablement of merge trains, but that we couldn't easily enforce.
 
-Merge train pipelines run a single `pre-merge-checks` job which ensures the latest pipeline before merge is:
+Merge train pipelines always run a `pre-merge-checks` job which ensures the latest pipeline before merge is:
 
 1. A [Merged Results pipeline](../../ci/pipelines/merged_results_pipelines.md)
 1. A [`tier-3` pipeline](#pipeline-tiers) (a full pipeline, not a predictive one)
 1. Created at most 16 hours ago (72 hours for stable branches)
+
+A few checks also run when the merge request changes the files they check.
+For example, when a merge request changes the Cells routing snapshot or its generator,
+the `cells-routes:up-to-date-merge-train` job checks the snapshot again on the merge train ref.
+This ref includes every change that merges ahead of the merge request.
 
 We opened [a feedback issue](https://gitlab.com/gitlab-org/quality/engineering-productivity/team/-/issues/513)
 to iterate on this solution.
@@ -288,7 +317,7 @@ to actually start running tests in merge train pipelines.
 
 #### Why do we need to have a "stable" default branch?
 
-If the default branch is unstable (for example, the CI/CD pipelines for the default branch are failing frequently), all of the merge requests pipelines that were added AFTER a faulty merge request pipeline would have to be **canceled** and **added back to the train**, which would create a lot of delays if the merge train is long.
+If the default branch is unstable (for example, the CI/CD pipelines for the default branch are failing frequently), all of the merge requests pipelines that were added AFTER a faulty merge request pipeline would have to be canceled and added back to the train, which would create a lot of delays if the merge train is long.
 
 #### How stable does the default branch have to be?
 
@@ -300,7 +329,7 @@ We don't have a specific number, but we need to have better numbers for flaky te
 
 When you need to [fix a broken `master`](https://handbook.gitlab.com/handbook/engineering/workflow/#resolution-of-broken-master), you can add the `pipeline::expedited` label to expedite the pipelines that run on the merge request.
 
-Note that the merge request also needs to have the `master:broken` or `master:foss-broken` label set.
+Note that the merge request also needs to have the `ci-health:fix` or `ci-health:fix-foss` label set.
 
 ### Revert MRs
 
@@ -311,9 +340,58 @@ To make your Revert MRs faster, use the [revert MR template](https://gitlab.com/
 When this label is assigned, the following steps of the CI/CD pipeline are skipped:
 
 - The `e2e:test-on-omnibus-ee` job.
-- The `rspec:undercoverage` job.
+- The `rspec:coverage` job, which includes the undercoverage check.
 
 Apply the label to the merge request, and run a new pipeline for the MR.
+
+## Pipeline structure experiments
+
+To try a pipeline change on some merge requests before all of them, put the change in
+`.gitlab/ci/experiments/active.gitlab-ci.yml`. The file is included on top of the normal
+configuration, so it can add jobs or override existing ones.
+
+The file is included only in merge request pipelines that target the default branch, and never in
+merge train pipelines. A merge request is in the experiment when:
+
+- It has the `pipeline:experiment-opt-in` label.
+- Its IID matches the regular expression in the `GLCI_PIPELINE_EXPERIMENT_IID_PATTERN` project CI/CD
+  variable. For example, `/[05]$/` selects about 20% of merge requests.
+
+To keep a merge request out of the experiment, add the `pipeline:experiment-opt-out` label. To turn
+off all experiments without a code change, set the `GLCI_DISABLE_PIPELINE_EXPERIMENTS` project CI/CD
+variable to `true`. Removing `GLCI_PIPELINE_EXPERIMENT_IID_PATTERN` stops only the selection by IID:
+merge requests with the `pipeline:experiment-opt-in` label stay in the experiment.
+
+The file sets `GLCI_PIPELINE_EXPERIMENT` to the experiment name. Through
+`GLCI_PIPELINE_EXPERIMENT_NAME_SUFFIX`, the pipeline name carries it from the start, for example
+`[experiment:baseline]`. The `set-pipeline-name` job then keeps it next to the tier, for example
+`[tier:3, types:code, opts:, experiment:baseline]`. Use this to compare the pipelines in the
+experiment with the others.
+
+The experiment name can use only lowercase letters, digits, `-`, and `_`. It must not contain
+`spec-only`. The `pre-merge-checks` job reads the pipeline name, so other names could change its
+result. `set-pipeline-name` ignores a name that breaks this rule and prints a warning in its job log.
+
+The `baseline` experiment changes nothing. Run it first to check that the selected merge requests
+are comparable to the rest.
+
+The `no-tier-2` experiment changes the tier, not the jobs. When the latest pipeline with a tier or
+an experiment in its name is tagged `experiment:no-tier-2`, [triage-ops](https://gitlab.com/gitlab-org/quality/triage-ops)
+gives the merge request the `pipeline::tier-3` label at its first approval, so it skips tier 2.
+When a tier-3 merge request with the tag on one of its recent pipelines gets all its approvals and
+its newest pipeline is more than four hours old, triage-ops starts a new pipeline, so
+`pre-merge-checks` finds a recent one.
+
+The previous settings stop this experiment for new pipelines only.
+A merge request keeps its current tag until its next pipeline.
+
+To end an experiment, remove its jobs and overrides from `.gitlab/ci/experiments/active.gitlab-ci.yml`,
+set `GLCI_PIPELINE_EXPERIMENT` in the file back to `baseline`, keep
+`GLCI_PIPELINE_EXPERIMENT_NAME_SUFFIX`, and remove the
+`GLCI_PIPELINE_EXPERIMENT_IID_PATTERN` project CI/CD variable.
+Do not empty the file. GitLab rejects an empty included file, so every merge request pipeline that
+includes it would fail. `spec/scripts/pipeline/set_pipeline_name_spec.rb` also checks the experiment
+name in the file.
 
 ## Test jobs
 
@@ -324,42 +402,14 @@ If you want to force all the RSpec jobs to run regardless of your changes, you c
 > [!warning]
 > Forcing all jobs on docs only related MRs would not have the prerequisite jobs and would lead to errors
 
+The `gitaly-mvcc` RSpec jobs run the suite against a Gitaly server that uses the MVCC storage backend.
+They do not run automatically.
+To run them all, add the `pipeline:run-gitaly-mvcc` label to the merge request and start a new pipeline.
+In cross-project triggered pipelines (such as the `rails-specs` trigger from `gitlab-org/gitaly`), set `ENABLE_RSPEC_GITALY_MVCC=true` instead.
+
 ### End-to-end jobs
 
 For more information, see [End-to-end test pipelines](../testing_guide/end_to_end/test_pipelines.md).
-
-### Observability end-to-end jobs
-
-The [GitLab Observability Backend](https://gitlab.com/gitlab-org/opstrace/opstrace) has dedicated [end-to-end tests](https://gitlab.com/gitlab-org/opstrace/opstrace/-/tree/main/test/e2e/frontend) that run against a GitLab instance. These tests are designed to ensure the integration between GitLab and the Observability Backend is functioning correctly.
-
-The GitLab pipeline has dedicated jobs (see [`observability-backend.gitlab-ci.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/observability-backend.gitlab-ci.yml)) that can be executed from GitLab MRs. These jobs will trigger the E2E tests on the GitLab Observability Backend pipeline against a GitLab instance built from the GitLab MR branch. These jobs are useful to make sure that the GitLab changes under review will not break E2E tests on the GitLab Observability Backend pipeline.
-
-There are two Observability end-to-end jobs:
-
-- `e2e:observability-backend-main-branch`: executes the tests against the main branch of the GitLab Observability Backend.
-- `e2e:observability-backend`: executes the tests against a branch of the GitLab Observability Backend with the same name as the MR branch.
-
-The Observability E2E jobs are triggered automatically **only** for merge requests that touch relevant files, such as those in the `lib/gitlab/observability/` directory or specific configuration files related to observability features.
-
-To run these jobs manually, you can add the `pipeline:run-observability-e2e-tests-main-branch` or `pipeline:run-observability-e2e-tests-current-branch` label to your merge request.
-
-In the following example workflow, a developer creates an MR that touches Observability code and uses Observability end-to-end jobs:
-
-1. A developer creates a GitLab MR that touches observability code. The MR automatically executes the `e2e:observability-backend-main-branch` job.
-1. If `e2e:observability-backend-main-branch` fails, it means that either the MR broke something (and needs fixing), or the MR made changes that requires the e2e tests to be updated.
-1. To update the e2e tests, the developer should:
-   1. Create a branch in the GitLab Observability Backend [repository](https://gitlab.com/gitlab-org/opstrace/opstrace), with the same name as the GitLab branch containing the breaking changes.
-   1. Fix the [e2e tests](https://gitlab.com/gitlab-org/opstrace/opstrace/-/tree/main/test/e2e/frontend).
-   1. Create a merge request with the changes.
-1. The developer should add the `pipeline:run-observability-e2e-tests-current-branch` label on the GitLab MR and wait for the `e2e:observability-backend` job to succeed.
-1. If `e2e:observability-backend` succeeds, the developer can merge both MRs.
-
-In addition, the developer can manually add `pipeline:run-observability-e2e-tests-main-branch` to force the MR to run the `e2e:observability-backend-main-branch` job. This could be useful in case of changes to files that are not being tracked as related to observability.
-
-There might be situations where the developer would need to skip those tests. To skip tests:
-
-- For an MR, apply the label `pipeline:skip-observability-e2e-tests label`.
-- For a whole project, set the CI variable `SKIP_GITLAB_OBSERVABILITY_BACKEND_TRIGGER`.
 
 ### As-if-FOSS jobs and cross project downstream pipeline
 
@@ -383,15 +433,14 @@ We run them in the following cases:
 - when CI configuration file is changed (for example, `.gitlab-ci.yml` or `.gitlab/ci/**/*`)
 
 The `* as-if-foss` jobs are run in addition to the regular EE-context jobs.
-They have the `FOSS_ONLY='1'` variable set and get the `ee/` folder removed
-before the tests start running.
+They have the `FOSS_ONLY='1'` variable set and get the EE-only paths removed
+before the tests start running. These paths are listed in
+[`.gitlab/ee-only-paths.txt`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ee-only-paths.txt).
 
 Cross project downstream FOSS pipeline simulates merging the merge request
-into the default branch in the FOSS project instead, which removes a list of
-files. The list can be found in
-[`.gitlab/ci/as-if-foss.gitlab-ci.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/215d1e27d74cbebaa787d35bf7dcabc5c34ebf86/.gitlab/ci/as-if-foss.gitlab-ci.yml#L22-30)
-and in
-[`merge-train/bin/merge-train`](https://gitlab.com/gitlab-org/merge-train/-/blob/041d942ae1b5615703b7a786982340b61620e7c5/bin/merge-train#L228-239).
+into the default branch in the FOSS project instead, which removes the same
+paths. [`merge-train`](https://gitlab.com/gitlab-org/merge-train) reads the
+same list when it syncs `gitlab-org/gitlab` to `gitlab-org/gitlab-foss`.
 
 The intent is to ensure that a change doesn't introduce a failure after
 `gitlab-org/gitlab` is synced to `gitlab-org/gitlab-foss`.
@@ -591,7 +640,7 @@ for its implementation.
 
 ##### Why do we have both the mirror project and validation project?
 
-We have separate projects for a several reasons.
+We have separate projects for several reasons:
 
 - **Security**: Previously, we had the mirror project only. However, to fully
   mitigate a [security issue](https://gitlab.com/gitlab-org/gitlab/-/issues/369898),
@@ -632,28 +681,28 @@ We can consider merging the two projects to simplify the
 setup and process, but we need to make sure that all of these reasons
 are no longer concerns.
 
-### `rspec:undercoverage` job
+### Undercoverage check in the `rspec:coverage` job
 
-The `rspec:undercoverage` job runs [`undercover`](https://rubygems.org/gems/undercover)
-to detect, and fail if any changes introduced in the merge request has zero coverage.
+In merge request pipelines, the `rspec:coverage` job runs [`undercover`](https://rubygems.org/gems/undercover)
+after it merges the coverage data of all RSpec jobs.
+It fails if any changes introduced in the merge request have zero coverage.
+In tier 2 and tier 3 pipelines, or with the `pipeline:run-all-rspec` label, this failure blocks the pipeline.
+In other merge request pipelines, the job is allowed to fail.
 
-The `rspec:undercoverage` job obtains coverage data from the `rspec:coverage`
-job.
+If the undercoverage check detects missing coverage due to a CE method being overridden in EE, add the `pipeline:run-as-if-foss` label to the merge request and start a new pipeline.
 
-If the `rspec:undercoverage` job detects missing coverage due to a CE method being overridden in EE, add the `pipeline:run-as-if-foss` label to the merge request and start a new pipeline.
+In the event of an emergency, or false positive from this check, add the
+`pipeline:skip-undercoverage` label to the merge request and start a new pipeline.
+The `rspec:coverage` job still merges the coverage data, but doesn't run the check.
 
-In the event of an emergency, or false positive from this job, add the
-`pipeline:skip-undercoverage` label to the merge request to allow this job to
-fail.
+#### Troubleshooting undercoverage failures
 
-#### Troubleshooting `rspec:undercoverage` failures
-
-First, review the coverage data from the `gitlab.lcov` artifact from the
+First, review the coverage data in the `gitlab.lcov` artifact of the
 `rspec:coverage` job.
 The `rspec:coverage` job might have failed to gather coverage data for various
 [reasons](https://gitlab.com/gitlab-org/gitlab/-/issues/578019).
 
-It is possible the `rspec:undercoverage` job will detect undercoverage for a method call but does not display [warnings](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/218529).
+It is possible the undercoverage check will detect undercoverage for a method call but does not display [warnings](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/218529).
 
 ```ruby
 loc: app/controllers/projects/attestations_controller.rb:84:102, coverage: 87.5%
@@ -678,7 +727,7 @@ loc: app/controllers/projects/attestations_controller.rb:84:102, coverage: 87.5%
   end hits: n/a
 ```
 
-The `rspec:undercoverage` job has [known bugs](https://gitlab.com/groups/gitlab-org/-/work_items/8254)
+The undercoverage check has [known bugs](https://gitlab.com/groups/gitlab-org/-/work_items/8254)
 that can cause false positive failures. Such false positive failures may also happen if you are updating database migration that is too old.
 You can test coverage locally to determine if it's safe to apply `pipeline:skip-undercoverage`. For example, using `<spec>` as the name of the
 test causing the failure:
@@ -689,12 +738,6 @@ test causing the failure:
 If these commands return `undercover: ✅ No coverage is missing in latest changes` then you can apply `pipeline:skip-undercoverage` to bypass pipeline failures.
 
 If you have to use `pipeline:skip-undercoverage` to bypass unrelated pipeline failures, please open a follow up MR to add the required test coverage. This leaves the system in a better state for others.
-
-### `pajamas_adoption` job
-
-The `pajamas_adoption` job runs the [Pajamas Adoption Scanner](https://gitlab-org.gitlab.io/frontend/pajamas-adoption-scanner/) in merge requests to prevent regressions in the adoption of the [Pajamas Design System](https://design.gitlab.com/).
-
-The job fails if the scanner detects regressions caused by a merge request. If the regressions cannot be fixed in the merge request, add the `pipeline:skip-pajamas-adoption` label to the merge request, then retry the job.
 
 ## Test suite parallelization
 
@@ -713,11 +756,11 @@ Our current RSpec tests parallelization setup is as follows:
    - if knapsack is doing its job, test files that are run should be listed under
      `Report specs`, not under `Leftover specs`.
 1. The `update-tests-metadata` job (which only runs on scheduled pipelines for
-   [the canonical project](https://gitlab.com/gitlab-org/gitlab) and updates the `knapsack/report-master.json` in 2 ways:
+   [the canonical project](https://gitlab.com/gitlab-org/gitlab)) updates the `knapsack/report-master.json` in 2 ways:
    1. By default, it takes all the `knapsack/rspec*.json` files and merge them all together into a single
       `knapsack/report-master.json` file that is saved as artifact.
    1. (Experimental) When the `AVERAGE_KNAPSACK_REPORT` environment variable is set to `true`, instead of merging the reports, the job will calculate the average of the test duration between `knapsack/report-master.json` and `knapsack/rspec*.json` to reduce the performance impact from potentially random factors such as spec ordering, runner hardware differences, flaky tests, etc.
-      This experimental approach is aimed to better predict the duration for each spec files to distribute load among parallel jobs more evenly so the jobs can finish around the same time.
+      This experimental approach is aimed to better predict the duration for each spec file to distribute load among parallel jobs more evenly so the jobs can finish around the same time.
 
 After that, the next pipeline uses the up-to-date `knapsack/report-master.json` file.
 
@@ -742,7 +785,7 @@ Coverage data flows through several CI jobs:
 1. **Collection**: Tests run with coverage instrumentation
    - `rspec` jobs collect backend coverage via SimpleCov
    - `jest` jobs collect frontend coverage via Istanbul
-   - `e2e:test-on-gdk` collects E2E coverage via Coverband (backend) and Istanbul (frontend)
+   - `e2e:test-on-cng` collects E2E coverage via Coverband (backend) and Istanbul (frontend)
    - `workhorse` jobs collect Go coverage
 
 1. **Merging**: Coverage from parallel jobs and E2E is merged
@@ -775,7 +818,7 @@ For quarantine procedures and syntax, see [Quarantining Tests](../testing_guide/
 
 ## Compatibility testing
 
-By default, we run all tests with the versions that runs on GitLab.com.
+By default, we run all tests with the versions that run on GitLab.com.
 
 Other versions (usually one back-compatible version, and one forward-compatible version) should be running in nightly scheduled pipelines.
 
@@ -784,18 +827,34 @@ Exceptions to this general guideline should be motivated and documented.
 ### Ruby versions testing
 
 We're running Ruby 3.3 on GitLab.com, as well as for the default branch.
-To prepare for the next Ruby version, we run merge requests in Ruby 3.4.
-See the roadmap at
+Merge request pipelines run the next Ruby version by default, so changes
+are tested on it before the default branch moves to it. Merge requests
+that target a stable branch, or that have the `pipeline:run-in-ruby3_3` or
+`pipeline:run-with-rails-next` label, run the default version instead.
+The Rails label keeps the Ruby version fixed so that failures come from
+Rails alone.
+
+To prepare for the next Ruby version, we run 2-hourly scheduled pipelines
+(every odd-numbered hour) on the `ruby-next` branch. See the roadmap at the
 [Ruby 3.4 epic](https://gitlab.com/groups/gitlab-org/-/work_items/16601)
 for more details.
 
-To make sure all supported Ruby versions are working, we also run our test
-suite on dedicated 2-hourly scheduled pipelines for each supported versions.
+For merge requests, the following labels affect which Ruby version the
+pipeline runs:
 
-For merge requests, you can add the following labels to run the respective
-Ruby version only:
-
-- `pipeline:run-in-ruby3_3`
+- `pipeline:run-in-ruby3_3`: keeps the merge request pipeline on the
+  default Ruby version. If the default Ruby version changes later, this
+  label follows the new default. It takes precedence over
+  `pipeline:run-with-ruby-next` when both labels are present.
+- `pipeline:run-with-ruby-next`: runs the merge request pipeline with the
+  next Ruby version, from the `RUBY_VERSION_NEXT` CI variable. It works the
+  same way `pipeline:run-with-rails-next` does for Rails. Merge request
+  pipelines already run the next Ruby version, so on its own this label
+  does not change the Ruby version. The rule for
+  `pipeline:run-with-rails-next` is evaluated first, so a merge request
+  carrying both labels gets the default Ruby version. The `database` label
+  rule, on the other hand, is evaluated after this one, so a merge request
+  with both labels does not get `QUERY_LOG_LINE`.
 
 ### PostgreSQL versions testing
 
@@ -812,10 +871,10 @@ We run our test suite against PostgreSQL 16, 17, and 18 on nightly scheduled pip
 
 | Where?                                                                                          | PostgreSQL version              | Ruby version          |
 |-------------------------------------------------------------------------------------------------|---------------------------------|-----------------------|
-| Merge requests                                                                                  | 17 (default version)            | 3.3 (default version) |
+| Merge requests                                                                                  | 17 (default version)            | 3.4                   |
 | `master` branch commits                                                                         | 17 (default version)            | 3.3 (default version) |
 | `maintenance` scheduled pipelines for the `master` branch (every even-numbered hour at XX:05)   | 17 (default version)            | 3.3 (default version) |
-| `maintenance` scheduled pipelines for the `ruby-next` branch (every odd-numbered hour at XX:10) | 17 (default version)            | 3.3                   |
+| `maintenance` scheduled pipelines for the `ruby-next` branch (every odd-numbered hour at XX:10) | 17 (default version)            | 3.4                   |
 | `nightly` scheduled pipelines for the `master` branch                                           | 17 (default version), 16, and 18 | 3.3 (default version) |
 | `weekly` scheduled pipelines for the `master` branch                                            | 17 (default version)            | 3.3 (default version) |
 
@@ -907,15 +966,20 @@ If you want to force tests to run with a single database, you can add the `pipel
 
 ### Elasticsearch and OpenSearch versions testing
 
-Our test suite runs against Elasticsearch 9 as GitLab.com runs on Elasticsearch 9 when certain conditions are met.
+GitLab.com runs on Elasticsearch 9. The regular `rspec-ee` jobs do not start an Elasticsearch service, and skip the specs
+that have [Elasticsearch metadata](../testing_guide/best_practices.md#elasticsearch-specs).
+The `rspec-ee * es9` jobs run those specs against Elasticsearch 9 in every pipeline that runs the full EE test suite.
+In merge request pipelines that select tests, the `rspec-ee * es9 predictive` jobs run the selected specs
+that have Elasticsearch metadata against Elasticsearch 9.
 
-We run our test suite against Elasticsearch 8, 9 and OpenSearch 1, 2 on nightly scheduled pipelines. All
+We run our test suite against Elasticsearch 8, 9 and OpenSearch 1, 2 on scheduled pipelines. All
 test suites use PostgreSQL 17 because there is no dependency between the database and search backend.
 
 | Where?                                                                                          | Elasticsearch version | OpenSearch Version   | PostgreSQL version   |
 |-------------------------------------------------------------------------------------------------|-----------------------|----------------------|----------------------|
-| Merge requests with label `~group::global search` or `~pipeline:run-search-tests`               | 9.X (production)      |                      | 17 (default version) |
-| `nightly` scheduled pipelines for the `master` branch                                           | 7.X, 9.X (production) | 1.X, 2.X             | 17 (default version) |
+| Pipelines that run the full EE test suite                                                       | 9.X (production, tagged specs only) |                      | 17 (default version) |
+| Merge requests with label `~group::global search` or `~pipeline:run-search-tests`               | 9.X (production, tagged specs only) |                      | 17 (default version) |
+| `nightly` scheduled pipelines for the `master` branch                                           | 9.X (production, tagged specs only) | 1.X, 2.X             | 17 (default version) |
 | `weekly` scheduled pipelines for the `master` branch                                            | 8.X                   | latest               | 17 (default version) |
 
 ## Monitoring

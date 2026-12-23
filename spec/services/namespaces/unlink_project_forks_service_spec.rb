@@ -7,7 +7,7 @@ RSpec.describe Namespaces::UnlinkProjectForksService, feature_category: :source_
 
   let_it_be(:user) { create(:user) }
   let_it_be(:group) { create(:group) }
-  let_it_be(:source_project) { create(:project, :repository) }
+  let_it_be(:source_project) { create(:project, :small_repo) }
 
   let_it_be(:fork_project1) do
     source_project.add_developer(user)
@@ -20,56 +20,79 @@ RSpec.describe Namespaces::UnlinkProjectForksService, feature_category: :source_
   subject(:service) { described_class.new(group, user) }
 
   describe '#execute' do
-    it 'unlinks fork relationships for projects in the group' do
-      expect(fork_project1.forked?).to be_truthy
-      expect(fork_project2.forked?).to be_truthy
+    let!(:merge_request_from_fork) do
+      create(
+        :merge_request, :skip_diff_creation,
+        source_project: fork_project1.reload, target_project: source_project.reload
+      )
+    end
+
+    it 'closes merge requests from and to forks without unlinking the forks', :aggregate_failures do
+      expect(Projects::UnlinkForkService).not_to receive(:new)
 
       service.execute
 
-      expect(fork_project1.reload.forked?).to be_falsey
-      expect(fork_project2.reload.forked?).to be_falsey
+      expect(merge_request_from_fork.reload).to be_closed
+      expect(fork_project1.reload.forked?).to be_truthy
+      expect(fork_project2.reload.forked?).to be_truthy
     end
 
-    it 'does not affect non-forked projects' do
-      expect(non_forked_project.forked?).to be_falsey
+    context 'when keep_fork_relationship_on_archive is disabled' do
+      before do
+        stub_feature_flags(keep_fork_relationship_on_archive: false)
+      end
 
-      service.execute
-
-      expect(non_forked_project.reload.forked?).to be_falsey
-    end
-
-    it 'calls UnlinkForkService for each forked project in the group' do
-      expect(Projects::UnlinkForkService).to receive(:new).with(fork_project1, user).and_call_original
-      expect(Projects::UnlinkForkService).to receive(:new).with(fork_project2, user).and_call_original
-      expect(Projects::UnlinkForkService).not_to receive(:new).with(non_forked_project, user)
-
-      service.execute
-    end
-
-    context 'when group has no projects' do
-      let(:empty_group) { create(:group) }
-
-      subject(:service) { described_class.new(empty_group, user) }
-
-      it 'does not call UnlinkForkService' do
-        expect(Projects::UnlinkForkService).not_to receive(:new)
+      it 'unlinks fork relationships for projects in the group' do
+        expect(fork_project1.forked?).to be_truthy
+        expect(fork_project2.forked?).to be_truthy
 
         service.execute
-      end
-    end
 
-    context 'with subgroups' do
-      let_it_be(:subgroup) { create(:group, parent: group) }
-      let_it_be(:fork_subgroup_project) do
-        fork_project(source_project, user, { repository: true, namespace: subgroup })
+        expect(fork_project1.reload.forked?).to be_falsey
+        expect(fork_project2.reload.forked?).to be_falsey
       end
 
-      it 'calls UnlinkForkService for projects in subgroups too' do
+      it 'does not affect non-forked projects' do
+        expect(non_forked_project.forked?).to be_falsey
+
+        service.execute
+
+        expect(non_forked_project.reload.forked?).to be_falsey
+      end
+
+      it 'calls UnlinkForkService for each forked project in the group' do
         expect(Projects::UnlinkForkService).to receive(:new).with(fork_project1, user).and_call_original
         expect(Projects::UnlinkForkService).to receive(:new).with(fork_project2, user).and_call_original
-        expect(Projects::UnlinkForkService).to receive(:new).with(fork_subgroup_project, user).and_call_original
+        expect(Projects::UnlinkForkService).not_to receive(:new).with(non_forked_project, user)
 
         service.execute
+      end
+
+      context 'when group has no projects' do
+        let(:empty_group) { create(:group) }
+
+        subject(:service) { described_class.new(empty_group, user) }
+
+        it 'does not call UnlinkForkService' do
+          expect(Projects::UnlinkForkService).not_to receive(:new)
+
+          service.execute
+        end
+      end
+
+      context 'with subgroups' do
+        let_it_be(:subgroup) { create(:group, parent: group) }
+        let_it_be(:fork_subgroup_project) do
+          fork_project(source_project, user, { repository: true, namespace: subgroup })
+        end
+
+        it 'calls UnlinkForkService for projects in subgroups too' do
+          expect(Projects::UnlinkForkService).to receive(:new).with(fork_project1, user).and_call_original
+          expect(Projects::UnlinkForkService).to receive(:new).with(fork_project2, user).and_call_original
+          expect(Projects::UnlinkForkService).to receive(:new).with(fork_subgroup_project, user).and_call_original
+
+          service.execute
+        end
       end
     end
   end

@@ -2,8 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe Projects::ImportExport::RelationExportUpload, type: :model, feature_category: :importers do
-  subject { described_class.new(relation_export: project_relation_export) }
+RSpec.describe Projects::ImportExport::RelationExportUpload, feature_category: :importers do
+  subject(:upload) { described_class.new(relation_export: project_relation_export) }
 
   let_it_be(:project) { create(:project) }
   let_it_be(:project_relation_export) { create(:project_relation_export, project_id: project.id) }
@@ -54,12 +54,12 @@ RSpec.describe Projects::ImportExport::RelationExportUpload, type: :model, featu
     stub_uploads_object_storage(ImportExportUploader, enabled: false)
 
     filename = 'labels.tar.gz'
-    subject.export_file = fixture_file_upload("spec/fixtures/gitlab/import_export/#{filename}")
+    upload.export_file = fixture_file_upload("spec/fixtures/gitlab/import_export/#{filename}")
 
-    subject.save!
+    upload.save!
 
-    url = "/uploads/-/system/projects/import_export/relation_export_upload/export_file/#{subject.id}/#{filename}"
-    expect(subject.export_file.url).to eq(url)
+    url = "/uploads/-/system/projects/import_export/relation_export_upload/export_file/#{upload.id}/#{filename}"
+    expect(upload.export_file.url).to eq(url)
   end
 
   it 'validates presence of relation_export' do

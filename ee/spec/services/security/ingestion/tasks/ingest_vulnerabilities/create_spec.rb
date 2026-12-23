@@ -10,11 +10,6 @@ RSpec.describe Security::Ingestion::Tasks::IngestVulnerabilities::Create, featur
     create(:finding_map, :with_finding, report_finding: report_finding, pipeline: pipeline)
   end
 
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
   let_it_be(:finding_maps, freeze: false) { [create_finding_map] }
 
   let(:vulnerability) { Vulnerability.last }
@@ -45,5 +40,29 @@ RSpec.describe Security::Ingestion::Tasks::IngestVulnerabilities::Create, featur
     }])
     expect(vulnerability.state).to eq('detected')
     expect(vulnerability[:solution]).to eq('solution')
+  end
+
+  # See gitlab-org/gitlab#603321
+  context 'when ordering inserts to prevent deadlocks' do
+    let_it_be(:finding_maps, freeze: false) { Array.new(3).map { create_finding_map } }
+
+    it 'inserts the vulnerability rows ordered by uuid' do
+      subject
+
+      created_vulnerabilities = Vulnerability.id_in(finding_maps.map(&:vulnerability_id)).order(:id)
+
+      expect(created_vulnerabilities.map(&:finding_id)).to eq(
+        finding_maps.sort_by(&:uuid).map(&:finding_id))
+    end
+
+    it 'assigns the correct vulnerability_id to each finding_map after sorting', :aggregate_failures do
+      subject
+
+      finding_maps.each do |finding_map|
+        vulnerability = Vulnerability.find(finding_map.vulnerability_id)
+
+        expect(vulnerability.finding_id).to eq(finding_map.finding_id)
+      end
+    end
   end
 end

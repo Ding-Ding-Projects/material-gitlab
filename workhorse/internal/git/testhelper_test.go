@@ -3,20 +3,26 @@ package git
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 
-	"gitlab.com/gitlab-org/gitaly/v18/proto/go/gitalypb"
+	"gitlab.com/gitlab-org/gitaly/v19/proto/go/gitalypb"
 
+	"gitlab.com/gitlab-org/gitlab/workhorse/internal/api"
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/gitaly"
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/senddata"
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/testhelper"
@@ -61,10 +67,45 @@ func startGRPCServer(t testing.TB, registerFunc func(*grpc.Server)) string {
 	}()
 	t.Cleanup(func() {
 		srv.GracefulStop()
-		require.NoError(t, <-errCh)
+		// Serve reports ErrServerStopped when the test never used the server and it stopped first
+		if err := <-errCh; !errors.Is(err, grpc.ErrServerStopped) {
+			require.NoError(t, err)
+		}
 	})
 
 	return fmt.Sprintf("%s://%s", ln.Addr().Network(), ln.Addr().String())
+}
+
+const progressPacket = "0021\x02Enumerating objects: 266361\r"
+
+func requireProgressFlushed(t *testing.T, addr string, release chan struct{}, service string, handler func(*HTTPResponseWriter, *http.Request, *api.Response) (*gitalypb.PackfileNegotiationStatistics, error)) {
+	t.Helper()
+
+	a := apiResponseFixture(addr)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := handler(NewHTTPResponseWriter(w), r, a); err != nil {
+			t.Errorf("%s: %v", service, err)
+		}
+	}))
+	var response *http.Response
+	t.Cleanup(func() {
+		close(release)
+		server.Close()
+		if response != nil {
+			require.NoError(t, response.Body.Close())
+		}
+	})
+
+	httpClient := server.Client()
+	httpClient.Timeout = 3 * time.Second
+	response, err := httpClient.Post(server.URL+"/test-repo.git/"+service, "application/x-"+service+"-request", strings.NewReader("0000"))
+	require.NoError(t, err, "response headers not received within 3s")
+	require.Equal(t, http.StatusOK, response.StatusCode)
+
+	packet := make([]byte, len(progressPacket))
+	_, err = io.ReadFull(response.Body, packet)
+	require.NoError(t, err, "progress packet was not flushed within 3s")
+	require.Equal(t, progressPacket, string(packet))
 }
 
 // encodeSendData marshals params to JSON, base64-encodes it, and prepends the given prefix,
@@ -118,18 +159,21 @@ func runInjectTests(t *testing.T, injector senddata.Injecter, tests []injectTest
 	}
 }
 
-// mockDiffServiceServer is a combined mock for both RawDiff and RawPatch RPCs
-// on the Gitaly DiffService.
 type mockDiffServiceServer struct {
 	gitalypb.UnimplementedDiffServiceServer
-	rawDiffFunc  func(*gitalypb.RawDiffRequest, gitalypb.DiffService_RawDiffServer) error
-	rawPatchFunc func(*gitalypb.RawPatchRequest, gitalypb.DiffService_RawPatchServer) error
+	rawDiffFunc          func(*gitalypb.RawDiffRequest, gitalypb.DiffService_RawDiffServer) error
+	rawPatchFunc         func(*gitalypb.RawPatchRequest, gitalypb.DiffService_RawPatchServer) error
+	findChangedPathsFunc func(*gitalypb.FindChangedPathsRequest, gitalypb.DiffService_FindChangedPathsServer) error
 }
 
-func (s *mockDiffServiceServer) RawDiff(req *gitalypb.RawDiffRequest, stream gitalypb.DiffService_RawDiffServer) error {
-	return s.rawDiffFunc(req, stream)
+func (server *mockDiffServiceServer) RawDiff(request *gitalypb.RawDiffRequest, stream gitalypb.DiffService_RawDiffServer) error {
+	return server.rawDiffFunc(request, stream)
 }
 
-func (s *mockDiffServiceServer) RawPatch(req *gitalypb.RawPatchRequest, stream gitalypb.DiffService_RawPatchServer) error {
-	return s.rawPatchFunc(req, stream)
+func (server *mockDiffServiceServer) RawPatch(request *gitalypb.RawPatchRequest, stream gitalypb.DiffService_RawPatchServer) error {
+	return server.rawPatchFunc(request, stream)
+}
+
+func (server *mockDiffServiceServer) FindChangedPaths(request *gitalypb.FindChangedPathsRequest, stream gitalypb.DiffService_FindChangedPathsServer) error {
+	return server.findChangedPathsFunc(request, stream)
 }

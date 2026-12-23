@@ -1,4 +1,5 @@
 import StatusToken from 'ee/requirements/components/tokens/status_token.vue';
+import { createWorkItemMutationResponse } from 'ee_else_ce_jest/work_items/mock_data';
 import {
   FILTERED_SEARCH_TERM,
   OPERATORS_IS,
@@ -11,7 +12,6 @@ import UserToken from '~/vue_shared/components/filtered_search_bar/tokens/user_t
 
 export const mockUserPermissions = {
   updateRequirement: true,
-  adminRequirement: true,
 };
 
 export const mockAuthor = {
@@ -66,7 +66,7 @@ export const requirement1 = {
   workItemIid: '1',
 };
 
-export const requirement2 = {
+const requirement2 = {
   id: 'req-2',
   iid: '2',
   title: 'Est autem officium, quod ita factum est, ut eius facti probabilis ratio reddi possit.',
@@ -88,7 +88,7 @@ export const requirement2 = {
   workItemIid: '2',
 };
 
-export const requirement3 = {
+const requirement3 = {
   id: 'req-3',
   iid: '3',
   title: 'Non modo carum sibi quemque, verum etiam vehementer carum esse',
@@ -152,10 +152,6 @@ export const requirementArchived = {
 };
 
 export const mockRequirementsOpen = [requirement1, requirement2, requirement3];
-
-export const mockRequirementsArchived = [requirementArchived];
-
-export const mockRequirementsAll = [...mockRequirementsOpen, ...mockRequirementsArchived];
 
 export const mockRequirementsCount = {
   OPENED: 3,
@@ -241,18 +237,8 @@ const mockUser = {
   __typename: 'User',
 };
 
-export const mockTestReportConnectionPassed = {
+const mockTestReportConnectionPassed = {
   nodes: [mockTestReport],
-  __typename: 'TestReportConnection',
-};
-
-export const mockTestReportConnectionFailed = {
-  nodes: [mockTestReportFailed],
-  __typename: 'TestReportConnection',
-};
-
-export const mockEmptyTestReportConnection = {
-  nodes: [],
   __typename: 'TestReportConnection',
 };
 
@@ -269,22 +255,12 @@ const projectRequirementBase = {
   state: 'OPENED',
   userPermissions: {
     updateRequirement: true,
-    adminRequirement: true,
     __typename: 'RequirementPermissions',
   },
   author: {
     ...mockUser,
   },
   workItemIid: '1',
-};
-
-export const mockProjectRequirementFailed = {
-  ...projectRequirementBase,
-  lastTestReportState: 'FAILED',
-  lastTestReportManuallyCreated: true,
-  testReports: {
-    ...mockTestReportConnectionFailed,
-  },
 };
 
 export const mockProjectRequirementPassed = {
@@ -319,28 +295,31 @@ export const mockExportRequirement = {
   },
 };
 
-export const mockCreateRequirement = {
-  data: {
-    createRequirement: {
-      clientMutationId: '1',
-      errors: [],
-      requirement: {
-        id: '1',
-        iid: '1',
-      },
-    },
-  },
-};
+export const mockCreateRequirement = createWorkItemMutationResponse;
 
-export const mockUpdateRequirementToFailed = {
+export const mockWorkItemTypes = {
   data: {
-    updateRequirement: {
-      clientMutationId: null,
-      errors: [],
-      requirement: {
-        ...mockProjectRequirementFailed,
+    namespace: {
+      __typename: 'Project',
+      id: 'gid://gitlab/Project/1',
+      webUrl: 'web/url',
+      userPermissions: {
+        setNewWorkItemMetadata: true,
+        __typename: 'NamespacePermissions',
       },
-      __typename: 'UpdateRequirementPayload',
+      workItemTypes: {
+        __typename: 'WorkItemTypeConnection',
+        nodes: [
+          {
+            id: 'gid://gitlab/WorkItems::Type/1',
+            name: 'Requirement',
+            iconName: 'work-item-requirement',
+            supportedConversionTypes: [],
+            widgetDefinitions: [],
+            __typename: 'WorkItemType',
+          },
+        ],
+      },
     },
   },
 };

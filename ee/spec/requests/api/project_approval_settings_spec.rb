@@ -8,7 +8,13 @@ RSpec.describe API::ProjectApprovalSettings, :aggregate_failures, feature_catego
   let_it_be(:user) { create(:user) }
   let_it_be(:user2) { create(:user) }
   let_it_be(:admin) { create(:user, :admin) }
-  let_it_be_with_reload(:project) { create(:project, :public, :repository, creator: user, namespace: user.namespace, only_allow_merge_if_pipeline_succeeds: false) }
+  let_it_be_with_reload(:project) do
+    create(
+      :project, :public, :repository, creator: user, namespace: user.namespace,
+      only_allow_merge_if_pipeline_succeeds: false
+    )
+  end
+
   let_it_be_with_reload(:approver) { create(:user) }
   let_it_be(:other_approver) { create(:user) }
 
@@ -96,7 +102,7 @@ RSpec.describe API::ProjectApprovalSettings, :aggregate_failures, feature_catego
         end
       end
 
-      context 'private group filtering' do
+      context 'with private group filtering' do
         let_it_be(:private_group) { create :group, :private }
 
         before do
@@ -124,7 +130,7 @@ RSpec.describe API::ProjectApprovalSettings, :aggregate_failures, feature_catego
         end
       end
 
-      context 'report_approver rules' do
+      context 'with report_approver rules' do
         let!(:report_approver_rule) do
           create(:approval_project_rule, :code_coverage, project: project)
         end
@@ -135,8 +141,16 @@ RSpec.describe API::ProjectApprovalSettings, :aggregate_failures, feature_catego
           json = json_response
 
           expect(json['rules'].size).to eq(2)
-          expect(json['rules'].map { |rule| rule['name'] }).to contain_exactly(rule.name, report_approver_rule.name)
+          expect(json['rules'].pluck('name')).to contain_exactly(rule.name, report_approver_rule.name)
         end
+      end
+    end
+
+    context 'when the user is not a member of the public project' do
+      it 'allows access through create_merge_request_in' do
+        get api(url, user2)
+
+        expect(response).to have_gitlab_http_status(:ok)
       end
     end
 

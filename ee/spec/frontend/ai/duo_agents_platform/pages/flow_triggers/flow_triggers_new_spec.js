@@ -90,7 +90,7 @@ describe('FlowTriggersNew', () => {
 
       it('sets error messages', () => {
         expect(findForm().props('errorMessages')).toEqual([
-          'The trigger could not be created. Try again.',
+          'The automation could not be created. Try again.',
         ]);
         expect(findForm().props('isLoading')).toBe(false);
       });
@@ -124,7 +124,7 @@ describe('FlowTriggersNew', () => {
       });
 
       it('shows toast', () => {
-        expect(mockToast.show).toHaveBeenCalledWith('Trigger created successfully.');
+        expect(mockToast.show).toHaveBeenCalledWith('Automation created successfully.');
       });
 
       it('navigates to triggers page', async () => {
@@ -142,21 +142,30 @@ describe('FlowTriggersNew', () => {
       await waitForPromises();
     });
 
-    it('navigates to previous route when previousRoute exists', async () => {
+    describe('when previousRoute exists', () => {
       const previousRoute = { name: 'agents-show', params: { id: '123' } };
-      setPreviousRoute(previousRoute);
 
-      await findForm().vm.$emit('cancel');
+      beforeEach(() => {
+        setPreviousRoute(previousRoute);
+      });
 
-      expect(mockRouter.push).toHaveBeenCalledWith(previousRoute);
+      it('navigates to previous route', async () => {
+        await findForm().vm.$emit('cancel');
+
+        expect(mockRouter.push).toHaveBeenCalledWith(previousRoute);
+      });
     });
 
-    it('navigates to flow triggers index when previousRoute does not exist', async () => {
-      setPreviousRoute(null);
+    describe('when previousRoute does not exist', () => {
+      beforeEach(() => {
+        setPreviousRoute(null);
+      });
 
-      await findForm().vm.$emit('cancel');
+      it('navigates to flow triggers index', async () => {
+        await findForm().vm.$emit('cancel');
 
-      expect(mockRouter.push).toHaveBeenCalledWith({ name: FLOW_TRIGGERS_INDEX_ROUTE });
+        expect(mockRouter.push).toHaveBeenCalledWith({ name: FLOW_TRIGGERS_INDEX_ROUTE });
+      });
     });
   });
 });

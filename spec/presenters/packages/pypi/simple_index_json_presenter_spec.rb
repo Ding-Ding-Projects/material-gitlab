@@ -7,8 +7,8 @@ RSpec.describe ::Packages::Pypi::SimpleIndexJsonPresenter, :aggregate_failures, 
   # rubocop:disable RSpec/FactoryBot/AvoidCreate -- Presenter operates on ActiveRecord relations and uses each_batch.
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, group: group) }
-  let_it_be(:package1) { create(:pypi_package, project: project, name: 'Foo') }
-  let_it_be(:package2) { create(:pypi_package, project: project, name: 'bar') }
+  let_it_be(:package1) { create(:pypi_package, without_package_files: true, project: project, name: 'Foo') }
+  let_it_be(:package2) { create(:pypi_package, without_package_files: true, project: project, name: 'bar') }
   # rubocop:enable RSpec/FactoryBot/AvoidCreate
 
   let(:packages) { Packages::Pypi::Package.for_projects(project) }
@@ -38,7 +38,7 @@ RSpec.describe ::Packages::Pypi::SimpleIndexJsonPresenter, :aggregate_failures, 
         end
 
         # rubocop:disable RSpec/FactoryBot/AvoidCreate -- Creating records is required to validate query count.
-        create_list(:pypi_package, 5, project: project)
+        create_list(:pypi_package, 5, without_package_files: true, project: project)
         # rubocop:enable RSpec/FactoryBot/AvoidCreate
 
         expect { described_class.new(Packages::Pypi::Package.for_projects(project).reload, project_or_group).body }
@@ -61,7 +61,8 @@ RSpec.describe ::Packages::Pypi::SimpleIndexJsonPresenter, :aggregate_failures, 
     context 'with package files pending destruction' do
       # rubocop:disable RSpec/FactoryBot/AvoidCreate -- Needs persisted records with pending_destruction state.
       let_it_be(:package_pending_destruction) do
-        create(:pypi_package, :pending_destruction, project: project, name: 'package_pending_destruction')
+        create(:pypi_package, :pending_destruction, without_package_files: true, project: project,
+          name: 'package_pending_destruction')
       end
       # rubocop:enable RSpec/FactoryBot/AvoidCreate
 

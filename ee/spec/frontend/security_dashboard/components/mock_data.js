@@ -92,6 +92,7 @@ export const clusterImageScanningVulnerability = {
   aiResolutionEnabled: false,
   falsePositive: false,
   issueLinks: {
+    pageInfo: { hasNextPage: false },
     nodes: [],
     __typename: 'VulnerabilityIssueLinkConnection',
   },
@@ -122,7 +123,7 @@ export const containerScanningForRegistryVulnerability = {
   detectedAt: '2020-07-29T15:36:54Z',
   mergeRequest: {
     id: '!gl-mr-2',
-    webUrl: 'www.testmr.com/1',
+    webPath: '/testmr/-/merge_requests/1',
     state: 'status_warning',
     iid: 1,
     author: {
@@ -179,6 +180,7 @@ export const containerScanningForRegistryVulnerability = {
     name: 'Gemnasium',
   },
   issueLinks: {
+    pageInfo: { hasNextPage: false },
     nodes: [
       {
         id: 'issue-1',
@@ -217,7 +219,7 @@ export const generateVulnerabilities = () => [
     detectedAt: '2020-07-29T15:36:54Z',
     mergeRequest: {
       id: '!gl-mr-2',
-      webUrl: 'www.testmr.com/1',
+      webPath: '/testmr/-/merge_requests/1',
       state: 'status_warning',
       iid: 1,
       author: {
@@ -277,6 +279,7 @@ export const generateVulnerabilities = () => [
       name: 'Gemnasium',
     },
     issueLinks: {
+      pageInfo: { hasNextPage: false },
       nodes: [
         {
           id: 'issue-1',
@@ -317,6 +320,7 @@ export const generateVulnerabilities = () => [
     trackedRef: {
       id: 'gid://gitlab/Vulnerabilities::TrackedRef/1',
       name: 'release/v2.0',
+      refType: 'BRANCH',
     },
     __typename: 'Vulnerability',
   },
@@ -669,7 +673,7 @@ export const generateVulnerabilities = () => [
 
 export const vulnerabilities = generateVulnerabilities();
 
-export const generateFindings = () => [
+const generateFindings = () => [
   {
     id: 'id_0',
     name: 'Finding 0',
@@ -726,7 +730,6 @@ export const generateFindings = () => [
             issue: {
               webUrl: 'https://test.atlassian.net/browse/TP-1',
               externalTracker: 'jira',
-              title: 'Vulnerability 0 issue',
               iid: 'TP-1',
             },
           },

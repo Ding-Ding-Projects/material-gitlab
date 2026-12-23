@@ -130,6 +130,87 @@ RSpec.describe 'Query.project(fullPath).scanProfileStatuses', feature_category: 
     end
   end
 
+  context 'when authenticated with a granular personal access token' do
+    let_it_be(:status_record) do
+      create(:scan_profile_project_status, project: project, scan_profile: scan_profile, status: :success,
+        last_scan_at: 1.day.ago)
+    end
+
+    let(:user) { developer }
+    let(:boundary_object) { project }
+    let(:status_query) do
+      graphql_query_for(:project, { full_path: project.full_path }, 'scanProfileStatuses { status }')
+    end
+
+    let(:request) { post_graphql(status_query, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', %i[read_project read_security_scan_profiles]
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      %i[read_project read_security_scan_profiles] do
+      let(:skipped_data_path) { %i[project scan_profile_statuses status] }
+    end
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+      let(:parent_data_path) { %i[project] }
+      let(:field_data_path) { %i[project scan_profile_statuses] }
+    end
+
+    context 'with read_project and read_security_scan_profiles' do
+      let(:pat) do
+        create(:granular_pat, user: developer, boundary: ::Authz::Boundary.for(project),
+          permissions: %i[read_project read_security_scan_profiles].map do |permission|
+            ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+          end)
+      end
+
+      it 'returns the scan profile statuses of the project', :aggregate_failures do
+        request
+
+        expect_graphql_errors_to_be_empty
+        expect(graphql_data_at(:project, :scan_profile_statuses, :status)).to contain_exactly('ACTIVE')
+      end
+
+      it 'avoids N+1 queries' do
+        control = ActiveRecord::QueryRecorder.new { request }
+
+        create(:scan_profile_project_status, project: project, status: :success, last_scan_at: 1.day.ago,
+          scan_profile: create(:security_scan_profile, namespace: group, scan_type: :secret_detection))
+
+        expect { post_graphql(status_query, token: { personal_access_token: pat }) }.not_to exceed_query_limit(control)
+      end
+
+      it 'returns the statuses without their scan profile, which belongs to the group', :aggregate_failures do
+        post_graphql(query, token: { personal_access_token: pat })
+
+        expect(graphql_data['project']).to eq('scanProfileStatuses' => nil)
+        expect(graphql_errors.pluck('path')).to contain_exactly(['project', 'scanProfileStatuses', 0, 'scanProfile'])
+      end
+    end
+
+    context 'with read_security_scan_profiles on the group as well' do
+      let(:assignable) { ::Authz::PermissionGroups::Assignable }
+      let(:pat) do
+        create(:granular_pat, user: developer, boundary: ::Authz::Boundary.for(project),
+          permissions: %i[read_project read_security_scan_profiles].map do |permission|
+            assignable.preferred_for_permission(permission).name
+          end,
+          additional_scopes: [{
+            boundary: ::Authz::Boundary.for(group),
+            permissions: [assignable.preferred_for_permission(:read_security_scan_profiles).name]
+          }])
+      end
+
+      it 'returns the scan profile of each status', :aggregate_failures do
+        post_graphql(query, token: { personal_access_token: pat })
+
+        expect_graphql_errors_to_be_empty
+        expect(graphql_data_at(:project, :scan_profile_statuses, :scan_profile, :name))
+          .to contain_exactly('Default SAST')
+      end
+    end
+  end
+
   describe 'lookahead preloading' do
     let_it_be(:trigger) do
       create(:security_scan_profile_trigger, scan_profile: scan_profile)

@@ -2,6 +2,9 @@
 
 module Notifications
   module TargetedMessages
+    # No-op: targeted messages are removed and nothing enqueues this anymore. The class
+    # stays until the job removal migration has shipped, so already-queued jobs drain harmlessly.
+    # See https://gitlab.com/gitlab-org/gitlab/-/work_items/637388
     class DestroyWorker
       include ApplicationWorker
 
@@ -11,28 +14,7 @@ module Notifications
       urgency :low
       defer_on_database_health_signal :gitlab_main
 
-      def perform(targeted_message_id)
-        targeted_message = Notifications::TargetedMessage.find_by_id(targeted_message_id)
-        if targeted_message.nil?
-          Gitlab::AppLogger.info("TargetedMessage with ID #{targeted_message_id} not found.")
-          return
-        end
-
-        delete_associated_records_in_batches(targeted_message)
-        targeted_message.destroy!
-      end
-
-      private
-
-      def delete_associated_records_in_batches(targeted_message)
-        targeted_message.targeted_message_dismissals.each_batch do |batch|
-          batch.delete_all
-        end
-
-        targeted_message.targeted_message_namespaces.each_batch do |batch|
-          batch.delete_all
-        end
-      end
+      def perform(targeted_message_id); end
     end
   end
 end

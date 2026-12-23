@@ -25,6 +25,13 @@ RSpec.describe Projects::IssueLinksController, feature_category: :team_planning 
       expect(json_response).to eq(list_service_response.as_json)
     end
 
+    it 'returns the id and link type of the linked issue' do
+      get namespace_project_issue_links_path(issue_links_params)
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(json_response.first).to include('id' => issue_b.id, 'link_type' => 'relates_to')
+    end
+
     context 'when linked issue is a task' do
       let(:issue_b) { create :issue, :task, project: project }
 
@@ -59,6 +66,15 @@ RSpec.describe Projects::IssueLinksController, feature_category: :team_planning 
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(json_response).to eq('message' => nil, 'issuables' => list_service_response.as_json)
+      end
+
+      it 'returns the id and link type of the created link' do
+        post namespace_project_issue_links_path(
+          issue_links_params(issuable_references: issuable_references, link_type: 'relates_to')
+        )
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['issuables'].first).to include('id' => issue_b.id, 'link_type' => 'relates_to')
       end
     end
 
@@ -144,18 +160,18 @@ RSpec.describe Projects::IssueLinksController, feature_category: :team_planning 
 
       let!(:issue_link) { create :issue_link, source: another_issue, target: referenced_issue }
 
-      subject do
+      subject(:delete_link) do
         delete namespace_project_issue_link_path(issue_links_params(id: issue_link.id))
       end
 
       it 'returns 404' do
-        subject
+        delete_link
 
         expect(response).to have_gitlab_http_status(:not_found)
       end
 
       it 'does not delete the link' do
-        expect { subject }.not_to change { IssueLink.count }.from(1)
+        expect { delete_link }.not_to change { IssueLink.count }.from(1)
       end
     end
   end

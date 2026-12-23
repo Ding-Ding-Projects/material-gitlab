@@ -27,7 +27,7 @@ RSpec.describe GitlabSchema.types['UsageTrendsMeasurement'] do
       GRAPHQL
     end
 
-    subject do
+    subject(:result) do
       GitlabSchema.execute(
         query,
         variables: { identifier: 'PROJECTS' },
@@ -39,11 +39,11 @@ RSpec.describe GitlabSchema.types['UsageTrendsMeasurement'] do
       it 'returns an error' do
         expected_err = "The resource that you are attempting to access does not exist or you don't have permission to perform this action"
 
-        expect(subject["errors"].first["message"]).to eq(expected_err)
+        expect(result["errors"].first["message"]).to eq(expected_err)
       end
 
       it 'does not return usageTrendsMeasurements data' do
-        expect(subject["data"]["usageTrendsMeasurements"]).to be_nil
+        expect(result["data"]["usageTrendsMeasurements"]).to be_nil
       end
     end
 
@@ -55,7 +55,7 @@ RSpec.describe GitlabSchema.types['UsageTrendsMeasurement'] do
       end
 
       it 'returns usageTrendsMeasurements data' do
-        expect(subject.dig('data', 'usageTrendsMeasurements', 'nodes')).not_to be_empty
+        expect(result.dig('data', 'usageTrendsMeasurements', 'nodes')).not_to be_empty
       end
     end
   end

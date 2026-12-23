@@ -60,6 +60,49 @@ RSpec.describe 'Creating a DAST Site Profile', feature_category: :dynamic_applic
   end
 
   it_behaves_like 'an on-demand scan mutation when user can run an on-demand scan' do
+    it_behaves_like 'authorizing granular token permissions for GraphQL',
+      [:update_dast_site_profile, :read_on_demand_dast_scan] do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+
+    context 'when authenticated with a granular personal access token' do
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      let(:pat) do
+        create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project),
+          permissions: permissions.map do |permission|
+            ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+          end)
+      end
+
+      context 'with update_dast_site_profile and read_on_demand_dast_scan' do
+        let(:permissions) { [:update_dast_site_profile, :read_on_demand_dast_scan] }
+
+        it 'returns the updated dast_site_profile', :aggregate_failures do
+          request
+
+          expect_graphql_errors_to_be_empty
+          expect(mutation_response['dastSiteProfile']).to include(
+            'id' => dast_site_profile_id.to_s,
+            'profileName' => new_profile_name
+          )
+        end
+      end
+
+      context 'with only update_dast_site_profile' do
+        let(:permissions) { [:update_dast_site_profile] }
+
+        it 'updates the dast_site_profile without returning it', :aggregate_failures do
+          request
+
+          expect_graphql_errors_to_be_empty
+          expect(dast_site_profile.reload.name).to eq(new_profile_name)
+          expect(mutation_response['dastSiteProfile']).to be_nil
+        end
+      end
+    end
+
     it 'updates the dast_site_profile' do
       subject
 

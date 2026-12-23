@@ -9,7 +9,7 @@ RSpec.describe Mcp::Tools::WorkItems::GetSavedViewWorkItemsService, feature_cate
   let_it_be(:other_work_item) { create(:work_item, :issue, project: project) }
 
   let(:service) { described_class.new(name: 'get_saved_view_work_items') }
-  let(:request) { instance_double(ActionDispatch::Request) }
+  let(:request) { Grape::Request.new(Rack::MockRequest.env_for('/api/v4/mcp')) }
 
   before_all do
     group.add_developer(user)
@@ -17,7 +17,6 @@ RSpec.describe Mcp::Tools::WorkItems::GetSavedViewWorkItemsService, feature_cate
 
   before do
     service.set_cred(current_user: user)
-    stub_feature_flags(work_item_planning_view: group)
     stub_licensed_features(
       issuable_health_status: true,
       iterations: true,
@@ -39,6 +38,55 @@ RSpec.describe Mcp::Tools::WorkItems::GetSavedViewWorkItemsService, feature_cate
     )
 
     result
+  end
+
+  describe '#execute' do
+    # The 12 extra queries are per-row root-ancestor/SAML lookups and converted-status queries,
+    # which should drop to 0 once this issue is fixed.
+    # TODO: https://gitlab.com/gitlab-org/gitlab/-/work_items/638683
+    it_behaves_like 'an MCP tool that avoids N+1 queries', threshold: 12 do
+      let_it_be(:view_group) { create(:group, :public) }
+      let_it_be(:query_saved_view) do
+        create(:saved_view, namespace: view_group, author: user, filter_data: { state: 'opened' })
+      end
+
+      let(:arguments) { { group_id: view_group.full_path, saved_view_id: query_saved_view.to_global_id.to_s } }
+
+      before_all do
+        view_group.add_developer(user)
+        create_view_work_items
+      end
+
+      before do
+        stub_licensed_features(issuable_health_status: true, iterations: true, issue_weights: true,
+          work_item_status: true, custom_fields: true)
+      end
+
+      def create_additional_records
+        2.times { |index| create_view_work_items(index + 1) }
+      end
+
+      def create_view_work_items(index = 0)
+        subgroup = create(:group, :public, parent: create(:group, :public, parent: view_group))
+        item_project = create(:project, :public, group: subgroup)
+        parent = create(:work_item, :issue, project: item_project, author: create(:user))
+        create(:work_item_current_status, work_item: parent, system_defined_status_id: 2)
+        cadence = create(:iterations_cadence, group: subgroup)
+        iteration = create(:iteration, iterations_cadence: cadence,
+          start_date: 1.week.ago, due_date: 1.week.from_now)
+        child = create(:work_item, :task, project: item_project, author: create(:user), iteration: iteration,
+          assignees: [create(:user)], milestone: create(:milestone, group: subgroup),
+          weight: index + 1, health_status: %i[on_track needs_attention at_risk][index])
+        create(:work_item_current_status, work_item: child, system_defined_status_id: (index % 2) + 1)
+        custom_field = create(:custom_field, :number, namespace: view_group)
+        create(:work_item_type_custom_field, custom_field: custom_field, work_item_type: child.work_item_type)
+        create(:work_item_number_field_value, work_item: child, custom_field: custom_field, value: child.id)
+        create(:label_link, label: create(:group_label, group: subgroup), target: child)
+        create(:work_items_dates_source, :fixed, work_item: child,
+          start_date: Date.current + index, due_date: 1.week.from_now.to_date + index)
+        create(:parent_link, work_item: child, work_item_parent: parent)
+      end
+    end
   end
 
   describe 'integration with EE filters', :aggregate_failures do

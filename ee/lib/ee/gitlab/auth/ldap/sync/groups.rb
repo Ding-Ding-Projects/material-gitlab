@@ -15,7 +15,7 @@ module EE
               # we should avoid failure, but this is an additional safeguard.
               ::Gitlab::Auth::Ldap::Config.providers.shuffle.each do |provider|
                 Sync::Proxy.open(provider) do |proxy|
-                  group_sync = self.new(proxy)
+                  group_sync = new(proxy)
                   group_sync.update_permissions
                 end
               end

@@ -30,10 +30,20 @@ module Autocomplete
     # rubocop: disable CodeReuse/Finder
     def execute
       group = ::Autocomplete::GroupFinder.new(current_user, nil, group_id: group_id).execute
-      GroupsFinder.new(current_user, parent: group,
+      finder_params = {
+        parent: group,
         include_parent_descendants: include_parent_descendants?,
         include_parent_shared_groups: include_parent_shared_groups?,
-        search: search).execute.limit(LIMIT)
+        search: search
+      }
+
+      groups = if ::Feature.enabled?(:namespaces_advanced_groups_finder, current_user)
+                 ::Namespaces::GroupsFinder.new(current_user, finder_params).execute
+               else
+                 GroupsFinder.new(current_user, finder_params).execute
+               end
+
+      groups.limit(LIMIT)
     end
     # rubocop: enable CodeReuse/Finder
   end

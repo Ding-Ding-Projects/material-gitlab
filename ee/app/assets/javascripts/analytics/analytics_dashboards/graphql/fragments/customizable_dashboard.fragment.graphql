@@ -5,14 +5,14 @@ fragment CustomizableDashboardFragment on CustomizableDashboardConnection {
     description
     userDefined
     status
-    gridHeight @gl_introduced(version: "18.9.0")
+    gridHeight
     errors
     filters
     panels {
       nodes {
         title
-        titleIcon @gl_introduced(version: "19.2.0")
-        tooltip @gl_introduced(version: "18.3.0") {
+        titleIcon
+        tooltip {
           description
           descriptionLink
         }
@@ -25,7 +25,7 @@ fragment CustomizableDashboardFragment on CustomizableDashboardConnection {
           data
           errors
         }
-        views @gl_introduced(version: "19.0.0") {
+        views {
           text
           visualization {
             slug

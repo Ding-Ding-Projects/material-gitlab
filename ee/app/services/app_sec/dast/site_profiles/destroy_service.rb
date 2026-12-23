@@ -4,15 +4,19 @@ module AppSec
   module Dast
     module SiteProfiles
       class DestroyService < BaseService
-        include Gitlab::Allowable
-
         def execute(id:)
           return unauthorized unless can_delete_site_profile?
 
           dast_site_profile = find_dast_site_profile(id)
-          return ServiceResponse.error(message: _('Site profile not found for given parameters')) unless dast_site_profile
-          return unauthorized unless can?(current_user, :create_on_demand_dast_scan, dast_site_profile)
-          return ServiceResponse.error(message: format(_('Cannot delete %{profile_name} referenced in security policy'), profile_name: dast_site_profile.name)) if referenced_in_security_policy?(dast_site_profile)
+          unless dast_site_profile
+            return ServiceResponse.error(message: _('Site profile not found for given parameters'))
+          end
+
+          return unauthorized unless Ability.allowed?(current_user, :create_on_demand_dast_scan, dast_site_profile)
+
+          if referenced_in_security_policy?(dast_site_profile)
+            return ServiceResponse.error(message: format(_('Cannot delete %{profile_name} referenced in security policy'), profile_name: dast_site_profile.name))
+          end
 
           if dast_site_profile.destroy
             create_audit_event(dast_site_profile)
@@ -34,7 +38,7 @@ module AppSec
         end
 
         def can_delete_site_profile?
-          can?(current_user, :create_on_demand_dast_scan, project)
+          Ability.allowed?(current_user, :create_on_demand_dast_scan, project)
         end
 
         def find_dast_site_profile(id)

@@ -13,12 +13,14 @@ RSpec.describe Mutations::Epics::Update, feature_category: :team_planning do
 
   subject(:mutation) { described_class.new(object: group, context: query_context, field: nil) }
 
+  specify { expect(described_class).to require_graphql_authorizations(:update_epic) }
+
   describe '#resolve' do
-    subject { mutation.resolve(group_path: group.full_path, iid: epic.iid, title: 'new epic title') }
+    subject(:mutation_result) { mutation.resolve(group_path: group.full_path, iid: epic.iid, title: 'new epic title') }
 
     context 'when the user is a group member' do
       context 'with guest role' do
-        before do
+        before_all do
           group.add_guest(current_user)
         end
 
@@ -26,15 +28,18 @@ RSpec.describe Mutations::Epics::Update, feature_category: :team_planning do
       end
 
       context 'with reporter role' do
-        before do
+        before_all do
           group.add_reporter(current_user)
+        end
+
+        before do
           stub_licensed_features(epics: true)
         end
 
         it 'updates the epic' do
-          expect(subject[:epic]).to eq(epic)
+          expect(mutation_result[:epic]).to eq(epic)
           expect(epic.reload.title).to eq('new epic title')
-          expect(subject[:errors]).to be_empty
+          expect(mutation_result[:errors]).to be_empty
         end
       end
     end

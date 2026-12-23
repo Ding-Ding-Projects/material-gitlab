@@ -1,7 +1,7 @@
 ---
 stage: AI-powered
 group: AI Coding
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: コード提案のためのREST APIに関するドキュメント。
 title: コード提案API
 ---
@@ -37,7 +37,7 @@ AI抽象化レイヤーを使用して、コード補完を生成します。
 
 このエンドポイントへのリクエストは、[AIゲートウェイ](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/blob/main/docs/api.md)にプロキシされます。
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性          | 型    | 必須 | 説明 |
 |--------------------|---------|----------|-------------|
@@ -119,7 +119,7 @@ curl --request POST \
 POST code_suggestions/enabled
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性         | 型    | 必須 | 説明 |
 | ----------------- | ------- | -------- | ----------- |

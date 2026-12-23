@@ -13,9 +13,7 @@ module EE
           previous_registration_token = runners_token
 
           result = super
-          if result.success?
-            audit_event(previous_registration_token, result.payload[:new_registration_token])
-          end
+          audit_event(previous_registration_token, result.payload[:new_registration_token]) if result.success?
 
           result
         end

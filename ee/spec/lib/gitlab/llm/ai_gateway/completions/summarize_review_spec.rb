@@ -2,10 +2,20 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::AiGateway::Completions::SummarizeReview, feature_category: :duo_code_review do
+RSpec.describe Gitlab::Llm::AiGateway::Completions::SummarizeReview, feature_category: :dap_code_review do
+  before do
+    # The model definitions are not available here, so a pinned model is sent as is. The ModelMetadata spec covers a
+    # pinned model that the definitions no longer list.
+    allow(::Ai::ModelSelection::ModelDefinitions).to receive(:fetch)
+      .and_return(::Ai::ModelSelection::ModelDefinitions.new(ServiceResponse.error(message: 'Not available')))
+  end
+
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project, group: create(:group)) }
-  let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
+  let_it_be(:merge_request) do
+    create(:merge_request, :skip_diff_creation, source_project: project, target_project: project)
+  end
+
   let_it_be(:draft_note_by_random_user) { create(:draft_note, merge_request: merge_request) }
 
   let(:prompt_class) { nil }
@@ -24,7 +34,9 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::SummarizeReview, feature_cat
       let_it_be(:group) { create(:group) }
       let_it_be(:subgroup) { create(:group, parent: group) }
       let_it_be(:project) { create(:project, group: subgroup) }
-      let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
+      let_it_be(:merge_request) do
+        create(:merge_request, :skip_diff_creation, source_project: project, target_project: project)
+      end
 
       it 'returns the root namespace' do
         expect(resolve.root_namespace).to eq(group)
@@ -34,7 +46,9 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::SummarizeReview, feature_cat
     context 'when the target project is in a group at the root level' do
       let_it_be(:group) { create(:group) }
       let_it_be(:project) { create(:project, group: group) }
-      let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
+      let_it_be(:merge_request) do
+        create(:merge_request, :skip_diff_creation, source_project: project, target_project: project)
+      end
 
       it 'returns the root namespace' do
         expect(resolve.root_namespace).to eq(group)
@@ -184,7 +198,10 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::SummarizeReview, feature_cat
         let(:prompt_version) { "2.1.0" }
         let_it_be(:group) { create(:group) }
         let_it_be(:project) { create(:project, group: group) }
-        let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
+        let_it_be(:merge_request) do
+          create(:merge_request, :skip_diff_creation, source_project: project, target_project: project)
+        end
+
         let_it_be(:draft_note_by_current_user) do
           create(
             :draft_note,

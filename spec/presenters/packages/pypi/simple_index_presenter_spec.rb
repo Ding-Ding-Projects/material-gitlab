@@ -5,11 +5,16 @@ require 'spec_helper'
 RSpec.describe ::Packages::Pypi::SimpleIndexPresenter, :aggregate_failures, feature_category: :package_registry do
   using RSpec::Parameterized::TableSyntax
 
-  let_it_be(:group) { create(:group) }
-  let_it_be(:project) { create(:project, group: group) }
+  let_it_be(:group) { create(:group) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the presenter queries packages from the database
+  let_it_be(:project) { create(:project, group: group) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the presenter queries packages from the database
   let_it_be(:package_name) { 'sample-project' }
-  let_it_be_with_reload(:package1) { create(:pypi_package, project: project, name: package_name, version: '1.0.0') }
-  let_it_be_with_reload(:package2) { create(:pypi_package, project: project, name: package_name, version: '2.0.0') }
+  let_it_be_with_reload(:package1) do
+    create(:pypi_package, without_package_files: true, project: project, name: package_name, version: '1.0.0') # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the presenter queries packages from the database
+  end
+
+  let_it_be_with_reload(:package2) do
+    create(:pypi_package, without_package_files: true, project: project, name: package_name, version: '2.0.0') # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the presenter queries packages from the database
+  end
 
   let(:packages) { Packages::Pypi::Package.for_projects(project) }
 
@@ -47,7 +52,7 @@ RSpec.describe ::Packages::Pypi::SimpleIndexPresenter, :aggregate_failures, feat
           described_class.new(Packages::Pypi::Package.for_projects(project).reload, project_or_group).body
         end
 
-        create_list(:pypi_package, 5, project: project)
+        create_list(:pypi_package, 5, without_package_files: true, project: project) # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the presenter queries packages from the database
 
         expect { described_class.new(Packages::Pypi::Package.for_projects(project).reload, project_or_group).body }
           .to issue_same_number_of_queries_as(control)
@@ -72,7 +77,8 @@ RSpec.describe ::Packages::Pypi::SimpleIndexPresenter, :aggregate_failures, feat
 
     context 'with package files pending destruction' do
       let_it_be(:package_pending_destruction) do
-        create(:pypi_package, :pending_destruction, project: project, name: 'package_pending_destruction')
+        create(:pypi_package, :pending_destruction, without_package_files: true, project: project, # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the presenter queries packages from the database
+          name: 'package_pending_destruction')
       end
 
       let(:project_or_group) { project }

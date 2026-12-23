@@ -6,7 +6,7 @@ action: attach_scan_profile
 identifiers:
 - namespace
 - user
-product_group: security_platform_management
+product_group: security_controls
 product_categories:
 - security_asset_inventories
 - security_testing_configuration

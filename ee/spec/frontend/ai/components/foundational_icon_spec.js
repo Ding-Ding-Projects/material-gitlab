@@ -1,7 +1,11 @@
 import { shallowMount } from '@vue/test-utils';
 import { GlIcon, GlPopover, GlLink, GlSprintf } from '@gitlab/ui';
 import FoundationalIcon from 'ee/ai/components/foundational_icon.vue';
-import { AI_CATALOG_TYPE_AGENT, AI_CATALOG_TYPE_FLOW } from 'ee/ai/catalog/constants';
+import {
+  AI_CATALOG_TYPE_AGENT,
+  AI_CATALOG_TYPE_FLOW,
+  AI_CATALOG_TYPE_FOUNDATIONAL_AGENT,
+} from 'ee/ai/catalog/constants';
 
 describe('FoundationalIcon', () => {
   let wrapper;
@@ -61,6 +65,21 @@ describe('FoundationalIcon', () => {
     describe('when itemType is AGENT', () => {
       beforeEach(() => {
         createComponent({ itemType: AI_CATALOG_TYPE_AGENT });
+      });
+
+      it('renders help page link', () => {
+        const link = findLink();
+
+        expect(link.props('href')).toBe(
+          '/help/user/duo_agent_platform/agents/foundational_agents/_index.md',
+        );
+        expect(link.text()).toBe('Learn more about foundational agents');
+      });
+    });
+
+    describe('when itemType is FOUNDATIONAL_AGENT', () => {
+      beforeEach(() => {
+        createComponent({ itemType: AI_CATALOG_TYPE_FOUNDATIONAL_AGENT });
       });
 
       it('renders help page link', () => {

@@ -1,3 +1,4 @@
+# @feature_category: vulnerability_management
 query securityReportsDownloadPaths(
   $projectPath: ID!
   $iid: String!
@@ -14,8 +15,8 @@ query securityReportsDownloadPaths(
             id
             name
             artifacts {
-              # eslint-disable-next-line @graphql-eslint/require-selections
               nodes {
+                id
                 downloadPath
                 fileType
               }

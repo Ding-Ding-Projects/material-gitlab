@@ -5,11 +5,14 @@ require 'spec_helper'
 RSpec.describe TimeboxesHelper, feature_category: :team_planning do
   using RSpec::Parameterized::TableSyntax
 
-  let_it_be(:milestone_expired) { build(:milestone, due_date: Date.today.prev_month) }
-  let_it_be(:milestone_closed) { build(:milestone, :closed) }
-  let_it_be(:milestone_upcoming, freeze: false) { build(:milestone, start_date: Date.today.next_month) }
-  let_it_be(:milestone_open, freeze: false) { build(:milestone) }
-  let_it_be(:milestone_closed_and_expired) { build(:milestone, :closed, due_date: Date.today.prev_month) }
+  let(:milestone_project) { build_stubbed(:project) }
+  let(:milestone_expired) { build_stubbed(:milestone, project: milestone_project, due_date: Date.current.prev_month) }
+  let(:milestone_closed) { build_stubbed(:milestone, :closed, project: milestone_project) }
+  let(:milestone_upcoming) { build_stubbed(:milestone, project: milestone_project, start_date: Date.current.next_month) }
+  let(:milestone_open) { build_stubbed(:milestone, project: milestone_project) }
+  let(:milestone_closed_and_expired) do
+    build_stubbed(:milestone, :closed, project: milestone_project, due_date: Date.current.prev_month)
+  end
 
   describe '#timebox_date_range' do
     let(:yesterday) { Date.yesterday }
@@ -18,9 +21,9 @@ RSpec.describe TimeboxesHelper, feature_category: :team_planning do
     let(:yesterday_formatted) { yesterday.strftime(format) }
     let(:tomorrow_formatted) { tomorrow.strftime(format) }
 
-    context 'milestone' do
-      def result_for(*args)
-        timebox_date_range(build(:milestone, *args))
+    context 'when timebox is a milestone' do
+      def result_for(**args)
+        timebox_date_range(build_stubbed(:milestone, project: milestone_project, **args))
       end
 
       it { expect(result_for(due_date: nil, start_date: nil)).to be_nil }
@@ -48,28 +51,23 @@ RSpec.describe TimeboxesHelper, feature_category: :team_planning do
   end
 
   describe '#recent_releases_with_counts' do
-    let_it_be(:project, freeze: false) { milestone_open.project }
-    let_it_be(:user, freeze: false) { create(:user) }
+    let_it_be(:user) { create(:user) }
+    let_it_be_with_reload(:project) { create(:project, developers: user) }
+    let_it_be_with_reload(:milestone) { create(:milestone, project: project) }
 
-    subject { helper.recent_releases_with_counts(milestone_open, user) }
-
-    before_all do
-      project.add_developer(user)
-    end
+    subject { helper.recent_releases_with_counts(milestone, user) }
 
     it 'returns releases with counts' do
-      _old_releases = create_list(:release, 2, project: project, milestones: [milestone_open])
-      recent_public_releases = create_list(:release, 3, project: project, milestones: [milestone_open], released_at: '2022-01-01T18:00:00Z')
+      _old_releases = create_list(:release, 2, project: project, milestones: [milestone])
+      recent_public_releases = create_list(:release, 3, project: project, milestones: [milestone], released_at: '2022-01-01T18:00:00Z')
 
       is_expected.to match([match_array(recent_public_releases), 5, 2])
     end
   end
 
   describe '#milestone_releases_tooltip_list' do
-    let_it_be(:project, freeze: false) { milestone_upcoming.project }
-
     it 'returns comma separated list of the names of supplied releases and adds the more count when defined' do
-      test_releases = create_list(:release, 3, project: project, milestones: [milestone_upcoming], released_at: '2022-01-01T18:00:00Z')
+      test_releases = build_stubbed_list(:release, 3, released_at: '2022-01-01T18:00:00Z')
 
       releases_list_text = test_releases.map(&:name).join(', ')
 
@@ -112,9 +110,9 @@ RSpec.describe TimeboxesHelper, feature_category: :team_planning do
   end
 
   describe 'work items feature flag behavior' do
-    let_it_be(:user, freeze: false) { create(:user) }
-    let_it_be(:project, freeze: false) { create(:project) }
-    let_it_be(:milestone, freeze: false) { create(:milestone, project: project, title: 'Project Milestone') }
+    let(:user) { build_stubbed(:user) }
+    let(:project) { build_stubbed(:project) }
+    let(:milestone) { build_stubbed(:milestone, project: project, title: 'Project Milestone') }
 
     before do
       allow(helper).to receive(:current_user).and_return(user)
@@ -129,7 +127,7 @@ RSpec.describe TimeboxesHelper, feature_category: :team_planning do
       end
 
       context 'with group' do
-        let_it_be(:group, freeze: false) { create(:group) }
+        let(:group) { build_stubbed(:group) }
 
         before do
           assign(:project, nil)
@@ -186,34 +184,37 @@ RSpec.describe TimeboxesHelper, feature_category: :team_planning do
     end
 
     describe '#milestone_issues_count_message' do
+      let(:issues_relation) { instance_double(ActiveRecord::Relation, limit: limited_relation) }
+      let(:limited_relation) { instance_double(ActiveRecord::Relation, count: 501) }
+
       before do
         assign(:milestone, milestone)
-        allow(milestone).to receive(:issues_visible_to_user).with(user).and_return(instance_double(ActiveRecord::Relation, size: 600))
+        allow(milestone).to receive(:issues_visible_to_user).with(user).and_return(issues_relation)
       end
 
       context 'with project' do
         it 'includes link to work items path' do
           message = helper.milestone_issues_count_message(milestone)
-          expect(message).to include('Showing 500 of 600 items.')
+          expect(message).to include('Showing 500 of 500+ items.')
           expect(message).to include('View all')
           expect(message).to include(project_work_items_path(project, milestone_title: milestone.title))
         end
       end
 
       context 'with group' do
-        let_it_be(:group, freeze: false) { create(:group) }
-        let_it_be(:group_milestone, freeze: false) { create(:milestone, group: group, title: 'Group Milestone') }
+        let(:group) { build_stubbed(:group) }
+        let(:group_milestone) { build_stubbed(:milestone, group: group, title: 'Group Milestone') }
 
         before do
           assign(:project, nil)
           assign(:group, group)
           assign(:milestone, group_milestone)
-          allow(group_milestone).to receive(:issues_visible_to_user).with(user).and_return(instance_double(ActiveRecord::Relation, size: 600))
+          allow(group_milestone).to receive(:issues_visible_to_user).with(user).and_return(issues_relation)
         end
 
         it 'includes link to group work items path' do
           message = helper.milestone_issues_count_message(group_milestone)
-          expect(message).to include('Showing 500 of 600 items.')
+          expect(message).to include('Showing 500 of 500+ items.')
           expect(message).to include('View all')
           expect(message).to include(group_work_items_path(group, milestone_title: group_milestone.title))
         end
@@ -226,9 +227,36 @@ RSpec.describe TimeboxesHelper, feature_category: :team_planning do
 
         it 'includes link to dashboard issues path' do
           message = helper.milestone_issues_count_message(milestone)
-          expect(message).to include('Showing 500 of 600 items.')
+          expect(message).to include('Showing 500 of 500+ items.')
           expect(message).to include('View all')
           expect(message).to include(issues_dashboard_path(milestone_title: milestone.title))
+        end
+      end
+    end
+
+    describe '#milestone_merge_requests_count_for_display' do
+      before do
+        allow(helper).to receive(:current_user).and_return(user)
+      end
+
+      context 'when count is within the limit' do
+        before do
+          allow(milestone).to receive(:merge_requests_count_for_display).with(user).and_return(5)
+        end
+
+        it 'returns the count as a string' do
+          expect(helper.milestone_merge_requests_count_for_display(milestone)).to eq('5')
+        end
+      end
+
+      context 'when count exceeds the limit' do
+        before do
+          stub_const('Milestone::DISPLAY_MERGE_REQUESTS_LIMIT', 10)
+          allow(milestone).to receive(:merge_requests_count_for_display).with(user).and_return(11)
+        end
+
+        it 'returns the limit with a + suffix' do
+          expect(helper.milestone_merge_requests_count_for_display(milestone)).to eq('10+')
         end
       end
     end

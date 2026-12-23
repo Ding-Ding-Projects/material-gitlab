@@ -9,7 +9,10 @@ module DependencyProxy
 
       def execute
         return ServiceResponse.error(message: 'Access Denied', http_status: 403) unless allowed?
-        return ServiceResponse.error(message: 'Dependency proxy image TTL Policy not found', http_status: 404) unless dependency_proxy_image_ttl_policy
+
+        unless dependency_proxy_image_ttl_policy
+          return ServiceResponse.error(message: 'Dependency proxy image TTL Policy not found', http_status: 404)
+        end
 
         if dependency_proxy_image_ttl_policy.update(dependency_proxy_image_ttl_policy_params)
           ServiceResponse.success(payload: { dependency_proxy_image_ttl_policy: dependency_proxy_image_ttl_policy })
@@ -24,10 +27,9 @@ module DependencyProxy
       private
 
       def dependency_proxy_image_ttl_policy
-        strong_memoize(:dependency_proxy_image_ttl_policy) do
-          container.dependency_proxy_image_ttl_policy
-        end
+        container.dependency_proxy_image_ttl_policy
       end
+      strong_memoize_attr :dependency_proxy_image_ttl_policy
 
       def allowed?
         Ability.allowed?(current_user, :admin_dependency_proxy, container)

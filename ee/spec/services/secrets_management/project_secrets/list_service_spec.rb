@@ -5,17 +5,19 @@ require 'spec_helper'
 RSpec.describe SecretsManagement::ProjectSecrets::ListService, :gitlab_secrets_manager, feature_category: :secrets_management do
   let_it_be_with_reload(:project) { create(:project) }
 
-  let!(:secrets_manager) { create(:project_secrets_manager, project: project) }
+  let(:secrets_manager) { create(:project_secrets_manager, project: project) }
 
   let(:service) { described_class.new(project, user) }
   let(:include_rotation_info) { true }
 
   describe '#execute' do
-    let(:user) { create(:user, owner_of: project) }
+    let_it_be(:user) { create(:user, owner_of: project) }
 
     subject(:result) { service.execute(include_rotation_info: include_rotation_info) }
 
     context 'when secrets manager is active and user is owner' do
+      let_it_be_with_reload(:secrets_manager) { create(:project_secrets_manager, project: project) }
+
       before do
         provision_project_secrets_manager(secrets_manager, user)
       end
@@ -134,8 +136,8 @@ RSpec.describe SecretsManagement::ProjectSecrets::ListService, :gitlab_secrets_m
         end
 
         context 'when status is derived from timestamps', :freeze_time do
-          let(:namespace) { project.secrets_manager.full_project_namespace_path }
-          let(:mount)     { project.secrets_manager.ci_secrets_mount_path }
+          let(:namespace) { secrets_manager.full_project_namespace_path }
+          let(:mount)     { secrets_manager.ci_secrets_mount_path }
           let(:client)    { secrets_manager_client.with_namespace(namespace) }
 
           it 'returns completed for both secrets right after creation' do
@@ -154,7 +156,7 @@ RSpec.describe SecretsManagement::ProjectSecrets::ListService, :gitlab_secrets_m
               cas = 2
               client.update_kv_secret_metadata(
                 mount,
-                project.secrets_manager.ci_data_path('SECRET2'),
+                secrets_manager.ci_data_path('SECRET2'),
                 {
                   description: 'Second secret',
                   environment: 'staging',
@@ -181,7 +183,7 @@ RSpec.describe SecretsManagement::ProjectSecrets::ListService, :gitlab_secrets_m
               cas = 2
               client.update_kv_secret_metadata(
                 mount,
-                project.secrets_manager.ci_data_path('SECRET2'),
+                secrets_manager.ci_data_path('SECRET2'),
                 {
                   description: 'Second secret',
                   environment: 'staging',
@@ -205,7 +207,7 @@ RSpec.describe SecretsManagement::ProjectSecrets::ListService, :gitlab_secrets_m
               cas = 2
               client.update_kv_secret_metadata(
                 mount,
-                project.secrets_manager.ci_data_path('SECRET2'),
+                secrets_manager.ci_data_path('SECRET2'),
                 {
                   description: 'Second secret',
                   environment: 'staging',
@@ -235,11 +237,63 @@ RSpec.describe SecretsManagement::ProjectSecrets::ListService, :gitlab_secrets_m
             expect(secrets.filter_map(&:rotation_info)).to be_empty
           end
         end
+
+        context 'and no limit is given' do
+          it 'reports no next page' do
+            expect(result.payload[:has_next_page]).to be(false)
+          end
+        end
+
+        context 'and the limit is smaller than the number of secrets' do
+          subject(:result) { service.execute(limit: 1) }
+
+          it 'returns the first secrets in key order and reports a next page' do
+            expect(result).to be_success
+            expect(result.payload[:secrets].map(&:name)).to eq(%w[SECRET1])
+            expect(result.payload[:has_next_page]).to be(true)
+          end
+
+          it 'asks OpenBao for one more secret than the limit' do
+            client = nil
+            allow(service).to receive(:user_client).and_wrap_original do |original|
+              client = original.call
+              allow(client).to receive(:list_secrets).and_call_original
+              client
+            end
+
+            result
+
+            expect(client).to have_received(:list_secrets).with(anything, anything, limit: 2, after: nil)
+          end
+        end
+
+        context 'and the limit equals the number of secrets' do
+          subject(:result) { service.execute(limit: 2) }
+
+          it 'returns every secret and reports no next page' do
+            expect(result).to be_success
+            expect(result.payload[:secrets].map(&:name)).to eq(%w[SECRET1 SECRET2])
+            expect(result.payload[:has_next_page]).to be(false)
+          end
+        end
+
+        context 'and a cursor is given' do
+          subject(:result) { service.execute(limit: 1, after: 'SECRET1') }
+
+          it 'returns the secrets after the cursor with their rotation info' do
+            expect(result).to be_success
+
+            secrets = result.payload[:secrets]
+            expect(secrets.map(&:name)).to eq(%w[SECRET2])
+            expect(secrets.first.rotation_info).to be_present
+            expect(result.payload[:has_next_page]).to be(false)
+          end
+        end
       end
     end
 
-    context 'when user is a developer and no permissions' do
-      let(:user) { create(:user, developer_of: project) }
+    context 'when user is a reporter and no permissions' do
+      let(:user) { create(:user, reporter_of: project) }
 
       subject(:result) { service.execute }
 
@@ -282,7 +336,7 @@ RSpec.describe SecretsManagement::ProjectSecrets::ListService, :gitlab_secrets_m
         create(:group_member, {
           user: user,
           group: member_role.namespace,
-          access_level: Gitlab::Access::DEVELOPER,
+          access_level: Gitlab::Access::REPORTER,
           member_role: member_role
         })
       end
@@ -315,7 +369,7 @@ RSpec.describe SecretsManagement::ProjectSecrets::ListService, :gitlab_secrets_m
         create(:group_member, {
           user: user,
           group: member_role.namespace,
-          access_level: Gitlab::Access::DEVELOPER,
+          access_level: Gitlab::Access::REPORTER,
           member_role: member_role
         })
       end
@@ -333,6 +387,19 @@ RSpec.describe SecretsManagement::ProjectSecrets::ListService, :gitlab_secrets_m
           SecretsManagement::SecretsManagerClient::ApiError,
           "1 error occurred:\n\t* permission denied\n\n"
         )
+      end
+    end
+
+    context 'when the active secrets manager stores an old root namespace' do
+      before do
+        provision_project_secrets_manager(secrets_manager, user)
+      end
+
+      include_context 'with an active secrets manager on an old root namespace'
+
+      it 'returns an error' do
+        expect(result).to be_error
+        expect(result.message).to eq('Secrets manager is not active')
       end
     end
 

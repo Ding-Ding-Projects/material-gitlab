@@ -8,6 +8,11 @@ RSpec.describe Gitlab::WorkItems::LegacyEpics::TransformServiceResponse, feature
     Gitlab::WorkItems::IssuableLinks::ErrorMessage.new(target_type: 'epic')
   end
 
+  before do
+    # fast_spec_helper does not load gettext_i18n_rails, which defines `_` on every object.
+    allow(error_message_creator).to receive(:_) { |text| text }
+  end
+
   describe '#transform' do
     subject(:transform) do
       described_class.new(result: result).transform(created_references_lambda: -> {

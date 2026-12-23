@@ -4,6 +4,38 @@ require 'spec_helper'
 
 RSpec.describe Gitlab::Ci::Build::Policy::Refs do
   describe '#satisfied_by?' do
+    context 'when the pipeline runs on a workload ref' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:source, :satisfied) do
+        'duo_workflow'                          | true
+        'dependency_management_security_update' | true
+        'push'                                  | false
+        'api'                                   | false
+        'unknown'                               | false
+      end
+
+      with_them do
+        let(:pipeline) { build_stubbed(:ci_pipeline, ref: 'refs/workloads/abc123', source: source) }
+
+        it 'matches the default branches and tags patterns only for workload sources' do
+          expect(described_class.new(%w[branches tags]).satisfied_by?(pipeline)).to be(satisfied)
+        end
+      end
+
+      context 'when the source reads back as nil' do
+        let(:pipeline) { build_stubbed(:ci_pipeline, ref: 'refs/workloads/abc123') }
+
+        before do
+          allow(pipeline).to receive(:source).and_return(nil)
+        end
+
+        it 'does not match' do
+          expect(described_class.new(%w[branches tags]).satisfied_by?(pipeline)).to be(false)
+        end
+      end
+    end
+
     context 'when matching ref' do
       let(:pipeline) { build_stubbed(:ci_pipeline, ref: 'master') }
 
@@ -147,7 +179,7 @@ RSpec.describe Gitlab::Ci::Build::Policy::Refs do
       end
 
       context 'when unsafe regexp is used' do
-        let(:subject) { described_class.new(['/^(?!master).+/']) }
+        subject { described_class.new(['/^(?!master).+/']) }
 
         it 'ignores invalid regexp' do
           expect(subject)

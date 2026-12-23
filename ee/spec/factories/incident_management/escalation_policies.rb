@@ -13,9 +13,9 @@ FactoryBot.define do
       rule_count { 1 }
     end
 
-    after(:build) do |policy, evaluator|
-      evaluator.rule_count.times do
-        policy.rules << build(:incident_management_escalation_rule, policy: policy)
+    rules do
+      Array.new(rule_count) do
+        association(:incident_management_escalation_rule, strategy: :build, policy: instance)
       end
     end
   end

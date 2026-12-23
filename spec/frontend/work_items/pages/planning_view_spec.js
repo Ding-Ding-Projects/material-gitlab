@@ -2,18 +2,19 @@ import Vue, { computed, nextTick, ref } from 'vue';
 import VueApollo from 'vue-apollo';
 import VueRouter from 'vue-router';
 import MockAdapter from 'axios-mock-adapter';
-import { GlAlert, GlIntersectionObserver } from '@gitlab/ui';
+import { GlAlert, GlEmptyState, GlFormCheckbox, GlSprintf } from '@gitlab/ui';
+import { createMockSubscription } from 'mock-apollo-client';
+import { omit } from 'lodash-es';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import axios from '~/lib/utils/axios_utils';
 
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
-import { stubComponent } from 'helpers/stub_component';
+import { stubComponent, RENDER_ALL_SLOTS_TEMPLATE } from 'helpers/stub_component';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { resolvers } from '~/graphql_shared/issuable_client';
-import workItemsGroupByVisibleGroupsQuery from '~/work_items/board/grouping/graphql/client/visible_groups.query.graphql';
 import { createAlert, VARIANT_INFO } from '~/alert';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { confirmAction } from '~/lib/utils/confirm_via_gl_modal/confirm_via_gl_modal';
 import setWindowLocation from 'helpers/set_window_location_helper';
 import { isLoggedIn } from '~/lib/utils/common_utils';
@@ -24,6 +25,7 @@ import {
   planningViewAllItemsFilters,
   getSavedViewSessionFilters,
   resetPlanningViewState,
+  setPlanningViewAllItemsFilters,
 } from '~/work_items/pages/planning_view_state';
 
 import {
@@ -66,12 +68,12 @@ import {
 } from '~/vue_shared/components/filtered_search_bar/constants';
 import {
   CREATION_CONTEXT_LIST_ROUTE,
-  WORK_ITEM_TYPE_NAME_EPIC,
-  WORK_ITEM_TYPE_NAME_ISSUE,
-  WORK_ITEM_TYPE_NAME_TICKET,
   STATE_CLOSED,
   VIEW_MODE_LIST,
   VIEW_MODE_BOARD,
+  VIEW_MODE_TABLE,
+  WORK_ITEM_TYPE_NAME_TEST_CASE,
+  WORK_ITEM_TYPE_NAME_TICKET,
 } from '~/work_items/constants';
 
 import namespaceWorkItemTypesQuery from '~/work_items/graphql/namespace_work_item_types.query.graphql';
@@ -80,28 +82,42 @@ import searchMilestonesQuery from '~/vue_shared/components/filtered_search_bar/q
 import searchLabelsQuery from '~/work_items/list/graphql/search_labels.query.graphql';
 import hasWorkItemsQuery from '~/work_items/list/graphql/has_work_items.query.graphql';
 import getWorkItemsCountOnlyQuery from 'ee_else_ce/work_items/list/graphql/get_work_items_count_only.query.graphql';
+import boardColumnTotalsQuery from 'ee_else_ce/work_items/board/graphql/board_column_totals_query';
 import getUserWorkItemsPreferences from '~/work_items/graphql/get_user_preferences.query.graphql';
 import namespaceSavedViewQuery from '~/work_items/list/graphql/namespace_saved_view.query.graphql';
 import subscribeToSavedViewMutation from '~/work_items/graphql/subscribe_to_saved_view.mutation.graphql';
 import getSubscribedSavedViewsQuery from '~/work_items/list/graphql/work_item_saved_views_namespace.query.graphql';
 import updateWorkItemListUserPreference from '~/work_items/graphql/update_work_item_list_user_preferences.mutation.graphql';
+import namespaceWorkItemChangesSubscription from '~/work_items/list/graphql/namespace_work_item_changes.subscription.graphql';
+import workItemSavedViewUpdatedSubscription from '~/work_items/list/graphql/work_item_saved_view_updated.subscription.graphql';
+import workItemIdFragment from '~/work_items/graphql/work_item_id.fragment.graphql';
+import {
+  markRealtimeRefetch,
+  COUNT_OPERATIONS,
+} from '~/work_items/list/graphql/realtime_request_tag';
+import getWorkItemsRestQuery from 'ee_else_ce/work_items/list/graphql/get_work_items_rest.query.graphql';
 
 import { saveSavedView, getFilterTokens } from 'ee_else_ce/work_items/list/utils';
 
 import PlanningView from '~/work_items/pages/planning_view.vue';
 import ListView from 'ee_else_ce/work_items/list/list_view.vue';
+import GroupedListView from '~/work_items/list/grouped_list_view.vue';
+import TableView from '~/work_items/table/table_view.vue';
 import FilteredSearchBar from '~/vue_shared/components/filtered_search_bar/filtered_search_bar_root.vue';
 import WorkItemsSavedViewsSelectors from '~/work_items/list/components/work_items_saved_views_selectors.vue';
 import WorkItemsNewSavedViewModal from '~/work_items/list/components/work_items_new_saved_view_modal.vue';
 import WorkItemDisplaySettingsDrawer from '~/work_items/list/components/work_item_display_settings_drawer.vue';
+import WorkItemViewModeToggle from '~/work_items/components/work_item_view_mode_toggle.vue';
+import WorkItemDisplaySettingsButton from '~/work_items/components/work_item_display_settings_button.vue';
 import InfoBanner from '~/work_items/list/components/info_banner.vue';
 import WorkItemListActions from '~/work_items/list/components/work_item_list_actions.vue';
-import EmptyStateWithAnyTickets from '~/work_items/list/components/empty_state_with_any_tickets.vue';
-import EmptyStateWithoutAnyTickets from '~/work_items/list/components/empty_state_without_any_tickets.vue';
+import IndexLayout from '~/vue_shared/components/index_layout.vue';
+import PanelActionsPortal from '~/vue_shared/components/panel_actions_portal.vue';
+import TestCaseEmptyState from '~/work_items/list/components/test_case_empty_state.vue';
+import TicketEmptyState from '~/work_items/list/components/ticket_empty_state.vue';
 import CreateWorkItemModal from '~/work_items/components/create_work_item_modal.vue';
-import EmptyStateWithoutAnyIssues from '~/work_items/list/components/empty_state_without_any_issues.vue';
-import EmptyStateWithAnyIssues from '~/work_items/list/components/empty_state_with_any_issues.vue';
-import NewResourceDropdown from '~/vue_shared/components/new_resource_dropdown/new_resource_dropdown.vue';
+import EmptyState from '~/work_items/list/components/empty_state.vue';
+import FilterEmptyState from '~/work_items/list/components/filter_empty_state.vue';
 import WorkItemDetailPanel from '~/work_items/components/work_item_detail_panel.vue';
 
 import {
@@ -114,6 +130,7 @@ import {
   singleSavedView,
   workItemsQueryResponseCombined,
 } from '../mock_data';
+import { buildWorkItemNode, buildBoardRestWorkItemsResponse } from '../board/mock_data';
 
 import {
   mockSavedViewsData,
@@ -147,6 +164,10 @@ const emptySavedViewsResult = {
 
 jest.mock('~/sentry/sentry_browser_wrapper');
 jest.mock('~/lib/utils/common_utils');
+jest.mock('~/work_items/list/graphql/realtime_request_tag', () => ({
+  ...jest.requireActual('~/work_items/list/graphql/realtime_request_tag'),
+  markRealtimeRefetch: jest.fn(),
+}));
 jest.mock('~/alert');
 jest.mock('~/lib/utils/url_utility');
 jest.mock('~/lib/utils/confirm_via_gl_modal/confirm_via_gl_modal', () => ({
@@ -162,6 +183,15 @@ jest.mock('ee_else_ce/work_items/list/utils', () => {
     getFilterTokens: jest.fn(actual.getFilterTokens),
   };
 });
+// The board view mode is EE-only, but most of the board behaviour below is shared, so this
+// defaults to true (overridden per test) rather than testing every case under FOSS_ONLY too.
+let mockHasBoardViewMode = true;
+jest.mock('ee_else_ce/work_items/view_modes', () => ({
+  ...jest.requireActual('ee_else_ce/work_items/view_modes'),
+  get hasBoardViewMode() {
+    return mockHasBoardViewMode;
+  },
+}));
 
 useLocalStorageSpy();
 
@@ -172,7 +202,7 @@ const hasWorkItemsData = {
     namespace: {
       id: 'namespace',
       workItems: {
-        nodes: [{ id: 'thing' }],
+        timeLimitedCount: 1,
       },
     },
   },
@@ -207,9 +237,9 @@ Vue.use(VueRouter);
 const defaultHasWorkItemsHandler = jest.fn().mockResolvedValue(hasWorkItemsData);
 const defaultCountsOnlyHandler = jest.fn().mockResolvedValue(workItemCountsOnlyResponse);
 
-const emptyHasWorkItemsHandler = jest
-  .fn()
-  .mockResolvedValue({ data: { namespace: { id: 'namespace', workItems: { nodes: [] } } } });
+const emptyHasWorkItemsHandler = jest.fn().mockResolvedValue({
+  data: { namespace: { id: 'namespace', workItems: { timeLimitedCount: 0 } } },
+});
 const mockPreferencesQueryHandler = jest.fn().mockResolvedValue({
   data: {
     currentUser: null,
@@ -237,10 +267,29 @@ const subscribedSavedViewsHandler = jest.fn().mockResolvedValue({
 
 const findListView = () => wrapper.findComponent(ListView);
 const findBoardView = () => wrapper.findComponent({ name: 'BoardView' });
+const findTableView = () => wrapper.findComponent({ name: 'TableView' });
+const findStateCountRow = () => wrapper.findByTestId('state-count-row');
+const boardViewStub = {
+  name: 'BoardView',
+  props: [
+    'rootPageFullPath',
+    'queryVariables',
+    'collapsedGroups',
+    'groupOrder',
+    'visibleGroups',
+    'visibleGroupsLoaded',
+    'canManageColumns',
+    'activeItem',
+    'detailPanelEnabled',
+    'canCreateWorkItem',
+    'hasWorkItems',
+    'hasWorkItemsLoading',
+    'updatedWorkItem',
+  ],
+  template: '<div />',
+};
 const findDetailPanel = () => wrapper.findComponent(WorkItemDetailPanel);
 const findFilteredSearchBar = () => wrapper.findComponent(FilteredSearchBar);
-const findGlIntersectionObserver = () => wrapper.findComponent(GlIntersectionObserver);
-const findStickySearchContainer = () => wrapper.findByTestId('issuable-sticky-search-container');
 const findSaveViewButton = () => wrapper.findByTestId('save-view-button');
 const findResetViewButton = () => wrapper.findComponentByTestId('reset-view-button');
 const findUpdateViewButton = () => wrapper.findComponentByTestId('update-view-button');
@@ -250,24 +299,29 @@ const findWorkItemsSavedViewsSelectors = () => wrapper.findComponent(WorkItemsSa
 const findViewNotFoundModal = () => wrapper.findComponentByTestId('view-not-found-modal');
 const findViewLimitWarningModal = () => wrapper.findComponentByTestId('view-limit-warning-modal');
 const findDisplaySettingsDrawer = () => wrapper.findComponent(WorkItemDisplaySettingsDrawer);
-const findDisplaySettingsButton = () => wrapper.findComponentByTestId('display-settings-button');
+const findViewModeToggle = () => wrapper.findComponent(WorkItemViewModeToggle);
+const findToolbarViewActions = () => wrapper.findByTestId('toolbar-view-actions');
+const findDisplaySettingsButton = () => wrapper.findComponent(WorkItemDisplaySettingsButton);
 const findServiceDeskInfoBanner = () => wrapper.findComponent(InfoBanner);
 const findWorkItemListActions = () => wrapper.findComponent(WorkItemListActions);
+const findIndexLayout = () => wrapper.findComponent(IndexLayout);
+const findPanelActionsPortal = () => wrapper.findComponent(PanelActionsPortal);
 const findBulkEditStartButton = () => wrapper.findComponentByTestId('bulk-edit-start-button');
-const findServiceDeskEmptyStateWithAnyIssues = () =>
-  wrapper.findComponent(EmptyStateWithAnyTickets);
-const findServiceDeskEmptyStateWithoutAnyIssues = () =>
-  wrapper.findComponent(EmptyStateWithoutAnyTickets);
+const findSelectAllCheckbox = () => wrapper.findComponent(GlFormCheckbox);
+const emitWorkItemsChanged = async (
+  ids = ['gid://gitlab/WorkItem/1', 'gid://gitlab/WorkItem/2'],
+) => {
+  findListView().vm.$emit('work-items-changed', { count: ids.length, ids });
+  await nextTick();
+};
+const findTicketEmptyState = () => wrapper.findComponent(TicketEmptyState);
 const findCreateWorkItemModal = () => wrapper.findComponent(CreateWorkItemModal);
-const findEmptyStateWithoutAnyIssues = () => wrapper.findComponent(EmptyStateWithoutAnyIssues);
-const findEmptyStateWithAnyIssues = () => wrapper.findComponent(EmptyStateWithAnyIssues);
-const findNewResourceDropdown = () => wrapper.findComponent(NewResourceDropdown);
+const findEmptyState = () => wrapper.findComponent(EmptyState);
+const findFilterEmptyState = () => wrapper.findComponent(FilterEmptyState);
+
+const getCache = () => apolloProvider.defaultClient.cache;
 
 const RELEASES_ENDPOINT = '/test/project/-/releases.json';
-
-const defaultFeatureFlags = {
-  okrsMvc: true,
-};
 
 const mountComponent = async ({
   hasWorkItemsHandler = defaultHasWorkItemsHandler,
@@ -298,15 +352,13 @@ const mountComponent = async ({
       [updateWorkItemListUserPreference, userPreferenceMutationResponse],
       ...additionalHandlers,
     ],
-    resolvers,
+    // Let the mock handlers answer `restWorkItems @client` instead of the real REST resolver.
+    { ...resolvers, Query: omit(resolvers.Query, 'restWorkItems') },
   );
 
   router = new VueRouter({
     mode: 'history',
-    routes: [
-      { name: 'base', path: '/', component: PlanningView },
-      ...routes({ fullPath: '/work_item' }),
-    ],
+    routes: [{ name: 'base', path: '/', component: PlanningView }, ...routes],
   });
 
   isLoggedIn.mockReturnValue(isLoggedInValue);
@@ -316,38 +368,32 @@ const mountComponent = async ({
     router,
     provide: {
       glFeatures: {
-        ...defaultFeatureFlags,
         ...provideGlFeatures,
       },
       metadataLoading: false,
+      duoRemoteFlowsAvailability: false,
       isGroup: true,
-      isGroupIssuesList: false,
       isServiceDeskSupported: true,
       hasEpicsFeature: false,
-      hasOkrsFeature: false,
-      hasQualityManagementFeature: false,
       workItemType: null,
       isIssueRepositioningDisabled: false,
-      groupId: 'gid://gitlab/Group/1',
       subscribedSavedViewLimit: 5,
       canCreateSavedView: true,
       newWorkItemEmailAddress: null,
       canReadCrmOrganization: true,
       canReadCrmContact: true,
-      hasStatusFeature: false,
+      hasStatusFeature: true,
       showNewWorkItem: true,
       releasesPath: RELEASES_ENDPOINT,
       hasBlockedIssuesFeature: false,
       hasIssuableHealthStatusFeature: false,
-      hasIssueDateFilterFeature: false,
       hasIssueWeightsFeature: false,
       hasCustomFieldsFeature: false,
       canCreateWorkItem: false,
+      canCreateTestCase: false,
       autocompleteAwardEmojisPath: 'autocomplete/award/emojis/path',
       canAdminIssue: true,
-      canBulkAdminEpic: true,
       canCreateProjects: true,
-      hasGroupBulkEditFeature: true,
       hasIterationsFeature: false,
       hasProjects: true,
       getWorkItemTypeConfiguration: jest
@@ -368,7 +414,6 @@ const mountComponent = async ({
     },
     propsData: {
       rootPageFullPath: 'full/path',
-      withTabs: false,
       ...props,
     },
     mocks: {
@@ -380,6 +425,7 @@ const mountComponent = async ({
       ListView: stubComponent(ListView, {
         template: `<div><slot></slot><slot name="list-empty-state"></slot></div>`,
       }),
+      PanelActionsPortal: stubComponent(PanelActionsPortal, { template: '<div><slot /></div>' }),
       ...stubs,
     },
   });
@@ -399,6 +445,7 @@ describe('planning-view', () => {
       jest.requireActual('~/lib/utils/url_utility').getParameterByName(...args),
     );
     resetPlanningViewState();
+    mockHasBoardViewMode = true;
   });
 
   it('passes correct queryVariables to list-view', async () => {
@@ -415,33 +462,37 @@ describe('planning-view', () => {
 
   describe('work item drawer', () => {
     describe('when rendering issues list', () => {
-      it.each`
+      describe.each`
         message              | shouldOpenItemsInSidePanel | drawerExists
         ${'is rendered'}     | ${true}                    | ${true}
         ${'is not rendered'} | ${false}                   | ${false}
       `(
-        '$message when shouldOpenItemsInSidePanel is $shouldOpenItemsInSidePanel',
-        async ({ shouldOpenItemsInSidePanel, drawerExists }) => {
-          await mountComponent({
-            mockPreferencesHandler: jest.fn().mockResolvedValue({
-              data: {
-                currentUser: {
-                  __typename: 'CurrentUser',
-                  id: 'gid://gitlab/User/1',
-                  userPreferences: {
-                    __typename: 'UserPreferences',
-                    workItemsDisplaySettings: { shouldOpenItemsInSidePanel },
+        'when shouldOpenItemsInSidePanel is $shouldOpenItemsInSidePanel',
+        ({ shouldOpenItemsInSidePanel, drawerExists, message }) => {
+          beforeEach(async () => {
+            await mountComponent({
+              mockPreferencesHandler: jest.fn().mockResolvedValue({
+                data: {
+                  currentUser: {
+                    __typename: 'CurrentUser',
+                    id: 'gid://gitlab/User/1',
+                    userPreferences: {
+                      __typename: 'UserPreferences',
+                      workItemsDisplaySettings: { shouldOpenItemsInSidePanel },
+                    },
+                    workItemPreferences: null,
+                    workItemPreferencesWithType: null,
                   },
-                  workItemPreferences: null,
-                  workItemPreferencesWithType: null,
                 },
-              },
-            }),
+              }),
+            });
+
+            await nextTick();
           });
 
-          await nextTick();
-
-          expect(findDetailPanel().exists()).toBe(drawerExists);
+          it(`the detail panel ${message}`, () => {
+            expect(findDetailPanel().exists()).toBe(drawerExists);
+          });
         },
       );
 
@@ -461,12 +512,12 @@ describe('planning-view', () => {
           await nextTick();
         });
 
-        it('opens drawer when work item is selected', () => {
+        it('opens the drawer for the selected work item', () => {
           expect(findDetailPanel().props('open')).toBe(true);
           expect(findDetailPanel().props('activeItem')).toEqual(payload);
         });
 
-        it('closes drawer when work item is clicked again', async () => {
+        it('closes the drawer on a second click on the selected work item', async () => {
           findListView().vm.$emit('select-item', payload);
           await nextTick();
 
@@ -479,7 +530,7 @@ describe('planning-view', () => {
           expect(findDetailPanel().props('open')).toBe(false);
         };
 
-        it('resets the selected item when the drawer is closed', async () => {
+        it('resets the selected work item on drawer close', async () => {
           findDetailPanel().vm.$emit('close');
 
           await nextTick();
@@ -487,26 +538,29 @@ describe('planning-view', () => {
           checkThatDrawerPropsAreEmpty();
         });
 
-        it('resets the active item when work item is deleted', async () => {
+        it('resets the active work item on deletion', async () => {
           findDetailPanel().vm.$emit('work-item-deleted');
 
           await nextTick();
 
           checkThatDrawerPropsAreEmpty();
         });
+      });
 
-        it('refetches counts when the selected work item is closed', async () => {
-          // Mount as service desk list so workItemStateCounts query is not skipped
-          // TODO: Remove this spec when workItemCounts is removed.
+      describe('with the service desk list', () => {
+        let initialCallCount;
+
+        beforeEach(async () => {
           await mountComponent({
             provide: {
               workItemType: WORK_ITEM_TYPE_NAME_TICKET,
             },
           });
 
-          const initialCallCount = defaultCountsOnlyHandler.mock.calls.length;
+          initialCallCount = defaultCountsOnlyHandler.mock.calls.length;
+        });
 
-          // component displays open work items by default
+        it('refetches counts after a work item closes in the drawer', async () => {
           findDetailPanel().vm.$emit('work-item-updated', {
             state: STATE_CLOSED,
           });
@@ -518,21 +572,7 @@ describe('planning-view', () => {
       });
     });
 
-    describe('when rendering epics list', () => {
-      beforeEach(async () => {
-        await mountComponent({
-          provide: {
-            workItemType: WORK_ITEM_TYPE_NAME_EPIC,
-          },
-        });
-      });
-
-      it('uses work item drawer', () => {
-        expect(findDetailPanel().exists()).toBe(true);
-      });
-    });
-
-    it('closes the drawer when set-active-item emits null', async () => {
+    it('closes the open drawer after the list clears the active item', async () => {
       const issue = workItemsQueryResponseCombined.data.namespace.workItems.nodes[0];
       await mountComponent();
       findListView().vm.$emit('set-active-item', issue);
@@ -557,7 +597,7 @@ describe('planning-view', () => {
     });
 
     describe('when window `popstate` event is triggered', () => {
-      it('updates the drawer when set-active-item is emitted with a new item', async () => {
+      it('updates the drawer after the list selects a different active work item', async () => {
         const issue = workItemsQueryResponseCombined.data.namespace.workItems.nodes[0];
         const nextIssue = workItemsQueryResponseCombined.data.namespace.workItems.nodes[1];
         await mountComponent();
@@ -593,61 +633,103 @@ describe('planning-view', () => {
         TOKEN_TYPE_SUBSCRIBED,
         TOKEN_TYPE_SEARCH_WITHIN,
         TOKEN_TYPE_GROUP,
+        TOKEN_TYPE_CLOSED,
+        TOKEN_TYPE_CREATED,
+        TOKEN_TYPE_DUE_DATE,
+        TOKEN_TYPE_UPDATED,
         TOKEN_TYPE_ORGANIZATION,
         TOKEN_TYPE_CONTACT,
       ]);
     });
 
+    describe('when the URL has no state parameter', () => {
+      const findStateTokens = () =>
+        findFilteredSearchBar()
+          .props('initialFilterValue')
+          .filter((token) => token.type === TOKEN_TYPE_STATE);
+
+      it('adds an Open state token next to other filters', async () => {
+        setWindowLocation('?label_name[]=bug');
+
+        await mountComponent();
+
+        expect(findFilteredSearchBar().props('initialFilterValue')).toEqual([
+          { type: TOKEN_TYPE_LABEL, value: { data: 'bug', operator: OPERATOR_IS } },
+          { type: TOKEN_TYPE_STATE, value: { data: 'opened', operator: OPERATOR_IS } },
+        ]);
+      });
+
+      describe('when the URL holds only the view mode', () => {
+        beforeEach(async () => {
+          setWindowLocation('?view_mode=list');
+
+          await mountComponent();
+        });
+
+        it('adds an Open state token', () => {
+          expect(findStateTokens()).toEqual([
+            { type: TOKEN_TYPE_STATE, value: { data: 'opened', operator: OPERATOR_IS } },
+          ]);
+        });
+      });
+
+      it('writes the default sort and state to a URL that holds only the view mode', async () => {
+        setWindowLocation('?view_mode=list');
+
+        await mountComponent();
+
+        expect(router.currentRoute.query).toMatchObject({
+          sort: 'created_date',
+          state: 'opened',
+          view_mode: 'list',
+        });
+      });
+
+      describe('when the URL contains a sort but no filters', () => {
+        beforeEach(async () => {
+          setWindowLocation('?sort=created_date');
+
+          await mountComponent();
+        });
+
+        it('does not add a state token', () => {
+          expect(findStateTokens()).toHaveLength(0);
+        });
+      });
+
+      it('keeps the state from the URL without adding another token', async () => {
+        setWindowLocation('?label_name[]=bug&state=closed');
+
+        await mountComponent();
+
+        expect(findStateTokens()).toEqual([
+          { type: TOKEN_TYPE_STATE, value: { data: 'closed', operator: OPERATOR_IS } },
+        ]);
+      });
+
+      it('adds an Open state token after navigating to a URL with filters', async () => {
+        // Start without a state token so only the route watcher can add one.
+        setWindowLocation('?sort=created_date');
+        await mountComponent();
+
+        await router.push({ query: { sort: 'created_date', 'label_name[]': 'bug' } });
+        await nextTick();
+
+        expect(findFilteredSearchBar().props('initialFilterValue')).toEqual([
+          { type: TOKEN_TYPE_LABEL, value: { data: 'bug', operator: OPERATOR_IS } },
+          { type: TOKEN_TYPE_STATE, value: { data: 'opened', operator: OPERATOR_IS } },
+        ]);
+      });
+    });
+
     describe('when workItemType is defined', () => {
       it('renders all tokens except "Type"', async () => {
-        await mountComponent({ provide: { workItemType: WORK_ITEM_TYPE_NAME_EPIC } });
+        await mountComponent({ provide: { workItemType: WORK_ITEM_TYPE_NAME_TICKET } });
         const tokens = findFilteredSearchBar()
           .props('tokens')
           .map((token) => token.type);
 
         expect(tokens).not.toContain(TOKEN_TYPE_TYPE);
-      });
-    });
-
-    describe('when hasIssueDateFilterFeature is available', () => {
-      it('renders date-related tokens too', async () => {
-        await mountComponent({ provide: { hasIssueDateFilterFeature: true } });
-        const tokens = findFilteredSearchBar()
-          .props('tokens')
-          .map((token) => token.type);
-
-        expect(tokens).toEqual([
-          TOKEN_TYPE_STATE,
-          TOKEN_TYPE_TYPE,
-          TOKEN_TYPE_LABEL,
-          TOKEN_TYPE_ASSIGNEE,
-          TOKEN_TYPE_AUTHOR,
-          TOKEN_TYPE_MILESTONE,
-          TOKEN_TYPE_PARENT,
-          TOKEN_TYPE_CONFIDENTIAL,
-          TOKEN_TYPE_MY_REACTION,
-          TOKEN_TYPE_SUBSCRIBED,
-          TOKEN_TYPE_SEARCH_WITHIN,
-          TOKEN_TYPE_GROUP,
-          TOKEN_TYPE_CLOSED,
-          TOKEN_TYPE_CREATED,
-          TOKEN_TYPE_DUE_DATE,
-          TOKEN_TYPE_UPDATED,
-          TOKEN_TYPE_ORGANIZATION,
-          TOKEN_TYPE_CONTACT,
-        ]);
-      });
-    });
-
-    describe('when issue_date_filter is enabled', () => {
-      it('includes created and closed date in tokens', async () => {
-        await mountComponent({ provide: { hasIssueDateFilterFeature: true } });
-
-        const tokenTypes = findFilteredSearchBar()
-          .props('tokens')
-          .map((token) => token.type);
-
-        expect(tokenTypes).toEqual(expect.arrayContaining([TOKEN_TYPE_CLOSED, TOKEN_TYPE_CREATED]));
       });
     });
 
@@ -689,6 +771,10 @@ describe('planning-view', () => {
           TOKEN_TYPE_SUBSCRIBED,
           TOKEN_TYPE_SEARCH_WITHIN,
           TOKEN_TYPE_GROUP,
+          TOKEN_TYPE_CLOSED,
+          TOKEN_TYPE_CREATED,
+          TOKEN_TYPE_DUE_DATE,
+          TOKEN_TYPE_UPDATED,
           TOKEN_TYPE_ORGANIZATION,
           TOKEN_TYPE_CONTACT,
           customToken.type,
@@ -847,16 +933,23 @@ describe('planning-view', () => {
           return workItemTypesConfiguration;
         };
 
-        it('keeps the filter value the search bar already has when the type needs no conversion', async () => {
-          const workItemTypesConfiguration = await mountWithLateTypes('8');
-          const filterValue = findFilteredSearchBar().props('initialFilterValue');
+        describe('when a late-loaded work item type already uses a numeric filter value', () => {
+          let workItemTypesConfiguration;
+          let filterValue;
 
-          workItemTypesConfiguration.value = [
-            { id: 'gid://gitlab/WorkItems::Type/8', name: 'Epic', isGroupWorkItemType: true },
-          ];
-          await nextTick();
+          beforeEach(async () => {
+            workItemTypesConfiguration = await mountWithLateTypes('8');
+            filterValue = findFilteredSearchBar().props('initialFilterValue');
+          });
 
-          expect(findFilteredSearchBar().props('initialFilterValue')).toBe(filterValue);
+          it('keeps the filter value the search bar already has', async () => {
+            workItemTypesConfiguration.value = [
+              { id: 'gid://gitlab/WorkItems::Type/8', name: 'Epic', isGroupWorkItemType: true },
+            ];
+            await nextTick();
+
+            expect(findFilteredSearchBar().props('initialFilterValue')).toBe(filterValue);
+          });
         });
 
         it('converts an old enum type param to its gid', async () => {
@@ -887,6 +980,11 @@ describe('planning-view', () => {
 
         beforeEach(() => {
           mockAxios = new MockAdapter(axios);
+          mockAxios.onGet(RELEASES_ENDPOINT).reply(HTTP_STATUS_OK, mockReleases);
+        });
+
+        afterEach(() => {
+          mockAxios.restore();
         });
 
         const getReleaseToken = () =>
@@ -894,18 +992,58 @@ describe('planning-view', () => {
             .props('tokens')
             .find((token) => token.type === TOKEN_TYPE_RELEASE);
 
-        it('fetches releases from API when cache is empty', async () => {
-          mockAxios.onGet(RELEASES_ENDPOINT).reply(HTTP_STATUS_OK, mockReleases);
-          await mountComponent({ provide: { isGroup: false } });
+        describe('when the project release token has loaded', () => {
+          let releaseToken;
 
-          const releaseToken = getReleaseToken();
-          const result = await releaseToken.fetchReleases();
+          beforeEach(async () => {
+            await mountComponent({ provide: { isGroup: false } });
+            releaseToken = getReleaseToken();
+          });
 
-          expect(result).toEqual(mockReleases);
+          it('fetches releases from the API with an empty cache', async () => {
+            const result = await releaseToken.fetchReleases();
+
+            expect(result).toEqual(mockReleases);
+          });
+
+          describe('when the release cache is populated', () => {
+            beforeEach(async () => {
+              await releaseToken.fetchReleases();
+            });
+
+            it('returns cached releases without another request', async () => {
+              const result = await releaseToken.fetchReleases();
+
+              expect(result).toEqual(mockReleases);
+              expect(mockAxios.history.get).toHaveLength(1);
+            });
+
+            it('filters cached releases by the search term', async () => {
+              const result = await releaseToken.fetchReleases('v1');
+
+              expect(result).toHaveLength(2);
+              expect(result.map((r) => r.tag)).toEqual(['v1.0.0', 'v1.1.0']);
+            });
+          });
+        });
+
+        describe('when the release request fails', () => {
+          beforeEach(async () => {
+            mockAxios.onGet(RELEASES_ENDPOINT).reply(HTTP_STATUS_INTERNAL_SERVER_ERROR);
+            await mountComponent({ provide: { isGroup: false } });
+          });
+
+          it('returns no releases and shows an error', async () => {
+            const result = await getReleaseToken().fetchReleases();
+
+            expect(result).toEqual([]);
+            expect(findListView().props('error')).toBe(
+              'Something went wrong while fetching items. Please try again.',
+            );
+          });
         });
 
         it('waits for metadata to finish loading before requesting releases', async () => {
-          mockAxios.onGet(RELEASES_ENDPOINT).reply(HTTP_STATUS_OK, mockReleases);
           const metadataLoading = ref(true);
           await mountComponent({
             provide: { isGroup: false, metadataLoading: computed(() => metadataLoading.value) },
@@ -921,80 +1059,67 @@ describe('planning-view', () => {
 
           expect(mockAxios.history.get).toHaveLength(1);
         });
+      });
 
-        it('returns cached releases when cache is populated', async () => {
-          mockAxios.onGet(RELEASES_ENDPOINT).reply(HTTP_STATUS_OK, mockReleases);
-          await mountComponent({ provide: { isGroup: false } });
-
-          const releaseToken = getReleaseToken();
-
-          // First call to populate cache
-          await releaseToken.fetchReleases();
-
-          // Second call should use cache
-          const result = await releaseToken.fetchReleases();
-
-          expect(result).toEqual(mockReleases);
-          expect(mockAxios.history.get).toHaveLength(1); // Only one API call
+      describe('when viewing a group work item list', () => {
+        beforeEach(async () => {
+          await mountComponent({ provide: { isGroup: true } });
         });
 
-        it('filters cached releases when search is provided', async () => {
-          mockAxios.onGet(RELEASES_ENDPOINT).reply(HTTP_STATUS_OK, mockReleases);
-          await mountComponent({ provide: { isGroup: false } });
+        it('excludes release token', () => {
+          const tokens = findFilteredSearchBar()
+            .props('tokens')
+            .map((token) => token.type);
 
-          const releaseToken = getReleaseToken();
-
-          // Populate cache first
-          await releaseToken.fetchReleases();
-
-          const result = await releaseToken.fetchReleases('v1');
-
-          expect(result).toHaveLength(2);
-          expect(result.map((r) => r.tag)).toEqual(['v1.0.0', 'v1.1.0']);
+          expect(tokens).not.toContain(TOKEN_TYPE_RELEASE);
         });
       });
 
-      it('excludes release token when isGroup is true', async () => {
-        await mountComponent({ provide: { isGroup: true } });
-        const tokens = findFilteredSearchBar()
-          .props('tokens')
-          .map((token) => token.type);
+      describe('when viewing a project work item list', () => {
+        beforeEach(async () => {
+          await mountComponent({ provide: { isGroup: false } });
+        });
 
-        expect(tokens).not.toContain(TOKEN_TYPE_RELEASE);
-      });
+        it('includes release token', () => {
+          const tokens = findFilteredSearchBar()
+            .props('tokens')
+            .map((token) => token.type);
 
-      it('includes release token when isGroup is false (project context)', async () => {
-        await mountComponent({ provide: { isGroup: false } });
-        const tokens = findFilteredSearchBar()
-          .props('tokens')
-          .map((token) => token.type);
-
-        expect(tokens).toContain(TOKEN_TYPE_RELEASE);
+          expect(tokens).toContain(TOKEN_TYPE_RELEASE);
+        });
       });
     });
 
     describe('my reaction token', () => {
-      it('is not included when autocompleteAwardEmojisPath is not set', async () => {
-        await mountComponent({ provide: { autocompleteAwardEmojisPath: undefined } });
+      describe('when the emoji autocomplete path is not configured', () => {
+        beforeEach(async () => {
+          await mountComponent({ provide: { autocompleteAwardEmojisPath: undefined } });
+        });
 
-        const tokens = findFilteredSearchBar()
-          .props('tokens')
-          .map((token) => token.type);
+        it('does not include the My reaction token', () => {
+          const tokens = findFilteredSearchBar()
+            .props('tokens')
+            .map((token) => token.type);
 
-        expect(tokens).not.toContain(TOKEN_TYPE_MY_REACTION);
+          expect(tokens).not.toContain(TOKEN_TYPE_MY_REACTION);
+        });
       });
 
-      it('is included when autocompleteAwardEmojisPath is set', async () => {
-        await mountComponent();
+      describe('when the emoji autocomplete path is configured', () => {
+        beforeEach(async () => {
+          await mountComponent();
+        });
 
-        const tokens = findFilteredSearchBar()
-          .props('tokens')
-          .map((token) => token.type);
+        it('includes the My reaction token', () => {
+          const tokens = findFilteredSearchBar()
+            .props('tokens')
+            .map((token) => token.type);
 
-        expect(tokens).toContain(TOKEN_TYPE_MY_REACTION);
+          expect(tokens).toContain(TOKEN_TYPE_MY_REACTION);
+        });
       });
 
-      it('updates when autocompleteAwardEmojisPath value changes', async () => {
+      it('updates the My reaction token after the emoji autocomplete path changes', async () => {
         const mockPath = ref(undefined);
         const autocompleteAwardEmojisPath = computed(() => mockPath.value);
         await mountComponent({ provide: { autocompleteAwardEmojisPath } });
@@ -1053,16 +1178,24 @@ describe('planning-view', () => {
           .props('tokens')
           .find((token) => token.type === TOKEN_TYPE_ASSIGNEE);
 
-      it('includes the "Me" option when logged in', async () => {
-        await mountComponent({ isLoggedInValue: true });
+      describe('when the assignee filter user is signed in', () => {
+        beforeEach(async () => {
+          await mountComponent({ isLoggedInValue: true });
+        });
 
-        expect(findAssigneeToken().defaultUsers).toBe(OPTIONS_NONE_ANY_ME);
+        it('includes the "Me" option', () => {
+          expect(findAssigneeToken().defaultUsers).toBe(OPTIONS_NONE_ANY_ME);
+        });
       });
 
-      it('excludes the "Me" option when logged out', async () => {
-        await mountComponent({ isLoggedInValue: false });
+      describe('when the assignee filter user is signed out', () => {
+        beforeEach(async () => {
+          await mountComponent({ isLoggedInValue: false });
+        });
 
-        expect(findAssigneeToken().defaultUsers).toBe(OPTIONS_NONE_ANY);
+        it('excludes the "Me" option', () => {
+          expect(findAssigneeToken().defaultUsers).toBe(OPTIONS_NONE_ANY);
+        });
       });
     });
   });
@@ -1126,49 +1259,28 @@ describe('planning-view', () => {
       });
     });
 
-    describe('when epics list', () => {
-      it('does not render "Priority", "Label priority", "Manual", "Status", and "Weight" sort options', async () => {
-        await mountComponent({
-          provide: {
-            hasBlockedIssuesFeature: true,
-            hasIssuableHealthStatusFeature: true,
-            hasIssueWeightsFeature: true,
-            hasStatusFeature: true,
-            workItemType: WORK_ITEM_TYPE_NAME_EPIC,
-          },
-        });
-
-        expect(findDisplaySettingsDrawer().props('sortOptions')).toEqual([
-          expect.objectContaining({ title: 'Created date' }),
-          expect.objectContaining({ title: 'Updated date' }),
-          expect.objectContaining({ title: 'Closed date' }),
-          expect.objectContaining({ title: 'Milestone due date' }),
-          expect.objectContaining({ title: 'Due date' }),
-          expect.objectContaining({ title: 'Popularity' }),
-          expect.objectContaining({ title: 'Title' }),
-          expect.objectContaining({ title: 'Start date' }),
-          expect.objectContaining({ title: 'Health' }),
-          expect.objectContaining({ title: 'Blocking' }),
-        ]);
-      });
-    });
-
     describe('when service desk list', () => {
-      it('does not render "Status" sort options', async () => {
-        await mountComponent({
-          provide: {
-            hasBlockedIssuesFeature: true,
-            hasIssuableHealthStatusFeature: true,
-            hasIssueWeightsFeature: true,
-            hasStatusFeature: true,
-            workItemType: WORK_ITEM_TYPE_NAME_TICKET,
-          },
+      describe.each`
+        hasStatusFeature | rendered
+        ${true}          | ${true}
+        ${false}         | ${false}
+      `('when hasStatusFeature=$hasStatusFeature', ({ hasStatusFeature, rendered }) => {
+        beforeEach(async () => {
+          await mountComponent({
+            provide: {
+              hasStatusFeature,
+              workItemType: WORK_ITEM_TYPE_NAME_TICKET,
+            },
+          });
         });
-        const sortOptions = findDisplaySettingsDrawer()
-          .props('sortOptions')
-          .map((sort) => sort.title);
 
-        expect(sortOptions).not.toContain('Status');
+        it(`renders the Status sort option: ${rendered}`, () => {
+          const sortOptions = findDisplaySettingsDrawer()
+            .props('sortOptions')
+            .map((sort) => sort.title);
+
+          expect(sortOptions.includes('Status')).toBe(rendered);
+        });
       });
     });
 
@@ -1196,38 +1308,228 @@ describe('planning-view', () => {
         expect(createAlert).toHaveBeenCalledWith({
           message: 'Sort order rebalancing in progress. Reordering is temporarily disabled.',
           variant: VARIANT_INFO,
+          dismissible: false,
+          onDismiss: expect.any(Function),
         });
       });
 
-      it('shows alert when user tries to select manual sort after component mount', async () => {
-        await mountComponent({
-          provide: { isIssueRepositioningDisabled: true },
-        });
+      it('shows an alert again after the user selects manual sort', async () => {
+        createAlert.mockClear();
 
-        findFilteredSearchBar().vm.$emit('onSort', RELATIVE_POSITION_ASC);
+        findFilteredSearchBar().vm.$emit('on-sort', RELATIVE_POSITION_ASC);
         await nextTick();
 
         expect(createAlert).toHaveBeenCalledWith({
           message: 'Sort order rebalancing in progress. Reordering is temporarily disabled.',
           variant: VARIANT_INFO,
+          dismissible: false,
+          onDismiss: expect.any(Function),
         });
       });
     });
-  });
 
-  describe('when isGroupIssuesList is true', () => {
-    it('passes excludeGroupWorkItems: true to list-view queryVariables', async () => {
-      await mountComponent({ provide: { isGroupIssuesList: true } });
+    describe('when issue repositioning is disabled but metadata is still loading', () => {
+      let metadataLoading;
+      let isIssueRepositioningDisabled;
 
-      expect(findListView().props('queryVariables')).toMatchObject({
-        excludeGroupWorkItems: true,
+      const finishLoadingMetadata = async () => {
+        isIssueRepositioningDisabled.value = true;
+        metadataLoading.value = false;
+        await waitForPromises();
+      };
+
+      beforeEach(() => {
+        metadataLoading = ref(true);
+        isIssueRepositioningDisabled = ref(false);
+      });
+
+      describe.each`
+        description     | isLoggedInValue
+        ${'signed in'}  | ${true}
+        ${'signed out'} | ${false}
+      `('when $description', ({ isLoggedInValue }) => {
+        beforeEach(async () => {
+          setWindowLocation('?sort=relative_position');
+          await mountComponent({
+            isLoggedInValue,
+            mockPreferencesHandler: jest.fn().mockResolvedValue(userPreferenceQueryResponse),
+            provide: {
+              metadataLoading: computed(() => metadataLoading.value),
+              isIssueRepositioningDisabled: computed(() => isIssueRepositioningDisabled.value),
+            },
+          });
+        });
+
+        it('applies the manual sort guard to a manual sort from the URL', async () => {
+          const sortsQueriedByList = [];
+          findListView().vm.$watch(
+            () => [findListView().props('skipQuery'), findListView().props('queryVariables').sort],
+            ([skipQuery, sort]) => {
+              if (!skipQuery) sortsQueriedByList.push(sort);
+            },
+            { immediate: true },
+          );
+
+          await finishLoadingMetadata();
+
+          expect(sortsQueriedByList).toEqual([CREATED_DESC]);
+          expect(createAlert).toHaveBeenCalledWith({
+            message: 'Sort order rebalancing in progress. Reordering is temporarily disabled.',
+            variant: VARIANT_INFO,
+            dismissible: false,
+            onDismiss: expect.any(Function),
+          });
+        });
+      });
+
+      it('applies the manual sort guard to a sort selected before metadata loads', async () => {
+        const saveSortHandler = jest
+          .fn()
+          .mockResolvedValue(workItemUserPreferenceUpdateMutationResponse);
+        await mountComponent({
+          userPreferenceMutationResponse: saveSortHandler,
+          provide: {
+            metadataLoading: computed(() => metadataLoading.value),
+            isIssueRepositioningDisabled: computed(() => isIssueRepositioningDisabled.value),
+          },
+        });
+
+        findFilteredSearchBar().vm.$emit('on-sort', RELATIVE_POSITION_ASC);
+        await finishLoadingMetadata();
+
+        expect(saveSortHandler).not.toHaveBeenCalled();
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'Sort order rebalancing in progress. Reordering is temporarily disabled.',
+          variant: VARIANT_INFO,
+          dismissible: false,
+          onDismiss: expect.any(Function),
+        });
+      });
+    });
+
+    describe('issue repositioning alert lifecycle', () => {
+      let alerts;
+      let isIssueRepositioningDisabled;
+
+      // Both guards can fire on mount, so earlier alerts are replaced by the dedupe.
+      const currentAlert = () => alerts[alerts.length - 1];
+
+      const mountWithManualSortFromUrl = async () => {
+        setWindowLocation('?sort=relative_position');
+        await mountComponent({
+          provide: {
+            isIssueRepositioningDisabled: computed(() => isIssueRepositioningDisabled.value),
+          },
+        });
+      };
+
+      beforeEach(() => {
+        alerts = [];
+        createAlert.mockImplementation(() => {
+          const alert = { dismiss: jest.fn() };
+          alerts.push(alert);
+          return alert;
+        });
+        isIssueRepositioningDisabled = ref(true);
+      });
+
+      it('does not dismiss the alert on the automatic fallback from initial load', async () => {
+        await mountWithManualSortFromUrl();
+
+        expect(findFilteredSearchBar().props('initialSortBy')).toBe(CREATED_DESC);
+        expect(currentAlert().dismiss).not.toHaveBeenCalled();
+      });
+
+      it('keeps the fallback alert open after issue repositioning becomes disabled', async () => {
+        isIssueRepositioningDisabled.value = false;
+        setWindowLocation('?sort=relative_position');
+        await mountComponent({
+          provide: {
+            isIssueRepositioningDisabled: computed(() => isIssueRepositioningDisabled.value),
+          },
+        });
+        expect(alerts).toHaveLength(0);
+
+        isIssueRepositioningDisabled.value = true;
+        await waitForPromises();
+
+        expect(alerts).toHaveLength(1);
+        expect(currentAlert().dismiss).not.toHaveBeenCalled();
+      });
+
+      describe('when the initial manual sort has fallen back and the alert is visible', () => {
+        let alert;
+
+        beforeEach(async () => {
+          await mountWithManualSortFromUrl();
+          alert = currentAlert();
+        });
+
+        it('dismisses the alert after selecting another sort in the search bar', async () => {
+          findFilteredSearchBar().vm.$emit('on-sort', UPDATED_DESC);
+          await waitForPromises();
+
+          expect(alert.dismiss).toHaveBeenCalledTimes(1);
+        });
+
+        it('dismisses the alert after selecting another sort in the display settings drawer', async () => {
+          findDisplaySettingsDrawer().vm.$emit('sort', UPDATED_DESC);
+          await waitForPromises();
+
+          expect(alert.dismiss).toHaveBeenCalledTimes(1);
+        });
+
+        it('shows a new alert after choosing manual sort again', async () => {
+          const firstAlert = alert;
+          const alertCount = alerts.length;
+
+          findFilteredSearchBar().vm.$emit('on-sort', RELATIVE_POSITION_ASC);
+          await waitForPromises();
+
+          expect(alerts).toHaveLength(alertCount + 1);
+          expect(firstAlert.dismiss).toHaveBeenCalledTimes(1);
+          expect(currentAlert()).not.toBe(firstAlert);
+          expect(currentAlert().dismiss).not.toHaveBeenCalled();
+        });
+
+        it('dismisses the alert after issue repositioning is re-enabled', async () => {
+          isIssueRepositioningDisabled.value = false;
+          await waitForPromises();
+
+          expect(alert.dismiss).toHaveBeenCalledTimes(1);
+        });
+
+        it('keeps the alert after navigation retains the fallback sort', async () => {
+          setWindowLocation('?sort=created_date&label_name[]=bug');
+          await router.push({ query: { sort: 'created_date', 'label_name[]': 'bug' } });
+          await waitForPromises();
+
+          expect(alert.dismiss).not.toHaveBeenCalled();
+        });
+
+        it('dismisses the alert after navigation changes the fallback sort', async () => {
+          setWindowLocation('?sort=updated_desc');
+          await router.push({ query: { sort: 'updated_desc' } });
+          await waitForPromises();
+
+          expect(alert.dismiss).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      it('dismisses the alert on unmount', async () => {
+        await mountWithManualSortFromUrl();
+        const alert = currentAlert();
+
+        wrapper.destroy();
+
+        expect(alert.dismiss).toHaveBeenCalledTimes(1);
       });
     });
   });
 
   describe('when workItemType is provided', () => {
     it('passes "workItemTypeIds" property to list-view queryVariables', async () => {
-      mountComponent({ provide: { workItemType: WORK_ITEM_TYPE_NAME_EPIC } });
+      mountComponent({ provide: { workItemType: WORK_ITEM_TYPE_NAME_TICKET } });
 
       await waitForPromises();
 
@@ -1237,36 +1539,14 @@ describe('planning-view', () => {
     });
   });
 
-  describe('when workItemType Epic is provided', () => {
-    it('passes "excludeProjects" property to list-view queryVariables', async () => {
-      await mountComponent({ provide: { workItemType: WORK_ITEM_TYPE_NAME_EPIC } });
-
-      expect(findListView().props('queryVariables')).toMatchObject({
-        excludeProjects: true,
-      });
-    });
-  });
-
-  describe('sticky filter header', () => {
-    beforeEach(async () => {
+  describe('sticky filter bar', () => {
+    it('renders a single filtered search bar inside the sticky wrapper', async () => {
       await mountComponent();
-    });
 
-    it('shows sticky search container when intersection observer disappears', async () => {
-      findGlIntersectionObserver().vm.$emit('disappear');
-      await nextTick();
-
-      expect(findStickySearchContainer().exists()).toBe(true);
-    });
-
-    it('hides sticky search container when intersection observer appears', async () => {
-      findGlIntersectionObserver().vm.$emit('disappear');
-      await nextTick();
-
-      findGlIntersectionObserver().vm.$emit('appear');
-      await nextTick();
-
-      expect(findStickySearchContainer().exists()).toBe(false);
+      expect(wrapper.findAllComponents(FilteredSearchBar)).toHaveLength(1);
+      expect(
+        wrapper.find('.planning-view-filter-bar').findComponent(FilteredSearchBar).exists(),
+      ).toBe(true);
     });
   });
 
@@ -1274,7 +1554,7 @@ describe('planning-view', () => {
     it('updates queryVariables on list-view with filter params', async () => {
       await mountComponent();
 
-      findFilteredSearchBar().vm.$emit('onFilter', [
+      findFilteredSearchBar().vm.$emit('on-filter', [
         { type: FILTERED_SEARCH_TERM, value: { data: 'find issues', operator: 'undefined' } },
         { type: TOKEN_TYPE_AUTHOR, value: { data: 'homer', operator: OPERATOR_IS } },
         { type: TOKEN_TYPE_SEARCH_WITHIN, value: { data: 'TITLE', operator: OPERATOR_IS } },
@@ -1292,20 +1572,19 @@ describe('planning-view', () => {
       const filterTokens = [
         { type: TOKEN_TYPE_AUTHOR, value: { data: 'homer', operator: OPERATOR_IS } },
       ];
-      const getCache = () => wrapper.vm.$apollo.provider.defaultClient.cache;
 
       it('reloads the list by evicting the cached work items, even though the filter is unchanged', async () => {
         await mountComponent();
 
         // First submit changes the variables, so Apollo reloads the list reactively.
-        findFilteredSearchBar().vm.$emit('onFilter', filterTokens);
+        findFilteredSearchBar().vm.$emit('on-filter', filterTokens);
         await waitForPromises();
 
         const evictSpy = jest.spyOn(getCache(), 'evict');
 
         // Re-submitting identical tokens does not change the variables, so the list
         // must be reloaded explicitly.
-        findFilteredSearchBar().vm.$emit('onFilter', [...filterTokens]);
+        findFilteredSearchBar().vm.$emit('on-filter', [...filterTokens]);
         await waitForPromises();
 
         expect(evictSpy).toHaveBeenCalledWith(expect.objectContaining({ fieldName: 'workItems' }));
@@ -1314,22 +1593,22 @@ describe('planning-view', () => {
       it('refetches the work item counts', async () => {
         await mountComponent();
 
-        findFilteredSearchBar().vm.$emit('onFilter', filterTokens);
+        findFilteredSearchBar().vm.$emit('on-filter', filterTokens);
         await waitForPromises();
         const initialCallCount = defaultCountsOnlyHandler.mock.calls.length;
 
-        findFilteredSearchBar().vm.$emit('onFilter', [...filterTokens]);
+        findFilteredSearchBar().vm.$emit('on-filter', [...filterTokens]);
         await waitForPromises();
 
         expect(defaultCountsOnlyHandler.mock.calls.length).toBeGreaterThan(initialCallCount);
       });
 
-      it('does not force a reload when the submitted filter actually changes', async () => {
+      it('does not force a reload for a changed filter', async () => {
         await mountComponent();
 
         const evictSpy = jest.spyOn(getCache(), 'evict');
 
-        findFilteredSearchBar().vm.$emit('onFilter', filterTokens);
+        findFilteredSearchBar().vm.$emit('on-filter', filterTokens);
         await waitForPromises();
 
         // A changed filter changes the variables, so Apollo reloads reactively and no
@@ -1340,10 +1619,12 @@ describe('planning-view', () => {
   });
 
   describe('iid filter search', () => {
-    it('sets iid in queryVariables when user enters a number with #', async () => {
+    beforeEach(async () => {
       await mountComponent();
+    });
 
-      findFilteredSearchBar().vm.$emit('onFilter', [
+    it('sets the IID in queryVariables for a number entered with #', async () => {
+      findFilteredSearchBar().vm.$emit('on-filter', [
         { type: FILTERED_SEARCH_TERM, value: { data: '#23', operator: 'undefined' } },
       ]);
       await nextTick();
@@ -1353,10 +1634,8 @@ describe('planning-view', () => {
       });
     });
 
-    it('sets search in queryVariables when user enters a number without #', async () => {
-      await mountComponent();
-
-      findFilteredSearchBar().vm.$emit('onFilter', [
+    it('sets search in queryVariables for a number entered without #', async () => {
+      findFilteredSearchBar().vm.$emit('on-filter', [
         { type: FILTERED_SEARCH_TERM, value: { data: '23', operator: 'undefined' } },
       ]);
       await nextTick();
@@ -1367,46 +1646,12 @@ describe('planning-view', () => {
     });
   });
 
-  describe('work item features field feature flag', () => {
-    describe('when the feature flag is off', () => {
-      it('passes useWorkItemFeatures: false to list-view queryVariables', async () => {
-        await mountComponent({
-          provide: {
-            isServiceDeskSupported: true,
-            workItemType: WORK_ITEM_TYPE_NAME_TICKET,
-            glFeatures: { workItemFeaturesField: false },
-          },
-        });
-
-        expect(findListView().props('queryVariables')).toMatchObject({
-          useWorkItemFeatures: false,
-        });
-      });
-    });
-
-    describe('when the feature flag is on', () => {
-      it('passes useWorkItemFeatures: true to list-view queryVariables', async () => {
-        await mountComponent({
-          provide: {
-            isServiceDeskSupported: true,
-            workItemType: WORK_ITEM_TYPE_NAME_TICKET,
-            glFeatures: { workItemFeaturesField: true },
-          },
-        });
-
-        expect(findListView().props('queryVariables')).toMatchObject({
-          useWorkItemFeatures: true,
-        });
-      });
-    });
-  });
-
   describe('group filter', () => {
     describe('filtering by group', () => {
       it('passes excludeProjects: true and includeDescendants: false to list-view queryVariables', async () => {
         await mountComponent();
 
-        findFilteredSearchBar().vm.$emit('onFilter', [
+        findFilteredSearchBar().vm.$emit('on-filter', [
           {
             type: TOKEN_TYPE_GROUP,
             value: { data: 'path/to/another/group', operator: OPERATOR_IS },
@@ -1425,7 +1670,7 @@ describe('planning-view', () => {
       it('passes excludeProjects: false and includeDescendants: true to list-view queryVariables', async () => {
         await mountComponent();
 
-        findFilteredSearchBar().vm.$emit('onFilter', [
+        findFilteredSearchBar().vm.$emit('on-filter', [
           { type: TOKEN_TYPE_AUTHOR, value: { data: 'homer', operator: OPERATOR_IS } },
         ]);
         await nextTick();
@@ -1445,6 +1690,7 @@ describe('planning-view', () => {
         ${1}     | ${'1 item'}
         ${0}     | ${'0 items'}
         ${10245} | ${'10,245 items'}
+        ${null}  | ${''}
       `('when count is $count', ({ count, expectedText }) => {
         beforeEach(async () => {
           const countsOnlyHandler = jest.fn().mockResolvedValue({
@@ -1453,7 +1699,7 @@ describe('planning-view', () => {
                 id: 'gid://gitlab/Group/3',
                 __typename: 'Group',
                 name: 'Test',
-                workItems: { count },
+                workItems: { timeLimitedCount: count },
               },
             },
           });
@@ -1470,35 +1716,91 @@ describe('planning-view', () => {
   });
 
   describe('breadcrumb navigation with filters', () => {
-    it('restores default State=Open filter when navigating to base route', async () => {
-      setWindowLocation('?state=closed&assignee_username=john');
-      getParameterByName.mockImplementation(
-        (param) => ({ state: 'closed', assignee_username: 'john' })[param] ?? null,
-      );
+    describe('when the work item list has state and assignee filters', () => {
+      beforeEach(async () => {
+        setWindowLocation('?state=closed&assignee_username=john');
+        getParameterByName.mockImplementation(
+          (param) => ({ state: 'closed', assignee_username: 'john' })[param] ?? null,
+        );
 
-      await mountComponent();
+        await mountComponent();
+      });
 
-      setWindowLocation('/work_items');
-      getParameterByName.mockReturnValue(null);
-      await router.push('/work_items');
-      await nextTick();
-      await waitForPromises();
+      it('restores the default State=Open filter on base route navigation', async () => {
+        setWindowLocation('/work_items');
+        getParameterByName.mockReturnValue(null);
+        await router.push('/work_items');
+        await nextTick();
+        await waitForPromises();
 
-      expect(findListView().props('filterTokens')).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            type: TOKEN_TYPE_STATE,
-            value: expect.objectContaining({ data: STATUS_OPEN, operator: OPERATOR_IS }),
-          }),
-        ]),
-      );
+        expect(findFilteredSearchBar().props('initialFilterValue')).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              type: TOKEN_TYPE_STATE,
+              value: expect.objectContaining({ data: STATUS_OPEN, operator: OPERATOR_IS }),
+            }),
+          ]),
+        );
+      });
+    });
+  });
+
+  describe('browser history', () => {
+    describe('when the work item list loads without URL parameters', () => {
+      let historyLength;
+
+      beforeEach(async () => {
+        setWindowLocation('/work_items');
+        historyLength = window.history.length;
+
+        await mountComponent();
+      });
+
+      it('replaces the history entry', () => {
+        expect(window.location.search).toContain('sort=created_date');
+        expect(window.location.search).toContain('state=opened');
+        expect(window.history).toHaveLength(historyLength);
+      });
+    });
+
+    describe('when the work item list has loaded into browser history', () => {
+      let historyLength;
+
+      beforeEach(async () => {
+        setWindowLocation('/work_items');
+        await mountComponent();
+        historyLength = window.history.length;
+      });
+
+      it('adds a history entry after a sort change', async () => {
+        findFilteredSearchBar().vm.$emit('on-sort', UPDATED_DESC);
+        await waitForPromises();
+
+        expect(window.location.search).toContain('sort=updated_desc');
+        expect(window.history).toHaveLength(historyLength + 1);
+      });
+
+      it('replaces the history entry after the list restores the stored page size', async () => {
+        findListView().vm.$emit('set-page-params', { firstPageSize: 50 }, { replace: true });
+        await waitForPromises();
+
+        expect(window.location.search).toContain('first_page_size=50');
+        expect(window.history).toHaveLength(historyLength);
+      });
+
+      it('adds a history entry after paging', async () => {
+        findListView().vm.$emit('set-page-params', { afterCursor: 'cursor', firstPageSize: 20 });
+        await waitForPromises();
+
+        expect(window.location.search).toContain('page_after=cursor');
+        expect(window.history).toHaveLength(historyLength + 1);
+      });
     });
   });
 
   describe('when "sort" event is emitted by FilteredSearchBar', () => {
-    it.each(Object.keys(urlSortParams))(
-      'passes the new sort to list-view queryVariables when payload is `%s`',
-      async (sortKey) => {
+    describe.each(Object.keys(urlSortParams))('when the sort event payload is `%s`', (sortKey) => {
+      beforeEach(async () => {
         // Ensure initial sort key is different so we trigger an update when emitting a sort key
         if (sortKey === CREATED_DESC) {
           await mountComponent({
@@ -1507,22 +1809,24 @@ describe('planning-view', () => {
         } else {
           await mountComponent();
         }
+      });
 
-        findFilteredSearchBar().vm.$emit('onSort', sortKey);
+      it('passes the new sort to list-view queryVariables', async () => {
+        findFilteredSearchBar().vm.$emit('on-sort', sortKey);
         await waitForPromises();
         await nextTick();
 
         expect(findListView().props('queryVariables')).toMatchObject({
           sort: sortKey,
         });
-      },
-    );
+      });
+    });
 
     describe('when user is signed in', () => {
       it('calls mutation to save sort preference', async () => {
         await mountComponent();
 
-        findFilteredSearchBar().vm.$emit('onSort', UPDATED_DESC);
+        findFilteredSearchBar().vm.$emit('on-sort', UPDATED_DESC);
 
         expect(userPreferenceMutationHandler).toHaveBeenCalledWith({
           sort: UPDATED_DESC,
@@ -1531,16 +1835,20 @@ describe('planning-view', () => {
         });
       });
 
-      it('captures error when mutation response has errors', async () => {
-        const mutationMock = jest
-          .fn()
-          .mockResolvedValue(workItemUserPreferenceUpdateMutationResponseWithErrors);
-        await mountComponent({ userPreferenceMutationResponse: mutationMock });
+      describe('when saving the sort preference returns mutation errors', () => {
+        beforeEach(async () => {
+          const mutationMock = jest
+            .fn()
+            .mockResolvedValue(workItemUserPreferenceUpdateMutationResponseWithErrors);
+          await mountComponent({ userPreferenceMutationResponse: mutationMock });
+        });
 
-        findFilteredSearchBar().vm.$emit('onSort', UPDATED_DESC);
-        await waitForPromises();
+        it('captures the mutation error in Sentry', async () => {
+          findFilteredSearchBar().vm.$emit('on-sort', UPDATED_DESC);
+          await waitForPromises();
 
-        expect(Sentry.captureException).toHaveBeenCalledWith(new Error('oh no!'));
+          expect(Sentry.captureException).toHaveBeenCalledWith(new Error('oh no!'));
+        });
       });
     });
 
@@ -1548,7 +1856,7 @@ describe('planning-view', () => {
       it('does not call mutation to save sort preference', async () => {
         await mountComponent({ isLoggedInValue: false });
 
-        findFilteredSearchBar().vm.$emit('onSort', CREATED_DESC);
+        findFilteredSearchBar().vm.$emit('on-sort', CREATED_DESC);
 
         expect(userPreferenceMutationHandler).not.toHaveBeenCalled();
       });
@@ -1567,11 +1875,92 @@ describe('planning-view', () => {
     it('passes error to list-view props', () => {
       expect(findListView().props('error')).toBe(message);
     });
+  });
 
-    it('clears error message when "dismiss-alert" event is emitted', async () => {
-      findListView().vm.$emit('dismiss-alert');
-      await nextTick();
-      expect(findListView().props('error')).toBeUndefined();
+  describe('page heading', () => {
+    it('renders a screen reader only "Work items" heading', async () => {
+      await mountComponent();
+
+      expect(findIndexLayout().props()).toMatchObject({
+        heading: 'Work items',
+        pageHeadingSrOnly: true,
+      });
+    });
+
+    it('renders "Service Desk" for the service desk list', async () => {
+      await mountComponent({
+        provide: { isServiceDeskSupported: true, workItemType: WORK_ITEM_TYPE_NAME_TICKET },
+      });
+
+      expect(findIndexLayout().props('heading')).toBe('Service Desk');
+    });
+
+    it('renders "Test cases" for the test cases list', async () => {
+      await mountComponent({ provide: { workItemType: WORK_ITEM_TYPE_NAME_TEST_CASE } });
+
+      expect(findIndexLayout().props('heading')).toBe('Test cases');
+    });
+  });
+
+  describe('panel header actions', () => {
+    it('renders the list actions and a small new item button in the panel header', async () => {
+      await mountComponent({ provide: { showNewWorkItem: true, isGroup: false } });
+
+      expect(findPanelActionsPortal().findComponent(WorkItemListActions).exists()).toBe(true);
+      expect(findPanelActionsPortal().findComponent(CreateWorkItemModal).props('buttonSize')).toBe(
+        'small',
+      );
+    });
+
+    it('does not render for the service desk list', async () => {
+      await mountComponent({
+        provide: { isServiceDeskSupported: true, workItemType: WORK_ITEM_TYPE_NAME_TICKET },
+      });
+
+      expect(findPanelActionsPortal().exists()).toBe(false);
+    });
+
+    describe('for the test cases list', () => {
+      const mountTestCaseList = ({ showNewWorkItem = true, canCreateTestCase = true } = {}) =>
+        mountComponent({
+          provide: {
+            showNewWorkItem,
+            canCreateTestCase,
+            isGroup: false,
+            workItemType: WORK_ITEM_TYPE_NAME_TEST_CASE,
+          },
+        });
+
+      it('renders only a new test case button', async () => {
+        await mountTestCaseList();
+
+        expect(findPanelActionsPortal().findComponent(WorkItemListActions).exists()).toBe(false);
+        expect(findPanelActionsPortal().findComponent(CreateWorkItemModal).props()).toMatchObject({
+          hideNamespaceSelector: true,
+          hideTypeSelector: true,
+          preselectedWorkItemType: WORK_ITEM_TYPE_NAME_TEST_CASE,
+        });
+      });
+
+      describe('when the user cannot create work items', () => {
+        beforeEach(async () => {
+          await mountTestCaseList({ showNewWorkItem: false });
+        });
+
+        it('does not render the test case list header actions', () => {
+          expect(findPanelActionsPortal().exists()).toBe(false);
+        });
+      });
+
+      describe('when the user cannot create test cases', () => {
+        beforeEach(async () => {
+          await mountTestCaseList({ canCreateTestCase: false });
+        });
+
+        it('does not render the test case list header actions', () => {
+          expect(findPanelActionsPortal().exists()).toBe(false);
+        });
+      });
     });
   });
 
@@ -1592,12 +1981,95 @@ describe('planning-view', () => {
 
       expect(document.title).toBe('Service Desk · Test · GitLab');
     });
+
+    it('renders "Test cases"', async () => {
+      await mountComponent({ provide: { workItemType: WORK_ITEM_TYPE_NAME_TEST_CASE } });
+
+      findListView().vm.$emit('namespace-data-loaded', {
+        namespaceName: 'Test',
+        data: { namespace: { id: 'gid://gitlab/Group/3', name: 'Test', __typename: 'Group' } },
+      });
+      await nextTick();
+
+      expect(document.title).toBe('Test cases · Test · GitLab');
+    });
   });
 
-  it('sets skipQuery to true when metadata is loading', async () => {
-    await mountComponent({ provide: { metadataLoading: true } });
+  describe('when metadata is loading', () => {
+    beforeEach(async () => {
+      await mountComponent({ provide: { metadataLoading: true } });
+    });
 
-    expect(findListView().props('skipQuery')).toBe(true);
+    it('sets skipQuery to true', () => {
+      expect(findListView().props('skipQuery')).toBe(true);
+    });
+  });
+
+  describe('when the Issue work item type has been renamed', () => {
+    // A renamed type keeps the id of the system type it was converted from, so the
+    // name lookup misses while the id still resolves.
+    const renamedIssueType = {
+      id: 'gid://gitlab/WorkItems::Type/1',
+      name: 'Bug',
+      isGroupWorkItemType: false,
+    };
+    const renamedProvide = {
+      getWorkItemTypeConfiguration: jest.fn().mockReturnValue(undefined),
+      workItemTypesConfiguration: [renamedIssueType],
+    };
+
+    beforeEach(async () => {
+      mockPreferencesQueryHandler.mockClear();
+      await mountComponent({ provide: renamedProvide });
+    });
+
+    it('fetches the user preferences with the renamed type id', () => {
+      expect(mockPreferencesQueryHandler).toHaveBeenCalledWith(
+        expect.objectContaining({ workItemTypeId: 'gid://gitlab/WorkItems::Type/1' }),
+      );
+    });
+
+    it('does not leave the list waiting on the sort key', () => {
+      expect(findListView().props('isSortKeyInitialized')).toBe(true);
+    });
+  });
+
+  describe('when the work item types resolve without an Issue type', () => {
+    const noIssueTypeProvide = {
+      getWorkItemTypeConfiguration: jest.fn().mockReturnValue(undefined),
+      workItemTypesConfiguration: [
+        { id: 'gid://gitlab/WorkItems::Type/5', name: 'Task', isGroupWorkItemType: false },
+      ],
+    };
+
+    beforeEach(async () => {
+      mockPreferencesQueryHandler.mockClear();
+      await mountComponent({ provide: noIssueTypeProvide });
+    });
+
+    it('skips the user preferences query', () => {
+      expect(mockPreferencesQueryHandler).not.toHaveBeenCalled();
+    });
+
+    it('still releases the list loading state', () => {
+      expect(findListView().props('isSortKeyInitialized')).toBe(true);
+    });
+
+    describe('and the board view is showing', () => {
+      beforeEach(async () => {
+        await mountComponent({
+          provide: noIssueTypeProvide,
+          stubs: { BoardView: boardViewStub },
+        });
+
+        findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+        await waitForPromises();
+      });
+
+      it('still releases the board loading state', () => {
+        expect(findBoardView().props('visibleGroupsLoaded')).toBe(true);
+      });
+    });
   });
 
   describe('label token fetchLabels', () => {
@@ -1645,15 +2117,19 @@ describe('planning-view', () => {
       expect(searchLabelsHandler).toHaveBeenCalledTimes(1);
     });
 
-    it('fires searchLabels query immediately when metadata is already loaded', async () => {
-      await mountComponent({
-        provide: { metadataLoading: false },
-        additionalHandlers: [[searchLabelsQuery, searchLabelsHandler]],
+    describe('when metadata is already loaded', () => {
+      beforeEach(async () => {
+        await mountComponent({
+          provide: { metadataLoading: false },
+          additionalHandlers: [[searchLabelsQuery, searchLabelsHandler]],
+        });
       });
 
-      await getLabelToken().fetchLabels('test');
+      it('fires searchLabels query immediately', async () => {
+        await getLabelToken().fetchLabels('test');
 
-      expect(searchLabelsHandler).toHaveBeenCalledTimes(1);
+        expect(searchLabelsHandler).toHaveBeenCalledTimes(1);
+      });
     });
   });
 
@@ -1697,15 +2173,19 @@ describe('planning-view', () => {
       expect(searchMilestonesHandler).toHaveBeenCalledTimes(1);
     });
 
-    it('fires searchMilestones query immediately when metadata is already loaded', async () => {
-      await mountComponent({
-        provide: { metadataLoading: false },
-        additionalHandlers: [[searchMilestonesQuery, searchMilestonesHandler]],
+    describe('when metadata is already loaded', () => {
+      beforeEach(async () => {
+        await mountComponent({
+          provide: { metadataLoading: false },
+          additionalHandlers: [[searchMilestonesQuery, searchMilestonesHandler]],
+        });
       });
 
-      await getMilestoneToken().fetchMilestones('test');
+      it('fires searchMilestones query immediately', async () => {
+        await getMilestoneToken().fetchMilestones('test');
 
-      expect(searchMilestonesHandler).toHaveBeenCalledTimes(1);
+        expect(searchMilestonesHandler).toHaveBeenCalledTimes(1);
+      });
     });
   });
 
@@ -1749,15 +2229,19 @@ describe('planning-view', () => {
       expect(usersAutocompleteHandler).toHaveBeenCalledTimes(1);
     });
 
-    it('fires usersAutocomplete query immediately when metadata is already loaded', async () => {
-      await mountComponent({
-        provide: { metadataLoading: false },
-        additionalHandlers: [[usersAutocompleteQuery, usersAutocompleteHandler]],
+    describe('when metadata is already loaded', () => {
+      beforeEach(async () => {
+        await mountComponent({
+          provide: { metadataLoading: false },
+          additionalHandlers: [[usersAutocompleteQuery, usersAutocompleteHandler]],
+        });
       });
 
-      await getUserToken().fetchUsers('test');
+      it('fires usersAutocomplete query immediately', async () => {
+        await getUserToken().fetchUsers('test');
 
-      expect(usersAutocompleteHandler).toHaveBeenCalledTimes(1);
+        expect(usersAutocompleteHandler).toHaveBeenCalledTimes(1);
+      });
     });
   });
 
@@ -1778,45 +2262,45 @@ describe('planning-view', () => {
 
     describe('when not on a saved view', () => {
       describe('when user is logged in', () => {
-        it('renders "Save view" button when filters change', async () => {
-          await mountDefault();
+        describe('when the All Items view has unsaved filters', () => {
+          beforeEach(async () => {
+            await mountDefault();
 
-          findFilteredSearchBar().vm.$emit('onFilter', [
-            { type: TOKEN_TYPE_AUTHOR, value: { data: 'homer', operator: OPERATOR_IS } },
-            { type: TOKEN_TYPE_SEARCH_WITHIN, value: { data: 'TITLE', operator: OPERATOR_IS } },
-          ]);
-          await nextTick();
-
-          expect(findSaveViewButton().exists()).toBe(true);
-        });
-
-        it('opens the new saved view modal when clicking "Save view"', async () => {
-          await mountDefault();
-
-          findFilteredSearchBar().vm.$emit('onFilter', [
-            { type: TOKEN_TYPE_AUTHOR, value: { data: 'homer', operator: OPERATOR_IS } },
-            { type: TOKEN_TYPE_SEARCH_WITHIN, value: { data: 'TITLE', operator: OPERATOR_IS } },
-          ]);
-          await nextTick();
-
-          await findSaveViewButton().trigger('click');
-          await nextTick();
-
-          expect(findNewSavedViewModal().exists()).toBe(true);
-        });
-
-        it('does not render "Save view" button when canCreateSavedView is false', async () => {
-          await mountComponent({
-            provide: { canCreateSavedView: false },
+            findFilteredSearchBar().vm.$emit('on-filter', [
+              { type: TOKEN_TYPE_AUTHOR, value: { data: 'homer', operator: OPERATOR_IS } },
+              { type: TOKEN_TYPE_SEARCH_WITHIN, value: { data: 'TITLE', operator: OPERATOR_IS } },
+            ]);
+            await nextTick();
           });
 
-          findFilteredSearchBar().vm.$emit('onFilter', [
-            { type: TOKEN_TYPE_AUTHOR, value: { data: 'homer', operator: OPERATOR_IS } },
-            { type: TOKEN_TYPE_SEARCH_WITHIN, value: { data: 'TITLE', operator: OPERATOR_IS } },
-          ]);
-          await nextTick();
+          it('renders the Save view button', () => {
+            expect(findSaveViewButton().exists()).toBe(true);
+          });
 
-          expect(findSaveViewButton().exists()).toBe(false);
+          it('opens the new saved view modal on Save view', async () => {
+            await findSaveViewButton().trigger('click');
+            await nextTick();
+
+            expect(findNewSavedViewModal().exists()).toBe(true);
+          });
+        });
+
+        describe('when the user cannot create saved views', () => {
+          beforeEach(async () => {
+            await mountComponent({
+              provide: { canCreateSavedView: false },
+            });
+          });
+
+          it('does not render "Save view" button', async () => {
+            findFilteredSearchBar().vm.$emit('on-filter', [
+              { type: TOKEN_TYPE_AUTHOR, value: { data: 'homer', operator: OPERATOR_IS } },
+              { type: TOKEN_TYPE_SEARCH_WITHIN, value: { data: 'TITLE', operator: OPERATOR_IS } },
+            ]);
+            await nextTick();
+
+            expect(findSaveViewButton().exists()).toBe(false);
+          });
         });
 
         describe('in-session filter restoration', () => {
@@ -1825,8 +2309,8 @@ describe('planning-view', () => {
             await router.push({ name: 'planningView', params: { type: 'issues' } });
           });
 
-          it('restores All Items filters when navigating All Items → Saved View → All Items', async () => {
-            findFilteredSearchBar().vm.$emit('onFilter', [
+          it('restores All Items filters after a round trip to a saved view', async () => {
+            findFilteredSearchBar().vm.$emit('on-filter', [
               { type: TOKEN_TYPE_AUTHOR, value: { data: 'homer', operator: OPERATOR_IS } },
             ]);
             await nextTick();
@@ -1865,8 +2349,8 @@ describe('planning-view', () => {
           await mountComponent({ isLoggedInValue: false });
         });
 
-        it('does not render the "Save view" button when filters change', async () => {
-          findFilteredSearchBar().vm.$emit('onFilter', [
+        it('keeps the Save view button hidden after a signed-out user changes filters', async () => {
+          findFilteredSearchBar().vm.$emit('on-filter', [
             { type: TOKEN_TYPE_AUTHOR, value: { data: 'homer', operator: OPERATOR_IS } },
             { type: TOKEN_TYPE_SEARCH_WITHIN, value: { data: 'TITLE', operator: OPERATOR_IS } },
           ]);
@@ -1875,8 +2359,8 @@ describe('planning-view', () => {
           expect(findSaveViewButton().exists()).toBe(false);
         });
 
-        it('does not render the "Save view" button when sort changes', async () => {
-          findFilteredSearchBar().vm.$emit('onSort', UPDATED_DESC);
+        it('keeps the Save view button hidden after a signed-out user changes sort', async () => {
+          findFilteredSearchBar().vm.$emit('on-sort', UPDATED_DESC);
           await nextTick();
           await waitForPromises();
 
@@ -1884,24 +2368,175 @@ describe('planning-view', () => {
         });
       });
 
-      it('displays the "not found" modal when the "sv_not_found" query parameter is in the URL', async () => {
-        await router.replace({ query: { sv_not_found: true } });
-        await mountDefault();
+      describe('when the "sv_not_found" query parameter is in the URL', () => {
+        beforeEach(async () => {
+          await router.replace({ query: { sv_not_found: true } });
+          await mountDefault();
+        });
 
-        expect(findViewNotFoundModal().props('show')).toBe(true);
+        it('displays the "not found" modal', () => {
+          expect(findViewNotFoundModal().props('show')).toBe(true);
+        });
       });
 
-      it('displays the "at limit" modal when the "sv_limit_id" query parameter is in the URL', async () => {
-        await router.replace({
-          query: { sv_limit_id: 'gid://gitlab/WorkItems::SavedViews::SavedView/3' },
+      describe('when the "sv_limit_id" query parameter is in the URL', () => {
+        beforeEach(async () => {
+          await router.replace({
+            query: { sv_limit_id: 'gid://gitlab/WorkItems::SavedViews::SavedView/3' },
+          });
+          await mountDefault();
         });
-        await mountDefault();
 
-        expect(findViewLimitWarningModal().props('show')).toBe(true);
+        it('displays the "at limit" modal', () => {
+          expect(findViewLimitWarningModal().props('show')).toBe(true);
+        });
       });
     });
 
     describe('when on a saved view', () => {
+      describe('with a Type filter that has more than one value', () => {
+        const stateToken = {
+          type: TOKEN_TYPE_STATE,
+          value: { data: 'opened', operator: OPERATOR_IS },
+        };
+        const groupedTypeToken = { type: 'type', value: { data: ['1', '5'], operator: '||' } };
+
+        beforeEach(async () => {
+          await mountDefault({
+            savedViewHandler: jest.fn().mockResolvedValue(
+              savedViewResponseFactory({
+                savedViews: [
+                  {
+                    ...singleSavedView[0],
+                    filters: {
+                      state: 'opened',
+                      workItemTypeIds: [
+                        'gid://gitlab/WorkItems::Type/1',
+                        'gid://gitlab/WorkItems::Type/5',
+                      ],
+                    },
+                  },
+                ],
+              }),
+            ),
+            route: { name: 'savedView', params: { type: 'work_items', view_id: '3' } },
+          });
+          await waitForPromises();
+        });
+
+        it('passes the types to the filter bar as one grouped token', () => {
+          expect(findFilteredSearchBar().props('initialFilterValue')).toEqual([
+            stateToken,
+            groupedTypeToken,
+          ]);
+        });
+
+        describe('when the filter bar emits the same filters back', () => {
+          beforeEach(async () => {
+            findFilteredSearchBar().vm.$emit('on-filter', [
+              { ...stateToken, id: 'token-1' },
+              { ...groupedTypeToken, id: 'token-2' },
+            ]);
+            await waitForPromises();
+          });
+
+          it('does not render the "Save changes" and "Reset to defaults" buttons', () => {
+            expect(findUpdateViewButton().exists()).toBe(false);
+            expect(findResetViewButton().exists()).toBe(false);
+          });
+        });
+      });
+
+      describe('with an "is one of" Label filter next to an "is" Label filter', () => {
+        beforeEach(async () => {
+          await mountDefault({
+            savedViewHandler: jest.fn().mockResolvedValue(
+              savedViewResponseFactory({
+                savedViews: [
+                  {
+                    ...singleSavedView[0],
+                    filters: {
+                      state: 'opened',
+                      labelName: ['Orange'],
+                      or: { labelNames: ['Blue', 'Rose'] },
+                    },
+                  },
+                ],
+              }),
+            ),
+            route: { name: 'savedView', params: { type: 'work_items', view_id: '3' } },
+          });
+          await waitForPromises();
+        });
+
+        describe('when the filter bar emits the same filters in a different order', () => {
+          beforeEach(async () => {
+            findFilteredSearchBar().vm.$emit('on-filter', [
+              {
+                type: TOKEN_TYPE_STATE,
+                value: { data: 'opened', operator: OPERATOR_IS },
+                id: 't1',
+              },
+              { type: 'label', value: { data: ['Rose', 'Blue'], operator: '||' }, id: 't2' },
+              { type: 'label', value: { data: 'Orange', operator: OPERATOR_IS }, id: 't3' },
+            ]);
+            await waitForPromises();
+          });
+
+          it('does not render the "Save changes" and "Reset to defaults" buttons', () => {
+            expect(findUpdateViewButton().exists()).toBe(false);
+            expect(findResetViewButton().exists()).toBe(false);
+          });
+        });
+      });
+
+      describe('with a single-select filter that uses the "is not" operator', () => {
+        const stateToken = {
+          type: TOKEN_TYPE_STATE,
+          value: { data: 'opened', operator: OPERATOR_IS },
+        };
+        const milestoneToken = { type: 'milestone', value: { data: 'v1.0', operator: '!=' } };
+
+        beforeEach(async () => {
+          await mountDefault({
+            savedViewHandler: jest.fn().mockResolvedValue(
+              savedViewResponseFactory({
+                savedViews: [
+                  {
+                    ...singleSavedView[0],
+                    filters: { state: 'opened', not: { milestoneTitle: ['v1.0'] } },
+                  },
+                ],
+              }),
+            ),
+            route: { name: 'savedView', params: { type: 'work_items', view_id: '3' } },
+          });
+          await waitForPromises();
+        });
+
+        it('passes the milestone to the filter bar as a plain value', () => {
+          expect(findFilteredSearchBar().props('initialFilterValue')).toEqual([
+            stateToken,
+            milestoneToken,
+          ]);
+        });
+
+        describe('when the filter bar emits the same filters back', () => {
+          beforeEach(async () => {
+            findFilteredSearchBar().vm.$emit('on-filter', [
+              { ...stateToken, id: 'token-1' },
+              { ...milestoneToken, id: 'token-2' },
+            ]);
+            await waitForPromises();
+          });
+
+          it('does not render the "Save changes" and "Reset to defaults" buttons', () => {
+            expect(findUpdateViewButton().exists()).toBe(false);
+            expect(findResetViewButton().exists()).toBe(false);
+          });
+        });
+      });
+
       describe('base functionality', () => {
         beforeEach(async () => {
           await mountDefault({
@@ -1910,15 +2545,17 @@ describe('planning-view', () => {
           await waitForPromises();
         });
 
-        it('displays error alert when saved views selector component emits error', async () => {
-          const testError = new Error('Test error');
-          const errorMessage = 'An error occurred while removing the view. Please try again.';
+        describe('when the saved views selector emits an error', () => {
+          it('displays error alert', async () => {
+            const testError = new Error('Test error');
+            const errorMessage = 'An error occurred while removing the view. Please try again.';
 
-          findWorkItemsSavedViewsSelectors().vm.$emit('error', testError, errorMessage);
-          await nextTick();
+            findWorkItemsSavedViewsSelectors().vm.$emit('error', testError, errorMessage);
+            await nextTick();
 
-          expect(Sentry.captureException).toHaveBeenCalledWith(testError);
-          expect(findListView().props('error')).toBe(errorMessage);
+            expect(Sentry.captureException).toHaveBeenCalledWith(testError);
+            expect(findListView().props('error')).toBe(errorMessage);
+          });
         });
 
         it('fetches the saved view based on route parameter', () => {
@@ -1928,24 +2565,30 @@ describe('planning-view', () => {
           });
         });
 
-        it('tracks saved_view_view event when a subscribed saved view is loaded', () => {
+        it('tracks saved_view_view for the loaded subscribed view', () => {
           const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
 
           expect(trackEventSpy).toHaveBeenCalledTimes(1);
           expect(trackEventSpy).toHaveBeenCalledWith('saved_view_view', {}, undefined);
         });
 
-        it('captures error alert when saved view cannot be fetched', async () => {
-          const error = new Error('Network error');
-          await mountComponent({
-            savedViewHandler: jest.fn().mockRejectedValue(error),
+        describe('when the saved view query fails', () => {
+          let error;
+
+          beforeEach(async () => {
+            error = new Error('Network error');
+            await mountComponent({
+              savedViewHandler: jest.fn().mockRejectedValue(error),
+            });
           });
 
-          expect(Sentry.captureException).toHaveBeenCalledWith(error);
+          it('captures the saved view query error in Sentry', () => {
+            expect(Sentry.captureException).toHaveBeenCalledWith(error);
+          });
         });
 
-        it('renders "Save changes" and "Reset to defaults" buttons when filters change', async () => {
-          findFilteredSearchBar().vm.$emit('onFilter', [
+        it('renders Save changes and Reset to defaults after a saved view filter change', async () => {
+          findFilteredSearchBar().vm.$emit('on-filter', [
             { type: TOKEN_TYPE_AUTHOR, value: { data: 'homer', operator: OPERATOR_IS } },
             { type: TOKEN_TYPE_SEARCH_WITHIN, value: { data: 'TITLE', operator: OPERATOR_IS } },
           ]);
@@ -1955,15 +2598,15 @@ describe('planning-view', () => {
           expect(findUpdateViewButton().exists()).toBe(true);
         });
 
-        it('renders "Save changes" and "Reset to defaults" button when sort changes', async () => {
-          findFilteredSearchBar().vm.$emit('onSort', CREATED_DESC);
+        it('renders Save changes and Reset to defaults after a saved view sort change', async () => {
+          findFilteredSearchBar().vm.$emit('on-sort', CREATED_DESC);
           await nextTick();
 
           expect(findResetViewButton().exists()).toBe(true);
           expect(findUpdateViewButton().exists()).toBe(true);
         });
 
-        it('renders "Save changes" and "Reset to defaults" buttons when display preferences change', async () => {
+        it('renders Save changes and Reset to defaults after a saved view display preference change', async () => {
           findDisplaySettingsDrawer().vm.$emit('update-settings', {
             hiddenMetadataKeys: ['labels'],
           });
@@ -1974,20 +2617,24 @@ describe('planning-view', () => {
           expect(findUpdateViewButton().exists()).toBe(true);
         });
 
-        it('persists unsaved data when navigating back to the saved view', async () => {
-          findFilteredSearchBar().vm.$emit('onSort', CREATED_DESC);
-          await nextTick();
+        describe('when a saved view has an unsaved sort', () => {
+          beforeEach(async () => {
+            findFilteredSearchBar().vm.$emit('on-sort', CREATED_DESC);
+            await nextTick();
+          });
 
-          await router.push({ name: 'savedView', params: { type: 'work_items', view_id: '4' } });
-          await nextTick();
-          await router.push({ name: 'savedView', params: { type: 'work_items', view_id: '3' } });
-          await nextTick();
+          it('restores the unsaved sort on return to the same saved view', async () => {
+            await router.push({ name: 'savedView', params: { type: 'work_items', view_id: '4' } });
+            await nextTick();
+            await router.push({ name: 'savedView', params: { type: 'work_items', view_id: '3' } });
+            await nextTick();
 
-          expect(findFilteredSearchBar().props('initialSortBy')).toBe(CREATED_DESC);
+            expect(findFilteredSearchBar().props('initialSortBy')).toBe(CREATED_DESC);
+          });
         });
 
-        it('restores filters in-session when switching between saved views', async () => {
-          findFilteredSearchBar().vm.$emit('onFilter', [
+        it('restores in-session filters after switching away from and back to a saved view', async () => {
+          findFilteredSearchBar().vm.$emit('on-filter', [
             { type: TOKEN_TYPE_AUTHOR, value: { data: 'homer', operator: OPERATOR_IS } },
           ]);
           await nextTick();
@@ -2018,7 +2665,7 @@ describe('planning-view', () => {
         });
 
         it('resets filters, hides action buttons and resets local storage draft', async () => {
-          findFilteredSearchBar().vm.$emit('onFilter', [
+          findFilteredSearchBar().vm.$emit('on-filter', [
             { type: TOKEN_TYPE_AUTHOR, value: { data: 'homer', operator: OPERATOR_IS } },
           ]);
           await waitForPromises();
@@ -2032,67 +2679,122 @@ describe('planning-view', () => {
         });
       });
 
-      it('navigates to /work_items with sv_not_found query parameter when saved view cannot be found', async () => {
-        await mountComponent({
-          savedViewHandler: jest.fn().mockResolvedValue(emptySavedViewsResult),
-          route: { name: 'savedView', params: { type: 'work_items', view_id: '3' } },
-        });
+      describe('when the saved view cannot be found', () => {
+        let historyLength;
 
-        expect(window.location.pathname).toBe('/work_items');
-        expect(window.location.search).toContain('sv_not_found');
-      });
-
-      it('does not track saved_view_view event when saved view is not found', async () => {
-        await mountComponent({
-          savedViewHandler: jest.fn().mockResolvedValue(emptySavedViewsResult),
-          route: { name: 'savedView', params: { type: 'work_items', view_id: '3' } },
-        });
-        const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
-        trackEventSpy.mockClear();
-
-        expect(trackEventSpy).not.toHaveBeenCalledWith('saved_view_view', {}, undefined);
-      });
-
-      it('navigates to /work_items with sv_not_found query parameter when saved view is a board view and planningViewBoards is disabled', async () => {
-        const boardSavedView = {
-          ...singleSavedView[0],
-          displaySettings: { viewMode: VIEW_MODE_BOARD },
-        };
-        await mountComponent({
-          savedViewHandler: jest
-            .fn()
-            .mockResolvedValue(savedViewResponseFactory({ savedViews: [boardSavedView] })),
-          route: { name: 'savedView', params: { type: 'work_items', view_id: '3' } },
-        });
-
-        expect(window.location.pathname).toBe('/work_items');
-        expect(window.location.search).toContain('sv_not_found');
-      });
-
-      it.each`
-        message                      | planningViewBoards | listViewExists | boardViewExists
-        ${'falls back to list view'} | ${false}           | ${true}        | ${false}
-        ${'restores board view'}     | ${true}            | ${false}       | ${true}
-      `(
-        '$message from the unsaved draft when planningViewBoards is $planningViewBoards',
-        async ({ planningViewBoards, listViewExists, boardViewExists }) => {
-          localStorage.setItem(
-            'full/path-saved-view-3',
-            JSON.stringify({
-              sortKey: 'UPDATED_DESC',
-              displaySettings: {},
-              viewMode: VIEW_MODE_BOARD,
-            }),
-          );
-
+        beforeEach(async () => {
+          historyLength = window.history.length;
           await mountComponent({
-            provide: { glFeatures: { planningViewBoards } },
+            savedViewHandler: jest.fn().mockResolvedValue(emptySavedViewsResult),
             route: { name: 'savedView', params: { type: 'work_items', view_id: '3' } },
           });
+        });
 
-          expect(window.location.search).not.toContain('sv_not_found');
-          expect(findListView().exists()).toBe(listViewExists);
-          expect(findBoardView().exists()).toBe(boardViewExists);
+        it('navigates to /work_items with sv_not_found query parameter', () => {
+          expect(window.location.pathname).toBe('/work_items');
+          expect(window.location.search).toContain('sv_not_found');
+        });
+
+        it('replaces the saved view history entry', () => {
+          expect(window.location.search).toContain('sv_not_found');
+          // The one new entry is the saved view route that mountComponent pushes.
+          // The redirect replaces it instead of adding a second entry.
+          expect(window.history).toHaveLength(historyLength + 1);
+        });
+
+        it('does not track saved_view_view event', () => {
+          const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+
+          expect(trackEventSpy.mock.calls.map(([eventName]) => eventName)).not.toContain(
+            'saved_view_view',
+          );
+        });
+      });
+
+      it('waits for metadata to load before checking whether a board view is available', async () => {
+        const metadataLoading = ref(true);
+        const hasStatusFeature = ref(undefined);
+        mockHasBoardViewMode = true;
+        const boardSavedView = {
+          ...singleSavedView[0],
+          subscribed: true,
+          displaySettings: { viewMode: VIEW_MODE_BOARD },
+        };
+        const savedViewHandler = jest
+          .fn()
+          .mockResolvedValue(savedViewResponseFactory({ savedViews: [boardSavedView] }));
+
+        await mountComponent({
+          savedViewHandler,
+          provide: {
+            metadataLoading: computed(() => metadataLoading.value),
+            hasStatusFeature: computed(() => hasStatusFeature.value),
+          },
+          route: { name: 'savedView', params: { type: 'work_items', view_id: '3' } },
+        });
+
+        expect(savedViewHandler).not.toHaveBeenCalled();
+        expect(window.location.search).not.toContain('sv_not_found');
+
+        hasStatusFeature.value = true;
+        metadataLoading.value = false;
+        await waitForPromises();
+
+        expect(savedViewHandler).toHaveBeenCalledTimes(1);
+        expect(window.location.search).not.toContain('sv_not_found');
+      });
+
+      describe('when a saved board view is unavailable without the status feature', () => {
+        beforeEach(async () => {
+          const boardSavedView = {
+            ...singleSavedView[0],
+            displaySettings: { viewMode: VIEW_MODE_BOARD },
+          };
+          await mountComponent({
+            savedViewHandler: jest
+              .fn()
+              .mockResolvedValue(savedViewResponseFactory({ savedViews: [boardSavedView] })),
+            provide: { hasStatusFeature: false },
+            route: { name: 'savedView', params: { type: 'work_items', view_id: '3' } },
+          });
+        });
+
+        it('navigates to /work_items with sv_not_found query parameter', () => {
+          expect(window.location.pathname).toBe('/work_items');
+          expect(window.location.search).toContain('sv_not_found');
+        });
+      });
+
+      describe.each`
+        message                      | hasBoardViewMode | hasStatusFeature | listViewExists | boardViewExists
+        ${'falls back to list view'} | ${false}         | ${true}          | ${true}        | ${false}
+        ${'falls back to list view'} | ${true}          | ${false}         | ${true}        | ${false}
+        ${'restores board view'}     | ${true}          | ${true}          | ${false}       | ${true}
+      `(
+        'when hasBoardViewMode is $hasBoardViewMode and hasStatusFeature is $hasStatusFeature',
+        ({ hasBoardViewMode, hasStatusFeature, listViewExists, boardViewExists, message }) => {
+          beforeEach(async () => {
+            mockHasBoardViewMode = hasBoardViewMode;
+            localStorage.setItem(
+              'full/path-saved-view-3',
+              JSON.stringify({
+                sortKey: 'UPDATED_DESC',
+                displaySettings: {},
+                viewMode: VIEW_MODE_BOARD,
+              }),
+            );
+
+            await mountComponent({
+              provide: { hasStatusFeature },
+              route: { name: 'savedView', params: { type: 'work_items', view_id: '3' } },
+            });
+          });
+
+          it(`${message} from the unsaved draft`, () => {
+            expect(window.location.search).not.toContain('sv_not_found');
+            expect(findListView().exists()).toBe(listViewExists);
+            expect(findBoardView().exists()).toBe(boardViewExists);
+          });
         },
       );
 
@@ -2108,6 +2810,22 @@ describe('planning-view', () => {
 
             expect(window.location.pathname).toBe('/work_items');
             expect(window.location.search).toContain('sv_limit_id');
+          });
+
+          it('replaces the saved view history entry', async () => {
+            const historyLength = window.history.length;
+
+            await mountComponent({
+              route: { name: 'savedView', params: { type: 'work_items', view_id: '3' } },
+              savedViewHandler: jest
+                .fn()
+                .mockResolvedValue(savedViewResponseFactory({ subscribed: false, limit: 1 })),
+            });
+
+            expect(window.location.search).toContain('sv_limit_id');
+            // The one new entry is the saved view route that mountComponent pushes.
+            // The redirect replaces it instead of adding a second entry.
+            expect(window.history).toHaveLength(historyLength + 1);
           });
         });
 
@@ -2157,34 +2875,38 @@ describe('planning-view', () => {
         });
       });
 
-      it('does not render "Save changes" and its separator but "Reset to defaults" when there is no permission', async () => {
-        const savedViewHandler = jest.fn().mockResolvedValue(
-          savedViewResponseFactory({
-            savedViews: [
-              {
-                ...singleSavedView[0],
-                userPermissions: {
-                  ...singleSavedView[0].userPermissions,
-                  updateSavedView: false,
+      describe('when the user cannot edit the saved view', () => {
+        beforeEach(async () => {
+          const savedViewHandler = jest.fn().mockResolvedValue(
+            savedViewResponseFactory({
+              savedViews: [
+                {
+                  ...singleSavedView[0],
+                  userPermissions: {
+                    ...singleSavedView[0].userPermissions,
+                    updateSavedView: false,
+                  },
                 },
-              },
-            ],
-          }),
-        );
-        await mountComponent({
-          savedViewHandler,
-          route: { name: 'savedView', params: { type: 'work_items', view_id: '3' } },
+              ],
+            }),
+          );
+          await mountComponent({
+            savedViewHandler,
+            route: { name: 'savedView', params: { type: 'work_items', view_id: '3' } },
+          });
         });
 
-        findDisplaySettingsDrawer().vm.$emit('update-settings', {
-          hiddenMetadataKeys: ['labels'],
+        it('does not render "Save changes" and its separator but "Reset to defaults"', async () => {
+          findDisplaySettingsDrawer().vm.$emit('update-settings', {
+            hiddenMetadataKeys: ['labels'],
+          });
+
+          await nextTick();
+
+          expect(findResetViewButton().exists()).toBe(true);
+          expect(findUpdateViewButton().exists()).toBe(false);
+          expect(findSaveChangesSeparator().exists()).toBe(false);
         });
-
-        await nextTick();
-
-        expect(findResetViewButton().exists()).toBe(true);
-        expect(findUpdateViewButton().exists()).toBe(false);
-        expect(findSaveChangesSeparator().exists()).toBe(false);
       });
 
       describe('when "Save changes" is clicked', () => {
@@ -2198,7 +2920,7 @@ describe('planning-view', () => {
               route: { name: 'savedView', params: { type: 'work_items', view_id: '3' } },
             });
 
-            findFilteredSearchBar().vm.$emit('onFilter', [
+            findFilteredSearchBar().vm.$emit('on-filter', [
               { type: TOKEN_TYPE_AUTHOR, value: { data: 'homer', operator: OPERATOR_IS } },
             ]);
             await nextTick();
@@ -2232,7 +2954,7 @@ describe('planning-view', () => {
               route: { name: 'savedView', params: { type: 'work_items', view_id: '3' } },
             });
 
-            findFilteredSearchBar().vm.$emit('onFilter', [
+            findFilteredSearchBar().vm.$emit('on-filter', [
               { type: TOKEN_TYPE_AUTHOR, value: { data: 'homer', operator: OPERATOR_IS } },
             ]);
 
@@ -2254,125 +2976,153 @@ describe('planning-view', () => {
             );
           });
 
-          it('calls saveSavedView when user confirms', async () => {
-            saveSavedView.mockResolvedValue({
-              data: {
-                workItemSavedViewUpdate: {
-                  errors: [],
-                  savedView: sharedSavedView[0],
+          describe('when the confirmed shared view save succeeds', () => {
+            beforeEach(() => {
+              saveSavedView.mockResolvedValue({
+                data: {
+                  workItemSavedViewUpdate: {
+                    errors: [],
+                    savedView: sharedSavedView[0],
+                  },
                 },
-              },
+              });
             });
 
-            await findUpdateViewButton().vm.$emit('click');
+            it('calls saveSavedView', async () => {
+              await findUpdateViewButton().vm.$emit('click');
 
-            await waitForPromises();
+              await waitForPromises();
 
-            expect(saveSavedView).toHaveBeenCalledTimes(1);
+              expect(saveSavedView).toHaveBeenCalledTimes(1);
 
-            expect(showToast).toHaveBeenCalledWith('View has been saved.');
+              expect(showToast).toHaveBeenCalledWith('View has been saved.');
+            });
           });
 
-          it('sets error when mutation returns errors', async () => {
-            saveSavedView.mockResolvedValue({
-              data: {
-                workItemSavedViewUpdate: {
-                  errors: ['Something went wrong'],
-                  savedView: null,
+          describe('when the shared view save mutation returns errors', () => {
+            beforeEach(() => {
+              saveSavedView.mockResolvedValue({
+                data: {
+                  workItemSavedViewUpdate: {
+                    errors: ['Something went wrong'],
+                    savedView: null,
+                  },
                 },
-              },
+              });
             });
 
-            await findUpdateViewButton().vm.$emit('click');
+            it('shows the save view error on the list', async () => {
+              await findUpdateViewButton().vm.$emit('click');
 
-            await waitForPromises();
+              await waitForPromises();
 
-            expect(findListView().props('error')).toBe(
-              'Something went wrong while saving the view',
-            );
+              expect(findListView().props('error')).toBe(
+                'Something went wrong while saving the view',
+              );
+            });
           });
 
-          it('sets error when mutation throws error', async () => {
-            saveSavedView.mockRejectedValue(new Error('Network error'));
+          describe('when the shared view save mutation throws an error', () => {
+            beforeEach(() => {
+              saveSavedView.mockRejectedValue(new Error('Network error'));
+            });
 
-            await findUpdateViewButton().vm.$emit('click');
+            it('shows the save view error on the list', async () => {
+              await findUpdateViewButton().vm.$emit('click');
 
-            await waitForPromises();
+              await waitForPromises();
 
-            expect(findListView().props('error')).toBe(
-              'Something went wrong while saving the view',
-            );
+              expect(findListView().props('error')).toBe(
+                'Something went wrong while saving the view',
+              );
+            });
           });
 
-          it('does not call saveSavedView when user cancels', async () => {
-            confirmAction.mockResolvedValue(false);
+          describe('when the shared view save is canceled', () => {
+            beforeEach(() => {
+              confirmAction.mockResolvedValue(false);
+            });
 
-            await findUpdateViewButton().vm.$emit('click');
+            it('does not call saveSavedView', async () => {
+              await findUpdateViewButton().vm.$emit('click');
 
-            await waitForPromises();
+              await waitForPromises();
 
-            expect(saveSavedView).not.toHaveBeenCalled();
+              expect(saveSavedView).not.toHaveBeenCalled();
+            });
           });
         });
       });
     });
 
     describe('subscription limit warning', () => {
-      it('passes showSubscriptionLimitWarning as false to modal when not at limit', async () => {
-        await mountComponent({
-          provide: {
-            subscribedSavedViewLimit: 10,
-          },
+      describe('when saved view subscriptions are below the limit', () => {
+        beforeEach(async () => {
+          await mountComponent({
+            provide: {
+              subscribedSavedViewLimit: 10,
+            },
+          });
+
+          findFilteredSearchBar().vm.$emit('on-filter', [
+            { type: TOKEN_TYPE_AUTHOR, value: { data: 'homer', operator: OPERATOR_IS } },
+          ]);
+          await nextTick();
         });
 
-        findFilteredSearchBar().vm.$emit('onFilter', [
-          { type: TOKEN_TYPE_AUTHOR, value: { data: 'homer', operator: OPERATOR_IS } },
-        ]);
-        await nextTick();
+        it('passes showSubscriptionLimitWarning as false to modal', async () => {
+          await findSaveViewButton().trigger('click');
+          await nextTick();
 
-        await findSaveViewButton().trigger('click');
-        await nextTick();
-
-        expect(findNewSavedViewModal().props('showSubscriptionLimitWarning')).toBe(false);
+          expect(findNewSavedViewModal().props('showSubscriptionLimitWarning')).toBe(false);
+        });
       });
 
-      it('passes showSubscriptionLimitWarning as true to modal when at limit', async () => {
-        await mountComponent({
-          provide: {
-            subscribedSavedViewLimit: 1,
-          },
+      describe('when saved view subscriptions are at the limit', () => {
+        beforeEach(async () => {
+          await mountComponent({
+            provide: {
+              subscribedSavedViewLimit: 1,
+            },
+          });
+
+          findFilteredSearchBar().vm.$emit('on-filter', [
+            { type: TOKEN_TYPE_AUTHOR, value: { data: 'homer', operator: OPERATOR_IS } },
+          ]);
+
+          await nextTick();
         });
 
-        findFilteredSearchBar().vm.$emit('onFilter', [
-          { type: TOKEN_TYPE_AUTHOR, value: { data: 'homer', operator: OPERATOR_IS } },
-        ]);
+        it('passes showSubscriptionLimitWarning as true to modal', async () => {
+          await findSaveViewButton().trigger('click');
+          await nextTick();
 
-        await nextTick();
-
-        await findSaveViewButton().trigger('click');
-        await nextTick();
-
-        expect(findNewSavedViewModal().props('showSubscriptionLimitWarning')).toBe(true);
+          expect(findNewSavedViewModal().props('showSubscriptionLimitWarning')).toBe(true);
+        });
       });
     });
   });
 
   describe('service desk info banner', () => {
     describe('when there are work items', () => {
-      it.each`
+      describe.each`
         workItemType                  | isServiceDeskSupported | isInfoBannerVisible
         ${WORK_ITEM_TYPE_NAME_TICKET} | ${true}                | ${true}
         ${WORK_ITEM_TYPE_NAME_TICKET} | ${false}               | ${false}
         ${undefined}                  | ${true}                | ${false}
         ${undefined}                  | ${false}               | ${false}
       `(
-        'only renders InfoBanner when service desk is supported and it is the service desk list',
-        async ({ workItemType, isServiceDeskSupported, isInfoBannerVisible }) => {
-          await mountComponent({
-            provide: { isServiceDeskSupported, workItemType },
+        'when workItemType=$workItemType and isServiceDeskSupported=$isServiceDeskSupported',
+        ({ workItemType, isServiceDeskSupported, isInfoBannerVisible }) => {
+          beforeEach(async () => {
+            await mountComponent({
+              provide: { isServiceDeskSupported, workItemType },
+            });
           });
 
-          expect(findServiceDeskInfoBanner().exists()).toBe(isInfoBannerVisible);
+          it(`renders the InfoBanner: ${isInfoBannerVisible}`, () => {
+            expect(findServiceDeskInfoBanner().exists()).toBe(isInfoBannerVisible);
+          });
         },
       );
     });
@@ -2401,10 +3151,47 @@ describe('planning-view', () => {
     expect(findWorkItemListActions().props('workItemCount')).toBe(3);
   });
 
-  it('renders total items count when work items exist', async () => {
-    await mountComponent();
+  describe('when work items exist', () => {
+    beforeEach(async () => {
+      await mountComponent();
+    });
 
-    expect(wrapper.text()).toContain('3 items');
+    it('renders total items count', () => {
+      expect(wrapper.text()).toContain('3 items');
+    });
+  });
+
+  it('requests the count without the sort or pagination of the list', async () => {
+    const countsOnlyHandler = jest.fn().mockResolvedValue(workItemCountsOnlyResponse);
+    await mountComponent({ countsOnlyHandler });
+
+    findFilteredSearchBar().vm.$emit('on-sort', TITLE_ASC);
+    await waitForPromises();
+
+    expect(findListView().props('queryVariables')).toMatchObject({ sort: TITLE_ASC });
+    countsOnlyHandler.mock.calls.forEach(([variables]) => {
+      expect(variables).not.toHaveProperty('sort');
+      expect(variables).not.toHaveProperty('firstPageSize');
+      expect(variables).not.toHaveProperty('afterCursor');
+      expect(variables).not.toHaveProperty('beforeCursor');
+      expect(variables).not.toHaveProperty('lastPageSize');
+    });
+    expect(countsOnlyHandler).toHaveBeenCalled();
+  });
+
+  it('includes the sort in the count request for a text search', async () => {
+    const countsOnlyHandler = jest.fn().mockResolvedValue(workItemCountsOnlyResponse);
+    await mountComponent({ countsOnlyHandler });
+
+    findFilteredSearchBar().vm.$emit('on-sort', TITLE_ASC);
+    findFilteredSearchBar().vm.$emit('on-filter', [
+      { type: FILTERED_SEARCH_TERM, value: { data: 'find issues', operator: 'undefined' } },
+    ]);
+    await waitForPromises();
+
+    expect(countsOnlyHandler).toHaveBeenLastCalledWith(
+      expect.objectContaining({ search: 'find issues', sort: TITLE_ASC }),
+    );
   });
 
   describe('showWorkItemByEmail computed property', () => {
@@ -2438,85 +3225,222 @@ describe('planning-view', () => {
 
   describe('when there are no work items in group context', () => {
     describe('when group has no projects', () => {
-      it('disables the bulk edit button', async () => {
+      it('hides the bulk edit button', async () => {
         await mountComponent({
           hasWorkItemsHandler: emptyHasWorkItemsHandler,
         });
 
-        expect(findBulkEditStartButton().props('disabled')).toBe(true);
+        expect(findBulkEditStartButton().exists()).toBe(false);
       });
     });
   });
 
   describe('when bulk editing', () => {
-    describe('user permissions', () => {
-      describe('when workItemType=Epic', () => {
-        it.each([true, false])('renders=$s when canBulkAdminEpic=%s', async (canBulkAdminEpic) => {
-          await mountComponent({
-            provide: { canBulkAdminEpic, workItemType: WORK_ITEM_TYPE_NAME_EPIC },
-          });
+    describe('when the bulk edit sidebar is open', () => {
+      let focusSpy;
 
-          expect(findBulkEditStartButton().exists()).toBe(canBulkAdminEpic);
+      beforeEach(async () => {
+        focusSpy = jest.spyOn(HTMLInputElement.prototype, 'focus');
+        const countsOnlyHandler = jest.fn().mockResolvedValue({
+          data: {
+            namespace: {
+              id: 'gid://gitlab/Group/3',
+              __typename: 'Group',
+              name: 'Test',
+              workItems: { timeLimitedCount: 10 },
+            },
+          },
         });
+        await mountComponent({
+          provide: { isGroup: false, canAdminIssue: true },
+          countsOnlyHandler,
+          stubs: { GlFormCheckbox },
+        });
+        await emitWorkItemsChanged();
+        findBulkEditStartButton().vm.$emit('click');
+        await nextTick();
+        await nextTick();
       });
 
+      it('hides the bulk edit button', () => {
+        expect(findBulkEditStartButton().exists()).toBe(false);
+      });
+
+      it('shows the select all checkbox next to the selected count', () => {
+        expect(findSelectAllCheckbox().props('checked')).toBe(false);
+        expect(wrapper.findByTestId('work-item-count').text()).toBe('10 total · 0 selected');
+      });
+
+      it('moves focus to the select all checkbox', () => {
+        expect(focusSpy.mock.contexts).toEqual([findSelectAllCheckbox().find('input').element]);
+      });
+
+      it('marks the select-all checkbox as indeterminate for a partial selection', async () => {
+        findListView().vm.$emit('set-checked-issuable-ids', ['gid://gitlab/WorkItem/1']);
+        await nextTick();
+
+        expect(findSelectAllCheckbox().props('indeterminate')).toBe(true);
+        expect(wrapper.findByTestId('work-item-count').text()).toBe('10 total · 1 selected');
+      });
+
+      it('ignores selected ids that are no longer on the page', async () => {
+        findSelectAllCheckbox().vm.$emit('change', true);
+        await emitWorkItemsChanged(['gid://gitlab/WorkItem/2']);
+
+        expect(findSelectAllCheckbox().props('checked')).toBe(true);
+        expect(wrapper.findByTestId('work-item-count').text()).toBe('10 total · 1 selected');
+      });
+
+      it('selects all work items using the select-all checkbox', async () => {
+        findSelectAllCheckbox().vm.$emit('change', true);
+        await nextTick();
+
+        expect(findSelectAllCheckbox().props('checked')).toBe(true);
+        expect(findListView().props('checkedIssuableIds')).toEqual([
+          'gid://gitlab/WorkItem/1',
+          'gid://gitlab/WorkItem/2',
+        ]);
+        expect(wrapper.findByTestId('work-item-count').text()).toBe('10 total · 2 selected');
+      });
+
+      describe.each`
+        change      | emit
+        ${'page'}   | ${() => findListView().vm.$emit('set-page-params', { afterCursor: 'cursor', firstPageSize: 20 })}
+        ${'filter'} | ${() => findFilteredSearchBar().vm.$emit('on-filter', [{ type: TOKEN_TYPE_AUTHOR, value: { data: 'homer', operator: OPERATOR_IS } }])}
+        ${'sort'}   | ${() => findFilteredSearchBar().vm.$emit('on-sort', RELATIVE_POSITION_ASC)}
+      `('when there is a bulk edit selection and the $change changes', ({ emit }) => {
+        beforeEach(async () => {
+          findSelectAllCheckbox().vm.$emit('change', true);
+          await nextTick();
+        });
+
+        it('clears the selection', async () => {
+          emit();
+          await nextTick();
+
+          expect(findListView().props('checkedIssuableIds')).toEqual([]);
+          expect(wrapper.findByTestId('work-item-count').text()).toBe('10 total · 0 selected');
+        });
+      });
+    });
+
+    describe('when the total count exceeded the time limit', () => {
+      it('shows the selected count without the total', async () => {
+        const countsOnlyHandler = jest.fn().mockResolvedValue({
+          data: {
+            namespace: {
+              id: 'gid://gitlab/Group/3',
+              __typename: 'Group',
+              name: 'Test',
+              workItems: { timeLimitedCount: null },
+            },
+          },
+        });
+        await mountComponent({
+          provide: { isGroup: false, canAdminIssue: true },
+          countsOnlyHandler,
+          stubs: { GlFormCheckbox },
+        });
+        await emitWorkItemsChanged();
+        findBulkEditStartButton().vm.$emit('click');
+        await nextTick();
+        findListView().vm.$emit('set-checked-issuable-ids', ['gid://gitlab/WorkItem/1']);
+        await nextTick();
+
+        expect(wrapper.findByTestId('work-item-count').text()).toBe('1 selected');
+      });
+    });
+
+    describe('user permissions', () => {
       describe('when group', () => {
-        it.each`
-          canAdminIssue | hasGroupBulkEditFeature | renders
-          ${true}       | ${true}                 | ${true}
-          ${true}       | ${false}                | ${false}
-          ${false}      | ${true}                 | ${false}
-          ${false}      | ${false}                | ${false}
+        describe.each`
+          canAdminIssue | hasProjects | renders
+          ${true}       | ${true}     | ${true}
+          ${true}       | ${false}    | ${true}
+          ${false}      | ${true}     | ${false}
+          ${false}      | ${false}    | ${false}
         `(
-          'renders=$renders when canAdminIssue=$canAdminIssue and hasGroupBulkEditFeature=$hasGroupBulkEditFeature',
-          async ({ canAdminIssue, hasGroupBulkEditFeature, renders }) => {
-            await mountComponent({
-              provide: {
-                isGroup: true,
-                canAdminIssue,
-                hasGroupBulkEditFeature,
-                hasEpicsFeature: true,
-              },
+          'when canAdminIssue=$canAdminIssue and hasProjects=$hasProjects',
+          ({ canAdminIssue, hasProjects, renders }) => {
+            beforeEach(async () => {
+              await mountComponent({
+                provide: {
+                  isGroup: true,
+                  canAdminIssue,
+                  hasProjects,
+                  hasEpicsFeature: true,
+                },
+              });
+              await emitWorkItemsChanged();
             });
 
-            expect(findBulkEditStartButton().exists()).toBe(renders);
+            it(`renders the bulk edit button: ${renders}`, () => {
+              expect(findBulkEditStartButton().exists()).toBe(renders);
+            });
           },
         );
       });
 
       describe('when CE group', () => {
-        it('allows bulk editing when user can admin issues and group has projects', async () => {
-          await mountComponent({
-            provide: {
-              isGroup: true,
-              canAdminIssue: true,
-              hasProjects: true,
-              hasEpicsFeature: false,
-              hasGroupBulkEditFeature: false,
-            },
+        describe('when the user can administer issues in a group with projects', () => {
+          beforeEach(async () => {
+            await mountComponent({
+              provide: {
+                isGroup: true,
+                canAdminIssue: true,
+                hasProjects: true,
+                hasEpicsFeature: false,
+              },
+            });
+            await emitWorkItemsChanged();
           });
 
-          expect(findBulkEditStartButton().exists()).toBe(true);
+          it('allows bulk editing', () => {
+            expect(findBulkEditStartButton().exists()).toBe(true);
+          });
         });
 
-        it('does not allow bulk editing when user cannot admin issues', async () => {
-          await mountComponent({
-            provide: {
-              isGroup: true,
-              canAdminIssue: false,
-              hasProjects: true,
-              hasEpicsFeature: false,
-              hasGroupBulkEditFeature: false,
-            },
+        describe('when the user cannot administer issues', () => {
+          beforeEach(async () => {
+            await mountComponent({
+              provide: {
+                isGroup: true,
+                canAdminIssue: false,
+                hasProjects: true,
+                hasEpicsFeature: false,
+              },
+            });
+            await emitWorkItemsChanged();
           });
 
-          expect(findBulkEditStartButton().exists()).toBe(false);
+          it('does not allow bulk editing', () => {
+            expect(findBulkEditStartButton().exists()).toBe(false);
+          });
+        });
+
+        describe('when the group has no projects', () => {
+          beforeEach(async () => {
+            await mountComponent({
+              provide: {
+                isGroup: true,
+                canAdminIssue: true,
+                hasProjects: false,
+                hasEpicsFeature: false,
+              },
+            });
+            await emitWorkItemsChanged();
+          });
+
+          it('does not allow bulk editing', () => {
+            expect(findBulkEditStartButton().exists()).toBe(false);
+          });
         });
       });
 
       describe('when project', () => {
         it.each([true, false])('renders depending on canAdminIssue=%s', async (canAdminIssue) => {
           await mountComponent({ provide: { isGroup: false, canAdminIssue } });
+          await emitWorkItemsChanged();
 
           expect(findBulkEditStartButton().exists()).toBe(canAdminIssue);
         });
@@ -2525,13 +3449,63 @@ describe('planning-view', () => {
 
     describe('when board view is active', () => {
       it('hides the bulk edit button', async () => {
-        await mountComponent({
-          provide: { glFeatures: { planningViewBoards: true } },
-        });
-        findDisplaySettingsDrawer().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+        await mountComponent();
+        findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
         await waitForPromises();
 
         expect(findBulkEditStartButton().exists()).toBe(false);
+      });
+
+      it('hides the item count row border, so the columns start right below it', async () => {
+        await mountComponent();
+        findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+        await waitForPromises();
+
+        expect(findStateCountRow().classes()).toContain('gl-border-b-transparent');
+      });
+
+      it('hides the select-all checkbox and selected count on switching to board view during bulk edit', async () => {
+        await mountComponent({
+          provide: {
+            isGroup: false,
+            canAdminIssue: true,
+          },
+          stubs: { GlFormCheckbox },
+        });
+        await emitWorkItemsChanged();
+        findBulkEditStartButton().vm.$emit('click');
+        await nextTick();
+        expect(findSelectAllCheckbox().exists()).toBe(true);
+
+        findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+        await waitForPromises();
+
+        expect(findSelectAllCheckbox().exists()).toBe(false);
+        expect(wrapper.findByTestId('work-item-count').text()).not.toContain('selected');
+      });
+
+      it('ends bulk edit, so switching back to the list does not reopen it', async () => {
+        await mountComponent({
+          provide: {
+            isGroup: false,
+            canAdminIssue: true,
+          },
+          stubs: { GlFormCheckbox },
+        });
+        await emitWorkItemsChanged();
+        findBulkEditStartButton().vm.$emit('click');
+        await nextTick();
+        findSelectAllCheckbox().vm.$emit('change', true);
+        await nextTick();
+
+        findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+        await waitForPromises();
+        findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_LIST);
+        await waitForPromises();
+
+        expect(findListView().props('showBulkEditSidebar')).toBe(false);
+        expect(findListView().props('checkedIssuableIds')).toEqual([]);
+        expect(findBulkEditStartButton().exists()).toBe(true);
       });
     });
   });
@@ -2549,45 +3523,103 @@ describe('planning-view', () => {
     });
 
     describe('empty state', () => {
-      it('renders EmptyStateWithAnyTickets when there are work items', async () => {
-        await mountComponent({
-          provide: { isServiceDeskSupported: true, workItemType: WORK_ITEM_TYPE_NAME_TICKET },
-          props: {
-            hasWorkItems: true,
-            workItems: [],
-          },
+      describe('when there are work items', () => {
+        beforeEach(async () => {
+          await mountComponent({
+            provide: { isServiceDeskSupported: true, workItemType: WORK_ITEM_TYPE_NAME_TICKET },
+            props: {
+              hasWorkItems: true,
+              workItems: [],
+            },
+          });
         });
 
-        expect(findServiceDeskEmptyStateWithAnyIssues().exists()).toBe(true);
+        it('renders FilterEmptyState', () => {
+          expect(findFilterEmptyState().exists()).toBe(true);
+        });
       });
 
-      it('renders EmptyStateWithoutAnyTickets when there are no work items', async () => {
-        await mountComponent({
-          hasWorkItemsHandler: emptyHasWorkItemsHandler,
-          provide: { isServiceDeskSupported: true, workItemType: WORK_ITEM_TYPE_NAME_TICKET },
+      describe('when there are no work items', () => {
+        beforeEach(async () => {
+          await mountComponent({
+            hasWorkItemsHandler: emptyHasWorkItemsHandler,
+            provide: { isServiceDeskSupported: true, workItemType: WORK_ITEM_TYPE_NAME_TICKET },
+          });
         });
 
-        expect(findServiceDeskEmptyStateWithoutAnyIssues().exists()).toBe(true);
+        it('renders TicketEmptyState', () => {
+          expect(findTicketEmptyState().exists()).toBe(true);
+        });
+      });
+
+      describe('for the test cases list', () => {
+        const findTestCaseEmptyStateModal = () =>
+          wrapper.findComponent(TestCaseEmptyState).findComponent(CreateWorkItemModal);
+
+        const mountTestCaseList = ({ showNewWorkItem = true, canCreateTestCase = true } = {}) =>
+          mountComponent({
+            hasWorkItemsHandler: emptyHasWorkItemsHandler,
+            provide: {
+              showNewWorkItem,
+              canCreateTestCase,
+              isGroup: false,
+              workItemType: WORK_ITEM_TYPE_NAME_TEST_CASE,
+            },
+            stubs: {
+              PanelActionsPortal: true,
+              TestCaseEmptyState: stubComponent(TestCaseEmptyState, {
+                template: '<div><slot name="new-test-case-button"></slot></div>',
+              }),
+            },
+          });
+
+        it('renders TestCaseEmptyState with a new test case button', async () => {
+          await mountTestCaseList();
+
+          expect(findTestCaseEmptyStateModal().props()).toMatchObject({
+            preselectedWorkItemType: WORK_ITEM_TYPE_NAME_TEST_CASE,
+            hideTypeSelector: true,
+          });
+        });
+
+        describe.each`
+          description            | options
+          ${'create work items'} | ${{ showNewWorkItem: false }}
+          ${'create test cases'} | ${{ canCreateTestCase: false }}
+        `('when the user cannot $description', ({ options }) => {
+          beforeEach(async () => {
+            await mountTestCaseList(options);
+          });
+
+          it('keeps the test case empty state visible without the creation modal', () => {
+            expect(wrapper.findComponent(TestCaseEmptyState).exists()).toBe(true);
+            expect(findTestCaseEmptyStateModal().exists()).toBe(false);
+          });
+        });
       });
     });
 
     describe('document title with saved views', () => {
-      it('includes saved view name when on a saved view', async () => {
-        await mountComponent();
+      describe('when the work item list has a namespace title', () => {
+        beforeEach(async () => {
+          await mountComponent();
 
-        findListView().vm.$emit('namespace-data-loaded', {
-          namespaceName: 'Test',
-          data: { namespace: { id: 'gid://gitlab/Group/3', name: 'Test', __typename: 'Group' } },
+          findListView().vm.$emit('namespace-data-loaded', {
+            namespaceName: 'Test',
+            data: { namespace: { id: 'gid://gitlab/Group/3', name: 'Test', __typename: 'Group' } },
+          });
+          await nextTick();
         });
-        await nextTick();
 
-        await router.push({ name: 'savedView', params: { type: 'work_items', view_id: '3' } });
-        await waitForPromises();
+        it('includes the saved view name in the document title after navigation', async () => {
+          await router.push({ name: 'savedView', params: { type: 'work_items', view_id: '3' } });
+          await waitForPromises();
 
-        expect(document.title).toBe('Current sprint 3 · Work items · Test · GitLab');
+          expect(document.title).toBe('Current sprint 3 · Work items · Test · GitLab');
+        });
       });
 
-      it('updates document title when switching between saved views', async () => {
+      it('updates the document title across saved view navigation', async () => {
         const viewAName = 'View A';
         const viewBName = 'View B';
 
@@ -2678,27 +3710,19 @@ describe('planning-view', () => {
       expect(findCreateWorkItemModal().props('creationContext')).toBe(CREATION_CONTEXT_LIST_ROUTE);
     });
 
-    describe('alwaysShowWorkItemTypeSelect', () => {
-      it.each`
-        workItemType                 | value
-        ${WORK_ITEM_TYPE_NAME_ISSUE} | ${true}
-        ${WORK_ITEM_TYPE_NAME_EPIC}  | ${false}
-      `('renders=$value when workItemType=$workItemType', async ({ workItemType, value }) => {
-        await mountComponent({ provide: { workItemType } });
-
-        expect(findCreateWorkItemModal().props('alwaysShowWorkItemTypeSelect')).toBe(value);
+    describe.each`
+      isGroup  | hideNamespaceSelector
+      ${true}  | ${false}
+      ${false} | ${true}
+    `('when isGroup is $isGroup', ({ isGroup, hideNamespaceSelector }) => {
+      beforeEach(async () => {
+        await mountComponent({ provide: { isGroup } });
       });
-    });
 
-    describe('preselectedWorkItemType', () => {
-      it.each`
-        workItemType                 | value
-        ${WORK_ITEM_TYPE_NAME_ISSUE} | ${WORK_ITEM_TYPE_NAME_ISSUE}
-        ${WORK_ITEM_TYPE_NAME_EPIC}  | ${WORK_ITEM_TYPE_NAME_EPIC}
-      `('renders=$value when workItemType=$workItemType', async ({ workItemType, value }) => {
-        await mountComponent({ provide: { workItemType } });
-
-        expect(findCreateWorkItemModal().props('preselectedWorkItemType')).toBe(value);
+      it(`passes hideNamespaceSelector as ${hideNamespaceSelector}`, () => {
+        expect(findCreateWorkItemModal().props('hideNamespaceSelector')).toBe(
+          hideNamespaceSelector,
+        );
       });
     });
   });
@@ -2721,8 +3745,18 @@ describe('planning-view', () => {
         });
       });
 
-      it('renders EmptyStateWithAnyIssues component with empty results', () => {
-        expect(findEmptyStateWithAnyIssues().exists()).toBe(true);
+      it('renders FilterEmptyState component with empty results', () => {
+        expect(findFilterEmptyState().exists()).toBe(true);
+      });
+    });
+
+    describe('hasWorkItems query', () => {
+      it('includes work items from descendant groups and projects', async () => {
+        await mountComponent();
+
+        expect(defaultHasWorkItemsHandler).toHaveBeenCalledWith(
+          expect.objectContaining({ fullPath: 'full/path', includeDescendants: true }),
+        );
       });
     });
 
@@ -2731,27 +3765,18 @@ describe('planning-view', () => {
         await mountComponent({
           hasWorkItemsHandler: emptyHasWorkItemsHandler,
           provide: {
-            isGroupIssuesList: true,
+            isGroup: true,
             hasProjects: true,
-            hasEpicsFeature: true,
-            showNewWorkItem: false,
           },
         });
       });
 
       it('renders the list empty state', () => {
-        expect(findEmptyStateWithoutAnyIssues().exists()).toBe(true);
+        expect(findEmptyState().exists()).toBe(true);
       });
 
-      it('passes correct props to empty state component for groups', () => {
-        expect(findEmptyStateWithoutAnyIssues().props()).toMatchObject({
-          showNewIssueDropdown: true,
-        });
-      });
-
-      it('renders the new resource dropdown when group has projects', () => {
-        expect(findNewResourceDropdown().exists()).toBe(true);
-        expect(findCreateWorkItemModal().exists()).toBe(false);
+      it('renders the "work item create" modal', () => {
+        expect(findCreateWorkItemModal().exists()).toBe(true);
       });
 
       describe('when group has no projects', () => {
@@ -2761,14 +3786,14 @@ describe('planning-view', () => {
               ...getEmptyPropValues(),
             },
             provide: {
-              isGroupIssuesList: true,
+              isGroup: true,
               hasProjects: false,
             },
           });
         });
 
-        it('does not render the new resource dropdown when group has projects', () => {
-          expect(findNewResourceDropdown().exists()).toBe(false);
+        it('renders the "work item create" modal', () => {
+          expect(findCreateWorkItemModal().exists()).toBe(true);
         });
       });
     });
@@ -2782,13 +3807,13 @@ describe('planning-view', () => {
           isGroup: false,
         },
         stubs: {
-          EmptyStateWithoutAnyIssues: {
+          EmptyState: {
             template: `<div><slot name="import-export-buttons"></slot></div>`,
           },
         },
       };
 
-      it('passes correct props to empty state component for projects', async () => {
+      it('renders empty state', async () => {
         await mountComponent({
           ...emptyStateConfig,
           hasWorkItemsHandler: emptyHasWorkItemsHandler,
@@ -2796,15 +3821,28 @@ describe('planning-view', () => {
           stubs: {},
         });
 
-        expect(findEmptyStateWithoutAnyIssues().props()).toMatchObject({
-          showNewIssueDropdown: false,
+        expect(findEmptyState().props('hasProjects')).toBe(true);
+      });
+    });
+
+    describe('when the hasWorkItems count exceeds the time limit', () => {
+      it('renders the with issues empty state', async () => {
+        await mountComponent({
+          hasWorkItemsHandler: jest.fn().mockResolvedValue({
+            data: { namespace: { id: 'namespace', workItems: { timeLimitedCount: null } } },
+          }),
+          props: { ...getEmptyPropValues() },
+          provide: { isGroup: true },
         });
+
+        expect(findFilterEmptyState().exists()).toBe(true);
+        expect(findEmptyState().exists()).toBe(false);
       });
     });
 
     describe('when there are work items', () => {
       describe('in group context', () => {
-        it('renders the with issues empty state and the new resource dropdown', async () => {
+        it('renders the with issues empty state', async () => {
           await mountComponent({
             props: {
               ...getEmptyPropValues({
@@ -2812,12 +3850,12 @@ describe('planning-view', () => {
               }),
             },
             provide: {
-              isGroupIssuesList: true,
+              isGroup: true,
             },
           });
 
-          expect(findEmptyStateWithAnyIssues().exists()).toBe(true);
-          expect(findNewResourceDropdown().exists()).toBe(true);
+          expect(findFilterEmptyState().exists()).toBe(true);
+          expect(findCreateWorkItemModal().exists()).toBe(true);
         });
       });
 
@@ -2830,11 +3868,11 @@ describe('planning-view', () => {
               }),
             },
             provide: {
-              isGroupIssuesList: false,
+              isGroup: false,
             },
           });
 
-          expect(findEmptyStateWithAnyIssues().exists()).toBe(true);
+          expect(findFilterEmptyState().exists()).toBe(true);
           expect(findCreateWorkItemModal().exists()).toBe(true);
         });
       });
@@ -2849,7 +3887,7 @@ describe('planning-view', () => {
 
       it('passes CREATED_ASC sort to list-view queryVariables', async () => {
         await mountComponent();
-        findFilteredSearchBar().vm.$emit('onSort', CREATED_ASC);
+        findFilteredSearchBar().vm.$emit('on-sort', CREATED_ASC);
         await waitForPromises();
 
         expect(findListView().props('queryVariables')).toMatchObject({ sort: CREATED_ASC });
@@ -2857,7 +3895,7 @@ describe('planning-view', () => {
 
       it('passes TITLE_ASC sort to list-view queryVariables', async () => {
         await mountComponent();
-        findFilteredSearchBar().vm.$emit('onSort', TITLE_ASC);
+        findFilteredSearchBar().vm.$emit('on-sort', TITLE_ASC);
         await waitForPromises();
 
         expect(findListView().props('queryVariables')).toMatchObject({ sort: TITLE_ASC });
@@ -2865,7 +3903,7 @@ describe('planning-view', () => {
 
       it('passes TITLE_DESC sort to list-view queryVariables', async () => {
         await mountComponent();
-        findFilteredSearchBar().vm.$emit('onSort', TITLE_DESC);
+        findFilteredSearchBar().vm.$emit('on-sort', TITLE_DESC);
         await waitForPromises();
 
         expect(findListView().props('queryVariables')).toMatchObject({ sort: TITLE_DESC });
@@ -2873,7 +3911,7 @@ describe('planning-view', () => {
 
       it('passes UPDATED_DESC sort to list-view queryVariables', async () => {
         await mountComponent();
-        findFilteredSearchBar().vm.$emit('onSort', UPDATED_DESC);
+        findFilteredSearchBar().vm.$emit('on-sort', UPDATED_DESC);
         await waitForPromises();
 
         expect(findListView().props('queryVariables')).toMatchObject({ sort: UPDATED_DESC });
@@ -2881,15 +3919,15 @@ describe('planning-view', () => {
 
       it('passes UPDATED_ASC sort to list-view queryVariables', async () => {
         await mountComponent();
-        findFilteredSearchBar().vm.$emit('onSort', UPDATED_ASC);
+        findFilteredSearchBar().vm.$emit('on-sort', UPDATED_ASC);
         await waitForPromises();
 
         expect(findListView().props('queryVariables')).toMatchObject({ sort: UPDATED_ASC });
       });
 
-      it('passes the correct sort key to queryVariables when sorting by updated date ascending', async () => {
+      it('passes the updated-date ascending sort key to queryVariables', async () => {
         await mountComponent();
-        findFilteredSearchBar().vm.$emit('onSort', UPDATED_ASC);
+        findFilteredSearchBar().vm.$emit('on-sort', UPDATED_ASC);
         await waitForPromises();
 
         expect(findListView().props('queryVariables')).toMatchObject({ sort: UPDATED_ASC });
@@ -2906,12 +3944,28 @@ describe('planning-view', () => {
       expect(findDisplaySettingsButton().exists()).toBe(true);
     });
 
+    it('renders the view mode toggle with the current view mode', () => {
+      expect(findViewModeToggle().props('viewMode')).toBe(VIEW_MODE_LIST);
+    });
+
+    it('asks the main toolbar view mode toggle to show the board popover', () => {
+      expect(findViewModeToggle().props('showBoardPopover')).toBe(true);
+    });
+
+    it('right-aligns the view mode toggle and Display button as a group', () => {
+      expect(findToolbarViewActions().classes()).toContain('gl-ml-auto');
+      expect(findToolbarViewActions().findComponent(WorkItemViewModeToggle).exists()).toBe(true);
+      expect(
+        findToolbarViewActions().find('[data-testid="display-settings-button"]').exists(),
+      ).toBe(true);
+    });
+
     it('renders the drawer closed by default with the Display button unselected', () => {
       expect(findDisplaySettingsDrawer().props('open')).toBe(false);
       expect(findDisplaySettingsButton().props('selected')).toBe(false);
     });
 
-    it('opens the drawer and selects the Display button when the button is clicked', async () => {
+    it('opens the drawer and selects the Display button on click', async () => {
       findDisplaySettingsButton().vm.$emit('click');
       await nextTick();
 
@@ -2919,7 +3973,7 @@ describe('planning-view', () => {
       expect(findDisplaySettingsButton().props('selected')).toBe(true);
     });
 
-    it('toggles the drawer closed when the Display button is clicked again', async () => {
+    it('closes the drawer on a second Display button click', async () => {
       findDisplaySettingsButton().vm.$emit('click');
       await nextTick();
       findDisplaySettingsButton().vm.$emit('click');
@@ -2929,7 +3983,7 @@ describe('planning-view', () => {
       expect(findDisplaySettingsButton().props('selected')).toBe(false);
     });
 
-    it('closes the drawer when the drawer emits close', async () => {
+    it('closes the drawer on its close event', async () => {
       findDisplaySettingsButton().vm.$emit('click');
       await nextTick();
 
@@ -2943,10 +3997,10 @@ describe('planning-view', () => {
       expect(findFilteredSearchBar().props('sortOptions')).toEqual([]);
     });
 
-    it('still propagates sort changes when FilteredSearchBar emits onSort', async () => {
+    it('propagates a sort change from the filtered search bar', async () => {
       expect(findFilteredSearchBar().props('initialSortBy')).toBe(CREATED_DESC);
 
-      findFilteredSearchBar().vm.$emit('onSort', UPDATED_DESC);
+      findFilteredSearchBar().vm.$emit('on-sort', UPDATED_DESC);
       await waitForPromises();
 
       expect(findFilteredSearchBar().props('initialSortBy')).toBe(UPDATED_DESC);
@@ -2967,7 +4021,7 @@ describe('planning-view', () => {
       });
     });
 
-    it('updates sort and saves the preference when the drawer emits sort', async () => {
+    it('updates sort and saves the preference on the drawer sort event', async () => {
       findDisplaySettingsDrawer().vm.$emit('sort', UPDATED_DESC);
       await waitForPromises();
       await nextTick();
@@ -2980,32 +4034,109 @@ describe('planning-view', () => {
         workItemTypeId: 'gid://gitlab/WorkItems::Type/1',
       });
     });
+
+    it('saves drawer settings to the server for signed-in users', async () => {
+      findDisplaySettingsDrawer().vm.$emit('update-settings', { hiddenMetadataKeys: ['labels'] });
+      await waitForPromises();
+
+      expect(userPreferenceMutationHandler).toHaveBeenCalledWith({
+        namespace: 'full/path',
+        displaySettings: { hiddenMetadataKeys: ['labels'] },
+      });
+    });
+
+    it('lets signed-in users save their own preferences', () => {
+      expect(findDisplaySettingsDrawer().props('isSignedIn')).toBe(true);
+    });
+
+    describe('when user is signed out', () => {
+      beforeEach(async () => {
+        await mountComponent({ isLoggedInValue: false });
+      });
+
+      afterEach(() => {
+        localStorage.clear();
+      });
+
+      it('does not let signed-out users save their own preferences', () => {
+        expect(findDisplaySettingsDrawer().props('isSignedIn')).toBe(false);
+      });
+
+      it('applies display preferences without saving them', async () => {
+        findDisplaySettingsDrawer().vm.$emit('update-settings', { hiddenMetadataKeys: ['labels'] });
+        await nextTick();
+
+        expect(findDisplaySettingsDrawer().props('namespacePreferences')).toEqual({
+          hiddenMetadataKeys: ['labels'],
+        });
+        expect(userPreferenceMutationHandler).not.toHaveBeenCalled();
+      });
+
+      it('does not write a saved-view draft on All Items', async () => {
+        findFilteredSearchBar().vm.$emit('on-filter', [
+          { type: FILTERED_SEARCH_TERM, value: { data: 'find me', operator: 'undefined' } },
+        ]);
+        findDisplaySettingsDrawer().vm.$emit('update-settings', { hiddenMetadataKeys: ['labels'] });
+        await nextTick();
+
+        expect(localStorage.getItem('full/path-saved-view-undefined')).toBeNull();
+      });
+
+      it('applies common preferences without saving them', async () => {
+        findDisplaySettingsDrawer().vm.$emit('update-common-settings', {
+          shouldOpenItemsInSidePanel: false,
+        });
+        await nextTick();
+
+        expect(findDisplaySettingsDrawer().props('commonPreferences')).toEqual({
+          shouldOpenItemsInSidePanel: false,
+        });
+      });
+
+      it('stores the settings in localStorage', async () => {
+        findDisplaySettingsDrawer().vm.$emit('update-settings', { hiddenMetadataKeys: ['labels'] });
+        findDisplaySettingsDrawer().vm.$emit('update-common-settings', {
+          shouldOpenItemsInSidePanel: false,
+        });
+        await nextTick();
+
+        expect(JSON.parse(localStorage.getItem('full/path-work-items-display-settings'))).toEqual({
+          namespacePreferences: { hiddenMetadataKeys: ['labels'] },
+          commonPreferences: { shouldOpenItemsInSidePanel: false },
+        });
+      });
+    });
+
+    describe('when user is signed out and has stored settings', () => {
+      beforeEach(async () => {
+        localStorage.setItem(
+          'full/path-work-items-display-settings',
+          JSON.stringify({ namespacePreferences: { hiddenMetadataKeys: ['labels'] } }),
+        );
+        await mountComponent({ isLoggedInValue: false });
+      });
+
+      afterEach(() => {
+        localStorage.clear();
+      });
+
+      it('restores the stored settings', () => {
+        expect(findDisplaySettingsDrawer().props('namespacePreferences')).toEqual({
+          hiddenMetadataKeys: ['labels'],
+        });
+      });
+    });
   });
 
   describe('view mode toggle', () => {
     const savedViewsSelectorsStub = {
       name: 'WorkItemsSavedViewsSelectors',
       props: ['displaySettings'],
-      template: '<div><slot name="header-area"></slot></div>',
-    };
-    const boardViewStub = {
-      name: 'BoardView',
-      props: [
-        'rootPageFullPath',
-        'queryVariables',
-        'collapsedGroups',
-        'groupOrder',
-        'canReorder',
-        'activeItem',
-        'detailPanelEnabled',
-        'preselectedWorkItemType',
-        'canCreateWorkItem',
-      ],
-      template: '<div />',
+      template: '<div></div>',
     };
 
     // get_user_preferences response carrying namespace-level display settings.
-    const preferencesHandlerWith = (displaySettings) =>
+    const preferencesHandlerWith = (displaySettings, sort = CREATED_DESC) =>
       jest.fn().mockResolvedValue({
         data: {
           currentUser: {
@@ -3019,7 +4150,7 @@ describe('planning-view', () => {
               __typename: 'WorkItemTypesUserPreference',
             },
             workItemPreferencesWithType: {
-              sort: CREATED_DESC,
+              sort,
               __typename: 'WorkItemTypesUserPreference',
             },
             __typename: 'CurrentUser',
@@ -3056,14 +4187,678 @@ describe('planning-view', () => {
       });
     });
 
-    describe('when planningViewBoards feature flag is enabled', () => {
+    describe('when the status feature is not licensed', () => {
       beforeEach(async () => {
         await mountComponent({
-          provide: {
-            glFeatures: {
-              planningViewBoards: true,
+          provide: { hasStatusFeature: false },
+        });
+      });
+
+      it('does not enable the board in the view mode toggle or the drawer', () => {
+        expect(findViewModeToggle().props('isBoardEnabled')).toBe(false);
+        expect(findDisplaySettingsDrawer().props('isBoardEnabled')).toBe(false);
+      });
+    });
+
+    describe('grouping the list by status', () => {
+      const groupedListProvide = { glFeatures: { workItemGroupedList: true } };
+
+      const findGroupedListView = () => wrapper.findComponent(GroupedListView);
+
+      const mountGroupedList = (options = {}) =>
+        mountComponent({
+          ...options,
+          provide: { ...groupedListProvide, ...options.provide },
+          stubs: { GroupedListView: stubComponent(GroupedListView), ...options.stubs },
+        });
+
+      const expectGrouped = (grouped) => {
+        expect(findGroupedListView().exists()).toBe(grouped);
+        expect(findListView().exists()).toBe(!grouped);
+      };
+
+      it('offers the list group by option in the drawer', async () => {
+        await mountGroupedList();
+
+        expect(findDisplaySettingsDrawer().props()).toMatchObject({
+          canGroupList: true,
+          listGroupBy: 'none',
+        });
+        expectGrouped(false);
+      });
+
+      it('renders the grouped list from the group_by URL param', async () => {
+        await mountGroupedList({ route: { query: { group_by: 'status' } } });
+
+        expectGrouped(true);
+        expect(findGroupedListView().props()).toMatchObject({
+          rootPageFullPath: 'full/path',
+          groupBy: { property: 'status' },
+          visibleGroupsLoaded: true,
+          showEmptyGroups: true,
+        });
+        expect(findDisplaySettingsDrawer().props('listGroupBy')).toBe('status');
+        expect(findStateCountRow().classes()).toContain('gl-border-b-transparent');
+      });
+
+      describe('bulk editing the grouped list', () => {
+        beforeEach(async () => {
+          await mountGroupedList({
+            provide: { isGroup: false, canAdminIssue: true },
+            route: { query: { group_by: 'status' } },
+            stubs: { GlFormCheckbox },
+          });
+          findGroupedListView().vm.$emit('work-items-changed', { count: 2, ids: ['1', '2'] });
+          await nextTick();
+          findBulkEditStartButton().vm.$emit('click');
+          await nextTick();
+          findGroupedListView().vm.$emit('set-checked-issuable-ids', ['1']);
+          await nextTick();
+        });
+
+        it('offers bulk edit and passes the selection to the grouped list', () => {
+          expect(findGroupedListView().props()).toMatchObject({
+            showBulkEditSidebar: true,
+            checkedIssuableIds: ['1'],
+          });
+        });
+
+        it('closes bulk edit and clears the selection on a grouping change', async () => {
+          findDisplaySettingsDrawer().vm.$emit('group-by-change', 'none');
+          await waitForPromises();
+
+          expect(findListView().props()).toMatchObject({
+            showBulkEditSidebar: false,
+            checkedIssuableIds: [],
+          });
+        });
+      });
+
+      it('passes items updated in the detail panel to the grouped list', async () => {
+        await mountGroupedList({ route: { query: { group_by: 'status' } } });
+        const workItem = { id: 'gid://gitlab/WorkItem/1', state: 'OPEN' };
+
+        findDetailPanel().vm.$emit('work-item-updated', workItem);
+        await nextTick();
+
+        expect(findGroupedListView().props('updatedWorkItem')).toEqual(workItem);
+      });
+
+      it('passes an item loaded in the detail panel in list mode to a board that mounts later', async () => {
+        await mountGroupedList({
+          provide: { glFeatures: { workItemGroupedList: true } },
+          stubs: { BoardView: boardViewStub },
+        });
+        const workItem = { id: 'gid://gitlab/WorkItem/1', state: 'OPEN' };
+
+        findDetailPanel().vm.$emit('work-item-updated', workItem);
+        findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+        await waitForPromises();
+
+        expect(findBoardView().props('updatedWorkItem')).toEqual(workItem);
+      });
+
+      describe('when the detail panel changed the show param outside the router', () => {
+        it('keeps a closed panel closed', async () => {
+          await mountGroupedList({ route: { query: { show: 'closed-item' } } });
+          setWindowLocation('?');
+
+          findDisplaySettingsDrawer().vm.$emit('group-by-change', 'status');
+          await waitForPromises();
+
+          expect(router.currentRoute.query).not.toHaveProperty('show');
+        });
+
+        it('keeps an open panel open', async () => {
+          await mountGroupedList();
+          setWindowLocation('?show=open-item');
+
+          findDisplaySettingsDrawer().vm.$emit('group-by-change', 'status');
+          await waitForPromises();
+
+          expect(router.currentRoute.query.show).toBe('open-item');
+        });
+      });
+
+      describe('when the grouped list has pagination cursors', () => {
+        beforeEach(async () => {
+          await mountGroupedList({
+            route: { query: { page_after: 'cursor', last_page_size: '20', page_before: 'prev' } },
+          });
+        });
+
+        it('returns to the first page on a grouping change', async () => {
+          findDisplaySettingsDrawer().vm.$emit('group-by-change', 'status');
+          await waitForPromises();
+
+          expect(router.currentRoute.query).toMatchObject({ group_by: 'status' });
+          expect(router.currentRoute.query).not.toHaveProperty('page_after');
+          expect(router.currentRoute.query).not.toHaveProperty('page_before');
+          expect(router.currentRoute.query).not.toHaveProperty('last_page_size');
+        });
+      });
+
+      it.each(['unknown', 'constructor'])(
+        'ignores the group_by value %s, which has no grouping strategy',
+        async (groupBy) => {
+          await mountGroupedList({ route: { query: { group_by: groupBy } } });
+
+          expectGrouped(false);
+        },
+      );
+
+      describe.each`
+        groupBy     | urlGroupBy
+        ${'status'} | ${'status'}
+        ${'none'}   | ${undefined}
+      `('when the drawer grouping option is $groupBy', ({ groupBy, urlGroupBy }) => {
+        beforeEach(async () => {
+          await mountGroupedList({ route: { query: { group_by: 'status' } } });
+          userPreferenceMutationHandler.mockClear();
+        });
+
+        it(`sets group_by to ${urlGroupBy} without saving it`, async () => {
+          findDisplaySettingsDrawer().vm.$emit('group-by-change', groupBy);
+          await waitForPromises();
+
+          expect(router.currentRoute.query.group_by).toBe(urlGroupBy);
+          expect(userPreferenceMutationHandler).not.toHaveBeenCalledWith(
+            expect.objectContaining({ displaySettings: expect.objectContaining({ groupBy }) }),
+          );
+        });
+      });
+
+      describe('when the grouped list URL has no sort parameter', () => {
+        beforeEach(async () => {
+          setWindowLocation('?label_name[]=bug');
+          await mountGroupedList({ mockPreferencesHandler: preferencesHandlerWith({}, TITLE_ASC) });
+        });
+
+        it('keeps the saved sort', async () => {
+          findDisplaySettingsDrawer().vm.$emit('group-by-change', 'status');
+          await waitForPromises();
+
+          expect(findDisplaySettingsDrawer().props('sortKey')).toBe(TITLE_ASC);
+        });
+      });
+
+      it('does not offer the option in a saved view', async () => {
+        await mountGroupedList({
+          route: { name: 'savedView', params: { type: 'work_items', view_id: '3' } },
+        });
+
+        expect(findDisplaySettingsDrawer().props('canGroupList')).toBe(false);
+        expectGrouped(false);
+      });
+
+      it('keeps status grouping on a round trip from list to board and back', async () => {
+        await mountGroupedList({
+          provide: { glFeatures: { workItemGroupedList: true } },
+          stubs: { BoardView: boardViewStub },
+        });
+
+        findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+        await waitForPromises();
+
+        expect(router.currentRoute.query.group_by).toBe('status');
+        expect(findDisplaySettingsDrawer().props('canGroupList')).toBe(false);
+
+        findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_LIST);
+        await waitForPromises();
+
+        expect(findGroupedListView().exists()).toBe(true);
+      });
+
+      describe.each`
+        description                             | options
+        ${'the feature flag is off'}            | ${{ provide: { glFeatures: { workItemGroupedList: false } } }}
+        ${'the status feature is not licensed'} | ${{ provide: { hasStatusFeature: false } }}
+      `('when $description', ({ options }) => {
+        beforeEach(async () => {
+          await mountGroupedList({ ...options, route: { query: { group_by: 'status' } } });
+        });
+
+        it('does not offer the option or group the list', () => {
+          expect(findDisplaySettingsDrawer().props('canGroupList')).toBe(false);
+          expectGrouped(false);
+        });
+      });
+    });
+
+    describe.each(['list', 'board', 'table'])(
+      'when a signed-out user selects %s mode',
+      (viewMode) => {
+        beforeEach(async () => {
+          localStorage.setItem(
+            'full/path-work-items-display-settings',
+            JSON.stringify({
+              namespacePreferences: { hiddenMetadataKeys: ['labels'] },
+              commonPreferences: { shouldOpenItemsInSidePanel: false },
+            }),
+          );
+          await mountComponent({
+            isLoggedInValue: false,
+            provide: { glFeatures: { planningViewTable: true } },
+            stubs: { BoardView: boardViewStub, TableView: stubComponent(TableView) },
+          });
+          findViewModeToggle().vm.$emit('toggle-view-mode', viewMode);
+          await waitForPromises();
+        });
+
+        afterEach(() => {
+          localStorage.clear();
+        });
+
+        it('stores the view mode without replacing other settings or calling the server', () => {
+          expect(JSON.parse(localStorage.getItem('full/path-work-items-display-settings'))).toEqual(
+            {
+              namespacePreferences: { hiddenMetadataKeys: ['labels'], viewMode },
+              commonPreferences: { shouldOpenItemsInSidePanel: false },
             },
-          },
+          );
+          expect(userPreferenceMutationHandler).not.toHaveBeenCalled();
+        });
+      },
+    );
+
+    describe.each([
+      {
+        viewMode: 'list',
+        featureEnabled: true,
+        hasStatusFeature: true,
+        hasBoardViewMode: true,
+        expectedMode: 'list',
+      },
+      {
+        viewMode: 'board',
+        featureEnabled: true,
+        hasStatusFeature: true,
+        hasBoardViewMode: true,
+        expectedMode: 'board',
+      },
+      {
+        viewMode: 'table',
+        featureEnabled: true,
+        hasStatusFeature: true,
+        hasBoardViewMode: true,
+        expectedMode: 'table',
+      },
+      {
+        viewMode: 'board',
+        featureEnabled: true,
+        hasStatusFeature: false,
+        hasBoardViewMode: true,
+        expectedMode: 'list',
+      },
+      {
+        viewMode: 'board',
+        featureEnabled: true,
+        hasStatusFeature: true,
+        hasBoardViewMode: false,
+        expectedMode: 'list',
+      },
+      {
+        viewMode: 'table',
+        featureEnabled: false,
+        hasStatusFeature: true,
+        hasBoardViewMode: true,
+        expectedMode: 'list',
+      },
+      {
+        viewMode: 'board',
+        featureEnabled: true,
+        hasStatusFeature: true,
+        hasBoardViewMode: true,
+        expectedMode: 'list',
+        sessionViewMode: 'list',
+      },
+    ])(
+      'when signed out with stored mode $viewMode, flag $featureEnabled, status feature $hasStatusFeature, and board support $hasBoardViewMode',
+      ({
+        viewMode,
+        featureEnabled,
+        hasStatusFeature,
+        hasBoardViewMode,
+        expectedMode,
+        sessionViewMode,
+      }) => {
+        beforeEach(async () => {
+          resetPlanningViewState();
+          mockHasBoardViewMode = hasBoardViewMode;
+          if (sessionViewMode) {
+            setPlanningViewAllItemsFilters({
+              filterTokens: [],
+              sortKey: CREATED_DESC,
+              state: STATUS_OPEN,
+              viewMode: sessionViewMode,
+            });
+          }
+          localStorage.setItem(
+            'full/path-work-items-display-settings',
+            JSON.stringify({ namespacePreferences: { viewMode } }),
+          );
+          await mountComponent({
+            isLoggedInValue: false,
+            provide: {
+              hasStatusFeature,
+              glFeatures: { planningViewTable: featureEnabled },
+            },
+            stubs: { BoardView: boardViewStub, TableView: stubComponent(TableView) },
+          });
+        });
+
+        afterEach(() => {
+          localStorage.clear();
+        });
+
+        it('restores only an available view mode after a reload', () => {
+          expect(findDisplaySettingsDrawer().props('viewMode')).toBe(expectedMode);
+          expect(userPreferenceMutationHandler).not.toHaveBeenCalled();
+        });
+      },
+    );
+
+    describe('when signed out while metadata loads', () => {
+      beforeEach(() => {
+        localStorage.setItem(
+          'full/path-work-items-display-settings',
+          JSON.stringify({ namespacePreferences: { viewMode: 'board' } }),
+        );
+      });
+
+      afterEach(() => {
+        localStorage.clear();
+      });
+
+      it.each([
+        { statusEnabled: true, expectedMode: 'board' },
+        { statusEnabled: false, expectedMode: 'list' },
+        { statusEnabled: true, sessionViewMode: 'list', expectedMode: 'list' },
+        { statusEnabled: true, selectedMode: 'table', expectedMode: 'table' },
+      ])(
+        'restores $expectedMode with status $statusEnabled, page mode $sessionViewMode, and selection $selectedMode',
+        async ({ statusEnabled, sessionViewMode, selectedMode, expectedMode }) => {
+          const metadataLoading = ref(true);
+          const hasStatusFeature = ref(undefined);
+          if (sessionViewMode) {
+            setPlanningViewAllItemsFilters({
+              filterTokens: [],
+              sortKey: CREATED_DESC,
+              state: STATUS_OPEN,
+              viewMode: sessionViewMode,
+            });
+          }
+          await mountComponent({
+            isLoggedInValue: false,
+            provide: {
+              metadataLoading: computed(() => metadataLoading.value),
+              hasStatusFeature: computed(() => hasStatusFeature.value),
+              glFeatures: { planningViewTable: true },
+            },
+            stubs: { BoardView: boardViewStub, TableView: stubComponent(TableView) },
+          });
+
+          expect(findDisplaySettingsDrawer().props('viewMode')).toBe(sessionViewMode ?? 'board');
+          if (selectedMode) {
+            findViewModeToggle().vm.$emit('toggle-view-mode', selectedMode);
+            await nextTick();
+          }
+          hasStatusFeature.value = statusEnabled;
+          metadataLoading.value = false;
+          await waitForPromises();
+
+          expect(findDisplaySettingsDrawer().props('viewMode')).toBe(expectedMode);
+          expect(router.currentRoute.query.view_mode).toBe(expectedMode);
+          expect(userPreferenceMutationHandler).not.toHaveBeenCalled();
+        },
+      );
+    });
+
+    describe('view_mode URL param', () => {
+      const mountWithViews = (options = {}) =>
+        mountComponent({
+          provide: { glFeatures: { planningViewTable: true } },
+          stubs: { BoardView: boardViewStub, TableView: stubComponent(TableView) },
+          ...options,
+        });
+      const navigateToViewMode = async (viewMode) => {
+        await router.push({ query: { ...router.currentRoute.query, view_mode: viewMode } });
+        await nextTick();
+      };
+
+      beforeEach(() => {
+        resetPlanningViewState();
+      });
+
+      afterEach(() => {
+        setWindowLocation('?');
+      });
+
+      it('sets the URL parameter after toggling the view mode', async () => {
+        await mountWithViews();
+
+        findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_TABLE);
+        await waitForPromises();
+
+        expect(router.currentRoute.query.view_mode).toBe(VIEW_MODE_TABLE);
+      });
+
+      it('wins over the saved preference', async () => {
+        setWindowLocation('?view_mode=table');
+        await mountWithViews({
+          mockPreferencesHandler: preferencesHandlerWith({ viewMode: VIEW_MODE_BOARD }),
+        });
+
+        expect(findTableView().exists()).toBe(true);
+        expect(findBoardView().exists()).toBe(false);
+      });
+
+      it('is added to a URL with other params once the saved preference loads', async () => {
+        setWindowLocation('?state=opened');
+        await mountWithViews({
+          mockPreferencesHandler: preferencesHandlerWith({ viewMode: VIEW_MODE_TABLE }),
+        });
+
+        expect(router.currentRoute.query).toMatchObject({
+          state: 'opened',
+          view_mode: VIEW_MODE_TABLE,
+        });
+      });
+
+      describe('when there is no work item type, so saved preferences are skipped', () => {
+        beforeEach(async () => {
+          setWindowLocation('?state=opened');
+          await mountWithViews({
+            provide: {
+              glFeatures: { planningViewTable: true },
+              getWorkItemTypeConfiguration: jest.fn().mockReturnValue(undefined),
+              workItemTypesConfiguration: [
+                { id: 'gid://gitlab/WorkItems::Type/5', name: 'Task', isGroupWorkItemType: false },
+              ],
+            },
+          });
+        });
+
+        it('adds view_mode to the URL', () => {
+          expect(mockPreferencesQueryHandler).not.toHaveBeenCalled();
+          expect(router.currentRoute.query.view_mode).toBe(VIEW_MODE_LIST);
+        });
+      });
+
+      describe('when the table view mode is selected', () => {
+        beforeEach(async () => {
+          await mountWithViews();
+          findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_TABLE);
+          await waitForPromises();
+        });
+
+        it('restores the view_mode parameter after navigation removes it', async () => {
+          await router.replace({ query: null });
+          await waitForPromises();
+
+          expect(router.currentRoute.query.view_mode).toBe(VIEW_MODE_TABLE);
+          expect(findTableView().exists()).toBe(true);
+        });
+      });
+
+      describe('when the URL requests an unavailable board view', () => {
+        beforeEach(async () => {
+          setWindowLocation('?view_mode=board');
+          await mountComponent({ provide: { hasStatusFeature: false } });
+        });
+
+        it('falls back to the list', () => {
+          expect(findDisplaySettingsDrawer().props('viewMode')).toBe(VIEW_MODE_LIST);
+          expect(router.currentRoute.query.view_mode).toBe(VIEW_MODE_LIST);
+        });
+      });
+
+      describe('when it is missing and the work item types load before the preferences', () => {
+        it('waits for the saved view mode instead of showing the list skeleton', async () => {
+          const preferences = await preferencesHandlerWith({ viewMode: VIEW_MODE_TABLE })();
+          let resolvePreferences;
+          const workItemTypesConfiguration = ref([]);
+          await mountWithViews({
+            mockPreferencesHandler: jest.fn(
+              () =>
+                new Promise((resolve) => {
+                  resolvePreferences = resolve;
+                }),
+            ),
+            provide: {
+              glFeatures: { planningViewTable: true },
+              workItemTypesConfiguration: computed(() => workItemTypesConfiguration.value),
+            },
+          });
+
+          workItemTypesConfiguration.value = [
+            { id: 'gid://gitlab/WorkItems::Type/1', name: 'Issue', isGroupWorkItemType: false },
+          ];
+          await nextTick();
+
+          expect(findListView().props('isViewModeKnown')).toBe(false);
+
+          resolvePreferences(preferences);
+          await waitForPromises();
+
+          expect(findTableView().exists()).toBe(true);
+        });
+      });
+
+      describe('when signed out', () => {
+        const storeViewMode = (viewMode) =>
+          localStorage.setItem(
+            'full/path-work-items-display-settings',
+            JSON.stringify({ namespacePreferences: { viewMode } }),
+          );
+
+        afterEach(() => {
+          localStorage.clear();
+        });
+
+        it('starts in the stored view mode, without the list first', async () => {
+          storeViewMode(VIEW_MODE_TABLE);
+          await mountWithViews({ isLoggedInValue: false, skipLastWait: true });
+
+          expect(findTableView().props('isViewModeKnown')).toBe(true);
+          expect(findListView().exists()).toBe(false);
+
+          await waitForPromises();
+
+          expect(router.currentRoute.query.view_mode).toBe(VIEW_MODE_TABLE);
+          expect(mockPreferencesQueryHandler).not.toHaveBeenCalled();
+        });
+
+        it('prefers the view mode in the URL over the stored one', async () => {
+          storeViewMode(VIEW_MODE_TABLE);
+          setWindowLocation('?view_mode=list');
+          await mountWithViews({ isLoggedInValue: false });
+
+          expect(findListView().exists()).toBe(true);
+          expect(findTableView().exists()).toBe(false);
+        });
+
+        it('stores a toggled view mode locally and in the URL, not on the server', async () => {
+          await mountWithViews({ isLoggedInValue: false });
+
+          findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_TABLE);
+          await waitForPromises();
+
+          expect(
+            JSON.parse(localStorage.getItem('full/path-work-items-display-settings'))
+              .namespacePreferences.viewMode,
+          ).toBe(VIEW_MODE_TABLE);
+          expect(router.currentRoute.query.view_mode).toBe(VIEW_MODE_TABLE);
+          expect(userPreferenceMutationHandler).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('on back and forward navigation', () => {
+        it('switches to the view mode in the URL and remembers it', async () => {
+          await mountWithViews();
+
+          await navigateToViewMode(VIEW_MODE_TABLE);
+
+          expect(findTableView().exists()).toBe(true);
+          expect(planningViewAllItemsFilters.value.viewMode).toBe(VIEW_MODE_TABLE);
+          expect(userPreferenceMutationHandler).not.toHaveBeenCalled();
+        });
+
+        describe('when the list view has a bulk edit selection', () => {
+          beforeEach(async () => {
+            await mountWithViews();
+            findListView().vm.$emit('toggle-bulk-edit-sidebar', true);
+            findListView().vm.$emit('set-checked-issuable-ids', ['gid://gitlab/WorkItem/1']);
+            await nextTick();
+          });
+
+          it('clears the bulk edit selection on a round trip to board view', async () => {
+            await navigateToViewMode(VIEW_MODE_BOARD);
+            await navigateToViewMode(VIEW_MODE_LIST);
+
+            expect(findListView().props('showBulkEditSidebar')).toBe(false);
+            expect(findListView().props('checkedIssuableIds')).toEqual([]);
+          });
+        });
+
+        it('applies a view mode and filter together during navigation', async () => {
+          await mountWithViews();
+
+          await router.push({
+            query: {
+              ...router.currentRoute.query,
+              'label_name[]': 'bug',
+              view_mode: VIEW_MODE_TABLE,
+            },
+          });
+          await nextTick();
+
+          expect(findTableView().exists()).toBe(true);
+          expect(findFilteredSearchBar().props('initialFilterValue')).toContainEqual({
+            type: TOKEN_TYPE_LABEL,
+            value: { data: 'bug', operator: OPERATOR_IS },
+          });
+          expect(planningViewAllItemsFilters.value.viewMode).toBe(VIEW_MODE_TABLE);
+          expect(planningViewAllItemsFilters.value.filterTokens).toContainEqual({
+            type: TOKEN_TYPE_LABEL,
+            value: { data: 'bug', operator: OPERATOR_IS },
+          });
+        });
+
+        it('ignores a view mode that is not available', async () => {
+          await mountComponent({ provide: { hasStatusFeature: false } });
+
+          await navigateToViewMode(VIEW_MODE_BOARD);
+
+          expect(findListView().exists()).toBe(true);
+          expect(findBoardView().exists()).toBe(false);
+        });
+      });
+    });
+
+    describe('when the board view is available', () => {
+      beforeEach(async () => {
+        await mountComponent({
           stubs: {
             WorkItemsSavedViewsSelectors: savedViewsSelectorsStub,
             BoardView: boardViewStub,
@@ -3075,8 +4870,13 @@ describe('planning-view', () => {
         expect(findDisplaySettingsDrawer().props('viewMode')).toBe(VIEW_MODE_LIST);
       });
 
-      it('switches to board view when the drawer emits toggle-view-mode with "board"', async () => {
-        findDisplaySettingsDrawer().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+      it('enables the board in the view mode toggle and the drawer', () => {
+        expect(findViewModeToggle().props('isBoardEnabled')).toBe(true);
+        expect(findDisplaySettingsDrawer().props('isBoardEnabled')).toBe(true);
+      });
+
+      it('switches to board view through the view mode toggle', async () => {
+        findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
         await waitForPromises();
 
         expect(findListView().exists()).toBe(false);
@@ -3085,7 +4885,7 @@ describe('planning-view', () => {
       });
 
       it('passes rootPageFullPath and queryVariables to the board view', async () => {
-        findDisplaySettingsDrawer().vm.$emit('toggle-view-mode', 'board');
+        findViewModeToggle().vm.$emit('toggle-view-mode', 'board');
         await waitForPromises();
 
         expect(findBoardView().props('rootPageFullPath')).toBe('full/path');
@@ -3096,17 +4896,250 @@ describe('planning-view', () => {
         });
       });
 
-      it('passes the preselected work item type to the board view for in-column creation', async () => {
-        findDisplaySettingsDrawer().vm.$emit('toggle-view-mode', 'board');
-        await waitForPromises();
+      describe('when the board view is shown', () => {
+        beforeEach(async () => {
+          findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+          await waitForPromises();
+        });
 
-        expect(findBoardView().props('preselectedWorkItemType')).toBe('Issue');
+        it('passes hasWorkItems and its loading state to the board view', () => {
+          expect(findBoardView().props()).toMatchObject({
+            hasWorkItems: true,
+            hasWorkItemsLoading: false,
+          });
+        });
+
+        describe('when the board emits work-item-created', () => {
+          beforeEach(async () => {
+            defaultHasWorkItemsHandler.mockClear();
+
+            findBoardView().vm.$emit('work-item-created', {});
+            await waitForPromises();
+          });
+
+          it('refetches hasWorkItems so the columns replace the empty state', () => {
+            expect(defaultHasWorkItemsHandler).toHaveBeenCalledTimes(1);
+          });
+        });
+      });
+
+      describe('when hasWorkItems fails and a refetch then finds no work items', () => {
+        beforeEach(async () => {
+          await mountComponent({
+            // vue-apollo retries once after an error, so both the first request and the retry fail.
+            hasWorkItemsHandler: jest
+              .fn()
+              .mockRejectedValueOnce(new Error('Network error'))
+              .mockRejectedValueOnce(new Error('Network error'))
+              .mockResolvedValue({
+                data: { namespace: { id: 'namespace', workItems: { timeLimitedCount: 0 } } },
+              }),
+            stubs: {
+              WorkItemsSavedViewsSelectors: savedViewsSelectorsStub,
+              BoardView: boardViewStub,
+            },
+          });
+          findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+          await waitForPromises();
+        });
+
+        it('keeps the columns while the failure stands, then shows the empty state', async () => {
+          expect(findBoardView().props('hasWorkItems')).toBe(true);
+
+          findBoardView().vm.$emit('work-item-created', {});
+          await waitForPromises();
+
+          expect(findBoardView().props('hasWorkItems')).toBe(false);
+        });
+      });
+
+      describe('when hasWorkItems exceeds the time limit', () => {
+        beforeEach(async () => {
+          await mountComponent({
+            hasWorkItemsHandler: jest.fn().mockResolvedValue({
+              data: { namespace: { id: 'namespace', workItems: { timeLimitedCount: null } } },
+            }),
+            stubs: {
+              WorkItemsSavedViewsSelectors: savedViewsSelectorsStub,
+              BoardView: boardViewStub,
+            },
+          });
+          findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+          await waitForPromises();
+        });
+
+        it('keeps the columns instead of showing the empty state', () => {
+          expect(findBoardView().props('hasWorkItems')).toBe(true);
+        });
+      });
+
+      describe('when the board view is shown for a namespace with no work items', () => {
+        const findBoardEmptyStateModal = () => findEmptyState().findComponent(CreateWorkItemModal);
+
+        beforeEach(async () => {
+          await mountComponent({
+            hasWorkItemsHandler: emptyHasWorkItemsHandler,
+            stubs: {
+              WorkItemsSavedViewsSelectors: savedViewsSelectorsStub,
+              BoardView: stubComponent(boardViewStub, {
+                template: '<div><slot name="empty-state"></slot></div>',
+              }),
+            },
+          });
+          findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+          await waitForPromises();
+        });
+
+        it('fills the board empty state with the list empty state', () => {
+          expect(findBoardView().props('hasWorkItems')).toBe(false);
+          expect(findEmptyState().props('hasProjects')).toBe(true);
+        });
+
+        it('offers the list create modal with the board create source', () => {
+          expect(findBoardEmptyStateModal().props()).toMatchObject({
+            creationContext: CREATION_CONTEXT_LIST_ROUTE,
+            createSource: 'work_item_board',
+          });
+        });
+
+        describe('when an item is created from the empty state', () => {
+          beforeEach(async () => {
+            emptyHasWorkItemsHandler.mockClear();
+            defaultCountsOnlyHandler.mockClear();
+
+            findBoardEmptyStateModal().vm.$emit('work-item-created', {});
+            await waitForPromises();
+          });
+
+          it('refetches hasWorkItems and the counts so the columns replace the empty state', () => {
+            expect(emptyHasWorkItemsHandler).toHaveBeenCalledTimes(1);
+            expect(defaultCountsOnlyHandler).toHaveBeenCalledTimes(1);
+          });
+        });
+      });
+
+      describe('when the board shows its empty state for a namespace with work items', () => {
+        beforeEach(async () => {
+          await mountComponent({
+            stubs: {
+              WorkItemsSavedViewsSelectors: savedViewsSelectorsStub,
+              BoardView: stubComponent(boardViewStub, {
+                template: '<div><slot name="empty-state"></slot></div>',
+              }),
+              FilterEmptyState,
+              GlEmptyState: stubComponent(GlEmptyState, { template: RENDER_ALL_SLOTS_TEMPLATE }),
+            },
+          });
+          findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+          await waitForPromises();
+        });
+
+        it('fills the board empty state with the no results state', () => {
+          expect(findBoardView().props('hasWorkItems')).toBe(true);
+          expect(findFilterEmptyState().findComponent(GlEmptyState).props()).toMatchObject({
+            title: 'No results found',
+            description: 'To widen your search, change or remove filters above.',
+          });
+          expect(findEmptyState().exists()).toBe(false);
+        });
+      });
+
+      describe('when the board reaches its group limit', () => {
+        const findGroupLimitWarning = () => wrapper.findByTestId('board-group-limit-warning');
+        const findGroupLimitLink = () => wrapper.findComponentByTestId('board-group-limit-link');
+
+        beforeEach(async () => {
+          await mountComponent({
+            stubs: {
+              WorkItemsSavedViewsSelectors: savedViewsSelectorsStub,
+              BoardView: boardViewStub,
+              GlSprintf,
+            },
+          });
+          findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+          await waitForPromises();
+
+          findBoardView().vm.$emit('group-limit-change', 30);
+          await nextTick();
+        });
+
+        it('shows a warning next to the item count', () => {
+          expect(findGroupLimitWarning().text()).toBe(
+            'Boards show up to 25 groups at a time. Showing the first 25 of 30. Choose groups',
+          );
+        });
+
+        it('hides the warning once the board is back within the limit', async () => {
+          findBoardView().vm.$emit('group-limit-change', 0);
+          await nextTick();
+
+          expect(findGroupLimitWarning().exists()).toBe(false);
+        });
+
+        it('hides the group limit warning on leaving board view', async () => {
+          findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_LIST);
+          await waitForPromises();
+
+          expect(findGroupLimitWarning().exists()).toBe(false);
+        });
+
+        describe('when Choose groups is clicked', () => {
+          beforeEach(async () => {
+            findGroupLimitLink().vm.$emit('click');
+            await nextTick();
+          });
+
+          it('opens the drawer on the group by page', () => {
+            expect(findDisplaySettingsDrawer().props('open')).toBe(true);
+            expect(findDisplaySettingsDrawer().props('page')).toBe('groupBy');
+          });
+
+          it('goes back to the root page the next time the Display button is used', async () => {
+            findDisplaySettingsButton().vm.$emit('click');
+            await nextTick();
+
+            expect(findDisplaySettingsDrawer().props('page')).toBe('root');
+          });
+
+          it('returns the drawer to its root page on leaving board view', async () => {
+            findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_LIST);
+            await waitForPromises();
+
+            expect(findDisplaySettingsDrawer().props('page')).toBe('root');
+          });
+
+          it('re-opens the group by page after the drawer navigates itself back to root', async () => {
+            findDisplaySettingsDrawer().vm.$emit('page-change', 'root');
+            await nextTick();
+
+            findGroupLimitLink().vm.$emit('click');
+            await nextTick();
+
+            expect(findDisplaySettingsDrawer().props('page')).toBe('groupBy');
+          });
+        });
+      });
+
+      describe('when the board asks for the display settings', () => {
+        beforeEach(async () => {
+          findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+          await waitForPromises();
+
+          findDisplaySettingsDrawer().vm.$emit('page-change', 'groupBy');
+          findBoardView().vm.$emit('open-display-settings');
+          await nextTick();
+        });
+
+        it('opens the drawer on the root page', () => {
+          expect(findDisplaySettingsDrawer().props('open')).toBe(true);
+          expect(findDisplaySettingsDrawer().props('page')).toBe('root');
+        });
       });
 
       describe('when board card is selected', () => {
         it('opens the detail panel and marks the card active', async () => {
           const payload = { id: 'gid://gitlab/WorkItem/1', iid: '1' };
-          findDisplaySettingsDrawer().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+          findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
           await waitForPromises();
 
           findBoardView().vm.$emit('set-active-item', payload);
@@ -3117,60 +5150,65 @@ describe('planning-view', () => {
           expect(findBoardView().props('activeItem')).toEqual(payload);
         });
 
-        it('keeps the detail panel open when switching from board to list view', async () => {
-          const payload = { id: 'gid://gitlab/WorkItem/1', iid: '1' };
-          findDisplaySettingsDrawer().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
-          await waitForPromises();
+        describe('when the detail panel is open for a board card', () => {
+          let payload;
 
-          findBoardView().vm.$emit('set-active-item', payload);
-          await waitForPromises();
+          beforeEach(async () => {
+            payload = { id: 'gid://gitlab/WorkItem/1', iid: '1' };
+            findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+            await waitForPromises();
 
-          findDisplaySettingsDrawer().vm.$emit('toggle-view-mode', VIEW_MODE_LIST);
-          await waitForPromises();
-
-          expect(findBoardView().exists()).toBe(false);
-          expect(findDetailPanel().props('open')).toBe(true);
-          expect(findDetailPanel().props('activeItem')).toEqual(payload);
-          expect(findListView().props('activeItem')).toEqual(payload);
-        });
-
-        it('disables the side panel on the board when the preference is off', async () => {
-          await mountComponent({
-            provide: {
-              glFeatures: {
-                planningViewBoards: true,
-              },
-            },
-            stubs: {
-              WorkItemsSavedViewsSelectors: savedViewsSelectorsStub,
-              BoardView: boardViewStub,
-            },
-            mockPreferencesHandler: jest.fn().mockResolvedValue({
-              data: {
-                currentUser: {
-                  __typename: 'CurrentUser',
-                  id: 'gid://gitlab/User/1',
-                  userPreferences: {
-                    __typename: 'UserPreferences',
-                    workItemsDisplaySettings: { shouldOpenItemsInSidePanel: false },
-                  },
-                  workItemPreferences: null,
-                  workItemPreferencesWithType: null,
-                },
-              },
-            }),
+            findBoardView().vm.$emit('set-active-item', payload);
+            await waitForPromises();
           });
 
-          findDisplaySettingsDrawer().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
-          await waitForPromises();
+          it('keeps the detail panel open on switching to list view', async () => {
+            findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_LIST);
+            await waitForPromises();
 
-          expect(findBoardView().props('detailPanelEnabled')).toBe(false);
-          expect(findDetailPanel().exists()).toBe(false);
+            expect(findBoardView().exists()).toBe(false);
+            expect(findDetailPanel().props('open')).toBe(true);
+            expect(findDetailPanel().props('activeItem')).toEqual(payload);
+            expect(findListView().props('activeItem')).toEqual(payload);
+          });
+        });
+
+        describe('when the side panel preference is off', () => {
+          beforeEach(async () => {
+            await mountComponent({
+              stubs: {
+                WorkItemsSavedViewsSelectors: savedViewsSelectorsStub,
+                BoardView: boardViewStub,
+              },
+              mockPreferencesHandler: jest.fn().mockResolvedValue({
+                data: {
+                  currentUser: {
+                    __typename: 'CurrentUser',
+                    id: 'gid://gitlab/User/1',
+                    userPreferences: {
+                      __typename: 'UserPreferences',
+                      workItemsDisplaySettings: { shouldOpenItemsInSidePanel: false },
+                    },
+                    workItemPreferences: null,
+                    workItemPreferencesWithType: null,
+                  },
+                },
+              }),
+            });
+          });
+
+          it('disables the side panel on the board', async () => {
+            findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+            await waitForPromises();
+
+            expect(findBoardView().props('detailPanelEnabled')).toBe(false);
+            expect(findDetailPanel().exists()).toBe(false);
+          });
         });
       });
 
       it('enforces Manual sort on the board and restores the list sort on exit', async () => {
-        findDisplaySettingsDrawer().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+        findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
         await waitForPromises();
 
         expect(findDisplaySettingsDrawer().props('sortOptions')).toEqual([
@@ -3178,50 +5216,84 @@ describe('planning-view', () => {
         ]);
         expect(findDisplaySettingsDrawer().props('sortKey')).toBe(RELATIVE_POSITION_ASC);
 
-        findDisplaySettingsDrawer().vm.$emit('toggle-view-mode', VIEW_MODE_LIST);
+        findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_LIST);
         await waitForPromises();
 
         expect(findDisplaySettingsDrawer().props('sortOptions').length).toBeGreaterThan(1);
         expect(findDisplaySettingsDrawer().props('sortKey')).toBe(CREATED_DESC);
       });
 
-      it('does not persist the sort when the locked Manual option is selected on the board', async () => {
-        findDisplaySettingsDrawer().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+      it('does not persist the locked Manual sort selected on the board', async () => {
+        findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
         await waitForPromises();
 
         findDisplaySettingsDrawer().vm.$emit('sort', RELATIVE_POSITION_ASC);
         await waitForPromises();
 
-        expect(userPreferenceMutationHandler).not.toHaveBeenCalled();
+        expect(userPreferenceMutationHandler).not.toHaveBeenCalledWith(
+          expect.objectContaining({ sort: RELATIVE_POSITION_ASC }),
+        );
 
         // The list sort is preserved so it is restored on exit.
-        findDisplaySettingsDrawer().vm.$emit('toggle-view-mode', VIEW_MODE_LIST);
+        findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_LIST);
         await waitForPromises();
 
         expect(findDisplaySettingsDrawer().props('sortKey')).toBe(CREATED_DESC);
       });
 
-      it('switches back to list view when the drawer emits toggle-view-mode with "list"', async () => {
-        findDisplaySettingsDrawer().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
-        await waitForPromises();
-        findDisplaySettingsDrawer().vm.$emit('toggle-view-mode', VIEW_MODE_LIST);
-        await waitForPromises();
+      describe('when the board view is active', () => {
+        beforeEach(async () => {
+          findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+          await waitForPromises();
+        });
 
-        expect(findListView().exists()).toBe(true);
-        expect(findBoardView().exists()).toBe(false);
-        expect(findDisplaySettingsDrawer().props('viewMode')).toBe('list');
+        it('switches back to list view through the view mode toggle', async () => {
+          findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_LIST);
+          await waitForPromises();
+
+          expect(findListView().exists()).toBe(true);
+          expect(findBoardView().exists()).toBe(false);
+          expect(findDisplaySettingsDrawer().props('viewMode')).toBe('list');
+        });
+      });
+
+      describe('tracking', () => {
+        const { bindInternalEventDocument } = useMockInternalEventsTracking();
+
+        it('tracks switching to board view', async () => {
+          const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+
+          findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+          await waitForPromises();
+
+          expect(trackEventSpy).toHaveBeenCalledWith(
+            'switch_view_mode_on_work_item_planning_view',
+            { label: 'board' },
+            undefined,
+          );
+        });
+
+        it('tracks switching back to list view', async () => {
+          findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+          await waitForPromises();
+          const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+
+          findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_LIST);
+          await waitForPromises();
+
+          expect(trackEventSpy).toHaveBeenCalledWith(
+            'switch_view_mode_on_work_item_planning_view',
+            { label: 'list' },
+            undefined,
+          );
+        });
       });
 
       it('persists view mode for All Items', async () => {
-        findDisplaySettingsDrawer().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+        findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
         await waitForPromises();
 
         await mountComponent({
-          provide: {
-            glFeatures: {
-              planningViewBoards: true,
-            },
-          },
           stubs: {
             WorkItemsSavedViewsSelectors: savedViewsSelectorsStub,
             BoardView: boardViewStub,
@@ -3233,14 +5305,86 @@ describe('planning-view', () => {
         expect(findListView().exists()).toBe(false);
       });
 
+      it('persists the view mode to the namespace preferences', async () => {
+        const mutationHandler = userPrefUpdateHandlerWith({ viewMode: VIEW_MODE_BOARD });
+        await mountComponent({
+          stubs: {
+            WorkItemsSavedViewsSelectors: savedViewsSelectorsStub,
+            BoardView: boardViewStub,
+          },
+          userPreferenceMutationResponse: mutationHandler,
+        });
+
+        findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+        await waitForPromises();
+
+        expect(mutationHandler).toHaveBeenCalledWith({
+          namespace: 'full/path',
+          displaySettings: { viewMode: VIEW_MODE_BOARD },
+        });
+      });
+
+      it('restores the persisted board view mode with no session state, as after a reload', async () => {
+        resetPlanningViewState();
+        setWindowLocation('?');
+        await mountComponent({
+          stubs: {
+            WorkItemsSavedViewsSelectors: savedViewsSelectorsStub,
+            BoardView: boardViewStub,
+          },
+          mockPreferencesHandler: preferencesHandlerWith({ viewMode: VIEW_MODE_BOARD }),
+        });
+
+        expect(findBoardView().exists()).toBe(true);
+        expect(findDisplaySettingsDrawer().props('viewMode')).toBe(VIEW_MODE_BOARD);
+      });
+
+      it('opens the board from the view_mode URL param without a list skeleton first', async () => {
+        resetPlanningViewState();
+        setWindowLocation('?view_mode=board');
+        const metadataLoading = ref(true);
+        await mountComponent({
+          provide: {
+            metadataLoading: computed(() => metadataLoading.value),
+            // Arrives with the metadata, so the board is unavailable until it loads.
+            hasStatusFeature: computed(() => !metadataLoading.value),
+          },
+          stubs: {
+            WorkItemsSavedViewsSelectors: savedViewsSelectorsStub,
+            BoardView: boardViewStub,
+          },
+        });
+
+        expect(findListView().props('isViewModeKnown')).toBe(false);
+
+        metadataLoading.value = false;
+        await nextTick();
+
+        expect(findBoardView().exists()).toBe(true);
+        expect(findListView().exists()).toBe(false);
+      });
+
+      describe('when board view is saved but the board flag is off', () => {
+        beforeEach(async () => {
+          resetPlanningViewState();
+          await mountComponent({
+            mockPreferencesHandler: preferencesHandlerWith({ viewMode: VIEW_MODE_BOARD }),
+          });
+        });
+
+        it('falls back to list', () => {
+          expect(findListView().exists()).toBe(true);
+        });
+      });
+
       describe('when creating a new saved view in board mode', () => {
         beforeEach(async () => {
-          findDisplaySettingsDrawer().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+          findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
           await waitForPromises();
         });
 
         it('saves the current view mode', async () => {
-          findFilteredSearchBar().vm.$emit('onFilter', [
+          findFilteredSearchBar().vm.$emit('on-filter', [
             { type: TOKEN_TYPE_AUTHOR, value: { data: 'homer', operator: OPERATOR_IS } },
           ]);
           await nextTick();
@@ -3253,11 +5397,20 @@ describe('planning-view', () => {
         });
       });
 
+      it('sizes the page to the panel only while the board is shown', async () => {
+        expect(findIndexLayout().classes()).not.toContain('planning-view-board');
+
+        findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+        await waitForPromises();
+
+        expect(findIndexLayout().classes()).toContain('planning-view-board');
+      });
+
       describe('when board-view emits set-error', () => {
         const message = 'Something went wrong when fetching the board columns.';
 
         beforeEach(async () => {
-          findDisplaySettingsDrawer().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+          findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
           await waitForPromises();
           findBoardView().vm.$emit('set-error', message);
           await nextTick();
@@ -3269,16 +5422,228 @@ describe('planning-view', () => {
       });
     });
 
+    describe('when planningViewTable feature flag is enabled', () => {
+      const tableProvideAndStubs = {
+        provide: { glFeatures: { planningViewTable: true } },
+        stubs: {
+          WorkItemsSavedViewsSelectors: savedViewsSelectorsStub,
+          TableView: stubComponent(TableView),
+        },
+      };
+
+      describe('when the table view mode is selected', () => {
+        let mutationHandler;
+
+        beforeEach(async () => {
+          mutationHandler = userPrefUpdateHandlerWith({ viewMode: VIEW_MODE_TABLE });
+          await mountComponent({
+            ...tableProvideAndStubs,
+            userPreferenceMutationResponse: mutationHandler,
+          });
+
+          findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_TABLE);
+          await waitForPromises();
+        });
+
+        it('swaps the list view for the table view', () => {
+          expect(findListView().exists()).toBe(false);
+          expect(findTableView().exists()).toBe(true);
+          expect(findDisplaySettingsDrawer().props('viewMode')).toBe(VIEW_MODE_TABLE);
+        });
+
+        it('passes the same data to the table view as to the list view', () => {
+          expect(findTableView().props()).toMatchObject({
+            rootPageFullPath: 'full/path',
+            queryVariables: expect.objectContaining({ fullPath: 'full/path' }),
+          });
+        });
+
+        it('persists the table view mode to the namespace preferences', () => {
+          expect(mutationHandler).toHaveBeenCalledWith({
+            namespace: 'full/path',
+            displaySettings: { viewMode: VIEW_MODE_TABLE },
+          });
+        });
+
+        it('hides the item count row border, which the table would double up on', () => {
+          expect(findStateCountRow().classes()).toContain('gl-border-b-transparent');
+        });
+      });
+
+      describe('when the table view mode is persisted and there is no session state, as after a reload', () => {
+        beforeEach(async () => {
+          resetPlanningViewState();
+          await mountComponent({
+            ...tableProvideAndStubs,
+            mockPreferencesHandler: preferencesHandlerWith({ viewMode: VIEW_MODE_TABLE }),
+          });
+        });
+
+        it('restores the table view mode', () => {
+          expect(findTableView().exists()).toBe(true);
+          expect(findDisplaySettingsDrawer().props('viewMode')).toBe(VIEW_MODE_TABLE);
+        });
+      });
+
+      describe('column management', () => {
+        it('lets logged-in users manage table columns', async () => {
+          resetPlanningViewState();
+          await mountComponent({
+            ...tableProvideAndStubs,
+            mockPreferencesHandler: preferencesHandlerWith({ viewMode: VIEW_MODE_TABLE }),
+          });
+
+          expect(findTableView().props('canManageColumns')).toBe(true);
+        });
+
+        it('does not let logged-out users manage table columns', async () => {
+          resetPlanningViewState();
+          await mountComponent({ ...tableProvideAndStubs, isLoggedInValue: false });
+
+          findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_TABLE);
+          await waitForPromises();
+
+          expect(findTableView().props('canManageColumns')).toBe(false);
+        });
+
+        it('does not pass canManageColumns to the list view', async () => {
+          resetPlanningViewState();
+          await mountComponent(tableProvideAndStubs);
+
+          expect(findListView().attributes('can-manage-columns')).toBeUndefined();
+        });
+      });
+
+      describe('when the table view changes its columns', () => {
+        const mountTable = async (mutationHandler) => {
+          resetPlanningViewState();
+          await mountComponent({
+            ...tableProvideAndStubs,
+            mockPreferencesHandler: preferencesHandlerWith({
+              viewMode: VIEW_MODE_TABLE,
+              hiddenMetadataKeys: ['labels'],
+            }),
+            userPreferenceMutationResponse: mutationHandler,
+          });
+        };
+
+        it('persists a column reorder, merged with existing display settings', async () => {
+          const mutationHandler = userPrefUpdateHandlerWith({});
+          await mountTable(mutationHandler);
+
+          findTableView().vm.$emit('update-table-settings', {
+            tableColumnOrder: ['status', 'reference'],
+          });
+          await waitForPromises();
+
+          expect(mutationHandler).toHaveBeenCalledWith({
+            namespace: 'full/path',
+            displaySettings: {
+              viewMode: VIEW_MODE_TABLE,
+              hiddenMetadataKeys: ['labels'],
+              tableColumnOrder: ['status', 'reference'],
+            },
+          });
+        });
+
+        it('persists a hidden column as a hidden field', async () => {
+          const mutationHandler = userPrefUpdateHandlerWith({});
+          await mountTable(mutationHandler);
+
+          findTableView().vm.$emit('update-table-settings', {
+            hiddenMetadataKeys: ['labels', 'status'],
+          });
+          await waitForPromises();
+
+          expect(mutationHandler).toHaveBeenCalledWith({
+            namespace: 'full/path',
+            displaySettings: {
+              viewMode: VIEW_MODE_TABLE,
+              hiddenMetadataKeys: ['labels', 'status'],
+            },
+          });
+        });
+
+        describe('on a saved view', () => {
+          const mountSavedViewTable = async () => {
+            resetPlanningViewState();
+            const savedView = {
+              ...singleSavedView[0],
+              displaySettings: { viewMode: VIEW_MODE_TABLE },
+            };
+            await mountComponent({
+              ...tableProvideAndStubs,
+              savedViewHandler: jest
+                .fn()
+                .mockResolvedValue(savedViewResponseFactory({ savedViews: [savedView] })),
+              route: { name: 'savedView', params: { type: 'work_items', view_id: '3' } },
+            });
+            await waitForPromises();
+          };
+
+          it('writes a column reorder to the localStorage draft without calling the mutation', async () => {
+            await mountSavedViewTable();
+
+            findTableView().vm.$emit('update-table-settings', {
+              tableColumnOrder: ['status', 'reference'],
+            });
+            await nextTick();
+
+            expect(localStorage.setItem).toHaveBeenCalledWith(
+              'full/path-saved-view-3',
+              expect.stringContaining('"tableColumnOrder":["status","reference"]'),
+            );
+            expect(userPreferenceMutationHandler).not.toHaveBeenCalled();
+            expect(findUpdateViewButton().exists()).toBe(true);
+          });
+
+          it('writes a hidden column to the localStorage draft without calling the mutation', async () => {
+            await mountSavedViewTable();
+
+            findTableView().vm.$emit('update-table-settings', {
+              hiddenMetadataKeys: ['status'],
+            });
+            await nextTick();
+
+            expect(localStorage.setItem).toHaveBeenCalledWith(
+              'full/path-saved-view-3',
+              expect.stringContaining('"hiddenMetadataKeys":["status"]'),
+            );
+            expect(userPreferenceMutationHandler).not.toHaveBeenCalled();
+            expect(findUpdateViewButton().exists()).toBe(true);
+          });
+        });
+      });
+    });
+
+    describe('when the persisted view mode is table but planningViewTable feature flag is disabled', () => {
+      beforeEach(async () => {
+        resetPlanningViewState();
+        await mountComponent({
+          mockPreferencesHandler: preferencesHandlerWith({ viewMode: VIEW_MODE_TABLE }),
+        });
+      });
+
+      it('falls back to the list view', () => {
+        expect(findListView().exists()).toBe(true);
+        expect(findTableView().exists()).toBe(false);
+      });
+
+      it('keeps the item count row border', () => {
+        expect(findStateCountRow().classes()).toContain('gl-border-b');
+        expect(findStateCountRow().classes()).not.toContain('gl-border-b-transparent');
+      });
+    });
+
     describe('board feedback link', () => {
       const findBoardFeedbackLink = () => wrapper.findByTestId('board-feedback-link');
 
-      describe('when planningViewBoards is enabled and board view is active', () => {
+      describe('when board view is active', () => {
         beforeEach(async () => {
           await mountComponent({
-            provide: { glFeatures: { planningViewBoards: true } },
             stubs: { BoardView: boardViewStub },
           });
-          findDisplaySettingsDrawer().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+          findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
           await waitForPromises();
         });
 
@@ -3288,7 +5653,7 @@ describe('planning-view', () => {
 
         it('links to the feedback work item', () => {
           expect(findBoardFeedbackLink().attributes('href')).toBe(
-            'https://gitlab.com/gitlab-org/gitlab/-/work_items/607858',
+            'https://gitlab.com/gitlab-org/gitlab/-/work_items/632391',
           );
         });
 
@@ -3297,23 +5662,9 @@ describe('planning-view', () => {
         });
       });
 
-      describe('when planningViewBoards is enabled but list view is active', () => {
+      describe('when list view is active', () => {
         beforeEach(async () => {
-          await mountComponent({
-            provide: { glFeatures: { planningViewBoards: true } },
-          });
-        });
-
-        it('does not render the feedback link', () => {
-          expect(findBoardFeedbackLink().exists()).toBe(false);
-        });
-      });
-
-      describe('when planningViewBoards is disabled', () => {
-        beforeEach(async () => {
-          await mountComponent({
-            provide: { glFeatures: { planningViewBoards: false } },
-          });
+          await mountComponent();
         });
 
         it('does not render the feedback link', () => {
@@ -3326,11 +5677,6 @@ describe('planning-view', () => {
       const mountSavedViewWithDrawer = async (savedViewOverride = {}) => {
         const savedView = { ...singleSavedView[0], ...savedViewOverride };
         await mountComponent({
-          provide: {
-            glFeatures: {
-              planningViewBoards: true,
-            },
-          },
           savedViewHandler: jest
             .fn()
             .mockResolvedValue(savedViewResponseFactory({ savedViews: [savedView] })),
@@ -3354,7 +5700,7 @@ describe('planning-view', () => {
         beforeEach(async () => {
           await mountSavedViewWithDrawer({ displaySettings: { viewMode: VIEW_MODE_LIST } });
 
-          findDisplaySettingsDrawer().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+          findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
           await nextTick();
         });
 
@@ -3363,14 +5709,17 @@ describe('planning-view', () => {
           expect(findUpdateViewButton().exists()).toBe(true);
         });
 
-        it('persists the chosen view mode to the localStorage draft', () => {
-          expect(localStorage.setItem).toHaveBeenCalledWith(
-            'full/path-saved-view-3',
-            expect.stringContaining(`"viewMode":"${VIEW_MODE_BOARD}"`),
-          );
+        it('persists the chosen view mode to the localStorage draft without calling the mutation', async () => {
+          await waitForPromises();
+
+          expect(JSON.parse(localStorage.getItem('full/path-saved-view-3'))).toMatchObject({
+            viewMode: VIEW_MODE_BOARD,
+            displaySettings: { namespacePreferences: { viewMode: VIEW_MODE_BOARD } },
+          });
+          expect(userPreferenceMutationHandler).not.toHaveBeenCalled();
         });
 
-        it('reverts to the saved view mode when "Reset to defaults" is clicked', async () => {
+        it('reverts to the saved view mode on Reset to defaults', async () => {
           findResetViewButton().vm.$emit('click');
           await nextTick();
 
@@ -3379,24 +5728,28 @@ describe('planning-view', () => {
           expect(findUpdateViewButton().exists()).toBe(false);
         });
 
-        it('sends the chosen view mode in the displaySettings payload when "Save changes" is clicked', async () => {
-          saveSavedView.mockResolvedValue({
-            data: {
-              workItemSavedViewUpdate: {
-                errors: [],
-                savedView: singleSavedView[0],
+        describe('when saving the view mode change succeeds', () => {
+          beforeEach(() => {
+            saveSavedView.mockResolvedValue({
+              data: {
+                workItemSavedViewUpdate: {
+                  errors: [],
+                  savedView: singleSavedView[0],
+                },
               },
-            },
+            });
           });
 
-          await findUpdateViewButton().vm.$emit('click');
-          await waitForPromises();
+          it('sends the chosen view mode in the displaySettings payload on Save changes', async () => {
+            await findUpdateViewButton().vm.$emit('click');
+            await waitForPromises();
 
-          expect(saveSavedView).toHaveBeenCalledWith(
-            expect.objectContaining({
-              displaySettings: expect.objectContaining({ viewMode: VIEW_MODE_BOARD }),
-            }),
-          );
+            expect(saveSavedView).toHaveBeenCalledWith(
+              expect.objectContaining({
+                displaySettings: expect.objectContaining({ viewMode: VIEW_MODE_BOARD }),
+              }),
+            );
+          });
         });
       });
     });
@@ -3404,30 +5757,23 @@ describe('planning-view', () => {
     describe('column collapse', () => {
       const collapsedId = 'status:gid://gitlab/WorkItems::Statuses::Custom::Status/2';
 
-      const readVisibleGroups = () =>
-        apolloProvider.clients.defaultClient.readQuery({
-          query: workItemsGroupByVisibleGroupsQuery,
-        });
-
       const mountAllItemsBoard = async (options = {}) => {
         await mountComponent({
-          provide: {
-            glFeatures: {
-              planningViewBoards: true,
-              workItemListDisplaySettingsDrawer: true,
-            },
-          },
           stubs: {
             WorkItemsSavedViewsSelectors: savedViewsSelectorsStub,
             BoardView: boardViewStub,
           },
           ...options,
         });
-        findDisplaySettingsDrawer().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+        findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
         await waitForPromises();
       };
 
       describe('on All Items', () => {
+        afterEach(() => {
+          localStorage.clear();
+        });
+
         it('passes the persisted collapsed columns to the board view', async () => {
           await mountAllItemsBoard({
             mockPreferencesHandler: preferencesHandlerWith({ collapsedGroups: [collapsedId] }),
@@ -3436,15 +5782,15 @@ describe('planning-view', () => {
           expect(findBoardView().props('collapsedGroups')).toEqual([collapsedId]);
         });
 
-        describe('when visible groups are persisted', () => {
+        describe('when a visible groups preference exists', () => {
           beforeEach(async () => {
             await mountAllItemsBoard({
               mockPreferencesHandler: preferencesHandlerWith({ visibleGroups: [collapsedId] }),
             });
           });
 
-          it('hydrates the local visible-groups cache with them', () => {
-            expect(readVisibleGroups()).toEqual({ workItemsGroupByVisibleGroups: [collapsedId] });
+          it('passes the persisted selection to the board view', () => {
+            expect(findBoardView().props('visibleGroups')).toEqual([collapsedId]);
           });
         });
 
@@ -3455,15 +5801,65 @@ describe('planning-view', () => {
             });
           });
 
-          it('hydrates the local visible-groups cache with null', () => {
-            expect(readVisibleGroups()).toEqual({ workItemsGroupByVisibleGroups: null });
+          it('passes null to the board view', () => {
+            expect(findBoardView().props('visibleGroups')).toBeNull();
+          });
+        });
+
+        describe('before the preferences resolve', () => {
+          it('does not tell the board the selection is known until displaySettings resolves', async () => {
+            let resolvePreferences;
+            const deferredHandler = jest.fn(
+              () =>
+                new Promise((resolve) => {
+                  resolvePreferences = resolve;
+                }),
+            );
+
+            await mountComponent({
+              stubs: {
+                WorkItemsSavedViewsSelectors: savedViewsSelectorsStub,
+                BoardView: boardViewStub,
+              },
+              mockPreferencesHandler: deferredHandler,
+              skipLastWait: true,
+            });
+            findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+            await waitForPromises();
+
+            // The preferences query is still in flight, so the selection isn't known yet.
+            // board_view skips its first fetch on this flag — flipping it early (the bug
+            // this guards against) would fetch everything unscoped.
+            expect(findBoardView().props()).toMatchObject({
+              visibleGroups: null,
+              visibleGroupsLoaded: false,
+            });
+
+            resolvePreferences(await preferencesHandlerWith({ visibleGroups: [collapsedId] })());
+            await waitForPromises();
+
+            expect(findBoardView().props()).toMatchObject({
+              visibleGroups: [collapsedId],
+              visibleGroupsLoaded: true,
+            });
+          });
+
+          it('marks the board group selection as loaded after the display settings request fails', async () => {
+            await mountAllItemsBoard({
+              mockPreferencesHandler: jest.fn().mockRejectedValue(new Error('boom')),
+            });
+
+            expect(findBoardView().props()).toMatchObject({
+              visibleGroups: null,
+              visibleGroupsLoaded: true,
+            });
           });
         });
 
         it('persists a newly collapsed column, merged with existing display settings', async () => {
           const mutationHandler = userPrefUpdateHandlerWith({
             hiddenMetadataKeys: ['labels'],
-            collapsedGroups: [collapsedId],
+            viewMode: VIEW_MODE_BOARD,
           });
           await mountAllItemsBoard({
             mockPreferencesHandler: preferencesHandlerWith({ hiddenMetadataKeys: ['labels'] }),
@@ -3477,48 +5873,67 @@ describe('planning-view', () => {
             namespace: 'full/path',
             displaySettings: {
               hiddenMetadataKeys: ['labels'],
+              viewMode: VIEW_MODE_BOARD,
               collapsedGroups: [collapsedId],
             },
           });
         });
 
-        it('removes a column from collapsed columns when toggled again', async () => {
-          const mutationHandler = userPrefUpdateHandlerWith({ collapsedGroups: [] });
-          await mountAllItemsBoard({
-            mockPreferencesHandler: preferencesHandlerWith({ collapsedGroups: [collapsedId] }),
-            userPreferenceMutationResponse: mutationHandler,
+        describe('when a board column is already collapsed', () => {
+          let mutationHandler;
+
+          beforeEach(async () => {
+            mutationHandler = userPrefUpdateHandlerWith({
+              collapsedGroups: [collapsedId],
+              viewMode: VIEW_MODE_BOARD,
+            });
+            await mountAllItemsBoard({
+              mockPreferencesHandler: preferencesHandlerWith({ collapsedGroups: [collapsedId] }),
+              userPreferenceMutationResponse: mutationHandler,
+            });
           });
 
-          findBoardView().vm.$emit('toggle-collapse', collapsedId);
-          await waitForPromises();
+          it('removes the collapsed column from the saved preferences on a second toggle', async () => {
+            findBoardView().vm.$emit('toggle-collapse', collapsedId);
+            await waitForPromises();
 
-          expect(mutationHandler).toHaveBeenCalledWith({
-            namespace: 'full/path',
-            displaySettings: { collapsedGroups: [] },
+            expect(mutationHandler).toHaveBeenCalledWith({
+              namespace: 'full/path',
+              displaySettings: { collapsedGroups: [], viewMode: VIEW_MODE_BOARD },
+            });
           });
         });
 
-        it('does not call the mutation when signed out', async () => {
-          await mountAllItemsBoard({ isLoggedInValue: false });
-
-          findBoardView().vm.$emit('toggle-collapse', collapsedId);
-          await waitForPromises();
-
-          expect(userPreferenceMutationHandler).not.toHaveBeenCalled();
-        });
-
-        it('shows an alert when persisting the collapse fails', async () => {
-          await mountAllItemsBoard({
-            userPreferenceMutationResponse: jest.fn().mockRejectedValue(new Error('boom')),
+        describe('when the board viewer is signed out', () => {
+          beforeEach(async () => {
+            await mountAllItemsBoard({ isLoggedInValue: false });
           });
 
-          findBoardView().vm.$emit('toggle-collapse', collapsedId);
-          await waitForPromises();
+          it('collapses the column locally', async () => {
+            findBoardView().vm.$emit('toggle-collapse', collapsedId);
+            await waitForPromises();
 
-          expect(createAlert).toHaveBeenCalledWith({
-            message: 'Something went wrong while saving the preference.',
-            captureError: true,
-            error: expect.any(Error),
+            expect(findBoardView().props('collapsedGroups')).toEqual([collapsedId]);
+            expect(userPreferenceMutationHandler).not.toHaveBeenCalled();
+          });
+        });
+
+        describe('when persisting a collapsed board column fails', () => {
+          beforeEach(async () => {
+            await mountAllItemsBoard({
+              userPreferenceMutationResponse: jest.fn().mockRejectedValue(new Error('boom')),
+            });
+          });
+
+          it('shows an alert', async () => {
+            findBoardView().vm.$emit('toggle-collapse', collapsedId);
+            await waitForPromises();
+
+            expect(createAlert).toHaveBeenCalledWith({
+              message: 'Something went wrong while saving the preference.',
+              captureError: true,
+              error: expect.any(Error),
+            });
           });
         });
       });
@@ -3530,12 +5945,6 @@ describe('planning-view', () => {
             displaySettings: { viewMode: VIEW_MODE_BOARD, ...displaySettings },
           };
           await mountComponent({
-            provide: {
-              glFeatures: {
-                planningViewBoards: true,
-                workItemListDisplaySettingsDrawer: true,
-              },
-            },
             savedViewHandler: jest
               .fn()
               .mockResolvedValue(savedViewResponseFactory({ savedViews: [savedView] })),
@@ -3562,22 +5971,27 @@ describe('planning-view', () => {
           expect(findUpdateViewButton().exists()).toBe(true);
         });
 
-        it('includes the collapsed columns in the payload when the view is saved', async () => {
-          saveSavedView.mockResolvedValue({
-            data: { workItemSavedViewUpdate: { errors: [], savedView: singleSavedView[0] } },
+        describe('when the saved board view has an unsaved column collapse', () => {
+          beforeEach(async () => {
+            saveSavedView.mockResolvedValue({
+              data: { workItemSavedViewUpdate: { errors: [], savedView: singleSavedView[0] } },
+            });
+            await mountSavedViewBoard();
+
+            findBoardView().vm.$emit('toggle-collapse', collapsedId);
+            await nextTick();
           });
-          await mountSavedViewBoard();
 
-          findBoardView().vm.$emit('toggle-collapse', collapsedId);
-          await nextTick();
-          await findUpdateViewButton().vm.$emit('click');
-          await waitForPromises();
+          it('includes collapsed columns in the save payload', async () => {
+            await findUpdateViewButton().vm.$emit('click');
+            await waitForPromises();
 
-          expect(saveSavedView).toHaveBeenCalledWith(
-            expect.objectContaining({
-              displaySettings: expect.objectContaining({ collapsedGroups: [collapsedId] }),
-            }),
-          );
+            expect(saveSavedView).toHaveBeenCalledWith(
+              expect.objectContaining({
+                displaySettings: expect.objectContaining({ collapsedGroups: [collapsedId] }),
+              }),
+            );
+          });
         });
       });
     });
@@ -3590,16 +6004,13 @@ describe('planning-view', () => {
 
       const mountAllItemsBoard = async (options = {}) => {
         await mountComponent({
-          provide: {
-            glFeatures: { planningViewBoards: true, workItemListDisplaySettingsDrawer: true },
-          },
           stubs: {
             WorkItemsSavedViewsSelectors: savedViewsSelectorsStub,
             BoardView: boardViewStub,
           },
           ...options,
         });
-        findDisplaySettingsDrawer().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+        findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
         await waitForPromises();
       };
 
@@ -3609,9 +6020,6 @@ describe('planning-view', () => {
           displaySettings: { viewMode: VIEW_MODE_BOARD, ...displaySettings },
         };
         await mountComponent({
-          provide: {
-            glFeatures: { planningViewBoards: true, workItemListDisplaySettingsDrawer: true },
-          },
           savedViewHandler: jest
             .fn()
             .mockResolvedValue(savedViewResponseFactory({ savedViews: [savedView] })),
@@ -3636,19 +6044,20 @@ describe('planning-view', () => {
         it('lets signed-in users reorder', async () => {
           await mountAllItemsBoard();
 
-          expect(findBoardView().props('canReorder')).toBe(true);
+          expect(findBoardView().props('canManageColumns')).toBe(true);
         });
 
         it('does not offer reordering to signed-out users', async () => {
           await mountAllItemsBoard({ isLoggedInValue: false });
 
-          expect(findBoardView().props('canReorder')).toBe(false);
+          expect(findBoardView().props('canManageColumns')).toBe(false);
         });
 
         it('persists a reorder, merged with existing display settings', async () => {
           const mutationHandler = userPrefUpdateHandlerWith({
             hiddenMetadataKeys: ['labels'],
             groupOrder,
+            groupSort: 'manual',
           });
           await mountAllItemsBoard({
             mockPreferencesHandler: preferencesHandlerWith({ hiddenMetadataKeys: ['labels'] }),
@@ -3660,31 +6069,58 @@ describe('planning-view', () => {
 
           expect(mutationHandler).toHaveBeenCalledWith({
             namespace: 'full/path',
-            displaySettings: { hiddenMetadataKeys: ['labels'], groupOrder },
+            displaySettings: { hiddenMetadataKeys: ['labels'], groupOrder, groupSort: 'manual' },
           });
         });
 
-        it('does not call the mutation when signed out', async () => {
-          await mountAllItemsBoard({ isLoggedInValue: false });
+        describe('when the board viewer is signed out', () => {
+          beforeEach(async () => {
+            await mountAllItemsBoard({ isLoggedInValue: false });
+          });
 
-          findBoardView().vm.$emit('reorder-groups', groupOrder);
-          await waitForPromises();
+          it('does not call the mutation', async () => {
+            findBoardView().vm.$emit('reorder-groups', groupOrder);
+            await waitForPromises();
 
-          expect(userPreferenceMutationHandler).not.toHaveBeenCalled();
+            expect(userPreferenceMutationHandler).not.toHaveBeenCalled();
+          });
         });
 
-        it('shows an alert when persisting the reorder fails', async () => {
+        it('switches groupSort to manual, since a drag or move only means something there', async () => {
+          // Echoes groupSort: 'desc' back after the view-mode-toggle mutation that
+          // mountAllItemsBoard triggers, so the reorder mutation below starts from a real
+          // (non-manual) baseline instead of one the test already hardcoded as the answer.
+          const mutationHandler = userPrefUpdateHandlerWith({ groupSort: 'desc' });
           await mountAllItemsBoard({
-            userPreferenceMutationResponse: jest.fn().mockRejectedValue(new Error('boom')),
+            mockPreferencesHandler: preferencesHandlerWith({ groupSort: 'desc' }),
+            userPreferenceMutationResponse: mutationHandler,
           });
 
           findBoardView().vm.$emit('reorder-groups', groupOrder);
           await waitForPromises();
 
-          expect(createAlert).toHaveBeenCalledWith({
-            message: 'Something went wrong while saving the preference.',
-            captureError: true,
-            error: expect.any(Error),
+          expect(mutationHandler).toHaveBeenCalledWith({
+            namespace: 'full/path',
+            displaySettings: { groupSort: 'manual', groupOrder },
+          });
+        });
+
+        describe('when persisting the board column order fails', () => {
+          beforeEach(async () => {
+            await mountAllItemsBoard({
+              userPreferenceMutationResponse: jest.fn().mockRejectedValue(new Error('boom')),
+            });
+          });
+
+          it('shows an alert', async () => {
+            findBoardView().vm.$emit('reorder-groups', groupOrder);
+            await waitForPromises();
+
+            expect(createAlert).toHaveBeenCalledWith({
+              message: 'Something went wrong while saving the preference.',
+              captureError: true,
+              error: expect.any(Error),
+            });
           });
         });
       });
@@ -3704,22 +6140,64 @@ describe('planning-view', () => {
           expect(findUpdateViewButton().exists()).toBe(true);
         });
 
-        it('includes the group order in the payload when the view is saved', async () => {
-          saveSavedView.mockResolvedValue({
-            data: { workItemSavedViewUpdate: { errors: [], savedView: singleSavedView[0] } },
-          });
-          await mountSavedViewBoard();
+        describe('when the saved board view has an unsaved column order', () => {
+          beforeEach(async () => {
+            saveSavedView.mockResolvedValue({
+              data: { workItemSavedViewUpdate: { errors: [], savedView: singleSavedView[0] } },
+            });
+            await mountSavedViewBoard();
 
-          findBoardView().vm.$emit('reorder-groups', groupOrder);
-          await nextTick();
-          await findUpdateViewButton().vm.$emit('click');
+            findBoardView().vm.$emit('reorder-groups', groupOrder);
+            await nextTick();
+          });
+
+          it('includes the group order in the save payload', async () => {
+            await findUpdateViewButton().vm.$emit('click');
+            await waitForPromises();
+
+            expect(saveSavedView).toHaveBeenCalledWith(
+              expect.objectContaining({
+                displaySettings: expect.objectContaining({ groupOrder }),
+              }),
+            );
+          });
+        });
+      });
+
+      describe('hiding a column', () => {
+        const visibleGroups = ['status:gid://gitlab/WorkItems::Statuses::Custom::Status/2'];
+
+        it('persists the remaining visible groups, merged with existing display settings', async () => {
+          const mutationHandler = userPrefUpdateHandlerWith({
+            hiddenMetadataKeys: ['labels'],
+            visibleGroups,
+          });
+          await mountAllItemsBoard({
+            mockPreferencesHandler: preferencesHandlerWith({ hiddenMetadataKeys: ['labels'] }),
+            userPreferenceMutationResponse: mutationHandler,
+          });
+
+          findBoardView().vm.$emit('hide-group', visibleGroups);
           await waitForPromises();
 
-          expect(saveSavedView).toHaveBeenCalledWith(
-            expect.objectContaining({
-              displaySettings: expect.objectContaining({ groupOrder }),
-            }),
+          expect(mutationHandler).toHaveBeenCalledWith({
+            namespace: 'full/path',
+            displaySettings: { hiddenMetadataKeys: ['labels'], visibleGroups },
+          });
+        });
+
+        it('writes to the localStorage draft without calling the mutation on a saved view', async () => {
+          await mountSavedViewBoard();
+
+          findBoardView().vm.$emit('hide-group', visibleGroups);
+          await nextTick();
+
+          expect(localStorage.setItem).toHaveBeenCalledWith(
+            'full/path-saved-view-3',
+            expect.stringContaining(visibleGroups[0]),
           );
+          expect(userPreferenceMutationHandler).not.toHaveBeenCalled();
+          expect(findUpdateViewButton().exists()).toBe(true);
         });
       });
     });
@@ -3743,92 +6221,989 @@ describe('planning-view', () => {
       removeParams.mockReturnValue('/work_items');
     });
 
-    describe('when REST API feature flag is enabled', () => {
-      const restProvide = { glFeatures: { workItemRestApiFrontendUsers: true } };
-
-      it('passes the cursor through unchanged when it is a REST-style cursor', async () => {
-        setWindowLocation(`?page_after=${encodeURIComponent(restCursor)}`);
-        await mountComponent({ provide: restProvide });
-
-        expect(findListView().props('queryVariables')).toMatchObject({
-          afterCursor: restCursor,
+    describe('on work items lists (REST API)', () => {
+      describe('when the URL has a REST-style page_after cursor', () => {
+        beforeEach(async () => {
+          setWindowLocation(`?page_after=${encodeURIComponent(restCursor)}`);
+          await mountComponent();
         });
-        expect(updateHistory).not.toHaveBeenCalled();
+
+        it('passes the cursor through unchanged', () => {
+          expect(findListView().props('queryVariables')).toMatchObject({
+            afterCursor: restCursor,
+          });
+          expect(updateHistory).not.toHaveBeenCalled();
+        });
       });
 
-      it('resets pagination to page 1 when the cursor is a GraphQL-style cursor', async () => {
-        setWindowLocation(`?page_after=${graphqlCursor}`);
-        await mountComponent({ provide: restProvide });
+      describe('when the URL has a GraphQL-style page_after cursor', () => {
+        beforeEach(async () => {
+          setWindowLocation(`?page_after=${graphqlCursor}`);
+          await mountComponent();
+        });
 
-        const queryVariables = findListView().props('queryVariables');
-        expect(queryVariables.afterCursor).toBeUndefined();
-        expect(queryVariables.beforeCursor).toBeUndefined();
+        it('resets pagination to page 1', () => {
+          const queryVariables = findListView().props('queryVariables');
+          expect(queryVariables.afterCursor).toBeUndefined();
+          expect(queryVariables.beforeCursor).toBeUndefined();
+        });
+
+        it('removes page_after and page_before params from URL', () => {
+          expect(removeParams).toHaveBeenCalledWith(['page_after', 'page_before']);
+          expect(updateHistory).toHaveBeenCalledWith({
+            url: '/work_items',
+            replace: true,
+          });
+        });
       });
 
-      it('resets pagination to page 1 when page_before cursor is a GraphQL-style cursor', async () => {
-        setWindowLocation(`?page_before=${graphqlCursor}&last_page_size=20`);
-        await mountComponent({ provide: restProvide });
+      describe('when the URL has a GraphQL-style page_before cursor', () => {
+        beforeEach(async () => {
+          setWindowLocation(`?page_before=${graphqlCursor}&last_page_size=20`);
+          await mountComponent();
+        });
 
-        const queryVariables = findListView().props('queryVariables');
-        expect(queryVariables.afterCursor).toBeUndefined();
-        expect(queryVariables.beforeCursor).toBeUndefined();
+        it('resets pagination to page 1', () => {
+          const queryVariables = findListView().props('queryVariables');
+          expect(queryVariables.afterCursor).toBeUndefined();
+          expect(queryVariables.beforeCursor).toBeUndefined();
+        });
       });
 
-      it('removes page_after and page_before params from URL when cursor is incompatible', async () => {
-        setWindowLocation(`?page_after=${graphqlCursor}`);
-        await mountComponent({ provide: restProvide });
+      describe('when the URL carries a bare page number', () => {
+        beforeEach(async () => {
+          setWindowLocation('?page_after=2');
+          await mountComponent();
+        });
 
-        expect(removeParams).toHaveBeenCalledWith(['page_after', 'page_before']);
-        expect(updateHistory).toHaveBeenCalledWith({
-          url: '/work_items',
-          replace: true,
+        it('resets pagination to page 1', () => {
+          const queryVariables = findListView().props('queryVariables');
+          expect(queryVariables.afterCursor).toBeUndefined();
+          expect(queryVariables.beforeCursor).toBeUndefined();
+        });
+
+        it('removes page_after and page_before params from URL', () => {
+          expect(removeParams).toHaveBeenCalledWith(['page_after', 'page_before']);
+          expect(updateHistory).toHaveBeenCalledWith({
+            url: '/work_items',
+            replace: true,
+          });
+        });
+      });
+    });
+  });
+
+  describe('realtime work item changes', () => {
+    const cachedWorkItemId = 'gid://gitlab/WorkItem/1';
+    const uncachedWorkItemId = 'gid://gitlab/WorkItem/2';
+    const cursor = btoa(
+      JSON.stringify({ created_at: '2025-12-14 17:09:52.000000000 +0000', id: '203', _kd: 'n' }),
+    );
+    const BoardViewStub = { name: 'BoardView', props: ['realtimeMatches'], template: '<div />' };
+
+    let subscription;
+    let subscriptionHandler;
+    let matchHandler;
+
+    // `debounce` is mocked to run synchronously by default, which would hide the coalescing this
+    // block is about.
+    beforeEach(() => {
+      global.JEST_DEBOUNCE_THROTTLE_TIMEOUT = 500;
+    });
+
+    afterEach(() => {
+      global.JEST_DEBOUNCE_THROTTLE_TIMEOUT = undefined;
+    });
+
+    const mountWithSubscription = async ({ provide = {}, ...options } = {}) => {
+      subscription = createMockSubscription();
+      subscriptionHandler = jest.fn(() => subscription);
+      // Matches nothing by default; individual tests override this to say a checked id is visible.
+      matchHandler = jest.fn().mockResolvedValue(buildBoardRestWorkItemsResponse([]));
+
+      await mountComponent({
+        ...options,
+        provide,
+        additionalHandlers: [
+          [namespaceWorkItemChangesSubscription, subscriptionHandler],
+          [getWorkItemsRestQuery, matchHandler],
+        ],
+      });
+    };
+
+    // Normalising the work item is what marks it as possibly on screen.
+    const cacheWorkItem = (id) => {
+      getCache().writeFragment({
+        id: `WorkItem:${id}`,
+        fragment: workItemIdFragment,
+        data: { __typename: 'WorkItem', id },
+      });
+    };
+
+    const emitChange = (workItemId, action) => {
+      subscription.next({ data: { namespaceWorkItemChanges: { workItemId, action } } });
+    };
+
+    const flushChanges = async () => {
+      jest.advanceTimersByTime(500);
+      await waitForPromises();
+    };
+
+    const evictedFields = (evictSpy) =>
+      evictSpy.mock.calls.map(([{ fieldName }]) => fieldName).filter(Boolean);
+
+    // Every match check also runs `dropMatchCacheEntries`, which calls `cache.modify` on the same
+    // `workItems` field shape, so this replays each captured field function to find the one that
+    // actually filters the given id out of a list, rather than just asserting `modify` was called.
+    const wasRemovedFromLists = (modifySpy, workItemId) =>
+      modifySpy.mock.calls
+        .map(([{ fields }]) => fields.workItems)
+        .filter(Boolean)
+        .some((fieldFn) => {
+          const result = fieldFn(
+            { nodes: [{ id: workItemId }] },
+            {
+              storeFieldName: 'workItems({"sort":"CREATED_DESC"})',
+              DELETE: Symbol('DELETE'),
+              readField: (fieldName, node) => node[fieldName],
+            },
+          );
+          return result?.nodes?.every((node) => node.id !== workItemId);
+        });
+
+    describe('when a work item that is not in the cache changes', () => {
+      it('does not reload the list', async () => {
+        await mountWithSubscription();
+        const evictSpy = jest.spyOn(getCache(), 'evict');
+
+        emitChange(uncachedWorkItemId, 'UPDATED');
+        await flushChanges();
+
+        expect(evictSpy).not.toHaveBeenCalled();
+      });
+
+      it('still refreshes the counts, because the change can move them', async () => {
+        await mountWithSubscription();
+        const initialCallCount = defaultCountsOnlyHandler.mock.calls.length;
+
+        emitChange(uncachedWorkItemId, 'UPDATED');
+        await flushChanges();
+
+        expect(defaultCountsOnlyHandler.mock.calls.length).toBeGreaterThan(initialCallCount);
+        expect(markRealtimeRefetch).toHaveBeenCalledWith('count', COUNT_OPERATIONS);
+      });
+
+      describe('board column totals query', () => {
+        const refetchedQueries = async () => {
+          const refetchQueriesSpy = jest
+            .spyOn(apolloProvider.defaultClient, 'refetchQueries')
+            .mockResolvedValue([]);
+
+          emitChange(uncachedWorkItemId, 'UPDATED');
+          await flushChanges();
+
+          return refetchQueriesSpy.mock.calls[0][0].include;
+        };
+
+        describe('when no board column runs the totals query', () => {
+          beforeEach(async () => {
+            await mountWithSubscription({
+              stubs: { BoardView: BoardViewStub },
+            });
+            findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+            await waitForPromises();
+          });
+
+          it('does not refetch the board column totals query', async () => {
+            expect(await refetchedQueries()).toEqual([getWorkItemsCountOnlyQuery]);
+          });
+        });
+
+        it('is refetched while a board column runs it', async () => {
+          await mountWithSubscription();
+          apolloProvider.defaultClient
+            .watchQuery({
+              query: boardColumnTotalsQuery,
+              variables: { fullPath: 'group', countLimit: 1 },
+              fetchPolicy: 'cache-only',
+            })
+            .subscribe({});
+
+          expect(await refetchedQueries()).toEqual([
+            ...new Set([getWorkItemsCountOnlyQuery, boardColumnTotalsQuery]),
+          ]);
         });
       });
     });
 
-    describe('when the REST API flag is not enabled', () => {
-      const glFeatures = { workItemRestApiFrontendUsers: false };
+    describe('when a work item in the cache is updated', () => {
+      describe('when the cached work item still matches the current filters', () => {
+        let evictSpy;
+        let modifySpy;
 
-      it('treats the cursor as a GraphQL-style cursor', async () => {
-        setWindowLocation(`?page_after=${graphqlCursor}`);
-        await mountComponent({ provide: { glFeatures } });
-
-        expect(findListView().props('queryVariables')).toMatchObject({
-          afterCursor: graphqlCursor,
+        beforeEach(async () => {
+          await mountWithSubscription();
+          cacheWorkItem(cachedWorkItemId);
+          matchHandler.mockResolvedValue(buildBoardRestWorkItemsResponse([buildWorkItemNode(1)]));
+          evictSpy = jest.spyOn(getCache(), 'evict');
+          modifySpy = jest.spyOn(getCache(), 'modify');
         });
-        expect(updateHistory).not.toHaveBeenCalled();
+
+        it('patches the work item in place without reloading the list', async () => {
+          emitChange(cachedWorkItemId, 'UPDATED');
+          await flushChanges();
+
+          expect(matchHandler).toHaveBeenCalled();
+          expect(evictedFields(evictSpy)).toEqual([]);
+          expect(wasRemovedFromLists(modifySpy, cachedWorkItemId)).toBe(false);
+        });
+      });
+
+      describe('when the cached work item no longer matches the current filters', () => {
+        let evictSpy;
+        let modifySpy;
+
+        beforeEach(async () => {
+          await mountWithSubscription();
+          cacheWorkItem(cachedWorkItemId);
+          evictSpy = jest.spyOn(getCache(), 'evict');
+          modifySpy = jest.spyOn(getCache(), 'modify');
+        });
+
+        it('removes the work item from every cached list without reloading the list', async () => {
+          emitChange(cachedWorkItemId, 'UPDATED');
+          await flushChanges();
+
+          expect(evictedFields(evictSpy)).toEqual([]);
+          expect(wasRemovedFromLists(modifySpy, cachedWorkItemId)).toBe(true);
+        });
+      });
+
+      describe('when the cached work item still matches the board filters', () => {
+        let evictSpy;
+        let modifySpy;
+
+        beforeEach(async () => {
+          await mountWithSubscription({
+            stubs: { BoardView: BoardViewStub },
+          });
+          findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+          await waitForPromises();
+          cacheWorkItem(cachedWorkItemId);
+          const matchedNode = buildWorkItemNode(1);
+          matchHandler.mockResolvedValue(buildBoardRestWorkItemsResponse([matchedNode]));
+          evictSpy = jest.spyOn(getCache(), 'evict');
+          modifySpy = jest.spyOn(getCache(), 'modify');
+        });
+
+        it('passes the updated work item to the board without removing it', async () => {
+          emitChange(cachedWorkItemId, 'UPDATED');
+          await flushChanges();
+
+          expect(evictedFields(evictSpy)).toEqual([]);
+          expect(wasRemovedFromLists(modifySpy, cachedWorkItemId)).toBe(false);
+          const matches = findBoardView().props('realtimeMatches');
+          expect(matches.created).toEqual([]);
+          expect(matches.updated.map((node) => node.id)).toEqual([cachedWorkItemId]);
+        });
+      });
+
+      describe('AI sessions in the match query', () => {
+        const emitUpdateInViewMode = async ({ provide, viewMode, isLoggedInValue = true }) => {
+          await mountWithSubscription({
+            provide,
+            isLoggedInValue,
+            stubs: { BoardView: BoardViewStub },
+          });
+          if (viewMode === VIEW_MODE_BOARD) {
+            findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+            await waitForPromises();
+          }
+          cacheWorkItem(cachedWorkItemId);
+          matchHandler.mockClear();
+
+          emitChange(cachedWorkItemId, 'UPDATED');
+          await flushChanges();
+        };
+
+        const boardProvide = {
+          glFeatures: { planningViewBoardAiSessions: true },
+          duoRemoteFlowsAvailability: true,
+        };
+
+        it('asks for AI sessions in board view, so the card badge refreshes', async () => {
+          await emitUpdateInViewMode({ provide: boardProvide, viewMode: VIEW_MODE_BOARD });
+
+          expect(matchHandler).toHaveBeenCalledWith(
+            expect.objectContaining({ ids: [cachedWorkItemId], includeAiSessions: true }),
+          );
+        });
+
+        it.each`
+          description                                           | provide                                                   | viewMode
+          ${'in list view'}                                     | ${boardProvide}                                           | ${null}
+          ${'when the planningViewBoardAiSessions flag is off'} | ${{ duoRemoteFlowsAvailability: true }}                   | ${VIEW_MODE_BOARD}
+          ${'when Duo remote flows are off'}                    | ${{ ...boardProvide, duoRemoteFlowsAvailability: false }} | ${VIEW_MODE_BOARD}
+        `('does not ask for AI sessions $description', async ({ provide, viewMode }) => {
+          await emitUpdateInViewMode({ provide, viewMode });
+
+          expect(matchHandler).toHaveBeenCalledWith(
+            expect.objectContaining({ ids: [cachedWorkItemId] }),
+          );
+          expect(matchHandler).not.toHaveBeenCalledWith(
+            expect.objectContaining({ includeAiSessions: true }),
+          );
+        });
       });
     });
 
-    describe('when REST API feature flags are disabled (GraphQL mode)', () => {
-      it('passes the cursor through unchanged when it is a GraphQL-style cursor', async () => {
-        setWindowLocation(`?page_after=${graphqlCursor}`);
-        await mountComponent();
+    describe('when a work item in the cache is deleted', () => {
+      it('removes just that work item, without reloading the list', async () => {
+        await mountWithSubscription();
+        cacheWorkItem(cachedWorkItemId);
+        const evictSpy = jest.spyOn(getCache(), 'evict');
 
-        expect(findListView().props('queryVariables')).toMatchObject({
-          afterCursor: graphqlCursor,
-        });
-        expect(updateHistory).not.toHaveBeenCalled();
+        emitChange(cachedWorkItemId, 'DELETED');
+        await flushChanges();
+
+        expect(evictSpy).toHaveBeenCalledWith({ id: `WorkItem:${cachedWorkItemId}` });
+        expect(evictedFields(evictSpy)).toEqual([]);
       });
 
-      it('resets pagination to page 1 when the cursor is a REST-style cursor', async () => {
-        setWindowLocation(`?page_after=${encodeURIComponent(restCursor)}`);
-        await mountComponent();
+      it('clears the active item after deleting the work item open in the drawer', async () => {
+        await mountWithSubscription();
+        cacheWorkItem(cachedWorkItemId);
 
-        const queryVariables = findListView().props('queryVariables');
-        expect(queryVariables.afterCursor).toBeUndefined();
-        expect(queryVariables.beforeCursor).toBeUndefined();
+        findListView().vm.$emit('set-active-item', { id: cachedWorkItemId, iid: '1' });
+        await nextTick();
+        expect(findDetailPanel().props('open')).toBe(true);
+
+        emitChange(cachedWorkItemId, 'DELETED');
+        await flushChanges();
+
+        expect(findDetailPanel().props('activeItem')).toBeNull();
       });
 
-      it('removes page_after and page_before params from URL when cursor is incompatible', async () => {
-        setWindowLocation(`?page_after=${encodeURIComponent(restCursor)}`);
-        await mountComponent();
-
-        expect(removeParams).toHaveBeenCalledWith(['page_after', 'page_before']);
-        expect(updateHistory).toHaveBeenCalledWith({
-          url: '/work_items',
-          replace: true,
+      it('removes just that work item in board view too, refreshing counts instead of the list', async () => {
+        await mountWithSubscription({
+          stubs: { BoardView: BoardViewStub },
         });
+        findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+        await waitForPromises();
+
+        cacheWorkItem(cachedWorkItemId);
+        const evictSpy = jest.spyOn(getCache(), 'evict');
+        const initialCallCount = defaultCountsOnlyHandler.mock.calls.length;
+
+        emitChange(cachedWorkItemId, 'DELETED');
+        await flushChanges();
+
+        expect(evictSpy).toHaveBeenCalledWith({ id: `WorkItem:${cachedWorkItemId}` });
+        expect(evictedFields(evictSpy)).toEqual([]);
+        expect(defaultCountsOnlyHandler.mock.calls.length).toBeGreaterThan(initialCallCount);
+      });
+    });
+
+    describe('when a work item is created', () => {
+      describe('when the new work item matches the current filters', () => {
+        let evictSpy;
+
+        beforeEach(async () => {
+          await mountWithSubscription();
+          matchHandler.mockResolvedValue(buildBoardRestWorkItemsResponse([buildWorkItemNode(2)]));
+          evictSpy = jest.spyOn(getCache(), 'evict');
+        });
+
+        it('reloads the list on the first page', async () => {
+          emitChange(uncachedWorkItemId, 'CREATED');
+          await flushChanges();
+
+          expect(matchHandler).toHaveBeenCalled();
+          expect(evictedFields(evictSpy)).toEqual(['workItems', 'restWorkItems']);
+          expect(markRealtimeRefetch).toHaveBeenCalledWith('refetch');
+        });
+
+        it('reloads the list after a creation followed by an update in the same window', async () => {
+          emitChange(uncachedWorkItemId, 'CREATED');
+          emitChange(uncachedWorkItemId, 'UPDATED');
+          await flushChanges();
+
+          expect(evictedFields(evictSpy)).toEqual(['workItems', 'restWorkItems']);
+        });
+      });
+
+      describe('when the new work item does not match the current filters', () => {
+        let evictSpy;
+
+        beforeEach(async () => {
+          await mountWithSubscription();
+          evictSpy = jest.spyOn(getCache(), 'evict');
+        });
+
+        it('does not reload the list', async () => {
+          emitChange(uncachedWorkItemId, 'CREATED');
+          await flushChanges();
+
+          expect(matchHandler).toHaveBeenCalled();
+          expect(evictSpy).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('when the work item list is past the first page', () => {
+        let evictSpy;
+
+        beforeEach(async () => {
+          setWindowLocation(`?page_after=${encodeURIComponent(cursor)}`);
+          await mountWithSubscription();
+          evictSpy = jest.spyOn(getCache(), 'evict');
+        });
+
+        it('does not reload the list', async () => {
+          emitChange(uncachedWorkItemId, 'CREATED');
+          await flushChanges();
+
+          expect(matchHandler).not.toHaveBeenCalled();
+          expect(evictSpy).not.toHaveBeenCalled();
+        });
+      });
+
+      it('reloads the list after returning to page 1 with beforeCursor still set', async () => {
+        await mountWithSubscription();
+        matchHandler.mockResolvedValue(buildBoardRestWorkItemsResponse([buildWorkItemNode(2)]));
+        // Mirrors list_view's handlePreviousPage + the pageInfo it reports once back on page 1.
+        findListView().vm.$emit('set-page-params', {
+          beforeCursor: 'startCursor',
+          lastPageSize: 20,
+        });
+        findListView().vm.$emit('page-info', { hasPreviousPage: false, hasNextPage: true });
+        await nextTick();
+        const evictSpy = jest.spyOn(getCache(), 'evict');
+
+        emitChange(uncachedWorkItemId, 'CREATED');
+        await flushChanges();
+
+        expect(evictedFields(evictSpy)).toEqual(['workItems', 'restWorkItems']);
+      });
+
+      it('passes the matched item to the board instead of reloading it', async () => {
+        await mountWithSubscription({
+          stubs: { BoardView: BoardViewStub },
+        });
+        findViewModeToggle().vm.$emit('toggle-view-mode', VIEW_MODE_BOARD);
+        await waitForPromises();
+        const matchedNode = buildWorkItemNode(2);
+        matchHandler.mockResolvedValue(buildBoardRestWorkItemsResponse([matchedNode]));
+        const evictSpy = jest.spyOn(getCache(), 'evict');
+
+        emitChange(uncachedWorkItemId, 'CREATED');
+        await flushChanges();
+
+        expect(matchHandler).toHaveBeenCalled();
+        expect(evictedFields(evictSpy)).toEqual([]);
+        const matches = findBoardView().props('realtimeMatches');
+        expect(matches.created.map((node) => node.id)).toEqual([uncachedWorkItemId]);
+        expect(matches.updated).toEqual([]);
+      });
+
+      describe('when the match query fails', () => {
+        const error = new Error('oh no!');
+
+        beforeEach(async () => {
+          await mountWithSubscription();
+          matchHandler.mockRejectedValue(error);
+        });
+
+        it('does not reload the list', async () => {
+          const evictSpy = jest.spyOn(getCache(), 'evict');
+
+          emitChange(uncachedWorkItemId, 'CREATED');
+          await flushChanges();
+
+          expect(Sentry.captureException).toHaveBeenCalledWith(error);
+          expect(evictSpy).not.toHaveBeenCalled();
+        });
+
+        it('still evicts a visible deletion and refreshes counts', async () => {
+          cacheWorkItem(cachedWorkItemId);
+          const evictSpy = jest.spyOn(getCache(), 'evict');
+          const initialCallCount = defaultCountsOnlyHandler.mock.calls.length;
+
+          emitChange(cachedWorkItemId, 'DELETED');
+          emitChange(uncachedWorkItemId, 'CREATED');
+          await flushChanges();
+
+          expect(evictSpy).toHaveBeenCalledWith({ id: `WorkItem:${cachedWorkItemId}` });
+          expect(defaultCountsOnlyHandler.mock.calls.length).toBeGreaterThan(initialCallCount);
+        });
+      });
+    });
+
+    describe('when several changes arrive in quick succession', () => {
+      it('checks them together in a single match query, then reloads the list once', async () => {
+        await mountWithSubscription();
+        cacheWorkItem(cachedWorkItemId);
+        matchHandler.mockResolvedValue(buildBoardRestWorkItemsResponse([buildWorkItemNode(2)]));
+        const evictSpy = jest.spyOn(getCache(), 'evict');
+
+        emitChange(cachedWorkItemId, 'UPDATED');
+        emitChange(uncachedWorkItemId, 'CREATED');
+        emitChange(cachedWorkItemId, 'UPDATED');
+        await flushChanges();
+
+        expect(matchHandler).toHaveBeenCalledTimes(1);
+        expect(evictedFields(evictSpy)).toEqual(['workItems', 'restWorkItems']);
+      });
+    });
+
+    it('does not act on changes that arrive just before the component is destroyed', async () => {
+      await mountWithSubscription();
+      cacheWorkItem(cachedWorkItemId);
+      const evictSpy = jest.spyOn(getCache(), 'evict');
+
+      emitChange(cachedWorkItemId, 'UPDATED');
+      wrapper.destroy();
+      jest.advanceTimersByTime(500);
+      await waitForPromises();
+
+      expect(evictSpy).not.toHaveBeenCalled();
+    });
+
+    it('reports a subscription error to Sentry', async () => {
+      await mountWithSubscription();
+      const error = new Error('subscription failed');
+
+      subscription.error(error);
+      await waitForPromises();
+
+      expect(Sentry.captureException).toHaveBeenCalledWith(error);
+    });
+
+    describe('when the user is not logged in', () => {
+      it('never subscribes to namespace work item changes', async () => {
+        await mountWithSubscription({ isLoggedInValue: false });
+        await flushChanges();
+
+        expect(subscriptionHandler).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when the tab is hidden', () => {
+      let isHidden;
+
+      const setHidden = (value) => {
+        isHidden = value;
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
+
+      beforeEach(() => {
+        isHidden = false;
+        jest.spyOn(document, 'hidden', 'get').mockImplementation(() => isHidden);
+      });
+
+      // Mounting leaves a debounced count fetch behind, so settle it before taking a baseline.
+      const mountHidden = async () => {
+        await mountWithSubscription();
+        await flushChanges();
+        setHidden(true);
+      };
+
+      it('does not refetch the counts while hidden', async () => {
+        await mountHidden();
+        const initialCallCount = defaultCountsOnlyHandler.mock.calls.length;
+
+        emitChange(uncachedWorkItemId, 'UPDATED');
+        await flushChanges();
+
+        expect(defaultCountsOnlyHandler.mock.calls).toHaveLength(initialCallCount);
+        expect(markRealtimeRefetch).not.toHaveBeenCalled();
+      });
+
+      it('skips the explicit count refetch after a creation while hidden', async () => {
+        await mountHidden();
+        const refetchQueriesSpy = jest.spyOn(
+          wrapper.vm.$apollo.provider.defaultClient,
+          'refetchQueries',
+        );
+
+        emitChange(uncachedWorkItemId, 'CREATED');
+        await flushChanges();
+
+        expect(matchHandler).toHaveBeenCalled();
+        expect(refetchQueriesSpy).not.toHaveBeenCalled();
+        expect(markRealtimeRefetch).not.toHaveBeenCalled();
+      });
+
+      it('still patches the list while hidden', async () => {
+        await mountHidden();
+        cacheWorkItem(cachedWorkItemId);
+        const evictSpy = jest.spyOn(getCache(), 'evict');
+
+        emitChange(cachedWorkItemId, 'DELETED');
+        await flushChanges();
+
+        expect(evictSpy).toHaveBeenCalledWith({ id: `WorkItem:${cachedWorkItemId}` });
+      });
+
+      it('refreshes counts and hasWorkItems once after the tab becomes visible again', async () => {
+        await mountHidden();
+
+        emitChange(uncachedWorkItemId, 'CREATED');
+        await flushChanges();
+        emitChange(uncachedWorkItemId, 'UPDATED');
+        await flushChanges();
+
+        const initialCountCalls = defaultCountsOnlyHandler.mock.calls.length;
+        const initialHasWorkItemsCalls = defaultHasWorkItemsHandler.mock.calls.length;
+
+        setHidden(false);
+        await waitForPromises();
+
+        expect(markRealtimeRefetch).toHaveBeenCalledTimes(1);
+        expect(markRealtimeRefetch).toHaveBeenCalledWith('count', COUNT_OPERATIONS);
+        expect(defaultCountsOnlyHandler.mock.calls.length).toBeGreaterThan(initialCountCalls);
+        expect(defaultHasWorkItemsHandler.mock.calls).toHaveLength(initialHasWorkItemsCalls + 1);
+
+        setHidden(true);
+        setHidden(false);
+        await waitForPromises();
+
+        expect(markRealtimeRefetch).toHaveBeenCalledTimes(1);
+      });
+
+      describe('when only work item updates arrive while the tab is hidden', () => {
+        let initialHasWorkItemsCalls;
+
+        beforeEach(async () => {
+          await mountHidden();
+
+          emitChange(uncachedWorkItemId, 'UPDATED');
+          await flushChanges();
+          initialHasWorkItemsCalls = defaultHasWorkItemsHandler.mock.calls.length;
+        });
+
+        it('does not refetch hasWorkItems after the tab becomes visible', async () => {
+          setHidden(false);
+          await waitForPromises();
+
+          expect(markRealtimeRefetch).toHaveBeenCalledWith('count', COUNT_OPERATIONS);
+          expect(defaultHasWorkItemsHandler.mock.calls).toHaveLength(initialHasWorkItemsCalls);
+        });
+      });
+
+      describe('when the hidden tab has not received any work item changes', () => {
+        let initialCallCount;
+
+        beforeEach(async () => {
+          await mountHidden();
+          initialCallCount = defaultCountsOnlyHandler.mock.calls.length;
+        });
+
+        it('does not refetch counts after the tab becomes visible', async () => {
+          setHidden(false);
+          await waitForPromises();
+
+          expect(defaultCountsOnlyHandler.mock.calls).toHaveLength(initialCallCount);
+          expect(markRealtimeRefetch).not.toHaveBeenCalled();
+        });
+      });
+
+      it('stops listening for visibility changes once destroyed', async () => {
+        await mountHidden();
+        emitChange(uncachedWorkItemId, 'UPDATED');
+        await flushChanges();
+
+        wrapper.destroy();
+        setHidden(false);
+        await waitForPromises();
+
+        expect(markRealtimeRefetch).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('reconnecting after a dropped websocket connection', () => {
+      it('reloads the list', async () => {
+        await mountWithSubscription();
+        const evictSpy = jest.spyOn(getCache(), 'evict');
+
+        document.dispatchEvent(new CustomEvent('actioncable:reconnected'));
+        await flushChanges();
+
+        expect(evictedFields(evictSpy)).toEqual(['workItems', 'restWorkItems']);
+        expect(markRealtimeRefetch).toHaveBeenCalledWith('reconnect');
+      });
+
+      it('does not act on a reconnect that arrives just before the component is destroyed', async () => {
+        await mountWithSubscription();
+        const evictSpy = jest.spyOn(getCache(), 'evict');
+
+        document.dispatchEvent(new CustomEvent('actioncable:reconnected'));
+        wrapper.destroy();
+        jest.advanceTimersByTime(500);
+        await waitForPromises();
+
+        expect(evictSpy).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('while the list is grouped', () => {
+      const groupedListOptions = {
+        provide: { glFeatures: { workItemGroupedList: true } },
+        stubs: { GroupedListView: stubComponent(GroupedListView) },
+      };
+      const findGroupedList = () => wrapper.findComponent(GroupedListView);
+
+      describe('after grouping from page 2', () => {
+        beforeEach(async () => {
+          await mountWithSubscription(groupedListOptions);
+          findListView().vm.$emit('page-info', { hasPreviousPage: true, hasNextPage: false });
+          findDisplaySettingsDrawer().vm.$emit('group-by-change', 'status');
+          await waitForPromises();
+          matchHandler.mockResolvedValue(buildBoardRestWorkItemsResponse([buildWorkItemNode(2)]));
+        });
+
+        it('reloads the groups for a new item', async () => {
+          const evictSpy = jest.spyOn(getCache(), 'evict');
+
+          emitChange(uncachedWorkItemId, 'CREATED');
+          await flushChanges();
+
+          expect(findGroupedList().exists()).toBe(true);
+          expect(evictedFields(evictSpy)).toEqual(['workItems', 'restWorkItems']);
+        });
+      });
+
+      describe('when a shown item is updated', () => {
+        beforeEach(async () => {
+          await mountWithSubscription({
+            ...groupedListOptions,
+            route: { query: { group_by: 'status' } },
+          });
+          cacheWorkItem(cachedWorkItemId);
+          matchHandler.mockResolvedValue(buildBoardRestWorkItemsResponse([buildWorkItemNode(1)]));
+
+          emitChange(cachedWorkItemId, 'UPDATED');
+          await flushChanges();
+        });
+
+        it('passes the matched item to the grouped list', () => {
+          expect(
+            findGroupedList()
+              .props('realtimeUpdatedWorkItems')
+              .map((node) => node.id),
+          ).toEqual([cachedWorkItemId]);
+        });
+      });
+    });
+  });
+
+  describe('realtime saved view changes', () => {
+    const savedViewId = 'gid://gitlab/WorkItems::SavedViews::SavedView/3';
+    const groupOrder = [
+      'status:gid://gitlab/WorkItems::Statuses::Custom::Status/2',
+      'status:gid://gitlab/WorkItems::Statuses::Custom::Status/1',
+    ];
+    const boardSavedView = {
+      ...singleSavedView[0],
+      displaySettings: { viewMode: VIEW_MODE_BOARD },
+    };
+    const savedViewRoute = { name: 'savedView', params: { type: 'work_items', view_id: '3' } };
+    const allItemsRoute = { name: 'planningView', params: { type: 'work_items' } };
+
+    let subscriptionHandler;
+    let savedViewHandler;
+
+    // The synchronous `debounce` mock would let the reconnect spec pass without the debounce running.
+    beforeEach(() => {
+      global.JEST_DEBOUNCE_THROTTLE_TIMEOUT = 500;
+    });
+
+    afterEach(() => {
+      global.JEST_DEBOUNCE_THROTTLE_TIMEOUT = undefined;
+    });
+
+    // Every subscribe call gets its own mock subscription, so a re-subscribe can be told apart
+    // from the original one.
+    const currentSubscription = () => subscriptionHandler.mock.results.at(-1).value;
+
+    const savedViewResponse = (savedView) => savedViewResponseFactory({ savedViews: [savedView] });
+
+    // The default counts mock identifies the namespace as Group:gid://gitlab/Group/3 while every
+    // other handler here uses Namespace:namespace. Mixed identities leave the saved view unreadable
+    // from the cache after a broadcast, so Apollo would refetch it for reasons unrelated to this.
+    const countsOnlyHandler = jest.fn().mockResolvedValue({
+      data: {
+        namespace: {
+          ...workItemCountsOnlyResponse.data.namespace,
+          __typename: 'Namespace',
+          id: 'namespace',
+        },
+      },
+    });
+
+    // Apollo tears down the subscription's websocket inside a setTimeout, so
+    // fake timers must run before we can assert the subscription is closed.
+    const flushUnsubscribe = () => jest.runOnlyPendingTimers();
+
+    const mountWithSavedViewSubscription = async ({ provide = {}, ...options } = {}) => {
+      subscriptionHandler = jest.fn(() => createMockSubscription());
+      savedViewHandler = jest.fn().mockResolvedValue(savedViewResponse(boardSavedView));
+
+      await mountComponent({
+        route: savedViewRoute,
+        ...options,
+        provide: {
+          ...provide,
+          glFeatures: {
+            ...provide.glFeatures,
+          },
+        },
+        savedViewHandler,
+        countsOnlyHandler,
+        additionalHandlers: [
+          [workItemSavedViewUpdatedSubscription, subscriptionHandler],
+          [namespaceWorkItemChangesSubscription, jest.fn(() => createMockSubscription())],
+        ],
+        stubs: { BoardView: boardViewStub },
+      });
+    };
+
+    const emitSavedViewUpdate = async (savedView) => {
+      currentSubscription().next({ data: { workItemSavedViewUpdated: savedView } });
+      await waitForPromises();
+    };
+
+    it('subscribes to updates of the loaded saved view', async () => {
+      await mountWithSavedViewSubscription();
+
+      expect(subscriptionHandler).toHaveBeenCalledTimes(1);
+      expect(subscriptionHandler).toHaveBeenCalledWith({ savedViewId });
+    });
+
+    describe('when another viewer reorders the board columns', () => {
+      beforeEach(async () => {
+        await mountWithSavedViewSubscription();
+        await emitSavedViewUpdate({
+          ...boardSavedView,
+          displaySettings: { viewMode: VIEW_MODE_BOARD, groupOrder },
+        });
+      });
+
+      it('re-renders the board with the new column order', () => {
+        expect(findBoardView().props('groupOrder')).toEqual(groupOrder);
+      });
+
+      it('does not refetch the saved view', () => {
+        expect(savedViewHandler).toHaveBeenCalledTimes(1);
+      });
+
+      it('keeps the one subscription open instead of subscribing again', () => {
+        expect(subscriptionHandler).toHaveBeenCalledTimes(1);
+        expect(currentSubscription().closed).toBe(false);
+      });
+
+      it('treats the pushed configuration as the saved state, so there is nothing to save', () => {
+        expect(findUpdateViewButton().exists()).toBe(false);
+      });
+    });
+
+    describe('when a push arrives while the viewer has unsaved changes', () => {
+      const localOrder = [...groupOrder].reverse();
+
+      beforeEach(async () => {
+        await mountWithSavedViewSubscription();
+        findBoardView().vm.$emit('reorder-groups', localOrder);
+        await nextTick();
+        await emitSavedViewUpdate({
+          ...boardSavedView,
+          displaySettings: { viewMode: VIEW_MODE_BOARD, groupOrder },
+        });
+      });
+
+      it('keeps the local column order', () => {
+        expect(findBoardView().props('groupOrder')).toEqual(localOrder);
+      });
+
+      it('still offers to save the local changes', () => {
+        expect(findUpdateViewButton().exists()).toBe(true);
+      });
+    });
+
+    describe('when another viewer switches the view from board to list', () => {
+      beforeEach(async () => {
+        await mountWithSavedViewSubscription();
+        await emitSavedViewUpdate({
+          ...boardSavedView,
+          displaySettings: { viewMode: VIEW_MODE_LIST },
+        });
+      });
+
+      it('renders the list view instead of the board', () => {
+        expect(findBoardView().exists()).toBe(false);
+        expect(findListView().exists()).toBe(true);
+      });
+    });
+
+    describe('when navigating to another saved view', () => {
+      const otherSavedViewId = 'gid://gitlab/WorkItems::SavedViews::SavedView/4';
+      let firstSubscription;
+
+      beforeEach(async () => {
+        await mountWithSavedViewSubscription();
+        firstSubscription = currentSubscription();
+        savedViewHandler.mockResolvedValue(
+          savedViewResponse({ ...boardSavedView, id: otherSavedViewId }),
+        );
+
+        await router.push({ name: 'savedView', params: { type: 'work_items', view_id: '4' } });
+        await waitForPromises();
+        flushUnsubscribe();
+      });
+
+      it('closes the previous subscription and subscribes to the new view', () => {
+        expect(firstSubscription.closed).toBe(true);
+        expect(subscriptionHandler).toHaveBeenCalledTimes(2);
+        expect(subscriptionHandler).toHaveBeenLastCalledWith({ savedViewId: otherSavedViewId });
+      });
+    });
+
+    describe('when the websocket reconnects', () => {
+      beforeEach(async () => {
+        await mountWithSavedViewSubscription();
+        document.dispatchEvent(new CustomEvent('actioncable:reconnected'));
+        jest.advanceTimersByTime(500);
+        await waitForPromises();
+      });
+
+      it('refetches the saved view, since missed payloads are not replayed', () => {
+        expect(savedViewHandler).toHaveBeenCalledTimes(2);
+      });
+    });
+
+    describe('when the component is destroyed', () => {
+      it('closes the subscription', async () => {
+        await mountWithSavedViewSubscription();
+        const subscription = currentSubscription();
+
+        wrapper.destroy();
+        flushUnsubscribe();
+
+        expect(subscription.closed).toBe(true);
+      });
+    });
+
+    describe('when the user is not logged in', () => {
+      it('does not subscribe to saved view updates', async () => {
+        await mountWithSavedViewSubscription({ isLoggedInValue: false });
+
+        expect(subscriptionHandler).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when not on a saved view', () => {
+      it('does not subscribe to saved view updates', async () => {
+        await mountWithSavedViewSubscription({ route: allItemsRoute });
+
+        expect(subscriptionHandler).not.toHaveBeenCalled();
       });
     });
   });

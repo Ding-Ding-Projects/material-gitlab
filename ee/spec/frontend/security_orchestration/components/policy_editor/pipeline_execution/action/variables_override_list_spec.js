@@ -65,7 +65,9 @@ describe('VariablesOverrideList', () => {
 
     it('renders help link', () => {
       expect(findLink().exists()).toBe(true);
-      expect(findLink().attributes('href')).toBe(VariablesOverrideList.HELP_PAGE_LINK);
+      expect(findLink().attributes('href')).toBe(
+        '/help/user/application_security/policies/pipeline_execution_policies',
+      );
       expect(findLink().attributes('target')).toBe('_blank');
     });
 
@@ -101,7 +103,7 @@ describe('VariablesOverrideList', () => {
     };
 
     beforeEach(() => {
-      createComponent({ propsData: { variablesOverride, isNewPolicy: false } });
+      createComponent({ propsData: { variablesOverride } });
     });
 
     it('renders collapsible listbox with allowed value', () => {

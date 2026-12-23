@@ -6,6 +6,8 @@ module Types
     class EventHeaderType < BaseObject
       graphql_name 'WebhookEventHeaderType'
 
+      authorize_granular_token parent_authorizes: :read_webhook_event
+
       field :name, GraphQL::Types::String,
         null: false,
         description: 'HTTP response header name.'

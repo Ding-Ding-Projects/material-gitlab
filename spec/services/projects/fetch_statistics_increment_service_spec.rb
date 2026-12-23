@@ -15,12 +15,12 @@ module Projects
           new_record = ProjectDailyStatistic.last
           expect(new_record.fetch_count).to eq(1)
           expect(new_record.project).to eq(project)
-          expect(new_record.date).to eq(Date.today)
+          expect(new_record.date).to eq(Date.current)
         end
       end
 
       context "when today's record is present" do
-        let_it_be(:project_daily_stat) { create(:project_daily_statistic, fetch_count: 5, project: project, date: Date.today) }
+        let_it_be(:project_daily_stat) { create(:project_daily_statistic, fetch_count: 5, project: project, date: Date.current) }
 
         it 'increments the existing record' do
           expect { described_class.new(project).execute }.to change { project_daily_stat.reload.fetch_count }.by(1)

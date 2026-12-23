@@ -16,6 +16,12 @@ module ApplicationWorker
   LOGGING_EXTRA_KEY = 'extra'
   SAFE_PUSH_BULK_LIMIT = 1000
 
+  # Prefix keys with class name to avoid conflicts in Elasticsearch types.
+  # Also prefix with "extra." so that we know to log these new fields.
+  def self.logging_extras_key(klass, key)
+    "#{LOGGING_EXTRA_KEY}.#{klass.name.gsub('::', '_').underscore}.#{key}"
+  end
+
   included do
     prefer_calling_context_feature_category false
     set_queue
@@ -45,11 +51,7 @@ module ApplicationWorker
     def logging_extras
       return {} unless @done_log_extra_metadata
 
-      # Prefix keys with class name to avoid conflicts in Elasticsearch types.
-      # Also prefix with "extra." so that we know to log these new fields.
-      @done_log_extra_metadata.transform_keys do |k|
-        "#{LOGGING_EXTRA_KEY}.#{self.class.name.gsub('::', '_').underscore}.#{k}"
-      end
+      @done_log_extra_metadata.transform_keys { |k| ApplicationWorker.logging_extras_key(self.class, k) }
     end
   end
 

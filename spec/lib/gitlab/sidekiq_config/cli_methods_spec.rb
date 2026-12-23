@@ -164,7 +164,7 @@ RSpec.describe Gitlab::SidekiqConfig::CliMethods do
       ]
     end
 
-    let(:worker_matcher) { double(:WorkerMatcher) }
+    let(:worker_matcher) { instance_double(::Gitlab::SidekiqConfig::WorkerMatcher) }
     let(:query) { 'feature_category=category_a,category_c' }
 
     before do

@@ -55,7 +55,7 @@ RSpec.shared_examples 'an editable merge request' do
         expect(page).to have_content label.title
         expect(page).to have_content label2.title
 
-        expect(page).to have_selector("[data-testid='close-icon']", count: 1)
+        expect(page).to have_css("[data-testid='close-icon']", count: 1)
       end
     end
   end
@@ -72,11 +72,11 @@ RSpec.shared_examples 'an editable merge request' do
   it 'description has quick action autocomplete', :js do
     find('#merge_request_description').native.send_keys('/')
 
-    expect(page).to have_selector('.atwho-container')
+    expect(page).to have_css('.atwho-container')
   end
 
   it 'has class js-quick-submit in form' do
-    expect(page).to have_selector('.js-quick-submit')
+    expect(page).to have_css('.js-quick-submit')
   end
 
   it 'warns about version conflict', :js do

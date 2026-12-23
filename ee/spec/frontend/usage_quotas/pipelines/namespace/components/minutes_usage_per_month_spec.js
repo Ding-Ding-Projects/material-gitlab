@@ -35,7 +35,7 @@ describe('MinutesUsagePerMonth', () => {
       createComponent({ props: { isLoading: true } });
     });
 
-    it('renders 2 loading-icon when isLoading is true', () => {
+    it('renders 2 loading-icon', () => {
       expect(wrapper.findAllComponents(GlLoadingIcon)).toHaveLength(2);
       expect(findMinutesLoadingIndicator().exists()).toBe(true);
       expect(findSharedRunnersLoadingIndicator().exists()).toBe(true);

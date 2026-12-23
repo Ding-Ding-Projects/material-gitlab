@@ -1,0 +1,23 @@
+---
+description: On a trial without purchased GitLab Credits, a group Owner (GitLab.com) or instance administrator (self-managed) clicks Purchase credits in the error alert shown after a save of a model that requires purchased GitLab Credits failed
+internal_events: true
+status: active
+action: click_gated_model_save_error_purchase_credits
+identifiers:
+  - user
+  - namespace
+additional_properties:
+  label:
+    description: Reference of the credit-gated model the user attempted to save for the feature (for example, claude_opus_5_5)
+  property:
+    description: Surface where the event happened (default_model_setting_save_error)
+  feature:
+    description: Model selection feature setting (row) the failed save was for (for example, duo_agent_platform_agentic_chat)
+product_group: ai_model_services
+product_categories:
+  - model_selection
+  - activation
+milestone: '19.8'
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/282335
+tiers:
+  - free

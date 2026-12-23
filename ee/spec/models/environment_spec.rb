@@ -214,13 +214,13 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
   describe '#reactive_cache_updated' do
     let(:mock_store) { double }
 
-    subject { environment.reactive_cache_updated }
+    subject(:reactive_cache_updated) { environment.reactive_cache_updated }
 
     it 'expires the environments path for the project' do
       expect(::Gitlab::EtagCaching::Store).to receive(:new).and_return(mock_store)
       expect(mock_store).to receive(:touch).with(::Gitlab::Routing.url_helpers.project_environments_path(project, format: :json))
 
-      subject
+      reactive_cache_updated
     end
 
     context 'with a group cluster' do
@@ -242,7 +242,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
             .and_call_original
         end
 
-        subject
+        reactive_cache_updated
       end
     end
 
@@ -265,7 +265,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
             .and_call_original
         end
 
-        subject
+        reactive_cache_updated
       end
     end
   end
@@ -303,7 +303,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
   end
 
   describe '#required_approval_count' do
-    subject { environment.required_approval_count }
+    subject(:required_approval_count) { environment.required_approval_count }
 
     context 'when Protected Environments feature is not available' do
       before do
@@ -340,7 +340,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
         end
 
         it 'returns the sum of required approvals for all approval rules' do
-          expect(subject).to eq(3)
+          expect(required_approval_count).to eq(3)
         end
       end
     end
@@ -363,7 +363,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
   end
 
   describe '#find_approval_rule_for' do
-    subject { environment.find_approval_rule_for(user, represented_as: represented_as) }
+    subject(:found_rule) { environment.find_approval_rule_for(user, represented_as: represented_as) }
 
     let_it_be(:qa_group) { create(:group, name: 'QA') }
     let_it_be(:security_group) { create(:group, name: 'Security') }
@@ -409,7 +409,7 @@ RSpec.describe Environment, :use_clean_rails_memory_store_caching, feature_categ
         let(:user) { super_user }
 
         it 'returns one of the rules' do
-          expect([approval_rule_for_qa, approval_rule_for_security]).to include(subject)
+          expect([approval_rule_for_qa, approval_rule_for_security]).to include(found_rule)
         end
 
         context 'when represented as QA group' do

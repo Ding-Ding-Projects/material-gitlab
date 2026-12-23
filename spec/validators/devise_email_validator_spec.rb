@@ -7,6 +7,16 @@ RSpec.describe DeviseEmailValidator do
 
   subject(:validate) { validator.validate(user) }
 
+  describe '#check_validity!' do
+    [/.*/, nil, false].each do |value|
+      it "raises when regexp: #{value.inspect} is passed" do
+        expect do
+          described_class.new(attributes: [:public_email], regexp: value)
+        end.to raise_error(ArgumentError, 'DeviseEmailValidator does not support :regexp')
+      end
+    end
+  end
+
   describe 'validations' do
     context 'with default settings' do
       let(:validator) { described_class.new(attributes: [:public_email]) }
@@ -60,30 +70,6 @@ RSpec.describe DeviseEmailValidator do
           end
         end
       end
-    end
-  end
-
-  context 'when regexp is set as Regexp' do
-    let(:validator) { described_class.new(attributes: [:public_email], regexp: /[0-9]/) }
-
-    it 'allows when value match' do
-      user.public_email = '1'
-
-      validate
-
-      expect(user.errors).to be_empty
-    end
-
-    it 'returns error when value does not match' do
-      validate
-
-      expect(user.errors).to be_present
-    end
-  end
-
-  context 'when regexp is set as String' do
-    it 'raise argument error' do
-      expect { described_class.new({ regexp: 'something' }) }.to raise_error ArgumentError
     end
   end
 

@@ -1,6 +1,6 @@
 import { ApolloLink, Observable } from '@apollo/client/core';
+import { HTTP_STATUS_NOT_FOUND, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import { StartupJSLink } from '~/lib/utils/apollo_startup_js_link';
-import { HTTP_STATUS_NOT_FOUND, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 
 describe('StartupJSLink', () => {
   const FORWARDED_RESPONSE = { data: 'FORWARDED_RESPONSE' };

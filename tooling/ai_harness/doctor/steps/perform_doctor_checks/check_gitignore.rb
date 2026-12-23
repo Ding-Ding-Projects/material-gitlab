@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# rubocop:disable Gitlab/NoCodeCoverageComment -- see check_parity.rb for explanation
-# of :nocov: on rightward assignment lines (SimpleCov #1033).
+# rubocop:disable Gitlab/NoCodeCoverageComment -- see check_ai_references.rb for explanation
+# of simplecov:disable on rightward assignment lines (SimpleCov #1033).
 
 module AiHarness
   module Doctor
@@ -20,11 +20,11 @@ module AiHarness
           # @param context [Hash] the ROP chain context
           # @return [Hash]
           def self.check(context)
-            # :nocov:
+            # simplecov:disable
             context => {
               repo_root: String => repo_root, fix: (TrueClass | FalseClass) => fix, results: Array => results
             }
-            # :nocov:
+            # simplecov:enable
 
             gitignore_path = File.join(repo_root, '.gitignore')
             missing = find_missing_entries(gitignore_path: gitignore_path)

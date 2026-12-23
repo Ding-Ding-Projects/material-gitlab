@@ -139,7 +139,7 @@ describe('YamlCreatorExtension', () => {
           // only one in the line and thus cannot be broken further
           return ln.split(' ').length <= 1;
         };
-        expect(lines.every(isValidLine)).toBe(true);
+        expect(lines.every((ln) => isValidLine(ln))).toBe(true);
       }
     });
 

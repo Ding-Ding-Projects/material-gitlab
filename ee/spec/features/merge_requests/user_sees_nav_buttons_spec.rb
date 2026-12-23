@@ -47,15 +47,15 @@ RSpec.describe 'Merge request > User sees nav buttons', :js, feature_category: :
     end
 
     it 'does not show the "New merge request" link' do
-      expect(page).not_to have_link 'New merge request'
+      expect(page).to have_no_link 'New merge request'
     end
 
     it 'does not show the "Bulk edit" button' do
-      expect(page).not_to have_button 'Bulk edit'
+      expect(page).to have_no_button 'Bulk edit'
     end
 
     it 'does not show the "Merge trains" link' do
-      expect(page).not_to have_link 'Merge trains'
+      expect(page).to have_no_link 'Merge trains'
     end
   end
 end

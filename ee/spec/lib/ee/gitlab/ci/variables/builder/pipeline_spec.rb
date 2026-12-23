@@ -27,6 +27,37 @@ RSpec.describe Gitlab::Ci::Variables::Builder::Pipeline, feature_category: :pipe
           merge_request: merge_request)
       end
 
+      context 'with a merge train pipeline' do
+        # The first parent of a train ref is the previous car in the train, not the target branch tip.
+        let(:previous_car_sha) { project.commit('master~1').sha }
+
+        let(:pipeline) do
+          create(:ci_pipeline, :merged_result_pipeline,
+            merge_request: merge_request,
+            project: project,
+            ref: merge_request.train_ref_path,
+            target_sha: previous_car_sha)
+        end
+
+        it 'exposes the first parent of the train ref as CI_MERGE_REQUEST_PIPELINE_BASE_SHA' do
+          expect(previous_car_sha).not_to eq(merge_request.target_branch_sha)
+
+          expect(predefined_variables.to_hash).to include(
+            'CI_MERGE_REQUEST_EVENT_TYPE' => 'merge_train',
+            'CI_MERGE_REQUEST_PIPELINE_BASE_SHA' => previous_car_sha)
+        end
+
+        context 'when the ci_merge_request_pipeline_base_sha flag is disabled' do
+          before do
+            stub_feature_flags(ci_merge_request_pipeline_base_sha: false)
+          end
+
+          it 'does not expose CI_MERGE_REQUEST_PIPELINE_BASE_SHA' do
+            expect(predefined_variables.to_hash.keys).not_to include('CI_MERGE_REQUEST_PIPELINE_BASE_SHA')
+          end
+        end
+      end
+
       context 'when there are some approval checks' do
         before do
           create(:approval_merge_request_rule, merge_request: merge_request, approvals_required: 2)

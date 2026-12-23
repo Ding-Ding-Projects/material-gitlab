@@ -16,8 +16,6 @@ export default {
 
   i18n: {
     placeholder: s__('EscalationPolicies|Search for user'),
-    noResults: __('No matching results'),
-    remove: __('Remove'),
   },
   props: {
     selectedUserName: {
@@ -70,7 +68,7 @@ export default {
       return this.selectedUsers[0];
     },
     removeUserLabel() {
-      return `${this.$options.i18n.remove} ${this.user?.name}`;
+      return `${__('Remove')} ${this.user?.name}`;
     },
     backgroundStyle() {
       const userIndex = getEscalationUserIndex(this.mappedParticipants, this.user.username);

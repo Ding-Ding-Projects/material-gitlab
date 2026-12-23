@@ -15,3 +15,15 @@ RSpec.describe Explore::GroupsController, "routing", feature_category: :groups_a
     expect(get("/explore/groups/inactive")).to route_to('explore/groups#index')
   end
 end
+
+RSpec.describe "Explore analytics dashboards routing", feature_category: :custom_dashboards_foundation do
+  it "falls through to the catch-all in FOSS", unless: Gitlab.ee? do
+    expect(get("/explore/analytics_dashboards")).to route_to_route_not_found
+  end
+end
+
+RSpec.describe "Explore GitLab Intelligence routing", feature_category: :custom_dashboards_foundation do
+  it "falls through to the catch-all in FOSS", unless: Gitlab.ee? do
+    expect(get("/explore/gitlab-intelligence")).to route_to_route_not_found
+  end
+end

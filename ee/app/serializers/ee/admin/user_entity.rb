@@ -6,8 +6,12 @@ module EE
       extend ActiveSupport::Concern
 
       prepended do
-        expose :oncall_schedules, with: ::IncidentManagement::OncallScheduleEntity
-        expose :escalation_policies, with: ::IncidentManagement::EscalationPolicyEntity
+        expose :oncall_schedules,
+          with: ::IncidentManagement::OncallScheduleEntity,
+          if: ->(_user, _) { Ability.allowed?(current_user, :read_incident_management_oncall_schedule, :global) }
+        expose :escalation_policies,
+          with: ::IncidentManagement::EscalationPolicyEntity,
+          if: ->(_user, _) { Ability.allowed?(current_user, :read_incident_management_escalation_policy, :global) }
       end
     end
   end

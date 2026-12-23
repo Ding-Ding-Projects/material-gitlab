@@ -19,7 +19,7 @@ export default {
       required: true,
     },
   },
-  emits: ['onValueClick'],
+  emits: ['on-value-click'],
   computed: {
     labelsList() {
       const labelsString = this.labels.length
@@ -41,14 +41,14 @@ export default {
   },
   methods: {
     handleClick() {
-      this.$emit('onValueClick');
+      this.$emit('on-value-click');
     },
   },
 };
 </script>
 
 <template>
-  <div v-gl-tooltip.left.viewport="labelsList" class="sidebar-collapsed-icon" @click="handleClick">
+  <div v-gl-tooltip.left="labelsList" class="sidebar-collapsed-icon" @click="handleClick">
     <gl-icon name="labels" />
     <span>{{ labels.length }}</span>
   </div>

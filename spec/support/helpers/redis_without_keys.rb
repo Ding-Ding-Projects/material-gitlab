@@ -3,7 +3,7 @@
 class Redis
   ForbiddenCommand = Class.new(StandardError)
 
-  def keys(*args)
+  def keys(*_args)
     raise ForbiddenCommand, "Don't use `Redis#keys` as it iterates over all "\
                                "keys in redis. Use `Redis#scan_each` instead."
   end

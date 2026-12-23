@@ -31,6 +31,7 @@ import {
   SCHEDULED_STATUS,
   ONGOING_STATUS,
   ROOT_IMAGE_TOOLTIP,
+  LIST_DELETE_BUTTON_DISABLED_FOR_ARCHIVED,
 } from '../../constants/index';
 import getContainerRepositoryMetadata from '../../graphql/queries/get_container_repository_metadata.query.graphql';
 import { getImageName } from '../../utils';
@@ -128,6 +129,14 @@ export default {
     deleteButtonDisabled() {
       return this.disabled || !this.imageDetails.userPermissions.destroyContainerRepository;
     },
+    // Only users who can unarchive the project get the hint. A project in an archived
+    // group cannot be unarchived on its own, so it does not get the hint.
+    showArchivedHint() {
+      return Boolean(
+        this.imageDetails.project?.isSelfArchived &&
+        this.imageDetails.project?.userPermissions?.archiveProject,
+      );
+    },
     rootImageTooltip() {
       return !this.imageDetails.name ? ROOT_IMAGE_TOOLTIP : '';
     },
@@ -150,9 +159,7 @@ export default {
   i18n: {
     DELETE_IMAGE_TEXT,
     MORE_ACTIONS_TEXT,
-    BADGE_PROTECTED_TOOLTIP_TEXT: s__(
-      'ContainerRegistry|A protection rule exists for this container repository.',
-    ),
+    LIST_DELETE_BUTTON_DISABLED_FOR_ARCHIVED,
   },
 };
 </script>
@@ -216,11 +223,13 @@ export default {
     <template #metadata-protection-rule-exists>
       <protected-badge
         v-if="showBadgeProtected"
-        :tooltip-text="$options.i18n.BADGE_PROTECTED_TOOLTIP_TEXT"
+        :tooltip-text="
+          s__('ContainerRegistry|A protection rule exists for this container repository.')
+        "
       />
     </template>
 
-    <template v-if="!deleteButtonDisabled" #right-actions>
+    <template v-if="!deleteButtonDisabled || showArchivedHint" #right-actions>
       <gl-disclosure-dropdown
         category="tertiary"
         icon="ellipsis_v"
@@ -229,8 +238,17 @@ export default {
         text-sr-only
         no-caret
       >
-        <gl-disclosure-dropdown-item variant="danger" @action="$emit('delete')">
-          <template #list-item>{{ $options.i18n.DELETE_IMAGE_TEXT }}</template>
+        <gl-disclosure-dropdown-item
+          variant="danger"
+          :disabled="deleteButtonDisabled"
+          @action="$emit('delete')"
+        >
+          <template #list-item>
+            {{ $options.i18n.DELETE_IMAGE_TEXT }}
+            <span v-if="showArchivedHint" class="gl-block gl-text-sm gl-text-subtle">
+              {{ $options.i18n.LIST_DELETE_BUTTON_DISABLED_FOR_ARCHIVED }}
+            </span>
+          </template>
         </gl-disclosure-dropdown-item>
       </gl-disclosure-dropdown>
     </template>

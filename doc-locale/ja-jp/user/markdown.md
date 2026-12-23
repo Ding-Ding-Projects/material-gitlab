@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Knowledge
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Planner Intelligence
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Flavored Markdown（GLFM）
 description: フォーマット、インラインHTML、GitLab固有の参照、図表、フローチャート
 ---
@@ -102,7 +102,7 @@ GitLab Flavored Markdownを使用すると、デジタルコンテンツが作�
 
 ### アクセスしやすいテーブル {#accessible-tables}
 
-テーブルをアクセスしやすく、一目で読めるようにするには、テーブルに空のセルを含めないでください。セルに特に意味のある値がない場合は、「該当しない」ことを示す**N/A**または**なし**を入力することを検討してください。
+テーブルをアクセスしやすく、一目で読めるようにするには、テーブルに空のセルを含めないでください。セルに入力する適切な値がない場合は、「該当なし」や「なし」と入力することを検討してください。
 
 ### アクセスしやすい画像と動画 {#accessible-images-and-videos}
 
@@ -120,7 +120,7 @@ GitLab Flavored Markdownを使用すると、デジタルコンテンツが作�
 イシュー、マージリクエスト、エピック、その他の作業アイテムのタイトルでは、GitLab Flavored Markdownが完全にはサポートされていません。タイトルでサポートされるのは、次の要素のみです:
 
 - コードスパン（`` `code` ``）。[追加のバッククォートの使用](#use-additional-backticks)やエスケープはサポートされていません。
-- 絵文字（`:emoji:`ショートコードおよびカスタム絵文字）。
+- 絵文字（`:emoji:`ショートコードとカスタム絵文字）。
 - 自動的にリンクされるURL。
 - [GitLab固有の参照](#gitlab-specific-references)（`#123`、`@user`、`!456`など）。
 
@@ -153,15 +153,15 @@ Alt-H2
 
 {{< history >}}
 
-- 見出しリンクの生成はGitLab 17.0で[変更](https://gitlab.com/gitlab-org/gitlab/-/issues/440733)されました。
+- GitLab 17.0で見出しリンクの生成が[変更](https://gitlab.com/gitlab-org/gitlab/-/issues/440733)されました。
 
 {{< /history >}}
 
-GitLabでは、リンクできるように、すべてのMarkdown見出しにアンカーが自動的に追加されます。
+GitLabでは、すべてのMarkdown見出しにアンカーが自動的に追加されるため、その見出しへのリンクを作成できます。
 
-見出しにカーソルを合わせると、そのアンカーへのリンクが表示されるため、見出しへのリンクをコピーして他の場所で使用しやすくなります。
+見出しにカーソルを合わせると、そのアンカーへのリンクが表示されるため、見出しへのリンクをコピーして他の場所で簡単に使用できます。
 
-アンカーは、見出しの内容に基づき次のルールに従って生成されます:
+アンカーは、次のルールに従って見出しの内容から生成されます。
 
 1. すべてのテキストは小文字に変換されます。
 1. 文字、数字、ハイフン、アンダースコア以外はすべて削除されます。
@@ -520,7 +520,7 @@ See <https://docs.gitlab.com/development/documentation/styleguide/#lists>.
 >
 >   5. 最初の順序付きリスト項目
 
-<!-- markdownlint-disable MD029 -->
+<!-- markdownlint-enable MD029 -->
 
 空行がない場合、2番目のリスト項目は最初の項目の一部としてレンダリングされます。
 
@@ -599,7 +599,7 @@ CommonMarkは空行を無視し、これを段落スペースを伴う単一の�
 - イシュー、マージリクエスト、エピック、コメントでは、チェックボックスを選択できます。
 - それ以外の場所ではチェックボックスを選択できません。Markdownを手動で編集し、角かっこ内の`x`を追加または削除する必要があります。
 
-タスクは、完了および未完了の他に、**適用不可**にすることもできます。イシュー、マージリクエスト、エピック、コメントで適用不可のチェックボックスを選択しても、効果はありません。
+タスクは、完了および未完了の他に、適用不可にすることもできます。イシュー、マージリクエスト、エピック、コメントで適用不可のチェックボックスを選択しても、効果はありません。
 
 タスクリストを作成するには、順序付きリストまたは順序なしリストの形式に従います。
 
@@ -636,7 +636,7 @@ to stay in sync with the image.
 - この行は[インラインスタイルのリンク](https://example.com)を示しています
 - この行は[同じディレクトリ内のリポジトリファイルへのリンク](permissions.md)を示しています
 - この行は[1つ上のディレクトリにあるファイルへの相対リンク](../_index.md)を示しています
-- この行は[タイトルテキストが設定されたリンク](https://example.com "ここのリンクをクリックすると例に移動します！")を示しています
+- この行は[タイトルテキストが設定されたリンク](https://example.com "このリンクをクリックすると例に移動します！")を示しています
 ```
 
 レンダリングすると、これらの例は次のように表示されます。
@@ -644,7 +644,7 @@ to stay in sync with the image.
 > - この行は[インラインスタイルのリンク](https://example.com)を示しています
 > - この行は[同じディレクトリ内のリポジトリファイルへのリンク](permissions.md)を示しています
 > - この行は[1つ上のディレクトリにあるファイルへの相対リンク](../_index.md)を示しています
-> - この行は、[タイトルテキストが設定されたリンク](https://example.com "このリンクをクリックすると例に移動します！")を示しています
+> - この行は[タイトルテキストが設定されたリンク](https://example.com "このリンクをクリックすると例に移動します！")を示しています
 
 相対リンクを使用して、Wikiページ内でプロジェクトファイルを参照したり、プロジェクトファイル内でWikiページを参照したりすることはできません。この制限は、GitLabではWikiが常に別のGitリポジトリに存在することによるものです。たとえば、`[I'm a reference-style link](style)`は、リンクがWikiのMarkdownファイル内にある場合にのみ`wikis/style`を指します。詳細については、[Wiki固有のMarkdown](project/wiki/markdown.md)を参照してください。
 
@@ -652,7 +652,7 @@ to stay in sync with the image.
 
 ```markdown
 - この行は[`#`と見出しアンカーを使用して、別のMarkdownページ上のセクション](permissions.md#project-permissions)にリンクします
-- この行は[#と見出しアンカーを使用して、同じページ上の別のセクション](#heading-anchors)にリンクします
+- この行は[`#`と見出しアンカーを使用して、同じページ上の別のセクション](#heading-anchors)にリンクします
 ```
 
 レンダリングすると、これらの例は次のように表示されます。
@@ -660,7 +660,7 @@ to stay in sync with the image.
 > - この行は[`#`と見出しアンカーを使用して、別のMarkdownページ上のセクション](permissions.md#project-permissions)にリンクします
 > - この行は[`#`と見出しアンカーを使用して、同じページ上の別のセクション](#heading-anchors)にリンクします
 
-リンク参照の使用:
+リンク参照を使用する:
 
 <!--
 The following codeblock uses extra spaces to avoid the Vale ReferenceLinks test.
@@ -716,7 +716,6 @@ Do not change to reference style links.
 
 {{< history >}}
 
-- GitLab 16.11でWikiページのオートコンプリートが[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/442229)されました。
 - GitLab 17.1でグループからのラベルを参照するオプションが[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/455120)されました。
 - `[work_item:123]`の構文で、イシュー、エピック、作業アイテムを参照するオプション:
   - GitLab 18.1で`extensible_reference_filters`[機能フラグ](../administration/feature_flags/_index.md)とともに[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/352861)されました。デフォルトでは無効になっています。
@@ -733,7 +732,7 @@ GitLab Flavored Markdownは、GitLab固有の参照をレンダリングしま�
 さらに、GitLab Flavored Markdownは特定のクロスプロジェクト参照を認識します。また、同じネームスペース内にある他のプロジェクトを参照するための短縮表記も用意されています。
 
 > [!note]
-> GitLab固有の参照はMarkdownスニペットファイルではサポートされていません。
+> GitLab固有の参照は、Markdownスニペットファイルではサポートされていません。
 
 GitLab Flavored Markdownは、以下を認識します。
 
@@ -746,22 +745,22 @@ GitLab Flavored Markdownは、以下を認識します。
 | イシュー                                                                                | ``#123``、`GL-123`、または`[issue:123]`                  | `namespace/project#123`または`[issue:namespace/project/123]` | `project#123`または`[issue:project/123]` |
 | [作業アイテム](work_items/_index.md)                                                    | `[work_item:123]`                                     | `[work_item:namespace/project/123]`            | `[work_item:project/123]`          |
 | マージリクエスト                                                                        | `!123`                                                | `namespace/project!123`                        | `project!123`                      |
-| スニペット<sup>3</sup>                                                                              | `$123`                                                | `namespace/project$123`                        | `project$123`                      |
-| パーソナルスニペット<sup>3</sup>                                                                     | `$123`                                                |                                                |                                    |
+| スニペット[^snippet-ids-unique]                                                                              | `$123`                                                | `namespace/project$123`                        | `project$123`                      |
+| パーソナルスニペット[^snippet-ids-unique]                                                                     | `$123`                                                |                                                |                                    |
 | [エピック](group/epics/_index.md)                                                        | `#123`、`&123`、`[work_item:123]`、または`[epic:123]`    | `group1/subgroup#123`、`group1/subgroup&123`、`[work_item:group1/subgroup/123]`、または`[epic:group1/subgroup/123]` |  |
 | [イテレーション](group/iterations/_index.md)                                              | `*iteration:"iteration title"`                        |                                                |                                    |
-| ID指定による[イテレーションケイデンス](group/iterations/_index.md)<sup>1</sup>                    | `[cadence:123]`                                       |                                                |                                    |
-| タイトル指定による[イテレーションケイデンス](group/iterations/_index.md)（1語）<sup>1</sup>      | `[cadence:plan]`                                      |                                                |                                    |
-| タイトル指定による[イテレーションケイデンス](group/iterations/_index.md)（複数語）<sup>1</sup> | `[cadence:"plan a"]`                                 |                                                |                                    |
+| IDによる[イテレーションケイデンス](group/iterations/_index.md)の指定[^iteration-cadence-references]                    | `[cadence:123]`                                       |                                                |                                    |
+| タイトルによる[イテレーションケイデンス](group/iterations/_index.md)の指定（1語）[^iteration-cadence-references]      | `[cadence:plan]`                                      |                                                |                                    |
+| タイトルによる[イテレーションケイデンス](group/iterations/_index.md)の指定（複数語）[^iteration-cadence-references] | `[cadence:"plan a"]`                                 |                                                |                                    |
 | [脆弱性](application_security/vulnerabilities/_index.md)                       | `[vulnerability:123]`                                | `[vulnerability:namespace/project/123]`        | `[vulnerability:project/123]`      |
 | 機能フラグ                                                                         | `[feature_flag:123]`                                  | `[feature_flag:namespace/project/123]`         | `[feature_flag:project/123]`       |
-| ID指定によるラベル<sup>2</sup>                                                             | `~123`                                                | `namespace/project~123`                        | `project~123`                      |
-| 名前指定によるラベル（1語）<sup>2</sup>                                                | `~bug`                                                | `namespace/project~bug`                        | `project~bug`                      |
-| 名前指定によるラベル（複数語）<sup>2</sup>                                          | `~"feature request"`                                  | `namespace/project~"feature request"`          | `project~"feature request"`        |
-| 名前指定によるラベル（スコープ付き）<sup>2</sup>                                                  | `~"priority::high"`                                   | `namespace/project~"priority::high"`           | `project~"priority::high"`         |
-| ID指定によるプロジェクトマイルストーン<sup>2</sup>                                                 | `%123`                                                | `namespace/project%123`                        | `project%123`                      |
-| 名前指定によるマイルストーン（1語）<sup>2</sup>                                            | `%v1.23`                                              | `namespace/project%v1.23`                      | `project%v1.23`                    |
-| 名前指定によるマイルストーン（複数語）<sup>2</sup>                                      | `%"release candidate"`                                | `namespace/project%"release candidate"`        | `project%"release candidate"`      |
+| IDによるラベルの指定[^labels-milestones-prepend]                                                             | `~123`                                                | `namespace/project~123`                        | `project~123`                      |
+| 名前によるラベルの指定（1語）[^labels-milestones-prepend]                                                | `~bug`                                                | `namespace/project~bug`                        | `project~bug`                      |
+| 名前によるラベルの指定（複数語）[^labels-milestones-prepend]                                          | `~"feature request"`                                  | `namespace/project~"feature request"`          | `project~"feature request"`        |
+| 名前によるラベルの指定（スコープ付き）[^labels-milestones-prepend]                                                  | `~"priority::high"`                                   | `namespace/project~"priority::high"`           | `project~"priority::high"`         |
+| IDによるプロジェクトマイルストーンの指定[^labels-milestones-prepend]                                                 | `%123`                                                | `namespace/project%123`                        | `project%123`                      |
+| 名前によるマイルストーンの指定（1語）[^labels-milestones-prepend]                                            | `%v1.23`                                              | `namespace/project%v1.23`                      | `project%v1.23`                    |
+| 名前によるマイルストーンの指定（複数語）[^labels-milestones-prepend]                                      | `%"release candidate"`                                | `namespace/project%"release candidate"`        | `project%"release candidate"`      |
 | コミット（特定の1つ）                                                                    | `9ba12248`                                            | `namespace/project@9ba12248`                   | `project@9ba12248`                 |
 | コミット範囲比較                                                              | `9ba12248...b19a04f5`                                 | `namespace/project@9ba12248...b19a04f5`        | `project@9ba12248...b19a04f5`      |
 | リポジトリファイル参照                                                            | `[README](doc/README.md)`                             |                                                |                                    |
@@ -771,11 +770,9 @@ GitLab Flavored Markdownは、以下を認識します。
 | [Wikiページ](project/wiki/_index.md)（ページslugがタイトルと同じ場合）      | `[[Home]]`または`[wiki_page:Home]`                      | `[wiki_page:namespace/project:Home]`または`[wiki_page:group1/subgroup:Home]` |        |
 | [Wikiページ](project/wiki/_index.md)（ページslugがタイトルと異なる場合）   | `[[How to use GitLab\|how-to-use-gitlab]]`            |                                                |                                    |
 
-**脚注**:
-
-1. GitLab 16.9で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/384885)されました。イテレーションケイデンスの参照は、常に`[cadence:<ID>]`形式でレンダリングされます。たとえば、テキスト参照`[cadence:"plan"]`は、参照先イテレーションケイデンスのIDが`1`の場合、`[cadence:1]`としてレンダリングされます。
-1. ラベルまたはマイルストーンを参照する場合は、`namespace/project`の前に`/`を追加して、特定のラベルまたはマイルストーンを明示的に指定し、あいまいさをなくします。
-1. スニペットIDは、パーソナルスニペットおよびプロジェクトスニペット全体で一意であるため、指定されたIDは常に単一のスニペットを識別します。
+[^iteration-cadence-references]: イテレーションケイデンスの参照は、常に`[cadence:<ID>]`形式でレンダリングされます。たとえば、テキスト参照`[cadence:"plan"]`は、参照先イテレーションケイデンスのIDが`1`の場合、`[cadence:1]`としてレンダリングされます。
+[^labels-milestones-prepend]: ラベルまたはマイルストーンを参照する場合は、`namespace/project`の前に`/`を追加して、特定のラベルまたはマイルストーンを明示的に指定し、あいまいさをなくします。
+[^snippet-ids-unique]: スニペットIDは、パーソナルスニペットおよびプロジェクトスニペット全体で一意であるため、特定のIDは常に1つのスニペットを識別します。
 
 たとえば、`#123`形式でイシューを参照すると、出力は`#123`というテキストにイシュー番号123へのリンクが付いた形で書式設定されます。同様に、イシュー番号123へのリンクも認識され、テキスト`#123`として書式設定されます。`#123`をイシューにリンクさせたくない場合は、`\#123`のように先頭にバックスラッシュを追加します。
 
@@ -789,7 +786,6 @@ GitLab Flavored Markdownは、以下を認識します。
 
 {{< history >}}
 
-- GitLab 16.0で、作業アイテム（タスク、目標、主な成果）に対するサポートが[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/390854)されました。
 - GitLab 17.7で`work_item_epics`フラグとともにエピックに対するサポートが導入されました。デフォルトで有効になっています。
 - GitLab 18.1でエピックに対して一般提供になりました。機能フラグ`work_item_epics`は削除されました。
 
@@ -807,7 +803,6 @@ GitLab Flavored Markdownは、以下を認識します。
 
 {{< history >}}
 
-- GitLab 16.0で、作業アイテム（タスク、目標、主な成果）に対するサポートが[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/390854)されました。
 - GitLab 17.7で`work_item_epics`フラグとともにエピックに対するサポートが導入されました。デフォルトで有効になっています。
 - GitLab 18.1でエピックに対して一般提供になりました。機能フラグ`work_item_epics`は削除されました。
 
@@ -857,9 +852,9 @@ GitLab Flavored Markdownは、以下を認識します。
   - 各セルには少なくとも1つのハイフンを含める必要がありますが、複数のハイフンを追加してもセルのレンダリング結果は変わりません。
   - ハイフン、空白、またはコロン以外の内容は許可されません。
 - 3行目以降にセルの値を記述します。
-  - Markdownでは、セルの内容を複数行に分けることは**できません**。セルは1行に収める必要がありますが、非常に長くすることはできます。必要に応じて、HTMLの`<br>`タグで改行を強制できます。
-  - セルのサイズは互いに**一致している必要はありません**。サイズについては柔軟ですが、パイプ記号（`|`）で区切る必要があります。
-  - 空のセルを作成**できます**。
+  - Markdownでは、セルの内容を複数行に分けることはできません。セルは1行に収める必要がありますが、非常に長くすることはできます。必要に応じて、HTMLの`<br>`タグで改行を強制できます。
+  - セルのサイズは互いに一致している必要はありません。サイズについては柔軟ですが、パイプ記号（`|`）で区切る必要があります。
+  - 空のセルを作成できます。
 - 列幅はセルの内容に基づいて動的に計算されます。
 - パイプ文字（`|`）を、テーブルの区切り文字ではなくテキストとして使用するには、バックスラッシュ（`\|`）で[エスケープ](#escape-characters)する必要があります。
 
@@ -883,7 +878,7 @@ GitLab Flavored Markdownは、以下を認識します。
 
 ### 配置 {#alignment}
 
-さらに、2行目の「ダッシュ」行の両端にコロン（`:`）を追加することにより、列内のテキストの配置を選択できます。この設定は、列内のすべてのセルに影響します。
+さらに、2行目の「ダッシュ」行の両端にコロン（`:`）を追加することにより、列内のテキストの配置を選択できます。これは、列内のすべてのセルに影響します。
 
 ```markdown
 | 左揃え | 中央揃え | 右揃え |
@@ -923,18 +918,18 @@ HTMLの書式設定を使用して、テーブルのレンダリングを調整�
 
 {{< history >}}
 
-- テーブルセル内のタスクアイテムに対するネイティブMarkdown構文は、GitLab 18.9で[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/219037)されました。
+- GitLab 18.9でテーブルセル内のタスクアイテムに対するネイティブMarkdown構文が[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/219037)されました。
 
 {{< /history >}}
 
 Markdownテーブルセルにタスクアイテムのチェックボックスを追加できます。セル内にチェックボックスを配置する場合、それ以外のコンテンツを含めることはできません:
 
 ```markdown
-| 完了 | タスク |
+| Complete | Task                    |
 | -------- | ----------------------- |
-|   [x]    | バックエンドをリファクタリングする |
-|   [ ]    | フロントエンドをリファクタリングする |
-| [~] | 適用外のタスク |
+|   [x]    | Refactor the backend    |
+|   [ ]    | Refactor the frontend   |
+|   [~]    | Inapplicable task       |
 ```
 
 レンダリングすると、この例は次のように表示されます。
@@ -978,6 +973,45 @@ Markdownテーブルセルにタスクアイテムのチェックボックスを
 
 ![Markdownテーブルに貼り付ける](img/markdown_paste_table_v12_7.png)
 
+### テーブルを並べ替える {#sort-tables}
+
+{{< history >}}
+
+- GitLab 19.3で`markdown_sortable_table_columns`[機能フラグ](../administration/feature_flags/_index.md)とともに[ベータ版](../policy/development_stages_support.md#beta)として[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/239559)されました。デフォルトでは無効になっています。
+- GitLab 19.5で[一般提供](https://gitlab.com/groups/gitlab-org/-/work_items/23004)されました。機能フラグ`markdown_sortable_table_columns`は削除されました。
+
+{{< /history >}}
+
+レンダリングされたテーブルでは、列の値に基づいて行を並べ替えることができます。
+
+テーブルを並べ替えるには、次の手順に従います:
+
+1. 列ヘッダーで**昇順にソート**（{{< icon name="sort-lowest" >}}）を選択します。
+1. **降順にソート**（{{< icon name="sort-highest" >}}）を選択します。
+1. **ソートをリセット**（{{< icon name="redo" >}}）を選択して、元の行の順序に戻します。
+
+列ヘッダーのセル内であれば、テキストや空白部分など、どこを選択しても同じ並べ替え操作を実行できます。ヘッダー内のリンクを選択した場合は、テーブルを並べ替えずにリンク先を開きます。
+
+ボタンのアイコンとツールチップには、次に実行されるアクションが表示されます。ツールチップを表示するには、ボタンにカーソルを合わせるか、キーボードでフォーカスをボタンに移動します。キーボードで並べ替えるには、列ヘッダーまたはその並べ替えボタンにフォーカスを移動し、<kbd>Enter</kbd>または<kbd>Space</kbd>を押します。
+
+並べ替えの動作:
+
+- 値はアルファベット順に並べ替えられ、大文字と小文字は区別されません。
+- 数値と日付は、数値の大小や時系列ではなく、テキストとして並べ替えられます。
+- 空のセルは、昇順と降順のどちらでも、常にテーブルの末尾に配置されます。
+
+一度に並べ替えられる列は1つだけです。別の列で並べ替えると、それまでの並べ替えは解除されます。
+
+対象外:
+
+- データ行が2行未満、または1,000行を超えるテーブル。
+- ヘッダー行がない、またはヘッダー行が複数あるテーブル。
+- 複数の行または列にまたがるセルを含むテーブル。
+- `<tbody>`セクションが複数あるテーブル。
+- 別のテーブルの内部にあるテーブル。
+- [JSONテーブル](#json-tables)。
+- [リッチテキストエディタ](rich_text_editor.md)内のテーブル。
+
 ### JSONテーブル {#json-tables}
 
 {{< history >}}
@@ -1002,13 +1036,6 @@ JSONコードブロックでテーブルをレンダリングするには、次�
 <figure class="video-container">
   <iframe src="https://www.youtube-nocookie.com/embed/12yWKw1AdKY" frameborder="0" allowfullscreen> </iframe>
 </figure>
-
-> [!note]
-> 管理者は、Markdown内でのiframeのレンダリングを有効にして、許可されるiframeの`src`ホストをインスタンスに設定できます。これらの設定は、[アプリケーション設定API](../api/settings.md#available-settings)を通じて管理できます:
->
-> - `iframe_rendering_enabled`
-> - `iframe_rendering_allowlist`
-> - `iframe_rendering_allowlist_raw`。
 
 `items`属性は、データポイントを表すオブジェクトのリストです。
 
@@ -1080,7 +1107,7 @@ JSONコードブロックでテーブルをレンダリングするには、次�
 ```
 ````
 
-`fields`の個々の要素に対してソートを有効にできます。
+`fields`の個々の要素に対して並べ替えを有効にできます。
 
 ````markdown
 ```json:table
@@ -1170,7 +1197,7 @@ JSONが無効な場合は、エラーが発生します。
 {{< history >}}
 
 - GitLab 18.6で画像をオーバーレイで開く機能が[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/377398)されました。
-- 透明度チェッカーボードの切り替えがGitLab 18.10で[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/224872)されました。
+- GitLab 18.10で透明度チェッカーボードの切り替えが[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/224872)されました。
 
 {{< /history >}}
 
@@ -1192,11 +1219,11 @@ spec/controllers/help_controller_spec.rb.
 - 角かっこ（`[ ]`）内のテキストが画像の代替テキストになります。
 - 画像リンクパスの後の二重引用符で囲まれたテキストがタイトルテキストになります。タイトルテキストを表示するには、画像にカーソルを合わせます。
 
-詳細については、[アクセス可能な画像と動画](#accessible-images-and-videos)を参照してください。
+詳細については、[アクセスしやすい画像と動画](#accessible-images-and-videos)を参照してください。
 
 画像を選択すると、オーバーレイで開きます。
 
-画像に透明な領域がある場合、その上にカーソルを合わせて**透明度チェッカーボードの切り替え**を選択すると、チェッカーボードの背景が表示されます。チェッカーボードにより、どのテーマでも透明な領域を視覚的に確認できます。PNG、WebP、GIF画像では、5%以上のピクセルになんらかの透明度がある（完全に不透明ではない）場合に**透明度チェッカーボードの切り替え**が表示されます。透明度が設定されたピクセルが5%未満の画像には、透明度チェッカーボードの切り替えは表示されません。
+画像に透明な領域がある場合、その上にカーソルを合わせて**透明度チェッカーボードの切り替え**を選択すると、チェッカーボードの背景が表示されます。チェッカーボードにより、どのテーマでも透明な領域を視覚的に確認できます。PNG、WebP、GIF画像では、5%以上のピクセルになんらかの透明度がある（完全に不透明ではない）場合に**透明度チェッカーボードの切り替え**が表示されます。透明度が設定されたピクセルが5%未満の画像には、この切り替えは表示されません。
 
 ### 動画 {#videos}
 
@@ -1247,6 +1274,46 @@ Markdownの代わりにHTMLの`img`タグを使用し、`height`および`width`
 この例は、[GitLab内でレンダリング](https://gitlab.com/gitlab-org/gitlab/-/blob/master/doc/user/markdown.md#audio)した場合にのみ動作します。
 
 > ![サンプルオーディオ](img/markdown_audio.mp3)
+
+### 埋め込みコンテンツ {#embedded-content}
+
+{{< details >}}
+
+- ステータス: 実験的機能
+
+{{< /details >}}
+
+{{< history >}}
+
+- GitLab 18.5で`allow_iframes_in_markdown`[機能フラグ](../administration/feature_flags/_index.md)とともに[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/204952)されました。デフォルトでは無効になっています。
+- GitLab 19.5で埋め込みプロバイダーが[導入](https://gitlab.com/gitlab-org/gitlab/-/work_items/599713)されました。埋め込みプロバイダーは、ドメインの許可リストに代わるものです。
+
+{{< /history >}}
+
+> [!flag]
+> この機能の利用可否は、機能フラグによって制御されます。詳細については、履歴を参照してください。この機能はテストには利用できますが、本番環境での使用には適していません。
+
+許可された埋め込みプロバイダーのコンテンツにリンクする画像タグは、埋め込みコンテンツとしてレンダリングされます。コンテンツは、読み込み元を示すラベルとともに、サンドボックス化されたフレーム内に読み込まれます。一部のプロバイダーでは、コンテンツを読み込む前に**外部コンテンツを読み込む**を選択する必要があります。URLが許可されたプロバイダーと一致しない場合、通常の画像としてレンダリングされます。
+
+利用可能な埋め込みプロバイダーはGitLabが定義します。管理者は、次の方法で許可するプロバイダーを選択します:
+
+- **管理者**エリアの**設定** > **一般**にある**埋め込まれたコンテンツ**セクションで設定します。
+- [アプリケーション設定API](../api/settings.md#available-settings)で、`iframe_rendering_enabled`属性と`iframe_rendering_allowlist`属性を使用します。
+
+次の埋め込みプロバイダーを利用できます:
+
+| プロバイダー | ID        | 使用可能なURL |
+|----------|-----------|---------------|
+| YouTube  | `youtube` | `https://www.youtube.com/watch?v=<id>`、`https://youtu.be/<id>`、または`https://www.youtube.com/embed/<id>` |
+| Figma    | `figma`   | `https://www.figma.com/<type>/<id>`または`https://embed.figma.com/<type>/<id>`。`<type>`には`proto`、`design`、`board`、`file`、`slides`のいずれかを指定します |
+
+プロバイダーから取得した`<iframe>`埋め込みコードを貼り付けることもできます。
+
+たとえば、YouTubeプロバイダーが許可されている場合:
+
+```markdown
+![デモ: MarkdownのJSONテーブル](https://www.youtube.com/watch?v=12yWKw1AdKY)
+```
 
 ## 引用ブロック {#blockquotes}
 
@@ -1330,7 +1397,7 @@ def function():
 チルダを使用するJavaScriptコードブロック: 
 
 ~~~javascript
-const s = "JavaScript syntax highlighting";
+const s = "JavaScript構文ハイライト";
 alert(s);
 ~~~
 ````
@@ -1357,7 +1424,7 @@ alert(s);
 > チルダを使用するJavaScriptコードブロック: 
 >
 > ```javascript
-> const s = "JavaScript syntax highlighting";
+> const s = "JavaScript構文ハイライト";
 > alert(s);
 > ```
 
@@ -1385,6 +1452,61 @@ s = "この行はハイライトされません。"
 > しかし、<b>タグ</b>を追加してみましょう。
 > ```
 
+## リポジトリからコードを埋め込む {#embed-code-from-a-repository}
+
+{{< history >}}
+
+- GitLab 19.4で`blob_permalink_embed`[機能フラグ](../administration/feature_flags/_index.md)とともに[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/246838)されました。デフォルトでは無効になっています。
+- GitLab 19.5で一般提供になりました。機能フラグ`blob_permalink_embed`は削除されました。
+
+{{< /history >}}
+
+リポジトリ内のファイルの行への[permalink](project/repository/files/_index.md#create-permalinks)を貼り付けると、GitLabはそのリンクを、該当する行の構文がハイライトされたスニペットに置き換えます。埋め込みコンテンツのヘッダーには、ファイルのパスと、埋め込みコンテンツに表示される行が示されます。そのコミット時点のファイルに移動するには、ヘッダーまたは行番号を選択します。
+
+リポジトリからコードを埋め込むには、次の手順に従います:
+
+1. ファイル内の単一行または行範囲への[permalinkを作成](project/repository/files/_index.md#create-permalinks)します。
+1. コメントまたは説明欄に、permalinkを単独の段落として貼り付けます。
+
+例: 
+
+```markdown
+外部URLは次の場所で設定されています: 
+
+https://gitlab.com/gitlab-org/gitlab/-/blob/d768310246d88433a5534576776939d81846f19e/config/gitlab.yml.example#L35-37
+```
+
+permalinkは、次の条件を満たす必要があります:
+
+- 同じGitLabインスタンス上のプロジェクトを参照していること。
+- 完全な40文字のコミットSHAを含んでいること。ブランチ名またはタグ名を使用したリンクは埋め込まれません。
+- `#L27`や`#L27-30`のように、単一行または行範囲を指定するアンカーで終わっていること。
+- その段落内で唯一のコンテンツであり、リンクテキストがURLと一致していること。permalinkをプレーンテキストとして貼り付けると、この2つの条件を両方とも満たします。
+
+### 制限 {#limits}
+
+GitLabでは、次のコンテンツは埋め込みません:
+
+- 100行を超える範囲、または終了行が5000行目を超える範囲。
+- 開始行がファイルの最終行を超える範囲。
+- バイナリファイル、10 MBを超えるファイル、および[Git LFS](../topics/git/lfs/_index.md)に保存されているファイル。
+- 1つのMarkdownドキュメント内で10件を超える埋め込み。
+
+範囲の終了行がファイルの最終行を超える場合でも、GitLabはコンテンツを埋め込みます。この場合、埋め込みはファイルの最終行まで表示されます。
+
+### クロスプロジェクトpermalink {#cross-project-permalinks}
+
+別のプロジェクトへのpermalinkは、そのプロジェクトのコードを閲覧できるユーザーに対してのみ埋め込まれます。それ以外のユーザーには、代わりにpermalinkがそのまま表示されます。そのため、コメントの投稿者と閲覧者で、表示されるコンテンツが異なる場合があります。
+
+### メール通知 {#email-notifications}
+
+GitLabは、次の両方で差分プレビューが有効になっている場合にのみ、メール通知にコードを埋め込みます:
+
+- 通知の送信元であるプロジェクトまたはグループ。
+- permalinkのリンク先となるプロジェクト。
+
+サービスデスクのメールにコードが埋め込まれることは決してありません。このような場合、メールには代わりにpermalinkが表示されます。差分プレビューは、[プロジェクト](project/settings/_index.md#turn-off-diff-previews-in-project-email-notifications)単位、または[グループ内のすべてのプロジェクト](group/manage.md#disable-diff-previews-in-email-notifications)を対象に無効にできます。
+
 ## 図表とフローチャート {#diagrams-and-flowcharts}
 
 次のツールを使用して、テキストから図表を生成できます。
@@ -1399,13 +1521,13 @@ Wikiでは、[diagrams.netエディタ](project/wiki/markdown.md#diagramsnet-edi
 
 {{< history >}}
 
-- GitLab 16.0でエンティティリレーションシップ図とマインドマップのサポートが[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/384386)されました。
+- `treeView-beta`図表のサポートがGitLab 19.4で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/612879)されました。
 
 {{< /history >}}
 
-詳細については、[公式ページ](https://mermaidjs.github.io/)をご覧ください。[Mermaid Live Editor](https://mermaid-js.github.io/mermaid-live-editor/)は、Mermaidの学習やMermaidコード内の問題のデバッグに役立ちます。図表の問題を特定し、解決するために使用できます。
+詳細については、[公式ページ](https://mermaidjs.github.io/)をご覧ください。[Mermaid Live Editor](https://mermaid.live/edit)は、Mermaidの学習やMermaidコード内の問題のデバッグに役立ちます。図表の問題を特定し、解決するために使用できます。
 
-GitLab.comは、Mermaidバージョン10をサポートしています。
+GitLabはMermaidバージョン11をサポートしています。
 
 図表またはフローチャートを生成するには、`mermaid`ブロック内にテキストを記述します。
 
@@ -1423,7 +1545,7 @@ graph TD
 ````
 
 > [!note]
-> GitLab Self-Managedで、`Cross-Origin-Resource-Policy`ヘッダーに`same-site`または`same-origin`を設定している場合、Mermaidダイアグラムはエラーを表示せずにレンダリングに失敗します。この問題を解決するには、代わりに`cross-origin`を使用してください。詳細については、[`Cross-Origin-Resource-Policy`ヘッダーとMermaidダイアグラム](https://docs.gitlab.com/omnibus/settings/nginx/#cross-origin-resource-policy-header-and-mermaid-diagrams)を参照してください。
+> GitLab Self-Managedで、`Cross-Origin-Resource-Policy`ヘッダーに`same-site`または`same-origin`を指定している場合、Mermaid図表はエラーを表示せずにレンダリングに失敗します。この問題を解決するには、代わりに`cross-origin`を使用してください。詳細については、[`Cross-Origin-Resource-Policy`ヘッダーとMermaid図表](https://docs.gitlab.com/omnibus/settings/nginx/#cross-origin-resource-policy-header-and-mermaid-diagrams)を参照してください。
 
 レンダリングすると、この例は次のように表示されます。
 
@@ -1484,6 +1606,34 @@ graph TB
   end
 ```
 
+ファイルまたはディレクトリツリーをレンダリングするには、`treeView-beta`図を使用します。インデントで階層を定義し、末尾の`/`でディレクトリを示します:
+
+````markdown
+```mermaid
+treeView-beta
+    accTitle:Mermaidファイルツリー図
+    accDescr:srcディレクトリ、index.js、package.json、READMEファイルを含むプロジェクトディレクトリのファイルツリー。
+    my-project/
+        src/
+            index.js
+        package.json
+        README.md
+```
+````
+
+レンダリングすると、この例は次のように表示されます。
+
+```mermaid
+treeView-beta
+    accTitle:Mermaidファイルツリー図
+    accDescr:srcディレクトリ、index.js、package.json、READMEファイルを含むプロジェクトディレクトリのファイルツリー。
+    my-project/
+        src/
+            index.js
+        package.json
+        README.md
+```
+
 ### PlantUML {#plantuml}
 
 PlantUMLインテグレーションはGitLab.comで有効になっています。GitLab Self-ManagedのGitLabインスタンスでPlantUMLを利用可能にするには、GitLab管理者が[有効にする必要があります](../administration/integration/plantuml.md)。
@@ -1507,7 +1657,7 @@ GitLabでKrokiを利用可能にするには、GitLab管理者が有効にする
 
 LaTeX構文で記述された数式は[KaTeX](https://github.com/KaTeX/KaTeX)でレンダリングされます。KaTeXはLaTeXの[サブセット](https://katex.org/docs/supported.html)のみをサポートしています。この構文は、`:stem: latexmath`を使用するAsciiDoc Wikiおよびファイルでも機能します。詳細については、[Asciidoctorユーザーマニュアル](https://asciidoctor.org/docs/user-manual/#activating-stem-support)を参照してください。
 
-不正行為を防ぐため、GitLabは最初の1000個のインライン数式インスタンスのみをレンダリングします。この制限は、[グループ](../api/graphql/reference/_index.md#mutationgroupupdate)または[GitLab Self-Managedインスタンス](../administration/instance_limits.md#math-rendering-limits)全体に対して無効にできます。
+不正行為を防ぐため、GitLabがレンダリングするインライン数式は最初の1000個のみです。この制限は、[グループ](../api/graphql/reference/_index.md#mutationgroupupdate)または[GitLab Self-Managedインスタンス](../administration/instance_limits.md#math-rendering-limits)全体に対して無効にできます。
 
 数式ブロックの数も、レンダリング時間に基づいて制限されます。制限を超えると、GitLabは超過した数式インスタンスをテキストとしてレンダリングします。Wikiファイルとリポジトリファイルには、これらの制限は適用されません。
 
@@ -1617,14 +1767,14 @@ to stay in sync with the image.
   > The following information is useful.
   ```
 
-- ヒント: ユーザーが成功するために役立つ任意の情報:
+- ヒント: ユーザーが目的を達成しやすくするための補足情報:
 
   ```markdown
   > [!tip]
   > Tip of the day.
   ```
 
-- 重要: ユーザーが成功するために必要不可欠な重要な情報:
+- 重要: ユーザーが目的を達成するために欠かせない重要な情報:
 
   ```markdown
   > [!important]
@@ -1766,7 +1916,7 @@ Linuxでは、[Noto Color Emoji](https://github.com/googlefonts/noto-emoji)を�
 
 <!-- vale gitlab_base.Spelling = YES -->
 
-カスタム絵文字の追加に関する詳細については、[カスタム絵文字](emoji_reactions.md#custom-emoji)を参照してください。
+カスタム絵文字の追加の詳細については、[カスタム絵文字](emoji_reactions.md#custom-emoji)を参照してください。
 
 ## フロントマター {#front-matter}
 
@@ -1803,7 +1953,7 @@ GitLabでは、フロントマターはMarkdownファイルとWikiページで�
   ```json
   ;;;
   {
-    "title":"フロントマターについて",
+    "title": "About Front Matter",
     "example": {
       "language": "json"
     }
@@ -1878,7 +2028,7 @@ Wikiページでインクルードディレクティブを使用する場合:
 コードブロック内で`::include`ディレクティブを使用して、リポジトリ内のファイルからコンテンツを追加できます。たとえば、リポジトリに次の内容のファイル`javascript_code.js`が含まれている場合:
 
 ```javascript
-const s = "JavaScript syntax highlighting";
+const s = "JavaScript構文ハイライト";
 alert(s);
 ```
 
@@ -1897,7 +2047,7 @@ alert(s);
 > このスクリプトには以下が含まれています:
 >
 > ```javascript
-> const s = "JavaScript syntax highlighting";
+> const s = "JavaScript構文ハイライト";
 > alert(s);
 > ```
 
@@ -1930,6 +2080,7 @@ alert(s);
 | `%{current_ref}`          | `feature-branch`    | 表示中の現在のref（ブランチ、タグ、またはコミットSHA） |
 | `%{commit_sha}`           | `ad10e011ce65492322037633ebc054efde37b143` | プロジェクトのリポジトリのデフォルトブランチに対する最新コミットのID |
 | `%{latest_tag}`           | `v17.10.7-ee`       | プロジェクトのリポジトリに追加された最新のタグ |
+| `%{merge_request_iid}`    | `57`                | マージリクエストURLのプロジェクトレベルのIID。マージリクエストの作成後にのみ使用できます。 |
 
 ## エスケープ文字 {#escape-characters}
 
@@ -1954,18 +2105,15 @@ Markdownは、ページを書式設定するために次のASCII文字を予約�
 ```
 
 レンダリングすると、この例は次のように表示されます。
- 
-<!-- markdownlint-disable MD025 -->
-<!-- markdownlint-disable MD001 -->
-> # 見出しではありません
+
+> \# 見出しではありません
 >
 > | 食べ物  | この食べ物は好きですか？（丸で囲んでください） |
 > |-------|---------------------------------|
 > | ピザ | はい \| いいえ                       |
 >
 > \**太字ではなく、アスタリスクで囲まれた斜体のテキスト*\*
- 
-<!-- markdownlint-enable MD025 -->
+
 バックスラッシュは、常にそれに続く文字をエスケープするとは限りません。バックスラッシュは、次の場合に通常のテキストとして表示されます。
 
 - バックスラッシュが`A`、`3`、スペースなどの予約されていない文字の前にある場合。
@@ -1978,8 +2126,7 @@ Markdownは、ページを書式設定するために次のASCII文字を予約�
 このような場合には、同等のHTMLエンティティ（`]`を表す`&#93;`など）を使用する必要があります。
 
 ### 追加のバッククォートを使用する {#use-additional-backticks}
- 
-<!-- markdownlint-enable MD001 -->
+
 前述のアドバイスは、コードブロックまたはコードスパンには当てはまりません。これらでは、リテラルの内容が常にそのまま表示されます。代わりに、追加のバッククォートを使用してコードをネストします。
 
 コードブロック内に3つのバッククォートを含める必要がある場合は、コードブロックの囲みに使用するバッククォートの数をそれよりも多くします:
@@ -2108,7 +2255,7 @@ HTMLタグ内でMarkdownを使用することもできますが、Markdownを含
 レンダリングすると、この例は次のように表示されます。
 
 <!--
-The example below uses HTML to force correct rendering on docs.gitlab.com,
+The example below uses HTML to force correct rendering on `docs.gitlab.com`,
 Markdown is fine in GitLab.
 -->
 
@@ -2174,7 +2321,7 @@ HTMLの[`<details>`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference
 ````
 
 <!--
-The example below uses HTML to force correct rendering on docs.gitlab.com, Markdown
+The example below uses HTML to force correct rendering on `docs.gitlab.com`, Markdown
 works correctly in GitLab.
 -->
 
@@ -2236,7 +2383,7 @@ HTMLコメントを使用する際の注意点:
 - ソースが煩雑にならないよう、控えめに使用する。
 - 内容は簡潔で関連性のあるものにする。
 - 永続的なドキュメントではなく、一時的なノートに使用する。
-- 機密情報や社外秘の情報は含めないこと。HTMLコメントは、Markdownのソースを閲覧できるすべての人に表示されます。
+- 機密情報や社外秘の情報は含めない。HTMLコメントは、Markdownのソースを閲覧できるすべての人に表示されます。
 
 HTMLコメントは標準のHTML構文`<!-- comment text -->`を使用し、1行または複数行にわたって記述できます。
 

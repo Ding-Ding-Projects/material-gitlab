@@ -1,11 +1,18 @@
 import OrderedMap from 'orderedmap';
 import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
-import { Schema, Slice, DOMParser as ProseMirrorDOMParser, DOMSerializer } from '@tiptap/pm/model';
+import {
+  Fragment,
+  Schema,
+  Slice,
+  DOMParser as ProseMirrorDOMParser,
+  DOMSerializer,
+} from '@tiptap/pm/model';
 import { handlePaste as handleTablePaste, isInTable, CellSelection } from '@tiptap/pm/tables';
+import { replaceStep } from '@tiptap/pm/transform';
 import { uniqueId } from 'lodash-es';
-import { __ } from '~/locale';
-import { sanitize } from '~/lib/dompurify';
+import { s__, __ } from '~/locale';
+import { sanitize, defaultConfig as sanitizeConfig } from '~/lib/dompurify';
 import { VARIANT_DANGER } from '~/alert';
 import createMarkdownDeserializer from '../services/gl_api_markdown_deserializer';
 import { ALERT_EVENT, EXTENSION_PRIORITY_HIGHEST } from '../constants';
@@ -13,7 +20,9 @@ import CodeBlockHighlight from './code_block_highlight';
 import CodeSuggestion from './code_suggestion';
 import Diagram from './diagram';
 import Frontmatter from './frontmatter';
+import Iframe from './iframe';
 import { loadingPlugin, findLoader } from './loading';
+import Table from './table';
 
 const TEXT_FORMAT = 'text/plain';
 const GFM_FORMAT = 'text/x-gfm';
@@ -26,6 +35,18 @@ const CODE_BLOCK_NODE_TYPES = [
   Frontmatter.name,
 ];
 
+function singleTableCellContent(fragment) {
+  if (fragment.childCount !== 1) return null;
+
+  const table = fragment.firstChild;
+  if (table.type.name !== Table.name || table.childCount !== 1) return null;
+
+  const row = table.firstChild;
+  if (row.childCount !== 1) return null;
+
+  return row.firstChild.content;
+}
+
 // Strips the span mark and div/pre nodes so stray wrapper artifacts from
 // external HTML (e.g. Excel, Google Sheets) don't end up in the document.
 function buildPasteSchema(schema) {
@@ -35,18 +56,85 @@ function buildPasteSchema(schema) {
   return new Schema(pasteSchemaSpec);
 }
 
+function buildClipboardParser(schema) {
+  const { rules } = ProseMirrorDOMParser.fromSchema(schema);
+  return new ProseMirrorDOMParser(
+    schema,
+    rules.filter((rule) => rule.node !== Iframe.name),
+  );
+}
+
+// Blocks a paste merges into when the caret already sits in the same kind of
+// block; list flavours count as one kind, and so do their items.
+const MERGEABLE_WRAPPERS = {
+  bulletList: 'list',
+  orderedList: 'list',
+  taskList: 'list',
+  listItem: 'listItem',
+  taskItem: 'listItem',
+  blockquote: 'blockquote',
+};
+
+// Depth to open the pasted fragment so its content merges into the caret's
+// blocks instead of recreating them; 0 keeps the closed insertion.
+function mergeDepth($pos, fragment) {
+  if (!$pos.parent.isTextblock) return 0;
+
+  const wrappers = [];
+  let textblock = fragment.firstChild;
+  while (textblock?.isBlock && !textblock.isTextblock) {
+    wrappers.push(textblock);
+    textblock = textblock.firstChild;
+  }
+  if (!textblock?.isTextblock) return 0;
+
+  const isParagraph = textblock.type.name === 'paragraph';
+  if (!isParagraph && textblock.type !== $pos.parent.type) return 0;
+  if (isParagraph && !wrappers.length) return 0;
+
+  const wrappersMatch = wrappers.every((wrapper, i) => {
+    const depth = $pos.depth - (wrappers.length - i);
+    const kind = MERGEABLE_WRAPPERS[wrapper.type.name];
+    return depth > 0 && kind && kind === MERGEABLE_WRAPPERS[$pos.node(depth).type.name];
+  });
+
+  return wrappersMatch ? wrappers.length + 1 : 0;
+}
+
+// Like a native paste, the end stays open so the text after the caret
+// continues in the last pasted block; isolating nodes stay closed.
+function openEndDepth(fragment) {
+  let depth = 0;
+  for (
+    let node = fragment.lastChild;
+    node && !node.isLeaf && !node.type.spec.isolating;
+    node = node.lastChild
+  ) {
+    depth += 1;
+  }
+  return depth;
+}
+
 function parseHTML(schema, html) {
   const parser = new DOMParser();
   const startTag = '<body>';
   const endTag = '</body>';
   const { body } = parser.parseFromString(startTag + html + endTag, 'text/html');
-  return { document: ProseMirrorDOMParser.fromSchema(schema).parse(body) };
+  return { document: buildClipboardParser(schema).parse(body) };
 }
+
+// The editor's HTML clipboard payload carries HTML comments as <comment> elements (see the
+// htmlComment extension); DOMPurify would drop the unknown tag.
+const sanitizeClipboardHTML = (html) =>
+  sanitize(html, { ADD_TAGS: [...sanitizeConfig.ADD_TAGS, 'comment'] });
 
 function parseHTMLSlice(schema, html) {
   const parser = new DOMParser();
-  const { body } = parser.parseFromString(`<body>${sanitize(html)}</body>`, 'text/html');
-  return ProseMirrorDOMParser.fromSchema(schema).parseSlice(body);
+  const { body } = parser.parseFromString(
+    `<body>${sanitizeClipboardHTML(html)}</body>`,
+    'text/html',
+  );
+  return buildClipboardParser(schema).parseSlice(body);
 }
 
 function hasTableCells(html) {
@@ -62,20 +150,49 @@ function hasTableCells(html) {
 // through the markdown-based paste path, preserving GFM fidelity.
 function extractMultiCellTableHTML(html) {
   const parser = new DOMParser();
-  let { body } = parser.parseFromString(`<body>${sanitize(html)}</body>`, 'text/html');
+  let { body } = parser.parseFromString(`<body>${sanitizeClipboardHTML(html)}</body>`, 'text/html');
   let table = body.querySelector('table');
 
   // Wrap orphan rows before sanitizing: DOMPurify drops <tr>/<td> structure
   // that has no <table> ancestor.
   if (!table && /<tr[\s>]/i.test(html)) {
     ({ body } = parser.parseFromString(
-      `<body>${sanitize(`<table>${html}</table>`)}</body>`,
+      `<body>${sanitizeClipboardHTML(`<table>${html}</table>`)}</body>`,
       'text/html',
     ));
     table = body.querySelector('table');
   }
 
   return table && table.querySelectorAll('td, th').length > 1 ? table.outerHTML : null;
+}
+
+// The async Clipboard API is only available in secure contexts (HTTPS or
+// localhost) and clipboard.read() is missing in some browsers (Firefox < 127).
+export function canReadClipboard() {
+  // eslint-disable-next-line no-restricted-properties -- navigator.clipboard intentionally used here
+  return Boolean(window.isSecureContext && navigator.clipboard?.read);
+}
+
+// Reads the clipboard outside a paste event (e.g. from a menu action).
+// Requires clipboard-read permission; the browser may prompt the user.
+// text/x-gfm is read opportunistically: most browsers don't expose custom
+// formats through the async Clipboard API, so GFM fidelity is usually lost
+// compared to a keyboard paste.
+async function readClipboardContent() {
+  // eslint-disable-next-line no-restricted-properties -- navigator.clipboard intentionally used here
+  const items = await navigator.clipboard.read();
+  const readType = async (type) => {
+    const item = items.find(({ types }) => types.includes(type));
+    if (!item) return '';
+    const blob = await item.getType(type);
+    return blob.text();
+  };
+
+  return {
+    gfmContent: await readType(GFM_FORMAT),
+    htmlContent: await readType(HTML_FORMAT),
+    textContent: await readType(TEXT_FORMAT),
+  };
 }
 
 function serializeCellsToText(fragment) {
@@ -100,6 +217,23 @@ export default Extension.create({
     };
   },
   addCommands() {
+    const alertError = (message) => {
+      this.options.eventHub.$emit(ALERT_EVENT, { message, variant: VARIANT_DANGER });
+    };
+    // Scoped to the clipboard read so processing failures don't surface a
+    // misleading permissions message. Resolves to null on failure.
+    const readClipboard = () =>
+      readClipboardContent().catch(() => {
+        alertError(
+          s__(
+            'ContentEditor|Unable to read the clipboard. Check your browser clipboard permissions and try again.',
+          ),
+        );
+        return null;
+      });
+    const alertPasteError = () =>
+      alertError(__('An error occurred while pasting text in the editor. Please try again.'));
+
     return {
       pasteContent:
         (content = '', processMarkdown = true) =>
@@ -120,34 +254,57 @@ export default Extension.create({
               editor
                 .chain()
                 .deleteSelection()
-                .setMeta(loadingPlugin, {
-                  add: { loaderId, pos: editor.state.selection.from },
+                .command(({ tr }) => {
+                  // read the position after deleteSelection so the loader lands at the
+                  // mapped cursor (deleting a select-all selection moves it from 0 to 1)
+                  tr.setMeta(loadingPlugin, { add: { loaderId, pos: tr.selection.from } });
+                  return true;
                 })
                 .run();
 
               return promise;
             })
-            .then(async ({ document }) => {
-              if (!document) return;
-
+            .then(({ document }) => {
+              // pos 0 is a valid position; null means the loader was deleted
+              // (e.g. the user removed the surrounding content while waiting)
               const pos = findLoader(editor.state, loaderId);
-              if (!pos) return;
+              const chain = editor.chain().setMeta(loadingPlugin, { remove: { loaderId } });
 
-              const { firstChild, childCount } = document.content;
-              const toPaste =
-                childCount === 1 && firstChild.type.name === 'paragraph'
-                  ? firstChild.content
-                  : document.content;
+              if (document && pos !== null) {
+                // rehydrate in the editor schema: node types are schema-bound and
+                // the document was parsed with the restricted paste schema
+                const fragment = Fragment.fromJSON(editor.schema, document.content.toJSON());
+                const openStart = mergeDepth(editor.state.doc.resolve(pos), fragment);
 
-              editor
-                .chain()
-                .setMeta(loadingPlugin, { remove: { loaderId } })
-                .insertContentAt(pos, toPaste.toJSON(), {
-                  updateSelection: false,
-                })
-                .run();
+                if (openStart) {
+                  const slice = new Slice(fragment, openStart, openEndDepth(fragment));
+                  chain.command(({ tr }) => {
+                    // mergeDepth settled the depth; replaceRange re-derives its own and can
+                    // nest the pasted content instead of merging it into the caret's block.
+                    const step = replaceStep(tr.doc, pos, pos, slice);
+
+                    if (step) tr.step(step);
+                    else tr.replaceRange(pos, pos, slice);
+
+                    return true;
+                  });
+                } else {
+                  const { firstChild, childCount } = fragment;
+                  const toPaste =
+                    childCount === 1 && firstChild.type.name === 'paragraph'
+                      ? firstChild.content
+                      : fragment;
+
+                  chain.insertContentAt(pos, toPaste.toJSON(), {
+                    updateSelection: false,
+                  });
+                }
+              }
+
+              chain.run();
             })
             .catch(() => {
+              editor.commands.setMeta(loadingPlugin, { remove: { loaderId } });
               eventHub.$emit(ALERT_EVENT, {
                 message: __(
                   'An error occurred while pasting text in the editor. Please try again.',
@@ -158,6 +315,62 @@ export default Extension.create({
 
           return true;
         },
+      pasteFromClipboardIntoCell:
+        () =>
+        ({ editor }) => {
+          // readClipboard never rejects, so a rejection here is a processing
+          // error, not a clipboard permissions problem.
+          readClipboard()
+            .then((content) => {
+              if (!content) return;
+
+              const { gfmContent, htmlContent, textContent } = content;
+              if (gfmContent) {
+                editor.commands.pasteContent(gfmContent, true);
+              } else if (htmlContent || textContent) {
+                editor.commands.pasteContent(htmlContent || textContent, !htmlContent);
+              }
+            })
+            .catch(alertPasteError);
+
+          return true;
+        },
+      pasteFromClipboardIntoTable:
+        () =>
+        ({ editor, view }) => {
+          readClipboard()
+            .then((content) => {
+              if (!content) return;
+
+              const { gfmContent, htmlContent, textContent } = content;
+              const tableHTML = htmlContent && extractMultiCellTableHTML(htmlContent);
+
+              if (tableHTML) {
+                const pasteSlice = parseHTMLSlice(buildPasteSchema(view.state.schema), tableHTML);
+                const slice = Slice.fromJSON(view.state.schema, pasteSlice.toJSON());
+                if (handleTablePaste(view, null, slice)) return;
+              }
+
+              if (gfmContent) {
+                editor.commands.pasteContent(gfmContent, true);
+              } else if (htmlContent || textContent) {
+                editor.commands.pasteContent(htmlContent || textContent, !htmlContent);
+              }
+            })
+            .catch(alertPasteError);
+
+          return true;
+        },
+    };
+  },
+  addKeyboardShortcuts() {
+    return {
+      // No native paste event fires for a custom shortcut, so this relies on
+      // the async Clipboard API path used by the table bubble menu actions.
+      'Mod-Alt-v': () => {
+        if (!isInTable(this.editor.state) || !canReadClipboard()) return false;
+        return this.editor.commands.pasteFromClipboardIntoCell();
+      },
     };
   },
   addProseMirrorPlugins() {
@@ -165,16 +378,9 @@ export default Extension.create({
 
     const handleCutAndCopy = (view, event) => {
       const slice = view.state.selection.content();
-      let gfmContent = this.options.serializer.serialize({ doc: slice.content });
-      const gfmContentWithoutSingleTableCell = gfmContent.replace(
-        /^<table>[\s\n]*<tr>[\s\n]*<t[hd]>|<\/t[hd]>[\s\n]*<\/tr>[\s\n]*<\/table>[\s\n]*$/gim,
-        '',
-      );
-      const containsSingleTableCell = !/<t[hd]>/.test(gfmContentWithoutSingleTableCell);
-
-      if (containsSingleTableCell) {
-        gfmContent = gfmContentWithoutSingleTableCell;
-      }
+      const gfmContent = this.options.serializer.serialize({
+        doc: singleTableCellContent(slice.content) ?? slice.content,
+      });
       const documentFragment = DOMSerializer.fromSchema(view.state.schema).serializeFragment(
         slice.content,
       );
@@ -219,6 +425,7 @@ export default Extension.create({
       new Plugin({
         key: new PluginKey('copyPaste'),
         props: {
+          clipboardParser: buildClipboardParser(this.editor.schema),
           handleDOMEvents: {
             copy: handleCutAndCopy,
             cut: (view, event) => {
@@ -227,7 +434,8 @@ export default Extension.create({
             },
           },
           handleKeyDown: (_, event) => {
-            pasteRaw = event.key === 'v' && (event.metaKey || event.ctrlKey) && event.shiftKey;
+            pasteRaw =
+              event.key.toLowerCase() === 'v' && (event.metaKey || event.ctrlKey) && event.shiftKey;
           },
 
           handlePaste: (view, event) => {
@@ -272,26 +480,44 @@ export default Extension.create({
               let contentToInsert;
               if (isMarkdownCodeBlockActive) {
                 contentToInsert = gfmContent || textContent;
-              } else if (pasteRaw) {
-                contentToInsert = textContent.replace(/^\s+|\s+$/gm, '');
-              } else {
+              } else if (isCodeBlockActive) {
                 contentToInsert = textContent;
+              } else {
+                contentToInsert = textContent
+                  .split(/\r?\n/)
+                  .map((line) => line.trim())
+                  .join('\n')
+                  .replace(/\n{3,}/g, '\n\n')
+                  .replace(/^\n+|\n+$/g, '');
               }
 
               if (!contentToInsert) return false;
 
-              if (isCodeBlockActive) contentToInsert = { type: 'text', text: contentToInsert };
-              else {
-                contentToInsert = {
-                  type: 'paragraph',
-                  content: contentToInsert
-                    .split('\n')
-                    .map((text) => [{ type: 'text', text }, { type: 'hardBreak' }])
-                    .flat(),
-                };
+              if (isCodeBlockActive) {
+                this.editor.commands.insertContentAt(
+                  { from, to },
+                  { type: 'text', text: contentToInsert },
+                );
+                return true;
               }
 
-              this.editor.commands.insertContentAt({ from, to }, contentToInsert);
+              const paragraphs = Fragment.fromJSON(
+                view.state.schema,
+                contentToInsert.split('\n\n').map((paragraph) => ({
+                  type: 'paragraph',
+                  content: paragraph
+                    .split('\n')
+                    .flatMap((text, index) => [
+                      ...(index ? [{ type: 'hardBreak' }] : []),
+                      { type: 'text', text },
+                    ]),
+                })),
+              );
+
+              this.editor.commands.command(({ tr }) => {
+                tr.replaceRange(from, to, new Slice(paragraphs, 1, 1));
+                return true;
+              });
               return true;
             }
 

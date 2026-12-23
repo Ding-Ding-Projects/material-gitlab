@@ -1,7 +1,7 @@
 ---
 stage: Deploy
 group: Environments
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: デプロイトークン
 description: リポジトリのクローン作成、トークン作成、コンテナレジストリ。
 ---
@@ -131,7 +131,7 @@ GitLabデプロイトークンは有効期間が長いため、攻撃者にと�
 
 ユーザーアカウントとは独立して実行できるデプロイタスクを自動化するためのデプロイトークンを作成します。
 
-前提要件:
+前提条件:
 
 - グループデプロイトークンを作成するには、グループのオーナーロールが必要です。
 - プロジェクトデプロイトークンを作成するには、プロジェクトのメンテナーロール以上が必要です。
@@ -149,7 +149,7 @@ GitLabデプロイトークンは有効期間が長いため、攻撃者にと�
 
 不要になったトークンを取り消します。
 
-前提要件:
+前提条件:
 
 - グループデプロイトークンを取り消すには、グループのオーナーロールが必要です。
 - プロジェクトデプロイトークンを取り消すには、プロジェクトのメンテナーロール以上が必要です。
@@ -165,7 +165,7 @@ GitLabデプロイトークンは有効期間が長いため、攻撃者にと�
 
 デプロイトークンを使用してリポジトリをクローンできます。
 
-前提要件:
+前提条件:
 
 - `read_repository`スコープを持つデプロイトークン。
 
@@ -179,7 +179,7 @@ git clone https://<username>:<deploy_token>@gitlab.example.com/tanuki/awesome_pr
 
 デプロイトークンを使用して、コンテナレジストリからイメージをプルできます。
 
-前提要件:
+前提条件:
 
 - `read_registry`スコープを持つデプロイトークン。
 
@@ -194,7 +194,7 @@ docker pull $CONTAINER_TEST_IMAGE
 
 デプロイトークンを使用して、コンテナレジストリにイメージをプッシュできます。
 
-前提要件:
+前提条件:
 
 - `read_registry`と`write_registry`のスコープを持つデプロイトークン。
 
@@ -209,7 +209,7 @@ docker push $CONTAINER_TEST_IMAGE
 
 デプロイトークンを使用して、パッケージレジストリからパッケージをプルできます。
 
-前提要件:
+前提条件:
 
 - `read_package_registry`スコープを持つデプロイトークン。
 
@@ -226,7 +226,7 @@ nuget install mypkg.nupkg
 
 デプロイトークンを使用して、GitLabパッケージレジストリにパッケージをプッシュできます。
 
-前提要件:
+前提条件:
 
 - `write_package_registry`スコープを持つデプロイトークン。
 
@@ -243,7 +243,7 @@ nuget push mypkg.nupkg -Source GitLab
 
 デプロイトークンを使用して、依存プロキシからイメージをプルできます。
 
-前提要件:
+前提条件:
 
 - `read_registry`および`write_registry`のスコープを持つデプロイトークン。
 

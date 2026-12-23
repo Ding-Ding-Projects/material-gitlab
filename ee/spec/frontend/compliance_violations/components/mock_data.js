@@ -29,7 +29,7 @@ export const mockComplianceViolation = {
         referencePath: 'gitlab-org/gitlab-test#1',
         state: 'opened',
         title: 'Test',
-        webUrl: 'https://localhost:3000/gitlab/org/gitlab-test/-/issues/1',
+        webPath: '/gitlab/org/gitlab-test/-/issues/1',
       },
     ],
   },
@@ -37,7 +37,7 @@ export const mockComplianceViolation = {
     id: 'gid://gitlab/Project/2',
     nameWithNamespace: 'GitLab.org / GitLab Test',
     fullPath: '/gitlab/org/gitlab-test',
-    webUrl: 'https://localhost:3000/gitlab/org/gitlab-test',
+    webPath: '/gitlab/org/gitlab-test',
     __typename: 'Project',
   },
   auditEvent: {
@@ -67,6 +67,9 @@ export const mockComplianceViolation = {
       name: 'John Doe',
     },
   },
+  aiAuditEventId: null,
+  aiAuditEvent: null,
+  aiGovernanceSession: null,
   discussions: {
     nodes: [
       {
@@ -188,6 +191,36 @@ export const mockDataWithoutAuditEvent = {
   },
 };
 
+export const mockAiAuditEvent = {
+  id: '71632fbb-5429-4345-9a2f-28c4e156f635',
+  eventName: 'ai_tool_invoked',
+  createdAt: '2026-12-05T15:43:46Z',
+  workflowId: '762',
+  ipAddress: '127.0.0.1',
+  details: { tool_name: 'run_command', approval_source: 'preapproved_config' },
+  author: { id: 'gid://gitlab/User/1', name: 'Administrator' },
+  humanAuthor: null,
+};
+
+export const mockDataWithAiAuditEvent = {
+  data: {
+    projectComplianceViolation: {
+      ...mockComplianceViolation,
+      aiAuditEventId: mockAiAuditEvent.id,
+      aiAuditEvent: mockAiAuditEvent,
+      auditEvent: {
+        ...mockComplianceViolation.auditEvent,
+        id: `gid://gitlab/AuditEvents::AiAuditEvent/${mockAiAuditEvent.id}`,
+        eventName: null,
+        details: null,
+        author: null,
+        targetId: '762',
+        targetType: 'Ai::DuoWorkflows::Workflow',
+      },
+    },
+  },
+};
+
 export const mockDataWithoutNotes = {
   data: {
     projectComplianceViolation: {
@@ -304,6 +337,7 @@ export const mockNote = {
     username: 'johndoe',
     avatarUrl: 'https://example.com/avatar.jpg',
     webUrl: 'https://example.com/johndoe',
+    webPath: '/johndoe',
   },
   body: 'This is a discussion note',
   bodyHtml: '<p>This is a discussion note</p>',
@@ -388,116 +422,6 @@ export const mockToggleAwardEmojiError = {
       errors: ['Failed to toggle emoji'],
       toggledOn: false,
       awardEmoji: null,
-    },
-  },
-};
-
-export const mockNoteCreatedSubscriptionResponse = {
-  data: {
-    workItemNoteCreated: {
-      id: 'gid://gitlab/Note/5',
-      bodyHtml: '<p>New note from subscription</p>',
-      system: false,
-      internal: false,
-      systemNoteIconName: null,
-      createdAt: '2025-06-17T12:00:00Z',
-      author: {
-        id: 'gid://gitlab/User/1',
-        name: 'Test User',
-        username: 'testuser',
-        webUrl: 'https://example.com/testuser',
-        avatarUrl: 'https://example.com/avatar.png',
-        __typename: 'UserCore',
-      },
-      discussion: {
-        id: 'gid://gitlab/Discussion/5',
-        notes: {
-          nodes: [
-            {
-              id: 'gid://gitlab/Note/5',
-              body: 'New note from subscription',
-              bodyHtml: '<p>New note from subscription</p>',
-              createdAt: '2025-06-17T12:00:00Z',
-              lastEditedAt: null,
-              lastEditedBy: null,
-              author: {
-                id: 'gid://gitlab/User/1',
-                avatarUrl: 'https://example.com/avatar.png',
-                name: 'Test User',
-                username: 'testuser',
-                webUrl: 'https://example.com/testuser',
-                webPath: '/testuser',
-                __typename: 'UserCore',
-              },
-              awardEmoji: {
-                nodes: [],
-              },
-              discussion: {
-                id: 'gid://gitlab/Discussion/5',
-                __typename: 'Discussion',
-              },
-              systemNoteIconName: null,
-              system: false,
-              internal: false,
-              __typename: 'Note',
-            },
-          ],
-          __typename: 'NoteConnection',
-        },
-        __typename: 'Discussion',
-      },
-      __typename: 'Note',
-    },
-  },
-};
-
-export const mockNoteUpdatedSubscriptionResponse = {
-  data: {
-    workItemNoteUpdated: {
-      id: 'gid://gitlab/Note/2',
-      body: 'Updated note content',
-      bodyHtml: '<p>Updated note content</p>',
-      createdAt: '2025-06-16T15:30:00Z',
-      lastEditedAt: '2025-06-17T14:00:00Z',
-      lastEditedBy: {
-        id: 'gid://gitlab/User/2',
-        avatarUrl: 'https://example.com/avatar2.png',
-        name: 'Test User 2',
-        username: 'testuser2',
-        webUrl: 'https://example.com/testuser2',
-        webPath: '/testuser2',
-        __typename: 'UserCore',
-      },
-      author: {
-        id: 'gid://gitlab/User/2',
-        avatarUrl: 'https://example.com/avatar2.png',
-        name: 'Test User 2',
-        username: 'testuser2',
-        webUrl: 'https://example.com/testuser2',
-        webPath: '/testuser2',
-        __typename: 'UserCore',
-      },
-      awardEmoji: {
-        nodes: [],
-      },
-      discussion: {
-        id: 'gid://gitlab/Discussion/2',
-        __typename: 'Discussion',
-      },
-      systemNoteIconName: null,
-      system: false,
-      internal: false,
-      __typename: 'Note',
-    },
-  },
-};
-
-export const mockNoteDeletedSubscriptionResponse = {
-  data: {
-    workItemNoteDeleted: {
-      id: 'gid://gitlab/Note/2',
-      discussionId: 'gid://gitlab/Discussion/2',
-      lastDiscussionNote: true,
     },
   },
 };

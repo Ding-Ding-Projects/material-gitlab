@@ -8,6 +8,8 @@ module EE
           graphql_name 'MemberApproval'
           description 'Represents a Member Approval queued for role promotion.'
 
+          authorize_granular_token parent_authorizes: :read_member_approval
+
           connection_type_class ::Types::CountableConnectionType
 
           field :new_access_level, ::Types::AccessLevelType, null: true,

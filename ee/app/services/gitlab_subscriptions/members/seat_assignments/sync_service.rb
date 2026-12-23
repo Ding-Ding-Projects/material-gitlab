@@ -4,7 +4,7 @@ module GitlabSubscriptions
   module Members
     module SeatAssignments
       class SyncService
-        BATCH_SIZE = 100
+        BATCH_SIZE = 500
 
         def initialize(user_ids, root_namespace)
           @user_ids = user_ids.compact.uniq
@@ -13,13 +13,12 @@ module GitlabSubscriptions
 
         def execute
           return unless ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
-          return user_namespace_error if root_namespace.user_namespace?
+          return invalid_namespace_error unless root_group_namespace?
 
           user_ids.each_slice(BATCH_SIZE) do |batch_user_ids|
-            seats_to_remove, seats_to_upsert = seat_type_mappings(batch_user_ids)
+            seats_to_upsert = seat_type_mappings(batch_user_ids)
 
             upsert_seat_assignments(seats_to_upsert) if seats_to_upsert.any?
-            remove_seat_assignments(seats_to_remove) if seats_to_remove.any?
           end
 
           ServiceResponse.success
@@ -35,15 +34,8 @@ module GitlabSubscriptions
           GitlabSubscriptions::SeatAssignment.upsert_all(seat_assignments, unique_by: [:namespace_id, :user_id])
         end
 
-        def remove_seat_assignments(seats_to_remove)
-          user_ids = seats_to_remove.keys
-
-          GitlabSubscriptions::SeatAssignment.by_namespace_and_users(root_namespace, user_ids).delete_all
-        end
-
         def seat_type_mappings(user_ids)
-          GitlabSubscriptions::SeatTypeCalculator.bulk_execute(user_ids, root_namespace)
-            .partition { |_k, v| v.nil? }.map(&:to_h)
+          GitlabSubscriptions::SeatTypeCalculator.bulk_execute(user_ids, root_namespace).compact
         end
 
         def seat_assignment(user_id, seat_type)
@@ -55,8 +47,12 @@ module GitlabSubscriptions
           }
         end
 
-        def user_namespace_error
-          ServiceResponse.error(message: 'Seat assignments unavailable for user namespaces on GitLab.com')
+        def root_group_namespace?
+          root_namespace.group_namespace? && root_namespace.root?
+        end
+
+        def invalid_namespace_error
+          ServiceResponse.error(message: 'Seat assignments require a root group namespace on GitLab.com')
         end
       end
     end

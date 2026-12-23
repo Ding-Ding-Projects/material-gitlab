@@ -3,6 +3,8 @@
 module Ai
   module DuoWorkflows
     class WorkflowsFinder
+      include ::Gitlab::Utils::StrongMemoize
+
       UnknownOptionError = Class.new(StandardError)
 
       # Identifies possible IDs in a search term. A digit run only counts as
@@ -26,6 +28,48 @@ module Ai
       #   soft devel v12 #123 456                 -> soft devel v12
       #   http://example.com/-/pipelines/1154     -> http://example.com/-/pipelines/1154
       SEARCH_IDS_SANITIZER_PATTERN = /(?:^|\s)#?\d+(?=\s|$)/
+
+      # Maximum number of words passed to fuzzy_search for a guarded search.
+      # Each word adds one ILIKE clause; capping prevents unbounded query growth.
+      MAX_SEARCH_WORDS = 10
+
+      # For a guarded search, restrict the ILIKE scan to sessions created
+      # within this window. The existing (project_id, created_at DESC) index
+      # turns the full-table scan into a bounded range scan.
+      SEARCH_RECENCY_WINDOW_DAYS = 30
+
+      NON_FOUNDATIONAL_CHAT_AGENTS_TYPE = 'non_foundational_chat_agents'
+
+      VULNERABILITY_SESSIONS_WINDOW_DAYS = 7
+
+      # A quoted phrase, matched the same way fuzzy_search matches it, or a single word.
+      SEARCH_TERM_PATTERN = /#{::Gitlab::SQL::Pattern::REGEX_QUOTED_TERM}|\S+/
+
+      # Search terms after ID extraction, capped at MAX_SEARCH_WORDS. A quoted phrase stays
+      # one term, and terms keep the order they were typed so the cap drops trailing ones.
+      def self.search_terms(term)
+        # Squish like fuzzy_search does, so Unicode spaces split words here too and can't dodge the cap.
+        terms = term.squish.gsub(SEARCH_IDS_SANITIZER_PATTERN, '').scan(SEARCH_TERM_PATTERN)
+
+        # Only terms of 3+ chars become an ILIKE, so cap those. When all are short,
+        # fuzzy_search matches the whole term once, so keep them as they are.
+        # Like fuzzy_search, only strip the quotes of a balanced phrase, so `"ab` counts as 3 characters.
+        matchable = terms.select do |t|
+          phrase = t.match?(::Gitlab::SQL::Pattern::REGEX_QUOTED_TERM) ? t[1..-2] : t
+          phrase.length >= ::Gitlab::SQL::Pattern::MIN_CHARS_FOR_PARTIAL_MATCHING
+        end
+        matchable.any? ? matchable.first(MAX_SEARCH_WORDS) : terms
+      end
+
+      # Terms the search actually matches on. fuzzy_search drops words under 3 chars,
+      # or matches the whole term once when every word is short.
+      def self.search_term_count(term)
+        terms = search_terms(term)
+        return 0 if terms.empty?
+
+        matched = ::Ai::DuoWorkflows::Workflow.select_fuzzy_terms(terms.join(' '), use_minimum_char_limit: true)
+        matched.empty? ? 1 : matched.size
+      end
 
       class SortingCriteria
         SORTABLE_DIRECTIONS = %w[asc desc].freeze
@@ -67,8 +111,27 @@ module Ai
           # rubocop:enable GitlabSecurity/PublicSend
         end
 
-        query
+        option(:source).is_a?(::Group) ? group_results : query
       end
+
+      # The project named by `project_path` or `project_id`. Memoized so the resolver can reuse it.
+      def scoped_project
+        if option?(:project_path) && option?(:project_id)
+          raise ArgumentError, 'project_path and project_id cannot be used together'
+        end
+
+        if option?(:project_path)
+          ::Project.find_by_full_path(option(:project_path))
+        elsif option?(:project_id)
+          ::Project.find_by_id(option(:project_id))
+        end
+      end
+      strong_memoize_attr :scoped_project
+
+      def scoped_namespace
+        ::Namespace.find_by_id(option(:namespace_id)) if option?(:namespace_id)
+      end
+      strong_memoize_attr :scoped_namespace
 
       def base_query
         workflows = ::Ai::DuoWorkflows::Workflow
@@ -79,17 +142,29 @@ module Ai
         return workflows.none unless current_user
 
         if source.is_a?(::Project)
-          return workflows.none unless current_user.can?(:duo_workflow, source)
+          project_workflows = workflows.for_project(source).from_pipeline
+            .without_other_users_private_sessions(current_user.id)
 
-          workflows.for_project(source).from_pipeline
+          return project_workflows if Ability.allowed?(current_user, :duo_workflow, source)
+
+          return workflows.none unless ::Feature.enabled?(:read_vulnerability_duo_workflow_sessions, source) &&
+            ::Ai::DuoWorkflow.duo_agent_platform_available_for_project?(source) &&
+            Ability.allowed?(current_user, :read_vulnerability_duo_workflow, source)
+
+          window_start = VULNERABILITY_SESSIONS_WINDOW_DAYS.days.ago
+
+          project_workflows.with_workflow_definition(::Ai::DuoWorkflows::Workflow::VULNERABILITY_WORKFLOW_DEFINITIONS)
+            .created_after(window_start).updated_after(window_start)
+        elsif source.is_a?(::Group)
+          return workflows.none unless group_allowed?
+
+          workflows.from_pipeline.without_other_users_private_sessions(current_user.id)
         elsif option?(:project_path)
-          project = Project.find_by_full_path(option(:project_path))
-
-          return workflows.none unless current_user.can?(:duo_workflow, project)
+          return workflows.none unless Ability.allowed?(current_user, :duo_workflow, scoped_project)
 
           workflows
             .for_user(current_user.id)
-            .for_project(project)
+            .for_project(scoped_project)
         else
           workflows.for_user(current_user.id)
         end
@@ -105,8 +180,8 @@ module Ai
         raise ArgumentError, "type must be a string, got #{type.class}" unless type.is_a?(String)
 
         case type
-        when 'non_foundational_chat_agents'
-          query.without_workflow_definition(::Ai::FoundationalChatAgent.workflow_definitions)
+        when NON_FOUNDATIONAL_CHAT_AGENTS_TYPE
+          query.without_foundational_chat_agents
         when 'foundational_chat_agents'
           query.with_workflow_definition(::Ai::FoundationalChatAgent.workflow_definitions)
         else
@@ -116,6 +191,14 @@ module Ai
 
       def resolve_exclude_types(exclude_types)
         query.without_workflow_definition(exclude_types)
+      end
+
+      def resolve_exclude_source_types(exclude_source_types)
+        query.without_source_types(exclude_source_types)
+      end
+
+      def resolve_exclude_created_interactive_cli_sessions(exclude)
+        exclude && !option?(:ids) ? query.without_empty_cli_sessions : query
       end
 
       def resolve_environment(environment)
@@ -128,8 +211,10 @@ module Ai
         case criteria.field
         when "status"
           query.order_by_status(criteria.direction)
-        else
+        when "id"
           query.order_by(criteria.to_s)
+        else
+          query.order_by_with_id_tie_breaker(criteria.to_s, criteria.direction)
         end
       end
 
@@ -140,8 +225,19 @@ module Ai
         scope = query
 
         if term_without_ids.present?
-          # We want to match things like `v1` so we set `use_minimum_char_limit = false`.
-          scope = scope.fuzzy_search(term_without_ids, [:workflow_definition, :goal], use_minimum_char_limit: false)
+          if search_guarded?
+            # Words under 3 chars are dropped unless all are short, which falls back to an exact-match ILIKE.
+            capped_term = self.class.search_terms(term_without_ids).join(' ')
+            scope = scope.fuzzy_search(capped_term, [:workflow_definition, :goal])
+
+            # Restrict the scan to recent sessions so the planner can use the existing
+            # (project_id, created_at DESC) or (user_id, created_at DESC) index instead of
+            # reading every session in the project or of the user.
+            scope = scope.created_after(SEARCH_RECENCY_WINDOW_DAYS.days.ago)
+          else
+            # Other callers keep the unguarded search, which allows short tokens like `v1`.
+            scope = scope.fuzzy_search(term_without_ids, [:workflow_definition, :goal], use_minimum_char_limit: false)
+          end
         end
 
         scope = scope.id_in(possible_ids) if possible_ids.any?
@@ -153,15 +249,118 @@ module Ai
         query.in_status_group(status_group)
       end
 
+      def resolve_statuses(statuses)
+        query.in_statuses(statuses)
+      end
+
       def resolve_ids(ids)
         query.id_in(ids)
+      end
+
+      def resolve_project_id(_project_id)
+        return query if option(:source).is_a?(::Project)
+
+        project = scoped_project
+        current_user = option(:current_user)
+
+        return query.none unless project && Ability.allowed?(current_user, :duo_workflow, project)
+
+        query.for_project(project)
+      end
+
+      def resolve_namespace_id(_namespace_id)
+        namespace = scoped_namespace
+
+        return query.none unless namespace && namespace_sessions_readable?(namespace)
+
+        query.for_namespace(namespace)
+      end
+
+      def namespace_sessions_readable?(namespace)
+        current_user = option(:current_user)
+
+        Ability.allowed?(current_user, :access_duo_agentic_chat, namespace) ||
+          Ability.allowed?(current_user, :duo_workflow, namespace)
+      end
+
+      def resolve_project_path(_project_path)
+        return query unless option(:source).is_a?(::Group)
+
+        resolve_project_id(nil)
+      end
+
+      def resolve_work_item_iid(iid)
+        project_id = iid_lookup_project_id
+        return query.for_project_and_work_item_iid(project_id, iid) if project_id
+
+        namespace_id = scoped_namespace&.id
+        return query.none unless namespace_id
+
+        query.for_namespace_and_work_item_iid(namespace_id, iid)
+      end
+
+      def resolve_merge_request_iid(iid)
+        project_id = iid_lookup_project_id
+        return query.none unless project_id
+
+        query.for_project_and_merge_request_iid(project_id, iid)
       end
 
       def resolve_updated_after(updated_after)
         query.updated_after(updated_after)
       end
 
+      def resolve_created_after(created_after)
+        query.created_after(created_after)
+      end
+
+      def resolve_created_before(created_before)
+        query.created_before(created_before)
+      end
+
+      def resolve_flow_triggers(flow_triggers)
+        query.for_flow_triggers(flow_triggers)
+      end
+
       private
+
+      def group_allowed?
+        Ability.allowed?(option(:current_user), :duo_workflow, option(:source))
+      end
+      strong_memoize_attr :group_allowed?
+
+      def group_results
+        return query unless group_allowed?
+
+        group = option(:source)
+        duo_enabled = ::Ai::DuoWorkflows::DuoEnabledHierarchy.new(group)
+        project_ids = duo_enabled.project_ids
+
+        return query.for_project(project_ids) if option?(:project_id) || option?(:project_path)
+
+        namespace_ids = duo_enabled.namespace_ids
+        return query.in_projects_or_namespaces(project_ids, namespace_ids) if option?(:ids)
+        return query.for_namespace(namespace_ids) if option?(:namespace_id)
+
+        raise ArgumentError, 'limit is required for a group source' unless option?(:limit)
+
+        raise ArgumentError, 'status sorts are not supported for a group source' if status_sort?
+
+        ::Ai::DuoWorkflows::HierarchyPage.new(
+          scope: query, project_ids: project_ids, namespace_ids: namespace_ids, limit: option(:limit),
+          statuses: status_db_values
+        ).execute
+      end
+
+      def status_sort?
+        SortingCriteria.parse(option(:sort)).field == 'status'
+      end
+
+      def status_db_values
+        return option(:statuses) if option?(:statuses)
+
+        ::Ai::DuoWorkflows::Workflow.status_group_db_values(option(:status_group)) if option?(:status_group)
+      end
 
       attr_accessor :query
 
@@ -190,6 +389,20 @@ module Ai
 
       def option?(name)
         resolvable?(options[name])
+      end
+
+      # Only the session list sets `guard_search`, so other finder callers keep their results.
+      def search_guarded?
+        options[:guard_search].present?
+      end
+
+      # The project an IID filter is looked up in, since IIDs are only unique within a project.
+      def iid_lookup_project_id
+        source = option(:source)
+        return source.id if source.is_a?(::Project)
+        return options[:project_id] if option?(:project_id)
+
+        scoped_project&.id if option?(:project_path)
       end
     end
   end

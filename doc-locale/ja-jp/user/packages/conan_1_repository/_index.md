@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: Conan 1のパッケージレジストリ内のパッケージ
 ---
 
@@ -118,7 +118,7 @@ GitLabでは、パッケージのアップロード、およびプライベー�
 
 すべてのConanコマンドにトークンを明示的に追加する必要がないように、トークンをGitLabリモートに関連付けます。
 
-前提要件: 
+前提条件: 
 
 - 認証トークンが必要です。
 - Conanリモート[を設定する](#add-the-package-registry-as-a-conan-remote)必要があります。
@@ -163,7 +163,7 @@ CONAN_LOGIN_USERNAME=<gitlab_username or deploy_token_username> CONAN_PASSWORD=<
 
 Conanパッケージをパッケージレジストリに公開して、プロジェクトにアクセスできるすべてのユーザーが、依存関係としてパッケージを使用できるようにします。
 
-前提要件: 
+前提条件: 
 
 - Conanリモート[を設定する](#add-the-package-registry-as-a-conan-remote)必要があります。
 - パッケージレジストリでの[認証](#authenticate-to-the-package-registry)を設定する必要があります。
@@ -207,7 +207,7 @@ CIファイルの基盤として使用する追加のConanイメージは、[Con
 
 Conanパッケージは、多くの場合、`conanfile.txt`ファイルを使用して依存関係としてインストールされます。
 
-前提要件: 
+前提条件: 
 
 - Conanリモート[を設定する](#add-the-package-registry-as-a-conan-remote)必要があります。
 - プライベートプロジェクトと内部プロジェクトの場合は、パッケージレジストリで[認証](#authenticate-to-the-package-registry)を設定する必要があります。
@@ -310,7 +310,7 @@ conan info Hello/0.1@mycompany/beta
 
 `conan download`コマンドを使用する設定を使用せずに、Conanパッケージのレシピとバイナリをローカルキャッシュにダウンロードできます。
 
-前提要件: 
+前提条件: 
 
 - Conanリモート[を設定する](#add-the-package-registry-as-a-conan-remote)必要があります。
 - プライベートプロジェクトと内部プロジェクトの場合は、パッケージレジストリで[認証](#authenticate-to-the-package-registry)を設定する必要があります。

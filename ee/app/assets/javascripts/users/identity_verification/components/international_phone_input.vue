@@ -23,6 +23,7 @@ import {
   UNKNOWN_TELESIGN_ERROR,
   RELATED_TO_BANNED_USER,
   RELATED_TO_HIGH_RISK_USER,
+  CARD_VERIFICATION_REQUIRED,
 } from '../constants';
 
 export default {
@@ -74,15 +75,6 @@ export default {
   },
   emits: ['next', 'skip-verification', 'timer-expired', 'verification-attempt'],
   i18n: {
-    phoneNumber: s__('IdentityVerification|Phone number'),
-    country: s__('IdentityVerification|Country or region'),
-    countryHelpText: s__('IdentityVerification|Select country or region'),
-    infoText: s__(
-      'IdentityVerification|You will receive a text containing a code. Standard charges may apply.',
-    ),
-    success: s__("IdentityVerification|We've sent a verification code to +%{phoneNumber}"),
-    sendCode: s__('IdentityVerification|Send code'),
-    sendCodeIn: s__('IdentityVerification|Send code in %{timer}'),
     I18N_GENERIC_ERROR,
   },
   data() {
@@ -147,7 +139,7 @@ export default {
       );
     },
     countryDropdownToggleText() {
-      return this.countryObject?.text || this.$options.i18n.countryHelpText;
+      return this.countryObject?.text || s__('IdentityVerification|Select country or region');
     },
     searchSummary() {
       return n__(
@@ -208,7 +200,7 @@ export default {
         return;
       }
 
-      if (reason === RELATED_TO_HIGH_RISK_USER) {
+      if (reason === RELATED_TO_HIGH_RISK_USER || reason === CARD_VERIFICATION_REQUIRED) {
         window.location.reload();
         return;
       }
@@ -254,7 +246,7 @@ export default {
   <gl-form class="gl-mt-6" @submit.prevent="sendVerificationCode">
     <gl-form-group
       v-if="!$apollo.loading.countries"
-      :label="$options.i18n.country"
+      :label="s__('IdentityVerification|Country or region')"
       label-for="country"
       data-testid="country-form-group"
       :invalid-feedback="form.fields.country.feedback"
@@ -278,7 +270,7 @@ export default {
     </gl-form-group>
 
     <gl-form-group
-      :label="$options.i18n.phoneNumber"
+      :label="s__('IdentityVerification|Phone number')"
       label-for="phone_number"
       :state="form.fields.phoneNumber.state"
       :invalid-feedback="form.fields.phoneNumber.feedback"
@@ -304,10 +296,14 @@ export default {
 
     <div class="gl-mt-3 gl-text-sm gl-text-subtle">
       <gl-icon name="information-o" :size="12" class="gl-mt-2" variant="subtle" />
-      <span>{{ $options.i18n.infoText }}</span>
+      <span>{{
+        s__(
+          'IdentityVerification|You will receive a text containing a code. Standard charges may apply.',
+        )
+      }}</span>
     </div>
 
-    <slot name="captcha"></slot>
+    <slot name="captcha" />
 
     <gl-button
       variant="confirm"
@@ -318,8 +314,8 @@ export default {
       :disabled="isSubmitButtonDisabled"
       :loading="isLoading"
     >
-      <template v-if="sendCodeAllowed">{{ $options.i18n.sendCode }}</template>
-      <gl-sprintf v-else :message="$options.i18n.sendCodeIn">
+      <template v-if="sendCodeAllowed">{{ s__('IdentityVerification|Send code') }}</template>
+      <gl-sprintf v-else :message="s__('IdentityVerification|Send code in %{timer}')">
         <template #timer>
           <gl-countdown :end-date-string="sendCodeAllowedAfter" @timer-expired="onTimerExpired" />
         </template>

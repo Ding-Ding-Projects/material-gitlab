@@ -39,7 +39,10 @@ module Integrations
         field :hostname,
           title: -> { _('Hostname') },
           section: Integrations::Base::Integration::SECTION_TYPE_CONNECTION,
-          help: -> { _('Custom hostname of the Telegram API. The default value is `https://api.telegram.org`.') },
+          help: -> {
+            _('URL of the Telegram API server, including `http://` or `https://`. ' \
+              'The default value is `https://api.telegram.org`.')
+          },
           placeholder: 'https://api.telegram.org',
           exposes_secrets: true,
           required: false
@@ -95,6 +98,13 @@ module Integrations
           },
           choices: -> { branch_choices }
 
+        field :disable_link_previews,
+          title: -> { s_('TelegramIntegration|Hide link previews') },
+          type: :checkbox,
+          section: Integrations::Base::Integration::SECTION_TYPE_CONFIGURATION,
+          description: -> { s_('TelegramIntegration|Send notifications without link previews.') },
+          help: -> { s_('TelegramIntegration|If selected, notifications do not show link previews.') }
+
         with_options if: :activated? do
           validates :token, :room, presence: true
           validates :thread, numericality: { only_integer: true }, allow_blank: true
@@ -105,7 +115,7 @@ module Integrations
         private
 
         def set_webhook
-          hostname = self.hostname.presence || 'https://api.telegram.org'
+          hostname = (self.hostname.presence || 'https://api.telegram.org').delete_suffix('/')
           self.webhook = format(TELEGRAM_HOSTNAME, hostname: hostname, token: token) if token.present?
         end
 
@@ -114,24 +124,30 @@ module Integrations
             text: message.summary,
             chat_id: room,
             message_thread_id: thread,
-            parse_mode: 'markdown'
+            parse_mode: 'HTML',
+            link_preview_options: ({ is_disabled: true } if disable_link_previews?)
           }.compact_blank
 
           header = { 'Content-Type' => 'application/json' }
           response = Clients::HTTP.post(webhook, headers: header, body: Gitlab::Json.dump(body))
 
-          # We're retrying the request with a different format to ensure accurate formatting and
-          # avoid receiving a 400 response due to invalid markdown.
+          # Keep notifications deliverable when the API rejects formatted text.
           if response.bad_request?
             body.except!(:parse_mode)
+            body[:text] = html_to_plaintext(body[:text])
             response = Clients::HTTP.post(webhook, headers: header, body: Gitlab::Json.dump(body))
           end
 
           response if response.success?
         end
 
+        def html_to_plaintext(text)
+          text = text.gsub(%r{<a href="([^"]*)">(.*?)</a>}m, '\2 (\1)')
+          CGI.unescapeHTML(ActionController::Base.helpers.strip_tags(text))
+        end
+
         def custom_data(data)
-          super.merge(markdown: true)
+          super.merge(html: true)
         end
       end
     end

@@ -51,7 +51,7 @@ RSpec.describe Geo::ContainerRepositoryRegistryRemovalService, :geo, feature_cat
 
         service.execute
 
-        expect(Geo::ContainerRepositoryRegistry).not_to be_exist(registry.id)
+        expect(Geo::ContainerRepositoryRegistry).not_to exist(registry.id)
       end
 
       context 'when something went wrong removing the container repository' do

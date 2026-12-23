@@ -2,13 +2,11 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::EnabledFoundationalFlow, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::EnabledFoundationalFlow, feature_category: :ai_catalog_curation do
   describe 'associations' do
     it { is_expected.to belong_to(:namespace).optional }
     it { is_expected.to belong_to(:project).optional }
     it { is_expected.to belong_to(:catalog_item).class_name('Ai::Catalog::Item') }
-
-    it { is_expected.to have_many(:check_results).class_name('Ai::Catalog::EnabledFoundationalFlowCheckResult') }
   end
 
   describe 'validations' do

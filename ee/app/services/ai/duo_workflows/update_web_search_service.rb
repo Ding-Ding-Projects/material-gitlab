@@ -10,7 +10,7 @@ module Ai
       end
 
       def execute
-        unless @current_user.can?(:update_duo_workflow, @workflow)
+        unless Ability.allowed?(@current_user, :update_duo_workflow, @workflow)
           return error_response("Cannot update workflow", :unauthorized)
         end
 

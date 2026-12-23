@@ -7,14 +7,11 @@ module Gitlab
         module Help
           class Executor < SlashCommandTool
             extend ::Gitlab::Utils::Override
-            include Gitlab::InternalEventsTracking
             include Gitlab::DuoChatResourceHelper
 
             NAME = 'Help'
-            HUMAN_NAME = 'Help'
             DESCRIPTION = 'Learn what Duo Chat can do'
             RESOURCE_NAME = nil
-            ACTION = 'help'
             PROVIDER_PROMPT_CLASSES = {}.freeze
 
             SLASH_COMMANDS = {

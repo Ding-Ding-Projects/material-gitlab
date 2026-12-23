@@ -21,16 +21,17 @@ module API
           deprecated true
         end
         params do
-          requires :id, type: String, desc: 'The ID of a namespace'
-          requires :packs, type: Array, desc: 'An array of additional purchased minutes packs' do
-            requires :number_of_minutes, type: Integer, desc: 'Number of additional minutes purchased'
-            requires :expires_at, type: Date, desc: 'The expiry date for the purchase'
-            requires :purchase_xid, type: String, desc: 'Purchase ID for the additional minutes'
+          requires :id, type: String, desc: 'ID of the namespace.'
+          requires :packs, type: Array, desc: 'Array of additional purchased minute packs.' do
+            requires :number_of_minutes, type: Integer, desc: 'Number of additional minutes purchased.'
+            requires :expires_at, type: Date, desc: 'Date when the purchase expires.'
+            requires :purchase_xid, type: String, desc: 'Purchase ID for the additional minutes.'
           end
         end
         route_setting :authorization,
           permissions: :create_ci_minute,
-          boundaries: [{ boundary_type: :group }, { boundary_type: :user }]
+          boundaries: [{ boundary_type: :group }, { boundary_type: :user }],
+          assignable_when: [:admin]
         post ':id/minutes' do
           namespace = find_namespace(params[:id])
           not_found!('Namespace') unless namespace
@@ -56,12 +57,13 @@ module API
           deprecated true
         end
         params do
-          requires :id, type: String, desc: 'The ID of the namespace to transfer from'
-          requires :target_id, type: String, desc: 'The ID of the namespace for the packs to transfer to'
+          requires :id, type: String, desc: 'ID of the namespace to transfer from.'
+          requires :target_id, type: String, desc: 'ID of the namespace for the packs to transfer to.'
         end
         route_setting :authorization,
           permissions: :transfer_ci_minute,
-          boundaries: [{ boundary_type: :group }, { boundary_type: :user }]
+          boundaries: [{ boundary_type: :group }, { boundary_type: :user }],
+          assignable_when: [:admin]
         patch ':id/minutes/move/:target_id' do
           namespace = find_namespace(params[:id])
           target_namespace = find_namespace(params[:target_id])

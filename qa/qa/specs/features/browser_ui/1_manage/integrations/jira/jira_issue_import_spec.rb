@@ -47,7 +47,7 @@ module QA
           jira.setup_service_with(url: Vendor::Jira::JiraAPI.perform(&:base_url))
         end
 
-        expect(page).not_to have_text("Url is blocked")
+        expect(page).to have_no_text("Url is blocked")
         expect(page).to have_text("Jira issues settings saved and active.")
       end
 

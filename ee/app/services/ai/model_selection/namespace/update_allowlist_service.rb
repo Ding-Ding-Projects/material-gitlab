@@ -4,10 +4,10 @@ module Ai
   module ModelSelection
     module Namespace
       class UpdateAllowlistService < ::Ai::ModelSelection::BaseUpdateAllowlistService
-        def initialize(group, feature:, enabled:, model_refs:)
+        def initialize(group, user:, feature:, enabled:, model_refs:)
           @group = group
 
-          super(feature: feature, enabled: enabled, model_refs: model_refs)
+          super(user: user, feature: feature, enabled: enabled, model_refs: model_refs)
         end
 
         private
@@ -17,6 +17,10 @@ module Ai
         def feature_setting
           @feature_setting ||= ::Ai::ModelSelection::NamespaceFeatureSetting
                                  .find_or_initialize_by_feature(group, feature)
+        end
+
+        def audit_scope
+          group
         end
       end
     end

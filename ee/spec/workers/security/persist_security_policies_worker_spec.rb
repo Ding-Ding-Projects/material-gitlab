@@ -43,6 +43,7 @@ RSpec.describe Security::PersistSecurityPoliciesWorker, '#perform', feature_cate
 
     it_behaves_like 'an idempotent worker' do
       let(:params) { {} }
+
       subject(:perform) { perform_multiple([policy_configuration.id, params]) }
 
       context 'when policy is empty' do
@@ -68,13 +69,13 @@ RSpec.describe Security::PersistSecurityPoliciesWorker, '#perform', feature_cate
         end
       end
 
-      context 'when force_resync is true' do
-        let(:params) { { 'force_resync' => true } }
+      context 'when sync_reason is force_resync' do
+        let(:params) { { 'sync_reason' => 'force_resync' } }
 
         [false, true].each do |flag_enabled|
-          context "when dependency_firewall_phase1 feature flag is #{flag_enabled}" do
+          context "when dependency_firewall_access feature flag is #{flag_enabled}" do
             before do
-              stub_feature_flags(dependency_firewall_phase1: flag_enabled)
+              stub_feature_flags(dependency_firewall_access: flag_enabled)
             end
 
             it 'calls PersistPolicyService for each policy type with expected arguments' do
@@ -97,7 +98,7 @@ RSpec.describe Security::PersistSecurityPoliciesWorker, '#perform', feature_cate
                       policy_configuration: policy_configuration,
                       policies: policies,
                       policy_type: policy_type,
-                      force_resync: true
+                      sync_reason: :force_resync
                     ).and_call_original
               end
 
@@ -158,9 +159,9 @@ RSpec.describe Security::PersistSecurityPoliciesWorker, '#perform', feature_cate
         expect(policy_configuration.security_policies.type_pipeline_execution_schedule_policy.count).to be(2)
       end
 
-      context 'when dependency_firewall_phase1 feature flag is enabled' do
+      context 'when dependency_firewall_access feature flag is enabled' do
         before do
-          stub_feature_flags(dependency_firewall_phase1: policy_configuration.source.root_ancestor)
+          stub_feature_flags(dependency_firewall_access: policy_configuration.source.root_ancestor)
         end
 
         it 'persists dependency firewall policies' do
@@ -170,9 +171,9 @@ RSpec.describe Security::PersistSecurityPoliciesWorker, '#perform', feature_cate
         end
       end
 
-      context 'when dependency_firewall_phase1 feature flag is disabled' do
+      context 'when dependency_firewall_access feature flag is disabled' do
         before do
-          stub_feature_flags(dependency_firewall_phase1: false)
+          stub_feature_flags(dependency_firewall_access: false)
         end
 
         it 'does not persist dependency firewall policies' do
@@ -190,11 +191,67 @@ RSpec.describe Security::PersistSecurityPoliciesWorker, '#perform', feature_cate
       end
     end
 
+    describe 'sync_reason' do
+      subject(:perform) { described_class.new.perform(policy_configuration.id, params) }
+
+      context 'when sync_reason is not given' do
+        let(:params) { {} }
+
+        it 'persists policies as a regular policy change' do
+          expect(Security::SecurityOrchestrationPolicies::PersistPolicyService)
+            .to receive(:new).with(hash_including(sync_reason: :policy_change)).at_least(:once).and_call_original
+
+          perform
+        end
+      end
+
+      context 'when sync_reason is force_resync' do
+        let(:params) { { 'sync_reason' => 'force_resync' } }
+
+        it 'publishes one PolicyConfigurationResyncEvent' do
+          expect(::Gitlab::EventStore).to receive(:publish).once do |event|
+            expect(event).to be_a(Security::PolicyConfigurationResyncEvent)
+            expect(event.event_data).to eq(configuration_id: policy_configuration.id)
+          end
+
+          perform
+        end
+      end
+
+      context 'when sync_reason is policy_change' do
+        let(:params) { { 'sync_reason' => 'policy_change' } }
+
+        it 'does not publish a configuration event' do
+          expect(::Gitlab::EventStore).not_to receive(:publish)
+            .with(instance_of(Security::PolicyConfigurationAssignedEvent))
+          expect(::Gitlab::EventStore).not_to receive(:publish)
+            .with(instance_of(Security::PolicyConfigurationResyncEvent))
+
+          perform
+        end
+      end
+
+      context 'when sync_reason is configuration_assigned' do
+        let(:params) { { 'sync_reason' => 'configuration_assigned' } }
+
+        it 'publishes PolicyConfigurationAssignedEvent with configuration_id' do
+          expect(::Gitlab::EventStore).to receive(:publish) do |event|
+            expect(event).to be_a(Security::PolicyConfigurationAssignedEvent)
+            expect(event.event_data[:configuration_id]).to eq(policy_configuration.id)
+          end
+
+          perform
+        end
+      end
+    end
+
     describe 'CSP usage tracking' do
       subject(:perform) { described_class.new.perform(policy_configuration.id) }
 
       context 'when configuration does not belongs to a CSP group' do
-        it_behaves_like 'internal event not tracked'
+        it_behaves_like 'internal event not tracked' do
+          let(:event) { 'sync_csp_configuration' }
+        end
       end
 
       context 'when configuration belongs to a CSP group' do

@@ -16,4 +16,5 @@ data_category: optional
 instrumentation_class: CountAiAuditEventsMetric
 performance_indicator_type: []
 tiers:
+- premium
 - ultimate

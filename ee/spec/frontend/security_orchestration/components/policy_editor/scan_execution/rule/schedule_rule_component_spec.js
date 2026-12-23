@@ -5,16 +5,18 @@ import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import BaseRuleComponent from 'ee/security_orchestration/components/policy_editor/scan_execution/rule/base_rule_component.vue';
 import DurationSelector from 'ee/security_orchestration/components/policy_editor/shared/duration_selector/duration_selector.vue';
 import ScheduleRuleComponent from 'ee/security_orchestration/components/policy_editor/scan_execution/rule/schedule_rule_component.vue';
-import TimezoneDropdown from '~/vue_shared/components/timezone_dropdown/timezone_dropdown.vue';
+import TimezoneDropdown from 'ee/security_orchestration/vendor/timezone_dropdown/timezone_dropdown.vue';
 import {
   DEFAULT_AGENT_NAME,
   SCAN_EXECUTION_SCHEDULE_RULE,
   SCAN_EXECUTION_RULE_SCOPE_AGENT_KEY,
   SCAN_EXECUTION_RULE_PERIOD_WEEKLY_KEY,
+  SCAN_EXECUTION_RULE_PERIOD_MONTHLY_KEY,
   SCAN_EXECUTION_RULE_SCOPE_BRANCH_KEY,
 } from 'ee/security_orchestration/components/policy_editor/scan_execution/constants';
 import { CRON_DEFAULT_TIME } from 'ee/security_orchestration/components/policy_editor/scan_execution/lib';
 import { NAMESPACE_TYPES } from 'ee/security_orchestration/constants';
+import { SCAN_EXECUTION_BRANCH_TYPE_OPTIONS } from 'ee/security_orchestration/components/policy_editor/constants';
 
 jest.mock('ee/security_orchestration/components/policy_editor/utils', () => ({
   ...jest.requireActual('ee/security_orchestration/components/policy_editor/utils'),
@@ -38,7 +40,11 @@ describe('ScheduleRuleComponent', () => {
         ...options,
       },
       provide: {
-        namespaceType: NAMESPACE_TYPES.PROJECT,
+        scanExecutionBranchTypes: (branchOptions = {}) =>
+          SCAN_EXECUTION_BRANCH_TYPE_OPTIONS({
+            ...branchOptions,
+            namespaceType: NAMESPACE_TYPES.PROJECT,
+          }),
         timezones: mockTimezones,
       },
       stubs: {
@@ -58,6 +64,9 @@ describe('ScheduleRuleComponent', () => {
     wrapper.findComponentByTestId('pipeline-rule-namespaces');
   const findScheduleRuleTimeDropDown = () => wrapper.findComponentByTestId('rule-component-time');
   const findScheduleRuleDayDropDown = () => wrapper.findComponentByTestId('rule-component-day');
+  const findScheduleRuleMonthlyDaysDropDown = () =>
+    wrapper.findComponentByTestId('rule-component-monthly-days');
+  const findRawCadence = () => wrapper.findByTestId('raw-cadence');
   const findTimezoneDropdown = () => wrapper.findComponent(TimezoneDropdown);
   const findTimezoneLabel = () => wrapper.findByTestId('timezone-label');
   const findTimeWindowWarning = () => wrapper.findComponent(GlAlert);
@@ -166,7 +175,130 @@ describe('ScheduleRuleComponent', () => {
     });
   });
 
+  describe('select monthly cadence', () => {
+    beforeEach(() => {
+      createComponent();
+    });
+
+    describe('when the monthly period is selected', () => {
+      beforeEach(() => {
+        findScheduleRulePeriodDropDown().vm.$emit('select', SCAN_EXECUTION_RULE_PERIOD_MONTHLY_KEY);
+      });
+
+      it('emits a monthly cron', () => {
+        const [eventPayload] = wrapper.emitted().changed[0];
+        expect(eventPayload).toEqual({
+          type: SCAN_EXECUTION_SCHEDULE_RULE,
+          branches: [],
+          cadence: '0 0 1 * *',
+        });
+      });
+    });
+
+    describe('when the period changes', () => {
+      beforeEach(async () => {
+        findScheduleRuleTimeDropDown().vm.$emit('select', '9');
+        await nextTick();
+
+        findScheduleRulePeriodDropDown().vm.$emit('select', SCAN_EXECUTION_RULE_PERIOD_MONTHLY_KEY);
+        await nextTick();
+      });
+
+      it('keeps the selected hour', () => {
+        expect(findScheduleRuleTimeDropDown().props('selected')).toBe('9');
+        expect(wrapper.emitted().changed.at(-1)[0].cadence).toBe('0 9 1 * *');
+      });
+    });
+
+    it('emits a cron with the selected days of month, sorted', async () => {
+      findScheduleRulePeriodDropDown().vm.$emit('select', SCAN_EXECUTION_RULE_PERIOD_MONTHLY_KEY);
+      await nextTick();
+
+      findScheduleRuleMonthlyDaysDropDown().vm.$emit('select', [15, 1]);
+
+      const [eventPayload] = wrapper.emitted().changed[1];
+      expect(eventPayload).toEqual({
+        type: SCAN_EXECUTION_SCHEDULE_RULE,
+        branches: [],
+        cadence: '0 0 1,15 * *',
+      });
+    });
+
+    describe('when all days are cleared', () => {
+      beforeEach(async () => {
+        findScheduleRulePeriodDropDown().vm.$emit('select', SCAN_EXECUTION_RULE_PERIOD_MONTHLY_KEY);
+        await nextTick();
+
+        findScheduleRuleMonthlyDaysDropDown().vm.$emit('select', [15]);
+        await nextTick();
+
+        findScheduleRuleMonthlyDaysDropDown().vm.$emit('select', []);
+        await nextTick();
+      });
+
+      it('keeps the current days and emits nothing', () => {
+        expect(wrapper.emitted().changed).toHaveLength(2);
+        expect(wrapper.emitted().changed[1][0].cadence).toBe('0 0 15 * *');
+        expect(findScheduleRuleMonthlyDaysDropDown().props('selected')).toEqual([15]);
+      });
+    });
+  });
+
+  describe('unsupported cadence', () => {
+    beforeEach(() => {
+      createComponent({
+        initRule: {
+          type: SCAN_EXECUTION_SCHEDULE_RULE,
+          cadence: '30 2 1 * *',
+          branches: [],
+          timezone: mockTimezones[0].identifier,
+        },
+      });
+    });
+
+    describe('when rule mode cannot represent the schedule', () => {
+      it('shows the raw cadence', () => {
+        expect(findRawCadence().text()).toBe('30 2 1 * *');
+      });
+    });
+
+    it('still renders the timezone and duration controls', () => {
+      expect(findTimezoneDropdown().exists()).toBe(true);
+      expect(findDurationSelector().exists()).toBe(true);
+      expect(findTimezoneLabel().exists()).toBe(true);
+    });
+
+    it('does not rewrite the cadence on render', () => {
+      expect(wrapper.emitted('changed')).toBeUndefined();
+    });
+
+    it('does not render the period, day, or time controls', () => {
+      expect(findScheduleRulePeriodDropDown().exists()).toBe(false);
+      expect(findScheduleRuleDayDropDown().exists()).toBe(false);
+      expect(findScheduleRuleMonthlyDaysDropDown().exists()).toBe(false);
+      expect(findScheduleRuleTimeDropDown().exists()).toBe(false);
+    });
+  });
+
   describe('parse existing rules', () => {
+    it('should parse an existing monthly rule correctly', () => {
+      createComponent({
+        initRule: {
+          type: SCAN_EXECUTION_SCHEDULE_RULE,
+          cadence: '0 9 1,15 * *',
+          branches: [],
+          timezone: mockTimezones[0].identifier,
+        },
+      });
+
+      expect(findScheduleRulePeriodDropDown().props('selected')).toBe(
+        SCAN_EXECUTION_RULE_PERIOD_MONTHLY_KEY,
+      );
+      expect(findScheduleRuleTimeDropDown().props('selected')).toBe('9');
+      expect(findScheduleRuleMonthlyDaysDropDown().props('selected')).toEqual([1, 15]);
+      expect(findScheduleRuleDayDropDown().exists()).toBe(false);
+    });
+
     it('should parse existing rules correctly', () => {
       createComponent({
         initRule: {
@@ -247,47 +379,59 @@ describe('ScheduleRuleComponent', () => {
   });
 
   describe('time window warning', () => {
-    it('shows warning when time_window is not set', () => {
-      createComponent({
-        initRule: {
-          type: SCAN_EXECUTION_SCHEDULE_RULE,
-          branches: [],
-          cadence: CRON_DEFAULT_TIME,
-        },
+    describe('when time_window is not set', () => {
+      beforeEach(() => {
+        createComponent({
+          initRule: {
+            type: SCAN_EXECUTION_SCHEDULE_RULE,
+            branches: [],
+            cadence: CRON_DEFAULT_TIME,
+          },
+        });
       });
 
-      expect(findTimeWindowWarning().exists()).toBe(true);
-      expect(findTimeWindowWarning().props('variant')).toBe('warning');
-      expect(findTimeWindowWarning().props('dismissible')).toBe(false);
-      expect(findTimeWindowWarning().text()).toContain(
-        'A time window is not set. Setting a time window helps distribute scheduled scans and reduces the load on runner infrastructure. We recommend a time window of at least 6 hours.',
-      );
+      it('shows warning', () => {
+        expect(findTimeWindowWarning().exists()).toBe(true);
+        expect(findTimeWindowWarning().props('variant')).toBe('warning');
+        expect(findTimeWindowWarning().props('dismissible')).toBe(false);
+        expect(findTimeWindowWarning().text()).toContain(
+          'A time window is not set. Setting a time window helps distribute scheduled scans and reduces the load on runner infrastructure. We recommend a time window of at least 6 hours.',
+        );
+      });
     });
 
-    it('shows warning when time_window value is not set', () => {
-      createComponent({
-        initRule: {
-          type: SCAN_EXECUTION_SCHEDULE_RULE,
-          branches: [],
-          cadence: CRON_DEFAULT_TIME,
-          time_window: { distribution: 'random' },
-        },
+    describe('when time_window value is not set', () => {
+      beforeEach(() => {
+        createComponent({
+          initRule: {
+            type: SCAN_EXECUTION_SCHEDULE_RULE,
+            branches: [],
+            cadence: CRON_DEFAULT_TIME,
+            time_window: { distribution: 'random' },
+          },
+        });
       });
 
-      expect(findTimeWindowWarning().exists()).toBe(true);
+      it('shows warning', () => {
+        expect(findTimeWindowWarning().exists()).toBe(true);
+      });
     });
 
-    it('does not show warning when time_window is properly set', () => {
-      createComponent({
-        initRule: {
-          type: SCAN_EXECUTION_SCHEDULE_RULE,
-          branches: [],
-          cadence: CRON_DEFAULT_TIME,
-          time_window: { distribution: 'random', value: 36000 },
-        },
+    describe('when time_window is properly set', () => {
+      beforeEach(() => {
+        createComponent({
+          initRule: {
+            type: SCAN_EXECUTION_SCHEDULE_RULE,
+            branches: [],
+            cadence: CRON_DEFAULT_TIME,
+            time_window: { distribution: 'random', value: 36000 },
+          },
+        });
       });
 
-      expect(findTimeWindowWarning().exists()).toBe(false);
+      it('does not show warning', () => {
+        expect(findTimeWindowWarning().exists()).toBe(false);
+      });
     });
   });
 });

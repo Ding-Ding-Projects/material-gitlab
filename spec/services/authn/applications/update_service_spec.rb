@@ -3,12 +3,10 @@
 require "spec_helper"
 
 RSpec.describe ::Authn::Applications::UpdateService, feature_category: :system_access do
-  include TestRequestHelpers
-
-  let(:user) { create(:user) }
+  let(:user) { create(:user, :with_namespace) }
   let(:application) { create(:oauth_application, owner: user) }
 
-  subject(:service) { described_class.new(user, test_request, application, params) }
+  subject(:service) { described_class.new(user, application, params) }
 
   context 'with valid params and immutable attributes' do
     let(:params) { { 'name' => 'Updated App', 'redirect_uri' => 'https://attacker.com', 'confidential' => true } }
@@ -24,9 +22,68 @@ RSpec.describe ::Authn::Applications::UpdateService, feature_category: :system_a
         .and not_change { application.reload.confidential }
     end
 
+    context 'with symbol keys, as declared_params passes them' do
+      let(:params) { { name: 'Updated App', redirect_uri: 'https://attacker.com', confidential: true } }
+
+      it 'filters out immutable attributes' do
+        expect { service.execute }
+          .to change { application.reload.name }.to('Updated App')
+          .and not_change { application.reload.redirect_uri }
+          .and not_change { application.reload.confidential }
+      end
+    end
+
     it 'returns the updated application' do
       expect(service.execute).to eq(application)
       expect(application.errors).to be_empty
+    end
+  end
+
+  context 'with granular scopes' do
+    let(:inputs) { [{ access: 'all_memberships', permissions: ['read_job'] }] }
+    let(:params) { { name: 'Updated App', granular_scopes: inputs } }
+    let(:access_token) { build_stubbed(:personal_access_token, user: user) }
+
+    subject(:service) do
+      described_class.new(user, application, params, access_token: access_token)
+    end
+
+    it 'updates the attributes and declares the set with the token of the actor' do
+      expect(::Authz::OauthApplicationGranularScopes::DeclareService).to receive(:new)
+        .with(current_user: user, application: application, inputs: inputs, access_token: access_token)
+        .and_call_original
+
+      expect(service.execute.errors).to be_empty
+      expect(service.declaration).to be_success
+      expect(application.reload.name).to eq('Updated App')
+      expect(application.granular_scopes.map { |scope| [scope.access, scope.namespace_id] })
+        .to contain_exactly(['all_memberships', nil])
+    end
+
+    context 'when the declaration is refused' do
+      let(:private_group) { create(:group, :private) }
+      let(:inputs) { [{ access: 'selected_memberships', permissions: ['read_job'], group_ids: [private_group.id] }] }
+
+      it 'keeps the attributes and returns the refusal' do
+        result = service.execute
+
+        expect(result.errors.full_messages)
+          .to contain_exactly('A selected group or project cannot be a boundary for this application.')
+        expect(service.declaration).to be_error
+        expect(application.reload.name).not_to eq('Updated App')
+      end
+    end
+  end
+
+  context 'without granular scopes' do
+    let(:params) { { name: 'Updated App' } }
+
+    it 'does not declare' do
+      expect(::Authz::OauthApplicationGranularScopes::DeclareService).not_to receive(:new)
+
+      service.execute
+
+      expect(service.declaration).to be_nil
     end
   end
 
@@ -34,7 +91,7 @@ RSpec.describe ::Authn::Applications::UpdateService, feature_category: :system_a
     let(:other_user) { create(:user) }
     let(:params) { { name: 'Updated App' } }
 
-    subject(:service) { described_class.new(other_user, test_request, application, params) }
+    subject(:service) { described_class.new(other_user, application, params) }
 
     it 'does not update the application' do
       expect { service.execute }.not_to change { application.reload.name }
@@ -44,6 +101,7 @@ RSpec.describe ::Authn::Applications::UpdateService, feature_category: :system_a
       result = service.execute
 
       expect(result.errors.full_messages).to include('Not authorized')
+      expect(service.error_reason).to eq(:forbidden)
     end
   end
 end

@@ -6,6 +6,16 @@ module Gitlab
       def self.create_default_organization
         return if ::Organizations::Organization.default_organization
 
+        unless owns_default_organization?
+          ::Gitlab::AppLogger.info(
+            message: 'Skipping default organization creation, its ID is outside the cell sequence ranges',
+            Labkit::Fields::CLASS_NAME => name,
+            cell_id: ::Gitlab.config.cell.id
+          )
+
+          return
+        end
+
         # When adding or changing attributes, consider changing the factory for Organization model as well
         # spec/factories/organizations/organizations.rb
         #
@@ -18,20 +28,18 @@ module Gitlab
           visibility_level: ::Organizations::Organization::PUBLIC,
           state: ::Organizations::Organization.states[:active]
         )
-      rescue ::Cells::TransactionRecord::AlreadyClaimedError
-        # In a multi-cell cluster the organization `path` is a cluster-wide claim
-        # (Organizations::Organization includes Cells::Claimable). The default
-        # organization can only be claimed by a single cell, so on every other cell
-        # the claim is already taken and creation must be skipped. Other lease
-        # failures raise Cells::TransactionRecord::Error and propagate, so
-        # provisioning is not silently skipped on the cell that should own it.
-        ::Gitlab::AppLogger.info(
-          message: 'Default organization path is already claimed by another cell; skipping creation',
-          organization_path: 'default'
-        )
-
-        nil
       end
+
+      # The Topology Service gives only one cell a sequence range that covers DEFAULT_ORGANIZATION_ID.
+      def self.owns_default_organization?
+        return true unless ::Current.cells_claims_leases?
+
+        ::Gitlab::TopologyServiceClient::CellService.new.cell_sequence_ranges.to_a.any? do |range|
+          (range.minval..range.maxval).cover?(::Organizations::Organization::DEFAULT_ORGANIZATION_ID)
+        end
+      end
+
+      private_class_method :owns_default_organization?
     end
   end
 end

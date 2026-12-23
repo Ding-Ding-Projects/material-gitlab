@@ -7,6 +7,9 @@ module Types
       graphql_name 'CiInstanceVariable'
       description 'CI/CD variables for a GitLab instance.'
 
+      authorize_granular_token permissions: :read_variable, boundary: :instance, boundary_type: :instance,
+        assignable_when: :admin
+
       implements VariableInterface
 
       field :id, GraphQL::Types::ID,
@@ -49,5 +52,6 @@ module Types
         ::Ci::VariableValue.new(object).evaluate
       end
     end
+    # rubocop: enable Graphql/AuthorizeTypes
   end
 end

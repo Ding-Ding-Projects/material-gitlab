@@ -53,6 +53,17 @@ module Gitlab
 
           attr_reader :errors
 
+          def self.fabricate(config)
+            case config
+            when Hash
+              new(config)
+            when Interpolation::Config
+              config
+            else
+              raise ArgumentError, 'unknown interpolation config'
+            end
+          end
+
           def initialize(hash)
             @config = hash
             @errors = []
@@ -78,17 +89,6 @@ module Gitlab
             nil
           end
           strong_memoize_attr :replace!
-
-          def self.fabricate(config)
-            case config
-            when Hash
-              new(config)
-            when Interpolation::Config
-              config
-            else
-              raise ArgumentError, 'unknown interpolation config'
-            end
-          end
 
           private
 

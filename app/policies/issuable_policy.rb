@@ -48,16 +48,20 @@ class IssuablePolicy < BasePolicy
   rule { locked & ~is_container_member }.policy do
     prevent :create_note
     prevent :admin_note
+    prevent :update_note
+    prevent :delete_note
     prevent :award_emoji
   end
 
   rule { can?(:read_issue) }.policy do
-    enable :read_incident_management_timeline_event
+    enable :read_timeline_event
   end
 
   rule { ~can_read_issuable }.policy do
     prevent :create_timelog
-    prevent :admin_incident_management_timeline_event
+    prevent :create_timeline_event
+    prevent :update_timeline_event
+    prevent :delete_timeline_event
   end
 
   rule { can_read_issuable }.policy do

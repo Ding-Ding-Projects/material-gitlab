@@ -5,8 +5,6 @@ require 'spec_helper'
 RSpec.describe Security::AnalyzerNamespaceStatuses::RecalculateService, feature_category: :security_asset_inventories do
   let(:project) { build_stubbed(:project) }
   let(:group) { project.namespace }
-  let(:project_id) { project.id }
-  let(:deleted_project) { false }
 
   describe '.execute' do
     let(:mock_service_object) { instance_double(described_class, execute: true) }

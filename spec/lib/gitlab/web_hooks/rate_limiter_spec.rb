@@ -2,10 +2,12 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::WebHooks::RateLimiter, :clean_gitlab_redis_rate_limiting do
+RSpec.describe Gitlab::WebHooks::RateLimiter, :clean_gitlab_redis_rate_limiting, feature_category: :webhooks do
   let_it_be(:plan) { create(:default_plan) }
   let_it_be_with_reload(:project_hook) { create(:project_hook) }
-  let_it_be_with_reload(:system_hook) { create(:system_hook) }
+  let_it_be(:organization) { create(:organization) }
+  let(:system_hook) { build(:system_hook, organization_id: Organizations::Organization::DEFAULT_ORGANIZATION_ID) } # rubocop:disable Gitlab/AvoidConstDefaultOrganizationId -- default organization hooks are instance admin hooks, which are not rate limited
+  let_it_be_with_reload(:organization_system_hook) { create(:system_hook, organization: organization) }
   let_it_be_with_reload(:integration_hook) { create(:jenkins_integration).service_hook }
   let_it_be(:limit) { 1 }
 
@@ -24,12 +26,14 @@ RSpec.describe Gitlab::WebHooks::RateLimiter, :clean_gitlab_redis_rate_limiting 
       specify do
         expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
 
-        expect(rate_limit!(hook)).to eq(false)
+        expect(rate_limit!(hook)).to be(false)
       end
     end
 
     context 'when there is no plan limit' do
-      where(:hook) { [ref(:project_hook), ref(:system_hook), ref(:integration_hook)] }
+      where(:hook) do
+        [ref(:project_hook), ref(:system_hook), ref(:organization_system_hook), ref(:integration_hook)]
+      end
 
       with_them { it_behaves_like 'a hook that is never rate limited' }
     end
@@ -40,9 +44,10 @@ RSpec.describe Gitlab::WebHooks::RateLimiter, :clean_gitlab_redis_rate_limiting 
       end
 
       where(:hook, :limitless_hook_type) do
-        ref(:project_hook)     | false
-        ref(:system_hook)      | true
-        ref(:integration_hook) | true
+        ref(:project_hook)             | false
+        ref(:system_hook)              | true
+        ref(:organization_system_hook) | false
+        ref(:integration_hook)         | true
       end
 
       with_them do
@@ -63,8 +68,8 @@ RSpec.describe Gitlab::WebHooks::RateLimiter, :clean_gitlab_redis_rate_limiting 
               .and_call_original
 
             freeze_time do
-              limit.times { expect(rate_limit!(hook)).to eq(false) }
-              expect(rate_limit!(hook)).to eq(true)
+              limit.times { expect(rate_limit!(hook)).to be(false) }
+              expect(rate_limit!(hook)).to be(true)
             end
           end
         end
@@ -81,12 +86,12 @@ RSpec.describe Gitlab::WebHooks::RateLimiter, :clean_gitlab_redis_rate_limiting 
       end
 
       it 'forwards the caller threshold to labkit and blocks once it is exceeded', :aggregate_failures do
-        limit.times { expect(rate_limit!(project_hook)).to eq(false) }
-        expect(rate_limit!(project_hook)).to eq(true)
+        limit.times { expect(rate_limit!(project_hook)).to be(false) }
+        expect(rate_limit!(project_hook)).to be(true)
 
         namespace = project_hook.parent.root_namespace
-        labkit_key = "labkit:rl:applimiter_web_hook_calls:limit_web_hook_calls_by_namespace" \
-          ":namespace:#{namespace.id}"
+        labkit_key = "labkit:rl:{applimiter_web_hook_calls:limit_web_hook_calls_by_namespace" \
+          ":namespace:#{namespace.id}}"
         count = Gitlab::Redis::RateLimiting.with { |r| r.get(labkit_key) }
 
         expect(count.to_i).to eq(limit + 1)
@@ -101,11 +106,71 @@ RSpec.describe Gitlab::WebHooks::RateLimiter, :clean_gitlab_redis_rate_limiting 
           project: create(:project, namespace: project_hook.project.namespace)
         )
 
-        limit.times { expect(rate_limit!(project_hook)).to eq(false) }
-        expect(rate_limit!(project_hook)).to eq(true)
-        expect(rate_limit!(project_hook_in_same_namespace)).to eq(true)
-        expect(rate_limit!(project_hook_in_different_namespace)).to eq(false)
+        limit.times { expect(rate_limit!(project_hook)).to be(false) }
+        expect(rate_limit!(project_hook)).to be(true)
+        expect(rate_limit!(project_hook_in_same_namespace)).to be(true)
+        expect(rate_limit!(project_hook_in_different_namespace)).to be(false)
       end
+    end
+
+    context 'with a system hook in a non-default organization', :freeze_time do
+      before do
+        create(:plan_limits, plan: plan, web_hook_calls: limit)
+      end
+
+      it 'counts calls per organization with the default plan limit', :aggregate_failures do
+        expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:organization_web_hook_calls, scope: { organization: organization }, threshold: limit)
+          .exactly(limit + 1).times
+          .and_call_original
+
+        limit.times { expect(rate_limit!(organization_system_hook)).to be(false) }
+        expect(rate_limit!(organization_system_hook)).to be(true)
+
+        labkit_key = "labkit:rl:{applimiter_organization_web_hook_calls:limit_web_hook_calls_by_organization" \
+          ":organization:#{organization.id}}"
+        count = Gitlab::Redis::RateLimiting.with { |r| r.get(labkit_key) }
+
+        expect(count.to_i).to eq(limit + 1)
+      end
+
+      it 'rate limits all system hooks from the same organization' do
+        hook_in_same_organization = create(:system_hook, organization: organization)
+        hook_in_different_organization = create(:system_hook, organization: create(:organization))
+
+        limit.times { expect(rate_limit!(organization_system_hook)).to be(false) }
+        expect(rate_limit!(organization_system_hook)).to be(true)
+        expect(rate_limit!(hook_in_same_organization)).to be(true)
+        expect(rate_limit!(hook_in_different_organization)).to be(false)
+        expect(described_class.new(hook_in_same_organization).rate_limited?).to be(true)
+        expect(described_class.new(hook_in_different_organization).rate_limited?).to be(false)
+      end
+
+      it 'checks the no_webhook_rate_limit flag against the organization' do
+        stub_feature_flags(no_webhook_rate_limit: organization)
+
+        expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+        expect(rate_limit!(organization_system_hook)).to be(false)
+      end
+    end
+  end
+
+  describe '#limit' do
+    subject { described_class.new(hook).limit }
+
+    before_all do
+      create(:plan_limits, plan: plan, web_hook_calls: limit)
+    end
+
+    where(:hook, :expected_limit) do
+      ref(:project_hook)             | ref(:limit)
+      ref(:system_hook)              | described_class::NO_LIMIT
+      ref(:organization_system_hook) | ref(:limit)
+      ref(:integration_hook)         | described_class::NO_LIMIT
+    end
+
+    with_them do
+      it { is_expected.to eq(expected_limit) }
     end
   end
 
@@ -113,10 +178,12 @@ RSpec.describe Gitlab::WebHooks::RateLimiter, :clean_gitlab_redis_rate_limiting 
     subject { described_class.new(hook).rate_limited? }
 
     context 'when no plan limit has been defined' do
-      where(:hook) { [ref(:project_hook), ref(:system_hook), ref(:integration_hook)] }
+      where(:hook) do
+        [ref(:project_hook), ref(:system_hook), ref(:organization_system_hook), ref(:integration_hook)]
+      end
 
       with_them do
-        it { is_expected.to eq(false) }
+        it { is_expected.to be(false) }
       end
     end
 
@@ -126,10 +193,12 @@ RSpec.describe Gitlab::WebHooks::RateLimiter, :clean_gitlab_redis_rate_limiting 
       end
 
       context 'when hook is not rate-limited' do
-        where(:hook) { [ref(:project_hook), ref(:system_hook), ref(:integration_hook)] }
+        where(:hook) do
+          [ref(:project_hook), ref(:system_hook), ref(:organization_system_hook), ref(:integration_hook)]
+        end
 
         with_them do
-          it { is_expected.to eq(false) }
+          it { is_expected.to be(false) }
         end
       end
 
@@ -139,9 +208,10 @@ RSpec.describe Gitlab::WebHooks::RateLimiter, :clean_gitlab_redis_rate_limiting 
         end
 
         where(:hook, :limitless_hook_type) do
-          ref(:project_hook)     | false
-          ref(:system_hook)      | true
-          ref(:integration_hook) | true
+          ref(:project_hook)             | false
+          ref(:system_hook)              | true
+          ref(:organization_system_hook) | false
+          ref(:integration_hook)         | true
         end
 
         with_them do

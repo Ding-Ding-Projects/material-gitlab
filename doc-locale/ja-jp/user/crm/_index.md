@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: 顧客関係管理（CRM）
 description: 顧客管理、組織、連絡先、権限。
 ---
@@ -87,7 +87,7 @@ description: 顧客管理、組織、連絡先、権限。
 
 ### グループにリンクされた連絡先の表示 {#view-contacts-linked-to-a-group}
 
-前提要件: 
+前提条件: 
 
 - グループのプランナーロール以上を持っている必要があります。
 
@@ -100,7 +100,7 @@ description: 顧客管理、組織、連絡先、権限。
 
 ### 連絡先の作成 {#create-a-contact}
 
-前提要件: 
+前提条件: 
 
 - グループのデベロッパーロール以上が必要です。
 
@@ -116,7 +116,7 @@ GraphQL APIを使用して連絡先を[作成](../../api/graphql/reference/_inde
 
 ### 連絡先の編集 {#edit-a-contact}
 
-前提要件: 
+前提条件: 
 
 - グループのデベロッパーロール以上が必要です。
 
@@ -149,7 +149,7 @@ GraphQL APIを使用して連絡先を[編集](../../api/graphql/reference/_inde
 
 ### 組織の表示 {#view-organizations}
 
-前提要件: 
+前提条件: 
 
 - グループのプランナーロール以上を持っている必要があります。
 
@@ -163,7 +163,7 @@ GraphQL APIを使用して連絡先を[編集](../../api/graphql/reference/_inde
 
 ### 組織の作成 {#create-an-organization}
 
-前提要件: 
+前提条件: 
 
 - グループのデベロッパーロール以上が必要です。
 
@@ -180,7 +180,7 @@ GraphQL APIを使用して組織を[作成](../../api/graphql/reference/_index.m
 
 ### 組織を編集 {#edit-an-organization}
 
-前提要件: 
+前提条件: 
 
 - グループのデベロッパーロール以上が必要です。
 
@@ -201,7 +201,7 @@ GraphQL APIを使用して組織を[編集](../../api/graphql/reference/_index.m
 
 ### 連絡先にリンクされたイシューの表示 {#view-issues-linked-to-a-contact}
 
-前提要件: 
+前提条件: 
 
 - グループのプランナーロール以上を持っている必要があります。
 
@@ -213,7 +213,7 @@ GraphQL APIを使用して組織を[編集](../../api/graphql/reference/_index.m
 
 ### 組織にリンクされたイシューの表示 {#view-issues-linked-to-an-organization}
 
-前提要件: 
+前提条件: 
 
 - グループのプランナーロール以上を持っている必要があります。
 
@@ -226,7 +226,7 @@ GraphQL APIを使用して組織を[編集](../../api/graphql/reference/_index.m
 
 ### イシューにリンクされた連絡先の表示 {#view-contacts-linked-to-an-issue}
 
-前提要件: 
+前提条件: 
 
 - グループのプランナーロール以上を持っている必要があります。
 
@@ -240,7 +240,7 @@ GraphQL APIを使用して組織を[編集](../../api/graphql/reference/_index.m
 
 ### イシューへの連絡先の追加 {#add-contacts-to-an-issue}
 
-前提要件: 
+前提条件: 
 
 - グループのプランナーロール以上を持っている必要があります。
 
@@ -250,7 +250,7 @@ GraphQL APIを使用して組織を[編集](../../api/graphql/reference/_index.m
 
 ### イシューからの連絡先の削除 {#remove-contacts-from-an-issue}
 
-前提要件: 
+前提条件: 
 
 - グループのプランナーロール以上を持っている必要があります。
 

@@ -1,10 +1,10 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import { GlButton, GlEmptyState, GlSkeletonLoader } from '@gitlab/ui';
+import { visitUrlWithAlerts } from '@gitlab/frontend-utils';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import createMockApollo from 'helpers/mock_apollo_helper';
-import { visitUrlWithAlerts } from '~/lib/utils/url_utility';
 import { updateMavenUpstream } from 'ee/api/virtual_registries_api';
 import ErrorsAlert from '~/vue_shared/components/errors_alert.vue';
 import UpstreamForm from 'ee/packages_and_registries/virtual_registries/components/common/upstreams/form.vue';
@@ -16,8 +16,8 @@ import getUpstreamQuery from 'ee/packages_and_registries/virtual_registries/grap
 import { mockContainerUpstreamResponse } from '../../../mock_data';
 
 jest.mock('ee/packages_and_registries/virtual_registries/sentry_utils');
-jest.mock('~/lib/utils/url_utility', () => ({
-  ...jest.requireActual('~/lib/utils/url_utility'),
+jest.mock('@gitlab/frontend-utils', () => ({
+  ...jest.requireActual('@gitlab/frontend-utils'),
   visitUrlWithAlerts: jest.fn(),
 }));
 
@@ -42,7 +42,7 @@ describe('UpstreamEdit', () => {
     upstreamsPath: '/groups/package-group/-/virtual_registries/maven?tab=upstreams',
     upstreamPath: '/groups/package-group/-/virtual_registries/maven/upstreams/3',
     glAbilities: {
-      destroyVirtualRegistry: true,
+      deleteVirtualRegistry: true,
     },
     ids: {
       baseUpstream: 'VirtualRegistries::Container::Upstream',
@@ -143,7 +143,7 @@ describe('UpstreamEdit', () => {
         createComponent({
           provide: {
             glAbilities: {
-              destroyVirtualRegistry: false,
+              deleteVirtualRegistry: false,
             },
           },
         });

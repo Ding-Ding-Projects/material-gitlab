@@ -11,7 +11,7 @@ module Mutations
           include FindsNamespace
           include SharedValueStreamArguments
 
-          authorize :admin_value_stream
+          authorize :create_value_stream
           authorize_granular_token permissions: :create_value_stream,
             boundaries: [
               { boundary_argument: :namespace_path, boundary_type: :group },

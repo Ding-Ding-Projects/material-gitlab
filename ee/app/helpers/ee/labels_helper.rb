@@ -3,6 +3,9 @@
 module EE
   module LabelsHelper
     extend ActiveSupport::Concern
+    extend ::Gitlab::Utils::Override
+
+    SCOPED_LABEL_BORDER_WIDTH = '2px'
 
     prepended do
       singleton_class.prepend self
@@ -22,19 +25,25 @@ module EE
       )
     end
 
-    def wrap_label_html(label_html, label:)
+    def wrap_label_html(label_html, label:, for_email: false)
       return super unless label.scoped_label?
 
-      wrapper_classes = %w[gl-label gl-label-scoped]
-      border_width = '2px'
+      color = label.color
+      style =
+        if for_email
+          "color: #{color}; border-color: #{color}"
+        else
+          "color: #{color}; --label-inset-border: inset 0 0 0 #{SCOPED_LABEL_BORDER_WIDTH} #{color}"
+        end
 
-      %(<span class="#{wrapper_classes.join(' ')}" style="--label-inset-border: inset 0 0 0 #{border_width} #{ERB::Util.html_escape(label.color)}; color: #{ERB::Util.html_escape(label.color)}">#{label_html}</span>).html_safe
+      content_tag(:span, label_html.html_safe, class: %w[gl-label gl-label-scoped], style: style)
     end
 
     # Returns a String containing HTML.
-    def label_tooltip_title_html(label)
-      tooltip_html = CGI.escapeHTML(label_tooltip_title(label).to_s)
-      tooltip_html = %(<span class='gl-font-bold'>Scoped label</span><br>#{tooltip_html}) if label.scoped_label?
+    override :label_tooltip_title_html
+    def label_tooltip_title_html(label, tooltip_shows_title: false)
+      tooltip_html = super
+      tooltip_html = %(<span class="gl-font-bold">Scoped label</span><br>#{tooltip_html}) if label.scoped_label?
 
       tooltip_html
     end

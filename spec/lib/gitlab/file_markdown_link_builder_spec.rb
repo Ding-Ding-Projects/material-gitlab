@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::FileMarkdownLinkBuilder do
+RSpec.describe Gitlab::FileMarkdownLinkBuilder, feature_category: :team_planning do
   let(:custom_class) do
     Class.new do
       include Gitlab::FileMarkdownLinkBuilder
@@ -64,7 +64,7 @@ RSpec.describe Gitlab::FileMarkdownLinkBuilder do
       let(:filename) { nil }
 
       it 'returns nil' do
-        expect(custom_class.markdown_link).to eq nil
+        expect(custom_class.markdown_link).to be_nil
       end
     end
   end
@@ -106,7 +106,7 @@ RSpec.describe Gitlab::FileMarkdownLinkBuilder do
       let(:filename) { nil }
 
       it 'returns nil' do
-        expect(custom_class.markdown_name).to eq nil
+        expect(custom_class.markdown_name).to be_nil
       end
     end
   end

@@ -2,16 +2,16 @@
 
 require 'spec_helper'
 
-RSpec.describe JsonSchemaValidator do
+RSpec.describe JsonSchemaValidator, feature_category: :database do
   describe '#validates_each' do
     let(:validator) { described_class.new(attributes: [:foo], filename: schema_name, base_directory: %w[spec fixtures]) }
-    let(:fake_draft) { double('Draft7', valid?: true) }
+    let(:fake_draft) { instance_double(JSONSchemer::Schema, valid?: true) }
 
     let(:schema_name) { 'sample_schema' }
-    let(:ce_path) { Rails.root.join('spec', 'fixtures', 'sample_schema.json') }
-    let(:ee_path) { Rails.root.join('ee', 'spec', 'fixtures', 'sample_schema.json') }
+    let(:ce_path) { Rails.root.join('spec/fixtures/sample_schema.json') }
+    let(:ee_path) { Rails.root.join('ee/spec/fixtures/sample_schema.json') }
 
-    subject(:validate_subject) { validator.validate_each(double(:subject), :foo, 'bar') }
+    subject(:validate_subject) { validator.validate_each(build_stubbed(:project), :foo, 'bar') }
 
     before do
       allow(JSONSchemer).to receive(:schema).with(expected_schema_path).and_return(fake_draft)

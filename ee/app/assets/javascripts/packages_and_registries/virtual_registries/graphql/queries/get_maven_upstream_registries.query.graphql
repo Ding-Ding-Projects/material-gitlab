@@ -1,3 +1,4 @@
+# @feature_category: virtual_registry
 query getUpstreamRegistries($id: VirtualRegistriesPackagesMavenUpstreamID!) {
   upstream: virtualRegistriesPackagesMavenUpstream(id: $id) {
     id

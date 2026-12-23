@@ -1,7 +1,7 @@
 <script>
 import { throttle } from 'lodash-es';
 
-import { GlButton, GlDropdownItem, GlCard, GlFormTextarea, GlForm } from '@gitlab/ui';
+import { GlButton, GlCard, GlFormTextarea, GlForm } from '@gitlab/ui';
 
 import {
   MESSAGE_MODEL_ROLES,
@@ -13,6 +13,9 @@ import {
 import { s__, n__, sprintf } from '~/locale';
 import { DUO_CHAT_VIEWS } from 'ee/ai/constants';
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
+import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+import { buildDraftStorageKey, createDraftStorage } from 'ee/ai/utils/chat_draft_storage';
+import DuoChatHeader from 'ee/ai/shared/components/duo_chat_header.vue';
 import {
   CHAT_RESET_MESSAGE,
   CHAT_CLEAR_MESSAGE,
@@ -21,7 +24,6 @@ import {
   MAX_PROMPT_LENGTH,
   PROMPT_LENGTH_WARNING,
 } from '../constants';
-import DuoChatHeader from '../../duo_agentic_chat/components/duo_chat_header.vue';
 
 export const i18n = {
   CHAT_DEFAULT_TITLE: s__('DuoChat|GitLab Duo Chat'),
@@ -80,15 +82,22 @@ export default {
     DuoChatHeader,
     DuoChatThreads,
     GlCard,
-    GlDropdownItem,
   },
-  mixins: [glSlotsMixin],
+  mixins: [glSlotsMixin, glFeatureFlagsMixin()],
   provide() {
     return {
       markdownClass: 'md',
     };
   },
   props: {
+    /**
+     * The current user's ID, used to scope draft storage keys.
+     */
+    userId: {
+      type: String,
+      required: false,
+      default: null,
+    },
     /**
      * The title of the chat/feature.
      */
@@ -257,8 +266,8 @@ export default {
       scrolledToBottom: true,
       activeCommandIndex: 0,
       displaySubmitButton: true,
-      compositionJustEnded: false,
       contextItemsMenuIsOpen: false,
+      contextMenuOpenedOnKeydown: false,
       contextItemMenuRef: null,
       currentView: this.multiThreadedView,
       maxPromptLength: MAX_PROMPT_LENGTH,
@@ -266,6 +275,13 @@ export default {
     };
   },
   computed: {
+    draftStorageKey() {
+      return buildDraftStorageKey({
+        userId: this.userId,
+        threadId: this.$route?.params?.id,
+        variant: 'classic',
+      });
+    },
     shouldShowThreadList() {
       return this.isMultithreaded && this.currentView === DUO_CHAT_VIEWS.LIST;
     },
@@ -361,6 +377,19 @@ export default {
         this.glSlots()['footer-controls']()
       );
     },
+    hasSendButtonActions() {
+      return (
+        this.glSlots()?.['send-button-actions'] &&
+        typeof this.glSlots()['send-button-actions'] === 'function' &&
+        this.glSlots()['send-button-actions']()
+      );
+    },
+    historyVerticalAlignClass() {
+      if (this.glFeatures.duoChatRedesign && !this.hasMessages && !this.isLoading) {
+        return 'gl-my-auto';
+      }
+      return 'gl-mt-auto';
+    },
     emptyStateMainText() {
       if (this.emptyStateTitle) {
         return this.emptyStateTitle;
@@ -375,6 +404,10 @@ export default {
     multiThreadedView(newView) {
       this.currentView = newView;
     },
+    prompt(newPrompt) {
+      this.draft.save(newPrompt);
+    },
+    draftStorageKey: 'restoreDraft',
     isLoading(newVal) {
       if (!newVal && !this.isStreaming) {
         this.displaySubmitButton = true; // Re-enable submit button when loading stops
@@ -400,21 +433,42 @@ export default {
   },
   created() {
     this.handleScrollingThrottled = throttle(this.handleScrolling, 200); // Assume a 200ms throttle for example
+    this.draft = createDraftStorage(() => this.draftStorageKey);
   },
   mounted() {
     this.scrollToBottom();
+    // In `mounted`, not `created`: swapping between agentic and classic runs the incoming
+    // component's `created` before the outgoing one's `beforeUnmount` flushes its pending
+    // draft, so reading that early would miss text typed in the last debounce window.
+    this.restoreDraft();
+  },
+  beforeUnmount() {
+    this.draft.destroy();
   },
 
   methods: {
+    // Called by the parent via $refs when the conversation being composed in is assigned
+    // an id. Runs before the navigation that changes the key, so the destination has to be
+    // named here rather than read back from the route.
+    // eslint-disable-next-line vue/no-unused-properties
+    carryDraftToThread(threadId) {
+      if (!this.prompt) return;
+
+      this.draft.carryOver(
+        this.draftStorageKey,
+        buildDraftStorageKey({ userId: this.userId, threadId, variant: 'classic' }),
+        this.prompt,
+      );
+    },
+    restoreDraft() {
+      this.prompt = this.draft.read();
+    },
     onNewChat() {
       this.$emit('new-chat');
 
       this.$nextTick(() => {
         this.focusChatInput();
       });
-    },
-    compositionEnd() {
-      this.compositionJustEnded = true;
     },
     hideChat() {
       /**
@@ -429,6 +483,7 @@ export default {
 
       this.displaySubmitButton = true;
       this.$emit('chat-cancel');
+      this.draft.clear();
       this.setPromptAndFocus();
     },
     sendChatPrompt() {
@@ -459,6 +514,7 @@ export default {
          */
         this.$emit('send-chat-prompt', this.prompt.trim());
 
+        this.draft.clear();
         this.setPromptAndFocus();
       }
     },
@@ -494,14 +550,26 @@ export default {
        */
       this.$emit('chat-slash');
     },
-    sendChatPromptOnEnter(e) {
-      const { metaKey, ctrlKey, altKey, shiftKey, isComposing } = e;
-      const isModifierKey = metaKey || ctrlKey || altKey || shiftKey;
+    onInputKeydown(e) {
+      // Menus handle Enter on keyup; don't also send the prompt.
+      if (this.shouldShowSlashCommands || this.contextItemsMenuIsOpen) return;
+      // keyCode 229 is what browsers report while an IME is composing.
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.repeat) return;
 
-      return !(isModifierKey || isComposing || this.compositionJustEnded);
+      this.sendChatPrompt();
+
+      // `/include` opens the context menu from here, so without this the same
+      // Enter's keyup would reach the menu and select its first category.
+      this.contextMenuOpenedOnKeydown = this.contextItemsMenuIsOpen;
     },
     onInputKeyup(e) {
       const { key } = e;
+
+      if (this.contextMenuOpenedOnKeydown) {
+        this.contextMenuOpenedOnKeydown = false;
+        return;
+      }
 
       if (this.contextItemsMenuIsOpen) {
         if (!this.shouldShowContextItemSelectionMenu) {
@@ -527,13 +595,7 @@ export default {
         } else {
           this.activeCommandIndex = 0;
         }
-      } else if (key === 'Enter' && this.sendChatPromptOnEnter(e)) {
-        e.preventDefault();
-
-        this.sendChatPrompt();
       }
-
-      this.compositionJustEnded = false;
     },
     prevCommand() {
       this.activeCommandIndex -= 1;
@@ -554,6 +616,10 @@ export default {
       this.prompt = prompt;
       await this.$nextTick();
       this.focusChatInput();
+    },
+    onSlashCommandHover(event) {
+      const item = event.target.closest('[data-command-index]');
+      if (item) this.activeCommandIndex = Number(item.dataset.commandIndex);
     },
     selectSlashCommand(index) {
       const command = this.filteredSlashCommands[index];
@@ -671,7 +737,7 @@ export default {
       :current-view="currentView"
     >
       <template v-if="glSlots().subheader" #subheader>
-        <slot name="subheader"></slot>
+        <slot name="subheader" />
       </template>
     </duo-chat-header>
 
@@ -695,7 +761,8 @@ export default {
         mode="out-in"
         tag="section"
         name="message"
-        class="duo-chat-history gl-mx-auto gl-mt-auto gl-w-full gl-max-w-4xl gl-px-4 gl-pb-4 gl-pt-6"
+        class="duo-chat-history gl-mx-auto gl-w-full gl-max-w-4xl gl-px-4 gl-pb-4 gl-pt-6"
+        :class="historyVerticalAlignClass"
       >
         <duo-chat-conversation
           v-for="(conversation, index) in conversations"
@@ -764,44 +831,56 @@ export default {
             :on-close="closeContextItemsMenuOpen"
             :set-ref="setContextItemsMenuRef"
             :focus-prompt="focusChatInput"
-          ></slot>
+          />
         </div>
 
         <div
           class="duo-chat-input gl-relative gl-min-h-8 gl-max-w-full gl-grow gl-flex-col gl-rounded-lg gl-align-top forced-colors:gl-border"
         >
           <div
+            v-if="!hasSendButtonActions"
             class="gl-flex gl-justify-between gl-border-0 gl-border-b-1 gl-border-solid gl-border-strong gl-px-4 gl-py-4 forced-colors:gl-border-none"
           >
             <div>{{ $options.i18n.CHAT_MODEL_PLACEHOLDER }}</div>
-            <div><slot name="agentic-switch"></slot></div>
+            <div><slot name="agentic-switch" /></div>
           </div>
-          <div
-            class="duo-chat-input-wrap gl-relative gl-flex gl-grow gl-flex-col"
-            :data-value="prompt"
+          <gl-card
+            v-if="shouldShowSlashCommands"
+            ref="commands"
+            class="slash-commands !gl-absolute gl-w-full -gl-translate-y-full gl-list-none gl-pl-0 gl-shadow-md"
+            body-class="!gl-p-2"
           >
-            <gl-card
-              v-if="shouldShowSlashCommands"
-              ref="commands"
-              class="slash-commands !gl-absolute gl-w-full -gl-translate-y-full gl-list-none gl-pl-0 gl-shadow-md"
-              body-class="!gl-p-2"
+            <ul
+              role="listbox"
+              :aria-label="__('Slash commands')"
+              class="gl-m-0 gl-list-none gl-p-0"
+              @mouseover="onSlashCommandHover"
             >
-              <gl-dropdown-item
+              <li
                 v-for="(command, index) in filteredSlashCommands"
                 :key="command.name"
+                role="option"
+                :aria-selected="String(index === activeCommandIndex)"
                 :class="{ 'active-command': index === activeCommandIndex }"
-                @mouseenter.native="activeCommandIndex = index"
+                :data-command-index="index"
+                data-testid="slash-command"
+                class="gl-flex gl-cursor-pointer gl-items-center gl-py-3 gl-pl-3 gl-pr-5 gl-text-sm gl-leading-normal gl-text-default"
                 @click="selectSlashCommand(index)"
               >
-                <span class="gl-flex gl-justify-between">
+                <span class="gl-flex gl-grow gl-justify-between">
                   <span class="gl-block">{{ command.name }}</span>
                   <small class="gl-pl-3 gl-text-right gl-italic gl-text-subtle">{{
                     command.description
                   }}</small>
                 </span>
-              </gl-dropdown-item>
-            </gl-card>
-
+              </li>
+            </ul>
+          </gl-card>
+          <div
+            class="duo-chat-input-wrap gl-relative gl-flex gl-grow gl-flex-col"
+            :class="{ 'duo-chat-input-wrap-fixed': hasSendButtonActions }"
+            :data-value="prompt"
+          >
             <gl-form-textarea
               ref="prompt"
               v-model="prompt"
@@ -822,15 +901,14 @@ export default {
               :placeholder="inputPlaceholder"
               :character-count-limit="maxPromptLength"
               :autofocus="false"
-              @keydown.enter.exact.native.prevent
+              @keydown.enter.exact.prevent="onInputKeydown"
               @keydown.ctrl.z.exact="handleUndo"
               @keydown.meta.z.exact="handleUndo"
               @keydown.ctrl.shift.z="handleRedo"
               @keydown.meta.shift.z="handleRedo"
               @keydown.ctrl.y="handleRedo"
               @keydown.meta.y="handleRedo"
-              @keyup.native="onInputKeyup"
-              @compositionend="compositionEnd"
+              @keyup="onInputKeyup"
             >
               <template #remaining-character-count-text="{ count }">
                 <span
@@ -856,7 +934,13 @@ export default {
               </template>
             </gl-form-textarea>
           </div>
-          <div class="gl-absolute gl-bottom-0 gl-right-0 gl-px-3 gl-pb-3">
+          <div
+            class="gl-flex gl-items-center gl-gap-2 gl-px-3"
+            :class="
+              hasSendButtonActions ? 'gl-justify-end' : 'gl-absolute gl-bottom-0 gl-right-0 gl-pb-3'
+            "
+          >
+            <slot name="send-button-actions" />
             <gl-button
               v-if="displaySubmitButton"
               icon="arrow-up"
@@ -879,7 +963,7 @@ export default {
           </div>
         </div>
       </gl-form>
-      <slot name="footer-controls"></slot>
+      <slot name="footer-controls" />
     </footer>
   </div>
 </template>

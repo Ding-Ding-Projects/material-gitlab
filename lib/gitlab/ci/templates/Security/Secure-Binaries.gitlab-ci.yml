@@ -31,7 +31,7 @@ variables:
   # - eslint
   # - license-finder
   SECURE_BINARIES_ANALYZERS: >-
-    gitlab-advanced-sast, gitlab-advanced-sast-cpp, gitlab-advanced-sast-ext, spotbugs, secrets, sobelow, pmd-apex, kics, kubesec, semgrep, gemnasium, gemnasium-maven, gemnasium-python, dependency-scanning, dast, dast-runner-validation, api-security
+    gitlab-advanced-sast, gitlab-advanced-sast-cpp, gitlab-advanced-sast-ext, spotbugs, secrets, gitlab-secret-scanning, sobelow, pmd-apex, kics, kubesec, semgrep, gemnasium, gemnasium-maven, gemnasium-python, dependency-scanning, dast, dast-runner-validation, api-security
 
   SECURE_BINARIES_DOWNLOAD_IMAGES: "true"
   SECURE_BINARIES_PUSH_IMAGES: "true"
@@ -41,7 +41,7 @@ variables:
 
 .download_images:
   allow_failure: true
-  image: docker:stable
+  image: docker:29.1.4
   rules:
     - if: '$CI_COMMIT_BRANCH'
   variables:
@@ -49,10 +49,9 @@ variables:
     DOCKER_TLS_CERTDIR: ""
     SECURE_BINARIES_IMAGE_NAME: "$CI_JOB_NAME"
   services:
-    - docker:dind
+    - docker:29.1.4-dind
   script:
     - docker info
-    - env
     - if [ -z "$SECURE_BINARIES_IMAGE" ]; then export SECURE_BINARIES_IMAGE="${SECURE_ANALYZERS_PREFIX}/${SECURE_BINARIES_IMAGE_NAME}:${SECURE_BINARIES_ANALYZER_VERSION}"; fi
     - docker pull --quiet ${SECURE_BINARIES_IMAGE}
     - mkdir -p output/$(dirname ${SECURE_BINARIES_IMAGE_NAME})
@@ -154,17 +153,24 @@ secrets:
   rules:
     - if: '$SECURE_BINARIES_DOWNLOAD_IMAGES == "true" && $SECURE_BINARIES_ANALYZERS =~ /\bsecrets\b/'
 
+gitlab-secret-scanning:
+  extends: .download_images
+  variables:
+    SECURE_BINARIES_ANALYZER_VERSION: "1"
+  rules:
+    - if: '$SECURE_BINARIES_DOWNLOAD_IMAGES == "true" && $SECURE_BINARIES_ANALYZERS =~ /\bgitlab-secret-scanning\b/'
+
 semgrep:
   extends: .download_images
   variables:
-    SECURE_BINARIES_ANALYZER_VERSION: "5"
+    SECURE_BINARIES_ANALYZER_VERSION: "6"
   rules:
     - if: '$SECURE_BINARIES_DOWNLOAD_IMAGES == "true" && $SECURE_BINARIES_ANALYZERS =~ /\bsemgrep\b/'
 
 gitlab-advanced-sast:
   extends: .download_images
   variables:
-    SECURE_BINARIES_ANALYZER_VERSION: "1"
+    SECURE_BINARIES_ANALYZER_VERSION: "2"
   rules:
     - if: '$SECURE_BINARIES_DOWNLOAD_IMAGES == "true" && $SECURE_BINARIES_ANALYZERS =~ /(^|[,\s])gitlab-advanced-sast([,\s]|$)/'
 
@@ -186,28 +192,28 @@ gitlab-advanced-sast-ext:
 sobelow:
   extends: .download_images
   variables:
-    SECURE_BINARIES_ANALYZER_VERSION: "5"
+    SECURE_BINARIES_ANALYZER_VERSION: "6"
   rules:
     - if: '$SECURE_BINARIES_DOWNLOAD_IMAGES == "true" && $SECURE_BINARIES_ANALYZERS =~ /\bsobelow\b/'
 
 pmd-apex:
   extends: .download_images
   variables:
-    SECURE_BINARIES_ANALYZER_VERSION: "5"
+    SECURE_BINARIES_ANALYZER_VERSION: "6"
   rules:
     - if: '$SECURE_BINARIES_DOWNLOAD_IMAGES == "true" && $SECURE_BINARIES_ANALYZERS =~ /\bpmd-apex\b/'
 
 kubesec:
   extends: .download_images
   variables:
-    SECURE_BINARIES_ANALYZER_VERSION: "5"
+    SECURE_BINARIES_ANALYZER_VERSION: "6"
   rules:
     - if: '$SECURE_BINARIES_DOWNLOAD_IMAGES == "true" && $SECURE_BINARIES_ANALYZERS =~ /\bkubesec\b/'
 
 kics:
   extends: .download_images
   variables:
-    SECURE_BINARIES_ANALYZER_VERSION: "5"
+    SECURE_BINARIES_ANALYZER_VERSION: "6"
   rules:
     - if: '$SECURE_BINARIES_DOWNLOAD_IMAGES == "true" && $SECURE_BINARIES_ANALYZERS =~ /\bkics\b/'
 

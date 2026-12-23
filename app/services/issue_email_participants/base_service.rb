@@ -26,7 +26,7 @@ module IssueEmailParticipants
     end
 
     def user_privileged?
-      current_user&.can?(:"admin_#{target.to_ability_name}", target) || skip_permission_check?
+      Ability.allowed?(current_user, :"admin_#{target.to_ability_name}", target) || skip_permission_check?
     end
 
     def skip_permission_check?

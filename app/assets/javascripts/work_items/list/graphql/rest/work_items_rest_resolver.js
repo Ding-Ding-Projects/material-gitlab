@@ -1,8 +1,11 @@
 /**
- * When a query uses `namespace { workItems @client { ... } }`, Apollo invokes this resolver
- * instead of sending a GraphQL network request. The resolver fetches data from the work items
- * REST endpoint and maps the response to match the GraphQL WorkItem type shape so Apollo can
- * cache it.
+ * REST-backed resolvers for the work items list.
+ *
+ * `restWorkItemsResolver` is the top-level @client resolver for `Query.restWorkItems`
+ *
+ * `workItemsRestResolver` is the shared implementation it delegates to: it fetches
+ * from the work items REST endpoint and maps the response to match the GraphQL
+ * WorkItem type shape so Apollo can cache it.
  *
  * REST endpoint: GET /api/:version/namespaces/:full_path/-/work_items
  */
@@ -13,13 +16,7 @@ import axios from '~/lib/utils/axios_utils';
 import { parseUrlPathname } from '~/lib/utils/url_utility';
 import { convertGraphQLVarsToRestParams } from './rest_filter_params_mapper';
 
-const GROUPS_PATH = '/api/:version/groups/:full_path/-/work_items';
 const NAMESPACES_PATH = '/api/:version/namespaces/:full_path/-/work_items';
-
-export function isGroupNamespace(namespace) {
-  // eslint-disable-next-line @gitlab/no-hardcoded-urls
-  return (namespace?.id ?? '').includes('/Group/');
-}
 
 const REST_STATE_TO_GRAPHQL = {
   opened: 'OPEN',
@@ -31,6 +28,22 @@ const NAMESPACE_KIND_TO_TYPENAME = {
   project: 'Namespaces::ProjectNamespace',
   group: 'Namespaces::GroupNamespace',
 };
+
+// Reuses `fallbackNamespace` when the paths match, so Apollo normalizes to the same cache entry as
+// the rest of the list. `restNamespace` is absent on older API responses, where the item was
+// assumed to live in `fallbackNamespace`.
+function mapNamespace(restNamespace, fallbackNamespace) {
+  if (!restNamespace || restNamespace.full_path === fallbackNamespace.fullPath) {
+    return fallbackNamespace;
+  }
+
+  return {
+    __typename: 'Namespace',
+    // eslint-disable-next-line @gitlab/require-i18n-strings
+    id: `gid://gitlab/${NAMESPACE_KIND_TO_TYPENAME[restNamespace.kind] || 'Namespace'}/${restNamespace.id}`,
+    fullPath: restNamespace.full_path,
+  };
+}
 
 function mapLabelsFeature(features) {
   const labelsData = features?.labels;
@@ -80,7 +93,6 @@ function mapMilestoneFeature(features) {
           startDate: milestone.start_date ?? null,
           title: milestone.title,
           webPath: milestone.web_url ? parseUrlPathname(milestone.web_url) : null, // eslint-disable-line local-rules/no-web-url
-          webUrl: milestone.web_url ?? null, // eslint-disable-line local-rules/no-web-url
           __typename: 'Milestone',
         }
       : null,
@@ -108,8 +120,8 @@ function mapHierarchyFeature(features, itemNamespace) {
           title: hierarchy.parent.title,
           titleHtml: hierarchy.parent.title_html,
           confidential: hierarchy.parent.confidential ?? false,
-          webUrl: hierarchy.parent.web_url ?? null, // eslint-disable-line local-rules/no-web-url
-          namespace: itemNamespace,
+          webPath: hierarchy.parent.web_path ?? null,
+          namespace: mapNamespace(hierarchy.parent.namespace, itemNamespace),
           workItemType: hierarchy.parent.work_item_type
             ? {
                 __typename: 'WorkItemType',
@@ -145,23 +157,6 @@ function mapDevelopmentFeature(features) {
   };
 }
 
-export function mapWidgetsFromFeatures(features, itemNamespace) {
-  const widgets = [
-    { ...mapLabelsFeature(features), type: 'LABELS' },
-    { ...mapAssigneesFeature(features), type: 'ASSIGNEES' },
-    { ...mapMilestoneFeature(features), type: 'MILESTONE' },
-    { ...mapStartAndDueDateFeature(features), type: 'START_AND_DUE_DATE' },
-    { ...mapHierarchyFeature(features, itemNamespace), type: 'HIERARCHY' },
-    { ...mapAwardEmojiFeature(features), type: 'AWARD_EMOJI' },
-  ];
-
-  if (features?.development) {
-    widgets.push({ ...mapDevelopmentFeature(features), type: 'DEVELOPMENT' });
-  }
-
-  return widgets;
-}
-
 export function mapFeaturesFromRestResponse(features, itemNamespace) {
   return {
     __typename: 'WorkItemFeatures',
@@ -175,32 +170,8 @@ export function mapFeaturesFromRestResponse(features, itemNamespace) {
   };
 }
 
-// Returns a `WorkItemFeatures` placeholder whose every subfield is null. We cannot use `@skip`/`@include`
-// directives inside the @client subtree. To keep widgets as the single source of truth when the
-// work_item_features_field flag is off we return this shape so Apollo's selection set is satisfied with explicit nulls.
-export function nullWorkItemFeatures() {
-  return {
-    __typename: 'WorkItemFeatures',
-    labels: null,
-    assignees: null,
-    milestone: null,
-    startAndDueDate: null,
-    hierarchy: null,
-    awardEmoji: null,
-    development: null,
-  };
-}
-
-export function mapWorkItemToGraphQL(item, sharedNamespace, { useWorkItemFeatures = false } = {}) {
-  const itemNamespace =
-    item.namespace.full_path !== sharedNamespace.fullPath
-      ? {
-          __typename: 'Namespace',
-          // eslint-disable-next-line @gitlab/require-i18n-strings
-          id: `gid://gitlab/${NAMESPACE_KIND_TO_TYPENAME[item.namespace.kind] || 'Namespace'}/${item.namespace.id}`,
-          fullPath: item.namespace.full_path,
-        }
-      : sharedNamespace;
+export function mapWorkItemToGraphQL(item, sharedNamespace) {
+  const itemNamespace = mapNamespace(item.namespace, sharedNamespace);
 
   return {
     __typename: 'WorkItem',
@@ -212,6 +183,7 @@ export function mapWorkItemToGraphQL(item, sharedNamespace, { useWorkItemFeature
     createdAt: item.created_at,
     updatedAt: item.updated_at,
     closedAt: item.closed_at ?? null,
+    externalAuthor: item.external_author ?? null,
     confidential: item.confidential ?? false,
     hidden: item.hidden ?? false,
     reference: item.reference ?? null,
@@ -240,59 +212,38 @@ export function mapWorkItemToGraphQL(item, sharedNamespace, { useWorkItemFeature
           iconName: item.work_item_type.icon_name ?? null,
         }
       : null,
-    widgets: mapWidgetsFromFeatures(item.features, itemNamespace),
-    features: useWorkItemFeatures
-      ? mapFeaturesFromRestResponse(item.features, itemNamespace)
-      : nullWorkItemFeatures(),
+    features: mapFeaturesFromRestResponse(item.features, itemNamespace),
   };
 }
 
-// Parses pagination info from REST API response headers
-// Supports both keyset pagination and offset pagination
-export function parsePageInfo(headers) {
+function parsePageInfo(headers) {
   const nextCursor = headers['x-next-cursor'] || null;
   const prevCursor = headers['x-prev-cursor'] || null;
 
-  // If cursor headers are present, use keyset pagination
-  if (nextCursor || prevCursor) {
-    return {
-      __typename: 'PageInfo',
-      hasNextPage: Boolean(nextCursor),
-      hasPreviousPage: Boolean(prevCursor),
-      endCursor: nextCursor,
-      startCursor: prevCursor,
-    };
-  }
-
-  // Otherwise, fall back to offset pagination
-  const nextPage = headers['x-next-page'];
-  const prevPage = headers['x-prev-page'];
-
   return {
     __typename: 'PageInfo',
-    hasNextPage: Boolean(nextPage),
-    hasPreviousPage: Boolean(prevPage),
-    endCursor: nextPage ? String(nextPage) : null,
-    startCursor: prevPage ? String(prevPage) : null,
+    hasNextPage: Boolean(nextCursor),
+    hasPreviousPage: Boolean(prevCursor),
+    endCursor: nextCursor,
+    startCursor: prevCursor,
   };
 }
 
-export async function workItemsRestResolver(namespace, args) {
-  const { fullPath } = namespace;
-
-  const restParams = convertGraphQLVarsToRestParams(args);
-
+export async function fetchWorkItems({ namespace, restParams, features }) {
   restParams.set(
     'fields',
-    'id,iid,global_id,title,title_html,state,created_at,updated_at,closed_at,reference,web_path,web_url,author,work_item_type,confidential,hidden,user_discussions_count,namespace',
+    'id,iid,global_id,title,title_html,state,created_at,updated_at,closed_at,reference,web_path,web_url,author,external_author,work_item_type,confidential,hidden,user_discussions_count,namespace',
   );
-  restParams.set(
-    'features',
-    'labels,assignees,milestone,start_and_due_date,hierarchy,award_emoji,development',
-  );
+  restParams.set('features', features);
 
-  const pathTemplate = isGroupNamespace(namespace) ? GROUPS_PATH : NAMESPACES_PATH;
-  const url = buildApiUrl(pathTemplate).replace(':full_path', encodeURIComponent(fullPath));
+  if (!namespace.isGroup) {
+    restParams.set('include_archived', 'true');
+  }
+
+  const url = buildApiUrl(NAMESPACES_PATH).replace(
+    ':full_path',
+    encodeURIComponent(namespace.fullPath),
+  );
 
   let response;
   try {
@@ -302,15 +253,46 @@ export async function workItemsRestResolver(namespace, args) {
     throw error;
   }
 
-  const useWorkItemFeatures = Boolean(window.gon?.features?.workItemFeaturesField);
-  const nodes = (response.data ?? []).map((item) =>
-    mapWorkItemToGraphQL(item, namespace, { useWorkItemFeatures }),
-  );
+  return { items: response.data ?? [], pageInfo: parsePageInfo(response.headers) };
+}
 
-  const pageInfo = parsePageInfo(response.headers);
+export async function workItemsRestResolver(namespace, args) {
+  const { items, pageInfo } = await fetchWorkItems({
+    namespace,
+    restParams: convertGraphQLVarsToRestParams(args),
+    features: 'labels,assignees,milestone,start_and_due_date,hierarchy,award_emoji,development',
+  });
+
   return {
     __typename: 'WorkItemConnection',
     pageInfo,
-    nodes,
+    nodes: items.map((item) => mapWorkItemToGraphQL(item, namespace)),
   };
+}
+
+/**
+ * Top-level @client resolver for Query.restWorkItems field.
+ *
+ * Wraps workItemsRestResolver above to adapt the signature from:
+ *   workItemsRestResolver(namespace, args)
+ * to:
+ *   restWorkItemsResolver(_, args)
+ *
+ * This isolates REST data under Query.restWorkItems instead of
+ * Query.namespace(fullPath).workItems, preventing cache broadcast conflicts
+ * where writes to namespace trigger unwanted resolver reruns.
+ *
+ * The namespace object passed downstream is a lightweight marker used solely
+ * to decide whether to include archived projects. Real namespace data
+ * (id, kind) comes from the REST API response itself.
+ */
+export async function restWorkItemsResolver(_, args) {
+  const { fullPath, isGroup, ...restArgs } = args;
+
+  const namespace = {
+    fullPath,
+    isGroup: Boolean(isGroup),
+  };
+
+  return workItemsRestResolver(namespace, restArgs);
 }

@@ -15,5 +15,9 @@ FactoryBot.define do
     trait :dependency_scanning_post_processing do
       scan_type { :dependency_scanning_post_processing }
     end
+
+    trait :triage_and_remediation do
+      scan_type { :triage_and_remediation }
+    end
   end
 end

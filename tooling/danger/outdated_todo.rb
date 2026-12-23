@@ -6,6 +6,8 @@ module Tooling
       TODOS_GLOBS = %w[
         .rubocop_todo/**/*.yml
         spec/support/rspec_order_todo.yml
+        .eslint_todo/*.mjs
+        .dependency_cruiser_todo/*.mjs
       ].freeze
 
       def initialize(filenames, context:, todos: TODOS_GLOBS, allow_fail: false)

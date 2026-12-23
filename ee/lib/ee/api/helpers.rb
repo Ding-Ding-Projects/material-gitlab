@@ -40,8 +40,7 @@ module EE
       def authorization_header_valid?
         return unless gitlab_geo_node_token?
 
-        scope = geo_jwt_decoder.decode.try { |x| x[:scope] }
-        scope == ::Gitlab::Geo::API_SCOPE
+        geo_jwt_decoder.valid_scope?(::Gitlab::Geo::API_SCOPE)
       end
 
       def check_project_feature_available!(feature)
@@ -95,17 +94,18 @@ module EE
       end
       # rubocop: enable CodeReuse/ActiveRecord
 
-      def find_or_create_subscription_add_on!(name, namespace = nil)
-        not_found!('Subscription Add-on') unless GitlabSubscriptions::AddOn.names[name]
-
-        GitlabSubscriptions::AddOn.find_or_create_by_name(name, namespace)
+      # rubocop: disable CodeReuse/ActiveRecord -- SystemDefined::AddOn is a fixed items model, not a real AR model
+      def find_subscription_add_on!(name)
+        ::GitlabSubscriptions::SystemDefined::AddOn.find_by(name: name) ||
+          not_found!('Subscription Add-on')
       end
+      # rubocop: enable CodeReuse/ActiveRecord
 
       # rubocop: disable CodeReuse/ActiveRecord
       def find_subscription_add_on_purchase!(namespace, add_on)
-        GitlabSubscriptions::AddOnPurchase.find_by!(
+        ::GitlabSubscriptions::AddOnPurchase.find_by!(
           namespace: namespace,
-          add_on: add_on
+          subscription_add_on_uid: add_on.id
         )
       end
       # rubocop: enable CodeReuse/ActiveRecord
@@ -164,7 +164,7 @@ module EE
       end
 
       def orbit_indexer_download?(client_name)
-        client_name == ::API::Internal::Orbit::KNOWLEDGE_GRAPH_CLIENT_NAME
+        client_name == ::API::Internal::Orbit::ORBIT_CLIENT_NAME
       end
 
       def private_token
@@ -187,10 +187,6 @@ module EE
 
       def geo_token
         ::Gitlab::Geo.current_node.system_hook.token
-      end
-
-      def authorize_manage_saml!(group)
-        unauthorized! unless can?(current_user, :admin_group_saml, group)
       end
 
       def check_group_saml_configured

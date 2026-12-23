@@ -9,7 +9,7 @@ For security reasons, you should use composite identity for any AI-generated act
 
 Features that use Composite Identity:
 
-- [GitLab Duo with Amazon Q](../../user/gitlab_duo/security.md)
+- [GitLab Duo with Amazon Q](../../user/duo_amazon_q/_index.md)
 
 ## Prerequisites
 
@@ -79,6 +79,15 @@ A request made with a composite identity token is authorized only if both are tr
 - The service account has access to the resource.
 - The human user identified by `user:$ID` in the token scopes has access to the resource.
 
+## How many identities a single request can link
+
+A request links a composite identity for one of two reasons, and the number of allowed links differs:
+
+- One `:authentication` link, at most. This link records the principal the request acts as. If a second service account tries to claim it, the account raises `Gitlab::Auth::Identity::TooManyIdentitiesLinkedError`.
+- Any number of `:permission_check` links. A human can name several AI service accounts in one action, for example by requesting a review from two AI reviewers in a single quick action. Each account is linked so `Ability` can confirm the account has access to the resource.
+
+When more than one identity is linked, `Gitlab::Auth::Identity.currently_linked` returns the authenticated identity. If the request has no authenticated identity, it returns the most recently linked one, so work started for a given service account propagates that account to Gitaly, Workhorse, and background jobs. Because a background job carries a single identity, code that must act as a specific service account should link that account immediately before it starts the work.
+
 ## Request context and current_user
 
 When a request includes a composite identity OAuth token, the Rails request context overrides `current_user` to the human user extracted from the `user:$ID` scope. While the token itself still belongs to the service account, the user who originated the request is considered the current user. This means:
@@ -88,13 +97,13 @@ When a request includes a composite identity OAuth token, the Rails request cont
 
 ### Attributing actions to the correct actor
 
-Always use `resolve_composite_identity_actor` to resolve the actor for any write operation. You do not need to determine the context yourself — it is set automatically at the request boundary:
+Always use `resolve_composite_identity_actor` to resolve the actor for any write operation. You do not need to determine the context yourself - it is set automatically at the request boundary:
 
 ```ruby
 actor = Gitlab::Auth::Identity.resolve_composite_identity_actor(current_user)
 ```
 
-Use the returned `actor` wherever you set authorship (for example: notes, issues/MRs, commits, pipeline user context).
+Use the returned `actor` wherever you set authorship (for example: notes, system notes, pipeline user context).
 
 The method returns the correct actor for the situation:
 
@@ -102,7 +111,47 @@ The method returns the correct actor for the situation:
 - **Human made the request, SA was linked incidentally** (for example, a human assigns an SA as a reviewer): internally tagged as `:permission_check` context. Returns the human. The human is the actor and should be attributed.
 - **No composite identity**: returns `current_user` unchanged.
 
-You never need to call this method differently depending on the scenario — the identity system records the context when the request is authenticated, and `resolve_composite_identity_actor` uses it automatically.
+You never need to call this method differently depending on the scenario - the identity system records the context when the request is authenticated, and `resolve_composite_identity_actor` uses it automatically.
+
+Two exceptions follow: one for merge request and Git commit authorship,
+and one for agent session output.
+
+#### MR authorship and Git commit authorship exception
+
+> [!warning]
+> Do not use `resolve_composite_identity_actor` to set the **author of a merge request**.
+> MR author must always be the human user (`current_user` before composite identity resolution),
+> even when the request is made in the `:authentication` context (service account token).
+
+This exception exists for compliance and segregation-of-duties reasons.
+GitLab enforces that a user cannot approve their own MR (`merge_requests_author_approval` defaults to false).
+If the service account were set as the MR author, the human user could approve the MR themselves, bypassing the self-approval check.
+By keeping the human as the MR author, the self-approval guard remains effective.
+This is the primary compliance guarantee for human-initiated triggers.
+
+For commits the executor pushes directly via the Git CLI, Git records a separate `author` and `committer`,
+and the two get different actors.
+
+- The human user must be the commit `committer`. When `merge_requests_disable_committers_approval`
+  is enabled on a project, GitLab filters approvers by the Git committer email, so keeping the human
+  as the committer keeps them out of the approver pool and preserves segregation of duties.
+  Note that this setting is opt-in and has no database default.
+- In the `:authentication` context, the Git `author` is the service account, because
+  `resolve_composite_identity_actor` returns the service account. This reflects that the agent
+  generated the change.
+
+The committer rule also applies when the service account rebases a merge request through the API.
+`Gitlab::GitalyClient::OperationService#rebase` sends Gitaly the service account as the acting user
+and the human as the committer of the rebased commits.
+
+For other commits made through the GitLab API or UI, Gitaly may replace the committer with the instance
+identity when signing; the approver filter falls back to the Git author email on that path.
+
+For **autonomous triggers** (no human-initiated request), the service account is both `author` and
+`committer`. The human-as-committer rule applies only to human-initiated triggers.
+
+For the user-facing description of the attribution model, see
+[Understanding the attribution model](../../user/duo_agent_platform/composite_identity.md#understanding-the-attribution-model).
 
 Audit events follow the same attribution rules (GitLab 19.3 and later):
 
@@ -114,6 +163,42 @@ Audit events follow the same attribution rules (GitLab 19.3 and later):
   `human_author_*` keys are added.
 
 Reference: MR [!204010](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/204010), MR [!223788](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/223788), MR [!240418](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/240418)
+
+#### Agent session output exception
+
+With the `agent_presence_note_author` feature flag turned on, GitLab stores the user who started
+an agent session as the author of these records:
+
+- Comments that the session's service account posts
+- Session system notes for a session that started, completed, failed, or stopped
+- `mentioned in` system notes from work items and merge requests that the session creates
+
+This attribution is intentional, because the user who started the session directed the work.
+Do not change the author of these records back to the service account.
+
+Activity feed and contribution graph events follow the same rule.
+With the flag turned on, an event that the session's own request creates,
+such as closing an issue, uses the user who started the session.
+System notes do not create events.
+
+To set the author of a comment or session system note,
+use `Ai::DuoWorkflows::Workflow#output_author`.
+The method returns the user who started the session when the session's own service account
+posts the record and the flag is turned on.
+Otherwise, the method returns the author it receives.
+
+A schedule or a security policy can start a session without a human user.
+In that case, the service account is the user who started the session,
+so the service account remains the author.
+
+Comments, system notes, and events that the session's own request creates require the
+`agent_presence_note_author` feature flag.
+GitLab checks the flag against the top-level group.
+Work items store the user who started the session whether or not the flag is turned on.
+A `created` event that GitLab records outside the session's own request follows the author of the record.
+
+When you turn the flag on or off, the author of existing records does not change.
+For details, see [epic 22957](https://gitlab.com/groups/gitlab-org/-/work_items/22957).
 
 ## Verify your setup quickly
 
@@ -141,5 +226,8 @@ service_account.update!(composite_identity_enforced: true)
 - Dynamic scope rejected or ignored: ensure the OAuth app has `dynamic_scopes: "user:*"`.
 - Token missing `user:$ID`: re-issue the grant/token with the concrete `user:$ID` in scopes.
 - Platform action attributed to human instead of service account (or vice versa): check which context the identity was linked with. OAuth/CI flows use `:authentication` (SA attributed); web/assignment flows use `:permission_check` (human attributed). See [Attributing actions to the correct actor](#attributing-actions-to-the-correct-actor).
+  For records that an agent session creates, the user who started the session
+  can be the expected author.
+  For details, see [Agent session output exception](#agent-session-output-exception).
 - 422 on token exchange: redirect URI mismatch or expired grant.
 - 403 on API requests: verify both principals have the required project/group permissions and that base scopes (for example, `api`) are present.

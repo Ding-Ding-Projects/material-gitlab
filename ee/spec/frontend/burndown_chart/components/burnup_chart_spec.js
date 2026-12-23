@@ -28,10 +28,14 @@ describe('Burnup chart', () => {
     expect(findChart().exists()).toBe(false);
   });
 
-  it('shows chart when not loading', () => {
-    createComponent({ loading: false });
+  describe('when not loading', () => {
+    beforeEach(() => {
+      createComponent({ loading: false });
+    });
 
-    expect(findChart().exists()).toBe(true);
+    it('shows chart', () => {
+      expect(findChart().exists()).toBe(true);
+    });
   });
 
   it('renders the lineChart correctly', () => {
@@ -76,6 +80,12 @@ describe('Burnup chart', () => {
         minInterval: 1,
       },
     });
+  });
+
+  it('rotates x-axis labels to prevent overlap', () => {
+    createComponent({ loading: false });
+
+    expect(findChart().props('option').xAxis.axisLabel.rotate).toBe(45);
   });
 
   it('does not show average or max values in legend', () => {

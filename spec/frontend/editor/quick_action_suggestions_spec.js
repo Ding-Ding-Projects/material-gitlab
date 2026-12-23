@@ -51,7 +51,7 @@ describe('quick_action_suggestions', () => {
       expect(LocalStorage.saveStorageValue).toHaveBeenCalledTimes(1);
     });
 
-    it('no-ops when localStorage not available or invalid command', () => {
+    it('no-ops if localStorage is not available or the command is invalid', () => {
       jest.restoreAllMocks();
       jest.spyOn(AccessorUtilities, 'canUseLocalStorage').mockReturnValue(false);
       jest.spyOn(LocalStorage, 'saveStorageValue').mockImplementation(() => {});

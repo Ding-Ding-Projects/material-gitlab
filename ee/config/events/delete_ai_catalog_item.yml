@@ -31,9 +31,9 @@ additional_properties:
   components:
     description: Comma-separated component types defined in the flow. Custom
       flows only.
-product_group: workflow_catalog
+product_group: ai_catalog
 product_categories:
-- workflow_catalog
+- ai_catalog_curation
 milestone: '18.3'
 introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/198512
 tiers:

@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Editor Extensions
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: JetBrains IDEでGitLab Duoを接続して使用します。
 title: JetBrainsのトラブルシューティング
 ---
@@ -48,7 +48,7 @@ GitLab言語サーバーのデバッグログを有効にするには:
 
 マシンがプロキシ経由でGitLabインスタンスに接続する場合、JetBrainsでSSL証明書エラーが発生する可能性があります。GitLab Duoは、システムストア内の証明書を検出を試みますが、言語サーバーはこれを実行できません。言語サーバーからの証明書に関するエラーが表示される場合は、認証局（CA）証明書を渡すオプションを有効にしてみてください:
 
-これを行うには、次の手順を実行します:
+これを行うには:
 
 1. IDEの右下隅にあるGitLabアイコンを選択します。
 1. ダイアログで、**Show Settings**を選択します。これにより、**設定**ダイアログが**ツール** > **GitLab Duo**に開きます。
@@ -71,11 +71,11 @@ FetchError: request to https://gitlab.com/api/v4/personal_access_tokens/self fai
 
 意図的に、この設定はセキュリティ漏洩のリスクを表します。これらのエラーは、潜在的なセキュリティ漏洩を警告します。プロキシが問題の原因であると確信できる場合にのみ、この設定を有効にしてください。
 
-前提要件: 
+前提条件: 
 
 - システムのブラウザを使用して証明書チェーンが有効であることを確認したか、マシンの管理者にこのエラーを無視しても安全であることを確認してもらったものとします。
 
-これを行うには、次の手順を実行します:
+これを行うには:
 
 1. [SSL証明書](https://www.jetbrains.com/help/idea/ssl-certificates.html)に関するJetBrainsのドキュメントを参照してください。
 1. IDEの上部のメニューバーに移動し、**設定**を選択します。

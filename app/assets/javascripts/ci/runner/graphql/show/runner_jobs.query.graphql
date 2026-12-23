@@ -15,7 +15,10 @@ query getRunnerJobs($id: CiRunnerID!, $first: Int, $last: Int, $before: String, 
         project {
           id
           name
-          webUrl
+          # ProjectInterface has no webPath before 19.8, so an older backend would reject the query.
+          ... on Project {
+            webPath
+          }
         }
         shortSha
         commitPath

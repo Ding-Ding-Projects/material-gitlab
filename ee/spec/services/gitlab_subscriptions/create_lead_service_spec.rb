@@ -22,9 +22,7 @@ RSpec.describe GitlabSubscriptions::CreateLeadService, feature_category: :acquis
         skip_email_confirmation: true,
         gitlab_com_trial: true,
         provider: 'gitlab',
-        opt_in: true,
-        with_add_on: true,
-        add_on_name: 'duo_enterprise'
+        opt_in: true
       }
     end
 
@@ -47,6 +45,35 @@ RSpec.describe GitlabSubscriptions::CreateLeadService, feature_category: :acquis
         .and_return({ success: false, data: { errors: '_fail_' } })
 
       expect(execute).to be_error.and have_attributes(message: '_fail_')
+    end
+
+    context 'when the params break the trial_lead request contract' do
+      let(:expected_params) { super().except(:first_name).merge(state: ' ', unknown_param: true) }
+      let(:message) do
+        'Params do not match the CustomersDot trial_lead request contract: ' \
+          'object at root is missing required properties: first_name; ' \
+          'object property at `/unknown_param` is a disallowed additional property; ' \
+          'string at `/state` does not match pattern: \S'
+      end
+
+      it 'raises in development and test without calling CustomersDot' do
+        expect(Gitlab::SubscriptionPortal::Client).not_to receive(:generate_trial_lead)
+
+        expect { execute }.to raise_error(GitlabSubscriptions::PortalRequestParams::ViolationError, message)
+      end
+
+      it 'reports the violations and still sends the lead in production' do
+        allow(Gitlab::ErrorTracking).to receive(:should_raise_for_dev?).and_return(false)
+        expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception).with(
+          an_instance_of(GitlabSubscriptions::PortalRequestParams::ViolationError)
+            .and(having_attributes(message: message)),
+          contract: :trial_lead
+        ).and_call_original
+        expect(Gitlab::SubscriptionPortal::Client)
+          .to receive(:generate_trial_lead).with(company_params).and_return({ success: true })
+
+        expect(execute).to be_success
+      end
     end
   end
 end

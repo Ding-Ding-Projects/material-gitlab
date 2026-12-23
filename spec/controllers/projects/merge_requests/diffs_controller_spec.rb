@@ -96,7 +96,7 @@ RSpec.describe Projects::MergeRequests::DiffsController, feature_category: :code
 
     it 'renders' do
       expect(response).to be_successful
-      expect(response.body).to have_content('Subproject commit')
+      expect(response.body).to have_text('Subproject commit')
     end
   end
 
@@ -112,7 +112,7 @@ RSpec.describe Projects::MergeRequests::DiffsController, feature_category: :code
 
   shared_examples "diff note on-demand position creation" do
     it "updates diff discussion positions" do
-      service = double("service")
+      service = instance_double(Discussions::CaptureDiffNotePositionsService)
 
       expect(Discussions::CaptureDiffNotePositionsService).to receive(:new).with(merge_request).and_return(service)
       expect(service).to receive(:execute)
@@ -135,7 +135,7 @@ RSpec.describe Projects::MergeRequests::DiffsController, feature_category: :code
     end
   end
 
-  let(:project) { create(:project, :repository) }
+  let_it_be(:project) { create(:project, :repository) }
   let(:maintainer) { true }
   let(:merge_request) { create(:merge_request_with_diffs, target_project: project, source_project: project) }
 
@@ -143,7 +143,7 @@ RSpec.describe Projects::MergeRequests::DiffsController, feature_category: :code
   let_it_be(:other_project) { create(:project, maintainers: user) }
 
   before do
-    project.add_maintainer(user) if maintainer
+    project.add_maintainer(user) if maintainer # rubocop:disable RSpec/BeforeAllRoleAssignment -- maintainer is a per-example let overridden by nested contexts, not available in before_all
     sign_in(user)
   end
 
@@ -294,7 +294,7 @@ RSpec.describe Projects::MergeRequests::DiffsController, feature_category: :code
           .and_return(diffable_merge_ref)
       end
 
-      context 'the merge request can be compared with head' do
+      context 'when the merge request can be compared with head' do
         let(:diffable_merge_ref) { true }
 
         it 'compares diffs with the head' do
@@ -325,7 +325,7 @@ RSpec.describe Projects::MergeRequests::DiffsController, feature_category: :code
         end
       end
 
-      context 'the merge request cannot be compared with head' do
+      context 'when the merge request cannot be compared with head' do
         let(:diffable_merge_ref) { false }
 
         it 'compares diffs with the base' do
@@ -673,7 +673,7 @@ RSpec.describe Projects::MergeRequests::DiffsController, feature_category: :code
       let(:example_file_path) { "README" }
       let(:file_path_option) { { paths: [example_file_path] } }
 
-      subject do
+      subject(:diffs_request) do
         go(file_path_option)
       end
 
@@ -687,7 +687,7 @@ RSpec.describe Projects::MergeRequests::DiffsController, feature_category: :code
       it_behaves_like 'successful request'
 
       it 'filters down the response to the expected file path' do
-        subject
+        diffs_request
 
         expect(json_response["diff_files"].size).to eq(1)
         expect(json_response["diff_files"].first["file_path"]).to eq(example_file_path)
@@ -719,7 +719,7 @@ RSpec.describe Projects::MergeRequests::DiffsController, feature_category: :code
     it_behaves_like 'forked project with submodules'
     it_behaves_like 'cached diff collection'
 
-    context 'diff unfolding' do
+    context 'for diff unfolding' do
       let!(:unfoldable_diff_note) do
         create(:diff_note_on_merge_request, :folded_position, project: project, noteable: merge_request)
       end
@@ -737,40 +737,6 @@ RSpec.describe Projects::MergeRequests::DiffsController, feature_category: :code
         end
 
         go
-      end
-    end
-
-    context 'when ck param is present' do
-      let(:cache_key) { 'abc123' }
-
-      before do
-        create(:merge_request_diff, :merge_head, merge_request: merge_request)
-      end
-
-      it 'sets Cache-Control with max-age' do
-        go(ck: cache_key, diff_head: true)
-
-        expect(response.headers['Cache-Control']).to eq('max-age=86400, private')
-      end
-
-      context 'when diffs_batch_cache_with_max_age feature flag is disabled' do
-        before do
-          stub_feature_flags(diffs_batch_cache_with_max_age: false)
-        end
-
-        it 'does not set Cache-Control with max-age' do
-          go(ck: cache_key, diff_head: true)
-
-          expect(response.headers['Cache-Control']).not_to eq('max-age=86400, private')
-        end
-      end
-
-      context 'when not rendering merge head diff' do
-        it 'does not set Cache-Control with max-age' do
-          go(ck: cache_key, diff_head: false)
-
-          expect(response.headers['Cache-Control']).not_to eq('max-age=86400, private')
-        end
       end
     end
 

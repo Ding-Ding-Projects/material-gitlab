@@ -1,30 +1,11 @@
 # @feature_category: team_planning
-query workItemErrorTracking($fullPath: ID!, $iid: String!, $useWorkItemFeatures: Boolean = false) {
+query workItemErrorTracking($fullPath: ID!, $iid: String!) {
   namespace(fullPath: $fullPath) {
     id
     workItem(iid: $iid) {
       id
-      widgets @skip(if: $useWorkItemFeatures) {
-        ... on WorkItemWidgetErrorTracking {
-          type
-          identifier
-          stackTrace {
-            nodes {
-              absolutePath
-              columnNumber
-              context {
-                line
-                lineNumber
-              }
-              filename
-              function
-              lineNumber
-            }
-          }
-          status
-        }
-      }
-      features @include(if: $useWorkItemFeatures) {
+
+      features {
         errorTracking {
           type
           identifier

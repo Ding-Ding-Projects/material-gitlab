@@ -5,16 +5,21 @@ module GitlabSubscriptions
     module SelfManaged
       module LicenseAddOns
         class Info
-          include ::Gitlab::Utils::StrongMemoize
-
           attr_reader :quantity, :started_on, :expires_on, :purchase_xid, :trial
 
-          def initialize(quantity: nil, started_on: nil, expires_on: nil, purchase_xid: nil, trial: false)
+          def initialize(
+            quantity: nil, started_on: nil, expires_on: nil, purchase_xid: nil, trial: false, exclude_classic_duo: false
+          )
             @quantity = quantity.to_i
             @started_on = convert_date(started_on)
             @expires_on = convert_date(expires_on)
             @purchase_xid = purchase_xid
             @trial = trial
+            @exclude_classic_duo = exclude_classic_duo == true
+          end
+
+          def exclude_classic_duo?
+            @exclude_classic_duo
           end
 
           def active?

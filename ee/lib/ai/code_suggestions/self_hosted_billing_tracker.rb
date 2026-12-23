@@ -38,7 +38,7 @@ module Ai
           duo_workflow_service_url: ::Gitlab::DuoWorkflow::Client.cloud_connected_url(user: current_user),
           current_user: current_user,
           secure: ::Gitlab::DuoWorkflow::Client.secure?,
-          token: ::CloudConnector::Tokens.cloud_connector_token
+          feature_setting: feature_setting
         )
       end
     end

@@ -6,105 +6,123 @@ module Ai
       class Developer
         class MergedMergeRequest
           TEMPLATE = <<~GOAL.strip
-            The merge request %{resource_url} has just been merged.
+            The merge request %{resource_url} has just been merged. It was implemented
+            with Duo Developer sessions with the following session IDs: %{session_ids}
+            Whenever you mention a session, link it as
+            `%{project_url}/-/automate/agent-sessions/<SESSION_ID>`.
 
-            It was worked on by Duo Developer sessions with the following session IDs: %{session_ids}
+            Distill facts from these sessions' traces into repo harness improvements so
+            future agent sessions avoid rediscovering the same things.
 
-            Turn ephemeral observations from these past developer-agent sessions into
-            persistent repo memory, so the developer agent stops repeating mistakes and
-            reaches its goals in fewer steps and tokens.
+            ## 1. Get the traces
 
-            ## Phase 1 — Save traces locally
-
-            For each session ID listed above, dump its trace to the system temp dir
-            (outside the repo, so it is never committed and does not depend on
-            `.gitignore`):
+            For each session ID:
 
             ```sh
             glab api "ai/duo_workflows/workflows/<SESSION_ID>/trace.jsonl" > "/tmp/trace-<SESSION_ID>.jsonl"
             ```
 
-            ## Phase 2 — Analyze the traces
+            ## 2. Extract evidence
 
-            Traces are JSONL (one event per line): agent reasoning, tool calls, tool
-            results, final answers. Analyze with `run_command` shell tools (`jq`,
-            `grep`, `wc`) — do NOT use `read_file`. Shell filtering is far more
-            token-efficient than reading raw JSONL. Useful starting points:
+            Traces are JSONL event streams: agent reasoning, tool calls, tool results.
+            Analyze them with `run_command` (`grep`, `python3`; `jq` may not be
+            installed — use `python3 -c 'import json,sys;…'` as a portable
+            alternative) instead of `read_file` to keep token use low.
 
-            ```sh
-            # Event-type histogram
-            jq -r '.type // .event // keys[0]' /tmp/trace-<SESSION_ID>.jsonl | sort | uniq -c
-            # Failed / retried commands
-            grep -iE 'failed|error|not found|command not found|no such' /tmp/trace-*.jsonl
+            Collect findings backed by what actually happened in a trace (cite session
+            plus events) — no speculation. Route each finding by root cause:
+
+            1. **Missing binary or dependency** in the agent environment → add it to the
+               `setup_script:` list in `.gitlab/duo/agent-config.yml`, creating the file
+               if absent. File tools reject this path; read and edit it with `run_command`.
+            2. **Misconfigured repo dev setup** (for example a broken hook or script) →
+               fix that configuration directly; do not document workarounds instead.
+            3. **Convention the agent had to discover by trial and error** (lint, test,
+               build commands), or the repo's agent instructions misled it → update those
+               instructions.
+
+            For case 3, first determine the repo's convention from the root of the repo,
+            then edit accordingly:
+
+            - only `AGENTS.md` → edit it
+            - only `CLAUDE.md` → edit it
+            - both → if one is a symlink to the other, edit the real file; if independent,
+              apply the same change to both
+            - neither → create `AGENTS.md`
+
+            These files are loaded into every session of many different agents, so:
+
+            - Add only guidance that holds for common agents (never one agent's tool quirk)
+              and for the whole class of mistake (for example how to check out a branch
+              whether or not it exists on the remote), not a single incident.
+            - Recommend the proper way; add a fallback only where the proper way is
+              impractical for an autonomous agent.
+            - Keep additions as short as clarity allows — every line costs tokens in every
+              future session.
+
+            Drop findings that occurred once with no sign they are systemic, and
+            findings owned by files outside this repo (for example a skill hosted
+            elsewhere) — mention those in the merge request description as observations
+            instead of fixing them here.
+
+            ## 3. Deliver
+
+            If findings remain, apply them and open one merge request:
+
+            - Keep the diff to the routed fixes above; unrelated code fixes and
+              refactors are out of scope.
+            - Branch off the default branch with a name matching
+              `duo/distill/<short-description>`.
+            - Commit following the repo's commit conventions (Conventional
+              Commits if none are documented).
+            - Write the title and description following the project's conventions, using
+              a template from `.gitlab/merge_request_templates/` when one exists. For
+              each change, state the root cause and why the change is needed with its
+              session evidence, concisely enough that a reviewer can merge with
+              confidence.
+            - Begin the description with an origin section that explains why and how
+              the merge request was created, so its author and reviewers are not
+              surprised by it:
+              ```
+              ## Why this merge request exists
+
+              This merge request was created automatically by the memory
+              distillation trigger after %{resource_url} was merged. It distills improvements
+              from these sessions: <link each analyzed session ID, for example
+              [12345](%{project_url}/-/automate/agent-sessions/12345)>.
+
+              It is assigned to `@%{author_username}`, the author of the merged merge
+              request. %{reviewer_origin} Review it as you would any merge request. If
+              the diff does not make sense, comment with the reason and close it.
+
+              Feedback or issues with memory distillation? Comment on
+              https://gitlab.com/gitlab-org/gitlab/-/work_items/613978
+              ```
+            - Do not create the merge request as a draft.
+            - Assign the merge request to `%{author_username}` using `--assignee %{author_username}`.
+            %{request_reviewer}%{maintenance_label}
+
+            ## 4. Report back
+
+            Post a comment on the merged merge request %{resource_url} that begins
+            with a short origin line so the author immediately understands the
+            context, then summarizes the outcome:
+
             ```
+            **Memory Distillation — Session Summary**
 
-            Analyze all sessions collectively and dedupe findings. A finding that recurs
-            across multiple sessions is the strongest evidence it is worth persisting —
-            weight it highest.
+            Memory distillation ran automatically after this merge request was
+            merged, started by the trigger configured in this project. It
+            analyzed session(s) <link each analyzed session ID, for example
+            [12345](%{project_url}/-/automate/agent-sessions/12345)> and opened
+            <distilled MR link> (or: found no actionable improvements).
 
-            Apply two lenses, and for every proposed change cite the concrete evidence
-            (session ID + what happened):
+            Key findings:
+            - <one-line summary per finding, citing the session>
 
-            **A. Corrective** — the trace shows something went wrong:
-
-            - Repeated or failed `run_command` calls (wrong flags, wrong paths).
-            - A binary/tool the agent needed but was missing, forcing multi-step workarounds.
-            - Wrong assumptions about build/test/lint commands or repo conventions.
-            - Time wasted rediscovering something that should already be documented.
-
-            **B. Optimization audit** — even without an outright failure, is the existing
-            harness well-structured? Read the current harness files and judge:
-
-            - Memory file (`AGENTS.md`/`CLAUDE.md`) too long or full of task-irrelevant
-              content: split into focused sections and link them by file reference to cut
-              tokens.
-            - A skill is outdated or unclear, causing the agent to take extra steps.
-            - Env config missing a tool the agent repeatedly needs: add it once.
-
-            Map each finding to a repo target using this rubric:
-
-            | Signal | Target |
-            | --- | --- |
-            | General fact, command, or convention | Memory file (`AGENTS.md` / `CLAUDE.md`) |
-            | Reusable multi-step procedure | Agent skill under `.agents/skills/<name>/SKILL.md` |
-            | Missing/misconfigured tool or runtime | `.gitlab/duo/agent-config.yml` |
-
-            Keep only high-signal, generalizable learnings. Discard one-off noise. If
-            nothing meets the bar, skip Phase 3 — do not open an empty merge request.
-
-            ## Phase 3 — Apply changes and open a merge request
-
-            Detect the correct target and edit it with the right tool (some paths are
-            protected):
-
-            - **Memory file** — determine whether the repo uses `AGENTS.md`, `CLAUDE.md`,
-              or one symlinked to the other (`ls -l AGENTS.md CLAUDE.md`); edit the real
-              file with `edit_file`/`create_file_with_contents`. Do not assume `AGENTS.md`.
-            - **Agent skills** — create/update `.agents/skills/<name>/SKILL.md` using a
-              relative path with the normal file tools.
-            - **Env config** — `.gitlab/duo/agent-config.yml` (its `setup_script:` list or
-              `image:`). This path is on the file-tool security denylist, so the
-              `read_file`/`edit_file`/`create_file_with_contents` tools cannot touch it.
-              Read and edit it only via `run_command` (e.g. `cat .gitlab/duo/agent-config.yml`,
-              then `sed -i` / append with a shell heredoc). Config is read from the default
-              branch, so it must be committed to take effect.
-
-            Then open one merge request:
-
-            1. Create a new branch off the repo's default branch, e.g.
-               `chore/distill-agent-memory-mr-%{merge_request_iid}`.
-            2. Commit all changes following the repository's own commit message
-               conventions; if none are documented, use a Conventional Commits message
-               (`chore(agent): ...` or `docs(agent): ...`; header <= 100 chars).
-            3. Open the merge request with `glab`. Group the description by target
-               (Memory file / Skills / Env config) and, under each change, cite the
-               session-id evidence that justifies it.
-
-            ## Phase 4 — Report back
-
-            Post a comment on the merged merge request %{resource_url} summarizing what
-            you did: which sessions you analyzed, the key findings, and a link to the
-            merge request you opened (or why no changes were needed).
+            Feedback or issues with memory distillation? Comment on
+            https://gitlab.com/gitlab-org/gitlab/-/work_items/613978
+            ```
           GOAL
 
           def self.template
@@ -112,11 +130,60 @@ module Ai
           end
 
           def self.vars(resource:, params: {}, **_)
+            author_username = resource.author&.username
+            reviewer_username = resolve_reviewer_username(resource, author_username)
+
             {
               resource_url: Gitlab::UrlBuilder.build(resource),
-              merge_request_iid: resource.iid,
-              session_ids: Array(params[:session_ids]).join(', ')
+              project_url: Gitlab::UrlBuilder.build(resource.project),
+              session_ids: Array(params[:session_ids]).join(', '),
+              author_username: author_username,
+              reviewer_origin: reviewer_origin(reviewer_username),
+              request_reviewer: request_reviewer(author_username, reviewer_username),
+              maintenance_label: maintenance_label(resource.project)
             }
+          end
+
+          # @note `--label` creates a missing label, so the line goes in only where the project or an ancestor
+          #   group already has it. Two model scopes instead of LabelsFinder: finders are not allowed in model
+          #   class methods (CodeReuse/Finder), and `self_and_ancestor_ids` reads `traversal_ids` without a query.
+          # @param project [Project]
+          # @return [String] the instruction line, or '' when the label does not exist
+          def self.maintenance_label(project)
+            label = 'type::maintenance'
+            group_ids = Array(project.group&.self_and_ancestor_ids)
+            return '' unless project.labels.with_title(label).exists? ||
+              GroupLabel.with_title(label).where(group_id: group_ids).exists?
+
+            "\n- Add the `#{label}` label to the merge request using `--label #{label}`."
+          end
+
+          # Picks a reviewer for the distilled MR who differs from the author:
+          # 1. The user who merged the MR (when different from the author).
+          # 2. Any reviewer on the merged MR (excluding the author).
+          # 3. nil when no suitable reviewer exists.
+          def self.resolve_reviewer_username(merge_request, author_username)
+            merged_by = merge_request.metrics&.merged_by
+            return merged_by.username if merged_by && merged_by.username != author_username
+
+            merge_request.reviewers.find { |r| r.username != author_username }&.username
+          end
+
+          def self.reviewer_origin(reviewer_username)
+            if reviewer_username.present?
+              "The requested reviewer `@#{reviewer_username}` merged or reviewed the original merge request."
+            else
+              'No suitable reviewer could be identified — please request one manually.'
+            end
+          end
+
+          def self.request_reviewer(_author_username, reviewer_username)
+            if reviewer_username.present?
+              "Request review from `#{reviewer_username}` using `--reviewer #{reviewer_username}`."
+            else
+              'Do not request review from anyone: no suitable reviewer could be determined ' \
+                'who differs from the assignee, and the assignee cannot approve their own merge request.'
+            end
           end
         end
       end

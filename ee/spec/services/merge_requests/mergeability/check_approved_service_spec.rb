@@ -132,4 +132,35 @@ RSpec.describe MergeRequests::Mergeability::CheckApprovedService, feature_catego
       check_approved.invalidate
     end
   end
+
+  describe 'temporarily unapproved lookups', :clean_gitlab_redis_shared_state do
+    let_it_be(:merge_request) { create(:merge_request) }
+    let(:unapproved_key) { "mr_#{merge_request.id}_cannot_merge" }
+
+    before_all do
+      create(:approval_merge_request_rule, merge_request: merge_request, approvals_required: 1, users: [create(:user)])
+    end
+
+    before do
+      stub_licensed_features(merge_request_approvers: true)
+    end
+
+    def unapproved_key_reads(use_cache: true)
+      control = RedisCommands::Recorder.new do
+        check = described_class.new(merge_request: MergeRequest.find(merge_request.id), params: {})
+        check.cacheable? if use_cache
+        check.execute
+      end
+
+      control.by_command('exists').count { |command| command.include?(unapproved_key) }
+    end
+
+    it 'reads the temporarily unapproved key once' do
+      expect(unapproved_key_reads).to eq(1)
+    end
+
+    it 'reads the temporarily unapproved key for every caller when the results cache is not used' do
+      expect(unapproved_key_reads(use_cache: false)).to eq(2)
+    end
+  end
 end

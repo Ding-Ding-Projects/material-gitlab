@@ -3,11 +3,27 @@
 module Resolvers
   module GitlabSubscriptions
     class SubscriptionUsageResolver < BaseResolver
+      include ::GitlabSubscriptions::UsageRateLimitable
+      include ::GitlabSubscriptions::UsageTargetResolvable
+      include ::GitlabSubscriptions::UsageRequestLimitable
+
+      authorize_granular_token permissions: :read_subscription_usage,
+        boundaries: [
+          { boundary_argument: :namespace_path, boundary_type: :group },
+          { boundary_argument: :organization_id, boundary: :billing_namespace, boundary_type: :group },
+          { boundary: :instance, boundary_type: :instance, assignable_when: [:admin] }
+        ]
+
       type Types::GitlabSubscriptions::SubscriptionUsageType, null: true
 
       argument :namespace_path, GraphQL::Types::ID,
         required: false,
         description: "Path of the top-level namespace. Leave it blank if querying the instance subscription."
+
+      argument :organization_id, ::Types::GlobalIDType[::Organizations::Organization],
+        required: false,
+        experiment: { milestone: '19.6' },
+        description: 'Global ID of the organization billed through a nominated group.'
 
       argument :start_date, GraphQL::Types::ISO8601Date,
         required: false,
@@ -24,6 +40,8 @@ module Resolvers
           'totalActiveUsers, totalCreditsUsed). Wallet-backed fields (monthlyWaiver, ' \
           'monthlyCommitment, overage) are not affected by this filter.'
 
+      validates mutually_exclusive: [:namespace_path, :organization_id]
+
       MAX_DATE_RANGE = 1.year
 
       def resolve(**args)
@@ -32,19 +50,19 @@ module Resolvers
 
         validate_date_range!(start_date, end_date)
 
-        subscription_target = args[:namespace_path] ? :namespace : :instance
-        namespace = find_namespace(args[:namespace_path])
+        usage_target = resolve_usage_target!(args)
 
-        authorize!(subscription_target, namespace)
+        check_usage_request_limit!(usage_target.namespace)
+        check_usage_rate_limit!(usage_target.namespace)
 
-        license_key = License.billable_license&.data if subscription_target == :instance
+        license_key = License.billable_license&.data if usage_target.subscription_target == :instance
 
-        effective_start = clamp_start_date(start_date, subscription_target, namespace)
+        effective_start = clamp_start_date(start_date, usage_target.subscription_target, usage_target.namespace)
         effective_end = [end_date, Date.current].min
 
         subscription_usage_client = ::Gitlab::SubscriptionPortal::SubscriptionUsageClient.new(**{
           license_key: license_key,
-          namespace_id: namespace&.id,
+          namespace_id: usage_target.namespace&.id,
           start_date: effective_start.iso8601,
           end_date: effective_end.iso8601
         }.compact)
@@ -53,8 +71,9 @@ module Resolvers
         context[:subscription_usage_client] = subscription_usage_client
 
         ::GitlabSubscriptions::SubscriptionUsage.new(
-          subscription_target: subscription_target,
-          namespace: namespace,
+          subscription_target: usage_target.subscription_target,
+          namespace: usage_target.namespace,
+          organization: usage_target.organization,
           subscription_usage_client: subscription_usage_client,
           flow_types: args[:flow_types].presence
         )
@@ -73,10 +92,6 @@ module Resolvers
         raise_resource_not_available_error!("Subscription usage can only be queried on a root namespace")
       end
 
-      def authorize_for_instance!
-        raise_resource_not_available_error! unless Ability.allowed?(current_user, :read_subscription_usage)
-      end
-
       def validate_date_range!(start_date, end_date)
         if end_date < start_date
           raise Gitlab::Graphql::Errors::ArgumentError,
@@ -89,16 +104,10 @@ module Resolvers
           "Date range cannot exceed 1 year"
       end
 
-      def find_namespace(namespace_path)
-        return unless namespace_path
-
-        Namespace.find_by_full_path(namespace_path)
-      end
-
       def clamp_start_date(start_date, subscription_target, namespace)
         subscription_start =
           if subscription_target == :namespace
-            namespace&.gitlab_subscription&.start_date
+            namespace.actual_gitlab_subscription&.start_date
           else
             License.billable_license&.starts_at
           end

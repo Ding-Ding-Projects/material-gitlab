@@ -7,6 +7,8 @@ module Types
       graphql_name 'CodeQualityDegradation'
       description 'Represents a code quality degradation on the pipeline.'
 
+      authorize_granular_token parent_authorizes: :read_pipeline
+
       connection_type_class Types::CountableConnectionType
 
       alias_method :degradation, :object
@@ -47,5 +49,6 @@ module Types
         degradation.dig(:location, :lines, :begin) || degradation.dig(:location, :positions, :begin, :line)
       end
     end
+    # rubocop: enable Graphql/AuthorizeTypes
   end
 end

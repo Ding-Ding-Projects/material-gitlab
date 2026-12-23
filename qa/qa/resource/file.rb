@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'erb'
+
 module QA
   module Resource
     class File < Base
@@ -45,7 +47,17 @@ module QA
       end
 
       def api_get_path
-        "/projects/#{CGI.escape(project.path_with_namespace)}/repository/files/#{CGI.escape(@name)}"
+        # CGI.escape turns a space into `+`, which the files API reads as a literal plus sign
+        "/projects/#{CGI.escape(project.path_with_namespace)}/repository/files/#{ERB::Util.url_encode(@name)}"
+      end
+
+      # Parameters included in the query URL
+      #
+      # GET /projects/:id/repository/files/:file_path requires `ref`
+      #
+      # @return [Hash]
+      def query_parameters
+        super.merge({ ref: CGI.escape(branch) })
       end
 
       def api_post_path
@@ -64,7 +76,10 @@ module QA
       private
 
       def transform_api_resource(api_resource)
-        api_resource[:web_url] = "#{Runtime::Scenario.gitlab_address}/#{project.full_path}/-/blob/#{branch}/#{api_resource[:file_path]}"
+        # An unescaped path (for example, one with spaces) is not a valid URL, which skips the availability check
+        file_path = api_resource[:file_path].split('/').map { |segment| ERB::Util.url_encode(segment) }.join('/')
+        blob_path = "#{project.full_path}/-/blob/#{branch}/#{file_path}"
+        api_resource[:web_url] = "#{Runtime::Scenario.gitlab_address}/#{blob_path}"
         api_resource
       end
     end

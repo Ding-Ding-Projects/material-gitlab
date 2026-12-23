@@ -14,7 +14,7 @@ RSpec.describe 'Merge request > User sees check out branch modal', :js, feature_
     sign_in(user)
     visit project_merge_request_path(project, merge_request)
 
-    page.within 'main' do
+    page.within '.panel-header-inner-actions' do
       click_button 'Code'
       click_button('Check out branch')
     end
@@ -24,7 +24,7 @@ RSpec.describe 'Merge request > User sees check out branch modal', :js, feature_
   end
 
   it 'shows the check out branch modal' do
-    expect(page).to have_content(modal_window_title)
+    expect(page).to have_text(modal_window_title)
   end
 
   it 'closes the check out branch modal with the close action' do
@@ -32,6 +32,6 @@ RSpec.describe 'Merge request > User sees check out branch modal', :js, feature_
       click_button 'Close'
     end
 
-    expect(page).not_to have_content(modal_window_title)
+    expect(page).to have_no_text(modal_window_title)
   end
 end

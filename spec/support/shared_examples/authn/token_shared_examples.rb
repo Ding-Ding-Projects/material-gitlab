@@ -83,7 +83,7 @@ RSpec.shared_examples 'rotating token fails due to missing access rights' do |to
     end
 
     wait_for_all_requests
-    expect(page).not_to have_content("Your new #{token_type} access token has been created.")
+    expect(page).to have_no_content("Your new #{token_type} access token has been created.")
   end
 end
 

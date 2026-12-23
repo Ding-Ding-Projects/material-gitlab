@@ -56,8 +56,7 @@ module Security
           unique_cves = cve_values.uniq
           return {} if unique_cves.empty?
 
-          cve_enrichments = ::PackageMetadata::CveEnrichment.by_cves(unique_cves)
-          cve_enrichments.index_by(&:cve)
+          ::PackageMetadata::API.cve_enrichments(unique_cves).index_by(&:cve) # rubocop:disable Gitlab/PackageMetadataBoundary -- Reviewed PMDB reader, through PackageMetadata::API
         end
       end
     end

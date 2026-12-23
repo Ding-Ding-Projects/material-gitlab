@@ -9,6 +9,7 @@ RSpec.describe GitlabSchema.types['Subscription'], feature_category: :api do
       issuable_iteration_updated
       issuable_health_status_updated
       issuable_epic_updated
+      merge_request_ai_suggested_reviewers_updated
       workflow_events_updated
     ]
 

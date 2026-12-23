@@ -14,8 +14,11 @@ module ComplianceManagement
       def evaluate
         return if parsed_expression.nil?
 
+        field_value = fetch_field_value
+        return field_value if field_value == :not_applicable
+
         ComparisonOperator.compare(
-          fetch_field_value,
+          field_value,
           parsed_expression[:value],
           parsed_expression[:operator]
         )

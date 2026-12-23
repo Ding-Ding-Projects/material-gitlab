@@ -9,9 +9,6 @@ export default {
   components: {
     GlAreaChart,
   },
-  i18n: {
-    seriesName: s__('CICDAnalytics|Instance runner pipeline minute duration by month'),
-  },
   props: {
     selectedYear: {
       type: Number,
@@ -39,7 +36,7 @@ export default {
       return [
         {
           data: this.getUsageDataSelectedYear,
-          name: this.$options.i18n.seriesName,
+          name: s__('CICDAnalytics|Instance runner pipeline minute duration by month'),
         },
       ];
     },

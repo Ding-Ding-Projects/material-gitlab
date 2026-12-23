@@ -64,10 +64,12 @@ RSpec.describe Analytics::CustomDashboards::DashboardPolicy, feature_category: :
 
       subject(:policy) { described_class.new(current_user, org_dashboard) }
 
-      it { read ? expect_allowed(:read_custom_dashboard) : expect_disallowed(:read_custom_dashboard) }
-      it { can_create ? expect_allowed(:create_custom_dashboard) : expect_disallowed(:create_custom_dashboard) }
-      it { update ? expect_allowed(:update_custom_dashboard) : expect_disallowed(:update_custom_dashboard) }
-      it { delete ? expect_allowed(:delete_custom_dashboard) : expect_disallowed(:delete_custom_dashboard) }
+      it 'matches the expected permissions', :aggregate_failures do
+        read ? expect_allowed(:read_custom_dashboard) : expect_disallowed(:read_custom_dashboard)
+        can_create ? expect_allowed(:create_custom_dashboard) : expect_disallowed(:create_custom_dashboard)
+        update ? expect_allowed(:update_custom_dashboard) : expect_disallowed(:update_custom_dashboard)
+        delete ? expect_allowed(:delete_custom_dashboard) : expect_disallowed(:delete_custom_dashboard)
+      end
     end
   end
 
@@ -92,10 +94,12 @@ RSpec.describe Analytics::CustomDashboards::DashboardPolicy, feature_category: :
 
       subject(:policy) { described_class.new(current_user, ns_dashboard) }
 
-      it { read ? expect_allowed(:read_custom_dashboard) : expect_disallowed(:read_custom_dashboard) }
-      it { can_create ? expect_allowed(:create_custom_dashboard) : expect_disallowed(:create_custom_dashboard) }
-      it { update ? expect_allowed(:update_custom_dashboard) : expect_disallowed(:update_custom_dashboard) }
-      it { delete ? expect_allowed(:delete_custom_dashboard) : expect_disallowed(:delete_custom_dashboard) }
+      it 'matches the expected permissions', :aggregate_failures do
+        read ? expect_allowed(:read_custom_dashboard) : expect_disallowed(:read_custom_dashboard)
+        can_create ? expect_allowed(:create_custom_dashboard) : expect_disallowed(:create_custom_dashboard)
+        update ? expect_allowed(:update_custom_dashboard) : expect_disallowed(:update_custom_dashboard)
+        delete ? expect_allowed(:delete_custom_dashboard) : expect_disallowed(:delete_custom_dashboard)
+      end
     end
 
     context 'when creator has namespace reporter access' do
@@ -111,10 +115,10 @@ RSpec.describe Analytics::CustomDashboards::DashboardPolicy, feature_category: :
 
       subject(:policy) { described_class.new(creator_with_access, ns_dashboard_by_creator) }
 
-      it { expect_allowed(:read_custom_dashboard) }
-      it { expect_disallowed(:create_custom_dashboard) }
-      it { expect_allowed(:update_custom_dashboard) }
-      it { expect_allowed(:delete_custom_dashboard) }
+      it 'allows the creator to update and delete but not create', :aggregate_failures do
+        expect_allowed(:read_custom_dashboard, :update_custom_dashboard, :delete_custom_dashboard)
+        expect_disallowed(:create_custom_dashboard)
+      end
     end
   end
 
@@ -132,10 +136,10 @@ RSpec.describe Analytics::CustomDashboards::DashboardPolicy, feature_category: :
         stub_feature_flags(custom_dashboard_storage: false)
       end
 
-      it { expect_disallowed(:read_custom_dashboard) }
-      it { expect_disallowed(:create_custom_dashboard) }
-      it { expect_disallowed(:update_custom_dashboard) }
-      it { expect_disallowed(:delete_custom_dashboard) }
+      it 'disallows all dashboard permissions' do
+        expect_disallowed(:read_custom_dashboard, :create_custom_dashboard, :update_custom_dashboard,
+          :delete_custom_dashboard)
+      end
     end
 
     context 'when the feature flag is enabled only for this user' do

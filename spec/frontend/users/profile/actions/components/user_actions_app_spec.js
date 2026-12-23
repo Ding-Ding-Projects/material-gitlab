@@ -29,6 +29,11 @@ describe('User Actions App', () => {
     expect(findDropdown().exists()).toBe(true);
   });
 
+  it('renders a small dropdown toggle with a horizontal ellipsis', () => {
+    createWrapper();
+    expect(findDropdown().props()).toMatchObject({ icon: 'ellipsis_h', size: 'small' });
+  });
+
   describe('shows user action items', () => {
     it('should show items without RSS subscriptions', () => {
       createWrapper();
@@ -58,33 +63,50 @@ describe('User Actions App', () => {
     expect(findAction().find('button').attributes('data-clipboard-text')).toBe(USER_ID);
   });
 
-  it('shows subscription link when subscription url was presented', () => {
-    const testSubscriptionPath = '/test/path';
+  describe('when subscription url was presented', () => {
+    let testSubscriptionPath;
+    let rssLink;
 
-    createWrapper({
-      rssSubscriptionPath: testSubscriptionPath,
+    beforeEach(() => {
+      testSubscriptionPath = '/test/path';
+
+      createWrapper({
+        rssSubscriptionPath: testSubscriptionPath,
+      });
+
+      rssLink = findSubscriptionLink();
     });
 
-    const rssLink = findSubscriptionLink();
-    expect(rssLink.exists()).toBe(true);
-    expect(rssLink.attributes('href')).toBe(testSubscriptionPath);
-    expect(rssLink.text()).toBe('Subscribe');
+    it('shows subscription link', () => {
+      expect(rssLink.exists()).toBe(true);
+      expect(rssLink.attributes('href')).toBe(testSubscriptionPath);
+      expect(rssLink.text()).toBe('Subscribe');
+    });
   });
 
-  it('shows report abuse action when reported user id was presented', () => {
-    const reportUrl = '/path/to/report';
-    const reportUserId = 1;
-    createWrapper({
-      rssSubscriptionPath: '/test/path',
-      reportedUserId: reportUserId,
-      reportedFromUrl: reportUrl,
+  describe('when reported user id was presented', () => {
+    let reportUrl;
+    let reportUserId;
+    let abuseCategorySelector;
+
+    beforeEach(() => {
+      reportUrl = '/path/to/report';
+      reportUserId = 1;
+      createWrapper({
+        rssSubscriptionPath: '/test/path',
+        reportedUserId: reportUserId,
+        reportedFromUrl: reportUrl,
+      });
+      abuseCategorySelector = wrapper.findComponent(AbuseCategorySelector);
     });
-    const abuseCategorySelector = wrapper.findComponent(AbuseCategorySelector);
-    expect(abuseCategorySelector.exists()).toBe(true);
-    expect(abuseCategorySelector.props()).toEqual({
-      reportedUserId: reportUserId,
-      reportedFromUrl: reportUrl,
-      showDrawer: false,
+
+    it('shows report abuse action', () => {
+      expect(abuseCategorySelector.exists()).toBe(true);
+      expect(abuseCategorySelector.props()).toEqual({
+        reportedUserId: reportUserId,
+        reportedFromUrl: reportUrl,
+        showDrawer: false,
+      });
     });
   });
 });

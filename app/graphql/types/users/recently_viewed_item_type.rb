@@ -5,6 +5,8 @@ module Types
     class RecentlyViewedItemType < BaseObject # rubocop:disable Graphql/AuthorizeTypes -- This is a wrapper type, authorization is handled by the underlying items
       graphql_name 'RecentlyViewedItem'
 
+      authorize_granular_token parent_authorizes: :read_user
+
       field :item, Types::Users::RecentlyViewedItemUnion, null: false,
         description: 'Recently viewed item.'
 

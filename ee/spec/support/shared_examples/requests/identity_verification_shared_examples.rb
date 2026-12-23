@@ -15,7 +15,7 @@ def mock_verify_phone_number_verification_code(success:, response_opts: {})
   end
 end
 
-def mock_rate_limit(limit_name, method, result, scope: nil)
+def mock_rate_limit(limit_name, method, result, scope: anything)
   allow(::Gitlab::ApplicationRateLimiter).to receive(method).with(limit_name, scope: scope).and_return(result)
 end
 
@@ -48,7 +48,7 @@ RSpec.shared_examples 'logs and tracks the event' do |category, event, reason = 
   end
 end
 
-RSpec.shared_examples 'it requires a signed-in verified user' do
+RSpec.shared_examples 'it requires a signed-in verified user' do |redirects_before_release: true|
   let_it_be(:confirmed_user, freeze: false) { create(:user, :identity_verification_eligible) }
 
   before do
@@ -68,9 +68,11 @@ RSpec.shared_examples 'it requires a signed-in verified user' do
     end
   end
 
-  context 'when the user was created before the release day' do
-    let_it_be(:confirmed_user, freeze: false) do
-      create(:user, created_at: IdentityVerifiable::IDENTITY_VERIFICATION_RELEASE_DATE - 1.day)
+  if redirects_before_release
+    context 'when the user was created before the release day' do
+      let_it_be(:confirmed_user, freeze: false) do
+        create(:user, created_at: IdentityVerifiable::IDENTITY_VERIFICATION_RELEASE_DATE - 1.day)
+      end
 
       it 'redirects to root path' do
         expect(response).to redirect_to(root_path)
@@ -156,9 +158,9 @@ RSpec.shared_examples 'it verifies arkose token' do |method|
     end
   end
 
-  context 'when verification fails' do
+  context 'when the challenge is not solved' do
     it 'returns a 400 with an error message', :aggregate_failures do
-      stub_arkose_token_verification(token_verification_response: :failed)
+      stub_arkose_token_verification(token_verification_response: :unsolved)
 
       do_request
 
@@ -180,9 +182,31 @@ RSpec.shared_examples 'it verifies arkose token' do |method|
     it_behaves_like 'logs challenge solved event'
   end
 
+  context 'when Arkose denies token verification' do
+    it 'returns a 400 with an error message', :aggregate_failures do
+      stub_arkose_token_verification(token_verification_response: :failed)
+
+      do_request
+
+      expect(response).to have_gitlab_http_status(:bad_request)
+      expect(response.body).to eq(
+        { message: s_('IdentityVerification|Complete verification to proceed.') }.to_json)
+    end
+
+    context 'when Arkose is down' do
+      it 'returns a 200' do
+        stub_arkose_token_verification(token_verification_response: :failed, service_down: true)
+
+        do_request
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+  end
+
   context 'when Arkose is down' do
     it 'returns a 200' do
-      stub_arkose_token_verification(token_verification_response: :error, service_down: true)
+      stub_arkose_token_verification(token_verification_response: :unsolved, service_down: true)
 
       do_request
 
@@ -192,7 +216,7 @@ RSpec.shared_examples 'it verifies arkose token' do |method|
 
   context 'when Arkose is disabled' do
     it 'does not send a token verification request and returns a 200', :aggregate_failures do
-      # Stub ::AntiAbuse::IdentityVerification::Settings.arkose_enabled? to
+      # Stub ::AntiAbuse::IdentityVerification::Settings.arkose_challenge_required? to
       # return false (`arkose_enabled` param) and Arkose token verification
       # request to fail if sent.
       stub_arkose_token_verification(arkose_enabled: false, token_verification_response: :failed)
@@ -214,7 +238,7 @@ RSpec.shared_examples 'it sets poll interval header' do
   it 'sets poll interval header' do
     do_request
 
-    expect(response.headers.to_h).to include(Gitlab::PollingInterval::HEADER_NAME => '10000')
+    expect(response.headers).to include(Gitlab::PollingInterval::HEADER_NAME => '10000')
   end
 end
 
@@ -349,7 +373,7 @@ RSpec.shared_examples 'it verifies presence of credit_card_validation record for
 
       allow_next_instance_of(described_class) do |controller|
         allow(controller).to receive(:check_rate_limit!)
-          .with(:credit_card_verification_check_for_reuse, scope: ip)
+          .with(:credit_card_verification_check_for_reuse, scope: { ip: ip })
           .and_return(rate_limited)
       end
     end

@@ -32,7 +32,6 @@ describe('MR Widget App', () => {
       apolloProvider: mockApollo,
       propsData: {
         mr: {
-          securityConfigurationPath: '/help/user/application_security/_index.md',
           sourceProjectFullPath: 'namespace/project',
           pipeline: {
             path: '/path/to/pipeline',
@@ -53,43 +52,55 @@ describe('MR Widget App', () => {
   });
 
   describe('MRSecurityWidget', () => {
-    it('mounts MrSecurityWidgetEE when user has necessary permissions', async () => {
-      createComponent({ mr: { canReadVulnerabilities: true } });
+    describe('when user has necessary permissions', () => {
+      beforeEach(async () => {
+        createComponent({ mr: { canReadVulnerabilities: true } });
+        await waitForPromises();
+      });
 
-      await waitForPromises();
-
-      expect(wrapper.findComponent(MrSecurityWidgetEE).exists()).toBe(true);
+      it('mounts MrSecurityWidgetEE', () => {
+        expect(wrapper.findComponent(MrSecurityWidgetEE).exists()).toBe(true);
+      });
     });
 
-    it('mounts MrSecurityWidgetCE when user does not have necessary permissions', async () => {
-      createComponent({ mr: { canReadVulnerabilities: false } });
+    describe('when user does not have necessary permissions', () => {
+      beforeEach(async () => {
+        createComponent({ mr: { canReadVulnerabilities: false } });
+        await waitForPromises();
+      });
 
-      await waitForPromises();
-
-      expect(wrapper.findComponent(MrSecurityWidgetCE).exists()).toBe(true);
+      it('mounts MrSecurityWidgetCE', () => {
+        expect(wrapper.findComponent(MrSecurityWidgetCE).exists()).toBe(true);
+      });
     });
   });
 
   describe('License Compliance Widget', () => {
-    it('is mounted when the report is enabled and endpoint is provided', async () => {
-      createComponent({
-        mr: {
-          enabledReports: { licenseScanning: true },
-          licenseCompliance: { license_scanning: { full_report_path: 'full/report/path' } },
-        },
+    describe('when the report is enabled and endpoint is provided', () => {
+      beforeEach(async () => {
+        createComponent({
+          mr: {
+            enabledReports: { licenseScanning: true },
+            licenseCompliance: { license_scanning: { full_report_path: 'full/report/path' } },
+          },
+        });
+        await waitForPromises();
       });
 
-      await waitForPromises();
-
-      expect(wrapper.findComponent(MrLicenseComplianceWidget).exists()).toBe(true);
+      it('is mounted', () => {
+        expect(wrapper.findComponent(MrLicenseComplianceWidget).exists()).toBe(true);
+      });
     });
 
-    it('is not mounted when the report is not enabled', async () => {
-      createComponent({ mr: { enabledReports: {} } });
+    describe('when the report is not enabled', () => {
+      beforeEach(async () => {
+        createComponent({ mr: { enabledReports: {} } });
+        await waitForPromises();
+      });
 
-      await waitForPromises();
-
-      expect(wrapper.findComponent(MrLicenseComplianceWidget).exists()).toBe(false);
+      it('is not mounted', () => {
+        expect(wrapper.findComponent(MrLicenseComplianceWidget).exists()).toBe(false);
+      });
     });
   });
 
@@ -107,22 +118,30 @@ describe('MR Widget App', () => {
       mock.onGet(endpoint).reply(HTTP_STATUS_OK);
     });
 
-    it(`is mounted when ${endpoint} is defined`, async () => {
-      createComponent({ mr: { [endpoint]: `path/to/${endpoint}` } });
+    describe('when the endpoint is defined', () => {
+      beforeEach(async () => {
+        createComponent({ mr: { [endpoint]: `path/to/${endpoint}` } });
 
-      await waitForPromises();
-      jest.advanceTimersByTime(1);
+        await waitForPromises();
+        jest.advanceTimersByTime(1);
+      });
 
-      expect(wrapper.findComponent(widget).exists()).toBe(true);
+      it('is mounted', () => {
+        expect(wrapper.findComponent(widget).exists()).toBe(true);
+      });
     });
 
-    it(`is not mounted when ${endpoint} is not defined`, async () => {
-      createComponent();
+    describe('when the endpoint is not defined', () => {
+      beforeEach(async () => {
+        createComponent();
 
-      await waitForPromises();
-      jest.advanceTimersByTime(1);
+        await waitForPromises();
+        jest.advanceTimersByTime(1);
+      });
 
-      expect(wrapper.findComponent(widget).exists()).toBe(false);
+      it('is not mounted', () => {
+        expect(wrapper.findComponent(widget).exists()).toBe(false);
+      });
     });
   });
 });

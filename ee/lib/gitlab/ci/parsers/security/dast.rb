@@ -16,12 +16,12 @@ module Gitlab
           def create_scanned_resources(scanned_resources)
             return [] unless scanned_resources
 
-            scanned_resources.map do |sr|
+            scanned_resources.filter_map do |sr|
               uri = URI.parse(sr['url'])
               ::Gitlab::Ci::Reports::Security::ScannedResource.new(uri, sr['method'])
             rescue URI::InvalidURIError
               nil
-            end.compact
+            end
           end
 
           def create_location(location_data)

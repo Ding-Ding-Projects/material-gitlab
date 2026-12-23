@@ -21,7 +21,7 @@ RSpec.describe Mutations::DastScannerProfiles::Create, :dynamic_analysis,
   specify { expect(described_class).to require_graphql_authorizations(:create_on_demand_dast_scan) }
 
   describe '#resolve' do
-    subject do
+    subject(:resolve_mutation) do
       mutation.resolve(
         full_path: full_path,
         profile_name: profile_name,
@@ -35,7 +35,7 @@ RSpec.describe Mutations::DastScannerProfiles::Create, :dynamic_analysis,
       let(:full_path) { SecureRandom.hex }
 
       it 'raises an exception' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { resolve_mutation }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
 
@@ -45,16 +45,16 @@ RSpec.describe Mutations::DastScannerProfiles::Create, :dynamic_analysis,
       end
 
       it 'returns the dast_scanner_profile id' do
-        expect(subject[:id]).to eq(dast_scanner_profile.to_global_id)
+        expect(resolve_mutation[:id]).to eq(dast_scanner_profile.to_global_id)
       end
 
       it 'returns the complete dast_scanner_profile' do
-        expect(subject[:dast_scanner_profile]).to eq(dast_scanner_profile)
+        expect(resolve_mutation[:dast_scanner_profile]).to eq(dast_scanner_profile)
       end
 
       it 'calls the dast_scanner_profile creation service' do
-        service = double(described_class)
-        result = double('result', success?: false, errors: [])
+        service = instance_double(::AppSec::Dast::ScannerProfiles::CreateService)
+        result = instance_double(ServiceResponse, success?: false, errors: [])
 
         expected_args = {
           project: project,
@@ -71,12 +71,12 @@ RSpec.describe Mutations::DastScannerProfiles::Create, :dynamic_analysis,
 
         expect(service).to receive(:execute).and_return(result)
 
-        subject
+        resolve_mutation
       end
 
       context 'when the dast_scanner_profile already exists' do
         it 'returns an error' do
-          subject
+          resolve_mutation
 
           response = mutation.resolve(
             full_path: full_path,

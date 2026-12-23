@@ -11,7 +11,6 @@ import groupIterationsQuery from 'ee/sidebar/queries/group_iterations.query.grap
 import { STATUS_OPEN } from '~/issues/constants';
 import { s__, sprintf } from '~/locale';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import Tracking from '~/tracking';
 import {
   I18N_WORK_ITEM_ERROR_UPDATING,
@@ -22,17 +21,12 @@ import updateWorkItemMutation from '~/work_items/graphql/update_work_item.mutati
 
 export default {
   name: 'WorkItemIteration',
-  i18n: {
-    iteration: s__('WorkItem|Iteration'),
-    none: s__('WorkItem|None'),
-    iterationPlaceholder: s__('WorkItem|No iteration'),
-  },
   components: {
     WorkItemSidebarDropdownWidget,
     IterationTitle,
     GlLink,
   },
-  mixins: [Tracking.mixin(), glFeatureFlagsMixin()],
+  mixins: [Tracking.mixin()],
   inject: {
     viewContext: { default: VIEW_CONTEXT.fullScreen },
   },
@@ -64,7 +58,7 @@ export default {
       required: true,
     },
   },
-  emits: ['error', 'iterationUpdated', 'update-widget-draft'],
+  emits: ['error', 'iteration-updated', 'update-widget-draft'],
   data() {
     return {
       searchTerm: '',
@@ -98,7 +92,7 @@ export default {
       return this.$apollo.queries.iterations.loading;
     },
     noIterationDefaultText() {
-      return this.canUpdate ? this.$options.i18n.iterationPlaceholder : this.$options.i18n.none;
+      return this.canUpdate ? s__('WorkItem|No iteration') : s__('WorkItem|None');
     },
     dropdownText() {
       return this.localIteration?.id ? this.iterationTitle : this.noIterationDefaultText;
@@ -193,11 +187,10 @@ export default {
                 iterationId: selectedIterationId,
               },
             },
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
           },
         });
         this.track('updated_iteration');
-        this.$emit('iterationUpdated', selectedIterationId);
+        this.$emit('iteration-updated', selectedIterationId);
         if (errors.length > 0) {
           throw new Error(errors.join('\n'));
         }
@@ -221,7 +214,7 @@ export default {
 
 <template>
   <work-item-sidebar-dropdown-widget
-    :dropdown-label="$options.i18n.iteration"
+    :dropdown-label="s__('WorkItem|Iteration')"
     :can-update="canUpdate"
     dropdown-name="iteration"
     :loading="isLoadingIterations"
@@ -232,9 +225,9 @@ export default {
     :header-text="__('Select iteration')"
     :reset-button-label="__('Clear')"
     data-testid="work-item-iteration"
-    @dropdownShown="onDropdownShown"
-    @searchStarted="search"
-    @updateValue="updateWorkItemIteration"
+    @dropdown-shown="onDropdownShown"
+    @search-started="search"
+    @update-value="updateWorkItemIteration"
   >
     <template #list-item="{ item }">
       <div>
@@ -252,7 +245,7 @@ export default {
         :data-namespace-path="fullPath"
         data-reference-type="iteration"
         data-placement="left"
-        :href="localIteration.webUrl"
+        :href="localIteration.webPath"
         data-testid="work-item-iteration-link"
       >
         {{ iterationPeriod }}

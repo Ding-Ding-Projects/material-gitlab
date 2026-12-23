@@ -36,6 +36,30 @@ RSpec.describe ::Types::Vulnerabilities::TriggeredWorkflowType, feature_category
     end
   end
 
+  describe '#workflow' do
+    include GraphqlHelpers
+
+    before do
+      stub_licensed_features(security_dashboard: true)
+    end
+
+    def resolve_workflow(triggered)
+      batch_sync { resolve_field(:workflow, triggered, current_user: user) }
+    end
+
+    it 'uses the preloaded session without querying for it', :aggregate_failures do
+      preloaded = ::Vulnerabilities::TriggeredWorkflow.preload(:workflow).find(triggered_workflow.id)
+
+      recorder = ActiveRecord::QueryRecorder.new { expect(resolve_workflow(preloaded)).to eq(workflow) }
+
+      expect(recorder.log).not_to include(a_string_matching(/FROM "duo_workflows_workflows"/))
+    end
+
+    it 'loads the session when it is not preloaded' do
+      expect(resolve_workflow(::Vulnerabilities::TriggeredWorkflow.find(triggered_workflow.id))).to eq(workflow)
+    end
+  end
+
   describe 'when the associated workflow has been deleted' do
     let(:query) do
       %(

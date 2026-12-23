@@ -29,7 +29,8 @@ RSpec.describe 'Agent Platform Sessions (GraphQL fixtures)', :click_house,
   end
 
   describe GraphQL::Query, type: :request do
-    query_path = 'analytics/dashboards/ai_impact/graphql/duo_agent_platform_agent_flows_users_count.query.graphql'
+    query_path =
+      'explore/analytics_dashboards/metrics/ai_impact/graphql/duo_agent_platform_agent_flows_users_count.query.graphql'
 
     context 'with sessions data' do
       before do
@@ -38,21 +39,21 @@ RSpec.describe 'Agent Platform Sessions (GraphQL fixtures)', :click_house,
             user_id: user1.id,
             event: Ai::UsageEvent.events[:agent_platform_session_created],
             timestamp: 30.days.ago,
-            namespace_path: project.project_namespace.traversal_path(with_organization: false),
+            traversal_path: project.project_namespace.traversal_path(with_organization: true),
             extras: { flow_type: 'duo_chat', session_id: 1, environment: 'prod', project_id: project.id }
           },
           {
             user_id: user2.id,
             event: Ai::UsageEvent.events[:agent_platform_session_created],
             timestamp: 15.days.ago,
-            namespace_path: project.project_namespace.traversal_path(with_organization: false),
+            traversal_path: project.project_namespace.traversal_path(with_organization: true),
             extras: { flow_type: 'code_review', session_id: 2, environment: 'prod', project_id: project.id }
           }
         ])
       end
 
       it "ee/graphql/#{query_path}.json" do
-        query = get_graphql_query_as_string(query_path)
+        query = get_graphql_query_as_string(query_path, ee: true)
         post_graphql(query, current_user: current_user,
           variables: { fullPath: group.full_path, startDate: start_date, endDate: end_date })
 
@@ -62,7 +63,7 @@ RSpec.describe 'Agent Platform Sessions (GraphQL fixtures)', :click_house,
 
     context 'with no sessions data' do
       it "ee/graphql/#{query_path}.empty.json" do
-        query = get_graphql_query_as_string(query_path)
+        query = get_graphql_query_as_string(query_path, ee: true)
         post_graphql(query, current_user: current_user,
           variables: { fullPath: group.full_path, startDate: start_date, endDate: end_date })
 
@@ -77,14 +78,14 @@ RSpec.describe 'Agent Platform Sessions (GraphQL fixtures)', :click_house,
             user_id: user1.id,
             event: Ai::UsageEvent.events[:agent_platform_session_created],
             timestamp: 45.days.ago,
-            namespace_path: project.project_namespace.traversal_path(with_organization: false),
+            traversal_path: project.project_namespace.traversal_path(with_organization: true),
             extras: { flow_type: 'duo_chat', session_id: 3, environment: 'prod', project_id: project.id }
           }
         ])
       end
 
       it "ee/graphql/#{query_path}.previous.json" do
-        query = get_graphql_query_as_string(query_path)
+        query = get_graphql_query_as_string(query_path, ee: true)
         post_graphql(query, current_user: current_user,
           variables: { fullPath: group.full_path, startDate: 60.days.ago.iso8601, endDate: 31.days.ago.iso8601 })
 

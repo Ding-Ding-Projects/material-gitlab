@@ -13,7 +13,7 @@ RSpec.describe Arkose::BlockedUsersReportWorker, '#perform', feature_category: :
     end
 
     it 'reports the blocked users' do
-      expect(subject.perform).to be_truthy
+      expect(worker.perform).to be_truthy
     end
   end
 end

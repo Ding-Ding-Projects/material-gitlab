@@ -1,4 +1,4 @@
-import { shallowMount } from '@vue/test-utils';
+import { mount, shallowMount } from '@vue/test-utils';
 import safeHtml from '~/vue_shared/directives/safe_html';
 import { defaultConfig } from '~/lib/dompurify';
 /* eslint-disable no-script-url */
@@ -115,24 +115,36 @@ describe('safe html directive', () => {
   });
 
   describe('unbind', () => {
-    it('should clear the text content during unbind', () => {
-      createComponent();
-      wrapper.destroy();
+    it('keeps the content of an element that is still leaving', async () => {
+      wrapper = mount(
+        {
+          directives: { safeHtml },
+          props: { show: { type: Boolean, required: true } },
+          methods: {
+            // Never calls `done`, so the element stays on the page as if still fading out
+            // eslint-disable-next-line no-unused-vars
+            leave(el, done) {},
+          },
+          template: `
+            <div>
+              <transition :css="false" @leave="leave">
+                <span v-if="show" v-safe-html="'<b>content</b>'"></span>
+              </transition>
+            </div>`,
+        },
+        { propsData: { show: true }, attachTo: document.body, stubs: { transition: false } },
+      );
+      const content = wrapper.find('span').element;
 
-      expect(wrapper.element.textContent).toEqual('');
-    });
+      await wrapper.setProps({ show: false });
 
-    it('should clear the text content with custom HTML during unbind', () => {
-      const customHtml = '<div>custom html</div>';
-      createComponent({ html: customHtml });
-      wrapper.destroy();
-
-      expect(wrapper.element.textContent).toEqual('');
+      expect(content.isConnected).toBe(true);
+      expect(content.innerHTML).toBe('<b>content</b>');
     });
 
     // Fixes https://gitlab.com/gitlab-org/gitlab-services/design.gitlab.com/-/issues/2452
     it('should remove the old value from binding', () => {
-      const el = wrapper.element;
+      const el = document.createElement('div');
       const binding = {
         oldValue: 'Old Value',
       };

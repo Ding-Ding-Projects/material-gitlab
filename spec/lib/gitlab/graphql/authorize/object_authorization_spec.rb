@@ -32,7 +32,7 @@ RSpec.describe ::Gitlab::Graphql::Authorize::ObjectAuthorization, feature_catego
     context 'when there are no abilities' do
       subject { described_class.new([]) }
 
-      it { is_expected.to be_ok(double, double, scope_validator: scope_validator) }
+      it { is_expected.to be_ok(Object.new, user, scope_validator: scope_validator) }
     end
 
     context 'when no ability should be allowed' do
@@ -55,7 +55,7 @@ RSpec.describe ::Gitlab::Graphql::Authorize::ObjectAuthorization, feature_catego
 
     context 'when the object delegates to another subject' do
       def proxy(foo)
-        double(:Proxy, declarative_policy_subject: foo)
+        Struct.new(:declarative_policy_subject).new(foo)
       end
 
       it { is_expected.to be_ok(proxy(Foo.new(100, 100)), user, scope_validator: scope_validator) }

@@ -184,7 +184,7 @@ RSpec.shared_examples 'includes ExternallyStreamable concern' do |destination_fa
         end
 
         with_them do
-          it do
+          it 'validates the destination config' do
             expect(destination.valid?).to eq(is_valid)
           end
         end
@@ -246,21 +246,175 @@ RSpec.shared_examples 'includes ExternallyStreamable concern' do |destination_fa
           SecureRandom.hex(8)   | nil                   | SecureRandom.hex(8)    | false
           nil                   | SecureRandom.hex(8)   | SecureRandom.hex(8)    | false
           SecureRandom.hex(7)   | SecureRandom.hex(8)   | SecureRandom.hex(8)    | false
-          SecureRandom.hex(8)   | SecureRandom.hex(35) | SecureRandom.hex(8)    | false
-          SecureRandom.hex(8)   | SecureRandom.hex(8) | SecureRandom.hex(26)    | false
+          SecureRandom.hex(8)   | SecureRandom.hex(35) | SecureRandom.hex(8) | false
+          SecureRandom.hex(8)   | SecureRandom.hex(8) | SecureRandom.hex(26) | false
           "access-id-with-hyphen" | SecureRandom.hex(8) | SecureRandom.hex(8) | false
           SecureRandom.hex(8) | "bucket/logs/test" | SecureRandom.hex(8) | false
+          "AAAAAAAAAAAAAAAA\nevil" | SecureRandom.hex(8) | SecureRandom.hex(8) | false
+          SecureRandom.hex(8) | "validbucket\nevil" | SecureRandom.hex(8) | false
         end
 
         with_them do
-          it do
+          it 'validates the destination config' do
             expect(destination.valid?).to eq(is_valid)
+          end
+        end
+      end
+
+      context 'when an existing destination stores a value the anchored patterns reject' do
+        let(:existing) do
+          build(model_factory_name, :aws, name: "existing-#{SecureRandom.hex(4)}").tap do |record|
+            record.config = record.config.merge('bucketName' => "validbucket\nevil")
+            record.save!(validate: false)
+          end
+        end
+
+        it 'can still be renamed' do
+          existing.name = 'renamed'
+
+          expect(existing).to be_valid
+        end
+
+        it 'can still be deactivated' do
+          expect { existing.deactivate! }.not_to raise_error
+          expect(existing.reload).not_to be_active
+        end
+
+        it 'is revalidated as soon as config is touched' do
+          existing.config = existing.config.merge('awsRegion' => 'eu-west-1')
+
+          expect(existing).not_to be_valid
+          expect(existing.errors[:config]).to be_present
+        end
+      end
+
+      context 'for awsRegion format validation' do
+        using RSpec::Parameterized::TableSyntax
+
+        subject(:destination) do
+          build(model_factory_name, :aws,
+            config: { accessKeyXid: SecureRandom.hex(8), bucketName: SecureRandom.hex(8), awsRegion: region })
+        end
+
+        where(:region, :is_valid) { AuditEvents::AwsRegionTestCases::CASES }
+
+        with_them do
+          it 'validates the destination config' do
+            expect(destination.valid?).to eq(is_valid)
+          end
+        end
+
+        context 'with a malformed region' do
+          let(:region) { 'us east 1' }
+
+          it 'names the offending field instead of only reporting a schema failure' do
+            expect(destination).not_to be_valid
+            expect(destination.errors.full_messages)
+              .to include('AWS region must be a valid region code, for example us-east-1')
+          end
+        end
+      end
+
+      describe '#normalize_aws_region' do
+        subject(:destination) do
+          build(model_factory_name, :aws,
+            config: { accessKeyXid: SecureRandom.hex(8), bucketName: SecureRandom.hex(8),
+                      awsRegion: '  us-east-1  ' })
+        end
+
+        it 'strips surrounding whitespace so the destination stays valid' do
+          expect(destination).to be_valid
+          expect(destination.config['awsRegion']).to eq('us-east-1')
+        end
+      end
+
+      context 'when an existing destination already stores a malformed region' do
+        let(:stored_region) { 'us east 1' }
+
+        let(:existing) do
+          build(model_factory_name, :aws, name: "existing-#{SecureRandom.hex(4)}").tap do |record|
+            record.config = record.config.merge('awsRegion' => stored_region)
+            record.save!(validate: false)
+          end
+        end
+
+        it 'can still be renamed without correcting the region' do
+          existing.name = 'renamed'
+
+          expect(existing).to be_valid
+        end
+
+        it 'can still be deactivated without correcting the region' do
+          expect { existing.deactivate! }.not_to raise_error
+          expect(existing.reload).not_to be_active
+        end
+
+        it 'is rejected as soon as the region itself is changed' do
+          existing.config = existing.config.merge('awsRegion' => 'us west 2')
+
+          expect(existing).not_to be_valid
+          expect(existing.errors.full_messages)
+            .to include('AWS region must be a valid region code, for example us-east-1')
+        end
+
+        context 'when the stored region also carries surrounding whitespace' do
+          let(:stored_region) { 'us east 1 ' }
+
+          it 'can still be renamed, and the strip does not dirty the config' do
+            existing.name = 'renamed'
+
+            expect(existing).to be_valid
+            expect(existing.config['awsRegion']).to eq('us east 1 ')
           end
         end
       end
     end
 
     context 'when category is gcp' do
+      context 'when an existing destination stores a value the anchored patterns reject' do
+        let(:stored_config) do
+          { 'googleProjectIdName' => "valid-project\nevil", 'clientEmail' => 'abcd@example.com',
+            'logIdName' => 'audit-events' }
+        end
+
+        let(:existing) do
+          build(model_factory_name, :gcp, name: "existing-#{SecureRandom.hex(4)}").tap do |record|
+            record.config = stored_config
+            record.save!(validate: false)
+          end
+        end
+
+        it 'can still be renamed' do
+          existing.name = 'renamed'
+
+          expect(existing).to be_valid
+        end
+
+        it 'can still be deactivated' do
+          expect { existing.deactivate! }.not_to raise_error
+          expect(existing.reload).not_to be_active
+        end
+
+        it 'is revalidated as soon as config is touched' do
+          existing.config = existing.config.merge('clientEmail' => 'other@example.com')
+
+          expect(existing).not_to be_valid
+          expect(existing.errors[:config]).to be_present
+        end
+
+        context 'when logIdName is absent, so the default would be injected' do
+          let(:stored_config) do
+            { 'googleProjectIdName' => "valid-project\nevil", 'clientEmail' => 'abcd@example.com' }
+          end
+
+          it 'can still be renamed' do
+            existing.name = 'renamed'
+
+            expect(existing).to be_valid
+          end
+        end
+      end
+
       context 'for config schema validation' do
         using RSpec::Parameterized::TableSyntax
 
@@ -279,6 +433,8 @@ RSpec.shared_examples 'includes ExternallyStreamable concern' do |destination_fa
           "-invalid-project-id"  | "abcd@example.com"                         | "audit-events"        | false
           "small"                | "abcd@example.com"                         | "audit-events"        | false
           SecureRandom.hex(16)   | "abcd@example.com"                         | "audit-events"        | false
+          "valid-project\nevil"  | "abcd@example.com"                         | "audit-events"        | false
+          "valid-project-id"     | "abcd@example.com"                         | "audit-events\nevil"  | false
 
           "valid-project-id"     | "valid_email+mail@mail.com"                | "audit-events"        | true
           "valid-project-id"     | "invalid_email"                            | "audit-events"        | false
@@ -303,7 +459,7 @@ RSpec.shared_examples 'includes ExternallyStreamable concern' do |destination_fa
         end
 
         with_them do
-          it do
+          it 'validates the destination config' do
             expect(destination.valid?).to eq(is_valid)
           end
         end
@@ -583,6 +739,25 @@ RSpec.shared_examples 'includes ExternallyStreamable concern' do |destination_fa
     end
   end
 
+  describe 'batched payload format' do
+    let(:cutoff) { AuditEvents::ExternallyStreamable::BATCHED_PAYLOAD_SINCE }
+    let!(:old_destination) { create(destination_factory, created_at: cutoff - 1.second) }
+    let!(:new_destination) { create(destination_factory, created_at: cutoff) }
+
+    describe '.single_payload_format' do
+      it 'returns only destinations created before the cutoff' do
+        expect(described_class.single_payload_format).to contain_exactly(old_destination)
+      end
+    end
+
+    describe '#batched_payload_format?' do
+      it 'is true from the cutoff onwards', :aggregate_failures do
+        expect(old_destination.batched_payload_format?).to be(false)
+        expect(new_destination.batched_payload_format?).to be(true)
+      end
+    end
+  end
+
   describe '#allowed_to_stream?' do
     using RSpec::Parameterized::TableSyntax
 
@@ -590,10 +765,6 @@ RSpec.shared_examples 'includes ExternallyStreamable concern' do |destination_fa
     let_it_be(:destination_without_filters, freeze: false) { create(destination_factory) }
     let_it_be(:destination_with_filters, freeze: false) { create(destination_factory) }
     # rubocop:enable Rails/SaveBang
-
-    let_it_be(:legacy_user_event, freeze: false) { create(:user_audit_event) }
-    let_it_be(:legacy_project_event, freeze: false) { create(:project_audit_event) }
-    let_it_be(:legacy_group_event, freeze: false) { create(:group_audit_event) }
 
     let_it_be(:new_user_event, freeze: false) { create(:audit_events_user_audit_event) }
     let_it_be(:new_project_event, freeze: false) { create(:audit_events_project_audit_event) }
@@ -618,30 +789,22 @@ RSpec.shared_examples 'includes ExternallyStreamable concern' do |destination_fa
 
     where(:destination, :event_type, :audit_event, :expected_result) do
       # Destination without filters - always allows streaming
-      ref(:destination_without_filters) | 'any_event' | ref(:legacy_user_event) | true
-      ref(:destination_without_filters) | 'event_type_filters_created'  | ref(:legacy_project_event) | true
-      ref(:destination_without_filters) | nil                           | ref(:legacy_group_event)   | true
       ref(:destination_without_filters) | 'any_event' | ref(:new_user_event) | true
       ref(:destination_without_filters) | 'event_type_filters_created'  | ref(:new_project_event)    | true
       ref(:destination_without_filters) | nil                           | ref(:new_group_event)      | true
       ref(:destination_without_filters) | 'any_event' | nil | true
 
       # Destination with filters - matching event types
-      ref(:destination_with_filters)    | 'event_type_filters_created'  | ref(:legacy_user_event)    | true
-      ref(:destination_with_filters)    | 'event_type_filters_deleted'  | ref(:legacy_project_event) | true
       ref(:destination_with_filters)    | 'event_type_filters_created'  | ref(:new_user_event)       | true
       ref(:destination_with_filters)    | 'event_type_filters_deleted'  | ref(:new_group_event)      | true
       ref(:destination_with_filters)    | 'event_type_filters_created'  | nil                        | true
 
       # Destination with filters - non-matching event types
-      ref(:destination_with_filters)    | 'non_matching_event'          | ref(:legacy_user_event)    | false
-      ref(:destination_with_filters)    | 'other_event_type'            | ref(:legacy_project_event) | false
       ref(:destination_with_filters)    | 'non_matching_event'          | ref(:new_user_event)       | false
       ref(:destination_with_filters)    | 'other_event_type'            | ref(:new_group_event)      | false
 
       # Destination with filters - nil event type
-      ref(:destination_with_filters)    | nil                           | ref(:legacy_user_event)    | true
-      ref(:destination_with_filters)    | nil                           | ref(:new_project_event)    | true
+      ref(:destination_with_filters) | nil | ref(:new_project_event) | true
     end
 
     with_them do
@@ -674,7 +837,7 @@ RSpec.shared_examples 'includes ExternallyStreamable concern' do |destination_fa
       let(:child_group) { create(:group, parent: root_group) }
       let(:grandchild_group) { create(:group, parent: child_group) }
 
-      let_it_be(:base_audit_event, freeze: false) { create(:audit_event) }
+      let_it_be(:base_audit_event, freeze: false) { create(:audit_events_user_audit_event) }
 
       def stub_streamable_namespace(audit_event, namespace)
         allow(audit_event).to receive(:streamable_namespace).and_return(namespace)
@@ -709,6 +872,9 @@ RSpec.shared_examples 'includes ExternallyStreamable concern' do |destination_fa
       end
 
       context 'with group namespace filters' do
+        let(:grandchild_project_namespace) { create(:project, namespace: grandchild_group).project_namespace }
+        let(:unrelated_project_namespace) { create(:project, namespace: unrelated_group).project_namespace }
+
         before do
           create(namespace_filter_factory,
             external_streaming_destination: destination_with_namespace_filters,
@@ -721,7 +887,34 @@ RSpec.shared_examples 'includes ExternallyStreamable concern' do |destination_fa
         where(:namespace, :expected) do
           ref(:root_group) | true
           ref(:grandchild_group) | true
+          ref(:grandchild_project_namespace) | true
           ref(:unrelated_group) | false
+          ref(:unrelated_project_namespace) | false
+        end
+
+        with_them do
+          it "returns #{params[:expected]} for namespace streaming check" do
+            stub_streamable_namespace(base_audit_event, namespace)
+            expect(destination_with_namespace_filters.allowed_to_stream?('any_event', base_audit_event)).to eq(expected)
+          end
+        end
+      end
+
+      context 'with only a subgroup namespace filter' do
+        let(:sibling_group) { create(:group, parent: root_group) }
+        let(:grandchild_project_namespace) { create(:project, namespace: grandchild_group).project_namespace }
+        let(:sibling_project_namespace) { create(:project, namespace: sibling_group).project_namespace }
+
+        before do
+          create(namespace_filter_factory,
+            external_streaming_destination: destination_with_namespace_filters,
+            namespace: child_group)
+        end
+
+        where(:namespace, :expected) do
+          ref(:grandchild_project_namespace) | true
+          ref(:sibling_project_namespace) | false
+          ref(:root_group) | false
         end
 
         with_them do
@@ -803,15 +996,11 @@ RSpec.shared_examples 'includes ExternallyStreamable concern' do |destination_fa
     end
 
     context 'with instance audit events' do
-      let(:legacy_instance_event) { create(:instance_audit_event) }
       let(:new_instance_event) { create(:audit_events_instance_audit_event) }
 
       where(:destination, :event_type, :audit_event, :expected_result) do
-        ref(:destination_without_filters) | 'any_event' | ref(:legacy_instance_event) | true
         ref(:destination_without_filters) | nil                          | ref(:new_instance_event)    | true
-        ref(:destination_with_filters)    | 'event_type_filters_created' | ref(:legacy_instance_event) | true
         ref(:destination_with_filters)    | 'event_type_filters_created' | ref(:new_instance_event)    | true
-        ref(:destination_with_filters)    | 'non_matching_event'         | ref(:legacy_instance_event) | false
         ref(:destination_with_filters)    | 'non_matching_event'         | ref(:new_instance_event)    | false
       end
 

@@ -5,7 +5,15 @@
   -# EE:SaaS
   - namespace = @project&.namespace || @group
   - if can?(current_user, :admin_namespace, namespace)
-    = link_button_to s_('Promotions|Try it for free'), new_trial_registration_path(glm_source: glm_source, glm_content: location), class: 'promotion-trial-cta', target: target_blank ?'_blank' : '_self', variant: :confirm
+    - if promotion_purchased_gitlab_credits?(namespace)
+      .js-hand-raise-lead-trigger{ data: promotion_hand_raise_lead_data(location) }
+    - else
+      = link_button_to s_('Promotions|Upgrade to Premium'),
+        promotion_upgrade_to_premium_url(namespace, source: location.to_s),
+        class: 'promotion-upgrade-cta',
+        target: target_blank ? '_blank' : '_self',
+        variant: :confirm,
+        data: { event_tracking: 'click_upgrade_to_premium_on_promotion', event_property: location.to_s }
   - elsif namespace.is_a?(Group)
     %p= s_('Promotions|Contact an owner of group %{namespace_name} to upgrade the plan.') % { namespace_name: namespace.name }
   - else

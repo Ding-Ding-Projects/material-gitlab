@@ -7,7 +7,9 @@ RSpec.describe MergeRequests::SyncReportApproverApprovalRules, feature_category:
 
   let_it_be_with_reload(:merge_request) { create(:merge_request) }
   let(:current_user) { create(:user) }
-  let_it_be_with_reload(:protected_branch) { create(:protected_branch, project: merge_request.target_project, name: merge_request.target_branch) }
+  let_it_be_with_reload(:protected_branch) do
+    create(:protected_branch, project: merge_request.target_project, name: merge_request.target_branch)
+  end
 
   describe '#execute' do
     using RSpec::Parameterized::TableSyntax
@@ -23,8 +25,16 @@ RSpec.describe MergeRequests::SyncReportApproverApprovalRules, feature_category:
 
     with_them do
       context 'when a project has a single approval rule for each report_type' do
-        let!(:report_approval_project_rule) { create(:approval_project_rule, report_type, :for_all_protected_branches, project: merge_request.target_project, approvals_required: 2, name: default_name) }
-        let_it_be(:regular_approval_project_rule) { create(:approval_project_rule, project: merge_request.target_project, approvals_required: 2) }
+        let!(:report_approval_project_rule) do
+          create(
+            :approval_project_rule, report_type, :for_all_protected_branches,
+            project: merge_request.target_project, approvals_required: 2, name: default_name
+          )
+        end
+
+        let_it_be(:regular_approval_project_rule) do
+          create(:approval_project_rule, project: merge_request.target_project, approvals_required: 2)
+        end
 
         context 'when report_approver_rules are enabled' do
           it 'creates rule for report approvers' do
@@ -42,7 +52,8 @@ RSpec.describe MergeRequests::SyncReportApproverApprovalRules, feature_category:
           end
 
           it 'updates previous report approval rule if defined' do
-            previous_rule = create(:report_approver_rule, report_type, merge_request: merge_request, approvals_required: 3)
+            previous_rule = create(:report_approver_rule, report_type, merge_request: merge_request,
+              approvals_required: 3)
             create(:approval_merge_request_rule_source, approval_merge_request_rule: previous_rule,
               approval_project_rule: report_approval_project_rule)
 
@@ -61,8 +72,15 @@ RSpec.describe MergeRequests::SyncReportApproverApprovalRules, feature_category:
     end
 
     context "when a project has multiple report approval rules" do
-      let_it_be(:license_compliance_project_rule) { create(:approval_project_rule, :license_scanning, :for_all_protected_branches, project: merge_request.target_project) }
-      let_it_be(:coverage_project_rule) { create(:approval_project_rule, :code_coverage, :for_all_protected_branches, project: merge_request.target_project) }
+      let_it_be(:license_compliance_project_rule) do
+        create(:approval_project_rule, :license_scanning, :for_all_protected_branches,
+          project: merge_request.target_project)
+      end
+
+      let_it_be(:coverage_project_rule) do
+        create(:approval_project_rule, :code_coverage, :for_all_protected_branches,
+          project: merge_request.target_project)
+      end
 
       context "when none of the rules have been synchronized to the merge request yet" do
         let(:license_check_rule) { merge_request.reload.approval_rules.license_compliance.last }
@@ -79,7 +97,11 @@ RSpec.describe MergeRequests::SyncReportApproverApprovalRules, feature_category:
 
         specify { expect(merge_request.reload.approval_rules.count).to be(2) }
         specify { expect(license_check_rule).to be_report_approver }
-        specify { expect(license_check_rule.approvals_required).to eql(license_compliance_project_rule.approvals_required) }
+
+        specify do
+          expect(license_check_rule.approvals_required).to eql(license_compliance_project_rule.approvals_required)
+        end
+
         specify { expect(license_check_rule).to be_license_scanning }
         specify { expect(license_check_rule.name).to eq(license_compliance_project_rule.name) }
         specify { expect(license_check_rule.approval_project_rule).to eq(license_compliance_project_rule) }
@@ -94,7 +116,8 @@ RSpec.describe MergeRequests::SyncReportApproverApprovalRules, feature_category:
         let_it_be(:previous_rule) { create(:report_approver_rule, :license_scanning, merge_request: merge_request) }
 
         before do
-          create(:approval_merge_request_rule_source, approval_merge_request_rule: previous_rule, approval_project_rule: license_compliance_project_rule)
+          create(:approval_merge_request_rule_source, approval_merge_request_rule: previous_rule,
+            approval_project_rule: license_compliance_project_rule)
 
           service.execute
         end
@@ -117,8 +140,15 @@ RSpec.describe MergeRequests::SyncReportApproverApprovalRules, feature_category:
     end
 
     context 'when security_orchestration_policies feature is not available' do
-      let_it_be(:license_compliance_project_rule) { create(:approval_project_rule, :license_scanning, :for_all_protected_branches, project: merge_request.target_project) }
-      let_it_be(:coverage_project_rule) { create(:approval_project_rule, :code_coverage, :for_all_protected_branches, project: merge_request.target_project) }
+      let_it_be(:license_compliance_project_rule) do
+        create(:approval_project_rule, :license_scanning, :for_all_protected_branches,
+          project: merge_request.target_project)
+      end
+
+      let_it_be(:coverage_project_rule) do
+        create(:approval_project_rule, :code_coverage, :for_all_protected_branches,
+          project: merge_request.target_project)
+      end
 
       before do
         stub_licensed_features(report_approver_rules: true, security_orchestration_policies: false)
@@ -143,7 +173,10 @@ RSpec.describe MergeRequests::SyncReportApproverApprovalRules, feature_category:
     end
 
     context 'when coverage_check_approval_rule is enabled' do
-      let_it_be(:coverage_project_rule) { create(:approval_project_rule, :code_coverage, :for_all_protected_branches, project: merge_request.target_project) }
+      let_it_be(:coverage_project_rule) do
+        create(:approval_project_rule, :code_coverage, :for_all_protected_branches,
+          project: merge_request.target_project)
+      end
 
       before do
         stub_licensed_features(coverage_check_approval_rule: true)
@@ -156,7 +189,9 @@ RSpec.describe MergeRequests::SyncReportApproverApprovalRules, feature_category:
     end
 
     describe 'Authorization' do
-      let_it_be(:coverage_project_rule) { create(:approval_project_rule, :code_coverage, project: merge_request.target_project) }
+      let_it_be(:coverage_project_rule) do
+        create(:approval_project_rule, :code_coverage, project: merge_request.target_project)
+      end
 
       context 'without current user' do
         let(:current_user) { nil }

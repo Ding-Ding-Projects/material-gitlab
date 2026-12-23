@@ -35,7 +35,7 @@
         .rd-app-content-header{ data: { hidden_files_warning: true } }
         -# performance optimization: using a sibling element to cover diffs list is faster than changing opacity on the parent
         .rd-app-diffs-list-loading-overlay{ data: { diffs_overlay: true } }
-        .flash-container{ data: { diffs_list_alert: true } }
+        .flash-container{ class: '!gl-mt-0 gl-mb-5 !gl-max-w-none !gl-px-0', data: { diffs_list_alert: true } }
         %div{ data: { diffs_list: true } }
           - unless lazy?
             = javascript_tag nonce: content_security_policy_nonce do

@@ -3,16 +3,19 @@
 require 'spec_helper'
 
 RSpec.describe MergeRequests::V2ApprovalRules::UpdateService, feature_category: :code_review_workflow do
-  let_it_be(:project) { create(:project) }
-  let_it_be_with_reload(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
   let_it_be(:current_user) { create(:user) }
   let_it_be(:approver_user1) { create(:user) }
   let_it_be(:approver_user2) { create(:user) }
-  let_it_be(:approver_group1) { create(:group) }
-  let_it_be(:approver_group2) { create(:group) }
+  let_it_be(:project) do
+    create(:project, maintainers: current_user, developers: [approver_user1, approver_user2])
+  end
+
+  let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
+  let_it_be(:approver_group1) { create(:group, developers: current_user) }
+  let_it_be(:approver_group2) { create(:group, developers: current_user) }
   let_it_be(:hidden_group) { create(:group, :private) }
 
-  let!(:rule) do
+  let_it_be_with_reload(:rule) do
     create(:merge_requests_approval_rule,
       sharding_project: project,
       name: 'Original Rule',
@@ -22,19 +25,23 @@ RSpec.describe MergeRequests::V2ApprovalRules::UpdateService, feature_category: 
     end
   end
 
+  let_it_be_with_reload(:rule_with_approvers) do
+    create(:merge_requests_approval_rule,
+      sharding_project: project,
+      name: 'Rule With Approvers',
+      approvals_required: 1
+    ).tap do |r|
+      create(:merge_requests_approval_rules_merge_request, approval_rule: r, merge_request: merge_request)
+      r.approver_users = [approver_user1]
+      r.approver_groups = [approver_group1]
+    end
+  end
+
   let(:params) { { approval_rule_id: rule.id, name: 'Updated Rule', approvals_required: 3 } }
 
   subject(:service_response) { described_class.new(merge_request, current_user, params).execute }
 
   describe '#execute' do
-    before_all do
-      project.add_maintainer(current_user)
-      project.add_developer(approver_user1)
-      project.add_developer(approver_user2)
-      approver_group1.add_developer(current_user)
-      approver_group2.add_developer(current_user)
-    end
-
     it 'returns success and updates the rule attributes' do
       expect(service_response).to be_success
 
@@ -90,18 +97,6 @@ RSpec.describe MergeRequests::V2ApprovalRules::UpdateService, feature_category: 
     end
 
     context 'when replacing existing approvers' do
-      let!(:rule_with_approvers) do
-        create(:merge_requests_approval_rule,
-          sharding_project: project,
-          name: 'Replace Test',
-          approvals_required: 1
-        ).tap do |r|
-          create(:merge_requests_approval_rules_merge_request, approval_rule: r, merge_request: merge_request)
-          r.approver_users = [approver_user1]
-          r.approver_groups = [approver_group1]
-        end
-      end
-
       let(:params) do
         {
           approval_rule_id: rule_with_approvers.id,
@@ -153,18 +148,6 @@ RSpec.describe MergeRequests::V2ApprovalRules::UpdateService, feature_category: 
     end
 
     context 'when clearing approvers with empty arrays' do
-      let!(:rule_with_approvers) do
-        create(:merge_requests_approval_rule,
-          sharding_project: project,
-          name: 'Clear Test',
-          approvals_required: 1
-        ).tap do |r|
-          create(:merge_requests_approval_rules_merge_request, approval_rule: r, merge_request: merge_request)
-          r.approver_users = [approver_user1]
-          r.approver_groups = [approver_group1]
-        end
-      end
-
       let(:params) { { approval_rule_id: rule_with_approvers.id, user_ids: [], group_ids: [] } }
 
       it 'removes all approvers' do
@@ -176,29 +159,19 @@ RSpec.describe MergeRequests::V2ApprovalRules::UpdateService, feature_category: 
     end
 
     context 'when approver ids are not provided' do
-      let!(:rule_with_approvers) do
-        create(:merge_requests_approval_rule,
-          sharding_project: project,
-          name: 'Preserve Test',
-          approvals_required: 1
-        ).tap do |r|
-          create(:merge_requests_approval_rules_merge_request, approval_rule: r, merge_request: merge_request)
-          r.approver_users = [approver_user1]
-        end
-      end
-
       let(:params) { { approval_rule_id: rule_with_approvers.id, name: 'Updated' } }
 
       it 'does not change existing approvers' do
         rule_result = service_response.payload[:rule]
 
         expect(rule_result.approver_users).to contain_exactly(approver_user1)
+        expect(rule_result.approver_groups).to contain_exactly(approver_group1)
       end
     end
 
     context 'with non-existent approver ids' do
-      let(:non_existing_user_id) { User.maximum(:id).to_i + 1 }
-      let(:non_existing_group_id) { Group.maximum(:id).to_i + 1 }
+      let_it_be(:non_existing_user_id) { non_existing_record_id }
+      let_it_be(:non_existing_group_id) { non_existing_record_id }
 
       it 'ignores non-existent users and keeps valid ones' do
         params[:user_ids] = [approver_user1.id, non_existing_user_id]
@@ -237,7 +210,7 @@ RSpec.describe MergeRequests::V2ApprovalRules::UpdateService, feature_category: 
     end
 
     context 'with remove_hidden_groups' do
-      let!(:rule_with_hidden_group) do
+      let_it_be(:rule_with_hidden_group) do
         create(:merge_requests_approval_rule,
           sharding_project: project,
           name: 'Hidden Groups Test',
@@ -274,11 +247,11 @@ RSpec.describe MergeRequests::V2ApprovalRules::UpdateService, feature_category: 
     end
 
     context 'when rule belongs to different merge request' do
-      let(:other_merge_request) do
+      let_it_be(:other_merge_request) do
         create(:merge_request, :unique_branches, source_project: project, target_project: project)
       end
 
-      let!(:other_rule) do
+      let_it_be_with_reload(:other_rule) do
         create(:merge_requests_approval_rule,
           sharding_project: project,
           name: 'Other MR Rule',

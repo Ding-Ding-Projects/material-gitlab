@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting the Terraform integration with GitLab
 ---
 
@@ -26,7 +26,7 @@ Where:
 
 - User `user-1` creates `parent-group`, `subgroup-A`, and `subgroup-B`.
 - `subgroup-A` is shared with `subgroup-B`.
-- User `terraform-user` is member of `parent-group` with inherited `owner` access to both subgroups.
+- User `terraform-user` is a member of `parent-group` with inherited `owner` access to both subgroups.
 
 When the Terraform state is refreshed, the API query `GET /groups/:subgroup-A_id` issued by the provider does not return the
 details of `subgroup-B` in the `shared_with_groups` array. This leads to the error.
@@ -48,7 +48,7 @@ As a result, to create a plan and later use the same plan in another CI job, you
 `Error: Error acquiring the state lock` errors when using `-backend-config=password=$CI_JOB_TOKEN`.
 This happens because the value of `$CI_JOB_TOKEN` is only valid for the duration of the current job.
 
-As a workaround, use [http backend configuration variables](https://www.terraform.io/language/settings/backends/http#configuration-variables) in your CI job,
+As a workaround, use [http backend configuration variables](https://developer.hashicorp.com/terraform/language/backend/http#configuration-variables) in your CI job,
 which is what happens behind the scenes when following the
 [Get started using GitLab CI](terraform_state.md#initialize-an-opentofu-state-as-a-backend-by-using-gitlab-cicd) instructions.
 

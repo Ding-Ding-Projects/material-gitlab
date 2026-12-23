@@ -30,6 +30,14 @@ RSpec.describe 'PipelineTriggerCreate', feature_category: :continuous_integratio
       project.add_owner(current_user)
     end
 
+    context 'when only create_trigger is denied' do
+      before do
+        stub_ability(current_user, project, create_trigger: false)
+      end
+
+      it_behaves_like 'a mutation on an unauthorized resource'
+    end
+
     it_behaves_like 'authorizing granular token permissions for GraphQL', :create_trigger do
       let(:user) { current_user }
       let(:boundary_object) { project }
@@ -72,6 +80,29 @@ RSpec.describe 'PipelineTriggerCreate', feature_category: :continuous_integratio
           "lastUsed" => nil
         )
       end
+    end
+  end
+
+  context 'when the pipeline trigger management rate limit is exceeded', :clean_gitlab_redis_rate_limiting,
+    :freeze_time do
+    before_all do
+      project.add_owner(current_user)
+    end
+
+    before do
+      stub_application_setting(pipeline_trigger_management_limit_per_user: 1)
+    end
+
+    it 'surfaces the throttle in the mutation errors', :aggregate_failures do
+      post_graphql_mutation(mutation, current_user: current_user)
+      expect(graphql_mutation_response(:pipeline_trigger_create)['errors']).to be_empty
+
+      post_graphql_mutation(mutation, current_user: current_user)
+
+      expect(response).to have_gitlab_http_status(:success)
+      expect(graphql_mutation_response(:pipeline_trigger_create)['pipelineTrigger']).to be_nil
+      expect(graphql_mutation_response(:pipeline_trigger_create)['errors'])
+        .to contain_exactly(_('This endpoint has been requested too many times. Try again later.'))
     end
   end
 end

@@ -28,6 +28,8 @@ constraints(::Projects::ProjectUrlConstraint.new) do
 
         # Read doc/development/ai_features/duo_agent_platform.md before updating the automate routes
         scope :automate do
+          # Must stay above the catch-all, which would otherwise route governance to duo_agents_platform#show.
+          get 'governance', to: 'automate/governance#index', as: :automate_governance, format: false
           get '/(*vueroute)' => 'duo_agents_platform#show', as: :automate, format: false
           # Additional named routes for helpers
           # Used as hardcoded path in
@@ -39,17 +41,26 @@ constraints(::Projects::ProjectUrlConstraint.new) do
           get 'triggers', to: 'duo_agents_platform#show', as: :automate_flow_triggers, format: false
           get 'flows', to: 'duo_agents_platform#show', as: :automate_flows, format: false
           get 'flows/:id', to: 'duo_agents_platform#show', as: :automate_flow, format: false
+          get 'skills', to: 'duo_agents_platform#show', as: :automate_skills, format: false
+          get 'skills/:id', to: 'duo_agents_platform#show', as: :automate_skill, format: false
           get 'mcp-servers', to: 'duo_agents_platform#show', as: :automate_mcp_servers, format: false
-          get 'onboarding', to: 'duo_agents_platform#show', as: :automate_onboarding, format: false
-          post 'onboarding/setup', to: 'duo_agents_platform#setup_onboarding',
-            as: :automate_onboarding_setup, format: false
+          get 'software-factory', to: 'duo_agents_platform#show', as: :automate_software_factory, format: false
         end
 
         resources :duo_otel_workflows, only: [:create], controller: 'duo_otel_workflows'
 
+        resource :github_updates, only: [], controller: 'import/sync/github_updates' do
+          get :status
+          post :update_now
+          post :stop
+          post :reconnect
+        end
+
         namespace :quality do
           resources :test_cases, only: [:index, :new, :show]
         end
+
+        resources :gitlab_apps, path: 'apps', only: [:show], format: false
 
         resources :autocomplete_sources, only: [] do
           collection do
@@ -67,14 +78,6 @@ constraints(::Projects::ProjectUrlConstraint.new) do
 
         resources :subscriptions, only: [:create, :destroy]
 
-        resource :get_started, only: :show, controller: :get_started, param: :project_id do
-          patch :end_tutorial, on: :member
-        end
-
-        resource :learn_gitlab, only: :show, controller: :learn_gitlab, param: :project_id do
-          patch :end_tutorial, on: :member
-        end
-
         resources :protected_environments, only: [:create, :update, :destroy], constraints: { id: /\d+/ } do
           collection do
             get 'search'
@@ -91,6 +94,7 @@ constraints(::Projects::ProjectUrlConstraint.new) do
           resources :agent_artifacts, only: [], constraints: { id: /\d+/ } do
             member do
               get :download
+              get :download_session
             end
           end
           resources :policies, only: [:index, :new, :edit], constraints: { id: %r{[^/]+} } do
@@ -98,6 +102,11 @@ constraints(::Projects::ProjectUrlConstraint.new) do
               get :schema
             end
           end
+
+          # Read-only at the project level: policies are authored at the organization or
+          # group, so there is deliberately no new/edit route here. The detail page
+          # lands with the project query documents.
+          resources :policy_store, only: [:index]
 
           resource :dependency_firewall, only: [:show], controller: :dependency_firewall
 
@@ -118,7 +127,7 @@ constraints(::Projects::ProjectUrlConstraint.new) do
 
           resources :vulnerabilities, only: [:show, :new] do
             member do
-              get :discussions, format: :json
+              get :discussions
             end
 
             scope module: :vulnerabilities do
@@ -147,7 +156,7 @@ constraints(::Projects::ProjectUrlConstraint.new) do
         end
         resources :dependencies, only: [:index] do
           collection do
-            get :licenses, format: :json
+            get :licenses
           end
         end
 
@@ -180,8 +189,15 @@ constraints(::Projects::ProjectUrlConstraint.new) do
 
         namespace :settings do
           resource :work_items, only: [:show], controller: 'work_items'
+          resource :secure, only: [:show], controller: 'secure' do
+            patch :ai_governance
+          end
           namespace :gitlab_duo do
-            resources :governance, only: [:index]
+            get 'governance', as: nil, to: redirect { |params, request|
+              path = "#{params[:namespace_id]}/#{params[:project_id]}/-/automate/governance"
+              request.query_string.present? ? "#{path}?#{request.query_string}" : path
+            }
+            resource :agent_config, only: [:create], controller: 'agent_config'
           end
         end
 

@@ -118,6 +118,7 @@ describe('On-call schedule wrapper', () => {
   const findSchedules = () => wrapper.findAllComponents(OnCallSchedule);
   const findTipAlert = () => wrapper.findComponentByTestId('tip-alert');
   const findSuccessAlert = () => wrapper.findByTestId('success-alert');
+  const findEscalationPolicyReminder = () => wrapper.findByTestId('escalation-policy-reminder');
   const findAlertLink = () => wrapper.findComponent(GlLink);
   const findModal = () => wrapper.findComponent(AddScheduleModal);
   const findAddAdditionalButton = () => wrapper.findByTestId('add-additional-schedules-button');
@@ -128,19 +129,27 @@ describe('On-call schedule wrapper', () => {
   });
 
   describe('No schedules', () => {
-    it('when user can create schedules it shows instructions how to', async () => {
-      await mountComponent({ isShallowMount: false });
+    describe('when user can create schedules', () => {
+      beforeEach(async () => {
+        await mountComponent({ isShallowMount: false });
+      });
 
-      expect(wrapper.findByRole('button', { name: i18n.add.button }).exists()).toBe(true);
-      expect(wrapper.findByText(i18n.emptyState.title).exists()).toBe(true);
-      expect(wrapper.findByText(i18n.emptyState.description).exists()).toBe(true);
+      it('shows instructions on how to create a schedule', () => {
+        expect(wrapper.findByRole('button', { name: i18n.add.button }).exists()).toBe(true);
+        expect(wrapper.findByText(i18n.emptyState.title).exists()).toBe(true);
+        expect(wrapper.findByText(i18n.emptyState.description).exists()).toBe(true);
+      });
     });
 
-    it('when user cannot create schedules it directs them to a project admin', async () => {
-      await mountComponent({ userCanCreateSchedule: false, isShallowMount: false });
+    describe('when user cannot create schedules', () => {
+      beforeEach(async () => {
+        await mountComponent({ userCanCreateSchedule: false, isShallowMount: false });
+      });
 
-      expect(wrapper.findByText(i18n.add.button).exists()).toBe(false);
-      expect(wrapper.findByText(i18n.emptyState.title).exists()).toBe(true);
+      it('directs them to a project admin', () => {
+        expect(wrapper.findByText(i18n.add.button).exists()).toBe(false);
+        expect(wrapper.findByText(i18n.emptyState.title).exists()).toBe(true);
+      });
     });
   });
 
@@ -152,7 +161,7 @@ describe('On-call schedule wrapper', () => {
       });
     });
 
-    it('renders the schedules when data received', () => {
+    it('renders the schedules from the received data', () => {
       expect(findLoader().exists()).toBe(false);
       expect(findEmptyState().exists()).toBe(false);
       expect(findSchedules()).toHaveLength(2);
@@ -185,6 +194,30 @@ describe('On-call schedule wrapper', () => {
       const successAlert = findSuccessAlert();
       expect(successAlert.exists()).toBe(true);
       expect(successAlert.text()).toBe(rotationUpdateMsg);
+      expect(findEscalationPolicyReminder().exists()).toBe(false);
+    });
+
+    describe('when a rotation is created', () => {
+      beforeEach(async () => {
+        findSchedules().at(0).vm.$emit('rotation-updated', 'Rotation created', { created: true });
+        await nextTick();
+      });
+
+      it('reminds about escalation policies', () => {
+        const reminder = findEscalationPolicyReminder();
+        expect(reminder.exists()).toBe(true);
+        expect(reminder.text()).toBe(
+          'To enable notifications for this schedule, you must also create an escalation policy.',
+        );
+        expect(reminder.findComponent(GlLink).attributes('href')).toBe(escalationPoliciesPath);
+      });
+
+      it('does not remind about escalation policies once the rotation is edited', async () => {
+        findSchedules().at(0).vm.$emit('rotation-updated', 'Rotation edited');
+        await nextTick();
+
+        expect(findEscalationPolicyReminder().exists()).toBe(false);
+      });
     });
   });
 

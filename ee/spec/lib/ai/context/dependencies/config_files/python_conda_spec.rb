@@ -37,6 +37,22 @@ RSpec.describe Ai::Context::Dependencies::ConfigFiles::PythonConda, feature_cate
     end
   end
 
+  context 'when the content contains a malformed YAML tag' do
+    # The `!str` tag raises TypeError and `!float x` raises ArgumentError.
+    where(:invalid_config_file_content, :expected_error_message) do
+      [
+        ['name: !str {str: [1], x: 1}', 'YAML exception - Invalid tag: expected a String for str, got Array'],
+        ['name: !float x', 'YAML exception - invalid value for Float(): "x"']
+      ]
+    end
+
+    with_them do
+      it_behaves_like 'parsing an invalid dependency config file' do
+        let(:expected_error_class_name) { 'ParsingErrors::DeserializationException' }
+      end
+    end
+  end
+
   context 'when the content contains a YAML Date value' do
     it_behaves_like 'parsing an invalid dependency config file' do
       let(:invalid_config_file_content) do

@@ -36,6 +36,18 @@ RSpec.describe Gitlab::Schema::Validation::Inconsistency, feature_category: :dat
 
       expect(inconsistency.error_message).to eq('error message index_name')
     end
+
+    context 'with a hint in the details' do
+      subject(:inconsistency) do
+        described_class.new(validator, structure_sql_object, database_object, details: { hint: 'Fix it' })
+      end
+
+      it 'appends the hint' do
+        stub_const "#{validator}::ERROR_MESSAGE", 'error message %s'
+
+        expect(inconsistency.error_message).to eq('error message index_name. Fix it')
+      end
+    end
   end
 
   describe '#type' do

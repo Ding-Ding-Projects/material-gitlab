@@ -1,7 +1,7 @@
 ---
 key_path: counts.count_total_delete_custom_lifecycle
 description: Count of custom lifecycle deletes
-product_group: project_management
+product_group: work_items
 product_categories:
 - team_planning
 performance_indicator_type: []

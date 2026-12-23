@@ -4,7 +4,21 @@ require 'spec_helper'
 
 RSpec.describe Gitlab::UsageDataMetrics, feature_category: :service_ping do
   describe '.uncached_data' do
-    subject { described_class.uncached_data }
+    def build_uncached_data
+      RSpec::Mocks.with_temporary_scope do
+        allow_next_instance_of(Gitlab::Database::BatchCounter) do |batch_counter|
+          allow(batch_counter).to receive(:transaction_open?).and_return(false)
+        end
+
+        allow_next_instance_of(Gitlab::Database::BatchAverageCounter) do |instance|
+          allow(instance).to receive(:transaction_open?).and_return(false)
+        end
+
+        described_class.uncached_data
+      end
+    end
+
+    let_it_be(:uncached_data) { build_uncached_data }
 
     around do |example|
       described_class.instance_variable_set(:@definitions, nil)
@@ -12,36 +26,28 @@ RSpec.describe Gitlab::UsageDataMetrics, feature_category: :service_ping do
       described_class.instance_variable_set(:@definitions, nil)
     end
 
-    before do
-      allow_next_instance_of(Gitlab::Database::BatchCounter) do |batch_counter|
-        allow(batch_counter).to receive(:transaction_open?).and_return(false)
-      end
-
-      allow_next_instance_of(Gitlab::Database::BatchAverageCounter) do |instance|
-        allow(instance).to receive(:transaction_open?).and_return(false)
-      end
-    end
-
     context 'with instrumentation_class' do
       it 'includes top level keys' do
-        expect(subject).to include(:license_sha256)
-        expect(subject).to include(:license_subscription_id)
+        expect(uncached_data).to include(:license_sha256)
+        expect(uncached_data).to include(:license_subscription_id)
       end
 
       it 'includes counts keys', :aggregate_failures do
-        expect(subject[:counts]).to include(:saml_group_links)
-        expect(subject[:counts]).to include(:users_with_custom_roles)
-        expect(subject[:counts]).to include(:member_roles)
-        expect(subject[:counts]).to include(:enterprise_users)
+        counts = uncached_data[:counts]
+
+        expect(counts).to include(:saml_group_links)
+        expect(counts).to include(:users_with_custom_roles)
+        expect(counts).to include(:member_roles)
+        expect(counts).to include(:enterprise_users)
 
         # maven dependency proxy
-        expect(subject[:counts]).to include(:projects_with_dependency_proxy_for_maven_packages)
-        expect(subject[:counts]).to include(:total_dependency_proxy_packages_maven_file_pulled_from_cache_monthly)
-        expect(subject[:counts]).to include(:total_dependency_proxy_packages_maven_file_pulled_from_external_monthly)
-        expect(subject[:counts]).to include(:total_dependency_proxy_packages_maven_file_pulled_from_cache_weekly)
-        expect(subject[:counts]).to include(:total_dependency_proxy_packages_maven_file_pulled_from_external_weekly)
-        expect(subject[:counts]).to include(:total_dependency_proxy_packages_maven_file_pulled_from_cache_all)
-        expect(subject[:counts]).to include(:total_dependency_proxy_packages_maven_file_pulled_from_external_all)
+        expect(counts).to include(:projects_with_dependency_proxy_for_maven_packages)
+        expect(counts).to include(:total_dependency_proxy_packages_maven_file_pulled_from_cache_monthly)
+        expect(counts).to include(:total_dependency_proxy_packages_maven_file_pulled_from_external_monthly)
+        expect(counts).to include(:total_dependency_proxy_packages_maven_file_pulled_from_cache_weekly)
+        expect(counts).to include(:total_dependency_proxy_packages_maven_file_pulled_from_external_weekly)
+        expect(counts).to include(:total_dependency_proxy_packages_maven_file_pulled_from_cache_all)
+        expect(counts).to include(:total_dependency_proxy_packages_maven_file_pulled_from_external_all)
       end
 
       describe 'Redis_HLL_counters' do
@@ -58,7 +64,7 @@ RSpec.describe Gitlab::UsageDataMetrics, feature_category: :service_ping do
         end
 
         let(:service_ping_key_paths) do
-          parse_service_ping_keys(subject)
+          parse_service_ping_keys(uncached_data)
             .flatten
             .select { |k| k.starts_with?('redis_hll_counters') }
             .sort

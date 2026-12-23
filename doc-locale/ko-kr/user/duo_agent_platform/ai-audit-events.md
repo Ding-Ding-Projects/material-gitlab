@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Compliance
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: 규정 준수 및 거버넌스 목적으로 GitLab Duo AI 에이전트 활동의 통합 기록을 찾아보고 필터링합니다.
 title: AI 감사 이벤트 보고서
 ---

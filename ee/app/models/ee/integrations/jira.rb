@@ -59,34 +59,42 @@ module EE
           type: :checkbox,
           title: -> { s_('JiraService|Enable Jira verification') },
           description: -> {
-            s_('JiraIntegration|Verify Jira issues referenced in commit messages exist before allowing the push.')
+            s_('JiraIntegration|Check commits against the selected rules before allowing the push.')
           }
 
         field :jira_exists_check_enabled,
           section: SECTION_TYPE_JIRA_VERIFICATION,
           type: :checkbox,
           title: -> { s_('JiraService|Check issue exists') },
-          description: -> { s_('JiraIntegration|Verify the Jira issues referenced in commit messages exist in Jira.') }
+          description: -> {
+            s_('JiraIntegration|Require every commit message to reference a Jira issue that exists in Jira.')
+          }
 
         field :jira_assignee_check_enabled,
           section: SECTION_TYPE_JIRA_VERIFICATION,
           type: :checkbox,
           title: -> { s_('JiraService|Check assignee') },
           description: -> {
-            s_('JiraIntegration|Verify the committer is the assignee of the Jira issues referenced in commit messages.')
+            s_('JiraIntegration|Verify the commit author is the assignee of the referenced Jira issue. ' \
+              'Commits without an existing Jira issue, and unassigned issues, pass this check.')
           }
 
         field :jira_status_check_enabled,
           section: SECTION_TYPE_JIRA_VERIFICATION,
           type: :checkbox,
           title: -> { s_('JiraService|Check issue status') },
-          description: -> { s_('JiraIntegration|Verify the status of Jira issues referenced in commit messages.') }
+          description: -> {
+            s_('JiraIntegration|Verify the referenced Jira issue has one of the allowed statuses. ' \
+              'Commits without an existing Jira issue pass this check.')
+          }
 
         field :jira_allowed_statuses_as_string,
           section: SECTION_TYPE_JIRA_VERIFICATION,
           type: :text,
           title: -> { s_('JiraService|Allowed statuses') },
-          description: -> { s_('JiraIntegration|Comma-separated list of allowed Jira issue statuses.') },
+          description: -> {
+            s_('JiraIntegration|Comma-separated list of allowed Jira issue statuses. Statuses are case-sensitive.')
+          },
           placeholder: 'Ready, In Progress, Review'
 
         data_field :jira_check_enabled
@@ -98,8 +106,8 @@ module EE
       end
 
       class_methods do
-        def instance_level
-          where(instance: true).first
+        def instance_level(organization)
+          for_organization(organization).first
         end
       end
 
@@ -144,9 +152,23 @@ module EE
       end
       strong_memoize_attr :configured_to_create_issues_from_vulnerabilities?
 
-      def test(_)
-        super.then do |result|
+      def valid_connection?
+        # Connection only: a stale issue-list project key must not block
+        # Jira import.
+        test(nil, check_issue_list: false)[:success]
+      end
+
+      def test(data, check_issue_list: true)
+        # Forward only the positional argument. The FOSS method does not
+        # accept the issue-list keyword.
+        super(data).then do |result|
           next result unless result[:success]
+
+          if check_issue_list
+            issue_list_error = test_issue_list
+            next { success: false, result: issue_list_error } if issue_list_error
+          end
+
           next result unless jira_vulnerabilities_integration_enabled?
 
           result.merge(data: { issuetypes: issue_types })
@@ -206,6 +228,27 @@ module EE
         jira_request(API_ENDPOINTS[:find_project] % project_key) { client.Project.find(project_key) }
       end
       strong_memoize_attr :jira_project
+
+      # Uses `self` because the settings under test are not saved yet,
+      # so IssuesFinder would check the old ones. Returns an error message or nil.
+      def test_issue_list
+        return unless issues_enabled && project&.jira_issues_integration_available?
+
+        jql = ::Jira::JqlBuilderService.new(project_keys_as_string, {}).execute
+        # jira_cloud? uses memoized server_info from #test, so unsaved
+        # integrations (deployment_type still unknown) pick the Cloud
+        # endpoint when server_info reports Cloud.
+        list_service = if jira_cloud?
+                         ::Jira::Requests::Issues::CloudListService
+                       else
+                         ::Jira::Requests::Issues::ServerListService
+                       end
+
+        response = list_service.new(self, jql: jql, per_page: 1, skip_active_check: true).execute
+        return unless response.error?
+
+        Rails::Html::FullSanitizer.new.sanitize(response.message)
+      end
 
       # Returns list of available Issue types in selected JIRA Project
       #

@@ -6,7 +6,7 @@ class Projects::FeatureFlagsController < Projects::ApplicationController
   before_action :authorize_read_feature_flag!
   before_action :authorize_create_feature_flag!, only: [:new, :create]
   before_action :authorize_update_feature_flag!, only: [:edit, :update]
-  before_action :authorize_destroy_feature_flag!, only: [:destroy]
+  before_action :authorize_delete_feature_flag!, only: [:destroy]
 
   before_action :feature_flag, only: [:edit, :update, :destroy]
 
@@ -15,9 +15,9 @@ class Projects::FeatureFlagsController < Projects::ApplicationController
 
   def index
     @feature_flags = FeatureFlagsFinder
-      .new(project, current_user, scope: params[:scope])
+      .new(project, current_user, scope: index_params[:scope])
       .execute
-      .page(params[:page])
+      .page(pagination_params[:page])
       .per(30)
 
     respond_to do |format|
@@ -91,7 +91,15 @@ class Projects::FeatureFlagsController < Projects::ApplicationController
   protected
 
   def feature_flag
-    @feature_flag ||= @noteable = project.operations_feature_flags.find_by_iid!(params[:iid])
+    @feature_flag ||= @noteable = project.operations_feature_flags.find_by_iid!(find_feature_flag_params[:iid])
+  end
+
+  def index_params
+    params.permit(:scope)
+  end
+
+  def find_feature_flag_params
+    params.permit(:iid)
   end
 
   def create_params

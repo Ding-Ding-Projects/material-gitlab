@@ -4,7 +4,9 @@ module Gitlab
   module Redis
     class MultiStoreWrapper < Wrapper
       class << self
-        # overrides Wrapper's pool to use the multistore connection pool
+        extend ::Gitlab::Utils::Override
+
+        override :with
         def with
           multistore_pool.with do |multistore|
             yield multistore

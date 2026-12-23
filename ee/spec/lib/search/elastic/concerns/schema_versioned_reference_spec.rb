@@ -146,5 +146,42 @@ RSpec.describe ::Search::Elastic::Concerns::SchemaVersionedReference, feature_ca
         expect(fields).to eq({})
       end
     end
+
+    context 'when a sub-field of a Hash value is gated' do
+      let(:test_class) do
+        klass = Class.new do
+          include ::Search::Elastic::Concerns::SchemaVersionedReference
+
+          def public_set_field(fields, name, &block)
+            set_field(fields, name, &block)
+          end
+        end
+
+        klass.const_set(:DOC_TYPE, 'test_doc_type')
+        klass.const_set(:FIELDS_WITH_MIGRATIONS, { 'object_field.gated' => :some_migration }.freeze)
+        klass.const_set(:SCHEMA_VERSIONS, { 26_01 => nil }.freeze)
+        klass
+      end
+
+      it 'drops the sub-field while its migration has not finished' do
+        allow(::Elastic::DataMigrationService).to receive(:migration_has_finished?)
+          .with(:some_migration).and_return(false)
+        fields = {}
+
+        test_object.public_set_field(fields, 'object_field') { { gated: 'a', ungated: 'b' } }
+
+        expect(fields).to eq({ 'object_field' => { ungated: 'b' } })
+      end
+
+      it 'keeps the sub-field once its migration has finished' do
+        allow(::Elastic::DataMigrationService).to receive(:migration_has_finished?)
+          .with(:some_migration).and_return(true)
+        fields = {}
+
+        test_object.public_set_field(fields, 'object_field') { { gated: 'a', ungated: 'b' } }
+
+        expect(fields).to eq({ 'object_field' => { gated: 'a', ungated: 'b' } })
+      end
+    end
   end
 end

@@ -7,11 +7,11 @@ RSpec.describe WorkItems::Widgets::Statuses::UpdateService, feature_category: :t
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, group: group) }
   let_it_be(:work_item_type) { build(:work_item_system_defined_type, :task) }
+  let_it_be_with_reload(:work_item) { create(:work_item, :task, project: project) }
 
   let(:status_lifecycle) { build(:work_item_system_defined_lifecycle) }
   let(:status) { build(:work_item_system_defined_status, :to_do) }
   let(:new_status) { build(:work_item_system_defined_status, :done) }
-  let(:work_item) { create(:work_item, :task, project: project) }
 
   subject(:service) { described_class.new(work_item, user, new_status) }
 
@@ -139,6 +139,39 @@ RSpec.describe WorkItems::Widgets::Statuses::UpdateService, feature_category: :t
         end
       end
 
+      context 'when setting status on a masked epic in a custom-lifecycle namespace' do
+        let(:epic_work_item) { create(:work_item, :epic, namespace: group) }
+        let(:issue_lifecycle) { create(:work_item_custom_lifecycle, namespace: group) }
+        let(:issue_type) { build(:work_item_system_defined_type, :issue) }
+
+        let(:new_status) { issue_lifecycle.default_closed_status }
+
+        subject(:service) { described_class.new(epic_work_item, user, new_status) }
+
+        before do
+          stub_licensed_features(work_item_status: true, epics: true)
+
+          create(:work_item_type_custom_lifecycle,
+            work_item_type: issue_type,
+            namespace: group,
+            lifecycle: issue_lifecycle)
+        end
+
+        it 'persists exactly one type-lifecycle connection and saves the custom status', :aggregate_failures do
+          expect { service.execute }
+            .to change { ::WorkItems::TypeCustomLifecycle.with_namespace_id(group.id).count }.by(1)
+
+          expect(epic_work_item.reload.current_status.status).to eq(new_status)
+        end
+
+        it 'is idempotent when status is written again' do
+          service.execute
+
+          expect { described_class.new(epic_work_item, user, issue_lifecycle.default_open_status).execute }
+            .not_to change { ::WorkItems::TypeCustomLifecycle.with_namespace_id(group.id).count }
+        end
+      end
+
       context 'when the caller passed an Issue' do
         let_it_be_with_reload(:issue) { create(:issue, project: project) }
 
@@ -149,9 +182,16 @@ RSpec.describe WorkItems::Widgets::Statuses::UpdateService, feature_category: :t
           issue.association(:current_status).reset
         end
 
-        it "resets the caller's stale current_status association so it reads the new value" do
+        it "updates the caller's stale current_status association so it reads the new value" do
           expect { service.execute }
             .to change { issue.status_with_fallback }.from(status).to(new_status)
+        end
+
+        it "hands the caller the written record, preserving previous_changes for event publishing" do
+          service.execute
+
+          expect(issue.current_status.previous_changes)
+            .to include('system_defined_status_id')
         end
       end
 
@@ -167,6 +207,30 @@ RSpec.describe WorkItems::Widgets::Statuses::UpdateService, feature_category: :t
       end
 
       context 'when creating system note' do
+        context 'when the namespace has no status license' do
+          before do
+            stub_licensed_features(work_item_status: false)
+          end
+
+          it 'writes the row but does not create a system note' do
+            expect(::SystemNotes::IssuablesService).not_to receive(:new)
+
+            expect { service.execute }.to change { work_item.reload.current_status }.from(nil)
+          end
+        end
+
+        context 'when the work item is being imported' do
+          let(:imported_work_item) { create(:work_item, :task, project: project).tap { |item| item.importing = true } }
+
+          subject(:service) { described_class.new(imported_work_item, user, new_status) }
+
+          it 'writes the row but does not create a system note' do
+            expect(::SystemNotes::IssuablesService).not_to receive(:new)
+
+            expect { service.execute }.to change { imported_work_item.reload.current_status }.from(nil)
+          end
+        end
+
         context 'when status has not changed' do
           before do
             work_item.build_current_status(status: new_status).save!

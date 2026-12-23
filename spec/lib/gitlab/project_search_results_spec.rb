@@ -386,6 +386,12 @@ RSpec.describe Gitlab::ProjectSearchResults, :with_current_organization, feature
       it 'lists notes' do
         expect(notes).to include note
       end
+
+      it 'applies the preload method' do
+        preloaded = results.objects('notes', preload_method: :with_web_entity_associations)
+
+        expect(preloaded.first.association(:noteable)).to be_loaded
+      end
     end
 
     context 'with private issues' do

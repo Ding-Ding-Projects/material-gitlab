@@ -9,8 +9,9 @@ module Gitlab
         ::Gitlab::Metrics::System.monotonic_time
       end
 
-      def initialize(project:, destination: ::Gitlab::AppJsonLogger)
+      def initialize(project:, total_ref_count:, destination: ::Gitlab::AppJsonLogger)
         @project = project
+        @total_ref_count = total_ref_count
         @destination = destination
         @durations = {}
       end
@@ -41,6 +42,7 @@ module Gitlab
           class: self.class.name,
           project_id: @project.id,
           status: status.to_s,
+          total_ref_count: @total_ref_count,
           changes_access_check_durations: durations_array
         }
 

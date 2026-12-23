@@ -18,7 +18,7 @@ RSpec.describe Vulnerabilities::FindingRemediation, feature_category: :vulnerabi
   context 'with loose foreign key on vulnerability_findings_remediations.project_id' do
     it_behaves_like 'cleanup by a loose foreign key' do
       let_it_be(:parent) { create(:project) }
-      let_it_be(:finding_1) { create(:vulnerabilities_finding, project_id: parent.id) }
+      let_it_be(:finding_1) { create(:vulnerabilities_finding, project: parent) }
       let_it_be(:remediation) { create(:vulnerabilities_remediation, findings: [finding_1], project_id: parent.id) }
       let_it_be(:model) { finding_1.finding_remediations.first }
     end

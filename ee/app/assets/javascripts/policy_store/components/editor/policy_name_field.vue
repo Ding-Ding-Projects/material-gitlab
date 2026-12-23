@@ -1,17 +1,13 @@
 <script>
 import { GlFormInput, GlFormTextarea } from '@gitlab/ui';
-import { s__ } from '~/locale';
+import { uniqueId } from 'lodash-es';
+import { POLICY_NAME_MAX_LENGTH, POLICY_DESCRIPTION_MAX_LENGTH } from './constants';
 
 export default {
   name: 'PolicyNameField',
   components: { GlFormInput, GlFormTextarea },
-  i18n: {
-    nameLabel: s__('PolicyStore|Policy name'),
-    namePlaceholder: s__('PolicyStore|Untitled policy'),
-    descriptionLabel: s__('PolicyStore|Description'),
-    descriptionPlaceholder: s__('PolicyStore|Describe what this policy does'),
-    saveHint: s__('PolicyStore|Esc or click outside to save'),
-  },
+  POLICY_NAME_MAX_LENGTH,
+  POLICY_DESCRIPTION_MAX_LENGTH,
   props: {
     name: {
       type: String,
@@ -23,10 +19,22 @@ export default {
       required: false,
       default: '',
     },
+    error: {
+      type: String,
+      required: false,
+      default: '',
+    },
   },
   emits: ['update:name', 'update:description'],
   data() {
-    return { showDescription: false };
+    return { showDescription: false, errorId: uniqueId('policy-name-error-') };
+  },
+  watch: {
+    // The save button sits in a sticky footer at the bottom of the page while
+    // this field is at the top, so bring the rejection back into view.
+    error(value) {
+      if (value) this.$el.scrollIntoView?.({ block: 'center' });
+    },
   },
   methods: {
     openDescription() {
@@ -52,13 +60,25 @@ export default {
   >
     <gl-form-input
       :value="name"
-      :placeholder="$options.i18n.namePlaceholder"
-      :aria-label="$options.i18n.nameLabel"
+      :placeholder="s__('PolicyStore|Untitled policy')"
+      :aria-label="s__('PolicyStore|Policy name')"
+      :aria-invalid="error ? 'true' : null"
+      :aria-describedby="error ? errorId : null"
+      :maxlength="$options.POLICY_NAME_MAX_LENGTH"
       class="gl-heading-2 gl-mb-0 gl-border-0 gl-bg-transparent gl-px-0 gl-shadow-none"
       data-testid="policy-name"
       @input="$emit('update:name', $event)"
       @focus="openDescription"
     />
+    <p
+      v-if="error"
+      :id="errorId"
+      role="alert"
+      class="gl-mb-0 gl-mt-1 gl-text-sm gl-text-danger"
+      data-testid="policy-name-error"
+    >
+      {{ error }}
+    </p>
     <div
       v-if="showDescription"
       tabindex="-1"
@@ -66,18 +86,21 @@ export default {
       data-testid="description-panel"
     >
       <label for="policy-description" class="gl-mb-2 gl-block gl-text-sm gl-text-subtle">
-        {{ $options.i18n.descriptionLabel }}
+        {{ s__('PolicyStore|Description') }}
       </label>
       <gl-form-textarea
         id="policy-description"
         :value="description"
-        :placeholder="$options.i18n.descriptionPlaceholder"
+        :placeholder="s__('PolicyStore|Describe what this policy does')"
         :rows="5"
+        :maxlength="$options.POLICY_DESCRIPTION_MAX_LENGTH"
         :no-resize="false"
         class="gl-resize-y"
         @input="$emit('update:description', $event)"
       />
-      <p class="gl-mb-0 gl-mt-2 gl-text-sm gl-text-subtle">{{ $options.i18n.saveHint }}</p>
+      <p class="gl-mb-0 gl-mt-2 gl-text-sm gl-text-subtle">
+        {{ s__('PolicyStore|Esc or click outside to save') }}
+      </p>
     </div>
   </div>
 </template>

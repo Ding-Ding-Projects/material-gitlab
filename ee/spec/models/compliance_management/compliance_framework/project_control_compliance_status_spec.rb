@@ -14,10 +14,10 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ProjectControlComplian
 
   describe 'validations' do
     it { is_expected.to validate_presence_of(:status) }
-    it { is_expected.to validate_presence_of(:project) }
-    it { is_expected.to validate_presence_of(:namespace) }
-    it { is_expected.to validate_presence_of(:compliance_requirement) }
-    it { is_expected.to validate_presence_of(:compliance_requirements_control) }
+    it { is_expected.to validate_presence_of(:project_id) }
+    it { is_expected.to validate_presence_of(:namespace_id) }
+    it { is_expected.to validate_presence_of(:compliance_requirement_id) }
+    it { is_expected.to validate_presence_of(:compliance_requirements_control_id) }
 
     describe 'uniqueness validation' do
       subject { build(:project_control_compliance_status) }
@@ -79,13 +79,6 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ProjectControlComplian
           let_it_be_with_reload(:status) do
             create(:project_control_compliance_status, project: project, compliance_requirements_control: control,
               compliance_requirement: requirement)
-          end
-
-          let_it_be(:project1) { create(:project, group: namespace) }
-
-          before_all do
-            create(:compliance_framework_project_setting, project: project1,
-              compliance_management_framework: compliance_framework)
           end
 
           context 'when neither control nor requirement is updated' do
@@ -338,7 +331,7 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ProjectControlComplian
       end
 
       context 'when updating an existing record' do
-        let!(:existing_status) do
+        let_it_be_with_reload(:existing_status) do
           create(:project_control_compliance_status, project: project, compliance_requirements_control: control,
             compliance_requirement: requirement)
         end
@@ -365,7 +358,7 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ProjectControlComplian
   end
 
   describe 'enums' do
-    it { is_expected.to define_enum_for(:status).with_values(pass: 0, fail: 1, pending: 2) }
+    it { is_expected.to define_enum_for(:status).with_values(pass: 0, fail: 1, pending: 2, not_applicable: 3) }
   end
 
   describe 'factory' do
@@ -391,7 +384,7 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ProjectControlComplian
     let_it_be(:another_control) { create(:compliance_requirements_control, compliance_requirement: requirement2) }
     let_it_be(:another_project) { create(:project, group: namespace) }
 
-    let_it_be_with_reload(:status) do
+    let_it_be(:status) do
       create(:project_control_compliance_status,
         project: project,
         compliance_requirements_control: control, compliance_requirement: requirement, namespace: namespace
@@ -432,6 +425,61 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ProjectControlComplian
     end
   end
 
+  describe 'saving a record that was fetched without its associations' do
+    let_it_be(:namespace) { create(:group) }
+    # Tables the record's own columns already identify. A SELECT against any of them while saving a
+    # status update means a validation reached for an association instead of the foreign key. The
+    # evaluator worker saves one of these per control per project, so each one is an N+1.
+    let(:association_tables) do
+      %w[projects namespaces compliance_requirements compliance_requirements_controls
+        project_compliance_framework_settings]
+    end
+
+    let_it_be(:project) { create(:project, group: namespace) }
+    let_it_be(:compliance_framework) { create(:compliance_framework, namespace: namespace) }
+    let_it_be(:requirement) { create(:compliance_requirement, framework: compliance_framework, namespace: namespace) }
+    let_it_be(:control) { create(:compliance_requirements_control, compliance_requirement: requirement) }
+
+    before_all do
+      create(:compliance_framework_project_setting, project: project,
+        compliance_management_framework: compliance_framework)
+      create(:project_control_compliance_status,
+        project: project, compliance_requirements_control: control,
+        compliance_requirement: requirement, namespace: namespace)
+    end
+
+    def association_selects(recorder)
+      recorder.log.select do |sql|
+        sql.start_with?('SELECT') && association_tables.any? { |table| sql.include?(%("#{table}")) }
+      end
+    end
+
+    it 'does not load any association to validate it' do
+      status = described_class.for_project_and_control(project.id, control.id).first
+
+      recorder = ActiveRecord::QueryRecorder.new { status.update!(status: :fail) }
+
+      expect(association_selects(recorder)).to be_empty
+    end
+
+    # Validating ids instead of associations is only safe while the database rejects a missing or
+    # dangling reference itself. If a constraint is dropped, this fails and names the column, so the
+    # presence validations have to go back to the associations.
+    it 'has the database constraints the id-based validations rely on', :aggregate_failures do
+      foreign_keys = described_class.connection.foreign_keys(described_class.table_name)
+
+      {
+        'project_id' => 'projects',
+        'namespace_id' => 'namespaces',
+        'compliance_requirement_id' => 'compliance_requirements',
+        'compliance_requirements_control_id' => 'compliance_requirements_controls'
+      }.each do |column, referenced_table|
+        expect(described_class.columns_hash[column].null).to be(false)
+        expect(foreign_keys).to include(have_attributes(column: column, to_table: referenced_table))
+      end
+    end
+  end
+
   describe '.create_or_find_for_project_and_control' do
     let_it_be(:namespace) { create(:group) }
     let_it_be(:project) { create(:project, group: namespace) }
@@ -440,7 +488,7 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ProjectControlComplian
     let_it_be(:control) { create(:compliance_requirements_control, compliance_requirement: requirement) }
 
     context 'when record does not exist' do
-      before do
+      before_all do
         create(:compliance_framework_project_setting, project: project,
           compliance_management_framework: compliance_framework)
       end
@@ -581,7 +629,7 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ProjectControlComplian
           compliance_requirement: requirement)
       end
 
-      let_it_be_with_refind(:status2) do
+      let_it_be_with_reload(:status2) do
         create(:project_control_compliance_status, project: project2, compliance_requirements_control: control,
           compliance_requirement: requirement)
       end
@@ -661,7 +709,7 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ProjectControlComplian
           compliance_requirement: requirement1)
       end
 
-      let_it_be_with_refind(:status2) do
+      let_it_be_with_reload(:status2) do
         create(:project_control_compliance_status, project: project, compliance_requirements_control: control2,
           compliance_requirement: requirement2)
       end

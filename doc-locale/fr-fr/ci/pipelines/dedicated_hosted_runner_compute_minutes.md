@@ -1,7 +1,7 @@
 ---
 stage: Production Engineering
 group: Runners Platform
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Minutes de calcul, suivi d'utilisation, gestion des quotas pour les runners hébergés par GitLab sur GitLab Dedicated."
 title: Utilisation du calcul pour les runners hébergés par GitLab sur GitLab Dedicated
 ---

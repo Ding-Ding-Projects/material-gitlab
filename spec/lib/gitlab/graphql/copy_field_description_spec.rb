@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Graphql::CopyFieldDescription do
-  subject { Class.new.include(described_class) }
+  subject(:klass) { Class.new.include(described_class) }
 
   describe '.copy_field_description' do
     let(:type) do
@@ -19,15 +19,15 @@ RSpec.describe Gitlab::Graphql::CopyFieldDescription do
     end
 
     it 'returns the field description' do
-      expect(subject.copy_field_description(type, :field_name)).to eq('Foo.')
+      expect(klass.copy_field_description(type, :field_name)).to eq('Foo.')
     end
 
     it 'returns the original description when the field is deprecated' do
-      expect(subject.copy_field_description(type, :deprecated_field_name)).to eq('Bar.')
+      expect(klass.copy_field_description(type, :deprecated_field_name)).to eq('Bar.')
     end
 
     it 'returns the original description when the field is experimental' do
-      expect(subject.copy_field_description(type, :experimental_field_name)).to eq('Baz.')
+      expect(klass.copy_field_description(type, :experimental_field_name)).to eq('Baz.')
     end
   end
 end

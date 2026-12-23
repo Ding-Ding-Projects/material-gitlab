@@ -3,9 +3,16 @@
 module API
   module Helpers
     module WorkItems
+      # Apart from render_work_item_response, the methods here reach into Preloads and Authorization, and the
+      # collection renderers into CursorPagination, so endpoints mounting this module must mount those too.
       module Rendering
+        include ::API::Helpers::ParticipantWalkBudgetHelpers
+
         def render_work_items_collection_for(resource_parent)
-          check_pagination_param!(params)
+          check_pagination_param!
+          check_timeframe_limit!(resource_parent)
+          validate_requested_keys!
+          validate_search_rate_limit! if params[:search].present?
 
           authorize! :read_work_item, resource_parent
           authorize_job_token_policies!(resource_parent) if resource_parent.is_a?(::Project)
@@ -18,51 +25,48 @@ module API
             resource_parent, preloads: (preloads + Preloads::WORK_ITEM_POLICY_PRELOADS).uniq
           )
 
-          params[:pagination] = 'keyset' if keyset_supported_for_order?
-
-          # `without_count` is ignored by the keyset pager and only affects the offset fallback
-          # (e.g. sort=milestone), where it skips the expensive X-Total COUNT query and omits the
-          # X-Total/X-Total-Pages headers entirely. This mirrors GraphQL, which also never returns
-          # an exact total for this list. Next/prev page headers are still emitted for navigation.
-          work_items = paginate_with_strategies(
-            work_items_relation, paginator_params: { without_count: true }
-          ) do |records|
-            preload_hierarchy_authorization(records, feature_keys)
-            records
-          end.to_a
-
+          work_items = paginate_work_items_collection(work_items_relation, resource_parent)
+          preload_read_authorization(work_items, field_keys, feature_keys)
           work_items = filter_readable_work_items(work_items)
+          render_descriptions(work_items, feature_keys)
+          render_titles(work_items, field_keys, feature_keys)
 
           present work_items,
             with: Entities::WorkItemBasic,
-            current_user: current_user,
-            scope_validator: ::Gitlab::Auth::ScopeValidator.new(
-              access_token.present?, Gitlab::Auth::RequestAuthenticator.new(request)
-            ),
-            access_token: access_token,
-            requested_features: feature_keys,
-            fields: field_keys,
-            resource_parent: resource_parent,
-            notifications_subscriptions: preload_notifications_subscriptions(work_items, feature_keys),
-            **count_preloads_for(work_items, field_keys, feature_keys)
+            **work_item_entity_options(work_items, field_keys, feature_keys, resource_parent: resource_parent)
+        end
+
+        # @note Group lists can span many projects, so like the GraphQL list they cap the timeframe span.
+        def check_timeframe_limit!(resource_parent)
+          timeframe = params[:timeframe]
+          return unless resource_parent.is_a?(::Group) && timeframe && timeframe[:start] && timeframe[:end]
+
+          years = (timeframe[:end] - timeframe[:start]).to_f / 365.25
+          return unless years > ListParams::TIMEFRAME_LIMIT_YEARS
+
+          bad_request!(format('Timeframe cannot exceed %{limit} years for work item queries',
+            limit: ListParams::TIMEFRAME_LIMIT_YEARS))
         end
 
         def render_work_item_response(result, status:, notifications_subscriptions: nil)
           if result[:status] == :success
             feature_keys = requested_feature_keys(params[:features]&.keys&.join(','))
+            field_keys = requested_field_keys(params[:fields])
             work_item = result[:work_item]
 
             present work_item,
               with: Entities::WorkItemBasic,
               current_user: current_user,
               requested_features: feature_keys,
-              fields: requested_field_keys(params[:fields]),
+              fields: field_keys,
               notifications_subscriptions: notifications_subscriptions,
               # Single-item render path: opt into the participant? fallback so the entity matches GraphQL's `subscribed`
               notifications_allow_participant_fallback: true,
-              status: status
+              status: status,
+              **caller_token_options,
+              **count_preloads_for([work_item], field_keys, feature_keys)
           else
-            render_api_error!(Array(result[:message]).join(', '), result[:http_status] || :unprocessable_entity)
+            render_api_error_from_response(result)
           end
         end
 
@@ -72,15 +76,15 @@ module API
           end
         end
 
-        def render_child_response(result, work_item)
+        def render_child_response(result, work_item, status_code:)
           if result[:status] == :success
-            status :created
+            status status_code
             present work_item,
               with: Entities::WorkItemBasic,
               current_user: current_user,
               notifications_allow_participant_fallback: true
           else
-            render_api_error!(Array(result[:message]).join(', '), result[:http_status] || :unprocessable_entity)
+            render_api_error_from_response(result)
           end
         end
 
@@ -94,13 +98,13 @@ module API
           end
         end
 
-        # Work items are loaded via the parent relation (keyset-ordered, by relative position for children), not via
-        # WorkItemsFinder. Pagination runs first so finalize sees the full page and produces a correct next-cursor,
-        # then per-record :read_work_item policy filters the response in Ruby. A page may therefore present fewer items
-        # than per_page when some records are not readable, but cursor advancement stays correct.
+        # @note Loaded through the parent relation, not {WorkItems::WorkItemsFinder}. Pagination runs first so finalize
+        #   sees the full page and emits a correct next cursor, then :read_work_item filters per record in Ruby, so a
+        #   page can hold fewer than per_page items while the cursor still advances correctly.
         def render_paginated_work_items_for(parent_work_item, entity:)
           authorize_work_item_feature!(parent_work_item)
-          check_pagination_param!(params)
+          check_pagination_param!
+          validate_requested_keys!
 
           resource_parent = parent_work_item.resource_parent
           field_keys = requested_field_keys(params[:fields])
@@ -109,30 +113,23 @@ module API
 
           relation = yield(preloads)
 
-          params[:pagination] = 'keyset'
-
-          paginated = paginate_with_strategies(relation) do |records|
-            preload_hierarchy_authorization(records, feature_keys)
+          paginated = paginate_with_keyset_cursor(relation) do |records|
+            preload_read_authorization(records, field_keys, feature_keys)
             records
           end
 
           visible = filter_readable_work_items(Array(paginated))
+          render_descriptions(visible, feature_keys)
+          render_titles(visible, field_keys, feature_keys)
 
           present visible,
             with: entity,
-            current_user: current_user,
-            scope_validator: ::Gitlab::Auth::ScopeValidator.new(
-              access_token.present?, Gitlab::Auth::RequestAuthenticator.new(request)
-            ),
-            access_token: access_token,
-            requested_features: feature_keys,
-            fields: field_keys,
-            resource_parent: resource_parent,
-            notifications_subscriptions: preload_notifications_subscriptions(visible, feature_keys)
+            **work_item_entity_options(visible, field_keys, feature_keys, resource_parent: resource_parent)
         end
 
         def render_work_item_for(resource_parent, work_item_iid)
           check_work_item_rest_api_feature_flag!
+          validate_requested_keys!
 
           authorize! :read_work_item, resource_parent
           authorize_job_token_policies!(resource_parent) if resource_parent.is_a?(::Project)
@@ -141,41 +138,78 @@ module API
           feature_keys = requested_feature_keys(params[:features])
           preloads = preload_associations_for(field_keys, feature_keys, resource_parent)
 
-          work_item = build_work_items_relation(resource_parent, preloads: preloads)
-            .without_order
-            .find_by_iid(work_item_iid)
+          work_item = work_item_for!(resource_parent, work_item_iid, preloads: preloads)
 
-          not_found!('Work Item') unless work_item
+          # The finder enforces container visibility and confidentiality in SQL, but type-level rules such as
+          # requirements access live only in the policy, so the found item still has to pass :read_work_item.
+          not_found!('Work Item') unless Ability.allowed?(current_user, :read_work_item, work_item)
 
-          preload_hierarchy_authorization([work_item], feature_keys)
+          # Only the notifications feature computes participants, through `subscribed`
+          check_participant_walk_budget! if feature_keys.include?(:notifications)
 
+          # The work item's own check reuses the policy the resource parent check loaded
+          preload_read_authorization([work_item], field_keys, feature_keys, related_only: true)
+
+          # Single-item render path: opt into the participant? fallback so the entity matches GraphQL's `subscribed`
           present work_item,
             with: Entities::WorkItemDetail,
-            current_user: current_user,
-            scope_validator: ::Gitlab::Auth::ScopeValidator.new(
-              access_token.present?, Gitlab::Auth::RequestAuthenticator.new(request)
-            ),
-            access_token: access_token,
-            requested_features: feature_keys,
-            fields: field_keys,
-            notifications_subscriptions: preload_notifications_subscriptions([work_item], feature_keys),
-            # Single-item render path: opt into the participant? fallback so the entity matches GraphQL's `subscribed`
-            notifications_allow_participant_fallback: true,
-            **count_preloads_for([work_item], field_keys, feature_keys)
+            **work_item_entity_options(
+              [work_item], field_keys, feature_keys, notifications_allow_participant_fallback: true
+            )
         end
 
         private
 
-        def filter_readable_work_items(work_items)
-          preload_work_item_policies(work_items)
+        def work_item_entity_options(work_items, field_keys, feature_keys, **extra)
+          {
+            current_user: current_user,
+            **caller_token_options,
+            requested_features: feature_keys,
+            fields: field_keys,
+            notifications_subscriptions: preload_notifications_subscriptions(work_items, feature_keys),
+            **count_preloads_for(work_items, field_keys, feature_keys),
+            **extra
+          }
+        end
 
+        # @note create_note_email renders only when these options are present.
+        def caller_token_options
+          {
+            scope_validator: ::Gitlab::Auth::ScopeValidator.new(
+              access_token.present?, Gitlab::Auth::RequestAuthenticator.new(request)
+            ),
+            access_token: access_token,
+            job_token_authentication: !!job_token_authentication?
+          }
+        end
+
+        def filter_readable_work_items(work_items)
           DeclarativePolicy.user_scope do
             work_items.select { |work_item| Ability.allowed?(current_user, :read_work_item, work_item) }
           end
         end
 
-        def keyset_supported_for_order?
-          ::WorkItem.supported_keyset_orderings[params[:order_by].to_sym]&.include?(params[:sort].to_sym)
+        # @note Redacting one description at a time loads each referenced issue, merge request, user and project
+        #   separately for every work item. ObjectRenderer loads them once for the whole page, then redacts each
+        #   description against its own work item's project.
+        def render_descriptions(work_items, feature_keys)
+          return unless feature_keys.include?(:description)
+
+          ::WorkItems::DescriptionRenderer.new(user: current_user).render(work_items)
+          nil
+        end
+
+        # @note Readable hierarchy parents join the same pass, as the entity always exposes their title_html.
+        #   Deduplicate by object, not by record: each instance the entities read needs its own rendered HTML.
+        #   The entity reads the parent through the memoized get_widget(:hierarchy), so it sees the rendered instance.
+        def render_titles(work_items, field_keys, feature_keys)
+          titled = field_keys.include?(:title_html) ? work_items : []
+          parents = filter_readable_work_items(hierarchy_parents(work_items, feature_keys))
+          pending = (titled + parents).uniq(&:object_id)
+          return if pending.empty?
+
+          ::WorkItems::TitleRenderer.new(user: current_user).render(pending)
+          nil
         end
 
         def requested_field_keys(requested_fields)
@@ -185,44 +219,53 @@ module API
         end
 
         def requested_feature_keys(requested_features)
-          filter_requested_keys(requested_features, ::API::WorkItems::FEATURE_NAME_LOOKUP)
+          split_requested_values(requested_features)
+            .select { |value| ::API::WorkItems::KNOWN_FEATURE_NAMES.include?(value) }
+            .map(&:to_sym)
+            .uniq
         end
 
-        def check_pagination_param!(params)
-          return unless params[:pagination].present? && params[:pagination].to_s != 'keyset'
+        def validate_requested_keys!(
+          available_fields: ::API::WorkItems::FIELD_NAME_LOOKUP,
+          available_features: ::API::WorkItems::KNOWN_FEATURE_NAMES
+        )
+          lookups = { fields: available_fields, features: available_features }.compact
+          unknown = lookups.filter_map do |param, available|
+            values = unknown_requested_keys(params[param], available)
+            [param, values] if values.any?
+          end
+          return if unknown.empty?
 
-          render_structured_api_error!(
-            { error: 'Explicitly setting offset pagination is not supported. ' \
-                'Pagination is determined automatically based on the sort parameter.' },
-            405
-          )
+          message = unknown
+            .map { |param, values| "#{param} does not have a valid value: #{values.join(', ')}" }
+            .join(', ')
+
+          render_structured_api_error!({ error: message }, :bad_request)
         end
 
-        def check_work_item_rest_api_feature_flag!
-          return if Feature.enabled?(:work_item_rest_api, current_user)
-
-          forbidden!('work_item_rest_api feature flag is disabled for this user')
-        end
-
-        # Invariant prologue for every work-item-scoped read path: gate on the REST API feature flag,
-        # then authorize reading the parent work item. Used by render_paginated_work_items_for
-        # (children, linked items) and by the development widget sub-endpoints (closing_merge_requests,
-        # related_merge_requests, related_branches, feature_flags), so the gate and the authorization
-        # check can't drift apart between them.
-        def authorize_work_item_feature!(parent_work_item)
-          check_work_item_rest_api_feature_flag!
-          authorize! :read_work_item, parent_work_item
+        def unknown_requested_keys(requested_param, available_keys)
+          split_requested_values(requested_param).reject { |value| available_keys.include?(value) }
         end
 
         def filter_requested_keys(requested_param, available_keys)
-          return [] if requested_param.nil?
+          split_requested_values(requested_param).filter_map { |value| available_keys[value] }.uniq
+        end
 
-          requested_param
-            .split(',')
-            .map { |value| value.strip.downcase }
-            .reject(&:blank?)
-            .filter_map { |value| available_keys[value] }
-            .uniq
+        # @note Write endpoints send `features` as a Hash, so the valid names are the declared params, not the
+        #   read entity.
+        def declared_features
+          declared_params(include_missing: false)[:features].to_h.stringify_keys
+        end
+
+        def split_requested_values(requested_param)
+          return [] if requested_param.nil?
+          return requested_param.keys.map(&:to_s) if requested_param.is_a?(Hash)
+
+          requested_param.split(',').map { |value| value.strip.downcase }.reject(&:blank?)
+        end
+
+        def render_api_error_from_response(response)
+          render_api_error!(Array(response[:message]).join(', '), response[:http_status] || :unprocessable_entity)
         end
       end
     end

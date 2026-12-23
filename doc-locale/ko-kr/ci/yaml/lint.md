@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLab CI Lint 도구를 사용하여 CI/CD 구성을 검증하고 파이프라인을 시뮬레이션하여 작업이 실행되기 전에 오류를 찾습니다.
 title: GitLab CI/CD 구성 검증
 ---

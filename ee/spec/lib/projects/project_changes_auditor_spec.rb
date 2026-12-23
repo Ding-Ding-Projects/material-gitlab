@@ -81,6 +81,70 @@ RSpec.describe Projects::ProjectChangesAuditor, feature_category: :groups_and_pr
     end
 
     describe 'audit changes' do
+      context 'when a project CI/CD setting is updated' do
+        where(:column, :as, :from_value, :to_value) do
+          :public_builds                 | 'public pipelines'                 | true      | false
+          :ci_config_path                | 'CI/CD configuration file'         | 'a.yml'   | 'ci/b.yml'
+          :build_allow_git_fetch         | 'git fetch strategy for pipelines' | true      | false
+          :build_timeout                 | 'job timeout'                      | 3600      | 7200
+          :auto_cancel_pending_pipelines | 'auto-cancel redundant pipelines'  | 'enabled' | 'disabled'
+        end
+
+        with_them do
+          before do
+            project.update_column(column, from_value)
+            project.reload
+            project.update!(column => to_value)
+          end
+
+          it 'creates an audit event with the old and new value' do
+            expect { auditor_instance.execute }.to change { AuditEventReader.count }.by(1)
+            expect(AuditEventReader.last.details).to include(change: as, from: from_value, to: to_value)
+          end
+
+          it 'streams the audit event' do
+            expect(AuditEvents::AuditEventStreamingWorker).to receive(:perform_async)
+              .with("project_#{column}_updated", anything, anything)
+
+            auditor_instance.execute
+          end
+        end
+
+        context 'when the CI/CD configuration file changes between blank values' do
+          where(:from_value, :to_value) do
+            nil | ''
+            ''  | nil
+          end
+
+          with_them do
+            before do
+              project.update_column(:ci_config_path, from_value)
+              project.reload
+              project.update!(ci_config_path: to_value)
+            end
+
+            it 'does not create an audit event' do
+              expect(project.previous_changes).to have_key(:ci_config_path)
+              expect { auditor_instance.execute }.not_to change { AuditEventReader.count }
+            end
+          end
+        end
+
+        context 'when the CI/CD configuration file is set from blank' do
+          before do
+            project.update_column(:ci_config_path, nil)
+            project.reload
+            project.update!(ci_config_path: 'ci/a.yml')
+          end
+
+          it 'creates an audit event' do
+            expect { auditor_instance.execute }.to change { AuditEventReader.count }.by(1)
+            expect(AuditEventReader.last.details)
+              .to include(change: 'CI/CD configuration file', from: nil, to: 'ci/a.yml')
+          end
+        end
+      end
+
       context 'when project visibility_level is updated' do
         let(:change) { "visibility_level" }
         let(:event) { "project_visibility_level_updated" }
@@ -334,7 +398,7 @@ RSpec.describe Projects::ProjectChangesAuditor, feature_category: :groups_and_pr
       context 'when auditable boolean column is changed' do
         columns = %w[resolve_outdated_diff_discussions printing_merge_request_link_enabled
           remove_source_branch_after_merge only_allow_merge_if_pipeline_succeeds
-          only_allow_merge_if_all_discussions_are_resolved]
+          only_allow_merge_if_all_discussions_are_resolved service_desk_enabled]
         columns.each do |column|
           context "with #{column}" do
             where(:prev_value, :new_value) do

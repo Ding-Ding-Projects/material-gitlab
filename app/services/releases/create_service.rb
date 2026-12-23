@@ -4,6 +4,7 @@ module Releases
   class CreateService < Releases::BaseService
     def execute
       return error(_('Access Denied'), 403) unless allowed?
+      return release_writes_throttled_error if release_writes_throttled?
       return error(_('You are not allowed to create this tag as it is protected.'), 403) unless can_create_tag?
       return error(_('Release already exists'), 409) if release
 
@@ -60,23 +61,28 @@ module Releases
     def create_release(tag, evidence_pipeline)
       release = build_release(tag)
 
-      if publish_catalog?(release)
-        response = Ci::Catalog::Resources::ReleaseService.new(release, current_user, nil).execute
+      publish_error = render_description_before_save(release) do
+        if publish_catalog?(release)
+          response = Ci::Catalog::Resources::ReleaseService.new(release, current_user, nil).execute
 
-        return error(response.message, 422) if response.error?
+          next error(response.message, 422) if response.error?
+        end
+
+        release.save!
+        nil
       end
 
-      release.save!
+      return publish_error if publish_error
 
       notify_create_release(release)
 
       execute_hooks(release, 'create')
 
-      create_evidence!(release, evidence_pipeline)
+      warnings = create_evidence!(release, evidence_pipeline)
 
       audit(release, action: :created)
 
-      success(tag: tag, release: release)
+      success(tag: tag, release: release, warnings: warnings)
     rescue StandardError => e
       error(e.message, 400)
     end
@@ -105,9 +111,19 @@ module Releases
     end
 
     def create_evidence!(release, pipeline)
-      return if release.historical_release? || release.upcoming_release?
+      return [] if release.historical_release?
 
-      ::Releases::CreateEvidenceWorker.perform_async(release.id, pipeline&.id)
+      size_limit = ::Releases::EvidenceSizeLimit.new(release, pipeline: pipeline)
+
+      # Evidence for an upcoming release is collected on its release date
+      if release.upcoming_release?
+        size_limit.exceeded? ? [size_limit.upcoming_release_warning_message] : []
+      elsif size_limit.exceeded?
+        [size_limit.warning_message]
+      else
+        ::Releases::CreateEvidenceWorker.perform_async(release.id, pipeline&.id)
+        []
+      end
     end
 
     def publish_catalog?(release)

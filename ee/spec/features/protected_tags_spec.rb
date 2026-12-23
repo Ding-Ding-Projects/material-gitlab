@@ -2,12 +2,12 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Protected Tags', :js, feature_category: :source_code_management,
-  quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/24095' do
+RSpec.describe 'Protected Tags', :js, feature_category: :source_code_management do
   include ProtectedTagHelpers
 
   let_it_be(:user) { create(:user) }
-  let_it_be(:project) { create(:project, :repository, namespace: user.namespace) }
+  # `ProtectedRef` touches its project, so creating a protected tag cannot use a frozen project.
+  let_it_be_with_reload(:project) { create(:project, :repository, namespace: user.namespace) }
 
   before do
     sign_in(user)
@@ -38,8 +38,7 @@ RSpec.describe 'Protected Tags', :js, feature_category: :source_code_management,
 
           visit project_settings_repository_path(project)
 
-          expect(page).to have_content("The following user can also create tags: "\
-                                       "Jane")
+          expect(page).to have_text("The following user can also create tags: Jane")
         end
 
         it 'shows groups that can create to the branch' do
@@ -48,8 +47,17 @@ RSpec.describe 'Protected Tags', :js, feature_category: :source_code_management,
 
           visit project_settings_repository_path(project)
 
-          expect(page).to have_content("Members of this group can also create tags: "\
-                                       "Team Awesome")
+          expect(page).to have_text("Members of this group can also create tags: Team Awesome")
+        end
+
+        it 'shows the name of a private group the user can read' do
+          private_group = create(:group, :private, name: 'Private Team')
+          private_group.add_developer(user)
+          protected_tag.create_access_levels.new(group: private_group).save!(validate: false)
+
+          visit project_settings_repository_path(project)
+
+          expect(page).to have_text("Members of this group can also create tags: Private Team")
         end
       end
     end

@@ -45,7 +45,7 @@ module EE
         end
 
         def move_synced_object!(link, adjacent_work_item, relative_position)
-          synced_moving_object = synced_object_for(link.work_item)
+          synced_moving_object = synced_object_for(link.work_item) || build_missing_epic_issue(link)
           return unless synced_moving_object
 
           sync_parent_change!(link, synced_moving_object)
@@ -64,6 +64,20 @@ module EE
           ::Gitlab::ErrorTracking.track_exception(error, namespace_id: issuable.namespace_id)
 
           raise ::WorkItems::SyncAsEpic::SyncAsEpicError
+        end
+
+        # A child that had no epic before this re-order has no legacy epic_issues row to move. Build it here, or the
+        # parent link is left without its legacy row: https://gitlab.com/gitlab-org/gitlab/-/issues/612058
+        # Epic children are synced through `epics.parent_id`, so they never have an epic_issues row.
+        def build_missing_epic_issue(link)
+          return if link.work_item.work_item_type.epic?
+
+          epic_issue = ::EpicIssue.find_or_initialize_from_parent_link(link)
+          # Without a position the row sorts to the bottom of the legacy tree, even when the parent link moved to
+          # the top. `ParentLinks::CreateService#handle_epic_issue` starts new rows the same way.
+          epic_issue&.move_to_start
+
+          epic_issue
         end
 
         def synced_object_for(work_item)

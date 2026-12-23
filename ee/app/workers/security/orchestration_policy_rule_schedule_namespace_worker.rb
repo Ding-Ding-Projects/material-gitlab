@@ -2,9 +2,13 @@
 
 module Security
   class OrchestrationPolicyRuleScheduleNamespaceWorker
-    BATCH_SIZE = 50
     include ApplicationWorker
     include Security::SecurityOrchestrationPolicies::CadenceChecker
+
+    BATCH_SIZE = 50
+    BATCH_DELAY = 5
+    # Delays wrap inside this window so jobs start within it, below the 15-minute cron interval.
+    SPREAD_WINDOW = 14.minutes.to_i
 
     feature_category :security_policy_management
 
@@ -28,20 +32,32 @@ module Security
 
       schedule.schedule_next_run!
 
+      batch_index = 0
       projects_in_batches(security_orchestration_policy_configuration) do |projects|
         bots_by_project_id = security_policy_bot_ids_by_project_ids(projects)
-        projects.each do |project|
-          user_id = bots_by_project_id[project.id]
-          next prepare_security_policy_bot_user(project) unless user_id
+        ready_projects, missing_bot_projects = projects.partition { |project| bots_by_project_id[project.id] }
+        missing_bot_projects.each { |project| prepare_security_policy_bot_user(project) }
 
-          with_context(project: project) do
-            Security::ScanExecutionPolicies::RuleScheduleWorker.perform_async(project.id, user_id, schedule.id)
-          end
-        end
+        enqueue_rule_schedule_workers(ready_projects, bots_by_project_id, schedule, batch_index)
+        batch_index += 1
       end
     end
 
     private
+
+    def enqueue_rule_schedule_workers(projects, bots_by_project_id, schedule, batch_index)
+      return if projects.empty?
+
+      arguments_proc = ->(project) { [project.id, bots_by_project_id[project.id], schedule.id] }
+      context_proc = ->(project) { { project: project } }
+
+      Security::ScanExecutionPolicies::RuleScheduleWorker.bulk_perform_in_with_contexts(
+        batch_delay(batch_index), projects, arguments_proc: arguments_proc, context_proc: context_proc)
+    end
+
+    def batch_delay(batch_index)
+      ((batch_index * BATCH_DELAY) % SPREAD_WINDOW) + BATCH_DELAY
+    end
 
     def should_run?(security_orchestration_policy_configuration, schedule)
       namespace_configuration?(security_orchestration_policy_configuration) && schedule_in_the_past?(schedule)

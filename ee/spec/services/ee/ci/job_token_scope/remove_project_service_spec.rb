@@ -88,8 +88,7 @@ RSpec.describe Ci::JobTokenScope::RemoveProjectService, feature_category: :conti
 
       before do
         allow(::Ci::JobToken::ProjectScopeLink).to receive(:for_source_and_target).and_return(project_link)
-        allow(project_link).to receive(:destroy).and_return(false)
-        allow(project_link).to receive(:errors).and_return(ActiveModel::Errors.new(project_link))
+        allow(project_link).to receive_messages(destroy: false, errors: ActiveModel::Errors.new(project_link))
         project_link.errors.add(:base, 'Custom error message')
       end
 

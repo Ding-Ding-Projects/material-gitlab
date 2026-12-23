@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: CI Platform
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: CI/CD analytics
 ---
 
@@ -96,7 +96,7 @@ This visualization helps you track the stability of your pipelines and identify 
 > To view CI/CD job performance metrics on GitLab Self-Managed and GitLab Dedicated instances, you must configure [ClickHouse](../../integration/clickhouse.md).
 
 CI/CD job performance trends enable developers to identify inefficient or problematic CI/CD jobs quickly. By including these capabilities
-directly in the GitLab UI, developers have the context to pinpoint and fix CI/CD performance problems
+directly in the GitLab UI, developers have the context to pinpoint and fix CI/CD performance problems.
 
 Job performance metrics let you identify bottlenecks, monitor job reliability, and focus optimization efforts on jobs with the highest
 impact on overall pipeline duration.
@@ -110,3 +110,8 @@ The job performance section displays metrics for each job in your pipelines for 
 
 By default, the table sorts by mean duration (longest running jobs first). The table shows 10 jobs per page with pagination controls.
 You can select any column header to sort by that metric, or use the search bar to find specific jobs by name.
+
+## Related topics
+
+- [Operations Dashboard](../operations_dashboard/_index.md)
+- [Environments Dashboard](../../ci/environments/environments_dashboard.md)

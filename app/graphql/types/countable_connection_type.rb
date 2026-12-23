@@ -15,6 +15,7 @@ module Types
     end
 
     def count(limit: nil)
+      limit ||= object.try(:default_count_limit)
       relation = object.items
 
       precomputed_count = relation.try(:precomputed_total_count)
@@ -48,4 +49,5 @@ module Types
       end
     end
   end
+  # rubocop: enable Graphql/AuthorizeTypes
 end

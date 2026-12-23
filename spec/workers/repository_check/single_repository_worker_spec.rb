@@ -12,7 +12,7 @@ RSpec.describe RepositoryCheck::SingleRepositoryWorker, feature_category: :sourc
 
   it 'skips when the project has no push events' do
     project = create(:project, :small_repo, :wiki_disabled)
-    project.events.destroy_all # rubocop: disable Cop/DestroyAll
+    project.events.destroy_all # rubocop: disable Cop/DestroyAll -- destroy_all is intended here so the project has no push events
 
     repository = instance_double(::Gitlab::Git::Repository)
     allow(::Gitlab::Git::Repository).to receive(:new)
@@ -101,7 +101,7 @@ RSpec.describe RepositoryCheck::SingleRepositoryWorker, feature_category: :sourc
       .with(project.repository_storage, "#{project.disk_path}.wiki.git", anything, anything, container: project)
       .and_return(repository)
 
-    subject.perform(project.id)
+    worker.perform(project.id)
 
     expect(project.reload.last_repository_check_failed).to be(false)
   end
@@ -110,7 +110,7 @@ RSpec.describe RepositoryCheck::SingleRepositoryWorker, feature_category: :sourc
     project = create(:project, :wiki_enabled)
     project.wiki.repository.raw.remove
 
-    subject.perform(project.id)
+    worker.perform(project.id)
 
     expect(project.reload.last_repository_check_failed).to be(false)
   end

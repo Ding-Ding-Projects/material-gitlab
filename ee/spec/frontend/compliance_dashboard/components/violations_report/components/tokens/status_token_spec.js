@@ -95,24 +95,35 @@ describe('StatusToken component', () => {
       expect(token.text()).toContain('Resolved');
     });
 
-    it('returns input value when status not found', () => {
-      const unknownValue = { data: 'unknown_status' };
-      createComponent({ value: unknownValue });
+    describe('when status not found', () => {
+      let unknownValue;
+      let token;
 
-      // The findActiveStatusName method should return the input value when status not found
-      const token = findFilteredSearchToken();
-      // Since we're using shallowMount, we can't easily test slot content
-      // Instead, verify the component receives the unknown value
-      expect(token.props('value')).toEqual(unknownValue);
+      beforeEach(() => {
+        unknownValue = { data: 'unknown_status' };
+        createComponent({ value: unknownValue });
+        token = findFilteredSearchToken();
+      });
+
+      it('returns input value', () => {
+        // Since we're using shallowMount, we can't easily test slot content
+        // Instead, verify the component receives the unknown value
+        expect(token.props('value')).toEqual(unknownValue);
+      });
     });
   });
 
-  it('emits select event when status is chosen', () => {
-    const token = findFilteredSearchToken();
+  describe('when status is chosen', () => {
+    let token;
 
-    token.vm.$emit('select', 'resolved');
+    beforeEach(() => {
+      token = findFilteredSearchToken();
+      token.vm.$emit('select', 'resolved');
+    });
 
-    expect(token.emitted('select')).toHaveLength(1);
-    expect(token.emitted('select')[0]).toEqual(['resolved']);
+    it('emits select event', () => {
+      expect(token.emitted('select')).toHaveLength(1);
+      expect(token.emitted('select')[0]).toEqual(['resolved']);
+    });
   });
 });

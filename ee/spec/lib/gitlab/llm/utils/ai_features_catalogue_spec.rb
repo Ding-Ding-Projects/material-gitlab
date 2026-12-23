@@ -109,6 +109,18 @@ RSpec.describe Gitlab::Llm::Utils::AiFeaturesCatalogue, feature_category: :ai_ab
       })
     end
 
+    it 'has correct definition for :ai_catalog_flow_agent_references' do
+      expect(list[:ai_catalog_flow_agent_references]).to eq({
+        service_class: nil,
+        prompt_class: nil,
+        feature_category: :workflow_catalog,
+        execute_method: nil,
+        maturity: :beta,
+        self_managed: true,
+        internal: true
+      })
+    end
+
     it 'has correct definition for :ai_catalog_third_party_flows' do
       expect(list[:ai_catalog_third_party_flows]).to eq({
         service_class: nil,
@@ -116,6 +128,18 @@ RSpec.describe Gitlab::Llm::Utils::AiFeaturesCatalogue, feature_category: :ai_ab
         feature_category: :workflow_catalog,
         execute_method: nil,
         maturity: :ga,
+        self_managed: true,
+        internal: true
+      })
+    end
+
+    it 'has correct definition for :project_memory' do
+      expect(list[:project_memory]).to eq({
+        service_class: nil,
+        prompt_class: nil,
+        feature_category: :duo_agent_platform,
+        execute_method: nil,
+        maturity: :beta,
         self_managed: true,
         internal: true
       })

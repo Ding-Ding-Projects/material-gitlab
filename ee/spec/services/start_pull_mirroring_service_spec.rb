@@ -33,7 +33,10 @@ RSpec.describe StartPullMirroringService, feature_category: :source_code_managem
       context 'when project mirror has been updated in the interval' do
         it 'schedules next execution' do
           freeze_time do
-            import_state.update!(last_update_at: (interval_minutes - 1).minutes.ago, last_successful_update_at: 10.minutes.ago)
+            import_state.update!(
+              last_update_at: (interval_minutes - 1).minutes.ago,
+              last_successful_update_at: 10.minutes.ago
+            )
 
             expect { execute }
               .to change { import_state.next_execution_timestamp }
@@ -45,7 +48,10 @@ RSpec.describe StartPullMirroringService, feature_category: :source_code_managem
 
       context 'when project mirror has been updated outside of the interval' do
         before do
-          import_state.update!(last_update_at: (interval_minutes + 1).minutes.ago, last_successful_update_at: 10.minutes.ago)
+          import_state.update!(
+            last_update_at: (interval_minutes + 1).minutes.ago,
+            last_successful_update_at: 10.minutes.ago
+          )
         end
 
         it_behaves_like 'force mirror update'

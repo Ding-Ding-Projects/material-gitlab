@@ -15,13 +15,13 @@ class Projects::Ci::LintsController < Projects::ApplicationController
     dry_run = safe_params[:dry_run]
 
     result = Gitlab::Ci::Lint
-      .new(project: @project, current_user: current_user)
+      .new(project: @project, current_user: current_user, surface: :web_lint_page)
       .legacy_validate(content, dry_run: dry_run)
 
     render json: ::Ci::Lint::ResultSerializer.new.represent(result)
   rescue Gitlab::Ci::Lint::RateLimitError
     response.set_header('Retry-After', Gitlab::ApplicationRateLimiter.period_for(:ci_lint).to_s)
-    render json: { error: _('This endpoint has been requested too many times. Try again later.') },
+    render json: { error: Gitlab::ApplicationRateLimiter.throttled_error_message },
       status: :too_many_requests
   end
 

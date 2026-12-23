@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSchema.types['TerraformStateVersion'] do
+RSpec.describe GitlabSchema.types['TerraformStateVersion'], feature_category: :infrastructure_as_code do
   include GraphqlHelpers
 
   it { expect(described_class.graphql_name).to eq('TerraformStateVersion') }
@@ -62,8 +62,7 @@ RSpec.describe GitlabSchema.types['TerraformStateVersion'] do
 
     context 'when user cannot read jobs' do
       before do
-        allow(Ability).to receive(:allowed?).and_call_original
-        allow(Ability).to receive(:allowed?).with(user, :read_commit_status, terraform_state.latest_version).and_return(false)
+        ProjectFeature.where(project_id: project.id).update_all(builds_access_level: ProjectFeature::DISABLED)
       end
 
       it_behaves_like 'returning latest version'

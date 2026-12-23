@@ -18,6 +18,7 @@ import ScanProfileTable from '~/security_configuration/components/scan_profiles/
 import DisableScanProfileConfirmationModal from 'ee/security_configuration/components/scan_profiles/disable_scan_profile_confirmation_modal.vue';
 import ScanProfileDetailsModal from 'ee/security_configuration/components/scan_profiles/scan_profile_details_modal.vue';
 import InsufficientPermissionsPopover from 'ee/security_configuration/components/scan_profiles/insufficient_permissions_popover.vue';
+import BusinessLogicScanModal from 'ee/security_configuration/components/scan_profiles/business_logic_scan_modal.vue';
 import ScanProfileLaunchModal from 'ee/security_configuration/components/scan_profiles/scan_profile_launch_modal.vue';
 import JobDetailsPopover from 'ee/security_configuration/components/scan_profiles/job_details_popover.vue';
 import LastScanCell from 'ee/security_configuration/components/scan_profiles/last_scan_cell.vue';
@@ -28,10 +29,23 @@ import projectProfilesQuery from 'ee/security_configuration/graphql/scan_profile
 import attachMutation from 'ee/security_configuration/graphql/scan_profiles/security_scan_profile_attach.mutation.graphql';
 import detachMutation from 'ee/security_configuration/graphql/scan_profiles/security_scan_profile_detach.mutation.graphql';
 import profileDetailsQuery from 'ee/security_configuration/graphql/scan_profiles/security_scan_profile.query.graphql';
+import scanEstimateQuery from 'ee/security_configuration/graphql/scan_profiles/project_business_logic_scan_estimate.query.graphql';
+import duoWorkflowStatusCheckQuery from 'ee/security_configuration/graphql/scan_profiles/project_duo_workflow_status_check.query.graphql';
+import runMutation from 'ee/security_configuration/graphql/scan_profiles/security_scan_profile_run.mutation.graphql';
 import scanProfileStatusesQuery from 'ee/security_configuration/graphql/scan_profiles/scan_profile_statuses.query.graphql';
-import { SCAN_PROFILE_I18N } from '~/security_configuration/constants';
+import variablesQuery from 'ee/security_configuration/graphql/scan_profiles/security_scan_profile_variables.query.graphql';
+import {
+  SCAN_PROFILE_I18N,
+  SCAN_PROFILE_SCANNER_HEALTH_ACTIVE,
+  SCAN_PROFILE_SCANNER_HEALTH_FAILED,
+} from '~/security_configuration/constants';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
-import { mockScanner, mockStatus } from './mock_data';
+import {
+  mockGroupUserPermissions,
+  mockScanner,
+  mockStatus,
+  mockVariablesByScanType,
+} from './mock_data';
 
 jest.mock('~/sentry/sentry_browser_wrapper');
 
@@ -53,6 +67,9 @@ describe('ScanProfileConfiguration', () => {
     gitlabRecommended: true,
     scanType: 'DEPENDENCY_SCANNING',
     triggers: ['MERGE_REQUEST_PIPELINE', 'DEFAULT_BRANCH_PIPELINE'],
+    projectCount: 0,
+    projectCountInNamespace: null,
+    triggerSettings: [],
     __typename: 'ScanProfileType',
   };
 
@@ -64,6 +81,7 @@ describe('ScanProfileConfiguration', () => {
         group: {
           id: 'gid://gitlab/Group/1',
           name: 'group',
+          userPermissions: mockGroupUserPermissions,
           availableSecurityScanProfiles: profiles,
           __typename: 'Group',
         },
@@ -77,6 +95,10 @@ describe('ScanProfileConfiguration', () => {
           id: mockProjectId,
           name: 'project',
           securityScanProfiles: profiles,
+          triageAndRemediationCoverage: {
+            capabilities: [],
+            __typename: 'TriageAndRemediationCoverage',
+          },
           __typename: 'Project',
         },
       },
@@ -93,16 +115,62 @@ describe('ScanProfileConfiguration', () => {
     });
 
   const createProfileDetailsResolver = (profile = mockScanner) =>
-    jest.fn().mockResolvedValue({ data: { securityScanProfile: profile } });
+    jest.fn().mockResolvedValue({
+      data: {
+        securityScanProfile: {
+          ...profile,
+          triggerSettings: profile.triggers.map((triggerType) => ({
+            triggerType,
+            configuration: null,
+            __typename: 'ScanProfileTriggerSetting',
+          })),
+        },
+      },
+    });
 
   const createScanProfileStatusesResolver = (statuses = []) =>
     jest.fn().mockResolvedValue({
       data: {
         project: {
+          id: mockProjectId,
           scanProfileStatuses: statuses,
         },
       },
     });
+
+  function createScanEstimateResponse(businessLogicScanEstimate) {
+    return {
+      data: {
+        project: {
+          id: mockProjectId,
+          businessLogicScanEstimate,
+        },
+      },
+    };
+  }
+
+  function createDuoWorkflowStatusCheckResponse(canStartWorkflow = true) {
+    return {
+      data: {
+        project: {
+          id: mockProjectId,
+          duoWorkflowStatusCheck: { createDuoWorkflowForCiAllowed: canStartWorkflow },
+        },
+      },
+    };
+  }
+
+  function createRunResolver({
+    errors = [],
+    workflow = {
+      id: 'gid://gitlab/Ai::DuoWorkflows::Workflow/7',
+      webPath: '/group/project/-/automate/agent-sessions/7',
+    },
+  } = {}) {
+    return jest.fn().mockResolvedValue({
+      data: { securityScanProfileRun: { errors, workflow: errors.length ? null : workflow } },
+    });
+  }
 
   const createComponent = ({
     availableProfilesResolver = createAvailableProfilesResolver(),
@@ -111,9 +179,13 @@ describe('ScanProfileConfiguration', () => {
     detachResolver = createDetachMutationResolver(),
     profileDetailsResolver = createProfileDetailsResolver(),
     scanProfileStatusesResolver = null,
+    scanEstimateResolver = jest.fn().mockResolvedValue(createScanEstimateResponse(null)),
+    duoWorkflowStatusCheckResolver = jest
+      .fn()
+      .mockResolvedValue(createDuoWorkflowStatusCheckResponse()),
+    runResolver = createRunResolver(),
     canApplyProfiles = true,
     securityScanProfilesLicensed = true,
-    glFeatures = {},
     statuses = [],
   } = {}) => {
     mockToastShow = jest.fn();
@@ -123,7 +195,18 @@ describe('ScanProfileConfiguration', () => {
       [projectProfilesQuery, projectProfilesResolver],
       [attachMutation, attachResolver],
       [detachMutation, detachResolver],
+      [scanEstimateQuery, scanEstimateResolver],
+      [duoWorkflowStatusCheckQuery, duoWorkflowStatusCheckResolver],
+      [runMutation, runResolver],
       [profileDetailsQuery, profileDetailsResolver],
+      [
+        variablesQuery,
+        jest.fn(({ scanType }) =>
+          Promise.resolve({
+            data: { securityScanProfileVariables: mockVariablesByScanType[scanType] ?? [] },
+          }),
+        ),
+      ],
       [
         scanProfileStatusesQuery,
         scanProfileStatusesResolver || createScanProfileStatusesResolver(statuses),
@@ -137,7 +220,6 @@ describe('ScanProfileConfiguration', () => {
         groupFullPath: 'group',
         canApplyProfiles,
         securityScanProfilesLicensed,
-        glFeatures,
       },
       mocks: {
         $toast: { show: mockToastShow },
@@ -169,7 +251,6 @@ describe('ScanProfileConfiguration', () => {
   const findLastScanLink = () => wrapper.findByTestId(`scanner-details-${mockStatus.id}`);
   const findLastScan = () => wrapper.findByTestId('last-scan');
   const findApplyProfileBtn = () => wrapper.findComponentByTestId('apply-profile-button');
-  const findDisableBtn = () => wrapper.findByTestId('disable-button');
   const findPreviewBtn = () => wrapper.findComponentByTestId('preview-button');
   const findAllLinks = () => wrapper.findAllComponents(GlLink);
   const findDisableDropdownItem = () =>
@@ -188,61 +269,68 @@ describe('ScanProfileConfiguration', () => {
   });
 
   describe('error handling', () => {
-    it('displays error message when available profiles query fails', async () => {
-      const errorResolver = jest.fn().mockRejectedValue(new Error('Query failed'));
-      createComponent({ availableProfilesResolver: errorResolver });
-      await waitForPromises();
-
-      expect(findAlert().exists()).toBe(true);
-      expect(findAlert().text()).toContain('Error loading profiles');
-    });
-
-    it('displays error message when project profiles query fails', async () => {
-      const errorResolver = jest.fn().mockRejectedValue(new Error('Query failed'));
-      createComponent({ projectProfilesResolver: errorResolver });
-      await waitForPromises();
-
-      expect(findAlert().exists()).toBe(true);
-      expect(findAlert().text()).toContain('Error loading profiles');
-    });
-
-    it('captures exception in Sentry when available profiles query fails', async () => {
-      const errorResolver = jest.fn().mockRejectedValue(new Error('Query failed'));
-      createComponent({ availableProfilesResolver: errorResolver });
-      await waitForPromises();
-
-      expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(Error));
-    });
-
-    it('captures exception in Sentry when project profiles query fails', async () => {
-      const errorResolver = jest.fn().mockRejectedValue(new Error('Query failed'));
-      createComponent({ projectProfilesResolver: errorResolver });
-      await waitForPromises();
-
-      expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(Error));
-    });
-
-    it('captures exception in Sentry when statuses query fails', async () => {
-      const errorResolver = jest.fn().mockRejectedValue(new Error('Query failed'));
-      createComponent({
-        scanProfileStatusesResolver: errorResolver,
-        glFeatures: { securityScanProfilesStatusIndicators: true },
+    describe('when available profiles query fails', () => {
+      beforeEach(async () => {
+        const errorResolver = jest.fn().mockRejectedValue(new Error('Query failed'));
+        createComponent({ availableProfilesResolver: errorResolver });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(Error));
+      it('displays error message', () => {
+        expect(findAlert().exists()).toBe(true);
+        expect(findAlert().text()).toContain('Error loading profiles');
+      });
+
+      it('captures the exception in Sentry', () => {
+        expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(Error));
+      });
     });
 
-    it('clears error alert when dismissed', async () => {
-      const errorResolver = jest.fn().mockRejectedValue(new Error('Query failed'));
-      createComponent({ availableProfilesResolver: errorResolver });
-      await waitForPromises();
+    describe('when project profiles query fails', () => {
+      beforeEach(async () => {
+        const errorResolver = jest.fn().mockRejectedValue(new Error('Query failed'));
+        createComponent({ projectProfilesResolver: errorResolver });
+        await waitForPromises();
+      });
 
-      expect(findAlert().exists()).toBe(true);
-      await findAlert().vm.$emit('dismiss');
-      await nextTick();
+      it('displays error message', () => {
+        expect(findAlert().exists()).toBe(true);
+        expect(findAlert().text()).toContain('Error loading profiles');
+      });
 
-      expect(findAlert().exists()).toBe(false);
+      it('captures the exception in Sentry', () => {
+        expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(Error));
+      });
+    });
+
+    describe('when statuses query fails', () => {
+      beforeEach(async () => {
+        const errorResolver = jest.fn().mockRejectedValue(new Error('Query failed'));
+        createComponent({
+          scanProfileStatusesResolver: errorResolver,
+        });
+        await waitForPromises();
+      });
+
+      it('captures exception in Sentry', () => {
+        expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(Error));
+      });
+    });
+
+    describe('when the error alert is dismissed', () => {
+      beforeEach(async () => {
+        const errorResolver = jest.fn().mockRejectedValue(new Error('Query failed'));
+        createComponent({ availableProfilesResolver: errorResolver });
+        await waitForPromises();
+      });
+
+      it('clears error alert', async () => {
+        expect(findAlert().exists()).toBe(true);
+        await findAlert().vm.$emit('dismiss');
+        await nextTick();
+
+        expect(findAlert().exists()).toBe(false);
+      });
     });
   });
 
@@ -263,49 +351,64 @@ describe('ScanProfileConfiguration', () => {
       );
     });
 
-    it('renders "No profile applied" when profile is not configured', async () => {
-      createComponent();
-      await waitForPromises();
-
-      expect(findAlert().exists()).toBe(false);
-      expect(findTable().exists()).toBe(true);
-      expect(wrapper.text()).toContain('No profile applied');
-    });
-
-    it('renders profile name as link when profile is configured', async () => {
-      createComponent({
-        projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
+    describe('when a profile is available but not configured', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
       });
-      await waitForPromises();
-      const profileLinks = findAllLinks().filter((link) => link.text() === mockScanner.name);
-      expect(profileLinks.length).toBeGreaterThan(0);
-    });
 
-    it('shows not configured status when profile is not attached', async () => {
-      createComponent();
-      await waitForPromises();
-
-      expect(wrapper.text()).toContain('Unconfigured');
-      expect(wrapper.text()).toContain('Apply profile to enable');
-    });
-
-    it('shows active status when profile is attached', async () => {
-      createComponent({
-        projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
+      it('renders the profile name', () => {
+        expect(findAlert().exists()).toBe(false);
+        expect(findTable().exists()).toBe(true);
+        expect(wrapper.text()).toContain('Secret Detection Profile');
+        expect(wrapper.text()).not.toContain('No profile applied');
       });
-      await waitForPromises();
-
-      expect(wrapper.text()).toContain('Active');
     });
 
-    it('renders Dependency Scanning profile when returned from API', async () => {
-      createComponent({
-        availableProfilesResolver: createAvailableProfilesResolver([mockDsProfile]),
-      });
-      await waitForPromises();
+    describe('when profile is configured', () => {
+      let profileLinks;
 
-      expect(wrapper.text()).toContain('DS');
-      expect(wrapper.text()).toContain('Dependency scanning');
+      beforeEach(async () => {
+        createComponent({
+          projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
+        });
+        await waitForPromises();
+        profileLinks = findAllLinks().filter((link) => link.text() === mockScanner.name);
+      });
+
+      it('renders profile name as link', () => {
+        expect(profileLinks.length).toBeGreaterThan(0);
+      });
+    });
+
+    describe('when the API returns a profile', () => {
+      it('renders Dependency Scanning profile', async () => {
+        createComponent({
+          availableProfilesResolver: createAvailableProfilesResolver([mockDsProfile]),
+        });
+        await waitForPromises();
+
+        expect(wrapper.text()).toContain('DS');
+        expect(wrapper.text()).toContain('Dependency scanning');
+      });
+
+      it('renders the Business logic profile', async () => {
+        createComponent({
+          availableProfilesResolver: createAvailableProfilesResolver([
+            {
+              ...mockDsProfile,
+              id: 'gid://gitlab/Security::ScanProfile/business_logic',
+              name: 'Business Logic (default)',
+              scanType: 'BUSINESS_LOGIC',
+              triggers: ['MERGE_REQUEST_PIPELINE'],
+            },
+          ]),
+        });
+        await waitForPromises();
+
+        expect(wrapper.text()).toContain('BL');
+        expect(wrapper.text()).toContain('Business logic');
+      });
     });
 
     it('filters out profiles with unknown scan types', async () => {
@@ -321,6 +424,27 @@ describe('ScanProfileConfiguration', () => {
       await waitForPromises();
 
       expect(wrapper.text()).not.toContain('Unknown Scanner Profile');
+    });
+
+    describe.each([true, false])('with the triage feature flag set to %s', (flag) => {
+      it('hides a triage and remediation profile', async () => {
+        window.gon.features = { triageAndRemediationProfilesUi: flag };
+        createComponent({
+          availableProfilesResolver: createAvailableProfilesResolver([
+            mockScanner,
+            {
+              ...mockScanner,
+              id: 'gid://gitlab/Security::ScanProfile/triage_and_remediation',
+              name: 'Triage and remediation (standard)',
+              scanType: 'TRIAGE_AND_REMEDIATION',
+            },
+          ]),
+        });
+        await waitForPromises();
+
+        expect(wrapper.text()).toContain('Secret Detection Profile');
+        expect(wrapper.text()).not.toContain('Triage and remediation (standard)');
+      });
     });
   });
 
@@ -354,17 +478,16 @@ describe('ScanProfileConfiguration', () => {
     });
   });
 
-  describe('with securityScanProfilesStatusIndicators feature flag', () => {
-    const createComponentWithFlag = (overrides = {}) =>
+  describe('status indicators', () => {
+    const createComponentWithProfile = (overrides = {}) =>
       createComponent({
-        glFeatures: { securityScanProfilesStatusIndicators: true },
         projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
         ...overrides,
       });
 
     describe('status cell (scanner health)', () => {
       it('shows humanized status text', async () => {
-        createComponentWithFlag({
+        createComponentWithProfile({
           statuses: [mockStatusWithStatus('ACTIVE')],
         });
         await waitForPromises();
@@ -372,7 +495,7 @@ describe('ScanProfileConfiguration', () => {
       });
 
       it('shows consecutive success count detail for active status', async () => {
-        createComponentWithFlag({
+        createComponentWithProfile({
           statuses: [mockStatusWithStatus('ACTIVE')],
         });
         await waitForPromises();
@@ -382,7 +505,7 @@ describe('ScanProfileConfiguration', () => {
       });
 
       it('shows correct status icon and class for active status', async () => {
-        createComponentWithFlag({
+        createComponentWithProfile({
           statuses: [mockStatusWithStatus('ACTIVE')],
         });
         await waitForPromises();
@@ -390,41 +513,94 @@ describe('ScanProfileConfiguration', () => {
       });
 
       it('shows consecutive failure count detail for failed status', async () => {
-        createComponentWithFlag({ statuses: [mockStatusWithStatus('FAILED')] });
+        createComponentWithProfile({ statuses: [mockStatusWithStatus('FAILED')] });
         await waitForPromises();
         expect(wrapper.text()).toContain('scans failed');
       });
 
-      it('shows "Awaiting first pipeline" when returning a pending status', async () => {
-        createComponentWithFlag({ statuses: [mockStatusWithStatus('PENDING')] });
-        await waitForPromises();
-        expect(wrapper.text()).toContain('Awaiting first pipeline');
-      });
-
-      it('shows correct status icon when returning a pending status', async () => {
-        createComponentWithFlag({ statuses: [mockStatusWithStatus('PENDING')] });
-        await waitForPromises();
-        expect(findStatusIcon().props('status')).toBe('pending');
-      });
-
-      it('shows "Unconfigured" when profile is not attached', async () => {
-        createComponentWithFlag({
-          statuses: [],
-          projectProfilesResolver: createProjectProfilesResolver([]),
+      describe('when returning a pending status', () => {
+        beforeEach(async () => {
+          createComponentWithProfile({ statuses: [mockStatusWithStatus('PENDING')] });
+          await waitForPromises();
         });
-        await waitForPromises();
-        expect(wrapper.text()).toContain('Unconfigured');
+
+        it('shows "Awaiting first pipeline"', () => {
+          expect(wrapper.text()).toContain('Awaiting first pipeline');
+        });
+
+        it('shows the pending status icon', () => {
+          expect(findStatusIcon().props('status')).toBe('pending');
+        });
+      });
+
+      describe('with a profile that posts review threads', () => {
+        const reviewProfile = {
+          ...mockScanner,
+          name: 'Security Review',
+          scanType: 'BUSINESS_LOGIC',
+          triggers: ['MERGE_REQUEST_PIPELINE'],
+          triggerSettings: [
+            {
+              triggerType: 'MERGE_REQUEST_PIPELINE',
+              configuration: { postReviewThreads: true, __typename: 'BusinessLogicConfiguration' },
+              __typename: 'ScanProfileTriggerSetting',
+            },
+          ],
+        };
+
+        const createComponentWithReviewProfile = (status) =>
+          createComponent({
+            availableProfilesResolver: createAvailableProfilesResolver([reviewProfile]),
+            projectProfilesResolver: createProjectProfilesResolver([reviewProfile]),
+            statuses: [mockStatusWithStatus(status)],
+          });
+
+        it('shows it as active while pending', async () => {
+          createComponentWithReviewProfile('PENDING');
+          await waitForPromises();
+
+          expect(findStatusIcon().props()).toMatchObject({
+            status: 'active',
+            detail: "Review threads only; findings aren't added to the Vulnerability Report",
+          });
+          expect(wrapper.text()).not.toContain('Awaiting first pipeline');
+        });
+
+        describe('when its scans fail', () => {
+          beforeEach(async () => {
+            createComponentWithReviewProfile('FAILED');
+            await waitForPromises();
+          });
+
+          it('shows it as failed', () => {
+            expect(findStatusIcon().props('status')).toBe('failed');
+          });
+        });
+      });
+
+      describe('when profile is not attached', () => {
+        beforeEach(async () => {
+          createComponentWithProfile({
+            statuses: [],
+            projectProfilesResolver: createProjectProfilesResolver([]),
+          });
+          await waitForPromises();
+        });
+
+        it('shows "Unconfigured"', () => {
+          expect(wrapper.text()).toContain('Unconfigured');
+        });
       });
 
       it('maps "not_configured" backend status to "unconfigured" in the UI', async () => {
-        createComponentWithFlag({ statuses: [mockStatusWithStatus('NOT_CONFIGURED')] });
+        createComponentWithProfile({ statuses: [mockStatusWithStatus('NOT_CONFIGURED')] });
         await waitForPromises();
         expect(findStatusIcon().props('status')).toBe('unconfigured');
         expect(wrapper.text()).toContain('Unconfigured');
       });
 
       it('shows "Coverage may be outdated" for stale status', async () => {
-        createComponentWithFlag({ statuses: [mockStatusWithStatus('STALE')] });
+        createComponentWithProfile({ statuses: [mockStatusWithStatus('STALE')] });
         await waitForPromises();
         expect(wrapper.text()).toContain('Coverage may be outdated');
       });
@@ -437,118 +613,143 @@ describe('ScanProfileConfiguration', () => {
         ['failed', 'Scan failed'],
         ['stale', 'Scan outdated'],
       ])('renders popover with "%s" title for %s status', async (status, expectedTitle) => {
-        createComponentWithFlag({ statuses: [mockStatusWithStatus(status)] });
+        createComponentWithProfile({ statuses: [mockStatusWithStatus(status)] });
         await waitForPromises();
         expect(findJobDetailsPopover().props('title')).toBe(expectedTitle);
       });
 
       it('returns empty string for unknown status', async () => {
-        createComponentWithFlag({ statuses: [mockStatusWithStatus('pending')] });
+        createComponentWithProfile({ statuses: [mockStatusWithStatus('pending')] });
         await waitForPromises();
         expect(findJobDetailsPopover().props('title')).toBe('');
       });
     });
 
     describe('lastScan cell', () => {
-      it('renders formatted last scan time when lastScanAt is present', async () => {
-        createComponentWithFlag({ statuses: [mockStatusWithStatus('ACTIVE')] });
-        await waitForPromises();
-        expect(findLastScan().text()).not.toBe('-');
+      describe('when lastScanAt is present', () => {
+        beforeEach(async () => {
+          createComponentWithProfile({ statuses: [mockStatusWithStatus('ACTIVE')] });
+          await waitForPromises();
+        });
+
+        it('renders formatted last scan time', () => {
+          expect(findLastScan().text()).not.toBe('-');
+        });
+
+        it('renders job details popover', () => {
+          expect(findJobDetailsPopover().exists()).toBe(true);
+        });
       });
 
-      it('renders "—" when lastScanAt is null', async () => {
-        createComponentWithFlag({
-          statuses: [{ ...mockStatusWithStatus('UNCONFIGURED'), lastScanAt: null }],
+      describe('when lastScanAt is null', () => {
+        beforeEach(async () => {
+          createComponentWithProfile({
+            statuses: [{ ...mockStatusWithStatus('UNCONFIGURED'), lastScanAt: null }],
+          });
+          await waitForPromises();
         });
-        await waitForPromises();
-        expect(wrapper.text()).toContain('—');
+
+        it('renders "—"', () => {
+          expect(wrapper.text()).toContain('—');
+        });
       });
 
       it('shows "View failed job #" link text for failed status', async () => {
-        createComponentWithFlag({ statuses: [mockStatusWithStatus('FAILED')] });
+        createComponentWithProfile({ statuses: [mockStatusWithStatus('FAILED')] });
         await waitForPromises();
         expect(wrapper.text()).toContain('View failed job #');
       });
 
       it('shows "View job #" link text for non-failed status', async () => {
-        createComponentWithFlag({ statuses: [mockStatusWithStatus('ACTIVE')] });
+        createComponentWithProfile({ statuses: [mockStatusWithStatus('ACTIVE')] });
         await waitForPromises();
         expect(wrapper.text()).toContain('View job #');
       });
 
-      it('renders job details popover when lastScanAt is present', async () => {
-        createComponentWithFlag({ statuses: [mockStatusWithStatus('ACTIVE')] });
-        await waitForPromises();
-        expect(findJobDetailsPopover().exists()).toBe(true);
-      });
-
-      it('shows popover when hovering the last scan link', async () => {
-        createComponentWithFlag({ statuses: [mockStatusWithStatus('ACTIVE')] });
-        await waitForPromises();
-
-        await findLastScanLink().trigger('mouseenter');
-        expect(findJobDetailsPopover().props('show')).toBe(true);
-      });
-
-      it('hides popover when mouse leaves the last scan link', async () => {
-        createComponentWithFlag({ statuses: [mockStatusWithStatus('ACTIVE')] });
-        await waitForPromises();
-
-        await findLastScanLink().trigger('mouseenter');
-        expect(findJobDetailsPopover().props('show')).toBe(true);
-
-        let timeoutCallback;
-        jest.spyOn(global, 'setTimeout').mockImplementation((cb) => {
-          timeoutCallback = cb;
+      describe('when hovering the last scan link', () => {
+        beforeEach(async () => {
+          createComponentWithProfile({ statuses: [mockStatusWithStatus('ACTIVE')] });
+          await waitForPromises();
         });
 
-        await findLastScanLink().trigger('mouseleave');
-        timeoutCallback();
-        await nextTick();
+        it('shows popover', async () => {
+          await findLastScanLink().trigger('mouseenter');
+          expect(findJobDetailsPopover().props('show')).toBe(true);
+        });
+      });
 
-        expect(findJobDetailsPopover().props('show')).toBe(false);
-        jest.restoreAllMocks();
+      describe('when mouse leaves the last scan link', () => {
+        beforeEach(async () => {
+          createComponentWithProfile({ statuses: [mockStatusWithStatus('ACTIVE')] });
+          await waitForPromises();
+        });
+
+        it('hides popover', async () => {
+          await findLastScanLink().trigger('mouseenter');
+          expect(findJobDetailsPopover().props('show')).toBe(true);
+
+          let timeoutCallback;
+          jest.spyOn(global, 'setTimeout').mockImplementation((cb) => {
+            timeoutCallback = cb;
+          });
+
+          await findLastScanLink().trigger('mouseleave');
+          timeoutCallback();
+          await nextTick();
+
+          expect(findJobDetailsPopover().props('show')).toBe(false);
+          jest.restoreAllMocks();
+        });
       });
     });
 
     describe('drawer', () => {
       it('does not render drawer initially', async () => {
-        createComponentWithFlag({ statuses: [mockStatusWithStatus('FAILED')] });
+        createComponentWithProfile({ statuses: [mockStatusWithStatus('FAILED')] });
         await waitForPromises();
 
         expect(findTroubleshootDrawer().exists()).toBe(false);
       });
 
-      it('opens drawer when open-drawer event is emitted from job details popover', async () => {
-        createComponentWithFlag({ statuses: [mockStatusWithStatus('FAILED')] });
-        await waitForPromises();
-        await findLastScanLink().trigger('mouseenter');
+      describe('when open-drawer event is emitted from job details popover', () => {
+        beforeEach(async () => {
+          createComponentWithProfile({ statuses: [mockStatusWithStatus('FAILED')] });
+          await waitForPromises();
+        });
 
-        const jobPopover = findJobDetailsPopover();
-        const mockJobData = { name: 'test-job', status: 'failed' };
-        jobPopover.vm.$emit('open-drawer', mockJobData);
-        await nextTick();
+        it('opens drawer', async () => {
+          await findLastScanLink().trigger('mouseenter');
 
-        expect(findTroubleshootDrawer().exists()).toBe(true);
-        expect(findJobDetailsPopover().props('show')).toBe(false);
+          const jobPopover = findJobDetailsPopover();
+          const mockJobData = { name: 'test-job', status: 'failed' };
+          jobPopover.vm.$emit('open-drawer', mockJobData);
+          await nextTick();
+
+          expect(findTroubleshootDrawer().exists()).toBe(true);
+          expect(findJobDetailsPopover().props('show')).toBe(false);
+        });
       });
 
-      it('closes drawer when close-drawer event is emitted', async () => {
-        createComponentWithFlag({ statuses: [mockStatusWithStatus('FAILED')] });
-        await waitForPromises();
+      describe('when close-drawer event is emitted', () => {
+        beforeEach(async () => {
+          createComponentWithProfile({ statuses: [mockStatusWithStatus('FAILED')] });
+          await waitForPromises();
+        });
 
-        await findLastScanLink().trigger('mouseenter');
-        findJobDetailsPopover().vm.$emit('open-drawer', { name: 'test-job', status: 'failed' });
-        await nextTick();
+        it('closes drawer', async () => {
+          await findLastScanLink().trigger('mouseenter');
+          findJobDetailsPopover().vm.$emit('open-drawer', { name: 'test-job', status: 'failed' });
+          await nextTick();
 
-        findTroubleshootDrawer().vm.$emit('close-drawer');
-        await nextTick();
+          findTroubleshootDrawer().vm.$emit('close-drawer');
+          await nextTick();
 
-        expect(findTroubleshootDrawer().exists()).toBe(false);
+          expect(findTroubleshootDrawer().exists()).toBe(false);
+        });
       });
 
       it('passes correct props to TroubleshootJobDrawer', async () => {
-        createComponentWithFlag({ statuses: [mockStatusWithStatus('FAILED')] });
+        createComponentWithProfile({ statuses: [mockStatusWithStatus('FAILED')] });
         await waitForPromises();
 
         const jobPopover = findJobDetailsPopover();
@@ -567,20 +768,26 @@ describe('ScanProfileConfiguration', () => {
   });
 
   describe('apply profile', () => {
-    it('calls attach mutation when apply button is clicked', async () => {
-      const attachResolver = createAttachMutationResolver();
-      createComponent({ attachResolver });
-      await waitForPromises();
+    describe('when apply button is clicked', () => {
+      let attachResolver;
 
-      expect(findApplyProfileBtn().exists()).toBe(true);
-      await findApplyProfileBtn().trigger('click');
-      await waitForPromises();
+      beforeEach(async () => {
+        attachResolver = createAttachMutationResolver();
+        createComponent({ attachResolver });
+        await waitForPromises();
+      });
 
-      expect(attachResolver).toHaveBeenCalledWith({
-        input: {
-          securityScanProfileId: mockScanner.id,
-          projectIds: [mockProjectId],
-        },
+      it('calls attach mutation', async () => {
+        expect(findApplyProfileBtn().exists()).toBe(true);
+        await findApplyProfileBtn().trigger('click');
+        await waitForPromises();
+
+        expect(attachResolver).toHaveBeenCalledWith({
+          input: {
+            securityScanProfileId: mockScanner.id,
+            projectIds: [mockProjectId],
+          },
+        });
       });
     });
 
@@ -608,17 +815,21 @@ describe('ScanProfileConfiguration', () => {
       expect(attachResolver).toHaveBeenCalled();
     });
 
-    it('shows error message when attach mutation throws error', async () => {
-      const attachResolver = jest.fn().mockRejectedValue(new Error('Network error'));
-      createComponent({ attachResolver });
-      await waitForPromises();
+    describe('when attach mutation throws error', () => {
+      beforeEach(async () => {
+        const attachResolver = jest.fn().mockRejectedValue(new Error('Network error'));
+        createComponent({ attachResolver });
+        await waitForPromises();
+      });
 
-      expect(findApplyProfileBtn().exists()).toBe(true);
-      await findApplyProfileBtn().trigger('click');
-      await waitForPromises();
+      it('shows error message', async () => {
+        expect(findApplyProfileBtn().exists()).toBe(true);
+        await findApplyProfileBtn().trigger('click');
+        await waitForPromises();
 
-      expect(findAlert().exists()).toBe(true);
-      expect(findAlert().text()).toContain('Error applying profile');
+        expect(findAlert().exists()).toBe(true);
+        expect(findAlert().text()).toContain('Error applying profile');
+      });
     });
 
     it('refetches statuses query after applying profile', async () => {
@@ -627,7 +838,6 @@ describe('ScanProfileConfiguration', () => {
       createComponent({
         attachResolver,
         scanProfileStatusesResolver: statusesResolver,
-        glFeatures: { securityScanProfilesStatusIndicators: true },
       });
       await waitForPromises();
 
@@ -648,59 +858,82 @@ describe('ScanProfileConfiguration', () => {
       expect(mockToastShow).toHaveBeenCalledWith(SCAN_PROFILE_I18N.successApplying);
     });
 
-    it('closes preview modal when profile is applied while modal is open', async () => {
-      const attachResolver = createAttachMutationResolver();
-      createComponent({
-        attachResolver,
-        projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
+    describe('when profile is applied while modal is open', () => {
+      let profileLinks;
+
+      beforeEach(async () => {
+        const attachResolver = createAttachMutationResolver();
+        createComponent({
+          attachResolver,
+          projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
+        });
+        await waitForPromises();
+        profileLinks = findAllLinks().filter((link) => link.text() === mockScanner.name);
       });
-      await waitForPromises();
 
-      const profileLinks = findAllLinks().filter((link) => link.text() === mockScanner.name);
-      await profileLinks.at(0).trigger('click');
-      expect(findDetailsModal().props('visible')).toBe(true);
+      it('closes preview modal', async () => {
+        await profileLinks.at(0).trigger('click');
+        expect(findDetailsModal().props('visible')).toBe(true);
 
-      findDetailsModal().vm.$emit('apply', mockScanner.id);
-      await waitForPromises();
+        findDetailsModal().vm.$emit('apply', mockScanner.id);
+        await waitForPromises();
 
-      expect(findDetailsModal().props('visible')).toBe(false);
+        expect(findDetailsModal().props('visible')).toBe(false);
+      });
     });
   });
 
   describe('detach profile', () => {
-    describe('without securityScanProfilesStatusIndicators feature flag', () => {
-      it('renders a plain Disable button (not inside a dropdown)', async () => {
+    it('renders Disable inside a 3-dot dropdown', async () => {
+      createComponent({
+        projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
+        statuses: [mockStatusWithStatus('ACTIVE')],
+      });
+      await waitForPromises();
+
+      expect(findDisableDropdownItem()).toBeDefined();
+    });
+
+    describe('when disable button is clicked', () => {
+      let disableItem;
+
+      beforeEach(async () => {
         createComponent({
           projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
+          statuses: [mockStatusWithStatus('ACTIVE')],
         });
         await waitForPromises();
-
-        expect(findDisableBtn().exists()).toBe(true);
-        expect(findDropdownItems()).toHaveLength(0);
+        disableItem = findDisableDropdownItem();
       });
 
-      it('opens disable modal when plain Disable button is clicked', async () => {
-        createComponent({
-          projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
-        });
-        await waitForPromises();
-
-        await findDisableBtn().trigger('click');
+      it('opens disable modal', async () => {
+        expect(disableItem).toBeDefined();
+        disableItem.vm.$emit('action');
         await nextTick();
 
         expect(findDisableModal().props('visible')).toBe(true);
-        expect(findDisableModal().props('scannerName')).toBe('Secret detection');
+        expect(findDisableModal().props('profileName')).toBe(mockScanner.name);
       });
+    });
 
-      it('calls detach mutation when confirmed in modal', async () => {
-        const detachResolver = createDetachMutationResolver();
+    describe('when confirmed in modal', () => {
+      let detachResolver;
+      let disableItem;
+
+      beforeEach(async () => {
+        detachResolver = createDetachMutationResolver();
         createComponent({
           projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
+          statuses: [mockStatusWithStatus('ACTIVE')],
           detachResolver,
         });
         await waitForPromises();
+        disableItem = findDisableDropdownItem();
+      });
 
-        await findDisableBtn().trigger('click');
+      it('calls detach mutation', async () => {
+        expect(disableItem).toBeDefined();
+        disableItem.vm.$emit('action');
         await waitForPromises();
 
         findDisableModal().vm.$emit('confirm');
@@ -713,14 +946,45 @@ describe('ScanProfileConfiguration', () => {
           },
         });
       });
+    });
 
-      it('closes modal when cancel is clicked', async () => {
+    it('detaches profile by calling the mutation', async () => {
+      const detachResolver = createDetachMutationResolver();
+      createComponent({
+        projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
+        statuses: [mockStatusWithStatus('ACTIVE')],
+        detachResolver,
+      });
+      await waitForPromises();
+
+      const disableItem = findDisableDropdownItem();
+      expect(disableItem).toBeDefined();
+      expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(false);
+      disableItem.vm.$emit('action');
+      await waitForPromises();
+
+      findDisableModal().vm.$emit('confirm');
+      await waitForPromises();
+
+      expect(detachResolver).toHaveBeenCalled();
+    });
+
+    describe('when cancel is clicked', () => {
+      let disableItem;
+
+      beforeEach(async () => {
         createComponent({
           projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
+          statuses: [mockStatusWithStatus('ACTIVE')],
         });
         await waitForPromises();
+        disableItem = findDisableDropdownItem();
+      });
 
-        await findDisableBtn().trigger('click');
+      it('closes modal', async () => {
+        expect(disableItem).toBeDefined();
+        expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(false);
+        disableItem.vm.$emit('action');
         await waitForPromises();
 
         findDisableModal().vm.$emit('cancel');
@@ -730,175 +994,80 @@ describe('ScanProfileConfiguration', () => {
       });
     });
 
-    describe('with securityScanProfilesStatusIndicators feature flag', () => {
-      it('renders Disable inside a 3-dot dropdown (not as a plain button)', async () => {
-        createComponent({
-          projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
-          glFeatures: { securityScanProfilesStatusIndicators: true },
-          statuses: [mockStatusWithStatus('ACTIVE')],
-        });
-        await waitForPromises();
-
-        expect(findDisableDropdownItem()).toBeDefined();
-        expect(findDisableBtn().exists()).toBe(false);
+    it('shows success toast after detaching profile', async () => {
+      const detachResolver = createDetachMutationResolver();
+      createComponent({
+        projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
+        statuses: [mockStatusWithStatus('ACTIVE')],
+        detachResolver,
       });
+      await waitForPromises();
 
-      it('opens disable modal when disable button is clicked', async () => {
-        createComponent({
-          projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
-          glFeatures: { securityScanProfilesStatusIndicators: true },
-          statuses: [mockStatusWithStatus('ACTIVE')],
-        });
-        await waitForPromises();
+      const disableItem = findDisableDropdownItem();
+      disableItem.vm.$emit('action');
+      await waitForPromises();
 
-        const disableItem = findDisableDropdownItem();
-        expect(disableItem).toBeDefined();
-        disableItem.vm.$emit('action');
-        await nextTick();
+      findDisableModal().vm.$emit('confirm');
+      await waitForPromises();
 
-        expect(findDisableModal().props('visible')).toBe(true);
-        expect(findDisableModal().props('scannerName')).toBe('Secret detection');
+      expect(mockToastShow).toHaveBeenCalledWith(SCAN_PROFILE_I18N.successDetaching);
+    });
+
+    it('refetches statuses query after detaching profile', async () => {
+      const statusesResolver = createScanProfileStatusesResolver();
+      const detachResolver = createDetachMutationResolver();
+      createComponent({
+        projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
+        statuses: [mockStatusWithStatus('ACTIVE')],
+        scanProfileStatusesResolver: statusesResolver,
+        detachResolver,
       });
+      await waitForPromises();
 
-      it('calls detach mutation when confirmed in modal', async () => {
-        const detachResolver = createDetachMutationResolver();
+      findDisableDropdownItem().vm.$emit('action');
+      await waitForPromises();
+
+      findDisableModal().vm.$emit('confirm');
+      await waitForPromises();
+
+      expect(statusesResolver).toHaveBeenCalledTimes(2);
+    });
+
+    describe.each([
+      ['failed', mockStatusWithStatus('FAILED')],
+      ['warning', mockStatusWithStatus('WARNING')],
+    ])('when the status is %s', (_, status) => {
+      beforeEach(async () => {
         createComponent({
           projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
-          glFeatures: { securityScanProfilesStatusIndicators: true },
-          statuses: [mockStatusWithStatus('ACTIVE')],
-          detachResolver,
-        });
-        await waitForPromises();
-
-        const disableItem = findDisableDropdownItem();
-        expect(disableItem).toBeDefined();
-        disableItem.vm.$emit('action');
-        await waitForPromises();
-
-        findDisableModal().vm.$emit('confirm');
-        await waitForPromises();
-
-        expect(detachResolver).toHaveBeenCalledWith({
-          input: {
-            securityScanProfileId: mockScanner.id,
-            projectIds: [mockProjectId],
-          },
-        });
-      });
-
-      it('detaches profile by calling the mutation', async () => {
-        const detachResolver = createDetachMutationResolver();
-        createComponent({
-          projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
-          statuses: [mockStatusWithStatus('ACTIVE')],
-          detachResolver,
-          glFeatures: { securityScanProfilesStatusIndicators: true },
-        });
-        await waitForPromises();
-
-        const disableItem = findDisableDropdownItem();
-        expect(disableItem).toBeDefined();
-        expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(false);
-        disableItem.vm.$emit('action');
-        await waitForPromises();
-
-        findDisableModal().vm.$emit('confirm');
-        await waitForPromises();
-
-        expect(detachResolver).toHaveBeenCalled();
-      });
-
-      it('closes modal when cancel is clicked', async () => {
-        createComponent({
-          projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
-          glFeatures: { securityScanProfilesStatusIndicators: true },
-          statuses: [mockStatusWithStatus('ACTIVE')],
-        });
-        await waitForPromises();
-
-        const disableItem = findDisableDropdownItem();
-        expect(disableItem).toBeDefined();
-        expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(false);
-        disableItem.vm.$emit('action');
-        await waitForPromises();
-
-        findDisableModal().vm.$emit('cancel');
-        await nextTick();
-
-        expect(findDisableModal().props('visible')).toBe(false);
-      });
-
-      it('shows success toast after detaching profile', async () => {
-        const detachResolver = createDetachMutationResolver();
-        createComponent({
-          projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
-          glFeatures: { securityScanProfilesStatusIndicators: true },
-          statuses: [mockStatusWithStatus('ACTIVE')],
-          detachResolver,
-        });
-        await waitForPromises();
-
-        const disableItem = findDisableDropdownItem();
-        disableItem.vm.$emit('action');
-        await waitForPromises();
-
-        findDisableModal().vm.$emit('confirm');
-        await waitForPromises();
-
-        expect(mockToastShow).toHaveBeenCalledWith(SCAN_PROFILE_I18N.successDetaching);
-      });
-
-      it('refetches statuses query after detaching profile', async () => {
-        const statusesResolver = createScanProfileStatusesResolver();
-        const detachResolver = createDetachMutationResolver();
-        createComponent({
-          projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
-          glFeatures: { securityScanProfilesStatusIndicators: true },
-          statuses: [mockStatusWithStatus('ACTIVE')],
-          scanProfileStatusesResolver: statusesResolver,
-          detachResolver,
-        });
-        await waitForPromises();
-
-        findDisableDropdownItem().vm.$emit('action');
-        await waitForPromises();
-
-        findDisableModal().vm.$emit('confirm');
-        await waitForPromises();
-
-        expect(statusesResolver).toHaveBeenCalledTimes(2);
-      });
-
-      it.each([
-        ['failed', mockStatusWithStatus('FAILED')],
-        ['warning', mockStatusWithStatus('WARNING')],
-      ])('shows troubleshoot failure item when status is %s', async (_, status) => {
-        createComponent({
-          projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
-          glFeatures: { securityScanProfilesStatusIndicators: true },
           statuses: [status],
         });
         await waitForPromises();
+      });
 
+      it('shows troubleshoot failure item', () => {
         const troubleshootItem = findDropdownItems().wrappers.find((item) =>
           item.text().includes('Troubleshoot'),
         );
         expect(troubleshootItem).toBeDefined();
       });
+    });
 
-      it.each([
-        ['active', mockStatusWithStatus('ACTIVE')],
-        ['stale', mockStatusWithStatus('STALE')],
-        ['unconfigured', mockStatusWithStatus('UNCONFIGURED')],
-        ['pending', mockStatusWithStatus('PENDING')],
-      ])('does not show troubleshoot failure item when status is %s', async (_, status) => {
+    describe.each([
+      ['active', mockStatusWithStatus('ACTIVE')],
+      ['stale', mockStatusWithStatus('STALE')],
+      ['unconfigured', mockStatusWithStatus('UNCONFIGURED')],
+      ['pending', mockStatusWithStatus('PENDING')],
+    ])('when the status is %s', (_, status) => {
+      beforeEach(async () => {
         createComponent({
           projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
-          glFeatures: { securityScanProfilesStatusIndicators: true },
           statuses: [status],
         });
         await waitForPromises();
+      });
 
+      it('does not show troubleshoot failure item', () => {
         const troubleshootItem = findDropdownItems().wrappers.find((item) =>
           item.text().includes('Troubleshoot'),
         );
@@ -908,55 +1077,68 @@ describe('ScanProfileConfiguration', () => {
   });
 
   describe('preview profile', () => {
-    it('opens details modal when preview button is clicked', async () => {
-      createComponent();
-      await waitForPromises();
-
-      expect(findPreviewBtn()).toBeDefined();
-      await findPreviewBtn().trigger('click');
-
-      expect(findDetailsModal().props('visible')).toBe(true);
-      expect(findDetailsModal().props('profileId')).toBe(mockScanner.id);
-    });
-
-    it('opens details modal when profile name link is clicked', async () => {
-      createComponent({
-        projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
+    describe('when preview button is clicked', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      const profileLinks = findAllLinks().filter((link) => link.text() === mockScanner.name);
-      expect(profileLinks.length).toBeGreaterThan(0);
-      await profileLinks.at(0).trigger('click');
+      it('opens details modal', async () => {
+        expect(findPreviewBtn()).toBeDefined();
+        await findPreviewBtn().trigger('click');
 
-      expect(findDetailsModal().props('visible')).toBe(true);
-      expect(findDetailsModal().props('profileId')).toBe(mockScanner.id);
-    });
-
-    it('tracks preview_scan_profile when preview button is clicked', async () => {
-      createComponent();
-      await waitForPromises();
-
-      const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
-      await findPreviewBtn().trigger('click');
-
-      expect(trackEventSpy).toHaveBeenCalledWith('preview_scan_profile', {}, undefined);
-    });
-
-    it('closes details modal when close event is emitted', async () => {
-      createComponent({
-        projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
+        expect(findDetailsModal().props('visible')).toBe(true);
+        expect(findDetailsModal().props('profileId')).toBe(mockScanner.id);
       });
-      await waitForPromises();
 
-      const profileLinks = findAllLinks().filter((link) => link.text() === mockScanner.name);
-      expect(profileLinks.length).toBeGreaterThan(0);
-      await profileLinks.at(0).trigger('click');
+      it('tracks preview_scan_profile', async () => {
+        const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+        await findPreviewBtn().trigger('click');
 
-      findDetailsModal().vm.$emit('close');
-      await nextTick();
+        expect(trackEventSpy).toHaveBeenCalledWith('preview_scan_profile', {}, undefined);
+      });
+    });
 
-      expect(findDetailsModal().props('visible')).toBe(false);
+    describe('when profile name link is clicked', () => {
+      let profileLinks;
+
+      beforeEach(async () => {
+        createComponent({
+          projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
+        });
+        await waitForPromises();
+        profileLinks = findAllLinks().filter((link) => link.text() === mockScanner.name);
+      });
+
+      it('opens details modal', async () => {
+        expect(profileLinks.length).toBeGreaterThan(0);
+        await profileLinks.at(0).trigger('click');
+
+        expect(findDetailsModal().props('visible')).toBe(true);
+        expect(findDetailsModal().props('profileId')).toBe(mockScanner.id);
+      });
+    });
+
+    describe('when close event is emitted', () => {
+      let profileLinks;
+
+      beforeEach(async () => {
+        createComponent({
+          projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
+        });
+        await waitForPromises();
+        profileLinks = findAllLinks().filter((link) => link.text() === mockScanner.name);
+      });
+
+      it('closes details modal', async () => {
+        expect(profileLinks.length).toBeGreaterThan(0);
+        await profileLinks.at(0).trigger('click');
+
+        findDetailsModal().vm.$emit('close');
+        await nextTick();
+
+        expect(findDetailsModal().props('visible')).toBe(false);
+      });
     });
 
     it('applies profile from details modal', async () => {
@@ -980,59 +1162,68 @@ describe('ScanProfileConfiguration', () => {
   });
 
   describe('permissions', () => {
-    it('shows lock icon and popover on apply button when user cannot apply profiles', async () => {
-      createComponent({ canApplyProfiles: false });
-      await waitForPromises();
+    describe('when user cannot apply profiles', () => {
+      it('shows lock icon and popover on apply button', async () => {
+        createComponent({ canApplyProfiles: false });
+        await waitForPromises();
 
-      expect(findApplyProfileBtn().text()).toContain('Apply default profile');
-      expect(findApplyProfileBtn().html()).toContain('lock');
-      expect(findPopover().exists()).toBe(true);
-      expect(findPopover().props('target')).toContain('apply-button');
-    });
-
-    it('shows lock icon and popover on disable button when user cannot apply profiles', async () => {
-      createComponent({
-        canApplyProfiles: false,
-        projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
-        glFeatures: { securityScanProfilesStatusIndicators: true },
-        statuses: [mockStatusWithStatus('ACTIVE')],
+        expect(findApplyProfileBtn().text()).toContain('Apply default profile');
+        expect(findApplyProfileBtn().html()).toContain('lock');
+        expect(findPopover().exists()).toBe(true);
+        expect(findPopover().props('target')).toContain('apply-button');
       });
-      await waitForPromises();
 
-      const disableItem = findDropdownItems().wrappers.find((item) =>
-        item.text().includes('Disable'),
-      );
-      expect(disableItem).toBeDefined();
-      expect(disableItem.html()).toContain('lock');
+      it('shows lock icon and popover on disable button', async () => {
+        createComponent({
+          canApplyProfiles: false,
+          projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
+          statuses: [mockStatusWithStatus('ACTIVE')],
+        });
+        await waitForPromises();
 
-      const popovers = wrapper.findAllComponents(InsufficientPermissionsPopover);
-      expect(popovers.length).toBeGreaterThan(0);
-      const disablePopover = popovers.wrappers.find((p) =>
-        p.props('target').includes('disable-button'),
-      );
-      expect(disablePopover).toBeDefined();
-    });
+        const disableItem = findDropdownItems().wrappers.find((item) =>
+          item.text().includes('Disable'),
+        );
+        expect(disableItem).toBeDefined();
+        expect(disableItem.html()).toContain('lock');
 
-    it('allows preview button to be clicked when user cannot apply profiles', async () => {
-      createComponent({ canApplyProfiles: false });
-      await waitForPromises();
-      expect(findPreviewBtn().props('disabled')).toBe(false);
+        const popovers = wrapper.findAllComponents(InsufficientPermissionsPopover);
+        expect(popovers.length).toBeGreaterThan(0);
+        const disablePopover = popovers.wrappers.find((p) =>
+          p.props('target').includes('disable-button'),
+        );
+        expect(disablePopover).toBeDefined();
+      });
+
+      it('allows preview button to be clicked', async () => {
+        createComponent({ canApplyProfiles: false });
+        await waitForPromises();
+        expect(findPreviewBtn().props('disabled')).toBe(false);
+      });
     });
   });
 
   describe('ScanProfileLaunchModal', () => {
-    it('renders when licensed', async () => {
-      createComponent({ securityScanProfilesLicensed: true });
-      await waitForPromises();
+    describe('when licensed', () => {
+      beforeEach(async () => {
+        createComponent({ securityScanProfilesLicensed: true });
+        await waitForPromises();
+      });
 
-      expect(wrapper.findComponent(ScanProfileLaunchModal).exists()).toBe(true);
+      it('renders', () => {
+        expect(wrapper.findComponent(ScanProfileLaunchModal).exists()).toBe(true);
+      });
     });
 
-    it('does not render when unlicensed', async () => {
-      createComponent({ securityScanProfilesLicensed: false });
-      await waitForPromises();
+    describe('when unlicensed', () => {
+      beforeEach(async () => {
+        createComponent({ securityScanProfilesLicensed: false });
+        await waitForPromises();
+      });
 
-      expect(wrapper.findComponent(ScanProfileLaunchModal).exists()).toBe(false);
+      it('does not render', () => {
+        expect(wrapper.findComponent(ScanProfileLaunchModal).exists()).toBe(false);
+      });
     });
   });
 
@@ -1048,23 +1239,31 @@ describe('ScanProfileConfiguration', () => {
     const multiProfileResolver = () =>
       createAvailableProfilesResolver([mockScanner, customSastProfile]);
 
-    it('renders one row per scan type when multiple profiles share a scan type', async () => {
-      createComponent({ availableProfilesResolver: multiProfileResolver() });
-      await waitForPromises();
+    describe('when multiple profiles share a scan type', () => {
+      beforeEach(async () => {
+        createComponent({ availableProfilesResolver: multiProfileResolver() });
+        await waitForPromises();
+      });
 
-      expect(findTable().props('tableItems')).toHaveLength(1);
+      it('renders one row per scan type', () => {
+        expect(findTable().props('tableItems')).toHaveLength(1);
+      });
     });
 
-    it('renders a profile picker when the scan type has multiple profiles and is not configured', async () => {
-      createComponent({ availableProfilesResolver: multiProfileResolver() });
-      await waitForPromises();
+    describe('when the scan type has multiple profiles and is not configured', () => {
+      beforeEach(async () => {
+        createComponent({ availableProfilesResolver: multiProfileResolver() });
+        await waitForPromises();
+      });
 
-      expect(findProfilePicker().exists()).toBe(true);
-      expect(findProfilePicker().props('selected')).toBe(mockScanner.id);
-      expect(findProfilePicker().props('items')).toEqual([
-        { value: mockScanner.id, text: mockScanner.name },
-        { value: customSastProfile.id, text: customSastProfile.name },
-      ]);
+      it('renders a profile picker', () => {
+        expect(findProfilePicker().exists()).toBe(true);
+        expect(findProfilePicker().props('selected')).toBe(mockScanner.id);
+        expect(findProfilePicker().props('items')).toEqual([
+          { value: mockScanner.id, text: mockScanner.name },
+          { value: customSastProfile.id, text: customSastProfile.name },
+        ]);
+      });
     });
 
     it('keeps default-profile labels while the recommended profile is selected', async () => {
@@ -1075,47 +1274,168 @@ describe('ScanProfileConfiguration', () => {
       expect(findPreviewBtn().attributes('title')).toBe(SCAN_PROFILE_I18N.previewDefault);
     });
 
-    it('switches to non-default labels when a non-recommended profile is picked', async () => {
-      createComponent({ availableProfilesResolver: multiProfileResolver() });
+    describe('when a non-recommended profile is picked', () => {
+      beforeEach(async () => {
+        createComponent({ availableProfilesResolver: multiProfileResolver() });
+        await waitForPromises();
+      });
+
+      it('switches to non-default labels', async () => {
+        findProfilePicker().vm.$emit('select', customSastProfile.id);
+        await nextTick();
+
+        expect(findApplyProfileBtn().text()).toContain(SCAN_PROFILE_I18N.applyProfile);
+        expect(findPreviewBtn().attributes('title')).toBe(SCAN_PROFILE_I18N.previewProfile);
+      });
+    });
+
+    it('uses non-default labels for a recommended profile that is not the default', async () => {
+      const businessLogic = {
+        ...mockScanner,
+        id: 'gid://gitlab/Security::ScanProfile/business_logic',
+        name: 'Business Logic (default)',
+        scanType: 'BUSINESS_LOGIC',
+        triggers: ['MERGE_REQUEST_PIPELINE'],
+      };
+      const securityReview = {
+        ...businessLogic,
+        id: 'gid://gitlab/Security::ScanProfile/business_logic_security_review',
+        name: 'Security Review',
+      };
+      createComponent({
+        availableProfilesResolver: createAvailableProfilesResolver([businessLogic, securityReview]),
+      });
       await waitForPromises();
 
-      findProfilePicker().vm.$emit('select', customSastProfile.id);
+      expect(findApplyProfileBtn().text()).toContain(SCAN_PROFILE_I18N.applyDefault);
+
+      findProfilePicker().vm.$emit('select', securityReview.id);
       await nextTick();
 
       expect(findApplyProfileBtn().text()).toContain(SCAN_PROFILE_I18N.applyProfile);
+      expect(findApplyProfileBtn().text()).not.toContain(SCAN_PROFILE_I18N.applyDefault);
       expect(findPreviewBtn().attributes('title')).toBe(SCAN_PROFILE_I18N.previewProfile);
     });
 
-    it('applies the picked profile when the listbox selection changes', async () => {
-      const attachResolver = createAttachMutationResolver();
-      createComponent({
-        availableProfilesResolver: multiProfileResolver(),
-        attachResolver,
+    describe('when the listbox selection changes', () => {
+      let attachResolver;
+
+      beforeEach(async () => {
+        attachResolver = createAttachMutationResolver();
+        createComponent({
+          availableProfilesResolver: multiProfileResolver(),
+          attachResolver,
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      findProfilePicker().vm.$emit('select', customSastProfile.id);
-      await nextTick();
-      findApplyProfileBtn().vm.$emit('click');
-      await waitForPromises();
+      it('applies the picked profile', async () => {
+        findProfilePicker().vm.$emit('select', customSastProfile.id);
+        await nextTick();
+        findApplyProfileBtn().vm.$emit('click');
+        await waitForPromises();
 
-      expect(attachResolver).toHaveBeenCalledWith({
-        input: {
-          securityScanProfileId: customSastProfile.id,
-          projectIds: [mockProjectId],
-        },
+        expect(attachResolver).toHaveBeenCalledWith({
+          input: {
+            securityScanProfileId: customSastProfile.id,
+            projectIds: [mockProjectId],
+          },
+        });
       });
     });
 
-    it('renders the applied-profile link (not the picker) when a profile is attached', async () => {
-      createComponent({
-        availableProfilesResolver: multiProfileResolver(),
-        projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
+    describe('when a profile is attached', () => {
+      beforeEach(async () => {
+        createComponent({
+          availableProfilesResolver: multiProfileResolver(),
+          projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findProfilePicker().exists()).toBe(false);
-      expect(findAllLinks().wrappers.some((link) => link.text() === mockScanner.name)).toBe(true);
+      it('renders the applied-profile link (not the picker)', () => {
+        expect(findProfilePicker().exists()).toBe(false);
+        expect(findAllLinks().wrappers.some((link) => link.text() === mockScanner.name)).toBe(true);
+      });
+    });
+
+    describe('when more than one profile of the scan type is attached', () => {
+      const customSastStatus = {
+        ...mockStatus,
+        id: customSastProfile.id,
+        status: 'FAILED',
+        buildId: 'gid://gitlab/CommitStatus/456',
+        scanProfile: { ...mockStatus.scanProfile, id: customSastProfile.id },
+      };
+
+      const findDisableDropdownItems = () =>
+        findDropdownItems().wrappers.filter((item) => item.text().includes('Disable'));
+
+      let detachResolver;
+
+      beforeEach(async () => {
+        detachResolver = createDetachMutationResolver();
+        createComponent({
+          availableProfilesResolver: multiProfileResolver(),
+          projectProfilesResolver: createProjectProfilesResolver([mockScanner, customSastProfile]),
+          statuses: [mockStatusWithStatus('ACTIVE'), customSastStatus],
+          detachResolver,
+        });
+        await waitForPromises();
+      });
+
+      it('renders adjacent rows for one scan type', async () => {
+        createComponent({
+          availableProfilesResolver: createAvailableProfilesResolver([
+            mockScanner,
+            mockDsProfile,
+            customSastProfile,
+          ]),
+          projectProfilesResolver: createProjectProfilesResolver([mockScanner, customSastProfile]),
+        });
+        await waitForPromises();
+
+        expect(
+          findTable()
+            .props('tableItems')
+            .map(({ id, isAdditionalProfile, hasAdditionalProfileBelow }) => ({
+              id,
+              isAdditionalProfile,
+              hasAdditionalProfileBelow,
+            })),
+        ).toEqual([
+          { id: mockScanner.id, isAdditionalProfile: false, hasAdditionalProfileBelow: true },
+          { id: customSastProfile.id, isAdditionalProfile: true, hasAdditionalProfileBelow: false },
+          { id: mockDsProfile.id, isAdditionalProfile: false, hasAdditionalProfileBelow: false },
+        ]);
+      });
+
+      it('renders the status of each attached profile', () => {
+        expect(
+          wrapper.findAllComponents(ScannerStatusIcon).wrappers.map((icon) => icon.props('status')),
+        ).toEqual([SCAN_PROFILE_SCANNER_HEALTH_ACTIVE, SCAN_PROFILE_SCANNER_HEALTH_FAILED]);
+      });
+
+      it('passes the clicked profile name to the modal', async () => {
+        findDisableDropdownItems()[1].vm.$emit('action');
+        await nextTick();
+
+        expect(findDisableModal().props('profileName')).toBe(customSastProfile.name);
+      });
+
+      it('calls detach for the clicked profile', async () => {
+        findDisableDropdownItems()[1].vm.$emit('action');
+        await nextTick();
+        findDisableModal().vm.$emit('confirm');
+        await waitForPromises();
+
+        expect(detachResolver).toHaveBeenCalledWith({
+          input: {
+            securityScanProfileId: customSastProfile.id,
+            projectIds: [mockProjectId],
+          },
+        });
+      });
     });
   });
 
@@ -1138,11 +1458,10 @@ describe('ScanProfileConfiguration', () => {
       });
     });
 
-    it('calls statuses query with correct variables when feature flag is enabled', () => {
+    it('calls statuses query with correct variables', () => {
       const resolver = createScanProfileStatusesResolver();
       createComponent({
         scanProfileStatusesResolver: resolver,
-        glFeatures: { securityScanProfilesStatusIndicators: true },
       });
 
       expect(resolver).toHaveBeenCalledWith({
@@ -1150,14 +1469,338 @@ describe('ScanProfileConfiguration', () => {
       });
     });
 
-    it('does not call statuses query when feature flag is disabled', () => {
-      const resolver = createScanProfileStatusesResolver();
-      createComponent({
-        scanProfileStatusesResolver: resolver,
-        glFeatures: {},
+    describe('when scan profiles are not licensed', () => {
+      let resolver;
+
+      beforeEach(() => {
+        resolver = createScanProfileStatusesResolver();
+        createComponent({
+          scanProfileStatusesResolver: resolver,
+          securityScanProfilesLicensed: false,
+        });
       });
 
-      expect(resolver).not.toHaveBeenCalled();
+      it('does not call statuses query', () => {
+        expect(resolver).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe('whole-repository scan', () => {
+    const blProfile = {
+      ...mockScanner,
+      id: 'gid://gitlab/Security::ScanProfile/bl',
+      name: 'Business Logic Profile',
+      scanType: 'BUSINESS_LOGIC',
+      triggers: ['MERGE_REQUEST_PIPELINE'],
+    };
+    const rangeEstimate = {
+      state: 'RANGE',
+      label:
+        'About 160-370 credits for a whole-repository scan at low effort (approximate, not a price)',
+    };
+    const findScanNowItem = () => wrapper.findByTestId('scan-now-item');
+    const findScanModal = () => wrapper.findComponent(BusinessLogicScanModal);
+
+    const setup = async ({
+      estimate = rangeEstimate,
+      attached = true,
+      canStartWorkflow = true,
+      ...options
+    } = {}) => {
+      createComponent({
+        availableProfilesResolver: createAvailableProfilesResolver([blProfile]),
+        projectProfilesResolver: createProjectProfilesResolver(attached ? [blProfile] : []),
+        scanEstimateResolver: jest.fn().mockResolvedValue(createScanEstimateResponse(estimate)),
+        duoWorkflowStatusCheckResolver: jest
+          .fn()
+          .mockResolvedValue(createDuoWorkflowStatusCheckResponse(canStartWorkflow)),
+        ...options,
+      });
+      await waitForPromises();
+    };
+
+    it('offers Scan now on an attached business logic profile', async () => {
+      await setup();
+
+      expect(findScanNowItem().exists()).toBe(true);
+    });
+
+    describe('when the estimate is null (feature flag off)', () => {
+      beforeEach(async () => {
+        await setup({ estimate: null });
+      });
+
+      it('hides Scan now', () => {
+        expect(findScanNowItem().exists()).toBe(false);
+      });
+    });
+
+    it('skips the Duo workflow status query for a null estimate', async () => {
+      const duoWorkflowStatusCheckResolver = jest.fn();
+      await setup({ estimate: null, duoWorkflowStatusCheckResolver });
+
+      expect(duoWorkflowStatusCheckResolver).not.toHaveBeenCalled();
+    });
+
+    it('hides Scan now and skips the estimate query for users who cannot apply profiles', async () => {
+      const scanEstimateResolver = jest.fn();
+      await setup({ canApplyProfiles: false, scanEstimateResolver });
+
+      expect(findScanNowItem().exists()).toBe(false);
+      expect(scanEstimateResolver).not.toHaveBeenCalled();
+    });
+
+    describe('when no business logic profile is applied', () => {
+      let scanEstimateResolver;
+
+      beforeEach(async () => {
+        scanEstimateResolver = jest.fn();
+        await setup({ attached: false, scanEstimateResolver });
+      });
+
+      it('skips the estimate query', () => {
+        expect(findScanNowItem().exists()).toBe(false);
+        expect(scanEstimateResolver).not.toHaveBeenCalled();
+      });
+    });
+
+    it('hides Scan now from users who cannot start a Duo workflow', async () => {
+      await setup({ canStartWorkflow: false });
+
+      expect(findScanNowItem().exists()).toBe(false);
+    });
+
+    it('does not offer Scan now for other scan types or query the estimate', async () => {
+      const scanEstimateResolver = jest.fn();
+      createComponent({
+        projectProfilesResolver: createProjectProfilesResolver([mockScanner]),
+        scanEstimateResolver,
+      });
+      await waitForPromises();
+
+      expect(findScanNowItem().exists()).toBe(false);
+      expect(scanEstimateResolver).not.toHaveBeenCalled();
+    });
+
+    it('confirms with the estimate before starting', async () => {
+      const runResolver = createRunResolver();
+      await setup({ runResolver });
+      await findScanNowItem().find('button').trigger('click');
+
+      expect(findScanModal().props()).toMatchObject({ visible: true, estimate: rangeEstimate });
+      expect(runResolver).not.toHaveBeenCalled();
+    });
+
+    it('starts the scan on confirm and links to the workflow', async () => {
+      const runResolver = createRunResolver();
+      await setup({ runResolver });
+      await findScanNowItem().find('button').trigger('click');
+      findScanModal().vm.$emit('confirm');
+      await waitForPromises();
+
+      expect(runResolver).toHaveBeenCalledWith({ input: { projectPath: 'group/project' } });
+      expect(wrapper.findByTestId('scan-started-link').attributes('href')).toBe(
+        '/group/project/-/automate/agent-sessions/7',
+      );
+    });
+
+    it('shows the actionable mutation error', async () => {
+      await setup({
+        runResolver: createRunResolver({
+          errors: [
+            'The top-level group has no GitLab Credits left. Add credits or wait for the next billing period, then run the scan again.',
+          ],
+        }),
+      });
+      await findScanNowItem().find('button').trigger('click');
+      findScanModal().vm.$emit('confirm');
+      await waitForPromises();
+
+      expect(findAlert().props('variant')).toBe('danger');
+      expect(findAlert().text()).toBe(
+        'The top-level group has no GitLab Credits left. Add credits or wait for the next billing period, then run the scan again.',
+      );
+      expect(wrapper.findByTestId('scan-started-alert').exists()).toBe(false);
+    });
+
+    it('keeps the scan start error until it is dismissed', async () => {
+      await setup({ runResolver: createRunResolver({ errors: ['Could not start.'] }) });
+      const setTimeoutSpy = jest.spyOn(global, 'setTimeout');
+      await findScanNowItem().find('button').trigger('click');
+      findScanModal().vm.$emit('confirm');
+      await waitForPromises();
+
+      expect(findAlert().text()).toBe('Could not start.');
+      expect(setTimeoutSpy).not.toHaveBeenCalledWith(expect.any(Function), 5000);
+
+      findAlert().vm.$emit('dismiss');
+      await nextTick();
+
+      expect(findAlert().exists()).toBe(false);
+      setTimeoutSpy.mockRestore();
+    });
+
+    describe('when the request fails', () => {
+      beforeEach(async () => {
+        await setup({ runResolver: jest.fn().mockRejectedValue(new Error('network')) });
+        await findScanNowItem().find('button').trigger('click');
+        findScanModal().vm.$emit('confirm');
+        await waitForPromises();
+      });
+
+      it('shows a generic error', () => {
+        expect(findAlert().text()).toBe('Could not start the scan. Please try again.');
+        expect(wrapper.findByTestId('scan-started-alert').exists()).toBe(false);
+      });
+    });
+
+    describe('when the scan modal emits cancel', () => {
+      beforeEach(async () => {
+        await setup();
+        await findScanNowItem().find('button').trigger('click');
+        findScanModal().vm.$emit('cancel');
+        await nextTick();
+      });
+
+      it('hides the modal', () => {
+        expect(findScanModal().props('visible')).toBe(false);
+      });
+    });
+
+    describe('when the scan has started', () => {
+      beforeEach(async () => {
+        await setup();
+        await findScanNowItem().find('button').trigger('click');
+        findScanModal().vm.$emit('confirm');
+        await waitForPromises();
+      });
+
+      it('clears the success alert once it is dismissed', async () => {
+        expect(wrapper.findByTestId('scan-started-alert').exists()).toBe(true);
+
+        findAlert().vm.$emit('dismiss');
+        await nextTick();
+
+        expect(wrapper.findByTestId('scan-started-alert').exists()).toBe(false);
+      });
+    });
+
+    it('does not start a second scan while one is starting', async () => {
+      const runResolver = jest.fn(() => new Promise(() => {}));
+      await setup({ runResolver });
+      await findScanNowItem().find('button').trigger('click');
+      findScanModal().vm.$emit('confirm');
+      await waitForPromises();
+      await findScanNowItem().find('button').trigger('click');
+
+      expect(findScanModal().props('visible')).toBe(false);
+      expect(runResolver).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows an in-progress alert while the scan is starting', async () => {
+      await setup({ runResolver: jest.fn(() => new Promise(() => {})) });
+      expect(wrapper.findByTestId('scan-starting-alert').exists()).toBe(false);
+
+      await findScanNowItem().find('button').trigger('click');
+      findScanModal().vm.$emit('confirm');
+      await waitForPromises();
+
+      expect(wrapper.findByTestId('scan-starting-alert').text()).toContain('Starting the scan');
+    });
+
+    it('removes the in-progress alert once the scan has started', async () => {
+      await setup();
+      await findScanNowItem().find('button').trigger('click');
+      findScanModal().vm.$emit('confirm');
+      await waitForPromises();
+
+      expect(wrapper.findByTestId('scan-starting-alert').exists()).toBe(false);
+    });
+
+    it('ignores a second confirm while a scan is starting', async () => {
+      const runResolver = jest.fn(() => new Promise(() => {}));
+      await setup({ runResolver });
+      await findScanNowItem().find('button').trigger('click');
+      findScanModal().vm.$emit('confirm');
+      findScanModal().vm.$emit('confirm');
+      await waitForPromises();
+
+      expect(runResolver).toHaveBeenCalledTimes(1);
+    });
+
+    describe('when the estimate query fails', () => {
+      beforeEach(async () => {
+        await setup({ scanEstimateResolver: jest.fn().mockRejectedValue(new Error('boom')) });
+      });
+
+      it('captures the exception and hides Scan now', () => {
+        expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(Error));
+        expect(findScanNowItem().exists()).toBe(false);
+      });
+    });
+
+    describe('with the Security Review preset, which only posts review threads', () => {
+      const securityReviewProfile = {
+        ...blProfile,
+        name: 'Security Review',
+        triggerSettings: [
+          {
+            triggerType: 'MERGE_REQUEST_PIPELINE',
+            configuration: { postReviewThreads: true, __typename: 'BusinessLogicConfiguration' },
+            __typename: 'ScanProfileTriggerSetting',
+          },
+        ],
+      };
+      const scanOnlyProfile = {
+        ...blProfile,
+        triggerSettings: [
+          {
+            triggerType: 'MERGE_REQUEST_PIPELINE',
+            configuration: { postReviewThreads: false, __typename: 'BusinessLogicConfiguration' },
+            __typename: 'ScanProfileTriggerSetting',
+          },
+        ],
+      };
+      const setupWith = async (profile, attached) => {
+        await setup({
+          attached,
+          availableProfilesResolver: createAvailableProfilesResolver([profile]),
+          projectProfilesResolver: createProjectProfilesResolver(attached ? [profile] : []),
+        });
+      };
+
+      it('offers Scan now on an attached scan-only profile', async () => {
+        await setupWith(scanOnlyProfile, true);
+
+        expect(findScanNowItem().exists()).toBe(true);
+      });
+
+      it('does not offer Scan now on the attached Security Review preset', async () => {
+        await setupWith(securityReviewProfile, true);
+
+        expect(findScanNowItem().exists()).toBe(false);
+      });
+
+      it('offers Scan now only on the scan-only row with both profiles attached', async () => {
+        const secondScanOnlyProfile = {
+          ...scanOnlyProfile,
+          id: 'gid://gitlab/Security::ScanProfile/bl_scan_only',
+          name: 'Business Logic Scan Only',
+        };
+        await setup({
+          availableProfilesResolver: createAvailableProfilesResolver([
+            securityReviewProfile,
+            secondScanOnlyProfile,
+          ]),
+          projectProfilesResolver: createProjectProfilesResolver([
+            securityReviewProfile,
+            secondScanOnlyProfile,
+          ]),
+        });
+
+        expect(wrapper.findAllByTestId('scan-now-item')).toHaveLength(1);
+      });
     });
   });
 });

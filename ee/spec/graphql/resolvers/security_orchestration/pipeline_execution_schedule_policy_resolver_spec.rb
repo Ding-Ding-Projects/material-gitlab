@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Resolvers::SecurityOrchestration::PipelineExecutionSchedulePolicyResolver, feature_category: :security_policy_management do
   include GraphqlHelpers
 
-  include_context 'orchestration policy context'
+  include_context 'with orchestration policy setup'
 
   let_it_be(:ref_project) { create(:project, :repository) }
   let(:content) { { project: ref_project.full_path, file: 'pipeline_execution_schedule_policy.yml' } }

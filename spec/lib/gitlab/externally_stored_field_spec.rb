@@ -11,7 +11,10 @@ RSpec.describe Gitlab::ExternallyStoredField, feature_category: :team_planning d
 
       create_table :_test_externally_stored_fields, force: true do |t|
         t.references :parent, foreign_key: { to_table: :_test_externally_stored_field_parents }
-        t.integer :file_store, limit: 2, null: false, default: 1
+        t.integer :content_file_store, limit: 2, null: false, default: 1
+        t.text :content_file
+        t.integer :summary_file_store, limit: 2, null: false, default: 1
+        t.text :summary_file
         t.integer :cached_markdown_version
         t.text :description
         t.text :description_html
@@ -35,10 +38,6 @@ RSpec.describe Gitlab::ExternallyStoredField, feature_category: :team_planning d
       def store_dir
         '_test_externally_stored_fields'
       end
-
-      def filename
-        "#{model.id}.json"
-      end
     end
   end
 
@@ -50,7 +49,7 @@ RSpec.describe Gitlab::ExternallyStoredField, feature_category: :team_planning d
       include Gitlab::ExternallyStoredField
 
       externally_stored_field :content
-      self.external_storage_uploader_class = uploader
+      mount_external_storage uploader
 
       def self.name
         'TestExternallyStoredModel'
@@ -116,16 +115,25 @@ RSpec.describe Gitlab::ExternallyStoredField, feature_category: :team_planning d
   end
 
   describe 'lazy loading' do
-    it 'does not load from storage until a field is accessed' do
+    let(:stored) do
       instance = model_class.create!
       instance.content = 'stored'
       instance.save!
 
-      reloaded = model_class.find(instance.id)
-      expect(reloaded.instance_variable_get(:@external_fields_loaded)).to be_nil
+      model_class.find(instance.id)
+    end
 
-      reloaded.content
-      expect(reloaded.instance_variable_get(:@external_fields_loaded)).to be true
+    it 'does not read from storage until a field is accessed' do
+      expect(stored).not_to receive(:read_external_payload)
+
+      stored.id
+    end
+
+    it 'reads from storage once however many times a field is accessed' do
+      expect(stored).to receive(:read_external_payload).once.and_call_original
+
+      stored.content
+      stored.content
     end
   end
 
@@ -137,6 +145,32 @@ RSpec.describe Gitlab::ExternallyStoredField, feature_category: :team_planning d
 
       reloaded = model_class.find(instance.id)
       expect(reloaded.content).to eq('round trip')
+    end
+
+    it 'reads back as nil when the stored document is not valid JSON' do
+      instance = model_class.create!
+      instance.content = 'round trip'
+      instance.save!
+      File.write(instance.content_file.path, 'this is not json')
+
+      expect(model_class.find(instance.id).content).to be_nil
+    end
+
+    it 'does not ask the store to delete a document that is not there' do
+      instance = model_class.create!
+      instance.content = 'temporary'
+      instance.save!
+
+      reloaded = model_class.find(instance.id)
+      expect(reloaded.content).to eq('temporary')
+      FileUtils.rm(reloaded.content_file.path)
+
+      expect(reloaded).not_to receive(:remove_content_file!)
+
+      reloaded.content = nil
+      reloaded.save!
+
+      expect(reloaded.reload[:content_file]).to be_nil
     end
 
     it 'updates stored values on save' do
@@ -158,6 +192,108 @@ RSpec.describe Gitlab::ExternallyStoredField, feature_category: :team_planning d
 
       expect(instance.changes).to be_empty
     end
+
+    it 'names the document after the payload' do
+      instance = model_class.create!
+      instance.content = 'named'
+      instance.save!
+
+      expect(instance.reload[:content_file]).to eq('content.json')
+    end
+
+    it 'keeps writing to the stored document name when it differs from the current default' do
+      instance = model_class.create!
+      instance.content = 'legacy'
+      instance.save!
+      stored_dir = File.dirname(instance.content_file.path)
+      FileUtils.mv(instance.content_file.path, File.join(stored_dir, 'legacy-name.json'))
+      instance.update_column(:content_file, 'legacy-name.json')
+
+      reloaded = model_class.find(instance.id)
+      expect(reloaded.content).to eq('legacy')
+
+      reloaded.content = 'still legacy'
+      reloaded.save!
+
+      expect(reloaded.reload[:content_file]).to eq('legacy-name.json')
+      expect(File.exist?(File.join(stored_dir, 'content.json'))).to be false
+      expect(model_class.find(instance.id).content).to eq('still legacy')
+    end
+  end
+
+  describe 'blank payloads' do
+    let(:markdown_class) do
+      uploader = uploader_class
+      Class.new(ApplicationRecord) do
+        self.table_name = '_test_externally_stored_fields'
+
+        include CacheMarkdownField
+        cache_markdown_field :content, storage: :external
+        mount_external_storage uploader
+
+        def self.name
+          'TestBlankPayloadModel'
+        end
+      end
+    end
+
+    before do
+      stub_commonmark_sourcepos_disabled
+    end
+
+    it 'stores nothing for a record created with no field values' do
+      instance = markdown_class.create!
+
+      expect(instance[:content_file]).to be_nil
+    end
+
+    it 'does not ask the store to remove a payload that was never written' do
+      instance = markdown_class.new
+
+      expect(instance).not_to receive(:remove_content_file!)
+
+      instance.save!
+    end
+
+    it 'removes the stored payload when every field is cleared' do
+      instance = markdown_class.create!(content: 'temporary')
+
+      stored_path = instance.content_file.path
+      expect(File.exist?(stored_path)).to be true
+
+      instance.update!(content: nil)
+
+      expect(File.exist?(stored_path)).to be false
+      expect(instance.reload[:content_file]).to be_nil
+    end
+
+    it 'reads back as nil after clearing' do
+      instance = markdown_class.create!(content: 'temporary')
+      instance.update!(content: nil)
+
+      expect(markdown_class.find(instance.id).content).to be_nil
+    end
+
+    it 'stores a payload again when a cleared field is repopulated' do
+      instance = markdown_class.create!(content: 'first')
+      instance.update!(content: nil)
+      instance.update!(content: 'second')
+
+      expect(markdown_class.find(instance.id).content).to eq('second')
+    end
+
+    it 'does not ask the store to delete a document that was never written' do
+      instance = markdown_class.create!
+      instance.update_column(:content_file, 'content.json')
+      instance.update_column(:cached_markdown_version, 0)
+
+      reloaded = markdown_class.find(instance.id)
+      expect(reloaded).not_to receive(:remove_content_file!)
+
+      reloaded.refresh_markdown_cache!
+
+      expect(reloaded.reload[:content_file]).to be_nil
+    end
   end
 
   describe 'cleanup on destroy' do
@@ -166,12 +302,25 @@ RSpec.describe Gitlab::ExternallyStoredField, feature_category: :team_planning d
       instance.content = 'doomed'
       instance.save!
 
-      stored_path = instance.send(:external_storage_uploader).path
+      stored_path = instance.content_file.path
       expect(File.exist?(stored_path)).to be true
 
       instance.destroy!
 
       expect(File.exist?(stored_path)).to be false
+    end
+
+    it 'reports a failing removal instead of raising out of the committed destroy' do
+      instance = model_class.create!
+      instance.content = 'doomed'
+      instance.save!
+
+      error = RuntimeError.new('object storage is down')
+      allow(instance).to receive(:remove_content_file!).and_raise(error)
+      expect(Gitlab::ErrorTracking).to receive(:track_exception).with(error)
+
+      expect { instance.destroy! }.not_to raise_error
+      expect(model_class).not_to exist(instance.id)
     end
   end
 
@@ -188,7 +337,7 @@ RSpec.describe Gitlab::ExternallyStoredField, feature_category: :team_planning d
     it 'falls through to super for AR attributes' do
       instance = model_class.create!
 
-      expect(instance[:file_store]).to eq(1)
+      expect(instance[:content_file_store]).to eq(1)
     end
   end
 
@@ -205,9 +354,93 @@ RSpec.describe Gitlab::ExternallyStoredField, feature_category: :team_planning d
     end
   end
 
-  describe '.externally_stored_fields' do
-    it 'returns the set of registered fields' do
-      expect(model_class.externally_stored_fields).to include(:content)
+  describe '.externally_stored_payloads' do
+    it 'maps each payload to the fields it holds' do
+      expect(model_class.externally_stored_payloads).to eq(content: Set[:content])
+    end
+  end
+
+  describe '.mount_external_storage' do
+    it 'rejects a mount declared before any externally stored field' do
+      uploader = uploader_class
+
+      expect do
+        Class.new(ApplicationRecord) do
+          self.table_name = '_test_externally_stored_fields'
+
+          include Gitlab::ExternallyStoredField
+
+          mount_external_storage uploader
+        end
+      end.to raise_error(ArgumentError, /must come last/)
+    end
+  end
+
+  describe 'one payload per field' do
+    let(:split_class) do
+      uploader = uploader_class
+      Class.new(ApplicationRecord) do
+        self.table_name = '_test_externally_stored_fields'
+
+        include Gitlab::ExternallyStoredField
+
+        externally_stored_field :content
+        externally_stored_field :summary
+        mount_external_storage uploader
+
+        def self.name
+          'TestSplitPayloadModel'
+        end
+      end
+    end
+
+    it 'gives each payload its own column and document' do
+      instance = split_class.create!(content: 'in content', summary: 'in summary')
+
+      expect(instance.reload[:content_file]).to eq('content.json')
+      expect(instance[:summary_file]).to eq('summary.json')
+      expect(Gitlab::Json::SafeParser.parse(instance.content_file.read)).to eq('content' => 'in content')
+      expect(Gitlab::Json::SafeParser.parse(instance.summary_file.read)).to eq('summary' => 'in summary')
+    end
+
+    it 'does not read a payload to serve a field from another payload' do
+      instance = split_class.create!(content: 'in content', summary: 'in summary')
+      reloaded = split_class.find(instance.id)
+
+      expect(reloaded).to receive(:read_external_payload).with(:content).once.and_call_original
+      expect(reloaded).not_to receive(:read_external_payload).with(:summary)
+
+      expect(reloaded.content).to eq('in content')
+    end
+
+    it 'does not rewrite a payload whose fields did not change' do
+      instance = split_class.create!(content: 'in content', summary: 'in summary')
+      instance.reload
+
+      expect(instance).to receive(:persist_external_payload).with(:content).and_call_original
+      expect(instance).not_to receive(:persist_external_payload).with(:summary)
+
+      instance.content = 'changed'
+      instance.save!
+    end
+
+    it 'reports storage per payload' do
+      instance = split_class.create!(content: 'in content')
+
+      expect(instance.reload.external_payload_stored?(:content)).to be true
+      expect(instance.external_payload_stored?(:summary)).to be false
+    end
+
+    it 'leaves the other payload alone when one is cleared' do
+      instance = split_class.create!(content: 'in content', summary: 'in summary')
+
+      instance.content = nil
+      instance.save!
+
+      reloaded = split_class.find(instance.id)
+      expect(reloaded.content).to be_nil
+      expect(reloaded.summary).to eq('in summary')
+      expect(reloaded.external_payload_stored?(:content)).to be false
     end
   end
 
@@ -251,7 +484,7 @@ RSpec.describe Gitlab::ExternallyStoredField, feature_category: :team_planning d
         include CacheMarkdownField
         cache_markdown_field :description
         cache_markdown_field :content, storage: :external
-        self.external_storage_uploader_class = uploader
+        mount_external_storage uploader
 
         def self.name
           'TestMixedStorageModel'
@@ -267,7 +500,7 @@ RSpec.describe Gitlab::ExternallyStoredField, feature_category: :team_planning d
         include CacheMarkdownField
         cache_markdown_field :content, storage: :external
         cache_markdown_field :description
-        self.external_storage_uploader_class = uploader
+        mount_external_storage uploader
 
         def self.name
           'TestReverseOrderMixedStorageModel'
@@ -286,6 +519,10 @@ RSpec.describe Gitlab::ExternallyStoredField, feature_category: :team_planning d
       expect(instance.externally_stored_field?(:description_html)).to be false
       expect(instance.externally_stored_field?(:content)).to be true
       expect(instance.externally_stored_field?(:content_html)).to be true
+    end
+
+    it 'keeps the rendered HTML in the same payload as its markdown field' do
+      expect(mixed_class.externally_stored_payloads).to eq(content: Set[:content, :content_html])
     end
 
     it 'round-trips both field types through create and reload' do
@@ -373,6 +610,29 @@ RSpec.describe Gitlab::ExternallyStoredField, feature_category: :team_planning d
       expect(reloaded.externally_stored_field?(:description)).to be false
       expect(reloaded.externally_stored_field?(:content)).to be true
     end
+
+    it 'refreshes the markdown cache into the field\'s own payload' do
+      instance = mixed_class.create!(description: 'a')
+      instance.content = 'stale'
+      instance.save!
+      instance.update_column(:cached_markdown_version, 0)
+
+      mixed_class.find(instance.id).refresh_markdown_cache!
+
+      expect(mixed_class.find(instance.id).content_html).to include('stale')
+    end
+
+    it 'does not rewrite the payload when a cache refresh renders the same HTML' do
+      instance = mixed_class.create!(description: 'a')
+      instance.content = 'unchanging'
+      instance.save!
+      instance.update_column(:cached_markdown_version, 0)
+
+      reloaded = mixed_class.find(instance.id)
+      expect(reloaded).not_to receive(:write_external_payload)
+
+      reloaded.refresh_markdown_cache!
+    end
   end
 
   describe 'with object storage enabled and direct upload' do
@@ -385,21 +645,21 @@ RSpec.describe Gitlab::ExternallyStoredField, feature_category: :team_planning d
       )
     end
 
-    it 'persists file_store as REMOTE when saving with object storage configured' do
+    it 'persists the payload store as REMOTE when saving with object storage configured' do
       instance = model_class.create!
       instance.content = 'goes remote'
       instance.save!
 
-      expect(instance.reload[:file_store]).to eq(ObjectStorage::Store::REMOTE)
+      expect(instance.reload[:content_file_store]).to eq(ObjectStorage::Store::REMOTE)
     end
 
-    it 'reads content from remote storage when file_store is REMOTE' do
+    it 'reads content from remote storage when the payload store is REMOTE' do
       instance = model_class.create!
       payload = { 'content' => 'lives remote' }
 
-      uploader = uploader_class.new(instance, :file)
+      uploader = uploader_class.new(instance, :content_file)
       uploader.store!(CarrierWaveStringFile.new(Gitlab::Json.dump(payload)))
-      instance.update_column(:file_store, ObjectStorage::Store::REMOTE)
+      instance.update_columns(content_file: uploader.filename, content_file_store: ObjectStorage::Store::REMOTE)
 
       reloaded = model_class.find(instance.id)
       expect(reloaded.content).to eq('lives remote')
@@ -407,7 +667,7 @@ RSpec.describe Gitlab::ExternallyStoredField, feature_category: :team_planning d
 
     it 'returns nil for missing remote blob without raising' do
       instance = model_class.create!
-      instance.update_column(:file_store, ObjectStorage::Store::REMOTE)
+      instance.update_column(:content_file_store, ObjectStorage::Store::REMOTE)
 
       reloaded = model_class.find(instance.id)
 
@@ -415,24 +675,41 @@ RSpec.describe Gitlab::ExternallyStoredField, feature_category: :team_planning d
       expect(reloaded.content).to be_nil
     end
 
-    it 'does not overwrite file_store on an unrelated save' do
+    it 'does not overwrite the payload store on an unrelated save' do
       instance = model_class.create!
       instance.content = 'stored remotely'
       instance.save!
 
-      expect(instance.reload[:file_store]).to eq(ObjectStorage::Store::REMOTE)
+      expect(instance.reload[:content_file_store]).to eq(ObjectStorage::Store::REMOTE)
 
-      # Simulate config change: object storage disabled between saves
+      # Simulate config change: direct upload disabled between saves
+      stub_object_storage_uploader(
+        config: Gitlab.config.uploads.object_store,
+        uploader: uploader_class,
+        enabled: true,
+        direct_upload: false
+      )
+
+      # Save an unrelated attribute; content_file_store must not change.
+      instance.update!(description: 'unrelated change')
+
+      expect(instance.reload[:content_file_store]).to eq(ObjectStorage::Store::REMOTE)
+    end
+
+    it 'raises on save once object storage is disabled but a payload is already remote' do
+      instance = model_class.create!
+      instance.content = 'stored remotely'
+      instance.save!
+      instance.reload
+
       stub_object_storage_uploader(
         config: Gitlab.config.uploads.object_store,
         uploader: uploader_class,
         enabled: false
       )
 
-      # Save an unrelated attribute; file_store must not change.
-      instance.update!(description: 'unrelated change')
-
-      expect(instance.reload[:file_store]).to eq(ObjectStorage::Store::REMOTE)
+      expect { instance.update!(description: 'unrelated change') }
+        .to raise_error(RuntimeError, /Object Storage is not enabled/)
     end
   end
 end

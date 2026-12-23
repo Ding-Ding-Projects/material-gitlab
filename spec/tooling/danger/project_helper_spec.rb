@@ -19,18 +19,22 @@ RSpec.describe Tooling::Danger::ProjectHelper, feature_category: :tooling do
 
   before do
     allow(project_helper).to receive(:helper).and_return(fake_helper)
-    allow(fake_helper).to receive(:config).and_return(double(files_to_category: described_class::CATEGORIES))
+    config = instance_double(Gitlab::Dangerfiles::Config, files_to_category: described_class::CATEGORIES)
+    allow(fake_helper).to receive(:config).and_return(config)
   end
 
   describe '#categories_for_file' do
     using RSpec::Parameterized::TableSyntax
 
     before do
-      allow(fake_git).to receive(:diff_for_file).with(instance_of(String)) { double(:diff, patch: "+ count(User.active)") }
+      allow(fake_git).to receive(:diff_for_file).with(instance_of(String)) do
+        instance_double(Git::Diff::DiffFile, patch: "+ count(User.active)")
+      end
     end
 
     where(:path, :expected_categories) do
       'doc/api/graphql/reference/_index.md'              | [:docs, :backend]
+      'doc/api/graphql/reference/queries.md'             | [:docs, :backend]
       'doc/api/graphql/reference/some_other_file.txt'    | [:docs, :backend]
       'doc/api/openapi/openapi.yaml'                     | [:docs, :backend]
       'doc/api/openapi/any_other_file.yaml'              | [:docs, :backend]
@@ -62,12 +66,15 @@ RSpec.describe Tooling::Danger::ProjectHelper, feature_category: :tooling do
 
       'app/assets/foo'                   | [:frontend]
       'app/views/foo'                    | [:frontend, :backend]
+      'app/assets/javascripts/lib/utils/path_helpers/core.js'       | [:none]
+      'app/assets/javascripts/lib/utils/path_helpers/explore.js'    | [:none]
+      'ee/app/assets/javascripts/lib/utils/path_helpers/explore.js' | [:none]
+      'lib/gitlab/js_routes.rb'                                     | [:frontend, :backend]
       'public/-/graphql/introspection_result.json'               | [:backend]
       'public/-/graphql/introspection_result_no_deprecated.json' | [:backend]
       'public/foo'                       | [:frontend]
       'scripts/frontend/foo'             | [:frontend]
       'spec/frontend/bar'                | [:frontend]
-      'spec/frontend_integration/bar'    | [:frontend]
       'vendor/assets/foo'                | [:frontend]
       'babel.config.js'                  | [:frontend]
       'jest.config.js'                   | [:frontend]
@@ -75,6 +82,8 @@ RSpec.describe Tooling::Danger::ProjectHelper, feature_category: :tooling do
       'yarn.lock'                        | [:frontend]
       'config/foo.js'                    | [:frontend]
       'config/deep/foo.js'               | [:frontend]
+      'config/foo.mjs'                   | [:frontend]
+      'config/deep/foo.cjs'              | [:frontend]
 
       'app/components/pajamas/empty_state_component.html.haml'    | [:frontend, :backend]
       'ee/app/components/pajamas/empty_state_component.html.haml' | [:frontend, :backend]
@@ -84,7 +93,6 @@ RSpec.describe Tooling::Danger::ProjectHelper, feature_category: :tooling do
       'ee/app/assets/foo'                | [:frontend]
       'ee/app/views/foo'                 | [:frontend, :backend]
       'ee/spec/frontend/bar'             | [:frontend]
-      'ee/spec/frontend_integration/bar' | [:frontend]
 
       'app/models/foo'             | [:backend]
       'bin/foo'                    | [:backend]
@@ -156,6 +164,9 @@ RSpec.describe Tooling::Danger::ProjectHelper, feature_category: :tooling do
       'spec/lib/gitlab/database_spec.rb'                                               | [:database, :backend]
       'spec/lib/gitlab/database/foo_spec.rb'                                           | [:database, :backend]
       'spec/lib/gitlab/database/foo/bar_spec.rb'                                       | [:database, :backend]
+      'lib/gitlab/analytics/aggregation/active_record/engine.rb'                       | [:database, :backend]
+      'spec/lib/gitlab/analytics/aggregation/active_record/engine_spec.rb'             | [:database, :backend]
+      'lib/gitlab/analytics/aggregation/click_house/engine.rb'                         | [:backend]
       'ee/spec/lib/gitlab/database_spec.rb'                                            | [:database, :backend]
       'ee/spec/lib/gitlab/database/foo_spec.rb'                                        | [:database, :backend]
       'ee/spec/lib/ee/gitlab/database_spec.rb'                                         | [:database, :backend]
@@ -177,11 +188,13 @@ RSpec.describe Tooling::Danger::ProjectHelper, feature_category: :tooling do
 
       'locale/gitlab.pot' | [:none]
 
-      'FOO'          | [:none]
-      'foo'          | [:none]
+      'FOO' | [:none]
+      'foo' | [:none]
 
       'foo/bar.rb'  | [:backend]
       'foo/bar.js'  | [:frontend]
+      'foo/bar.mjs' | [:frontend]
+      'foo/bar.cjs' | [:frontend]
       'foo/bar.txt' | [:none]
       'foo/bar.md'  | [:none]
 
@@ -264,6 +277,55 @@ RSpec.describe Tooling::Danger::ProjectHelper, feature_category: :tooling do
 
       'app/views/layouts/header/_default.html.haml' | [:frontend, :backend]
       'app/views/layouts/header/_default.html.erb'  | [:frontend, :backend]
+
+      'domains/cd/app/assets/foo'                                    | [:frontend]
+      'domains/cd/ee/app/assets/foo'                                 | [:frontend]
+      'domains/cd/app/views/foo'                                     | [:frontend, :backend]
+      'domains/cd/ee/app/views/foo'                                  | [:frontend, :backend]
+      'domains/cd/app/views/foo/icon.svg'                            | [:frontend]
+      'domains/cd/app/components/foo_component.rb'                   | [:frontend, :backend]
+      'domains/cd/ee/app/components/foo_component.html.haml'         | [:frontend, :backend]
+      'domains/cd/spec/frontend/bar'                                 | [:frontend]
+      'domains/cd/ee/spec/frontend/bar'                              | [:frontend]
+      'domains/cd/spec/contracts/consumer/foo'                       | [:frontend]
+      'domains/cd/spec/contracts/provider/foo'                       | [:backend]
+      'domains/cd/app/models/foo'                                    | [:backend]
+      'domains/cd/ee/app/foo'                                        | [:backend]
+      'domains/cd/lib/foo'                                           | [:backend]
+      'domains/cd/ee/lib/foo'                                        | [:backend]
+      'domains/cd/spec/foo'                                          | [:backend]
+      'domains/cd/ee/spec/foo/bar'                                   | [:backend]
+      'domains/cd/spec/migrations/foo'                               | [:database]
+      'domains/cd/ee/spec/migrations/foo'                            | [:database]
+      'domains/cd/spec/features/foo'                                 | [:backend]
+      'domains/cd/ee/spec/features/foo'                              | [:backend]
+      'domains/cd/spec/support/shared_examples/features/foo'         | [:backend]
+      'domains/cd/spec/support/shared_contexts/features/foo'         | [:backend]
+      'domains/cd/ee/spec/support/helpers/features/foo'              | [:backend]
+      'domains/cd/app/finders/foo_finder.rb'                         | [:database, :backend]
+      'domains/cd/ee/app/finders/foo_finder.rb'                      | [:database, :backend]
+      'domains/cd/app/finders/integrations/foo_finder.rb'            | [:database, :backend]
+      'domains/cd/lib/gitlab/database/foo'                           | [:database, :backend]
+      'domains/cd/ee/lib/ee/gitlab/background_migration/foo'         | [:database, :backend]
+      'domains/cd/spec/db/foo'                                       | [:database, :backend]
+      'domains/cd/spec/lib/gitlab/database/foo_spec.rb'              | [:database, :backend]
+      'domains/cd/lib/gitlab/usage_data_counters/foo.yml'            | [:analytics_instrumentation]
+      'domains/cd/lib/gitlab/usage_data_counters/foo.rb'             | [:backend, :analytics_instrumentation]
+      'domains/cd/lib/gitlab/usage/foo.rb'                           | [:backend, :analytics_instrumentation]
+      'domains/cd/ee/lib/ee/gitlab/tracking/foo.rb'                  | [:backend, :analytics_instrumentation]
+      'domains/cd/app/assets/javascripts/tracking/foo.js'            | [:frontend, :analytics_instrumentation]
+      'domains/cd/spec/lib/gitlab/usage/foo_spec.rb'                 | [:backend, :analytics_instrumentation]
+      'domains/cd/app/controllers/jira_connect/foo_controller.rb'    | [:project_management, :backend]
+      'domains/cd/app/controllers/oauth/jira/foo_controller.rb'      | [:project_management, :backend]
+      'domains/cd/app/models/jira_connect_foo.rb'                    | [:project_management, :backend]
+      'domains/cd/ee/app/finders/integrations/jira/foo_finder.rb'    | [:project_management, :database, :backend]
+      'domains/cd/lib/atlassian/foo.rb'                              | [:project_management, :backend]
+      'domains/cd/spec/models/jira_connect_foo_spec.rb'              | [:project_management, :backend]
+      'domains/cd/app/views/jira_connect/foo.html.haml'              | [:project_management, :frontend]
+      'domains/cd/app/finders/integration_foo_finder.rb'             | [:backend]
+      'domains/cd/lib/gitlab/database/integration_foo.rb'            | [:backend]
+      'domains/cd/app/views/projects/integrations/foo.html.haml'     | [:frontend]
+      'domains/cd/ee/app/views/projects/hooks/index.html.haml'       | [:frontend]
     end
 
     with_them do
@@ -294,11 +356,13 @@ RSpec.describe Tooling::Danger::ProjectHelper, feature_category: :tooling do
         [:database, :backend]                             | '+ .upsert({ name: "blah" })'                  | ['app/foo/bar.rb']
         [:database, :backend]                             | '+ .delete_all'                                | ['app/foo/bar.rb']
         [:database, :backend]                             | '+ .destroy_all'                               | ['app/foo/bar.rb']
+        [:database, :backend]                             | '+ .delete_all'                                | ['domains/cd/app/foo/bar.rb', 'domains/cd/ee/lib/foo.rb']
         [:database]                 | '+ add_column :integrations, :foo, :text'      | ['db/migrate/foo.rb']
         [:database]                 | '+ create_table :zentao_tracker_data do |t|'   | ['ee/db/post_migrate/foo.rb']
         [:backend]                  | '+ Integrations::Foo'                          | ['app/foo/bar.rb']
         [:backend]                  | '+ project.execute_hooks(foo, :bar)'           | ['ee/lib/ee/foo.rb']
         [:backend]                  | '+ project.execute_integrations(foo, :bar)'    | ['app/foo.rb']
+        [:backend]                  | '+ project.execute_hooks(foo, :bar)'           | ['domains/cd/ee/app/finders/foo.rb']
         [:frontend, :analytics_instrumentation]           | '+ api.trackRedisCounterEvent("foo")'          | ['app/assets/javascripts/telemetry.js', 'ee/app/assets/javascripts/mr_widget.vue']
         [:frontend, :analytics_instrumentation]           | '+ api.trackRedisHllUserEvent("bar")'          | ['app/assets/javascripts/telemetry.js', 'ee/app/assets/javascripts/mr_widget.vue']
         [:frontend, :analytics_instrumentation]           | '+ InternalEvents.trackEvent("foo")'           | ['app/assets/javascripts/telemetry.js', 'ee/app/assets/javascripts/mr_widget.vue']
@@ -307,7 +371,7 @@ RSpec.describe Tooling::Danger::ProjectHelper, feature_category: :tooling do
       with_them do
         it 'has the correct categories' do
           changed_files.each do |file|
-            allow(fake_git).to receive(:diff_for_file).with(file) { double(:diff, patch: patch) }
+            allow(fake_git).to receive(:diff_for_file).with(file) { instance_double(Git::Diff::DiffFile, patch: patch) }
 
             expect(project_helper.helper.categories_for_file(file)).to eq(expected_categories)
           end
@@ -318,14 +382,12 @@ RSpec.describe Tooling::Danger::ProjectHelper, feature_category: :tooling do
 
   describe '#file_lines' do
     let(:filename) { 'spec/foo_spec.rb' }
-    let(:file_spy) { spy }
+    let(:file_lines) { %w[foo bar] }
 
-    it 'returns the chomped file lines' do
-      expect(project_helper).to receive(:read_file).with(filename).and_return(file_spy)
+    it 'returns the file lines from the danger helper' do
+      allow(fake_helper).to receive(:file_lines).with(filename).and_return(file_lines)
 
-      project_helper.file_lines(filename)
-
-      expect(file_spy).to have_received(:lines).with(chomp: true)
+      expect(project_helper.file_lines(filename)).to eq(file_lines)
     end
   end
 end

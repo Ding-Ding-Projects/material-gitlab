@@ -36,6 +36,8 @@ describe('EE Compact Code Dropdown component', () => {
   const findGetProjectDetailsQuery = () => wrapper.findComponent(GetProjectDetailsQuery);
   const findWorkspacesDropdownGroup = () => wrapper.findComponent(WorkspacesDropdownGroup);
   const findLoadingIcon = () => wrapper.findComponent(GlLoadingIcon);
+  const showDropdown = () => findCeCompactCodeDropdown().vm.$emit('shown');
+  const hideDropdown = () => findCeCompactCodeDropdown().vm.$emit('hidden');
 
   const createComponent = ({ propsData = defaultPropsData, remoteDevelopmentFlag = true } = {}) => {
     wrapper = shallowMount(CompactCodeDropdown, {
@@ -86,73 +88,107 @@ describe('EE Compact Code Dropdown component', () => {
   });
 
   describe('workspaces dropdown group', () => {
-    it('renders workspaces section when feature flag is enabled', async () => {
-      createComponent();
-      await findGetProjectDetailsQuery().vm.$emit('result', { clusterAgents: [{ id: 1 }] });
-      expect(findWorkspacesDropdownGroup().exists()).toBe(true);
-    });
+    describe('when the dropdown is closed', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-    it('does not render workspaces section when feature flag is disabled', () => {
-      createComponent({ remoteDevelopmentFlag: false });
-      expect(findGetProjectDetailsQuery().exists()).toBe(false);
-      expect(findWorkspacesDropdownGroup().exists()).toBe(false);
-    });
-
-    it('shows loading icon before project details are loaded', () => {
-      createComponent();
-      expect(findLoadingIcon().exists()).toBe(true);
-      expect(findWorkspacesDropdownGroup().exists()).toBe(false);
-    });
-
-    it('renders workspaces dropdown when project details are loaded', async () => {
-      createComponent();
-
-      await findGetProjectDetailsQuery().vm.$emit('result', { clusterAgents: [{ id: 1 }] });
-
-      expect(findWorkspacesDropdownGroup().exists()).toBe(true);
-      expect(findLoadingIcon().exists()).toBe(false);
-
-      const workspacesDropdown = findWorkspacesDropdownGroup();
-      expect(workspacesDropdown.props()).toMatchObject({
-        projectId: parseInt(projectId, 10),
-        projectFullPath: projectPath,
-        supportsWorkspaces: true,
-        newWorkspacePath,
-        gitRef: 'v1.0.0',
+      it('does not render the workspaces section', () => {
+        expect(findGetProjectDetailsQuery().exists()).toBe(false);
+        expect(findWorkspacesDropdownGroup().exists()).toBe(false);
       });
     });
 
-    it('handles error in project details', async () => {
-      createComponent();
-
-      await findGetProjectDetailsQuery().vm.$emit('error');
-
-      expect(findWorkspacesDropdownGroup().exists()).toBe(true);
-      expect(findLoadingIcon().exists()).toBe(false);
-    });
-
-    it('sets supportsWorkspaces to false when no cluster agents', async () => {
-      createComponent();
-
-      await findGetProjectDetailsQuery().vm.$emit('result', { clusterAgents: [] });
-
-      expect(findWorkspacesDropdownGroup().props('supportsWorkspaces')).toBe(false);
-    });
-
-    it('sets supportsWorkspaces to true when cluster agents exist', async () => {
-      createComponent();
-
-      await findGetProjectDetailsQuery().vm.$emit('result', {
-        clusterAgents: [{ id: 1 }, { id: 2 }],
+    describe('when the dropdown is shown and then hidden', () => {
+      beforeEach(async () => {
+        createComponent();
+        await showDropdown();
+        await findGetProjectDetailsQuery().vm.$emit('result', { clusterAgents: [{ id: 1 }] });
+        await hideDropdown();
       });
 
-      expect(findWorkspacesDropdownGroup().props('supportsWorkspaces')).toBe(true);
+      it('removes the workspaces section', () => {
+        expect(findGetProjectDetailsQuery().exists()).toBe(false);
+        expect(findWorkspacesDropdownGroup().exists()).toBe(false);
+      });
+    });
+
+    describe('when the remote development license is unavailable', () => {
+      beforeEach(async () => {
+        createComponent({ remoteDevelopmentFlag: false });
+        await showDropdown();
+      });
+
+      it('does not render the workspaces section', () => {
+        expect(findGetProjectDetailsQuery().exists()).toBe(false);
+        expect(findWorkspacesDropdownGroup().exists()).toBe(false);
+      });
+    });
+
+    describe('when the dropdown is shown', () => {
+      beforeEach(async () => {
+        createComponent();
+        await showDropdown();
+      });
+
+      it('shows loading icon before project details are loaded', () => {
+        expect(findLoadingIcon().exists()).toBe(true);
+        expect(findWorkspacesDropdownGroup().exists()).toBe(false);
+      });
+
+      describe('when project details are loaded', () => {
+        beforeEach(async () => {
+          await findGetProjectDetailsQuery().vm.$emit('result', { clusterAgents: [{ id: 1 }] });
+        });
+
+        it('renders workspaces dropdown', () => {
+          expect(findWorkspacesDropdownGroup().exists()).toBe(true);
+          expect(findLoadingIcon().exists()).toBe(false);
+          expect(findWorkspacesDropdownGroup().props()).toMatchObject({
+            projectId: 123,
+            projectFullPath: projectPath,
+            supportsWorkspaces: true,
+            newWorkspacePath,
+            gitRef: 'v1.0.0',
+          });
+        });
+      });
+
+      it('handles error in project details', async () => {
+        await findGetProjectDetailsQuery().vm.$emit('error');
+
+        expect(findWorkspacesDropdownGroup().exists()).toBe(true);
+        expect(findLoadingIcon().exists()).toBe(false);
+      });
+
+      describe('when no cluster agents', () => {
+        beforeEach(async () => {
+          await findGetProjectDetailsQuery().vm.$emit('result', { clusterAgents: [] });
+        });
+
+        it('sets supportsWorkspaces to false', () => {
+          expect(findWorkspacesDropdownGroup().props('supportsWorkspaces')).toBe(false);
+        });
+      });
+
+      describe('when cluster agents exist', () => {
+        beforeEach(async () => {
+          await findGetProjectDetailsQuery().vm.$emit('result', {
+            clusterAgents: [{ id: 1 }, { id: 2 }],
+          });
+        });
+
+        it('sets supportsWorkspaces to true', () => {
+          expect(findWorkspacesDropdownGroup().props('supportsWorkspaces')).toBe(true);
+        });
+      });
     });
   });
 
   describe('slot content', () => {
     it('provides slot for EE content', async () => {
       createComponent();
+      await showDropdown();
 
       await findGetProjectDetailsQuery().vm.$emit('result', { clusterAgents: [{ id: 1 }] });
 

@@ -1,11 +1,11 @@
 <script>
-import { GlIcon } from '@gitlab/ui';
+import { GlButton, GlIcon } from '@gitlab/ui';
 import { uniqueId } from 'lodash-es';
 import { n__, s__, sprintf } from '~/locale';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { BV_HIDE_POPOVER } from '~/lib/utils/constants';
 import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
-import { SESSION_AWAITING_INPUT_GROUP } from 'ee/ai/shared/widgets/constants';
+import { WORKFLOW_AWAITING_INPUT_STATUSES } from 'ee/ai/duo_agents_platform/constants';
 import { eventHub, SHOW_SESSION, requestScrollToSessions } from 'ee/ai/events/panel';
 
 import getDuoAgentSessionsOnWorkItemQuery from 'ee/ai/shared/widgets/graphql/get_duo_agent_sessions_on_work_item.query.graphql';
@@ -16,6 +16,7 @@ export default {
   name: 'BoardCardSessionBadge',
   SESSIONS_PAGE_SIZE,
   components: {
+    GlButton,
     GlIcon,
     BoardCardSessionBadgePopover,
   },
@@ -76,7 +77,7 @@ export default {
     },
     isAwaitingInput() {
       return this.sessions.some((session) =>
-        SESSION_AWAITING_INPUT_GROUP.statuses.includes(session.status),
+        WORKFLOW_AWAITING_INPUT_STATUSES.includes(session.status),
       );
     },
     iconVariant() {
@@ -109,6 +110,10 @@ export default {
     hidePopover() {
       this.$root.$emit(BV_HIDE_POPOVER, this.badgeId);
     },
+    closePopover() {
+      this.hidePopover();
+      this.$refs.trigger?.$el?.focus();
+    },
     showSession(session) {
       eventHub.$emit(SHOW_SESSION, { id: getIdFromGraphQLId(session.id) });
       this.hidePopover();
@@ -132,17 +137,20 @@ export default {
     class="js-no-trigger gl-isolate gl-inline-flex"
     data-testid="board-card-session-badge"
   >
-    <span
+    <gl-button
       :id="badgeId"
+      ref="trigger"
+      category="tertiary"
+      size="small"
       :aria-label="badgeAriaLabel"
-      tabindex="0"
-      class="gl-cursor-pointer gl-text-sm"
+      class="gl-text-sm"
       :class="badgeClasses"
       data-testid="session-badge-button"
+      @keydown.esc="closePopover"
     >
       <gl-icon name="session-ai" :size="12" :variant="iconVariant" />
       <span data-testid="session-badge-count">{{ displayCount }}</span>
-    </span>
+    </gl-button>
 
     <board-card-session-badge-popover
       :target="badgeId"
@@ -151,6 +159,7 @@ export default {
       :query-error="queryError"
       :has-next-page="hasNextPage"
       :display-count="displayCount"
+      @close="closePopover"
       @show-session="showSession"
       @view-all="viewAllSessions"
       @retry="retryQuery"

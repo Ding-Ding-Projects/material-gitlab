@@ -8,6 +8,7 @@ module Types
         description 'Maven metadata'
 
         authorize :read_package
+        authorize_granular_token parent_authorizes: :read_package
 
         field :app_group, GraphQL::Types::String, null: false, description: 'App group of the Maven package.'
         field :app_name, GraphQL::Types::String, null: false, description: 'App name of the Maven package.'

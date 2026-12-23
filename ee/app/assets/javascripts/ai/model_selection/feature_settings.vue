@@ -1,20 +1,20 @@
 <script>
-import { GlLink, GlSprintf } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import { helpPagePath } from '~/helpers/help_page_helper';
-import FeatureSettingsBlock from 'ee/ai/shared/feature_settings/feature_settings_block.vue';
+import { s__ } from '~/locale';
+import FeatureSettingsTableHeader from 'ee/ai/shared/feature_settings/feature_settings_table_header.vue';
 import { DUO_MAIN_FEATURES } from 'ee/ai/shared/feature_settings/constants';
+import { sortFeatureSettingsByTitle } from 'ee/ai/shared/feature_settings/utils';
 
 import { AGENTIC_CHAT_FEATURE } from './constants';
 import ModelSelectionFeatureSettingsTable from './feature_settings_table.vue';
+import ModelSelectionBatchSettingsUpdater from './batch_settings_updater.vue';
 
 export default {
   name: 'FeatureSettings',
   components: {
     ModelSelectionFeatureSettingsTable,
-    FeatureSettingsBlock,
-    GlLink,
-    GlSprintf,
+    ModelSelectionBatchSettingsUpdater,
+    FeatureSettingsTableHeader,
   },
   inject: {
     modelSelectionAllowlistAvailable: {
@@ -42,6 +42,11 @@ export default {
   otherGitLabDuoHelpPage: helpPagePath('user/get_started/getting_started_gitlab_duo', {
     anchor: 'step-3-try-other-gitlab-duo-features',
   }),
+  data() {
+    return {
+      batchSavingSections: {},
+    };
+  },
   computed: {
     sections() {
       const agenticChatFeatures = this.getAgenticChatFeature();
@@ -134,10 +139,18 @@ export default {
   },
   methods: {
     getSubFeatures(mainFeature) {
-      return this.featureSettings.filter((setting) => setting.mainFeature === mainFeature);
+      return sortFeatureSettingsByTitle(
+        this.featureSettings.filter((setting) => setting.mainFeature === mainFeature),
+      );
     },
     getAgenticChatFeature() {
       return this.featureSettings.filter((setting) => setting.feature === AGENTIC_CHAT_FEATURE);
+    },
+    showBatchUpdater(section) {
+      return !section.showAvailableModelsField && section.features.length > 1;
+    },
+    updateBatchSavingState(sectionId, state) {
+      this.batchSavingSections = { ...this.batchSavingSections, [sectionId]: state };
     },
   },
 };
@@ -145,28 +158,28 @@ export default {
 <template>
   <div>
     <template v-for="section in sections">
-      <feature-settings-block
-        v-if="section.show"
-        :id="section.id"
-        :key="section.id"
-        :title="section.title"
-      >
-        <template #description>
-          <gl-sprintf :message="section.description">
-            <template #link="{ content }">
-              <gl-link :href="section.link" target="_blank">{{ content }}</gl-link>
-            </template>
-          </gl-sprintf>
-        </template>
-        <template #content>
-          <model-selection-feature-settings-table
-            :data-testid="`${section.id}-table`"
-            :feature-settings="section.features"
-            :is-loading="isLoading"
-            :show-available-models-field="section.showAvailableModelsField"
-          />
-        </template>
-      </feature-settings-block>
+      <section v-if="section.show" :id="section.id" :key="section.id" class="gl-py-5">
+        <feature-settings-table-header
+          :title="section.title"
+          :description="section.description"
+          :link="section.link"
+        >
+          <template v-if="showBatchUpdater(section)" #actions>
+            <model-selection-batch-settings-updater
+              :ai-feature-settings="section.features"
+              :main-feature="section.title"
+              @update-batch-saving-state="(state) => updateBatchSavingState(section.id, state)"
+            />
+          </template>
+        </feature-settings-table-header>
+        <model-selection-feature-settings-table
+          :data-testid="`${section.id}-table`"
+          :feature-settings="section.features"
+          :is-loading="isLoading"
+          :batch-update-is-saving="Boolean(batchSavingSections[section.id])"
+          :show-available-models-field="section.showAvailableModelsField"
+        />
+      </section>
     </template>
   </div>
 </template>

@@ -28,8 +28,6 @@ module Gitlab
         DEFAULT_GROUP_PATH = 'gitlab-duo'
         DEFAULT_PROJECT_PATH = 'duofixfailingpipelinecef'
 
-        RESET_DEADLINE_S = 30
-
         HTTP_RETRY_ATTEMPTS = 3
         HTTP_RETRY_BASE_DELAY_S = 1.5
         HTTP_RETRYABLE_STATUSES = [500, 502, 503, 504].freeze
@@ -223,16 +221,17 @@ module Gitlab
           prod_child_path = "/api/v4/projects/#{CGI.escape(prod_project_id.to_s)}/pipelines/#{prod_child_id}"
           prod_child = ::Gitlab::Json.safe_parse(gitlab_com_get(prod_child_path, token)) || {}
 
-          # rubocop:disable Database/AvoidUnpartitionedCiRelations -- dev seeder, partition implicit from local_parent.project
-          local_child = local_parent.project.ci_pipelines.new(
+          local_child = ::Ci::Pipeline.new(
+            project: local_parent.project,
             ref: prod_child['ref'].presence || local_parent.ref,
             sha: local_parent.sha,
             source: 'parent_pipeline',
             partition_id: local_parent.partition_id,
             user: user
           )
-          # rubocop:enable Database/AvoidUnpartitionedCiRelations
           local_child.status = prod_child['status'].presence || 'failed'
+          # Allocate the iid outside the save transaction to avoid a cross-database modification.
+          local_child.ensure_project_iid!
           local_child.save!(validate: false)
 
           ::Ci::Sources::Pipeline.create!(
@@ -362,24 +361,19 @@ module Gitlab
         # The later clauses can therefore still return a non-branch ref, which the
         # flow cannot check out; `replay_one_row` warns when that happens rather
         # than letting the fixture look clean.
-        #
-        # rubocop:disable Database/AvoidUnpartitionedCiRelations -- dev seeder
-        # rubocop:disable CodeReuse/ActiveRecord -- dev seeder
         def self.find_local_pipeline(local_project, source_branch)
           head_sha = local_project.commit(source_branch)&.id
           return unless head_sha
 
-          at_head_sha = local_project.ci_pipelines.where(sha: head_sha)
+          project_pipelines = ::Ci::ProjectPipelines.new(local_project)
 
-          at_head_sha.for_branch(source_branch).order(id: :desc).first ||
-            at_head_sha.order(id: :desc).first ||
-            local_project.ci_pipelines.for_ref(source_branch).order(id: :desc).first ||
+          project_pipelines.latest(branch: source_branch, sha: head_sha) ||
+            project_pipelines.latest(sha: head_sha) ||
+            project_pipelines.latest(ref: source_branch) ||
             local_project.merge_requests.find_by_source_branch(source_branch)
               &.pipelines_for_merge_request
               &.last
         end
-        # rubocop:enable CodeReuse/ActiveRecord
-        # rubocop:enable Database/AvoidUnpartitionedCiRelations
         private_class_method :find_local_pipeline
 
         def self.verify_completeness(prod_rows, local_project)

@@ -2,8 +2,6 @@
 
 module Ci
   class RunnerVersion < Ci::ApplicationRecord
-    include EachBatch
-
     enum :status, {
       not_processed: nil,
       invalid_version: -1,

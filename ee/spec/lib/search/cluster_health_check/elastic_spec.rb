@@ -15,6 +15,10 @@ RSpec.describe Search::ClusterHealthCheck::Elastic, feature_category: :global_se
   end
 
   describe '.healthy?', :clean_gitlab_redis_cache do
+    before do
+      allow(instance).to receive_messages(utilization: 0, avg_load_average: 0, avg_heap_used: 0)
+    end
+
     it 'returns true if the cluster health status is green' do
       allow(instance).to receive(:cluster_status_red?).and_return(false)
 
@@ -93,7 +97,7 @@ RSpec.describe Search::ClusterHealthCheck::Elastic, feature_category: :global_se
     describe 'values' do
       using RSpec::Parameterized::TableSyntax
 
-      where(:load_average, :heap_used_percentage, :utilization) do
+      where(:load_average, :heap_used_percentage, :expected_utilization) do
         0   |  0    | 0.000
         10  |  0    | 40.000
         20  |  0    | 57.143
@@ -107,7 +111,7 @@ RSpec.describe Search::ClusterHealthCheck::Elastic, feature_category: :global_se
 
       with_them do
         it 'returns the correct utilization' do
-          expect(utilization).to eq(utilization)
+          expect(utilization).to eq(expected_utilization)
         end
       end
     end

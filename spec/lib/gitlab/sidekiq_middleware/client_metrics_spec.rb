@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::SidekiqMiddleware::ClientMetrics do
-  let(:enqueued_jobs_metric) { double('enqueued jobs metric', increment: true) }
+  let(:enqueued_jobs_metric) { instance_double(Prometheus::Client::Counter, increment: true) }
 
   shared_examples "a metrics middleware" do
     context "with mocked prometheus" do
@@ -14,19 +14,19 @@ RSpec.describe Gitlab::SidekiqMiddleware::ClientMetrics do
 
       describe '#call' do
         it 'yields block' do
-          expect { |b| subject.call(worker_class, job, :test, double, &b) }.to yield_control.once
+          expect { |b| subject.call(worker_class, job, :test, nil, &b) }.to yield_control.once
         end
 
         it 'increments enqueued jobs metric with correct labels when worker is a string of the class' do
           expect(enqueued_jobs_metric).to receive(:increment).with(labels, 1)
 
-          subject.call(worker_class.to_s, job, :test, double) { nil }
+          subject.call(worker_class.to_s, job, :test, nil) { nil }
         end
 
         it 'increments enqueued jobs metric with correct labels' do
           expect(enqueued_jobs_metric).to receive(:increment).with(labels, 1)
 
-          subject.call(worker_class, job, :test, double) { nil }
+          subject.call(worker_class, job, :test, nil) { nil }
         end
       end
     end
@@ -35,6 +35,8 @@ RSpec.describe Gitlab::SidekiqMiddleware::ClientMetrics do
   it_behaves_like 'metrics middleware with worker attribution'
 
   context 'when mounted' do
+    subject(:middleware) { described_class.new }
+
     before do
       stub_const('TestWorker', Class.new)
       TestWorker.class_eval do
@@ -65,7 +67,7 @@ RSpec.describe Gitlab::SidekiqMiddleware::ClientMetrics do
       it 'sets the scheduled_at field' do
         job = { 'at' => Time.current }
 
-        subject.call('TestWorker', job, 'queue', nil) do
+        middleware.call('TestWorker', job, 'queue', nil) do
           expect(job[:scheduled_at]).to eq(job['at'])
         end
       end

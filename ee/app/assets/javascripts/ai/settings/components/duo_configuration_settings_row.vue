@@ -1,13 +1,8 @@
 <script>
 import { GlIcon } from '@gitlab/ui';
-import { __ } from '~/locale';
 
 export default {
   name: 'DuoConfigurationSettingsRow',
-  i18n: {
-    disabledText: __('Not enabled'),
-    enabledText: __('Enabled'),
-  },
   components: {
     GlIcon,
   },
@@ -43,10 +38,10 @@ export default {
       <span data-testid="duo-configuration-row-value">
         <span v-if="configIsEnabled">
           <gl-icon name="check" :size="16" variant="success" />
-          <span>{{ $options.i18n.enabledText }}</span>
+          <span>{{ __('Enabled') }}</span>
         </span>
         <span v-if="configIsDisabled">
-          {{ $options.i18n.disabledText }}
+          {{ __('Not enabled') }}
         </span>
         <span v-if="configIsCustom">
           {{ configValue }}

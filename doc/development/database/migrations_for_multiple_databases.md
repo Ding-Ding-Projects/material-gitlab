@@ -10,7 +10,7 @@ for [the decomposed GitLab application using multiple databases](https://gitlab.
 For more information, see [Multiple databases](multiple_databases.md).
 
 The design for multiple databases (except for the Geo database) assumes
-that all decomposed databases have **the same structure** (for example, schema), but **the data is different** in each database. This means that some tables do not contain data on each database.
+that all decomposed databases have the same structure (for example, schema), but the data is different in each database. This means that some tables do not contain data on each database.
 
 ## Operations
 
@@ -18,10 +18,10 @@ Depending on the used constructs, we can classify migrations to be either:
 
 1. Modifying structure ([DDL - Data Definition Language](https://www.postgresql.org/docs/16/ddl.html)) (for example, `ALTER TABLE`).
 1. Modifying data ([DML - Data Manipulation Language](https://www.postgresql.org/docs/16/dml.html)) (for example, `UPDATE`).
-1. Performing [other queries](https://www.postgresql.org/docs/16/queries.html) (for example, `SELECT`) that are treated as **DML** for the purposes of our migrations.
+1. Performing [other queries](https://www.postgresql.org/docs/16/queries.html) (for example, `SELECT`) that are treated as DML for the purposes of our migrations.
 
-**The usage of `Gitlab::Database::Migration[2.0]` requires migrations to always be of a single purpose**.
-Migrations cannot mix **DDL** and **DML** changes as the application requires the structure
+The usage of `Gitlab::Database::Migration[2.0]` requires migrations to always be of a single purpose.
+Migrations cannot mix DDL and DML changes as the application requires the structure
 (as described by `db/structure.sql`) to be exactly the same across all decomposed databases.
 
 ### Data Definition Language (DDL)
@@ -37,7 +37,7 @@ The DDL migrations are all migrations that:
 1. Prepare or not asynchronous indexes (for example, `prepare_async_index`, `unprepare_async_index_by_name`).
 1. Truncate a table (for example using the `truncate_tables!` helper method).
 
-As such DDL migrations **CANNOT**:
+As such DDL migrations cannot:
 
 1. Read or modify data in any form, via SQL statements or ActiveRecord models.
 1. Update column values (for example, `update_column_in_batches`).
@@ -115,11 +115,11 @@ The DML migrations are all migrations that:
 1. Access application settings (for example, `ApplicationSetting.last` if run for `main:` database).
 1. Read and modify feature flags if run for the `main:` database.
 
-The DML migrations **CANNOT**:
+The DML migrations cannot:
 
 1. Make any changes to DDL since this breaks the rule of keeping `structure.sql` coherent across
    all decomposed databases.
-1. **Read data from another database**.
+1. Read data from another database.
 
 To indicate the `DML` migration type, a migration must use the `restrict_gitlab_migration gitlab_schema:`
 syntax in a migration class. This marks the given migration as DML and restricts access to it.
@@ -168,10 +168,11 @@ class UpdateProjectsArchivedState < Gitlab::Database::Migration[2.1]
   restrict_gitlab_migration gitlab_schema: :gitlab_main_org
 
   class Project < MigrationRecord
+    include EachBatch
   end
 
   def up
-    Project.where(archived: false).each_batch of |batch|
+    Project.where(archived: false).each_batch do |batch|
       batch.update_all(archived: true)
     end
   end
@@ -192,19 +193,25 @@ migrations without restriction run across all databases and are allowed to modif
 If the `restrict_gitlab_migration gitlab_schema:` is specified, the `DML` migration
 runs only in a context of a database containing the given `gitlab_schema`.
 
+This section applies to all three exempt schemas: `gitlab_shared`, `gitlab_shared_cell_local`,
+and `gitlab_internal`. Geo logical replication restricts which kind of migration can write
+each of their tables. For more information, see [Geo logical replication](#geo-logical-replication).
+
 #### Example: run DML `gitlab_shared` migration on all databases
 
-Example migration updating `loose_foreign_keys_deleted_records` table
-that is marked in `lib/gitlab/database/gitlab_schemas.yml` as `gitlab_shared`.
+Example migration updating the `postgres_async_indexes` table
+that is marked in `db/docs/postgres_async_indexes.yml` as `gitlab_shared_cell_local`.
 
-This migration is executed across all configured databases.
+This migration runs on every configured database. It is a schema (DDL) migration, because it has no
+`restrict_gitlab_migration`. It also runs on both sites of a
+Geo logical replication pair, because `postgres_async_indexes` is a per-site table.
 
 ```ruby
-class DeleteAllLooseForeignKeyRecords < Gitlab::Database::Migration[2.1]
+class DeleteStaleAsyncIndexRecords < Gitlab::Database::Migration[2.1]
   disable_ddl_transaction!
 
   def up
-    execute("DELETE FROM loose_foreign_keys_deleted_records")
+    execute("DELETE FROM postgres_async_indexes WHERE table_name = 'some_dropped_table'")
   end
 
   def down
@@ -216,10 +223,16 @@ end
 #### Example: run DML `gitlab_shared` only on the database containing the given `gitlab_schema`
 
 Example migration updating `loose_foreign_keys_deleted_records` table
-that is marked in `db/docs/loose_foreign_keys_deleted_records.yml` as `gitlab_shared`.
+that is marked in `db/docs/loose_foreign_keys_deleted_records.yml` as `gitlab_shared_cell_local`.
 
 This migration since it configures restriction on `gitlab_ci` is executed only
 in context of database containing `gitlab_ci` schema.
+
+Use this form to write a replicated table.
+A Geo logical replication subscriber skips it and receives the rows through replication.
+To write a replicated table on every database that has it, restrict the migration to the table's own schema,
+for example `restrict_gitlab_migration gitlab_schema: :gitlab_shared_cell_local`.
+It runs once per database, and the subscriber still skips it.
 
 ```ruby
 class DeleteCiBuildsLooseForeignKeyRecords < Gitlab::Database::Migration[2.1]
@@ -237,10 +250,37 @@ class DeleteCiBuildsLooseForeignKeyRecords < Gitlab::Database::Migration[2.1]
 end
 ```
 
+#### Geo logical replication
+
+A Geo logical replication subscriber runs schema (DDL) migrations and skips data (DML) migrations.
+Rows of replicated tables arrive from the publisher.
+Per-site tables, listed in `EXCLUDED_TABLES` in `ee/lib/gitlab/geo/logical_replication.rb`, are not replicated.
+So each table in the exempt schemas can be written by only one kind of migration:
+
+| Table class | Tables | Write it in | Reason |
+|-------------|--------|-------------|--------|
+| Per-site | Schema and partition bookkeeping (`schema_migrations`, `ar_internal_metadata`, `detached_partitions`), asynchronous DDL trackers (`postgres_async_indexes`, `postgres_async_foreign_key_validations`), reindexing bookkeeping (`postgres_reindex_actions`, `postgres_reindex_queued_actions`), and batched background migration history (`batched_background_migration_job_transition_logs`) | A schema migration, without `restrict_gitlab_migration` | The subscriber skips data migrations, so the write would never happen there. |
+| Replicated | Every other table in the exempt schemas, such as `batched_background_migrations` and `loose_foreign_keys_deleted_records` | A data migration, with `restrict_gitlab_migration` | The subscriber also receives the publisher's rows, so a local write collides with or diverges from them. |
+
+A violation raises `PerSiteTableWrittenInDataMigrationError` or `ReplicatedTableWrittenInSchemaMigrationError`
+from `Gitlab::Database::QueryAnalyzers::Geo::LogicalReplicationMigrationWrites`.
+Data migrations can also write `batched_background_migration_job_transition_logs`.
+`TRUNCATE` counts as a write.
+Data migrations cannot run DDL, so clear a replicated table with `DELETE`.
+The `ALLOWED_VIOLATIONS` list exempts old migrations by version.
+Do not add to it.
+The check runs on every database, whether or not it belongs to a Geo logical replication pair.
+In development and test, a violation raises, so CI catches it.
+In other environments, the violation is reported to error tracking and the migration continues.
+This catches code paths that CI never runs, such as `Gitlab.com?` branches,
+or writes that only happen when rows exist, because CI databases start empty.
+
 ### The behavior of skipping migrations
 
-The only migrations that are skipped are the ones performing **DML** changes.
-The **DDL** migrations are **always and unconditionally** executed.
+The only migrations that are skipped are the ones performing DML changes.
+The DDL migrations are always and unconditionally executed.
+A Geo logical replication subscriber also skips every DML migration.
+For more information, see [Geo logical replication](#geo-logical-replication).
 
 The implemented [solution](https://gitlab.com/gitlab-org/gitlab/-/issues/355014#solution-2-use-database_tasks)
 uses the `database_tasks:` as a way to indicate which additional database configurations
@@ -307,10 +347,10 @@ Select/DML queries (SELECT/UPDATE/DELETE) are disallowed in the DDL (structure) 
 Modifying of 'projects' (gitlab_main) with 'SELECT * FROM projects...
 ```
 
-The current migration do not use `restrict_gitlab_migration`. The lack indicates a migration
-running in **DDL** mode, but the executed payload appears to be reading data from `projects`.
+The current migration does not use `restrict_gitlab_migration`. The lack indicates a migration
+running in DDL mode, but the executed payload appears to be reading data from `projects`.
 
-**The solution** is to add `restrict_gitlab_migration gitlab_schema: :gitlab_main_org`.
+The solution is to add `restrict_gitlab_migration gitlab_schema: :gitlab_main_org`.
 
 ### Exception 2: migration running in DML mode changes the structure
 
@@ -338,10 +378,10 @@ DDL queries (structure) are disallowed in the Select/DML (SELECT/UPDATE/DELETE) 
 Modifying of 'merge_request_reviewers' with 'CREATE INDEX...
 ```
 
-The current migration do use `restrict_gitlab_migration`. The presence indicates **DML** mode,
+The current migration does use `restrict_gitlab_migration`. The presence indicates DML mode,
 but the executed payload appears to be doing structure changes (DDL).
 
-**The solution** is to remove `restrict_gitlab_migration gitlab_schema: :gitlab_main_org`.
+The solution is to remove `restrict_gitlab_migration gitlab_schema: :gitlab_main_org`.
 
 ### Exception 3: migration running in DML mode accesses data from a table in another schema
 
@@ -369,10 +409,10 @@ Select/DML queries (SELECT/UPDATE/DELETE) do access 'projects' (gitlab_main) " \
 which is outside of list of allowed schemas: 'gitlab_ci'
 ```
 
-The current migration do restrict the migration to `gitlab_ci`, but appears to modify
+The current migration does restrict the migration to `gitlab_ci`, but appears to modify
 data in `gitlab_main`.
 
-**The solution** is to change `restrict_gitlab_migration gitlab_schema: :gitlab_ci`.
+The solution is to change `restrict_gitlab_migration gitlab_schema: :gitlab_ci`.
 
 ### Exception 4: mixing DDL and DML mode
 
@@ -397,7 +437,7 @@ class UpdateProjectsArchivedState < Gitlab::Database::Migration[2.1]
 end
 ```
 
-The migrations mixing **DDL** and **DML** depending on ordering of operations raises
+The migrations mixing DDL and DML depending on ordering of operations raises
 one of the prior exceptions.
 
 ## Upcoming changes on multiple database migrations
@@ -407,7 +447,7 @@ of this feature for running migrations selectively depending on a context. It is
 to add additional restrictions to DML-only migrations (as the structure coherency is likely
 to stay as-is until further notice) to restrict when they run.
 
-A Potential extension is to limit running DML migration only to specific environments:
+A potential extension is to limit running DML migration only to specific environments:
 
 ```ruby
 restrict_gitlab_migration gitlab_schema: :gitlab_main_org, gitlab_env: :gitlab_com

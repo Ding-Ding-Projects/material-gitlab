@@ -36,7 +36,7 @@ describe('WorkItemsCreateSavedViewDropdown', () => {
   const findDropdownItems = () => wrapper.findAllComponents(GlDisclosureDropdownItem);
   const findNewSavedViewModal = () => wrapper.findComponent(WorkItemsNewSavedViewModal);
   const findExistingSavedViewsModal = () => wrapper.findComponent(WorkItemsExistingSavedViewsModal);
-  const findWarningMessage = () => wrapper.find('.gl-bg-orange-50');
+  const findWarningMessage = () => wrapper.find('.gl-bg-feedback-warning');
   const findWarningIcon = () => wrapper.findComponent(GlIcon);
   const findLearnMoreLink = () => wrapper.findComponent(GlLink);
   const findAddViewButton = () => wrapper.findComponentByTestId('add-saved-view-fallback');
@@ -57,7 +57,7 @@ describe('WorkItemsCreateSavedViewDropdown', () => {
     });
 
     describe('New view option', () => {
-      it('opens the new saved view modal when clicked', async () => {
+      it('opens the new saved view modal on click', async () => {
         expect(findNewSavedViewModal().props('show')).toBe(false);
 
         await findDropdownItems().at(0).vm.$emit('action');
@@ -75,7 +75,7 @@ describe('WorkItemsCreateSavedViewDropdown', () => {
     });
 
     describe('Browse views option', () => {
-      it('opens the existing saved views modal when clicked', async () => {
+      it('opens the existing saved views modal on click', async () => {
         expect(findExistingSavedViewsModal().props('show')).toBe(false);
 
         await findDropdownItems().at(1).vm.$emit('action');
@@ -92,21 +92,29 @@ describe('WorkItemsCreateSavedViewDropdown', () => {
     });
 
     describe('subscription limit warning', () => {
-      it('does not show warning when showSubscriptionLimitWarning is false', () => {
-        createComponent({ props: { showSubscriptionLimitWarning: false } });
+      describe('when showSubscriptionLimitWarning is false', () => {
+        beforeEach(() => {
+          createComponent({ props: { showSubscriptionLimitWarning: false } });
+        });
 
-        expect(findWarningMessage().exists()).toBe(false);
+        it('does not show warning', () => {
+          expect(findWarningMessage().exists()).toBe(false);
+        });
       });
 
-      it('shows warning when showSubscriptionLimitWarning is true', () => {
-        createComponent({ props: { showSubscriptionLimitWarning: true } });
+      describe('when showSubscriptionLimitWarning is true', () => {
+        beforeEach(() => {
+          createComponent({ props: { showSubscriptionLimitWarning: true } });
+        });
 
-        expect(findWarningMessage().exists()).toBe(true);
-        expect(findWarningIcon().props('name')).toBe('warning');
-        expect(findLearnMoreLink().exists()).toBe(true);
-        expect(findLearnMoreLink().attributes('href')).toBe(
-          helpPagePath('user/work_items/saved_views.md', { anchor: 'saved-view-limits' }),
-        );
+        it('shows warning', () => {
+          expect(findWarningMessage().exists()).toBe(true);
+          expect(findWarningIcon().props('name')).toBe('warning');
+          expect(findLearnMoreLink().exists()).toBe(true);
+          expect(findLearnMoreLink().attributes('href')).toBe(
+            helpPagePath('user/work_items/saved_views.md', { anchor: 'saved-view-limits' }),
+          );
+        });
       });
 
       it('passes showSubscriptionLimitWarning to child modals', () => {
@@ -131,7 +139,7 @@ describe('WorkItemsCreateSavedViewDropdown', () => {
         expect(findAddViewButton().text()).toBe('Add view');
       });
 
-      it('opens existing views modal when clicked', async () => {
+      it('opens existing views modal on click', async () => {
         expect(findExistingSavedViewsModal().props('show')).toBe(false);
 
         await findAddViewButton().vm.$emit('click');
@@ -147,10 +155,14 @@ describe('WorkItemsCreateSavedViewDropdown', () => {
         await nextTick();
       });
 
-      it('redirects to sign-in when fallback button clicked', async () => {
-        await findAddViewButton().vm.$emit('click');
+      describe('when fallback button clicked', () => {
+        beforeEach(async () => {
+          await findAddViewButton().vm.$emit('click');
+        });
 
-        expect(visitUrl).toHaveBeenCalledWith('sign-in-path');
+        it('redirects to sign-in', () => {
+          expect(visitUrl).toHaveBeenCalledWith('sign-in-path');
+        });
       });
     });
   });

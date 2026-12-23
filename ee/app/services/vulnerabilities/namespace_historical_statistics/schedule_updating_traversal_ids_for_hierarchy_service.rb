@@ -54,7 +54,11 @@ module Vulnerabilities
       # rubocop:enable CodeReuse/ActiveRecord
 
       def schedule_updating_traversal_ids_for(group_ids)
-        Vulnerabilities::NamespaceHistoricalStatistics::UpdateTraversalIdsWorker.perform_bulk(group_ids.zip)
+        Vulnerabilities::NamespaceHistoricalStatistics::UpdateTraversalIdsWorker.bulk_perform_async_with_contexts(
+          group_ids,
+          arguments_proc: ->(group_id) { group_id },
+          context_proc: ->(_) { { namespace: group } }
+        )
       end
     end
   end

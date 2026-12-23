@@ -114,28 +114,32 @@ describe('EE - CorpusManagement', () => {
       });
 
       describe('pagination', () => {
-        it('hides pagination when no previous or next pages are available', async () => {
-          createComponent({
-            apolloProvider: createMockApolloProvider({
-              getCorpusesQueryRequestHandler: jest.fn().mockResolvedValue(
-                merge({}, getCorpusesQueryResponse, {
-                  data: {
-                    project: {
-                      corpuses: {
-                        pageInfo: {
-                          hasNextPage: false,
-                          hasPreviousPage: false,
+        describe('when no previous or next pages are available', () => {
+          beforeEach(async () => {
+            createComponent({
+              apolloProvider: createMockApolloProvider({
+                getCorpusesQueryRequestHandler: jest.fn().mockResolvedValue(
+                  merge({}, getCorpusesQueryResponse, {
+                    data: {
+                      project: {
+                        corpuses: {
+                          pageInfo: {
+                            hasNextPage: false,
+                            hasPreviousPage: false,
+                          },
                         },
                       },
                     },
-                  },
-                }),
-              ),
-            }),
+                  }),
+                ),
+              }),
+            });
+            await waitForPromises();
           });
-          await waitForPromises();
 
-          expect(findPagination().exists()).toBe(false);
+          it('hides pagination', () => {
+            expect(findPagination().exists()).toBe(false);
+          });
         });
 
         it('passes correct props to GlKeysetPagination', async () => {
@@ -152,45 +156,53 @@ describe('EE - CorpusManagement', () => {
           });
         });
 
-        it('updates query variables when going to previous page', async () => {
-          const getCorpusesQueryRequestHandler = jest
-            .fn()
-            .mockResolvedValue(getCorpusesQueryResponse);
+        describe('when going to previous page', () => {
+          let getCorpusesQueryRequestHandler;
 
-          createComponent({
-            apolloProvider: createMockApolloProvider({ getCorpusesQueryRequestHandler }),
+          beforeEach(async () => {
+            getCorpusesQueryRequestHandler = jest.fn().mockResolvedValue(getCorpusesQueryResponse);
+
+            createComponent({
+              apolloProvider: createMockApolloProvider({ getCorpusesQueryRequestHandler }),
+            });
+            await waitForPromises();
+
+            await prevPage(getCorpusesQueryResponse.data.project.corpuses.pageInfo.startCursor);
           });
-          await waitForPromises();
 
-          await prevPage(getCorpusesQueryResponse.data.project.corpuses.pageInfo.startCursor);
-
-          expect(getCorpusesQueryRequestHandler).toHaveBeenCalledWith({
-            beforeCursor: getCorpusesQueryResponse.data.project.corpuses.pageInfo.startCursor,
-            afterCursor: '',
-            projectPath: TEST_PROJECT_FULL_PATH,
-            lastPageSize: 10,
-            firstPageSize: null,
+          it('updates query variables', () => {
+            expect(getCorpusesQueryRequestHandler).toHaveBeenCalledWith({
+              beforeCursor: getCorpusesQueryResponse.data.project.corpuses.pageInfo.startCursor,
+              afterCursor: '',
+              projectPath: TEST_PROJECT_FULL_PATH,
+              lastPageSize: 10,
+              firstPageSize: null,
+            });
           });
         });
 
-        it('updates query variables when going to next page', async () => {
-          const getCorpusesQueryRequestHandler = jest
-            .fn()
-            .mockResolvedValue(getCorpusesQueryResponse);
+        describe('when going to next page', () => {
+          let getCorpusesQueryRequestHandler;
 
-          createComponent({
-            apolloProvider: createMockApolloProvider({ getCorpusesQueryRequestHandler }),
+          beforeEach(async () => {
+            getCorpusesQueryRequestHandler = jest.fn().mockResolvedValue(getCorpusesQueryResponse);
+
+            createComponent({
+              apolloProvider: createMockApolloProvider({ getCorpusesQueryRequestHandler }),
+            });
+            await waitForPromises();
+
+            await nextPage(getCorpusesQueryResponse.data.project.corpuses.pageInfo.endCursor);
           });
-          await waitForPromises();
 
-          await nextPage(getCorpusesQueryResponse.data.project.corpuses.pageInfo.endCursor);
-
-          expect(getCorpusesQueryRequestHandler).toHaveBeenLastCalledWith({
-            afterCursor: getCorpusesQueryResponse.data.project.corpuses.pageInfo.endCursor,
-            beforeCursor: '',
-            projectPath: TEST_PROJECT_FULL_PATH,
-            firstPageSize: 10,
-            lastPageSize: null,
+          it('updates query variables', () => {
+            expect(getCorpusesQueryRequestHandler).toHaveBeenLastCalledWith({
+              afterCursor: getCorpusesQueryResponse.data.project.corpuses.pageInfo.endCursor,
+              beforeCursor: '',
+              projectPath: TEST_PROJECT_FULL_PATH,
+              firstPageSize: 10,
+              lastPageSize: null,
+            });
           });
         });
       });
@@ -267,9 +279,11 @@ describe('EE - CorpusManagement', () => {
     });
 
     describe('when loading', () => {
-      it('shows loading state when loading', () => {
+      beforeEach(() => {
         createComponent();
+      });
 
+      it('shows loading state', () => {
         expect(findCorpusManagement().exists()).toBe(true);
         expect(findCorpusUpload().exists()).toBe(false);
         expect(findLoadingIcon().exists()).toBe(true);

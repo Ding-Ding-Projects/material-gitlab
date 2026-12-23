@@ -110,10 +110,13 @@ RSpec.describe API::GeoNodes, :aggregate_failures, :request_store, :geo, :promet
 
   describe 'GET /geo_nodes' do
     it 'retrieves the Geo nodes if admin is logged in' do
+      secondary.update!(blob_download_timeout: 43200)
+
       get api("/geo_nodes", admin, admin_mode: true)
 
       expect(response).to have_gitlab_http_status(:ok)
       expect(response).to match_response_schema('public_api/v4/geo_nodes', dir: 'ee')
+      expect(json_response).to include(a_hash_including('id' => secondary.id, 'blob_download_timeout' => 43200))
     end
 
     it_behaves_like 'authorizing granular token permissions', :read_geo_node do
@@ -137,6 +140,7 @@ RSpec.describe API::GeoNodes, :aggregate_failures, :request_store, :geo, :promet
 
       expect(response).to have_gitlab_http_status(:ok)
       expect(response).to match_response_schema('public_api/v4/geo_node', dir: 'ee')
+      expect(json_response['blob_download_timeout']).to eq(28800)
       expect(json_response['web_edit_url']).to end_with("/admin/geo/sites/#{primary.id}/edit")
 
       links = json_response['_links']
@@ -315,7 +319,9 @@ RSpec.describe API::GeoNodes, :aggregate_failures, :request_store, :geo, :promet
     end
 
     it 'returns 200 when node does not need repairing' do
-      allow_any_instance_of(GeoNode).to receive(:missing_oauth_application?).and_return(false)
+      allow_next_found_instance_of(GeoNode) do |instance|
+        allow(instance).to receive(:missing_oauth_application?).and_return(false)
+      end
 
       post api("/geo_nodes/#{secondary.id}/repair", admin, admin_mode: true)
 
@@ -324,7 +330,9 @@ RSpec.describe API::GeoNodes, :aggregate_failures, :request_store, :geo, :promet
     end
 
     it 'repairs a secondary with oauth application missing' do
-      allow_any_instance_of(GeoNode).to receive(:missing_oauth_application?).and_return(true)
+      allow_next_found_instance_of(GeoNode) do |instance|
+        allow(instance).to receive(:missing_oauth_application?).and_return(true)
+      end
 
       post api("/geo_nodes/#{secondary.id}/repair", admin, admin_mode: true)
 
@@ -536,7 +544,9 @@ RSpec.describe API::GeoNodes, :aggregate_failures, :request_store, :geo, :promet
     end
 
     it 'returns 500 if Geo Node could not be deleted' do
-      allow_any_instance_of(GeoNode).to receive(:destroy!).and_raise(StandardError, 'Something wrong')
+      allow_next_found_instance_of(GeoNode) do |instance|
+        allow(instance).to receive(:destroy!).and_raise(StandardError, 'Something wrong')
+      end
 
       delete api("/geo_nodes/#{secondary.id}", admin, admin_mode: true)
 

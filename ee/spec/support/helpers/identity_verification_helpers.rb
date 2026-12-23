@@ -1,9 +1,11 @@
 # frozen_string_literal: true
 
 require 'support/helpers/listbox_helpers'
+require 'support/helpers/email_helpers'
 
 module IdentityVerificationHelpers
   include ListboxHelpers
+  include EmailHelpers
 
   def stub_arkose_token_verification(
     risk: :low, token_verification_response: :success, challenge_shown: false, service_down: false,
@@ -14,6 +16,8 @@ module IdentityVerificationHelpers
                       nil
                     when :failed
                       { error: "DENIED ACCESS" }
+                    when :unsolved
+                      { session_details: { solved: false } }
                     when :success
                       {
                         session_risk: { risk_band: risk.capitalize },
@@ -21,11 +25,15 @@ module IdentityVerificationHelpers
                       }
                     end
 
-    allow(::AntiAbuse::IdentityVerification::Settings).to receive(:arkose_enabled?).and_return(arkose_enabled)
+    allow(::AntiAbuse::IdentityVerification::Settings).to receive_messages(
+      arkose_challenge_required?: arkose_enabled,
+      arkose_fallback_required?: false,
+      arkose_public_api_key: 'arkose-public-api-key'
+    )
 
     stub_request(:post, 'https://verify-api.arkoselabs.com/api/v4/verify/')
     .to_return(
-      status: token_verification_response == :success ? 200 : 400,
+      status: token_verification_response.in?(%i[success unsolved]) ? 200 : 400,
       body: response_body&.to_json,
       headers: { content_type: 'application/json' }
     )
@@ -49,9 +57,13 @@ module IdentityVerificationHelpers
   def solve_arkose_verify_challenge(**opts)
     stub_arkose_token_verification(**opts)
 
-    selector = '[data-testid="arkose-labs-token-input"]'
-    page.execute_script("document.querySelector('#{selector}').value='mock_arkose_labs_session_token'")
-    page.execute_script("document.querySelector('#{selector}').dispatchEvent(new Event('input'))")
+    # The identity verification wizard renders this hidden input only after it
+    # has fetched the verification state, so wait for it before setting it.
+    token_input = find_by_testid('arkose-labs-token-input', visible: :all)
+    page.execute_script(<<~JS, token_input)
+      arguments[0].value = 'mock_arkose_labs_session_token';
+      arguments[0].dispatchEvent(new Event('input'));
+    JS
   end
 
   def test_phone_number
@@ -99,12 +111,12 @@ module IdentityVerificationHelpers
     mail = ActionMailer::Base.deliveries.find { |d| d.to.include?(user_email) }
     expect(mail.subject).to eq('Confirm your email address')
 
-    mail.body.parts.first.to_s[/\d{#{Users::EmailVerification::GenerateTokenService::TOKEN_LENGTH}}/o]
+    email_verification_code_from(mail)
   end
 
   def verify_email
     content = format(
-      "We've sent a verification code to %{email}",
+      s_('IdentityVerification|Enter the 6 digit code sent to %{email}'),
       email: Gitlab::Utils::Email.obfuscated_email(user_email)
     )
     expect(page).to have_content(content)
@@ -165,7 +177,7 @@ module IdentityVerificationHelpers
     expect(mail.to).to match_array([user.email])
     expect(mail.subject).to eq(s_('IdentityVerification|Confirm your email address'))
 
-    code = mail.body.parts.first.to_s[/\d{#{Users::EmailVerification::GenerateTokenService::TOKEN_LENGTH}}/o]
+    code = email_verification_code_from(mail)
 
     reset_delivered_emails!
 
@@ -179,7 +191,7 @@ module IdentityVerificationHelpers
 
   def expect_to_see_identity_verification_page
     expect(page).to have_current_path(/identity_verification/)
-    expect(page).to have_content(s_('IdentityVerification|Help us keep GitLab secure'))
+    expect(page).to have_content(s_('IdentityVerification|Help keep GitLab secure'))
   end
 
   def expect_verification_completed
@@ -191,7 +203,13 @@ module IdentityVerificationHelpers
     expect(page).to have_content(s_('IdentityVerification|Verification successful'))
   end
 
+  # Reached straight after registration, which lands on the projects dashboard.
   def expect_to_see_dashboard_page
     expect(page).to have_content(_('Welcome to GitLab'))
+  end
+
+  # Reached by signing in, which lands on the personal homepage.
+  def expect_to_see_homepage
+    expect(page).to have_testid('homepage-greeting-header')
   end
 end

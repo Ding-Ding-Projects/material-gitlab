@@ -4,7 +4,7 @@ key_path: redis_hll_counters.analytics.g_analytics_issues
 description: Unique visitors to /groups/:group/-/issues_analytics
 product_group: optimize
 product_categories:
-- product_analytics
+- devops_reports
 value_type: number
 status: active
 time_frame:

@@ -7,7 +7,7 @@ RSpec.describe 'gitlab:praefect:replicas', :silence_stdout do
     Rake.application.rake_require 'tasks/gitlab/praefect'
   end
 
-  let(:project) { create(:project, :repository) }
+  let(:project) { create(:project, :small_repo) }
   let(:repository) { project.repository }
 
   describe 'replicas', :praefect do
@@ -20,10 +20,12 @@ RSpec.describe 'gitlab:praefect:replicas', :silence_stdout do
         run_rake_task('gitlab:praefect:replicas', project_arg)
       end
 
-      it 'prints out the expected row' do
-        row = /#{project.name}\s+\| #{project.repository.checksum}/
+      it 'prints the header and the expected row' do
+        header = /Project ID\s+\| Project path\s+\|/
+        row = /#{project.id}\s+\| #{Regexp.escape(project.full_path)}\s+\| #{project.repository.checksum}/
 
-        expect { run_rake_task('gitlab:praefect:replicas', project_arg) }.to output(row).to_stdout
+        expect { run_rake_task('gitlab:praefect:replicas', project_arg) }
+          .to output(/#{header}.*#{row}/m).to_stdout
       end
     end
 
@@ -32,7 +34,7 @@ RSpec.describe 'gitlab:praefect:replicas', :silence_stdout do
         # Note: We don't mock Project.find_each here because the rake task environment
         # makes it difficult to mock effectively. Instead, we verify the behavior by
         # checking that the task outputs the expected replica checksums for all projects.
-        row = /#{project.name}\s+\| #{project.repository.checksum}/
+        row = /#{project.id}\s+\| #{Regexp.escape(project.full_path)}\s+\| #{project.repository.checksum}/
 
         expect { run_rake_task('gitlab:praefect:replicas') }.to output(row).to_stdout
       end

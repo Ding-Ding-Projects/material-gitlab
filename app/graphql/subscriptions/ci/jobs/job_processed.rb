@@ -6,6 +6,8 @@ module Subscriptions
       class JobProcessed < Subscriptions::BaseSubscription
         include Gitlab::Graphql::Laziness
 
+        rate_limit :ci_job_processed_subscription, scope: ->(args, _job) { { project: args[:project_id].model_id } }
+
         argument :project_id,
           ::Types::GlobalIDType[::Project],
           required: true,

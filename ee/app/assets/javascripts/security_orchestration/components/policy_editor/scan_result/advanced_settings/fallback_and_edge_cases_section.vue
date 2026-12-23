@@ -1,21 +1,11 @@
 <script>
 import { GlAlert, GlExperimentBadge } from '@gitlab/ui';
-import { __, s__ } from '~/locale';
 import EdgeCasesSection from 'ee/security_orchestration/components/policy_editor/scan_result/advanced_settings/edge_cases_section.vue';
 import FallbackSection from 'ee/security_orchestration/components/policy_editor/scan_result/advanced_settings/fallback_section.vue';
 import { CLOSED } from './constants';
 
 export default {
   name: 'FallbackAndEdgeCasesSection',
-  i18n: {
-    title: s__('ScanResultPolicy|Fallback behavior and edge case settings'),
-    fallbackBehaviorTitle: s__('ScanResultPolicy|Fallback behavior'),
-    edgeCaseSettingsTitle: s__('ScanResultPolicy|Edge case settings'),
-    experimentTitle: __('Experiment'),
-    invalidFallbackMessage: s__(
-      'ScanResultPolicy|Invalid fallback value detected. Please update your selection.',
-    ),
-  },
   components: {
     EdgeCasesSection,
     FallbackSection,
@@ -51,18 +41,18 @@ export default {
 
 <template>
   <div class="gl-mt-7">
-    <h4>{{ $options.i18n.title }}</h4>
+    <h4>{{ s__('ScanResultPolicy|Fallback behavior and edge case settings') }}</h4>
 
-    <h5>{{ $options.i18n.fallbackBehaviorTitle }}</h5>
+    <h5>{{ s__('ScanResultPolicy|Fallback behavior') }}</h5>
 
     <gl-alert v-if="hasError" variant="danger" :dismissible="false" class="gl-mb-5">
-      {{ $options.i18n.invalidFallbackMessage }}
+      {{ s__('ScanResultPolicy|Invalid fallback value detected. Please update your selection.') }}
     </gl-alert>
 
     <fallback-section :property="fallbackBehaviorSetting" @changed="updateProperty" />
 
     <h5>
-      {{ $options.i18n.edgeCaseSettingsTitle }}
+      {{ s__('ScanResultPolicy|Edge case settings') }}
       <gl-experiment-badge class="gl-ml-2" />
     </h5>
     <edge-cases-section :policy-tuning="policy.policy_tuning" @changed="updateProperty" />

@@ -31,12 +31,9 @@ describe('RunnerJobFailures', () => {
   const findSkeletonLoader = () => wrapper.findComponent(GlSkeletonLoader);
   const findAllRunnerJobFailures = () => wrapper.findAllComponents(RunnerJobFailure);
 
-  const createComponent = ({ props = {}, mountFn = shallowMountExtended, ...options } = {}) => {
+  const createComponent = ({ mountFn = shallowMountExtended, ...options } = {}) => {
     wrapper = mountFn(RunnerJobFailures, {
       apolloProvider: createMockApollo([[runnerFailedJobsQuery, runnerFailedJobsHandler]]),
-      propsData: {
-        ...props,
-      },
       ...options,
     });
   };

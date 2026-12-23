@@ -30,7 +30,9 @@ module Security
       end
 
       def update_tracked_contexts
-        project.security_project_tracked_contexts.update_all(traversal_ids: traversal_ids)
+        project.security_project_tracked_contexts
+          .with_traversal_ids_other_than(traversal_ids)
+          .update_all(traversal_ids: traversal_ids)
       end
     end
   end

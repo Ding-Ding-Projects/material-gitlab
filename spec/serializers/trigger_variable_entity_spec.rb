@@ -2,17 +2,17 @@
 
 require 'spec_helper'
 
-RSpec.describe TriggerVariableEntity do
-  let(:project) { create(:project) }
+RSpec.describe TriggerVariableEntity, feature_category: :continuous_integration do
+  let_it_be(:project) { create(:project) }
+  let_it_be(:user) { create(:user) }
+
   let(:request) { double('request') }
-  let(:user) { create(:user) }
   let(:variable) { { key: 'TEST_KEY', value: 'TEST_VALUE' } }
 
   subject { described_class.new(variable, request: request).as_json }
 
   before do
-    allow(request).to receive(:current_user).and_return(user)
-    allow(request).to receive(:project).and_return(project)
+    allow(request).to receive_messages(current_user: user, project: project)
   end
 
   it 'exposes the variable key' do

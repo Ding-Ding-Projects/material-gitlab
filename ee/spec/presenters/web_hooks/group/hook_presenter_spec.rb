@@ -3,9 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe WebHooks::Group::HookPresenter do
-  let_it_be(:web_hook) { create(:group_hook) }
-  let_it_be(:web_hook_log) { create(:web_hook_log, web_hook: web_hook) }
-
+  let(:web_hook) { build_stubbed(:group_hook) }
+  let(:web_hook_log) { build_stubbed(:web_hook_log, web_hook: web_hook) }
   let(:group) { web_hook_log.web_hook.group }
 
   describe '#logs_details_path' do

@@ -1,5 +1,5 @@
 import { GlFilteredSearchToken } from '@gitlab/ui';
-import { SORT_DIRECTION } from 'ee/geo_shared/constants';
+import { SORT_DIRECTION } from 'ee/geo_domain/constants';
 import { s__ } from '~/locale';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import { OPERATORS_IS } from '~/vue_shared/components/filtered_search_bar/constants';

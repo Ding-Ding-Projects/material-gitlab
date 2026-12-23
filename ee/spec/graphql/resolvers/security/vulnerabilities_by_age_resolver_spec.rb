@@ -60,6 +60,7 @@ RSpec.describe Resolvers::Security::VulnerabilitiesByAgeResolver, :elastic_delet
   let(:args) { {} }
 
   before do
+    allow(Ability).to receive(:allowed?).and_call_original
     allow(lookahead).to receive(:selects?).and_return(true)
   end
 

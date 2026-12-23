@@ -1,9 +1,10 @@
+# @feature_category: security_policy_management
 query getEnabledProjectPolicies($projectPath: ID!) {
   project(fullPath: $projectPath) {
     id
     approvalPolicies {
       nodes {
-        id @gl_introduced(version: "18.11.0")
+        id
         enabled
         name
       }

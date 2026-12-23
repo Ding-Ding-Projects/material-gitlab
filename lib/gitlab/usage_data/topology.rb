@@ -209,7 +209,8 @@ module Gitlab
           service, service_metrics = entry
           service_name = service.to_s.strip
 
-          if gitlab_service = JOB_TO_SERVICE_NAME[service_name]
+          gitlab_service = JOB_TO_SERVICE_NAME[service_name]
+          if gitlab_service
             list << { name: gitlab_service }.merge(service_metrics)
           else
             @failures << CollectionFailure.new('service_unknown', service_name)

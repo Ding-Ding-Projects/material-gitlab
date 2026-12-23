@@ -7,7 +7,7 @@ RSpec.describe Mcp::Tools::WorkItems::GetSavedViewWorkItemsTool, feature_categor
   let_it_be(:group) { create(:group) }
 
   let(:params) { { group_id: group.id.to_s, filters: {}, sort: nil } }
-  let(:tool) { described_class.new(current_user: user, params: params) }
+  let(:tool) { described_class.new(current_user: user, params: params, access_token: nil) }
 
   before_all do
     group.add_developer(user)
@@ -48,25 +48,23 @@ RSpec.describe Mcp::Tools::WorkItems::GetSavedViewWorkItemsTool, feature_categor
     end
   end
 
-  describe '.widget_fragments' do
-    it 'includes EE-specific widget fragments' do
-      fragments = described_class.widget_fragments
-      combined = fragments.join
+  describe '.feature_selections' do
+    it 'includes EE-specific feature selections' do
+      combined = described_class.feature_selections.join
 
-      expect(combined).to include('WorkItemWidgetHealthStatus')
-      expect(combined).to include('WorkItemWidgetIteration')
-      expect(combined).to include('WorkItemWidgetWeight')
-      expect(combined).to include('WorkItemWidgetStatus')
-      expect(combined).to include('WorkItemWidgetCustomFields')
+      expect(combined).to include('healthStatus {')
+      expect(combined).to include('iteration {')
+      expect(combined).to include('weight {')
+      expect(combined).to include('status {')
+      expect(combined).to include('customFields {')
     end
 
-    it 'preserves CE widget fragments' do
-      fragments = described_class.widget_fragments
-      combined = fragments.join
+    it 'preserves CE feature selections' do
+      combined = described_class.feature_selections.join
 
-      expect(combined).to include('WorkItemWidgetAssignees')
-      expect(combined).to include('WorkItemWidgetLabels')
-      expect(combined).to include('WorkItemWidgetMilestone')
+      expect(combined).to include('assignees {')
+      expect(combined).to include('labels {')
+      expect(combined).to include('milestone {')
     end
   end
 
@@ -87,14 +85,14 @@ RSpec.describe Mcp::Tools::WorkItems::GetSavedViewWorkItemsTool, feature_categor
       expect(query).to include('customField: $customField')
     end
 
-    it 'includes EE widget fragments' do
+    it 'includes EE feature selections' do
       query = described_class.build_query
 
-      expect(query).to include('WorkItemWidgetHealthStatus')
-      expect(query).to include('WorkItemWidgetIteration')
-      expect(query).to include('WorkItemWidgetWeight')
-      expect(query).to include('WorkItemWidgetStatus')
-      expect(query).to include('WorkItemWidgetCustomFields')
+      expect(query).to include('healthStatus {')
+      expect(query).to include('iteration {')
+      expect(query).to include('weight {')
+      expect(query).to include('status {')
+      expect(query).to include('customFields {')
     end
   end
 
@@ -393,30 +391,26 @@ RSpec.describe Mcp::Tools::WorkItems::GetSavedViewWorkItemsTool, feature_categor
 
       expect(node.keys).to match_array(
         %w[id iid title state confidential createdAt updatedAt closedAt webUrl reference
-          author namespace workItemType widgets]
+          author namespace workItemType features]
       )
 
-      widgets = node['widgets']
+      features = node['features']
 
-      health_widget = widgets.find { |w| w['type'] == 'HEALTH_STATUS' }
-      expect(health_widget.keys).to match_array(%w[type healthStatus])
-      expect(health_widget['healthStatus']).to eq('onTrack')
+      expect(features['healthStatus']).to eq('healthStatus' => 'onTrack')
 
-      iteration_widget = widgets.find { |w| w['type'] == 'ITERATION' }
-      expect(iteration_widget.keys).to match_array(%w[type iteration])
-      expect(iteration_widget['iteration'].keys).to match_array(%w[id title startDate dueDate iterationCadence])
-      expect(iteration_widget['iteration']).to include('title' => 'Sprint 1')
-      expect(iteration_widget['iteration']['iterationCadence'].keys).to match_array(%w[id title])
-      expect(iteration_widget['iteration']['iterationCadence']).to include('title' => 'Cadence Q1')
+      iteration_feature = features['iteration']
+      expect(iteration_feature.keys).to match_array(%w[iteration])
+      expect(iteration_feature['iteration'].keys).to match_array(%w[id title startDate dueDate iterationCadence])
+      expect(iteration_feature['iteration']).to include('title' => 'Sprint 1')
+      expect(iteration_feature['iteration']['iterationCadence'].keys).to match_array(%w[id title])
+      expect(iteration_feature['iteration']['iterationCadence']).to include('title' => 'Cadence Q1')
 
-      weight_widget = widgets.find { |w| w['type'] == 'WEIGHT' }
-      expect(weight_widget.keys).to match_array(%w[type weight])
-      expect(weight_widget['weight']).to eq(7)
+      expect(features['weight']).to eq('weight' => 7)
 
-      status_widget = widgets.find { |w| w['type'] == 'STATUS' }
-      expect(status_widget.keys).to match_array(%w[type status])
-      expect(status_widget['status'].keys).to match_array(%w[id name])
-      expect(status_widget['status']).to include('name' => 'To do')
+      status_feature = features['status']
+      expect(status_feature.keys).to match_array(%w[status])
+      expect(status_feature['status'].keys).to match_array(%w[id name])
+      expect(status_feature['status']).to include('name' => 'To do')
     end
   end
 end

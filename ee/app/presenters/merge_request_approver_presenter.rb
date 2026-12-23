@@ -40,7 +40,7 @@ class MergeRequestApproverPresenter < Gitlab::View::Presenter::Simple
 
   def users
     strong_memoize_with(:users) do
-      merge_request.project.members_among(users_from_git_log_authors)
+      merge_request.project.team.members_among(users_from_git_log_authors)
     end
   end
 

@@ -1,201 +1,72 @@
 <script>
-import {
-  GlDisclosureDropdown,
-  GlDisclosureDropdownGroup,
-  GlNavItem,
-  GlTooltipDirective,
-} from '@gitlab/ui';
+import { defineAsyncComponent } from 'vue';
+import { GlDisclosureDropdown, GlLoadingIcon, GlNavItem, GlTooltipDirective } from '@gitlab/ui';
 import HelpCenterUpgradeSubscription from 'ee_component/super_sidebar/components/help_center_upgrade_subscription.vue';
-import GitlabVersionCheckBadge from 'jh_else_ce/gitlab_version_check/components/gitlab_version_check_badge.vue';
-import { helpPagePath } from '~/helpers/help_page_helper';
-import { helpDocsPath } from '~/lib/utils/path_helpers/help';
-import { termsPath } from '~/lib/utils/path_helpers/user';
-import { FORUM_URL, PROMO_URL, CONTRIBUTE_URL, UNIVERSITY_URL } from '~/constants';
 import { __ } from '~/locale';
+import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import Tracking from '~/tracking';
-import GitlabExperiment from '~/experimentation/components/gitlab_experiment.vue';
-import { isExperimentVariant } from '~/experimentation/utils';
-import WhatsNewForYouMenuItem from '~/whats_new/components/whats_new_for_you_menu_item.vue';
-import { HELP_MENU_TRACKING_DEFAULTS } from '../constants';
 
-const WHATS_NEW_EXPERIMENT = 'whats_new_placement';
-const WHATS_NEW_PLACEMENT = 'help_menu';
+const HelpCenterContent = defineAsyncComponent({
+  loader: () =>
+    import(/* webpackChunkName: 'super_sidebar_help_center_content' */ './help_center_content.vue'),
+  onError(error, _retry, fail) {
+    Sentry.captureException(error, { tags: { feature_category: 'navigation' } });
+    fail();
+  },
+});
 
 export default {
   name: 'HelpCenter',
-  WHATS_NEW_EXPERIMENT,
   components: {
     GlDisclosureDropdown,
-    GlDisclosureDropdownGroup,
-    GitlabExperiment,
+    GlLoadingIcon,
     GlNavItem,
-    GitlabVersionCheckBadge,
+    HelpCenterContent,
     HelpCenterUpgradeSubscription,
-    WhatsNewForYouMenuItem,
   },
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [Tracking.mixin({ property: 'nav_help_menu', experiment: WHATS_NEW_EXPERIMENT })],
+  mixins: [Tracking.mixin({ property: 'nav_help_menu' })],
   i18n: {
     help: __('Help'),
-    support: __('Support'),
-    docs: __('GitLab documentation'),
-    plans: __('Compare GitLab plans'),
-    forum: __('GitLab community forum'),
-    university: __('GitLab University'),
-    contribute: __('Contribute to GitLab'),
-    feedback: __('Provide feedback'),
-    shortcuts: __('Keyboard shortcuts'),
-    version: __('Your GitLab version'),
-    terms: __('Terms and privacy'),
-    privacy: __('Privacy statement'),
   },
-  inject: ['isSaas', 'isIconOnly'],
+  inject: ['isIconOnly'],
   props: {
     sidebarData: {
       type: Object,
       required: true,
     },
   },
+  data() {
+    return {
+      menuLoaded: false,
+      menuReady: false,
+      menuLoadError: false,
+    };
+  },
   computed: {
     showUpgradeSubscription() {
       return Boolean(this.sidebarData.free_group_upgrade_link);
     },
-    itemGroups() {
-      const groups = {
-        helpLinks: {
-          items: [
-            {
-              text: this.$options.i18n.help,
-              href: helpPagePath(),
-              extraAttrs: {
-                ...this.trackingAttrs('help'),
-              },
-            },
-            {
-              text: this.$options.i18n.support,
-              href: this.sidebarData.support_path,
-              extraAttrs: {
-                ...this.trackingAttrs('support'),
-              },
-            },
-            {
-              text: this.$options.i18n.docs,
-              href: helpDocsPath(),
-              extraAttrs: {
-                ...this.trackingAttrs('gitlab_documentation'),
-              },
-            },
-            {
-              text: this.$options.i18n.university,
-              href: UNIVERSITY_URL,
-              extraAttrs: {
-                ...this.trackingAttrs('gitlab_university'),
-              },
-            },
-            {
-              text: this.$options.i18n.plans,
-              href: this.sidebarData.compare_plans_url,
-              extraAttrs: {
-                ...this.trackingAttrs('compare_gitlab_plans'),
-              },
-            },
-            {
-              text: this.$options.i18n.forum,
-              href: FORUM_URL,
-              extraAttrs: {
-                ...this.trackingAttrs('community_forum'),
-              },
-            },
-            {
-              text: this.$options.i18n.contribute,
-              href: CONTRIBUTE_URL,
-              extraAttrs: {
-                ...this.trackingAttrs('contribute_to_gitlab'),
-              },
-            },
-            {
-              text: this.$options.i18n.feedback,
-              href: `${PROMO_URL}/submit-feedback`,
-              extraAttrs: {
-                ...this.trackingAttrs('submit_feedback'),
-              },
-            },
-            this.isSaas && {
-              text: this.$options.i18n.privacy,
-              href: `${PROMO_URL}/privacy`,
-              extraAttrs: {
-                ...this.trackingAttrs('privacy'),
-              },
-            },
-            this.sidebarData.has_terms &&
-              !this.isSaas && {
-                text: this.$options.i18n.terms,
-                href: termsPath(),
-                extraAttrs: {
-                  ...this.trackingAttrs('terms'),
-                },
-              },
-          ].filter(Boolean),
-        },
-        helpActions: {
-          items: [
-            {
-              text: this.$options.i18n.shortcuts,
-              action: () => {},
-              extraAttrs: {
-                class: 'js-shortcuts-modal-trigger',
-                'data-track-action': 'click_button',
-                'data-track-label': 'keyboard_shortcuts_help',
-                'data-track-property': HELP_MENU_TRACKING_DEFAULTS['data-track-property'],
-              },
-              shortcut: '?',
-            },
-          ],
-        },
-      };
-
-      if (this.sidebarData.show_version_check) {
-        groups.versionCheck = {
-          items: [
-            {
-              text: this.$options.i18n.version,
-              href: helpPagePath('update/_index.md'),
-              version: `${this.sidebarData.gitlab_version.major}.${this.sidebarData.gitlab_version.minor}`,
-              extraAttrs: {
-                ...this.trackingAttrs('version_help_dropdown'),
-              },
-            },
-          ],
-        };
-      }
-
-      return groups;
-    },
-    updateSeverity() {
-      return this.sidebarData.gitlab_version_check?.severity;
-    },
+  },
+  errorCaptured(_error, vm) {
+    if (vm?.$?.type !== HelpCenterContent) return true;
+    this.menuLoaded = false;
+    this.menuReady = false;
+    this.menuLoadError = true;
+    return false;
   },
   methods: {
-    trackingAttrs(label) {
-      return {
-        ...HELP_MENU_TRACKING_DEFAULTS,
-        'data-track-label': label,
-      };
+    onShow() {
+      this.menuLoadError = false;
+      this.menuLoaded = true;
+      this.trackDropdownToggle(true);
     },
-
     trackDropdownToggle(show) {
       this.track('click_toggle', {
         label: show ? 'show_help_dropdown' : 'hide_help_dropdown',
       });
-
-      if (!show) return;
-
-      const isCandidate = isExperimentVariant(WHATS_NEW_EXPERIMENT, 'candidate');
-      if (this.sidebarData.display_whats_new && !isCandidate) {
-        this.track('render_whats_new_for_you_menu_item', { property: WHATS_NEW_PLACEMENT });
-      }
     },
   },
 };
@@ -211,7 +82,7 @@ export default {
     <gl-disclosure-dropdown
       class="super-sidebar-help-center-dropdown"
       block
-      @shown="trackDropdownToggle(true)"
+      @shown="onShow"
       @hidden="trackDropdownToggle(false)"
     >
       <template #toggle="{ accessibilityAttributes }">
@@ -227,43 +98,27 @@ export default {
         </gl-nav-item>
       </template>
 
-      <gl-disclosure-dropdown-group
-        v-if="sidebarData.show_version_check"
-        :group="itemGroups.versionCheck"
+      <div
+        v-if="menuLoaded && !menuReady"
+        class="gl-flex gl-justify-center gl-py-4"
+        data-testid="help-center-loading"
       >
-        <template #list-item="{ item }">
-          <span class="gl-flex gl-flex-col gl-leading-24">
-            <span class="gl-text-sm gl-font-bold">
-              {{ item.text }}
-              <gl-emoji data-name="rocket" aria-hidden="true" />
-            </span>
-            <span>
-              <span class="gl-mr-2">{{ item.version }}</span>
-              <gitlab-version-check-badge v-if="updateSeverity" :status="updateSeverity" />
-            </span>
-          </span>
-        </template>
-      </gl-disclosure-dropdown-group>
+        <gl-loading-icon size="sm" />
+      </div>
+      <div
+        v-else-if="menuLoadError"
+        role="alert"
+        class="gl-px-4 gl-py-3 gl-text-sm gl-text-danger"
+        data-testid="help-center-load-error"
+      >
+        {{ __('Something went wrong. Please try again.') }}
+      </div>
 
-      <gl-disclosure-dropdown-group
-        :group="itemGroups.helpLinks"
-        :bordered="sidebarData.show_version_check"
+      <help-center-content
+        v-if="menuLoaded"
+        :sidebar-data="sidebarData"
+        @ready="menuReady = true"
       />
-
-      <gl-disclosure-dropdown-group :group="itemGroups.helpActions" bordered>
-        <template #list-item="{ item }">
-          <span class="-gl-my-1 gl-flex gl-items-center gl-justify-between">
-            {{ item.text }}
-            <kbd v-if="item.shortcut" aria-hidden="true" class="flat">?</kbd>
-          </span>
-        </template>
-      </gl-disclosure-dropdown-group>
-
-      <gitlab-experiment :name="$options.WHATS_NEW_EXPERIMENT">
-        <template #control>
-          <whats-new-for-you-menu-item :sidebar-data="sidebarData" placement="help_menu" />
-        </template>
-      </gitlab-experiment>
     </gl-disclosure-dropdown>
   </div>
 </template>

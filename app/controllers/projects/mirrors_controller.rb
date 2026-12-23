@@ -10,7 +10,7 @@ class Projects::MirrorsController < Projects::ApplicationController
 
   layout "project_settings"
 
-  feature_category :source_code_management
+  feature_category :repository_services
 
   def show
     redirect_to_repository_settings(project, anchor: 'js-push-remote-settings')
@@ -49,7 +49,7 @@ class Projects::MirrorsController < Projects::ApplicationController
   end
 
   def update_now
-    if params[:sync_remote]
+    if sync_remote_param
       project.update_remote_mirrors
       flash[:notice] = _("The remote repository is being updated...")
     end
@@ -58,7 +58,11 @@ class Projects::MirrorsController < Projects::ApplicationController
   end
 
   def ssh_host_keys
-    lookup = SshHostKey.new(project: project, url: params[:ssh_url], compare_host_keys: params[:compare_host_keys])
+    lookup = SshHostKey.new(
+      project: project,
+      url: ssh_host_keys_params[:ssh_url],
+      compare_host_keys: ssh_host_keys_params[:compare_host_keys]
+    )
 
     if lookup.error.present?
       # Failed to read keys
@@ -74,6 +78,15 @@ class Projects::MirrorsController < Projects::ApplicationController
   end
 
   private
+
+  # Also read by the EE override of #update_now.
+  def sync_remote_param
+    params.permit(:sync_remote)[:sync_remote]
+  end
+
+  def ssh_host_keys_params
+    params.permit(:ssh_url, :compare_host_keys)
+  end
 
   def push_mirror_create_or_destroy?
     push_mirror_create? || push_mirror_destroy?
@@ -125,19 +138,21 @@ class Projects::MirrorsController < Projects::ApplicationController
 
   def mirror_params_attributes
     [
-      remote_mirrors_attributes: %i[
-        url
-        id
-        enabled
-        only_protected_branches
-        keep_divergent_refs
-        auth_method
-        user
-        password
-        ssh_known_hosts
-        regenerate_ssh_private_key
-        _destroy
-      ]
+      {
+        remote_mirrors_attributes: %i[
+          url
+          id
+          enabled
+          only_protected_branches
+          keep_divergent_refs
+          auth_method
+          user
+          password
+          ssh_known_hosts
+          regenerate_ssh_private_key
+          _destroy
+        ]
+      }
     ]
   end
 

@@ -16,10 +16,13 @@ RSpec.describe 'merge requests actions', feature_category: :source_code_manageme
   end
 
   let(:user) { project.first_owner }
-  let(:user2) { create(:user) }
+  let_it_be_with_reload(:user2) { create(:user) }
+
+  before_all do
+    project.add_maintainer(user2)
+  end
 
   before do
-    project.add_maintainer(user2)
     sign_in(user)
   end
 

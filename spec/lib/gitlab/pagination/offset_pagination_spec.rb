@@ -22,9 +22,11 @@ RSpec.describe Gitlab::Pagination::OffsetPagination do
     let(:query) { base_query }
 
     before do
-      allow(request_context).to receive(:header).and_return(value)
-      allow(request_context).to receive(:params).and_return(query)
-      allow(request_context).to receive(:request).and_return(double(url: "#{incoming_api_projects_url}?#{query.to_query}"))
+      allow(request_context).to receive_messages(
+        header: value,
+        params: query,
+        request: double(url: "#{incoming_api_projects_url}?#{query.to_query}")
+      )
     end
 
     context 'when resource can be paginated' do
@@ -119,6 +121,166 @@ RSpec.describe Gitlab::Pagination::OffsetPagination do
             end
 
             expect { subject.paginate(resource, without_count: true) }.to make_queries_matching(/SELECT COUNT/, 0)
+          end
+        end
+
+        context 'with a counter' do
+          let(:counter) { instance_double(Proc, call: 5) }
+
+          before do
+            allow(subject).to receive(:header).and_call_original
+          end
+
+          it 'takes the total from the counter' do
+            expect_header('X-Total', '5')
+            expect_header('X-Total-Pages', '3')
+
+            expect { subject.paginate(resource, counter: counter) }.to make_queries_matching(/SELECT COUNT/, 0)
+            expect(counter).to have_received(:call).with(a_kind_of(ActiveRecord::Relation))
+          end
+
+          context 'when without_count is true' do
+            it 'does not call the counter' do
+              subject.paginate(resource, without_count: true, counter: counter)
+
+              expect(counter).not_to have_received(:call)
+            end
+          end
+        end
+
+        context 'with a count cache key', :use_clean_rails_memory_store_caching do
+          let(:count_cache_key) { [:projects, 'filters'] }
+          let(:cache_key) do
+            [:offset_pagination_total_count, count_cache_key, OpenSSL::Digest::SHA256.hexdigest(resource.to_sql)]
+          end
+
+          before do
+            allow(subject).to receive(:header).and_call_original
+          end
+
+          def paginate
+            subject.paginate(resource, count_cache_key: count_cache_key)
+          end
+
+          it 'counts on the first page without caching the count or checking the write limit' do
+            expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+
+            expect { paginate }.to make_queries_matching(/SELECT COUNT/, 1)
+            expect(Rails.cache.read(cache_key)).to be_nil
+          end
+
+          it 'counts again on the first page and refreshes a cached count' do
+            Rails.cache.write(cache_key, 5)
+
+            expect_header('X-Total', '3')
+
+            expect { paginate }.to make_queries_matching(/SELECT COUNT/, 1)
+            expect(Rails.cache.read(cache_key)).to eq(3)
+          end
+
+          context 'on a later page' do
+            let(:query) { base_query.merge(page: 2, per_page: 1) }
+
+            it 'counts and caches the count when nothing is cached' do
+              expect { paginate }.to make_queries_matching(/SELECT COUNT/, 1)
+              expect(Rails.cache.read(cache_key)).to eq(3)
+            end
+
+            it 'reuses the cached count on pages before the last one it covers' do
+              Rails.cache.write(cache_key, 5)
+
+              expect_header('X-Total', '5')
+              expect_header('X-Next-Page', '3')
+
+              expect { paginate }.to make_queries_matching(/SELECT COUNT/, 0)
+            end
+
+            it 'counts again on the page the cached count calls the last one' do
+              Rails.cache.write(cache_key, 2)
+
+              expect_header('X-Total', '3')
+              expect_header('X-Next-Page', '3')
+
+              expect { paginate }.to make_queries_matching(/SELECT COUNT/, 1)
+              expect(Rails.cache.read(cache_key)).to eq(3)
+            end
+
+            it 'counts again for another query with the same cache key' do
+              paginate
+
+              expect { subject.paginate(Project.where(id: Project.select(:id)), count_cache_key: count_cache_key) }
+                .to make_queries_matching(/SELECT COUNT/, 1)
+            end
+
+            it 'ignores the cache when without_count is true' do
+              expect { subject.paginate(resource, without_count: true, count_cache_key: count_cache_key) }
+                .to make_queries_matching(/SELECT COUNT/, 0)
+              expect(Rails.cache.read(cache_key)).to be_nil
+            end
+
+            it 'checks the global write limit before counting, and charges it after caching the count' do
+              expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+                .with(:offset_pagination_count_cache_write, scope: { scope: :global }, peek: true).once.ordered
+                .and_call_original
+              expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+                .with(:offset_pagination_count_cache_write, scope: { scope: :global }, peek: false).once.ordered
+                .and_call_original
+
+              paginate
+            end
+
+            it 'does not charge the global write limit when the count is not cached' do
+              allow(Rails.cache).to receive(:write).and_call_original
+              allow(Rails.cache).to receive(:write).with(cache_key, anything, anything).and_raise(ActiveRecord::QueryCanceled)
+              allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+
+              expect { paginate }.to raise_error(ActiveRecord::QueryCanceled)
+              expect(Gitlab::ApplicationRateLimiter).not_to have_received(:throttled?)
+                .with(:offset_pagination_count_cache_write, scope: { scope: :global }, peek: false)
+            end
+          end
+
+          context 'when the cached count is over MAX_COUNT_LIMIT' do
+            let(:query) { base_query.merge(page: 3, per_page: 1) }
+
+            before do
+              stub_const("::Kaminari::ActiveRecordRelationMethods::MAX_COUNT_LIMIT", 2)
+            end
+
+            it 'reuses the cached count on the page it calls the last one' do
+              Rails.cache.write(cache_key, 3)
+
+              expect_no_header('X-Total')
+              expect_header('X-Next-Page', '')
+
+              expect { paginate }.to make_queries_matching(/SELECT COUNT/, 0)
+            end
+          end
+
+          context 'when cache writes are throttled' do
+            let(:query) { base_query.merge(page: 2, per_page: 1) }
+
+            before do
+              allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+                .with(:offset_pagination_count_cache_write, scope: { scope: :global }, peek: true).and_return(true)
+            end
+
+            it 'counts without caching the count' do
+              expect_header('X-Total', '3')
+
+              expect { paginate }.to make_queries_matching(/SELECT COUNT/, 1)
+              expect(Rails.cache.read(cache_key)).to be_nil
+            end
+
+            context 'with a cached count' do
+              it 'still reuses the cached count' do
+                Rails.cache.write(cache_key, 5)
+
+                expect_header('X-Total', '5')
+
+                expect { paginate }.to make_queries_matching(/SELECT COUNT/, 0)
+              end
+            end
           end
         end
 

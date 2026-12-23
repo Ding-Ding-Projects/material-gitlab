@@ -1,28 +1,32 @@
-import { GlFormGroup } from '@gitlab/ui';
+import { GlFormGroup, GlLink, GlSprintf } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import DuoTemplateProjectSelector from 'ee/ai/settings/components/duo_template_project_selector.vue';
+import { helpPagePath } from '~/helpers/help_page_helper';
 import ProjectSelect from '~/vue_shared/components/entity_select/project_select.vue';
 
 describe('DuoTemplateProjectSelector', () => {
   let wrapper;
 
-  const ROOT_NAMESPACE_ID = '42';
+  const GROUP_ID = '42';
 
   const createWrapper = ({
     selectedProject = null,
     isGroupSettings = true,
-    rootNamespaceId = ROOT_NAMESPACE_ID,
+    templateProjectGroupId = GROUP_ID,
+    props = {},
   } = {}) => {
     wrapper = shallowMountExtended(DuoTemplateProjectSelector, {
-      propsData: { selectedProject },
-      provide: { rootNamespaceId, isGroupSettings },
+      propsData: { selectedProject, ...props },
+      provide: { templateProjectGroupId, isGroupSettings },
+      stubs: { GlSprintf, GlLink },
     });
   };
 
   const findProjectSelect = () => wrapper.findComponent(ProjectSelect);
   const findFormGroup = () => wrapper.findComponent(GlFormGroup);
-  const findSectionTitle = () => wrapper.find('h2');
+  const findSectionTitle = () => wrapper.findByTestId('template-project-section-title');
   const findSectionDescription = () => wrapper.find('p');
+  const findDocsLink = () => wrapper.findComponent(GlLink);
 
   describe('rendering', () => {
     it('renders a ProjectSelect component', () => {
@@ -35,77 +39,162 @@ describe('DuoTemplateProjectSelector', () => {
       expect(findFormGroup().exists()).toBe(true);
     });
 
-    it('renders the group section title when isGroupSettings is true', () => {
-      createWrapper({ isGroupSettings: true });
+    it('renders the section title', () => {
+      createWrapper();
       expect(findSectionTitle().text()).toBe('Customize code review');
+      expect(findSectionTitle().element.tagName).toBe('H2');
     });
 
-    it('renders the instance section title when isGroupSettings is false', () => {
-      createWrapper({ isGroupSettings: false });
-      expect(findSectionTitle().text()).toBe(
-        'Customize code review for all groups in this instance',
-      );
-    });
+    describe('when sectioned with a heading tag', () => {
+      beforeEach(() => {
+        createWrapper({ props: { sectioned: true, sectionedHeadingTag: 'h4' } });
+      });
 
-    it('renders the section description', () => {
-      createWrapper();
-      expect(findSectionDescription().text()).toBe(
-        'Select a project to use for customizing code review.',
-      );
-    });
-
-    it('passes rootNamespaceId as groupId to ProjectSelect', () => {
-      createWrapper();
-      expect(findProjectSelect().props('groupId')).toBe(ROOT_NAMESPACE_ID);
-    });
-
-    it('passes null groupId to ProjectSelect when rootNamespaceId is not provided', () => {
-      createWrapper({ rootNamespaceId: null });
-      expect(findProjectSelect().props('groupId')).toBeNull();
-    });
-
-    it('passes null initialSelection when no project is selected', () => {
-      createWrapper();
-      expect(findProjectSelect().props('initialSelection')).toBeNull();
-    });
-
-    it('passes initialSelection based on selectedProject when provided', () => {
-      const selectedProject = {
-        id: 10,
-        name: 'My Project',
-        nameWithNamespace: 'Group / My Project',
-      };
-      createWrapper({ selectedProject });
-
-      expect(findProjectSelect().props('initialSelection')).toEqual({
-        value: '10',
-        text: 'Group / My Project',
+      it('renders the title at the sectioned heading level', () => {
+        expect(findSectionTitle().element.tagName).toBe('H4');
+        expect(findSectionTitle().classes()).toContain('gl-heading-4');
       });
     });
 
-    it('falls back to name when nameWithNamespace is absent', () => {
-      createWrapper({ selectedProject: { id: 5, name: 'Only Name' } });
+    it('shows the Source project label', () => {
+      createWrapper();
+      expect(findProjectSelect().props()).toMatchObject({
+        label: 'Source project',
+        labelSrOnly: false,
+      });
+    });
 
-      expect(findProjectSelect().props('initialSelection')).toEqual({
-        value: '5',
-        text: 'Only Name',
+    describe('when sectioned', () => {
+      beforeEach(() => {
+        createWrapper({ props: { sectioned: true } });
+      });
+
+      it('keeps the Source project label for screen readers only', () => {
+        expect(findProjectSelect().props()).toMatchObject({
+          label: 'Source project',
+          labelSrOnly: true,
+        });
+      });
+    });
+
+    it('renders the group section description mentioning group scope', () => {
+      createWrapper({ isGroupSettings: true });
+      expect(findSectionDescription().text()).toContain('code reviews across the group');
+    });
+
+    it('renders the instance section description mentioning instance scope', () => {
+      createWrapper({ isGroupSettings: false });
+      expect(findSectionDescription().text()).toContain('code reviews across the instance');
+    });
+
+    it('describes both exclusion rules and custom instructions in the description', () => {
+      createWrapper();
+      expect(findSectionDescription().text()).toContain(
+        'reads exclusion rules and custom instructions from the source project',
+      );
+    });
+
+    it('passes the empty text to ProjectSelect', () => {
+      createWrapper();
+      expect(findProjectSelect().props('emptyText')).toBe('Select a project');
+    });
+
+    it('renders a docs link in the description', () => {
+      createWrapper();
+      expect(findDocsLink().exists()).toBe(true);
+      expect(findDocsLink().text()).toBe('custom review instructions');
+      expect(findDocsLink().attributes('href')).toBe(
+        helpPagePath('user/duo_agent_platform/customize/review_instructions'),
+      );
+    });
+
+    it('passes templateProjectGroupId as groupId to ProjectSelect', () => {
+      createWrapper();
+      expect(findProjectSelect().props('groupId')).toBe(GROUP_ID);
+    });
+
+    it('passes includeSubgroups as true to ProjectSelect', () => {
+      createWrapper();
+      expect(findProjectSelect().props('includeSubgroups')).toBe(true);
+    });
+
+    describe('when templateProjectGroupId is not provided', () => {
+      beforeEach(() => {
+        createWrapper({ templateProjectGroupId: null });
+      });
+
+      it('passes null groupId to ProjectSelect', () => {
+        expect(findProjectSelect().props('groupId')).toBeNull();
+      });
+    });
+
+    describe('when no project is selected', () => {
+      beforeEach(() => {
+        createWrapper();
+      });
+
+      it('passes null initialSelection', () => {
+        expect(findProjectSelect().props('initialSelection')).toBeNull();
+      });
+    });
+
+    describe('when a project is selected', () => {
+      let selectedProject;
+
+      beforeEach(() => {
+        selectedProject = {
+          id: 10,
+          name: 'My Project',
+          nameWithNamespace: 'Group / My Project',
+        };
+        createWrapper({ selectedProject });
+      });
+
+      it('passes initialSelection based on selectedProject', () => {
+        expect(findProjectSelect().props('initialSelection')).toEqual({
+          value: '10',
+          text: 'Group / My Project',
+        });
+      });
+    });
+
+    describe('when nameWithNamespace is absent', () => {
+      beforeEach(() => {
+        createWrapper({ selectedProject: { id: 5, name: 'Only Name' } });
+      });
+
+      it('falls back to name', () => {
+        expect(findProjectSelect().props('initialSelection')).toEqual({
+          value: '5',
+          text: 'Only Name',
+        });
       });
     });
   });
 
   describe('project-changed event', () => {
-    it('emits project-changed with null when item has no value (reset)', async () => {
-      createWrapper();
-      await findProjectSelect().vm.$emit('input', {});
+    describe('when item has no value (reset)', () => {
+      beforeEach(() => {
+        createWrapper();
+      });
 
-      expect(wrapper.emitted('project-changed')).toEqual([[null]]);
+      it('emits project-changed with null', async () => {
+        await findProjectSelect().vm.$emit('input', {});
+
+        expect(wrapper.emitted('project-changed')).toEqual([[null]]);
+      });
     });
 
-    it('emits project-changed with null when input fires with undefined', async () => {
-      createWrapper();
-      await findProjectSelect().vm.$emit('input', undefined);
+    describe('when input fires with undefined', () => {
+      beforeEach(() => {
+        createWrapper();
+      });
 
-      expect(wrapper.emitted('project-changed')).toEqual([[null]]);
+      it('emits project-changed with null', async () => {
+        await findProjectSelect().vm.$emit('input', undefined);
+
+        expect(wrapper.emitted('project-changed')).toEqual([[null]]);
+      });
     });
 
     it('ignores incomplete items that have value/text but no API fields (initialSelectedItem side-effect)', async () => {
@@ -115,28 +204,33 @@ describe('DuoTemplateProjectSelector', () => {
       expect(wrapper.emitted('project-changed')).toBeUndefined();
     });
 
-    it('emits project-changed with mapped project when a full API item is selected', async () => {
-      createWrapper();
-      await findProjectSelect().vm.$emit('input', {
-        value: '7',
-        text: 'Namespace / Project',
-        name: 'Project',
-        name_with_namespace: 'Namespace / Project',
-        full_path: 'namespace/project',
-        avatar_url: 'https://example.com/avatar.png',
+    describe('when a full API item is selected', () => {
+      beforeEach(() => {
+        createWrapper();
       });
 
-      expect(wrapper.emitted('project-changed')).toEqual([
-        [
-          {
-            id: 7,
-            name: 'Project',
-            nameWithNamespace: 'Namespace / Project',
-            fullPath: 'namespace/project',
-            avatarUrl: 'https://example.com/avatar.png',
-          },
-        ],
-      ]);
+      it('emits project-changed with mapped project', async () => {
+        await findProjectSelect().vm.$emit('input', {
+          value: '7',
+          text: 'Namespace / Project',
+          name: 'Project',
+          name_with_namespace: 'Namespace / Project',
+          full_path: 'namespace/project',
+          avatar_url: 'https://example.com/avatar.png',
+        });
+
+        expect(wrapper.emitted('project-changed')).toEqual([
+          [
+            {
+              id: 7,
+              name: 'Project',
+              nameWithNamespace: 'Namespace / Project',
+              fullPath: 'namespace/project',
+              avatarUrl: 'https://example.com/avatar.png',
+            },
+          ],
+        ]);
+      });
     });
 
     describe('with incomplete items', () => {

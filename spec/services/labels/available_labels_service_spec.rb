@@ -81,6 +81,79 @@ RSpec.describe Labels::AvailableLabelsService, feature_category: :team_planning 
     end
   end
 
+  describe '#find_all_by_titles' do
+    let_it_be(:twin_group) { create(:group) }
+    let_it_be(:twin_project) { create(:project, :public, group: twin_group) }
+    let_it_be(:twin_project_label) { create(:label, project: twin_project, title: 'twin') }
+    let_it_be(:twin_group_label) { create(:group_label, group: twin_group, title: 'twin') }
+    let_it_be(:other_twin_project_label) { create(:label, title: 'twin') }
+
+    it 'returns every available label with the title' do
+      result = described_class.new(user, twin_project, labels: ['twin']).find_all_by_titles
+
+      expect(result).to contain_exactly(twin_project_label, twin_group_label)
+    end
+
+    it 'accepts a comma-separated string' do
+      result = described_class.new(user, twin_project, labels: 'twin, missing').find_all_by_titles
+
+      expect(result).to contain_exactly(twin_project_label, twin_group_label)
+    end
+
+    it 'returns only group labels when the parent is a group' do
+      result = described_class.new(user, twin_group, labels: ['twin']).find_all_by_titles
+
+      expect(result).to contain_exactly(twin_group_label)
+    end
+
+    it 'does not create labels for missing titles' do
+      expect do
+        expect(described_class.new(user, twin_project, labels: ['missing']).find_all_by_titles).to be_empty
+      end.not_to change { Label.count }
+    end
+
+    it 'returns an empty array when the key is not set' do
+      expect(described_class.new(user, twin_project, {}).find_all_by_titles).to eq([])
+    end
+
+    it 'removes the key from params' do
+      params = { remove_labels: ['twin'] }
+
+      described_class.new(user, twin_project, params).find_all_by_titles(:remove_labels)
+
+      expect(params).not_to have_key(:remove_labels)
+    end
+  end
+
+  describe '#titles_in' do
+    it 'returns the unique titles in the param and keeps it', :aggregate_failures do
+      params = { labels: 'one, two, two, ' }
+
+      expect(described_class.new(user, project, params).titles_in(:labels)).to eq(%w[one two])
+      expect(described_class.new(user, project, labels: ['one', 'one', '']).titles_in(:labels)).to eq(['one'])
+      expect(described_class.new(user, project, {}).titles_in(:labels)).to eq([])
+      expect(params).to eq(labels: 'one, two, two, ')
+    end
+  end
+
+  describe '#missing_titles' do
+    let(:params) { { labels: "#{project_label.title}, #{group_label.title}, missing" } }
+    let(:service) { described_class.new(user, project, params) }
+
+    it 'returns the titles without a label and keeps the param for find_or_create_by_titles', :aggregate_failures do
+      project.add_reporter(user)
+
+      expect(described_class.new(user, project, {}).missing_titles(:labels)).to eq([])
+      blank_and_repeated = described_class.new(user, project, labels: ['missing', 'missing', ''])
+      expect(blank_and_repeated.missing_titles(:labels)).to eq(['missing'])
+      expect(service.missing_titles(:labels)).to eq(['missing'])
+
+      created = service.find_or_create_by_titles
+
+      expect(created.map(&:title)).to contain_exactly(project_label.title, group_label.title, 'missing')
+    end
+  end
+
   describe '#filter_labels_ids_in_param' do
     let(:label_ids) { labels.map(&:id).push(non_existing_record_id) }
 
@@ -110,6 +183,43 @@ RSpec.describe Labels::AvailableLabelsService, feature_category: :team_planning 
       result = described_class.new(user, project, label_id: project_label.id).filter_labels_ids_in_param(:label_id)
 
       expect(result).to match_array([project_label.id])
+    end
+  end
+
+  describe '#filter_assignable_label_ids' do
+    let(:archived_project_label) { create(:label, :archived, project: project) }
+    let(:archived_group_label) { create(:group_label, :archived, group: group) }
+
+    it 'returns active project and inherited group label ids resolved from IDs without another query' do
+      label_ids = [archived_project_label.id, group_label.id, archived_group_label.id, project_label.id]
+      service = described_class.new(user, project, ids: label_ids)
+      resolved_ids = service.filter_labels_ids_in_param(:ids)
+      result = nil
+
+      expect do
+        result = service.filter_assignable_label_ids(resolved_ids)
+      end.not_to make_queries
+
+      expect(result).to match_array([group_label.id, project_label.id])
+    end
+
+    it 'returns active project and inherited group label ids resolved from titles without another query' do
+      label_titles = [archived_project_label.title, group_label.title, archived_group_label.title, project_label.title]
+      service = described_class.new(user, project, labels: label_titles)
+      resolved_ids = service.find_or_create_by_titles.map(&:id)
+      result = nil
+
+      expect do
+        result = service.filter_assignable_label_ids(resolved_ids)
+      end.not_to make_queries
+
+      expect(result).to match_array([group_label.id, project_label.id])
+    end
+
+    it 'does not query when no ids are provided' do
+      expect do
+        described_class.new(user, project, {}).filter_assignable_label_ids([])
+      end.not_to make_queries
     end
   end
 

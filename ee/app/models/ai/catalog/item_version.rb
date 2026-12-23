@@ -7,6 +7,7 @@ module Ai
       AGENT_REFERENCED_FLOW_SCHEMA_VERSION = 1
       FLOW_SCHEMA_VERSION = 2
       THIRD_PARTY_FLOW_SCHEMA_VERSION = 1
+      SKILL_SCHEMA_VERSION = 1
       DEFINITION_ACCESSOR_PREFIX = 'def_'
 
       VERSION_BUMP_MAJOR = :major
@@ -17,6 +18,9 @@ module Ai
       DEFINITION_SIZE_LIMIT = 80.kilobytes
       # Separate YAML limit lets errors state a size that matches what authors wrote, as it's stored at roughly double.
       YAML_DEFINITION_SIZE_LIMIT = DEFINITION_SIZE_LIMIT / 2
+      # How many `mcp_servers` the agent create and update mutations accept. A read takes a
+      # stored list as is: versions saved before the cap may hold more.
+      MCP_SERVERS_LIMIT = 20
 
       self.table_name = "ai_catalog_item_versions"
 
@@ -35,6 +39,7 @@ module Ai
       validate :validate_json_schema
       validate :validate_readonly
       validate :require_dws_flow_config_validation
+      validate :validate_tools_key_enabled, if: :definition_changed?
 
       belongs_to :item, class_name: 'Ai::Catalog::Item',
         foreign_key: :ai_catalog_item_id, inverse_of: :versions, optional: false
@@ -61,6 +66,33 @@ module Ai
       scope :for_item_version_pairs, ->(item_version_pairs) {
         where([:ai_catalog_item_id, :version] => item_version_pairs)
       }
+
+      def self.flow_config_from(definition)
+        definition&.except('yaml_definition', :yaml_definition)
+      end
+
+      def self.yaml_definition_too_large?(yaml)
+        yaml.is_a?(String) && yaml.bytesize > YAML_DEFINITION_SIZE_LIMIT
+      end
+
+      # Same measure as the JsonSchemaValidator size_limit in validate_json_schema.
+      def self.definition_too_large?(definition)
+        Gitlab::Json.dump(definition).bytesize > DEFINITION_SIZE_LIMIT
+      end
+
+      def self.yaml_size_error_message
+        format(s_('AICatalog|YAML is too large. Maximum size is %{size}'),
+          size: ActiveSupport::NumberHelper.number_to_human_size(YAML_DEFINITION_SIZE_LIMIT))
+      end
+
+      def self.definition_size_error_message
+        format(s_('AICatalog|Definition is too large. Maximum size is %{size}'),
+          size: ActiveSupport::NumberHelper.number_to_human_size(DEFINITION_SIZE_LIMIT))
+      end
+
+      def flow_config
+        self.class.flow_config_from(definition)
+      end
 
       def human_version
         return if version.nil?
@@ -112,17 +144,11 @@ module Ai
       def validate_yaml_definition_size
         return unless yaml_definition_too_large?
 
-        errors.add(:definition, format(
-          s_('AICatalog|YAML is too large. Maximum size is %{size}'),
-          size: ActiveSupport::NumberHelper.number_to_human_size(YAML_DEFINITION_SIZE_LIMIT)
-        ))
+        errors.add(:definition, self.class.yaml_size_error_message)
       end
 
       def yaml_definition_too_large?
-        yaml_source = definition['yaml_definition'] if definition.is_a?(Hash)
-        return false unless yaml_source.is_a?(String)
-
-        yaml_source.bytesize > YAML_DEFINITION_SIZE_LIMIT
+        definition.is_a?(Hash) && self.class.yaml_definition_too_large?(definition['yaml_definition'])
       end
 
       def validate_json_schema
@@ -159,6 +185,14 @@ module Ai
         elsif item.custom_agent?
           errors.add(:base, s_('AICatalog|Agent definition must be validated by Duo Workflow Service before saving'))
         end
+      end
+
+      def validate_tools_key_enabled
+        return unless item&.custom_flow? && definition.is_a?(Hash)
+        return unless Array(definition['components']).any? { |comp| comp.is_a?(Hash) && comp.key?('tools') }
+        return if Feature.enabled?(:custom_flows_tools_key, Project.actor_from_id(item.project_id))
+
+        errors.add(:base, s_('AICatalog|The tools key is not available yet. Use toolset instead.'))
       end
 
       def populate_organization

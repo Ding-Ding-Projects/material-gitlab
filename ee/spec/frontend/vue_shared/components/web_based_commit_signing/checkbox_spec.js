@@ -130,7 +130,7 @@ describe('WebBasedCommitSigningCheckbox', () => {
     },
   );
 
-  describe('when used on group level', () => {
+  describe('on group level', () => {
     describe('loading state', () => {
       it('is disabled while query is loading', async () => {
         createComponent(
@@ -159,9 +159,14 @@ describe('WebBasedCommitSigningCheckbox', () => {
         expect(findCheckbox().props('checked')).toBe(false);
       });
 
-      it('updates internal state when checkbox changes', async () => {
-        await findCheckbox().vm.$emit('change', true);
-        expect(findCheckbox().props('checked')).toBe(true);
+      describe('when checkbox changes', () => {
+        beforeEach(async () => {
+          await findCheckbox().vm.$emit('change', true);
+        });
+
+        it('updates internal state', () => {
+          expect(findCheckbox().props('checked')).toBe(true);
+        });
       });
 
       it('does not render popover', () => {
@@ -190,37 +195,46 @@ describe('WebBasedCommitSigningCheckbox', () => {
           await waitForPromises();
         });
 
-        it('updates the checkbox value when enabling', async () => {
+        it('is unchecked', () => {
           expect(findCheckbox().props('checked')).toBe(false);
-
-          await findCheckbox().vm.$emit('change', true);
-          await waitForPromises();
-
-          expect(findCheckbox().props('checked')).toBe(true);
         });
 
-        it('shows "enabled" toast when enabling', async () => {
-          await findCheckbox().vm.$emit('change', true);
-          await waitForPromises();
+        describe('when enabling', () => {
+          beforeEach(async () => {
+            await findCheckbox().vm.$emit('change', true);
+            await waitForPromises();
+          });
 
-          expect(wrapper.vm.$toast.show).toHaveBeenCalledWith('Web-based commit signing enabled');
+          it('updates the checkbox value', () => {
+            expect(findCheckbox().props('checked')).toBe(true);
+          });
+
+          it('shows "enabled" toast', () => {
+            expect(wrapper.vm.$toast.show).toHaveBeenCalledWith('Web-based commit signing enabled');
+          });
         });
 
-        it('shows "disabled" toast when disabling', async () => {
-          await findCheckbox().vm.$emit('change', true);
-          await waitForPromises();
-          wrapper.vm.$toast.show.mockClear();
+        describe('when disabling', () => {
+          beforeEach(async () => {
+            await findCheckbox().vm.$emit('change', true);
+            await waitForPromises();
+            wrapper.vm.$toast.show.mockClear();
 
-          const disableResponse = isGroupLevel
-            ? groupMutationSuccessResponse(false)
-            : projectMutationSuccessResponse(false);
+            const disableResponse = isGroupLevel
+              ? groupMutationSuccessResponse(false)
+              : projectMutationSuccessResponse(false);
 
-          mutationHandler.mockResolvedValue(disableResponse);
+            mutationHandler.mockResolvedValue(disableResponse);
 
-          await findCheckbox().vm.$emit('change', false);
-          await waitForPromises();
+            await findCheckbox().vm.$emit('change', false);
+            await waitForPromises();
+          });
 
-          expect(wrapper.vm.$toast.show).toHaveBeenCalledWith('Web-based commit signing disabled');
+          it('shows "disabled" toast', () => {
+            expect(wrapper.vm.$toast.show).toHaveBeenCalledWith(
+              'Web-based commit signing disabled',
+            );
+          });
         });
       });
 
@@ -288,9 +302,14 @@ describe('WebBasedCommitSigningCheckbox', () => {
       });
     });
 
-    it('dismisses error when alert is dismissed', async () => {
-      await findAlert().vm.$emit('dismiss');
-      expect(wrapper.vm.errorMessage).toBe('');
+    describe('when alert is dismissed', () => {
+      beforeEach(async () => {
+        await findAlert().vm.$emit('dismiss');
+      });
+
+      it('dismisses error', () => {
+        expect(findAlert().exists()).toBe(false);
+      });
     });
   });
 });

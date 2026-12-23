@@ -59,6 +59,11 @@ diff-file[data-line-range-dragging] .rd-discussion-row {
   z-index: constants.$diff-file-discussion-row-z-index;
 }
 
+// above hunk headers, which would otherwise cover its bottom edge
+.rd-draft-note {
+  z-index: constants.$diff-file-draft-note-z-index;
+}
+
 .rd-discussion-row > td {
   min-width: 0;
   padding: 0;
@@ -96,8 +101,17 @@ diff-file[data-line-range-dragging] .rd-discussion-row {
   border: 0;
 }
 
-.rd-diff-line-discussions-list {
+.rd-diff-line-discussions-list,
+.rd-diff-file-discussions-list,
+.rd-image-discussions-list {
   @apply gl-max-w-limited;
+}
+
+.rd-image-with-discussions {
+  container: image-discussions / inline-size;
+}
+
+.rd-diff-line-discussions-list {
   --content-border-radius: 0 0 var(--rd-row-bottom-right-radius) var(--rd-row-bottom-left-radius);
   border-radius: var(--content-border-radius);
 }
@@ -115,6 +129,18 @@ diff-file[data-line-range-dragging] .rd-discussion-row {
 @container discussion-cell (min-width: theme('maxWidth.limited')) {
   .rd-diff-line-discussions-list {
     border-right: 1px solid var(--rd-line-border-color);
+  }
+}
+
+@container discussion-row (min-width: theme('maxWidth.limited')) {
+  .rd-diff-file-discussions-list {
+    border-right: 1px solid var(--rd-line-border-color);
+  }
+}
+
+@container image-discussions (min-width: theme('maxWidth.limited')) {
+  .rd-image-discussions-list {
+    border-right: 1px solid var(--rd-content-border-color);
   }
 }
 
@@ -175,14 +201,14 @@ diff-file[data-line-range-dragging] .rd-line-range-cancel {
   padding: 0;
   cursor: grab;
 
-  @media (prefers-reduced-motion: no-preference) {
-    transition: transform 0.1s ease-in-out, box-shadow 0.1s ease-in-out;
-  }
-
+  // :focus, not :focus-visible: the handle is focused programmatically after a mouse click
+  // on the edit range button, which :focus-visible does not match.
   &:hover,
   &:focus {
+    background: var(--gl-feedback-info-icon-color);
+    color: var(--gl-background-color-default);
+    border-color: var(--gl-background-color-default);
     box-shadow: var(--gl-shadow-md);
-    transform: translate(-50%, -50%) scale(1.15);
   }
 
   &:focus {

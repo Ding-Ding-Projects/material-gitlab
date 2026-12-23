@@ -2,7 +2,7 @@ import BroadcastMessagesBase from '~/admin/broadcast_messages/components/base.vu
 import { generateMockMessages } from '../../../../../../spec/frontend/admin/broadcast_messages/mock_data';
 
 export default {
-  title: 'admin/broadcast_messages/base',
+  title: 'admin/broadcast_messages/components/base',
   component: BroadcastMessagesBase,
 };
 

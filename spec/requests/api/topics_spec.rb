@@ -20,6 +20,46 @@ RSpec.describe API::Topics, :aggregate_failures, :with_current_organization, fea
   let(:path) { '/topics' }
 
   describe 'GET /topics' do
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :topics_api do
+      let(:current_user) { user }
+
+      def request
+        get api(path, user)
+      end
+
+      def request_with_second_scope
+        get api(path, create(:user))
+      end
+    end
+
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :topics_api do
+      let(:current_user) { nil }
+
+      def request
+        get api(path), env: { REMOTE_ADDR: '192.0.2.1' }
+      end
+
+      def request_with_second_scope
+        get api(path), env: { REMOTE_ADDR: '192.0.2.2' }
+      end
+    end
+
+    context 'when the namespace_topic_read_rate_limit feature flag is disabled' do
+      before do
+        stub_feature_flags(namespace_topic_read_rate_limit: false)
+      end
+
+      it 'does not check the rate limit' do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?).and_call_original
+
+        get api(path), env: { REMOTE_ADDR: '192.0.2.1' }
+
+        expect(Gitlab::ApplicationRateLimiter).not_to have_received(:throttled_request?)
+          .with(anything, anything, :topics_api, anything)
+        expect(response).not_to have_gitlab_http_status(:too_many_requests)
+      end
+    end
+
     it 'returns topics ordered by total_projects_count' do
       get api(path, user)
 
@@ -112,7 +152,99 @@ RSpec.describe API::Topics, :aggregate_failures, :with_current_organization, fea
     end
   end
 
+  shared_examples 'requires authentication when project topics require authentication' do
+    context 'when project_topics_require_authentication is enabled' do
+      before do
+        stub_application_setting(project_topics_require_authentication: true)
+      end
+
+      it 'returns 401 for unauthenticated users' do
+        get api(request_path)
+
+        expect(response).to have_gitlab_http_status(:unauthorized)
+      end
+
+      it 'returns 200 for authenticated users' do
+        get api(request_path, user)
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+  end
+
+  describe 'GET /topics with project_topics_require_authentication' do
+    it_behaves_like 'requires authentication when project topics require authentication' do
+      let(:request_path) { path }
+    end
+
+    it_behaves_like 'authorizing granular token permissions', :read_topic do
+      let(:boundary_object) { :instance }
+      let(:request) { get api(path, personal_access_token: pat) }
+    end
+  end
+
   describe 'GET /topic/:id' do
+    it_behaves_like 'requires authentication when project topics require authentication' do
+      let(:request_path) { "/topics/#{topic_2.id}" }
+    end
+
+    it_behaves_like 'authorizing granular token permissions', :read_topic do
+      let(:boundary_object) { :instance }
+      let(:request) { get api("/topics/#{topic_2.id}", personal_access_token: pat) }
+    end
+
+    context 'when project_topics_require_authentication is enabled and the topic does not exist' do
+      before do
+        stub_application_setting(project_topics_require_authentication: true)
+      end
+
+      it 'returns 401 for unauthenticated users' do
+        get api("/topics/#{non_existing_record_id}")
+
+        expect(response).to have_gitlab_http_status(:unauthorized)
+      end
+    end
+
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :topic_api do
+      let(:current_user) { user }
+
+      def request
+        get api("/topics/#{topic_2.id}", user)
+      end
+
+      def request_with_second_scope
+        get api("/topics/#{topic_2.id}", create(:user))
+      end
+    end
+
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :topic_api do
+      let(:current_user) { nil }
+
+      def request
+        get api("/topics/#{topic_2.id}"), env: { REMOTE_ADDR: '192.0.2.1' }
+      end
+
+      def request_with_second_scope
+        get api("/topics/#{topic_2.id}"), env: { REMOTE_ADDR: '192.0.2.2' }
+      end
+    end
+
+    context 'when the namespace_topic_read_rate_limit feature flag is disabled' do
+      before do
+        stub_feature_flags(namespace_topic_read_rate_limit: false)
+      end
+
+      it 'does not check the rate limit' do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?).and_call_original
+
+        get api("/topics/#{topic_2.id}"), env: { REMOTE_ADDR: '192.0.2.1' }
+
+        expect(Gitlab::ApplicationRateLimiter).not_to have_received(:throttled_request?)
+          .with(anything, anything, :topic_api, anything)
+        expect(response).not_to have_gitlab_http_status(:too_many_requests)
+      end
+    end
+
     it 'returns topic' do
       get api("/topics/#{topic_2.id}")
 
@@ -168,7 +300,7 @@ RSpec.describe API::Topics, :aggregate_failures, :with_current_organization, fea
 
         expect(response).to have_gitlab_http_status(:created)
         expect(json_response['description']).to eq('my description...')
-        expect(json_response['avatar_url']).to end_with('dk.png')
+        expect(json_response['avatar_url']).to start_with("http://localhost/uploads/-/system/projects/topic/avatar/#{json_response['id']}/dk.png")
       end
 
       it 'returns 400 if name is missing' do
@@ -244,7 +376,7 @@ RSpec.describe API::Topics, :aggregate_failures, :with_current_organization, fea
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(json_response['description']).to eq('my description...')
-        expect(json_response['avatar_url']).to end_with('dk.png')
+        expect(json_response['avatar_url']).to start_with("http://localhost/uploads/-/system/projects/topic/avatar/#{topic_3.id}/dk.png")
       end
 
       it 'keeps avatar when updating other fields' do

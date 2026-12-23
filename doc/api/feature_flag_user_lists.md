@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Feature flag user lists API
 ---
 
@@ -11,13 +11,6 @@ title: Feature flag user lists API
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
-
-{{< history >}}
-
-- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/205409) in [GitLab Premium](https://about.gitlab.com/pricing/) 12.10.
-- [Moved](https://gitlab.com/gitlab-org/gitlab/-/issues/212318) to GitLab Free in 13.5.
-
-{{< /history >}}
 
 Use this API to interact with GitLab feature flags for [user lists](../operations/feature_flags.md#user-list).
 
@@ -77,6 +70,10 @@ Example response:
 ## Create a feature flag user list
 
 Creates a feature flag user list in a specified project.
+The size of `user_xids` counts toward a per-user
+[rate limit](../rate_limits/api/feature-flag-user-lists.md).
+If you exceed the rate limit, this endpoint returns
+[`429 Too Many Requests`](rest/troubleshooting.md#status-codes).
 
 ```plaintext
 POST /projects/:id/feature_flags_user_lists
@@ -153,6 +150,10 @@ Example response:
 ## Update a feature flag user list
 
 Updates a specified feature flag user list.
+The size of `user_xids` counts toward a per-user
+[rate limit](../rate_limits/api/feature-flag-user-lists.md).
+If you exceed the rate limit, this endpoint returns
+[`429 Too Many Requests`](rest/troubleshooting.md#status-codes).
 
 ```plaintext
 PUT /projects/:id/feature_flags_user_lists/:iid

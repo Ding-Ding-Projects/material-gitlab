@@ -64,7 +64,6 @@ end
 # rubocop:disable Style/StringLiteralsInInterpolation
 # rubocop:disable Style/For
 # rubocop:disable Style/SlicingWithRange
-# rubocop:disable Cop/LineBreakAfterGuardClauses
 # rubocop:disable Layout/MultilineHashBraceLayout
 module WikiCloth
   class WikiCloth
@@ -212,7 +211,7 @@ module WikiCloth
           return elem.tag!(params.first) { |e| e << params.last } if params.length == 2
           tag_attrs = {}
           params[1..-2].each do |attr|
-            tag_attrs[$1] = $2 if attr =~ /^\s*([\w]+)\s*=\s*"(.*)"\s*$/
+            tag_attrs[$1] = $2 if attr =~ /^\s*(\w+)\s*=\s*"(.*)"\s*$/
           end
           elem.tag!(params.first,tag_attrs) { |e| e << params.last }
         when "debug"
@@ -258,5 +257,4 @@ end
 # rubocop:enable Style/StringLiteralsInInterpolation
 # rubocop:enable Style/For
 # rubocop:enable Style/SlicingWithRange
-# rubocop:enable Cop/LineBreakAfterGuardClauses
 # rubocop:enable Layout/MultilineHashBraceLayout

@@ -159,5 +159,61 @@ RSpec.describe ComplianceManagement::ComplianceFramework::SecurityPolicy, featur
         expect { relink }.not_to change { other_policy_link.reload }
       end
     end
+
+    context 'when the framework belongs to a different organization' do
+      let_it_be(:other_organization_framework) do
+        create(:compliance_framework, namespace: create(:group, organization: create(:organization)))
+      end
+
+      let(:framework_policy_attrs) do
+        [
+          {
+            security_policy_id: security_policy.id,
+            framework_id: other_organization_framework.id,
+            policy_configuration_id: policy_configuration.id,
+            policy_index: security_policy.policy_index
+          }
+        ]
+      end
+
+      it 'does not link the framework' do
+        relink
+
+        expect(described_class.count).to eq(0)
+      end
+    end
+
+    context 'when framework_policy_attrs mixes same-organization and cross-organization frameworks' do
+      let_it_be(:other_organization_framework) do
+        create(:compliance_framework, namespace: create(:group, organization: create(:organization)))
+      end
+
+      let(:framework_policy_attrs) do
+        [
+          {
+            security_policy_id: security_policy.id,
+            framework_id: framework.id,
+            policy_configuration_id: policy_configuration.id,
+            policy_index: security_policy.policy_index
+          },
+          {
+            security_policy_id: security_policy.id,
+            framework_id: other_organization_framework.id,
+            policy_configuration_id: policy_configuration.id,
+            policy_index: security_policy.policy_index
+          }
+        ]
+      end
+
+      it 'links only the same-organization framework' do
+        relink
+
+        expect(described_class.count).to eq(1)
+        expect(described_class.first).to have_attributes(
+          framework: framework,
+          security_policy: security_policy
+        )
+      end
+    end
   end
 end

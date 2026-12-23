@@ -2,12 +2,12 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::ItemConsumerPolicy, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::ItemConsumerPolicy, feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
 
   let_it_be(:user) { create(:user) }
   let_it_be(:group) { create(:group) }
-  let_it_be(:project) { create(:project, group: group, developers: user) }
+  let_it_be_with_reload(:project) { create(:project, group: group, developers: user) }
 
   shared_examples 'restricts all consumer permissions' do
     it { expect_disallowed(:execute_ai_catalog_item) }
@@ -23,6 +23,15 @@ RSpec.describe Ai::Catalog::ItemConsumerPolicy, feature_category: :workflow_cata
 
   shared_examples 'allows execute and read consumer permissions' do
     it { expect_allowed(:execute_ai_catalog_item) }
+    it { expect_allowed(:read_ai_catalog_item_consumer) }
+  end
+
+  shared_examples 'blocks execution when duo_foundational_flows_enabled is false' do
+    before do
+      flows_project.update!(duo_foundational_flows_enabled: false)
+    end
+
+    it { expect_disallowed(:execute_ai_catalog_item) }
     it { expect_allowed(:read_ai_catalog_item_consumer) }
   end
 
@@ -160,18 +169,16 @@ RSpec.describe Ai::Catalog::ItemConsumerPolicy, feature_category: :workflow_cata
       stub_licensed_features(ai_catalog: true, ai_features: true)
     end
 
-    context 'when beta features are disabled on SaaS' do
+    context 'when beta features are disabled on SaaS', :saas_gitlab_com_subscriptions do
       before do
-        stub_saas_features(gitlab_com_subscriptions: true)
         beta_group.namespace_settings.update!(experiment_features_enabled: false)
       end
 
       it_behaves_like 'restricts all consumer permissions'
     end
 
-    context 'when beta features are enabled on SaaS' do
+    context 'when beta features are enabled on SaaS', :saas_gitlab_com_subscriptions do
       before do
-        stub_saas_features(gitlab_com_subscriptions: true)
         beta_group.namespace_settings.update!(experiment_features_enabled: true)
       end
 
@@ -238,9 +245,8 @@ RSpec.describe Ai::Catalog::ItemConsumerPolicy, feature_category: :workflow_cata
       stub_stage_checks(ga_project, foundational_flows: true)
     end
 
-    context 'when beta features are disabled on SaaS' do
+    context 'when beta features are disabled on SaaS', :saas_gitlab_com_subscriptions do
       before do
-        stub_saas_features(gitlab_com_subscriptions: true)
         ga_group.namespace_settings.update!(experiment_features_enabled: false)
       end
 
@@ -256,12 +262,8 @@ RSpec.describe Ai::Catalog::ItemConsumerPolicy, feature_category: :workflow_cata
       it_behaves_like 'allows execute and read consumer permissions'
     end
 
-    context 'when duo_foundational_flows_enabled is false' do
-      before do
-        ga_project.update!(duo_foundational_flows_enabled: false)
-      end
-
-      it { expect_disallowed(:execute_ai_catalog_item) }
+    it_behaves_like 'blocks execution when duo_foundational_flows_enabled is false' do
+      let(:flows_project) { ga_project }
     end
 
     context 'when StageCheck returns false for foundational_flows' do
@@ -321,6 +323,10 @@ RSpec.describe Ai::Catalog::ItemConsumerPolicy, feature_category: :workflow_cata
       end
 
       it_behaves_like 'allows execute and read consumer permissions'
+
+      it_behaves_like 'blocks execution when duo_foundational_flows_enabled is false' do
+        let(:flows_project) { project }
+      end
     end
 
     context 'when item consumer belongs to a group without license' do
@@ -362,6 +368,10 @@ RSpec.describe Ai::Catalog::ItemConsumerPolicy, feature_category: :workflow_cata
     end
 
     it_behaves_like 'allows execute and read consumer permissions'
+
+    it_behaves_like 'blocks execution when duo_foundational_flows_enabled is false' do
+      let(:flows_project) { project }
+    end
   end
 
   describe 'when item is a feature-flag-gated foundational flow' do
@@ -390,20 +400,39 @@ RSpec.describe Ai::Catalog::ItemConsumerPolicy, feature_category: :workflow_cata
 
     context 'when the feature flag is enabled' do
       before do
-        allow(::Ai::Catalog::FoundationalFlow['code_review/v1'])
-          .to receive(:blocked_by_feature_flag?).and_return(false)
+        allow(::Ai::Catalog::FoundationalFlow.code_review_v1)
+          .to receive_messages(blocked_by_settings_for?: false, blocked_for?: false)
       end
 
       it_behaves_like 'allows execute and read consumer permissions'
     end
 
-    context 'when the feature flag is disabled' do
+    context 'when the flow settings block it' do
+      let_it_be(:owner) { create(:user, owner_of: gated_project) }
+
+      subject(:policy) { described_class.new(owner, item_consumer) }
+
       before do
-        allow(::Ai::Catalog::FoundationalFlow['code_review/v1'])
-          .to receive(:blocked_by_feature_flag?).and_return(true)
+        allow(::Ai::Catalog::FoundationalFlow.code_review_v1)
+          .to receive_messages(blocked_by_settings_for?: true, blocked_for?: true)
       end
 
       it_behaves_like 'restricts all consumer permissions'
+    end
+
+    context 'when only the enablement lookup blocks it' do
+      let_it_be(:owner) { create(:user, owner_of: gated_project) }
+
+      subject(:policy) { described_class.new(owner, item_consumer) }
+
+      before do
+        allow(::Ai::Catalog::FoundationalFlow.code_review_v1)
+          .to receive_messages(blocked_by_settings_for?: false, blocked_for?: true)
+      end
+
+      it { expect_allowed(:read_ai_catalog_item_consumer) }
+      it { expect_allowed(:admin_ai_catalog_item_consumer) }
+      it { expect_disallowed(:execute_ai_catalog_item) }
     end
 
     context 'when item consumer belongs to a group' do
@@ -429,8 +458,8 @@ RSpec.describe Ai::Catalog::ItemConsumerPolicy, feature_category: :workflow_cata
 
       context 'when the feature flag is enabled' do
         before do
-          allow(::Ai::Catalog::FoundationalFlow['code_review/v1'])
-            .to receive(:blocked_by_feature_flag?).and_return(false)
+          allow(::Ai::Catalog::FoundationalFlow.code_review_v1)
+            .to receive_messages(blocked_by_settings_for?: false, blocked_for?: false)
         end
 
         it { expect_allowed(:read_ai_catalog_item_consumer) }
@@ -441,13 +470,32 @@ RSpec.describe Ai::Catalog::ItemConsumerPolicy, feature_category: :workflow_cata
         it { expect_disallowed(:execute_ai_catalog_item) }
       end
 
-      context 'when the feature flag is disabled' do
+      context 'when the flow settings block it' do
+        let_it_be(:group_owner) { create(:user, owner_of: gated_group) }
+
+        subject(:policy) { described_class.new(group_owner, group_consumer) }
+
         before do
-          allow(::Ai::Catalog::FoundationalFlow['code_review/v1'])
-            .to receive(:blocked_by_feature_flag?).and_return(true)
+          allow(::Ai::Catalog::FoundationalFlow.code_review_v1)
+            .to receive_messages(blocked_by_settings_for?: true, blocked_for?: true)
         end
 
         it_behaves_like 'restricts all consumer permissions'
+      end
+
+      context 'when only the enablement lookup blocks it' do
+        let_it_be(:group_owner) { create(:user, owner_of: gated_group) }
+
+        subject(:policy) { described_class.new(group_owner, group_consumer) }
+
+        before do
+          allow(::Ai::Catalog::FoundationalFlow.code_review_v1)
+            .to receive_messages(blocked_by_settings_for?: false, blocked_for?: true)
+        end
+
+        it { expect_allowed(:read_ai_catalog_item_consumer) }
+        it { expect_allowed(:admin_ai_catalog_item_consumer) }
+        it { expect_disallowed(:execute_ai_catalog_item) }
       end
     end
   end
@@ -493,6 +541,15 @@ RSpec.describe Ai::Catalog::ItemConsumerPolicy, feature_category: :workflow_cata
       it_behaves_like 'allows execute and read consumer permissions'
     end
 
+    context 'when duo_foundational_flows_enabled is false' do
+      before do
+        stub_licensed_features(ai_features: true)
+        project.update!(duo_foundational_flows_enabled: false)
+      end
+
+      it_behaves_like 'allows execute and read consumer permissions'
+    end
+
     context 'when no foundational chat agent is found for the catalog item' do
       before do
         allow(::Ai::FoundationalChatAgent).to receive(:for_catalog_item)
@@ -506,8 +563,6 @@ RSpec.describe Ai::Catalog::ItemConsumerPolicy, feature_category: :workflow_cata
   context 'when ai_catalog_restricted_to_group_hierarchy is enabled on the top-level group' do
     let_it_be_with_reload(:group) { create(:group) }
     let_it_be(:project) { create(:project, group: group, developers: user) }
-    let!(:item) { create(:ai_catalog_flow, :public, project: item_project) }
-    let!(:item_version) { create(:ai_catalog_flow_version, :released, item: item) }
 
     let(:item_consumer) do
       build(:ai_catalog_item_consumer, project: project, item: item)
@@ -522,12 +577,14 @@ RSpec.describe Ai::Catalog::ItemConsumerPolicy, feature_category: :workflow_cata
 
     context 'when item belongs to a project within the same top-level group' do
       let_it_be(:item_project) { create(:project, group: group, developers: user) }
+      let_it_be(:item) { create(:ai_catalog_flow, :public, :with_released_version, project: item_project) }
 
       it_behaves_like 'allows execute and read consumer permissions'
     end
 
     context 'when item belongs to project outside the top-level group' do
       let_it_be(:item_project) { create(:project, developers: user) }
+      let_it_be(:item) { create(:ai_catalog_flow, :public, :with_released_version, project: item_project) }
 
       it_behaves_like 'restricts all consumer permissions'
 
@@ -574,6 +631,93 @@ RSpec.describe Ai::Catalog::ItemConsumerPolicy, feature_category: :workflow_cata
     end
   end
 
+  describe 'when item is a software_factory' do
+    let_it_be(:item_project) { create(:project, :in_group) }
+    let_it_be(:consumer_group) { item_project.group }
+    let_it_be(:consumer_project) { create(:project, group: consumer_group) }
+    let_it_be(:maintainer) { create(:user, maintainer_of: consumer_project) }
+    let_it_be(:factory_item) do
+      create(:ai_catalog_software_factory, :restricted, :with_released_version, project: item_project)
+    end
+
+    let_it_be(:item_consumer) { create(:ai_catalog_item_consumer, project: consumer_project, item: factory_item) }
+
+    let(:current_user) { maintainer }
+
+    subject(:policy) { described_class.new(current_user, item_consumer) }
+
+    before do
+      stub_stage_checks(consumer_project)
+    end
+
+    context 'when ai_catalog_dap_factories is enabled for the consumer and item projects' do
+      before do
+        stub_feature_flags(ai_catalog_dap_factories: [consumer_project, item_project])
+      end
+
+      it { expect_disallowed(:execute_ai_catalog_item) }
+      it { expect_allowed(:read_ai_catalog_item_consumer) }
+      it { expect_allowed(:admin_ai_catalog_item_consumer) }
+    end
+
+    context 'when ai_catalog_dap_factories is enabled for the item project only' do
+      before do
+        stub_feature_flags(ai_catalog_dap_factories: item_project)
+      end
+
+      it_behaves_like 'restricts all consumer permissions'
+    end
+
+    context 'when ai_catalog_dap_factories is enabled for the consumer project only' do
+      before do
+        stub_feature_flags(ai_catalog_dap_factories: consumer_project)
+      end
+
+      it_behaves_like 'restricts all consumer permissions'
+    end
+
+    context 'when ai_catalog_dap_factories is disabled' do
+      before do
+        stub_feature_flags(ai_catalog_dap_factories: false)
+      end
+
+      it_behaves_like 'restricts all consumer permissions'
+
+      context 'when admin', :enable_admin_mode do
+        let(:current_user) { create(:admin) }
+
+        it_behaves_like 'restricts all consumer permissions'
+      end
+    end
+
+    context 'when item consumer belongs to a group' do
+      let_it_be(:group_owner) { create(:user, owner_of: consumer_group) }
+
+      let(:current_user) { group_owner }
+      let(:item_consumer) { build_stubbed(:ai_catalog_item_consumer, group: consumer_group, item: factory_item) }
+
+      before do
+        stub_stage_checks(consumer_group)
+      end
+
+      context 'when ai_catalog_dap_factories is enabled for the consumer group and item project' do
+        before do
+          stub_feature_flags(ai_catalog_dap_factories: [consumer_group, item_project])
+        end
+
+        it { expect_allowed(:read_ai_catalog_item_consumer) }
+      end
+
+      context 'when ai_catalog_dap_factories is enabled for the item project only' do
+        before do
+          stub_feature_flags(ai_catalog_dap_factories: item_project)
+        end
+
+        it_behaves_like 'restricts all consumer permissions'
+      end
+    end
+  end
+
   describe 'restricted item visibility' do
     let_it_be(:owner_group) { create(:group) }
     let_it_be(:owner_project) { create(:project, group: owner_group) }
@@ -597,16 +741,6 @@ RSpec.describe Ai::Catalog::ItemConsumerPolicy, feature_category: :workflow_cata
       it { expect_allowed(:execute_ai_catalog_item) }
       it { expect_allowed(:read_ai_catalog_item_consumer) }
       it { expect_allowed(:admin_ai_catalog_item_consumer) }
-
-      context 'when ai_catalog_internal_visibility feature flag is disabled' do
-        before do
-          stub_feature_flags(ai_catalog_internal_visibility: false)
-        end
-
-        it { expect_allowed(:execute_ai_catalog_item) }
-        it { expect_allowed(:read_ai_catalog_item_consumer) }
-        it { expect_allowed(:admin_ai_catalog_item_consumer) }
-      end
     end
 
     context 'when the consumer is outside the TLG hierarchy of the item' do
@@ -616,16 +750,198 @@ RSpec.describe Ai::Catalog::ItemConsumerPolicy, feature_category: :workflow_cata
       it { expect_disallowed(:execute_ai_catalog_item) }
       it { expect_disallowed(:read_ai_catalog_item_consumer) }
       it { expect_disallowed(:admin_ai_catalog_item_consumer) }
+      it { expect_disallowed(:read_ai_catalog_item_consumer_variable) }
+    end
+  end
 
-      context 'when ai_catalog_internal_visibility feature flag is disabled' do
+  describe 'read_ai_catalog_item_consumer_variable' do
+    let_it_be(:variable_project) { create(:project, group: group) }
+    let_it_be(:maintainer) { create(:user, maintainer_of: variable_project) }
+    let_it_be(:item_consumer) { create(:ai_catalog_item_consumer, :for_flow, project: variable_project) }
+
+    before do
+      enable_ai_catalog
+    end
+
+    context 'when the user is a maintainer' do
+      subject(:policy) { described_class.new(maintainer, item_consumer) }
+
+      it { expect_allowed(:read_ai_catalog_item_consumer_variable) }
+
+      context 'when the AI catalog is not available' do
         before do
-          stub_feature_flags(ai_catalog_internal_visibility: false)
+          enable_ai_catalog(false)
         end
 
-        it { expect_allowed(:execute_ai_catalog_item) }
-        it { expect_allowed(:read_ai_catalog_item_consumer) }
-        it { expect_allowed(:admin_ai_catalog_item_consumer) }
+        it { expect_disallowed(:read_ai_catalog_item_consumer_variable) }
       end
+
+      context 'when the item is an external agent' do
+        let_it_be(:item_consumer) do
+          create(:ai_catalog_item_consumer, :for_third_party_flow, project: variable_project)
+        end
+
+        it { expect_allowed(:read_ai_catalog_item_consumer_variable) }
+      end
+
+      context 'when the item is an agent' do
+        let_it_be(:item_consumer) do
+          create(:ai_catalog_item_consumer, :for_agent, project: variable_project)
+        end
+
+        it { expect_allowed(:admin_ai_catalog_item_consumer) }
+        it { expect_disallowed(:read_ai_catalog_item_consumer_variable) }
+      end
+
+      context 'when the flow runs only on GitLab-hosted runners' do
+        let_it_be(:hosted_only_item) do
+          create(:ai_catalog_flow, :public,
+            foundational_flow_reference: ::Ai::Catalog::FoundationalFlow.bl_security_experimental.reference)
+        end
+
+        let_it_be(:item_consumer) do
+          create(:ai_catalog_item_consumer, project: variable_project, item: hosted_only_item)
+        end
+
+        # Open the beta, license and flow-settings gates so only the hosted-runner check can deny.
+        before do
+          stub_saas_features(gitlab_com_subscriptions: false)
+          stub_application_setting(instance_level_ai_beta_features_enabled: true)
+          stub_licensed_features(ai_catalog: true, ai_features: true)
+          allow(::Ai::Catalog::FoundationalFlow.bl_security_experimental)
+            .to receive_messages(blocked_by_settings_for?: false, blocked_for?: false)
+        end
+
+        it { expect_allowed(:admin_ai_catalog_item_consumer) }
+        it { expect_disallowed(:read_ai_catalog_item_consumer_variable) }
+      end
+    end
+
+    context 'when the user is an auditor' do
+      subject(:policy) { described_class.new(create(:auditor), item_consumer) }
+
+      it { expect_allowed(:read_ai_catalog_item_consumer) }
+      it { expect_disallowed(:read_ai_catalog_item_consumer_variable) }
+    end
+  end
+
+  describe 'update_ai_catalog_item_consumer_variable' do
+    let_it_be(:variable_project) { create(:project, group: group) }
+    let_it_be(:maintainer) { create(:user, maintainer_of: variable_project) }
+    let_it_be(:developer) { create(:user, developer_of: variable_project) }
+    let_it_be(:item_consumer) { create(:ai_catalog_item_consumer, :for_flow, project: variable_project) }
+
+    subject(:policy) { described_class.new(user, item_consumer) }
+
+    before do
+      enable_ai_catalog
+    end
+
+    context 'when the user is a maintainer' do
+      let(:user) { maintainer }
+
+      it { expect_allowed(:update_ai_catalog_item_consumer_variable) }
+
+      context 'when the AI catalog is not available' do
+        before do
+          enable_ai_catalog(false)
+        end
+
+        it { expect_disallowed(:update_ai_catalog_item_consumer_variable) }
+      end
+
+      context 'when the item is an external agent' do
+        let_it_be(:item_consumer) do
+          create(:ai_catalog_item_consumer, :for_third_party_flow, project: variable_project)
+        end
+
+        it { expect_allowed(:update_ai_catalog_item_consumer_variable) }
+      end
+
+      context 'when the item is an agent' do
+        let_it_be(:item_consumer) do
+          create(:ai_catalog_item_consumer, :for_agent, project: variable_project)
+        end
+
+        it { expect_allowed(:admin_ai_catalog_item_consumer) }
+        it { expect_disallowed(:update_ai_catalog_item_consumer_variable) }
+      end
+
+      context 'when the flow runs only on GitLab-hosted runners' do
+        let_it_be(:hosted_only_item) do
+          create(:ai_catalog_flow, :public,
+            foundational_flow_reference: ::Ai::Catalog::FoundationalFlow.bl_security_experimental.reference)
+        end
+
+        let_it_be(:item_consumer) do
+          create(:ai_catalog_item_consumer, project: variable_project, item: hosted_only_item)
+        end
+
+        # Open the beta, license and flow-settings gates so only the hosted-runner check can deny.
+        before do
+          stub_saas_features(gitlab_com_subscriptions: false)
+          stub_application_setting(instance_level_ai_beta_features_enabled: true)
+          stub_licensed_features(ai_catalog: true, ai_features: true)
+          allow(::Ai::Catalog::FoundationalFlow.bl_security_experimental)
+            .to receive_messages(blocked_by_settings_for?: false, blocked_for?: false)
+        end
+
+        it { expect_allowed(:admin_ai_catalog_item_consumer) }
+        it { expect_disallowed(:update_ai_catalog_item_consumer_variable) }
+      end
+
+      context 'when the item is a software factory' do
+        let_it_be(:factory_project) { create(:project, group: group) }
+        let_it_be(:factory_item) do
+          create(:ai_catalog_software_factory, :restricted, :with_released_version, project: factory_project)
+        end
+
+        let_it_be(:item_consumer) do
+          create(:ai_catalog_item_consumer, project: variable_project, item: factory_item)
+        end
+
+        it { expect_allowed(:admin_ai_catalog_item_consumer) }
+        it { expect_disallowed(:update_ai_catalog_item_consumer_variable) }
+      end
+
+      context 'when the item is a beta foundational flow' do
+        let_it_be(:beta_flow) do
+          create(:ai_catalog_flow, :public, :with_released_version, project: variable_project,
+            foundational_flow_reference: 'sast_fp_detection/v1')
+        end
+
+        let_it_be(:item_consumer) do
+          create(:ai_catalog_item_consumer, project: variable_project, item: beta_flow)
+        end
+
+        before do
+          allow(::Ai::Catalog::FoundationalFlow).to receive(:beta?).with('sast_fp_detection/v1').and_return(true)
+          stub_saas_features(gitlab_com_subscriptions: false)
+          stub_licensed_features(ai_catalog: true, ai_features: true)
+        end
+
+        context 'when beta features are disabled' do
+          before do
+            stub_application_setting(instance_level_ai_beta_features_enabled: false)
+          end
+
+          it { expect_disallowed(:update_ai_catalog_item_consumer_variable) }
+        end
+
+        context 'when beta features are enabled' do
+          before do
+            stub_application_setting(instance_level_ai_beta_features_enabled: true)
+          end
+
+          it { expect_allowed(:update_ai_catalog_item_consumer_variable) }
+        end
+      end
+    end
+
+    context 'when the user is a developer' do
+      let(:user) { developer }
+
+      it { expect_disallowed(:update_ai_catalog_item_consumer_variable) }
     end
   end
 
@@ -667,6 +983,29 @@ RSpec.describe Ai::Catalog::ItemConsumerPolicy, feature_category: :workflow_cata
       end
 
       it { expect_disallowed(:execute_ai_catalog_item) }
+    end
+  end
+
+  describe 'when the catalog license is off' do
+    let_it_be(:license_project) { create(:project, maintainers: user) }
+    let_it_be(:license_item) { create(:ai_catalog_flow, :with_released_version, project: license_project) }
+    let_it_be(:item_consumer) { create(:ai_catalog_item_consumer, project: license_project, item: license_item) }
+
+    subject(:policy) { described_class.new(user, item_consumer) }
+
+    before do
+      stub_licensed_features(ai_catalog: false, ai_workflows: false, ai_features: true)
+    end
+
+    it_behaves_like 'restricts all consumer permissions'
+
+    # The settings checks are costly, so the failing enable rules must decide first.
+    it 'does not run the settings checks' do
+      expect(item_consumer).not_to receive(:blocked_by_settings_for?)
+
+      policy.allowed?(:execute_ai_catalog_item)
+      policy.allowed?(:read_ai_catalog_item_consumer)
+      policy.allowed?(:admin_ai_catalog_item_consumer)
     end
   end
 end

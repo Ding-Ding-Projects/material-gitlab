@@ -13,7 +13,8 @@ module ConstructDependencyFirewallPolicies
       enabled: policy[:enabled],
       policy_scope: policy_scope(policy[:policy_scope]),
       yaml: YAML.dump(
-        policy.slice(*POLICY_YAML_ATTRIBUTES, :rules, :enforcement_type, :bypass_settings).deep_stringify_keys
+        policy.slice(*POLICY_YAML_ATTRIBUTES, :rules, :enforcement_type, :bypass_settings, :fallback_behavior)
+          .deep_stringify_keys
       ),
       config: policy[:config],
       csp: policy[:csp],

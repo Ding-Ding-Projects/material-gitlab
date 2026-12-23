@@ -348,6 +348,30 @@ describe('CiResourcesListItem', () => {
     });
   });
 
+  describe('with a bundled resource', () => {
+    beforeEach(() => {
+      window.gon = { features: { ciCatalogBundledComponents: true } };
+      router = createRouter(baseRoute, resourcesPageComponentStub);
+      routerPush = jest.spyOn(router, 'push').mockImplementation(() => {});
+
+      createComponent({ props: { isBundled: true } });
+    });
+
+    it('links to the bundled details page', () => {
+      expect(findResourceName().attributes().href).toBe(
+        `/-/gitlab-maintained/${defaultProps.resource.fullPath}`,
+      );
+    });
+
+    it('navigates to the bundled details page', async () => {
+      await findResourceName().vm.$emit('click', defaultEvent);
+
+      expect(routerPush).toHaveBeenCalledWith({
+        path: `/-/gitlab-maintained/${resource.fullPath}`,
+      });
+    });
+  });
+
   describe('when clicking on an item avatar', () => {
     beforeEach(async () => {
       createComponent();
@@ -441,30 +465,38 @@ describe('CiResourcesListItem', () => {
   });
 
   describe('archive badge', () => {
-    it('renders the archive badge when resource is archived', () => {
-      createComponent({
-        props: {
-          resource: {
-            ...resource,
-            archived: true,
+    describe('when resource is archived', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            resource: {
+              ...resource,
+              archived: true,
+            },
           },
-        },
+        });
       });
 
-      expect(findArchiveBadge().exists()).toBe(true);
+      it('renders the archive badge', () => {
+        expect(findArchiveBadge().exists()).toBe(true);
+      });
     });
 
-    it('does not render the archive badge when resource is not archived', () => {
-      createComponent({
-        props: {
-          resource: {
-            ...resource,
-            archived: false,
+    describe('when resource is not archived', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            resource: {
+              ...resource,
+              archived: false,
+            },
           },
-        },
+        });
       });
 
-      expect(findArchiveBadge().exists()).toBe(false);
+      it('does not render the archive badge', () => {
+        expect(findArchiveBadge().exists()).toBe(false);
+      });
     });
   });
 });

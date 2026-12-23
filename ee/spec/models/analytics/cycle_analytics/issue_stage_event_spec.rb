@@ -57,12 +57,6 @@ RSpec.describe Analytics::CycleAnalytics::IssueStageEvent, feature_category: :va
     it { is_expected.to match_array([stage_event2.issue_id, stage_event3.issue_id]) }
   end
 
-  describe '.without_epic_id' do
-    subject(:scope) { described_class.without_epic_id(epic2.id).pluck(:issue_id) }
-
-    it { is_expected.to match_array([stage_event1.issue_id, stage_event2.issue_id]) }
-  end
-
   describe '.not_assigned_to' do
     subject(:scope) { described_class.not_assigned_to(user.id).pluck(:issue_id) }
 

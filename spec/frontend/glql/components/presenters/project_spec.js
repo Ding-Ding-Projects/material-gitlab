@@ -54,18 +54,26 @@ describe('ProjectPresenter', () => {
   });
 
   describe('fallbacks when project fields are missing', () => {
-    it('falls back to nameWithNamespace for the project name when name is absent', () => {
-      createWrapper(MOCK_PROJECT);
+    describe('when name is absent', () => {
+      beforeEach(() => {
+        createWrapper(MOCK_PROJECT);
+      });
 
-      expect(findLink().text()).toBe(MOCK_PROJECT.nameWithNamespace);
-      expect(findAvatar().props('projectName')).toBe(MOCK_PROJECT.nameWithNamespace);
+      it('falls back to nameWithNamespace for the project name', () => {
+        expect(findLink().text()).toBe(MOCK_PROJECT.nameWithNamespace);
+        expect(findAvatar().props('projectName')).toBe(MOCK_PROJECT.nameWithNamespace);
+      });
     });
 
-    it('falls back to fullPath when nameWithNamespace is also absent', () => {
-      createWrapper({ ...MOCK_PROJECT, nameWithNamespace: undefined });
+    describe('when nameWithNamespace is also absent', () => {
+      beforeEach(() => {
+        createWrapper({ ...MOCK_PROJECT, nameWithNamespace: undefined });
+      });
 
-      expect(findLink().text()).toBe(MOCK_PROJECT.fullPath);
-      expect(findAvatar().props('projectName')).toBe(MOCK_PROJECT.fullPath);
+      it('falls back to fullPath', () => {
+        expect(findLink().text()).toBe(MOCK_PROJECT.fullPath);
+        expect(findAvatar().props('projectName')).toBe(MOCK_PROJECT.fullPath);
+      });
     });
   });
 });

@@ -7,10 +7,10 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServic
   describe '#execute', :aggregate_failures do
     include_context 'with provision services common setup'
 
-    let_it_be(:add_on_duo_core) { create(:gitlab_subscription_add_on, :duo_core) }
-    let_it_be(:add_on_duo_pro) { create(:gitlab_subscription_add_on, :duo_pro) }
-    let_it_be(:add_on_duo_enterprise) { create(:gitlab_subscription_add_on, :duo_enterprise) }
-    let_it_be(:add_on_duo_amazon_q) { create(:gitlab_subscription_add_on, :duo_amazon_q) }
+    let_it_be(:add_on_duo_core) { GitlabSubscriptions::SystemDefined::AddOn.find_by!(name: 'duo_core') }
+    let_it_be(:add_on_duo_pro) { GitlabSubscriptions::SystemDefined::AddOn.find_by!(name: 'code_suggestions') }
+    let_it_be(:add_on_duo_enterprise) { GitlabSubscriptions::SystemDefined::AddOn.find_by!(name: 'duo_enterprise') }
+    let_it_be(:add_on_duo_amazon_q) { GitlabSubscriptions::SystemDefined::AddOn.find_by!(name: 'duo_amazon_q') }
 
     describe 'delegations' do
       subject { provision_service }
@@ -43,7 +43,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServic
 
           expect(GitlabSubscriptions::AddOnPurchase.count).to eq(1)
           expect(GitlabSubscriptions::AddOnPurchase.first).to have_attributes(
-            subscription_add_on_id: expected_add_on.id,
+            subscription_add_on_uid: expected_add_on.id,
             quantity: 1,
             started_at: started_at,
             expires_on: started_at + 1.year,
@@ -58,7 +58,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServic
 
         expect(GitlabSubscriptions::AddOnPurchase.count).to eq(1)
         expect(GitlabSubscriptions::AddOnPurchase.first).to have_attributes(
-          subscription_add_on_id: expected_add_on.id,
+          subscription_add_on_uid: expected_add_on.id,
           quantity: 1,
           started_at: started_at,
           expires_on: started_at + 1.year,
@@ -74,7 +74,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServic
 
         expect(GitlabSubscriptions::AddOnPurchase.count).to eq(1)
         expect(GitlabSubscriptions::AddOnPurchase.first).to have_attributes(
-          subscription_add_on_id: add_on.id,
+          subscription_add_on_uid: add_on.id,
           quantity: quantity,
           started_at: started_at,
           expires_on: started_at + 1.year,
@@ -118,7 +118,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServic
 
         expect(GitlabSubscriptions::AddOnPurchase.count).to eq(1)
         expect(GitlabSubscriptions::AddOnPurchase.first).to have_attributes(
-          subscription_add_on_id: expected_add_on.id,
+          subscription_add_on_uid: expected_add_on.id,
           quantity: 1,
           started_at: started_at,
           expires_on: started_at + 1.year,

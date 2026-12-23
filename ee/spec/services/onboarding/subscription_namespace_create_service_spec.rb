@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Onboarding::SubscriptionNamespaceCreateService, :saas, feature_category: :acquisition do
+RSpec.describe Onboarding::SubscriptionNamespaceCreateService, :saas, :clean_gitlab_redis_rate_limiting, feature_category: :acquisition do
   include SaasRegistrationHelpers
 
   let(:step) { described_class::FULL }
@@ -47,7 +47,7 @@ RSpec.describe Onboarding::SubscriptionNamespaceCreateService, :saas, feature_ca
   end
 
   before do
-    allow(::Onboarding::Progress).to receive(:onboard)
+    allow(Ability).to receive(:allowed?).and_call_original
     allow(Gitlab::AppJsonLogger).to receive(:info).and_call_original
   end
 
@@ -70,7 +70,7 @@ RSpec.describe Onboarding::SubscriptionNamespaceCreateService, :saas, feature_ca
 
       context 'when user cannot create group' do
         before do
-          allow(user).to receive(:can_create_group?).and_return(false)
+          allow(Ability).to receive(:allowed?).with(user, :create_group).and_return(false)
         end
 
         it 'returns not found error' do
@@ -187,7 +187,7 @@ RSpec.describe Onboarding::SubscriptionNamespaceCreateService, :saas, feature_ca
 
       context 'when user cannot create group' do
         before do
-          allow(user).to receive(:can_create_group?).and_return(false)
+          allow(Ability).to receive(:allowed?).with(user, :create_group).and_return(false)
         end
 
         it 'returns not found error' do
@@ -258,7 +258,7 @@ RSpec.describe Onboarding::SubscriptionNamespaceCreateService, :saas, feature_ca
 
       context 'when user is not admin of the namespace' do
         before do
-          allow(user).to receive(:can?).with(:admin_namespace, namespace).and_return(false)
+          allow(Ability).to receive(:allowed?).with(user, :admin_namespace, namespace).and_return(false)
         end
 
         it 'returns not found error' do
@@ -327,8 +327,7 @@ RSpec.describe Onboarding::SubscriptionNamespaceCreateService, :saas, feature_ca
 
         context 'when user is not admin of the project' do
           before do
-            allow(user).to receive(:can?).and_call_original
-            allow(user).to receive(:can?).with(:admin_project, project).and_return(false)
+            allow(Ability).to receive(:allowed?).with(user, :admin_project, project).and_return(false)
           end
 
           it 'returns not found error', :aggregate_failures do
@@ -394,7 +393,7 @@ RSpec.describe Onboarding::SubscriptionNamespaceCreateService, :saas, feature_ca
 
       context 'when user is not admin of the namespace' do
         before do
-          allow(user).to receive(:can?).with(:admin_namespace, namespace).and_return(false)
+          allow(Ability).to receive(:allowed?).with(user, :admin_namespace, namespace).and_return(false)
         end
 
         it 'returns not found error' do
@@ -405,8 +404,7 @@ RSpec.describe Onboarding::SubscriptionNamespaceCreateService, :saas, feature_ca
 
       context 'when user is not admin of the project' do
         before do
-          allow(user).to receive(:can?).and_call_original
-          allow(user).to receive(:can?).with(:admin_project, project).and_return(false)
+          allow(Ability).to receive(:allowed?).with(user, :admin_project, project).and_return(false)
         end
 
         it 'returns not found error' do
@@ -417,7 +415,7 @@ RSpec.describe Onboarding::SubscriptionNamespaceCreateService, :saas, feature_ca
 
       context 'when lead creation fails' do
         it 'returns lead_failed error', :aggregate_failures do
-          expect_next_instance_of(GitlabSubscriptions::CreateHandRaiseLeadService) do |instance|
+          expect_next_instance_of(GitlabSubscriptions::CreateHandRaiseLeadService, user: user) do |instance|
             expect(instance).to receive(:execute).and_return(ServiceResponse.error(message: 'Lead service error'))
           end
 

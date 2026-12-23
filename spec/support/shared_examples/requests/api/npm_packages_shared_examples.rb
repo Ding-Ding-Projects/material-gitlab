@@ -5,10 +5,21 @@ RSpec.shared_examples 'handling get metadata requests' do |scope: :project|
 
   using RSpec::Parameterized::TableSyntax
 
-  let_it_be(:package_dependency_link1, freeze: false) { create(:packages_dependency_link, package: package, dependency_type: :dependencies) }
-  let_it_be(:package_dependency_link2, freeze: false) { create(:packages_dependency_link, package: package, dependency_type: :devDependencies) }
-  let_it_be(:package_dependency_link3, freeze: false) { create(:packages_dependency_link, package: package, dependency_type: :bundleDependencies) }
-  let_it_be(:package_dependency_link4, freeze: false) { create(:packages_dependency_link, package: package, dependency_type: :peerDependencies) }
+  let_it_be(:package_dependency_link1, freeze: false) do
+    create(:packages_dependency_link, package: package, dependency_type: :dependencies)
+  end
+
+  let_it_be(:package_dependency_link2, freeze: false) do
+    create(:packages_dependency_link, package: package, dependency_type: :devDependencies)
+  end
+
+  let_it_be(:package_dependency_link3, freeze: false) do
+    create(:packages_dependency_link, package: package, dependency_type: :bundleDependencies)
+  end
+
+  let_it_be(:package_dependency_link4, freeze: false) do
+    create(:packages_dependency_link, package: package, dependency_type: :peerDependencies)
+  end
 
   let_it_be(:package_metadatum, freeze: false) { create(:npm_metadatum, package: package) }
 
@@ -25,7 +36,7 @@ RSpec.shared_examples 'handling get metadata requests' do |scope: :project|
       expect(response).to match_response_schema('public_api/v4/packages/npm_package')
       expect(json_response['name']).to eq(package.name)
       expect(json_response['versions'][package.version]).to match_schema('public_api/v4/packages/npm_package_version')
-      ::Packages::DependencyLink.dependency_types.keys.each do |dependency_type|
+      ::Packages::DependencyLink.dependency_types.each_key do |dependency_type|
         expect(json_response.dig('versions', package.version, dependency_type.to_s)).to be_any
       end
       expect(json_response['dist-tags']).to match_schema('public_api/v4/packages/npm_package_tags')
@@ -654,8 +665,10 @@ RSpec.shared_examples 'handling delete dist tag requests' do |scope: :project|
       it_behaves_like "reject delete package tag request", status: :unauthorized
     end
 
-    it_behaves_like 'handles non-existent packages, for tags create or delete', non_guest_role: :maintainer, action: :delete, scope: scope
-    it_behaves_like 'handles authenticated requests, for tags create or delete', non_guest_role: :maintainer, action: :delete, scope: scope
+    it_behaves_like 'handles non-existent packages, for tags create or delete',
+      non_guest_role: :maintainer, action: :delete, scope: scope
+    it_behaves_like 'handles authenticated requests, for tags create or delete',
+      non_guest_role: :maintainer, action: :delete, scope: scope
   end
 
   context 'with a group namespace' do
@@ -671,7 +684,9 @@ RSpec.shared_examples 'handling delete dist tag requests' do |scope: :project|
   end
 end
 
-RSpec.shared_examples 'handles non-existent packages, for tags create or delete' do |non_guest_role:, action:, scope: :project|
+RSpec.shared_examples 'handles non-existent packages, for tags create or delete' do |
+  non_guest_role:, action:, scope: :project
+|
   using RSpec::Parameterized::TableSyntax
 
   let(:package_name) { 'non-existing-package' }
@@ -761,7 +776,7 @@ end
 RSpec.shared_examples 'rejects invalid package names' do
   let(:package_name) { "%0d%0ahttp:/%2fexample.com" }
 
-  it do
+  it 'returns bad request' do
     subject
 
     expect(response).to have_gitlab_http_status(:bad_request)
@@ -834,6 +849,144 @@ RSpec.shared_examples 'handling get metadata requests for packages in multiple p
 
         expect(json_response['versions'].keys).to contain_exactly(package2.version)
       end
+    end
+
+    context 'with limited access to every project with the package' do
+      before_all do
+        project2.add_guest(user)
+      end
+
+      before do
+        project.update!(visibility: 'private')
+        project.add_guest(user)
+      end
+
+      it 'returns forbidden' do
+        subject
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+    end
+  end
+end
+
+RSpec.shared_examples 'handling get metadata requests from the project metadata cache' do
+  subject(:request) { get(url) }
+
+  before do
+    stub_feature_flags(npm_allow_packages_in_multiple_projects: false)
+  end
+
+  context 'when the metadata cache exists' do
+    let!(:npm_metadata_cache) { create(:npm_metadata_cache, package_name: package.name, project_id: project.id) }
+
+    it 'returns the metadata cache file' do
+      expect(Packages::Npm::GenerateMetadataService).not_to receive(:new)
+
+      request
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(response.headers['X-Sendfile']).to eq(npm_metadata_cache.file.path)
+    end
+
+    it 'bumps last_downloaded_at of the metadata cache' do
+      expect { request }
+        .to change { npm_metadata_cache.reload.last_downloaded_at }.from(nil).to(instance_of(ActiveSupport::TimeWithZone))
+    end
+
+    context 'for a head request' do
+      it 'does not update last_downloaded_at' do
+        expect { head url }.not_to change { npm_metadata_cache.reload.last_downloaded_at }
+      end
+    end
+
+    it_behaves_like 'does not enqueue a worker to sync a npm metadata cache'
+
+    context 'when the metadata cache file does not exist' do
+      before do
+        FileUtils.rm_rf(npm_metadata_cache.file.path)
+      end
+
+      it_behaves_like 'generates metadata response "on-the-fly"'
+      it_behaves_like 'enqueue a worker to sync a npm metadata cache'
+    end
+
+    context 'when the metadata cache has the metadata version without time' do
+      before do
+        npm_metadata_cache.update!(metadata_version: Packages::Npm::MetadataCache::METADATA_VERSION_WITHOUT_TIME)
+      end
+
+      it_behaves_like 'generates metadata response "on-the-fly"'
+      it_behaves_like 'enqueue a worker to sync a npm metadata cache'
+    end
+
+    context 'with the npm_metadata_time feature flag disabled' do
+      before do
+        stub_feature_flags(npm_metadata_time: false)
+      end
+
+      it_behaves_like 'generates metadata response "on-the-fly"'
+      it_behaves_like 'enqueue a worker to sync a npm metadata cache'
+    end
+
+    context 'when the user cannot read the project' do
+      before do
+        project.update!(visibility_level: Gitlab::VisibilityLevel::PRIVATE)
+      end
+
+      it 'does not return the metadata cache file' do
+        request
+
+        expect(response).to have_gitlab_http_status(:unauthorized)
+        expect(response.headers['X-Sendfile']).to be_nil
+      end
+    end
+
+    context 'when the package registry is disabled' do
+      before do
+        project.project_feature.update!(package_registry_access_level: ProjectFeature::DISABLED)
+      end
+
+      it 'does not return the metadata cache file' do
+        request
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(response.headers['X-Sendfile']).to be_nil
+      end
+    end
+
+    context 'with packages in multiple projects allowed' do
+      before do
+        stub_feature_flags(npm_allow_packages_in_multiple_projects: true)
+      end
+
+      it_behaves_like 'generates metadata response "on-the-fly"'
+      it_behaves_like 'does not enqueue a worker to sync a npm metadata cache'
+    end
+  end
+
+  context 'when the metadata cache does not exist' do
+    it_behaves_like 'generates metadata response "on-the-fly"'
+    it_behaves_like 'enqueue a worker to sync a npm metadata cache'
+
+    context 'when another project in the namespace has a cache for the package name' do
+      let_it_be(:other_project) { create(:project, :public, namespace: namespace) }
+      let_it_be(:other_cache) { create(:npm_metadata_cache, package_name: package.name, project_id: other_project.id) }
+
+      it 'does not return the other project cache' do
+        request
+
+        expect(response.headers['X-Sendfile']).to be_nil
+      end
+    end
+
+    it 'holds the same document as the rebuilt response' do
+      request
+
+      Packages::Npm::CreateMetadataCacheService.new(project, package.name).execute
+      cache = Packages::Npm::MetadataCache.find_by_package_name_and_project_id(package.name, project.id)
+
+      expect(Gitlab::Json.parse(cache.file.read)).to eq(json_response)
     end
   end
 end

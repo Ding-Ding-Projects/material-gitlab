@@ -4,19 +4,27 @@ module Ci
   module Workloads
     class Workload < Ci::ApplicationRecord
       include AfterCommitQueue
+      include Gitlab::Utils::StrongMemoize
       include Ci::Partitionable
 
       self.table_name = :p_ci_workloads
       self.primary_key = :id
 
-      has_many :variable_inclusions, ->(workload) { in_partition(workload.pipeline) },
-        partition_foreign_key: :partition_id,
+      ignore_column :protected_ref, remove_with: '19.9', remove_after: '2027-01-21'
+
+      has_many :variable_inclusions,
         class_name: 'Ci::Workloads::VariableInclusions',
+        foreign_key: [:workload_id, :partition_id],
+        primary_key: [:id, :partition_id],
         inverse_of: :workload
 
       belongs_to :project
-      belongs_to :pipeline
-      partitionable scope: :pipeline, partitioned: true
+      belongs_to :pipeline,
+        class_name: 'Ci::Pipeline',
+        foreign_key: [:pipeline_id, :partition_id],
+        primary_key: [:id, :partition_id],
+        inverse_of: :workload
+      partitionable partitioned: true
 
       validates :project, presence: true
       validates :pipeline, presence: true
@@ -25,8 +33,50 @@ module Ci
         ref&.start_with?("refs/#{Repository::REF_WORKLOADS}/")
       end
 
+      def failure_reason
+        last_build.failure_reason if last_build&.failed?
+      end
+
+      def runtime_status
+        pipeline.status
+      end
+
+      def duration
+        pipeline.duration
+      end
+
+      def started_at
+        last_build&.started_at
+      end
+
+      def has_variable?(name)
+        return false unless last_build
+
+        last_build.yaml_variables.any? { |variable| variable[:key].to_s == name }
+      end
+
+      # @param name [String]
+      # @return [String, nil] the value the workload's job was given for the variable
+      def variable_value(name)
+        last_build&.yaml_variables&.find { |variable| variable[:key].to_s == name }&.dig(:value)
+      end
+
+      def last_build
+        pipeline.builds.last
+      end
+      strong_memoize_attr :last_build
+
+      def log_context
+        {
+          pipeline_id: pipeline.id,
+          pipeline_status: runtime_status,
+          pipeline_duration: duration,
+          runner_id: last_build&.runner_id
+        }
+      end
+
       def logs_url
-        first_job = pipeline.builds.order(id: :asc).first
+        first_job = pipeline.builds.latest.order(id: :asc).first
         return unless first_job
 
         Gitlab::Routing.url_helpers.project_job_url(project, first_job)
@@ -67,7 +117,11 @@ module Ci
       def cleanup_refs
         return unless self.class.workload_ref?(ref_path) && project.repository.ref_exists?(ref_path)
 
-        project.repository.delete_refs(ref_path)
+        if Feature.enabled?(:workloads_delete_gitaly_refs_in_batches, project)
+          project.repository.async_delete_refs(ref_path)
+        else
+          project.repository.delete_refs(ref_path)
+        end
       rescue StandardError => e
         Gitlab::AppLogger.error("Failed to cleanup workload ref #{ref_path}: #{e.message}")
       end

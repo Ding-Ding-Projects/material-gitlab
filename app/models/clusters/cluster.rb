@@ -129,7 +129,7 @@ module Clusters
       state :cleanup_removing_service_account, value: 4
       state :cleanup_errored, value: 5
 
-      event :start_cleanup do |cluster|
+      event :start_cleanup do
         transition [:cleanup_not_started, :cleanup_errored] => :cleanup_removing_project_namespaces
       end
 
@@ -216,10 +216,6 @@ module Clusters
 
     def knative_pre_installed?
       !!provider&.knative_pre_installed?
-    end
-
-    def platform_kubernetes_active?
-      !!platform_kubernetes&.active?
     end
 
     def platform_kubernetes_rbac?

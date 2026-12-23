@@ -7,10 +7,14 @@ module Vulnerabilities
 
       UPSERT_SQL = <<~SQL
         INSERT INTO vulnerability_historical_statistics
-          (project_id, total, info, unknown, low, medium, high, critical, letter_grade, date, created_at, updated_at)
+          (project_id, security_project_tracked_context_id, total, info, unknown, low, medium, high, critical, letter_grade, date, created_at, updated_at)
           (%{stats_sql})
         ON CONFLICT (project_id, date)
         DO UPDATE SET
+          security_project_tracked_context_id = COALESCE(
+            EXCLUDED.security_project_tracked_context_id,
+            vulnerability_historical_statistics.security_project_tracked_context_id
+          ),
           total = EXCLUDED.total,
           info = EXCLUDED.info,
           unknown = EXCLUDED.unknown,
@@ -25,12 +29,16 @@ module Vulnerabilities
 
       SQL
 
+      # The daily snapshot is a copy of the project's `vulnerability_statistics` row,
+      # including its tracked context, which `Statistics::AdjustmentService` sets to
+      # the project's default branch context right before this service runs.
       STATS_SQL = <<~SQL
         WITH current_time_now AS (
           SELECT now() AS current_timestamp
         )
         SELECT
           project_id,
+          security_project_tracked_context_id,
           total,
           info,
           unknown,
@@ -53,7 +61,9 @@ module Vulnerabilities
       end
 
       def initialize(project_ids)
-        raise TooManyProjectsError, "Cannot adjust statistics for more than #{MAX_PROJECTS} projects" if project_ids.size > MAX_PROJECTS
+        if project_ids.size > MAX_PROJECTS
+          raise TooManyProjectsError, "Cannot adjust statistics for more than #{MAX_PROJECTS} projects"
+        end
 
         @project_ids = project_ids.map { |id| Integer(id) }.join(', ')
       end
@@ -68,17 +78,19 @@ module Vulnerabilities
       attr_reader :project_ids
 
       def upsert_sql
-        UPSERT_SQL % { stats_sql: stats_sql }
+        format(UPSERT_SQL, stats_sql: stats_sql)
       end
 
       def stats_sql
-        STATS_SQL % { project_ids: project_ids }
+        format(STATS_SQL, project_ids: project_ids)
       end
 
       def filter_inserted_project_ids(project_ids_with_timestamps_metadata)
         project_ids_with_timestamps_metadata.filter_map do |project_id_with_timestamps|
           # Choose only the newly inserted entries to ensure that each project is counted only once
-          project_id_with_timestamps['project_id'] if project_id_with_timestamps['created_at'] == project_id_with_timestamps['updated_at']
+          if project_id_with_timestamps['created_at'] == project_id_with_timestamps['updated_at']
+            project_id_with_timestamps['project_id']
+          end
         end
       end
     end

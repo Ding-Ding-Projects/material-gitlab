@@ -27,11 +27,11 @@ module MemberRoles
 
     def allowed?
       subject = namespace || :global
-      can?(current_user, :admin_member_role, subject)
+      Ability.allowed?(current_user, :admin_member_role, subject)
     end
 
     def event_name
-      # TODO: Remove this as part of https://gitlab.com/gitlab-org/gitlab/-/issues/555681
+      # TODO: Remove this as part of https://gitlab.com/gitlab-org/gitlab/-/work_items/535694
       return 'create_admin_custom_role' if role.admin_related_role?
 
       'create_custom_role'

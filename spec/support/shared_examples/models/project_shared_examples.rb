@@ -21,66 +21,7 @@ RSpec.shared_examples 'returns true if project is dormant' do
     end
 
     it 'returns expected result' do
-      expect(project.dormant?).to eq(expected_result)
-    end
-  end
-end
-
-RSpec.shared_examples 'checks parent group feature flag' do
-  let(:group) { subject_project.group }
-  let(:root_group) { group.parent }
-
-  subject { subject_project.public_send(feature_flag_method) }
-
-  context 'when feature flag is disabled globally' do
-    before do
-      stub_feature_flags(feature_flag => false)
-    end
-
-    it { is_expected.to be_falsey }
-  end
-
-  context 'when feature flag is enabled globally' do
-    it { is_expected.to be_truthy }
-  end
-
-  context 'when feature flag is enabled for the root group' do
-    before do
-      stub_feature_flags(feature_flag => root_group)
-    end
-
-    it { is_expected.to be_truthy }
-  end
-
-  context 'when feature flag is enabled for the group' do
-    before do
-      stub_feature_flags(feature_flag => group)
-    end
-
-    it { is_expected.to be_truthy }
-  end
-end
-
-RSpec.shared_examples 'checks parent group and self feature flag' do
-  it_behaves_like 'checks parent group feature flag'
-
-  context 'when feature flag is enabled for the project' do
-    before do
-      stub_feature_flags(feature_flag => subject_project)
-    end
-
-    context 'when project belongs to a group' do
-      let(:subject_project) { group_project }
-
-      it { is_expected.to be_truthy }
-    end
-
-    context 'when project does not belong to a group' do
-      let(:subject_project) do
-        create(:project, namespace: create(:namespace))
-      end
-
-      it { is_expected.to be_truthy }
+      expect(Projects::Dormancy.new(project).dormant?).to eq(expected_result)
     end
   end
 end

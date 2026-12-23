@@ -19,12 +19,7 @@ module EE
             inverse_of: :packages_helm_metadata_cache,
             class_name: 'Geo::PackagesHelmMetadataCacheState'
 
-          scope :available_verifiables, -> { joins(:packages_helm_metadata_cache_state) }
-
-          scope :with_verification_state, ->(state) {
-            joins(:packages_helm_metadata_cache_state)
-              .where(packages_helm_metadata_cache_states: { verification_state: verification_state_value(state) })
-          }
+          scope :with_object_storage_key, ->(key) { where(object_storage_key: key) }
 
           def verification_state_object
             packages_helm_metadata_cache_state

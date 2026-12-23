@@ -6,6 +6,7 @@ module Ci
       include Gitlab::Utils::StrongMemoize
 
       OBSERVABILITY_VARIABLE = 'GITLAB_OBSERVABILITY_EXPORT'
+      OBSERVABILITY_TOKEN_VARIABLE = 'GITLAB_OBSERVABILITY_TOKEN'
       VALID_VARIABLE_VALUES = %w[traces metrics logs].freeze
 
       def initialize(pipeline)
@@ -35,7 +36,7 @@ module Ci
       end
 
       def observability_available?
-        observability_settings.present?
+        observability_settings.present? && otel_endpoint_url.present?
       end
 
       def observability_settings
@@ -43,26 +44,45 @@ module Ci
       end
       strong_memoize_attr :observability_settings
 
-      def export_types
+      def scoped_variables
         build = pipeline.builds.first
-        return [] unless build
+        return unless build
 
-        variables = pipeline.variables_builder.scoped_variables(
+        pipeline.variables_builder.scoped_variables(
           build,
           environment: nil,
           dependencies: false
         )
+      end
+      strong_memoize_attr :scoped_variables
 
-        export_variable = variables.find { |var| var.key == OBSERVABILITY_VARIABLE }
+      def export_types
+        return [] unless scoped_variables
+
+        export_variable = scoped_variables[OBSERVABILITY_VARIABLE]
         return [] unless export_variable.present?
 
         export_variable.value.to_s.downcase.split(',').map(&:strip) & VALID_VARIABLE_VALUES
       end
       strong_memoize_attr :export_types
 
+      def observability_token
+        return unless scoped_variables
+
+        token_variable = scoped_variables[OBSERVABILITY_TOKEN_VARIABLE]
+        return unless token_variable.present?
+
+        token = token_variable.value.to_s.strip
+        return if token.blank?
+        return if token.match?(/[[:cntrl:]]/)
+
+        token
+      end
+      strong_memoize_attr :observability_token
+
       def export_data
         pipeline_data = Gitlab::DataBuilder::Pipeline.build(pipeline)
-        pipeline_data[:trace_correlation_enabled] = trace_correlation_enabled?
+        pipeline_data = with_requested_tags(pipeline_data) if export_types.intersect?(%w[traces logs])
 
         export_types.each do |export_type|
           case export_type
@@ -74,6 +94,18 @@ module Ci
             export_logs(pipeline_data)
           end
         end
+      end
+
+      def with_requested_tags(pipeline_data)
+        builds = pipeline_data[:builds].to_a
+        # Reuses the latest_builds association loaded by forcing :builds above, so this adds no queries.
+        tags_by_build_id = pipeline.latest_builds.to_h { |build| [build.id, build.tag_list.to_a] }
+
+        pipeline_data.merge(
+          builds: builds.map do |build|
+            build.merge(requested_tags: tags_by_build_id.fetch(build[:id]))
+          end
+        )
       end
 
       def export_traces(pipeline_data)
@@ -89,10 +121,6 @@ module Ci
       def export_logs(pipeline_data)
         logs_data = Gitlab::Observability::PipelineToLogs.new(integration, pipeline_data).convert
         exporter.export_logs(logs_data) if logs_data.present?
-      end
-
-      def trace_correlation_enabled?
-        Feature.enabled?(:ci_pipeline_otlp_trace_correlation, pipeline.project)
       end
 
       def integration
@@ -116,11 +144,13 @@ module Ci
       strong_memoize_attr :exporter
 
       def otel_endpoint_url
-        observability_settings.otel_http_endpoint
+        observability_settings.otel_https_endpoint
       end
 
       def otel_headers
-        {}
+        return {} unless observability_token
+
+        { 'Authorization' => "Bearer #{observability_token}" }
       end
     end
   end

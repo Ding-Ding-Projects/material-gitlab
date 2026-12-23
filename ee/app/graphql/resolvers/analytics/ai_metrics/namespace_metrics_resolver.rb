@@ -11,6 +11,11 @@ module Resolvers
 
         authorizes_object!
         authorize :read_pro_ai_analytics
+        authorize_granular_token permissions: :read_pro_ai_analytics,
+          boundaries: [
+            { boundary: :itself, boundary_type: :project },
+            { boundary: :itself, boundary_type: :group }
+          ]
 
         argument :start_date, Types::DateType,
           required: false,

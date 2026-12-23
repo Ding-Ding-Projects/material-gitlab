@@ -58,11 +58,13 @@ export default {
         failed: 0,
         passed: 0,
         pending: 0,
+        notApplicable: 0,
       },
       failedControls: {
         failed: 0,
         passed: 0,
         pending: 0,
+        notApplicable: 0,
       },
       frameworksNeedsAttention: [],
       colorScheme: getSystemColorScheme(),

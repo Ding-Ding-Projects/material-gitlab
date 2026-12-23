@@ -1,4 +1,4 @@
-import { GlFormInput, GlLink } from '@gitlab/ui';
+import { GlFormGroup, GlFormInput, GlLink } from '@gitlab/ui';
 import { mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { SCHEMA_TO_PROP_SIZE_MAP } from 'ee/security_configuration/constants';
@@ -43,6 +43,12 @@ describe('FormInput component', () => {
     it('renders the description', () => {
       expect(findLabel().text()).toContain(testProps.description);
     });
+  });
+
+  it('adds formGroupClass to the form group', () => {
+    createComponent({ props: { ...testProps, formGroupClass: 'my-class' } });
+
+    expect(wrapper.findComponent(GlFormGroup).classes()).toContain('my-class');
   });
 
   describe('input', () => {

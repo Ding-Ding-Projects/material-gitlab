@@ -9,6 +9,7 @@ module Resolvers
 
       authorizes_object!
       authorize :read_ci_cd_analytics
+      authorize_granular_token permissions: :read_ci_cd_analytics, boundary: :itself, boundary_type: :project
 
       extras [:lookahead]
 
@@ -62,7 +63,10 @@ module Resolvers
 
         raise_resource_not_available_error! if query_builder.nil?
 
-        ::Gitlab::Graphql::Pagination::ClickHouseAggregatedRelation.new(query_builder)
+        ::Gitlab::Graphql::Pagination::ClickHouseAggregatedRelation.new(
+          query_builder,
+          context_attributes: { namespace: project.project_namespace }
+        )
       end
 
       private

@@ -18,7 +18,7 @@ RSpec.describe 'Duo Pipelines Rate (GraphQL fixtures)', :click_house,
 
   before do
     stub_licensed_features(ai_analytics: true)
-    allow(Gitlab::ClickHouse).to receive(:globally_enabled_for_analytics?).and_return(true)
+    allow(Gitlab::ClickHouse).to receive_messages(globally_enabled_for_analytics?: true, siphon_enabled?: true)
     allow(Ability).to receive(:allowed?).and_call_original
     allow(Ability).to receive(:allowed?)
       .with(current_user, :read_ci_cd_analytics, anything)
@@ -26,10 +26,10 @@ RSpec.describe 'Duo Pipelines Rate (GraphQL fixtures)', :click_house,
   end
 
   describe GraphQL::Query, type: :request do
-    query_path = 'analytics/dashboards/ai_impact/graphql/duo_pipelines_rate.query.graphql'
+    query_path = 'explore/analytics_dashboards/metrics/ai_impact/graphql/duo_pipelines_rate.query.graphql'
 
     def post_duo_pipelines_rate_query(query_path, group, current_user, start_date, end_date)
-      query = get_graphql_query_as_string(query_path)
+      query = get_graphql_query_as_string(query_path, ee: true)
       post_graphql(query, current_user: current_user,
         variables: {
           fullPath: group.full_path,

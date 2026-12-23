@@ -320,13 +320,11 @@ RSpec.describe Projects::CompareController, feature_category: :source_code_manag
         end
 
         context 'when compare is missing' do
-          before do
-            allow_next_instance_of(CompareService) do |service|
+          it 'returns a 404 error' do
+            expect_next_instance_of(CompareService) do |service|
               expect(service).to receive(:execute).and_return(nil)
             end
-          end
 
-          it 'returns a 404 error' do
             show_request
 
             expect(response).to have_gitlab_http_status(:not_found)
@@ -344,13 +342,11 @@ RSpec.describe Projects::CompareController, feature_category: :source_code_manag
         end
 
         context 'when compare is missing' do
-          before do
-            allow_next_instance_of(CompareService) do |service|
+          it 'returns a 404 error' do
+            expect_next_instance_of(CompareService) do |service|
               expect(service).to receive(:execute).and_return(nil)
             end
-          end
 
-          it 'returns a 404 error' do
             show_request
 
             expect(response).to have_gitlab_http_status(:not_found)
@@ -711,7 +707,9 @@ RSpec.describe Projects::CompareController, feature_category: :source_code_manag
         it 'redirects to the show page without interpreting from_project_id' do
           create_request
 
-          expect(response).to redirect_to(project_compare_path(project, from: from_ref, to: to_ref, from_project_id: from_project_id))
+          expect(response).to redirect_to(
+            project_compare_path(project, from: from_ref, to: to_ref, from_project_id: from_project_id)
+          )
         end
       end
 
@@ -721,7 +719,9 @@ RSpec.describe Projects::CompareController, feature_category: :source_code_manag
         it 'redirects to project_compare_with_two_dots_path' do
           create_request
 
-          expect(response).to redirect_to(project_compare_with_two_dots_path(project, from: from_ref, to: to_ref, from_project_id: from_project_id))
+          expect(response).to redirect_to(
+            project_compare_with_two_dots_path(project, from: from_ref, to: to_ref, from_project_id: from_project_id)
+          )
         end
 
         context 'when the source and target are the same project' do
@@ -731,7 +731,9 @@ RSpec.describe Projects::CompareController, feature_category: :source_code_manag
           it 'includes from_project_id in the params' do
             create_request
 
-            expect(response).to redirect_to(project_compare_with_two_dots_path(project, from: from_ref, to: to_ref, from_project_id: from_project_id))
+            expect(response).to redirect_to(
+              project_compare_with_two_dots_path(project, from: from_ref, to: to_ref, from_project_id: from_project_id)
+            )
           end
         end
 
@@ -742,7 +744,9 @@ RSpec.describe Projects::CompareController, feature_category: :source_code_manag
           it 'includes from_project_id in the params' do
             create_request
 
-            expect(response).to redirect_to(project_compare_with_two_dots_path(project, from: from_ref, to: to_ref, from_project_id: from_project_id))
+            expect(response).to redirect_to(
+              project_compare_with_two_dots_path(project, from: from_ref, to: to_ref, from_project_id: from_project_id)
+            )
           end
         end
       end
@@ -753,7 +757,9 @@ RSpec.describe Projects::CompareController, feature_category: :source_code_manag
         it 'redirects to project_compare_path' do
           create_request
 
-          expect(response).to redirect_to(project_compare_path(project, from: from_ref, to: to_ref, from_project_id: from_project_id))
+          expect(response).to redirect_to(
+            project_compare_path(project, from: from_ref, to: to_ref, from_project_id: from_project_id)
+          )
         end
       end
     end
@@ -805,24 +811,33 @@ RSpec.describe Projects::CompareController, feature_category: :source_code_manag
         render_views
 
         let(:signature_commit) { project.commit_by(oid: '0b4bc9a49b562e85de7cc9e834518ea6828729b9') }
-        let(:non_signature_commit) { build(:commit, project: project, safe_message: "message", sha: 'non_signature_commit') }
-
-        before do
-          escaped_from_ref = Addressable::URI.unescape(from_ref)
-          escaped_to_ref = Addressable::URI.unescape(to_ref)
-
-          compare_service = CompareService.new(project, escaped_to_ref)
-          compare = compare_service.execute(project, escaped_from_ref, straight: false)
-
-          expect(CompareService).to receive(:new).with(project, escaped_to_ref).and_return(compare_service)
-          expect(compare_service).to receive(:execute).with(project, escaped_from_ref, straight: false).and_return(compare)
-
-          expect(compare).to receive(:commits).and_return(CommitCollection.new(project, [signature_commit, non_signature_commit]))
-          expect(non_signature_commit).to receive(:has_signature?).and_return(false)
+        let(:non_signature_commit) do
+          build(:commit, project: project, safe_message: "message", sha: 'non_signature_commit')
         end
 
-        it 'returns only the commit with a signature' do
+        let(:escaped_from_ref) { Addressable::URI.unescape(from_ref) }
+        let(:escaped_to_ref) { Addressable::URI.unescape(to_ref) }
+        let(:compare_service) { CompareService.new(project, escaped_to_ref) }
+        let!(:compare) { compare_service.execute(project, escaped_from_ref, straight: false) }
+
+        before do
+          allow(CompareService).to receive(:new).with(project, escaped_to_ref).and_return(compare_service)
+          allow(compare_service).to receive(:execute)
+            .with(project, escaped_from_ref, straight: false).and_return(compare)
+
+          allow(compare).to receive(:commits)
+            .and_return(CommitCollection.new(project, [signature_commit, non_signature_commit]))
+          allow(non_signature_commit).to receive(:has_signature?).and_return(false)
+        end
+
+        it 'returns only the commit with a signature', :aggregate_failures do
           signatures_request
+
+          expect(CompareService).to have_received(:new).with(project, escaped_to_ref).once
+          expect(compare_service).to have_received(:execute)
+            .with(project, escaped_from_ref, straight: false).once
+          expect(compare).to have_received(:commits).once
+          expect(non_signature_commit).to have_received(:has_signature?).once
 
           expect(response).to have_gitlab_http_status(:ok)
           signatures = json_response['signatures']
@@ -837,25 +852,35 @@ RSpec.describe Projects::CompareController, feature_category: :source_code_manag
         render_views
 
         let(:signature_commit) { project.commit_by(oid: '0b4bc9a49b562e85de7cc9e834518ea6828729b9') }
-        let(:non_signature_commit) { build(:commit, project: project, safe_message: "message", sha: 'non_signature_commit') }
-        let(:straight) { "true" }
-
-        before do
-          escaped_from_ref = Addressable::URI.unescape(from_ref)
-          escaped_to_ref = Addressable::URI.unescape(to_ref)
-
-          compare_service = CompareService.new(project, escaped_to_ref)
-          compare = compare_service.execute(project, escaped_from_ref)
-
-          expect(CompareService).to receive(:new).with(project, escaped_to_ref).and_return(compare_service)
-          expect(compare_service).to receive(:execute).with(project, escaped_from_ref, straight: true).and_return(compare)
-
-          expect(compare).to receive(:commits).and_return(CommitCollection.new(project, [signature_commit, non_signature_commit]))
-          expect(non_signature_commit).to receive(:has_signature?).and_return(false)
+        let(:non_signature_commit) do
+          build(:commit, project: project, safe_message: "message", sha: 'non_signature_commit')
         end
 
-        it 'returns only the commit with a signature' do
+        let(:straight) { "true" }
+
+        let(:escaped_from_ref) { Addressable::URI.unescape(from_ref) }
+        let(:escaped_to_ref) { Addressable::URI.unescape(to_ref) }
+        let(:compare_service) { CompareService.new(project, escaped_to_ref) }
+        let!(:compare) { compare_service.execute(project, escaped_from_ref) }
+
+        before do
+          allow(CompareService).to receive(:new).with(project, escaped_to_ref).and_return(compare_service)
+          allow(compare_service).to receive(:execute)
+            .with(project, escaped_from_ref, straight: true).and_return(compare)
+
+          allow(compare).to receive(:commits)
+            .and_return(CommitCollection.new(project, [signature_commit, non_signature_commit]))
+          allow(non_signature_commit).to receive(:has_signature?).and_return(false)
+        end
+
+        it 'returns only the commit with a signature', :aggregate_failures do
           signatures_request
+
+          expect(CompareService).to have_received(:new).with(project, escaped_to_ref).once
+          expect(compare_service).to have_received(:execute)
+            .with(project, escaped_from_ref, straight: true).once
+          expect(compare).to have_received(:commits).once
+          expect(non_signature_commit).to have_received(:has_signature?).once
 
           expect(response).to have_gitlab_http_status(:ok)
           signatures = json_response['signatures']
@@ -863,6 +888,106 @@ RSpec.describe Projects::CompareController, feature_category: :source_code_manag
           expect(signatures.size).to eq(1)
           expect(signatures.first['commit_sha']).to eq(signature_commit.sha)
           expect(signatures.first['html']).to be_present
+        end
+      end
+
+      context 'with several signed commits' do
+        render_views
+
+        let(:gpg_shas) do
+          %w[
+            0b4bc9a49b562e85de7cc9e834518ea6828729b9
+            0006aaeb44049d3bcb68d31f8be375b20ddc21f3
+            040bfbc15d11da60dba0d1d9d51f5d1de01575b5
+          ]
+        end
+
+        let(:ssh_sha) { '7b5160f9bb23a3d58a0accdbe89da13b96b1ece9' }
+        let(:x509_sha) { '189a6c924013fc3fe40d6f1ec1dc20214183bc97' }
+        let(:signed_shas) { [*gpg_shas, ssh_sha, x509_sha] }
+        # Uncached lookup, so signatures memoised on commits in other examples are not reused
+        let(:signed_commits) { project.repository.commits_by(oids: signed_shas) }
+
+        before do
+          allow_next_instance_of(Compare) do |compare|
+            allow(compare).to receive(:commits).and_return(CommitCollection.new(project, signed_commits))
+          end
+        end
+
+        it 'loads stored signatures with one query per signature type' do
+          gpg_key = create(:gpg_key)
+          gpg_shas.each { |sha| create(:gpg_signature, project: project, commit_sha: sha, gpg_key: gpg_key) }
+          create(:ssh_signature, project: project, commit_sha: ssh_sha)
+          create(:x509_commit_signature, project: project, commit_sha: x509_sha, committer_email: 'r@example.com')
+
+          recorder = ActiveRecord::QueryRecorder.new { signatures_request }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['signatures'].pluck('commit_sha')).to match_array(signed_shas)
+          expect(recorder.log.grep(/FROM "gpg_signatures"/).size).to eq(1)
+          expect(recorder.log.grep(/FROM "ssh_signatures"/).size).to eq(1)
+          expect(recorder.log.grep(/FROM "x509_commit_signatures"/).size).to eq(1)
+        end
+
+        it 'fetches uncached signatures from Gitaly in one call' do
+          expect(Gitlab::Git::Commit).to receive(:batch_signature_extraction).once.and_call_original
+
+          signatures_request
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['signatures'].pluck('commit_sha')).to match_array(signed_shas)
+        end
+
+        it 'returns signatures only for the commits listed on the page', :aggregate_failures do
+          stub_const('MergeRequestDiff::COMMITS_SAFE_SIZE', 1)
+
+          signatures_request
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['signatures'].pluck('commit_sha')).to contain_exactly(signed_commits.first.sha)
+        end
+      end
+
+      it 'does not load pipelines or render Markdown for the commits', :aggregate_failures do
+        create(:ci_pipeline, project: project, sha: project.commit(to_ref).sha, ref: to_ref)
+
+        expect(Banzai::CommitRenderer).not_to receive(:render)
+        expect(Commit).not_to receive(:preload_markdown_cache!)
+
+        recorder = ActiveRecord::QueryRecorder.new { signatures_request }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(recorder.log.grep(/ci_pipelines/)).to be_empty
+      end
+
+      context 'when limiting commits fetched from Gitaly' do
+        context 'when user is not authenticated' do
+          before do
+            sign_out(user)
+          end
+
+          it 'limits the commits' do
+            expect_next_instance_of(Compare) do |compare|
+              expect(compare).to receive(:commits).with(limit: MergeRequestDiff::COMMITS_SAFE_SIZE + 1)
+                .and_call_original
+            end
+
+            signatures_request
+
+            expect(response).to have_gitlab_http_status(:ok)
+          end
+        end
+
+        context 'when user is authenticated' do
+          it 'does not limit the commits' do
+            expect_next_instance_of(Compare) do |compare|
+              expect(compare).to receive(:commits).with(limit: nil).and_call_original
+            end
+
+            signatures_request
+
+            expect(response).to have_gitlab_http_status(:ok)
+          end
         end
       end
 
@@ -1038,6 +1163,23 @@ RSpec.describe Projects::CompareController, feature_category: :source_code_manag
     end
 
     include_examples 'diff file endpoint'
+
+    context 'when Gitaly is unavailable' do
+      let(:old_path) { 'files/ruby/popen.rb' }
+      let(:new_path) { 'files/ruby/popen.rb' }
+
+      before do
+        allow_next_instance_of(CompareService) do |service|
+          allow(service).to receive(:execute).and_raise(GRPC::Unavailable)
+        end
+      end
+
+      it 'returns 503 instead of raising ActionView::MissingTemplate' do
+        send_request
+
+        expect(response).to have_gitlab_http_status(:service_unavailable)
+      end
+    end
 
     context 'with whitespace-only diffs' do
       let(:ignore_whitespace_changes) { true }

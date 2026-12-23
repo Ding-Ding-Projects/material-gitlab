@@ -16,12 +16,15 @@ describe('AddContextCommitsModalTrigger', () => {
 
   const findButton = () => wrapper.findComponent(GlButton);
 
-  it('opens the modal when clicked', () => {
-    jest.spyOn(eventHub, '$emit');
-    createComponent();
+  describe('when clicked', () => {
+    beforeEach(() => {
+      jest.spyOn(eventHub, '$emit');
+      createComponent();
+      findButton().vm.$emit('click');
+    });
 
-    findButton().vm.$emit('click');
-
-    expect(eventHub.$emit).toHaveBeenCalledWith('open-modal');
+    it('opens the modal', () => {
+      expect(eventHub.$emit).toHaveBeenCalledWith('open-modal');
+    });
   });
 });

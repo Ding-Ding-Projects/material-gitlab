@@ -50,7 +50,7 @@ RSpec.describe Gitlab::Graphql::Loaders::BulkEpicAggregateLoader do
   let_it_be(:epic_issue11) { create(:epic_issue, epic: parent_epic, issue: issue11) }
   let_it_be(:epic_issue12) { create(:epic_issue, epic: epic_with_issues, issue: issue12) }
 
-  subject { described_class.new(epic_ids: target_ids) }
+  subject(:loader) { described_class.new(epic_ids: target_ids) }
 
   before do
     stub_licensed_features(epics: true)
@@ -74,7 +74,7 @@ RSpec.describe Gitlab::Graphql::Loaders::BulkEpicAggregateLoader do
         ]
       }
 
-      result = subject.execute
+      result = loader.execute
 
       expected_result.each do |epic_id, records|
         expect(result[epic_id]).to match_array records
@@ -82,7 +82,7 @@ RSpec.describe Gitlab::Graphql::Loaders::BulkEpicAggregateLoader do
     end
 
     it 'contains results for all epics, even if they do not have issues' do
-      result = subject.execute
+      result = loader.execute
 
       # epic_without_issues is included, even if it has none
       expect(result.keys).to match_array([parent_epic.id, epic_with_issues.id, epic_without_issues.id])
@@ -101,22 +101,22 @@ RSpec.describe Gitlab::Graphql::Loaders::BulkEpicAggregateLoader do
       expect(::Epic).to receive(:issue_metadata_for_epics).with(epic_ids: ids_batch_2, limit: limit, count_health_status: false)
       expect(::Epic).to receive(:issue_metadata_for_epics).with(epic_ids: ids_batch_3, limit: limit, count_health_status: false)
 
-      subject.execute
+      loader.execute
     end
 
     it 'errors when the number of retrieved records exceeds the maximum' do
       stub_const("Gitlab::Graphql::Loaders::BulkEpicAggregateLoader::MAXIMUM_LOADABLE", 4)
 
-      expect { subject.execute }.to raise_error(ArgumentError, /too many records/)
+      expect { loader.execute }.to raise_error(ArgumentError, /too many records/)
     end
 
     it 'errors when the number of retrieved epics exceeds the maximum' do
       stub_const("Gitlab::Graphql::Loaders::BulkEpicAggregateLoader::MAXIMUM_LOADABLE", 1)
 
-      expect { subject.execute }.to raise_error(ArgumentError, /too many epics/)
+      expect { loader.execute }.to raise_error(ArgumentError, /too many epics/)
     end
 
-    context 'testing for a single database query' do
+    context 'when testing for a single database query' do
       it 'does not repeat database queries for subepics' do
         recorder = ActiveRecord::QueryRecorder.new { described_class.new(epic_ids: epic_with_issues.id).execute }
 
@@ -140,7 +140,7 @@ RSpec.describe Gitlab::Graphql::Loaders::BulkEpicAggregateLoader do
         result_for(epic_without_issues, issues_state: nil, issues_count: 0, issues_weight_sum: 0)
       ]
 
-      actual_result = subject.execute
+      actual_result = loader.execute
 
       expect(actual_result[epic_without_issues.id]).to match_array(expected_result)
     end
@@ -152,7 +152,7 @@ RSpec.describe Gitlab::Graphql::Loaders::BulkEpicAggregateLoader do
         let(:target_ids) { empty_arg }
 
         it 'returns an empty set' do
-          expect(subject.execute).to eq({})
+          expect(loader.execute).to eq({})
         end
       end
     end

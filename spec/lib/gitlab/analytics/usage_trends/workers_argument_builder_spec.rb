@@ -20,10 +20,12 @@ RSpec.describe Gitlab::Analytics::UsageTrends::WorkersArgumentBuilder do
     let(:users_measurement_identifier) { ::Analytics::UsageTrends::Measurement.identifiers.fetch(:users) }
     let(:measurement_identifiers) { [projects_measurement_identifier, users_measurement_identifier] }
 
-    subject { described_class.new(measurement_identifiers: measurement_identifiers, recorded_at: recorded_at).execute }
+    subject(:execute) do
+      described_class.new(measurement_identifiers: measurement_identifiers, recorded_at: recorded_at).execute
+    end
 
     it 'returns worker arguments' do
-      expect(subject).to eq(
+      expect(execute).to eq(
         [
           [projects_measurement_identifier, project_1.id, project_3.id, recorded_at],
           [users_measurement_identifier, user_1.id, user_1.id, recorded_at]
@@ -37,7 +39,7 @@ RSpec.describe Gitlab::Analytics::UsageTrends::WorkersArgumentBuilder do
       end
 
       it 'skips bogus measurement identifiers' do
-        expect(subject).to eq(
+        expect(execute).to eq(
           [
             [projects_measurement_identifier, project_1.id, project_3.id, recorded_at],
             [users_measurement_identifier, user_1.id, user_1.id, recorded_at]
@@ -63,13 +65,13 @@ RSpec.describe Gitlab::Analytics::UsageTrends::WorkersArgumentBuilder do
         allow(::Analytics::UsageTrends::Measurement).to receive(:identifier_min_max_queries) { min_max_queries }
       end
 
-      subject do
+      subject(:execute) do
         described_class.new(measurement_identifiers: [users_measurement_identifier], recorded_at: recorded_at)
           .execute
       end
 
       it 'uses custom min/max for ids' do
-        expect(subject).to eq([
+        expect(execute).to eq([
           [
             users_measurement_identifier,
             min_id,

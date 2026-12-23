@@ -55,18 +55,30 @@ describe('RelatedTraces', () => {
       expect(findTracesListItems()).toHaveLength(mockDataPoints.length);
     });
 
-    it('renders a link when a data point has related traces', () => {
-      const item = findTracesListItems().at(1);
+    describe('when a data point has related traces', () => {
+      let item;
 
-      expect(viewTracesUrlWithMetric).toHaveBeenCalledWith('trace-index', mockDataPoints[0]);
+      beforeEach(() => {
+        item = findTracesListItems().at(1);
+      });
 
-      expect(item.findComponent(GlLink).attributes('href')).toBe('http://mock-path');
+      it('renders a link', () => {
+        expect(viewTracesUrlWithMetric).toHaveBeenCalledWith('trace-index', mockDataPoints[0]);
+
+        expect(item.findComponent(GlLink).attributes('href')).toBe('http://mock-path');
+      });
     });
 
-    it('renders a message when a data point has no related traces', () => {
-      const item = findTracesListItems().at(2);
+    describe('when a data point has no related traces', () => {
+      let item;
 
-      expect(item.text()).toContain('No related traces');
+      beforeEach(() => {
+        item = findTracesListItems().at(2);
+      });
+
+      it('renders a message', () => {
+        expect(item.text()).toContain('No related traces');
+      });
     });
 
     describe('sorts the list items by value descending', () => {

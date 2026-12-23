@@ -16,6 +16,10 @@ module WorkItems
       belongs_to_fixed_items :system_defined_status, fixed_items_class: WorkItems::Statuses::SystemDefined::Status
       belongs_to :custom_status, class_name: 'WorkItems::Statuses::Custom::Status', optional: true
 
+      # Set on the unsaved status built for an item without a record. Such items always show the
+      # current lifecycle default, so mappings (which date-match stored records) must not apply.
+      attr_accessor :fallback
+
       validate :validate_status_exists
       validate :validate_status_allowed_for_type
       validate :validate_custom_status_allowed_for_lifecycle
@@ -115,6 +119,8 @@ module WorkItems
       end
 
       def find_mapped_status(status_id)
+        return if fallback
+
         candidate_mappings = cached_status_mappings[[status_id, work_item.work_item_type_id]]
         return if candidate_mappings.nil?
 

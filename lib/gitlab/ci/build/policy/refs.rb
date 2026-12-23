@@ -9,7 +9,7 @@ module Gitlab
             @patterns = Array(refs)
           end
 
-          def satisfied_by?(pipeline, context = nil)
+          def satisfied_by?(pipeline, _context = nil)
             @patterns.any? do |pattern|
               pattern, path = pattern.split('@', 2)
 
@@ -29,22 +29,28 @@ module Gitlab
           def matches_pattern?(pattern, pipeline)
             return true if pipeline.tag? && pattern == 'tags'
             return true if pipeline.branch? && pattern == 'branches'
-            return true if pipeline.workload? && sanitized_source_name(pipeline) == 'duo_workflow'
+            return true if workload_source?(pipeline)
             return true if sanitized_source_name(pipeline) == pattern
             return true if sanitized_source_name(pipeline)&.pluralize == pattern
 
             # patterns can be matched only when branch or tag is used
             # the pattern matching does not work for merge requests pipelines
-            if pipeline.branch? || pipeline.tag?
-              regexp = Gitlab::UntrustedRegexp::RubySyntax
-                .fabricate(pattern, project: pipeline.project)
+            return unless pipeline.branch? || pipeline.tag?
 
-              if regexp
-                regexp.match?(pipeline.ref)
-              else
-                pattern == pipeline.ref
-              end
+            regexp = Gitlab::UntrustedRegexp::RubySyntax
+              .fabricate(pattern, project: pipeline.project)
+
+            if regexp
+              regexp.match?(pipeline.ref)
+            else
+              pattern == pipeline.ref
             end
+          end
+
+          # Same sources Validate::Abilities admits on refs/workloads/*. Matches every pattern,
+          # so a workload job satisfies any only: refs and is excluded by any except: refs.
+          def workload_source?(pipeline)
+            pipeline.workload? && ::Enums::Ci::Pipeline.workload_sources.key?(pipeline.source&.to_sym)
           end
 
           def sanitized_source_name(pipeline)

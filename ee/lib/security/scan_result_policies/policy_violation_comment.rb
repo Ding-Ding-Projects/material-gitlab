@@ -18,7 +18,6 @@ module Security
 
       MORE_VIOLATIONS_DETECTED = 'More violations have been detected in addition to the list above.'
       VIOLATIONS_BLOCKING_TITLE = ':warning: **Violations blocking this merge request**'
-      VIOLATIONS_DETECTED_TITLE = ':warning: **Violations detected in this merge request**'
       VIOLATIONS_BYPASSABLE_TITLE = ':construction: **Violations from warn mode policies that users can bypass**'
 
       attr_reader :reports, :optional_approval_reports, :existing_comment, :merge_request
@@ -107,10 +106,16 @@ module Security
       def details
         ::Security::ScanResultPolicies::PolicyViolationDetails.new(
           merge_request,
-          enabled_violated_policy_ids: @enabled_violated_policy_ids
+          enabled_violated_policy_ids: @enabled_violated_policy_ids,
+          scan_finding_uuids_limit: scan_finding_uuids_limit
         )
       end
       strong_memoize_attr :details
+
+      def scan_finding_uuids_limit
+        Security::ScanResultPolicyViolation.scan_finding_uuids_limit(project)
+      end
+      strong_memoize_attr :scan_finding_uuids_limit
 
       def summary
         <<~MARKDOWN
@@ -151,8 +156,8 @@ module Security
         end
 
         if license_scanning_policies.present? && enforced_license_scanning_violations_list.present?
-          summary << ("Remove all denied licenses identified by the following merge request approval policies: " \
-            "#{license_scanning_policies.join(', ')}")
+          summary << "Remove all denied licenses identified by the following merge request approval policies: " \
+            "#{license_scanning_policies.join(', ')}"
         end
 
         summary << 'Resolve the errors and re-run the pipeline.' if errors.present?
@@ -171,11 +176,17 @@ module Security
       def enforced_violations_overview
         return if details.enforced_violations.empty?
 
+        sections = [
+          enforced_scan_finding_violations,
+          enforced_any_merge_request_violations,
+          enforced_license_finding_violations
+        ]
+        # Stored uuids may no longer resolve to findings, which would leave a bare heading.
+        return if sections.all?(&:blank?)
+
         <<~MARKDOWN
         ### #{VIOLATIONS_BLOCKING_TITLE}
-        #{enforced_scan_finding_violations}
-        #{enforced_any_merge_request_violations}
-        #{enforced_license_finding_violations}
+        #{sections.join("\n")}
         ---
         MARKDOWN
       end
@@ -253,11 +264,16 @@ module Security
       def warn_mode_violations_overview
         return if details.warn_mode_violations.empty?
 
+        sections = [
+          warn_mode_scan_finding_violations,
+          warn_mode_any_merge_request_violations,
+          warn_mode_license_finding_violations
+        ]
+        return if sections.all?(&:blank?)
+
         <<~MARKDOWN
         ### #{VIOLATIONS_BYPASSABLE_TITLE}
-        #{warn_mode_scan_finding_violations}
-        #{warn_mode_any_merge_request_violations}
-        #{warn_mode_license_finding_violations}
+        #{sections.join("\n")}
         ---
         MARKDOWN
       end
@@ -320,14 +336,32 @@ module Security
       strong_memoize_attr :previously_existing_violations
 
       def scan_finding_violations(violations)
-        list = violations.map do |violation|
-          build_scan_finding_violation_line(violation)
+        groups = violations.group_by { |violation| scan_finding_group_key(violation) }.values
+
+        # Enrichments are shown only for the first finding of each rendered row, so load just those.
+        shown_groups = groups.first(Security::ScanResultPolicyViolation::MAX_VIOLATIONS)
+        enrichments = Security::FindingEnrichment
+          .for_finding_uuids(shown_groups.map { |group| group.first.uuid })
+          .group_by(&:finding_uuid)
+        list = shown_groups.map do |group|
+          build_scan_finding_violation_line(*group, cve_enrichments: enrichments[group.first.uuid])
         end
-        return if list.empty?
 
         <<~MARKDOWN
-        #{violations_list(list)}
+        #{violations_list(list, truncated: groups.size > Security::ScanResultPolicyViolation::MAX_VIOLATIONS ||
+          violations.size > scan_finding_uuids_limit)}
         MARKDOWN
+      end
+
+      # @note Dependency findings are reported once per manifest file; grouping keeps one CVE from filling the list.
+      # @param violation [Security::ScanResultPolicies::PolicyViolationDetails::ScanFindingViolation]
+      # @return [Array, Integer] key shared by findings for the same dependency, or a unique key otherwise
+      def scan_finding_group_key(violation)
+        package_name = violation.location&.dig(:dependency, :package, :name)
+        return violation.object_id if package_name.blank? || violation.location[:file].blank? || violation.path.blank?
+
+        [violation.report_type, violation.severity, violation.name, violation.identifier, package_name,
+          violation.location.dig(:dependency, :version)]
       end
 
       def license_scanning_violations
@@ -359,7 +393,7 @@ module Security
           "#{dependencies.size > Security::ScanResultPolicyViolation::MAX_VIOLATIONS ? ', …and more' : ''}"
       end
 
-      def build_scan_finding_violation_line(violation)
+      def build_scan_finding_violation_line(violation, *same_dependency_violations, cve_enrichments: nil)
         line = "1."
         line += " #{violation.severity.capitalize} **·**" if violation.severity
         line += " #{violation.name}" if violation.name
@@ -379,18 +413,18 @@ module Security
           location_description += "(#{package_version}) " if package_version.present?
           location_description += 'in ' if location_description.present?
           line += " **·** [#{location_description}#{location[:file]}](#{violation.path})"
+          same_dependency_violations.each { |other| line += ", [#{other.location[:file]}](#{other.path})" }
         end
 
         line += " (#{violation.report_type.humanize})" if violation.report_type
 
-        enrichment_info = build_enrichment_info(violation)
+        enrichment_info = build_enrichment_info(cve_enrichments)
         line += "\n  #{enrichment_info}" if enrichment_info.present?
 
         line
       end
 
-      def build_enrichment_info(violation)
-        enrichments = violation.cve_enrichments
+      def build_enrichment_info(enrichments)
         return if enrichments.blank?
 
         enrichments.map do |enrichment|
@@ -429,7 +463,9 @@ module Security
         list = violations.flat_map do |violation|
           next unless violation.commits.is_a?(Array)
 
-          violation.commits.map { |commit| "1. [`#{commit}`](#{project_commit_url(project, commit)})" }
+          violation.commits.map do |commit|
+            "1. [`#{Commit.truncate_sha(commit)}`](#{unsigned_commit_url(commit)})"
+          end
         end.compact
         return if list.empty?
 
@@ -440,10 +476,17 @@ module Security
         MARKDOWN
       end
 
-      def violations_list(list)
+      # Violations synced before full SHAs were stored hold short SHAs, which the MR diff view cannot resolve.
+      def unsigned_commit_url(sha)
+        return project_commit_url(project, sha) unless Gitlab::Git.commit_id?(sha)
+
+        diffs_project_merge_request_url(project, merge_request, commit_id: sha)
+      end
+
+      def violations_list(list, truncated: list.size > Security::ScanResultPolicyViolation::MAX_VIOLATIONS)
         [
           list.first(Security::ScanResultPolicyViolation::MAX_VIOLATIONS).join("\n"),
-          list.size > Security::ScanResultPolicyViolation::MAX_VIOLATIONS ? "\n#{MORE_VIOLATIONS_DETECTED}" : nil
+          truncated ? "\n#{MORE_VIOLATIONS_DETECTED}" : nil
         ].compact.join("\n")
       end
 

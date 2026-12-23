@@ -7,6 +7,10 @@ module Types
       graphql_name 'CodeCoverageSummary'
       description 'Represents the code coverage summary for a project'
 
+      # Code coverage is pipeline data, so a fine-grained token reads it with read_pipeline,
+      # the permission Types::Ci::PipelineType already requires, not read_project.
+      authorize_granular_token parent_authorizes: :read_pipeline
+
       field :average_coverage,
         GraphQL::Types::Float,
         null: true,
@@ -22,5 +26,6 @@ module Types
         null: true,
         description: 'Latest date when the code coverage was created for the project.'
     end
+    # rubocop: enable Graphql/AuthorizeTypes
   end
 end

@@ -1,12 +1,26 @@
 <script>
+// eslint-disable-next-line no-restricted-imports
 import Draggable from 'vuedraggable';
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
-import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
+
+// A `v-for` in the slot compiles to one fragment vnode holding everything it produced,
+// so swap each fragment for its children to get the flat list the consumer wrote. Only
+// fragments have a symbol type and array children; text and comment vnodes hold a string.
+const flattenSlotNodes = (nodes) =>
+  nodes.flatMap((node) =>
+    typeof node?.type === 'symbol' && Array.isArray(node.children)
+      ? flattenSlotNodes(node.children)
+      : [node],
+  );
 
 export default {
   name: 'DraggableCompat',
-  components: { Draggable },
-  mixins: [glSlotsMixin, glListenersMixin],
+  components: {
+    // vuedraggable 4 has a Vue 3 render(). With compat's RENDER_FUNCTION on, its `$slots`
+    // would hold rendered vnodes instead of slot functions.
+    Draggable: { ...Draggable, compatConfig: { RENDER_FUNCTION: false } },
+  },
+  mixins: [glSlotsMixin],
   props: {
     modelValue: {
       type: Array,
@@ -29,40 +43,19 @@ export default {
   },
   emits: ['update:modelValue', 'input', 'start', 'end', 'update', 'change'],
   computed: {
-    isVue3() {
-      return Boolean(this.$);
-    },
     internalList() {
-      if (this.isVue3 && this.modelValue !== undefined) return this.modelValue;
+      if (this.modelValue !== undefined) return this.modelValue;
       return this.value;
-    },
-    props() {
-      const props = { ...this.$attrs };
-      if (this.value !== undefined) {
-        props.value = this.value;
-      }
-      return props;
     },
   },
   methods: {
     itemSlot(element) {
-      if (!this.isVue3) return null;
-
-      const slotContent = this.glSlots().default?.();
-      if (!slotContent?.length) return null;
-
-      const firstNode = slotContent[0];
-      const firstNodeChildren = Array.isArray(firstNode?.children)
-        ? firstNode.children
-        : [firstNode?.children].filter(Boolean);
-
-      const children = [...firstNodeChildren, ...slotContent];
-      if (!children.length) return null;
-
       const targetKey =
         typeof this.itemKey === 'function' ? this.itemKey(element) : element[this.itemKey];
 
-      return children.find((child) => child?.key === targetKey);
+      return flattenSlotNodes(this.glSlots().default?.() ?? []).find(
+        (node) => node?.key === targetKey,
+      );
     },
     emitInputEvents(event) {
       this.$emit('update:modelValue', event);
@@ -73,19 +66,7 @@ export default {
 </script>
 
 <template>
-  <!-- Vue 2 mode: render default slot (user v-for) -->
-  <draggable v-if="!isVue3" v-bind="props" v-on="glListeners()">
-    <template v-if="glSlots().default" #default>
-      <slot></slot>
-    </template>
-    <template v-if="glSlots().footer" #footer>
-      <slot name="footer"></slot>
-    </template>
-  </draggable>
-
-  <!-- Vue 3 mode: render item slot with correct props -->
   <draggable
-    v-else
     v-bind="$attrs"
     :model-value="internalList"
     :item-key="itemKey"
@@ -95,11 +76,14 @@ export default {
     @update="$emit('update', $event)"
     @update:model-value="emitInputEvents"
   >
+    <template v-if="glSlots().header" #header>
+      <slot name="header" />
+    </template>
     <template #item="slotProps">
       <component :is="itemSlot(slotProps.element)" v-bind="slotProps" />
     </template>
     <template v-if="glSlots().footer" #footer>
-      <slot name="footer"></slot>
+      <slot name="footer" />
     </template>
   </draggable>
 </template>

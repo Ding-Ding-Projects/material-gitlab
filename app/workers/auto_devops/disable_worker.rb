@@ -29,7 +29,7 @@ module AutoDevops
     private
 
     def disable_service(project)
-      Projects::AutoDevops::DisableService.new(project)
+      Ci::DisableAutoDevopsService.new(project)
     end
 
     def send_notification_email(pipeline, project)
@@ -43,9 +43,7 @@ module AutoDevops
     def email_receivers_for(pipeline, project)
       recipients = [pipeline.user&.email]
 
-      if project.personal?
-        recipients << project.owners.map(&:email)
-      end
+      recipients << project.owners.map(&:email) if project.personal?
 
       recipients.flatten.uniq.compact
     end

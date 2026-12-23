@@ -21,7 +21,7 @@ RSpec.describe Gitlab::Graphql::KnownOperations, feature_category: :api do
     end
   end
 
-  subject { described_class.new(fake_operations) }
+  subject(:known_operations) { described_class.new(fake_operations) }
 
   describe "#from_query" do
     where(:query_string, :expected) do
@@ -36,14 +36,31 @@ RSpec.describe Gitlab::Graphql::KnownOperations, feature_category: :api do
       it "returns known operation name from GraphQL Query" do
         query = ::GraphQL::Query.new(fake_schema, query_string)
 
-        expect(subject.from_query(query)).to eq(expected)
+        expect(known_operations.from_query(query)).to eq(expected)
+      end
+    end
+  end
+
+  describe "#from_operation_name" do
+    where(:operation_name, :expected) do
+      nil     | described_class::UNKNOWN
+      ""      | described_class::UNKNOWN
+      "fuzzy" | described_class::UNKNOWN
+      "foo"   | described_class::Operation.new("foo",
+        { "feature_category" => "source_code_management", "urgency" => "low" }
+      )
+    end
+
+    with_them do
+      it "returns the known operation matching the name" do
+        expect(known_operations.from_operation_name(operation_name)).to eq(expected)
       end
     end
   end
 
   describe "#operations" do
     it "returns array of known operations" do
-      expect(subject.operations.map(&:name)).to match_array(%w[unknown foo bar baz high_urgency_op])
+      expect(known_operations.operations.map(&:name)).to match_array(%w[unknown foo bar baz high_urgency_op])
     end
   end
 
@@ -57,15 +74,15 @@ RSpec.describe Gitlab::Graphql::KnownOperations, feature_category: :api do
       it "formats operation name for caller_id metric property" do
         query = ::GraphQL::Query.new(fake_schema, query_string)
 
-        expect(subject.from_query(query).to_caller_id).to eq(expected)
+        expect(known_operations.from_query(query).to_caller_id).to eq(expected)
       end
     end
   end
 
   describe "Operation#query_urgency" do
     where(:query_string, :expected_urgency) do
-      "query bar { helloWorld }"           | ::Gitlab::EndpointAttributes::Config::REQUEST_URGENCIES[:default]
-      "query foo { helloWorld }"           | ::Gitlab::EndpointAttributes::Config::REQUEST_URGENCIES[:low]
+      "query bar { helloWorld }" | ::Gitlab::EndpointAttributes::Config::REQUEST_URGENCIES[:default]
+      "query foo { helloWorld }" | ::Gitlab::EndpointAttributes::Config::REQUEST_URGENCIES[:low]
       "query high_urgency_op { helloWorld }" | ::Gitlab::EndpointAttributes::Config::REQUEST_URGENCIES[:high]
     end
 
@@ -73,15 +90,15 @@ RSpec.describe Gitlab::Graphql::KnownOperations, feature_category: :api do
       it "returns the associated query urgency" do
         query = ::GraphQL::Query.new(fake_schema, query_string)
 
-        expect(subject.from_query(query).query_urgency).to equal(expected_urgency)
+        expect(known_operations.from_query(query).query_urgency).to equal(expected_urgency)
       end
     end
   end
 
   describe "Operation#feature_category" do
     where(:query_string, :expected_category) do
-      "query foo { helloWorld }"           | "source_code_management"
-      "query bar { helloWorld }"           | nil
+      "query foo { helloWorld }" | "source_code_management"
+      "query bar { helloWorld }" | nil
       "query high_urgency_op { helloWorld }" | nil
     end
 
@@ -89,7 +106,7 @@ RSpec.describe Gitlab::Graphql::KnownOperations, feature_category: :api do
       it "returns the associated feature category" do
         query = ::GraphQL::Query.new(fake_schema, query_string)
 
-        expect(subject.from_query(query).feature_category).to eq(expected_category)
+        expect(known_operations.from_query(query).feature_category).to eq(expected_category)
       end
     end
   end
@@ -99,7 +116,7 @@ RSpec.describe Gitlab::Graphql::KnownOperations, feature_category: :api do
       # .default could have been referenced in another spec, so we need to clean it up here
       described_class.instance_variable_set(:@default, nil)
 
-      expect(Gitlab::Webpack::GraphqlKnownOperations).to receive(:load).once.and_return(fake_operations)
+      expect(Gitlab::Rspack::GraphqlKnownOperations).to receive(:load).once.and_return(fake_operations)
 
       2.times { described_class.default }
 

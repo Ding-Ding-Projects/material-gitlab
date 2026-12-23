@@ -20,8 +20,8 @@ module QA
                   element 'report-item-row'
                 end
 
-                view 'ee/app/assets/javascripts/security_dashboard/components/pipeline/' \
-                  'pipeline_security_dashboard.vue' do
+                view 'ee/app/assets/javascripts/vulnerability_report/components/pipeline/' \
+                  'pipeline_security_tab.vue' do
                   element 'pipeline-vulnerability-report'
                 end
               end
@@ -29,6 +29,8 @@ module QA
 
             def click_on_security
               retry_until(sleep_interval: 3, message: "Security report didn't open") do
+                next false unless has_link?('Security')
+
                 click_link('Security')
                 has_element?('pipeline-vulnerability-report')
               end

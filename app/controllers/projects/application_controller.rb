@@ -29,11 +29,19 @@ class Projects::ApplicationController < ApplicationController
 
   private
 
+  def project_route_params
+    params.permit(:project_id, :id, :namespace_id)
+  end
+  strong_memoize_attr :project_route_params
+
   def project
     return @project if @project
-    return unless params[:project_id] || params[:id]
 
-    path = File.join(params[:namespace_id], params[:project_id] || params[:id])
+    route_params = project_route_params
+    project_id = route_params[:project_id] || route_params[:id]
+    return unless project_id
+
+    path = File.join(route_params[:namespace_id], project_id)
 
     @project = find_routable!(Project, path, request.fullpath, extra_authorization_proc: auth_proc)
   end
@@ -43,10 +51,7 @@ class Projects::ApplicationController < ApplicationController
   end
 
   def build_canonical_path(project)
-    params[:namespace_id] = project.namespace.to_param
-    params[:project_id] = project.to_param
-
-    url_for(safe_params)
+    url_for(safe_params.merge(namespace_id: project.namespace.to_param, project_id: project.to_param))
   end
 
   def repository
@@ -121,29 +126,38 @@ class Projects::ApplicationController < ApplicationController
 
     if result[:status] == :success
       flash[:notice] = format(_("Project '%{project_name}' was successfully updated."), project_name: @project.name)
+      flash_update_warnings(result)
       anchor = params[:material_settings_section] == 'advanced' ? 'material-settings-advanced' : 'js-general-project-settings'
       redirect_to(edit_project_path(@project, anchor: anchor))
     else
-      flash[:alert] = result[:message]
+      flash.now[:alert] = update_failure_alert(result)
       @project.reset
       render 'edit'
     end
   end
 
+  def flash_update_warnings(result); end
+
+  def update_failure_alert(result)
+    result[:message]
+  end
+
   def enforce_step_up_auth_for_namespace
     # Use @project instance variable instead of calling project method
     # to avoid triggering find_routable! when the :project before_action was skipped
+    namespace_id = project_route_params[:namespace_id]
+
     if @project&.namespace.present?
       enforce_step_up_auth_for(@project.namespace)
-    elsif params[:namespace_id].present?
-      enforce_step_up_auth_for_namespace_id(params[:namespace_id])
+    elsif namespace_id.present?
+      enforce_step_up_auth_for_namespace_id(namespace_id)
     end
   end
 
   def set_project_markdown_flags
     push_namespace_setting(:math_rendering_limits_enabled, @project&.parent)
-    push_force_frontend_feature_flag(:allow_iframes_in_markdown,
-      @project&.allow_iframes_in_markdown_feature_flag_enabled? == true)
+    push_force_frontend_feature_flag(:markdown_placeholders,
+      Banzai::FeatureFlags.markdown_placeholders_enabled?(@project))
   end
 end
 

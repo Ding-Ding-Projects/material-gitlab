@@ -12,6 +12,11 @@ import { spriteIcon } from '~/lib/utils/common_utils';
 import { getAdaptiveStatusColor } from '~/lib/utils/color_utils';
 import { availableStatuses } from '~/graphql_shared/issuable_client_state';
 import { MERGE_REQUEST_NOTEABLE_TYPE } from '~/notes/constants';
+import {
+  DUO_CODE_REVIEW_LEVELS,
+  findDuoCodeReviewLevelQuery,
+  isDuoCodeReviewLevelEnabled,
+} from './content_editor/services/duo_code_review_levels';
 
 /**
  * This is added to keep the export parity with the CE counterpart.
@@ -34,6 +39,7 @@ const EPICS_ALIAS = 'epics';
 const EPICS_ALTERNATIVE_ALIAS = 'epicsalternative';
 const ITERATIONS_ALIAS = 'iterations';
 const VULNERABILITIES_ALIAS = 'vulnerabilities';
+const DUO_CODE_REVIEW_LEVELS_ALIAS = 'duocodereviewlevels';
 
 export const Q_ISSUE_SUB_COMMANDS = {
   dev: {
@@ -123,7 +129,33 @@ class GfmAutoCompleteEE extends GfmAutoComplete {
       setupSubcommands($input, 'q', getQSubCommands($input));
     }
 
+    if (isDuoCodeReviewLevelEnabled() && data.some((c) => c.name === 'request_review')) {
+      this.setupDuoCodeReviewLevels($input);
+    }
+
     super.loadSubcommands($input, data);
+  }
+
+  setupDuoCodeReviewLevels($input) {
+    $input.filter('[data-supports-quick-actions="true"]').atwho({
+      at: '-',
+      alias: DUO_CODE_REVIEW_LEVELS_ALIAS,
+      data: DUO_CODE_REVIEW_LEVELS,
+      searchKey: 'name',
+      skipSpecialCharacterTest: true,
+      displayTpl({ header, description }) {
+        return `<li><span class="name gl-font-bold">${escape(header)}</span><small class="description"><em>${escape(description)}</em></small></li>`;
+      },
+      // eslint-disable-next-line no-template-curly-in-string
+      insertTpl: '${atwho-at}${name}',
+      callbacks: {
+        ...this.getDefaultCallbacks(),
+        matcher(flag, subtext) {
+          return findDuoCodeReviewLevelQuery(subtext.split('\n').pop());
+        },
+      },
+    });
+    showAndHideHelper($input, DUO_CODE_REVIEW_LEVELS_ALIAS);
   }
 
   // eslint-disable-next-line class-methods-use-this

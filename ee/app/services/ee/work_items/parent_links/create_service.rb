@@ -80,8 +80,10 @@ module EE
           # To keep the same business logic that we had for legacy epics, we for now add this specific check and
           # and only check for `read` access for the parents, when they are group level work items.
           #
-          # Once decision has been made, we can refactor the existing `admin_parent_link` policy.
-          return can?(current_user, :read_work_item, parent_work_item) if parent_work_item.group_epic_work_item?
+          # Once decision has been made, we can refactor the existing `update_work_item_hierarchy` policy.
+          if parent_work_item.group_epic_work_item?
+            return Ability.allowed?(current_user, :read_work_item, parent_work_item)
+          end
 
           super
         end
@@ -110,7 +112,7 @@ module EE
             legacy_epic = parent_link.work_item.synced_epic
             legacy_epic.relative_position = parent_link.relative_position
             legacy_epic.save(touch: false)
-          elsif parent_link.work_item.work_item_type.issue?
+          elsif parent_link.work_item.issue_type_supports?(:epics)
             epic_issue = EpicIssue.find_by_issue_id(parent_link.work_item.id)
             epic_issue.update(relative_position: parent_link.relative_position) if epic_issue
           end

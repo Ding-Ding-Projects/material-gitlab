@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe EE::Issuable, feature_category: :team_planning do
   describe "Validation" do
-    context 'general validations' do
+    context 'with general validations' do
       subject { build(:epic) }
 
       before do
@@ -26,7 +26,7 @@ RSpec.describe EE::Issuable, feature_category: :team_planning do
   end
 
   describe '#matches_cross_reference_regex?' do
-    context "epic description with long path string" do
+    context "with an epic description that has a long path string" do
       let(:mentionable) { build(:epic, description: "/a" * 50000) }
 
       it_behaves_like 'matches_cross_reference_regex? fails fast'
@@ -160,7 +160,7 @@ RSpec.describe EE::Issuable, feature_category: :team_planning do
 
     let(:builder) { double }
 
-    context 'escalation status is updated' do
+    context 'when the escalation status is updated' do
       let(:issue) { create(:incident, :with_escalation_status) }
       let(:policy_changes) { { policy: escalation_policy, escalations_started_at: Time.current } }
       let(:status_changes) { {} }
@@ -172,7 +172,7 @@ RSpec.describe EE::Issuable, feature_category: :team_planning do
 
         issue.escalation_status.update!(**policy_changes, **status_changes)
 
-        expect(Gitlab::DataBuilder::Issuable).to receive(:new).with(issue).and_return(builder)
+        allow(Gitlab::DataBuilder::Issuable).to receive(:new).with(issue).and_return(builder)
       end
 
       it 'delegates to Gitlab::DataBuilder::Issuable#build' do
@@ -213,7 +213,7 @@ RSpec.describe EE::Issuable, feature_category: :team_planning do
 
       before do
         stub_licensed_features(work_item_status: true)
-        expect(Gitlab::DataBuilder::Issuable).to receive(:new).with(issue).and_return(builder)
+        allow(Gitlab::DataBuilder::Issuable).to receive(:new).with(issue).and_return(builder)
       end
 
       shared_examples "builder has status changes" do
@@ -315,7 +315,7 @@ RSpec.describe EE::Issuable, feature_category: :team_planning do
       end
     end
 
-    context 'approval rules webhook payload' do
+    context 'for approval rules webhook payload' do
       let_it_be(:merge_request) { create(:merge_request, source_project: project) }
       let_it_be(:approval_rule) { create(:approval_merge_request_rule, merge_request: merge_request) }
 

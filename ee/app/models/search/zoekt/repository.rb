@@ -3,8 +3,6 @@
 module Search
   module Zoekt
     class Repository < ApplicationRecord
-      include EachBatch
-
       INDEXABLE_STATES = %i[pending initializing ready].freeze
       SEARCHABLE_STATES = %i[ready].freeze
 
@@ -43,10 +41,15 @@ module Search
       scope :uncompleted, -> { where.not(state: %i[ready failed]) }
       scope :for_project_id, ->(project_id) { where(project_identifier: project_id) }
       scope :for_replica_id, ->(replica_id) { joins(:zoekt_index).where(zoekt_index: { zoekt_replica_id: replica_id }) }
+      scope :for_root_namespace_id, ->(namespace_id) do
+        joins(:zoekt_index).where(zoekt_index: { namespace_id: namespace_id })
+          .where.not(zoekt_index: { zoekt_enabled_namespace_id: nil })
+      end
       scope :should_be_marked_as_orphaned, -> { where(project_id: nil).where.not(state: :orphaned) }
       scope :should_be_indexed, -> { pending }
-      scope :should_be_reindexed, -> { indexable.schema_version_less_than(Node.maximum_zoekt_schema_version) }
+      scope :should_be_reindexed, -> { ready.schema_version_less_than(Node.maximum_zoekt_schema_version) }
       scope :should_be_deleted, -> { where(state: [:orphaned, :pending_deletion]) }
+      scope :not_on_nodes, ->(node_ids) { where.not(zoekt_index_id: Index.where(zoekt_node_id: node_ids)) }
       scope :schema_version_less_than, ->(schema_version) { where(schema_version: ...schema_version) }
       scope :for_zoekt_indices, ->(indices) { where(zoekt_index: indices) }
       scope :indexable, -> { where(state: INDEXABLE_STATES) }
@@ -102,6 +105,8 @@ module Search
           repos.update_all(state: :initializing, updated_at: Time.current)
         end
         unscoped.id_in(deleted_ids).each_batch { |repos| repos.update_all(state: :deleted, updated_at: Time.current) }
+
+        tasks.size
       end
 
       private

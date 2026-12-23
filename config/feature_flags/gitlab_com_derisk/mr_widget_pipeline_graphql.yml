@@ -1,0 +1,11 @@
+---
+name: mr_widget_pipeline_graphql
+description: Fetch the merge request widget pipeline row with GraphQL instead of the
+  widget REST data.
+feature_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/644884
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278750
+rollout_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/647485
+milestone: '19.8'
+group: group::pipeline authoring
+type: gitlab_com_derisk
+default_enabled: false

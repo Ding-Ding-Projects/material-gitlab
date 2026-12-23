@@ -35,7 +35,7 @@ module Vulnerabilities
 
     def handle_pipeline_findings(pipeline, findings)
       project = pipeline.project
-      return unless project.licensed_feature_available?(:security_orchestration_policies)
+      return unless ::Security::PolicyAvailability.any_available?(project)
 
       vulnerability_ids = extract_vulnerability_ids(findings)
       result = Vulnerabilities::AutoSeverityOverrideService.new(pipeline, vulnerability_ids).execute

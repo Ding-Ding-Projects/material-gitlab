@@ -5,7 +5,7 @@ import { extendedWrapper } from 'helpers/vue_test_utils_helper';
 import AgentWorkspacesList from 'ee/workspaces/agent/components/agent_workspaces_list.vue';
 import ClusterAgentShow from 'ee/clusters/agents/components/show.vue';
 import AgentShowPage from '~/clusters/agents/components/show.vue';
-import AgentVulnerabilityReport from 'ee/security_dashboard/components/agent/agent_vulnerability_report.vue';
+import AgentVulnerabilityReport from 'ee/vulnerability_report/components/agent/agent_vulnerability_report.vue';
 
 describe('ClusterAgentShow', () => {
   let wrapper;
@@ -57,7 +57,7 @@ describe('ClusterAgentShow', () => {
         createWrapper();
       });
 
-      it('does not display the tab', () => {
+      it('displays the security tab', () => {
         expect(findSecurityTab().exists()).toBe(true);
       });
 
@@ -66,12 +66,12 @@ describe('ClusterAgentShow', () => {
       });
     });
 
-    describe('without access', () => {
+    describe('when a user does not have permission', () => {
       beforeEach(() => {
         createWrapper({ glLicensedFeatures: { kubernetesClusterVulnerabilities: false } });
       });
 
-      it('when a user does not have permission', () => {
+      it('does not display the security tab', () => {
         expect(findSecurityTab().exists()).toBe(false);
       });
     });

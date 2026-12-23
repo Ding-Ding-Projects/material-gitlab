@@ -79,10 +79,10 @@ class CommitRange
       @commit_to   = project.commit(@ref_to)
     end
 
-    if valid_commits?
-      @ref_from = Commit.truncate_sha(sha_from) if sha_from.start_with?(@ref_from)
-      @ref_to   = Commit.truncate_sha(sha_to)   if sha_to.start_with?(@ref_to)
-    end
+    return unless valid_commits?
+
+    @ref_from = Commit.truncate_sha(sha_from) if sha_from.start_with?(@ref_from)
+    @ref_to   = Commit.truncate_sha(sha_to)   if sha_to.start_with?(@ref_to)
   end
 
   def inspect
@@ -99,9 +99,9 @@ class CommitRange
     project_reference = project.to_reference_base(from, full: full)
 
     if project_reference.present?
-      project_reference + self.class.reference_prefix + self.id
+      project_reference + self.class.reference_prefix + id
     else
-      self.id
+      id
     end
   end
 

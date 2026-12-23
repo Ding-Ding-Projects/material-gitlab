@@ -35,7 +35,9 @@ module Security
       end
 
       def update_traversal_ids_for_remaining_connections(project_batch)
-        Project.group_by_namespace_traversal_ids(project_batch).each do |traversal_ids, batch_project_ids|
+        grouped_ids = ::Namespaces::ProjectLookup.group_by_namespace_traversal_ids(project_batch)
+
+        grouped_ids.each do |traversal_ids, batch_project_ids|
           update_connections_for_project_batch(batch_project_ids, traversal_ids)
         end
       end

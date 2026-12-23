@@ -62,8 +62,8 @@ module QA
             expect(new).to have_field('Variable value', with: '')
             expect(new).to have_content(prefill_variable_description2)
 
-            expect(new).not_to have_field('Variable key', with: 'TEST3')
-            expect(new).not_to have_field('Variable key', with: 'TEST4')
+            expect(new).to have_no_field('Variable key', with: 'TEST3')
+            expect(new).to have_no_field('Variable key', with: 'TEST4')
 
             expect(new).to have_field('Variable key', with: 'TEST5')
             expect(new).to have_content(prefill_variable_description5)

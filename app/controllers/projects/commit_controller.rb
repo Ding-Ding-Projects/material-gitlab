@@ -6,33 +6,33 @@
 class Projects::CommitController < Projects::ApplicationController
   include RendersNotes
   include CreatesCommit
-  include DiffForPath
   include DiffHelper
   include SourcegraphDecorator
   include RapidDiffs::Resource
   include RapidDiffs::DiscussionActions
   include HandlesGitalyErrors
+  include CheckRepositoryReadRateLimit
 
   # Authorize
   before_action :require_non_empty_project
   before_action :authorize_read_code!
   before_action :authorize_read_pipeline!, only: [:pipelines]
+  # rubocop:disable Rails/LexicallyScopedActionFilter -- diff_file/diff_files_metadata/diffs_stats come from the included RapidDiffs::Resource; diffs_stream from the CommitDiffsStreamController subclass
+  before_action -> { check_repository_read_rate_limit!(project) },
+    only: [:show, :diffs_stream, :diff_file, :diff_files_metadata, :diffs_stats]
+  # rubocop:enable Rails/LexicallyScopedActionFilter
+  before_action :authorize_create_note!, only: [:create_discussions]
+  before_action -> {
+    check_rate_limit!(:notes_create,
+      scope: { user: current_user },
+      users_allowlist: Gitlab::CurrentSettings.current_application_settings.notes_create_limit_allowlist)
+  }, only: [:create_discussions]
   before_action :commit
-  before_action :verify_commit,
-    only: [:show, :diff_for_path, :diff_files, :pipelines, :merge_requests, :discussions, :create_discussions]
-  before_action :define_commit_vars, only: [:diff_for_path, :diff_files, :pipelines, :merge_requests]
-  before_action :define_environment,
-    only: [:show, :diff_for_path, :diff_files, :pipelines, :merge_requests]
-  before_action :define_commit_box_vars, only: [:show, :pipelines]
-  before_action only: [:show, :pipelines] do
-    push_frontend_feature_flag(:commit_pipelines_tab_graphql, project)
-  end
-  before_action :define_note_vars, only: [:diff_for_path, :diff_files, :discussions, :create_discussions]
+  before_action :verify_commit, only: [:show, :pipelines, :merge_requests, :discussions, :create_discussions]
+  before_action :define_commit_vars, only: [:pipelines]
+  before_action :define_commit_box_vars, only: [:show, :pipelines], unless: -> { request.format.json? }
+  before_action :define_note_vars, only: [:discussions, :create_discussions]
   before_action :authorize_edit_tree!, only: [:revert, :cherry_pick]
-  before_action :rate_limit_for_expanded_diff_files, only: :diff_files
-
-  BRANCH_SEARCH_LIMIT = 1000
-  COMMIT_DIFFS_PER_PAGE = 20
 
   feature_category :source_code_management
   urgency :low, [:pipelines, :merge_requests, :show]
@@ -43,17 +43,7 @@ class Projects::CommitController < Projects::ApplicationController
     apply_diff_view_cookie!
 
     respond_to do |format|
-      format.html do
-        if rapid_diffs_enabled? && !rapid_diffs_force_disabled?
-          @js_action_name = 'rapid_diffs'
-          render action: :rapid_diffs
-        else
-          define_commit_vars
-          define_note_vars
-          @ref = commit_params_safe[:id]
-          render locals: { pagination_params: pagination_params }
-        end
-      end
+      format.html
       format.diff do
         send_git_diff(@project.repository, @commit.diff_refs)
       end
@@ -64,8 +54,6 @@ class Projects::CommitController < Projects::ApplicationController
   end
 
   def discussions
-    return render_404 unless rapid_diffs_enabled?
-
     all_discussions = (@grouped_diff_discussions.values.flatten + @discussions)
 
     readable_notes = prepare_and_filter_notes(all_discussions.flat_map(&:notes)).to_set
@@ -87,23 +75,6 @@ class Projects::CommitController < Projects::ApplicationController
 
   def create_discussions
     create_discussions_for_resource
-  end
-
-  def diff_for_path
-    render_diff_for_path(@commit.diffs(diff_options))
-  end
-
-  def diff_files
-    respond_to do |format|
-      format.html do
-        render template: 'projects/commit/diff_files',
-          layout: false,
-          locals: {
-            diffs: diffs_expanded? ? @diffs.with_highlights_preloaded : @diffs,
-            environment: @environment
-          }
-      end
-    end
   end
 
   # rubocop: disable CodeReuse/ActiveRecord
@@ -178,19 +149,32 @@ class Projects::CommitController < Projects::ApplicationController
     target_project = find_cherry_pick_target_project
     return render_404 unless target_project
 
-    @branch_name = create_new_branch? ? @commit.cherry_pick_branch_name : @start_branch
+    if create_new_branch?
+      branch_name_generator = ->(project) { @commit.cherry_pick_branch_name(repository: project.repository) }
+    else
+      @branch_name = @start_branch
+    end
+
+    change_type_title = @commit.change_type_title(current_user)
 
     create_commit(
       Commits::CherryPickService,
-      success_notice: "The #{@commit.change_type_title(current_user)} has been successfully " \
-        "cherry-picked into #{@branch_name}.",
+      success_notice: -> do
+        "The #{change_type_title} has been successfully cherry-picked into #{@branch_name}."
+      end,
       success_path: -> { successful_change_path(target_project) },
       failure_path: failed_change_path,
-      target_project: target_project
+      target_project: target_project,
+      branch_name_generator: branch_name_generator
     )
   end
 
   private
+
+  # Keys RapidDiffs::BasePresenter reads; :line drives linked-line unfolding.
+  def rapid_diffs_request_params
+    params.permit(:old_path, :new_path, :file_path, :line)
+  end
 
   def rapid_diffs_presenter
     return if @commit.nil?
@@ -199,19 +183,10 @@ class Projects::CommitController < Projects::ApplicationController
       @commit,
       diff_view: diff_view,
       diff_options: commit_diff_options,
-      request_params: params,
+      request_params: rapid_diffs_request_params,
       current_user: current_user,
       environment: define_environment
     )
-  end
-
-  def rapid_diffs_enabled?
-    ::Feature.enabled?(:rapid_diffs_on_commit_show, current_user, type: :beta)
-  end
-
-  def rapid_diffs_force_disabled?
-    ::Feature.enabled?(:rapid_diffs_debug, current_user, type: :ops) &&
-      params.permit(:rapid_diffs_disabled)[:rapid_diffs_disabled] == 'true'
   end
 
   def noteable
@@ -237,9 +212,15 @@ class Projects::CommitController < Projects::ApplicationController
     params.require(:note).permit(
       :type,
       :note,
-      position: [:old_path, :new_path, :old_line, :new_line, :position_type, :x, :y, :width, :height]
+      position: [
+        :old_path, :new_path, :old_line, :new_line, :position_type, :x, :y, :width, :height,
+        { line_range: [
+          { start: [:line_code, :type, :old_line, :new_line] },
+          { end: [:line_code, :type, :old_line, :new_line] }
+        ] }
+      ]
     ).tap do |create_params|
-      enrich_note_params(create_params, params[:in_reply_to_discussion_id])
+      enrich_note_params(create_params, params.permit(:in_reply_to_discussion_id)[:in_reply_to_discussion_id])
     end
   end
 
@@ -247,8 +228,9 @@ class Projects::CommitController < Projects::ApplicationController
     if in_reply_to_discussion_id.present?
       create_params[:in_reply_to_discussion_id] = in_reply_to_discussion_id
     elsif create_params[:position].present?
-      create_params[:position][:old_line] = create_params[:position][:old_line]&.to_i.presence
-      create_params[:position][:new_line] = create_params[:position][:new_line]&.to_i.presence
+      create_params[:position][:old_line] = create_params[:position][:old_line].presence&.to_i
+      create_params[:position][:new_line] = create_params[:position][:new_line].presence&.to_i
+      cast_line_range_lines(create_params[:position][:line_range])
       create_params[:type] = 'DiffNote' if create_params[:type].blank?
       create_params[:position][:position_type] = 'text' unless create_params[:position][:position_type].present?
       create_params[:position] = enrich_position_data(create_params[:position])
@@ -257,6 +239,15 @@ class Projects::CommitController < Projects::ApplicationController
     create_params[:type] = 'DiscussionNote' if create_params[:type].blank?
 
     create_params.merge!(noteable_params)
+  end
+
+  def cast_line_range_lines(line_range)
+    points = Array(line_range&.values_at(:start, :end)).compact
+
+    points.each do |point|
+      point[:old_line] = point[:old_line].presence&.to_i
+      point[:new_line] = point[:new_line].presence&.to_i
+    end
   end
 
   def enrich_position_data(position_data)
@@ -281,7 +272,7 @@ class Projects::CommitController < Projects::ApplicationController
 
   def commit_diff_options
     opts = diff_options
-    opts[:ignore_whitespace_change] = true if params[:format] == 'diff'
+    opts[:ignore_whitespace_change] = true if params.permit(:format)[:format] == 'diff'
     opts[:use_extra_viewer_as_main] = false
     opts
   end
@@ -299,9 +290,34 @@ class Projects::CommitController < Projects::ApplicationController
   end
 
   def referenced_merge_request_url
-    if merge_request = @commit.merged_merge_request(current_user)
-      project_merge_request_url(merge_request.target_project, merge_request)
-    end
+    merge_request = @commit.merged_merge_request(current_user)
+    project_merge_request_url(merge_request.target_project, merge_request) if merge_request
+  end
+
+  def new_merge_request_extra_params
+    return super unless action_name == 'cherry_pick' && copy_merge_request_description?
+
+    picked = picked_merge_request
+    return super unless picked
+
+    { cherry_picked_merge_request_id: picked.id }
+  end
+
+  def copy_merge_request_description?
+    ActiveModel::Type::Boolean.new.cast(
+      params.permit(:copy_merge_request_description)[:copy_merge_request_description]
+    )
+  end
+
+  # Several merge requests can record the same sha after a fast-forward merge.
+  # Take the oldest, the one the change came from, rather than a backport of it.
+  def picked_merge_request
+    MergeRequestsFinder
+      .new(current_user, project_id: project.id)
+      .execute
+      .by_merged_or_merge_or_squash_commit_sha(commit.sha)
+      .order_id_asc
+      .first
   end
 
   def commit
@@ -329,12 +345,20 @@ class Projects::CommitController < Projects::ApplicationController
       commit_id: @commit.id
     }
 
-    @grouped_diff_discussions = commit.grouped_diff_discussions
+    @grouped_diff_discussions = commit.notes
+      .inc_relations_for_view(commit)
+      .inc_duo_relations_for_view(commit)
+      .grouped_diff_discussions
       .transform_values { |discussions| discussions.select { |d| d.system_note_visible_for?(current_user) } }
       .reject { |_, discussions| discussions.empty? }
-    @discussions = commit.discussions.select { |d| d.system_note_visible_for?(current_user) }
+    @discussions = commit.discussion_notes
+      .inc_relations_for_view(commit)
+      .inc_duo_relations_for_view(commit)
+      .discussions(commit)
+      .select { |d| d.system_note_visible_for?(current_user) }
 
-    if merge_request_iid = commit_params_safe[:merge_request_iid]
+    merge_request_iid = commit_params_safe[:merge_request_iid]
+    if merge_request_iid
       @merge_request = MergeRequestsFinder.new(current_user, project_id: @project.id).find_by(iid: merge_request_iid)
 
       if @merge_request
@@ -343,7 +367,9 @@ class Projects::CommitController < Projects::ApplicationController
           noteable_id: @merge_request.id
         )
 
-        merge_request_commit_notes = @merge_request.notes.where(commit_id: @commit.id).inc_relations_for_view
+        merge_request_commit_notes = @merge_request.notes.where(commit_id: @commit.id)
+          .inc_relations_for_view
+          .inc_duo_relations_for_view(@merge_request)
         merge_request_commit_diff_discussions = merge_request_commit_notes.grouped_diff_discussions(@commit.diff_refs)
         @grouped_diff_discussions.merge!(merge_request_commit_diff_discussions) do |_line_code, left, right|
           left + right
@@ -379,12 +405,6 @@ class Projects::CommitController < Projects::ApplicationController
       .new(current_user: current_user, source_project: @project, project_feature: :repository)
       .execute
       .find_by_id(commit_params_safe[:target_project_id])
-  end
-
-  def rate_limit_for_expanded_diff_files
-    return unless diffs_expanded?
-
-    check_rate_limit!(:expanded_diff_files, scope: current_user || request.ip)
   end
 
   def complete_diff_path

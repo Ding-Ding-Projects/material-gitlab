@@ -6,67 +6,81 @@ module Ai
       class Result
         include Enumerable
 
-        NilHitsError = Class.new(StandardError)
+        attr_reader :status_code, :hits, :detail, :extra_details
 
-        attr_reader :success, :hits, :error_code, :error_detail
-        alias_method :success?, :success
+        # @return [Symbol, nil] why there are no hits, such as `:unindexed`; `nil` when there's no specific reason
+        attr_reader :no_hits_reason
 
-        ERROR_NO_EMBEDDINGS = :no_embeddings
-
-        ERROR_MESSAGE_TEMPLATE = {
-          ERROR_NO_EMBEDDINGS => "%{target_class} '%{target_id}' has no embeddings"
-        }.freeze
+        NO_EMBEDDINGS_MESSAGE_TEMPLATE = "%{target_class} '%{target_id}' has no embeddings"
+        DEFAULT_RETRY_AFTER = 1.minute
 
         def self.success(hits)
-          new(success: true, hits: hits)
+          new(success: true, status_code: :ok, hits: hits)
         end
 
-        def self.error(error_code, error_detail: nil)
-          new(success: false, error_code: error_code, error_detail: error_detail)
-        end
+        def self.adhoc_indexing_result(success:, status_code:, target_class:, target_id:, message:, extra_details: {})
+          detail = format(NO_EMBEDDINGS_MESSAGE_TEMPLATE, target_class: target_class, target_id: target_id)
+          detail += " - #{message}"
 
-        def self.no_embeddings_error(error_detail: nil)
-          error(ERROR_NO_EMBEDDINGS, error_detail: error_detail)
-        end
-
-        def initialize(success:, hits: nil, error_code: nil, error_detail: nil)
-          @success = success == true
-          @hits = hits
-          @error_code = error_code
-          @error_detail = error_detail
-        end
-
-        def error_message(target_class:, target_id:)
-          return unknown_error_message unless error_code && ERROR_MESSAGE_TEMPLATE.key?(error_code)
-
-          message = format(
-            ERROR_MESSAGE_TEMPLATE[error_code],
-            target_class: target_class,
-            target_id: target_id
+          new(
+            success: success,
+            status_code: status_code,
+            hits: [],
+            no_hits_reason: :unindexed,
+            detail: detail,
+            extra_details: extra_details
           )
-          message += " - #{error_detail}" if error_detail
+        end
 
-          message
+        def initialize(success:, status_code:, hits: [], no_hits_reason: nil, detail: nil, extra_details: {})
+          @success = success == true
+          @status_code = status_code
+          @hits = hits
+          @no_hits_reason = no_hits_reason
+          @detail = detail
+          @extra_details = extra_details
+        end
+
+        def success?
+          @success
+        end
+
+        def unindexed?
+          no_hits_reason == :unindexed
+        end
+
+        def error_detail
+          detail || "Unknown error"
+        end
+
+        def rate_limited?
+          status_code == :too_many_requests
+        end
+
+        def rate_limit_headers
+          return {} unless rate_limited?
+
+          rate_limit_name = extra_details[:rate_limit_name]
+
+          {
+            'Retry-After' => retry_after_for(rate_limit_name),
+            'RateLimit-Name' => rate_limit_name&.to_s
+          }.compact
         end
 
         def each(&block)
-          unless hits
-            raise(
-              NilHitsError,
-              "`hits` is nil. This is likely a failure result, please check `success?`"
-            )
-          end
-
           hits.each(&block)
         end
 
-        # privatize the `success` getter so `success?` will always be used
-        private :success
-
         private
 
-        def unknown_error_message
-          error_detail || "Unknown error"
+        def retry_after_for(rate_limit_name)
+          unless rate_limit_name && ::Gitlab::ApplicationRateLimiter::LabkitAdapter.handled?(rate_limit_name)
+            return DEFAULT_RETRY_AFTER.to_i
+          end
+
+          period = ::Gitlab::ApplicationRateLimiter.period_for(rate_limit_name).to_i
+          period > 0 ? period : DEFAULT_RETRY_AFTER.to_i
         end
       end
     end

@@ -11,12 +11,6 @@ import { TYPENAME_GROUP, TYPENAME_USER } from '~/graphql_shared/constants';
 import PolicyExceptionsLoader from './policy_exceptions_loader.vue';
 
 export default {
-  i18n: {
-    groupTitle: __('Groups'),
-    userTitle: __('Users'),
-    loadingLabelGroups: __('Loading groups'),
-    loadingLabelUsers: __('Loading users'),
-  },
   name: 'UsersGroupsExceptions',
   components: {
     GlAccordion,
@@ -163,16 +157,14 @@ export default {
 </script>
 
 <template>
-  <gl-accordion :header-level="3">
+  <gl-accordion :header-level="5">
     <gl-accordion-item :title="title" @input="toggleAccordion">
-      <policy-exceptions-loader
-        v-if="loadingUsers"
-        class="gl-mb-2"
-        :label="$options.i18n.loadingLabelUsers"
-      />
+      <policy-exceptions-loader v-if="loadingUsers" class="gl-mb-2" :label="__('Loading users')" />
       <div v-else>
         <div v-if="hasSelectedUsers">
-          <h5 class="gl-mb-2" data-testid="user-header">{{ $options.i18n.userTitle }}</h5>
+          <h6 class="gl-heading-scale-300 gl-mb-2 gl-mt-3" data-testid="user-header">
+            {{ __('Users') }}
+          </h6>
 
           <ul v-if="loadingUsersFailed" class="gl-mb-4 gl-list-none gl-pl-4">
             <li v-for="id in usersIds" :key="id" data-testid="user-item-fallback">
@@ -197,10 +189,12 @@ export default {
         </div>
       </div>
 
-      <policy-exceptions-loader v-if="loadingGroups" :label="$options.i18n.loadingLabelGroups" />
+      <policy-exceptions-loader v-if="loadingGroups" :label="__('Loading groups')" />
       <div v-else>
         <div v-if="hasSelectedGroups">
-          <h5 class="gl-mb-2" data-testid="group-header">{{ $options.i18n.groupTitle }}</h5>
+          <h6 class="gl-heading-scale-300 gl-mb-2 gl-mt-3" data-testid="group-header">
+            {{ __('Groups') }}
+          </h6>
 
           <ul v-if="loadingGroupsFailed" class="gl-mb-4 gl-list-none gl-pl-4">
             <li v-for="id in groupsIds" :key="id" data-testid="group-item-fallback">

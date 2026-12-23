@@ -9,7 +9,7 @@ module EE
       def execute(target_params)
         label = super
 
-        audit_creation(label, target_params) if label.persisted? && current_user.present?
+        audit_creation(label, target_params) if label&.persisted? && current_user.present?
 
         label
       end

@@ -1,8 +1,8 @@
 ---
 type: concepts, howto
-stage: Software Supply Chain Security
-group: Pipeline Security
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Security Platform
+group: Secrets Manager Application
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 'Tutorial: Use Fortanix Data Security Manager (DSM) with GitLab'
 ---
 
@@ -33,8 +33,8 @@ Ensure that you have:
 To generate a new secret in Fortanix DSM and use it with GitLab:
 
 1. Sign in to your Fortanix DSM account.
-1. In Fortanix DSM, [create a new group and an application](https://support.fortanix.com/hc/en-us/articles/360015809372-User-s-Guide-Getting-Started-with-Fortanix-Data-Security-Manager-UI).
-1. Configure the [API Key as the authentication method for the application](https://support.fortanix.com/hc/en-us/articles/360033272171-User-s-Guide-Authentication).
+1. In Fortanix DSM, [create a new group and an application](https://support.fortanix.com/docs/getting-started-with-fortanix-data-security-manager-ui).
+1. Configure the [API Key as the authentication method for the application](https://support.fortanix.com/docs/dsm-authentication).
 1. Use the following code to generate a new plugin in Fortanix DSM:
 
    ```lua
@@ -106,9 +106,9 @@ To generate a new secret in Fortanix DSM and use it with GitLab:
      }
      ```
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **Variables** and add these variables:
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="Variables" >}} and add these variables:
    - `FORTANIX_API_ENDPOINT`
    - `FORTANIX_API_KEY`
    - `FORTANIX_PLUGIN_ID`
@@ -135,8 +135,8 @@ To generate a new secret in Fortanix DSM and use it with GitLab:
    ```
 
 1. The pipeline should run automatically after saving the `.gitlab-ci.yml` file.
-   If not, select **Build** > **Pipelines** > **Run pipeline**.
-1. Go to **Build** > **Jobs** and check the `build` job's log:
+   If not, select {{< ui text="Navigation|Build" >}} > {{< ui text="Pipelines" >}} > {{< ui text="Pipeline|New pipeline" >}}.
+1. Go to {{< ui text="Navigation|Build" >}} > {{< ui text="Jobs" >}} and check the `build` job's log:
 
    ![The build job log showing a successful Fortanix DSM configuration.](img/gitlab_build_result_1_v16_9.png)
 
@@ -150,9 +150,9 @@ To use a secret that already exists in Fortanix DSM with GitLab:
 
    ![The exportable secret setting in Fortanix Data Security Manager.](img/dsm_secret_import_1_v16_9.png)
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **Variables** and add these variables:
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="Variables" >}} and add these variables:
    - `FORTANIX_API_ENDPOINT`
    - `FORTANIX_API_KEY`
    - `FORTANIX_PLUGIN_ID`
@@ -176,8 +176,8 @@ To use a secret that already exists in Fortanix DSM with GitLab:
    ```
 
 1. The pipeline should run automatically after saving the `.gitlab-ci.yml` file.
-   If not, select **Build** > **Pipelines** > **Run pipeline**.
-1. Go to **Build** > **Jobs** and check the `build` job's log:
+   If not, select {{< ui text="Navigation|Build" >}} > {{< ui text="Pipelines" >}} > {{< ui text="Pipeline|New pipeline" >}}.
+1. Go to {{< ui text="Navigation|Build" >}} > {{< ui text="Jobs" >}} and check the `build` job's log:
 
    - ![The build job log showing the successful retrieval of an existing Fortanix secret.](img/gitlab_build_result_2_v16_9.png)
 
@@ -190,9 +190,9 @@ To set up code signing securely in your GitLab environment:
 
    ![The keystore and key passwords imported as exportable secrets in Fortanix Data Security Manager.](img/dsm_secret_import_2_v16_9.png)
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **Variables** and add these variables:
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="Variables" >}} and add these variables:
    - `FORTANIX_API_ENDPOINT`
    - `FORTANIX_API_KEY`
    - `FORTANIX_SECRET_NAME_1` (for `keystore_password`)
@@ -226,7 +226,7 @@ To set up code signing securely in your GitLab environment:
    ```
 
 1. The pipeline should run automatically after saving the `.gitlab-ci.yml` file.
-   If not, select **Build** > **Pipelines** > **Run pipeline**.
-1. Go to **Build** > **Jobs** and check the `build` job's log:
+   If not, select {{< ui text="Navigation|Build" >}} > {{< ui text="Pipelines" >}} > {{< ui text="Pipeline|New pipeline" >}}.
+1. Go to {{< ui text="Navigation|Build" >}} > {{< ui text="Jobs" >}} and check the `build` job's log:
 
    - ![The build job log showing the code signing process using Fortanix secrets.](img/gitlab_build_result_3_v16_9.png)

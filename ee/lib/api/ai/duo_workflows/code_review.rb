@@ -7,46 +7,21 @@ module API
         include PaginationParams
         include APIGuard
 
+        helpers ::API::Helpers::DuoWorkflowHelpers
+
         allow_access_with_scope :ai_workflows
 
-        feature_category :duo_code_review
+        feature_category :dap_code_review
 
         before do
           authenticate!
-          set_current_organization
         end
 
         helpers do
           def verify_duo_agent_platform_code_review_enabled!
-            return if ::Ai::DuoCodeReview.dap?(user: current_user, container: project_from_params)
+            return if ::Gitlab::Duo::CodeReview.dap?(user: current_user, container: project_from_params)
 
             forbidden!('You are not allowed to use Duo Code Review through Duo Agent Platform')
-          end
-
-          def verify_composite_identity!
-            return if valid_service_account?
-
-            forbidden!('This endpoint can only be accessed by Duo Workflow Service')
-          end
-
-          # Ensure requests come through Duo Workflow Service via composite identity.
-          # Composite identity: service account acts on behalf of human user.
-          # - current_user: the human user (e.g., root)
-          # - service_account_user: the service account (e.g., duo-developer)
-          def valid_service_account?
-            service_account = Gitlab::Auth::Identity.resolve_composite_identity_actor(current_user)
-            return false unless service_account
-
-            workflow_definition = ::Ai::Catalog::FoundationalFlow['code_review/v1']
-            resolved_service_account_result = ::Ai::Catalog::ItemConsumers::ResolveServiceAccountService.new(
-              container: project_from_params,
-              item: workflow_definition.catalog_item
-            ).execute
-
-            return false if resolved_service_account_result.error?
-
-            toplevel_group_service_account = resolved_service_account_result.payload.fetch(:service_account)
-            toplevel_group_service_account.id == service_account.id
           end
 
           def project_from_params
@@ -77,19 +52,22 @@ module API
               end
               params do
                 requires :project_id, type: String,
-                  desc: 'The ID or path of the project'
+                  desc: 'ID or URL-encoded path of the project.'
                 requires :merge_request_iid, type: Integer,
-                  desc: 'The IID of the merge request'
+                  desc: 'Internal ID of the merge request.'
                 requires :review_output, type: String,
-                  desc: 'The review output from LLM'
+                  desc: 'Review output from LLM.'
                 optional :workflow_id, type: Integer,
-                  desc: 'The ID of the Duo Workflow session'
+                  desc: 'ID of the Duo Workflow session.'
               end
               route_setting :lifecycle, :experiment
               route_setting :authorization, skip_granular_token_authorization: :ai_workflows_oauth_auth
               post :add_comments do
                 verify_duo_agent_platform_code_review_enabled!
-                verify_composite_identity!
+                verify_flow_composite_identity!(
+                  ::Ai::Catalog::FoundationalFlow.code_review_v1,
+                  project_from_params
+                )
 
                 review_output_service = ::Ai::DuoWorkflows::CodeReview::ProcessReviewOutputService.new(
                   user: current_user,
@@ -122,9 +100,9 @@ module API
               end
               params do
                 requires :project_id, type: String,
-                  desc: 'The ID or path of the project'
+                  desc: 'ID or URL-encoded path of the project.'
                 requires :merge_request_iid, type: Integer,
-                  desc: 'The IID of the merge request'
+                  desc: 'Internal ID of the merge request.'
               end
               route_setting :lifecycle, :experiment
               route_setting :authorization, skip_granular_token_authorization: :ai_workflows_oauth_auth

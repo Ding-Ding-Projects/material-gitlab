@@ -1,8 +1,17 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
-RSpec.describe Ai::Catalog::BuiltInToolDefinitions, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::BuiltInToolDefinitions, feature_category: :ai_catalog_curation do
+  # Tools removed from the catalog. Their IDs and names must never be reused,
+  # because persisted agent tool lists may still reference them.
+  let(:retired_tools) do
+    {
+      16 => "get_epic_note", # https://gitlab.com/gitlab-org/gitlab/-/merge_requests/279239
+      87 => "post_duo_code_review" # https://gitlab.com/gitlab-org/gitlab/-/work_items/604613
+    }
+  end
+
   let(:dummy_class) do
     Class.new do
       include Ai::Catalog::BuiltInToolDefinitions
@@ -30,6 +39,10 @@ RSpec.describe Ai::Catalog::BuiltInToolDefinitions, feature_category: :workflow_
       expect(items).not_to be_empty
     end
 
+    it 'keeps descriptions concise for tooltips' do
+      expect(items.pluck(:description).map(&:length)).to all(be <= Ai::Catalog::ToolDescription::MAX_LENGTH)
+    end
+
     describe 'item structure' do
       it 'has required keys for each item' do
         expect(items).to all(include(:id, :name, :title, :description))
@@ -45,9 +58,23 @@ RSpec.describe Ai::Catalog::BuiltInToolDefinitions, feature_category: :workflow_
         expect(names.uniq.size).to eq(names.size)
       end
 
-      it 'has sequential IDs starting from 1' do
+      it 'has sequential IDs starting from 1, skipping retired IDs' do
+        retired_ids = retired_tools.keys
+
         ids = items.pluck(:id).sort
-        expect(ids).to eq((1..items.size).to_a)
+        expect(ids).to eq((1..(items.size + retired_ids.size)).to_a - retired_ids)
+      end
+
+      it 'does not reuse retired tool IDs' do
+        ids = items.pluck(:id)
+
+        expect(ids & retired_tools.keys).to be_empty
+      end
+
+      it 'does not re-add retired tool names' do
+        names = items.pluck(:name)
+
+        expect(names & retired_tools.values).to be_empty
       end
     end
 

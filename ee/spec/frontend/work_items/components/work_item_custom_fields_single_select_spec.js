@@ -1,4 +1,4 @@
-import Vue, { nextTick } from 'vue';
+import Vue, { h, nextTick, reactive } from 'vue';
 import { GlLink } from '@gitlab/ui';
 import VueApollo from 'vue-apollo';
 import { shallowMount } from '@vue/test-utils';
@@ -14,7 +14,6 @@ import {
 } from '~/work_items/constants';
 import updateWorkItemCustomFieldsMutation from 'ee/work_items/graphql/update_work_item_custom_fields.mutation.graphql';
 import customFieldSelectOptionsQuery from 'ee/work_items/graphql/work_item_custom_field_select_options.query.graphql';
-import { customFieldsWidgetResponseFactory } from 'jest/work_items/mock_data';
 
 describe('WorkItemCustomFieldsSingleSelect', () => {
   let wrapper;
@@ -69,7 +68,6 @@ describe('WorkItemCustomFieldsSingleSelect', () => {
       workItemUpdate: {
         workItem: {
           id: defaultWorkItemId,
-          widgets: [customFieldsWidgetResponseFactory],
         },
         errors: [],
       },
@@ -117,6 +115,36 @@ describe('WorkItemCustomFieldsSingleSelect', () => {
         workItemId,
       },
     });
+  };
+
+  let parentState;
+
+  const createComponentInParent = ({ mutationHandler = mutationSuccessHandler } = {}) => {
+    parentState = reactive({ customField: defaultField });
+    wrapper = shallowMount(
+      {
+        render: () =>
+          h(WorkItemCustomFieldsSingleSelect, {
+            canUpdate: true,
+            customField: parentState.customField,
+            workItemType: defaultWorkItemType,
+            workItemId: defaultWorkItemId,
+          }),
+      },
+      {
+        apolloProvider: createMockApollo([
+          [customFieldSelectOptionsQuery, querySuccessHandler],
+          [updateWorkItemCustomFieldsMutation, mutationHandler],
+        ]),
+        provide: defaultProvide,
+        stubs: { WorkItemCustomFieldsSingleSelect: false },
+      },
+    );
+  };
+
+  const updateCustomFieldFromParent = async (customField) => {
+    parentState.customField = customField;
+    await nextTick();
   };
 
   describe('rendering', () => {
@@ -169,40 +197,52 @@ describe('WorkItemCustomFieldsSingleSelect', () => {
   });
 
   describe('value', () => {
-    it('shows None when no option is set', () => {
-      createComponent({
-        customField: {
+    describe('when no option is set', () => {
+      beforeEach(() => {
+        createComponent({
           customField: {
-            id: '1-select',
-            fieldType: CUSTOM_FIELDS_TYPE_SINGLE_SELECT,
-            name: 'Single select custom field label',
+            customField: {
+              id: '1-select',
+              fieldType: CUSTOM_FIELDS_TYPE_SINGLE_SELECT,
+              name: 'Single select custom field label',
+            },
+            selectedOptions: null,
           },
-          selectedOptions: null,
-        },
+        });
       });
 
-      expect(findSidebarDropdownWidget().props().toggleDropdownText).toContain('None');
+      it('shows None', () => {
+        expect(findSidebarDropdownWidget().props().toggleDropdownText).toContain('None');
+      });
     });
 
-    it('shows None when invalid value is received', () => {
-      createComponent({
-        customField: {
+    describe('when invalid value is received', () => {
+      beforeEach(() => {
+        createComponent({
           customField: {
-            id: '1-select',
-            fieldType: CUSTOM_FIELDS_TYPE_SINGLE_SELECT,
-            name: 'Single select custom field label',
+            customField: {
+              id: '1-select',
+              fieldType: CUSTOM_FIELDS_TYPE_SINGLE_SELECT,
+              name: 'Single select custom field label',
+            },
+            selectedOptions: 'Sample text',
           },
-          selectedOptions: 'Sample text',
-        },
+        });
       });
 
-      expect(findSidebarDropdownWidget().props().toggleDropdownText).toContain('None');
+      it('shows None', () => {
+        expect(findSidebarDropdownWidget().props().toggleDropdownText).toContain('None');
+      });
     });
 
-    it('shows option selected on render when it is defined', () => {
-      createComponent();
+    describe('when it is defined', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findSelectValue().attributes('title')).toBe('Option 1');
+      it('shows option selected on render', () => {
+        expect(findSelectValue().attributes('title')).toBe('Option 1');
+      });
     });
 
     it('generates correct search path for project/issues list for each option link for an issue', () => {
@@ -213,25 +253,29 @@ describe('WorkItemCustomFieldsSingleSelect', () => {
       );
     });
 
-    it('generates correct search path for group/epics list for each option link when isGroupWorkItemType is true', () => {
-      const provide = {
-        getWorkItemTypeConfiguration: jest.fn().mockReturnValue({ isGroupWorkItemType: true }),
-      };
-      createComponent({ workItemType: 'Epic', provide });
+    describe('when isGroupWorkItemType is true', () => {
+      beforeEach(() => {
+        const provide = {
+          getWorkItemTypeConfiguration: jest.fn().mockReturnValue({ isGroupWorkItemType: true }),
+        };
+        createComponent({ workItemType: 'Epic', provide });
+      });
 
-      expect(findSelectValue().attributes('href')).toBe(
-        '/groups/flightjs/-/epics/?custom-field[1]=1',
-      );
+      it('generates correct search path for group/epics list for each option link', () => {
+        expect(findSelectValue().attributes('href')).toBe(
+          '/groups/flightjs/-/epics/?custom-field[1]=1',
+        );
+      });
     });
   });
 
   describe('Dropdown options', () => {
-    it('fetches options when dropdown is shown', async () => {
+    it('fetches options only once the dropdown is shown', async () => {
       createComponent();
 
       expect(querySuccessHandler).not.toHaveBeenCalled();
 
-      await findSidebarDropdownWidget().vm.$emit('dropdownShown');
+      await findSidebarDropdownWidget().vm.$emit('dropdown-shown');
 
       expect(querySuccessHandler).toHaveBeenCalled();
     });
@@ -239,7 +283,7 @@ describe('WorkItemCustomFieldsSingleSelect', () => {
     it('shows dropdown options on list according to their state', async () => {
       createComponent();
 
-      findSidebarDropdownWidget().vm.$emit('dropdownShown');
+      findSidebarDropdownWidget().vm.$emit('dropdown-shown');
       await waitForPromises();
 
       expect(findSidebarDropdownWidget().props('toggleDropdownText')).toBe('Option 1');
@@ -261,117 +305,113 @@ describe('WorkItemCustomFieldsSingleSelect', () => {
       ]);
     });
 
-    it('shows "None" on value when dropdown is open and no option was selected', async () => {
-      createComponent({
-        customField: {
+    describe('when dropdown is open and no option was selected', () => {
+      beforeEach(async () => {
+        createComponent({
           customField: {
-            id: '1-select',
-            fieldType: CUSTOM_FIELDS_TYPE_SINGLE_SELECT,
-            name: 'Single select custom field label',
+            customField: {
+              id: '1-select',
+              fieldType: CUSTOM_FIELDS_TYPE_SINGLE_SELECT,
+              name: 'Single select custom field label',
+            },
+            selectedOptions: null,
           },
-          selectedOptions: null,
-        },
+        });
+        findSidebarDropdownWidget().vm.$emit('dropdown-shown');
+        await waitForPromises();
       });
 
-      findSidebarDropdownWidget().vm.$emit('dropdownShown');
-      await waitForPromises();
-
-      expect(findSidebarDropdownWidget().props('toggleDropdownText')).toBe('None');
-      expect(findSidebarDropdownWidget().props('listItems')).toEqual([
-        { text: 'Option 1', value: 'gid://gitlab/Issuables::CustomFieldSelectOption/1' },
-        { text: 'Option 2', value: 'gid://gitlab/Issuables::CustomFieldSelectOption/2' },
-        { text: 'Option 3', value: 'gid://gitlab/Issuables::CustomFieldSelectOption/3' },
-      ]);
+      it('shows "None" on value', () => {
+        expect(findSidebarDropdownWidget().props('toggleDropdownText')).toBe('None');
+        expect(findSidebarDropdownWidget().props('listItems')).toEqual([
+          { text: 'Option 1', value: 'gid://gitlab/Issuables::CustomFieldSelectOption/1' },
+          { text: 'Option 2', value: 'gid://gitlab/Issuables::CustomFieldSelectOption/2' },
+          { text: 'Option 3', value: 'gid://gitlab/Issuables::CustomFieldSelectOption/3' },
+        ]);
+      });
     });
 
-    it('shows alert error when fetching options fails', async () => {
-      const errorQueryHandler = jest.fn().mockRejectedValue(new Error('Network error'));
+    describe('when fetching options fails', () => {
+      beforeEach(async () => {
+        const errorQueryHandler = jest.fn().mockRejectedValue(new Error('Network error'));
+        createComponent({ queryHandler: errorQueryHandler });
+        findSidebarDropdownWidget().vm.$emit('dropdown-shown');
+        await waitForPromises();
+      });
 
-      createComponent({ queryHandler: errorQueryHandler });
-
-      findSidebarDropdownWidget().vm.$emit('dropdownShown');
-      await waitForPromises();
-
-      expect(wrapper.emitted('error')).toEqual([
-        [
-          'Options could not be loaded for field: Single select custom field label. Please try again.',
-        ],
-      ]);
+      it('shows alert error', () => {
+        expect(wrapper.emitted('error')).toEqual([
+          [
+            'Options could not be loaded for field: Single select custom field label. Please try again.',
+          ],
+        ]);
+      });
     });
   });
 
   describe('updating the selection', () => {
-    it('does not call "workItemUpdate" mutation when option is selected if is create flow', async () => {
-      createComponent({ workItemId: newWorkItemId(defaultWorkItemType) });
-      await nextTick();
-
-      findSidebarDropdownWidget().vm.$emit(
-        'updateValue',
-        'gid://gitlab/Issuables::CustomFieldSelectOption/2',
-      );
-      await nextTick();
-
-      expect(mutationSuccessHandler).not.toHaveBeenCalled();
-    });
-
-    it('sends mutation with correct variables when selecting an option', async () => {
-      createComponent();
-      await nextTick();
-
-      const newSelectedId = 'gid://gitlab/Issuables::CustomFieldSelectOption/2';
-      findSidebarDropdownWidget().vm.$emit('updateValue', newSelectedId);
-      await nextTick();
-
-      expect(mutationSuccessHandler).toHaveBeenCalledWith({
-        input: {
-          id: defaultWorkItemId,
-          customFieldsWidget: [
-            {
-              customFieldId: defaultField.customField.id,
-              selectedOptionIds: [newSelectedId],
-            },
-          ],
-        },
-        useWorkItemFeatures: false,
-      });
-    });
-
-    describe('when workItemFeaturesField feature flag is enabled', () => {
-      it('passes useWorkItemFeatures as true to the mutation', async () => {
-        createComponent({ provide: { glFeatures: { workItemFeaturesField: true } } });
+    describe('when option is selected if is create flow', () => {
+      beforeEach(async () => {
+        createComponent({ workItemId: newWorkItemId(defaultWorkItemType) });
         await nextTick();
-
-        const newSelectedId = 'gid://gitlab/Issuables::CustomFieldSelectOption/2';
-        findSidebarDropdownWidget().vm.$emit('updateValue', newSelectedId);
-        await nextTick();
-
-        expect(mutationSuccessHandler).toHaveBeenCalledWith(
-          expect.objectContaining({
-            useWorkItemFeatures: true,
-          }),
+        findSidebarDropdownWidget().vm.$emit(
+          'update-value',
+          'gid://gitlab/Issuables::CustomFieldSelectOption/2',
         );
+        await nextTick();
+      });
+
+      it('does not call "workItemUpdate" mutation', () => {
+        expect(mutationSuccessHandler).not.toHaveBeenCalled();
       });
     });
 
-    it('sends null when clearing the selection', async () => {
-      createComponent();
-      await nextTick();
+    describe('when selecting an option', () => {
+      let newSelectedId;
 
-      findSidebarDropdownWidget().vm.$emit('updateValue', null);
+      beforeEach(async () => {
+        createComponent();
+        await nextTick();
+        newSelectedId = 'gid://gitlab/Issuables::CustomFieldSelectOption/2';
+        findSidebarDropdownWidget().vm.$emit('update-value', newSelectedId);
+        await nextTick();
+      });
 
-      await waitForPromises();
+      it('sends mutation with correct variables', () => {
+        expect(mutationSuccessHandler).toHaveBeenCalledWith({
+          input: {
+            id: defaultWorkItemId,
+            customFieldsWidget: [
+              {
+                customFieldId: defaultField.customField.id,
+                selectedOptionIds: [newSelectedId],
+              },
+            ],
+          },
+        });
+      });
+    });
 
-      expect(mutationSuccessHandler).toHaveBeenCalledWith({
-        input: {
-          id: defaultWorkItemId,
-          customFieldsWidget: [
-            {
-              customFieldId: defaultField.customField.id,
-              selectedOptionIds: [null],
-            },
-          ],
-        },
-        useWorkItemFeatures: false,
+    describe('when clearing the selection', () => {
+      beforeEach(async () => {
+        createComponent();
+        await nextTick();
+        findSidebarDropdownWidget().vm.$emit('update-value', null);
+        await waitForPromises();
+      });
+
+      it('sends null', () => {
+        expect(mutationSuccessHandler).toHaveBeenCalledWith({
+          input: {
+            id: defaultWorkItemId,
+            customFieldsWidget: [
+              {
+                customFieldId: defaultField.customField.id,
+                selectedOptionIds: [null],
+              },
+            ],
+          },
+        });
       });
     });
 
@@ -382,7 +422,7 @@ describe('WorkItemCustomFieldsSingleSelect', () => {
       await nextTick();
 
       findSidebarDropdownWidget().vm.$emit(
-        'updateValue',
+        'update-value',
         'gid://gitlab/Issuables::CustomFieldSelectOption/2',
       );
       await nextTick();
@@ -390,75 +430,168 @@ describe('WorkItemCustomFieldsSingleSelect', () => {
       expect(findSidebarDropdownWidget().props('updateInProgress')).toBe(true);
     });
 
-    it('emits error event when mutation returns an error', async () => {
-      jest.spyOn(Sentry, 'captureException');
-
-      const errorMessage = 'Failed to update';
-      const mutationHandler = jest.fn().mockResolvedValue({
-        data: {
-          workItemUpdate: {
-            errors: [errorMessage],
+    describe('when mutation returns an error', () => {
+      beforeEach(async () => {
+        jest.spyOn(Sentry, 'captureException');
+        const errorMessage = 'Failed to update';
+        const mutationHandler = jest.fn().mockResolvedValue({
+          data: {
+            workItemUpdate: {
+              errors: [errorMessage],
+            },
           },
-        },
+        });
+        createComponent({ mutationHandler });
+        await nextTick();
+        findSidebarDropdownWidget().vm.$emit(
+          'update-value',
+          'gid://gitlab/Issuables::CustomFieldSelectOption/2',
+        );
+        await waitForPromises();
       });
 
-      createComponent({ mutationHandler });
-      await nextTick();
-
-      findSidebarDropdownWidget().vm.$emit(
-        'updateValue',
-        'gid://gitlab/Issuables::CustomFieldSelectOption/2',
-      );
-
-      await waitForPromises();
-
-      expect(wrapper.emitted('error')).toEqual([
-        ['Something went wrong while updating the Issue. Please try again.'],
-      ]);
-      expect(Sentry.captureException).toHaveBeenCalled();
+      it('emits error event', () => {
+        expect(wrapper.emitted('error')).toEqual([
+          ['Something went wrong while updating the Issue. Please try again.'],
+        ]);
+        expect(Sentry.captureException).toHaveBeenCalled();
+      });
     });
 
-    it('emits error event when mutation catches error', async () => {
-      jest.spyOn(Sentry, 'captureException');
+    describe('when mutation catches error', () => {
+      beforeEach(async () => {
+        jest.spyOn(Sentry, 'captureException');
+        const errorHandler = jest.fn().mockRejectedValue(new Error());
+        createComponent({ mutationHandler: errorHandler });
+        await nextTick();
+        findSidebarDropdownWidget().vm.$emit(
+          'update-value',
+          'gid://gitlab/Issuables::CustomFieldSelectOption/2',
+        );
+        await waitForPromises();
+      });
 
-      const errorHandler = jest.fn().mockRejectedValue(new Error());
+      it('emits error event', () => {
+        expect(wrapper.emitted('error')).toEqual([
+          ['Something went wrong while updating the Issue. Please try again.'],
+        ]);
+        expect(Sentry.captureException).toHaveBeenCalled();
+      });
+    });
+  });
 
-      createComponent({ mutationHandler: errorHandler });
+  describe('when the work item shows a saved option', () => {
+    beforeEach(() => {
+      createComponentInParent();
+    });
+
+    it('shows the saved option name', () => {
+      expect(findSelectValue().attributes('title')).toBe('Option 1');
+    });
+
+    describe('and the saved option is renamed', () => {
+      beforeEach(async () => {
+        await updateCustomFieldFromParent({
+          ...defaultField,
+          selectedOptions: [{ ...defaultField.selectedOptions[0], value: 'Option 1 renamed' }],
+        });
+      });
+
+      it('shows the new option name', () => {
+        expect(findSelectValue().attributes('title')).toBe('Option 1 renamed');
+      });
+    });
+  });
+
+  describe('when an option is picked and the update is in progress', () => {
+    const pickedOptionId = 'gid://gitlab/Issuables::CustomFieldSelectOption/2';
+
+    beforeEach(async () => {
+      createComponentInParent({
+        mutationHandler: jest.fn().mockImplementation(() => new Promise(() => {})),
+      });
+      findSidebarDropdownWidget().vm.$emit('dropdown-shown');
+      await waitForPromises();
+      findSidebarDropdownWidget().vm.$emit('update-value', pickedOptionId);
       await nextTick();
+    });
 
+    it('shows the picked option', () => {
+      expect(findSidebarDropdownWidget().props('itemValue')).toBe(pickedOptionId);
+    });
+
+    describe('and the work item updates with the same saved option', () => {
+      beforeEach(async () => {
+        await updateCustomFieldFromParent({
+          ...defaultField,
+          selectedOptions: [...defaultField.selectedOptions],
+        });
+      });
+
+      it('keeps the picked option', () => {
+        expect(findSidebarDropdownWidget().props('itemValue')).toBe(pickedOptionId);
+      });
+    });
+
+    describe('and the work item updates with a new saved option', () => {
+      const newSavedOptionId = 'gid://gitlab/Issuables::CustomFieldSelectOption/3';
+
+      beforeEach(async () => {
+        await updateCustomFieldFromParent({
+          ...defaultField,
+          selectedOptions: [{ id: newSavedOptionId, value: 'Option 3' }],
+        });
+      });
+
+      it('shows the new saved option', () => {
+        expect(findSidebarDropdownWidget().props('itemValue')).toBe(newSavedOptionId);
+      });
+    });
+  });
+
+  describe('when a picked option fails to save', () => {
+    beforeEach(async () => {
+      createComponent({ mutationHandler: jest.fn().mockRejectedValue(new Error()) });
+      findSidebarDropdownWidget().vm.$emit('dropdown-shown');
+      await waitForPromises();
       findSidebarDropdownWidget().vm.$emit(
-        'updateValue',
+        'update-value',
         'gid://gitlab/Issuables::CustomFieldSelectOption/2',
       );
       await waitForPromises();
+    });
 
-      expect(wrapper.emitted('error')).toEqual([
-        ['Something went wrong while updating the Issue. Please try again.'],
-      ]);
-      expect(Sentry.captureException).toHaveBeenCalled();
+    it('shows the saved option again', () => {
+      expect(findSidebarDropdownWidget().props('itemValue')).toBe(
+        'gid://gitlab/Issuables::CustomFieldSelectOption/1',
+      );
     });
   });
 
   describe('work item type configuration', () => {
     describe('isGroupWorkItemType check', () => {
-      it.each`
+      describe.each`
         workItemType | isGroupWorkItemType | expectedListPath
         ${'Epic'}    | ${true}             | ${'/groups/flightjs/-/epics'}
         ${'Epic'}    | ${null}             | ${'/flightjs/Flight/-/issues'}
         ${'Issue'}   | ${false}            | ${'/flightjs/Flight/-/issues'}
         ${'Issue'}   | ${null}             | ${'/flightjs/Flight/-/issues'}
       `(
-        'generates correct search path when workItemType=$workItemType, isGroupWorkItemType=$isGroupWorkItemType',
+        'with workItemType=$workItemType and isGroupWorkItemType=$isGroupWorkItemType',
         ({ workItemType, isGroupWorkItemType, expectedListPath }) => {
-          mockWorkItemConfigGetter.mockImplementation(() => {
-            return { isGroupWorkItemType };
+          beforeEach(() => {
+            mockWorkItemConfigGetter.mockImplementation(() => {
+              return { isGroupWorkItemType };
+            });
+
+            const provide = { getWorkItemTypeConfiguration: mockWorkItemConfigGetter };
+
+            createComponent({ workItemType, provide });
           });
 
-          const provide = { getWorkItemTypeConfiguration: mockWorkItemConfigGetter };
-
-          createComponent({ workItemType, provide });
-
-          expect(findSelectValue().attributes('href')).toContain(expectedListPath);
+          it('generates the correct search path', () => {
+            expect(findSelectValue().attributes('href')).toContain(expectedListPath);
+          });
         },
       );
     });

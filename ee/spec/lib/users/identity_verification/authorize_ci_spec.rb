@@ -10,6 +10,8 @@ RSpec.describe Users::IdentityVerification::AuthorizeCi, :saas, feature_category
     subject(:authorize) { described_class.new(user: user, project: project).authorize_run_jobs! }
 
     shared_examples 'logs the failure and raises an exception' do
+      let(:reason) { nil }
+
       before do
         allow(::Gitlab::AppLogger).to receive(:info)
       end
@@ -18,10 +20,13 @@ RSpec.describe Users::IdentityVerification::AuthorizeCi, :saas, feature_category
         expect(::Gitlab::AppLogger)
           .to receive(:info)
           .with(
-            message: error_message,
+            message: 'Identity verification is required in order to run CI jobs',
             class: described_class.name,
             project_path: project.full_path,
             user_id: user.id,
+            user_type: user.user_type,
+            created_by_id: user.created_by_id,
+            identity_verification_failure_reason: reason,
             plan: 'free')
 
         expect { authorize }.to raise_error(::Users::IdentityVerification::Error, error_message)
@@ -62,11 +67,100 @@ RSpec.describe Users::IdentityVerification::AuthorizeCi, :saas, feature_category
 
       context 'when user identity is not verified' do
         before do
+          travel_to(IdentityVerifiable::IDENTITY_VERIFICATION_FOR_SERVICE_ACCOUNTS_FROM_DATE)
           allow(user).to receive(:identity_verified?).and_return(false)
         end
 
         it_behaves_like 'logs the failure and raises an exception' do
           let(:error_message) { 'Identity verification is required in order to run CI jobs' }
+        end
+
+        context 'when the user is a service account with an unverified creator' do
+          let(:user) do
+            create(:service_account, created_by: create(:user, :with_sign_ins, :identity_verification_eligible))
+          end
+
+          it_behaves_like 'logs the failure and raises an exception' do
+            let(:error_message) do
+              'Identity verification is required in order to run CI jobs. ' \
+                "The user who created #{user.username} must verify their account."
+            end
+
+            let(:reason) { :creator_unverified }
+          end
+        end
+
+        context 'when the user is a service account created by an internal bot' do
+          let(:owner) { create(:user, :with_sign_ins, :identity_verification_eligible) }
+          let(:user) do
+            create(:service_account, created_by: create(:user, :admin_bot),
+              provisioned_by_group: create(:group, owners: owner))
+          end
+
+          it_behaves_like 'logs the failure and raises an exception' do
+            let(:error_message) do
+              'Identity verification is required in order to run CI jobs. ' \
+                'An Owner of the top-level group or personal namespace must verify their account.'
+            end
+
+            let(:reason) { :namespace_owner_unverified }
+          end
+
+          context 'when the service account has no provisioning group or project' do
+            let(:user) { create(:service_account, created_by: create(:user, :admin_bot)) }
+
+            it_behaves_like 'logs the failure and raises an exception' do
+              let(:error_message) do
+                'Identity verification is required in order to run CI jobs. ' \
+                  "The user who created #{user.username} can't verify their account. " \
+                  "A verified user must create a new service account."
+              end
+
+              let(:reason) { :creator_unavailable }
+            end
+          end
+        end
+
+        context 'when the user is a service account without a creator' do
+          let(:user) { create(:service_account) }
+
+          it_behaves_like 'logs the failure and raises an exception' do
+            let(:error_message) do
+              'Identity verification is required in order to run CI jobs. ' \
+                "The user who created #{user.username} can't verify their account. " \
+                "A verified user must create a new service account."
+            end
+
+            let(:reason) { :creator_unavailable }
+          end
+        end
+
+        context 'when the user is a service account with a banned creator' do
+          let(:user) { create(:service_account, created_by: create(:user, :banned)) }
+
+          it_behaves_like 'logs the failure and raises an exception' do
+            let(:error_message) do
+              'Identity verification is required in order to run CI jobs. ' \
+                "The user who created #{user.username} can't verify their account. " \
+                "A verified user must create a new service account."
+            end
+
+            let(:reason) { :creator_unavailable }
+          end
+        end
+
+        context 'when the user is a project bot without a creator' do
+          let(:user) { create(:user, :project_bot) }
+
+          it_behaves_like 'logs the failure and raises an exception' do
+            let(:error_message) do
+              'Identity verification is required in order to run CI jobs. ' \
+                "The user who created #{user.username} can't verify their account. " \
+                "A verified user must create a new access token."
+            end
+
+            let(:reason) { :creator_unavailable }
+          end
         end
 
         context 'when the application setting is disabled' do
@@ -142,17 +236,7 @@ RSpec.describe Users::IdentityVerification::AuthorizeCi, :saas, feature_category
         context "with OSS plan" do
           let(:plan_name) { :opensource_plan }
 
-          context 'with id_check_for_oss feature flag enabled' do
-            it { is_expected.to be(false) }
-          end
-
-          context 'with id_check_for_oss feature flag disabled' do
-            before do
-              stub_feature_flags(id_check_for_oss: false)
-            end
-
-            it { is_expected.to be(true) }
-          end
+          it { is_expected.to be(false) }
         end
       end
 

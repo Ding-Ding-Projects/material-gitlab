@@ -50,9 +50,7 @@ RSpec.describe Subscriptions::Ci::PipelineSchedule::StatusUpdated, feature_categ
 
       context 'when user can not read the schedule' do
         before do
-          allow(Ability).to receive(:allowed?)
-                  .with(current_user, :read_pipeline_schedule, project)
-                  .and_return(false)
+          stub_ability(current_user, project, read_pipeline_schedule: false)
         end
 
         it 'raises an exception' do

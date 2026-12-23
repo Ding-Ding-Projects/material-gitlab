@@ -22,9 +22,8 @@ RSpec.describe DiffFileEntity, feature_category: :code_review_workflow do
   end
 
   context 'when there is a merge request' do
-    let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
-
-    let(:user) { create(:user) }
+    let(:merge_request) { build_stubbed(:merge_request, source_project: project, target_project: project) }
+    let(:user) { build_stubbed(:user) }
     let(:code_navigation_path) { Gitlab::CodeNavigationPath.new(project, project.commit.sha) }
     let(:request) { EntityRequest.new(project: project, current_user: user) }
     let(:entity) { described_class.new(diff_file, options.merge(request: request, merge_request: merge_request, code_navigation_path: code_navigation_path)) }
@@ -47,9 +46,25 @@ RSpec.describe DiffFileEntity, feature_category: :code_review_workflow do
     end
 
     it 'exposes load_collapsed_diff_url if the file viewer is collapsed' do
-      allow(diff_file.viewer).to receive(:collapsed?) { true }
+      allow(diff_file.viewer).to receive(:collapsed?).and_return(true)
 
       expect(subject).to include(:load_collapsed_diff_url)
+    end
+
+    context 'when the file path contains traversal segments' do
+      before do
+        allow(diff_file).to receive(:path_traversal?).and_return(true)
+      end
+
+      it 'drops every URL built from the file path' do
+        response = subject
+
+        # The browser normalizes the `..` away and lands on an unrelated route
+        # whose response is rendered into the diff page, so these must be blank.
+        %i[view_path replaced_view_path context_lines_path edit_path ide_edit_path].each do |attribute|
+          expect(response[attribute]).to be_nil
+        end
+      end
     end
 
     context 'when diff_view is unknown' do
@@ -70,8 +85,8 @@ RSpec.describe DiffFileEntity, feature_category: :code_review_workflow do
       lines = response[:parallel_diff_lines]
 
       # make sure at least one line is present for each side
-      expect(lines.map { |line| line[:right] }.compact).to be_present
-      expect(lines.map { |line| line[:left] }.compact).to be_present
+      expect(lines.pluck(:right).compact).to be_present
+      expect(lines.pluck(:left).compact).to be_present
       # make sure all lines are in correct format
       lines.each do |parallel_line|
         expect(parallel_line[:left].as_json).to match_schema('entities/diff_line') if parallel_line[:left]
@@ -87,6 +102,24 @@ RSpec.describe DiffFileEntity, feature_category: :code_review_workflow do
       # #diff_lines_for_serializer gets called in #fully_expanded? and whitespace_only as well so we expect three calls
       expect(diff_file).to receive(:diff_lines_for_serializer).exactly(3).times.and_return([])
       expect(subject[:highlighted_diff_lines]).to eq([])
+    end
+  end
+
+  describe '#viewer' do
+    context 'when the external diff is missing' do
+      before do
+        allow(diff_file).to receive_messages(
+          external_diff_missing?: true,
+          diff_lines_for_serializer: nil,
+          added_lines: 3,
+          removed_lines: 1
+        )
+      end
+
+      it 'reports the missing diff instead of a whitespace-only change', :aggregate_failures do
+        expect(subject[:viewer][:whitespace_only]).to be(false)
+        expect(subject[:viewer][:error]).to eq(:external_diff_missing)
+      end
     end
   end
 

@@ -14,6 +14,11 @@
 #                                GroupSecretsManager)
 # - `parent_fk_column`        -- :project_id / :group_id (the FK column that
 #                                the destroy hook nulls out via ON DELETE SET NULL)
+# - `parent`                  -- the project / group being deprovisioned
+# - `other_parent`            -- a second project / group whose rows must survive
+# - `rotation_info_factory`   -- :project_secret_rotation_info /
+#                                :group_secret_rotation_info
+# - `rotation_info_class`     -- ProjectSecretRotationInfo / GroupSecretRotationInfo
 # - `expect_no_policies_at(full_path)` -- scope-specific policy check helper
 RSpec.shared_examples 'a secrets manager deprovision service' do
   it 'returns the maintenance task in the payload' do
@@ -36,7 +41,7 @@ RSpec.shared_examples 'a secrets manager deprovision service' do
     expect(maintenance_task.class.find_by(id: maintenance_task.id)).to be_nil
   end
 
-  it 'tears down the level-1 and level-2 namespaces when no siblings remain' do
+  it 'tears down its own, root group and org namespaces when no siblings remain' do
     expect(result).to be_success
 
     expect_namespace_not_to_exist(secrets_manager.full_namespace_path)
@@ -44,6 +49,20 @@ RSpec.shared_examples 'a secrets manager deprovision service' do
       [maintenance_task.org_path, maintenance_task.root_namespace_path].join('/')
     )
     expect_namespace_not_to_exist(maintenance_task.org_path)
+  end
+
+  it 'attempts to disable the org namespace tolerating children and a missing namespace' do
+    allow_next_instance_of(described_class) do |svc|
+      allow(svc).to receive(:base_secrets_manager_client).and_wrap_original do |orig|
+        client = orig.call
+        allow(client).to receive(:disable_namespace).and_call_original
+        client
+      end
+    end
+
+    expect(result).to be_success
+    expect(service.send(:base_secrets_manager_client)).to have_received(:disable_namespace)
+      .with(maintenance_task.org_path, allow_missing: true, allow_children: true)
   end
 
   context 'when the secrets manager record is already gone' do
@@ -110,6 +129,60 @@ RSpec.shared_examples 'a secrets manager deprovision service' do
         expect(result).to be_success
         expect(secrets_manager.class.find_by(id: secrets_manager.id)).to be_nil
         expect(maintenance_task.class.find_by(id: maintenance_task.id)).to be_nil
+      end
+    end
+  end
+
+  context 'with rotation information rows' do
+    let(:parent_association) { parent_fk_column.to_s.delete_suffix('_id').to_sym }
+
+    let!(:own_rows) do
+      [
+        create(rotation_info_factory, parent_association => parent, secret_name: 'TEST_SECRET'),
+        create(rotation_info_factory, parent_association => parent, secret_name: 'TEST_SECRET',
+          secret_metadata_version: 3),
+        create(rotation_info_factory, parent_association => parent, secret_name: 'OTHER_SECRET')
+      ]
+    end
+
+    let!(:other_parent_row) { create(rotation_info_factory, parent_association => other_parent) }
+
+    it 'deletes every rotation row for the parent and none for other parents' do
+      expect(result).to be_success
+
+      expect(rotation_info_class.where(id: own_rows.map(&:id))).to be_empty
+      expect(other_parent_row.reload).to be_persisted
+    end
+
+    context 'when the OpenBao namespace delete fails' do
+      before do
+        failing = instance_double(SecretsManagement::SecretsManagerClient)
+        allow(failing).to receive(:disable_namespace)
+          .and_raise(SecretsManagement::SecretsManagerClient::ApiError, 'connection refused')
+
+        allow_next_instance_of(described_class) do |svc|
+          allow(svc).to receive(:namespace_secrets_manager_client).and_return(failing)
+        end
+      end
+
+      it 'keeps the rotation rows' do
+        expect { result }.to raise_error(SecretsManagement::SecretsManagerClient::ApiError)
+
+        expect(rotation_info_class.where(id: own_rows.map(&:id)).count).to eq(3)
+      end
+    end
+
+    context 'when the rotation row delete fails' do
+      before do
+        allow(service).to receive(:delete_rotation_infos)
+          .and_raise(ActiveRecord::StatementInvalid, 'delete failed')
+      end
+
+      it 'rolls back the task and secrets manager deletes' do
+        expect { result }.to raise_error(ActiveRecord::StatementInvalid)
+
+        expect(maintenance_task.class.exists?(maintenance_task.id)).to be(true)
+        expect(secrets_manager.class.exists?(secrets_manager.id)).to be(true)
       end
     end
   end

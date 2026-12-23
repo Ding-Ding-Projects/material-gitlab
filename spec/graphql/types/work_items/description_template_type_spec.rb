@@ -12,4 +12,8 @@ RSpec.describe Types::WorkItems::DescriptionTemplateType, feature_category: :por
       expect(described_class).to have_graphql_field(field)
     end
   end
+
+  it 'exposes projectId as a BigInt' do
+    expect(described_class.fields['projectId']).to have_graphql_type(GraphQL::Types::BigInt)
+  end
 end

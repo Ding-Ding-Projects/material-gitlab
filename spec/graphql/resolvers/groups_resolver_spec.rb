@@ -14,22 +14,24 @@ RSpec.describe Resolvers::GroupsResolver, feature_category: :groups_and_projects
 
     let(:params) { {} }
 
-    subject { resolve(described_class, args: params, lookahead: positive_lookahead, ctx: { current_user: user }) }
+    subject(:resolved) do
+      resolve(described_class, args: params, lookahead: positive_lookahead, ctx: { current_user: user })
+    end
 
     it 'includes public groups' do
-      expect(subject).to contain_exactly(public_group)
+      expect(resolved).to contain_exactly(public_group)
     end
 
     it 'includes accessible private groups' do
       private_group.add_developer(user)
-      expect(subject).to contain_exactly(public_group, private_group)
+      expect(resolved).to contain_exactly(public_group, private_group)
     end
 
     describe 'ordering' do
       let_it_be(:other_group) { create(:group, name: 'other-group') }
 
       it 'orders by name ascending' do
-        expect(subject.map(&:name)).to eq(%w[other-group public-group])
+        expect(resolved.map(&:name)).to eq(%w[other-group public-group])
       end
     end
 
@@ -39,7 +41,26 @@ RSpec.describe Resolvers::GroupsResolver, feature_category: :groups_and_projects
       let(:params) { { search: 'oth' } }
 
       it 'filters groups by name' do
-        expect(subject).to contain_exactly(other_group)
+        expect(resolved).to contain_exactly(other_group)
+      end
+    end
+
+    context 'with `sort: similarity`' do
+      let_it_be(:closest_match) { create(:group, :private, name: 'analytics', developers: user) }
+      let_it_be(:weaker_match) { create(:group, :private, name: 'analytics reporting', developers: user) }
+
+      let(:params) { { search: 'analytics', sort: 'similarity', all_available: false } }
+
+      it 'ranks the closest match first' do
+        expect(resolved.map(&:name)).to eq(['analytics', 'analytics reporting'])
+      end
+
+      context 'when all available groups are requested' do
+        let(:params) { { search: 'analytics', sort: 'similarity', all_available: true } }
+
+        it 'falls back to id_desc' do
+          expect(resolved.map(&:name)).to eq(['analytics reporting', 'analytics'])
+        end
       end
     end
 
@@ -49,7 +70,7 @@ RSpec.describe Resolvers::GroupsResolver, feature_category: :groups_and_projects
       let(:params) { { ids: [other_group.to_global_id.to_s] } }
 
       it 'filters groups by gid' do
-        expect(subject).to contain_exactly(other_group)
+        expect(resolved).to contain_exactly(other_group)
       end
     end
 
@@ -61,7 +82,7 @@ RSpec.describe Resolvers::GroupsResolver, feature_category: :groups_and_projects
         let(:params) { { top_level_only: true } }
 
         it 'return only top level groups' do
-          expect(subject).to contain_exactly(public_group, top_level_group)
+          expect(resolved).to contain_exactly(public_group, top_level_group)
         end
       end
     end
@@ -73,7 +94,7 @@ RSpec.describe Resolvers::GroupsResolver, feature_category: :groups_and_projects
         let(:params) { { owned_only: true } }
 
         it 'return only owned groups' do
-          expect(subject).to contain_exactly(owned_group)
+          expect(resolved).to contain_exactly(owned_group)
         end
       end
     end
@@ -97,7 +118,7 @@ RSpec.describe Resolvers::GroupsResolver, feature_category: :groups_and_projects
           expect_graphql_error_to_be_created(
             ::Gitlab::Graphql::Errors::ResourceNotAvailable,
             format(_('Could not find parent group with path %{path}'), path: parent_group.full_path)
-          ) { subject }
+          ) { resolved }
         end
       end
 
@@ -108,7 +129,7 @@ RSpec.describe Resolvers::GroupsResolver, feature_category: :groups_and_projects
           expect_graphql_error_to_be_created(
             ::Gitlab::Graphql::Errors::ResourceNotAvailable,
             format(_('Could not find parent group with path %{path}'), path: 'non-existent-group')
-          ) { subject }
+          ) { resolved }
         end
       end
     end
@@ -122,14 +143,14 @@ RSpec.describe Resolvers::GroupsResolver, feature_category: :groups_and_projects
         let(:params) { { parent_path: parent_group.full_path, include_subgroups: true } }
 
         it 'returns all descendant groups' do
-          expect(subject).to contain_exactly(child_group, grandchild_group)
+          expect(resolved).to contain_exactly(child_group, grandchild_group)
         end
 
         context 'when `include_subgroups` is false' do
           let(:params) { { parent_path: parent_group.full_path, include_subgroups: false } }
 
           it 'returns only direct children' do
-            expect(subject).to contain_exactly(child_group)
+            expect(resolved).to contain_exactly(child_group)
           end
         end
       end
@@ -138,7 +159,7 @@ RSpec.describe Resolvers::GroupsResolver, feature_category: :groups_and_projects
         let(:params) { { include_subgroups: true } }
 
         it 'has no effect' do
-          expect(subject).to contain_exactly(public_group, parent_group, child_group, grandchild_group)
+          expect(resolved).to contain_exactly(public_group, parent_group, child_group, grandchild_group)
         end
       end
     end
@@ -154,7 +175,7 @@ RSpec.describe Resolvers::GroupsResolver, feature_category: :groups_and_projects
         let(:params) { { visibility_level: Gitlab::VisibilityLevel::PUBLIC } }
 
         it 'returns only public groups' do
-          expect(subject).to contain_exactly(public_group)
+          expect(resolved).to contain_exactly(public_group)
         end
       end
 
@@ -162,7 +183,7 @@ RSpec.describe Resolvers::GroupsResolver, feature_category: :groups_and_projects
         let(:params) { { visibility_level: Gitlab::VisibilityLevel::INTERNAL } }
 
         it 'returns only internal groups' do
-          expect(subject).to contain_exactly(internal_group)
+          expect(resolved).to contain_exactly(internal_group)
         end
       end
 
@@ -170,13 +191,13 @@ RSpec.describe Resolvers::GroupsResolver, feature_category: :groups_and_projects
         let(:params) { { visibility_level: Gitlab::VisibilityLevel::PRIVATE } }
 
         it 'returns only accessible private groups' do
-          expect(subject).to contain_exactly(private_group)
+          expect(resolved).to contain_exactly(private_group)
         end
       end
 
       context 'when the argument is not provided' do
         it 'returns groups of all visibility levels' do
-          expect(subject).to contain_exactly(public_group, internal_group, private_group)
+          expect(resolved).to contain_exactly(public_group, internal_group, private_group)
         end
       end
     end
@@ -231,7 +252,7 @@ RSpec.describe Resolvers::GroupsResolver, feature_category: :groups_and_projects
         let(:params) { { aimed_for_deletion: true } }
 
         it 'returns only groups aimed for deletion' do
-          expect(subject).to contain_exactly(group_aimed_for_deletion)
+          expect(resolved).to contain_exactly(group_aimed_for_deletion)
         end
       end
 
@@ -239,7 +260,48 @@ RSpec.describe Resolvers::GroupsResolver, feature_category: :groups_and_projects
         let(:params) { { aimed_for_deletion: false } }
 
         it 'returns only groups not aimed for deletion' do
-          expect(subject).to contain_exactly(public_group, regular_group)
+          expect(resolved).to contain_exactly(public_group, regular_group)
+        end
+      end
+    end
+
+    describe 'finder selection' do
+      context 'when the feature flag is disabled' do
+        before do
+          stub_feature_flags(namespaces_advanced_groups_finder: false)
+        end
+
+        it 'uses GroupsFinder' do
+          expect(GroupsFinder).to receive(:new).and_call_original
+          expect(Namespaces::GroupsFinder).not_to receive(:new)
+
+          resolved
+        end
+      end
+
+      context 'when namespaces_advanced_groups_finder is enabled' do
+        before do
+          stub_feature_flags(namespaces_advanced_groups_finder: true)
+        end
+
+        it 'uses Namespaces::GroupsFinder' do
+          expect(Namespaces::GroupsFinder).to receive(:new).and_call_original
+
+          resolved
+        end
+
+        it 'returns the same groups' do
+          private_group.add_developer(user)
+
+          expect(resolved).to contain_exactly(public_group, private_group)
+        end
+
+        context 'with a search term' do
+          let(:params) { { search: 'public' } }
+
+          it 'returns the same groups' do
+            expect(resolved).to contain_exactly(public_group)
+          end
         end
       end
     end

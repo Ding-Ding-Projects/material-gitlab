@@ -1,16 +1,11 @@
 # @feature_category: team_planning
-mutation workItemSubscribe($input: WorkItemSubscribeInput!, $useWorkItemFeatures: Boolean = false) {
+mutation workItemSubscribe($input: WorkItemSubscribeInput!) {
   workItemSubscribe(input: $input) {
     errors
     workItem {
       id
-      widgets(onlyTypes: [NOTIFICATIONS]) @skip(if: $useWorkItemFeatures) {
-        ... on WorkItemWidgetNotifications {
-          type
-          subscribed
-        }
-      }
-      features @include(if: $useWorkItemFeatures) {
+
+      features {
         notifications {
           type
           subscribed

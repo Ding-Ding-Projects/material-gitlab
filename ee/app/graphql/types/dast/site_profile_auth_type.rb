@@ -9,6 +9,7 @@ module Types
       present_using ::Dast::SiteProfilePresenter
 
       authorize :read_on_demand_dast_scan
+      authorize_granular_token parent_authorizes: :read_on_demand_dast_scan
 
       field :enabled, GraphQL::Types::Boolean,
         null: true,
@@ -19,7 +20,7 @@ module Types
         null: true,
         method: :auth_url,
         description: 'The URL of the page containing the sign-in HTML ' \
-                     'form on the target website.'
+          'form on the target website.'
 
       field :username_field, GraphQL::Types::String,
         null: true,

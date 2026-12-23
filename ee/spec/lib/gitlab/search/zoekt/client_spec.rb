@@ -219,6 +219,147 @@ RSpec.describe ::Gitlab::Search::Zoekt::Client, :zoekt_settings_enabled, :zoekt_
           search
         end
       end
+
+      context 'when building the load balancer' do
+        # Driven through the public #search rather than the builder, so the example survives
+        # the builder being renamed.
+        let(:targets) { {} }
+
+        it 'hands LoadBalancer a loaded collection, so it issues no queries of its own' do
+          recorder = ActiveRecord::QueryRecorder.new { search }
+
+          expect(recorder.log.grep(%r{zoekt/load_balancer\.rb})).to be_empty
+        end
+      end
+
+      context 'when no node is searchable' do
+        let(:targets) { {} }
+
+        before do
+          allow(::Search::Zoekt::Node).to receive(:for_search).and_return(::Search::Zoekt::Node.none)
+        end
+
+        it 'raises NodeUnavailableError rather than ArgumentError' do
+          expect { search }.to raise_error(::Search::Zoekt::Errors::NodeUnavailableError,
+            'no nodes available for zoekt load balancer')
+        end
+      end
+
+      context 'when the load balancer picks no node' do
+        let(:targets) { {} }
+
+        before do
+          allow_next_instance_of(::Search::Zoekt::LoadBalancer) do |instance|
+            allow(instance).to receive(:pick).and_return(nil)
+          end
+        end
+
+        it 'raises NodeUnavailableError rather than a bare RuntimeError' do
+          expect { search }.to raise_error(::Search::Zoekt::Errors::NodeUnavailableError, 'Node can not be found')
+        end
+      end
+    end
+
+    context 'when a node is deleted between two searches in the same process' do
+      let!(:only_node) { create(:zoekt_node, :for_search) }
+      let(:posted_urls) { [] }
+      let(:success) { instance_double(HTTParty::Response, code: 200, success?: true, body: '{"Files": []}') }
+
+      before do
+        # Make `only_node` the single searchable node so routing is deterministic.
+        ::Search::Zoekt::Node.id_not_in(only_node.id).update_all(last_seen_at: 2.days.ago)
+
+        allow(::Gitlab::HTTP).to receive(:post) do |url, _options|
+          posted_urls << url
+          success
+        end
+      end
+
+      it 'routes to the replacement node, not the deleted one' do
+        client.search(query, num: 10, targets: {}, search_mode: search_mode)
+        expect(posted_urls).to all(start_with(only_node.search_base_url))
+
+        deleted_url = only_node.search_base_url
+        only_node.destroy!
+        replacement_node = create(:zoekt_node, :for_search)
+        posted_urls.clear
+
+        client.search(query, num: 10, targets: {}, search_mode: search_mode)
+
+        expect(posted_urls).to be_present
+        expect(posted_urls).to all(start_with(replacement_node.search_base_url))
+        expect(posted_urls).not_to include(a_string_starting_with(deleted_url))
+      end
+    end
+
+    context 'when no node is searchable' do
+      before do
+        ::Search::Zoekt::Node.update_all(last_seen_at: 2.days.ago)
+      end
+
+      # Exercises the real `for_search.searchable` scope against node rows rather than stubbing
+      # it, so a scope change is caught here as well as in the stubbed example above.
+      it 'raises the error the search path degrades on, not a bare ArgumentError' do
+        expect { search }.to raise_error(::Search::Zoekt::Errors::NodeUnavailableError,
+          'no nodes available for zoekt load balancer')
+      end
+    end
+
+    context 'with num_context_lines' do
+      let(:targets) { {} }
+
+      def posted_payload
+        payload = nil
+        allow(::Gitlab::HTTP).to receive(:post) do |_url, opts|
+          payload = ::Gitlab::Json::SafeParser.parse(opts[:body])
+          instance_double(HTTParty::Response, code: 200, success?: true, body: '{"Files": []}')
+        end
+
+        search
+        payload
+      end
+
+      # Guards the no-op claim: 1 was also the value of the deleted hardcoded constant, so this
+      # example passes in both states by construction and pins only that the default did not move.
+      it 'does not change the default when the caller passes nothing' do
+        expect(::Search::Zoekt::Params::DEFAULT_NUM_CONTEXT_LINES).to eq(1)
+        expect(posted_payload['num_context_lines']).to eq(1)
+      end
+
+      context 'when the caller asks for more' do
+        let(:options) { { filters: { num_context_lines: 7 } } }
+
+        it 'sends the requested value' do
+          expect(posted_payload['num_context_lines']).to eq(7)
+        end
+      end
+
+      context 'when the caller asks for 0' do
+        let(:options) { { filters: { num_context_lines: 0 } } }
+
+        it 'sends 0' do
+          expect(posted_payload['num_context_lines']).to eq(0)
+        end
+      end
+
+      context 'when the caller asks above the advanced-search ceiling' do
+        let(:max) { ::Gitlab::Elastic::SearchResults::MAX_NUM_CONTEXT_LINES }
+        let(:options) { { filters: { num_context_lines: max + 30 } } }
+
+        it 'clamps to the ceiling' do
+          expect(posted_payload['num_context_lines']).to eq(max)
+        end
+      end
+
+      # The options splat is applied after the explicit key, so without excluding it a
+      # top-level value would win over the clamped one and reach the webserver unbounded.
+      context 'when a caller passes it at the top level instead of in filters' do
+        let(:options) { { num_context_lines: 500, filters: { num_context_lines: 7 } } }
+
+        it 'keeps the clamped value from filters' do
+          expect(posted_payload['num_context_lines']).to eq(7)
+        end
+      end
     end
 
     it_behaves_like 'an authenticated zoekt request' do

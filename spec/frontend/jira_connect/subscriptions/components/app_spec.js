@@ -10,9 +10,10 @@ import SubscriptionsPage from '~/jira_connect/subscriptions/pages/subscriptions_
 import UserLink from '~/jira_connect/subscriptions/components/user_link.vue';
 import BrowserSupportAlert from '~/jira_connect/subscriptions/components/browser_support_alert.vue';
 import FeedbackBanner from '~/jira_connect/subscriptions/components/feedback_banner.vue';
+import ForgeUpdateAlert from '~/jira_connect/subscriptions/components/forge_update_alert.vue';
 import { useJiraConnectSubscriptions } from '~/jira_connect/subscriptions/store';
 import { I18N_DEFAULT_SIGN_IN_ERROR_MESSAGE } from '~/jira_connect/subscriptions/constants';
-import { retrieveAlert } from '~/jira_connect/subscriptions/utils';
+import { getContextJwtLifetime, retrieveAlert } from '~/jira_connect/subscriptions/utils';
 import AccessorUtilities from '~/lib/utils/accessor';
 import * as api from '~/jira_connect/subscriptions/api';
 import { mockSubscription } from '../mock_data';
@@ -29,12 +30,15 @@ describe('JiraConnectApp', () => {
 
   const findAlert = () => wrapper.findComponentByTestId('jira-connect-persisted-alert');
   const findJiraConnectApp = () => wrapper.findByTestId('jira-connect-app');
+  const findSessionExpiredAlert = () =>
+    wrapper.findComponentByTestId('jira-connect-session-expired-alert');
   const findAlertLink = () => findAlert().findComponent(GlLink);
   const findSignInPage = () => wrapper.findComponent(SignInPage);
   const findSubscriptionsPage = () => wrapper.findComponent(SubscriptionsPage);
   const findUserLink = () => wrapper.findComponent(UserLink);
   const findBrowserSupportAlert = () => wrapper.findComponent(BrowserSupportAlert);
   const findFeedbackBanner = () => wrapper.findComponent(FeedbackBanner);
+  const findForgeUpdateAlert = () => wrapper.findComponent(ForgeUpdateAlert);
 
   const createComponent = ({ provide, initialState = {} } = {}) => {
     const pinia = createTestingPinia({ stubActions: false });
@@ -43,7 +47,7 @@ describe('JiraConnectApp', () => {
     jest.spyOn(store, 'fetchSubscriptions').mockImplementation();
 
     wrapper = shallowMountExtended(JiraConnectApp, {
-      pinia,
+      global: { plugins: [pinia] },
       provide,
       stubs: {
         GlSprintf,
@@ -63,19 +67,33 @@ describe('JiraConnectApp', () => {
       expect(findJiraConnectApp().exists()).toBe(true);
     });
 
-    it('renders only BrowserSupportAlert when canUseCrypto is false', () => {
-      jest.spyOn(AccessorUtilities, 'canUseCrypto').mockReturnValue(false);
+    describe('when canUseCrypto is false', () => {
+      beforeEach(() => {
+        jest.spyOn(AccessorUtilities, 'canUseCrypto').mockReturnValue(false);
 
-      createComponent();
+        createComponent();
+      });
 
-      expect(findBrowserSupportAlert().exists()).toBe(true);
-      expect(findJiraConnectApp().exists()).toBe(false);
+      it('renders only BrowserSupportAlert', () => {
+        expect(findBrowserSupportAlert().exists()).toBe(true);
+        expect(findJiraConnectApp().exists()).toBe(false);
+      });
     });
 
     it('renders FeedbackBanner', () => {
       createComponent();
 
       expect(findFeedbackBanner().exists()).toBe(true);
+    });
+
+    describe.each([true, false])('with showForgeUpdateNotice set to %s', (show) => {
+      beforeEach(() => {
+        createComponent({ provide: { showForgeUpdateNotice: show } });
+      });
+
+      it(`${show ? 'renders' : 'does not render'} ForgeUpdateAlert`, () => {
+        expect(findForgeUpdateAlert().exists()).toBe(show);
+      });
     });
 
     describe.each`
@@ -178,29 +196,33 @@ describe('JiraConnectApp', () => {
         });
       });
 
-      it.each`
+      describe.each`
         message          | variant      | alertShouldRender
         ${'Test error'}  | ${'danger'}  | ${true}
         ${'Test notice'} | ${'info'}    | ${true}
         ${''}            | ${undefined} | ${false}
         ${undefined}     | ${undefined} | ${false}
       `(
-        'renders correct alert when message is `$message` and variant is `$variant`',
-        async ({ message, alertShouldRender, variant }) => {
-          createComponent();
+        'with message `$message` and variant `$variant`',
+        ({ message, alertShouldRender, variant }) => {
+          beforeEach(async () => {
+            createComponent();
 
-          store.setAlert({ message, variant });
-          await nextTick();
+            store.setAlert({ message, variant });
+            await nextTick();
+          });
 
-          const alert = findAlert();
+          it(`${alertShouldRender ? 'renders' : 'does not render'} the alert`, () => {
+            const alert = findAlert();
 
-          expect(alert.exists()).toBe(alertShouldRender);
-          if (alertShouldRender) {
-            expect(alert.isVisible()).toBe(alertShouldRender);
-            expect(alert.text()).toContain(message);
-            expect(alert.props('variant')).toBe(variant);
-            expect(findAlertLink().exists()).toBe(false);
-          }
+            expect(alert.exists()).toBe(alertShouldRender);
+            if (alertShouldRender) {
+              expect(alert.isVisible()).toBe(alertShouldRender);
+              expect(alert.text()).toContain(message);
+              expect(alert.props('variant')).toBe(variant);
+              expect(findAlertLink().exists()).toBe(false);
+            }
+          });
         },
       );
 
@@ -216,20 +238,78 @@ describe('JiraConnectApp', () => {
         expect(findAlert().exists()).toBe(false);
       });
 
-      it('renders link when `linkUrl` is set', async () => {
-        createComponent();
+      describe('when `linkUrl` is set', () => {
+        beforeEach(async () => {
+          createComponent();
 
-        store.setAlert({
-          message: 'test message %{linkStart}test link%{linkEnd}',
-          linkUrl: 'https://gitlab.com',
+          store.setAlert({
+            message: 'test message %{linkStart}test link%{linkEnd}',
+            linkUrl: 'https://gitlab.com',
+          });
+          await nextTick();
         });
+
+        it('renders link', () => {
+          const alertLink = findAlertLink();
+
+          expect(alertLink.exists()).toBe(true);
+          expect(alertLink.text()).toContain('test link');
+          expect(alertLink.attributes('href')).toBe('https://gitlab.com');
+        });
+      });
+    });
+
+    describe('when the page token expires', () => {
+      beforeEach(() => {
+        jest.useFakeTimers();
+        retrieveAlert.mockReturnValue(undefined);
+        getContextJwtLifetime.mockReturnValue(1000);
+
+        createComponent();
+      });
+
+      afterEach(() => {
+        getContextJwtLifetime.mockReturnValue(null);
+      });
+
+      it('shows the session expired alert only once the token lifetime has passed', async () => {
+        jest.advanceTimersByTime(999);
         await nextTick();
 
-        const alertLink = findAlertLink();
+        expect(findSessionExpiredAlert().exists()).toBe(false);
 
-        expect(alertLink.exists()).toBe(true);
-        expect(alertLink.text()).toContain('test link');
-        expect(alertLink.attributes('href')).toBe('https://gitlab.com');
+        jest.advanceTimersByTime(1);
+        await nextTick();
+
+        expect(findSessionExpiredAlert().text()).toBe('Open this page again from Jira.');
+        expect(findSessionExpiredAlert().props()).toMatchObject({
+          title: 'Session expired',
+          variant: 'danger',
+          dismissible: false,
+        });
+      });
+
+      describe('when another alert is set', () => {
+        beforeEach(async () => {
+          jest.advanceTimersByTime(1000);
+          store.setAlert({ message: 'Failed to unlink group.', variant: 'danger' });
+          await nextTick();
+        });
+
+        it('keeps the session expired alert', () => {
+          expect(findSessionExpiredAlert().text()).toBe('Open this page again from Jira.');
+          expect(findAlert().text()).toBe('Failed to unlink group.');
+        });
+      });
+
+      describe('when the app is unmounted', () => {
+        beforeEach(() => {
+          wrapper.destroy();
+        });
+
+        it('clears the expiry timer', () => {
+          expect(jest.getTimerCount()).toBe(0);
+        });
       });
     });
   });

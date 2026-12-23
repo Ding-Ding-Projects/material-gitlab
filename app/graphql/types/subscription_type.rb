@@ -28,6 +28,7 @@ module Types
 
     field :ci_pipeline_creation_requests_updated,
       subscription: Subscriptions::Ci::PipelineCreationRequestsUpdated, null: true,
+      feature_category: :pipeline_composition,
       description: 'Triggered when pipeline creation requests are updated for a merge request.'
 
     field :ci_pipeline_status_updated,
@@ -81,7 +82,14 @@ module Types
     field :work_item_note_deleted,
       subscription: ::Subscriptions::Notes::Deleted, null: true,
       description: 'Triggered when a note is deleted.',
-      experiment: { milestone: '15.9' }
+      experiment: { milestone: '15.9' },
+      directives: granular_scope_directive(
+        permissions: :read_note,
+        boundaries: [
+          { boundary_argument: :noteable_id, boundary: :resource_parent, boundary_type: :project },
+          { boundary_argument: :noteable_id, boundary: :resource_parent, boundary_type: :group }
+        ]
+      )
 
     field :work_item_note_updated,
       subscription: ::Subscriptions::Notes::Updated, null: true,
@@ -97,7 +105,28 @@ module Types
       subscription: Subscriptions::WorkItems::NamespaceWorkItemChanges,
       null: true,
       description: 'Triggered when a work item in a namespace is created, updated, or deleted.',
-      experiment: { milestone: '19.3' }
+      experiment: { milestone: '19.3' },
+      directives: granular_scope_directive(
+        permissions: :read_work_item,
+        boundaries: [
+          { boundary_argument: :namespace_id, boundary: :project, boundary_type: :project },
+          { boundary_argument: :namespace_id, boundary: :itself, boundary_type: :group }
+        ]
+      )
+
+    field :work_item_saved_view_updated,
+      subscription: Subscriptions::WorkItems::SavedViewUpdated,
+      null: true,
+      description: 'Triggered when the configuration of a work item saved view is updated.',
+      feature_category: :planning_views,
+      experiment: { milestone: '19.4' },
+      directives: granular_scope_directive(
+        permissions: :read_work_item_saved_view,
+        boundaries: [
+          { boundary_argument: :saved_view_id, boundary: :resource_parent, boundary_type: :project },
+          { boundary_argument: :saved_view_id, boundary: :resource_parent, boundary_type: :group }
+        ]
+      )
 
     field :merge_request_reviewers_updated,
       subscription: Subscriptions::IssuableUpdated, null: true,

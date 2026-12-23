@@ -13,6 +13,11 @@ export default {
       required: false,
       default: true,
     },
+    truncate: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
   },
   computed: {
     authorId() {
@@ -24,8 +29,9 @@ export default {
 
 <template>
   <a
-    :href="author.path || author.webUrl"
-    class="js-user-link gl-overflow-hidden gl-break-words gl-text-default hover:gl-text-link focus-visible:gl-focus"
+    :href="author.path"
+    class="js-user-link gl-overflow-hidden gl-text-default hover:gl-text-link focus-visible:gl-focus"
+    :class="truncate ? 'gl-truncate' : 'gl-break-words'"
     :data-user-id="authorId"
     :data-username="author.username"
   >

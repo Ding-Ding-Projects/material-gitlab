@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: パッケージの依存プロキシ
 ---
 
@@ -28,13 +28,13 @@ title: パッケージの依存プロキシ
 
 GitLab依存プロキシは、パッケージのコピーをダウンロードして保存するローカルプロキシサーバーです。
 
-最初にパッケージをリクエストすると、GitLabはアップストリームパッケージレジストリからそれをフェッチし、プロジェクトにコピーを保存します。同じパッケージを再度リクエストすると、GitLabはプロジェクトのパッケージレジストリに保存されているコピーを提供します。
+パッケージを初めてリクエストすると、GitLabはアップストリームのパッケージレジストリからそれをフェッチし、プロジェクト内にコピーを保存します。同じパッケージを再度リクエストすると、GitLabはプロジェクトのパッケージレジストリに保存されているコピーを提供します。
 
 このアプローチにより、外部ソースからのダウンロード数が減り、パッケージビルドが高速化されます。
 
 ## 依存プロキシを有効にする {#enable-the-dependency-proxy}
 
-パッケージに依存プロキシを使用するには、プロジェクトが適切に設定されていること、およびキャッシュからプルするユーザー権限を持つユーザーが、必要な認証を持っていることを確認してください:
+パッケージの依存プロキシを使用するには、プロジェクトが適切に設定されており、キャッシュからプルするユーザーが必要な認証を持っていることを確認してください:
 
 1. グローバル設定で、次の機能が無効になっている場合は、有効にします:
    - [`package`機能](../../../../administration/packages/_index.md#enable-or-disable-the-package-registry)。デフォルトでは有効になっています。
@@ -50,14 +50,14 @@ GitLab依存プロキシは、パッケージのコピーをダウンロード�
 
 可能な場合、パッケージの依存プロキシは、高度なキャッシュを使用して、プロジェクトのパッケージレジストリにパッケージを保存します。
 
-高度なキャッシュは、プロジェクトのパッケージレジストリとアップストリームパッケージレジストリ間のコヒーレンスを検証します。アップストリームレジストリに更新されたファイルがある場合、依存プロキシはそれらを使用してキャッシュされたファイルを更新します。
+高度なキャッシュは、プロジェクトのパッケージレジストリとアップストリームのパッケージレジストリ間の整合性を検証します。アップストリームレジストリに更新されたファイルがある場合、依存プロキシはそれらを使用してキャッシュされたファイルを更新します。
 
 高度なキャッシュがサポートされていない場合、依存プロキシはデフォルトの動作に戻ります:
 
 - リクエストされたファイルがプロジェクトのパッケージレジストリにある場合、それが返されます。
 - ファイルが見つからない場合は、アップストリームパッケージレジストリからフェッチされます。
 
-高度なキャッシュのサポートは、アップストリームパッケージレジストリが依存プロキシのリクエストにどのように応答するか、および使用するパッケージ形式によって異なります。
+高度なキャッシュのサポートは、アップストリームのパッケージレジストリが依存プロキシのリクエストにどのように応答するか、および使用するパッケージフォーマットに依存します。
 
 Mavenパッケージの場合:
 
@@ -73,10 +73,10 @@ Mavenパッケージの場合:
 
 依存プロキシがファイルをプルすると、次のようになります:
 
-1. 依存プロキシは、プロジェクトのパッケージレジストリ内のファイルを検索します。これは読み取り操作です。
-1. 依存プロキシは、パッケージファイルをプロジェクトのパッケージレジストリに公開する可能性があります。これは書き込み操作です。
+1. 依存プロキシは、プロジェクトのパッケージレジストリ内でファイルを検索します。これは読み取り操作です。
+1. 依存プロキシは、プロジェクトのパッケージレジストリにパッケージファイルを公開する場合があります。これは書き込み操作です。
 
-両方のステップが実行されるかどうかは、ユーザー権限によって異なります。依存プロキシは、[パッケージレジストリと同じユーザー権限](../_index.md#package-registry-visibility-permissions)を使用します。
+両方のステップが実行されるかどうかは、ユーザー権限によって異なります。依存プロキシは、[パッケージレジストリと同じ権限](../_index.md#package-registry-visibility-permissions)を使用します。
 
 | プロジェクトの表示レベル | 最低限必要な[ロール](../../../permissions.md#roles) | パッケージファイルを読み取りできますか？ | パッケージファイルを書き込むことができますか？ | 動作 |
 |--------------------|-------------------------------------------------------|-------------------------|--------------------------|----------|
@@ -106,7 +106,7 @@ Mavenパッケージの場合、[パッケージレジストリでサポート�
 - `gradle`
 - `sbt`
 
-認証の場合、[Mavenパッケージレジストリ](../../maven_repository/_index.md#edit-the-client-configuration)で受け入れられるすべてのメソッドを使用できます。複雑でないため、[Basic HTTP認証](../../maven_repository/_index.md#basic-http-authentication)方式を使用する必要があります。
+認証の場合、[Mavenパッケージレジストリ](../../maven_repository/_index.md#edit-the-client-configuration)で受け入れられるすべてのメソッドを使用できます。複雑さが少ない[Basic HTTP認証](../../maven_repository/_index.md#basic-http-authentication)方式を使用することをお勧めします。
 
 クライアントを設定するには:
 
@@ -120,7 +120,7 @@ Mavenパッケージの場合、[パッケージレジストリでサポート�
 
 {{< tab title="mvn" >}}
 
-[Basic HTTP認証](../../maven_repository/_index.md#basic-http-authentication)が受け入れられます。ただし、`mvn`が使用するネットワークリクエストの数を減らすために、[カスタムHTTPヘッダー認証](../../maven_repository/_index.md#custom-http-header)を使用する必要があります。
+[Basic HTTP認証](../../maven_repository/_index.md#basic-http-authentication)が受け入れられます。ただし、[カスタムHTTPヘッダー認証](../../maven_repository/_index.md#custom-http-header)を使用することをお勧めします。これにより、`mvn`が使用するネットワークリクエストの数を減らすことができます。
 
 `pom.xml`ファイルに`repository`要素を追加します:
 
@@ -136,9 +136,9 @@ Mavenパッケージの場合、[パッケージレジストリでサポート�
 各設定項目の意味は次のとおりです:
 
 - `<project_id>`は、依存プロキシとして使用されるプロジェクトのIDです。
-- `<id>`には、[認証構成](../../maven_repository/_index.md#basic-http-authentication)で使用される`<server>`の名前が含まれています。
+- `<id>`には、[認証構成](../../maven_repository/_index.md#basic-http-authentication)で使用される`<server>`の名前が含まれます。
 
-デフォルトでは、Maven Centralは[Super POM](https://maven.apache.org/guides/introduction/introduction-to-the-pom.html#Super_POM)を介して最初にチェックされます。ただし、GitLabエンドポイントを最初にチェックするように`mvn`を強制する場合があります。これを行うには、[リクエストの転送](../../maven_repository/_index.md#additional-configuration-for-mvn)の手順に従ってください。
+デフォルトでは、Maven Centralは[Super POM](https://maven.apache.org/guides/introduction/introduction-to-the-pom.html#Super_POM)を介して最初にチェックされます。ただし、`mvn`に最初にGitLabエンドポイントをチェックさせたい場合があります。これを行うには、[リクエストの転送](../../maven_repository/_index.md#additional-configuration-for-mvn)の手順に従ってください。
 
 {{< /tab >}}
 
@@ -185,7 +185,7 @@ Mavenパッケージの場合、[パッケージレジストリでサポート�
 この例では: 
 
 - `<project_id>`は、依存プロキシとして使用されるプロジェクトのIDです。
-- `REPLACE_WITH_NAME`については、[Basic HTTP認証](../../maven_repository/_index.md#basic-http-authentication)セクションで説明します。
+- `REPLACE_WITH_NAME`は、[Basic HTTP認証](../../maven_repository/_index.md#basic-http-authentication)セクションで説明されています。
 
 {{< /tab >}}
 
@@ -227,7 +227,7 @@ credentials += Credentials("GitLab Packages Registry", "<host>", "<name>", "<tok
 
 {{< tab title="Maven" >}}
 
-Mavenパッケージレジストリはすべて、依存プロキシに接続できます。Mavenパッケージレジストリのユーザー名とパスワードを使用して、接続を承認できます。
+Mavenパッケージレジストリはすべて、依存プロキシに接続できます。Mavenパッケージレジストリのユーザー名とパスワードを使用して接続を認証できます。
 
 リモートMavenパッケージレジストリを設定または更新するには、フォームで次のフィールドを更新します:
 
@@ -245,10 +245,10 @@ Mavenパッケージレジストリはすべて、依存プロキシに接続で
 
 ### 手動ファイルプルエラー {#manual-file-pull-errors}
 
-cURLを使用して手動でファイルをプルできます。ただし、次のいずれかの応答が発生する可能性があります:
+cURLを使用して手動でファイルをプルできます。ただし、次のいずれかの応答が返される場合があります:
 
 - `404 Not Found` - 依存プロキシの設定オブジェクトが見つかりませんでした。これは、オブジェクトが存在しないか、[要件](#enable-the-dependency-proxy)が満たされていないためです。
-- `401 Unauthorized` - ユーザーは適切に認証されましたが、依存プロキシオブジェクトにアクセスするための適切なユーザー権限がありませんでした。
+- `401 Unauthorized` - ユーザーは適切に認証されましたが、依存プロキシオブジェクトにアクセスするための適切な権限がありませんでした。
 - `403 Forbidden` - [GitLabライセンスレベル](#enable-the-dependency-proxy)に問題がありました。
 - `502 Bad Gateway` - リモートパッケージレジストリがファイルのリクエストを完了できませんでした。[依存プロキシの設定](#configure-the-remote-registry)を確認します。
 - `504 Gateway Timeout` - リモートパッケージレジストリがタイムアウトしました。[依存プロキシの設定](#configure-the-remote-registry)を確認します。
@@ -262,12 +262,12 @@ curl --fail-with-body --verbose "https://<username>:<personal access token>@gitl
 ```
 
 - `<username>`と`<personal access token>`は、GitLabインスタンスの依存プロキシにアクセスするための認証情報です。
-- `<project_id>`はプロジェクトIDです。
-- `<group id and artifact id>`は、フォワードスラッシュで結合された[MavenパッケージグループIDとアーティファクトID](https://maven.apache.org/pom.html#Maven_Coordinates)です。
+- `<project_id>`は、プロジェクトIDです。
+- `<group id and artifact id>`は、[MavenパッケージのグループIDとアーティファクトID](https://maven.apache.org/pom.html#Maven_Coordinates)をフォワードスラッシュで結合したものです。
 - `<version>`は、パッケージのバージョンです。
 - `file_name`は、ファイルの正確な名前です。
 
-たとえば、次のパッケージがあるとします:
+たとえば、次のパッケージがある場合:
 
 - グループID: `com.my_company`。
 - アーティファクトID: `my_package`。

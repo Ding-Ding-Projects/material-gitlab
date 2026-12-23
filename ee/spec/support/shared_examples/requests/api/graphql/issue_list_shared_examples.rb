@@ -139,7 +139,7 @@ RSpec.shared_examples 'graphql issue list request spec EE' do
           title: 'one test',
           group: group1,
           start_date: 1.day.ago,
-          due_date: Date.today)
+          due_date: Date.current)
       end
 
       let_it_be(:project, freeze: false) { create(:project, group: group1) }

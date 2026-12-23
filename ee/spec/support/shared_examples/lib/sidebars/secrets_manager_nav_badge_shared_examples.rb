@@ -11,39 +11,35 @@ RSpec.shared_examples 'secrets manager nav item with a New badge' do
       stub_licensed_features(native_secrets_management: true)
     end
 
-    context 'when secrets_manager_paid_experience is enabled' do
+    context 'on a date before the badge expires' do
+      around do |example|
+        travel_to(::SecretsManagement::NavBadge::BADGE_EXPIRES_ON - 1.day) { example.run }
+      end
+
       it 'adds a "New" badge to the menu item' do
         expect(secrets_manager_menu_item.badge).to eq({ label: 'New' })
       end
-    end
 
-    context 'when secrets_manager_paid_experience is disabled' do
-      before do
-        stub_feature_flags(secrets_manager_paid_experience: false)
-      end
+      context 'when the user has dismissed the badge callout' do
+        before do
+          allow(user).to receive(:dismissed_callout?).and_call_original
+          allow(user).to receive(:dismissed_callout?)
+            .with(feature_name: 'secrets_manager_nav_badge').and_return(true)
+        end
 
-      it 'does not add a badge to the menu item' do
-        expect(secrets_manager_menu_item.badge).to be_nil
-      end
-    end
-
-    context 'when the user has dismissed the badge callout' do
-      before do
-        allow(user).to receive(:dismissed_callout?).and_call_original
-        allow(user).to receive(:dismissed_callout?)
-          .with(feature_name: 'secrets_manager_nav_badge').and_return(true)
-      end
-
-      it 'does not add a badge to the menu item' do
-        expect(secrets_manager_menu_item.badge).to be_nil
-      end
-    end
-
-    context 'when the badge has expired' do
-      it 'does not add a badge to the menu item' do
-        travel_to(::SecretsManagement::NavBadge::BADGE_EXPIRES_ON + 1.day) do
+        it 'does not add a badge to the menu item' do
           expect(secrets_manager_menu_item.badge).to be_nil
         end
+      end
+    end
+
+    context 'on a date after the badge expires' do
+      around do |example|
+        travel_to(::SecretsManagement::NavBadge::BADGE_EXPIRES_ON + 1.day) { example.run }
+      end
+
+      it 'does not add a badge to the menu item' do
+        expect(secrets_manager_menu_item.badge).to be_nil
       end
     end
   end

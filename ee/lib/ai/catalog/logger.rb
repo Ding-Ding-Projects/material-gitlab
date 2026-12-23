@@ -13,6 +13,11 @@ module Ai
         'ai_catalog'
       end
 
+      # @note The parent caches one instance per request. A copy keeps each caller's context separate.
+      def self.build
+        super.dup
+      end
+
       def context(**options)
         @klass = options[:klass] if options.key?(:klass)
         @consumer = options[:consumer] if options.key?(:consumer)
@@ -24,12 +29,9 @@ module Ai
 
       def default_attributes
         attrs = {
-          feature_category: :workflow_catalog,
+          feature_category: :ai_catalog_curation,
           Labkit::Fields::CLASS_NAME => klass
         }
-
-        @item ||= consumer&.item || version&.item
-        @version ||= consumer.pinned_version if consumer
 
         attrs.merge(
           item_attrs,
@@ -50,17 +52,28 @@ module Ai
 
       attr_reader :klass, :consumer, :item, :version
 
-      def item_attrs
-        return {} unless item
+      # @note Not memoized, so a consumer set by a later `context` call is reflected.
+      def logged_item
+        item || consumer&.item || version&.item
+      end
 
-        attrs = item.attributes.slice(*LOGGABLE_ITEM_ATTRS)
+      def logged_version
+        version || consumer&.pinned_version
+      end
+
+      def item_attrs
+        item_to_log = logged_item
+        return {} unless item_to_log
+
+        attrs = item_to_log.attributes.slice(*LOGGABLE_ITEM_ATTRS)
         attrs.transform_keys { |key| :"item_#{key}" }
       end
 
       def version_attrs
-        return {} unless version
+        version_to_log = logged_version
+        return {} unless version_to_log
 
-        attrs = version.attributes.slice(*LOGGABLE_VERSION_ATTRS)
+        attrs = version_to_log.attributes.slice(*LOGGABLE_VERSION_ATTRS)
         attrs.transform_keys { |key| :"version_#{key}" }
       end
 

@@ -11,16 +11,18 @@ class Admin::EmailsController < Admin::ApplicationController
   def show; end
 
   def create
-    Admin::EmailService.new(params[:recipients], params[:subject], params[:body]).execute
+    Admin::EmailService.new(email_params[:recipients], email_params[:subject], email_params[:body]).execute
     redirect_to admin_email_path, notice: _('Email sent')
   end
 
   private
 
+  def email_params
+    params.permit(:recipients, :subject, :body)
+  end
+
   def check_emails_rate_limit!
-    if admin_emails_are_currently_rate_limited?
-      redirect_to admin_email_path, alert: _('Email could not be sent')
-    end
+    redirect_to admin_email_path, alert: _('Email could not be sent') if admin_emails_are_currently_rate_limited?
   end
 
   def check_license_send_emails_from_admin_area_available!

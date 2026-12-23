@@ -34,10 +34,8 @@ module API
           end
         end
 
-        # Mirrors the derivation in Packages::Maven::FindOrCreatePackageService:
-        # a versionless maven-metadata.xml (and its checksums) carries no version
-        # segment, so the whole path is the package name. Every other path ends
-        # with the version.
+        # @note Mirrors the derivation in Packages::Maven::FindOrCreatePackageService: a versionless
+        #   maven-metadata.xml (and its checksums) carries no version segment, so the whole path is the package name.
         def extract_maven_package_name_and_version(path, file_name)
           versionless_metadata = file_name.include?(::Packages::Maven::Metadata.filename) &&
             !path.end_with?(::Packages::Maven::FindOrCreatePackageService::SNAPSHOT_TERM)
@@ -76,7 +74,8 @@ module API
 
           present_carrierwave_file!(
             file,
-            supports_direct_download: false, # we can't support direct download if we have custom response headers
+            # A redirect would have the checksum headers, and the response with the file from object storage would not.
+            supports_direct_download: false,
             content_disposition: :attachment,
             extra_response_headers: headers,
             extra_send_url_params: extra_send_url_params

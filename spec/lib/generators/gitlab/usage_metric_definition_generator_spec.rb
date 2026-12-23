@@ -61,17 +61,17 @@ RSpec.describe Gitlab::UsageMetricDefinitionGenerator, :silence_stdout, feature_
   describe 'Validation' do
     let(:options) { [key_path, '--dir', dir, '--class_name', class_name] }
 
-    subject { described_class.start(options) }
+    subject(:execute) { described_class.start(options) }
 
     it 'does not raise an error' do
-      expect { subject }.not_to raise_error
+      expect { execute }.not_to raise_error
     end
 
     context 'with a missing directory' do
       let(:options) { [key_path, '--pretend'] }
 
       it 'raises an error' do
-        expect { subject }.to raise_error(RuntimeError)
+        expect { execute }.to raise_error(RuntimeError)
       end
     end
 
@@ -79,7 +79,7 @@ RSpec.describe Gitlab::UsageMetricDefinitionGenerator, :silence_stdout, feature_
       let(:dir) { '8d' }
 
       it 'raises an error' do
-        expect { subject }.to raise_error(RuntimeError)
+        expect { execute }.to raise_error(RuntimeError)
       end
     end
 
@@ -89,7 +89,7 @@ RSpec.describe Gitlab::UsageMetricDefinitionGenerator, :silence_stdout, feature_
       end
 
       it 'raises an error' do
-        expect { subject }.to raise_error(RuntimeError)
+        expect { execute }.to raise_error(RuntimeError)
       end
     end
   end

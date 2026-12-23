@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'grape_entity'
 
 RSpec.describe ::API::Entities::Scim::Conflict, feature_category: :system_access do
   let(:params) { { detail: 'error' } }

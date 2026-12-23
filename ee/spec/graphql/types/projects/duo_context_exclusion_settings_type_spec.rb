@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Types::Projects::DuoContextExclusionSettingsType, feature_category: :duo_code_review do
+RSpec.describe Types::Projects::DuoContextExclusionSettingsType, feature_category: :dap_code_review do
   it 'has all the required fields' do
     expect(described_class).to have_graphql_fields(:exclusion_rules)
   end

@@ -146,7 +146,7 @@ RSpec.describe Terraform::StateProtectionRules::CheckRuleExistenceService,
     context 'when CI job is on a protected branch' do
       let(:pipeline) { create(:ci_pipeline, project: project, ref: 'main') }
       let(:current_authenticated_job) do
-        create(:ci_build, :running, project: project, user: maintainer, pipeline: pipeline)
+        create(:ci_build, :running, :protected, project: project, user: maintainer, pipeline: pipeline)
       end
 
       before do
@@ -154,6 +154,14 @@ RSpec.describe Terraform::StateProtectionRules::CheckRuleExistenceService,
       end
 
       it_behaves_like 'protection rule does not exist'
+
+      context 'when the job was created before the branch was protected #security' do
+        let(:current_authenticated_job) do
+          create(:ci_build, :running, project: project, user: maintainer, pipeline: pipeline, protected: false)
+        end
+
+        it_behaves_like 'protection rule exists'
+      end
     end
 
     context 'when CI job is on a non-protected branch' do

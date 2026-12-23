@@ -16,14 +16,14 @@ RSpec.describe 'User reverts a commit', :js, feature_category: :source_code_mana
   context 'when clicking revert from the dropdown for a commit on pipelines tab' do
     it 'launches the modal and is able to submit the revert' do
       sha = '7d3b0f7cff5f37573aea97cebfd5692ea1689924'
-      create(:ci_empty_pipeline, sha: sha)
+      create(:ci_pipeline, sha: sha)
       visit project_commit_path(project, project.commit(sha).id)
       within('.commit-ci-menu') { click_link 'Pipelines' }
 
       open_modal
 
       page.within(modal_selector) do
-        expect(page).to have_content('Revert this commit')
+        expect(page).to have_text('Revert this commit')
       end
     end
   end
@@ -37,19 +37,19 @@ RSpec.describe 'User reverts a commit', :js, feature_category: :source_code_mana
       it 'reverts a commit' do
         revert_commit
 
-        expect(page).to have_content('The commit has been successfully reverted.')
+        expect(page).to have_text('The commit has been successfully reverted.')
       end
 
       it 'does not revert a previously reverted commit' do
         revert_commit
-        expect(page).to have_content('The commit has been successfully reverted.')
+        expect(page).to have_text('The commit has been successfully reverted.')
 
         # Visit the comment again once it was reverted.
         visit project_commit_path(project, sample_commit.id)
 
         revert_commit
 
-        expect(page).to have_content('Commit revert failed:')
+        expect(page).to have_text('Commit revert failed:')
       end
     end
 
@@ -57,8 +57,8 @@ RSpec.describe 'User reverts a commit', :js, feature_category: :source_code_mana
       it 'reverts a commit' do
         revert_commit(create_merge_request: true)
 
-        expect(page).to have_content('The commit has been successfully reverted. You can now submit a merge request to get this change into the original branch.')
-        expect(page).to have_content("From revert-#{Commit.truncate_sha(sample_commit.id)} into master")
+        expect(page).to have_text('The commit has been successfully reverted. You can now submit a merge request to get this change into the original branch.')
+        expect(page).to have_text("From revert-#{Commit.truncate_sha(sample_commit.id)} into master")
       end
     end
 
@@ -68,7 +68,7 @@ RSpec.describe 'User reverts a commit', :js, feature_category: :source_code_mana
       it 'does not show the revert button' do
         open_dropdown
 
-        expect(page).not_to have_button('Revert')
+        expect(page).to have_no_button('Revert')
       end
     end
   end
@@ -77,7 +77,7 @@ RSpec.describe 'User reverts a commit', :js, feature_category: :source_code_mana
     open_modal
 
     page.within(modal_selector) do
-      uncheck('create_merge_request') unless create_merge_request
+      find_field('create_merge_request').set(create_merge_request)
       click_button 'Revert'
     end
   end

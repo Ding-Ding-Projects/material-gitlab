@@ -13,6 +13,12 @@ module Types
       implements Types::Members::RoleInterface
       implements Types::Members::CustomRoleInterface
 
+      authorize_granular_token permissions: :read_member_role,
+        boundaries: [
+          { boundary: :namespace, boundary_type: :group, assignable_when: [:saas] },
+          { boundary: :instance, boundary_type: :instance, assignable_when: [:self_managed] }
+        ]
+
       field :base_access_level,
         Types::AccessLevelType,
         null: false,
@@ -28,7 +34,9 @@ module Types
       field :dependent_security_policies,
         [::Types::SecurityOrchestration::ApprovalPolicyType],
         null: true,
-        description: 'Array of security policies dependent on the custom role.',
+        description: 'Array of security policies dependent on the custom role. ' \
+          'Returns `null` for an instance-level custom role when the request uses ' \
+          'a fine-grained personal access token.',
         resolver: ::Resolvers::Members::ApprovalPolicyResolver
 
       field :members_count,

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Users::CreateService, feature_category: :user_management do
+RSpec.describe Users::CreateService, :enable_admin_mode, feature_category: :user_management do
   let_it_be(:current_user) { create(:admin) }
   let_it_be(:organization) { create(:organization) }
 
@@ -60,7 +60,9 @@ RSpec.describe Users::CreateService, feature_category: :user_management do
         end
 
         it 'does not log audit event if operation fails' do
-          expect_any_instance_of(User).to receive(:save).and_return(false)
+          expect_next_instance_of(User) do |instance|
+            expect(instance).to receive(:save).and_return(false)
+          end
 
           expect { service.execute }.not_to change { AuditEventReader.count }
         end

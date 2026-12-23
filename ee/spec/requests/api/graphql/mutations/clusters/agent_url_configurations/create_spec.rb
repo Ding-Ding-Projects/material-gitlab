@@ -19,7 +19,7 @@ RSpec.describe 'Create a new cluster agent URL configuration', feature_category:
       let(:boundary_object) { cluster_agent.project }
       let(:mutation) do
         graphql_mutation(:cluster_agent_url_configuration_create,
-          { cluster_agent_id: cluster_agent.to_global_id.to_s, url: 'grpcs://localhost:1111' },
+          { cluster_agent_id: cluster_agent.to_global_id.to_s, url: 'grpcs://agent.example.com:1111' },
           'errors')
       end
 

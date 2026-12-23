@@ -10,7 +10,9 @@ RSpec.describe MergeRequests::PostMergeService, feature_category: :code_review_w
   let_it_be_with_reload(:project) { merge_request.project }
   let(:params) { {} }
 
-  subject { described_class.new(project: project, current_user: user, params: params).execute(merge_request) }
+  subject(:execute_service) do
+    described_class.new(project: project, current_user: user, params: params).execute(merge_request)
+  end
 
   before_all do
     project.add_maintainer(user)
@@ -25,23 +27,42 @@ RSpec.describe MergeRequests::PostMergeService, feature_category: :code_review_w
       project.open_merge_requests_count
 
       expect do
-        subject
+        execute_service
 
         BatchLoader::Executor.clear_current
       end.to change { project.open_merge_requests_count }.from(1).to(0)
     end
 
-    it 'updates metrics' do
-      metrics = merge_request.metrics
-      metrics_service = double(MergeRequestMetricsService)
-      allow(MergeRequestMetricsService)
-        .to receive(:new)
-        .with(metrics)
-        .and_return(metrics_service)
+    describe 'metrics' do
+      let(:metrics_service) { instance_double(MergeRequestMetricsService) }
 
-      expect(metrics_service).to receive(:merge)
+      before do
+        allow(MergeRequestMetricsService)
+          .to receive(:new)
+          .with(merge_request.metrics)
+          .and_return(metrics_service)
+      end
 
-      subject
+      it 'prepares the metrics data before the event transaction and merges it inside' do
+        expect(metrics_service).to receive(:prepare_merge_data).ordered
+        expect(Event).to receive(:transaction).ordered.and_call_original
+        expect(metrics_service).to receive(:merge).ordered
+
+        execute_service
+      end
+    end
+
+    context 'when the merge request has no metrics row' do
+      before do
+        MergeRequest::Metrics.where(merge_request_id: merge_request.id).delete_all
+      end
+
+      it 'marks the merge request as merged and records who merged it' do
+        execute_service
+
+        expect(merge_request.reload).to be_merged
+        expect(merge_request.metrics).to have_attributes(merged_by_id: user.id, merged_at: be_present)
+      end
     end
 
     it 'calls the merge request activity counter' do
@@ -49,7 +70,35 @@ RSpec.describe MergeRequests::PostMergeService, feature_category: :code_review_w
         .to receive(:track_merge_mr_action)
         .with(user: user)
 
-      subject
+      execute_service
+    end
+
+    context 'when publishing MergedCloudEvent' do
+      let_it_be(:merger) { create(:user) }
+
+      before_all do
+        project.add_maintainer(merger)
+      end
+
+      subject(:execute_as_merger) do
+        described_class.new(project: project, current_user: merger, params: params).execute(merge_request)
+      end
+
+      it 'publishes MergedCloudEvent with the merging user' do
+        expect(MergeRequests::MergedCloudEvent)
+          .to receive(:build)
+          .with(merge_request: merge_request, current_user: merger)
+          .and_call_original
+
+        execute_as_merger
+      end
+
+      it 'publishes MergedCloudEvent' do
+        expect { execute_as_merger }.to publish_event(MergeRequests::MergedCloudEvent)
+          .with(merge_request_id: merge_request.id,
+            merge_request_iid: merge_request.iid,
+            project_id: merge_request.project_id)
+      end
     end
 
     it 'deletes non-latest diffs' do
@@ -59,7 +108,7 @@ RSpec.describe MergeRequests::PostMergeService, feature_category: :code_review_w
         .to receive(:new).with(merge_request)
         .and_return(diff_removal_service)
 
-      subject
+      execute_service
 
       expect(diff_removal_service).to have_received(:execute)
     end
@@ -69,20 +118,43 @@ RSpec.describe MergeRequests::PostMergeService, feature_category: :code_review_w
         expect(stop_environment_service).to receive(:execute_for_merge_request_pipeline).with(merge_request)
       end
 
-      subject
+      execute_service
     end
 
     it 'schedules CleanupRefsService' do
       expect(MergeRequests::CleanupRefsService).to receive(:schedule).with(merge_request)
 
-      subject
+      execute_service
+    end
+
+    context 'when the merge request has a merge schedule' do
+      before do
+        create(:merge_request_merge_schedule, merge_request: merge_request)
+      end
+
+      it 'deletes the merge schedule' do
+        expect { execute_service }.to change { MergeRequests::MergeSchedule.exists?(merge_request_id: merge_request.id) }
+          .from(true).to(false)
+      end
+
+      it 'does not create a merge schedule system note' do
+        expect(SystemNoteService).not_to receive(:change_merge_schedule)
+
+        execute_service
+      end
     end
 
     it 'triggers GraphQL subscription userMergeRequestUpdated' do
       expect(GraphqlTriggers).to receive(:user_merge_request_updated).with(user, merge_request)
       expect(GraphqlTriggers).to receive(:user_merge_request_updated).with(merge_request.author, merge_request)
 
-      subject
+      execute_service
+    end
+
+    it 'triggers GraphQL subscription mergeRequestMergeStatusUpdated' do
+      expect(GraphqlTriggers).to receive(:merge_request_merge_status_updated).with(merge_request)
+
+      execute_service
     end
 
     context 'when there are issues to be closed' do
@@ -100,15 +172,57 @@ RSpec.describe MergeRequests::PostMergeService, feature_category: :code_review_w
         end
 
         it 'performs MergeRequests::CloseIssueWorker asynchronously' do
-          create(:merge_requests_closing_issues, merge_request: merge_request, issue: issue)
+          create(:merge_request_issue, merge_request: merge_request, issue: issue)
 
           expect(MergeRequests::CloseIssueWorker)
             .to receive(:perform_in)
             .with(0.minutes, project.id, user.id, issue.id, merge_request.id, { skip_authorization: false })
 
-          subject
+          execute_service
 
           expect(merge_request.reload).to be_merged
+        end
+
+        context 'when the user cannot update the issue' do
+          let_it_be(:non_member) { create(:user) }
+
+          subject(:execute) do
+            described_class.new(project: project, current_user: non_member, params: params).execute(merge_request)
+          end
+
+          it 'does not schedule MergeRequests::CloseIssueWorker' do
+            create(:merge_request_issue, merge_request: merge_request, issue: issue)
+
+            expect(MergeRequests::CloseIssueWorker).not_to receive(:perform_in)
+
+            execute
+          end
+
+          context 'when the issue is not referenced in the merge request description' do
+            it 'schedules MergeRequests::CloseIssueWorker skipping authorization' do
+              create(:merge_request_issue, merge_request: merge_request, issue: issue, from_mr_description: false)
+
+              expect(MergeRequests::CloseIssueWorker)
+                .to receive(:perform_in)
+                .with(0.minutes, project.id, non_member.id, issue.id, merge_request.id, { skip_authorization: true })
+
+              execute
+            end
+          end
+        end
+
+        context 'when the project does not autoclose referenced issues' do
+          before do
+            project.update!(autoclose_referenced_issues: false)
+          end
+
+          it 'does not schedule MergeRequests::CloseIssueWorker' do
+            create(:merge_request_issue, merge_request: merge_request, issue: issue)
+
+            expect(MergeRequests::CloseIssueWorker).not_to receive(:perform_in)
+
+            execute_service
+          end
         end
       end
 
@@ -125,11 +239,11 @@ RSpec.describe MergeRequests::PostMergeService, feature_category: :code_review_w
         end
 
         it 'performs MergeRequests::CloseIssueWorker asynchronously' do
-          create(:merge_requests_closing_issues, merge_request: merge_request, issue: issue)
-          create(:merge_requests_closing_issues, merge_request: merge_request, issue: issue2)
-          create(:merge_requests_closing_issues, merge_request: merge_request, issue: issue3)
-          create(:merge_requests_closing_issues, merge_request: merge_request, issue: issue4)
-          create(:merge_requests_closing_issues, merge_request: merge_request, issue: issue5)
+          create(:merge_request_issue, merge_request: merge_request, issue: issue)
+          create(:merge_request_issue, merge_request: merge_request, issue: issue2)
+          create(:merge_request_issue, merge_request: merge_request, issue: issue3)
+          create(:merge_request_issue, merge_request: merge_request, issue: issue4)
+          create(:merge_request_issue, merge_request: merge_request, issue: issue5)
 
           expect(MergeRequests::CloseIssueWorker)
             .to receive(:perform_in)
@@ -138,7 +252,7 @@ RSpec.describe MergeRequests::PostMergeService, feature_category: :code_review_w
             .to receive(:perform_in)
                   .with(5.minutes, project.id, user.id, issue5.id, merge_request.id, { skip_authorization: false })
 
-          subject
+          execute_service
 
           expect(merge_request.reload).to be_merged
         end
@@ -158,7 +272,7 @@ RSpec.describe MergeRequests::PostMergeService, feature_category: :code_review_w
             expect(close_service).to receive(:execute).with(issue, commit: merge_request)
           end
 
-          subject
+          execute_service
 
           expect(merge_request.reload).to be_merged
         end
@@ -194,7 +308,7 @@ RSpec.describe MergeRequests::PostMergeService, feature_category: :code_review_w
         deploy_job = create(:ci_build, :with_deployment, :deploy_to_production,
           pipeline: pipeline, project: project, environment: deploy_env.name)
 
-        subject
+        execute_service
 
         expect(review_job_a1.reload.canceled?).to be true
         expect(review_job_a2.reload.canceled?).to be true
@@ -213,7 +327,7 @@ RSpec.describe MergeRequests::PostMergeService, feature_category: :code_review_w
           .to receive(:perform_async)
           .with(merge_request.id)
 
-        subject
+        execute_service
 
         expect(merge_request.reload).to be_merged
       end
@@ -233,8 +347,23 @@ RSpec.describe MergeRequests::PostMergeService, feature_category: :code_review_w
           source_branch: 'second', source_project: merge_request.project)
 
         expect(merge_request.source_project.merge_requests.with_auto_merge_enabled).to contain_exactly(mr_1, mr_2, mr_3)
-        subject
+        execute_service
         expect(merge_request.source_project.merge_requests.with_auto_merge_enabled).to contain_exactly(mr_3)
+      end
+
+      it 'creates an unmergeable todo for the author that links the abort note', :aggregate_failures do
+        targetting_mr = create(:merge_request, :merge_when_checks_pass, target_branch: merge_request.source_branch,
+          source_branch: 'test', source_project: merge_request.project, author: user)
+
+        execute_service
+
+        abort_note = targetting_mr.notes.find { |note| note.note.include?('aborted the automatic merge') }
+        todo = user.todos.for_target(targetting_mr).sole
+
+        expect(abort_note).to be_present
+        expect(abort_note.system_note_metadata.action).to eq('auto_merge_aborted_target_branch_merged')
+        expect(todo.action).to eq(Todo::UNMERGEABLE)
+        expect(todo.note).to eq(abort_note)
       end
     end
 
@@ -248,24 +377,101 @@ RSpec.describe MergeRequests::PostMergeService, feature_category: :code_review_w
           source_branch: 'second', source_project: merge_request.project)
 
         expect(merge_request.source_project.merge_requests.with_auto_merge_enabled).to contain_exactly(mr_1, mr_2, mr_3)
-        subject
+        execute_service
         expect(merge_request.source_project.merge_requests.with_auto_merge_enabled).to contain_exactly(mr_1, mr_2, mr_3)
       end
+    end
+  end
+
+  context 'when an auto merge MR in the fork targets the merged branch' do
+    let_it_be(:upstream_project) { create(:project, :repository, maintainers: user) }
+    let_it_be(:forked_project) { fork_project(upstream_project, user, repository: true) }
+
+    let_it_be_with_reload(:merged_merge_request) do
+      create(:merge_request, source_project: forked_project, target_project: upstream_project)
+    end
+
+    let_it_be_with_reload(:targetting_merge_request) do
+      create(
+        :merge_request,
+        :merge_when_checks_pass,
+        source_project: forked_project,
+        target_project: forked_project,
+        source_branch: 'feature',
+        target_branch: merged_merge_request.source_branch
+      )
+    end
+
+    subject(:post_merge) do
+      described_class.new(
+        project: merged_merge_request.target_project,
+        current_user: user,
+        params: { delete_source_branch: true }
+      ).execute(merged_merge_request)
+    end
+
+    def abort_note
+      targetting_merge_request.notes.find { |note| note.note.include?('aborted the automatic merge') }
+    end
+
+    it 'files the abort note against the fork that owns the merge request', :aggregate_failures do
+      post_merge
+
+      expect(abort_note).to be_present
+      expect(abort_note.project).to eq(forked_project)
+    end
+
+    it 'names the merged merge request with a reference that resolves in the note project' do
+      post_merge
+
+      expect(abort_note.all_references(user).merge_requests).to include(merged_merge_request)
     end
   end
 
   context 'when event source is given' do
     let(:source) { create(:merge_request, :simple, source_project: project) }
 
-    subject { described_class.new(project: project, current_user: user).execute(merge_request, source) }
+    subject(:execute_service) do
+      described_class.new(project: project, current_user: user).execute(merge_request, source)
+    end
 
     it 'creates a resource_state_event as expected' do
-      expect { subject }.to change { ResourceStateEvent.count }.by 1
+      expect { execute_service }.to change { ResourceStateEvent.count }.by 1
 
       event = merge_request.resource_state_events.last
 
       expect(event.state).to eq 'merged'
       expect(event.source_merge_request).to eq source
+    end
+  end
+
+  context 'when another process already ran the post merge steps for a stale copy of the merge request' do
+    let(:stale_merge_request) { MergeRequest.find(merge_request.id) }
+
+    before do
+      stale_merge_request
+      described_class.new(project: project, current_user: user).execute(merge_request)
+    end
+
+    it 'does not run them again' do
+      expect { described_class.new(project: project, current_user: user).execute(stale_merge_request) }
+        .not_to change { Event.count }
+    end
+  end
+
+  context 'when another process locked the merge request after it was loaded' do
+    let(:stale_merge_request) { MergeRequest.find(merge_request.id) }
+
+    before do
+      stale_merge_request
+      merge_request.lock_mr!
+    end
+
+    it 'does not mark it as merged or run the post merge steps' do
+      expect { described_class.new(project: project, current_user: user).execute(stale_merge_request) }
+        .not_to change { Event.count }
+
+      expect(merge_request.reload).to be_locked
     end
   end
 
@@ -286,7 +492,7 @@ RSpec.describe MergeRequests::PostMergeService, feature_category: :code_review_w
         )
       ).and_call_original
 
-      subject
+      execute_service
     end
 
     it 'continues with the rest of the post-merge process' do
@@ -294,7 +500,7 @@ RSpec.describe MergeRequests::PostMergeService, feature_category: :code_review_w
 
       expect(merge_request).to receive(:invalidate_project_counter_caches)
 
-      subject
+      execute_service
     end
   end
 end

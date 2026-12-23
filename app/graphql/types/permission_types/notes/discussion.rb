@@ -6,6 +6,8 @@ module Types
       class Discussion < BasePermissionType
         graphql_name 'DiscussionPermissions'
 
+        authorize_granular_token parent_authorizes: :read_note
+
         permission_field :resolve_note
 
         def resolve_note

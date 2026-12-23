@@ -17,24 +17,24 @@ RSpec.describe 'Labels subscription', feature_category: :team_planning do
     it 'users can subscribe/unsubscribe to group labels', :js do
       visit group_labels_path(group)
 
-      expect(page).to have_content(label1.title)
+      expect(page).to have_text(label1.title)
 
       within "#group_label_#{label1.id}" do
-        expect(page).not_to have_button 'Unsubscribe'
+        expect(page).to have_no_button 'Unsubscribe'
 
         click_button 'Subscribe'
 
         expect(page).to have_button 'Unsubscribe'
-        expect(page).not_to have_button 'Subscribe'
+        expect(page).to have_no_button 'Subscribe'
 
         click_button 'Unsubscribe'
 
         expect(page).to have_button 'Subscribe'
-        expect(page).not_to have_button 'Unsubscribe'
+        expect(page).to have_no_button 'Unsubscribe'
       end
     end
 
-    context 'subscription filter' do
+    context 'with subscription filter' do
       before do
         visit group_labels_path(group)
       end
@@ -45,7 +45,7 @@ RSpec.describe 'Labels subscription', feature_category: :team_planning do
         click_subscribed_tab
 
         page.within('.labels-container') do
-          expect(page).to have_content label1.title
+          expect(page).to have_text label1.title
         end
       end
 
@@ -53,8 +53,8 @@ RSpec.describe 'Labels subscription', feature_category: :team_planning do
         click_subscribed_tab
 
         page.within('.labels-container') do
-          expect(page).not_to have_content label1.title
-          expect(page).to have_content('You do not have any subscriptions yet')
+          expect(page).to have_no_text label1.title
+          expect(page).to have_text('You do not have any subscriptions yet')
         end
       end
     end
@@ -66,13 +66,13 @@ RSpec.describe 'Labels subscription', feature_category: :team_planning do
     end
 
     it 'users can not subscribe/unsubscribe to labels' do
-      expect(page).to have_content label1.title
-      expect(page).not_to have_button('Subscribe')
+      expect(page).to have_text label1.title
+      expect(page).to have_no_button('Subscribe')
     end
 
     it 'does not show subscribed tab' do
       page.within('.gl-tabs-nav') do
-        expect(page).not_to have_link 'Subscribed'
+        expect(page).to have_no_link 'Subscribed'
       end
     end
   end

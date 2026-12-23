@@ -40,7 +40,7 @@ RSpec.describe Banzai::Filter::GollumTagsFilter, feature_category: :wiki do
       expect(doc.to_html).to eq 'This is <a href="link" data-wikilink="true">a link</a>'
     end
 
-    context 'sanitization of HTML entities' do
+    context 'with sanitization of HTML entities' do
       it 'does not unescape HTML entities' do
         doc = filter('This is [[a link|&lt;script&gt;alert(0)&lt;/script&gt;]]', context)
 

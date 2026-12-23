@@ -17,5 +17,7 @@ RSpec.describe RequirementsManagement::RequirementPolicy do
 
   let_it_be_with_reload(:resource) { create(:work_item, :requirement, project: project).requirement }
 
+  it { expect(described_class.new(guest, resource)).to delegate_to(ProjectPolicy) }
+
   it_behaves_like 'resource with requirement permissions'
 end

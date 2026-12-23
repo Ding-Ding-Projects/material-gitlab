@@ -29,7 +29,7 @@ module SecretsManagement
   # `deprovision_service_class`.
   class BaseReapOrphanTasksCronWorker
     include ApplicationWorker
-    include CronjobQueue # rubocop:disable Scalability/CronWorkerContext -- this is a cronjob
+    include CronjobQueue
     include EachBatch
 
     data_consistency :sticky
@@ -44,12 +44,21 @@ module SecretsManagement
     # reaper never races a worker about to retry naturally or a stale
     # lease about to expire.
     GRACE_PERIOD = 30.minutes
+    MAX_REAP_INTERVAL = 1.day
 
     def perform
       return if Gitlab::Database.read_only?
 
       stuck_tasks.each_batch(of: BATCH_SIZE) do |batch|
-        batch.each { |task| reap_task_with_isolation(task) }
+        # rubocop:disable CodeReuse/ActiveRecord -- the context resolves root_namespace.full_path per row
+        tasks = batch.preload(root_namespace: :route)
+        # rubocop:enable CodeReuse/ActiveRecord
+
+        tasks.each do |task|
+          next unless due_for_reap?(task)
+
+          with_context(namespace: task.root_namespace) { reap_task_with_isolation(task) }
+        end
       end
     end
 
@@ -63,13 +72,34 @@ module SecretsManagement
     end
     # rubocop:enable CodeReuse/ActiveRecord
 
+    # Each failed reap doubles the wait, up to a day, so a deprovision that keeps failing
+    # is retried less often but never given up on. Dropping the task would unblock the parent
+    # but leave its OpenBao data behind.
+    def due_for_reap?(task)
+      failed_reaps = task.retry_count - BaseMaintenanceTasksCronWorker::MAX_RETRIES
+      interval = [GRACE_PERIOD * (2**failed_reaps), MAX_REAP_INTERVAL].min
+
+      task.last_processed_at <= interval.ago
+    end
+
     # Isolate per-task failures so one bad row can't abort the rest of the
     # batch and stall recovery until the next reaper tick.
     def reap_task_with_isolation(task)
       reap_task(task)
     rescue StandardError => e
+      track_reap_error(e, task)
+      record_failed_reap(task)
+    end
+
+    def record_failed_reap(task)
+      task.update!(last_processed_at: Time.current, retry_count: task.retry_count + 1)
+    rescue StandardError => e
+      track_reap_error(e, task)
+    end
+
+    def track_reap_error(error, task)
       Gitlab::ErrorTracking.track_exception(
-        e,
+        error,
         worker: self.class.name,
         task_class: task.class.name,
         task_id: task.id

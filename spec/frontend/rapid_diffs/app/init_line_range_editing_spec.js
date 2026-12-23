@@ -168,16 +168,26 @@ describe('initLineRangeEditing', () => {
   });
 
   describe('dragging handles', () => {
-    it('extends the range when the end handle is dragged down', async () => {
-      await startEditing(6, 7);
-      dragHandleToRow('end', getRows()[3]);
-      expect(highlightedNewLines()).toEqual([6, 7, 8]);
+    describe('when the end handle is dragged down', () => {
+      beforeEach(async () => {
+        await startEditing(6, 7);
+        dragHandleToRow('end', getRows()[3]);
+      });
+
+      it('extends the range', () => {
+        expect(highlightedNewLines()).toEqual([6, 7, 8]);
+      });
     });
 
-    it('extends the range when the start handle is dragged up', async () => {
-      await startEditing(6, 7);
-      dragHandleToRow('start', getRows()[0]);
-      expect(highlightedNewLines()).toEqual([5, 6, 7]);
+    describe('when the start handle is dragged up', () => {
+      beforeEach(async () => {
+        await startEditing(6, 7);
+        dragHandleToRow('start', getRows()[0]);
+      });
+
+      it('extends the range', () => {
+        expect(highlightedNewLines()).toEqual([5, 6, 7]);
+      });
     });
   });
 
@@ -217,63 +227,90 @@ describe('initLineRangeEditing', () => {
     });
 
     describe('with a single-line range', () => {
-      it('shifts the range down when ArrowDown is pressed on the start handle', async () => {
-        await startEditing(6, 6);
-        findHandle('start').dispatchEvent(
-          new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
-        );
-        expect(highlightedNewLines()).toEqual([7]);
+      describe('when ArrowDown is pressed on the start handle', () => {
+        beforeEach(async () => {
+          await startEditing(6, 6);
+          findHandle('start').dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
+          );
+        });
+
+        it('shifts the range down', () => {
+          expect(highlightedNewLines()).toEqual([7]);
+        });
       });
 
-      it('shifts the range up when ArrowUp is pressed on the end handle', async () => {
-        await startEditing(6, 6);
-        findHandle('end').dispatchEvent(
-          new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }),
-        );
-        expect(highlightedNewLines()).toEqual([5]);
+      describe('when ArrowUp is pressed on the end handle', () => {
+        beforeEach(async () => {
+          await startEditing(6, 6);
+          findHandle('end').dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }),
+          );
+        });
+
+        it('shifts the range up', () => {
+          expect(highlightedNewLines()).toEqual([5]);
+        });
       });
 
-      it('expands upward when ArrowUp is pressed on the start handle', async () => {
-        await startEditing(6, 6);
-        findHandle('start').dispatchEvent(
-          new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }),
-        );
-        expect(highlightedNewLines()).toEqual([5, 6]);
+      describe('when ArrowUp is pressed on the start handle', () => {
+        beforeEach(async () => {
+          await startEditing(6, 6);
+          findHandle('start').dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }),
+          );
+        });
+
+        it('expands upward', () => {
+          expect(highlightedNewLines()).toEqual([5, 6]);
+        });
       });
 
-      it('expands downward when ArrowDown is pressed on the end handle', async () => {
-        await startEditing(6, 6);
-        findHandle('end').dispatchEvent(
-          new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
-        );
-        expect(highlightedNewLines()).toEqual([6, 7]);
+      describe('when ArrowDown is pressed on the end handle', () => {
+        beforeEach(async () => {
+          await startEditing(6, 6);
+          findHandle('end').dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
+          );
+        });
+
+        it('expands downward', () => {
+          expect(highlightedNewLines()).toEqual([6, 7]);
+        });
       });
     });
   });
 
   describe('committing', () => {
-    it('commits the edited range when a handle drag ends', async () => {
-      await startEditing(6, 7);
-      dragHandleToRow('end', getRows()[3]);
-
-      expect(store.lineRangeEditing.lineRange).toStrictEqual({
-        start: newSidePos(6),
-        end: newSidePos(8),
+    describe('when a handle drag ends', () => {
+      beforeEach(async () => {
+        await startEditing(6, 7);
+        dragHandleToRow('end', getRows()[3]);
       });
-      expect(store.commitLineRangeEditing).toHaveBeenCalledWith({
-        lineChange: { change: 'added', position: 'old' },
-        lineCode: 'abc_0_8',
-        lines: ['line 6', 'line 7', 'line 8'],
+
+      it('commits the edited range', () => {
+        expect(store.lineRangeEditing.lineRange).toStrictEqual({
+          start: newSidePos(6),
+          end: newSidePos(8),
+        });
+        expect(store.commitLineRangeEditing).toHaveBeenCalledWith({
+          lineChange: { change: 'added', position: 'old' },
+          lineCode: 'abc_0_8',
+        });
       });
     });
 
-    it('commits when Enter is pressed on a handle', async () => {
-      await startEditing(6, 7);
-      findHandle('end').dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
-      );
+    describe('when Enter is pressed on a handle', () => {
+      beforeEach(async () => {
+        await startEditing(6, 7);
+        findHandle('end').dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+        );
+      });
 
-      expect(store.commitLineRangeEditing).toHaveBeenCalled();
+      it('commits', () => {
+        expect(store.commitLineRangeEditing).toHaveBeenCalled();
+      });
     });
   });
 
@@ -284,7 +321,7 @@ describe('initLineRangeEditing', () => {
       mount(parallelFixture, 'text_parallel');
     });
 
-    it('commits the same lineChange position and content as the inline path', async () => {
+    it('commits the same lineChange position as the inline path', async () => {
       await startEditing(6, 7);
       dragHandleToRow('end', getRows()[3]);
 
@@ -295,22 +332,31 @@ describe('initLineRangeEditing', () => {
       expect(store.commitLineRangeEditing).toHaveBeenCalledWith({
         lineChange: { change: 'added', position: 'new' },
         lineCode: 'abc_0_8',
-        lines: ['line 6', 'line 7', 'line 8'],
       });
     });
   });
 
   describe('cancelling', () => {
-    it('cancels editing when Escape is pressed', async () => {
-      await startEditing(6, 7);
-      appElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      expect(store.cancelLineRangeEditing).toHaveBeenCalled();
+    describe('when Escape is pressed', () => {
+      beforeEach(async () => {
+        await startEditing(6, 7);
+        appElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+
+      it('cancels editing', () => {
+        expect(store.cancelLineRangeEditing).toHaveBeenCalled();
+      });
     });
 
-    it('cancels editing when the cancel button is clicked', async () => {
-      await startEditing(6, 7);
-      findCancelButton().dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      expect(store.cancelLineRangeEditing).toHaveBeenCalled();
+    describe('when the cancel button is clicked', () => {
+      beforeEach(async () => {
+        await startEditing(6, 7);
+        findCancelButton().dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+
+      it('cancels editing', () => {
+        expect(store.cancelLineRangeEditing).toHaveBeenCalled();
+      });
     });
   });
 

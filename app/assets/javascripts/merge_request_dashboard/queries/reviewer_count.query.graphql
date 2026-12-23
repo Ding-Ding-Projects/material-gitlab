@@ -1,3 +1,4 @@
+# @feature_category: code_review_workflow
 query reviewRequestsCount(
   $state: MergeRequestState = opened
   $reviewState: MergeRequestReviewState

@@ -61,7 +61,7 @@ As an MVC, we recommend beginning with a project-level endpoint. A typical itera
 
 - Publish and install in a project
 - Install from a group
-- Publish and install in an instance (this is for self-managed customers)
+- Publish and install in an instance (this is for GitLab Self-Managed customers)
 
 Using instance-level endpoints requires [stricter naming conventions](#naming-conventions).
 
@@ -123,7 +123,7 @@ When implementing a new package manager, it is tempting to create one large merg
 necessary endpoints and services necessary to support basic usage. Instead:
 
 1. Put the API endpoints behind a [feature flag](../feature_flags/_index.md).
-1. Submit each endpoint or behavior (download, upload, etc) in a different merge request to shorten the review process.
+1. Submit each endpoint or behavior, like download or upload, in a different merge request to shorten the review process.
 
 ### Analysis
 
@@ -157,7 +157,7 @@ During this phase, the idea is to collect as much information as possible about 
 
 The analysis usually takes a full milestone to complete, though it's not impossible to start the implementation in the same milestone.
 
-In particular, the upload request can have some [requirements in the GitLab Workhorse project](#file-uploads). This project has a different release cycle than the rails backend. It's strongly recommended that you open an issue there as soon as the upload request analysis is done. This way GitLab Workhorse is already ready when the upload request is implemented on the rails backend.
+In particular, the upload request can have some [requirements in the GitLab Workhorse project](#file-uploads). This project has a different release cycle than the Rails backend. It's strongly recommended that you open an issue there as soon as the upload request analysis is done. This way GitLab Workhorse is already ready when the upload request is implemented on the Rails backend.
 
 ### Implementation
 
@@ -180,14 +180,14 @@ supports this case.
 
 #### Authorization
 
-Project permissions and group permissions exist for `read_package`, `create_package`, and `destroy_package`. Each
+Project permissions and group permissions exist for `read_package`, `create_package`, and `delete_package`. Each
 endpoint should
 [authorize the requesting user](https://gitlab.com/gitlab-org/gitlab/-/blob/398fef1ca26ae2b2c3dc89750f6b20455a1e5507/ee/lib/api/conan_packages.rb)
 against the project or group before continuing.
 
 #### Database and handling metadata
 
-The current database model allows you to store a name and a version for each package.
+You can use the current database model to store a name and a version for each package.
 Every time you upload a new package, you can either create a new record of `Package`
 or add files to an existing record. `PackageFile` should be able to store all file-related
 information like the file `name`, `side`, `sha1`, and so on.
@@ -240,7 +240,7 @@ the package format does not upload and store package files.
 #### Rate Limits on GitLab.com
 
 Package manager clients can make rapid requests that exceed the
-[GitLab.com standard API rate limits](../../user/gitlab_com/_index.md#rate-limits-on-gitlabcom).
+[GitLab.com standard API rate limits](../../user/gitlab_com/rate_limits.md).
 This results in a `429 Too Many Requests` error.
 
 We have opened a set of paths to allow higher rate limits. Unless it is not possible,

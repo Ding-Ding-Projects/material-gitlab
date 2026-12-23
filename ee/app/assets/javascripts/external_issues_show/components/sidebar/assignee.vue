@@ -36,9 +36,7 @@ export default {
     },
   },
   tooltipOptions: {
-    container: 'body',
     placement: 'left',
-    boundary: 'viewport',
   },
 };
 </script>

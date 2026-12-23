@@ -20,6 +20,7 @@ module Backup
       :packages, # Packages
       :ci_secure_files, # Project-level Secure Files
       :agent_plan_content, # Agent Plan content for work items
+      :ci_catalog_bundles, # CI Catalog component bundles
       :external_diffs, # External Merge Request diffs
       keyword_init: true
     )
@@ -67,6 +68,12 @@ module Backup
     # @return [Boolean] whether to bypass warnings and perform dangerous operations
     attr_accessor :force
     alias_method :force?, :force
+
+    # Whether to bypass the disk space check before restoring a backup archive
+    #
+    # @return [Boolean] whether to skip the storage check
+    attr_accessor :skip_storage_check
+    alias_method :skip_storage_check?, :skip_storage_check
 
     # What strategy the backup process should use
     #
@@ -165,11 +172,12 @@ module Backup
       repository_storages: [], repository_paths: [], skip_repository_paths: [],
       repositories_server_side_backup: false, remote_directory: nil,
       compression_options: CompressionOptions.new, gzip_rsyncable: false, container_registry_bucket: nil,
-      service_account_file: nil)
+      service_account_file: nil, skip_storage_check: false)
       @backup_id = backup_id
       @previous_backup = previous_backup
       @incremental = incremental
       @force = force
+      @skip_storage_check = skip_storage_check
       @strategy = strategy
       @skippable_tasks = skippable_tasks
       @skippable_operations = skippable_operations
@@ -198,6 +206,7 @@ module Backup
       self.previous_backup = ENV['PREVIOUS_BACKUP']
       self.incremental = Gitlab::Utils.to_boolean(ENV['INCREMENTAL'], default: incremental)
       self.force = Gitlab::Utils.to_boolean(force_value, default: force)
+      self.skip_storage_check = Gitlab::Utils.to_boolean(ENV['BACKUP_SKIP_STORAGE_CHECK'], default: skip_storage_check)
       self.strategy = Strategy::COPY if ENV['STRATEGY'] == 'copy'
       self.max_parallelism = ENV['GITLAB_BACKUP_MAX_CONCURRENCY']&.to_i
       self.max_storage_parallelism = ENV['GITLAB_BACKUP_MAX_STORAGE_CONCURRENCY']&.to_i
@@ -217,16 +226,16 @@ module Backup
 
     def update_from_backup_information!(backup_information)
       self.repositories_storages += backup_information[:repositories_storages]&.split(',') || []
-      self.repositories_storages.uniq!
-      self.repositories_storages.compact!
+      repositories_storages.uniq!
+      repositories_storages.compact!
 
       self.repositories_paths += backup_information[:repositories_paths]&.split(',') || []
-      self.repositories_paths.uniq!
-      self.repositories_paths.compact!
+      repositories_paths.uniq!
+      repositories_paths.compact!
 
       self.skip_repositories_paths += backup_information[:skip_repositories_paths]&.split(',') || []
-      self.skip_repositories_paths.uniq!
-      self.skip_repositories_paths.compact!
+      skip_repositories_paths.uniq!
+      skip_repositories_paths.compact!
 
       extract_skippables!(backup_information[:skipped]) if backup_information[:skipped]
     end
@@ -251,6 +260,7 @@ module Backup
       list << 'packages' if skippable_tasks.packages
       list << 'ci_secure_files' if skippable_tasks.ci_secure_files
       list << 'agent_plan_content' if skippable_tasks.agent_plan_content
+      list << 'ci_catalog_bundles' if skippable_tasks.ci_catalog_bundles
       list << 'external_diffs' if skippable_tasks.external_diffs
       list.join(',')
     end
@@ -281,7 +291,7 @@ module Backup
       skippable_operations.remote_storage ||= list.include?('remote') # SKIP=remote
     end
 
-    # rubocop:disable Metrics/CyclomaticComplexity -- TODO: Complexity will be solved in the Unified Backup implementation (https://gitlab.com/groups/gitlab-org/-/epics/11635)
+    # rubocop:disable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity -- TODO: Complexity will be solved in the Unified Backup implementation (https://gitlab.com/groups/gitlab-org/-/epics/11635)
     def extract_skippable_tasks(list)
       skippable_tasks.db ||= list.include?('db') # SKIP=db
       skippable_tasks.uploads ||= list.include?('uploads') # SKIP=uploads
@@ -295,8 +305,9 @@ module Backup
       skippable_tasks.packages ||= list.include?('packages') # SKIP=packages
       skippable_tasks.ci_secure_files ||= list.include?('ci_secure_files') # SKIP=ci_secure_files
       skippable_tasks.agent_plan_content ||= list.include?('agent_plan_content') # SKIP=agent_plan_content
+      skippable_tasks.ci_catalog_bundles ||= list.include?('ci_catalog_bundles') # SKIP=ci_catalog_bundles
       skippable_tasks.external_diffs ||= list.include?('external_diffs') # SKIP=external_diffs
     end
-    # rubocop:enable Metrics/CyclomaticComplexity
+    # rubocop:enable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
   end
 end

@@ -14,11 +14,11 @@ class Gitlab::Seeder::DevopsAdoption # rubocop:disable Style/ClassAndModuleChild
 
   def initialize(group: nil)
     @groups = [group] if group
-    @groups ||= Group.not_mass_generated.sample(2)
+    @groups ||= Group.not_mass_generated.order(:id).first(2)
   end
 
   def admin
-    @admin ||= User.admins.first
+    @admin ||= Gitlab::DatabaseImporters::AdminOrganizationImporter.seeded_admin
   end
 
   def seed!
@@ -39,9 +39,10 @@ class Gitlab::Seeder::DevopsAdoption # rubocop:disable Style/ClassAndModuleChild
       # create snapshots for the last 5 months
       4.downto(0).each do |index|
         end_time = index.months.ago.at_end_of_month
-        calculated_data = generate_calculated_data_for(enabled_namespace, end_time)
+        calculated_data = generate_calculated_data_for(enabled_namespace, end_time, index)
 
-        Analytics::DevopsAdoption::Snapshots::CreateService.new(params: calculated_data).execute
+        snapshot = Analytics::DevopsAdoption::Snapshot.find_or_initialize_by(namespace_id: group.id, end_time: end_time)
+        Analytics::DevopsAdoption::Snapshots::UpdateService.new(snapshot: snapshot, params: calculated_data).execute
       end
 
       puts "Successfully seeded '#{group.full_path}' for Devops adoption!"
@@ -49,21 +50,21 @@ class Gitlab::Seeder::DevopsAdoption # rubocop:disable Style/ClassAndModuleChild
     end
   end
 
-  def generate_calculated_data_for(enabled_namespace, end_time)
-    booleans = [true, false]
-
+  # Derived from the snapshot index rather than rand, so a zero count and both boolean polarities
+  # are always among the five snapshots a namespace gets.
+  def generate_calculated_data_for(enabled_namespace, end_time, index)
     {
       namespace: enabled_namespace.namespace,
-      issue_opened: booleans.sample,
-      merge_request_opened: booleans.sample,
-      merge_request_approved: booleans.sample,
-      runner_configured: booleans.sample,
-      pipeline_succeeded: booleans.sample,
-      deploy_succeeded: booleans.sample,
-      code_owners_used_count: rand(10),
-      sast_enabled_count: rand(10),
-      dast_enabled_count: rand(10),
-      total_projects_count: rand(10..19),
+      issue_opened: index.even?,
+      merge_request_opened: index.odd?,
+      merge_request_approved: index.even?,
+      runner_configured: index.odd?,
+      pipeline_succeeded: index.even?,
+      deploy_succeeded: index.odd?,
+      code_owners_used_count: index,
+      sast_enabled_count: index,
+      dast_enabled_count: index,
+      total_projects_count: index + 10,
       recorded_at: [end_time + 1.day, Time.zone.now].min,
       end_time: end_time
     }

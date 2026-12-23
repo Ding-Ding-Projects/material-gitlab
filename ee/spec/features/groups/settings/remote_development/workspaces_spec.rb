@@ -31,7 +31,7 @@ RSpec.describe 'Group Workspaces Settings', :js, feature_category: :workspaces d
   describe 'Group agents' do
     context 'when there are not available agents' do
       it 'displays available agents table with empty state message' do
-        expect(page).to have_content 'This group has no available agents.'
+        expect(page).to have_text 'This group has no available agents.'
       end
     end
 
@@ -45,11 +45,11 @@ RSpec.describe 'Group Workspaces Settings', :js, feature_category: :workspaces d
       end
 
       it 'displays agent in the agents table' do
-        expect(page).to have_content agent.name
+        expect(page).to have_text agent.name
 
         click_button 'Agent Information'
-        expect(page).to have_content('Connected')
-        expect(page).to have_content(project.name)
+        expect(page).to have_text('Connected')
+        expect(page).to have_text(project.name)
       end
     end
 
@@ -69,11 +69,11 @@ RSpec.describe 'Group Workspaces Settings', :js, feature_category: :workspaces d
       it 'displays all agents in the All agents tab with availability status' do
         click_link 'All agents'
 
-        expect(page).to have_content agent.name
-        expect(page).to have_content agent_two.name
+        expect(page).to have_text agent.name
+        expect(page).to have_text agent_two.name
 
-        expect(page).to have_content 'Allowed'
-        expect(page).to have_content 'Blocked'
+        expect(page).to have_text 'Allowed'
+        expect(page).to have_text 'Blocked'
       end
 
       it 'allows mapping or unmapping agents' do
@@ -83,12 +83,12 @@ RSpec.describe 'Group Workspaces Settings', :js, feature_category: :workspaces d
 
         # Executes block action on the first agent
         within first_agent_row_selector do
-          expect(page).to have_content('Allowed')
+          expect(page).to have_text('Allowed')
 
           click_button 'Block'
         end
 
-        expect(page).to have_content('Block agent')
+        expect(page).to have_text('Block agent')
 
         click_button 'Block agent'
 
@@ -96,18 +96,18 @@ RSpec.describe 'Group Workspaces Settings', :js, feature_category: :workspaces d
 
         # Reverts the block action by allowing the agent
         within first_agent_row_selector do
-          expect(page).to have_content('Blocked')
+          expect(page).to have_text('Blocked')
 
           click_button 'Allow'
 
           wait_for_requests
         end
 
-        expect(page).to have_content('Allow agent')
+        expect(page).to have_text('Allow agent')
 
         click_button 'Allow agent'
 
-        expect(page).to have_content('Allowed')
+        expect(page).to have_text('Allowed')
       end
     end
   end

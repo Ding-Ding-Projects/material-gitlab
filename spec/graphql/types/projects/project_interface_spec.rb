@@ -16,6 +16,7 @@ RSpec.describe Types::Projects::ProjectInterface, feature_category: :groups_and_
       name
       name_with_namespace
       user_permissions
+      web_path
       web_url
     ]
 

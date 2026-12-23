@@ -31,7 +31,7 @@ RSpec.describe 'Project Issues Calendar Feed', feature_category: :planning_views
           sign_in user
           visit project_issues_path(project, :ics)
 
-          expect(response_headers['Content-Type']).to have_content('text/calendar')
+          expect(response_headers['Content-Type']).to have_text('text/calendar')
           expect(body).to have_text('BEGIN:VCALENDAR')
         end
       end
@@ -42,7 +42,7 @@ RSpec.describe 'Project Issues Calendar Feed', feature_category: :planning_views
           page.driver.header('Referer', project_issues_url(project, host: Settings.gitlab.base_url))
           visit project_issues_path(project, :ics)
 
-          expect(response_headers['Content-Type']).to have_content('text/plain')
+          expect(response_headers['Content-Type']).to have_text('text/plain')
           expect(body).to have_text('BEGIN:VCALENDAR')
         end
       end
@@ -54,7 +54,7 @@ RSpec.describe 'Project Issues Calendar Feed', feature_category: :planning_views
 
         visit project_issues_path(project, :ics, private_token: personal_access_token.token)
 
-        expect(response_headers['Content-Type']).to have_content('text/calendar')
+        expect(response_headers['Content-Type']).to have_text('text/calendar')
         expect(body).to have_text('BEGIN:VCALENDAR')
       end
     end
@@ -63,12 +63,12 @@ RSpec.describe 'Project Issues Calendar Feed', feature_category: :planning_views
       it 'renders calendar feed' do
         visit project_issues_path(project, :ics, feed_token: user.feed_token)
 
-        expect(response_headers['Content-Type']).to have_content('text/calendar')
+        expect(response_headers['Content-Type']).to have_text('text/calendar')
         expect(body).to have_text('BEGIN:VCALENDAR')
       end
     end
 
-    context 'issue with due date' do
+    context 'with issue with due date' do
       let_it_be(:group) { create(:group, path: 'ics-feed-test') }
       let_it_be(:project) { create(:project, namespace: group, path: 'calendar-project') }
 
@@ -98,11 +98,11 @@ RSpec.describe 'Project Issues Calendar Feed', feature_category: :planning_views
       end
     end
 
-    context 'sorted by priority' do
+    context 'when sorted by priority' do
       it 'renders calendar feed' do
         visit project_issues_path(project, :ics, sort: 'priority', feed_token: user.feed_token)
 
-        expect(response_headers['Content-Type']).to have_content('text/calendar')
+        expect(response_headers['Content-Type']).to have_text('text/calendar')
         expect(body).to have_text('BEGIN:VCALENDAR')
       end
     end

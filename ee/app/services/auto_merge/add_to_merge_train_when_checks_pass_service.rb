@@ -15,13 +15,35 @@ module AutoMerge
     def process(merge_request)
       logger.info("Processing Automerge - AMTWCP")
 
-      return unless merge_request.mergeable?(skip_conflict_check: true, use_cache: false)
+      return unless merge_request.mergeable?(
+        skip_conflict_check: true, skip_ci_check: readd_to_train?(merge_request), use_cache: false,
+        check_order: :likely_to_fail_first
+      )
 
       logger.info("Merge request mergeable - AMTWCP")
 
       merge_train_service = AutoMerge::MergeTrainService.new(project, merge_request.merge_user)
 
+      if Feature.enabled?(:add_to_merge_train_skip_availability_check, project)
+        # mergeable? just ran every check, and the train re-validates its own settings when it refreshes.
+        # Reloaded so abort removes, and execute skips, a car that a concurrent run added.
+        merge_request.reset
+        # Cancelled since mergeable? passed: aborting would post a misleading permission note.
+        return unless merge_request.auto_merge_enabled?
+
+        unless merge_request.can_be_merged_by?(merge_request.merge_user)
+          return abort(merge_request, AutoMerge::AvailabilityCheck::ABORT_REASONS[:forbidden])
+        end
+
+        return merge_train_service.execute(merge_request)
+      end
+
       unless merge_train_service.available_for?(merge_request)
+        # A concurrent run may have added the merge request to the train while this one
+        # was evaluating. Adding it flips `readd_to_train?` off, so the CI check comes
+        # back and aborting here would destroy a car that is already doing its job.
+        return if merge_request.reset.on_train?
+
         abort_message = merge_train_service.availability_details(merge_request).abort_message
 
         return abort(merge_request, abort_message)
@@ -67,6 +89,22 @@ module AutoMerge
 
         AutoMerge::AvailabilityCheck.success
       end
+    end
+
+    private
+
+    # The merge request came off a merge train and its head pipeline is still that
+    # train's finished pipeline. A completed merge train pipeline cannot be retried
+    # (see Ci::Pipeline#retryable?), so requiring it to pass would strand the merge
+    # request. A train pipeline that is still running, or a new pipeline being
+    # created, supersedes it and is left to the normal CI check.
+    def readd_to_train?(merge_request)
+      pipeline = merge_request.diff_head_pipeline
+      return false unless pipeline
+
+      !merge_request.on_train? &&
+        !merge_request.pipeline_creating? &&
+        pipeline.completed_merge_train_pipeline?
     end
   end
 end

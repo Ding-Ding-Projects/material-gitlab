@@ -1,11 +1,11 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import actionsFactory from 'ee/approvals/stores/modules/approval_settings/actions';
 import * as types from 'ee/approvals/stores/modules/approval_settings/mutation_types';
 import getInitialState from 'ee/approvals/stores/modules/approval_settings/state';
 import testAction from 'helpers/vuex_action_helper';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 
 describe('EE approvals group settings module actions', () => {
   let state;

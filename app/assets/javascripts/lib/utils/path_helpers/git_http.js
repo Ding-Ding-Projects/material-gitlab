@@ -3,7 +3,6 @@
 // To regenerate, run: bin/rake gitlab:js:routes
 
 import { __jsr } from '~/lib/utils/path_helpers/core';
-import { hasOrganizationScopedPaths } from '~/lib/utils/path_helpers/utils';
 
 
 /**
@@ -19,16 +18,7 @@ import { hasOrganizationScopedPaths } from '~/lib/utils/path_helpers/utils';
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const infoRefsPath = /*#__PURE__*/ (...args) => {
-  const _organizationInfoRefsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"geo_node_id":{"r":true},"repository_path":{"r":true}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[2,[6,"info"],[2,[7,"/"],[6,"refs"]]]]]]]]]]]]]]]]);
-  const _infoRefsPath = /*#__PURE__*/ __jsr.r({"geo_node_id":{"r":true},"repository_path":{"r":true}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[2,[6,"info"],[2,[7,"/"],[6,"refs"]]]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _organizationInfoRefsPath(gon.current_organization.path, ...args);
-  }
-
-  return _infoRefsPath(...args);
-};
+export const infoRefsPath = /*#__PURE__*/ __jsr.r({"geo_node_id":{"r":true},"repository_path":{"r":true}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[2,[6,"info"],[2,[7,"/"],[6,"refs"]]]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -43,16 +33,7 @@ export const infoRefsPath = /*#__PURE__*/ (...args) => {
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const gitUploadPackPath = /*#__PURE__*/ (...args) => {
-  const _organizationGitUploadPackPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"geo_node_id":{"r":true},"repository_path":{"r":true}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[6,"git-upload-pack"]]]]]]]]]]]]]]);
-  const _gitUploadPackPath = /*#__PURE__*/ __jsr.r({"geo_node_id":{"r":true},"repository_path":{"r":true}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[6,"git-upload-pack"]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _organizationGitUploadPackPath(gon.current_organization.path, ...args);
-  }
-
-  return _gitUploadPackPath(...args);
-};
+export const gitUploadPackPath = /*#__PURE__*/ __jsr.r({"geo_node_id":{"r":true},"repository_path":{"r":true}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[6,"git-upload-pack"]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -67,16 +48,7 @@ export const gitUploadPackPath = /*#__PURE__*/ (...args) => {
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const gitReceivePackPath = /*#__PURE__*/ (...args) => {
-  const _organizationGitReceivePackPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"geo_node_id":{"r":true},"repository_path":{"r":true}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[6,"git-receive-pack"]]]]]]]]]]]]]]);
-  const _gitReceivePackPath = /*#__PURE__*/ __jsr.r({"geo_node_id":{"r":true},"repository_path":{"r":true}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[6,"git-receive-pack"]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _organizationGitReceivePackPath(gon.current_organization.path, ...args);
-  }
-
-  return _gitReceivePackPath(...args);
-};
+export const gitReceivePackPath = /*#__PURE__*/ __jsr.r({"geo_node_id":{"r":true},"repository_path":{"r":true}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[6,"git-receive-pack"]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -91,16 +63,7 @@ export const gitReceivePackPath = /*#__PURE__*/ (...args) => {
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const sshUploadPackPath = /*#__PURE__*/ (...args) => {
-  const _organizationSshUploadPackPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"geo_node_id":{"r":true},"repository_path":{"r":true}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[6,"ssh-upload-pack"]]]]]]]]]]]]]]);
-  const _sshUploadPackPath = /*#__PURE__*/ __jsr.r({"geo_node_id":{"r":true},"repository_path":{"r":true}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[6,"ssh-upload-pack"]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _organizationSshUploadPackPath(gon.current_organization.path, ...args);
-  }
-
-  return _sshUploadPackPath(...args);
-};
+export const sshUploadPackPath = /*#__PURE__*/ __jsr.r({"geo_node_id":{"r":true},"repository_path":{"r":true}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[6,"ssh-upload-pack"]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -115,16 +78,7 @@ export const sshUploadPackPath = /*#__PURE__*/ (...args) => {
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const sshReceivePackPath = /*#__PURE__*/ (...args) => {
-  const _organizationSshReceivePackPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"geo_node_id":{"r":true},"repository_path":{"r":true}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[6,"ssh-receive-pack"]]]]]]]]]]]]]]);
-  const _sshReceivePackPath = /*#__PURE__*/ __jsr.r({"geo_node_id":{"r":true},"repository_path":{"r":true}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[6,"ssh-receive-pack"]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _organizationSshReceivePackPath(gon.current_organization.path, ...args);
-  }
-
-  return _sshReceivePackPath(...args);
-};
+export const sshReceivePackPath = /*#__PURE__*/ __jsr.r({"geo_node_id":{"r":true},"repository_path":{"r":true}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[6,"ssh-receive-pack"]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -139,16 +93,7 @@ export const sshReceivePackPath = /*#__PURE__*/ (...args) => {
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const batchPath = /*#__PURE__*/ (...args) => {
-  const _organizationBatchPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"geo_node_id":{"r":true},"repository_path":{"r":true}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[2,[6,"info"],[2,[7,"/"],[2,[6,"lfs"],[2,[7,"/"],[2,[6,"objects"],[2,[7,"/"],[6,"batch"]]]]]]]]]]]]]]]]]]]]);
-  const _batchPath = /*#__PURE__*/ __jsr.r({"geo_node_id":{"r":true},"repository_path":{"r":true}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[2,[6,"info"],[2,[7,"/"],[2,[6,"lfs"],[2,[7,"/"],[2,[6,"objects"],[2,[7,"/"],[6,"batch"]]]]]]]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _organizationBatchPath(gon.current_organization.path, ...args);
-  }
-
-  return _batchPath(...args);
-};
+export const batchPath = /*#__PURE__*/ __jsr.r({"geo_node_id":{"r":true},"repository_path":{"r":true}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[2,[6,"info"],[2,[7,"/"],[2,[6,"lfs"],[2,[7,"/"],[2,[6,"objects"],[2,[7,"/"],[6,"batch"]]]]]]]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -164,16 +109,7 @@ export const batchPath = /*#__PURE__*/ (...args) => {
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const unlockLfsLockPath = /*#__PURE__*/ (...args) => {
-  const _unlockOrganizationLfsLockPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"geo_node_id":{"r":true},"repository_path":{"r":true},"id":{"r":true}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[2,[6,"info"],[2,[7,"/"],[2,[6,"lfs"],[2,[7,"/"],[2,[6,"locks"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[6,"unlock"]]]]]]]]]]]]]]]]]]]]]]);
-  const _unlockLfsLockPath = /*#__PURE__*/ __jsr.r({"geo_node_id":{"r":true},"repository_path":{"r":true},"id":{"r":true}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[2,[6,"info"],[2,[7,"/"],[2,[6,"lfs"],[2,[7,"/"],[2,[6,"locks"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[6,"unlock"]]]]]]]]]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _unlockOrganizationLfsLockPath(gon.current_organization.path, ...args);
-  }
-
-  return _unlockLfsLockPath(...args);
-};
+export const unlockLfsLockPath = /*#__PURE__*/ __jsr.r({"geo_node_id":{"r":true},"repository_path":{"r":true},"id":{"r":true}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[2,[6,"info"],[2,[7,"/"],[2,[6,"lfs"],[2,[7,"/"],[2,[6,"locks"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[6,"unlock"]]]]]]]]]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -188,16 +124,7 @@ export const unlockLfsLockPath = /*#__PURE__*/ (...args) => {
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const verifyLfsLocksPath = /*#__PURE__*/ (...args) => {
-  const _verifyOrganizationLfsLocksPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"geo_node_id":{"r":true},"repository_path":{"r":true}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[2,[6,"info"],[2,[7,"/"],[2,[6,"lfs"],[2,[7,"/"],[2,[6,"locks"],[2,[7,"/"],[6,"verify"]]]]]]]]]]]]]]]]]]]]);
-  const _verifyLfsLocksPath = /*#__PURE__*/ __jsr.r({"geo_node_id":{"r":true},"repository_path":{"r":true}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[2,[6,"info"],[2,[7,"/"],[2,[6,"lfs"],[2,[7,"/"],[2,[6,"locks"],[2,[7,"/"],[6,"verify"]]]]]]]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _verifyOrganizationLfsLocksPath(gon.current_organization.path, ...args);
-  }
-
-  return _verifyLfsLocksPath(...args);
-};
+export const verifyLfsLocksPath = /*#__PURE__*/ __jsr.r({"geo_node_id":{"r":true},"repository_path":{"r":true}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[2,[6,"info"],[2,[7,"/"],[2,[6,"lfs"],[2,[7,"/"],[2,[6,"locks"],[2,[7,"/"],[6,"verify"]]]]]]]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -212,16 +139,7 @@ export const verifyLfsLocksPath = /*#__PURE__*/ (...args) => {
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const lfsLocksPath = /*#__PURE__*/ (...args) => {
-  const _organizationLfsLocksPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"geo_node_id":{"r":true},"repository_path":{"r":true}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[2,[6,"info"],[2,[7,"/"],[2,[6,"lfs"],[2,[7,"/"],[6,"locks"]]]]]]]]]]]]]]]]]]);
-  const _lfsLocksPath = /*#__PURE__*/ __jsr.r({"geo_node_id":{"r":true},"repository_path":{"r":true}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[2,[6,"info"],[2,[7,"/"],[2,[6,"lfs"],[2,[7,"/"],[6,"locks"]]]]]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _organizationLfsLocksPath(gon.current_organization.path, ...args);
-  }
-
-  return _lfsLocksPath(...args);
-};
+export const lfsLocksPath = /*#__PURE__*/ __jsr.r({"geo_node_id":{"r":true},"repository_path":{"r":true}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[2,[6,"info"],[2,[7,"/"],[2,[6,"lfs"],[2,[7,"/"],[6,"locks"]]]]]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -236,16 +154,7 @@ export const lfsLocksPath = /*#__PURE__*/ (...args) => {
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const newLfsLockPath = /*#__PURE__*/ (...args) => {
-  const _newOrganizationLfsLockPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"geo_node_id":{"r":true},"repository_path":{"r":true}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[2,[6,"info"],[2,[7,"/"],[2,[6,"lfs"],[2,[7,"/"],[2,[6,"locks"],[2,[7,"/"],[6,"new"]]]]]]]]]]]]]]]]]]]]);
-  const _newLfsLockPath = /*#__PURE__*/ __jsr.r({"geo_node_id":{"r":true},"repository_path":{"r":true}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[2,[6,"info"],[2,[7,"/"],[2,[6,"lfs"],[2,[7,"/"],[2,[6,"locks"],[2,[7,"/"],[6,"new"]]]]]]]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _newOrganizationLfsLockPath(gon.current_organization.path, ...args);
-  }
-
-  return _newLfsLockPath(...args);
-};
+export const newLfsLockPath = /*#__PURE__*/ __jsr.r({"geo_node_id":{"r":true},"repository_path":{"r":true}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[2,[6,"info"],[2,[7,"/"],[2,[6,"lfs"],[2,[7,"/"],[2,[6,"locks"],[2,[7,"/"],[6,"new"]]]]]]]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -261,16 +170,7 @@ export const newLfsLockPath = /*#__PURE__*/ (...args) => {
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const editLfsLockPath = /*#__PURE__*/ (...args) => {
-  const _editOrganizationLfsLockPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"geo_node_id":{"r":true},"repository_path":{"r":true},"id":{"r":true}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[2,[6,"info"],[2,[7,"/"],[2,[6,"lfs"],[2,[7,"/"],[2,[6,"locks"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[6,"edit"]]]]]]]]]]]]]]]]]]]]]]);
-  const _editLfsLockPath = /*#__PURE__*/ __jsr.r({"geo_node_id":{"r":true},"repository_path":{"r":true},"id":{"r":true}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[2,[6,"info"],[2,[7,"/"],[2,[6,"lfs"],[2,[7,"/"],[2,[6,"locks"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[6,"edit"]]]]]]]]]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _editOrganizationLfsLockPath(gon.current_organization.path, ...args);
-  }
-
-  return _editLfsLockPath(...args);
-};
+export const editLfsLockPath = /*#__PURE__*/ __jsr.r({"geo_node_id":{"r":true},"repository_path":{"r":true},"id":{"r":true}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[2,[6,"info"],[2,[7,"/"],[2,[6,"lfs"],[2,[7,"/"],[2,[6,"locks"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[6,"edit"]]]]]]]]]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -286,14 +186,5 @@ export const editLfsLockPath = /*#__PURE__*/ (...args) => {
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const lfsLockPath = /*#__PURE__*/ (...args) => {
-  const _organizationLfsLockPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"geo_node_id":{"r":true},"repository_path":{"r":true},"id":{"r":true}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[2,[6,"info"],[2,[7,"/"],[2,[6,"lfs"],[2,[7,"/"],[2,[6,"locks"],[2,[7,"/"],[3,"id"]]]]]]]]]]]]]]]]]]]]);
-  const _lfsLockPath = /*#__PURE__*/ __jsr.r({"geo_node_id":{"r":true},"repository_path":{"r":true},"id":{"r":true}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[2,[6,"info"],[2,[7,"/"],[2,[6,"lfs"],[2,[7,"/"],[2,[6,"locks"],[2,[7,"/"],[3,"id"]]]]]]]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _organizationLfsLockPath(gon.current_organization.path, ...args);
-  }
-
-  return _lfsLockPath(...args);
-};
+export const lfsLockPath = /*#__PURE__*/ __jsr.r({"geo_node_id":{"r":true},"repository_path":{"r":true},"id":{"r":true}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"from_secondary"],[2,[7,"/"],[2,[3,"geo_node_id"],[2,[7,"/"],[2,[5,[3,"repository_path"]],[2,[7,"/"],[2,[6,"info"],[2,[7,"/"],[2,[6,"lfs"],[2,[7,"/"],[2,[6,"locks"],[2,[7,"/"],[3,"id"]]]]]]]]]]]]]]]]);
 

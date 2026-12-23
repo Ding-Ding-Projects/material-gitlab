@@ -3,8 +3,6 @@
 require 'spec_helper'
 
 RSpec.describe "User creates scan execution policy", :js, feature_category: :security_policy_management do
-  include ListboxHelpers
-
   let_it_be(:owner) { create(:user, :with_namespace) }
   let_it_be(:group) { create(:group, owners: owner) }
   let_it_be(:project) { create(:project, :repository, namespace: owner.namespace) }
@@ -35,15 +33,5 @@ RSpec.describe "User creates scan execution policy", :js, feature_category: :sec
     end
 
     it_behaves_like 'creating scan execution policy with valid properties'
-  end
-
-  context 'with quarantine', quarantine: {
-    issue: [
-      'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/6887',
-      'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/6886',
-      'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/6885'
-    ]
-  } do
-    it_behaves_like 'creating scan execution policy with invalid properties'
   end
 end

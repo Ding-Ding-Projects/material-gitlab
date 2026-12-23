@@ -97,6 +97,7 @@ events:
 - target
 - push_event_payload
 - personal_namespace
+- duo_created_workflow_link
 notes:
 - award_emoji
 - namespace
@@ -118,6 +119,7 @@ notes:
 - duo_workflow_links
 - linked_duo_workflows
 - duo_created_workflow_link
+- duo_code_review_finding
 note_metadata:
   - note
   - email_participant
@@ -142,6 +144,7 @@ commit_notes:
 - duo_workflow_links
 - linked_duo_workflows
 - duo_created_workflow_link
+- duo_code_review_finding
 label_links:
 - target
 - label
@@ -215,6 +218,7 @@ merge_requests:
 - resource_label_events
 - resource_milestone_events
 - resource_state_events
+- merge_source_event
 - resource_iteration_events
 - assignment_events
 - label_links
@@ -223,7 +227,6 @@ merge_requests:
 - todos
 - target_project
 - source_project
-- merge_data
 - merge_user
 - merge_request_diffs
 - merge_request_diff
@@ -232,10 +235,13 @@ merge_requests:
 - merge_request_context_commit_diff_files
 - merge_request_stage_events
 - merge_schedule
+- code_owner_rule_sync
 - events
 - merge_request_issues
 - merge_request_closing_issues
 - cached_closes_issues
+- merge_request_description_issues
+- cached_description_issues
 - metrics
 - timelogs
 - head_pipeline
@@ -268,7 +274,6 @@ merge_requests:
 - note_authors
 - user_note_authors
 - cleanup_schedule
-- compliance_violations
 - created_environments
 - predictions
 - user_agent_detail
@@ -286,14 +291,11 @@ merge_requests:
 - generated_ref_commits
 - policy_dismissals
 - duo_workflows
+- ai_suggested_reviewers
 - vulnerability_merge_request_links
 - duo_workflow_links
 - linked_duo_workflows
 external_pull_requests:
-merge_data:
-- merge_request
-- project
-- merge_user
 merge_request_diff:
 - merge_request
 - merge_request_diff_commits
@@ -342,7 +344,6 @@ ci_pipelines: &pipeline_definition
 - auto_canceled_jobs
 - pending_builds
 - failed_builds
-- limited_failed_builds
 - limited_failed_jobs
 - retryable_builds
 - cancelable_statuses
@@ -382,11 +383,17 @@ ci_pipelines: &pipeline_definition
 - dast_profiles_pipeline
 - build_trace_chunks
 - pipeline_metadata
+- pipeline_processing_data
 - project_mirror
 - workload
 - sbom_occurrence_refs
+- duo_workflow_links
+- linked_duo_workflows
 pipeline_metadata:
 - pipeline
+pipeline_processing_data:
+- pipeline
+- project
 ci_refs:
 - project
 - ci_pipelines
@@ -430,6 +437,7 @@ builds:
 - report_results
 - namespace
 - inputs
+- intervention
 - job_artifacts
 - job_variables
 - sourced_pipelines
@@ -585,6 +593,7 @@ project:
 - catalog_resource
 - catalog_resource_sync_events
 - catalog_resource_versions
+- import_sync_repository
 - ci_components
 - ci_component_last_usages
 - external_status_checks
@@ -765,16 +774,13 @@ project:
 - protected_environments
 - mirror_user
 - push_rule
-- project_push_rule
 - jenkins_integration
 - index_status
 - feature_usage
 - regular_or_any_approver_approval_rules
 - approval_rules
-- approval_merge_request_rules
 - v2_approval_rules
 - v2_approval_rules_projects
-- audit_events
 - path_locks
 - wiki_repository
 - source_pipelines
@@ -905,6 +911,7 @@ project:
 - observability_metrics
 - observability_traces
 - observability_logs
+- observability_project_o11y_setting
 - security_exclusions
 - security_statistics
 - vulnerability_management_policies
@@ -913,7 +920,7 @@ project:
 - project_requirement_compliance_statuses
 - analyzer_statuses
 - security_inventory_filters
-- configured_ai_catalog_items
+- ai_catalog_item_consumers
 - security_project_tracked_contexts
 - security_attributes
 - project_to_security_attributes
@@ -1021,7 +1028,6 @@ boards:
 - board_assignee
 - assignee
 - labels
-- user_preferences
 - boards_epic_user_preferences
 lists:
 - user
@@ -1122,9 +1128,6 @@ status_page_published_incident:
 issuable_sla:
   - issue
 push_rule:
-  - organization
-project_push_rule:
-  - project
 bulk_import_export:
   - group
 service_desk_setting:
@@ -1219,6 +1222,8 @@ vulnerabilities:
   - external_issue_links
   - issue_links
   - related_issues
+  - label_links
+  - labels
   - latest_severity_override
   - severity_overrides
   - state_transitions
@@ -1260,6 +1265,7 @@ vulnerability_finding:
   - project_tracked_context
   - security_finding_enrichments
   - finding_due_date
+  - finding_custom_risk_score
 scanner:
   - findings
   - security_findings

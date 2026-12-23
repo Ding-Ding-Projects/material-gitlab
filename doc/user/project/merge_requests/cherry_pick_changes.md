@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Change Record
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Cherry-pick a Git commit when you want to add a single commit from one branch to another.
 title: Cherry-pick changes
 ---
@@ -81,9 +81,9 @@ a downstream fork.
 
 Prerequisites:
 
-- You must have a role for the project that allows you to edit merge requests, and add
+- You must have a role for the project that allows you to edit merge requests and add
   code to the repository.
-- Your project must use the [merge commit](methods/_index.md#merge-commit) method.
+- Your project must use the [merge commit](methods/_index.md#merge-commit) method,
   which is set in the project's **Settings** > **Merge requests**.
 
   Fast-forwarded commits can be cherry-picked from the GitLab UI only when they are squashed or when the
@@ -104,6 +104,9 @@ To do this:
    ![Cherry-pick merge request](img/cherry_pick_v15_4.png)
 1. On the dialog, select the project and branch to cherry-pick into.
 1. Optional. Select **Start a new merge request with these changes**.
+1. Optional. Select **Copy merge request description** to start the new merge request
+   from the description of the merge request you cherry-pick, instead of from the
+   description templates. Available only when you start a new merge request.
 1. Select **Cherry-pick**.
 
 ## Cherry-pick a single commit
@@ -151,3 +154,39 @@ first parent. Use the command line to cherry-pick with a different mainline. For
 
 - [Commits API](../../../api/commits.md#cherry-pick-a-commit)
 - [Cherry-pick changes with Git](../../../topics/git/cherry_pick.md)
+
+## Troubleshooting
+
+When working with cherry-picks in the GitLab UI, you might encounter the following issues.
+
+### Error: `These changes conflict with changes on <branch>`
+
+When you cherry-pick a merge request or commit, you might get an error that states:
+
+```plaintext
+Merge request cherry-pick failed: These changes conflict with changes on <branch>. Cherry-pick locally to resolve the conflicts.
+```
+
+This issue occurs when the branch you cherry-pick into has changed the same lines as the changes you cherry-pick.
+A merge request checks for conflicts only against its own target branch.
+The merge request can show no conflicts and still fail to cherry-pick into another branch.
+
+The GitLab UI cannot resolve cherry-pick conflicts.
+To resolve this issue, cherry-pick the changes on the command line and resolve the conflicts there.
+For more information, see [apply one commit to another branch](../../../topics/git/cherry_pick.md#apply-one-commit-to-another-branch).
+
+### Error: `There is nothing to cherry-pick into <branch>`
+
+When you cherry-pick a merge request or commit, you might get an error that states:
+
+```plaintext
+Merge request cherry-pick failed: There is nothing to cherry-pick into <branch>.
+```
+
+This issue occurs when the cherry-pick would not change the branch. For example:
+
+- The branch already contains the changes, because they were cherry-picked or merged before.
+  No action is needed.
+- The merge commit of the merge request contains no changes. This happens when the changes
+  reached the target branch in another commit before the merge request merged.
+  To copy the changes to another branch, cherry-pick the original commits instead.

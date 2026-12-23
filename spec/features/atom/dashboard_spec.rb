@@ -11,14 +11,14 @@ RSpec.describe "Dashboard Feed", feature_category: :devops_reports do
         personal_access_token = create(:personal_access_token, user: user)
 
         visit dashboard_projects_path(:atom, private_token: personal_access_token.token)
-        expect(body).to have_selector('feed title')
+        expect(body).to have_css('feed title')
       end
     end
 
     context "projects atom feed via feed token" do
       it "renders projects atom feed" do
         visit dashboard_projects_path(:atom, feed_token: user.feed_token)
-        expect(body).to have_selector('feed title')
+        expect(body).to have_css('feed title')
       end
     end
 

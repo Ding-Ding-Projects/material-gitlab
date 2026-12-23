@@ -9,6 +9,7 @@ module Gitlab
       PUBLIC_DIR = 'public'
 
       with_options unless: -> { errors.any? } do
+        validate :validate_pages_enabled
         validate :validate_state
         validate :validate_outdated_sha
         validate :validate_max_size
@@ -40,6 +41,13 @@ module Gitlab
 
       attr_reader :build, :project
 
+      def validate_pages_enabled
+        return unless Feature.enabled?(:fail_pages_deploy_when_pages_disabled, project)
+        return if project.pages_enabled?
+
+        errors.add(:base, _('GitLab Pages is disabled for this project'))
+      end
+
       def validate_state
         errors.add(:base, 'missing pages artifacts') unless build.artifacts?
         errors.add(:base, 'missing artifacts metadata') unless build.artifacts_metadata?
@@ -59,6 +67,7 @@ module Gitlab
       def total_size
         build.artifacts_metadata_entry("#{publish_path.delete_suffix('/')}/", recursive: true).total_size
       end
+      strong_memoize_attr :total_size
 
       def max_size
         max_pages_size = max_size_from_settings

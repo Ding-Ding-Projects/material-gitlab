@@ -11,39 +11,41 @@ import {
   GlSprintf,
   GlIcon,
 } from '@gitlab/ui';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+import { parseBoolean } from '@gitlab/frontend-utils';
 
 import { clearDraft } from '~/lib/utils/autosave';
-import { isMetaEnterKeyPair, parseBoolean } from '~/lib/utils/common_utils';
+import { isMetaEnterKeyPair } from '~/lib/utils/common_utils';
 import { getParameterByName } from '~/lib/utils/url_utility';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { s__, sprintf, __ } from '~/locale';
 import { fetchPolicies } from '~/lib/graphql';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { addHierarchyChild, setNewWorkItemCache } from '~/work_items/graphql/cache_utils';
-import { findWidget } from '~/work_items/list/utils';
 import { addShortcutsExtension } from '~/behaviors/shortcuts';
 import ZenMode from '~/zen_mode';
 import ShortcutsWorkItems from '~/behaviors/shortcuts/shortcuts_work_items';
 import WorkItemDates from 'ee_else_ce/work_items/components/work_item_dates.vue';
 import WorkItemMetadataProvider from '~/work_items/components/work_item_metadata_provider.vue';
-import PageHeading from '~/vue_shared/components/page_heading.vue';
+import DetailLayout from '~/vue_shared/components/detail_layout.vue';
 import {
   findAssigneesWidget,
   findColorWidget,
   findCrmContactsWidget,
   findCustomFieldsWidget,
+  findDescriptionWidget,
   findHealthStatusWidget,
   findHierarchyWidget,
   findParticipantsWidget,
   findIterationWidget,
   findLabelsWidget,
   findMilestoneWidget,
+  findStartAndDueDateWidget,
   findStatusWidget,
   findWeightWidget,
   getDisplayReference,
   getNewWorkItemAutoSaveKey,
   getNewWorkItemWidgetsAutoSaveKey,
+  lowercaseWorkItemType,
   updateDraftWorkItemType,
   newWorkItemFullPath,
   getLastUsedWorkItemTypeIdForNamespace,
@@ -61,7 +63,6 @@ import {
   WIDGET_TYPE_COLOR,
   NEW_WORK_ITEM_IID,
   WIDGET_TYPE_HEALTH_STATUS,
-  WIDGET_TYPE_DESCRIPTION,
   NEW_WORK_ITEM_GID,
   WIDGET_TYPE_LABELS,
   WIDGET_TYPE_WEIGHT,
@@ -76,21 +77,22 @@ import {
   WIDGET_TYPE_CUSTOM_FIELDS,
   CUSTOM_FIELDS_TYPE_NUMBER,
   CUSTOM_FIELDS_TYPE_TEXT,
+  CUSTOM_FIELDS_TYPE_DATE,
   WORK_ITEM_TYPE_NAME_ISSUE,
   WIDGET_TYPE_STATUS,
   WORK_ITEM_CREATE_SOURCES,
   WORK_ITEM_TYPE_NAME_TICKET,
-  CREATION_CONTEXT_DESCRIPTION_CHECKLIST,
   CREATION_CONTEXT_NEW_ROUTE,
 } from '../constants';
 import { TITLE_LENGTH_MAX } from '../../issues/constants';
+import createWorkItemFeatures from '../graphql/create_work_item_features.query.graphql';
 import createWorkItemMutation from '../graphql/create_work_item.mutation.graphql';
 import namespaceWorkItemTypesQuery from '../graphql/namespace_work_item_types.query.graphql';
 import workItemTypesConfigurationQuery from '../graphql/work_item_types_configuration.query.graphql';
 import workItemByIidQuery from '../graphql/work_item_by_iid.query.graphql';
+import workItemCrmContactsQuery from '../graphql/work_item_crm_contacts.query.graphql';
 import updateNewWorkItemMutation from '../graphql/update_new_work_item.mutation.graphql';
 import TitleSuggestions from './title_suggestions.vue';
-import WorkItemProjectsListbox from './work_item_links/work_item_projects_listbox.vue';
 import WorkItemNamespaceListbox from './shared/work_item_namespace_listbox.vue';
 import WorkItemTitle from './work_item_title.vue';
 import WorkItemDescription from './work_item_description.vue';
@@ -120,7 +122,6 @@ export default {
     WorkItemMilestone,
     WorkItemLoading,
     WorkItemCrmContacts,
-    WorkItemProjectsListbox,
     WorkItemNamespaceListbox,
     TitleSuggestions,
     WorkItemParent,
@@ -143,22 +144,15 @@ export default {
     WorkItemStatus: defineAsyncComponent(
       () => import('ee_component/work_items/components/work_item_status.vue'),
     ),
-    PageHeading,
+    DetailLayout,
     WorkItemMetadataProvider,
   },
-  mixins: [glFeatureFlagsMixin()],
   inject: {
     contributionGuidePath: {
       default: '',
     },
     groupPath: {
       default: '',
-    },
-    projectNamespaceFullPath: {
-      default: '',
-    },
-    hasEpicsFeature: {
-      default: false,
     },
     getWorkItemTypeConfiguration: {
       default: () => {},
@@ -168,17 +162,9 @@ export default {
     contributionGuidelinesText: s__(
       'WorkItem|Please review the %{linkStart}contribution guidelines%{linkEnd} for this project.',
     ),
-    suggestionTitle: s__('WorkItem|Similar items'),
-    similarWorkItemHelpText: s__(
-      'WorkItem|These existing items have a similar title and may represent potential duplicates.',
-    ),
-    resolveOneThreadText: s__('WorkItem|Creating this %{workItemType} will resolve the thread in'),
-    resolveAllThreadsText: s__(
-      'WorkItem|Creating this %{workItemType} will resolve all threads in',
-    ),
   },
   props: {
-    alwaysShowWorkItemTypeSelect: {
+    confidential: {
       type: Boolean,
       required: false,
       default: false,
@@ -201,6 +187,16 @@ export default {
       required: false,
       default: false,
     },
+    hideNamespaceSelector: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    hideTypeSelector: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
     isGroup: {
       type: Boolean,
       required: false,
@@ -210,11 +206,6 @@ export default {
       type: String,
       required: false,
       default: '',
-    },
-    showProjectSelector: {
-      type: Boolean,
-      required: false,
-      default: false,
     },
     title: {
       type: String,
@@ -252,20 +243,6 @@ export default {
       required: false,
       default: false,
     },
-    namespaceFullName: {
-      type: String,
-      required: false,
-      default: '',
-    },
-    /**
-     * Shows the group/project selector and lets the user create the item in any
-     * namespace they have access to, instead of being limited to the current one.
-     */
-    allowAnyNamespace: {
-      type: Boolean,
-      required: false,
-      default: false,
-    },
     /**
      * Restricts the namespace selector to projects. Use for callers that can
      * only create work item types which do not exist at the group level.
@@ -282,17 +259,19 @@ export default {
     },
   },
   emits: [
-    'changeType',
-    'confirmCancel',
-    'discardDraft',
+    'change-type',
+    'confirm-cancel',
+    'discard-draft',
     'error',
-    'updateType',
+    'update-type',
     'work-item-created',
   ],
   data() {
     return {
+      availableFeatures: {},
       isTitleValid: true,
       isConfidential:
+        this.confidential ||
         Boolean(getParameterByName('vulnerability_id')) ||
         parseBoolean(getParameterByName('issue[confidential]')),
       isRelatedToItem: true,
@@ -300,9 +279,9 @@ export default {
       localDescription: this.description || '',
       error: null,
       workItem: {},
+      crmContactsWorkItem: {},
       namespace: null,
       workItemTypesConfiguration: {},
-      selectedProjectFullPath: this.initialSelectedProject(),
       selectedWorkItemTypeId: null,
       loading: false,
       initialLoadingWorkItem: true,
@@ -310,7 +289,6 @@ export default {
       initialLoadingWorkItemTypesConfiguration: true,
       selectedNamespacePath: this.initialSelectedProject(),
       selectedNamespaceObject: null,
-      showWorkItemTypeSelect: false,
       discussionToResolve: getParameterByName('discussion_to_resolve'),
       mergeRequestToResolveDiscussionsOf: getParameterByName('merge_request_id'),
       vulnerabilityId: getParameterByName('vulnerability_id'),
@@ -325,7 +303,6 @@ export default {
         return {
           fullPath: this.newWorkItemPath,
           iid: NEW_WORK_ITEM_IID,
-          useWorkItemFeatures: this.useWorkItemFeatures,
         };
       },
       skip() {
@@ -347,7 +324,7 @@ export default {
       },
       variables() {
         return {
-          fullPath: this.inputNamespacePath,
+          fullPath: this.selectedNamespacePath,
         };
       },
       update(data) {
@@ -371,7 +348,7 @@ export default {
       fetchPolicy: fetchPolicies.NETWORK_ONLY,
       variables() {
         return {
-          fullPath: this.inputNamespacePath,
+          fullPath: this.selectedNamespacePath,
           // Scoped to the selected namespace, not the page's, so it must not overwrite the
           // page namespace's filterable flags.
           // See issue https://gitlab.com/gitlab-org/gitlab/-/work_items/606810
@@ -394,12 +371,39 @@ export default {
         );
       },
     },
+    crmContactsWorkItem: {
+      query: workItemCrmContactsQuery,
+      fetchPolicy: fetchPolicies.CACHE_ONLY,
+      variables() {
+        return {
+          fullPath: this.newWorkItemPath,
+          iid: NEW_WORK_ITEM_IID,
+        };
+      },
+      skip() {
+        return this.skipWorkItemQuery;
+      },
+      update(data) {
+        return data?.namespace?.workItem ?? {};
+      },
+    },
+    availableFeatures: {
+      query: createWorkItemFeatures,
+      variables() {
+        return {
+          fullPath: this.fullPath,
+        };
+      },
+      update(data) {
+        return data?.namespace?.availableFeatures ?? {};
+      },
+    },
   },
   computed: {
     isNamespaceTypeGroup() {
       // When user selects a namespace from the Namespace selector dropdown,
       // selectedNamespaceObject is set to the full namespace object within
-      // handleNamespaceSelect called via the dropdown's `selectNamespace`
+      // handleNamespaceSelect called via the dropdown's `select-namespace`
       // event.
       // We check __typename === 'Group' to reliably identify groups
       // as there's no other field that can represent a group correctly.
@@ -407,9 +411,6 @@ export default {
         ? // eslint-disable-next-line no-underscore-dangle
           this.selectedNamespaceObject.__typename === 'Group'
         : this.isGroup;
-    },
-    useWorkItemFeatures() {
-      return Boolean(this.glFeatures.workItemFeaturesField);
     },
     workItemTypeConfiguration() {
       return this.getWorkItemTypeConfiguration?.(this.selectedWorkItemTypeName);
@@ -424,7 +425,7 @@ export default {
       });
     },
     newWorkItemPath() {
-      return newWorkItemFullPath(this.inputNamespacePath, this.selectedWorkItemTypeName);
+      return newWorkItemFullPath(this.selectedNamespacePath, this.selectedWorkItemTypeName);
     },
     canSetNewWorkItemMetadata() {
       return this.namespace?.userPermissions.setNewWorkItemMetadata;
@@ -436,7 +437,9 @@ export default {
     },
     isLoading() {
       return (
-        this.initialLoadingWorkItemTypes || (this.initialLoadingWorkItem && !this.skipWorkItemQuery)
+        this.initialLoadingWorkItemTypes ||
+        (this.initialLoadingWorkItem && !this.skipWorkItemQuery) ||
+        this.$apollo.queries.availableFeatures.loading
       );
     },
     isWorkItemTypesLoading() {
@@ -446,22 +449,19 @@ export default {
       );
     },
     skipWorkItemQuery() {
-      return !this.selectedProjectFullPath || !this.selectedWorkItemTypeName;
+      return !this.selectedNamespacePath || !this.selectedWorkItemTypeName;
     },
     hasWidgets() {
-      return (
-        this.workItem?.widgets?.length > 0 ||
-        (this.useWorkItemFeatures && Object.keys(this.workItem?.features || {}).length > 0)
-      );
+      return Object.keys(this.workItem?.features || {}).length > 0;
     },
     relatedItemId() {
       return this.relatedItem?.id;
     },
     relatedItemReference() {
-      return getDisplayReference(this.selectedProjectFullPath, this.relatedItem.reference);
+      return getDisplayReference(this.selectedNamespacePath, this.relatedItem.reference);
     },
     relatedItemType() {
-      return this.relatedItem?.type;
+      return lowercaseWorkItemType(this.relatedItem?.type);
     },
     workItemAssignees() {
       return findAssigneesWidget(this.workItem);
@@ -550,7 +550,7 @@ export default {
     },
     createWorkItemText() {
       return sprintf(s__('WorkItem|Create %{workItemType}'), {
-        workItemType: this.selectedWorkItemTypeName,
+        workItemType: lowercaseWorkItemType(this.selectedWorkItemTypeName),
       });
     },
     makeConfidentialText() {
@@ -563,7 +563,7 @@ export default {
     },
     titleText() {
       return sprintf(s__('WorkItem|New %{workItemType}'), {
-        workItemType: this.selectedWorkItemTypeName,
+        workItemType: lowercaseWorkItemType(this.selectedWorkItemTypeName),
       });
     },
     canUpdate() {
@@ -592,7 +592,10 @@ export default {
       return this.workItemMilestone?.milestone?.id || this.selectedParentMilestone?.id || null;
     },
     workItemCrmContactIds() {
-      return this.workItemCrmContacts?.contacts?.nodes?.map((item) => item.id) || [];
+      return (
+        findCrmContactsWidget(this.crmContactsWorkItem)?.contacts?.nodes?.map((item) => item.id) ||
+        []
+      );
     },
     workItemParent() {
       return this.workItemHierarchy?.parent || null;
@@ -609,15 +612,14 @@ export default {
       return this.localTitle || this.workItem?.title || this.title;
     },
     workItemDescription() {
-      const descriptionWidget = this.useWorkItemFeatures
-        ? this.workItem?.features?.description
-        : findWidget(WIDGET_TYPE_DESCRIPTION, this.workItem);
-      return this.localDescription || descriptionWidget?.description || this.description;
+      return (
+        this.localDescription ||
+        findDescriptionWidget(this.workItem)?.description ||
+        this.description
+      );
     },
     workItemStartAndDueDate() {
-      return this.useWorkItemFeatures
-        ? this.workItem.features?.startAndDueDate
-        : findWidget(WIDGET_TYPE_START_AND_DUE_DATE, this.workItem);
+      return findStartAndDueDateWidget(this.workItem);
     },
     workItemIterationId() {
       return this.workItemIteration?.iteration?.id;
@@ -650,10 +652,10 @@ export default {
     createWorkItemWarning() {
       const warning =
         this.numberOfDiscussionsResolved === '1'
-          ? this.$options.i18n.resolveOneThreadText
-          : this.$options.i18n.resolveAllThreadsText;
+          ? s__('WorkItem|Creating this %{workItemType} will resolve the thread in')
+          : s__('WorkItem|Creating this %{workItemType} will resolve all threads in');
       return sprintf(warning, {
-        workItemType: this.selectedWorkItemTypeName,
+        workItemType: lowercaseWorkItemType(this.selectedWorkItemTypeName),
       });
     },
     isFormFilled() {
@@ -691,18 +693,6 @@ export default {
     workItemCustomFields() {
       return findCustomFieldsWidget(this.workItem)?.customFieldValues ?? null;
     },
-    inputNamespacePath() {
-      if (this.shouldShowNamespaceSelector) {
-        return this.selectedNamespacePath;
-      }
-      return this.selectedProjectFullPath;
-    },
-    showItemTypeSelect() {
-      if (this.shouldShowNamespaceSelector) {
-        return true;
-      }
-      return this.showWorkItemTypeSelect || this.alwaysShowWorkItemTypeSelect;
-    },
     formButtonsClasses() {
       return this.isModal
         ? '-gl-mx-5 gl-px-5 gl-bg-overlap gl-py-3'
@@ -710,29 +700,35 @@ export default {
     },
     selectedProjectGroupPath() {
       // Eventually, we should be able to select both groups and projects from a single interface in consolidated list.
-      if (this.selectedProjectFullPath && this.selectedProjectFullPath.indexOf('/') === -1) {
-        return this.selectedProjectFullPath;
+      if (this.selectedNamespacePath && this.selectedNamespacePath.indexOf('/') === -1) {
+        return this.selectedNamespacePath;
       }
-      return this.selectedProjectFullPath
-        ? this.selectedProjectFullPath.substring(0, this.selectedProjectFullPath.lastIndexOf('/'))
+      return this.selectedNamespacePath
+        ? this.selectedNamespacePath.substring(0, this.selectedNamespacePath.lastIndexOf('/'))
         : this.groupPath;
     },
-    shouldShowNamespaceSelector() {
-      return this.allowAnyNamespace || (this.isGroup && this.hasEpicsFeature);
-    },
     namespaceSelectorLabel() {
-      return this.allowProjectsOnly ? __('Project') : __('Group/project');
+      return this.projectsOnly ? __('Project') : __('Group/project');
+    },
+    projectsOnly() {
+      // Epics are the only group-level work items right now. If the user cannot create epics,
+      // then do not show groups since the user will not be able to create epics.
+      if (!this.availableFeatures?.hasEpicsFeature) {
+        return true;
+      }
+
+      return this.allowProjectsOnly;
     },
     workItemWidgetsAutoSaveKey() {
       return getNewWorkItemWidgetsAutoSaveKey({
-        fullPath: this.inputNamespacePath,
+        fullPath: this.selectedNamespacePath,
         context: this.creationContext,
         relatedItemId: this.relatedItemId,
       });
     },
   },
   watch: {
-    inputNamespacePath() {
+    selectedNamespacePath() {
       // Reset configuration and types when namespace changes to prevent showing cached data from previous namespace
       this.workItemTypesConfiguration = {};
       this.initialLoadingWorkItemTypesConfiguration = true;
@@ -753,13 +749,13 @@ export default {
       as you can choose the work item type in the dropdown
     */
     selectedWorkItemTypeName(newValue) {
-      this.$emit('updateType', newValue);
+      this.$emit('update-type', newValue);
     },
     selectedWorkItemTypeId(newId) {
       if (newId) {
         // Whenever the ID changes, find the name and tell the parent
         const typeName = this.findWorkItemTypeById(newId)?.name;
-        this.$emit('changeType', typeName);
+        this.$emit('change-type', typeName);
       }
     },
   },
@@ -772,17 +768,8 @@ export default {
     this.setNumberOfDiscussionsResolved();
     addShortcutsExtension(ShortcutsWorkItems);
     new ZenMode(); // eslint-disable-line no-new
-
-    // Set focus on title field
-    this.$nextTick(async () => {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 250);
-      });
-
-      this.$refs.title?.focusInput?.();
-    });
   },
-  beforeDestroy() {
+  beforeUnmount() {
     document.removeEventListener('keydown', this.handleKeydown);
   },
   methods: {
@@ -806,7 +793,7 @@ export default {
           (type) => type?.name === WORK_ITEM_TYPE_NAME_ISSUE || type?.id === issueTypeGid,
         ) || this.creatableWorkItemTypes.at(0);
       this.selectedWorkItemTypeId = defaultSelectedWorkItemType?.id;
-      this.$emit('changeType', defaultSelectedWorkItemType?.name);
+      this.$emit('change-type', defaultSelectedWorkItemType?.name);
     },
     processWorkItemTypes() {
       // Only process if both queries have completed
@@ -837,7 +824,7 @@ export default {
 
       for (const workItemType of this.workItemTypes) {
         setNewWorkItemCache({
-          fullPath: this.inputNamespacePath,
+          fullPath: this.selectedNamespacePath,
           context: this.creationContext,
           widgetDefinitions: workItemType?.widgetDefinitions,
           workItemType: workItemType.name,
@@ -847,26 +834,17 @@ export default {
           workItemTitle,
           workItemDescription,
           confidential: this.isConfidential,
-          useWorkItemFeatures: this.useWorkItemFeatures,
         });
       }
 
-      const persistedTypeId = getLastUsedWorkItemTypeIdForNamespace(this.inputNamespacePath);
-
-      /**
-       * Override to use the preselected work item type when using creation context description checklist
-       * https://gitlab.com/gitlab-org/gitlab/-/work_items/585444
-       * We do not want the last work item type/ draft work item type overriding the valid
-       * child work item item in the task list
-       */
+      const persistedTypeId = getLastUsedWorkItemTypeIdForNamespace(this.selectedNamespacePath);
       const selectedWorkItemType =
-        persistedTypeId && this.creationContext !== CREATION_CONTEXT_DESCRIPTION_CHECKLIST
-          ? this.findCreatableWorkItemTypeById(persistedTypeId)
-          : this.findCreatableWorkItemType(this.preselectedWorkItemType);
+        this.findCreatableWorkItemType(this.preselectedWorkItemType) ||
+        this.findCreatableWorkItemTypeById(persistedTypeId);
 
       if (selectedWorkItemType) {
         updateDraftWorkItemType({
-          fullPath: this.inputNamespacePath,
+          fullPath: this.selectedNamespacePath,
           context: this.creationContext,
           relatedItemId: this.relatedItemId,
           workItemType: {
@@ -879,9 +857,8 @@ export default {
 
       if (selectedWorkItemType) {
         this.selectedWorkItemTypeId = selectedWorkItemType?.id;
-        this.$emit('changeType', selectedWorkItemType.name);
+        this.$emit('change-type', selectedWorkItemType.name);
       } else {
-        this.showWorkItemTypeSelect = true;
         this.setDefaultWorkItemType();
       }
     },
@@ -924,7 +901,7 @@ export default {
     },
     clearAutosaveDraft() {
       const fullDraftAutosaveKey = getNewWorkItemAutoSaveKey({
-        fullPath: this.inputNamespacePath,
+        fullPath: this.selectedNamespacePath,
         context: this.creationContext,
         workItemType: this.selectedWorkItemTypeName,
         relatedItemId: this.relatedItemId,
@@ -939,18 +916,17 @@ export default {
     },
     handleChangeType() {
       setNewWorkItemCache({
-        fullPath: this.inputNamespacePath,
+        fullPath: this.selectedNamespacePath,
         context: this.creationContext,
         widgetDefinitions: this.selectedWorkItemType?.widgetDefinitions || [],
         workItemType: this.selectedWorkItemTypeName,
         workItemTypeId: this.selectedWorkItemTypeId,
         workItemTypeIconName: this.selectedWorkItemTypeIconName,
         relatedItemId: this.relatedItemId,
-        useWorkItemFeatures: this.useWorkItemFeatures,
       });
 
       updateDraftWorkItemType({
-        fullPath: this.inputNamespacePath,
+        fullPath: this.selectedNamespacePath,
         context: this.creationContext,
         relatedItemId: this.relatedItemId,
         workItemType: {
@@ -960,7 +936,7 @@ export default {
         },
       });
 
-      this.$emit('changeType', this.selectedWorkItemTypeName);
+      this.$emit('change-type', this.selectedWorkItemTypeName);
     },
     async updateDraftData(type, value) {
       // loading is set to true at the start of createWorkItem and intentionally
@@ -996,7 +972,7 @@ export default {
       const workItemCreateInput = {
         title: this.workItemTitle,
         workItemTypeId: this.selectedWorkItemTypeId,
-        namespacePath: this.inputNamespacePath || this.fullPath,
+        namespacePath: this.selectedNamespacePath || this.fullPath,
         confidential: this.workItem.confidential,
         descriptionWidget: {
           description: this.workItemDescription || '',
@@ -1128,6 +1104,13 @@ export default {
             };
           }
 
+          if (field.customField.fieldType === CUSTOM_FIELDS_TYPE_DATE) {
+            return {
+              customFieldId: field.customField.id,
+              dateValue: field.value,
+            };
+          }
+
           const selectedOptionsIds = field.selectedOptions?.map(({ id }) => id);
           return {
             customFieldId: field.customField.id,
@@ -1145,7 +1128,6 @@ export default {
             input: {
               ...workItemCreateInput,
             },
-            useWorkItemFeatures: this.useWorkItemFeatures,
           },
           update: (store, { data: { workItemCreate } }) => {
             const { workItem } = workItemCreate;
@@ -1167,7 +1149,10 @@ export default {
           throw new Error(data.workItemCreate.errors);
         }
 
-        setLastUsedWorkItemTypeIdForNamespace(this.selectedWorkItemTypeId, this.inputNamespacePath);
+        setLastUsedWorkItemTypeIdForNamespace(
+          this.selectedWorkItemTypeId,
+          this.selectedNamespacePath,
+        );
 
         this.clearAutosaveDraft();
 
@@ -1191,11 +1176,10 @@ export default {
           mutation: updateNewWorkItemMutation,
           variables: {
             input: {
-              fullPath: this.inputNamespacePath,
+              fullPath: this.selectedNamespacePath,
               context: this.creationContext,
               workItemType: this.selectedWorkItemTypeName,
               relatedItemId: this.relatedItemId,
-              useWorkItemFeatures: this.useWorkItemFeatures,
               ...input,
             },
           },
@@ -1211,9 +1195,9 @@ export default {
        * if they want to discard the draft
        */
       if (this.isFormFilled) {
-        this.$emit('confirmCancel');
+        this.$emit('confirm-cancel');
       } else {
-        this.$emit('discardDraft');
+        this.$emit('discard-draft');
         this.handleDiscardDraft();
       }
     },
@@ -1223,14 +1207,13 @@ export default {
       const selectedWorkItemWidgets = this.selectedWorkItemType?.widgetDefinitions || [];
 
       setNewWorkItemCache({
-        fullPath: this.inputNamespacePath,
+        fullPath: this.selectedNamespacePath,
         context: this.creationContext,
         widgetDefinitions: selectedWorkItemWidgets,
         workItemType: this.selectedWorkItemTypeName,
         workItemTypeId: this.selectedWorkItemTypeId,
         workItemTypeIconName: this.selectedWorkItemTypeIconName,
         relatedItemId: this.relatedItemId,
-        useWorkItemFeatures: this.useWorkItemFeatures,
       });
     },
     onParentMilestone(parentMilestone) {
@@ -1245,53 +1228,37 @@ export default {
 <template>
   <work-item-metadata-provider :full-path="fullPath" :include-filterable-flags="false">
     <form @submit.prevent="createWorkItem">
-      <work-item-loading v-if="isLoading" class="gl-mt-5" />
-      <template v-else>
-        <gl-alert v-if="error" class="gl-mb-3" variant="danger" @dismiss="error = null">
-          {{ error }}
-        </gl-alert>
-        <page-heading v-if="!hideFormTitle" :heading="titleText" />
+      <detail-layout :heading="titleText" :hide-page-heading="hideFormTitle" :loading="isLoading">
+        <template #loading>
+          <work-item-loading class="gl-mt-5" />
+        </template>
+
+        <template v-if="error" #alerts>
+          <gl-alert variant="danger" @dismiss="error = null">
+            {{ error }}
+          </gl-alert>
+        </template>
 
         <div class="gl-flex gl-items-center gl-gap-4">
-          <template v-if="shouldShowNamespaceSelector">
-            <gl-form-group
-              class="gl-mr-4 gl-max-w-26 gl-flex-grow"
-              :label="namespaceSelectorLabel"
-              label-for="create-work-item-namespace"
-              data-testid="work-item-namespace-form-group"
-            >
-              <work-item-namespace-listbox
-                v-model="selectedNamespacePath"
-                :full-path="fullPath"
-                :is-group="isGroup"
-                :limit-to-current-namespace="!allowAnyNamespace"
-                :projects-only="allowProjectsOnly"
-                toggle-id="create-work-item-namespace"
-                @selectNamespace="handleNamespaceSelect"
-              />
-            </gl-form-group>
-          </template>
-
-          <template v-else>
-            <gl-form-group
-              v-if="showProjectSelector"
-              class="gl-max-w-26 gl-flex-grow"
-              :label="__('Project')"
-              label-for="create-work-item-project"
-            >
-              <work-item-projects-listbox
-                v-model="selectedProjectFullPath"
-                :full-path="fullPath"
-                :is-group="isGroup"
-                :current-project-name="namespaceFullName"
-                :project-namespace-full-path="projectNamespaceFullPath"
-                toggle-id="create-work-item-project"
-              />
-            </gl-form-group>
-          </template>
+          <gl-form-group
+            v-if="!hideNamespaceSelector"
+            class="gl-mr-4 gl-max-w-26 gl-flex-grow"
+            :label="namespaceSelectorLabel"
+            label-for="create-work-item-namespace"
+            data-testid="work-item-namespace-form-group"
+          >
+            <work-item-namespace-listbox
+              v-model="selectedNamespacePath"
+              :full-path="fullPath"
+              :is-group="isGroup"
+              :projects-only="projectsOnly"
+              toggle-id="create-work-item-namespace"
+              @select-namespace="handleNamespaceSelect"
+            />
+          </gl-form-group>
 
           <gl-form-group
-            v-if="showItemTypeSelect"
+            v-if="!hideTypeSelector"
             class="gl-max-w-26 gl-flex-grow"
             label-class="!gl-pb-0"
           >
@@ -1313,21 +1280,24 @@ export default {
             />
           </gl-form-group>
         </div>
-        <div data-testid="work-item-overview" class="work-item-overview gl-mb-3">
+        <div data-testid="work-item-overview" class="gl-mb-3 gl-min-h-30">
           <template v-if="selectedWorkItemTypeId">
             <work-item-title
-              ref="title"
               data-testid="title-input"
               is-editing
               :is-valid="isTitleValid"
               :title="workItemTitle"
-              @updateDraft="updateDraftData('title', $event)"
+              @update-draft="updateDraftData('title', $event)"
             />
             <title-suggestions
-              :project-path="selectedProjectFullPath"
+              :project-path="selectedNamespacePath"
               :search="workItemTitle"
-              :help-text="$options.i18n.similarWorkItemHelpText"
-              :title="$options.i18n.suggestionTitle"
+              :help-text="
+                s__(
+                  'WorkItem|These existing items have a similar title and may represent potential duplicates.',
+                )
+              "
+              :title="s__('WorkItem|Similar items')"
             />
 
             <section>
@@ -1338,7 +1308,7 @@ export default {
                 :is-group="isNamespaceTypeGroup"
                 :autofocus="false"
                 :description="workItemDescription"
-                :full-path="inputNamespacePath"
+                :full-path="selectedNamespacePath"
                 :show-buttons-below-field="false"
                 :hide-fullscreen-markdown-button="isModal"
                 :new-work-item-type="selectedWorkItemTypeName"
@@ -1347,7 +1317,7 @@ export default {
                 :work-item-widgets-auto-save-key="workItemWidgetsAutoSaveKey"
                 @error="updateError = $event"
                 @cancel-create="handleCancelClick"
-                @updateDraft="updateDraftData('description', $event)"
+                @update-draft="updateDraftData('description', $event)"
               />
               <div
                 v-if="numberOfDiscussionsResolved && resolvingMRDiscussionLink"
@@ -1391,216 +1361,178 @@ export default {
                 </gl-sprintf>
               </gl-form-checkbox>
             </section>
-            <aside
-              v-if="hasWidgets"
-              data-testid="work-item-overview-right-sidebar"
-              class="work-item-overview-right-sidebar gl-px-3"
-              :class="{ 'is-modal': true }"
-            >
-              <template v-if="canSetNewWorkItemMetadata">
-                <work-item-status
-                  v-if="workItemStatus"
-                  class="work-item-attributes-item"
-                  :can-update="canUpdate"
-                  :full-path="inputNamespacePath"
-                  :is-group="isNamespaceTypeGroup"
-                  :work-item-id="workItemId"
-                  :work-item-iid="workItemIid"
-                  :work-item-type="selectedWorkItemTypeName"
-                  @update-widget-draft="handleUpdateWidgetDraft"
-                  @error="$emit('error', $event)"
-                />
-                <work-item-assignees
-                  v-if="workItemAssignees"
-                  class="js-assignee work-item-attributes-item"
-                  :can-update="canUpdate"
-                  :full-path="inputNamespacePath"
-                  :is-group="isNamespaceTypeGroup"
-                  :work-item-id="workItemId"
-                  :assignees="workItemAssignees.assignees.nodes"
-                  :participants="workItemParticipantNodes"
-                  :allows-multiple-assignees="workItemAssignees.allowsMultipleAssignees"
-                  :work-item-type="selectedWorkItemTypeName"
-                  :can-invite-members="workItemAssignees.canInviteMembers"
-                  @update-widget-draft="handleUpdateWidgetDraft"
-                  @error="$emit('error', $event)"
-                />
-                <work-item-labels
-                  v-if="workItemLabels"
-                  class="js-labels work-item-attributes-item"
-                  :can-update="canUpdate"
-                  :full-path="inputNamespacePath"
-                  :is-group="isNamespaceTypeGroup"
-                  :work-item-id="workItemId"
-                  :work-item-iid="workItemIid"
-                  :work-item-type="selectedWorkItemTypeName"
-                  @update-widget-draft="handleUpdateWidgetDraft"
-                  @error="$emit('error', $event)"
-                />
-                <work-item-parent
-                  v-if="showParentAttribute"
-                  class="work-item-attributes-item"
-                  :can-update="canUpdate"
-                  :work-item-id="workItemId"
-                  :work-item-type="selectedWorkItemTypeName"
-                  :group-path="selectedProjectGroupPath"
-                  :full-path="inputNamespacePath"
-                  :parent="workItemParent"
-                  :allowed-parent-types-for-new-work-item="allowedParentTypesForSelectedType"
-                  @update-widget-draft="handleUpdateWidgetDraft"
-                  @error="$emit('error', $event)"
-                  @parentMilestone="onParentMilestone"
-                />
-                <work-item-weight
-                  v-if="workItemWeight"
-                  class="work-item-attributes-item"
-                  :can-update="canUpdate"
-                  :widget="workItemWeight"
-                  :work-item-id="workItemId"
-                  :work-item-iid="workItemIid"
-                  :work-item-type="selectedWorkItemTypeName"
-                  @update-widget-draft="handleUpdateWidgetDraft"
-                  @error="$emit('error', $event)"
-                />
-                <work-item-milestone
-                  v-if="workItemMilestone"
-                  class="js-milestone work-item-attributes-item"
-                  :is-group="isNamespaceTypeGroup"
-                  :full-path="inputNamespacePath"
-                  :work-item-id="workItemId"
-                  :work-item-iid="workItemIid"
-                  :work-item-milestone="workItemMilestone.milestone || selectedParentMilestone"
-                  :work-item-type="selectedWorkItemTypeName"
-                  :can-update="canUpdate"
-                  @update-widget-draft="handleUpdateWidgetDraft"
-                  @error="$emit('error', $event)"
-                  @parentMilestone="onParentMilestone"
-                />
-                <work-item-iteration
-                  v-if="workItemIteration"
-                  class="work-item-attributes-item"
-                  :full-path="inputNamespacePath"
-                  :is-group="isNamespaceTypeGroup"
-                  :iteration="workItemIteration.iteration"
-                  :can-update="canUpdate"
-                  :work-item-id="workItemId"
-                  :work-item-iid="workItemIid"
-                  :work-item-type="selectedWorkItemTypeName"
-                  @update-widget-draft="handleUpdateWidgetDraft"
-                  @error="$emit('error', $event)"
-                />
-                <work-item-dates
-                  v-if="workItemStartAndDueDate"
-                  class="work-item-attributes-item"
-                  :can-update="canUpdate"
-                  :start-date="workItemStartAndDueDate.startDate"
-                  :due-date="workItemStartAndDueDate.dueDate"
-                  :is-fixed="workItemStartAndDueDate.isFixed"
-                  :should-roll-up="shouldDatesRollup"
-                  :work-item-type="selectedWorkItemTypeName"
-                  :work-item="workItem"
-                  @update-widget-draft="handleUpdateWidgetDraft"
-                  @error="$emit('error', $event)"
-                />
-                <work-item-health-status
-                  v-if="workItemHealthStatus"
-                  class="work-item-attributes-item"
-                  :work-item-id="workItemId"
-                  :work-item-iid="workItemIid"
-                  :work-item-type="selectedWorkItemTypeName"
-                  :full-path="inputNamespacePath"
-                  :is-work-item-closed="false"
-                  @update-widget-draft="handleUpdateWidgetDraft"
-                  @error="$emit('error', $event)"
-                />
-                <work-item-color
-                  v-if="workItemColor"
-                  class="work-item-attributes-item"
-                  :work-item="workItem"
-                  :can-update="canUpdate"
-                  @update-widget-draft="handleUpdateWidgetDraft"
-                  @error="$emit('error', $event)"
-                />
-                <work-item-custom-fields
-                  v-if="workItemCustomFields"
-                  :work-item-id="workItemId"
-                  :work-item-type="selectedWorkItemTypeName"
-                  :custom-fields="workItemCustomFields"
-                  :can-update="canUpdate"
-                  @update-widget-draft="handleUpdateWidgetDraft"
-                  @error="$emit('error', $event)"
-                />
-                <work-item-crm-contacts
-                  v-if="workItemCrmContacts"
-                  class="work-item-attributes-item"
-                  :full-path="inputNamespacePath"
-                  :work-item-id="workItemId"
-                  :work-item-iid="workItemIid"
-                  :work-item-type="selectedWorkItemTypeName"
-                  @update-widget-draft="handleUpdateWidgetDraft"
-                  @error="$emit('error', $event)"
-                />
-              </template>
-              <template v-else>
-                <strong>
-                  <gl-icon name="information-o" />
-                  {{ s__('WorkItem|Limited access') }}
-                </strong>
-                <div>{{ noMetadataSetPermissionMessage }}</div>
-              </template>
-            </aside>
           </template>
         </div>
-        <div
-          class="gl-border-t gl-sticky gl-bottom-0 gl-z-1 gl-flex gl-flex-col gl-justify-between gl-gap-2 @sm:gl-flex-row @sm:gl-items-center"
-          :class="formButtonsClasses"
-          data-testid="form-buttons"
-        >
-          <!-- We're duplicating information here in a different order, rather than reordering with CSS, to maintain correct tab ordering for accessibility -->
-          <!-- In modal, contribution guidelines come first; in standalone page, buttons come first -->
-          <div v-if="isModal">
-            <div v-if="contributionGuidePath" class="gl-text-sm">
-              <gl-sprintf :message="$options.i18n.contributionGuidelinesText">
-                <template #link="{ content }">
-                  <gl-link class="gl-font-bold" :href="contributionGuidePath">
-                    {{ content }}
-                  </gl-link>
-                </template>
-              </gl-sprintf>
-            </div>
-          </div>
 
-          <!-- In modal, "Cancel" is first; in standalone page, "Create" is first -->
-          <div class="gl-flex gl-justify-end gl-gap-3">
-            <gl-button
-              v-if="isModal"
-              type="button"
-              data-testid="cancel-button"
-              @click="handleCancelClick"
-            >
-              {{ __('Cancel') }}
-            </gl-button>
-            <gl-button
-              type="submit"
-              variant="confirm"
-              :disabled="!isTitleValid"
-              :loading="loading"
-              class="js-no-auto-disable"
-              data-testid="create-button"
-            >
-              {{ createWorkItemText }}
-            </gl-button>
-            <gl-button
-              v-if="!isModal"
-              type="button"
-              data-testid="cancel-button"
-              @click="handleCancelClick"
-            >
-              {{ __('Cancel') }}
-            </gl-button>
+        <template v-if="selectedWorkItemTypeId && hasWidgets" #sidebar>
+          <div
+            data-testid="work-item-overview-right-sidebar"
+            class="work-item-overview-right-sidebar"
+          >
+            <template v-if="canSetNewWorkItemMetadata">
+              <work-item-status
+                v-if="workItemStatus"
+                class="gl-detail-layout-sidebar-item"
+                :can-update="canUpdate"
+                :full-path="selectedNamespacePath"
+                :is-group="isNamespaceTypeGroup"
+                :work-item-id="workItemId"
+                :work-item-iid="workItemIid"
+                :work-item-type="selectedWorkItemTypeName"
+                @update-widget-draft="handleUpdateWidgetDraft"
+                @error="$emit('error', $event)"
+              />
+              <work-item-assignees
+                v-if="workItemAssignees"
+                class="js-assignee gl-detail-layout-sidebar-item"
+                :can-update="canUpdate"
+                :full-path="selectedNamespacePath"
+                :is-group="isNamespaceTypeGroup"
+                :work-item-id="workItemId"
+                :assignees="workItemAssignees.assignees.nodes"
+                :participants="workItemParticipantNodes"
+                :allows-multiple-assignees="workItemAssignees.allowsMultipleAssignees"
+                :work-item-type="selectedWorkItemTypeName"
+                :can-invite-members="workItemAssignees.canInviteMembers"
+                @update-widget-draft="handleUpdateWidgetDraft"
+                @error="$emit('error', $event)"
+              />
+              <work-item-labels
+                v-if="workItemLabels"
+                class="js-labels gl-detail-layout-sidebar-item"
+                :can-update="canUpdate"
+                :full-path="selectedNamespacePath"
+                :is-group="isNamespaceTypeGroup"
+                :work-item-id="workItemId"
+                :work-item-iid="workItemIid"
+                :work-item-type="selectedWorkItemTypeName"
+                @update-widget-draft="handleUpdateWidgetDraft"
+                @error="$emit('error', $event)"
+              />
+              <work-item-parent
+                v-if="showParentAttribute"
+                class="gl-detail-layout-sidebar-item"
+                :can-update="canUpdate"
+                :work-item-id="workItemId"
+                :work-item-type="selectedWorkItemTypeName"
+                :group-path="selectedProjectGroupPath"
+                :full-path="selectedNamespacePath"
+                :parent="workItemParent"
+                :allowed-parent-types-for-new-work-item="allowedParentTypesForSelectedType"
+                @update-widget-draft="handleUpdateWidgetDraft"
+                @error="$emit('error', $event)"
+                @parent-milestone="onParentMilestone"
+              />
+              <work-item-weight
+                v-if="workItemWeight"
+                class="gl-detail-layout-sidebar-item"
+                :can-update="canUpdate"
+                :widget="workItemWeight"
+                :work-item-id="workItemId"
+                :work-item-iid="workItemIid"
+                :work-item-type="selectedWorkItemTypeName"
+                @update-widget-draft="handleUpdateWidgetDraft"
+                @error="$emit('error', $event)"
+              />
+              <work-item-milestone
+                v-if="workItemMilestone"
+                class="js-milestone gl-detail-layout-sidebar-item"
+                :is-group="isNamespaceTypeGroup"
+                :full-path="selectedNamespacePath"
+                :work-item-id="workItemId"
+                :work-item-iid="workItemIid"
+                :work-item-milestone="workItemMilestone.milestone || selectedParentMilestone"
+                :work-item-type="selectedWorkItemTypeName"
+                :can-update="canUpdate"
+                @update-widget-draft="handleUpdateWidgetDraft"
+                @error="$emit('error', $event)"
+                @parent-milestone="onParentMilestone"
+              />
+              <work-item-iteration
+                v-if="workItemIteration"
+                class="gl-detail-layout-sidebar-item"
+                :full-path="selectedNamespacePath"
+                :is-group="isNamespaceTypeGroup"
+                :iteration="workItemIteration.iteration"
+                :can-update="canUpdate"
+                :work-item-id="workItemId"
+                :work-item-iid="workItemIid"
+                :work-item-type="selectedWorkItemTypeName"
+                @update-widget-draft="handleUpdateWidgetDraft"
+                @error="$emit('error', $event)"
+              />
+              <work-item-dates
+                v-if="workItemStartAndDueDate"
+                class="gl-detail-layout-sidebar-item"
+                :can-update="canUpdate"
+                :start-date="workItemStartAndDueDate.startDate"
+                :due-date="workItemStartAndDueDate.dueDate"
+                :is-fixed="workItemStartAndDueDate.isFixed"
+                :should-roll-up="shouldDatesRollup"
+                :work-item-type="selectedWorkItemTypeName"
+                :work-item="workItem"
+                @update-widget-draft="handleUpdateWidgetDraft"
+                @error="$emit('error', $event)"
+              />
+              <work-item-health-status
+                v-if="workItemHealthStatus"
+                class="gl-detail-layout-sidebar-item"
+                :work-item-id="workItemId"
+                :work-item-iid="workItemIid"
+                :work-item-type="selectedWorkItemTypeName"
+                :full-path="selectedNamespacePath"
+                :is-work-item-closed="false"
+                @update-widget-draft="handleUpdateWidgetDraft"
+                @error="$emit('error', $event)"
+              />
+              <work-item-color
+                v-if="workItemColor"
+                class="gl-detail-layout-sidebar-item"
+                :work-item="workItem"
+                :can-update="canUpdate"
+                @update-widget-draft="handleUpdateWidgetDraft"
+                @error="$emit('error', $event)"
+              />
+              <work-item-custom-fields
+                v-if="workItemCustomFields"
+                :work-item-id="workItemId"
+                :work-item-type="selectedWorkItemTypeName"
+                :custom-fields="workItemCustomFields"
+                :can-update="canUpdate"
+                @update-widget-draft="handleUpdateWidgetDraft"
+                @error="$emit('error', $event)"
+              />
+              <work-item-crm-contacts
+                v-if="workItemCrmContacts"
+                class="gl-detail-layout-sidebar-item"
+                :full-path="selectedNamespacePath"
+                :work-item-id="workItemId"
+                :work-item-iid="workItemIid"
+                :work-item-type="selectedWorkItemTypeName"
+                @update-widget-draft="handleUpdateWidgetDraft"
+                @error="$emit('error', $event)"
+              />
+            </template>
+            <template v-else>
+              <strong>
+                <gl-icon name="information-o" />
+                {{ s__('WorkItem|Limited access') }}
+              </strong>
+              <div>{{ noMetadataSetPermissionMessage }}</div>
+            </template>
           </div>
-
-          <div v-if="contributionGuidePath && !isModal" class="gl-text-sm">
+        </template>
+      </detail-layout>
+      <div
+        v-if="!isLoading"
+        class="gl-border-t gl-sticky gl-bottom-0 gl-z-1 gl-flex gl-flex-col gl-justify-between gl-gap-2 @sm:gl-flex-row @sm:gl-items-center"
+        :class="formButtonsClasses"
+        data-testid="form-buttons"
+      >
+        <!-- We're duplicating information here in a different order, rather than reordering with CSS, to maintain correct tab ordering for accessibility -->
+        <!-- In modal, contribution guidelines come first; in standalone page, buttons come first -->
+        <div v-if="isModal">
+          <div v-if="contributionGuidePath" class="gl-text-sm">
             <gl-sprintf :message="$options.i18n.contributionGuidelinesText">
               <template #link="{ content }">
                 <gl-link class="gl-font-bold" :href="contributionGuidePath">
@@ -1610,7 +1542,47 @@ export default {
             </gl-sprintf>
           </div>
         </div>
-      </template>
+
+        <!-- In modal, "Cancel" is first; in standalone page, "Create" is first -->
+        <div class="gl-flex gl-justify-end gl-gap-3">
+          <gl-button
+            v-if="isModal"
+            type="button"
+            data-testid="cancel-button"
+            @click="handleCancelClick"
+          >
+            {{ __('Cancel') }}
+          </gl-button>
+          <gl-button
+            type="submit"
+            variant="confirm"
+            :disabled="!isTitleValid"
+            :loading="loading"
+            class="js-no-auto-disable"
+            data-testid="create-button"
+          >
+            {{ createWorkItemText }}
+          </gl-button>
+          <gl-button
+            v-if="!isModal"
+            type="button"
+            data-testid="cancel-button"
+            @click="handleCancelClick"
+          >
+            {{ __('Cancel') }}
+          </gl-button>
+        </div>
+
+        <div v-if="contributionGuidePath && !isModal" class="gl-text-sm">
+          <gl-sprintf :message="$options.i18n.contributionGuidelinesText">
+            <template #link="{ content }">
+              <gl-link class="gl-font-bold" :href="contributionGuidePath">
+                {{ content }}
+              </gl-link>
+            </template>
+          </gl-sprintf>
+        </div>
+      </div>
     </form>
   </work-item-metadata-provider>
 </template>

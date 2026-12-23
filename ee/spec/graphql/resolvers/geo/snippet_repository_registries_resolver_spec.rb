@@ -3,5 +3,5 @@
 require 'spec_helper'
 
 RSpec.describe Resolvers::Geo::SnippetRepositoryRegistriesResolver, feature_category: :geo_replication do
-  it_behaves_like 'a Geo registries resolver', :geo_snippet_repository_registry
+  it_behaves_like 'a Geo registries resolver'
 end

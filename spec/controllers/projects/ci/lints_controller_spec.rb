@@ -105,6 +105,16 @@ RSpec.describe Projects::Ci::LintsController, feature_category: :pipeline_compos
 
       it_behaves_like 'returns a successful validation'
 
+      it 'passes the web surface to the linter' do
+        expect(Gitlab::Ci::Lint).to receive(:new)
+          .with(project: project, current_user: user, surface: :web_lint_page)
+          .and_call_original
+
+        subject
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
       context 'using legacy validation (YamlProcessor)' do
         it_behaves_like 'returns a successful validation'
 
@@ -232,39 +242,15 @@ RSpec.describe Projects::Ci::LintsController, feature_category: :pipeline_compos
         stub_application_setting(ci_lint_limit_per_user: 1)
       end
 
-      context 'when ci_enforce_ci_lint_rate_limit is enabled' do
-        it 'returns 429 Too Many Requests after the limit is hit', :aggregate_failures do
-          post :create, params: params
-          expect(response).to have_gitlab_http_status(:ok)
+      it 'returns 429 Too Many Requests after the limit is hit', :aggregate_failures do
+        post :create, params: params
+        expect(response).to have_gitlab_http_status(:ok)
 
-          post :create, params: params
-          expect(response).to have_gitlab_http_status(:too_many_requests)
-          expect(response).to have_attributes(content_type: a_string_including('application/json'))
-          expect(json_response['error']).to be_present
-          expect(response.headers['Retry-After']).to be_present
-        end
-      end
-
-      context 'when ci_enforce_ci_lint_rate_limit is disabled (log-only mode)' do
-        before do
-          stub_feature_flags(ci_enforce_ci_lint_rate_limit: false)
-        end
-
-        it 'does not block requests over the limit', :aggregate_failures do
-          post :create, params: params
-          expect(response).to have_gitlab_http_status(:ok)
-
-          post :create, params: params
-          expect(response).to have_gitlab_http_status(:ok)
-        end
-
-        it 'still checks (and increments) the rate limit counter' do
-          expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-            .with(:ci_lint, scope: [user])
-            .and_call_original
-
-          post :create, params: params
-        end
+        post :create, params: params
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response).to have_attributes(content_type: a_string_including('application/json'))
+        expect(json_response['error']).to be_present
+        expect(response.headers['Retry-After']).to be_present
       end
     end
   end

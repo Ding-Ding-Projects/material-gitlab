@@ -11,37 +11,34 @@ module EE
       prepended do
         include DescriptionDiffActions
         include GeoInstrumentation
-        include Observability::ObservabilityIssuesHelper
+        include ::Observability::ObservabilityIssuesHelper
         include EpicParamActions
 
         before_action :disable_query_limiting_ee, only: [:update, :bulk_update]
 
         before_action only: [:new, :create, :show] do
-          if can?(current_user, :generate_description, project)
-            push_licensed_feature(:generate_description, project)
-          end
+          push_licensed_feature(:generate_description, project) if can?(current_user, :generate_description, project)
         end
 
         before_action only: :new do
           if can?(current_user, :read_observability, project)
-            @observability_values = gather_observability_values(params)
+            @observability_values = gather_observability_values(
+              params.permit(:observability_metric_details, :observability_log_details, :observability_trace_details)
+            )
           end
         end
 
         before_action only: :show do
           push_licensed_feature(:escalation_policies, project)
 
-          if can?(current_user, :summarize_comments, issue)
-            push_licensed_feature(:summarize_comments, project)
-          end
+          push_licensed_feature(:summarize_comments, project) if can?(current_user, :summarize_comments, issue)
 
           push_frontend_ability(ability: :summarize_comments, resource: issue, user: current_user)
-          push_frontend_ability(ability: :measure_comment_temperature, resource: issue, user: current_user)
         end
 
         before_action :redirect_if_test_case, only: [:show]
 
-        before_action only: [:index, :show] do
+        before_action only: [:show] do
           push_force_frontend_feature_flag(:okrs_mvc, !!project&.okrs_mvc_feature_flag_enabled?)
           push_licensed_feature(:okrs, project)
         end
@@ -89,6 +86,16 @@ module EE
       def create_vulnerability_issue_feedback(issue)
         return unless issue.persisted? && vulnerability
 
+        link_result = ::VulnerabilityIssueLinks::CreateService.new(
+          current_user, vulnerability, issue, link_type: ::Vulnerabilities::IssueLink.link_types[:created]
+        ).execute
+
+        if link_result.error?
+          flash[:raw] = render_vulnerability_link_alert.html_safe
+          return
+        end
+
+        # Dual-write until https://gitlab.com/gitlab-org/gitlab/-/work_items/324899 removes the Feedback create service.
         result = VulnerabilityFeedback::CreateService.new(
           issue.project,
           current_user,
@@ -125,6 +132,7 @@ module EE
 
       def redirect_if_test_case
         return unless issue.work_item_type&.test_case?
+        return unless issue.require_legacy_views?
 
         redirect_to project_quality_test_case_path(project, issue)
       end

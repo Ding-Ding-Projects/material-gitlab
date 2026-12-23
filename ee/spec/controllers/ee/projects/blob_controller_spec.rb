@@ -55,18 +55,81 @@ RSpec.describe Projects::BlobController, feature_category: :source_code_manageme
         @request.env['HTTP_REFERER'] = "#{@request.url}#{search_path}?scope=blobs" # rubocop:disable RSpec/InstanceVariable -- We need to test referer
       end
 
-      it 'calls ProjectIndexIntegrityWorker' do
-        expect(::Search::ProjectIndexIntegrityWorker).to receive(:perform_async).with(project.id,
-          { force_repair_blobs: true }).once
-        get(:show, params: params)
-      end
-
-      context 'when project is missing' do
-        let(:params) { { namespace_id: project.namespace, project_id: non_existing_record_id, id: id } }
-
+      context 'when user is not signed in' do
         it 'does not call ProjectIndexIntegrityWorker' do
           expect(::Search::ProjectIndexIntegrityWorker).not_to receive(:perform_async)
           get(:show, params: params)
+        end
+      end
+
+      context 'when user is signed in', :clean_gitlab_redis_rate_limiting do
+        let(:user) { create(:user) }
+
+        before do
+          sign_in(user)
+        end
+
+        it 'calls ProjectIndexIntegrityWorker' do
+          expect(::Search::ProjectIndexIntegrityWorker).to receive(:perform_async).with(project.id,
+            { force_repair_blobs: true }).once
+          get(:show, params: params)
+        end
+
+        it 'does not call ProjectIndexIntegrityWorker again within the rate limit window', :aggregate_failures do
+          expect(::Search::ProjectIndexIntegrityWorker).to receive(:perform_async).once
+          get(:show, params: params)
+
+          expect(::Search::ProjectIndexIntegrityWorker).not_to receive(:perform_async)
+          get(:show, params: params)
+        end
+
+        it 'calls ProjectIndexIntegrityWorker again after the rate limit window expires', :aggregate_failures do
+          expect(::Search::ProjectIndexIntegrityWorker).to receive(:perform_async).once
+          get(:show, params: params)
+
+          # cleaning redis' keys to simulate the expiration in-between
+          redis_rate_limiting_cleanup!
+
+          expect(::Search::ProjectIndexIntegrityWorker).to receive(:perform_async).once
+          get(:show, params: params)
+        end
+
+        context 'when user cannot read the repository' do
+          let(:project) do
+            create(:project, :public, :repository, repository_access_level: ProjectFeature::PRIVATE)
+          end
+
+          it 'does not call ProjectIndexIntegrityWorker' do
+            expect(::Search::ProjectIndexIntegrityWorker).not_to receive(:perform_async)
+            get(:show, params: params)
+          end
+        end
+
+        context 'when project is missing' do
+          let(:params) { { namespace_id: project.namespace, project_id: non_existing_record_id, id: id } }
+
+          it 'does not call ProjectIndexIntegrityWorker' do
+            expect(::Search::ProjectIndexIntegrityWorker).not_to receive(:perform_async)
+            get(:show, params: params)
+          end
+        end
+
+        context 'when the request is repository-read rate limited' do
+          let(:id) { 'master/README.md' }
+
+          before do
+            allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+            allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+              .with(:repository_read, any_args).and_return(true)
+          end
+
+          it 'does not call ProjectIndexIntegrityWorker', :aggregate_failures do
+            expect(::Search::ProjectIndexIntegrityWorker).not_to receive(:perform_async)
+
+            get(:show, params: params)
+
+            expect(response).to have_gitlab_http_status(:too_many_requests)
+          end
         end
       end
     end

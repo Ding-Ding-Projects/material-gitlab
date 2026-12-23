@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Reports::TestFailureHistory, :aggregate_failures do
+RSpec.describe Gitlab::Ci::Reports::TestFailureHistory, :aggregate_failures, feature_category: :code_testing do
   include TestReportsHelper
 
   describe '#load!' do

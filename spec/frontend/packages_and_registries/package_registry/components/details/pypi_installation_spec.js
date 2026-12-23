@@ -73,10 +73,14 @@ password = <your personal access token>`;
       });
     });
 
-    it('does not have a link to personal access token docs when package is public', () => {
-      createComponent({ publicPackage: true });
+    describe('when package is public', () => {
+      beforeEach(() => {
+        createComponent({ publicPackage: true });
+      });
 
-      expect(findAccessTokenLink().exists()).toBe(false);
+      it('does not have a link to personal access token docs', () => {
+        expect(findAccessTokenLink().exists()).toBe(false);
+      });
     });
 
     it('has a link to the docs', () => {

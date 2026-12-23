@@ -19,7 +19,7 @@ RSpec.describe Mutations::IncidentManagement::TimelineEvent::PromoteFromNote, fe
   let(:query) { GraphQL::Query.new(empty_schema, document: nil, context: {}, variables: {}) }
   let(:context) { GraphQL::Query::Context.new(query: query, values: { current_user: current_user }) }
 
-  specify { expect(described_class).to require_graphql_authorizations(:admin_incident_management_timeline_event) }
+  specify { expect(described_class).to require_graphql_authorizations(:create_timeline_event) }
 
   describe '#resolve' do
     subject(:resolve) { mutation_for(project, current_user).resolve(**args) }
@@ -27,7 +27,7 @@ RSpec.describe Mutations::IncidentManagement::TimelineEvent::PromoteFromNote, fe
     context 'when a user has permissions to create timeline event' do
       let(:expected_timeline_event) do
         instance_double(
-          'IncidentManagement::TimelineEvent',
+          IncidentManagement::TimelineEvent,
           note: "@#{comment.author.username} [commented](#{noteable_note_url(comment)}): '#{comment.note}'",
           occurred_at: comment.created_at.to_s,
           incident: incident,

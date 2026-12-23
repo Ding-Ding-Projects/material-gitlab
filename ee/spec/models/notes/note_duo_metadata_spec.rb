@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Notes::NoteDuoMetadata, feature_category: :duo_agent_platform do
   let_it_be(:project) { create(:project) }
-  let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+  let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
   let_it_be(:note) { create(:note, noteable: merge_request, project: project) }
   let_it_be(:workflow) { create(:duo_workflows_workflow, project: project) }
 

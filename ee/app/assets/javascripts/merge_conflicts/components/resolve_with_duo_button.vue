@@ -1,12 +1,17 @@
 <script>
+import { GlToastMixin } from '@gitlab/ui';
 import DuoWorkflowAction from 'ee_component/ai/shared/widgets/duo_workflow_action.vue';
 import { DUO_WORKFLOW_DEVELOPER_DEFINITION } from 'ee/ai/constants';
+import { showSessionStartedToast } from 'ee/ai/shared/utils/session_started_toast';
+import { projectAutomateAgentSessionPath } from 'ee/lib/utils/path_helpers/project';
+import InternalEvents from '~/tracking/internal_events';
 
 export default {
   name: 'ResolveWithDuoButton',
   components: {
     DuoWorkflowAction,
   },
+  mixins: [GlToastMixin, InternalEvents.mixin()],
   props: {
     mr: {
       type: Object,
@@ -52,6 +57,17 @@ export default {
       `;
     },
   },
+  methods: {
+    onAgentFlowStarted(data) {
+      showSessionStartedToast({
+        toast: this.$toast,
+        trackEvent: this.trackEvent,
+        sessionId: data.id,
+        sessionUrl: projectAutomateAgentSessionPath(this.mr.targetProjectFullPath, data.id),
+        source: this.$options.SOURCE,
+      });
+    },
+  },
   WORKFLOW_DEFINITION: DUO_WORKFLOW_DEVELOPER_DEFINITION,
   SOURCE: 'merge_request_code_conflict',
 };
@@ -72,6 +88,7 @@ export default {
     :size="size"
     :category="category"
     :variant="variant"
+    @agent-flow-started="onAgentFlowStarted"
   >
     <span class="gl-hidden @md/panel:gl-inline-flex">{{
       s__('MergeConflict|Resolve with GitLab Duo')

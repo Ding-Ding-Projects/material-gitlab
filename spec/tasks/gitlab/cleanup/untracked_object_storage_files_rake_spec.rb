@@ -44,6 +44,21 @@ RSpec.describe 'gitlab:cleanup:untracked_object_storage_files rake task', :silen
     end
   end
 
+  context 'with lfs bucket' do
+    let(:lfs_cleaner) { instance_double(Gitlab::Cleanup::RemoteLfsObjects) }
+
+    before do
+      stub_env('BUCKETS', 'lfs')
+    end
+
+    it 'runs the LFS cleaner' do
+      expect(Gitlab::Cleanup::RemoteLfsObjects).to receive(:new).with(logger: logger).and_return(lfs_cleaner)
+      expect(lfs_cleaner).to receive(:run!).with(dry_run: true, delete: false)
+
+      rake_task
+    end
+  end
+
   context 'with invalid buckets' do
     before do
       stub_env('BUCKETS', 'artifacts,invalid_bucket')

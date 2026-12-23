@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'labkit/context'
+require 'gitlab/safe_request_store'
 
 RSpec.describe Gitlab::Prometheus::Internal do
   let(:server_address) { 'localhost:9090' }
@@ -18,7 +20,7 @@ RSpec.describe Gitlab::Prometheus::Internal do
 
   describe '.uri' do
     shared_examples 'returns valid uri' do |uri_string|
-      it do
+      it "returns #{uri_string} as a parseable URI" do
         expect(described_class.uri).to eq(uri_string)
         expect { Addressable::URI.parse(described_class.uri) }.not_to raise_error
       end
@@ -63,7 +65,7 @@ RSpec.describe Gitlab::Prometheus::Internal do
 
   describe '.prometheus_enabled?' do
     it 'returns correct value' do
-      expect(described_class.prometheus_enabled?).to eq(true)
+      expect(described_class.prometheus_enabled?).to be(true)
     end
 
     context 'when prometheus setting is disabled in gitlab.yml' do
@@ -75,7 +77,7 @@ RSpec.describe Gitlab::Prometheus::Internal do
       end
 
       it 'returns correct value' do
-        expect(described_class.prometheus_enabled?).to eq(false)
+        expect(described_class.prometheus_enabled?).to be(false)
       end
     end
 
@@ -85,7 +87,7 @@ RSpec.describe Gitlab::Prometheus::Internal do
       end
 
       it 'does not fail' do
-        expect(described_class.prometheus_enabled?).to eq(false)
+        expect(described_class.prometheus_enabled?).to be(false)
       end
     end
   end

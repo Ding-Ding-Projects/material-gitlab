@@ -146,7 +146,7 @@ RSpec.describe Gitlab::Insights::Finders::IssuableFinder, feature_category: :dev
         end.not_to exceed_query_limit(control_queries)
       end
 
-      context ':period_limit query' do
+      context 'with :period_limit query' do
         context 'with group_by: "day"' do
           before do
             query.merge!(group_by: 'day')
@@ -206,9 +206,31 @@ RSpec.describe Gitlab::Insights::Finders::IssuableFinder, feature_category: :dev
             expect(subject).to eq([issuable2, issuable3, issuable4])
           end
         end
+
+        context 'without group_by' do
+          before do
+            query.delete(:group_by)
+            issuable0.update!(labels: [label_bug], created_at: 181.days.ago)
+            issuable1.update!(created_at: 179.days.ago)
+          end
+
+          it 'returns issuable created in the last 180 days' do
+            expect(subject).to eq([issuable1, issuable2, issuable3, issuable4])
+          end
+
+          context 'when insights_query_limits is disabled' do
+            before do
+              stub_feature_flags(insights_query_limits: false)
+            end
+
+            it 'returns issuable created at any time' do
+              expect(subject).to eq([issuable0, issuable1, issuable2, issuable3, issuable4])
+            end
+          end
+        end
       end
 
-      context ':projects option' do
+      context 'with :projects option' do
         let(:query) do
           { issuable_type: issuable_type, issuable_state: issuable_state }
         end
@@ -223,8 +245,8 @@ RSpec.describe Gitlab::Insights::Finders::IssuableFinder, feature_category: :dev
               ].uniq
             ]
 
-          issuable0.update!(attributes)
-          issuable1.update!(attributes)
+          issuable0.update!(attributes.merge(created_at: Time.utc(2018, 10, 1)))
+          issuable1.update!(attributes.merge(created_at: Time.utc(2018, 11, 1)))
         end
 
         context 'when `projects.only` are specified by one id' do
@@ -318,14 +340,14 @@ RSpec.describe Gitlab::Insights::Finders::IssuableFinder, feature_category: :dev
       let(:label_type) { :group_label }
       let(:label_entity_association_key) { :group }
 
-      context 'issues' do
+      context 'for issues' do
         include_examples "insights issuable finder" do
           let(:issuable_type) { 'issue' }
           let(:project_association_key) { :project }
         end
       end
 
-      context 'merge requests' do
+      context 'for merge requests' do
         include_examples "insights issuable finder" do
           let(:issuable_type) { 'merge_request' }
           let(:project_association_key) { :source_project }
@@ -355,14 +377,14 @@ RSpec.describe Gitlab::Insights::Finders::IssuableFinder, feature_category: :dev
       let(:label_type) { :label }
       let(:label_entity_association_key) { :project }
 
-      context 'issues' do
+      context 'for issues' do
         include_examples "insights issuable finder" do
           let(:issuable_type) { 'issue' }
           let(:project_association_key) { :project }
         end
       end
 
-      context 'merge requests' do
+      context 'for merge requests' do
         include_examples "insights issuable finder" do
           let(:issuable_type) { 'merge_request' }
           let(:project_association_key) { :source_project }
@@ -370,7 +392,7 @@ RSpec.describe Gitlab::Insights::Finders::IssuableFinder, feature_category: :dev
         end
       end
 
-      context 'merged merge requests' do
+      context 'for merged merge requests' do
         include_examples "insights issuable finder" do
           let(:issuable_state) { :merged }
           let(:issuable_type) { 'merge_request' }
@@ -382,7 +404,9 @@ RSpec.describe Gitlab::Insights::Finders::IssuableFinder, feature_category: :dev
   end
 
   describe '#period_limit' do
-    subject { described_class.new(create(:project, :public), nil, query: query).period_limit }
+    let_it_be(:project) { create(:project, :public) }
+
+    subject { described_class.new(project, nil, query: query).period_limit }
 
     describe 'default values' do
       context 'with group_by: "day"' do
@@ -411,11 +435,11 @@ RSpec.describe Gitlab::Insights::Finders::IssuableFinder, feature_category: :dev
     end
 
     describe 'custom values' do
-      context 'with period_limit: 42' do
-        let(:query) { base_query.merge!(period_limit: 42) }
+      context 'with period_limit: 24' do
+        let(:query) { base_query.merge!(period_limit: 24) }
 
-        it 'returns 42' do
-          expect(subject).to eq(42)
+        it 'returns 24' do
+          expect(subject).to eq(24)
         end
       end
 
@@ -424,6 +448,65 @@ RSpec.describe Gitlab::Insights::Finders::IssuableFinder, feature_category: :dev
 
         it 'raises an error' do
           expect { subject }.to raise_error(described_class::InvalidPeriodLimitError, "Invalid `:period_limit` option: `many`. Expected an integer!")
+        end
+      end
+    end
+
+    describe 'maximum values' do
+      where(:group_by, :max) do
+        'day' | 1095
+        'week' | 156
+        'month' | 36
+      end
+
+      with_them do
+        context 'when period_limit is at the maximum' do
+          let(:query) { { group_by: group_by, period_limit: max } }
+
+          it { is_expected.to eq(max) }
+        end
+
+        context 'when period_limit is over the maximum' do
+          let(:query) { { group_by: group_by, period_limit: max + 1 } }
+
+          it 'raises an error' do
+            expect { subject }.to raise_error(
+              described_class::InvalidPeriodLimitError,
+              "Invalid `:period_limit` option: `#{max + 1}`. Maximum for `:group_by` `#{group_by}` is #{max}!"
+            )
+          end
+
+          context 'when insights_query_limits is disabled' do
+            before do
+              stub_feature_flags(insights_query_limits: false)
+            end
+
+            it { is_expected.to eq(max + 1) }
+          end
+        end
+      end
+
+      context 'without group_by' do
+        let(:query) { { period_limit: 5000 } }
+
+        it 'does not cap period_limit' do
+          expect(subject).to eq(5000)
+        end
+      end
+
+      context 'when insights_query_limits is enabled only for some top-level namespaces' do
+        let(:query) { { group_by: 'month', period_limit: 37 } }
+
+        it 'caps period_limit when enabled for the root ancestor' do
+          stub_feature_flags(insights_query_limits: project.root_ancestor)
+
+          expect { subject }.to raise_error(described_class::InvalidPeriodLimitError)
+        end
+
+        it 'does not cap period_limit when enabled for another namespace' do
+          stub_feature_flags(insights_query_limits: build_stubbed(:group))
+
+          expect(subject).to eq(37)
         end
       end
     end

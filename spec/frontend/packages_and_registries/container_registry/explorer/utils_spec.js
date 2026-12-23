@@ -5,16 +5,28 @@ import {
 
 describe('Container registry utilities', () => {
   describe('getImageName', () => {
-    it('returns name when present', () => {
-      const result = getImageName({ name: 'foo' });
+    describe('when present', () => {
+      let result;
 
-      expect(result).toBe('foo');
+      beforeEach(() => {
+        result = getImageName({ name: 'foo' });
+      });
+
+      it('returns name', () => {
+        expect(result).toBe('foo');
+      });
     });
 
-    it('returns project path when name is empty', () => {
-      const result = getImageName({ name: '', project: { path: 'foo' } });
+    describe('when name is empty', () => {
+      let result;
 
-      expect(result).toBe('foo');
+      beforeEach(() => {
+        result = getImageName({ name: '', project: { path: 'foo' } });
+      });
+
+      it('returns project path', () => {
+        expect(result).toBe('foo');
+      });
     });
   });
 

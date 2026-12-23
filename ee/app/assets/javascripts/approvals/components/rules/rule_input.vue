@@ -3,7 +3,9 @@ import { GlFormInput } from '@gitlab/ui';
 import { debounce } from 'lodash-es';
 // eslint-disable-next-line no-restricted-imports
 import { mapState, mapActions } from 'vuex';
-import { n__ } from '~/locale';
+import { createAlert } from '~/alert';
+import { n__, s__ } from '~/locale';
+import showToast from '~/vue_shared/plugins/global_toast';
 import { RULE_TYPE_ANY_APPROVER } from '../../constants';
 
 const ANY_RULE_NAME = 'All Members';
@@ -22,6 +24,11 @@ export default {
     rule: {
       type: Object,
       required: true,
+    },
+    isMrEdit: {
+      type: Boolean,
+      required: false,
+      default: true,
     },
   },
   computed: {
@@ -46,15 +53,27 @@ export default {
     onInputChange(value) {
       const approvalsRequired = parseInt(value, 10);
 
-      if (this.rule.id) {
-        this.putRule({ id: this.rule.id, approvalsRequired });
-      } else {
-        this.postRule({
-          name: ANY_RULE_NAME,
-          ruleType: RULE_TYPE_ANY_APPROVER,
-          approvalsRequired,
+      const request = this.rule.id
+        ? this.putRule({ id: this.rule.id, approvalsRequired })
+        : this.postRule({
+            name: ANY_RULE_NAME,
+            ruleType: RULE_TYPE_ANY_APPROVER,
+            approvalsRequired,
+          });
+
+      // On the MR edit form the value is only saved with the merge request,
+      // so feedback is only shown where the change is saved immediately.
+      if (this.isMrEdit) return;
+
+      request
+        .then(() => showToast(s__('ApprovalRule|Required approvals updated.')))
+        .catch((error) => {
+          createAlert({
+            message: s__('ApprovalRule|An error occurred while updating the required approvals.'),
+            captureError: true,
+            error,
+          });
         });
-      }
     },
   },
 };

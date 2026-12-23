@@ -1,14 +1,11 @@
 <script>
 import { GlCollapsibleListbox } from '@gitlab/ui';
-import { ACCESS_LEVEL_SECURITY_MANAGER_STRING } from '~/access_level/constants';
-import SecurityManagerNewBadge from '~/access_level/components/security_manager_new_badge.vue';
 import { s__ } from '~/locale';
 import { visitUrl } from '~/lib/utils/url_utility';
 
 export default {
   name: 'RoleSelector',
-  ACCESS_LEVEL_SECURITY_MANAGER_STRING,
-  components: { GlCollapsibleListbox, SecurityManagerNewBadge },
+  components: { GlCollapsibleListbox },
   inject: {
     manageMemberRolesPath: { default: null },
   },
@@ -31,6 +28,11 @@ export default {
       type: String,
       required: false,
       default: s__('MemberRole|Change role'),
+    },
+    toggleId: {
+      type: String,
+      required: false,
+      default: null,
     },
   },
   emits: ['input'],
@@ -58,17 +60,15 @@ export default {
     :items="roles.formatted"
     :selected="value && value.value"
     :loading="loading"
+    :toggle-id="toggleId"
     block
     fluid-width
     @reset="navigateToManageMemberRolesPage"
     @select="emitRole"
   >
     <template #list-item="{ item }">
-      <div class="gl-flex gl-items-start gl-justify-between gl-gap-2" data-testid="role-data">
+      <div class="gl-line-clamp-2" data-testid="role-data">
         <span data-testid="role-name">{{ item.text }}</span>
-        <security-manager-new-badge
-          v-if="item.value === $options.ACCESS_LEVEL_SECURITY_MANAGER_STRING"
-        />
       </div>
       <div
         v-if="item.dropdownDescription || item.description"

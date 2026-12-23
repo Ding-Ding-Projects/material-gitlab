@@ -5,7 +5,7 @@ module Gitlab
     class ArgumentsLogger
       include Sidekiq::ServerMiddleware
 
-      def call(worker, job, queue)
+      def call(_worker, job, _queue)
         loggable_args = Gitlab::ErrorTracking::Processor::SidekiqProcessor.loggable_arguments(job['args'], job['class'])
         logger.info "arguments: #{Gitlab::Json.dump(loggable_args)}"
         yield

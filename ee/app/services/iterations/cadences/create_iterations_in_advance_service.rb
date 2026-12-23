@@ -3,16 +3,19 @@
 module Iterations
   module Cadences
     class CreateIterationsInAdvanceService
-      include Gitlab::Utils::StrongMemoize
-
       def initialize(user, cadence)
         @user = user
         @cadence = cadence
       end
 
       def execute
-        return ::ServiceResponse.error(message: _('Operation not allowed'), http_status: 403) unless can_create_iterations_in_cadence?
-        return ::ServiceResponse.error(message: _('Cadence is not automated'), http_status: 422) unless cadence.can_be_automated?
+        unless can_create_iterations_in_cadence?
+          return ::ServiceResponse.error(message: _('Operation not allowed'), http_status: 403)
+        end
+
+        unless cadence.can_be_automated?
+          return ::ServiceResponse.error(message: _('Cadence is not automated'), http_status: 422)
+        end
 
         update_existing_iterations!
 
@@ -105,15 +108,18 @@ module Iterations
 
       def compute_next_run_date
         reloaded_last_iteration = cadence_iterations.last
-        run_date = reloaded_last_iteration.start_date - ((cadence.iterations_in_advance - 1) * cadence.duration_in_weeks).weeks if reloaded_last_iteration
-        run_date ||= Date.today
+        if reloaded_last_iteration
+          run_date = reloaded_last_iteration.start_date - ((cadence.iterations_in_advance - 1) * cadence.duration_in_weeks).weeks
+        end
+
+        run_date ||= Date.current
 
         run_date
       end
 
       def can_create_iterations_in_cadence?
         cadence && user &&
-          (user.automation_bot? || user.can?(:create_iteration, cadence))
+          (user.automation_bot? || Ability.allowed?(user, :create_iteration, cadence))
       end
     end
   end

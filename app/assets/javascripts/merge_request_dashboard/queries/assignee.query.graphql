@@ -1,3 +1,4 @@
+# @feature_category: code_review_workflow
 #import "~/graphql_shared/fragments/page_info.fragment.graphql"
 #import "./merge_request.fragment.graphql"
 

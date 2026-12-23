@@ -19,7 +19,7 @@ RSpec.describe Types::MemberInterface do
   end
 
   describe '.resolve_type' do
-    subject { described_class.resolve_type(object, {}) }
+    subject(:resolved_type) { described_class.resolve_type(object, {}) }
 
     context 'for project member' do
       let(:object) { build(:project_member) }
@@ -37,20 +37,20 @@ RSpec.describe Types::MemberInterface do
       let(:object) { build(:user) }
 
       it 'raises an error' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::BaseError)
+        expect { resolved_type }.to raise_error(Gitlab::Graphql::Errors::BaseError)
       end
     end
   end
 
   describe '#merge_request_interaction' do
-    subject { described_class.fields['mergeRequestInteraction'] }
+    subject(:field) { described_class.fields['mergeRequestInteraction'] }
 
     it 'returns the correct type' do
       is_expected.to have_graphql_type(Types::UserMergeRequestInteractionType)
     end
 
     it 'has the correct arguments' do
-      expect(subject.arguments).to have_key('id')
+      expect(field.arguments).to have_key('id')
     end
   end
 end

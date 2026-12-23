@@ -4,7 +4,6 @@ module ComplianceManagement
   module Pipl
     class DeletePiplUsersWorker
       include ApplicationWorker
-      include ::Gitlab::Utils::StrongMemoize
 
       urgency :low
       idempotent!

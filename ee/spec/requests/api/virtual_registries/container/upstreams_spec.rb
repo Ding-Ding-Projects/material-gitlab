@@ -17,7 +17,8 @@ RSpec.describe API::VirtualRegistries::Container::Upstreams, :aggregate_failures
         api_request
 
         expect(response).to have_gitlab_http_status(:ok)
-        expect(Gitlab::Json.parse(response.body)).to contain_exactly(upstream.as_json)
+        expect(::Gitlab::Json::SafeParser.parse(response.body))
+          .to contain_exactly(upstream.as_json(methods: [:username]))
       end
     end
 
@@ -45,7 +46,8 @@ RSpec.describe API::VirtualRegistries::Container::Upstreams, :aggregate_failures
         it 'returns upstreams that have name match to the given upstream name to' do
           api_request
 
-          expect(Gitlab::Json.parse(response.body)).to contain_exactly(upstream2.as_json)
+          expect(::Gitlab::Json::SafeParser.parse(response.body))
+            .to contain_exactly(upstream2.as_json(methods: [:username]))
         end
 
         context 'when no upstream is found' do
@@ -54,7 +56,7 @@ RSpec.describe API::VirtualRegistries::Container::Upstreams, :aggregate_failures
           it 'returns empty array' do
             api_request
 
-            expect(Gitlab::Json.parse(response.body)).to be_empty
+            expect(::Gitlab::Json::SafeParser.parse(response.body)).to be_empty
           end
         end
       end
@@ -205,8 +207,9 @@ RSpec.describe API::VirtualRegistries::Container::Upstreams, :aggregate_failures
   describe 'GET /api/v4/virtual_registries/container/registries/:id/upstreams' do
     let(:registry_id) { registry.id }
     let(:url) { "/virtual_registries/container/registries/#{registry_id}/upstreams" }
+    # `username` is encrypted, so `as_json` omits it, but the entity exposes it.
     let(:upstream_as_json) do
-      upstream.as_json.merge(
+      upstream.as_json(methods: [:username]).merge(
         registry_upstream: upstream.registry_upstreams.take.slice(:id, :registry_id, :position)
       ).as_json
     end
@@ -218,7 +221,7 @@ RSpec.describe API::VirtualRegistries::Container::Upstreams, :aggregate_failures
         api_request
 
         expect(response).to have_gitlab_http_status(:ok)
-        expect(Gitlab::Json.parse(response.body)).to contain_exactly(upstream_as_json)
+        expect(::Gitlab::Json::SafeParser.parse(response.body)).to contain_exactly(upstream_as_json)
       end
     end
 
@@ -259,7 +262,7 @@ RSpec.describe API::VirtualRegistries::Container::Upstreams, :aggregate_failures
     let(:url) { "/virtual_registries/container/registries/#{registry_id}/upstreams" }
     let(:params) { { url: 'http://example.com', name: 'foo', username: 'user', password: 'test' } }
     let(:upstream_as_json) do
-      upstream_model.last.as_json.merge(
+      upstream_model.last.as_json(methods: [:username]).merge(
         registry_upstream: upstream_model.last.registry_upstreams.take.slice(:id, :registry_id, :position)
       ).as_json
     end
@@ -274,7 +277,7 @@ RSpec.describe API::VirtualRegistries::Container::Upstreams, :aggregate_failures
           .and change { ::VirtualRegistries::Container::RegistryUpstream.count }.by(1)
 
         expect(response).to have_gitlab_http_status(:created)
-        expect(Gitlab::Json.parse(response.body)).to eq(upstream_as_json)
+        expect(::Gitlab::Json::SafeParser.parse(response.body)).to eq(upstream_as_json)
         expect(upstream_model.last).to have_attributes(
           cache_validity_hours: params[:cache_validity_hours] || upstream_model.new.cache_validity_hours
         )
@@ -418,7 +421,7 @@ RSpec.describe API::VirtualRegistries::Container::Upstreams, :aggregate_failures
   describe 'GET /api/v4/virtual_registries/container/upstreams/:id' do
     let(:url) { "/virtual_registries/container/upstreams/#{upstream.id}" }
     let(:upstream_as_json) do
-      upstream.as_json.merge(
+      upstream.as_json(methods: [:username]).merge(
         registry_upstreams: upstream.registry_upstreams.map { |e| e.slice(:id, :registry_id, :position) }
       ).as_json
     end
@@ -430,7 +433,7 @@ RSpec.describe API::VirtualRegistries::Container::Upstreams, :aggregate_failures
         api_request
 
         expect(response).to have_gitlab_http_status(:ok)
-        expect(Gitlab::Json.parse(response.body)).to eq(upstream_as_json)
+        expect(::Gitlab::Json::SafeParser.parse(response.body)).to eq(upstream_as_json)
       end
     end
 

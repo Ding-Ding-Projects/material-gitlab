@@ -126,15 +126,23 @@ RSpec.describe JiraImportState, feature_category: :integrations do
         expect(jira_import.jid).to eq('some-job-id')
         expect(jira_import.scheduled_at).to be_within(1.second).of(Time.current)
       end
+
+      it 'enqueues the job with status_expiration, so the server middleware clears its status key' do
+        jira_import.schedule
+
+        job = Gitlab::JiraImport::Stage::StartImportWorker.jobs.find { |j| j['jid'] == jira_import.jid }
+
+        expect(job).to include('status_expiration' => be_present)
+      end
     end
 
     context 'after transition to finished' do
       let(:jira_import) { build(:jira_import_state, :started, jid: 'some-other-jid', project: project) }
 
-      subject { jira_import.finish }
+      subject(:finish) { jira_import.finish }
 
       it 'triggers the import job' do
-        subject
+        finish
 
         expect(jira_import.jid).to be_nil
       end
@@ -142,7 +150,7 @@ RSpec.describe JiraImportState, feature_category: :integrations do
       it 'triggers the import job' do
         jira_import.update!(status: :scheduled)
 
-        subject
+        finish
 
         expect(jira_import.status).to eq('scheduled')
         expect(jira_import.jid).to eq('some-other-jid')
@@ -155,7 +163,7 @@ RSpec.describe JiraImportState, feature_category: :integrations do
         expect(Gitlab::JiraImport).to receive(:get_import_label_id).and_return(import_label.id)
         expect(Gitlab::JiraImport).to receive(:issue_failures).and_return(2)
 
-        subject
+        finish
 
         expect(jira_import.total_issue_count).to eq(5)
         expect(jira_import.failed_to_import_count).to eq(2)

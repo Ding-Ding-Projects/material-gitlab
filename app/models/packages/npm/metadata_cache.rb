@@ -9,6 +9,11 @@ module Packages
       include Packages::Destructible
 
       STORE_COLUMN = :file_store
+      METADATA_VERSION_WITHOUT_TIME = 1
+      METADATA_VERSION_WITH_TIME = 2
+      # Added to either version above when dist.integrity is served, so toggling
+      # npm_metadata_dist_integrity regenerates existing caches.
+      DIST_INTEGRITY_VERSION_OFFSET = 2
 
       enum :status, { default: 0, processing: 1, pending_destruction: 2, error: 3 }
 
@@ -22,7 +27,7 @@ module Packages
 
       mount_file_store_uploader MetadataCacheUploader
 
-      before_validation :set_object_storage_key
+      before_validation :set_object_storage_key, on: :create
       attr_readonly :object_storage_key
 
       def self.find_or_build(package_name:, project_id:)
@@ -30,6 +35,19 @@ module Packages
           package_name: package_name,
           project_id: project_id
         )
+      end
+
+      def self.metadata_version(include_time:, include_integrity:)
+        version = include_time ? METADATA_VERSION_WITH_TIME : METADATA_VERSION_WITHOUT_TIME
+        version += DIST_INTEGRITY_VERSION_OFFSET if include_integrity
+        version
+      end
+
+      # A cache in another format is a miss, so it regenerates on the next request.
+      def servable?(include_time:, include_integrity:)
+        expected_version = self.class.metadata_version(include_time: include_time, include_integrity: include_integrity)
+
+        metadata_version == expected_version && file.exists?
       end
 
       private

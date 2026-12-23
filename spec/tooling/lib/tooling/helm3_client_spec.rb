@@ -29,7 +29,7 @@ RSpec.describe Tooling::Helm3Client do
     OUTPUT
   end
 
-  subject { described_class.new }
+  subject(:client) { described_class.new }
 
   describe '#releases' do
     it 'raises an error if the Helm command fails' do
@@ -37,7 +37,7 @@ RSpec.describe Tooling::Helm3Client do
         .with(["helm", "list", "--max", "256", "--offset", "0", "--output", "json"])
         .and_return(Gitlab::Popen::Result.new([], '', '', double(success?: false)))
 
-      expect { subject.releases.to_a }.to raise_error(described_class::CommandFailedError)
+      expect { client.releases.to_a }.to raise_error(described_class::CommandFailedError)
     end
 
     it 'calls helm list with default arguments' do
@@ -45,7 +45,7 @@ RSpec.describe Tooling::Helm3Client do
         .with(["helm", "list", "--max", "256", "--offset", "0", "--output", "json"])
         .and_return(Gitlab::Popen::Result.new([], '', '', double(success?: true)))
 
-      subject.releases.to_a
+      client.releases.to_a
     end
 
     it 'calls helm list with extra arguments' do
@@ -53,7 +53,7 @@ RSpec.describe Tooling::Helm3Client do
         .with(["helm", "list", "--max", "256", "--offset", "0", "--output", "json", "--deployed"])
         .and_return(Gitlab::Popen::Result.new([], '', '', double(success?: true)))
 
-      subject.releases(args: ['--deployed']).to_a
+      client.releases(args: ['--deployed']).to_a
     end
 
     it 'returns a list of Release objects' do
@@ -63,7 +63,7 @@ RSpec.describe Tooling::Helm3Client do
       expect(Gitlab::Popen).to receive(:popen_with_detail).ordered
         .and_return(Gitlab::Popen::Result.new([], raw_helm_list_empty, '', double(success?: true)))
 
-      releases = subject.releases(args: ['--deployed']).to_a
+      releases = client.releases(args: ['--deployed']).to_a
 
       expect(releases.size).to eq(1)
       expect(releases[0]).to have_attributes(
@@ -87,7 +87,7 @@ RSpec.describe Tooling::Helm3Client do
       expect(Gitlab::Popen).to receive(:popen_with_detail).ordered
         .with(["helm", "list", "--max", "256", "--offset", "512", "--output", "json"])
         .and_return(Gitlab::Popen::Result.new([], raw_helm_list_empty, '', double(success?: true)))
-      releases = subject.releases.to_a
+      releases = client.releases.to_a
 
       expect(releases.size).to eq(5)
       expect(releases.last.name).to eq('review-6709-group-t40qbv')
@@ -100,7 +100,7 @@ RSpec.describe Tooling::Helm3Client do
         .with(["helm", "uninstall", "--namespace", release_name, release_name])
         .and_return(Gitlab::Popen::Result.new([], '', '', double(success?: false)))
 
-      expect { subject.delete(release_name: release_name, namespace: release_name) }
+      expect { client.delete(release_name: release_name, namespace: release_name) }
         .to raise_error(described_class::CommandFailedError)
     end
 
@@ -109,7 +109,7 @@ RSpec.describe Tooling::Helm3Client do
         .with(["helm", "uninstall", "--namespace", release_name, release_name])
         .and_return(Gitlab::Popen::Result.new([], '', '', double(success?: true)))
 
-      subject.delete(release_name: release_name, namespace: release_name)
+      client.delete(release_name: release_name, namespace: release_name)
     end
 
     context 'with multiple release names' do
@@ -120,7 +120,7 @@ RSpec.describe Tooling::Helm3Client do
           .with(["helm", "uninstall", "--namespace", release_name[0], release_name[0]])
           .and_return(Gitlab::Popen::Result.new([], '', '', double(success?: false)))
 
-        expect { subject.delete(release_name: release_name) }.to raise_error(described_class::CommandFailedError)
+        expect { client.delete(release_name: release_name) }.to raise_error(described_class::CommandFailedError)
       end
 
       it 'calls helm uninstall with multiple release names and a namespace' do
@@ -130,7 +130,7 @@ RSpec.describe Tooling::Helm3Client do
             .and_return(Gitlab::Popen::Result.new([], '', '', double(success?: true)))
         end
 
-        subject.delete(release_name: release_name, namespace: 'namespace')
+        client.delete(release_name: release_name, namespace: 'namespace')
       end
 
       it 'calls helm uninstall with multiple release names and no namespace' do
@@ -140,7 +140,7 @@ RSpec.describe Tooling::Helm3Client do
             .and_return(Gitlab::Popen::Result.new([], '', '', double(success?: true)))
         end
 
-        subject.delete(release_name: release_name)
+        client.delete(release_name: release_name)
       end
     end
   end

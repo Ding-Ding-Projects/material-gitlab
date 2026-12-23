@@ -80,7 +80,7 @@ export default {
     v-on="glListeners()"
   >
     <template v-for="(_, name) in glSlots()" #[name]="slotData">
-      <slot :name="name" v-bind="slotData"></slot>
+      <slot :name="name" v-bind="slotData" />
     </template>
   </sidebar-dropdown-widget>
 </template>

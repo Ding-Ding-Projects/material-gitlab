@@ -1,11 +1,7 @@
 import { isEqual } from 'lodash-es';
 import { serializeFormObject } from '~/lib/utils/forms';
-import validation from '~/vue_shared/directives/validation';
 
 export default () => ({
-  directives: {
-    validation: validation(),
-  },
   props: {
     profile: {
       type: Object,

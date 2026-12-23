@@ -7,8 +7,6 @@ module Types
       class BranchType < Types::BaseObject
         graphql_name 'DuoWorkflowBranch'
         description 'Alternative branch of a Duo Agent Platform session, created by retrying a message'
-        # Nothing to authorize while the field returns no branches. The read that fills
-        # it in authorizes the session first, in the merge request that adds it.
         authorize_granular_token skip_reason: :parent_authorizes
 
         field :fork_thread_ts, GraphQL::Types::String,
@@ -20,6 +18,14 @@ module Types
           scopes: [:api, :read_api, :ai_features, :ai_workflows],
           null: false,
           description: 'Messages the branch added after the point it diverged, oldest first.'
+
+        def messages
+          # Skip anything that is not a message, as the checkpoint read does: a fold
+          # over blob data carries whatever the gateway wrote.
+          object.messages.filter_map do |message|
+            ::Ai::DuoWorkflows::WorkflowCheckpointEventPresenter.build_duo_message(message) if message.is_a?(Hash)
+          end
+        end
       end
       # rubocop: enable Graphql/AuthorizeTypes
     end

@@ -6,17 +6,28 @@ module EE
       extend ActiveSupport::Concern
 
       prepended do
+        helpers ::GitlabSubscriptions::BilledUsersScanRateLimit
+
         helpers do
           extend ::Gitlab::Utils::Override
 
           params :optional_list_params_ee do
             # Used only by GitLab.com
-            optional :requested_hosted_plan, type: String, desc: "Name of the hosted plan requested by the customer"
+            optional :requested_hosted_plan, type: String, desc: 'Name of the hosted plan requested by the customer.'
           end
 
           override :custom_namespace_present_options
-          def custom_namespace_present_options
-            { requested_hosted_plan: params[:requested_hosted_plan] }
+          def custom_namespace_present_options(namespaces = nil)
+            options = { requested_hosted_plan: params[:requested_hosted_plan] }
+            options[:ci_minutes_totals] = ci_minutes_totals_for(namespaces) if namespaces
+            options
+          end
+
+          def ci_minutes_totals_for(namespaces)
+            root_ids = namespaces.filter_map { |ns| ns.id if ns.root? }
+            return {} if root_ids.empty?
+
+            ::Ci::Minutes::NamespaceMonthlyUsage.totals_for_namespaces(root_ids)
           end
 
           def update_namespace(namespace)
@@ -42,34 +53,41 @@ module EE
         resource :namespaces, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
           helpers do
             params :gitlab_subscription_optional_attributes do
-              optional :start_date, type: Date, desc: 'Start date of subscription'
-              optional :seats, type: Integer, desc: 'Number of seats in subscription'
-              optional :max_seats_used, type: Integer, desc: 'Highest number of active users in the last month'
-              optional :plan_code, type: String, desc: 'Subscription tier code'
-              optional :end_date, type: Date, desc: 'End date of subscription'
-              optional :auto_renew, type: Grape::API::Boolean, desc: 'Whether subscription will auto renew on end date'
-              optional :trial, type: Grape::API::Boolean, desc: 'Whether the subscription is a trial'
-              optional :trial_ends_on, type: Date, desc: 'End date of trial'
-              optional :trial_starts_on, type: Date, desc: 'Start date of trial'
-              optional :trial_extension_type, type: Integer, desc: 'Whether subscription is an extended or reactivated trial'
+              optional :start_date, type: Date, desc: 'Start date of the subscription.'
+              optional :seats, type: Integer, desc: 'Number of seats in the subscription.'
+              optional :max_seats_used, type: Integer, desc: 'Highest number of active users in the last month.'
+              optional :plan_code, type: String, desc: 'Subscription tier code.'
+              optional :end_date, type: Date, desc: 'End date of the subscription.'
+              optional :auto_renew, type: Grape::API::Boolean, desc: 'If `true`, the subscription renews automatically on the end date.'
+              optional :trial, type: Grape::API::Boolean, desc: 'If `true`, the subscription is a trial.'
+              optional :trial_ends_on, type: Date, desc: 'End date of the trial.'
+              optional :trial_starts_on, type: Date, desc: 'Start date of the trial.'
+              optional :trial_extension_type, type: Integer, desc: 'Type of trial extension applied to the subscription. `1` means extended, `2` means reactivated.'
             end
           end
 
           desc 'Update a namespace' do
             detail 'Deprecated in 17.8'
             success ::API::Entities::Namespace
+            failure [
+              { code: 400, message: 'Bad request' },
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' }
+            ]
             tags %w[namespaces]
           end
           params do
-            optional :shared_runners_minutes_limit, type: Integer, desc: "Compute minutes quota for this namespace"
-            optional :extra_shared_runners_minutes_limit, type: Integer, desc: "Extra compute minutes for this namespace"
-            optional :additional_purchased_storage_size, type: Integer, desc: "Additional storage size for this namespace"
-            optional :additional_purchased_storage_ends_on, type: Date, desc: "End of subscription of the additional purchased storage"
-            optional :gitlab_subscription_attributes, type: Hash, desc: 'Object that contains information on the GitLab subscription' do
+            optional :shared_runners_minutes_limit, type: Integer, desc: 'Compute minutes quota for the namespace.'
+            optional :extra_shared_runners_minutes_limit, type: Integer, desc: 'Extra compute minutes quota for the namespace.'
+            optional :additional_purchased_storage_size, type: Integer, desc: 'Additional storage size purchased for the namespace.'
+            optional :additional_purchased_storage_ends_on, type: Date, desc: 'End of subscription of the additional purchased storage.'
+            optional :gitlab_subscription_attributes, type: Hash, desc: 'Object that contains information on the GitLab subscription.' do
               use :gitlab_subscription_optional_attributes
             end
           end
-          route_setting :authorization, permissions: :update_namespace, boundary_type: :instance
+          route_setting :authorization, permissions: :update_namespace, boundary_type: :instance,
+            assignable_when: [:admin]
           put ':id', feature_category: :groups_and_projects, urgency: :low do
             authenticated_as_admin!
 
@@ -87,6 +105,12 @@ module EE
           desc 'Retrieve namespace subscription' do
             detail 'Retrieves GitLab subscription details for a specified namespace.'
             success ::API::Entities::GitlabSubscription
+            failure [
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' },
+              { code: 429, message: 'Too many requests' }
+            ]
             tags %w[namespaces]
           end
           route_setting :authorization,
@@ -96,16 +120,28 @@ module EE
               { boundary_type: :user }
             ]
           get ":id/gitlab_subscription", urgency: :low, feature_category: :subscription_management do
-            if current_user.auditor?
-              namespace = find_namespace(params[:id])
+            namespace = current_user.auditor? ? find_namespace(params[:id]) : find_namespace!(params[:id])
 
-              authorize! :read_billing, namespace
+            # A top-level group billed through its Organization returns the Organization's subscription, so reading
+            # it takes read_gitlab_subscription on the Organization, whatever the nominated group's plan. Organization
+            # owners, admins, and auditors hold it. A subgroup has no subscription of its own.
+            billing_namespace = namespace&.root? && namespace.organization_billing_namespace
+
+            if billing_namespace
+              authorize! :read_gitlab_subscription, namespace.organization
+            elsif current_user.auditor?
+              authorize! :read_gitlab_subscription, namespace
             else
-              namespace = find_namespace!(params[:id])
               authorize! :admin_namespace, namespace
             end
 
-            present namespace.gitlab_subscription || {}, with: ::API::Entities::GitlabSubscription
+            subscription = namespace.actual_gitlab_subscription
+
+            if namespace.group_namespace? && subscription && !subscription.has_a_paid_hosted_plan?
+              check_billed_users_scan_rate_limit!(namespace)
+            end
+
+            present subscription || {}, with: ::API::Entities::GitlabSubscription
           end
 
           desc 'Creates a storage limit exclusion for a Namespace' do
@@ -120,10 +156,11 @@ module EE
             tags %w[namespaces]
           end
           params do
-            requires :reason, type: String, desc: 'The reason the Namespace is being excluded'
+            requires :reason, type: String, desc: 'Reason the namespace is being excluded.'
           end
           route_setting :authorization, permissions: :create_namespace_storage_limit_exclusion,
-            boundary_type: :instance
+            boundary_type: :instance,
+            assignable_when: [:admin, :saas]
           post ':id/storage/limit_exclusion', feature_category: :consumables_cost_management do
             authenticated_as_admin!
 
@@ -159,7 +196,8 @@ module EE
             tags %w[namespaces]
           end
           route_setting :authorization, permissions: :delete_namespace_storage_limit_exclusion,
-            boundary_type: :instance
+            boundary_type: :instance,
+            assignable_when: [:admin, :saas]
           delete ':id/storage/limit_exclusion' do
             authenticated_as_admin!
 
@@ -182,6 +220,7 @@ module EE
           desc 'Retrieve all limit exclusions' do
             detail 'Gets all records for namespaces that have been excluded'
             success code: 200, model: ::API::Entities::Namespaces::Storage::LimitExclusion
+            is_array true
             failure [
               { code: 401, message: 'Unauthorized' },
               { code: 403, message: 'Forbidden' }
@@ -192,7 +231,8 @@ module EE
             use :pagination
           end
           route_setting :authorization, permissions: :read_namespace_storage_limit_exclusion,
-            boundary_type: :instance
+            boundary_type: :instance,
+            assignable_when: [:admin, :saas]
           get 'storage/limit_exclusions', feature_category: :consumables_cost_management do
             authenticated_as_admin!
 

@@ -99,22 +99,31 @@ describe('RunnerTagsDropdown', () => {
       expect(findTagsList().props('disabled')).toBe(true);
     });
 
-    it('disables listbox for empty lists when not searching', async () => {
-      await createComponentAndWaitForPromises(
-        {},
-        { handlers: { projectRequestHandler: emptyTagListHandler } },
-      );
-      expect(findTagsList().props('disabled')).toBe(true);
+    describe('when not searching', () => {
+      beforeEach(async () => {
+        await createComponentAndWaitForPromises(
+          {},
+          { handlers: { projectRequestHandler: emptyTagListHandler } },
+        );
+      });
+
+      it('disables listbox for empty lists', () => {
+        expect(findTagsList().props('disabled')).toBe(true);
+      });
     });
 
-    it('does not disable the listbox for empty lists when searching', async () => {
-      await createComponentAndWaitForPromises(
-        {},
-        { handlers: { projectRequestHandler: emptyTagListHandler } },
-      );
-      await findTagsList().vm.$emit('search', 'macos');
+    describe('when searching', () => {
+      beforeEach(async () => {
+        await createComponentAndWaitForPromises(
+          {},
+          { handlers: { projectRequestHandler: emptyTagListHandler } },
+        );
+        await findTagsList().vm.$emit('search', 'macos');
+      });
 
-      expect(findTagsList().props('disabled')).toBe(false);
+      it('does not disable the listbox for empty lists', () => {
+        expect(findTagsList().props('disabled')).toBe(false);
+      });
     });
   });
 
@@ -129,9 +138,14 @@ describe('RunnerTagsDropdown', () => {
       expect(wrapper.emitted('error')).toHaveLength(1);
     });
 
-    it('emits error when invalid tag is provided or saved', async () => {
-      await createComponentAndWaitForPromises({ value: ['invalid tag'] });
-      expect(wrapper.emitted('error')).not.toHaveLength(0);
+    describe('when invalid tag is provided or saved', () => {
+      beforeEach(async () => {
+        await createComponentAndWaitForPromises({ value: ['invalid tag'] });
+      });
+
+      it('emits error', () => {
+        expect(wrapper.emitted('error')).not.toHaveLength(0);
+      });
     });
   });
 

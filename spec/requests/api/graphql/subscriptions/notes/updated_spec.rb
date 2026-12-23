@@ -6,9 +6,9 @@ RSpec.describe 'Subscriptions::Notes::Updated', feature_category: :team_planning
   include GraphqlHelpers
   include Graphql::Subscriptions::Notes::Helper
 
-  let_it_be(:guest) { create(:user) }
-  let_it_be(:reporter) { create(:user) }
   let_it_be(:project) { create(:project) }
+  let_it_be(:guest) { create(:user, guest_of: project) }
+  let_it_be(:reporter) { create(:user, reporter_of: project) }
   let_it_be(:task) { create(:work_item, :task, project: project) }
   let_it_be_with_refind(:note) { create(:note, noteable: task, project: task.project, type: 'DiscussionNote') }
 
@@ -19,8 +19,6 @@ RSpec.describe 'Subscriptions::Notes::Updated', feature_category: :team_planning
   before do
     stub_const('GitlabSchema', Graphql::Subscriptions::ActionCable::MockGitlabSchema)
     Graphql::Subscriptions::ActionCable::MockActionCable.clear_mocks
-    project.add_guest(guest)
-    project.add_reporter(reporter)
   end
 
   subject(:response) do

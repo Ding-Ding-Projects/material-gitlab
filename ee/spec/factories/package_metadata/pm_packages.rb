@@ -44,7 +44,7 @@ FactoryBot.define do
 
       default_license_names { ["DEFAULT-2.1"] }
 
-      other_licenses { [license_names: ["NON-DEFAULT-2.1"], versions: ['1.0.0']] }
+      other_licenses { [{ license_names: ["NON-DEFAULT-2.1"], versions: ['1.0.0'] }] }
     end
 
     initialize_with do

@@ -160,7 +160,7 @@ RSpec.describe RemoveExpiredMembersWorker, feature_category: :system_access do
     context 'when service raises an error' do
       let_it_be(:expired_project_member) { create(:project_member, expires_at: 1.day.from_now, access_level: GroupMember::DEVELOPER) }
 
-      let(:logger_double) { instance_double('Gitlab::Logger') }
+      let(:logger_double) { instance_double(Gitlab::Logger) }
       let(:test_err) { StandardError.new('test error') }
 
       before do

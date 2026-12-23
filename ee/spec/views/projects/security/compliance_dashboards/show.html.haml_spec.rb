@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe "projects/security/compliance_dashboards/show", type: :view, feature_category: :compliance_management do
+RSpec.describe "projects/security/compliance_dashboards/show", feature_category: :compliance_management do
   let_it_be(:user) { build_stubbed(:user) }
   let_it_be(:group) { build_stubbed(:group) }
   let_it_be(:project) { build_stubbed(:project, group: group) }
@@ -19,14 +19,14 @@ RSpec.describe "projects/security/compliance_dashboards/show", type: :view, feat
   it 'renders with the correct data attributes', :aggregate_failures do
     render
 
-    expect(rendered).to have_selector('#js-compliance-report')
-    expect(rendered).to have_selector("[data-base-path='#{project_security_compliance_dashboard_path(project)}']")
-    expect(rendered).to have_selector("[data-project-path='#{project.full_path}']")
-    expect(rendered).to have_selector("[data-root-ancestor-path='#{group.root_ancestor.full_path}']")
-    expect(rendered).to have_selector("[data-feature-adherence-report-enabled='true']")
-    expect(rendered).to have_selector("[data-feature-violations-report-enabled='true']")
-    expect(rendered).to have_selector("[data-feature-projects-report-enabled='true']")
+    expect(rendered).to have_css('#js-compliance-report')
+    expect(rendered).to have_css("[data-base-path='#{project_security_compliance_dashboard_path(project)}']")
+    expect(rendered).to have_css("[data-project-path='#{project.full_path}']")
+    expect(rendered).to have_css("[data-root-ancestor-path='#{group.root_ancestor.full_path}']")
+    expect(rendered).to have_css("[data-feature-adherence-report-enabled='true']")
+    expect(rendered).to have_css("[data-feature-violations-report-enabled='true']")
+    expect(rendered).to have_css("[data-feature-projects-report-enabled='true']")
 
-    expect(rendered).not_to have_selector("[data-feature-frameworks-report-enabled='true']")
+    expect(rendered).to have_no_css("[data-feature-frameworks-report-enabled='true']")
   end
 end

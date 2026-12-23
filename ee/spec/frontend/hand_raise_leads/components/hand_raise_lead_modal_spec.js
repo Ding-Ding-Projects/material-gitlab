@@ -36,11 +36,7 @@ describe('HandRaiseLeadModal', () => {
   let wrapper;
   let trackingSpy;
 
-  const createComponent = async ({
-    props = {},
-    countriesLoading = false,
-    statesLoading = false,
-  } = {}) => {
+  const createComponent = async ({ countriesLoading = false, statesLoading = false } = {}) => {
     const mockResolvers = {
       Query: {
         countries() {
@@ -63,7 +59,6 @@ describe('HandRaiseLeadModal', () => {
       propsData: {
         submitPath: CREATE_HAND_RAISE_LEAD_PATH,
         user: USER,
-        ...props,
       },
       stubs: {
         ListboxInput,
@@ -91,8 +86,9 @@ describe('HandRaiseLeadModal', () => {
     productInteraction = PRODUCT_INTERACTION,
     ctaTracking = {},
     glmContent = GLM_CONTENT,
+    namespaceId,
   } = {}) => {
-    eventHub.$emit('openModal', { productInteraction, ctaTracking, glmContent });
+    eventHub.$emit('open-modal', { productInteraction, ctaTracking, glmContent, namespaceId });
     await nextTick();
   };
   const submitForm = () => findModal().vm.$emit('primary');
@@ -169,62 +165,79 @@ describe('HandRaiseLeadModal', () => {
     });
 
     describe('country field', () => {
-      it('does not show country field when Apollo is loading countries', async () => {
-        wrapper = await createComponent({ countriesLoading: true });
-        await triggerOpenModal();
-        await nextTick();
+      describe('when Apollo is loading countries', () => {
+        beforeEach(async () => {
+          wrapper = await createComponent({ countriesLoading: true });
+          await triggerOpenModal();
+          await nextTick();
+        });
 
-        expect(fieldsProps()).not.toHaveProperty('country');
+        it('does not show country field', () => {
+          expect(fieldsProps()).not.toHaveProperty('country');
+        });
       });
 
-      it('shows country field when Apollo is not loading countries', async () => {
-        wrapper = await createComponent();
-        await triggerOpenModal();
-        await waitForPromises();
-        await nextTick();
+      describe('when Apollo is not loading countries', () => {
+        beforeEach(async () => {
+          wrapper = await createComponent();
+          await triggerOpenModal();
+          await waitForPromises();
+          await nextTick();
+        });
 
-        expect(fieldsProps()).toHaveProperty('country');
+        it('shows country field', () => {
+          expect(fieldsProps()).toHaveProperty('country');
+        });
       });
     });
 
     describe('state field', () => {
-      it('does not show state field when Apollo is loading states', async () => {
-        wrapper = await createComponent({ statesLoading: true });
-        await triggerOpenModal();
+      describe('when Apollo is loading states', () => {
+        beforeEach(async () => {
+          wrapper = await createComponent({ statesLoading: true });
+          await triggerOpenModal();
+          await nextTick();
+        });
 
-        await nextTick();
-
-        expect(fieldsProps()).not.toHaveProperty('state');
+        it('does not show state field', () => {
+          expect(fieldsProps()).not.toHaveProperty('state');
+        });
       });
 
-      it('shows state field when country requires state', async () => {
-        wrapper = await createComponent();
-        await triggerOpenModal();
+      describe('when country requires state', () => {
+        beforeEach(async () => {
+          wrapper = await createComponent();
+          await triggerOpenModal();
+          const updatedValues = {
+            ...wrapper.vm.formValues,
+            country: COUNTRY_WITH_STATES,
+          };
+          findFormFields().vm.$emit('input', updatedValues);
+          await nextTick();
+          await waitForPromises();
+        });
 
-        const updatedValues = {
-          ...wrapper.vm.formValues,
-          country: COUNTRY_WITH_STATES,
-        };
-        findFormFields().vm.$emit('input', updatedValues);
-        await nextTick();
-        await waitForPromises();
-
-        expect(fieldsProps()).toHaveProperty('state');
+        it('shows state field', () => {
+          expect(fieldsProps()).toHaveProperty('state');
+        });
       });
 
-      it('does not show state field when country does not require state', async () => {
-        wrapper = await createComponent();
-        await triggerOpenModal();
+      describe('when country does not require state', () => {
+        beforeEach(async () => {
+          wrapper = await createComponent();
+          await triggerOpenModal();
+          const updatedValues = {
+            ...wrapper.vm.formValues,
+            country: 'NL',
+          };
+          findFormFields().vm.$emit('input', updatedValues);
+          await nextTick();
+          await waitForPromises();
+        });
 
-        const updatedValues = {
-          ...wrapper.vm.formValues,
-          country: 'NL',
-        };
-        findFormFields().vm.$emit('input', updatedValues);
-        await nextTick();
-        await waitForPromises();
-
-        expect(fieldsProps()).not.toHaveProperty('state');
+        it('does not show state field', () => {
+          expect(fieldsProps()).not.toHaveProperty('state');
+        });
       });
     });
   });
@@ -234,23 +247,26 @@ describe('HandRaiseLeadModal', () => {
       wrapper = await createComponent();
     });
 
-    it('becomes enabled when required info is there', async () => {
-      const updatedValues = {
-        ...wrapper.vm.formValues,
-        firstName: 'Joe',
-        lastName: 'Doe',
-        companyName: 'ACME',
-        phoneNumber: '192919',
-        country: COUNTRY_WITH_STATES,
-        state: STATE,
-      };
+    describe('when required info is there', () => {
+      beforeEach(async () => {
+        const updatedValues = {
+          ...wrapper.vm.formValues,
+          firstName: 'Joe',
+          lastName: 'Doe',
+          companyName: 'ACME',
+          phoneNumber: '192919',
+          country: COUNTRY_WITH_STATES,
+          state: STATE,
+        };
+        findFormFields().vm.$emit('input', updatedValues);
+        await nextTick();
+      });
 
-      findFormFields().vm.$emit('input', updatedValues);
-      await nextTick();
-
-      expect(findModal().props('actionPrimary')).toStrictEqual({
-        text: PQL_MODAL_PRIMARY,
-        attributes: { variant: 'confirm', disabled: false, class: 'gl-w-full @sm:gl-w-auto' },
+      it('becomes enabled', () => {
+        expect(findModal().props('actionPrimary')).toStrictEqual({
+          text: PQL_MODAL_PRIMARY,
+          attributes: { variant: 'confirm', disabled: false, class: 'gl-w-full @sm:gl-w-auto' },
+        });
       });
     });
   });
@@ -304,6 +320,41 @@ describe('HandRaiseLeadModal', () => {
 
       it('tracks successful submission', () => {
         expectTracking('hand_raise_submit_form_succeeded');
+      });
+    });
+
+    describe('with a namespace from the button', () => {
+      beforeEach(async () => {
+        jest.spyOn(SubscriptionsApi, 'sendHandRaiseLead').mockResolvedValue();
+
+        await triggerOpenModal({ namespaceId: 42 });
+
+        submitForm();
+      });
+
+      it('sends the lead to the namespace of the button', () => {
+        expect(SubscriptionsApi.sendHandRaiseLead).toHaveBeenCalledWith(
+          CREATE_HAND_RAISE_LEAD_PATH,
+          expect.objectContaining({ namespaceId: 42 }),
+        );
+      });
+    });
+
+    describe('when opened again without a namespace', () => {
+      beforeEach(async () => {
+        jest.spyOn(SubscriptionsApi, 'sendHandRaiseLead').mockResolvedValue();
+
+        await triggerOpenModal({ namespaceId: 42 });
+        await triggerOpenModal();
+
+        submitForm();
+      });
+
+      it('sends the lead to the namespace of the user', () => {
+        expect(SubscriptionsApi.sendHandRaiseLead).toHaveBeenCalledWith(
+          CREATE_HAND_RAISE_LEAD_PATH,
+          expect.objectContaining({ namespaceId: 1 }),
+        );
       });
     });
 

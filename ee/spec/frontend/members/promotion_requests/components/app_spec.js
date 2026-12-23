@@ -62,6 +62,20 @@ describe('PromotionRequestsApp', () => {
         '/help/administration/settings/sign_up_restrictions#turn-on-administrator-approval-for-role-promotions',
       );
     });
+
+    it('renders the description outside of the table', async () => {
+      await createComponent({ provide: groupDefaultProvide });
+
+      expect(findGlTable().exists()).toBe(true);
+      expect(wrapper.findByTestId('description').exists()).toBe(true);
+      expect(findGlTable().find('[data-testid="description"]').exists()).toBe(false);
+    });
+
+    it('gives the table an accessible name', async () => {
+      await createComponent({ provide: groupDefaultProvide });
+
+      expect(findGlTable().attributes('aria-label')).toBe('Role promotions');
+    });
   });
 
   describe.each([
@@ -97,6 +111,9 @@ describe('PromotionRequestsApp', () => {
         expect(userAvatar.props('user')).toEqual(result.nodes[0].user);
         expect(firstRowCells.at(1).text()).toBe(result.nodes[0].newAccessLevel.stringValue);
         expect(firstRowCells.at(2).text()).toBe(result.nodes[0].requestedBy.name);
+        expect(firstRowCells.at(2).find('a').attributes('href')).toBe(
+          `/${result.nodes[0].requestedBy.username}`,
+        );
         expect(firstRowCells.at(3).findComponent(UserDate).exists()).toBe(true);
         expect(firstRowCells.at(3).findComponent(UserDate).props('date')).toBe(
           result.nodes[0].createdAt,

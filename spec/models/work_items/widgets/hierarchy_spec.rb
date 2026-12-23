@@ -134,7 +134,11 @@ RSpec.describe WorkItems::Widgets::Hierarchy, feature_category: :team_planning d
     let_it_be(:sub_issue_2) { create(:work_item, :issue, project: project) }
     let_it_be(:sub_task) { create(:work_item, :task, project: project) }
 
-    subject { described_class.new(work_item).rolled_up_counts_by_type }
+    let(:counts) do
+      ::WorkItems::ParentLink.descendant_counts_by_type_and_state([work_item.id]).fetch(work_item.id, {})
+    end
+
+    subject(:rolled_up_counts_by_type) { described_class.new(work_item).rolled_up_counts_by_type(counts) }
 
     before_all do
       skip unless Gitlab.ee?
@@ -147,26 +151,32 @@ RSpec.describe WorkItems::Widgets::Hierarchy, feature_category: :team_planning d
       create(:parent_link, work_item_parent: sub_epic_2, work_item: sub_issue_2)
     end
 
-    context "when the FF for system defined types is enabled" do
-      it 'returns rolled up dates by work item type and state' do
-        is_expected.to contain_exactly(
-          {
-            work_item_type: build(:work_item_system_defined_type, :epic),
-            counts_by_state: { all: 3, opened: 2, closed: 1 }
-          },
-          {
-            work_item_type: build(:work_item_system_defined_type, :issue),
-            counts_by_state: { all: 2, opened: 1, closed: 1 }
-          },
-          {
-            work_item_type: build(:work_item_system_defined_type, :task),
-            counts_by_state: { all: 1, opened: 1, closed: 0 }
-          },
-          {
-            work_item_type: build(:work_item_system_defined_type, :ticket),
-            counts_by_state: { all: 0, opened: 0, closed: 0 }
-          }
-        )
+    it 'returns rolled up counts by work item type and state' do
+      is_expected.to contain_exactly(
+        {
+          work_item_type: build(:work_item_system_defined_type, :epic),
+          counts_by_state: { all: 3, opened: 2, closed: 1 }
+        },
+        {
+          work_item_type: build(:work_item_system_defined_type, :issue),
+          counts_by_state: { all: 2, opened: 1, closed: 1 }
+        },
+        {
+          work_item_type: build(:work_item_system_defined_type, :task),
+          counts_by_state: { all: 1, opened: 1, closed: 0 }
+        },
+        {
+          work_item_type: build(:work_item_system_defined_type, :ticket),
+          counts_by_state: { all: 0, opened: 0, closed: 0 }
+        }
+      )
+    end
+
+    context 'when the counts are empty' do
+      let(:counts) { {} }
+
+      it 'returns zero counts for each descendant type' do
+        expect(rolled_up_counts_by_type.pluck(:counts_by_state)).to eq(Array.new(4, { all: 0, opened: 0, closed: 0 }))
       end
     end
   end

@@ -11,12 +11,14 @@ RSpec.describe MergeRequests::AfterCreateService, feature_category: :code_review
   end
 
   describe '#execute' do
-    let(:event_service) { instance_double('EventCreateService', open_mr: true) }
-    let(:notification_service) { instance_double('NotificationService', new_merge_request: true) }
+    let(:event_service) { instance_double(EventCreateService, open_mr: true) }
+    let(:notification_service) { instance_double(NotificationService, new_merge_request: true) }
 
     before do
-      allow(after_create_service).to receive(:event_service).and_return(event_service)
-      allow(after_create_service).to receive(:notification_service).and_return(notification_service)
+      allow(after_create_service).to receive_messages(
+        event_service: event_service,
+        notification_service: notification_service
+      )
     end
 
     subject(:execute_service) { after_create_service.execute(merge_request) }
@@ -47,15 +49,15 @@ RSpec.describe MergeRequests::AfterCreateService, feature_category: :code_review
       execute_service
     end
 
-    it 'enqueues a worker to write diffs to the cache' do
-      expect(MergeRequests::WriteDiffsCacheWorker).to receive(:perform_async).with(merge_request.id)
+    it 'does not enqueue a worker to write diffs to the cache' do
+      expect(MergeRequests::WriteDiffsCacheWorker).not_to receive(:perform_async)
 
       execute_service
     end
 
     it 'creates cross references' do
       expect(merge_request)
-        .to receive(:create_cross_references!).with(merge_request.author)
+        .to receive(:create_cross_references!).with(merge_request.author, note_author: nil)
 
       execute_service
     end
@@ -80,21 +82,40 @@ RSpec.describe MergeRequests::AfterCreateService, feature_category: :code_review
       execute_service
     end
 
-    it 'calls GroupMentionWorker' do
-      expect(Integrations::GroupMentionWorker).to receive(:perform_async)
+    it 'does not call GroupMentionWorker' do
+      expect(Integrations::GroupMentionWorker).not_to receive(:perform_async)
 
       execute_service
     end
 
-    it 'enqueues GroupMentionWorker with native JSON argument types' do
-      expect(Integrations::GroupMentionWorker).to receive(:perform_async) do |args|
-        # Sidekiq rejects job arguments that are not native JSON types (e.g. symbols or
-        # Time objects). `as_json` is idempotent only on fully JSON-native structures, so
-        # equality here proves the enqueued arguments contain no non-JSON types.
-        expect(args).to eq(args.as_json)
+    context 'when the description mentions a group with group mention integrations' do
+      let_it_be(:mentioned_group) { create(:group, :public) }
+
+      before_all do
+        create(:integrations_slack, :group, group: mentioned_group, group_mention_events: true,
+          group_confidential_mention_events: true)
       end
 
-      execute_service
+      before do
+        merge_request.update!(description: mentioned_group.to_reference)
+      end
+
+      it 'calls GroupMentionWorker' do
+        expect(Integrations::GroupMentionWorker).to receive(:perform_async)
+
+        execute_service
+      end
+
+      it 'enqueues GroupMentionWorker with native JSON argument types' do
+        expect(Integrations::GroupMentionWorker).to receive(:perform_async) do |args|
+          # Sidekiq rejects job arguments that are not native JSON types (e.g. symbols or
+          # Time objects). `as_json` is idempotent only on fully JSON-native structures, so
+          # equality here proves the enqueued arguments contain no non-JSON types.
+          expect(args).to eq(args.as_json)
+        end
+
+        execute_service
+      end
     end
 
     context 'when merge request is in unchecked state' do
@@ -120,10 +141,10 @@ RSpec.describe MergeRequests::AfterCreateService, feature_category: :code_review
         execute_service
       end
 
-      it 'executes hooks and integrations with correct merge_status' do
+      it 'executes hooks and integrations with the unchecked merge_status' do
         expected_payload = hash_including(
           object_attributes: hash_including(
-            merge_status: 'checking'
+            merge_status: 'unchecked'
           )
         )
 
@@ -186,6 +207,52 @@ RSpec.describe MergeRequests::AfterCreateService, feature_category: :code_review
         .with(merge_request).at_least(:once)
     end
 
+    describe 'the MergeRequests::AfterCreateCloudEvent', :clean_gitlab_redis_shared_state do
+      before do
+        # A newly-created merge request is `preparing` until this service marks it
+        # prepared, which is what makes it schedule the mergeability check that
+        # publishes the event.
+        merge_request.update!(merge_status: :preparing)
+      end
+
+      it 'defers publishing to the mergeability check' do
+        expect { execute_service }.not_to publish_event(MergeRequests::AfterCreateCloudEvent)
+
+        expect { MergeRequests::AfterCreateEventPublisher.new(merge_request).publish_deferred }
+          .to publish_event(MergeRequests::AfterCreateCloudEvent)
+      end
+
+      it 'defers before scheduling the mergeability check that publishes it' do
+        calls = []
+        allow_next_instance_of(MergeRequests::AfterCreateEventPublisher) do |publisher|
+          allow(publisher).to receive(:defer_to_mergeability_check) { calls << :defer }
+        end
+        allow(merge_request).to receive(:check_mergeability) { calls << :check_mergeability }
+
+        execute_service
+
+        expect(calls).to eq([:defer, :check_mergeability])
+      end
+
+      it 'defers with the IP the job runs with' do
+        expect_next_instance_of(MergeRequests::AfterCreateEventPublisher) do |publisher|
+          expect(publisher).to receive(:defer_to_mergeability_check).with(client_ip: '203.0.113.7')
+        end
+
+        Gitlab::IpAddressState.with('203.0.113.7') { execute_service }
+      end
+
+      it 'stores the IP for the mergeability check that publishes the event' do
+        Gitlab::IpAddressState.with('203.0.113.7') { execute_service }
+
+        stored = Gitlab::Redis::SharedState.with do |redis|
+          redis.get("merge_requests:pending_after_create_publish:#{merge_request.id}")
+        end
+
+        expect(stored).to eq('203.0.113.7')
+      end
+    end
+
     it_behaves_like 'internal event tracking' do
       let(:user) { merge_request.author }
       let(:event) { 'create_merge_request' }
@@ -228,6 +295,10 @@ RSpec.describe MergeRequests::AfterCreateService, feature_category: :code_review
         let_it_be_with_reload(:reviewer) { create(:user) }
         let_it_be_with_reload(:merge_request) { create(:merge_request, reviewers: [reviewer]) }
 
+        before_all do
+          merge_request.project.add_developer(reviewer)
+        end
+
         it 'creates a todo for new reviewer' do
           attributes = {
             project: merge_request.target_project,
@@ -248,7 +319,7 @@ RSpec.describe MergeRequests::AfterCreateService, feature_category: :code_review
       let_it_be(:first_issue) { create(:issue, project: merge_request.target_project) }
       let_it_be(:second_issue) { create(:issue, project: merge_request.target_project) }
 
-      it 'creates a `MergeRequestsClosingIssues` record for each issue' do
+      it 'creates a `MergeRequestIssue` record for each issue' do
         merge_request.description = "Closes #{first_issue.to_reference} and #{second_issue.to_reference}"
         merge_request.source_branch = "feature"
         merge_request.target_branch = merge_request.target_project.default_branch
@@ -256,9 +327,9 @@ RSpec.describe MergeRequests::AfterCreateService, feature_category: :code_review
 
         expect do
           execute_service
-        end.to change { MergeRequestsClosingIssues.count }.by(2)
+        end.to change { MergeRequestIssue.count }.by(2)
 
-        expect(MergeRequestsClosingIssues.where(merge_request: merge_request)).to contain_exactly(
+        expect(MergeRequestIssue.where(merge_request: merge_request)).to contain_exactly(
           have_attributes(issue_id: first_issue.id, from_mr_description: true),
           have_attributes(issue_id: second_issue.id, from_mr_description: true)
         )

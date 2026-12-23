@@ -27,7 +27,7 @@ RSpec.describe 'User searches for merge requests', :js, :clean_gitlab_redis_rate
     submit_dashboard_search('')
 
     within_testid('search-filter') do
-      expect(page).to have_selector('[data-testid="nav-item"]', minimum: 5)
+      expect(page).to have_css('[data-testid="nav-item"]', minimum: 5)
     end
   end
 
@@ -36,10 +36,10 @@ RSpec.describe 'User searches for merge requests', :js, :clean_gitlab_redis_rate
 
     page.within('.results') do
       expect(page).to have_link(merge_request1.title)
-      expect(page).not_to have_link(merge_request2.title)
+      expect(page).to have_no_link(merge_request2.title)
 
       # Each result should have MR refs like `gitlab-org/gitlab!1`
-      page.all('.search-result-row').each do |e|
+      page.find_all('.search-result-row').each do |e|
         expect(e.text).to match(/!\d+/)
       end
     end
@@ -49,14 +49,14 @@ RSpec.describe 'User searches for merge requests', :js, :clean_gitlab_redis_rate
     search_for_mr('Merge Request')
 
     page.within('.results') do
-      expect(page.all('.search-result-row').first).to have_link(merge_request2.title)
+      expect(page.first('.search-result-row')).to have_link(merge_request2.title)
       expect(page.all('.search-result-row').last).to have_link(merge_request1.title)
     end
 
     find_by_testid('sort-highest-icon').click
 
     page.within('.results') do
-      expect(page.all('.search-result-row').first).to have_link(merge_request1.title)
+      expect(page.first('.search-result-row')).to have_link(merge_request1.title)
       expect(page.all('.search-result-row').last).to have_link(merge_request2.title)
     end
   end
@@ -75,7 +75,7 @@ RSpec.describe 'User searches for merge requests', :js, :clean_gitlab_redis_rate
 
       page.within('.results') do
         expect(page).to have_link(merge_request1.title)
-        expect(page).not_to have_link(merge_request2.title)
+        expect(page).to have_no_link(merge_request2.title)
       end
     end
   end

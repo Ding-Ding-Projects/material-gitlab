@@ -7,11 +7,6 @@ const PROJECT_VSA_PATH_BASE = '/:namespace_path/-/analytics/value_stream_analyti
 const PROJECT_VSA_STAGES_PATH = `${PROJECT_VSA_PATH_BASE}/:value_stream_id/stages`;
 const PROJECT_VSA_STAGE_DATA_PATH = `${PROJECT_VSA_STAGES_PATH}/:stage_id`;
 
-export const LEAD_TIME_METRIC_TYPE = 'lead_time';
-export const CYCLE_TIME_METRIC_TYPE = 'cycle_time';
-export const ISSUES_METRIC_TYPE = 'issues';
-export const DEPLOYS_METRIC_TYPE = 'deploys';
-
 const buildProjectMetricsPath = (namespacePath) =>
   buildApiUrl(PROJECT_VSA_METRICS_BASE).replace(':namespace_path', namespacePath);
 
@@ -39,11 +34,6 @@ export const getProjectValueStreamStages = (namespacePath, valueStreamId) => {
   const url = buildProjectValueStreamPath(namespacePath, valueStreamId);
   return axios.get(url);
 };
-
-// NOTE: legacy VSA request use a different path
-// the `namespacePath` provides a full url for the request
-export const getProjectValueStreamStageData = ({ namespacePath, stageId, params }) =>
-  axios.get(joinPaths(namespacePath, 'events', stageId), { params });
 
 /**
  * Dedicated project VSA paths

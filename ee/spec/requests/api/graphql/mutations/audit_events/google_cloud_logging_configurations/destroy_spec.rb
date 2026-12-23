@@ -32,8 +32,11 @@ RSpec.describe 'Destroy Google Cloud logging configuration', feature_category: :
     end
 
     context 'when current user is a group owner' do
-      before do
+      before_all do
         group.add_owner(owner)
+      end
+
+      before do
         allow(Gitlab::Audit::Auditor).to receive(:audit)
       end
 
@@ -61,10 +64,8 @@ RSpec.describe 'Destroy Google Cloud logging configuration', feature_category: :
             allow(mutation).to receive(:authorized_find!).and_return(config)
           end
 
-          allow(config).to receive(:destroy).and_return(false)
-
           errors = ActiveModel::Errors.new(config).tap { |e| e.add(:base, 'error message') }
-          allow(config).to receive(:errors).and_return(errors)
+          allow(config).to receive_messages(destroy: false, errors: errors)
         end
 
         it 'does not destroy the configuration and returns the error' do
@@ -87,7 +88,7 @@ RSpec.describe 'Destroy Google Cloud logging configuration', feature_category: :
     end
 
     context 'when current user is a group maintainer' do
-      before do
+      before_all do
         group.add_maintainer(owner)
       end
 
@@ -96,7 +97,7 @@ RSpec.describe 'Destroy Google Cloud logging configuration', feature_category: :
     end
 
     context 'when current user is a group developer' do
-      before do
+      before_all do
         group.add_developer(owner)
       end
 
@@ -105,7 +106,7 @@ RSpec.describe 'Destroy Google Cloud logging configuration', feature_category: :
     end
 
     context 'when current user is a group guest' do
-      before do
+      before_all do
         group.add_guest(owner)
       end
 

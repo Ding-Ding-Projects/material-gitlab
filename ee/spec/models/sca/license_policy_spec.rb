@@ -97,6 +97,21 @@ RSpec.describe SCA::LicensePolicy, feature_category: :software_composition_analy
     end
   end
 
+  describe "#classification_reason" do
+    context "when NOT provided" do
+      it { expect(subject.classification_reason).to be_nil }
+    end
+
+    context "when provided" do
+      subject do
+        described_class.new(license, policy, approval_status,
+          classification_reason: :license_types_unknown_fallback)
+      end
+
+      it { expect(subject.classification_reason).to eq(:license_types_unknown_fallback) }
+    end
+  end
+
   describe "#spdx_identifier" do
     context "when a software_policy is provided" do
       it { expect(subject.spdx_identifier).to eq(policy.spdx_identifier) }

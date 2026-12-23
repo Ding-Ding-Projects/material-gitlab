@@ -56,14 +56,13 @@ describe('ComponentNameToken', () => {
     await nextTick();
   };
 
-  const createComponent = ({ props = {}, handler = queryHandler } = {}) => {
+  const createComponent = ({ handler = queryHandler } = {}) => {
     const mockApollo = createMockApollo([[getCatalogResourceComponentNames, handler]]);
 
     wrapper = shallowMount(ComponentNameToken, {
       apolloProvider: mockApollo,
       propsData: {
         ...defaultProps,
-        ...props,
       },
     });
   };
@@ -101,63 +100,83 @@ describe('ComponentNameToken', () => {
       expect(findBaseToken().props('suggestionsLoading')).toBe(false);
     });
 
-    it('shows an alert when the query fails', async () => {
-      const errorHandler = jest.fn().mockRejectedValue(new Error('GraphQL error'));
-      createComponent({ handler: errorHandler });
-      await waitForPromises();
+    describe('when the query fails', () => {
+      beforeEach(async () => {
+        const errorHandler = jest.fn().mockRejectedValue(new Error('GraphQL error'));
+        createComponent({ handler: errorHandler });
+        await waitForPromises();
+      });
 
-      expect(createAlert).toHaveBeenCalledWith({
-        message: 'There was an error fetching components.',
+      it('shows an alert', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'There was an error fetching components.',
+        });
       });
     });
   });
 
   describe('suggestions', () => {
-    it('returns all components when no search term is set', async () => {
-      createComponent();
-      await waitForPromises();
+    describe('when no search term is set', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+      });
 
-      expect(findBaseToken().props('suggestions')).toEqual([
-        { value: 'build', text: 'build' },
-        { value: 'deploy', text: 'deploy' },
-        { value: 'lint', text: 'lint' },
-      ]);
+      it('returns all components', () => {
+        expect(findBaseToken().props('suggestions')).toEqual([
+          { value: 'build', text: 'build' },
+          { value: 'deploy', text: 'deploy' },
+          { value: 'lint', text: 'lint' },
+        ]);
+      });
     });
 
-    it('filters suggestions case-insensitively when a search term is provided', async () => {
-      createComponent();
-      await waitForPromises();
+    describe('when a search term is provided', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
 
-      await setSearchTerm('LI');
+        await setSearchTerm('LI');
+      });
 
-      expect(findBaseToken().props('suggestions')).toEqual([{ value: 'lint', text: 'lint' }]);
+      it('filters suggestions case-insensitively', () => {
+        expect(findBaseToken().props('suggestions')).toEqual([{ value: 'lint', text: 'lint' }]);
+      });
     });
 
-    it('returns empty suggestions when nothing matches', async () => {
-      createComponent();
-      await waitForPromises();
+    describe('when nothing matches', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
 
-      await setSearchTerm('does-not-exist');
+        await setSearchTerm('does-not-exist');
+      });
 
-      expect(findBaseToken().props('suggestions')).toEqual([]);
+      it('returns empty suggestions', () => {
+        expect(findBaseToken().props('suggestions')).toEqual([]);
+      });
     });
 
-    it('returns empty suggestions when the components list is empty', async () => {
-      const emptyHandler = jest.fn().mockResolvedValue({
-        data: {
-          ciCatalogResource: {
-            id: 'gid://gitlab/Ci::Catalog::Resource/1',
-            webPath: '/root/my-component',
-            versions: {
-              nodes: [],
+    describe('when the components list is empty', () => {
+      beforeEach(async () => {
+        const emptyHandler = jest.fn().mockResolvedValue({
+          data: {
+            ciCatalogResource: {
+              id: 'gid://gitlab/Ci::Catalog::Resource/1',
+              webPath: '/root/my-component',
+              versions: {
+                nodes: [],
+              },
             },
           },
-        },
+        });
+        createComponent({ handler: emptyHandler });
+        await waitForPromises();
       });
-      createComponent({ handler: emptyHandler });
-      await waitForPromises();
 
-      expect(findBaseToken().props('suggestions')).toEqual([]);
+      it('returns empty suggestions', () => {
+        expect(findBaseToken().props('suggestions')).toEqual([]);
+      });
     });
   });
 });

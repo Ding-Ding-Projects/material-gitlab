@@ -1,5 +1,10 @@
 <script>
-import { GlFilteredSearchToken, GlFilteredSearchSuggestion, GlIcon } from '@gitlab/ui';
+import {
+  GlFilteredSearchToken,
+  GlFilteredSearchSuggestion,
+  GlIcon,
+  GlLoadingIcon,
+} from '@gitlab/ui';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { TYPENAME_SECURITY_ATTRIBUTE } from 'ee/graphql_shared/constants';
 import { OPERATORS_TO_GROUP } from '~/vue_shared/components/filtered_search_bar/constants';
@@ -21,8 +26,10 @@ export default {
     GlFilteredSearchToken,
     GlFilteredSearchSuggestion,
     GlIcon,
+    GlLoadingIcon,
   },
   mixins: [glListenersMixin],
+  inheritAttrs: false,
   props: {
     config: {
       type: Object,
@@ -89,9 +96,6 @@ export default {
       }
       this.selectedValues.push(selectedValue);
     },
-    isSelected(value) {
-      return this.selectedValues.includes(value);
-    },
   },
 };
 </script>
@@ -100,6 +104,7 @@ export default {
   <gl-filtered-search-token
     v-bind="{ ...$props, ...$attrs }"
     :config="config"
+    :view-only="Boolean(config.isPlaceholder || $attrs['view-only'])"
     :multi-select-values="selectedValues"
     :value="tokenValue"
     v-on="glListeners()"
@@ -107,7 +112,8 @@ export default {
     @destroy="resetSelected"
   >
     <template #view>
-      <span>{{ toggleText }}</span>
+      <gl-loading-icon v-if="config.isPlaceholder" size="sm" />
+      <span v-else>{{ toggleText }}</span>
     </template>
     <template #suggestions>
       <gl-filtered-search-suggestion

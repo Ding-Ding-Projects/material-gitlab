@@ -7,21 +7,21 @@ RSpec.describe EnvironmentPolicy do
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, :repository, group: group) }
 
-  let(:user) { create(:user) }
-  let(:environment) { create(:environment, :with_review_app, ref: 'development', project: project) }
-
-  before do
+  let_it_be_with_refind(:user) { create(:user) }
+  let_it_be_with_refind(:environment) do
+    # The review app deployment needs the branch to exist.
     project.repository.add_branch(user, 'development', project.commit.id)
+    create(:environment, :with_review_app, ref: 'development', project: project)
   end
 
   describe '#stop_environment' do
-    subject { user.can?(:stop_environment, environment) }
+    subject { Ability.allowed?(user, :stop_environment, environment) }
 
     it_behaves_like 'protected environments access'
   end
 
-  describe '#destroy_environment' do
-    subject { user.can?(:destroy_environment, environment) }
+  describe '#delete_environment' do
+    subject { Ability.allowed?(user, :delete_environment, environment) }
 
     before do
       environment.stop_complete!
@@ -31,7 +31,7 @@ RSpec.describe EnvironmentPolicy do
   end
 
   describe '#create_environment_terminal' do
-    subject { user.can?(:create_environment_terminal, environment) }
+    subject { Ability.allowed?(user, :create_environment_terminal, environment) }
 
     it_behaves_like 'protected environments access', developer_access: false
   end

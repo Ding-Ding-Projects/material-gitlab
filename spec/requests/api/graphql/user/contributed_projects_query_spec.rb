@@ -9,21 +9,16 @@ RSpec.describe 'Getting contributedProjects of the user', feature_category: :gro
   let(:user_params) { { username: user.username } }
   let(:user_fields) { 'contributedProjects { nodes { id } }' }
 
-  let_it_be(:user) { create(:user, :with_namespace) }
-  let_it_be(:current_user) { create(:user) }
-
   let_it_be_with_reload(:public_project) { create(:project, :public, name: 'foo') }
   let_it_be_with_reload(:private_project) { create(:project, :private, name: 'bar') }
   let_it_be_with_reload(:internal_project) { create(:project, :internal, name: 'baz') }
+  let_it_be(:user) { create(:user, :with_namespace, developer_of: private_project) }
   let_it_be(:personal_project) { create(:project, namespace: user.namespace, name: 'biz') }
+  let_it_be(:current_user) { create(:user, developer_of: [private_project, personal_project]) }
 
   let(:path) { %i[user contributed_projects nodes] }
 
   before_all do
-    private_project.add_developer(user)
-    private_project.add_developer(current_user)
-    personal_project.add_developer(current_user)
-
     travel_to(4.hours.from_now) { create(:push_event, project: private_project, author: user) }
     travel_to(3.hours.from_now) { create(:push_event, project: internal_project, author: user) }
     travel_to(2.hours.from_now) { create(:push_event, project: public_project, author: user) }

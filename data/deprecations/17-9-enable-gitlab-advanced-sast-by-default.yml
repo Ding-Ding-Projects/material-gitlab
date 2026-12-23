@@ -12,7 +12,7 @@
   resolution_role: Developer
   manual_task: true
   body: |  # (required) Don't change this line.
-    In GitLab 19.0, we will update the [SAST CI/CD templates](https://docs.gitlab.com/user/application_security/sast#stable-vs-latest-sast-templates) to enable [GitLab Advanced SAST](https://docs.gitlab.com/user/application_security/sast/gitlab_advanced_sast/) by default in projects with GitLab Ultimate.
+    In GitLab 19.0, we will update the [SAST CI/CD templates](https://docs.gitlab.com/user/application_security/sast/#stable-vs-latest-sast-templates) to enable [GitLab Advanced SAST](https://docs.gitlab.com/user/application_security/sast/gitlab_advanced_sast/) by default in projects with GitLab Ultimate.
     Before this change, the GitLab Advanced SAST analyzer is enabled only if you set the CI/CD variable `GITLAB_ADVANCED_SAST_ENABLED` to `true`.
     This change was previously scheduled for GitLab 18.0 and has now been delayed.
 

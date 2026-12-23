@@ -1,7 +1,7 @@
 ---
-stage: Create
+stage: GitLab Dedicated
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Import and migrate to GitLab
 description: Repository migration, third-party repositories, and user contribution mapping.
 ---
@@ -21,7 +21,7 @@ A migration tool is available for some third-party platforms. Some support
 | Migrate from                                                                   | Groups                  | Projects    | Migration tool | Post-migration mapping |
 |:-------------------------------------------------------------------------------|:------------------------|:------------|:---------------|:-----------------------|
 | [GitLab (by using direct transfer)](../group/import/_index.md)                 | {{< yes >}}             | {{< yes >}} | {{< yes >}}    | {{< yes >}}            |
-| [GitLab (by using file export)](../project/settings/import_export.md)          | {{< yes >}}<sup>1</sup> | {{< yes >}} | {{< yes >}}    | {{< no >}}             |
+| [GitLab (by using file export)](../project/settings/import_export.md)          | {{< yes >}}[^file-export-deprecated] | {{< yes >}} | {{< yes >}}    | {{< no >}}             |
 | [Bitbucket Server](bitbucket_server.md)                                        | {{< no >}}              | {{< yes >}} | {{< yes >}}    | {{< yes >}}            |
 | [GitHub](../project/import/github.md)                                          | {{< no >}}              | {{< yes >}} | {{< yes >}}    | {{< yes >}}            |
 | [Gitea](gitea.md)                                                              | {{< no >}}              | {{< yes >}} | {{< yes >}}    | {{< yes >}}            |
@@ -36,9 +36,7 @@ A migration tool is available for some third-party platforms. Some support
 | [Team Foundation Version Control (TFVC)](third_party_systems/tfvc.md)          | {{< no >}}              | {{< yes >}} | {{< no >}}     | {{< no >}}             |
 | [Jira (issues only)](third_party_systems/jira.md)                              | {{< no >}}              | {{< no >}}  | {{< yes >}}    | {{< no >}}             |
 
-**Footnotes**:
-
-1. Using file exports for group migration is deprecated.
+[^file-export-deprecated]: Using file exports for group migration is deprecated.
 
 ## Migrate from Subversion
 
@@ -73,15 +71,42 @@ GitLab uses [import repository by URL](third_party_systems/repo_by_url.md) to cr
 
 To view project import history:
 
-1. In the upper-right corner, select **Create new** ({{< icon name="plus" >}}) and **New project/repository**.
-1. Select **Import project**.
-1. In the upper-right corner, select the **History** link.
-1. If there are any errors for a particular import, select **Details** to see them.
+1. In the upper-right corner, select {{< ui text="Create new" >}} ({{< icon name="plus" >}}) and {{< ui text="New project/repository" >}}.
+1. Select {{< ui text="ProjectsNew|Import project" >}}.
+1. In the upper-right corner, select the {{< ui text="History" >}} link.
+1. If there are any errors for a particular import, select {{< ui text="Details" >}} to see them.
 
 ## Importing projects with LFS objects
 
 When importing a project that contains LFS objects, if the project has an [`.lfsconfig`](https://github.com/git-lfs/git-lfs/blob/main/docs/man/git-lfs-config.adoc)
 file with a URL host (`lfs.url`) different from the repository URL host, LFS files are not downloaded.
+
+## Test a migration
+
+Test a migration in paths you don't plan to use for the final migration.
+
+First, test in a separate top-level group to find problems with the migration.
+The final migration doesn't reuse the placeholder users or accepted reassignments of this group.
+On GitLab.com, a new top-level group is on the Free tier, so it has a lower
+[placeholder user limit](mapping/post_migration_mapping.md#placeholder-user-limits)
+and, if private, a [five-user limit](../free_user_limit.md).
+
+To test with the subscription and settings of the destination top-level group,
+use a test subgroup in that group.
+When testing is finished and
+[placeholder user reassignment is complete](mapping/reassignment.md#completing-the-reassignment),
+you can [transfer](../group/manage.md#transfer-a-group) the migrated groups to their final paths.
+
+These effects remain after a test:
+
+- In projects imported to the paths of deleted, renamed, or moved projects, CI/CD jobs cannot get
+  [ID tokens with the default `sub` claim](../../ci/secrets/id_token_authentication.md#error-id-token-issuance-is-disabled).
+  This restriction applies to later test runs and to re-imports after the final migration.
+- GitLab creates [placeholder users](mapping/post_migration_mapping.md#creating-placeholder-users)
+  for each top-level group.
+  A later migration from the same source to that top-level group reuses them,
+  including accepted reassignments.
+  You can remove placeholder users only by deleting their top-level group.
 
 ## Related topics
 

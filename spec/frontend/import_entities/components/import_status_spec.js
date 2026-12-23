@@ -22,83 +22,97 @@ describe('Import entities status component', () => {
     const getStatusText = () => wrapper.findComponent(GlBadge).text();
     const getStatusIcon = () => wrapper.findComponent(GlBadge).props('icon');
 
-    it('displays finished status as complete when no stats are provided', () => {
-      createComponent({
-        status: STATUSES.FINISHED,
+    describe('when no stats are provided', () => {
+      it('displays finished status as complete', () => {
+        createComponent({
+          status: STATUSES.FINISHED,
+        });
+        expect(getStatusText()).toBe('Complete');
       });
-      expect(getStatusText()).toBe('Complete');
     });
 
-    it('displays finished status as complete when all stats items were processed', () => {
-      createComponent({
-        status: STATUSES.FINISHED,
-        stats: {
-          fetched: { ...mockStatItems },
-          imported: { ...mockStatItems },
-        },
-      });
+    describe('when all stats items were processed', () => {
+      it('displays finished status as complete', () => {
+        createComponent({
+          status: STATUSES.FINISHED,
+          stats: {
+            fetched: { ...mockStatItems },
+            imported: { ...mockStatItems },
+          },
+        });
 
-      expect(getStatusText()).toBe('Complete');
-      expect(getStatusIcon()).toBe('status-success');
+        expect(getStatusText()).toBe('Complete');
+        expect(getStatusIcon()).toBe('status-success');
+      });
     });
 
-    it('displays finished status as partial when all stats items were processed', () => {
-      createComponent({
-        status: STATUSES.FINISHED,
-        stats: {
-          fetched: { ...mockStatItems },
-          imported: { ...mockStatItems, label: 50 },
-        },
-      });
+    describe('when some stats items were not processed', () => {
+      it('displays finished status as partial', () => {
+        createComponent({
+          status: STATUSES.FINISHED,
+          stats: {
+            fetched: { ...mockStatItems },
+            imported: { ...mockStatItems, label: 50 },
+          },
+        });
 
-      expect(getStatusText()).toBe('Partially completed');
-      expect(getStatusIcon()).toBe('status-alert');
+        expect(getStatusText()).toBe('Partially completed');
+        expect(getStatusIcon()).toBe('status-alert');
+      });
     });
   });
 
   describe('details drawer', () => {
     const findDetailsDrawer = () => wrapper.findComponent(GlAccordionItem);
 
-    it('renders details drawer to be present when stats are provided', () => {
-      createComponent({
-        status: 'created',
-        stats: { fetched: { label: 1 }, imported: { label: 0 } },
-      });
+    describe('when stats are provided', () => {
+      it('renders details drawer to be present', () => {
+        createComponent({
+          status: 'created',
+          stats: { fetched: { label: 1 }, imported: { label: 0 } },
+        });
 
-      expect(findDetailsDrawer().exists()).toBe(true);
+        expect(findDetailsDrawer().exists()).toBe(true);
+      });
     });
 
-    it('does not render details drawer when no stats are provided', () => {
-      createComponent({
-        status: 'created',
-      });
+    describe('when no stats are provided', () => {
+      it('does not render details drawer', () => {
+        createComponent({
+          status: 'created',
+        });
 
-      expect(findDetailsDrawer().exists()).toBe(false);
+        expect(findDetailsDrawer().exists()).toBe(false);
+      });
     });
 
-    it('does not render details drawer when stats are empty', () => {
-      createComponent({
-        status: 'created',
-        stats: { fetched: {}, imported: {} },
-      });
+    describe('when stats are empty', () => {
+      it('does not render details drawer', () => {
+        createComponent({
+          status: 'created',
+          stats: { fetched: {}, imported: {} },
+        });
 
-      expect(findDetailsDrawer().exists()).toBe(false);
+        expect(findDetailsDrawer().exists()).toBe(false);
+      });
     });
 
-    it('does not render details drawer when no known stats are provided', () => {
-      createComponent({
-        status: 'created',
-        stats: {
-          fetched: {
-            UNKNOWN_STAT: 100,
+    describe('when no known stats are provided', () => {
+      it('does not render details drawer', () => {
+        createComponent({
+          status: 'created',
+          stats: {
+            fetched: {
+              UNKNOWN_STAT: 100,
+            },
+            imported: {
+              UNKNOWN_STAT: 0,
+            },
           },
-          imported: {
-            UNKNOWN_STAT: 0,
-          },
-        },
-      });
+        });
 
-      expect(findDetailsDrawer().exists()).toBe(false);
+        expect(findDetailsDrawer().exists()).toBe(false);
+      });
     });
   });
 
@@ -116,41 +130,49 @@ describe('Import entities status component', () => {
       });
     };
 
-    it('displays scheduled status when imported is 0', () => {
-      createComponentWithStats({
-        fetched: 100,
-        imported: 0,
-      });
+    describe('when imported is 0', () => {
+      it('displays scheduled status', () => {
+        createComponentWithStats({
+          fetched: 100,
+          imported: 0,
+        });
 
-      expect(getStatusIcon()).toBe('status-scheduled');
+        expect(getStatusIcon()).toBe('status-scheduled');
+      });
     });
 
-    it('displays running status when imported is not equal to fetched and import is not finished', () => {
-      createComponentWithStats({
-        fetched: 100,
-        imported: 10,
-      });
+    describe('when imported is not equal to fetched and import is not finished', () => {
+      it('displays running status', () => {
+        createComponentWithStats({
+          fetched: 100,
+          imported: 10,
+        });
 
-      expect(getStatusIcon()).toBe('status-running');
+        expect(getStatusIcon()).toBe('status-running');
+      });
     });
 
-    it('displays alert status when imported is not equal to fetched and import is finished', () => {
-      createComponentWithStats({
-        fetched: 100,
-        imported: 10,
-        status: STATUSES.FINISHED,
-      });
+    describe('when imported is not equal to fetched and import is finished', () => {
+      it('displays alert status', () => {
+        createComponentWithStats({
+          fetched: 100,
+          imported: 10,
+          status: STATUSES.FINISHED,
+        });
 
-      expect(getStatusIcon()).toBe('status-alert');
+        expect(getStatusIcon()).toBe('status-alert');
+      });
     });
 
-    it('displays success status when imported is equal to fetched', () => {
-      createComponentWithStats({
-        fetched: 100,
-        imported: 100,
-      });
+    describe('when imported is equal to fetched', () => {
+      it('displays success status', () => {
+        createComponentWithStats({
+          fetched: 100,
+          imported: 100,
+        });
 
-      expect(getStatusIcon()).toBe('status-success');
+        expect(getStatusIcon()).toBe('status-success');
+      });
     });
   });
 

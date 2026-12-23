@@ -46,7 +46,6 @@ describe('ValueStreamSelect', () => {
     props = {},
     data = {},
     initialState = {},
-    provide = {},
     mountFn = shallowMountExtended,
   } = {}) =>
     mountFn(ValueStreamSelect, {
@@ -63,7 +62,6 @@ describe('ValueStreamSelect', () => {
       provide: {
         newValueStreamPath,
         editValueStreamPath,
-        ...provide,
       },
       mocks: {
         $toast: {
@@ -262,11 +260,13 @@ describe('ValueStreamSelect', () => {
         findDeleteModal().vm.$emit('primary', mockEvent);
       });
 
-      it('calls the "deleteValueStream" event when submitted', () => {
-        expect(deleteValueStreamMock).toHaveBeenCalledWith(
-          expect.any(Object),
-          selectedValueStream.id,
-        );
+      describe('when submitted', () => {
+        it('calls the "deleteValueStream" event', () => {
+          expect(deleteValueStreamMock).toHaveBeenCalledWith(
+            expect.any(Object),
+            selectedValueStream.id,
+          );
+        });
       });
 
       it('displays a toast message', () => {

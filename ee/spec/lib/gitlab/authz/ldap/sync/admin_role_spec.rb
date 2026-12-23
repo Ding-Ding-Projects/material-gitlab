@@ -245,6 +245,64 @@ RSpec.describe Gitlab::Authz::Ldap::Sync::AdminRole, feature_category: :permissi
 
       it_behaves_like 'syncing admin roles'
 
+      context 'when extract_admin_roles_from_member_roles is enabled' do
+        let(:member_dn) { user_dn(user.username) }
+
+        before do
+          stub_feature_flags(extract_admin_roles_from_member_roles: true)
+        end
+
+        it 'assigns the admin role in user_admin_roles' do
+          expect { sync_admin_roles }.not_to change { Users::UserMemberRole.count }
+
+          expect(user.reload.user_admin_role).to have_attributes(admin_role_id: admin_role.id, ldap: true)
+        end
+
+        it 'keeps an existing assignment to the same admin role' do
+          create(:user_admin_role, user: user, admin_role: Authz::AdminRole.find(admin_role.id), ldap: false)
+
+          expect { sync_admin_roles }.not_to change { user.reload.user_admin_role.ldap }.from(false)
+        end
+
+        it 'updates an existing admin role assignment' do
+          create(:user_admin_role, user: user, admin_role: Authz::AdminRole.find(admin_role_2.id))
+
+          sync_admin_roles
+
+          expect(user.reload.user_admin_role).to have_attributes(admin_role_id: admin_role.id, ldap: true)
+        end
+
+        context 'when the user is no longer in the LDAP group' do
+          let(:member_dn) { user_dn('other_user') }
+
+          it 'unassigns the admin role' do
+            create(:user_admin_role, user: user, admin_role: Authz::AdminRole.find(admin_role.id))
+
+            sync_admin_roles
+
+            expect(user.reload.user_admin_role).to be_nil
+          end
+        end
+
+        context 'when the link has no admin role' do
+          before do
+            Authz::LdapAdminRoleLink.where(id: admin_role_link.id).update_all(admin_role_id: nil)
+          end
+
+          it 'skips the link and logs a warning' do
+            expect(Gitlab::AppLogger).to receive(:warn).with(
+              message: 'Skipping LDAP admin role link without an admin role',
+              provider: provider,
+              ldap_admin_role_link_id: admin_role_link.id
+            )
+
+            sync_admin_roles
+
+            expect(user.reload.user_admin_role).to be_nil
+          end
+        end
+      end
+
       context 'when the user belongs to multiple LDAP groups' do
         # We have 2 LDAP groups, both are assigned a different admin custom role
 

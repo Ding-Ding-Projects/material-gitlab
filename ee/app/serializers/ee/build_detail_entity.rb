@@ -8,13 +8,13 @@ module EE
       expose :runners do
         expose :quota, if: ->(build, _) {
                              project.shared_runners_minutes_limit_enabled? &&
-                               can?(current_user, :read_ci_minutes_limited_summary, build)
+                               Ability.allowed?(current_user, :read_ci_minutes_limited_summary, build)
                            } do
-          expose :used do |runner|
+          expose :used do |_runner|
             project.ci_minutes_usage.total_minutes_used
           end
 
-          expose :limit do |runner|
+          expose :limit do |_runner|
             project.ci_minutes_usage.quota.total
           end
         end

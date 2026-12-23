@@ -28,35 +28,43 @@ describe('PromoMenu', () => {
   };
 
   describe('template', () => {
-    it('renders dropdown with only explore item when not in SaaS mode', () => {
-      createComponent();
+    describe('when not in SaaS mode', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findDropdown().exists()).toBe(true);
-      expect(findDropdown().props('items')).toEqual([{ href: '/explore', text: 'Explore' }]);
-      expect(findMenu().exists()).toBe(true);
+      it('renders dropdown with only explore item', () => {
+        expect(findDropdown().exists()).toBe(true);
+        expect(findDropdown().props('items')).toEqual([{ href: '/explore', text: 'Explore' }]);
+        expect(findMenu().exists()).toBe(true);
+      });
     });
 
-    it('renders all items when in SaaS mode', () => {
-      createComponent({}, { isSaas: true });
+    describe('when in SaaS mode', () => {
+      beforeEach(() => {
+        createComponent({}, { isSaas: true });
+      });
 
-      expect(findMenu().exists()).toBe(true);
+      it('renders all items', () => {
+        expect(findMenu().exists()).toBe(true);
 
-      expect(wrapper.vm.visibleItems).toEqual([
-        { href: 'https://about.gitlab.com/why-gitlab', text: 'Why GitLab' },
-        { href: '/pricing', text: 'Pricing' },
-        { href: '/explore', text: 'Explore' },
-      ]);
+        expect(wrapper.vm.visibleItems).toEqual([
+          { href: 'https://about.gitlab.com/why-gitlab', text: 'Why GitLab' },
+          { href: '/pricing', text: 'Pricing' },
+          { href: '/explore', text: 'Explore' },
+        ]);
 
-      expect(findDropdown().props('items')).toEqual([
-        { href: 'https://about.gitlab.com/why-gitlab', text: 'Why GitLab' },
-        { href: '/pricing', text: 'Pricing' },
-        {
-          extraAttrs: { dataMenuOnly: true },
-          href: 'https://about.gitlab.com/sales',
-          text: 'Contact Sales',
-        },
-        { href: '/explore', text: 'Explore' },
-      ]);
+        expect(findDropdown().props('items')).toEqual([
+          { href: 'https://about.gitlab.com/why-gitlab', text: 'Why GitLab' },
+          { href: '/pricing', text: 'Pricing' },
+          {
+            extraAttrs: { dataMenuOnly: true },
+            href: 'https://about.gitlab.com/sales',
+            text: 'Contact Sales',
+          },
+          { href: '/explore', text: 'Explore' },
+        ]);
+      });
     });
 
     it('renders pricingUrl', () => {
@@ -96,25 +104,33 @@ describe('PromoMenu', () => {
       expect(findSignupButton().text()).toBe('Register');
     });
 
-    it('falls back to registration path when trial_registration_path is not available in SaaS mode', () => {
-      createComponent(
-        {
-          allowSignUp: true,
-        },
-        { isSaas: true },
-      );
-
-      expect(findSignupButton().props('href')).toBe('/users/sign_up');
-      expect(findSignupButton().text()).toBe('Get free trial');
-    });
-
-    it('does not render register button when signup is disabled', () => {
-      createComponent({
-        allowSignUp: false,
+    describe('when trial_registration_path is not available in SaaS mode', () => {
+      beforeEach(() => {
+        createComponent(
+          {
+            allowSignUp: true,
+          },
+          { isSaas: true },
+        );
       });
 
-      expect(findSignupButton().exists()).toBe(false);
-      expect(findSigninButton().exists()).toBe(true);
+      it('falls back to registration path', () => {
+        expect(findSignupButton().props('href')).toBe('/users/sign_up');
+        expect(findSignupButton().text()).toBe('Get free trial');
+      });
+    });
+
+    describe('when signup is disabled', () => {
+      beforeEach(() => {
+        createComponent({
+          allowSignUp: false,
+        });
+      });
+
+      it('does not render register button', () => {
+        expect(findSignupButton().exists()).toBe(false);
+        expect(findSigninButton().exists()).toBe(true);
+      });
     });
   });
 });

@@ -8,7 +8,7 @@ RSpec.describe Mcp::Tools::Repositories::Branches::AddBranchService, feature_cat
 
   let(:service_name) { 'add_branch' }
   let(:service) { described_class.new(name: service_name, version: '0.1.0') }
-  let(:request) { instance_double(ActionDispatch::Request) }
+  let(:request) { Grape::Request.new(Rack::MockRequest.env_for('/api/v4/mcp')) }
 
   before do
     service.set_cred(current_user: user)
@@ -72,33 +72,17 @@ RSpec.describe Mcp::Tools::Repositories::Branches::AddBranchService, feature_cat
     end
   end
 
-  describe '#graphql_tool_class' do
-    it 'returns AddBranchTool class' do
-      expect(service.send(:graphql_tool_class)).to eq(Mcp::Tools::Repositories::Branches::AddBranchTool)
-    end
-  end
-
-  describe '#perform_0_1_0' do
-    let(:arguments) { { project_id: project.full_path, branch: 'my-feature', ref: 'master' } }
-
-    it 'executes graphql tool with arguments' do
-      expect(service).to receive(:execute_graphql_tool).with(arguments)
-
-      service.send(:perform_0_1_0, arguments)
-    end
-  end
-
-  describe '#perform_default' do
-    let(:arguments) { { project_id: project.full_path, branch: 'my-feature', ref: 'master' } }
-
-    it 'delegates to perform_0_1_0' do
-      expect(service).to receive(:perform_0_1_0).with(arguments)
-
-      service.send(:perform_default, arguments)
-    end
-  end
-
   describe '#execute' do
+    context 'with version 0.1.0' do
+      let(:arguments) { { project_id: project.full_path, branch: 'my-feature', ref: 'master' } }
+
+      it 'executes graphql tool with arguments' do
+        expect(service).to receive(:execute_graphql_tool).with(arguments)
+
+        service.execute(params: { arguments: arguments })
+      end
+    end
+
     context 'when current_user is not set' do
       it 'returns an error' do
         anonymous_service = described_class.new(name: service_name, version: '0.1.0')
@@ -234,7 +218,8 @@ RSpec.describe Mcp::Tools::Repositories::Branches::AddBranchService, feature_cat
           'commit' => {
             'id' => "gid://gitlab/Commit/#{project.repository.commit('master').id}",
             'sha' => project.repository.commit('master').id
-          }
+          },
+          'web_url' => Gitlab::Routing.url_helpers.project_tree_url(project, 'my-feature')
         })
         expect(project.repository.branch_exists?('my-feature')).to be true
       end
@@ -253,6 +238,20 @@ RSpec.describe Mcp::Tools::Repositories::Branches::AddBranchService, feature_cat
         expect(result[:isError]).to be false
         expect(project.repository.branch_exists?('another-feature')).to be true
       end
+    end
+  end
+
+  describe '#governed_containers' do
+    def governed(arguments)
+      service.governed_containers(arguments.with_indifferent_access).containers
+    end
+
+    it 'governs by the project' do
+      expect(governed(project_id: project.full_path, branch: 'my-feature', ref: 'master')).to contain_exactly(project)
+    end
+
+    it 'governs nothing for a project that does not exist, so the tool answers for itself' do
+      expect(governed(project_id: 'no-group/no-project', branch: 'my-feature', ref: 'master')).to be_empty
     end
   end
 end

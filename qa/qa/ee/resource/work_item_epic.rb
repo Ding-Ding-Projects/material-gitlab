@@ -73,10 +73,9 @@ module QA
             state
             title
             webUrl
-            widgets {
-              ... on WorkItemWidgetStartAndDueDate
+            features {
+              startAndDueDate
               {
-                type
                 dueDate
                 dueDateSourcingMilestone
                   {
@@ -94,9 +93,8 @@ module QA
                     startDate
                   }
               }
-              ... on WorkItemWidgetLabels
+              labels
               {
-                type
                 labels
                 {
                   nodes
@@ -105,15 +103,13 @@ module QA
                   }
                 }
               }
-              ... on WorkItemWidgetAwardEmoji
+              awardEmoji
               {
-                type
                 upvotes
                 downvotes
               }
-              ... on WorkItemWidgetHierarchy
+              hierarchy
               {
-                type
                 children
                 {
                   nodes
@@ -127,9 +123,8 @@ module QA
                   id
                 }
               }
-              ... on WorkItemWidgetColor
+              color
               {
-                type
                 color
                 textColor
               }
@@ -222,7 +217,7 @@ module QA
         def process_api_response(parsed_response)
           parsed_response = extract_graphql_resource(parsed_response, 'work_item') if parsed_response.key?(:work_item)
 
-          super(parsed_response)
+          super
         end
 
         def process_work_item_type_api_response(parsed_response)
@@ -327,43 +322,43 @@ module QA
         def child_items
           reload! if api_response.nil?
 
-          get_widget('HIERARCHY')&.dig(:children, :nodes)
+          feature(:hierarchy)&.dig(:children, :nodes)
         end
 
         def start_date
           reload! if api_response.nil?
 
-          get_widget('START_AND_DUE_DATE')&.dig(:start_date)
+          feature(:start_and_due_date)&.dig(:start_date)
         end
 
         def due_date
           reload! if api_response.nil?
 
-          get_widget('START_AND_DUE_DATE')&.dig(:due_date)
+          feature(:start_and_due_date)&.dig(:due_date)
         end
 
         def due_date_sourcing_milestone
           reload! if api_response.nil?
 
-          get_widget('START_AND_DUE_DATE')&.dig(:due_date_sourcing_milestone)
+          feature(:start_and_due_date)&.dig(:due_date_sourcing_milestone)
         end
 
         def start_date_sourcing_milestone
           reload! if api_response.nil?
 
-          get_widget('START_AND_DUE_DATE')&.dig(:start_date_sourcing_milestone)
+          feature(:start_and_due_date)&.dig(:start_date_sourcing_milestone)
         end
 
         def fixed?
           reload! if api_response.nil?
 
-          get_widget('START_AND_DUE_DATE')&.dig(:is_fixed)
+          feature(:start_and_due_date)&.dig(:is_fixed)
         end
 
         def parent_id
           reload! if api_response.nil?
 
-          get_widget('HIERARCHY')&.dig(:parent, :id)&.split('/')&.last
+          feature(:hierarchy)&.dig(:parent, :id)&.split('/')&.last
         end
 
         protected
@@ -410,15 +405,15 @@ module QA
         def comparable
           reload! if api_response.nil?
 
-          api_resource[:labels] = get_widget('LABELS')&.dig(:labels, :nodes)
-          api_resource[:upvotes] = get_widget('AWARD_EMOJI')&.dig(:upvotes)
-          api_resource[:downvotes] = get_widget('AWARD_EMOJI')&.dig(:downvotes)
-          api_resource[:is_fixed] = get_widget('START_AND_DUE_DATE')&.dig(:is_fixed)
-          api_resource[:roll_up] = get_widget('START_AND_DUE_DATE')&.dig(:roll_up)
-          api_resource[:start_date] = get_widget('START_AND_DUE_DATE')&.dig(:start_date)
-          api_resource[:due_date] = get_widget('START_AND_DUE_DATE')&.dig(:due_date)
-          api_resource[:color] = get_widget('COLOR')&.dig(:color)
-          api_resource[:text_color] = get_widget('COLOR')&.dig(:text_color)
+          api_resource[:labels] = feature(:labels)&.dig(:labels, :nodes)
+          api_resource[:upvotes] = feature(:award_emoji)&.dig(:upvotes)
+          api_resource[:downvotes] = feature(:award_emoji)&.dig(:downvotes)
+          api_resource[:is_fixed] = feature(:start_and_due_date)&.dig(:is_fixed)
+          api_resource[:roll_up] = feature(:start_and_due_date)&.dig(:roll_up)
+          api_resource[:start_date] = feature(:start_and_due_date)&.dig(:start_date)
+          api_resource[:due_date] = feature(:start_and_due_date)&.dig(:due_date)
+          api_resource[:color] = feature(:color)&.dig(:color)
+          api_resource[:text_color] = feature(:color)&.dig(:text_color)
 
           api_resource.slice(
             :title,
@@ -437,8 +432,8 @@ module QA
           )
         end
 
-        def get_widget(type)
-          api_resource[:widgets].find { |widget| widget[:type] == type }
+        def feature(name)
+          api_resource.dig(:features, name)
         end
       end
     end

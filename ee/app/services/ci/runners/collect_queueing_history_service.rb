@@ -31,13 +31,59 @@ module Ci
             message: "At least one of #{ALLOWED_PERCENTILES.join(', ')} percentiles should be requested")
         end
 
-        result = ::ClickHouse::Client.select(clickhouse_query, :main)
+        result = with_namespace_context do
+          if use_siphon?
+            siphon_finder.execute
+          else
+            ::ClickHouse::Client.select(clickhouse_query, :main)
+          end
+        end
         ServiceResponse.success(payload: result)
       end
 
       private
 
       attr_reader :owner_namespace, :from_time, :to_time
+
+      def use_siphon?
+        return false unless ::Feature.enabled?(:runner_queueing_history_siphon, owner_namespace || :instance)
+
+        siphon_replicating?
+      end
+
+      def siphon_replicating?
+        table = required_siphon_table
+        table ? ::Gitlab::ClickHouse.siphon_enabled?(table) : ::Gitlab::ClickHouse.siphon_enabled?
+      rescue ::ClickHouse::Client::Error, *::Gitlab::HTTP::HTTP_ERRORS => e
+        ::Gitlab::ErrorTracking.log_exception(e)
+        false
+      end
+
+      def required_siphon_table
+        return 'ci_runner_namespaces' if owner_namespace
+
+        'ci_runners' if runner_type
+      end
+
+      def siphon_finder
+        ::ClickHouse::Finders::Ci::SiphonQueueingHistoryFinder.new(
+          from_time: from_time,
+          to_time: to_time,
+          percentiles: allowed_percentiles,
+          runner_type: runner_type,
+          owner_namespace: owner_namespace
+        )
+      end
+
+      # Attributes the ClickHouse query to the owner namespace so its cost is
+      # recorded per root namespace. owner_namespace is already a Group namespace
+      # record, so it needs no conversion. A nil owner_namespace is instance-wide
+      # and has no namespace to attribute.
+      def with_namespace_context(&block)
+        return yield unless owner_namespace
+
+        ::Gitlab::ApplicationContext.with_context(namespace: owner_namespace, &block)
+      end
 
       def clickhouse_query
         raw_query = <<~SQL.squish
@@ -108,7 +154,7 @@ module Ci
       def allowed?
         subject = owner_namespace || :global
 
-        @current_user&.can?(:read_jobs_statistics, subject)
+        Ability.allowed?(@current_user, :read_jobs_statistics, subject)
       end
     end
   end

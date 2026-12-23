@@ -28,7 +28,8 @@ RSpec.describe Gitlab::Ci::SecureFiles::Cer do
 
   context 'when the supplied certificate can be parsed' do
     let(:sample_file) { fixture_file('ci_secure_files/sample.cer') }
-    let(:subject) { described_class.new(sample_file) }
+
+    subject { described_class.new(sample_file) }
 
     describe '#certificate_data' do
       it 'returns an OpenSSL::X509::Certificate object' do

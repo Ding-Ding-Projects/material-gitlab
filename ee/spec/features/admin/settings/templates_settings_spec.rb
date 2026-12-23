@@ -17,13 +17,13 @@ RSpec.describe 'Admin updates templates settings', :with_current_organization, :
 
   it 'render "Templates" section' do
     within_testid('templates-settings') do
-      expect(page).to have_content 'Templates'
+      expect(page).to have_text 'Templates'
     end
   end
 
   it 'render "Custom project templates" section' do
     within_testid('custom-project-template-container') do
-      expect(page).to have_content 'Custom project templates'
+      expect(page).to have_text 'Custom project templates'
     end
   end
 end

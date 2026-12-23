@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::DependencyLinker::BaseLinker do
+RSpec.describe Gitlab::DependencyLinker::BaseLinker, feature_category: :source_code_management do
   let(:linker_class) do
     Class.new(described_class) do
       def link_dependencies
@@ -28,10 +28,10 @@ RSpec.describe Gitlab::DependencyLinker::BaseLinker do
   let(:linker) { linker_class.new(plain_content, highlighted_content) }
 
   describe '#link' do
-    subject { linker.link }
+    subject(:linked_content) { linker.link }
 
     it 'only converts valid links' do
-      expect(subject).to eq(
+      expect(linked_content).to eq(
         <<~CONTENT
           <span><span>#{link('http://', url: nil)}</span><span>#{link('\n', url: nil)}</span><span>#{link('javascript:alert(1)', url: nil)}</span></span>
           <span><span>#{link('https://gitlab.com/gitlab-org/gitlab')}</span></span>

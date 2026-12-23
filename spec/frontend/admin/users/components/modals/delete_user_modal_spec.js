@@ -176,29 +176,44 @@ describe('Delete user modal', () => {
       });
     });
 
-    it("shows enabled buttons when user's name is entered without whitespace", async () => {
-      await setUsername('John Smith');
+    describe("when user's name is entered without whitespace", () => {
+      beforeEach(async () => {
+        await setUsername('John Smith');
+      });
 
-      expect(findPrimaryButton().attributes('disabled')).toBeUndefined();
-      expect(findSecondaryButton().attributes('disabled')).toBeUndefined();
+      it('shows enabled buttons', () => {
+        expect(findPrimaryButton().attributes('disabled')).toBeUndefined();
+        expect(findSecondaryButton().attributes('disabled')).toBeUndefined();
+      });
     });
   });
 
   describe('Related user-deletion-obstacles list', () => {
-    it('does NOT render the list when user has no related obstacles', async () => {
-      createComponent();
-      await emitOpenModalEvent({ ...mockModalData, userDeletionObstacles: [] });
+    describe('when user has no related obstacles', () => {
+      beforeEach(async () => {
+        createComponent();
+        await emitOpenModalEvent({ ...mockModalData, userDeletionObstacles: [] });
+      });
 
-      expect(findUserDeletionObstaclesList().exists()).toBe(false);
+      it('does NOT render the list', () => {
+        expect(findUserDeletionObstaclesList().exists()).toBe(false);
+      });
     });
 
-    it('renders the list when user has related obstalces', async () => {
-      createComponent();
-      await emitOpenModalEvent(mockModalData);
+    describe('when user has related obstacles', () => {
+      let obstacles;
 
-      const obstacles = findUserDeletionObstaclesList();
-      expect(obstacles.exists()).toBe(true);
-      expect(obstacles.props('obstacles')).toEqual(userDeletionObstacles);
+      beforeEach(async () => {
+        createComponent();
+        await emitOpenModalEvent(mockModalData);
+
+        obstacles = findUserDeletionObstaclesList();
+      });
+
+      it('renders the list', () => {
+        expect(obstacles.exists()).toBe(true);
+        expect(obstacles.props('obstacles')).toEqual(userDeletionObstacles);
+      });
     });
   });
 

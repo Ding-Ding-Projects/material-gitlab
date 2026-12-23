@@ -4,7 +4,7 @@ require 'rubocop_spec_helper'
 require_relative '../../../../rubocop/cop/gitlab/no_code_coverage_comment'
 
 RSpec.describe RuboCop::Cop::Gitlab::NoCodeCoverageComment, feature_category: :tooling do
-  let(:msg) { format(described_class::MSG, nocov_comment: nocov_comment) }
+  let(:msg) { format('The use of %<nocov_comment>s is discouraged. All code must have tests. See https://docs.gitlab.com/development/contributing/merge_request_workflow/#testing', nocov_comment: nocov_comment) }
   let(:nocov_comment) { ":#{comment_token}:" }
 
   shared_examples 'nocov check' do
@@ -41,6 +41,35 @@ RSpec.describe RuboCop::Cop::Gitlab::NoCodeCoverageComment, feature_category: :t
   context 'with nocov as default comment token' do
     it_behaves_like 'nocov check' do
       let(:comment_token) { described_class::DEFAULT_COMMENT_TOKEN }
+    end
+  end
+
+  context 'with simplecov:disable directive' do
+    let(:nocov_comment) { 'simplecov:disable' }
+
+    it 'flags disable directives' do
+      expect_offense(<<~RUBY, msg: msg)
+        # simplecov:disable
+          ^^^^^^^^^^^^^^^^^ %{msg}
+        def method
+        end
+        # simplecov:enable
+
+        def other_method
+          #simplecov:disable line, branch -- some reason
+           ^^^^^^^^^^^^^^^^^ %{msg}
+          value << line.strip # simplecov:disable
+                                ^^^^^^^^^^^^^^^^^ %{msg}
+        end
+      RUBY
+    end
+
+    it 'ignores unrelated comments' do
+      expect_no_offenses(<<~RUBY)
+        # Other comments are ignored simplecov:disable
+        # simplecov:enable
+        # simplecov:disabled
+      RUBY
     end
   end
 

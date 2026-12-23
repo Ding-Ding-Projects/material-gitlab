@@ -134,14 +134,14 @@ describe('RemoveStatusModal', () => {
       expect(findNewStatusListbox().props('selected')).toEqual(triageStatus);
     });
 
-    it('updates selectedNewStatusId when a new status is selected', async () => {
+    it('updates selectedNewStatusId after a new status is selected', async () => {
       findNewStatusListbox().vm.$emit('input', inProgressStatus.id);
       await nextTick();
 
       expect(findNewStatusListbox().props('value')).toBe(inProgressStatus.id);
     });
 
-    it('emits hidden event when modal is hidden', () => {
+    it('emits hidden after the modal is hidden', () => {
       findModal().vm.$emit('hidden');
 
       expect(wrapper.emitted('hidden')).toEqual([[]]);
@@ -214,14 +214,14 @@ describe('RemoveStatusModal', () => {
       expect(findNewStatusListbox().props('selected')).toEqual(canceledStatus);
     });
 
-    it('updates selectedNewStatusId when a new status is selected', async () => {
+    it('updates selectedNewStatusId after a new status is selected', async () => {
       findNewStatusListbox().vm.$emit('input', canceledStatus.id);
       await nextTick();
 
       expect(findNewStatusListbox().props('value')).toBe(canceledStatus.id);
     });
 
-    it('emits hidden event when modal is hidden', () => {
+    it('emits hidden after the modal is hidden', () => {
       findModal().vm.$emit('hidden');
 
       expect(wrapper.emitted('hidden')).toEqual([[]]);

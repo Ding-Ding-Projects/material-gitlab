@@ -97,11 +97,15 @@ describe('QuickStartSnippets', () => {
       });
     });
 
-    it('updates the displayed snippet when switching tabs', async () => {
-      findTabs().vm.$emit('input', 3);
-      await nextTick();
+    describe('when switching tabs', () => {
+      beforeEach(async () => {
+        findTabs().vm.$emit('input', 3);
+        await nextTick();
+      });
 
-      expect(wrapper.findAll('code').at(3).text()).toContain('NodeSDK');
+      it('updates the displayed snippet', () => {
+        expect(wrapper.findAll('code').at(3).text()).toContain('NodeSDK');
+      });
     });
   });
 

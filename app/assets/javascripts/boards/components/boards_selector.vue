@@ -23,14 +23,6 @@ const MIN_BOARDS_TO_VIEW_RECENT = 10;
 
 export default {
   name: 'BoardsSelector',
-  i18n: {
-    fetchBoardsError: s__('Boards|An error occurred while fetching boards. Please try again.'),
-    headerText: s__('Boards|Switch board'),
-    noResultsText: s__('Boards|No matching boards found'),
-    hiddenBoardsText: s__(
-      'Boards|Some of your boards are hidden, add a license to see them again.',
-    ),
-  },
   components: {
     BoardForm,
     GlButton,
@@ -106,16 +98,16 @@ export default {
         return [
           {
             text: __('Recent'),
-            options: this.recentBoards.map(mapItems),
+            options: this.recentBoards.map((board) => mapItems(board)),
           },
           {
             text: __('All'),
-            options: notRecent.map(mapItems),
+            options: notRecent.map((board) => mapItems(board)),
           },
         ];
       }
 
-      return this.filteredBoards.map(mapItems);
+      return this.filteredBoards.map((board) => mapItems(board));
     },
     filteredBoards() {
       return this.boards.filter((board) =>
@@ -141,16 +133,35 @@ export default {
   },
   watch: {
     board(newBoard) {
-      document.title = newBoard.name;
+      this.updateDocumentTitle(newBoard);
     },
   },
   created() {
     this.handleSearch = debounce(this.setFilterTerm, DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
   },
-  destroyed() {
+  unmounted() {
     this.handleSearch.cancel();
   },
   methods: {
+    updateDocumentTitle(newBoard) {
+      if (!newBoard?.name) {
+        return;
+      }
+
+      // The server renders the title as "Issue Boards · [board name] · Boards · [Project] · GitLab".
+      // Replace only the board-name segment so the prefix and project/instance suffix are preserved,
+      // instead of clobbering the whole title with the bare board name.
+      const separator = ' · ';
+      const segments = document.title.split(separator);
+      const boardNameIndex = 1;
+
+      if (segments.length > boardNameIndex) {
+        segments[boardNameIndex] = newBoard.name;
+        document.title = segments.join(separator);
+      } else {
+        document.title = newBoard.name;
+      }
+    },
     fullBoardId(boardId) {
       return fullBoardId(boardId);
     },
@@ -186,7 +197,7 @@ export default {
         error(error) {
           setError({
             error,
-            message: this.$options.i18n.fetchBoardsError,
+            message: s__('Boards|An error occurred while fetching boards. Please try again.'),
           });
         },
       });
@@ -215,24 +226,22 @@ export default {
     },
     addBoard(board) {
       const { defaultClient: store } = this.$apollo.provider.clients;
+      const variables = { fullPath: this.fullPath };
 
-      const sourceData = store.readQuery({
-        query: this.boardsQuery,
-        variables: { fullPath: this.fullPath },
-      });
+      const sourceData = store.readQuery({ query: this.boardsQuery, variables });
 
-      const newData = produce(sourceData, (draftState) => {
-        draftState[this.parentType].boards.nodes = [
-          ...draftState[this.parentType].boards.nodes,
-          { ...board },
-        ];
-      });
+      if (sourceData) {
+        const newData = produce(sourceData, (draftState) => {
+          draftState[this.parentType].boards.nodes = [
+            ...draftState[this.parentType].boards.nodes,
+            { ...board },
+          ];
+        });
 
-      store.writeQuery({
-        query: this.boardsQuery,
-        variables: { fullPath: this.fullPath },
-        data: newData,
-      });
+        store.writeQuery({ query: this.boardsQuery, variables, data: newData });
+      } else {
+        this.$apollo.queries.boards.refetch();
+      }
 
       this.$emit('switch-board', board.id);
     },
@@ -264,8 +273,8 @@ export default {
         searchable
         :searching="loading"
         toggle-class="gl-min-w-20"
-        :header-text="$options.i18n.headerText"
-        :no-results-text="$options.i18n.noResultsText"
+        :header-text="s__('Boards|Switch board')"
+        :no-results-text="s__('Boards|No matching boards found')"
         :loading="isCurrentBoardLoading"
         :items="listBoxItems"
         :toggle-text="boardName"

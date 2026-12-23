@@ -5,6 +5,10 @@ module BranchRules
     class UpdateService < BaseService
       private
 
+      def access_denied_message
+        s_('BranchRules|Failed to update external status check')
+      end
+
       def execute_on_branch_rule
         update_external_status_check(params.merge(protected_branch_ids: [branch_rule.id]))
       end

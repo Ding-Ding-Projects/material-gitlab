@@ -1,4 +1,9 @@
-import { isGroupVisible, toggleGroupVisibility } from '~/work_items/board/grouping/visibility';
+import {
+  effectiveVisibleGroups,
+  exceedsGroupLimit,
+  isGroupVisible,
+  toggleGroupVisibility,
+} from '~/work_items/board/grouping/visibility';
 
 describe('work_items/board/grouping/visibility', () => {
   const groupBy = { property: 'status' };
@@ -35,6 +40,52 @@ describe('work_items/board/grouping/visibility', () => {
     });
   });
 
+  describe('exceedsGroupLimit', () => {
+    it.each`
+      groupCount | expected
+      ${0}       | ${false}
+      ${25}      | ${false}
+      ${26}      | ${true}
+    `('returns $expected for $groupCount groups', ({ groupCount, expected }) => {
+      expect(exceedsGroupLimit(groupCount)).toBe(expected);
+    });
+  });
+
+  describe('effectiveVisibleGroups', () => {
+    const manyValues = Array.from({ length: 26 }, (_, index) => ({
+      id: `${index}`,
+      name: `${index}`,
+    }));
+
+    describe('when visibleGroups is null', () => {
+      it('stays null while the group count is within the limit', () => {
+        expect(
+          effectiveVisibleGroups({
+            visibleGroups: null,
+            groupBy,
+            values: manyValues.slice(0, 25),
+          }),
+        ).toBeNull();
+      });
+
+      it('becomes the first 25 group ids once the group count passes the limit', () => {
+        expect(
+          effectiveVisibleGroups({ visibleGroups: null, groupBy, values: manyValues }),
+        ).toEqual(manyValues.slice(0, 25).map((value) => groupId(value)));
+      });
+    });
+
+    describe('when visibleGroups is an explicit list', () => {
+      it('returns the list unchanged whatever the group count', () => {
+        const visibleGroups = [groupId(manyValues[0])];
+
+        expect(effectiveVisibleGroups({ visibleGroups, groupBy, values: manyValues })).toBe(
+          visibleGroups,
+        );
+      });
+    });
+  });
+
   describe('toggleGroupVisibility', () => {
     describe('when every group is visible', () => {
       it('excludes the toggled value', () => {
@@ -43,7 +94,7 @@ describe('work_items/board/grouping/visibility', () => {
             visibleGroups: null,
             groupBy,
             value: values[1],
-            allValues: values,
+            allGroups: values,
           }),
         ).toEqual([groupId(values[0]), groupId(values[2])]);
       });
@@ -57,7 +108,7 @@ describe('work_items/board/grouping/visibility', () => {
           visibleGroups: null,
           groupBy,
           value: values[1],
-          allValues: values,
+          allGroups: values,
         });
       });
 
@@ -67,7 +118,7 @@ describe('work_items/board/grouping/visibility', () => {
             visibleGroups: afterFirstToggle,
             groupBy,
             value: values[1],
-            allValues: values,
+            allGroups: values,
           }),
         ).toBeNull();
       });
@@ -82,15 +133,28 @@ describe('work_items/board/grouping/visibility', () => {
             visibleGroups: [groupId(values[0])],
             groupBy,
             value: values[1],
-            allValues: values,
+            allGroups: values,
           }),
         ).toEqual([groupId(values[0]), groupId(values[1])]);
       });
 
       it('removes a visible value from the list', () => {
         expect(
-          toggleGroupVisibility({ visibleGroups, groupBy, value: values[0], allValues: values }),
+          toggleGroupVisibility({ visibleGroups, groupBy, value: values[0], allGroups: values }),
         ).toEqual([groupId(values[1])]);
+      });
+
+      describe('when the last visible value is removed', () => {
+        it('returns an empty list, not null', () => {
+          expect(
+            toggleGroupVisibility({
+              visibleGroups: [groupId(values[0])],
+              groupBy,
+              value: values[0],
+              allGroups: values,
+            }),
+          ).toEqual([]);
+        });
       });
     });
   });

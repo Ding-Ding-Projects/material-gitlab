@@ -16,9 +16,7 @@ module EE
     end
 
     def api_project_approval_settings_path
-      if approval_feature_available?
-        expose_path(api_v4_projects_approval_settings_path(id: project.id))
-      end
+      expose_path(api_v4_projects_approval_settings_path(id: project.id)) if approval_feature_available?
     end
 
     def api_status_checks_path
@@ -59,20 +57,6 @@ module EE
     override :approvals_widget_type
     def approvals_widget_type
       expose_mr_approval_path? ? APPROVALS_WIDGET_FULL_TYPE : super
-    end
-
-    def discover_project_security_path
-      project_security_discover_path(project) if show_discover_project_security?(project)
-    end
-
-    def issue_keys
-      return [] unless project.jira_integration.try(:active?)
-
-      Atlassian::JiraIssueKeyExtractor.new(
-        merge_request.title,
-        merge_request.description,
-        custom_regex: project.jira_integration.reference_pattern
-      ).issue_keys
     end
 
     def saml_approval_path

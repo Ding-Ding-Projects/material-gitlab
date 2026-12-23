@@ -2,9 +2,11 @@
 
 module Types
   module WorkItems
-    # rubocop:disable Graphql/AuthorizeTypes -- only a wrapper type
+    # rubocop:disable Graphql/AuthorizeTypes -- parent work item type already authorizes
     class FeaturesType < BaseObject
       graphql_name 'WorkItemFeatures'
+
+      authorize_granular_token parent_authorizes: :read_work_item
 
       include Types::WorkItems::WidgetVisibility
 
@@ -18,6 +20,10 @@ module Types
         field widget_type,
           ::Types::WorkItems::WidgetInterface.type_mappings[widget_class],
           null: true,
+          # Pure accessor over the work item's already-loaded widgets. Charging for each one
+          # double-counts against the `widgets` union it replaces, where analysis only charges
+          # the most expensive branch.
+          complexity: 0,
           scopes: [:api, :read_api, :ai_workflows],
           description: "#{widget_type.to_s.humanize} widget of the work item. " \
             "Returns `null` if the widget is not available for the work item."

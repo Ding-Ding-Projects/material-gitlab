@@ -4,6 +4,7 @@ import initSettingsPipelinesTriggers from '~/ci_settings_pipeline_triggers';
 import initVariableList from '~/ci/ci_variable_list';
 import initInheritedGroupCiVariables from '~/ci/inherited_ci_variables';
 import initDeployFreeze from '~/deploy_freeze';
+import initFeatureFlagsMinimumRole from '~/feature_flags/minimum_role';
 import initRefSwitcherBadges from '~/projects/settings/mount_ref_switcher_badges';
 import initSettingsPanels from '~/settings_panels';
 import { initJobTokenAccess } from '~/ci/job_token_access';
@@ -11,7 +12,6 @@ import { initCiSecureFiles } from '~/ci_secure_files';
 import initDeployTokens from '~/deploy_tokens';
 import { initProjectRunnersSettings } from '~/ci/runner/project_runners_settings/index';
 import { initGeneralPipelinesOptions } from '~/ci_settings_general_pipeline';
-import * as Sentry from '~/sentry/sentry_browser_wrapper';
 
 // Initialize expandable settings panels
 initSettingsPanels();
@@ -34,6 +34,8 @@ initDeployTokens();
 initDeployFreeze();
 initSettingsPipelinesTriggers();
 initArtifactsSettings();
+initFeatureFlagsMinimumRole();
+
 initVariablesMinimumOverrideRole();
 
 initRefSwitcherBadges();
@@ -41,20 +43,4 @@ initJobTokenAccess();
 initCiSecureFiles();
 initGeneralPipelinesOptions();
 
-if (gon.features?.vue3MigrateAdminRunners) {
-  (async () => {
-    try {
-      // eslint-disable-next-line no-shadow -- Override with Vue 3 app
-      const { initProjectRunnersSettings } =
-        await import('~/ci/runner/project_runners_settings/index?vue3');
-      initProjectRunnersSettings();
-      return;
-    } catch (e) {
-      Sentry.captureException(e);
-    }
-
-    initProjectRunnersSettings();
-  })();
-} else {
-  initProjectRunnersSettings();
-}
+initProjectRunnersSettings();

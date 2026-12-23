@@ -13,5 +13,5 @@ RSpec.describe 'getting a list of pending promotion members for a project', feat
   let(:parent_key) { "project" }
   let(:parent) { project }
 
-  it_behaves_like 'graphql pending members approval list spec'
+  it_behaves_like 'graphql pending members approval list spec', :read_project
 end

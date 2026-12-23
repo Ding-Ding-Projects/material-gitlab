@@ -5,7 +5,9 @@ module Analytics
     class AuthorizationContext
       include Gitlab::Utils::StrongMemoize
 
-      MAX_TRAVERSAL_IDS = 500
+      def self.for(user)
+        ::Gitlab::SafeRequestStore.fetch([:orbit_authorization_context, user&.id]) { new(user) }
+      end
 
       def initialize(user)
         @user = user
@@ -21,151 +23,87 @@ module Analytics
         user.nil?
       end
 
+      def internal_access?
+        return false unless self_managed_or_dedicated?
+        return false unless ::Feature.enabled?(:orbit_internal_visibility, :instance, type: :ops)
+        return false if anonymous_user? || admin_user?
+        return false unless user.human? && !user.external?
+        return false if banned_from_any_namespace?
+
+        EnabledNamespace
+          .for_organization(user.organization_id)
+          .with_internal_or_public_visibility
+          .exists?
+      end
+      strong_memoize_attr :internal_access?
+
       # `{ group_traversal_ids: [{path, access_levels}, ...] }` for the
       # Knowledge Graph service. Each path carries the user's effective role
-      # set so GKG can enforce per-entity `required_role` checks.
+      # set so Orbit can enforce per-entity `required_role` checks.
       def reporter_plus_traversal_ids
         return { group_traversal_ids: [] } unless user
 
-        { group_traversal_ids: traversal_ids_with_access_levels }
+        entries = member_groups.entries.map do |entry|
+          { 'path' => format_traversal_ids(entry.org_traversal_ids), 'access_levels' => entry.access_levels }
+        end
+
+        { group_traversal_ids: entries }
       end
+      strong_memoize_attr :reporter_plus_traversal_ids
 
       def has_enabled_namespaces?
         return true if admin_user?
         return false if anonymous_user?
-        return false if reporter_plus_root_namespace_ids.empty?
 
-        EnabledNamespace.for_root_namespace_id(reporter_plus_root_namespace_ids).exists?
+        member_groups.on_root_ids.any? || internal_access?
       end
       strong_memoize_attr :has_enabled_namespaces?
 
-      # Root namespace IDs for Reporter+ paths. Resolved via
-      # `traversal_ids.first` so subgroup-only members map to their root.
-      # Shared with OrbitLicense for entitlement checks.
-      def reporter_plus_root_namespace_ids
-        return [] if anonymous_user?
+      def traversal_paths_in_scope(traversal_paths)
+        return traversal_paths if admin_user?
 
-        reporter_plus_group_rows.filter_map { |row| row[:traversal_ids].first }.uniq
+        scopes = reporter_plus_traversal_ids[:group_traversal_ids]
+        traversal_paths.select { |path| scopes.any? { |scope| path.start_with?(scope['path']) } }
       end
-      strong_memoize_attr :reporter_plus_root_namespace_ids
+
+      # Administrators can read every namespace, so for them only the root's own enabled state counts.
+      def enabled_root_namespace?(root_namespace_id)
+        if admin_user?
+          enabled_ids = EnabledNamespace.root_namespace_ids_for([root_namespace_id], limit: 1)
+          return ::Analytics::Orbit::Billing.reject_gated_root_ids_without_access(enabled_ids).any?
+        end
+
+        return false if anonymous_user?
+        return true if member_groups.on_root_ids.include?(root_namespace_id)
+        return false unless internal_access?
+
+        EnabledNamespace
+          .for_root_namespace_id(root_namespace_id)
+          .for_organization(user.organization_id)
+          .with_internal_or_public_visibility
+          .exists?
+      end
 
       attr_reader :user
 
       private
 
-      def reporter_plus_group_rows
-        ::Search::GroupsFinder
-          .new(user: user, params: { min_access_level: ::Gitlab::Access::REPORTER })
-          .execute_with_access_levels
-      end
-      strong_memoize_attr :reporter_plus_group_rows
-
-      def enabled_root_namespace_ids
-        return [] if reporter_plus_root_namespace_ids.empty?
-
-        EnabledNamespace.root_namespace_ids_for(reporter_plus_root_namespace_ids, limit: MAX_TRAVERSAL_IDS)
-      end
-      strong_memoize_attr :enabled_root_namespace_ids
-
-      # Buckets the reporter+ group set by each effective access level,
-      # compacts each bucket through the trie separately, and publishes
-      # `{path, access_levels}` tuples. When a path shows up in multiple buckets
-      # because sibling compaction differs across access levels, the full role
-      # set is retained. The safety cap is applied once to the final merged
-      # payload so the JWT cannot grow by MAX_TRAVERSAL_IDS per access level.
-      def traversal_ids_with_access_levels
-        start = ::Gitlab::Metrics::System.monotonic_time
-        enabled_roots = enabled_root_namespace_ids.to_set
-        rows = reporter_plus_group_rows.select { |row| enabled_roots.include?(row[:traversal_ids].first) }
-
-        rows_by_access_level = Hash.new { |h, k| h[k] = [] }
-        rows.each do |row|
-          row.fetch(:access_levels).each do |access_level|
-            rows_by_access_level[access_level] << [row[:organization_id], row[:traversal_ids]]
-          end
-        end
-
-        access_levels_per_path = Hash.new { |h, k| h[k] = [] }
-        rows_by_access_level.each do |access_level, access_level_rows|
-          compact_and_format_paths(access_level_rows).each do |path|
-            access_levels_per_path[path] << access_level
-          end
-        end
-
-        observe_auth_context_duration(start)
-
-        entries = access_levels_per_path.sort.map do |path, levels|
-          sorted_levels = levels.uniq.sort
-          { 'path' => path, 'access_levels' => sorted_levels }
-        end
-
-        enforce_global_traversal_id_cap(entries)
-      end
-      strong_memoize_attr :traversal_ids_with_access_levels
-
-      def log_threshold_exceeded(original_count, compacted_count)
-        logger.warn(
-          message: 'Traversal ID count exceeds threshold',
-          Labkit::Fields::GL_USER_ID => user.id,
-          traversal_ids_count: original_count,
-          compacted_count: compacted_count,
-          threshold: MAX_TRAVERSAL_IDS
-        )
+      def self_managed_or_dedicated?
+        !::CloudConnector.gitlab_realm_saas? && !::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
       end
 
-      def observe_compaction_ratio(original_count, compacted_count)
-        return if original_count == 0
-
-        ratio = compacted_count.to_f / original_count
-        metrics.observe_compaction_ratio(ratio)
+      def banned_from_any_namespace?
+        ::License.feature_available?(:unique_project_download_limit) && user.namespace_bans.exists?
       end
 
-      def observe_auth_context_duration(start)
-        duration = ::Gitlab::Metrics::System.monotonic_time - start
-        ::Gitlab::Metrics::KnowledgeGraph::Request.observe_auth_context_duration(duration)
-      end
-
-      def logger
-        @logger ||= ::Gitlab::KnowledgeGraph::Logger.build
-      end
-
-      def metrics
-        ::Gitlab::Metrics::KnowledgeGraph::TraversalIds
-      end
-
-      def enforce_global_traversal_id_cap(entries)
-        original_count = entries.size
-        return entries if original_count <= MAX_TRAVERSAL_IDS
-
-        metrics.increment_threshold_exceeded
-        capped_entries = entries.first(MAX_TRAVERSAL_IDS)
-        log_threshold_exceeded(original_count, capped_entries.size)
-        observe_compaction_ratio(original_count, capped_entries.size)
-
-        capped_entries
+      def member_groups
+        ::Analytics::Orbit::MemberGroups.for(user)
       end
 
       # Uses slash separator for ClickHouse startsWith prefix matching.
       # Search uses dash separator (see authorization_utils.rb).
       def format_traversal_ids(traversal_ids)
-        traversal_ids.map { |id_array| "#{id_array.join('/')}/" }
-      end
-
-      # Compact a single tier's rows through the Trie. The final safety cap is
-      # applied after all role buckets are merged.
-      def compact_and_format_paths(rows)
-        traversal_ids_with_org = rows.map { |org_id, t_ids| [org_id] + t_ids }
-        return [] if traversal_ids_with_org.empty?
-
-        trie = ::Namespaces::Traversal::TrieNode.build(traversal_ids_with_org)
-        compacted_ids = trie.to_a
-        original_count = compacted_ids.size
-
-        metrics.observe_traversal_ids_count(original_count)
-
-        observe_compaction_ratio(traversal_ids_with_org.size, compacted_ids.size)
-
-        format_traversal_ids(compacted_ids)
+        "#{traversal_ids.join('/')}/"
       end
     end
   end

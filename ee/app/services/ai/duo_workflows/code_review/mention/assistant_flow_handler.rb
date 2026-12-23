@@ -6,7 +6,7 @@ module Ai
       module Mention
         class AssistantFlowHandler < BaseHandler
           def execute
-            code_review_flow = ::Ai::Catalog::FoundationalFlow.code_review
+            code_review_flow = ::Ai::Catalog::FoundationalFlow.code_review_v1
             catalog_item = code_review_flow.catalog_item
             return unless catalog_item
 
@@ -44,7 +44,8 @@ module Ai
               project: note.project,
               goal: build_goal,
               resource: note.noteable,
-              source_branch: source_branch
+              source_branch: source_branch,
+              source_type: :flow_trigger
             )
           end
 
@@ -57,34 +58,47 @@ module Ai
               note.project.enabled_flow_catalog_item_ids.include?(catalog_item.id)
           end
 
+          # nil only when even the newest message cannot fit the limit.
           def build_goal
-            resource_url = ::Gitlab::UrlBuilder.build(note.noteable)
-            conversation = build_conversation_context
-            source_context = build_source_context(resource_url)
+            source_context = build_source_context(::Gitlab::UrlBuilder.build(note.noteable))
 
-            <<~GOAL.strip
-              <gitlab_context>
-              #{source_context}
-              </gitlab_context>
+            goal, = build_conversation_context.render_within(
+              ::Ai::DuoWorkflows::Workflow::GOAL_MAX_LENGTH,
+              on_overflow: method(:log_goal_overflow)
+            ) do |conversation|
+              <<~GOAL.strip
+                <gitlab_context>
+                #{source_context}
+                </gitlab_context>
 
-              <conversation>
-              #{conversation}
-              </conversation>
-            GOAL
+                <conversation>
+                #{conversation}
+                </conversation>
+              GOAL
+            end
+
+            goal
           end
 
           def build_conversation_context
-            notes = note.discussion.notes
-            ActiveRecord::Associations::Preloader.new(records: notes, associations: :author).call
-            notes.map do |discussion_note|
-              author = if discussion_note.authored_by_duo_bot?
-                         'GitLabDuo'
-                       else
-                         "@#{discussion_note.author.username}"
-                       end
+            messages = ::Gitlab::Duo::CodeReview::Mention::ConversationThread.new(note).messages
 
-              "<message author=\"#{author}\">\n#{discussion_note.note}\n</message>"
-            end.join("\n")
+            ::Ai::Messaging::Conversation.new(messages: messages, marker: method(:omitted_marker))
+          end
+
+          def omitted_marker(count)
+            return if count == 0
+
+            "<!-- #{count} earlier #{'message'.pluralize(count)} omitted due to length -->"
+          end
+
+          def log_goal_overflow(goal_length, _overhead)
+            ::Gitlab::AppLogger.error(
+              message: 'Duo Code Review assistant-flow goal exceeded the limit after rendering',
+              goal_length: goal_length,
+              note_id: note.id,
+              Labkit::Fields::GL_ORGANIZATION_ID => note.project.organization_id
+            )
           end
 
           def build_source_context(resource_url)
@@ -95,16 +109,34 @@ module Ai
 
             if note.noteable.is_a?(MergeRequest)
               mr = note.noteable
-              parts << "Source branch: #{mr.source_branch}"
-              parts << "Target branch: #{mr.target_branch}"
+              parts << "Source branch: #{CGI.escapeHTML(mr.source_branch.to_s)}"
+              parts << "Target branch: #{CGI.escapeHTML(mr.target_branch.to_s)}"
+              head_sha = mr.diff_head_sha
+              parts << "Current MR head SHA: #{head_sha}" if head_sha.present?
             end
 
             if note.diff_note?
-              parts << "File: #{note.latest_diff_file_path}"
-              parts << "Diff:\n#{note.raw_truncated_diff_lines}"
+              parts << "File: #{CGI.escapeHTML(note.latest_diff_file_path.to_s)}"
+              parts << original_comment_anchor
+              parts << "Diff:\n#{CGI.escapeHTML(note.raw_truncated_diff_lines.to_s)}"
             end
 
-            parts.join("\n")
+            parts.compact.join("\n")
+          end
+
+          def original_comment_anchor
+            position = note.original_position
+            return unless position&.on_text?
+
+            sha, path, line = if position.new_line
+                                [position.head_sha, position.new_path, position.new_line]
+                              else
+                                [position.base_sha, position.old_path, position.old_line]
+                              end
+
+            return unless sha.present? && path.present? && line.present?
+
+            "Original comment anchored at commit #{sha}, #{path} line #{line}"
           end
         end
       end

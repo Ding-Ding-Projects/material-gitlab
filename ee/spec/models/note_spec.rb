@@ -35,6 +35,50 @@ RSpec.describe Note, feature_category: :team_planning do
 
       expect(note.duo_created_workflow_link.workflow_id).to eq(workflow.id)
     end
+
+    it 'has one `duo_code_review_finding`' do
+      is_expected.to have_one(:duo_code_review_finding)
+        .class_name('Ai::DuoWorkflows::CodeReview::Finding').inverse_of(:note)
+    end
+  end
+
+  describe '#agent_session' do
+    let_it_be_with_reload(:note) { create(:note) }
+    let_it_be(:service_account) { create(:service_account) }
+
+    subject(:agent_session) { note.agent_session }
+
+    context 'when a flow created the note' do
+      let_it_be(:workflow) { create(:duo_workflows_workflow, project: note.project, service_account: service_account) }
+
+      before_all do
+        create(:duo_workflows_workflow_note, workflow: workflow, note: note)
+      end
+
+      it { is_expected.to eq(workflow) }
+    end
+
+    context 'when a session without a service account created the note' do
+      before_all do
+        create(:duo_workflows_workflow_note, note: note,
+          workflow: create(:duo_workflows_workflow, project: note.project))
+      end
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the note only triggered a flow' do
+      before_all do
+        create(:duo_workflows_workflow_note, link_type: :triggered, note: note,
+          workflow: create(:duo_workflows_workflow, project: note.project, service_account: service_account))
+      end
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when no session is linked to the note' do
+      it { is_expected.to be_nil }
+    end
   end
 
   describe 'validation' do
@@ -142,6 +186,120 @@ RSpec.describe Note, feature_category: :team_planning do
     end
   end
 
+  describe '#system_note_visible_for?' do
+    let_it_be(:project) { create(:project, :public) }
+    let_it_be(:reporter) { create(:user, reporter_of: project) }
+    let_it_be(:guest) { create(:user, guest_of: project) }
+    let_it_be(:guest_author) { create(:user, guest_of: project) }
+    let_it_be(:non_member) { create(:user) }
+    let_it_be(:work_item) { create(:work_item, project: project, author: guest_author) }
+
+    let(:note) do
+      create(:system_note, noteable: work_item, project: project).tap do |note|
+        create(:system_note_metadata, note: note, action: action)
+      end.reload
+    end
+
+    before do
+      stub_licensed_features(ai_workflows: true)
+    end
+
+    context 'for a decision recorded note' do
+      let(:action) { 'decision_recorded' }
+
+      it_behaves_like 'users with note access' do
+        let(:users) { [reporter] }
+      end
+
+      it_behaves_like 'users without note access' do
+        let(:users) { [guest, guest_author, non_member, nil] }
+      end
+
+      context 'when the decision_log feature flag is disabled' do
+        before do
+          stub_feature_flags(decision_log: false)
+        end
+
+        it_behaves_like 'users without note access' do
+          let(:users) { [reporter, guest_author] }
+        end
+      end
+
+      context 'when ai_workflows is not licensed' do
+        before do
+          stub_licensed_features(ai_workflows: false)
+        end
+
+        it_behaves_like 'users without note access' do
+          let(:users) { [reporter, guest_author] }
+        end
+      end
+
+      context 'when the work item type does not have the decision log widget' do
+        let_it_be(:work_item) { create(:work_item, :incident, project: project, author: guest_author) }
+
+        it_behaves_like 'users without note access' do
+          let(:users) { [reporter, guest_author] }
+        end
+      end
+    end
+
+    context 'for a workplan note' do
+      let(:action) { 'workplan' }
+
+      it_behaves_like 'users with note access' do
+        let(:users) { [reporter] }
+      end
+
+      it_behaves_like 'users without note access' do
+        let(:users) { [guest, guest_author, non_member, nil] }
+      end
+
+      context 'when the workplan feature flag is disabled' do
+        before do
+          stub_feature_flags(workplan: false)
+        end
+
+        it_behaves_like 'users without note access' do
+          let(:users) { [reporter] }
+        end
+      end
+    end
+
+    context 'for another system note on the work item' do
+      let(:action) { 'closed' }
+
+      it_behaves_like 'users with note access' do
+        let(:users) { [reporter, guest_author, guest, non_member, nil] }
+      end
+    end
+
+    context 'for a regular comment' do
+      let(:note) { create(:note, noteable: work_item, project: project) }
+
+      it 'does not query for system note metadata' do
+        comment = described_class.find(note.id)
+
+        expect(ActiveRecord::QueryRecorder.new { comment.system_note_visible_for?(reporter) }.count).to eq(0)
+      end
+    end
+
+    context 'for a decision recorded note on a non-issue noteable' do
+      let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+
+      let(:action) { 'decision_recorded' }
+      let(:note) do
+        create(:system_note, noteable: merge_request, project: project).tap do |note|
+          create(:system_note_metadata, note: note, action: action)
+        end.reload
+      end
+
+      it_behaves_like 'users with note access' do
+        let(:users) { [reporter, guest, non_member, nil] }
+      end
+    end
+  end
+
   describe '#readable_by?' do
     let(:owner) { create(:group_member, :owner, group: group, user: create(:user)).user }
     let(:guest) { create(:group_member, :guest, group: group, user: create(:user)).user }
@@ -156,7 +314,7 @@ RSpec.describe Note, feature_category: :team_planning do
       stub_licensed_features(epics: true)
     end
 
-    context 'note created after epic' do
+    context 'when note is created after epic' do
       let(:note) { create(:system_note, noteable: epic, created_at: 1.minute.ago) }
 
       it_behaves_like 'users with note access' do
@@ -325,6 +483,94 @@ RSpec.describe Note, feature_category: :team_planning do
       matching_note = create(:note, note: 'prefix note')
 
       expect(described_class.note_starting_with('prefix')).to contain_exactly(matching_note)
+    end
+  end
+
+  describe '.created_by_duo_workflows' do
+    it 'returns only the notes the given workflows created' do
+      workflow = create(:duo_workflows_workflow)
+      created_note = create(:duo_workflows_workflow_note, workflow: workflow).note
+      create(:duo_workflows_workflow_note, workflow: workflow, link_type: :triggered)
+      create(:duo_workflows_workflow_note)
+
+      expect(described_class.created_by_duo_workflows(Ai::DuoWorkflows::Workflow.id_in(workflow.id)))
+        .to contain_exactly(created_note)
+    end
+  end
+
+  describe '#posting_user' do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:service_account) { create(:service_account) }
+    let_it_be(:project) { create(:project) }
+    let_it_be(:workflow) do
+      create(:duo_workflows_workflow, project: project, user: user, service_account: service_account)
+    end
+
+    def note_by(author, workflow: nil)
+      create(:note, project: project, author: author).tap do |note|
+        create(:duo_workflows_workflow_note, workflow: workflow, note: note) if workflow
+      end
+    end
+
+    it 'returns the service account of the session for a note stored under the user who started it' do
+      expect(note_by(user, workflow: workflow).posting_user).to eq(service_account)
+    end
+
+    it 'returns the author for a session note stored under the service account' do
+      expect(note_by(service_account, workflow: workflow).posting_user).to eq(service_account)
+    end
+
+    it 'returns the author for a session note that another user posted' do
+      other_user = create(:user)
+
+      expect(note_by(other_user, workflow: workflow).posting_user).to eq(other_user)
+    end
+
+    it 'returns the author for a note without a session' do
+      expect(note_by(user).posting_user).to eq(user)
+    end
+
+    describe '#posted_by_session_account?' do
+      it 'is true for a session note stored under the user who started the session' do
+        expect(note_by(user, workflow: workflow).posted_by_session_account?).to be(true)
+      end
+
+      it 'is false for a session note stored under the service account' do
+        expect(note_by(service_account, workflow: workflow).posted_by_session_account?).to be(false)
+      end
+
+      it 'is false for a note without a session' do
+        expect(note_by(user).posted_by_session_account?).to be(false)
+      end
+
+      it 'is false for a session note when the session has no service account' do
+        session = create(:duo_workflows_workflow, project: project, user: user, service_account: nil)
+
+        expect(note_by(user, workflow: session).posted_by_session_account?).to be(false)
+      end
+    end
+  end
+
+  describe '.with_agent_session' do
+    it 'preloads the session that created each note, with its service account' do
+      workflow = create(:duo_workflows_workflow, service_account: create(:user, :service_account))
+      create(:duo_workflows_workflow_note, workflow: workflow)
+
+      note = described_class.with_agent_session.last
+
+      expect { note.agent_session.service_account }.not_to make_queries
+    end
+  end
+
+  describe '.decision_recorded' do
+    it 'returns only notes with the decision_recorded system note action' do
+      recorded = create(:note, :system)
+      create(:system_note_metadata, note: recorded, action: 'decision_recorded')
+      other_system = create(:note, :system)
+      create(:system_note_metadata, note: other_system, action: 'title')
+      create(:note)
+
+      expect(described_class.decision_recorded).to contain_exactly(recorded)
     end
   end
 
@@ -665,18 +911,45 @@ RSpec.describe Note, feature_category: :team_planning do
     let_it_be(:project) { create(:project, group: group) }
     let_it_be(:issue) { create(:issue, project: project) }
     let_it_be(:note) { create(:note, project: project, noteable: issue) }
+
+    it 'preloads the epic description version of system note metadata to avoid N+1 queries' do
+      version = create(:description_version, :epic)
+      create(:system_note_metadata, note: note, description_version: version)
+
+      loaded_notes = issue.notes.inc_relations_for_view(issue).to_a
+
+      expect { loaded_notes.map { |n| n.system_note_metadata&.description_version&.epic&.id } }
+        .not_to exceed_query_limit(0).for_model(Epic)
+    end
+
+    it 'does not preload Duo associations', :aggregate_failures do
+      loaded_notes = issue.notes.inc_relations_for_view(issue).to_a
+
+      loaded_notes.each do |loaded_note|
+        expect(loaded_note.association(:duo_metadata)).not_to be_loaded
+        expect(loaded_note.association(:duo_workflow_links)).not_to be_loaded
+        expect(loaded_note.association(:duo_created_workflow_link)).not_to be_loaded
+      end
+    end
+  end
+
+  describe '.inc_duo_relations_for_view', feature_category: :duo_agent_platform do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:project) { create(:project, group: group) }
+    let_it_be(:issue) { create(:issue, project: project) }
+    let_it_be(:note) { create(:note, project: project, noteable: issue) }
     let_it_be(:workflow) { create(:duo_workflows_workflow, project: project) }
     let_it_be(:duo_metadata) { create(:note_duo_metadata, note: note, workflow_id: workflow.id, namespace: group) }
 
     it 'preloads duo_metadata to avoid N+1 queries' do
-      loaded_notes = issue.notes.inc_relations_for_view(issue).to_a
+      loaded_notes = issue.notes.inc_duo_relations_for_view(issue).to_a
 
       expect { loaded_notes.map { |n| n.duo_metadata&.workflow_id } }
         .not_to exceed_query_limit(0).for_model(Notes::NoteDuoMetadata)
     end
 
     it 'preloads workflow to avoid N+1 queries' do
-      loaded_notes = issue.notes.inc_relations_for_view(issue).to_a
+      loaded_notes = issue.notes.inc_duo_relations_for_view(issue).to_a
 
       expect { loaded_notes.map { |n| n.duo_metadata&.workflow&.id } }
         .not_to exceed_query_limit(0).for_model(Ai::DuoWorkflows::Workflow)
@@ -686,10 +959,75 @@ RSpec.describe Note, feature_category: :team_planning do
       linked_note = create(:note, project: project, noteable: issue)
       Ai::DuoWorkflows::WorkflowNote.ensure_link(workflow: workflow, artifact: linked_note, link_type: :created)
 
-      loaded_notes = issue.notes.inc_relations_for_view(issue).to_a
+      loaded_notes = issue.notes.inc_duo_relations_for_view(issue).to_a
 
       expect { loaded_notes.map { |n| n.duo_created_workflow_link&.workflow_id } }
         .not_to exceed_query_limit(0).for_model(Ai::DuoWorkflows::WorkflowNote)
+    end
+
+    it 'preloads duo_workflow_links and their workflows to avoid N+1 queries' do
+      linked_note = create(:note, project: project, noteable: issue)
+      Ai::DuoWorkflows::WorkflowNote.ensure_link(workflow: workflow, artifact: linked_note, link_type: :triggered)
+
+      loaded_notes = issue.notes.inc_duo_relations_for_view(issue).to_a
+
+      expect { loaded_notes.flat_map { |n| n.duo_workflow_links.map(&:workflow_id) } }
+        .not_to exceed_query_limit(0).for_model(Ai::DuoWorkflows::WorkflowNote)
+    end
+
+    it 'preloads the linked workflow to avoid N+1 queries' do
+      linked_note = create(:note, project: project, noteable: issue)
+      Ai::DuoWorkflows::WorkflowNote.ensure_link(workflow: workflow, artifact: linked_note, link_type: :created)
+
+      loaded_notes = issue.notes.inc_duo_relations_for_view(issue).to_a
+
+      expect { loaded_notes.map { |n| n.duo_created_workflow_link&.workflow } }
+        .not_to exceed_query_limit(0).for_model(Ai::DuoWorkflows::Workflow)
+    end
+
+    it 'preloads the workflow catalog item version and its item to avoid N+1 queries' do
+      item_version = create(:ai_catalog_item_version)
+      catalog_workflow = create(:duo_workflows_workflow, project: project, ai_catalog_item_version: item_version)
+      catalog_note = create(:note, project: project, noteable: issue)
+      create(:note_duo_metadata, note: catalog_note, workflow_id: catalog_workflow.id, namespace: group)
+
+      loaded_notes = issue.notes.inc_duo_relations_for_view(issue).to_a
+
+      expect { loaded_notes.map { |n| n.duo_metadata&.workflow&.ai_catalog_item_version&.item&.name } }
+        .not_to exceed_query_limit(0)
+    end
+
+    it 'preloads duo_code_review_finding to avoid N+1 queries', feature_category: :dap_code_review do
+      finding = create(:duo_code_review_finding)
+      merge_request = finding.merge_request
+      create(:diff_note_on_merge_request, noteable: merge_request, project: merge_request.project)
+
+      loaded_notes = merge_request.notes.inc_duo_relations_for_view(merge_request).to_a
+
+      expect { loaded_notes.map { |n| n.duo_code_review_finding&.severity } }
+        .not_to exceed_query_limit(0).for_model(Ai::DuoWorkflows::CodeReview::Finding)
+    end
+
+    it 'does not preload duo_code_review_finding outside merge requests', feature_category: :dap_code_review do
+      loaded_notes = issue.notes.inc_duo_relations_for_view(issue).to_a
+
+      expect(loaded_notes.first.association(:duo_code_review_finding)).not_to be_loaded
+    end
+
+    it 'preloads the review workflow findings and created notes to avoid N+1', feature_category: :dap_code_review do
+      finding = create(:duo_code_review_finding, workflow: workflow)
+      merge_request = finding.merge_request
+      summary_note = create(:note, project: merge_request.project, noteable: merge_request)
+      [finding.note, summary_note].each do |linked_note|
+        Ai::DuoWorkflows::WorkflowNote.ensure_link(workflow: workflow, artifact: linked_note, link_type: :created)
+      end
+
+      loaded_notes = merge_request.notes.inc_duo_relations_for_view(merge_request).to_a
+
+      expect { loaded_notes.map { |n| n.duo_created_workflow_link&.workflow&.code_review_findings&.size } }
+        .not_to exceed_query_limit(0).for_model(Ai::DuoWorkflows::CodeReview::Finding)
+      expect { loaded_notes.map { |n| n.duo_created_workflow_link&.workflow&.created_note_links&.map(&:note) } }
+        .not_to exceed_query_limit(0)
     end
   end
 end

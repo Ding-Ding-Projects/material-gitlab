@@ -33,6 +33,14 @@ RSpec.describe 'Disassociates a upstream to a container virtual registry', featu
     stub_licensed_features(container_virtual_registry: true)
   end
 
+  it_behaves_like 'authorizing granular token permissions for GraphQL',
+    :disassociate_container_virtual_registry_upstream do
+    let(:user) { current_user }
+    let(:boundary_object) { group }
+    let(:mutation) { graphql_mutation(:containerVirtualRegistryUpstreamDelete, mutation_params, 'errors') }
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+  end
+
   shared_examples 'returning error message' do
     let(:mutation) { container_virtual_registry_upstream_mutation }
     let(:error_msg) do

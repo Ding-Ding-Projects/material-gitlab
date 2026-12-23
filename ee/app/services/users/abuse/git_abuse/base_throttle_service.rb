@@ -53,7 +53,8 @@ module Users
               max_project_downloads: max_project_downloads,
               within_seconds: time_period,
               auto_ban_enabled: auto_ban_users,
-              group: namespace
+              group: namespace,
+              ip_address: ::Gitlab::IpAddressState.current
             ).deliver_later
           end
         end

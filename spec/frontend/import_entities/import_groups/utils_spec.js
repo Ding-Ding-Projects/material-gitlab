@@ -11,69 +11,77 @@ const OTHER_STATUSES = Object.values(STATUSES).filter(
 );
 describe('Direct transfer status utils', () => {
   describe('isFinished', () => {
-    it.each(FINISHED_STATUSES.map((s) => [s]))(
-      'reports group as finished when import status is %s',
-      (status) => {
+    describe.each(FINISHED_STATUSES.map((s) => [s]))('when import status is %s', (status) => {
+      it('reports group as finished', () => {
         expect(isFinished({ progress: { status } })).toBe(true);
-      },
-    );
-
-    it.each(OTHER_STATUSES.map((s) => [s]))(
-      'does not report group as finished when import status is %s',
-      (status) => {
-        expect(isFinished({ progress: { status } })).toBe(false);
-      },
-    );
-
-    it('does not report group as finished when there is no progress', () => {
-      expect(isFinished({ progress: null })).toBe(false);
+      });
     });
 
-    it('does not report group as finished when status is unknown', () => {
-      expect(isFinished({ progress: { status: 'weird' } })).toBe(false);
+    describe.each(OTHER_STATUSES.map((s) => [s]))('when import status is %s', (status) => {
+      it('does not report group as finished', () => {
+        expect(isFinished({ progress: { status } })).toBe(false);
+      });
+    });
+
+    describe('when there is no progress', () => {
+      it('does not report group as finished', () => {
+        expect(isFinished({ progress: null })).toBe(false);
+      });
+    });
+
+    describe('when status is unknown', () => {
+      it('does not report group as finished', () => {
+        expect(isFinished({ progress: { status: 'weird' } })).toBe(false);
+      });
     });
   });
 
   describe('isAvailableForImport', () => {
-    it.each(FINISHED_STATUSES.map((s) => [s]))(
-      'reports group as available for import when status is %s',
-      (status) => {
+    describe.each(FINISHED_STATUSES.map((s) => [s]))('when status is %s', (status) => {
+      it('reports group as available for import', () => {
         expect(isAvailableForImport({ progress: { status } })).toBe(true);
-      },
-    );
-
-    it.each(OTHER_STATUSES.map((s) => [s]))(
-      'does not report group as not available for import when status is %s',
-      (status) => {
-        expect(isAvailableForImport({ progress: { status } })).toBe(false);
-      },
-    );
-
-    it('reports group as available for import when there is no progress', () => {
-      expect(isAvailableForImport({ progress: null })).toBe(true);
+      });
     });
 
-    it('reports group as finished when status is unknown', () => {
-      expect(isFinished({ progress: { status: 'weird' } })).toBe(false);
+    describe.each(OTHER_STATUSES.map((s) => [s]))('when status is %s', (status) => {
+      it('does not report group as available for import', () => {
+        expect(isAvailableForImport({ progress: { status } })).toBe(false);
+      });
+    });
+
+    describe('when there is no progress', () => {
+      it('reports group as available for import', () => {
+        expect(isAvailableForImport({ progress: null })).toBe(true);
+      });
+    });
+
+    describe('when status is unknown', () => {
+      it('does not report group as available for import', () => {
+        expect(isAvailableForImport({ progress: { status: 'weird' } })).toBe(false);
+      });
     });
   });
 
   describe('isProjectCreationAllowed', () => {
-    it.each`
+    describe.each`
       projectCreationLevel | expected
       ${null}              | ${false}
       ${'noone'}           | ${false}
       ${'developer'}       | ${true}
       ${'maintainer'}      | ${true}
     `(
-      'when projectCreationLevel is $projectCreationLevel, returns $expected',
+      'when projectCreationLevel is $projectCreationLevel',
       ({ projectCreationLevel, expected }) => {
-        expect(isProjectCreationAllowed({ projectCreationLevel })).toBe(expected);
+        it('returns the expected value', () => {
+          expect(isProjectCreationAllowed({ projectCreationLevel })).toBe(expected);
+        });
       },
     );
 
-    it('when "No parent" is selected, returns true', () => {
-      expect(isProjectCreationAllowed({ fullPath: '' })).toBe(true);
+    describe('when "No parent" is selected', () => {
+      it('returns true', () => {
+        expect(isProjectCreationAllowed({ fullPath: '' })).toBe(true);
+      });
     });
   });
 });

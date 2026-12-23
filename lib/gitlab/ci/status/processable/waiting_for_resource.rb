@@ -13,7 +13,10 @@ module Gitlab
             {
               image: 'illustrations/empty-state/empty-job-pending-md.svg',
               size: '',
-              title: _('This job is waiting for resource: ') + subject.resource_group.key
+              title: format(
+                _('This job is waiting for resource: %{resource_group}'),
+                resource_group: subject.resource_group.key
+              )
             }
           end
 

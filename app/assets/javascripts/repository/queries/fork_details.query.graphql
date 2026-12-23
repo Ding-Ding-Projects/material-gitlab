@@ -1,3 +1,4 @@
+# @feature_category: source_code_management
 query getForkDetails($projectPath: ID!, $ref: String) {
   project(fullPath: $projectPath) {
     id

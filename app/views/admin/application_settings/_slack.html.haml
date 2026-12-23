@@ -19,7 +19,10 @@
           = s_("SlackIntegration|Create Slack app")
       %hr
     %h5
-      = s_('SlackIntegration|Step 2: Configure the app settings')
+      - if gitlab_com
+        = s_('SlackIntegration|Configure the app settings')
+      - else
+        = s_('SlackIntegration|Step 2: Configure the app settings')
     %p
       - tag_pair_slack_apps = tag_pair(link_to('', 'https://api.slack.com/apps', target: '_blank', rel: 'noopener noreferrer'), :link_start, :link_end)
       - tag_pair_strong = tag_pair(tag.strong, :strong_open, :strong_close)
@@ -48,6 +51,7 @@
           = f.text_field :slack_app_verification_token, class: 'form-control gl-form-input'
           .form-text.gl-text-subtle
             = s_('SlackIntegration|Used only for authenticating slash commands from the GitLab for Slack app. This method of authentication is deprecated by Slack.')
+      = render_if_exists 'admin/application_settings/slack_mcp_server'
       = f.submit _('Save changes'), pajamas_button: true
 
     - unless gitlab_com

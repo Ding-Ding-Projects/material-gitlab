@@ -12,18 +12,13 @@
         = _('This is your current session')
     - else
       %div
-        = _('Last accessed on')
-        = l(active_session.updated_at, format: :short)
+        = safe_format(s_('ProfileSession|Last accessed on %{date}'), date: l(active_session.updated_at, format: :short))
 
     %div
-      %strong= active_session.browser
-      = s_('ProfileSession|on')
-      %strong= active_session.os
+      = safe_format(s_('ProfileSession|%{browser} on %{os}'), browser: tag.strong(active_session.browser), os: tag.strong(active_session.os))
 
     %div
-      %strong= _('Signed in')
-      = s_('ProfileSession|on')
-      = l(active_session.created_at, format: :short)
+      = safe_format(s_('ProfileSession|%{strong_start}Signed in%{strong_end} on %{date}'), tag_pair(tag.strong, :strong_start, :strong_end), date: l(active_session.created_at, format: :short))
       - if active_session.try(:admin_mode)
         %strong= _('with Admin Mode')
       - if active_session.try(:step_up_authenticated)

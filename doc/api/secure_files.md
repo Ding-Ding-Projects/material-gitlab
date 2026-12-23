@@ -1,7 +1,7 @@
 ---
-stage: Software Supply Chain Security
-group: Pipeline Security
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Security Platform
+group: Secrets Manager Application
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Project-level Secure Files API
 ---
 
@@ -46,7 +46,8 @@ Example response:
         "checksum_algorithm": "sha256",
         "created_at": "2022-02-22T22:22:22.222Z",
         "expires_at": null,
-        "metadata": null
+        "metadata": null,
+        "file_extension": "jks"
     },
     {
         "id": 2,
@@ -71,7 +72,8 @@ Example response:
                 "UID":"ABC123XYZ"
             },
             "expires_at":"2023-09-21T14:55:59.000Z"
-        }
+        },
+        "file_extension": "cer"
     }
 ]
 ```
@@ -108,7 +110,8 @@ Example response:
     "checksum_algorithm": "sha256",
     "created_at": "2022-02-22T22:22:22.222Z",
     "expires_at": null,
-    "metadata": null
+    "metadata": null,
+    "file_extension": "jks"
 }
 ```
 
@@ -148,7 +151,8 @@ Example response:
     "checksum_algorithm": "sha256",
     "created_at": "2022-02-22T22:22:22.222Z",
     "expires_at": null,
-    "metadata": null
+    "metadata": null,
+    "file_extension": "jks"
 }
 ```
 

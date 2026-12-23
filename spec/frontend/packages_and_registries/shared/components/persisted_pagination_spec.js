@@ -39,6 +39,12 @@ describe('Persisted Search', () => {
     expect(findPagination().props('endCursor')).toBe(endCursor);
   });
 
+  it('adds paginationClass to the pagination', () => {
+    mountComponent({ propsData: { ...defaultProps, paginationClass: 'my-class' } });
+
+    expect(findPagination().classes()).toContain('my-class');
+  });
+
   it('has a UrlSync component', () => {
     mountComponent();
 
@@ -103,16 +109,24 @@ describe('Persisted Search', () => {
   });
 
   describe('with useRouter prop', () => {
-    it('passes useRouter prop to UrlSync', () => {
-      mountComponent({ propsData: { ...defaultProps, useRouter: true } });
+    describe('when useRouter prop is true', () => {
+      beforeEach(() => {
+        mountComponent({ propsData: { ...defaultProps, useRouter: true } });
+      });
 
-      expect(findUrlSync().props('useRouter')).toBe(true);
+      it('passes useRouter prop to UrlSync', () => {
+        expect(findUrlSync().props('useRouter')).toBe(true);
+      });
     });
 
-    it('does not pass useRouter to UrlSync when not set', () => {
-      mountComponent();
+    describe('when useRouter prop is not set', () => {
+      beforeEach(() => {
+        mountComponent();
+      });
 
-      expect(findUrlSync().props('useRouter')).toBe(false);
+      it('does not pass useRouter to UrlSync', () => {
+        expect(findUrlSync().props('useRouter')).toBe(false);
+      });
     });
   });
 });

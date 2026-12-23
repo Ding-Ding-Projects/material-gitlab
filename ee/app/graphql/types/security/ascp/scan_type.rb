@@ -3,10 +3,12 @@
 module Types
   module Security
     module Ascp
-      # rubocop: disable Graphql/AuthorizeTypes -- Authorization handled by parent resolver
       class ScanType < BaseObject
         graphql_name 'AscpScan'
         description 'An ASCP scan of a project'
+
+        authorize :read_ascp_scan
+        authorize_granular_token permissions: :read_ascp_scan, boundary: :project, boundary_type: :project
 
         def self.authorization_scopes
           super + [:ai_workflows]
@@ -56,7 +58,6 @@ module Types
           description: 'Timestamp when the scan was last updated.',
           scopes: [:api, :read_api, :ai_workflows]
       end
-      # rubocop: enable Graphql/AuthorizeTypes
     end
   end
 end

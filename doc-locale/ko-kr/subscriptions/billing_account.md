@@ -1,7 +1,7 @@
 ---
 stage: Fulfillment
 group: Subscription Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Customers Portal에서 청구 계정 데이터 및 결제 방법을 변경하고, 송장을 결제하며, GitLab 계정을 연결합니다."
 title: 청구 계정 관리
 ---

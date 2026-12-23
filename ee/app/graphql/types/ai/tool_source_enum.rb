@@ -7,7 +7,9 @@ module Types
       description 'Source of an AI tool.'
 
       value 'GITLAB', description: 'Tool provided by GitLab.', value: 'gitlab'
-      value 'MCP',    description: 'Tool provided via MCP.',   value: 'mcp'
+      value 'MCP',
+        description: "Tool provided via MCP, by the GitLab MCP server or a GitLab client's local MCP server.",
+        value: 'mcp'
     end
   end
 end

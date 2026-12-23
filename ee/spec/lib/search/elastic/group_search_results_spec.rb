@@ -56,7 +56,8 @@ RSpec.describe Search::Elastic::GroupSearchResults, :elastic, :sidekiq_inline, f
   context 'for merge_requests' do
     let_it_be(:project) { create(:project, :public, group: group) }
     let_it_be(:note_merge_request) do
-      create(:merge_request, source_project: project, source_branch: 'open-1', title: 'Hello world, here I am!')
+      create(:merge_request, :skip_diff_creation, source_project: project, source_branch: 'open-1',
+        title: 'Hello world, here I am!')
     end
 
     let_it_be(:note) do
@@ -65,10 +66,21 @@ RSpec.describe Search::Elastic::GroupSearchResults, :elastic, :sidekiq_inline, f
 
     let_it_be(:unarchived_project) { create(:project, :public, group: group) }
     let_it_be(:archived_project) { create(:project, :public, :archived, group: group) }
-    let_it_be(:opened_result) { create(:merge_request, :opened, source_project: project, title: 'foo opened') }
-    let_it_be(:closed_result) { create(:merge_request, :closed, source_project: project, title: 'foo closed') }
-    let_it_be(:unarchived_result) { create(:merge_request, source_project: unarchived_project, title: 'foo unarchive') }
-    let_it_be(:archived_result) { create(:merge_request, source_project: archived_project, title: 'foo archived') }
+    let_it_be(:opened_result) do
+      create(:merge_request, :skip_diff_creation, :opened, source_project: project, title: 'foo opened')
+    end
+
+    let_it_be(:closed_result) do
+      create(:merge_request, :skip_diff_creation, :closed, source_project: project, title: 'foo closed')
+    end
+
+    let_it_be(:unarchived_result) do
+      create(:merge_request, :skip_diff_creation, source_project: unarchived_project, title: 'foo unarchive')
+    end
+
+    let_it_be(:archived_result) do
+      create(:merge_request, :skip_diff_creation, source_project: archived_project, title: 'foo archived')
+    end
 
     let(:query) { 'foo' }
     let(:scope) { 'merge_requests' }
@@ -237,7 +249,7 @@ RSpec.describe Search::Elastic::GroupSearchResults, :elastic, :sidekiq_inline, f
   end
 
   context 'for group level work items' do
-    let(:query) { 'foo' }
+    let_it_be(:query) { 'foo' }
     let(:scope) { 'epics' }
 
     let_it_be(:public_parent_group) { create(:group, :public) }
@@ -245,29 +257,41 @@ RSpec.describe Search::Elastic::GroupSearchResults, :elastic, :sidekiq_inline, f
     let_it_be(:child_group) { create(:group, :private, parent: group) }
     let_it_be(:child_of_child_group) { create(:group, :private, parent: child_group) }
     let_it_be(:another_group) { create(:group, :private, parent: public_parent_group) }
-    let!(:parent_group_epic) do
+    let_it_be(:parent_group_epic) do
       create(:work_item, :group_level, :epic_with_legacy_epic, namespace: public_parent_group, title: query)
     end
 
-    let!(:group_epic) { create(:work_item, :group_level, :epic_with_legacy_epic, namespace: group, title: query) }
-    let!(:child_group_epic) do
+    let_it_be(:group_epic) do
+      create(:work_item, :group_level, :epic_with_legacy_epic, namespace: group, title: query)
+    end
+
+    let_it_be(:child_group_epic) do
       create(:work_item, :group_level, :epic_with_legacy_epic, namespace: child_group, title: query)
     end
 
-    let!(:confidential_child_group_epic) do
+    let_it_be(:confidential_child_group_epic) do
       create(:work_item, :group_level, :epic_with_legacy_epic, :confidential, namespace: child_group, title: query)
     end
 
-    let!(:confidential_child_of_child_epic) do
+    let_it_be(:confidential_child_of_child_epic) do
       create(:work_item, :group_level, :epic_with_legacy_epic, :confidential, namespace: child_of_child_group,
         title: query)
     end
 
-    let!(:another_group_epic) do
+    let_it_be(:another_group_epic) do
       create(:work_item, :group_level, :epic_with_legacy_epic, namespace: another_group, title: query)
     end
 
     before do
+      Elastic::ProcessBookkeepingService.track!(
+        parent_group_epic,
+        group_epic,
+        child_group_epic,
+        confidential_child_group_epic,
+        confidential_child_of_child_epic,
+        another_group_epic
+      )
+
       ensure_elasticsearch_index!
     end
 
@@ -377,6 +401,21 @@ RSpec.describe Search::Elastic::GroupSearchResults, :elastic, :sidekiq_inline, f
         end
       end
     end
+
+    context 'when the user is a member of a subgroup that has a project' do
+      let_it_be(:subgroup_member) { create(:user) }
+      let_it_be(:child_group_project) { create(:project, :private, group: child_group) }
+
+      subject(:results) { described_class.new(subgroup_member, query, group: group, filters: filters) }
+
+      before_all do
+        child_group.add_guest(subgroup_member)
+      end
+
+      it "returns the group's epics, as the project grants the group" do
+        expect(results.objects('epics')).to include(group_epic)
+      end
+    end
   end
 
   context 'for users' do
@@ -471,14 +510,15 @@ RSpec.describe Search::Elastic::GroupSearchResults, :elastic, :sidekiq_inline, f
   end
 
   context 'for milestones' do
-    let!(:unarchived_project) { create(:project, :public, group: group) }
-    let!(:archived_project) { create(:project, :public, :archived, group: group) }
-    let!(:unarchived_result) { create(:milestone, project: unarchived_project, title: 'foo unarchived') }
-    let!(:archived_result) { create(:milestone, project: archived_project, title: 'foo archived') }
+    let_it_be(:unarchived_project) { create(:project, :public, group: group) }
+    let_it_be(:archived_project) { create(:project, :public, :archived, group: group) }
+    let_it_be(:unarchived_result) { create(:milestone, project: unarchived_project, title: 'foo unarchived') }
+    let_it_be(:archived_result) { create(:milestone, project: archived_project, title: 'foo archived') }
     let(:query) { 'foo' }
     let(:scope) { 'milestones' }
 
     before do
+      Elastic::ProcessBookkeepingService.track!(unarchived_result, archived_result)
       ensure_elasticsearch_index!
     end
 
@@ -491,20 +531,6 @@ RSpec.describe Search::Elastic::GroupSearchResults, :elastic, :sidekiq_inline, f
 
     include_examples 'calls Elasticsearch the expected number of times',
       scopes: (allowed_scopes - scopes_with_notes_query), scopes_with_multiple: scopes_with_notes_query
-
-    allowed_scopes_and_index_names = [
-      %W[projects #{Project.index_name}],
-      %W[notes #{Note.index_name}],
-      %W[blobs #{Repository.index_name}],
-      %W[wiki_blobs #{Wiki.index_name}],
-      %W[commits #{Elastic::Latest::CommitConfig.index_name}],
-      %W[issues #{::Search::Elastic::References::WorkItem.index}],
-      %W[merge_requests #{MergeRequest.index_name}],
-      %W[epics #{::Search::Elastic::References::WorkItem.index}],
-      %W[milestones #{Milestone.index_name}],
-      %W[users #{User.index_name}]
-    ]
-    include_examples 'does not load results for count only queries', allowed_scopes_and_index_names
   end
 
   describe '#scope_options' do
@@ -566,6 +592,47 @@ RSpec.describe Search::Elastic::GroupSearchResults, :elastic, :sidekiq_inline, f
         expect(Note).to receive(:elastic_search).and_call_original
 
         results.scope_options(:merge_requests)
+      end
+    end
+  end
+
+  describe 'a merge request matched only by one of its comments' do
+    let_it_be(:planner) { create(:user) }
+    let_it_be(:guest_member) { create(:user) }
+    let_it_be(:comment_group) { create(:group, :private, planners: [planner], guests: [guest_member]) }
+    let_it_be(:comment_project) { create(:project, :private, :repository, group: comment_group) }
+
+    let_it_be(:commented_merge_request) do
+      create(:merge_request, :skip_diff_creation, target_project: comment_project, source_project: comment_project,
+        title: 'unrelated')
+    end
+
+    let_it_be(:matching_note) do
+      create(:note, project: comment_project, noteable: commented_merge_request, note: 'zzsearchtermzz lives only here')
+    end
+
+    let(:query) { 'zzsearchtermzz' }
+
+    subject(:results) { described_class.new(current_user, query, group: comment_group) }
+
+    before do
+      Elastic::ProcessInitialBookkeepingService.track!(commented_merge_request, matching_note)
+      ensure_elasticsearch_index!
+    end
+
+    context 'with a Planner member of the group' do
+      let(:current_user) { planner }
+
+      it 'returns the merge request' do
+        expect(results.objects('merge_requests')).to contain_exactly(commented_merge_request)
+      end
+    end
+
+    context 'with a Guest member of the group' do
+      let(:current_user) { guest_member }
+
+      it 'returns nothing, matching read_merge_request' do
+        expect(results.objects('merge_requests')).to be_empty
       end
     end
   end

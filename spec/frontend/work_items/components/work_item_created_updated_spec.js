@@ -1,4 +1,4 @@
-import { GlAvatarLink, GlSprintf, GlLoadingIcon } from '@gitlab/ui';
+import { GlAvatarLink, GlSprintf } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
@@ -23,12 +23,12 @@ describe('work-item-createdUpdated component', () => {
   const findCreatedAt = () => wrapper.find('[data-testid="work-item-created"]');
 
   const findCreatedAtText = () => findCreatedAt().text().replace(/\s+/g, ' ');
+  const findAuthorLink = () => wrapper.find('[data-testid="work-item-author"]');
   const findWorkItemTypeIcon = () => wrapper.findComponent(WorkItemTypeIcon);
   const findConfidentialityBadge = () => wrapper.findComponent(ConfidentialityBadge);
   const findHiddenBadge = () => wrapper.findComponent(HiddenBadge);
   const findImportedBadge = () => wrapper.findComponent(ImportedBadge);
   const findLockedBadge = () => wrapper.findComponent(LockedBadge);
-  const findLoadingIcon = () => wrapper.findComponent(GlLoadingIcon);
   const findWorkItemStateBadge = () => wrapper.findComponent(WorkItemStateBadge);
 
   const createComponent = async ({
@@ -43,8 +43,8 @@ describe('work-item-createdUpdated component', () => {
     updateInProgress = false,
     movedToWorkItemUrl = null,
     duplicatedToWorkItemUrl = null,
-    provide = {},
     features = null,
+    namespaceId = null,
   } = {}) => {
     const workItemQueryResponse = workItemByIidResponseFactory({
       author,
@@ -58,6 +58,9 @@ describe('work-item-createdUpdated component', () => {
       duplicatedToWorkItemUrl,
       features,
     });
+    if (namespaceId) {
+      workItemQueryResponse.data.namespace.workItem.namespace.id = namespaceId;
+    }
 
     successHandler = jest.fn().mockResolvedValue(workItemQueryResponse);
 
@@ -68,7 +71,6 @@ describe('work-item-createdUpdated component', () => {
         workItemIid,
         updateInProgress,
       },
-      provide,
       stubs: {
         GlAvatarLink,
         GlSprintf,
@@ -78,44 +80,58 @@ describe('work-item-createdUpdated component', () => {
     await waitForPromises();
   };
 
-  it('calls the successHandler when the query is completed', async () => {
-    await createComponent();
+  describe('when the query is completed', () => {
+    beforeEach(async () => {
+      await createComponent();
+    });
 
-    expect(successHandler).toHaveBeenCalled();
-    expect(findLoadingIcon().exists()).toBe(false);
+    it('calls the successHandler', () => {
+      expect(successHandler).toHaveBeenCalled();
+      expect(findCreatedAt().exists()).toBe(true);
+    });
   });
 
-  it('shows loading icon when the query is still loading', () => {
+  it('renders nothing while the query is still loading', () => {
     createComponent();
 
-    expect(findLoadingIcon().exists()).toBe(true);
+    expect(wrapper.element.nodeType).toBe(Node.COMMENT_NODE);
   });
 
-  it('skips calling the work item query when workItemIid is not defined', async () => {
-    await createComponent({ workItemIid: null });
+  describe('when workItemIid is not defined', () => {
+    beforeEach(async () => {
+      await createComponent({ workItemIid: null });
+    });
 
-    expect(successHandler).not.toHaveBeenCalled();
+    it('skips calling the work item query', () => {
+      expect(successHandler).not.toHaveBeenCalled();
+    });
   });
 
   describe('WorkItemStateBadge props', () => {
-    it('passes URL props correctly when they exist', async () => {
-      // We'll never populate all of these attributes because
-      // a work item can only have one closed reason.
-      // For simplicity we're passing all of them to easily assert
-      // that the props are passed correctly.
-      //
-      // Leaves out promotedToEpicUrl because it's only available in
-      // the EE work items query which is not using in FOSS_ONLY mode
-      const workItemAttributes = {
-        movedToWorkItemUrl: 'http://example.com/moved',
-        duplicatedToWorkItemUrl: 'http://example.com/duplicated',
-      };
+    describe('when `movedToWorkItemUrl` and `duplicatedToWorkItemUrl` exist', () => {
+      let workItemAttributes;
+      let stateBadgeProps;
 
-      await createComponent(workItemAttributes);
+      beforeEach(async () => {
+        // We'll never populate all of these attributes because
+        // a work item can only have one closed reason.
+        // For simplicity we're passing all of them to easily assert
+        // that the props are passed correctly.
+        //
+        // Leaves out promotedToEpicUrl because it's only available in
+        // the EE work items query which is not using in FOSS_ONLY mode
+        workItemAttributes = {
+          movedToWorkItemUrl: 'http://example.com/moved',
+          duplicatedToWorkItemUrl: 'http://example.com/duplicated',
+        };
+        await createComponent(workItemAttributes);
+        stateBadgeProps = findWorkItemStateBadge().props();
+      });
 
-      const stateBadgeProps = findWorkItemStateBadge().props();
-      Object.entries(workItemAttributes).forEach(([prop, url]) => {
-        expect(stateBadgeProps[prop]).toBe(url);
+      it('passes URL props correctly', () => {
+        Object.entries(workItemAttributes).forEach(([prop, url]) => {
+          expect(stateBadgeProps[prop]).toBe(url);
+        });
       });
     });
   });
@@ -134,96 +150,170 @@ describe('work-item-createdUpdated component', () => {
   });
 
   describe('created text', () => {
-    it('shows external author, author name and link when available', async () => {
-      const author = mockAssignees[0];
-      await createComponent({ author, externalAuthor: 'external_user@example.com' });
+    describe('when available', () => {
+      let author;
 
-      expect(findCreatedAtText()).toBe(`created by external_user@example.com via ${author.name}`);
+      beforeEach(async () => {
+        [author] = mockAssignees;
+        await createComponent({ author, externalAuthor: 'external_user@example.com' });
+      });
+
+      it('shows external author, author name and link', () => {
+        expect(findCreatedAtText()).toBe(`created by external_user@example.com via ${author.name}`);
+      });
     });
 
     it('shows author name and link', async () => {
-      const author = mockAssignees[0];
+      const author = {
+        ...mockAssignees[0],
+        id: 'gid://gitlab/User/99',
+        webUrl: 'https://other.example.com/doe_I',
+      };
       await createComponent({ author });
 
       expect(findCreatedAtText()).toBe(`created by ${author.name}`);
+      expect(findAuthorLink().attributes('href')).toBe('/doe_I');
     });
 
-    it('shows created time when author is null', async () => {
-      await createComponent({ author: null });
+    describe('when author is null', () => {
+      beforeEach(async () => {
+        await createComponent({ author: null });
+      });
 
-      expect(findCreatedAtText()).toBe('created');
+      it('shows created time', () => {
+        expect(findCreatedAtText()).toBe('created');
+      });
     });
   });
 
   describe('confidential badge', () => {
-    it('renders badge when the work item is confidential', async () => {
-      await createComponent({ confidential: true });
+    describe('when the work item is confidential', () => {
+      beforeEach(async () => {
+        await createComponent({ confidential: true });
+      });
 
-      expect(findConfidentialityBadge().exists()).toBe(true);
+      it('renders badge', () => {
+        expect(findConfidentialityBadge().exists()).toBe(true);
+      });
     });
 
-    it('does not render badge when the work item is not confidential', async () => {
-      await createComponent({ confidential: false });
+    describe('when the work item is not confidential', () => {
+      beforeEach(async () => {
+        await createComponent({ confidential: false });
+      });
 
-      expect(findConfidentialityBadge().exists()).toBe(false);
+      it('does not render badge', () => {
+        expect(findConfidentialityBadge().exists()).toBe(false);
+      });
+    });
+
+    describe.each`
+      namespaceId                                      | workspaceType
+      ${'gid://gitlab/Group/1'}                        | ${'group'}
+      ${'gid://gitlab/Namespaces::ProjectNamespace/1'} | ${'project'}
+    `('when the namespace ID is $namespaceId', ({ namespaceId, workspaceType }) => {
+      beforeEach(async () => {
+        await createComponent({ confidential: true, namespaceId });
+      });
+
+      it(`passes workspace type ${workspaceType}`, () => {
+        expect(findConfidentialityBadge().props('workspaceType')).toBe(workspaceType);
+      });
     });
   });
 
   describe('locked badge', () => {
-    it('renders when the work item is locked', async () => {
-      await createComponent({ discussionLocked: true });
+    describe('when the work item is locked', () => {
+      beforeEach(async () => {
+        await createComponent({ discussionLocked: true });
+      });
 
-      expect(findLockedBadge().exists()).toBe(true);
+      it('renders', () => {
+        expect(findLockedBadge().exists()).toBe(true);
+      });
     });
 
-    it('does not render when the work item is not locked', async () => {
-      await createComponent({ discussionLocked: false });
+    describe('when the work item is not locked', () => {
+      beforeEach(async () => {
+        await createComponent({ discussionLocked: false });
+      });
 
-      expect(findLockedBadge().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findLockedBadge().exists()).toBe(false);
+      });
     });
   });
 
   describe('hidden badge', () => {
-    it('renders when the work item is hidden', async () => {
-      await createComponent({ hidden: true });
+    describe('when the work item is hidden', () => {
+      beforeEach(async () => {
+        await createComponent({ hidden: true });
+      });
 
-      expect(findHiddenBadge().exists()).toBe(true);
+      it('renders', () => {
+        expect(findHiddenBadge().exists()).toBe(true);
+      });
     });
 
-    it('does not render when the work item is not hidden', async () => {
-      await createComponent({ hidden: false });
+    describe('when the work item is not hidden', () => {
+      beforeEach(async () => {
+        await createComponent({ hidden: false });
+      });
 
-      expect(findHiddenBadge().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findHiddenBadge().exists()).toBe(false);
+      });
     });
   });
 
   describe('imported badge', () => {
-    it('renders when the work item is imported', async () => {
-      await createComponent({ imported: true });
+    describe('when the work item is imported', () => {
+      beforeEach(async () => {
+        await createComponent({ imported: true });
+      });
 
-      expect(findImportedBadge().exists()).toBe(true);
+      it('renders', () => {
+        expect(findImportedBadge().exists()).toBe(true);
+      });
     });
 
-    it('does not render when the work item is not imported', async () => {
-      await createComponent({ imported: false });
+    describe('when the work item is not imported', () => {
+      beforeEach(async () => {
+        await createComponent({ imported: false });
+      });
 
-      expect(findImportedBadge().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findImportedBadge().exists()).toBe(false);
+      });
     });
   });
 
-  describe('when workItemFeaturesField feature flag is enabled', () => {
-    it('passes useWorkItemFeatures to the query and renders locked badge from features.notes', async () => {
+  describe('when data comes from features', () => {
+    it('renders locked badge from features.notes', async () => {
       await createComponent({
-        provide: { glFeatures: { workItemFeaturesField: true } },
         features: {
           notes: { type: 'NOTES', discussionLocked: true, __typename: 'WorkItemWidgetNotes' },
         },
       });
 
-      expect(successHandler).toHaveBeenCalledWith(
-        expect.objectContaining({ useWorkItemFeatures: true }),
-      );
       expect(findLockedBadge().exists()).toBe(true);
+    });
+
+    describe('when features.requester is present', () => {
+      beforeEach(async () => {
+        await createComponent({
+          features: {
+            requester: {
+              type: 'REQUESTER',
+              email: 'requester@example.com',
+            },
+          },
+        });
+      });
+
+      it('shows "via email"', () => {
+        expect(findCreatedAtText()).toBe('created via email');
+      });
     });
   });
 });

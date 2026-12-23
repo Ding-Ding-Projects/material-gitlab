@@ -44,7 +44,9 @@ module Gitlab
       end
 
       def fb_session
-        @import_data_credentials ||= project.import_data.credentials[:fb_session] if project.import_data && project.import_data.credentials
+        if project.import_data && project.import_data.credentials
+          @import_data_credentials ||= project.import_data.credentials[:fb_session]
+        end
       end
 
       def user_map
@@ -100,7 +102,8 @@ module Gitlab
 
         unless user_hash.nil?
           user_name = user_hash['name']
-          if user = User.find_by(id: user_hash['gitlab_user'])
+          user = User.find_by(id: user_hash['gitlab_user'])
+          if user
             user_name = "@#{user.username}"
             gitlab_id = user.id
           end
@@ -114,7 +117,10 @@ module Gitlab
       def import_cases
         return unless @cases
 
-        while bug = @cases.shift
+        loop do
+          bug = @cases.shift
+          break unless bug
+
           author = user_info(bug['ixPersonOpenedBy'])[:name]
           date = DateTime.parse(bug['dtOpened'])
 
@@ -159,16 +165,20 @@ module Gitlab
       # rubocop: enable CodeReuse/ActiveRecord
 
       def opened_content(comments)
-        while comment = comments.shift
-          if comment['sVerb'] == 'Opened'
-            return comment['s']
-          end
+        loop do
+          comment = comments.shift
+          break unless comment
+
+          return comment['s'] if comment['sVerb'] == 'Opened'
         end
         ''
       end
 
       def import_issue_comments(issue, comments)
-        while comment = comments.shift
+        loop do
+          comment = comments.shift
+          break unless comment
+
           verb = comment['sVerb']
 
           next if verb == 'Opened'
@@ -259,13 +269,9 @@ module Gitlab
       def format_updates(comment)
         updates = []
 
-        if comment['sChanges']
-          updates << "*Changes: #{linkify_issues(comment['sChanges'].chomp)}*"
-        end
+        updates << "*Changes: #{linkify_issues(comment['sChanges'].chomp)}*" if comment['sChanges']
 
-        if comment['evtDescription']
-          updates << "*#{comment['evtDescription']}*"
-        end
+        updates << "*#{comment['evtDescription']}*" if comment['evtDescription']
 
         updates
       end
@@ -275,9 +281,7 @@ module Gitlab
         body << "*By #{author} on #{date} (imported from FogBugz)*"
         body << '---'
 
-        if content.blank?
-          content = '*(No description has been entered for this issue)*'
-        end
+        content = '*(No description has been entered for this issue)*' if content.blank?
 
         body << content
 
@@ -289,9 +293,7 @@ module Gitlab
         body << "*By #{author} on #{date} (imported from FogBugz)*"
         body << '---'
 
-        if content.blank?
-          content = "*(No comment has been entered for this change)*"
-        end
+        content = "*(No comment has been entered for this change)*" if content.blank?
 
         body << content
 

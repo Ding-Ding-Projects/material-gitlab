@@ -8,7 +8,7 @@ module Pages
 
         return false unless domain.update(params)
 
-        publish_event(domain)
+        log_audit_event(domain, 'updated')
 
         true
       end
@@ -16,21 +16,7 @@ module Pages
       private
 
       def authorized?
-        current_user.can?(:update_pages, project)
-      end
-
-      def publish_event(domain)
-        event = PagesDomainUpdatedEvent.new(
-          data: {
-            project_id: project.id,
-            namespace_id: project.namespace_id,
-            root_namespace_id: project.root_namespace.id,
-            domain_id: domain.id,
-            domain: domain.domain
-          }
-        )
-
-        Gitlab::EventStore.publish(event)
+        Ability.allowed?(current_user, :update_pages, project)
       end
     end
   end

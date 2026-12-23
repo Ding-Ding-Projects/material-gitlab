@@ -40,7 +40,7 @@ RSpec.describe "Project overview when default branch collides with tag", :js, fe
 
   it "shows last commit" do
     page.within(".commit-detail") do
-      expect(page).to have_content('Initial commit')
+      expect(page).to have_text('Initial commit')
     end
 
     page.execute_script(%{
@@ -49,7 +49,7 @@ RSpec.describe "Project overview when default branch collides with tag", :js, fe
     wait_for_all_requests
 
     page.within(".tree-content-holder") do
-      expect(page).to have_content('Initial commit')
+      expect(page).to have_text('Initial commit')
     end
   end
 

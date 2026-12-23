@@ -8,8 +8,11 @@ RSpec.describe 'help/instance_configuration', feature_category: :configuration d
     let(:settings) { instance_configuration.settings }
     let(:ssh_settings) { settings[:ssh_algorithms_hashes] }
 
-    before do
+    before_all do
       create(:plan, name: 'premium')
+    end
+
+    before do
       assign(:instance_configuration, instance_configuration)
     end
 
@@ -27,6 +30,25 @@ RSpec.describe 'help/instance_configuration', feature_category: :configuration d
       expect(rendered).to have_link(nil, href: '#projects-api-rate-limits')
       expect(rendered).to have_link(nil, href: '#ci-cd-limits')
       expect(rendered).to have_link(nil, href: '#organizations-api-rate-limits')
+    end
+
+    it 'lists the pipeline variable limits in the CI/CD limits section', :aggregate_failures do
+      render
+
+      expect(rendered).to have_content('Maximum number of pipeline variables in a single pipeline')
+      expect(rendered).to have_content('Maximum size of a CI/CD variable value in bytes')
+      expect(rendered).to have_content('Maximum size of a file type CI/CD variable value in bytes')
+      expect(rendered).to have_content('Maximum number of job variables in a single job')
+      expect(rendered).to have_content('Maximum number of variables in a single pipeline schedule')
+    end
+
+    it 'shows zero as the CI/CD inputs limit' do
+      create(:plan_limits, :default_plan, ci_pipeline_inputs_count: 0)
+
+      render
+
+      row = Capybara.string(rendered).find('tr', text: 'Maximum number of CI/CD inputs in a single pipeline')
+      expect(row).to have_css('td', exact_text: '0')
     end
 
     it 'has several sections' do
@@ -70,21 +92,21 @@ RSpec.describe 'help/instance_configuration', feature_category: :configuration d
       end
     end
 
-    context 'when organization_switching feature flag is disabled' do
+    context 'when org_creation release flag is disabled' do
       before do
-        stub_feature_flags(organization_switching: false)
+        stub_organization_release(org_creation: false)
       end
 
       it 'does not have link to organizations API rate limits section' do
         render
 
-        expect(rendered).not_to have_link(nil, href: '#organizations-api-rate-limits')
+        expect(rendered).to have_no_link(nil, href: '#organizations-api-rate-limits')
       end
 
       it 'does not have organizations API rate limits section' do
         render
 
-        expect(rendered).not_to have_css('h2#organizations-api-rate-limits')
+        expect(rendered).to have_no_css('h2#organizations-api-rate-limits')
       end
     end
   end

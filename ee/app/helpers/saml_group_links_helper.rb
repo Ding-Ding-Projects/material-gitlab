@@ -28,15 +28,13 @@ module SamlGroupLinksHelper
   end
 
   def saml_restricted_access_warning_for_instance?
-    ::Feature.enabled?(:bso_minimal_access_fallback, :instance) &&
-      ::Gitlab::CurrentSettings.seat_control_block_overages?
+    ::Gitlab::CurrentSettings.seat_control_block_overages?
   end
 
   def saml_restricted_access_warning?(group)
     return saml_restricted_access_warning_for_instance? unless gitlab_com?
 
-    ::Feature.enabled?(:bso_minimal_access_fallback, group.root_ancestor) &&
-      group.root_ancestor.block_seat_overages?
+    group.root_ancestor.block_seat_overages?
   end
 
   def saml_restricted_access_warning

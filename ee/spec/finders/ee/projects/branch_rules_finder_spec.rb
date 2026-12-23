@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Projects::BranchRulesFinder, feature_category: :source_code_management, type: :model do
-  let_it_be_with_reload(:project) { create(:project, :repository) }
+  let_it_be_with_reload(:project) { create(:project) }
   let_it_be(:all_branches_rule) { Projects::AllBranchesRule.new(project) }
   let_it_be(:all_protected_branches_rule) { Projects::AllProtectedBranchesRule.new(project) }
   let_it_be(:custom_rules) { [all_branches_rule, all_protected_branches_rule] }
@@ -66,6 +66,31 @@ RSpec.describe Projects::BranchRulesFinder, feature_category: :source_code_manag
         expect(page.rules.map(&:name)).to include('zzz')
         expect(page.rules.map(&:name)).not_to include('aaa', 'all_protected_branches')
       end
+    end
+  end
+
+  describe 'loading the project of each protected branch' do
+    let_it_be_with_reload(:group) { create(:group) }
+    let_it_be_with_reload(:group_project) { create(:project, group: group) }
+    let_it_be(:project_branch) { create(:protected_branch, project: group_project, name: 'project-branch') }
+    let_it_be(:group_branch) { create(:protected_branch, project: nil, group: group, name: 'group-branch') }
+
+    let(:finder) do
+      described_class.new(group_project, custom_rules: [],
+        protected_branches: group_project.all_protected_branches.sorted_by_name)
+    end
+
+    before do
+      stub_licensed_features(group_protected_branches: true)
+    end
+
+    it 'gives project branches the loaded project and leaves group branches alone', :aggregate_failures do
+      branches = finder.execute(cursor: nil, limit: 20).rules.map(&:protected_branch).index_by(&:name)
+
+      expect(branches.keys).to contain_exactly('project-branch', 'group-branch')
+      expect(branches['project-branch'].association(:project)).to be_loaded
+      expect(branches['project-branch'].project).to be(group_project)
+      expect(branches['group-branch'].association(:project).target).to be_nil
     end
   end
 

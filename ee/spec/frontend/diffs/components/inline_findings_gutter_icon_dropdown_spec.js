@@ -27,7 +27,10 @@ const createComponent = (
     codeQuality: singularCodeQualityFinding,
   },
 ) => {
-  wrapper = mountExtended(inlineFindingsGutterIconDropdown, { propsData: props, pinia });
+  wrapper = mountExtended(inlineFindingsGutterIconDropdown, {
+    propsData: props,
+    global: { plugins: [pinia] },
+  });
 };
 
 describe('EE inlineFindingsGutterIconDropdown', () => {
@@ -49,116 +52,134 @@ describe('EE inlineFindingsGutterIconDropdown', () => {
     });
 
     describe('more count', () => {
-      it('renders when there are more than 3 findings and icon is hovered', async () => {
-        createComponent({
-          filePath: '/',
-          codeQuality: fiveCodeQualityFindings,
+      describe('when there are more than 3 findings and icon is hovered', () => {
+        beforeEach(() => {
+          createComponent({
+            filePath: '/',
+            codeQuality: fiveCodeQualityFindings,
+          });
         });
 
-        findInlineFindingsDropdown().vm.$emit('mouseenter');
-        await nextTick();
+        it('renders', async () => {
+          findInlineFindingsDropdown().vm.$emit('mouseenter');
+          await nextTick();
 
-        expect(findMoreCount().text()).toBe('2');
+          expect(findMoreCount().text()).toBe('2');
+        });
       });
 
-      it('does not render when there are less than 3 findings and icon is hovered', async () => {
-        createComponent({
-          filePath: '/',
-          codeQuality: singularCodeQualityFinding,
+      describe('when there are less than 3 findings and icon is hovered', () => {
+        beforeEach(() => {
+          createComponent({
+            filePath: '/',
+            codeQuality: singularCodeQualityFinding,
+          });
         });
 
-        findInlineFindingsDropdown().vm.$emit('mouseenter');
-        await nextTick();
+        it('does not render', async () => {
+          findInlineFindingsDropdown().vm.$emit('mouseenter');
+          await nextTick();
 
-        expect(findMoreCount().exists()).toBe(false);
+          expect(findMoreCount().exists()).toBe(false);
+        });
       });
     });
 
     describe('groupedFindings', () => {
-      it('calls setDrawer action when an item action is triggered', async () => {
-        createComponent({
-          filePath,
-          codeQuality: singularCodeQualityFinding,
-          sast: singularSastFinding,
+      describe('when an item action is triggered', () => {
+        it('calls setDrawer action', async () => {
+          createComponent({
+            filePath,
+            codeQuality: singularCodeQualityFinding,
+            sast: singularSastFinding,
+          });
+
+          const itemElements = findDropdownItems();
+
+          // check for CodeQuality
+          await itemElements.at(0).trigger('click');
+          expect(useFindingsDrawer().setDrawer).toHaveBeenCalledTimes(1);
+
+          // check for SAST
+          await itemElements.at(1).trigger('click');
+          expect(useFindingsDrawer().setDrawer).toHaveBeenCalledTimes(2);
         });
 
-        const itemElements = findDropdownItems();
+        it('calls setDrawer action with correct allLineFindings and index', async () => {
+          createComponent({
+            filePath,
+            codeQuality: singularCodeQualityFinding,
+            sast: singularSastFinding,
+          });
 
-        // check for CodeQuality
-        await itemElements.at(0).trigger('click');
-        expect(useFindingsDrawer().setDrawer).toHaveBeenCalledTimes(1);
+          const itemElements = findDropdownItems();
+          await itemElements.at(0).trigger('click');
 
-        // check for SAST
-        await itemElements.at(1).trigger('click');
-        expect(useFindingsDrawer().setDrawer).toHaveBeenCalledTimes(2);
-      });
+          expect(useFindingsDrawer().setDrawer).toHaveBeenNthCalledWith(1, {
+            findings: [
+              {
+                ...singularCodeQualityFinding[0],
+                action: expect.any(Function),
+                class: 'gl-text-orange-300',
+                name: 'severity-low',
+              },
+              {
+                ...singularSastFinding[0],
+                action: expect.any(Function),
+                class: 'gl-text-orange-300',
+                name: 'severity-low',
+              },
+            ],
+            index: 0,
+          });
 
-      it('calls setDrawer action with correct allLineFindings and index when an item action is triggered', async () => {
-        createComponent({
-          filePath,
-          codeQuality: singularCodeQualityFinding,
-          sast: singularSastFinding,
-        });
+          await itemElements.at(1).trigger('click');
 
-        const itemElements = findDropdownItems();
-        await itemElements.at(0).trigger('click');
-
-        expect(useFindingsDrawer().setDrawer).toHaveBeenNthCalledWith(1, {
-          findings: [
-            {
-              ...singularCodeQualityFinding[0],
-              action: expect.any(Function),
-              class: 'gl-text-orange-300',
-              name: 'severity-low',
-            },
-            {
-              ...singularSastFinding[0],
-              action: expect.any(Function),
-              class: 'gl-text-orange-300',
-              name: 'severity-low',
-            },
-          ],
-          index: 0,
-        });
-
-        await itemElements.at(1).trigger('click');
-
-        expect(useFindingsDrawer().setDrawer).toHaveBeenNthCalledWith(2, {
-          findings: [
-            {
-              ...singularCodeQualityFinding[0],
-              action: expect.any(Function),
-              class: 'gl-text-orange-300',
-              name: 'severity-low',
-            },
-            {
-              ...singularSastFinding[0],
-              action: expect.any(Function),
-              class: 'gl-text-orange-300',
-              name: 'severity-low',
-            },
-          ],
-          index: 1,
+          expect(useFindingsDrawer().setDrawer).toHaveBeenNthCalledWith(2, {
+            findings: [
+              {
+                ...singularCodeQualityFinding[0],
+                action: expect.any(Function),
+                class: 'gl-text-orange-300',
+                name: 'severity-low',
+              },
+              {
+                ...singularSastFinding[0],
+                action: expect.any(Function),
+                class: 'gl-text-orange-300',
+                name: 'severity-low',
+              },
+            ],
+            index: 1,
+          });
         });
       });
     });
 
-    it('sets "isHoveringFirstIcon" to true when mouse enters the first icon', async () => {
-      createComponent();
+    describe('when mouse enters the first icon', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      findInlineFindingsDropdown().vm.$emit('mouseenter');
-      await nextTick();
+      it('sets "isHoveringFirstIcon" to true', async () => {
+        findInlineFindingsDropdown().vm.$emit('mouseenter');
+        await nextTick();
 
-      expect(wrapper.vm.isHoveringFirstIcon).toBe(true);
+        expect(wrapper.vm.isHoveringFirstIcon).toBe(true);
+      });
     });
 
-    it('sets "isHoveringFirstIcon" to false when mouse leaves the first icon', async () => {
-      createComponent();
+    describe('when mouse leaves the first icon', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      findInlineFindingsDropdown().vm.$emit('mouseleave');
-      await nextTick();
+      it('sets "isHoveringFirstIcon" to false', async () => {
+        findInlineFindingsDropdown().vm.$emit('mouseleave');
+        await nextTick();
 
-      expect(wrapper.vm.isHoveringFirstIcon).toBe(false);
+        expect(wrapper.vm.isHoveringFirstIcon).toBe(false);
+      });
     });
   });
 });

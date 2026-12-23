@@ -9,6 +9,10 @@ module Gitlab
       # reported with "Try again later".
       MESSAGE_SIZE_LIMIT_PHRASE = 'message larger than max'
 
+      def self.response_too_large?(error)
+        error.message.to_s.downcase.include?(MESSAGE_SIZE_LIMIT_PHRASE)
+      end
+
       def wrapped_gitaly_errors(&block)
         yield block
       rescue GRPC::BadStatus => e
@@ -25,6 +29,12 @@ module Gitlab
       # handle_error first tries to handle the error as a detailed error, if no mapping found,
       # it falls back to handling it as a default error according to the error code.
       def handle_error(exception)
+        # Match before unwrapping: ListCommitsError wraps detail types that other RPCs map differently.
+        # Compare the type URL because the gitaly gem does not define Gitaly::ListCommitsError yet.
+        if exception.to_rpc_status&.details&.first&.type_url == 'type.googleapis.com/gitaly.ListCommitsError'
+          raise Gitlab::Git::Repository::CommitNotFound, exception
+        end
+
         error = Gitlab::GitalyClient.unwrap_detailed_error(exception)
         handle_detailed_error(error, exception) || handle_default_error(exception)
       end
@@ -33,6 +43,8 @@ module Gitlab
         case error
         when Gitaly::ReferenceNotFoundError
           raise Gitlab::Git::ReferenceNotFoundError.new(exception, error.reference_name)
+        when Gitaly::ReferenceUnresolvableError
+          raise Gitlab::Git::ReferenceUnresolvableError.new(exception, error.reference_name, error.oid)
         when Gitaly::FindCommitsError
           raise Gitlab::Git::Repository::CommitNotFound, exception
         when Gitaly::AmbiguousReferenceError
@@ -60,11 +72,11 @@ module Gitlab
       end
 
       def raise_resource_exhausted_error(exception)
-        unless exception.message.to_s.downcase.include?(MESSAGE_SIZE_LIMIT_PHRASE)
+        unless WrapsGitalyErrors.response_too_large?(exception)
           raise ResourceExhaustedError, _("Upstream Gitaly has been exhausted. Try again later")
         end
 
-        raise ResourceExhaustedError,
+        raise ResponseTooLargeError,
           _("The response from Gitaly is too large to load. " \
             "Maybe, the repository or merge request contains too many commits. " \
             "This is a size limit, not a temporary error.")

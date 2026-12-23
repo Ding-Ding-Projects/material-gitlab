@@ -5,6 +5,7 @@ require 'fileutils'
 require 'json'
 require 'tmpdir'
 require_relative './helpers/duration_formatter'
+require 'gitlab/test_balancing/runner/rspec'
 
 module Knapsack
   module Distributors
@@ -87,29 +88,74 @@ module Tooling
     end
 
     def run
+      if node_tests.empty?
+        Knapsack.logger.info 'No tests to run on this node, exiting.'
+        return
+      end
+
       if ENV['GITLAB_CI'] && ENV['KNAPSACK_RSPEC_SUITE_REPORT_PATH']
         expected_duration_report = parse_expected_duration_from_master_report
         knapsack_dir = File.dirname(ENV['KNAPSACK_RSPEC_SUITE_REPORT_PATH'])
         FileUtils.mkdir_p(knapsack_dir)
         File.write(File.join(knapsack_dir, 'node_specs_expected_duration.json'), JSON.dump(expected_duration_report))
 
+        return run_balanced(expected_duration_report) if balance_tests?
+
         Knapsack.logger.info "Expected duration for tests:\n\n"
         Knapsack.logger.info "#{JSON.pretty_generate(expected_duration_report)}\n\n"
       end
 
-      if node_tests.empty?
-        Knapsack.logger.info 'No tests to run on this node, exiting.'
-        return
-      end
-
-      Knapsack.logger.info "Running command: #{rspec_command.join(' ')}"
-
-      exec(*rspec_command)
+      run_static
     end
 
     private
 
     attr_reader :filter_tests_file, :dry_run_tags, :rspec_args
+
+    # Run this node's statically allocated tests in a single `bundle exec rspec`.
+    def run_static
+      Knapsack.logger.info "Running command: #{rspec_command.join(' ')}"
+
+      exec(*rspec_command)
+    end
+
+    # Dynamic test balancing: hand this node's static split (with expected
+    # durations) to the gem's runner, which seeds the shared pool and drains
+    # duration-budgeted batches through a single in-process RSpec run. Falls back
+    # to the static split when the feature is unavailable (404).
+    def run_balanced(expected_duration_report)
+      test_splits = node_tests.map do |file|
+        { path: file, expected_duration: expected_duration_report[file] }
+      end
+
+      Knapsack.logger.info "Running #{test_splits.size} test splits with test balancing."
+      result = Gitlab::TestBalancing::Runner::Rspec.new(
+        test_splits: test_splits,
+        rspec_args: rspec_args,
+        logger: Knapsack.logger
+      ).run
+
+      if result.unavailable?
+        Knapsack.logger.info 'Test balancing unavailable, falling back to static split.'
+        return run_static
+      end
+
+      Knapsack.logger.info "Queue drained. Exiting with status #{result.status}."
+      exit(result.status)
+    end
+
+    def parallel_job?
+      Knapsack::Config::Env.ci_node_total.to_i > 1
+    end
+
+    # Gate for test balancing. GLCI_USE_TEST_BALANCING is decided once per pipeline
+    # by scripts/setup/decide-test-balancing.rb in retrieve-tests-metadata (enabled
+    # by default; the `pipeline:skip-test-balancing` MR label opts out) and published
+    # as a dotenv, so it is frozen and consistent across all rspec jobs. The
+    # as-if-foss child inherits the parent's decision via the trigger job.
+    def test_balancing_enabled?
+      ENV['GLCI_USE_TEST_BALANCING'] == 'true'
+    end
 
     def parse_expected_duration_from_master_report
       master_report = JSON.parse(File.read(ENV['KNAPSACK_RSPEC_SUITE_REPORT_PATH']))
@@ -134,8 +180,20 @@ module Tooling
       expected_duration_report
     end
 
+    def balance_tests?
+      parallel_job? && test_balancing_enabled? && !file_reads_capture?
+    end
+
+    # Opt-in, per-test coverage pipeline, default branch only. Runs each file in its own forked child to record
+    # non-Ruby file reads.
+    # Test balancing is skipped there: the fork runner needs this node's static split.
+    def file_reads_capture?
+      ENV['GLCI_FILE_READS_CAPTURE'] == 'true' && ENV['GLCI_PER_TEST_COVERAGE'] == 'true' &&
+        ENV['GLCI_PER_TEST_COVERAGE_DELTA'] == 'true' && ENV['CI_COMMIT_REF_NAME'] == ENV['CI_DEFAULT_BRANCH']
+    end
+
     def rspec_command
-      %w[bundle exec rspec].tap do |cmd|
+      (file_reads_capture? ? %w[bundle exec ruby tooling/bin/fork_rspec] : %w[bundle exec rspec]).tap do |cmd|
         cmd.push(*rspec_args)
         cmd.push('--')
         cmd.push(*node_tests)
@@ -186,7 +244,8 @@ module Tooling
         'FLAKY_RSPEC_GENERATE_REPORT' => 'false',
         'RSPEC_SKIPPED_TESTS_REPORT_PATH' => nil,
         'SIMPLECOV' => '0',
-        'CRYSTALBALL' => nil
+        'CRYSTALBALL' => nil,
+        'GLCI_PER_TEST_COVERAGE' => nil
       }
     end
 

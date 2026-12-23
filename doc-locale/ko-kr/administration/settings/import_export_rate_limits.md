@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 프로젝트 및 그룹의 가져오기 및 내보내기 속도 제한
 description: "프로젝트 또는 그룹을 가져오거나 내보낼 때 GitLab 인스턴스의 속도 제한 설정을 구성합니다."
 ---

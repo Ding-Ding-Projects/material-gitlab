@@ -136,13 +136,17 @@ describe('ControlToken component', () => {
   });
 
   describe('fetching controls', () => {
-    it('fetches controls from frameworks when fetch-suggestions event is emitted', async () => {
-      const baseToken = findBaseToken();
-      baseToken.vm.$emit('fetch-suggestions');
-      await waitForPromises();
+    describe('when fetch-suggestions event is emitted', () => {
+      beforeEach(async () => {
+        const baseToken = findBaseToken();
+        baseToken.vm.$emit('fetch-suggestions');
+        await waitForPromises();
+      });
 
-      expect(mockQuerySuccess).toHaveBeenCalledWith({
-        fullPath: groupPath,
+      it('fetches controls from frameworks', () => {
+        expect(mockQuerySuccess).toHaveBeenCalledWith({
+          fullPath: groupPath,
+        });
       });
     });
 
@@ -251,24 +255,34 @@ describe('ControlToken component', () => {
       });
     });
 
-    it('returns undefined from get-active-token-value when no matching control found', () => {
-      const baseToken = findBaseToken();
-      const suggestions = baseToken.props('suggestions');
-      const getActiveTokenValue = baseToken.props('getActiveTokenValue');
+    describe('when no matching control found', () => {
+      let activeControl;
 
-      const activeControl = getActiveTokenValue(suggestions, 'gid://gitlab/ComplianceControl/999');
+      beforeEach(() => {
+        const baseToken = findBaseToken();
+        const suggestions = baseToken.props('suggestions');
+        const getActiveTokenValue = baseToken.props('getActiveTokenValue');
+        activeControl = getActiveTokenValue(suggestions, 'gid://gitlab/ComplianceControl/999');
+      });
 
-      expect(activeControl).toBeUndefined();
+      it('returns undefined from get-active-token-value', () => {
+        expect(activeControl).toBeUndefined();
+      });
     });
 
-    it('returns undefined from get-active-token-value when data is null', () => {
-      const baseToken = findBaseToken();
-      const suggestions = baseToken.props('suggestions');
-      const getActiveTokenValue = baseToken.props('getActiveTokenValue');
+    describe('when data is null', () => {
+      let activeControl;
 
-      const activeControl = getActiveTokenValue(suggestions, null);
+      beforeEach(() => {
+        const baseToken = findBaseToken();
+        const suggestions = baseToken.props('suggestions');
+        const getActiveTokenValue = baseToken.props('getActiveTokenValue');
+        activeControl = getActiveTokenValue(suggestions, null);
+      });
 
-      expect(activeControl).toBeUndefined();
+      it('returns undefined from get-active-token-value', () => {
+        expect(activeControl).toBeUndefined();
+      });
     });
   });
 

@@ -12,7 +12,7 @@ RSpec.describe Gitlab::BitbucketServerImport::Importers::PullRequestNotes::Stand
     )
   end
 
-  let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+  let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
   let_it_be(:now) { Time.now.utc.change(usec: 0) }
   let_it_be(:author_details) do
     {
@@ -58,7 +58,9 @@ RSpec.describe Gitlab::BitbucketServerImport::Importers::PullRequestNotes::Stand
       expect { importer.execute(pr_comment) }.to change { Note.count }.by(1)
 
       expect(merge_request.notes.count).to eq(1)
-      expect(merge_request.notes.first).to have_attributes(
+
+      note = merge_request.notes.first
+      expect(note).to have_attributes(
         note: end_with(pr_comment[:note]),
         author_id: source_user.mapped_user_id,
         created_at: pr_comment[:created_at],
@@ -96,20 +98,58 @@ RSpec.describe Gitlab::BitbucketServerImport::Importers::PullRequestNotes::Stand
         expect { importer.execute(pr_comment) }.to change { Note.count }.by(2)
 
         expect(merge_request.notes.count).to eq(2)
-        expect(merge_request.notes.first).to have_attributes(
+
+        parent_note, reply_note = merge_request.notes.order(:id).to_a
+        expect(parent_note).to have_attributes(
+          type: 'DiscussionNote',
           note: end_with(pr_comment[:note]),
           author_id: source_user.mapped_user_id,
           created_at: pr_comment[:created_at],
           updated_at: pr_comment[:created_at],
           imported_from: 'bitbucket_server'
         )
-        expect(merge_request.notes.last).to have_attributes(
+        expect(reply_note).to have_attributes(
+          type: 'DiscussionNote',
           note: end_with(pr_comment_extra[:note]),
           author_id: source_user.mapped_user_id,
           created_at: pr_comment_extra[:created_at],
           updated_at: pr_comment_extra[:created_at],
           imported_from: 'bitbucket_server'
         )
+      end
+
+      it 'imports the replies into the same discussion as the parent note' do
+        expect { importer.execute(pr_comment) }.to change { Note.count }.by(2)
+
+        parent, *replies = merge_request.notes.order(:id).to_a
+
+        expect(replies.size).to eq(1)
+        expect(replies).to all(have_attributes(discussion_id: parent.discussion_id))
+      end
+
+      context 'when the comment has two nested replies' do
+        let(:second_reply) do
+          {
+            id: 7,
+            note: 'Second reply',
+            comments: [],
+            created_at: now,
+            updated_at: now,
+            parent_comment_note: 'Foo bar',
+            imported_from: 'bitbucket_server'
+          }.merge(author_details)
+        end
+
+        let(:pr_comment) { super().merge(comments: [pr_comment_extra, second_reply]) }
+
+        it 'imports all replies into a single discussion' do
+          expect { importer.execute(pr_comment) }.to change { Note.count }.by(3)
+
+          parent, *replies = merge_request.notes.order(:id).to_a
+
+          expect(replies.size).to eq(2)
+          expect(replies).to all(have_attributes(discussion_id: parent.discussion_id))
+        end
       end
 
       context 'when one of the comments has no associated author' do
@@ -128,7 +168,7 @@ RSpec.describe Gitlab::BitbucketServerImport::Importers::PullRequestNotes::Stand
           importer.execute(pr_comment)
 
           expect(cached_references).to contain_exactly(
-            ['Note', instance_of(Integer), 'author_id', source_user.id]
+            ['DiscussionNote', instance_of(Integer), 'author_id', source_user.id]
           )
         end
       end
@@ -164,8 +204,7 @@ RSpec.describe Gitlab::BitbucketServerImport::Importers::PullRequestNotes::Stand
       it 'inserts backticks around the mentions' do
         importer.execute(mention_comment)
 
-        expect(merge_request.notes.first.note).to eq(expected_text)
-        expect(merge_request.notes.last.note).to eq(expected_text)
+        expect(merge_request.notes.order(:id).map(&:note)).to all(eq(expected_text))
       end
     end
 
@@ -236,8 +275,9 @@ RSpec.describe Gitlab::BitbucketServerImport::Importers::PullRequestNotes::Stand
 
       it 'imports the stand alone comments mapped to the personal namespace owner' do
         expect { importer.execute(pr_comment) }.to change { Note.count }.by(1)
-        expect(merge_request.notes.first).to have_attributes(
-          author_id: user_namespace.owner_id
+
+        expect(merge_request.notes.order(:id)).to contain_exactly(
+          have_attributes(author_id: user_namespace.owner_id)
         )
       end
     end
@@ -246,13 +286,15 @@ RSpec.describe Gitlab::BitbucketServerImport::Importers::PullRequestNotes::Stand
       let_it_be(:note_author) { create(:user, username: 'note_author', email: 'note_author@example.org') }
 
       before do
-        project.build_or_assign_import_data(data: { user_contribution_mapping_enabled: false }).save!
+        project.build_or_assign_import_data(data: {}).save!
+        allow(project.import_data).to receive(:user_mapping_enabled?).and_return(false)
       end
 
       it 'imports the merge event' do
         expect { importer.execute(pr_comment) }.to change { Note.count }.by(1)
-        expect(merge_request.notes.first).to have_attributes(
-          author_id: note_author.id
+
+        expect(merge_request.notes.order(:id)).to contain_exactly(
+          have_attributes(author_id: note_author.id)
         )
       end
 

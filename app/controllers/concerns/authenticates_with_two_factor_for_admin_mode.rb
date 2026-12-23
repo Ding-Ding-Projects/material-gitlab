@@ -10,7 +10,7 @@ module AuthenticatesWithTwoFactorForAdminMode
   def admin_mode_prompt_for_two_factor(user, status: :ok)
     @user = user # rubocop:disable Gitlab/ModuleWithInstanceVariables -- Set @user for Admin views
 
-    return handle_locked_user(user) unless user.can?(:log_in)
+    return handle_locked_user(user) unless Ability.allowed?(user, :log_in)
 
     session[:otp_user_id] = user.id
     setup_webauthn_authentication(user)
@@ -21,7 +21,7 @@ module AuthenticatesWithTwoFactorForAdminMode
   def admin_mode_authenticate_with_two_factor
     user = current_user
 
-    return handle_locked_user(user) unless user.can?(:log_in)
+    return handle_locked_user(user) unless Ability.allowed?(user, :log_in)
 
     if user_params[:otp_attempt].present? && session[:otp_user_id]
       admin_mode_authenticate_with_two_factor_via_otp(user)

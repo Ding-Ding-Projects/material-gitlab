@@ -1,6 +1,6 @@
 ---
-stage: AI-powered
-group: AI Framework
+stage: Security Governance
+group: AI Control Plane
 info: Any user with at least the Maintainer role can merge updates to this content. For details, see <https://docs.gitlab.com/development/development_processes/#development-guidelines-review>.
 title: GitLab Duo Feature Availability and Configuration
 ---
@@ -16,9 +16,9 @@ developer perspective and includes technical details.
 
 ### Namespace billing and governance
 
-On GitLab.com, the `governing_namespace` [method](https://gitlab.com/gitlab-org/gitlab/blob/master/ee/app/models/concerns/ai/user_authorizable.rb)
+On GitLab.com, the `Ai::UserAuthorizer#governing_namespace` [method](https://gitlab.com/gitlab-org/gitlab/blob/master/ee/app/models/ai/user_authorizer.rb)
 determines the authoritative namespace for GitLab Duo usage-based billing and governance in a user's request context.
-Governing namespace is not applicable to self-managed or dedicated instances.
+Governing namespace is not applicable to GitLab Self-Managed or dedicated instances.
 
 The `governing_namespace` method follows this decision process:
 
@@ -30,15 +30,15 @@ The `governing_namespace` method follows this decision process:
 
 ```ruby
 # Without a scope: uses the user's default GitLab Duo namespace
-governing_ns = current_user.governing_namespace
+governing_ns = ::Ai::UserAuthorizer.for(current_user).governing_namespace
 # => Returns the user's default namespace or inferred namespace
 
 # With a scope: prefers the scope's top-level group if the user is a member
-governing_ns = current_user.governing_namespace(project)
+governing_ns = ::Ai::UserAuthorizer.for(current_user).governing_namespace(project)
 # => Returns the project's top-level group if the user is a member. Otherwise, returns the default namespace
 
 # Alias for clarity in billing contexts
-billable_ns = current_user.billable_duo_namespace(resource)
+billable_ns = ::Ai::UserAuthorizer.for(current_user).billable_duo_namespace(resource)
 ```
 
 ### UI Options and Database States
@@ -74,6 +74,38 @@ This cascading behavior means:
    - When locked, child entities cannot override the parent setting
    - This effectively disables GitLab Duo features for the entire hierarchy below that point
 
+### Code Suggestions setting
+
+`duo_code_suggestions_enabled` is a second cascading setting. The setting turns off Code Suggestions
+alone, and the rest of GitLab Duo stays on. The setting follows the same hierarchy and lock rules as
+`duo_features_enabled`. When `duo_code_suggestions_availability` is set to `false`, GitLab also sets
+`lock_duo_code_suggestions_enabled`, so projects and subgroups cannot opt back in.
+The instance setting is always locked when the setting is off, because the Code Suggestions API
+checks the instance value before any group value.
+
+The `access_code_suggestions` rules in `GlobalPolicy` (instance value), `ProjectPolicy`, and
+`GroupPolicy` enforce the setting. When the setting is off, the Code Suggestions API returns `403`
+with `error: code_suggestions_disabled`, so IDE clients can show a specific message. GraphQL exposes
+the effective value for a project as `Project.duoCodeSuggestionsEnabled`.
+
+On GitLab.com, a request can name a project outside the namespace that the usage is billed to, for
+example a personal project. `ProjectPolicy` also refuses that request when the billed namespace has
+the setting off, so a group that turns the setting off stops the usage of its users in all projects.
+The `enabled` endpoint and the GraphQL field still report the value of the requested project.
+
+On GitLab.com, `currentUser.duoCodeSuggestionsAvailable` returns `false` when every top-level group
+of the user, and every namespace with a GitLab Duo seat for the user, has the setting off. Released
+IDE extensions read this field when they start, and then they do not request suggestions.
+
+On GitLab Self-Managed, the `completions` and `direct_access` requests check the instance value
+only, because the policy subject is `:global` there. A group that turns the setting off still
+cascades the value to its projects, and the `enabled` endpoint and the GraphQL field report that
+value. The API does not enforce that group value: `completions` and `direct_access` still serve
+the group. Only a client that reads the GraphQL field or the `enabled` endpoint stops its requests,
+and an older client does not. When an administrator turns the instance setting back on, GitLab
+rewrites every group and project row to on, like the other cascading Duo settings. A group set to
+**Always off** keeps its value, and so does everything below it.
+
 ## Feature Accessibility By Context
 
 ### Where Users Can Access GitLab Duo Features
@@ -91,10 +123,17 @@ Users with a paid GitLab Duo license (GitLab Duo Pro or GitLab Duo Enterprise) c
 
 ### Additional IDE Access Scenarios
 
-In the IDE environment specifically, users with a GitLab Duo license can always use Chat and Code Suggestions for:
+In the IDE environment specifically, users with a GitLab Duo license can use Chat and Code Suggestions for:
 
 1. Repositories without Git configuration
 1. Repositories with Git configuration pointing to unknown origins (such as GitHub or other GitLab instances where the user is not authenticated)
+
+In these scenarios there is no GitLab project to check, so Code Suggestions
+falls back to the user's [governing namespace](#namespace-billing-and-governance). If GitLab
+Duo is turned off for that namespace, Code Suggestions is unavailable. Users who
+belong to more than one namespace with GitLab Duo and have not selected a
+default namespace for GitLab Duo are not restricted, because the request cannot
+be attributed to a single namespace.
 
 ## Platform-Specific Behavior
 
@@ -110,16 +149,24 @@ rather than being "owned" by any specific group.
 Disabling GitLab Duo features (`duo_features_enabled: false`) in a group:
 
 - Does not revoke GitLab Duo access for group members who have GitLab Duo licenses
-- Only prevents licensed users from using GitLab Duo features with resources belonging to that group
+- Only prevents users from using GitLab Duo features on that group's pages or with its resources
 
 #### Example Scenario
 
-If a user has a GitLab Duo license but belongs to a group where GitLab Duo features are set to "Always off", they can still:
+If a user can use GitLab Duo Chat but belongs to a group where GitLab Duo features are set to "Always off",
+they cannot use Chat on the pages of that group or its projects.
+The Chat panel shows a disabled state.
+Chat is also unavailable to users the group's Chat access rules exclude.
+
+Outside that group, the user can still:
 
 - Use GitLab Duo Chat for questions about issues in free projects
-- Use Code Suggestions on their personal projects
 - Ask GitLab Duo Chat general coding questions or questions about GitLab
 - Use GitLab Duo features with resources from other groups where GitLab Duo features are enabled
+
+They cannot use Code Suggestions for projects in that group. If the group is also
+their [governing namespace](#namespace-billing-and-governance), Code Suggestions is
+unavailable even when the IDE cannot resolve the repository to a GitLab project.
 
 This flow diagram shows how GitLab Duo feature availability works on GitLab.com:
 
@@ -129,8 +176,8 @@ flowchart TD
     B -->|No| C[Cannot use GitLab Duo]
     B -->|Yes| D{Has GitLab Duo Pro/Enterprise license?}
     D -->|No| E[Cannot use GitLab Duo]
-    D -->|Yes| F{Using GitLab Duo with specific
-                 group/project resource?}
+    D -->|Yes| F{On a group/project page, or using
+                 a group/project resource?}
     F -->|No| G[Can use GitLab Duo]
     F -->|Yes| H{Group/Project has
                  GitLab Duo features enabled?}
@@ -180,8 +227,8 @@ flowchart TD
     F -->|Yes| H{Using Chat or
                  Code Suggestions in IDE?}
     H -->|No| I[Cannot use GitLab Duo]
-    H -->|Yes| J{Using GitLab Duo with specific
-                 group/project resource?}
+    H -->|Yes| J{On a group/project page, or using
+                 a group/project resource?}
     J -->|No| K[Can use GitLab Duo]
     J -->|Yes| L{Group/Project has
                  GitLab Duo features enabled?}
@@ -236,8 +283,8 @@ flowchart TD
     B -->|Yes| C[Cannot use GitLab Duo]
     B -->|No| D{Has GitLab Duo Pro/Enterprise license?}
     D -->|No| E[Cannot use GitLab Duo]
-    D -->|Yes| F{Using GitLab Duo with specific
-                 group/project resource?}
+    D -->|Yes| F{On a group/project page, or using
+                 a group/project resource?}
     F -->|No| G[Can use GitLab Duo]
     F -->|Yes| H{Group/Project has
                  GitLab Duo features enabled?}
@@ -259,15 +306,15 @@ Instance administrators can:
 - Enable GitLab Duo Core ("on") - Every user in the instance automatically receives a GitLab Duo Core seat
 - Disable GitLab Duo Core ("off") - No users in the instance have GitLab Duo Core seats
 
-##### License Tier Differences in Self-Managed and Dedicated Instances
+##### License Tier Differences
 
-The same feature differentiation between GitLab Duo Core, GitLab Duo Pro, and GitLab Duo Enterprise applies to self-managed and dedicated instances:
+The same feature differentiation between GitLab Duo Core, GitLab Duo Pro, and GitLab Duo Enterprise applies to GitLab Self-Managed and dedicated instances:
 
 - **GitLab Duo Core**: Basic AI capabilities limited to IDE use cases and general coding assistance
 - **GitLab Duo Pro**: Enhanced AI capabilities with broader feature access
 - **GitLab Duo Enterprise**: Comprehensive AI capabilities with additional enterprise controls
 
-Self-managed instances have additional configuration options for integrating with self-hosted AI models and controlling feature behavior.
+GitLab Self-Managed instances have additional configuration options for integrating with self-hosted AI models and controlling feature behavior.
 
 This flow diagram shows how GitLab Duo feature availability works on non-GitLab.com
 instances with GitLab Duo Core settings taken into consideration:
@@ -284,8 +331,8 @@ flowchart TD
     F -->|Yes| H{Using Chat or
                  Code Suggestions in IDE?}
     H -->|No| I[Cannot use GitLab Duo]
-    H -->|Yes| J{Using GitLab Duo with specific
-                 group/project resource?}
+    H -->|Yes| J{On a group/project page, or using
+                 a group/project resource?}
     J -->|No| K[Can use GitLab Duo]
     J -->|Yes| L{Group/Project has
                  GitLab Duo features enabled?}
@@ -297,7 +344,7 @@ flowchart TD
 
 #### GitLab Self-Managed and Dedicated Settings Pages
 
-The following settings pages are available for configuring GitLab Duo on self-managed and dedicated instances:
+The following settings pages are available for configuring GitLab Duo on GitLab Self-Managed and dedicated instances:
 
 ##### Instance Admin Settings
 

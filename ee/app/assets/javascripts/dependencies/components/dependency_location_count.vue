@@ -1,6 +1,7 @@
 <script>
 import { GlButton, GlIcon, GlTruncate, GlCollapsibleListbox, GlLink } from '@gitlab/ui';
 import { debounce } from 'lodash-es';
+import { createAlert } from '~/alert';
 import { n__, s__, sprintf } from '~/locale';
 import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
 import { convertToGraphQLId, getIdFromGraphQLId } from '~/graphql_shared/utils';
@@ -9,12 +10,6 @@ import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { filterPathBySearchTerm } from '../store/utils';
 import getDependencyLocations from '../graphql/dependency_locations.query.graphql';
 import { SEARCH_MIN_THRESHOLD } from './constants';
-
-const mapItemToListboxFormat = (item, index) => ({
-  ...item,
-  value: index,
-  text: item.location.path,
-});
 
 export default {
   name: 'DependencyLocationCount',
@@ -68,10 +63,6 @@ export default {
       return this.locations.some((item) => item.hasDependencyPaths);
     },
   },
-  i18n: {
-    unknownPath: s__('Dependencies|Unknown path'),
-    dependencyPathButtonText: s__('Dependencies|View dependency paths'),
-  },
   created() {
     this.search = debounce((searchTerm) => {
       this.searchTerm = searchTerm;
@@ -94,10 +85,30 @@ export default {
     async fetchData() {
       this.loading = true;
 
-      const locations = await this.fetchViaGraphQL();
+      try {
+        const locations = await this.fetchViaGraphQL();
 
-      this.loading = false;
-      this.locations = locations.map(mapItemToListboxFormat);
+        this.locations = locations.map(
+          ({ location, project, occurrenceId, hasDependencyPaths }, index) => ({
+            location,
+            project,
+            occurrenceId,
+            hasDependencyPaths,
+            value: index,
+            text: location.path,
+          }),
+        );
+      } catch (error) {
+        createAlert({
+          message: s__(
+            'Dependencies|There was a problem fetching the locations for this dependency.',
+          ),
+          captureError: true,
+          error,
+        });
+      } finally {
+        this.loading = false;
+      }
     },
     async fetchViaGraphQL() {
       const { data } = await this.$apollo.query({
@@ -154,7 +165,7 @@ export default {
             <gl-icon name="error" class="gl-absolute" />
             <gl-truncate
               position="start"
-              :text="$options.i18n.unknownPath"
+              :text="s__('Dependencies|Unknown path')"
               with-tooltip
               class="gl-pl-6"
             />
@@ -178,7 +189,7 @@ export default {
           icon="file-tree"
           @click="onDependencyPathClick"
         >
-          {{ $options.i18n.dependencyPathButtonText }}
+          {{ s__('Dependencies|View dependency paths') }}
         </gl-button>
       </div>
     </template>

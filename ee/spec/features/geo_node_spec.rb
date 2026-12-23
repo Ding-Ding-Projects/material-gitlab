@@ -9,7 +9,7 @@ RSpec.describe 'Geo Sites', :geo, feature_category: :geo_replication do
   let_it_be(:geo_primary, freeze: true) { create(:geo_node, :primary) }
   let_it_be(:geo_secondary, freeze: true) { create(:geo_node) }
 
-  context 'Geo Secondary Site' do
+  context 'when on a Geo secondary site' do
     let(:project) { create(:project) }
 
     before do
@@ -22,19 +22,23 @@ RSpec.describe 'Geo Sites', :geo, feature_category: :geo_replication do
     describe "showing Flash Info Message" do
       it 'on dashboard' do
         visit root_dashboard_path
-        expect(page).to have_content 'You are on a secondary, read-only Geo site. If you want to make changes, you must visit the primary site.'
-        expect(page).to have_content 'Go to the primary site'
+        expect(page).to have_text(
+          'You are on a secondary, read-only Geo site. If you want to make changes, you must visit the primary site.'
+        )
+        expect(page).to have_text 'Go to the primary site'
       end
 
       it 'on project overview' do
         visit project_path(project)
-        expect(page).to have_content 'You are on a secondary, read-only Geo site. If you want to make changes, you must visit the primary site.'
-        expect(page).to have_content 'Go to the primary site'
+        expect(page).to have_text(
+          'You are on a secondary, read-only Geo site. If you want to make changes, you must visit the primary site.'
+        )
+        expect(page).to have_text 'Go to the primary site'
       end
     end
   end
 
-  context 'Primary Geo Site' do
+  context 'when on a Geo primary site' do
     let(:admin_user) { create(:user, :admin) }
 
     before do
@@ -46,42 +50,42 @@ RSpec.describe 'Geo Sites', :geo, feature_category: :geo_replication do
     end
 
     describe 'Geo Sites admin screen' do
-      context 'Site Filters', :js do
+      context 'with site filters', :js do
         it 'defaults to the All tab when a status query is not already set' do
           visit admin_geo_nodes_path
-          tab_count = find('[data-testid="geo-sites-filter"] .active .badge').text.to_i
+          tab_count = find('[data-testid="geo-sites-filter"] [role="tab"].active .badge').text.to_i
           results_count = page.all('[data-testid="primary-sites"]').length + page.all('[data-testid="secondary-sites"]').length
 
-          expect(find('[data-testid="geo-sites-filter"] .active')).to have_content('All')
+          expect(find('[data-testid="geo-sites-filter"] [role="tab"].active')).to have_text('All')
           expect(results_count).to be(tab_count)
         end
 
         it 'sets the correct tab when a status query is already set' do
           visit admin_geo_nodes_path(status: 'unknown')
-          tab_count = find('[data-testid="geo-sites-filter"] .active .badge').text.to_i
+          tab_count = find('[data-testid="geo-sites-filter"] [role="tab"].active .badge').text.to_i
           results_count = page.all('[data-testid="primary-sites"]').length + page.all('[data-testid="secondary-sites"]').length
 
-          expect(find('[data-testid="geo-sites-filter"] .active')).not_to have_content('All')
-          expect(find('[data-testid="geo-sites-filter"] .active')).to have_content('Unknown')
+          expect(find('[data-testid="geo-sites-filter"] [role="tab"].active')).to have_no_text('All')
+          expect(find('[data-testid="geo-sites-filter"] [role="tab"].active')).to have_text('Unknown')
           expect(results_count).to be(tab_count)
         end
 
         it 'properly updates the query and sets the tab when a new one is clicked' do
           visit admin_geo_nodes_path
-          tab_count = find('[data-testid="geo-sites-filter"] .active .badge').text.to_i
+          tab_count = find('[data-testid="geo-sites-filter"] [role="tab"].active .badge').text.to_i
           results_count = page.all('[data-testid="primary-sites"]').length + page.all('[data-testid="secondary-sites"]').length
 
-          expect(find('[data-testid="geo-sites-filter"] .active')).to have_content('All')
+          expect(find('[data-testid="geo-sites-filter"] [role="tab"].active')).to have_text('All')
           expect(results_count).to be(tab_count)
 
           click_link 'Unknown'
 
           wait_for_requests
-          tab_count = find('[data-testid="geo-sites-filter"] .active .badge').text.to_i
+          tab_count = find('[data-testid="geo-sites-filter"] [role="tab"].active .badge').text.to_i
           results_count = page.all('[data-testid="primary-sites"]').length + page.all('[data-testid="secondary-sites"]').length
 
-          expect(find('[data-testid="geo-sites-filter"] .active')).not_to have_content('All')
-          expect(find('[data-testid="geo-sites-filter"] .active')).to have_content('Unknown')
+          expect(find('[data-testid="geo-sites-filter"] [role="tab"].active')).to have_no_text('All')
+          expect(find('[data-testid="geo-sites-filter"] [role="tab"].active')).to have_text('Unknown')
           expect(page).to have_current_path(admin_geo_nodes_path(status: 'unknown'))
           expect(results_count).to be(tab_count)
         end
@@ -112,11 +116,11 @@ RSpec.describe 'Geo Sites', :geo, feature_category: :geo_replication do
 
           results = page.all(:xpath, '//div[@data-testid="primary-sites"] | //div[@data-testid="secondary-sites"]')
 
-          expect(find('[data-testid="geo-sites-filter"] .active')).to have_content('Unknown')
+          expect(find('[data-testid="geo-sites-filter"] [role="tab"].active')).to have_text('Unknown')
           expect(find("input[placeholder='Filter Geo sites']").value).to eq(geo_secondary.name)
           expect(results.length).to be(1)
-          expect(results[0]).to have_content(geo_secondary.name)
-          expect(results[0]).to have_content('Unknown')
+          expect(results[0]).to have_text(geo_secondary.name)
+          expect(results[0]).to have_text('Unknown')
         end
       end
     end

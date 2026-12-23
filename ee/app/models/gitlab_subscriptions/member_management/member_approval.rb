@@ -4,7 +4,6 @@ module GitlabSubscriptions
   module MemberManagement
     class MemberApproval < ApplicationRecord
       include Presentable
-      include EachBatch
       include AfterCommitQueue
 
       self.table_name = 'member_approvals'

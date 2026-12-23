@@ -3,8 +3,12 @@
 module Gitlab
   module DuoWorkflow
     module NetworkPolicyDomains
-      # Domains taken from https://code.claude.com/docs/en/claude-code-on-the-web#default-allowed-domains
-      VERSION_CONTROL_DOMAINS = %w[
+      # Container registry blob pulls 307-redirect here on GitLab.com; not under *.<gitlab host>.
+      GITLAB_COM_REGISTRY_CDN_DOMAIN = "cdn.registry.gitlab-static.net"
+
+      # Domains taken from https://code.claude.com/docs/en/claude-code-on-the-web#default-allowed-domains,
+      # plus the GitLab.com registry CDN host.
+      VERSION_CONTROL_DOMAINS = (%w[
         github.com
         www.github.com
         api.github.com
@@ -12,6 +16,7 @@ module Gitlab
         raw.githubusercontent.com
         pkg-npm.githubusercontent.com
         objects.githubusercontent.com
+        release-assets.githubusercontent.com
         codeload.github.com
         avatars.githubusercontent.com
         camo.githubusercontent.com
@@ -22,7 +27,7 @@ module Gitlab
         bitbucket.org
         www.bitbucket.org
         api.bitbucket.org
-      ].freeze
+      ] + [GITLAB_COM_REGISTRY_CDN_DOMAIN]).freeze
 
       CONTAINER_REGISTRY_DOMAINS = %w[
         registry-1.docker.io

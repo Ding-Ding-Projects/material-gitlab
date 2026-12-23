@@ -19,12 +19,12 @@ RSpec.describe Security::AnalyzerNamespaceStatuses::ProcessGroupDeletedEventsWor
       })
     end
 
-    let(:recalculate_service) { Security::AnalyzerNamespaceStatuses::RecalculateService }
+    let(:recalculate_worker) { Security::AnalyzerNamespaceStatuses::RecalculateWorker }
 
     subject(:handle_event) { worker.handle_event(event) }
 
     before do
-      allow(recalculate_service).to receive(:execute)
+      allow(recalculate_worker).to receive(:perform_in)
 
       create(:analyzer_project_status, project: project)
       create(:analyzer_project_status, project: archived_project, archived: true)
@@ -33,9 +33,9 @@ RSpec.describe Security::AnalyzerNamespaceStatuses::ProcessGroupDeletedEventsWor
     context 'when there is no parent group associated with the event' do
       let(:parent_namespace_id) { non_existing_record_id }
 
-      it 'does not delete any analyzer_project_statuses or call recalculate service' do
+      it 'does not delete any analyzer_project_statuses or schedule the recalculation', :aggregate_failures do
         expect { handle_event }.not_to change { Security::AnalyzerProjectStatus.count }
-        expect(recalculate_service).not_to have_received(:execute)
+        expect(recalculate_worker).not_to have_received(:perform_in)
       end
     end
 
@@ -47,10 +47,13 @@ RSpec.describe Security::AnalyzerNamespaceStatuses::ProcessGroupDeletedEventsWor
          .and not_change { Security::AnalyzerProjectStatus.where(project_id: archived_project.id).count }
       end
 
-      it 'calls the recalculate service with the parent group' do
+      it 'schedules the recalculation for the parent group', :aggregate_failures do
+        expect(Security::AnalyzerNamespaceStatuses::RecalculateService).not_to receive(:execute)
+
         handle_event
 
-        expect(recalculate_service).to have_received(:execute).with(parent_group)
+        expect(recalculate_worker)
+          .to have_received(:perform_in).with(recalculate_worker::RECALCULATE_DELAY, parent_group.id)
       end
 
       context 'when batch deleting' do

@@ -128,23 +128,28 @@ describe('MembersTabs', () => {
   describe('hiding export button for pending promotion tab', () => {
     const findExportButton = () => wrapper.findComponent(GlButton);
 
-    it('shows the export button when the active tab is not the pending promotion tab', async () => {
-      await createComponent({ provide: { canExportMembers: true, exportCsvPath: 'foo' } });
-      // ensuring the active tab is NOT the pending promotion tab
-      expect(findActiveTab().text()).not.toContain('Role promotions');
-      expect(findExportButton().exists()).toBe(true);
+    describe('when the active tab is not the pending promotion tab', () => {
+      beforeEach(async () => {
+        await createComponent({ provide: { canExportMembers: true, exportCsvPath: 'foo' } });
+      });
+
+      it('shows the export button', () => {
+        expect(findActiveTab().text()).not.toContain('Role promotions');
+        expect(findExportButton().exists()).toBe(true);
+      });
     });
 
-    it('hides the export button when the active tab is the pending promotion tab', async () => {
-      // activate the pending promotion tab
-      setWindowLocation(`?tab=${TAB_QUERY_PARAM_VALUES.promotionRequest}`);
-      await createComponent({ provide: { canExportMembers: true, exportCsvPath: 'foo' } });
-      await nextTick();
-      // ensure the current tab is the pending promotion tab
-      expect(findActiveTab().text()).toContain('Role promotions');
+    describe('when the active tab is the pending promotion tab', () => {
+      beforeEach(async () => {
+        setWindowLocation(`?tab=${TAB_QUERY_PARAM_VALUES.promotionRequest}`);
+        await createComponent({ provide: { canExportMembers: true, exportCsvPath: 'foo' } });
+        await nextTick();
+      });
 
-      // ensure the export button is not shown
-      expect(findExportButton().exists()).toBe(false);
+      it('hides the export button', () => {
+        expect(findActiveTab().text()).toContain('Role promotions');
+        expect(findExportButton().exists()).toBe(false);
+      });
     });
   });
 });

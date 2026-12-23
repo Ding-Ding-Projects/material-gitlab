@@ -108,10 +108,10 @@ export default {
     },
     pipelineConfigurationFeedbackMessage() {
       if (!this.isValidPipelineConfigurationFormat) {
-        return this.$options.i18n.pipelineConfigurationInputInvalidFormat;
+        return s__('ComplianceFrameworks|Invalid format');
       }
 
-      return this.$options.i18n.pipelineConfigurationInputUnknownFile;
+      return s__('ComplianceFrameworks|Configuration not found');
     },
     compliancePipelineConfigurationHelpPath() {
       return helpPagePath('user/compliance/compliance_pipelines', {
@@ -144,29 +144,12 @@ export default {
     },
   },
   i18n: {
-    titleInputLabel: s__('ComplianceFrameworks|Name'),
-    titleInputInvalid: s__('ComplianceFrameworks|Name is required'),
-    descriptionInputLabel: s__('ComplianceFrameworks|Description'),
-    descriptionInputInvalid: s__('ComplianceFrameworks|Description is required'),
     pipelineConfigurationInputLabel: s__(
       'ComplianceFrameworks|Compliance pipeline configuration (optional)',
-    ),
-    pipelineConfigurationInputDescription: s__(
-      'ComplianceFrameworks|Required format: %{codeStart}path/file.y[a]ml@group-name/project-name%{codeEnd}. %{linkStart}See some examples%{linkEnd}.',
-    ),
-    pipelineConfigurationInputDisabledPopoverTitle: s__(
-      'ComplianceFrameworks|Requires Ultimate subscription',
-    ),
-    pipelineConfigurationInputDisabledPopoverContent: s__(
-      'ComplianceFrameworks|Set compliance pipeline configuration for projects that use this framework. %{linkStart}How do I create the configuration?%{linkEnd}',
     ),
     pipelineConfigurationInputDisabledPopoverLink: helpPagePath(
       'user/compliance/compliance_pipelines',
     ),
-    pipelineConfigurationInputInvalidFormat: s__('ComplianceFrameworks|Invalid format'),
-    pipelineConfigurationInputUnknownFile: s__('ComplianceFrameworks|Configuration not found'),
-    colorInputLabel: s__('ComplianceFrameworks|Background color'),
-    cancelBtnText: s__('ComplianceFrameworks|Cancel'),
   },
   disabledPipelineConfigurationInputPopoverTarget:
     'disabled-pipeline-configuration-input-popover-target',
@@ -175,9 +158,9 @@ export default {
 <template>
   <gl-form @submit.prevent="onSubmit">
     <gl-form-group
-      :label="$options.i18n.titleInputLabel"
+      :label="s__('ComplianceFrameworks|Name')"
       label-for="name-input"
-      :invalid-feedback="$options.i18n.titleInputInvalid"
+      :invalid-feedback="s__('ComplianceFrameworks|Name is required')"
       :state="isValidName"
       data-testid="name-input-group"
     >
@@ -191,9 +174,9 @@ export default {
     </gl-form-group>
 
     <gl-form-group
-      :label="$options.i18n.descriptionInputLabel"
+      :label="s__('ComplianceFrameworks|Description')"
       label-for="description-input"
-      :invalid-feedback="$options.i18n.descriptionInputInvalid"
+      :invalid-feedback="s__('ComplianceFrameworks|Description is required')"
       :state="isValidDescription"
       data-testid="description-input-group"
     >
@@ -219,7 +202,13 @@ export default {
       data-testid="pipeline-configuration-input-group"
     >
       <template #description>
-        <gl-sprintf :message="$options.i18n.pipelineConfigurationInputDescription">
+        <gl-sprintf
+          :message="
+            s__(
+              'ComplianceFrameworks|Required format: %{codeStart}path/file.y[a]ml@group-name/project-name%{codeEnd}. %{linkStart}See some examples%{linkEnd}.',
+            )
+          "
+        >
           <template #code="{ content }">
             <code>{{ content }}</code>
           </template>
@@ -257,13 +246,19 @@ export default {
         </div>
       </gl-form-group>
       <gl-popover
-        :title="$options.i18n.pipelineConfigurationInputDisabledPopoverTitle"
+        :title="s__('ComplianceFrameworks|Requires Ultimate subscription')"
         show-close-button
         :target="$options.disabledPipelineConfigurationInputPopoverTarget"
         data-testid="disabled-pipeline-configuration-input-popover"
       >
         <p class="gl-mb-0">
-          <gl-sprintf :message="$options.i18n.pipelineConfigurationInputDisabledPopoverContent">
+          <gl-sprintf
+            :message="
+              s__(
+                'ComplianceFrameworks|Set compliance pipeline configuration for projects that use this framework. %{linkStart}How do I create the configuration?%{linkEnd}',
+              )
+            "
+          >
             <template #link="{ content }">
               <gl-link
                 :href="$options.i18n.pipelineConfigurationInputDisabledPopoverLink"
@@ -280,7 +275,7 @@ export default {
 
     <color-picker
       :value="color"
-      :label="$options.i18n.colorInputLabel"
+      :label="s__('ComplianceFrameworks|Background color')"
       :state="isValidColor"
       @input="$emit('update:color', $event)"
     />
@@ -289,7 +284,7 @@ export default {
       class="gl-flex gl-justify-end gl-gap-3 gl-border-t-1 gl-border-t-default gl-pt-5 gl-border-t-solid"
     >
       <gl-button data-testid="cancel-btn" @click="onCancel">{{
-        $options.i18n.cancelBtnText
+        s__('ComplianceFrameworks|Cancel')
       }}</gl-button>
       <gl-button
         type="submit"

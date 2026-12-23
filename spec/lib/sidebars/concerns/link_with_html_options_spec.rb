@@ -5,10 +5,10 @@ require 'fast_spec_helper'
 RSpec.describe Sidebars::Concerns::LinkWithHtmlOptions, feature_category: :navigation do
   let(:options) { {} }
 
-  subject { Class.new { include Sidebars::Concerns::LinkWithHtmlOptions }.new }
+  subject(:link) { Class.new { include Sidebars::Concerns::LinkWithHtmlOptions }.new }
 
   before do
-    allow(subject).to receive(:container_html_options).and_return(options)
+    allow(link).to receive(:container_html_options).and_return(options)
   end
 
   describe '#link_html_options' do
@@ -26,13 +26,13 @@ RSpec.describe Sidebars::Concerns::LinkWithHtmlOptions, feature_category: :navig
           aria: { label: '_label_' }
         }
 
-        expect(subject.link_html_options).to eq(result)
+        expect(link.link_html_options).to eq(result)
       end
     end
 
     context 'without existing classes' do
       it 'includes gl-link class' do
-        expect(subject.link_html_options).to eq(class: 'gl-link')
+        expect(link.link_html_options).to eq(class: 'gl-link')
       end
     end
   end

@@ -12,7 +12,7 @@ module GitlabSubscriptions
 
       NoSeatsAvailableError = Class.new(StandardError) do
         def initialize(message = ERROR_NO_SEATS_AVAILABLE)
-          super(message)
+          super
         end
       end
 
@@ -36,7 +36,7 @@ module GitlabSubscriptions
 
           add_on_purchase.assigned_users.create!(user: user)
 
-          Rails.cache.delete(user.duo_pro_cache_key_formatted)
+          Rails.cache.delete(::Ai::UserAuthorizer.duo_pro_cache_key_formatted(user.id))
 
           log_event('User AddOn assignment created')
         end

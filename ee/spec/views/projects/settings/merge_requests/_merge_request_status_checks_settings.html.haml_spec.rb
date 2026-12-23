@@ -2,7 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe 'projects/settings/merge_requests/_merge_request_status_checks_settings' do
+RSpec.describe 'projects/settings/merge_requests/_merge_request_status_checks_settings',
+  feature_category: :code_review_workflow do
   let(:project) { build(:project) }
 
   before do
@@ -14,11 +15,11 @@ RSpec.describe 'projects/settings/merge_requests/_merge_request_status_checks_se
   end
 
   it 'renders the settings app element', :aggregate_failures do
-    expect(rendered).to have_selector '#js-status-checks-settings'
-    expect(rendered).to have_selector "[data-status-checks-path='status-checks/path']"
+    expect(rendered).to have_css '#js-status-checks-settings'
+    expect(rendered).to have_css "[data-status-checks-path='status-checks/path']"
   end
 
   it 'renders the loading spinner' do
-    expect(rendered).to have_selector '.gl-spinner'
+    expect(rendered).to have_css '.gl-spinner'
   end
 end

@@ -12,9 +12,7 @@ FactoryBot.define do
     end
 
     trait :with_messages do
-      after(:create) do |thread|
-        create_list(:ai_conversation_message, 2, thread: thread) # rubocop:disable RSpec/FactoryBot/StrategyInCallback -- unable to create with association()
-      end
+      messages { Array.new(2) { association(:ai_conversation_message, strategy: :build, thread: instance) } }
     end
   end
 end

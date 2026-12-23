@@ -59,7 +59,7 @@ export default {
 <template>
   <gl-disclosure-dropdown-item @action="onClick">
     <template v-if="glSlots().default" #list-item>
-      <slot></slot>
+      <slot />
     </template>
   </gl-disclosure-dropdown-item>
 </template>

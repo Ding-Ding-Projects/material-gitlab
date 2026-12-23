@@ -19,7 +19,6 @@ module Gitlab
 
             NAME = 'TroubleshootJob'
             RESOURCE_NAME = 'Ci::Build'
-            HUMAN_NAME = 'Troubleshoot Job'
             DESCRIPTION = 'Useful tool to troubleshoot job-related issues.'
             EXAMPLE = "Question: My job is failing with an error. How can I fix it and figure out why it failed? " \
               'Picked tools: "TroubleshootJob" tool. ' \
@@ -121,10 +120,6 @@ module Gitlab
               true
             end
 
-            def use_ai_gateway_agent_prompt?
-              true
-            end
-
             def unit_primitive
               'troubleshoot_job'
             end
@@ -171,10 +166,15 @@ module Gitlab
             strong_memoize_attr :job
 
             def authorize
+              # Enforce trace access on both paths; the usage-entitlement branch does not.
+              return false unless context.current_user
+              return false unless Ability.allowed?(context.current_user, :read_build_trace, job)
+
               if ::Feature.enabled?(:dap_external_trigger_usage_billing, context.current_user)
-                context.current_user.allowed_to_use?(:troubleshoot_job, root_namespace: job.project.root_ancestor)
+                ::Ai::UserAuthorizer.for(context.current_user)
+                  .allowed_to_use?(:troubleshoot_job, root_namespace: job.project.root_ancestor)
               else
-                context.current_user.can?(:troubleshoot_job_with_ai, job)
+                Ability.allowed?(context.current_user, :troubleshoot_job_with_ai, job)
               end
             end
 

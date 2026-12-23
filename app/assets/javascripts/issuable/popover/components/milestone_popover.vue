@@ -1,12 +1,5 @@
 <script>
-import {
-  GlIcon,
-  GlPopover,
-  GlSkeletonLoader,
-  GlProgressBar,
-  GlTooltipDirective,
-  GlBadge,
-} from '@gitlab/ui';
+import { GlIcon, GlPopover, GlSkeletonLoader, GlProgressBar, GlBadge } from '@gitlab/ui';
 import { __, sprintf } from '~/locale';
 import { humanTimeframe, localeDateFormat, newDate } from '~/lib/utils/datetime_utility';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
@@ -31,12 +24,9 @@ export default {
     GlProgressBar,
     GlSkeletonLoader,
   },
-  directives: {
-    GlTooltip: GlTooltipDirective,
-  },
   props: {
     target: {
-      type: [HTMLAnchorElement, HTMLButtonElement],
+      type: [HTMLAnchorElement, HTMLButtonElement, HTMLSpanElement],
       required: true,
     },
     milestoneId: {

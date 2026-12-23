@@ -109,16 +109,81 @@ RSpec.describe Gitlab::GithubImport::Importer::NoteAttachmentsImporter, feature_
       let(:record) { create(:release, project: project, description: text) }
 
       it_behaves_like 'updates record description'
+
+      it 'deletes each downloaded attachment' do
+        expect(downloader_stub).to receive(:delete).exactly(4).times
+
+        importer.execute
+      end
     end
 
     context 'when importing issue attachments' do
       let(:record) { create(:issue, project: project, description: text) }
 
       it_behaves_like 'updates record description'
+
+      context 'with a reuse_upload callable' do
+        subject(:importer) { described_class.new(note_text, project, client, reuse_upload: reuse_upload) }
+
+        let(:reused_link) { '/uploads/0123456789abcdef0123456789abcdef/git-cheat-sheet.txt' }
+        let(:reused_urls) { [] }
+        let(:reuse_upload) do
+          ->(attachment) do
+            reused_urls << attachment.url
+            reused_link if attachment.url == doc_url
+          end
+        end
+
+        it 'uses the returned link instead of downloading the attachment' do
+          expect(Gitlab::GithubImport::AttachmentsDownloader).not_to receive(:new)
+            .with(doc_url, options: options, web_endpoint: web_endpoint)
+
+          importer.execute
+
+          expect(record.reload.description).to include("[special-doc](#{reused_link})")
+        end
+
+        it 'downloads the attachment when the callable returns nil' do
+          expect(Gitlab::GithubImport::AttachmentsDownloader).to receive(:new)
+            .with(image_url, options: options, web_endpoint: web_endpoint)
+            .and_return(downloader_stub)
+
+          importer.execute
+
+          expect(record.reload.description).to include('![image.jpeg](/uploads/')
+          expect(record.description).not_to include(image_url)
+        end
+
+        it 'is not called for project blob links or links to other projects' do
+          importer.execute
+
+          expect(reused_urls).to contain_exactly(doc_url, image_url, image_tag_url, user_attachment_url)
+        end
+      end
+
+      context 'with a record_upload callable' do
+        subject(:importer) do
+          described_class.new(note_text, project, client,
+            reuse_upload: ->(attachment) { reused_link if attachment.url == doc_url },
+            record_upload: ->(attachment, upload) { recorded[attachment.url] = upload })
+        end
+
+        let(:reused_link) { '/uploads/0123456789abcdef0123456789abcdef/a.txt' }
+        let(:recorded) { {} }
+
+        it 'receives each downloaded attachment with its upload' do
+          importer.execute
+
+          expect(recorded.keys).to contain_exactly(image_url, image_tag_url, user_attachment_url)
+          expect(recorded.values).to all(be_a(Upload).and(be_persisted))
+          upload_links = recorded.values.map { |upload| File.join('/uploads', upload.secret) }
+          expect(record.reload.description).to include(*upload_links)
+        end
+      end
     end
 
     context 'when importing merge request attachments' do
-      let(:record) { create(:merge_request, source_project: project, description: text) }
+      let(:record) { create(:merge_request, :skip_diff_creation, source_project: project, description: text) }
 
       it_behaves_like 'updates record description'
     end
@@ -181,6 +246,48 @@ RSpec.describe Gitlab::GithubImport::Importer::NoteAttachmentsImporter, feature_
 
           record.reload
           expect(record.note).to include("![media_attachment](/uploads/test-secret/video.mp4)")
+        end
+      end
+
+      # A String result is the downloader's login-redirect signal, which only a GHE
+      # server produces. Pinned on github.com because the check is no longer scoped by
+      # web_endpoint: the URL is kept rather than handed to UploadService, which is what
+      # the old guard let happen here.
+      context 'when the downloader returns a URL instead of a file' do
+        let(:text) { "![img](#{user_attachment_url})" }
+        let(:record) { create(:note, project: project, note: text) }
+
+        before do
+          allow(Gitlab::GithubImport::AttachmentsDownloader).to receive(:new)
+            .with(user_attachment_url, options: options, web_endpoint: web_endpoint)
+            .and_return(downloader_stub)
+          allow(downloader_stub).to receive(:perform).and_return(user_attachment_url)
+        end
+
+        it 'keeps the original link and does not upload the String' do
+          expect(UploadService).not_to receive(:new)
+          expect(downloader_stub).to receive(:delete)
+
+          expect { importer.execute }.not_to raise_error
+          expect(record.reload.note).to eq(text)
+        end
+      end
+
+      context 'when the downloader fails to initialize' do
+        let(:text) { "![img](#{user_attachment_url})" }
+        let(:record) { create(:note, project: project, note: text) }
+        let(:download_error) do
+          Gitlab::GithubImport::AttachmentsDownloader::DownloadError.new('Invalid attachment URL')
+        end
+
+        before do
+          allow(Gitlab::GithubImport::AttachmentsDownloader).to receive(:new)
+            .with(user_attachment_url, options: options, web_endpoint: web_endpoint)
+            .and_raise(download_error)
+        end
+
+        it 'raises the original error' do
+          expect { importer.execute }.to raise_error(download_error)
         end
       end
 
@@ -256,6 +363,25 @@ RSpec.describe Gitlab::GithubImport::Importer::NoteAttachmentsImporter, feature_
           end
         end
 
+        context 'when an asset URL redirects to the GHE login page' do
+          let(:text) { "![img](#{ghe_image_url})" }
+          let(:record) { create(:note, project: project, note: text) }
+
+          before do
+            allow(Gitlab::GithubImport::AttachmentsDownloader).to receive(:new)
+              .with(ghe_image_url, options: options, web_endpoint: web_endpoint)
+              .and_return(downloader_stub)
+            # the downloader hands back the URL instead of a file when it hits login?return_to=
+            allow(downloader_stub).to receive(:perform).and_return(ghe_image_url)
+          end
+
+          it 'keeps the original attachment link instead of raising' do
+            expect { importer.execute }.not_to raise_error
+
+            expect(record.reload.note).to eq(text)
+          end
+        end
+
         # rubocop:disable RSpec/MultipleMemoizedHelpers -- required
         context 'when the attachment is a mov file' do
           let(:ghe_video_url) { "#{web_endpoint}/user-attachments/assets/video-attachment" }
@@ -287,7 +413,7 @@ RSpec.describe Gitlab::GithubImport::Importer::NoteAttachmentsImporter, feature_
             allow(FileUtils).to receive(:mv).and_return(true)
 
             allow(File).to receive(:open).with(
-              a_string_matching(/\.mov/), 'rb').and_return(tmp_stub_video_with_ext)
+              a_string_matching(/\.mov/), 'rb').and_yield(tmp_stub_video_with_ext)
 
             allow(UploadService).to receive_message_chain(:new, :execute).and_return(uploader_hash)
 
@@ -299,6 +425,8 @@ RSpec.describe Gitlab::GithubImport::Importer::NoteAttachmentsImporter, feature_
             expect(importer).to receive(:update_ghe_video_path).with(tmp_stub_video).at_least(:once).and_call_original
 
             importer.execute
+
+            expect(FileUtils).to have_received(:mv).with(tmp_stub_video.path, "#{tmp_stub_video.path}.mov")
           end
 
           it 'changes standalone attachment link to correct markdown' do
@@ -338,7 +466,7 @@ RSpec.describe Gitlab::GithubImport::Importer::NoteAttachmentsImporter, feature_
             allow(FileUtils).to receive(:mv).and_return(true)
 
             allow(File).to receive(:open).with(
-              a_string_matching(/\.mp4/), 'rb').and_return(tmp_stub_video_with_ext)
+              a_string_matching(/\.mp4/), 'rb').and_yield(tmp_stub_video_with_ext)
 
             allow(UploadService).to receive_message_chain(:new, :execute).and_return(uploader_hash)
 
@@ -350,6 +478,8 @@ RSpec.describe Gitlab::GithubImport::Importer::NoteAttachmentsImporter, feature_
             expect(importer).to receive(:update_ghe_video_path).with(tmp_stub_video).at_least(:once).and_call_original
 
             importer.execute
+
+            expect(FileUtils).to have_received(:mv).with(tmp_stub_video.path, "#{tmp_stub_video.path}.mp4")
           end
 
           it 'changes standalone attachment link to correct markdown' do
@@ -389,7 +519,7 @@ RSpec.describe Gitlab::GithubImport::Importer::NoteAttachmentsImporter, feature_
             allow(FileUtils).to receive(:mv).and_return(true)
 
             allow(File).to receive(:open).with(
-              a_string_matching(/\.webm/), 'rb').and_return(tmp_stub_video_with_ext)
+              a_string_matching(/\.webm/), 'rb').and_yield(tmp_stub_video_with_ext)
 
             allow(UploadService).to receive_message_chain(:new, :execute).and_return(uploader_hash)
 
@@ -401,6 +531,8 @@ RSpec.describe Gitlab::GithubImport::Importer::NoteAttachmentsImporter, feature_
             expect(importer).to receive(:update_ghe_video_path).with(tmp_stub_video).at_least(:once).and_call_original
 
             importer.execute
+
+            expect(FileUtils).to have_received(:mv).with(tmp_stub_video.path, "#{tmp_stub_video.path}.webm")
           end
 
           it 'changes standalone attachment link to correct markdown' do
@@ -439,9 +571,6 @@ RSpec.describe Gitlab::GithubImport::Importer::NoteAttachmentsImporter, feature_
             allow(Mime::Type).to receive(:lookup).with('video/avi').and_return(mime_type_double)
             allow(FileUtils).to receive(:mv).and_return(true)
 
-            allow(File).to receive(:open).with(
-              a_string_matching(/\.avi/), 'rb').and_return(tmp_stub_video_with_ext)
-
             allow(UploadService).to receive_message_chain(:new, :execute).and_return(uploader_hash)
 
             allow(client).to receive_message_chain(:octokit, :access_token).and_return(access_token)
@@ -458,6 +587,33 @@ RSpec.describe Gitlab::GithubImport::Importer::NoteAttachmentsImporter, feature_
             importer.execute
             record.reload
             expect(record.note).to include("/uploads/test-secret/video")
+          end
+        end
+
+        context 'when the attachment has no extension and is not a video' do
+          let(:text) { "![img](#{ghe_image_url})" }
+          let(:record) { create(:note, project: project, note: text) }
+          let(:tmp_stub_file) { Tempfile.create('image-attachment') }
+
+          before do
+            allow(Gitlab::GithubImport::AttachmentsDownloader).to receive(:new)
+              .with(ghe_image_url, options: options, web_endpoint: web_endpoint)
+              .and_return(downloader_stub)
+            allow(downloader_stub).to receive(:perform).and_return(tmp_stub_file)
+            allow(downloader_stub).to receive(:delete)
+
+            allow(Marcel::MimeType).to receive(:for).with(Pathname.new(tmp_stub_file.path)).and_return('image/png')
+            allow(FileUtils).to receive(:mv)
+
+            allow(UploadService).to receive_message_chain(:new, :execute)
+              .and_return({ url: '/uploads/test-secret/image-attachment' })
+          end
+
+          it 'uploads the file from its original path without renaming it' do
+            importer.execute
+
+            expect(FileUtils).not_to have_received(:mv)
+            expect(record.reload.note).to eq('![img](/uploads/test-secret/image-attachment)')
           end
         end
         # rubocop:enable RSpec/MultipleMemoizedHelpers
@@ -825,7 +981,7 @@ RSpec.describe Gitlab::GithubImport::Importer::NoteAttachmentsImporter, feature_
     end
 
     context 'when record is a MergeRequest' do
-      let(:record) { create(:merge_request, source_project: project, description: text, iid: 123) }
+      let(:record) { create(:merge_request, :skip_diff_creation, source_project: project, description: text, iid: 123) }
 
       it 'returns correct identifiers for merge request attachment' do
         identifiers = importer.send(:external_identifiers)

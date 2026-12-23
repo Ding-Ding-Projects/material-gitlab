@@ -27,4 +27,25 @@ RSpec.describe Gitlab::ImportSources, feature_category: :importers do
       it { is_expected.to be_truthy }
     end
   end
+
+  describe '.pull_mirror? #security' do
+    using RSpec::Parameterized::TableSyntax
+
+    let_it_be(:project) { create(:project, :mirror) }
+
+    where(:licensed, :mirror_available, :expected) do
+      true  | true  | true
+      false | true  | false
+      true  | false | false
+    end
+
+    with_them do
+      before do
+        stub_licensed_features(repository_mirrors: licensed)
+        stub_application_setting(mirror_available: mirror_available)
+      end
+
+      it { expect(described_class.pull_mirror?(project)).to be(expected) }
+    end
+  end
 end

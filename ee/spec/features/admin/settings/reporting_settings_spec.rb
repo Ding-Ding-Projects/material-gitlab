@@ -30,20 +30,20 @@ RSpec.describe 'Admin updates reporting settings', :js, :with_current_organizati
       end
 
       it 'does not show the Git abuse rate limit section' do
-        expect(page).not_to have_selector('[data-testid="git-abuse-rate-limit-settings"]')
+        expect(page).to have_no_css('[data-testid="git-abuse-rate-limit-settings"]')
       end
     end
 
     context 'when license allows' do
       it 'shows the Git abuse rate limit section' do
-        expect(page).to have_selector('[data-testid="git-abuse-rate-limit-settings"]')
+        expect(page).to have_css('[data-testid="git-abuse-rate-limit-settings"]')
       end
 
       it 'shows the input fields' do
         expect(page).to have_field(s_('GitAbuse|Number of repositories'))
         expect(page).to have_field(s_('GitAbuse|Reporting time period (seconds)'))
         expect(page).to have_field(s_('GitAbuse|Excluded users'))
-        expect(page).to have_selector(
+        expect(page).to have_css(
           '[data-testid="auto-ban-users-toggle"] .gl-toggle-label',
           text: format(
             s_('GitAbuse|Automatically ban users from this %{scope} when they exceed the specified limits'),
@@ -70,8 +70,8 @@ RSpec.describe 'Admin updates reporting settings', :js, :with_current_organizati
 
         expect(page).to have_field(s_('GitAbuse|Number of repositories'), with: 5)
         expect(page).to have_field(s_('GitAbuse|Reporting time period (seconds)'), with: 300)
-        expect(page).to have_content(user.name)
-        expect(page).to have_selector('[data-testid="auto-ban-users-toggle"] .gl-toggle.is-checked')
+        expect(page).to have_text(user.name)
+        expect(page).to have_css('[data-testid="auto-ban-users-toggle"] .gl-toggle.is-checked')
       end
 
       it 'shows form errors when the input value is blank' do
@@ -81,8 +81,8 @@ RSpec.describe 'Admin updates reporting settings', :js, :with_current_organizati
           find('#reporting-time-period').native.send_keys :tab
         end
 
-        expect(page).to have_content(s_("GitAbuse|Number of repositories can't be blank. Set to 0 for no limit."))
-        expect(page).to have_content(s_("GitAbuse|Reporting time period can't be blank. Set to 0 for no limit."))
+        expect(page).to have_text(s_("GitAbuse|Number of repositories can't be blank. Set to 0 for no limit."))
+        expect(page).to have_text(s_("GitAbuse|Reporting time period can't be blank. Set to 0 for no limit."))
         expect(page).to have_button _('Save changes'), disabled: true
       end
 
@@ -93,12 +93,12 @@ RSpec.describe 'Admin updates reporting settings', :js, :with_current_organizati
           find('#reporting-time-period').native.send_keys :tab
         end
 
-        expect(page).to have_content(
+        expect(page).to have_text(
           format(s_('GitAbuse|Number of repositories should be between %{minNumRepos}-%{maxNumRepos}.'),
             minNumRepos: 0, maxNumRepos: 10000)
         )
 
-        expect(page).to have_content(
+        expect(page).to have_text(
           format(s_('GitAbuse|Reporting time period should be between %{minTimePeriod}-%{maxTimePeriod} seconds.'),
             minTimePeriod: 0, maxTimePeriod: 864000)
         )

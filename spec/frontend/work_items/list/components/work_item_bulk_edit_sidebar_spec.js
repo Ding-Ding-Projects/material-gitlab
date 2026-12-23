@@ -4,7 +4,7 @@ import VueApollo from 'vue-apollo';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
-import { createAlert } from '~/alert';
+import { createAlert, VARIANT_DANGER, VARIANT_INFO } from '~/alert';
 import WorkItemBulkEditAssignee from '~/work_items/list/components/work_item_bulk_edit_assignee.vue';
 import WorkItemBulkEditLabels from '~/work_items/list/components/work_item_bulk_edit_labels.vue';
 import WorkItemBulkEditMilestone from '~/work_items/list/components/work_item_bulk_edit_milestone.vue';
@@ -118,7 +118,7 @@ describe('WorkItemBulkEditSidebar component', () => {
         provide: {
           hasIssuableHealthStatusFeature: true,
         },
-        props: { isEpicsList: false, fullPath: 'group/project' },
+        props: { fullPath: 'group/project' },
       });
       await waitForPromises();
 
@@ -162,44 +162,47 @@ describe('WorkItemBulkEditSidebar component', () => {
       expect(findRemoveLabelsComponent().props('selectedLabelsIds')).toEqual([]);
     });
 
-    it('calls mutation with null values to bulk edit when "No value" is chosen', async () => {
-      createComponent({
-        provide: {
-          hasIssuableHealthStatusFeature: true,
-        },
-        props: { isEpicsList: false, fullPath: 'group/project' },
+    describe('when "No value" is chosen', () => {
+      beforeEach(async () => {
+        createComponent({
+          provide: {
+            hasIssuableHealthStatusFeature: true,
+          },
+          props: { fullPath: 'group/project' },
+        });
+        await waitForPromises();
+        findAssigneeComponent().vm.$emit('input', BULK_EDIT_NO_VALUE);
+        findHealthStatusComponent().vm.$emit('input', BULK_EDIT_NO_VALUE);
+        findMilestoneComponent().vm.$emit('input', BULK_EDIT_NO_VALUE);
+        findParentComponent().vm.$emit('input', BULK_EDIT_NO_VALUE);
+        findForm().vm.$emit('submit', { preventDefault: () => {} });
       });
-      await waitForPromises();
 
-      findAssigneeComponent().vm.$emit('input', BULK_EDIT_NO_VALUE);
-      findHealthStatusComponent().vm.$emit('input', BULK_EDIT_NO_VALUE);
-      findMilestoneComponent().vm.$emit('input', BULK_EDIT_NO_VALUE);
-      findParentComponent().vm.$emit('input', BULK_EDIT_NO_VALUE);
-      findForm().vm.$emit('submit', { preventDefault: () => {} });
-
-      expect(workItemBulkUpdateHandler).toHaveBeenCalledWith({
-        input: {
-          fullPath: 'group/project',
-          ids: ['gid://gitlab/WorkItem/11', 'gid://gitlab/WorkItem/22'],
-          assigneesWidget: {
-            assigneeIds: [null],
+      it('calls mutation with null values to bulk edit', () => {
+        expect(workItemBulkUpdateHandler).toHaveBeenCalledWith({
+          input: {
+            fullPath: 'group/project',
+            ids: ['gid://gitlab/WorkItem/11', 'gid://gitlab/WorkItem/22'],
+            assigneesWidget: {
+              assigneeIds: [null],
+            },
+            healthStatusWidget: {
+              healthStatus: null,
+            },
+            milestoneWidget: {
+              milestoneId: null,
+            },
+            hierarchyWidget: {
+              parentId: null,
+            },
           },
-          healthStatusWidget: {
-            healthStatus: null,
-          },
-          milestoneWidget: {
-            milestoneId: null,
-          },
-          hierarchyWidget: {
-            parentId: null,
-          },
-        },
+        });
       });
     });
 
     it('calls mutation with namespace fullPath', async () => {
       createComponent({
-        props: { isEpicsList: false, fullPath: 'group/subgroup/project' },
+        props: { fullPath: 'group/subgroup/project' },
       });
       await waitForPromises();
 
@@ -213,19 +216,22 @@ describe('WorkItemBulkEditSidebar component', () => {
       });
     });
 
-    it('renders error when there is a mutation error', async () => {
-      createComponent({
-        props: { isEpicsList: true },
-        mutationHandler: jest.fn().mockRejectedValue(new Error('oh no')),
+    describe('when there is a mutation error', () => {
+      beforeEach(async () => {
+        createComponent({
+          mutationHandler: jest.fn().mockRejectedValue(new Error('oh no')),
+        });
+        findForm().vm.$emit('submit', { preventDefault: () => {} });
+        await waitForPromises();
       });
 
-      findForm().vm.$emit('submit', { preventDefault: () => {} });
-      await waitForPromises();
-
-      expect(createAlert).toHaveBeenCalledWith({
-        captureError: true,
-        error: new Error('1 out of 1 chunk(s) failed to update'),
-        message: 'Something went wrong while bulk editing.',
+      it('renders error', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          captureError: true,
+          error: new Error('1 out of 1 chunk(s) failed to update'),
+          message: 'Something went wrong while bulk editing.',
+          variant: VARIANT_DANGER,
+        });
       });
     });
   });
@@ -252,80 +258,91 @@ describe('WorkItemBulkEditSidebar component', () => {
       createComponent();
     });
 
-    it('is called when mounted', () => {
+    it('is called on mount', () => {
       expect(defaultAvailableWidgetsHandler).toHaveBeenCalled();
     });
 
-    it('is called when checkedItems is updated and there is a new work item type', async () => {
-      await wrapper.setProps({
-        checkedItems: [
-          ...checkedItems,
-          {
-            id: 'gid://gitlab/WorkItem/14',
-            title: 'Work Item 14',
-            workItemType: { id: 'gid://gitlab/WorkItems::Type/9' },
-          },
-        ],
+    describe('when checkedItems is updated and there is a new work item type', () => {
+      beforeEach(async () => {
+        await wrapper.setProps({
+          checkedItems: [
+            ...checkedItems,
+            {
+              id: 'gid://gitlab/WorkItem/14',
+              title: 'Work Item 14',
+              workItemType: { id: 'gid://gitlab/WorkItems::Type/9' },
+            },
+          ],
+        });
+        await nextTick();
+        await waitForPromises();
       });
 
-      await nextTick();
-      await waitForPromises();
-
-      // once on initial mount, once when checked items change
-      expect(defaultAvailableWidgetsHandler).toHaveBeenCalledTimes(2);
+      it('is called again, for a total of two calls', () => {
+        expect(defaultAvailableWidgetsHandler).toHaveBeenCalledTimes(2);
+      });
     });
   });
 
   describe('"State" component', () => {
-    it.each([true, false])('renders depending on isEpicsList prop', (isEpicsList) => {
-      createComponent({ props: { isEpicsList } });
-
-      expect(findStateComponent().exists()).toBe(!isEpicsList);
-    });
-
-    it('updates state when "State" component emits "input" event', async () => {
+    it('renders', () => {
       createComponent();
 
-      findStateComponent().vm.$emit('input', 'reopen');
-      await nextTick();
+      expect(findStateComponent().exists()).toBe(true);
+    });
 
-      expect(findStateComponent().props('value')).toBe('reopen');
+    describe('when "State" component emits "input" event', () => {
+      beforeEach(async () => {
+        createComponent();
+        findStateComponent().vm.$emit('input', 'reopen');
+        await nextTick();
+      });
+
+      it('updates state', () => {
+        expect(findStateComponent().props('value')).toBe('reopen');
+      });
     });
   });
 
   describe('"Assignee" component', () => {
-    it('updates assignee when "Assignee" component emits "input" event', async () => {
-      createComponent();
-
-      findAssigneeComponent().vm.$emit('input', 'gid://gitlab/User/5');
-      await nextTick();
-
-      expect(findAssigneeComponent().props('value')).toBe('gid://gitlab/User/5');
-    });
-
-    it('enables "Assignee" component when "Assignees" widget is available', async () => {
-      createComponent({
-        props: { isEpicsList: false },
+    describe('when "Assignee" component emits "input" event', () => {
+      beforeEach(async () => {
+        createComponent();
+        findAssigneeComponent().vm.$emit('input', 'gid://gitlab/User/5');
+        await nextTick();
       });
 
-      await nextTick();
-      await waitForPromises();
-
-      expect(findAssigneeComponent().props('disabled')).toBe(false);
+      it('updates assignee', () => {
+        expect(findAssigneeComponent().props('value')).toBe('gid://gitlab/User/5');
+      });
     });
 
-    it('disables "Assignee" component when "Assignees" widget is unavailable', async () => {
-      createComponent({
-        props: { isEpicsList: false },
-        availableWidgetsHandler: jest
-          .fn()
-          .mockResolvedValue(availableWidgetsWithout(WIDGET_TYPE_ASSIGNEES)),
+    describe('when "Assignees" widget is available', () => {
+      beforeEach(async () => {
+        createComponent();
+        await nextTick();
+        await waitForPromises();
       });
 
-      await nextTick();
-      await waitForPromises();
+      it('enables "Assignee" component', () => {
+        expect(findAssigneeComponent().props('disabled')).toBe(false);
+      });
+    });
 
-      expect(findAssigneeComponent().props('disabled')).toBe(true);
+    describe('when "Assignees" widget is unavailable', () => {
+      beforeEach(async () => {
+        createComponent({
+          availableWidgetsHandler: jest
+            .fn()
+            .mockResolvedValue(availableWidgetsWithout(WIDGET_TYPE_ASSIGNEES)),
+        });
+        await nextTick();
+        await waitForPromises();
+      });
+
+      it('disables "Assignee" component', () => {
+        expect(findAssigneeComponent().props('disabled')).toBe(true);
+      });
     });
   });
 
@@ -338,38 +355,46 @@ describe('WorkItemBulkEditSidebar component', () => {
       expect(findAddLabelsComponent().props('formLabel')).toBe('Add labels');
     });
 
-    it('updates labels to add when "Add labels" component emits "select" event', async () => {
-      const labelIds = ['gid://gitlab/Label/1', 'gid://gitlab/Label/2'];
+    describe('when "Add labels" component emits "select" event', () => {
+      let labelIds;
 
-      findAddLabelsComponent().vm.$emit('select', labelIds);
-      await nextTick();
-
-      expect(findAddLabelsComponent().props('selectedLabelsIds')).toEqual(labelIds);
-    });
-
-    it('enables "Add labels" component when "Labels" widget is available', async () => {
-      createComponent({
-        props: { isEpicsList: false },
+      beforeEach(async () => {
+        labelIds = ['gid://gitlab/Label/1', 'gid://gitlab/Label/2'];
+        findAddLabelsComponent().vm.$emit('select', labelIds);
+        await nextTick();
       });
 
-      await nextTick();
-      await waitForPromises();
-
-      expect(findAddLabelsComponent().props('disabled')).toBe(false);
+      it('updates labels to add', () => {
+        expect(findAddLabelsComponent().props('selectedLabelsIds')).toEqual(labelIds);
+      });
     });
 
-    it('disables "Add labels" component when "Labels" widget is unavailable', async () => {
-      createComponent({
-        props: { isEpicsList: false },
-        availableWidgetsHandler: jest
-          .fn()
-          .mockResolvedValue(availableWidgetsWithout(WIDGET_TYPE_LABELS)),
+    describe('when "Labels" widget is available', () => {
+      beforeEach(async () => {
+        createComponent();
+        await nextTick();
+        await waitForPromises();
       });
 
-      await nextTick();
-      await waitForPromises();
+      it('enables "Add labels" component', () => {
+        expect(findAddLabelsComponent().props('disabled')).toBe(false);
+      });
+    });
 
-      expect(findAddLabelsComponent().props('disabled')).toBe(true);
+    describe('when "Labels" widget is unavailable', () => {
+      beforeEach(async () => {
+        createComponent({
+          availableWidgetsHandler: jest
+            .fn()
+            .mockResolvedValue(availableWidgetsWithout(WIDGET_TYPE_LABELS)),
+        });
+        await nextTick();
+        await waitForPromises();
+      });
+
+      it('disables "Add labels" component', () => {
+        expect(findAddLabelsComponent().props('disabled')).toBe(true);
+      });
     });
   });
 
@@ -382,38 +407,46 @@ describe('WorkItemBulkEditSidebar component', () => {
       expect(findRemoveLabelsComponent().props('formLabel')).toBe('Remove labels');
     });
 
-    it('updates labels to remove when "Remove labels" component emits "select" event', async () => {
-      const labelIds = ['gid://gitlab/Label/1', 'gid://gitlab/Label/2'];
+    describe('when "Remove labels" component emits "select" event', () => {
+      let labelIds;
 
-      findRemoveLabelsComponent().vm.$emit('select', labelIds);
-      await nextTick();
-
-      expect(findRemoveLabelsComponent().props('selectedLabelsIds')).toEqual(labelIds);
-    });
-
-    it('enables "Remove labels" component when "Labels" widget is available', async () => {
-      createComponent({
-        props: { isEpicsList: false },
+      beforeEach(async () => {
+        labelIds = ['gid://gitlab/Label/1', 'gid://gitlab/Label/2'];
+        findRemoveLabelsComponent().vm.$emit('select', labelIds);
+        await nextTick();
       });
 
-      await nextTick();
-      await waitForPromises();
-
-      expect(findRemoveLabelsComponent().props('disabled')).toBe(false);
+      it('updates labels to remove', () => {
+        expect(findRemoveLabelsComponent().props('selectedLabelsIds')).toEqual(labelIds);
+      });
     });
 
-    it('disables "Remove labels" component when "Labels" widget is unavailable', async () => {
-      createComponent({
-        props: { isEpicsList: false },
-        availableWidgetsHandler: jest
-          .fn()
-          .mockResolvedValue(availableWidgetsWithout(WIDGET_TYPE_LABELS)),
+    describe('when "Labels" widget is available', () => {
+      beforeEach(async () => {
+        createComponent();
+        await nextTick();
+        await waitForPromises();
       });
 
-      await nextTick();
-      await waitForPromises();
+      it('enables "Remove labels" component', () => {
+        expect(findRemoveLabelsComponent().props('disabled')).toBe(false);
+      });
+    });
 
-      expect(findRemoveLabelsComponent().props('disabled')).toBe(true);
+    describe('when "Labels" widget is unavailable', () => {
+      beforeEach(async () => {
+        createComponent({
+          availableWidgetsHandler: jest
+            .fn()
+            .mockResolvedValue(availableWidgetsWithout(WIDGET_TYPE_LABELS)),
+        });
+        await nextTick();
+        await waitForPromises();
+      });
+
+      it('disables "Remove labels" component', () => {
+        expect(findRemoveLabelsComponent().props('disabled')).toBe(true);
+      });
     });
   });
 
@@ -431,142 +464,163 @@ describe('WorkItemBulkEditSidebar component', () => {
       },
     );
 
-    it('updates health status when "Health status" component emits "input" event', async () => {
-      createComponent({ provide: { hasIssuableHealthStatusFeature: true } });
-
-      findHealthStatusComponent().vm.$emit('input', 'needs_attention');
-      await nextTick();
-
-      expect(findHealthStatusComponent().props('value')).toBe('needs_attention');
-    });
-
-    it('enables "Health status" component when "Health status" widget is available', async () => {
-      createComponent({
-        provide: {
-          hasIssuableHealthStatusFeature: true,
-        },
-        props: { isEpicsList: false },
+    describe('when "Health status" component emits "input" event', () => {
+      beforeEach(async () => {
+        createComponent({ provide: { hasIssuableHealthStatusFeature: true } });
+        findHealthStatusComponent().vm.$emit('input', 'needs_attention');
+        await nextTick();
       });
 
-      await nextTick();
-      await waitForPromises();
-
-      expect(findHealthStatusComponent().props('disabled')).toBe(false);
+      it('updates health status', () => {
+        expect(findHealthStatusComponent().props('value')).toBe('needs_attention');
+      });
     });
 
-    it('disables "Health status" component when "Health status" widget is unavailable', async () => {
-      createComponent({
-        provide: {
-          hasIssuableHealthStatusFeature: true,
-        },
-        props: { isEpicsList: false },
-        availableWidgetsHandler: jest
-          .fn()
-          .mockResolvedValue(availableWidgetsWithout(WIDGET_TYPE_HEALTH_STATUS)),
+    describe('when "Health status" widget is available', () => {
+      beforeEach(async () => {
+        createComponent({
+          provide: {
+            hasIssuableHealthStatusFeature: true,
+          },
+        });
+        await nextTick();
+        await waitForPromises();
       });
 
-      await nextTick();
-      await waitForPromises();
+      it('enables "Health status" component', () => {
+        expect(findHealthStatusComponent().props('disabled')).toBe(false);
+      });
+    });
 
-      expect(findHealthStatusComponent().props('disabled')).toBe(true);
+    describe('when "Health status" widget is unavailable', () => {
+      beforeEach(async () => {
+        createComponent({
+          provide: {
+            hasIssuableHealthStatusFeature: true,
+          },
+          availableWidgetsHandler: jest
+            .fn()
+            .mockResolvedValue(availableWidgetsWithout(WIDGET_TYPE_HEALTH_STATUS)),
+        });
+        await nextTick();
+        await waitForPromises();
+      });
+
+      it('disables "Health status" component', () => {
+        expect(findHealthStatusComponent().props('disabled')).toBe(true);
+      });
     });
   });
 
   describe('"Subscription" component', () => {
-    it('updates subscription when "Subscription" component emits "input" event', async () => {
-      createComponent();
+    describe('when "Subscription" component emits "input" event', () => {
+      beforeEach(async () => {
+        createComponent();
+        findSubscriptionComponent().vm.$emit('input', 'unsubscribe');
+        await nextTick();
+      });
 
-      findSubscriptionComponent().vm.$emit('input', 'unsubscribe');
-      await nextTick();
-
-      expect(findSubscriptionComponent().props('value')).toBe('unsubscribe');
+      it('updates subscription', () => {
+        expect(findSubscriptionComponent().props('value')).toBe('unsubscribe');
+      });
     });
   });
 
   describe('"Confidentiality" component', () => {
-    it('updates confidentiality when "Confidentiality" component emits "input" event', async () => {
-      createComponent();
+    describe('when "Confidentiality" component emits "input" event', () => {
+      beforeEach(async () => {
+        createComponent();
+        findConfidentialityComponent().vm.$emit('input', 'false');
+        await nextTick();
+      });
 
-      findConfidentialityComponent().vm.$emit('input', 'false');
-      await nextTick();
-
-      expect(findConfidentialityComponent().props('value')).toBe('false');
+      it('updates confidentiality', () => {
+        expect(findConfidentialityComponent().props('value')).toBe('false');
+      });
     });
   });
 
   describe('"Milestone" component', () => {
-    it('updates milestone when "Milestone" component emits "input" event', async () => {
-      createComponent({
-        props: { isEpicsList: false },
+    describe('when "Milestone" component emits "input" event', () => {
+      beforeEach(async () => {
+        createComponent();
+        findMilestoneComponent().vm.$emit('input', 'gid://gitlab/Milestone/30');
+        await nextTick();
       });
 
-      findMilestoneComponent().vm.$emit('input', 'gid://gitlab/Milestone/30');
-      await nextTick();
-
-      expect(findMilestoneComponent().props('value')).toBe('gid://gitlab/Milestone/30');
+      it('updates milestone', () => {
+        expect(findMilestoneComponent().props('value')).toBe('gid://gitlab/Milestone/30');
+      });
     });
 
-    it('enables "Milestone" component when "Milestone" widget is available', async () => {
-      createComponent({
-        props: { isEpicsList: false },
+    describe('when "Milestone" widget is available', () => {
+      beforeEach(async () => {
+        createComponent();
+        await nextTick();
+        await waitForPromises();
       });
 
-      await nextTick();
-      await waitForPromises();
-
-      expect(findMilestoneComponent().props('disabled')).toBe(false);
+      it('enables "Milestone" component', () => {
+        expect(findMilestoneComponent().props('disabled')).toBe(false);
+      });
     });
 
-    it('disables "Milestone" component when "Milestone" widget is unavailable', async () => {
-      createComponent({
-        props: { isEpicsList: false },
-        availableWidgetsHandler: jest
-          .fn()
-          .mockResolvedValue(availableWidgetsWithout(WIDGET_TYPE_MILESTONE)),
+    describe('when "Milestone" widget is unavailable', () => {
+      beforeEach(async () => {
+        createComponent({
+          availableWidgetsHandler: jest
+            .fn()
+            .mockResolvedValue(availableWidgetsWithout(WIDGET_TYPE_MILESTONE)),
+        });
+        await nextTick();
+        await waitForPromises();
       });
 
-      await nextTick();
-      await waitForPromises();
-
-      expect(findMilestoneComponent().props('disabled')).toBe(true);
+      it('disables "Milestone" component', () => {
+        expect(findMilestoneComponent().props('disabled')).toBe(true);
+      });
     });
   });
 
   describe('"Parent" component', () => {
-    it('updates parent when "Parent" component emits "input" event', async () => {
-      createComponent({
-        props: { isEpicsList: false },
+    describe('when "Parent" component emits "input" event', () => {
+      beforeEach(async () => {
+        createComponent();
+        findParentComponent().vm.$emit('input', 'gid://gitlab/WorkItem/30');
+        await nextTick();
       });
 
-      findParentComponent().vm.$emit('input', 'gid://gitlab/WorkItem/30');
-      await nextTick();
-
-      expect(findParentComponent().props('value')).toBe('gid://gitlab/WorkItem/30');
+      it('updates parent', () => {
+        expect(findParentComponent().props('value')).toBe('gid://gitlab/WorkItem/30');
+      });
     });
 
-    it('enables "Parent" component when "Hierarchy" widget is available', async () => {
-      createComponent({
-        props: { isEpicsList: false },
+    describe('when "Hierarchy" widget is available', () => {
+      beforeEach(async () => {
+        createComponent();
+        await nextTick();
+        await waitForPromises();
       });
 
-      await nextTick();
-      await waitForPromises();
-
-      expect(findParentComponent().props('disabled')).toBe(false);
+      it('enables "Parent" component', () => {
+        expect(findParentComponent().props('disabled')).toBe(false);
+      });
     });
 
-    it('disables "Parent" component when "Hierarchy" widget is unavailable', async () => {
-      createComponent({
-        props: { isEpicsList: false },
-        availableWidgetsHandler: jest
-          .fn()
-          .mockResolvedValue(availableWidgetsWithout(WIDGET_TYPE_HIERARCHY)),
+    describe('when "Hierarchy" widget is unavailable', () => {
+      beforeEach(async () => {
+        createComponent({
+          availableWidgetsHandler: jest
+            .fn()
+            .mockResolvedValue(availableWidgetsWithout(WIDGET_TYPE_HIERARCHY)),
+        });
+        await nextTick();
+        await waitForPromises();
       });
 
-      await nextTick();
-      await waitForPromises();
-
-      expect(findParentComponent().props('disabled')).toBe(true);
+      it('disables "Parent" component', () => {
+        expect(findParentComponent().props('disabled')).toBe(true);
+      });
     });
   });
 
@@ -574,14 +628,17 @@ describe('WorkItemBulkEditSidebar component', () => {
     const mountForBulkMove = (items = checkedItems) => {
       createComponent({
         items,
-        props: { isEpicsList: false },
       });
     };
 
-    it('renders bulk move when available', () => {
-      mountForBulkMove();
+    describe('when available', () => {
+      beforeEach(() => {
+        mountForBulkMove();
+      });
 
-      expect(findBulkMoveComponent().exists()).toBe(true);
+      it('renders bulk move', () => {
+        expect(findBulkMoveComponent().exists()).toBe(true);
+      });
     });
 
     it('passes checked items and fullPath as a prop', () => {
@@ -591,13 +648,17 @@ describe('WorkItemBulkEditSidebar component', () => {
       expect(findBulkMoveComponent().props('fullPath')).toBe('group/project');
     });
 
-    it('disables bulk move when there are no checked items', () => {
-      mountForBulkMove([]);
+    describe('when there are no checked items', () => {
+      beforeEach(() => {
+        mountForBulkMove([]);
+      });
 
-      expect(findBulkMoveComponent().props('disabled')).toBe(true);
+      it('disables bulk move', () => {
+        expect(findBulkMoveComponent().props('disabled')).toBe(true);
+      });
     });
 
-    it('disables bulk move when there are other bulk edit properties set', async () => {
+    it('disables bulk move once other bulk edit properties are set', async () => {
       mountForBulkMove();
 
       expect(findBulkMoveComponent().props('disabled')).toBe(false);
@@ -609,36 +670,46 @@ describe('WorkItemBulkEditSidebar component', () => {
       expect(findBulkMoveComponent().props('disabled')).toBe(true);
     });
 
-    it('emits "start" when bulk move emits "move-start"', () => {
-      mountForBulkMove();
+    describe('when bulk move emits "move-start"', () => {
+      beforeEach(() => {
+        mountForBulkMove();
+        findBulkMoveComponent().vm.$emit('move-start');
+      });
 
-      findBulkMoveComponent().vm.$emit('move-start');
-
-      expect(wrapper.emitted('start')).toHaveLength(1);
+      it('emits "start"', () => {
+        expect(wrapper.emitted('start')).toHaveLength(1);
+      });
     });
 
-    it('emits "success" when bulk move emits "move-success"', () => {
-      mountForBulkMove();
+    describe('when bulk move emits "move-success"', () => {
+      let events;
 
-      findBulkMoveComponent().vm.$emit('move-success', { toastMessage: 'hello!' });
+      beforeEach(() => {
+        mountForBulkMove();
+        findBulkMoveComponent().vm.$emit('move-success', { toastMessage: 'hello!' });
+        events = wrapper.emitted('success');
+      });
 
-      const events = wrapper.emitted('success');
-
-      expect(events).toHaveLength(1);
-      expect(events[0][0]).toEqual({ refetchCounts: true, toastMessage: 'hello!' });
+      it('emits "success"', () => {
+        expect(events).toHaveLength(1);
+        expect(events[0][0]).toEqual({ refetchCounts: true, toastMessage: 'hello!' });
+      });
     });
 
-    it('emits "finish" when bulk move emits "move-finish"', () => {
-      mountForBulkMove();
+    describe('when bulk move emits "move-finish"', () => {
+      beforeEach(() => {
+        mountForBulkMove();
+        findBulkMoveComponent().vm.$emit('move-finish');
+      });
 
-      findBulkMoveComponent().vm.$emit('move-finish');
-
-      expect(wrapper.emitted('finish')).toHaveLength(1);
+      it('emits "finish"', () => {
+        expect(wrapper.emitted('finish')).toHaveLength(1);
+      });
     });
   });
 
   describe('chunked bulk edit', () => {
-    it('chunks 80 items into 3 groups of 25 and 1 group of 5', async () => {
+    it('chunks 80 items into 5 groups of 15 and 1 group of 5', async () => {
       const manyItems = Array.from({ length: 80 }, (_, i) => ({
         id: `gid://gitlab/WorkItem/${i + 1}`,
         title: `Work Item ${i + 1}`,
@@ -647,13 +718,13 @@ describe('WorkItemBulkEditSidebar component', () => {
 
       // Create a handler that works for multiple calls
       const chunkHandler = jest.fn().mockResolvedValue({
-        data: { workItemBulkUpdate: { updatedWorkItemCount: 25 } },
+        data: { workItemBulkUpdate: { updatedWorkItemCount: 15 } },
       });
 
       createComponent({
         items: manyItems,
         mutationHandler: chunkHandler,
-        props: { isEpicsList: false, fullPath: 'group/project' },
+        props: { fullPath: 'group/project' },
       });
       await waitForPromises();
 
@@ -661,73 +732,95 @@ describe('WorkItemBulkEditSidebar component', () => {
       findForm().vm.$emit('submit', { preventDefault: () => {} });
       await waitForPromises();
 
-      expect(chunkHandler).toHaveBeenCalledTimes(4);
+      expect(chunkHandler).toHaveBeenCalledTimes(6);
 
-      expect(chunkHandler).toHaveBeenNthCalledWith(1, {
-        input: {
-          fullPath: 'group/project',
-          ids: manyItems.slice(0, 25).map((item) => item.id),
-          stateEvent: 'REOPEN',
-        },
-      });
-
-      expect(chunkHandler).toHaveBeenNthCalledWith(2, {
-        input: {
-          fullPath: 'group/project',
-          ids: manyItems.slice(25, 50).map((item) => item.id),
-          stateEvent: 'REOPEN',
-        },
-      });
-
-      expect(chunkHandler).toHaveBeenNthCalledWith(3, {
-        input: {
-          fullPath: 'group/project',
-          ids: manyItems.slice(50, 75).map((item) => item.id),
-          stateEvent: 'REOPEN',
-        },
-      });
-
-      expect(chunkHandler).toHaveBeenNthCalledWith(4, {
-        input: {
-          fullPath: 'group/project',
-          ids: manyItems.slice(75, 80).map((item) => item.id),
-          stateEvent: 'REOPEN',
-        },
+      [
+        [0, 15],
+        [15, 30],
+        [30, 45],
+        [45, 60],
+        [60, 75],
+        [75, 80],
+      ].forEach(([from, to], index) => {
+        expect(chunkHandler).toHaveBeenNthCalledWith(index + 1, {
+          input: {
+            fullPath: 'group/project',
+            ids: manyItems.slice(from, to).map((item) => item.id),
+            stateEvent: 'REOPEN',
+          },
+        });
       });
     });
 
-    it('shows error when some chunks fail during bulk edit', async () => {
-      const manyItems = Array.from({ length: 26 }, (_, i) => ({
-        id: `gid://gitlab/WorkItem/${i + 1}`,
-        title: `Work Item ${i + 1}`,
-        workItemType: { id: 'gid://gitlab/WorkItems::Type/5' },
-      }));
+    describe('when some chunks fail during bulk edit', () => {
+      let networkError;
 
-      const networkError = new Error('Network error');
-      const failingHandler = jest
-        .fn()
-        .mockResolvedValueOnce({ data: { workItemBulkUpdate: { updatedWorkItemCount: 25 } } })
-        .mockRejectedValueOnce(networkError);
-
-      createComponent({
-        items: manyItems,
-        mutationHandler: failingHandler,
-        props: { isEpicsList: false, fullPath: 'group/project' },
-      });
-      await waitForPromises();
-
-      findStateComponent().vm.$emit('input', 'reopen');
-      findForm().vm.$emit('submit', { preventDefault: () => {} });
-      await waitForPromises();
-
-      const expectedError = new Error('1 out of 2 chunk(s) failed to update', {
-        cause: [networkError],
+      beforeEach(async () => {
+        const manyItems = Array.from({ length: 16 }, (_, i) => ({
+          id: `gid://gitlab/WorkItem/${i + 1}`,
+          title: `Work Item ${i + 1}`,
+          workItemType: { id: 'gid://gitlab/WorkItems::Type/5' },
+        }));
+        networkError = new Error('Network error');
+        const failingHandler = jest
+          .fn()
+          .mockResolvedValueOnce({ data: { workItemBulkUpdate: { updatedWorkItemCount: 15 } } })
+          .mockRejectedValueOnce(networkError);
+        createComponent({
+          items: manyItems,
+          mutationHandler: failingHandler,
+          props: { fullPath: 'group/project' },
+        });
+        await waitForPromises();
+        findStateComponent().vm.$emit('input', 'reopen');
+        findForm().vm.$emit('submit', { preventDefault: () => {} });
+        await waitForPromises();
       });
 
-      expect(createAlert).toHaveBeenCalledWith({
-        captureError: true,
-        error: expectedError,
-        message: 'Something went wrong while bulk editing.',
+      it('shows error', () => {
+        const expectedError = new Error('1 out of 2 chunk(s) failed to update', {
+          cause: [networkError],
+        });
+
+        expect(createAlert).toHaveBeenCalledWith({
+          captureError: true,
+          error: expectedError,
+          message: 'Something went wrong while bulk editing.',
+          variant: VARIANT_DANGER,
+        });
+        expect(wrapper.emitted('success')).toBeUndefined();
+      });
+    });
+
+    describe('when a chunk times out', () => {
+      beforeEach(async () => {
+        // A timed-out field comes back in the `errors` array of an otherwise successful
+        // response, so Apollo surfaces it as a GraphQL error rather than a network error.
+        const timeoutHandler = jest.fn().mockResolvedValue({
+          data: { workItemBulkUpdate: null },
+          errors: [{ message: 'Timeout on WorkItemBulkUpdate.updatedWorkItemCount' }],
+        });
+        createComponent({
+          mutationHandler: timeoutHandler,
+          props: { fullPath: 'group/project' },
+        });
+        await waitForPromises();
+        findStateComponent().vm.$emit('input', 'reopen');
+        findForm().vm.$emit('submit', { preventDefault: () => {} });
+        await waitForPromises();
+      });
+
+      it('shows a timeout-specific info alert', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          captureError: true,
+          error: new Error('1 out of 1 chunk(s) failed to update'),
+          message: 'Bulk edit took longer than expected. The list has been updated.',
+          variant: VARIANT_INFO,
+        });
+      });
+
+      it('refreshes the list, since the update has been applied', () => {
+        expect(wrapper.emitted('success')).toEqual([[{ refetchCounts: true }]]);
       });
     });
   });

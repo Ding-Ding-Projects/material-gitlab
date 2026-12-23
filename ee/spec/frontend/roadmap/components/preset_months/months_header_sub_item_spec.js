@@ -40,19 +40,27 @@ describe('MonthsHeaderSubItemComponent', () => {
   });
 
   describe('header sub item class', () => {
-    it('includes `label-dark` when timeframe year and month are greater than current year and month', () => {
-      createComponent();
-
-      expect(wrapper.classes()).toContain('label-dark');
-    });
-
-    it('does not include `label-dark` when timeframe year and month are less than current year and month', () => {
-      createComponent({
-        currentDate: new Date(2017, 10, 1), // Nov 1, 2017
-        timeframeItem: new Date(2018, 0, 1), // Jan 1, 2018
+    describe('when timeframe year and month are greater than current year and month', () => {
+      beforeEach(() => {
+        createComponent();
       });
 
-      expect(wrapper.classes()).not.toContain('label-dark');
+      it('includes `label-dark`', () => {
+        expect(wrapper.classes()).toContain('label-dark');
+      });
+    });
+
+    describe('when timeframe year and month are less than current year and month', () => {
+      beforeEach(() => {
+        createComponent({
+          currentDate: new Date(2017, 10, 1), // Nov 1, 2017
+          timeframeItem: new Date(2018, 0, 1), // Jan 1, 2018
+        });
+      });
+
+      it('does not include `label-dark`', () => {
+        expect(wrapper.classes()).not.toContain('label-dark');
+      });
     });
   });
 
@@ -80,9 +88,13 @@ describe('MonthsHeaderSubItemComponent', () => {
     expect(wrapper.find('.sublabel-value').exists()).toBe(true);
   });
 
-  it('renders element with class `current-day-indicator-header` when it includes today', () => {
-    createComponent();
+  describe('when it includes today', () => {
+    beforeEach(() => {
+      createComponent();
+    });
 
-    expect(wrapper.find('.current-day-indicator-header.preset-months').exists()).toBe(true);
+    it('renders element with class `current-day-indicator-header`', () => {
+      expect(wrapper.find('.current-day-indicator-header.preset-months').exists()).toBe(true);
+    });
   });
 });

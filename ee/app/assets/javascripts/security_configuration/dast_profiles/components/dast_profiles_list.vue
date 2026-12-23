@@ -213,12 +213,12 @@ export default {
         </template>
 
         <template v-for="slotName in Object.keys(glSlots())" #[slotName]="slotScope">
-          <slot :name="slotName" v-bind="slotScope"></slot>
+          <slot :name="slotName" v-bind="slotScope" />
         </template>
 
         <template #cell(actions)="{ item }">
           <div class="gl-text-right">
-            <slot name="actions" :profile="item"></slot>
+            <slot name="actions" :profile="item" />
 
             <gl-disclosure-dropdown
               v-gl-tooltip
@@ -239,7 +239,6 @@ export default {
               />
               <gl-disclosure-dropdown-item
                 v-gl-tooltip="{
-                  boundary: 'viewport',
                   placement: 'bottom',
                   disabled: !isPolicyProfile(item),
                 }"
@@ -317,6 +316,6 @@ export default {
       @cancel="handleCancel"
     />
 
-    <slot></slot>
+    <slot />
   </section>
 </template>

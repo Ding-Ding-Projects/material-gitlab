@@ -99,11 +99,11 @@ RSpec.describe Mutations::Ci::Runner::Create, feature_category: :runner_core do
         end
       end
 
-      context 'when token_expires_at is more than 15 days in the future' do
+      context 'when token_expires_at is more than 21 days in the future' do
         let(:mutation_params) do
           {
             runner_type: 'INSTANCE_TYPE',
-            token_expires_at: 20.days.from_now.iso8601
+            token_expires_at: 22.days.from_now.iso8601
           }
         end
 

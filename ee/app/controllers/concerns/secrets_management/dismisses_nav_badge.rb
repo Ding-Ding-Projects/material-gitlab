@@ -6,8 +6,8 @@ module SecretsManagement
 
     private
 
-    def dismiss_secrets_manager_badge(root_namespace)
-      return unless ::SecretsManagement::NavBadge.visible?(user: current_user, root_namespace: root_namespace)
+    def dismiss_secrets_manager_badge
+      return unless ::SecretsManagement::NavBadge.visible?(user: current_user)
 
       ::Users::DismissCalloutService.new(
         container: nil,

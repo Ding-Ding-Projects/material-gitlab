@@ -43,11 +43,6 @@ module Geo
       inverse_of: :personal_snippet_upload,
       class_name: 'Geo::PersonalSnippetUploadState'
 
-    scope :with_verification_state, ->(state) {
-      joins(:personal_snippet_upload_state)
-        .where(personal_snippet_upload_states: { verification_state: verification_state_value(state) })
-    }
-
     scope :organization_id_in, ->(ids) { where(organization_id: ids) }
 
     def verification_state_object

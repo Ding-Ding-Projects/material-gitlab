@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
-group: Security Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Vulnerability Management
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Vulnerability details
 description: Vulnerability details, status, resolution, and linking issues.
 ---
@@ -15,19 +15,20 @@ description: Vulnerability details, status, resolution, and linking issues.
 
 {{< history >}}
 
-- Redesigned vulnerability page [introduced](https://gitlab.com/groups/gitlab-org/-/epics/21907) in GitLab 19.0 as a [beta](../../../policy/development_stages_support.md#beta) feature [with a feature flag](../../../administration/feature_flags/_index.md) named `vulnerability_details_enrichment`. Disabled by default.
-- [Enabled on GitLab.com, GitLab Self-Managed, and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/work_items/606953) in GitLab 19.3.
+- Redesigned vulnerability page:
+  - [Introduced](https://gitlab.com/groups/gitlab-org/-/epics/21907) in GitLab 19.0 as a [beta](../../../policy/development_stages_support.md#beta) feature [with a feature flag](../../../administration/feature_flags/_index.md) named `vulnerability_details_enrichment`. Disabled by default.
+  - [Enabled on GitLab.com, GitLab Self-Managed, and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/work_items/606953) in GitLab 19.3.
+  - [Generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/254166) in GitLab 19.5. Feature flag `vulnerability_details_enrichment` removed.
+- Display of malware findings:
+  - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/587647) in GitLab 19.4 as a [beta](../../../policy/development_stages_support.md#beta) feature [with a feature flag](../../../administration/feature_flags/_index.md) named `vulnerability_malware_detection`. Enabled by default.
+  - [Generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/260114) in GitLab 19.5. Feature flag `vulnerability_malware_detection` removed.
 
 {{< /history >}}
 
-> [!flag]
-> The availability of the redesigned vulnerability page is controlled by a feature flag.
-> For more information, see the history.
-
 Each vulnerability in a project has a vulnerability page. The page header shows the vulnerability
 title, when and in which pipeline it was detected, how many related merge requests and issues there
-are (if any), and the actions available to you. The right sidebar shows the vulnerability's status
-and severity. The rest of the vulnerability's data is grouped into the following sections:
+are (if any), and the actions available to you. The right sidebar shows the vulnerability's status,
+severity, and [due date](#set-a-due-date-for-a-vulnerability). The rest of the vulnerability's data is grouped into the following sections:
 
 - **Risk**: The scores and flags that help you prioritize the vulnerability.
 - **Remediation**: The solution reported by the scanner, when one is available.
@@ -52,6 +53,14 @@ catalog, the **Risk** section also includes:
 
 For further details on this additional data, see [vulnerability risk assessment data](risk_assessment_data.md).
 
+For vulnerabilities identified as malware, the CVSS, EPSS, and KEV scores are not shown, and the
+**Remediation** section is hidden.
+GitLab cannot recommend a remediation for malware the way it can for a CVE.
+The affected versions of the package are malicious rather than vulnerable, so no fixed version
+exists.
+Malware findings are based on
+[GitLab malware advisories](../gitlab_advisory_database/_index.md#gitlab-advisories-for-malware).
+
 If the scanner determined the vulnerability to be a false positive, an alert is shown above the
 **Risk** section. If GitLab Duo identified the vulnerability as a possible false positive, the
 **Risk** section shows a **False positive confidence** score instead. For more information, see
@@ -75,6 +84,8 @@ request with context-aware code fixes. For more information, see
 {{< history >}}
 
 - Introduced in [epic 17885](https://gitlab.com/groups/gitlab-org/-/work_items/20152) in GitLab 18.10 as a [beta](../../../policy/development_stages_support.md#beta) feature with a [feature flag](../../../administration/feature_flags/_index.md) named `duo_secret_detection_false_positive`. [Enabled on GitLab.com, GitLab Self-Managed, and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/227074).
+- [Generally available](https://gitlab.com/groups/gitlab-org/-/work_items/21233) in GitLab 19.1.
+- Feature flag `duo_secret_detection_false_positive` [removed](https://gitlab.com/gitlab-org/gitlab/-/issues/593648) in GitLab 19.7.
 
 {{< /history >}}
 
@@ -115,7 +126,8 @@ For more information, see [secret false positive detection](secret_false_positiv
 {{< /history >}}
 
 Use GitLab Duo Vulnerability resolution to automatically create a merge request that
-resolves the vulnerability. By default, it is powered by the Anthropic [`claude-3.5-sonnet`](https://console.cloud.google.com/vertex-ai/publishers/anthropic/model-garden/claude-3-5-sonnet) model.
+resolves the vulnerability.
+By default, it is powered by the Anthropic [Claude Sonnet 4.6](https://console.cloud.google.com/agent-platform/publishers/anthropic/model-garden/claude-sonnet-4-6) model.
 
 GitLab cannot guarantee that the large language model produces correct results.
 You should always review the proposed change before merging it. When reviewing, check that:
@@ -145,9 +157,10 @@ To resolve the vulnerability:
 1. In the dropdown list that appears, select **Activity**, then select **Vulnerability Resolution available** in the **GitLab Duo (AI)** category.
 1. Select outside the filter field. The vulnerability severity totals and list of matching vulnerabilities are updated.
 1. Select the SAST vulnerability you want resolved.
-   - A blue icon is shown next to vulnerabilities that support Vulnerability Resolution.
+   - If {{< ui text="DuoSAST|Turn on SAST vulnerability resolution workflow" >}} is off for the project,
+     a blue icon appears next to vulnerabilities that support Vulnerability Resolution.
 1. In the upper-right corner, select **Resolve with AI**. If that button is not shown, select
-   **AI actions**, then select **Resolve with AI**. If this project is a public project be aware
+   **AI actions**, then select **Resolve with AI**. If this project is a public project, be aware
    that creating an MR will publicly expose the vulnerability and offered resolution. To create the
    MR privately, [create a private fork](../../project/merge_requests/confidential.md), and repeat
    this process.
@@ -226,7 +239,7 @@ Vulnerability Resolution sometimes cannot generate a suggested fix. Common cause
 - False positive detected:
   - Before proposing a fix, the AI model assesses whether the vulnerability is valid. It may judge that the vulnerability is not a true vulnerability, or isn't worth fixing.
   - This can happen if the vulnerability occurs in test code. Your organization might still choose to fix vulnerabilities even if they happen in test code, but models sometimes assess these to be false positives.
-  - If you agree that the vulnerability is a false-positive or is not worth fixing, you should [dismiss the vulnerability](#vulnerability-status-values) and [select a matching reason](#vulnerability-dismissal-reasons).
+  - If you agree that the vulnerability is a false positive or is not worth fixing, you should [dismiss the vulnerability](#vulnerability-status-values) and [select a matching reason](#vulnerability-dismissal-reasons).
     - To customize your SAST configuration or report a problem with a GitLab SAST rule, see [SAST rules](../sast/rules.md).
 - Temporary or unexpected error:
   - The error message may state that `an unexpected error has occurred`, `the upstream AI provider request timed out`, `something went wrong`, or a similar cause.
@@ -263,7 +276,8 @@ The following data is shared with third-party AI APIs:
 {{< /history >}}
 
 Use GitLab Duo Vulnerability resolution to automatically create a merge request suggestion comment that
-resolves the vulnerability finding. By default, it is powered by the Anthropic [`claude-3.5-sonnet`](https://console.cloud.google.com/vertex-ai/publishers/anthropic/model-garden/claude-3-5-sonnet) model.
+resolves the vulnerability finding.
+By default, it is powered by the Anthropic [Claude Sonnet 4.6](https://console.cloud.google.com/agent-platform/publishers/anthropic/model-garden/claude-sonnet-4-6) model.
 
 To resolve the vulnerability finding:
 
@@ -285,7 +299,7 @@ Vulnerability Resolution in a merge request sometimes cannot generate a suggeste
 - False positive detected:
   - Before proposing a fix, the AI model assesses whether the vulnerability is valid. It may judge that the vulnerability is not a true vulnerability, or isn't worth fixing.
   - This can happen if the vulnerability occurs in test code. Your organization might still choose to fix vulnerabilities even if they happen in test code, but models sometimes assess these to be false positives.
-  - If you agree that the vulnerability is a false-positive or is not worth fixing, you should [dismiss the vulnerability](#vulnerability-status-values) and [select a matching reason](#vulnerability-dismissal-reasons).
+  - If you agree that the vulnerability is a false positive or is not worth fixing, you should [dismiss the vulnerability](#vulnerability-status-values) and [select a matching reason](#vulnerability-dismissal-reasons).
     - To customize your SAST configuration or report a problem with a GitLab SAST rule, see [SAST rules](../sast/rules.md).
 - Temporary or unexpected error:
   - The error message may state that `an unexpected error has occurred`, `the upstream AI provider request timed out`, `something went wrong`, or a similar cause.
@@ -310,7 +324,7 @@ A vulnerability's code flow is the path the data takes from the user input (sour
 For details on how to view a vulnerability's code flow, see
 [Vulnerability code flow](../sast/gitlab_advanced_sast.md#code-flow).
 
-![The data flow of a SQL injection, from the request parameter that supplies the search term to the database query that executes it](img/code_flow_view_v19_3.png)
+![The Data flow section of a vulnerability, showing the steps of a SQL injection from the user name argument to the database query that runs it](img/code_flow_view_v19_4.png)
 
 ## Vulnerability status values
 
@@ -352,14 +366,28 @@ stateDiagram
 
 {{< /history >}}
 
-A vulnerability may be no longer detected because of changes made deliberately to remediate it or
-as a side effect of other changes. When a security scan runs and a vulnerability is no longer
-detected in the default branch, the scanner adds **No longer detected** to the record's activity log
-but the record's status does not change. Instead you should check and confirm the
+A vulnerability might be no longer detected because of changes made deliberately to remediate it or
+as a side effect of other changes. The vulnerability might also be no longer detected
+because the analyzer that reported it no longer scans its language. For an example, see
+[vulnerability changes](../sast/gitlab_advanced_sast.md#vulnerability-changes).
+When a security scan runs and a vulnerability is no longer
+detected in the default branch, the scanner adds a no longer detected entry to the record's activity log
+but the record's status does not change. Instead, you should check and confirm the
 vulnerability has been resolved and if so,
 [manually change its status to **Resolved**](#change-the-status-of-a-vulnerability). You can also
 use a [vulnerability management policy](../policies/vulnerability_management_policy.md) to
 automatically change the status of vulnerabilities matching specific criteria to **Resolved**.
+
+Secret detection vulnerabilities are an exception. A removed secret is still exposed, so GitLab does
+not treat the vulnerability as fixed. The scanner does not add a no longer detected entry to the
+activity log, and a vulnerability management policy does not resolve the vulnerability. To close the
+vulnerability, revoke or rotate the secret, then manually change the status to
+{{< ui text="VulnerabilityStatusTypes|Resolved" >}}.
+For more information, see [remediate a leaked secret](../secret_detection/pipeline/_index.md#remediate-a-leaked-secret).
+
+For secret detection vulnerabilities, GitLab also hides the secret's location and file contents
+when a full scan no longer detects the secret. For more information, see
+[secrets removed from the code](../secret_detection/pipeline/_index.md#secrets-removed-from-the-code).
 
 You can find a link to the commit that resolved the vulnerability in the **Activity** section of the
 vulnerability page.
@@ -386,13 +414,17 @@ When you dismiss a vulnerability you must choose one of the following reasons:
 
 - The permission allowing users with the `Developer` role to change the status of a vulnerability (`admin_vulnerability`) was [deprecated](https://gitlab.com/gitlab-org/gitlab/-/issues/424133) in GitLab 16.4 and [removed](https://gitlab.com/gitlab-org/gitlab/-/issues/412693) in GitLab 17.0.
 - The **Comment** text box was [added](https://gitlab.com/gitlab-org/gitlab/-/issues/451480) in GitLab 17.9.
+- The `update_vulnerability_status` and `dismiss_vulnerability` custom permissions were [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/561772) in GitLab 19.7.
 
 {{< /history >}}
 
 Prerequisites:
 
-- You must have the Security Manager, Maintainer, or Owner role for the project, or a custom role with the
-  `admin_vulnerability` permission.
+- You must have the Security Manager, Maintainer, or Owner role for the project, or a custom role with
+  one of these permissions:
+  - `admin_vulnerability`, to change the status to any status.
+  - `update_vulnerability_status`, to change the status to any status except {{< ui text="VulnerabilityStatusTypes|Dismissed" >}}.
+  - `dismiss_vulnerability`, to change the status to {{< ui text="VulnerabilityStatusTypes|Dismissed" >}}.
 
 To change a vulnerability's status from its Vulnerability Page:
 
@@ -407,6 +439,72 @@ To change a vulnerability's status from its Vulnerability Page:
 
 Details of the status change, including who made the change and when, are recorded in the
 **Activity** section of the vulnerability page.
+
+## Comment on a vulnerability
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/273800) in GitLab 19.7 [with a feature flag](../../../administration/feature_flags/_index.md) named `vulnerability_top_level_comments`. Enabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+Add a comment to a vulnerability without changing its status.
+
+Prerequisites:
+
+- The Security Manager, Developer, Maintainer, or Owner role for the project.
+
+To comment on a vulnerability:
+
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Secure" >}} > {{< ui text="Vulnerability report" >}}.
+1. Select the vulnerability's description.
+1. At the bottom of the {{< ui text="Vulnerability|Activity" >}} section, enter your comment.
+1. Select {{< ui text="vulnerability|Add comment" >}}.
+
+## Set a due date for a vulnerability
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266271) in GitLab 19.6.
+
+{{< /history >}}
+
+Set a due date to track when a vulnerability should be remediated.
+
+Prerequisites:
+
+- You must have the Security Manager, Maintainer, or Owner role for the project, or a custom role with the
+  `admin_vulnerability` permission.
+
+To set a vulnerability's due date:
+
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Secure" >}} > {{< ui text="Vulnerability report" >}}.
+1. Select the vulnerability's description.
+1. In the right sidebar, in the {{< ui text="VulnerabilityManagement|Due date" >}} section, select {{< ui text="Edit" >}}.
+1. Select a date.
+1. Select {{< ui text="Apply" >}}.
+
+To remove a vulnerability's due date:
+
+1. In the {{< ui text="VulnerabilityManagement|Due date" >}} section, select {{< ui text="Edit" >}}.
+1. Clear the date.
+1. Select {{< ui text="Apply" >}}.
+
+Users who can view the vulnerability can see the due date, but cannot change the date.
+
+When the vulnerability's status is {{< ui text="VulnerabilityStatusTypes|Needs triage" >}} or
+{{< ui text="VulnerabilityStatusTypes|Confirmed" >}}, the due date shows a label:
+
+- {{< ui text="overdue" >}}: The due date has passed.
+- {{< ui text="due soon" >}}: The due date is in the next seven days.
+
+Resolved and dismissed vulnerabilities show the due date without a label.
 
 ## Create a GitLab issue for a vulnerability
 
@@ -473,7 +571,7 @@ To link a vulnerability to existing Jira issues, add the following line to the J
 `<id>` is any [vulnerability ID](../../../api/vulnerabilities.md#retrieve-a-vulnerability).
 You can add several lines with different IDs to one description.
 
-Jira issues with appropriate description are added to the **Related Jira issues** section, and the linked issues counter is
+Jira issues with an appropriate description are added to the **Related Jira issues** section, and the linked issues counter is
 updated.
 
 Jira issues linked to a vulnerability are shown only on the vulnerability page.
@@ -485,7 +583,7 @@ Be aware of the following conditions between a vulnerability and a linked Jira i
 
 ## Resolve a vulnerability
 
-For some vulnerabilities a solution is already known but needs to be implemented manually. The
+For some vulnerabilities, a solution is already known but needs to be implemented manually. The
 **Remediation** section of the vulnerability page shows a solution provided by the security scanning
 tool that reported the security finding, or entered during the [manual creation of a vulnerability](../vulnerability_report/_index.md#manually-add-a-vulnerability).
 The GitLab tools utilize information from the [GitLab advisory database](../gitlab_advisory_database/_index.md).
@@ -548,14 +646,14 @@ To enable security training for vulnerabilities in your project:
 1. On the tab bar, select **Vulnerability Management**.
 1. To enable a security training provider, turn on the toggle.
 
-Each integration submits the Vulnerability identifier, for example CWE or OWASP, and the language to the security training vendor. The resulting link to the vendor training is what appears in a GitLab Vulnerability.
+Each integration submits the Vulnerability identifier, for example, CWE or OWASP, and the language to the security training vendor. The resulting link to the vendor training is what appears in a GitLab Vulnerability.
 
 ## View security training for a vulnerability
 
 The vulnerability page may include a training link relevant to the detected vulnerability if security training is enabled.
 The availability of training depends on whether the enabled training vendor has content matching the particular vulnerability.
 Training content is requested based on the vulnerability identifiers.
-The identifier given to a vulnerability varies from one vulnerability to the next and the available training
+The identifier given to a vulnerability varies from one vulnerability to the next, and the available training
 content varies between vendors. Some vulnerabilities do not display training content.
 Vulnerabilities with a CWE are most likely to return a training result.
 
@@ -571,7 +669,7 @@ To view the security training for a vulnerability:
 {{< history >}}
 
 - View dependency paths option [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/519965) in GitLab 17.11 [with a feature flag](../../../administration/feature_flags/_index.md) named `dependency_paths`. Disabled by default.
-- View dependency paths option [generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/197224) in GitLab 18.2. Feature flag `dependency_paths` enabled by default.
+- View dependency paths option [enabled by default](https://gitlab.com/gitlab-org/gitlab/-/work_items/520269) in GitLab 18.2.
 
 {{< /history >}}
 

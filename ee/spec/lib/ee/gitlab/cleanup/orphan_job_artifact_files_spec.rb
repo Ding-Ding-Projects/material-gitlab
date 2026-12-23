@@ -13,7 +13,7 @@ RSpec.describe Gitlab::Cleanup::OrphanJobArtifactFiles do
     allow(null_logger).to receive(:info)
   end
 
-  context 'not a Geo secondary' do
+  context 'when not a Geo secondary' do
     it 'does not print cleaning Geo registries message' do
       expect(null_logger).not_to receive(:info).with(/Geo/)
 
@@ -21,7 +21,7 @@ RSpec.describe Gitlab::Cleanup::OrphanJobArtifactFiles do
     end
   end
 
-  context 'Geo secondary', :geo do
+  context 'when Geo secondary', :geo do
     before do
       stub_secondary_node
     end

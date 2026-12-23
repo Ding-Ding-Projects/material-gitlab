@@ -60,12 +60,16 @@ describe('GitlabVersionCheckBadge', () => {
           expect(findGlBadge().attributes('href')).toBe(UPGRADE_DOCS_URL);
         });
 
-        it(`tracks click_version_badge with label ${expectedUI.title} when badge is clicked`, () => {
-          findGlBadge().vm.$emit('click');
+        describe('when badge is clicked', () => {
+          beforeEach(() => {
+            findGlBadge().vm.$emit('click');
+          });
 
-          expect(trackingSpy).toHaveBeenCalledWith(undefined, 'click_link', {
-            label: 'version_badge',
-            property: expectedUI.title,
+          it(`tracks click_version_badge with label ${expectedUI.title}`, () => {
+            expect(trackingSpy).toHaveBeenCalledWith(undefined, 'click_link', {
+              label: 'version_badge',
+              property: expectedUI.title,
+            });
           });
         });
       });
@@ -87,12 +91,16 @@ describe('GitlabVersionCheckBadge', () => {
         expect(findGlBadge().attributes('href')).toBe(undefined);
       });
 
-      it('does not track click_version_badge', () => {
-        findGlBadge().vm.$emit('click');
+      describe('when badge is clicked', () => {
+        beforeEach(() => {
+          findGlBadge().vm.$emit('click');
+        });
 
-        expect(trackingSpy).not.toHaveBeenCalledWith(undefined, 'click_link', {
-          label: 'version_badge',
-          property: 'Up to date',
+        it('does not track click_version_badge', () => {
+          expect(trackingSpy).not.toHaveBeenCalledWith(undefined, 'click_link', {
+            label: 'version_badge',
+            property: 'Up to date',
+          });
         });
       });
     });

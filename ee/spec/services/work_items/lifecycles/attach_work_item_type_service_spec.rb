@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe WorkItems::Lifecycles::AttachWorkItemTypeService, feature_category: :team_planning do
+  include I18nHelper
+
   let_it_be(:group) { create(:group, :private) }
   let_it_be(:user) { create(:user, maintainer_of: group) }
 
@@ -129,7 +131,6 @@ RSpec.describe WorkItems::Lifecycles::AttachWorkItemTypeService, feature_categor
           namespace_id: group.id,
           work_item_type_id: work_item_type.id,
           old_status_id: current_status.id,
-          old_status_role: nil,
           new_status_id: target_status.id,
           valid_from: nil,
           valid_until: nil
@@ -148,17 +149,16 @@ RSpec.describe WorkItems::Lifecycles::AttachWorkItemTypeService, feature_categor
           )
         end
 
-        shared_examples 'attaches work item type with bounded mapping and old status role' do
+        shared_examples 'attaches work item type with a bounded mapping' do
           it_behaves_like 'work item type successfully attached'
 
-          it 'creates bounded mapping with old status role', :freeze_time do
+          it 'creates a bounded mapping', :freeze_time do
             expect { result }.to change { WorkItems::Statuses::Custom::Mapping.count }.by(1)
 
             expect(mapping).to have_attributes(
               namespace_id: group.id,
               work_item_type_id: work_item_type.id,
               old_status_id: old_status.id,
-              old_status_role: old_status_role,
               new_status_id: new_status.id,
               valid_from: nil,
               valid_until: Time.current
@@ -169,25 +169,22 @@ RSpec.describe WorkItems::Lifecycles::AttachWorkItemTypeService, feature_categor
         context 'when default open status' do
           let(:old_status) { current_lifecycle.default_open_status }
           let(:new_status) { target_status }
-          let(:old_status_role) { "open" }
 
-          it_behaves_like 'attaches work item type with bounded mapping and old status role'
+          it_behaves_like 'attaches work item type with a bounded mapping'
         end
 
         context 'when default closed status' do
           let(:old_status) { current_lifecycle.default_closed_status }
           let(:new_status) { target_lifecycle.default_closed_status }
-          let(:old_status_role) { "closed" }
 
-          it_behaves_like 'attaches work item type with bounded mapping and old status role'
+          it_behaves_like 'attaches work item type with a bounded mapping'
         end
 
         context 'when default duplicate status' do
           let(:old_status) { current_lifecycle.default_duplicate_status }
           let(:new_status) { target_lifecycle.default_duplicate_status }
-          let(:old_status_role) { "duplicate" }
 
-          it_behaves_like 'attaches work item type with bounded mapping and old status role'
+          it_behaves_like 'attaches work item type with a bounded mapping'
         end
       end
 
@@ -206,7 +203,6 @@ RSpec.describe WorkItems::Lifecycles::AttachWorkItemTypeService, feature_categor
             namespace_id: group.id,
             work_item_type_id: work_item_type.id,
             old_status_id: current_status.id,
-            old_status_role: nil,
             new_status_id: target_status.id,
             valid_from: nil,
             valid_until: Time.current
@@ -234,7 +230,6 @@ RSpec.describe WorkItems::Lifecycles::AttachWorkItemTypeService, feature_categor
             namespace_id: group.id,
             work_item_type_id: work_item_type.id,
             old_status_id: current_status.id,
-            old_status_role: nil,
             new_status_id: target_status.id,
             valid_from: existing_mapping.valid_until,
             valid_until: nil
@@ -262,7 +257,6 @@ RSpec.describe WorkItems::Lifecycles::AttachWorkItemTypeService, feature_categor
               namespace_id: group.id,
               work_item_type_id: work_item_type.id,
               old_status_id: current_status.id,
-              old_status_role: nil,
               new_status_id: target_status.id,
               valid_from: existing_mapping.valid_until,
               valid_until: nil
@@ -371,7 +365,6 @@ RSpec.describe WorkItems::Lifecycles::AttachWorkItemTypeService, feature_categor
             namespace_id: group.id,
             work_item_type_id: work_item_type.id,
             old_status_id: current_status.id,
-            old_status_role: nil,
             new_status_id: target_status.id,
             valid_from: nil,
             valid_until: nil
@@ -381,7 +374,6 @@ RSpec.describe WorkItems::Lifecycles::AttachWorkItemTypeService, feature_categor
             namespace_id: group.id,
             work_item_type_id: work_item_type.id,
             old_status_id: second_current_status.id,
-            old_status_role: nil,
             new_status_id: second_target_status.id,
             valid_from: nil,
             valid_until: nil
@@ -487,6 +479,19 @@ RSpec.describe WorkItems::Lifecycles::AttachWorkItemTypeService, feature_categor
       let(:lifecycle_id) { other_lifecycle.to_gid }
       let(:expected_error_message) { "You don't have permission to attach work item types to this lifecycle." }
 
+      it 'translates the permission error in the active locale' do
+        translated = 'translated permission error'
+
+        response = with_stubbed_translations('de', {
+          "WorkItem|You don't have permission to attach work item types to this lifecycle." => translated
+        }) do
+          described_class.new(container: container, current_user: current_user, params: params).execute
+        end
+
+        expect(response).to be_error
+        expect(response.message).to eq(translated)
+      end
+
       it_behaves_like 'lifecycle service returns validation error'
     end
 
@@ -496,6 +501,69 @@ RSpec.describe WorkItems::Lifecycles::AttachWorkItemTypeService, feature_categor
       let(:expected_error_message) { "Work item type doesn't support the status widget." }
 
       it_behaves_like 'lifecycle service returns validation error'
+    end
+
+    context 'when the epic type is masked to the current lifecycle' do
+      let(:epic_work_item_type) { build(:work_item_system_defined_type, :epic) }
+      let(:ticket_work_item_type) { build(:work_item_system_defined_type, :ticket) }
+      let(:test_case_work_item_type) { build(:work_item_system_defined_type, :test_case) }
+
+      before do
+        stub_licensed_features(work_item_status: true, epics: true)
+      end
+
+      it 'pins the epic, test case and ticket to the current lifecycle instead of moving them with the issue type',
+        :aggregate_failures do
+        expect(epic_work_item_type.custom_lifecycle_for(group.id)).to eq(current_lifecycle)
+        expect(epic_work_item_type.custom_status_enabled_for?(group.id)).to be(false)
+
+        expect(result).to be_success
+
+        expect(work_item_type.custom_lifecycle_for(group.id)).to eq(target_lifecycle)
+        expect(epic_work_item_type.custom_lifecycle_for(group.id)).to eq(current_lifecycle)
+        expect(current_lifecycle.reload.work_item_type_ids)
+          .to contain_exactly(epic_work_item_type.id, test_case_work_item_type.id, ticket_work_item_type.id)
+      end
+
+      context 'when the epic type itself is attached to the target lifecycle' do
+        let(:work_item_type_id) { epic_work_item_type.to_gid }
+
+        it 'attaches the epic to the target lifecycle, pinning the masked test case and ticket to the current one',
+          :aggregate_failures do
+          expect(result).to be_success
+
+          expect(target_lifecycle.reload.work_item_type_ids).to contain_exactly(epic_work_item_type.id)
+          expect(current_lifecycle.reload.work_item_type_ids)
+            .to contain_exactly(work_item_type.id, test_case_work_item_type.id, ticket_work_item_type.id)
+          expect(epic_work_item_type.custom_lifecycle_for(group.id)).to eq(target_lifecycle)
+        end
+      end
+
+      context 'when the masked ticket type is attached to the target lifecycle' do
+        let(:work_item_type_id) { ticket_work_item_type.to_gid }
+
+        it 'attaches the ticket without saving the current lifecycle', :aggregate_failures do
+          expect { result }.to not_change { current_lifecycle.reload.updated_by }
+            .and not_change { current_lifecycle.reload.updated_at }
+
+          expect(result).to be_success
+          expect(target_lifecycle.reload.work_item_type_ids).to contain_exactly(ticket_work_item_type.id)
+          expect(ticket_work_item_type.custom_lifecycle_for(group.id)).to eq(target_lifecycle)
+        end
+      end
+
+      context 'when the epic status flag is disabled' do
+        before do
+          stub_feature_flags(work_item_status_for_epics: false)
+        end
+
+        it 'does not persist a connection for the epic but still pins the test case and ticket' do
+          expect(result).to be_success
+
+          expect(current_lifecycle.reload.work_item_type_ids)
+            .to contain_exactly(test_case_work_item_type.id, ticket_work_item_type.id)
+        end
+      end
     end
 
     context 'when lifecycle_id is a self-reference to the current lifecycle' do

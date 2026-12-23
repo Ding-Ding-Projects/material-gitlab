@@ -6,8 +6,6 @@ module Ai
       def initialize(current_user, params: {})
         @current_user = current_user
         @params = params
-
-        validate_organization!
       end
 
       def execute
@@ -40,13 +38,9 @@ module Ai
       end
 
       def by_organization(versions)
+        return versions unless params[:organization]
+
         versions.in_organization(params[:organization])
-      end
-
-      def validate_organization!
-        return if params[:organization].is_a?(::Organizations::Organization)
-
-        raise ArgumentError, _('Organization parameter must be specified')
       end
     end
   end

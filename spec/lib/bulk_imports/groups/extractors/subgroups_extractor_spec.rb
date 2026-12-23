@@ -4,6 +4,8 @@ require 'spec_helper'
 
 RSpec.describe BulkImports::Groups::Extractors::SubgroupsExtractor, feature_category: :importers do
   describe '#extract' do
+    subject(:extractor) { described_class.new }
+
     it 'returns ExtractedData response' do
       bulk_import = create(:bulk_import)
       create(:bulk_import_configuration, bulk_import: bulk_import)
@@ -16,7 +18,7 @@ RSpec.describe BulkImports::Groups::Extractors::SubgroupsExtractor, feature_cate
         allow(client).to receive(:each_page).and_return(response)
       end
 
-      extracted_data = subject.extract(context)
+      extracted_data = extractor.extract(context)
 
       expect(extracted_data).to be_instance_of(BulkImports::Pipeline::ExtractedData)
       expect(extracted_data.data).to eq(response)

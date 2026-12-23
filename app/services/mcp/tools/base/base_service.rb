@@ -4,6 +4,15 @@ module Mcp
   module Tools
     module Base
       class BaseService
+        include Mcp::Tools::Concerns::GovernanceContainerResolver
+        extend ::Gitlab::Utils::Override
+
+        ID_FIELD_PATTERN = /(?:\A|_)i?id\z/
+        QUERY_TIMEOUT_MESSAGE = 'Query timed out. Use a narrower scope or more specific filters, ' \
+          'or use the search tool for text search.'
+        QUERY_TIMEOUT_WRITE_MESSAGE = 'Query timed out. The operation may have completed. ' \
+          'Check the current state before you retry.'
+
         # override this method when renaming tools
         def self.tool_aliases
           []
@@ -11,6 +20,10 @@ module Mcp
 
         def initialize(name:)
           @name = name
+        end
+
+        def tool_aliases
+          self.class.tool_aliases
         end
 
         def set_cred(**)
@@ -21,17 +34,35 @@ module Mcp
           raise NoMethodError
         end
 
+        def human_description
+          nil
+        end
+
         def input_schema
           raise NoMethodError
         end
 
-        def execute(request: nil, params: nil) # rubocop: disable Lint/UnusedMethodArgument -- request param to match Mcp::Tools::Base::ApiTool
+        def execute(request: nil, params: nil)
+          @request = request
+          expose_governed_lookups(request)
+
           args = reject_omitted_arguments(params[:arguments])
           validate_arguments!(args)
           perform(args)
         rescue ArgumentError => e
-          Response.error("Validation error: #{e.message}")
+          Response.error("Validation error: #{e.message}", reason: Response::Reason::BAD_REQUEST)
+        rescue Mcp::Tools::Concerns::ResourceFinder::ResourceNotFoundError => e
+          Response.error("Tool execution failed: #{e.message}", reason: Response::Reason::NOT_FOUND)
+        rescue Mcp::Tools::Concerns::ResourceFinder::ResourceForbiddenError, ::Gitlab::Access::AccessDeniedError => e
+          Response.error("Tool execution failed: #{e.message}", reason: Response::Reason::UNAUTHORIZED)
+        rescue ::RateLimitedService::RateLimitedError => e
+          rate_limit_error_response(e)
+        rescue ::ActiveRecord::QueryCanceled => e # rubocop:disable Database/RescueQueryCanceled -- tells the agent what to do next; the slow queries are in shared finders
+          ::Gitlab::ErrorTracking.track_exception(e, mcp_tool: name)
+          message = annotations[:readOnlyHint] ? QUERY_TIMEOUT_MESSAGE : QUERY_TIMEOUT_WRITE_MESSAGE
+          Response.error(message, reason: Response::Reason::ERROR)
         rescue StandardError => e
+          ::Gitlab::ErrorTracking.track_exception(e, mcp_tool: name)
           Response.error("Tool execution failed: #{e.message}")
         end
 
@@ -54,10 +85,16 @@ module Mcp
           IconConfig.gitlab_icons
         end
 
-        # Tool availability check, returns `true` by default.
-        # Tools should override this method if they need to check for specific conditions.
-        def available?
+        def available?(_current_user)
           true
+        end
+
+        def toolset
+          Toolsets::UNASSIGNED
+        end
+
+        def unlisted?
+          false
         end
 
         # Returns tool annotations (e.g., readOnly flag for governance controls).
@@ -65,6 +102,11 @@ module Mcp
         # Returns empty hash by default, which will be omitted from to_h output.
         def annotations
           {}
+        end
+
+        override :tool_governed_containers
+        def tool_governed_containers(arguments, &)
+          super(reject_omitted_arguments(arguments), &)
         end
 
         protected
@@ -75,13 +117,49 @@ module Mcp
 
         private
 
-        attr_reader :name, :current_user, :access_token
+        attr_reader :name, :current_user, :access_token, :request
 
-        # `null`/`""` should behave like an omitted key, not a present value.
+        # A service throttle is an expected outcome, not a defect: log it like the REST and GraphQL
+        # endpoints do and tell the client when to retry, instead of reporting it to error tracking.
+        def rate_limit_error_response(error)
+          error.log_request(request, current_user) if request
+
+          Response.rate_limited_error(
+            error.message,
+            limit: error.key,
+            retry_after: ::Gitlab::ApplicationRateLimiter.period_for(error.key)
+          )
+        end
+
+        # Values a client sends for a field it doesn't mean behave like an omitted key: `null`, `""`, zero or
+        # negative IDs, and `0` on integer fields with a minimum of 1.
         def reject_omitted_arguments(arguments)
           return arguments unless arguments.respond_to?(:reject)
 
-          arguments.reject { |_, value| value.nil? || value == '' }
+          arguments.reject { |key, value| omitted_value?(key, value) }
+        end
+
+        def omitted_value?(key, value)
+          return true if value.nil? || value == ''
+          return true if zero_filled_id?(key, value)
+
+          value == 0 && schema_minimum_one_field?(key)
+        end
+
+        def zero_filled_id?(key, value)
+          value.is_a?(Integer) && value <= 0 && key.to_s.match?(ID_FIELD_PATTERN) &&
+            arguments_where_zero_is_a_value.exclude?(key.to_s)
+        end
+
+        # Override for ID arguments where 0 means something, such as `milestone_id: 0` to remove a milestone.
+        def arguments_where_zero_is_a_value
+          []
+        end
+
+        def schema_minimum_one_field?(key)
+          props = input_schema[:properties] || {}
+          prop = props[key.to_sym] || props[key.to_s]
+          prop.is_a?(Hash) && prop[:type] == 'integer' && prop[:minimum]&.>=(1)
         end
 
         def validate_arguments!(arguments)
@@ -91,35 +169,65 @@ module Mcp
 
           return if errors.empty?
 
-          validations = errors.map do |error|
-            case error['type']
-            when 'required'
-              "#{error['details']['missing_keys'].first} is missing"
-            when 'maxItems'
-              field = error['data_pointer'].sub(%r{^/}, '')
-              "#{field} cannot contain more than #{error['schema']['maxItems']} items"
-            when 'enum'
-              field = error['data_pointer'].sub(%r{^/}, '')
-              "Invalid #{field}: '#{error['data']}'. Must be one of: #{error['schema']['enum'].join(', ')}"
-            else
-              field = error['data_pointer'].sub(%r{^/}, '')
-              "#{field} is invalid"
-            end
-          end.uniq
+          validations = errors.flat_map { |error| format_validation_error(error) }.uniq
 
-          raise ArgumentError, validations.join(', ')
+          validations << accepted_parameter_hint if errors.any? { |error| unknown_parameter_error?(error) }
+
+          raise ArgumentError, validations.join('; ')
+        end
+
+        def format_validation_error(error)
+          field = error['data_pointer'].sub(%r{^/}, '')
+
+          if unknown_parameter_error?(error)
+            replacement = renamed_parameters[field] || renamed_parameters[field.to_sym]
+            return "#{field} is invalid: unknown parameter; use #{replacement} instead" if replacement
+
+            return "#{field} is invalid: unknown parameter"
+          end
+
+          case error['type']
+          when 'required'
+            error['details']['missing_keys'].map { |key| "#{key} is missing" }
+          when 'maxItems'
+            "#{field} cannot contain more than #{error['schema']['maxItems']} items"
+          when 'enum'
+            "Invalid #{field}: '#{error['data']}'. Must be one of: #{error['schema']['enum'].join(', ')}"
+          else
+            "#{field} is invalid"
+          end
+        end
+
+        def unknown_parameter_error?(error)
+          error['schema_pointer'] == '/additionalProperties' && error['type'] == 'schema'
+        end
+
+        def accepted_parameter_hint
+          accepted = accepted_parameter_names
+          return 'This tool takes no parameters' if accepted.empty?
+
+          "Accepted parameters: #{accepted.join(', ')}"
+        end
+
+        def accepted_parameter_names
+          properties = input_schema[:properties] || input_schema['properties'] || {}
+          properties.keys.map(&:to_s)
+        end
+
+        def renamed_parameters
+          {}
         end
 
         def input_schema_pagination_params
           {
             per_page: {
               type: 'integer',
-              description: 'Number of items to list per page. (default: 20)',
+              description: 'Number of items to list per page.',
               minimum: 1
             },
             page: {
               type: 'integer',
-              description: 'Page number to retrieve. (default: 1)',
+              description: 'Page number to retrieve.',
               minimum: 1
             }
           }

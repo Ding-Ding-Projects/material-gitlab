@@ -19,21 +19,26 @@ module Ai
       return unless project && pusher
 
       return unless Feature.enabled?(:sdlc_context_agent_trigger, project)
+      return unless ::Vulnerabilities::AiTriage::Eligibility.vulnerability_context_auto_run?(project)
 
       return unless pusher.human?
 
       namespace_ids = project.namespace.self_and_ancestor_ids
       return unless ::Ai::Catalog::EnabledFoundationalFlow.for_namespace(namespace_ids).exists?
 
-      lease_key = "sdlc_context_agent:#{project.id}"
-      return unless ::Gitlab::ExclusiveLease.new(lease_key, timeout: 24.hours).try_obtain
+      lease = ::Gitlab::ExclusiveLease.new("sdlc_context_agent:#{project.id}", timeout: 24.hours)
+      return if lease.exists?
+
+      # Checked before taking the lease so a project that gains a qualifying vulnerability isn't locked out for a day.
+      return unless ::Vulnerabilities::AiTriage::Eligibility.vulnerability_context_severity_allowed?(project)
+      return unless lease.try_obtain
 
       # The lease is intentionally not released on failure to prevent retry storms
       # within the 24-hour budget window.
 
       consumer = resolve_consumer(project)
       unless consumer
-        logger.warn(structured_payload(message: 'No item consumer found for project root ancestor, skipping.',
+        logger.warn(structured_payload(message: 'No item consumer found for project, skipping.',
           project_id: project.id))
         return
       end
@@ -57,7 +62,10 @@ module Ai
     private
 
     def resolve_consumer(project)
-      Ai::Catalog::ItemConsumer.find_by_namespace(project.root_ancestor)
+      Ai::Catalog::ItemConsumer.find_by_project_and_flow_reference(
+        project,
+        'business_context_security_guidelines/experimental'
+      )
     end
 
     def build_synthetic_trigger(project, consumer)

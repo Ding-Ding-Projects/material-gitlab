@@ -5,22 +5,34 @@ module Gitlab
     module Build
       extend self
 
-      # rubocop:disable Metrics/AbcSize -- build webhook payload
-      def build(build)
+      OBJECT_KIND = 'build'
+
+      STATUS_TIMESTAMPS = {
+        'created' => :created_at,
+        'pending' => :queued_at,
+        'running' => :started_at
+      }.merge(::Ci::HasStatus::COMPLETED_STATUSES.index_with { :finished_at }).freeze
+
+      # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity -- build webhook payload
+      def build(build, retries_count: build.retries_count, git_commit: :not_provided)
         project = build.project
         commit = build.pipeline
         user = build.user
+        changed_at = status_changed_at(build)
 
-        author_url = build_author_url(build.commit, commit)
+        use_git_commit = git_commit != :not_provided
+        author_url = build_author_url(use_git_commit ? git_commit : build.commit) do
+          use_git_commit ? git_commit&.author_email : commit.git_author_email
+        end
 
         attrs = {
-          object_kind: 'build',
+          object_kind: OBJECT_KIND,
 
           ref: build.ref,
           tag: build.tag,
           before_sha: build.before_sha,
           sha: build.sha,
-          retries_count: build.retries_count,
+          retries_count: retries_count,
 
           # TODO: should this be not prefixed with build_?
           # Leaving this way to have backward compatibility
@@ -28,12 +40,14 @@ module Gitlab
           build_name: build.name,
           build_stage: build.stage_name,
           build_status: build.status,
+          build_status_changed_at: changed_at,
           build_created_at: build.created_at,
           build_started_at: build.started_at,
           build_finished_at: build.finished_at,
           build_created_at_iso: build.created_at&.iso8601,
           build_started_at_iso: build.started_at&.iso8601,
           build_finished_at_iso: build.finished_at&.iso8601,
+          build_status_changed_at_iso: changed_at&.iso8601,
           build_duration: build.duration,
           build_queued_duration: build.queued_duration,
           build_allow_failure: build.allow_failure,
@@ -52,9 +66,9 @@ module Gitlab
             id: commit.id,
             name: commit.name,
             sha: commit.sha,
-            message: commit.git_commit_message,
-            author_name: commit.git_author_name,
-            author_email: commit.git_author_email,
+            message: use_git_commit ? git_commit&.message : commit.git_commit_message,
+            author_name: use_git_commit ? git_commit&.author_name : commit.git_author_name,
+            author_email: use_git_commit ? git_commit&.author_email : commit.git_author_email,
             author_url: author_url,
             status: commit.status,
             duration: commit.duration,
@@ -82,13 +96,22 @@ module Gitlab
         attrs[:source_pipeline] = source_pipeline_attrs(commit.source_pipeline) if commit.source_pipeline.present?
         attrs
       end
-      # rubocop:enable Metrics/AbcSize
+      # rubocop:enable Metrics/AbcSize, Metrics/CyclomaticComplexity
+
+      def status_changed_at(build, status = build.status)
+        column = STATUS_TIMESTAMPS[status]
+        timestamp = build[column] if column
+        return timestamp if timestamp
+
+        # updated_at moves with every save, so it only stands in for the current status.
+        build.updated_at if status == build.status
+      end
 
       private
 
-      def build_author_url(commit, pipeline)
+      def build_author_url(commit)
         author = commit.try(:author)
-        author ? Gitlab::Routing.url_helpers.user_url(author) : "mailto:#{pipeline.git_author_email}"
+        author ? Gitlab::Routing.url_helpers.user_url(author) : "mailto:#{yield}"
       end
 
       def build_runner(runner)

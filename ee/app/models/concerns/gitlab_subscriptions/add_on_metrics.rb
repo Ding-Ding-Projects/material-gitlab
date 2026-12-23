@@ -8,7 +8,7 @@ module GitlabSubscriptions
 
     def generate_add_on_metrics
       active_add_on_purchases_with_seat_counts.map do |purchase|
-        add_on_name = GitlabSubscriptions::AddOn.names.key(purchase.subscription_add_on_uid)
+        add_on_name = GitlabSubscriptions::SystemDefined::AddOn.name_for_uid(purchase.subscription_add_on_uid)
 
         {
           add_on_type: add_on_name,

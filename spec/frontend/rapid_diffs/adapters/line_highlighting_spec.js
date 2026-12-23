@@ -70,6 +70,49 @@ describe('line highlighting adapter', () => {
     expect(getHighlightedRows()).toHaveLength(0);
   });
 
+  describe('when a form with a focus highlight is focused', () => {
+    const focusRange = {
+      start: { old_line: 1, new_line: null },
+      end: { old_line: 1, new_line: null },
+    };
+    const hoverRange = {
+      start: { old_line: 2, new_line: null },
+      end: { old_line: 2, new_line: null },
+    };
+    const getHighlightedLineNumbers = () =>
+      [...getHighlightedRows()].map(
+        (row) => row.querySelector('[data-line-number]').dataset.lineNumber,
+      );
+
+    const addFocusedForm = (parent) => {
+      const form = document.createElement('div');
+      form.dataset.focusHighlight = JSON.stringify(focusRange);
+      const textarea = document.createElement('textarea');
+      form.appendChild(textarea);
+      parent.appendChild(form);
+      textarea.focus();
+    };
+
+    it('restores the focused form highlight on clear', () => {
+      addFocusedForm(getDiffFile().diffElement);
+      getDiffFile().trigger('HIGHLIGHT_LINES', hoverRange);
+      getDiffFile().trigger('CLEAR_HIGHLIGHT');
+      expect(getHighlightedLineNumbers()).toEqual(['1']);
+    });
+
+    describe('when the focused form is in another file', () => {
+      beforeEach(() => {
+        addFocusedForm(document.body);
+        getDiffFile().trigger('HIGHLIGHT_LINES', hoverRange);
+        getDiffFile().trigger('CLEAR_HIGHLIGHT');
+      });
+
+      it('clears highlight', () => {
+        expect(getHighlightedRows()).toHaveLength(0);
+      });
+    });
+  });
+
   it('highlights a line by new_line position', () => {
     const range = { start: { old_line: null, new_line: 1 }, end: { old_line: null, new_line: 1 } };
     getDiffFile().trigger('HIGHLIGHT_LINES', range);
@@ -77,13 +120,18 @@ describe('line highlighting adapter', () => {
     expect(getHighlightedRows()[0].querySelector('[data-position="new"]')).not.toBeNull();
   });
 
-  it('does not crash when line range is not found', () => {
-    const range = {
-      start: { old_line: 999, new_line: null },
-      end: { old_line: 999, new_line: null },
-    };
-    getDiffFile().trigger('HIGHLIGHT_LINES', range);
-    expect(getHighlightedRows()).toHaveLength(0);
+  describe('when line range is not found', () => {
+    beforeEach(() => {
+      const range = {
+        start: { old_line: 999, new_line: null },
+        end: { old_line: 999, new_line: null },
+      };
+      getDiffFile().trigger('HIGHLIGHT_LINES', range);
+    });
+
+    it('does not crash', () => {
+      expect(getHighlightedRows()).toHaveLength(0);
+    });
   });
 
   it('highlights a cross-side range where end row precedes start row in DOM', () => {

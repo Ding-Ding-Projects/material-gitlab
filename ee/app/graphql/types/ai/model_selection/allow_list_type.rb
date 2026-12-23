@@ -13,8 +13,8 @@ module Types
         # leaves `group` nil so resolution falls through to `:instance`.
         authorize_granular_token permissions: :read_model_selection_allowlist,
           boundaries: [
-            { boundary: :group, boundary_type: :group },
-            { boundary: :instance, boundary_type: :instance }
+            { boundary: :group, boundary_type: :group, assignable_when: [:saas] },
+            { boundary: :instance, boundary_type: :instance, assignable_when: [:admin] }
           ]
 
         field :enabled, GraphQL::Types::Boolean, null: false,

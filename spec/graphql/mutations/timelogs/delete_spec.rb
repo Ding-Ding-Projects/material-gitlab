@@ -26,7 +26,7 @@ RSpec.describe Mutations::Timelogs::Delete do
       let(:timelog_id) { global_id_of(model_name: 'Timelog', id: non_existing_record_id) }
 
       it 'raises Gitlab::Graphql::Errors::ResourceNotAvailable' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
 
@@ -34,7 +34,7 @@ RSpec.describe Mutations::Timelogs::Delete do
       let(:current_user) { create(:user) }
 
       it 'raises Gitlab::Graphql::Errors::ResourceNotAvailable' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
 
@@ -42,15 +42,15 @@ RSpec.describe Mutations::Timelogs::Delete do
       let(:current_user) { author }
 
       it 'deletes the timelog' do
-        expect { subject }.to change { Timelog.count }.by(-1)
+        expect { resolve }.to change { Timelog.count }.by(-1)
       end
 
       it 'returns the deleted timelog' do
-        expect(subject[:timelog]).to eq(timelog)
+        expect(resolve[:timelog]).to eq(timelog)
       end
 
       it 'returns no errors' do
-        expect(subject[:errors]).to be_empty
+        expect(resolve[:errors]).to be_empty
       end
     end
 
@@ -58,15 +58,15 @@ RSpec.describe Mutations::Timelogs::Delete do
       let(:current_user) { maintainer }
 
       it 'deletes the timelog' do
-        expect { subject }.to change { Timelog.count }.by(-1)
+        expect { resolve }.to change { Timelog.count }.by(-1)
       end
 
       it 'returns the deleted timelog' do
-        expect(subject[:timelog]).to eq(timelog)
+        expect(resolve[:timelog]).to eq(timelog)
       end
 
       it 'returns no errors' do
-        expect(subject[:errors]).to be_empty
+        expect(resolve[:errors]).to be_empty
       end
     end
 
@@ -74,15 +74,15 @@ RSpec.describe Mutations::Timelogs::Delete do
       let(:current_user) { administrator }
 
       it 'deletes the timelog' do
-        expect { subject }.to change { Timelog.count }.by(-1)
+        expect { resolve }.to change { Timelog.count }.by(-1)
       end
 
       it 'returns the deleted timelog' do
-        expect(subject[:timelog]).to eq(timelog)
+        expect(resolve[:timelog]).to eq(timelog)
       end
 
       it 'returns no errors' do
-        expect(subject[:errors]).to be_empty
+        expect(resolve[:errors]).to be_empty
       end
     end
   end

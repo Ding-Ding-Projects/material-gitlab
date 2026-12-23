@@ -15,16 +15,17 @@ function factory(sourceBranchRemoved) {
 }
 
 describe('MRWidgetMissingBranch', () => {
-  it.each`
+  describe.each`
     sourceBranchRemoved | branchName
     ${true}             | ${'source'}
     ${false}            | ${'target'}
-  `(
-    'should set missing branch name as $branchName when sourceBranchRemoved is $sourceBranchRemoved',
-    ({ sourceBranchRemoved, branchName }) => {
+  `('when sourceBranchRemoved is $sourceBranchRemoved', ({ sourceBranchRemoved, branchName }) => {
+    beforeEach(() => {
       factory(sourceBranchRemoved);
+    });
 
+    it('should set missing branch name to the branch that is missing', () => {
       expect(wrapper.find('[data-testid="widget-content"]').text()).toContain(branchName);
-    },
-  );
+    });
+  });
 });

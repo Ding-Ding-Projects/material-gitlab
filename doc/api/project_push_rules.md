@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Repository Services
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Project push rules API
 description: Manage project push rules to enforce commit standards, validate messages, prevent secrets, and control repository operations.
 ---
@@ -53,6 +53,7 @@ response attributes:
 | `project_id`                    | integer | ID of the project. |
 | `reject_non_dco_commits`        | boolean | If `true`, rejects commits when not DCO certified. |
 | `reject_unsigned_commits`       | boolean | If `true`, rejects commits when not signed. |
+{.sortable}
 
 If push rules were never configured for the project, returns HTTP `200 OK` with the literal string
 `"null"` as the response body.
@@ -136,6 +137,7 @@ Supported attributes:
 | `prevent_secrets`               | boolean           | No       | If `true`, GitLab rejects any files that are likely to contain secrets. |
 | `reject_non_dco_commits`        | boolean           | No       | If `true`, rejects commits when not DCO certified. |
 | `reject_unsigned_commits`       | boolean           | No       | If `true`, rejects commits when not signed. |
+{.sortable}
 
 If successful, returns [`201 Created`](rest/troubleshooting.md#status-codes) and the following
 response attributes:
@@ -158,6 +160,7 @@ response attributes:
 | `project_id`                    | integer | ID of the project. |
 | `reject_non_dco_commits`        | boolean | If `true`, rejects commits when not DCO certified. |
 | `reject_unsigned_commits`       | boolean | If `true`, rejects commits when not signed. |
+{.sortable}
 
 Example request:
 
@@ -218,6 +221,7 @@ Supported attributes:
 | `prevent_secrets`               | boolean           | No       | If `true`, GitLab rejects any files that are likely to contain secrets. |
 | `reject_non_dco_commits`        | boolean           | No       | If `true`, rejects commits when not DCO certified. |
 | `reject_unsigned_commits`       | boolean           | No       | If `true`, rejects commits when not signed. |
+{.sortable}
 
 If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the following
 response attributes:
@@ -240,6 +244,7 @@ response attributes:
 | `project_id`                    | integer | ID of the project. |
 | `reject_non_dco_commits`        | boolean | If `true`, rejects commits when not DCO certified. |
 | `reject_unsigned_commits`       | boolean | If `true`, rejects commits when not signed. |
+{.sortable}
 
 Example request:
 

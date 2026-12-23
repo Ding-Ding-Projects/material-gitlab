@@ -125,6 +125,7 @@ module Search
       def display_nodes_section
         log_header("Nodes")
         log_node_counts
+        log_loopback_search_urls
         log_last_seen
         log('Max schema_version', value: search_nodes.maximum(:schema_version))
         log_indexed_data
@@ -146,6 +147,30 @@ module Search
         offline_count = total_count - online_count
         log("Node count",
           value: "#{total_count} (online: #{Rainbow(online_count).green}, offline: #{Rainbow(offline_count).red})")
+      end
+
+      # Group and global searches are forwarded to each node's search URL by another node,
+      # so a loopback search URL only works when all nodes share one network host.
+      def log_loopback_search_urls
+        nodes = search_nodes.online.to_a
+        return if nodes.size < 2
+
+        loopback_count = nodes.count { |node| loopback_url?(node.search_base_url) }
+        return if loopback_count == 0
+
+        log("Loopback search URLs",
+          value: Rainbow("#{loopback_count} of #{nodes.size} online nodes " \
+            "(reachable by other nodes only if all nodes share one network host)").yellow)
+      end
+
+      def loopback_url?(url)
+        host = URI.parse(url).hostname&.downcase
+        return false if host.blank?
+        return true if host == 'localhost' || host.end_with?('.localhost')
+
+        IPAddr.new(host).loopback?
+      rescue URI::InvalidURIError, IPAddr::InvalidAddressError
+        false
       end
 
       def log_node_watermark_levels
@@ -225,6 +250,8 @@ module Search
 
           log("Node #{node.id} - #{hostname}", value: ' ')
           log("  Status", value: status)
+          log("  Search URL", value: node.search_base_url)
+          log("  Index URL", value: node.index_base_url)
           log("  Last seen at", value: last_seen)
           log("  Disk utilization", value: disk_percent_colored)
           log("  Unclaimed storage", value: unclaimed_bytes)

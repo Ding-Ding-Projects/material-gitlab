@@ -5,10 +5,9 @@ fragment BoardEpicNode on BoardEpic {
   state
   reference
   webPath
-  webUrl
   createdAt
   closedAt
   userPermissions {
-    adminEpic
+    updateEpic
   }
 }

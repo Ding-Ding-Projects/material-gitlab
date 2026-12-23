@@ -24,23 +24,23 @@ RSpec.describe Sidebars::MenuItem, feature_category: :navigation do
     let(:html_options) { { class: 'custom-class' } }
     let(:extra) { { avatar: '/avatar.png', entity_id: 123 } }
 
-    subject { menu_item.serialize_for_super_sidebar }
+    subject(:serialized) { menu_item.serialize_for_super_sidebar }
 
     it 'includes custom CSS classes' do
-      expect(subject[:link_classes]).to be('custom-class')
+      expect(serialized[:link_classes]).to be('custom-class')
     end
 
     it 'includes avatar data' do
-      expect(subject[:avatar]).to be('/avatar.png')
-      expect(subject[:entity_id]).to be(123)
+      expect(serialized[:avatar]).to be('/avatar.png')
+      expect(serialized[:entity_id]).to be(123)
     end
 
     context 'with pill data' do
       let(:extra) { { has_pill: true, pill_count: '5', pill_count_field: 'countField' } }
 
       it 'includes pill count data' do
-        expect(subject[:pill_count]).to eq('5')
-        expect(subject[:pill_count_field]).to eq('countField')
+        expect(serialized[:pill_count]).to eq('5')
+        expect(serialized[:pill_count_field]).to eq('countField')
       end
     end
 
@@ -50,22 +50,22 @@ RSpec.describe Sidebars::MenuItem, feature_category: :navigation do
       end
 
       it 'includes the Feature Library keys', :aggregate_failures do
-        expect(subject[:description]).to eq('A short description.')
-        expect(subject[:tier]).to eq(:premium)
-        expect(subject[:library_icon]).to eq('rocket')
+        expect(serialized[:description]).to eq('A short description.')
+        expect(serialized[:tier]).to eq(:premium)
+        expect(serialized[:library_icon]).to eq('rocket')
       end
 
       it 'does not populate the keys the current sidebar renders' do
-        expect(subject).not_to have_key(:subtitle)
-        expect(subject[:icon]).to be_nil
+        expect(serialized).not_to have_key(:subtitle)
+        expect(serialized[:icon]).to be_nil
       end
     end
 
     context 'without Feature Library metadata' do
       it 'omits the Feature Library keys entirely' do
-        expect(subject).not_to have_key(:description)
-        expect(subject).not_to have_key(:tier)
-        expect(subject).not_to have_key(:library_icon)
+        expect(serialized).not_to have_key(:description)
+        expect(serialized).not_to have_key(:tier)
+        expect(serialized).not_to have_key(:library_icon)
       end
     end
 
@@ -73,13 +73,21 @@ RSpec.describe Sidebars::MenuItem, feature_category: :navigation do
       let(:extra) { { badge: { label: 'New' } } }
 
       it 'includes the badge data' do
-        expect(subject[:badge]).to eq({ label: 'New' })
+        expect(serialized[:badge]).to eq({ label: 'New' })
       end
     end
 
     context 'without badge data' do
       it 'omits the badge key entirely' do
-        expect(subject).not_to have_key(:badge)
+        expect(serialized).not_to have_key(:badge)
+      end
+    end
+
+    context 'with search keywords' do
+      let(:extra) { { search_keywords: ['Former name'] } }
+
+      it 'includes the search keywords' do
+        expect(serialized[:search_keywords]).to eq(['Former name'])
       end
     end
   end

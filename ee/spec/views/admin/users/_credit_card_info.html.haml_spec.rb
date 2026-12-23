@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe 'admin/users/_credit_card_info.html.haml', :saas, feature_category: :system_access do
   include ApplicationHelper
 
-  let_it_be_with_reload(:user) { create(:user) }
+  let(:user) { build_stubbed(:user) }
 
   def render
     super(
@@ -24,11 +24,12 @@ RSpec.describe 'admin/users/_credit_card_info.html.haml', :saas, feature_categor
 
   context 'when user is validated' do
     before do
-      create(
+      build_stubbed(
         :credit_card_validation,
         user: user,
         network: 'AmericanExpress',
         last_digits: 2,
+        holder_name_hash: 'holder_name_hash',
         credit_card_validated_at: Date.parse('2023-09-20')
       )
 

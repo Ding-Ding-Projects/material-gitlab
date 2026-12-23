@@ -24,6 +24,18 @@ RSpec.describe Awardable do
       it "orders on downvotes" do
         expect(Note.order_downvotes_desc.to_a).to eq [note, note2]
       end
+
+      context 'with skin tone thumbs' do
+        let_it_be_with_reload(:toned_note) { create(:note) }
+
+        before_all do
+          create_list(:award_emoji, 2, awardable: toned_note, name: 'thumbsup_tone3')
+        end
+
+        it 'ranks a skin tone the same as the plain thumbs' do
+          expect(Note.order_upvotes_desc.to_a).to eq [toned_note, note2, note]
+        end
+      end
     end
 
     describe "#awarded" do
@@ -64,6 +76,21 @@ RSpec.describe Awardable do
     end
   end
 
+  describe 'counting skin tone thumbs' do
+    let_it_be_with_reload(:toned_note) { create(:note) }
+
+    before_all do
+      create(:award_emoji, awardable: toned_note, name: 'thumbsup')
+      create(:award_emoji, awardable: toned_note, name: 'thumbsup_tone3')
+      create(:award_emoji, awardable: toned_note, name: 'thumbsdown_tone1')
+    end
+
+    it 'counts every skin tone as a vote' do
+      expect(toned_note.upvotes).to be 2
+      expect(toned_note.downvotes).to be 1
+    end
+  end
+
   describe '#user_can_award?' do
     let(:user) { create(:user) }
 
@@ -79,6 +106,48 @@ RSpec.describe Awardable do
       note.project.update!(archived: true)
 
       expect(note.user_can_award?(user)).to be_falsy
+    end
+  end
+
+  describe '#award_emoji_user_limit_reached?' do
+    let_it_be(:user) { create(:user) }
+
+    subject { note.award_emoji_user_limit_reached?(user) }
+
+    before do
+      stub_const('Awardable::MAX_AWARD_EMOJI_PER_USER', 1)
+    end
+
+    it { is_expected.to be(false) }
+
+    context 'when the user has reached the limit of emoji reactions' do
+      before do
+        create(:award_emoji, name: 'rocket', awardable: note, user: user)
+      end
+
+      it { is_expected.to be(true) }
+    end
+  end
+
+  describe '#award_emoji_names_limit_reached?' do
+    subject { note.award_emoji_names_limit_reached?('rocket') }
+
+    it { is_expected.to be(false) }
+
+    context 'when the awardable has reached the limit of different emoji names' do
+      before do
+        stub_const('Awardable::MAX_AWARD_EMOJI_NAMES', 1)
+      end
+
+      it { is_expected.to be(true) }
+
+      context 'when the name is already on the awardable' do
+        before do
+          create(:award_emoji, name: 'rocket', awardable: note)
+        end
+
+        it { is_expected.to be(false) }
+      end
     end
   end
 

@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 require 'rspec-parameterized'
-require 'rubocop/ast'
+require 'rubocop'
 
 require_relative '../../rubocop/migration_helpers'
 
@@ -11,12 +11,10 @@ RSpec.describe RuboCop::MigrationHelpers, feature_category: :database do
 
   subject(:fake_cop) { Class.new { include RuboCop::MigrationHelpers }.new }
 
-  let(:node) { double(:node) }
-
-  before do
-    allow(node).to receive_message_chain('location.expression.source_buffer.name')
-                     .and_return(name)
-  end
+  let(:buffer) { instance_double(Parser::Source::Buffer, name: name) }
+  let(:range) { instance_double(Parser::Source::Range, source_buffer: buffer) }
+  let(:source_map) { instance_double(Parser::Source::Map, expression: range) }
+  let(:node) { instance_double(RuboCop::AST::Node, location: source_map) }
 
   describe '#in_migration?' do
     where(:name, :expected) do
@@ -56,8 +54,10 @@ RSpec.describe RuboCop::MigrationHelpers, feature_category: :database do
 
   describe '#time_enforced?' do
     before do
-      allow(fake_cop).to receive(:name).and_return("TestCop")
-      allow(fake_cop).to receive(:config).and_return(double(for_cop: { 'EnforcedSince' => 20221018000000 }))
+      allow(fake_cop).to receive_messages(
+        name: "TestCop",
+        config: instance_double(RuboCop::Config, for_cop: { 'EnforcedSince' => 20221018000000 })
+      )
     end
 
     where(:name, :expected) do
@@ -72,9 +72,8 @@ RSpec.describe RuboCop::MigrationHelpers, feature_category: :database do
   end
 
   describe '#array_column?' do
-    let(:name) { nil }
-    let(:node) { double(:node, each_descendant: [pair_node]) }
-    let(:pair_node) { double(child_nodes: child_nodes) }
+    let(:node) { instance_double(RuboCop::AST::Node, each_descendant: [pair_node]) }
+    let(:pair_node) { instance_double(RuboCop::AST::PairNode, child_nodes: child_nodes) }
 
     context 'when it matches array: true' do
       let(:child_nodes) do

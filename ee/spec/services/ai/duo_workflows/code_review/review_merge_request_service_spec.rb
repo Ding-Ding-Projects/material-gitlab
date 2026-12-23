@@ -69,11 +69,12 @@ RSpec.describe Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService, feature_
         .to receive(:new)
         .with(
           container: merge_request.project,
-          resource: merge_request,
           current_user: user,
-          workflow_definition: ::Ai::Catalog::FoundationalFlow['code_review/v1'],
+          workflow_definition: ::Ai::Catalog::FoundationalFlow.code_review_v1,
           goal: merge_request.iid,
-          source_branch: merge_request.source_branch
+          source_branch: merge_request.source_branch,
+          parent_workflow: nil,
+          additional_context: nil
         ).and_return(
           instance_double(
             ::Ai::DuoWorkflows::CreateAndStartWorkflowService,
@@ -93,10 +94,40 @@ RSpec.describe Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService, feature_
 
       include_examples 'updates merge request status', 'review_started'
 
-      it 'schedules timeout cleanup job for 30 minutes' do
+      context 'when the bot approved an earlier review' do
+        before do
+          # ApprovalService is what sets the approval in production, and it moves the
+          # reviewer to approved too. The factory alone leaves the state at unreviewed.
+          ::MergeRequests::ApprovalService
+            .new(project: project, current_user: duo_code_review_bot)
+            .execute(merge_request)
+        end
+
+        it 'withdraws the approval so the review can start' do
+          service.execute
+
+          expect(merge_request.approved_by?(duo_code_review_bot)).to be(false)
+          expect(reviewer.reload.state).to eq('review_started')
+        end
+
+        context 'when the approval cannot be withdrawn' do
+          before do
+            merge_request.mark_as_merged!
+          end
+
+          it 'does not start a review whose output could not be recorded' do
+            expect(::Ai::DuoWorkflows::CodeReview::TimeoutWorker).not_to receive(:perform_in)
+
+            expect(service.execute).to be_error
+            expect(merge_request.approved_by?(duo_code_review_bot)).to be(true)
+          end
+        end
+      end
+
+      it 'schedules timeout cleanup job for 1 hour' do
         expect(::Ai::DuoWorkflows::CodeReview::TimeoutWorker)
           .to receive(:perform_in)
-          .with(30.minutes, merge_request.id)
+          .with(1.hour, merge_request.id)
 
         service.execute
       end
@@ -108,7 +139,7 @@ RSpec.describe Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService, feature_
           'request_review_duo_code_review_on_mr_by_author',
           user: user,
           project: project,
-          additional_properties: { property: merge_request.id.to_s }
+          additional_properties: { property: merge_request.id.to_s, label: 'lite' }
         )
 
         service.execute
@@ -122,10 +153,20 @@ RSpec.describe Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService, feature_
           'request_review_duo_code_review_on_mr_by_non_author',
           user: user,
           project: project,
-          additional_properties: { property: merge_request.id.to_s }
+          additional_properties: { property: merge_request.id.to_s, label: 'lite' }
         )
 
         service.execute
+      end
+
+      it 'tracks the level that runs' do
+        allow(::Ai::Catalog::FoundationalFlow::CodeReview::Definition).to receive(:standard_review?)
+          .with(project, nil).and_return(true)
+
+        expect { service.execute }.to trigger_internal_events('request_review_duo_code_review_on_mr_by_non_author')
+          .with(
+            user: user, project: project, additional_properties: { property: merge_request.id.to_s, label: 'standard' }
+          )
       end
     end
 
@@ -138,16 +179,37 @@ RSpec.describe Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService, feature_
           )
         end
 
-        include_examples 'updates merge request status', 'reviewed'
+        include_examples 'updates merge request status', 'review_failed'
 
         include_examples 'adds an error note' do
           let(:expected_error_message) { ::Gitlab::Duo::CodeReview::Messages.foundational_flow_not_enabled_error }
         end
 
         include_examples 'does not track an exception for known failures'
+
+        it 'does not repair the service account' do
+          expect(::Ai::Catalog::Flows::CascadeSyncFoundationalFlowsWorker).not_to receive(:perform_async)
+
+          service.execute
+        end
       end
 
-      context 'when code review flow is enabled but service account is not available' do
+      context 'when the flow chain limit stops the review' do
+        let(:create_and_start_service_result) do
+          ServiceResponse.error(message: 'workflow chain is too deep', reason: :trigger_depth_exceeded)
+        end
+
+        include_examples 'updates merge request status', 'review_failed'
+
+        include_examples 'adds an error note' do
+          let(:expected_error_message) { ::Gitlab::Duo::CodeReview::Messages.flow_chain_limit_error }
+        end
+
+        include_examples 'does not track an exception for known failures'
+      end
+
+      context 'when code review flow is enabled but service account is not available',
+        :clean_gitlab_redis_shared_state do
         let(:create_and_start_service_result) do
           ServiceResponse.error(
             message: 'Could not resolve the service account for this flow',
@@ -155,13 +217,91 @@ RSpec.describe Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService, feature_
           )
         end
 
-        include_examples 'updates merge request status', 'reviewed'
+        let_it_be(:group_owner) { create(:user, owner_of: project.root_ancestor) }
+
+        before do
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?)
+            .with(group_owner, :create_ai_foundational_flow_item_consumer, project.root_ancestor).and_return(true)
+        end
+
+        include_examples 'updates merge request status', 'review_failed'
 
         include_examples 'adds an error note' do
-          let(:expected_error_message) { ::Gitlab::Duo::CodeReview::Messages.missing_service_account_error }
+          let(:expected_error_message) { ::Gitlab::Duo::CodeReview::Messages.service_account_setup_started }
         end
 
         include_examples 'does not track an exception for known failures'
+
+        context 'when the repair was already queued' do
+          before do
+            Gitlab::ExclusiveLease.new("duo_code_review_repair:#{project.root_ancestor.id}", timeout: 1.day.to_i)
+              .try_obtain
+          end
+
+          include_examples 'adds an error note' do
+            let(:expected_error_message) { ::Gitlab::Duo::CodeReview::Messages.missing_service_account_error }
+          end
+        end
+
+        it 'repairs the service account once as an active owner of the top-level group' do
+          expect(::Ai::Catalog::Flows::CascadeSyncFoundationalFlowsWorker)
+            .to receive(:perform_async_from_start).once.with(project.root_ancestor.id, group_owner.id)
+
+          2.times { service.execute }
+        end
+
+        shared_examples 'does not repair the service account' do
+          it 'posts the missing service account note' do
+            expect(::Ai::Catalog::Flows::CascadeSyncFoundationalFlowsWorker).not_to receive(:perform_async)
+
+            service.execute
+
+            expect(merge_request.notes.non_diff_notes.last.note)
+              .to eq(::Gitlab::Duo::CodeReview::Messages.missing_service_account_error)
+          end
+        end
+
+        context 'when no owner of the top-level group can repair it' do
+          let_it_be(:group) { create(:group) }
+
+          before do
+            allow(merge_request.project).to receive(:root_ancestor).and_return(group)
+          end
+
+          it_behaves_like 'does not repair the service account'
+
+          context 'with a blocked owner' do
+            before_all { create(:user, :blocked, owner_of: group) }
+
+            it_behaves_like 'does not repair the service account'
+          end
+
+          context 'with a service account owner' do
+            before_all { create(:user, :service_account, owner_of: group) }
+
+            it_behaves_like 'does not repair the service account'
+          end
+
+          context 'with an owner who cannot create the flow consumer' do
+            let_it_be(:owner) { create(:user, owner_of: group) }
+
+            before do
+              allow(Ability).to receive(:allowed?)
+                .with(owner, :create_ai_foundational_flow_item_consumer, group).and_return(false)
+            end
+
+            it_behaves_like 'does not repair the service account'
+          end
+        end
+
+        context 'when the project is in a personal namespace' do
+          before do
+            allow(merge_request.project).to receive(:root_ancestor).and_return(create(:namespace))
+          end
+
+          it_behaves_like 'does not repair the service account'
+        end
       end
 
       context 'when user has exceeded usage quota' do
@@ -172,7 +312,7 @@ RSpec.describe Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService, feature_
           )
         end
 
-        include_examples 'updates merge request status', 'reviewed'
+        include_examples 'updates merge request status', 'review_failed'
 
         include_examples 'adds an error note' do
           let(:expected_error_message) { ::Gitlab::Duo::CodeReview::Messages.usage_quota_exceeded_error }
@@ -189,7 +329,7 @@ RSpec.describe Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService, feature_
           )
         end
 
-        include_examples 'updates merge request status', 'reviewed'
+        include_examples 'updates merge request status', 'review_failed'
 
         include_examples 'adds an error note' do
           let(:expected_error_message) { ::Gitlab::Duo::CodeReview::Messages.namespace_missing_error(user) }
@@ -206,7 +346,7 @@ RSpec.describe Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService, feature_
           )
         end
 
-        include_examples 'updates merge request status', 'reviewed'
+        include_examples 'updates merge request status', 'review_failed'
 
         include_examples 'adds an error note' do
           let(:expected_error_message) do
@@ -225,7 +365,7 @@ RSpec.describe Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService, feature_
           )
         end
 
-        include_examples 'updates merge request status', 'reviewed'
+        include_examples 'updates merge request status', 'review_failed'
 
         include_examples 'adds an error note' do
           let(:expected_error_message) { ::Gitlab::Duo::CodeReview::Messages.workload_creation_error }
@@ -242,7 +382,7 @@ RSpec.describe Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService, feature_
           )
         end
 
-        include_examples 'updates merge request status', 'reviewed'
+        include_examples 'updates merge request status', 'review_failed'
 
         include_examples 'adds an error note' do
           let(:expected_error_message) { ::Gitlab::Duo::CodeReview::Messages.workload_creation_error }
@@ -259,7 +399,7 @@ RSpec.describe Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService, feature_
           )
         end
 
-        include_examples 'updates merge request status', 'reviewed'
+        include_examples 'updates merge request status', 'review_failed'
 
         include_examples 'adds an error note' do
           let(:expected_error_message) { ::Gitlab::Duo::CodeReview::Messages.feature_unavailable_error }
@@ -276,7 +416,7 @@ RSpec.describe Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService, feature_
           )
         end
 
-        include_examples 'updates merge request status', 'reviewed'
+        include_examples 'updates merge request status', 'review_failed'
 
         include_examples 'adds an error note' do
           let(:expected_error_message) { ::Gitlab::Duo::CodeReview::Messages.invalid_token_error }
@@ -293,10 +433,27 @@ RSpec.describe Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService, feature_
           )
         end
 
-        include_examples 'updates merge request status', 'reviewed'
+        include_examples 'updates merge request status', 'review_failed'
 
         include_examples 'adds an error note' do
           let(:expected_error_message) { ::Gitlab::Duo::CodeReview::Messages.invalid_token_error }
+        end
+
+        include_examples 'does not track an exception for known failures'
+      end
+
+      context 'when the service account cannot be added to the project' do
+        let(:create_and_start_service_result) do
+          ServiceResponse.error(
+            message: 'Failed to add service account as developer',
+            reason: :service_account_error
+          )
+        end
+
+        include_examples 'updates merge request status', 'review_failed'
+
+        include_examples 'adds an error note' do
+          let(:expected_error_message) { ::Gitlab::Duo::CodeReview::Messages.missing_service_account_error }
         end
 
         include_examples 'does not track an exception for known failures'
@@ -310,7 +467,7 @@ RSpec.describe Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService, feature_
           )
         end
 
-        include_examples 'updates merge request status', 'reviewed'
+        include_examples 'updates merge request status', 'review_failed'
 
         include_examples 'adds an error note' do
           let(:expected_error_message) { ::Gitlab::Duo::CodeReview::Messages.source_ref_not_found_error }
@@ -327,7 +484,7 @@ RSpec.describe Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService, feature_
           )
         end
 
-        include_examples 'updates merge request status', 'reviewed'
+        include_examples 'updates merge request status', 'review_failed'
 
         include_examples 'adds an error note' do
           let(:expected_error_message) { ::Gitlab::Duo::CodeReview::Messages.could_not_start_workflow_error }
@@ -354,7 +511,7 @@ RSpec.describe Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService, feature_
         end
       end
 
-      include_examples 'updates merge request status', 'reviewed'
+      include_examples 'updates merge request status', 'review_failed'
 
       include_examples 'adds an error note' do
         let(:expected_error_message) { ::Gitlab::Duo::CodeReview::Messages.exception_when_starting_workflow_error }
@@ -373,6 +530,8 @@ RSpec.describe Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService, feature_
       end
 
       it 'creates a todo for the merge request' do
+        project.add_developer(merge_request.author)
+
         expect { service.execute }
           .to change { Todo.count }.by(1)
 
@@ -399,7 +558,7 @@ RSpec.describe Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService, feature_
           .and_raise(exception)
       end
 
-      include_examples 'updates merge request status', 'reviewed'
+      include_examples 'updates merge request status', 'review_failed'
 
       include_examples 'adds an error note' do
         let(:expected_error_message) { ::Gitlab::Duo::CodeReview::Messages.exception_when_starting_workflow_error }
@@ -421,6 +580,54 @@ RSpec.describe Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService, feature_
 
         service.execute
       end
+    end
+  end
+
+  context 'with a parent workflow' do
+    subject(:service) do
+      described_class.new(user: user, merge_request: merge_request, parent_workflow: parent_workflow)
+    end
+
+    let_it_be(:parent_workflow) { create(:duo_workflows_workflow, project: project, user: user) }
+
+    it 'starts the review as a child of the parent workflow' do
+      expect(::Ai::DuoWorkflows::CreateAndStartWorkflowService).to receive(:new)
+        .with(hash_including(parent_workflow: parent_workflow))
+        .and_return(instance_double(::Ai::DuoWorkflows::CreateAndStartWorkflowService,
+          execute: ServiceResponse.error(message: 'workflow chain is too deep', reason: :trigger_depth_exceeded)))
+
+      service.execute
+    end
+  end
+
+  context 'with a level' do
+    using RSpec::Parameterized::TableSyntax
+
+    subject(:service) { described_class.new(user: user, merge_request: merge_request, level: level) }
+
+    where(:level, :sent_level) do
+      'standard' | 'standard'
+      'lite'     | 'lite'
+    end
+
+    with_them do
+      it 'passes the level in code_review_context' do
+        expect(::Ai::DuoWorkflows::CreateAndStartWorkflowService).to receive(:new)
+          .with(hash_including(additional_context: [
+            { 'Category' => 'code_review_context', 'Content' => Gitlab::Json.dump(depth: sent_level) }
+          ]))
+          .and_return(instance_double(::Ai::DuoWorkflows::CreateAndStartWorkflowService,
+            execute: ServiceResponse.error(message: 'failed', reason: :start_workflow)))
+
+        service.execute
+      end
+    end
+  end
+
+  context 'with an unknown level' do
+    it 'raises an error' do
+      expect { described_class.new(user: user, merge_request: merge_request, level: 'deeper') }
+        .to raise_error(ArgumentError, 'Unknown code review level: deeper')
     end
   end
 end

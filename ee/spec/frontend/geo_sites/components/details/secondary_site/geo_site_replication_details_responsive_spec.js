@@ -1,6 +1,7 @@
 import { GlLink } from '@gitlab/ui';
 import { shallowMountExtended, extendedWrapper } from 'helpers/vue_test_utils_helper';
 import GeoSiteProgressBar from 'ee/geo_sites/components/details/geo_site_progress_bar.vue';
+import GeoSiteReplicableTitle from 'ee/geo_sites/components/details/geo_site_replicable_title.vue';
 import GeoSiteReplicationDetailsResponsive from 'ee/geo_sites/components/details/secondary_site/geo_site_replication_details_responsive.vue';
 
 describe('GeoSiteReplicationDetailsResponsive', () => {
@@ -20,6 +21,7 @@ describe('GeoSiteReplicationDetailsResponsive', () => {
       scopedSlots: {
         ...slots,
       },
+      stubs: { GeoSiteReplicableTitle },
     });
   };
 
@@ -31,6 +33,7 @@ describe('GeoSiteReplicationDetailsResponsive', () => {
     extendedWrapper(findReplicationDetailsItems().at(0)).findByTestId('verification-status');
   const findReplicableComponent = () => wrapper.findByTestId('replicable-component');
   const findReplicableComponentLink = () => findReplicableComponent().findComponent(GlLink);
+  const findGroupToggle = () => wrapper.findComponent(GeoSiteReplicableTitle);
 
   describe('template', () => {
     describe('with default slots', () => {
@@ -128,6 +131,92 @@ describe('GeoSiteReplicationDetailsResponsive', () => {
           it(`does not render GlLink to secondary replication view`, () => {
             expect(findReplicableComponentLink().exists()).toBe(false);
           });
+        });
+      });
+    });
+
+    describe('with a replicable group', () => {
+      const MOCK_GROUP_ITEM = {
+        dataTypeTitle: 'File',
+        namePlural: 'uploads',
+        titlePlural: 'Uploads',
+        replicationView: null,
+        syncValues: { total: 30, success: 20, failed: 5 },
+        verificationValues: null,
+        children: [
+          {
+            dataTypeTitle: 'File',
+            namePlural: 'group_uploads',
+            titlePlural: 'Group Uploads',
+            replicationView: '/admin/geo/sites/42/replication/group_uploads',
+            syncValues: { total: 10, success: 10, failed: 0 },
+            verificationValues: null,
+          },
+          {
+            dataTypeTitle: 'File',
+            namePlural: 'project_uploads',
+            titlePlural: 'Project Uploads',
+            replicationView: '/admin/geo/sites/42/replication/project_uploads',
+            syncValues: { total: 20, success: 10, failed: 5 },
+            verificationValues: null,
+          },
+        ],
+      };
+
+      describe('when the group is collapsed', () => {
+        beforeEach(() => {
+          createComponent({ replicationItems: [MOCK_GROUP_ITEM], siteId: 42 });
+        });
+
+        it('renders only the group row', () => {
+          expect(findReplicationDetailsItems()).toHaveLength(1);
+          expect(findGroupToggle().props()).toMatchObject({
+            item: MOCK_GROUP_ITEM,
+            expanded: false,
+          });
+        });
+
+        describe('when the group is toggled', () => {
+          beforeEach(() => {
+            findGroupToggle().vm.$emit('toggle');
+          });
+
+          it('emits toggle-group with the item', () => {
+            expect(wrapper.emitted('toggle-group')).toStrictEqual([[MOCK_GROUP_ITEM]]);
+          });
+        });
+      });
+
+      describe('when the group is expanded', () => {
+        beforeEach(() => {
+          createComponent({
+            replicationItems: [MOCK_GROUP_ITEM],
+            siteId: 42,
+            expandedGroups: ['uploads'],
+          });
+        });
+
+        it('renders the group row followed by an indented row per child', () => {
+          expect(findReplicationDetailsItems()).toHaveLength(3);
+          expect(findGroupToggle().props('expanded')).toBe(true);
+          expect(
+            findReplicationDetailsItems().wrappers.map((w) => w.classes('gl-ml-6')),
+          ).toStrictEqual([false, true, true]);
+        });
+
+        it('renders a sync progress bar per child with its own target', () => {
+          expect(
+            findReplicationDetailsItems().wrappers.map((item) =>
+              extendedWrapper(item)
+                .findByTestId('sync-status')
+                .findComponent(GeoSiteProgressBar)
+                .props('target'),
+            ),
+          ).toStrictEqual([
+            'sync-progress-42-uploads',
+            'sync-progress-42-group_uploads',
+            'sync-progress-42-project_uploads',
+          ]);
         });
       });
     });

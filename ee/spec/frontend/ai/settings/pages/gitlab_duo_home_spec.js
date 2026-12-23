@@ -1,5 +1,5 @@
 import { shallowMount } from '@vue/test-utils';
-import { stubComponent } from 'helpers/stub_component';
+import FunctionalVerificationsCard from 'ee/ai/settings/components/functional_verifications/functional_verifications_card.vue';
 import CodeSuggestionsUsage from 'ee/usage_quotas/code_suggestions/components/code_suggestions_usage.vue';
 import HealthCheckList from 'ee/usage_quotas/code_suggestions/components/health_check_list.vue';
 import DuoSeatUtilizationInfoCard from 'ee/ai/settings/components/duo_seat_utilization_info_card.vue';
@@ -11,6 +11,7 @@ import DuoUsageAnalyticsCard from 'ee/ai/settings/components/duo_usage_analytics
 import SeedExternalAgents from 'ee/ai/settings/components/seed_external_agents.vue';
 import { DUO_CORE, DUO_PRO, DUO_ENTERPRISE } from 'ee/constants/duo';
 import { GITLAB_CREDITS } from 'ee/constants/billings';
+import { stubComponent } from 'helpers/stub_component';
 
 describe('GitLab Duo Home', () => {
   const defaultSlotProps = {
@@ -25,26 +26,26 @@ describe('GitLab Duo Home', () => {
   const createComponent = ({
     isSaaS = true,
     isAdminInstanceDuoHome = false,
-    canManageSelfHostedModels = false,
-    canManageInstanceModelSelection = false,
+    agenticChatVerificationCheckEnabled = false,
+    canReadSelfHostedModels = false,
+    canReadModelSelection = false,
     customSlotProps = {},
     duoInstanceModelSelectionPath = '/admin/gitlab_duo/model_selection',
     modelSwitchingEnabled = false,
     modelSwitchingPath = 'groups/test/-/settings/gitlab_duo/model_selection',
     gitlabCreditsDashboardPath = '',
-    glFeatures = {},
   } = {}) => {
     wrapper = shallowMount(GitlabDuoHome, {
       provide: {
         isSaaS,
         isAdminInstanceDuoHome,
-        canManageSelfHostedModels,
+        agenticChatVerificationCheckEnabled,
+        canReadSelfHostedModels,
         duoInstanceModelSelectionPath,
         modelSwitchingEnabled,
         modelSwitchingPath,
-        canManageInstanceModelSelection,
+        canReadModelSelection,
         gitlabCreditsDashboardPath,
-        glFeatures,
       },
       stubs: {
         CodeSuggestionsUsage: stubComponent(CodeSuggestionsUsage, {
@@ -65,6 +66,7 @@ describe('GitLab Duo Home', () => {
 
   const findCodeSuggestionsUsage = () => wrapper.findComponent(CodeSuggestionsUsage);
   const findHealthCheckList = () => wrapper.findComponent(HealthCheckList);
+  const findFunctionalVerificationsCard = () => wrapper.findComponent(FunctionalVerificationsCard);
   const findDuoSeatUtilizationInfoCard = () => wrapper.findComponent(DuoSeatUtilizationInfoCard);
   const findDuoModelsConfigurationCard = () =>
     wrapper.findComponent(DuoModelsConfigurationInfoCard);
@@ -88,7 +90,7 @@ describe('GitLab Duo Home', () => {
 
     describe('when its the group settings Duo page', () => {
       beforeEach(() => {
-        createComponent({ provide: { isSaaS: true, isAdminInstanceDuoHome: false } });
+        createComponent({ isSaaS: true, isAdminInstanceDuoHome: false });
       });
 
       it('renders the correct base components', () => {
@@ -166,43 +168,89 @@ describe('GitLab Duo Home', () => {
 
     describe('model switching card', () => {
       describe('with Duo Self-Hosted', () => {
-        it('renders card when `canManageSelfHostedModels` is true', () => {
-          createComponent({
-            isSaaS: false,
-            isAdminInstanceDuoHome: true,
-            canManageSelfHostedModels: true,
+        describe('when `canReadSelfHostedModels` is true', () => {
+          beforeEach(() => {
+            createComponent({
+              isSaaS: false,
+              isAdminInstanceDuoHome: true,
+              canReadSelfHostedModels: true,
+            });
           });
 
-          const duoSelfHostedCard = findDuoModelsConfigurationCard();
-          expect(duoSelfHostedCard.props('duoModelsConfigurationProps')).toMatchObject({
-            header: 'GitLab Duo Self-Hosted',
-            description: 'Assign self-hosted models to specific AI-native features.',
-            buttonText: 'Configure GitLab Duo Self-Hosted',
-            path: '/admin/gitlab_duo/model_selection',
+          it('renders card', () => {
+            const duoSelfHostedCard = findDuoModelsConfigurationCard();
+            expect(duoSelfHostedCard.props('duoModelsConfigurationProps')).toMatchObject({
+              header: 'GitLab Duo Self-Hosted',
+              description: 'Assign self-hosted models to specific AI-native features.',
+              buttonText: 'Configure GitLab Duo Self-Hosted',
+              path: '/admin/gitlab_duo/model_selection',
+            });
           });
         });
 
-        it('does not render card when `canManageSelfHostedModels` is false', () => {
-          createComponent({
-            provide: {
+        describe('when `canReadSelfHostedModels` is false', () => {
+          beforeEach(() => {
+            createComponent({
               isSaaS: false,
               isAdminInstanceDuoHome: true,
-              canManageSelfHostedModels: false,
-            },
+              canReadSelfHostedModels: false,
+            });
           });
 
-          expect(findDuoModelsConfigurationCard().exists()).toBe(false);
+          it('does not render card', () => {
+            expect(findDuoModelsConfigurationCard().exists()).toBe(false);
+          });
         });
       });
 
       describe('with instance-level model selection', () => {
-        it('renders the card when `canManageInstanceModelSelection` is true', () => {
+        describe('when `canReadModelSelection` is true', () => {
+          beforeEach(() => {
+            createComponent({
+              isSaaS: false,
+              isAdminInstanceDuoHome: true,
+              canReadModelSelection: true,
+            });
+          });
+
+          it('renders the card', () => {
+            const duoSelfHostedCard = findDuoModelsConfigurationCard();
+            expect(duoSelfHostedCard.props('duoModelsConfigurationProps')).toMatchObject({
+              header: 'Model selection',
+              description:
+                'Assign self-hosted or cloud-connected models to use with specific AI-native features.',
+              buttonText: 'Manage models',
+              path: '/admin/gitlab_duo/model_selection',
+            });
+          });
+        });
+
+        describe('when `canReadModelSelection` is false', () => {
+          beforeEach(() => {
+            createComponent({
+              isSaaS: false,
+              isAdminInstanceDuoHome: true,
+              canReadModelSelection: false,
+            });
+          });
+
+          it('does not render the card', () => {
+            expect(findDuoModelsConfigurationCard().exists()).toBe(false);
+          });
+        });
+      });
+
+      describe('when `canReadModelSelection` and `canReadSelfHostedModels` are true', () => {
+        beforeEach(() => {
           createComponent({
             isSaaS: false,
             isAdminInstanceDuoHome: true,
-            canManageInstanceModelSelection: true,
+            canReadSelfHostedModels: true,
+            canReadModelSelection: true,
           });
+        });
 
+        it('renders the card', () => {
           const duoSelfHostedCard = findDuoModelsConfigurationCard();
           expect(duoSelfHostedCard.props('duoModelsConfigurationProps')).toMatchObject({
             header: 'Model selection',
@@ -211,34 +259,6 @@ describe('GitLab Duo Home', () => {
             buttonText: 'Manage models',
             path: '/admin/gitlab_duo/model_selection',
           });
-        });
-
-        it('does not render the card when `canManageInstanceModelSelection` is false', () => {
-          createComponent({
-            isSaaS: false,
-            isAdminInstanceDuoHome: true,
-            canManageInstanceModelSelection: false,
-          });
-
-          expect(findDuoModelsConfigurationCard().exists()).toBe(false);
-        });
-      });
-
-      it('renders the card when `canManageInstanceModelSelection` and `canManageSelfHostedModels` are true', () => {
-        createComponent({
-          isSaaS: false,
-          isAdminInstanceDuoHome: true,
-          canManageSelfHostedModels: true,
-          canManageInstanceModelSelection: true,
-        });
-
-        const duoSelfHostedCard = findDuoModelsConfigurationCard();
-        expect(duoSelfHostedCard.props('duoModelsConfigurationProps')).toMatchObject({
-          header: 'Model selection',
-          description:
-            'Assign self-hosted or cloud-connected models to use with specific AI-native features.',
-          buttonText: 'Manage models',
-          path: '/admin/gitlab_duo/model_selection',
         });
       });
     });
@@ -251,48 +271,103 @@ describe('GitLab Duo Home', () => {
     expect(findDuoSeatUtilizationInfoCard().props()).toMatchObject(defaultSlotProps);
   });
 
+  describe('functional verifications card', () => {
+    describe('when self-managed, on the admin page, and the check is enabled', () => {
+      beforeEach(() => {
+        createComponent({
+          isSaaS: false,
+          isAdminInstanceDuoHome: true,
+          agenticChatVerificationCheckEnabled: true,
+        });
+      });
+
+      it('is rendered', () => {
+        expect(findFunctionalVerificationsCard().exists()).toBe(true);
+      });
+    });
+
+    describe('when the check is disabled', () => {
+      beforeEach(() => {
+        createComponent({
+          isSaaS: false,
+          isAdminInstanceDuoHome: true,
+          agenticChatVerificationCheckEnabled: false,
+        });
+      });
+
+      it('is not rendered', () => {
+        expect(findFunctionalVerificationsCard().exists()).toBe(false);
+      });
+    });
+
+    describe('when not on the admin page', () => {
+      beforeEach(() => {
+        createComponent({
+          isSaaS: false,
+          isAdminInstanceDuoHome: false,
+          agenticChatVerificationCheckEnabled: true,
+        });
+      });
+
+      it('is not rendered', () => {
+        expect(findFunctionalVerificationsCard().exists()).toBe(false);
+      });
+    });
+
+    it('is not rendered on SaaS', () => {
+      createComponent({
+        isSaaS: true,
+        isAdminInstanceDuoHome: true,
+        agenticChatVerificationCheckEnabled: true,
+      });
+
+      expect(findFunctionalVerificationsCard().exists()).toBe(false);
+    });
+  });
+
   describe('duo usage analytics card', () => {
     const findDuoUsageAnalyticsCard = () => wrapper.findComponent(DuoUsageAnalyticsCard);
 
-    it('is rendered when gitlabCreditsDashboardPath is provided', () => {
-      createComponent({ gitlabCreditsDashboardPath: '/due-usage-url' });
-      expect(findDuoUsageAnalyticsCard().exists()).toBe(true);
+    describe('when gitlabCreditsDashboardPath is provided', () => {
+      beforeEach(() => {
+        createComponent({ gitlabCreditsDashboardPath: '/due-usage-url' });
+      });
+
+      it('is rendered', () => {
+        expect(findDuoUsageAnalyticsCard().exists()).toBe(true);
+      });
     });
 
-    it('is not rendered when gitlabCreditsDashboardPath is absent', () => {
-      createComponent({ gitlabCreditsDashboardPath: null });
-      expect(wrapper.findComponent(DuoUsageAnalyticsCard).exists()).toBe(false);
+    describe('when gitlabCreditsDashboardPath is absent', () => {
+      beforeEach(() => {
+        createComponent({ gitlabCreditsDashboardPath: null });
+      });
+
+      it('is not rendered', () => {
+        expect(wrapper.findComponent(DuoUsageAnalyticsCard).exists()).toBe(false);
+      });
     });
   });
 
   describe('duo governance info card', () => {
-    it('is rendered when flag is enabled and not on admin page', () => {
-      createComponent({
-        glFeatures: { gitlabDuoGovernanceSettings: true },
-        isAdminInstanceDuoHome: false,
+    describe('when not on admin page', () => {
+      beforeEach(() => {
+        createComponent({ isAdminInstanceDuoHome: false });
       });
-      expect(findDuoGovernanceInfoCard().exists()).toBe(true);
+
+      it('is rendered', () => {
+        expect(findDuoGovernanceInfoCard().exists()).toBe(true);
+      });
     });
 
-    it('is not rendered when flag is disabled', () => {
-      createComponent({
-        glFeatures: { gitlabDuoGovernanceSettings: false },
-        isAdminInstanceDuoHome: false,
+    describe('when on the admin page', () => {
+      beforeEach(() => {
+        createComponent({ isAdminInstanceDuoHome: true });
       });
-      expect(findDuoGovernanceInfoCard().exists()).toBe(false);
-    });
 
-    it('is not rendered when on the admin page', () => {
-      createComponent({
-        glFeatures: { gitlabDuoGovernanceSettings: true },
-        isAdminInstanceDuoHome: true,
+      it('is not rendered', () => {
+        expect(findDuoGovernanceInfoCard().exists()).toBe(false);
       });
-      expect(findDuoGovernanceInfoCard().exists()).toBe(false);
-    });
-
-    it('is not rendered when flag is absent', () => {
-      createComponent({ glFeatures: {}, isAdminInstanceDuoHome: false });
-      expect(findDuoGovernanceInfoCard().exists()).toBe(false);
     });
   });
 

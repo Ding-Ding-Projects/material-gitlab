@@ -2,10 +2,10 @@
 
 require 'spec_helper'
 
-RSpec.describe Deployment, feature_category: :continuous_delivery do
+RSpec.describe Deployment, :with_current_organization, feature_category: :continuous_delivery do
   subject { build(:deployment) }
 
-  let_it_be(:project) { create(:project, :repository) }
+  let_it_be(:project) { create(:project, :repository, organization: current_organization) }
   let_it_be_with_reload(:environment) { create(:environment, project: project) }
   let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
   let_it_be(:pipeline_b) { create(:ci_pipeline, project: project) }
@@ -67,7 +67,7 @@ RSpec.describe Deployment, feature_category: :continuous_delivery do
   describe 'modules' do
     it_behaves_like 'AtomicInternalId' do
       # Use a fresh project specifically for these IID tests
-      let_it_be(:iid_test_project) { create(:project, :repository) }
+      let_it_be(:iid_test_project) { create(:project, :repository, organization: current_organization) }
       let_it_be(:iid_test_environment) { create(:environment, project: iid_test_project) }
       let_it_be(:iid_test_deployable) { create(:ci_build, project: iid_test_project) }
 
@@ -482,21 +482,6 @@ RSpec.describe Deployment, feature_category: :continuous_delivery do
       end
     end
 
-    describe '.find_successful_deployment!' do
-      before do
-        deployment.update!(status: :success, finished_at: Time.zone.now)
-      end
-
-      it 'returns a successful deployment' do
-        expect(described_class.find_successful_deployment!(deployment.iid)).to eq(deployment)
-      end
-
-      it 'raises when no deployment is found' do
-        expect { described_class.find_successful_deployment!(-1) }
-          .to raise_error(ActiveRecord::RecordNotFound)
-      end
-    end
-
     describe '.jobs' do
       subject { described_class.jobs }
 
@@ -562,7 +547,7 @@ RSpec.describe Deployment, feature_category: :continuous_delivery do
     describe '.for_environment_name' do
       subject { described_class.for_environment_name(project, environment_name) }
 
-      let_it_be(:other_project) { create(:project, :repository) }
+      let_it_be(:other_project) { create(:project, :repository, organization: current_organization) }
       let_it_be(:other_production) { create(:environment, :production, project: other_project) }
 
       let(:environment_name) { production.name }
@@ -1308,7 +1293,7 @@ RSpec.describe Deployment, feature_category: :continuous_delivery do
     end
 
     context 'when each job status is passed' do
-      Deployment.statuses.each do |starting_status, _|
+      Deployment.statuses.each_key do |starting_status|
         Ci::HasStatus::AVAILABLE_STATUSES.each do |status|
           it "#{starting_status} to #{status} does not cause an error" do
             deploy.update!(status: starting_status)
@@ -1499,7 +1484,7 @@ RSpec.describe Deployment, feature_category: :continuous_delivery do
     end
 
     context 'when each job status is passed' do
-      Deployment.statuses.each do |starting_status, _|
+      Deployment.statuses.each_key do |starting_status|
         Ci::HasStatus::AVAILABLE_STATUSES.each do |status|
           it "#{starting_status} to #{status} does not cause an error" do
             deployment.update!(status: starting_status)
@@ -1594,13 +1579,13 @@ RSpec.describe Deployment, feature_category: :continuous_delivery do
   end
 
   describe '.fast_destroy_all' do
-    it 'cleans path_refs for destroyed environments' do
+    it 'cleans path_refs for destroyed environments and returns how many it deleted' do
       destroyed_deployments = create_list(:deployment, 2, :success, environment: environment, project: project)
       other_deployments = create_list(:deployment, 2, :success, environment: environment, project: project)
 
       (destroyed_deployments + other_deployments).each(&:create_ref)
 
-      described_class.where(id: destroyed_deployments.map(&:id)).fast_destroy_all
+      expect(described_class.where(id: destroyed_deployments.map(&:id)).fast_destroy_all).to eq(2)
 
       destroyed_deployments.each do |deployment|
         expect(project.commit(deployment.ref_path)).to be_nil
@@ -1622,6 +1607,10 @@ RSpec.describe Deployment, feature_category: :continuous_delivery do
     end
 
     context 'when repository was already removed' do
+      # The example removes the repository, so it gets its own project
+      let_it_be(:project) { create(:project, :repository, organization: current_organization) }
+      let_it_be(:environment) { create(:environment, project: project) }
+
       it 'removes deployment without any errors' do
         deployment = create(:deployment, environment: environment, project: project)
 
@@ -1630,6 +1619,21 @@ RSpec.describe Deployment, feature_category: :continuous_delivery do
 
         expect { described_class.where(id: deployment).fast_destroy_all }
           .to change { Deployment.count }.by(-1)
+      end
+    end
+
+    context 'when Gitaly refuses to delete the refs' do
+      it 'yields how many it deleted before raising' do
+        deployments = create_list(:deployment, 2, environment: environment, project: project)
+        deleted_count = nil
+
+        allow_next_instance_of(Repository) do |repository|
+          allow(repository).to receive(:delete_refs).and_raise(Gitlab::Git::ReferencesLockedError)
+        end
+
+        expect { described_class.id_in(deployments).fast_destroy_all { |row_count| deleted_count = row_count } }
+          .to raise_error(Gitlab::Git::ReferencesLockedError)
+        expect(deleted_count).to eq(2)
       end
     end
   end
@@ -1646,6 +1650,75 @@ RSpec.describe Deployment, feature_category: :continuous_delivery do
         expect { deployment.update_merge_request_metrics! }
           .to change { merge_request.reload.metrics.first_deployed_to_production_at }
           .from(nil).to(deployment.reload.finished_at)
+      end
+    end
+
+    context 'with a branch deployment after a previous deployment' do
+      let_it_be(:project) { create(:project, :repository, organization: current_organization) }
+      let_it_be(:production) { create(:environment, :production, project: project) }
+
+      let(:branch_deployment) do
+        create(:deployment, :success, project: project, environment: production, finished_at: 1.day.ago)
+        create(:deployment, :success, project: project, environment: production,
+          finished_at: Time.current.change(usec: 0))
+      end
+
+      def merge_request_merged_at(merged_at, **attributes)
+        create(:merge_request, :merged, source_project: project, target_project: project, **attributes).tap do |mr|
+          mr.metrics.update!(merged_at: merged_at)
+        end
+      end
+
+      it 'sets the metric only on merge requests merged into the ref since the previous deployment' do
+        since_previous = merge_request_merged_at(2.hours.ago, source_branch: 'since-previous', target_branch: 'master')
+        before_previous = merge_request_merged_at(2.days.ago, source_branch: 'before-previous', target_branch: 'master')
+        other_branch = merge_request_merged_at(2.hours.ago, source_branch: 'other-branch', target_branch: 'foo')
+
+        expect { branch_deployment.update_merge_request_metrics! }
+          .to change { since_previous.reload.metrics.first_deployed_to_production_at }
+          .from(nil).to(branch_deployment.finished_at)
+          .and not_change { before_previous.reload.metrics.first_deployed_to_production_at }.from(nil)
+          .and not_change { other_branch.reload.metrics.first_deployed_to_production_at }.from(nil)
+      end
+    end
+
+    context 'with a tag deployment to a production environment' do
+      let_it_be(:project) { create(:project, :repository, organization: current_organization) }
+      let_it_be(:production) { create(:environment, :production, project: project) }
+
+      let(:tag_deployment) do
+        create(:deployment, :success, project: project, environment: production, ref: 'v1.1.0', tag: true,
+          finished_at: Time.current.change(usec: 0))
+      end
+
+      let(:linked) do
+        create(:merge_request, :merged_last_month, source_project: project, target_project: project,
+          source_branch: 'linked', target_branch: 'master')
+      end
+
+      let(:not_linked) do
+        create(:merge_request, :merged_last_month, source_project: project, target_project: project,
+          source_branch: 'not-linked', target_branch: 'master')
+      end
+
+      before do
+        tag_deployment.link_merge_requests(MergeRequest.where(id: linked.id))
+      end
+
+      it 'sets the metric on the merge requests linked to the deployment' do
+        expect { tag_deployment.update_merge_request_metrics! }
+          .to change { linked.reload.metrics.first_deployed_to_production_at }
+          .from(nil).to(tag_deployment.finished_at)
+          .and not_change { not_linked.reload.metrics.first_deployed_to_production_at }.from(nil)
+      end
+
+      it 'leaves a merge request that already has the metric unchanged' do
+        first_deployed_at = 2.days.ago.change(usec: 0)
+        linked.metrics.update!(first_deployed_to_production_at: first_deployed_at)
+
+        expect { tag_deployment.update_merge_request_metrics! }
+          .not_to change { linked.reload.metrics.first_deployed_to_production_at }
+          .from(first_deployed_at)
       end
     end
 

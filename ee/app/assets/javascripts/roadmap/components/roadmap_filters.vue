@@ -152,8 +152,8 @@ export default {
         terms-as-tokens
         recent-searches-storage-key="epics"
         class="gl-grow"
-        @onFilter="handleFilterEpics"
-        @onSort="handleSortEpics"
+        @on-filter="handleFilterEpics"
+        @on-sort="handleSortEpics"
       />
       <gl-button
         icon="settings"

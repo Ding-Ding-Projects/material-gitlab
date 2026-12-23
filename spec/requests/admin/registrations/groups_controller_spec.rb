@@ -9,19 +9,6 @@ RSpec.describe Admin::Registrations::GroupsController, feature_category: :onboar
   describe 'GET /admin/registrations/groups/new' do
     subject(:get_new) { get new_admin_registrations_group_path }
 
-    context 'when on a Dedicated instance' do
-      before do
-        stub_application_setting(gitlab_dedicated_instance: true)
-        sign_in(admin)
-      end
-
-      it 'returns not found', :enable_admin_mode do
-        get_new
-
-        expect(response).to have_gitlab_http_status(:not_found)
-      end
-    end
-
     context 'with an unauthenticated user' do
       it 'redirects to sign in' do
         get_new
@@ -95,7 +82,8 @@ RSpec.describe Admin::Registrations::GroupsController, feature_category: :onboar
         before do
           # Group + project creation exceeds the default 100-query limit.
           # See https://gitlab.com/gitlab-org/gitlab/-/issues/583774
-          allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(135)
+          # +3 for the Duo settings that decide whether the project gets foundational flows (EE).
+          allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(Gitlab.ee? ? 138 : 135)
         end
 
         it 'creates a group and project' do
@@ -292,6 +280,18 @@ RSpec.describe Admin::Registrations::GroupsController, feature_category: :onboar
         post_create
 
         expect(response).to redirect_to(new_user_session_path)
+      end
+    end
+
+    context 'when admin mode is not enabled' do
+      before do
+        sign_in(admin)
+      end
+
+      it 'redirects to admin mode login' do
+        post_create
+
+        expect(response).to redirect_to(new_admin_session_path)
       end
     end
   end

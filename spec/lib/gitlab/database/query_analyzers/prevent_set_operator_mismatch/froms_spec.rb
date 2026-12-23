@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'pg_query'
+require_relative '../../../../../support/helpers/prevent_set_operator_mismatch_helper'
 
 RSpec.describe Gitlab::Database::QueryAnalyzers::PreventSetOperatorMismatch::Froms,
   feature_category: :cell do
@@ -38,7 +40,7 @@ RSpec.describe Gitlab::Database::QueryAnalyzers::PreventSetOperatorMismatch::Fro
         SQL
       end
 
-      it do
+      it 'returns the joined tables' do
         is_expected.to match({
           'namespaces' => an_instance_of(PgQuery::RangeVar),
           'organizations' => an_instance_of(PgQuery::RangeVar)
@@ -54,7 +56,7 @@ RSpec.describe Gitlab::Database::QueryAnalyzers::PreventSetOperatorMismatch::Fro
         SQL
       end
 
-      it do
+      it 'returns the joined tables by alias' do
         is_expected.to match({
           'ns' => an_instance_of(PgQuery::RangeVar),
           'o' => an_instance_of(PgQuery::RangeVar)

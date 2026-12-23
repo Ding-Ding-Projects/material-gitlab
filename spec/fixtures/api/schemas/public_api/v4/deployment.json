@@ -24,6 +24,7 @@
         { "$ref": "user/basic.json" }
       ]
     },
+    "environment": { "$ref": "basic_environment.json" },
     "deployable": {
       "oneOf": [
         { "type": "null" },

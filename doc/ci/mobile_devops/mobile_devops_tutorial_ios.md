@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Mobile DevOps
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 'Tutorial: Build iOS apps with GitLab Mobile DevOps'
 ---
 
@@ -26,7 +26,7 @@ Before you start this tutorial, make sure you have:
 ## Set up your build environment
 
 Use [GitLab-hosted runners](../runners/_index.md),
-or set up [self-managed runners](https://docs.gitlab.com/runner/#use-self-managed-runners)
+or set up [self-managed runners](https://docs.gitlab.com/runner/#self-managed-runners)
 for complete control over the build environment.
 
 1. Create a `.gitlab-ci.yml` file in your repository root.
@@ -120,18 +120,18 @@ Prerequisites:
 
 To create an iOS distribution with the Apple Store integration and fastlane:
 
-1. Generate an API Key for App Store Connect API. In the Apple App Store Connect portal, [generate a new private key for your project](https://developer.apple.com/documentation/appstoreconnectapi/creating_api_keys_for_app_store_connect_api).
+1. Generate an API Key for App Store Connect API. In the Apple App Store Connect portal, [generate a new private key for your project](https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api).
 1. Enable the Apple App Store Connect integration:
-   1. In the top bar, select **Search or go to** and find your project.
-   1. Select **Settings** > **Integrations**.
+   1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+   1. Select {{< ui text="Settings" >}} > {{< ui text="Integrations" >}}.
    1. Select **Apple App Store Connect**.
-   1. Under **Enable integration**, select the **Active** checkbox.
+   1. Under {{< ui text="Enable integration" >}}, select the {{< ui text="Active" >}} checkbox.
    1. Provide the Apple App Store Connect configuration information:
-      - **Issuer ID**: The Apple App Store Connect issuer ID.
-      - **Key ID**: The key ID of the generated private key.
-      - **Private key**: The generated private key. You can download this key only once.
-      - **Protected branches and tags only**: Enable to set variables on protected branches and tags only.
-   1. Select **Save changes**.
+      - {{< ui text="AppleAppStore|Apple App Store Connect issuer ID" >}}
+      - {{< ui text="AppleAppStore|Apple App Store Connect key ID" >}}: The key ID of the generated private key.
+      - {{< ui text="AppleAppStore|The Apple App Store Connect Private Key (.p8)" >}}: You can download this key only once.
+      - {{< ui text="AppleAppStore|Protected branches and tags only" >}}: Enable to set variables on protected branches and tags only.
+   1. Select {{< ui text="Save changes" >}}.
 1. Add the release step to your pipeline and fastlane configuration.
 
 The following is a sample `fastlane/Fastfile`:

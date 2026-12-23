@@ -14,7 +14,7 @@ RSpec.describe ListUserPreference do
     it { is_expected.to belong_to(:list) }
     it { is_expected.to belong_to(:user) }
 
-    it do
+    it 'validates that user_id is unique per list' do
       is_expected.to validate_uniqueness_of(:user_id).scoped_to(:list_id)
                        .with_message("should have only one list preference per user")
     end

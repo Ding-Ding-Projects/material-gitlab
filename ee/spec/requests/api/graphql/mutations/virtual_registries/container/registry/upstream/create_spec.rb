@@ -32,6 +32,46 @@ RSpec.describe 'Associates a upstream to a container virtual registry', feature_
     stub_licensed_features(container_virtual_registry: true)
   end
 
+  it_behaves_like 'authorizing granular token permissions for GraphQL',
+    :associate_container_virtual_registry_upstream do
+    let(:user) { current_user }
+    let(:boundary_object) { group }
+    let(:mutation) { graphql_mutation(:containerVirtualRegistryUpstreamCreate, mutation_params, 'errors') }
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+  end
+
+  context 'when a granular token scoped to the registry group targets an upstream in another group' do
+    let_it_be(:other_group) { create(:group) }
+    let_it_be(:upstream) { create(:virtual_registries_container_upstream, group: other_group) }
+
+    let(:assignables) do
+      ::Authz::PermissionGroups::Assignable
+        .for_permission(:associate_container_virtual_registry_upstream).map(&:name).uniq
+    end
+
+    let(:pat) do
+      create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(group), permissions: assignables)
+    end
+
+    let(:mutation) { graphql_mutation(:containerVirtualRegistryUpstreamCreate, mutation_params, 'errors') }
+
+    before_all do
+      other_group.add_owner(current_user)
+    end
+
+    # The directive only checks the boundary of `registry_id`. The group
+    # mismatch is rejected by VirtualRegistries::CreateRegistryUpstreamService,
+    # which this example pins from the token angle.
+    it 'denies the cross-group association' do
+      post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+      expect(graphql_errors).to include(
+        a_hash_including('message' => include("The resource that you are attempting to access does not exist"))
+      )
+      expect(::VirtualRegistries::Container::RegistryUpstream.where(registry: registry, upstream: upstream)).to be_empty
+    end
+  end
+
   shared_examples 'returning error message' do
     let(:mutation) { container_virtual_registry_upstream_mutation }
     let(:error_msg) do

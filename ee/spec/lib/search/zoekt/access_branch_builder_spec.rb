@@ -18,7 +18,7 @@ RSpec.describe Search::Zoekt::AccessBranchBuilder, feature_category: :global_sea
 
   before do
     allow(auth).to receive(:get_access_levels_for_feature).with('repository')
-      .and_return({ project: ::Gitlab::Access::GUEST, private_project: ::Gitlab::Access::REPORTER })
+      .and_return({ project: ::Gitlab::Access::GUEST, private_project: ::Gitlab::Access::PLANNER })
     allow(auth).to receive_messages(
       get_projects_for_user: Project.none,
       get_groups_for_user: Group.none,
@@ -59,20 +59,20 @@ RSpec.describe Search::Zoekt::AccessBranchBuilder, feature_category: :global_sea
     end
 
     context 'when current_user is authenticated but not admin' do
-      context 'when access to projects as GUEST and REPORTER' do
+      context 'when access to projects as GUEST and PLANNER' do
         before do
           allow(current_user).to receive(:can_read_all_resources?).and_return(false)
 
           guest_projects = class_double(ApplicationRecord, exists?: true, pluck_primary_key: [1, 55, 99], count: 3)
-          reporter_projects = class_double(ApplicationRecord, exists?: true, pluck_primary_key: [2], count: 1)
+          planner_projects = class_double(ApplicationRecord, exists?: true, pluck_primary_key: [2], count: 1)
 
           allow(auth).to receive(:get_projects_for_user)
             .with(hash_including(min_access_level: ::Gitlab::Access::GUEST))
             .and_return(guest_projects)
 
           allow(auth).to receive(:get_projects_for_user)
-            .with(hash_including(min_access_level: ::Gitlab::Access::REPORTER))
-            .and_return(reporter_projects)
+            .with(hash_including(min_access_level: ::Gitlab::Access::PLANNER))
+            .and_return(planner_projects)
         end
 
         it 'returns all branch types' do
@@ -84,6 +84,26 @@ RSpec.describe Search::Zoekt::AccessBranchBuilder, feature_category: :global_sea
             'public_and_internal_authorized_branch',
             'private_authorized_branch'
           )
+        end
+      end
+
+      context 'when features is not repository' do
+        let(:options) { super().merge(features: 'issues') }
+
+        before do
+          allow(current_user).to receive(:can_read_all_resources?).and_return(false)
+
+          allow(auth).to receive(:get_access_levels_for_feature).with('issues')
+            .and_return({ project: ::Gitlab::Access::GUEST, private_project: ::Gitlab::Access::REPORTER })
+        end
+
+        it 'uses the feature private-project minimum for the private branch' do
+          expect(auth).to receive(:get_projects_for_user)
+            .with(hash_including(min_access_level: ::Gitlab::Access::REPORTER)).and_return(Project.none)
+          expect(auth).to receive(:get_groups_for_user)
+            .with(hash_including(min_access_level: ::Gitlab::Access::REPORTER)).and_return(Group.none)
+
+          builder.build
         end
       end
 
@@ -128,15 +148,15 @@ RSpec.describe Search::Zoekt::AccessBranchBuilder, feature_category: :global_sea
         end
       end
 
-      context 'when access to projects as REPORTER only' do
+      context 'when access to projects as PLANNER only' do
         before do
           allow(current_user).to receive(:can_read_all_resources?).and_return(false)
 
-          reporter_projects = class_double(ApplicationRecord, exists?: true, pluck_primary_key: [2])
+          planner_projects = class_double(ApplicationRecord, exists?: true, pluck_primary_key: [2])
 
           allow(auth).to receive(:get_projects_for_user)
-            .with(hash_including(min_access_level: ::Gitlab::Access::REPORTER))
-            .and_return(reporter_projects)
+            .with(hash_including(min_access_level: ::Gitlab::Access::PLANNER))
+            .and_return(planner_projects)
         end
 
         it 'returns private auth branch types' do
@@ -150,13 +170,13 @@ RSpec.describe Search::Zoekt::AccessBranchBuilder, feature_category: :global_sea
         end
       end
 
-      context 'when access to group as GUEST and REPORTER' do
+      context 'when access to group as GUEST and PLANNER' do
         before do
           allow(current_user).to receive(:can_read_all_resources?).and_return(false)
 
           guest_groups = class_double(ApplicationRecord, exists?: true,
             pluck: [[123], [456]])
-          reporter_groups = class_double(ApplicationRecord, exists?: true,
+          planner_groups = class_double(ApplicationRecord, exists?: true,
             pluck: [[789]])
 
           allow(auth).to receive(:get_groups_for_user)
@@ -164,15 +184,15 @@ RSpec.describe Search::Zoekt::AccessBranchBuilder, feature_category: :global_sea
             .and_return(guest_groups)
 
           allow(auth).to receive(:get_groups_for_user)
-            .with(hash_including(min_access_level: ::Gitlab::Access::REPORTER))
-            .and_return(reporter_groups)
+            .with(hash_including(min_access_level: ::Gitlab::Access::PLANNER))
+            .and_return(planner_groups)
 
           allow(auth).to receive(:get_formatted_traversal_ids_for_groups)
             .with(guest_groups, hash_including(search_level: :group))
             .and_return(%w[123- 456-])
 
           allow(auth).to receive(:get_formatted_traversal_ids_for_groups)
-            .with(reporter_groups, hash_including(search_level: :group))
+            .with(planner_groups, hash_including(search_level: :group))
             .and_return(['789-'])
         end
 
@@ -233,19 +253,19 @@ RSpec.describe Search::Zoekt::AccessBranchBuilder, feature_category: :global_sea
         end
       end
 
-      context 'when access to group as REPORTER only' do
+      context 'when access to group as PLANNER only' do
         before do
           allow(current_user).to receive(:can_read_all_resources?).and_return(false)
 
-          reporter_groups = class_double(ApplicationRecord, exists?: true,
+          planner_groups = class_double(ApplicationRecord, exists?: true,
             pluck: [[1], [56], [99]])
 
           allow(auth).to receive(:get_groups_for_user)
-            .with(hash_including(min_access_level: ::Gitlab::Access::REPORTER))
-            .and_return(reporter_groups)
+            .with(hash_including(min_access_level: ::Gitlab::Access::PLANNER))
+            .and_return(planner_groups)
 
           allow(auth).to receive(:get_formatted_traversal_ids_for_groups)
-            .with(reporter_groups, hash_including(search_level: :group))
+            .with(planner_groups, hash_including(search_level: :group))
             .and_return(%w[1- 56- 99-])
         end
 
@@ -283,7 +303,7 @@ RSpec.describe Search::Zoekt::AccessBranchBuilder, feature_category: :global_sea
         class_double(ApplicationRecord, exists?: true, pluck_primary_key: many_project_ids, count: 10)
       end
 
-      let(:reporter_projects) { class_double(ApplicationRecord, exists?: true, pluck_primary_key: [], count: 0) }
+      let(:planner_projects) { class_double(ApplicationRecord, exists?: true, pluck_primary_key: [], count: 0) }
 
       before do
         allow(current_user).to receive(:can_read_all_resources?).and_return(false)
@@ -293,8 +313,8 @@ RSpec.describe Search::Zoekt::AccessBranchBuilder, feature_category: :global_sea
           .and_return(guest_projects)
 
         allow(auth).to receive(:get_projects_for_user)
-          .with(hash_including(min_access_level: ::Gitlab::Access::REPORTER))
-          .and_return(reporter_projects)
+          .with(hash_including(min_access_level: ::Gitlab::Access::PLANNER))
+          .and_return(planner_projects)
 
         stub_ee_application_setting(zoekt_max_projects_for_legacy_search: 3)
       end
@@ -478,6 +498,59 @@ RSpec.describe Search::Zoekt::AccessBranchBuilder, feature_category: :global_sea
 
           branch_contexts = result.map { |branch| branch.dig(:_context, :name) }
           expect(branch_contexts).to include('public_and_internal_branch')
+        end
+      end
+    end
+
+    describe 'membership of a private project' do
+      using RSpec::Parameterized::TableSyntax
+
+      let_it_be(:private_group) { create(:group, :private) }
+      let_it_be(:private_project) { create(:project, :private, group: private_group) }
+
+      let(:current_user) { create(:user) }
+      let(:real_auth) { ::Search::AuthorizationContext.new(current_user) }
+      let(:options) do
+        {
+          group_id: nil,
+          project_id: nil,
+          search_level: :global,
+          features: 'repository'
+        }
+      end
+
+      subject(:private_clause) do
+        branches = described_class.new(current_user, real_auth, options).build
+        private_branch = branches.find { |b| b.dig(:_context, :name) == 'private_authorized_branch' }
+        private_branch ? [private_branch] : []
+      end
+
+      where(:membership, :role, :reachable) do
+        :project | :guest      | false
+        :project | :planner    | true
+        :project | :reporter   | true
+        :project | :developer  | true
+        :project | :maintainer | true
+        :project | :owner      | true
+        :group   | :guest      | false
+        :group   | :planner    | true
+        :group   | :reporter   | true
+        :group   | :developer  | true
+        :group   | :maintainer | true
+        :group   | :owner      | true
+      end
+
+      with_them do
+        before do
+          (membership == :project ? private_project : private_group).add_member(current_user, role)
+        end
+
+        it 'matches the roles the project policy grants read_code' do
+          reached = extract_repo_ids(private_clause).include?(private_project.id) ||
+            extract_traversal_ids(private_clause).include?("^#{private_group.id}-")
+
+          expect(Ability.allowed?(current_user, :read_code, private_project)).to eq(reachable)
+          expect(reached).to eq(reachable)
         end
       end
     end

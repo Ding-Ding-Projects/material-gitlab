@@ -36,7 +36,7 @@ const MOCK_WORKSPACES = [
 
 export default {
   component: WorkspacesDropdownGroup,
-  title: 'ee/workspaces/dropdown_group',
+  title: 'ee/workspaces/dropdown_group/components/workspaces_dropdown_group',
 };
 
 export const Default = (args, { argTypes }) => {
@@ -64,11 +64,6 @@ export const Default = (args, { argTypes }) => {
           }),
       ],
     ]),
-    provide: {
-      glLicensedFeatures: {
-        remoteDevelopment: true,
-      },
-    },
     props: Object.keys(argTypes),
     template: `<gl-disclosure-dropdown fluid-width toggle-text="Edit">
       <workspaces-dropdown-group supports-workspaces border-position="top" :new-workspace-path="newWorkspacePath" :project-id="projectId" :project-full-path="projectFullPath" />

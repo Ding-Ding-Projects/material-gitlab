@@ -7,18 +7,20 @@ RSpec.describe API::RelatedEpicLinks, feature_category: :portfolio_management do
 
   shared_examples 'related epics API' do
     let_it_be(:user) { create(:user) }
+    let_it_be(:epic_author) { create(:user) }
+    let_it_be(:user_pat) { create(:personal_access_token, user: user) }
     let_it_be_with_reload(:group) { create(:group, :private) }
-    let_it_be(:epic) { create(:epic, group: group) }
+    let_it_be(:epic) { create(:epic, group: group, author: epic_author) }
     let_it_be(:source_group) { create(:group, :public) }
     let_it_be(:target_group) { create(:group, :public) }
-    let_it_be(:source_epic) { create(:epic, group: source_group) }
-    let_it_be(:target_epic) { create(:epic, group: target_group) }
+    let_it_be(:source_epic) { create(:epic, group: source_group, author: epic_author) }
+    let_it_be(:target_epic) { create(:epic, group: target_group, author: epic_author) }
 
     before do
       stub_licensed_features(epics: true, related_epics: true)
     end
 
-    shared_examples 'forbidden resource' do |message|
+    shared_examples 'forbidden resource' do
       it 'returns 403' do
         subject
 
@@ -78,7 +80,7 @@ RSpec.describe API::RelatedEpicLinks, feature_category: :portfolio_management do
         create(
           :related_epic_link,
           source: epic,
-          target: create(:epic, group: group),
+          target: create(:epic, group: group, author: epic_author),
           created_at: created_at,
           updated_at: updated_at
         )
@@ -88,14 +90,14 @@ RSpec.describe API::RelatedEpicLinks, feature_category: :portfolio_management do
         create(
           :related_epic_link,
           source: epic,
-          target: create(:epic, group: group_2),
+          target: create(:epic, group: group_2, author: epic_author),
           created_at: created_at,
           updated_at: updated_at
         )
       end
 
-      def perform_request(user = nil, params = {})
-        get api("/groups/#{group.id}/related_epic_links", user), params: params
+      def perform_request(user = nil, params = {}, pat: (user_pat if user))
+        get api("/groups/#{group.id}/related_epic_links", user, personal_access_token: pat), params: params
       end
 
       subject { perform_request(user) }
@@ -125,7 +127,7 @@ RSpec.describe API::RelatedEpicLinks, feature_category: :portfolio_management do
       end
 
       context 'when user has access to the group' do
-        before do
+        before_all do
           group.add_guest(user)
         end
 
@@ -149,7 +151,7 @@ RSpec.describe API::RelatedEpicLinks, feature_category: :portfolio_management do
         end
 
         context 'when related links reference confidential epics the user cannot read' do
-          let_it_be(:confidential_epic) { create(:epic, :confidential, group: group) }
+          let_it_be(:confidential_epic) { create(:epic, :confidential, group: group, author: epic_author) }
           let_it_be(:confidential_link) { create(:related_epic_link, source: epic, target: confidential_epic) }
 
           it 'excludes confidential links from the response' do
@@ -161,8 +163,8 @@ RSpec.describe API::RelatedEpicLinks, feature_category: :portfolio_management do
 
           context 'for anonymous user' do
             let_it_be_with_reload(:group) { create(:group, :public) }
-            let_it_be(:confidential_epic) { create(:epic, :confidential, group: group) }
-            let_it_be(:epic) { create(:epic, group: group) }
+            let_it_be(:confidential_epic) { create(:epic, :confidential, group: group, author: epic_author) }
+            let_it_be(:epic) { create(:epic, group: group, author: epic_author) }
             let_it_be(:confidential_link) { create(:related_epic_link, source: epic, target: confidential_epic) }
 
             it 'returns empty response' do
@@ -232,7 +234,13 @@ RSpec.describe API::RelatedEpicLinks, feature_category: :portfolio_management do
 
         context 'when epics links are in a sub-group' do
           let_it_be(:sub_group) { create(:group, :private, parent: group) }
-          let_it_be(:related_sub_epic_link) { create(:related_epic_link, source: create(:epic, group: sub_group), target: create(:epic, group: sub_group)) }
+          let_it_be(:related_sub_epic_link) do
+            create(
+              :related_epic_link,
+              source: create(:epic, group: sub_group, author: epic_author),
+              target: create(:epic, group: sub_group, author: epic_author)
+            )
+          end
 
           it 'returns linked epic from sub-group' do
             perform_request(user)
@@ -245,7 +253,7 @@ RSpec.describe API::RelatedEpicLinks, feature_category: :portfolio_management do
       end
 
       context 'when user has access to both groups' do
-        before do
+        before_all do
           group.add_guest(user)
           group_2.add_guest(user)
         end
@@ -260,22 +268,23 @@ RSpec.describe API::RelatedEpicLinks, feature_category: :portfolio_management do
         end
 
         it 'returns multiple links without N + 1' do
-          perform_request(user)
+          perform_request(user, {}, pat: nil)
 
-          control = ActiveRecord::QueryRecorder.new(skip_cached: false) { perform_request(user) }
+          control = ActiveRecord::QueryRecorder.new(skip_cached: false) { perform_request(user, {}, pat: nil) }
 
           create(:related_epic_link, source: epic, target: create(:epic, group: group))
 
-          expect { perform_request(user) }.not_to exceed_query_limit(control).allow_skip_cache_inconsistency
+          expect { perform_request(user, {}, pat: nil) }
+            .not_to exceed_query_limit(control).allow_skip_cache_inconsistency
           expect(response).to have_gitlab_http_status(:ok)
         end
       end
 
       context 'with pagination' do
-        let_it_be(:target_epic) { create(:epic, group: group) }
+        let_it_be(:target_epic) { create(:epic, group: group, author: epic_author) }
         let_it_be(:related_epic_link_3) { create(:related_epic_link, source: epic, target: target_epic) }
 
-        before do
+        before_all do
           group.add_guest(user)
           group_2.add_guest(user)
         end
@@ -299,8 +308,9 @@ RSpec.describe API::RelatedEpicLinks, feature_category: :portfolio_management do
     end
 
     describe 'GET /groups/:id/epics/:epic_id/related_epics' do
-      def perform_request(user = nil, params = {})
-        get api("/groups/#{group.id}/epics/#{epic.iid}/related_epics", user), params: params
+      def perform_request(user = nil, params = {}, pat: (user_pat if user))
+        get api("/groups/#{group.id}/epics/#{epic.iid}/related_epics", user, personal_access_token: pat),
+          params: params
       end
 
       subject { perform_request(user) }
@@ -315,10 +325,15 @@ RSpec.describe API::RelatedEpicLinks, feature_category: :portfolio_management do
 
       context 'when user can read epics' do
         let_it_be(:group_2) { create(:group) }
-        let_it_be(:related_epic_link_1) { create(:related_epic_link, source: epic, target: create(:epic, group: group)) }
-        let_it_be(:related_epic_link_2) { create(:related_epic_link, source: epic, target: create(:epic, group: group_2)) }
+        let_it_be(:related_epic_link_1) do
+          create(:related_epic_link, source: epic, target: create(:epic, group: group, author: epic_author))
+        end
 
-        before do
+        let_it_be(:related_epic_link_2) do
+          create(:related_epic_link, source: epic, target: create(:epic, group: group_2, author: epic_author))
+        end
+
+        before_all do
           group.add_guest(user)
         end
 
@@ -340,13 +355,14 @@ RSpec.describe API::RelatedEpicLinks, feature_category: :portfolio_management do
         end
 
         it 'returns multiple links without N + 1' do
-          perform_request(user)
+          perform_request(user, {}, pat: nil)
 
-          control = ActiveRecord::QueryRecorder.new(skip_cached: false) { perform_request(user) }
+          control = ActiveRecord::QueryRecorder.new(skip_cached: false) { perform_request(user, {}, pat: nil) }
 
           create(:related_epic_link, source: epic, target: create(:epic, group: group))
 
-          expect { perform_request(user) }.not_to exceed_query_limit(control).allow_skip_cache_inconsistency
+          expect { perform_request(user, {}, pat: nil) }
+            .not_to exceed_query_limit(control).allow_skip_cache_inconsistency
           expect(response).to have_gitlab_http_status(:ok)
         end
       end
@@ -358,7 +374,10 @@ RSpec.describe API::RelatedEpicLinks, feature_category: :portfolio_management do
       subject { perform_request(user, target_group_id: target_group.id, target_epic_iid: target_epic_iid) }
 
       def perform_request(user = nil, params = {})
-        post api("/groups/#{source_group.id}/epics/#{source_epic.iid}/related_epics", user), params: params
+        post api(
+          "/groups/#{source_group.id}/epics/#{source_epic.iid}/related_epics", user,
+          personal_access_token: (user_pat if user)
+        ), params: params
       end
 
       it_behaves_like 'unauthenticated resource'
@@ -369,7 +388,7 @@ RSpec.describe API::RelatedEpicLinks, feature_category: :portfolio_management do
       end
 
       context 'when user can access source epic' do
-        before do
+        before_all do
           source_group.add_guest(user)
         end
 
@@ -388,7 +407,7 @@ RSpec.describe API::RelatedEpicLinks, feature_category: :portfolio_management do
         end
 
         context 'when user can access target epic group' do
-          before do
+          before_all do
             target_group.add_guest(user)
           end
 
@@ -398,6 +417,15 @@ RSpec.describe API::RelatedEpicLinks, feature_category: :portfolio_management do
           it_behaves_like 'authorizing granular token permissions', :create_related_epic_link do
             let(:boundary_object) { source_group }
             let(:request) { post api("/groups/#{source_group.id}/epics/#{source_epic.iid}/related_epics", personal_access_token: pat), params: { target_group_id: target_group.id, target_epic_iid: target_epic.iid } }
+          end
+
+          context 'when create_related_epic_link is denied on the source epic' do
+            before do
+              allow(Ability).to receive(:allowed?).and_call_original
+              allow(Ability).to receive(:allowed?).with(user, :create_related_epic_link, source_epic).and_return(false)
+            end
+
+            it_behaves_like 'forbidden resource'
           end
 
           it 'returns 201 when sending full path of target group' do
@@ -418,7 +446,7 @@ RSpec.describe API::RelatedEpicLinks, feature_category: :portfolio_management do
           end
 
           context 'when target epic is confidential' do
-            let(:target_epic) { create(:epic, :confidential, group: target_group) }
+            let(:target_epic) { create(:epic, :confidential, group: target_group, author: epic_author) }
 
             it_behaves_like 'forbidden resource'
           end
@@ -438,7 +466,10 @@ RSpec.describe API::RelatedEpicLinks, feature_category: :portfolio_management do
       subject { perform_request(user) }
 
       def perform_request(user = nil, link_id = related_epic_link.id)
-        delete api("/groups/#{source_group.id}/epics/#{source_epic.iid}/related_epics/#{link_id}", user)
+        delete api(
+          "/groups/#{source_group.id}/epics/#{source_epic.iid}/related_epics/#{link_id}", user,
+          personal_access_token: (user_pat if user)
+        )
       end
 
       it_behaves_like 'unauthenticated resource'
@@ -448,14 +479,15 @@ RSpec.describe API::RelatedEpicLinks, feature_category: :portfolio_management do
       end
 
       context 'when user can access source epic' do
-        before do
+        before_all do
           source_group.add_guest(user)
           target_group.add_guest(user)
         end
 
         context 'when target group is private' do
           let(:related_epic_link) do
-            create(:related_epic_link, source: source_epic, target: create(:epic, group: group))
+            create(:related_epic_link, source: source_epic,
+              target: create(:epic, group: group, author: epic_author))
           end
 
           it_behaves_like 'not found resource', 'No Related Epic Link found'
@@ -470,8 +502,17 @@ RSpec.describe API::RelatedEpicLinks, feature_category: :portfolio_management do
             let(:request) { delete api("/groups/#{source_group.id}/epics/#{source_epic.iid}/related_epics/#{related_epic_link.id}", personal_access_token: pat) }
           end
 
+          context 'when delete_related_epic_link is denied on the source epic' do
+            before do
+              allow(Ability).to receive(:allowed?).and_call_original
+              allow(Ability).to receive(:allowed?).with(user, :delete_related_epic_link, source_epic).and_return(false)
+            end
+
+            it_behaves_like 'forbidden resource'
+          end
+
           context 'when related_epic_link_id belongs to a different epic' do
-            let_it_be(:other_epic) { create(:epic, group: target_group) }
+            let_it_be(:other_epic) { create(:epic, group: target_group, author: epic_author) }
             let_it_be(:other_epic_link) { create(:related_epic_link, source: other_epic, target: target_epic) }
 
             subject do
@@ -548,14 +589,13 @@ RSpec.describe API::RelatedEpicLinks, feature_category: :portfolio_management do
 
   describe 'permission filtering with confidential epics' do
     let_it_be(:user) { create(:user) }
-    let_it_be(:group) { create(:group, :private) }
-    let_it_be(:epic) { create(:epic, group: group) }
+    let_it_be(:group) { create(:group, :private, guests: user) }
+    let_it_be(:epic) { create(:epic, group: group, author: user) }
     let_it_be(:confidential_epic) { create(:epic, :confidential, group: group) }
     let_it_be(:related_link) { create(:related_epic_link, source: epic, target: confidential_epic) }
 
     before do
       stub_licensed_features(epics: true, related_epics: true)
-      group.add_guest(user)
     end
 
     it 'excludes links to confidential epics the user cannot read' do

@@ -2,8 +2,19 @@
 
 require 'spec_helper'
 
-RSpec.describe Security::ScanResultPolicyViolation, feature_category: :security_policy_management do
+RSpec.describe Security::ScanResultPolicyViolation, feature_category: :security_policy_management,
+  factory_default: :keep do
   using RSpec::Parameterized::TableSyntax
+
+  let_it_be(:project) { create(:project) }
+  let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
+  let_it_be(:other_merge_request) do
+    create(:merge_request, :skip_diff_creation, :unique_branches, source_project: project)
+  end
+
+  let_it_be(:policy_configuration) do
+    create_default(:security_orchestration_policy_configuration, project: project)
+  end
 
   describe 'associations' do
     it { is_expected.to belong_to(:project) }
@@ -15,7 +26,7 @@ RSpec.describe Security::ScanResultPolicyViolation, feature_category: :security_
   end
 
   describe 'validations' do
-    let_it_be_with_reload(:violation) { create(:scan_result_policy_violation) }
+    let_it_be_with_reload(:violation) { create(:scan_result_policy_violation, merge_request: merge_request) }
 
     subject { violation }
 
@@ -40,7 +51,7 @@ RSpec.describe Security::ScanResultPolicyViolation, feature_category: :security_
       end
 
       describe 'errors' do
-        it do
+        it 'allows a SCAN_REMOVED error that lists missing scans' do
           is_expected.to allow_value(
             { errors: [{ error: 'SCAN_REMOVED', missing_scans: ['sast'] }] }
           ).for(:violation_data)
@@ -61,13 +72,27 @@ RSpec.describe Security::ScanResultPolicyViolation, feature_category: :security_
           end
 
           with_them do
-            it do
+            it 'allows the commits data only when it is valid' do
               if valid
                 expect(violation).to allow_value(violations: { report_type => data }).for(:violation_data)
               else
                 expect(violation).not_to allow_value(violations: { report_type => data }).for(:violation_data)
               end
             end
+          end
+        end
+
+        describe 'license_scanning' do
+          it 'rejects a license with no components' do
+            is_expected.not_to allow_value(
+              violations: { license_scanning: { 'MIT' => [] } }
+            ).for(:violation_data)
+          end
+
+          it 'rejects an empty component name' do
+            is_expected.not_to allow_value(
+              violations: { license_scanning: { 'MIT' => [''] } }
+            ).for(:violation_data)
           end
         end
 
@@ -95,7 +120,7 @@ RSpec.describe Security::ScanResultPolicyViolation, feature_category: :security_
           end
 
           with_them do
-            it do
+            it 'allows the scan_finding data only when it is valid' do
               if valid
                 expect(violation).to allow_value(violations: { scan_finding: data }).for(:violation_data)
               else
@@ -108,44 +133,7 @@ RSpec.describe Security::ScanResultPolicyViolation, feature_category: :security_
     end
   end
 
-  describe '.for_approval_rules' do
-    let_it_be_with_reload(:violation) { create(:scan_result_policy_violation) }
-
-    subject { described_class.for_approval_rules(approval_rules) }
-
-    context 'when approval rules are empty' do
-      let(:approval_rules) { [] }
-
-      it { is_expected.to be_empty }
-    end
-
-    context 'when approval rules are present' do
-      let_it_be(:project) { create(:project) }
-      let_it_be(:scan_result_policy_read_1) { create(:scan_result_policy_read, project: project) }
-      let_it_be(:scan_result_policy_read_2) { create(:scan_result_policy_read, project: project) }
-      let_it_be(:scan_result_policy_read_3) { create(:scan_result_policy_read, project: project) }
-      let_it_be(:other_violations) do
-        [
-          create(:scan_result_policy_violation, project: project, scan_result_policy_read: scan_result_policy_read_2),
-          create(:scan_result_policy_violation, project: project, scan_result_policy_read: scan_result_policy_read_3)
-        ]
-      end
-
-      let(:approval_rules) do
-        create_list(:report_approver_rule, 1, :scan_finding, scan_result_policy_read: scan_result_policy_read_1)
-      end
-
-      let_it_be(:scan_finding_violation) do
-        create(:scan_result_policy_violation, project: project, scan_result_policy_read: scan_result_policy_read_1)
-      end
-
-      it { is_expected.to contain_exactly scan_finding_violation }
-    end
-  end
-
   describe '.including_approval_policy_rules_with_policies' do
-    let_it_be(:project) { create(:project) }
-    let_it_be(:merge_request) { create(:merge_request, source_project: project) }
     let_it_be(:security_policy) { create(:security_policy) }
     let_it_be(:approval_policy_rule) { create(:approval_policy_rule, security_policy: security_policy) }
     let_it_be(:scan_result_policy_read) { create(:scan_result_policy_read, project: project) }
@@ -167,7 +155,8 @@ RSpec.describe Security::ScanResultPolicyViolation, feature_category: :security_
     it 'does not generate N+1 queries when accessing approval_policy_rule and security_policy', :use_sql_query_cache do
       create(:scan_result_policy_violation, project: project, merge_request: merge_request,
         scan_result_policy_read: create(:scan_result_policy_read, project: project),
-        approval_policy_rule: create(:approval_policy_rule, security_policy: create(:security_policy)))
+        approval_policy_rule: create(:approval_policy_rule,
+          security_policy: create(:security_policy, policy_index: 1)))
 
       control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
         described_class.including_approval_policy_rules_with_policies.each do |v|
@@ -177,7 +166,8 @@ RSpec.describe Security::ScanResultPolicyViolation, feature_category: :security_
 
       create(:scan_result_policy_violation, project: project, merge_request: merge_request,
         scan_result_policy_read: create(:scan_result_policy_read, project: project),
-        approval_policy_rule: create(:approval_policy_rule, security_policy: create(:security_policy)))
+        approval_policy_rule: create(:approval_policy_rule,
+          security_policy: create(:security_policy, policy_index: 2)))
 
       expect do
         described_class.including_approval_policy_rules_with_policies.each do |v|
@@ -188,9 +178,9 @@ RSpec.describe Security::ScanResultPolicyViolation, feature_category: :security_
   end
 
   describe '.for_merge_request_and_approval_policy_rules' do
-    let_it_be(:merge_request) { create(:merge_request) }
-    let_it_be(:approval_policy_rule) { create(:approval_policy_rule) }
-    let_it_be(:other_approval_policy_rule) { create(:approval_policy_rule) }
+    let_it_be(:security_policy) { create(:security_policy) }
+    let_it_be(:approval_policy_rule) { create(:approval_policy_rule, security_policy: security_policy) }
+    let_it_be(:other_approval_policy_rule) { create(:approval_policy_rule, security_policy: security_policy) }
     let_it_be(:violation) do
       create(:scan_result_policy_violation, merge_request: merge_request, approval_policy_rule: approval_policy_rule)
     end
@@ -201,7 +191,8 @@ RSpec.describe Security::ScanResultPolicyViolation, feature_category: :security_
     end
 
     let_it_be(:violation_for_other_merge_request) do
-      create(:scan_result_policy_violation, approval_policy_rule: approval_policy_rule)
+      create(:scan_result_policy_violation, merge_request: other_merge_request,
+        approval_policy_rule: approval_policy_rule)
     end
 
     subject do
@@ -218,8 +209,6 @@ RSpec.describe Security::ScanResultPolicyViolation, feature_category: :security_
   end
 
   describe '.with_violation_data' do
-    let_it_be(:project) { create(:project) }
-    let_it_be(:merge_request) { create(:merge_request, source_project: project) }
     let_it_be(:scan_result_policy_read) { create(:scan_result_policy_read, project: project) }
     let_it_be(:scan_result_policy_read_2) { create(:scan_result_policy_read, project: project) }
     let_it_be(:violation_with_data) do
@@ -238,12 +227,9 @@ RSpec.describe Security::ScanResultPolicyViolation, feature_category: :security_
   end
 
   describe '.with_security_policy_dismissal' do
-    let_it_be(:project) { create(:project) }
-    let_it_be(:merge_request) { create(:merge_request, source_project: project) }
-    let_it_be(:other_merge_request) { create(:merge_request, :unique_branches, source_project: project) }
     let_it_be(:scan_result_policy_read) { create(:scan_result_policy_read, project: project) }
     let_it_be(:security_policy_1) { create(:security_policy) }
-    let_it_be(:security_policy_2) { create(:security_policy) }
+    let_it_be(:security_policy_2) { create(:security_policy, policy_index: 1) }
     let_it_be(:approval_policy_rule_1) do
       create(:approval_policy_rule, security_policy: security_policy_1)
     end
@@ -288,8 +274,6 @@ RSpec.describe Security::ScanResultPolicyViolation, feature_category: :security_
   end
 
   describe '.without_violation_data' do
-    let_it_be(:project) { create(:project) }
-    let_it_be(:merge_request) { create(:merge_request, source_project: project) }
     let_it_be(:scan_result_policy_read) { create(:scan_result_policy_read, project: project) }
     let_it_be(:scan_result_policy_read_2) { create(:scan_result_policy_read, project: project) }
     let_it_be(:violation_with_data) do
@@ -322,88 +306,109 @@ RSpec.describe Security::ScanResultPolicyViolation, feature_category: :security_
 
       it { is_expected.to be_empty }
     end
+
+    context 'with a limit' do
+      subject(:trimmed_violations) { described_class.trim_violations(violations, limit: 2) }
+
+      it { is_expected.to eq(violations.first(3)) }
+    end
+  end
+
+  describe '.scan_finding_uuids_limit' do
+    subject { described_class.scan_finding_uuids_limit(project) }
+
+    it { is_expected.to eq(described_class::MAX_SCAN_FINDING_UUIDS) }
+
+    context 'when feature flag store_more_policy_violation_finding_uuids is disabled' do
+      before do
+        stub_feature_flags(store_more_policy_violation_finding_uuids: false)
+      end
+
+      it { is_expected.to eq(described_class::MAX_VIOLATIONS) }
+    end
   end
 
   describe '.running' do
-    let_it_be(:running_violation) { create(:scan_result_policy_violation, :running) }
-    let_it_be(:failed_violation) { create(:scan_result_policy_violation, :failed) }
+    let_it_be(:running_violation) { create(:scan_result_policy_violation, :running, merge_request: merge_request) }
+    let_it_be(:failed_violation) { create(:scan_result_policy_violation, :failed, merge_request: merge_request) }
 
     it 'returns only running violations' do
       expect(described_class.running).to contain_exactly(running_violation)
     end
   end
 
-  describe '.for_security_policies' do
-    let_it_be(:policy_1) { create(:security_policy) }
-    let_it_be(:policy_2) { create(:security_policy) }
-    let_it_be(:rule_1) { create(:approval_policy_rule, security_policy: policy_1) }
-    let_it_be(:rule_2) { create(:approval_policy_rule, security_policy: policy_2) }
-    let_it_be(:violation_1) { create(:scan_result_policy_violation, approval_policy_rule: rule_1) }
-    let_it_be(:violation_2) { create(:scan_result_policy_violation, approval_policy_rule: rule_2) }
-    let_it_be(:violation_without_rule) { create(:scan_result_policy_violation, approval_policy_rule: nil) }
-
-    subject(:violations) { described_class.for_security_policies(policies) }
-
-    context 'when filtering by a single policy' do
-      let(:policies) { policy_1 }
-
-      it { is_expected.to contain_exactly(violation_1) }
+  describe '.running_updated_before' do
+    let_it_be(:newer) do
+      create(:scan_result_policy_violation, :running, merge_request: merge_request, updated_at: 2.hours.ago)
     end
 
-    context 'when filtering by multiple policies' do
-      let(:policies) { [policy_1, policy_2] }
-
-      it { is_expected.to contain_exactly(violation_1, violation_2) }
+    let_it_be(:older) do
+      create(:scan_result_policy_violation, :running, merge_request: merge_request, updated_at: 3.hours.ago)
     end
 
-    context 'when filtering by a policy with no violations' do
-      let(:policies) { create(:security_policy) }
+    before_all do
+      create(:scan_result_policy_violation, :running, merge_request: merge_request, updated_at: 30.minutes.ago)
+      create(:scan_result_policy_violation, :failed, merge_request: merge_request, updated_at: 3.hours.ago)
+    end
 
-      it { is_expected.to be_empty }
+    it 'returns running violations updated before the time, oldest first' do
+      expect(described_class.running_updated_before(1.hour.ago)).to eq([older, newer])
     end
   end
 
   describe '.group_by_security_policy_id' do
     let_it_be(:policy_1) { create(:security_policy) }
-    let_it_be(:policy_2) { create(:security_policy) }
+    let_it_be(:policy_2) { create(:security_policy, policy_index: 1) }
+    let_it_be(:other_policy) { create(:security_policy, policy_index: 2) }
 
     let_it_be(:rule_for_policy_1) { create(:approval_policy_rule, security_policy: policy_1) }
     let_it_be(:rule_for_policy_2) { create(:approval_policy_rule, security_policy: policy_2) }
+    let_it_be(:rule_for_other_policy) { create(:approval_policy_rule, security_policy: other_policy) }
 
     let_it_be(:violation_for_policy_1_a) do
-      create(:scan_result_policy_violation, approval_policy_rule: rule_for_policy_1)
+      create(:scan_result_policy_violation, merge_request: merge_request, approval_policy_rule: rule_for_policy_1)
     end
 
     let_it_be(:violation_for_policy_1_b) do
-      create(:scan_result_policy_violation, approval_policy_rule: rule_for_policy_1)
+      create(:scan_result_policy_violation, merge_request: merge_request, approval_policy_rule: rule_for_policy_1)
     end
 
     let_it_be(:violation_for_policy_2) do
-      create(:scan_result_policy_violation, approval_policy_rule: rule_for_policy_2)
+      create(:scan_result_policy_violation, merge_request: merge_request, approval_policy_rule: rule_for_policy_2)
     end
 
-    let_it_be(:violation_without_rule) { create(:scan_result_policy_violation, approval_policy_rule: nil) }
+    before_all do
+      create(:scan_result_policy_violation, merge_request: merge_request, approval_policy_rule: rule_for_other_policy)
+      create(:scan_result_policy_violation, merge_request: merge_request, approval_policy_rule: nil)
+    end
 
-    subject(:grouped_violations) { described_class.where(id: violations).group_by_security_policy_id }
+    subject(:grouped_violations) { described_class.group_by_security_policy_id(policies) }
 
-    context 'when grouping violations with and without rules' do
-      let(:violations) do
-        [violation_for_policy_1_a, violation_for_policy_1_b, violation_for_policy_2, violation_without_rule]
+    context 'with several policies' do
+      let(:policies) { Security::Policy.id_in([policy_1.id, policy_2.id]) }
+
+      it 'groups only the violations of the given policies by policy ID' do
+        expect(grouped_violations).to match(
+          policy_1.id => contain_exactly(violation_for_policy_1_a, violation_for_policy_1_b),
+          policy_2.id => contain_exactly(violation_for_policy_2)
+        )
       end
 
-      it 'groups violations by security_policy_id and handles nil rules' do
-        expect(grouped_violations.keys).to contain_exactly(policy_1.id, policy_2.id, nil)
-        expect(grouped_violations[policy_1.id].pluck(:id)).to contain_exactly(violation_for_policy_1_a.id,
-          violation_for_policy_1_b.id)
-        expect(grouped_violations[policy_2.id].pluck(:id)).to contain_exactly(violation_for_policy_2.id)
-        expect(grouped_violations[nil].pluck(:id)).to contain_exactly(violation_without_rule.id)
+      it 'loads the violations and their rules in one query' do
+        recorder = ActiveRecord::QueryRecorder.new { grouped_violations }
+
+        expect(recorder.count).to eq(1)
       end
+    end
+
+    context 'with a policy that has no violations' do
+      let(:policies) { create(:security_policy, policy_index: 3) }
+
+      it { is_expected.to be_empty }
     end
   end
 
   describe '.for_scan_result_policy_read' do
-    let_it_be(:project) { create(:project) }
-    let_it_be(:merge_request) { create(:merge_request, source_project: project) }
     let_it_be(:scan_result_policy_read) { create(:scan_result_policy_read, project: project) }
 
     before_all do
@@ -431,9 +436,10 @@ RSpec.describe Security::ScanResultPolicyViolation, feature_category: :security_
   end
 
   describe '.for_merge_request' do
-    let_it_be(:project) { create(:project) }
-    let_it_be(:merge_request_1) { create(:merge_request, :unique_branches, source_project: project) }
-    let_it_be(:merge_request_2) { create(:merge_request, :unique_branches, source_project: project) }
+    let_it_be(:merge_request_1) do
+      create(:merge_request, :skip_diff_creation, :unique_branches, source_project: project)
+    end
+
     let_it_be(:scan_result_policy_read) { create(:scan_result_policy_read, project: project) }
 
     let_it_be(:violation_for_mr1) do
@@ -442,7 +448,7 @@ RSpec.describe Security::ScanResultPolicyViolation, feature_category: :security_
     end
 
     let_it_be(:violation_for_mr2) do
-      create(:scan_result_policy_violation, project: project, merge_request: merge_request_2,
+      create(:scan_result_policy_violation, project: project, merge_request: other_merge_request,
         scan_result_policy_read: scan_result_policy_read)
     end
 
@@ -457,7 +463,7 @@ RSpec.describe Security::ScanResultPolicyViolation, feature_category: :security_
     end
 
     context 'when filtering by a different merge request' do
-      let(:merge_request) { merge_request_2 }
+      let(:merge_request) { other_merge_request }
 
       it 'returns only violations for that merge request' do
         expect(for_merge_request).to contain_exactly(violation_for_mr2)
@@ -465,8 +471,6 @@ RSpec.describe Security::ScanResultPolicyViolation, feature_category: :security_
     end
 
     context 'when filtering by a merge request with no violations' do
-      let(:merge_request) { create(:merge_request, :unique_branches, source_project: project) }
-
       it 'returns empty result' do
         expect(for_merge_request).to be_empty
       end
@@ -575,8 +579,6 @@ RSpec.describe Security::ScanResultPolicyViolation, feature_category: :security_
   end
 
   describe '#dismissed?' do
-    let_it_be(:project) { create(:project) }
-    let_it_be(:merge_request) { create(:merge_request, source_project: project) }
     let_it_be(:scan_result_policy_read) { create(:scan_result_policy_read, project: project) }
     let_it_be(:security_policy) { create(:security_policy) }
     let_it_be(:approval_policy_rule) do
@@ -838,7 +840,6 @@ RSpec.describe Security::ScanResultPolicyViolation, feature_category: :security_
   end
 
   describe '#bot_message_disabled?' do
-    let_it_be(:project) { create(:project) }
     let_it_be(:security_policy_with_disabled_bot_message) do
       create(:security_policy, :with_disabled_bot_message)
     end
@@ -860,15 +861,15 @@ RSpec.describe Security::ScanResultPolicyViolation, feature_category: :security_
       is_expected.to be(true)
     end
 
-    context 'when there is no approval policy rule' do
+    context 'when there is no approval policy rule or scan result policy read' do
       let(:violation) do
-        build(:scan_result_policy_violation, project: project, approval_policy_rule: nil)
+        build(:scan_result_policy_violation, project: project, approval_policy_rule: nil, scan_result_policy_read: nil)
       end
 
       it { is_expected.to be_nil }
     end
 
-    context 'when the deprecate_scan_result_policies feature flag is disabled' do
+    context 'when there is no approval policy rule but a scan result policy read' do
       let_it_be(:scan_result_policy_read_with_enabled_bot_message) do
         create(:scan_result_policy_read, :with_send_bot_message, project: project, bot_message_enabled: true)
       end
@@ -877,24 +878,61 @@ RSpec.describe Security::ScanResultPolicyViolation, feature_category: :security_
         build(:scan_result_policy_violation,
           project: project,
           scan_result_policy_read: scan_result_policy_read_with_enabled_bot_message,
-          approval_policy_rule: approval_policy_rule
+          approval_policy_rule: nil
         )
       end
 
-      before do
-        stub_feature_flags(deprecate_scan_result_policies: false)
-      end
-
-      it 'delegates to the scan result policy read' do
+      it 'falls back to the scan result policy read' do
         is_expected.to be(false)
       end
+    end
+  end
 
-      context 'when there is no scan result policy read' do
-        let(:violation) do
-          build(:scan_result_policy_violation, project: project, scan_result_policy_read: nil)
-        end
+  describe '#bot_message_internal?' do
+    let_it_be(:security_policy_with_internal_bot_message) do
+      create(:security_policy, :with_internal_bot_message)
+    end
 
-        it { is_expected.to be_nil }
+    let_it_be(:approval_policy_rule) do
+      create(:approval_policy_rule, :scan_finding, security_policy: security_policy_with_internal_bot_message)
+    end
+
+    let(:violation) do
+      build(:scan_result_policy_violation,
+        project: project,
+        approval_policy_rule: approval_policy_rule
+      )
+    end
+
+    subject { violation.bot_message_internal? }
+
+    it 'delegates to the approval policy rule' do
+      is_expected.to be(true)
+    end
+
+    context 'when there is no approval policy rule or scan result policy read' do
+      let(:violation) do
+        build(:scan_result_policy_violation, project: project, approval_policy_rule: nil, scan_result_policy_read: nil)
+      end
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when there is no approval policy rule but a scan result policy read' do
+      let_it_be(:scan_result_policy_read_with_internal_bot_message) do
+        create(:scan_result_policy_read, :with_send_bot_message, project: project, bot_message_visibility: 'internal')
+      end
+
+      let(:violation) do
+        build(:scan_result_policy_violation,
+          project: project,
+          scan_result_policy_read: scan_result_policy_read_with_internal_bot_message,
+          approval_policy_rule: nil
+        )
+      end
+
+      it 'falls back to the scan result policy read' do
+        is_expected.to be(true)
       end
     end
   end

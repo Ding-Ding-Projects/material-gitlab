@@ -6,13 +6,15 @@ require 'fast_spec_helper'
 require_relative '../../../../tooling/lib/tooling/gettext_extractor'
 require_relative '../../../support/tmpdir'
 
-RSpec.describe Tooling::GettextExtractor, feature_category: :tooling, quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/486873' do
-  include StubENV
+RSpec.describe Tooling::GettextExtractor, feature_category: :tooling do
   include TmpdirHelper
 
   let(:base_dir) { mktmpdir }
   let(:instance) { described_class.new(backend_glob: '*.{rb,haml,erb}', glob_base: base_dir) }
   let(:frontend_status) { true }
+  let(:frontend_json) do
+    '{"example.js": [ ["JS"], ["All"], ["Mango\u0000Mangoes"], ["Context|D"], ["All2"] ] }'
+  end
 
   let(:files) do
     {
@@ -23,10 +25,10 @@ RSpec.describe Tooling::GettextExtractor, feature_category: :tooling, quarantine
   end
 
   before do
-    # Disable parallelism in specs in order to suppress some confusing stack traces
-    stub_env(
-      'PARALLEL_PROCESSOR_COUNT' => 0
-    )
+    # Parse the files in this process. `Parallel.processor_count` is memoized, so stubbing
+    # `PARALLEL_PROCESSOR_COUNT` does not work when another spec in the same process called it first,
+    # and the forked workers could hang: https://gitlab.com/gitlab-org/gitlab/-/issues/486873
+    allow(Parallel).to receive(:processor_count).and_return(0)
     # Mock Backend files
     File.write(files[:rb_file], '[_("RB"), _("All"), n_("Apple", "Apples", size), s_("Context|A"), N_("All2") ]')
     File.write(
@@ -42,10 +44,7 @@ RSpec.describe Tooling::GettextExtractor, feature_category: :tooling, quarantine
     allow(status).to receive(:success?).and_return(frontend_status)
     allow(Open3).to receive(:capture2)
                        .with("node scripts/frontend/extract_gettext_all.js --all")
-                       .and_return([
-                         '{"example.js": [ ["JS"], ["All"], ["Mango\u0000Mangoes"], ["Context|D"], ["All2"] ] }',
-                         status
-                       ])
+                       .and_return([frontend_json, status])
   end
 
   describe '::HamlParser' do
@@ -82,6 +81,41 @@ RSpec.describe Tooling::GettextExtractor, feature_category: :tooling, quarantine
       expect { instance.parse([]) }.to raise_error(StandardError)
     end
 
+    context 'when a backend and a frontend string have different plurals' do
+      before do
+        File.write(files[:rb_file], 'n_("Mango", "Mangos", size)')
+      end
+
+      it 'raises an error' do
+        expect { instance.parse([]) }
+          .to raise_error(StandardError, "Incompatible plurals found for 'Mango' ('Mangos' and 'Mangoes')")
+      end
+    end
+
+    context 'when two frontend strings have different plurals' do
+      let(:frontend_json) { '{"a.js": [["Mango\u0000Mangoes"]], "b.js": [["Mango\u0000Mangos"]]}' }
+
+      it 'raises an error' do
+        expect { instance.parse([]) }
+          .to raise_error(StandardError, "Incompatible plurals found for 'Mango' ('Mangoes' and 'Mangos')")
+      end
+    end
+
+    context 'when a string is extracted both with and without a plural' do
+      where(:frontend_json) do
+        [
+          ['{"a.js": [["Mango"]], "b.js": [["Mango\u0000Mangoes"]]}'],
+          ['{"a.js": [["Mango\u0000Mangoes"]], "b.js": [["Mango"]]}']
+        ]
+      end
+
+      with_them do
+        it 'keeps the plural' do
+          expect(instance.parse([])['Mango'].msgid_plural).to eq('Mangoes')
+        end
+      end
+    end
+
     context 'when frontend extraction raises an error' do
       let(:frontend_status) { false }
 
@@ -92,15 +126,15 @@ RSpec.describe Tooling::GettextExtractor, feature_category: :tooling, quarantine
   end
 
   describe '#generate_pot' do
-    subject { instance.generate_pot }
+    subject(:generate_pot) { instance.generate_pot }
 
     it 'produces pot without date headers' do
-      expect(subject).not_to include('POT-Creation-Date:')
-      expect(subject).not_to include('PO-Revision-Date:')
+      expect(generate_pot).not_to include('POT-Creation-Date:')
+      expect(generate_pot).not_to include('PO-Revision-Date:')
     end
 
     it 'produces pot file with all translated strings, sorted by msg id' do
-      expect(subject).to eql <<~POT_FILE
+      expect(generate_pot).to eql <<~POT_FILE
         # SOME DESCRIPTIVE TITLE.
         # Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
         # This file is distributed under the same license as the gitlab package.
@@ -178,7 +212,7 @@ RSpec.describe Tooling::GettextExtractor, feature_category: :tooling, quarantine
   #
   # On the other hand, the tests are also more readable, so maybe a win-win
   describe '#parse_backend_file' do
-    subject { instance.send(:parse_backend_file, curr_file) }
+    subject(:parse_backend_file) { instance.send(:parse_backend_file, curr_file) }
 
     where do
       {
@@ -229,8 +263,8 @@ RSpec.describe Tooling::GettextExtractor, feature_category: :tooling, quarantine
         end
 
         it 'parses file and returns extracted strings as POEntries' do
-          expect(subject.map(&:class).uniq).to match_array([GetText::POEntry])
-          expect(subject.to_h { |entry| [entry.msgid, entry.msgid_plural] }).to eq(result)
+          expect(parse_backend_file.map(&:class).uniq).to match_array([GetText::POEntry])
+          expect(parse_backend_file.to_h { |entry| [entry.msgid, entry.msgid_plural] }).to eq(result)
           expect(parser).to have_received(:new)
         end
       end
@@ -244,7 +278,7 @@ RSpec.describe Tooling::GettextExtractor, feature_category: :tooling, quarantine
         end
 
         it 'does not raise error' do
-          expect { subject }.not_to raise_error
+          expect { parse_backend_file }.not_to raise_error
         end
       end
 
@@ -255,7 +289,7 @@ RSpec.describe Tooling::GettextExtractor, feature_category: :tooling, quarantine
         end
 
         it 'never parses the file and returns empty array' do
-          expect(subject).to be_empty
+          expect(parse_backend_file).to be_empty
           expect(parser).not_to have_received(:new)
         end
       end
@@ -269,7 +303,7 @@ RSpec.describe Tooling::GettextExtractor, feature_category: :tooling, quarantine
       end
 
       it 'raises error' do
-        expect { subject }.to raise_error(NotImplementedError)
+        expect { parse_backend_file }.to raise_error(NotImplementedError)
       end
     end
   end

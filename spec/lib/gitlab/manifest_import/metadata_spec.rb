@@ -19,10 +19,10 @@ RSpec.describe Gitlab::ManifestImport::Metadata, :clean_gitlab_redis_shared_stat
   describe '#save' do
     let(:status) { described_class.new(user) }
 
-    subject { status.save(repositories, 2) }
+    subject(:save_result) { status.save(repositories, 2) }
 
     it 'stores data in Redis with an expiry of EXPIRY_TIME' do
-      subject
+      save_result
 
       Gitlab::Redis::SharedState.with do |redis|
         expect(redis.ttl(hashtag_repositories_key)).to be_within(5).of(described_class::EXPIRY_TIME)

@@ -27,7 +27,8 @@ RSpec.describe RepositoryForkWorker, feature_category: :source_code_management d
         if success
           expect(forked_project.repository).to receive(:fork_from).with(project.repository, branch).and_return(true)
         else
-          expect(forked_project.repository).to receive(:fork_from).with(project.repository, branch).and_raise(Gitlab::Git::CommandError, 'Fork failed in tests')
+          expect(forked_project.repository).to receive(:fork_from).with(project.repository, branch)
+            .and_raise(Gitlab::Git::CommandError, 'Fork failed in tests')
         end
       end
 
@@ -75,7 +76,8 @@ RSpec.describe RepositoryForkWorker, feature_category: :source_code_management d
       end
 
       it 'handles bad fork' do
-        error_message = "Unable to fork project #{forked_project.id} for repository #{project.disk_path} -> #{forked_project.disk_path}: Failed to create fork repository"
+        error_message = "Unable to fork project #{forked_project.id} for repository #{project.disk_path} " \
+          "-> #{forked_project.disk_path}: Failed to create fork repository"
 
         expect_fork_repository(success: false, branch: branch)
 
@@ -92,7 +94,8 @@ RSpec.describe RepositoryForkWorker, feature_category: :source_code_management d
       end
 
       it "handles LFS objects link failure" do
-        error_message = "Unable to fork project #{forked_project.id} for repository #{project.disk_path} -> #{forked_project.disk_path}: Source project has too many LFS objects"
+        error_message = "Unable to fork project #{forked_project.id} for repository #{project.disk_path} " \
+          "-> #{forked_project.disk_path}: Source project has too many LFS objects"
 
         expect_fork_repository(success: true, branch: branch)
         expect_next_instance_of(Projects::LfsPointers::LfsLinkService) do |service|

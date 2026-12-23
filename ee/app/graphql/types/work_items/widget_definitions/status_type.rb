@@ -8,6 +8,8 @@ module Types
         graphql_name 'WorkItemWidgetDefinitionStatus'
         description 'Represents a Status widget definition'
 
+        authorize_granular_token skip_reason: :parent_authorizes
+
         include ::Resolvers::WorkItems::Widgets::StatusLifecycle
 
         implements ::Types::WorkItems::WidgetDefinitionInterface

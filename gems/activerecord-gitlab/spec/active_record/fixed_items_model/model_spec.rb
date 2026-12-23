@@ -277,7 +277,9 @@ RSpec.describe ActiveRecord::FixedItemsModel::Model, feature_category: :shared d
 
       it 'returns true when comparing same object' do
         model = TestStaticModel.new(id: 1)
+        # rubocop:disable RSpec/IdenticalEqualityAssertion -- Intentionally testing self-equality
         expect(model).to eq(model)
+        # rubocop:enable RSpec/IdenticalEqualityAssertion
       end
 
       it 'handles string vs integer ids' do

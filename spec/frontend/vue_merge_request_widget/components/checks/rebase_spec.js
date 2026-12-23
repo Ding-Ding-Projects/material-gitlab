@@ -5,29 +5,29 @@ import MergeChecksRebase from '~/vue_merge_request_widget/components/checks/reba
 import rebaseQuery from 'ee_else_ce/vue_merge_request_widget/queries/states/rebase.query.graphql';
 import eventHub from '~/vue_merge_request_widget/event_hub';
 import toast from '~/vue_shared/plugins/global_toast';
+import { createAlert } from '~/alert';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { stubComponent } from 'helpers/stub_component';
 
 jest.mock('~/vue_shared/plugins/global_toast');
+jest.mock('~/alert');
 
 let wrapper;
 const showMock = jest.fn();
 
-const mockPipelineNodes = [
-  {
-    id: '1',
-    project: {
-      id: '2',
-      fullPath: 'user/forked',
-    },
+const mockHeadPipeline = {
+  id: '1',
+  project: {
+    id: '2',
+    fullPath: 'user/forked',
   },
-];
+};
 
 const mockQueryHandler = ({
   rebaseInProgress = false,
-  nodes = mockPipelineNodes,
+  headPipeline = mockHeadPipeline,
   allowMergeOnSkippedPipeline = true,
 } = {}) =>
   jest.fn().mockResolvedValue({
@@ -41,9 +41,7 @@ const mockQueryHandler = ({
         mergeRequest: {
           id: '2',
           rebaseInProgress,
-          pipelines: {
-            nodes,
-          },
+          headPipeline,
         },
       },
     },
@@ -97,7 +95,7 @@ describe('Merge request merge checks rebase component', () => {
     describe('Rebase buttons', () => {
       it('renders both buttons', async () => {
         createWrapper({
-          handler: mockQueryHandler({ pushToSourceBranch: true }),
+          handler: mockQueryHandler(),
         });
 
         await waitForPromises();
@@ -106,40 +104,48 @@ describe('Merge request merge checks rebase component', () => {
         expect(findStandardRebaseButton().exists()).toBe(true);
       });
 
-      it('starts the rebase when clicking', async () => {
-        createWrapper({
-          propsData: {
-            service: {
-              rebase: rebaseMock,
-              poll: pollMock,
+      describe('when clicking', () => {
+        beforeEach(async () => {
+          createWrapper({
+            propsData: {
+              service: {
+                rebase: rebaseMock,
+                poll: pollMock,
+              },
             },
-          },
-          handler: mockQueryHandler({ pushToSourceBranch: true }),
+            handler: mockQueryHandler(),
+          });
+
+          await waitForPromises();
+
+          findStandardRebaseButton().vm.$emit('click');
         });
 
-        await waitForPromises();
-
-        findStandardRebaseButton().vm.$emit('click');
-
-        expect(rebaseMock).toHaveBeenCalledWith({ skipCi: false });
+        it('starts the rebase', () => {
+          expect(rebaseMock).toHaveBeenCalledWith({ skipCi: false });
+        });
       });
 
-      it('starts the CI-skipping rebase when clicking on "Rebase without CI"', async () => {
-        createWrapper({
-          propsData: {
-            service: {
-              rebase: rebaseMock,
-              poll: pollMock,
+      describe('when clicking on "Rebase without CI"', () => {
+        beforeEach(async () => {
+          createWrapper({
+            propsData: {
+              service: {
+                rebase: rebaseMock,
+                poll: pollMock,
+              },
             },
-          },
-          handler: mockQueryHandler({ pushToSourceBranch: true }),
+            handler: mockQueryHandler(),
+          });
+
+          await waitForPromises();
+
+          findRebaseWithoutCiButton().vm.$emit('click');
         });
 
-        await waitForPromises();
-
-        findRebaseWithoutCiButton().vm.$emit('click');
-
-        expect(rebaseMock).toHaveBeenCalledWith({ skipCi: true });
+        it('starts the CI-skipping rebase', () => {
+          expect(rebaseMock).toHaveBeenCalledWith({ skipCi: true });
+        });
       });
     });
 
@@ -157,7 +163,6 @@ describe('Merge request merge checks rebase component', () => {
             },
           },
           handler: mockQueryHandler({
-            pushToSourceBranch: true,
             allowMergeOnSkippedPipeline: false,
           }),
         });
@@ -170,12 +175,16 @@ describe('Merge request merge checks rebase component', () => {
         expect(findStandardRebaseButton().exists()).toBe(true);
       });
 
-      it('starts the rebase when clicking', async () => {
-        findStandardRebaseButton().vm.$emit('click');
+      describe('when clicking', () => {
+        beforeEach(async () => {
+          findStandardRebaseButton().vm.$emit('click');
 
-        await nextTick();
+          await nextTick();
+        });
 
-        expect(rebaseMock).toHaveBeenCalledWith({ skipCi: false });
+        it('starts the rebase', () => {
+          expect(rebaseMock).toHaveBeenCalledWith({ skipCi: false });
+        });
       });
     });
 
@@ -193,7 +202,7 @@ describe('Merge request merge checks rebase component', () => {
               poll: pollMock,
             },
           },
-          handler: mockQueryHandler({ pushToSourceBranch: true }),
+          handler: mockQueryHandler(),
         });
 
         await waitForPromises();
@@ -204,20 +213,28 @@ describe('Merge request merge checks rebase component', () => {
         expect(findStandardRebaseButton().exists()).toBe(true);
       });
 
-      it('starts the rebase when clicking', async () => {
-        findStandardRebaseButton().vm.$emit('click');
+      describe('when clicking', () => {
+        beforeEach(async () => {
+          findStandardRebaseButton().vm.$emit('click');
 
-        await nextTick();
+          await nextTick();
+        });
 
-        expect(rebaseMock).toHaveBeenCalledWith({ skipCi: false });
+        it('starts the rebase', () => {
+          expect(rebaseMock).toHaveBeenCalledWith({ skipCi: false });
+        });
       });
 
-      it('starts the CI-skipping rebase when clicking on "Rebase without CI"', async () => {
-        findRebaseWithoutCiButton().vm.$emit('click');
+      describe('when clicking on "Rebase without CI"', () => {
+        beforeEach(async () => {
+          findRebaseWithoutCiButton().vm.$emit('click');
 
-        await nextTick();
+          await nextTick();
+        });
 
-        expect(rebaseMock).toHaveBeenCalledWith({ skipCi: true });
+        it('starts the CI-skipping rebase', () => {
+          expect(rebaseMock).toHaveBeenCalledWith({ skipCi: true });
+        });
       });
     });
 
@@ -236,7 +253,7 @@ describe('Merge request merge checks rebase component', () => {
             },
           },
           provideData: { canCreatePipelineInTargetProject: true },
-          handler: mockQueryHandler({ pushToSourceBranch: true }),
+          handler: mockQueryHandler(),
         });
 
         await waitForPromises();
@@ -263,7 +280,7 @@ describe('Merge request merge checks rebase component', () => {
             },
           },
           provideData: { canCreatePipelineInTargetProject: false },
-          handler: mockQueryHandler({ pushToSourceBranch: true }),
+          handler: mockQueryHandler(),
         });
 
         await waitForPromises();
@@ -324,8 +341,57 @@ describe('Merge request merge checks rebase component', () => {
       // Wait for the eventHub to be called
       await nextTick();
 
-      expect(eventHub.$emit).toHaveBeenCalledWith('MRWidgetRebaseSuccess');
+      expect(eventHub.$emit).toHaveBeenCalledWith('mr-widget-rebase-success');
       expect(toast).toHaveBeenCalledWith('Rebase completed');
+    });
+  });
+
+  describe('when the rebase request is rejected', () => {
+    const rebaseWithRejection = async (rejection) => {
+      createWrapper({
+        propsData: {
+          service: {
+            rebase: jest.fn().mockRejectedValue(rejection),
+            poll: jest.fn().mockResolvedValue({}),
+          },
+        },
+      });
+
+      await waitForPromises();
+
+      findStandardRebaseButton().vm.$emit('click');
+
+      await waitForPromises();
+    };
+
+    it('alerts the reason the backend sent', async () => {
+      await rebaseWithRejection({
+        response: { data: { merge_error: 'Source branch is protected from force push' } },
+      });
+
+      expect(createAlert).toHaveBeenCalledWith({
+        message: 'Failed to rebase: Source branch is protected from force push.',
+      });
+    });
+
+    describe('when the backend sent no reason', () => {
+      beforeEach(async () => {
+        await rebaseWithRejection({ response: { data: {} } });
+      });
+
+      it('alerts a generic message', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'Failed to rebase. Please try again.',
+        });
+      });
+    });
+
+    it('stops the rebase buttons from loading', async () => {
+      await rebaseWithRejection({
+        response: { data: { merge_error: 'Cannot push to source branch' } },
+      });
+
+      expect(findStandardRebaseButton().props('loading')).toBe(false);
     });
   });
 
@@ -355,19 +421,19 @@ describe('Merge request merge checks rebase component', () => {
             mergeRequest: {
               id: '2',
               rebaseInProgress: false,
-              pipelines: {
-                nodes: mockPipelineNodes,
-              },
+              headPipeline: mockHeadPipeline,
             },
           },
         },
       });
 
-    it('displays standard rebase message when merge trains are disabled', async () => {
+    beforeEach(async () => {
       createWrapper({ handler: mockQueryHandlerWithMergeTrains() });
 
       await waitForPromises();
+    });
 
+    it('displays standard rebase message', () => {
       expect(wrapper.text()).toContain('Fast forward merge is not possible. Please rebase.');
     });
   });

@@ -3,8 +3,8 @@
 # A usage_radius of 0 means the analyzer could not detect any endpoints for the
 # entity (for example, it is rendered via `present ..., with:` instead of a route
 # entity setting); the cop then omits the endpoint count from its message.
-# The API/EntityExposureGrowth cop flags any expose call whose first argument is
-# not in the fields list. See https://docs.gitlab.com/development/api_styleguide/#high-impact-entities-and-feature-bounded-entities
+# The API/EntityExposureGrowth cop checks every symbol argument of an expose call
+# against the fields list. See https://docs.gitlab.com/development/api_styleguide/#high-impact-entities-and-feature-bounded-entities
 ---
 ee/lib/api/entities/approval_rule.rb:
   usage_radius: 15
@@ -110,6 +110,25 @@ ee/lib/api/entities/scim_identity.rb:
   - active
   - extern_uid
   - group_id
+ee/lib/api/entities/work_items/features/agent_plan.rb:
+  usage_radius: 24
+  fields:
+  - ai_planning_enabled?
+  - has_content?
+  - readiness_score
+ee/lib/api/entities/work_items/features/agent_presence.rb:
+  usage_radius: 24
+  fields:
+  - agent_catalog_web_path
+  - agent_name
+  - read_duo_workflow
+  - session_id
+  - session_web_path
+  - source_link
+  - source_type
+  - trigger_source
+  - user
+  - user_permissions
 ee/lib/api/entities/work_items/features/color.rb:
   usage_radius: 18
   fields:
@@ -132,14 +151,6 @@ ee/lib/api/entities/work_items/features/custom_fields.rb:
   - updated_by
   - value
   - work_item_types
-ee/lib/api/entities/work_items/features/feature_flag.rb:
-  usage_radius: 18
-  fields:
-  - active
-  - id
-  - name
-  - path
-  - reference
 ee/lib/api/entities/work_items/features/health_status.rb:
   usage_radius: 18
   fields:
@@ -186,6 +197,16 @@ ee/lib/api/entities/work_items/features/weight.rb:
   - rolled_up_completed_weight
   - rolled_up_weight
   - weight
+ee/lib/api/entities/work_items/status.rb:
+  usage_radius: 20
+  fields:
+  - category
+  - color
+  - description
+  - icon_name
+  - id
+  - name
+  - position
 lib/api/entities/award_emoji.rb:
   usage_radius: 27
   fields:
@@ -424,6 +445,13 @@ lib/api/entities/discussion.rb:
   - notes
   - resolvable?
   - resolved?
+lib/api/entities/granular_scope.rb:
+  usage_radius: 25
+  fields:
+  - access
+  - group_id
+  - permissions
+  - project_id
 lib/api/entities/group.rb:
   usage_radius: 33
   fields:
@@ -437,9 +465,11 @@ lib/api/entities/group.rb:
   - default_branch_name
   - default_branch_protection
   - default_branch_protection_settings
+  - description
   - emails_disabled
   - emails_enabled
   - full_name
+  - full_path
   - lfs_enabled?
   - lfs_objects_size
   - lock_math_rendering_limits_enabled
@@ -468,6 +498,7 @@ lib/api/entities/group.rb:
   - subgroup_creation_level_str
   - two_factor_grace_period
   - uploads_size
+  - visibility
   - wiki_size
 lib/api/entities/hook.rb:
   usage_radius: 15
@@ -495,6 +526,7 @@ lib/api/entities/hook.rb:
 lib/api/entities/identity.rb:
   usage_radius: 29
   fields:
+  - extern_uid
   - provider
 # usage_radius is 0 because the analyzer cannot detect endpoints that render this
 # entity via `present ..., with:` rather than a route entity setting. It is still
@@ -571,6 +603,7 @@ lib/api/entities/issue_basic.rb:
   fields:
   - assignee
   - assignees
+  - author
   - closed_at
   - closed_by
   - confidential
@@ -626,7 +659,12 @@ lib/api/entities/member.rb:
   - created_at
   - created_by
   - expires_at
+  - two_factor_enabled
   - user
+lib/api/entities/merge_request_author.rb:
+  usage_radius: 27
+  fields:
+  - bot?
 lib/api/entities/merge_request_basic.rb:
   usage_radius: 21
   fields:
@@ -679,14 +717,18 @@ lib/api/entities/merge_request_basic.rb:
 lib/api/entities/milestone.rb:
   usage_radius: 105
   fields:
+  - created_at
+  - description
   - due_date
   - expired
   - group_id
   - id
+  - iid
   - project_id
   - start_date
   - state
   - title
+  - updated_at
   - web_url
 lib/api/entities/ml/mlflow/key_value.rb:
   usage_radius: 16
@@ -755,24 +797,14 @@ lib/api/entities/personal_access_token.rb:
   - description
   - expires_at
   - granular
+  - granular_scopes
   - id
   - last_used_at
+  - last_used_ips
   - name
   - revoked
   - scopes
   - user_id
-lib/api/entities/personal_access_token_granular_scope.rb:
-  usage_radius: 25
-  fields:
-  - access
-  - group_id
-  - permissions
-  - project_id
-lib/api/entities/personal_access_token_with_last_used_ips.rb:
-  usage_radius: 16
-  fields:
-  - granular_scopes
-  - last_used_ips
 lib/api/entities/platform/kubernetes.rb:
   usage_radius: 15
   fields:
@@ -790,6 +822,7 @@ lib/api/entities/project.rb:
   - auto_devops_deploy_strategy
   - auto_devops_enabled?
   - autoclose_referenced_issues
+  - automatic_rebase_enabled
   - build_git_strategy
   - build_timeout
   - builds_access_level
@@ -806,6 +839,7 @@ lib/api/entities/project.rb:
   - ci_pipeline_variables_minimum_override_role
   - ci_push_repository_for_job_token_allowed
   - ci_separated_caches
+  - ci_skip_branch_pipelines_for_mrs
   - cicd_catalog_enabled
   - cluster_agents
   - container_expiration_policy
@@ -842,7 +876,6 @@ lib/api/entities/project.rb:
   - members
   - merge_commit_template
   - merge_method
-  - mr_default_title_template
   - merge_requests
   - merge_requests_access_level
   - merge_requests_enabled
@@ -850,6 +883,7 @@ lib/api/entities/project.rb:
   - model_registry_access_level
   - monitor_access_level
   - mr_default_target_self
+  - mr_default_title_template
   - only_allow_merge_if_all_discussions_are_resolved
   - only_allow_merge_if_pipeline_succeeds
   - open_issues_count
@@ -973,11 +1007,19 @@ lib/api/entities/user.rb:
   - bio
   - bot?
   - created_at
+  - discord
   - followers
   - following
+  - github
   - is_followed
+  - job_title
+  - linkedin
   - local_time
+  - location
   - organization
+  - pronouns
+  - twitter
+  - website_url
   - work_information
 lib/api/entities/user_basic.rb:
   usage_radius: 441
@@ -1012,12 +1054,6 @@ lib/api/entities/work_items/features/award_emoji.rb:
   - downvotes
   - new_custom_emoji_path
   - upvotes
-lib/api/entities/work_items/features/closing_merge_request.rb:
-  usage_radius: 18
-  fields:
-  - from_mr_description
-  - id
-  - merge_request
 lib/api/entities/work_items/features/description.rb:
   usage_radius: 18
   fields:
@@ -1046,6 +1082,10 @@ lib/api/entities/work_items/features/hierarchy.rb:
   fields:
   - has_parent
   - parent
+lib/api/entities/work_items/features/hierarchy_parent.rb:
+  usage_radius: 21
+  fields:
+  - namespace
 lib/api/entities/work_items/features/labels.rb:
   usage_radius: 18
   fields:
@@ -1100,7 +1140,6 @@ lib/api/entities/work_items/label.rb:
 lib/api/entities/work_items/permissions.rb:
   usage_radius: 18
   fields:
-  - admin_parent_link
   - admin_work_item
   - admin_work_item_link
   - clone_work_item
@@ -1113,6 +1152,7 @@ lib/api/entities/work_items/permissions.rb:
   - set_work_item_metadata
   - summarize_comments
   - update_work_item
+  - update_work_item_hierarchy
 lib/api/entities/work_items/type.rb:
   usage_radius: 18
   fields:

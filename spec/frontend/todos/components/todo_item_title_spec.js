@@ -1,9 +1,11 @@
 import { shallowMount } from '@vue/test-utils';
 import { GlIcon } from '@gitlab/ui';
 import TodoItemTitle from '~/todos/components/todo_item_title.vue';
+import StatusBadge from '~/issuable/components/status_badge.vue';
 import WorkItemTypeIcon from '~/work_items/components/work_item_type_icon.vue';
 import {
   TODO_ACTION_TYPE_ASSIGNED,
+  TODO_ACTION_TYPE_MEMBER_ACCESS_REQUESTED,
   TODO_TARGET_TYPE_ALERT,
   TODO_TARGET_TYPE_DESIGN,
   TODO_TARGET_TYPE_ISSUE,
@@ -13,6 +15,7 @@ import {
   TODO_ACTION_TYPE_DUO_PRO_ACCESS_GRANTED,
   TODO_ACTION_TYPE_DUO_ENTERPRISE_ACCESS_GRANTED,
   TODO_ACTION_TYPE_DUO_CORE_ACCESS_GRANTED,
+  TODO_ACTION_TYPE_ORBIT_ACCESS_GRANTED,
   TODO_ACTION_TYPE_TRANSFER_FAILED,
 } from '~/todos/constants';
 import { extendedWrapper } from 'helpers/vue_test_utils_helper';
@@ -25,7 +28,7 @@ describe('TodoItemTitle', () => {
     author: {
       id: '2',
       name: 'John Doe',
-      webUrl: '/john',
+      webPath: '/john',
       avatarUrl: '/avatar.png',
     },
     action: TODO_ACTION_TYPE_ASSIGNED,
@@ -67,6 +70,11 @@ describe('TodoItemTitle', () => {
         { ...mockToDo, action: TODO_ACTION_TYPE_DUO_PRO_ACCESS_GRANTED },
       ],
       [
+        'to-do for orbit access granted',
+        'Set up GitLab Orbit',
+        { ...mockToDo, action: TODO_ACTION_TYPE_ORBIT_ACCESS_GRANTED },
+      ],
+      [
         'to-do for transfer failed',
         'Engineering Team · ops-hub / engineering-team',
         {
@@ -84,6 +92,73 @@ describe('TodoItemTitle', () => {
     ])(`renders %s as %s`, (_a, b, c) => {
       createComponent(c);
       expect(wrapper.findByTestId('todo-title').text()).toBe(b);
+    });
+  });
+
+  describe('in grouped view', () => {
+    const mergedMrTodo = {
+      ...MR_BUILD_FAILED_TODO,
+      targetEntity: { ...MR_BUILD_FAILED_TODO.targetEntity, mergeRequestState: 'merged' },
+    };
+    const accessRequestTodo = {
+      ...mockToDo,
+      action: TODO_ACTION_TYPE_MEMBER_ACCESS_REQUESTED,
+      targetEntity: { name: 'Flightjs' },
+      group: { fullName: 'Flightjs' },
+    };
+
+    const findTitle = () => wrapper.findByTestId('todo-title');
+    const findStatusBadge = () => wrapper.findComponent(StatusBadge);
+
+    describe('with hideTargetName', () => {
+      beforeEach(() => {
+        createComponent(mergedMrTodo, { hideTargetName: true });
+      });
+
+      it('renders only the full reference', () => {
+        expect(findTitle().text()).toBe('Flightjs / Flight !17');
+      });
+
+      it('does not render the status badge', () => {
+        expect(findStatusBadge().exists()).toBe(false);
+      });
+    });
+
+    describe('with targetNameOnly', () => {
+      beforeEach(() => {
+        createComponent(mergedMrTodo, { targetNameOnly: true });
+      });
+
+      it('renders only the target name', () => {
+        expect(findTitle().text()).toBe('Update file .gitlab-ci.yml');
+      });
+
+      it('does not render the status badge', () => {
+        expect(findStatusBadge().exists()).toBe(false);
+      });
+    });
+
+    describe('with hideTargetName on a transfer failed to-do', () => {
+      it('renders only the transfer target', () => {
+        createComponent(
+          {
+            ...mockToDo,
+            action: TODO_ACTION_TYPE_TRANSFER_FAILED,
+            group: { fullName: 'Flightjs' },
+          },
+          { hideTargetName: true },
+        );
+
+        expect(findTitle().text()).toBe('Flightjs');
+      });
+    });
+
+    describe('when the to-do has no target name', () => {
+      it.each(['hideTargetName', 'targetNameOnly'])('renders the full title with %s', (prop) => {
+        createComponent(accessRequestTodo, { [prop]: true });
+
+        expect(findTitle().text()).toBe('Flightjs');
+      });
     });
   });
 
@@ -114,6 +189,7 @@ describe('TodoItemTitle', () => {
       ${TODO_ACTION_TYPE_DUO_PRO_ACCESS_GRANTED}        | ${'book'} | ${true}
       ${TODO_ACTION_TYPE_DUO_ENTERPRISE_ACCESS_GRANTED} | ${'book'} | ${true}
       ${TODO_ACTION_TYPE_DUO_CORE_ACCESS_GRANTED}       | ${'book'} | ${true}
+      ${TODO_ACTION_TYPE_ORBIT_ACCESS_GRANTED}          | ${'book'} | ${true}
     `('renders "$icon" for the "$action" action', ({ action, icon, showsIcon }) => {
       createComponent({ ...mockToDo, action });
 

@@ -16,7 +16,7 @@ describe('ComponentHealthCard', () => {
 
   describe('when component is healthy', () => {
     beforeEach(() => {
-      createComponent({ name: 'clickhouse', status: 'healthy' });
+      createComponent({ name: 'clickhouse', state: 'HEALTHY' });
     });
 
     it('renders the friendly component name', () => {
@@ -36,7 +36,7 @@ describe('ComponentHealthCard', () => {
 
   describe('when component is migrating', () => {
     beforeEach(() => {
-      createComponent({ name: 'schema_migration', status: 'migrating' });
+      createComponent({ name: 'schema_migration', state: 'MIGRATING' });
     });
 
     it('renders the migrating indicator with an in-progress label', () => {
@@ -55,8 +55,8 @@ describe('ComponentHealthCard', () => {
   });
 
   describe.each([
-    ['unknown', { name: 'indexer', status: 'unknown' }],
-    ['unhealthy', { name: 'indexer', status: 'unhealthy' }],
+    ['unknown', { name: 'indexer', state: 'UNKNOWN' }],
+    ['unhealthy', { name: 'indexer', state: 'UNHEALTHY' }],
   ])('when component is %s', (_, component) => {
     beforeEach(() => {
       createComponent(component);
@@ -74,31 +74,9 @@ describe('ComponentHealthCard', () => {
 
   describe('display name', () => {
     it('humanizes an unmapped component name', () => {
-      createComponent({ name: 'some_new_service', status: 'healthy' });
+      createComponent({ name: 'some_new_service', state: 'HEALTHY' });
 
       expect(wrapper.text()).toContain('Some new service');
-    });
-  });
-
-  describe('metadata', () => {
-    describe('when metadata is present', () => {
-      beforeEach(() => {
-        createComponent({ name: 'clickhouse', status: 'healthy', metadata: { key: 'value' } });
-      });
-
-      it('renders the metadata hint', () => {
-        expect(wrapper.text()).toContain('Additional metadata');
-      });
-    });
-
-    describe('when metadata is absent', () => {
-      beforeEach(() => {
-        createComponent({ name: 'clickhouse', status: 'healthy' });
-      });
-
-      it('does not render the metadata hint', () => {
-        expect(wrapper.text()).not.toContain('Additional metadata');
-      });
     });
   });
 });

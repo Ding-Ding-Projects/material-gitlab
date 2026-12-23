@@ -98,6 +98,14 @@ RSpec.describe Gitlab::Checks::Integrations::GitGuardianCheck, feature_category:
           end
 
           let(:policy_breaks_message) { policy_breaks.join(",\n") }
+          let(:remediation_docs_url) do
+            ::Gitlab::Routing.url_helpers.help_page_url(
+              'user/application_security/secret_detection/remove_secrets_tutorial.md',
+              anchor: 'remove-the-secret-from-the-history'
+            )
+          end
+
+          let(:remediation_message) { format(described_class::REMEDIATION_MESSAGE, path: remediation_docs_url) }
 
           it 'does raise an error' do
             expect_next_instance_of(::Gitlab::GitGuardian::Client) do |client|
@@ -114,7 +122,17 @@ RSpec.describe Gitlab::Checks::Integrations::GitGuardianCheck, feature_category:
 
             expect { git_guardian_check.validate! }
               .to raise_error(::Gitlab::GitAccess::ForbiddenError,
-                policy_breaks_message + described_class::REMEDIATION_MESSAGE)
+                policy_breaks_message + remediation_message)
+          end
+
+          it 'includes remediation guidance that instructs rewriting Git history' do
+            allow_next_instance_of(::Gitlab::GitGuardian::Client) do |client|
+              allow(client).to receive(:execute).and_return(policy_breaks)
+            end
+
+            expect { git_guardian_check.validate! }
+              .to raise_error(::Gitlab::GitAccess::ForbiddenError,
+                a_string_including('Rewrite the Git history').and(a_string_including(remediation_docs_url)))
           end
 
           context 'when a commit contains a special flag' do

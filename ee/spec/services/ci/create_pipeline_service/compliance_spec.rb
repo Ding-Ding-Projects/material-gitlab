@@ -64,7 +64,7 @@ RSpec.describe Ci::CreatePipelineService, feature_category: :continuous_integrat
       expect { execute }.to change { Ci::Build.count }.from(0).to(2)
     end
 
-    it do
+    it 'creates only the jobs from the compliance pipeline configuration' do
       expect(execute.payload.processables.map(&:name)).to contain_exactly('compliance_build', 'compliance_test')
     end
 

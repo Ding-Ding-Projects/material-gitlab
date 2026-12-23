@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Insights::Loader do
+RSpec.describe Gitlab::Insights::Loader, feature_category: :value_stream_management do
   let_it_be(:group) { create(:group) }
   let_it_be(:user) { create(:user, developer_of: group) }
   let_it_be(:project) { create(:project, group: group) }
@@ -94,7 +94,7 @@ RSpec.describe Gitlab::Insights::Loader do
       create(:dora_daily_metrics,
         time_to_restore_service_in_seconds: 2.days.seconds.to_i,
         environment: environment,
-        date: Date.today)
+        date: Date.current)
     end
 
     it 'returns the serialized data' do

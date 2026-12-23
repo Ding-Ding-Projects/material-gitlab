@@ -8,7 +8,7 @@ RSpec.describe 'Query current user recently viewed items (EE)', feature_category
   let_it_be(:current_user) { create(:user) }
   let_it_be(:project) { create(:project, :wiki_repo, developers: current_user) }
   let_it_be(:work_item) { create(:work_item, project: project) }
-  let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+  let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
   let_it_be(:wiki_page_meta) { create(:wiki_page_meta, project: project) }
 
   # In EE the union's resolve_type is *prepended* (EE::Types::Users::RecentlyViewedItemUnion),
@@ -55,5 +55,13 @@ RSpec.describe 'Query current user recently viewed items (EE)', feature_category
   it 'resolves each union member through the EE-prepended resolve_type' do
     expect(items.map { |item| item.dig('item', '__typename') })
       .to contain_exactly('WorkItem', 'MergeRequest', 'WikiPage')
+  end
+
+  it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type', :read_user do
+    let(:user) { current_user }
+    let(:boundary_object) { :user }
+    let(:fields) { 'viewedAt' }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    let(:skipped_data_path) { [:current_user, :recently_viewed_items, 0] }
   end
 end

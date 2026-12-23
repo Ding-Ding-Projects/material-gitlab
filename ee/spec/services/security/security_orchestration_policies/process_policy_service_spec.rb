@@ -33,7 +33,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ProcessPolicyService, fe
 
     before do
       allow(policy_configuration).to receive(:policy_hash).and_return(Gitlab::Config::Loader::Yaml.new(policies_yaml).load!)
-      stub_feature_flags(dependency_firewall_phase1: true)
+      stub_feature_flags(dependency_firewall_access: true)
     end
 
     context 'when policy is invalid' do
@@ -41,7 +41,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ProcessPolicyService, fe
       let(:policy) { { name: 'invalid', invalid_field: 'invalid' } }
       let(:operation) { :append }
 
-      it 'returns error' do
+      it 'returns error', :aggregate_failures do
         result = service.execute
 
         expect(result[:status]).to eq(:error)
@@ -54,7 +54,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ProcessPolicyService, fe
       let(:policy_name) { 'invalid' }
       let(:operation) { :append }
 
-      it 'returns error' do
+      it 'returns error', :aggregate_failures do
         result = service.execute
 
         expect(result[:status]).to eq(:error)
@@ -62,7 +62,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ProcessPolicyService, fe
       end
     end
 
-    context 'append policy' do
+    context 'with append operation' do
       let(:operation) { :append }
 
       Security::OrchestrationPolicyConfiguration::AVAILABLE_POLICY_TYPES.each do |policy_type|
@@ -72,7 +72,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ProcessPolicyService, fe
           context 'when policy is present in repository' do
             let(:policies_yaml) { repository_policy_yaml }
 
-            it 'appends the new policy' do
+            it 'appends the new policy', :aggregate_failures do
               result = service.execute
 
               expect(result[:status]).to eq(:success)
@@ -83,7 +83,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ProcessPolicyService, fe
           context 'when policy with same name already exists in repository' do
             let(:policies_yaml) { repository_with_existing_policy_yaml }
 
-            it 'returns error' do
+            it 'returns error', :aggregate_failures do
               result = service.execute
 
               expect(result[:status]).to eq(:error)
@@ -94,7 +94,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ProcessPolicyService, fe
           context 'when policy is not present in repository' do
             let(:policies_yaml) { "{}" }
 
-            it 'appends the new policy' do
+            it 'appends the new policy', :aggregate_failures do
               result = service.execute
 
               expect(result[:status]).to eq(:success)
@@ -105,7 +105,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ProcessPolicyService, fe
       end
     end
 
-    context 'replace policy' do
+    context 'with replace operation' do
       let(:operation) { :replace }
 
       Security::OrchestrationPolicyConfiguration::AVAILABLE_POLICY_TYPES.each do |policy_type|
@@ -115,7 +115,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ProcessPolicyService, fe
           context 'when policy is not present in repository' do
             let(:policies_yaml) { repository_policy_yaml }
 
-            it 'returns error' do
+            it 'returns error', :aggregate_failures do
               result = service.execute
 
               expect(result[:status]).to eq(:error)
@@ -170,7 +170,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ProcessPolicyService, fe
 
             let(:policies_yaml) { repository_with_existing_policy_yaml }
 
-            it 'returns error' do
+            it 'returns error', :aggregate_failures do
               result = service.execute
 
               expect(result[:status]).to eq(:error)
@@ -181,7 +181,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ProcessPolicyService, fe
       end
     end
 
-    context 'remove policy' do
+    context 'with remove operation' do
       let(:operation) { :remove }
 
       Security::OrchestrationPolicyConfiguration::AVAILABLE_POLICY_TYPES.each do |policy_type|
@@ -191,7 +191,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ProcessPolicyService, fe
           context 'when policy is not present in repository' do
             let(:policies_yaml) { repository_policy_yaml }
 
-            it 'returns error' do
+            it 'returns error', :aggregate_failures do
               result = service.execute
 
               expect(result[:status]).to eq(:error)
@@ -202,7 +202,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ProcessPolicyService, fe
           context 'when policy with same name already exists in repository' do
             let(:policies_yaml) { repository_with_existing_policy_yaml }
 
-            it 'removes the policy' do
+            it 'removes the policy', :aggregate_failures do
               result = service.execute
 
               expect(result[:status]).to eq(:success)

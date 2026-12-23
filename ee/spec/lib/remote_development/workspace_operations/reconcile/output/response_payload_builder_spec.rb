@@ -5,7 +5,6 @@ require "fast_spec_helper"
 RSpec.describe RemoteDevelopment::WorkspaceOperations::Reconcile::Output::ResponsePayloadBuilder, feature_category: :workspaces do
   include_context "with constant modules"
 
-  let(:update_types) { RemoteDevelopment::WorkspaceOperations::Reconcile::UpdateTypes }
   let(:logger) { instance_double(Logger) }
   let(:desired_state) { states_module::RUNNING }
   let(:actual_state) { states_module::STOPPED }

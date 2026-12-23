@@ -41,5 +41,7 @@ const setupCollapsibleInput = (el) => {
  *     = big_input
  */
 export default () => {
-  Array.from(document.querySelectorAll('.js-collapsible-input')).forEach(setupCollapsibleInput);
+  Array.from(document.querySelectorAll('.js-collapsible-input')).forEach((el) =>
+    setupCollapsibleInput(el),
+  );
 };

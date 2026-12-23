@@ -11,8 +11,6 @@ RSpec.describe 'cross-database foreign keys', feature_category: :database do
     [
       [:gitlab_main_cell_local, :gitlab_main_org],
       [:gitlab_main_cell_local, :gitlab_main_user],
-      [:gitlab_main_cell_setting, :gitlab_main_org],
-      [:gitlab_main_cell_setting, :gitlab_main_user],
       [:gitlab_ci_cell_local, :gitlab_ci]
     ]
   end
@@ -26,10 +24,6 @@ RSpec.describe 'cross-database foreign keys', feature_category: :database do
       # https://gitlab.com/gitlab-org/gitlab/-/issues/560435
       'dingtalk_tracker_data.integration_id',
 
-      # Subscription add-ons are static/deprecated tables to be removed
-      # https://gitlab.com/groups/gitlab-org/-/work_items/19981
-      'subscription_add_on_purchases.subscription_add_on_id',
-
       # Plans are static/deprecated tables to be removed
       # https://gitlab.com/groups/gitlab-org/-/work_items/19409
       'gitlab_subscriptions.hosted_plan_id',
@@ -38,7 +32,28 @@ RSpec.describe 'cross-database foreign keys', feature_category: :database do
       'pool_repositories.shard_id' # https://gitlab.com/gitlab-org/gitlab/-/work_items/594744
     ]
 
-    keys
+    keys + legacy_cell_setting_foreign_keys
+  end
+
+  # See https://docs.gitlab.com/development/cells/#available-cells--organization-schemas
+  # It is not valid to reference org data from settings
+  #
+  # https://gitlab.com/groups/gitlab-org/-/work_items/24407
+  let(:legacy_cell_setting_foreign_keys) do
+    %w[
+      application_settings.duo_template_project_id
+      application_settings.o11y_oauth_application_id
+      application_settings.web_ide_oauth_application_id
+      application_settings.workspaces_oauth_application_id
+      appearance_uploads.namespace_id
+      appearance_uploads.organization_id
+      appearance_uploads.project_id
+      appearance_uploads.uploaded_by_user_id
+      audit_events_streaming_http_instance_namespace_filters.namespace_id
+      audit_events_streaming_instance_namespace_filters.namespace_id
+      term_agreements.user_id
+      user_broadcast_message_dismissals.user_id
+    ]
   end
 
   def foreign_keys_for(table_name)

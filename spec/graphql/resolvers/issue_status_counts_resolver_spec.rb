@@ -24,10 +24,10 @@ RSpec.describe Resolvers::IssueStatusCountsResolver do
       other_project.add_developer(current_user)
     end
 
-    subject { resolve_issue_status_counts(args) }
+    subject(:resolved) { resolve_issue_status_counts(args) }
 
     it { is_expected.to be_a(Gitlab::IssuablesCountForState) }
-    specify { expect(subject.project).to eq(project) }
+    specify { expect(resolved.project).to eq(project) }
 
     shared_examples 'returns expected results' do
       it 'returns expected results', :aggregate_failures do

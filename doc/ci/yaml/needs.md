@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Make jobs start earlier with `needs`
 ---
 
@@ -27,7 +27,7 @@ Use cases:
 > Use [`needs: project`](_index.md#needsproject) to fetch artifacts from other pipelines.
 > Use [`needs: pipeline`](_index.md#needspipeline) to mirror the pipeline status from an upstream pipeline.
 
-## How `needs` works
+## `needs` workflow
 
 By default, jobs run in stages. All jobs in a stage must finish successfully before
 any job in a later stage can start. For example, with the default `build`, `test`, and `deploy` stages,
@@ -52,6 +52,8 @@ before the next stage starts, even if some jobs are independent:
 
 ```mermaid
 graph TB
+  accTitle: Pipeline with jobs organized in stages
+  accDescr: A pipeline with build, test, and deploy stages, where each stage contains one job for app A and one job for app B.
   subgraph build["Build Stage"]
     build_a["build_app_A"]
     build_b["build_app_B"]
@@ -106,6 +108,8 @@ allowing parallel execution across the two paths:
 
 ```mermaid
 graph LR
+  accTitle: Pipeline with two independent execution paths
+  accDescr: The build, test, and deploy jobs for app A form one execution path, and the jobs for app B form a second path that runs independently.
   subgraph build["Build Stage"]
     build_a["build_app_A"]
     build_b["build_app_B"]
@@ -170,8 +174,8 @@ You can view the dependencies between jobs on the pipeline graph.
 
 To enable this view, from the pipeline details page:
 
-- Select **Job dependencies**.
-- Optional. Toggle **Show dependencies** to display lines that show which jobs are linked together.
+- Select {{< ui text="GraphViewType|Job dependencies" >}}.
+- Optional. Toggle {{< ui text="GraphViewType|Show dependencies" >}} to display lines that show which jobs are linked together.
 
 ![A pipeline graph showing 5 jobs and their dependencies](img/needs_dependency_view_v18_11.png)
 
@@ -188,6 +192,8 @@ For example:
 
 ```mermaid
 graph LR
+  accTitle: Fan-out job dependencies
+  accDescr: One build job fans out to three test jobs that all depend on it.
   subgraph build["Build Stage"]
     build_job["build"]
   end
@@ -235,6 +241,8 @@ For example:
 
 ```mermaid
 graph LR
+  accTitle: Fan-in job dependencies
+  accDescr: The frontend and backend each have a build job followed by a test job, and one deploy job waits for both test jobs to finish.
   subgraph build["Build Stage"]
     build_frontend["build_frontend"]
     build_backend["build_backend"]
@@ -290,6 +298,8 @@ which then fan back in to a single job. For example:
 
 ```mermaid
 graph LR
+  accTitle: Diamond job dependencies
+  accDescr: One build job fans out to three test jobs, which then fan in to a single deploy job.
   subgraph build["Build Stage"]
     build_job["build"]
   end
@@ -386,6 +396,8 @@ The pipeline view shows the jobs grouped in stages:
 
 ```mermaid
 graph LR
+  accTitle: Pipeline view with jobs grouped in stages
+  accDescr: The build stage contains build_app, the test stage contains test_app, lint_yaml, and lint_code, and the deploy stage contains deploy_app.
   subgraph build["Build Stage"]
     build_app["build_app"]
   end
@@ -406,6 +418,8 @@ The jobs start running as early as possible:
 
 ```mermaid
 graph LR
+  accTitle: Job start order with immediate start
+  accDescr: When the pipeline starts, build_app, lint_yaml, and lint_code start at the same time, test_app runs after build_app, and deploy_app runs after test_app.
   start["Pipeline Start"]
 
   start --> build_app["build_app"]
@@ -438,7 +452,7 @@ package:
   script: echo "Packaging..."
 ```
 
-To view the structure of this pipeline, [select **Job dependencies**](#view-dependencies-between-jobs)
+To view the structure of this pipeline, [select {{< ui text="GraphViewType|Job dependencies" >}}](#view-dependencies-between-jobs)
 from the pipeline details page. If you use the default view, all jobs are grouped together in the `test` stage.
 
 ## Optional dependencies
@@ -484,12 +498,12 @@ In this example:
   - `test`, which always exists in the pipeline.
   - `test_optional`, which only exists in the pipeline when `RUN_OPTIONAL_TESTS` is `true`.
 - When `RUN_OPTIONAL_TESTS` is:
-  - `false`, then `test_optional` doesn't exist in the pipeline and `deploy` runs after `test` finishes.
+  - `false`, then `test_optional` does not exist in the pipeline and `deploy` runs after `test` finishes.
   - `true`, then `test_optional` exists in the pipeline and `deploy` waits for both `test`
     and `test_optional` to finish.
 
 Without `optional: true`, pipeline creation fails because the `deploy` job
-expects `test_optional`, but it doesn't exist in the pipeline.
+expects `test_optional`, but it does not exist in the pipeline.
 
 ## Combine `needs` with `parallel:matrix`
 
@@ -512,7 +526,7 @@ This error is caused by one job with `needs` set to another job that does not ex
 To fix this issue, you must either:
 
 - Add [`optional: true`](#optional-dependencies) to the job dependency so that the
-  needed job is ignored when it doesn't exist in the pipeline.
+  needed job is ignored when it does not exist in the pipeline.
 - Update the `rules` configuration of the needed job to ensure it always runs when needed.
 
 For example:

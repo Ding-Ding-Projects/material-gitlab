@@ -10,16 +10,18 @@ module WorkItems
     end
 
     def execute
-      unless @current_user.can?(:"read_#{@parent.to_ability_name}", @parent)
+      BulkUpdateRateLimiter.new(user: @current_user, item_count: @work_item_ids.size).check!
+
+      unless Ability.allowed?(@current_user, :"read_#{@parent.to_ability_name}", @parent)
         return ServiceResponse.error(message: "User can't read parent", reason: :authorization)
       end
 
       non_widget_attributes = @attributes.except(*all_widget_keys)
 
       updated_work_items = scoped_work_items
-        .includes(namespace: [:route, :namespace_settings_with_ancestors_inherited_settings]).find_each(batch_size: 100) # rubocop:disable CodeReuse/ActiveRecord -- Implementation would be identical in model
+        .includes(:project, :author, :dates_source, :assignees, namespace: [:route, :namespace_settings_with_ancestors_inherited_settings]).find_each(batch_size: 100) # rubocop:disable CodeReuse/ActiveRecord -- Implementation would be identical in model
         .filter_map do |work_item|
-          next unless @current_user.can?(:update_work_item, work_item)
+          next unless Ability.allowed?(@current_user, :update_work_item, work_item)
 
           widget_params = extract_supported_widget_params(
             work_item.work_item_type,
@@ -29,16 +31,19 @@ module WorkItems
           # Skip if no applicable widgets for this work item type
           next if widget_params.blank? && non_widget_attributes.blank?
 
+          # The batch was already charged to both limits, so its items skip the per-item check.
           update_result = WorkItems::UpdateService.new(
             container: work_item.resource_parent,
             widget_params: widget_params,
             params: non_widget_attributes,
             current_user: @current_user
-          ).execute(work_item)
+          ).execute_without_rate_limiting(work_item)
 
           work_item if update_result[:status] == :success
         end
       ServiceResponse.success(payload: { updated_work_item_count: updated_work_items.count })
+    rescue BulkUpdateRateLimiter::TooManyItemsError => e
+      ServiceResponse.error(message: e.message, reason: :too_many_items)
     end
 
     private

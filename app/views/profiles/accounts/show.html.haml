@@ -59,6 +59,12 @@
         %p
           = s_('Profiles|You do not own any active scheduled pipelines.')
 
+= render ::Layouts::SettingsSectionComponent.new(s_('UserMapping|Reassigned import contributions')) do |c|
+  - c.with_description do
+    = s_('UserMapping|Contributions from these users on an import source instance have been reassigned to you. If you revoke a reassignment, future imports no longer automatically assign contributions from that user to you.')
+  - c.with_body do
+    #js-reassigned-source-users
+
 - if prevent_delete_account?
   = render ::Layouts::SettingsSectionComponent.new('') do |c|
     - c.with_heading do
@@ -70,12 +76,12 @@
     - c.with_heading do
       %span.gl-text-danger= s_('Profiles|Delete account')
     - c.with_description do
-      - if current_user.can_be_removed? && can?(current_user, :destroy_user, current_user)
+      - if current_user.can_be_removed? && can?(current_user, :delete_user, current_user)
         = s_('Profiles|Deleting your account has the following effects:')
       - if !current_user.can_be_removed?
         = s_('Profiles|Your account is currently the sole owner in the following:')
     - c.with_body do
-      - if current_user.can_be_removed? && can?(current_user, :destroy_user, current_user)
+      - if current_user.can_be_removed? && can?(current_user, :delete_user, current_user)
         = render 'users/deletion_guidance', user: current_user
 
         -# Delete button here

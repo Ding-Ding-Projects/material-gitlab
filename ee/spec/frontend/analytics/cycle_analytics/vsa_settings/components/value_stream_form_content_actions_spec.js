@@ -36,10 +36,14 @@ describe('ValueStreamFormContentActions', () => {
       });
     });
 
-    it('emits `clickPrimaryAction` event when primary action is selected', () => {
-      findPrimaryBtn().vm.$emit('click');
+    describe('when primary action is selected', () => {
+      beforeEach(() => {
+        findPrimaryBtn().vm.$emit('click');
+      });
 
-      expect(wrapper.emitted('clickPrimaryAction')).toHaveLength(1);
+      it('emits `click-primary-action` event', () => {
+        expect(wrapper.emitted('click-primary-action')).toHaveLength(1);
+      });
     });
 
     it('renders cancel button link correctly', () => {

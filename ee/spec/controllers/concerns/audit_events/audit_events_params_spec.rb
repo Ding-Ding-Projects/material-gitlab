@@ -25,15 +25,13 @@ RSpec.describe AuditEvents::AuditEventsParams, feature_category: :audit_events d
     end
 
     it 'returns params when the user has permission to view all events' do
-      allow(controller).to receive(:current_user).and_return(current_user)
-      allow(controller).to receive(:can_view_events_from_all_members?).and_return(true)
+      allow(controller).to receive_messages(current_user: current_user, can_view_events_from_all_members?: true)
 
       expect(controller.filter_by_author(params)).to eq(params)
     end
 
     it 'returns safe params with the current user id when the user lacks permission to view all events' do
-      allow(controller).to receive(:current_user).and_return(current_user)
-      allow(controller).to receive(:can_view_events_from_all_members?).and_return(false)
+      allow(controller).to receive_messages(current_user: current_user, can_view_events_from_all_members?: false)
 
       expect(controller.filter_by_author(params)).to eq(
         {

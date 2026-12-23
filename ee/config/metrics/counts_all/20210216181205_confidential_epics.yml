@@ -2,7 +2,7 @@
 data_category: optional
 key_path: counts.confidential_epics
 description: Count of confidential epics
-product_group: product_planning
+product_group: portfolio_planning
 product_categories:
 - portfolio_management
 value_type: number

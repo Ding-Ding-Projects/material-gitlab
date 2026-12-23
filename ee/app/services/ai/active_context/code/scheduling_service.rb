@@ -25,6 +25,11 @@ module Ai
             if: -> { ::Ai::ActiveContext::Code::Repository.pending.with_active_connection.exists? },
             execute: -> { RepositoryIndexService.enqueue_pending_jobs }
           },
+          retry_repository: {
+            period: 30.minutes,
+            if: -> { ::Ai::ActiveContext::Code::Repository.pending_retry.with_active_connection.exists? },
+            execute: -> { RepositoryIndexService.enqueue_retry_jobs }
+          },
           delete_repository: {
             period: 1.day,
             if: -> { ::Ai::ActiveContext::Code::Repository.pending_deletion.with_active_connection.exists? },

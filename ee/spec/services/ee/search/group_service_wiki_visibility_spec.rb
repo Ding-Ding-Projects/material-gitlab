@@ -5,7 +5,6 @@ require 'spec_helper'
 RSpec.describe Search::GroupService, '#visibility', feature_category: :global_search do
   include SearchResultHelpers
   include ProjectHelpers
-  include UserHelpers
 
   before do
     stub_ee_application_setting(elasticsearch_search: true, elasticsearch_indexing: true)
@@ -19,9 +18,8 @@ RSpec.describe Search::GroupService, '#visibility', feature_category: :global_se
     let(:projects) { [project] }
 
     let(:search_level) { group }
-    let(:user) { create_user_from_membership(project, membership) }
-    let(:user_in_group) { create_user_from_membership(group, membership) }
-    let(:user_in_shared_group) { create_user_from_membership(shared_with_group, membership) }
+
+    include_context 'with search visibility users'
 
     context 'for wikis' do
       let(:scope) { 'wiki_blobs' }
@@ -41,14 +39,13 @@ RSpec.describe Search::GroupService, '#visibility', feature_category: :global_se
           Wiki.for_container(project, committer).create_page('test.md', "# project-term", :markdown, 'commit message')
         end
 
-        where(:project_level, :feature_access_level, :membership, :admin_mode, :expected_count) do
-          permission_table_for_guest_feature_access
+        where(:project_level, :feature_access_level, :access_cases) do
+          access_cases_by_setting(permission_table_for_guest_feature_access)
         end
 
         with_them do
           before do
             project.wiki.index_wiki_blobs
-            ensure_elasticsearch_index!
           end
 
           it_behaves_like 'search respects visibility'
@@ -64,8 +61,8 @@ RSpec.describe Search::GroupService, '#visibility', feature_category: :global_se
           Wiki.for_container(group, committer).create_page('test.md', "# group-term", :markdown, 'commit message')
         end
 
-        where(:project_level, :membership, :admin_mode, :expected_count) do
-          permission_table_for_group_wiki_access
+        where(:project_level, :access_cases) do
+          access_cases_by_setting(permission_table_for_group_wiki_access)
         end
 
         with_them do
@@ -75,8 +72,6 @@ RSpec.describe Search::GroupService, '#visibility', feature_category: :global_se
             # have higher visibility than the group to which they belong
             project.update!(visibility_level: Gitlab::VisibilityLevel.level_value(project_level.to_s))
             group.wiki.index_wiki_blobs
-
-            ensure_elasticsearch_index!
           end
 
           # project access does not grant group wiki visibility

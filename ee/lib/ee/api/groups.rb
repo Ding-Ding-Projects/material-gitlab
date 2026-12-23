@@ -13,9 +13,9 @@ module EE
 
           override :find_groups
           def find_groups(params, parent_id = nil)
-            params.delete(:repository_storage) unless can?(current_user, :change_repository_storage)
+            params.delete(:repository_storage) unless Ability.allowed?(current_user, :change_repository_storage)
 
-            super(params, parent_id)
+            super
           end
 
           override :allowable_find_params
@@ -37,13 +37,32 @@ module EE
 
             # NOTE: add backwards compatibility for single ldap link
             if response.success? && ldap_link_attrs[:cn].present?
-              group.ldap_group_links.create(
+              ldap_group_link = group.ldap_group_links.create(
                 cn: ldap_link_attrs[:cn],
                 group_access: ldap_link_attrs[:group_access]
               )
+
+              audit_ldap_group_link_created(ldap_group_link, group) if ldap_group_link.persisted?
             end
 
             response
+          end
+
+          def audit_ldap_group_link_created(ldap_group_link, group)
+            ::Gitlab::Audit::Auditor.audit(
+              name: 'ldap_group_link_created',
+              author: current_user,
+              scope: group,
+              target: group,
+              message: "LDAP group link created. #{ldap_group_link.identifier_label}, " \
+                "Access Level - #{ldap_group_link.human_access}, Provider - #{ldap_group_link.provider}",
+              additional_details: {
+                cn: ldap_group_link.cn,
+                filter: ldap_group_link.filter,
+                group_access: ldap_group_link.human_access,
+                provider: ldap_group_link.provider
+              }
+            )
           end
 
           override :update_group
@@ -72,9 +91,34 @@ module EE
               )
             end
 
+            unless group.ai_governance_setting_available?
+              ::Ai::Governance::SubSettings::SETTINGS_WITH_LOCKS.each { |param| params.delete(param) }
+            end
+
             validate_merge_request_settings!(group)
 
-            super
+            updated = super
+            render_cascade_rate_limited!(group) if cascade_rate_limited?(group)
+
+            updated
+          end
+
+          def cascade_rate_limited?(group)
+            group.errors.of_kind?(:base, ::EE::Groups::UpdateService::CASCADE_RATE_LIMITED_ERROR)
+          end
+
+          def render_cascade_rate_limited!(group)
+            error = group.errors.objects.detect do |object|
+              object.type == ::EE::Groups::UpdateService::CASCADE_RATE_LIMITED_ERROR
+            end
+
+            too_many_requests!({ error: error.message }, retry_after: cascade_rate_limit_period)
+          end
+
+          def cascade_rate_limit_period
+            %i[group_cascading_settings_update user_cascading_settings_update]
+              .map { |key| ::Gitlab::ApplicationRateLimiter.period_for(key) }
+              .max
           end
 
           def remove_unlicensed_params(group)
@@ -87,7 +131,7 @@ module EE
             params.delete(:allowed_email_domains_list) unless
               group.licensed_feature_available?(:group_allowed_email_domains)
 
-            unless group.built_in_project_templates_enabled_available?
+            unless ::Projects::GroupTemplateAvailability.new(group).built_in_project_templates_enabled_available?
               params.delete(:built_in_project_templates_enabled)
               params.delete(:lock_built_in_project_templates_enabled)
             end
@@ -101,10 +145,10 @@ module EE
 
           def remove_unpermitted_params(group)
             params.delete(:prevent_forking_outside_group) unless
-              can?(current_user, :change_prevent_group_forking, group)
+              Ability.allowed?(current_user, :change_prevent_group_forking, group)
 
             params.delete(:service_access_tokens_expiration_enforced) unless
-              group.root? && can?(current_user, :admin_service_accounts, group)
+              group.root? && Ability.allowed?(current_user, :admin_service_accounts, group)
           end
 
           override :authorize_group_creation!
@@ -133,7 +177,9 @@ module EE
           end
 
           def filter_by_author(params)
-            can?(current_user, :read_any_audit_event, user_group) ? params : params.merge(author_id: current_user.id)
+            return params if Ability.allowed?(current_user, :read_any_audit_event, user_group)
+
+            params.merge(author_id: current_user.id)
           end
 
           def check_ssh_certificate_available_to_group(group)
@@ -165,8 +211,15 @@ module EE
           desc 'Sync a group with LDAP' do
             detail 'Syncs a specified group with its linked LDAP group. You must be an administrator or have the ' \
               'Owner role for the group.'
+            success code: 202
+            failure [
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' }
+            ]
             tags ['ldap']
           end
+          route_setting :tier, :premium
           route_setting :authorization, permissions: :run_ldap_sync, boundary_type: :group
           post ":id/ldap_sync", feature_category: :system_access do
             not_found! unless ::Gitlab::Auth::Ldap::Config.group_sync_enabled?
@@ -174,17 +227,18 @@ module EE
             group = find_group!(params[:id])
             authorize! :admin_group, group
 
-            if group.pending_ldap_sync
-              ::LdapGroupSyncWorker.perform_async(group.id)
-            end
+            ::LdapGroupSyncWorker.perform_async(group.id) if group.pending_ldap_sync
 
             status 202
+            # Clients may read this body; see https://gitlab.com/gitlab-org/gitlab/-/work_items/648435
+            body 202
           end
 
           segment ':id/audit_events' do
             before do
               authorize! :read_audit_event, user_group
               check_audit_events_available!(user_group)
+              check_rate_limit!(:group_audit_events_api, scope: { user: current_user, group: user_group })
               increment_unique_values('a_compliance_audit_events_api', current_user.id)
 
               ::Gitlab::Tracking.event(
@@ -203,21 +257,29 @@ module EE
             desc 'List all group audit events' do
               detail 'Lists all audit events for a specified group.'
               success ::API::Entities::AuditEvent
+              failure [
+                { code: 400, message: 'Bad request' },
+                { code: 401, message: 'Unauthorized' },
+                { code: 403, message: 'Forbidden' },
+                { code: 404, message: 'Not found' },
+                { code: 429, message: 'Too many requests' }
+              ]
               is_array true
               tags ['audit_events']
             end
             params do
               optional :created_after,
                 type: DateTime,
-                desc: 'Return audit events created after the specified time',
+                desc: 'Return group audit events created on or after the specified time.',
                 documentation: { type: 'dateTime', example: '2016-01-19T09:05:50.355Z' }
               optional :created_before,
                 type: DateTime,
-                desc: 'Return audit events created before the specified time',
+                desc: 'Return group audit events created on or before the specified time.',
                 documentation: { type: 'dateTime', example: '2016-01-19T09:05:50.355Z' }
 
               use :pagination
             end
+            route_setting :tier, :premium
             route_setting :authorization, permissions: :read_audit_event, boundary_type: :group
             get '/', feature_category: :audit_events, urgency: :low do
               audit_event_finder_params[:optimize_offset] = true
@@ -225,6 +287,7 @@ module EE
               if params[:pagination] == 'keyset'
                 params[:cursor] =
                   enrich_audit_event_cursor(params[:cursor], user_group)
+                limit_keyset_per_page!
               end
 
               audit_events = ::AuditEvents::GroupAuditEventFinder.new(
@@ -239,11 +302,19 @@ module EE
               detail 'Retrieves an audit event for a specified group. Only available to group Owners and ' \
                 'administrators.'
               success ::API::Entities::AuditEvent
+              failure [
+                { code: 400, message: 'Bad request' },
+                { code: 401, message: 'Unauthorized' },
+                { code: 403, message: 'Forbidden' },
+                { code: 404, message: 'Not found' },
+                { code: 429, message: 'Too many requests' }
+              ]
               tags %w[groups]
             end
             params do
-              requires :audit_event_id, type: Integer, desc: 'The ID of the audit event'
+              requires :audit_event_id, type: Integer, desc: 'ID of the audit event.'
             end
+            route_setting :tier, :premium
             route_setting :authorization, permissions: :read_audit_event, boundary_type: :group
             get '/:audit_event_id', feature_category: :audit_events do
               # rubocop: disable CodeReuse/ActiveRecord, Rails/FindById -- This is not `find_by!` from ActiveRecord
@@ -258,21 +329,29 @@ module EE
 
           desc 'List all SAML users' do
             detail 'Lists all SAML users for a specified top-level group. Use the `page` and `per_page` pagination ' \
-              'parameters to filter the results.'
+              'parameters to filter the results. This feature was introduced in GitLab 18.1.'
             success ::API::Entities::UserPublic
+            failure [
+              { code: 400, message: 'Bad request' },
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' }
+            ]
             is_array true
             tags %w[groups]
           end
           params do
-            optional :username, type: String, desc: 'Return single user with a specific username.'
-            optional :search, type: String, desc: 'Search users by name, email, username.'
-            optional :active, type: Grape::API::Boolean, default: false, desc: 'Return only active users.'
-            optional :blocked, type: Grape::API::Boolean, default: false, desc: 'Return only blocked users.'
-            optional :created_after, type: DateTime, desc: 'Return users created after the specified time.'
-            optional :created_before, type: DateTime, desc: 'Return users created before the specified time.'
+            optional :username, type: String, desc: 'Return a user with the given username.'
+            optional :search, type: String, desc: 'Return users with a matching name, email, or username. Use ' \
+                                              'partial values to increase results.'
+            optional :active, type: Grape::API::Boolean, default: false, desc: 'If `true`, returns only active users.'
+            optional :blocked, type: Grape::API::Boolean, default: false, desc: 'If `true`, returns only blocked users.'
+            optional :created_after, type: DateTime, desc: 'Return users created on or after the specified time.'
+            optional :created_before, type: DateTime, desc: 'Return users created on or before the specified time.'
 
             use :pagination
           end
+          route_setting :tier, :premium
           route_setting :authorization, permissions: :read_saml_user, boundary_type: :group
           get ':id/saml_users', feature_category: :system_access do
             authenticate!
@@ -288,21 +367,30 @@ module EE
           end
 
           desc 'List all provisioned users' do
-            detail 'Lists all provisioned users for a specified group.'
+            detail 'Lists all provisioned users for a specified group. Subgroups are not included. Requires the ' \
+              'Maintainer or Owner role for the group.'
             success ::API::Entities::UserPublic
+            failure [
+              { code: 400, message: 'Bad request' },
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' }
+            ]
+            is_array true
             tags %w[groups]
           end
           params do
-            optional :username, type: String, desc: 'Return a single user with a specific username'
-            optional :search, type: String, desc: 'Search users by name, email or username'
-            optional :active, type: Grape::API::Boolean, default: false, desc: 'Return only active users'
-            optional :blocked, type: Grape::API::Boolean, default: false, desc: 'Return only blocked users'
-            optional :created_after, type: DateTime, desc: 'Return users created after the specified time'
-            optional :created_before, type: DateTime, desc: 'Return users created before the specified time'
+            optional :username, type: String, desc: 'Return a user with the given username.'
+            optional :search, type: String, desc: 'Search users by name, email, or username.'
+            optional :active, type: Grape::API::Boolean, default: false, desc: 'If `true`, returns only active users.'
+            optional :blocked, type: Grape::API::Boolean, default: false, desc: 'If `true`, returns only blocked users.'
+            optional :created_after, type: DateTime, desc: 'Return users created on or after the specified time.'
+            optional :created_before, type: DateTime, desc: 'Return users created on or before the specified time.'
 
             use :pagination
           end
           # rubocop: disable CodeReuse/ActiveRecord
+          route_setting :tier, :premium
           route_setting :authorization, permissions: :read_provisioned_user, boundary_type: :group
           get ':id/provisioned_users', feature_category: :system_access do
             authorize! :read_provisioned_user, user_group
@@ -318,7 +406,7 @@ module EE
           # rubocop: enable CodeReuse/ActiveRecord
 
           desc 'List all group SSH certificates' do
-            detail 'Lists all SSH certificates for a specified group.'
+            detail 'Lists all SSH certificates for a specified group. This feature was introduced in GitLab 16.4.'
             summary 'Get a list of Groups::SshCertificate for a Group.'
             success code: 200, model: ::API::Entities::SshCertificate
             failure [
@@ -332,6 +420,7 @@ module EE
           params do
             use :pagination
           end
+          route_setting :tier, :premium
           route_setting :authorization, permissions: :read_ssh_certificate, boundary_type: :group
           get ":id/ssh_certificates", feature_category: :groups_and_projects, urgency: :low do
             group = find_group!(params[:id])
@@ -343,7 +432,7 @@ module EE
           end
 
           desc 'Add a group SSH certificate' do
-            detail 'Adds a group SSH certificate for a specified group.'
+            detail 'Adds a group SSH certificate for a specified group. This feature was introduced in GitLab 16.4.'
             summary 'Add a Groups::SshCertificate.'
             success code: 201, model: ::API::Entities::SshCertificate
             failure [
@@ -355,9 +444,10 @@ module EE
             tags %w[keys]
           end
           params do
-            requires :title, type: String, desc: 'The title of the ssh certificate'
-            requires :key, type: String, desc: 'The key of the ssh certificate'
+            requires :title, type: String, desc: 'Title of the SSH certificate.'
+            requires :key, type: String, desc: 'Public key of the SSH certificate.'
           end
+          route_setting :tier, :premium
           route_setting :authorization, permissions: :create_ssh_certificate, boundary_type: :group
           post ":id/ssh_certificates", feature_category: :groups_and_projects do
             group = find_group!(params[:id])
@@ -374,7 +464,7 @@ module EE
           end
 
           desc 'Delete a group SSH certificate' do
-            detail 'Deletes a specified group SSH certificate.'
+            detail 'Deletes a specified group SSH certificate. This feature was introduced in GitLab 16.4.'
             success code: 204
             failure [
               { code: 400, message: 'Bad request' },
@@ -385,8 +475,9 @@ module EE
             tags %w[keys]
           end
           params do
-            requires :ssh_certificates_id, type: Integer, desc: 'The ID of a group SSH certificate'
+            requires :ssh_certificates_id, type: Integer, desc: 'ID of the group SSH certificate.'
           end
+          route_setting :tier, :premium
           route_setting :authorization, permissions: :delete_ssh_certificate, boundary_type: :group
           delete ":id/ssh_certificates/:ssh_certificates_id", feature_category: :groups_and_projects do
             group = find_group!(params[:id])

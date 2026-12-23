@@ -45,13 +45,13 @@ RSpec.describe 'Projects > Settings > Repository > Branch rules > Branch rule de
         end
 
         within('.gl-drawer') do
-          expect(page).not_to have_css '[data-testid="users-selector"]', text: 'Users'
-          expect(page).not_to have_css '[data-testid="groups-selector"]', text: 'Groups'
+          expect(page).to have_no_testid 'users-selector', text: 'Users'
+          expect(page).to have_no_testid 'groups-selector', text: 'Groups'
         end
 
-        expect(page).not_to have_css('[data-testid="code-owners-content"]')
-        expect(page).not_to have_text 'Approval rules'
-        expect(page).not_to have_text 'Status checks'
+        expect(page).to have_no_testid('code-owners-content')
+        expect(page).to have_no_text 'Approval rules'
+        expect(page).to have_no_text 'Status checks'
       end
     end
   end
@@ -180,7 +180,7 @@ RSpec.describe 'Projects > Settings > Repository > Branch rules > Branch rule de
           wait_for_requests
 
           within_testid('code-owners-content') do
-            find('button').click
+            click_button
           end
 
           wait_for_requests
@@ -210,8 +210,8 @@ RSpec.describe 'Projects > Settings > Repository > Branch rules > Branch rule de
 
           within_testid('status-checks-table') do
             within_testid('crud-body') do
-              expect(page).to have_content('QA')
-              expect(page).to have_content('https://example.com')
+              expect(page).to have_text('QA')
+              expect(page).to have_text('https://example.com')
             end
           end
         end
@@ -231,8 +231,8 @@ RSpec.describe 'Projects > Settings > Repository > Branch rules > Branch rule de
 
           within_testid('status-checks-table') do
             within_testid('crud-body') do
-              expect(page).to have_content('QA')
-              expect(page).to have_content('https://example2.com')
+              expect(page).to have_text('QA')
+              expect(page).to have_text('https://example2.com')
             end
           end
         end
@@ -247,8 +247,8 @@ RSpec.describe 'Projects > Settings > Repository > Branch rules > Branch rule de
 
           within_testid('status-checks-table') do
             within_testid('crud-body') do
-              expect(page).not_to have_content(external_status_check.name)
-              expect(page).not_to have_content(external_status_check.external_url)
+              expect(page).to have_no_text(external_status_check.name)
+              expect(page).to have_no_text(external_status_check.external_url)
             end
           end
         end

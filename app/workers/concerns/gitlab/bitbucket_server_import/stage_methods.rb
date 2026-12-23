@@ -19,6 +19,8 @@ module Gitlab
 
         sidekiq_options status_expiration: Gitlab::Import::StuckImportJob::IMPORT_JOBS_EXPIRATION
 
+        concurrency_limit -> { Gitlab::CurrentSettings.import_jobs_concurrency_limit }
+
         sidekiq_retries_exhausted do |msg, e|
           Gitlab::Import::ImportFailureService.track(
             project_id: msg['args'][0],
@@ -28,7 +30,6 @@ module Gitlab
         end
       end
 
-      # project_id - The ID of the GitLab project to import the data into.
       def perform(project_id)
         project = find_project(project_id)
         info(project_id, message: 'starting stage', Labkit::Fields::GL_ORGANIZATION_ID => project&.organization_id)
@@ -44,6 +45,8 @@ module Gitlab
         raise if e.retryable?
 
         log_non_retryable_error(project_id, e, project)
+      rescue Gitlab::HTTP_V2::UrlBlocker::BlockedUrlError => e
+        fail_import_for_blocked_url(project_id, e, project)
       rescue StandardError => e
         track_and_raise(project_id, e)
       end
@@ -67,6 +70,24 @@ module Gitlab
         )
 
         raise(exception)
+      end
+
+      def fail_import_for_blocked_url(project_id, exception, project)
+        Logger.warn(
+          log_attributes(
+            project_id,
+            message: 'Blocked import URL, failing import',
+            error: exception.message,
+            Labkit::Fields::GL_ORGANIZATION_ID => project.organization_id
+          )
+        )
+
+        Gitlab::Import::ImportFailureService.track(
+          project_id: project_id,
+          exception: StandardError.new("Blocked import URL: #{exception.message}"),
+          error_source: self.class.name,
+          fail_import: true
+        )
       end
 
       def log_non_retryable_error(project_id, exception, project)

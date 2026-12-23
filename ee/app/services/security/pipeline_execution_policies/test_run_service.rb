@@ -3,8 +3,6 @@
 module Security
   module PipelineExecutionPolicies
     class TestRunService
-      include Gitlab::Utils::StrongMemoize
-
       def initialize(policy:, project:, user:)
         @policy = policy
         @project = project
@@ -31,7 +29,16 @@ module Security
       end
 
       def project_in_scope?
-        policy.scope_applicable?(project)
+        policy_configuration_applies_to_project? && policy.scope_applicable?(project)
+      end
+
+      # scope_applicable? treats an empty scope as "applies to everything", which is only
+      # safe when candidates are pre-restricted to the configuration's namespace. The
+      # project here is user-selected, so verify namespace reachability first.
+      def policy_configuration_applies_to_project?
+        project
+          .all_security_orchestration_policy_configurations(include_invalid: true)
+          .any? { |configuration| configuration.id == policy.security_orchestration_policy_configuration_id }
       end
 
       def authorized_user?

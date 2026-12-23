@@ -1,7 +1,7 @@
 ---
-stage: Create
+stage: GitLab Dedicated
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Migrate through a manifest file
 description: "Import repositories to GitLab by using manifest files."
 ---
@@ -57,16 +57,18 @@ In this example, GitLab creates the following projects:
 
 To import repositories by using a manifest file:
 
-1. In the upper-right corner, select **Create new** ({{< icon name="plus" >}}) and **New project/repository**.
-1. Select **Import project**.
-1. Select **Manifest file**.
+1. In the upper-right corner, select {{< ui text="Create new" >}} ({{< icon name="plus" >}}) and {{< ui text="New project/repository" >}}.
+1. Select {{< ui text="ProjectsNew|Import project" >}}.
+1. Select {{< ui text="Manifest file" >}}.
 1. Select a group you want to import to.
 1. Choose an XML-formatted manifest file to use.
-1. Select **List available repositories**. You are redirected to the import status page with a projects list based on
+1. Select {{< ui text="List available repositories" >}}. You are redirected to the import status page with a projects list based on
    the manifest file.
 1. To import:
-   - All projects for the first time, select **Import all repositories**.
-   - Individual projects again, select **Re-import**. Specify a new name and select **Re-import** again. Re-importing
+   - All projects for the first time, above the list, select **Import `<N>` repositories**,
+     where `<N>` is the number of projects in the list.
+   - Individual projects again, select {{< ui text="More actions" >}} ({{< icon name="ellipsis_v" >}}) > {{< ui text="Re-import" >}}.
+     Specify a new name and select {{< ui text="Re-import" >}} again. Re-importing
      creates a new copy of the source project.
 
 ## Related topics

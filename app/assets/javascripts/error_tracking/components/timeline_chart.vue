@@ -21,7 +21,7 @@ function parseTimelineData(timelineData) {
       rawDate = f.time;
       count = f.count;
     }
-    if (rawDate !== undefined && count !== undefined) {
+    if (rawDate !== undefined && isNumber(count)) {
       // dates/timestamps are in seconds
       const date = isNumber(rawDate) ? rawDate * 1000 : rawDate;
       xData.push(localeDateFormat.asDateTimeFull.format(newDate(date)));

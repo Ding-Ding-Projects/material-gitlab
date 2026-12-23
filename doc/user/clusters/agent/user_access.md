@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Grant users Kubernetes access
 ---
 
@@ -113,7 +113,7 @@ The installed `agentk` impersonates the given users as follows:
   - `agent.gitlab.com/config_project_id`: The agent configuration project ID.
   - `agent.gitlab.com/access_type`: One of `personal_access_token` or `session_cookie`. Ultimate only.
 
-Only projects and groups directly listed in the under `user_access` in the configuration
+Only projects and groups directly listed under `user_access` in the configuration
 file are impersonated. For example:
 
 ```yaml
@@ -171,7 +171,7 @@ Prerequisites:
 
 ### Configure local access with the GitLab CLI (recommended)
 
-You can use the [GitLab CLI `glab`](../../../editor_extensions/gitlab_cli/_index.md) to create or update
+You can use the [GitLab CLI `glab`](https://docs.gitlab.com/cli/) to create or update
 a Kubernetes configuration file to access the agent Kubernetes API.
 
 Use `glab cluster agent` commands to manage cluster connections:

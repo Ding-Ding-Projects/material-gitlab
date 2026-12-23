@@ -1,3 +1,4 @@
+# @feature_category: workspaces
 query getDotDevfileYamlQuery($projectPath: ID!, $filePath: [String!]!, $ref: String!) {
   project(fullPath: $projectPath) {
     id

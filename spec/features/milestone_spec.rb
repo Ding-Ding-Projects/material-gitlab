@@ -25,7 +25,7 @@ RSpec.describe 'Milestone', feature_category: :team_planning do
 
       click_button 'Create milestone'
 
-      expect(page).to have_content('Nov 16, 2016–Dec 16, 2016')
+      expect(page).to have_text('Nov 16, 2016–Dec 16, 2016')
     end
 
     it 'passes redirect_path through to form' do
@@ -42,7 +42,33 @@ RSpec.describe 'Milestone', feature_category: :team_planning do
       create(:issue, title: "Bugfix1", project: project, milestone: milestone, state: "closed")
       visit project_milestone_path(project, milestone)
 
-      expect(find_by_testid('all-issues-closed-alert')).to have_content('All issues for this milestone are closed. You may close this milestone now.')
+      expect(find_by_testid('all-issues-closed-alert')).to have_text('All issues for this milestone are closed. You may close this milestone now.')
+    end
+  end
+
+  describe 'Open a group milestone with closed issues' do
+    let(:milestone) { create(:milestone, group: group, title: 8.7) }
+
+    before do
+      create(:issue, project: project, milestone: milestone, state: 'closed')
+    end
+
+    it 'shows an informative message' do
+      visit group_milestone_path(group, milestone)
+
+      expect(find_by_testid('all-issues-closed-alert')).to have_text('All issues for this milestone are closed. You may close this milestone now.')
+    end
+
+    context 'when the user cannot update the milestone' do
+      let(:guest) { create(:user, guest_of: group) }
+
+      it 'does not show the message' do
+        sign_in(guest)
+        visit group_milestone_path(group, milestone)
+
+        expect(page).to have_text(milestone.title)
+        expect(page).to have_no_testid('all-issues-closed-alert')
+      end
     end
   end
 
@@ -56,7 +82,7 @@ RSpec.describe 'Milestone', feature_category: :team_planning do
       end
       click_button 'Create milestone'
 
-      expect(find('.gl-alert-danger')).to have_content('already being used for another group or project milestone.')
+      expect(find('.gl-alert-danger')).to have_text('already being used for another group or project milestone.')
     end
 
     it 'displays validation message when there is a group milestone with same title' do
@@ -69,7 +95,7 @@ RSpec.describe 'Milestone', feature_category: :team_planning do
       end
       click_button 'Create milestone'
 
-      expect(find('.gl-alert-danger')).to have_content('already being used for another group or project milestone.')
+      expect(find('.gl-alert-danger')).to have_text('already being used for another group or project milestone.')
     end
   end
 
@@ -79,11 +105,9 @@ RSpec.describe 'Milestone', feature_category: :team_planning do
 
       visit project_milestone_path(project, milestone)
 
-      expand_right_sidebar
-
-      page.within('.right-sidebar.right-sidebar-expanded') do
+      page.within('.milestone-sidebar') do
         within_testid('noTrackingPane') do
-          expect(page).to have_content 'No estimate or time spent'
+          expect(page).to have_text 'No estimate or time spent'
         end
       end
     end
@@ -99,11 +123,9 @@ RSpec.describe 'Milestone', feature_category: :team_planning do
 
       visit project_milestone_path(project, milestone)
 
-      expand_right_sidebar
-
-      page.within('.right-sidebar.right-sidebar-expanded') do
+      page.within('.milestone-sidebar') do
         within_testid('spentOnlyPane') do
-          expect(page).to have_content 'Spent: 3h'
+          expect(page).to have_text 'Spent: 3h'
         end
       end
     end
@@ -116,7 +138,7 @@ RSpec.describe 'Milestone', feature_category: :team_planning do
 
       visit group_milestones_path(group)
 
-      expect(page).to have_selector('[data-testid="milestone-delete-item"]', count: 0)
+      expect(page).to have_css('[data-testid="milestone-delete-item"]', count: 0)
     end
   end
 
@@ -132,8 +154,8 @@ RSpec.describe 'Milestone', feature_category: :team_planning do
         find_by_testid('milestone-more-actions-dropdown-toggle').click
         click_link 'Reopen'
 
-        expect(page).to have_selector('.badge-success')
-        expect(page).not_to have_selector('.badge-danger')
+        expect(page).to have_css('.badge-success')
+        expect(page).to have_no_css('.badge-danger')
       end
     end
 
@@ -144,30 +166,9 @@ RSpec.describe 'Milestone', feature_category: :team_planning do
         find_by_testid('milestone-more-actions-dropdown-toggle').click
         click_link 'Reopen'
 
-        expect(page).to have_selector('.badge-success')
-        expect(page).not_to have_selector('.badge-danger')
+        expect(page).to have_css('.badge-success')
+        expect(page).to have_no_css('.badge-danger')
       end
     end
-  end
-
-  private
-
-  # Forces the right sidebar into the expanded state via JavaScript so
-  # assertions run against a known, stable layout.
-  def expand_right_sidebar
-    expect(page).to have_css('body[data-right-sidebar-initialized]')
-
-    execute_script(<<~JS)
-      const sidebar = document.querySelector('aside.right-sidebar');
-      const layoutPage = document.querySelector('.layout-page');
-      if (sidebar) {
-        sidebar.classList.remove('right-sidebar-collapsed');
-        sidebar.classList.add('right-sidebar-expanded');
-      }
-      if (layoutPage) {
-        layoutPage.classList.remove('right-sidebar-collapsed');
-        layoutPage.classList.add('right-sidebar-expanded');
-      }
-    JS
   end
 end

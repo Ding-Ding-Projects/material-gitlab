@@ -100,10 +100,21 @@ describe('CollapsibleCommitInfo', () => {
     expect(findHistoryButton().attributes('href')).toBe('/project/history');
   });
 
-  it('should call trackEvent method when clicked on history button', () => {
-    const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
-    findHistoryButton().vm.$emit('click');
-    expect(trackEventSpy).toHaveBeenCalledWith('click_history_control_on_blob_page', {}, undefined);
+  describe('when clicked on history button', () => {
+    let trackEventSpy;
+
+    beforeEach(() => {
+      ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+      findHistoryButton().vm.$emit('click');
+    });
+
+    it('should call trackEvent method', () => {
+      expect(trackEventSpy).toHaveBeenCalledWith(
+        'click_history_control_on_blob_page',
+        {},
+        undefined,
+      );
+    });
   });
 
   describe('text expander', () => {
@@ -114,17 +125,21 @@ describe('CollapsibleCommitInfo', () => {
       expect(findCommitRowDescription().exists()).toBe(false);
     });
 
-    it('shows commit details when clicking the expander button', async () => {
-      await findTextExpander().vm.$emit('click');
-      await nextTick();
+    describe('when clicking the expander button', () => {
+      beforeEach(async () => {
+        await findTextExpander().vm.$emit('click');
+        await nextTick();
+      });
 
-      expect(findTextExpander().classes('open')).toBe(true);
-      expect(findTextExpander().props('selected')).toBe(true);
-      expect(findCommitTitle().exists()).toBe(true);
-      expect(findCommitterName().exists()).toBe(true);
-      expect(findCommitRowDescription().html()).toBe(
-        '<pre class="commit-row-description gl-mb-3 gl-whitespace-pre-wrap">This is a commit description</pre>',
-      );
+      it('shows commit details', () => {
+        expect(findTextExpander().classes('open')).toBe(true);
+        expect(findTextExpander().props('selected')).toBe(true);
+        expect(findCommitTitle().exists()).toBe(true);
+        expect(findCommitterName().exists()).toBe(true);
+        expect(findCommitRowDescription().html()).toBe(
+          '<pre class="commit-row-description gl-mb-3 gl-whitespace-pre-wrap">This is a commit description</pre>',
+        );
+      });
     });
 
     it('renders titleHtml as HTML using v-safe-html', async () => {
@@ -148,20 +163,24 @@ describe('CollapsibleCommitInfo', () => {
       expect(findCommitTitle().classes()).toContain('gl-italic');
     });
 
-    it('does not render description when description is null', async () => {
-      createComponent({
-        sha: '1234567890abcdef',
-        authorName: 'John Doe',
-        authoredDate: '2023-06-01T12:00:00Z',
-        titleHtml: 'Initial commit',
-        descriptionHtml: null,
-        webPath: '/commit/1234567890abcdef',
+    describe('when description is null', () => {
+      beforeEach(async () => {
+        createComponent({
+          sha: '1234567890abcdef',
+          authorName: 'John Doe',
+          authoredDate: '2023-06-01T12:00:00Z',
+          titleHtml: 'Initial commit',
+          descriptionHtml: null,
+          webPath: '/commit/1234567890abcdef',
+        });
+
+        await findTextExpander().vm.$emit('click');
+        await nextTick();
       });
 
-      await findTextExpander().vm.$emit('click');
-      await nextTick();
-
-      expect(findCommitRowDescription().exists()).toBe(false);
+      it('does not render description', () => {
+        expect(findCommitRowDescription().exists()).toBe(false);
+      });
     });
   });
 });

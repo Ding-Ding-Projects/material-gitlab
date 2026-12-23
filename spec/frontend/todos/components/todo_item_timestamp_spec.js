@@ -27,40 +27,56 @@ describe('TodoItemTimestamp', () => {
   };
 
   describe('snoozed to-do items', () => {
-    it('does not render the TodoSnoozedTimestamp component when the item is not snoozed', () => {
-      createComponent({ isSnoozed: false });
-
-      expect(findTodoSnoozedTimestamp().exists()).toBe(false);
-    });
-
-    it('renders the TodoSnoozedTimestamp component when the item is snoozed until a future date', () => {
-      createComponent({
-        todo: {
-          ...MR_REVIEW_REQUEST_TODO,
-          snoozedUntil: mockForAnHour,
-        },
-        isSnoozed: true,
+    describe('when the item is not snoozed', () => {
+      beforeEach(() => {
+        createComponent({ isSnoozed: false });
       });
 
-      const component = findTodoSnoozedTimestamp();
-      expect(component.exists()).toBe(true);
-      expect(component.props('snoozedUntil')).toBe(mockForAnHour);
-      expect(component.props('hasReachedSnoozeTimestamp')).toBe(false);
+      it('does not render the TodoSnoozedTimestamp component', () => {
+        expect(findTodoSnoozedTimestamp().exists()).toBe(false);
+      });
     });
 
-    it('renders the TodoSnoozedTimestamp component when the item has reached its snooze time', () => {
-      createComponent({
-        todo: {
-          ...MR_REVIEW_REQUEST_TODO,
-          snoozedUntil: mockYesterday,
-        },
-        isSnoozed: false,
+    describe('when the item is snoozed until a future date', () => {
+      let component;
+
+      beforeEach(() => {
+        createComponent({
+          todo: {
+            ...MR_REVIEW_REQUEST_TODO,
+            snoozedUntil: mockForAnHour,
+          },
+          isSnoozed: true,
+        });
+        component = findTodoSnoozedTimestamp();
       });
 
-      const component = findTodoSnoozedTimestamp();
-      expect(component.exists()).toBe(true);
-      expect(component.props('snoozedUntil')).toBe(mockYesterday);
-      expect(component.props('hasReachedSnoozeTimestamp')).toBe(true);
+      it('renders the TodoSnoozedTimestamp component', () => {
+        expect(component.exists()).toBe(true);
+        expect(component.props('snoozedUntil')).toBe(mockForAnHour);
+        expect(component.props('hasReachedSnoozeTimestamp')).toBe(false);
+      });
+    });
+
+    describe('when the item has reached its snooze time', () => {
+      let component;
+
+      beforeEach(() => {
+        createComponent({
+          todo: {
+            ...MR_REVIEW_REQUEST_TODO,
+            snoozedUntil: mockYesterday,
+          },
+          isSnoozed: false,
+        });
+        component = findTodoSnoozedTimestamp();
+      });
+
+      it('renders the TodoSnoozedTimestamp component', () => {
+        expect(component.exists()).toBe(true);
+        expect(component.props('snoozedUntil')).toBe(mockYesterday);
+        expect(component.props('hasReachedSnoozeTimestamp')).toBe(true);
+      });
     });
   });
 });

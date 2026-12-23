@@ -3,11 +3,11 @@
 require 'spec_helper'
 
 RSpec.describe API::Entities::EpicBoards::List, feature_category: :planning_views do
-  subject { described_class.new(epic_list).as_json }
+  subject(:entity_json) { described_class.new(epic_list).as_json }
 
   let(:epic_list) { build(:epic_list) }
 
   it 'exposes correct attributes' do
-    expect(subject.keys).to contain_exactly(:id, :label, :position, :list_type)
+    expect(entity_json.keys).to contain_exactly(:id, :label, :position, :list_type)
   end
 end

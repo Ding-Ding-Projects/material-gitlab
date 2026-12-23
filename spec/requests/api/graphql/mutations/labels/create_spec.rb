@@ -17,7 +17,7 @@ RSpec.describe Mutations::Labels::Create, feature_category: :team_planning do
 
   let(:mutation) { graphql_mutation(:label_create, params.merge(extra_params)) }
 
-  subject { post_graphql_mutation(mutation, current_user: current_user) }
+  subject(:create_label) { post_graphql_mutation(mutation, current_user: current_user) }
 
   def mutation_response
     graphql_mutation_response(:label_create)
@@ -28,7 +28,7 @@ RSpec.describe Mutations::Labels::Create, feature_category: :team_planning do
       it_behaves_like 'a mutation that returns a top-level access error'
 
       it 'does not create the label' do
-        expect { subject }.not_to change { Label.count }
+        expect { create_label }.not_to change { Label.count }
       end
     end
 
@@ -39,7 +39,7 @@ RSpec.describe Mutations::Labels::Create, feature_category: :team_planning do
 
       context 'when the parent (project_path or group_path) param is given' do
         it 'creates the label' do
-          expect { subject }.to change { Label.count }.to(1)
+          expect { create_label }.to change { Label.count }.to(1)
 
           expect(mutation_response).to include(
             'label' => a_hash_including(params))
@@ -49,7 +49,7 @@ RSpec.describe Mutations::Labels::Create, feature_category: :team_planning do
           label_factory = parent.is_a?(Group) ? :group_label : :label
           create(label_factory, title: 'foo', parent.class.name.underscore.to_sym => parent)
 
-          expect { subject }.not_to change { Label.count }
+          expect { create_label }.not_to change { Label.count }
 
           expect(mutation_response).to have_key('label')
           expect(mutation_response['label']).to be_nil
@@ -104,7 +104,7 @@ RSpec.describe Mutations::Labels::Create, feature_category: :team_planning do
       errors: ['Exactly one of group_path or project_path arguments is required']
 
     it 'does not create the label' do
-      expect { subject }.not_to change { Label.count }
+      expect { create_label }.not_to change { Label.count }
     end
   end
 end

@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe SecretsManagement::UserPermissions::GroupEffectiveCapabilitiesService,
   feature_category: :secrets_management do
   let_it_be(:group) { create(:group) }
-  let_it_be(:secrets_manager) { create(:group_secrets_manager, group: group) }
+  let_it_be(:secrets_manager) { create(:group_secrets_manager, :active, group: group) }
   let_it_be(:current_user) { create(:user) }
 
   let(:client_double) { instance_double(SecretsManagement::SecretsManagerClient) }
@@ -35,9 +35,9 @@ RSpec.describe SecretsManagement::UserPermissions::GroupEffectiveCapabilitiesSer
     end
 
     # OpenBao-only mapping tests. Entitlement gates are covered in the base
-    # class spec, so keep the flag off here to avoid coupling the tests.
+    # class spec, so stub a paid entitlement here to avoid coupling the tests.
     before do
-      stub_feature_flags(secrets_manager_paid_experience: false)
+      stub_secrets_manager_entitlement
     end
 
     it 'builds a user-scoped client with CEL auth and the group namespace' do
@@ -49,10 +49,27 @@ RSpec.describe SecretsManagement::UserPermissions::GroupEffectiveCapabilitiesSer
         auth_namespace: secrets_manager.full_group_namespace_path,
         auth_mount: secrets_manager.user_auth_mount,
         namespace: secrets_manager.full_group_namespace_path,
-        use_cel_auth: true
+        use_cel_auth: true,
+        timeout: described_class::DEFAULT_HTTP_TIMEOUT_SECONDS
       )
 
       service.execute
+    end
+
+    context 'with http_timeout' do
+      subject(:service) do
+        described_class.new(
+          secrets_manager: secrets_manager, current_user: current_user, resource: group, http_timeout: 0.5
+        )
+      end
+
+      it 'passes the timeout to the client' do
+        stub_capabilities_self(data_caps: [], detailed_metadata_caps: [])
+
+        expect(SecretsManagement::SecretsManagerClient).to receive(:new).with(hash_including(timeout: 0.5))
+
+        service.execute
+      end
     end
 
     it 'calls capabilities_self with the data and detailed-metadata paths' do
@@ -115,6 +132,23 @@ RSpec.describe SecretsManagement::UserPermissions::GroupEffectiveCapabilitiesSer
       it 'returns false for all capabilities (fail closed)' do
         expect(service.execute).to eq('read_metadata' => false, 'create' => false, 'update' => false, 'delete' => false)
       end
+    end
+
+    # The cache key carries the scope so a project and a group manager with the
+    # same numeric ID cannot read each other's entry.
+    it 'scopes the cache entry to the group', :use_clean_rails_memory_store_caching do
+      stub_capabilities_self(data_caps: [], detailed_metadata_caps: %w[list])
+
+      service.execute
+
+      key = [
+        'secrets_management', 'effective_capabilities', described_class::CACHE_VERSION,
+        'group', secrets_manager.id, current_user.id
+      ]
+
+      expect(Rails.cache.read(key)).to eq(
+        'read_metadata' => true, 'create' => false, 'update' => false, 'delete' => false
+      )
     end
   end
 end

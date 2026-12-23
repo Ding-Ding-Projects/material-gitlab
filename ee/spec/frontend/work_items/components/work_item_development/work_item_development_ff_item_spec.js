@@ -24,18 +24,22 @@ describe('WorkItemDevelopmentFfItem', () => {
   const findIconTooltip = () => wrapper.findComponent(GlTooltip);
 
   describe('feature flag status icon', () => {
-    it.each`
+    describe.each`
       state         | icon                       | featureFlag            | iconClass
       ${'Enabled'}  | ${'feature-flag'}          | ${enabledFeatureFlag}  | ${'gl-text-blue-500'}
       ${'Disabled'} | ${'feature-flag-disabled'} | ${disabledFeatureFlag} | ${'gl-text-subtle'}
     `(
-      'renders icon "$icon" when the state of the feature flag is "$state"',
+      'when the state of the feature flag is "$state"',
       ({ state, icon, iconClass, featureFlag }) => {
-        createComponent({ featureFlag });
+        beforeEach(() => {
+          createComponent({ featureFlag });
+        });
 
-        expect(findFlagIcon().props('name')).toBe(icon);
-        expect(findFlagIcon().attributes('class')).toBe(iconClass);
-        expect(findIconTooltip().text()).toContain(state);
+        it(`renders icon "${icon}"`, () => {
+          expect(findFlagIcon().props('name')).toBe(icon);
+          expect(findFlagIcon().attributes('class')).toBe(iconClass);
+          expect(findIconTooltip().text()).toContain(state);
+        });
       },
     );
   });

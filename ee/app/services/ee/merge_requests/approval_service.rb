@@ -17,10 +17,23 @@ module EE
         # we can't let this path go through the project require_password_to_approve
         return super unless mr_approval_setting_password_required?(merge_request)
 
+        return super if current_user.duo_code_review_bot?
+
         require_saml_auth = approval_requires_saml_auth?
 
-        return if require_saml_auth && !saml_approval_in_time?
-        return if incorrect_approval_password?(merge_request) && !require_saml_auth
+        if require_saml_auth && !saml_approval_in_time?
+          return ServiceResponse.error(
+            message: 'SAML authentication is required to approve',
+            reason: :saml_reauthentication_required
+          )
+        end
+
+        if incorrect_approval_password?(merge_request) && !require_saml_auth
+          return ServiceResponse.error(
+            message: 'Approval password is incorrect',
+            reason: :incorrect_approval_password
+          )
+        end
 
         super
       end

@@ -6,6 +6,7 @@ module Search
       include ApplicationWorker
       include Search::Worker
       prepend ::Geo::SkipSecondary
+      include Search::Zoekt::SkipWalHealthIndicator
 
       data_consistency :delayed
       idempotent!
@@ -14,7 +15,8 @@ module Search
 
       concurrency_limit -> { 100 }
 
-      defer_on_database_health_signal :gitlab_main, [:zoekt_nodes, :zoekt_indices, :zoekt_tasks], 10.minutes
+      defer_on_database_health_signal :gitlab_main, [:zoekt_repositories, :zoekt_tasks], 1.minute
+      skip_wal_health_indicator :indexing
 
       def self.idempotency_arguments(arguments)
         project_id, task_type, _options = arguments

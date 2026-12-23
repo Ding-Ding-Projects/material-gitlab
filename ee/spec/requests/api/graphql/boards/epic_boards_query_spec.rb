@@ -49,7 +49,7 @@ RSpec.describe 'get list of epic boards', feature_category: :planning_views do
       end
     end
 
-    context 'field values' do
+    context 'for field values' do
       let(:query) do
         graphql_query_for(:group, { fullPath: group.full_path }, query_graphql_field(:epicBoard, { id: board1.to_global_id.to_s }, epic_board_fields))
       end

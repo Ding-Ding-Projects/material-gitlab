@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Ai::ActiveContext partition integration', :active_context_integration, feature_category: :global_search do
+RSpec.describe 'Ai::ActiveContext partition integration', :active_context_integration, feature_category: :semantic_code_search do
   context 'with Elasticsearch', :elasticsearch_adapter do
     let_it_be(:connection) { create(:ai_active_context_connection, :elasticsearch) }
 

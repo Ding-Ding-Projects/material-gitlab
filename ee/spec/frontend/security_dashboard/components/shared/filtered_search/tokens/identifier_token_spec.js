@@ -112,30 +112,38 @@ describe('Identifier Token component', () => {
       createWrapper({ active: true });
     });
 
-    it('displays a dropdown when a term is searched', async () => {
-      const CVE = 'CVE-2018-3741';
+    describe('when a term is searched', () => {
+      let CVE;
 
-      await searchTerm('CVE-2018');
-      await waitForPromises();
-
-      expect(wrapper.findByTestId(`suggestion-${CVE}`).exists()).toBe(true);
-
-      // The alert should not be called on successful calls
-      expect(createAlert).not.toHaveBeenCalled();
-    });
-
-    it('shows an error message when query fails', async () => {
-      createWrapper({
-        active: true,
-        handlers: { identifierSearch: jest.fn().mockRejectedValue() },
+      beforeEach(async () => {
+        CVE = 'CVE-2018-3741';
+        await searchTerm('CVE-2018');
+        await waitForPromises();
       });
 
-      await searchTerm('CVE-2018');
-      await waitForPromises();
+      it('displays a dropdown', () => {
+        expect(wrapper.findByTestId(`suggestion-${CVE}`).exists()).toBe(true);
 
-      expect(createAlert).toHaveBeenCalledWith({
-        message:
-          'There was an error fetching the identifiers for this project. Please try again later.',
+        // The alert should not be called on successful calls
+        expect(createAlert).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when query fails', () => {
+      beforeEach(async () => {
+        createWrapper({
+          active: true,
+          handlers: { identifierSearch: jest.fn().mockRejectedValue() },
+        });
+        await searchTerm('CVE-2018');
+        await waitForPromises();
+      });
+
+      it('shows an error message', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message:
+            'There was an error fetching the identifiers for this project. Please try again later.',
+        });
       });
     });
 
@@ -146,17 +154,23 @@ describe('Identifier Token component', () => {
       expect(wrapper.text()).not.toContain(phText);
     });
 
-    it('displays a helper text when no results are found', async () => {
-      createWrapper({
-        active: true,
-        handlers: { identifierSearch: jest.fn().mockResolvedValue({ data: { project: {} } }) },
+    describe('when no results are found', () => {
+      let notFoundText;
+
+      beforeEach(() => {
+        createWrapper({
+          active: true,
+          handlers: { identifierSearch: jest.fn().mockResolvedValue({ data: { project: {} } }) },
+        });
+        notFoundText = 'No identifiers found';
       });
 
-      const notFoundText = 'No identifiers found';
-      expect(wrapper.text()).not.toContain(notFoundText);
-      await searchTerm('cve');
-      await waitForPromises();
-      expect(wrapper.text()).toContain(notFoundText);
+      it('displays a helper text', async () => {
+        expect(wrapper.text()).not.toContain(notFoundText);
+        await searchTerm('cve');
+        await waitForPromises();
+        expect(wrapper.text()).toContain(notFoundText);
+      });
     });
   });
 

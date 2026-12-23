@@ -24,7 +24,7 @@ const mockGroups = [
     fullPath: 'group-one',
     name: 'Group One',
     visibility: 'public',
-    webUrl: '/group-one',
+    webPath: '/groups/group-one',
     canPushInitialCommit: true,
   },
   {
@@ -32,7 +32,7 @@ const mockGroups = [
     fullPath: 'group-two',
     name: 'Group Two',
     visibility: 'private',
-    webUrl: '/group-two',
+    webPath: '/groups/group-two',
     canPushInitialCommit: true,
   },
 ];
@@ -47,7 +47,7 @@ const mockQueryResponse = {
         fullPath: 'root',
         name: 'Root',
         visibility: 'public',
-        webUrl: '/root',
+        webPath: '/root',
         canPushInitialCommit: true,
       },
     },
@@ -98,10 +98,14 @@ describe('GroupTemplatesGroupSelector', () => {
     expect(queryHandler).not.toHaveBeenCalled();
   });
 
-  it('fetches groups when the dropdown is shown', async () => {
-    await openDropdown();
+  describe('when the dropdown is shown', () => {
+    beforeEach(async () => {
+      await openDropdown();
+    });
 
-    expect(queryHandler).toHaveBeenCalled();
+    it('fetches groups', () => {
+      expect(queryHandler).toHaveBeenCalled();
+    });
   });
 
   it('renders group items after fetching', async () => {
@@ -113,14 +117,17 @@ describe('GroupTemplatesGroupSelector', () => {
     ]);
   });
 
-  it('navigates to the correct URL when a group is selected', async () => {
-    await openDropdown();
+  describe('when a group is selected', () => {
+    beforeEach(async () => {
+      await openDropdown();
+      findListbox().vm.$emit('select', 'gid://gitlab/Group/1');
+    });
 
-    findListbox().vm.$emit('select', 'gid://gitlab/Group/1');
-
-    expect(visitUrl).toHaveBeenCalledWith(
-      expect.stringContaining('/projects/new?namespace_id=1&tab=group#create_from_template'),
-    );
+    it('navigates to the correct URL', () => {
+      expect(visitUrl).toHaveBeenCalledWith(
+        expect.stringContaining('/projects/new?namespace_id=1&tab=group#create_from_template'),
+      );
+    });
   });
 
   describe('when the GraphQL query fails', () => {

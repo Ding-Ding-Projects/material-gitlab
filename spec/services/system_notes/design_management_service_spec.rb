@@ -21,7 +21,7 @@ RSpec.describe SystemNotes::DesignManagementService, feature_category: :design_m
       create(:design_version, issue: issue, designs: designs)
     end
 
-    subject { instance.design_version_added(version) }
+    subject(:system_notes) { instance.design_version_added(version) }
 
     before do
       # Avoid needing to call into gitaly
@@ -35,11 +35,11 @@ RSpec.describe SystemNotes::DesignManagementService, feature_category: :design_m
       end
 
       it 'makes just one note' do
-        expect(subject).to contain_exactly(Note)
+        expect(system_notes).to contain_exactly(Note)
       end
 
       it 'adds a new system note' do
-        expect { subject }.to change { Note.system.count }.by(1)
+        expect { system_notes }.to change { Note.system.count }.by(1)
       end
     end
 
@@ -53,11 +53,11 @@ RSpec.describe SystemNotes::DesignManagementService, feature_category: :design_m
       end
 
       it 'makes one note for each kind of event' do
-        expect(subject).to have_attributes(size: n_designs)
+        expect(system_notes).to have_attributes(size: n_designs)
       end
 
       it 'adds a system note for each kind of event' do
-        expect { subject }.to change { Note.system.count }.by(n_designs)
+        expect { system_notes }.to change { Note.system.count }.by(n_designs)
       end
     end
 
@@ -87,7 +87,7 @@ RSpec.describe SystemNotes::DesignManagementService, feature_category: :design_m
       end
     end
 
-    context 'it succeeds' do
+    context 'when it succeeds' do
       where(:action, :icon, :human_description) do
         [
           [:creation,     'designs_added',    'added'],
@@ -135,14 +135,14 @@ RSpec.describe SystemNotes::DesignManagementService, feature_category: :design_m
 
     let(:action) { 'designs_discussion_added' }
 
-    subject { instance.design_discussion_added(discussion_note) }
+    subject(:system_note) { instance.design_discussion_added(discussion_note) }
 
     it_behaves_like 'a system note' do
       let(:noteable) { discussion_note.noteable.issue }
     end
 
     it 'adds a new system note' do
-      expect { subject }.to change { Note.system.count }.by(1)
+      expect { system_note }.to change { Note.system.count }.by(1)
     end
 
     it 'has the correct note text' do
@@ -150,7 +150,7 @@ RSpec.describe SystemNotes::DesignManagementService, feature_category: :design_m
         { vueroute: design.filename, anchor: ActionView::RecordIdentifier.dom_id(discussion_note) }
       )
 
-      expect(subject.note).to eq("started a discussion on [#{design.filename}](#{href})")
+      expect(system_note.note).to eq("started a discussion on [#{design.filename}](#{href})")
     end
   end
 end

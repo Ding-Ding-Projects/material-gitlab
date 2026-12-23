@@ -17,7 +17,7 @@ RSpec.describe ComplianceManagement::UpdateDefaultFrameworkWorker, feature_categ
   let(:job_args) { [user.id, project.id, framework.id] }
 
   shared_examples 'updates the compliance framework for the project' do
-    it do
+    it 'assigns the framework to a project that had none' do
       expect(project.compliance_management_frameworks).to eq([])
 
       worker.perform(*job_args)

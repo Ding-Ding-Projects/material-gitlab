@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Config::Entry::Default do
+RSpec.describe Gitlab::Ci::Config::Entry::Default, feature_category: :pipeline_composition do
   let(:config) { {} }
   let(:entry) { described_class.new(config) }
 
@@ -83,11 +83,11 @@ RSpec.describe Gitlab::Ci::Config::Entry::Default do
 
   describe '#compose!' do
     let(:specified) do
-      double('specified', 'specified?' => true, value: 'specified')
+      instance_double(Gitlab::Config::Entry::Node, 'specified?' => true, value: 'specified')
     end
 
-    let(:unspecified) { double('unspecified', 'specified?' => false) }
-    let(:deps) { double('deps', '[]' => unspecified) }
+    let(:unspecified) { instance_double(Gitlab::Config::Entry::Node, 'specified?' => false) }
+    let(:deps) { instance_double(Gitlab::Ci::Config::Entry::Root, '[]' => unspecified) }
 
     context 'when default entry inherits configuration from root' do
       let(:config) do

@@ -35,13 +35,13 @@ export default {
     },
   },
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     currentScope: {
       query: currentScopeQuery,
     },
   },
   data() {
     return {
+      currentScope: undefined,
       projectsExpanded: false,
     };
   },
@@ -146,7 +146,10 @@ export default {
       <div role="rowheader" class="table-mobile-header gl-font-bold gl-text-subtle">
         {{ s__('DeployKeys|Project usage') }}
       </div>
-      <div class="table-mobile-content deploy-project-list gl-flex gl-flex-wrap">
+      <div
+        class="table-mobile-content deploy-project-list gl-flex gl-flex-wrap"
+        data-testid="deploy-project-list"
+      >
         <template v-if="projects.length > 0">
           <gl-badge
             v-gl-tooltip
@@ -232,7 +235,6 @@ export default {
           :href="deployKey.editPath"
           :title="__('Edit')"
           :aria-label="__('Edit')"
-          data-container="body"
           icon="pencil"
           category="secondary"
         />
@@ -246,7 +248,6 @@ export default {
           category="secondary"
           variant="danger"
           icon="remove"
-          data-container="body"
         />
         <action-btn
           v-else-if="isEnabled"
@@ -255,7 +256,6 @@ export default {
           :title="__('Disable')"
           :aria-label="__('Disable')"
           :mutation="$options.confirmDisableMutation"
-          data-container="body"
           icon="cancel"
           category="secondary"
           variant="danger"

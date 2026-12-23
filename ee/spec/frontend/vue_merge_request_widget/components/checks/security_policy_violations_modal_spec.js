@@ -77,43 +77,65 @@ describe('SecurityPolicyViolationsModal', () => {
       createComponent({});
     });
 
-    it('disables bypass button when form is invalid', () => {
-      expect(findBypassButton().attributes().disabled).toBe('true');
+    describe('when form is invalid', () => {
+      it('disables bypass button', () => {
+        expect(findBypassButton().attributes().disabled).toBe('true');
+      });
     });
 
-    it('enables bypass button when all fields are filled', async () => {
-      await fillFormWithData();
+    describe('when all fields are filled', () => {
+      beforeEach(async () => {
+        await fillFormWithData();
+      });
 
-      expect(findBypassButton().attributes().disabled).toBeUndefined();
+      it('enables bypass button', () => {
+        expect(findBypassButton().attributes().disabled).toBeUndefined();
+      });
     });
 
-    it('disables bypass button when policies are not selected', async () => {
-      await findReasonSelector().vm.$emit('select', ['POLICY_FALSE_POSITIVE']);
-      await findBypassTextarea().vm.$emit('input', 'Valid bypass reason');
+    describe('when policies are not selected', () => {
+      beforeEach(async () => {
+        await findReasonSelector().vm.$emit('select', ['POLICY_FALSE_POSITIVE']);
+        await findBypassTextarea().vm.$emit('input', 'Valid bypass reason');
+      });
 
-      expect(findBypassButton().attributes().disabled).toBe('true');
+      it('disables bypass button', () => {
+        expect(findBypassButton().attributes().disabled).toBe('true');
+      });
     });
 
-    it('disables bypass button when reasons are not selected', async () => {
-      await findPolicySelector().vm.$emit('select', [1]);
-      await findBypassTextarea().vm.$emit('input', 'Valid bypass reason');
+    describe('when reasons are not selected', () => {
+      beforeEach(async () => {
+        await findPolicySelector().vm.$emit('select', [1]);
+        await findBypassTextarea().vm.$emit('input', 'Valid bypass reason');
+      });
 
-      expect(findBypassButton().attributes().disabled).toBe('true');
+      it('disables bypass button', () => {
+        expect(findBypassButton().attributes().disabled).toBe('true');
+      });
     });
 
-    it('disables bypass button when bypass reason is empty', async () => {
-      await findPolicySelector().vm.$emit('select', [1]);
-      await findReasonSelector().vm.$emit('select', ['POLICY_FALSE_POSITIVE']);
+    describe('when bypass reason is empty', () => {
+      beforeEach(async () => {
+        await findPolicySelector().vm.$emit('select', [1]);
+        await findReasonSelector().vm.$emit('select', ['POLICY_FALSE_POSITIVE']);
+      });
 
-      expect(findBypassButton().attributes().disabled).toBe('true');
+      it('disables bypass button', () => {
+        expect(findBypassButton().attributes().disabled).toBe('true');
+      });
     });
 
-    it('disables bypass button when bypass reason is only whitespace', async () => {
-      await findPolicySelector().vm.$emit('select', [1]);
-      await findReasonSelector().vm.$emit('select', ['POLICY_FALSE_POSITIVE']);
-      await findBypassTextarea().vm.$emit('input', '   ');
+    describe('when bypass reason is only whitespace', () => {
+      beforeEach(async () => {
+        await findPolicySelector().vm.$emit('select', [1]);
+        await findReasonSelector().vm.$emit('select', ['POLICY_FALSE_POSITIVE']);
+        await findBypassTextarea().vm.$emit('input', '   ');
+      });
 
-      expect(findBypassButton().attributes().disabled).toBe('true');
+      it('disables bypass button', () => {
+        expect(findBypassButton().attributes().disabled).toBe('true');
+      });
     });
 
     it('shows bypass reason text area with validation on dirty', async () => {
@@ -165,39 +187,56 @@ describe('SecurityPolicyViolationsModal', () => {
       createComponent({});
     });
 
-    it('shows placeholder text when no policies are selected', () => {
-      expect(findPolicySelector().props('toggleText')).toBe('Select policies');
+    describe('when no policies are selected', () => {
+      it('shows placeholder text', () => {
+        expect(findPolicySelector().props('toggleText')).toBe('Select policies');
+      });
     });
 
-    it('shows placeholder text when no reasons are selected', () => {
-      expect(findReasonSelector().props('toggleText')).toBe('Select bypass reasons');
+    describe('when no reasons are selected', () => {
+      it('shows placeholder text', () => {
+        expect(findReasonSelector().props('toggleText')).toBe('Select bypass reasons');
+      });
     });
 
-    it('updates toggle text when policies are selected', async () => {
-      await findPolicySelector().vm.$emit('select', ['8']);
-      expect(findPolicySelector().props('toggleText')).toBe(mockWarnSecurityPolicyViolation.name);
+    describe('when policies are selected', () => {
+      beforeEach(async () => {
+        await findPolicySelector().vm.$emit('select', ['8']);
+      });
+
+      it('updates toggle text', () => {
+        expect(findPolicySelector().props('toggleText')).toBe(mockWarnSecurityPolicyViolation.name);
+      });
     });
 
-    it('updates toggle text when reasons are selected', async () => {
-      await findReasonSelector().vm.$emit('select', ['POLICY_FALSE_POSITIVE']);
+    describe('when reasons are selected', () => {
+      beforeEach(async () => {
+        await findReasonSelector().vm.$emit('select', ['POLICY_FALSE_POSITIVE']);
+      });
 
-      expect(findReasonSelector().props('toggleText')).toContain('Policy false positive');
+      it('updates toggle text', () => {
+        expect(findReasonSelector().props('toggleText')).toContain('Policy false positive');
+      });
     });
   });
 
   describe('modal events', () => {
     describe('close', () => {
-      it('emits close event when cancel button is clicked', async () => {
-        createComponent({});
-        await findModal().vm.$emit('cancel');
+      describe('when cancel button is clicked', () => {
+        beforeEach(async () => {
+          createComponent({});
+          await findModal().vm.$emit('cancel');
+        });
 
-        expect(wrapper.emitted('close')).toHaveLength(1);
+        it('emits close event', () => {
+          expect(wrapper.emitted('close')).toHaveLength(1);
+        });
       });
     });
 
     describe('primary', () => {
       describe('modal visibility', () => {
-        it('closes the modal when `bypassSecurityPolicyViolations` query is successful', async () => {
+        it('closes the modal after the `bypassSecurityPolicyViolations` query succeeds', async () => {
           createComponent();
           await fillFormWithData();
           await findModal().vm.$emit('primary', { preventDefault: jest.fn() });
@@ -207,7 +246,7 @@ describe('SecurityPolicyViolationsModal', () => {
           expect(wrapper.emitted('saved')).toEqual([[]]);
         });
 
-        it('does not close the modal when `bypassSecurityPolicyViolations` query fails with errors', async () => {
+        it('does not close the modal if the `bypassSecurityPolicyViolations` query fails with errors', async () => {
           createComponent({
             mutationResult: mockBypassSecurityPolicyViolationsResponses.successWithErrors,
           });
@@ -219,7 +258,7 @@ describe('SecurityPolicyViolationsModal', () => {
           expect(wrapper.emitted('saved')).toEqual(undefined);
         });
 
-        it('does not close the modal when `bypassSecurityPolicyViolations` query fails', async () => {
+        it('does not close the modal if the `bypassSecurityPolicyViolations` query fails', async () => {
           createComponent({
             mutationResult: mockBypassSecurityPolicyViolationsResponses.failure,
           });

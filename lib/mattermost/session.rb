@@ -143,17 +143,13 @@ module Mattermost
 
     def token_uri
       @token_uri ||=
-        if oauth_uri
-          authorization.authorize.redirect_uri if pre_auth.authorizable?
-        end
+        (authorization.authorize.redirect_uri if oauth_uri && pre_auth.authorizable?)
     end
 
     def request_token
       response = get(token_uri, follow_redirects: false)
 
-      if (200...400) === response.code
-        response.headers['token']
-      end
+      response.headers['token'] if (200...400) === response.code
     end
 
     def with_lease

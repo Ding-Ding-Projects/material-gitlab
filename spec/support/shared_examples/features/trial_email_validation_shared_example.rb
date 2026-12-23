@@ -11,28 +11,28 @@ RSpec.shared_examples 'user email validation' do
   it 'shows an error message until a correct email is entered' do
     visit path
     expect(page).to have_content(email_hint_message)
-    expect(page).not_to have_content(email_error_message)
-    expect(page).not_to have_content(email_warning_message)
+    expect(page).to have_no_content(email_error_message)
+    expect(page).to have_no_content(email_warning_message)
 
     fill_in 'new_user_email', with: 'foo@'
     fill_in 'new_user_first_name', with: ''
 
-    expect(page).not_to have_content(email_hint_message)
+    expect(page).to have_no_content(email_hint_message)
     expect(page).to have_content(email_error_message)
-    expect(page).not_to have_content(email_warning_message)
+    expect(page).to have_no_content(email_warning_message)
 
     fill_in 'new_user_email', with: 'foo@bar'
     fill_in 'new_user_first_name', with: ''
 
-    expect(page).not_to have_content(email_hint_message)
-    expect(page).not_to have_content(email_error_message)
+    expect(page).to have_no_content(email_hint_message)
+    expect(page).to have_no_content(email_error_message)
     expect(page).to have_content(email_warning_message)
 
     fill_in 'new_user_email', with: 'foo@gitlab.com'
     fill_in 'new_user_first_name', with: ''
 
-    expect(page).not_to have_content(email_hint_message)
-    expect(page).not_to have_content(email_error_message)
-    expect(page).not_to have_content(email_warning_message)
+    expect(page).to have_no_content(email_hint_message)
+    expect(page).to have_no_content(email_error_message)
+    expect(page).to have_no_content(email_warning_message)
   end
 end

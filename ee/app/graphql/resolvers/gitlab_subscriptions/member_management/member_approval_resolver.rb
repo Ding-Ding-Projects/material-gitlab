@@ -7,6 +7,13 @@ module Resolvers
         include Gitlab::Graphql::Authorize::AuthorizeResource
         include ::GitlabSubscriptions::MemberManagement::PromotionManagementUtils
 
+        authorize_granular_token permissions: :read_member_approval,
+          boundaries: [
+            { boundary: :itself, boundary_type: :group },
+            { boundary: :itself, boundary_type: :project }
+          ],
+          assignable_when: [:self_managed]
+
         type EE::Types::GitlabSubscriptions::MemberManagement::MemberApprovalType.connection_type, null: true
 
         def resolve
@@ -22,10 +29,8 @@ module Resolvers
           return false unless member_promotion_management_enabled?
 
           case object
-          when ::Group
-            Ability.allowed?(current_user, :admin_group_member, object)
-          when ::Project
-            Ability.allowed?(current_user, :admin_project_member, object)
+          when ::Group, ::Project
+            Ability.allowed?(current_user, :read_member_approval, object)
           else
             raise_resource_not_available_error!
           end

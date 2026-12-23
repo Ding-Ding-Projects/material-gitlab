@@ -1,5 +1,5 @@
 .settings-content{ data: { event_tracking_load: 'true', event_tracking: 'view_admin_application_settings_ci_cd_pageload' } }
-  = gitlab_ui_form_for @application_setting, url: ci_cd_admin_application_settings_path(anchor: 'js-ci-cd-settings'), html: { class: 'fieldset-form' } do |f|
+  = gitlab_ui_form_for @application_setting, url: ci_cd_admin_application_settings_path(anchor: 'js-continuous-integration-settings'), html: { class: 'fieldset-form' } do |f|
     = form_errors(@application_setting)
 
     %fieldset
@@ -36,6 +36,12 @@
           = _("The maximum size of an artifact used as a CI/CD configuration file in dynamic child pipelines.")
           = link_to _('Learn more.'), help_page_path('administration/cicd/limits.md', anchor: 'maximum-size-of-the-ci-artifacts-archive')
       .form-group
+        = f.label :release_evidence_max_size_bytes, _('Maximum release evidence size (bytes)'), class: 'label-bold'
+        = f.number_field :release_evidence_max_size_bytes, class: 'form-control gl-form-input', min: 0
+        .form-text.gl-text-subtle
+          = _('The maximum size of each release evidence. Set to 0 to disable the limit.')
+          = link_to _('Learn more.'), help_page_path('administration/instance_limits.md', anchor: 'release-evidence-size-limit')
+      .form-group
         = f.label :default_artifacts_expire_in, _('Default artifacts expiration'), class: 'label-bold'
         = f.text_field :default_artifacts_expire_in, class: 'form-control gl-form-input'
         .form-text.gl-text-subtle
@@ -68,6 +74,66 @@
         .form-text.gl-text-subtle
           = s_('AdminSettings|The maximum number of downstream pipelines that can be triggered per minute (for a given project, user, and commit).')
       .form-group
+        = f.label :pipeline_cancel_limit_per_user_project, s_('AdminSettings|Maximum pipeline cancellations per project'), class: 'label-bold'
+        = f.number_field :pipeline_cancel_limit_per_user_project, min: 0, class: 'form-control gl-form-input'
+        .form-text.gl-text-subtle
+          = s_('AdminSettings|The maximum number of pipeline cancellations allowed per minute for a given project. Set to 0 to disable this limit.')
+      .form-group
+        = f.label :pipeline_retry_limit_per_user_project, s_('AdminSettings|Maximum pipeline retries per project'), class: 'label-bold'
+        = f.number_field :pipeline_retry_limit_per_user_project, min: 0, class: 'form-control gl-form-input'
+        .form-text.gl-text-subtle
+          = s_('AdminSettings|The maximum number of pipeline retries allowed per minute for a given project. Set to 0 to disable this limit.')
+      .form-group
+        = f.label :pipeline_schedule_management_limit_per_user, s_('AdminSettings|Maximum pipeline schedule changes per user'), class: 'label-bold'
+        = f.number_field :pipeline_schedule_management_limit_per_user, min: 0, class: 'form-control gl-form-input'
+        .form-text.gl-text-subtle
+          = s_('AdminSettings|The maximum number of pipeline schedule changes (create, update, delete, take ownership) allowed per minute for a given user. Set to 0 to disable this limit.')
+      .form-group
+        = f.label :pipeline_trigger_management_limit_per_user, s_('AdminSettings|Maximum pipeline trigger token changes per user'), class: 'label-bold'
+        = f.number_field :pipeline_trigger_management_limit_per_user, min: 0, class: 'form-control gl-form-input'
+        .form-text.gl-text-subtle
+          = s_('AdminSettings|The maximum number of pipeline trigger token changes (create, update, delete) allowed per minute for a given user. Set to 0 to disable this limit.')
+      .form-group
+        = f.label :job_retry_limit_per_user_project, s_('AdminSettings|Maximum job retries per project'), class: 'label-bold'
+        = f.number_field :job_retry_limit_per_user_project, min: 0, class: 'form-control gl-form-input'
+        .form-text.gl-text-subtle
+          = s_('AdminSettings|The maximum number of job retries allowed per minute for a given project. Set to 0 to disable this limit.')
+      .form-group
+        = f.label :job_play_limit_per_user_project, s_('AdminSettings|Maximum manual job runs per project'), class: 'label-bold'
+        = f.number_field :job_play_limit_per_user_project, min: 0, class: 'form-control gl-form-input'
+        .form-text.gl-text-subtle
+          = s_('AdminSettings|The maximum number of manual job runs allowed per minute for a given project. Set to 0 to disable this limit.')
+      .form-group
+        = f.label :pipeline_delete_limit_per_user_project, s_('AdminSettings|Maximum pipeline deletions per project'), class: 'label-bold'
+        = f.number_field :pipeline_delete_limit_per_user_project, min: 0, class: 'form-control gl-form-input'
+        .form-text.gl-text-subtle
+          = s_('AdminSettings|The maximum number of pipeline deletions allowed per minute for a given project. Set to 0 to disable this limit.')
+      .form-group
+        = f.label :job_erase_limit_per_user_project, s_('AdminSettings|Maximum job erasures per project'), class: 'label-bold'
+        = f.number_field :job_erase_limit_per_user_project, min: 0, class: 'form-control gl-form-input'
+        .form-text.gl-text-subtle
+          = s_('AdminSettings|The maximum number of job erasures allowed per minute for a given project. Set to 0 to disable this limit.')
+      .form-group
+        = f.label :job_cancel_limit_per_user_project, s_('AdminSettings|Maximum job cancellations per project'), class: 'label-bold'
+        = f.number_field :job_cancel_limit_per_user_project, min: 0, class: 'form-control gl-form-input'
+        .form-text.gl-text-subtle
+          = s_('AdminSettings|The maximum number of job cancellations allowed per minute for a given project. Set to 0 to disable this limit.')
+      .form-group
+        = f.label :runner_job_list_completed_statuses_limit_per_user, s_('AdminSettings|Maximum runner job lists filtered by completed status per user'), class: 'label-bold'
+        = f.number_field :runner_job_list_completed_statuses_limit_per_user, min: 0, class: 'form-control gl-form-input'
+        .form-text.gl-text-subtle
+          = s_('AdminSettings|The maximum number of runner job list requests filtered by a completed status (success, failed, or canceled) allowed per minute for a given user. Set to 0 to disable this limit.')
+      .form-group
+        = f.label :runner_job_list_project_filtered_limit_per_user, s_('AdminSettings|Maximum runner job lists filtered to user projects per user'), class: 'label-bold'
+        = f.number_field :runner_job_list_project_filtered_limit_per_user, min: 0, class: 'form-control gl-form-input'
+        .form-text.gl-text-subtle
+          = s_("AdminSettings|The maximum number of runner job list requests filtered to the user's projects allowed per minute for a given user. Does not apply to administrators in Admin Mode or auditors. Set to 0 to disable this limit.")
+      .form-group
+        = f.label :runner_manager_list_limit_per_user, s_('AdminSettings|Maximum runner managers listed per user'), class: 'label-bold'
+        = f.number_field :runner_manager_list_limit_per_user, min: 0, class: 'form-control gl-form-input'
+        .form-text.gl-text-subtle
+          = s_('AdminSettings|The maximum number of runner managers a user can list per minute through the REST API. Set to 0 to disable this limit.')
+      .form-group
         = f.label :git_push_pipeline_limit, s_('AdminSettings|Pipeline limit per Git push'), class: 'label-bold'
         = f.number_field :git_push_pipeline_limit, min: 0, class: 'form-control gl-form-input'
         .form-text.gl-text-subtle
@@ -82,7 +148,16 @@
         = f.gitlab_ui_checkbox_component :show_migrate_from_jenkins_banner, s_('AdminSettings|Show the migrate from Jenkins banner'), help_text: s_('AdminSettings|Show a banner on merge requests in projects with Jenkins pipelines to prompt migration to GitLab CI/CD instead.')
       #js-runner-token-expiration-intervals{ data: runner_token_expiration_interval_attributes }
       .form-group
+        = f.gitlab_ui_checkbox_component :ci_lint_api_require_authentication,
+          s_('AdminSettings|Require authentication for the CI Lint API'),
+          help_text: s_("AdminSettings|Unauthenticated users can't validate the CI/CD configuration of public projects with the GET /projects/:id/ci/lint endpoint.")
+      .form-group
         = f.gitlab_ui_checkbox_component :enable_artifact_external_redirect_warning_page, s_('AdminSettings|Enable the external redirect warning page for job artifacts'), help_text: s_('AdminSettings|Show a redirect page that warns you about user-generated content in GitLab Pages.')
+      - unless Gitlab.com?
+        .form-group
+          = f.gitlab_ui_checkbox_component :block_jwt_for_reclaimed_paths,
+            s_('AdminSettings|Block JWT generation in reclaimed project paths'),
+            help_text: s_('AdminSettings|GitLab prevents namespace reclamation authentication bypass attacks by blocking JWT generation in projects that were moved or renamed to a previously existing project path. Only allow JWT generation for reclaimed project paths if you understand and accept the insider-threat risk. The restriction is enabled by default and should remain enabled on most instances.')
 
     = f.submit _('Save changes'), pajamas_button: true
 
@@ -109,6 +184,23 @@
                   = f.label :ci_instance_level_variables, plan_limit_setting_description(:ci_instance_level_variables)
                   = f.number_field :ci_instance_level_variables, class: 'form-control gl-form-input', min: 0
                 .form-group
+                  = f.label :ci_pipeline_inputs_count, plan_limit_setting_description(:ci_pipeline_inputs_count)
+                  = f.number_field :ci_pipeline_inputs_count, class: 'form-control gl-form-input', min: 0, max: PlanLimits::MAX_CI_PIPELINE_INPUTS
+                  .form-text.gl-text-subtle= s_('AdminSettings|This limit cannot be disabled. Set to 0 to block all CI/CD inputs.')
+                .form-group
+                  = f.label :ci_pipeline_variables_count, plan_limit_setting_description(:ci_pipeline_variables_count)
+                  = f.number_field :ci_pipeline_variables_count, class: 'form-control gl-form-input', min: 0
+                .form-group
+                  = f.label :ci_variable_value_size, plan_limit_setting_description(:ci_variable_value_size)
+                  = f.number_field :ci_variable_value_size, class: 'form-control gl-form-input', min: 0
+                .form-group
+                  = f.label :ci_variable_file_value_size, plan_limit_setting_description(:ci_variable_file_value_size)
+                  = f.number_field :ci_variable_file_value_size, class: 'form-control gl-form-input', min: 0
+                .form-group
+                  = f.label :ci_pipeline_schedule_variables_count, plan_limit_setting_description(:ci_pipeline_schedule_variables_count)
+                  = f.number_field :ci_pipeline_schedule_variables_count, class: 'form-control gl-form-input', min: 0
+                  .form-text.gl-text-subtle= s_('AdminSettings|Set to 0 to disable the limit.')
+                .form-group
                   = f.label :dotenv_size, plan_limit_setting_description(:dotenv_size)
                   = f.number_field :dotenv_size, class: 'form-control gl-form-input', min: 0
                 .form-group
@@ -134,6 +226,18 @@
                   = f.label :ci_needs_size_limit, plan_limit_setting_description(:ci_needs_size_limit)
                   = f.number_field :ci_needs_size_limit, class: 'form-control gl-form-input', min: 0
                   .form-text.gl-text-subtle= s_('AdminSettings|This limit cannot be disabled. Set to 0 to block all job (needs) dependencies.')
+                .form-group
+                  = f.label :ci_job_variables_count, plan_limit_setting_description(:ci_job_variables_count)
+                  = f.number_field :ci_job_variables_count, class: 'form-control gl-form-input', min: 0
+                  .form-text.gl-text-subtle= s_('AdminSettings|Set to 0 to disable the limit.')
+                .form-group
+                  = f.label :ci_project_variables_count, plan_limit_setting_description(:ci_project_variables_count)
+                  = f.number_field :ci_project_variables_count, class: 'form-control gl-form-input', min: 0
+                  .form-text.gl-text-subtle= s_('AdminSettings|Set to 0 to disable the limit.')
+                .form-group
+                  = f.label :ci_group_variables_count, plan_limit_setting_description(:ci_group_variables_count)
+                  = f.number_field :ci_group_variables_count, class: 'form-control gl-form-input', min: 0
+                  .form-text.gl-text-subtle= s_('AdminSettings|Set to 0 to disable the limit.')
                 .form-group
                   = f.label :ci_registered_group_runners, plan_limit_setting_description(:ci_registered_group_runners)
                   = f.number_field :ci_registered_group_runners, class: 'form-control gl-form-input', min: 0

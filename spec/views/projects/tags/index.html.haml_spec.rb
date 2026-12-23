@@ -5,13 +5,13 @@ require 'spec_helper'
 RSpec.describe 'projects/tags/index.html.haml', feature_category: :source_code_management do
   include RenderedHtml
 
+  # rubocop:disable RSpec/FactoryBot/AvoidCreate -- needs a persisted project with a Gitaly repository to read tags
   let_it_be(:project, freeze: false)  { create(:project, :repository) }
+  # rubocop:enable RSpec/FactoryBot/AvoidCreate
   let_it_be(:git_tag, freeze: false)  { project.repository.tags.last }
   let_it_be(:release, freeze: false) do
-    create(:release, project: project, sha: git_tag.target_commit.sha, tag: 'v1.1.0')
+    create(:release, project: project, sha: git_tag.target_commit.sha, tag: 'v1.1.0') # rubocop:disable RSpec/FactoryBot/AvoidCreate -- read via the project.releases association
   end
-
-  let(:pipeline) { create(:ci_pipeline, :success, project: project, ref: git_tag.name, sha: release.sha) }
 
   before do
     assign(:project, project)
@@ -19,8 +19,7 @@ RSpec.describe 'projects/tags/index.html.haml', feature_category: :source_code_m
     assign(:releases, project.releases)
     assign(:tags, Kaminari.paginate_array(tags).page(0))
 
-    allow(view).to receive(:current_ref).and_return('master')
-    allow(view).to receive(:current_user).and_return(project.namespace.owner)
+    allow(view).to receive_messages(current_ref: 'master', current_user: project.namespace.owner)
   end
 
   context 'when project has no tags' do
@@ -43,7 +42,9 @@ RSpec.describe 'projects/tags/index.html.haml', feature_category: :source_code_m
     end
 
     context 'when name contains backslash' do
+      # rubocop:disable RSpec/FactoryBot/AvoidCreate -- read via the project.releases association
       let_it_be(:release, freeze: false) { create(:release, project: project, tag: 'test/v1') }
+      # rubocop:enable RSpec/FactoryBot/AvoidCreate
 
       before_all do
         project.repository.add_tag(project.owner, 'test/v1', project.default_branch_or_main)
@@ -61,17 +62,20 @@ RSpec.describe 'projects/tags/index.html.haml', feature_category: :source_code_m
     end
   end
 
-  context 'build stats' do
+  context 'with build stats' do
     let(:tag) { 'v1.0.0' }
     let(:page) { rendered_html }
 
     it 'shows build status or placeholder when pipelines present' do
-      create(:ci_pipeline,
+      create(:ci_pipeline, # rubocop:disable RSpec/FactoryBot/AvoidCreate -- queried from the DB by Ci::CommitStatusesFinder
         project: project,
         ref: tag,
         sha: project.commit(tag).sha,
         status: :success)
-      assign(:tag_pipeline_statuses, Ci::CommitStatusesFinder.new(project, project.repository, project.namespace.owner, tags).execute)
+      assign(
+        :tag_pipeline_statuses,
+        Ci::CommitStatusesFinder.new(project, project.repository, project.namespace.owner, tags).execute
+      )
 
       render
 
@@ -81,16 +85,19 @@ RSpec.describe 'projects/tags/index.html.haml', feature_category: :source_code_m
     it 'shows no build status or placeholder when no pipelines present' do
       render
 
-      expect(page.find('.content-list li', text: tag)).not_to have_css '[data-testid="status_success_borderless-icon"]'
+      expect(page.find('.content-list li', text: tag)).to have_no_testid('status_success_borderless-icon')
     end
 
     it 'shows no build status or placeholder when pipelines are private' do
       project.project_feature.update!(builds_access_level: ProjectFeature::PRIVATE)
-      assign(:tag_pipeline_statuses, Ci::CommitStatusesFinder.new(project, project.repository, build(:user), tags).execute)
+      assign(
+        :tag_pipeline_statuses,
+        Ci::CommitStatusesFinder.new(project, project.repository, build(:user), tags).execute
+      )
 
       render
 
-      expect(page.find('.content-list li', text: tag)).not_to have_css '[data-testid="status_success_borderless-icon"]'
+      expect(page.find('.content-list li', text: tag)).to have_no_testid('status_success_borderless-icon')
     end
   end
 
@@ -108,7 +115,7 @@ RSpec.describe 'projects/tags/index.html.haml', feature_category: :source_code_m
     end
   end
 
-  context 'clipboard button' do
+  context 'with clipboard button' do
     it 'renders a clipboard button for each tag' do
       render
 

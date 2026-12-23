@@ -91,21 +91,29 @@ describe('MainSetting', () => {
   });
 
   describe('form validation', () => {
-    it('shows error message when name is empty', () => {
-      createComponent({ name: '' });
+    describe('when name is empty', () => {
+      beforeEach(() => {
+        createComponent({ name: '' });
+      });
 
-      const nameGroup = wrapper.findComponentByTestId('full-name-group');
-      expect(nameGroup.props('state')).toBe(false);
-      expect(nameGroup.props('invalidFeedback')).toBe(i18n.nameRequired);
+      it('shows error message', () => {
+        const nameGroup = wrapper.findComponentByTestId('full-name-group');
+        expect(nameGroup.props('state')).toBe(false);
+        expect(nameGroup.props('invalidFeedback')).toBe(i18n.nameRequired);
+      });
     });
 
-    it('shows no error when name is provided', () => {
-      createComponent({ name: 'John Doe' });
+    describe('when name is provided', () => {
+      beforeEach(() => {
+        createComponent({ name: 'John Doe' });
+      });
 
-      const nameGroup = wrapper.findComponentByTestId('full-name-group');
-      const description = `${i18n.fullNameDescription} ${i18n.fullNameSafeDescription}`;
-      expect(nameGroup.props('state')).toBe(true);
-      expect(nameGroup.props('description')).toBe(description);
+      it('shows no error', () => {
+        const nameGroup = wrapper.findComponentByTestId('full-name-group');
+        const description = `${i18n.fullNameDescription} ${i18n.fullNameSafeDescription}`;
+        expect(nameGroup.props('state')).toBe(true);
+        expect(nameGroup.props('description')).toBe(description);
+      });
     });
   });
 
@@ -125,7 +133,7 @@ describe('MainSetting', () => {
       ${'organization-group'}  | ${'GitLab'}              | ${'organization'}  | ${GlFormInput}
       ${'bio-group'}           | ${'This is my bio'}      | ${'bio'}           | ${GlFormTextarea}
     `(
-      'updates $formProperty field when user types',
+      'updates $formProperty field on user input',
       async ({ testId, inputValue, formProperty, componentType }) => {
         const input = wrapper.findByTestId(testId).findComponent(componentType);
         await input.vm.$emit('input', inputValue);

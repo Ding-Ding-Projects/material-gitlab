@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'grape_entity'
 
 RSpec.describe ::API::Entities::Scim::NotFound, feature_category: :system_access do
   let(:entity) do

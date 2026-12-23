@@ -174,12 +174,16 @@ describe('RoadmapFilters', () => {
         },
       ];
 
-      it('does not render FilteredSearchBar when the viewOnly prop is true', () => {
-        createComponent({
-          props: { viewOnly: true },
+      describe('when the viewOnly prop is true', () => {
+        beforeEach(() => {
+          createComponent({
+            props: { viewOnly: true },
+          });
         });
 
-        expect(findFilteredSearchBar().exists()).toBe(false);
+        it('does not render FilteredSearchBar', () => {
+          expect(findFilteredSearchBar().exists()).toBe(false);
+        });
       });
 
       it('component is rendered with correct namespace & recent search key', () => {
@@ -190,17 +194,21 @@ describe('RoadmapFilters', () => {
         expect(findFilteredSearchBar().props('recentSearchesStorageKey')).toBe('epics');
       });
 
-      it('includes `Author`, `Milestone`, `Confidential`, `Epic`, `Group`, and `Label` tokens when user is not logged in', () => {
-        createComponent();
+      describe('when user is not logged in', () => {
+        beforeEach(() => {
+          createComponent();
+        });
 
-        expect(findFilteredSearchBar().props('tokens')).toEqual([
-          mockAuthorTokenConfig,
-          mockConfidentialTokenConfig,
-          mockEpicTokenConfig,
-          mockGroupTokenConfig,
-          mockLabelTokenConfig,
-          mockMilestoneTokenConfig,
-        ]);
+        it('includes `Author`, `Milestone`, `Confidential`, `Epic`, `Group`, and `Label` tokens', () => {
+          expect(findFilteredSearchBar().props('tokens')).toEqual([
+            mockAuthorTokenConfig,
+            mockConfidentialTokenConfig,
+            mockEpicTokenConfig,
+            mockGroupTokenConfig,
+            mockLabelTokenConfig,
+            mockMilestoneTokenConfig,
+          ]);
+        });
       });
 
       it('includes correct sort options', () => {
@@ -266,41 +274,54 @@ describe('RoadmapFilters', () => {
         expect(findFilteredSearchBar().props('initialFilterValue')).toEqual(mockInitialFilterValue);
       });
 
-      it('calls `updateLocalRoadmapSettings` mutation with correct payload when `onFilter` event is emitted', async () => {
-        const filterParams = {
-          authorUsername: 'root',
-          confidential: true,
-          labelName: ['Bug'],
-          milestoneTitle: '4.0',
-          'not[authorUsername]': 'John',
-          'not[labelName]': ['Feature'],
-          'not[myReactionEmoji]': 'thumbsup',
-        };
-        createComponent();
+      describe('when `on-filter` event is emitted', () => {
+        let filterParams;
 
-        findFilteredSearchBar().vm.$emit('onFilter', mockInitialFilterValue);
-        await waitForPromises();
+        beforeEach(async () => {
+          filterParams = {
+            authorUsername: 'root',
+            confidential: true,
+            labelName: ['Bug'],
+            milestoneTitle: '4.0',
+            'not[authorUsername]': 'John',
+            'not[labelName]': ['Feature'],
+            'not[myReactionEmoji]': 'thumbsup',
+          };
+          createComponent();
+          findFilteredSearchBar().vm.$emit('on-filter', mockInitialFilterValue);
+          await waitForPromises();
+        });
 
-        expect(updateLocalSettingsMutationMock).toHaveBeenCalledWith(
-          ...expectPayload({ filterParams }),
-        );
+        it('calls `updateLocalRoadmapSettings` mutation with correct payload', () => {
+          expect(updateLocalSettingsMutationMock).toHaveBeenCalledWith(
+            ...expectPayload({ filterParams }),
+          );
+        });
       });
 
-      it('updates sort order when `onSort` event is emitted', async () => {
-        createComponent();
-        findFilteredSearchBar().vm.$emit('onSort', 'end_date_asc');
-        await waitForPromises();
+      describe('when `on-sort` event is emitted', () => {
+        beforeEach(async () => {
+          createComponent();
+          findFilteredSearchBar().vm.$emit('on-sort', 'end_date_asc');
+          await waitForPromises();
+        });
 
-        expect(updateLocalSettingsMutationMock).toHaveBeenCalledWith(
-          ...expectPayload({ sortedBy: 'end_date_asc' }),
-        );
+        it('updates sort order', () => {
+          expect(updateLocalSettingsMutationMock).toHaveBeenCalledWith(
+            ...expectPayload({ sortedBy: 'end_date_asc' }),
+          );
+        });
       });
 
-      it('does not set filters params when onFilter event is triggered with empty filters array and cleared param set to false', () => {
-        createComponent();
-        findFilteredSearchBar().vm.$emit('onFilter', [], false);
+      describe('when on-filter event is triggered with empty filters array and cleared param set to false', () => {
+        beforeEach(() => {
+          createComponent();
+          findFilteredSearchBar().vm.$emit('on-filter', [], false);
+        });
 
-        expect(updateLocalSettingsMutationMock).not.toHaveBeenCalled();
+        it('does not set filters params', () => {
+          expect(updateLocalSettingsMutationMock).not.toHaveBeenCalled();
+        });
       });
 
       describe('when user is logged in', () => {

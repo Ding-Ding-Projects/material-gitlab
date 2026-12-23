@@ -63,7 +63,7 @@ RSpec.describe Ci::Runners::StaleGroupRunnersPruneCronWorker, feature_category: 
 
         context 'prunes stale runners when group1 is set to allow pruning' do
           it 'prunes stale runners' do
-            expect { subject }.to change { Ci::Runner.count }.from(3).to(2)
+            expect { perform_idempotent_work }.to change { Ci::Runner.count }.from(3).to(2)
 
             expect(Ci::Runner.all).to match_array [runner2, runner3]
           end
@@ -74,7 +74,7 @@ RSpec.describe Ci::Runners::StaleGroupRunnersPruneCronWorker, feature_category: 
             group1.update!(allow_stale_runner_pruning: false)
             group2.update!(allow_stale_runner_pruning: true)
 
-            expect { subject }.not_to change { Ci::Runner.count }
+            expect { perform_idempotent_work }.not_to change { Ci::Runner.count }
 
             expect(Ci::Runner.all).to match_array [runner1, runner2, runner3]
           end
@@ -86,14 +86,14 @@ RSpec.describe Ci::Runners::StaleGroupRunnersPruneCronWorker, feature_category: 
       let_it_be(:group1) { create(:group) }
 
       before do
-        stub_application_setting(check_namespace_plan: true)
+        stub_application_setting(check_namespace_plan: false)
         stub_licensed_features(stale_runner_cleanup_for_namespace: true)
       end
 
-      it 'does not prune runners' do
-        expect { subject }.not_to change { Ci::Runner.count }
+      it 'prunes stale runners in groups that allow pruning' do
+        expect { worker.perform }.to change { Ci::Runner.count }.from(3).to(2)
 
-        expect(Ci::Runner.all).to match_array [runner1, runner2, runner3]
+        expect(Ci::Runner.all).to match_array [runner2, runner3]
       end
     end
   end

@@ -11,6 +11,9 @@ module SecretsManagement
       # - New/unchanged: [nil, current] - add to current policy
       def policies_to_transition(secret, delete_operation: false)
         if delete_operation
+          # A create interrupted before writing metadata never added the secret to a policy
+          return [nil, nil] if secret.environment.blank?
+
           [policy_name_for(secret), nil]
         elsif needs_policy_transition?(secret)
           [policy_name_for_previous(secret), policy_name_for(secret)]
@@ -50,7 +53,7 @@ module SecretsManagement
           secrets_manager.ci_secrets_mount_path,
           secrets_manager.ci_data_root_path
         ) do |secret|
-          secret_name = secret['name']
+          secret_name = secret['key']
           next if exclude_secret_name && secret_name == exclude_secret_name
 
           metadata = secret['metadata']

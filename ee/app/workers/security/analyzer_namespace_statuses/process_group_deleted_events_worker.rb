@@ -21,7 +21,10 @@ module Security
         # Since RecalculateService requires these records to be completely removed,
         # we must ensure no records exist before triggering recalculation
         batch_delete_statuses_records(parent_group, event.data[:group_id])
-        Security::AnalyzerNamespaceStatuses::RecalculateService.execute(parent_group)
+        Security::AnalyzerNamespaceStatuses::RecalculateWorker.perform_in(
+          Security::AnalyzerNamespaceStatuses::RecalculateWorker::RECALCULATE_DELAY,
+          parent_group.id
+        )
       end
 
       def batch_delete_statuses_records(parent_group, deleted_group_id)

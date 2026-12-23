@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Composition Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 title: Paramètres de sécurité et de conformité
 description: "Configurez les paramètres d'administration de la sécurité et de la conformité, notamment les référentiels de paquets qui sont synchronisés."

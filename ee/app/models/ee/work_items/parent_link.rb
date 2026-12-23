@@ -9,6 +9,7 @@ module EE
         attr_accessor :work_item_syncing
         alias_method :work_item_syncing?, :work_item_syncing
         validate :validate_legacy_hierarchy, unless: :work_item_syncing?
+        validate :validate_legacy_test_case
 
         has_one :epic_issue, class_name: 'EpicIssue', foreign_key: 'work_item_parent_link_id',
           inverse_of: :work_item_parent_link
@@ -23,6 +24,21 @@ module EE
           return if work_item.epic_issue.epic.issue_id == work_item_parent.id
 
           errors.add :work_item, _('already assigned to an epic')
+        end
+
+        def validate_legacy_test_case
+          return unless work_item && work_item_parent
+          return unless [work_item_parent, work_item].any? { |item| legacy_test_case?(item) }
+
+          errors.add :work_item, format(
+            _("%{parent_type} items cannot have %{child_type} items as children"),
+            parent_type: work_item_parent.work_item_type.name,
+            child_type: work_item.work_item_type.name
+          )
+        end
+
+        def legacy_test_case?(item)
+          item.work_item_type.legacy_test_case?(item.resource_parent)
         end
 
         def resolved_type_id_for(item)

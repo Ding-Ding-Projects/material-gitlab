@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.shared_examples_for 'pipeline auditor' do
-  let_it_be(:project, freeze: false) { build(:project) }
+  let_it_be(:project, freeze: false) { create(:project) }
 
   describe '#audit' do
     subject(:audit) { described_class.new(pipeline: pipeline).audit }

@@ -36,17 +36,11 @@ module AppSec
         def optional_variables
           optionals = {}
 
-          if params[:auth_password]
-            optionals['FUZZAPI_HTTP_PASSWORD'] = params[:auth_password]
-          end
+          optionals['FUZZAPI_HTTP_PASSWORD'] = params[:auth_password] if params[:auth_password]
 
-          if params[:auth_username]
-            optionals['FUZZAPI_HTTP_USERNAME'] = params[:auth_username]
-          end
+          optionals['FUZZAPI_HTTP_USERNAME'] = params[:auth_username] if params[:auth_username]
 
-          if params[:scan_profile]
-            optionals['FUZZAPI_PROFILE'] = params[:scan_profile]
-          end
+          optionals['FUZZAPI_PROFILE'] = params[:scan_profile] if params[:scan_profile]
 
           optionals
         end

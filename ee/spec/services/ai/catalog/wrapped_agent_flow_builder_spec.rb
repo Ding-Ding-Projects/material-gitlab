@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::WrappedAgentFlowBuilder, :aggregate_failures, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::WrappedAgentFlowBuilder, :aggregate_failures, feature_category: :ai_catalog_curation do
   let_it_be(:organization) { create(:organization) }
   let_it_be(:project) { create(:project, organization: organization) }
   let_it_be(:agent) { create(:ai_catalog_agent, organization: organization, project: project) }

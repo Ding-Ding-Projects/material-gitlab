@@ -18,8 +18,18 @@ module Security
           end
         end
 
+        # @param request_timeout [Numeric, ActiveSupport::Duration, nil] seconds allowed for each of the connect,
+        #   write and read phases of a vendor call, and for reading the whole response body. The call is not
+        #   retried. nil keeps the Gitlab::HTTP defaults.
+        # @note Registry.client_for passes request_timeout: to every client, so a subclass that overrides
+        #   initialize must accept it and pass it to super.
+        def initialize(request_timeout: nil)
+          @request_timeout = request_timeout
+        end
+
         def verify_token(token_value)
-          return token_response(:unknown) unless valid_format?(token_value)
+          token_value = strip_quotes(token_value)
+          return token_response(:unknown) unless verifiable_value?(token_value)
 
           result = nil
           duration = Benchmark.realtime do
@@ -41,8 +51,18 @@ module Security
           token_response(:unknown)
         end
 
-        def valid_format?(token_value)
-          raise NotImplementedError, 'Subclasses must implement valid_format?'
+        # @param token_value [String, nil] the value as detected, with any surrounding quotes
+        # @return [Boolean] whether #verify_token would call the vendor. It answers blank and malformed values
+        #   unknown without a call.
+        def verifiable?(token_value)
+          verifiable_value?(strip_quotes(token_value))
+        end
+
+        # The registry routes on the rule id, so a client does not re-check the
+        # ruleset regex. Override only when one rule id admits several credential
+        # shapes and the client can verify just some of them.
+        def valid_format?(_token_value)
+          true
         end
 
         def verify_partner_token(token_value)
@@ -51,12 +71,18 @@ module Security
 
         protected
 
+        # @param url [String] the vendor endpoint
+        # @param method [Symbol, String] :get or :post
+        # @param headers [Hash] the request headers
+        # @param body [String, nil] the request body, sent only with :post
+        # @return [HTTParty::Response, nil] the vendor response, or nil for any other method
+        # @raise [NetworkError] when the request times out or fails
         def make_request(url, method: :get, headers: {}, body: nil)
           case method.to_sym
           when :get
-            Integrations::Clients::HTTP.get(url, headers: headers)
+            Integrations::Clients::HTTP.get(url, headers: headers, **timeout_options)
           when :post
-            Integrations::Clients::HTTP.post(url, body: body, headers: headers)
+            Integrations::Clients::HTTP.post(url, body: body, headers: headers, **timeout_options)
           end
         rescue *Gitlab::HTTP::HTTP_TIMEOUT_ERRORS => e
           raise NetworkError, "Request timeout: #{e.message}"
@@ -92,6 +118,27 @@ module Security
         end
 
         private
+
+        attr_reader :request_timeout
+
+        # @param token_value [String, nil] the value with its surrounding quotes removed
+        # @return [Boolean] false for a blank or malformed value. A blank value cannot be a live credential, and
+        #   sending it would earn a 401, which maps to inactive, a revoked verdict for a secret never checked.
+        def verifiable_value?(token_value)
+          token_value.present? && valid_format?(token_value)
+        end
+
+        # @return [Hash] { timeout:, max_retries: 0 } when set, otherwise empty
+        # @note Any `timeout:` key, even nil, replaces the Gitlab::HTTP defaults. Net::HTTP retries a timed-out GET
+        #   once, which would double the wait. The Float gives the HTTP stack plain seconds for a Duration.
+        def timeout_options
+          request_timeout ? { timeout: request_timeout.to_f, max_retries: 0 } : {}
+        end
+
+        # Rules without a capture group match the token with its surrounding quotes.
+        def strip_quotes(token_value)
+          token_value&.sub(/\A['"](.*)['"]\z/, '\\1')
+        end
 
         def build_metadata
           {

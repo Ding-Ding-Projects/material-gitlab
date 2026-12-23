@@ -1,3 +1,4 @@
+# @feature_category: code_review_workflow
 #import "~/graphql_shared/fragments/user.fragment.graphql"
 
 query approvedByEE($projectPath: ID!, $iid: String!) {
@@ -10,8 +11,8 @@ query approvedByEE($projectPath: ID!, $iid: String!) {
         id
       }
       approved
-      approvalsLeft
-      approvalsRequired
+      approvalsLeft: groupedApprovalsLeft
+      approvalsRequired: groupedApprovalsRequired
       policiesOverridingApprovalSettings {
         name
         editPath

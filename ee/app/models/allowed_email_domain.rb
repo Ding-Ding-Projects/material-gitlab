@@ -27,7 +27,7 @@ class AllowedEmailDomain < ApplicationRecord
   validates :domain, if: :domain_changed?, format: { with: VALID_DOMAIN_REGEX,
                                                      message: N_('The domain you entered is misformatted.') }
 
-  belongs_to :group, class_name: 'Group', foreign_key: :group_id
+  belongs_to :group, class_name: 'Group'
 
   class << self
     def domain_names
@@ -36,9 +36,7 @@ class AllowedEmailDomain < ApplicationRecord
   end
 
   def allow_root_group_only
-    if group&.parent_id
-      errors.add(:base, _('Allowed email domain restriction only permitted for top-level groups'))
-    end
+    errors.add(:base, _('Allowed email domain restriction only permitted for top-level groups')) if group&.parent_id
   end
 
   def email_matches_domain?(email)

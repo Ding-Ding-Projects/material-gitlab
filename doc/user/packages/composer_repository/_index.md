@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Composer packages in the package registry
 ---
 
@@ -334,7 +334,7 @@ You can install from source by pulling the Git repository directly. To do so, ei
 
 #### SSH access
 
-When you install from source, the `composer` configures an
+When you install from source, the `composer` configures
 access to the project's Git repository.
 Depending on the project visibility, the access type is different:
 

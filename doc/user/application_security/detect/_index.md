@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
-group: Static Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Code Scanning
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Detect
 description: Vulnerability detection and result evaluation.
 ---
@@ -22,6 +22,9 @@ To help manage vulnerabilities outside development:
 - Security scanning can be scheduled or run manually.
 - Vulnerabilities detected in the default branch appear in [the vulnerability report](../vulnerability_report/_index.md). Use this report
   to triage, analyze, and remediate vulnerabilities.
+
+[Security Review Flow](../security_review.md) analyzes merge requests for business logic
+vulnerabilities and complements CI/CD-based security scanning.
 
 ## Security scanning
 
@@ -50,7 +53,7 @@ You can also run security scanning by:
 Scan your project's repository and test your application's behavior for vulnerabilities:
 
 - Repository scanning can detect vulnerabilities in your project's repository. Coverage includes
-  your application's source code, also the libraries and container images it's dependent on.
+  your application's source code, as well as the libraries and container images it's dependent on.
 - Behavioral testing of your application and its API can detect vulnerabilities that occur only at
   runtime.
 

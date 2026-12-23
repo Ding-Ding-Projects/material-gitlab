@@ -38,15 +38,20 @@ describe('WikiDiscussion', () => {
       expect(wrapper.findComponent(WikiNote).props('note')).toMatchObject(note);
     });
 
-    it('should not render note footer when there is no reply and replying is false', () => {
+    it('should not render note footer if there is no reply and replying is false', () => {
       // there is only one note in discussion array so there is no reply
       expect(wrapper.findByTestId('wiki-note-footer').exists()).toBe(false);
     });
 
-    it('should render note footer when isReplying is true', async () => {
-      wrapper.vm.toggleReplying(true);
-      await nextTick();
-      expect(wrapper.findByTestId('wiki-note-footer').exists()).toBe(true);
+    describe('when isReplying is true', () => {
+      beforeEach(async () => {
+        wrapper.vm.toggleReplying(true);
+        await nextTick();
+      });
+
+      it('should render note footer', () => {
+        expect(wrapper.findByTestId('wiki-note-footer').exists()).toBe(true);
+      });
     });
 
     describe('when there are replies', () => {
@@ -70,7 +75,7 @@ describe('WikiDiscussion', () => {
         });
       });
 
-      it('should toggle reply visibility when the toggle replies widget is toggled', async () => {
+      it('should toggle reply visibility each time the toggle replies widget is toggled', async () => {
         const toggleRepliesWidget = wrapper.findComponent(ToggleRepliesWidget);
 
         toggleRepliesWidget.vm.$emit('toggle');
@@ -82,11 +87,11 @@ describe('WikiDiscussion', () => {
         expect(noteFooter().findComponent(WikiNote).exists()).toBe(true);
       });
 
-      it("should set 'replyNote' prop to true when rendering replies", () => {
+      it("should set 'replyNote' prop to true on rendered replies", () => {
         expect(noteFooter().findComponent(WikiNote).props('replyNote')).toBe(true);
       });
 
-      it('should render reply in note footer by default when there is at least 1 reply', () => {
+      it('should render reply in note footer by default', () => {
         expect(noteFooter().findComponent(WikiNote).props('note')).toMatchObject({
           ...note,
           body: 'another example note',
@@ -94,15 +99,19 @@ describe('WikiDiscussion', () => {
         });
       });
 
-      it('should render placeholder correctly note when "placeholderNote" is set', async () => {
-        wrapper.vm.setPlaceHolderNote({
-          body: 'another example note',
+      describe('when "placeholderNote" is set', () => {
+        beforeEach(async () => {
+          wrapper.vm.setPlaceHolderNote({
+            body: 'another example note',
+          });
+          await nextTick();
         });
-        await nextTick();
 
-        const placeholderNote = noteFooter().findComponent(PlaceholderNote);
-        expect(placeholderNote.props('note')).toStrictEqual({
-          body: 'another example note',
+        it('should render placeholder correctly note', () => {
+          const placeholderNote = noteFooter().findComponent(PlaceholderNote);
+          expect(placeholderNote.props('note')).toStrictEqual({
+            body: 'another example note',
+          });
         });
       });
 
@@ -140,23 +149,30 @@ describe('WikiDiscussion', () => {
           });
         });
 
-        it('should emit "note-deleted" with the first note id when emitted from the first note', async () => {
-          await wrapper.findComponent(WikiNote).vm.$emit('note-deleted');
-          expect(wrapper.emitted('note-deleted')).toEqual([[note.id]]);
+        describe('when emitted from the first note', () => {
+          beforeEach(async () => {
+            await wrapper.findComponent(WikiNote).vm.$emit('note-deleted');
+          });
+
+          it('should emit "note-deleted" with the first note id', () => {
+            expect(wrapper.emitted('note-deleted')).toEqual([[note.id]]);
+          });
         });
 
-        it.each`
+        describe.each`
           replyIndex | noteId
           ${0}       | ${2}
           ${1}       | ${3}
           ${2}       | ${4}
-        `(
-          'should emit "note-deleted" with the correct id when emitted from a reply',
-          async ({ replyIndex, noteId }) => {
+        `('when emitted from the reply at index $replyIndex', ({ replyIndex, noteId }) => {
+          beforeEach(async () => {
             await noteFooter().findAllComponents(WikiNote).at(replyIndex).vm.$emit('note-deleted');
+          });
+
+          it('should emit "note-deleted" with the correct id', () => {
             expect(wrapper.emitted('note-deleted')).toEqual([[noteId]]);
-          },
-        );
+          });
+        });
       });
     });
   });
@@ -201,31 +217,44 @@ describe('WikiDiscussion', () => {
       expect(noteFooter().findComponent(WikiDiscussionsSignedOut).exists()).toBe(false);
     });
 
-    it('should render reply form placeholder when isReplying is false', () => {
+    it('should render reply form placeholder if isReplying is false', () => {
       // isReplying is set to false by default
       expect(noteFooter().findComponent(DiscussionActions).exists()).toBe(true);
     });
 
-    it('should render reply form when isReplying is true', async () => {
-      wrapper.vm.toggleReplying(true);
-      await nextTick();
-      expect(Boolean(wrapper.vm.$refs.commentForm)).toBe(true);
+    describe('when isReplying is true', () => {
+      beforeEach(async () => {
+        wrapper.vm.toggleReplying(true);
+        await nextTick();
+      });
+
+      it('should render reply form', () => {
+        expect(Boolean(wrapper.vm.$refs.commentForm)).toBe(true);
+      });
     });
 
-    it("should render replyForm when 'reply' event is fired from wiki note", async () => {
-      const wikiNote = wrapper.findComponent(WikiNote);
-      wikiNote.vm.$emit('reply');
-      await nextTick();
+    describe("when 'reply' event is fired from wiki note", () => {
+      beforeEach(async () => {
+        const wikiNote = wrapper.findComponent(WikiNote);
+        wikiNote.vm.$emit('reply');
+        await nextTick();
+      });
 
-      expect(Boolean(wrapper.vm.$refs.commentForm)).toBe(true);
+      it('should render replyForm', () => {
+        expect(Boolean(wrapper.vm.$refs.commentForm)).toBe(true);
+      });
     });
 
-    it('should render reply form  when show-reply-form event is fired from discussion actions', async () => {
-      const replyPlaceholder = wrapper.findComponent(DiscussionActions);
-      replyPlaceholder.vm.$emit('show-reply-form');
+    describe('when show-reply-form event is fired from discussion actions', () => {
+      beforeEach(async () => {
+        const replyPlaceholder = wrapper.findComponent(DiscussionActions);
+        replyPlaceholder.vm.$emit('show-reply-form');
+        await nextTick();
+      });
 
-      await nextTick();
-      expect(Boolean(wrapper.vm.$refs.commentForm)).toBe(true);
+      it('should render reply form', () => {
+        expect(Boolean(wrapper.vm.$refs.commentForm)).toBe(true);
+      });
     });
   });
 
@@ -237,46 +266,61 @@ describe('WikiDiscussion', () => {
       replyForm = wrapper.vm.$refs.commentForm;
     });
 
-    it('should unrender relpyForm when cancel event is fired', async () => {
-      replyForm.$emit('cancel');
-      await nextTick();
-
-      expect(Boolean(wrapper.vm.$refs.commentForm)).toBe(false);
-    });
-
-    it('should set placeholder correctly when creating-note-start event is fired', async () => {
-      replyForm.$emit('creating-note-start', {
-        body: 'another example note',
-        bodyHtml: '<p data-sourcepos="1:1-1:29" dir="auto">another example note</p>',
+    describe('when cancel event is fired', () => {
+      beforeEach(async () => {
+        replyForm.$emit('cancel');
+        await nextTick();
       });
 
-      await nextTick();
-      const placeholderNote = wrapper.findComponent(PlaceholderNote).props('note');
-      expect(placeholderNote).toMatchObject({
-        body: 'another example note',
-        bodyHtml: '<p data-sourcepos="1:1-1:29" dir="auto">another example note</p>',
+      it('should unrender relpyForm', () => {
+        expect(Boolean(wrapper.vm.$refs.commentForm)).toBe(false);
       });
     });
 
-    it('should remove placeholder note when creating-note-done event is fired', async () => {
-      replyForm.$emit('creating-note-done');
+    describe('when creating-note-start event is fired', () => {
+      beforeEach(async () => {
+        replyForm.$emit('creating-note-start', {
+          body: 'another example note',
+          bodyHtml: '<p data-sourcepos="1:1-1:29" dir="auto">another example note</p>',
+        });
+        await nextTick();
+      });
 
-      await nextTick();
-      const placeholderNote = wrapper.findComponent(PlaceholderNote);
-      expect(placeholderNote.exists()).toBe(false);
+      it('should set placeholder correctly', () => {
+        const placeholderNote = wrapper.findComponent(PlaceholderNote).props('note');
+        expect(placeholderNote).toMatchObject({
+          body: 'another example note',
+          bodyHtml: '<p data-sourcepos="1:1-1:29" dir="auto">another example note</p>',
+        });
+      });
     });
 
-    it('should remove placeholer when creating-note-success event is fired', async () => {
-      const newReply = {
-        ...note,
-        id: 'gid://gitlab/DiscussionNote/1525',
-      };
+    describe('when creating-note-done event is fired', () => {
+      beforeEach(async () => {
+        replyForm.$emit('creating-note-done');
+        await nextTick();
+      });
 
-      replyForm.$emit('creating-note-success', { notes: { nodes: [newReply] } });
-      await nextTick();
+      it('should remove placeholder note', () => {
+        const placeholderNote = wrapper.findComponent(PlaceholderNote);
+        expect(placeholderNote.exists()).toBe(false);
+      });
+    });
 
-      const placeholderNote = wrapper.findComponent(PlaceholderNote);
-      expect(placeholderNote.exists()).toBe(false);
+    describe('when creating-note-success event is fired', () => {
+      beforeEach(async () => {
+        const newReply = {
+          ...note,
+          id: 'gid://gitlab/DiscussionNote/1525',
+        };
+        replyForm.$emit('creating-note-success', { notes: { nodes: [newReply] } });
+        await nextTick();
+      });
+
+      it('should remove placeholer', () => {
+        const placeholderNote = wrapper.findComponent(PlaceholderNote);
+        expect(placeholderNote.exists()).toBe(false);
+      });
     });
   });
 });

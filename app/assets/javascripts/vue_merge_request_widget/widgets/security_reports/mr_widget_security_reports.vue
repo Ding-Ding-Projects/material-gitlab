@@ -12,27 +12,26 @@ export default {
     MrWidget,
     GlDisclosureDropdown,
   },
-  i18n: {
-    apiError: s__(
-      'SecurityReports|Failed to get security report information. Please reload the page or try again later.',
-    ),
-    scansHaveRun: s__('SecurityReports|Security scans have run'),
-  },
   props: {
     mr: {
       type: Object,
       required: true,
     },
+    level: {
+      type: Number,
+      required: false,
+      default: 1,
+    },
   },
-  emits: ['loaded'],
+  emits: ['loaded', 'empty'],
   data() {
     return {
+      reportArtifacts: undefined,
       hasError: false,
     };
   },
   reportTypes: ['sast', 'secret_detection'],
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     reportArtifacts: {
       query: securityReportMergeRequestDownloadPathsQuery,
       context: {
@@ -61,12 +60,18 @@ export default {
           });
         });
 
-        this.$emit('loaded', 0);
+        if (artifacts.length) {
+          this.$emit('loaded', 0, this.$options.icons.warning);
+        }
 
         return artifacts;
       },
       error() {
         this.hasError = true;
+
+        if (this.hasSecurityReports) {
+          this.$emit('loaded', 0, this.$options.icons.failed);
+        }
       },
     },
   },
@@ -78,7 +83,7 @@ export default {
       return this.artifacts.length > 0;
     },
     summary() {
-      return { title: this.$options.i18n.scansHaveRun };
+      return { title: s__('SecurityReports|Security scans have run') };
     },
     listboxOptions() {
       return this.artifacts
@@ -104,6 +109,14 @@ export default {
         });
     },
   },
+  watch: {
+    hasSecurityReports: {
+      handler(hasSecurityReports) {
+        this.$emit('empty', !hasSecurityReports);
+      },
+      immediate: true,
+    },
+  },
   methods: {
     handleIsLoading(value) {
       this.isLoading = value;
@@ -127,8 +140,13 @@ export default {
 <template>
   <mr-widget
     v-if="hasSecurityReports"
+    :level="level"
     :has-error="hasError"
-    :error-text="$options.i18n.apiError"
+    :error-text="
+      s__(
+        'SecurityReports|Failed to get security report information. Please reload the page or try again later.',
+      )
+    "
     :status-icon-name="$options.icons.warning"
     :widget-name="$options.name"
     :is-collapsible="false"

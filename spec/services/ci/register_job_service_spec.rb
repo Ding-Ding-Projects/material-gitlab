@@ -33,10 +33,92 @@ module Ci
           expect(response['job_info']['pipeline_id']).to eq(pipeline.id)
         end
 
-        it 'does not schedule an organization isolation status check' do
-          stub_feature_flags(isolation_status_check: true)
+        it 'logs the effective git settings' do
+          project.update!(ci_default_git_depth: 20, build_allow_git_fetch: true)
 
+          execute
+
+          expect(Gitlab::ApplicationContext.current).to include(
+            'meta.git_depth' => 20,
+            'meta.git_depth_source' => 'project_setting',
+            'meta.git_strategy' => 'fetch'
+          )
+        end
+
+        it 'does not schedule an organization isolation status check' do
           expect(::Organizations::CheckOrganizationIsolationStatusWorker).not_to receive(:perform_async)
+
+          expect(execute.build).to eq(pending_job)
+        end
+      end
+
+      context 'when the runner is issued a job-scoped runner token', :clean_gitlab_redis_shared_state do
+        let_it_be(:runner) { create(:ci_runner, :project, projects: [project]) }
+        let(:runner_manager) { create(:ci_runner_manager, runner: runner) }
+
+        subject(:execute) { service.execute(info: { features: { job_scoped_runner_token: true } }) }
+
+        it 'marks the token required for the job', :aggregate_failures do
+          expect(Gitlab::Json.parse(execute.build_json)).to have_key('job_scoped_runner_token')
+          expect(job_scoped_runner_token_marked_required?).to be(true)
+        end
+
+        context 'when Redis fails to mark the token required' do
+          where(:error) { [::Redis::CannotConnectError, ::ConnectionPool::TimeoutError] }
+
+          with_them do
+            before do
+              allow(::Ci::JobScopedRunnerToken).to receive(:mark_required).and_raise(error)
+              allow(Gitlab::ErrorTracking).to receive(:track_exception)
+            end
+
+            it 'presents the job with a token', :aggregate_failures do
+              expect(execute.build).to eq(pending_job)
+              expect(Gitlab::Json.parse(execute.build_json)).to have_key('job_scoped_runner_token')
+              expect(Gitlab::ErrorTracking).to have_received(:track_exception)
+                .with(an_instance_of(error), hash_including(build_id: pending_job.id))
+            end
+          end
+        end
+
+        context 'when presenting the job fails' do
+          before do
+            allow(::API::Entities::Ci::JobRequest::Response).to receive(:new).and_raise(GRPC::DeadlineExceeded)
+            allow(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
+          end
+
+          it 'does not log a token as issued' do
+            expect(execute.build).to be_nil
+            expect(Gitlab::ApplicationContext.current).not_to have_key('meta.job_scoped_runner_token_issued')
+          end
+        end
+      end
+
+      context 'when the runner does not support job-scoped runner tokens', :clean_gitlab_redis_shared_state do
+        let_it_be(:runner) { create(:ci_runner, :project, projects: [project]) }
+
+        it 'does not mark the token required' do
+          execute
+
+          expect(job_scoped_runner_token_marked_required?).to be(false)
+        end
+      end
+
+      def job_scoped_runner_token_marked_required?
+        Gitlab::Redis::SharedState.with do |redis|
+          redis.exists?("ci:job:#{pending_job.id}:job_scoped_runner_token_required")
+        end
+      end
+
+      context 'when ci_suspendable_environment_runner_routing is disabled for the project' do
+        let_it_be(:runner) { create(:ci_runner, :project, projects: [project]) }
+
+        before do
+          stub_feature_flags(ci_suspendable_environment_runner_routing: false)
+        end
+
+        it 'still picks the build without eager loading job_runtime_environment' do
+          expect(Ci::Build).not_to receive(:preload)
 
           expect(execute.build).to eq(pending_job)
         end
@@ -242,7 +324,7 @@ module Ci
               end
 
               context 'with runner manager specified' do
-                let_it_be(:project_runner_manager) { create(:ci_runner_machine, runner: project_runner) }
+                let_it_be(:project_runner_manager) { create(:ci_runner_manager, runner: project_runner) }
 
                 it 'picks build and assigns runner manager' do
                   expect(build).to eq(pending_job)
@@ -350,7 +432,7 @@ module Ci
             end
 
             context 'with runner manager specified' do
-              let_it_be(:project_runner_manager) { create(:ci_runner_machine, runner: project_runner) }
+              let_it_be(:project_runner_manager) { create(:ci_runner_manager, runner: project_runner) }
 
               it 'does not pick a build' do
                 expect(build).to be_nil
@@ -386,7 +468,7 @@ module Ci
             end
 
             context 'with runner manager specified' do
-              let_it_be(:runner_manager) { create(:ci_runner_machine, runner: runner) }
+              let_it_be(:runner_manager) { create(:ci_runner_manager, runner: runner) }
 
               it 'does not pick the build and does not create join record' do
                 expect(build_on(shared_runner, runner_manager: runner_manager)).to be_falsey
@@ -409,8 +491,14 @@ module Ci
             let!(:build1_project3) { create(:ci_build, :pending, :queued, pipeline: pipeline3) }
 
             it 'picks builds one-by-one' do
-              expect(Ci::Build).to receive(:find_by!).with(partition_id: pending_job.partition_id, id: pending_job.id)
-                .and_call_original
+              allow(Ci::Build).to receive(:preload).with(job_runtime_environment: :runtime_environment).and_wrap_original do |method, *args|
+                relation = method.call(*args)
+
+                expect(relation).to receive(:find_by!)
+                  .with(partition_id: pending_job.partition_id, id: pending_job.id).and_call_original
+
+                relation
+              end
 
               expect(build_on(shared_runner)).to eq(build1_project1)
             end
@@ -817,6 +905,23 @@ module Ci
                 'meta.artifacts_dependencies_count' => 2
               })
             end
+
+            context 'when the recorded artifact size does not match the stored file' do
+              before do
+                [pre_stage_job, pre_stage_job_second].each do |job|
+                  job.job_artifacts_archive.update!(size: 1)
+                end
+              end
+
+              it 'logs the size recorded on the artifact' do
+                build_on(project_runner)
+
+                expect(Gitlab::ApplicationContext.current).to include({
+                  'meta.artifacts_dependencies_size' => 2,
+                  'meta.artifacts_dependencies_count' => 2
+                })
+              end
+            end
           end
 
           shared_examples 'when not picking build' do
@@ -874,7 +979,11 @@ module Ci
               before do
                 pipeline.unlocked!
                 allow(pending_job).to receive(:drop!).and_raise(ActiveRecord::StaleObjectError.new(pending_job, :drop!))
-                allow(Ci::Build).to receive(:find_by!).and_return(pending_job)
+                allow(Ci::Build).to receive(:preload).with(job_runtime_environment: :runtime_environment).and_wrap_original do |method, *args|
+                  relation = method.call(*args)
+                  allow(relation).to receive(:find_by!).and_return(pending_job)
+                  relation
+                end
               end
 
               it 'does not drop nor pick' do
@@ -932,6 +1041,8 @@ module Ci
         end
 
         context 'when build has data integrity problem' do
+          include_context 'with doom! feature flag checks'
+
           let!(:pending_job) do
             create(:ci_build, :pending, :queued, pipeline: pipeline)
           end
@@ -944,7 +1055,8 @@ module Ci
 
           subject { build_on(project_runner) }
 
-          it 'does drop the build and logs both failures' do
+          it 'does drop the build and logs both failures', :aggregate_failures do
+            expect_doom_flag_outside_transaction
             expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
               .with(anything, a_hash_including(build_id: pending_job.id))
               .twice
@@ -966,7 +1078,11 @@ module Ci
 
           it 'drops the build and logs the failure' do
             allow(pending_job).to receive(:run!).and_raise(RuntimeError, 'scheduler error')
-            allow(Ci::Build).to receive(:find_by!).and_return(pending_job)
+            allow(Ci::Build).to receive(:preload).with(job_runtime_environment: :runtime_environment).and_wrap_original do |method, *args|
+              relation = method.call(*args)
+              allow(relation).to receive(:find_by!).and_return(pending_job)
+              relation
+            end
 
             expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
               .with(anything, a_hash_including(build_id: pending_job.id))
@@ -981,7 +1097,11 @@ module Ci
 
           context 'when the build transitions to running and fails on post-commit' do
             it 'transitions to scheduler_failure status and clears runtime_metadata' do
-              allow(Ci::Build).to receive(:find_by!).and_return(pending_job)
+              allow(Ci::Build).to receive(:preload).with(job_runtime_environment: :runtime_environment).and_wrap_original do |method, *args|
+                relation = method.call(*args)
+                allow(relation).to receive(:find_by!).and_return(pending_job)
+                relation
+              end
               allow(pending_job).to receive(:execute_hooks).and_raise(RuntimeError, 'scheduler error')
               expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
                                                  .with(anything, a_hash_including(build_id: pending_job.id))
@@ -994,6 +1114,247 @@ module Ci
               expect(pending_job).to be_scheduler_failure
               expect(pending_job.runtime_metadata).to be_nil
             end
+          end
+        end
+
+        context 'when a build-processing exception is a known, already-handled denial' do
+          let!(:pending_job) do
+            create(:ci_build, :pending, :queued, pipeline: pipeline)
+          end
+
+          subject { build_on(project_runner) }
+
+          before do
+            allow(Ci::Build).to receive(:preload).with(job_runtime_environment: :runtime_environment).and_wrap_original do |method, *args|
+              relation = method.call(*args)
+              allow(relation).to receive(:find_by!).and_return(pending_job)
+              relation
+            end
+            allow(pending_job).to receive(:run!).and_raise(RuntimeError, 'denied elsewhere')
+
+            allow_next_instance_of(described_class) do |service|
+              allow(service).to receive(:known_exception_failure_reason)
+                .with(an_instance_of(RuntimeError))
+                .and_return(:api_failure)
+            end
+          end
+
+          it 'drops the build without the generic conflict-exception handling or Sentry report' do
+            expect(Gitlab::ErrorTracking).not_to receive(:track_and_raise_for_dev_exception)
+
+            expect(subject).to be_nil
+
+            pending_job.reload
+            expect(pending_job).to be_failed
+            expect(pending_job.failure_reason).to eq('api_failure')
+          end
+
+          it 'does not count the known exception as a conflict' do
+            counter = Gitlab::Ci::Queue::Metrics.queue_operations_total
+            allow(counter).to receive(:increment)
+
+            expect(counter).not_to receive(:increment).with(operation: :build_conflict_exception)
+
+            subject
+          end
+        end
+
+        context 'when the pipeline variables file is missing from storage' do
+          let!(:pending_job) do
+            create(:ci_build, :pending, :queued, pipeline: pipeline)
+          end
+
+          subject { build_on(project_runner) }
+
+          before do
+            artifact = create(:ci_pipeline_artifact, :with_pipeline_variables, pipeline: pipeline)
+            artifact.file.remove!
+          end
+
+          it 'drops the build with pipeline_variables_file_missing' do
+            expect(subject).to be_nil
+
+            pending_job.reload
+            expect(pending_job).to be_failed
+            expect(pending_job).to be_pipeline_variables_file_missing
+          end
+        end
+
+        context 'with a request timeout for job assignment phases' do
+          let!(:pending_job) do
+            create(:ci_build, :pending, :queued, pipeline: pipeline)
+          end
+
+          let(:request_time_left) { 60.seconds }
+          let(:request_timeout_at) { ::Gitlab::Metrics::System.monotonic_time + request_time_left }
+
+          subject(:result) do
+            described_class.new(project_runner, nil, request_timeout_at: request_timeout_at).execute.build
+          end
+
+          it 'gives each phase what remains of the timeout, less the unwind reserve' do
+            phase_budgets = []
+            allow(Timeout).to receive(:timeout).and_wrap_original do |original, period, *args, &blk|
+              error_class = args.first
+              phase_budgets << period if error_class.is_a?(Class) && error_class <= described_class::PhaseTimeoutError
+
+              original.call(period, *args, &blk)
+            end
+
+            expect(result).to eq(pending_job)
+
+            expect(phase_budgets.size).to eq(2)
+            expect(phase_budgets).to all(be > 0)
+            expect(phase_budgets).to all(be <= request_time_left - described_class::UNWIND_RESERVE)
+            expect(phase_budgets.last).to be < phase_budgets.first
+          end
+
+          context 'when a phase times out' do
+            let(:error_class) { described_class::PHASE_TIMEOUT_ERRORS.fetch(phase) }
+
+            before do
+              allow(Timeout).to receive(:timeout).and_call_original
+              allow(Timeout).to receive(:timeout)
+                .with(anything, error_class, a_string_including(phase.to_s))
+                .and_raise(error_class, "#{phase} timed out")
+            end
+
+            context 'in the pre-assign runner checks' do
+              let(:phase) { :pre_assign_runner_checks }
+
+              it 'drops the build with scheduler_failure without running it' do
+                expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
+                  .with(an_instance_of(described_class::PreAssignRunnerChecksTimeoutError),
+                    a_hash_including(build_id: pending_job.id))
+                  .once
+
+                expect(result).to be_nil
+
+                pending_job.reload
+                expect(pending_job).to be_failed
+                expect(pending_job).to be_scheduler_failure
+                expect(pending_job.runner).to be_nil
+              end
+
+              it 'counts the timeout against the phase' do
+                allow(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
+
+                counter = Gitlab::Ci::Queue::Metrics.queue_operations_total
+                allow(counter).to receive(:increment)
+
+                expect(counter).to receive(:increment)
+                  .with(operation: :queue_phase_timeout_pre_assign_runner_checks).once
+
+                result
+              end
+            end
+
+            context 'in the response rendering' do
+              let(:phase) { :present_build }
+
+              it 'drops the build with scheduler_failure and tracks the error' do
+                expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
+                  .with(an_instance_of(described_class::PresentBuildTimeoutError),
+                    a_hash_including(build_id: pending_job.id))
+                  .once
+
+                expect(result).to be_nil
+
+                pending_job.reload
+                expect(pending_job).to be_failed
+                expect(pending_job).to be_scheduler_failure
+              end
+
+              it 'counts the timeout against the phase' do
+                allow(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
+
+                counter = Gitlab::Ci::Queue::Metrics.queue_operations_total
+                allow(counter).to receive(:increment)
+
+                expect(counter).to receive(:increment)
+                  .with(operation: :queue_phase_timeout_present_build).once
+
+                result
+              end
+            end
+          end
+
+          context 'when the timeout leaves no room before any build is processed' do
+            let(:request_time_left) { described_class::UNWIND_RESERVE }
+
+            before do
+              allow(Timeout).to receive(:timeout).and_call_original
+            end
+
+            it 'stops the queue scan without dropping builds' do
+              expect(Gitlab::ErrorTracking).not_to receive(:track_and_raise_for_dev_exception)
+
+              expect(result).to be_nil
+
+              expect(pending_job.reload).to be_pending
+
+              expect(Timeout).not_to have_received(:timeout)
+                .with(anything, a_kind_of(Class), anything)
+            end
+          end
+
+          context 'when a build consumes the entire timeout' do
+            let!(:second_pending_job) do
+              create(:ci_build, :pending, :queued, pipeline: pipeline)
+            end
+
+            before do
+              # Shift the monotonic clock past the timeout while the first
+              # build's pre-assign checks run, as if a check stalled.
+              time_offset = 0
+              allow(::Gitlab::Metrics::System).to receive(:monotonic_time).and_wrap_original do |original|
+                original.call + time_offset
+              end
+
+              allow_next_instance_of(described_class) do |service|
+                allow(service).to receive(:pre_assign_runner_checks).and_wrap_original do |original|
+                  time_offset = request_time_left.to_f
+                  original.call
+                end
+              end
+            end
+
+            it 'drops only that build and leaves later candidates in the queue' do
+              expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
+                .with(an_instance_of(described_class::PresentBuildTimeoutError),
+                  a_hash_including(build_id: pending_job.id))
+                .once
+
+              expect(result).to be_nil
+
+              expect(pending_job.reload).to be_failed
+              expect(pending_job.reload).to be_scheduler_failure
+              expect(second_pending_job.reload).to be_pending
+            end
+          end
+
+          context 'without a request timeout' do
+            let(:request_timeout_at) { nil }
+
+            before do
+              allow(Timeout).to receive(:timeout).and_call_original
+            end
+
+            it 'does not apply timeouts and picks the build' do
+              expect(result).to eq(pending_job)
+
+              expect(Timeout).not_to have_received(:timeout)
+                .with(anything, a_kind_of(Class), anything)
+            end
+          end
+        end
+
+        context 'when the pipeline could be auto-canceled by a newer pipeline', :clean_gitlab_redis_shared_state do
+          it 'protects the pipeline in the cache' do
+            expect(build_on(project_runner)).to eq(pending_job)
+
+            cache = Gitlab::Ci::RedundantPipelines::CandidateCache.for(project_id: project.id, ref: pipeline.ref)
+            expect(cache).to be_protected(Gitlab::Ci::RedundantPipelines::PipelineKey.of(pipeline))
           end
         end
 
@@ -1149,6 +1510,37 @@ module Ci
         end
       end
 
+      context 'when an ID token sets target_audience' do
+        let!(:runner) { create(:ci_runner, :project, projects: [project]) }
+        let!(:pending_job) { create(:ci_build, :pending, :queued, pipeline: pipeline, id_tokens: id_tokens) }
+
+        before do
+          pending_job.create_queuing_entry!
+        end
+
+        context 'and aud is not the token exchange URL' do
+          let(:id_tokens) { { 'ID_TOKEN' => { 'aud' => 'https://example.com', 'target_audience' => 'registry' } } }
+
+          it 'drops the build with id_token_target_audience_not_allowed failure reason' do
+            expect(build_on(runner)).to be_nil
+
+            expect(pending_job.reload).to be_failed
+            expect(pending_job).to be_id_token_target_audience_not_allowed
+          end
+        end
+
+        context 'and aud is the token exchange URL' do
+          let(:id_tokens) do
+            { 'ID_TOKEN' => { 'aud' => '$CI_SERVER_URL/api/v4/token_exchange', 'target_audience' => 'registry' } }
+          end
+
+          it 'picks the build' do
+            expect(build_on(runner)).to eq(pending_job)
+            expect(pending_job.reload).to be_running
+          end
+        end
+      end
+
       context 'when build is on a burned project path' do
         let!(:runner) { create(:ci_runner, :project, projects: [project]) }
         let(:id_tokens) { { 'TEST_ID_TOKEN' => { aud: 'https://example.com' } } }
@@ -1178,6 +1570,41 @@ module Ci
             expect(pending_job.failure_reason).to eq('id_token_burned_project_path')
             expect(pending_job).to be_id_token_burned_project_path
           end
+
+          context 'when block_jwt_for_reclaimed_paths is false' do
+            before do
+              stub_env('IN_MEMORY_APPLICATION_SETTINGS', 'false')
+              create(:application_setting, block_jwt_for_reclaimed_paths: false)
+            end
+
+            it 'picks the build' do
+              expect(build_on(runner)).not_to be_nil
+              expect(pending_job.reload).to be_running
+            end
+          end
+        end
+
+        context 'and the build uses id_tokens with job_project_path or source_project_path in sub_claim_components' do
+          let!(:pending_job) do
+            create(:ci_build, :pending, :queued, pipeline: pipeline, id_tokens: id_tokens)
+          end
+
+          where(:leading_component) { %w[job_project_path source_project_path] }
+
+          with_them do
+            before do
+              project.ci_cd_settings.update!(
+                id_token_sub_claim_components: [leading_component, 'ref_type', 'ref'])
+              pending_job.create_queuing_entry!
+            end
+
+            it 'drops the build with id_token_burned_project_path failure reason' do
+              expect(build_on(runner)).to be_nil
+
+              expect(pending_job.reload).to be_failed
+              expect(pending_job).to be_id_token_burned_project_path
+            end
+          end
         end
 
         context 'and the build has no id_tokens defined' do
@@ -1191,20 +1618,24 @@ module Ci
           end
         end
 
-        context 'and sub_claim_components excludes project_path (customer escape)' do
+        context 'and sub_claim_components only has ID components (customer escape)' do
           let!(:pending_job) do
             create(:ci_build, :pending, :queued, pipeline: pipeline, id_tokens: id_tokens)
           end
 
-          before do
-            project.ci_cd_settings.update!(
-              id_token_sub_claim_components: %w[project_id ref_type ref])
-            pending_job.create_queuing_entry!
-          end
+          where(:id_component) { %w[project_id job_project_id source_project_id] }
 
-          it 'picks the build' do
-            expect(build_on(runner)).not_to be_nil
-            expect(pending_job.reload).to be_running
+          with_them do
+            before do
+              project.ci_cd_settings.update!(
+                id_token_sub_claim_components: [id_component, 'ref_type', 'ref'])
+              pending_job.create_queuing_entry!
+            end
+
+            it 'picks the build' do
+              expect(build_on(runner)).not_to be_nil
+              expect(pending_job.reload).to be_running
+            end
           end
         end
       end
@@ -1225,6 +1656,71 @@ module Ci
         it 'picks the build' do
           expect(build_on(runner)).not_to be_nil
           expect(pending_job.reload).to be_running
+        end
+      end
+
+      context 'when the build is in a merge request pipeline in the target project whose source project is a fork' do
+        include ProjectForksHelper
+
+        let!(:runner) { create(:ci_runner, :project, projects: [project]) }
+        let(:runner_params) { { info: { features: { refspecs: true } } } }
+        let(:forked_project) { fork_project(project, nil, repository: true) }
+        let(:merge_request) do
+          create(:merge_request, source_project: forked_project, source_branch: 'feature',
+            target_project: project, target_branch: 'master')
+        end
+
+        let(:fork_pipeline) do
+          create(:ci_pipeline, :detached_merge_request_pipeline, merge_request: merge_request, project: project)
+        end
+
+        let!(:pending_job) do
+          create(:ci_build, :pending, :queued, pipeline: fork_pipeline,
+            id_tokens: { 'TEST_ID_TOKEN' => { aud: 'https://example.com' } })
+        end
+
+        before do
+          burned = public_send(burned_project)
+          create(:burned_project_route,
+            organization: burned.organization, path: burned.full_path, project_id: non_existing_record_id)
+          project.ci_cd_settings.update!(id_token_sub_claim_components: [leading_component, 'ref_type', 'ref'])
+          pending_job.create_queuing_entry!
+        end
+
+        context 'when the burned path is the one in the sub claim' do
+          where(:leading_component, :burned_project) do
+            [
+              ['project_path', :forked_project],
+              ['source_project_path', :forked_project],
+              ['job_project_path', :project]
+            ]
+          end
+
+          with_them do
+            it 'drops the build with id_token_burned_project_path failure reason' do
+              expect(build_on(runner, params: runner_params)).to be_nil
+
+              expect(pending_job.reload).to be_failed
+              expect(pending_job).to be_id_token_burned_project_path
+            end
+          end
+        end
+
+        context 'when the burned path is not the one in the sub claim' do
+          where(:leading_component, :burned_project) do
+            [
+              ['project_path', :project],
+              ['source_project_path', :project],
+              ['job_project_path', :forked_project]
+            ]
+          end
+
+          with_them do
+            it 'picks the build' do
+              expect(build_on(runner, params: runner_params)).not_to be_nil
+              expect(pending_job.reload).to be_running
+            end
+          end
         end
       end
 
@@ -1295,8 +1791,8 @@ module Ci
 
     describe '#register_success' do
       let!(:current_time) { Time.zone.local(2018, 4, 5, 14, 0, 0) }
-      let!(:attempt_counter) { double('Gitlab::Metrics::NullMetric') }
-      let!(:job_queue_duration_seconds) { double('Gitlab::Metrics::NullMetric') }
+      let!(:attempt_counter) { instance_double(Prometheus::Client::Counter) }
+      let!(:job_queue_duration_seconds) { instance_double(Prometheus::Client::Histogram) }
 
       let!(:pending_job_2) { create(:ci_build, :pending, :queued, :protected, pipeline: pipeline, tag_list: %w[tag2]) }
 
@@ -1305,13 +1801,10 @@ module Ci
       before do
         allow(Time).to receive(:now).and_return(current_time)
         # Stub tested metrics
-        allow(Gitlab::Ci::Queue::Metrics)
-          .to receive(:attempt_counter)
-                .and_return(attempt_counter)
-
-        allow(Gitlab::Ci::Queue::Metrics)
-          .to receive(:job_queue_duration_seconds)
-                .and_return(job_queue_duration_seconds)
+        allow(Gitlab::Ci::Queue::Metrics).to receive_messages(
+          attempt_counter: attempt_counter,
+          job_queue_duration_seconds: job_queue_duration_seconds
+        )
 
         project.update!(shared_runners_enabled: true)
         pending_job_2.update!(created_at: current_time - 3600, queued_at: current_time - 1800)
@@ -1544,70 +2037,47 @@ module Ci
       end
     end
 
-    describe 'routing via environment_key' do
+    describe 'routing via ci_pending_builds.runner_machine_id' do
       # Use a dedicated project/pipeline so the outer pending_build (different project) does not
       # compete with our pending_job for the same project_runner.
       let_it_be(:resume_project) { create(:project, shared_runners_enabled: false) }
-      let_it_be(:resume_pipeline) { create(:ci_empty_pipeline, project: resume_project) }
+      let_it_be(:resume_pipeline) { create(:ci_pipeline, project: resume_project) }
       let_it_be(:project_runner) { create(:ci_runner, :project, projects: [resume_project]) }
-      let_it_be(:runner_manager) { create(:ci_runner_machine, runner: project_runner, system_xid: 's_testmachine') }
+      let_it_be(:runner_manager) { create(:ci_runner_manager, runner: project_runner) }
+      let_it_be(:other_runner_manager) { create(:ci_runner_manager, runner: project_runner) }
 
-      let(:env_key) { nil }
-      let!(:pending_job) do
-        options = { script: ['echo hi'] }
-        options[:suspend_options] = { environment_key: env_key } unless env_key.nil?
-        create(:ci_build, :pending, :queued, pipeline: resume_pipeline, options: options)
+      let(:routed_machine_id) { nil }
+      let(:pending_job) do
+        create(:ci_build, :pending, pipeline: resume_pipeline)
       end
 
-      def build_on(runner)
-        described_class.new(runner, runner_manager).execute.build
+      let!(:pending_build) do
+        create(:ci_pending_build, build: pending_job, project: resume_project, runner_machine_id: routed_machine_id)
       end
 
-      before do
-        stub_feature_flags(ci_resume_environment_runner_routing: true)
+      def build_on(runner, manager)
+        described_class.new(runner, manager).execute.build
       end
 
-      context 'when build has no environment_key in options' do
-        it 'proceeds with normal matching and picks the build' do
-          expect(build_on(project_runner)).to eq(pending_job)
+      context 'when the build is not routed to any machine' do
+        it 'is picked up regardless of which runner_manager polls' do
+          expect(build_on(project_runner, runner_manager)).to eq(pending_job)
         end
       end
 
-      context 'when build has a blank environment_key' do
-        let(:env_key) { '' }
+      context 'when the build is routed to this runner_manager' do
+        let(:routed_machine_id) { runner_manager.id }
 
-        it 'treats blank key as absent and picks the build' do
-          expect(build_on(project_runner)).to eq(pending_job)
-        end
-      end
-
-      context 'when build has environment_key matching this runner' do
-        let(:env_key) { "#{project_runner.id}/s_testmachine/executor-specific-data" }
-
-        it 'picks the build because the key matches this runner' do
-          expect(build_on(project_runner)).to eq(pending_job)
-        end
-      end
-
-      context 'when build has environment_key for a different runner' do
-        let_it_be(:other_runner) { create(:ci_runner, :project, projects: [resume_project]) }
-        let(:env_key) { "#{other_runner.id}/s_testmachine/executor-specific-data" }
-
-        it 'does not pick the build because the key belongs to a different runner' do
-          expect(build_on(project_runner)).to be_nil
-        end
-      end
-
-      context 'when feature flag is disabled' do
-        let_it_be(:other_runner) { create(:ci_runner, :project, projects: [resume_project]) }
-        let(:env_key) { "#{other_runner.id}/s_testmachine/executor-specific-data" }
-
-        before do
-          stub_feature_flags(ci_resume_environment_runner_routing: false)
+        it 'is picked up by the matching runner_manager' do
+          expect(build_on(project_runner, runner_manager)).to eq(pending_job)
         end
 
-        it 'skips routing check and allows any runner to pick the build' do
-          expect(build_on(project_runner)).to eq(pending_job)
+        it 'is not picked up by a different runner_manager' do
+          expect(build_on(project_runner, other_runner_manager)).to be_nil
+        end
+
+        it 'is not picked up when polling without a runner_manager' do
+          expect(build_on(project_runner, nil)).to be_nil
         end
       end
     end

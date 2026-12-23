@@ -10,15 +10,15 @@ RSpec.describe Gitlab::ReactiveCacheSetCache, :clean_gitlab_redis_cache do
   let(:cache) { described_class.new(expires_in: expires_in) }
 
   describe '#cache_key' do
-    subject { cache.cache_key(cache_prefix) }
+    subject(:cache_key) { cache.cache_key(cache_prefix) }
 
     it 'includes the suffix' do
-      expect(subject).to eq "#{Gitlab::Redis::Cache::CACHE_NAMESPACE}:#{cache_prefix}:set"
+      expect(cache_key).to eq "#{Gitlab::Redis::Cache::CACHE_NAMESPACE}:#{cache_prefix}:set"
     end
   end
 
   describe '#read' do
-    subject { cache.read(cache_prefix) }
+    subject(:read) { cache.read(cache_prefix) }
 
     it { is_expected.to be_empty }
 
@@ -78,7 +78,7 @@ RSpec.describe Gitlab::ReactiveCacheSetCache, :clean_gitlab_redis_cache do
   end
 
   describe '#include?' do
-    subject { cache.include?(cache_prefix, 'test_item') }
+    subject(:include_item) { cache.include?(cache_prefix, 'test_item') }
 
     it { is_expected.to be(false) }
 
@@ -92,7 +92,7 @@ RSpec.describe Gitlab::ReactiveCacheSetCache, :clean_gitlab_redis_cache do
   end
 
   describe 'count' do
-    subject { cache.count(cache_prefix) }
+    subject(:count) { cache.count(cache_prefix) }
 
     it { is_expected.to be(0) }
 

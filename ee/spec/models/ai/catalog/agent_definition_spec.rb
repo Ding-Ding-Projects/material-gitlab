@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::AgentDefinition, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::AgentDefinition, feature_category: :ai_catalog_curation do
   let_it_be(:project) { create(:project) }
   let_it_be(:agent_item, freeze: false) { create(:ai_catalog_item, :agent, project: project) }
   let_it_be(:tool_ids) { [1, 2, 5] }

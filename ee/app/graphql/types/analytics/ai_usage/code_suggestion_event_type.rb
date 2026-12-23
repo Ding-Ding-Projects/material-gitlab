@@ -33,10 +33,6 @@ module Types
         def unique_tracking_id
           extras && extras['unique_tracking_id']
         end
-
-        def extras
-          object['extras']
-        end
       end
       # rubocop: enable Graphql/AuthorizeTypes
     end

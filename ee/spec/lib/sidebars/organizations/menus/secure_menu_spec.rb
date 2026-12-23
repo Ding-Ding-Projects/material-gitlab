@@ -6,17 +6,20 @@ RSpec.describe Sidebars::Organizations::Menus::SecureMenu, feature_category: :vu
   # rubocop:disable RSpec/FactoryBot/AvoidCreate -- read_security_resource checks organization membership, which requires persisted records
   let_it_be(:user) { create(:user) }
 
-  # Each membership context builds its own organization: Organization#owner_user_ids is memoized on
-  # the instance, so reusing one `let_it_be` organization would carry an owner list between examples.
-  let_it_be(:organization) { create(:organization, owners: [user]) }
+  # Reloaded per example: the settings association is cached on the instance, so a plain
+  # `let_it_be` would carry a stale opt-in between examples.
+  let_it_be_with_reload(:organization) { create(:organization, owners: [user]) }
 
   let(:context) { Sidebars::Context.new(current_user: user, container: organization) }
 
   subject(:menu) { described_class.new(context) }
 
   before do
+    allow(::Govern::PolicyPlatform).to receive(:enabled?).and_return(true)
     stub_licensed_features(security_dashboard: true, security_orchestration_policies: true)
     stub_application_setting(policy_store_experiment_enabled: true)
+    ::Organizations::OrganizationSetting.for(organization.id)
+      .update!(policy_store_experiment_enabled: true)
   end
 
   describe '#render?' do
@@ -89,6 +92,27 @@ RSpec.describe Sidebars::Organizations::Menus::SecureMenu, feature_category: :vu
   describe 'the Security dashboard menu item' do
     before do
       stub_feature_flags(security_policies_v2: false)
+    end
+
+    context 'when the organization has a linked group' do
+      before do
+        create(:organization_linked_group, organization: organization)
+      end
+
+      it 'has no items and does not render', :aggregate_failures do
+        expect(menu.renderable_items).to be_empty
+        expect(menu.render?).to be false
+      end
+
+      context 'when the Policy store experiment is available' do
+        before do
+          stub_feature_flags(security_policies_v2: true)
+        end
+
+        it 'only keeps the Policy store item' do
+          expect(menu.renderable_items.map(&:item_id)).to eq([:policy_store])
+        end
+      end
     end
 
     it 'is the only item and links to the organization security dashboard', :aggregate_failures do

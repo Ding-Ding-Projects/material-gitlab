@@ -56,7 +56,7 @@ module API
             end
 
             def destroy_maven_upstream(upstream)
-              authorize! :destroy_virtual_registry, upstream
+              authorize! :delete_virtual_registry, upstream
 
               destroy_conditionally!(upstream) { upstream.destroy_and_sync_positions }
             end
@@ -80,6 +80,7 @@ module API
                 detail 'This feature was introduced in GitLab 18.3. \
                     This feature is behind the `maven_virtual_registry` feature flag.'
                 success code: 200, model: Entities::VirtualRegistries::Packages::Maven::Upstream
+                is_array true
                 failure [
                   { code: 400, message: 'Bad Request' },
                   { code: 401, message: 'Unauthorized' },
@@ -127,6 +128,7 @@ module API
                 optional :password, type: String, desc: 'The password of the maven virtual registry upstream'
                 all_or_none_of :username, :password
               end
+              route_setting :lifecycle, :experiment
               route_setting :authorization, permissions: :test_maven_virtual_registry_upstream, boundary_type: :group
               post :test do
                 authorize! :update_virtual_registry, group.virtual_registry_policy_subject
@@ -200,9 +202,11 @@ module API
                     optional :description, type: String, desc: 'The description of the maven virtual registry upstream'
                     optional :username, type: String, desc: 'The username of the maven virtual registry upstream'
                     optional :password, type: String, desc: 'The password of the maven virtual registry upstream'
-                    optional :cache_validity_hours, type: Integer, desc: 'The cache validity in hours. Defaults to 24'
-                    optional :metadata_cache_validity_hours, type: Integer,
-                      desc: 'The metadata cache validity period in hours. Defaults to 24'
+                    optional :cache_validity_hours, type: Integer, values: 0..,
+                      desc: 'The cache validity in hours. Defaults to 24, except for Maven Central upstreams, ' \
+                        'which are forced to 0.'
+                    optional :metadata_cache_validity_hours, type: Integer, default: 24, values: 1..,
+                      desc: 'The metadata cache validity period in hours.'
                     all_or_none_of :username, :password
                   end
                   route_setting :authorization, permissions: :create_maven_virtual_registry_upstream,
@@ -245,9 +249,10 @@ module API
                       desc: 'The ID of the group targeted by the local upstream'
                     optional :local_project_id, type: Integer,
                       desc: 'The ID of the project targeted by the local upstream'
-                    optional :cache_validity_hours, type: Integer, desc: 'The cache validity in hours. Defaults to 24'
-                    optional :metadata_cache_validity_hours, type: Integer,
-                      desc: 'The metadata cache validity period in hours. Defaults to 24'
+                    optional :cache_validity_hours, type: Integer, default: 24, values: 0..,
+                      desc: 'The cache validity in hours.'
+                    optional :metadata_cache_validity_hours, type: Integer, default: 1, values: 1..,
+                      desc: 'The metadata cache validity period in hours.'
                     exactly_one_of :local_group_id, :local_project_id
                   end
                   route_setting :authorization, permissions: :create_maven_virtual_registry_upstream,
@@ -336,6 +341,8 @@ module API
                   render_validation_error!(upstream) unless upstream.update(declared_params(include_missing: false))
 
                   status :ok
+                  # Clients may read this body; see https://gitlab.com/gitlab-org/gitlab/-/work_items/648435
+                  body 200
                 end
 
                 desc 'Delete a maven virtual registry upstream' do
@@ -373,7 +380,7 @@ module API
                 route_setting :authorization, permissions: :purge_maven_virtual_registry_upstream_cache,
                   boundary: -> { upstream.group }, boundary_type: :group
                 delete :cache do
-                  authorize! :destroy_virtual_registry, upstream
+                  authorize! :delete_virtual_registry, upstream
 
                   destroy_conditionally!(upstream) { upstream.purge_cache! }
                 end
@@ -517,6 +524,8 @@ module API
                   render_validation_error!(result.payload) if result.error?
 
                   status :ok
+                  # Clients may read this body; see https://gitlab.com/gitlab-org/gitlab/-/work_items/648435
+                  body 200
                 end
 
                 desc 'Delete a maven virtual registry local upstream' do

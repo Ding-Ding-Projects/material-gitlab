@@ -7,6 +7,8 @@ module Types
       graphql_name 'WorkspaceResources'
       description 'Resource specifications of the workspace container.'
 
+      authorize_granular_token parent_authorizes: :read_workspaces_agent_config
+
       field :limits, Types::RemoteDevelopment::ResourceQuotasType,
         null: true, description: 'Limits for the requested container resources of a workspace.'
       field :requests, Types::RemoteDevelopment::ResourceQuotasType,

@@ -7,11 +7,11 @@ RSpec.describe 'projects/issues/show' do
 
   context 'when the issue is related to a sentry error' do
     it 'renders a stack trace' do
-      sentry_issue = double(:sentry_issue, sentry_issue_identifier: '1066622')
+      sentry_issue = instance_double(SentryIssue, sentry_issue_identifier: '1066622')
       allow(issue).to receive(:sentry_issue).and_return(sentry_issue)
       render
 
-      expect(rendered).to have_selector(
+      expect(rendered).to have_css(
         "#js-sentry-error-stack-trace"\
         "[data-issue-stack-trace-path="\
         "\"/#{project.full_path}/-/error_tracking/1066622/stack_trace.json\"]"
@@ -23,7 +23,7 @@ RSpec.describe 'projects/issues/show' do
     it 'does not render a stack trace' do
       render
 
-      expect(rendered).not_to have_selector('#js-sentry-error-stack-trace')
+      expect(rendered).to have_no_css('#js-sentry-error-stack-trace')
     end
   end
 end

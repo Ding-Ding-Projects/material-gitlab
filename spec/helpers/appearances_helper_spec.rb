@@ -4,9 +4,9 @@ require 'spec_helper'
 
 RSpec.describe AppearancesHelper, feature_category: :navigation do
   let_it_be(:gitlab_logo) { ActionController::Base.helpers.image_path('logo.svg') }
+  let(:user) { build_stubbed(:user) }
 
   before do
-    user = create(:user)
     allow(helper).to receive(:current_user).and_return(user)
   end
 
@@ -24,7 +24,7 @@ RSpec.describe AppearancesHelper, feature_category: :navigation do
     end
 
     context 'with custom icon' do
-      let!(:appearance) { create(:appearance, :with_pwa_icon) }
+      let_it_be(:appearance) { create(:appearance, :with_pwa_icon) }
       let!(:result) { "/relative_root/uploads/-/system/appearance/pwa_icon/#{appearance.id}/dk.png?width=#{width}" }
 
       it_behaves_like 'gets icon path', 192
@@ -57,16 +57,16 @@ RSpec.describe AppearancesHelper, feature_category: :navigation do
 
   describe '#appearance_apple_touch_icon' do
     it 'returns the default icon' do
-      create(:appearance)
+      allow(Appearance).to receive(:current).and_return(build_stubbed(:appearance))
 
       expect(helper.appearance_apple_touch_icon).to match(
         "<link rel=\"apple-touch-icon\" type=\"image/x-icon\" " \
-        "href=\"/assets/apple-touch-icon-b049d4bc0dd9626f31db825d61880737befc7835982586d015bded10b4435460.png\" />"
+        "href=\"/assets/apple-touch-icon-f4963823b1a4f535d86f82a0376518e9018035335de1a094fb51d29c0d7732f6.png\" />"
       )
     end
 
     context 'with pwa icons defined' do
-      let!(:appearance) { create(:appearance, :with_pwa_icon) }
+      let_it_be(:appearance) { create(:appearance, :with_pwa_icon) }
 
       it 'returns the pwa icons' do
         expect(helper.appearance_apple_touch_icon).to match(
@@ -83,13 +83,13 @@ RSpec.describe AppearancesHelper, feature_category: :navigation do
 
   describe '#appearance_pwa_name' do
     it 'returns the default value' do
-      create(:appearance)
+      allow(Appearance).to receive(:current).and_return(build_stubbed(:appearance))
 
       expect(helper.appearance_pwa_name).to match('GitLab')
     end
 
     it 'returns the customized value' do
-      create(:appearance, pwa_name: 'GitLab as PWA')
+      allow(Appearance).to receive(:current).and_return(build_stubbed(:appearance, pwa_name: 'GitLab as PWA'))
 
       expect(helper.appearance_pwa_name).to match('GitLab as PWA')
     end
@@ -97,13 +97,13 @@ RSpec.describe AppearancesHelper, feature_category: :navigation do
 
   describe '#appearance_pwa_short_name' do
     it 'returns the default value' do
-      create(:appearance)
+      allow(Appearance).to receive(:current).and_return(build_stubbed(:appearance))
 
       expect(helper.appearance_pwa_short_name).to match('GitLab')
     end
 
     it 'returns the customized value' do
-      create(:appearance, pwa_short_name: 'Short')
+      allow(Appearance).to receive(:current).and_return(build_stubbed(:appearance, pwa_short_name: 'Short'))
 
       expect(helper.appearance_pwa_short_name).to match('Short')
     end
@@ -111,13 +111,14 @@ RSpec.describe AppearancesHelper, feature_category: :navigation do
 
   describe '#appearance_pwa_description' do
     it 'returns the default value' do
-      create(:appearance)
+      allow(Appearance).to receive(:current).and_return(build_stubbed(:appearance))
 
       expect(helper.appearance_pwa_description).to include('The complete DevOps platform.')
     end
 
     it 'returns the customized value' do
-      create(:appearance, pwa_description: 'This is a description')
+      allow(Appearance).to receive(:current)
+        .and_return(build_stubbed(:appearance, pwa_description: 'This is a description'))
 
       expect(helper.appearance_pwa_description).to match('This is a description')
     end
@@ -141,7 +142,7 @@ RSpec.describe AppearancesHelper, feature_category: :navigation do
 
   describe '#header_message' do
     it 'returns nil when header message field is not set' do
-      create(:appearance)
+      allow(Appearance).to receive(:current).and_return(build_stubbed(:appearance))
 
       expect(helper.header_message).to be_nil
     end
@@ -158,7 +159,7 @@ RSpec.describe AppearancesHelper, feature_category: :navigation do
 
   describe '#footer_message' do
     it 'returns nil when footer message field is not set' do
-      create(:appearance)
+      allow(Appearance).to receive(:current).and_return(build_stubbed(:appearance))
 
       expect(helper.footer_message).to be_nil
     end
@@ -201,7 +202,9 @@ RSpec.describe AppearancesHelper, feature_category: :navigation do
     end
 
     context 'when there is a title' do
-      let!(:appearance) { create(:appearance, title: 'My title') }
+      before do
+        allow(Appearance).to receive(:current).and_return(build_stubbed(:appearance, title: 'My title'))
+      end
 
       it 'returns the title' do
         expect(helper.brand_image).to match(%r{img alt="My title"})
@@ -217,7 +220,7 @@ RSpec.describe AppearancesHelper, feature_category: :navigation do
 
   describe '#brand_image_path' do
     context 'with a custom logo' do
-      let!(:appearance) { create(:appearance, :with_logo) }
+      let_it_be(:appearance) { create(:appearance, :with_logo) }
 
       it 'returns path of custom logo' do
         expect(helper.brand_image_path).to match(%r{/uploads/-/system/appearance/.*/dk.png})
@@ -248,17 +251,17 @@ RSpec.describe AppearancesHelper, feature_category: :navigation do
   describe '#brand_header_logo' do
     let(:options) { {} }
 
-    subject do
+    subject(:brand_header_logo) do
       helper.brand_header_logo(options)
     end
 
     context 'with header logo' do
-      let!(:appearance) { create(:appearance, :with_header_logo) }
+      let_it_be(:appearance) { create(:appearance, :with_header_logo) }
 
       it 'renders image tag' do
         expect(helper).to receive(:image_tag).with(appearance.header_logo_path, class: 'brand-header-logo', alt: '')
 
-        subject
+        brand_header_logo
       end
     end
 
@@ -268,14 +271,14 @@ RSpec.describe AppearancesHelper, feature_category: :navigation do
       it 'renders shared/logo_with_text partial' do
         expect(helper).to receive(:render).with(partial: 'shared/logo_with_text', formats: :svg)
 
-        subject
+        brand_header_logo
       end
     end
 
     it 'renders shared/logo by default' do
       expect(helper).to receive(:render).with(partial: 'shared/logo', formats: :svg)
 
-      subject
+      brand_header_logo
     end
   end
 
@@ -287,7 +290,8 @@ RSpec.describe AppearancesHelper, feature_category: :navigation do
     end
 
     it 'returns the title if current_appearance is present' do
-      appearance = create(:appearance, title: 'Gitlab.com')
+      appearance = build_stubbed(:appearance, title: 'Gitlab.com')
+      allow(Appearance).to receive(:current).and_return(appearance)
 
       expect(helper.brand_title).to eq(appearance.title)
     end

@@ -6,6 +6,7 @@ import FrameworkBadge from '../../../shared/framework_badge.vue';
 import StatusesList from './statuses_list.vue';
 
 export default {
+  name: 'DetailsDrawer',
   components: {
     GlDrawer,
     GlLink,
@@ -51,12 +52,12 @@ export default {
     @close="$emit('close')"
   >
     <template #title>
-      <h2 class="gl-heading-3 gl-mb-0">{{ title }}</h2>
+      <h2 class="gl-heading-scale-500 gl-mb-0">{{ title }}</h2>
     </template>
     <template v-if="status">
       <div class="gl-flex gl-flex-col gl-gap-3 gl-p-5">
         <framework-badge :framework="status.complianceFramework" popover-mode="details" />
-        <gl-link :href="status.project.webUrl">{{ status.project.name }}</gl-link>
+        <gl-link :href="status.project.webPath">{{ status.project.name }}</gl-link>
       </div>
       <div v-if="status.complianceRequirement.description" class="gl-p-5">
         <h3 class="gl-heading-3">{{ __('Description') }}</h3>
@@ -78,6 +79,15 @@ export default {
           <span v-if="status.passCount" class="gl-text-status-success">
             <gl-sprintf :message="s__('ComplianceStandardsAdherence|Passed controls: %{passed}')">
               <template #passed>{{ status.passCount }}</template>
+            </gl-sprintf>
+          </span>
+          <span v-if="status.notApplicableCount" class="gl-text-status-neutral">
+            <gl-sprintf
+              :message="
+                s__('ComplianceStandardsAdherence|Not applicable controls: %{notApplicable}')
+              "
+            >
+              <template #notApplicable>{{ status.notApplicableCount }}</template>
             </gl-sprintf>
           </span>
         </div>

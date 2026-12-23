@@ -1,29 +1,29 @@
 import { GlModal, GlSprintf } from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
 import { shallowMountExtended, mountExtended } from 'helpers/vue_test_utils_helper';
 import DeployFreezeTable from '~/deploy_freeze/components/deploy_freeze_table.vue';
-import createStore from '~/deploy_freeze/store';
-import { RECEIVE_FREEZE_PERIODS_SUCCESS } from '~/deploy_freeze/store/mutation_types';
+import { useDeployFreeze } from '~/deploy_freeze/store';
+import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
 import { freezePeriodsFixture } from '../helpers';
 import { timezoneDataFixture } from '../../vue_shared/components/timezone_dropdown/helpers';
 
-Vue.use(Vuex);
+Vue.use(PiniaVuePlugin);
 
 describe('Deploy freeze table', () => {
   let wrapper;
+  let pinia;
   let store;
 
   const createComponent = (mountFn = mountExtended) => {
-    store = createStore({
-      projectId: '8',
-      timezoneData: timezoneDataFixture,
-    });
-    jest.spyOn(store, 'dispatch').mockImplementation();
+    pinia = createTestingPinia();
+    store = useDeployFreeze();
+    store.projectId = '8';
+    store.timezoneData = timezoneDataFixture;
     wrapper = mountFn(DeployFreezeTable, {
       attachTo: document.body,
-      store,
+      global: { plugins: [pinia] },
     });
   };
 
@@ -40,8 +40,8 @@ describe('Deploy freeze table', () => {
       createComponent(shallowMountExtended);
     });
 
-    it('dispatches fetchFreezePeriods when mounted', () => {
-      expect(store.dispatch).toHaveBeenCalledWith('fetchFreezePeriods');
+    it('calls fetchFreezePeriods', () => {
+      expect(store.fetchFreezePeriods).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -62,7 +62,12 @@ describe('Deploy freeze table', () => {
     describe('with data', () => {
       beforeEach(async () => {
         createComponent();
-        store.commit(RECEIVE_FREEZE_PERIODS_SUCCESS, freezePeriodsFixture);
+        store.freezePeriods = freezePeriodsFixture
+          .map((period) => convertObjectPropsToCamelCase(period))
+          .map((f) => ({
+            ...f,
+            cronTimezone: { formattedTimezone: f.cronTimezone, identifier: f.cronTimezone },
+          }));
         await nextTick();
       });
 
@@ -83,18 +88,15 @@ describe('Deploy freeze table', () => {
         findEditDeployFreezeButton().trigger('click');
         await nextTick();
 
-        expect(store.dispatch).toHaveBeenCalledWith(
-          'setFreezePeriod',
-          store.state.freezePeriods[0],
-        );
+        expect(store.setFreezePeriod).toHaveBeenCalledWith(store.freezePeriods[0]);
       });
 
       it('displays delete deploy freeze button', () => {
         expect(findDeleteDeployFreezeButton().exists()).toBe(true);
       });
 
-      it('confirms a user wants to delete a deploy freeze', async () => {
-        const [{ freezeStart, freezeEnd, cronTimezone }] = store.state.freezePeriods;
+      it('shows the freeze period in the delete confirmation modal', async () => {
+        const [{ freezeStart, freezeEnd, cronTimezone }] = store.freezePeriods;
         await findDeleteDeployFreezeButton().trigger('click');
         const modal = findDeleteDeployFreezeModal();
         expect(modal.text()).toContain(
@@ -106,10 +108,7 @@ describe('Deploy freeze table', () => {
         await findDeleteDeployFreezeButton().trigger('click');
         const modal = findDeleteDeployFreezeModal();
         modal.vm.$emit('primary');
-        expect(store.dispatch).toHaveBeenCalledWith(
-          'deleteFreezePeriod',
-          store.state.freezePeriods[0],
-        );
+        expect(store.deleteFreezePeriod).toHaveBeenCalledWith(store.freezePeriods[0]);
       });
     });
   });

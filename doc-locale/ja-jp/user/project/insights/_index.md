@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Optimize
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: インサイト
 ---
 
@@ -22,7 +22,7 @@ title: インサイト
 
 ## インサイトの表示 {#view-insights}
 
-前提要件: 
+前提条件: 
 
 - プロジェクトのインサイトの場合、プロジェクトへのアクセス権と、そのマージリクエストとイシューに関する情報を表示する権限が必要です。
 - グループのインサイトの場合、グループを表示する権限が必要です。
@@ -513,7 +513,7 @@ monthlyBugsCreated:
 
 #### プロジェクトの場合 {#for-projects}
 
-前提要件: 
+前提条件: 
 
 - プロジェクトのデベロッパーロール以上を持っている必要があります。
 
@@ -529,7 +529,7 @@ monthlyBugsCreated:
 
 #### グループの場合 {#for-groups}
 
-前提要件: 
+前提条件: 
 
 - グループ内のプロジェクトには、`.gitlab/insights.yml`ファイルが必要です。
 

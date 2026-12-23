@@ -5,6 +5,12 @@ module QA
     class View
       attr_reader :path, :elements
 
+      def self.evaluate(&block)
+        Page::View::DSL.new.tap do |evaluator|
+          evaluator.instance_exec(&block) if block
+        end
+      end
+
       def initialize(path, elements)
         @path = path
         @elements = elements
@@ -16,9 +22,7 @@ module QA
       end
 
       def errors
-        unless pathname.readable?
-          return ["Missing view partial `#{pathname}`!"]
-        end
+        return ["Missing view partial `#{pathname}`!"] unless pathname.readable?
 
         ##
         # Reduce required elements by streaming view and making assertions on
@@ -32,12 +36,6 @@ module QA
 
         @missing.map do |missing|
           "Missing element `#{missing.name}` in `#{pathname}` view partial!"
-        end
-      end
-
-      def self.evaluate(&block)
-        Page::View::DSL.new.tap do |evaluator|
-          evaluator.instance_exec(&block) if block
         end
       end
 

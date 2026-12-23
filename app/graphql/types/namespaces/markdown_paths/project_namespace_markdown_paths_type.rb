@@ -7,6 +7,8 @@ module Types
         graphql_name 'ProjectNamespaceMarkdownPaths'
         implements ::Types::Namespaces::MarkdownPaths
 
+        authorize_granular_token parent_authorizes: :read_namespace
+
         def uploads_path
           url_helpers.project_uploads_path(project)
         end

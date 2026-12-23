@@ -11,10 +11,14 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ProjectSetting::AddFra
 
   let(:service) { described_class.new(project_id: project.id, current_user: current_user, framework: framework) }
 
+  before do
+    stub_licensed_features(compliance_framework: true, custom_compliance_frameworks: true)
+  end
+
   describe '#execute' do
     context 'when user has permission' do
-      before do
-        allow(service).to receive(:can?).with(current_user, :admin_compliance_framework, framework).and_return(true)
+      before_all do
+        group.add_owner(current_user)
       end
 
       context 'when the project setting does not exist' do
@@ -63,6 +67,10 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ProjectSetting::AddFra
 
           let_it_be(:csp_group) { create(:group) }
           let_it_be(:framework) { create(:compliance_framework, namespace: csp_group) }
+
+          before_all do
+            csp_group.add_owner(current_user)
+          end
 
           before do
             stub_csp_group(csp_group)
@@ -214,10 +222,6 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ProjectSetting::AddFra
     end
 
     context 'when user does not have permission' do
-      before do
-        allow(service).to receive(:can?).with(current_user, :admin_compliance_framework, framework).and_return(false)
-      end
-
       it 'returns an error service response' do
         response = service.execute
 

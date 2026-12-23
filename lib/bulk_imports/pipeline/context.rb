@@ -63,7 +63,7 @@ module BulkImports
       end
 
       def source_ghost_user_id
-        @source_ghost_user_id ||= BulkImports::SourceInternalUserFinder.new(configuration).cached_ghost_user_id
+        @source_ghost_user_id ||= BulkImports::SourceInternalUserFinder.cached_ghost_user_id(bulk_import_id)
       end
 
       def source_user_mapper
@@ -72,10 +72,6 @@ module BulkImports
           import_type: import_source,
           source_hostname: offline? ? offline_configuration.source_hostname : configuration.url
         )
-      end
-
-      def importer_user_mapping_enabled?
-        Import::BulkImports::EphemeralData.new(bulk_import_id).importer_user_mapping_enabled?
       end
 
       def override_file_size_limit?

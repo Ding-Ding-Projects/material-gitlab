@@ -231,6 +231,12 @@ RSpec.describe Packages::PackageFile, feature_category: :package_registry do
     end
   end
 
+  describe '.created_before_id' do
+    it 'returns package files with a lower id' do
+      expect(described_class.created_before_id(package_file3.id)).to contain_exactly(package_file1, package_file2)
+    end
+  end
+
   describe '.for_package_ids' do
     it 'returns matching packages' do
       expect(described_class.for_package_ids([package_file1.package.id, package_file2.package.id]))
@@ -263,7 +269,10 @@ RSpec.describe Packages::PackageFile, feature_category: :package_registry do
   end
 
   describe '.for_rubygem_with_file_name' do
-    let_it_be(:non_ruby_package) { create(:nuget_package, project: project, package_type: :nuget) }
+    let_it_be(:non_ruby_package) do
+      create(:nuget_package, project: project, package_type: :nuget, without_package_files: true)
+    end
+
     let_it_be(:ruby_package) { create(:rubygems_package, project: project, package_type: :rubygems) }
     let_it_be(:file_name) { 'other.gem' }
 
@@ -511,7 +520,10 @@ RSpec.describe Packages::PackageFile, feature_category: :package_registry do
 
   describe '.for_helm_with_channel' do
     let_it_be(:project) { create(:project) }
-    let_it_be(:non_helm_package) { create(:nuget_package, project: project, package_type: :nuget) }
+    let_it_be(:non_helm_package) do
+      create(:nuget_package, project: project, package_type: :nuget, without_package_files: true)
+    end
+
     let_it_be(:helm_package1) { create(:helm_package, project: project, package_type: :helm) }
     let_it_be(:helm_package2) { create(:helm_package, project: project, package_type: :helm) }
     let_it_be(:channel) { 'some-channel' }
@@ -537,6 +549,43 @@ RSpec.describe Packages::PackageFile, feature_category: :package_registry do
 
   describe '.most_recent!' do
     it { expect(described_class.most_recent!).to eq(debian_package.package_files.last) }
+  end
+
+  describe '.claim_pending_destruction_ids' do
+    # Created first, so they have lower ids than the files pending destruction.
+    let_it_be(:processing_file) { create(:package_file, :processing) }
+    let_it_be(:error_file) { create(:package_file, status: :error) }
+    let_it_be(:pending_files) { create_list(:package_file, 2, :pending_destruction) }
+
+    it 'locks the lowest ids pending destruction and sets them to processing', :aggregate_failures do
+      ids = nil
+      recorder = ActiveRecord::QueryRecorder.new { ids = described_class.claim_pending_destruction_ids(limit: 1) }
+
+      expect(ids).to eq([pending_files.first.id])
+      expect(recorder.log).to include(a_string_including('FOR UPDATE SKIP LOCKED'))
+      expect(pending_files.first.reload).to be_processing
+      expect(pending_files.last.reload).to be_pending_destruction
+    end
+
+    it 'skips files in other statuses with lower ids', :aggregate_failures do
+      expect(described_class.claim_pending_destruction_ids(limit: 4)).to match_array(pending_files.map(&:id))
+      expect(processing_file.reload).to be_processing
+      expect(error_file.reload).to be_error
+    end
+
+    context 'without package files pending destruction' do
+      before do
+        described_class.pending_destruction.update_all(status: :default)
+      end
+
+      it 'returns no ids and does not update rows', :aggregate_failures do
+        ids = nil
+        recorder = ActiveRecord::QueryRecorder.new { ids = described_class.claim_pending_destruction_ids(limit: 1) }
+
+        expect(ids).to be_empty
+        expect(recorder.log).not_to include(a_string_starting_with('UPDATE'))
+      end
+    end
   end
 
   describe '.most_recent_for_helm_with_channel' do
@@ -584,6 +633,41 @@ RSpec.describe Packages::PackageFile, feature_category: :package_registry do
 
       it 'does not return them' do
         expect(most_recent_files).to contain_exactly(package_file4_3)
+      end
+    end
+
+    context 'when packages is a relation' do
+      let_it_be(:package_without_channel_file) { create(:helm_package, project: project) }
+      let_it_be(:other_channel_file) { create(:helm_package_file, package: package_without_channel_file) }
+
+      let(:packages) { project.packages.helm.installable }
+
+      it 'returns the most recent file of each package that has a file in the channel' do
+        expect(most_recent_files).to eq([
+          package_file4_3,
+          package_file3_3,
+          package_file2_3,
+          package_file1_2
+        ])
+      end
+
+      it 'keeps the conditions of the relation' do
+        files = described_class.most_recent_for_helm_with_channel(packages.id_in([package2, package3]), 'alpha')
+
+        expect(files).to eq([package_file3_3, package_file2_3])
+      end
+
+      it 'keeps the limit of the relation on the packages' do
+        limited = packages.id_in([package2, package3, package_without_channel_file]).order(id: :desc).limit(2)
+
+        expect(described_class.most_recent_for_helm_with_channel(limited, 'alpha')).to eq([package_file3_3])
+      end
+
+      it 'can preload the helm file metadata' do
+        files = most_recent_files.preload_helm_file_metadata.to_a
+
+        expect(files.map(&:helm_file_metadatum)).to all(have_attributes(channel: 'alpha'))
+        expect(files).to all(satisfy { |file| file.association(:helm_file_metadatum).loaded? })
       end
     end
   end
@@ -653,10 +737,8 @@ RSpec.describe Packages::PackageFile, feature_category: :package_registry do
   end
 
   describe '#update_file_store callback' do
-    # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-    # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-    # subject, or an in-memory mutation that survives reload/refind). Do not
-    # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
+    # `freeze: false` is required: some `let_it_be` subjects cannot be frozen by default.
+    # Do not drop it or switch to `let_it_be_with_reload`/`refind`
     # (see gitlab-org/gitlab#602925).
     let_it_be(:package_file, freeze: false) { build(:package_file, :nuget, size: nil) }
 

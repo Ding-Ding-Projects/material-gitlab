@@ -39,11 +39,7 @@ describe('ProjectToken', () => {
   let wrapper;
   let queryHandler;
 
-  const createComponent = ({
-    queryResponse = mockProjectsResponse,
-    propsData = {},
-    provide = {},
-  } = {}) => {
+  const createComponent = ({ queryResponse = mockProjectsResponse, propsData = {} } = {}) => {
     const apolloProvider = createMockApollo();
 
     if (queryResponse instanceof Error) {
@@ -73,7 +69,6 @@ describe('ProjectToken', () => {
         suggestionsListClass: () => 'custom-class',
         termsAsTokens: () => false,
         groupFullPath: 'gitlab-org',
-        ...provide,
       },
       apolloProvider,
       stubs: {
@@ -110,13 +105,15 @@ describe('ProjectToken', () => {
       });
     });
 
-    it('calls query with search term when provided', async () => {
-      findBaseToken().vm.$emit('fetch-suggestions', 'security');
-      await waitForPromises();
+    describe('when a search term is provided', () => {
+      it('calls query with search term', async () => {
+        findBaseToken().vm.$emit('fetch-suggestions', 'security');
+        await waitForPromises();
 
-      expect(queryHandler).toHaveBeenCalledWith({
-        fullPath: 'gitlab-org',
-        search: 'security',
+        expect(queryHandler).toHaveBeenCalledWith({
+          fullPath: 'gitlab-org',
+          search: 'security',
+        });
       });
     });
 
@@ -187,8 +184,10 @@ describe('ProjectToken', () => {
       await waitForPromises();
     });
 
-    it('displays the project fullPath when skipIdPrefix is true', () => {
-      expect(wrapper.text()).toContain('gitlab-org/security-scanner');
+    describe('when skipIdPrefix is true', () => {
+      it('displays the project fullPath', () => {
+        expect(wrapper.text()).toContain('gitlab-org/security-scanner');
+      });
     });
   });
 });

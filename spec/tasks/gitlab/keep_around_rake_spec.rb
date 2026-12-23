@@ -119,7 +119,7 @@ RSpec.describe 'keep-around tasks', :silence_stdout, feature_category: :source_c
     end
 
     context "for pipeline keep-arounds" do
-      let_it_be(:pipeline) { create(:ci_empty_pipeline, :created, project: project) }
+      let_it_be(:pipeline) { create(:ci_pipeline, :created, project: project) }
 
       it_behaves_like 'orphans found',
         keep_around_count: 3,
@@ -165,6 +165,19 @@ RSpec.describe 'keep-around tasks', :silence_stdout, feature_category: :source_c
 
     context "for fork merge request diff keep-arounds" do
       let_it_be(:merge_request) { create(:merge_request, target_project: original_project, source_project: project) }
+
+      it_behaves_like 'orphans found',
+        keep_around_count: 3,
+        orphan_count: 2,
+        expected_sources: [::MergeRequestDiff.name]
+    end
+
+    context "for merge request diff keep-arounds without a stored head commit SHA" do
+      let_it_be(:merge_request) do
+        create(:merge_request, target_project: project, source_project: project).tap do |merge_request|
+          merge_request.merge_request_diff.update_column(:head_commit_sha, nil)
+        end
+      end
 
       it_behaves_like 'orphans found',
         keep_around_count: 3,

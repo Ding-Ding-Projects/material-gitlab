@@ -23,28 +23,23 @@ module PackageMetadata
     def create_object(data)
       data_object_class.create(data, sync_config.purl_type)
     rescue ArgumentError => e
-      Gitlab::ErrorTracking.track_exception(e, data: data)
+      Gitlab::ErrorTracking.track_exception(e, message: 'Skipped malformed package metadata record',
+        data_type: sync_config.data_type, purl_type: sync_config.purl_type, data: data)
       nil
     end
 
     def data_object_class
-      if sync_config.cve_enrichment?
+      if sync_config.package_versions?
+        DataObjects::PackageVersion
+      elsif sync_config.cve_enrichment?
         DataObjects::CveEnrichment
       elsif sync_config.advisories?
-        AdvisoryDataObject
-      elsif sync_config.v2?
-        v2_license_data_object_class
+        sync_config.v3? ? AdvisoryDataObjectV3 : AdvisoryDataObject
+      elsif sync_config.v3?
+        PackageDataObjectV3
       else
-        v1_license_data_object_class
+        CompressedPackageDataObject
       end
-    end
-
-    def v2_license_data_object_class
-      CompressedPackageDataObject
-    end
-
-    def v1_license_data_object_class
-      DataObject
     end
   end
 end

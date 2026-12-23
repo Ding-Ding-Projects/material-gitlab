@@ -2,6 +2,8 @@
 name: increment_usage_data_metric
 description: Grants the ability to increment usage data metrics
 deprecated: true
+replaced_by:
+  - update_usage_data_metric
 boundaries:
   - instance
 available_for:

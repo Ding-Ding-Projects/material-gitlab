@@ -39,8 +39,8 @@ RSpec.describe 'Merge request > User resolves Draft', :js, feature_category: :co
     end
 
     it 'retains merge request data after clicking Resolve WIP status' do
-      expect(page.find('.ci-widget-content')).to have_content("Pipeline ##{pipeline.id}")
-      expect(page).to have_content "Set to auto-merge"
+      expect(page.find('.ci-widget-content')).to have_text("Pipeline ##{pipeline.id}")
+      expect(page).to have_text "Set to auto-merge"
 
       page.within('.mr-state-widget') do
         click_button('Mark as ready')
@@ -51,8 +51,8 @@ RSpec.describe 'Merge request > User resolves Draft', :js, feature_category: :co
       # If we don't disable the wait here, the test will wait until the
       # merge request widget refreshes, which masks missing elements
       # that should already be present.
-      expect(page.find('.ci-widget-content', wait: 0)).to have_content("Pipeline ##{pipeline.id}")
-      expect(page).to have_content("Set to auto-merge")
+      expect(page.find('.ci-widget-content', wait: 0)).to have_text("Pipeline ##{pipeline.id}")
+      expect(page).to have_text("Set to auto-merge")
     end
   end
 end

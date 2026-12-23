@@ -19,9 +19,11 @@ RSpec.describe 'Projects > Files > User previews file while editing in single fi
     MERMAID
   end
 
-  let(:expected_mermaid_graph) do
-    src_prefix = "http://#{Capybara.current_session.server.host}:#{Capybara.current_session.server.port}#{sandbox_mermaid_v11_path}"
-    %r{<iframe src="#{Regexp.escape(src_prefix)}(?:\?darkMode=true)?" sandbox="allow-scripts allow-popups"}
+  let(:sandbox_path) { sandbox_mermaid_v12_path }
+
+  let(:mermaid_frame_selector) do
+    src_prefix = "http://#{Capybara.current_session.server.host}:#{Capybara.current_session.server.port}#{sandbox_path}"
+    "iframe[src^='#{src_prefix}'][sandbox='allow-scripts']"
   end
 
   before_all do
@@ -34,41 +36,12 @@ RSpec.describe 'Projects > Files > User previews file while editing in single fi
   end
 
   context 'when user toggles preview' do
-    it 'renders math equations correctly',
-      quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/6039' do
-      content = <<~MATH
-      This math is inline $`a^2+b^2=c^2`$.
-
-      This is on a separate line
-      ```math
-      a^2+b^2=c^2
-      ```
-
-      This math is aligned
-
-      ```math
-      \\begin{align*}
-        a&=b+c \\\\
-        d+e&=f
-      \\end{align*}
-      ```
-      MATH
-
-      fill_editor(content)
-      click_link 'Preview'
-      wait_for_requests
-      expect(page).to have_selector('.katex .mord.mathnormal', text: 'b')
-      expect(page).to have_selector('.katex-display .mord.mathnormal', text: 'b')
-      expect(page).to have_selector('.katex-display .mtable .col-align-l .mord.mathnormal', text: 'f')
-    end
-
     it 'renders mermaid graphs correctly' do
       fill_editor(content_mermaid_graph)
       click_link 'Preview'
-      wait_for_requests
 
       page.within('.js-markdown-code') do
-        expect(page.html).to match(expected_mermaid_graph)
+        expect(page).to have_css(mermaid_frame_selector)
       end
     end
   end

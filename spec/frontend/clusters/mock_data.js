@@ -2,7 +2,7 @@ const user = {
   id: 1,
   name: 'Administrator',
   username: 'root',
-  webUrl: 'http://172.31.0.1:3000/root',
+  webPath: '/root',
 };
 
 const agentToken = {
@@ -10,15 +10,7 @@ const agentToken = {
   name: 'cluster-agent',
 };
 
-export const defaultActivityEvent = {
-  kind: 'unknown_agent',
-  level: 'info',
-  recordedAt: '2021-11-22T19:26:56Z',
-  agentToken,
-  user,
-};
-
-export const mockAgentActivityEvents = [
+const mockAgentActivityEvents = [
   {
     kind: 'token_created',
     level: 'info',

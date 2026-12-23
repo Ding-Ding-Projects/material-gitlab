@@ -10,27 +10,27 @@ RSpec.describe ::VirtualRegistries::CreateRegistryService, feature_category: :vi
   let(:service) { described_class.new(group: group, current_user: current_user, params: params) }
 
   describe '#unavailable_message' do
-    it 'raises NotImplementedError' do
+    it 'raises Gitlab::AbstractMethodError' do
       expect { service.send(:unavailable_message) }.to raise_error(
-        NotImplementedError,
+        ::Gitlab::AbstractMethodError,
         'Subclasses must implement #unavailable_message'
       )
     end
   end
 
   describe '#registry_class' do
-    it 'raises NotImplementedError' do
+    it 'raises Gitlab::AbstractMethodError' do
       expect { service.send(:registry_class) }.to raise_error(
-        NotImplementedError,
+        ::Gitlab::AbstractMethodError,
         'Subclasses must implement #registry_class'
       )
     end
   end
 
   describe '#availability_class' do
-    it 'raises NotImplementedError' do
+    it 'raises Gitlab::AbstractMethodError' do
       expect { service.send(:availability_class) }.to raise_error(
-        NotImplementedError,
+        ::Gitlab::AbstractMethodError,
         'Subclasses must implement #availability_class'
       )
     end

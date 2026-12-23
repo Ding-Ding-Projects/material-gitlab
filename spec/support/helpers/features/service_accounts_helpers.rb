@@ -13,7 +13,7 @@ module Features
       click_button s_('ServiceAccounts|Manage access tokens')
 
       within_testid('access-token-table') do
-        expect(page).not_to have_selector('.gl-spinner')
+        expect(page).to have_no_css('.gl-spinner')
       end
     end
   end

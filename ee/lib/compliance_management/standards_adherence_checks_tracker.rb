@@ -2,9 +2,19 @@
 
 module ComplianceManagement
   class StandardsAdherenceChecksTracker
-    include Gitlab::Utils::StrongMemoize
-
     attr_reader :group_id
+
+    # @note An ancestor refresh already covers the projects of its subgroups.
+    def self.refreshed_recently?(group)
+      group_ids =
+        if ::Feature.enabled?(:compliance_standards_refresh_ancestor_gate, group.root_ancestor)
+          group.self_and_ancestor_ids
+        else
+          [group.id]
+        end
+
+      group_ids.any? { |id| new(id).already_enqueued? }
+    end
 
     def initialize(group_id)
       @group_id = group_id

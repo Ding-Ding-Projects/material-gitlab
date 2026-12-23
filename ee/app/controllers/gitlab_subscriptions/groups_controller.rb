@@ -21,7 +21,8 @@ module GitlabSubscriptions
           plan_type: @plan_type,
           deployment_type: :gitlab_com,
           tier: @tier,
-          **redirect_passthrough_params
+          **redirect_passthrough_params,
+          **::GitlabSubscriptions::AutoSubmitSso.url_params
         }.compact_blank
 
         @plan_data = {

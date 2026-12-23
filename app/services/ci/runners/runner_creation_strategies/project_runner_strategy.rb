@@ -24,7 +24,7 @@ module Ci
         end
 
         def authorized_user?
-          user.present? && user.can?(:create_runners, scope)
+          Ability.allowed?(user, :create_runners, scope)
         end
 
         private

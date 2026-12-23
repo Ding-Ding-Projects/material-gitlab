@@ -14,6 +14,7 @@ RSpec.describe Search::GlobalService, '#work_items_confidentiality', feature_cat
 
     let_it_be_with_reload(:group) { create(:group, :wiki_enabled) }
     let_it_be_with_reload(:project) { create(:project, namespace: group) }
+    let_it_be_with_reload(:shared_with_group) { create(:group) }
     let(:projects) { [project] }
     let_it_be(:term) { 'hello' }
     let(:search) { term }
@@ -31,8 +32,10 @@ RSpec.describe Search::GlobalService, '#work_items_confidentiality', feature_cat
         create(:work_item, :confidential, title: term, project: project)
       end
 
-      where(:project_level, :feature_access_level, :membership, :admin_mode, :expected_count) do
-        confidentiality_table_for_work_item_access
+      include_context 'with search visibility users'
+
+      where(:project_level, :feature_access_level, :access_cases) do
+        access_cases_by_setting(confidentiality_table_for_work_item_access)
       end
 
       with_them do
@@ -59,8 +62,10 @@ RSpec.describe Search::GlobalService, '#work_items_confidentiality', feature_cat
         create(:work_item, :confidential, :group_level, :epic_with_legacy_epic, namespace: group, title: term)
       end
 
-      where(:project_level, :feature_access_level, :membership, :admin_mode, :expected_count) do
-        confidentiality_table_for_work_item_access
+      include_context 'with search visibility users'
+
+      where(:project_level, :feature_access_level, :access_cases) do
+        access_cases_by_setting(confidentiality_table_for_work_item_access)
       end
 
       with_them do

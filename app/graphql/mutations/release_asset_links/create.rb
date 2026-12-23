@@ -4,6 +4,7 @@ module Mutations
   module ReleaseAssetLinks
     class Create < BaseMutation
       graphql_name 'ReleaseAssetLinkCreate'
+      feature_category :release_orchestration
 
       include FindsProject
       include SafeFormatHelper

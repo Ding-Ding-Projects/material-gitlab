@@ -15,6 +15,11 @@ module Sbom
       end
     end
 
+    # @note A path inside an image is recorded as not in the repository, because no file of the repository has it.
+    def input_file_in_repository?
+      data.dig('input_file', 'in_repository') != false
+    end
+
     def packager
       case source_type.to_sym
       when :dependency_scanning

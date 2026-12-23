@@ -9,7 +9,6 @@ module EE
     prepended do
       include ::Geo::ReplicableModel
       include ::Geo::VerifiableModel
-      include ::Geo::VerificationStateDefinition
       include FromUnion
       include ::Gitlab::SQL::Pattern
 
@@ -22,15 +21,6 @@ module EE
         class_name: '::Geo::SnippetRepositoryState'
 
       delegate(*::Geo::VerificationState::VERIFICATION_METHODS, to: :snippet_repository_state)
-
-      scope :available_verifiables, -> { joins(:snippet_repository_state) }
-      scope :with_verification_state, ->(state) {
-        joins(:snippet_repository_state).where(
-          snippet_repository_states: {
-            verification_state: verification_state_value(state)
-          }
-        )
-      }
 
       def verification_state_object
         snippet_repository_state
@@ -86,7 +76,7 @@ module EE
         project_snippet_repositories =
           project_snippets_repositories_for_projects(replicables, selected_project_ids)
 
-        self.from_union([project_snippet_repositories, personal_snippet_repositories])
+        from_union([project_snippet_repositories, personal_snippet_repositories])
       end
 
       def snippet_repositories_for_selected_organizations(node, replicables)
@@ -100,7 +90,7 @@ module EE
         project_snippet_repositories =
           project_snippets_repositories_for_projects(replicables, selected_project_ids)
 
-        self.from_union([project_snippet_repositories, personal_snippet_repositories])
+        from_union([project_snippet_repositories, personal_snippet_repositories])
       end
 
       def snippet_repositories_for_personal_snippets(replicables, organization_ids = nil)

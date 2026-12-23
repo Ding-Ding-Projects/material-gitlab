@@ -20,21 +20,31 @@ export const ALL_ITEMS_DEFAULT_FILTER_TOKENS = Object.freeze([
   }),
 ]);
 
-export const filtersChanged = ({ filterTokens, baselineTokens }) => {
-  const filteredTokens = filterTokens
-    .filter((token) => (token.type === FILTERED_SEARCH_TERM ? Boolean(token.value?.data) : true))
-    .map(({ id, ...rest }) => {
-      if (rest.type === FILTERED_SEARCH_TERM) {
-        // Normalize the search-term operator so a present-but-undefined
-        // operator compares equal to an absent one.
-        return { ...rest, value: { ...rest.value, operator: undefined } };
-      }
-      return rest;
-    });
-
-  // Token order is not significant, so sort by type before comparing.
-  return !isEqual(sortBy(filteredTokens, ['type']), sortBy(baselineTokens, ['type']));
+const normalizeToken = ({ id, ...token }) => {
+  const value = { ...token.value };
+  if (token.type === FILTERED_SEARCH_TERM) {
+    // Normalize the search-term operator so a present-but-undefined
+    // operator compares equal to an absent one.
+    value.operator = undefined;
+  }
+  if (Array.isArray(value.data)) {
+    value.data = [...value.data].sort();
+  }
+  return { ...token, value };
 };
+
+// Neither token order nor multi-select value order is significant: the filter bar keeps the
+// user's order while the server returns its own, so compare both sides as sorted sets.
+const normalizeTokens = (tokens) =>
+  sortBy(
+    tokens
+      .filter((token) => (token.type === FILTERED_SEARCH_TERM ? Boolean(token.value?.data) : true))
+      .map((token) => normalizeToken(token)),
+    (token) => JSON.stringify([token.type, token.value.operator, token.value.data]),
+  );
+
+export const filtersChanged = ({ filterTokens, baselineTokens }) =>
+  !isEqual(normalizeTokens(filterTokens), normalizeTokens(baselineTokens));
 
 export const sortChanged = ({ sortKey, baselineSortKey }) => sortKey !== baselineSortKey;
 
@@ -48,6 +58,9 @@ const pickTrackedPreferences = (preferences) => ({
   collapsedGroups: preferences?.collapsedGroups ?? [],
   visibleGroups: preferences?.visibleGroups ?? null,
   groupOrder: preferences?.groupOrder ?? [],
+  tableColumnOrder: preferences?.tableColumnOrder ?? [],
+  showEmptyGroups: preferences?.showEmptyGroups ?? true,
+  groupSort: preferences?.groupSort ?? null,
 });
 
 export const preferencesChanged = ({ currentPreferences, baselinePreferences }) =>

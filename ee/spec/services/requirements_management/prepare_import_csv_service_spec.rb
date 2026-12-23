@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe RequirementsManagement::PrepareImportCsvService do
+RSpec.describe RequirementsManagement::PrepareImportCsvService, feature_category: :requirements_management do
   let_it_be(:project) { create(:project) }
   let_it_be(:user) { create(:user) }
 
@@ -11,7 +11,7 @@ RSpec.describe RequirementsManagement::PrepareImportCsvService do
   let(:uploader) { double }
   let(:upload) { double }
 
-  let(:subject) do
+  subject(:prepare_import) do
     described_class.new(project, user, file: file).execute
   end
 
@@ -23,7 +23,7 @@ RSpec.describe RequirementsManagement::PrepareImportCsvService do
     end
 
     it 'returns a success message' do
-      result = subject
+      result = prepare_import
 
       expect(result[:status]).to eq(:success)
       expect(result[:message]).to eq(
@@ -35,7 +35,7 @@ RSpec.describe RequirementsManagement::PrepareImportCsvService do
       expect(RequirementsManagement::ImportRequirementsCsvWorker).to receive(:perform_async)
         .with(user.id, project.id, upload_id)
 
-      subject
+      prepare_import
     end
   end
 
@@ -45,7 +45,7 @@ RSpec.describe RequirementsManagement::PrepareImportCsvService do
     end
 
     it 'returns an error message' do
-      result = subject
+      result = prepare_import
 
       expect(result[:status]).to eq(:error)
       expect(result[:message]).to eq('File upload error.')

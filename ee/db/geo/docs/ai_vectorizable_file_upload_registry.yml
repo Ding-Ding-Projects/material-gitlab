@@ -5,6 +5,5 @@ introduced_by_url:
 milestone: '19.0'
 feature_categories:
   - geo_replication
-classes:
-  - Geo::AiVectorizableFileUploadRegistry
+classes: []
 gitlab_schema: gitlab_geo

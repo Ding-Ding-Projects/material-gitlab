@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: スケジュールされたパイプライン
 ---
 
@@ -26,7 +26,7 @@ title: スケジュールされたパイプライン
 
 パイプラインスケジュールを作成すると、スケジュールオーナーになります。パイプラインはあなたの権限で実行され、あなたのアクセスレベルに基づいて[保護環境](../environments/protected_environments.md)にアクセスし、[CI/CDジョブトークン](../jobs/ci_job_token.md)を使用できます。
 
-前提要件: 
+前提条件: 
 
 - プロジェクトのデベロッパーロール以上を持っている必要があります。
 - [保護ブランチ](../../user/project/repository/branches/protected.md#protect-a-branch)をターゲットとするスケジュールの場合、ターゲットブランチに対するマージ権限が必要です。
@@ -47,7 +47,7 @@ title: スケジュールされたパイプライン
 
 ## パイプラインスケジュールを編集する {#edit-a-pipeline-schedule}
 
-前提要件: 
+前提条件: 
 
 - スケジュールオーナーであるか、スケジュールの所有権を取得する必要があります。
 - プロジェクトのデベロッパーロール以上を持っている必要があります。
@@ -77,7 +77,7 @@ title: スケジュールされたパイプライン
 
 スケジュールされたパイプラインは、スケジュールを所有するユーザーの権限で実行されます。
 
-前提要件: 
+前提条件: 
 
 - プロジェクトのメンテナー以上のロールを持っている必要があります。
 

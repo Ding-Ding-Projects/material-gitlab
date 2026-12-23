@@ -1,5 +1,6 @@
 import { GlAlert, GlLoadingIcon, GlBadge } from '@gitlab/ui';
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import { STATUS_CLOSED, STATUS_OPEN } from '~/issues/constants';
 import ZentaoIssuesShow from 'ee/integrations/zentao/issues_show/components/zentao_issues_show_root.vue';
 
@@ -12,7 +13,6 @@ import IssuableDiscussion from '~/vue_shared/issuable/show/components/issuable_d
 import Note from 'ee/external_issues_show/components/note.vue';
 import IssuableSidebar from '~/vue_shared/issuable/sidebar/components/issuable_sidebar_root.vue';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 
 import { mockZentaoIssue, mockZentaoIssueComment } from '../mock_data';
 
@@ -76,7 +76,9 @@ describe('ZentaoIssuesShow', () => {
 
       expect(findGlLoadingIcon().exists()).toBe(false);
       expect(alert.exists()).toBe(true);
-      expect(alert.text()).toBe(ZentaoIssuesShow.i18n.defaultErrorMessage);
+      expect(alert.text()).toBe(
+        'Failed to load ZenTao issue. View the issue in ZenTao, or reload the page.',
+      );
       expect(alert.props('variant')).toBe('danger');
       expect(findIssuableShow().exists()).toBe(false);
     });

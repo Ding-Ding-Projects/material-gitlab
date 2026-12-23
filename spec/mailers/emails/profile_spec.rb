@@ -5,7 +5,12 @@ require 'email_spec'
 
 RSpec.describe Emails::Profile, feature_category: :user_profile do
   include EmailSpec::Matchers
-  include_context 'gitlab email notification'
+
+  let(:gitlab_sender_display_name) { Gitlab.config.gitlab.email_display_name }
+  let(:gitlab_sender) { Gitlab.config.gitlab.email_from }
+  let(:gitlab_sender_reply_to) { Gitlab.config.gitlab.email_reply_to }
+  let(:user) { build_stubbed(:user) }
+  let(:token) { build_stubbed(:personal_access_token, user: user, organization: build_stubbed(:organization)) }
 
   shared_examples 'a new user email' do
     it 'is sent to the new user with the correct subject and body' do
@@ -14,6 +19,16 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
         is_expected.to have_subject(/^Account was created for you$/i)
         is_expected.to have_body_text(new_user_address)
       end
+    end
+  end
+
+  shared_examples 'a plain-text email with an unpunctuated settings URL' do |settings_url_helper|
+    it 'includes the settings URL without trailing punctuation' do
+      settings_url = public_send(settings_url_helper)
+      body = subject.text_part.body.decoded
+
+      expect(body).to include(settings_url)
+      expect(body).not_to match(/#{Regexp.escape(settings_url)}[.,;:!?]/)
     end
   end
 
@@ -34,11 +49,28 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
       is_expected.to have_body_text(/Click here to set your password/)
     end
 
-    it 'includes a link for user to set password' do
-      params = "reset_password_token=#{token}"
-      is_expected.to have_body_text(
-        %r{http://#{Gitlab.config.gitlab.host}(:\d+)?/users/password/edit\?#{params}}
-      )
+    context 'when the user belongs to a non-default organization' do
+      it 'includes an organization-scoped link for user to set password' do
+        is_expected.to have_body_text(
+          edit_user_password_url(reset_password_token: token, organization_path: new_user.organization.path)
+        )
+      end
+    end
+
+    context 'when the user belongs to the default organization' do
+      # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- asserting the default organization's unscoped link
+      let_it_be(:default_organization) { create(:organization, :default) }
+      # rubocop:enable Gitlab/RSpec/AvoidCreateDefaultOrganization
+      let_it_be(:new_user) do
+        create(:user, email: 'default-org-user@example.com', created_by_id: 1, organization: default_organization)
+      end
+
+      it 'includes an unscoped link for user to set password' do
+        params = "reset_password_token=#{token}"
+        is_expected.to have_body_text(
+          %r{http://#{Gitlab.config.gitlab.host}(:\d+)?/users/password/edit\?#{params}}
+        )
+      end
     end
 
     it 'explains the reset link expiration' do
@@ -111,6 +143,17 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
     context 'with SSH key that does not exist' do
       it { expect { Notify.new_ssh_key_email('foo') }.not_to raise_error }
     end
+
+    describe 'notification footer without a project', feature_category: :notifications do
+      subject(:footer_marker) do
+        Nokogiri::HTML(Notify.new_ssh_key_email(key.id).html_part.body.decoded)
+          .at_css('.footer span:contains("Notification message regarding")')&.text&.strip
+      end
+
+      it 'uses a random marker' do
+        expect(footer_marker).to match(/\ANotification message regarding #{Regexp.escape(user_url(key.user))} at \h{32}\z/)
+      end
+    end
   end
 
   describe 'user added gpg key' do
@@ -143,10 +186,80 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
     end
   end
 
-  describe 'user personal access token has been created' do
-    let_it_be_with_reload(:user) { create(:user) }
-    let_it_be(:token) { create(:personal_access_token, user: user) }
+  describe 'user updated gpg key' do
+    let_it_be(:gpg_key) { create(:gpg_key) }
+    let(:subkey_fingerprint) { 'B549163445E929C75BE33C7EE481AAC4D2E3AE11' }
+    let(:user_id) { 'Nannie Bernhard <nannie.bernhard@example.org>' }
+    let(:html_text) { Nokogiri::HTML(mail.html_part.body.decoded).text.squish }
+    let(:plain_text) { mail.text_part.body.decoded.squish }
 
+    subject(:mail) { Notify.updated_gpg_key_email(gpg_key.id, [subkey_fingerprint], []) }
+
+    it_behaves_like 'an email sent from GitLab'
+    it_behaves_like 'it should not have Gmail Actions links'
+    it_behaves_like 'a user cannot unsubscribe through footer link'
+
+    it 'is sent to the key owner' do
+      is_expected.to deliver_to gpg_key.user.email
+    end
+
+    it 'has the correct subject' do
+      is_expected.to have_subject(/^GPG key in your account was updated$/i)
+    end
+
+    it 'contains the fingerprint of the key and of the added subkey', :aggregate_failures do
+      is_expected.to have_body_text(/#{gpg_key.fingerprint}/)
+      is_expected.to have_body_text(/New subkeys/)
+      is_expected.to have_body_text(/#{subkey_fingerprint}/)
+    end
+
+    it 'includes a link to gpg keys page' do
+      is_expected.to have_body_text(/#{user_settings_gpg_keys_path}/)
+    end
+
+    it 'says in both parts that the update added subkeys, and names no user ID' do
+      expect([html_text, plain_text]).to all(
+        include('The update added subkeys to the key with this fingerprint:', 'New subkeys:', subkey_fingerprint)
+          .and(exclude('user ID'))
+      )
+    end
+
+    it 'ends the plain-text part with the address of the GPG keys page' do
+      expect(plain_text)
+        .to include("If you did not update this key, revoke or remove it at #{user_settings_gpg_keys_url}")
+    end
+
+    context 'when only user IDs were added' do
+      subject(:mail) { Notify.updated_gpg_key_email(gpg_key.id, [], [user_id]) }
+
+      it 'says in both parts that the update added user IDs, and lists them' do
+        expect([html_text, plain_text]).to all(
+          include('The update added user IDs to the key with this fingerprint:', 'New user IDs:', user_id)
+            .and(exclude('subkey'))
+        )
+      end
+    end
+
+    context 'when subkeys and user IDs were added' do
+      subject(:mail) { Notify.updated_gpg_key_email(gpg_key.id, [subkey_fingerprint], [user_id]) }
+
+      it 'says in both parts that the update added both, and lists them' do
+        expect([html_text, plain_text]).to all(
+          include('The update added subkeys and user IDs to the key with this fingerprint:',
+            'New subkeys:', subkey_fingerprint, 'New user IDs:', user_id)
+        )
+      end
+    end
+
+    context 'with GPG key that does not exist' do
+      it 'builds no email' do
+        expect(Notify.updated_gpg_key_email(non_existing_record_id, [], []).message)
+          .to be_a(ActionMailer::Base::NullMail)
+      end
+    end
+  end
+
+  describe 'user personal access token has been created' do
     context 'when valid' do
       subject { Notify.access_token_created_email(user, token.name) }
 
@@ -170,6 +283,8 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
         is_expected.to have_body_text(/#{user_settings_personal_access_tokens_path}/)
       end
 
+      it_behaves_like 'a plain-text email with an unpunctuated settings URL', :user_settings_personal_access_tokens_url
+
       it 'includes the email reason' do
         is_expected.to have_body_text %r{You're receiving this email because of your account on <a .*>localhost</a>}
       end
@@ -177,14 +292,14 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
   end
 
   describe 'personal access token is about to expire' do
-    let_it_be_with_reload(:user) { create(:user) }
-
     subject { Notify.access_token_about_to_expire_email(user, ['example token']) }
 
     it { is_expected.to deliver_to(user) }
     it { is_expected.to have_subject(/^Your personal access tokens will expire in 7 days or less$/i) }
     it { is_expected.to have_body_text(/#{user_settings_personal_access_tokens_path}/) }
     it { is_expected.to have_body_text(/example token/) }
+
+    it_behaves_like 'a plain-text email with an unpunctuated settings URL', :user_settings_personal_access_tokens_url
 
     context 'when passed days_to_expire parameter' do
       subject { Notify.access_token_about_to_expire_email(user, ['example token'], days_to_expire: 42) }
@@ -242,10 +357,22 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
 
       it { is_expected.to have_body_text('30') }
     end
+
+    context 'when the token expires in 1 day' do
+      subject(:mail) do
+        Notify.deploy_token_about_to_expire_email(user, token_name, project, days_to_expire: 1)
+      end
+
+      it { is_expected.to have_body_text('will expire in 1 day or less.') }
+    end
   end
 
   describe 'resource access token is about to expire' do
-    let_it_be_with_reload(:user) { create(:user) }
+    let(:project_bot) { build_stubbed(:user, :project_bot) }
+    let(:expiring_token) do
+      build_stubbed(:personal_access_token, user: project_bot, organization: build_stubbed(:organization),
+        expires_at: 5.days.from_now)
+    end
 
     shared_examples 'resource about to expire email' do
       it 'is sent to the owners' do
@@ -270,10 +397,8 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
     end
 
     context 'when access token belongs to a group' do
-      let_it_be(:project_bot) { create(:user, :project_bot) }
-      let_it_be(:expiring_token) { create(:personal_access_token, user: project_bot, expires_at: 5.days.from_now) }
-      let_it_be(:resource) { create(:group, owners: user, developers: project_bot) }
-      let_it_be(:resource_access_tokens_path) { group_settings_access_tokens_path(resource) }
+      let(:resource) { build_stubbed(:group) }
+      let(:resource_access_tokens_path) { group_settings_access_tokens_path(resource) }
 
       subject { Notify.bot_resource_access_token_about_to_expire_email(user, resource, expiring_token.name) }
 
@@ -289,17 +414,18 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
       end
 
       context 'when passed days_to_expire parameter' do
-        subject { Notify.bot_resource_access_token_about_to_expire_email(user, resource, expiring_token.name, days_to_expire: 42) }
+        subject do
+          Notify.bot_resource_access_token_about_to_expire_email(user, resource, expiring_token.name,
+            days_to_expire: 42)
+        end
 
         it { is_expected.to have_body_text('42') }
       end
     end
 
     context 'when access token belongs to a project' do
-      let_it_be(:project_bot) { create(:user, :project_bot) }
-      let_it_be(:expiring_token) { create(:personal_access_token, user: project_bot, expires_at: 5.days.from_now) }
-      let_it_be(:resource) { create(:project, maintainers: user, reporters: project_bot) }
-      let_it_be(:resource_access_tokens_path) { project_settings_access_tokens_path(resource) }
+      let(:resource) { build_stubbed(:project) }
+      let(:resource_access_tokens_path) { project_settings_access_tokens_path(resource) }
 
       subject { Notify.bot_resource_access_token_about_to_expire_email(user, resource, expiring_token.name) }
 
@@ -315,16 +441,30 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
       end
 
       context 'when passed days_to_expire parameter' do
-        subject { Notify.bot_resource_access_token_about_to_expire_email(user, resource, expiring_token.name, days_to_expire: 42) }
+        subject do
+          Notify.bot_resource_access_token_about_to_expire_email(user, resource, expiring_token.name,
+            days_to_expire: 42)
+        end
 
         it { is_expected.to have_body_text('42') }
+      end
+
+      context 'when the token expires in 1 day' do
+        subject do
+          Notify.bot_resource_access_token_about_to_expire_email(user, resource, expiring_token.name,
+            days_to_expire: 1)
+        end
+
+        it 'uses the singular form', :aggregate_failures do
+          is_expected.to have_subject(/^Your resource access tokens will expire in 1 day or less$/i)
+          is_expected.to have_body_text('will expire in 1 day or less.')
+        end
       end
     end
   end
 
   describe 'user personal access token has expired' do
-    let_it_be_with_reload(:user) { create(:user) }
-    let_it_be(:pat) { create(:personal_access_token, user: user) }
+    let(:pat) { build_stubbed(:personal_access_token, user: user, organization: build_stubbed(:organization)) }
 
     context 'when valid' do
       subject { Notify.access_token_expired_email(user, [pat.name]) }
@@ -350,6 +490,8 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
         is_expected.to have_body_text(/#{user_settings_personal_access_tokens_path}/)
       end
 
+      it_behaves_like 'a plain-text email with an unpunctuated settings URL', :user_settings_personal_access_tokens_url
+
       it 'includes the email reason' do
         is_expected.to have_body_text %r{You're receiving this email because of your account on <a .*>localhost</a>}
       end
@@ -357,17 +499,15 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
 
     context 'when invalid' do
       context 'when user does not exist' do
-        it do
+        it 'does not send an email' do
           expect { Notify.access_token_expired_email(nil) }.not_to change { ActionMailer::Base.deliveries.count }
         end
       end
 
       context 'when user is not active' do
-        before do
-          user.block!
-        end
+        let(:user) { build_stubbed(:user, state: 'blocked') }
 
-        it do
+        it 'does not send an email' do
           expect { Notify.access_token_expired_email(user) }.not_to change { ActionMailer::Base.deliveries.count }
         end
       end
@@ -375,9 +515,6 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
   end
 
   describe 'user personal access token has been revoked' do
-    let_it_be_with_reload(:user) { create(:user) }
-    let_it_be(:token) { create(:personal_access_token, user: user) }
-
     context 'when valid' do
       subject { Notify.access_token_revoked_email(user, token.name) }
 
@@ -400,6 +537,8 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
       it 'wont include the revocation reason' do
         is_expected.not_to have_body_text %r{We found your token in a public project and have automatically revoked it to protect your account.$}
       end
+
+      it_behaves_like 'a plain-text email with an unpunctuated settings URL', :user_settings_personal_access_tokens_url
 
       it 'includes the email reason' do
         is_expected.to have_body_text %r{You're receiving this email because of your account on <a .*>localhost</a>}
@@ -436,9 +575,6 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
   end
 
   describe 'user personal access token has been rotated' do
-    let_it_be_with_reload(:user) { create(:user) }
-    let_it_be(:token) { create(:personal_access_token, user: user) }
-
     context 'when valid' do
       subject { Notify.access_token_rotated_email(user, token.name) }
 
@@ -462,6 +598,8 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
         is_expected.to have_body_text(/#{user_settings_personal_access_tokens_path}/)
       end
 
+      it_behaves_like 'a plain-text email with an unpunctuated settings URL', :user_settings_personal_access_tokens_url
+
       it 'includes the email reason' do
         is_expected.to have_body_text %r{You're receiving this email because of your account on <a .*>localhost</a>}
       end
@@ -469,17 +607,15 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
 
     context 'when invalid' do
       context 'when user does not exist' do
-        it do
+        it 'does not send an email' do
           expect { Notify.access_token_rotated_email(nil, token.name) }.not_to change { ActionMailer::Base.deliveries.count }
         end
       end
 
       context 'when user is not active' do
-        before do
-          user.block!
-        end
+        let(:user) { build_stubbed(:user, state: 'blocked') }
 
-        it do
+        it 'does not send an email' do
           expect { Notify.access_token_rotated_email(user, token.name) }.not_to change { ActionMailer::Base.deliveries.count }
         end
       end
@@ -487,7 +623,6 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
   end
 
   describe 'SSH key notification' do
-    let_it_be_with_reload(:user) { create(:user) }
     let_it_be(:fingerprints) { ["aa:bb:cc:dd:ee:zz"] }
 
     shared_examples 'is sent to the user' do
@@ -507,7 +642,9 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
     end
 
     shared_examples 'includes the email reason' do
-      it { is_expected.to have_body_text %r{You're receiving this email because of your account on <a .*>localhost</a>} }
+      it 'explains why the user received the email' do
+        is_expected.to have_body_text %r{You're receiving this email because of your account on <a .*>localhost</a>}
+      end
     end
 
     shared_examples 'valid use case' do
@@ -517,18 +654,17 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
       it_behaves_like 'is sent to the user'
       it_behaves_like 'includes a link to ssh key page'
       it_behaves_like 'includes the email reason'
+      it_behaves_like 'a plain-text email with an unpunctuated settings URL', :user_settings_ssh_keys_url
     end
 
     shared_examples 'does not send email' do
-      it do
+      it 'does not send an email' do
         expect { subject }.not_to change { ActionMailer::Base.deliveries.count }
       end
     end
 
     shared_context 'block user' do
-      before do
-        user.block!
-      end
+      let(:user) { build_stubbed(:user, state: 'blocked') }
     end
 
     context 'notification email for expired ssh key' do
@@ -565,7 +701,8 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
         include_examples 'valid use case'
 
         it_behaves_like 'has the correct subject', /Your SSH key expires soon/
-        it_behaves_like 'has the correct body text', /SSH keys with the following fingerprints are scheduled to expire soon/
+        it_behaves_like 'has the correct body text',
+          /SSH keys with the following fingerprints are scheduled to expire soon/
       end
 
       context 'when invalid' do
@@ -586,8 +723,21 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
     end
   end
 
+  describe 'notification footer without a project', feature_category: :notifications do
+    subject(:footer_marker) do
+      Nokogiri::HTML((email.html_part || email).body.decoded)
+        .at_css('.footer span:contains("Notification message regarding")').text.strip
+    end
+
+    let(:email) { Notify.ssh_key_expiring_soon_email(user, ['aa:bb:cc:dd:ee:zz']) }
+    let(:marker_prefix) { "Notification message regarding #{user_settings_ssh_keys_url} at " }
+
+    it 'uses a random marker' do
+      expect(footer_marker).to match(/\A#{Regexp.escape(marker_prefix)}\h{32}\z/)
+    end
+  end
+
   describe 'user unknown sign in email' do
-    let_it_be_with_reload(:user) { create(:user) }
     let(:ip) { '169.0.0.1' }
     let(:current_time) { Time.current }
     let(:country) { 'Germany' }
@@ -647,7 +797,7 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
     end
 
     context 'when two factor authentication is enabled' do
-      let(:user) { create(:user, :two_factor) }
+      let(:user) { build_stubbed(:user, otp_required_for_login: true) }
 
       it 'does not mention two factor authentication' do
         expect(Notify.unknown_sign_in_email(user, ip, current_time))
@@ -657,7 +807,7 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
   end
 
   describe 'user attempted sign in with wrong 2FA OTP email' do
-    let_it_be_with_reload(:user) { create(:user) }
+    let_it_be(:user) { build_stubbed(:user) }
     let_it_be(:ip) { '169.0.0.1' }
     let_it_be(:current_time) { Time.current }
     let_it_be(:email) { Notify.two_factor_otp_attempt_failed_email(user, ip, current_time) }
@@ -690,8 +840,6 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
   end
 
   describe 'enabled two-factor authentication emails' do
-    let_it_be_with_reload(:user) { create(:user) }
-
     describe 'Passkey' do
       subject { Notify.enabled_two_factor_webauthn_email(user, 'MacBook Touch ID', :passkey) }
 
@@ -758,8 +906,6 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
   end
 
   describe 'disabled two-factor authentication emails' do
-    let_it_be_with_reload(:user) { create(:user) }
-
     describe 'Two Factor' do
       subject { Notify.disabled_two_factor_email(user) }
 
@@ -850,8 +996,7 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
   end
 
   describe 'added a new email address' do
-    let_it_be_with_reload(:user) { create(:user) }
-    let_it_be(:email) { create(:email, user: user) }
+    let(:email) { build_stubbed(:email, user: user) }
 
     subject { Notify.new_email_address_added_email(user, email) }
 
@@ -872,39 +1017,11 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
     end
   end
 
-  describe 'SAML extern_uid changed' do
-    let_it_be_with_reload(:user) { create(:user) }
-    let(:group_name) { 'My Group' }
-
-    subject { Notify.saml_extern_uid_changed_email(user, group_name) }
-
-    it_behaves_like 'an email sent from GitLab'
-    it_behaves_like 'it should not have Gmail Actions links'
-    it_behaves_like 'a user cannot unsubscribe through footer link'
-
-    it 'is sent to the user' do
-      is_expected.to deliver_to user.email
-    end
-
-    it 'has the correct subject' do
-      is_expected.to have_subject(/SAML authentication identifier changed/i)
-    end
-
-    it 'includes the group name' do
-      is_expected.to have_body_text(/My Group/)
-    end
-
-    it 'includes the re-link instruction' do
-      is_expected.to have_body_text(/sign in with your GitLab credentials/)
-    end
-  end
-
   describe 'awarded a new achievement' do
-    let_it_be(:group) { create(:group) }
-    let_it_be_with_reload(:user) { create(:user) }
-    let_it_be(:achievement) { create(:achievement, namespace: group) }
-    let_it_be(:user_achievement) do
-      create(:user_achievement, user: user, achievement: achievement, show_on_profile: false)
+    let(:group) { build_stubbed(:group) }
+    let(:achievement) { build_stubbed(:achievement, namespace: group) }
+    let(:user_achievement) do
+      build_stubbed(:user_achievement, user: user, achievement: achievement, show_on_profile: false)
     end
 
     subject { Notify.new_achievement_email(user, achievement, user_achievement) }
@@ -933,7 +1050,24 @@ RSpec.describe Emails::Profile, feature_category: :user_profile do
       is_expected.to have_body_text('simply ignore this email')
     end
 
+    context 'when the achievement was already accepted' do
+      let(:user_achievement) do
+        build_stubbed(:user_achievement, user: user, achievement: achievement, show_on_profile: true)
+      end
+
+      it 'does not include an accept link' do
+        is_expected.not_to have_body_text(%r{awarded_achievements/.*/accept})
+      end
+
+      it 'does not include the ignore message' do
+        is_expected.not_to have_body_text('simply ignore this email')
+      end
+    end
+
     context 'when award message is present' do
+      let_it_be(:group) { create(:group) }
+      let_it_be_with_reload(:user) { create(:user) }
+      let_it_be(:achievement) { create(:achievement, namespace: group) }
       let_it_be(:user_achievement) do
         create(:user_achievement, user: user, achievement: achievement, award_message: 'For outstanding work')
       end

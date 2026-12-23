@@ -41,8 +41,8 @@ RSpec.describe Resolvers::Vulnerabilities::ScannersResolver, feature_category: :
     context 'when listing scanners for instance dashboard' do
       let(:vulnerable) { nil }
 
-      before do
-        project_with_no_group.add_developer(current_user)
+      before_all do
+        project_with_no_group.add_developer(user)
       end
 
       it { is_expected.to contain_exactly(Representation::VulnerabilityScannerEntry.new(vulnerability_scanner_2, finding_2.report_type)) }

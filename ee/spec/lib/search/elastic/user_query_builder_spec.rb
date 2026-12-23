@@ -91,20 +91,6 @@ RSpec.describe ::Search::Elastic::UserQueryBuilder, :elastic_helpers, feature_ca
         end
       end
     end
-
-    describe 'count_only' do
-      context 'when count_only is true' do
-        let(:options) { base_options.merge(count_only: true) }
-
-        it 'sets size to 0, retains fuzzy queries, and applies forbidden state filter' do
-          result = build
-
-          expect(result).to include(size: 0)
-          assert_names_in_query(result,
-            with: %w[user:fuzzy:name user:fuzzy:username user:fuzzy:public_email filters:not_forbidden_state])
-        end
-      end
-    end
   end
 
   it_behaves_like 'a sorted query'

@@ -4,16 +4,6 @@ require 'spec_helper'
 
 RSpec.describe Admin::IdentitiesHelper, feature_category: :system_access do
   let_it_be(:group) { create(:group) }
-  let_it_be(:saml_provider) { create(:saml_provider, group: group) }
-  let_it_be(:saml_identity) do
-    create(:identity, provider: 'group_saml', saml_provider_id: saml_provider.id, extern_uid: 'saml-uid')
-  end
-
-  let_it_be(:ldap_identity) do
-    create(:identity, extern_uid: 'without-saml-uid')
-  end
-
-  let_it_be(:user_without_scim_identities) { create(:user) }
 
   let_it_be(:user_with_scim_identities) { create(:user) }
   let_it_be(:scim_identity) do
@@ -23,6 +13,14 @@ RSpec.describe Admin::IdentitiesHelper, feature_category: :system_access do
   let_it_be(:instance_scim_identity) do
     create(:scim_identity, group: nil, extern_uid: 'scim-uid', user: user_with_scim_identities)
   end
+
+  let(:user_without_scim_identities) { build_stubbed(:user) }
+  let(:saml_provider) { build_stubbed(:saml_provider, group: group) }
+  let(:saml_identity) do
+    build_stubbed(:identity, provider: 'group_saml', saml_provider: saml_provider, extern_uid: 'saml-uid')
+  end
+
+  let(:ldap_identity) { build_stubbed(:identity, extern_uid: 'without-saml-uid') }
 
   describe '#provider_id_cell_testid' do
     context 'without SAML provider ID' do

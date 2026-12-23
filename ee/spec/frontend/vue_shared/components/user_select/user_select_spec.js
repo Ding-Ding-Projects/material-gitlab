@@ -27,7 +27,7 @@ describe('User select dropdown - EE', () => {
   let fakeApollo;
 
   const findUnselectedParticipants = () => wrapper.findAllByTestId('unselected-participant');
-  const findSelectedParticipants = () => wrapper.findAllByTestId('selected-participant');
+  const findSelectedParticipants = () => wrapper.findAllComponentsByTestId('selected-participant');
 
   const participantsQueryHandlerSuccess = jest.fn().mockResolvedValue(participantsQueryResponse);
 
@@ -181,7 +181,7 @@ describe('User select dropdown - EE', () => {
       });
 
       it('allows disabled user to be removed', async () => {
-        findSelectedParticipants().at(0).trigger('click');
+        findSelectedParticipants().at(0).vm.$emit('click', new MouseEvent('click'));
         await nextTick();
 
         expect(wrapper.emitted('input')).toEqual([[[]]]);

@@ -19,7 +19,6 @@ module SecretsManagement
             { name: "rid", expression: %q(('role_id' in claims) ? string(claims['role_id']) : "") },
             { name: "expected_pid", expression: %("#{project_id}") },
             { name: "pid", expression: %q(('project_id' in claims) ? string(claims['project_id']) : "") },
-            { name: "grps", expression: %q(('groups' in claims) ? claims['groups'] : []) },
             { name: "who", expression: %q(uid != "" ? "gitlab-user:" + uid : "gitlab-user:anonymous") },
             { name: "aud", expression: %q(('aud' in claims) ? claims['aud'] : "") },
             { name: "expected_aud", expression: %("#{aud}") },
@@ -57,7 +56,6 @@ module SecretsManagement
               policies:
                 (uid  != "" ? [base + "/direct/user_"        + uid]  : []) +
                 (mrid != "" ? [base + "/direct/member_role_" + mrid] : []) +
-                grps.map(g, base + "/direct/group_" + string(g)) +
                 (rid  != "" ? [base + "/roles/"              + rid]  : []),
               metadata: {
                 "correlation_id": correlation_id,

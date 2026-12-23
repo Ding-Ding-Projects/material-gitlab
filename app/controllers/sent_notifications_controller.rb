@@ -16,7 +16,7 @@ class SentNotificationsController < ApplicationController
   def unsubscribe
     return render_expired_link unless unsubscribe_prerequisites_met?
 
-    unsubscribe_and_redirect if current_user || params[:force] || request.post?
+    unsubscribe_and_redirect if current_user || params.permit(:force)[:force] || request.post?
   end
 
   protected
@@ -29,7 +29,8 @@ class SentNotificationsController < ApplicationController
   private
 
   def sent_notification
-    SentNotification.for(params[:id], params[:namespace_id])
+    permitted = params.permit(:id, :namespace_id)
+    SentNotification.for(permitted[:id], permitted[:namespace_id])
   end
   strong_memoize_attr :sent_notification
 
@@ -51,7 +52,7 @@ class SentNotificationsController < ApplicationController
     flash[:notice] = _("You have been unsubscribed from this thread.")
 
     if current_user
-      if current_user.can?(:"read_#{noteable.class.to_ability_name}", noteable)
+      if Ability.allowed?(current_user, :"read_#{noteable.class.to_ability_name}", noteable)
         redirect_to noteable_path(noteable)
       else
         redirect_to root_path

@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
 group: Security Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 脆弱性API
 description: GitLabの脆弱性をREST APIで管理します（非推奨）。取得、確認、解決、無視、および元に戻す操作をサポートします。代わりにGraphQLを使用します。
 ---

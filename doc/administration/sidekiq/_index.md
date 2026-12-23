@@ -1,7 +1,7 @@
 ---
-stage: Tenant Scale
-group: Tenant Services
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Async
+group: Async
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Configure an external Sidekiq instance
 description: Configure an external Sidekiq instance.
 ---
@@ -13,7 +13,7 @@ description: Configure an external Sidekiq instance.
 
 {{< /details >}}
 
-You can configure an external Sidekiq instance by using the Sidekiq that's bundled in the GitLab package. Sidekiq requires connection to the Redis,
+You can configure an external Sidekiq instance by using the Sidekiq that's bundled in the GitLab package. Sidekiq requires a connection to the Redis,
 PostgreSQL, and Gitaly instances.
 
 ## Configure TCP access for PostgreSQL, Gitaly, and Redis on the GitLab instance
@@ -91,25 +91,31 @@ To set up multiple Sidekiq nodes:
 If you're using the container registry and it's running on a different
 node than Sidekiq, follow the steps below.
 
-1. Edit `/etc/gitlab/gitlab.rb`, and configure the registry URL:
+1. Enable the registry:
 
-   ```ruby
+```ruby
+   gitlab_rails['registry_enabled'] = true
+```
+
+1. Configure the registry URL:
+
+```ruby
    gitlab_rails['registry_api_url'] = "https://registry.example.com"
-   ```
+```
 
 1. Reconfigure GitLab:
 
-   ```shell
+```shell
    sudo gitlab-ctl reconfigure
-   ```
+```
 
-1. In the instance where container registry is hosted, copy the `registry.key`
+1. In the instance where the container registry is hosted, copy the `registry.key`
    file to the Sidekiq node.
 
 ## Configure the Sidekiq metrics server
 
 If you want to collect Sidekiq metrics, enable the Sidekiq metrics server.
-To make metrics available from `localhost:8082/metrics`:
+Metrics become available from `localhost:8082/metrics`.
 
 To configure the metrics server:
 

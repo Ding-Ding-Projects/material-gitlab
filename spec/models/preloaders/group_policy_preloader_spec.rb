@@ -29,7 +29,7 @@ RSpec.describe Preloaders::GroupPolicyPreloader, feature_category: :groups_and_p
   end
 
   def authorize_all_groups(current_user, group_list = base_groups)
-    group_list.each { |group| current_user.can?(:read_group, group) }
+    group_list.each { |group| Ability.allowed?(current_user, :read_group, group) }
   end
 
   def preload_groups_for_policy(current_user, group_list = base_groups)

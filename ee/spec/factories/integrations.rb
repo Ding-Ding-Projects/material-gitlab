@@ -37,6 +37,18 @@ FactoryBot.define do
     token { 'git_guardian-token' }
   end
 
+  factory :workday_integration, class: 'Integrations::Workday' do
+    project { nil }
+    group
+    active { true }
+    people_report_url { 'https://workday.example.com/ccx/service/customreport2/acme/owner/people?format=json' }
+    workforce_units_report_url { 'https://workday.example.com/ccx/service/customreport2/acme/owner/units?format=json' }
+    token_url { 'https://workday.example.com/ccx/oauth2/acme/token' }
+    client_id { 'workday-client-id' }
+    client_secret { 'workday-client-secret' }
+    refresh_token { 'workday-refresh-token' }
+  end
+
   factory :amazon_q_integration, class: 'Integrations::AmazonQ' do
     type { 'Integrations::AmazonQ' }
     active { true }

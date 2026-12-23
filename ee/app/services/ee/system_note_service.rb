@@ -142,6 +142,10 @@ module EE
       issuables_service(noteable, noteable.project, user).change_checkin_reminder_note
     end
 
+    def change_workplan_note(noteable, user, change)
+      issuables_service(noteable, noteable.project, user).change_workplan_note(change)
+    end
+
     def approvals_reset(noteable, user, cause, approvers)
       merge_requests_service(noteable, noteable.project, user).approvals_reset(cause, approvers)
     end
@@ -150,20 +154,32 @@ module EE
       merge_requests_service(noteable, noteable.project, user).override_requested_changes(event)
     end
 
+    def override_removed_by_requested_changes(noteable, user)
+      merge_requests_service(noteable, noteable.project, user).override_removed_by_requested_changes
+    end
+
     def amazon_q_called(noteable, user, event)
       issuables_service(noteable, noteable.project, user).amazon_q_called(event)
     end
 
-    def agent_session_started(noteable, project, session_id, trigger_source, service_account_user)
-      agents_service(noteable, project).agent_session_started(session_id, trigger_source, service_account_user)
+    def agent_session_started(noteable, project, workflow, trigger_source, note_author)
+      agents_service(noteable, project).agent_session_started(workflow, trigger_source, note_author)
     end
 
-    def agent_session_completed(noteable, project, session_id, service_account_user)
-      agents_service(noteable, project).agent_session_completed(session_id, service_account_user)
+    def agent_session_completed(noteable, project, workflow, note_author)
+      agents_service(noteable, project).agent_session_completed(workflow, note_author)
     end
 
-    def agent_session_failed(noteable, project, session_id, service_account_user, reason = nil)
-      agents_service(noteable, project).agent_session_failed(session_id, service_account_user, reason)
+    def agent_session_failed(noteable, project, workflow, note_author)
+      agents_service(noteable, project).agent_session_failed(workflow, note_author)
+    end
+
+    def agent_session_stopped(noteable, project, workflow, note_author)
+      agents_service(noteable, project).agent_session_stopped(workflow, note_author)
+    end
+
+    def decision_recorded(decision, author)
+      decisions_service(decision.work_item, author).decision_recorded(decision)
     end
 
     private
@@ -198,6 +214,10 @@ module EE
 
     def agents_service(noteable, project)
       ::SystemNotes::AgentsService.new(noteable: noteable, container: project)
+    end
+
+    def decisions_service(work_item, author)
+      ::SystemNotes::DecisionsService.new(noteable: work_item, container: work_item.resource_parent, author: author)
     end
   end
 end

@@ -134,7 +134,7 @@ RSpec.describe 'UserAddOnAssignmentRemove', feature_category: :seat_cost_managem
   end
 
   shared_examples 'success response' do
-    it 'returns expected response' do
+    it 'removes the assignment and records the signed-in user on the destroy version' do
       allow(Gitlab::AppLogger).to receive(:info)
 
       expect(Gitlab::AppLogger).to receive(:info).with(
@@ -148,6 +148,9 @@ RSpec.describe 'UserAddOnAssignmentRemove', feature_category: :seat_cost_managem
         post_graphql_mutation(mutation, current_user: current_user)
       end.to change { add_on_purchase.assigned_users.where(user: remove_user).count }.by(-1)
 
+      versions = GitlabSubscriptions::UserAddOnAssignmentVersion
+        .where(purchase_id: add_on_purchase.id, user_id: remove_user.id, event: 'destroy')
+      expect(versions.pluck(:whodunnit)).to contain_exactly(current_user.id.to_s)
       expect(mutation_response['errors']).to eq([])
       expect(mutation_response['addOnPurchase']).to eq(expected_response)
       expect(mutation_response["user"]).to include(
@@ -158,7 +161,7 @@ RSpec.describe 'UserAddOnAssignmentRemove', feature_category: :seat_cost_managem
     end
 
     it 'expires the cache key for that user', :use_clean_rails_redis_caching do
-      cache_key = remove_user.duo_pro_cache_key_formatted
+      cache_key = ::Ai::UserAuthorizer.duo_pro_cache_key_formatted(remove_user.id)
       Rails.cache.write(cache_key, true, expires_in: 1.hour)
 
       expect do

@@ -13,6 +13,10 @@ module Security
       worker_resource_boundary :cpu
 
       concurrency_limit -> { 1000 }
+      concurrency_limit_scope :root_namespace, max_percentage: 0.5,
+        enabled: -> {
+          Feature.enabled?(:scan_execution_policies_create_pipeline_worker_concurrency_limit_scope, :instance)
+        }
 
       def perform(project_id, current_user_id, schedule_id, branch)
         project = Project.find_by_id(project_id)

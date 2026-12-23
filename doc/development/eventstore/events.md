@@ -1,7 +1,7 @@
 ---
 stage: none
 group: none
-info: "To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>"
+info: "To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>"
 title: Event store event index
 ---
 
@@ -35,25 +35,25 @@ To find subscribers, search the subscription files under
 
 | Event | Feature category | Edition | Description |
 |-------|-----------------|---------|-------------|
-| `Ai::ActiveContext::Code::CreateEnabledNamespaceEvent` | `global_search` | EE | Published to trigger creation of Ai::ActiveContext::Code::EnabledNamespace records for namespaces eligible for code indexing. Re-emitted by the subscriber worker to continue batched processing across event invocations. |
-| `Ai::ActiveContext::Code::MarkRepositoryAsPendingDeletionEvent` | `global_search` | EE | Published to mark Ai::ActiveContext::Code::Repository records as pending deletion when their enabled namespace is gone, Duo features are disabled, or there has been no recent activity. Re-emitted by the subscriber worker to continue batched processing. |
-| `Ai::ActiveContext::Code::MarkRepositoryAsReadyEvent` | `global_search` | EE | Published to mark Ai::ActiveContext::Code::Repository records whose embedding indexing has completed as ready, by checking the search index for the presence of expected embedding fields. |
-| `Ai::ActiveContext::Code::ProcessInvalidEnabledNamespaceEvent` | `global_search` | EE | Published to remove Ai::ActiveContext::Code::EnabledNamespace records that are no longer eligible (e.g. expired SaaS subscriptions or instances without AI features). Re-emitted by the subscriber worker to continue batched processing. |
-| `Ai::ActiveContext::Code::ProcessPendingEnabledNamespaceEvent` | `global_search` | EE | Published to process the next pending Ai::ActiveContext::Code::EnabledNamespace by enrolling its eligible projects as Ai::ActiveContext::Code::Repository records. Re-emitted by the subscriber worker while pending namespaces remain. |
-| `Ai::DuoWorkflows::WorkflowFinishedEvent` | `duo_agent_platform` | EE | Published when a Duo workflow transitions to :finished (the agent completed successfully). Only emitted for messaging-triggered workflows. Deferred via run_after_commit. |
+| `Ai::ActiveContext::Code::CreateEnabledNamespaceEvent` | `semantic_code_search` | EE | Published to trigger creation of Ai::ActiveContext::Code::EnabledNamespace records for namespaces eligible for code indexing. Re-emitted by the subscriber worker to continue batched processing across event invocations. |
+| `Ai::ActiveContext::Code::MarkRepositoryAsPendingDeletionEvent` | `semantic_code_search` | EE | Published to mark Ai::ActiveContext::Code::Repository records as pending deletion when their enabled namespace is gone, Duo features are disabled, or there has been no recent activity. Re-emitted by the subscriber worker to continue batched processing. |
+| `Ai::ActiveContext::Code::MarkRepositoryAsReadyEvent` | `semantic_code_search` | EE | Published to mark Ai::ActiveContext::Code::Repository records whose embedding indexing has completed as ready, by checking the search index for the presence of expected embedding fields. |
+| `Ai::ActiveContext::Code::ProcessInvalidEnabledNamespaceEvent` | `semantic_code_search` | EE | Published to remove Ai::ActiveContext::Code::EnabledNamespace records that are no longer eligible (e.g. expired SaaS subscriptions or instances without AI features). Re-emitted by the subscriber worker to continue batched processing. |
+| `Ai::ActiveContext::Code::ProcessPendingEnabledNamespaceEvent` | `semantic_code_search` | EE | Published to process the next pending Ai::ActiveContext::Code::EnabledNamespace by enrolling its eligible projects as Ai::ActiveContext::Code::Repository records. Re-emitted by the subscriber worker while pending namespaces remain. |
+| `Ai::DuoWorkflows::WorkflowApprovalRequiredEvent` | `duo_agent_platform` | EE | Published when a Duo workflow pauses in :tool_call_approval_required (the agent needs a human decision). Only emitted for messaging-triggered workflows. Deferred via run_after_commit. |
+| `Ai::DuoWorkflows::WorkflowFailedEvent` | `duo_agent_platform` | EE | Published when a Duo agent session ends early. It currently carries both a drop and a stop, for messaging-triggered sessions only, told apart by status_event. A future release moves a stop onto WorkflowStoppedEvent. Deferred via run_after_commit. |
+| `Ai::DuoWorkflows::WorkflowFinishedCloudEvent` | `duo_agent_platform` | EE | Published when a Duo agent session completes successfully. Published for every session, whatever flow it runs, so subscribers filter themselves. Will replace WorkflowFinishedEvent. Deferred via run_after_commit. |
+| `Ai::DuoWorkflows::WorkflowFinishedEvent` | `duo_agent_platform` | EE | Published when a Duo workflow transitions to :finished (the agent completed successfully). Only emitted for messaging-triggered workflows. Deferred via run_after_commit. Deprecated, replaced by WorkflowFinishedCloudEvent. |
+| `Ai::DuoWorkflows::WorkflowInputRequiredEvent` | `duo_agent_platform` | EE | Published when a Duo workflow pauses in :input_required (the agent has answered and waits for the user's next message). Only emitted for messaging-triggered workflows. Deferred via run_after_commit. |
 | `Ai::DuoWorkflows::WorkflowStartedEvent` | `duo_agent_platform` | EE | Published when a Duo workflow first transitions to :running (the agent has begun executing). Only emitted for messaging-triggered workflows. Deferred via run_after_commit. |
+| `Ai::DuoWorkflows::WorkflowStoppedEvent` | `duo_agent_platform` | EE | Published when a user cancels a Duo agent session. Nothing publishes or subscribes to it until [this merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/256963); the class ships first so that every node can read it before any node queues one. Deferred via run_after_commit. |
+| `Ai::DuoWorkflows::WorkflowTurnEndedEvent` | `duo_agent_platform` | EE | Published when a turn of a Duo session ends with an answer and the session rests at :idle for the next message. Carries the turn's final checkpoint, so a late delivery still posts that turn's answer. Only emitted while the session's callback context answers the turn that ended. Built inside the status transition, published via run_after_commit. |
 
 ## Analytics
 
 | Event | Feature category | Edition | Description |
 |-------|-----------------|---------|-------------|
 | `Analytics::ClickHouseForAnalyticsEnabledEvent` | `value_stream_management` | EE | Published when the instance-wide setting `use_clickhouse_for_analytics` is toggled on, signalling that ClickHouse-backed analytics has just been enabled so downstream backfill jobs can run. |
-
-## Cd
-
-| Event | Feature category | Edition | Description |
-|-------|-----------------|---------|-------------|
-| `Cd::ArtifactPublishedEvent` | `continuous_delivery` | EE | Published when a new artifact version is available for a GitLab CD artifact source, so subscribers can create the corresponding cd_versions. Source-agnostic by design - today it is bridged from container registry pushes, but external artifact sources can publish the same event later. |
 
 ## Ci
 
@@ -81,7 +81,8 @@ To find subscribers, search the subscription files under
 
 | Event | Feature category | Edition | Description |
 |-------|-----------------|---------|-------------|
-| `GitlabSubscriptions::RenewedEvent` | `subscription_management` | CE | Published when a GitLab subscription is renewed. Fires only on genuine renewals — both start_date and end_date must change in the same update, with the new start_date >= the previous end_date. Deferred via run_after_commit. |
+| `GitlabSubscriptions::RenewedCloudEvent` | `subscription_management` | CE | CloudEvent published when a GitLab subscription is renewed. Fires only on genuine renewals - both start_date and end_date must change in the same update, with the new start_date >= the previous end_date. |
+| `GitlabSubscriptions::RenewedEvent` | `subscription_management` | CE | Published when a GitLab subscription is renewed. Fires only on genuine renewals - both start_date and end_date must change in the same update, with the new start_date >= the previous end_date. Deferred via run_after_commit. |
 
 ## Groups
 
@@ -100,17 +101,17 @@ To find subscribers, search the subscription files under
 
 | Event | Feature category | Edition | Description |
 |-------|-----------------|---------|-------------|
-| `Members::AcceptedInviteEvent` | `user_management` | CE | Published when a user accepts a membership invitation to a group or project. |
-| `Members::DestroyedEvent` | `user_management` | CE | Published after a member record is removed from a group or project. Fires once per user per destroy operation; not published on recursive cascades (for example, when a parent group destroy removes child memberships). Deferred via run_after_commit_or_now. |
-| `Members::MembersAddedEvent` | `user_management` | CE | Published after one or more members are added to a group or project. A single event carries all successfully created user IDs; skipped entirely when every invited user fails validation. |
-| `Members::MembershipModifiedByAdminEvent` | `seat_cost_management` | EE | Published when an admin creates or promotes a member to a billable role while member-promotion-management is enabled, so pending approval workflows can be processed. |
+| `Members::AcceptedInviteCloudEvent` | `user_management` | CE | CloudEvent published when a user accepts a membership invitation to a group or project. |
+| `Members::AddedCloudEvent` | `user_management` | CE | CloudEvent published after one or more members are added to a group or project. A single event carries all successfully created user IDs; skipped entirely when every invited user fails validation. |
+| `Members::DestroyedCloudEvent` | `user_management` | CE | CloudEvent published after a member record is removed from a group or project. Fires once per user per destroy operation; not published on recursive cascades (for example, when a parent group destroy removes child memberships). Deferred via run_after_commit_or_now. |
+| `Members::MembershipModifiedByAdminCloudEvent` | `seat_cost_management` | EE | CloudEvent published when an admin creates or promotes a member to a billable role while member-promotion-management is enabled, so pending approval workflows can be processed. |
 | `Members::UpdatedCloudEvent` | `user_management` | CE | CloudEvent published after one or more member access levels are updated. Skipped on no-op updates (empty members array). |
-| `Members::UpdatedEvent` | `user_management` | CE | Published after one or more member access levels are updated. Skipped on no-op updates (empty members array). |
 
 ## Merge Requests
 
 | Event | Feature category | Edition | Description |
 |-------|-----------------|---------|-------------|
+| `MergeRequests::AfterCreateCloudEvent` | `code_suggestions` | CE | Published when a newly created merge request is ready for automation, with its diff built and its code-owner approval rules synced against it. Backs the **created** action for the `merge_request` trigger on the GitLab Duo Agent Platform. Uses the CloudEvents v1.0 envelope, and fires for draft merge requests too. |
 | `MergeRequests::ApprovalsResetEvent` | `code_review_workflow` | EE | Published when existing approvals on a merge request are reset, typically because new commits were pushed or other state changes invalidated prior approvals. |
 | `MergeRequests::ApprovedCloudEvent` | `code_suggestions` | CE | Published when a merge request receives all required approvals. CloudEvent counterpart of the legacy ApprovedEvent, using the CloudEvents v1.0 envelope with a richer payload that includes merge_request IID, project ID, and organization context. |
 | `MergeRequests::ApprovedEvent` | `code_review_workflow` | CE | Published when a user approves a merge request. Fires only when the approving user is eligible (not the author, satisfies any approval rules), the MR is not already merged, and the approval record is persisted. |
@@ -118,20 +119,21 @@ To find subscribers, search the subscription files under
 | `MergeRequests::AutoMerge::TitleDescriptionUpdateEvent` | `code_review_workflow` | CE | Published when an MR title or description changes while auto-merge is enabled and the project has merge_request_title_regex configured. Does not fire for description-only changes unless EE Jira-key detection also triggers. |
 | `MergeRequests::ClosedEvent` | `code_review_workflow` | EE | Published when a merge request is closed, so EE subscribers (such as security policy workers) can react to the state change. |
 | `MergeRequests::CodeConflictEvent` | `code_review_workflow` | CE | Published when a merge request cannot be merged due to a code conflict. Only fires when the conflict notification condition is met. |
-| `MergeRequests::CreatedEvent` | `code_review_workflow` | EE | Published when a new merge request is created and prepared, so EE subscribers can react to the new merge request. |
-| `MergeRequests::DiscussionsResolvedEvent` | `code_review_workflow` | CE | Published when resolving a discussion brings an auto-merge-enabled MR to a fully resolved state (mergeable_discussions_state? becomes true). Does not fire on every resolution — only when the resolution unblocks auto-merge. |
+| `MergeRequests::CoverageCheckPassedCloudEvent` | `code_review_workflow` | EE | Published when a head pipeline's coverage clears the merge request's Coverage-Check approval rule, so the rule no longer requires approval. |
+| `MergeRequests::DiscussionsResolvedEvent` | `code_review_workflow` | CE | Published when resolving a discussion brings an auto-merge-enabled MR to a fully resolved state (mergeable_discussions_state? becomes true). Does not fire on every resolution - only when the resolution unblocks auto-merge. |
 | `MergeRequests::DraftNotePublishedEvent` | `code_review_workflow` | CE | Published when a draft note (pending review comment) is published on a merge request. |
 | `MergeRequests::DraftStateChangeEvent` | `code_review_workflow` | CE | Published when an MR title update toggles the "Draft:" prefix and the draft status actually changes. Title updates that leave the draft state unchanged do not fire it. |
 | `MergeRequests::ExternalStatusCheckPassedEvent` | `compliance_management` | EE | Published when an external status check response transitions to the passed state for a merge request. |
-| `MergeRequests::MergeRequestPreparedEvent` | `code_review_workflow` | CE | Represents a merge request ref being prepared after a push. Carries the project, user, old/new revisions, and the ref name. Not currently published anywhere in the codebase. |
 | `MergeRequests::MergeableEvent` | `code_review_workflow` | CE | Published when an asynchronous mergeability check completes with both auto_merge_enabled? and mergeability_checks_pass? true (typically after approvals become sufficient). |
+| `MergeRequests::MergedCloudEvent` | `code_suggestions` | CE | Published when a merge request is merged. CloudEvent counterpart of the legacy MergedEvent, using the CloudEvents v1.0 envelope with the acting user (who merged the MR) embedded in the event. |
 | `MergeRequests::MergedEvent` | `code_review_workflow` | EE | Published when a merge request has been merged and post-merge processing runs, allowing EE subscribers (such as compliance, security policy, and audit workers) to react. |
 | `MergeRequests::OverrideRequestedChangesStateEvent` | `code_review_workflow` | CE | Published when a reviewer's "requested changes" status is overridden on a merge request. |
 | `MergeRequests::PipelineCreationCompletedEvent` | `code_review_workflow` | CE | Published when an asynchronous MR-scoped pipeline creation attempt finishes. `pipeline_id` is set if a `Ci::Pipeline` row was persisted, nil if creation produced no pipeline (workflow:rules dropped, missing CI config, etc.). Used to re-trigger auto-merge when no `Ci::Pipeline.after_transition` will fire. |
+| `MergeRequests::PushedCloudEvent` | `code_review_workflow` | CE | Published once for each open merge request of a source branch when a push changes the head of the branch, after the merge request diffs are reloaded. Also published for a force push to an older commit. Not published when the push deletes the branch. Events of one push are published as a group. |
 | `MergeRequests::ReadyEvent` | `code_suggestions` | CE | Published when a merge request transitions from draft to ready status, indicating it is no longer a work in progress. |
 | `MergeRequests::ReopenedEvent` | `code_review_workflow` | EE | Published when a closed merge request is reopened, so EE subscribers can react to the state change. |
+| `MergeRequests::RequestedChangesCloudEvent` | `dap_triggers` | CE | Published for each verdict that requests changes on a merge request, also when the reviewer already requested changes. A GitLab Duo Code Review verdict has no composite actor in the envelope, so `review_workflow_id` names the review session, when Duo Code Review authorized one. |
 | `MergeRequests::UnblockedStateEvent` | `code_review_workflow` | CE | Published when the set of blocking merge requests changes (for example, a blocking MR is merged, unlinked, or added). Requires the :blocking_merge_requests feature on the target project, and only fires when the set actually differs from the previous state. |
-| `MergeRequests::UpdatedEvent` | `code_review_workflow` | EE | Published when a merge request is updated, so EE subscribers can react to changes on the merge request. |
 | `MergeRequests::ViolationsUpdatedEvent` | `security_policy_management` | EE | Published when scan result / approval policy violations on a merge request have been recalculated and persisted, so subscribers can refresh policy state. |
 
 ## Milestones
@@ -157,14 +159,20 @@ To find subscribers, search the subscription files under
 
 | Event | Feature category | Edition | Description |
 |-------|-----------------|---------|-------------|
+| `Organizations::ActivatedEvent` | `organization` | CE | Published when an organization transitions from `confirmed` to `active`. Emitted by Organizations::ActivateService after the state transition is committed, once its group and user transfers have succeeded. Not published if activation fails or is rolled back. |
+| `Organizations::ConfirmedCloudEvent` | `organization` | CE | Published when an organization transitions from `unconfirmed` to `confirmed`. Emitted by Organizations::ConfirmService after the state transition is committed. Not published if the confirmation fails or is rolled back. |
 | `Organizations::ConfirmedEvent` | `organization` | CE | Published when an organization transitions from `unconfirmed` to `confirmed`. Emitted by Organizations::ConfirmService after the state transition is committed. Not published if the confirmation fails or is rolled back. |
-| `Organizations::GroupTransferredEvent` | `organization` | CE | Published when a root group is transferred to a different organization. Fired once for the transferred group only — subscribers are responsible for traversing descendants if needed. Published via run_after_commit_or_now inside the transfer transaction, so it is never emitted on rollback. |
+| `Organizations::GroupTransferredCloudEvent` | `organization` | CE | Published once per `organization_id` change on a root group. May be delivered more than once for the same group, so subscribers must be idempotent. Descendant namespaces and projects may not have moved yet, and subscribers are responsible for traversing them if needed. Not emitted when the surrounding transaction is rolled back. |
+| `Organizations::GroupTransferredEvent` | `organization` | CE | Published once per `organization_id` change on a root group. May be delivered more than once for the same group, so subscribers must be idempotent. Descendant namespaces and projects may not have moved yet, and subscribers are responsible for traversing them if needed. Not emitted when the surrounding transaction is rolled back. |
+| `Organizations::UserTransferredEvent` | `organization` | CE | Published once per batch of users whose `organization_id` changed during an organization transfer. The users, their personal namespaces and the projects in those namespaces are moved with `update_all`, so the moved user ids travel on the event. May be delivered more than once for the same user, so subscribers must be idempotent. Not emitted when the surrounding transaction is rolled back. |
 
 ## Package Metadata
 
 | Event | Feature category | Edition | Description |
 |-------|-----------------|---------|-------------|
 | `PackageMetadata::IngestedAdvisoryEvent` | `software_composition_analysis` | CE | Published once per advisory record after package security advisories are ingested. Only fires for advisories whose published_date is within the last 14 days (PUBLISHED_ADVISORY_INTERVAL); older advisories are ingested without an event. |
+| `PackageMetadata::IngestedMalwareAdvisoryEvent` | `software_composition_analysis` | EE | Published for each malware advisory ingested inside the CVS publication-age window, so continuous vulnerability scanning can scan it against existing SBOM occurrences. Mirrors PackageMetadata::IngestedAdvisoryEvent for the malware advisory path. |
+| `PackageMetadata::MalwareAdvisoryStatusChangedEvent` | `software_composition_analysis` | EE | Published via an after-commit hook when an advisory's flagging status changes, so subscribers can re-index the affected SBOM occurrence refs and correct their malware flag. Publishes only when the advisory's flagging actually changed; unchanged re-ingestions publish nothing. |
 
 ## Packages
 
@@ -176,17 +184,14 @@ To find subscribers, search the subscription files under
 
 | Event | Feature category | Edition | Description |
 |-------|-----------------|---------|-------------|
-| `Pages::Domains::PagesDomainCreatedEvent` | `pages` | CE | Published when a custom domain is successfully added to a GitLab Pages site. |
 | `Pages::Domains::PagesDomainDeletedEvent` | `pages` | CE | Published when a custom domain is removed from a GitLab Pages site. |
-| `Pages::Domains::PagesDomainUpdatedEvent` | `pages` | CE | Published when a custom GitLab Pages domain is updated, including on ACME-order retries that reset auto_ssl_failed (retries fire only when auto_ssl_enabled and auto_ssl_failed were both true before). |
 
 ## Project Authorizations
 
 | Event | Feature category | Edition | Description |
 |-------|-----------------|---------|-------------|
 | `ProjectAuthorizations::AuthorizationsAddedEvent` | `permissions` | CE | Published after project authorization rows are inserted for one or more users. Multiple changes may be batched into a single event group. |
-| `ProjectAuthorizations::AuthorizationsChangedEvent` | `permissions` | CE | Defined to signal project authorization access-level changes. Not currently published anywhere in the codebase; a subscriber exists in EE security_subscriptions.rb but no publish call has been added yet. |
-| `ProjectAuthorizations::AuthorizationsRemovedEvent` | `permissions` | CE | Published after project authorization rows are deleted, but only for users who are truly removed — not for those whose access level merely changes (those users are excluded by comparing against authorizations being added in the same operation). Events are batched. |
+| `ProjectAuthorizations::AuthorizationsRemovedEvent` | `permissions` | CE | Published after project authorization rows are deleted, but only for users who are truly removed - not for those whose access level merely changes (those users are excluded by comparing against authorizations being added in the same operation). Events are batched. Each event carries either one `project_id` or a `project_ids` array, so subscribers must handle both. |
 
 ## Projects
 
@@ -237,7 +242,9 @@ To find subscribers, search the subscription files under
 | `Search::Zoekt::RepoMarkedAsToDeleteEvent` | `global_search` | EE | Published when Zoekt repositories that should be deleted are detected, so the subscribed worker can mark them for deletion and remove them from the index. |
 | `Search::Zoekt::RepoToIndexEvent` | `global_search` | EE | Published when Zoekt repositories pending indexing are detected, so the subscribed worker can enqueue indexing tasks for them. |
 | `Search::Zoekt::RepoToReindexEvent` | `global_search` | EE | Published when Zoekt repositories require reindexing, so the subscribed worker can enqueue reindex tasks (one event per node for parallel processing). |
+| `Search::Zoekt::RetryFailedReposEvent` | `global_search` | EE | Published once a day when Zoekt repositories are in the failed state, so a worker can move them back to pending with one retry, one batch per event. |
 | `Search::Zoekt::SaasRolloutEvent` | `global_search` | EE | Published periodically on GitLab.com to drive the SaaS rollout of Zoekt exact code search to enabled namespaces. |
+| `Search::Zoekt::TaskClaimExpiredEvent` | `global_search` | EE | Published when Zoekt indexing tasks are found holding an expired claim, so a worker can release them back to pending or fail them once retries are spent. |
 | `Search::Zoekt::TaskFailedEvent` | `global_search` | EE | Published when a Zoekt indexing task exhausts its retries and is moved to the failed state, so subscribers can react to the failure. |
 | `Search::Zoekt::TooManyReplicasEvent` | `global_search` | EE | Published when more Zoekt replicas exist for a namespace than the configured replica count, so the subscribed worker can prune the excess replicas. |
 | `Search::Zoekt::UpdateIndexUsedStorageBytesEvent` | `global_search` | EE | Published when Zoekt indices with stale used-storage statistics are detected, so the subscribed worker can refresh their `used_storage_bytes` from the underlying repositories. |
@@ -246,6 +253,8 @@ To find subscribers, search the subscription files under
 
 | Event | Feature category | Edition | Description |
 |-------|-----------------|---------|-------------|
+| `Security::PolicyConfigurationAssignedEvent` | `security_policy_management` | EE | Published when a security policy project is assigned to a project or group configuration, triggering a bulk sync of all policies. |
+| `Security::PolicyConfigurationResyncEvent` | `security_policy_management` | EE | Published when the security policies of a configuration are force resynced, triggering one sync of all policies per project. |
 | `Security::PolicyCreatedEvent` | `security_policy_management` | EE | Published when a new security policy is persisted as part of syncing a security policy project's configuration. |
 | `Security::PolicyDeletedEvent` | `security_policy_management` | EE | Published when a security policy is removed during synchronization of a security policy project's configuration. |
 | `Security::PolicyDismissalPreservedEvent` | `security_policy_management` | EE | Published when a Security::PolicyDismissal is preserved (transitioned to the `preserved` status) because it still applies to outstanding violations. |
@@ -274,6 +283,7 @@ To find subscribers, search the subscription files under
 |-------|-----------------|---------|-------------|
 | `WorkItems::BulkUpdatedEvent` | `team_planning` | CE | Published after a batch of work items is updated in bulk (for example, milestone cleared on milestone destroy, parent link changes). Each event batch covers up to EVENTS_BATCH_SIZE work items; published via publish_group. |
 | `WorkItems::CreatedEvent` | `code_suggestions` | CE | CloudEvent counterpart of WorkItemCreatedEvent, published after a work item is created. Unlike the legacy event, which fires unconditionally, this event is skipped for imports, external authors, non-human users, and work items without a project. Uses the CloudEvents v1.0 envelope and carries a richer payload including work item type and confidentiality. |
+| `WorkItems::DecisionResolvedEvent` | `team_planning` | EE | Published after a decision raised by a Duo question is resolved with an answer, so the work item description can be updated. |
 | `WorkItems::StatusChangedEvent` | `team_planning` | EE | Published when a work item status is updated. |
 | `WorkItems::WorkItemClosedEvent` | `team_planning` | EE | Published when a work item (issue or epic work item) is closed. |
 | `WorkItems::WorkItemCreatedEvent` | `team_planning` | CE | Published after a new work item (issue, task, etc.) is created. |

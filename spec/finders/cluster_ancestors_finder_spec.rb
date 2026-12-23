@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ClusterAncestorsFinder, '#execute' do
+RSpec.describe ClusterAncestorsFinder, '#execute', feature_category: :deployment_management do
   let(:group) { create(:group) }
   let(:project) { create(:project, group: group) }
   let_it_be(:user) { create(:user) }
@@ -81,7 +81,7 @@ RSpec.describe ClusterAncestorsFinder, '#execute' do
 
   context 'for an instance' do
     let(:clusterable) { Clusters::Instance.new }
-    let(:user) { create(:admin) }
+    let(:user) { build_stubbed(:admin) }
 
     context 'when admin mode is enabled', :enable_admin_mode do
       it 'returns the list of instance clusters' do
@@ -90,6 +90,9 @@ RSpec.describe ClusterAncestorsFinder, '#execute' do
     end
 
     context 'when admin mode is disabled' do
+      let(:project_cluster) { nil }
+      let(:group_cluster) { nil }
+
       it 'returns nothing' do
         is_expected.to be_empty
       end

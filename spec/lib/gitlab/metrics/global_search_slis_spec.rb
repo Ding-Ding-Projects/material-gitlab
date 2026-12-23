@@ -13,7 +13,6 @@ RSpec.describe Gitlab::Metrics::GlobalSearchSlis, feature_category: :global_sear
     let(:web_endpoint_labels) do
       [
         a_hash_including(endpoint_id: "SearchController#show"),
-        a_hash_including(endpoint_id: "SearchController#count"),
         a_hash_including(endpoint_id: "SearchController#autocomplete")
       ]
     end
@@ -169,9 +168,21 @@ RSpec.describe Gitlab::Metrics::GlobalSearchSlis, feature_category: :global_sear
   end
 
   describe '#record_apdex' do
+    let(:duration_histogram) { instance_double(Prometheus::Client::Histogram, observe: nil) }
+
     before do
       allow(::Gitlab::ApplicationContext).to receive(:current_context_attribute).with(:caller_id).and_return('end')
       allow(Gitlab::AppJsonLogger).to receive(:info)
+
+      described_class.clear_memoization(:duration_histogram)
+      allow(Gitlab::Metrics).to receive(:histogram).and_call_original
+      allow(Gitlab::Metrics).to receive(:histogram)
+        .with(:gitlab_global_search_duration_seconds, anything, anything, anything)
+        .and_return(duration_histogram)
+    end
+
+    after do
+      described_class.clear_memoization(:duration_histogram)
     end
 
     where(:search_type, :code_search, :duration_target) do
@@ -298,6 +309,186 @@ RSpec.describe Gitlab::Metrics::GlobalSearchSlis, feature_category: :global_sear
           search_scope: 'merge_requests'
         )
       end
+    end
+
+    describe 'DURATION_BUCKETS' do
+      it 'matches the literal edges, so a future edit must touch this spec' do
+        expect(described_class::DURATION_BUCKETS)
+          .to eq([0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 15, 20, 30, 45, 60])
+      end
+
+      it 'resolves below 100ms, so autocomplete and fast scopes have a computable p50' do
+        expect(described_class::DURATION_BUCKETS.count { |edge| edge < 0.1 }).to be >= 2
+      end
+
+      it 'is strictly ascending, as the Prometheus client requires' do
+        expect(described_class::DURATION_BUCKETS).to eq(described_class::DURATION_BUCKETS.uniq.sort)
+      end
+    end
+
+    context 'with the search duration histogram' do
+      it 'registers the histogram with DURATION_BUCKETS' do
+        described_class.record_apdex(
+          elapsed: 1.5,
+          search_type: 'advanced',
+          search_level: 'global',
+          search_scope: 'work_items'
+        )
+
+        expect(Gitlab::Metrics).to have_received(:histogram).with(
+          :gitlab_global_search_duration_seconds,
+          an_instance_of(String),
+          {},
+          described_class::DURATION_BUCKETS
+        )
+      end
+
+      it 'observes the elapsed time labelled by search type, level and scope' do
+        described_class.record_apdex(
+          elapsed: 3.25,
+          search_type: 'basic',
+          search_level: 'group',
+          search_scope: 'users'
+        )
+
+        expect(duration_histogram).to have_received(:observe).with(
+          { search_type: 'basic', search_level: 'group', search_scope: 'users' },
+          3.25
+        )
+      end
+
+      it 'observes autocomplete requests with nil labels' do
+        described_class.record_apdex(
+          elapsed: 0.05,
+          search_type: nil,
+          search_level: nil,
+          search_scope: nil
+        )
+
+        expect(duration_histogram).to have_received(:observe).with(
+          { search_type: nil, search_level: nil, search_scope: nil },
+          0.05
+        )
+      end
+
+      it 'registers the histogram once across requests' do
+        2.times do
+          described_class.record_apdex(
+            elapsed: 1,
+            search_type: 'basic',
+            search_level: 'project',
+            search_scope: 'blobs'
+          )
+        end
+
+        expect(Gitlab::Metrics).to have_received(:histogram)
+          .with(:gitlab_global_search_duration_seconds, anything, anything, anything).once
+        expect(duration_histogram).to have_received(:observe).twice
+      end
+
+      it 'skips the histogram observation when observe_duration is false' do
+        described_class.record_apdex(
+          elapsed: 1,
+          search_type: 'basic',
+          search_level: 'global',
+          search_scope: 'issues',
+          observe_duration: false
+        )
+
+        expect(duration_histogram).not_to have_received(:observe)
+      end
+
+      context 'when global_search_duration_histogram is disabled' do
+        before do
+          stub_feature_flags(global_search_duration_histogram: false)
+        end
+
+        it 'skips the histogram observation' do
+          described_class.record_apdex(
+            elapsed: 1,
+            search_type: 'basic',
+            search_level: 'global',
+            search_scope: 'issues'
+          )
+
+          expect(duration_histogram).not_to have_received(:observe)
+        end
+      end
+    end
+
+    context 'when the endpoint is autocomplete' do
+      before do
+        allow(::Gitlab::ApplicationContext).to receive(:current_context_attribute)
+          .with(:caller_id).and_return('SearchController#autocomplete')
+      end
+
+      # Discriminating on purpose: AUTOCOMPLETE_TARGET_S and DEFAULT_TARGET_S are
+      # both 5, so a nil-dimension example would pass even without the branch.
+      # These dimensions would resolve to ADVANCED_CODE_TARGET_S (15.52).
+      it 'scores against the autocomplete target and not the search_type branches' do
+        allow(Gitlab::Metrics::Sli::Apdex[:global_search]).to receive(:increment)
+        expect(Gitlab::AppJsonLogger).to receive(:info).with(a_hash_including(target_s: 5))
+
+        described_class.record_apdex(
+          elapsed: 4.9,
+          search_type: 'advanced',
+          search_level: 'global',
+          search_scope: 'blobs'
+        )
+      end
+    end
+  end
+
+  describe '#record_apdex with the real Prometheus client', :prometheus do
+    before do
+      allow(::Gitlab::ApplicationContext).to receive(:current_context_attribute).with(:caller_id).and_return('end')
+      allow(Gitlab::AppJsonLogger).to receive(:info)
+
+      described_class.clear_memoization(:duration_histogram)
+    end
+
+    after do
+      described_class.clear_memoization(:duration_histogram)
+    end
+
+    def observe(search_type:, search_level:, search_scope:, elapsed: 1)
+      described_class.record_apdex(
+        elapsed: elapsed,
+        search_type: search_type,
+        search_level: search_level,
+        search_scope: search_scope
+      )
+    end
+
+    it 'registers the histogram and keeps nil and non-nil label sets as distinct series' do
+      observe(search_type: 'basic', search_level: 'global', search_scope: 'work_items', elapsed: 3.25)
+      observe(search_type: nil, search_level: nil, search_scope: nil, elapsed: 0.05)
+
+      histogram = ::Prometheus::Client.registry.get(:gitlab_global_search_duration_seconds)
+
+      expect(histogram).not_to be_nil
+      expect(histogram.get(search_type: 'basic', search_level: 'global', search_scope: 'work_items')[5]).to eq(1)
+      expect(histogram.get(search_type: nil, search_level: nil, search_scope: nil)[0.1]).to eq(1)
+    end
+  end
+
+  describe '#derived_duration_target' do
+    # A scope or search type added later that derives no target fails here, rather
+    # than being silently scored against the un-derived DEFAULT_TARGET_S. Nil is
+    # the signal, not the value: the fallthrough and two chosen targets are all 5.
+    it 'derives a target for every registered label combination' do
+      labels = described_class.send(:possible_labels)
+      expect(labels).not_to be_empty # or the select below passes vacuously
+
+      fallthrough = labels.select do |label|
+        described_class.send(:derived_duration_target, label[:search_type], label[:search_scope]).nil?
+      end
+
+      expect(fallthrough).to be_empty
+    end
+
+    it 'derives nothing for a combination no branch claims' do
+      expect(described_class.send(:derived_duration_target, 'no-such-type', 'blobs')).to be_nil
     end
   end
 

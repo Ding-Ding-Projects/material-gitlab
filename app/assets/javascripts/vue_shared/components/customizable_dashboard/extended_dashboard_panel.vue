@@ -1,8 +1,9 @@
 <script>
-import { GlPopover, GlDashboardPanel } from '@gitlab/ui';
+import { GlPopover, GlDashboardPanel, GlResizeObserverDirective } from '@gitlab/ui';
 import { alertVariantIconMap } from '@gitlab/ui/src/utils/constants';
 import { isObject } from 'lodash-es';
 import { VARIANT_DANGER, VARIANT_WARNING, VARIANT_INFO } from '~/alert';
+import { sprintf, __ } from '~/locale';
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
 
 /**
@@ -19,12 +20,20 @@ export default {
     GlPopover,
     GlDashboardPanel,
   },
+  directives: {
+    GlResizeObserver: GlResizeObserverDirective,
+  },
   mixins: [glSlotsMixin],
   props: {
     title: {
       type: String,
       required: false,
       default: '',
+    },
+    titleTag: {
+      type: String,
+      required: false,
+      default: 'div',
     },
     subtitle: {
       type: String,
@@ -82,9 +91,15 @@ export default {
   data() {
     return {
       dropdownOpen: false,
+      bodyOverflows: false,
     };
   },
   computed: {
+    // The clipping body is a CSS size container, so panel content can adapt to the tile
+    // with container queries instead of measuring itself.
+    bodyContentClass() {
+      return ['dashboard-panel-body', this.bodyContentClasses].filter(Boolean).join(' ');
+    },
     borderColor() {
       return this.showAlertState ? this.$options.alertBorderColorMap[this.alertVariant] : '';
     },
@@ -103,6 +118,17 @@ export default {
     },
     showAlertPopover() {
       return this.showAlertState && !this.dropdownOpen;
+    },
+    actionsToggleText() {
+      return this.title
+        ? sprintf(__('Actions for %{title}'), { title: this.title }, false)
+        : __('Actions');
+    },
+  },
+  methods: {
+    updateBodyOverflows() {
+      const { scrollHeight, clientHeight } = this.$refs.bodyContent;
+      this.bodyOverflows = scrollHeight > clientHeight;
     },
   },
   PANEL_POPOVER_DELAY: {
@@ -126,6 +152,7 @@ export default {
   <gl-dashboard-panel
     container-class="grid-stack-item-content"
     :title="title"
+    :title-tag="titleTag"
     :subtitle="subtitle"
     :title-icon-class="alertIconClasses"
     :title-icon="displayedTitleIcon"
@@ -134,17 +161,40 @@ export default {
     :loading-delayed="loadingDelayed"
     :loading-delayed-text="__('Still loading…')"
     :actions="actions"
-    :actions-toggle-text="__('Actions')"
+    :actions-toggle-text="actionsToggleText"
     :border-color-class="borderColor"
-    :body-content-class="bodyContentClasses"
-    @dropdownOpen="dropdownOpen = true"
-    @dropdownClosed="dropdownOpen = false"
+    :body-content-class="bodyContentClass"
+    @dropdown-open="dropdownOpen = true"
+    @dropdown-closed="dropdownOpen = false"
   >
     <template v-if="glSlots().body" #body>
-      <slot name="body"></slot>
+      <!-- GlDashboardPanel's body container isn't focusable, so this wrapper does the scrolling
+           and is a tab stop while it overflows. Otherwise keyboard users can't reach content
+           the footer pushes out of view. Both sizes are observed, since either can grow. -->
+      <div
+        v-if="glSlots().footer"
+        ref="bodyContent"
+        v-gl-resize-observer="updateBodyOverflows"
+        class="dashboard-panel-body gl-h-full gl-overflow-y-auto"
+        :tabindex="bodyOverflows ? 0 : null"
+        data-testid="panel-body-scroller"
+      >
+        <div v-gl-resize-observer="updateBodyOverflows" data-testid="panel-body-scroller-inner">
+          <slot name="body" />
+        </div>
+      </div>
+      <slot v-else name="body" />
+    </template>
+    <template v-if="glSlots().footer" #footer>
+      <!-- @slot Content pinned below the panel body. -->
+      <slot name="footer" />
     </template>
     <template v-if="glSlots().filters" #filters>
-      <slot name="filters"></slot>
+      <slot name="filters" />
+    </template>
+    <template v-if="glSlots()['tooltip-content']" #info-popover-content>
+      <!-- @slot Replaces the info popover content, including the tooltip description. -->
+      <slot name="tooltip-content" />
     </template>
     <template #alert-message="{ panelId }">
       <gl-popover
@@ -161,8 +211,8 @@ export default {
       >
         <!-- @slot The panel error popover body to display when showAlertState is true. -->
         <template v-if="glSlots()['alert-popover']" #default
-          ><slot name="alert-popover"></slot
-        ></template>
+          ><slot name="alert-popover"
+        /></template>
       </gl-popover>
     </template>
   </gl-dashboard-panel>

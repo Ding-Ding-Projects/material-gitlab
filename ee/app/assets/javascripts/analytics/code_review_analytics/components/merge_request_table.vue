@@ -42,10 +42,10 @@ export default {
     formatReviewTime(hours) {
       if (hours >= 24) {
         const days = Math.floor(hours / 24);
-        return n__('1 day', '%d days', days);
+        return n__('%d day', '%d days', days);
       }
       if (hours >= 1 && hours < 24) {
-        return n__('1 hour', '%d hours', hours);
+        return n__('%d hour', '%d hours', hours);
       }
 
       return sprintf(__('%{lessThan} 1 hour'), { lessThan: '<' }, false);
@@ -57,6 +57,7 @@ export default {
       label: __('Merge Request'),
       thClass: 'w-30p',
       tdClass: 'table-col gl-flex gl-items-center @sm/panel:gl-table-cell',
+      isRowHeader: true,
     },
     {
       key: 'review_time',

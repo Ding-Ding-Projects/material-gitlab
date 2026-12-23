@@ -11,6 +11,13 @@ describe('SegmentedBar', () => {
     wrapper = shallowMountExtended(SegmentedBar, { propsData });
   };
 
+  it('renders only phrasing content so it can be nested in a button', () => {
+    createComponent({ segments: [{ count: 1 }, { count: 2 }] });
+
+    expect(wrapper.element.tagName).toBe('SPAN');
+    expect(wrapper.find('div').exists()).toBe(false);
+  });
+
   describe('with no segments', () => {
     it('renders a single full-width neutral bar', () => {
       createComponent();

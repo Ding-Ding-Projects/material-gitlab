@@ -86,8 +86,15 @@ export default {
     },
   },
   watch: {
+    activeViewerType(newVal) {
+      // Browser Back can switch the viewer without a click. Blame owns the selection while it's on
+      if (this.viewer && !this.showBlameInfo) this.viewer = newVal;
+    },
     showBlameInfo(newVal) {
-      if (!newVal && this.viewer === BLAME_VIEWER) {
+      // Blame can also be turned on through the URL, so keep the switcher in sync
+      if (newVal && this.viewer) {
+        this.viewer = BLAME_VIEWER;
+      } else if (!newVal && this.viewer === BLAME_VIEWER) {
         this.viewer = this.activeViewerType;
       }
     },
@@ -117,7 +124,7 @@ export default {
         :show-blob-size="showBlobSize"
       >
         <template v-if="glSlots().prepend" #filepath-prepend>
-          <slot name="prepend"></slot>
+          <slot name="prepend" />
         </template>
       </blob-filepath>
     </div>
@@ -132,9 +139,9 @@ export default {
         :show-viewer-toggles="Boolean(blob.simpleViewer && blob.richViewer)"
         v-on="glListeners()"
       />
-      <slot name="ee-duo-workflow-action" data-test-id="ee-duo-workflow-action"></slot>
+      <slot name="ee-duo-workflow-action" data-test-id="ee-duo-workflow-action" />
 
-      <slot name="actions"></slot>
+      <slot name="actions" />
 
       <default-actions
         :raw-path="blob.externalStorageUrl || blob.rawPath"
@@ -148,7 +155,7 @@ export default {
         @copy="proxyCopyRequest"
       >
         <template v-if="glSlots()['orbit-action']" #prepend>
-          <slot name="orbit-action"></slot>
+          <slot name="orbit-action" />
         </template>
       </default-actions>
     </div>

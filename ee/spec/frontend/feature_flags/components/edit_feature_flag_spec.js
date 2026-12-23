@@ -3,6 +3,7 @@ import MockAdapter from 'axios-mock-adapter';
 import Vue from 'vue';
 // eslint-disable-next-line no-restricted-imports
 import Vuex from 'vuex';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import FeatureFlagActions from 'ee/feature_flags/components/actions.vue';
 import waitForPromises from 'helpers/wait_for_promises';
 import { TEST_HOST } from 'spec/test_constants';
@@ -12,7 +13,6 @@ import DetailLayout from '~/vue_shared/components/detail_layout.vue';
 import BaseLayout from '~/vue_shared/components/base_layout.vue';
 import PageHeading from '~/vue_shared/components/page_heading.vue';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 
 Vue.use(Vuex);
 

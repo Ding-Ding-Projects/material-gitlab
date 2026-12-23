@@ -49,21 +49,25 @@ describe('SetupInstructions', () => {
     });
 
     describe('NextButton', () => {
-      it('emits next event when clicked and all steps checked', async () => {
-        createComponent();
+      describe('when all steps are checked', () => {
+        beforeEach(async () => {
+          findCheckboxAtIndex(0).vm.$emit('input', true);
+          findCheckboxAtIndex(1).vm.$emit('input', true);
+          findCheckboxAtIndex(2).vm.$emit('input', true);
+          findCheckboxAtIndex(3).vm.$emit('input', true);
 
-        findCheckboxAtIndex(0).vm.$emit('input', true);
-        findCheckboxAtIndex(1).vm.$emit('input', true);
-        findCheckboxAtIndex(2).vm.$emit('input', true);
-        findCheckboxAtIndex(3).vm.$emit('input', true);
+          await nextTick();
+        });
 
-        await nextTick();
-
-        expect(findNextButton().attributes('disabled')).toBeUndefined();
+        it('enables the button', () => {
+          expect(findNextButton().attributes('disabled')).toBeUndefined();
+        });
       });
 
-      it('disables button when not all steps are checked', () => {
-        expect(findNextButton().attributes().disabled).toBe('true');
+      describe('when not all steps are checked', () => {
+        it('disables button', () => {
+          expect(findNextButton().attributes().disabled).toBe('true');
+        });
       });
     });
 

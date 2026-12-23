@@ -34,7 +34,6 @@ describe('SecretDetailsWrapper component', () => {
 
   const createComponent = ({
     context = ENTITY_PROJECT,
-    props = {},
     stubs = { GlSprintf },
     isRoot = true,
     routeName = INDEX_ROUTE_NAME,
@@ -52,7 +51,6 @@ describe('SecretDetailsWrapper component', () => {
       },
       propsData: {
         ...defaultProps,
-        ...props,
       },
       stubs: {
         RouterView: true,
@@ -75,6 +73,7 @@ describe('SecretDetailsWrapper component', () => {
   const findModalDescription = () => wrapper.findByTestId('secret-delete-modal-description');
   const findModalConfirmText = () => wrapper.findByTestId('secret-delete-modal-confirm-text');
   const findDeleteButton = () => findModal().props('actionPrimary');
+  const findCancelButton = () => findModal().props('actionSecondary');
 
   const deleteSecret = async () => {
     findModal().vm.$emit('primary', { preventDefault: jest.fn() });
@@ -97,22 +96,26 @@ describe('SecretDetailsWrapper component', () => {
       expect(findModalConfirmText().text()).toBe('To confirm, enter SECRET_KEY:');
     });
 
-    it('enables delete button when secret name is provided', async () => {
-      expect(findDeleteButton().attributes.disabled).toBe(true);
+    describe('when secret name is provided', () => {
+      it('enables delete button', async () => {
+        expect(findDeleteButton().attributes.disabled).toBe(true);
 
-      findInput().vm.$emit('input', 'SECRET_KEY');
-      await nextTick();
+        findInput().vm.$emit('input', 'SECRET_KEY');
+        await nextTick();
 
-      expect(findDeleteButton().attributes.disabled).toBe(false);
+        expect(findDeleteButton().attributes.disabled).toBe(false);
+      });
     });
 
-    it('does not enable delete button when input does not match secret name', async () => {
-      expect(findDeleteButton().attributes.disabled).toBe(true);
+    describe('when input does not match secret name', () => {
+      it('does not enable delete button', async () => {
+        expect(findDeleteButton().attributes.disabled).toBe(true);
 
-      findInput().vm.$emit('input', 'SECRET KEY');
-      await nextTick();
+        findInput().vm.$emit('input', 'SECRET KEY');
+        await nextTick();
 
-      expect(findDeleteButton().attributes.disabled).toBe(true);
+        expect(findDeleteButton().attributes.disabled).toBe(true);
+      });
     });
 
     describe.each`
@@ -121,12 +124,14 @@ describe('SecretDetailsWrapper component', () => {
       ${'hidden'}    | ${'hide'}
       ${'secondary'} | ${'hide'}
     `('modal events', ({ modalEvent, emittedEvent }) => {
-      it('emits the $emittedEvent event when $modalEvent event is triggered', () => {
-        expect(wrapper.emitted(emittedEvent)).toBeUndefined();
+      describe(`when ${modalEvent} event is triggered`, () => {
+        it(`emits the ${emittedEvent} event`, () => {
+          expect(wrapper.emitted(emittedEvent)).toBeUndefined();
 
-        findModal().vm.$emit(modalEvent);
+          findModal().vm.$emit(modalEvent);
 
-        expect(wrapper.emitted(emittedEvent)).toHaveLength(1);
+          expect(wrapper.emitted(emittedEvent)).toHaveLength(1);
+        });
       });
 
       it('resets text input', async () => {
@@ -193,6 +198,50 @@ describe('SecretDetailsWrapper component', () => {
         expect(wrapper.emitted('refetch-secrets')).toBeUndefined();
         expect(mockRouter.push).toHaveBeenCalledWith({ name: INDEX_ROUTE_NAME });
       });
+    });
+
+    describe('while the delete request is in flight', () => {
+      beforeEach(async () => {
+        mockDeleteSecretMutationResponse.mockReturnValue(new Promise(() => {}));
+        await createComponent({ context });
+
+        findInput().vm.$emit('input', 'SECRET_KEY');
+        await nextTick();
+
+        findModal().vm.$emit('primary', { preventDefault: jest.fn() });
+        await nextTick();
+      });
+
+      it('shows the loading state on the delete button', () => {
+        expect(findDeleteButton().attributes.loading).toBe(true);
+      });
+
+      it('disables the cancel button', () => {
+        expect(findCancelButton().attributes.disabled).toBe(true);
+      });
+
+      it('blocks dismissing the modal with Esc or the backdrop', () => {
+        expect(findModal().attributes()).toMatchObject({
+          'no-close-on-backdrop': 'true',
+          'no-close-on-esc': 'true',
+        });
+      });
+    });
+
+    it('clears the loading state once the request settles', async () => {
+      mockDeleteSecretMutationResponse.mockResolvedValue(mockResponse());
+      await createComponent({ context });
+
+      findInput().vm.$emit('input', 'SECRET_KEY');
+      await nextTick();
+
+      expect(findDeleteButton().attributes.loading).toBe(false);
+
+      await deleteSecret();
+
+      expect(findDeleteButton().attributes.loading).toBe(false);
+      expect(findCancelButton().attributes.disabled).toBe(false);
+      expect(findModal().attributes('no-close-on-esc')).toBeUndefined();
     });
 
     describe('when delete action fails', () => {

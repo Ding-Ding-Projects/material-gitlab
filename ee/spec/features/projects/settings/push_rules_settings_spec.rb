@@ -15,7 +15,7 @@ RSpec.describe 'Project settings > [EE] repository', feature_category: :code_rev
     let(:commit_message) { 'Required part of every message' }
     let(:input_id) { 'push_rule_commit_message_regex' }
 
-    context 'push rules licensed' do
+    context 'when push rules are licensed' do
       before do
         visit project_settings_repository_path(project)
 
@@ -32,7 +32,7 @@ RSpec.describe 'Project settings > [EE] repository', feature_category: :code_rev
       end
     end
 
-    context 'push rules unlicensed' do
+    context 'when push rules are unlicensed' do
       before do
         stub_licensed_features(push_rules: false)
 
@@ -40,7 +40,7 @@ RSpec.describe 'Project settings > [EE] repository', feature_category: :code_rev
       end
 
       it 'hides push rule settings' do
-        expect(page).not_to have_content('Push rules')
+        expect(page).to have_no_text('Push rules')
       end
     end
   end

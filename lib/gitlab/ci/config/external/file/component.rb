@@ -94,7 +94,8 @@ module Gitlab
                 ::Ci::Components::FetchService.new(
                   address: location,
                   current_user: context.user,
-                  logger: context.logger
+                  logger: context.logger,
+                  pipeline_policy_context: context.pipeline_policy_context
                 ).execute
               end
             rescue GRPC::DeadlineExceeded
@@ -105,8 +106,9 @@ module Gitlab
             override :expand_context_attrs
             def expand_context_attrs
               super.merge(
-                project: component_payload.fetch(:project),
-                sha: component_payload.fetch(:sha),
+                project: component_payload[:project],
+                sha: component_payload[:sha],
+                bundle: component_bundle,
                 user: context.user,
                 variables: context.variables,
                 component_data: component_yaml_context
@@ -120,6 +122,7 @@ module Gitlab
 
             def masked_blob
               return unless component_payload
+              return if component_bundle
 
               context.mask_variables_from(
                 Gitlab::Routing.url_helpers.project_blob_url(
@@ -136,8 +139,13 @@ module Gitlab
             end
             strong_memoize_attr :component_payload
 
+            def component_bundle
+              component_payload[:bundle]
+            end
+
             def component_attrs
               return {} unless component_payload
+              return bundle_component_attrs if component_bundle
 
               {
                 project: component_payload.fetch(:project),
@@ -145,6 +153,17 @@ module Gitlab
                 name: component_payload.fetch(:name),
                 version: component_payload.fetch(:version),
                 reference: component_payload.fetch(:reference)
+              }
+            end
+
+            def bundle_component_attrs
+              {
+                project: nil,
+                full_path: component_payload.fetch(:full_path),
+                sha: component_bundle.sha,
+                name: component_bundle.name,
+                version: component_bundle.version,
+                reference: component_payload[:reference]
               }
             end
 

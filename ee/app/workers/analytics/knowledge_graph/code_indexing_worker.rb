@@ -15,8 +15,6 @@ module Analytics
       concurrency_limit -> { 100 }
 
       def perform(project_id, ref, commit_sha)
-        return if Feature.disabled?(:knowledge_graph_infra, :instance)
-
         CodeIndexingTask.create_for_project(project_id, ref, commit_sha)
       end
     end

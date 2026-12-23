@@ -4,8 +4,6 @@ module Sidebars
   module Groups
     module Menus
       class WorkItemsMenu < ::Sidebars::Menu
-        include Gitlab::Utils::StrongMemoize
-
         override :configure_menu_items
         def configure_menu_items
           return unless can?(context.current_user, :read_group_issues, context.group)
@@ -24,7 +22,7 @@ module Sidebars
 
         override :sprite_icon
         def sprite_icon
-          'issues'
+          'work-item-issue'
         end
 
         override :active_routes
@@ -95,7 +93,7 @@ module Sidebars
             super_sidebar_parent: ::Sidebars::Groups::SuperSidebarMenus::PlanMenu,
             active_routes: { path: %w[boards#index boards#show] },
             item_id: context.is_super_sidebar ? :issue_boards : :boards,
-            description: _('Visualize and manage work with kanban-style boards'),
+            description: _('Manage work on kanban-style boards'),
             library_icon: 'work-item-issue-board'
           )
         end
@@ -111,7 +109,7 @@ module Sidebars
             super_sidebar_parent: ::Sidebars::Groups::SuperSidebarMenus::PlanMenu,
             active_routes: { path: 'milestones#index' },
             item_id: :milestones,
-            description: _('Plan releases and group work into time-based phases'),
+            description: _('Plan releases in time-based phases'),
             library_icon: 'milestone'
           )
         end

@@ -41,15 +41,18 @@ RSpec.describe Security::SecurityPoliciesFinder, feature_category: :security_pol
       before do
         stub_licensed_features(security_orchestration_policies: true)
 
-        allow(policy_configuration).to receive(:scan_result_policies).and_return([approval_policy])
-        allow(policy_configuration).to receive(:scan_execution_policy).and_return([])
-        allow(policy_configuration).to receive(:pipeline_execution_policy).and_return([])
-        allow(policy_configuration).to receive(:vulnerability_management_policy)
-          .and_return([vulnerability_management_policy])
-        allow(group_policy_configuration).to receive(:scan_result_policies).and_return([])
-        allow(group_policy_configuration).to receive(:scan_execution_policy).and_return([scan_execution_policy])
-        allow(group_policy_configuration).to receive(:pipeline_execution_policy).and_return([pipeline_execution_policy])
-        allow(group_policy_configuration).to receive(:vulnerability_management_policy).and_return([])
+        allow(policy_configuration).to receive_messages(
+          scan_result_policies: [approval_policy],
+          scan_execution_policy: [],
+          pipeline_execution_policy: [],
+          vulnerability_management_policy: [vulnerability_management_policy]
+        )
+        allow(group_policy_configuration).to receive_messages(
+          scan_result_policies: [],
+          scan_execution_policy: [scan_execution_policy],
+          pipeline_execution_policy: [pipeline_execution_policy],
+          vulnerability_management_policy: []
+        )
       end
 
       context 'when configuration is associated to project' do

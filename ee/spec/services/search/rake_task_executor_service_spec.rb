@@ -10,6 +10,17 @@ RSpec.describe ::Search::RakeTaskExecutorService, :elastic_helpers, :silence_std
     allow(logger).to receive(:info)
   end
 
+  shared_examples 'a write that keeps a setting saved after the settings were read' do
+    it 'keeps the newer value of another setting stored in the same column', :request_store do
+      Gitlab::CurrentSettings.elasticsearch_requeue_workers
+      ApplicationSetting.current_without_cache.update!(elasticsearch_requeue_workers: true)
+
+      write
+
+      expect(ApplicationSetting.current_without_cache.elasticsearch).to include('elasticsearch_requeue_workers' => true)
+    end
+  end
+
   describe '#execute' do
     it 'raises an exception when unknown task is provided' do
       expect { service.execute(:foo) }.to raise_error(ArgumentError)
@@ -201,6 +212,10 @@ RSpec.describe ::Search::RakeTaskExecutorService, :elastic_helpers, :silence_std
           settings.reload.elasticsearch_pause_indexing
         }
       end
+
+      it_behaves_like 'a write that keeps a setting saved after the settings were read' do
+        subject(:write) { service.execute(:pause_indexing) }
+      end
     end
   end
 
@@ -303,6 +318,10 @@ RSpec.describe ::Search::RakeTaskExecutorService, :elastic_helpers, :silence_std
           settings.reload.elasticsearch_pause_indexing
         }
       end
+
+      it_behaves_like 'a write that keeps a setting saved after the settings were read' do
+        subject(:write) { service.execute(:resume_indexing) }
+      end
     end
   end
 
@@ -353,6 +372,20 @@ RSpec.describe ::Search::RakeTaskExecutorService, :elastic_helpers, :silence_std
         expect { service.execute(:resume_advanced_search_indexing) }.to change {
           settings.reload.elasticsearch_advanced_search_pause_indexing
         }.from(true).to(false)
+      end
+
+      context 'when search with advanced search was turned on after the settings were read', :request_store do
+        before do
+          stub_licensed_features(elastic_search: true)
+          settings.elasticsearch_search
+          ApplicationSetting.current_without_cache.update!(elasticsearch_search: true)
+        end
+
+        it 'keeps search with advanced search turned on' do
+          service.execute(:resume_advanced_search_indexing)
+
+          expect(ApplicationSetting.current_without_cache.elasticsearch_search).to be(true)
+        end
       end
     end
 
@@ -641,6 +674,10 @@ RSpec.describe ::Search::RakeTaskExecutorService, :elastic_helpers, :silence_std
         expect(logger).to receive(:info).with(/Setting `elasticsearch_search` has been enabled/)
 
         expect { task }.to change { settings.elasticsearch_search }.from(false).to(true)
+      end
+
+      it_behaves_like 'a write that keeps a setting saved after the settings were read' do
+        subject(:write) { task }
       end
     end
 
@@ -1165,9 +1202,90 @@ RSpec.describe ::Search::RakeTaskExecutorService, :elastic_helpers, :silence_std
 
     it 'calls other tasks in order' do
       expect(service).to receive(:index_work_items).with(group_level_only: true).ordered
+      expect(service).to receive(:index_group_milestones).ordered
       expect(service).to receive(:index_group_wikis).ordered
 
       index_group_entities
+    end
+
+    describe 'group milestones' do
+      let_it_be(:group) { create(:group) }
+      let_it_be(:subgroup) { create(:group, parent: group) }
+      let_it_be(:other_group) { create(:group) }
+      let_it_be(:group_milestone) { create(:milestone, group: group) }
+      let_it_be(:subgroup_milestone) { create(:milestone, group: subgroup) }
+      let_it_be(:other_group_milestone) { create(:milestone, group: other_group) }
+      let_it_be(:project_milestone) { create(:milestone, project: create(:project, group: group)) }
+      let(:tracked) { [] }
+
+      before do
+        allow(service).to receive(:index_work_items)
+        allow(service).to receive(:index_group_wikis)
+        allow(::Elastic::ProcessInitialBookkeepingService).to receive(:track!) { |*refs| tracked.concat(refs) }
+      end
+
+      it 'tracks all group milestones' do
+        index_group_entities
+
+        expect(tracked).to contain_exactly(group_milestone, subgroup_milestone, other_group_milestone)
+      end
+
+      it 'tracks group milestones across pages' do
+        second_group_milestone = create(:milestone, group: group)
+        allow_next_instance_of(::Gitlab::Pagination::Keyset::Iterator) do |iterator|
+          allow(iterator).to receive(:each_batch).and_wrap_original { |method, &block| method.call(of: 1, &block) }
+        end
+
+        index_group_entities
+
+        expect(tracked).to contain_exactly(
+          group_milestone, second_group_milestone, subgroup_milestone, other_group_milestone
+        )
+        expect(::Elastic::ProcessInitialBookkeepingService).to have_received(:track!).exactly(4).times
+      end
+
+      it 'preloads the group of each milestone' do
+        index_group_entities
+
+        expect(tracked).to all(satisfy { |milestone| milestone.association(:group).loaded? })
+      end
+
+      context 'with limited indexing enabled' do
+        before do
+          stub_ee_application_setting(elasticsearch_limit_indexing: true)
+          create(:elasticsearch_indexed_namespace, namespace: group)
+        end
+
+        it 'tracks only the milestones of indexed groups and their descendants' do
+          index_group_entities
+
+          expect(tracked).to contain_exactly(group_milestone, subgroup_milestone)
+        end
+
+        context 'when an indexed namespace is nested in another one' do
+          before do
+            create(:elasticsearch_indexed_namespace, namespace: subgroup)
+          end
+
+          it 'tracks the milestones of both subtrees' do
+            index_group_entities
+
+            expect(tracked.uniq).to contain_exactly(group_milestone, subgroup_milestone)
+          end
+        end
+
+        context 'when a user namespace is indexed' do
+          before do
+            create(:elasticsearch_indexed_namespace, namespace: create(:user_namespace))
+          end
+
+          it 'skips it' do
+            index_group_entities
+
+            expect(tracked).to contain_exactly(group_milestone, subgroup_milestone)
+          end
+        end
+      end
     end
   end
 
@@ -1215,6 +1333,100 @@ RSpec.describe ::Search::RakeTaskExecutorService, :elastic_helpers, :silence_std
       end
 
       it_behaves_like 'it performs indexing'
+
+      it 'avoids N+1 queries when serializing reads in subgroups', :use_sql_query_cache do
+        create_subgroup_read = -> do
+          project = create(:project, group: create(:group, parent: create(:group)))
+          create(:vulnerability_read, project: project)
+        end
+
+        allow(Elastic::ProcessInitialBookkeepingService).to receive(:track!) do |*refs|
+          refs.each(&:elastic_reference)
+        end
+
+        create_subgroup_read.call
+
+        control = ActiveRecord::QueryRecorder.new(skip_cached: false) { service.execute(:index_vulnerabilities) }
+
+        create_subgroup_read.call
+        create_subgroup_read.call
+
+        expect { service.execute(:index_vulnerabilities) }.to issue_same_number_of_queries_as(control).or_fewer
+      end
+
+      it 'does not log a skip message when there are no orphaned reads' do
+        allow(Elastic::ProcessInitialBookkeepingService).to receive(:track!)
+
+        service.execute(:index_vulnerabilities)
+
+        expect(logger).not_to have_received(:info).with(/Skipped \d+ vulnerability reads/)
+      end
+
+      context 'when a vulnerability read belongs to a deleted project' do
+        let(:skip_message) { /Skipped 1 vulnerability reads whose project no longer exists/ }
+        let_it_be(:orphaned_read) { create(:vulnerability_read) }
+
+        before do
+          Project.where(id: orphaned_read.project_id).delete_all
+        end
+
+        it 'tracks only the vulnerability reads with a project' do
+          tracked = []
+          allow(Elastic::ProcessInitialBookkeepingService).to receive(:track!) { |*refs| tracked.concat(refs) }
+
+          service.execute(:index_vulnerabilities)
+
+          expect(tracked).to contain_exactly(vulnerability_read)
+        end
+
+        it 'logs the number of skipped vulnerability reads' do
+          allow(Elastic::ProcessInitialBookkeepingService).to receive(:track!)
+
+          service.execute(:index_vulnerabilities)
+
+          expect(logger).to have_received(:info).with(skip_message).once
+        end
+
+        it 'tracks the live vulnerability reads from every batch' do
+          second_read = create(:vulnerability_read)
+          tracked = []
+          allow(Elastic::ProcessInitialBookkeepingService).to receive(:track!) { |*refs| tracked.concat(refs) }
+          allow(Vulnerabilities::Read).to receive(:all).and_wrap_original do |method|
+            method.call.tap do |relation|
+              allow(relation).to receive(:each_batch).and_wrap_original do |each_batch, &block|
+                each_batch.call(of: 1, &block)
+              end
+            end
+          end
+
+          service.execute(:index_vulnerabilities)
+
+          expect(tracked).to contain_exactly(vulnerability_read, second_read)
+        end
+
+        it 'aggregates the skip count across batches' do
+          second_orphan = create(:vulnerability_read)
+          Project.where(id: second_orphan.project_id).delete_all
+          allow(Elastic::ProcessInitialBookkeepingService).to receive(:track!)
+          allow(Vulnerabilities::Read).to receive(:all).and_wrap_original do |method|
+            method.call.tap do |relation|
+              allow(relation).to receive(:each_batch).and_wrap_original do |each_batch, &block|
+                each_batch.call(of: 1, &block)
+              end
+            end
+          end
+
+          service.execute(:index_vulnerabilities)
+
+          expect(logger).to have_received(:info)
+            .with(/Skipped 2 vulnerability reads whose project no longer exists/).once
+        end
+
+        it 'queues the live vulnerability reads with the real bookkeeping service', :clean_gitlab_redis_shared_state do
+          expect { service.execute(:index_vulnerabilities) }
+            .to change { Elastic::ProcessInitialBookkeepingService.queue_size }.by_at_least(1)
+        end
+      end
     end
   end
 
@@ -1720,6 +1932,14 @@ RSpec.describe ::Search::RakeTaskExecutorService, :elastic_helpers, :silence_std
 
         expect { disable_search_with_elasticsearch }
           .to change { Gitlab::CurrentSettings.elasticsearch_search? }.from(true).to(false)
+      end
+
+      it_behaves_like 'a write that keeps a setting saved after the settings were read' do
+        subject(:write) { disable_search_with_elasticsearch }
+
+        before do
+          settings.update!(elasticsearch_search: true)
+        end
       end
     end
 

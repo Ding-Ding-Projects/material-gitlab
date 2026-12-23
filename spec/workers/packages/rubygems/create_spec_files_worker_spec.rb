@@ -17,7 +17,7 @@ RSpec.describe Packages::Rubygems::CreateSpecFilesWorker, feature_category: :pac
 
   describe '#perform', :aggregate_failures do
     let_it_be(:project) { create(:project) }
-    let_it_be(:package) { create(:rubygems_package, :with_metadatum, project: project) }
+    let_it_be(:package) { create(:rubygems_package, :with_metadatum, project: project, without_package_files: true) }
 
     subject(:perform_worker) { described_class.new.perform(project.id) }
 

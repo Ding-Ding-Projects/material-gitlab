@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Hardening - General Concepts
 ---
 
@@ -62,6 +62,14 @@ five minutes, querying multiple sub-processes while performing its checks. If yo
 using that process, there is no reason to have it configured and it should be disabled.
 If an attacker has figured out an attack vector that uses this process, the attacker might exploit it despite your organization not using it. As a general
 rule, you should disable any service not being used.
+
+## Least privilege
+
+Give every user, token, and process only the access it needs to do its job, and only for
+as long as it needs it. If an account or credential is compromised, least privilege limits
+what a potential attacker can do with it and how far they can move from the initial point
+of compromise. Least privilege works alongside [layered security](#layered-security): if
+another control fails, a narrowly scoped credential limits the damage.
 
 ## External systems
 

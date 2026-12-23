@@ -144,10 +144,11 @@ module Gitlab
       return filename unless filename[0] == '"'
 
       filename = filename[1..-2].gsub(/\\(?:([#{ESCAPED_CHARS.keys.join}\\])|(\d{3}))/) do
-        if c = Regexp.last_match(1)
-          c == "\\" ? "\\" : ESCAPED_CHARS[c]
-        elsif c = Regexp.last_match(2)
-          c.to_i(8).chr
+        escaped = Regexp.last_match(1)
+        if escaped
+          escaped == "\\" ? "\\" : ESCAPED_CHARS[escaped]
+        else
+          Regexp.last_match(2).to_i(8).chr
         end
       end
 
@@ -158,9 +159,13 @@ module Gitlab
       message.delete_prefix(BOM_UTF8)
     end
 
+    def valid_utf8?(message)
+      message.encoding == Encoding::UTF_8 && message.valid_encoding?
+    end
+
     def force_encode_utf8(message)
       raise ArgumentError unless message.respond_to?(:force_encoding)
-      return message if message.encoding == Encoding::UTF_8 && message.valid_encoding?
+      return message if valid_utf8?(message)
 
       message = message.dup if message.respond_to?(:frozen?) && message.frozen?
 

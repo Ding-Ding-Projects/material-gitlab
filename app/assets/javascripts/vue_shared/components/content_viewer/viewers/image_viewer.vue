@@ -58,7 +58,7 @@ export default {
       return this.path.startsWith(BLOB_PREFIX) ? this.path : encodeSaferUrl(this.path);
     },
   },
-  beforeDestroy() {
+  beforeUnmount() {
     window.removeEventListener('resize', this.resizeThrottled, false);
   },
   mounted() {
@@ -105,7 +105,7 @@ export default {
         :height="height"
         :rendered-width="renderedWidth"
         :rendered-height="renderedHeight"
-      ></slot>
+      />
     </div>
     <p v-if="renderInfo" class="image-info">
       <template v-if="hasFileSize">

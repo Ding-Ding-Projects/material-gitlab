@@ -17,7 +17,7 @@ RSpec.describe SystemCheck::App::GitUserDefaultSSHConfigCheck do
     FileUtils.rm_rf(base_dir)
   end
 
-  it 'only whitelists safe files' do
+  it 'only allowlists safe files' do
     expect(described_class::ALLOWLIST).to contain_exactly(
       'authorized_keys',
       'authorized_keys2',
@@ -62,7 +62,7 @@ RSpec.describe SystemCheck::App::GitUserDefaultSSHConfigCheck do
       is_expected.to be_truthy
     end
 
-    it 'succeeds if all the whitelisted files exist' do
+    it 'succeeds if all the allowlisted files exist' do
       described_class::ALLOWLIST.each do |filename|
         stub_ssh_file(filename)
       end
@@ -86,7 +86,7 @@ RSpec.describe SystemCheck::App::GitUserDefaultSSHConfigCheck do
         mkdir\ ~/gitlab-check-backup-(.+)\s+
         sudo\ mv\ (.+)\s+
         For\ more\ information\ see:\s+
-        http.+/help/user/ssh\.md\#overriding-ssh-settings-on-the-gitlab-server\s+
+        http.+/help/security/ssh_keys_restrictions\.md\#override-ssh-settings-on-the-gitlab-server\s+
         Please\ fix\ the\ error\ above\ and\ rerun\ the\ checks
       }x
 

@@ -2,14 +2,10 @@ import { ENTITY_PROJECT, ENTITY_GROUP } from 'ee/ci/secrets/constants';
 
 // project (shared)
 import getProjectSecretManagerStatusQuery from 'ee/ci/secrets/graphql/queries/get_project_secret_manager_status.query.graphql';
-import enableSecretManagerMutation from 'ee/ci/secrets/graphql/mutations/enable_secret_manager.mutation.graphql';
-import disableSecretManagerMutation from 'ee/ci/secrets/graphql/mutations/disable_secret_manager.mutation.graphql';
 import searchProjectMembersQuery from '~/graphql_shared/queries/project_user_members_search.query.graphql';
 
 // group (shared)
 import getGroupSecretManagerStatusQuery from 'ee/ci/secrets/graphql/queries/get_group_secret_manager_status.query.graphql';
-import enableGroupSecretManagerMutation from 'ee/ci/secrets/graphql/mutations/enable_group_secret_manager.mutation.graphql';
-import disableGroupSecretManagerMutation from 'ee/ci/secrets/graphql/mutations/disable_group_secret_manager.mutation.graphql';
 import groupUsersSearchQuery from '~/graphql_shared/queries/group_users_search.query.graphql';
 
 // project
@@ -33,14 +29,6 @@ export const SECRETS_MANAGER_PERMISSIONS_CONTEXT_CONFIG = {
       lookup: (data) => data?.secretsPermissions,
       query: secretsPermissionsQuery,
     },
-    enable: {
-      lookup: (data) => data?.projectSecretsManagerInitialize,
-      mutation: enableSecretManagerMutation,
-    },
-    disable: {
-      lookup: (data) => data?.projectSecretsManagerDeprovision,
-      mutation: disableSecretManagerMutation,
-    },
     searchMembers: {
       lookup: (data) => data?.project.projectMembers,
       query: searchProjectMembersQuery,
@@ -60,16 +48,9 @@ export const SECRETS_MANAGER_PERMISSIONS_CONTEXT_CONFIG = {
       query: getGroupSecretManagerStatusQuery,
     },
     getPermissions: {
+      deniedWhenIneligible: true,
       lookup: (data) => data?.secretsPermissions,
       query: groupSecretsPermissionsQuery,
-    },
-    enable: {
-      lookup: (data) => data?.groupSecretsManagerInitialize,
-      mutation: enableGroupSecretManagerMutation,
-    },
-    disable: {
-      lookup: (data) => data?.groupSecretsManagerDeprovision,
-      mutation: disableGroupSecretManagerMutation,
     },
     searchMembers: {
       lookup: (data) => data?.namespace.users,

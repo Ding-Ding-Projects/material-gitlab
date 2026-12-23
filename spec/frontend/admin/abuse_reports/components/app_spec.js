@@ -39,13 +39,17 @@ describe('AbuseReportsApp', () => {
     expect(findAbuseReportRows()).toHaveLength(mockAbuseReports.length);
   });
 
-  it('renders empty state when there are no reports', () => {
-    createComponent({
-      abuseReports: [],
-      pagination: { currentPage: 1, perPage: 20, totalItems: 0 },
+  describe('when there are no reports', () => {
+    beforeEach(() => {
+      createComponent({
+        abuseReports: [],
+        pagination: { currentPage: 1, perPage: 20, totalItems: 0 },
+      });
     });
 
-    expect(findEmptyState().exists()).toBe(true);
+    it('renders empty state', () => {
+      expect(findEmptyState().exists()).toBe(true);
+    });
   });
 
   describe('pagination', () => {
@@ -55,24 +59,32 @@ describe('AbuseReportsApp', () => {
       totalItems: mockAbuseReports.length,
     };
 
-    it('renders GlPagination with the correct props when needed', () => {
-      createComponent({ pagination });
+    describe('when pagination is needed', () => {
+      beforeEach(() => {
+        createComponent({ pagination });
+      });
 
-      expect(findPagination().exists()).toBe(true);
-      expect(findPagination().props()).toMatchObject({
-        value: pagination.currentPage,
-        perPage: pagination.perPage,
-        totalItems: pagination.totalItems,
-        labelNextPage: 'Go to next page',
-        labelPrevPage: 'Go to previous page',
-        align: 'center',
+      it('renders GlPagination with the correct props', () => {
+        expect(findPagination().exists()).toBe(true);
+        expect(findPagination().props()).toMatchObject({
+          value: pagination.currentPage,
+          perPage: pagination.perPage,
+          totalItems: pagination.totalItems,
+          labelNextPage: 'Go to next page',
+          labelPrevPage: 'Go to previous page',
+          align: 'center',
+        });
       });
     });
 
-    it('does not render GlPagination when not needed', () => {
-      createComponent({ pagination: { currentPage: 1, perPage: 2, totalItems: 2 } });
+    describe('when pagination is not needed', () => {
+      beforeEach(() => {
+        createComponent({ pagination: { currentPage: 1, perPage: 2, totalItems: 2 } });
+      });
 
-      expect(findPagination().exists()).toBe(false);
+      it('does not render GlPagination', () => {
+        expect(findPagination().exists()).toBe(false);
+      });
     });
 
     describe('linkGen prop', () => {

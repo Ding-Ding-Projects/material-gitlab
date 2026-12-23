@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe Telesign::TransactionCallbackPayload, feature_category: :instance_resiliency do
   let(:json) do

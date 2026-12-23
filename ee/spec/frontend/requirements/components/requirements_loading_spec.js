@@ -7,7 +7,7 @@ import { filterState } from 'ee/requirements/constants';
 
 import { mockRequirementsCount } from '../mock_data';
 
-jest.mock('~/vue_shared/issuable/list/constants', () => ({
+jest.mock('~/issuable/list/constants', () => ({
   DEFAULT_PAGE_SIZE: 2,
 }));
 
@@ -39,31 +39,39 @@ describe('RequirementsLoading', () => {
     });
 
     describe('loaderCount', () => {
-      it('returns value of DEFAULT_PAGE_SIZE when current page is not the last page total requirements are more than DEFAULT_PAGE_SIZE', () => {
+      it('returns value of DEFAULT_PAGE_SIZE on a page that is not the last and has more requirements than DEFAULT_PAGE_SIZE', () => {
         expect(wrapper.vm.loaderCount).toBe(2);
       });
 
-      it('returns value of remainder requirements for last page when current page is the last page total requirements are more than DEFAULT_PAGE_SIZE', async () => {
-        wrapper.setProps({
-          currentPage: 2,
+      describe('when current page is the last page and total requirements are more than DEFAULT_PAGE_SIZE', () => {
+        beforeEach(async () => {
+          wrapper.setProps({
+            currentPage: 2,
+          });
+          await nextTick();
         });
 
-        await nextTick();
-        expect(wrapper.vm.loaderCount).toBe(1);
+        it('returns value of remainder requirements for last page', () => {
+          expect(wrapper.vm.loaderCount).toBe(1);
+        });
       });
 
-      it('returns value DEFAULT_PAGE_SIZE when current page is the last page total requirements are less than DEFAULT_PAGE_SIZE', async () => {
-        wrapper.setProps({
-          currentPage: 1,
-          requirementsCount: {
-            OPENED: 1,
-            ARCHIVED: 0,
-            ALL: 2,
-          },
+      describe('when current page is the last page and total requirements are less than DEFAULT_PAGE_SIZE', () => {
+        beforeEach(async () => {
+          wrapper.setProps({
+            currentPage: 1,
+            requirementsCount: {
+              OPENED: 1,
+              ARCHIVED: 0,
+              ALL: 2,
+            },
+          });
+          await nextTick();
         });
 
-        await nextTick();
-        expect(wrapper.vm.loaderCount).toBe(1);
+        it('returns the number of remaining requirements', () => {
+          expect(wrapper.vm.loaderCount).toBe(1);
+        });
       });
     });
   });

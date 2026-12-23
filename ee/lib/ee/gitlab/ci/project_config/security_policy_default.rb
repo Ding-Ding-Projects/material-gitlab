@@ -86,9 +86,13 @@ module EE
               .to_a
               .flat_map do |config|
                 config.active_scan_execution_policies_for_pipelines.select do |policy|
+                  # Match `active_pipeline_policies_for_project`: only pipeline rules inject jobs,
+                  # so schedule rules must not trigger this fallback.
+                  rules = policy[:rules].select { |rule| rule[:type] == ::Security::ScanExecutionPolicy::RULE_TYPES[:pipeline] }
+
                   policy_applicable_for_scope?(policy, config) &&
-                    policy_applicable_for_pipeline_source?(policy) &&
-                    policy_applicable_for_branch?(branch_service, policy)
+                    policy_applicable_for_pipeline_source?(rules) &&
+                    policy_applicable_for_branch?(branch_service, rules)
                 end
               end
           end
@@ -100,17 +104,17 @@ module EE
               .policy_applicable?(policy, configuration: configuration)
           end
 
-          def policy_applicable_for_pipeline_source?(policy)
+          def policy_applicable_for_pipeline_source?(rules)
             return true if pipeline_source.blank?
 
-            policy[:rules].any? do |rule|
+            rules.any? do |rule|
               rule_pipeline_sources = rule.dig(:pipeline_sources, :including)
               rule_pipeline_sources.blank? || rule_pipeline_sources.include?(pipeline_source.to_s)
             end
           end
 
-          def policy_applicable_for_branch?(service, policy)
-            applicable_branches = service.scan_execution_branches(policy[:rules], source_branch)
+          def policy_applicable_for_branch?(service, rules)
+            applicable_branches = service.scan_execution_branches(rules, source_branch)
 
             source_branch.in?(applicable_branches)
           end

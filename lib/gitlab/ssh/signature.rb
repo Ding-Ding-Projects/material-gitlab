@@ -84,11 +84,9 @@ module Gitlab
         else
           signature.verify(@signed_text)
         end
-      rescue ArgumentError
-        # A malformed signature blob (e.g. a truncated ed25519 signature that
-        # is not exactly 64 bytes) parses as valid PEM but raises ArgumentError
-        # from the ed25519 gem at verification time. Treat it as unverified
-        # rather than surfacing a 500.
+      rescue ArgumentError, SSHData::Error
+        # A blob that parses as valid PEM can still fail to verify (truncated or
+        # unsupported signature); report it as unverified instead of a 500.
         false
       end
 
@@ -112,21 +110,32 @@ module Gitlab
 
         # Includes unconfirmed emails so we can distinguish between
         # a different user and the same user with an unverified email.
-        key_owner.email == committer_email ||
-          key_owner.private_commit_email == committer_email ||
-          key_owner.emails.any? { |e| e.email == committer_email }
+        matches_committer_email?(key_owner.email) ||
+          matches_committer_email?(key_owner.private_commit_email) ||
+          key_owner.emails.any? { |email| matches_committer_email?(email.email) }
       end
 
       def signed_by_user_email_verified?
-        signed_by_key.user.verified_emails.include?(committer_email)
+        signed_by_key.user.verified_emails.any? { |email| matches_committer_email?(email) }
       end
+
+      def matches_committer_email?(email)
+        email.downcase == normalized_committer_email
+      end
+
+      def normalized_committer_email
+        committer_email.downcase
+      end
+      strong_memoize_attr :normalized_committer_email
 
       def signature
         return unless @signature_text.present?
 
         strong_memoize(:signature) do
-          ::SSHData::Signature.parse_pem(@signature_text)
-        rescue SSHData::DecodeError
+          # public_key is parsed lazily and raises UnsupportedError for key
+          # algorithms ssh_data does not know (e.g. post-quantum hybrids)
+          ::SSHData::Signature.parse_pem(@signature_text).tap(&:public_key)
+        rescue SSHData::Error
           nil
         end
       end

@@ -3,7 +3,7 @@ import CommitOptionsDropdown from '~/projects/commit/components/commit_options_d
 import { OPEN_REVERT_MODAL, OPEN_CHERRY_PICK_MODAL } from '~/projects/commit/constants';
 import eventHub from '~/projects/commit/event_hub';
 
-describe('BranchesDropdown', () => {
+describe('CommitOptionsDropdown', () => {
   let wrapper;
   const provide = {
     newProjectTagPath: '_new_project_tag_path_',

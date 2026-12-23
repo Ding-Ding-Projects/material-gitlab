@@ -4,11 +4,21 @@ module Mutations
   module Releases
     class Create < Base
       graphql_name 'ReleaseCreate'
+      description "Creates a release. #{RELEASE_WRITES_LIMIT_DESCRIPTION}"
 
       field :release,
         Types::ReleaseType,
         null: true,
         description: 'Release after mutation.'
+
+      field :warnings,
+        [GraphQL::Types::String],
+        null: true,
+        description: 'Non-fatal problems encountered while creating the release. The release was still created. ' \
+          'Returns a warning, only if the `release_evidence_size_limit` feature flag is enabled, when the release ' \
+          'evidence would exceed the `release_evidence_max_size_bytes` application setting even without its ' \
+          'issues: no evidence was collected, or, for an upcoming release, none is collected on its release ' \
+          'date if it still exceeds the limit then.'
 
       argument :tag_name, GraphQL::Types::String,
         required: true, as: :tag,
@@ -61,11 +71,13 @@ module Mutations
         if result[:status] == :success
           {
             release: result[:release],
+            warnings: result[:warnings],
             errors: []
           }
         else
           {
             release: nil,
+            warnings: [],
             errors: [result[:message]]
           }
         end

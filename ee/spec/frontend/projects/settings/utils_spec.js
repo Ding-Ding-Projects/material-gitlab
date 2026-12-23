@@ -14,96 +14,166 @@ describe('EE Utils', () => {
   });
 
   describe('getAccessLevelInputFromEdges', () => {
-    it('returns an empty array when given an empty array', () => {
-      const edges = [];
-      const result = getAccessLevelInputFromEdges(edges);
+    let edges;
 
-      expect(result).toEqual([]);
+    describe('when given an empty array of edges', () => {
+      beforeEach(() => {
+        edges = [];
+      });
+
+      it('returns an empty array', () => {
+        const result = getAccessLevelInputFromEdges(edges);
+
+        expect(result).toEqual([]);
+      });
     });
 
-    it('returns an array with accessLevel when node has accessLevel', () => {
-      const edges = [{ node: { accessLevel: 30 } }];
-      const result = getAccessLevelInputFromEdges(edges);
+    describe('when the node has an accessLevel', () => {
+      beforeEach(() => {
+        edges = [{ node: { accessLevel: 30 } }];
+      });
 
-      expect(result).toEqual([{ accessLevel: 30 }]);
+      it('returns an array with accessLevel', () => {
+        const result = getAccessLevelInputFromEdges(edges);
+
+        expect(result).toEqual([{ accessLevel: 30 }]);
+      });
     });
 
-    it('returns an array with deployKeys when node has deployKeys', () => {
-      const edges = [{ node: { deployKey: { id: 14 } } }];
-      const result = getAccessLevelInputFromEdges(edges);
+    describe('when the node has a deploy key', () => {
+      beforeEach(() => {
+        edges = [{ node: { deployKey: { id: 14 } } }];
+      });
 
-      expect(result).toEqual([{ deployKeyId: 14 }]);
+      it('returns an array with deployKeyId', () => {
+        const result = getAccessLevelInputFromEdges(edges);
+
+        expect(result).toEqual([{ deployKeyId: 14 }]);
+      });
     });
 
-    it('returns an array with groupId when node has group.id', () => {
-      const edges = [{ node: { group: { id: 1 } } }];
-      const result = getAccessLevelInputFromEdges(edges);
+    describe('when the node has a group id', () => {
+      beforeEach(() => {
+        edges = [{ node: { group: { id: 1 } } }];
+      });
 
-      expect(result).toEqual([{ groupId: 1 }]);
+      it('returns an array with groupId', () => {
+        const result = getAccessLevelInputFromEdges(edges);
+
+        expect(result).toEqual([{ groupId: 1 }]);
+      });
     });
 
-    it('returns an array with userId when node has user.id', () => {
-      const edges = [{ node: { user: { id: 2 } } }];
-      const result = getAccessLevelInputFromEdges(edges);
+    describe('when the node has a user id', () => {
+      beforeEach(() => {
+        edges = [{ node: { user: { id: 2 } } }];
+      });
 
-      expect(result).toEqual([{ userId: 2 }]);
+      it('returns an array with userId', () => {
+        const result = getAccessLevelInputFromEdges(edges);
+
+        expect(result).toEqual([{ userId: 2 }]);
+      });
     });
 
-    it('returns an array with groupId, and userId when node has all properties', () => {
-      const edges = [
-        {
-          node: {
-            accessLevel: 30,
-            group: { id: 1 },
-            user: { id: 2 },
+    describe('when the node has an accessLevel, a group and a user', () => {
+      beforeEach(() => {
+        edges = [
+          {
+            node: {
+              accessLevel: 30,
+              group: { id: 1 },
+              user: { id: 2 },
+            },
           },
-        },
-      ];
-      const result = getAccessLevelInputFromEdges(edges);
+        ];
+      });
 
-      expect(result).toEqual([{ groupId: 1, userId: 2 }]);
+      it('returns an array with groupId, and userId', () => {
+        const result = getAccessLevelInputFromEdges(edges);
+
+        expect(result).toEqual([{ groupId: 1, userId: 2 }]);
+      });
     });
 
-    it('returns an array with multiple objects when given multiple edges', () => {
-      const edges = [
-        { node: { accessLevel: 30, group: { id: 1 } } },
-        { node: { user: { id: 2 } } },
-        { node: { accessLevel: 40 } },
-      ];
-      const result = getAccessLevelInputFromEdges(edges);
+    describe('when given multiple edges', () => {
+      beforeEach(() => {
+        edges = [
+          { node: { accessLevel: 30, group: { id: 1 } } },
+          { node: { user: { id: 2 } } },
+          { node: { accessLevel: 40 } },
+        ];
+      });
 
-      expect(result).toEqual([{ groupId: 1 }, { userId: 2 }, { accessLevel: 40 }]);
+      it('returns an array with multiple objects', () => {
+        const result = getAccessLevelInputFromEdges(edges);
+
+        expect(result).toEqual([{ groupId: 1 }, { userId: 2 }, { accessLevel: 40 }]);
+      });
     });
 
-    it('returns an array with memberRoleId when node has memberRole.id', () => {
-      const edges = [{ node: { memberRole: { id: 42 } } }];
-      const result = getAccessLevelInputFromEdges(edges);
+    describe('when the node has a member role id', () => {
+      beforeEach(() => {
+        edges = [{ node: { memberRole: { id: 42 } } }];
+      });
 
-      expect(result).toEqual([{ memberRoleId: 42 }]);
+      it('returns an array with memberRoleId', () => {
+        const result = getAccessLevelInputFromEdges(edges);
+
+        expect(result).toEqual([{ memberRoleId: 42 }]);
+      });
     });
 
-    it('omits accessLevel when node has a memberRole (member_role checked before access_level)', () => {
-      const edges = [{ node: { accessLevel: 30, memberRole: { id: 42 } } }];
-      const result = getAccessLevelInputFromEdges(edges);
+    describe('when the node has both an accessLevel and a memberRole', () => {
+      beforeEach(() => {
+        edges = [{ node: { accessLevel: 30, memberRole: { id: 42 } } }];
+      });
 
-      expect(result).toEqual([{ memberRoleId: 42 }]);
+      it('omits accessLevel because memberRole is checked before accessLevel', () => {
+        const result = getAccessLevelInputFromEdges(edges);
+
+        expect(result).toEqual([{ memberRoleId: 42 }]);
+      });
     });
   });
 
   describe('getAccessLevelsRolesAndEEText', () => {
-    it('returns an empty array when no roles, groups, or users', () => {
-      const result = getAccessLevelsRolesAndEEText({ roles: [], groups: [], users: [] });
-      expect(result).toEqual([]);
+    let params;
+
+    describe('with no roles, groups, or users', () => {
+      beforeEach(() => {
+        params = { roles: [], groups: [], users: [] };
+      });
+
+      it('returns an empty array', () => {
+        const result = getAccessLevelsRolesAndEEText(params);
+
+        expect(result).toEqual([]);
+      });
     });
 
-    it('returns roles text when only roles are present', () => {
-      const result = getAccessLevelsRolesAndEEText({ roles: [40], groups: [], users: [] });
-      expect(result).toEqual(['Maintainers']);
+    describe('when only roles are present', () => {
+      beforeEach(() => {
+        params = { roles: [40], groups: [], users: [] };
+      });
+
+      it('returns roles text', () => {
+        const result = getAccessLevelsRolesAndEEText(params);
+
+        expect(result).toEqual(['Maintainers']);
+      });
     });
 
-    it('returns groups text when only groups are present', () => {
-      const result = getAccessLevelsRolesAndEEText({ roles: [], groups: [{ id: '1' }], users: [] });
-      expect(result).toEqual(['1 group']);
+    describe('when only groups are present', () => {
+      beforeEach(() => {
+        params = { roles: [], groups: [{ id: '1' }], users: [] };
+      });
+
+      it('returns groups text', () => {
+        const result = getAccessLevelsRolesAndEEText(params);
+
+        expect(result).toEqual(['1 group']);
+      });
     });
 
     it('returns multiple groups text', () => {
@@ -115,9 +185,16 @@ describe('EE Utils', () => {
       expect(result).toEqual(['2 groups']);
     });
 
-    it('returns users text when only users are present', () => {
-      const result = getAccessLevelsRolesAndEEText({ roles: [], groups: [], users: [{ id: '1' }] });
-      expect(result).toEqual(['1 user']);
+    describe('when only users are present', () => {
+      beforeEach(() => {
+        params = { roles: [], groups: [], users: [{ id: '1' }] };
+      });
+
+      it('returns users text', () => {
+        const result = getAccessLevelsRolesAndEEText(params);
+
+        expect(result).toEqual(['1 user']);
+      });
     });
 
     it('returns multiple users text', () => {
@@ -138,14 +215,21 @@ describe('EE Utils', () => {
       expect(result).toEqual(['Maintainers', '1 group', '1 user']);
     });
 
-    it('returns custom role names when member roles are present', () => {
-      const result = getAccessLevelsRolesAndEEText({
-        roles: [],
-        groups: [],
-        users: [],
-        memberRoles: [{ id: '1', name: 'Lead Developer' }],
+    describe('when member roles are present', () => {
+      beforeEach(() => {
+        params = {
+          roles: [],
+          groups: [],
+          users: [],
+          memberRoles: [{ id: '1', name: 'Lead Developer' }],
+        };
       });
-      expect(result).toEqual(['Lead Developer']);
+
+      it('returns custom role names', () => {
+        const result = getAccessLevelsRolesAndEEText(params);
+
+        expect(result).toEqual(['Lead Developer']);
+      });
     });
 
     it('returns combined text including custom role names', () => {

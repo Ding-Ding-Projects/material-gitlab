@@ -2,10 +2,17 @@
 
 module Types
   module WorkItems
-    # We already authorize the parent work item
-    # rubocop:disable Graphql/AuthorizeTypes -- reason above
+    # rubocop:disable Graphql/AuthorizeTypes -- parent work item type already authorizes
     class StatusType < BaseObject
       graphql_name 'WorkItemStatus'
+
+      # This type skips granular token auth: every field returning it must require
+      # read_work_item itself. Reached via:
+      # 1. WorkItem -> WorkItemWidgetStatus: parent WorkItem gates read_work_item.
+      # 2. Query.workItemAllowedStatuses: field-level directive is the only gate.
+      # 3. Group.statuses: GroupType gates read_group only, so that field adds its own
+      #    read_work_item directive.
+      authorize_granular_token skip_reason: :parent_authorizes
       description 'Represents status'
 
       def self.authorization_scopes

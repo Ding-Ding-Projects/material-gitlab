@@ -31,7 +31,7 @@ export const epicTokenKey = {
   type: 'string',
   param: 'id',
   symbol: '&',
-  icon: 'epic',
+  icon: 'work-item-epic',
 };
 
 export const iterationTokenKey = {

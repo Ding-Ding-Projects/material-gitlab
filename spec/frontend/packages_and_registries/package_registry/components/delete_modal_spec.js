@@ -135,20 +135,29 @@ describe('DeleteModal', () => {
     });
   });
 
-  it('emits confirm when primary event is emitted', () => {
+  it('does not emit confirm or cancel initially', () => {
     expect(wrapper.emitted('confirm')).toBeUndefined();
-
-    findModal().vm.$emit('primary');
-
-    expect(wrapper.emitted('confirm')).toHaveLength(1);
+    expect(wrapper.emitted('cancel')).toBeUndefined();
   });
 
-  it('emits cancel when cancel event is emitted', () => {
-    expect(wrapper.emitted('cancel')).toBeUndefined();
+  describe('when primary event is emitted', () => {
+    beforeEach(() => {
+      findModal().vm.$emit('primary');
+    });
 
-    findModal().vm.$emit('cancel');
+    it('emits confirm', () => {
+      expect(wrapper.emitted('confirm')).toHaveLength(1);
+    });
+  });
 
-    expect(wrapper.emitted('cancel')).toHaveLength(1);
+  describe('when cancel event is emitted', () => {
+    beforeEach(() => {
+      findModal().vm.$emit('cancel');
+    });
+
+    it('emits cancel', () => {
+      expect(wrapper.emitted('cancel')).toHaveLength(1);
+    });
   });
 
   it('show calls gl-modal show', () => {

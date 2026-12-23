@@ -2,11 +2,18 @@ import * as getters from '~/error_tracking/store/details/getters';
 
 describe('Sentry error details store getters', () => {
   describe('stacktrace', () => {
-    it('should return empty stacktrace when there are no entries', () => {
-      const state = {
-        stacktraceData: { stack_trace_entries: null },
-      };
-      expect(getters.stacktrace(state)).toEqual([]);
+    describe('when there are no entries', () => {
+      let state;
+
+      beforeEach(() => {
+        state = {
+          stacktraceData: { stack_trace_entries: null },
+        };
+      });
+
+      it('should return empty stacktrace', () => {
+        expect(getters.stacktrace(state)).toEqual([]);
+      });
     });
 
     it('should get stacktrace', () => {

@@ -37,5 +37,39 @@ RSpec.describe Gitlab::Current::DataContext, feature_category: :organization do
         expect(data_context.context).to eq(expected_context)
       end
     end
+
+    context 'when the user is a callable' do
+      let(:user_lookup) { instance_double(Proc, call: iso_user) }
+
+      subject(:data_context) { described_class.new(organization: anchor, user: user_lookup) }
+
+      it 'does not resolve the user until the context is read' do
+        data_context
+
+        expect(user_lookup).not_to have_received(:call)
+      end
+
+      it 'resolves the user once' do
+        expect(data_context.type).to eq(:organization)
+        expect(data_context.context).to eq(iso_home)
+        expect(user_lookup).to have_received(:call).once
+      end
+
+      context 'when the lookup reads the data context' do
+        let(:user_lookup) do
+          instance_double(Proc).tap do |lookup|
+            allow(lookup).to receive(:call) do
+              data_context.type
+              iso_user
+            end
+          end
+        end
+
+        it 'resolves the user once' do
+          expect(data_context.context).to eq(iso_home)
+          expect(user_lookup).to have_received(:call).once
+        end
+      end
+    end
   end
 end

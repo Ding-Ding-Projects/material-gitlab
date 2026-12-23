@@ -1,4 +1,5 @@
-import { GlModal, GlSprintf } from '@gitlab/ui';
+import { GlFormInput, GlModal, GlSprintf } from '@gitlab/ui';
+import { nextTick } from 'vue';
 import DeleteAccountModal from '~/profile/account/components/delete_account_modal.vue';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 
@@ -16,26 +17,31 @@ describe('DeleteAccountModal component', () => {
         confirmWithPassword,
         delayUserAccountSelfDeletion,
       },
-      stubs: { GlSprintf },
+      stubs: { GlFormInput: false, GlSprintf },
     });
   };
 
   const findModal = () => wrapper.findComponent(GlModal);
   const findForm = () => wrapper.find('form');
+  const findConfirmationInput = () => wrapper.findComponent(GlFormInput);
   const findPasswordInput = () => wrapper.findByTestId('password-confirmation-field');
   const findUsernameInput = () => wrapper.findByTestId('username-confirmation-field');
 
-  it.each`
+  describe.each`
     delayUserAccountSelfDeletion | message
     ${false}                     | ${'You are about to permanently delete <strong>your account</strong>, and all of the issues, merge requests, and groups linked to your account. Once you confirm <strong>Delete account</strong>, your account cannot be recovered.'}
     ${true}                      | ${'You are about to permanently delete <strong>your account</strong>, and all of the issues, merge requests, and groups linked to your account. Once you confirm <strong>Delete account</strong>, your account cannot be recovered. It might take up to seven days before you can create a new account with the same username or email.'}
   `(
-    'shows delete message in modal body when delayUserAccountSelfDeletion is $delayUserAccountSelfDeletion',
+    'when delayUserAccountSelfDeletion is $delayUserAccountSelfDeletion',
     ({ delayUserAccountSelfDeletion, message }) => {
-      createWrapper({ delayUserAccountSelfDeletion });
+      beforeEach(() => {
+        createWrapper({ delayUserAccountSelfDeletion });
+      });
 
-      const content = findModal().find('p').html();
-      expect(content).toContain(message);
+      it('shows the delete message in the modal body', () => {
+        const content = findModal().find('p').html();
+        expect(content).toContain(message);
+      });
     },
   );
 
@@ -74,30 +80,44 @@ describe('DeleteAccountModal component', () => {
       });
 
       describe('when the field has an invalid value', () => {
-        beforeEach(() => findExpectedField().setValue(invalidFieldValue));
+        beforeEach(async () => {
+          findConfirmationInput().vm.$emit('input', invalidFieldValue);
+          await nextTick();
+        });
 
         it('disables submit button', () => {
           expect(findModal().props('actionPrimary').attributes.disabled).toBe(true);
         });
 
-        it('does not submit form when delete button is clicked', () => {
-          findModal().vm.$emit('primary');
+        describe('when delete button is clicked', () => {
+          beforeEach(() => {
+            findModal().vm.$emit('primary');
+          });
 
-          expect(submitSpy).not.toHaveBeenCalled();
+          it('does not submit form', () => {
+            expect(submitSpy).not.toHaveBeenCalled();
+          });
         });
       });
 
       describe('when the field has a valid value', () => {
-        beforeEach(() => findExpectedField().setValue(validFieldValue));
+        beforeEach(async () => {
+          findConfirmationInput().vm.$emit('input', validFieldValue);
+          await nextTick();
+        });
 
         it('enables submit button', () => {
           expect(findModal().props('actionPrimary').attributes.disabled).toBe(false);
         });
 
-        it('submits form when delete button is clicked', () => {
-          findModal().vm.$emit('primary');
+        describe('when delete button is clicked', () => {
+          beforeEach(() => {
+            findModal().vm.$emit('primary');
+          });
 
-          expect(submitSpy).toHaveBeenCalledTimes(1);
+          it('submits form', () => {
+            expect(submitSpy).toHaveBeenCalledTimes(1);
+          });
         });
       });
     },

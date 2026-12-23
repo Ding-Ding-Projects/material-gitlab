@@ -33,7 +33,7 @@ module ActiveRecord
       end
 
       # Disable timestamp alias to datetime
-      def aliased_types(name, fallback)
+      def aliased_types(_name, fallback)
         fallback
       end
     end

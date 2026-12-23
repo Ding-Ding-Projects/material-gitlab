@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe ApprovalRules::ExternalApprovalRulePayloadWorker, feature_category: :security_policy_management do
   let_it_be(:rule) { create(:external_status_check, external_url: 'https://example.com/callback') }
 
-  subject { described_class.new.perform(rule.id, {}) }
+  subject(:result) { described_class.new.perform(rule.id, {}) }
 
   describe "#perform" do
     before do
@@ -17,7 +17,7 @@ RSpec.describe ApprovalRules::ExternalApprovalRulePayloadWorker, feature_categor
     end
 
     it 'executes a WebHookService' do
-      expect(subject.success?).to be true
+      expect(result.success?).to be true
     end
   end
 

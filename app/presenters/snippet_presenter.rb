@@ -18,15 +18,15 @@ class SnippetPresenter < Gitlab::View::Presenter::Delegated
   end
 
   def can_read_snippet?
-    can_access_resource?("read")
+    Ability.allowed?(current_user, :read_snippet, snippet)
   end
 
   def can_update_snippet?
-    can_access_resource?("update")
+    Ability.allowed?(current_user, :update_snippet, snippet)
   end
 
-  def can_admin_snippet?
-    can_access_resource?("admin")
+  def can_delete_snippet?
+    Ability.allowed?(current_user, :delete_snippet, snippet)
   end
 
   def can_report_as_spam?
@@ -38,15 +38,5 @@ class SnippetPresenter < Gitlab::View::Presenter::Delegated
     return snippet.blob if snippet.empty_repo?
 
     blobs.first
-  end
-
-  private
-
-  def can_access_resource?(ability_prefix)
-    can?(current_user, ability_name(ability_prefix), snippet)
-  end
-
-  def ability_name(ability_prefix)
-    :"#{ability_prefix}_#{snippet.to_ability_name}"
   end
 end

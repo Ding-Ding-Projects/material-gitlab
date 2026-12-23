@@ -2,7 +2,7 @@ import { mountExtended } from 'helpers/vue_test_utils_helper';
 
 import GoogleCloudFieldGroup from '~/ci/runner/components/registration/google_cloud_field_group.vue';
 
-describe('GoogleCloudRegistrationInstructions', () => {
+describe('GoogleCloudFieldGroup', () => {
   let wrapper;
 
   const findLabel = () => wrapper.find('label');

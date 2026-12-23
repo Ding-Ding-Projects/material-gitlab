@@ -7,7 +7,7 @@ RSpec.describe Gitlab::Ci::Status::Pipeline::Common, feature_category: :continuo
   let(:project) { create(:project, :private) }
   let(:pipeline) { create(:ci_pipeline, project: project) }
 
-  subject do
+  subject(:status) do
     Gitlab::Ci::Status::Core
       .new(pipeline, user)
       .extend(described_class)
@@ -33,7 +33,7 @@ RSpec.describe Gitlab::Ci::Status::Pipeline::Common, feature_category: :continuo
 
   describe '#details_path' do
     it 'links to the pipeline details page' do
-      expect(subject.details_path)
+      expect(status.details_path)
         .to include "pipelines/#{pipeline.id}"
     end
   end

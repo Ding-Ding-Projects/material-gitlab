@@ -1,7 +1,7 @@
 <script>
 import { GlButton } from '@gitlab/ui';
 import { createAlert } from '~/alert';
-import IssuableCreate from '~/vue_shared/issuable/create/components/issuable_create_root.vue';
+import IssuableCreate from '~/issuable/create/components/issuable_create_root.vue';
 import { visitUrl } from '~/lib/utils/url_utility';
 import { TYPE_TEST_CASE } from '~/issues/constants';
 

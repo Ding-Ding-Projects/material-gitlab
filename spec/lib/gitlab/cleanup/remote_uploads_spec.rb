@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Cleanup::RemoteUploads do
+RSpec.describe Gitlab::Cleanup::RemoteUploads, feature_category: :geo_replication do
   context 'when object_storage is enabled' do
     let(:connection) { double }
     let(:directory) { double }

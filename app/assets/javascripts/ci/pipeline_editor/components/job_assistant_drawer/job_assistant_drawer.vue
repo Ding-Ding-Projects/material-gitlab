@@ -183,7 +183,7 @@ export default {
     @close="closeDrawer"
   >
     <template #title>
-      <h2 class="gl-m-0 gl-text-lg">{{ $options.i18n.ADD_JOB }}</h2>
+      <h2 class="gl-heading-scale-500 gl-m-0">{{ $options.i18n.ADD_JOB }}</h2>
     </template>
     <gl-accordion :header-level="3">
       <job-setup-item

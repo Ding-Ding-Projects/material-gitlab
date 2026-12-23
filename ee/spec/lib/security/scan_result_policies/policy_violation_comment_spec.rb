@@ -135,7 +135,8 @@ RSpec.describe Security::ScanResultPolicies::PolicyViolationComment, feature_cat
 
     it 'forwards the enabled_violated_policy_ids to the violation details' do
       expect(::Security::ScanResultPolicies::PolicyViolationDetails).to receive(:new)
-        .with(merge_request, enabled_violated_policy_ids: [included_policy.id])
+        .with(merge_request, enabled_violated_policy_ids: [included_policy.id],
+          scan_finding_uuids_limit: Security::ScanResultPolicyViolation::MAX_SCAN_FINDING_UUIDS)
         .and_call_original
 
       comment.add_report_type('scan_finding', true)
@@ -247,6 +248,35 @@ RSpec.describe Security::ScanResultPolicies::PolicyViolationComment, feature_cat
           it { is_expected.to include('Newly detected `scan_finding` violations that users can bypass') }
         end
 
+        context 'with violations whose findings can no longer be resolved' do
+          let_it_be(:policy2) do
+            create(:scan_result_policy_read, project: project,
+              security_orchestration_policy_configuration: security_orchestration_policy_configuration)
+          end
+
+          before do
+            build_violation_details(:scan_finding,
+              {
+                context: { pipeline_ids: [pipeline.id] },
+                violations: { scan_finding: { uuids: { newly_detected: [SecureRandom.uuid] } } }
+              },
+              policy_read: policy,
+              policy_rule: normal_policy_rule)
+
+            build_violation_details(:scan_finding,
+              {
+                context: { pipeline_ids: [pipeline.id] },
+                violations: { scan_finding: { uuids: { newly_detected: [SecureRandom.uuid] } } }
+              },
+              policy_read: policy2,
+              policy_rule: warn_mode_policy_rule,
+              name: 'Warn Policy')
+          end
+
+          it { is_expected.to exclude(described_class::VIOLATIONS_BLOCKING_TITLE) }
+          it { is_expected.to exclude(described_class::VIOLATIONS_BYPASSABLE_TITLE) }
+        end
+
         context 'with both enforced and bypassable violations' do
           let_it_be(:policy2) do
             create(:scan_result_policy_read, project: project,
@@ -325,12 +355,9 @@ RSpec.describe Security::ScanResultPolicies::PolicyViolationComment, feature_cat
               it { is_expected.to include('* Merge request policy: any unsigned commits') }
               it { is_expected.to include('Unsigned commits:') }
 
-              it 'includes commit SHA' do
-                is_expected.to include("[`#{commit_sha1}`](#{project_commit_url(project, commit_sha1)})")
-              end
-
-              it 'includes commit SHA' do
-                is_expected.to include("[`#{commit_sha2}`](#{project_commit_url(project, commit_sha2)})")
+              it 'links each short SHA to the commit in the merge request diff view', :aggregate_failures do
+                is_expected.to include(merge_request_commit_link(commit_sha1))
+                is_expected.to include(merge_request_commit_link(commit_sha2))
               end
             end
 
@@ -370,8 +397,8 @@ RSpec.describe Security::ScanResultPolicies::PolicyViolationComment, feature_cat
               it { is_expected.to include('* Warn Merge request policy: any unsigned commits') }
               it { is_expected.to include('Unsigned commits:') }
 
-              it 'includes commit SHA' do
-                is_expected.to include("[`#{commit_sha3}`](#{project_commit_url(project, commit_sha3)})")
+              it 'links the short SHA to the commit in the merge request diff view' do
+                is_expected.to include(merge_request_commit_link(commit_sha3))
               end
             end
 
@@ -873,7 +900,7 @@ RSpec.describe Security::ScanResultPolicies::PolicyViolationComment, feature_cat
 
       context 'without violation details' do
         it { is_expected.not_to include described_class::VIOLATIONS_BLOCKING_TITLE }
-        it { is_expected.not_to include described_class::VIOLATIONS_DETECTED_TITLE }
+        it { is_expected.not_to include ':warning: **Violations detected in this merge request**' }
       end
 
       context 'with violation details' do
@@ -906,11 +933,11 @@ RSpec.describe Security::ScanResultPolicies::PolicyViolationComment, feature_cat
         end
 
         it { is_expected.not_to include described_class::VIOLATIONS_BLOCKING_TITLE }
-        it { is_expected.not_to include described_class::VIOLATIONS_DETECTED_TITLE }
+        it { is_expected.not_to include ':warning: **Violations detected in this merge request**' }
 
         shared_examples_for 'title for detected violations' do
           it { is_expected.to include described_class::VIOLATIONS_BLOCKING_TITLE }
-          it { is_expected.not_to include described_class::VIOLATIONS_DETECTED_TITLE }
+          it { is_expected.not_to include ':warning: **Violations detected in this merge request**' }
         end
 
         shared_examples 'with CVE enrichment data' do
@@ -1043,16 +1070,24 @@ RSpec.describe Security::ScanResultPolicies::PolicyViolationComment, feature_cat
           end
 
           context 'with a list of commits' do
-            let(:commits) { ['abcd1234'] }
+            let(:commit_sha) { 'abcd1234' * 5 }
+            let(:commits) { [commit_sha] }
 
             it_behaves_like 'title for detected violations'
 
             it 'includes the section and a linked commit' do
-              expect(body).to include 'Unsigned commits',
-                "[`abcd1234`](#{project_commit_url(project, 'abcd1234')})"
+              expect(body).to include 'Unsigned commits', merge_request_commit_link(commit_sha)
             end
 
             it { is_expected.not_to include described_class::MORE_VIOLATIONS_DETECTED }
+
+            context 'with a short SHA stored before full SHAs were recorded' do
+              let(:commits) { ['abcd1234'] }
+
+              it 'links the commit to the project commit page' do
+                expect(body).to include "[`abcd1234`](#{project_commit_url(project, 'abcd1234')})"
+              end
+            end
 
             context 'when the list is longer than MAX_VIOLATIONS' do
               let(:commits) { (0..Security::ScanResultPolicyViolation::MAX_VIOLATIONS).map { |n| "abcdef0#{n}" } }
@@ -1220,6 +1255,139 @@ RSpec.describe Security::ScanResultPolicies::PolicyViolationComment, feature_cat
           end
         end
 
+        describe 'scan finding violations sharing a dependency across files' do
+          let_it_be(:manifest_files) do
+            (0..Security::ScanResultPolicyViolation::MAX_VIOLATIONS).map { |n| "module-#{n}/build.gradle.kts" }
+          end
+
+          let_it_be(:shared_dependency_findings) do
+            manifest_files.map do |file|
+              create(:security_finding, :with_finding_data, scan: pipeline_scan, scanner: scanner,
+                severity: 'high', uuid: SecureRandom.uuid,
+                location: {
+                  'file' => file,
+                  'dependency' => { 'package' => { 'name' => 'io.netty/netty-codec-http2' }, 'version' => '4.1.93' }
+                })
+            end
+          end
+
+          let_it_be(:other_dependency_finding) do
+            create(:security_finding, :with_finding_data, scan: pipeline_scan, scanner: scanner,
+              severity: 'high', uuid: SecureRandom.uuid,
+              location: { 'file' => 'app/pom.xml', 'dependency' => { 'package' => { 'name' => 'log4j' } } })
+          end
+
+          before do
+            uuids = (shared_dependency_findings + [other_dependency_finding]).map(&:uuid)
+
+            build_violation_details(:scan_finding,
+              {
+                context: { pipeline_ids: [pipeline.id] },
+                violations: { scan_finding: { uuids: { newly_detected: uuids } } }
+              })
+          end
+
+          it 'renders each dependency once and links every affected file', :aggregate_failures do
+            expect(body.scan('Package io.netty/netty-codec-http2 (4.1.93)').size).to eq(1)
+            expect(body).to include(*manifest_files.map { |file| "#{file}](" })
+            expect(body).to include('Package log4j')
+            expect(body).not_to include(described_class::MORE_VIOLATIONS_DETECTED)
+          end
+
+          context 'when the stored findings overflow the limit' do
+            before do
+              stub_const('Security::ScanResultPolicyViolation::MAX_SCAN_FINDING_UUIDS', manifest_files.size)
+            end
+
+            it { is_expected.to include described_class::MORE_VIOLATIONS_DETECTED }
+          end
+
+          context 'when feature flag store_more_policy_violation_finding_uuids is disabled' do
+            before do
+              stub_feature_flags(store_more_policy_violation_finding_uuids: false)
+            end
+
+            it 'reads only the first stored findings', :aggregate_failures do
+              expect(body).not_to include('Package log4j')
+              expect(body).to include(described_class::MORE_VIOLATIONS_DETECTED)
+            end
+          end
+        end
+
+        describe 'scan finding violations for more dependencies than the list shows' do
+          let_it_be(:packages) { Array.new(Security::ScanResultPolicyViolation::MAX_VIOLATIONS + 1) { |n| "pkg-#{n}" } }
+
+          before do
+            uuids = packages.map do |package|
+              create(:security_finding, :with_finding_data, scan: pipeline_scan, scanner: scanner,
+                severity: 'high', uuid: SecureRandom.uuid,
+                location: { 'file' => 'pom.xml', 'dependency' => { 'package' => { 'name' => package } } }).uuid
+            end
+
+            build_violation_details(:scan_finding,
+              {
+                context: { pipeline_ids: [pipeline.id] },
+                violations: { scan_finding: { uuids: { newly_detected: uuids } } }
+              })
+          end
+
+          it 'renders MAX_VIOLATIONS rows and notes that more were detected', :aggregate_failures do
+            expect(body.lines.grep(/^1\. /).size).to eq(Security::ScanResultPolicyViolation::MAX_VIOLATIONS)
+            expect(body).to include(described_class::MORE_VIOLATIONS_DETECTED)
+          end
+        end
+
+        describe 'previously existing scan finding violations sharing a dependency across files' do
+          let_it_be(:existing_files) { %w[a/build.gradle.kts b/build.gradle.kts] }
+
+          before do
+            uuids = existing_files.map do |file|
+              create(:vulnerabilities_finding, :detected, :with_dependency_scanning_metadata, project: project,
+                scanner: scanner, uuid: SecureRandom.uuid, file: file, package: 'netty', version: '4.1.93').uuid
+            end
+
+            build_violation_details(:scan_finding,
+              { violations: { scan_finding: { uuids: { previously_existing: uuids } } } })
+          end
+
+          it 'renders the dependency once and links every affected file', :aggregate_failures do
+            expect(body.scan('Package netty (4.1.93)').size).to eq(1)
+            expect(body).to include(*existing_files.map { |file| "#{file}](" })
+          end
+        end
+
+        describe 'scan finding violations with the same package that are not grouped' do
+          where(:other_location) do
+            [
+              [{ 'file' => 'b/pom.xml', 'dependency' => { 'package' => { 'name' => 'netty' }, 'version' => '2.0' } }],
+              [{ 'dependency' => { 'package' => { 'name' => 'netty' }, 'version' => '1.0' } }]
+            ]
+          end
+
+          with_them do
+            before do
+              locations = [
+                { 'file' => 'a/pom.xml', 'dependency' => { 'package' => { 'name' => 'netty' }, 'version' => '1.0' } },
+                other_location
+              ]
+              uuids = locations.map do |location|
+                create(:security_finding, :with_finding_data, scan: pipeline_scan, scanner: scanner,
+                  severity: 'high', uuid: SecureRandom.uuid, location: location).uuid
+              end
+
+              build_violation_details(:scan_finding,
+                {
+                  context: { pipeline_ids: [pipeline.id] },
+                  violations: { scan_finding: { uuids: { newly_detected: uuids } } }
+                })
+            end
+
+            it 'renders one row per finding' do
+              expect(body.lines.grep(/^1\. /).size).to eq(2)
+            end
+          end
+        end
+
         describe 'license_scanning_violations' do
           before do
             build_violation_details(:license_scanning,
@@ -1339,11 +1507,16 @@ RSpec.describe Security::ScanResultPolicies::PolicyViolationComment, feature_cat
 
   private
 
-  delegate :project_commit_url, :project_pipeline_url, to: 'Gitlab::Routing.url_helpers'
+  delegate :diffs_project_merge_request_url, :project_commit_url, :project_pipeline_url,
+    to: 'Gitlab::Routing.url_helpers'
+
+  def merge_request_commit_link(sha)
+    "[`#{Commit.truncate_sha(sha)}`](#{diffs_project_merge_request_url(project, merge_request, commit_id: sha)})"
+  end
 
   def build_violation_details(report_type, data, policy_read: policy, name: 'Policy', policy_rule: nil)
-    # With deprecate_scan_result_policies enabled, violations are matched to approval rules by approval_policy_rule_id
-    # and the displayed policy name comes from the rule's security policy, so build a rule named after `name`
+    # Violations are matched to approval rules by approval_policy_rule_id and the displayed policy name
+    # comes from the rule's security policy, so build a rule named after `name`
     # (preserving warn-mode from any passed policy_rule).
     warn_mode = policy_rule&.security_policy&.warn_mode? || false
     approval_policy_rule = create(:approval_policy_rule,

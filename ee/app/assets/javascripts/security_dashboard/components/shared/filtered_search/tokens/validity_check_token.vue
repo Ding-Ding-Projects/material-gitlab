@@ -12,6 +12,7 @@ const VALUES = {
 };
 
 export default {
+  name: 'ValidityCheckToken',
   validValues: Object.values(VALUES),
   transformFilters: (filters) => {
     return { validityCheck: Array.isArray(filters) ? filters[0] : filters };
@@ -53,14 +54,11 @@ export default {
         data: this.active ? null : this.selectedValidityCheck,
       };
     },
-    queryStringValue() {
-      return this.selectedValidityCheck ? [this.selectedValidityCheck] : [];
-    },
     toggleText() {
       return getSelectedOptionsText({
         selected: [this.selectedValidityCheck],
         options: this.$options.items,
-        placeholder: this.$options.i18n.label,
+        placeholder: s__('SecurityReports|Validity check'),
       });
     },
   },
@@ -76,9 +74,6 @@ export default {
       }
       return undefined;
     },
-  },
-  i18n: {
-    label: s__('SecurityReports|Validity check'),
   },
   items: [
     {

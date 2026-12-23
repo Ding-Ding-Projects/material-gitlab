@@ -13,7 +13,7 @@ RSpec.describe Gitlab::ContributionAnalytics::PostgresqlDataCollector, feature_c
     # before the date range
     create(:event, :pushed, project: project1, target: nil, created_at: 4.months.ago, author: user1)
     # after the date range
-    create(:event, :pushed, project: project1, target: nil, created_at: Date.today, author: user2)
+    create(:event, :pushed, project: project1, target: nil, created_at: Date.current, author: user2)
     # in the range range
     create(:event, :pushed, project: project2, target: nil, created_at: 2.months.ago, author: user1)
     create(:event, :pushed, project: project2, target: nil, created_at: 2.months.ago, author: user1)

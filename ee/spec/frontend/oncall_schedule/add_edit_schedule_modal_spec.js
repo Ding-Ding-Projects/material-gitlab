@@ -295,6 +295,28 @@ describe('AddScheduleModal', () => {
       });
     });
 
+    describe('when the schedule timezone is not in the timezones list', () => {
+      beforeEach(() => {
+        createComponent({
+          updateHandler: jest.fn().mockResolvedValue(updateScheduleResponse),
+          props: {
+            modalId: editScheduleModalId,
+            schedule: { ...mockSchedule, timezone: 'UTC' },
+            isEditMode: true,
+          },
+        });
+      });
+
+      it('keeps the stored timezone after saving other changes', async () => {
+        updateScheduleForm({ type: 'name', value: updatedName });
+        await submitForm();
+
+        expect(scheduleHandler).toHaveBeenCalledWith(
+          expect.objectContaining({ name: updatedName, timezone: 'UTC' }),
+        );
+      });
+    });
+
     describe('when the schedule timezone is updated', () => {
       useMockLocationHelper();
 

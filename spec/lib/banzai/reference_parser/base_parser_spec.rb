@@ -14,7 +14,7 @@ RSpec.describe Banzai::ReferenceParser::BaseParser, feature_category: :markdown 
     end
   end
 
-  subject do
+  subject(:parser) do
     parser_class.new(context)
   end
 
@@ -52,14 +52,14 @@ RSpec.describe Banzai::ReferenceParser::BaseParser, feature_category: :markdown 
 
   describe '#project_for_node' do
     it 'returns the Project for a node' do
-      document = double('document', fragment?: false)
-      project = instance_double('Project')
-      object = double('object', project: project)
-      node = double('node', document: document)
+      document = instance_double(Nokogiri::XML::Document, fragment?: false)
+      project = instance_double(Project)
+      object = instance_double(Issue, project: project)
+      node = instance_double(Nokogiri::XML::Node, document: document)
 
       context.associate_document(document, object)
 
-      expect(subject.project_for_node(node)).to eq(project)
+      expect(parser.project_for_node(node)).to eq(project)
     end
   end
 
@@ -72,30 +72,30 @@ RSpec.describe Banzai::ReferenceParser::BaseParser, feature_category: :markdown 
       end
 
       it 'includes the link if can_read_reference? returns true' do
-        expect(subject).to receive(:can_read_reference?).with(user, project, link).and_return(true)
+        expect(parser).to receive(:can_read_reference?).with(user, project, link).and_return(true)
 
-        expect(subject.nodes_visible_to_user(user, [link])).to contain_exactly(link)
+        expect(parser.nodes_visible_to_user(user, [link])).to contain_exactly(link)
       end
 
       it 'excludes the link if can_read_reference? returns false' do
-        expect(subject).to receive(:can_read_reference?).with(user, project, link).and_return(false)
+        expect(parser).to receive(:can_read_reference?).with(user, project, link).and_return(false)
 
-        expect(subject.nodes_visible_to_user(user, [link])).to be_empty
+        expect(parser.nodes_visible_to_user(user, [link])).to be_empty
       end
     end
 
     context 'when the link does not have a data-project attribute' do
       it 'returns the nodes' do
-        expect(subject.nodes_visible_to_user(user, [link])).to match_array([link])
+        expect(parser.nodes_visible_to_user(user, [link])).to match_array([link])
       end
     end
   end
 
   describe '#nodes_user_can_reference' do
     it 'returns the nodes' do
-      link = double(:link)
+      link = instance_double(Nokogiri::XML::Element)
 
-      expect(subject.nodes_user_can_reference(user, [link])).to eq([link])
+      expect(parser.nodes_user_can_reference(user, [link])).to eq([link])
     end
   end
 
@@ -106,8 +106,8 @@ RSpec.describe Banzai::ReferenceParser::BaseParser, feature_category: :markdown 
           links = Nokogiri::HTML.fragment("<a data-foo='#{user.id}'></a>")
                     .children
 
-          expect(subject).to receive(:references_relation).and_return(User)
-          expect(subject.referenced_by(links)).to eq([user])
+          expect(parser).to receive(:references_relation).and_return(User)
+          expect(parser.referenced_by(links)).to eq([user])
         end
       end
 
@@ -115,15 +115,15 @@ RSpec.describe Banzai::ReferenceParser::BaseParser, feature_category: :markdown 
         it 'returns a collection of id values without performing a db query' do
           links = Nokogiri::HTML.fragment("<a data-foo='1'></a><a data-foo='2'></a>").children
 
-          expect(subject).not_to receive(:references_relation)
-          expect(subject.referenced_by(links, ids_only: true)).to eq(%w[1 2])
+          expect(parser).not_to receive(:references_relation)
+          expect(parser.referenced_by(links, ids_only: true)).to eq(%w[1 2])
         end
 
         context 'and the html fragment does not contain any attributes' do
           it 'returns an empty array' do
             links = Nokogiri::HTML.fragment("no links").children
 
-            expect(subject.referenced_by(links, ids_only: true)).to eq([])
+            expect(parser.referenced_by(links, ids_only: true)).to eq([])
           end
         end
       end
@@ -133,7 +133,7 @@ RSpec.describe Banzai::ReferenceParser::BaseParser, feature_category: :markdown 
       it 'raises NotImplementedError' do
         links = Nokogiri::HTML.fragment('<a data-foo="1"></a>').children
 
-        expect { subject.referenced_by(links) }
+        expect { parser.referenced_by(links) }
           .to raise_error(NotImplementedError)
       end
     end
@@ -141,7 +141,7 @@ RSpec.describe Banzai::ReferenceParser::BaseParser, feature_category: :markdown 
 
   describe '#references_relation' do
     it 'raises NotImplementedError' do
-      expect { subject.references_relation }.to raise_error(NotImplementedError)
+      expect { parser.references_relation }.to raise_error(NotImplementedError)
     end
   end
 
@@ -150,7 +150,7 @@ RSpec.describe Banzai::ReferenceParser::BaseParser, feature_category: :markdown 
       link = Nokogiri::HTML.fragment('<a data-project="1" data-foo="2"></a>')
         .children[0]
 
-      hash = subject.gather_attributes_per_project([link], 'data-foo')
+      hash = parser.gather_attributes_per_project([link], 'data-foo')
 
       expect(hash).to be_an_instance_of(Hash)
 
@@ -160,7 +160,7 @@ RSpec.describe Banzai::ReferenceParser::BaseParser, feature_category: :markdown 
 
   describe '#grouped_objects_for_nodes' do
     it 'returns a Hash grouping objects per node' do
-      link = double(:link)
+      link = instance_double(Nokogiri::XML::Element)
 
       expect(link).to receive(:has_attribute?)
         .with('data-user')
@@ -172,17 +172,17 @@ RSpec.describe Banzai::ReferenceParser::BaseParser, feature_category: :markdown 
 
       nodes = [link]
 
-      expect(subject).to receive(:unique_attribute_values)
+      expect(parser).to receive(:unique_attribute_values)
         .with(nodes, 'data-user')
         .and_return([user.id.to_s])
 
-      hash = subject.grouped_objects_for_nodes(nodes, User, 'data-user')
+      hash = parser.grouped_objects_for_nodes(nodes, User, 'data-user')
 
       expect(hash).to eq({ link => user })
     end
 
     it 'returns an empty Hash when entry does not exist in the database', :request_store do
-      link = double(:link)
+      link = instance_double(Nokogiri::XML::Element)
 
       expect(link).to receive(:has_attribute?)
           .with('data-user')
@@ -195,11 +195,11 @@ RSpec.describe Banzai::ReferenceParser::BaseParser, feature_category: :markdown 
       nodes = [link]
       bad_id = user.id + 100
 
-      expect(subject).to receive(:unique_attribute_values)
+      expect(parser).to receive(:unique_attribute_values)
           .with(nodes, 'data-user')
           .and_return([bad_id.to_s])
 
-      hash = subject.grouped_objects_for_nodes(nodes, User, 'data-user')
+      hash = parser.grouped_objects_for_nodes(nodes, User, 'data-user')
 
       expect(hash).to eq({})
     end
@@ -207,7 +207,7 @@ RSpec.describe Banzai::ReferenceParser::BaseParser, feature_category: :markdown 
 
   describe '#unique_attribute_values' do
     it 'returns an Array of unique values' do
-      link = double(:link)
+      link = instance_double(Nokogiri::XML::Element)
 
       expect(link).to receive(:has_attribute?)
         .with('data-foo')
@@ -221,7 +221,7 @@ RSpec.describe Banzai::ReferenceParser::BaseParser, feature_category: :markdown 
 
       nodes = [link, link]
 
-      expect(subject.unique_attribute_values(nodes, 'data-foo')).to eq(['1'])
+      expect(parser.unique_attribute_values(nodes, 'data-foo')).to eq(['1'])
     end
   end
 
@@ -230,7 +230,7 @@ RSpec.describe Banzai::ReferenceParser::BaseParser, feature_category: :markdown 
       dummy = Class.new(described_class) do
         self.reference_type = :test
 
-        def gather_references(nodes, ids_only: false)
+        def gather_references(nodes, **)
           nodes
         end
       end
@@ -252,7 +252,7 @@ RSpec.describe Banzai::ReferenceParser::BaseParser, feature_category: :markdown 
   end
 
   describe '#gather_references' do
-    let(:nodes) { (1..10).map { |n| double(:link, id: n) } }
+    let(:nodes) { (1..10).map { |n| Struct.new(:id).new(n) } }
 
     let(:parser_class) do
       Class.new(described_class) do
@@ -264,7 +264,7 @@ RSpec.describe Banzai::ReferenceParser::BaseParser, feature_category: :markdown 
           nodes.select { |n| n.id > 5 }
         end
 
-        def referenced_by(nodes, ids_only: false)
+        def referenced_by(nodes, **)
           nodes.map(&:id)
         end
       end
@@ -274,28 +274,28 @@ RSpec.describe Banzai::ReferenceParser::BaseParser, feature_category: :markdown 
       referenceable = nodes.select { |n| n.id.even? }
       visible = nodes.select { |n| [6, 8, 10].include?(n.id) }
 
-      expect_gathered_references(subject.gather_references(nodes), [6, 8, 10], referenceable, visible)
+      expect_gathered_references(parser.gather_references(nodes), [6, 8, 10], referenceable, visible)
     end
 
     it 'is always empty if the input is empty' do
-      expect_gathered_references(subject.gather_references([]), [], [], [])
+      expect_gathered_references(parser.gather_references([]), [], [], [])
     end
   end
 
   describe '#can?' do
     it 'delegates the permissions check to the Ability class' do
-      user = double(:user)
+      user = instance_double(User)
 
       expect(Ability).to receive(:allowed?)
         .with(user, :read_project, project)
 
-      subject.can?(user, :read_project, project)
+      parser.can?(user, :read_project, project)
     end
   end
 
   describe '#find_projects_for_hash_keys' do
     it 'returns a list of Projects' do
-      expect(subject.find_projects_for_hash_keys(project.id => project))
+      expect(parser.find_projects_for_hash_keys(project.id => project))
         .to eq([project])
     end
   end
@@ -308,7 +308,7 @@ RSpec.describe Banzai::ReferenceParser::BaseParser, feature_category: :markdown 
         expect(collection).to receive(:where).twice.and_call_original
 
         2.times do
-          expect(subject.collection_objects_for_ids(collection, [user.id]))
+          expect(parser.collection_objects_for_ids(collection, [user.id]))
             .to eq([user])
         end
       end
@@ -318,11 +318,11 @@ RSpec.describe Banzai::ReferenceParser::BaseParser, feature_category: :markdown 
       before do
         cache = Hash.new { |hash, key| hash[key] = {} }
 
-        allow(subject).to receive(:collection_cache).and_return(cache)
+        allow(parser).to receive(:collection_cache).and_return(cache)
       end
 
       it 'queries the collection on the first call' do
-        expect(subject.collection_objects_for_ids(User, [user.id]))
+        expect(parser.collection_objects_for_ids(User, [user.id]))
           .to eq([user])
       end
 
@@ -332,14 +332,14 @@ RSpec.describe Banzai::ReferenceParser::BaseParser, feature_category: :markdown 
         expect(collection).to receive(:where).once.and_call_original
 
         2.times do
-          expect(subject.collection_objects_for_ids(collection, [user.id]))
+          expect(parser.collection_objects_for_ids(collection, [user.id]))
             .to eq([user])
         end
       end
 
       it 'casts String based IDs to Fixnums before querying objects' do
         2.times do
-          expect(subject.collection_objects_for_ids(User, [user.id.to_s]))
+          expect(parser.collection_objects_for_ids(User, [user.id.to_s]))
             .to eq([user])
         end
       end
@@ -347,18 +347,18 @@ RSpec.describe Banzai::ReferenceParser::BaseParser, feature_category: :markdown 
       it 'queries any additional objects after the first call' do
         other_user = create(:user)
 
-        expect(subject.collection_objects_for_ids(User, [user.id]))
+        expect(parser.collection_objects_for_ids(User, [user.id]))
           .to eq([user])
 
-        expect(subject.collection_objects_for_ids(User, [user.id, other_user.id]))
+        expect(parser.collection_objects_for_ids(User, [user.id, other_user.id]))
           .to eq([user, other_user])
       end
 
       it 'caches objects on a per collection class basis' do
-        expect(subject.collection_objects_for_ids(User, [user.id]))
+        expect(parser.collection_objects_for_ids(User, [user.id]))
           .to eq([user])
 
-        expect(subject.collection_objects_for_ids(Project, [project.id]))
+        expect(parser.collection_objects_for_ids(Project, [project.id]))
           .to eq([project])
       end
 
@@ -368,18 +368,18 @@ RSpec.describe Banzai::ReferenceParser::BaseParser, feature_category: :markdown 
         # Avoid executing a large, unnecessary SQL query
         expect(User).to receive(:where).with(id: ids).and_return(User.none)
 
-        expect { subject.collection_objects_for_ids(User, ids) }.not_to raise_error
+        expect { parser.collection_objects_for_ids(User, ids) }.not_to raise_error
       end
     end
   end
 
   describe '#collection_cache_key' do
     it 'returns the cache key for a Class' do
-      expect(subject.collection_cache_key(Project)).to eq(Project)
+      expect(parser.collection_cache_key(Project)).to eq(Project)
     end
 
     it 'returns the cache key for an ActiveRecord::Relation' do
-      expect(subject.collection_cache_key(Project.all)).to eq(Project)
+      expect(parser.collection_cache_key(Project.all)).to eq(Project)
     end
   end
 end

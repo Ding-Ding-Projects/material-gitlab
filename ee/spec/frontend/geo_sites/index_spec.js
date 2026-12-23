@@ -1,7 +1,7 @@
 import MockAdapter from 'axios-mock-adapter';
 import { createWrapper } from '@vue/test-utils';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import waitForPromises from 'helpers/wait_for_promises';
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import { initGeoSites } from 'ee/geo_sites';

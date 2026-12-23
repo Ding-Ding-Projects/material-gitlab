@@ -21,7 +21,7 @@ module SecretsManagement
       end
 
       def execute
-        return inactive_response unless secrets_manager.active?
+        return inactive_response unless secrets_manager.usable_after_refresh?
 
         ServiceResponse.success(payload: { token: build_token })
       end

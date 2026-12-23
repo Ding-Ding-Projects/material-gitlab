@@ -5,7 +5,8 @@ module Types
     class SavedReplyType < ::Types::SavedReplyType
       graphql_name 'SavedReply'
 
-      authorize :read_saved_replies
+      authorize :read_saved_reply
+      authorize_granular_token permissions: :read_saved_reply, boundary: :user, boundary_type: :user
 
       field :id, Types::GlobalIDType[::Users::SavedReply],
         null: false,

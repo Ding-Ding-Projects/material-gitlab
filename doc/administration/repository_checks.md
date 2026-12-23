@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Gitaly
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 title: Repository checks
 ---
@@ -32,7 +32,7 @@ repository consistency checks, some disabled checks, and how to configure consis
 To check a project's repository using GitLab UI:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Projects**.
+1. In the left sidebar, select **Instance overview** > **Projects**.
 1. Select the project to check.
 1. In the **Repository check** section, select **Trigger repository check**.
 

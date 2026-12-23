@@ -1,5 +1,10 @@
 <script>
-import { GlButton, GlCollapsibleListbox, GlFormGroup } from '@gitlab/ui';
+import {
+  GlCollapsibleListbox,
+  GlCollapsibleListboxFooter,
+  GlCollapsibleListboxFooterButton,
+  GlFormGroup,
+} from '@gitlab/ui';
 import { debounce, intersectionBy, unionBy, uniqueId } from 'lodash-es';
 import { createAlert } from '~/alert';
 import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
@@ -11,8 +16,9 @@ import { findLabelsWidget, formatLabelForListbox } from '~/work_items/utils';
 export default {
   name: 'WorkItemBulkEditLabels',
   components: {
-    GlButton,
     GlCollapsibleListbox,
+    GlCollapsibleListboxFooter,
+    GlCollapsibleListboxFooterButton,
     GlFormGroup,
   },
   inject: ['labelsManagePath'],
@@ -102,15 +108,17 @@ export default {
         ? [
             {
               text: __('Selected'),
-              options: this.selectedLabels.map(formatLabelForListbox),
+              options: this.selectedLabels.map((label) => formatLabelForListbox(label)),
             },
             {
               text: __('All'),
               textSrOnly: true,
-              options: allLabels.map(formatLabelForListbox),
+              options: allLabels
+                .filter(({ id }) => !this.selectedIds.includes(id))
+                .map((label) => formatLabelForListbox(label)),
             },
           ]
-        : allLabels.map(formatLabelForListbox);
+        : allLabels.map((label) => formatLabelForListbox(label));
     },
     manageLabelText() {
       return this.isGroup ? __('Manage group labels') : __('Manage project labels');
@@ -202,16 +210,11 @@ export default {
         </div>
       </template>
       <template #footer>
-        <div class="gl-border-t-1 gl-border-t-dropdown !gl-p-2 gl-border-t-solid">
-          <gl-button
-            class="!gl-mt-2 !gl-justify-start"
-            block
-            category="tertiary"
-            :href="labelsManagePath"
-          >
+        <gl-collapsible-listbox-footer>
+          <gl-collapsible-listbox-footer-button :href="labelsManagePath">
             {{ manageLabelText }}
-          </gl-button>
-        </div>
+          </gl-collapsible-listbox-footer-button>
+        </gl-collapsible-listbox-footer>
       </template>
     </gl-collapsible-listbox>
   </gl-form-group>

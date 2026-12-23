@@ -16,6 +16,7 @@ RSpec.describe 'Get a list of personal access tokens that belong to a user', fea
   let_it_be(:legacy_token_revoked) { create(:personal_access_token, :revoked, user: user, name: 'Revoked token') }
   let_it_be(:legacy_token_expired) { create(:personal_access_token, :expired, :with_last_used_ips, user:) }
   let_it_be(:legacy_token_expiring_soon) { create(:personal_access_token, user: user, expires_at: 1.week.from_now) }
+  let_it_be(:impersonation_token) { create(:personal_access_token, :impersonation, user: user) }
   let_it_be(:boundary) { ::Authz::Boundary.for(group) }
   let_it_be(:granular_token) do
     create(:granular_pat, name: 'Special token', last_used_at: 2.days.ago, permissions: ['read_member_role'],
@@ -74,7 +75,7 @@ RSpec.describe 'Get a list of personal access tokens that belong to a user', fea
   subject(:send_query) do
     post_graphql(query, current_user: current_user, token: { personal_access_token: legacy_token })
 
-    legacy_token.reload # to load last_used_at
+    legacy_token.reload # to load last_used_at and last_used_ips
   end
 
   context 'when user is authenticated' do
@@ -92,7 +93,9 @@ RSpec.describe 'Get a list of personal access tokens that belong to a user', fea
           'revoked' => false,
           'scopes' => [{ 'value' => 'api' }],
           'active' => true,
-          'lastUsedIps' => [],
+          # This is the token the query authenticates with, so its own use is
+          # recorded against the request IP.
+          'lastUsedIps' => ['127.0.0.1'],
           'lastUsedAt' => legacy_token.last_used_at.iso8601,
           'createdAt' => legacy_token.created_at.iso8601,
           'expiresAt' => legacy_token.expires_at.iso8601
@@ -128,9 +131,48 @@ RSpec.describe 'Get a list of personal access tokens that belong to a user', fea
         a_hash_including({
           'name' => legacy_token_expired.name,
           'active' => false,
-          'lastUsedIps' => legacy_token_expired.last_used_ips.map(&:ip_address)
+          'lastUsedIps' => match_array(legacy_token_expired.last_used_ips.map { |ip| ip.ip_address.to_s })
         })
       )
+    end
+
+    it 'does not return impersonation tokens' do
+      send_query
+
+      expect(personal_access_tokens_data).not_to include(a_hash_including('id' => impersonation_token.to_gid.to_s))
+    end
+
+    it 'caps lastUsedIps to the 5 most recent' do
+      token = create(:personal_access_token, user: user)
+      7.times do |i|
+        create(:personal_access_token_last_used_ip,
+          personal_access_token: token, ip_address: "192.0.2.#{i}", created_at: i.minutes.ago
+        )
+      end
+
+      send_query
+
+      node = personal_access_tokens_data.find { |n| n['id'] == token.to_gid.to_s }
+      expect(node['lastUsedIps'])
+        .to match_array(%w[192.0.2.0 192.0.2.1 192.0.2.2 192.0.2.3 192.0.2.4])
+    end
+
+    it 'de-duplicates lastUsedIps' do
+      token = create(:personal_access_token, user: user)
+      create(:personal_access_token_last_used_ip,
+        personal_access_token: token, ip_address: '192.0.2.1', created_at: 2.minutes.ago
+      )
+      create(:personal_access_token_last_used_ip,
+        personal_access_token: token, ip_address: '192.0.2.1', created_at: 1.minute.ago
+      )
+      create(:personal_access_token_last_used_ip,
+        personal_access_token: token, ip_address: '192.0.2.2', created_at: 3.minutes.ago
+      )
+
+      send_query
+
+      node = personal_access_tokens_data.find { |n| n['id'] == token.to_gid.to_s }
+      expect(node['lastUsedIps']).to match_array(%w[192.0.2.1 192.0.2.2])
     end
 
     describe 'count field' do
@@ -316,8 +358,99 @@ RSpec.describe 'Get a list of personal access tokens that belong to a user', fea
         a_hash_including(
           'id' => granular_token.to_gid.to_s,
           'granular' => true
-        )
+        ),
+        a_hash_including('id' => impersonation_token.to_gid.to_s)
       )
+    end
+  end
+
+  context 'with a granular personal access token' do
+    let_it_be(:scope_group) { create(:group, :private, developers: user) }
+    let_it_be(:listed_token) do
+      create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(scope_group), permissions: ['read_group'])
+    end
+
+    let(:listed) { legacy_token }
+    let(:fields) do
+      <<~GQL
+        nodes {
+          id
+          scopes {
+            ... on AccessTokenLegacyScope { value }
+            ... on AccessTokenGranularScope {
+              access
+              group { id }
+            }
+          }
+        }
+      GQL
+    end
+
+    let(:args) { { id: listed.to_global_id.to_s } }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    let(:scope_data) { graphql_data_at(:user, :personal_access_tokens, :nodes, 0, :scopes, 0) }
+
+    def assignable_for(permission)
+      ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL',
+      [:read_user, :read_personal_access_token] do
+      let(:boundary_object) { :user }
+    end
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_user do
+      let(:boundary_object) { :user }
+      let(:parent_data_path) { %i[user] }
+      let(:field_data_path) { %i[user personal_access_tokens] }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_user, :read_personal_access_token] do
+      let(:boundary_object) { :user }
+      let(:skipped_data_path) { [:user, :personal_access_tokens, :nodes, 0, :scopes, 0, :value] }
+    end
+
+    context 'when listing a granular token' do
+      let(:listed) { listed_token }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_user, :read_personal_access_token] do
+        let(:boundary_object) { :user }
+        let(:skipped_data_path) { [:user, :personal_access_tokens, :nodes, 0, :scopes, 0, :access] }
+      end
+
+      context 'when the token does not authorize the group of the scope' do
+        let(:pat) do
+          create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(:user),
+            permissions: [assignable_for(:read_user), assignable_for(:read_personal_access_token)])
+        end
+
+        it 'returns the scope without its group', :aggregate_failures do
+          request
+
+          expect_graphql_errors_to_be_empty
+          expect(scope_data['access']).to eq('SELECTED_MEMBERSHIPS')
+          expect(scope_data['group']).to be_nil
+        end
+      end
+
+      context 'when the token also authorizes the group of the scope' do
+        let(:pat) do
+          create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(:user),
+            permissions: [assignable_for(:read_user), assignable_for(:read_personal_access_token)],
+            additional_scopes: [
+              { boundary: ::Authz::Boundary.for(scope_group), permissions: [assignable_for(:read_group)] }
+            ])
+        end
+
+        it 'returns the group of the scope', :aggregate_failures do
+          request
+
+          expect_graphql_errors_to_be_empty
+          expect(scope_data.dig('group', 'id')).to eq(scope_group.to_global_id.to_s)
+        end
+      end
     end
   end
 end

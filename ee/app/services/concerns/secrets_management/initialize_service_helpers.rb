@@ -20,11 +20,13 @@ module SecretsManagement
   # - `create_secrets_manager`          -- create + persist the SM record
   # - `create_maintenance_task(sm)`     -- create + persist the provision task
   # - `enqueue_provision_worker(task)`  -- async worker enqueue
+  # - `track_enabled_event`             -- internal event for a new SM
   #
   # Including classes may override:
   # - `ensure_secrets_manager_allowed_on_resource` for additional guards
   module InitializeServiceHelpers
     extend ActiveSupport::Concern
+    include Gitlab::InternalEventsTracking
 
     delegate :secrets_manager, to: :resource
 
@@ -56,6 +58,8 @@ module SecretsManagement
       end
 
       enqueue_provision_worker(task)
+      # Here rather than in the callers: the trial and add-on mutations provision too.
+      track_enabled_event
 
       ServiceResponse.success(payload: success_payload(secrets_manager_record))
     end
@@ -67,7 +71,12 @@ module SecretsManagement
     end
 
     def secrets_manager_exists_response
-      ServiceResponse.error(message: "Secrets manager already initialized for the #{resource_type}.")
+      # reason lets callers treat this answer as benign without coupling
+      # to the message wording (EnableAddOn retries past it on re-click).
+      ServiceResponse.error(
+        message: "Secrets manager already initialized for the #{resource_type}.",
+        reason: :already_initialized
+      )
     end
 
     # Block init while a deprovision is in flight. Today the SM-exists
@@ -106,6 +115,10 @@ module SecretsManagement
     end
 
     def enqueue_provision_worker(_task)
+      raise NotImplementedError
+    end
+
+    def track_enabled_event
       raise NotImplementedError
     end
   end

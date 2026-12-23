@@ -22,7 +22,7 @@ RSpec.describe Gitlab::Geo::Replicator, feature_category: :geo_replication do
     stub_current_geo_node(secondary_node)
   end
 
-  context 'event DSL' do
+  context 'with event DSL' do
     subject { Geo::DummyReplicator }
 
     describe '.supported_events' do
@@ -83,6 +83,10 @@ RSpec.describe Gitlab::Geo::Replicator, feature_category: :geo_replication do
       expect(subject).to receive(:consume_event_test).with(user: 'something', other: 'something else')
 
       subject.consume(:test, user: 'something', other: 'something else')
+    end
+
+    it 'raises NotImplementedError when the event has no consume method' do
+      expect { subject.consume(:another_test) }.to raise_error(NotImplementedError, /consume_event_another_test/)
     end
   end
 
@@ -233,6 +237,14 @@ RSpec.describe Gitlab::Geo::Replicator, feature_category: :geo_replication do
     end
   end
 
+  describe '.replicable_group' do
+    it 'is nil by default' do
+      expect(described_class.replicable_group).to be_nil
+      expect(described_class.replicable_group_title).to be_nil
+      expect(described_class.replicable_group_description).to be_nil
+    end
+  end
+
   describe '.for_class_name' do
     context 'when given a Geo RegistryFinder' do
       it 'returns the corresponding Replicator class' do
@@ -248,7 +260,7 @@ RSpec.describe Gitlab::Geo::Replicator, feature_category: :geo_replication do
   end
 
   describe '.for_replicable_name' do
-    context 'given a valid replicable_name' do
+    context 'when given a valid replicable_name' do
       it 'returns the corresponding Replicator class' do
         replicator_class = described_class.for_replicable_name('dummy')
 
@@ -256,7 +268,7 @@ RSpec.describe Gitlab::Geo::Replicator, feature_category: :geo_replication do
       end
     end
 
-    context 'given an invalid replicable_name' do
+    context 'when given an invalid replicable_name' do
       it 'raises and logs NotImplementedError' do
         expect(Gitlab::Geo::Logger).to receive(:error)
 
@@ -266,10 +278,10 @@ RSpec.describe Gitlab::Geo::Replicator, feature_category: :geo_replication do
       end
     end
 
-    context 'given nil' do
+    context 'when given nil' do
       it 'raises NotImplementedError' do
         expect do
-          described_class.for_replicable_name('invalid')
+          described_class.for_replicable_name(nil)
         end.to raise_error(NotImplementedError)
       end
     end
@@ -488,7 +500,7 @@ RSpec.describe Gitlab::Geo::Replicator, feature_category: :geo_replication do
 
     let(:model_record) { double('DummyModel instance', id: 1234) }
 
-    context 'given model_record' do
+    context 'when given model_record' do
       let(:args) { { model_record: model_record } }
 
       it 'sets model_record' do
@@ -500,7 +512,7 @@ RSpec.describe Gitlab::Geo::Replicator, feature_category: :geo_replication do
       end
     end
 
-    context 'given model_record_id' do
+    context 'when given model_record_id' do
       let(:args) { { model_record_id: 1234 } }
 
       before do

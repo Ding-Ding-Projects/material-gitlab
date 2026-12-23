@@ -2,11 +2,11 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Duo::Developments::Setup, :gitlab_duo, :silence_stdout, feature_category: :duo_chat do
+RSpec.describe Gitlab::Duo::Developments::Setup, :gitlab_duo, :silence_stdout, feature_category: :chat_engine do
   include RakeHelpers
 
-  let!(:default_organization) { create(:organization, :default) } # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- development setup seeds records in the default organization
-  let!(:group) { create(:group, path: 'gitlab-duo') }
+  let_it_be(:default_organization) { create(:organization, :default) } # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- development setup seeds records in the default organization
+  let!(:group) { create(:group, path: 'gitlab-duo', organization: default_organization) }
   let!(:project) { create(:project, group: group) }
   let!(:user) { create(:user, :admin, maintainer_of: project, username: 'root') }
 
@@ -16,8 +16,7 @@ RSpec.describe Gitlab::Duo::Developments::Setup, :gitlab_duo, :silence_stdout, f
 
   let(:feature_flags) do
     [
-      :enable_hamilton_in_user_preferences,
-      :organization_switching
+      :enable_hamilton_in_user_preferences
     ]
   end
 

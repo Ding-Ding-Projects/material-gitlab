@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Security::SecretDetection::PartnerTokensClient, feature_category: :secret_detection do
-  let(:finding) { create(:security_finding, :with_finding_data) }
+  let(:finding) { build_stubbed(:security_finding) }
   let(:token_type) { 'AWS' }
   let(:token_value) { 'AKIAIOSFODNN7EXAMPLE' }
 
@@ -35,7 +35,7 @@ RSpec.describe Security::SecretDetection::PartnerTokensClient, feature_category:
 
     it "checks rate limiting with #{expected_rate_limit_key}" do
       expect(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-        .with(expected_rate_limit_key, scope: [finding.project])
+        .with(expected_rate_limit_key, scope: { project: finding.project })
         .and_return(false)
 
       expect(client.rate_limited?).to be false
@@ -95,7 +95,7 @@ RSpec.describe Security::SecretDetection::PartnerTokensClient, feature_category:
 
     it 'checks application rate limiter with correct key and scope' do
       expect(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-        .with(expected_rate_limit_key, scope: [finding.project])
+        .with(expected_rate_limit_key, scope: { project: finding.project })
         .and_return(false)
 
       expect(client.rate_limited?).to be false
@@ -103,7 +103,7 @@ RSpec.describe Security::SecretDetection::PartnerTokensClient, feature_category:
 
     it 'returns true when rate limited' do
       allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-        .with(expected_rate_limit_key, scope: [finding.project])
+        .with(expected_rate_limit_key, scope: { project: finding.project })
         .and_return(true)
 
       expect(Gitlab::Metrics::SecretDetection::PartnerTokens)
@@ -165,6 +165,30 @@ RSpec.describe Security::SecretDetection::PartnerTokensClient, feature_category:
 
     with_them do
       it_behaves_like 'handles partner configuration', params[:partner_type], params[:rate_limit_key]
+    end
+  end
+
+  context 'when the partner client would not send the token' do
+    let(:mock_client) { instance_double(Security::SecretDetection::PartnerTokens::AwsClient) }
+
+    before do
+      allow(::Security::SecretDetection::PartnerTokens::Registry)
+        .to receive(:client_for).with('AWS').and_return(mock_client)
+      allow(mock_client).to receive_messages(verifiable?: false, verify_token: nil)
+    end
+
+    it 'is not rate limited and does not spend the limit', :aggregate_failures do
+      expect(::Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+
+      expect(client.rate_limited?).to be(false)
+      expect(mock_client).to have_received(:verifiable?).with(finding.token_value)
+    end
+
+    it 'builds the partner client once for the rate limit check and the verification' do
+      client.rate_limited?
+      client.verify_token
+
+      expect(::Security::SecretDetection::PartnerTokens::Registry).to have_received(:client_for).once
     end
   end
 

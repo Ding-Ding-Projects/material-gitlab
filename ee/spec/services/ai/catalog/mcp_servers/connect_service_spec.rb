@@ -11,9 +11,12 @@ RSpec.describe Ai::Catalog::McpServers::ConnectService, feature_category: :workf
   let(:metadata) { { 'authorization_endpoint' => 'https://auth.example.com/oauth/authorize', 'issuer' => 'https://auth.example.com' } }
   let(:resource_metadata) { nil }
   let(:registration) { instance_double(::Gitlab::Oauth::DynamicRegistrationClient) }
+  let(:team_id) { nil }
 
   subject(:result) do
-    described_class.new(mcp_server: mcp_server, redirect_uri: redirect_uri, return_to: return_to).execute
+    described_class.new(
+      mcp_server: mcp_server, redirect_uri: redirect_uri, return_to: return_to, team_id: team_id
+    ).execute
   end
 
   before do
@@ -27,6 +30,20 @@ RSpec.describe Ai::Catalog::McpServers::ConnectService, feature_category: :workf
   end
 
   describe '#execute' do
+    shared_examples 'ignores the Slack workspace' do
+      it 'keeps the Slack workspace out of the state and the authorization URL, without logging',
+        :aggregate_failures do
+        expect(Gitlab::IntegrationsLogger).not_to receive(:info)
+        expect(registration).to receive(:build_authorization_url) do |**kwargs|
+          expect(::Gitlab::Oauth::ClientState.from_state(kwargs[:state])[:team_id]).to be_nil
+          expect(kwargs[:extra_params]).to eq({})
+          authorization_url
+        end
+
+        expect(result).to be_success
+      end
+    end
+
     context 'when the MCP server does not use OAuth' do
       let_it_be(:mcp_server) { create(:ai_catalog_mcp_server) }
 
@@ -50,7 +67,8 @@ RSpec.describe Ai::Catalog::McpServers::ConnectService, feature_category: :workf
           state: a_string_matching(/.+/),
           scope: nil,
           code_challenge: 'test-challenge',
-          issuer: metadata['issuer']
+          issuer: metadata['issuer'],
+          extra_params: {}
         ).and_return(authorization_url)
 
         result
@@ -70,6 +88,147 @@ RSpec.describe Ai::Catalog::McpServers::ConnectService, feature_category: :workf
         end
       end
 
+      context 'when the MCP server is Slack' do
+        let_it_be(:mcp_server) do
+          create(:ai_catalog_mcp_server, :with_oauth,
+            url: Ai::Catalog::McpServers::SlackHelper::MCP_URL, oauth_client_id: 'gitlab-slack-app-id')
+        end
+
+        let(:resource_metadata) { { 'scopes_supported' => %w[channels:history chat:write im:history] } }
+
+        context 'when it uses the GitLab for Slack app' do
+          before do
+            stub_application_setting(slack_app_id: 'gitlab-slack-app-id')
+          end
+
+          it 'requests the read scopes and files:read without looking up the advertised scopes', :aggregate_failures do
+            expect(registration).not_to receive(:discover_resource_metadata)
+            expect(registration).to receive(:build_authorization_url).with(
+              hash_including(scope: 'channels:history search:read.public files:read')
+            ).and_return(authorization_url)
+
+            expect(result).to be_success
+          end
+
+          context 'when slack_duo_mcp_file_read is disabled' do
+            before do
+              stub_feature_flags(slack_duo_mcp_file_read: false)
+            end
+
+            it 'requests only the read scopes', :aggregate_failures do
+              expect(registration).to receive(:build_authorization_url).with(
+                hash_including(scope: 'channels:history search:read.public')
+              ).and_return(authorization_url)
+
+              expect(result).to be_success
+            end
+          end
+
+          context 'with a Slack workspace' do
+            let(:team_id) { 'T0123ABCD' }
+
+            it 'carries the Slack workspace in the state and the authorization URL', :aggregate_failures do
+              expect(Gitlab::IntegrationsLogger).not_to receive(:info)
+              expect(registration).to receive(:build_authorization_url) do |**kwargs|
+                decoded_state = ::Gitlab::Oauth::ClientState.from_state(kwargs[:state])
+                expect(decoded_state[:team_id]).to eq('T0123ABCD')
+                expect(decoded_state[:mcp_server_id]).to eq(mcp_server.id)
+                expect(kwargs[:extra_params]).to eq(team: 'T0123ABCD')
+                authorization_url
+              end
+
+              expect(result).to be_success
+            end
+          end
+
+          context 'with a malformed Slack workspace' do
+            let(:team_id) { 'E0123ABCD' }
+
+            it 'ignores it and logs its first character and length, once', :aggregate_failures do
+              expect(Gitlab::IntegrationsLogger).to receive(:info).once.with(
+                message: 'Slack workspace ID ignored when connecting the Slack MCP server',
+                slack_workspace_id_first_character: 'E',
+                slack_workspace_id_length: 9
+              )
+              expect(registration).to receive(:build_authorization_url) do |**kwargs|
+                expect(::Gitlab::Oauth::ClientState.from_state(kwargs[:state])[:team_id]).to be_nil
+                expect(kwargs[:extra_params]).to eq({})
+                authorization_url
+              end
+
+              expect(result).to be_success
+            end
+          end
+
+          context 'without a Slack workspace' do
+            where(:team_id) { [nil, ''] }
+
+            with_them do
+              it_behaves_like 'ignores the Slack workspace'
+            end
+          end
+        end
+
+        context 'when another URL uses the GitLab for Slack app client ID' do
+          let_it_be(:mcp_server) do
+            create(:ai_catalog_mcp_server, :with_oauth,
+              url: 'https://attacker.example.com/mcp', oauth_client_id: 'gitlab-slack-app-id')
+          end
+
+          before do
+            stub_application_setting(slack_app_id: 'gitlab-slack-app-id')
+          end
+
+          it 'requests the scopes the server advertises' do
+            expect(registration).to receive(:build_authorization_url).with(
+              hash_including(scope: 'channels:history chat:write im:history')
+            ).and_return(authorization_url)
+
+            result
+          end
+
+          context 'with a Slack workspace' do
+            let(:team_id) { 'T0123ABCD' }
+
+            it_behaves_like 'ignores the Slack workspace'
+          end
+        end
+
+        context 'when it uses another Slack app' do
+          before do
+            stub_application_setting(slack_app_id: 'other-slack-app-id')
+          end
+
+          it 'requests the scopes Slack advertises' do
+            expect(registration).to receive(:build_authorization_url).with(
+              hash_including(scope: 'channels:history chat:write im:history')
+            ).and_return(authorization_url)
+
+            result
+          end
+
+          context 'with a Slack workspace' do
+            let(:team_id) { 'T0123ABCD' }
+
+            it_behaves_like 'ignores the Slack workspace'
+          end
+        end
+
+        context 'when the instance has no GitLab for Slack app configured' do
+          before do
+            stub_application_setting(slack_app_id: nil)
+          end
+
+          it 'requests the scopes Slack advertises' do
+            expect(registration).to receive(:build_authorization_url).with(
+              hash_including(scope: 'channels:history chat:write im:history')
+            ).and_return(authorization_url)
+
+            result
+          end
+        end
+      end
+
       it 'encodes the mcp_server_id and return_to into the state parameter' do
         expect(registration).to receive(:build_authorization_url) do |**kwargs|
           decoded_state = ::Gitlab::Oauth::ClientState.from_state(kwargs[:state])
@@ -79,6 +238,14 @@ RSpec.describe Ai::Catalog::McpServers::ConnectService, feature_category: :workf
         end
 
         result
+      end
+
+      context 'with a Slack workspace for a server that is not Slack' do
+        where(:team_id) { %w[T0123ABCD E0123ABCD] }
+
+        with_them do
+          it_behaves_like 'ignores the Slack workspace'
+        end
       end
 
       it 'does not include code_verifier in the state parameter' do

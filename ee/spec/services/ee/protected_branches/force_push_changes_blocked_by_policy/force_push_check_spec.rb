@@ -2,11 +2,7 @@
 
 require 'spec_helper'
 
-# Unit coverage for the check class behind the prevent-pushing policy block.
-# The service and request specs exercise this indirectly; these examples pin
-# down `alters_push_access_levels?`/`alters_allow_force_push?` directly, since
-# the regression (issue #602530) was a merge-only edit being wrongly blocked
-# because callers echo the full push-access state back unchanged.
+# Callers echo unchanged push-access levels on merge-only edits, which were wrongly blocked (#602530).
 RSpec.describe EE::ProtectedBranches::ForcePushChangesBlockedByPolicy::ForcePushCheck,
   feature_category: :security_policy_management do
   let_it_be_with_reload(:project) { create(:project, :repository) }

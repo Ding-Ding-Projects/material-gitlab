@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe RepositoryPresenter, feature_category: :source_code_management do
+  using RSpec::Parameterized::TableSyntax
+
   let_it_be(:project) { build_stubbed(:project, :repository) }
 
   let(:repository) { project.repository }
@@ -52,6 +54,29 @@ RSpec.describe RepositoryPresenter, feature_category: :source_code_management do
             .to eq("/#{project.full_path}/-/blob/with-codeowners/docs/CODEOWNERS")
         end
       end
+    end
+  end
+
+  describe '#diverged_from_upstream' do
+    subject { presenter.diverged_from_upstream(ref: 'master') }
+
+    where(:mirror, :ever_updated_successfully, :diverged, :expected) do
+      false | true  | true  | false
+      true  | false | true  | false
+      true  | true  | false | false
+      true  | true  | true  | true
+    end
+
+    with_them do
+      before do
+        allow(project).to receive_messages(
+          mirror?: mirror,
+          mirror_ever_updated_successfully?: ever_updated_successfully
+        )
+        allow(repository).to receive(:diverged_from_upstream?).with('master').and_return(diverged)
+      end
+
+      it { is_expected.to be(expected) }
     end
   end
 end

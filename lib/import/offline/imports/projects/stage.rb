@@ -21,6 +21,10 @@ module Import
                 pipeline: ::BulkImports::Projects::Pipelines::RepositoryBundlePipeline,
                 stage: 1
               },
+              members: {
+                pipeline: Import::Offline::Projects::Pipelines::MembersPipeline,
+                stage: 1
+              },
               labels: {
                 pipeline: ::BulkImports::Common::Pipelines::LabelsPipeline,
                 stage: 2
@@ -29,9 +33,24 @@ module Import
                 pipeline: ::BulkImports::Common::Pipelines::MilestonesPipeline,
                 stage: 2
               },
+              badges: {
+                pipeline: Import::Offline::Projects::Pipelines::BadgesPipeline,
+                minimum_source_version: '19.5.0',
+                stage: 2
+              },
               issues: {
                 pipeline: ::BulkImports::Projects::Pipelines::IssuesPipeline,
                 stage: 3
+              },
+              snippets: {
+                pipeline: ::BulkImports::Projects::Pipelines::SnippetsPipeline,
+                minimum_source_version: '19.6.0',
+                stage: 3
+              },
+              snippets_repository: {
+                pipeline: Import::Offline::Projects::Pipelines::SnippetsRepositoryPipeline,
+                minimum_source_version: '19.6.0',
+                stage: 4
               },
               boards: {
                 pipeline: ::BulkImports::Common::Pipelines::BoardsPipeline,
@@ -61,6 +80,10 @@ module Import
                 pipeline: ::BulkImports::Projects::Pipelines::ServiceDeskSettingPipeline,
                 stage: 4
               },
+              ci_cd_settings: {
+                pipeline: ::BulkImports::Projects::Pipelines::CiCdSettingsPipeline,
+                stage: 4
+              },
               releases: {
                 pipeline: ::BulkImports::Projects::Pipelines::ReleasesPipeline,
                 stage: 4
@@ -71,6 +94,11 @@ module Import
               },
               commit_notes: {
                 pipeline: ::BulkImports::Projects::Pipelines::CommitNotesPipeline,
+                stage: 5
+              },
+              wiki: {
+                pipeline: Import::Offline::Common::Pipelines::WikiPipeline,
+                minimum_source_version: '19.7.0',
                 stage: 5
               },
               uploads: {

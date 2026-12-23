@@ -1,6 +1,6 @@
 <script>
 import { GlButton, GlIcon } from '@gitlab/ui';
-import { n__, s__, sprintf } from '~/locale';
+import { n__, sprintf } from '~/locale';
 import SectionLayout from 'ee/security_orchestration/components/policy_editor/section_layout.vue';
 import LicenseOverridesModal from './license_overrides_modal.vue';
 
@@ -20,9 +20,6 @@ export default {
     },
   },
   emits: ['update', 'remove'],
-  i18n: {
-    licenseOverridesLabel: s__('ScanResultPolicy|License Overrides:'),
-  },
   computed: {
     buttonText() {
       const count = this.overrides.length;
@@ -46,7 +43,7 @@ export default {
 
 <template>
   <section-layout
-    :rule-label="$options.i18n.licenseOverridesLabel"
+    :rule-label="s__('ScanResultPolicy|License Overrides:')"
     class="gl-w-full gl-bg-default gl-pr-1 @md/panel:gl-items-center"
     label-classes="!gl-text-base !gl-w-18 @md/panel:!gl-w-18 !gl-pl-0 !gl-font-bold gl-mr-4"
     @remove="$emit('remove')"

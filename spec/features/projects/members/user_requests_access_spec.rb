@@ -9,7 +9,6 @@ RSpec.describe 'Projects > Members > User requests access', :js, feature_categor
   let_it_be(:maintainer) { create(:user) }
   let_it_be_with_reload(:project) { create(:project, :public, :repository, maintainers: [maintainer]) }
 
-  let(:owner) { project.first_owner }
   let(:more_actions_dropdown) do
     find_by_testid('projects-list-item-actions')
   end
@@ -24,7 +23,7 @@ RSpec.describe 'Projects > Members > User requests access', :js, feature_categor
       visit project_path(project)
 
       more_actions_dropdown.click
-      expect(page).not_to have_content 'Request access'
+      expect(page).to have_no_content 'Request access'
     end
 
     it 'user can request access to a project' do
@@ -35,7 +34,7 @@ RSpec.describe 'Projects > Members > User requests access', :js, feature_categor
 
       more_actions_dropdown.click
       expect(page).to have_content 'Withdraw access request'
-      expect(page).not_to have_content 'Leave project'
+      expect(page).to have_no_content 'Leave project'
     end
 
     context 'code access is restricted' do
@@ -68,7 +67,7 @@ RSpec.describe 'Projects > Members > User requests access', :js, feature_categor
       end
 
       page.within('.content') do
-        expect(page).not_to have_content(user.name)
+        expect(page).to have_no_content(user.name)
       end
     end
 

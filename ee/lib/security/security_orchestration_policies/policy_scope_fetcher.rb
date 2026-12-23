@@ -81,11 +81,34 @@ module Security
       end
 
       def scoped_projects
-        scoped_resources(:projects, Project)
+        scoped_resources(:projects, projects_scope)
       end
 
       def scoped_groups
-        scoped_resources(:groups, Group)
+        scoped_resources(:groups, groups_scope)
+      end
+
+      # Mirrors #compliance_frameworks: instance-wide only for a self-managed instance-level
+      # policy (no container); otherwise scoped to the policy's own root ancestor so a policy
+      # can never resolve a project/group from outside its own hierarchy.
+      def projects_scope
+        if !gitlab_com_subscription? && root_ancestor.nil?
+          Project
+        elsif root_ancestor.present?
+          root_ancestor.all_projects
+        else
+          Project.none
+        end
+      end
+
+      def groups_scope
+        if !gitlab_com_subscription? && root_ancestor.nil?
+          Group
+        elsif root_ancestor.present?
+          root_ancestor.self_and_descendants
+        else
+          Group.none
+        end
       end
 
       def scoped_security_attributes_for(scope_key)
@@ -94,7 +117,7 @@ module Security
       end
 
       def scoped_security_attributes(category_key, template_type)
-        return [[], []] unless policy_scope_security_attributes_enabled?
+        return [[], []] unless container
 
         included_ids = policy_scope.dig(category_key, :including)&.pluck(:id) || []
         excluded_ids = policy_scope.dig(category_key, :excluding)&.pluck(:id) || []
@@ -139,12 +162,6 @@ module Security
         end
       end
 
-      def group
-        return container if container.is_a?(Namespace)
-
-        container.namespace
-      end
-
       def excluding_personal_projects?
         excluding_projects_by_type?(PolicyScopeChecker::PERSONAL_PROJECT_TYPE)
       end
@@ -160,12 +177,6 @@ module Security
         return false if excluding_projects.blank?
 
         excluding_projects.any? { |project| project[:type] == type }
-      end
-
-      def policy_scope_security_attributes_enabled?
-        return false unless container
-
-        Feature.enabled?(:security_attributes_policy_scope, group)
       end
     end
   end

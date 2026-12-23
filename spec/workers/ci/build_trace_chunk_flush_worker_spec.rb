@@ -19,6 +19,10 @@ RSpec.describe Ci::BuildTraceChunkFlushWorker, feature_category: :continuous_int
     expect(described_class.get_max_concurrency_limit_percentage).to eq(0.45)
   end
 
+  it_behaves_like 'a worker with a concurrency limit scope',
+    type: :root_namespace, max_percentage: 0.2,
+    feature_flag: :ci_pipeline_execution_concurrency_limit_scope_wave_three
+
   it 'disables retry' do
     expect(described_class.sidekiq_options['retry']).to be(false)
   end
@@ -44,7 +48,7 @@ RSpec.describe Ci::BuildTraceChunkFlushWorker, feature_category: :continuous_int
       let(:job_args) { [chunk.id] }
 
       it 'migrates build trace chunk to a safe store' do
-        subject
+        perform_idempotent_work
 
         expect(chunk.reload).to be_flushed
       end

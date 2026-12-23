@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Types::PermissionTypes::Ci::Job do
+RSpec.describe Types::PermissionTypes::Ci::Job, feature_category: :continuous_integration do
   it 'has expected permission fields' do
     expected_permissions = [
       :read_job_artifacts, :read_build, :update_build, :cancel_build

@@ -1,7 +1,7 @@
 ---
 key_path: redis_hll_counters.count_distinct_namespace_id_from_attach_scan_profile
 description: Count of unique namespaces where a scan profile has been applied
-product_group: security_platform_management
+product_group: security_controls
 product_categories:
 - security_asset_inventories
 - security_testing_configuration

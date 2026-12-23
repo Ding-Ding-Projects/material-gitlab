@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe WorkItems::BulkMoveService, feature_category: :team_planning do
+RSpec.describe WorkItems::BulkMoveService, :clean_gitlab_redis_rate_limiting, feature_category: :team_planning do
   let_it_be(:source_group) { create(:group) }
   let_it_be(:target_group) { create(:group) }
 

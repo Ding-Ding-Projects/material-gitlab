@@ -40,7 +40,7 @@
               provider: provider,
               classes: 'js-track-omni-auth',
               full_label: true,
-              data: { provider: provider, track_action: "#{provider}_sso", track_label: preregistration_tracking_label }
+              data: { provider: normalize_provider(provider), track_action: "#{normalize_provider(provider)}_sso", track_label: preregistration_tracking_label }
 
   .registration-form-footer.gl-flex.gl-justify-between.gl-mt-8
     %p.gl-m-0

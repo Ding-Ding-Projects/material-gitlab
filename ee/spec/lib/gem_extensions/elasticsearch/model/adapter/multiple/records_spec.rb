@@ -9,7 +9,6 @@ RSpec.describe Elasticsearch::Model::Adapter::Multiple::Records, :elastic, featu
 
   describe '#records' do
     let(:user) { create(:user) }
-    let(:search_options) { { options: { current_user: user, project_ids: :any } } }
     let(:records) { Elasticsearch::Model.search('*', [MergeRequest, Note]).records.to_a }
 
     let!(:note) { create(:note) }

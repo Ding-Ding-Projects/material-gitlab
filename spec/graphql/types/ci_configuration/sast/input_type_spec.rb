@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ::Types::CiConfiguration::Sast::InputType do
+RSpec.describe ::Types::CiConfiguration::Sast::InputType, feature_category: :static_application_security_testing do
   it { expect(described_class.graphql_name).to eq('SastCiConfigurationInput') }
 
   it { expect(described_class.arguments.keys).to match_array(%w[global pipeline analyzers]) }

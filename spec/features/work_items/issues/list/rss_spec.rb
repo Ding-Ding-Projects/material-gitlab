@@ -19,7 +19,7 @@ RSpec.describe 'Project Issues RSS', :js, feature_category: :planning_views do
     before do
       sign_in(user)
       visit path
-      click_button 'Actions'
+      click_button 'More actions'
     end
 
     it_behaves_like "it has an RSS link with current_user's feed token"
@@ -29,7 +29,7 @@ RSpec.describe 'Project Issues RSS', :js, feature_category: :planning_views do
   context 'when signed out' do
     before do
       visit path
-      click_button 'Actions'
+      click_button 'More actions'
     end
 
     it_behaves_like "it has an RSS link without a feed token"
@@ -37,11 +37,11 @@ RSpec.describe 'Project Issues RSS', :js, feature_category: :planning_views do
   end
 
   describe 'feeds' do
-    it_behaves_like 'updates atom feed link', :project, 'assignee_username' do
+    it_behaves_like 'updates atom feed link', :project, 'assignee_username', actions_button: 'More actions' do
       let(:path) { project_work_items_path(project, assignee_id: user.id) }
     end
 
-    it_behaves_like 'updates atom feed link', :group, 'assignee_username' do
+    it_behaves_like 'updates atom feed link', :group, 'assignee_username', actions_button: 'More actions' do
       let(:path) { group_work_items_path(group, assignee_id: user.id) }
     end
   end

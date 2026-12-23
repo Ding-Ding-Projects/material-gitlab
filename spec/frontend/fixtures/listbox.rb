@@ -6,10 +6,8 @@ RSpec.describe 'initRedirectListboxBehavior', '(JavaScript fixtures)', type: :he
   include JavaScriptFixturesHelpers
   include ListboxHelper
 
-  let(:response) { @tag }
-
-  it 'listbox/redirect_listbox.html' do
-    items = [{
+  let(:items) do
+    [{
       value: 'foo',
       text: 'Foo',
       href: '/foo',
@@ -25,10 +23,18 @@ RSpec.describe 'initRedirectListboxBehavior', '(JavaScript fixtures)', type: :he
       href: '/qux',
       arbitrary_key: 'qux xyz'
     }]
+  end
 
-    @tag = helper.gl_redirect_listbox_tag(items, 'bar',
+  let(:response) do
+    helper.gl_redirect_listbox_tag(items, 'bar',
       class: %w[test-class-1 test-class-2],
       data: { placement: 'right' }
     )
+  end
+
+  it 'listbox/redirect_listbox.html' do
+    allow(helper).to receive(:current_user).and_return(nil)
+
+    expect(response).to be_present
   end
 end

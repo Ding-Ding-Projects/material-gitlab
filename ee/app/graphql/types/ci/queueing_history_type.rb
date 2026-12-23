@@ -8,6 +8,8 @@ module Types
       graphql_name 'QueueingDelayHistory'
       description 'Aggregated statistics about queueing times for CI jobs'
 
+      authorize_granular_token parent_authorizes: :read_jobs_statistics
+
       field :time_series,
         [Types::Ci::QueueingHistoryTimeSeriesType],
         null: true,

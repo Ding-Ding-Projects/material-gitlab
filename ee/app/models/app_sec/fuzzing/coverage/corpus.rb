@@ -35,9 +35,7 @@ module AppSec
         end
 
         def package_with_package_file
-          unless latest_package_file
-            errors.add(:package_id, 'should have an associated package file')
-          end
+          errors.add(:package_id, 'should have an associated package file') unless latest_package_file
         end
 
         def validate_file_format

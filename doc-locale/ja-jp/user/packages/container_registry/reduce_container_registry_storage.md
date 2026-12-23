@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Container Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: コンテナレジストリのストレージを削減する
 description: GitLabコンテナレジストリのストレージ使用量をモニタリングし、削減するためのヒント。
 ---
@@ -202,7 +202,7 @@ UIでクリーンアップポリシーを作成するには:
 1. 左サイドバーで、**設定** > **パッケージとレジストリ**を選択します。
 1. **コンテナレジストリ**を展開します。
 1. **コンテナレジストリのクリーンアップポリシー**で、**クリーンアップルールの設定**を選択します。
-1. フィールドに入力します。
+1. 各フィールドに入力します:
 
    | フィールド                      | 説明 |
    |----------------------------|-------------|
@@ -284,7 +284,7 @@ GitLabは、クリーンアップポリシーの正規表現に[RE2構文](https
 
 前提条件: 
 
-- 管理者アクセス権。
+- 管理者アクセス権があること。
 
 これらの設定は[Railsコンソール](../../../administration/operations/rails_console.md#starting-a-rails-console-session)で変更できます。例: 
 
@@ -295,7 +295,7 @@ ApplicationSetting.last.update(container_registry_expiration_policies_worker_cap
 **管理者**エリアでこれらの設定を変更するには:
 
 1. 右上隅で、**管理者**を選択します。
-1. 左サイドバーで、**設定** > **CI/CD**を選択します。
+1. 左側のサイドバーで、**設定** > **CI/CD**を選択します。
 1. **コンテナレジストリ**を展開します。
 
 ### クリーンアップポリシーAPIを使用する {#use-the-cleanup-policy-api}

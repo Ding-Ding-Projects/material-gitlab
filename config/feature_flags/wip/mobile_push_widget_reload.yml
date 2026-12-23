@@ -1,0 +1,7 @@
+---
+name: mobile_push_widget_reload
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/284391
+milestone: '19.8'
+type: wip
+group: group::mobile
+default_enabled: false

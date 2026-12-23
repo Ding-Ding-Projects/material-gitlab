@@ -1,4 +1,9 @@
 import MockAdapter from 'axios-mock-adapter';
+import {
+  HTTP_STATUS_INTERNAL_SERVER_ERROR,
+  HTTP_STATUS_NO_CONTENT,
+  HTTP_STATUS_OK,
+} from '@gitlab/frontend-utils';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
@@ -8,11 +13,6 @@ import Widget from '~/vue_merge_request_widget/components/widget/widget.vue';
 import { EXTENSION_ICONS } from '~/vue_merge_request_widget/constants';
 
 import codeQualityWidget from '~/vue_merge_request_widget/widgets/code_quality/index.vue';
-import {
-  HTTP_STATUS_INTERNAL_SERVER_ERROR,
-  HTTP_STATUS_NO_CONTENT,
-  HTTP_STATUS_OK,
-} from '~/lib/utils/http_status';
 import {
   responseNewFindings,
   responseResolvedFindings,
@@ -89,7 +89,7 @@ describe('Code Quality widget', () => {
     describe('when request succeeds', () => {
       it.each`
         scenario               | response                          | message                                                          | statusIcon
-        ${'no findings'}       | ${responseNoFindings}             | ${"Code Quality hasn't changed."}                                | ${'neutral'}
+        ${'no findings'}       | ${responseNoFindings}             | ${"Code Quality hasn't changed."}                                | ${'success'}
         ${'new findings'}      | ${responseNewFindings}            | ${'Code Quality scans found 1 new finding.'}                     | ${'warning'}
         ${'resolved findings'} | ${responseResolvedFindings}       | ${'Code Quality scans found 1 fixed finding.'}                   | ${'success'}
         ${'new and resolved'}  | ${responseNewAndResolvedFindings} | ${'Code Quality scans found 1 new finding and 1 fixed finding.'} | ${'warning'}
@@ -107,14 +107,28 @@ describe('Code Quality widget', () => {
   });
 
   describe('data fetching', () => {
-    it('emits loaded event with new error count', async () => {
+    it('emits loaded event with new error count and status', async () => {
       mockApi(HTTP_STATUS_OK, responseNewFindings);
 
       createComponent();
 
       await waitForPromises();
 
-      expect(wrapper.emitted('loaded')).toEqual([[1]]);
+      expect(wrapper.emitted('loaded')).toEqual([[1, 'warning']]);
+    });
+
+    describe('when the request fails', () => {
+      beforeEach(async () => {
+        mockApi(HTTP_STATUS_INTERNAL_SERVER_ERROR);
+
+        createComponent();
+
+        await waitForPromises();
+      });
+
+      it('emits loaded event with a failed status', () => {
+        expect(wrapper.emitted('loaded')).toEqual([[0, 'failed']]);
+      });
     });
 
     it('reports errors to Sentry', async () => {

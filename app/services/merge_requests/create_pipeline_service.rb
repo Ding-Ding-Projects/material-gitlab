@@ -11,8 +11,9 @@ module MergeRequests
       create_merge_request_pipeline(merge_request)
     end
 
-    def execute_async(merge_request)
-      pipeline_creation_request = ::Ci::PipelineCreation::Requests.start_for_merge_request(merge_request)
+    def execute_async(merge_request, user_initiated: false)
+      pipeline_creation_request =
+        ::Ci::PipelineCreation::Requests.start_for_merge_request(merge_request, user_initiated: user_initiated)
 
       # We need to update the merge status here because a pipeline has begun creating and MRs that require a
       # successful pipeline should not be mergable at this point.
@@ -22,6 +23,7 @@ module MergeRequests
         pipeline_creation_request: pipeline_creation_request,
         defer_request_completion: true
       )
+      worker_params[:checkout_sha] ||= merge_request.diff_head_sha
 
       ::MergeRequests::CreatePipelineWorker.perform_async(
         project.id, current_user.id, merge_request.id,
@@ -29,6 +31,8 @@ module MergeRequests
       )
 
       GraphqlTriggers.ci_pipeline_creation_requests_updated(merge_request)
+
+      ServiceResponse.success(payload: pipeline_creation_request['id'])
     end
 
     def create_merge_request_pipeline(merge_request)
@@ -37,11 +41,13 @@ module MergeRequests
       Ci::CreatePipelineService.new(project,
         current_user,
         ref: ref,
+        checkout_sha: params[:checkout_sha],
         push_options: params[:push_options],
         pipeline_creation_request: params[:pipeline_creation_request],
         gitaly_context: params[:gitaly_context],
-        defer_request_completion: params[:defer_request_completion]
-      ).execute(:merge_request_event, merge_request: merge_request)
+        defer_request_completion: params[:defer_request_completion],
+        variables_attributes: params[:variables_attributes]
+      ).execute(:merge_request_event, merge_request: merge_request, **pipeline_execute_options)
     end
 
     def allowed?(merge_request)
@@ -54,6 +60,10 @@ module MergeRequests
 
     private
 
+    def pipeline_execute_options
+      params.slice(:ignore_skip_ci, :inputs).compact
+    end
+
     def can_create_pipeline_for?(merge_request)
       ##
       # UpdateMergeRequestsWorker could be retried by an exception.
@@ -65,7 +75,7 @@ module MergeRequests
     end
 
     def user_can_run_pipeline?(merge_request)
-      current_user.can?(:create_pipeline, pipeline_project(merge_request))
+      Ability.allowed?(current_user, :create_pipeline, pipeline_project(merge_request))
     end
 
     def pipeline_project(merge_request)
@@ -83,7 +93,7 @@ module MergeRequests
     def can_create_pipeline_in_target_project?(merge_request)
       target_project = merge_request.target_project
 
-      return false unless can?(current_user, :create_pipeline, target_project)
+      return false unless Ability.allowed?(current_user, :create_pipeline, target_project)
 
       if merge_request.for_fork?
         return false unless target_project.ci_allow_fork_pipelines_to_run_in_parent_project?

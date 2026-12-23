@@ -5,8 +5,8 @@ import {
   VERIFICATION_STATUS_STATES,
   REPLICATION_STATUS_LABELS,
   VERIFICATION_STATUS_LABELS,
-} from 'ee/geo_shared/constants';
-import GeoListItem from 'ee/geo_shared/list/components/geo_list_item.vue';
+} from 'ee/geo_domain/constants';
+import GeoListItem from 'ee/geo_domain/list/components/geo_list_item.vue';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { capitalizeFirstCharacter } from '~/lib/utils/text_utility';
 import { __, s__, sprintf } from '~/locale';
@@ -16,15 +16,6 @@ export default {
   name: 'GeoReplicableItem',
   i18n: {
     unknown: __('Unknown'),
-    nA: __('Not applicable.'),
-    resync: s__('Geo|Resync'),
-    reverify: s__('Geo|Reverify'),
-    lastVerified: s__('Geo|Verified'),
-    modelRecord: s__('Geo|Model record: %{modelRecord}'),
-    replicationStatus: s__('Geo|Replication: %{status}'),
-    verificationStatus: s__('Geo|Verification: %{status}'),
-    replicationFailure: s__('Geo|Replication failure'),
-    verificationFailure: s__('Geo|Verification failure'),
   },
   components: {
     GeoListItem,
@@ -81,11 +72,11 @@ export default {
           defaultText: this.$options.i18n.unknown,
         },
         {
-          label: this.$options.i18n.lastVerified,
+          label: s__('Geo|Verified'),
           dateString: this.lastVerified,
           defaultText: this.replicableClass.verificationEnabled
             ? this.$options.i18n.unknown
-            : this.$options.i18n.nA,
+            : __('Not applicable.'),
         },
       ];
     },
@@ -108,7 +99,7 @@ export default {
 
       const statuses = [
         {
-          tooltip: sprintf(this.$options.i18n.replicationStatus, {
+          tooltip: sprintf(s__('Geo|Replication: %{status}'), {
             status: replicationStatus.title,
           }),
           icon: replicationStatus.icon,
@@ -124,7 +115,7 @@ export default {
           VERIFICATION_STATUS_STATES.UNKNOWN;
 
         statuses.push({
-          tooltip: sprintf(this.$options.i18n.verificationStatus, {
+          tooltip: sprintf(s__('Geo|Verification: %{status}'), {
             status: verificationStatus.title,
           }),
           icon: verificationStatus.icon,
@@ -142,7 +133,7 @@ export default {
         {
           id: 'geo-resync-item',
           value: ACTION_TYPES.RESYNC,
-          text: this.$options.i18n.resync,
+          text: s__('Geo|Resync'),
           icon: 'retry',
         },
       ];
@@ -151,7 +142,7 @@ export default {
         actions.push({
           id: 'geo-reverify-item',
           value: ACTION_TYPES.REVERIFY,
-          text: this.$options.i18n.reverify,
+          text: s__('Geo|Reverify'),
         });
       }
 
@@ -162,14 +153,14 @@ export default {
 
       if (this.lastSyncFailure) {
         errors.push({
-          label: this.$options.i18n.replicationFailure,
+          label: s__('Geo|Replication failure'),
           message: this.lastSyncFailure,
         });
       }
 
       if (this.verificationFailure) {
         errors.push({
-          label: this.$options.i18n.verificationFailure,
+          label: s__('Geo|Verification failure'),
           message: this.verificationFailure,
         });
       }
@@ -200,7 +191,7 @@ export default {
     @action-clicked="handleActionClicked"
   >
     <template #extra-details>
-      <gl-sprintf :message="$options.i18n.modelRecord">
+      <gl-sprintf :message="s__('Geo|Model record: %{modelRecord}')">
         <template #modelRecord>
           {{ modelRecord }}
         </template>

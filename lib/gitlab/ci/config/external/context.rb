@@ -8,11 +8,31 @@ module Gitlab
           include Gitlab::Utils::StrongMemoize
 
           TimeoutError = Class.new(StandardError)
-          HTTPTimeoutError = Class.new(StandardError)
+
+          class HTTPTimeoutError < StandardError
+            attr_reader :location, :attempts
+
+            def initialize(location:, attempts:)
+              @location = location
+              @attempts = attempts
+
+              super('Remote file could not be fetched because of a timeout error!')
+            end
+
+            def user_message
+              "Remote file `#{location}` could not be fetched after #{attempts} attempts " \
+                "because of a timeout error!"
+            end
+
+            def sentry_extra_data
+              { remote_location: location }
+            end
+          end
 
           attr_reader :project, :sha, :user, :parent_pipeline, :variables, :pipeline_config, :parallel_requests,
             :pipeline, :expandset, :execution_deadline, :logger, :max_includes, :max_total_yaml_size_bytes,
-            :pipeline_policy_context, :component_data, :parent_file, :allowed_include_types
+            :pipeline_policy_context, :component_data, :parent_file, :allowed_include_types, :bundle,
+            :interpolation_size_tracker
 
           attr_accessor :total_file_size_in_bytes
 
@@ -25,7 +45,7 @@ module Gitlab
           def initialize(
             project: nil, pipeline: nil, sha: nil, user: nil, parent_pipeline: nil, variables: nil,
             pipeline_config: nil, logger: nil, pipeline_policy_context: nil, component_data: nil, parent_file: nil,
-            allowed_include_types: nil
+            allowed_include_types: nil, bundle: nil
           )
             @project = project
             @pipeline = pipeline
@@ -38,14 +58,19 @@ module Gitlab
             @component_data = component_data || {}
             @parent_file = parent_file
             @allowed_include_types = allowed_include_types
+            @bundle = bundle
             @expandset = []
             @parallel_requests = []
+            # Shared mutable holder so state set while processing a nested include
+            # (e.g. include:rules: filtering) is visible on the top-level context.
+            @filter_state = { any_includes_fully_filtered_by_rules: false }
             @execution_deadline = 0
             @logger = logger || Gitlab::Ci::Pipeline::Logger.new(project: project)
             @max_includes = Gitlab::CurrentSettings.current_application_settings.ci_max_includes
             @max_total_yaml_size_bytes =
               Gitlab::CurrentSettings.current_application_settings.ci_max_total_yaml_size_bytes
             @total_file_size_in_bytes = 0
+            @interpolation_size_tracker = Interpolation::SizeTracker.new(project_id: project&.id)
             yield self if block_given?
           end
           # rubocop:enable Metrics/ParameterLists
@@ -90,6 +115,9 @@ module Gitlab
               ctx.max_total_yaml_size_bytes = max_total_yaml_size_bytes
               ctx.parallel_requests = parallel_requests
               ctx.allowed_include_types = allowed_include_types
+              ctx.bundle = bundle unless attrs.key?(:bundle)
+              ctx.filter_state = filter_state
+              ctx.interpolation_size_tracker = interpolation_size_tracker
             end
           end
 
@@ -135,6 +163,14 @@ module Gitlab
             expandset.map(&:metadata)
           end
 
+          def mark_all_includes_filtered_by_rules!
+            filter_state[:any_includes_fully_filtered_by_rules] = true
+          end
+
+          def any_includes_fully_filtered_by_rules?
+            filter_state[:any_includes_fully_filtered_by_rules]
+          end
+
           # Some Ci::ProjectConfig sources prepend the config content with an "internal" `include`, which becomes
           # the first included file. When running a pipeline, we pass pipeline_config into the context of the first
           # included file, which we use in this method to determine if the file is an "internal" one.
@@ -144,8 +180,10 @@ module Gitlab
 
           protected
 
+          attr_accessor :filter_state
+
           attr_writer :pipeline, :expandset, :execution_deadline, :logger, :max_includes, :max_total_yaml_size_bytes,
-            :parallel_requests, :component_data, :allowed_include_types
+            :parallel_requests, :component_data, :allowed_include_types, :bundle, :interpolation_size_tracker
 
           private
 

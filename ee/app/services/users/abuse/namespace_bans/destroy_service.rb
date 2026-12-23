@@ -25,7 +25,7 @@ module Users
         attr_reader :namespace_ban
 
         def allowed?
-          current_user&.can?(:unban_group_member, namespace_ban.namespace)
+          Ability.allowed?(current_user, :unban_group_member, namespace_ban.namespace)
         end
 
         def error(message)

@@ -31,7 +31,7 @@ RSpec.describe 'user_settings/ssh_keys/_key_details.html.haml', feature_category
   end
 
   describe 'displays key attributes' do
-    let(:key) { build_stubbed(:key, :expired, last_used_at: Date.today, user: user) }
+    let(:key) { build_stubbed(:key, :expired, last_used_at: Date.current, user: user) }
 
     it 'renders key attributes' do
       render
@@ -42,6 +42,28 @@ RSpec.describe 'user_settings/ssh_keys/_key_details.html.haml', feature_category
       expect(rendered).to have_text(key.last_used_at.to_fs(:medium))
       expect(rendered).to have_text(key.fingerprint)
       expect(rendered).to have_text(key.fingerprint_sha256)
+    end
+  end
+
+  describe 'displays the key type and size' do
+    let(:key) { build_stubbed(:key, user: user) }
+
+    it 'renders the type as the first column' do
+      render
+
+      expect(rendered).to have_css('[data-testid="type"]', text: "RSA #{key.public_key.bits}")
+      expect(rendered).to have_css('thead th:first-child', text: s_('Profiles|Type'))
+      expect(rendered).to have_css('tbody td:first-child[data-testid="type"]')
+    end
+
+    context 'when the key does not parse' do
+      let(:key) { build_stubbed(:key, user: user, key: 'ssh-rsa not-a-key') }
+
+      it 'renders "Unknown"' do
+        render
+
+        expect(rendered).to have_css('[data-testid="type"]', text: _('Unknown'))
+      end
     end
   end
 end

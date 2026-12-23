@@ -34,14 +34,22 @@ module Routable
       Route.where(source_type_condition).find_by(path_condition) ||
       Route.where(source_type_condition).iwhere(path_condition).take
 
-    if follow_redirects
-      route ||= RedirectRoute.where(source_type_condition).iwhere(path_condition).take
-    end
+    route ||= RedirectRoute.where(source_type_condition).iwhere(path_condition).take if follow_redirects
 
     return unless route
     return route.source unless route_scope
 
-    route_scope.find_by(id: route.source_id)
+    source = route_scope.find_by(id: route.source_id)
+
+    # Saves the query that `source.route` would run to load the route we just found.
+    # Not for a RedirectRoute: it is not the source's own route.
+    if source && route.is_a?(::Route)
+      ActiveRecord::Associations::Preloader.new(
+        records: [source], associations: :route, available_records: [route]
+      ).call
+    end
+
+    source
   end
 
   included do
@@ -120,16 +128,11 @@ module Routable
     full_attribute(:path)
   end
 
-  def full_path_components
-    full_path.split('/')
-  end
-
   def build_full_path
-    if parent && path
-      "#{parent.full_path}/#{path}"
-    else
-      path
-    end
+    return "#{parent.full_path}/#{path}" if parent && path
+
+    prefix = path && Namespaces::OrganizationRoutePrefix.new(self).prefix
+    prefix ? "#{prefix}/#{path}" : path
   end
 
   # Group would override this to check from association
@@ -150,9 +153,9 @@ module Routable
   # rubocop: enable GitlabSecurity/PublicSend
 
   def set_path_errors
-    route_path_errors = self.errors.delete(:"route.path")
+    route_path_errors = errors.delete(:"route.path")
     route_path_errors&.each do |msg|
-      self.errors.add(:path, msg)
+      errors.add(:path, msg)
     end
   end
 
@@ -182,7 +185,7 @@ module Routable
     route.namespace = if is_a?(Namespace)
                         self
                       elsif is_a?(Project)
-                        self.project_namespace
+                        project_namespace
                       end
   end
 end

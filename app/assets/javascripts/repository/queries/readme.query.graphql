@@ -1,3 +1,4 @@
+# @feature_category: source_code_management
 query getReadme($url: String!) {
   readme(url: $url) @client {
     html

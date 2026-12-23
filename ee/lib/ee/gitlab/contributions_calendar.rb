@@ -10,12 +10,13 @@ module EE
 
         @groups = ::Users::ContributedGroupsFinder.new(contributor)
           .execute(current_user, include_private_contributions: @contributor.include_private_contributions?)
+        @groups = @groups.in_organization(isolated_organization) if isolated_organization
       end
 
       private
 
       override :collect_events_between
-      def collect_events_between(start_time, end_time)
+      def collect_events_between(start_time, end_time, **)
         group_events = group_events_created_between(start_time, end_time)
         epic_events = group_events.epics.for_action(%i[created closed reopened])
         group_note_events = group_events.for_action(:commented)

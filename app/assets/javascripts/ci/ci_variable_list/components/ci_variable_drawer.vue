@@ -19,6 +19,7 @@ import {
   GlPopover,
   GlTooltipDirective as GlTooltip,
 } from '@gitlab/ui';
+import SecretsManagerCtaInVariables from 'ee_component/ci/ci_variable_list/components/secrets_manager_cta_in_variables.vue';
 import { __, s__, sprintf } from '~/locale';
 import { DRAWER_Z_INDEX } from '~/lib/utils/constants';
 import { getContentWrapperHeight } from '~/lib/utils/dom_utils';
@@ -138,13 +139,19 @@ export default {
     GlFormRadioGroup,
     GlPopover,
     HelpIcon,
+    SecretsManagerCtaInVariables,
   },
   directives: {
     GlModalDirective,
     GlTooltip,
   },
   mixins: [trackingMixin],
-  inject: ['isProtectedByDefault', 'maskableRawRegex', 'maskableRegex'],
+  inject: {
+    isProtectedByDefault: {},
+    maskableRawRegex: {},
+    maskableRegex: {},
+    secretsManagerCtaInVariables: { default: null },
+  },
   props: {
     areEnvironmentsLoading: {
       type: Boolean,
@@ -158,6 +165,11 @@ export default {
       type: Boolean,
       required: false,
       default: false,
+    },
+    entity: {
+      type: String,
+      required: false,
+      default: '',
     },
     environments: {
       type: Array,
@@ -201,9 +213,13 @@ export default {
       visibility: VISIBILITY_MASKED,
       trackedValidationErrorProperty: undefined,
       isFullScreen: false,
+      isSecretsManagerModalOpen: false,
     };
   },
   computed: {
+    isSecretsManagerCtaVisible() {
+      return this.visibility !== VISIBILITY_VISIBLE;
+    },
     isValueMaskable() {
       return this.variable.masked && !this.isEditingHiddenVariable && !this.isValueMasked;
     },
@@ -398,6 +414,11 @@ export default {
     close() {
       this.$emit('close-form');
     },
+    onDrawerClose() {
+      if (this.isSecretsManagerModalOpen) return;
+
+      this.close();
+    },
     toggleFullScreen() {
       this.isFullScreen = !this.isFullScreen;
     },
@@ -501,10 +522,10 @@ export default {
       data-testid="ci-variable-drawer"
       :header-height="getDrawerHeaderHeight"
       :z-index="$options.DRAWER_Z_INDEX"
-      @close="close"
+      @close="onDrawerClose"
     >
       <template #title>
-        <h2 class="gl-heading-3 gl-mb-0">{{ modalTitle }}</h2>
+        <h2 class="gl-heading-scale-500 gl-mb-0">{{ modalTitle }}</h2>
       </template>
       <gl-alert
         v-if="isMutationAlertVisible"
@@ -637,6 +658,7 @@ export default {
           <gl-form-radio
             v-if="areHiddenVariablesAvailable"
             :value="$options.VISIBILITY_HIDDEN"
+            :disabled="isEditing"
             data-testid="ci-variable-masked-and-hidden-radio"
           >
             {{ $options.i18n.maskedAndHiddenField }}
@@ -777,6 +799,12 @@ export default {
       >
         {{ $options.i18n.variableReferenceDescription }}
       </gl-alert>
+      <secrets-manager-cta-in-variables
+        v-if="secretsManagerCtaInVariables"
+        :entity="entity"
+        :visible="isSecretsManagerCtaVisible"
+        @modal-toggle="isSecretsManagerModalOpen = $event"
+      />
       <div class="gl-mb-5 gl-flex gl-gap-3">
         <gl-button
           category="primary"

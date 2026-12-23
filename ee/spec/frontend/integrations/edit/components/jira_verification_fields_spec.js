@@ -28,7 +28,7 @@ describe('JiraVerificationFields', () => {
         showJiraIssuesIntegration: true,
         ...props,
       },
-      pinia,
+      global: { plugins: [pinia] },
     });
   };
 
@@ -44,10 +44,12 @@ describe('JiraVerificationFields', () => {
       expect(checkbox.attributes('disabled')).toBeUndefined();
     });
 
-    it('does not render the nested checkboxes when main checkbox is not checked', () => {
-      expect(
-        wrapper.findComponent('[data-testid="jira-exists-check-enabled-checkbox"]').exists(),
-      ).toBe(false);
+    describe('when main checkbox is not checked', () => {
+      it('does not render the nested checkboxes', () => {
+        expect(
+          wrapper.findComponent('[data-testid="jira-exists-check-enabled-checkbox"]').exists(),
+        ).toBe(false);
+      });
     });
   });
 
@@ -68,8 +70,10 @@ describe('JiraVerificationFields', () => {
       ).toBe(true);
     });
 
-    it('does not render the allowed statuses textarea when status check is not enabled', () => {
-      expect(wrapper.findComponent('[data-testid="jira-allowed-statuses"]').exists()).toBe(false);
+    describe('when status check is not enabled', () => {
+      it('does not render the allowed statuses textarea', () => {
+        expect(wrapper.findComponent('[data-testid="jira-allowed-statuses"]').exists()).toBe(false);
+      });
     });
   });
 

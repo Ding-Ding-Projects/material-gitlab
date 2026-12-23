@@ -3,6 +3,6 @@
 FactoryBot.define do
   factory :board_label do
     association :board
-    association :label
+    label { association(:label, **{ project: board.project }.compact) }
   end
 end

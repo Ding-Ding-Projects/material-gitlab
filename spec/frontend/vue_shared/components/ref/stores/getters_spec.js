@@ -2,20 +2,24 @@ import * as getters from '~/vue_shared/components/ref/stores/getters';
 
 describe('Ref selector Vuex store getters', () => {
   describe('isQueryPossiblyASha', () => {
+    // Lengths 41-64 are accepted too, as possible SHA-256 prefixes.
     it.each`
-      query                                          | isPossiblyASha
-      ${'abcd'}                                      | ${true}
-      ${'ABCD'}                                      | ${true}
-      ${'0123456789abcdef0123456789abcdef01234567'}  | ${true}
-      ${'0123456789abcdef0123456789abcdef012345678'} | ${false}
-      ${'abc'}                                       | ${false}
-      ${'ghij'}                                      | ${false}
-      ${' abcd'}                                     | ${false}
-      ${''}                                          | ${false}
-      ${null}                                        | ${false}
-      ${undefined}                                   | ${false}
+      query                                                                  | isPossiblyASha
+      ${'abcd'}                                                              | ${true}
+      ${'ABCD'}                                                              | ${true}
+      ${'0123456789abcdef0123456789abcdef01234567'}                          | ${true}
+      ${'0123456789abcdef0123456789abcdef012345678'}                         | ${true}
+      ${'0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'}  | ${true}
+      ${'0123456789ABCDEF0123456789abcdef0123456789ABCDEF0123456789abcdef'}  | ${true}
+      ${'0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0'} | ${false}
+      ${'abc'}                                                               | ${false}
+      ${'ghij'}                                                              | ${false}
+      ${' abcd'}                                                             | ${false}
+      ${''}                                                                  | ${false}
+      ${null}                                                                | ${false}
+      ${undefined}                                                           | ${false}
     `(
-      'returns true when the query potentially refers to a commit SHA',
+      'reports whether "$query" can be a commit SHA: $isPossiblyASha',
       ({ query, isPossiblyASha }) => {
         expect(getters.isQueryPossiblyASha({ query })).toBe(isPossiblyASha);
       },
@@ -29,8 +33,11 @@ describe('Ref selector Vuex store getters', () => {
       ${1}         | ${true}
       ${0}         | ${false}
       ${-1}        | ${false}
-    `('returns true when at least one request is in progress', ({ requestCount, isLoading }) => {
-      expect(getters.isLoading({ requestCount })).toBe(isLoading);
-    });
+    `(
+      'reports loading as $isLoading for a request count of $requestCount',
+      ({ requestCount, isLoading }) => {
+        expect(getters.isLoading({ requestCount })).toBe(isLoading);
+      },
+    );
   });
 });

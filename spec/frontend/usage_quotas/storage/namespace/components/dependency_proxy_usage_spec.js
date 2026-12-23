@@ -26,10 +26,12 @@ describe('Dependency proxy usage component', () => {
     createComponent();
   });
 
-  it('displays the dependency proxy size section when prop is provided', () => {
-    expect(findDependencyProxySizeSection().props('value')).toBe(
-      defaultProps.dependencyProxyTotalSize,
-    );
+  describe('when prop is provided', () => {
+    it('displays the dependency proxy size section', () => {
+      expect(findDependencyProxySizeSection().props('value')).toBe(
+        defaultProps.dependencyProxyTotalSize,
+      );
+    });
   });
 
   describe('when `dependencyProxyTotalSize` has BigInt value', () => {
@@ -43,8 +45,10 @@ describe('Dependency proxy usage component', () => {
       });
     });
 
-    it('displays the dependency proxy size section when prop is provided', () => {
-      expect(findDependencyProxySizeSection().props('value')).toBe(Number.MAX_SAFE_INTEGER);
+    describe('when prop is provided', () => {
+      it('displays the dependency proxy size section', () => {
+        expect(findDependencyProxySizeSection().props('value')).toBe(Number.MAX_SAFE_INTEGER);
+      });
     });
   });
 

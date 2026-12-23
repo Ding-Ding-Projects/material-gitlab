@@ -29,7 +29,7 @@ RSpec.describe Gitlab::Access::BranchProtection do
     end
 
     with_them do
-      it do
+      it 'returns whether developers can push at the protection level' do
         expect(described_class.new(level).developer_can_push?).to eq(result)
       end
     end
@@ -45,7 +45,7 @@ RSpec.describe Gitlab::Access::BranchProtection do
     end
 
     with_them do
-      it do
+      it 'returns whether developers can merge at the protection level' do
         expect(described_class.new(level).developer_can_merge?).to eq(result)
       end
     end
@@ -61,7 +61,7 @@ RSpec.describe Gitlab::Access::BranchProtection do
     end
 
     with_them do
-      it do
+      it 'returns whether the protection level is full protection' do
         expect(described_class.new(level).fully_protected?).to eq(result)
       end
     end
@@ -77,7 +77,7 @@ RSpec.describe Gitlab::Access::BranchProtection do
     end
 
     with_them do
-      it do
+      it 'returns whether developers can do the initial push at the protection level' do
         expect(described_class.new(level).developer_can_initial_push?).to eq(result)
       end
     end

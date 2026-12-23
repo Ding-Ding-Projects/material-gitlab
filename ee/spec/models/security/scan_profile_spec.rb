@@ -23,6 +23,38 @@ RSpec.describe Security::ScanProfile, feature_category: :security_testing_config
       it { is_expected.to validate_uniqueness_of(:name).scoped_to([:namespace_id, :scan_type]).case_insensitive }
     end
 
+    describe '#name_available' do
+      # The factory builds a :sast profile, so this also covers default names of other scan types.
+      let(:default_name) { Security::DefaultScanProfiles.find_by_scan_type(:secret_detection).name }
+
+      it 'is invalid when the name matches any default profile name, ignoring case', :aggregate_failures do
+        profile = build(:security_scan_profile, namespace: root_level_group, name: default_name.upcase)
+
+        expect(profile).not_to be_valid
+        expect(profile.errors[:name]).to include('is reserved for GitLab-recommended scan profiles.')
+      end
+
+      it 'is invalid when an existing profile is renamed to a default profile name' do
+        profile = create(:security_scan_profile, namespace: root_level_group, name: 'custom')
+
+        expect(profile.update(name: default_name)).to be(false)
+      end
+
+      it 'is valid for a GitLab-recommended profile' do
+        profile = build(:security_scan_profile, namespace: root_level_group, name: default_name,
+          gitlab_recommended: true)
+
+        expect(profile).to be_valid
+      end
+
+      it 'is invalid when the name matches the default profile name for its own scan type' do
+        profile = build(:security_scan_profile, :sast, namespace: root_level_group,
+          name: Security::DefaultScanProfiles.find_by_scan_type(:sast).name)
+
+        expect(profile).not_to be_valid
+      end
+    end
+
     describe '#root_namespace_validation' do
       let_it_be(:subgroup) { create(:group, parent: root_level_group) }
 
@@ -84,6 +116,11 @@ RSpec.describe Security::ScanProfile, feature_category: :security_testing_config
         name: 'post processing')
     end
 
+    let_it_be(:triage_and_remediation_profile) do
+      create(:security_scan_profile, :triage_and_remediation, namespace: root_level_group,
+        name: 'triage and remediation')
+    end
+
     describe '.with_trigger_type' do
       let_it_be(:secret_detection_profile) do
         create(:security_scan_profile, namespace: root_level_group, scan_type: :secret_detection, name: 'secret det')
@@ -109,6 +146,12 @@ RSpec.describe Security::ScanProfile, feature_category: :security_testing_config
       end
     end
 
+    describe '.by_name_case_insensitive' do
+      it 'matches names regardless of case' do
+        expect(described_class.by_name_case_insensitive('PROFILE 1')).to contain_exactly(scan_profile_1)
+      end
+    end
+
     describe '.by_gitlab_recommended' do
       let_it_be(:profile) { create(:security_scan_profile, namespace: root_level_group, scan_type: :secret_detection) }
       let_it_be(:gitlab_recommended_profile) do
@@ -131,9 +174,21 @@ RSpec.describe Security::ScanProfile, feature_category: :security_testing_config
       end
     end
 
-    describe '.post_processing' do
-      it 'returns only post-processing profiles' do
-        expect(described_class.post_processing).to contain_exactly(post_processing_profile)
+    describe '.remediation' do
+      it 'returns every remediation profile' do
+        expect(described_class.remediation).to contain_exactly(post_processing_profile, triage_and_remediation_profile)
+      end
+    end
+
+    describe '.not_flow_backed' do
+      let_it_be(:business_logic_profile) do
+        create(:security_scan_profile, namespace: root_level_group, scan_type: :business_logic, name: 'business logic')
+      end
+
+      it 'leaves out profiles that run as a Duo flow' do
+        expect(described_class.not_flow_backed).to contain_exactly(
+          scan_profile_1, scan_profile_2, post_processing_profile, triage_and_remediation_profile
+        )
       end
     end
   end
@@ -230,6 +285,185 @@ RSpec.describe Security::ScanProfile, feature_category: :security_testing_config
           result = described_class.scan_type_names_for_project(project_with_pp)
 
           expect(result).to match_array(%w[sast])
+        end
+      end
+    end
+
+    describe '.all_business_logic_post_review_threads_for_project?' do
+      let_it_be(:project) { create(:project, group: root_level_group) }
+      let_it_be(:scan_only_profile) do
+        create(:security_scan_profile, namespace: root_level_group, scan_type: :business_logic, name: 'Scan only')
+      end
+
+      let_it_be(:review_threads_profile) do
+        create(:security_scan_profile, namespace: root_level_group, scan_type: :business_logic, name: 'Review threads')
+      end
+
+      let_it_be(:other_review_threads_profile) do
+        create(:security_scan_profile, namespace: root_level_group, scan_type: :business_logic, name: 'Other threads')
+      end
+
+      before_all do
+        [review_threads_profile, other_review_threads_profile].each do |profile|
+          create(:security_scan_profile_trigger, scan_profile: profile, trigger_type: :merge_request_pipeline,
+            configuration_values: { post_review_threads: true })
+        end
+      end
+
+      subject(:all_post_review_threads) { described_class.all_business_logic_post_review_threads_for_project?(project) }
+
+      context 'with no Business Logic profile applied' do
+        it { is_expected.to be(false) }
+      end
+
+      context 'with one scan-only profile applied' do
+        before do
+          create(:security_scan_profile_project, project: project, scan_profile: scan_only_profile)
+        end
+
+        it { is_expected.to be(false) }
+      end
+
+      context 'with only review thread profiles applied' do
+        before do
+          create(:security_scan_profile_project, project: project, scan_profile: review_threads_profile)
+          create(:security_scan_profile_project, project: project, scan_profile: other_review_threads_profile)
+        end
+
+        it { is_expected.to be(true) }
+      end
+
+      context 'with a scan-only and a review thread profile applied' do
+        before do
+          create(:security_scan_profile_project, project: project, scan_profile: scan_only_profile)
+          create(:security_scan_profile_project, project: project, scan_profile: review_threads_profile)
+        end
+
+        it { is_expected.to be(false) }
+      end
+    end
+
+    describe '.project_counts_by_id' do
+      let_it_be(:project_a) { create(:project, group: root_level_group) }
+      let_it_be(:project_b) { create(:project, group: root_level_group) }
+      let_it_be(:project_c) { create(:project, group: root_level_group) }
+
+      before_all do
+        create(:security_scan_profile_project, scan_profile: scan_profile_1, project: project_a)
+        create(:security_scan_profile_project, scan_profile: scan_profile_1, project: project_b)
+        create(:security_scan_profile_project, scan_profile: scan_profile_2, project: project_c)
+      end
+
+      it 'returns a hash of project counts keyed by scan profile id' do
+        result = described_class.project_counts_by_id(
+          [scan_profile_1.id, scan_profile_2.id, non_existing_record_id]
+        )
+
+        expect(result).to eq(scan_profile_1.id => 2, scan_profile_2.id => 1)
+      end
+
+      it 'omits scan profiles with no attached projects' do
+        empty_profile = create(:security_scan_profile, namespace: root_level_group, name: 'no projects')
+
+        result = described_class.project_counts_by_id([empty_profile.id])
+
+        expect(result).to be_empty
+      end
+
+      context 'with archived projects attached' do
+        let_it_be(:archived_project) { create(:project, group: root_level_group) }
+
+        before_all do
+          create(:security_scan_profile_project,
+            scan_profile: scan_profile_2, project: archived_project, archived: true)
+        end
+
+        it 'excludes them from the count' do
+          result = described_class.project_counts_by_id([scan_profile_1.id, scan_profile_2.id])
+
+          expect(result).to eq(scan_profile_1.id => 2, scan_profile_2.id => 1)
+        end
+
+        it 'omits scan profiles whose only attached projects are archived' do
+          archived_only_profile = create(:security_scan_profile, namespace: root_level_group, name: 'archived only')
+          create(:security_scan_profile_project,
+            scan_profile: archived_only_profile, project: archived_project, archived: true)
+
+          result = described_class.project_counts_by_id([archived_only_profile.id])
+
+          expect(result).to be_empty
+        end
+      end
+    end
+
+    describe '.project_counts_within' do
+      let_it_be(:subgroup) { create(:group, parent: root_level_group) }
+      let_it_be(:nested_subgroup) { create(:group, parent: subgroup) }
+      let_it_be(:sibling_subgroup) { create(:group, parent: root_level_group) }
+
+      let_it_be(:root_project) { create(:project, group: root_level_group) }
+      let_it_be(:subgroup_project) { create(:project, group: subgroup) }
+      let_it_be(:nested_project) { create(:project, group: nested_subgroup) }
+      let_it_be(:sibling_project) { create(:project, group: sibling_subgroup) }
+
+      let(:profile_ids) { [scan_profile_1.id, scan_profile_2.id] }
+
+      before_all do
+        create(:security_scan_profile_project, scan_profile: scan_profile_1, project: root_project)
+        create(:security_scan_profile_project, scan_profile: scan_profile_1, project: subgroup_project)
+        create(:security_scan_profile_project, scan_profile: scan_profile_1, project: nested_project)
+        create(:security_scan_profile_project, scan_profile: scan_profile_2, project: sibling_project)
+      end
+
+      it 'counts the subgroup and its descendants' do
+        result = described_class.project_counts_within(subgroup, profile_ids)
+
+        expect(result).to eq(scan_profile_1.id => 2)
+      end
+
+      it 'counts only the deepest subgroup when asked for it' do
+        result = described_class.project_counts_within(nested_subgroup, profile_ids)
+
+        expect(result).to eq(scan_profile_1.id => 1)
+      end
+
+      it 'excludes projects in a sibling subtree' do
+        result = described_class.project_counts_within(sibling_subgroup, profile_ids)
+
+        expect(result).to eq(scan_profile_2.id => 1)
+      end
+
+      it 'counts every attachment at the root' do
+        result = described_class.project_counts_within(root_level_group, profile_ids)
+
+        expect(result).to eq(scan_profile_1.id => 3, scan_profile_2.id => 1)
+      end
+
+      context 'with an archived project attached' do
+        let_it_be(:archived_project) { create(:project, group: subgroup) }
+
+        before_all do
+          create(:security_scan_profile_project,
+            scan_profile: scan_profile_1, project: archived_project, archived: true)
+        end
+
+        it 'excludes it from the subtree count' do
+          result = described_class.project_counts_within(subgroup, profile_ids)
+
+          expect(result).to eq(scan_profile_1.id => 2)
+        end
+      end
+
+      context 'when a row has not been backfilled' do
+        before do
+          Security::ScanProfileProject.by_project_id(subgroup_project.id).update_all(traversal_ids: [])
+        end
+
+        it 'is not counted against any namespace' do
+          expect(described_class.project_counts_within(subgroup, profile_ids))
+            .to eq(scan_profile_1.id => 1)
+          expect(described_class.project_counts_within(root_level_group, profile_ids))
+            .to eq(scan_profile_1.id => 2, scan_profile_2.id => 1)
         end
       end
     end
@@ -335,23 +569,45 @@ RSpec.describe Security::ScanProfile, feature_category: :security_testing_config
     end
   end
 
-  describe '#post_processing?' do
+  describe '#preset_key' do
+    let(:scan_profile) { build(:security_scan_profile, :sast) }
+
+    it 'falls back to the scan type when a preset key is not assigned', :aggregate_failures do
+      expect(scan_profile.preset_key).to eq('sast')
+      scan_profile.preset_key = 'sast_aggressive'
+      expect(scan_profile.preset_key).to eq('sast_aggressive')
+    end
+  end
+
+  describe '#remediation?' do
     context 'when scan_type is a post processing type' do
       subject { build(:security_scan_profile, :dependency_scanning_post_processing) }
 
-      it { is_expected.to be_post_processing }
+      it { is_expected.to be_remediation }
     end
 
     context 'when scan_type is a scanner type' do
       subject { build(:security_scan_profile, :sast) }
 
-      it { is_expected.not_to be_post_processing }
+      it { is_expected.not_to be_remediation }
     end
 
     context 'when scan_type is nil' do
       subject { build(:security_scan_profile, scan_type: nil) }
 
-      it { is_expected.not_to be_post_processing }
+      it { is_expected.not_to be_remediation }
+    end
+  end
+
+  describe '#git_push_trigger?' do
+    it 'is true when the profile has a git push trigger' do
+      profile = build(:security_scan_profile, scan_profile_triggers_attributes: [{ trigger_type: :git_push_event }])
+
+      expect(profile.git_push_trigger?).to be(true)
+    end
+
+    it 'is false when the profile has no git push trigger' do
+      expect(build(:security_scan_profile).git_push_trigger?).to be(false)
     end
   end
 

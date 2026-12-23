@@ -3,12 +3,9 @@
 require 'spec_helper'
 
 RSpec.describe MarkupHelper, feature_category: :markdown do
-  let_it_be(:project, freeze: false) { create(:project, :public) }
-  let_it_be(:user) do
-    user = create(:user, username: 'gfm')
-    project.add_maintainer(user)
-    user
-  end
+  let_it_be_with_reload(:project) { create(:project, :public) }
+
+  let(:user) { build_stubbed(:user, username: 'gfm') }
 
   before do
     allow(helper).to receive(:current_user).and_return(user)

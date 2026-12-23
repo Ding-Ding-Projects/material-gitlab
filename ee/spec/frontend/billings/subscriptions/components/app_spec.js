@@ -1,14 +1,14 @@
-import { shallowMount } from '@vue/test-utils';
 import Vue from 'vue';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
+import { shallowMount } from '@vue/test-utils';
 import SubscriptionApp from 'ee/billings/subscriptions/components/app.vue';
-import initialStore from 'ee/billings/subscriptions/store';
+import { useBillingsSubscription } from 'ee/billings/subscriptions/store';
 
-Vue.use(Vuex);
+Vue.use(PiniaVuePlugin);
 
 describe('SubscriptionApp component', () => {
-  let store;
+  let pinia;
 
   const providedFields = {
     namespaceId: '42',
@@ -18,24 +18,27 @@ describe('SubscriptionApp component', () => {
   };
 
   const factory = () => {
-    store = new Vuex.Store(initialStore());
-    jest.spyOn(store, 'dispatch').mockImplementation();
-
     shallowMount(SubscriptionApp, {
-      store,
+      global: { plugins: [pinia] },
       provide: {
         ...providedFields,
       },
     });
   };
 
+  beforeEach(() => {
+    pinia = createTestingPinia();
+    useBillingsSubscription();
+  });
+
   describe('on creation', () => {
     beforeEach(() => {
       factory();
     });
 
-    it('dispatches expected actions on created', () => {
-      expect(store.dispatch.mock.calls).toEqual([['setNamespaceId', '42']]);
+    it('sets the namespace id on created', () => {
+      expect(useBillingsSubscription().setNamespaceId).toHaveBeenCalledTimes(1);
+      expect(useBillingsSubscription().setNamespaceId).toHaveBeenCalledWith('42');
     });
   });
 });

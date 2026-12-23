@@ -182,19 +182,23 @@ describe('Role details', () => {
     });
   });
 
-  it.each`
+  describe.each`
     role                                  | roleQuery          | description
     ${mockMemberRoleWithUsers}            | ${memberRoleQuery} | ${'users'}
     ${mockMemberRoleWithSecurityPolicies} | ${memberRoleQuery} | ${'dependent security policies'}
     ${mockAdminRoleWithLdapLinks}         | ${adminRoleQuery}  | ${'dependent admin role ldap syncs'}
-  `('disables delete button when role has $description', async ({ role, roleQuery }) => {
-    await createWrapper({
-      roleQuery,
-      memberRoleHandler: getMemberRoleHandler(role),
-      isAdminRole: roleQuery === adminRoleQuery,
-    });
+  `('when role has $description', ({ role, roleQuery }) => {
+    beforeEach(() =>
+      createWrapper({
+        roleQuery,
+        memberRoleHandler: getMemberRoleHandler(role),
+        isAdminRole: roleQuery === adminRoleQuery,
+      }),
+    );
 
-    expect(findDeleteButton().props('disabled')).toBe(true);
+    it('disables delete button', () => {
+      expect(findDeleteButton().props('disabled')).toBe(true);
+    });
   });
 
   describe('delete role modal', () => {
@@ -214,11 +218,15 @@ describe('Role details', () => {
         expect(findDeleteRoleModal().props('role')).toEqual(mockMemberRole);
       });
 
-      it('clears role to delete when modal is closed', async () => {
-        findDeleteRoleModal().vm.$emit('close');
-        await nextTick();
+      describe('when modal is closed', () => {
+        beforeEach(async () => {
+          findDeleteRoleModal().vm.$emit('close');
+          await nextTick();
+        });
 
-        expect(findDeleteRoleModal().props('role')).toBe(null);
+        it('clears role to delete', () => {
+          expect(findDeleteRoleModal().props('role')).toBe(null);
+        });
       });
 
       describe('when role is deleted', () => {

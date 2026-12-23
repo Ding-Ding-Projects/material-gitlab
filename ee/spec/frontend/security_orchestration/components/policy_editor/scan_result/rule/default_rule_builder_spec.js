@@ -23,11 +23,10 @@ jest.mock('lodash-es', () => ({
 describe('DefaultRuleBuilder', () => {
   let wrapper;
 
-  const createComponent = ({ props = {}, provide = {} } = {}) => {
+  const createComponent = ({ provide = {} } = {}) => {
     wrapper = shallowMount(DefaultRuleBuilder, {
       propsData: {
         initRule: getDefaultRule(),
-        ...props,
       },
       provide: {
         namespaceType: NAMESPACE_TYPES.GROUP,

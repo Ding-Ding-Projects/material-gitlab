@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-# This class is used to store ephemeral data during a BulkImport.
 module Import
   module BulkImports
     class EphemeralData
@@ -8,12 +7,15 @@ module Import
         @bulk_import_id = bulk_import_id
       end
 
-      def enable_importer_user_mapping
-        add('importer_user_mapping', 'enabled')
+      # request_channel records how a migration was started (api/ui/congregate),
+      # captured at CreateService time and read later from workers when
+      # start_project_import / start_group_import fire.
+      def request_channel=(value)
+        add('request_channel', value.to_s) if value.present?
       end
 
-      def importer_user_mapping_enabled?
-        read('importer_user_mapping') == 'enabled'
+      def request_channel
+        read('request_channel')
       end
 
       private

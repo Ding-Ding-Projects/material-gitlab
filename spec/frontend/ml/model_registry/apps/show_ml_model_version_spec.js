@@ -1,11 +1,12 @@
 import { GlAvatar, GlBadge, GlTab, GlTabs, GlIcon, GlSprintf, GlLink } from '@gitlab/ui';
+import { visitUrlWithAlerts } from '@gitlab/frontend-utils';
 import VueRouter from 'vue-router';
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
-import { visitUrlWithAlerts } from '~/lib/utils/url_utility';
 import { createAlert } from '~/alert';
+import { copyToClipboard } from '~/lib/utils/copy_to_clipboard';
 import { ShowMlModelVersion } from '~/ml/model_registry/apps';
 import ModelVersionDetail from '~/ml/model_registry/components/model_version_detail.vue';
 import ModelVersionPerformance from '~/ml/model_registry/components/model_version_performance.vue';
@@ -18,6 +19,7 @@ import SidebarItem from '~/ml/model_registry/components/model_sidebar_item.vue';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import getModelVersionQuery from '~/ml/model_registry/graphql/queries/get_model_version.query.graphql';
 import waitForPromises from 'helpers/wait_for_promises';
+import { stubComponent } from 'helpers/stub_component';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
 
 import {
@@ -57,8 +59,9 @@ jest.mock('~/ml/model_registry/components/model_version_artifacts.vue', () => {
 });
 
 jest.mock('~/alert');
-jest.mock('~/lib/utils/url_utility', () => ({
-  ...jest.requireActual('~/lib/utils/url_utility'),
+jest.mock('~/lib/utils/copy_to_clipboard');
+jest.mock('@gitlab/frontend-utils', () => ({
+  ...jest.requireActual('@gitlab/frontend-utils'),
   visitUrlWithAlerts: jest.fn(),
 }));
 
@@ -107,7 +110,7 @@ describe('ml/model_registry/apps/show_model_version.vue', () => {
       apolloProvider,
       stubs: {
         LoadOrErrorOrShow,
-        GlTab,
+        GlTab: stubComponent(GlTab, { template: '<div><slot name="title" /><slot /></div>' }),
         GlBadge,
         GlSprintf,
         GlLink,
@@ -174,7 +177,7 @@ describe('ml/model_registry/apps/show_model_version.vue', () => {
 
       await waitForPromises();
 
-      expect(findSidebarAuthorLink().attributes('href')).toBe('path/to/user');
+      expect(findSidebarAuthorLink().attributes('href')).toBe('/path/to/user');
       expect(findSidebarAuthorLink().text()).toBe('Root');
       expect(findAvatar().props('src')).toBe('path/to/avatar');
     });
@@ -198,6 +201,16 @@ describe('ml/model_registry/apps/show_model_version.vue', () => {
       it('shows the copy mlflow id button', () => {
         expect(findCopyMlflowIdButton().exists()).toBe(true);
         expect(findCopyMlflowIdButton().props('icon')).toBe('copy-to-clipboard');
+      });
+
+      describe('when the copy button is clicked', () => {
+        it('copies the mlflow id', async () => {
+          await findCopyMlflowIdButton().vm.$emit('click');
+
+          expect(copyToClipboard).toHaveBeenCalledWith(
+            modelVersionWithCandidateAndAuthor.candidate.eid,
+          );
+        });
       });
 
       it('shows the mlflow label string', () => {
@@ -237,7 +250,7 @@ describe('ml/model_registry/apps/show_model_version.vue', () => {
     beforeEach(() => createWrapper());
 
     it('has a details tab', () => {
-      expect(findDetailTab().attributes('title')).toBe('Version card');
+      expect(findDetailTab().props('title')).toBe('Version card');
     });
 
     it('shows the number of artifacts in the tab', () => {
@@ -247,7 +260,7 @@ describe('ml/model_registry/apps/show_model_version.vue', () => {
     });
 
     it('has a performance tab', () => {
-      expect(findPerformanceTab().attributes('title')).toBe('Performance');
+      expect(findPerformanceTab().props('title')).toBe('Performance');
     });
 
     it('has an artifacts tab', () => {
@@ -266,12 +279,12 @@ describe('ml/model_registry/apps/show_model_version.vue', () => {
     expect(findTimeAgoTooltip().props('time')).toBe(modelVersionWithCandidateAndAuthor.createdAt);
     expect(findTimeAgoTooltip().props('tooltipPlacement')).toBe('top');
 
-    expect(findModelMetadata().findComponent(GlLink).attributes('href')).toBe('path/to/user');
+    expect(findModelMetadata().findComponent(GlLink).attributes('href')).toBe('/path/to/user');
     expect(findModelMetadata().findComponent(GlLink).text()).toBe('Root');
   });
 
   describe('Navigation', () => {
-    it.each(['#/', '#/unknown-tab'])('shows details when location hash is `%s`', async (path) => {
+    it.each(['#/', '#/unknown-tab'])('shows details if location hash is `%s`', async (path) => {
       await createWrapper({ mountFn: mountExtended });
 
       await wrapper.vm.$router.push({ path });
@@ -282,41 +295,47 @@ describe('ml/model_registry/apps/show_model_version.vue', () => {
       expect(findModelVersionArtifacts().exists()).toBe(false);
     });
 
-    it('shows model details when location hash is default', async () => {
-      await createWrapper({ mountFn: mountExtended });
+    describe('when location hash is default', () => {
+      it('shows model details', async () => {
+        await createWrapper({ mountFn: mountExtended });
 
-      expect(findTabs().props('value')).toBe(0);
-      expect(findModelVersionDetail().props('modelVersion')).toMatchObject(
-        modelVersionWithCandidateAndAuthor,
-      );
-      expect(findModelVersionArtifacts().exists()).toBe(false);
-      expect(findModelVersionPerformance().exists()).toBe(false);
+        expect(findTabs().props('value')).toBe(0);
+        expect(findModelVersionDetail().props('modelVersion')).toMatchObject(
+          modelVersionWithCandidateAndAuthor,
+        );
+        expect(findModelVersionArtifacts().exists()).toBe(false);
+        expect(findModelVersionPerformance().exists()).toBe(false);
+      });
     });
 
-    it('shows model artifacts when location hash is `#/artifacts`', async () => {
-      await createWrapper({ mountFn: mountExtended });
+    describe('when location hash is `#/artifacts`', () => {
+      it('shows model artifacts', async () => {
+        await createWrapper({ mountFn: mountExtended });
 
-      await wrapper.vm.$router.push({ path: '/artifacts' });
+        await wrapper.vm.$router.push({ path: '/artifacts' });
 
-      expect(findTabs().props('value')).toBe(1);
-      expect(findModelVersionDetail().exists()).toBe(false);
-      expect(findModelVersionPerformance().exists()).toBe(false);
-      expect(findModelVersionArtifacts().props('modelVersion')).toMatchObject(
-        modelVersionWithCandidateAndAuthor,
-      );
+        expect(findTabs().props('value')).toBe(1);
+        expect(findModelVersionDetail().exists()).toBe(false);
+        expect(findModelVersionPerformance().exists()).toBe(false);
+        expect(findModelVersionArtifacts().props('modelVersion')).toMatchObject(
+          modelVersionWithCandidateAndAuthor,
+        );
+      });
     });
 
-    it('shows model performance when location hash is `#/performance`', async () => {
-      await createWrapper({ mountFn: mountExtended });
+    describe('when location hash is `#/performance`', () => {
+      it('shows model performance', async () => {
+        await createWrapper({ mountFn: mountExtended });
 
-      await wrapper.vm.$router.push({ path: '/performance' });
+        await wrapper.vm.$router.push({ path: '/performance' });
 
-      expect(findTabs().props('value')).toBe(2);
-      expect(findModelVersionDetail().exists()).toBe(false);
-      expect(findModelVersionArtifacts().exists()).toBe(false);
-      expect(findModelVersionPerformance().props('modelVersion')).toMatchObject(
-        modelVersionWithCandidateAndAuthor,
-      );
+        expect(findTabs().props('value')).toBe(2);
+        expect(findModelVersionDetail().exists()).toBe(false);
+        expect(findModelVersionArtifacts().exists()).toBe(false);
+        expect(findModelVersionPerformance().props('modelVersion')).toMatchObject(
+          modelVersionWithCandidateAndAuthor,
+        );
+      });
     });
   });
 
@@ -394,23 +413,29 @@ describe('ml/model_registry/apps/show_model_version.vue', () => {
     );
   });
 
-  it('Does not display the edit button when user is not allowed to write', async () => {
-    createWrapper({
-      resolver: undefined,
-      deleteResolver: undefined,
-      canWriteModelRegistry: false,
+  describe('when user is not allowed to write', () => {
+    it('does not display the edit button or actions dropdown', async () => {
+      createWrapper({
+        resolver: undefined,
+        deleteResolver: undefined,
+        canWriteModelRegistry: false,
+      });
+      await waitForPromises();
+      expect(findModelVersionEditButton().exists()).toBe(false);
+      expect(findModelVersionActionsDropdown().exists()).toBe(false);
     });
-    await waitForPromises();
-    expect(findModelVersionEditButton().exists()).toBe(false);
   });
 
-  it('Displays the edit button when user is allowed to write', async () => {
-    createWrapper({
-      resolve: undefined,
-      deleteResolver: undefined,
-      canWriteModelRegistry: true,
+  describe('when user is allowed to write', () => {
+    it('displays the edit button and actions dropdown', async () => {
+      createWrapper({
+        resolve: undefined,
+        deleteResolver: undefined,
+        canWriteModelRegistry: true,
+      });
+      await waitForPromises();
+      expect(findModelVersionEditButton().exists()).toBe(true);
+      expect(findModelVersionActionsDropdown().exists()).toBe(true);
     });
-    await waitForPromises();
-    expect(findModelVersionEditButton().exists()).toBe(true);
   });
 });

@@ -1,9 +1,9 @@
 import MockAdapter from 'axios-mock-adapter';
 import { shallowMount } from '@vue/test-utils';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
 import DeleteBlobModal from '~/repository/components/delete_blob_modal.vue';
 import CommitChangesModal from '~/repository/components/commit_changes_modal.vue';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import * as urlUtility from '~/lib/utils/url_utility';
 import { createAlert } from '~/alert';
 import { logError } from '~/lib/logger';
@@ -49,7 +49,7 @@ describe('DeleteBlobModal', () => {
   beforeEach(() => {
     mock = new MockAdapter(axios);
 
-    visitUrlSpy = jest.spyOn(urlUtility, 'visitUrl');
+    visitUrlSpy = jest.spyOn(urlUtility, 'visitUrl').mockImplementation(() => {});
 
     createComponent();
   });

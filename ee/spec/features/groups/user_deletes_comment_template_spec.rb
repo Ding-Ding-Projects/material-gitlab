@@ -28,6 +28,6 @@ RSpec.describe 'Groups > Comment templates > User deletes comment template', :js
 
     wait_for_requests
 
-    expect(page).not_to have_content(saved_reply.name)
+    expect(page).to have_no_text(saved_reply.name)
   end
 end

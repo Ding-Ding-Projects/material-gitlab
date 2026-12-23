@@ -16,7 +16,7 @@ RSpec.describe Gitlab::Ci::Minutes::Consumption, feature_category: :hosted_runne
   let_it_be_with_refind(:runner) { create(:ci_runner, :instance) }
 
   describe '#amount' do
-    subject { consumption.amount }
+    subject(:consumption_amount) { consumption.amount }
 
     where(:duration, :visibility_level, :public_cost_factor, :private_cost_factor, :result) do
       120 | Gitlab::VisibilityLevel::PRIVATE  | 1.0 | 2.0 | 4.0
@@ -47,7 +47,7 @@ RSpec.describe Gitlab::Ci::Minutes::Consumption, feature_category: :hosted_runne
       end
 
       it 'returns the expected consumption' do
-        expect(subject).to eq(result)
+        expect(consumption_amount).to eq(result)
       end
 
       it 'logs the cost factor' do
@@ -60,7 +60,7 @@ RSpec.describe Gitlab::Ci::Minutes::Consumption, feature_category: :hosted_runne
           )
         )
 
-        subject
+        consumption_amount
       end
 
       context 'when consumption comes from a GitLab contribution' do
@@ -71,13 +71,13 @@ RSpec.describe Gitlab::Ci::Minutes::Consumption, feature_category: :hosted_runne
         before do
           allow(::Gitlab::Ci::Minutes::GitlabContributionCostFactor)
             .to receive(:new)
-            .with(build.project, build.merge_request)
+            .with(build.project, pipeline.merge_request)
             .and_return(contribution_cost_factor)
         end
 
         it 'returns the consumption using the contribution cost factor' do
           expected_consumption = (duration.to_f / 60 * 0.25).round(2)
-          expect(subject).to eq(expected_consumption)
+          expect(consumption_amount).to eq(expected_consumption)
         end
 
         it 'logs that the contributor cost factor was granted' do
@@ -90,7 +90,7 @@ RSpec.describe Gitlab::Ci::Minutes::Consumption, feature_category: :hosted_runne
             )
           )
 
-          subject
+          consumption_amount
         end
       end
     end

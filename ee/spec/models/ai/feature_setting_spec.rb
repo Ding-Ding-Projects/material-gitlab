@@ -42,6 +42,26 @@ RSpec.describe Ai::FeatureSetting, feature_category: :"self-hosted_models" do
         end
       end
 
+      context 'when the self-hosted model has an IAM role' do
+        let(:self_hosted_model) do
+          create(:ai_self_hosted_model, provider: :bedrock, endpoint: nil, api_token: nil,
+            identifier: 'bedrock/model', iam_role: 'arn:aws:iam::123456789012:role/my-role')
+        end
+
+        let(:feature_setting) { create(:ai_feature_setting, self_hosted_model: self_hosted_model) }
+
+        it 'includes iam_role in the model metadata params' do
+          expect(feature_setting.model_metadata_params).to include(
+            identifier: 'bedrock/model',
+            iam_role: 'arn:aws:iam::123456789012:role/my-role'
+          )
+        end
+
+        it 'does not send an API key together with the IAM role' do
+          expect(feature_setting.model_metadata_params[:api_key]).to be_nil
+        end
+      end
+
       context 'when the feature setting has no self-hosted model' do
         it_behaves_like 'configurable AI features resolves model info correctly' do
           let(:feature_setting) { create(:ai_feature_setting, provider: :disabled, self_hosted_model: nil) }
@@ -135,6 +155,27 @@ RSpec.describe Ai::FeatureSetting, feature_category: :"self-hosted_models" do
     end
   end
 
+  describe '.select_allowed' do
+    let_it_be(:allowed_setting) { create(:ai_feature_setting, feature: :duo_chat, provider: :vendored) }
+    let_it_be(:hidden_setting) { create(:ai_feature_setting, feature: :embeddings_code, provider: :vendored) }
+
+    subject(:selected) { described_class.select_allowed(described_class.vendored) }
+
+    it 'leaves out the feature settings that Model selection hides' do
+      expect(selected).to contain_exactly(allowed_setting)
+    end
+
+    context 'when GitLab testing terms have been accepted' do
+      before do
+        allow(::Ai::TestingTermsAcceptance).to receive(:has_accepted?).and_return(true)
+      end
+
+      it 'includes the flagged features' do
+        expect(selected).to contain_exactly(allowed_setting, hidden_setting)
+      end
+    end
+  end
+
   describe '.allowed_features' do
     let_it_be(:stable_features) { Ai::FeatureSetting::STABLE_FEATURES.dup.stringify_keys }
     let_it_be(:feature_flagged_features) { Ai::FeatureSetting::FLAGGED_FEATURES.dup.stringify_keys }
@@ -156,6 +197,8 @@ RSpec.describe Ai::FeatureSetting, feature_category: :"self-hosted_models" do
     end
 
     context 'when GitLab testing terms have been accepted' do
+      include_context 'with bl_security enabled for the instance'
+
       before do
         allow(::Ai::TestingTermsAcceptance).to receive(:has_accepted?).and_return(true)
       end
@@ -171,6 +214,8 @@ RSpec.describe Ai::FeatureSetting, feature_category: :"self-hosted_models" do
       end
 
       context 'when GitLab testing terms have been accepted' do
+        include_context 'with bl_security enabled for the instance'
+
         before do
           allow(::Ai::TestingTermsAcceptance).to receive(:has_accepted?).and_return(true)
         end
@@ -197,13 +242,99 @@ RSpec.describe Ai::FeatureSetting, feature_category: :"self-hosted_models" do
       end
     end
 
+    context 'when the GitLab Testing Terms have not been accepted' do
+      before do
+        allow(::Ai::TestingTermsAcceptance).to receive(:has_accepted?).and_return(false)
+        stub_feature_flags(bl_security_analyzer: false)
+        stub_application_setting(instance_level_ai_beta_features_enabled: true)
+      end
+
+      it 'includes any flow-backed feature enabled for the instance', :dedicated do
+        flow = instance_double(Ai::Catalog::FoundationalFlow, enabled_for?: true)
+        stub_const("#{described_class}::FEATURES_UNDER_FOUNDATIONAL_FLOWS",
+          described_class::FEATURES_UNDER_FOUNDATIONAL_FLOWS.merge(review_merge_request_dap_standard: -> { flow }))
+        stub_feature_flags(duo_code_review_standard_flow: false)
+
+        keys = described_class.allowed_features.keys
+
+        expect(keys).to include('review_merge_request_dap_standard')
+        expect(keys).not_to include('bl_security')
+      end
+
+      context 'with the bl_security_analyzer flag' do
+        let(:other_flagged_features) { described_class::FLAGGED_FEATURES.keys.map(&:to_s) - ['bl_security'] }
+
+        shared_examples 'gating bl_security on the flag' do
+          it 'includes only bl_security with the flag on' do
+            stub_feature_flags(bl_security_analyzer: true)
+
+            keys = described_class.allowed_features.keys
+
+            expect(keys).to include('bl_security')
+            expect(keys).not_to include(*other_flagged_features)
+          end
+
+          it 'excludes bl_security with the flag off' do
+            stub_feature_flags(bl_security_analyzer: false)
+
+            expect(described_class.allowed_features.keys).not_to include('bl_security')
+          end
+        end
+
+        context 'on Self-Managed' do
+          include_examples 'gating bl_security on the flag'
+        end
+
+        context 'on GitLab Dedicated', :dedicated do
+          include_examples 'gating bl_security on the flag'
+        end
+      end
+
+      it 'excludes bl_security on GitLab.com, even with the bl_security_analyzer flag enabled',
+        :saas_gitlab_com_subscriptions do
+        stub_feature_flags(bl_security_analyzer: true)
+
+        expect(described_class.allowed_features.keys).not_to include('bl_security')
+      end
+    end
+
     context 'when features are controlled by feature flags' do
+      include_context 'with bl_security enabled for the instance'
+
       before do
         allow(::Ai::TestingTermsAcceptance).to receive(:has_accepted?).and_return(true)
       end
 
       it 'includes duo_agent_platform' do
         expect(described_class.allowed_features.keys).to include('duo_agent_platform')
+      end
+
+      it 'includes bl_security when the bl_security_analyzer flag is enabled' do
+        expect(described_class.allowed_features.keys).to include('bl_security')
+      end
+
+      it 'excludes bl_security when the bl_security_analyzer flag is disabled' do
+        stub_feature_flags(bl_security_analyzer: false)
+
+        expect(described_class.allowed_features.keys).not_to include('bl_security')
+      end
+
+      it 'excludes vulnerability_context_flow when the sdlc_context_agent_trigger flag is disabled' do
+        stub_feature_flags(sdlc_context_agent_trigger: false)
+
+        expect(described_class.allowed_features.keys).not_to include('vulnerability_context_flow')
+      end
+
+      it 'excludes risk_assessment when the duo_mr_risk_assessment flag is disabled' do
+        stub_feature_flags(duo_mr_risk_assessment: false)
+
+        expect(described_class.allowed_features.keys).not_to include('risk_assessment')
+      end
+
+      it 'excludes review_merge_request_dap_standard when the duo_code_review_standard_flow flag is disabled' do
+        stub_feature_flags(duo_code_review_standard_flow: false)
+
+        expect(described_class.allowed_features.keys).not_to include('review_merge_request_dap_standard')
       end
 
       context 'when premium license restrictions also apply' do
@@ -329,7 +460,9 @@ RSpec.describe Ai::FeatureSetting, feature_category: :"self-hosted_models" do
           duo_agent_platform: 16,
           duo_agent_platform_agentic_chat: 17,
           review_merge_request_dap: 21,
-          secret_vulnerability_fp_detection: 19
+          secret_vulnerability_fp_detection: 19,
+          duo_developer: 26,
+          recommend_reviewers_assign: 28
         }.freeze)
       end
 
@@ -351,8 +484,11 @@ RSpec.describe Ai::FeatureSetting, feature_category: :"self-hosted_models" do
           sast_vulnerability_resolution: 20,
           security_review: 22,
           embeddings_code: 23,
-          feature_discovery_search: 24,
-          resolve_dependency_bump: 25
+          resolve_dependency_bump: 25,
+          bl_security: 27,
+          review_merge_request_dap_standard: 30,
+          vulnerability_context_flow: 31,
+          risk_assessment: 32
         }.freeze)
       end
 
@@ -475,8 +611,7 @@ RSpec.describe Ai::FeatureSetting, feature_category: :"self-hosted_models" do
           "resolve_vulnerability" => "resolve_vulnerability",
           "summarize_review" => "summarize_review",
           "glab_ask_git_command" => "glab_ask_git_command",
-          "review_merge_request" => "review_merge_request",
-          "feature_discovery_search" => "feature_discovery_search"
+          "review_merge_request" => "review_merge_request"
         }
       )
     end

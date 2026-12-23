@@ -5,6 +5,8 @@ module Types
     class GroupsType < BaseObject # rubocop:disable Graphql/AuthorizeTypes -- This is presented through `Repository` that has its own authorization
       graphql_name 'Groups'
 
+      authorize_granular_token skip_reason: :parent_authorizes
+
       field :commit, Types::Repositories::CommitType, null: false,
         description: 'Commit responsible for specified group.'
       field :commit_data, Types::Blame::CommitDataType, null: true,

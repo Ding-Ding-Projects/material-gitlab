@@ -16,7 +16,7 @@ class Admin::PlanLimitsController < Admin::ApplicationController
         format.html { redirect_to redirect_path, notice: _('Application limits saved successfully') }
       else
         format.json { head :bad_request }
-        format.html { render_update_error }
+        format.html { redirect_to redirect_path, alert: @plan_limits.errors.full_messages.to_sentence }
       end
     end
   end
@@ -24,7 +24,11 @@ class Admin::PlanLimitsController < Admin::ApplicationController
   private
 
   def set_plan_limits
-    plan = Plan.find_by_plan_name_uid!(plan_limits_params[:plan_name_uid])
+    plan = ::GitlabSubscriptions::SystemDefined::Plan.instance_plans.find do |instance_plan|
+      instance_plan.id == plan_limits_params[:plan_name_uid].to_i
+    end
+    return not_found unless plan
+
     @plan_limits = plan.actual_limits
   end
 
@@ -41,11 +45,19 @@ class Admin::PlanLimitsController < Admin::ApplicationController
         terraform_module_max_file_size
         generic_packages_max_file_size
         ci_instance_level_variables
+        ci_pipeline_inputs_count
         ci_pipeline_size
+        ci_pipeline_variables_count
+        ci_variable_value_size
+        ci_variable_file_value_size
         ci_active_jobs
         ci_project_subscriptions
         ci_pipeline_schedules
         ci_needs_size_limit
+        ci_job_variables_count
+        ci_project_variables_count
+        ci_group_variables_count
+        ci_pipeline_schedule_variables_count
         ci_registered_group_runners
         ci_registered_project_runners
         ci_max_artifact_size_cyclonedx

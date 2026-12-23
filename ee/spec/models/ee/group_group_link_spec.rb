@@ -26,19 +26,64 @@ RSpec.describe GroupGroupLink, feature_category: :system_access do
   end
 
   describe 'validations' do
+    describe '#minimal_access_role_allowed' do
+      let_it_be(:top_level_group) { create(:group) }
+      let_it_be(:subgroup) { create(:group, parent: top_level_group) }
+      let_it_be(:shared_with_group) { create(:group) }
+
+      context 'when minimal_access_role is licensed' do
+        before do
+          stub_licensed_features(minimal_access_role: true)
+        end
+
+        it 'allows MINIMAL_ACCESS for a top-level shared group' do
+          link = build(:group_group_link, shared_group: top_level_group, shared_with_group: shared_with_group,
+            group_access: Gitlab::Access::MINIMAL_ACCESS)
+
+          expect(link).to be_valid
+        end
+
+        it 'rejects MINIMAL_ACCESS for a subgroup' do
+          link = build(:group_group_link, shared_group: subgroup, shared_with_group: shared_with_group,
+            group_access: Gitlab::Access::MINIMAL_ACCESS)
+
+          expect(link).to be_invalid
+          expect(link.errors[:group_access]).to include(
+            _('Minimal Access is not supported by license or is not available for subgroups')
+          )
+        end
+      end
+
+      context 'when minimal_access_role is not licensed' do
+        before do
+          stub_licensed_features(minimal_access_role: false)
+        end
+
+        it 'rejects MINIMAL_ACCESS' do
+          link = build(:group_group_link, shared_group: top_level_group, shared_with_group: shared_with_group,
+            group_access: Gitlab::Access::MINIMAL_ACCESS)
+
+          expect(link).to be_invalid
+          expect(link.errors[:group_access]).to include(
+            _('Minimal Access is not supported by license or is not available for subgroups')
+          )
+        end
+      end
+    end
+
     describe '#group_with_allowed_email_domains' do
       shared_examples 'restricted membership by email domain' do
         subject do
           build(:group_group_link, shared_group: shared_group, shared_with_group: shared_with_group)
         end
 
-        context 'shared group has membership restricted by allowed email domains' do
+        context 'when shared group has membership restricted by allowed email domains' do
           before do
             create(:allowed_email_domain, group: shared_group.root_ancestor, domain: 'gitlab.com')
             create(:allowed_email_domain, group: shared_group.root_ancestor, domain: 'gitlab.cn')
           end
 
-          context 'shared with group with a subset of allowed email domains' do
+          context 'when shared with group with a subset of allowed email domains' do
             before do
               create(:allowed_email_domain, group: shared_with_group.root_ancestor, domain: 'gitlab.com')
             end
@@ -46,7 +91,7 @@ RSpec.describe GroupGroupLink, feature_category: :system_access do
             it { is_expected.to be_valid }
           end
 
-          context 'shared with group containing domains outside the shared group allowed email domains' do
+          context 'when shared with group containing domains outside the shared group allowed email domains' do
             before do
               create(:allowed_email_domain, group: shared_with_group.root_ancestor, domain: 'example.com')
             end
@@ -54,13 +99,13 @@ RSpec.describe GroupGroupLink, feature_category: :system_access do
             it { is_expected.to be_invalid }
           end
 
-          context 'shared with group does not have membership restricted by allowed domains' do
+          context 'when shared with group does not have membership restricted by allowed domains' do
             it { is_expected.to be_invalid }
           end
         end
 
-        context 'shared group does not have membership restricted by allowed domains' do
-          context 'shared with group has membership restricted by allowed email domains' do
+        context 'when shared group does not have membership restricted by allowed domains' do
+          context 'when shared with group has membership restricted by allowed email domains' do
             before do
               create(:allowed_email_domain, group: shared_with_group.root_ancestor, domain: 'example.com')
             end
@@ -68,34 +113,34 @@ RSpec.describe GroupGroupLink, feature_category: :system_access do
             it { is_expected.to be_valid }
           end
 
-          context 'shared with group does not have membership restricted by allowed domains' do
+          context 'when shared with group does not have membership restricted by allowed domains' do
             it { is_expected.to be_valid }
           end
         end
       end
 
-      context 'shared group is the root ancestor' do
+      context 'when shared group is the root ancestor' do
         let_it_be(:shared_group) { create(:group) }
         let_it_be(:shared_with_group) { create(:group) }
 
         it_behaves_like 'restricted membership by email domain'
       end
 
-      context 'shared group is a subgroup' do
+      context 'when shared group is a subgroup' do
         let_it_be(:shared_group) { create(:group, parent: create(:group)) }
         let_it_be(:shared_with_group) { create(:group) }
 
         it_behaves_like 'restricted membership by email domain'
       end
 
-      context 'shared with group is a subgroup' do
+      context 'when shared with group is a subgroup' do
         let_it_be(:shared_group) { create(:group) }
         let_it_be(:shared_with_group) { create(:group, parent: create(:group)) }
 
         it_behaves_like 'restricted membership by email domain'
       end
 
-      context 'shared and shared with group are subgroups' do
+      context 'when shared and shared with group are subgroups' do
         let_it_be(:shared_group) { create(:group, parent: create(:group)) }
         let_it_be(:shared_with_group) { create(:group, parent: create(:group)) }
 

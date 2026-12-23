@@ -33,26 +33,26 @@ RSpec.describe BulkImports::Pipeline::Context, feature_category: :importers do
     )
   end
 
-  subject { described_class.new(tracker, extra: :data) }
+  subject(:pipeline_context) { described_class.new(tracker, extra: :data) }
 
   describe '#entity' do
-    it { expect(subject.entity).to eq(entity) }
+    it { expect(pipeline_context.entity).to eq(entity) }
   end
 
   describe '#group' do
-    it { expect(subject.group).to eq(group) }
+    it { expect(pipeline_context.group).to eq(group) }
   end
 
   describe '#bulk_import' do
-    it { expect(subject.bulk_import).to eq(bulk_import) }
+    it { expect(pipeline_context.bulk_import).to eq(bulk_import) }
   end
 
   describe '#current_user' do
-    it { expect(subject.current_user).to eq(user) }
+    it { expect(pipeline_context.current_user).to eq(user) }
   end
 
   describe '#configuration' do
-    it { expect(subject.configuration).to eq(bulk_import.configuration) }
+    it { expect(pipeline_context.configuration).to eq(bulk_import.configuration) }
   end
 
   describe '#offline_configuration' do
@@ -60,7 +60,7 @@ RSpec.describe BulkImports::Pipeline::Context, feature_category: :importers do
       entity.update!(bulk_import: offline_bulk_import)
     end
 
-    it { expect(subject.offline_configuration).to eq(offline_bulk_import.offline_configuration) }
+    it { expect(pipeline_context.offline_configuration).to eq(offline_bulk_import.offline_configuration) }
   end
 
   describe '#offline?' do
@@ -69,40 +69,40 @@ RSpec.describe BulkImports::Pipeline::Context, feature_category: :importers do
         entity.update!(bulk_import: offline_bulk_import)
       end
 
-      it { expect(subject.offline?).to eq(true) }
+      it { expect(pipeline_context.offline?).to be(true) }
     end
 
     context 'when not offline' do
-      it { expect(subject.offline?).to eq(false) }
+      it { expect(pipeline_context.offline?).to be(false) }
     end
   end
 
   describe '#extra' do
-    it { expect(subject.extra).to eq(extra: :data) }
+    it { expect(pipeline_context.extra).to eq(extra: :data) }
   end
 
   describe '#portable' do
-    it { expect(subject.portable).to eq(group) }
+    it { expect(pipeline_context.portable).to eq(group) }
 
     context 'when portable is project' do
-      subject { described_class.new(project_tracker) }
+      subject(:pipeline_context) { described_class.new(project_tracker) }
 
-      it { expect(subject.portable).to eq(project) }
+      it { expect(pipeline_context.portable).to eq(project) }
     end
   end
 
   describe '#import_export_config' do
-    it { expect(subject.import_export_config).to be_instance_of(BulkImports::FileTransfer::GroupConfig) }
+    it { expect(pipeline_context.import_export_config).to be_instance_of(BulkImports::FileTransfer::GroupConfig) }
 
     context 'when portable is project' do
-      subject { described_class.new(project_tracker) }
+      subject(:pipeline_context) { described_class.new(project_tracker) }
 
-      it { expect(subject.import_export_config).to be_instance_of(BulkImports::FileTransfer::ProjectConfig) }
+      it { expect(pipeline_context.import_export_config).to be_instance_of(BulkImports::FileTransfer::ProjectConfig) }
     end
   end
 
   describe '#source_user_mapper' do
-    it { expect(subject.source_user_mapper).to be_instance_of(Gitlab::Import::SourceUserMapper) }
+    it { expect(pipeline_context.source_user_mapper).to be_instance_of(Gitlab::Import::SourceUserMapper) }
 
     it 'builds with the correct arguments' do
       expect(Gitlab::Import::SourceUserMapper).to receive(:new).with(
@@ -111,7 +111,7 @@ RSpec.describe BulkImports::Pipeline::Context, feature_category: :importers do
         source_hostname: bulk_import.configuration.url
       )
 
-      subject.source_user_mapper
+      pipeline_context.source_user_mapper
     end
 
     context 'when offline' do
@@ -126,52 +126,41 @@ RSpec.describe BulkImports::Pipeline::Context, feature_category: :importers do
           source_hostname: 'https://offline.example.com'
         )
 
-        subject.source_user_mapper
+        pipeline_context.source_user_mapper
       end
-    end
-  end
-
-  describe '#importer_user_mapping_enabled?' do
-    subject { described_class.new(tracker, extra: :data).importer_user_mapping_enabled? }
-
-    before do
-      allow_next_instance_of(Import::BulkImports::EphemeralData, bulk_import.id) do |ephemeral_data|
-        allow(ephemeral_data).to receive(:importer_user_mapping_enabled?).and_return(status)
-      end
-    end
-
-    context 'when importer user mapping is disabled' do
-      let(:status) { false }
-
-      it { is_expected.to eq(false) }
-    end
-
-    context 'when importer user mapping is enabled' do
-      let(:status) { true }
-
-      it { is_expected.to eq(true) }
     end
   end
 
   describe '#source_ghost_user_id' do
-    let(:source_internal_user_finder) { instance_double(BulkImports::SourceInternalUserFinder) }
-
-    before do
-      allow(BulkImports::SourceInternalUserFinder).to receive(:new)
-        .with(bulk_import.configuration)
-        .and_return(source_internal_user_finder)
-    end
-
     it 'returns the ghost user ID' do
-      expect(source_internal_user_finder).to receive(:cached_ghost_user_id).and_return('10')
+      expect(BulkImports::SourceInternalUserFinder).to receive(:cached_ghost_user_id)
+        .with(bulk_import.id)
+        .and_return('10')
 
-      expect(subject.source_ghost_user_id).to eq('10')
+      expect(pipeline_context.source_ghost_user_id).to eq('10')
     end
 
     it 'memoizes the result' do
-      expect(source_internal_user_finder).to receive(:cached_ghost_user_id).once.and_return('10')
+      expect(BulkImports::SourceInternalUserFinder).to receive(:cached_ghost_user_id)
+        .with(bulk_import.id)
+        .once
+        .and_return('10')
 
-      2.times { subject.source_ghost_user_id }
+      2.times { pipeline_context.source_ghost_user_id }
+    end
+
+    context 'when offline' do
+      before do
+        entity.update!(bulk_import: offline_bulk_import)
+      end
+
+      it 'returns the cached ghost user ID without source configuration' do
+        expect(BulkImports::SourceInternalUserFinder).to receive(:cached_ghost_user_id)
+          .with(offline_bulk_import.id)
+          .and_return('10')
+
+        expect(pipeline_context.source_ghost_user_id).to eq('10')
+      end
     end
   end
 
@@ -184,7 +173,7 @@ RSpec.describe BulkImports::Pipeline::Context, feature_category: :importers do
           stub_feature_flags(import_admin_override_max_file_size: [user, group.root_ancestor])
         end
 
-        it { is_expected.to eq(true) }
+        it { is_expected.to be(true) }
       end
 
       context 'when import_admin_override_max_file_size is enabled only for the user' do
@@ -192,7 +181,7 @@ RSpec.describe BulkImports::Pipeline::Context, feature_category: :importers do
           stub_feature_flags(import_admin_override_max_file_size: [user])
         end
 
-        it { is_expected.to eq(false) }
+        it { is_expected.to be(false) }
       end
 
       context 'when import_admin_override_max_file_size is enabled only for the top-level group' do
@@ -200,7 +189,7 @@ RSpec.describe BulkImports::Pipeline::Context, feature_category: :importers do
           stub_feature_flags(import_admin_override_max_file_size: [group.root_ancestor])
         end
 
-        it { is_expected.to eq(false) }
+        it { is_expected.to be(false) }
       end
 
       context 'when import_admin_override_max_file_size is disabled' do
@@ -208,12 +197,12 @@ RSpec.describe BulkImports::Pipeline::Context, feature_category: :importers do
           stub_feature_flags(import_admin_override_max_file_size: false)
         end
 
-        it { is_expected.to eq(false) }
+        it { is_expected.to be(false) }
       end
     end
 
     context 'and the importing user is not in admin mode' do
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
   end
 end

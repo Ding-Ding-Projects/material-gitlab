@@ -1,7 +1,14 @@
 import Vue from 'vue';
 import VueRouter from 'vue-router';
 import { __, s__ } from '~/locale';
-import { DETAILS_ROUTE_NAME, EDIT_ROUTE_NAME, INDEX_ROUTE_NAME, NEW_ROUTE_NAME } from './constants';
+import {
+  DETAILS_ROUTE_NAME,
+  EDIT_ROUTE_NAME,
+  IMPORT_VARIABLES_ROUTE_NAME,
+  INDEX_ROUTE_NAME,
+  NEW_ROUTE_NAME,
+} from './constants';
+import CiVariablesMigrationPage from './components/ci_variables_migration/ci_variables_migration_page.vue';
 import SecretDetailsWrapper from './components/secret_details/secret_details_wrapper.vue';
 import SecretFormWrapper from './components/secret_form/secret_form_wrapper.vue';
 import SecretsTable from './components/secrets_table/secrets_table.vue';
@@ -28,6 +35,15 @@ export default (base) => {
         component: SecretFormWrapper,
         meta: {
           getBreadcrumbText: () => s__('SecretsManager|New secret'),
+        },
+      },
+      {
+        name: IMPORT_VARIABLES_ROUTE_NAME,
+        path: '/import-variables',
+        component: CiVariablesMigrationPage,
+        meta: {
+          getBreadcrumbText: () =>
+            s__('SecretsManagerMigration|Import sensitive variables into GitLab Secrets Manager'),
         },
       },
       {

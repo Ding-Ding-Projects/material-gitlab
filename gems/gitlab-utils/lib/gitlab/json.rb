@@ -11,6 +11,7 @@ require 'stringio'
 require 'yajl'
 require 'active_support/core_ext/numeric/bytes'
 require_relative 'json/stream_validator'
+require_relative 'json/safe_parser'
 
 module Gitlab
   module Json

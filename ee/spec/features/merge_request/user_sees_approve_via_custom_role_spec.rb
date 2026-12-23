@@ -28,10 +28,10 @@ RSpec.describe 'Merge request > User approves via custom role', :js, feature_cat
         expect(page).to have_button('Approve', exact: true)
 
         click_approval_button('Approve')
-        expect(page).to have_content('Approved by you')
+        expect(page).to have_text('Approved by you')
 
         click_approval_button('Revoke approval')
-        expect(page).to have_content('Approval is optional')
+        expect(page).to have_text('Approval is optional')
       end
     end
 
@@ -41,7 +41,7 @@ RSpec.describe 'Merge request > User approves via custom role', :js, feature_cat
       it 'prevents approving' do
         visit project_merge_request_path(project, merge_request)
 
-        expect(page).not_to have_button('Approve', exact: true)
+        expect(page).to have_no_button('Approve', exact: true)
       end
     end
   end

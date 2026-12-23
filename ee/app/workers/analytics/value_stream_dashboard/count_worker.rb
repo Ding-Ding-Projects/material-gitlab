@@ -4,11 +4,7 @@ module Analytics
   module ValueStreamDashboard
     class CountWorker
       include ApplicationWorker
-
-      # rubocop:disable Scalability/CronWorkerContext
-      # This worker does not perform work scoped to a context
       include CronjobQueue
-      # rubocop:enable Scalability/CronWorkerContext
 
       idempotent!
 
@@ -31,19 +27,26 @@ module Analytics
           return
         end
 
+        ActiveRecord::Associations::Preloader.new(records: batch, associations: { namespace: :organization }).call
+
         batch.each do |aggregation|
-          unless licensed?(aggregation)
-            aggregation.update!(enabled: false)
-            next
+          # `break` inside the block would only leave `with_context`, so the block returns whether to stop.
+          stop = with_context(organization: aggregation.namespace.organization) do
+            unless licensed?(aggregation)
+              aggregation.update!(enabled: false)
+              next false
+            end
+
+            service_response = Analytics::ValueStreamDashboard::TopLevelGroupCounterService
+              .new(aggregation: aggregation, cursor: cursor, runtime_limiter: runtime_limiter)
+              .execute
+
+            cursor = service_response[:cursor]
+
+            service_response[:result] == :interrupted || runtime_limiter.over_time?
           end
 
-          service_response = Analytics::ValueStreamDashboard::TopLevelGroupCounterService
-            .new(aggregation: aggregation, cursor: cursor, runtime_limiter: runtime_limiter)
-            .execute
-
-          cursor = service_response[:cursor]
-
-          break if service_response[:result] == :interrupted || runtime_limiter.over_time?
+          break if stop
         end
 
         persist_cursor(cursor)

@@ -1,13 +1,14 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require 'labkit/rspec/matchers'
 
 RSpec.describe API::MergeRequestApprovals, :aggregate_failures, feature_category: :source_code_management do
   let_it_be_with_reload(:user) { create(:user) }
   let_it_be(:user2) { create(:user) }
   let_it_be(:admin) { create(:user, :admin) }
-  let_it_be_with_reload(:project) { create(:project, :public, :repository, creator: user, namespace: user.namespace, only_allow_merge_if_pipeline_succeeds: false) }
   let_it_be(:approver) { create :user }
+  let_it_be_with_reload(:project) { create(:project, :public, :repository, creator: user, namespace: user.namespace, only_allow_merge_if_pipeline_succeeds: false, developers: approver) }
   let_it_be(:group) { create :group }
 
   let(:merge_request) { create(:merge_request, :simple, author: user, assignees: [user], source_project: project, target_project: project, title: "Test", created_at: Time.now) }
@@ -56,12 +57,15 @@ RSpec.describe API::MergeRequestApprovals, :aggregate_failures, feature_category
   end
 
   describe 'GET :id/merge_requests/:merge_request_iid/approvals' do
+    let_it_be(:developer) { create(:user) }
     let!(:rule) { create(:approval_merge_request_rule, merge_request: merge_request, approvals_required: 2, name: 'foo') }
     let(:path) { "/projects/#{project.id}/merge_requests/#{merge_request.iid}/approvals" }
 
+    before_all do
+      project.add_developer(developer)
+    end
+
     it 'retrieves the approval status' do
-      project.add_developer(approver)
-      project.add_developer(create(:user))
       merge_request.approvals.create!(user: approver)
       rule.users << approver
       rule.groups << group
@@ -81,8 +85,6 @@ RSpec.describe API::MergeRequestApprovals, :aggregate_failures, feature_category
     end
 
     it 'lists unapproved rule names' do
-      project.add_developer(approver)
-      project.add_developer(create(:user))
       rule.users << approver
       rule.users << create(:user)
       rule.groups << group
@@ -142,7 +144,6 @@ RSpec.describe API::MergeRequestApprovals, :aggregate_failures, feature_category
     end
 
     before do
-      project.add_developer(approver)
       merge_request.approvals.create!(user: approver)
       rule.users << approver
     end
@@ -236,7 +237,6 @@ RSpec.describe API::MergeRequestApprovals, :aggregate_failures, feature_category
     let(:url) { "/projects/#{project.id}/merge_requests/#{merge_request.iid}/approval_state" }
 
     before do
-      project.add_developer(approver)
       merge_request.approvals.create!(user: approver)
       rule.users << approver
     end
@@ -384,9 +384,12 @@ RSpec.describe API::MergeRequestApprovals, :aggregate_failures, feature_category
     context 'as a valid approver' do
       let_it_be(:approver) { create(:user) }
 
-      before do
+      before_all do
         project.add_developer(approver)
         project.add_developer(create(:user))
+      end
+
+      before do
         rule.users << approver
       end
 
@@ -461,6 +464,26 @@ RSpec.describe API::MergeRequestApprovals, :aggregate_failures, feature_category
           expect(response).to have_gitlab_http_status(:created)
           expect(merge_request.reload.approvals_left).to eq(1)
         end
+
+        it 'records the incorrect password as the approve_merge_request outcome' do
+          completions = []
+
+          allow(Labkit::UserExperienceSli).to receive(:get).and_wrap_original do |original, *args|
+            experience = original.call(*args)
+
+            allow(experience).to receive(:complete).and_wrap_original do |complete, **extra|
+              completions << extra
+              complete.call(**extra)
+            end
+
+            experience
+          end
+
+          expect { approve(approval_password: 'incorrect') }
+            .to complete_user_experience(:approve_merge_request, error: false)
+
+          expect(completions).to include(hash_including(approval_result: :incorrect_approval_password))
+        end
       end
 
       it 'always shows empty approver_groups' do
@@ -488,12 +511,16 @@ RSpec.describe API::MergeRequestApprovals, :aggregate_failures, feature_category
         end
       end
 
-      let(:merge_request) do
+      let_it_be_with_reload(:merge_request) do
         create(:merge_request, source_project: group_project, target_project: group_project, target_branch: 'feature')
       end
 
       before_all do
         approver_group.add_reporter(reporter)
+      end
+
+      before do
+        stub_licensed_features(group_protected_branches: true)
       end
 
       it 'approves the merge request for a group member', :aggregate_failures do
@@ -556,10 +583,13 @@ RSpec.describe API::MergeRequestApprovals, :aggregate_failures, feature_category
       let_it_be(:approver) { create(:user) }
       let_it_be(:unapprover) { create(:user) }
 
-      before do
+      before_all do
         project.add_developer(approver)
         project.add_developer(unapprover)
         project.add_developer(create(:user))
+      end
+
+      before do
         merge_request.approvals.create!(user: approver)
         merge_request.approvals.create!(user: unapprover)
         rule.users = [approver, unapprover]

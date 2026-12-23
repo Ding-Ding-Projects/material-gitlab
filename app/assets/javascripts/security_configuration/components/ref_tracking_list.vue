@@ -10,9 +10,8 @@ import {
   GlPopover,
   GlTooltipDirective,
 } from '@gitlab/ui';
-import { s__, sprintf } from '~/locale';
+import { n__, s__, sprintf } from '~/locale';
 import { helpPagePath } from '~/helpers/help_page_helper';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { untrackRefsOptimisticResponse, updateUntrackedRefsCache } from '../graphql/cache_utils';
 import securityTrackedRefs from '../graphql/security_tracked_refs.query.graphql';
 import untrackSecurityRefsMutation from '../graphql/untrack_security_refs.mutation.graphql';
@@ -39,9 +38,14 @@ export default {
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  betaHelpPath: helpPagePath('user/application_security/vulnerability_report/_index.md'),
-  mixins: [glFeatureFlagMixin()],
-  inject: ['projectFullPath', 'maxTrackedRefs'],
+  helpPath: helpPagePath('user/application_security/vulnerability_report/_index.md', {
+    anchor: 'tracking-vulnerabilities-across-contexts',
+  }),
+  inject: {
+    projectFullPath: {},
+    maxTrackedRefs: {},
+    refTrackingAvailable: { default: false },
+  },
   apollo: {
     trackedRefs: {
       query: securityTrackedRefs,
@@ -112,13 +116,15 @@ export default {
     hasMaxTrackedRefs() {
       return this.totalCount >= this.maxTrackedRefs;
     },
-    showBeta() {
-      return Boolean(this.glFeatures?.vulnerabilitiesAcrossContexts);
+    showInfoPopover() {
+      return this.refTrackingAvailable;
     },
-    betaPopoverDescription() {
+    infoPopoverDescription() {
       return sprintf(
-        s__(
-          "SecurityTrackedRefs|You can now track vulnerabilities on refs other than the default branch. During Beta, you're limited to %{limit} refs per project, but we'll expand this and add more capabilities over time.",
+        n__(
+          'SecurityTrackedRefs|Track vulnerabilities on refs other than the default branch. You can track up to %{limit} ref per project, including the default branch.',
+          'SecurityTrackedRefs|Track vulnerabilities on refs other than the default branch. You can track up to %{limit} refs per project, including the default branch.',
+          this.maxTrackedRefs,
         ),
         { limit: this.maxTrackedRefs },
       );
@@ -245,26 +251,26 @@ export default {
           <gl-badge variant="neutral"
             >{{ totalCount === null ? '-' : totalCount }}/{{ maxTrackedRefs }}</gl-badge
           >
-          <template v-if="showBeta">
-            <gl-badge
-              id="tracked-refs-beta-badge"
-              variant="neutral"
-              class="hover:gl-cursor-pointer"
-              data-testid="tracked-refs-beta-badge"
-              >{{ s__('SecurityTrackedRefs|Beta') }}</gl-badge
-            >
+          <template v-if="showInfoPopover">
+            <gl-button
+              id="tracked-refs-info-button"
+              icon="information-o"
+              size="small"
+              variant="link"
+              class="gl-text-subtle"
+              :aria-label="s__('SecurityTrackedRefs|About tracked refs')"
+              data-testid="tracked-refs-info-button"
+            />
             <gl-popover
-              target="tracked-refs-beta-badge"
+              target="tracked-refs-info-button"
               triggers="hover focus click"
               placement="bottom"
               show-close-button
-              :title="s__('SecurityTrackedRefs|Track vulnerabilities across refs (Beta)')"
-              data-testid="tracked-refs-beta-popover"
+              :title="s__('SecurityTrackedRefs|Track vulnerabilities across refs')"
+              data-testid="tracked-refs-info-popover"
             >
-              <p class="gl-mb-3">{{ betaPopoverDescription }}</p>
-              <gl-link :href="$options.betaHelpPath" target="_blank">{{
-                s__('SecurityTrackedRefs|What can I expect after Beta?')
-              }}</gl-link>
+              <p class="gl-mb-3">{{ infoPopoverDescription }}</p>
+              <gl-link :href="$options.helpPath" target="_blank">{{ __('Learn more.') }}</gl-link>
             </gl-popover>
           </template>
         </div>

@@ -36,7 +36,7 @@ RSpec.describe QA::Page::Base do
   end
 
   describe '.errors' do
-    let(:view) { double('view') }
+    let(:view) { instance_double(QA::Page::View) }
 
     context 'when page has views and elements defined' do
       before do
@@ -300,7 +300,7 @@ RSpec.describe QA::Page::Base do
     # #has_text? and #has_no_text? read through Capybara's session rather than the page object,
     # so the transient error has to be raised from there
     describe '#has_text?' do
-      let(:capybara_session) { double('Capybara::Session') }
+      let(:capybara_session) { instance_double(Capybara::Session) }
 
       before do
         allow(page).to receive(:page).and_return(capybara_session)
@@ -321,7 +321,7 @@ RSpec.describe QA::Page::Base do
     end
 
     describe '#has_no_text?' do
-      let(:capybara_session) { double('Capybara::Session') }
+      let(:capybara_session) { instance_double(Capybara::Session) }
 
       before do
         allow(page).to receive(:page).and_return(capybara_session)
@@ -342,7 +342,7 @@ RSpec.describe QA::Page::Base do
     end
 
     describe '#wait_for_gitlab_to_respond' do
-      let(:capybara_session) { double('Capybara::Session') }
+      let(:capybara_session) { instance_double(Capybara::Session) }
 
       before do
         allow(Capybara).to receive(:page).and_return(capybara_session)

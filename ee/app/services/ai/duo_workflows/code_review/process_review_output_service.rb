@@ -26,7 +26,7 @@ module Ai
             )
           end
 
-          if ai_reviewable_diff_files.empty?
+          unless ai_reviewable_diff_files?
             return fail_with(
               'find_nothing_to_review_duo_code_review_on_mr',
               exclusion_message_for_excluded_files + ::Gitlab::Duo::CodeReview::Messages.nothing_to_review

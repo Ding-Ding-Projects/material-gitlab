@@ -13,12 +13,18 @@ module AuditEvents
     private
 
     def set_date_range
-      params[:created_before] = params[:created_before].blank? ? Date.current.end_of_day : Date.parse(params[:created_before]).end_of_day
-      params[:created_after] = Date.current.beginning_of_month unless params[:created_after].present?
+      created_before = date_range_params[:created_before]
+
+      # rubocop:disable Rails/StrongParams -- normalizing date filter params in place for the audit event finder
+      params[:created_before] = created_before.blank? ? Date.current.end_of_day : Date.parse(created_before).end_of_day
+      params[:created_after] = Date.current.beginning_of_month unless date_range_params[:created_after].present?
+      # rubocop:enable Rails/StrongParams
     end
 
     def validate_date_range
-      return unless (params[:created_before].to_date - params[:created_after].to_date).days > DATE_RANGE_LIMIT.days
+      range = date_range_params[:created_before].to_date - date_range_params[:created_after].to_date
+
+      return unless range.days > DATE_RANGE_LIMIT.days
 
       message = format(_('Date range limited to %{number} days'), number: DATE_RANGE_LIMIT)
       respond_to do |format|
@@ -28,6 +34,12 @@ module AuditEvents
         end
         format.any { head :bad_request }
       end
+    end
+
+    # Not memoized: set_date_range rewrites these keys in place, and
+    # validate_date_range runs afterwards and must see the rewritten values.
+    def date_range_params
+      params.permit(:created_before, :created_after)
     end
   end
 end

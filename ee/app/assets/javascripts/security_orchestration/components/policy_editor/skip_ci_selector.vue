@@ -1,6 +1,5 @@
 <script>
 import { GlSprintf, GlLink, GlToggle } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import UserSelect from 'ee/security_orchestration/components/shared/user_select.vue';
 import {
@@ -10,13 +9,6 @@ import {
 
 export default {
   SKIP_CI_PATH: helpPagePath('ci/pipelines/_index.md', { anchor: 'skip-a-pipeline' }),
-  i18n: {
-    skipCiConfigurationLabel: s__('SecurityOrchestration|Prevent users from skipping pipelines'),
-    skipCiHeader: s__(
-      'SecurityOrchestration|Configure policies to control whether individual users or service accounts can use %{linkStart}skip_ci%{linkEnd} to skip pipelines.',
-    ),
-    skipCiExceptionText: s__('SecurityOrchestration|except for:'),
-  },
   name: 'SkipCiSelector',
   components: {
     GlToggle,
@@ -74,7 +66,13 @@ export default {
 <template>
   <div>
     <p class="gl-mb-3">
-      <gl-sprintf :message="$options.i18n.skipCiHeader">
+      <gl-sprintf
+        :message="
+          s__(
+            'SecurityOrchestration|Configure policies to control whether individual users or service accounts can use %{linkStart}skip_ci%{linkEnd} to skip pipelines.',
+          )
+        "
+      >
         <template #link="{ content }">
           <gl-link :href="$options.SKIP_CI_PATH" target="_blank" rel="noopener noreferrer">
             {{ content }}
@@ -87,14 +85,16 @@ export default {
     >
       <gl-toggle
         :value="!enabled"
-        :label="$options.i18n.skipCiConfigurationLabel"
+        :label="s__('SecurityOrchestration|Prevent users from skipping pipelines')"
         label-position="left"
         data-testid="allow-selector"
         @change="updateConfiguration"
       />
 
       <div class="gl-align-items-center gl-ml-3 gl-flex gl-items-center">
-        <span :class="{ 'gl-text-subtle': enabled }">{{ $options.i18n.skipCiExceptionText }}</span>
+        <span :class="{ 'gl-text-subtle': enabled }">{{
+          s__('SecurityOrchestration|except for:')
+        }}</span>
         <user-select
           reset-on-empty
           :disabled="enabled"

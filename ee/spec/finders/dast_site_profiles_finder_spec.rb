@@ -12,17 +12,17 @@ RSpec.describe DastSiteProfilesFinder, feature_category: :dynamic_application_se
 
   let(:params) { {} }
 
-  subject do
+  subject(:profiles) do
     described_class.new(params).execute
   end
 
   describe '#execute' do
     it 'returns all dast_site_profiles' do
-      expect(subject).to contain_exactly(dast_site_profile1, dast_site_profile2, dast_site_profile3)
+      expect(profiles).to contain_exactly(dast_site_profile1, dast_site_profile2, dast_site_profile3)
     end
 
     it 'eager loads the dast_site association' do
-      dast_site_profile1 = subject.first!
+      dast_site_profile1 = profiles.first!
 
       recorder = ActiveRecord::QueryRecorder.new do
         dast_site_profile1.dast_site
@@ -32,7 +32,7 @@ RSpec.describe DastSiteProfilesFinder, feature_category: :dynamic_application_se
     end
 
     it 'eager loads the dast_site_validation association' do
-      dast_site_profile1 = subject.first!
+      dast_site_profile1 = profiles.first!
 
       recorder = ActiveRecord::QueryRecorder.new do
         dast_site_profile1.dast_site_validation
@@ -41,27 +41,27 @@ RSpec.describe DastSiteProfilesFinder, feature_category: :dynamic_application_se
       expect(recorder.count).to be_zero
     end
 
-    context 'filtering by id' do
+    context 'when filtering by id' do
       let(:params) { { id: dast_site_profile1.id } }
 
       it 'returns a single dast_site_profile' do
-        expect(subject).to contain_exactly(dast_site_profile1)
+        expect(profiles).to contain_exactly(dast_site_profile1)
       end
     end
 
-    context 'filtering by name' do
+    context 'when filtering by name' do
       let(:params) { { name: dast_site_profile1.name } }
 
       it 'returns a single dast_site_profile' do
-        expect(subject).to contain_exactly(dast_site_profile1)
+        expect(profiles).to contain_exactly(dast_site_profile1)
       end
     end
 
-    context 'filtering by names' do
+    context 'when filtering by names' do
       let(:params) { { name: [dast_site_profile1.name, dast_site_profile2.name] } }
 
       it 'returns a single dast_site_profile' do
-        expect(subject).to contain_exactly(dast_site_profile1, dast_site_profile2)
+        expect(profiles).to contain_exactly(dast_site_profile1, dast_site_profile2)
       end
     end
 
@@ -69,7 +69,7 @@ RSpec.describe DastSiteProfilesFinder, feature_category: :dynamic_application_se
       let(:params) { { id: 0 } }
 
       it 'returns an empty relation' do
-        expect(subject).to be_empty
+        expect(profiles).to be_empty
       end
     end
   end

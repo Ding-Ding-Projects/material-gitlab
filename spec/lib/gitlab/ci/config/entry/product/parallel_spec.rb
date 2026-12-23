@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
 require 'fast_spec_helper'
-require_dependency 'active_model'
+require 'active_model'
 
-RSpec.describe ::Gitlab::Ci::Config::Entry::Product::Parallel do
+RSpec.describe ::Gitlab::Ci::Config::Entry::Product::Parallel, feature_category: :pipeline_composition do
   let(:metadata) { {} }
 
   subject(:parallel) { described_class.new(config, **metadata) }

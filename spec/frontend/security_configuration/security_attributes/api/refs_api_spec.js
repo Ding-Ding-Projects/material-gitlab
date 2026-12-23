@@ -1,6 +1,6 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import {
   fetchRefs,
   fetchMostRecentlyUpdated,
@@ -69,22 +69,26 @@ describe('Refs API', () => {
       });
     });
 
-    it('uses default parameters when not provided', async () => {
-      mockRefsResponse();
+    describe('when no options are provided', () => {
+      beforeEach(async () => {
+        mockRefsResponse();
 
-      await fetchRefs(PROJECT_PATH);
-
-      expect(findRequest({ type: 'branches' }).params).toMatchObject({
-        search: '',
-        sort: 'updated_desc',
-        per_page: 15,
+        await fetchRefs(PROJECT_PATH);
       });
 
-      expect(findRequest({ type: 'tags' }).params).toMatchObject({
-        search: '',
-        order_by: 'updated',
-        sort: 'desc',
-        per_page: 15,
+      it('uses default parameters', () => {
+        expect(findRequest({ type: 'branches' }).params).toMatchObject({
+          search: '',
+          sort: 'updated_desc',
+          per_page: 15,
+        });
+
+        expect(findRequest({ type: 'tags' }).params).toMatchObject({
+          search: '',
+          order_by: 'updated',
+          sort: 'desc',
+          per_page: 15,
+        });
       });
     });
 

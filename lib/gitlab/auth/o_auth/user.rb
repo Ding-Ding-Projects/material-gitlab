@@ -9,6 +9,8 @@ module Gitlab
   module Auth
     module OAuth
       class User
+        include Gitlab::Loggable
+
         class << self
           # rubocop: disable CodeReuse/ActiveRecord
 
@@ -27,17 +29,14 @@ module Gitlab
         SigninDisabledForProviderError = Class.new(StandardError)
         IdentityWithUntrustedExternUidError = Class.new(StandardError)
         UnknownAttributeMappingError = Class.new(StandardError)
-        # Raised when a new-user INSERT would be attempted while the owning
-        # Organization is in read_only_initialization or read_only state.
-        # Existing-user sign-ins (timestamp updates) are not affected.
-        # See https://gitlab.com/gitlab-org/gitlab/-/issues/604050.
-        NewUserOrganizationReadOnlyError = Class.new(StandardError)
+        UsernameTooLongError = Class.new(StandardError)
 
         attr_reader :auth_hash
 
         def initialize(auth_hash, user_params = {})
           self.auth_hash = auth_hash
           @user_params = user_params
+          @claim_refused = false
           update_profile
           add_or_update_user_identities
         end
@@ -51,7 +50,7 @@ module Gitlab
         end
 
         def valid?
-          !any_auth_hash_errors? && gl_user.try(:valid?)
+          !any_auth_hash_errors? && !claim_refused? && gl_user.try(:valid?)
         end
 
         def valid_sign_in?
@@ -63,7 +62,6 @@ module Gitlab
 
           raise SigninDisabledForProviderError if oauth_provider_disabled?
           raise SignupDisabledError unless gl_user
-          raise NewUserOrganizationReadOnlyError if new_user_blocked_by_read_only_organization?
 
           block_after_save = needs_blocking?
 
@@ -77,6 +75,12 @@ module Gitlab
         rescue ActiveRecord::RecordInvalid => e
           log.info "(#{provider}) Error saving user #{auth_hash.uid} (#{auth_hash.email}): #{gl_user.errors.full_messages}"
           [self, e.record.errors]
+        rescue ::Cells::TransactionRecord::AlreadyClaimedError
+          message = 'Error saving user: another cell holds a claim'
+          log.info(build_structured_payload_labkit(message: message, provider: auth_hash.provider))
+          @claim_refused = true
+          add_account_exists_error
+          false
         end
 
         def gl_user
@@ -134,26 +138,6 @@ module Gitlab
 
         def should_save?
           true
-        end
-
-        # Returns true when all of the following hold:
-        #   1. The user does not yet exist in the database (new record / INSERT).
-        #   2. The owning organization is in read_only_initialization or read_only state.
-        #   3. The organization_read_only_enforcement feature flag is enabled.
-        #
-        # Existing-user sign-ins only update timestamp columns and are not blocked.
-        # When the feature flag is disabled the method is a no-op, preserving the
-        # pre-enforcement behaviour.
-        def new_user_blocked_by_read_only_organization?
-          return false unless new?
-
-          organization_id = user_params[:organization_id]
-          return false unless organization_id
-
-          organization = ::Organizations::Organization.find_by_id(organization_id)
-          return false unless organization
-
-          organization.read_only_enforced?
         end
 
         def add_or_update_user_identities
@@ -276,7 +260,7 @@ module Gitlab
           name ||= auth_hash.name
           email ||= auth_hash.email
 
-          valid_username = sanitize_username(username)
+          valid_username = sanitize_username!(username)
 
           {
             name: name.strip.presence || valid_username,
@@ -289,7 +273,9 @@ module Gitlab
           }
         end
 
-        def sanitize_username(username)
+        def sanitize_username!(username)
+          raise UsernameTooLongError if username.to_s.length > ::User::MAX_USERNAME_LENGTH
+
           ExternalUsernameSanitizer.new(username).sanitize
         end
 
@@ -335,7 +321,12 @@ module Gitlab
         def oauth_provider_disabled?
           Gitlab::CurrentSettings.current_application_settings
                                 .disabled_oauth_sign_in_sources
-                                .include?(auth_hash.provider)
+                                .include?(sign_in_provider)
+        end
+
+        # @note An iam_ strategy signs in under its own name, so disabling the direct one leaves it working.
+        def sign_in_provider
+          user_params[:sign_in_provider].presence || auth_hash.provider
         end
 
         def auto_link_user?
@@ -360,6 +351,28 @@ module Gitlab
         end
 
         private
+
+        # @note A refused claim leaves its error on the user.
+        #   Validating the user again would clear it, so the sign-in stays invalid.
+        def claim_refused?
+          @claim_refused
+        end
+
+        # @note A refused claim does not say which value another cell holds, so one message names
+        #   them all.
+        def add_account_exists_error
+          gl_user.errors.clear
+          gl_user.errors.add(:base, account_exists_message)
+        end
+
+        def account_exists_message
+          provider_label = Gitlab::Auth::OAuth::Provider.label_for(auth_hash.provider)
+
+          format(
+            _('An account with this username, email, or %{provider} account already exists.'),
+            provider: provider_label
+          )
+        end
 
         def assign_value_to_user(user, auth_hash, key)
           return unless auth_hash.has_attribute?(key) && user.sync_attribute?(key)

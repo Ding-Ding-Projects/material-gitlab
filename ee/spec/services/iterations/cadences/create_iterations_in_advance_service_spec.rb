@@ -15,7 +15,7 @@ RSpec.describe Iterations::Cadences::CreateIterationsInAdvanceService, feature_c
   let(:expected_next_run_date) { cadence.iterations.with_start_date_after(today).last(cadence.iterations_in_advance).first.start_date }
   let(:expected_states) { expected_iterations.map { |i| i[:state] } }
 
-  subject { described_class.new(user, cadence).execute }
+  subject(:execute) { described_class.new(user, cadence).execute }
 
   describe '#execute' do
     context 'when user has permissions to create iterations' do
@@ -24,7 +24,7 @@ RSpec.describe Iterations::Cadences::CreateIterationsInAdvanceService, feature_c
           let(:cadence) { nil }
 
           it 'returns error' do
-            expect(subject).to be_error
+            expect(execute).to be_error
           end
         end
 
@@ -32,7 +32,7 @@ RSpec.describe Iterations::Cadences::CreateIterationsInAdvanceService, feature_c
           let(:cadence) { manual_cadence }
 
           it 'returns error' do
-            expect(subject).to be_error
+            expect(execute).to be_error
           end
 
           context 'when cadence is converted to use automatic scheduling', :freeze_time do
@@ -50,7 +50,7 @@ RSpec.describe Iterations::Cadences::CreateIterationsInAdvanceService, feature_c
 
                 cadence.update!(automatic: true)
 
-                subject
+                execute
               end
 
               it 'manages and schedules iterations without modifying past and current iterations', :aggregate_failures do
@@ -166,7 +166,7 @@ RSpec.describe Iterations::Cadences::CreateIterationsInAdvanceService, feature_c
           let(:cadence) { create(:iterations_cadence, group: group, active: false, automatic: true) }
 
           it 'returns error' do
-            expect(subject).to be_error
+            expect(execute).to be_error
           end
         end
 
@@ -194,7 +194,7 @@ RSpec.describe Iterations::Cadences::CreateIterationsInAdvanceService, feature_c
 
             before do
               travel_to today
-              subject
+              execute
             end
 
             it_behaves_like 'iterations are scheduled'
@@ -210,7 +210,7 @@ RSpec.describe Iterations::Cadences::CreateIterationsInAdvanceService, feature_c
 
             before do
               travel_to initial_schedule_date
-              subject
+              execute
 
               travel_to today
               cadence.update!(**cadence_params)
@@ -337,7 +337,7 @@ RSpec.describe Iterations::Cadences::CreateIterationsInAdvanceService, feature_c
               let_it_be(:past_iteration2) { create(:iteration, iterations_cadence: automated_cadence, start_date: past_iteration1.due_date + 1.day, due_date: past_iteration1.due_date + 1.week) }
 
               it 'does not modify the titles of the existing iterations (if they have any)' do
-                subject
+                execute
 
                 expect(group.reload.iterations.due_date_order_asc.pluck(:title)).to eq(
                   [

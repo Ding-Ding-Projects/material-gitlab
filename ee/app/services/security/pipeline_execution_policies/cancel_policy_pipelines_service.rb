@@ -11,7 +11,6 @@ module Security
       end
 
       def execute
-        return unless feature_enabled?
         return unless bot_user
 
         cancel_pipelines
@@ -50,15 +49,6 @@ module Security
         project.security_policy_bot
       end
       strong_memoize_attr :bot_user
-
-      def feature_enabled?
-        policy_configuration = security_policy.security_orchestration_policy_configuration
-
-        Feature.enabled?(
-          :cancel_pipelines_when_policy_disabled,
-          policy_configuration.namespace || policy_configuration.project.namespace
-        )
-      end
     end
   end
 end

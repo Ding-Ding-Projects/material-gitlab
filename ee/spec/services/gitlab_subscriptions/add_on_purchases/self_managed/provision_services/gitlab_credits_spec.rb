@@ -7,6 +7,9 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServic
     include_context 'with provision services common setup'
 
     let_it_be(:add_on_gitlab_credits) { create(:gitlab_subscription_add_on, :gitlab_credits) }
+    let(:gitlab_credits_uid) do
+      GitlabSubscriptions::SystemDefined::AddOn.find_by!(name: add_on_gitlab_credits.name).id
+    end
 
     describe 'delegations' do
       subject { provision_service }
@@ -31,7 +34,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServic
         end.to change { GitlabSubscriptions::AddOnPurchase.count }.from(0).to(1)
 
         expect(GitlabSubscriptions::AddOnPurchase.first).to have_attributes(
-          subscription_add_on_id: add_on_gitlab_credits.id,
+          subscription_add_on_uid: gitlab_credits_uid,
           quantity: quantity,
           started_at: started_at,
           expires_on: started_at + 1.year,
@@ -58,7 +61,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServic
         it 'updates quantity of existing add-on purchase' do
           expect { provision_service.execute }.not_to change { GitlabSubscriptions::AddOnPurchase.count }
           expect(GitlabSubscriptions::AddOnPurchase.first).to have_attributes(
-            subscription_add_on_id: add_on_gitlab_credits.id,
+            subscription_add_on_uid: gitlab_credits_uid,
             quantity: quantity,
             started_at: started_at,
             expires_on: started_at + 1.year,
@@ -104,7 +107,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServic
         it 'does not affect the GitLab Credits purchase' do
           expect { provision_service.execute }.not_to change { GitlabSubscriptions::AddOnPurchase.count }
           expect(GitlabSubscriptions::AddOnPurchase.first).to have_attributes(
-            subscription_add_on_id: add_on_gitlab_credits.id,
+            subscription_add_on_uid: gitlab_credits_uid,
             quantity: quantity,
             started_at: started_at,
             expires_on: started_at + 1.year,
@@ -119,6 +122,12 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServic
       let_it_be(:add_on_duo_core) { create(:gitlab_subscription_add_on, :duo_core) }
       let_it_be(:add_on_duo_pro) { create(:gitlab_subscription_add_on, :duo_pro) }
       let_it_be(:add_on_self_hosted_dap) { create(:gitlab_subscription_add_on, :self_hosted_dap) }
+
+      let(:duo_pro_uid) { GitlabSubscriptions::SystemDefined::AddOn.find_by!(name: add_on_duo_pro.name).id }
+      let(:duo_core_uid) { GitlabSubscriptions::SystemDefined::AddOn.find_by!(name: add_on_duo_core.name).id }
+      let(:self_hosted_dap_uid) do
+        GitlabSubscriptions::SystemDefined::AddOn.find_by!(name: add_on_self_hosted_dap.name).id
+      end
 
       let(:existing_add_on_attrs) do
         {
@@ -166,13 +175,13 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServic
           end.to change { GitlabSubscriptions::AddOnPurchase.count }.from(3).to(4)
 
           expect(existing_duo_pro.reload).to have_attributes(
-            existing_add_on_attrs.merge(subscription_add_on_id: add_on_duo_pro.id, purchase_xid: '987654321')
+            existing_add_on_attrs.merge(subscription_add_on_uid: duo_pro_uid, purchase_xid: '987654321')
           )
           expect(existing_duo_core.reload).to have_attributes(
-            existing_add_on_attrs.merge(subscription_add_on_id: add_on_duo_core.id, purchase_xid: '987612345')
+            existing_add_on_attrs.merge(subscription_add_on_uid: duo_core_uid, purchase_xid: '987612345')
           )
           expect(existing_self_hosted_dap.reload).to have_attributes(
-            existing_add_on_attrs.merge(subscription_add_on_id: add_on_self_hosted_dap.id, purchase_xid: '981276345')
+            existing_add_on_attrs.merge(subscription_add_on_uid: self_hosted_dap_uid, purchase_xid: '981276345')
           )
         end
       end

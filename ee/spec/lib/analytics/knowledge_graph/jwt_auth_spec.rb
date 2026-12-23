@@ -4,7 +4,11 @@ require 'spec_helper'
 
 RSpec.describe Analytics::KnowledgeGraph::JwtAuth, feature_category: :knowledge_graph do
   let_it_be(:user) { create(:user) }
-  let_it_be(:group) { create(:group) }
+  let_it_be(:group) { create(:group, :private) }
+
+  let(:request_context) do
+    Analytics::KnowledgeGraph::RequestContext.new(source_type: Analytics::KnowledgeGraph::SourceType::REST)
+  end
 
   before_all do
     create(:knowledge_graph_enabled_namespace, namespace: group)
@@ -84,9 +88,7 @@ RSpec.describe Analytics::KnowledgeGraph::JwtAuth, feature_category: :knowledge_
   end
 
   describe '.generate_token' do
-    let(:source_type) { Analytics::KnowledgeGraph::SourceType::REST }
-
-    subject(:token) { described_class.generate_token(user: user, source_type: source_type) }
+    subject(:token) { described_class.generate_token(user: user, request_context: request_context) }
 
     it 'returns a JWT token' do
       expect(token).to be_a(String)
@@ -116,7 +118,7 @@ RSpec.describe Analytics::KnowledgeGraph::JwtAuth, feature_category: :knowledge_
 
     it 'includes root_namespace_id from the user preference fallback', :saas do
       stub_saas_features(gitlab_com_subscriptions: true)
-      create(:gitlab_subscription, :premium, namespace: group)
+      create(:gitlab_subscription_add_on_purchase, :orbit_promo, namespace: group)
 
       decoded = JWT.decode(token, described_class.secret, true, { algorithm: 'HS256' })
       payload = decoded.first
@@ -125,9 +127,132 @@ RSpec.describe Analytics::KnowledgeGraph::JwtAuth, feature_category: :knowledge_
         .to eq(user.user_preference.knowledge_graph_governing_namespace_with_fallback.id)
     end
 
+    describe 'orbit_quota_exempt claim' do
+      let(:payload) { JWT.decode(token, described_class.secret, true, { algorithm: 'HS256' }).first }
+
+      context 'on GitLab.com', :saas do
+        before do
+          stub_saas_features(gitlab_com_subscriptions: true)
+        end
+
+        it 'is true when the governing namespace has the access override' do
+          stub_feature_flags(orbit_gitlab_com_access_override: group)
+
+          expect(payload['root_namespace_id']).to eq(group.id)
+          expect(payload['orbit_quota_exempt']).to be(true)
+        end
+
+        it 'is false when the access override is on for another group' do
+          create(:gitlab_subscription_add_on_purchase, :orbit_promo, namespace: group)
+          stub_feature_flags(orbit_gitlab_com_access_override: create(:group))
+
+          expect(payload['root_namespace_id']).to eq(group.id)
+          expect(payload['orbit_quota_exempt']).to be(false)
+        end
+      end
+
+      it 'is false off GitLab.com even when the flag is enabled for the group' do
+        stub_feature_flags(orbit_gitlab_com_access_override: group)
+
+        expect(payload['root_namespace_id']).to be_nil
+        expect(payload['orbit_quota_exempt']).to be(false)
+      end
+    end
+
+    describe 'billing entity claims' do
+      let(:payload) { JWT.decode(token, described_class.secret, true, { algorithm: 'HS256' }).first }
+
+      context 'on GitLab.com', :saas do
+        before do
+          stub_saas_features(gitlab_com_subscriptions: true)
+        end
+
+        context 'when the governing namespace has no Organization billing namespace' do
+          before do
+            create(:gitlab_subscription_add_on_purchase, :orbit_promo, namespace: group)
+          end
+
+          it 'falls back to the governing namespace' do
+            expect(payload['root_namespace_id']).to eq(group.id)
+            expect(payload['billing_entity_type']).to eq('top_level_group')
+            expect(payload['billing_entity_id']).to eq(group.id)
+          end
+        end
+
+        context 'when the governing namespace is in a billed Organization' do
+          let_it_be(:billed_organization) { create(:organization) }
+          let_it_be(:nominated_group) { create(:group, organization: billed_organization) }
+          let_it_be(:sibling_group) { create(:group, organization: billed_organization) }
+          let_it_be(:org_user) { create(:user) }
+
+          subject(:token) { described_class.generate_token(user: org_user, request_context: request_context) }
+
+          before_all do
+            create(:organization_gitlab_subscription, organization: billed_organization,
+              gitlab_subscription: create(:gitlab_subscription, namespace: nominated_group))
+            create(:knowledge_graph_enabled_namespace, namespace: sibling_group)
+            sibling_group.add_reporter(org_user)
+          end
+
+          before do
+            create(:gitlab_subscription_add_on_purchase, :orbit_promo, namespace: sibling_group)
+          end
+
+          context 'when organization_billing is enabled for the Organization' do
+            before do
+              stub_feature_flags(organization_billing: billed_organization)
+            end
+
+            it 'sends the Organization billing namespace as billing_entity_id' do
+              expect(payload['root_namespace_id']).to eq(sibling_group.id)
+              expect(payload['billing_entity_type']).to eq('top_level_group')
+              expect(payload['billing_entity_id']).to eq(nominated_group.id)
+            end
+          end
+
+          context 'when organization_billing is disabled' do
+            before do
+              stub_feature_flags(organization_billing: false)
+            end
+
+            it 'falls back to the governing namespace' do
+              expect(payload['root_namespace_id']).to eq(sibling_group.id)
+              expect(payload['billing_entity_type']).to eq('top_level_group')
+              expect(payload['billing_entity_id']).to eq(sibling_group.id)
+            end
+          end
+        end
+
+        context 'when there is no governing namespace' do
+          it 'omits the billing entity pair' do
+            expect(payload['root_namespace_id']).to be_nil
+            expect(payload).not_to have_key('billing_entity_type')
+            expect(payload).not_to have_key('billing_entity_id')
+          end
+        end
+      end
+
+      context 'when not on GitLab.com' do
+        before do
+          allow(user.user_preference)
+            .to receive(:knowledge_graph_governing_namespace_with_fallback)
+            .and_return(group)
+        end
+
+        it 'omits the billing entity pair even if a governing namespace is present' do
+          expect(payload['root_namespace_id']).to eq(group.id)
+          expect(payload).not_to have_key('billing_entity_type')
+          expect(payload).not_to have_key('billing_entity_id')
+        end
+      end
+    end
+
     it 'includes source_type when provided' do
       decoded = JWT.decode(
-        described_class.generate_token(user: user, source_type: Analytics::KnowledgeGraph::SourceType::MCP),
+        described_class.generate_token(
+          user: user,
+          request_context: request_context.with(source_type: Analytics::KnowledgeGraph::SourceType::MCP)
+        ),
         described_class.secret, true, { algorithm: 'HS256' }
       )
 
@@ -136,11 +261,24 @@ RSpec.describe Analytics::KnowledgeGraph::JwtAuth, feature_category: :knowledge_
 
     it 'includes session_id when provided' do
       decoded = JWT.decode(
-        described_class.generate_token(user: user, source_type: source_type, session_id: 'workflow-abc-123'),
+        described_class.generate_token(
+          user: user, request_context: request_context.with(session_id: 'workflow-abc-123')
+        ),
         described_class.secret, true, { algorithm: 'HS256' }
       )
 
       expect(decoded.first['session_id']).to eq('workflow-abc-123')
+    end
+
+    it 'includes token_type when provided' do
+      decoded = JWT.decode(
+        described_class.generate_token(
+          user: user, request_context: request_context.with(token_type: 'personal_access_token')
+        ),
+        described_class.secret, true, { algorithm: 'HS256' }
+      )
+
+      expect(decoded.first['token_type']).to eq('personal_access_token')
     end
 
     it 'omits session_id when not provided' do
@@ -151,11 +289,132 @@ RSpec.describe Analytics::KnowledgeGraph::JwtAuth, feature_category: :knowledge_
 
     it 'omits session_id when blank' do
       decoded = JWT.decode(
-        described_class.generate_token(user: user, source_type: source_type, session_id: ''),
+        described_class.generate_token(user: user, request_context: request_context.with(session_id: '')),
         described_class.secret, true, { algorithm: 'HS256' }
       )
 
       expect(decoded.first).not_to have_key('session_id')
+    end
+
+    it 'includes request_id when provided' do
+      decoded = JWT.decode(
+        described_class.generate_token(
+          user: user, request_context: request_context.with(request_id: 'request-abc-123')
+        ),
+        described_class.secret, true, { algorithm: 'HS256' }
+      )
+
+      expect(decoded.first['request_id']).to eq('request-abc-123')
+    end
+
+    it 'omits request_id when not provided' do
+      decoded = JWT.decode(token, described_class.secret, true, { algorithm: 'HS256' })
+
+      expect(decoded.first).not_to have_key('request_id')
+    end
+
+    describe 'internal access claims' do
+      let(:target_user) { create(:user) }
+      let(:payload) do
+        token = described_class.generate_token(user: target_user, request_context: request_context)
+        JWT.decode(token, described_class.secret, true, { algorithm: 'HS256' }).first
+      end
+
+      context 'on Self-Managed with an internal enabled root' do
+        let_it_be(:internal_group) { create(:group, :internal) }
+
+        before_all do
+          create(:knowledge_graph_enabled_namespace, namespace: internal_group)
+        end
+
+        it 'includes internal_access for a user with no memberships', :aggregate_failures do
+          expect(payload['internal_access']).to be(true)
+          expect(payload['group_traversal_ids']).to eq([])
+        end
+
+        it 'includes both group_traversal_ids and internal_access for a hybrid user', :aggregate_failures do
+          hybrid_token = described_class.generate_token(user: user, request_context: request_context)
+          hybrid_payload = JWT.decode(hybrid_token, described_class.secret, true, { algorithm: 'HS256' }).first
+
+          expect(hybrid_payload['internal_access']).to be(true)
+          expect(hybrid_payload['group_traversal_ids']).to include(
+            hash_including('path' => "#{group.organization_id}/#{group.id}/")
+          )
+        end
+
+        it 'omits internal_access when the orbit_internal_visibility feature flag is disabled' do
+          stub_feature_flags(orbit_internal_visibility: false)
+
+          expect(payload).not_to have_key('internal_access')
+        end
+
+        it 'omits internal_access when the user has a licensed namespace ban' do
+          stub_licensed_features(unique_project_download_limit: true)
+          create(:namespace_ban, user: target_user, namespace: create(:group, :private))
+
+          expect(payload).not_to have_key('internal_access')
+        end
+
+        it 'keeps member group_traversal_ids and omits internal_access when a member has a licensed namespace ban',
+          :aggregate_failures do
+          stub_licensed_features(unique_project_download_limit: true)
+          create(:namespace_ban, user: user, namespace: create(:group, :private))
+
+          member_token = described_class.generate_token(user: user, request_context: request_context)
+          member_payload = JWT.decode(member_token, described_class.secret, true, { algorithm: 'HS256' }).first
+
+          expect(member_payload['group_traversal_ids']).to include(
+            hash_including('path' => "#{group.organization_id}/#{group.id}/")
+          )
+          expect(member_payload).not_to have_key('internal_access')
+        end
+
+        it 'includes internal_access when unique_project_download_limit is unlicensed' do
+          stub_licensed_features(unique_project_download_limit: false)
+          create(:namespace_ban, user: target_user, namespace: internal_group)
+
+          expect(payload['internal_access']).to be(true)
+        end
+
+        it 'omits internal_access on GitLab.com', :saas do
+          expect(payload).not_to have_key('internal_access')
+        end
+
+        context 'with an external user' do
+          let(:target_user) { create(:user, :external) }
+
+          it 'omits internal_access' do
+            expect(payload).not_to have_key('internal_access')
+          end
+        end
+
+        context 'with a bot user' do
+          let(:target_user) { create(:user, :bot) }
+
+          it 'omits internal_access' do
+            expect(payload).not_to have_key('internal_access')
+          end
+        end
+
+        context 'with an admin user' do
+          let(:target_user) { create(:admin) }
+
+          before do
+            allow(target_user).to receive(:can_read_all_resources?).and_return(true)
+          end
+
+          it 'omits internal_access', :aggregate_failures do
+            expect(payload['admin']).to be(true)
+            expect(payload).not_to have_key('internal_access')
+          end
+        end
+      end
+
+      context 'when only private enabled roots exist' do
+        it 'omits internal_access' do
+          expect(payload).not_to have_key('internal_access')
+        end
+      end
     end
 
     it 'includes group_traversal_ids as role-tagged tuples for non-admin users' do
@@ -183,10 +442,113 @@ RSpec.describe Analytics::KnowledgeGraph::JwtAuth, feature_category: :knowledge_
       expect(payload['organization_id']).to eq(user.organization_id)
     end
 
+    describe 'unique_instance_id claim' do
+      let(:payload) { JWT.decode(token, described_class.secret, true, { algorithm: 'HS256' }).first }
+      let(:cloud_connector_instance_uid) { 'a3c1b8e2-8ea1-4a3f-9c1a-2d7b6f2c9e11' }
+
+      before do
+        allow(::CloudConnector::Tokens).to receive(:cloud_connector_instance_uid)
+          .and_return(cloud_connector_instance_uid)
+      end
+
+      it 'is the Cloud Connector instance uid that CustomersDot issued' do
+        expect(payload['unique_instance_id']).to eq(cloud_connector_instance_uid)
+      end
+
+      context 'when the Cloud Connector token has no instance uid' do
+        let(:cloud_connector_instance_uid) { nil }
+
+        it 'falls back to the instance-derived uuid' do
+          expect(payload['unique_instance_id']).to eq(Gitlab::GlobalAnonymousId.instance_uuid)
+        end
+      end
+
+      context 'on GitLab.com', :saas do
+        it 'keeps the instance-derived uuid without reading the token' do
+          expect(payload['unique_instance_id']).to eq(Gitlab::GlobalAnonymousId.instance_uuid)
+          expect(::CloudConnector::Tokens).not_to have_received(:cloud_connector_instance_uid)
+        end
+      end
+    end
+
+    describe 'license_checksum claim' do
+      let(:payload) { JWT.decode(token, described_class.secret, true, { algorithm: 'HS256' }).first }
+
+      context 'with an online cloud license' do
+        let!(:license) { create_current_license(cloud_licensing_enabled: true, offline_cloud_licensing_enabled: false) }
+
+        it 'includes the license checksum, never the license data', :aggregate_failures do
+          expect(payload['license_checksum']).to eq(license.checksum)
+          expect(payload['license_checksum']).to match(/\A[0-9a-f]{64}\z/)
+        end
+
+        context 'on a Dedicated instance' do
+          before do
+            stub_application_setting(gitlab_dedicated_instance: true)
+          end
+
+          it 'includes the license checksum because Dedicated uses the self-managed realm', :aggregate_failures do
+            expect(::CloudConnector.deployment_type).to eq(::CloudConnector::GITLAB_REALM_DEDICATED)
+            expect(::CloudConnector.gitlab_realm).to eq(::CloudConnector::GITLAB_REALM_SELF_MANAGED)
+            expect(payload['license_checksum']).to eq(license.checksum)
+          end
+        end
+
+        context 'on GitLab.com', :saas do
+          it 'omits the claim' do
+            expect(payload).not_to have_key('license_checksum')
+          end
+        end
+      end
+
+      context 'with an expired online cloud license' do
+        let(:license) { build(:license, data: build(:gitlab_license, :online, :expired).export) }
+
+        before do
+          allow(License).to receive(:current).and_return(license)
+        end
+
+        it 'includes the license checksum so CustomersDot can apply the grace period' do
+          expect(payload['license_checksum']).to eq(license.checksum)
+        end
+      end
+
+      context 'with an offline cloud license' do
+        before do
+          create_current_license(cloud_licensing_enabled: true, offline_cloud_licensing_enabled: true)
+        end
+
+        it 'omits the claim' do
+          expect(payload).not_to have_key('license_checksum')
+        end
+      end
+
+      context 'with a legacy license' do
+        before do
+          create_current_license(cloud_licensing_enabled: false)
+        end
+
+        it 'omits the claim' do
+          expect(payload).not_to have_key('license_checksum')
+        end
+      end
+
+      context 'without a license' do
+        before do
+          allow(License).to receive(:current).and_return(nil)
+        end
+
+        it 'omits the claim', :aggregate_failures do
+          expect(token).to be_present
+          expect(payload).not_to have_key('license_checksum')
+        end
+      end
+    end
+
     context 'with admin user' do
       let_it_be(:admin) { create(:admin) }
 
-      subject(:token) { described_class.generate_token(user: admin, source_type: source_type) }
+      subject(:token) { described_class.generate_token(user: admin, request_context: request_context) }
 
       before do
         allow(admin).to receive(:can_read_all_resources?).and_return(true)
@@ -208,7 +570,7 @@ RSpec.describe Analytics::KnowledgeGraph::JwtAuth, feature_category: :knowledge_
     end
 
     context 'with nil user' do
-      subject(:token) { described_class.generate_token(user: nil, source_type: source_type) }
+      subject(:token) { described_class.generate_token(user: nil, request_context: request_context) }
 
       it 'returns nil' do
         expect(token).to be_nil
@@ -230,7 +592,7 @@ RSpec.describe Analytics::KnowledgeGraph::JwtAuth, feature_category: :knowledge_
       end
 
       it 'returns nil and logs the error with context' do
-        expect(described_class.generate_token(user: user, source_type: source_type)).to be_nil
+        expect(described_class.generate_token(user: user, request_context: request_context)).to be_nil
 
         expect(kg_logger).to have_received(:error)
           .with(hash_including(
@@ -244,7 +606,7 @@ RSpec.describe Analytics::KnowledgeGraph::JwtAuth, feature_category: :knowledge_
 
   describe '.decode_token' do
     let(:valid_token) do
-      described_class.generate_token(user: user, source_type: Analytics::KnowledgeGraph::SourceType::REST)
+      described_class.generate_token(user: user, request_context: request_context)
     end
 
     it 'decodes a valid token' do
@@ -319,7 +681,7 @@ RSpec.describe Analytics::KnowledgeGraph::JwtAuth, feature_category: :knowledge_
 
     context 'with expired token', :freeze_time do
       it 'returns nil for expired token' do
-        token = described_class.generate_token(user: user, source_type: Analytics::KnowledgeGraph::SourceType::REST)
+        token = described_class.generate_token(user: user, request_context: request_context)
         travel_to(6.minutes.from_now)
 
         decoded = described_class.decode_token(token)
@@ -334,7 +696,7 @@ RSpec.describe Analytics::KnowledgeGraph::JwtAuth, feature_category: :knowledge_
       end
 
       it 'does not expire in development/test' do
-        token = described_class.generate_token(user: user, source_type: Analytics::KnowledgeGraph::SourceType::REST)
+        token = described_class.generate_token(user: user, request_context: request_context)
         travel_to(1.hour.from_now)
 
         decoded = described_class.decode_token(token)
@@ -395,37 +757,22 @@ RSpec.describe Analytics::KnowledgeGraph::JwtAuth, feature_category: :knowledge_
 
   describe '.authorization_header' do
     it 'returns Bearer token header' do
-      header = described_class.authorization_header(
-        user: user, source_type: Analytics::KnowledgeGraph::SourceType::REST
-      )
+      header = described_class.authorization_header(user: user, request_context: request_context)
 
       expect(header).to start_with('Bearer ')
     end
 
-    it 'passes source_type through to token generation' do
+    it 'passes the request context through to token generation' do
       allow(described_class).to receive(:generate_token).and_return('token')
+      context = request_context.with(session_id: 'workflow-abc-123', request_id: 'request-abc-123')
 
-      described_class.authorization_header(user: user, source_type: Analytics::KnowledgeGraph::SourceType::REST)
+      described_class.authorization_header(user: user, request_context: context)
 
-      expect(described_class).to have_received(:generate_token)
-        .with(user: user, source_type: Analytics::KnowledgeGraph::SourceType::REST, session_id: nil)
-    end
-
-    it 'passes session_id through to token generation' do
-      allow(described_class).to receive(:generate_token).and_return('token')
-
-      described_class.authorization_header(
-        user: user,
-        source_type: Analytics::KnowledgeGraph::SourceType::REST,
-        session_id: 'workflow-abc-123'
-      )
-
-      expect(described_class).to have_received(:generate_token)
-        .with(user: user, source_type: Analytics::KnowledgeGraph::SourceType::REST, session_id: 'workflow-abc-123')
+      expect(described_class).to have_received(:generate_token).with(user: user, request_context: context)
     end
 
     it 'returns nil when token generation fails' do
-      header = described_class.authorization_header(user: nil, source_type: Analytics::KnowledgeGraph::SourceType::REST)
+      header = described_class.authorization_header(user: nil, request_context: request_context)
 
       expect(header).to be_nil
     end

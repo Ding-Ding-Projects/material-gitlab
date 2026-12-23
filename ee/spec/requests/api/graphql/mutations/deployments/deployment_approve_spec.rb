@@ -33,5 +33,37 @@ RSpec.describe 'Approve a deployment', feature_category: :environment_management
 
       let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
     end
+
+    context 'when a granular token approves the deployment' do
+      let(:deployment) { create(:deployment, :blocked, user: developer, project: project, environment: environment) }
+      let(:permissions) { %w[approve_deployment read_deployment] }
+      let(:pat) do
+        create(:granular_pat, user: maintainer, boundary: ::Authz::Boundary.for(project), permissions: permissions)
+      end
+
+      let(:mutation) do
+        graphql_mutation(:approve_deployment, { id: deployment.to_global_id.to_s, status: 'APPROVED' },
+          'deploymentApproval { status } errors')
+      end
+
+      it 'returns the approval', :aggregate_failures do
+        post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+        expect(graphql_errors).to be_nil
+        expect(graphql_mutation_response(:approve_deployment)['deploymentApproval']).to eq('status' => 'APPROVED')
+      end
+
+      context 'when the token cannot read deployments' do
+        let(:permissions) { %w[approve_deployment] }
+
+        it 'approves the deployment without returning the approval', :aggregate_failures do
+          post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+          expect(graphql_mutation_response(:approve_deployment)['errors']).to be_empty
+          expect(graphql_mutation_response(:approve_deployment)['deploymentApproval']).to be_nil
+          expect(deployment.approvals.last).to be_approved
+        end
+      end
+    end
   end
 end

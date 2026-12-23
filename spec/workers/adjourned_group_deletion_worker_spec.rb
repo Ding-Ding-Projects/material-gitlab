@@ -72,6 +72,68 @@ RSpec.describe AdjournedGroupDeletionWorker, feature_category: :groups_and_proje
 
         worker.perform
       end
+
+      it 'does not give a delay slot to groups that are restored instead of deleted' do
+        restored_group = create(:group, state: :deletion_scheduled, deletion_scheduled_at: 15.days.ago,
+          state_metadata: { deletion_scheduled_by_user_id: create(:user).id })
+        group_marked_for_deletion_2 = create(:group, owners: user, state: :deletion_scheduled,
+          deletion_scheduled_at: 15.days.ago, state_metadata: { deletion_scheduled_by_user_id: user.id })
+
+        expect(GroupDestroyWorker).to receive(:perform_in).with(0, group_marked_for_deletion.id, user.id)
+        expect(GroupDestroyWorker).not_to receive(:perform_in).with(anything, restored_group.id, anything)
+        expect(GroupDestroyWorker).to receive(:perform_in).with(20, group_marked_for_deletion_2.id, user.id)
+
+        worker.perform
+      end
+
+      it 'does not give a delay slot to groups whose service returns an error' do
+        group_marked_for_deletion_2 = create(:group, owners: user, state: :deletion_scheduled,
+          deletion_scheduled_at: 15.days.ago, state_metadata: { deletion_scheduled_by_user_id: user.id })
+
+        allow(Namespaces::Groups::AdjournedDeletionService).to receive(:new).and_call_original
+        allow(Namespaces::Groups::AdjournedDeletionService).to receive(:new)
+          .with(hash_including(group: group_marked_for_deletion))
+          .and_return(instance_double(Namespaces::Groups::AdjournedDeletionService,
+            execute: ServiceResponse.error(message: 'boom')))
+
+        expect(GroupDestroyWorker).to receive(:perform_in).with(0, group_marked_for_deletion_2.id, user.id)
+
+        worker.perform
+      end
+
+      context 'when processing a group raises an error' do
+        let(:error) { StandardError.new('boom') }
+
+        let!(:group_marked_for_deletion_2) do
+          create(:group, owners: user, state: :deletion_scheduled, deletion_scheduled_at: 15.days.ago,
+            state_metadata: { deletion_scheduled_by_user_id: user.id })
+        end
+
+        before do
+          allow(Namespaces::Groups::AdjournedDeletionService).to receive(:new).and_call_original
+          allow(Namespaces::Groups::AdjournedDeletionService).to receive(:new)
+            .with(hash_including(group: group_marked_for_deletion)).and_raise(error)
+        end
+
+        it 'tracks the error and keeps processing the remaining groups' do
+          expect(Gitlab::ErrorTracking).to receive(:track_exception)
+            .with(error, Labkit::Fields::GL_NAMESPACE_ID => group_marked_for_deletion.id)
+          expect(GroupDestroyWorker).to receive(:perform_in).with(0, group_marked_for_deletion_2.id, user.id)
+
+          worker.perform
+        end
+
+        it 'tracks the error with the group and user still in the application context' do
+          expect(Gitlab::ErrorTracking).to receive(:track_exception) do
+            expect(Gitlab::ApplicationContext.current).to include(
+              'meta.root_namespace' => parent_group.full_path,
+              'meta.user' => user.username
+            )
+          end
+
+          worker.perform
+        end
+      end
     end
 
     context 'with direct and indirect accesses to group', :sidekiq_inline do

@@ -7,9 +7,9 @@ describe('InvalidPolicyYamlBanner', () => {
 
   const policyYamlPath = 'path/to/policy.yml';
 
-  const createComponent = () => {
+  const createComponent = ({ assignedPolicyProject = { policyYamlPath } } = {}) => {
     wrapper = shallowMount(InvalidPolicyYamlBanner, {
-      provide: { assignedPolicyProject: { policyYamlPath } },
+      provide: { assignedPolicyProject },
       stubs: { GlSprintf },
     });
   };
@@ -27,5 +27,12 @@ describe('InvalidPolicyYamlBanner', () => {
       "Security policies cannot be enforced due to invalid YAML syntax in the linked security policy project's policy.yml.",
     );
     expect(findGlLink().props('href')).toBe(policyYamlPath);
+  });
+
+  it('renders the file name without a link for an unreadable policy project', () => {
+    createComponent({ assignedPolicyProject: { linkedButUnreadable: true } });
+
+    expect(findGlLink().exists()).toBe(false);
+    expect(findAlert().text()).toContain('policy.yml');
   });
 });

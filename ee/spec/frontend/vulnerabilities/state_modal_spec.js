@@ -10,37 +10,48 @@ const statesWithoutDismissed = Object.values(VULNERABILITY_STATE_OBJECTS_WITHOUT
   (stateObject) => stateObject.state,
 );
 const dismissalReasons = Object.keys(DISMISSAL_REASONS);
+const allActions = Object.values(VULNERABILITY_STATE_OBJECTS).map(({ action }) => action);
 
 describe('StateModal', () => {
   let wrapper;
+  const hide = jest.fn();
+  const GlModalStub = {
+    template: '<div><slot /></div>',
+    props: GlModal.props,
+    methods: { hide },
+  };
 
   const createWrapper = ({
     modalId = 'modal-id',
     state = 'detected',
     dismissalReason,
     comment,
+    allowedActions = allActions,
     stubs,
   } = {}) => {
     wrapper = shallowMountExtended(StateModal, {
-      propsData: { modalId, state, dismissalReason, comment },
+      propsData: { modalId, state, dismissalReason, comment, allowedActions },
       provide: { dismissalDescriptions },
-      stubs: { GlFormGroup, ...stubs },
+      stubs: { GlFormGroup, GlModal: GlModalStub, ...stubs },
     });
   };
 
   const findModal = () => wrapper.findComponent(GlModal);
-  const findStatusFormGroup = () => wrapper.findByTestId('vulnerability-status-form-group');
+  const findStatusFormGroup = () =>
+    wrapper.findComponentByTestId('vulnerability-status-form-group');
   const findStatusListbox = () => wrapper.findComponentByTestId('vulnerability-status-listbox');
-  const findCommentFormGroup = () => wrapper.findByTestId('vulnerability-comment-form-group');
+  const findCommentFormGroup = () =>
+    wrapper.findComponentByTestId('vulnerability-comment-form-group');
   const findCommentInput = () => wrapper.findComponentByTestId('vulnerability-comment-input');
 
-  const submitForm = () => {
-    wrapper.findComponent(GlForm).vm.$emit('submit', {
-      preventDefault: jest.fn(),
-    });
+  const submitForm = (event = { preventDefault: jest.fn() }) => {
+    wrapper.findComponent(GlForm).vm.$emit('submit', event);
   };
 
-  beforeEach(createWrapper);
+  beforeEach(() => {
+    hide.mockClear();
+    createWrapper();
+  });
 
   it('passes correct props to modal', () => {
     expect(findModal().props()).toMatchObject({
@@ -71,9 +82,9 @@ describe('StateModal', () => {
 
   describe('status', () => {
     it('shows form group', () => {
-      expect(findStatusFormGroup().attributes()).toMatchObject({
+      expect(findStatusFormGroup().props()).toMatchObject({
         label: 'Status',
-        invalidfeedback: 'New status must be different than current status.',
+        invalidFeedback: 'New status must be different than current status.',
       });
     });
 
@@ -120,33 +131,84 @@ describe('StateModal', () => {
       expect(findStatusListbox().text()).toMatchInterpolatedText(`${statesText} ${dismissalsText}`);
     });
 
-    it('updates status when selecting item', async () => {
-      findStatusListbox().vm.$emit('select', 'resolved');
-      await nextTick();
-      expect(findStatusListbox().props('selected')).toBe('resolved');
+    describe('with allowedActions', () => {
+      const findGroupOptions = () =>
+        findStatusListbox()
+          .props('items')
+          .map(({ options }) => options.map(({ value }) => value));
+
+      describe('when the user can only dismiss', () => {
+        beforeEach(() => {
+          createWrapper({ allowedActions: ['dismiss'] });
+        });
+
+        it('shows only the dismissal reasons', () => {
+          expect(findGroupOptions()).toEqual([dismissalReasons]);
+        });
+      });
+
+      describe('when the user cannot dismiss', () => {
+        beforeEach(() => {
+          createWrapper({ allowedActions: ['confirm', 'resolve'] });
+        });
+
+        it('shows only the allowed states', () => {
+          expect(findGroupOptions()).toEqual([['confirmed', 'resolved']]);
+        });
+      });
+
+      describe('when every action is allowed', () => {
+        beforeEach(() => {
+          createWrapper();
+        });
+
+        it('shows all states and dismissal reasons', () => {
+          expect(findGroupOptions()).toEqual([statesWithoutDismissed, dismissalReasons]);
+        });
+      });
     });
 
-    it('does not clear comment when status is updated', async () => {
-      findCommentInput().vm.$emit('input', 'test comment');
-      findStatusListbox().vm.$emit('select', 'resolved');
-      await nextTick();
-      expect(findCommentInput().attributes('value')).toBe('test comment');
+    describe('when selecting item', () => {
+      beforeEach(async () => {
+        findStatusListbox().vm.$emit('select', 'resolved');
+        await nextTick();
+      });
+
+      it('updates status', () => {
+        expect(findStatusListbox().props('selected')).toBe('resolved');
+      });
+    });
+
+    describe('when status is updated', () => {
+      beforeEach(async () => {
+        findCommentInput().vm.$emit('input', 'test comment');
+        findStatusListbox().vm.$emit('select', 'resolved');
+        await nextTick();
+      });
+
+      it('does not clear comment', () => {
+        expect(findCommentInput().attributes('value')).toBe('test comment');
+      });
     });
   });
 
   describe('comment', () => {
     it('shows form group', () => {
-      expect(findCommentFormGroup().attributes()).toMatchObject({
+      expect(findCommentFormGroup().props()).toMatchObject({
         label: 'Comment',
       });
     });
 
-    it('shows required comment label when dismissing', () => {
-      createWrapper({ state: 'dismissed' });
+    describe('when dismissing', () => {
+      beforeEach(() => {
+        createWrapper({ state: 'dismissed' });
+      });
 
-      expect(findCommentFormGroup().attributes()).toMatchObject({
-        label: 'Comment (required)',
-        invalidfeedback: 'A comment is required when dismissing.',
+      it('shows required comment label', () => {
+        expect(findCommentFormGroup().props()).toMatchObject({
+          label: 'Comment (required)',
+          invalidFeedback: 'A comment is required when dismissing.',
+        });
       });
     });
 
@@ -157,40 +219,200 @@ describe('StateModal', () => {
   });
 
   describe('validation', () => {
-    it('is not valid when status is not changed', async () => {
-      submitForm();
-      await nextTick();
-      expect(findStatusFormGroup().attributes('state')).toBe(undefined);
-      expect(wrapper.emitted('change')).toBeUndefined();
+    describe('when the user cannot set the current status', () => {
+      beforeEach(() => {
+        createWrapper({
+          state: 'dismissed',
+          dismissalReason: 'used_in_tests',
+          allowedActions: ['revert', 'confirm', 'resolve'],
+        });
+      });
+
+      it('is not valid and explains why', async () => {
+        findCommentInput().vm.$emit('input', 'test comment');
+        submitForm();
+        await nextTick();
+
+        expect(findStatusFormGroup().props('invalidFeedback')).toBe(
+          "You don't have permission to set this status.",
+        );
+        expect(wrapper.emitted('change')).toBeUndefined();
+      });
+
+      it('is valid after selecting a status the user can set', async () => {
+        findStatusListbox().vm.$emit('select', 'confirmed');
+        submitForm();
+        await nextTick();
+
+        expect(wrapper.emitted('change')).toMatchObject([[{ action: 'confirm' }]]);
+      });
     });
 
-    it('is valid when status is changed', async () => {
-      findStatusListbox().vm.$emit('select', 'resolved');
-      submitForm();
-      await nextTick();
-      expect(findStatusFormGroup().attributes('state')).toBe('true');
-      expect(wrapper.emitted('change')).toMatchObject([
-        [{ action: 'resolve', comment: null, dismissalReason: undefined }],
-      ]);
+    describe('when status is not changed', () => {
+      beforeEach(async () => {
+        submitForm();
+        await nextTick();
+      });
+
+      it('is not valid', () => {
+        expect(findStatusFormGroup().props('state')).toBe(false);
+        expect(findStatusFormGroup().props('invalidFeedback')).toBe(
+          'New status must be different than current status.',
+        );
+        expect(wrapper.emitted('change')).toBeUndefined();
+      });
     });
 
-    it('is not valid when not providing comment for dismissed status', async () => {
-      findStatusListbox().vm.$emit('select', 'acceptable_risk');
-      submitForm();
-      await nextTick();
-      expect(findCommentFormGroup().attributes('state')).toBe(undefined);
-      expect(wrapper.emitted('change')).toBeUndefined();
+    describe('when status is changed', () => {
+      beforeEach(async () => {
+        findStatusListbox().vm.$emit('select', 'resolved');
+        submitForm();
+        await nextTick();
+      });
+
+      it('is valid', () => {
+        expect(findStatusFormGroup().props('state')).toBe(true);
+        expect(wrapper.emitted('change')).toMatchObject([
+          [{ action: 'resolve', comment: null, dismissalReason: undefined }],
+        ]);
+      });
     });
 
-    it('is valid when providing comment for dismissed status', async () => {
-      findStatusListbox().vm.$emit('select', 'acceptable_risk');
-      findCommentInput().vm.$emit('input', 'test comment');
-      submitForm();
-      await nextTick();
-      expect(findCommentFormGroup().attributes('state')).toBe('true');
-      expect(wrapper.emitted('change')).toMatchObject([
-        [{ action: 'dismiss', comment: 'test comment', dismissalReason: 'ACCEPTABLE_RISK' }],
-      ]);
+    describe('when not providing comment for dismissed status', () => {
+      beforeEach(async () => {
+        findStatusListbox().vm.$emit('select', 'acceptable_risk');
+        submitForm();
+        await nextTick();
+      });
+
+      it('is not valid', () => {
+        expect(findCommentFormGroup().props('state')).toBe(false);
+        expect(wrapper.emitted('change')).toBeUndefined();
+      });
+    });
+
+    describe('when switching from a dismissal without a comment to a non-dismissal status', () => {
+      beforeEach(async () => {
+        findStatusListbox().vm.$emit('select', 'acceptable_risk');
+        submitForm();
+        await nextTick();
+        findStatusListbox().vm.$emit('select', 'resolved');
+        submitForm();
+        await nextTick();
+      });
+
+      it('clears the comment error and emits change', () => {
+        expect(findCommentFormGroup().props('state')).toBeNull();
+        expect(wrapper.emitted('change')).toMatchObject([[{ action: 'resolve' }]]);
+      });
+    });
+
+    describe('when providing comment for dismissed status', () => {
+      beforeEach(async () => {
+        findStatusListbox().vm.$emit('select', 'acceptable_risk');
+        findCommentInput().vm.$emit('input', 'test comment');
+        submitForm();
+        await nextTick();
+      });
+
+      it('is valid', () => {
+        expect(findCommentFormGroup().props('state')).toBe(true);
+        expect(wrapper.emitted('change')).toMatchObject([
+          [{ action: 'dismiss', comment: 'test comment', dismissalReason: 'ACCEPTABLE_RISK' }],
+        ]);
+      });
+    });
+  });
+
+  describe('submitting with Enter', () => {
+    describe('when valid', () => {
+      const event = { preventDefault: jest.fn() };
+
+      beforeEach(() => {
+        findStatusListbox().vm.$emit('select', 'resolved');
+        findCommentInput().vm.$emit('input', 'test comment');
+        submitForm(event);
+      });
+
+      it('emits change, closes the modal and prevents the native submit', () => {
+        expect(wrapper.emitted('change')).toEqual([
+          [{ action: 'resolve', comment: 'test comment', dismissalReason: undefined }],
+        ]);
+        expect(hide).toHaveBeenCalledTimes(1);
+        expect(event.preventDefault).toHaveBeenCalled();
+      });
+    });
+
+    describe('when the status is unchanged', () => {
+      beforeEach(async () => {
+        submitForm();
+        await nextTick();
+      });
+
+      it('keeps the modal open', () => {
+        expect(wrapper.emitted('change')).toBeUndefined();
+        expect(hide).not.toHaveBeenCalled();
+        expect(findStatusFormGroup().props('state')).toBe(false);
+      });
+    });
+
+    describe('when dismissing without a comment', () => {
+      beforeEach(async () => {
+        findStatusListbox().vm.$emit('select', 'acceptable_risk');
+        submitForm();
+        await nextTick();
+      });
+
+      it('keeps the modal open', () => {
+        expect(wrapper.emitted('change')).toBeUndefined();
+        expect(hide).not.toHaveBeenCalled();
+        expect(findCommentFormGroup().props('state')).toBe(false);
+      });
+    });
+
+    describe('when dismissing with a comment', () => {
+      beforeEach(() => {
+        findStatusListbox().vm.$emit('select', 'acceptable_risk');
+        findCommentInput().vm.$emit('input', 'test comment');
+        submitForm();
+      });
+
+      it('closes the modal', () => {
+        expect(wrapper.emitted('change')).toMatchObject([
+          [{ action: 'dismiss', dismissalReason: 'ACCEPTABLE_RISK' }],
+        ]);
+        expect(hide).toHaveBeenCalledTimes(1);
+      });
+    });
+  });
+
+  describe('primary button', () => {
+    describe('when valid', () => {
+      const event = { preventDefault: jest.fn() };
+
+      beforeEach(() => {
+        findStatusListbox().vm.$emit('select', 'resolved');
+        findModal().vm.$emit('primary', event);
+      });
+
+      it('emits change without hiding explicitly or preventing default', () => {
+        expect(wrapper.emitted('change')).toMatchObject([[{ action: 'resolve' }]]);
+        expect(event.preventDefault).not.toHaveBeenCalled();
+        expect(hide).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when invalid', () => {
+      const event = { preventDefault: jest.fn() };
+
+      beforeEach(() => {
+        findModal().vm.$emit('primary', event);
+      });
+
+      it('prevents default and does not emit', () => {
+        expect(event.preventDefault).toHaveBeenCalled();
+        expect(wrapper.emitted('change')).toBeUndefined();
+      });
     });
   });
 });

@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 RSpec::Matchers.define :have_header_with_correct_id_and_link do |level, text, id, parent = ".md"|
-  match do |actual|
+  match do |_actual|
     node = find("#{parent} h#{level}#user-content-#{id} a.anchor", visible: false)
 
     expect(node[:href]).to end_with("##{id}")

@@ -97,7 +97,7 @@ RSpec.describe Commits::CommitPatchService, feature_category: :source_code_manag
     end
 
     context 'with target_sha' do
-      let(:commit_patches_double) { instance_double("Gitlab::Git::Patches::CommitPatches") }
+      let(:commit_patches_double) { instance_double(Gitlab::Git::Patches::CommitPatches) }
 
       before do
         allow(commit_patches_double).to receive(:commit).and_return(true)

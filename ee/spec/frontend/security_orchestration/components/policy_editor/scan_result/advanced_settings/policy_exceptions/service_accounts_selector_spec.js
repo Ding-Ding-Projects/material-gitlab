@@ -9,7 +9,7 @@ import { mockAccounts, mockSelectedAccounts } from './mocks';
 
 jest.mock('~/api');
 
-describe('TokensSelector', () => {
+describe('ServiceAccountsSelector', () => {
   let wrapper;
 
   const createComponent = (props = {}, provide = {}) => {
@@ -74,24 +74,33 @@ describe('TokensSelector', () => {
       expect(findAddServiceAccountButton().props('disabled')).toBe(true);
     });
 
-    it('shows alert when API call fails', async () => {
-      Api.groupServiceAccounts.mockRejectedValue(new Error('API Error'));
-      createComponent();
-      await waitForPromises();
-
-      expect(findAlert().exists()).toBe(true);
-      expect(findAlert().props()).toMatchObject({
-        variant: 'danger',
-        dismissible: false,
+    describe('when API call fails', () => {
+      beforeEach(async () => {
+        Api.groupServiceAccounts.mockRejectedValue(new Error('API Error'));
+        createComponent();
+        await waitForPromises();
       });
-      expect(findAlert().text()).toBe('Error while fetching');
+
+      it('shows alert', () => {
+        expect(findAlert().exists()).toBe(true);
+        expect(findAlert().props()).toMatchObject({
+          variant: 'danger',
+          dismissible: false,
+        });
+        expect(findAlert().text()).toBe('Error while fetching');
+      });
     });
 
-    it('show alert message when there is a fetch error', async () => {
-      createComponent();
+    describe('when there is a fetch error', () => {
+      beforeEach(async () => {
+        createComponent();
 
-      await findServiceAccountsItems().at(0).vm.$emit('token-loading-error');
-      expect(findAlert().exists()).toBe(true);
+        await findServiceAccountsItems().at(0).vm.$emit('token-loading-error');
+      });
+
+      it('show alert message', () => {
+        expect(findAlert().exists()).toBe(true);
+      });
     });
   });
 
@@ -118,12 +127,17 @@ describe('TokensSelector', () => {
       expect(serviceAccounts.at(1).props('alreadySelectedIds')).toEqual(['1', '2']);
     });
 
-    it('emits set-accounts event when accounts are selected', () => {
-      createComponent();
+    describe('when accounts are selected', () => {
       const payload = { id: mockAccounts[0].id };
-      findServiceAccountsItems().at(0).vm.$emit('set-account', payload);
 
-      expect(wrapper.emitted('set-accounts')).toEqual([[[payload]]]);
+      beforeEach(() => {
+        createComponent();
+        findServiceAccountsItems().at(0).vm.$emit('set-account', payload);
+      });
+
+      it('emits set-accounts event', () => {
+        expect(wrapper.emitted('set-accounts')).toEqual([[[payload]]]);
+      });
     });
   });
 });

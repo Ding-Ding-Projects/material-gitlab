@@ -28,6 +28,7 @@ module Resolvers
     private
 
     def has_description_diff?(object, version)
+      return false if object.deleted?
       return false unless object.resource_parent.licensed_feature_available?(:description_diffs)
       return false if version.present? && version.id >= object.id
 

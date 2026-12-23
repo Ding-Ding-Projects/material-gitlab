@@ -28,7 +28,7 @@ module EE
         open_state_id = ::Issuable::STATE_ID_MAP[:opened]
         grouping_row_name = "blocking_#{issuable_type}_id"
         issuable_table_name = issuable_type.to_s.pluralize
-        links_table_name = self.table_name
+        links_table_name = table_name
 
         select("COUNT(CASE WHEN #{issuable_table_name}.state_id = #{open_state_id} then 1 else null end), #{links_table_name}.source_id AS #{grouping_row_name}")
           .joins(:target)
@@ -39,7 +39,7 @@ module EE
       def blocked_issuables_for_collection(issuables_ids)
         grouping_row_name = "blocked_#{issuable_type}_id"
 
-        select("COUNT(*), #{self.table_name}.target_id AS #{grouping_row_name}")
+        select("COUNT(*), #{table_name}.target_id AS #{grouping_row_name}")
           .joins(:source)
           .where(source: { state_id: ::Issuable::STATE_ID_MAP[:opened] })
           .where(link_type: self::TYPE_BLOCKS)
@@ -49,6 +49,15 @@ module EE
 
       def blocking_issuables_count_for(issuable)
         blocking_issuables_for_collection(issuable.id)[0]&.count.to_i
+      end
+
+      # The blocks links from the given sources to open issuables that are not sources too. The state of a source
+      # does not count.
+      def blocking_links_to_open_issuables(source_ids)
+        where(link_type: self::TYPE_BLOCKS, source_id: source_ids)
+          .where.not(target_id: source_ids)
+          .joins(:target)
+          .where(target: { state_id: ::Issuable::STATE_ID_MAP[:opened] })
       end
 
       override :available_link_types

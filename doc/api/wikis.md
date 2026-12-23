@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Knowledge
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Planner Intelligence
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Project wikis API
 ---
 
@@ -16,6 +16,21 @@ Use this API to manage [project wikis](../user/project/wiki/_index.md).
 An API for [group wikis](group_wikis.md) is also available.
 
 Comments on a wiki page are called `notes`. To interact with them, use the [notes API](notes.md#project-wikis).
+
+## Rate limits
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266523) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `wiki_read_unauthenticated_rate_limit_enforce`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+A rate limit applies to unauthenticated requests that list or retrieve pages in a project wiki.
+For more information, see [rate limits](../rate_limits/_index.md#api-and-rails-console).
 
 ## List all wiki pages
 
@@ -44,21 +59,27 @@ Example response:
     "format" : "markdown",
     "slug" : "deploy",
     "title" : "deploy",
-    "encoding": "UTF-8"
+    "wiki_page_meta_id": 1,
+    "encoding": "UTF-8",
+    "front_matter": {}
   },
   {
     "content" : "Our development process is described here.",
     "format" : "markdown",
     "slug" : "development",
     "title" : "development",
-    "encoding": "UTF-8"
+    "wiki_page_meta_id": 2,
+    "encoding": "UTF-8",
+    "front_matter": {}
   },
   {
     "content" : "*  [Deploy](deploy)\n*  [Development](development)",
     "format" : "markdown",
     "slug" : "home",
     "title" : "home",
-    "encoding": "UTF-8"
+    "wiki_page_meta_id": 3,
+    "encoding": "UTF-8",
+    "front_matter": {}
   }
 ]
 ```
@@ -91,7 +112,9 @@ Example response:
   "format" : "markdown",
   "slug" : "home",
   "title" : "home",
-  "encoding": "UTF-8"
+  "wiki_page_meta_id": 3,
+  "encoding": "UTF-8",
+  "front_matter": {}
 }
 ```
 
@@ -121,10 +144,12 @@ Example response:
 ```json
 {
   "content" : "Hello world",
-  "format" : "markdown",
+  "format" : "rdoc",
   "slug" : "Hello",
   "title" : "Hello",
-  "encoding": "UTF-8"
+  "wiki_page_meta_id": 4,
+  "encoding": "UTF-8",
+  "front_matter": {}
 }
 ```
 
@@ -154,7 +179,9 @@ Example response:
 "format": "markdown",
 "slug": "Page-with-Complex-Content",
 "title": "Page with Complex Content",
-"encoding": "UTF-8"
+"wiki_page_meta_id": 5,
+"encoding": "UTF-8",
+"front_matter": {}
 }
 ```
 
@@ -173,6 +200,7 @@ PUT /projects/:id/wikis/:slug
 | `title`   | string         | Yes, if `content` is not provided | The title of the wiki page. |
 | `format`  | string         | No                                | The format of the wiki page. Available formats are: `markdown` (default), `rdoc`, `asciidoc`, and `org`. |
 | `slug`    | string         | Yes                               | URL-encoded slug (a unique string) of the wiki page, such as `dir%2Fpage_name`. |
+{.sortable}
 
 ```shell
 curl --request PUT \
@@ -186,10 +214,12 @@ Example response:
 ```json
 {
   "content" : "documentation",
-  "format" : "markdown",
+  "format" : "rdoc",
   "slug" : "Docs",
   "title" : "Docs",
-  "encoding": "UTF-8"
+  "wiki_page_meta_id": 6,
+  "encoding": "UTF-8",
+  "front_matter": {}
 }
 ```
 

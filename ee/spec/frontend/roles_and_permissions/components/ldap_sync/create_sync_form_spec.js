@@ -141,13 +141,17 @@ describe('CreateSyncForm component', () => {
     });
   });
 
-  it('clears selected group when server is changed', async () => {
-    await selectSyncMethod('group_cn');
-    findServerFormGroup().vm.$emit('ldapmain');
-    findGroupCnFormGroup().vm.$emit('group1');
-    findServerFormGroup().vm.$emit('ldapalt');
+  describe('when server is changed', () => {
+    beforeEach(async () => {
+      await selectSyncMethod('group_cn');
+      selectGroup();
+      selectServer('ldapalt');
+      await nextTick();
+    });
 
-    expect(findGroupCnFormGroup().props('value')).toBe(null);
+    it('clears selected group', () => {
+      expect(findGroupCnFormGroup().props('value')).toBe(null);
+    });
   });
 
   describe('Cancel button', () => {
@@ -156,10 +160,14 @@ describe('CreateSyncForm component', () => {
       expect(findCancelButton().props('disabled')).toBe(false);
     });
 
-    it('emits cancel event when clicked', () => {
-      findCancelButton().vm.$emit('click');
+    describe('when clicked', () => {
+      beforeEach(() => {
+        findCancelButton().vm.$emit('click');
+      });
 
-      expect(wrapper.emitted('cancel')).toHaveLength(1);
+      it('emits cancel event', () => {
+        expect(wrapper.emitted('cancel')).toHaveLength(1);
+      });
     });
   });
 
@@ -169,30 +177,39 @@ describe('CreateSyncForm component', () => {
       expect(findSubmitButton().props()).toMatchObject({ variant: 'confirm', loading: false });
     });
 
-    it('does not emit submit event when some fields are invalid', () => {
-      submitForm();
+    describe('when some fields are invalid', () => {
+      beforeEach(() => {
+        submitForm();
+      });
 
-      expect(wrapper.emitted('submit')).toBeUndefined();
+      it('does not emit submit event', () => {
+        expect(wrapper.emitted('submit')).toBeUndefined();
+      });
     });
 
-    it.each`
+    describe.each`
       syncMethod       | fillField         | expectedFieldData
       ${'group_cn'}    | ${selectGroup}    | ${{ cn: 'group1' }}
       ${'user_filter'} | ${fillUserFilter} | ${{ filter: 'uid=john,ou=people,dc=example,dc=com' }}
     `(
-      'emits submit event when sync method is $syncMethod and all fields are filled',
-      async ({ syncMethod, fillField, expectedFieldData }) => {
-        selectServer();
-        await selectSyncMethod(syncMethod);
-        fillField();
-        selectAdminRole();
-        submitForm();
+      'when sync method is $syncMethod and all fields are filled',
+      ({ syncMethod, fillField, expectedFieldData }) => {
+        beforeEach(async () => {
+          selectServer();
+          await selectSyncMethod(syncMethod);
+          fillField();
+          selectAdminRole();
+        });
 
-        expect(wrapper.emitted('submit')).toHaveLength(1);
-        expect(wrapper.emitted('submit')[0][0]).toEqual({
-          provider: 'ldapmain',
-          ...expectedFieldData,
-          adminMemberRoleId: 'gid://gitlab/MemberRole/1',
+        it('emits submit event', () => {
+          submitForm();
+
+          expect(wrapper.emitted('submit')).toHaveLength(1);
+          expect(wrapper.emitted('submit')[0][0]).toEqual({
+            provider: 'ldapmain',
+            ...expectedFieldData,
+            adminMemberRoleId: 'gid://gitlab/MemberRole/1',
+          });
         });
       },
     );
@@ -287,11 +304,15 @@ describe('CreateSyncForm component', () => {
         expect(findNewFormGroup().props('state')).toBe(true);
       });
 
-      it(`enables validation for ${newSyncMethod} field when form is submitted`, async () => {
-        findNewFormGroup().vm.$emit('input', '');
-        await submitForm();
+      describe('when form is submitted', () => {
+        beforeEach(async () => {
+          findNewFormGroup().vm.$emit('input', '');
+          await submitForm();
+        });
 
-        expect(findNewFormGroup().props('state')).toBe(false);
+        it(`enables validation for ${newSyncMethod} field`, () => {
+          expect(findNewFormGroup().props('state')).toBe(false);
+        });
       });
     },
   );

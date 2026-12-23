@@ -19,20 +19,51 @@ RSpec.describe ProtectedBranches::DestroyService, feature_category: :compliance_
       expect { service.execute(protected_branch) }.to change { AuditEventReader.count }.by(1)
     end
 
-    context 'when destroy succeeds but cache refresh fails' do
-      let(:bad_cache) { instance_double('ProtectedBranches::CacheService') }
-      let(:exception) { RuntimeError }
-
+    context 'when the protected branch write rate limit is exceeded' do
       before do
-        expect(ProtectedBranches::CacheService).to receive(:new).with(project, user, {}).and_return(bad_cache)
-        expect(bad_cache).to receive(:refresh).and_raise(exception)
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:protected_branch_write, scope: { user: user, namespace: project.root_ancestor })
+          .and_return(true)
       end
 
+      it 'raises through the EE override' do
+        expect { service.execute(protected_branch) }.to raise_error(RateLimitedService::RateLimitedError)
+      end
+
+      it 'forwards skip_rate_limit through the EE override', :aggregate_failures do
+        expect { service.execute(protected_branch, skip_rate_limit: true) }
+          .to change { AuditEventReader.count }.by(1)
+
+        expect(protected_branch).to be_destroyed
+      end
+    end
+
+    context 'with skip_authorization: true' do
+      it 'skips the ability check and destroys the protected branch' do
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :delete_protected_branch, protected_branch).and_return(false)
+
+        service.execute(protected_branch, skip_authorization: true)
+
+        expect(protected_branch).to be_destroyed
+      end
+    end
+
+    context 'when destroy succeeds but cache refresh fails' do
+      let(:bad_cache) { instance_double(ProtectedBranches::CacheService) }
+      let(:exception) { RuntimeError }
+
       it "adds a security audit event entry" do
+        expect(ProtectedBranches::CacheService).to receive(:new).with(project, user, {}).and_return(bad_cache)
+        expect(bad_cache).to receive(:refresh).and_raise(exception)
+
         expect { service.execute(protected_branch) }.to change { AuditEventReader.count }.by(1)
       end
 
       it "tracks the exception" do
+        expect(ProtectedBranches::CacheService).to receive(:new).with(project, user, {}).and_return(bad_cache)
+        expect(bad_cache).to receive(:refresh).and_raise(exception)
         expect(Gitlab::ErrorTracking).to receive(:track_exception).with(exception).once
 
         service.execute(protected_branch)
@@ -105,11 +136,9 @@ RSpec.describe ProtectedBranches::DestroyService, feature_category: :compliance_
     end
 
     context 'when destroy fails' do
-      before do
-        expect(protected_branch).to receive(:destroy).and_return(false)
-      end
-
       it "doesn't add a security audit event entry" do
+        expect(protected_branch).to receive(:destroy).and_return(false)
+
         expect { service.execute(protected_branch) }.not_to change { AuditEventReader.count }
       end
     end

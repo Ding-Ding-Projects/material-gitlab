@@ -1,7 +1,6 @@
 import getCurrentPage from './queries/client/get_current_page.query.graphql';
 
 export const ciCatalogResourcesItemsCount = 20;
-export const CI_CATALOG_RESOURCE_TYPE = 'Ci::Catalog::Resource';
 
 export const cacheConfig = {
   typePolicies: {
@@ -21,9 +20,13 @@ export const cacheConfig = {
             'sort',
             'minAccessLevel',
             'verificationLevel',
+            'excludeVerificationLevel',
             'topics',
             'groupIds',
           ],
+        },
+        ciCatalogBundledResources: {
+          keyArgs: ['search', 'sort'],
         },
       },
     },

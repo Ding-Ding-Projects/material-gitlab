@@ -42,12 +42,12 @@ RSpec.describe 'Member Role Promotion Management', :js, feature_category: :seat_
     act_on_pending_member_as_admin('Reject')
 
     visit group_group_members_path(group)
-    expect(page).not_to have_text(developer.username)
-    expect(has_testid?('admin-promotion-request-tab')).to be(false)
+    expect(page).to have_no_text(developer.username)
+    expect(page).to have_no_testid('admin-promotion-request-tab')
   end
 
   def expect_pending_member
-    expect(page).not_to have_text(developer.username)
+    expect(page).to have_no_text(developer.username)
 
     find_by_testid('promotion-request-tab').click
     expect(page).to have_text(developer.username)

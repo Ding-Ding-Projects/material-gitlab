@@ -1,3 +1,4 @@
+import { visitUrl, visitUrlWithAlerts } from '@gitlab/frontend-utils';
 import {
   assignSecurityPolicyProjectAsync,
   doesFileExist,
@@ -38,7 +39,6 @@ import createPolicyProjectAsync from 'ee/security_orchestration/graphql/mutation
 import createPolicy from 'ee/security_orchestration/graphql/mutations/create_policy.mutation.graphql';
 import { gqClient } from 'ee/security_orchestration/utils';
 import createMergeRequestMutation from '~/graphql_shared/mutations/create_merge_request.mutation.graphql';
-import { visitUrl } from '~/lib/utils/url_utility';
 import { captureException } from '~/sentry/sentry_browser_wrapper';
 import {
   mockDastScanExecutionManifestWithoutType,
@@ -56,9 +56,10 @@ import {
 } from 'ee/security_orchestration/components/policy_editor/scan_result/rule/scan_filters/constants';
 
 jest.mock('ee/security_orchestration/utils');
-jest.mock('~/lib/utils/url_utility', () => ({
-  ...jest.requireActual('~/lib/utils/url_utility'),
+jest.mock('@gitlab/frontend-utils', () => ({
+  ...jest.requireActual('@gitlab/frontend-utils'),
   visitUrl: jest.fn().mockName('visitUrlMock'),
+  visitUrlWithAlerts: jest.fn().mockName('visitUrlWithAlertsMock'),
 }));
 jest.mock('~/sentry/sentry_browser_wrapper');
 
@@ -149,38 +150,48 @@ describe('assignSecurityPolicyProjectAsync', () => {
     expect(newlyCreatedPolicyProject).toBe(undefined);
   });
 
-  it('throws when an error is detected', async () => {
-    gqClient.mutate.mockImplementation(mockApolloResponses(true));
+  describe('when an error is detected', () => {
+    it('throws', async () => {
+      gqClient.mutate.mockImplementation(mockApolloResponses(true));
 
-    await expect(async () => {
-      await assignSecurityPolicyProjectAsync(projectPath);
-    }).rejects.toThrow(error);
+      await expect(async () => {
+        await assignSecurityPolicyProjectAsync(projectPath);
+      }).rejects.toThrow(error);
+    });
   });
 });
 
 describe('modifyPolicy', () => {
-  it('returns the policy project and merge request on success when a policy project does not exist', async () => {
-    gqClient.mutate.mockImplementation(mockApolloResponses());
+  describe('when a policy project does not exist', () => {
+    it('returns the policy project and merge request on success', async () => {
+      gqClient.mutate.mockImplementation(mockApolloResponses());
 
-    const mergeRequest = await modifyPolicy(createSavePolicyInput(DEFAULT_ASSIGNED_POLICY_PROJECT));
+      const mergeRequest = await modifyPolicy(
+        createSavePolicyInput(DEFAULT_ASSIGNED_POLICY_PROJECT),
+      );
 
-    expect(mergeRequest).toStrictEqual({ id: '01', errors: [] });
+      expect(mergeRequest).toStrictEqual({ id: '01', errors: [] });
+    });
   });
 
-  it('returns the policy project and merge request on success when a policy project does exist', async () => {
-    gqClient.mutate.mockImplementation(mockApolloResponses());
+  describe('when a policy project does exist', () => {
+    it('returns the policy project and merge request on success', async () => {
+      gqClient.mutate.mockImplementation(mockApolloResponses());
 
-    const mergeRequest = await modifyPolicy(createSavePolicyInput());
+      const mergeRequest = await modifyPolicy(createSavePolicyInput());
 
-    expect(mergeRequest).toStrictEqual({ id: '01', errors: [] });
+      expect(mergeRequest).toStrictEqual({ id: '01', errors: [] });
+    });
   });
 
-  it('throws when an error is detected', async () => {
-    gqClient.mutate.mockImplementation(mockApolloResponses(true));
+  describe('when an error is detected', () => {
+    it('throws', async () => {
+      gqClient.mutate.mockImplementation(mockApolloResponses(true));
 
-    await expect(async () => {
-      await modifyPolicy(createSavePolicyInput());
-    }).rejects.toThrow(error);
+      await expect(async () => {
+        await modifyPolicy(createSavePolicyInput());
+      }).rejects.toThrow(error);
+    });
   });
 });
 
@@ -191,6 +202,19 @@ describe('redirectToMergeRequest', () => {
       assignedPolicyProjectFullPath: 'path/to/project',
     });
     expect(visitUrl).toHaveBeenCalledWith('/path/to/project/-/merge_requests/01');
+  });
+
+  it('redirects to the merge request with alerts', () => {
+    const alerts = [{ id: 'alert', message: 'Warning', variant: 'warning' }];
+
+    redirectToMergeRequest({
+      mergeRequestId: '01',
+      assignedPolicyProjectFullPath: 'path/to/project',
+      alerts,
+    });
+
+    expect(visitUrlWithAlerts).toHaveBeenCalledWith('/path/to/project/-/merge_requests/01', alerts);
+    expect(visitUrl).not.toHaveBeenCalled();
   });
 });
 
@@ -231,7 +255,7 @@ describe('isCauseOfError', () => {
 });
 
 describe('isValidPolicy', () => {
-  it.each`
+  describe.each`
     input                                                                                                                                          | output
     ${{}}                                                                                                                                          | ${true}
     ${{ policy: {}, primaryKeys: [], rulesKeys: [], actionsKeys: [] }}                                                                             | ${true}
@@ -242,20 +266,24 @@ describe('isValidPolicy', () => {
     ${{ policy: { foo: 'bar', actions: [{ zoo: 'dar' }] }, primaryKeys: ['foo', 'actions'], rulesKeys: [], actionsKeys: ['zoo'] }}                 | ${true}
     ${{ policy: { foo: 'bar', actions: [{ zoo: 'dar' }] }, primaryKeys: ['foo', 'actions'], rulesKeys: [], actionsKeys: [] }}                      | ${false}
     ${{ policy: { foo: 'bar', actions: [{ zoo: 'dar' }, { goo: 'rar' }] }, primaryKeys: ['foo', 'actions'], rulesKeys: [], actionsKeys: ['zoo'] }} | ${false}
-  `('returns `$output` when passed `$input`', ({ input, output }) => {
-    expect(isValidPolicy(input)).toBe(output);
+  `('when passed `$input`', ({ input, output }) => {
+    it(`returns \`${output}\``, () => {
+      expect(isValidPolicy(input)).toBe(output);
+    });
   });
 });
 
 describe('hasInvalidCron', () => {
-  it.each`
+  describe.each`
     input                                                                               | output
     ${[{ zoo: 'dar', cadence: '0 0 * * *' }]}                                           | ${false}
     ${[{ zoo: 'dar', cadence: '* 0 0 * 5' }]}                                           | ${true}
     ${[{ zoo: 'dar', cadence: '0 0 * asd ada' }]}                                       | ${true}
     ${[{ zoo: 'dar', cadence: '0 0 * asd ada' }, { zoo: 'dar', cadence: '0 0 * * *' }]} | ${true}
-  `('returns `$output` when passed `$input`', ({ input, output }) => {
-    expect(hasInvalidCron(input)).toBe(output);
+  `('when passed `$input`', ({ input, output }) => {
+    it(`returns \`${output}\``, () => {
+      expect(hasInvalidCron(input)).toBe(output);
+    });
   });
 });
 
@@ -460,19 +488,21 @@ describe('getPolicyLimitDetails', () => {
       );
     });
 
-    it.each`
+    describe.each`
       policyLimitReached | initialValue | expectedOutput
       ${true}            | ${true}      | ${false}
       ${false}           | ${true}      | ${false}
       ${true}            | ${false}     | ${true}
       ${false}           | ${false}     | ${false}
     `(
-      'returns $expectedOutput for the radio button disabled status when policyLimitReached is $policyLimitReached and initialValue is $initialValue',
+      'when policyLimitReached is $policyLimitReached and initialValue is $initialValue',
       ({ policyLimitReached, initialValue, expectedOutput }) => {
-        expect(
-          getPolicyLimitDetails({ ...defaultValues, policyLimitReached, initialValue }).radioButton
-            .disabled,
-        ).toBe(expectedOutput);
+        it(`returns ${expectedOutput} for the radio button disabled status`, () => {
+          expect(
+            getPolicyLimitDetails({ ...defaultValues, policyLimitReached, initialValue })
+              .radioButton.disabled,
+          ).toBe(expectedOutput);
+        });
       },
     );
   });
@@ -537,32 +567,38 @@ describe('mapBranchesToExceptions', () => {
   });
 
   describe('doesFileExist', () => {
-    it.each`
+    describe.each`
       files                         | expectedResult
       ${[{ fileName: 'filePath' }]} | ${true}
       ${[]}                         | ${false}
-    `('returns $expectedResult when file exist', async ({ files, expectedResult }) => {
-      gqClient.query.mockImplementation(mockApolloQueryResponse(files));
-      const exists = await doesFileExist({
-        filePath: 'filePath',
-        fullPath: 'fullPath',
-        ref: 'main',
+    `('when files are $files', ({ files, expectedResult }) => {
+      it(`returns ${expectedResult} for file existence`, async () => {
+        gqClient.query.mockImplementation(mockApolloQueryResponse(files));
+        const exists = await doesFileExist({
+          filePath: 'filePath',
+          fullPath: 'fullPath',
+          ref: 'main',
+        });
+
+        expect(exists).toBe(expectedResult);
       });
-
-      expect(exists).toBe(expectedResult);
     });
 
-    it('returns false when fullPath is not provides', async () => {
-      gqClient.query.mockImplementation(mockApolloQueryResponse());
-      const exists = await doesFileExist({ fullPath: 'fullPath', ref: 'main' });
+    describe('when filePath is not provided', () => {
+      it('returns false', async () => {
+        gqClient.query.mockImplementation(mockApolloQueryResponse());
+        const exists = await doesFileExist({ fullPath: 'fullPath', ref: 'main' });
 
-      expect(exists).toBe(false);
+        expect(exists).toBe(false);
+      });
     });
 
-    it('fallbacks to false when request fails', async () => {
-      gqClient.query.mockRejectedValue({});
-      const exists = await doesFileExist({ fullPath: 'fullPath', ref: 'main' });
-      expect(exists).toBe(false);
+    describe('when request fails', () => {
+      it('fallbacks to false', async () => {
+        gqClient.query.mockRejectedValue({});
+        const exists = await doesFileExist({ fullPath: 'fullPath', ref: 'main' });
+        expect(exists).toBe(false);
+      });
     });
   });
 
@@ -617,16 +653,18 @@ describe('mapBranchesToExceptions', () => {
 `);
     });
 
-    it('returns empty string and captures exception when safeDump throws', () => {
-      const policyWithUndumpableValue = {
-        ...mockDastScanExecutionObject,
-        undumpable: () => {},
-      };
+    describe('when the YAML dump throws', () => {
+      it('returns empty string and captures exception', () => {
+        const policyWithUndumpableValue = {
+          ...mockDastScanExecutionObject,
+          undumpable: () => {},
+        };
 
-      const result = policyToYaml(policyWithUndumpableValue, urlParameter);
+        const result = policyToYaml(policyWithUndumpableValue, urlParameter);
 
-      expect(result).toBe('');
-      expect(captureException).toHaveBeenCalled();
+        expect(result).toBe('');
+        expect(captureException).toHaveBeenCalled();
+      });
     });
   });
 

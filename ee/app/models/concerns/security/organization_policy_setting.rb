@@ -12,8 +12,8 @@ module Security
     end
     strong_memoize_attr :organization_policy_setting
 
-    def csp_enabled?(group)
-      !!organization_policy_setting&.csp_enabled?(group)
+    def csp_enabled?
+      !!organization_policy_setting&.csp_enabled?
     end
   end
 end

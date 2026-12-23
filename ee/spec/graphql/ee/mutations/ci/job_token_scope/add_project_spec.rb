@@ -52,7 +52,7 @@ RSpec.describe Mutations::Ci::JobTokenScope::AddProject, feature_category: :cont
       it 'logs an audit event' do
         expect(::Gitlab::Audit::Auditor).to receive(:audit).with(hash_including(expected_audit_context))
 
-        subject
+        resolver
       end
 
       context 'and service returns an error' do
@@ -66,7 +66,7 @@ RSpec.describe Mutations::Ci::JobTokenScope::AddProject, feature_category: :cont
 
           expect(::Gitlab::Audit::Auditor).not_to receive(:audit)
 
-          subject
+          resolver
         end
       end
     end

@@ -21,30 +21,29 @@ When the planner mis-estimates an `IN (...)` predicate and chooses a sequential 
 |-------------------------------------------|--------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | General queries                           | `100ms`            | This is not a hard limit, but if a query is getting above it, it is important to spend time understanding why it can or cannot be optimized.                                                                                                                                                                               |
 | Queries in a migration                    | `100ms`            | This is different than the total [migration time](../migration_style_guide.md#how-long-a-migration-should-take).                                                                                                                                                                                                           |
-| Concurrent operations in a migration      | `5min`             | Concurrent operations do not block the database, but they block the GitLab update. This includes operations such as `add_concurrent_index`, `add_concurrent_foreign_key`, and validate constraint (e.g. adding text limit via `add_text_limit`).                                                                                                                                               |
-| Concurrent operations in a post migration | `20min`            | Concurrent operations do not block the database, but they block the GitLab post update process. This includes operations such as `add_concurrent_index`, `add_concurrent_foreign_key`, and validate constraint (e.g. adding text limit via `add_text_limit`). If index creation exceeds 20 minutes, consider [async index creation](adding_database_indexes.md#create-indexes-asynchronously). |
+| Concurrent operations in a migration      | `5min`             | Concurrent operations do not block the database, but they block the GitLab update. This includes operations such as `add_concurrent_index`, `add_concurrent_foreign_key`, and validate constraint (for example, adding text limit via `add_text_limit`).                                                                                                                                               |
+| Concurrent operations in a post migration | `20min`            | Concurrent operations do not block the database, but they block the GitLab post update process. This includes operations such as `add_concurrent_index`, `add_concurrent_foreign_key`, and validate constraint (for example, adding text limit via `add_text_limit`). If index creation exceeds 20 minutes, consider [async index creation](adding_database_indexes.md#create-indexes-asynchronously). |
 | Background migrations                     | `1s`               |                                                                                                                                                                                                                                                                                                                            |
 | Service Ping                              | `1s`               | See the [Metrics Instrumentation docs](../internal_analytics/metrics/metrics_instrumentation.md#database-metrics) for more details.                                                                                                                                                                                                                                                |
 
-- When analyzing your query's performance, pay attention to if the time you are seeing is on a [cold or warm cache](#cold-and-warm-cache). These guidelines apply for both cache types.
-- When working with batched queries, change the range and batch size to see how it effects the query timing and caching.
+- For general queries and queries in a migration, compare the warm execution time on Database Lab with the `100ms` guideline.
+  For more information, see [Timings from Database Lab](#timings-from-database-lab).
+- For background migrations and Service Ping, use a [cold cache](#cold-and-warm-cache).
+- When working with batched queries, change the range and batch size to see how it affects the query timing and caching.
 - If an existing query is not performing well, make an effort to improve it. If it is too complex or would stall development, create a follow-up so it can be addressed in a timely manner. You can always ask the database reviewer or maintainer for help and guidance.
 
 ## Cold and warm cache
 
-When evaluating query performance it is important to understand the difference between
-cold and warm cached queries.
-
-The first time a query is made, it is made on a "cold cache". Meaning it needs
-to read from disk. If you run the query again, the data can be read from the
-cache, or what PostgreSQL calls shared buffers. This is the "warm cache" query.
+PostgreSQL caches data pages in shared buffers. With a cold cache, PostgreSQL must
+read pages from the operating system cache or from disk. With a warm cache,
+PostgreSQL can reuse pages from a previous run.
 
 When analyzing an [`EXPLAIN` plan](understanding_explain_plans.md), you can see
 the difference not only in the timing, but by looking at the output for `Buffers`
 by running your explain with `EXPLAIN(analyze, buffers)`. [Database Lab](understanding_explain_plans.md#database-lab-engine)
 automatically includes these options.
 
-If you are making a warm cache query, you see only the `shared hits`.
+If all the pages are in shared buffers, you see only `shared hits`.
 
 For example, using [Database Lab](database_lab.md):
 
@@ -60,7 +59,7 @@ Or in the explain plan from `psql`:
 Buffers: shared hit=7323
 ```
 
-If the cache is cold, you also see `reads`.
+If PostgreSQL has to load any pages into shared buffers, you also see `reads`.
 
 Using [Database Lab](database_lab.md):
 
@@ -76,14 +75,44 @@ In `psql`:
 Buffers: shared hit=7202 read=121
 ```
 
+Timings from the GDK or from another seeded local database are a best case.
+The local tables are smaller, the data distribution is different, and the cache is often warm.
+Use local timings only when you can't access Database Lab, and ask a database reviewer to run the query in Database Lab.
+
+A Database Lab clone is also a best case for a statement that reads dead index entries, for example a later batch of a batched delete.
+On the primary database, PostgreSQL can't mark those entries dead while an older snapshot can still see the deleted rows, including queries on replicas when `hot_standby_feedback` is on. On the clone, no other transaction holds a snapshot.
+
+### Timings from Database Lab
+
+The first run on a Database Lab clone can be slow because the clone has to fetch data.
+For queries subject to the `100ms` guideline, run the same `explain` command twice in a row on the same clone.
+Use the second (warm) run even if the plan still shows many `read` buffers.
+For example, the query might read more data than the cache can hold.
+
+Use `execution` in Database Lab or `Execution Time` in `psql`.
+The `Time` value in Database Lab includes planning time, which can exceed execution time for a small query.
+
+The same query can take twice as long on GitLab.com as on a warm clone, but the ratio varies by query.
+For this reason, use half the `100ms` guideline as a prompt to investigate, not as a performance limit.
+
+When you review a query subject to the `100ms` guideline:
+
+- If the merge request shows only a first run or doesn't identify the run, ask for a repeated run with buffer and row counts.
+- If the warm execution time exceeds `50ms`, check the merge request description for an explanation of the work the query does.
+  If the explanation is missing, ask the author why the query accesses that many shared buffers (hits plus reads)
+  and how many rows it scans or filters out to produce the result.
+- If the warm execution time exceeds `100ms`, flag the query for optimization even if the plan shows many reads.
+
+To compare two versions of a query, run each version twice on the same clone.
+Compare the execution times, total shared buffers, and row counts from the second run of each version.
+
 ## Slow list views and APIs
 
 We often build filtered list views and APIs in GitLab which need to have many
 different filter and sorting options. All these options are usually
 encapsulated in finders and exposed by API/GraphQL arguments. While we have many possible
-[pagination performance optimizations](pagination_performance_guidelines.md)
-, there is
-often no way to make all combinations of sorting and filtering performant.
+[pagination performance optimizations](pagination_performance_guidelines.md),
+there is often no way to make all combinations of sorting and filtering performant.
 Attempts to make many options performant might involve
 [adding too many indexes](adding_database_indexes.md)
 which sacrifices performance of our primary database. This is only justified

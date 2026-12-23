@@ -24,10 +24,6 @@ module RichTextEditorHelpers
     page.find('svg[data-testid="paperclip-icon"]').click
   end
 
-  def set_source_editor_content(content)
-    find('.js-gfm-input').set content
-  end
-
   def expect_media_bubble_menu_to_be_visible
     expect(page).to have_css('[data-testid="media-bubble-menu"]')
   end

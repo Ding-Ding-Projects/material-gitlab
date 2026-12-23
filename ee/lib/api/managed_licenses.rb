@@ -30,7 +30,7 @@ module API
     end
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
     end
 
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
@@ -59,6 +59,7 @@ module API
       desc 'Retrieve a software license policy' do
         detail 'Retrieves a specified software license policy from a project.'
         success code: 200, model: ::API::Entities::ManagedLicense
+        is_array true
         tags ['licenses']
         failure [
           { code: 401, message: 'Unauthorized' },
@@ -67,10 +68,10 @@ module API
         ]
       end
       params do
-        requires :managed_license_id, type: String, desc: 'The ID of a managed license'
+        requires :managed_license_id, type: String, desc: 'ID of the managed license.'
       end
       route_setting :authorization, skip_granular_token_authorization: :deprecated_endpoint
-      get ':id/managed_licenses/:managed_license_id', requirements: { managed_license_id: /.*/ } do
+      get ':id/managed_licenses/:managed_license_id', requirements: { managed_license_id: /.*/ } do # rubocop:disable API/ListEndpointPagination -- deprecated, always returns an empty list
         authorize_can_read!
 
         present []
@@ -88,11 +89,11 @@ module API
         ]
       end
       params do
-        requires :name, type: String, desc: 'The name of the license', documentation: { example: 'MIT' }
+        requires :name, type: String, desc: 'Name of the license.', documentation: { example: 'MIT' }
         requires :approval_status,
           type: String,
           values: ::SoftwareLicensePolicy.approval_status_values,
-          desc: 'The approval status of the license.',
+          desc: 'Approval status of the license.',
           documentation: { example: 'allowed' }
       end
       route_setting :authorization, skip_granular_token_authorization: :deprecated_endpoint
@@ -114,12 +115,12 @@ module API
         ]
       end
       params do
-        requires :managed_license_id, type: String, desc: 'The ID of a managed license'
-        optional :name, type: String, desc: 'The name of the license', documentation: { example: 'MIT' }
+        requires :managed_license_id, type: String, desc: 'ID of the managed license.'
+        optional :name, type: String, desc: 'Name of the license.', documentation: { example: 'MIT' }
         optional :approval_status,
           type: String,
           values: ::SoftwareLicensePolicy.approval_status_values,
-          desc: 'The approval status of the license.',
+          desc: 'Approval status of the license.',
           documentation: { example: 'allowed' }
       end
       route_setting :authorization, skip_granular_token_authorization: :deprecated_endpoint
@@ -140,7 +141,7 @@ module API
         ]
       end
       params do
-        requires :managed_license_id, type: String, desc: 'The ID of a managed license'
+        requires :managed_license_id, type: String, desc: 'ID of the managed license.'
       end
       route_setting :authorization, skip_granular_token_authorization: :deprecated_endpoint
       delete ':id/managed_licenses/:managed_license_id', requirements: { managed_license_id: /.*/ } do

@@ -1,4 +1,4 @@
-import { GlCard, GlToggle, GlLink, GlIcon, GlPopover, GlToast } from '@gitlab/ui';
+import { GlCard, GlToggle, GlLink, GlIcon, GlPopover } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import VueApollo from 'vue-apollo';
 import Vue from 'vue';
@@ -10,7 +10,6 @@ import waitForPromises from 'helpers/wait_for_promises';
 import { REPORT_TYPE_CONTAINER_SCANNING_FOR_REGISTRY } from '~/vue_shared/security_reports/constants';
 
 Vue.use(VueApollo);
-Vue.use(GlToast);
 
 const setMockResponse = {
   data: {
@@ -48,7 +47,7 @@ describe('ContainerScanningForRegistryFeatureCard component', () => {
     ]);
   };
 
-  const createComponent = ({ props = {}, provide = {} } = {}) => {
+  const createComponent = ({ props = {} } = {}) => {
     apolloProvider = createMockApolloProvider();
 
     wrapper = extendedWrapper(
@@ -57,10 +56,7 @@ describe('ContainerScanningForRegistryFeatureCard component', () => {
           feature,
           ...props,
         },
-        provide: {
-          ...defaultProvide,
-          ...provide,
-        },
+        provide: defaultProvide,
         apolloProvider,
         mocks: {
           $toast: {
@@ -146,7 +142,7 @@ describe('ContainerScanningForRegistryFeatureCard component', () => {
         });
       });
 
-      it('should disable toggle when feature is not configured', () => {
+      it('disables the toggle', () => {
         expect(findToggle().props('disabled')).toBe(true);
       });
 

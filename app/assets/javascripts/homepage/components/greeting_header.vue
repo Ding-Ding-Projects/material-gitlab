@@ -7,6 +7,7 @@ import { SET_STATUS_MODAL_ID } from '~/set_status_modal/constants';
 import { extractEmojiColor } from '~/emoji/utils';
 import { gradientStyle } from '~/lib/utils/color_utils';
 import getUserStatusQuery from '~/homepage/graphql/queries/user_status.query.graphql';
+import { LIGHTWEIGHT_QUERIES_BATCH_KEY } from '~/homepage/constants';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { initEmojiMap, getEmojiInfo } from '~/emoji';
 import { getRandomGreeting } from '~/homepage/utils/build_time_aware_greetings';
@@ -63,7 +64,8 @@ export default {
     },
   },
   watch: {
-    statusEmoji(newEmoji) {
+    async statusEmoji(newEmoji) {
+      await initEmojiMap();
       this.updateEmojiColor(newEmoji);
     },
   },
@@ -108,6 +110,9 @@ export default {
   apollo: {
     userStatus: {
       query: getUserStatusQuery,
+      context: {
+        batchKey: LIGHTWEIGHT_QUERIES_BATCH_KEY,
+      },
       update({ currentUser }) {
         return currentUser?.status;
       },

@@ -31,10 +31,14 @@ describe('Alert integration settings form', () => {
   const findFormGroup = () => wrapper.findComponent(GlFormGroup);
   const findSubmitButton = () => wrapper.findComponent(GlButton);
 
-  it('renders an empty component when feature not available', () => {
-    mountComponent({ provide: { serviceLevelAgreementSettings: { available: false } } });
+  describe('when feature not available', () => {
+    beforeEach(() => {
+      mountComponent({ provide: { serviceLevelAgreementSettings: { available: false } } });
+    });
 
-    expect(wrapper.find('*').exists()).toBe(false);
+    it('renders an empty component', () => {
+      expect(wrapper.find('*').exists()).toBe(false);
+    });
   });
 
   it('should match the default snapshot', () => {
@@ -57,10 +61,14 @@ describe('Alert integration settings form', () => {
       );
     });
 
-    it('should allow submit when form is valid', () => {
-      mountComponent();
+    describe('when form is valid', () => {
+      beforeEach(() => {
+        mountComponent();
+      });
 
-      expect(findFormGroup().attributes('state')).toBe('true');
+      it('should allow submit', () => {
+        expect(findFormGroup().attributes('state')).toBe('true');
+      });
     });
 
     describe.each`
@@ -91,7 +99,7 @@ describe('Alert integration settings form', () => {
         });
 
         it(`should${isValid ? '' : ' not'} allow submit`, () => {
-          expect(findSubmitButton().attributes('disabled')).toBe(isValid ? undefined : 'disabled');
+          expect(findSubmitButton().attributes('aria-disabled')).toBe(isValid ? undefined : 'true');
         });
 
         it(`should show ${isValid ? 'no' : 'the correct'} error message`, () => {

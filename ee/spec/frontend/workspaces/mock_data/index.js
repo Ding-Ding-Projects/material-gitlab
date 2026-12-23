@@ -264,26 +264,6 @@ export const AGENT_WORKSPACES_LIST_QUERY_RESULT = {
   },
 };
 
-export const AGENT_WORKSPACES_LIST_QUERY_EMPTY_RESULT = {
-  data: {
-    project: {
-      id: 1,
-      clusterAgent: {
-        id: 1,
-        workspaces: {
-          nodes: [],
-          pageInfo: {
-            hasNextPage: false,
-            hasPreviousPage: false,
-            startCursor: null,
-            endCursor: null,
-          },
-        },
-      },
-    },
-  },
-};
-
 export const SEARCH_PROJECTS_QUERY_RESULT = {
   data: {
     projects: {

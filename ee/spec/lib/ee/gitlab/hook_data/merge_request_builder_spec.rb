@@ -70,5 +70,47 @@ RSpec.describe Gitlab::HookData::MergeRequestBuilder, feature_category: :webhook
 
       expect(data).to include(*expected_additional_attributes)
     end
+
+    describe 'line counts' do
+      it 'returns nil line counts when the merge request is not merged' do
+        expect(data).to include(added_lines: nil, deleted_lines: nil, changed_lines: nil)
+      end
+
+      context 'when the merge request has no metrics' do
+        before do
+          allow(merge_request).to receive(:metrics).and_return(nil)
+        end
+
+        it 'returns nil line counts' do
+          expect(data).to include(added_lines: nil, deleted_lines: nil, changed_lines: nil)
+        end
+      end
+
+      context 'when line counts are stored on merge' do
+        let_it_be(:merged_merge_request) do
+          create(:merge_request, :merged).tap do |mr|
+            mr.metrics.update!(added_lines: 10, removed_lines: 4)
+          end
+        end
+
+        let(:builder) { described_class.new(merged_merge_request) }
+
+        it 'returns the line counts' do
+          expect(data).to include(added_lines: 10, deleted_lines: 4, changed_lines: 14)
+        end
+      end
+
+      it 'does not add database queries' do
+        # The control builds the payload without the line counts, so the
+        # comparison isolates the queries they add.
+        control = ActiveRecord::QueryRecorder.new do
+          builder_without_line_counts = described_class.new(MergeRequest.find(merge_request.id))
+          allow(builder_without_line_counts).to receive(:line_count_attributes).and_return({})
+          builder_without_line_counts.build
+        end
+
+        expect { described_class.new(MergeRequest.find(merge_request.id)).build }.not_to exceed_query_limit(control)
+      end
+    end
   end
 end

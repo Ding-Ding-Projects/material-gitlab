@@ -17,7 +17,6 @@ module Search
           by_combined_confidentiality
           by_state
           by_not_hidden
-          by_label_ids
           by_archived
           by_work_item_type_ids
           by_author
@@ -33,7 +32,7 @@ module Search
           by_due_date
           by_iids
         ],
-        ::Search::Elastic::Aggregations => %i[by_label_ids by_work_item_type_ids],
+        ::Search::Elastic::Aggregations => %i[by_label_ids by_state by_work_item_type_ids],
         ::Search::Elastic::Formats => [
           { method: :source_fields, skip_if_size_zero: true },
           { method: :page, skip_if_size_zero: true },

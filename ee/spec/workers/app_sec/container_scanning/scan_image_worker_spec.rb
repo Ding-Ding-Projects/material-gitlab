@@ -49,20 +49,20 @@ RSpec.describe AppSec::ContainerScanning::ScanImageWorker, feature_category: :so
       end
 
       it 'returns false' do
-        expect(described_class.dispatch?(image_pushed_event)).to eq(false)
+        expect(described_class.dispatch?(image_pushed_event)).to be(false)
       end
     end
 
     context 'when image ends with :latest' do
       it 'returns true' do
-        expect(described_class.dispatch?(image_pushed_event)).to eq(true)
+        expect(described_class.dispatch?(image_pushed_event)).to be(true)
       end
     end
 
     context 'when image does not end with :latest' do
       it 'returns false' do
         image_pushed_event.data[:image] = 'some_image:other_tag'
-        expect(described_class.dispatch?(image_pushed_event)).to eq(false)
+        expect(described_class.dispatch?(image_pushed_event)).to be(false)
       end
     end
 
@@ -73,7 +73,7 @@ RSpec.describe AppSec::ContainerScanning::ScanImageWorker, feature_category: :so
       end
 
       it 'returns false' do
-        expect(described_class.dispatch?(image_pushed_event)).to eq(false)
+        expect(described_class.dispatch?(image_pushed_event)).to be(false)
       end
     end
 
@@ -83,7 +83,7 @@ RSpec.describe AppSec::ContainerScanning::ScanImageWorker, feature_category: :so
       end
 
       it 'returns false' do
-        expect(described_class.dispatch?(image_pushed_event)).to eq(false)
+        expect(described_class.dispatch?(image_pushed_event)).to be(false)
       end
     end
 
@@ -93,7 +93,7 @@ RSpec.describe AppSec::ContainerScanning::ScanImageWorker, feature_category: :so
       end
 
       it 'returns false' do
-        expect(described_class.dispatch?(image_pushed_event)).to eq(false)
+        expect(described_class.dispatch?(image_pushed_event)).to be(false)
       end
     end
 
@@ -103,7 +103,7 @@ RSpec.describe AppSec::ContainerScanning::ScanImageWorker, feature_category: :so
       end
 
       it 'returns false' do
-        expect(described_class.dispatch?(image_pushed_event)).to eq(false)
+        expect(described_class.dispatch?(image_pushed_event)).to be(false)
       end
     end
 
@@ -113,7 +113,7 @@ RSpec.describe AppSec::ContainerScanning::ScanImageWorker, feature_category: :so
       end
 
       it 'returns false' do
-        expect(described_class.dispatch?(image_pushed_event)).to eq(false)
+        expect(described_class.dispatch?(image_pushed_event)).to be(false)
       end
     end
   end

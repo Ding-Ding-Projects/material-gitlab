@@ -85,6 +85,34 @@ RSpec.describe ClickHouse::SchemaCache::Dumper, feature_category: :database do
         "dictGetOrDefault('project_traversal_paths_dict', 'traversal_path', project_id, '0/')"
       )
     end
+
+    context 'when ClickHouse returns version-specific formatting' do
+      let(:table_rows) do
+        [
+          {
+            'name' => 'events', 'engine' => 'ReplacingMergeTree',
+            'engine_full' => 'ReplacingMergeTree PRIMARY KEY (id) ORDER BY (id) SETTINGS index_granularity = 8192',
+            'partition_key' => '', 'primary_key' => '(id)', 'sorting_key' => '(id)', 'sampling_key' => ''
+          },
+          {
+            'name' => 'siphon_issues', 'engine' => 'Null', 'engine_full' => '`Null`',
+            'partition_key' => '', 'primary_key' => '', 'sorting_key' => '', 'sampling_key' => ''
+          }
+        ]
+      end
+
+      it 'normalizes single-column keys and the Null engine' do
+        events, siphon_issues = dumper.tables
+
+        expect(events.to_h).to include(
+          'engine_full' => 'ReplacingMergeTree PRIMARY KEY id ORDER BY id SETTINGS index_granularity = 8192',
+          'primary_key' => 'id',
+          'sorting_key' => 'id',
+          'settings' => { 'index_granularity' => '8192' }
+        )
+        expect(siphon_issues.to_h).to include('engine' => 'Null', 'engine_full' => 'Null')
+      end
+    end
   end
 
   describe '#dump' do

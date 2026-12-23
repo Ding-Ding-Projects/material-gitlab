@@ -1,6 +1,5 @@
 <script>
-import { GlForm, GlFormGroup, GlFormInput, GlIcon, GlLink, GlSprintf, GlButton } from '@gitlab/ui';
-import { s__ } from '~/locale';
+import { GlForm, GlFormGroup, GlFormInput, GlLink, GlSprintf, GlButton } from '@gitlab/ui';
 import { createAlert, VARIANT_SUCCESS } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
 import { PASSWORD_MANAGER_IGNORE_ATTRS } from '~/lib/utils/forms';
@@ -21,7 +20,6 @@ export default {
     GlForm,
     GlFormGroup,
     GlFormInput,
-    GlIcon,
     GlLink,
     GlSprintf,
     GlButton,
@@ -111,17 +109,6 @@ export default {
       this.submitted = false;
     },
   },
-  i18n: {
-    headerStandalone: s__(
-      "IdentityVerification|For added security, you'll need to verify your identity.",
-    ),
-    header: s__("IdentityVerification|We've sent a verification code to %{email}"),
-    code: s__('IdentityVerification|Verification code'),
-    noCode: s__(
-      'IdentityVerification|Having trouble? %{resendLinkStart}Send a new code%{resendLinkEnd} or %{supportLinkStart}contact support%{supportLinkEnd}.',
-    ),
-    verify: s__('IdentityVerification|Verify email address'),
-  },
   links: {
     contactSupportUrl: CONTACT_SUPPORT_URL,
   },
@@ -131,15 +118,15 @@ export default {
 <template>
   <div>
     <p class="gl-mt-3">
-      <gl-sprintf :message="$options.i18n.header">
+      <gl-sprintf :message="s__('IdentityVerification|Enter the 6 digit code sent to %{email}')">
         <template #email>
-          <b>{{ email.obfuscated }}</b>
+          {{ email.obfuscated }}
         </template>
       </gl-sprintf>
     </p>
     <gl-form class="gl-mt-6" @submit.prevent="verify">
       <gl-form-group
-        :label="$options.i18n.code"
+        :label="s__('IdentityVerification|Verification code')"
         label-for="verification_code"
         :state="isValidInput"
         :invalid-feedback="invalidFeedback"
@@ -159,8 +146,13 @@ export default {
         />
       </gl-form-group>
       <div class="gl-text-sm gl-text-subtle">
-        <gl-icon name="information-o" :size="16" variant="info" />
-        <gl-sprintf :message="$options.i18n.noCode">
+        <gl-sprintf
+          :message="
+            s__(
+              'IdentityVerification|Having trouble? %{resendLinkStart}Send a new code%{resendLinkEnd} or %{supportLinkStart}contact support%{supportLinkEnd}.',
+            )
+          "
+        >
           <template #resendLink="{ content }">
             <gl-link class="gl-text-sm" @click="resend">{{ content }}</gl-link>
           </template>
@@ -175,7 +167,7 @@ export default {
         </gl-sprintf>
       </div>
       <gl-button class="js-no-auto-disable gl-mb-0 gl-mt-6" block variant="confirm" type="submit">
-        {{ $options.i18n.verify }}
+        {{ s__('IdentityVerification|Verify email address') }}
       </gl-button>
     </gl-form>
   </div>

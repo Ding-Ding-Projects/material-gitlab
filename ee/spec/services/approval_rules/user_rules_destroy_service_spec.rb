@@ -23,7 +23,9 @@ RSpec.describe ApprovalRules::UserRulesDestroyService, feature_category: :code_r
     let_it_be(:project_rule) { create(:approval_project_rule, project: project1, user_ids: all_user_ids) }
     let_it_be(:project_rule_other_project) { create(:approval_project_rule, project: project2, user_ids: all_user_ids) }
 
-    subject(:execute) { described_class.new(project: project1).execute(removed_user_ids) }
+    let(:project_ids) { [project1.id] }
+
+    subject(:execute) { described_class.new(project_ids: project_ids).execute(removed_user_ids) }
 
     it 'destroys related project rule users' do
       expect { execute }.to change { project_rule.users.count }.by(-1)
@@ -53,6 +55,19 @@ RSpec.describe ApprovalRules::UserRulesDestroyService, feature_category: :code_r
           expect(merge_request_rule_with_project_rule.reload.users).to contain_exactly(user2)
           expect(merge_request_rule_without_project_rule.reload.users).to contain_exactly(user2)
           expect(merge_request_rule_other_project.reload.users).to contain_exactly(user1, user2)
+        end
+      end
+
+      context 'when given several projects' do
+        let(:project_ids) { [project1.id, project2.id] }
+
+        it 'destroys related rule users in all of them' do
+          execute
+
+          expect(project_rule.reload.users).to contain_exactly(user2)
+          expect(project_rule_other_project.reload.users).to contain_exactly(user2)
+          expect(merge_request_rule_with_project_rule.reload.users).to contain_exactly(user2)
+          expect(merge_request_rule_other_project.reload.users).to contain_exactly(user2)
         end
       end
 

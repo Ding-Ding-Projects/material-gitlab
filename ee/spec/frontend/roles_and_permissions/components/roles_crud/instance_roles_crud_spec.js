@@ -53,33 +53,38 @@ describe('InstanceRolesCrud component', () => {
     });
   });
 
-  it.each`
+  describe.each`
     customRoles | includeCustomRoles
     ${true}     | ${true}
     ${false}    | ${false}
-  `(
-    'calls roles query with expected variables when customRoles = $customRoles',
-    ({ customRoles, includeCustomRoles }) => {
+  `('when customRoles = $customRoles', ({ customRoles, includeCustomRoles }) => {
+    beforeEach(() => {
       createComponent({ customRoles });
+    });
 
+    it('calls roles query with expected variables', () => {
       expect(defaultRolesQueryHandler).toHaveBeenCalledWith({
         includeCustomRoles,
       });
-    },
-  );
+    });
+  });
 
-  it.each`
+  describe.each`
     newRolePath        | customRoles | expectedOptions
     ${null}            | ${false}    | ${[]}
     ${null}            | ${true}     | ${[]}
     ${'new/role/path'} | ${false}    | ${[newCustomRoleOption]}
     ${'new/role/path'} | ${true}     | ${[newCustomRoleOption, newAdminRoleOption]}
   `(
-    'passes expected new role options to roles crud when newRolePath = $newRolePath, customRoles = $customRoles',
+    'when newRolePath = $newRolePath, customRoles = $customRoles',
     ({ newRolePath, customRoles, expectedOptions }) => {
-      createComponent({ newRolePath, customRoles });
+      beforeEach(() => {
+        createComponent({ newRolePath, customRoles });
+      });
 
-      expect(findRolesCrud().props('newRoleOptions')).toEqual(expectedOptions);
+      it('passes expected new role options to roles crud', () => {
+        expect(findRolesCrud().props('newRoleOptions')).toEqual(expectedOptions);
+      });
     },
   );
 
@@ -94,10 +99,14 @@ describe('InstanceRolesCrud component', () => {
       expect(findRolesCrud().props('loading')).toBe(false);
     });
 
-    it('refetches query when role is deleted', () => {
-      findRolesCrud().vm.$emit('deleted');
+    describe('when role is deleted', () => {
+      beforeEach(() => {
+        findRolesCrud().vm.$emit('deleted');
+      });
 
-      expect(defaultRolesQueryHandler).toHaveBeenCalledTimes(2);
+      it('refetches query', () => {
+        expect(defaultRolesQueryHandler).toHaveBeenCalledTimes(2);
+      });
     });
   });
 

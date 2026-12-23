@@ -5,7 +5,7 @@ module API
     module Internal
       module Serverless
         class LookupPath < Grape::Entity
-          expose :source
+          expose :source, documentation: { type: 'Hash' }
         end
       end
     end

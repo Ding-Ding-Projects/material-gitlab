@@ -5,7 +5,8 @@ module API
     module Ci
       module JobRequest
         class Hook < Grape::Entity
-          expose :name, :script
+          expose :name, documentation: { type: 'String' }
+          expose :script, documentation: { type: 'String', is_array: true }
         end
       end
     end

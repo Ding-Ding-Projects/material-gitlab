@@ -16,6 +16,7 @@ export default {
     state: {
       query: autoMergeEnabledQuery,
       fetchPolicy: fetchPolicies.NETWORK_ONLY,
+      context: { batchKey: 'MRWidgetData' },
       variables() {
         return this.mergeRequestQueryVariables;
       },
@@ -76,7 +77,7 @@ export default {
         .cancelAutomaticMerge()
         .then((res) => res.data)
         .then(() => {
-          eventHub.$emit('MRWidgetUpdateRequested');
+          eventHub.$emit('mr-widget-update-requested');
         })
         .catch(() => {
           this.isCancellingAutoMerge = false;

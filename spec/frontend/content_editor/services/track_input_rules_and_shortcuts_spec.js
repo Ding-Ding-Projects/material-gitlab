@@ -25,9 +25,9 @@ describe('content_editor/services/track_input_rules_and_shortcuts', () => {
 
   describe('given the heading extension is instrumented', () => {
     beforeEach(() => {
-      trackedExtensions = extensions.map(trackInputRulesAndShortcuts);
+      trackedExtensions = extensions.map((extension) => trackInputRulesAndShortcuts(extension));
       editor = createTestEditor({
-        extensions: extensions.map(trackInputRulesAndShortcuts),
+        extensions: extensions.map((extension) => trackInputRulesAndShortcuts(extension)),
       });
     });
 

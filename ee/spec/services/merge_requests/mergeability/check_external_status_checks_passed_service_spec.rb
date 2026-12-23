@@ -33,8 +33,9 @@ RSpec.describe MergeRequests::Mergeability::CheckExternalStatusChecksPassedServi
 
     with_them do
       before do
-        allow(subject).to receive(:only_allow_merge_if_all_status_checks_passed_enabled?)
-                            .and_return(only_allow_merge_if_all_status_checks_passed_enabled?)
+        allow(check_external_status_checks_passed_service)
+          .to receive(:only_allow_merge_if_all_status_checks_passed_enabled?)
+          .and_return(only_allow_merge_if_all_status_checks_passed_enabled?)
         allow(merge_request.project).to receive(:any_external_status_checks_not_passed?)
                             .and_return(any_external_status_checks_not_passed?)
       end
@@ -47,7 +48,10 @@ RSpec.describe MergeRequests::Mergeability::CheckExternalStatusChecksPassedServi
   end
 
   describe '#only_allow_merge_if_all_status_checks_passed_enabled?' do
-    let(:result) { subject.send(:only_allow_merge_if_all_status_checks_passed_enabled?, merge_request.project) }
+    let(:result) do
+      check_external_status_checks_passed_service
+        .send(:only_allow_merge_if_all_status_checks_passed_enabled?, merge_request.project)
+    end
 
     where(:license, :column_value, :return_value) do
       false | false | false

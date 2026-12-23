@@ -42,7 +42,7 @@ RSpec.describe Banzai::Filter::VideoLinkFilter, feature_category: :markdown do
     end
   end
 
-  shared_examples 'an unchanged element' do |ext|
+  shared_examples 'an unchanged element' do
     it 'leaves the document unchanged' do
       element = filter(link_to_image(src)).children.first
 

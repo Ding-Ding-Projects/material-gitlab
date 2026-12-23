@@ -37,7 +37,7 @@ describe('Design management design scaler component', () => {
       await getIncreaseScaleButton().vm.$emit('click');
     });
 
-    it('emits @scale event when "decrement" button clicked', async () => {
+    it('emits @scale event after "decrement" button is clicked', async () => {
       expect(wrapper.emitted('scale')).toEqual([[1.1]]);
       expect(getScaleValue().text()).toBe('111%');
 
@@ -55,7 +55,7 @@ describe('Design management design scaler component', () => {
     });
   });
 
-  it('emits @scale event when "plus" button clicked', async () => {
+  it('emits @scale event after "plus" button is clicked', async () => {
     expect(getScaleValue().text()).toBe('100%');
 
     await getIncreaseScaleButton().vm.$emit('click');

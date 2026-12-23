@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+
 require 'spec_helper'
 
 RSpec.describe Gitlab::Geo::Replication::BlobRetriever, :aggregate_failures, feature_category: :geo_replication do
@@ -7,10 +8,10 @@ RSpec.describe Gitlab::Geo::Replication::BlobRetriever, :aggregate_failures, fea
   let_it_be(:primary, freeze: true) { create(:geo_node, :primary) }
 
   let(:package_file) do
-    file = create(:package_file, :npm)
-    checksum = file.class.sha256_hexdigest(file.file.path)
-    file.update_column(:verification_checksum, checksum)
-    file
+    create(:package_file, :npm).tap do |file|
+      checksum = file.class.sha256_hexdigest(file.file.path)
+      file.verification_state_object.update!(verification_checksum: checksum)
+    end
   end
 
   let(:package_checksum) { package_file.verification_checksum }
@@ -35,7 +36,7 @@ RSpec.describe Gitlab::Geo::Replication::BlobRetriever, :aggregate_failures, fea
   describe '#execute' do
     subject { described_class.new(replicator: replicator, checksum: package_checksum) }
 
-    it 'returns model not found error if record cant be found' do
+    it 'returns model not found error if record cannot be found' do
       subject = described_class.new(replicator: replicator_class.new(model_record_id: 1234567890), checksum: nil)
       response = subject.execute
 
@@ -43,7 +44,7 @@ RSpec.describe Gitlab::Geo::Replication::BlobRetriever, :aggregate_failures, fea
       expect(response).to include(message: /package_file not found/)
     end
 
-    it 'returns file not found if file cant be found' do
+    it 'returns file not found if file cannot be found' do
       subject
       File.unlink(package_file.file.path)
 

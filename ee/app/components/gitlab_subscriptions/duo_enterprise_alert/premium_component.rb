@@ -6,7 +6,7 @@ module GitlabSubscriptions
       private
 
       def render?
-        namespace.premium_plan? && GitlabSubscriptions::Trials.namespace_eligible?(namespace)
+        namespace.premium_plan? && GitlabSubscriptions::Trials.namespace_eligible?(namespace, fail_fast: true)
       end
 
       def body

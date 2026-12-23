@@ -12,7 +12,7 @@ RSpec.describe WorkItems::ParentLinks::DestroyService, feature_category: :team_p
 
     let(:parent_link_class) { WorkItems::ParentLink }
 
-    subject { described_class.new(parent_link, user).execute }
+    subject(:destroy_link) { described_class.new(parent_link, user).execute }
 
     before_all do
       # Ensure support bot user is created so creation doesn't count towards query limit
@@ -31,7 +31,7 @@ RSpec.describe WorkItems::ParentLinks::DestroyService, feature_category: :team_p
       end
 
       it 'removes relation and creates notes', :aggregate_failures do
-        expect { subject }
+        expect { destroy_link }
           .to change { parent_link_class.count }.by(-1)
           .and change { WorkItems::ResourceLinkEvent.count }.by(1)
 
@@ -55,7 +55,7 @@ RSpec.describe WorkItems::ParentLinks::DestroyService, feature_category: :team_p
           it 'still records the link event', :aggregate_failures do
             allow(SystemNoteService).to receive(:unrelate_work_item).and_return(unrelate_child_note)
 
-            expect { subject }
+            expect { destroy_link }
               .to change { WorkItems::ResourceLinkEvent.count }.by(1)
               .and not_change(Note, :count)
 
@@ -79,7 +79,7 @@ RSpec.describe WorkItems::ParentLinks::DestroyService, feature_category: :team_p
       end
 
       it 'does not remove relation', :aggregate_failures do
-        expect { subject }
+        expect { destroy_link }
           .to not_change(parent_link_class, :count).from(1)
           .and not_change(WorkItems::ResourceLinkEvent, :count)
         expect(SystemNoteService).not_to receive(:unrelate_work_item)

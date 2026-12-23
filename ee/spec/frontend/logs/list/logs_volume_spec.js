@@ -1,5 +1,6 @@
 import { GlSkeletonLoader } from '@gitlab/ui';
 import { GlLineChart } from '@gitlab/ui/src/charts';
+import { GL_COLOR_BLUE_400, GL_COLOR_ORANGE_200 } from '@gitlab/ui/src/tokens/build/js/tokens';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import LogsVolume from 'ee/logs/list/logs_volume.vue';
 import { stubComponent } from 'helpers/stub_component';
@@ -58,13 +59,17 @@ describe('LogsVolume', () => {
   const findSkeleton = () => wrapper.findComponent(GlSkeletonLoader);
   const findChart = () => wrapper.findComponent(GlLineChart);
 
-  it('displays a skeleton loader when loading', () => {
-    mountComponent({
-      loading: true,
+  describe('when loading', () => {
+    beforeEach(() => {
+      mountComponent({
+        loading: true,
+      });
     });
 
-    expect(findSkeleton().exists()).toBe(true);
-    expect(findChart().exists()).toBe(false);
+    it('displays a skeleton loader', () => {
+      expect(findSkeleton().exists()).toBe(true);
+      expect(findChart().exists()).toBe(false);
+    });
   });
 
   it('displays a line chart if logs data exists', () => {
@@ -108,8 +113,8 @@ describe('LogsVolume', () => {
           [1713545280000, 6],
           [1713571200000, 35],
         ],
-        itemStyle: { color: '#428fdc' },
-        lineStyle: { color: '#428fdc' },
+        itemStyle: { color: GL_COLOR_BLUE_400 },
+        lineStyle: { color: GL_COLOR_BLUE_400 },
         name: 'info',
       },
       {
@@ -118,8 +123,8 @@ describe('LogsVolume', () => {
           [1713545280000, 5],
           [1713571200000, 30],
         ],
-        itemStyle: { color: '#e9be74' },
-        lineStyle: { color: '#e9be74' },
+        itemStyle: { color: GL_COLOR_ORANGE_200 },
+        lineStyle: { color: GL_COLOR_ORANGE_200 },
         name: 'warn',
       },
     ]);

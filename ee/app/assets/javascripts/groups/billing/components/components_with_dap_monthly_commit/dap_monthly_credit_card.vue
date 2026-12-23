@@ -133,7 +133,7 @@ export default {
         data-event-property="learn_more"
         :href="$options.GITLAB_CREDITS_DOCS_URL"
         target="_blank"
-        >{{ s__('BillingPlans|Learn more') }}</gl-button
+        >{{ __('Learn more') }}</gl-button
       >
     </div>
   </div>

@@ -92,6 +92,20 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ProtectedBranchesDeletio
       end
     end
 
+    context 'when the policy is disabled' do
+      include_context 'with approval policy blocking protected branches' do
+        let(:branch_name) { protected_branch.name }
+
+        before do
+          policy_configuration.security_policies.type_approval_policy.update_all(enabled: false)
+        end
+
+        it 'excludes the protected branch' do
+          expect(result).to exclude(protected_branch)
+        end
+      end
+    end
+
     context 'with ignore_warn_mode' do
       include_context 'with approval policy blocking protected branches' do
         let(:branch_name) { protected_branch.name }

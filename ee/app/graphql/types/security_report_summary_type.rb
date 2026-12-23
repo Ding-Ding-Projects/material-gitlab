@@ -13,4 +13,5 @@ module Types
         description: "Aggregated counts for the `#{report_type}` scan"
     end
   end
+  # rubocop: enable Graphql/AuthorizeTypes
 end

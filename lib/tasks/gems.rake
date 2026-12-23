@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 namespace :gems do
-  # :nocov:
   namespace :error_tracking_open_api do
     desc 'Generate OpenAPI client for Error Tracking'
     task :generate do |task|
@@ -108,5 +107,4 @@ namespace :gems do
       LICENSE
     end
   end
-  # :nocov:
 end

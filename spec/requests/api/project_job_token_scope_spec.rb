@@ -68,7 +68,7 @@ RSpec.describe API::ProjectJobTokenScope, feature_category: :secrets_management 
     end
 
     context 'when authenticated user as developer' do
-      before do
+      before_all do
         project.add_developer(user)
       end
 
@@ -196,7 +196,7 @@ RSpec.describe API::ProjectJobTokenScope, feature_category: :secrets_management 
     end
 
     context 'when authenticated user as developer' do
-      before do
+      before_all do
         project.add_developer(user)
       end
 
@@ -304,8 +304,27 @@ RSpec.describe API::ProjectJobTokenScope, feature_category: :secrets_management 
         )
       end
 
+      it 'returns the source project once when it is added to its own allowlist' do
+        create(:ci_job_token_project_scope_link, source_project: project, target_project: project, direction: :inbound)
+
+        subject
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.pluck('id')).to contain_exactly(project.id)
+      end
+
+      it 'returns project topics when project_topics_require_authentication is enabled' do
+        stub_application_setting(project_topics_require_authentication: true)
+        project.update!(topic_list: 'topic1')
+
+        subject
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.first['topics']).to eq(['topic1'])
+      end
+
       context 'when authenticated user as developer' do
-        before do
+        before_all do
           project.add_developer(user)
         end
 
@@ -373,7 +392,7 @@ RSpec.describe API::ProjectJobTokenScope, feature_category: :secrets_management 
       end
 
       context 'when authenticated user as developer' do
-        before do
+        before_all do
           project.add_developer(user)
         end
 
@@ -549,7 +568,7 @@ RSpec.describe API::ProjectJobTokenScope, feature_category: :secrets_management 
     end
 
     context 'when authenticated user as a developer' do
-      before do
+      before_all do
         project.add_developer(user)
       end
 
@@ -574,7 +593,7 @@ RSpec.describe API::ProjectJobTokenScope, feature_category: :secrets_management 
       end
 
       context 'for the target project member' do
-        before do
+        before_all do
           target_group.add_guest(user)
         end
 
@@ -585,7 +604,7 @@ RSpec.describe API::ProjectJobTokenScope, feature_category: :secrets_management 
             user
           ) do |service|
             expect(service).to receive(:execute).with(target_group)
-              .and_return(instance_double('ServiceResponse', success?: true))
+              .and_return(instance_double(ServiceResponse, success?: true))
           end
 
           subject
@@ -602,10 +621,7 @@ RSpec.describe API::ProjectJobTokenScope, feature_category: :secrets_management 
               user
             ) do |service|
               expect(service).to receive(:execute).with(target_group)
-                .and_return(instance_double('ServiceResponse',
-                  success?: false,
-                  reason: nil,
-                  message: 'Failed to remove'))
+                .and_return(instance_double(ServiceResponse, success?: false, reason: nil, message: 'Failed to remove'))
             end
 
             subject
@@ -819,7 +835,7 @@ RSpec.describe API::ProjectJobTokenScope, feature_category: :secrets_management 
     end
 
     context 'when authenticated user as a developer' do
-      before do
+      before_all do
         project.add_developer(user)
       end
 
@@ -866,7 +882,7 @@ RSpec.describe API::ProjectJobTokenScope, feature_category: :secrets_management 
       end
 
       context 'for the target project member' do
-        before do
+        before_all do
           target_project.add_guest(user)
         end
 
@@ -877,7 +893,7 @@ RSpec.describe API::ProjectJobTokenScope, feature_category: :secrets_management 
             user
           ) do |service|
             expect(service).to receive(:execute).with(target_project, :inbound)
-              .and_return(instance_double('ServiceResponse', success?: true))
+              .and_return(instance_double(ServiceResponse, success?: true))
           end
 
           subject
@@ -894,10 +910,7 @@ RSpec.describe API::ProjectJobTokenScope, feature_category: :secrets_management 
               user
             ) do |service|
               expect(service).to receive(:execute).with(target_project, :inbound)
-                .and_return(instance_double('ServiceResponse',
-                  success?: false,
-                  reason: nil,
-                  message: 'Failed to remove'))
+                .and_return(instance_double(ServiceResponse, success?: false, reason: nil, message: 'Failed to remove'))
             end
 
             subject

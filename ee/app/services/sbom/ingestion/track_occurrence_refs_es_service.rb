@@ -5,17 +5,15 @@ module Sbom
     class TrackOccurrenceRefsEsService
       include Gitlab::Utils::StrongMemoize
 
-      def self.execute(project, occurrence_maps)
-        new(project, occurrence_maps).execute
+      def self.execute(occurrence_maps)
+        new(occurrence_maps).execute
       end
 
-      def initialize(project, occurrence_maps)
-        @project = project
+      def initialize(occurrence_maps)
         @occurrence_maps = occurrence_maps
       end
 
       def execute
-        return unless Feature.enabled?(:sbom_occurrence_ref_es_indexing, project.root_ancestor)
         return if changed_occurrence_ids.empty?
 
         # Not scoped to a single tracked_context: an occurrence can have multiple
@@ -28,10 +26,10 @@ module Sbom
 
       private
 
-      attr_reader :project, :occurrence_maps
+      attr_reader :occurrence_maps
 
       def changed_occurrence_ids
-        occurrence_maps.select { |map| map.occurrence_changed || map.ref_created }
+        occurrence_maps.select { |map| map.occurrence_changed || map.ref_created || map.policy_dismissal_changed }
           .map(&:occurrence_id).uniq
       end
       strong_memoize_attr :changed_occurrence_ids

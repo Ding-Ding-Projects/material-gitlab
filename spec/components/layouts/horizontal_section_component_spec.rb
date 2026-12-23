@@ -2,7 +2,7 @@
 
 require "spec_helper"
 
-RSpec.describe Layouts::HorizontalSectionComponent, type: :component, feature_category: :design_system do
+RSpec.describe Layouts::HorizontalSectionComponent, feature_category: :design_system do
   let(:title) { 'Naming, visibility' }
   let(:description) { 'Update your group name, description, avatar, and visibility.' }
   let(:body) { 'This is where the settings go' }
@@ -49,7 +49,7 @@ RSpec.describe Layouts::HorizontalSectionComponent, type: :component, feature_ca
       end
 
       it 'does not render description' do
-        expect(page).not_to have_css('p', text: description)
+        expect(page).to have_no_css('p', text: description)
       end
     end
   end
@@ -71,7 +71,7 @@ RSpec.describe Layouts::HorizontalSectionComponent, type: :component, feature_ca
           c.with_body { body }
         end
 
-        expect(page).not_to have_css('.gl-border-b')
+        expect(page).to have_no_css('.gl-border-b')
       end
     end
 

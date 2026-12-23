@@ -15,9 +15,17 @@ RSpec.describe 'getting a package list for a project', feature_category: :packag
   it_behaves_like 'group and project packages query'
 
   describe 'protectionRuleExists' do
-    let_it_be(:maven_package) { create(:maven_package, project: project1, name: 'maven-package') }
-    let_it_be(:npm_package) { create(:npm_package, project: project1, name: 'npm-package') }
-    let_it_be(:npm_package_no_match) { create(:npm_package, project: project1, name: 'other-npm-package') }
+    let_it_be(:maven_package) do
+      create(:maven_package, without_package_files: true, project: project1, name: 'maven-package')
+    end
+
+    let_it_be(:npm_package) do
+      create(:npm_package, without_package_files: true, project: project1, name: 'npm-package')
+    end
+
+    let_it_be(:npm_package_no_match) do
+      create(:npm_package, without_package_files: true, project: project1, name: 'other-npm-package')
+    end
 
     let_it_be(:npm_package_protection_rule) do
       create(:package_protection_rule, project: resource, package_name_pattern: npm_package.name, package_type: :npm,
@@ -44,9 +52,12 @@ RSpec.describe 'getting a package list for a project', feature_category: :packag
 
     describe "efficient database queries" do
       let_it_be(:project2) { create(:project) }
-      let_it_be(:project2_npm_package) { create(:npm_package, project: project2, name: '@project2/npm-package') }
+      let_it_be(:project2_npm_package) do
+        create(:npm_package, without_package_files: true, project: project2, name: '@project2/npm-package')
+      end
+
       let_it_be(:project2_npm_packages_no_match) do
-        create_list(:npm_package, 4, project: project2) do |npm_package, i|
+        create_list(:npm_package, 4, without_package_files: true, project: project2) do |npm_package, i|
           npm_package.update!(name: "@project2/npm-package-no-match-#{i}")
         end
       end
@@ -105,6 +116,62 @@ RSpec.describe 'getting a package list for a project', feature_category: :packag
             )
           )
         end
+      end
+    end
+  end
+
+  context 'with a fine-grained personal access token' do
+    let_it_be(:user) { create(:user, reporter_of: resource) }
+    let_it_be(:package) { create(:generic_package, project: resource) }
+    let_it_be(:package_tag) { create(:packages_tag, package: package) }
+
+    let(:boundary_object) { resource }
+    let(:query) do
+      graphql_query_for(:project, { fullPath: resource.full_path },
+        query_nodes(:packages, 'id tags { nodes { name } } _links { webPath }'))
+    end
+
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_project, :read_package]
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+      let(:parent_data_path) { %i[project] }
+      let(:field_data_path) { %i[project packages] }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_project, :read_package] do
+      let(:skipped_data_path) { [:project, :packages, :nodes, 0, :tags, :nodes, 0, :name] }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_project, :read_package] do
+      let(:skipped_data_path) { [:project, :packages, :nodes, 0, :_links, :webPath] }
+    end
+
+    context 'when the token can read packages' do
+      let(:pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(resource),
+          permissions: %w[read_project read_package])
+      end
+
+      it 'returns the packages', :aggregate_failures do
+        request
+
+        expect_graphql_errors_to_be_empty
+        expect(graphql_data_at(:project, :packages, :nodes).pluck('id'))
+          .to contain_exactly(package.to_global_id.to_s)
+      end
+
+      it 'avoids N+1 database queries' do
+        names_query = graphql_query_for(:project, { fullPath: resource.full_path }, query_nodes(:packages, 'name'))
+        control = ActiveRecord::QueryRecorder.new { post_graphql(names_query, token: { personal_access_token: pat }) }
+
+        create_list(:generic_package, 2, project: resource)
+
+        expect { post_graphql(names_query, token: { personal_access_token: pat }) }
+          .not_to exceed_query_limit(control)
       end
     end
   end

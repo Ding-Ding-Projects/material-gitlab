@@ -1,9 +1,7 @@
 # frozen_string_literal: true
 
 module QA
-  RSpec.describe 'Verify', feature_category: :pipeline_composition, feature_flag: {
-    name: :ci_release_cli_catalog_publish_option
-  } do
+  RSpec.describe 'Verify', feature_category: :pipeline_composition do
     describe 'CI catalog release with release-cli', :skip_live_env do
       let(:executor) { "qa-runner-#{Faker::Alphanumeric.alphanumeric(number: 8)}" }
 
@@ -17,10 +15,10 @@ module QA
       let!(:runner) { create(:project_runner, project: project, name: executor, tags: [executor], executor: :docker) }
 
       before do
-        Runtime::Feature.disable(:ci_release_cli_catalog_publish_option)
-
         Flow::Login.sign_in
         Flow::Project.enable_catalog_resource_feature(project)
+
+        runner.wait_until_online
       end
 
       after do
@@ -32,6 +30,9 @@ module QA
         project.create_repository_tag('1.0.0')
 
         Flow::Pipeline.wait_for_pipeline_creation_via_api(project: project)
+        Flow::Pipeline.wait_for_pipeline_to_have_status_by_source_branch(
+          project: project, source_branch: '1.0.0', status: 'success'
+        )
         project.visit_job('create-release-with-existing-tag')
 
         Page::Project::Job::Show.perform do |show|
@@ -53,7 +54,7 @@ module QA
             expect(show).to have_component_name('new_component')
             expect(show).to have_input(
               name: 'scanner-output',
-              required: 'false',
+              required: false,
               type: 'string',
               description: '',
               default: 'json'
@@ -86,6 +87,9 @@ module QA
 
         project.visit!
         Flow::Pipeline.wait_for_pipeline_creation_via_api(project: project)
+        Flow::Pipeline.wait_for_pipeline_to_have_status_by_source_branch(
+          project: project, source_branch: '1.0.0', status: 'success'
+        )
         project.visit_job('create-release-with-new-tag-filled-with-information')
 
         Page::Project::Job::Show.perform do |show|
@@ -112,7 +116,7 @@ module QA
             expect(show).to have_component_name('new_component')
             expect(show).to have_input(
               name: 'scanner-output',
-              required: 'false',
+              required: false,
               type: 'string',
               description: '',
               default: 'json'

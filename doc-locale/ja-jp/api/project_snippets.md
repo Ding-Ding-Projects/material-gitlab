@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: プロジェクトスニペット
 ---
 
@@ -22,7 +22,7 @@ title: プロジェクトスニペット
 GET /projects/:id/snippets
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 |-----------|-------------------|----------|-------------|
@@ -114,7 +114,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /projects/:id/snippets/:snippet_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性    | 型              | 必須 | 説明 |
 |--------------|-------------------|----------|-------------|
@@ -184,7 +184,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 POST /projects/:id/snippets
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性         | 型              | 必須 | 説明 |
 |-------------------|-------------------|----------|-------------|
@@ -266,7 +266,7 @@ curl --request POST \
 PUT /projects/:id/snippets/:snippet_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性             | 型              | 必須      | 説明 |
 | --------------------- | ----------------- | ------------- | ----------- |
@@ -349,7 +349,7 @@ curl --request PUT \
 DELETE /projects/:id/snippets/:snippet_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性    | 型              | 必須 | 説明 |
 |--------------|-------------------|----------|-------------|
@@ -372,7 +372,7 @@ rawプロジェクトスニペットをプレーンテキストとして取得�
 GET /projects/:id/snippets/:snippet_id/raw
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性    | 型              | 必須 | 説明 |
 |--------------|-------------------|----------|-------------|
@@ -394,7 +394,7 @@ rawファイルコンテンツをプレーンテキストとして取得する�
 GET /projects/:id/snippets/:snippet_id/files/:ref/:file_path/raw
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性    | 型              | 必須 | 説明 |
 |--------------|-------------------|----------|-------------|
@@ -418,7 +418,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /projects/:id/snippets/:snippet_id/user_agent_detail
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性    | 型              | 必須 | 説明 |
 |--------------|-------------------|----------|-------------|

@@ -21,17 +21,17 @@ RSpec.describe "Compare", :js, feature_category: :source_code_management do
 
         select_using_dropdown 'from', 'feature'
         within('.js-compare-from-dropdown') do
-          expect(find_by_testid('base-dropdown-toggle')).to have_content("feature")
+          expect(find_by_testid('base-dropdown-toggle')).to have_text("feature")
         end
 
         select_using_dropdown 'to', 'binary-encoding'
         within('.js-compare-to-dropdown') do
-          expect(find_by_testid('base-dropdown-toggle')).to have_content("binary-encoding")
+          expect(find_by_testid('base-dropdown-toggle')).to have_text("binary-encoding")
         end
 
         click_button 'Compare'
 
-        expect(page).to have_content 'Commits on Source'
+        expect(page).to have_text 'Commits on Source'
         expect(page).to have_link 'Create merge request'
       end
     end
@@ -40,10 +40,10 @@ RSpec.describe "Compare", :js, feature_category: :source_code_management do
       visit project_compare_index_path(project, from: "master", to: "master")
 
       within('.js-compare-from-dropdown') do
-        expect(find_by_testid('base-dropdown-toggle')).to have_content("master")
+        expect(find_by_testid('base-dropdown-toggle')).to have_text("master")
       end
       within('.js-compare-to-dropdown') do
-        expect(find_by_testid('base-dropdown-toggle')).to have_content("master")
+        expect(find_by_testid('base-dropdown-toggle')).to have_text("master")
       end
     end
 
@@ -77,9 +77,9 @@ RSpec.describe "Compare", :js, feature_category: :source_code_management do
 
         click_button 'Compare'
 
-        expect(page).to have_content 'Commits on Source 1'
+        expect(page).to have_text 'Commits on Source 1'
         expect(page).to have_link 'View open merge request', href: project_merge_request_path(project, merge_request)
-        expect(page).not_to have_link 'Create merge request'
+        expect(page).to have_no_link 'Create merge request'
       end
     end
 
@@ -90,7 +90,7 @@ RSpec.describe "Compare", :js, feature_category: :source_code_management do
 
       find(".js-compare-from-dropdown .compare-dropdown-toggle").click
 
-      expect(find(".js-compare-from-dropdown .gl-new-dropdown-contents")).to have_selector('li.gl-new-dropdown-item', count: 1)
+      expect(find(".js-compare-from-dropdown .gl-new-dropdown-contents")).to have_css('li.gl-new-dropdown-item', count: 1)
     end
 
     context 'when displayed with rapid_diffs' do
@@ -113,24 +113,25 @@ RSpec.describe "Compare", :js, feature_category: :source_code_management do
 
       select_using_dropdown "from", "v1.0.0"
       within('.js-compare-from-dropdown') do
-        expect(find_by_testid('base-dropdown-toggle')).to have_content("v1.0.0")
+        expect(find_by_testid('base-dropdown-toggle')).to have_text("v1.0.0")
       end
 
       select_using_dropdown "to", "v1.1.0"
       within('.js-compare-to-dropdown') do
-        expect(find_by_testid('base-dropdown-toggle')).to have_content("v1.1.0")
+        expect(find_by_testid('base-dropdown-toggle')).to have_text("v1.1.0")
       end
 
       click_button "Compare"
-      expect(page).to have_content "Commits on Source"
+      expect(page).to have_text "Commits on Source"
     end
   end
 
-  def select_using_dropdown(dropdown_type, selection, commit: false)
+  def select_using_dropdown(dropdown_type, selection)
     wait_for_requests
 
     dropdown = find(".js-compare-#{dropdown_type}-dropdown")
-    dropdown.find(".compare-dropdown-toggle").click
+    # GlButton swallows clicks while loading, but only sets aria-disabled, not [disabled]
+    dropdown.find('.compare-dropdown-toggle:not([aria-disabled="true"])').click
     # find input before using to wait for the inputs visibility
     dropdown.find('.gl-new-dropdown-panel')
     dropdown.fill_in("Filter by Git revision", with: selection)
@@ -138,16 +139,9 @@ RSpec.describe "Compare", :js, feature_category: :source_code_management do
     wait_for_requests
     sleep 0.3 # Allow Vue component to render search results
 
-    if commit
-      # wait for searching for commits to finish
-      has_testid?('listbox-no-results-text')
-
-      find_by_testid('listbox-search-input').send_keys(:return)
-    else
-      # find before all to wait for the items visibility
-      within(".js-compare-#{dropdown_type}-dropdown") do
-        all_by_testid("listbox-item-#{selection}").first.click
-      end
+    # find before all to wait for the items visibility
+    within(".js-compare-#{dropdown_type}-dropdown") do
+      all_by_testid("listbox-item-#{selection}").first.click
     end
   end
 end

@@ -1,10 +1,15 @@
 import MockAdapter from 'axios-mock-adapter';
-import { HTTP_STATUS_NOT_FOUND, HTTP_STATUS_OK } from '~/lib/utils/http_status';
+import { HTTP_STATUS_NOT_FOUND, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
-import { SEVERITY_LEVEL_CRITICAL, SEVERITY_LEVEL_HIGH } from 'ee/security_dashboard/constants';
+import {
+  SEVERITY_LEVEL_CRITICAL,
+  SEVERITY_LEVEL_HIGH,
+} from 'ee/vulnerability_management_domain/constants';
+import { REPORT_TYPES_DEFAULT_KEYS } from 'ee/security_dashboard/constants';
 import {
   buildDefaultScannerObject,
   DEFAULT_EPSS_VALUE,
+  GLOBAL_SEVERITY_STATUS_SCANNER_TYPES,
   getInvalidBranches,
   hasInvalidRules,
   humanizeInvalidBranchesError,
@@ -124,8 +129,6 @@ describe('buildDefaultScannerObject', () => {
     expect(scanner).toEqual({
       type: 'dependency_scanning',
       vulnerabilities_allowed: 0,
-      severity_levels: defaultSeverityLevels,
-      vulnerability_states: defaultVulnerabilityStates,
       vulnerability_attributes: {
         false_positive: false,
         fix_available: true,
@@ -133,6 +136,7 @@ describe('buildDefaultScannerObject', () => {
         epss_score: { operator: GREATER_THAN_OPERATOR, value: DEFAULT_EPSS_VALUE },
         enrichment_data_unavailable: { action: 'block' },
       },
+      is_malicious: true,
     });
   });
 
@@ -142,8 +146,6 @@ describe('buildDefaultScannerObject', () => {
     expect(scanner).toEqual({
       type: 'container_scanning',
       vulnerabilities_allowed: 0,
-      severity_levels: defaultSeverityLevels,
-      vulnerability_states: defaultVulnerabilityStates,
       vulnerability_attributes: {
         false_positive: false,
         fix_available: true,
@@ -151,6 +153,7 @@ describe('buildDefaultScannerObject', () => {
         epss_score: { operator: GREATER_THAN_OPERATOR, value: DEFAULT_EPSS_VALUE },
         enrichment_data_unavailable: { action: 'block' },
       },
+      is_malicious: true,
     });
   });
 
@@ -185,60 +188,45 @@ describe('buildDefaultScannerObject', () => {
     expect(b.vulnerability_attributes.epss_score.value).toBe(DEFAULT_EPSS_VALUE);
   });
 
-  it('does not mutate SCANNER_DEFAULT_ATTRIBUTES when instance is modified', () => {
-    const scanner = buildDefaultScannerObject('dependency_scanning');
-    scanner.vulnerability_attributes.known_exploited = false;
-    scanner.vulnerability_attributes.epss_score.value = 0;
+  describe('when instance is modified', () => {
+    it('does not mutate SCANNER_DEFAULT_ATTRIBUTES', () => {
+      const scanner = buildDefaultScannerObject('dependency_scanning');
+      scanner.vulnerability_attributes.known_exploited = false;
+      scanner.vulnerability_attributes.epss_score.value = 0;
 
-    // The module-level constant must remain untouched
-    const freshScanner = buildDefaultScannerObject('dependency_scanning');
-    expect(freshScanner.vulnerability_attributes.known_exploited).toBe(true);
-    expect(freshScanner.vulnerability_attributes.epss_score.value).toBe(DEFAULT_EPSS_VALUE);
+      // The module-level constant must remain untouched
+      const freshScanner = buildDefaultScannerObject('dependency_scanning');
+      expect(freshScanner.vulnerability_attributes.known_exploited).toBe(true);
+      expect(freshScanner.vulnerability_attributes.epss_score.value).toBe(DEFAULT_EPSS_VALUE);
+    });
   });
 
-  describe('is_malicious attribute (securityPoliciesMalwareAttribute flag)', () => {
-    const originalGon = window.gon;
+  describe('is_malicious attribute', () => {
+    it.each(['dependency_scanning', 'container_scanning'])(
+      'adds is_malicious: true to the %s scanner',
+      (type) => {
+        expect(buildDefaultScannerObject(type)).toMatchObject({ is_malicious: true });
+      },
+    );
 
-    afterEach(() => {
-      window.gon = originalGon;
-    });
+    it.each(['sast', 'secret_detection', 'dast'])(
+      'does not add is_malicious to the non-DS/CS %s scanner',
+      (type) => {
+        expect(buildDefaultScannerObject(type)).not.toHaveProperty('is_malicious');
+      },
+    );
+  });
 
-    describe('when the flag is off', () => {
-      it.each(['dependency_scanning', 'container_scanning', 'sast', 'secret_detection', 'dast'])(
-        'does not add is_malicious to the %s scanner when gon is unset',
-        (type) => {
-          window.gon = {};
-          expect(buildDefaultScannerObject(type)).not.toHaveProperty('is_malicious');
-        },
-      );
-
-      it.each(['dependency_scanning', 'container_scanning'])(
-        'does not add is_malicious to the %s scanner when the flag is explicitly false',
-        (type) => {
-          window.gon = { features: { securityPoliciesMalwareAttribute: false } };
-          expect(buildDefaultScannerObject(type)).not.toHaveProperty('is_malicious');
-        },
-      );
-    });
-
-    describe('when the flag is on', () => {
-      beforeEach(() => {
-        window.gon = { features: { securityPoliciesMalwareAttribute: true } };
+  describe('severity and status defaults', () => {
+    it.each(
+      REPORT_TYPES_DEFAULT_KEYS.filter(
+        (type) => !GLOBAL_SEVERITY_STATUS_SCANNER_TYPES.includes(type),
+      ),
+    )('adds them to the %s scanner', (type) => {
+      expect(buildDefaultScannerObject(type)).toMatchObject({
+        severity_levels: defaultSeverityLevels,
+        vulnerability_states: defaultVulnerabilityStates,
       });
-
-      it.each(['dependency_scanning', 'container_scanning'])(
-        'adds is_malicious: true to the %s scanner',
-        (type) => {
-          expect(buildDefaultScannerObject(type)).toMatchObject({ is_malicious: true });
-        },
-      );
-
-      it.each(['sast', 'secret_detection', 'dast'])(
-        'does not add is_malicious to the non-DS/CS %s scanner',
-        (type) => {
-          expect(buildDefaultScannerObject(type)).not.toHaveProperty('is_malicious');
-        },
-      );
     });
   });
 });
@@ -506,28 +494,40 @@ describe('invalidSeverities', () => {
 });
 
 describe('hasInvalidRules', () => {
-  it('creates an error when policy scanners are invalid', () => {
-    expect(hasInvalidRules([{ scanners: ['cluster_image_scanning'] }])).toBe(true);
+  describe('when policy scanners are invalid', () => {
+    it('creates an error', () => {
+      expect(hasInvalidRules([{ scanners: ['cluster_image_scanning'] }])).toBe(true);
+    });
   });
 
-  it('creates an error when policy severity_levels are invalid', () => {
-    expect(hasInvalidRules([{ severity_levels: ['non-existent'] }])).toBe(true);
+  describe('when policy severity_levels are invalid', () => {
+    it('creates an error', () => {
+      expect(hasInvalidRules([{ severity_levels: ['non-existent'] }])).toBe(true);
+    });
   });
 
-  it('creates an error when vulnerabilities_allowed are invalid', () => {
-    expect(hasInvalidRules([{ vulnerabilities_allowed: 'invalid' }])).toBe(true);
+  describe('when vulnerabilities_allowed are invalid', () => {
+    it('creates an error', () => {
+      expect(hasInvalidRules([{ vulnerabilities_allowed: 'invalid' }])).toBe(true);
+    });
   });
 
-  it('creates an error when vulnerability_states are invalid', () => {
-    expect(hasInvalidRules([{ vulnerability_states: ['invalid'] }])).toBe(true);
+  describe('when vulnerability_states are invalid', () => {
+    it('creates an error', () => {
+      expect(hasInvalidRules([{ vulnerability_states: ['invalid'] }])).toBe(true);
+    });
   });
 
-  it('creates an error when vulnerability_age is invalid', () => {
-    expect(hasInvalidRules([{ vulnerability_age: { operator: 'invalid' } }])).toBe(true);
+  describe('when vulnerability_age is invalid', () => {
+    it('creates an error', () => {
+      expect(hasInvalidRules([{ vulnerability_age: { operator: 'invalid' } }])).toBe(true);
+    });
   });
 
-  it('creates an error when vulnerability_attributes are invalid', () => {
-    expect(hasInvalidRules([{ vulnerability_attributes: [{ invalid: true }] }])).toBe(true);
+  describe('when vulnerability_attributes are invalid', () => {
+    it('creates an error', () => {
+      expect(hasInvalidRules([{ vulnerability_attributes: [{ invalid: true }] }])).toBe(true);
+    });
   });
 });
 
@@ -590,7 +590,7 @@ describe('invalidVulnerabilitiesAllowed', () => {
     ${[{ vulnerabilities_allowed: 1.1 }]}    | ${true}
     ${[{ vulnerabilities_allowed: -1 }]}     | ${true}
     ${[{ scanners: [] }]}                    | ${false}
-  `('returns $expectedResult when rules are set to $rules', ({ rules, expectedResult }) => {
+  `('returns $expectedResult for rules $rules', ({ rules, expectedResult }) => {
     expect(invalidVulnerabilitiesAllowed(rules)).toBe(expectedResult);
   });
 });
@@ -753,8 +753,12 @@ describe('invalidVulnerabilityAttributes', () => {
     const rulesWith = (scanners) => [{ type: 'scan_finding', scanners }];
 
     describe('hasMalwareEligibleScanner', () => {
-      it('is true when any rule has a dependency/container scanner', () => {
-        expect(hasMalwareEligibleScanner(rulesWith([{ type: 'dependency_scanning' }]))).toBe(true);
+      describe('when any rule has a dependency/container scanner', () => {
+        it('is true', () => {
+          expect(hasMalwareEligibleScanner(rulesWith([{ type: 'dependency_scanning' }]))).toBe(
+            true,
+          );
+        });
       });
 
       it('is false for non-eligible scanners and empty input', () => {
@@ -764,17 +768,23 @@ describe('invalidVulnerabilityAttributes', () => {
     });
 
     describe('hasMalwareBlockingEnabled', () => {
-      it('is true when any scanner enables is_malicious', () => {
-        expect(
-          hasMalwareBlockingEnabled(
-            rulesWith([{ type: 'dependency_scanning', is_malicious: true }]),
-          ),
-        ).toBe(true);
+      describe('when any scanner enables is_malicious', () => {
+        it('is true', () => {
+          expect(
+            hasMalwareBlockingEnabled(
+              rulesWith([{ type: 'dependency_scanning', is_malicious: true }]),
+            ),
+          ).toBe(true);
+        });
       });
 
-      it('is false when no scanner enables is_malicious', () => {
-        expect(hasMalwareBlockingEnabled(rulesWith([{ type: 'dependency_scanning' }]))).toBe(false);
-        expect(hasMalwareBlockingEnabled([])).toBe(false);
+      describe('when no scanner enables is_malicious', () => {
+        it('is false', () => {
+          expect(hasMalwareBlockingEnabled(rulesWith([{ type: 'dependency_scanning' }]))).toBe(
+            false,
+          );
+          expect(hasMalwareBlockingEnabled([])).toBe(false);
+        });
       });
     });
   });

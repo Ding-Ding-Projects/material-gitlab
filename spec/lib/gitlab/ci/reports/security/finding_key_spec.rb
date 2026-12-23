@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Reports::Security::FindingKey do
+RSpec.describe Gitlab::Ci::Reports::Security::FindingKey, feature_category: :vulnerability_management do
   using RSpec::Parameterized::TableSyntax
 
   describe '#==' do

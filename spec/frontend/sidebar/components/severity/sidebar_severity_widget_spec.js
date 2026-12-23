@@ -65,16 +65,24 @@ describe('SidebarSeverityWidget', () => {
     });
 
     describe('edit button', () => {
-      it('is rendered when `canUpdate` provided as `true`', () => {
-        createComponent();
+      describe('when `canUpdate` provided as `true`', () => {
+        beforeEach(() => {
+          createComponent();
+        });
 
-        expect(findEditBtn().exists()).toBe(true);
+        it('is rendered', () => {
+          expect(findEditBtn().exists()).toBe(true);
+        });
       });
 
-      it('is NOT rendered when `canUpdate` provided as `false`', () => {
-        createComponent({ canUpdate: false });
+      describe('when `canUpdate` provided as `false`', () => {
+        beforeEach(() => {
+          createComponent({ canUpdate: false });
+        });
 
-        expect(findEditBtn().exists()).toBe(false);
+        it('is NOT rendered', () => {
+          expect(findEditBtn().exists()).toBe(false);
+        });
       });
     });
   });
@@ -95,14 +103,19 @@ describe('SidebarSeverityWidget', () => {
       });
     });
 
-    it('shows error alert when severity update fails', async () => {
-      const mutationMock = jest.fn().mockRejectedValue('Something went wrong');
-      createComponent({ mutationMock });
+    describe('when severity update fails', () => {
+      let mutationMock;
 
-      findDropdown().vm.$emit('select', severity);
-      await waitForPromises();
+      beforeEach(async () => {
+        mutationMock = jest.fn().mockRejectedValue('Something went wrong');
+        createComponent({ mutationMock });
+        findDropdown().vm.$emit('select', severity);
+        await waitForPromises();
+      });
 
-      expect(createAlert).toHaveBeenCalled();
+      it('shows error alert', () => {
+        expect(createAlert).toHaveBeenCalled();
+      });
     });
 
     it('shows loading icon while updating', async () => {

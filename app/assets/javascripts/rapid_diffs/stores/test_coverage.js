@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import { createAlert } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import Poll from '~/lib/utils/poll';
 import { __ } from '~/locale';
 

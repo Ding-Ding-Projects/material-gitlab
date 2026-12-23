@@ -1,13 +1,22 @@
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import NetworkAccessSettings from 'ee/ai/settings/components/network_access_settings.vue';
 import DomainListCard from 'ee/ai/settings/components/domain_list_card.vue';
+import { DATA_PRIVACY_HEADINGS_DEFAULT } from 'ee/ai/settings/constants';
 
 describe('NetworkAccessSettings', () => {
   let wrapper;
 
-  const createComponent = ({ props = {} } = {}) => {
+  const createComponent = ({ props = {}, headings } = {}) => {
     wrapper = shallowMountExtended(NetworkAccessSettings, {
-      propsData: { ...props },
+      propsData: {
+        includeRecommendedAllowedDomains: true,
+        allowAllUnixSockets: false,
+        allowProjectExtension: true,
+        ...props,
+      },
+      provide: headings
+        ? { dataPrivacyHeadings: { ...DATA_PRIVACY_HEADINGS_DEFAULT, ...headings } }
+        : {},
     });
   };
 
@@ -50,6 +59,54 @@ describe('NetworkAccessSettings', () => {
       expect(subheadings.at(0).classes()).toContain('gl-heading-5');
       expect(subheadings.at(1).classes()).toContain('gl-heading-5');
     });
+
+    it('renders the heading at the provided level and keeps subheadings one level below', () => {
+      createComponent({
+        headings: { networkAccessHeadingTag: 'h2', networkAccessHeadingClass: 'gl-heading-1' },
+      });
+
+      expect(wrapper.find('h2').classes()).toContain('gl-heading-1');
+      expect(wrapper.findAll('h3')).toHaveLength(2);
+      expect(findDomainListCards().wrappers.map((c) => c.props('titleTag'))).toEqual(['h4', 'h4']);
+    });
+
+    it('renders the domain list titles as headings by default', () => {
+      expect(wrapper.findAll('h4').wrappers.map((h) => h.text())).toEqual([
+        'Allowed domains',
+        'Blocked domains',
+      ]);
+    });
+
+    it('renders the domain list titles as labels with labelDomainLists', () => {
+      createComponent({ headings: { labelDomainLists: true } });
+
+      expect(wrapper.findAll('h4')).toHaveLength(0);
+      expect(wrapper.findAll('p.gl-font-bold').wrappers.map((p) => p.text())).toEqual([
+        'Allowed domains',
+        'Blocked domains',
+      ]);
+    });
+
+    it('renders the list card titles one level below the h4 domain list headings by default', () => {
+      expect(findDomainListCards().wrappers.map((c) => c.props('titleTag'))).toEqual(['h5', 'h5']);
+    });
+
+    it.each([
+      ['h2', 'h3'],
+      ['h3', 'h4'],
+    ])(
+      'renders the list card titles one level below a %s heading with labelDomainLists',
+      (headingTag, titleTag) => {
+        createComponent({
+          headings: { networkAccessHeadingTag: headingTag, labelDomainLists: true },
+        });
+
+        expect(findDomainListCards().wrappers.map((c) => c.props('titleTag'))).toEqual([
+          titleTag,
+          titleTag,
+        ]);
+      },
+    );
   });
 
   describe('DomainListCard instances', () => {
@@ -96,11 +153,15 @@ describe('NetworkAccessSettings', () => {
       expect(findDenylistCard().props('groupFullPath')).toBeNull();
     });
 
-    it('passes groupFullPath to both cards when provided', () => {
-      createComponent({ props: { groupFullPath: 'my-group' } });
+    describe('when groupFullPath is provided', () => {
+      beforeEach(() => {
+        createComponent({ props: { groupFullPath: 'my-group' } });
+      });
 
-      expect(findAllowlistCard().props('groupFullPath')).toBe('my-group');
-      expect(findDenylistCard().props('groupFullPath')).toBe('my-group');
+      it('passes groupFullPath to both cards', () => {
+        expect(findAllowlistCard().props('groupFullPath')).toBe('my-group');
+        expect(findDenylistCard().props('groupFullPath')).toBe('my-group');
+      });
     });
   });
 });

@@ -48,7 +48,7 @@ RSpec.describe IncidentManagement::OncallRotations::EditService, feature_categor
       let(:params) { rotation_params(participants: oncall_rotation.participants.to_a.push(participant_to_add)) }
 
       it 'adds the participant to the rotation' do
-        subject
+        execute
 
         attributes_to_match = participant_to_add.attributes.except('id', 'project_id')
 
@@ -56,7 +56,7 @@ RSpec.describe IncidentManagement::OncallRotations::EditService, feature_categor
       end
 
       it 'updates the rotation updated_at' do
-        expect { subject }.to change { oncall_rotation.updated_at }
+        expect { execute }.to change { oncall_rotation.updated_at }
       end
 
       context 'new participant has a validation error' do
@@ -71,7 +71,7 @@ RSpec.describe IncidentManagement::OncallRotations::EditService, feature_categor
         let(:params) { rotation_params(edit_params: rotation_edit_params, participants: oncall_rotation.participants.to_a.push(participant_to_add)) }
 
         it 'does not add the participant' do
-          expect { subject }.not_to change { IncidentManagement::OncallParticipant.count }
+          expect { execute }.not_to change { IncidentManagement::OncallParticipant.count }
         end
 
         it_behaves_like 'error response', "Name can't be blank"
@@ -108,7 +108,7 @@ RSpec.describe IncidentManagement::OncallRotations::EditService, feature_categor
       it_behaves_like 'error response', 'A participant has insufficient permissions to access the project'
 
       it 'does not modify the rotation' do
-        expect { subject }.not_to change { oncall_rotation.participants.reload }
+        expect { execute }.not_to change { oncall_rotation.participants.reload }
       end
     end
 
@@ -118,10 +118,10 @@ RSpec.describe IncidentManagement::OncallRotations::EditService, feature_categor
       let(:params) { rotation_params(participants: [participant_to_keep]) }
 
       it 'soft-removes the participant from the rotation' do
-        subject
+        execute
 
-        expect(participant_to_remove.reload.is_removed).to eq(true)
-        expect(participant_to_keep.reload.is_removed).to eq(false)
+        expect(participant_to_remove.reload.is_removed).to be(true)
+        expect(participant_to_keep.reload.is_removed).to be(false)
       end
     end
 
@@ -129,7 +129,7 @@ RSpec.describe IncidentManagement::OncallRotations::EditService, feature_categor
       let(:params) { rotation_params(participants: []) }
 
       it 'soft-deletes all the rotation participants' do
-        subject
+        execute
 
         expect(oncall_rotation.participants.not_removed).to be_empty
         expect(oncall_rotation.participants.removed).to eq(oncall_rotation.participants)
@@ -140,7 +140,7 @@ RSpec.describe IncidentManagement::OncallRotations::EditService, feature_categor
       let(:params) { rotation_params(participants: nil) }
 
       it 'does not modify the participants' do
-        subject
+        execute
 
         expect(oncall_rotation.participants.not_removed).to eq(oncall_rotation.participants)
         expect(oncall_rotation.participants.removed).to be_empty
@@ -151,7 +151,7 @@ RSpec.describe IncidentManagement::OncallRotations::EditService, feature_categor
       let(:params) { { name: 'Changed rotation', length: 7, length_unit: 'days', starts_at: 1.week.from_now.change(sec: 0), ends_at: 1.month.from_now.change(sec: 0) } }
 
       it 'updates the rotation to match the params' do
-        subject
+        execute
 
         expect(oncall_rotation.reload).to have_attributes(params)
       end
@@ -161,10 +161,35 @@ RSpec.describe IncidentManagement::OncallRotations::EditService, feature_categor
 
         it_behaves_like 'error response', "Name can't be blank"
 
-        it 'updates the rotation to match the params' do
-          subject
+        it 'does not update the rotation' do
+          execute
 
           expect(oncall_rotation.reload).not_to have_attributes(params)
+        end
+      end
+
+      context 'with a length over the maximum' do
+        let(:params) { { length: 53, length_unit: 'weeks' } }
+
+        it_behaves_like 'error response', 'Rotation length must be at most 52 weeks'
+
+        it 'does not modify the rotation' do
+          expect { execute }.not_to change { oncall_rotation.reload.length }
+        end
+      end
+
+      context 'when adding an active period to a rotation already over the maximum' do
+        let(:params) { { active_period_start: '08:00', active_period_end: '17:00' } }
+
+        before do
+          # Bypasses validation to mimic rows persisted before the maximum existed.
+          oncall_rotation.update_columns(length: 1000, length_unit: IncidentManagement::OncallRotation.length_units[:weeks])
+        end
+
+        it_behaves_like 'error response', 'Rotation length must be at most 52 weeks'
+
+        it 'does not modify the rotation' do
+          expect { execute }.not_to change { oncall_rotation.reload.attributes }
         end
       end
     end

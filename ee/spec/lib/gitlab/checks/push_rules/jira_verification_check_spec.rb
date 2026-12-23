@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Checks::PushRules::JiraVerificationCheck, feature_category: :source_code_management do
+  using RSpec::Parameterized::TableSyntax
+
   include_context 'changes access checks context'
 
   let(:push_rule) { create(:push_rule) }
@@ -34,7 +36,7 @@ RSpec.describe Gitlab::Checks::PushRules::JiraVerificationCheck, feature_categor
         allow(commit).to receive_messages(safe_message: message, id: id)
         allow(changes_access).to receive(:single_change_accesses).and_return([single_change_access])
         allow(single_change_access).to receive(:commits).and_return([commit])
-        allow(checker).to receive(:any_jira_check_enabled?).and_return(true)
+        allow(checker).to receive_messages(any_jira_check_enabled?: true, jira_exists_check_enabled?: true)
         allow(checker).to receive(:extract_jira_issue_keys).with(message).and_return([])
       end
     end
@@ -152,11 +154,34 @@ RSpec.describe Gitlab::Checks::PushRules::JiraVerificationCheck, feature_categor
             allow(checker).to receive(:extract_jira_issue_keys).and_return([])
           end
 
-          it 'raises ForbiddenError' do
-            expect { checker.validate! }.to raise_error(
-              Gitlab::GitAccess::ForbiddenError,
-              'No Jira issue found in commit message'
-            )
+          where(:exists_check, :assignee_check, :status_check, :blocked) do
+            true  | false | false | true
+            true  | true  | false | true
+            true  | false | true  | true
+            true  | true  | true  | true
+            false | true  | false | false
+            false | false | true  | false
+            false | true  | true  | false
+          end
+
+          with_them do
+            it 'blocks the push only when the exists check is enabled' do
+              allow(checker).to receive_messages(
+                jira_exists_check_enabled?: exists_check,
+                jira_assignee_check_enabled?: assignee_check,
+                jira_status_check_enabled?: status_check
+              )
+
+              if blocked
+                expect { checker.validate! }.to raise_error(
+                  Gitlab::GitAccess::ForbiddenError,
+                  'No Jira issue found in commit message'
+                )
+              else
+                expect(checker).not_to receive(:find_jira_issue)
+                expect { checker.validate! }.not_to raise_error
+              end
+            end
           end
         end
 
@@ -631,16 +656,53 @@ RSpec.describe Gitlab::Checks::PushRules::JiraVerificationCheck, feature_categor
           allow(checker).to receive(:extract_jira_issue_keys).with('Fix issue ABC-123').and_return([])
         end
 
-        it 'raises ForbiddenError without calling find_jira_issue' do
-          expect(checker).not_to receive(:find_jira_issue)
-          expect(checker).not_to receive(:verify_issue_exists)
-          expect(checker).not_to receive(:verify_assignee)
-          expect(checker).not_to receive(:verify_status)
+        context 'when jira_exists_check is enabled' do
+          before do
+            allow(checker).to receive_messages(
+              jira_exists_check_enabled?: true,
+              jira_assignee_check_enabled?: true,
+              jira_status_check_enabled?: true
+            )
+          end
 
-          expect { checker.send(:jira_verification_check, commit) }.to raise_error(
-            Gitlab::GitAccess::ForbiddenError,
-            'No Jira issue found in commit message'
-          )
+          it 'raises ForbiddenError without calling find_jira_issue' do
+            expect(checker).not_to receive(:find_jira_issue)
+            expect(checker).not_to receive(:verify_issue_exists)
+            expect(checker).not_to receive(:verify_assignee)
+            expect(checker).not_to receive(:verify_status)
+
+            expect { checker.send(:jira_verification_check, commit) }.to raise_error(
+              Gitlab::GitAccess::ForbiddenError,
+              'No Jira issue found in commit message'
+            )
+          end
+        end
+
+        context 'when jira_exists_check is disabled' do
+          where(:assignee_check, :status_check) do
+            true  | false
+            false | true
+            true  | true
+          end
+
+          with_them do
+            before do
+              allow(checker).to receive_messages(
+                jira_exists_check_enabled?: false,
+                jira_assignee_check_enabled?: assignee_check,
+                jira_status_check_enabled?: status_check
+              )
+            end
+
+            it 'allows the commit without calling Jira or any verification' do
+              expect(checker).not_to receive(:find_jira_issue)
+              expect(checker).not_to receive(:verify_issue_exists)
+              expect(checker).not_to receive(:verify_assignee)
+              expect(checker).not_to receive(:verify_status)
+
+              expect { checker.send(:jira_verification_check, commit) }.not_to raise_error
+            end
+          end
         end
       end
 
@@ -1502,7 +1564,8 @@ RSpec.describe Gitlab::Checks::PushRules::JiraVerificationCheck, feature_categor
     subject(:checker) { described_class.new(mock_changes_access) }
 
     before do
-      allow(::Integrations::Jira).to receive(:instance_level).and_return(instance_integration)
+      allow(::Integrations::Jira).to receive(:instance_level).with(project.organization)
+        .and_return(instance_integration)
     end
 
     context 'when project has direct integration' do

@@ -28,9 +28,9 @@ export const getStorageTabMetadata = ({
     title: __('Storage'),
     hash: '#storage-quota-tab',
     testid: 'storage-tab',
-    featureCategory: 'consumables_cost_management',
+    featureCategory: 'usage_visibility',
     component: {
-      name: 'NamespaceStorageTab',
+      name: 'StorageUsageTab',
       provide: parseProvideData(el),
       apolloProvider,
       render(createElement) {

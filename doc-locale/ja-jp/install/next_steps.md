@@ -1,7 +1,7 @@
 ---
 stage: GitLab Delivery
 group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: GitLabインストール後の手順
 ---
 
@@ -28,7 +28,7 @@ GitLabをインストールした後、インストール中に設定したURL�
 ## GitLab Duo {#gitlab-duo}
 
 - [GitLab Duo](../user/gitlab_duo/_index.md): GitLabが提供するAIネイティブな機能と、それらを有効にする方法について説明します。
-- [GitLab Duo Self-Hosted](../administration/gitlab_duo_self_hosted/_index.md): お好みのGitLabがサポートする大規模言語モデル（LLM）を使用するために、GitLab Duo Self-HostedをDeployします。
+- [GitLab Duo Self-Hosted](../administration/gitlab_duo_self_hosted/_index.md): GitLabでサポートされているお好みのLLMを使用するために、GitLab Duo Self-Hostedをデプロイします。
 - [GitLab Duo data usage](../user/gitlab_duo/data_usage.md)（GitLab Duoのデータ使用量）: GitLabがAIデータのプライバシーをどのように処理するかについて説明します。
 
 ## CI/CD（Runner） {#cicd-runner}
@@ -40,7 +40,7 @@ GitLabをインストールした後、インストール中に設定したURL�
 - [コンテナレジストリ](../administration/packages/container_registry.md): 各GitLabプロジェクトのコンテナイメージを保存するための統合コンテナレジストリ。
 - [GitLab依存プロキシ](../administration/packages/dependency_proxy.md): より高速で信頼性の高いビルドのために、Docker Hubからコンテナイメージをキャッシュできるよう、依存プロキシを設定します。
 
-## ページ {#pages}
+## Pages {#pages}
 
 - [GitLab Pages](../user/project/pages/_index.md): 静的ウェブサイトをGitLabのリポジトリから直接公開します。
 

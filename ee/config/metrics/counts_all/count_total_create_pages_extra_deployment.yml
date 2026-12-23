@@ -1,7 +1,7 @@
 ---
 key_path: counts.count_total_create_pages_extra_deployment
 description: Total count of Pages extra deployments created
-product_group: knowledge
+product_group: planner_intelligence
 product_categories:
 - pages
 performance_indicator_type: []

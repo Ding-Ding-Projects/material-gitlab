@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe SessionsController, type: :request, feature_category: :system_access do
+RSpec.describe SessionsController, feature_category: :system_access do
   include Authn::WebauthnSpecHelpers
   include SessionHelpers
 
@@ -213,52 +213,13 @@ RSpec.describe SessionsController, type: :request, feature_category: :system_acc
         expect(response).to redirect_to(root_path)
       end
     end
-
-    context 'when on a Dedicated instance' do
-      before do
-        stub_application_setting(gitlab_dedicated_instance: true)
-        stub_application_setting(admin_mode: false)
-        allow(Group).to receive(:exists?).and_return(false)
-      end
-
-      it 'redirects to root path' do
-        sign_in_as(admin)
-
-        expect(response).to redirect_to(root_path)
-      end
-    end
-  end
-
-  describe 'read-only organization enforcement exemption' do
-    let_it_be_with_reload(:organization) { create(:organization) }
-    let_it_be_with_reload(:user) { create(:user) }
-
-    before do
-      organization.start_read_only(read_only_reason: 'migration')
-      organization.confirm_read_only
-      stub_current_organization(organization.reload)
-    end
-
-    it 'does not block POST /users/sign_in (session creation)' do
-      post user_session_path, params: { user: { login: 'any', password: 'any' } }
-
-      expect(flash[:alert].to_s).not_to include('read-only mode')
-    end
-
-    it 'does not block POST /users/sign_out (session destruction)' do
-      sign_in(user)
-
-      post destroy_user_session_path
-
-      expect(flash[:alert].to_s).not_to include('read-only mode')
-    end
   end
 
   describe 'private methods' do
     context 'with .passwordless_passkey_params' do
       before do
         allow_next_instance_of(described_class) do |instance|
-          allow(instance).to receive(:render).with('devise/sessions/passkeys')
+          allow(instance).to receive(:render)
         end
       end
 

@@ -4,25 +4,26 @@ require 'spec_helper'
 
 # rubocop:disable RSpec/FactoryBot/AvoidCreate -- Need to persist models
 RSpec.describe AuditEvents::LegacyDestinationSyncHelper, feature_category: :audit_events do
+  let_it_be(:group) { create(:group) }
   let(:helper) { Class.new { include AuditEvents::LegacyDestinationSyncHelper }.new }
 
   describe '#create_stream_destination' do
     context 'when feature flag is enabled' do
       describe 'http destinations' do
         context 'when instance level' do
-          let!(:header) do
-            create(:instance_audit_events_streaming_header,
-              key: 'Custom-Header',
-              value: 'test-value',
-              active: true)
-          end
-
           let!(:source) do
             create(:instance_external_audit_event_destination,
               name: 'test-destination',
               verification_token: 'a' * 16,
-              destination_url: 'https://example.com/webhook',
-              headers: [header])
+              destination_url: 'https://example.com/webhook')
+          end
+
+          let!(:header) do
+            create(:instance_audit_events_streaming_header,
+              key: 'Custom-Header',
+              value: 'test-value',
+              active: true,
+              instance_external_audit_event_destination: source)
           end
 
           let!(:event_type_filter) do
@@ -61,25 +62,23 @@ RSpec.describe AuditEvents::LegacyDestinationSyncHelper, feature_category: :audi
         end
 
         context 'when group level' do
-          let(:group) { create(:group) }
-
-          let!(:header) do
-            create(:audit_events_streaming_header,
-              key: 'Custom-Header',
-              value: 'test-value',
-              active: true)
-          end
-
-          let!(:source) do
+          let_it_be_with_reload(:source) do
             create(:external_audit_event_destination,
               name: 'test-destination',
               group: group,
               verification_token: 'a' * 16,
-              destination_url: 'https://example.com/webhook',
-              headers: [header])
+              destination_url: 'https://example.com/webhook')
           end
 
-          let!(:event_type_filter) do
+          let_it_be(:header) do
+            create(:audit_events_streaming_header,
+              key: 'Custom-Header',
+              value: 'test-value',
+              active: true,
+              external_audit_event_destination: source)
+          end
+
+          let_it_be(:event_type_filter) do
             create(:audit_events_streaming_event_type_filter,
               external_audit_event_destination: source,
               audit_event_type: 'user_created')
@@ -158,8 +157,6 @@ RSpec.describe AuditEvents::LegacyDestinationSyncHelper, feature_category: :audi
         end
 
         context 'when group level' do
-          let(:group) { create(:group) }
-
           let!(:source) do
             create(:amazon_s3_configuration,
               name: 'test-destination',
@@ -220,8 +217,6 @@ RSpec.describe AuditEvents::LegacyDestinationSyncHelper, feature_category: :audi
         end
 
         context 'when group level' do
-          let(:group) { create(:group) }
-
           let!(:source) do
             create(:google_cloud_logging_configuration,
               name: 'test-destination',
@@ -253,7 +248,6 @@ RSpec.describe AuditEvents::LegacyDestinationSyncHelper, feature_category: :audi
       end
 
       context 'when an error occurs during creation' do
-        let(:group) { create(:group) }
         let(:source) { create(:external_audit_event_destination, group: group) }
         let(:mock_destination) { build(:audit_events_group_external_streaming_destination, group: group) }
 
@@ -286,19 +280,19 @@ RSpec.describe AuditEvents::LegacyDestinationSyncHelper, feature_category: :audi
     context 'when feature flag is enabled' do
       describe 'http destinations' do
         context 'when instance level' do
-          let!(:header) do
-            create(:instance_audit_events_streaming_header,
-              key: 'Custom-Header',
-              value: 'test-value',
-              active: true)
-          end
-
           let!(:legacy_destination) do
             create(:instance_external_audit_event_destination,
               name: 'test-stream_destination',
               verification_token: 'a' * 16,
-              destination_url: 'https://example.com/webhook',
-              headers: [header])
+              destination_url: 'https://example.com/webhook')
+          end
+
+          let!(:header) do
+            create(:instance_audit_events_streaming_header,
+              key: 'Custom-Header',
+              value: 'test-value',
+              active: true,
+              instance_external_audit_event_destination: legacy_destination)
           end
 
           let(:stream_destination) do
@@ -333,8 +327,6 @@ RSpec.describe AuditEvents::LegacyDestinationSyncHelper, feature_category: :audi
         end
 
         context 'when group level' do
-          let(:group) { create(:group) }
-
           let!(:legacy_destination) do
             create(:external_audit_event_destination,
               name: 'test-stream_destination',
@@ -407,8 +399,6 @@ RSpec.describe AuditEvents::LegacyDestinationSyncHelper, feature_category: :audi
         end
 
         context 'when group level' do
-          let(:group) { create(:group) }
-
           let!(:legacy_destination) do
             create(:amazon_s3_configuration,
               name: 'test-stream_destination',
@@ -486,8 +476,6 @@ RSpec.describe AuditEvents::LegacyDestinationSyncHelper, feature_category: :audi
         end
 
         context 'when group level' do
-          let(:group) { create(:group) }
-
           let!(:legacy_destination) do
             create(:google_cloud_logging_configuration,
               name: 'test-stream_destination',
@@ -529,7 +517,6 @@ RSpec.describe AuditEvents::LegacyDestinationSyncHelper, feature_category: :audi
       end
 
       context 'when an error occurs during update' do
-        let(:group) { create(:group) }
         let(:source) { create(:external_audit_event_destination, group: group) }
         let(:mock_destination) { create(:audit_events_group_external_streaming_destination, group: group) }
 

@@ -1,8 +1,9 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
-import { GlLabel, GlSprintf } from '@gitlab/ui';
+import { GlLabel, GlLink, GlSprintf } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
+import waitForPromises from 'helpers/wait_for_promises';
 import MergeRequest from '~/merge_request_dashboard/components/merge_request.vue';
 import StatusBadge from '~/merge_request_dashboard/components/status_badge.vue';
 import CiIcon from '~/vue_shared/components/ci_icon/ci_icon.vue';
@@ -20,7 +21,11 @@ describe('Merge request dashboard merge request component', () => {
   function createComponent(
     mergeRequest = {},
     newMergeRequestIds = [],
-    { isShowingLabels = false, stubs = {} } = {},
+    {
+      isShowingLabels = false,
+      stubs = {},
+      diffStatsSummary = { fileCount: 1, additions: 100, deletions: 50 },
+    } = {},
   ) {
     const mockApollo = createMockApollo([
       [
@@ -29,11 +34,7 @@ describe('Merge request dashboard merge request component', () => {
           data: {
             mergeRequest: {
               id: 1,
-              diffStatsSummary: {
-                fileCount: 1,
-                additions: 100,
-                deletions: 50,
-              },
+              diffStatsSummary,
             },
           },
         }),
@@ -57,9 +58,10 @@ describe('Merge request dashboard merge request component', () => {
           state: 'opened',
           reference: '!123456',
           title: 'Merge request title',
+          webPath: '/gitlab-org/gitlab/-/merge_requests/123456',
           author: {
             name: 'John Smith',
-            webUrl: 'https://gitlab.com/root',
+            webPath: '/root',
           },
           milestone: {
             id: 'gid://gitlab/Milestone/10',
@@ -138,6 +140,31 @@ describe('Merge request dashboard merge request component', () => {
     expect(wrapper.element).toMatchSnapshot();
   });
 
+  describe('diff stats', () => {
+    const findAdditions = () => wrapper.findByTestId('diff-stats-additions');
+    const findDeletions = () => wrapper.findByTestId('diff-stats-deletions');
+
+    it.each`
+      additions | deletions | added    | removed
+      ${100}    | ${50}     | ${true}  | ${true}
+      ${100}    | ${0}      | ${true}  | ${false}
+      ${0}      | ${50}     | ${false} | ${true}
+      ${0}      | ${0}      | ${false} | ${false}
+    `(
+      'shows only non-zero line changes for $additions additions and $deletions deletions',
+      async ({ additions, deletions, added, removed }) => {
+        createComponent({}, [], {
+          stubs: { GlSprintf },
+          diffStatsSummary: { fileCount: 1, additions, deletions },
+        });
+        await waitForPromises();
+
+        expect(findAdditions().exists()).toBe(added);
+        expect(findDeletions().exists()).toBe(removed);
+      },
+    );
+  });
+
   it('renders CI icon for headPipeline', () => {
     createComponent({
       headPipeline: {
@@ -166,32 +193,58 @@ describe('Merge request dashboard merge request component', () => {
     expect(wrapper.findComponent(StatusBadge).exists()).toBe(true);
   });
 
-  it.each`
+  describe.each`
     state       | exists   | test
     ${'opened'} | ${true}  | ${'renders'}
     ${'closed'} | ${false} | ${'does not render'}
     ${'merged'} | ${false} | ${'does not render'}
-  `('$test broken badge when state is $state', ({ state, exists }) => {
-    createComponent({ state });
+  `('when state is $state', ({ state, exists, test }) => {
+    beforeEach(() => {
+      createComponent({ state });
+    });
 
-    expect(findBrokenBadge().exists()).toBe(exists);
+    it(`${test} broken badge`, () => {
+      expect(findBrokenBadge().exists()).toBe(exists);
+    });
   });
 
-  it.each`
+  describe.each`
     isShowingLabels | exists   | existsText
     ${false}        | ${false} | ${'does not render'}
     ${true}         | ${true}  | ${'renders'}
-  `('$existsText when isShowingLabels is $isShowingLabels', ({ exists, isShowingLabels }) => {
-    createComponent({}, [], { isShowingLabels });
+  `('when isShowingLabels is $isShowingLabels', ({ exists, isShowingLabels, existsText }) => {
+    beforeEach(() => {
+      createComponent({}, [], { isShowingLabels });
+    });
 
-    expect(wrapper.findByTestId('labels-container').exists()).toBe(exists);
-    expect(wrapper.findComponent(GlLabel).exists()).toBe(exists);
+    it(`${existsText} labels`, () => {
+      expect(wrapper.findByTestId('labels-container').exists()).toBe(exists);
+      expect(wrapper.findComponent(GlLabel).exists()).toBe(exists);
+    });
   });
 
-  it('sets background when newMergeRequestIds includes the merge request ID', () => {
-    createComponent({}, [1]);
+  describe('when newMergeRequestIds includes the merge request ID', () => {
+    beforeEach(() => {
+      createComponent({}, [1]);
+    });
 
-    expect(wrapper.classes()).toContain('gl-bg-green-50');
+    it('sets background', () => {
+      expect(wrapper.classes()).toContain('gl-bg-feedback-success');
+    });
+  });
+
+  it('links the title to the merge request `webPath`', () => {
+    createComponent();
+
+    expect(wrapper.findComponent(GlLink).attributes('href')).toBe(
+      '/gitlab-org/gitlab/-/merge_requests/123456',
+    );
+  });
+
+  it('links the author to their `webPath`', () => {
+    createComponent({}, [], { stubs: { GlSprintf } });
+
+    expect(wrapper.find('.js-user-link').attributes('href')).toBe('/root');
   });
 
   describe('milestone', () => {
@@ -209,31 +262,43 @@ describe('Merge request dashboard merge request component', () => {
       });
     });
 
-    it('does not render milestone link when milestone is absent', () => {
-      createComponent({ milestone: null }, [], { stubs: { GlSprintf } });
+    describe('when milestone is absent', () => {
+      beforeEach(() => {
+        createComponent({ milestone: null }, [], { stubs: { GlSprintf } });
+      });
 
-      expect(findMilestoneLink().exists()).toBe(false);
+      it('does not render milestone link', () => {
+        expect(findMilestoneLink().exists()).toBe(false);
+      });
     });
   });
 
-  it('renders reviewer updated at when reviewer is current user and has mergeRequestInteraction.updatedAt', () => {
-    window.gon = { current_user_id: 1 };
+  describe('when reviewer is current user and has mergeRequestInteraction.updatedAt', () => {
+    beforeEach(() => {
+      window.gon = { current_user_id: 1 };
 
-    createComponent({});
+      createComponent({});
+    });
 
-    const reviewerUpdatedAt = wrapper.findComponentByTestId('reviewer-updated-at');
+    it('renders reviewer updated at', () => {
+      const reviewerUpdatedAt = wrapper.findComponentByTestId('reviewer-updated-at');
 
-    expect(reviewerUpdatedAt.exists()).toBe(true);
-    expect(reviewerUpdatedAt.props('time')).toBe('2024-04-22T10:13:09Z');
+      expect(reviewerUpdatedAt.exists()).toBe(true);
+      expect(reviewerUpdatedAt.props('time')).toBe('2024-04-22T10:13:09Z');
+    });
   });
 
-  it('does not renders reviewer updated at when reviewer is not current user', () => {
-    window.gon = { current_user_id: 2 };
+  describe('when reviewer is not current user', () => {
+    beforeEach(() => {
+      window.gon = { current_user_id: 2 };
 
-    createComponent({});
+      createComponent({});
+    });
 
-    const reviewerUpdatedAt = wrapper.findByTestId('reviewer-updated-at');
+    it('does not render reviewer updated at', () => {
+      const reviewerUpdatedAt = wrapper.findByTestId('reviewer-updated-at');
 
-    expect(reviewerUpdatedAt.exists()).toBe(false);
+      expect(reviewerUpdatedAt.exists()).toBe(false);
+    });
   });
 });

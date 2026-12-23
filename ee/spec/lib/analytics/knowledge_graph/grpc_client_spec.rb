@@ -7,11 +7,11 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
   let_it_be(:group) { create(:group) }
 
   let(:endpoint) { 'localhost:50054' }
-  let(:grpc_stub) { instance_double(Gkg::V1::KnowledgeGraphService::Stub) }
+  let(:grpc_stub) { instance_double(::Orbit::V1::OrbitService::Stub) }
   let(:source_type) { Analytics::KnowledgeGraph::SourceType::REST }
   let(:request_context) { Analytics::KnowledgeGraph::RequestContext.new(source_type: source_type) }
 
-  subject(:client) { described_class.new(endpoint: endpoint) }
+  subject(:client) { described_class.new(user: user, request_context: request_context, endpoint: endpoint) }
 
   before_all do
     group.add_reporter(user)
@@ -27,6 +27,35 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
     allow(Analytics::KnowledgeGraph::JwtAuth).to receive(:authorization_header).and_return('Bearer test-token')
   end
 
+  describe '#initialize' do
+    it 'raises ArgumentError when user is nil' do
+      expect { described_class.new(user: nil, endpoint: endpoint) }
+        .to raise_error(ArgumentError, 'user is required')
+    end
+
+    it 'raises ArgumentError when user is omitted' do
+      expect { described_class.new(endpoint: endpoint) }
+        .to raise_error(ArgumentError)
+    end
+  end
+
+  describe '.query_language' do
+    it 'defaults to GQL', :aggregate_failures do
+      expect(described_class.query_language).to eq(:QUERY_LANGUAGE_GQL)
+      expect(described_class.query_language(nil)).to eq(:QUERY_LANGUAGE_GQL)
+      expect(described_class.query_language('')).to eq(:QUERY_LANGUAGE_GQL)
+    end
+
+    it 'maps a language name to its proto value' do
+      expect(described_class.query_language('gql')).to eq(:QUERY_LANGUAGE_GQL)
+    end
+
+    it 'rejects an unknown language, including the removed JSON DSL' do
+      expect { described_class.query_language('json') }
+        .to raise_error(ArgumentError, 'Unknown Orbit query language: json')
+    end
+  end
+
   describe '.stub' do
     before do
       allow(described_class).to receive(:stub).and_call_original
@@ -40,13 +69,13 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
     it 'caches stubs per endpoint' do
       channel = instance_double(GRPC::Core::Channel, target: endpoint, close: nil)
       allow(GRPC::ClientStub).to receive(:setup_channel).and_return(channel)
-      allow(Gkg::V1::KnowledgeGraphService::Stub).to receive(:new).and_return(grpc_stub)
+      allow(::Orbit::V1::OrbitService::Stub).to receive(:new).and_return(grpc_stub)
 
       stub_a = described_class.stub(endpoint)
       stub_b = described_class.stub(endpoint)
 
       expect(stub_a).to equal(stub_b)
-      expect(Gkg::V1::KnowledgeGraphService::Stub).to have_received(:new).once
+      expect(::Orbit::V1::OrbitService::Stub).to have_received(:new).once
     end
   end
 
@@ -61,7 +90,7 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
 
       channel = instance_double(GRPC::Core::Channel, target: endpoint, close: nil)
       allow(GRPC::ClientStub).to receive(:setup_channel).and_return(channel)
-      allow(Gkg::V1::KnowledgeGraphService::Stub).to receive(:new).and_return(grpc_stub)
+      allow(::Orbit::V1::OrbitService::Stub).to receive(:new).and_return(grpc_stub)
 
       described_class.stub(endpoint)
       described_class.clear_stubs!
@@ -74,6 +103,28 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
       described_class.send(:instance_variable_set, :@stubs, nil)
 
       expect { described_class.clear_stubs! }.not_to raise_error
+    end
+  end
+
+  describe '.base_metadata' do
+    it 'returns the web client name and the correlation id' do
+      Labkit::Correlation::CorrelationId.use_id('orbit-cid') do
+        expect(described_class.base_metadata).to eq(
+          'client_name' => 'gitlab-web', 'x-gitlab-correlation-id' => 'orbit-cid'
+        )
+      end
+    end
+
+    it 'returns the Sidekiq client name in Sidekiq' do
+      allow(Gitlab::Runtime).to receive(:sidekiq?).and_return(true)
+
+      expect(described_class.base_metadata).to include('client_name' => 'gitlab-sidekiq')
+    end
+
+    it 'omits the correlation id when there is none' do
+      allow(Labkit::Correlation::CorrelationId).to receive(:current_id).and_return(nil)
+
+      expect(described_class.base_metadata).to eq('client_name' => 'gitlab-web')
     end
   end
 
@@ -229,21 +280,45 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
     end
   end
 
+  describe 'ConnectionError#client_error?' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:grpc_code, :expected) do
+      GRPC::Core::StatusCodes::INVALID_ARGUMENT    | true
+      GRPC::Core::StatusCodes::NOT_FOUND           | true
+      GRPC::Core::StatusCodes::FAILED_PRECONDITION | true
+      GRPC::Core::StatusCodes::UNAVAILABLE         | false
+      GRPC::Core::StatusCodes::INTERNAL            | false
+      GRPC::Core::StatusCodes::DEADLINE_EXCEEDED   | false
+      GRPC::Core::StatusCodes::UNAUTHENTICATED     | false
+      GRPC::Core::StatusCodes::PERMISSION_DENIED   | false
+      nil                                          | false
+    end
+
+    with_them do
+      it 'classifies the gRPC code' do
+        error = described_class::ConnectionError.new('failed', grpc_code: grpc_code)
+
+        expect(error.client_error?).to be(expected)
+      end
+    end
+  end
+
   describe '#list_tools' do
     let(:tool_def) do
-      Gkg::V1::ToolDefinition.new(
+      ::Orbit::V1::ToolDefinition.new(
         name: 'search',
         description: 'Search the knowledge graph',
         parameters_json_schema: '{"type": "object"}'
       )
     end
 
-    let(:response) { Gkg::V1::ListToolsResponse.new(tools: [tool_def]) }
+    let(:response) { ::Orbit::V1::ListToolsResponse.new(tools: [tool_def]) }
 
     it 'returns formatted tool definitions' do
       allow(grpc_stub).to receive(:list_tools).and_return(response)
 
-      result = client.list_tools(user: user, request_context: request_context)
+      result = client.list_tools
 
       expect(result).to eq([{
         name: 'search',
@@ -255,7 +330,7 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
     it 'passes JWT authorization metadata' do
       allow(grpc_stub).to receive(:list_tools).and_return(response)
 
-      client.list_tools(user: user, request_context: request_context)
+      client.list_tools
 
       expect(grpc_stub).to have_received(:list_tools) do |_request, **kwargs|
         expect(kwargs[:metadata]['authorization']).to start_with('Bearer ')
@@ -266,22 +341,24 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
     it 'passes source_type to JWT auth header generation' do
       allow(grpc_stub).to receive(:list_tools).and_return(response)
 
-      client.list_tools(
+      mcp_client = described_class.new(
         user: user,
         request_context: Analytics::KnowledgeGraph::RequestContext.new(
           source_type: Analytics::KnowledgeGraph::SourceType::MCP
-        )
+        ),
+        endpoint: endpoint
       )
+      mcp_client.list_tools
 
       expect(Analytics::KnowledgeGraph::JwtAuth).to have_received(:authorization_header)
-        .with(hash_including(user: user, source_type: Analytics::KnowledgeGraph::SourceType::MCP))
+        .with(user: user, request_context: having_attributes(source_type: Analytics::KnowledgeGraph::SourceType::MCP))
     end
 
     it 'uses sidekiq client name when running in sidekiq' do
       allow(Gitlab::Runtime).to receive(:sidekiq?).and_return(true)
       allow(grpc_stub).to receive(:list_tools).and_return(response)
 
-      client.list_tools(user: user, request_context: request_context)
+      client.list_tools
 
       expect(grpc_stub).to have_received(:list_tools) do |_request, **kwargs|
         expect(kwargs[:metadata]['client_name']).to eq('gitlab-sidekiq')
@@ -292,7 +369,7 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
       allow(grpc_stub).to receive(:list_tools).and_return(response)
 
       Labkit::Correlation::CorrelationId.use_id('test-correlation-id') do
-        client.list_tools(user: user, request_context: request_context)
+        client.list_tools
       end
 
       expect(grpc_stub).to have_received(:list_tools) do |_request, **kwargs|
@@ -303,17 +380,10 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
     it 'sets a deadline on the request' do
       allow(grpc_stub).to receive(:list_tools).and_return(response)
 
-      client.list_tools(user: user, request_context: request_context, timeout: 5)
+      client.list_tools(timeout: 5)
 
       expect(grpc_stub).to have_received(:list_tools) do |_request, **kwargs|
         expect(kwargs[:deadline]).to be_a(Time)
-      end
-    end
-
-    context 'when user is nil' do
-      it 'raises ArgumentError' do
-        expect { client.list_tools(user: nil, request_context: request_context) }
-          .to raise_error(ArgumentError, 'user is required')
       end
     end
 
@@ -321,7 +391,7 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
       it 'raises AuthorizationError' do
         allow(Analytics::KnowledgeGraph::JwtAuth).to receive(:authorization_header).and_return(nil)
 
-        expect { client.list_tools(user: user, request_context: request_context) }
+        expect { client.list_tools }
           .to raise_error(described_class::AuthorizationError, 'Failed to generate authorization header')
       end
     end
@@ -331,7 +401,7 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
         allow(grpc_stub).to receive(:list_tools)
           .and_raise(GRPC::Unavailable.new('connection refused'))
 
-        expect { client.list_tools(user: user, request_context: request_context) }
+        expect { client.list_tools }
           .to raise_error(described_class::ConnectionError, /list_tools failed/) do |error|
             expect(error.grpc_code).to eq(GRPC::Core::StatusCodes::UNAVAILABLE)
           end
@@ -341,7 +411,7 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
         allow(grpc_stub).to receive(:list_tools)
           .and_raise(GRPC::PermissionDenied.new('denied'))
 
-        expect { client.list_tools(user: user, request_context: request_context) }
+        expect { client.list_tools }
           .to raise_error(described_class::ConnectionError) do |error|
             expect(error.grpc_code).to eq(GRPC::Core::StatusCodes::PERMISSION_DENIED)
           end
@@ -351,27 +421,25 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
 
   describe '#list_agent_commands' do
     let(:command_def) do
-      Gkg::V1::ToolDefinition.new(
-        name: 'get_query_dsl',
-        description: 'Return query DSL',
+      ::Orbit::V1::ToolDefinition.new(
+        name: 'get_graph_schema',
+        description: 'Return the graph schema',
         parameters_json_schema: '{"type": "object"}'
       )
     end
 
-    let(:response) { Gkg::V1::ListAgentCommandsResponse.new(commands: [command_def]) }
+    let(:response) { ::Orbit::V1::ListAgentCommandsResponse.new(commands: [command_def]) }
 
     it 'returns formatted command definitions' do
       allow(grpc_stub).to receive(:list_agent_commands).and_return(response)
 
       result = client.list_agent_commands(
-        user: user,
-        request_context: request_context,
-        command_names: ['get_query_dsl']
+        command_names: ['get_graph_schema']
       )
 
       expect(result).to eq([{
-        name: 'get_query_dsl',
-        description: 'Return query DSL',
+        name: 'get_graph_schema',
+        description: 'Return the graph schema',
         parameters: { 'type' => 'object' }
       }])
     end
@@ -379,23 +447,21 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
     it 'passes command_names and JWT metadata' do
       allow(grpc_stub).to receive(:list_agent_commands).and_return(response)
 
-      client.list_agent_commands(user: user, request_context: request_context, command_names: ['get_query_dsl'],
+      client.list_agent_commands(command_names: ['get_graph_schema'],
         format: :llm)
 
       expect(grpc_stub).to have_received(:list_agent_commands) do |request, **kwargs|
-        expect(request.command_names).to eq(['get_query_dsl'])
+        expect(request.command_names).to eq(['get_graph_schema'])
         expect(request.format).to eq(:RESPONSE_FORMAT_LLM)
         expect(kwargs[:metadata]['authorization']).to start_with('Bearer ')
       end
     end
 
     it 'returns formatted text when requested' do
-      response = Gkg::V1::ListAgentCommandsResponse.new(formatted_text: 'commands[1]:')
+      response = ::Orbit::V1::ListAgentCommandsResponse.new(formatted_text: 'commands[1]:')
       allow(grpc_stub).to receive(:list_agent_commands).and_return(response)
 
       result = client.list_agent_commands(
-        user: user,
-        request_context: request_context,
         format: :llm
       )
 
@@ -405,42 +471,36 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
 
   describe '#invoke_agent_command' do
     it 'returns parsed JSON command results' do
-      response = Gkg::V1::InvokeAgentCommandResponse.new(result_json: '{"ok": true}')
+      response = ::Orbit::V1::InvokeAgentCommandResponse.new(result_json: '{"ok": true}')
       allow(grpc_stub).to receive(:invoke_agent_command).and_return(response)
 
       result = client.invoke_agent_command(
         command_name: 'get_response_format',
-        parameters: { format: 'raw' },
-        user: user,
-        request_context: request_context
+        parameters: { format: 'raw' }
       )
 
       expect(result).to eq({ 'ok' => true })
     end
 
     it 'returns formatted text command results' do
-      response = Gkg::V1::InvokeAgentCommandResponse.new(formatted_text: 'dsl text')
+      response = ::Orbit::V1::InvokeAgentCommandResponse.new(formatted_text: 'schema text')
       allow(grpc_stub).to receive(:invoke_agent_command).and_return(response)
 
       result = client.invoke_agent_command(
-        command_name: 'get_query_dsl',
-        parameters: { format: 'llm' },
-        user: user,
-        request_context: request_context
+        command_name: 'get_graph_schema',
+        parameters: { format: 'llm' }
       )
 
-      expect(result).to eq({ formatted_text: 'dsl text' })
+      expect(result).to eq({ formatted_text: 'schema text' })
     end
 
     it 'passes command name, parameters, and JWT metadata' do
-      response = Gkg::V1::InvokeAgentCommandResponse.new(result_json: '{}')
+      response = ::Orbit::V1::InvokeAgentCommandResponse.new(result_json: '{}')
       allow(grpc_stub).to receive(:invoke_agent_command).and_return(response)
 
       client.invoke_agent_command(
         command_name: 'get_graph_schema',
-        parameters: { expand_nodes: ['Project'] },
-        user: user,
-        request_context: request_context
+        parameters: { expand_nodes: ['Project'] }
       )
 
       expect(grpc_stub).to have_received(:invoke_agent_command) do |request, **kwargs|
@@ -451,224 +511,18 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
     end
   end
 
-  describe '#execute_query' do
-    let(:result_json) { '{"rows": []}' }
-    let(:query_metadata) do
-      Gkg::V1::QueryMetadata.new(
-        query_type: 'cypher',
-        raw_query_strings: ['MATCH (n) RETURN n'],
-        row_count: 5
-      )
-    end
-
-    it 'returns raw result_json string with metadata for raw format' do
-      result_msg = Gkg::V1::ExecuteQueryMessage.new(
-        result: Gkg::V1::ExecuteQueryResult.new(
-          result_json: result_json,
-          metadata: query_metadata
-        )
-      )
-      allow(grpc_stub).to receive(:execute_query).and_return([result_msg])
-
-      result = client.execute_query(query: { query: 'test' }, user: user, request_context: request_context)
-
-      expect(result).to eq({
-        result: '{"rows": []}',
-        query_type: 'cypher',
-        raw_query_strings: ['MATCH (n) RETURN n'],
-        row_count: 5
-      })
-    end
-
-    it 'returns nil content when result has no content oneof set' do
-      result_msg = Gkg::V1::ExecuteQueryMessage.new(
-        result: Gkg::V1::ExecuteQueryResult.new(
-          metadata: query_metadata
-        )
-      )
-      allow(grpc_stub).to receive(:execute_query).and_return([result_msg])
-
-      result = client.execute_query(query: { query: 'test' }, user: user, request_context: request_context)
-
-      expect(result[:result]).to be_nil
-      expect(result[:query_type]).to eq('cypher')
-    end
-
-    it 'handles result with nil metadata' do
-      result_msg = Gkg::V1::ExecuteQueryMessage.new(
-        result: Gkg::V1::ExecuteQueryResult.new(
-          result_json: '{"data": true}'
-        )
-      )
-      allow(grpc_stub).to receive(:execute_query).and_return([result_msg])
-
-      result = client.execute_query(query: '{"query": "test"}', user: user, request_context: request_context)
-
-      expect(result).to eq({
-        result: '{"data": true}',
-        query_type: nil,
-        raw_query_strings: nil,
-        row_count: 0
-      })
-    end
-
-    it 'returns formatted_text with metadata for llm format' do
-      result_msg = Gkg::V1::ExecuteQueryMessage.new(
-        result: Gkg::V1::ExecuteQueryResult.new(
-          formatted_text: 'Here are the results...',
-          metadata: query_metadata
-        )
-      )
-      allow(grpc_stub).to receive(:execute_query).and_return([result_msg])
-
-      result = client.execute_query(query: '{"query": "test"}', user: user, request_context: request_context,
-        format: :llm)
-
-      expect(result).to eq({
-        result: 'Here are the results...',
-        query_type: 'cypher',
-        raw_query_strings: ['MATCH (n) RETURN n'],
-        row_count: 5
-      })
-    end
-
-    it 'handles redaction exchange' do
-      redaction_msg = Gkg::V1::ExecuteQueryMessage.new(
-        redaction: Gkg::V1::RedactionExchange.new(
-          required: Gkg::V1::RedactionRequired.new(
-            result_id: 'r1',
-            resources: [
-              Gkg::V1::ResourceToAuthorize.new(
-                resource_type: 'Issue',
-                resource_ids: [10],
-                abilities: ['read_issue']
-              )
-            ]
-          )
-        )
-      )
-      result_msg = Gkg::V1::ExecuteQueryMessage.new(
-        result: Gkg::V1::ExecuteQueryResult.new(
-          result_json: result_json,
-          metadata: query_metadata
-        )
-      )
-
-      redaction_service = instance_double(Authz::RedactionService)
-      allow(Authz::RedactionService).to receive(:new).and_return(redaction_service)
-      allow(redaction_service).to receive(:execute).and_return('Issue' => { 10 => true })
-
-      allow(grpc_stub).to receive(:execute_query).and_return([redaction_msg, result_msg])
-
-      result = client.execute_query(query: { query: 'test' }, user: user, request_context: request_context)
-
-      expect(result).to include(result: '{"rows": []}')
-    end
-
-    it 'injects metrics_observer into RedactionService' do
-      redaction_msg = Gkg::V1::ExecuteQueryMessage.new(
-        redaction: Gkg::V1::RedactionExchange.new(
-          required: Gkg::V1::RedactionRequired.new(
-            result_id: 'r1',
-            resources: [
-              Gkg::V1::ResourceToAuthorize.new(
-                resource_type: 'Issue',
-                resource_ids: [10],
-                abilities: ['read_issue']
-              )
-            ]
-          )
-        )
-      )
-      result_msg = Gkg::V1::ExecuteQueryMessage.new(
-        result: Gkg::V1::ExecuteQueryResult.new(
-          result_json: result_json,
-          metadata: query_metadata
-        )
-      )
-
-      redaction_service = instance_double(Authz::RedactionService)
-      allow(redaction_service).to receive(:execute).and_return('Issue' => { 10 => true })
-      allow(grpc_stub).to receive(:execute_query).and_return([redaction_msg, result_msg])
-
-      expect(Authz::RedactionService).to receive(:new).with(
-        hash_including(metrics_observer: an_instance_of(Proc))
-      ).and_return(redaction_service)
-
-      client.execute_query(query: { query: 'test' }, user: user, request_context: request_context)
-    end
-
-    context 'when user is nil' do
-      it 'raises ArgumentError' do
-        expect { client.execute_query(query: {}, user: nil, request_context: request_context) }
-          .to raise_error(ArgumentError, 'user is required')
-      end
-    end
-
-    context 'when stream contains unknown message type' do
-      it 'skips unknown messages and returns result' do
-        unknown_msg = Gkg::V1::ExecuteQueryMessage.new
-        result_msg = Gkg::V1::ExecuteQueryMessage.new(
-          result: Gkg::V1::ExecuteQueryResult.new(
-            result_json: result_json,
-            metadata: query_metadata
-          )
-        )
-        allow(grpc_stub).to receive(:execute_query).and_return([unknown_msg, result_msg])
-
-        result = client.execute_query(query: { query: 'test' }, user: user, request_context: request_context)
-
-        expect(result).to include(result: '{"rows": []}')
-      end
-    end
-
-    context 'when server sends an error message' do
-      it 'raises ExecutionError' do
-        error_msg = Gkg::V1::ExecuteQueryMessage.new(
-          error: Gkg::V1::ExecuteQueryError.new(code: 'QUERY_FAILED', message: 'Invalid syntax')
-        )
-        allow(grpc_stub).to receive(:execute_query).and_return([error_msg])
-
-        expect do
-          client.execute_query(query: { query: 'bad' }, user: user, request_context: request_context)
-        end.to raise_error(described_class::ExecutionError, 'QUERY_FAILED: Invalid syntax')
-      end
-    end
-
-    context 'when stream ends without result' do
-      it 'raises StreamError' do
-        allow(grpc_stub).to receive(:execute_query).and_return([])
-
-        expect do
-          client.execute_query(query: { query: 'test' }, user: user, request_context: request_context)
-        end.to raise_error(described_class::StreamError)
-      end
-    end
-
-    context 'when gRPC connection fails' do
-      it 'raises ConnectionError' do
-        allow(grpc_stub).to receive(:execute_query)
-          .and_raise(GRPC::Unavailable.new('connection refused'))
-
-        expect do
-          client.execute_query(query: { query: 'test' }, user: user, request_context: request_context)
-        end.to raise_error(described_class::ConnectionError, /execute_query failed/)
-      end
-    end
-  end
-
   describe '#get_cluster_health' do
     it 'returns formatted health status' do
-      response = Gkg::V1::GetClusterHealthResponse.new(
-        structured: Gkg::V1::StructuredClusterHealth.new(
+      response = ::Orbit::V1::GetClusterHealthResponse.new(
+        structured: ::Orbit::V1::StructuredClusterHealth.new(
           status: :CLUSTER_STATUS_HEALTHY,
           timestamp: '2026-02-22T00:00:00Z',
           version: '0.4.0',
           components: [
-            Gkg::V1::ComponentHealth.new(
+            ::Orbit::V1::ComponentHealth.new(
               name: 'clickhouse',
               status: :CLUSTER_STATUS_HEALTHY,
-              replicas: Gkg::V1::ReplicaStatus.new(ready: 3, desired: 3),
+              replicas: ::Orbit::V1::ReplicaStatus.new(ready: 3, desired: 3),
               metrics: { 'queries_per_sec' => '42' }
             )
           ]
@@ -676,7 +530,7 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
       )
       allow(grpc_stub).to receive(:get_cluster_health).and_return(response)
 
-      result = client.get_cluster_health(user: user, request_context: request_context)
+      result = client.get_cluster_health
 
       expect(result[:status]).to eq('healthy')
       expect(result[:version]).to eq('0.4.0')
@@ -684,31 +538,13 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
       expect(result[:components].first[:replicas]).to eq({ ready: 3, desired: 3 })
     end
 
-    it 'returns formatted_text for llm format' do
-      response = Gkg::V1::GetClusterHealthResponse.new(
-        formatted_text: 'status: healthy'
-      )
-      allow(grpc_stub).to receive(:get_cluster_health).and_return(response)
-
-      result = client.get_cluster_health(user: user, request_context: request_context, format: :llm)
-
-      expect(result).to eq({ formatted_text: 'status: healthy' })
-    end
-
     it 'returns unknown status when response content is empty' do
-      response = Gkg::V1::GetClusterHealthResponse.new
+      response = ::Orbit::V1::GetClusterHealthResponse.new
       allow(grpc_stub).to receive(:get_cluster_health).and_return(response)
 
-      result = client.get_cluster_health(user: user, request_context: request_context)
+      result = client.get_cluster_health
 
       expect(result).to eq({ status: 'unknown' })
-    end
-
-    context 'when user is nil' do
-      it 'raises ArgumentError' do
-        expect { client.get_cluster_health(user: nil, request_context: request_context) }
-          .to raise_error(ArgumentError, 'user is required')
-      end
     end
 
     context 'when gRPC fails' do
@@ -716,7 +552,7 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
         allow(grpc_stub).to receive(:get_cluster_health)
           .and_raise(GRPC::Unavailable.new('connection refused'))
 
-        result = client.get_cluster_health(user: user, request_context: request_context)
+        result = client.get_cluster_health
 
         expect(result[:status]).to eq('unknown')
         expect(result[:error]).to eq('Service unreachable')
@@ -726,39 +562,59 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
 
   describe '#get_graph_schema' do
     it 'returns formatted schema' do
-      response = Gkg::V1::GetGraphSchemaResponse.new(
-        structured: Gkg::V1::StructuredSchema.new(
+      response = ::Orbit::V1::GetGraphSchemaResponse.new(
+        structured: ::Orbit::V1::StructuredSchema.new(
           schema_version: '1.0',
           domains: [
-            Gkg::V1::SchemaDomain.new(
+            ::Orbit::V1::SchemaDomain.new(
               name: 'DevOps',
               description: 'DevOps domain',
               node_names: %w[Project Pipeline]
             )
           ],
           nodes: [
-            Gkg::V1::SchemaNode.new(
+            ::Orbit::V1::SchemaNode.new(
               name: 'Project',
               domain: 'DevOps',
               description: 'A GitLab project',
               primary_key: 'id',
               label_field: 'name',
               properties: [
-                Gkg::V1::SchemaProperty.new(
+                ::Orbit::V1::SchemaProperty.new(
                   name: 'id',
                   data_type: 'Int64',
+                  nullable: false,
+                  text_searchable: false,
+                  default_column: true
+                ),
+                ::Orbit::V1::SchemaProperty.new(
+                  name: 'name',
+                  data_type: 'String',
+                  nullable: false,
+                  text_searchable: true,
+                  default_column: false
+                ),
+                ::Orbit::V1::SchemaProperty.new(
+                  name: 'path',
+                  data_type: 'String',
                   nullable: false
                 )
               ],
-              style: Gkg::V1::SchemaNodeStyle.new(size: 40, color: '#3B82F6')
+              style: ::Orbit::V1::SchemaNodeStyle.new(size: 40, color: '#3B82F6')
+            ),
+            ::Orbit::V1::SchemaNode.new(
+              name: 'Pipeline',
+              domain: 'DevOps',
+              primary_key: 'id',
+              label_field: 'id'
             )
           ],
           edges: [
-            Gkg::V1::SchemaEdge.new(
+            ::Orbit::V1::SchemaEdge.new(
               name: 'BELONGS_TO',
               description: 'Ownership relationship',
               variants: [
-                Gkg::V1::SchemaEdgeVariant.new(source_type: 'Pipeline', target_type: 'Project')
+                ::Orbit::V1::SchemaEdgeVariant.new(source_type: 'Pipeline', target_type: 'Project')
               ]
             )
           ]
@@ -766,38 +622,22 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
       )
       allow(grpc_stub).to receive(:get_graph_schema).and_return(response)
 
-      result = client.get_graph_schema(user: user, request_context: request_context)
+      result = client.get_graph_schema
 
       expect(result[:schema_version]).to eq('1.0')
       expect(result[:domains].first[:name]).to eq('DevOps')
       expect(result[:nodes].first[:name]).to eq('Project')
       expect(result[:nodes].first[:style]).to eq({ size: 40, color: '#3B82F6' })
+      expect(result[:nodes].first[:properties].pluck(:name, :text_searchable, :default_column))
+        .to match_array([['id', false, true], ['name', true, false], ['path', nil, nil]])
       expect(result[:edges].first[:variants]).to match_array([{ source_type: 'Pipeline', target_type: 'Project' }])
     end
 
     it 'returns empty hash when response content is empty' do
-      response = Gkg::V1::GetGraphSchemaResponse.new
+      response = ::Orbit::V1::GetGraphSchemaResponse.new
       allow(grpc_stub).to receive(:get_graph_schema).and_return(response)
 
-      expect(client.get_graph_schema(user: user, request_context: request_context)).to eq({})
-    end
-
-    it 'returns formatted_text for llm format' do
-      response = Gkg::V1::GetGraphSchemaResponse.new(
-        formatted_text: 'nodes[2]: Project, User'
-      )
-      allow(grpc_stub).to receive(:get_graph_schema).and_return(response)
-
-      result = client.get_graph_schema(user: user, request_context: request_context, format: :llm)
-
-      expect(result).to eq({ formatted_text: 'nodes[2]: Project, User' })
-    end
-
-    context 'when user is nil' do
-      it 'raises ArgumentError' do
-        expect { client.get_graph_schema(user: nil, request_context: request_context) }
-          .to raise_error(ArgumentError, 'user is required')
-      end
+      expect(client.get_graph_schema).to eq({})
     end
 
     context 'when gRPC fails' do
@@ -805,116 +645,204 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
         allow(grpc_stub).to receive(:get_graph_schema)
           .and_raise(GRPC::Unavailable.new('connection refused'))
 
-        expect { client.get_graph_schema(user: user, request_context: request_context) }
+        expect { client.get_graph_schema }
           .to raise_error(described_class::ConnectionError, /get_graph_schema failed/)
       end
     end
 
-    context 'when session_id is provided' do
-      let(:response) { Gkg::V1::GetGraphSchemaResponse.new }
+    context 'when session_id and request_id are provided' do
+      let(:response) { ::Orbit::V1::GetGraphSchemaResponse.new }
 
       before do
         allow(grpc_stub).to receive(:get_graph_schema).and_return(response)
       end
 
-      it 'passes session_id to JwtAuth for JWT claim' do
+      it 'passes both to JwtAuth for the JWT claims' do
         allow(Analytics::KnowledgeGraph::JwtAuth).to receive(:authorization_header).and_return('Bearer test-token')
 
-        client.get_graph_schema(
+        scoped_client = described_class.new(
           user: user,
           request_context: Analytics::KnowledgeGraph::RequestContext.new(
-            source_type: source_type, session_id: 'workflow-abc-123'
-          )
+            source_type: source_type, session_id: 'workflow-abc-123', request_id: 'request-abc-123'
+          ),
+          endpoint: endpoint
         )
+        scoped_client.get_graph_schema
 
         expect(Analytics::KnowledgeGraph::JwtAuth).to have_received(:authorization_header)
-          .with(user: user, source_type: source_type, session_id: 'workflow-abc-123')
+          .with(
+            user: user,
+            request_context: having_attributes(session_id: 'workflow-abc-123', request_id: 'request-abc-123')
+          )
       end
     end
   end
 
-  describe '#get_query_dsl' do
-    it 'parses the raw JSON schema and folds in the version' do
-      response = Gkg::V1::GetQueryDslResponse.new(
-        version: '1.2.0',
-        raw_json_schema: '{"title":"GraphQueryAsJSON"}'
+  describe 'unary query mode' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:method, :arguments, :response_class) do
+      :list_tools | {} | ::Orbit::V1::ListToolsResponse
+      :list_agent_commands | {} | ::Orbit::V1::ListAgentCommandsResponse
+      :invoke_agent_command | { command_name: 'get_schema', parameters: {} } | ::Orbit::V1::InvokeAgentCommandResponse
+      :list_named_queries | {} | ::Orbit::V1::ListNamedQueriesResponse
+      :list_skills | {} | ::Orbit::V1::ListSkillsResponse
+      :get_skill | { name: 'orbit' } | ::Orbit::V1::GetSkillResponse
+    end
+
+    with_them do
+      it 'sends GQL as the language', :aggregate_failures do
+        expect(grpc_stub).to receive(method) do |request, **kwargs|
+          expect(request.language).to eq(:QUERY_LANGUAGE_GQL)
+          expect(kwargs[:metadata]).not_to have_key('x-gitlab-orbit-query-language')
+          response_class.new
+        end
+
+        client.public_send(method, **arguments)
+      end
+    end
+  end
+
+  describe '#list_skills' do
+    let(:response) do
+      ::Orbit::V1::ListSkillsResponse.new(
+        skills: [
+          ::Orbit::V1::SkillSummary.new(
+            name: 'orbit',
+            version: '0.29.0',
+            compatibility: 'Orbit CLI',
+            description: 'Use the glab orbit CLI.'
+          )
+        ],
+        server_version: '0.31.0'
       )
-      allow(grpc_stub).to receive(:get_query_dsl).and_return(response)
-
-      result = client.get_query_dsl(user: user, request_context: request_context)
-
-      expect(result).to eq('title' => 'GraphQueryAsJSON', 'version' => '1.2.0')
     end
 
-    it 'returns the formatted_text string for llm format' do
-      response = Gkg::V1::GetQueryDslResponse.new(version: '1.2.0', formatted_text: 'QueryDSL v1.2.0:')
-      allow(grpc_stub).to receive(:get_query_dsl).and_return(response)
+    it 'returns the skill catalog' do
+      allow(grpc_stub).to receive(:list_skills).and_return(response)
 
-      result = client.get_query_dsl(user: user, request_context: request_context, format: :llm)
+      result = client.list_skills
 
-      expect(result).to eq('QueryDSL v1.2.0:')
+      expect(result).to eq(
+        'skills' => [{
+          'name' => 'orbit',
+          'version' => '0.29.0',
+          'compatibility' => 'Orbit CLI',
+          'description' => 'Use the glab orbit CLI.'
+        }],
+        'server_version' => '0.31.0'
+      )
     end
 
-    it 'returns empty hash when response content is empty' do
-      allow(grpc_stub).to receive(:get_query_dsl).and_return(Gkg::V1::GetQueryDslResponse.new)
+    it 'uses a typed request with JWT metadata and a deadline', :aggregate_failures do
+      allow(grpc_stub).to receive(:list_skills).and_return(response)
 
-      expect(client.get_query_dsl(user: user, request_context: request_context)).to eq({})
-    end
+      client.list_skills(timeout: 5)
 
-    context 'when user is nil' do
-      it 'raises ArgumentError' do
-        expect { client.get_query_dsl(user: nil, request_context: request_context) }
-          .to raise_error(ArgumentError, 'user is required')
+      expect(grpc_stub).to have_received(:list_skills) do |request, **kwargs|
+        expect(request).to be_a(::Orbit::V1::ListSkillsRequest)
+        expect(kwargs[:metadata]['authorization']).to start_with('Bearer ')
+        expect(kwargs[:deadline]).to be_a(Time)
       end
     end
 
-    context 'when gRPC fails' do
-      it 'raises ConnectionError' do
-        allow(grpc_stub).to receive(:get_query_dsl).and_raise(GRPC::Unavailable.new('connection refused'))
+    it 'maps gRPC errors to ConnectionError' do
+      allow(grpc_stub).to receive(:list_skills).and_raise(GRPC::Unavailable.new('connection refused'))
 
-        expect { client.get_query_dsl(user: user, request_context: request_context) }
-          .to raise_error(described_class::ConnectionError, /get_query_dsl failed/)
+      expect { client.list_skills }
+        .to raise_error(described_class::ConnectionError, /list_skills failed/)
+    end
+  end
+
+  describe '#get_skill' do
+    let(:response) do
+      ::Orbit::V1::GetSkillResponse.new(
+        name: 'orbit',
+        version: '0.29.0',
+        compatibility: 'Orbit CLI',
+        server_version: '0.31.0',
+        files: [
+          ::Orbit::V1::SkillFile.new(path: 'SKILL.md', sha256: 'file-sha', content: "# Orbit skill\n")
+        ]
+      )
+    end
+
+    it 'returns the complete skill tree' do
+      allow(grpc_stub).to receive(:get_skill).and_return(response)
+
+      result = client.get_skill(name: 'orbit')
+
+      expect(result).to eq(
+        'name' => 'orbit',
+        'version' => '0.29.0',
+        'compatibility' => 'Orbit CLI',
+        'server_version' => '0.31.0',
+        'files' => [{
+          'path' => 'SKILL.md',
+          'sha256' => 'file-sha',
+          'content' => "# Orbit skill\n"
+        }]
+      )
+    end
+
+    it 'passes the name and metadata_only flag in a typed request' do
+      allow(grpc_stub).to receive(:get_skill).and_return(response)
+
+      client.get_skill(
+        name: 'orbit',
+        metadata_only: true
+      )
+
+      expect(grpc_stub).to have_received(:get_skill) do |request, **kwargs|
+        expect(request).to be_a(::Orbit::V1::GetSkillRequest)
+        expect(request.name).to eq('orbit')
+        expect(request.metadata_only).to be(true)
+        expect(kwargs[:metadata]['authorization']).to start_with('Bearer ')
       end
+    end
+
+    it 'preserves NOT_FOUND details for the API response', :aggregate_failures do
+      allow(grpc_stub).to receive(:get_skill)
+        .and_raise(GRPC::NotFound.new('Unknown skill "missing". Known skills: ["orbit"]'))
+
+      expect { client.get_skill(name: 'missing') }
+        .to raise_error(described_class::ConnectionError, /Known skills: \["orbit"\]/) do |error|
+          expect(error.grpc_code).to eq(GRPC::Core::StatusCodes::NOT_FOUND)
+          expect(error.grpc_details).to eq('Unknown skill "missing". Known skills: ["orbit"]')
+        end
     end
   end
 
   describe '#list_named_queries' do
     let(:query_def) do
-      Gkg::V1::NamedQueryDefinition.new(
+      ::Orbit::V1::NamedQueryDefinition.new(
         name: 'my_neighbors',
         description: 'Immediate graph neighborhood of the current user.',
-        raw_query: '{"query_type":"neighbors","limit":100}'
+        raw_query: "MATCH (me:User {id: 1})--(neighbor)\nRETURN me, neighbor\nLIMIT 100"
       )
     end
 
-    let(:response) { Gkg::V1::ListNamedQueriesResponse.new(queries: [query_def]) }
+    let(:response) { ::Orbit::V1::ListNamedQueriesResponse.new(queries: [query_def]) }
 
-    it 'returns named queries with the rendered DSL parsed' do
+    it 'returns the rendered GQL text unchanged' do
       allow(grpc_stub).to receive(:list_named_queries).and_return(response)
 
-      result = client.list_named_queries(user: user, request_context: request_context)
+      result = client.list_named_queries
 
       expect(result).to eq([{
         name: 'my_neighbors',
         description: 'Immediate graph neighborhood of the current user.',
-        raw_query: { 'query_type' => 'neighbors', 'limit' => 100 }
+        raw_query: "MATCH (me:User {id: 1})--(neighbor)\nRETURN me, neighbor\nLIMIT 100"
       }])
     end
 
     it 'passes JWT metadata' do
       allow(grpc_stub).to receive(:list_named_queries).and_return(response)
 
-      client.list_named_queries(user: user, request_context: request_context)
+      client.list_named_queries
 
       expect(grpc_stub).to have_received(:list_named_queries) do |_request, **kwargs|
         expect(kwargs[:metadata]['authorization']).to start_with('Bearer ')
-      end
-    end
-
-    context 'when user is nil' do
-      it 'raises ArgumentError' do
-        expect { client.list_named_queries(user: nil, request_context: request_context) }
-          .to raise_error(ArgumentError, 'user is required')
       end
     end
 
@@ -922,180 +850,200 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
       it 'raises ConnectionError' do
         allow(grpc_stub).to receive(:list_named_queries).and_raise(GRPC::Unavailable.new('connection refused'))
 
-        expect { client.list_named_queries(user: user, request_context: request_context) }
+        expect { client.list_named_queries }
           .to raise_error(described_class::ConnectionError, /list_named_queries failed/)
       end
     end
   end
 
-  describe '#get_graph_status' do
-    let(:traversal_path) { '9970-123-456/' }
+  describe '#get_indexing_status' do
+    let(:traversal_paths) { ['9970-123/', '9970-123-456/'] }
 
-    it 'returns structured graph status' do
-      response = Gkg::V1::GetGraphStatusResponse.new(
-        structured: Gkg::V1::StructuredGraphStatus.new(
-          projects: Gkg::V1::ProjectsStatus.new(indexed: 5, total_known: 10),
+    def get_indexing_status
+      client.get_indexing_status(traversal_paths: traversal_paths)
+    end
+
+    def stub_statuses(*statuses)
+      allow(grpc_stub).to receive(:get_indexing_status)
+        .and_return(::Orbit::V1::GetIndexingStatusResponse.new(statuses: statuses))
+    end
+
+    it 'sends the traversal paths' do
+      stub_statuses
+
+      get_indexing_status
+
+      expect(grpc_stub).to have_received(:get_indexing_status) do |request, _kwargs|
+        expect(request.traversal_paths).to eq(traversal_paths)
+      end
+    end
+
+    it 'returns the phase of each namespace and domain, with the project progress on the namespace' do
+      stub_statuses(
+        ::Orbit::V1::NamespaceIndexingStatus.new(
+          traversal_path: '9970-123/',
+          phase: :INDEXING_PHASE_ERROR,
           domains: [
-            Gkg::V1::GraphStatusDomain.new(
-              name: 'SDLC',
-              items: [Gkg::V1::GraphStatusItem.new(name: 'MergeRequest', count: 42)]
+            ::Orbit::V1::DomainIndexingStatus.new(name: 'plan', phase: :INDEXING_PHASE_READY),
+            ::Orbit::V1::DomainIndexingStatus.new(
+              name: 'source_code',
+              phase: :INDEXING_PHASE_ERROR,
+              projects: ::Orbit::V1::ProjectsStatus.new(indexed: 8, total_known: 10, gaps: 2)
             )
-          ],
-          indexing: Gkg::V1::IndexingStatus.new(
-            state: :INDEXING_STATE_INDEXED,
-            last_started_at: '2026-04-15T00:00:00Z',
-            last_completed_at: '2026-04-15T01:00:00Z',
-            last_duration_ms: 3_600_000
-          )
+          ]
         )
       )
-      allow(grpc_stub).to receive(:get_graph_status).and_return(response)
 
-      result = client.get_graph_status(
-        user: user, request_context: request_context, traversal_path: traversal_path
+      expect(get_indexing_status).to eq(
+        statuses: [
+          {
+            traversal_path: '9970-123/',
+            phase: 'error',
+            last_completed_at: nil,
+            projects: { indexed: 8, total_known: 10, gaps: 2 },
+            domains: [
+              { name: 'plan', phase: 'ready' },
+              { name: 'source_code', phase: 'error' }
+            ]
+          }
+        ]
       )
-
-      expect(result[:projects]).to eq({ indexed: 5, total_known: 10 })
-      expect(result[:domains].first[:name]).to eq('SDLC')
-      expect(result[:domains].first[:items].first[:count]).to eq(42)
-      expect(result[:indexing][:state]).to eq('indexed')
     end
 
-    it 'returns formatted_text for llm format' do
-      response = Gkg::V1::GetGraphStatusResponse.new(
-        formatted_text: 'Graph: 5/10 projects indexed'
-      )
-      allow(grpc_stub).to receive(:get_graph_status).and_return(response)
-
-      result = client.get_graph_status(
-        user: user, request_context: request_context, traversal_path: traversal_path, format: :llm
-      )
-
-      expect(result).to eq({ formatted_text: 'Graph: 5/10 projects indexed' })
-    end
-
-    it 'returns empty hash when response content is empty' do
-      response = Gkg::V1::GetGraphStatusResponse.new
-      allow(grpc_stub).to receive(:get_graph_status).and_return(response)
-
-      result = client.get_graph_status(
-        user: user, request_context: request_context, traversal_path: traversal_path
-      )
-
-      expect(result).to eq({})
-    end
-
-    it 'returns default projects when projects field is nil' do
-      response = Gkg::V1::GetGraphStatusResponse.new(
-        structured: Gkg::V1::StructuredGraphStatus.new(
-          domains: [],
-          indexing: Gkg::V1::IndexingStatus.new(state: :INDEXING_STATE_NOT_INDEXED)
+    it 'returns nil project progress when no domain reports it' do
+      stub_statuses(
+        ::Orbit::V1::NamespaceIndexingStatus.new(
+          traversal_path: '9970-123/',
+          domains: [::Orbit::V1::DomainIndexingStatus.new(name: 'plan', phase: :INDEXING_PHASE_READY)]
         )
       )
-      allow(grpc_stub).to receive(:get_graph_status).and_return(response)
 
-      result = client.get_graph_status(
-        user: user, request_context: request_context, traversal_path: traversal_path
-      )
-
-      expect(result[:projects]).to eq({ indexed: 0, total_known: 0 })
+      expect(get_indexing_status[:statuses].first[:projects]).to be_nil
     end
 
-    it 'returns nil last_duration_ms when indexing duration is zero' do
-      response = Gkg::V1::GetGraphStatusResponse.new(
-        structured: Gkg::V1::StructuredGraphStatus.new(
-          projects: Gkg::V1::ProjectsStatus.new(indexed: 1, total_known: 1),
-          domains: [],
-          indexing: Gkg::V1::IndexingStatus.new(
-            state: :INDEXING_STATE_BACKFILLING,
-            last_duration_ms: 0
-          )
-        )
-      )
-      allow(grpc_stub).to receive(:get_graph_status).and_return(response)
-
-      result = client.get_graph_status(
-        user: user, request_context: request_context, traversal_path: traversal_path
+    it 'returns the time of the last completed indexing run' do
+      stub_statuses(
+        ::Orbit::V1::NamespaceIndexingStatus.new(
+          traversal_path: '9970-123/', last_completed_at: '2026-10-22T19:00:00Z'
+        ),
+        ::Orbit::V1::NamespaceIndexingStatus.new(traversal_path: '9970-123-456/')
       )
 
-      expect(result[:indexing][:state]).to eq('backfilling')
-      expect(result[:indexing][:last_duration_ms]).to be_nil
+      expect(get_indexing_status[:statuses].to_h { |status| status.values_at(:traversal_path, :last_completed_at) })
+        .to eq('9970-123/' => Time.utc(2026, 10, 22, 19, 0, 0), '9970-123-456/' => nil)
+    end
+
+    it 'returns no time of the last completed indexing run when Orbit sends a bad timestamp' do
+      stub_statuses(
+        ::Orbit::V1::NamespaceIndexingStatus.new(traversal_path: '9970-123/', last_completed_at: 'yesterday')
+      )
+
+      expect(get_indexing_status[:statuses].first[:last_completed_at]).to be_nil
     end
 
     {
-      INDEXING_STATE_NOT_INDEXED: 'not_indexed',
-      INDEXING_STATE_BACKFILLING: 'backfilling',
-      INDEXING_STATE_INDEXED: 'indexed',
-      INDEXING_STATE_ERROR: 'error',
-      INDEXING_STATE_INDEXING: 'indexing',
-      INDEXING_STATE_UNKNOWN: 'unknown'
-    }.each do |proto_state, expected_string|
-      it "maps #{proto_state} to '#{expected_string}'" do
-        response = Gkg::V1::GetGraphStatusResponse.new(
-          structured: Gkg::V1::StructuredGraphStatus.new(
-            indexing: Gkg::V1::IndexingStatus.new(state: proto_state)
-          )
-        )
-        allow(grpc_stub).to receive(:get_graph_status).and_return(response)
+      INDEXING_PHASE_UNKNOWN: 'unknown',
+      INDEXING_PHASE_NOT_STARTED: 'not_started',
+      INDEXING_PHASE_SYNCING: 'syncing',
+      INDEXING_PHASE_READY: 'ready',
+      INDEXING_PHASE_ERROR: 'error',
+      99 => 'unknown'
+    }.each do |proto_phase, expected_phase|
+      it "maps #{proto_phase} to '#{expected_phase}'" do
+        stub_statuses(::Orbit::V1::NamespaceIndexingStatus.new(traversal_path: '9970-123/', phase: proto_phase))
 
-        result = client.get_graph_status(
-          user: user, request_context: request_context, traversal_path: traversal_path
-        )
-
-        expect(result[:indexing][:state]).to eq(expected_string)
-      end
-    end
-
-    it 'sets SOURCE_TYPE_PROJECT when target_type is :project' do
-      response = Gkg::V1::GetGraphStatusResponse.new(
-        structured: Gkg::V1::StructuredGraphStatus.new(
-          projects: Gkg::V1::ProjectsStatus.new(indexed: 0, total_known: 0)
-        )
-      )
-      allow(grpc_stub).to receive(:get_graph_status).and_return(response)
-
-      client.get_graph_status(
-        user: user, request_context: request_context, traversal_path: traversal_path, target_type: :project
-      )
-
-      expect(grpc_stub).to have_received(:get_graph_status) do |request, _kwargs|
-        expect(request.source_type).to eq(:SOURCE_TYPE_PROJECT)
-        expect(request.format).to eq(:RESPONSE_FORMAT_RAW)
-      end
-    end
-
-    it 'sets SOURCE_TYPE_GROUP when target_type is :group' do
-      response = Gkg::V1::GetGraphStatusResponse.new(
-        structured: Gkg::V1::StructuredGraphStatus.new(
-          projects: Gkg::V1::ProjectsStatus.new(indexed: 0, total_known: 0)
-        )
-      )
-      allow(grpc_stub).to receive(:get_graph_status).and_return(response)
-
-      client.get_graph_status(
-        user: user, request_context: request_context, traversal_path: traversal_path, target_type: :group
-      )
-
-      expect(grpc_stub).to have_received(:get_graph_status) do |request, _kwargs|
-        expect(request.source_type).to eq(:SOURCE_TYPE_GROUP)
-        expect(request.format).to eq(:RESPONSE_FORMAT_RAW)
-      end
-    end
-
-    context 'when user is nil' do
-      it 'raises ArgumentError' do
-        expect { client.get_graph_status(user: nil, request_context: request_context, traversal_path: traversal_path) }
-          .to raise_error(ArgumentError, 'user is required')
+        expect(get_indexing_status[:statuses].first[:phase]).to eq(expected_phase)
       end
     end
 
     context 'when gRPC fails' do
       it 'raises ConnectionError' do
-        allow(grpc_stub).to receive(:get_graph_status)
-          .and_raise(GRPC::Unavailable.new('connection refused'))
+        allow(grpc_stub).to receive(:get_indexing_status).and_raise(GRPC::Unimplemented.new('unknown method'))
 
-        expect { client.get_graph_status(user: user, request_context: request_context, traversal_path: traversal_path) }
-          .to raise_error(described_class::ConnectionError, /get_graph_status failed/)
+        expect { get_indexing_status }.to raise_error(described_class::ConnectionError, /get_indexing_status failed/)
+      end
+    end
+  end
+
+  describe '#get_item_counts' do
+    let(:traversal_paths) { ['9970-123/', '9970-123-456/'] }
+
+    def get_item_counts
+      client.get_item_counts(traversal_paths: traversal_paths)
+    end
+
+    def domain_counts(name, **counts)
+      ::Orbit::V1::DomainItemCount.new(
+        name: name,
+        entities: counts.map { |entity, count| ::Orbit::V1::EntityItemCount.new(name: entity.to_s, count: count) }
+      )
+    end
+
+    def stub_response(**attributes)
+      allow(grpc_stub).to receive(:get_item_counts).and_return(::Orbit::V1::GetItemCountsResponse.new(**attributes))
+    end
+
+    it 'sends the traversal paths' do
+      stub_response
+
+      get_item_counts
+
+      expect(grpc_stub).to have_received(:get_item_counts) do |request, _kwargs|
+        expect(request.traversal_paths).to eq(traversal_paths)
+        expect(request.traversal_path).to be_empty
+      end
+    end
+
+    it 'returns the counts of each domain per namespace' do
+      stub_response(
+        namespaces: [
+          ::Orbit::V1::NamespaceItemCounts.new(
+            traversal_path: '9970-123/', domains: [domain_counts('plan', WorkItem: 12, Milestone: 3)]
+          ),
+          ::Orbit::V1::NamespaceItemCounts.new(traversal_path: '9970-123-456/')
+        ]
+      )
+
+      expect(get_item_counts).to eq(
+        namespaces: [
+          {
+            traversal_path: '9970-123/',
+            domains: [{ name: 'plan', entities: [{ name: 'WorkItem', count: 12 }, { name: 'Milestone', count: 3 }] }]
+          },
+          { traversal_path: '9970-123-456/', domains: [] }
+        ]
+      )
+    end
+
+    it 'returns no entry for a path that Orbit does not return' do
+      stub_response(namespaces: [::Orbit::V1::NamespaceItemCounts.new(traversal_path: '9970-123/')])
+
+      expect(get_item_counts[:namespaces].pluck(:traversal_path)).to eq(['9970-123/'])
+    end
+
+    context 'with one traversal path' do
+      let(:traversal_paths) { ['9970-123/'] }
+
+      it 'sends only traversal_path, which every Orbit version reads, and maps the domains to it' do
+        stub_response(domains: [domain_counts('plan', WorkItem: 12)])
+
+        expect(get_item_counts).to eq(
+          namespaces: [
+            { traversal_path: '9970-123/', domains: [{ name: 'plan', entities: [{ name: 'WorkItem', count: 12 }] }] }
+          ]
+        )
+        expect(grpc_stub).to have_received(:get_item_counts) do |request, _kwargs|
+          expect(request.traversal_path).to eq('9970-123/')
+          expect(request.traversal_paths).to be_empty
+        end
+      end
+    end
+
+    context 'when gRPC fails' do
+      it 'raises ConnectionError' do
+        allow(grpc_stub).to receive(:get_item_counts).and_raise(GRPC::Unavailable.new('connection refused'))
+
+        expect { get_item_counts }.to raise_error(described_class::ConnectionError, /get_item_counts failed/)
       end
     end
   end
@@ -1103,13 +1051,13 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
   describe 'gRPC metrics instrumentation' do
     it 'records duration on success' do
       allow(grpc_stub).to receive(:list_tools).and_return(
-        Gkg::V1::ListToolsResponse.new(tools: [])
+        ::Orbit::V1::ListToolsResponse.new(tools: [])
       )
 
       expect(Gitlab::Metrics::KnowledgeGraph::Request).to receive(:observe_grpc_duration)
         .with('list_tools', 'ok', a_value > 0)
 
-      client.list_tools(user: user, request_context: request_context)
+      client.list_tools
     end
 
     it 'records duration with error status when gRPC call raises' do
@@ -1119,30 +1067,8 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
       expect(Gitlab::Metrics::KnowledgeGraph::Request).to receive(:observe_grpc_duration)
         .with('list_tools', 'error', a_value >= 0)
 
-      expect { client.list_tools(user: user, request_context: request_context) }
+      expect { client.list_tools }
         .to raise_error(described_class::ConnectionError)
-    end
-  end
-
-  describe '#redaction_metrics_observer' do
-    it 'observes duration, batch size, and filtered count' do
-      observer = client.send(:redaction_metrics_observer)
-
-      expect(Gitlab::Metrics::KnowledgeGraph::Request).to receive(:observe_redaction_duration).with(0.5)
-      expect(Gitlab::Metrics::KnowledgeGraph::Request).to receive(:observe_redaction_batch_size).with(10)
-      expect(Gitlab::Metrics::KnowledgeGraph::Request).to receive(:observe_redaction_filtered).with(3)
-
-      observer.call(total: 10, filtered: 3, duration: 0.5)
-    end
-
-    it 'skips batch_size and filtered when zero' do
-      observer = client.send(:redaction_metrics_observer)
-
-      expect(Gitlab::Metrics::KnowledgeGraph::Request).to receive(:observe_redaction_duration).with(0.1)
-      expect(Gitlab::Metrics::KnowledgeGraph::Request).not_to receive(:observe_redaction_batch_size)
-      expect(Gitlab::Metrics::KnowledgeGraph::Request).not_to receive(:observe_redaction_filtered)
-
-      observer.call(total: 0, filtered: 0, duration: 0.1)
     end
   end
 
@@ -1151,28 +1077,14 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
 
     it 'omits authorization header on insecure non-private channels' do
       allow(grpc_stub).to receive(:list_tools).and_return(
-        Gkg::V1::ListToolsResponse.new(tools: [])
+        ::Orbit::V1::ListToolsResponse.new(tools: [])
       )
 
-      client.list_tools(user: user, request_context: request_context)
+      client.list_tools
 
       expect(grpc_stub).to have_received(:list_tools) do |_request, **kwargs|
         expect(kwargs[:metadata]).not_to have_key('authorization')
       end
-    end
-  end
-
-  describe '#build_request_enumerator' do
-    it 'yields messages from queue and stops on :done' do
-      queue = Queue.new
-      queue.push('msg1')
-      queue.push('msg2')
-      queue.push(:done)
-
-      enumerator = client.send(:build_request_enumerator, queue)
-      results = enumerator.to_a
-
-      expect(results).to eq(%w[msg1 msg2])
     end
   end
 
@@ -1191,53 +1103,6 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
       result = described_class.send(:client_interceptors)
 
       expect(result).to include(Labkit::Tracing::GRPC::ClientInterceptor.instance)
-    end
-  end
-
-  describe '#build_resources_by_type' do
-    it 'merges IDs when duplicate resource_type appears' do
-      resources = [
-        Gkg::V1::ResourceToAuthorize.new(resource_type: 'Project', resource_ids: [1, 2], abilities: ['read_project']),
-        Gkg::V1::ResourceToAuthorize.new(resource_type: 'Project', resource_ids: [3], abilities: ['read_project'])
-      ]
-
-      result = client.send(:build_resources_by_type, resources)
-
-      expect(result['Project']['ids']).to match_array([1, 2, 3])
-      expect(result['Project']['ability']).to eq('read_project')
-    end
-
-    it 'skips resources with blank abilities' do
-      resources = [
-        Gkg::V1::ResourceToAuthorize.new(resource_type: 'Project', resource_ids: [1], abilities: [])
-      ]
-
-      result = client.send(:build_resources_by_type, resources)
-
-      expect(result).to be_empty
-    end
-  end
-
-  describe '#authorize_resources' do
-    it 'returns empty hash when resources_by_type is empty' do
-      result = client.send(:authorize_resources, user, [])
-
-      expect(result).to eq({})
-    end
-
-    it 'returns empty hash and logs when RedactionService raises' do
-      resources = [
-        Gkg::V1::ResourceToAuthorize.new(
-          resource_type: 'Project',
-          resource_ids: [1],
-          abilities: ['read_project']
-        )
-      ]
-      allow(Authz::RedactionService).to receive(:new).and_raise(StandardError, 'boom')
-
-      result = client.send(:authorize_resources, user, resources)
-
-      expect(result).to eq({})
     end
   end
 
@@ -1268,7 +1133,7 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
 
   describe '#component_to_hash' do
     it 'defaults replicas to 0 when nil' do
-      component = Gkg::V1::ComponentHealth.new(
+      component = ::Orbit::V1::ComponentHealth.new(
         name: 'test', status: :CLUSTER_STATUS_HEALTHY, metrics: {}
       )
 
@@ -1280,7 +1145,7 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
 
   describe '#schema_node_to_hash' do
     it 'omits properties, style, and edges when properties are empty' do
-      node = Gkg::V1::SchemaNode.new(
+      node = ::Orbit::V1::SchemaNode.new(
         name: 'Test', domain: 'core', description: 'test',
         primary_key: 'id', label_field: 'name', properties: []
       )
@@ -1294,28 +1159,31 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
     end
 
     it 'includes properties, style, and edges when properties are present' do
-      node = Gkg::V1::SchemaNode.new(
+      node = ::Orbit::V1::SchemaNode.new(
         name: 'Test', domain: 'core', description: 'test',
         primary_key: 'id', label_field: 'name',
-        properties: [Gkg::V1::SchemaProperty.new(name: 'id', data_type: 'Int64', nullable: false)],
-        style: Gkg::V1::SchemaNodeStyle.new(size: 40, color: '#3B82F6'),
+        properties: [::Orbit::V1::SchemaProperty.new(name: 'id', data_type: 'Int64', nullable: false)],
+        style: ::Orbit::V1::SchemaNodeStyle.new(size: 40, color: '#3B82F6'),
         outgoing_edges: ['HAS'],
         incoming_edges: ['BELONGS_TO']
       )
 
       result = client.send(:schema_node_to_hash, node)
 
-      expect(result[:properties]).to eq([{ name: 'id', data_type: 'Int64', nullable: false, enum_values: [] }])
+      expect(result[:properties]).to eq(
+        [{ name: 'id', data_type: 'Int64', nullable: false, enum_values: [], text_searchable: nil,
+           default_column: nil }]
+      )
       expect(result[:style]).to eq({ size: 40, color: '#3B82F6' })
       expect(result[:outgoing_edges]).to eq(['HAS'])
       expect(result[:incoming_edges]).to eq(['BELONGS_TO'])
     end
 
     it 'uses default style when style is nil but properties exist' do
-      node = Gkg::V1::SchemaNode.new(
+      node = ::Orbit::V1::SchemaNode.new(
         name: 'Test', domain: 'core', description: 'test',
         primary_key: 'id', label_field: 'name',
-        properties: [Gkg::V1::SchemaProperty.new(name: 'id', data_type: 'Int64', nullable: false)]
+        properties: [::Orbit::V1::SchemaProperty.new(name: 'id', data_type: 'Int64', nullable: false)]
       )
 
       result = client.send(:schema_node_to_hash, node)
@@ -1324,14 +1192,35 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
     end
   end
 
+  describe '#schema_property_to_hash' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:attributes, :text_searchable, :default_column) do
+      { text_searchable: true, default_column: false } | true  | false
+      { text_searchable: false, default_column: true } | false | true
+      {}                                               | nil   | nil
+    end
+
+    with_them do
+      it 'maps text_searchable and default_column, and leaves them nil when the server does not send them' do
+        property = ::Orbit::V1::SchemaProperty.new(name: 'title', data_type: 'String', nullable: false, **attributes)
+
+        expect(client.send(:schema_property_to_hash, property)).to eq(
+          name: 'title', data_type: 'String', nullable: false, enum_values: [],
+          text_searchable: text_searchable, default_column: default_column
+        )
+      end
+    end
+  end
+
   describe 'metadata without correlation ID' do
     it 'omits correlation ID when not present' do
       allow(grpc_stub).to receive(:list_tools).and_return(
-        Gkg::V1::ListToolsResponse.new(tools: [])
+        ::Orbit::V1::ListToolsResponse.new(tools: [])
       )
       allow(Labkit::Correlation::CorrelationId).to receive(:current_id).and_return(nil)
 
-      client.list_tools(user: user, request_context: request_context)
+      client.list_tools
 
       expect(grpc_stub).to have_received(:list_tools) do |_request, **kwargs|
         expect(kwargs[:metadata]).not_to have_key('x-gitlab-correlation-id')
@@ -1342,15 +1231,17 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
   describe 'user agent metadata' do
     it 'includes x-client-user-agent when user_agent is provided' do
       allow(grpc_stub).to receive(:list_tools).and_return(
-        Gkg::V1::ListToolsResponse.new(tools: [])
+        ::Orbit::V1::ListToolsResponse.new(tools: [])
       )
 
-      client.list_tools(
+      agent_client = described_class.new(
         user: user,
         request_context: Analytics::KnowledgeGraph::RequestContext.new(
           source_type: source_type, user_agent: 'TestAgent/1.0'
-        )
+        ),
+        endpoint: endpoint
       )
+      agent_client.list_tools
 
       expect(grpc_stub).to have_received(:list_tools) do |_request, **kwargs|
         expect(kwargs[:metadata]['x-client-user-agent']).to eq('TestAgent/1.0')
@@ -1359,10 +1250,10 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
 
     it 'omits x-client-user-agent when user_agent is nil' do
       allow(grpc_stub).to receive(:list_tools).and_return(
-        Gkg::V1::ListToolsResponse.new(tools: [])
+        ::Orbit::V1::ListToolsResponse.new(tools: [])
       )
 
-      client.list_tools(user: user, request_context: request_context)
+      client.list_tools
 
       expect(grpc_stub).to have_received(:list_tools) do |_request, **kwargs|
         expect(kwargs[:metadata]).not_to have_key('x-client-user-agent')
@@ -1375,13 +1266,13 @@ RSpec.describe Analytics::KnowledgeGraph::GrpcClient, feature_category: :knowled
 
     before do
       allow(grpc_stub).to receive(:list_tools).and_return(
-        Gkg::V1::ListToolsResponse.new(tools: [])
+        ::Orbit::V1::ListToolsResponse.new(tools: [])
       )
       stub_application_setting(enabled_instance_verbose_ai_logs: verbose_ai_logs)
     end
 
     def list_tools_metadata
-      client.list_tools(user: user, request_context: request_context)
+      client.list_tools
 
       captured = nil
       expect(grpc_stub).to have_received(:list_tools) do |_request, **kwargs|

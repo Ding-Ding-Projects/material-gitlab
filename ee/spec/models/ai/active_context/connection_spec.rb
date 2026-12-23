@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::ActiveContext::Connection, feature_category: :global_search do
+RSpec.describe Ai::ActiveContext::Connection, feature_category: :semantic_code_search do
   it_behaves_like 'it has loose foreign keys' do
     let(:factory_name) { :ai_active_context_connection }
   end

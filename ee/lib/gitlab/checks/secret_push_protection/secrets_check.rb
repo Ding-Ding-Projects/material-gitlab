@@ -226,7 +226,7 @@ module Gitlab
         # Determines whether SPP scanning should occur
 
         def eligibility_checker
-          @eligibility_checker = Gitlab::Checks::SecretPushProtection::EligibilityChecker.new(
+          @eligibility_checker ||= Gitlab::Checks::SecretPushProtection::EligibilityChecker.new(
             project: project,
             changes_access: changes_access
           )
@@ -237,7 +237,7 @@ module Gitlab
         # Standardizes, parses, and processes diffs
 
         def payload_processor
-          @payload_processor = Gitlab::Checks::SecretPushProtection::PayloadProcessor.new(
+          @payload_processor ||= Gitlab::Checks::SecretPushProtection::PayloadProcessor.new(
             project: project,
             changes_access: changes_access
           )
@@ -270,7 +270,7 @@ module Gitlab
         # Manages communication with the external Secret Detection Service
 
         def sds_client
-          @sds_client = Gitlab::Checks::SecretPushProtection::SecretDetectionServiceClient.new(
+          @sds_client ||= Gitlab::Checks::SecretPushProtection::SecretDetectionServiceClient.new(
             project: project
           )
         end

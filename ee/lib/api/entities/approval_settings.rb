@@ -5,10 +5,10 @@ module API
     class ApprovalSettings < Grape::Entity
       # Deprecated with epic https://gitlab.com/groups/gitlab-org/-/epics/19155
       # Always return empty array
-      expose :approvers, using: ::API::Entities::Approver, proc: ->(_) { [] }
+      expose :approvers, using: ::API::Entities::Approver, proc: ->(_) { [] }, documentation: { is_array: true }
       # Deprecated with epic https://gitlab.com/groups/gitlab-org/-/epics/19155
       # Always return empty array
-      expose :approver_groups, using: ::API::Entities::ApproverGroup, proc: ->(_) { [] }
+      expose :approver_groups, using: ::API::Entities::ApproverGroup, proc: ->(_) { [] }, documentation: { is_array: true }
       expose :approvals_before_merge, documentation: { type: 'Integer' }
 
       expose :reset_approvals_on_push, documentation: { type: 'Boolean' }

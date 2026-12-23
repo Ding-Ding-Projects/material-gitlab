@@ -1,6 +1,5 @@
 <script>
 import { GlIcon, GlPopover } from '@gitlab/ui';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import UserCalloutDismisser from '~/vue_shared/components/user_callout_dismisser.vue';
 
 export default {
@@ -10,7 +9,6 @@ export default {
     GlIcon,
     GlPopover,
   },
-  mixins: [glFeatureFlagsMixin()],
 };
 </script>
 
@@ -29,17 +27,10 @@ export default {
           data-testid="vulnerability-info-popover"
           @close-button-clicked="dismiss"
         >
-          <p v-if="glFeatures.maliciousPackageDetection" class="gl-mb-0">
+          <p class="gl-mb-0">
             {{
               s__(
                 'Dependencies|Risk includes known vulnerabilities and malware packages currently detected in your project. Previously detected findings that are no longer present are excluded to keep risk assessments accurate.',
-              )
-            }}
-          </p>
-          <p v-else class="gl-mb-0">
-            {{
-              s__(
-                'Dependencies|Risk includes known vulnerabilities currently detected in your project. Previously detected findings that are no longer present are excluded to keep risk assessments accurate.',
               )
             }}
           </p>

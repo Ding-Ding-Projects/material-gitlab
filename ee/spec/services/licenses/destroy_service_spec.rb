@@ -23,8 +23,7 @@ RSpec.describe Licenses::DestroyService, feature_category: :plan_provisioning do
 
   shared_examples 'clear future subscriptions application setting' do
     it 'clears the future_subscriptions application setting' do
-      expect(Gitlab::CurrentSettings.current_application_settings).to receive(:update)
-        .with(future_subscriptions: [])
+      expect(Gitlab::CurrentSettings).to receive(:update).with(future_subscriptions: [])
 
       destroy_license
     end
@@ -45,20 +44,34 @@ RSpec.describe Licenses::DestroyService, feature_category: :plan_provisioning do
 
     context 'with an active license that is not the current one' do
       before do
-        if Gitlab.ee?
-          allow(License).to receive(:current).and_return(create(:license))
-        end
+        allow(License).to receive(:current).and_return(create(:license)) if Gitlab.ee?
       end
 
       it_behaves_like 'license destroy'
       it_behaves_like 'call runner to handle the provision of add-ons'
 
       it 'does not clear the future_subscriptions application setting' do
-        expect(Gitlab::CurrentSettings.current_application_settings).not_to receive(:update)
-          .with(future_subscriptions: [])
+        expect(Gitlab::CurrentSettings).not_to receive(:update).with(future_subscriptions: [])
 
         destroy_license
       end
+    end
+  end
+
+  context 'when the row was changed after the settings were cached', :enable_admin_mode, :request_store do
+    before do
+      stub_env('IN_MEMORY_APPLICATION_SETTINGS', 'false')
+      license
+      ApplicationSetting.find_or_create_without_cache
+      Gitlab::CurrentSettings.expire_current_application_settings
+      Gitlab::CurrentSettings.current_application_settings
+      ApplicationSetting.current_without_cache.update!(future_subscriptions: [{ 'plan' => 'ultimate' }])
+    end
+
+    it 'clears the future_subscriptions saved after the settings were cached' do
+      destroy_license
+
+      expect(ApplicationSetting.current_without_cache.future_subscriptions).to eq([])
     end
   end
 

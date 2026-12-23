@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Vault authentication with GitLab OpenID Connect
 ---
 
@@ -12,7 +12,7 @@ title: Vault authentication with GitLab OpenID Connect
 
 {{< /details >}}
 
-[Vault](https://www.vaultproject.io/) is a secrets management application offered by HashiCorp.
+[Vault](https://developer.hashicorp.com/vault) is a secrets management application offered by HashiCorp.
 It allows you to store and manage sensitive information such as secret environment
 variables, encryption keys, and authentication tokens.
 

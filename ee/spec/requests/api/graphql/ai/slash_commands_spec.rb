@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Getting Duo Chat slash commands', feature_category: :duo_chat do
+RSpec.describe 'Getting Duo Chat slash commands', feature_category: :chat_engine do
   include GraphqlHelpers
 
   let_it_be(:user) { create(:user) }
@@ -63,6 +63,23 @@ RSpec.describe 'Getting Duo Chat slash commands', feature_category: :duo_chat do
       expect(graphql_errors).to contain_exactly(
         hash_including('message' => a_string_including(error_message))
       )
+    end
+  end
+
+  context 'with a granular token' do
+    let(:boundary_object) { :user }
+    let(:request) { post_graphql(query, variables: { url: url }, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :create_chat_completion
+
+    it 'returns the slash command names to a token that can create chat completions', :aggregate_failures do
+      pat = create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(:user),
+        permissions: :create_chat_completion)
+
+      post_graphql(query, variables: { url: url }, token: { personal_access_token: pat })
+
+      expect_graphql_errors_to_be_empty
+      expect(slash_command_data.pluck('name')).to match_array(mock_commands.pluck(:name))
     end
   end
 end

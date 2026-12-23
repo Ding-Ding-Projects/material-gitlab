@@ -2,7 +2,9 @@
 
 require 'spec_helper'
 
-RSpec.describe Packages::Npm::MetadataCache, type: :model, feature_category: :package_registry do
+RSpec.describe Packages::Npm::MetadataCache, feature_category: :package_registry do
+  using RSpec::Parameterized::TableSyntax
+
   let_it_be(:project) { create(:project) }
   let_it_be(:package_name) { '@root/test' }
 
@@ -70,13 +72,13 @@ RSpec.describe Packages::Npm::MetadataCache, type: :model, feature_category: :pa
   end
 
   describe '.find_or_build' do
-    subject { described_class.find_or_build(package_name: package_name, project_id: project.id) }
+    subject(:metadata_cache) { described_class.find_or_build(package_name: package_name, project_id: project.id) }
 
     context 'when a metadata cache exists' do
       let_it_be(:npm_metadata_cache) { create(:npm_metadata_cache, package_name: package_name, project: project) }
 
       it 'finds an existing metadata cache' do
-        expect(subject).to eq(npm_metadata_cache)
+        expect(metadata_cache).to eq(npm_metadata_cache)
       end
     end
 
@@ -84,16 +86,57 @@ RSpec.describe Packages::Npm::MetadataCache, type: :model, feature_category: :pa
       let(:package_name) { 'not_existing' }
 
       it 'builds a new instance', :aggregate_failures do
-        expect(subject).not_to be_persisted
-        expect(subject.package_name).to eq(package_name)
-        expect(subject.project_id).to eq(project.id)
+        expect(metadata_cache).not_to be_persisted
+        expect(metadata_cache.package_name).to eq(package_name)
+        expect(metadata_cache.project_id).to eq(project.id)
       end
+    end
+  end
+
+  describe '.metadata_version' do
+    where(:include_time, :include_integrity, :expected_version) do
+      false | false | 1
+      true  | false | 2
+      false | true  | 3
+      true  | true  | 4
+    end
+
+    with_them do
+      it 'returns the version for that format' do
+        expect(described_class.metadata_version(include_time: include_time, include_integrity: include_integrity))
+          .to eq(expected_version)
+      end
+    end
+  end
+
+  describe '#servable?' do
+    where(:metadata_version, :include_time, :include_integrity, :file_exists, :expected) do
+      1 | false | false | true  | true
+      1 | true  | false | true  | false
+      2 | true  | false | true  | true
+      2 | false | false | true  | false
+      2 | true  | false | false | false
+      2 | true  | true  | true  | false
+      4 | true  | true  | true  | true
+      4 | true  | false | true  | false
+      3 | false | true  | true  | true
+    end
+
+    with_them do
+      let(:cache) { build(:npm_metadata_cache, metadata_version: metadata_version) }
+
+      before do
+        allow(cache.file).to receive(:exists?).and_return(file_exists)
+      end
+
+      it { expect(cache.servable?(include_time: include_time, include_integrity: include_integrity)).to eq(expected) }
     end
   end
 
   describe '#object_storage_key' do
     it_behaves_like 'object_storage_key callbacks' do
       let(:model) { build(:npm_metadata_cache, project: project, package_name: package_name) }
+      let(:key_source_attributes) { { package_name: '@root/other' } }
       let(:expected_object_storage_key) do
         Gitlab::HashedPath.new(
           'packages', 'metadata_caches', 'npm', OpenSSL::Digest::SHA256.hexdigest(package_name),

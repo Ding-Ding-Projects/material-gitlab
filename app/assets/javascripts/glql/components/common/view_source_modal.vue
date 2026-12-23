@@ -1,5 +1,5 @@
 <script>
-import { GlModal } from '@gitlab/ui';
+import { GlModal, GlToastMixin } from '@gitlab/ui';
 import { uniqueId } from 'lodash-es';
 import { __ } from '~/locale';
 import { copyQuerySource, wrapQueryInGlqlBlock } from '../../utils/common';
@@ -9,6 +9,7 @@ export default {
   components: {
     GlModal,
   },
+  mixins: [GlToastMixin],
   model: {
     prop: 'visible',
     event: 'change',
@@ -39,8 +40,13 @@ export default {
     },
   },
   methods: {
-    copySource() {
-      copyQuerySource(this.query, this.$refs.content);
+    async copySource() {
+      try {
+        await copyQuerySource(this.query, this.$refs.content);
+        this.$toast.show(__('Source copied to clipboard'));
+      } catch {
+        this.$toast.show(__('Failed to copy source to clipboard'));
+      }
     },
   },
   primaryAction: { text: __('Copy source') },

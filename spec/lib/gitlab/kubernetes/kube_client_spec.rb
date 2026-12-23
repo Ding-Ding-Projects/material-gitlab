@@ -132,6 +132,65 @@ RSpec.describe Gitlab::Kubernetes::KubeClient, feature_category: :deployment_man
       it_behaves_like 'local address'
     end
 
+    context 'cloud metadata endpoint address' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:api_url) do
+        [
+          'http://169.254.169.254/',
+          'http://[fd00:ec2::254]/',
+          'http://100.100.100.200/',
+          'http://192.0.0.192/',
+          'http://metadata.google.internal/'
+        ]
+      end
+
+      with_them do
+        it 'is blocked' do
+          expect { client }.to raise_error(Gitlab::HTTP_V2::UrlBlocker::BlockedUrlError)
+        end
+
+        context 'when local requests are allowed' do
+          before do
+            stub_application_setting(allow_local_requests_from_web_hooks_and_services: true)
+          end
+
+          it 'is still blocked' do
+            expect { client }.to raise_error(Gitlab::HTTP_V2::UrlBlocker::BlockedUrlError)
+          end
+        end
+      end
+    end
+
+    context 'when deny_all_requests_except_allowed is enabled' do
+      let(:api_url) { 'http://192.168.1.2:3003' }
+
+      before do
+        stub_application_setting(
+          allow_local_requests_from_web_hooks_and_services: true,
+          deny_all_requests_except_allowed: true
+        )
+      end
+
+      it 'blocks local addresses not in the outbound allowlist' do
+        expect { client }.to raise_error(Gitlab::HTTP_V2::UrlBlocker::BlockedUrlError)
+      end
+
+      context 'when the address is in the outbound allowlist' do
+        before do
+          stub_application_setting(
+            allow_local_requests_from_web_hooks_and_services: true,
+            deny_all_requests_except_allowed: true,
+            outbound_local_requests_whitelist: ['192.168.1.2']
+          )
+        end
+
+        it 'allows local addresses' do
+          expect { client }.not_to raise_error
+        end
+      end
+    end
+
     context 'when a non HTTP/HTTPS URL is provided' do
       let(:api_url) { 'ssh://192.168.1.2' }
 

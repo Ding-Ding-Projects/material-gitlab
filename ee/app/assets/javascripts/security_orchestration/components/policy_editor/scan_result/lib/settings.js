@@ -11,6 +11,9 @@ export const PREVENT_PUSHING_AND_FORCE_PUSHING = 'prevent_pushing_and_force_push
 export const PREVENT_APPROVAL_BY_AUTHOR = 'prevent_approval_by_author';
 export const PREVENT_APPROVAL_BY_COMMIT_AUTHOR = 'prevent_approval_by_commit_author';
 export const REMOVE_APPROVALS_WITH_NEW_COMMIT = 'remove_approvals_with_new_commit';
+export const REMOVE_CODE_OWNER_APPROVALS_WITH_NEW_COMMIT =
+  'remove_code_owner_approvals_with_new_commit';
+
 export const REQUIRE_PASSWORD_TO_APPROVE = 'require_password_to_approve';
 export const PREVENT_EDITING_APPROVAL_RULES = 'prevent_editing_approval_rules';
 
@@ -44,8 +47,12 @@ export const MERGE_REQUEST_CONFIGURATION_KEYS = [
 
 export const PROJECT_WIDE_CONFIGURATION_KEYS = [PREVENT_EDITING_APPROVAL_RULES];
 
+// Rule mode drops any setting it does not know, so the Code Owner removal setting stays out
+// of MERGE_REQUEST_CONFIGURATION_KEYS (and therefore VALID_APPROVAL_SETTINGS) until the editor
+// supports it, which keeps such a policy in YAML mode. It still overrides a project setting.
 export const PROJECT_LEVEL_CONFIGURATION_KEYS = [
   ...MERGE_REQUEST_CONFIGURATION_KEYS,
+  REMOVE_CODE_OWNER_APPROVALS_WITH_NEW_COMMIT,
   ...PROJECT_WIDE_CONFIGURATION_KEYS,
 ];
 
@@ -72,6 +79,9 @@ export const SETTINGS_HUMANIZED_STRINGS = {
   [PREVENT_APPROVAL_BY_AUTHOR]: s__("ScanResultPolicy|Prevent approval by merge request's author"),
   [PREVENT_APPROVAL_BY_COMMIT_AUTHOR]: s__('ScanResultPolicy|Prevent approval by commit author'),
   [REMOVE_APPROVALS_WITH_NEW_COMMIT]: s__('ScanResultPolicy|Remove all approvals with new commit'),
+  [REMOVE_CODE_OWNER_APPROVALS_WITH_NEW_COMMIT]: s__(
+    'ScanResultPolicy|Remove approvals by Code Owners if their files changed',
+  ),
   [REQUIRE_PASSWORD_TO_APPROVE]: s__(
     'ScanResultPolicy|Require user re-authentication (password or SAML) to approve',
   ),

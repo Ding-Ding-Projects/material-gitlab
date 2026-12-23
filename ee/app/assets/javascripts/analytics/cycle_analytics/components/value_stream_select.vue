@@ -46,7 +46,6 @@ export default {
     canEdit: {
       type: Boolean,
       required: true,
-      default: false,
     },
   },
   computed: {

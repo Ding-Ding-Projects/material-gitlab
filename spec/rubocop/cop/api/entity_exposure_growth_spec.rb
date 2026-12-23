@@ -50,6 +50,23 @@ RSpec.describe RuboCop::Cop::API::EntityExposureGrowth, feature_category: :api d
       end
     end
 
+    context 'when multiple fields are exposed in a single call' do
+      let(:allowlist) { { file_path => { 'usage_radius' => 200, 'fields' => %w[id name] } } }
+
+      it 'does not register an offense when all fields are in the allowlist' do
+        expect_no_offenses(<<~RUBY)
+          expose :id, :name, documentation: { type: 'String' }
+        RUBY
+      end
+
+      it 'registers an offense when a non-first field is not in the allowlist' do
+        expect_offense(<<~RUBY)
+          expose :id, :new_field, documentation: { type: 'String' }
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Do not add `expose` calls to high-impact entities. This field would be exposed on ~200 API endpoints. [...]
+        RUBY
+      end
+    end
+
     context 'when a field is exposed multiple times with different aliases' do
       let(:allowlist) { { file_path => { 'usage_radius' => 200, 'fields' => %w[id topic_names topic_names] } } }
 
@@ -124,9 +141,11 @@ RSpec.describe RuboCop::Cop::API::EntityExposureGrowth, feature_category: :api d
       allow(cop).to receive(:file_path_for_node).and_return(file_path)
     end
 
-    it 'does not register an offense for a string argument' do
-      expect_no_offenses(<<~RUBY)
-        expose "dynamic_field", documentation: { type: 'String' }
+    it 'checks a string argument against the allowlist' do
+      expect_offense(<<~RUBY)
+        expose "id", documentation: { type: 'Integer' }
+        expose "new_field", documentation: { type: 'String' }
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Do not add `expose` calls to high-impact entities. [...]
       RUBY
     end
 
@@ -154,7 +173,7 @@ RSpec.describe RuboCop::Cop::API::EntityExposureGrowth, feature_category: :api d
     it 'falls back to the base message without an endpoint count' do
       expect_offense(<<~RUBY)
         expose :new_field, documentation: { type: 'String' }
-        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Do not add `expose` calls to high-impact entities. Create a new, feature-bounded entity instead. [...]
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Do not add `expose` calls to high-impact entities. Rearchitect to avoid needing the field, make the field opt-in, or create a new, feature-bounded entity instead. [...]
       RUBY
     end
   end
@@ -170,7 +189,7 @@ RSpec.describe RuboCop::Cop::API::EntityExposureGrowth, feature_category: :api d
     it 'falls back to the base message without an endpoint count' do
       expect_offense(<<~RUBY)
         expose :new_field, documentation: { type: 'String' }
-        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Do not add `expose` calls to high-impact entities. Create a new, feature-bounded entity instead. [...]
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Do not add `expose` calls to high-impact entities. Rearchitect to avoid needing the field, make the field opt-in, or create a new, feature-bounded entity instead. [...]
       RUBY
     end
   end

@@ -20,7 +20,6 @@ RSpec.describe Mutations::Ci::JobTokenScope::RemoveProject, feature_category: :c
     end
 
     let(:target_project_path) { target_project.full_path }
-    let(:links_relation) { Ci::JobToken::ProjectScopeLink.with_source(project).with_target(target_project) }
 
     subject do
       mutation.resolve(project_path: project.full_path, target_project_path: target_project_path)
@@ -35,7 +34,7 @@ RSpec.describe Mutations::Ci::JobTokenScope::RemoveProject, feature_category: :c
     end
 
     context 'when user is logged in' do
-      let(:current_user) { create(:user) }
+      let_it_be(:current_user) { create(:user) }
 
       context 'when user does not have permissions to admin project' do
         it 'raises error' do
@@ -44,19 +43,19 @@ RSpec.describe Mutations::Ci::JobTokenScope::RemoveProject, feature_category: :c
       end
 
       context 'when user has permissions to admin project and read target project' do
-        before do
+        before_all do
           project.add_maintainer(current_user)
           target_project.add_guest(current_user)
         end
 
-        let(:service) { instance_double('Ci::JobTokenScope::RemoveProjectService') }
+        let(:service) { instance_double(Ci::JobTokenScope::RemoveProjectService) }
 
         context 'with no direction specified' do
           it 'defaults to asking the RemoveProjectService to remove the inbound link' do
             expect(::Ci::JobTokenScope::RemoveProjectService)
               .to receive(:new).with(project, current_user).and_return(service)
             expect(service).to receive(:execute).with(target_project, :inbound)
-              .and_return(instance_double('ServiceResponse', success?: true, payload: link))
+              .and_return(instance_double(ServiceResponse, success?: true, payload: link))
 
             subject
           end
@@ -71,14 +70,14 @@ RSpec.describe Mutations::Ci::JobTokenScope::RemoveProject, feature_category: :c
             expect(::Ci::JobTokenScope::RemoveProjectService)
               .to receive(:new).with(project, current_user).and_return(service)
             expect(service).to receive(:execute).with(target_project, 'inbound')
-              .and_return(instance_double('ServiceResponse', success?: true, payload: link))
+              .and_return(instance_double(ServiceResponse, success?: true, payload: link))
 
             subject
           end
         end
 
         context 'when the service returns an error' do
-          let(:service) { instance_double('Ci::JobTokenScope::RemoveProjectService') }
+          let(:service) { instance_double(Ci::JobTokenScope::RemoveProjectService) }
 
           it 'returns an error response' do
             expect(::Ci::JobTokenScope::RemoveProjectService).to receive(:new).with(project, current_user).and_return(service)

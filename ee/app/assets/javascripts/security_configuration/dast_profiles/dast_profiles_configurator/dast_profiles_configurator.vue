@@ -3,7 +3,6 @@ import { GlSprintf, GlLink } from '@gitlab/ui';
 import ProfileConflictAlert from 'ee/on_demand_scans_form/components/profile_selector/profile_conflict_alert.vue';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { queryToObject } from '~/lib/utils/url_utility';
-import { s__ } from '~/locale';
 import { TYPENAME_SCANNER_PROFILE, TYPENAME_SITE_PROFILE } from '~/graphql_shared/constants';
 import DastProfilesDrawer from 'ee/security_configuration/dast_profiles/dast_profiles_drawer/dast_profiles_drawer.vue';
 import ScannerProfileSelector from 'ee/security_configuration/dast_profiles/dast_profile_selector/scanner_profile_selector.vue';
@@ -25,12 +24,6 @@ export default {
   DRAWER_VIEW_MODE,
   dastConfigurationHelpPath: DAST_CONFIGURATION_HELP_PATH,
   name: 'DastProfilesConfigurator',
-  i18n: {
-    dastConfigurationHeader: s__('OnDemandScans|DAST configuration'),
-    dastConfigurationDescription: s__(
-      "OnDemandScans|DAST scans for vulnerabilities in your project's running application, website, or API. For details of all configuration options, see the %{linkStart}GitLab DAST documentation%{linkEnd}.",
-    ),
-  },
   components: {
     GlLink,
     GlSprintf,
@@ -143,12 +136,18 @@ export default {
   <div>
     <section-layout
       v-if="!failedToLoadProfiles"
-      :heading="configurationHeader || $options.i18n.dastConfigurationHeader"
+      :heading="configurationHeader || s__('OnDemandScans|DAST configuration')"
       :is-loading="isLoadingProfiles"
     >
       <template #description>
         <slot name="description">
-          <gl-sprintf :message="$options.i18n.dastConfigurationDescription">
+          <gl-sprintf
+            :message="
+              s__(
+                `OnDemandScans|DAST scans for vulnerabilities in your project's running application, website, or API. For details of all configuration options, see the %{linkStart}GitLab DAST documentation%{linkEnd}.`,
+              )
+            "
+          >
             <template #link="{ content }">
               <gl-link :href="$options.dastConfigurationHelpPath">{{ content }}</gl-link>
             </template>

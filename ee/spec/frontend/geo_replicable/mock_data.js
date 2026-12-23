@@ -35,10 +35,6 @@ export const MOCK_REPLICABLE_TYPES = [
 
 export const MOCK_REPLICABLE_CLASS = MOCK_REPLICABLE_TYPES[0];
 
-export const MOCK_REPLICABLE_TYPE = MOCK_REPLICABLE_TYPES[0].namePlural;
-
-export const MOCK_GRAPHQL_REGISTRY = MOCK_REPLICABLE_TYPES[0].graphqlFieldName;
-
 export const MOCK_GRAPHQL_REGISTRY_CLASS = MOCK_REPLICABLE_TYPES[0].graphqlRegistryClass;
 
 export const MOCK_BASIC_GRAPHQL_DATA = [
@@ -89,16 +85,6 @@ export const MOCK_GRAPHQL_PAGINATION_DATA = {
   hasPreviousPage: true,
   startCursor: 'abc123',
   endCursor: 'abc124',
-};
-
-// Query.geoNode to be renamed to Query.geoSite => https://gitlab.com/gitlab-org/gitlab/-/issues/396739
-export const MOCK_BASIC_GRAPHQL_QUERY_RESPONSE = {
-  geoNode: {
-    [MOCK_GRAPHQL_REGISTRY]: {
-      pageInfo: MOCK_GRAPHQL_PAGINATION_DATA,
-      nodes: MOCK_BASIC_GRAPHQL_DATA,
-    },
-  },
 };
 
 export const MOCK_REPLICABLE_BASE_PATH = '/admin/geo/sites/2/replication/project_repositories';

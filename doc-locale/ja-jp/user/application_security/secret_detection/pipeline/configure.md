@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Secret Detection
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: パイプラインシークレット検出をカスタマイズする
 ---
 
@@ -706,7 +706,7 @@ GitLab RunnerのCI/CD変数`pull_policy`を[`if-not-present`](https://docs.gitla
 
 GitLabコンテナレジストリではなく、ローカルDockerレジストリからイメージを取得する場合は、ローカルパイプラインシークレット検出アナライザーイメージを使用します。
 
-前提要件: 
+前提条件: 
 
 - Dockerイメージをローカルのオフラインレジストリにインポートするプロセスは、ネットワーキングのセキュリティポリシーによって異なります。IT部門に相談して、外部リソースをインポートまたは一時的にアクセスするための承認済みプロセスを確認してください。
 

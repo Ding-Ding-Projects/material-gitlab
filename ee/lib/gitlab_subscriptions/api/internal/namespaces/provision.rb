@@ -5,6 +5,10 @@ module GitlabSubscriptions
     module Internal
       class Namespaces
         class Provision < ::API::Base
+          skip_global_organization_setup!
+
+          helpers ::GitlabSubscriptions::API::Internal::Helpers
+
           feature_category :plan_provisioning
           urgency :low
 
@@ -16,6 +20,8 @@ module GitlabSubscriptions
 
                   not_found!('Namespace') unless @namespace
                   bad_request!('Must be root namespace') unless @namespace.root?
+
+                  set_current_organization_from_namespace(@namespace)
                 end
 
                 helpers do
@@ -53,6 +59,7 @@ module GitlabSubscriptions
                     { code: 404, message: 'Not Found' },
                     { code: 422, message: 'Unprocessable Entity' }
                   ]
+                  tags %w[provision]
                 end
                 params do
                   requires :provision, type: Hash, desc: 'Provisioning data' do

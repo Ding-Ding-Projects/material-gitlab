@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Container Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Container virtual registry API
 description: Create and manage virtual registries for the container registry, and configure upstream container registries.
 ---
@@ -103,8 +103,8 @@ curl --request POST \
      --header "PRIVATE-TOKEN: <your_access_token>" \
      --header "Content-Type: application/json" \
      --header "Accept: application/json" \
-     --data '{"name": "my-container-virtual-registry", "description": "My container virtual registry"}' \
-     --url "https://gitlab.example.com/api/v4/groups/5/-/virtual_registries/container/registries"
+     --url "https://gitlab.example.com/api/v4/groups/5/-/virtual_registries/container/registries" \
+     --data '{"name": "my-container-virtual-registry", "description": "My container virtual registry"}'
 ```
 
 Example response:
@@ -185,8 +185,8 @@ Example request:
 curl --request PATCH \
      --header "PRIVATE-TOKEN: <your_access_token>" \
      --header "Content-Type: application/json" \
-     --data '{"name": "my-container-virtual-registry", "description": "My container virtual registry"}' \
-     --url "https://gitlab.example.com/api/v4/virtual_registries/container/registries/1"
+     --url "https://gitlab.example.com/api/v4/virtual_registries/container/registries/1" \
+     --data '{"name": "my-container-virtual-registry", "description": "My container virtual registry"}'
 ```
 
 If successful, returns a [`200 OK`](rest/troubleshooting.md#status-codes) status code.
@@ -209,7 +209,8 @@ DELETE /virtual_registries/container/registries/:id
 Example request:
 
 ```shell
-curl --request DELETE --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request DELETE \
+     --header "PRIVATE-TOKEN: <your_access_token>" \
      --header "Accept: application/json" \
      --url "https://gitlab.example.com/api/v4/virtual_registries/container/registries/1"
 ```
@@ -239,7 +240,8 @@ DELETE /virtual_registries/container/registries/:id/cache
 Example request:
 
 ```shell
-curl --request DELETE --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request DELETE \
+     --header "PRIVATE-TOKEN: <your_access_token>" \
      --header "Accept: application/json" \
      --url "https://gitlab.example.com/api/v4/virtual_registries/container/registries/1/cache"
 ```
@@ -340,8 +342,8 @@ Example request:
 curl --request POST \
      --header "PRIVATE-TOKEN: <your_access_token>" \
      --header "Content-Type: application/json" \
-     --url "https://gitlab.example.com/api/v4/groups/5/-/virtual_registries/container/upstreams/test"
-     --data '{"url": "https://registry-1.docker.io", "username": "<your_username>", "password": "<your_password>"}' \
+     --url "https://gitlab.example.com/api/v4/groups/5/-/virtual_registries/container/upstreams/test" \
+     --data '{"url": "https://registry-1.docker.io", "username": "<your_username>", "password": "<your_password>"}'
 ```
 
 Example response:
@@ -432,10 +434,11 @@ You cannot add two upstreams with the same URL and credentials (`username` and `
 Example request:
 
 ```shell
-curl --request POST --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request POST \
+     --header "PRIVATE-TOKEN: <your_access_token>" \
      --header "Content-Type: application/json" \
-     --data '{"url": "https://registry-1.docker.io", "name": "Docker Hub", "description": "Docker Hub registry", "username": "<your_username>", "password": "<your_password>", "cache_validity_hours": 48}' \
-     --url "https://gitlab.example.com/api/v4/virtual_registries/container/registries/1/upstreams"
+     --url "https://gitlab.example.com/api/v4/virtual_registries/container/registries/1/upstreams" \
+     --data '{"url": "https://registry-1.docker.io", "name": "Docker Hub", "description": "Docker Hub registry", "username": "<your_username>", "password": "<your_password>", "cache_validity_hours": 48}'
 ```
 
 Example response:
@@ -530,10 +533,11 @@ PATCH /virtual_registries/container/upstreams/:id
 Example request:
 
 ```shell
-curl --request PATCH --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request PATCH \
+     --header "PRIVATE-TOKEN: <your_access_token>" \
      --header "Content-Type: application/json" \
-     --data '{"cache_validity_hours": 72}' \
-     --url "https://gitlab.example.com/api/v4/virtual_registries/container/upstreams/1"
+     --url "https://gitlab.example.com/api/v4/virtual_registries/container/upstreams/1" \
+     --data '{"cache_validity_hours": 72}'
 ```
 
 If successful, returns a [`200 OK`](rest/troubleshooting.md#status-codes) status code.
@@ -554,10 +558,11 @@ PATCH /virtual_registries/container/registry_upstreams/:id
 Example request:
 
 ```shell
-curl --request PATCH --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request PATCH \
+     --header "PRIVATE-TOKEN: <your_access_token>" \
      --header "Content-Type: application/json" \
-     --data '{"position": 5}' \
-     --url "https://gitlab.example.com/api/v4/virtual_registries/container/registry_upstreams/1"
+     --url "https://gitlab.example.com/api/v4/virtual_registries/container/registry_upstreams/1" \
+     --data '{"position": 5}'
 ```
 
 If successful, returns a [`200 OK`](rest/troubleshooting.md#status-codes) status code.
@@ -577,7 +582,8 @@ DELETE /virtual_registries/container/upstreams/:id
 Example request:
 
 ```shell
-curl --request DELETE --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request DELETE \
+     --header "PRIVATE-TOKEN: <your_access_token>" \
      --header "Accept: application/json" \
      --url "https://gitlab.example.com/api/v4/virtual_registries/container/upstreams/1"
 ```
@@ -607,8 +613,8 @@ curl --request POST \
      --header "PRIVATE-TOKEN: <your_access_token>" \
      --header "Content-Type: application/json" \
      --header "Accept: application/json" \
-     --data '{"registry_id": 1, "upstream_id": 2}' \
-     --url "https://gitlab.example.com/api/v4/virtual_registries/container/registry_upstreams"
+     --url "https://gitlab.example.com/api/v4/virtual_registries/container/registry_upstreams" \
+     --data '{"registry_id": 1, "upstream_id": 2}'
 ```
 
 Example response:
@@ -669,7 +675,8 @@ DELETE /virtual_registries/container/upstreams/:id/cache
 Example request:
 
 ```shell
-curl --request DELETE --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request DELETE \
+     --header "PRIVATE-TOKEN: <your_access_token>" \
      --header "Accept: application/json" \
      --url "https://gitlab.example.com/api/v4/virtual_registries/container/upstreams/1/cache"
 ```
@@ -742,8 +749,8 @@ Example request (test with URL override and no credentials):
 curl --request POST \
      --header "PRIVATE-TOKEN: <your_access_token>" \
      --header "Content-Type: application/json" \
-     --data '{"url": "https://registry-1.docker.io"}' \
-     --url "https://gitlab.example.com/api/v4/virtual_registries/container/upstreams/1/test"
+     --url "https://gitlab.example.com/api/v4/virtual_registries/container/upstreams/1/test" \
+     --data '{"url": "https://registry-1.docker.io"}'
 ```
 
 Example request (test with URL and credential override):
@@ -752,8 +759,8 @@ Example request (test with URL and credential override):
 curl --request POST \
      --header "PRIVATE-TOKEN: <your_access_token>" \
      --header "Content-Type: application/json" \
-     --data '{"url": "https://registry-1.docker.io", "username": "<newuser>", "password": "<newpass>"}' \
-     --url "https://gitlab.example.com/api/v4/virtual_registries/container/upstreams/1/test"
+     --url "https://gitlab.example.com/api/v4/virtual_registries/container/upstreams/1/test" \
+     --data '{"url": "https://registry-1.docker.io", "username": "<newuser>", "password": "<newpass>"}'
 ```
 
 Example request (test with credential override):
@@ -762,8 +769,8 @@ Example request (test with credential override):
 curl --request POST \
      --header "PRIVATE-TOKEN: <your_access_token>" \
      --header "Content-Type: application/json" \
-     --data '{"username": "<newuser>", "password": "<newpass>"}' \
-     --url "https://gitlab.example.com/api/v4/virtual_registries/container/upstreams/1/test"
+     --url "https://gitlab.example.com/api/v4/virtual_registries/container/upstreams/1/test" \
+     --data '{"username": "<newuser>", "password": "<newpass>"}'
 ```
 
 Example response:
@@ -841,7 +848,8 @@ DELETE /virtual_registries/container/cache_entries/*id
 Example request:
 
 ```shell
-curl --request DELETE --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request DELETE \
+     --header "PRIVATE-TOKEN: <your_access_token>" \
      --header "Accept: application/json" \
      --url "https://gitlab.example.com/api/v4/virtual_registries/container/cache_entries/bGlicmFyeS9uZ2lueC9tYW5pZmVzdHMvbGF0ZXN0"
 ```

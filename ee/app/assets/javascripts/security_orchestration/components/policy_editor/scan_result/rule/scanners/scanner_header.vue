@@ -1,13 +1,9 @@
 <script>
 import { GlButton } from '@gitlab/ui';
-import { __ } from '~/locale';
 import { getCollapseIcon } from 'ee/security_orchestration/components/policy_editor/scan_result/rule/scanners/utils';
 import DefaultRuleBadge from 'ee/security_orchestration/components/policy_editor/scan_result/rule/scanners/default_rule_badge.vue';
 
 export default {
-  i18n: {
-    ariaLabel: __('Remove'),
-  },
   name: 'ScannerHeader',
   components: {
     GlButton,
@@ -68,7 +64,7 @@ export default {
       v-if="showRemoveButton"
       icon="remove"
       category="tertiary"
-      :aria-label="$options.i18n.ariaLabel"
+      :aria-label="__('Remove')"
       data-testid="remove-scanner"
       @click="$emit('remove')"
     />

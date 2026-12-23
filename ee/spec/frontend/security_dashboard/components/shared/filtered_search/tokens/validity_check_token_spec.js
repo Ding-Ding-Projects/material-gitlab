@@ -126,4 +126,22 @@ describe('ValidityCheckToken', () => {
       expect(wrapper.findComponentByTestId(`suggestion-${value}`).props('tooltipText')).toBe('');
     });
   });
+
+  describe('transformFilters', () => {
+    describe('when given an array', () => {
+      it('takes the first entry', () => {
+        expect(ValidityCheckToken.transformFilters(['ACTIVE', 'INACTIVE'])).toEqual({
+          validityCheck: 'ACTIVE',
+        });
+      });
+    });
+
+    it('passes a single value straight through', () => {
+      expect(ValidityCheckToken.transformFilters('ACTIVE')).toEqual({ validityCheck: 'ACTIVE' });
+    });
+
+    it('returns undefined for an empty array', () => {
+      expect(ValidityCheckToken.transformFilters([])).toEqual({ validityCheck: undefined });
+    });
+  });
 });

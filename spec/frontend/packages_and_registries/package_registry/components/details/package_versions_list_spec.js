@@ -21,7 +21,7 @@ import {
   REQUEST_DELETE_PACKAGE_VERSIONS_TRACKING_ACTION,
   GRAPHQL_PAGE_SIZE,
 } from '~/packages_and_registries/package_registry/constants';
-import getPackageVersionsQuery from '~/packages_and_registries/package_registry/graphql//queries/get_package_versions.query.graphql';
+import getPackageVersionsQuery from '~/packages_and_registries/package_registry/graphql/queries/get_package_versions.query.graphql';
 import {
   emptyPackageVersionsQuery,
   packageVersionsQuery,
@@ -218,22 +218,30 @@ describe('PackageVersionsList', () => {
       await waitForPromises();
     });
 
-    it('when list emits next-page fetches the next set of records', async () => {
-      uiElements.findRegistryList().vm.$emit('next-page');
-      await waitForPromises();
+    describe('when list emits next-page', () => {
+      beforeEach(async () => {
+        uiElements.findRegistryList().vm.$emit('next-page');
+        await waitForPromises();
+      });
 
-      expect(resolver).toHaveBeenLastCalledWith(
-        expect.objectContaining({ after: pagination().endCursor, first: GRAPHQL_PAGE_SIZE }),
-      );
+      it('fetches the next set of records', () => {
+        expect(resolver).toHaveBeenLastCalledWith(
+          expect.objectContaining({ after: pagination().endCursor, first: GRAPHQL_PAGE_SIZE }),
+        );
+      });
     });
 
-    it('when list emits prev-page fetches the prev set of records', async () => {
-      uiElements.findRegistryList().vm.$emit('prev-page');
-      await waitForPromises();
+    describe('when list emits prev-page', () => {
+      beforeEach(async () => {
+        uiElements.findRegistryList().vm.$emit('prev-page');
+        await waitForPromises();
+      });
 
-      expect(resolver).toHaveBeenLastCalledWith(
-        expect.objectContaining({ before: pagination().startCursor, last: GRAPHQL_PAGE_SIZE }),
-      );
+      it('fetches the prev set of records', () => {
+        expect(resolver).toHaveBeenLastCalledWith(
+          expect.objectContaining({ before: pagination().startCursor, last: GRAPHQL_PAGE_SIZE }),
+        );
+      });
     });
   });
 
@@ -276,7 +284,7 @@ describe('PackageVersionsList', () => {
         findDeletePackagesModal().vm.$emit('confirm');
       });
 
-      it('emits delete when modal confirms', () => {
+      it('emits delete', () => {
         expect(wrapper.emitted('delete')[0][0]).toEqual([packageVersions()[0]]);
       });
 
@@ -289,10 +297,14 @@ describe('PackageVersionsList', () => {
       });
     });
 
-    it.each(['confirm', 'cancel'])('resets itemsToBeDeleted when modal emits %s', async (event) => {
-      await findDeletePackagesModal().vm.$emit(event);
+    describe.each(['confirm', 'cancel'])('when modal emits %s', (event) => {
+      beforeEach(async () => {
+        await findDeletePackagesModal().vm.$emit(event);
+      });
 
-      expect(findDeletePackagesModal().props('itemsToBeDeleted')).toEqual([]);
+      it('resets itemsToBeDeleted', () => {
+        expect(findDeletePackagesModal().props('itemsToBeDeleted')).toEqual([]);
+      });
     });
 
     it('canceling delete tracks the right action', () => {
@@ -366,14 +378,15 @@ describe('PackageVersionsList', () => {
         });
       });
 
-      it.each(['confirm', 'cancel'])(
-        'resets itemsToBeDeleted when modal emits %s',
-        async (event) => {
+      describe.each(['confirm', 'cancel'])('when modal emits %s', (event) => {
+        beforeEach(async () => {
           await findDeletePackagesModal().vm.$emit(event);
+        });
 
+        it('resets itemsToBeDeleted', () => {
           expect(findDeletePackagesModal().props('itemsToBeDeleted')).toHaveLength(0);
-        },
-      );
+        });
+      });
 
       it('canceling delete tracks the right action', () => {
         findDeletePackagesModal().vm.$emit('cancel');

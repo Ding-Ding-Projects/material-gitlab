@@ -2,7 +2,18 @@
 
 module Users
   class DestroyService
+    include Gitlab::HandlesRemovalOf
+
     DestroyError = Class.new(StandardError)
+
+    MEMBERSHIPS_BATCH_SIZE = 1000
+
+    # The ghost user migration destroys the user, which runs these dependent: options.
+    handles_removal_of :project_authorization_reverifications, :oauth_consent_grants, :import_user_credentials,
+      :bulk_import_exports, :abuse_metadata, by: :dependent
+    # EE::User's dependent: options. Without EE the tables stay empty.
+    handles_removal_of :workforce_people, :namespace_ai_user_memories, :organization_ai_user_memories,
+      :namespace_ai_settings, :ai_group_oauth_app_disabled_users, by: :dependent
 
     attr_accessor :current_user
 
@@ -22,8 +33,7 @@ module Users
     # Asynchronously destroys +user+
     # Migrating the associated user records, and post-migration cleanup is
     # handled by the Users::MigrateRecordsToGhostUserInBatchesWorker cron worker and
-    # inherited from that worker cron workers when
-    # split_ghost_user_migration_queue_into_human_and_non_human FF is enabled.
+    # inherited from that worker cron workers.
     #
     # The operation will fail if the user is the sole owner of any groups. To
     # force the groups to be destroyed, pass `delete_solo_owned_groups: true` in
@@ -41,7 +51,7 @@ module Users
     def execute(user, options = {})
       delete_solo_owned_groups = options.fetch(:delete_solo_owned_groups, options[:hard_delete])
 
-      unless Ability.allowed?(current_user, :destroy_user, user) || options[:skip_authorization]
+      unless Ability.allowed?(current_user, :delete_user, user) || options[:skip_authorization]
         raise Gitlab::Access::AccessDeniedError, "#{current_user} tried to destroy user #{user}!"
       end
 
@@ -54,6 +64,10 @@ module Users
       end
 
       return user if user.errors.any?
+
+      # Refreshes skip blocked users unless they are being deleted, so mark the user before blocking
+      # them. The refreshes scheduled by the destroyed memberships then remove their rows.
+      UserCustomAttribute.set_deletion_started_at(user)
 
       user.block
 
@@ -88,17 +102,24 @@ module Users
     def destroy_memberships(user)
       refresh_priority = authorized_projects_refresh_priority_for(user)
 
-      user.members.each_batch do |batch|
+      loop do
+        # No ORDER BY: ordering by id makes the planner walk members_pkey instead of
+        # a user_id index for users with many memberships, and the query times out.
+        batch = user.members.limit(MEMBERSHIPS_BATCH_SIZE).to_a
+
         batch.each do |member|
           member.authorized_projects_refresh_priority = refresh_priority
-          member.destroy
+          # Not destroy: it returns false and leaves the row to be fetched again, so a full
+          # batch of such rows would never end the loop. destroy! raises instead.
+          member.destroy!
         end
+
+        break if batch.size < MEMBERSHIPS_BATCH_SIZE
       end
     end
 
     def authorized_projects_refresh_priority_for(user)
       return unless user.project_bot?
-      return unless Feature.enabled?(:deprioritize_destroyed_project_bot_user_project_authorizations_refresh, user)
 
       UserProjectAccessChangedService::MEDIUM_PRIORITY
     end

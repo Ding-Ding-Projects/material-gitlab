@@ -17,6 +17,7 @@ module EE
       scope :with_custom_role, -> { where.not(member_role_id: nil) }
 
       validate :group_with_allowed_email_domains
+      validate :minimal_access_role_allowed, if: -> { group_access == ::Gitlab::Access::MINIMAL_ACCESS }
     end
 
     override :human_access
@@ -27,6 +28,12 @@ module EE
     end
 
     private
+
+    def minimal_access_role_allowed
+      return if shared_group&.minimal_access_role_allowed?
+
+      errors.add(:group_access, _('Minimal Access is not supported by license or is not available for subgroups'))
+    end
 
     def group_with_allowed_email_domains
       return unless shared_group && shared_with_group

@@ -15,7 +15,7 @@ RSpec.describe Sidebars::Admin::Menus::AdminOverviewMenu, feature_category: :nav
         stub_licensed_features(custom_roles: true)
       end
 
-      MemberRole.all_customizable_admin_permission_keys.each do |ability|
+      ::Gitlab::CustomRoles::Definition.admin.each_key do |ability|
         context "with #{ability} ability" do
           before do
             create(:admin_member_role, ability, user: user)

@@ -3,19 +3,26 @@ import { GlForm, GlModal, GlCollapsibleListbox } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import VueApollo from 'vue-apollo';
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK, HTTP_STATUS_UNPROCESSABLE_ENTITY } from '@gitlab/frontend-utils';
+import { findTargetBranch as findTargetBranchMock } from 'ee_else_ce/merge_requests/utils/branch_finder';
 import axios from '~/lib/utils/axios_utils';
 import createMockApollo from 'helpers/mock_apollo_helper';
+import { useConfigurePathHelpers } from 'helpers/configure_path_helpers';
 import waitForPromises from 'helpers/wait_for_promises';
 import SimpleCopyButton from '~/vue_shared/components/simple_copy_button.vue';
-import { HTTP_STATUS_OK, HTTP_STATUS_UNPROCESSABLE_ENTITY } from '~/lib/utils/http_status';
+import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
 import WorkItemCreateBranchMergeRequestModal from '~/work_items/components/work_item_development/work_item_create_branch_merge_request_modal.vue';
 import getProjectRootRef from '~/work_items/graphql/get_project_root_ref.query.graphql';
 import { createAlert } from '~/alert';
 import { visitUrl } from '~/lib/utils/url_utility';
 import ProjectFormGroup from '~/confidential_merge_request/components/project_form_group.vue';
+import confidentialMergeRequestState from '~/confidential_merge_request/state';
 import RefSelector from '~/vue_shared/components/ref/components/ref_selector.vue';
 
 jest.mock('~/alert');
+jest.mock('ee_else_ce/merge_requests/utils/branch_finder', () => ({
+  findTargetBranch: jest.fn(),
+}));
 jest.mock('~/lib/utils/url_utility', () => ({
   ...jest.requireActual('~/lib/utils/url_utility'),
   visitUrl: jest.fn(),
@@ -58,6 +65,7 @@ describe('CreateBranchMergeRequestModal', () => {
     groupPath = 'groupPath',
     projectId = 'gid://gitlab/Project/2',
     isConfidentialWorkItem = false,
+    suggestedBranchName = 'suggested_branch_name#with_hash',
   } = {}) => {
     mockApollo = createMockApollo([[getProjectRootRef, projectRefHandler]]);
 
@@ -71,6 +79,7 @@ describe('CreateBranchMergeRequestModal', () => {
         workItemFullPath,
         projectId,
         isConfidentialWorkItem,
+        suggestedBranchName,
       },
       provide: {
         groupPath,
@@ -100,10 +109,9 @@ describe('CreateBranchMergeRequestModal', () => {
   describe('when hosted at the root', () => {
     beforeEach(() => {
       mock = new MockAdapter(axios);
-      mock.onGet('/fullPath/-/issues/1/can_create_branch').reply(HTTP_STATUS_OK, {
-        can_create_branch: true,
-        suggested_branch_name: 'suggested_branch_name#with_hash',
-      });
+      mock
+        .onGet('/fullPath/refs?search=suggested_branch_name%23with_hash')
+        .reply(HTTP_STATUS_OK, { Branches: [] });
       return createWrapper();
     });
 
@@ -118,10 +126,6 @@ describe('CreateBranchMergeRequestModal', () => {
         gon.api_version = 'v4';
         mock = new MockAdapter(axios);
 
-        mock.onGet('/fullPath/-/issues/1/can_create_branch').reply(HTTP_STATUS_OK, {
-          can_create_branch: true,
-          suggested_branch_name: 'suggested_branch_name#with_hash',
-        });
         mock
           .onGet(`/api/v4/projects/2/repository/branches`)
           .reply(HTTP_STATUS_OK, branchesMock, { 'x-total': 1 });
@@ -134,11 +138,44 @@ describe('CreateBranchMergeRequestModal', () => {
         expect(findForm().exists()).toBe(true);
       });
 
-      it('emits fetched-permissions with the can_create_branch response', async () => {
-        createWrapper();
-        await waitForPromises();
+      describe('when the branch exists', () => {
+        beforeEach(async () => {
+          mock
+            .onGet('/fullPath/refs?search=suggested_branch_name%23with_hash')
+            .reply(HTTP_STATUS_OK, { Branches: ['suggested_branch_name#with_hash'] });
+          createWrapper();
+          await waitForPromises();
+        });
 
-        expect(wrapper.emitted('fetched-permissions')).toEqual([[true]]);
+        it('marks the suggested branch name as taken', () => {
+          expect(findTargetBranch().props('value')).toBe('suggested_branch_name#with_hash');
+          expect(findPrimaryButton().attributes.disabled).toBe(true);
+        });
+      });
+
+      describe('when the suggestion arrives after the modal opens', () => {
+        beforeEach(async () => {
+          createWrapper({ suggestedBranchName: '' });
+          await waitForPromises();
+          await wrapper.setProps({ suggestedBranchName: 'suggested_branch_name#with_hash' });
+        });
+
+        it('fills the branch name', () => {
+          expect(findTargetBranch().props('value')).toBe('suggested_branch_name#with_hash');
+        });
+      });
+
+      describe('when a new suggestion arrives', () => {
+        beforeEach(async () => {
+          createWrapper();
+          await waitForPromises();
+          findTargetBranch().vm.$emit('input', 'my-branch');
+          await wrapper.setProps({ suggestedBranchName: 'new_suggestion' });
+        });
+
+        it('keeps a typed branch name', () => {
+          expect(findTargetBranch().props('value')).toBe('my-branch');
+        });
       });
 
       it('ref selector dropdown only shows branches for create merge request flow', async () => {
@@ -159,6 +196,141 @@ describe('CreateBranchMergeRequestModal', () => {
 
         expect(dropdownItems.find((item) => item.text === 'Branches').options).toHaveLength(2);
         expect(dropdownItems.find((item) => item.text === 'Tags').options).toHaveLength(2);
+      });
+    });
+
+    describe('Branch name validation', () => {
+      const refsPath = (search) => `/fullPath/refs?search=${search}`;
+      const isSubmitLoading = () => findPrimaryButton().attributes.loading;
+      const isSubmitDisabled = () => findPrimaryButton().attributes.disabled;
+      const runDebounce = () => jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
+
+      beforeEach(async () => {
+        // The debounce mock is synchronous by default, which hides the window this
+        // describe is about; make it behave like the real debounce instead.
+        global.JEST_DEBOUNCE_THROTTLE_TIMEOUT = DEFAULT_DEBOUNCE_AND_THROTTLE_MS;
+        createWrapper();
+        await waitForPromises();
+        mock.resetHistory();
+      });
+
+      afterEach(() => {
+        global.JEST_DEBOUNCE_THROTTLE_TIMEOUT = undefined;
+      });
+
+      it('shows the submit button as loading from the first keystroke, before the debounced check runs', async () => {
+        mock.onGet(refsPath('new-branch')).reply(HTTP_STATUS_OK, { Branches: [] });
+
+        findTargetBranch().vm.$emit('input', 'new-branch');
+        await nextTick();
+
+        expect(isSubmitLoading()).toBe(true);
+      });
+
+      it('releases the submit button once the check has finished', async () => {
+        mock.onGet(refsPath('new-branch')).reply(HTTP_STATUS_OK, { Branches: [] });
+
+        findTargetBranch().vm.$emit('input', 'new-branch');
+        runDebounce();
+        await waitForPromises();
+
+        expect(isSubmitLoading()).toBe(false);
+        expect(isSubmitDisabled()).toBe(false);
+      });
+
+      describe('when a superseded check resolves while a newer one is in flight', () => {
+        beforeEach(async () => {
+          let resolveFirstCheck;
+          mock.onGet(refsPath('new')).reply(
+            () =>
+              new Promise((resolve) => {
+                resolveFirstCheck = () => resolve([HTTP_STATUS_OK, { Branches: [] }]);
+              }),
+          );
+          mock.onGet(refsPath('new-branch')).reply(() => new Promise(() => {}));
+          findTargetBranch().vm.$emit('input', 'new');
+          runDebounce();
+          await waitForPromises();
+          findTargetBranch().vm.$emit('input', 'new-branch');
+          runDebounce();
+          await waitForPromises();
+          resolveFirstCheck();
+          await waitForPromises();
+        });
+
+        it('keeps the submit button loading', () => {
+          expect(isSubmitLoading()).toBe(true);
+        });
+      });
+
+      describe('when a superseded check resolves before the newer one starts', () => {
+        beforeEach(async () => {
+          let resolveFirstCheck;
+          mock.onGet(refsPath('new')).reply(
+            () =>
+              new Promise((resolve) => {
+                resolveFirstCheck = () => resolve([HTTP_STATUS_OK, { Branches: [] }]);
+              }),
+          );
+          mock.onGet(refsPath('new-branch')).reply(() => new Promise(() => {}));
+          findTargetBranch().vm.$emit('input', 'new');
+          runDebounce();
+          await waitForPromises();
+          findTargetBranch().vm.$emit('input', 'new-branch');
+          resolveFirstCheck();
+          await waitForPromises();
+        });
+
+        it('keeps the submit button loading', () => {
+          expect(isSubmitLoading()).toBe(true);
+        });
+      });
+
+      describe('when the field is cleared during a check', () => {
+        beforeEach(async () => {
+          mock.onGet(refsPath('new')).reply(() => new Promise(() => {}));
+          findTargetBranch().vm.$emit('input', 'new');
+          runDebounce();
+          await waitForPromises();
+          findTargetBranch().vm.$emit('input', '');
+          runDebounce();
+          await waitForPromises();
+        });
+
+        it('releases the submit button and marks the branch invalid', () => {
+          expect(
+            mock.history.get
+              .filter(({ url }) => url.startsWith('/fullPath/refs'))
+              .map(({ url }) => url),
+          ).toEqual([refsPath('new')]);
+          expect(isSubmitLoading()).toBe(false);
+          expect(isSubmitDisabled()).toBe(true);
+        });
+      });
+
+      describe('when a confidential work item has no fork selected', () => {
+        const { selectedProject } = confidentialMergeRequestState;
+
+        beforeEach(async () => {
+          confidentialMergeRequestState.selectedProject = {};
+          createWrapper({ showBranchFlow: false, isConfidentialWorkItem: true });
+          await waitForPromises();
+          mock.resetHistory();
+        });
+
+        afterEach(() => {
+          confidentialMergeRequestState.selectedProject = selectedProject;
+        });
+
+        it('releases the submit button without checking the branch name', async () => {
+          findTargetBranch().vm.$emit('input', 'new-branch');
+          runDebounce();
+          await waitForPromises();
+
+          expect(mock.history.get.filter(({ url }) => url.includes('/refs'))).toEqual([]);
+          expect(isSubmitLoading()).toBe(false);
+          expect(createAlert).not.toHaveBeenCalled();
+        });
       });
     });
 
@@ -222,38 +394,43 @@ describe('CreateBranchMergeRequestModal', () => {
         });
       });
 
-      it('shows a success toast message when branch is created', async () => {
-        createWrapper();
-        await waitForPromises();
+      describe('when branch is created', () => {
+        beforeEach(async () => {
+          createWrapper();
+          await waitForPromises();
+          mock
+            .onPost('/fullPath/-/branches')
+            .reply(HTTP_STATUS_OK, { data: { url: 'http://test.com/branch' } });
+          firePrimaryEvent();
+          await waitForPromises();
+        });
 
-        mock
-          .onPost('/fullPath/-/branches')
-          .reply(HTTP_STATUS_OK, { data: { url: 'http://test.com/branch' } });
-
-        firePrimaryEvent();
-        await waitForPromises();
-
-        expect(showToast).toHaveBeenCalledWith('Branch created.', {
-          autoHideDelay: 10000,
-          action: {
-            text: 'View branch',
-            onClick: expect.any(Function),
-          },
+        it('shows a success toast message', () => {
+          expect(showToast).toHaveBeenCalledWith('Branch created.', {
+            autoHideDelay: 10000,
+            action: {
+              text: 'View branch',
+              onClick: expect.any(Function),
+            },
+          });
         });
       });
 
-      it('shows an error alert when branch creation fails', async () => {
-        mock
-          .onPost('/fullPath/-/branches')
-          .reply(HTTP_STATUS_UNPROCESSABLE_ENTITY, { message: 'Error creating branch' });
-        createWrapper();
-        await waitForPromises();
+      describe('when branch creation fails', () => {
+        beforeEach(async () => {
+          mock
+            .onPost('/fullPath/-/branches')
+            .reply(HTTP_STATUS_UNPROCESSABLE_ENTITY, { message: 'Error creating branch' });
+          createWrapper();
+          await waitForPromises();
+          firePrimaryEvent();
+          await waitForPromises();
+        });
 
-        firePrimaryEvent();
-        await waitForPromises();
-
-        expect(createAlert).toHaveBeenCalledWith({
-          message: 'Failed to create a branch for this Issue. Please try again.',
+        it('shows an error alert', () => {
+          expect(createAlert).toHaveBeenCalledWith({
+            message: 'Failed to create a branch for this issue. Please try again.',
+          });
         });
       });
     });
@@ -266,7 +443,7 @@ describe('CreateBranchMergeRequestModal', () => {
         jest.spyOn(axios, 'post');
         mock
           .onPost('/fullPath/-/branches')
-          .reply(HTTP_STATUS_OK, { data: { url: 'http://test.com/branch' } });
+          .reply(HTTP_STATUS_OK, { name: 'target_mr', url: 'http://test.com/branch' });
 
         findRefSelector().vm.$emit('input', 'source_mr');
         findTargetBranch().vm.$emit('input', 'target_mr');
@@ -291,6 +468,23 @@ describe('CreateBranchMergeRequestModal', () => {
         );
       });
 
+      it('uses the branch name returned by branch creation', async () => {
+        createWrapper({ showBranchFlow: false });
+        await waitForPromises();
+
+        mock.onPost('/fullPath/-/branches').reply(HTTP_STATUS_OK, {
+          name: 'created_branch',
+          url: 'http://test.com/branch',
+        });
+
+        firePrimaryEvent();
+        await waitForPromises();
+
+        expect(visitUrl).toHaveBeenCalledWith(
+          '/fullPath/-/merge_requests/new?merge_request%5Bissue_iid%5D=1&merge_request%5Bsource_branch%5D=created_branch&merge_request%5Btarget_branch%5D=master',
+        );
+      });
+
       describe('confidential merge request', () => {
         beforeEach(() => {
           createWrapper({ showBranchFlow: false, isConfidentialWorkItem: true });
@@ -310,15 +504,16 @@ describe('CreateBranchMergeRequestModal', () => {
           });
         });
 
-        it('create merge request button should be enabled when there is a private fork selected', () => {
+        it('enables the create merge request button if a private fork is selected', () => {
           expect(findPrimaryButton().attributes.disabled).toEqual(false);
         });
 
         it('replaces the create branch and create merge request paths with forkPath with passing of work item project id', async () => {
           jest.spyOn(axios, 'post');
-          mock
-            .onPost('/fullPath/-/branches')
-            .reply(HTTP_STATUS_OK, { data: { url: 'http://test.com/branch' } });
+          mock.onPost('/fullPath-fork-new/-/branches').reply(HTTP_STATUS_OK, {
+            name: 'suggested_branch_name#with_hash',
+            url: 'http://test.com/branch',
+          });
 
           firePrimaryEvent();
           await waitForPromises();
@@ -340,22 +535,94 @@ describe('CreateBranchMergeRequestModal', () => {
           );
         });
       });
+
+      describe('branch targets', () => {
+        it('does not look up a branch target in the branch flow', async () => {
+          createWrapper({ showBranchFlow: true });
+          await waitForPromises();
+
+          expect(findTargetBranchMock).not.toHaveBeenCalled();
+        });
+
+        it('sets the target branch to the branch target of the suggested branch name', async () => {
+          findTargetBranchMock.mockResolvedValue('release');
+
+          createWrapper({ showBranchFlow: false });
+          await waitForPromises();
+
+          expect(findTargetBranchMock).toHaveBeenCalledWith(
+            'fullPath',
+            'suggested_branch_name#with_hash',
+            expect.anything(),
+          );
+          expect(findRefSelector().props('value')).toBe('release');
+        });
+
+        it('looks up the branch target of the work item project for a confidential work item', async () => {
+          createWrapper({ showBranchFlow: false, isConfidentialWorkItem: true });
+          await waitForPromises();
+
+          expect(findTargetBranchMock).toHaveBeenCalledWith(
+            'fullPath',
+            'suggested_branch_name#with_hash',
+            expect.anything(),
+          );
+        });
+
+        describe('when no branch target is returned', () => {
+          beforeEach(async () => {
+            findTargetBranchMock.mockResolvedValue(null);
+            createWrapper({ showBranchFlow: false });
+            await waitForPromises();
+            findRefSelector().vm.$emit('input', 'release/1.0');
+            findTargetBranch().vm.$emit('input', 'my-source-branch');
+            await waitForPromises();
+          });
+
+          it('keeps the selected target branch', () => {
+            expect(findTargetBranchMock).toHaveBeenCalledWith(
+              'fullPath',
+              'my-source-branch',
+              expect.anything(),
+            );
+            expect(findRefSelector().props('value')).toBe('release/1.0');
+          });
+        });
+
+        it('discards a branch target for a branch name that has since changed', async () => {
+          const resolvers = [];
+          findTargetBranchMock.mockImplementation(
+            () =>
+              new Promise((resolve) => {
+                resolvers.push(resolve);
+              }),
+          );
+
+          createWrapper({ showBranchFlow: false });
+          await waitForPromises();
+
+          findTargetBranch().vm.$emit('input', 'my-source-branch');
+          resolvers[0]('release');
+          await waitForPromises();
+
+          expect(findRefSelector().props('value')).toBe('master');
+        });
+      });
     });
   });
 
   describe('when hosted at a relative root', () => {
+    useConfigurePathHelpers('/gitlab');
+
     beforeEach(() => {
-      gon.relative_url_root = '/gitlab';
       mock = new MockAdapter(axios);
-      mock.onGet('gitlab/fullPath/-/issues/1/can_create_branch').reply(HTTP_STATUS_OK, {
-        can_create_branch: true,
-        suggested_branch_name: 'suggested_branch_name',
-      });
-      return createWrapper();
+      mock
+        .onGet('/gitlab/fullPath/refs?search=suggested_branch_name')
+        .reply(HTTP_STATUS_OK, { Branches: [] });
     });
 
     it('calls the create branch mutation with the correct parameters', async () => {
-      createWrapper();
+      createWrapper({ suggestedBranchName: 'suggested_branch_name' });
       await waitForPromises();
 
       jest.spyOn(axios, 'post');

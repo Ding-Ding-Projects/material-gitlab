@@ -82,7 +82,7 @@ module Geo
       include Gitlab::Geo::LogHelpers
 
       def verification_state_value(state_key)
-        VERIFICATION_STATE_VALUES[state_key]
+        VERIFICATION_STATE_VALUES.fetch(state_key)
       end
 
       # Returns IDs of records that are pending verification.
@@ -185,11 +185,9 @@ module Geo
           .lock('FOR UPDATE SKIP LOCKED')
       end
 
-      # Override this method in the class that includes this concern to specify
-      # a different ActiveRecord class to store verification state
-      # See module EE::MergeRequestDiff for example
+      # Required: return the class whose table stores the verification state.
       def verification_state_table_class
-        self
+        raise NotImplementedError
       end
 
       # Overridden in ReplicableRegistry
@@ -203,12 +201,6 @@ module Geo
 
       def verification_arel_table
         verification_state_table_class.arel_table
-      end
-
-      # @return whether primary checksum data is stored in a table separate
-      #         from the model table
-      def separate_verification_state_table?
-        verification_state_table_name != table_name
       end
 
       # Fail verification for records which started verification a long time ago
@@ -234,7 +226,7 @@ module Geo
       # Atomically marks those records "verification_pending" in the same DB
       # query.
       def reverification_batch_relation(batch_size:)
-        needs_reverification.order(:verified_at).limit(batch_size)
+        needs_reverification.order(verification_arel_table[:verified_at]).limit(batch_size)
       end
 
       # Atomically marks the records as verification_pending.
@@ -309,6 +301,12 @@ module Geo
       checksum = yield
 
       track_checksum_result!(checksum, calculation_started_at)
+    rescue ::Geo::Errors::ReplicableExcludedFromVerificationError => e
+      reset
+
+      # Failing it instead would make the scheduler retry it every hour, forever.
+      # https://gitlab.com/gitlab-org/gitlab/-/work_items/628123
+      verification_disabled_with_message!(e.message)
     rescue StandardError => e
       # Reset any potential changes from track_checksum_result, i.e.
       # verification_retry_count may have been cleared.
@@ -353,6 +351,14 @@ module Geo
       log_error('Error when saving failed verification', e, { id: id })
 
       raise e
+    end
+
+    def verification_disabled_with_message!(message)
+      self.verification_failure = message.truncate(255)
+      self.verification_checksum = nil
+      self.verification_retry_count = 0
+      self.verification_retry_at = nil
+      verification_disabled!
     end
 
     private

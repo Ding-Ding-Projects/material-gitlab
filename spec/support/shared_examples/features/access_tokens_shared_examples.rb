@@ -39,6 +39,7 @@ RSpec.shared_examples 'resource access tokens creation' do |resource_type|
   end
 end
 
+# Requires `docs_path`: the help page the description links to.
 RSpec.shared_examples 'resource access tokens creation disallowed' do |error_message|
   before do
     group.namespace_settings.update_column(:resource_access_token_creation_allowed, false)
@@ -47,13 +48,15 @@ RSpec.shared_examples 'resource access tokens creation disallowed' do |error_mes
   it 'does not show access token creation form' do
     visit resource_settings_access_tokens_path
 
-    expect(page).not_to have_selector('#js-new-access-token-form')
+    expect(page).to have_no_css('#js-new-access-token-form')
   end
 
-  it 'shows access token creation disabled text' do
+  it 'shows the creation disabled alert and keeps the description', :aggregate_failures do
     visit resource_settings_access_tokens_path
 
     expect(page).to have_text(error_message)
+    expect(page).to have_text(s_('AccessTokens|You can still use and manage existing tokens.'))
+    expect(page).to have_link(href: docs_path)
   end
 
   context 'group settings link' do
@@ -65,7 +68,7 @@ RSpec.shared_examples 'resource access tokens creation disallowed' do |error_mes
       it 'does not show group settings link' do
         visit resource_settings_access_tokens_path
 
-        expect(page).not_to have_link('group settings', href: edit_group_path(group))
+        expect(page).to have_no_link('group settings', href: edit_group_path(group))
       end
     end
 
@@ -81,7 +84,7 @@ RSpec.shared_examples 'resource access tokens creation disallowed' do |error_mes
         it 'does not show group settings link' do
           visit resource_settings_access_tokens_path
 
-          expect(page).not_to have_link('group settings', href: edit_group_path(group))
+          expect(page).to have_no_link('group settings', href: edit_group_path(group))
         end
       end
     end
@@ -127,7 +130,7 @@ RSpec.shared_examples 'active resource access tokens' do
     it 'shows "-" as the value' do
       visit resource_settings_access_tokens_path
 
-      expect(active_access_tokens).to have_selector('td[data-label="Last Used IPs"]', text: '-')
+      expect(active_access_tokens).to have_css('td[data-label="Last Used IPs"]', text: '-')
     end
   end
 
@@ -143,7 +146,7 @@ RSpec.shared_examples 'active resource access tokens' do
     it 'shows the current_ip_address in last_used_ips' do
       visit resource_settings_access_tokens_path
 
-      expect(active_access_tokens).to have_selector('td[data-label="Last Used IPs"]', text: current_ip_address)
+      expect(active_access_tokens).to have_css('td[data-label="Last Used IPs"]', text: current_ip_address)
     end
   end
 end

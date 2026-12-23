@@ -7,6 +7,11 @@ RSpec.describe Search::Zoekt::RolloutWorker, feature_category: :global_search do
 
   let(:batch_size) { Gitlab::CurrentSettings.zoekt_rollout_batch_size }
 
+  it_behaves_like 'a Zoekt worker deferring on autovacuum of',
+    [:zoekt_enabled_namespaces, :zoekt_replicas, :zoekt_indices], delay_by: 1.minute
+
+  it_behaves_like 'a Zoekt worker skipping the WAL health indicator', :zoekt_rollout_skip_wal_health_check
+
   it 'has the `until_executed` deduplicate strategy with correct options' do
     expect(described_class.get_deduplicate_strategy).to eq(:until_executed)
     expect(described_class.get_deduplication_options).to include({ if_deduplicated: :reschedule_once })
@@ -75,24 +80,21 @@ RSpec.describe Search::Zoekt::RolloutWorker, feature_category: :global_search do
         end
       end
 
-      context 'when retry_count is less than MAX_RETRIES' do
-        it 'calls the worker again with a delay' do
+      context 'when result has re_enqueue false' do
+        it 'does not schedule the worker again' do
           expect(Search::Zoekt::RolloutService).to receive(:execute).with(dry_run: false, batch_size: batch_size)
             .and_return(result)
-          expect(described_class).to receive(:perform_in)
+          expect(described_class).not_to receive(:perform_async)
+          expect(described_class).not_to receive(:perform_in)
           perform_worker
         end
       end
 
-      context 'when retry_count is not less than MAX_RETRIES' do
-        it 'does not calls the worker again' do
-          expect(Search::Zoekt::RolloutService).to receive(:execute).with(dry_run: false, batch_size: batch_size)
-            .and_return(result)
-          expect(described_class).not_to receive(:perform_at)
-          expect(described_class).not_to receive(:perform_in)
-          expect(described_class).not_to receive(:perform_async)
-          described_class.new.perform(5)
-        end
+      it 'still runs a job queued with a retry count by the removed back-off' do
+        expect(Search::Zoekt::RolloutService).to receive(:execute).with(dry_run: false, batch_size: batch_size)
+          .and_return(result)
+
+        described_class.new.perform(2)
       end
     end
   end

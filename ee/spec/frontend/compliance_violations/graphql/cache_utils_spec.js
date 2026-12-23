@@ -27,186 +27,238 @@ describe('compliance violations cache utils', () => {
   };
 
   describe('updateCacheAfterCreatingNote', () => {
-    it('returns current data when newNote is null', () => {
-      const result = updateCacheAfterCreatingNote(mockCurrentData, null);
+    describe('when newNote is null', () => {
+      let result;
 
-      expect(result).toBe(mockCurrentData);
+      beforeEach(() => {
+        result = updateCacheAfterCreatingNote(mockCurrentData, null);
+      });
+
+      it('returns current data', () => {
+        expect(result).toBe(mockCurrentData);
+      });
     });
 
-    it('adds new discussion when it does not exist', () => {
-      const newNote = {
-        id: 'gid://gitlab/Note/2',
-        discussion: {
-          id: 'gid://gitlab/Discussion/def456',
-          notes: {
-            nodes: [
-              {
-                id: 'gid://gitlab/Note/2',
-                body: 'New note',
-                system: false,
-              },
-            ],
+    describe('when the discussion does not exist', () => {
+      let newNote;
+      let result;
+
+      beforeEach(() => {
+        newNote = {
+          id: 'gid://gitlab/Note/2',
+          discussion: {
+            id: 'gid://gitlab/Discussion/def456',
+            notes: {
+              nodes: [
+                {
+                  id: 'gid://gitlab/Note/2',
+                  body: 'New note',
+                  system: false,
+                },
+              ],
+            },
           },
-        },
-      };
+        };
+        result = updateCacheAfterCreatingNote(mockCurrentData, newNote);
+      });
 
-      const result = updateCacheAfterCreatingNote(mockCurrentData, newNote);
-
-      expect(result.projectComplianceViolation.discussions.nodes).toHaveLength(2);
-      expect(result.projectComplianceViolation.discussions.nodes[1]).toEqual(newNote.discussion);
+      it('adds new discussion', () => {
+        expect(result.projectComplianceViolation.discussions.nodes).toHaveLength(2);
+        expect(result.projectComplianceViolation.discussions.nodes[1]).toEqual(newNote.discussion);
+      });
     });
 
-    it('does not add discussion when it already exists', () => {
-      const newNote = {
-        id: 'gid://gitlab/Note/2',
-        discussion: {
-          id: mockDiscussion.id,
-          notes: {
-            nodes: [
-              {
-                id: 'gid://gitlab/Note/2',
-                body: 'Reply note',
-                system: false,
-              },
-            ],
+    describe('when the discussion already exists', () => {
+      let result;
+
+      beforeEach(() => {
+        const newNote = {
+          id: 'gid://gitlab/Note/2',
+          discussion: {
+            id: mockDiscussion.id,
+            notes: {
+              nodes: [
+                {
+                  id: 'gid://gitlab/Note/2',
+                  body: 'Reply note',
+                  system: false,
+                },
+              ],
+            },
           },
-        },
-      };
+        };
+        result = updateCacheAfterCreatingNote(mockCurrentData, newNote);
+      });
 
-      const result = updateCacheAfterCreatingNote(mockCurrentData, newNote);
-
-      expect(result.projectComplianceViolation.discussions.nodes).toHaveLength(1);
+      it('does not add discussion', () => {
+        expect(result.projectComplianceViolation.discussions.nodes).toHaveLength(1);
+      });
     });
 
-    it('returns current data when discussions is not present', () => {
-      const dataWithoutDiscussions = {
-        projectComplianceViolation: {
-          id: 'gid://gitlab/ComplianceManagement::Projects::ComplianceViolation/1',
-        },
-      };
+    describe('when discussions is not present', () => {
+      let dataWithoutDiscussions;
+      let result;
 
-      const newNote = {
-        id: 'gid://gitlab/Note/2',
-        discussion: {
-          id: 'gid://gitlab/Discussion/def456',
-        },
-      };
+      beforeEach(() => {
+        dataWithoutDiscussions = {
+          projectComplianceViolation: {
+            id: 'gid://gitlab/ComplianceManagement::Projects::ComplianceViolation/1',
+          },
+        };
+        const newNote = {
+          id: 'gid://gitlab/Note/2',
+          discussion: {
+            id: 'gid://gitlab/Discussion/def456',
+          },
+        };
+        result = updateCacheAfterCreatingNote(dataWithoutDiscussions, newNote);
+      });
 
-      const result = updateCacheAfterCreatingNote(dataWithoutDiscussions, newNote);
-
-      expect(result).toEqual(dataWithoutDiscussions);
+      it('returns current data', () => {
+        expect(result).toEqual(dataWithoutDiscussions);
+      });
     });
 
-    it('returns current data when projectComplianceViolation is not present', () => {
-      const emptyData = {};
-      const newNote = {
-        id: 'gid://gitlab/Note/2',
-        discussion: {
-          id: 'gid://gitlab/Discussion/def456',
-        },
-      };
+    describe('when projectComplianceViolation is not present', () => {
+      let emptyData;
+      let result;
 
-      const result = updateCacheAfterCreatingNote(emptyData, newNote);
+      beforeEach(() => {
+        emptyData = {};
+        const newNote = {
+          id: 'gid://gitlab/Note/2',
+          discussion: {
+            id: 'gid://gitlab/Discussion/def456',
+          },
+        };
+        result = updateCacheAfterCreatingNote(emptyData, newNote);
+      });
 
-      expect(result).toBe(emptyData);
+      it('returns current data', () => {
+        expect(result).toBe(emptyData);
+      });
     });
   });
 
   describe('updateCacheAfterDeletingNote', () => {
-    it('returns current data when workItemNoteDeleted is not in subscriptionData', () => {
-      const subscriptionData = { data: {} };
+    describe('when workItemNoteDeleted is not in subscriptionData', () => {
+      let result;
 
-      const result = updateCacheAfterDeletingNote(mockCurrentData, subscriptionData);
+      beforeEach(() => {
+        const subscriptionData = { data: {} };
+        result = updateCacheAfterDeletingNote(mockCurrentData, subscriptionData);
+      });
 
-      expect(result).toBe(mockCurrentData);
+      it('returns current data', () => {
+        expect(result).toBe(mockCurrentData);
+      });
     });
 
-    it('removes entire discussion when lastDiscussionNote is true', () => {
-      const subscriptionData = {
-        data: {
-          workItemNoteDeleted: {
-            id: 'gid://gitlab/Note/1',
-            discussionId: mockDiscussion.id,
-            lastDiscussionNote: true,
+    describe('when lastDiscussionNote is true', () => {
+      let result;
+
+      beforeEach(() => {
+        const subscriptionData = {
+          data: {
+            workItemNoteDeleted: {
+              id: 'gid://gitlab/Note/1',
+              discussionId: mockDiscussion.id,
+              lastDiscussionNote: true,
+            },
           },
-        },
-      };
+        };
+        result = updateCacheAfterDeletingNote(mockCurrentData, subscriptionData);
+      });
 
-      const result = updateCacheAfterDeletingNote(mockCurrentData, subscriptionData);
-
-      expect(result.projectComplianceViolation.discussions.nodes).toHaveLength(0);
+      it('removes entire discussion', () => {
+        expect(result.projectComplianceViolation.discussions.nodes).toHaveLength(0);
+      });
     });
 
-    it('removes only the note when lastDiscussionNote is false', () => {
-      const discussionWithMultipleNotes = {
-        id: 'gid://gitlab/Discussion/abc123',
-        notes: {
-          nodes: [
-            { id: 'gid://gitlab/Note/1', body: 'First note' },
-            { id: 'gid://gitlab/Note/2', body: 'Second note' },
-          ],
-        },
-      };
+    describe('when lastDiscussionNote is false', () => {
+      let result;
 
-      const dataWithMultipleNotes = {
-        projectComplianceViolation: {
-          id: 'gid://gitlab/ComplianceManagement::Projects::ComplianceViolation/1',
-          discussions: {
-            nodes: [discussionWithMultipleNotes],
+      beforeEach(() => {
+        const discussionWithMultipleNotes = {
+          id: 'gid://gitlab/Discussion/abc123',
+          notes: {
+            nodes: [
+              { id: 'gid://gitlab/Note/1', body: 'First note' },
+              { id: 'gid://gitlab/Note/2', body: 'Second note' },
+            ],
           },
-        },
-      };
-
-      const subscriptionData = {
-        data: {
-          workItemNoteDeleted: {
-            id: 'gid://gitlab/Note/1',
-            discussionId: discussionWithMultipleNotes.id,
-            lastDiscussionNote: false,
+        };
+        const dataWithMultipleNotes = {
+          projectComplianceViolation: {
+            id: 'gid://gitlab/ComplianceManagement::Projects::ComplianceViolation/1',
+            discussions: {
+              nodes: [discussionWithMultipleNotes],
+            },
           },
-        },
-      };
+        };
+        const subscriptionData = {
+          data: {
+            workItemNoteDeleted: {
+              id: 'gid://gitlab/Note/1',
+              discussionId: discussionWithMultipleNotes.id,
+              lastDiscussionNote: false,
+            },
+          },
+        };
+        result = updateCacheAfterDeletingNote(dataWithMultipleNotes, subscriptionData);
+      });
 
-      const result = updateCacheAfterDeletingNote(dataWithMultipleNotes, subscriptionData);
-
-      expect(result.projectComplianceViolation.discussions.nodes).toHaveLength(1);
-      expect(result.projectComplianceViolation.discussions.nodes[0].notes.nodes).toHaveLength(1);
-      expect(result.projectComplianceViolation.discussions.nodes[0].notes.nodes[0].id).toBe(
-        'gid://gitlab/Note/2',
-      );
+      it('removes only the note', () => {
+        expect(result.projectComplianceViolation.discussions.nodes).toHaveLength(1);
+        expect(result.projectComplianceViolation.discussions.nodes[0].notes.nodes).toHaveLength(1);
+        expect(result.projectComplianceViolation.discussions.nodes[0].notes.nodes[0].id).toBe(
+          'gid://gitlab/Note/2',
+        );
+      });
     });
 
-    it('returns current data when discussion is not found', () => {
-      const subscriptionData = {
-        data: {
-          workItemNoteDeleted: {
-            id: 'gid://gitlab/Note/999',
-            discussionId: 'gid://gitlab/Discussion/nonexistent',
-            lastDiscussionNote: true,
+    describe('when discussion is not found', () => {
+      let result;
+
+      beforeEach(() => {
+        const subscriptionData = {
+          data: {
+            workItemNoteDeleted: {
+              id: 'gid://gitlab/Note/999',
+              discussionId: 'gid://gitlab/Discussion/nonexistent',
+              lastDiscussionNote: true,
+            },
           },
-        },
-      };
+        };
+        result = updateCacheAfterDeletingNote(mockCurrentData, subscriptionData);
+      });
 
-      const result = updateCacheAfterDeletingNote(mockCurrentData, subscriptionData);
-
-      expect(result.projectComplianceViolation.discussions.nodes).toHaveLength(1);
+      it('returns current data', () => {
+        expect(result.projectComplianceViolation.discussions.nodes).toHaveLength(1);
+      });
     });
 
-    it('returns current data when projectComplianceViolation is not present', () => {
-      const emptyData = {};
-      const subscriptionData = {
-        data: {
-          workItemNoteDeleted: {
-            id: 'gid://gitlab/Note/1',
-            discussionId: 'gid://gitlab/Discussion/abc123',
-            lastDiscussionNote: true,
+    describe('when projectComplianceViolation is not present', () => {
+      let emptyData;
+      let result;
+
+      beforeEach(() => {
+        emptyData = {};
+        const subscriptionData = {
+          data: {
+            workItemNoteDeleted: {
+              id: 'gid://gitlab/Note/1',
+              discussionId: 'gid://gitlab/Discussion/abc123',
+              lastDiscussionNote: true,
+            },
           },
-        },
-      };
+        };
+        result = updateCacheAfterDeletingNote(emptyData, subscriptionData);
+      });
 
-      const result = updateCacheAfterDeletingNote(emptyData, subscriptionData);
-
-      expect(result).toBe(emptyData);
+      it('returns current data', () => {
+        expect(result).toBe(emptyData);
+      });
     });
   });
 });

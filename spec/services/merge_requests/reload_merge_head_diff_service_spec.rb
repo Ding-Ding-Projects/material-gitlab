@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe MergeRequests::ReloadMergeHeadDiffService, feature_category: :code_review_workflow do
   let(:merge_request) { create(:merge_request) }
 
-  subject { described_class.new(merge_request).execute }
+  subject(:execute_service) { described_class.new(merge_request).execute }
 
   describe '#execute' do
     before do
@@ -19,11 +19,11 @@ RSpec.describe MergeRequests::ReloadMergeHeadDiffService, feature_category: :cod
         expect(diff).to receive(:preload_gitaly_data).and_call_original
       end
 
-      subject
+      execute_service
     end
 
     it 'creates a merge head diff' do
-      expect(subject[:status]).to eq(:success)
+      expect(execute_service[:status]).to eq(:success)
       expect(merge_request.reload.merge_head_diff).to be_present
     end
 
@@ -33,7 +33,7 @@ RSpec.describe MergeRequests::ReloadMergeHeadDiffService, feature_category: :cod
       end
 
       it 'returns error' do
-        expect(subject[:status]).to eq(:error)
+        expect(execute_service[:status]).to eq(:error)
       end
     end
 
@@ -43,7 +43,7 @@ RSpec.describe MergeRequests::ReloadMergeHeadDiffService, feature_category: :cod
       end
 
       it 'returns error' do
-        expect(subject[:status]).to eq(:error)
+        expect(execute_service[:status]).to eq(:error)
       end
     end
 
@@ -51,8 +51,18 @@ RSpec.describe MergeRequests::ReloadMergeHeadDiffService, feature_category: :cod
       let!(:existing_merge_head_diff) { create(:merge_request_diff, :merge_head, merge_request: merge_request) }
 
       it 'recreates merge head diff' do
-        expect(subject[:status]).to eq(:success)
+        expect(execute_service[:status]).to eq(:success)
         expect(merge_request.reload.merge_head_diff).not_to eq(existing_merge_head_diff)
+      end
+
+      context 'when skipping the rebuild' do
+        subject(:execute_service) { described_class.new(merge_request, skip_rebuild: true).execute }
+
+        it 'drops the existing merge head diff without building another' do
+          expect(execute_service[:status]).to eq(:success)
+          expect(merge_request.reload.merge_head_diff).to be_nil
+          expect(MergeRequestDiff.exists?(existing_merge_head_diff.id)).to be(false)
+        end
       end
     end
   end

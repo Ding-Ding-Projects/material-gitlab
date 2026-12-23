@@ -133,6 +133,24 @@ RSpec.describe Ml::ModelVersion, feature_category: :mlops do
 
       expect { model_version1.add_metadata(input) }.to raise_error(ActiveRecord::RecordInvalid)
     end
+
+    it 'raises an error when a key name is already taken by an existing record' do
+      create(:ml_model_version_metadata, model_version: model_version1, project: base_project, name: 'tag1')
+      input = [{ key: 'tag2', value: 'value2' }, { key: 'tag1', value: 'value1' }]
+
+      expect { model_version1.add_metadata(input) }
+        .to raise_error(ActiveRecord::RecordInvalid, "Validation failed: Name 'tag1' already taken")
+        .and not_change { model_version1.metadata.count }
+    end
+
+    it 'persists every attribute of the records' do
+      model_version1.add_metadata([{ key: 'tag1', value: 'value1' }])
+
+      record = model_version1.metadata.find_by(name: 'tag1')
+      expect(record).to have_attributes(value: 'value1', project_id: base_project.id)
+      expect(record.created_at).to be_present
+      expect(record.updated_at).to be_present
+    end
   end
 
   describe '#by_project_id_and_id' do
@@ -153,6 +171,13 @@ RSpec.describe Ml::ModelVersion, feature_category: :mlops do
 
     context 'if project id does not match' do
       let(:project_id) { non_existing_record_id }
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'if the model is marked for deletion' do
+      let(:model) { create(:ml_models, project: base_project, deleted_on: Time.current) }
+      let(:id) { create(:ml_model_versions, model: model).id }
 
       it { is_expected.to be_nil }
     end
@@ -187,6 +212,16 @@ RSpec.describe Ml::ModelVersion, feature_category: :mlops do
 
       it { is_expected.to be_nil }
     end
+
+    context 'if the model is marked for deletion' do
+      let_it_be(:deleted_model) { create(:ml_models, project: base_project, deleted_on: Time.current) }
+      let_it_be(:deleted_model_version) { create(:ml_model_versions, model: deleted_model) }
+
+      let(:model_name) { deleted_model.name }
+      let(:version) { deleted_model_version.version }
+
+      it { is_expected.to be_nil }
+    end
   end
 
   describe '.order_by_model_id_id_desc' do
@@ -211,6 +246,24 @@ RSpec.describe Ml::ModelVersion, feature_category: :mlops do
     it 'loads latest version', :aggregate_failures do
       expect(scoped.first.association_cached?(:project)).to be(true)
       expect(scoped.first.association_cached?(:model)).to be(true)
+    end
+  end
+
+  describe '.lock_for_update' do
+    it 'locks the selected versions' do
+      expect(described_class.lock_for_update.to_sql).to end_with('FOR UPDATE')
+    end
+  end
+
+  describe '.lock_ids_and_package_ids' do
+    it 'returns the ids and package ids of the first versions in id order' do
+      described_class.id_in(model_version1).update_all(description: 'moves the row behind model_version2')
+
+      rows = described_class.transaction do
+        described_class.for_model(model1).lock_ids_and_package_ids(1)
+      end
+
+      expect(rows).to eq([[model_version1.id, nil]])
     end
   end
 
@@ -257,7 +310,7 @@ RSpec.describe Ml::ModelVersion, feature_category: :mlops do
       '1.2.3.beta'    | false | nil | nil | nil | nil
     end
     with_them do
-      it do
+      it 'extracts the semver major, minor, patch, and prerelease components' do
         expect(model_version.semver_major).to be major
         expect(model_version.semver_minor).to be minor
         expect(model_version.semver_patch).to be patch

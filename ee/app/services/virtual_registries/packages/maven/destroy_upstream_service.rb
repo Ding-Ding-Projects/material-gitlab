@@ -12,7 +12,7 @@ module VirtualRegistries
 
         def execute
           unless ::VirtualRegistries::Packages::Maven.virtual_registry_available?(upstream.group, current_user,
-            :destroy_virtual_registry)
+            :delete_virtual_registry)
             return ServiceResponse.error(
               message: s_('VirtualRegistry|Maven virtual registry not available'), reason: :unavailable
             )

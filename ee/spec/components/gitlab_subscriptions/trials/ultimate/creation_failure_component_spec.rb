@@ -40,15 +40,15 @@ RSpec.describe GitlabSubscriptions::Trials::Ultimate::CreationFailureComponent, 
     end
 
     it 'displays the title' do
-      is_expected.to have_content(s_('Trial|Start your free trial'))
+      is_expected.to have_text(s_('Trial|Start your free trial'))
     end
 
     it 'displays the sub title' do
-      is_expected.to have_content(s_('Trial|We need a few more details from you to activate your trial.'))
+      is_expected.to have_text(s_('Trial|Add a few more details to activate your trial. You can change them later.'))
     end
 
     it 'has the javascript form selector' do
-      is_expected.to have_selector('#js-create-trial-form')
+      is_expected.to have_css('#js-create-trial-form')
     end
   end
 
@@ -62,11 +62,11 @@ RSpec.describe GitlabSubscriptions::Trials::Ultimate::CreationFailureComponent, 
     end
 
     it 'displays the error title' do
-      is_expected.to have_content(_('Trial registration unsuccessful'))
+      is_expected.to have_text(_('Trial registration unsuccessful'))
     end
 
     it 'displays the lead error content' do
-      is_expected.to have_content('Lead creation failed')
+      is_expected.to have_text('Lead creation failed')
     end
 
     it 'has the correct form action attribute' do
@@ -81,14 +81,14 @@ RSpec.describe GitlabSubscriptions::Trials::Ultimate::CreationFailureComponent, 
     end
 
     it 'renders all lead failed hidden fields' do
-      is_expected.to have_selector("input[name='namespace_id'][value='#{namespace_id}']", visible: :hidden)
-      is_expected.to have_selector("input[name='first_name'][value='John']", visible: :hidden)
-      is_expected.to have_selector("input[name='last_name'][value='Doe']", visible: :hidden)
-      is_expected.to have_selector("input[name='company_name'][value='Test Company']", visible: :hidden)
-      is_expected.to have_selector("input[name='phone_number'][value='123-456-7890']", visible: :hidden)
-      is_expected.to have_selector("input[name='country'][value='US']", visible: :hidden)
-      is_expected.to have_selector("input[name='state'][value='CA']", visible: :hidden)
-      is_expected.to have_selector("input[name='namespace_id'][value='#{namespace_id}']", visible: :hidden)
+      is_expected.to have_css("input[name='namespace_id'][value='#{namespace_id}']", visible: :hidden)
+      is_expected.to have_css("input[name='first_name'][value='John']", visible: :hidden)
+      is_expected.to have_css("input[name='last_name'][value='Doe']", visible: :hidden)
+      is_expected.to have_css("input[name='company_name'][value='Test Company']", visible: :hidden)
+      is_expected.to have_css("input[name='phone_number'][value='123-456-7890']", visible: :hidden)
+      is_expected.to have_css("input[name='country'][value='US']", visible: :hidden)
+      is_expected.to have_css("input[name='state'][value='CA']", visible: :hidden)
+      is_expected.to have_css("input[name='namespace_id'][value='#{namespace_id}']", visible: :hidden)
     end
   end
 
@@ -102,11 +102,11 @@ RSpec.describe GitlabSubscriptions::Trials::Ultimate::CreationFailureComponent, 
     end
 
     it 'displays the error title' do
-      is_expected.to have_content(_('Trial registration unsuccessful'))
+      is_expected.to have_text(_('Trial registration unsuccessful'))
     end
 
     it 'displays the trial error content' do
-      is_expected.to have_content('Trial creation failed')
+      is_expected.to have_text('Trial creation failed')
     end
 
     it 'has the correct form action attribute' do
@@ -121,9 +121,9 @@ RSpec.describe GitlabSubscriptions::Trials::Ultimate::CreationFailureComponent, 
     end
 
     it 'renders only namespace_id hidden field' do
-      is_expected.to have_selector("input[name='namespace_id'][value='#{namespace_id}']", visible: :hidden)
-      is_expected.not_to have_selector("input[name='first_name']", visible: :hidden)
-      is_expected.not_to have_selector("input[name='last_name']", visible: :hidden)
+      is_expected.to have_css("input[name='namespace_id'][value='#{namespace_id}']", visible: :hidden)
+      is_expected.to have_no_field('first_name', type: :hidden)
+      is_expected.to have_no_field('last_name', type: :hidden)
     end
   end
 
@@ -131,15 +131,15 @@ RSpec.describe GitlabSubscriptions::Trials::Ultimate::CreationFailureComponent, 
     let(:result) do
       ServiceResponse.error(
         message: 'Generic trial error',
-        reason: GitlabSubscriptions::Trials::BaseApplyTrialService::GENERIC_TRIAL_ERROR,
+        reason: GitlabSubscriptions::Trials::ApplyTrialService::GENERIC_TRIAL_ERROR,
         payload: { namespace_id: namespace_id }
       )
     end
 
     it 'displays support link in error content' do
-      is_expected.to have_content(_('Please reach out to'))
+      is_expected.to have_text(_('Please reach out to'))
       is_expected.to have_link(_('GitLab Support'), href: Gitlab::Saas.customer_support_url)
-      is_expected.to have_content('Generic trial error')
+      is_expected.to have_text('Generic trial error')
     end
   end
 

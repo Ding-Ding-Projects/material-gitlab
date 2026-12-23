@@ -6,6 +6,8 @@ module Types
     graphql_name 'TimeReportStats'
     description 'Represents the time report stats for timeboxes'
 
+    authorize_granular_token parent_authorizes: :read_milestone
+
     field :complete, ::Types::TimeboxMetricsType,
       null: true, description: 'Completed issues metrics.'
 
@@ -15,4 +17,5 @@ module Types
     field :total, ::Types::TimeboxMetricsType,
       null: true, description: 'Total issues metrics.'
   end
+  # rubocop: enable Graphql/AuthorizeTypes
 end

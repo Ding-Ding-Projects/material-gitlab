@@ -4,7 +4,6 @@ require 'spec_helper'
 
 RSpec.describe Members::InviteUsersFinder, feature_category: :groups_and_projects do
   let_it_be(:current_user) { create(:user) }
-  let_it_be(:organization) { current_user.organization }
   let_it_be(:root_group) { create(:group) }
   let_it_be(:subgroup) { create(:group, parent: root_group) }
   let_it_be(:project) { create(:project, namespace: root_group, creator: current_user) }
@@ -14,7 +13,7 @@ RSpec.describe Members::InviteUsersFinder, feature_category: :groups_and_project
   end
 
   subject(:finder) do
-    described_class.new(current_user, resource, organization_id: organization.id)
+    described_class.new(current_user, resource)
   end
 
   describe '#execute' do
@@ -252,6 +251,108 @@ RSpec.describe Members::InviteUsersFinder, feature_category: :groups_and_project
 
           expect(result).to include(group_service_account)
           expect(result).not_to include(subgroup_service_account)
+        end
+      end
+    end
+
+    describe 'with seat assignment model' do
+      let_it_be_with_reload(:group) { create(:group, :seat_assignment_model_enabled) }
+      let_it_be(:project) { create(:project, namespace: group) }
+      let_it_be(:user_with_seat) { create(:user) }
+      let_it_be(:user_without_seat) { create(:user) }
+
+      let(:resource) { project }
+
+      before do
+        create(:gitlab_subscription_seat_assignment, namespace: group, user: user_with_seat)
+      end
+
+      context 'when the seat assignment model is active', :saas do
+        it 'returns only users with a seat assignment in the root namespace' do
+          result = finder.execute
+
+          expect(result).to include(user_with_seat)
+          expect(result).not_to include(user_without_seat)
+        end
+
+        context 'when the feature flag is disabled' do
+          before do
+            stub_feature_flags(seat_assignment_model: false)
+          end
+
+          it 'returns users regardless of their seat assignments' do
+            result = finder.execute
+
+            expect(result).to include(user_with_seat, user_without_seat)
+          end
+        end
+
+        context 'when the namespace setting is disabled' do
+          before do
+            group.namespace_settings.update!(seat_assignment_model_enabled: false)
+          end
+
+          it 'returns users regardless of their seat assignments' do
+            result = finder.execute
+
+            expect(result).to include(user_with_seat, user_without_seat)
+          end
+        end
+
+        context 'when the seat assignment belongs to a different namespace' do
+          let_it_be(:user_with_other_seat) { create(:user) }
+
+          before_all do
+            create(:gitlab_subscription_seat_assignment, user: user_with_other_seat)
+          end
+
+          it 'excludes users with seat assignments in other namespaces' do
+            expect(finder.execute).not_to include(user_with_other_seat)
+          end
+        end
+
+        context 'when SSO enforcement is also active for the namespace' do
+          let_it_be_with_reload(:saml_provider) do
+            create(:saml_provider, group: group, enforced_sso: true)
+          end
+
+          let_it_be(:user_with_seat_and_saml) do
+            create(:user).tap do |user|
+              create(:group_saml_identity, saml_provider: saml_provider, user: user)
+            end
+          end
+
+          let_it_be(:user_with_saml_only) do
+            create(:user).tap do |user|
+              create(:group_saml_identity, saml_provider: saml_provider, user: user)
+            end
+          end
+
+          let_it_be(:service_account) { create(:service_account, provisioned_by_group: group) }
+
+          before do
+            stub_licensed_features(group_saml: true)
+            create(:gitlab_subscription_seat_assignment, namespace: group, user: user_with_seat_and_saml)
+          end
+
+          it 'returns only users with both a seat assignment and a SAML identity' do
+            result = finder.execute
+
+            expect(result).to include(user_with_seat_and_saml)
+            expect(result).not_to include(user_with_seat, user_with_saml_only, user_without_seat)
+          end
+
+          it 'excludes group provisioned service accounts kept by the SSO scope' do
+            expect(finder.execute).not_to include(service_account)
+          end
+        end
+      end
+
+      context 'when not on SaaS' do
+        it 'returns users regardless of their seat assignments' do
+          result = finder.execute
+
+          expect(result).to include(user_with_seat, user_without_seat)
         end
       end
     end

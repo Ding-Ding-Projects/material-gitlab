@@ -1,6 +1,7 @@
 import { InMemoryCache } from '@apollo/client/core';
 import MockAdapter from 'axios-mock-adapter';
 import { createMockClient } from 'mock-apollo-client';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import waitForPromises from 'helpers/wait_for_promises';
 import { STATUSES } from '~/import_entities/constants';
 import {
@@ -13,7 +14,6 @@ import updateImportStatusMutation from '~/import_entities/import_groups/graphql/
 import bulkImportSourceGroupsQuery from '~/import_entities/import_groups/graphql/queries/bulk_import_source_groups.query.graphql';
 
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { statusEndpointFixture } from './fixtures';
 
 jest.mock('~/alert');
@@ -66,25 +66,27 @@ describe('Bulk import resolvers', () => {
 
   describe('queries', () => {
     describe('bulkImportSourceGroups', () => {
-      it('respects cached import state when provided by group manager', async () => {
-        const [localStorageCache] = LocalStorageCache.mock.instances;
-        const CACHED_DATA = {
-          progress: {
-            id: 'DEMO',
-            status: 'cached',
-            hasFailures: true,
-          },
-        };
-        localStorageCache.get.mockReturnValueOnce(CACHED_DATA);
+      describe('when cached import state is provided by group manager', () => {
+        it('respects cached import state', async () => {
+          const [localStorageCache] = LocalStorageCache.mock.instances;
+          const CACHED_DATA = {
+            progress: {
+              id: 'DEMO',
+              status: 'cached',
+              hasFailures: true,
+            },
+          };
+          localStorageCache.get.mockReturnValueOnce(CACHED_DATA);
 
-        const updatedResults = await client.query({
-          query: bulkImportSourceGroupsQuery,
-          fetchPolicy: 'no-cache',
-        });
+          const updatedResults = await client.query({
+            query: bulkImportSourceGroupsQuery,
+            fetchPolicy: 'no-cache',
+          });
 
-        expect(updatedResults.data.bulkImportSourceGroups.nodes[0].progress).toStrictEqual({
-          __typename: clientTypenames.BulkImportProgress,
-          ...CACHED_DATA.progress,
+          expect(updatedResults.data.bulkImportSourceGroups.nodes[0].progress).toStrictEqual({
+            __typename: clientTypenames.BulkImportProgress,
+            ...CACHED_DATA.progress,
+          });
         });
       });
 
@@ -141,70 +143,80 @@ describe('Bulk import resolvers', () => {
     beforeEach(() => {});
 
     describe('importGroup', () => {
-      it('sets import status to CREATED for successful groups when request completes', async () => {
-        axiosMockAdapter
-          .onPost(FAKE_ENDPOINTS.createBulkImport)
-          .reply(HTTP_STATUS_OK, [{ success: true, id: 1 }]);
+      describe('when request completes', () => {
+        it('sets import status to CREATED for successful groups', async () => {
+          axiosMockAdapter
+            .onPost(FAKE_ENDPOINTS.createBulkImport)
+            .reply(HTTP_STATUS_OK, [{ success: true, id: 1 }]);
 
-        await client.mutate({
-          mutation: importGroupsMutation,
-          variables: {
-            importRequests: [
-              {
-                sourceGroupId: statusEndpointFixture.importable_data[0].id,
-                newName: 'test',
-                targetNamespace: 'root',
-              },
-            ],
-          },
+          await client.mutate({
+            mutation: importGroupsMutation,
+            variables: {
+              importRequests: [
+                {
+                  sourceGroupId: statusEndpointFixture.importable_data[0].id,
+                  newName: 'test',
+                  targetNamespace: 'root',
+                },
+              ],
+            },
+          });
+
+          await axios.waitForAll();
+          expect(results[0].progress.status).toBe(STATUSES.CREATED);
         });
-
-        await axios.waitForAll();
-        expect(results[0].progress.status).toBe(STATUSES.CREATED);
       });
 
-      it('sets import status to CREATED for successful groups when request completes with legacy response', async () => {
-        axiosMockAdapter.onPost(FAKE_ENDPOINTS.createBulkImport).reply(HTTP_STATUS_OK, { id: 1 });
+      describe('when request completes with legacy response', () => {
+        it('sets import status to CREATED for successful groups', async () => {
+          axiosMockAdapter.onPost(FAKE_ENDPOINTS.createBulkImport).reply(HTTP_STATUS_OK, { id: 1 });
 
-        await client.mutate({
-          mutation: importGroupsMutation,
-          variables: {
-            importRequests: [
-              {
-                sourceGroupId: statusEndpointFixture.importable_data[0].id,
-                newName: 'test',
-                targetNamespace: 'root',
-              },
-            ],
-          },
+          await client.mutate({
+            mutation: importGroupsMutation,
+            variables: {
+              importRequests: [
+                {
+                  sourceGroupId: statusEndpointFixture.importable_data[0].id,
+                  newName: 'test',
+                  targetNamespace: 'root',
+                },
+              ],
+            },
+          });
+
+          await axios.waitForAll();
+          expect(results[0].progress.status).toBe(STATUSES.CREATED);
         });
-
-        await axios.waitForAll();
-        expect(results[0].progress.status).toBe(STATUSES.CREATED);
       });
 
-      it('sets import status to FAILED and sets progress message for failed groups when request completes', async () => {
+      describe('when request completes with failed groups', () => {
         const FAKE_ERROR_MESSAGE = 'foo';
-        axiosMockAdapter
-          .onPost(FAKE_ENDPOINTS.createBulkImport)
-          .reply(HTTP_STATUS_OK, [{ success: false, id: 1, message: FAKE_ERROR_MESSAGE }]);
 
-        await client.mutate({
-          mutation: importGroupsMutation,
-          variables: {
-            importRequests: [
-              {
-                sourceGroupId: statusEndpointFixture.importable_data[0].id,
-                newName: 'test',
-                targetNamespace: 'root',
-              },
-            ],
-          },
+        beforeEach(async () => {
+          axiosMockAdapter
+            .onPost(FAKE_ENDPOINTS.createBulkImport)
+            .reply(HTTP_STATUS_OK, [{ success: false, id: 1, message: FAKE_ERROR_MESSAGE }]);
+
+          await client.mutate({
+            mutation: importGroupsMutation,
+            variables: {
+              importRequests: [
+                {
+                  sourceGroupId: statusEndpointFixture.importable_data[0].id,
+                  newName: 'test',
+                  targetNamespace: 'root',
+                },
+              ],
+            },
+          });
+
+          await axios.waitForAll();
         });
 
-        await axios.waitForAll();
-        expect(results[0].progress.status).toBe(STATUSES.FAILED);
-        expect(results[0].progress.message).toBe(FAKE_ERROR_MESSAGE);
+        it('sets import status to FAILED and sets progress message', () => {
+          expect(results[0].progress.status).toBe(STATUSES.FAILED);
+          expect(results[0].progress.message).toBe(FAKE_ERROR_MESSAGE);
+        });
       });
     });
 

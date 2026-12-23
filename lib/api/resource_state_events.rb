@@ -9,7 +9,6 @@ module API
 
     before do
       authenticate!
-      set_current_organization
     end
 
     Helpers::ResourceEventsHelpers.eventable_types.each do |eventable_type, details|
@@ -20,12 +19,19 @@ module API
       feature_category = details[:feature_category]
 
       params do
-        requires :id, type: String, desc: "The ID of a #{parent_type}"
+        requires :id, type: String, desc: "ID or URL-encoded path of the #{parent_type}."
       end
       resource parent_type.pluralize.to_sym, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
         desc "List all #{parent_type} #{human_eventable_str} state events" do
           detail "Lists all state events for a specified #{human_eventable_str}."
           success Entities::ResourceStateEvent
+          failure [
+            { code: 400, message: 'Bad request' },
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' }
+          ]
+          is_array true
           tags ['resource_events']
         end
         params do
@@ -33,6 +39,7 @@ module API
           use :pagination
         end
 
+        route_setting :tier, details[:tier] if details[:tier]
         route_setting :authorization, permissions: :"read_#{eventable_type.to_s.underscore}_state_event", boundary_type: parent_type.to_sym
         get ":id/#{eventables_str}/:eventable_id/resource_state_events", feature_category: feature_category, urgency: :low do
           eventable = find_noteable(eventable_type, params[:eventable_id])
@@ -45,12 +52,19 @@ module API
         desc "Retrieve #{eventable_article} #{human_eventable_str} state event" do
           detail "Retrieves a state event for a specified #{parent_type} #{human_eventable_str}."
           success Entities::ResourceStateEvent
+          failure [
+            { code: 400, message: 'Bad request' },
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' }
+          ]
           tags ['resource_events']
         end
         params do
           requires :eventable_id, types: Integer, desc: "The #{details[:id_field]} of the #{human_eventable_str}"
-          requires :event_id, type: Integer, desc: 'The ID of a resource state event'
+          requires :event_id, type: Integer, desc: 'ID of the resource state event.'
         end
+        route_setting :tier, details[:tier] if details[:tier]
         route_setting :authorization, permissions: :"read_#{eventable_type.to_s.underscore}_state_event", boundary_type: parent_type.to_sym
         get ":id/#{eventables_str}/:eventable_id/resource_state_events/:event_id", feature_category: feature_category do
           eventable = find_noteable(eventable_type, params[:eventable_id])

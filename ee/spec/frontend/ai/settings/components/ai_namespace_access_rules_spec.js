@@ -28,7 +28,7 @@ describe('AiNamespaceAccessRules', () => {
     },
   ];
 
-  const createComponent = ({ props = {}, mountFn = shallowMountExtended, stubs = {} } = {}) => {
+  const createComponent = ({ props = {}, mountFn = shallowMountExtended } = {}) => {
     wrapper = mountFn(AiNamespaceAccessRules, {
       propsData: {
         initialNamespaceAccessRules: mockNamespaceAccessRules,
@@ -36,7 +36,6 @@ describe('AiNamespaceAccessRules', () => {
       },
       stubs: {
         GroupSelector: true,
-        ...stubs,
       },
     });
   };
@@ -225,17 +224,19 @@ describe('AiNamespaceAccessRules', () => {
         expect(removeButtons).toHaveLength(2);
       });
 
-      it('adds global rule when toggling features on the default row', async () => {
-        await findCheckboxes().at(4).vm.$emit('change', true);
-        await nextTick();
+      describe('when toggling features on the default row', () => {
+        it('adds global rule', async () => {
+          await findCheckboxes().at(4).vm.$emit('change', true);
+          await nextTick();
 
-        expect(wrapper.emitted('change')).toHaveLength(1);
-        const [[emittedRules]] = wrapper.emitted('change');
-        expect(emittedRules).toHaveLength(3);
+          expect(wrapper.emitted('change')).toHaveLength(1);
+          const [[emittedRules]] = wrapper.emitted('change');
+          expect(emittedRules).toHaveLength(3);
 
-        expect(emittedRules).toContainEqual({
-          throughNamespace: null,
-          features: ['duo_classic'],
+          expect(emittedRules).toContainEqual({
+            throughNamespace: null,
+            features: ['duo_classic'],
+          });
         });
       });
     });
@@ -268,93 +269,119 @@ describe('AiNamespaceAccessRules', () => {
       createComponent({ mountFn: mountExtended });
     });
 
-    it('adds new namespace to access rules when namespace is selected', async () => {
+    describe('when namespace is selected', () => {
       const namespace1 = {
         id: 'gid://gitlab/Group/9',
         name: 'Group C',
         fullPath: 'group-c',
       };
-
       const namespace2 = {
         id: 'gid://gitlab/Group/10',
         name: 'Group D',
         fullPath: 'group-d',
       };
 
-      findGroupSelector().vm.$emit('group-selected', namespace1);
-      await nextTick();
-      findGroupSelector().vm.$emit('group-selected', namespace2);
-      await nextTick();
+      beforeEach(async () => {
+        findGroupSelector().vm.$emit('group-selected', namespace1);
+        await nextTick();
+        findGroupSelector().vm.$emit('group-selected', namespace2);
+        await nextTick();
+      });
 
-      const links = findNamespaceLinks();
-      const checkboxes = findCheckboxes();
+      it('adds new namespace to access rules', () => {
+        const links = findNamespaceLinks();
+        const checkboxes = findCheckboxes();
 
-      expect(links).toHaveLength(4);
+        expect(links).toHaveLength(4);
 
-      expect(links.at(2).attributes('href')).toBe('/group-c');
-      expect(links.at(2).text()).toBe('Group C');
+        expect(links.at(2).attributes('href')).toBe('/group-c');
+        expect(links.at(2).text()).toBe('Group C');
 
-      expect(checkboxes.at(4).props('checked')).toBe(true);
-      expect(checkboxes.at(5).props('checked')).toBe(true);
+        expect(checkboxes.at(4).props('checked')).toBe(true);
+        expect(checkboxes.at(5).props('checked')).toBe(true);
 
-      expect(links.at(3).attributes('href')).toBe('/group-d');
-      expect(links.at(3).text()).toBe('Group D');
+        expect(links.at(3).attributes('href')).toBe('/group-d');
+        expect(links.at(3).text()).toBe('Group D');
+      });
     });
 
-    it('skips new namespace when namespace is already added', async () => {
+    describe('when namespace is already added', () => {
       const namespace1 = {
         id: 'gid://gitlab/Group/9',
         name: 'Group C',
         fullPath: 'group-c',
       };
 
-      findGroupSelector().vm.$emit('group-selected', namespace1);
-      await nextTick();
+      beforeEach(async () => {
+        findGroupSelector().vm.$emit('group-selected', namespace1);
+        await nextTick();
+      });
 
-      expect(findNamespaceLinks()).toHaveLength(3);
+      it('skips new namespace', async () => {
+        expect(findNamespaceLinks()).toHaveLength(3);
 
-      findGroupSelector().vm.$emit('group-selected', namespace1);
-      await nextTick();
+        findGroupSelector().vm.$emit('group-selected', namespace1);
+        await nextTick();
 
-      expect(findNamespaceLinks()).toHaveLength(3);
+        expect(findNamespaceLinks()).toHaveLength(3);
+      });
     });
 
-    it('emits namespace access rules when namespace is added', async () => {
+    describe('when namespace is added', () => {
       const namespace1 = {
         id: 'gid://gitlab/Group/3',
         name: 'Group C',
         fullPath: 'group-c',
       };
 
-      findGroupSelector().vm.$emit('group-selected', namespace1);
-      await nextTick();
+      beforeEach(async () => {
+        findGroupSelector().vm.$emit('group-selected', namespace1);
+        await nextTick();
+      });
 
-      expect(wrapper.emitted('change')[0][0]).toEqual([
-        {
-          features: ['duo_agent_platform'],
-          throughNamespace: {
-            fullPath: 'group-a',
-            id: 1,
-            name: 'Group A',
+      it('emits namespace access rules', () => {
+        expect(wrapper.emitted('change')[0][0]).toEqual([
+          {
+            features: ['duo_agent_platform'],
+            throughNamespace: {
+              fullPath: 'group-a',
+              id: 1,
+              name: 'Group A',
+            },
           },
-        },
-        {
-          features: ['duo_classic'],
-          throughNamespace: {
-            fullPath: 'group-b',
-            id: 2,
-            name: 'Group B',
+          {
+            features: ['duo_classic'],
+            throughNamespace: {
+              fullPath: 'group-b',
+              id: 2,
+              name: 'Group B',
+            },
           },
-        },
-        {
-          features: ['duo_classic', 'duo_agent_platform'],
-          throughNamespace: {
-            fullPath: 'group-c',
-            id: 3,
-            name: 'Group C',
+          {
+            features: ['duo_classic', 'duo_agent_platform'],
+            throughNamespace: {
+              fullPath: 'group-c',
+              id: 3,
+              name: 'Group C',
+            },
           },
-        },
-      ]);
+        ]);
+      });
+    });
+  });
+
+  describe('sectioned', () => {
+    it('renders the heading as a section instead of the form-group label', () => {
+      createComponent({
+        props: { sectioned: true, sectionedHeadingTag: 'h4' },
+        mountFn: mountExtended,
+      });
+
+      const heading = wrapper.findByTestId('namespace-access-rules-heading');
+
+      expect(heading.element.tagName).toBe('H4');
+      expect(heading.text()).toBe('Restrict access based on group membership');
+      expect(wrapper.find('legend').exists()).toBe(false);
     });
   });
 });

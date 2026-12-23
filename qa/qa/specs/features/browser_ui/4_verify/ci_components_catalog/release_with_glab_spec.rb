@@ -2,7 +2,8 @@
 
 module QA
   RSpec.describe 'Verify', feature_category: :pipeline_composition, feature_flag: {
-    name: :ci_release_cli_catalog_publish_option
+    name: :ci_release_cli_catalog_publish_option,
+    scope: :project
   } do
     describe 'CI catalog release with glab', :skip_live_env do
       let(:glab_version) { 'v1.59.2' }
@@ -19,10 +20,18 @@ module QA
       let!(:runner) { create(:project_runner, project: project, name: executor, tags: [executor], executor: :docker) }
 
       before do
-        Runtime::Feature.enable(:ci_release_cli_catalog_publish_option)
+        Runtime::Feature.enable(:ci_release_cli_catalog_publish_option, project: project)
+        flag_enabled_at = Time.now
 
         Flow::Login.sign_in
         Flow::Project.enable_catalog_resource_feature(project)
+
+        runner.wait_until_online
+
+        # Each GitLab process caches feature flags for up to a minute, so a release job that starts
+        # sooner can still see the flag disabled for this project and skip the catalog publish.
+        remaining = flag_enabled_at + Runtime::Feature::CACHE_EXPIRY_SECONDS - Time.now
+        sleep(remaining) if remaining > 0
       end
 
       after do
@@ -34,6 +43,9 @@ module QA
         project.create_repository_tag('1.0.0')
 
         Flow::Pipeline.wait_for_pipeline_creation_via_api(project: project)
+        Flow::Pipeline.wait_for_pipeline_to_have_status_by_source_branch(
+          project: project, source_branch: '1.0.0', status: 'success'
+        )
         project.visit_job('create-release-with-existing-tag')
 
         Page::Project::Job::Show.perform do |show|
@@ -54,7 +66,7 @@ module QA
             expect(show).to have_component_name('new_component')
             expect(show).to have_input(
               name: 'scanner-output',
-              required: 'false',
+              required: false,
               type: 'string',
               description: '',
               default: 'json'
@@ -86,6 +98,9 @@ module QA
         project.create_repository_tag('1.0.0')
 
         Flow::Pipeline.wait_for_pipeline_creation_via_api(project: project)
+        Flow::Pipeline.wait_for_pipeline_to_have_status_by_source_branch(
+          project: project, source_branch: '1.0.0', status: 'success'
+        )
         project.visit_job('create-release-with-new-tag-filled-with-information')
 
         Page::Project::Job::Show.perform do |show|
@@ -106,7 +121,7 @@ module QA
             expect(show).to have_component_name('new_component')
             expect(show).to have_input(
               name: 'scanner-output',
-              required: 'false',
+              required: false,
               type: 'string',
               description: '',
               default: 'json'

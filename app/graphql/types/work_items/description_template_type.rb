@@ -6,13 +6,19 @@ module Types
     class DescriptionTemplateType < BaseObject
       graphql_name 'WorkItemDescriptionTemplate'
 
+      authorize_granular_token permissions: :read_template,
+        boundaries: [
+          { boundary: :token_boundary, boundary_type: :project },
+          { boundary: :token_boundary, boundary_type: :group }
+        ]
+
       field :category, GraphQL::Types::String,
         description: 'Category of description template.', null: true, calls_gitaly: true
       field :content, GraphQL::Types::String,
         description: 'Content of Description Template.', null: true, calls_gitaly: true
       field :name, GraphQL::Types::String,
         description: 'Name of Description Template.', null: true, calls_gitaly: true
-      field :project_id, GraphQL::Types::Int,
+      field :project_id, GraphQL::Types::BigInt,
         description: 'ID of the description template project.', null: true, calls_gitaly: true
     end
     # rubocop: enable Graphql/AuthorizeTypes

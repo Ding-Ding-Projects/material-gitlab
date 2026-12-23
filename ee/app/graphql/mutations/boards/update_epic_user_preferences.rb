@@ -4,6 +4,7 @@ module Mutations
   module Boards
     class UpdateEpicUserPreferences < ::Mutations::BaseMutation
       graphql_name 'UpdateBoardEpicUserPreferences'
+      feature_category :planning_views
 
       argument :board_id,
         ::Types::GlobalIDType[::Board],
@@ -26,6 +27,11 @@ module Mutations
         description: 'User preferences for the epic in the board after mutation.'
 
       authorize :read_issue_board
+      authorize_granular_token permissions: :read_issue_board,
+        boundaries: [
+          { boundary_argument: :board_id, boundary: :resource_parent, boundary_type: :project },
+          { boundary_argument: :board_id, boundary: :resource_parent, boundary_type: :group }
+        ]
 
       def resolve(board_id:, epic_id:, **args)
         board = authorized_find!(id: board_id)

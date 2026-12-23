@@ -240,9 +240,10 @@ RSpec.describe GroupsController, feature_category: :groups_and_projects do
         let(:deletion_date) { permanent_deletion_date_formatted(Date.current) }
         let(:ancestor_notice) do
           safe_format(
-            _('The parent group is pending deletion. This group will be ' \
+            _('The %{group_name} group is pending deletion. This group will be ' \
               '%{strongOpen}permanently deleted%{strongClose} on %{date}.'),
             tag_pair(tag.strong, :strongOpen, :strongClose),
+            group_name: group.name,
             date: tag.strong(deletion_date)
           )
         end
@@ -462,6 +463,20 @@ RSpec.describe GroupsController, feature_category: :groups_and_projects do
         expect(response).to have_gitlab_http_status(:found)
       end
 
+      context 'when creating a group in an organization' do
+        it 'creates group in organization and redirects to unscoped URL' do
+          sign_in(user)
+
+          expect do
+            post organization_groups_path(current_organization), params: { group: { name: 'new_group', path: 'new_group' } }
+          end.to change { Group.count }.by(1)
+
+          expect(response).to have_gitlab_http_status(:found)
+          expect(response).to redirect_to("/new_group")
+          expect(Group.order(:id).last.organization).to eq(current_organization)
+        end
+      end
+
       it 'allows an admin to create a group', :aggregate_failures do
         sign_in(admin)
 
@@ -674,14 +689,9 @@ RSpec.describe GroupsController, feature_category: :groups_and_projects do
 
   describe 'GET #edit' do
     let_it_be_with_reload(:group) { create(:group, :public) }
-    let_it_be(:owner) { create(:user) }
-    let_it_be(:maintainer) { create(:user) }
+    let_it_be(:owner) { create(:user, owner_of: group) }
+    let_it_be(:maintainer) { create(:user, maintainer_of: group) }
     let(:url) { edit_group_path(group) }
-
-    before_all do
-      group.add_owner(owner)
-      group.add_maintainer(maintainer)
-    end
 
     context 'when the user is an owner' do
       before do
@@ -752,6 +762,54 @@ RSpec.describe GroupsController, feature_category: :groups_and_projects do
 
           expect(response).to have_gitlab_http_status(:not_found)
         end
+      end
+    end
+
+    context 'when the user is a maintainer with only create_deploy_token' do
+      before do
+        login_as(maintainer)
+        stub_ability(maintainer, group, create_deploy_token: true)
+      end
+
+      it 'returns a 404' do
+        get url
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    context 'when the user is a maintainer with one of the edit page permissions' do
+      before do
+        login_as(maintainer)
+      end
+
+      it 'allows access with remove_group' do
+        stub_ability(maintainer, group, remove_group: true)
+        get url
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      it 'allows access with archive_group' do
+        stub_ability(maintainer, group, archive_group: true)
+        get url
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      it 'shows the archive section with archive_group' do
+        stub_ability(maintainer, group, archive_group: true)
+
+        get url
+
+        expect(response.body).to have_css('#js-archive-settings')
+      end
+
+      it 'allows access with update_merge_request_setting' do
+        stub_ability(maintainer, group, update_merge_request_setting: true)
+        get url
+
+        expect(response).to have_gitlab_http_status(:ok)
       end
     end
 
@@ -959,10 +1017,11 @@ RSpec.describe GroupsController, feature_category: :groups_and_projects do
         sign_in(user)
       end
 
-      it 'renders the merge requests index template' do
-        get merge_requests_group_path(group)
+      it 'renders the merge requests index template without querying the merge request list' do
+        recorder = ActiveRecord::QueryRecorder.new { get merge_requests_group_path(group) }
 
         expect(response).to render_template('groups/merge_requests')
+        expect(recorder.log).not_to include(a_string_matching(/SELECT "merge_requests"\.\* FROM "merge_requests"/))
       end
     end
   end
@@ -995,6 +1054,39 @@ RSpec.describe GroupsController, feature_category: :groups_and_projects do
 
           expect(response).to have_gitlab_http_status(:not_found)
         end
+      end
+    end
+
+    context 'when rate limiting group updates' do
+      let_it_be(:group, freeze: false) { create(:group, :public) }
+      let_it_be(:user) { create(:user, owner_of: group) }
+      let_it_be(:current_user) { user }
+
+      before do
+        sign_in(user)
+      end
+
+      def request
+        patch group_path(group), params: { group: { description: 'New description' } }
+      end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :namespace_update, use_second_scope: false
+
+      it 'does not count name changes against the update_namespace_name limit' do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+
+        patch group_path(group), params: { group: { name: 'Renamed group' } }
+
+        expect(Gitlab::ApplicationRateLimiter).not_to have_received(:throttled?)
+          .with(:update_namespace_name, anything)
+      end
+
+      context 'when the namespace_update_rate_limit feature flag is disabled' do
+        before do
+          stub_feature_flags(namespace_update_rate_limit: false)
+        end
+
+        it_behaves_like 'unthrottled endpoint', rate_limit_key: :namespace_update
       end
     end
 
@@ -1234,6 +1326,45 @@ RSpec.describe GroupsController, feature_category: :groups_and_projects do
         end
       end
     end
+
+    context 'when updating :ai_custom_instructions' do
+      let_it_be(:group, freeze: false) { create(:group, :public) }
+
+      let(:settings) { group.namespace_settings }
+
+      subject(:update_group) do
+        patch group_path(group), params: { group: { ai_custom_instructions: 'Use the community fork workflow.' } }
+      end
+
+      context 'when the user is a group owner' do
+        let_it_be(:user) { create(:user, owner_of: group) }
+
+        before do
+          sign_in(user)
+        end
+
+        it 'persists the instructions on the namespace settings', :aggregate_failures do
+          update_group
+
+          expect(response).to have_gitlab_http_status(:found)
+          expect(settings.reload.ai_custom_instructions).to eq('Use the community fork workflow.')
+        end
+      end
+
+      context 'when the user is not a group owner' do
+        let_it_be(:user) { create(:user, maintainer_of: group) }
+
+        before do
+          sign_in(user)
+        end
+
+        it 'does not update the attribute', :aggregate_failures do
+          expect { update_group }.not_to change { settings.reload.ai_custom_instructions }
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
+      end
+    end
   end
 
   describe 'DELETE #destroy' do
@@ -1251,6 +1382,56 @@ RSpec.describe GroupsController, feature_category: :groups_and_projects do
       end
 
       it_behaves_like 'enforces step-up authentication (request spec)'
+    end
+
+    context 'when rate limiting group deletion' do
+      let_it_be_with_reload(:group) { create(:group) }
+      let_it_be(:user) { create(:user, owner_of: group) }
+      let_it_be(:current_user) { user }
+
+      before do
+        sign_in(user)
+      end
+
+      context 'when scheduling the group for deletion' do
+        before do
+          allow(::Groups::MarkForDeletionService).to receive_message_chain(:new, :execute)
+            .and_return(ServiceResponse.success)
+        end
+
+        def request
+          delete group_path(group)
+        end
+
+        it_behaves_like 'rate limited endpoint', rate_limit_key: :group_delete_api, use_second_scope: false
+      end
+
+      context 'when permanently removing a group that is scheduled for deletion' do
+        before do
+          group.schedule_deletion!(transition_user: user)
+          allow(::Groups::DestroyService).to receive_message_chain(:new, :async_execute)
+        end
+
+        def request
+          delete group_path(group), params: { permanently_remove: true }
+        end
+
+        it_behaves_like 'rate limited endpoint', rate_limit_key: :group_permanent_delete_api, use_second_scope: false
+      end
+
+      context 'when the `group_and_project_delete_rate_limit` feature flag is disabled' do
+        before do
+          stub_feature_flags(group_and_project_delete_rate_limit: false)
+          allow(::Groups::MarkForDeletionService).to receive_message_chain(:new, :execute)
+            .and_return(ServiceResponse.success)
+        end
+
+        def request
+          delete group_path(group)
+        end
+
+        it_behaves_like 'unthrottled endpoint', rate_limit_key: :group_delete_api
+      end
     end
 
     context 'deletion behaviour' do
@@ -1394,11 +1575,249 @@ RSpec.describe GroupsController, feature_category: :groups_and_projects do
     end
   end
 
-  describe 'PUT #transfer' do
+  describe 'POST #create_organization_from_group', :saas, feature_category: :organization do
+    # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- Groups are only moved out of the default org
+    let_it_be(:default_organization) { create(:organization, :default) }
+    # rubocop:enable Gitlab/RSpec/AvoidCreateDefaultOrganization
+
+    let_it_be(:owner) { create(:user) }
+    let_it_be(:maintainer) { create(:user) }
+    let_it_be_with_reload(:group) { create(:group, organization: default_organization, owners: owner, maintainers: maintainer) }
+
+    let(:params) { {} }
+
+    subject(:make_request) { post create_organization_from_group_path(group), params: params, as: :json }
+
+    before do
+      stub_organization_release(org_linked_group: false)
+      sign_in(owner)
+    end
+
+    it 'creates an organization from the group' do
+      expect { make_request }.to change { Organizations::Organization.count }.by(1)
+
+      organization = group.reload.organization
+
+      expect(response).to have_gitlab_http_status(:created)
+      expect(json_response).to include('id' => organization.id, 'path' => organization.path)
+      expect(organization).not_to eq(default_organization)
+    end
+
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :create_organization_api, use_second_scope: false do
+      let(:current_user) { owner }
+
+      def request
+        post create_organization_from_group_path(group), params: params, as: :json
+      end
+    end
+
+    context 'when the organization_rate_limit feature flag is disabled' do
+      before do
+        stub_feature_flags(organization_rate_limit: false)
+      end
+
+      it_behaves_like 'unthrottled endpoint', rate_limit_key: :create_organization_api do
+        def request
+          post create_organization_from_group_path(group), params: params, as: :json
+        end
+      end
+    end
+
+    context 'when the organization release is disabled' do
+      before do
+        stub_organization_release(create_org_from_group_settings: false)
+      end
+
+      it 'returns 404 without counting the request' do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?).and_call_original
+
+        make_request
+
+        expect(response).to have_gitlab_http_status(:not_found)
+        expect(Gitlab::ApplicationRateLimiter).not_to have_received(:throttled_request?)
+          .with(anything, anything, :create_organization_api, anything)
+      end
+    end
+
+    context 'when name param is passed' do
+      let(:params) { { name: 'custom name' } }
+
+      it 'creates an organization from the group with custom name' do
+        expect { make_request }.to change { Organizations::Organization.count }.by(1)
+
+        organization = group.reload.organization
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(organization.name).to eq(params[:name])
+        expect(json_response).to include('id' => organization.id, 'path' => organization.path, 'name' => params[:name])
+      end
+    end
+
+    context 'when the organization cannot be created from the group' do
+      let_it_be(:other_organization) { create(:organization) }
+      let_it_be_with_reload(:group) { create(:group, organization: other_organization) }
+      let_it_be(:owner) { create(:user, owner_of: group) }
+
+      it 'returns the service error' do
+        expect { make_request }.not_to change { Organizations::Organization.count }
+
+        expect(response).to have_gitlab_http_status(:unprocessable_entity)
+        expect(json_response['message']).to be_present
+      end
+    end
+
+    context 'when the release flag is disabled' do
+      before do
+        stub_organization_release(create_org_from_group_settings: false)
+      end
+
+      it 'returns not found' do
+        expect { make_request }.not_to change { Organizations::Organization.count }
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    context 'when the org_linked_group release flag is enabled' do
+      before do
+        stub_organization_release(org_linked_group: true)
+      end
+
+      it 'creates an organization linked to the group and redirects to it' do
+        expect { make_request }.to change { Organizations::LinkedGroup.count }.by(1)
+
+        organization = Organizations::LinkedGroup.find_by!(group_id: group.id).organization
+
+        expect(response).to redirect_to(organization_path(organization))
+        expect(flash[:notice]).to eq(s_('GroupSettings|Organization created. Members of the group are being added to it.'))
+        expect(organization).to be_active
+        expect(group.reload.organization).to eq(default_organization)
+      end
+
+      context 'when the create_linked_org_from_group_settings release flag is disabled' do
+        before do
+          stub_organization_release(create_linked_org_from_group_settings: false)
+        end
+
+        it 'creates an organization from the group instead of linking it' do
+          expect { make_request }.not_to change { Organizations::LinkedGroup.count }
+
+          expect(response).to have_gitlab_http_status(:created)
+          expect(group.reload.organization).not_to eq(default_organization)
+        end
+      end
+
+      context 'when create_org_from_group_settings is disabled' do
+        before do
+          stub_organization_release(create_org_from_group_settings: false)
+        end
+
+        it_behaves_like 'rate limited endpoint', rate_limit_key: :create_organization_api, with_redirect: true,
+          use_second_scope: false do
+          let(:current_user) { owner }
+
+          def request
+            post create_organization_from_group_path(group), params: params
+          end
+        end
+      end
+
+      context 'when the organization cannot be created' do
+        before do
+          create(:organization_linked_group, group: group)
+        end
+
+        it 'redirects back to the group settings with an alert' do
+          expect { make_request }.not_to change { Organizations::Organization.count }
+
+          expect(response).to redirect_to(edit_group_path(group, anchor: 'js-advanced-settings'))
+          expect(flash[:alert]).to be_present
+        end
+      end
+
+      context 'when the user cannot administer the group' do
+        before do
+          sign_in(maintainer)
+        end
+
+        it 'returns not found' do
+          expect { make_request }.not_to change { Organizations::Organization.count }
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
+      end
+    end
+
+    context 'when the user cannot administer the group' do
+      before do
+        sign_in(maintainer)
+      end
+
+      it 'returns not found' do
+        expect { make_request }.not_to change { Organizations::Organization.count }
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    context 'when the user is not signed in' do
+      before do
+        sign_out(owner)
+      end
+
+      it 'returns not found' do
+        expect { make_request }.not_to change { Organizations::Organization.count }
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+  end
+
+  describe 'GET #edit create organization card', :saas, feature_category: :organization do
+    # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- Groups are only linked from the default org
+    let_it_be(:default_organization) { create(:organization, :default) }
+    # rubocop:enable Gitlab/RSpec/AvoidCreateDefaultOrganization
+
+    let_it_be(:owner) { create(:user) }
+    let_it_be_with_reload(:group) { create(:group, organization: default_organization, owners: owner) }
+
+    before do
+      stub_organization_release(org_linked_group: true)
+      sign_in(owner)
+    end
+
+    context 'when the group is not linked to an organization' do
+      it 'shows the create linked organization button instead of the transfer app' do
+        get edit_group_path(group)
+
+        expect(response.body).to include('data-testid="create-linked-organization-button"')
+        expect(response.body).not_to include('js-group-settings-create-organization')
+        expect(response.body).not_to include('data-testid="linked-organization"')
+      end
+    end
+
+    context 'when the group is linked to an organization' do
+      let_it_be(:linked_organization) { create(:organization, name: 'Linked Org') }
+
+      before do
+        create(:organization_linked_group, organization: linked_organization, group: group)
+      end
+
+      it 'shows the linked organization' do
+        get edit_group_path(group)
+
+        expect(response.body).to include('data-testid="linked-organization"')
+        expect(response.body).to include(organization_path(linked_organization))
+        expect(response.body).not_to include('data-testid="create-linked-organization-button"')
+      end
+    end
+  end
+
+  describe 'PUT #transfer', :clean_gitlab_redis_rate_limiting do
     context 'step-up authentication enforcement' do
       let_it_be_with_reload(:group) { create(:group) }
       let_it_be_with_reload(:user) { create(:user, owner_of: group) }
-      let_it_be(:parent_group, freeze: true) { create(:group) }
+      let_it_be(:parent_group, freeze: true) { create(:group, owners: user) }
       let(:expected_success_status) { :found }
 
       subject(:make_request) do
@@ -1406,23 +1825,16 @@ RSpec.describe GroupsController, feature_category: :groups_and_projects do
       end
 
       before do
-        stub_feature_flags(groups_and_projects_async_transfer: false)
         sign_in(user)
-        parent_group.add_owner(user)
       end
 
       it_behaves_like 'enforces step-up authentication (request spec)'
     end
 
-    context 'when groups_and_projects_async_transfer feature flag is enabled' do
-      let_it_be(:user) { create(:user) }
+    context 'when transferring a group' do
       let_it_be_with_reload(:group) { create(:group, :public) }
       let_it_be(:new_parent_group) { create(:group, :public) }
-
-      before_all do
-        group.add_owner(user)
-        new_parent_group.add_owner(user)
-      end
+      let_it_be(:user) { create(:user, owner_of: [group, new_parent_group]) }
 
       before do
         sign_in(user)
@@ -1492,103 +1904,6 @@ RSpec.describe GroupsController, feature_category: :groups_and_projects do
 
           expect(response).to redirect_to(edit_group_path(group))
           expect(flash[:alert]).to eq('Unable to initiate transfer. The group may already have a transfer in progress.')
-        end
-      end
-    end
-
-    context 'when groups_and_projects_async_transfer feature flag is disabled' do
-      let_it_be(:user) { create(:user) }
-      let_it_be_with_reload(:group) { create(:group, :public) }
-      let_it_be(:new_parent_group) { create(:group, :public) }
-
-      before_all do
-        group.add_owner(user)
-        new_parent_group.add_owner(user)
-      end
-
-      before do
-        stub_feature_flags(groups_and_projects_async_transfer: false)
-        sign_in(user)
-      end
-
-      it 'transfers the group synchronously', :aggregate_failures do
-        expect(Namespaces::Groups::TransferWorker).not_to receive(:perform_async)
-
-        put transfer_group_path(group), params: { new_parent_group_id: new_parent_group.id }
-
-        expect(response).to have_gitlab_http_status(:found)
-        expect(response).to redirect_to("/#{new_parent_group.path}/#{group.path}")
-        expect(flash[:notice]).to eq("Group '#{group.name}' was successfully transferred.")
-        expect(group.reload.parent).to eq(new_parent_group)
-      end
-
-      it 'converts a subgroup to a root group', :aggregate_failures do
-        nested_group = create(:group, :public, :nested, owners: user)
-
-        put transfer_group_path(nested_group), params: { new_parent_group_id: '' }
-
-        expect(response).to redirect_to("/#{nested_group.path}")
-        expect(flash[:notice]).to eq("Group '#{nested_group.name}' was successfully transferred.")
-      end
-
-      it 'redirects with an alert when the transfer fails', :aggregate_failures do
-        # `proceed_to_transfer` is overridden in the prepended EE module
-        # (EE::Groups::TransferService), so `expect_next_instance_of` walks
-        # the prepended chain correctly.
-        expect_next_instance_of(::Groups::TransferService) do |service|
-          allow(service).to receive(:proceed_to_transfer)
-            .and_raise(Gitlab::UpdatePathError, 'namespace directory cannot be moved')
-        end
-
-        put transfer_group_path(group), params: { new_parent_group_id: new_parent_group.id }
-
-        expect(response).to redirect_to(edit_group_path(group))
-        expect(flash[:alert]).to eq('Transfer failed: namespace directory cannot be moved')
-      end
-
-      context 'when the group is archived' do
-        before do
-          group.update!(archived: true)
-        end
-
-        it 'returns not found and does not transfer the group', :aggregate_failures do
-          put transfer_group_path(group), params: { new_parent_group_id: new_parent_group.id }
-
-          expect(response).to have_gitlab_http_status(:not_found)
-          expect(group.reload.parent).to be_nil
-        end
-      end
-
-      context 'when the user is not allowed to transfer the group' do
-        let_it_be(:unauthorized_user) { create(:user, guest_of: group) }
-
-        before do
-          new_parent_group.add_guest(unauthorized_user)
-          sign_in(unauthorized_user)
-        end
-
-        it 'returns not found' do
-          put transfer_group_path(group), params: { new_parent_group_id: new_parent_group.id }
-
-          expect(response).to have_gitlab_http_status(:not_found)
-        end
-      end
-
-      context 'when a project in the group has container images' do
-        let_it_be(:nested_group) { create(:group, :public, :nested, owners: user) }
-        let_it_be(:project) { create(:project, namespace: nested_group) }
-
-        before do
-          stub_container_registry_config(enabled: true)
-          stub_container_registry_tags(repository: /image/, tags: %w[rc1])
-          create(:container_repository, project: project, name: :image)
-        end
-
-        it 'does not allow the group to be transferred', :aggregate_failures do
-          put transfer_group_path(nested_group), params: { new_parent_group_id: '' }
-
-          expect(flash[:alert]).to match(/Docker images in their container registry/)
-          expect(response).to redirect_to(edit_group_path(nested_group))
         end
       end
     end
@@ -1696,6 +2011,28 @@ RSpec.describe GroupsController, feature_category: :groups_and_projects do
     let_it_be(:group, freeze: false) { create(:group, :deletion_scheduled, owners: user) }
 
     subject(:restore_group) { post group_restore_path(group) }
+
+    context 'when rate limiting' do
+      let_it_be(:current_user) { user }
+
+      before do
+        sign_in(user)
+      end
+
+      def request
+        post group_restore_path(group)
+      end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :namespace_restore, use_second_scope: false
+
+      context 'when the namespace_update_rate_limit feature flag is disabled' do
+        before do
+          stub_feature_flags(namespace_update_rate_limit: false)
+        end
+
+        it_behaves_like 'unthrottled endpoint', rate_limit_key: :namespace_restore
+      end
+    end
 
     context 'when authenticated user can admin the group' do
       before do

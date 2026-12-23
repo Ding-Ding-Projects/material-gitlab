@@ -32,6 +32,26 @@ RSpec.describe 'view usage quotas', :saas, feature_category: :consumables_cost_m
     context 'when storage size is over limit' do
       it_behaves_like 'namespace storage limit alert'
     end
+
+    describe 'Requests tab' do
+      it 'renders the Requests tab for a Free group' do
+        request
+
+        expect(response.body).to include('js-requests-usage-app')
+      end
+
+      context 'when rate_limit_usage_tab is disabled' do
+        before do
+          stub_feature_flags(rate_limit_usage_tab: false)
+        end
+
+        it 'does not render the Requests tab' do
+          request
+
+          expect(response.body).not_to include('js-requests-usage-app')
+        end
+      end
+    end
   end
 
   describe 'GET /groups/:group/-/usage_quotas/subscription_history' do

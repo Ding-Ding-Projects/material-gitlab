@@ -27,7 +27,7 @@ module SaasRegistrationHelpers
   end
 
   def expect_to_see_account_confirmation_page
-    expect(page).to have_content('Help us keep GitLab secure')
+    expect(page).to have_content('Help keep GitLab secure')
     expect(page).to have_content('Verify email address')
   end
 
@@ -35,7 +35,7 @@ module SaasRegistrationHelpers
     expect(page).to have_content('Welcome to GitLab, Registering!')
 
     page.within(welcome_form_selector) do
-      expect(page).not_to have_content('What would you like to do?')
+      expect(page).to have_no_content('What would you like to do?')
     end
   end
 
@@ -96,7 +96,7 @@ module SaasRegistrationHelpers
 
     mock_auth_hash(provider, 'external_uid', user_email, name: name)
     stub_omniauth_setting(block_auto_created_users: false)
-    allow(::AntiAbuse::IdentityVerification::Settings).to receive(:arkose_enabled?).and_return(true)
+    allow(::AntiAbuse::IdentityVerification::Settings).to receive(:arkose_challenge_required?).and_return(true)
     prepare_provider_route(provider)
 
     if block_given?
@@ -252,15 +252,15 @@ module SaasRegistrationHelpers
 
     allow(GitlabSubscriptions::Trials).to receive(:namespace_eligible?).and_return(true)
 
+    stub_cdot_trial_lead
+
     allow_next_instance_of(GitlabSubscriptions::CreateLeadService) do |service|
       expect(service).to receive(:execute)
         .with(trial_user: trial_lead_params(product_interaction: product_interaction))
-        .and_return(ServiceResponse.success)
+        .and_call_original
     end
 
-    allow_next_instance_of(GitlabSubscriptions::Trials::ApplyTrialService) do |service|
-      allow(service).to receive(:execute).and_return(ServiceResponse.success)
-    end
+    stub_cdot_trial(expect_call: true)
   end
 
   def stub_trial_failure
@@ -302,54 +302,12 @@ module SaasRegistrationHelpers
     }
   end
 
-  def expect_to_be_in_import_process
-    expect(page).to have_content <<~MESSAGE.tr("\n", ' ')
-      To import GitHub repositories, you must first authorize
-      GitLab to access your GitHub repositories.
-    MESSAGE
-  end
-
-  def expect_to_see_import_form
-    expect_to_see_group_and_project_creation_form
-    expect(page).to have_content('GitLab export')
-  end
-
   def expect_to_be_on_trial_user_registration
     expect(page).to have_title('Start a Free Ultimate Trial')
   end
 
   def expect_to_be_on_user_sign_in
     expect(page).to have_content('By signing in you accept')
-  end
-
-  def expect_to_be_in_learn_gitlab
-    expect(page).to have_content('Learn GitLab')
-  end
-
-  def expect_to_be_in_get_started
-    expect(page).to have_current_path(%r{/-/get_started\z}, ignore_query: true)
-
-    within_testid('super-sidebar') do
-      expect(page).to have_link('Get started')
-    end
-
-    within_testid('breadcrumb-links') do
-      expect(page).to have_link('Get started')
-    end
-
-    within_testid('get-started-page') do
-      expect(page).to have_content('Quick start')
-    end
-  end
-
-  def expect_to_see_group_and_project_creation_form
-    expect(page).to have_content('Create or import your first project')
-    expect(page).to have_content('Projects help you organize your work')
-    expect(page).to have_content('Your project will be created at:')
-  end
-
-  def expect_to_see_company_form
-    expect(page).to have_content 'Tell us about your company'
   end
 
   def expect_to_apply_trial(glm: true)
@@ -443,86 +401,6 @@ module SaasRegistrationHelpers
     select_from_listbox 'California', from: 'Select state or province'
   end
 
-  def fills_in_group_and_project_creation_form
-    # The groups_and_projects_controller (on `click_on 'Create project'`) is over
-    # the query limit threshold, so we have to adjust it.
-    # https://gitlab.com/gitlab-org/gitlab/-/issues/404805
-    allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(170)
-
-    fill_in 'group_name', with: 'Test Group'
-    fill_in 'blank_project_name', with: 'Test Project'
-  end
-
-  def fills_in_group_and_project_creation_form_with_trial(glm: true)
-    fills_in_group_and_project_creation_form
-
-    service_instance = instance_double(GitlabSubscriptions::Trials::ApplyTrialService)
-    allow(GitlabSubscriptions::Trials::ApplyTrialService).to receive(:new).and_return(service_instance)
-
-    expect(service_instance).to receive(:execute).and_return(ServiceResponse.success)
-
-    trial_user_information = {
-      namespace_id: anything,
-      gitlab_com_trial: true,
-      sync_to_gl: true,
-      namespace: {
-        id: anything,
-        name: 'Test Group',
-        path: 'test-group',
-        kind: 'group',
-        trial_ends_on: nil
-      }
-    }
-
-    trial_user_information.merge!(glm_params) if glm
-
-    expect(GitlabSubscriptions::Trials::ApplyTrialWorker)
-      .to receive(:perform_async).with(
-        user.id,
-        trial_user_information.deep_stringify_keys
-      ).and_call_original
-  end
-
-  def fill_in_company_form(with_last_name: false, last_name_only: false, success: true)
-    result = if success
-               ServiceResponse.success
-             else
-               ServiceResponse.error(message: '_company_lead_fail_')
-             end
-
-    expect(GitlabSubscriptions::CreateCompanyLeadService).to receive(:new).with(
-      user: user,
-      params: company_params(user)
-    ).and_return(instance_double(GitlabSubscriptions::CreateCompanyLeadService, execute: result))
-
-    fill_in_company_user_last_name if with_last_name
-    fill_company_form_fields unless last_name_only
-  end
-
-  def fill_in_company_user_last_name
-    fill_in 'last_name', with: 'User'
-  end
-
-  def fill_company_form_fields
-    fill_in 'company_name', with: 'Test Company'
-    select_from_listbox 'United States of America', from: 'Select a country or region'
-    select_from_listbox 'Florida', from: 'Select state or province'
-    fill_in 'phone_number', with: '+1234567890'
-  end
-
-  def company_params(user)
-    ActionController::Parameters.new(
-      company_name: 'Test Company',
-      first_name: user.first_name,
-      last_name: 'User',
-      phone_number: '+1234567890',
-      country: 'US',
-      state: 'FL',
-      # these are the passed through params
-      jobs_to_be_done_other: 'My reason'
-    ).permit!
-  end
-
   def premium_plan_id
     "premium-plan-id"
   end
@@ -567,17 +445,7 @@ module SaasRegistrationHelpers
     expect(page).to have_content('Your subscription will be applied to this group')
   end
 
-  def expect_to_see_company_form_failure
-    page.within('[data-testid="alert-danger"]') do
-      expect(page).to have_content('_company_lead_fail_')
-    end
-  end
-
   def expect_to_send_iterable_request(invite: false, comment: 'My reason')
-    allow_next_instance_of(::Onboarding::CreateIterableTriggerService) do |instance|
-      allow(instance).to receive(:execute).and_return(ServiceResponse.success)
-    end
-
     product_interaction = if invite
                             'Invited User'
                           else
@@ -611,8 +479,10 @@ module SaasRegistrationHelpers
   end
 
   def expect_create_hand_raise_lead_success(lead_params)
+    stub_cdot_hand_raise_lead
+
     expect_next_instance_of(GitlabSubscriptions::CreateHandRaiseLeadService) do |instance|
-      expect(instance).to receive(:execute).with(lead_params).and_return(ServiceResponse.success)
+      expect(instance).to receive(:execute).with(lead_params).and_call_original
     end
   end
 end

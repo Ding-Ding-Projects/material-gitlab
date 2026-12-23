@@ -20,7 +20,7 @@ RSpec.describe API::Vulnerabilities, feature_category: :vulnerability_management
     subject(:get_vulnerabilities) { get api(project_vulnerabilities_path, user) }
 
     context 'with an authorized user with proper permissions' do
-      before do
+      before_all do
         project.add_maintainer(user)
       end
 
@@ -140,7 +140,7 @@ RSpec.describe API::Vulnerabilities, feature_category: :vulnerability_management
     subject(:create_vulnerability) { post api(project_vulnerabilities_path, user), params: { finding_id: finding_id } }
 
     context 'with an authorized user with proper permissions' do
-      before do
+      before_all do
         project.add_maintainer(user)
       end
 
@@ -241,8 +241,7 @@ RSpec.describe API::Vulnerabilities, feature_category: :vulnerability_management
               errors = ActiveModel::Errors.new(vulnerability)
               errors.add(:base, 'something went wrong')
 
-              allow(vulnerability).to receive(:valid?).and_return(false)
-              allow(vulnerability).to receive(:errors).and_return(errors)
+              allow(vulnerability).to receive_messages(valid?: false, errors: errors)
 
               vulnerability
             end
@@ -489,8 +488,7 @@ RSpec.describe API::Vulnerabilities, feature_category: :vulnerability_management
               errors = ActiveModel::Errors.new(vulnerability)
               errors.add(:base, 'something went wrong')
 
-              allow(vulnerability).to receive(:valid?).and_return(false)
-              allow(vulnerability).to receive(:errors).and_return(errors)
+              allow(vulnerability).to receive_messages(valid?: false, errors: errors)
 
               vulnerability
             end

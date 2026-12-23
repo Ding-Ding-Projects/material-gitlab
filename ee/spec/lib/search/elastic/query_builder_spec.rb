@@ -1,12 +1,18 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require_relative '../../../../app/services/elastic/data_migration_service'
 
 RSpec.describe ::Search::Elastic::QueryBuilder, feature_category: :global_search do
   let(:stub_module) do
     Module.new do
-      def self.method_one(query_hash:, **) = query_hash
-      def self.method_two(query_hash:, **) = query_hash
+      def self.method_one(query_hash:, **)
+        query_hash
+      end
+
+      def self.method_two(query_hash:, **)
+        query_hash
+      end
     end
   end
 

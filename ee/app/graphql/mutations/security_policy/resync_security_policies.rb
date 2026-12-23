@@ -10,6 +10,12 @@ module Mutations
 
       authorize :update_security_orchestration_policy_project
 
+      authorize_granular_token permissions: :update_security_policy,
+        boundaries: [
+          { boundary_argument: :full_path, boundary_type: :project },
+          { boundary_argument: :full_path, boundary_type: :group }
+        ]
+
       argument :full_path, GraphQL::Types::String,
         required: true,
         description: 'Full path of the project or group.'
@@ -22,6 +28,10 @@ module Mutations
       def resolve(args)
         project_or_group = authorized_find!(**args)
 
+        if resync_throttled?(project_or_group, args[:relationship])
+          return { errors: [s_('SecurityOrchestration|Policies were resynchronized recently. Try again in an hour.')] }
+        end
+
         result = ::Security::SecurityOrchestrationPolicies::ResyncPoliciesService.new(
           container: project_or_group,
           current_user: current_user,
@@ -31,6 +41,17 @@ module Mutations
         {
           errors: result[:status] == :success ? [] : [result[:message]]
         }
+      end
+
+      private
+
+      # A direct resync fans out to every project the configuration covers, so repeated calls stack full syncs.
+      # Inherited resyncs only touch the given project, and calls without a configuration do no work.
+      def resync_throttled?(project_or_group, relationship)
+        return false unless relationship == :direct && project_or_group.security_orchestration_policy_configuration
+
+        ::Gitlab::ApplicationRateLimiter.throttled?(:security_policies_resync,
+          scope: ::Gitlab::ApplicationRateLimiter.parent_scope(project_or_group))
       end
     end
   end

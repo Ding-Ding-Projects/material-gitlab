@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Sbom::Source, type: :model, feature_category: :dependency_management do
+RSpec.describe Sbom::Source, feature_category: :dependency_management do
   let(:source_types) { { dependency_scanning: 0, container_scanning: 1, container_scanning_for_registry: 2 } }
 
   describe 'enums' do
@@ -62,6 +62,22 @@ RSpec.describe Sbom::Source, type: :model, feature_category: :dependency_managem
         end
 
         it { is_expected.to be_valid }
+      end
+
+      context 'when the input file is recorded as not in the repository' do
+        let(:source_attributes) do
+          { 'input_file' => { 'path' => 'app/lib/a.jar', 'in_repository' => false } }
+        end
+
+        it { is_expected.to be_valid }
+      end
+
+      context 'when the input file records in_repository as a string' do
+        let(:source_attributes) do
+          { 'input_file' => { 'path' => 'app/lib/a.jar', 'in_repository' => 'false' } }
+        end
+
+        it { is_expected.to be_invalid }
       end
 
       context 'when a file item is missing the required type' do
@@ -223,6 +239,24 @@ RSpec.describe Sbom::Source, type: :model, feature_category: :dependency_managem
 
         it { is_expected.to eq('package.json') }
       end
+
+      describe '#input_file_in_repository?' do
+        subject { source.input_file_in_repository? }
+
+        it { is_expected.to be(true) }
+
+        context 'when the input file is recorded as not in the repository' do
+          let(:source_attributes) { { 'input_file' => { 'path' => 'app/lib/a.jar', 'in_repository' => false } } }
+
+          it { is_expected.to be(false) }
+        end
+
+        context 'when the input file is recorded as in the repository' do
+          let(:source_attributes) { { 'input_file' => { 'path' => 'pom.xml', 'in_repository' => true } } }
+
+          it { is_expected.to be(true) }
+        end
+      end
     end
 
     shared_examples 'common container readers' do
@@ -261,6 +295,12 @@ RSpec.describe Sbom::Source, type: :model, feature_category: :dependency_managem
       end
 
       include_examples 'common container readers'
+
+      describe '#input_file_in_repository?' do
+        subject { source.input_file_in_repository? }
+
+        it { is_expected.to be(true) }
+      end
     end
 
     context 'for container scanning for registry' do

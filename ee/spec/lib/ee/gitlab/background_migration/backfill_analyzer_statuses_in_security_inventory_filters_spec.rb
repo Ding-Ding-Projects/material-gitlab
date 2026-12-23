@@ -26,7 +26,6 @@ RSpec.describe Gitlab::BackgroundMigration::BackfillAnalyzerStatusesInSecurityIn
   # analyzer_type enum values from Enums::Security.extended_analyzer_types
   let(:sast_type) { 0 }
   let(:dast_type) { 3 }
-  let(:secret_detection_type) { 6 }
   let(:spp_type) { 10 }
   let(:container_scanning_for_registry_type) { 11 }
 

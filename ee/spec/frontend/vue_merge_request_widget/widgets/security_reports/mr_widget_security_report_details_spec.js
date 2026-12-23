@@ -1,7 +1,7 @@
 import { nextTick } from 'vue';
 import ReportDetails from 'ee/vue_merge_request_widget/widgets/security_reports/mr_widget_security_report_details.vue';
 import SummaryText from 'ee/vue_merge_request_widget/widgets/security_reports/summary_text.vue';
-import SummaryHighlights from 'ee/vue_shared/security_reports/components/summary_highlights.vue';
+import SummaryHighlights from 'ee/vulnerability_management_domain/components/summary_highlights.vue';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import MrWidgetRow from '~/vue_merge_request_widget/components/widget/widget_content_row.vue';
 import api from '~/api';
@@ -17,7 +17,6 @@ jest.mock('~/lib/utils/common_utils', () => ({
 describe('MR Widget Security Reports - Finding', () => {
   let wrapper;
 
-  const securityConfigurationPath = '/help/user/application_security/_index.md';
   const sourceProjectFullPath = 'namespace/project';
   const sourceBranch = 'feature-branch';
 
@@ -34,7 +33,6 @@ describe('MR Widget Security Reports - Finding', () => {
       provide,
       propsData: {
         ...propsData,
-        widgetName: 'WidgetSecurityReports',
         mr: {
           targetProjectFullPath: 'gitlab-org/gitlab',
           pipeline: {
@@ -42,7 +40,6 @@ describe('MR Widget Security Reports - Finding', () => {
             iid: 123,
           },
           ...propsData?.mr,
-          securityConfigurationPath,
           sourceBranch,
           sourceProjectFullPath,
           sastHelp,
@@ -241,15 +238,19 @@ describe('MR Widget Security Reports - Finding', () => {
       expect(findDynamicScroller().attributes('style')).toContain('max-height: 170px');
     });
 
-    it('does not apply max-height when isReportsPage is true', () => {
-      createComponent({
-        propsData: {
-          isReportsPage: true,
-          report: mockReport({ full: mockReportData() }),
-        },
+    describe('when isReportsPage is true', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: {
+            isReportsPage: true,
+            report: mockReport({ full: mockReportData() }),
+          },
+        });
       });
 
-      expect(findDynamicScroller().attributes('style')).toBeUndefined();
+      it('does not apply max-height', () => {
+        expect(findDynamicScroller().attributes('style')).toBeUndefined();
+      });
     });
   });
 
@@ -356,6 +357,23 @@ describe('MR Widget Security Reports - Finding', () => {
     });
   });
 
+  describe('when the report has no base pipeline', () => {
+    beforeEach(async () => {
+      const report = mockReport({ full: mockReportData({ numberOfNewFindings: 2 }) });
+      createComponent({
+        propsData: { report: { ...report, full: { ...report.full, notCompared: true } } },
+      });
+      await nextTick();
+    });
+
+    it('says the findings are for the source branch only', () => {
+      expect(findSummaryText().props('sourceBranchOnly')).toBe(true);
+      expect(wrapper.findByTestId('sast-scan-report').text()).toBe(
+        'SAST detected 2 potential vulnerabilities for the source branch only',
+      );
+    });
+  });
+
   describe('error states', () => {
     it('displays an error message for the individual level report', async () => {
       await createComponent({
@@ -390,17 +408,19 @@ describe('MR Widget Security Reports - Finding', () => {
   });
 
   describe('modal data', () => {
-    it('should emit modal-data event when vulnerability is clicked', async () => {
-      await createComponentWithData({ full: mockReportData() });
+    describe('when vulnerability is clicked', () => {
+      beforeEach(async () => {
+        await createComponentWithData({ full: mockReportData() });
 
-      // Click on the vulnerability name
-      wrapper.findByText('Password leak').trigger('click');
-
-      expect(wrapper.emitted('modal-data')[0][0]).toEqual({
-        title: 'Password leak',
-        severity: 'CRITICAL',
-        state: 'DISMISSED',
-        uuid: '1',
+        wrapper.findByText('Password leak').trigger('click');
+      });
+      it('should emit modal-data event', () => {
+        expect(wrapper.emitted('modal-data')[0][0]).toEqual({
+          title: 'Password leak',
+          severity: 'CRITICAL',
+          state: 'DISMISSED',
+          uuid: '1',
+        });
       });
     });
   });
@@ -659,20 +679,21 @@ describe('MR Widget Security Reports - Finding', () => {
   });
 
   describe('tab view', () => {
-    it.each`
+    describe.each`
       report                                                   | diffBasedScan | fullScan | testCase
       ${{ full: mockReportData(), partial: mockReportData() }} | ${true}       | ${true}  | ${'has both reports'}
       ${{ partial: mockReportData() }}                         | ${true}       | ${true}  | ${'has partial only'}
       ${{ full: mockReportData() }}                            | ${false}      | ${false} | ${'has full only'}
-    `(
-      'should adjust visibility of the tabs when $testCase',
-      async ({ report, fullScan, diffBasedScan }) => {
+    `('when the report $testCase', ({ report, fullScan, diffBasedScan }) => {
+      beforeEach(async () => {
         await createComponentWithData(report);
+      });
 
+      it('should adjust visibility of the tabs', () => {
         expect(wrapper.findByText('Diff-based').exists()).toBe(diffBasedScan);
         expect(wrapper.findByText('Full scan').exists()).toBe(fullScan);
-      },
-    );
+      });
+    });
 
     it.each`
       report                           | shouldExist
@@ -691,7 +712,7 @@ describe('MR Widget Security Reports - Finding', () => {
       },
     );
 
-    it('should display full scans not enabled message when it is not configured', async () => {
+    it('should display full scans not enabled message if it is not configured', async () => {
       await createComponentWithData({ partial: mockReportData() });
 
       expect(wrapper.findByText('Full scan is not enabled for this project.').exists()).toBe(false);
@@ -703,7 +724,7 @@ describe('MR Widget Security Reports - Finding', () => {
       expect(wrapper.findByText('Full scan is not enabled for this project.').exists()).toBe(true);
     });
 
-    it('should display an empty message for full scans when report has no data', async () => {
+    it('should display an empty message for full scans if the report has no data', async () => {
       await createComponentWithData({
         partial: mockReportData(),
         full: mockReportData({ findings: [] }),
@@ -718,7 +739,7 @@ describe('MR Widget Security Reports - Finding', () => {
       expect(wrapper.findByText('No new vulnerabilities were found.').exists()).toBe(true);
     });
 
-    it('should display an empty message for diff scans when report has no data', async () => {
+    it('should display an empty message for diff scans if the report has no data', async () => {
       await createComponentWithData({
         partial: mockReportData({ findings: [] }),
         full: mockReportData(),
@@ -731,6 +752,59 @@ describe('MR Widget Security Reports - Finding', () => {
       await nextTick();
 
       expect(wrapper.findByText('No new vulnerabilities were found.').exists()).toBe(false);
+    });
+
+    describe('when a diff scan errored', () => {
+      beforeEach(async () => {
+        await createComponentWithData({
+          partial: { ...mockReportData({ findings: [] }), error: true },
+          full: mockReportData(),
+        });
+      });
+
+      it('does not show the empty message', () => {
+        expect(wrapper.findByText('No new vulnerabilities were found.').exists()).toBe(false);
+      });
+    });
+
+    it('does not show the empty message if a full scan errored', async () => {
+      await createComponentWithData({
+        partial: mockReportData({ findings: [] }),
+        full: { ...mockReportData({ findings: [] }), error: true },
+      });
+
+      expect(wrapper.findByText('No new vulnerabilities were found.').exists()).toBe(true);
+
+      wrapper.findByText('Full scan').trigger('click');
+
+      await nextTick();
+
+      expect(wrapper.findByText('No new vulnerabilities were found.').exists()).toBe(false);
+    });
+
+    describe('when a scan errored', () => {
+      beforeEach(async () => {
+        await createComponentWithData({
+          partial: mockReportData(),
+          full: { ...mockReportData({ findings: [] }), error: true },
+        });
+      });
+
+      it('shows a dash in the tab badge', () => {
+        expect(wrapper.findByRole('tab', { name: 'Full scan -' }).exists()).toBe(true);
+      });
+    });
+
+    describe('when the only scan errored', () => {
+      beforeEach(async () => {
+        await createComponentWithData({
+          full: { ...mockReportData({ findings: [] }), error: true },
+        });
+      });
+
+      it('does not show the empty message', () => {
+        expect(wrapper.findByText('No new vulnerabilities were found.').exists()).toBe(false);
+      });
     });
   });
 });

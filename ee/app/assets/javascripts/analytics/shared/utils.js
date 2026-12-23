@@ -1,7 +1,8 @@
 import { merge, cloneDeep, zip, isEmpty, mapKeys } from 'lodash-es';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { dateFormats } from '~/analytics/shared/constants';
 import dateFormat from '~/lib/dateformat';
-import { convertObjectPropsToCamelCase, parseBoolean } from '~/lib/utils/common_utils';
+import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
 import { getDateInFuture, newDate } from '~/lib/utils/datetime/date_calculation_utility';
 import {
   DEFAULT_NULL_SERIES_OPTIONS,

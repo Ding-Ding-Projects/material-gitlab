@@ -62,16 +62,24 @@ export default {
 <template>
   <gl-button-group>
     <gl-button
-      v-gl-tooltip
+      v-gl-tooltip.bottom
+      class="@max-sm:!gl-pr-1"
+      button-text-classes="gl-sr-only @sm:gl-not-sr-only"
       data-testid="fork-button"
+      size="small"
       :disabled="!forkButtonEnabled"
       :href="forkButtonUrl"
       icon="fork"
       :title="forkButtonTooltip"
       >{{ s__('ProjectOverview|Fork') }}</gl-button
     >
-    <gl-button data-testid="forks-count" :disabled="!canReadCode" :href="projectForksUrl">{{
-      forksCount
-    }}</gl-button>
+    <gl-button
+      data-testid="forks-count"
+      size="small"
+      button-text-classes="gl-text-sm gl-font-semibold"
+      :disabled="!canReadCode"
+      :href="projectForksUrl"
+      >{{ forksCount }}</gl-button
+    >
   </gl-button-group>
 </template>

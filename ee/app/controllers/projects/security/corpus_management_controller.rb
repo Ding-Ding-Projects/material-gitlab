@@ -6,7 +6,7 @@ module Projects
       include SecurityAndCompliancePermissions
 
       before_action do
-        authorize_read_coverage_fuzzing!
+        authorize_read_coverage_fuzzing_corpus!
       end
 
       feature_category :fuzz_testing

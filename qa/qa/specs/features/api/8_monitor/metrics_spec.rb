@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module QA
-  RSpec.describe 'GitLab Metrics', :aggregate_failures, :orchestrated, :metrics, feature_category: :observability do
+  RSpec.describe 'GitLab Metrics', :aggregate_failures, :orchestrated, :metrics, feature_category: :scalability do
     let(:web_uri) { URI.parse(Runtime::Scenario.gitlab_address) }
     let(:endpoint) do
       "#{web_uri.scheme}://#{web_uri.host}:#{port}#{path}"
@@ -17,7 +17,7 @@ module QA
         it 'returns 200 OK and serves metrics' do
           # This does not currently work because it requires a special auth token to
           # make an internal endpoint request. But we should probably test this, too.
-          skip
+          skip 'Requires a special auth token for the internal endpoint'
         end
       end
 

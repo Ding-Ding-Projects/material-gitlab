@@ -8,11 +8,11 @@ module Security
       version 1
       data_consistency :sticky
       deduplicate :until_executed, including_scheduled: true
-      feature_category :security_policy_management
+      feature_category :security_asset_inventories
       idempotent!
       urgency :low
 
-      defer_on_database_health_signal :gitlab_main, [:project_to_security_attributes]
+      defer_on_database_health_signal :gitlab_sec, [:project_to_security_attributes]
 
       def perform(attribute_ids = nil, category_id = nil)
         return unless attribute_ids
@@ -25,7 +25,7 @@ module Security
         ).execute
 
         unless result.success?
-          Gitlab::ErrorTracking.track_exception(
+          Gitlab::ErrorTracking.track_and_raise_exception(
             StandardError.new(result.message),
             attribute_ids: attribute_ids,
             category_id: category_id,

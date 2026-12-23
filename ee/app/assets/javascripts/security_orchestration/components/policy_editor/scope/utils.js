@@ -1,7 +1,7 @@
 import { uniqueId } from 'lodash-es';
+import { slugifyWithUnderscore } from '@gitlab/frontend-utils';
 import { TYPENAME_SECURITY_ATTRIBUTE } from 'ee/graphql_shared/constants';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
-import { slugifyWithUnderscore } from '~/lib/utils/text_utility';
 import { EXCLUDING, INCLUDING, RESERVED_SCOPE_KEYS } from './constants';
 
 /**

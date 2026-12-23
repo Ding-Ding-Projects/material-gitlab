@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: CI/CD pipelines
 description: Configuration, automation, stages, schedules, and efficiency.
 ---
@@ -99,17 +99,17 @@ operation of the pipeline.
 
 To execute a pipeline manually:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Build** > **Pipelines**.
-1. Select **New pipeline**.
-1. In the **Run for branch name or tag** field, select the branch or tag to run the pipeline for.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Build" >}} > {{< ui text="Pipelines" >}}.
+1. Select {{< ui text="Pipeline|New pipeline" >}}.
+1. In the {{< ui text="Pipeline|Run for branch name or tag" >}} field, select the branch or tag to run the pipeline for.
 1. Optional. Enter any:
    - [Inputs](../inputs/_index.md) required for the pipeline to run. Default values for inputs are prefilled,
      but can be modified. Input values must follow the expected type.
    - [CI/CD variables](../variables/_index.md). You can configure variables to have their
      [values prefilled in the form](#prefill-variables-in-manual-pipelines). Using inputs to
      control pipeline behavior offers improved security and flexibility over CI/CD variables.
-1. Select **New pipeline**.
+1. Select {{< ui text="Pipeline|New pipeline" >}}.
 
 The pipeline now executes the jobs as configured.
 
@@ -141,11 +141,11 @@ The required role depends on what you want to do:
 
 To view manual pipeline variables:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Select **Display pipeline variables**.
-1. Go to **Build** > **Pipelines** and select a pipeline that was run manually.
-1. Select the **Manual Variables** tab.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Select {{< ui text="CiVariables|Display pipeline variables" >}}.
+1. Go to {{< ui text="Navigation|Build" >}} > {{< ui text="Pipelines" >}} and select a pipeline that was run manually.
+1. Select the {{< ui text="Manual Variables" >}} tab.
 
 Variable values are masked by default. If you have the Developer, Maintainer, or Owner role,
 you can select the eye icon to reveal values.
@@ -166,7 +166,7 @@ You can use Markdown in the description.
 
 Job-level variables cannot be pre-filled.
 
-In manually-triggered pipelines, the **New pipeline** page displays all pipeline-level variables
+In manually-triggered pipelines, the {{< ui text="Pipeline|New pipeline" >}} page displays all pipeline-level variables
 that have a `description` defined in the `.gitlab-ci.yml` file. The description displays
 below the variable.
 
@@ -189,9 +189,9 @@ variables:
 
 In this example:
 
-- `DEPLOY_CREDENTIALS` is listed in the **New pipeline** page, but with no value set.
+- `DEPLOY_CREDENTIALS` is listed in the {{< ui text="Pipeline|New pipeline" >}} page, but with no value set.
   The user is expected to define the value each time the pipeline is run manually.
-- `DEPLOY_ENVIRONMENT` is pre-filled in the **New pipeline** page with `canary` as the default value,
+- `DEPLOY_ENVIRONMENT` is pre-filled in the {{< ui text="Pipeline|New pipeline" >}} page with `canary` as the default value,
   and the message explains the other options.
 
 > [!note]
@@ -202,7 +202,7 @@ In this example:
 #### Configure a list of selectable prefilled variable values
 
 You can define an array of CI/CD variable values the user can select from when running a pipeline manually.
-These values are in a dropdown list in the **New pipeline** page. Add the list of
+These values are in a dropdown list in the {{< ui text="Pipeline|New pipeline" >}} page. Add the list of
 value options to `options` and set the default value with `value`. The string in `value`
 must also be included in the `options` list.
 
@@ -221,39 +221,52 @@ variables:
 
 ### Run a pipeline by using a URL query string
 
-You can use a query string to pre-populate the **New pipeline** page. For example, the query string
-`.../pipelines/new?ref=my_branch&var[foo]=bar&file_var[file_foo]=file_bar` pre-populates the
-**New pipeline** page with:
+{{< history >}}
 
-- **Run for** field: `my_branch`.
-- **Variables** section:
+- `inputs` parameter [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/553383) in GitLab 19.6.
+
+{{< /history >}}
+
+You can use a query string to pre-populate the {{< ui text="Pipeline|New pipeline" >}} page. For example, the query string
+`.../pipelines/new?ref=my_branch&var[foo]=bar&file_var[file_foo]=file_bar&inputs[environment]=production` pre-populates the
+{{< ui text="Pipeline|New pipeline" >}} page with:
+
+- {{< ui text="Pipeline|Run for branch name or tag" >}} field: `my_branch`.
+- {{< ui text="Pipeline|Variables" >}} section:
   - Variable:
     - Key: `foo`
     - Value: `bar`
   - File:
     - Key: `file_foo`
     - Value: `file_bar`
+- {{< ui text="Pipelines|Inputs" >}} section:
+  - `environment` input: `production`
 
 The format of the `pipelines/new` URL is:
 
 ```plaintext
-.../pipelines/new?ref=<branch>&var[<variable_key>]=<value>&file_var[<file_key>]=<value>
+.../pipelines/new?ref=<branch>&var[<variable_key>]=<value>&file_var[<file_key>]=<value>&inputs[<input_name>]=<value>
 ```
 
 The following parameters are supported:
 
-- `ref`: specify the branch to populate the **Run for** field with.
+- `ref`: specify the branch to populate the {{< ui text="Pipeline|Run for branch name or tag" >}} field with.
 - `var`: specify a `Variable` variable.
 - `file_var`: specify a `File` variable.
+- `inputs`: specify the value of a [pipeline input](../inputs/_index.md) defined in the pipeline configuration.
+  Values for `boolean` and `number` inputs are converted to the input's type.
+  For `array` inputs, use a JSON array or a comma-separated list, for example
+  `inputs[regions]=["eu","us"]` or `inputs[regions]=eu,us`.
+  Inputs that are not defined in the pipeline configuration are ignored.
 
-For each `var` or `file_var`, a key and value are required.
+For each `var`, `file_var`, or `inputs` parameter, a key and value are required.
 
 ### Add manual interaction to your pipeline
 
 [Manual jobs](../jobs/job_control.md#create-a-job-that-must-be-run-manually)
 allow you to require manual interaction before moving forward in the pipeline.
 
-You can do this straight from the pipeline graph. Select **Run** ({{< icon name="play" >}}) to execute that particular job.
+You can do this straight from the pipeline graph. Select {{< ui text="Run" >}} ({{< icon name="play" >}}) to execute that particular job.
 
 For example, your pipeline can start automatically, but require a manual action to
 [deploy to production](../environments/deployments.md#configure-manual-deployments).
@@ -264,16 +277,12 @@ In the following example, the `production` stage has a job with a manual action:
 #### Start all manual jobs in a stage
 
 If a stage contains only manual jobs, you can start all the jobs at the same time
-by selecting **Run all manual** ({{< icon name="play" >}}) above the stage. If the stage contains
+by selecting {{< ui text="Run all manual" >}} ({{< icon name="play" >}}) above the stage. If the stage contains
 non-manual jobs, the option is not displayed.
 
 ### Skip a pipeline
 
-To push a commit without triggering a pipeline, add `[ci skip]` or `[skip ci]`, using any
-capitalization, to your commit message.
-
-Alternatively, with Git 2.10 or later, use the `ci.skip` [Git push option](../../topics/git/commit.md#push-options-for-gitlab-cicd).
-The `ci.skip` push option does not skip merge request pipelines.
+You can skip a pipeline when you don't want to run CI/CD for a push or a merge request.
 
 When you skip a pipeline:
 
@@ -282,21 +291,64 @@ When you skip a pipeline:
 - The pipeline status is **Skipped** in the UI, and `skipped` in the API.
 
 > [!note]
-> Pipeline execution policies and scan execution policies can restrict or disable the `[skip ci]` directive.
-> For more information, see:
+> Pipeline execution policies and scan execution policies can restrict or disable the `[skip ci]`
+> directive. For more information, see:
 >
-> - The [`skip_ci` type](../../user/application_security/policies/pipeline_execution_policies.md#skip_ci-type) in pipeline execution policies.
-> - The [`skip_ci` type](../../user/application_security/policies/scan_execution_policies.md#skip_ci-type) in scan execution policies.
+> - The [`skip_ci` type](../../user/application_security/policies/pipeline_execution_policies.md#skip_ci-type)
+>   in pipeline execution policies.
+> - The [`skip_ci` type](../../user/application_security/policies/scan_execution_policies.md#skip_ci-type)
+>   in scan execution policies.
+
+#### For a push
+
+To push a commit without triggering a pipeline, add `[ci skip]` or `[skip ci]`, using any
+capitalization, to your commit message.
+
+Alternatively, with Git 2.10 or later, use the `ci.skip`
+[Git push option](../../topics/git/commit.md#push-options-for-gitlab-cicd).
+
+> [!note]
+> The `ci.skip` push option does not skip merge request pipelines.
+
+#### For merge requests
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/256546) in GitLab 19.5
+  [with a feature flag](../../administration/feature_flags/_index.md) named `ci_skip_pipeline_from_mr_title`. Enabled by default.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/630098) in GitLab 19.7. Feature flag `ci_skip_pipeline_from_mr_title` removed.
+
+{{< /history >}}
+
+To skip merge request pipelines, add `[ci skip]` or `[skip ci]`, using any capitalization, to the
+merge request title. This skips basic merge request pipelines, merged results pipelines, and merge
+train pipelines. The directive also applies when the merge request has conflicts.
+
+If you add the directive while a merge request is on a merge train, GitLab removes the merge
+request from the train because the skipped pipeline is not successful.
+
+Merge request pipelines remain skipped until you remove the directive from the title. To then run a
+pipeline, on the {{< ui text="Pipelines" >}} tab of the merge request, select {{< ui text="Pipeline|Run pipeline" >}}.
+
+For merged results pipelines, GitLab checks only the title. A directive that a
+[merge commit template](../../user/project/merge_requests/commit_templates.md) adds to the commit
+message does not skip the pipeline.
 
 ### Delete a pipeline
 
-Users with the Owner role for a project can delete a pipeline:
+Prerequisites:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Build** > **Pipelines**.
+- You must have the Owner role for the project, or administrator access to the instance.
+- If [Admin Mode](../../administration/settings/sign_in_restrictions.md#admin-mode) is enabled for
+  the instance, administrators must turn on Admin Mode for their session.
+
+To delete a pipeline:
+
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Build" >}} > {{< ui text="Pipelines" >}}.
 1. Select either the pipeline ID (for example `#123456789`) or the pipeline status icon
    (for example **Passed**) of the pipeline to delete.
-1. In the upper right of the pipeline details page, select **Delete**.
+1. In the upper right of the pipeline details page, select {{< ui text="Delete the pipeline" >}} ({{< icon name="remove" >}}).
 
 Deleting a pipeline does not automatically delete its [child pipelines](downstream_pipelines.md#parent-child-pipelines).
 See [issue 39503](https://gitlab.com/gitlab-org/gitlab/-/issues/39503) for more details.
@@ -304,7 +356,7 @@ See [issue 39503](https://gitlab.com/gitlab-org/gitlab/-/issues/39503) for more 
 > [!warning]
 > Deleting a pipeline expires all pipeline caches, and deletes all immediately
 > related objects, such as jobs, logs, artifacts, and triggers.
-> **This action cannot be undone**.
+> This action cannot be undone.
 
 ### Pipeline security on protected branches
 
@@ -360,13 +412,13 @@ Prerequisites:
 
 To trigger the pipeline when the upstream project is rebuilt:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **Pipeline subscriptions**.
-1. Select **Add project**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="Pipeline subscriptions" >}}.
+1. Select {{< ui text="PipelineSubscriptions|Add new" >}}.
 1. Enter the project you want to subscribe to, in the format `<namespace>/<project>`.
    For example, if the project is `https://gitlab.com/gitlab-org/gitlab`, use `gitlab-org/gitlab`.
-1. Select **Subscribe**.
+1. Select {{< ui text="Subscribe" >}}.
 
 The maximum number of upstream pipeline subscriptions is 2 by default, for both the upstream and
 downstream projects. On GitLab Self-Managed, an administrator can change this
@@ -423,23 +475,54 @@ running time is:
 
 To view all the pipelines that ran for your project:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Build** > **Pipelines**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Build" >}} > {{< ui text="Pipelines" >}}.
 
-You can filter the **Pipelines** page by:
+You can filter the {{< ui text="Pipelines" >}} page by:
 
 - Trigger author
+- Pipeline name
 - Branch name
 - Status
 - Tag
 - Source
 
-Select **Pipeline ID** in the dropdown list in the upper right to display the pipeline IDs
+Select {{< ui text="Show Pipeline ID" >}} in the dropdown list in the upper right to display the pipeline IDs
 (unique ID across the instance).
-Select **pipeline IID** to display the pipeline IIDs (internal ID, unique across the project only).
+Select {{< ui text="Show Pipeline IID" >}} to display the pipeline IIDs (internal ID, unique across the project only).
 
-To view the pipelines that relate to a specific merge request, go to the **Pipelines** tab
+To view the pipelines that relate to a specific merge request, go to the {{< ui text="Pipelines" >}} tab
 in the merge request.
+
+### Filter pipelines by name
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/262417) in GitLab 19.7 [with a feature flag](../../administration/feature_flags/_index.md) named `pipeline_name_filter`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+To filter pipelines by the name defined by [`workflow:name`](../yaml/_index.md#workflowname):
+
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Build" >}} > {{< ui text="Pipelines" >}}.
+1. In the filter bar, select {{< ui text="Pipeline|Pipeline name" >}}.
+1. Enter the complete, case-sensitive name and press <kbd>Enter</kbd>.
+
+For example, `Nightly build` matches that exact name.
+`Nightly` and `nightly build` do not match.
+You can combine the name with other filters and share the filtered list by copying the URL.
+The {{< ui text="All" >}} tab count is hidden when you combine a pipeline name with another filter.
+
+On the {{< ui text="Branches" >}} and {{< ui text="Tags" >}} tabs, the name filter applies to the latest pipeline
+for each branch or tag.
+
+To filter pipelines by name through the API, you can also
+[use the GraphQL API](../../api/graphql/reference/objects.md#project).
 
 ### Pipeline details
 
@@ -461,12 +544,12 @@ You can use a standard URL to access the details for specific pipelines:
 
 When you configure jobs with the [`needs`](../yaml/_index.md#needs) keyword, you have
 two options for how to group the jobs in the pipeline details page. To group the jobs
-by stage configuration, select **stage** in the **Group jobs by** section:
+by stage configuration, select {{< ui text="GraphViewType|Stage" >}} in the {{< ui text="Group jobs by" >}} section:
 
 ![A pipeline graph showing jobs grouped under each stage](img/pipeline_stage_view_v17_9.png)
 
-To group the jobs by [`needs`](../yaml/_index.md#needs) configuration, select **Job dependencies**.
-You can optionally select **Show dependencies** to render lines between dependent jobs.
+To group the jobs by [`needs`](../yaml/_index.md#needs) configuration, select {{< ui text="GraphViewType|Job dependencies" >}}.
+You can optionally select {{< ui text="GraphViewType|Show dependencies" >}} to render lines between dependent jobs.
 
 ![jobs grouped by job dependencies](img/pipeline_dependency_view_v17_9.png)
 
@@ -480,7 +563,7 @@ In this example:
 - Both `deploy` jobs depend on jobs in the second column (which themselves depend on other earlier jobs),
   so the deploy jobs display in the third column.
 
-When you hover over a job in the **Job dependencies** view, every job that must run
+When you hover over a job in the {{< ui text="GraphViewType|Job dependencies" >}} view, every job that must run
 before the selected job is highlighted:
 
 ![pipeline dependency view on hover](img/pipeline_dependency_view_on_hover_v17_9.png)
@@ -515,7 +598,7 @@ status icon to go to the detail page of that downstream pipeline.
 
 ## Pipeline success and duration charts
 
-Pipeline analytics are available on the [**CI/CD Analytics** page](../../user/analytics/ci_cd_analytics.md).
+Pipeline analytics are available on the [{{< ui text="CI/CD analytics" >}} page](../../user/analytics/ci_cd_analytics.md).
 
 ## Pipeline badges
 
@@ -532,27 +615,6 @@ GitLab provides API endpoints to:
   - [Triggering pipelines through the API](../triggers/_index.md).
   - [Pipeline trigger tokens API](../../api/pipeline_triggers.md).
 
-## Ref specs for runners
-
-When a runner picks a pipeline job, GitLab provides that job's metadata. This includes the [Git refspecs](https://git-scm.com/book/en/v2/Git-Internals-The-Refspec),
-which indicate which ref (such as branch or tag) and commit (SHA1) are checked out from your
-project repository.
-
-This table lists the refspecs injected for each pipeline type:
-
-| Pipeline type                                        | Refspecs |
-|------------------------------------------------------|----------|
-| pipeline for branches                                | `+<sha>:refs/pipelines/<id>` and `+refs/heads/<name>:refs/remotes/origin/<name>` |
-| pipeline for tags                                    | `+<sha>:refs/pipelines/<id>` and `+refs/tags/<name>:refs/tags/<name>` |
-| [merge request pipeline](merge_request_pipelines.md) | `+refs/pipelines/<id>:refs/pipelines/<id>` |
-| [pipeline for workload refs](pipeline_types.md#workload-pipeline)  | `+refs/pipelines/<id>:refs/pipelines/<id>` |
-
-The refs `refs/heads/<name>` and `refs/tags/<name>` exist in your
-project repository. GitLab generates the special ref `refs/pipelines/<id>` during a
-running pipeline job. This ref can be created even after the associated branch or tag has been
-deleted. You can use it in some features such as [automatically stopping an environment](../environments/_index.md#stopping-an-environment),
-and [merge trains](merge_trains.md) that might run pipelines after branch deletion.
-
 ## Troubleshooting
 
 ### Pipeline subscriptions continue after user deletion
@@ -562,8 +624,8 @@ the deletion does not occur for seven days. During this period, any pipeline sub
 continue to run with the user's original permissions. To prevent unauthorized pipeline executions,
 immediately update pipeline subscription settings for the deleted user.
 
-### Pre-filled variables do not show up in **New Pipeline** page
+### Pre-filled variables do not show up in the New pipeline page
 
 If the predefined variables for a pipeline are [defined in a separate file](../yaml/includes.md),
-they might not display in the **New Pipeline** page. You must have permission to
+they might not display in the {{< ui text="Pipeline|New pipeline" >}} page. You must have permission to
 access the separate file, or else the predefined variables cannot be displayed.

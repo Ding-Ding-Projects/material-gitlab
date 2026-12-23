@@ -11,9 +11,11 @@ RSpec.describe Mutations::Issues::SetWeight, feature_category: :team_planning do
 
   describe '#resolve' do
     let(:weight) { 2 }
-    let(:mutated_issue) { subject[:issue] }
+    let(:mutated_issue) { mutation_result[:issue] }
 
-    subject { mutation.resolve(project_path: issue.project.full_path, iid: issue.iid, weight: weight) }
+    subject(:mutation_result) do
+      mutation.resolve(project_path: issue.project.full_path, iid: issue.iid, weight: weight)
+    end
 
     it_behaves_like 'permission level for issue mutation is correctly verified'
 
@@ -25,7 +27,7 @@ RSpec.describe Mutations::Issues::SetWeight, feature_category: :team_planning do
       it 'returns the issue with correct weight', :aggregate_failures do
         expect(mutated_issue).to eq(issue)
         expect(mutated_issue.weight).to eq(2)
-        expect(subject[:errors]).to be_empty
+        expect(mutation_result[:errors]).to be_empty
       end
 
       context 'when the weight is nil' do

@@ -3,12 +3,11 @@
 require 'spec_helper'
 
 RSpec.describe ProjectSerializer do
-  let_it_be(:project) { create(:project) }
-
+  let(:project) { build_stubbed(:project) }
   let(:provider_url) { 'http://provider.com' }
 
   context 'when serializer option is :import' do
-    subject do
+    subject(:serialized) do
       described_class.new.represent(project, serializer: :import, provider_url: provider_url)
     end
 
@@ -17,7 +16,7 @@ RSpec.describe ProjectSerializer do
     end
 
     it 'represents with ProjectImportEntity' do
-      subject
+      serialized
 
       expect(ProjectImportEntity)
         .to have_received(:represent)
@@ -26,7 +25,7 @@ RSpec.describe ProjectSerializer do
   end
 
   context 'when serializer option is :project_details' do
-    subject do
+    subject(:serialized) do
       described_class.new.represent(project, serializer: :project_details)
     end
 
@@ -35,7 +34,7 @@ RSpec.describe ProjectSerializer do
     end
 
     it 'represents with API::Entities::Project' do
-      subject
+      serialized
 
       expect(API::Entities::Project)
         .to have_received(:represent)
@@ -44,7 +43,7 @@ RSpec.describe ProjectSerializer do
   end
 
   context 'when serializer option is omitted' do
-    subject do
+    subject(:serialized) do
       described_class.new.represent(project)
     end
 
@@ -53,7 +52,7 @@ RSpec.describe ProjectSerializer do
     end
 
     it 'represents with ProjectEntity' do
-      subject
+      serialized
 
       expect(ProjectEntity)
         .to have_received(:represent)

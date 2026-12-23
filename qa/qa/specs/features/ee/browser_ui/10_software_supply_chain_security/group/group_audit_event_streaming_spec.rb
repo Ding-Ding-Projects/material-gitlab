@@ -8,6 +8,7 @@ module QA
     :requires_admin,
     :skip_live_env, # We need to enable local requests to use a local mock streaming server
     # and we can't create top-level groups in the paid tier on production
+    :skip_dedicated,
     feature_category: :compliance_management
   ) do
     describe 'Group audit event streaming' do

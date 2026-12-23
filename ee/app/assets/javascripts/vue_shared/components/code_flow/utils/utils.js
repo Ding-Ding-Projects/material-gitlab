@@ -9,7 +9,8 @@ import {
   textSpanMarkerIdPrefix,
   unselectedInlineNumberMark,
 } from 'ee/vue_shared/components/code_flow/utils/constants';
-import { splitByLineBreaks } from '~/vue_shared/components/source_viewer/workers/highlight_utils';
+
+const splitByLineBreaks = (content = '') => content.split(/\r?\n/);
 
 /**
  * Sorts and merges code blocks based on their start and end lines.

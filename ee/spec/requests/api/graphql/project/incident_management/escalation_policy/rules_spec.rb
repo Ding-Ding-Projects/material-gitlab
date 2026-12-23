@@ -12,8 +12,6 @@ RSpec.describe 'getting Incident Management escalation policies', feature_catego
   let_it_be(:schedule) { rule.oncall_schedule }
   let_it_be(:user_rule) { create(:incident_management_escalation_rule, :with_user, policy: policy) }
 
-  let(:params) { {} }
-
   let(:fields) do
     <<~QUERY
       nodes {
@@ -108,6 +106,19 @@ RSpec.describe 'getting Incident Management escalation policies', feature_catego
     create(:incident_management_escalation_rule, policy: policy, elapsed_time_seconds: 1.hour)
 
     expect { post_graphql(query, current_user: current_user) }.not_to exceed_query_limit(base_count)
+  end
+
+  context 'when authenticated with a granular personal access token' do
+    let(:user) { current_user }
+    let(:boundary_object) { project }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_project, :read_incident_management_escalation_policy] do
+      let(:skipped_data_path) do
+        [:project, :incident_management_escalation_policies, :nodes, 0, :rules, 0, :elapsed_time_seconds]
+      end
+    end
   end
 
   private

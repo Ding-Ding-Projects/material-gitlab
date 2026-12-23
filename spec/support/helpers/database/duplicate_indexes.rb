@@ -6,6 +6,22 @@ module Database
 
     BTREE_INDEX_STRUCT = Struct.new(:name, :columns, :unique, :where)
 
+    def self.btree_index_struct(index)
+      columns = Array.wrap(index.columns) + Array.wrap(index.include)
+
+      BTREE_INDEX_STRUCT.new(
+        index.name,
+        columns.map do |column|
+          # https://apidock.com/rails/ActiveRecord/ConnectionAdapters/PostgreSQL/SchemaStatements/indexes
+          # asc is the default order
+          column_order = index.orders.is_a?(Symbol) ? index.orders : (index.orders[column] || :asc)
+          { name: column, order: column_order }
+        end,
+        index.unique,
+        index.where
+      )
+    end
+
     def initialize(table_name, indexes)
       @table_name = table_name
       @indexes = indexes
@@ -22,22 +38,6 @@ module Database
       end
 
       ret
-    end
-
-    def self.btree_index_struct(index)
-      columns = Array.wrap(index.columns) + Array.wrap(index.include)
-
-      BTREE_INDEX_STRUCT.new(
-        index.name,
-        columns.map do |column|
-          # https://apidock.com/rails/ActiveRecord/ConnectionAdapters/PostgreSQL/SchemaStatements/indexes
-          # asc is the default order
-          column_order = index.orders.is_a?(Symbol) ? index.orders : (index.orders[column] || :asc)
-          { name: column, order: column_order }
-        end,
-        index.unique,
-        index.where
-      )
     end
 
     private

@@ -6,10 +6,9 @@ RSpec.describe GitlabSubscriptions::MemberManagement::ApplyPendingMemberApproval
   let_it_be(:group) { create(:group) }
   let_it_be(:member_user) { create(:user) }
   let(:user_id) { member_user.id }
-  let(:modified_by_admin_event) do
-    ::Members::MembershipModifiedByAdminEvent.new(
-      data: { member_user_id: user_id }
-    )
+  let(:member) { create(:group_member, :developer, source: group, user: member_user) }
+  let(:modified_by_admin_cloud_event) do
+    ::Members::MembershipModifiedByAdminCloudEvent.build(member: member, current_user: member_user)
   end
 
   let_it_be(:license) { create(:license, plan: License::ULTIMATE_PLAN) }
@@ -25,32 +24,57 @@ RSpec.describe GitlabSubscriptions::MemberManagement::ApplyPendingMemberApproval
   end
 
   it_behaves_like 'subscribes to event' do
-    let(:event) { modified_by_admin_event }
+    let(:event) { modified_by_admin_cloud_event }
   end
 
   it 'has the `until_executed` deduplicate strategy' do
     expect(described_class.get_deduplicate_strategy).to eq(:until_executed)
   end
 
+  describe '.idempotency_arguments' do
+    it 'keys on member_user_id for the cloud event payload' do
+      arguments = [modified_by_admin_cloud_event.class.name, modified_by_admin_cloud_event.data_hash]
+
+      expect(described_class.idempotency_arguments(arguments)).to eq([user_id])
+    end
+
+    it 'falls back to the raw arguments when member_user_id is missing' do
+      arguments = [modified_by_admin_cloud_event.class.name, { 'data' => {} }]
+
+      expect(described_class.idempotency_arguments(arguments)).to eq(arguments)
+    end
+
+    it 'falls back to the raw arguments for grouped payloads' do
+      arguments = [modified_by_admin_cloud_event.class.name, [modified_by_admin_cloud_event.data_hash]]
+
+      expect(described_class.idempotency_arguments(arguments)).to eq(arguments)
+    end
+  end
+
   describe '#handle_event' do
     shared_examples 'does not perform any action' do
-      it do
+      it 'does not instantiate ProcessUserBillablePromotionService' do
         expect(::GitlabSubscriptions::MemberManagement::ProcessUserBillablePromotionService).not_to receive(:new)
 
-        consume_event(subscriber: described_class, event: modified_by_admin_event)
+        consume_event(subscriber: described_class, event: modified_by_admin_cloud_event)
       end
     end
 
     context 'when member_user exists and has pending approvals' do
       it 'applies pending promotion' do
         expect do
-          consume_event(subscriber: described_class, event: modified_by_admin_event)
+          consume_event(subscriber: described_class, event: modified_by_admin_cloud_event)
         end.to change { member_approval.reload.status }
       end
     end
 
     context 'when member_user does not exist' do
-      let(:user_id) { non_existing_record_id }
+      let(:modified_by_admin_cloud_event) do
+        ::Members::MembershipModifiedByAdminCloudEvent.build(
+          member: instance_double(GroupMember, user_id: non_existing_record_id),
+          source: group
+        )
+      end
 
       it_behaves_like 'does not perform any action'
     end

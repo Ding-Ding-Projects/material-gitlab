@@ -22,17 +22,25 @@ export default {
   provide: {
     showExportButton: true,
   },
-  inject: ['isSignedIn', 'exportCsvPath', 'rssUrl'],
+  inject: {
+    isSignedIn: {},
+    isProject: { default: true },
+    rssUrl: {},
+  },
   props: {
     count: {
       type: Number,
       required: true,
     },
+    exportVariables: {
+      type: Object,
+      required: false,
+      default: () => ({}),
+    },
   },
   data() {
     return {
       isDropdownVisible: false,
-      exportCsvPathWithQuery: this.getExportCsvPathWithQuery(),
     };
   },
   computed: {
@@ -41,14 +49,9 @@ export default {
     },
     subscribeToRSSItem() {
       return {
-        text: this.$options.i18n.subscribeToRSS,
+        text: __('Subscribe to RSS feed'),
         href: this.rssUrl,
       };
-    },
-  },
-  watch: {
-    $route() {
-      this.exportCsvPathWithQuery = this.getExportCsvPathWithQuery();
     },
   },
   methods: {
@@ -58,35 +61,31 @@ export default {
     hideDropdown() {
       this.isDropdownVisible = false;
     },
-    getExportCsvPathWithQuery() {
-      return `${this.exportCsvPath}${window.location.search}`;
-    },
   },
   i18n: {
-    toggleText: __('Actions'),
-    subscribeToRSS: __('Subscribe to RSS feed'),
+    toggleText: __('More actions'),
   },
 };
 </script>
 
 <template>
   <gl-disclosure-dropdown
-    v-gl-tooltip.top.viewport="moreActionsTooltip"
-    block
+    v-gl-tooltip.bottom="moreActionsTooltip"
     placement="bottom-end"
     no-caret
-    icon="ellipsis_v"
+    icon="ellipsis_h"
+    size="small"
     text-sr-only
     category="tertiary"
     :toggle-text="$options.i18n.toggleText"
     @shown="showDropdown"
     @hidden="hideDropdown"
   >
-    <template v-if="exportCsvPath">
+    <template v-if="isProject">
       <csv-import-export-buttons
         v-if="isSignedIn"
         :issuable-count="count"
-        :export-csv-path="exportCsvPathWithQuery"
+        :export-variables="exportVariables"
       />
       <gl-disclosure-dropdown-group :bordered="isSignedIn">
         <gl-disclosure-dropdown-item :item="subscribeToRSSItem" />

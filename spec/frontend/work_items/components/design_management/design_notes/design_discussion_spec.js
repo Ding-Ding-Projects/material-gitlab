@@ -1,6 +1,6 @@
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
-import { GlFormCheckbox } from '@gitlab/ui';
+import { GlFormCheckbox, GlLink } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import mockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
@@ -250,6 +250,12 @@ describe('Design discussions component', () => {
       expect(findResolvedMessage().exists()).toBe(true);
     });
 
+    it('links the resolver name to their profile path', () => {
+      expect(findResolvedMessage().findComponent(GlLink).attributes('href')).toBe(
+        notes[0].author.webPath,
+      );
+    });
+
     it('does not show renders reply placeholder', () => {
       expect(findReplyPlaceholder().isVisible()).toBe(false);
     });
@@ -303,17 +309,21 @@ describe('Design discussions component', () => {
       expect(findReplyForm().exists()).toBe(true);
     });
 
-    it('closes the form when note submit mutation is completed', async () => {
-      createComponent({
-        props: { discussionWithOpenForm: defaultMockDiscussion.id },
-        data: { isFormRendered: true },
+    describe('when note submit mutation is completed', () => {
+      beforeEach(async () => {
+        createComponent({
+          props: { discussionWithOpenForm: defaultMockDiscussion.id },
+          data: { isFormRendered: true },
+        });
+
+        findReplyForm().vm.$emit('note-submit-complete', { data: { createNote: {} } });
+
+        await nextTick();
       });
 
-      findReplyForm().vm.$emit('note-submit-complete', { data: { createNote: {} } });
-
-      await nextTick();
-
-      expect(findReplyForm().exists()).toBe(false);
+      it('closes the form', () => {
+        expect(findReplyForm().exists()).toBe(false);
+      });
     });
 
     it('clears the discussion comment on closing comment form', async () => {

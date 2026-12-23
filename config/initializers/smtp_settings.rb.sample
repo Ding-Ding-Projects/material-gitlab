@@ -14,7 +14,7 @@ if Rails.env.production?
   ActionMailer::Base.delivery_method = :smtp
   ActionMailer::Base.smtp_settings = {
     address: "email.server.com",
-    port: 465,
+    port: 587,
     user_name: "smtp",
     password: "123456",
     ## If you are using encrypted smtp credentials then you should instead use the secrets user_name/password
@@ -43,7 +43,7 @@ end
 #     pool: Mail::SMTPPool.create_pool(
 #       pool_size: Gitlab::Runtime.max_threads,
 #       address: "email.server.com",
-#       port: 465,
+#       port: 587,
 #       user_name: "smtp",
 #       password: "123456",
 #       ## If you are using encrypted smtp credentials then you should instead use the secrets user_name/password

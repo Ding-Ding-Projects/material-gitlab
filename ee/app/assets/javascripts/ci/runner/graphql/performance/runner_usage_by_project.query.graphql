@@ -16,7 +16,7 @@ query getRunnerUsageByProject(
       name
       nameWithNamespace
       avatarUrl
-      webUrl
+      webPath
     }
     ciDuration
   }

@@ -1,4 +1,9 @@
 import {
+  DUO_CHAT_COMMAND_CHAT_START,
+  DUO_CHAT_COMMAND_INPUT_FOCUS,
+  DUO_CHAT_COMMAND_PROMPT_SEND,
+} from '@gitlab-mfe/context';
+import {
   clearDuoChatCommands,
   sendDuoChatCommand,
   openDuoChatWithAgent,
@@ -8,17 +13,18 @@ import {
   saveDuoAgenticModePreference,
   focusDuoChatInput,
   initializeChatMode,
-  agentAvatarEntityId,
 } from 'ee/ai/utils';
-import { duoChatGlobalState } from '~/super_sidebar/state';
+import { CHAT_MODES, duoChatGlobalState } from 'ee/ai/state';
 import { setCookie, getCookie } from '~/lib/utils/common_utils';
 import { saveStorageValue } from '~/lib/utils/local_storage';
 import {
   DUO_AGENTIC_MODE_COOKIE,
   DUO_AGENTIC_MODE_COOKIE_EXPIRATION,
-  CHAT_MODES,
 } from 'ee/ai/tanuki_bot/constants';
-import { eventHub, SHOW_NEW_CHAT } from 'ee/ai/events/panel';
+import { eventHub, SHOW_CHAT, SHOW_NEW_CHAT } from 'ee/ai/events/panel';
+import { dispatchDuoChatCommand } from 'ee/ai/duo_chat_host';
+
+jest.mock('ee/ai/duo_chat_host');
 
 jest.mock('~/lib/utils/common_utils', () => ({
   setCookie: jest.fn(),
@@ -31,6 +37,14 @@ jest.mock('~/lib/utils/local_storage', () => ({
 }));
 
 describe('AI Utils', () => {
+  beforeEach(() => {
+    duoChatGlobalState.isAgenticAvailable = true;
+  });
+
+  afterEach(() => {
+    duoChatGlobalState.isAgenticAvailable = false;
+  });
+
   describe('concatStreamedChunks', () => {
     it.each`
       input                        | expected
@@ -87,26 +101,22 @@ describe('AI Utils', () => {
         window.requestIdleCallback = originalRequestIdleCallback;
       });
 
-      it('preserves classic mode when sending a command', () => {
-        duoChatGlobalState.chatMode = CHAT_MODES.CLASSIC;
+      describe.each`
+        mode
+        ${CHAT_MODES.CLASSIC}
+        ${CHAT_MODES.AGENTIC}
+      `('when sending a command in $mode mode', ({ mode }) => {
+        beforeEach(() => {
+          duoChatGlobalState.chatMode = mode;
 
-        const command = { question: '/help', resourceId: '123' };
-        sendDuoChatCommand(command);
+          sendDuoChatCommand({ question: '/help', resourceId: '123' });
+        });
 
-        expect(duoChatGlobalState.chatMode).toBe(CHAT_MODES.CLASSIC);
+        it('preserves the mode', () => {
+          expect(duoChatGlobalState.chatMode).toBe(mode);
 
-        expect(setCookie).not.toHaveBeenCalled();
-      });
-
-      it('preserves agentic mode when sending a command', () => {
-        duoChatGlobalState.chatMode = CHAT_MODES.AGENTIC;
-
-        const command = { question: '/help', resourceId: '123' };
-        sendDuoChatCommand(command);
-
-        expect(duoChatGlobalState.chatMode).toBe(CHAT_MODES.AGENTIC);
-
-        expect(setCookie).not.toHaveBeenCalled();
+          expect(setCookie).not.toHaveBeenCalled();
+        });
       });
 
       it('uses slash command in classic mode', () => {
@@ -126,45 +136,80 @@ describe('AI Utils', () => {
         });
       });
 
-      it('uses agenticPrompt in agentic mode when provided', () => {
+      it('dispatches agenticPrompt as a prompt.send command in agentic mode', () => {
         duoChatGlobalState.chatMode = CHAT_MODES.AGENTIC;
+        const agent = { name: 'Planner' };
 
-        const command = {
+        sendDuoChatCommand({
           question: '/help',
           resourceId: '123',
           agenticPrompt: 'help me with this',
-        };
-        sendDuoChatCommand(command);
+          agent,
+        });
 
-        expect(duoChatGlobalState.commands).toContainEqual({
-          question: 'help me with this',
-          resourceId: '123',
-          variables: {},
+        expect(dispatchDuoChatCommand).toHaveBeenCalledWith(DUO_CHAT_COMMAND_PROMPT_SEND, {
+          prompt: 'help me with this',
+          agent,
+        });
+        expect(duoChatGlobalState.commands).toEqual([]);
+      });
+
+      describe('when agenticPrompt is not provided', () => {
+        beforeEach(() => {
+          duoChatGlobalState.chatMode = CHAT_MODES.AGENTIC;
+          sendDuoChatCommand({ question: '/help', resourceId: '123' });
+        });
+
+        it('falls back to slash command in agentic mode', () => {
+          expect(dispatchDuoChatCommand).toHaveBeenCalledWith(DUO_CHAT_COMMAND_PROMPT_SEND, {
+            prompt: '/help',
+            agent: null,
+          });
         });
       });
 
-      it('falls back to slash command in agentic mode when agenticPrompt is not provided', () => {
-        duoChatGlobalState.chatMode = CHAT_MODES.AGENTIC;
+      it('does not dispatch a command in classic mode', () => {
+        duoChatGlobalState.chatMode = CHAT_MODES.CLASSIC;
 
-        const command = { question: '/help', resourceId: '123' };
-        sendDuoChatCommand(command);
+        sendDuoChatCommand({ question: '/help', resourceId: '123' });
 
-        expect(duoChatGlobalState.commands).toContainEqual({
-          question: '/help',
-          resourceId: '123',
-          variables: {},
+        expect(dispatchDuoChatCommand).not.toHaveBeenCalled();
+      });
+
+      describe('when agentic is unavailable', () => {
+        beforeEach(() => {
+          duoChatGlobalState.chatMode = CHAT_MODES.AGENTIC;
+          duoChatGlobalState.isAgenticAvailable = false;
+          sendDuoChatCommand({
+            question: '/help',
+            resourceId: '123',
+            agenticPrompt: 'help me with this',
+          });
+        });
+
+        it('queues the slash command for the classic chat in agentic mode', () => {
+          expect(dispatchDuoChatCommand).not.toHaveBeenCalled();
+          expect(duoChatGlobalState.commands).toContainEqual({
+            question: '/help',
+            resourceId: '123',
+            variables: {},
+          });
         });
       });
 
-      it('does not change state when command validation fails', () => {
-        duoChatGlobalState.chatMode = CHAT_MODES.AGENTIC;
+      describe('when command validation fails', () => {
+        beforeEach(() => {
+          duoChatGlobalState.chatMode = CHAT_MODES.AGENTIC;
+        });
 
-        expect(() => {
-          sendDuoChatCommand({ question: null, resourceId: '123' });
-        }).toThrow('Both arguments `question` and `resourceId` are required');
+        it('does not change state', () => {
+          expect(() => {
+            sendDuoChatCommand({ question: null, resourceId: '123' });
+          }).toThrow('Both arguments `question` and `resourceId` are required');
 
-        expect(duoChatGlobalState.chatMode).toBe(CHAT_MODES.AGENTIC);
-        expect(setCookie).not.toHaveBeenCalled();
+          expect(duoChatGlobalState.chatMode).toBe(CHAT_MODES.AGENTIC);
+          expect(setCookie).not.toHaveBeenCalled();
+        });
       });
 
       it('preserves current mode for different command types', () => {
@@ -193,6 +238,7 @@ describe('AI Utils', () => {
       beforeEach(() => {
         originalRequestIdleCallback = window.requestIdleCallback;
         window.requestIdleCallback = (callback) => callback();
+        duoChatGlobalState.chatMode = CHAT_MODES.CLASSIC;
       });
 
       afterEach(() => {
@@ -204,7 +250,7 @@ describe('AI Utils', () => {
         commands | text
         ${[]}    | ${'in an empty array'}
         ${[]}    | ${'in an array with items'}
-      `('Adds new command to existing commands $text', ({ commands }) => {
+      `('Adds new command to existing classic commands $text', ({ commands }) => {
         duoChatGlobalState.commands = [...commands];
         sendDuoChatCommand(newCommand);
         expect(duoChatGlobalState.commands).toEqual([...commands, newCommand]);
@@ -228,15 +274,17 @@ describe('AI Utils', () => {
     });
 
     describe('argument validation', () => {
-      it.each`
+      describe.each`
         agent              | resourceId
         ${null}            | ${null}
         ${null}            | ${'1'}
         ${{ name: 'Foo' }} | ${null}
-      `('throws when agent: $agent, resourceId: $resourceId', ({ agent, resourceId }) => {
-        expect(() => openDuoChatWithAgent({ agent, resourceId })).toThrow(
-          'Both arguments `agent` and `resourceId` are required',
-        );
+      `('when agent: $agent, resourceId: $resourceId', ({ agent, resourceId }) => {
+        it('throws', () => {
+          expect(() => openDuoChatWithAgent({ agent, resourceId })).toThrow(
+            'Both arguments `agent` and `resourceId` are required',
+          );
+        });
       });
 
       it('does not throw with valid arguments', () => {
@@ -252,74 +300,60 @@ describe('AI Utils', () => {
       expect(duoChatGlobalState.chatMode).toBe(CHAT_MODES.AGENTIC);
     });
 
-    it('emits SHOW_NEW_CHAT to open the chat panel', () => {
+    it('emits SHOW_CHAT to open the chat panel without resetting it', () => {
       const emitSpy = jest.spyOn(eventHub, '$emit');
       openDuoChatWithAgent({ agent: { name: 'Planner' }, resourceId: '1' });
 
-      expect(emitSpy).toHaveBeenCalledWith(SHOW_NEW_CHAT);
+      expect(emitSpy).toHaveBeenCalledWith(SHOW_CHAT);
+      expect(emitSpy).not.toHaveBeenCalledWith(SHOW_NEW_CHAT);
     });
 
-    it('pushes a command with autoSend: false', () => {
-      openDuoChatWithAgent({ agent: { name: 'Planner' }, resourceId: '1' });
-
-      expect(duoChatGlobalState.commands).toContainEqual(
-        expect.objectContaining({ autoSend: false }),
-      );
-    });
-
-    it('includes the agent in the command', () => {
+    it('dispatches a chat.start command', () => {
       const agent = { name: 'Planner' };
-      openDuoChatWithAgent({ agent, resourceId: '1' });
+      const additionalContext = [
+        { category: 'form_context', content: '{"form_id":"my-form"}', metadata: '{}' },
+      ];
 
-      expect(duoChatGlobalState.commands).toContainEqual(expect.objectContaining({ agent }));
-    });
-
-    it('includes welcomeMessage in the command when provided', () => {
       openDuoChatWithAgent({
-        agent: { name: 'Planner' },
+        agent,
         resourceId: '1',
         welcomeMessage: 'Hello!',
+        additionalContext,
       });
 
-      expect(duoChatGlobalState.commands).toContainEqual(
-        expect.objectContaining({ welcomeMessage: 'Hello!' }),
-      );
+      expect(dispatchDuoChatCommand).toHaveBeenCalledWith(DUO_CHAT_COMMAND_CHAT_START, {
+        agent,
+        welcomeMessage: 'Hello!',
+        predefinedPrompts: undefined,
+        additionalContext,
+      });
     });
 
-    it('includes predefinedPrompts in the command when provided', () => {
-      const prompts = ['How do I fork a project?', 'What is a merge request?'];
+    it('pairs each predefined prompt with its tracking label', () => {
       openDuoChatWithAgent({
         agent: { name: 'Planner' },
         resourceId: '1',
-        predefinedPrompts: prompts,
+        predefinedPrompts: ['How do I fork a project?', 'What is a merge request?'],
+        predefinedPromptTrackingLabels: ['fork'],
       });
 
-      expect(duoChatGlobalState.commands).toContainEqual(
-        expect.objectContaining({ predefinedPrompts: prompts }),
-      );
-    });
-
-    it('defaults welcomeMessage, predefinedPrompts, and additionalContext to null when not provided', () => {
-      openDuoChatWithAgent({ agent: { name: 'Planner' }, resourceId: '1' });
-
-      expect(duoChatGlobalState.commands).toContainEqual(
+      expect(dispatchDuoChatCommand).toHaveBeenCalledWith(
+        DUO_CHAT_COMMAND_CHAT_START,
         expect.objectContaining({
-          welcomeMessage: null,
-          predefinedPrompts: null,
-          additionalContext: null,
+          predefinedPrompts: [
+            { text: 'How do I fork a project?', trackingLabel: 'fork' },
+            { text: 'What is a merge request?', trackingLabel: undefined },
+          ],
         }),
       );
     });
 
-    it('includes additionalContext in the command when provided', () => {
-      const additionalContext = [
-        { category: 'form_context', content: '{"form_id":"my-form"}', metadata: '{}' },
-      ];
-      openDuoChatWithAgent({ agent: { name: 'Planner' }, resourceId: '1', additionalContext });
+    it('dispatches without waiting for the browser to be idle', () => {
+      window.requestIdleCallback = jest.fn();
 
-      expect(duoChatGlobalState.commands).toContainEqual(
-        expect.objectContaining({ additionalContext }),
-      );
+      openDuoChatWithAgent({ agent: { name: 'Planner' }, resourceId: '1' });
+
+      expect(dispatchDuoChatCommand).toHaveBeenCalled();
     });
   });
 
@@ -328,10 +362,35 @@ describe('AI Utils', () => {
       duoChatGlobalState.focusChatInput = false;
     });
 
-    it('opens duo chat and updates the focusChatInput state to true', () => {
+    it('dispatches an input.focus command in agentic mode', () => {
+      duoChatGlobalState.chatMode = CHAT_MODES.AGENTIC;
+
+      focusDuoChatInput();
+
+      expect(dispatchDuoChatCommand).toHaveBeenCalledWith(DUO_CHAT_COMMAND_INPUT_FOCUS);
+      expect(duoChatGlobalState.focusChatInput).toBe(false);
+    });
+
+    it('sets the focusChatInput state in classic mode', () => {
+      duoChatGlobalState.chatMode = CHAT_MODES.CLASSIC;
+
       focusDuoChatInput();
 
       expect(duoChatGlobalState.focusChatInput).toBe(true);
+      expect(dispatchDuoChatCommand).not.toHaveBeenCalled();
+    });
+
+    describe('when agentic is unavailable', () => {
+      beforeEach(() => {
+        duoChatGlobalState.chatMode = CHAT_MODES.AGENTIC;
+        duoChatGlobalState.isAgenticAvailable = false;
+        focusDuoChatInput();
+      });
+
+      it('sets the focusChatInput state in agentic mode', () => {
+        expect(duoChatGlobalState.focusChatInput).toBe(true);
+        expect(dispatchDuoChatCommand).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -423,13 +482,17 @@ describe('AI Utils', () => {
         expect(setCookie).not.toHaveBeenCalled();
       });
 
-      it('saves to cookie when saveCookie is true', () => {
-        setAgenticMode({ agenticMode: true, saveCookie: true });
-
-        expect(setCookie).toHaveBeenCalledWith(DUO_AGENTIC_MODE_COOKIE, true, {
-          expires: DUO_AGENTIC_MODE_COOKIE_EXPIRATION,
+      describe('when saveCookie is true', () => {
+        beforeEach(() => {
+          setAgenticMode({ agenticMode: true, saveCookie: true });
         });
-        expect(setCookie).toHaveBeenCalledTimes(1);
+
+        it('saves to cookie', () => {
+          expect(setCookie).toHaveBeenCalledWith(DUO_AGENTIC_MODE_COOKIE, true, {
+            expires: DUO_AGENTIC_MODE_COOKIE_EXPIRATION,
+          });
+          expect(setCookie).toHaveBeenCalledTimes(1);
+        });
       });
     });
 
@@ -440,35 +503,51 @@ describe('AI Utils', () => {
         expect(setCookie).not.toHaveBeenCalled();
       });
 
-      it('saves to cookie when saveCookie is true', () => {
-        setAgenticMode({ agenticMode: false, saveCookie: true });
-
-        expect(setCookie).toHaveBeenCalledWith(DUO_AGENTIC_MODE_COOKIE, false, {
-          expires: DUO_AGENTIC_MODE_COOKIE_EXPIRATION,
+      describe('when saveCookie is true', () => {
+        beforeEach(() => {
+          setAgenticMode({ agenticMode: false, saveCookie: true });
         });
-        expect(setCookie).toHaveBeenCalledTimes(1);
+
+        it('saves to cookie', () => {
+          expect(setCookie).toHaveBeenCalledWith(DUO_AGENTIC_MODE_COOKIE, false, {
+            expires: DUO_AGENTIC_MODE_COOKIE_EXPIRATION,
+          });
+          expect(setCookie).toHaveBeenCalledTimes(1);
+        });
       });
     });
 
     describe('default parameters', () => {
-      it('defaults saveCookie to false when only agenticMode is provided', () => {
-        setAgenticMode({ agenticMode: false });
+      describe('when only agenticMode is provided', () => {
+        beforeEach(() => {
+          setAgenticMode({ agenticMode: false });
+        });
 
-        expect(setCookie).not.toHaveBeenCalled();
+        it('defaults saveCookie to false', () => {
+          expect(setCookie).not.toHaveBeenCalled();
+        });
       });
     });
 
     describe('chatMode', () => {
-      it('sets chatMode to AGENTIC when agenticMode is true', () => {
-        setAgenticMode({ agenticMode: true });
+      describe('when agenticMode is true', () => {
+        beforeEach(() => {
+          setAgenticMode({ agenticMode: true });
+        });
 
-        expect(duoChatGlobalState.chatMode).toBe(CHAT_MODES.AGENTIC);
+        it('sets chatMode to AGENTIC', () => {
+          expect(duoChatGlobalState.chatMode).toBe(CHAT_MODES.AGENTIC);
+        });
       });
 
-      it('sets chatMode to CLASSIC when agenticMode is false', () => {
-        setAgenticMode({ agenticMode: false });
+      describe('when agenticMode is false', () => {
+        beforeEach(() => {
+          setAgenticMode({ agenticMode: false });
+        });
 
-        expect(duoChatGlobalState.chatMode).toBe(CHAT_MODES.CLASSIC);
+        it('sets chatMode to CLASSIC', () => {
+          expect(duoChatGlobalState.chatMode).toBe(CHAT_MODES.CLASSIC);
+        });
       });
     });
   });
@@ -502,12 +581,24 @@ describe('AI Utils', () => {
       expect(emitSpy).toHaveBeenCalledWith(SHOW_NEW_CHAT);
     });
 
-    it('emits SHOW_NEW_CHAT in agentic mode', () => {
+    it('emits SHOW_CHAT in agentic mode, so the panel is not reset', () => {
       const emitSpy = jest.spyOn(eventHub, '$emit');
       duoChatGlobalState.chatMode = CHAT_MODES.AGENTIC;
       sendDuoChatCommand({ question: '/help', resourceId: '123' });
 
-      expect(emitSpy).toHaveBeenCalledWith(SHOW_NEW_CHAT);
+      expect(emitSpy).toHaveBeenCalledWith(SHOW_CHAT);
+      expect(emitSpy).not.toHaveBeenCalledWith(SHOW_NEW_CHAT);
+    });
+
+    it('dispatches without waiting for the browser to be idle in agentic mode', () => {
+      window.requestIdleCallback = jest.fn();
+      duoChatGlobalState.chatMode = CHAT_MODES.AGENTIC;
+      sendDuoChatCommand({ question: '/help', resourceId: '123' });
+
+      expect(dispatchDuoChatCommand).toHaveBeenCalledWith(DUO_CHAT_COMMAND_PROMPT_SEND, {
+        prompt: '/help',
+        agent: null,
+      });
     });
 
     it('preserves the current mode', () => {
@@ -528,50 +619,49 @@ describe('AI Utils', () => {
         window.gon = { features: {} };
       });
 
-      it('defaults to agentic mode when no cookie is set', () => {
-        getCookie.mockReturnValue(undefined);
+      describe('when no cookie is set', () => {
+        beforeEach(() => {
+          getCookie.mockReturnValue(undefined);
+          initializeChatMode();
+        });
 
-        initializeChatMode();
-
-        expect(duoChatGlobalState.chatMode).toBe(CHAT_MODES.AGENTIC);
+        it('defaults to agentic mode', () => {
+          expect(duoChatGlobalState.chatMode).toBe(CHAT_MODES.AGENTIC);
+        });
       });
 
-      it('defaults to agentic mode when cookie is empty string', () => {
-        getCookie.mockReturnValue('');
+      describe('when cookie is empty string', () => {
+        beforeEach(() => {
+          getCookie.mockReturnValue('');
+          initializeChatMode();
+        });
 
-        initializeChatMode();
-
-        expect(duoChatGlobalState.chatMode).toBe(CHAT_MODES.AGENTIC);
+        it('defaults to agentic mode', () => {
+          expect(duoChatGlobalState.chatMode).toBe(CHAT_MODES.AGENTIC);
+        });
       });
 
-      it('uses classic mode when cookie is explicitly set to false', () => {
-        getCookie.mockReturnValue('false');
+      describe('when cookie is explicitly set to false', () => {
+        beforeEach(() => {
+          getCookie.mockReturnValue('false');
+          initializeChatMode();
+        });
 
-        initializeChatMode();
-
-        expect(duoChatGlobalState.chatMode).toBe(CHAT_MODES.CLASSIC);
+        it('uses classic mode', () => {
+          expect(duoChatGlobalState.chatMode).toBe(CHAT_MODES.CLASSIC);
+        });
       });
 
-      it('uses agentic mode when cookie is set to true', () => {
-        getCookie.mockReturnValue('true');
+      describe('when cookie is set to true', () => {
+        beforeEach(() => {
+          getCookie.mockReturnValue('true');
+          initializeChatMode();
+        });
 
-        initializeChatMode();
-
-        expect(duoChatGlobalState.chatMode).toBe(CHAT_MODES.AGENTIC);
+        it('uses agentic mode', () => {
+          expect(duoChatGlobalState.chatMode).toBe(CHAT_MODES.AGENTIC);
+        });
       });
-    });
-  });
-
-  describe('agentAvatarEntityId', () => {
-    it('returns the numeric record id from a numeric GraphQL global id', () => {
-      expect(agentAvatarEntityId('gid://gitlab/Ai::Catalog::Item/123')).toBe(123);
-    });
-
-    it('hashes a non-numeric (slug) id into a stable non-negative integer so the color is not NaN', () => {
-      const result = agentAvatarEntityId('gid://gitlab/Ai::FoundationalChatAgent/agent-v1');
-
-      expect(Number.isInteger(result)).toBe(true);
-      expect(result).toBeGreaterThanOrEqual(0);
     });
   });
 });

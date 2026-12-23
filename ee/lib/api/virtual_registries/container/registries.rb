@@ -41,6 +41,7 @@ module API
               detail 'This feature was introduced in GitLab 18.4. \
                   This feature is behind the `container_virtual_registries` feature flag.'
               success ::API::Entities::VirtualRegistries::Container::Registry
+              is_array true
               failure [
                 { code: 400, message: 'Bad Request' },
                 { code: 401, message: 'Unauthorized' },
@@ -52,7 +53,7 @@ module API
             end
 
             route_setting :authorization, permissions: :read_container_virtual_registry, boundary_type: :group
-            get do
+            get do # rubocop:disable API/ListEndpointPagination -- capped at MAX_REGISTRY_COUNT (5)
               authorize! :read_virtual_registry, policy_subject
 
               registries = ::VirtualRegistries::Container::Registry.for_group(group)
@@ -79,6 +80,7 @@ module API
                 allow_blank: false
               optional :description, type: String, desc: 'The description of the container virtual registry'
             end
+            route_setting :lifecycle, :experiment
             route_setting :authorization, permissions: :create_container_virtual_registry, boundary_type: :group
             post do
               authorize! :create_virtual_registry, policy_subject
@@ -149,6 +151,8 @@ module API
               render_validation_error!(registry) unless registry.update(declared_params(include_missing: false))
 
               status :ok
+              # Clients may read this body; see https://gitlab.com/gitlab-org/gitlab/-/work_items/648435
+              body 200
             end
 
             desc 'Delete a specific container virtual registry' do
@@ -168,7 +172,7 @@ module API
             route_setting :authorization, permissions: :delete_container_virtual_registry,
               boundary_type: :group, boundary: -> { registry.group }
             delete do
-              authorize! :destroy_virtual_registry, registry
+              authorize! :delete_virtual_registry, registry
 
               destroy_conditionally!(registry)
             end
@@ -189,7 +193,7 @@ module API
             route_setting :authorization, permissions: :purge_container_virtual_registry_cache,
               boundary_type: :group, boundary: -> { registry.group }
             delete :cache do
-              authorize! :destroy_virtual_registry, registry
+              authorize! :delete_virtual_registry, registry
 
               destroy_conditionally!(registry) { registry.purge_cache! }
             end

@@ -7,7 +7,10 @@ module EE
     override :notes_url
     def notes_url(params = {})
       return group_epic_notes_path(@epic.group, @epic) if @epic.is_a?(Epic)
-      return project_security_vulnerability_notes_path(@vulnerability.project, @vulnerability) if @vulnerability.is_a?(Vulnerability)
+
+      if @vulnerability.is_a?(Vulnerability)
+        return project_security_vulnerability_notes_path(@vulnerability.project, @vulnerability)
+      end
 
       super
     end
@@ -15,7 +18,10 @@ module EE
     override :discussions_path
     def discussions_path(issuable, **params)
       return discussions_group_epic_path(issuable.group, issuable, params.merge(format: :json)) if issuable.is_a?(Epic)
-      return discussions_project_security_vulnerability_path(issuable.project, issuable, params.merge(format: :json)) if issuable.is_a?(Vulnerability)
+
+      if issuable.is_a?(Vulnerability)
+        return discussions_project_security_vulnerability_path(issuable.project, issuable, params.merge(format: :json))
+      end
 
       super
     end

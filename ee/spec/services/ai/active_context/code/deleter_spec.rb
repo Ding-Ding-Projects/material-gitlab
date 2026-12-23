@@ -3,7 +3,7 @@
 require 'spec_helper'
 require_relative 'shared_contexts'
 
-RSpec.describe Ai::ActiveContext::Code::Deleter, feature_category: :global_search do
+RSpec.describe Ai::ActiveContext::Code::Deleter, feature_category: :semantic_code_search do
   let_it_be_with_reload(:connection) { create(:ai_active_context_connection) }
   let_it_be(:collection) do
     create(:ai_active_context_collection, connection: connection)
@@ -44,7 +44,8 @@ RSpec.describe Ai::ActiveContext::Code::Deleter, feature_category: :global_searc
       class_name: described_class.to_s,
       message: message,
       ai_active_context_code_repository_id: repository.id,
-      project_id: repository.project.id
+      Labkit::Fields::GL_PROJECT_ID => repository.project.id,
+      Labkit::Fields::GL_ORGANIZATION_ID => repository.project.organization_id
     }.merge(extra_params).stringify_keys
   end
 
@@ -96,7 +97,7 @@ RSpec.describe Ai::ActiveContext::Code::Deleter, feature_category: :global_searc
                 expect(command[1..2]).to eq(['-adapter', adapter_name])
                 expect(command[3]).to eq('-connection')
 
-                connection_hash = ::Gitlab::Json.parse(command[4])
+                connection_hash = ::Gitlab::Json::SafeParser.parse(command[4])
                 expect(connection_hash).to eq(expected_connection_hash)
 
                 expect(dir).to be_nil

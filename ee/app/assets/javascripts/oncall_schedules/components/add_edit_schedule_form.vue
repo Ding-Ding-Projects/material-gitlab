@@ -1,7 +1,6 @@
 <script>
 import { GlForm, GlFormGroup, GlFormInput } from '@gitlab/ui';
 import { isEmpty } from 'lodash-es';
-import SafeHtml from '~/vue_shared/directives/safe_html';
 import { s__, __ } from '~/locale';
 import TimezoneDropdown from '~/vue_shared/components/timezone_dropdown/timezone_dropdown.vue';
 
@@ -37,9 +36,6 @@ export default {
     GlFormGroup,
     GlFormInput,
     TimezoneDropdown,
-  },
-  directives: {
-    SafeHtml,
   },
   inject: ['timezones'],
   props: {

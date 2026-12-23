@@ -6,24 +6,20 @@ RSpec.describe 'admin/application_settings/security_and_compliance.html.haml', f
   using RSpec::Parameterized::TableSyntax
 
   let_it_be(:user) { build_stubbed(:admin) }
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
-  let_it_be(:app_settings, freeze: false) { build(:application_setting) }
+  let(:app_settings) { build(:application_setting) }
 
   subject { rendered }
 
   before do
     assign(:application_setting, app_settings)
     allow(view).to receive(:current_user).and_return(user)
+    allow(app_settings).to receive(:ai_audit_events_streaming_enabled).and_return(true)
 
     stub_licensed_features(secret_push_protection: feature_available)
   end
 
   shared_examples 'renders secret push protection setting' do
-    it do
+    it 'renders the secret detection settings section' do
       render
 
       expect(rendered).to have_css('[data-testid="admin-secret-detection-settings"]')
@@ -31,10 +27,10 @@ RSpec.describe 'admin/application_settings/security_and_compliance.html.haml', f
   end
 
   shared_examples 'does not render secret push protection setting' do
-    it do
+    it 'does not render the secret detection settings section' do
       render
 
-      expect(rendered).not_to have_css('[data-testid="admin-secret-detection-settings"]')
+      expect(rendered).to have_no_css('[data-testid="admin-secret-detection-settings"]')
     end
   end
 
@@ -76,8 +72,8 @@ RSpec.describe 'admin/application_settings/security_and_compliance.html.haml', f
       it 'does not render the VAC projects section' do
         render
 
-        expect(rendered).not_to have_css('[data-testid="admin-vac-projects-settings"]')
-        expect(rendered).not_to have_content('VAC projects')
+        expect(rendered).to have_no_css('[data-testid="admin-vac-projects-settings"]')
+        expect(rendered).to have_no_content('VAC projects')
       end
     end
   end
@@ -95,6 +91,24 @@ RSpec.describe 'admin/application_settings/security_and_compliance.html.haml', f
 
         expect(rendered).to have_css('[data-testid="admin-dependency-firewall-settings"]')
       end
+
+      it 'marks the feature as beta with the Pajamas experiment badge', :aggregate_failures do
+        render
+
+        badge = Capybara.string(rendered).find('[data-testid="admin-dependency-firewall-settings"] .gl-badge',
+          text: s_('BetaBadge|Beta'))
+
+        expect(badge['data-toggle']).to eq('popover')
+        expect(badge['data-title']).to eq(s_("BetaBadge|What's a beta?"))
+      end
+
+      it 'keeps the badge out of the heading, so selecting it does not toggle the section' do
+        render
+
+        expect(rendered).to have_no_css(
+          '[data-testid="admin-dependency-firewall-settings"] .js-settings-toggle .gl-badge'
+        )
+      end
     end
 
     context 'when the setting is unavailable' do
@@ -105,7 +119,138 @@ RSpec.describe 'admin/application_settings/security_and_compliance.html.haml', f
       it 'does not render the dependency firewall section' do
         render
 
-        expect(rendered).not_to have_css('[data-testid="admin-dependency-firewall-settings"]')
+        expect(rendered).to have_no_css('[data-testid="admin-dependency-firewall-settings"]')
+      end
+    end
+  end
+
+  describe 'license compliance and merge request security reports sections' do
+    let(:feature_available) { false }
+
+    where(:license_scanning, :dependency_firewall, :security_dashboard, :license_compliance, :mr_reports) do
+      true  | true  | true  | true  | true
+      false | true  | false | true  | false
+      true  | false | false | true  | false
+      false | false | true  | false | true
+    end
+
+    with_them do
+      before do
+        stub_licensed_features(
+          license_scanning: license_scanning,
+          dependency_firewall: dependency_firewall,
+          security_dashboard: security_dashboard
+        )
+      end
+
+      it 'renders only the sections the license and the dependency firewall allow', :aggregate_failures do
+        render
+
+        page = Capybara.string(rendered)
+
+        expect(page.has_css?('[data-testid="admin-license-compliance-settings"]')).to eq(license_compliance)
+        expect(page.has_css?('[data-testid="admin-security-mr-reports-settings"]')).to eq(mr_reports)
+        expect(page.has_css?('[data-testid="admin-dependency-firewall-settings"]')).to eq(dependency_firewall)
+      end
+    end
+
+    context 'when only the dependency firewall is licensed and its access flag is disabled' do
+      before do
+        stub_licensed_features(license_scanning: false, dependency_firewall: true)
+        stub_feature_flags(dependency_firewall_access: false)
+      end
+
+      it 'does not render the license compliance section' do
+        render
+
+        expect(rendered).to have_no_css('[data-testid="admin-license-compliance-settings"]')
+      end
+    end
+  end
+
+  describe 'page load tracking' do
+    let(:feature_available) { false }
+    let(:page_load_tracking) do
+      '[data-event-tracking-load]' \
+        '[data-event-tracking="view_admin_application_settings_security_and_compliance_pageload"]'
+    end
+
+    where(:license_scanning, :dependency_firewall, :security_dashboard) do
+      true  | true  | true
+      false | true  | false
+      true  | false | false
+      false | false | true
+    end
+
+    with_them do
+      before do
+        stub_licensed_features(
+          license_scanning: license_scanning,
+          dependency_firewall: dependency_firewall,
+          security_dashboard: security_dashboard
+        )
+      end
+
+      it 'tracks the page load once' do
+        render
+
+        expect(rendered).to have_css(page_load_tracking, count: 1)
+      end
+    end
+
+    context 'when the license compliance section is hidden' do
+      before do
+        stub_licensed_features(license_scanning: false, dependency_firewall: true)
+        stub_feature_flags(dependency_firewall_access: false)
+      end
+
+      it 'still tracks the page load' do
+        render
+
+        expect(rendered).to have_css(page_load_tracking, count: 1)
+      end
+    end
+
+    context 'when PIPL compliance is available' do
+      before do
+        stub_licensed_features(license_scanning: true)
+        stub_saas_features(pipl_compliance: true)
+      end
+
+      it 'renders the PIPL section and tracks the page load once', :aggregate_failures do
+        render
+
+        expect(rendered).to have_css('[data-testid="admin-license-compliance-settings"]')
+        expect(rendered).to have_css('[data-testid="admin-enforce-pipl-compliance-settings"]')
+        expect(rendered).to have_css(page_load_tracking, count: 1)
+      end
+    end
+  end
+
+  describe 'AI Governance section', feature_category: :ai_governance do
+    let(:feature_available) { false }
+
+    it 'renders the section with the billing alert and the settings app', :aggregate_failures do
+      render
+
+      expect(rendered).to have_css('[data-testid="admin-ai-governance-settings"]')
+      expect(rendered).to have_css('[data-testid="ai-governance-billing-alert"]',
+        text: 'AI Governance is free during public beta.')
+      expect(rendered).to have_css(
+        '#js-ai-governance-settings[data-param-key="application_setting"][data-lock-label="Enforce for all groups"]'
+      )
+      expect(rendered).to have_css('#js-ai-governance-settings[data-ai-audit-events-streaming-enabled="true"]')
+    end
+
+    context 'when the ai_governance_settings_page feature flag is disabled' do
+      before do
+        stub_feature_flags(ai_governance_settings_page: false)
+      end
+
+      it 'does not render the section' do
+        render
+
+        expect(rendered).to have_no_css('[data-testid="admin-ai-governance-settings"]')
       end
     end
   end

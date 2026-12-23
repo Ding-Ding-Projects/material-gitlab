@@ -27,21 +27,21 @@ RSpec.describe Banzai::ReferenceParser::MergeRequestParser, feature_category: :c
 
   describe '#referenced_by' do
     describe 'when the link has a data-merge-request attribute' do
-      context 'using an existing merge request ID' do
+      context 'when using an existing merge request ID' do
         it 'returns an Array of merge requests' do
           link['data-project'] = merge_request.project_id.to_s
           link['data-merge-request'] = merge_request.id.to_s
 
-          expect(subject.referenced_by([link])).to eq([merge_request])
+          expect(parser.referenced_by([link])).to eq([merge_request])
         end
       end
 
-      context 'using a non-existing merge request ID' do
+      context 'when using a non-existing merge request ID' do
         it 'returns an empty Array' do
           link['data-project'] = merge_request.project_id.to_s
           link['data-merge-request'] = ''
 
-          expect(subject.referenced_by([link])).to eq([])
+          expect(parser.referenced_by([link])).to eq([])
         end
       end
     end
@@ -60,7 +60,9 @@ RSpec.describe Banzai::ReferenceParser::MergeRequestParser, feature_category: :c
     end
 
     def merge_request_link(merge_request)
-      Nokogiri::HTML.fragment(%(<a data-project="#{merge_request.project_id}" data-merge-request="#{merge_request.id}"></a>)).children[0]
+      Nokogiri::HTML.fragment(
+        %(<a data-project="#{merge_request.project_id}" data-merge-request="#{merge_request.id}"></a>)
+      ).children[0]
     end
 
     before do

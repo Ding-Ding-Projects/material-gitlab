@@ -1,6 +1,6 @@
 <script>
 import { GlToastMixin } from '@gitlab/ui';
-import AvailableModelsModal from 'ee/ai/shared/feature_settings/available_models_modal.vue';
+import ModelAllowListModal from 'ee/ai/shared/feature_settings/model_allow_list_modal.vue';
 import { s__, sprintf } from '~/locale';
 import updateModelAllowlist from '../graphql/mutations/update_model_allowlist.mutation.graphql';
 import getAiFeatureSettingsQuery from '../graphql/queries/get_ai_feature_settings.query.graphql';
@@ -8,7 +8,7 @@ import getAiFeatureSettingsQuery from '../graphql/queries/get_ai_feature_setting
 export default {
   name: 'ModelAllowListSelector',
   components: {
-    AvailableModelsModal,
+    ModelAllowListModal,
   },
   mixins: [GlToastMixin],
   props: {
@@ -92,7 +92,7 @@ export default {
     },
     successMessage() {
       return sprintf(
-        s__('AdminAIPoweredFeatures|Successfully updated available models for %{title}'),
+        s__('AdminAIPoweredFeatures|Updated available models for %{title}'),
         {
           title: this.featureTitle,
         },
@@ -103,7 +103,7 @@ export default {
 };
 </script>
 <template>
-  <available-models-modal
+  <model-allow-list-modal
     v-if="aiFeatureSetting && chosenModelForFeature && visible"
     :available-models="availableModels"
     :chosen-model-for-feature="chosenModelForFeature"

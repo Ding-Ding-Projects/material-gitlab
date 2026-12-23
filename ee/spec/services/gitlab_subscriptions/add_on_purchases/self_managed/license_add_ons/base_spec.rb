@@ -8,7 +8,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::SelfManaged::LicenseAddOns::
     subject(:add_on_license) { dummy_add_on_license_class.new(restrictions) }
 
     let(:add_on_license_base) { described_class.new(restrictions) }
-    let!(:add_on) { create(:gitlab_subscription_add_on, :duo_pro) }
+    let!(:add_on) { GitlabSubscriptions::SystemDefined::AddOn.find_by!(name: 'code_suggestions') }
 
     let(:dummy_add_on_license_class) do
       Class.new(described_class) do
@@ -69,15 +69,6 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::SelfManaged::LicenseAddOns::
       it { expect { add_on_license_base.add_on }.to raise_error described_class::MethodNotImplementedError }
 
       it { expect(add_on_license.add_on).to eq(add_on) }
-
-      context "without existing add-on" do
-        let(:add_on) { nil }
-
-        it "creates add-on" do
-          expect { add_on_license.add_on }.to change { GitlabSubscriptions::AddOn.count }.from(0).to(1)
-          expect(GitlabSubscriptions::AddOn.first).to be_code_suggestions
-        end
-      end
     end
 
     describe "#starts_at" do

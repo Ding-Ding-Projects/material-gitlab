@@ -25,11 +25,15 @@ RSpec.describe Geo::Tools::Resolutions::DestroyReplicablesWithMissingFiles, :geo
     Dir.glob(File.join(dump_dir, '*.jsonl'))
   end
 
+  def dump_lines
+    dump_paths.flat_map { |path| File.readlines(path).map { |line| Gitlab::Json::SafeParser.parse(line) } }
+  end
+
   before do
     # Verification details are only persisted to the separate state tables on a primary, so
     # stub the primary node before the records are created.
     stub_current_geo_node(create(:geo_node, :primary))
-
+    stub_feature_flags(geo_upload_replication: false)
     allow(resolution).to receive(:recovery_dump_dir).and_return(dump_dir)
   end
 
@@ -64,14 +68,24 @@ RSpec.describe Geo::Tools::Resolutions::DestroyReplicablesWithMissingFiles, :geo
   # The :ee_ci_job_artifact verification traits go through the state machine, which needs a
   # partition the factory does not set, so write the state row directly like the other Geo
   # job artifact specs do.
-  def job_artifact_with_missing_file
+  def failing_job_artifact
     create(:ci_job_artifact, :archive).tap do |artifact|
       artifact.job_artifact_state.update!(
         verification_state: Geo::VerificationState::VERIFICATION_STATE_VALUES[:verification_failed],
         verification_failure: failure,
         verification_retry_count: retry_count
       )
-      FileUtils.rm_f(artifact.file.path)
+    end
+  end
+
+  def job_artifact_with_missing_file
+    failing_job_artifact.tap { |artifact| FileUtils.rm_f(artifact.file.path) }
+  end
+
+  describe '.new' do
+    it 'rejects a type it does not know' do
+      expect { described_class.new(error_type, types: %w[nope]) }
+        .to raise_error(ArgumentError, /Unknown types: nope\. Valid types: /)
     end
   end
 
@@ -218,6 +232,55 @@ RSpec.describe Geo::Tools::Resolutions::DestroyReplicablesWithMissingFiles, :geo
       expect { resolution.apply }.to change { Ci::JobArtifact.exists?(job_artifact.id) }.from(true).to(false)
     end
 
+    context 'when object storage answers Forbidden instead of Not Found' do
+      # The file is present: a denied lookup is no proof of absence, so nothing may be destroyed.
+      let!(:job_artifact) { failing_job_artifact }
+
+      before do
+        create(:geo_node)
+
+        # The block runs when the record is allocated, before its attributes load, so the real
+        # uploader is only reachable once `file` is called.
+        allow_next_found_instance_of(Ci::JobArtifact) do |artifact|
+          allow(artifact).to receive(:file).and_wrap_original do |original|
+            original.call.tap do |uploader|
+              allow(uploader.file).to receive(:exists?)
+                .and_raise(Excon::Error::Forbidden, 'Expected(200) <=> Actual(403)')
+            end
+          end
+        end
+      end
+
+      it 'leaves the job artifact and its file, counts it as unconfirmed and creates no Geo deletion event',
+        :aggregate_failures do
+        destroyed = nil
+
+        expect { destroyed = resolution.apply }.not_to change { Geo::Event.where(event_name: 'deleted').count }
+
+        expect(destroyed).to eq(0)
+        expect(Ci::JobArtifact.exists?(job_artifact.id)).to be(true)
+        expect(File.exist?(job_artifact.file.path)).to be(true)
+        expect(resolution.summary(destroyed)).to eq(
+          "Destroyed 0 records whose file is missing on the primary.\n" \
+            'Skipped 1 records because storage could not confirm the file is missing, see the Geo log.'
+        )
+      end
+
+      it 'writes the Could not check storage line the summary points to' do
+        allow(Gitlab::Geo::Logger).to receive(:info)
+
+        resolution.apply
+
+        expect(Gitlab::Geo::Logger).to have_received(:info).with(
+          message: 'Could not check storage for a replicable with a failed verification',
+          resolution: described_class.name,
+          replicable_model: 'Ci::JobArtifact',
+          model_record_id: job_artifact.id,
+          error_message: 'Expected(200) <=> Actual(403)'
+        )
+      end
+    end
+
     it 'respects the limit' do
       upload_with_missing_file
       upload_with_missing_file
@@ -248,7 +311,7 @@ RSpec.describe Geo::Tools::Resolutions::DestroyReplicablesWithMissingFiles, :geo
 
         expect(dump_paths.size).to eq(1)
 
-        lines = File.readlines(dump_paths.first).map { |line| Gitlab::Json::SafeParser.parse(line) }
+        lines = dump_lines
 
         expect(lines.size).to eq(1)
         expect(lines.first['model']).to eq('Upload')
@@ -268,9 +331,9 @@ RSpec.describe Geo::Tools::Resolutions::DestroyReplicablesWithMissingFiles, :geo
       it 'writes through to the OS rather than buffering in Ruby' do
         upload_with_missing_file
         synced = nil
-        allow(resolution).to receive(:write_recovery_dump).and_wrap_original do |original, record|
+        allow(resolution).to receive(:write_recovery_dump).and_wrap_original do |original, record, rule|
           synced = resolution.instance_variable_get(:@recovery_dump).sync
-          original.call(record)
+          original.call(record, rule)
         end
 
         resolution.apply
@@ -311,6 +374,29 @@ RSpec.describe Geo::Tools::Resolutions::DestroyReplicablesWithMissingFiles, :geo
           expect(dump_paths).to be_empty
           expect(resolution.summary(destroyed)).not_to include('Recovery dump:')
         end
+      end
+    end
+  end
+
+  describe '#dry_run_message' do
+    it 'reports how many of the affected records would be destroyed' do
+      upload_with_missing_file
+      failing_lfs_object
+
+      expect(resolution.dry_run_message('2'))
+        .to eq('Dry run: up to 1 of 2 records would be destroyed. Re-run with DRY_RUN=false to resolve.')
+    end
+
+    context 'when the number of matches exceeds the count limit' do
+      before do
+        stub_const("#{described_class}::COUNT_LIMIT", 1)
+      end
+
+      it 'marks the destroyable count as capped' do
+        upload_with_missing_file
+        upload_with_missing_file
+
+        expect(resolution.dry_run_message('1+')).to start_with('Dry run: up to 1+ of 1+ records')
       end
     end
   end
@@ -423,7 +509,6 @@ RSpec.describe Geo::Tools::Resolutions::DestroyReplicablesWithMissingFiles, :geo
     context 'when the parent Upload replicator has been switched off' do
       before do
         stub_feature_flags(
-          geo_upload_replication: false,
           geo_upload_force_primary_checksumming: false,
           geo_project_upload_replication: true
         )
@@ -447,6 +532,152 @@ RSpec.describe Geo::Tools::Resolutions::DestroyReplicablesWithMissingFiles, :geo
 
         expect(resolution.affected_count).to eq(1)
         expect { resolution.apply }.to change { Upload.exists?(upload.id) }.from(true).to(false)
+      end
+    end
+  end
+
+  describe 'opt-in types' do
+    let(:types) { [] }
+
+    subject(:resolution) { described_class.new(error_type, types: types) }
+
+    def missing_file(record)
+      FileUtils.rm_f(record.file.path)
+      record
+    end
+
+    def failing_pipeline_artifact(*traits)
+      artifact = create(:ci_pipeline_artifact, :verification_failed, *traits, verification_failure: failure)
+
+      missing_file(with_retry_count(artifact))
+    end
+
+    def failing_secure_file
+      secure_file = create(:ci_secure_file, :verification_failed, verification_failure: failure)
+
+      missing_file(with_retry_count(secure_file))
+    end
+
+    context 'when the type is not opted in' do
+      it 'leaves the records alone and names the type to opt in with', :aggregate_failures do
+        artifact = failing_pipeline_artifact
+
+        expect(resolution.apply).to eq(0)
+        expect(Ci::PipelineArtifact.exists?(artifact.id)).to be(true)
+        expect(resolution.summary(0)).to include('Ci::PipelineArtifact:', 'Add TYPES=pipeline_artifact')
+      end
+
+      it 'counts none of them as destroyable in the dry run' do
+        failing_pipeline_artifact
+
+        expect(resolution.dry_run_message('1')).to start_with('Dry run: up to 0 of 1 records')
+      end
+    end
+
+    context 'with pipeline_artifact' do
+      let(:types) { %w[pipeline_artifact] }
+
+      it 'destroys report artifacts', :aggregate_failures do
+        artifact = failing_pipeline_artifact
+
+        expect(resolution.apply).to eq(1)
+        expect(Ci::PipelineArtifact.exists?(artifact.id)).to be(false)
+      end
+
+      it 'keeps a pipeline variables artifact, because it holds the only copy of the variables',
+        :aggregate_failures do
+        artifact = failing_pipeline_artifact(:with_pipeline_variables)
+
+        expect(resolution.sample).to include(
+          a_string_including("##{artifact.id}", 'kept', 'TYPES=pipeline_artifact,pipeline_variables')
+        )
+        expect(resolution.apply).to eq(0)
+        expect(Ci::PipelineArtifact.exists?(artifact.id)).to be(true)
+        expect(resolution.summary(0)).to include('Kept 1 records')
+      end
+
+      it 'leaves the records that keep? keeps out of the dry-run destroyable count' do
+        failing_pipeline_artifact
+        failing_pipeline_artifact(:with_pipeline_variables)
+
+        expect(resolution.dry_run_message('2')).to start_with('Dry run: up to 1 of 2 records')
+      end
+
+      context 'when the number of matches exceeds the count limit' do
+        before do
+          stub_const("#{described_class}::COUNT_LIMIT", 1)
+        end
+
+        it 'does not report more destroyable records than it counted' do
+          failing_pipeline_artifact
+          failing_pipeline_artifact
+
+          expect(resolution.dry_run_message('1+')).to start_with('Dry run: up to 1+ of 1+ records')
+        end
+      end
+
+      context 'with only pipeline_variables' do
+        let(:types) { %w[pipeline_variables] }
+
+        it 'destroys pipeline variables artifacts and keeps report artifacts', :aggregate_failures do
+          artifact = failing_pipeline_artifact(:with_pipeline_variables)
+          report_artifact = failing_pipeline_artifact
+
+          expect(resolution.sample).to include(
+            a_string_including("##{report_artifact.id}", 'kept', 'TYPES=pipeline_artifact')
+          )
+          expect(resolution.apply).to eq(1)
+          expect(Ci::PipelineArtifact.exists?(artifact.id)).to be(false)
+          expect(Ci::PipelineArtifact.exists?(report_artifact.id)).to be(true)
+        end
+      end
+
+      it 'creates a Geo deletion event' do
+        create(:geo_node)
+        failing_pipeline_artifact
+
+        expect { resolution.apply }.to change { Geo::Event.where(event_name: 'deleted').count }.by(1)
+      end
+
+      it 'applies the sample limit per model, so uploads do not crowd out the opted-in type' do
+        upload = upload_with_missing_file
+        artifact = failing_pipeline_artifact
+
+        expect(resolution.sample(limit: 1)).to include(
+          "Upload ##{upload.id}",
+          a_string_including("##{artifact.id}")
+        )
+      end
+    end
+
+    context 'with ci_secure_file' do
+      let(:types) { %w[ci_secure_file] }
+
+      it 'destroys the file and includes the project_path in the dump', :aggregate_failures do
+        secure_file = failing_secure_file
+
+        expect(resolution.sample).to include(a_string_including(secure_file.project.full_path))
+        expect(resolution.apply).to eq(1)
+        expect(Ci::SecureFile.exists?(secure_file.id)).to be(false)
+        expect(dump_lines.first).to include('project_path' => secure_file.project.full_path)
+      end
+
+      it 'keeps a file whose project is gone, and leaves it out of the dry-run destroyable count',
+        :aggregate_failures do
+        secure_file = failing_secure_file
+        secure_file.update_column(:project_id, non_existing_record_id)
+
+        expect(resolution.dry_run_message('1')).to start_with('Dry run: up to 0 of 1 records')
+        expect(resolution.sample).to include(a_string_including("##{secure_file.id}", 'kept'))
+        expect(resolution.apply).to eq(0)
+        expect(Ci::SecureFile.exists?(secure_file.id)).to be(true)
+      end
+
+      it 'creates a Geo deletion event' do
+        create(:geo_node)
+        failing_secure_file
+
+        expect { resolution.apply }.to change { Geo::Event.where(event_name: 'deleted').count }.by(1)
       end
     end
   end

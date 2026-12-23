@@ -4,11 +4,7 @@ module Gitlab
   module ImportExport
     module Project
       class TreeRestorer
-        include Gitlab::Utils::StrongMemoize
-
-        attr_reader :user
-        attr_reader :shared
-        attr_reader :project
+        attr_reader :user, :shared, :project
 
         def initialize(user:, shared:, project:)
           @user = user
@@ -17,9 +13,7 @@ module Gitlab
         end
 
         def restore
-          unless relation_reader.exist?
-            raise Gitlab::ImportExport::Error, 'invalid import format'
-          end
+          raise Gitlab::ImportExport::Error, 'invalid import format' unless relation_reader.exist?
 
           @project_attributes = relation_reader.consume_attributes(importable_path)
           @project_members = relation_reader.consume_relation(importable_path, 'project_members')
@@ -32,8 +26,10 @@ module Gitlab
 
           if relation_tree_restorer.restore
             import_failure_service.with_retry(action: 'set_latest_merge_request_diff_ids!') do
-              @project.merge_requests.set_latest_merge_request_diff_ids!
+              @project.merge_requests.set_latest_merge_request_diff_ids!(project: @project)
             end
+
+            ::Projects::ImportExport::AfterImportCiPipelinesWorker.perform_async(@project.id)
 
             true
           else

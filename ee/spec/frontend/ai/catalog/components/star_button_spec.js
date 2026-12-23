@@ -52,24 +52,55 @@ describe('StarButton', () => {
   });
 
   describe('icon rendering', () => {
-    it('renders the unstarred icon (star-o) when item.starred is false', () => {
-      createComponent({ item: { ...defaultItem, starred: false } });
+    describe('when item.starred is false', () => {
+      beforeEach(() => {
+        createComponent({ item: { ...defaultItem, starred: false } });
+      });
 
-      expect(findStarButton().props('icon')).toBe('star-o');
+      it('renders the unstarred icon (star-o)', () => {
+        expect(findStarButton().props('icon')).toBe('star-o');
+      });
     });
 
-    it('renders the starred icon (star) when item.starred is true', () => {
-      createComponent({ item: { ...defaultItem, starred: true } });
+    describe('when item.starred is true', () => {
+      beforeEach(() => {
+        createComponent({ item: { ...defaultItem, starred: true } });
+      });
 
-      expect(findStarButton().props('icon')).toBe('star');
+      it('renders the starred icon (star)', () => {
+        expect(findStarButton().props('icon')).toBe('star');
+      });
+    });
+  });
+
+  describe('button appearance', () => {
+    it('renders a small tertiary button', () => {
+      createComponent();
+
+      expect(findStarButton().props()).toMatchObject({ category: 'tertiary', size: 'small' });
     });
   });
 
   describe('star count', () => {
-    it('passes star count to the button count prop', () => {
+    it('shows only the star count as the button text', () => {
       createComponent({ item: { ...defaultItem, starCount: 7 } });
 
-      expect(findStarButton().props('count')).toBe(7);
+      expect(findStarButton().text()).toBe('7');
+    });
+
+    describe.each`
+      starred  | starCount | ariaLabel
+      ${false} | ${1}      | ${'Star. 1 star'}
+      ${false} | ${22}     | ${'Star. 22 stars'}
+      ${true}  | ${22}     | ${'Unstar. 22 stars'}
+    `('when starred is $starred and count is $starCount', ({ starred, starCount, ariaLabel }) => {
+      beforeEach(() => {
+        createComponent({ item: { ...defaultItem, starred, starCount } });
+      });
+
+      it(`sets aria-label to "${ariaLabel}"`, () => {
+        expect(findStarButton().attributes('aria-label')).toBe(ariaLabel);
+      });
     });
   });
 
@@ -91,7 +122,8 @@ describe('StarButton', () => {
       await findStarButton().vm.$emit('click');
       await waitForPromises();
 
-      expect(findStarButton().props('count')).toBe(5);
+      expect(findStarButton().text()).toBe('5');
+      expect(findStarButton().attributes('aria-label')).toBe('Unstar. 5 stars');
     });
 
     it('toggles isStarred after success', async () => {
@@ -128,19 +160,22 @@ describe('StarButton', () => {
   });
 
   describe('error handling', () => {
-    it('shows error toast and calls Sentry.captureException when mutation returns errors array', async () => {
-      createComponent({
-        starHandler: jest.fn().mockResolvedValue(mockAiCatalogItemStarErrorMutation),
+    describe('when mutation returns errors array', () => {
+      beforeEach(async () => {
+        createComponent({
+          starHandler: jest.fn().mockResolvedValue(mockAiCatalogItemStarErrorMutation),
+        });
+        await findStarButton().vm.$emit('click');
+        await waitForPromises();
       });
 
-      await findStarButton().vm.$emit('click');
-      await waitForPromises();
-
-      expect(Sentry.captureException).toHaveBeenCalled();
-      expect(wrapper.vm.$toast.show).toHaveBeenCalledWith(
-        'Star toggle failed. Try again later.',
-        expect.objectContaining({ variant: 'danger' }),
-      );
+      it('shows error toast and calls Sentry.captureException', () => {
+        expect(Sentry.captureException).toHaveBeenCalled();
+        expect(wrapper.vm.$toast.show).toHaveBeenCalledWith(
+          'Star toggle failed. Try again later.',
+          expect.objectContaining({ variant: 'danger' }),
+        );
+      });
     });
 
     it('shows error toast and calls Sentry.captureException on network error', async () => {
@@ -165,11 +200,15 @@ describe('StarButton', () => {
       createComponent({ item: defaultItem, disabled: true });
     });
 
-    it('does not call mutation when clicking star button', async () => {
-      await findStarButton().vm.$emit('click');
-      await waitForPromises();
+    describe('when clicking star button', () => {
+      beforeEach(async () => {
+        await findStarButton().vm.$emit('click');
+        await waitForPromises();
+      });
 
-      expect(mockStarMutationHandler).not.toHaveBeenCalled();
+      it('does not call mutation', () => {
+        expect(mockStarMutationHandler).not.toHaveBeenCalled();
+      });
     });
 
     it('renders the star button as disabled', () => {

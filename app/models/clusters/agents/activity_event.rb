@@ -3,7 +3,6 @@
 module Clusters
   module Agents
     class ActivityEvent < ApplicationRecord
-      include EachBatch
       include NullifyIfBlank
 
       self.table_name = 'agent_activity_events'
@@ -13,7 +12,7 @@ module Clusters
       belongs_to :agent, class_name: 'Clusters::Agent', optional: false
       belongs_to :user, optional: true
       belongs_to :agent_token, class_name: 'Clusters::AgentToken'
-      belongs_to :project, optional: true
+      belongs_to :project, class_name: '::Project', optional: true
       belongs_to :merge_request, optional: true
       belongs_to :agent_project, class_name: '::Project', optional: true
 

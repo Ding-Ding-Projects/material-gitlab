@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Gitaly
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Bundle URIs
 ---
 
@@ -35,13 +35,13 @@ Using Bundle URIs can:
 
 ## Prerequisites
 
-The prerequisites for using bundle URI depend on whether cloning in a CI/CD job or locally in a terminal.
+The prerequisites for using bundle URI depend on whether you are cloning in a CI/CD job or locally in a terminal.
 
 ### Cloning in CI/CD jobs
 
 To prepare to use bundle URI in CI/CD jobs:
 
-1. Select a [GitLab Runner helper image](https://gitlab.com/gitlab-org/gitlab-runner/container_registry/1472754) used
+1. Update the [GitLab Runner helper image](https://gitlab.com/gitlab-org/gitlab-runner/container_registry/1472754) used
    by GitLab Runner to a version that runs:
 
    - Git version 2.49.0 or later.
@@ -66,10 +66,10 @@ To prepare to use bundle URI in CI/CD jobs:
    `gitlab-runner-helper` image. Therefore, some of the latest available images might still not run Git 2.49.
 
    If you do not find an image that meets the requirements, use the `gitlab-runner-helper` as a base image for your own
-   custom-built image. You can host on your custom-build image by using
+   custom-built image. You can host your custom-built image by using
    [GitLab container registry](../../user/packages/container_registry/_index.md).
 
-1. Configure your GitLab Runner instances to use the select image by updating your `config.toml` file:
+1. Configure your GitLab Runner instances to use the selected image by updating your `config.toml` file:
 
    ```toml
    [[runners]]
@@ -84,7 +84,7 @@ To prepare to use bundle URI in CI/CD jobs:
 
 1. Restart the runners for the new configuration to take effect.
 1. Enable the `FF_USE_GIT_NATIVE_CLONE` [GitLab Runner feature flag](https://docs.gitlab.com/runner/configuration/feature-flags/)
-   in your `.gitlab-ci.yml` file by setting it `true` :
+   in your `.gitlab-ci.yml` file by setting it to `true`:
 
    ```yaml
    variables:
@@ -154,13 +154,13 @@ go_cloud_url = "azblob://<bucket>"
 Google Cloud storage (GCP) authenticates using Application Default Credentials.
 Set up Application Default Credentials on each Gitaly server using either:
 
-- The [`gcloud auth application-default login`](https://cloud.google.com/sdk/gcloud/reference/auth/application-default/login)
+- The [`gcloud auth application-default login`](https://docs.cloud.google.com/sdk/gcloud/reference/auth/application-default/login)
   command.
 - The `GOOGLE_APPLICATION_CREDENTIALS` environment variable. For self-compiled
   installations, set the environment variable outside of GitLab.
 
 For more information, see
-[Application Default Credentials](https://cloud.google.com/docs/authentication/provide-credentials-adc).
+[Application Default Credentials](https://docs.cloud.google.com/docs/authentication/provide-credentials-adc).
 
 The destination bucket is configured using the `go_cloud_url` option.
 
@@ -254,23 +254,14 @@ go_cloud_url = "s3://<bucket>?region=us-west-1"
 S3-compatible servers are configured similarly to S3 with the
 addition of the `endpoint` parameter.
 
-The following parameters are supported:
+The following parameters are commonly used:
 
 - `region`: The AWS region.
-- `endpoint`: The endpoint URL.
-- `disableSSL`: Set to `true` to disable SSL. Available for GitLab 17.4.0 and earlier. For GitLab versions after 17.4.0, use `disable_https`.
-- `disable_https`: Set to `true` to disable HTTPS in the endpoint options.
-- `s3ForcePathStyle`: Set to `true` to force path-style URLs for S3 objects. Unavailable in GitLab versions 17.4.0 to 17.4.3. In those versions, use `use_path_style` instead.
-- `use_path_style`: Set to `true` to enable path-style S3 URLs (`https://<host>/<bucket>` instead of `https://<bucket>.<host>`).
-- `awssdk`: Force a particular version of AWS SDK. Set to `v1` to force AWS SDK v1 or `v2` to force AWS SDK v2. If:
-  - Set to `v1`, you must use `disableSSL` instead of `disable_https`.
-  - Not set, defaults to `v2`.
+- `endpoint`: The endpoint URL, including the scheme (for example, `https://s3.example.com:9000`). Use `http://` for plain HTTP (SSL disabled).
+- `use_path_style`: A value of `true` forces path-style addressing. This parameter is required for S3-compatible servers that do not support virtual-hosted-style addressing, or for buckets whose names contain characters that are not valid DNS labels (for example, `_`).
+- `disable_https`: Set to `true` to force plain HTTP against the endpoint. In most cases, prefer putting `http://` in the `endpoint` URL instead, which has the same effect. `disable_https=true` is still accepted by the s3blob driver (AWS SDK for Go v2) and remains useful when the endpoint URL cannot carry a scheme.
 
-`use_path_style` was introduced when the Go Cloud Development Kit dependency was updated from v0.38.0 to v0.39.0, which switched from AWS SDK v1 to v2. However, the `s3ForcePathStyle` parameter was restored in GitLab 17.4.4 after the gocloud.dev maintainers added backward compatibility support. For more information, see [issue 6489](https://gitlab.com/gitlab-org/gitaly/-/issues/6489).
-
-`disable_https` was introduced in the Go Cloud Development Kit v0.40.0 (AWS SDK v2).
-
-`awssdk` was introduced in the Go Cloud Development Kit v0.24.0.
+For the authoritative list of parameters, see the [Gitaly `gitaly-backup` documentation](https://gitlab.com/gitlab-org/gitaly/-/blob/master/doc/gitaly-backup.md#object-storage) and the [`gocloud.dev` `s3blob` package](https://pkg.go.dev/gocloud.dev/blob/s3blob#hdr-URLs).
 
 {{< tabs >}}
 
@@ -285,7 +276,7 @@ gitaly['env'] = {
 }
 gitaly['configuration'] = {
     bundle_uri: {
-        go_cloud_url: 's3://<bucket>?region=us-east-1&endpoint=s3.example.com:9000&disable_https=true&use_path_style=true'
+        go_cloud_url: 's3://<bucket>?region=us-east-1&endpoint=https://s3.example.com:9000&use_path_style=true'
     }
 }
 ```
@@ -298,7 +289,7 @@ Edit `/home/git/gitaly/config.toml` and configure `go_cloud_url`:
 
 ```toml
 [bundle_uri]
-go_cloud_url = "s3://<bucket>?region=us-east-1&endpoint=s3.example.com:9000&disable_https=true&use_path_style=true"
+go_cloud_url = "s3://<bucket>?region=us-east-1&endpoint=https://s3.example.com:9000&use_path_style=true"
 ```
 
 {{< /tab >}}

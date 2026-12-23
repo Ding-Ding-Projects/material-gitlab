@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::Chain::Tools::CodebaseSearch::Executor, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Chain::Tools::CodebaseSearch::Executor, :aggregate_failures, feature_category: :chat_engine do
   shared_examples 'tool returns an error' do
     it 'returns an error answer with the expected content' do
       answer = execute_tool
@@ -277,27 +277,54 @@ RSpec.describe Gitlab::Llm::Chain::Tools::CodebaseSearch::Executor, feature_cate
             execute_tool
           end
 
-          context 'when the search on a project has an accepted failure' do
-            before do
-              error_result = Ai::ActiveContext::Queries::Result.no_embeddings_error(
-                error_detail: "initial indexing has been started"
-              )
-              allow(codebase_query).to receive(:filter).with(project_or_id: project_2.id, path: nil)
-                .and_return(error_result)
+          context 'when the search on a project has an expected failure' do
+            shared_examples 'runs successfully but indicates the error' do
+              it 'runs successfully but indicates the error' do
+                answer = execute_tool
+                expect(answer.status).to eq(:ok)
+
+                project_2_ac = gitlab_context.additional_context.find do |ac|
+                  ac['category'] == 'repository' &&
+                    ac['id'] == "gid://gitlab/Project/#{project_2.id}"
+                end
+                expect(project_2_ac['content']).to include(
+                  "A semantic search was attempted on the repository, but there was an error:\n" \
+                    "Project '#{project_2.id}' has no embeddings - initial indexing has been started."
+                )
+              end
             end
 
-            it 'runs successfully but indicates the error' do
-              answer = execute_tool
-              expect(answer.status).to eq(:ok)
+            before do
+              allow(codebase_query).to receive(:filter).with(project_or_id: project_2.id, path: nil)
+                .and_return(accepted_failure_result)
+            end
 
-              project_2_ac = gitlab_context.additional_context.find do |ac|
-                ac['category'] == 'repository' &&
-                  ac['id'] == "gid://gitlab/Project/#{project_2.id}"
+            context 'when result.success? is false' do
+              let(:accepted_failure_result) do
+                Ai::ActiveContext::Queries::Result.adhoc_indexing_result(
+                  success: false,
+                  status_code: :unprocessable_entity,
+                  target_class: 'Project',
+                  target_id: project_2.id,
+                  message: "initial indexing has been started"
+                )
               end
-              expect(project_2_ac['content']).to include(
-                "A semantic search was attempted on the repository, but there was an error:\n" \
-                  "Project '#{project_2.id}' has no embeddings - initial indexing has been started."
-              )
+
+              it_behaves_like 'runs successfully but indicates the error'
+            end
+
+            context 'when result.success? is true but the project is unindexed' do
+              let(:accepted_failure_result) do
+                Ai::ActiveContext::Queries::Result.adhoc_indexing_result(
+                  success: true,
+                  status_code: :accepted,
+                  target_class: 'Project',
+                  target_id: project_2.id,
+                  message: "initial indexing has been started"
+                )
+              end
+
+              it_behaves_like 'runs successfully but indicates the error'
             end
           end
 
@@ -343,7 +370,88 @@ RSpec.describe Gitlab::Llm::Chain::Tools::CodebaseSearch::Executor, feature_cate
             end
           end
 
-          context 'when there is an error in the semantic search' do
+          context 'when the same repository is given more than once' do
+            let(:additional_context) { Array.new(3) { repository_additional_contexts.first.deep_dup } }
+
+            it 'searches the repository once and gives every item the same results' do
+              expect(codebase_query).to receive(:filter).once
+
+              execute_tool
+
+              gitlab_context.additional_context.each do |ac|
+                expect(ac['content']).to include("<file_path>proj1/file1.txt</file_path>")
+              end
+            end
+          end
+
+          context 'when the same directory is given more than once' do
+            let(:additional_context) { Array.new(3) { directory_additional_contexts.first.deep_dup } }
+
+            it 'searches the directory once and gives every item the same results' do
+              expect(codebase_query).to receive(:filter).once
+
+              execute_tool
+
+              gitlab_context.additional_context.each do |ac|
+                expect(ac['content']).to include('A semantic search has been performed on the directory.')
+              end
+            end
+          end
+
+          context 'when there are more distinct searches than the per-prompt limit' do
+            before do
+              stub_const("#{described_class}::MAX_SEARCHES_PER_PROMPT", 2)
+            end
+
+            let(:expected_skipped_message) do
+              "A semantic search was not performed on the directory: " \
+                "at most #{described_class::MAX_SEARCHES_PER_PROMPT} searches are run per prompt."
+            end
+
+            it 'runs only up to the limit of searches' do
+              expect(logger).to receive(:info).with(
+                message: "Skipped 1 semantic searches: " \
+                  "at most #{described_class::MAX_SEARCHES_PER_PROMPT} searches are run per prompt",
+                event_name: 'codebase_search_limit_reached',
+                unit_primitive: 'codebase_search',
+                ai_component: 'duo_chat',
+                klass: anything
+              )
+
+              expect(codebase_query).to receive(:filter).twice.and_return(build_es_query_result([]))
+              expect(codebase_query).not_to receive(:filter).with(project_or_id: project_1.id, path: 'some/path')
+
+              execute_tool
+
+              repository_contents, directory_contents = gitlab_context.additional_context
+                .partition { |ac| ac['category'] == 'repository' }
+                .map { |acs| acs.pluck('content') }
+
+              expect(repository_contents).to all(include('A semantic search has been performed on the repository.'))
+              expect(directory_contents).to all(include(expected_skipped_message))
+            end
+          end
+
+          context 'when repeated items take the item count over the per-prompt limit' do
+            let(:additional_context) do
+              repository_additional_contexts + [repository_additional_contexts.first.deep_dup]
+            end
+
+            before do
+              stub_const("#{described_class}::MAX_SEARCHES_PER_PROMPT", 2)
+            end
+
+            it 'does not count repeats towards the limit' do
+              expect(codebase_query).to receive(:filter).twice.and_return(build_es_query_result([]))
+
+              execute_tool
+
+              expect(gitlab_context.additional_context.pluck('content'))
+                .to all(include('A semantic search has been performed on the repository.'))
+            end
+          end
+
+          context 'when there is an unexpected error in the semantic search' do
             before do
               allow(codebase_query).to receive(:filter).and_raise(
                 StandardError, raised_error_message

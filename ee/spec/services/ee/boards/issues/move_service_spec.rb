@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Boards::Issues::MoveService, :services, feature_category: :planning_views do
   shared_examples 'moving an issue to/from milestone lists' do
-    context 'from backlog to milestone list' do
+    context 'when moving from backlog to milestone list' do
       let!(:issue) { create(:labeled_issue, project: project) }
 
       it 'assigns the milestone' do
@@ -17,7 +17,7 @@ RSpec.describe Boards::Issues::MoveService, :services, feature_category: :planni
       end
     end
 
-    context 'from milestone to backlog list' do
+    context 'when moving from milestone to backlog list' do
       let!(:issue) { create(:labeled_issue, project: project, milestone: milestone_list1.milestone) }
 
       it 'removes the milestone' do
@@ -28,7 +28,7 @@ RSpec.describe Boards::Issues::MoveService, :services, feature_category: :planni
       end
     end
 
-    context 'from label to milestone list' do
+    context 'when moving from label to milestone list' do
       let(:issue) { create(:labeled_issue, project: project, labels: [bug, development]) }
 
       it 'assigns the milestone and keeps labels' do
@@ -43,7 +43,7 @@ RSpec.describe Boards::Issues::MoveService, :services, feature_category: :planni
       end
     end
 
-    context 'from milestone to label list' do
+    context 'when moving from milestone to label list' do
       let!(:issue) do
         create(
           :labeled_issue,
@@ -63,7 +63,7 @@ RSpec.describe Boards::Issues::MoveService, :services, feature_category: :planni
       end
     end
 
-    context 'from assignee to milestone list' do
+    context 'when moving from assignee to milestone list' do
       let!(:issue) { create(:labeled_issue, project: project, assignees: [user], milestone: nil) }
 
       it 'assigns the milestone and keeps assignees' do
@@ -78,7 +78,7 @@ RSpec.describe Boards::Issues::MoveService, :services, feature_category: :planni
       end
     end
 
-    context 'from milestone to assignee list' do
+    context 'when moving from milestone to assignee list' do
       let!(:issue) { create(:labeled_issue, project: project, milestone: milestone_list1.milestone) }
 
       it 'assigns the user and keeps milestone' do
@@ -92,7 +92,7 @@ RSpec.describe Boards::Issues::MoveService, :services, feature_category: :planni
       end
     end
 
-    context 'between milestone lists' do
+    context 'when moving between milestone lists' do
       let!(:issue) { create(:labeled_issue, project: project, milestone: milestone_list1.milestone) }
 
       it 'replaces previous list milestone to targeting list milestone' do
@@ -107,7 +107,7 @@ RSpec.describe Boards::Issues::MoveService, :services, feature_category: :planni
   end
 
   shared_examples 'moving an issue to/from iteration lists' do
-    context 'from backlog to iteration list' do
+    context 'when moving from backlog to iteration list' do
       let!(:issue) { create(:issue, project: project) }
       let(:params) { { board_id: board1.id, from_list_id: backlog.id, to_list_id: iteration_list1.id } }
 
@@ -119,7 +119,7 @@ RSpec.describe Boards::Issues::MoveService, :services, feature_category: :planni
       end
     end
 
-    context 'from iteration to backlog list' do
+    context 'when moving from iteration to backlog list' do
       let!(:issue) { create(:issue, project: project, iteration: iteration_list1.iteration) }
 
       it 'removes the iteration' do
@@ -130,7 +130,7 @@ RSpec.describe Boards::Issues::MoveService, :services, feature_category: :planni
       end
     end
 
-    context 'from label to iteration list' do
+    context 'when moving from label to iteration list' do
       let(:issue) { create(:labeled_issue, project: project, labels: [bug, development]) }
 
       it 'assigns the iteration and keeps labels' do
@@ -145,7 +145,7 @@ RSpec.describe Boards::Issues::MoveService, :services, feature_category: :planni
       end
     end
 
-    context 'from iteration to label list' do
+    context 'when moving from iteration to label list' do
       let!(:issue) do
         create(
           :labeled_issue,
@@ -165,7 +165,7 @@ RSpec.describe Boards::Issues::MoveService, :services, feature_category: :planni
       end
     end
 
-    context 'between iteration lists' do
+    context 'when moving between iteration lists' do
       let!(:issue) { create(:issue, project: project, iteration: iteration_list1.iteration) }
 
       it 'replaces previous list iteration to targeting list iteration' do
@@ -183,7 +183,7 @@ RSpec.describe Boards::Issues::MoveService, :services, feature_category: :planni
     let(:issue)  { create(:labeled_issue, project: project, labels: [bug, development], milestone: milestone1) }
     let(:params) { { board_id: board1.id, from_list_id: label_list1.id, to_list_id: label_list2.id } }
 
-    context 'from assignee to label list' do
+    context 'when moving from assignee to label list' do
       it 'does not unassign and adds label' do
         params = { board_id: board1.id, from_list_id: user_list1.id, to_list_id: label_list2.id }
         issue.assignees.push(user_list1.user)
@@ -198,7 +198,7 @@ RSpec.describe Boards::Issues::MoveService, :services, feature_category: :planni
       end
     end
 
-    context 'from assignee to backlog' do
+    context 'when moving from assignee to backlog' do
       it 'removes assignment and keeps milestone' do
         params = { board_id: board1.id, from_list_id: user_list1.id, to_list_id: backlog.id }
         issue.assignees.push(user_list1.user)
@@ -213,7 +213,7 @@ RSpec.describe Boards::Issues::MoveService, :services, feature_category: :planni
       end
     end
 
-    context 'from assignee to closed list' do
+    context 'when moving from assignee to closed list' do
       it 'keeps assignment and closes the issue' do
         params = { board_id: board1.id, from_list_id: user_list1.id, to_list_id: closed.id }
         issue.assignees.push(user_list1.user)
@@ -228,7 +228,7 @@ RSpec.describe Boards::Issues::MoveService, :services, feature_category: :planni
       end
     end
 
-    context 'from label list to assignee' do
+    context 'when moving from label list to assignee' do
       it 'assigns and does not remove label' do
         params = { board_id: board1.id, from_list_id: label_list1.id, to_list_id: user_list1.id }
 
@@ -241,7 +241,7 @@ RSpec.describe Boards::Issues::MoveService, :services, feature_category: :planni
       end
     end
 
-    context 'between two assignee lists' do
+    context 'when moving between two assignee lists' do
       it 'unassigns removal and assigns addition' do
         params = { board_id: board1.id, from_list_id: user_list1.id, to_list_id: user_list2.id }
         issue.assignees.push(user_list1.user)
@@ -268,7 +268,7 @@ RSpec.describe Boards::Issues::MoveService, :services, feature_category: :planni
     end
   end
 
-  shared_context 'custom status lifecycle setup' do
+  shared_context 'with custom status lifecycle setup' do
     let(:lifecycle) do
       create(:work_item_custom_lifecycle,
         namespace: group,
@@ -303,97 +303,61 @@ RSpec.describe Boards::Issues::MoveService, :services, feature_category: :planni
 
     subject(:move_issue) { described_class.new(parent, user, params).execute(issue) }
 
-    shared_examples 'updates the status' do
-      it 'updates the current status' do
+    shared_examples 'moves the issue to the expected status' do |from:, to:|
+      it "updates the current status and leaves the issue #{to}", :aggregate_failures do
+        expect(issue.reload.state).to eq(from)
+
         move_issue
-        expect(issue.reload.current_status.status).to eq(expected_status)
+        issue.reload
+
+        expect(issue.current_status.status).to eq(expected_status)
+        expect(issue.state).to eq(to)
       end
     end
 
-    shared_examples 'opens the issue' do
-      it 'opens the issue' do
-        expect { move_issue }
-          .to change { issue.reload.open? }
-          .from(false)
-          .to(true)
-      end
-    end
-
-    shared_examples 'closes the issue' do
-      it 'closes the issue' do
-        expect { move_issue }
-          .to change { issue.reload.closed? }
-          .from(false)
-          .to(true)
-      end
-    end
-
-    shared_examples 'keeps the issue closed' do
-      it 'keeps the issue closed' do
-        expect { move_issue }
-          .not_to change { issue.reload.closed? }
-
-        expect(issue.reload.closed?).to be_truthy
-      end
-    end
-
-    shared_examples 'keeps the issue open' do
-      it 'keeps the issue open' do
-        expect { move_issue }
-          .not_to change { issue.reload.open? }
-
-        expect(issue.reload.open?).to be_truthy
-      end
-    end
-
-    context 'from open/backlog to status list' do
+    context 'when moving from open/backlog to status list' do
       context 'when moving to open status list' do
         let(:params) { { board_id: board1.id, from_list_id: backlog.id, to_list_id: status_list2.id } }
         let(:expected_status) { status2 }
 
-        it_behaves_like 'updates the status'
-        it_behaves_like 'keeps the issue open'
+        it_behaves_like 'moves the issue to the expected status', from: 'opened', to: 'opened'
       end
 
       context 'when moving to closed status list' do
         let(:params) { { board_id: board1.id, from_list_id: backlog.id, to_list_id: status_list3.id } }
         let(:expected_status) { status3 }
 
-        it_behaves_like 'updates the status'
-        it_behaves_like 'closes the issue'
+        it_behaves_like 'moves the issue to the expected status', from: 'opened', to: 'closed'
       end
     end
 
-    context 'from open/backlog to closed list' do
+    context 'when moving from open/backlog to closed list' do
       let(:params) { { board_id: board1.id, from_list_id: backlog.id, to_list_id: closed.id } }
       let(:expected_status) { status3 }
 
-      it_behaves_like 'updates the status'
-      it_behaves_like 'closes the issue'
+      it_behaves_like 'moves the issue to the expected status', from: 'opened', to: 'closed'
     end
 
-    context 'from status list to open/backlog list' do
+    context 'when moving from status list to open/backlog list' do
       let(:expected_status) { status1 }
 
-      context 'from open (non-default) status list' do
+      context 'when moving from open (non-default) status list' do
         let!(:current_status) { create_current_status_for(issue, status2) }
         let(:params) { { board_id: board1.id, from_list_id: status_list2.id, to_list_id: backlog.id } }
 
-        it_behaves_like 'updates the status'
-        it_behaves_like 'keeps the issue open'
+        it_behaves_like 'moves the issue to the expected status', from: 'opened', to: 'opened'
       end
 
-      context 'from closed (non-default) status list' do
+      context 'when moving from closed (non-default) status list' do
         let(:issue) { create(:issue, :closed, project: project) }
         let!(:current_status) { create_current_status_for(issue, status4) }
         let(:params) { { board_id: board1.id, from_list_id: status_list4.id, to_list_id: backlog.id } }
 
-        it_behaves_like 'updates the status'
-        it_behaves_like 'opens the issue'
+        it_behaves_like 'moves the issue to the expected status', from: 'closed', to: 'opened'
       end
     end
 
-    context 'from closed to status list' do
+    context 'when moving from closed to status list' do
       let(:issue) { create(:issue, :closed, project: project) }
       let!(:current_status) { create_current_status_for(issue, status3) }
 
@@ -401,104 +365,94 @@ RSpec.describe Boards::Issues::MoveService, :services, feature_category: :planni
         let(:params) { { board_id: board1.id, from_list_id: closed.id, to_list_id: status_list1.id } }
         let(:expected_status) { status1 }
 
-        it_behaves_like 'updates the status'
-        it_behaves_like 'opens the issue'
+        it_behaves_like 'moves the issue to the expected status', from: 'closed', to: 'opened'
       end
 
       context 'when moving to closed status list' do
         let(:params) { { board_id: board1.id, from_list_id: closed.id, to_list_id: status_list4.id } }
         let(:expected_status) { status4 }
 
-        it_behaves_like 'updates the status'
-        it_behaves_like 'keeps the issue closed'
+        it_behaves_like 'moves the issue to the expected status', from: 'closed', to: 'closed'
       end
     end
 
-    context 'from closed to open list' do
+    context 'when moving from closed to open list' do
       let(:issue) { create(:issue, :closed, project: project) }
       let!(:current_status) { create_current_status_for(issue, status3) }
       let(:params) { { board_id: board1.id, from_list_id: closed.id, to_list_id: backlog.id } }
       let(:expected_status) { status1 }
 
-      it_behaves_like 'updates the status'
-      it_behaves_like 'opens the issue'
+      it_behaves_like 'moves the issue to the expected status', from: 'closed', to: 'opened'
     end
 
-    context 'from closed status list to closed list' do
+    context 'when moving from closed status list to closed list' do
       let(:issue) { create(:issue, :closed, project: project) }
       let!(:current_status) { create_current_status_for(issue, status4) }
       let(:params) { { board_id: board1.id, from_list_id: status_list4.id, to_list_id: closed.id } }
       let(:expected_status) { status3 }
 
-      it_behaves_like 'updates the status'
-      it_behaves_like 'keeps the issue closed'
+      it_behaves_like 'moves the issue to the expected status', from: 'closed', to: 'closed'
     end
 
-    context 'between two status lists' do
+    context 'when moving between two status lists' do
       context 'when moving to open status list' do
         let(:params) { { board_id: board1.id, from_list_id: status_list1.id, to_list_id: status_list2.id } }
         let(:expected_status) { status2 }
 
-        it_behaves_like 'updates the status'
-        it_behaves_like 'keeps the issue open'
+        it_behaves_like 'moves the issue to the expected status', from: 'opened', to: 'opened'
       end
 
       context 'when moving to closed status list' do
         let(:params) { { board_id: board1.id, from_list_id: status_list1.id, to_list_id: status_list3.id } }
         let(:expected_status) { status3 }
 
-        it_behaves_like 'updates the status'
-        it_behaves_like 'closes the issue'
+        it_behaves_like 'moves the issue to the expected status', from: 'opened', to: 'closed'
       end
     end
 
-    context 'from status to label list' do
+    context 'when moving from status to label list' do
       let!(:current_status) { create_current_status_for(issue, status2) }
       let(:params) { { board_id: board1.id, from_list_id: status_list2.id, to_list_id: label_list1.id } }
 
-      it 'keeps the existing current status' do
+      it 'keeps the existing current status and leaves the issue open', :aggregate_failures do
         move_issue
 
         expect(issue.reload.current_status.status).to eq(status2)
         expect(issue.labels).to contain_exactly(development)
+        expect(issue).to be_open
       end
-
-      it_behaves_like 'keeps the issue open'
     end
 
-    context 'from status to milestone list' do
+    context 'when moving from status to milestone list' do
       let!(:current_status) { create_current_status_for(issue, status2) }
       let(:params) { { board_id: board1.id, from_list_id: status_list2.id, to_list_id: milestone_list1.id } }
 
-      it 'keeps the existing current status' do
+      it 'keeps the existing current status and leaves the issue open', :aggregate_failures do
         move_issue
 
         expect(issue.reload.current_status.status).to eq(status2)
         expect(issue.milestone).to eq(milestone1)
+        expect(issue).to be_open
       end
-
-      it_behaves_like 'keeps the issue open'
     end
 
-    context 'from non-status to backlog/open list' do
+    context 'when moving from non-status to backlog/open list' do
       let!(:current_status) { create_current_status_for(issue, status2) }
       let(:params) { { board_id: board1.id, from_list_id: label_list1.id, to_list_id: backlog.id } }
 
-      it 'keeps the existing current status' do
+      it 'keeps the existing current status and leaves the issue open', :aggregate_failures do
         move_issue
 
         expect(issue.reload.current_status.status).to eq(status2)
+        expect(issue).to be_open
       end
-
-      it_behaves_like 'keeps the issue open'
     end
 
-    context 'from non-status to closed list' do
+    context 'when moving from non-status to closed list' do
       let(:params) { { board_id: board1.id, from_list_id: label_list1.id, to_list_id: closed.id } }
       let(:expected_status) { status3 }
 
-      it_behaves_like 'updates the status'
-      it_behaves_like 'closes the issue'
+      it_behaves_like 'moves the issue to the expected status', from: 'opened', to: 'closed'
     end
   end
 
@@ -562,7 +516,7 @@ RSpec.describe Boards::Issues::MoveService, :services, feature_category: :planni
       end
 
       context 'with custom statuses' do
-        include_context 'custom status lifecycle setup'
+        include_context 'with custom status lifecycle setup'
 
         it_behaves_like 'moving an issue to/from status lists', :work_item_custom_status
       end
@@ -588,6 +542,7 @@ RSpec.describe Boards::Issues::MoveService, :services, feature_category: :planni
         stub_licensed_features(
           board_assignee_lists: true,
           board_milestone_lists: true,
+          board_iteration_lists: true,
           board_status_lists: true,
           work_item_status: true
         )
@@ -602,7 +557,7 @@ RSpec.describe Boards::Issues::MoveService, :services, feature_category: :planni
       end
 
       context 'with custom statuses' do
-        include_context 'custom status lifecycle setup'
+        include_context 'with custom status lifecycle setup'
 
         it_behaves_like 'moving an issue to/from status lists', :work_item_custom_status
       end

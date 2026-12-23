@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Log system
 description: Access comprehensive logging and monitoring capabilities.
 ---
@@ -97,31 +97,31 @@ the included services:
 - The `logrotate` service built into GitLab [manages all other logs](https://docs.gitlab.com/omnibus/settings/logs/#logrotate).
   Their archived versions are compressed into `<original-name>.<number>.gz` files.
 
-| Log type                                        | Managed by logrotate    | Managed by svlogd/runit |
-|:------------------------------------------------|:------------------------|:------------------------|
-| [Alertmanager logs](#alertmanager-logs)         | {{< icon name="dotted-circle" >}} No  | {{< icon name="check-circle" >}} Yes  |
-| [Consul logs](#consul-logs)                     | {{< icon name="dotted-circle" >}} No  | {{< icon name="check-circle" >}} Yes  |
-| [crond logs](#crond-logs)                       | {{< icon name="dotted-circle" >}} No  | {{< icon name="check-circle" >}} Yes  |
-| [Gitaly](#gitaly-logs)                          | {{< icon name="check-circle" >}} Yes  | {{< icon name="check-circle" >}} Yes  |
-| [GitLab Exporter for Linux package installations](#gitlab-exporter-logs) | {{< icon name="dotted-circle" >}} No  | {{< icon name="check-circle" >}} Yes  |
-| [GitLab Pages logs](#pages-logs)                | {{< icon name="check-circle" >}} Yes  | {{< icon name="check-circle" >}} Yes  |
-| GitLab Rails                                    | {{< icon name="check-circle" >}} Yes  | {{< icon name="dotted-circle" >}} No  |
-| [GitLab Shell logs](#gitlab-shelllog)           | {{< icon name="check-circle" >}} Yes  | {{< icon name="dotted-circle" >}} No  |
-| [Grafana logs](#grafana-logs)                   | {{< icon name="dotted-circle" >}} No  | {{< icon name="check-circle" >}} Yes  |
-| [LogRotate logs](#logrotate-logs)               | {{< icon name="dotted-circle" >}} No  | {{< icon name="check-circle" >}} Yes  |
-| [Mailroom](#mail_room_jsonlog-default)          | {{< icon name="check-circle" >}} Yes  | {{< icon name="check-circle" >}} Yes  |
-| [NGINX](#nginx-logs)                            | {{< icon name="check-circle" >}} Yes  | {{< icon name="check-circle" >}} Yes  |
-| [Patroni logs](#patroni-logs)                   | {{< icon name="dotted-circle" >}} No  | {{< icon name="check-circle" >}} Yes  |
-| [PgBouncer logs](#pgbouncer-logs)               | {{< icon name="dotted-circle" >}} No  | {{< icon name="check-circle" >}} Yes  |
-| [PostgreSQL logs](#postgresql-logs)             | {{< icon name="dotted-circle" >}} No  | {{< icon name="check-circle" >}} Yes  |
-| [Praefect logs](#praefect-logs)                 | {{< icon name="dotted-circle" >}} Yes | {{< icon name="check-circle" >}} Yes  |
-| [Prometheus logs](#prometheus-logs)             | {{< icon name="dotted-circle" >}} No  | {{< icon name="check-circle" >}} Yes  |
-| [Puma](#puma-logs)                              | {{< icon name="check-circle" >}} Yes  | {{< icon name="check-circle" >}} Yes  |
-| [Redis logs](#redis-logs)                       | {{< icon name="dotted-circle" >}} No  | {{< icon name="check-circle" >}} Yes  |
-| [Registry logs](#registry-logs)                 | {{< icon name="dotted-circle" >}} No  | {{< icon name="check-circle" >}} Yes  |
-| [Sentinel logs](#sentinel-logs)                 | {{< icon name="dotted-circle" >}} No  | {{< icon name="check-circle" >}} Yes  |
-| [Sidekiq logs](#sidekiq-logs)                   | {{< icon name="dotted-circle" >}} No  | {{< icon name="check-circle" >}} Yes  |
-| [Workhorse logs](#workhorse-logs)               | {{< icon name="check-circle" >}} Yes  | {{< icon name="check-circle" >}} Yes  |
+| Log type                                                                 | Managed by logrotate | Managed by svlogd/runit |
+|:-------------------------------------------------------------------------|:---------------------|:------------------------|
+| [Alertmanager logs](#alertmanager-logs)                                  | {{< no >}}           | {{< yes >}} |
+| [Consul logs](#consul-logs)                                              | {{< no >}}           | {{< yes >}} |
+| [crond logs](#crond-logs)                                                | {{< no >}}           | {{< yes >}} |
+| [Gitaly](#gitaly-logs)                                                   | {{< yes >}}          | {{< yes >}} |
+| [GitLab Exporter for Linux package installations](#gitlab-exporter-logs) | {{< no >}}           | {{< yes >}} |
+| [GitLab Pages logs](#pages-logs)                                         | {{< yes >}}          | {{< yes >}} |
+| GitLab Rails                                                             | {{< yes >}}          | {{< no >}}  |
+| [GitLab Shell logs](#gitlab-shelllog)                                    | {{< yes >}}          | {{< no >}}  |
+| [Grafana logs](#grafana-logs)                                            | {{< no >}}           | {{< yes >}} |
+| [LogRotate logs](#logrotate-logs)                                        | {{< no >}}           | {{< yes >}} |
+| [Mailroom](#mail_room_jsonlog-default)                                   | {{< yes >}}          | {{< yes >}} |
+| [NGINX](#nginx-logs)                                                     | {{< yes >}}          | {{< yes >}} |
+| [Patroni logs](#patroni-logs)                                            | {{< no >}}           | {{< yes >}} |
+| [PgBouncer logs](#pgbouncer-logs)                                        | {{< no >}}           | {{< yes >}} |
+| [PostgreSQL logs](#postgresql-logs)                                      | {{< no >}}           | {{< yes >}} |
+| [Praefect logs](#praefect-logs)                                          | {{< yes >}}          | {{< yes >}} |
+| [Prometheus logs](#prometheus-logs)                                      | {{< no >}}           | {{< yes >}} |
+| [Puma](#puma-logs)                                                       | {{< yes >}}          | {{< yes >}} |
+| [Redis logs](#redis-logs)                                                | {{< no >}}           | {{< yes >}} |
+| [Registry logs](#registry-logs)                                          | {{< no >}}           | {{< yes >}} |
+| [Sentinel logs](#sentinel-logs)                                          | {{< no >}}           | {{< yes >}} |
+| [Sidekiq logs](#sidekiq-logs)                                            | {{< no >}}           | {{< yes >}} |
+| [Workhorse logs](#workhorse-logs)                                        | {{< yes >}}          | {{< yes >}} |
 
 For more information on the services that generate these logs, see the [GitLab architecture overview](../../development/architecture.md).
 
@@ -217,6 +217,8 @@ seconds:
 - `queue_duration_s`: Total time the request was queued inside GitLab Workhorse
 - `view_duration_s`: Total time inside the Rails views
 - `db_duration_s`: Total time to retrieve data from PostgreSQL
+- `db_write_payload_bytes`: Approximate size of the write statements sent to PostgreSQL
+- `db_<database>_write_payload_bytes`: Approximate size of the write statements sent to a database, such as `main` or `ci`
 - `cpu_s`: Total time spent on CPU
 - `gitaly_duration_s`: Total time by Gitaly calls
 - `gitaly_calls`: Total number of calls made to Gitaly
@@ -235,20 +237,100 @@ seconds:
 - `pid`: The worker's Linux process ID (changes when workers restart)
 - `worker_id`: The worker's logical ID (does not change when workers restart)
 
+[In GitLab 19.7 and later](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/269663),
+the `db_write_payload_bytes` and `db_<database>_write_payload_bytes` fields show approximately
+how much data a request or a Sidekiq job sent to PostgreSQL in write statements.
+A write statement is any statement that is not a plain `SELECT`, such as `INSERT`, `UPDATE`,
+`DELETE`, and `SELECT ... FOR UPDATE`.
+
+To calculate these fields, GitLab measures each write statement as follows:
+
+- The size of the SQL text and the bind values counts.
+- The comment that GitLab adds to each query does not count.
+- A binary value that is written into the SQL text, instead of sent as a bind value,
+  counts at about twice its raw size.
+
+These fields do not measure write load.
+For example, an `UPDATE` that changes many rows can be a short statement.
+
+A request or job that ran no write statements has none of these fields.
+
+> [!flag]
+> The availability of the `db_write_payload_bytes` and `db_<database>_write_payload_bytes` fields
+> is controlled by the `log_db_write_bytes` feature flag. This flag is disabled by default.
+
 User clone and fetch activity using HTTP transport appears in the log as `action: git_upload_pack`.
 
-In addition, the log contains the originating IP address,
+In addition, the log contains the originating IP address
 (`remote_ip`), the user's ID (`user_id`), and username (`username`).
 
 Some endpoints (such as `/search`) may make requests to Elasticsearch if using
 [advanced search](../../user/search/advanced_search.md). These
-additionally log `elasticsearch_calls` and `elasticsearch_call_duration_s`,
+additionally log `elasticsearch_calls` and `elasticsearch_duration_s`,
 which correspond to:
 
 - `elasticsearch_calls`: Total number of calls to Elasticsearch
 - `elasticsearch_duration_s`: Total time taken by Elasticsearch calls
 - `elasticsearch_timed_out_count`: Total number of calls to Elasticsearch that
   timed out and therefore returned partial results
+
+Search requests also log `meta.search.request_id`, a UUID that identifies a single
+search request. The same value is sent as the `property` of the `perform_search` and
+`click_search_result` events, so a result click can be attributed to the search that
+returned it. Requests that log no `meta.search.request_id` emitted no `perform_search`
+event.
+
+Requests that read or write secrets with the [GitLab Secrets Manager](../../ci/secrets/secrets_manager/_index.md)
+additionally log `openbao_calls` and `openbao_duration_s`, which correspond to:
+
+- `openbao_calls`: Total number of calls to OpenBao
+- `openbao_duration_s`: Total time taken by OpenBao calls
+
+Requests that call the Identity and Access Management (IAM) services over gRPC
+additionally log `iam_service_calls` and `iam_service_duration_s`, which correspond to:
+
+- `iam_service_calls`: Total number of gRPC calls to the IAM auth and data access services
+- `iam_service_duration_s`: Total time taken by those calls
+
+[In GitLab 19.6 and later](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267120), requests that
+query [ClickHouse](../../integration/clickhouse.md) additionally log:
+
+- `clickhouse_queries_count`: Total number of ClickHouse queries
+- `clickhouse_rows_read`: Total number of rows ClickHouse read to answer those queries
+- `clickhouse_bytes_read`: Total number of bytes ClickHouse read to answer those queries
+- `clickhouse_duration_s`: Total time taken by ClickHouse queries
+- `clickhouse_read_duration_s`: Time taken by queries run with `ClickHouse::Client.select`
+  (GitLab 19.7 and later)
+- `clickhouse_execute_duration_s`: Time taken by all other queries, such as inserts and
+  `ClickHouse::Client.execute` calls (GitLab 19.7 and later)
+
+[In GitLab 19.5 and later](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/256645), requests that
+the LabKit rate limiter evaluates also log `rate_limit_state`. The field is added to the
+per-request structured logs, including `production_json.log` and `api_json.log`.
+The field is an array of strings with the format `<limiter>:<rule>:<result>`.
+The array has an entry for each rate limit rule that counted the request or ended the check. For example:
+
+```json
+"rate_limit_state": ["rack_request:unauthenticated_api:log"]
+```
+
+`<result>` is one of:
+
+- `allow`: The request did not exceed the limit of the rule.
+- `log`: The request exceeded the limit of a rule that only logs, like a throttle in
+  [dry run mode](../settings/user_and_ip_rate_limits.md#try-out-throttling-settings-before-enforcing-them).
+  GitLab does not block the request.
+- `block`: The request exceeded the limit of a rule that can block requests.
+  This result does not always mean that GitLab rejected the request.
+- `banned`: The request exceeded the limit of a rule that bans the client.
+- `skip`: A rule ended the rate limit check without counting the request
+  (for example, because the request bypassed the rate limiter).
+
+Requests that produce no LabKit rule result do not log `rate_limit_state`.
+A missing field means that no rule produced a result for the request, not that telemetry failed.
+
+The legacy `Rack::Attack` rate limiter does not log `rate_limit_state`.
+For its events, see [`auth.log`](#authlog).
 
 ActionCable connection and subscription events are also logged to this file and they follow the
 previous format. The `method`, `path`, and `format` fields are not applicable, and are always empty.
@@ -300,7 +382,6 @@ The ActionCable connection or channel class is used as the `controller`.
   "gitaly_duration_s":0.16,
   "redis_calls":115,
   "redis_duration_s":0.13,
-  "correlation_id":"O1SdybnnIq7",
   "cpu_s":17.50,
   "db_duration_s":0.08,
   "view_duration_s":2.39,
@@ -461,6 +542,27 @@ and project deletion. For example:
 }
 ```
 
+## `redacted_search_results.log`
+
+The `redacted_search_results.log` file records search results that GitLab
+removes because the searching user cannot read them.
+When GitLab filters out at least one result, it writes an `ERROR` entry.
+Use this log to investigate
+results excluded from a search.
+
+This log is located:
+
+- In the `/var/log/gitlab/gitlab-rails/redacted_search_results.log` file on Linux package installations.
+- In the `/home/git/gitlab/log/redacted_search_results.log` file on self-compiled installations.
+- On the Webservice pods under the `subcomponent="redacted_search_results"` key on Helm chart installations.
+
+Each JSON entry includes a `filtered` array that identifies excluded results
+by object class, ID, and the permission checked.
+It also includes the search `query` and search context, such as the search
+type, level, scope, group ID, and project ID.
+Because queries can contain sensitive information, restrict access to this
+log and review its contents before sharing it.
+
 ## `integrations_json.log`
 
 This log is located:
@@ -616,6 +718,22 @@ file. For example:
 }
 ```
 
+Jobs enqueued by a request, or by another job, share the `correlation_id` of that request or job.
+The `correlation_duration_s` field is the time in seconds since the root request or job of that chain
+started, so a filter like `correlation_duration_s > 3600` finds jobs that belong to a long-running chain.
+The start time does not cross HTTP or gRPC calls, so a chain that passes through a request, for example
+when a job pushes to a repository and Gitaly calls the internal API, starts a new measurement at that request.
+The `correlation_depth` field is the depth of the job in that chain. A job enqueued by a request, or outside
+one, has depth 1, and a job enqueued by another job is one deeper than that job, so a filter like
+`correlation_depth > 100` finds jobs that keep enqueueing themselves.
+Sidekiq pushes retried, deferred, and scheduled jobs again, and both fields keep their values across such a
+push. The duration therefore includes retry backoff and the delay of a scheduled job, and the depth of the
+job does not change.
+
+> [!flag]
+> The availability of `correlation_duration_s` and `correlation_depth` is controlled by the
+> `log_correlation_duration` feature flag. This flag is disabled by default.
+
 Instead of JSON logs, you can opt to generate text logs for Sidekiq. For example:
 
 ```plaintext
@@ -723,7 +841,7 @@ Example log entries for `/var/log/gitlab/gitaly/current`:
 
 This file is in `/var/log/gitlab/gitaly/current` and is produced by [runit](https://smarden.org/runit/).
 `runit` is packaged with the Linux package and a brief explanation of its purpose
-is available [in the Linux package documentation](https://docs.gitlab.com/omnibus/architecture/#runit).
+is available [in the Linux package documentation](https://docs.gitlab.com/omnibus/development/architecture/#runit).
 
 ### `grpc.log`
 
@@ -855,10 +973,140 @@ This file contains the JSON version of the logs in `auth.log`, for example:
     "message":"Rack_Attack",
     "env":"blocklist",
     "remote_ip":"x.x.x.x",
-    "request_method":"GET",
+    "method":"GET",
     "path":"/group/project.git/info/refs?service=git-upload-pack"
 }
 ```
+
+### `Rate_Limit_Block` messages
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/258338) in GitLab 19.4.8 and 19.5.
+- `remote_ip`, `path`, and `method` fields [added](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/265941) in GitLab 19.4.8, 19.5.6, and 19.6.
+- `endpoint_id` and `feature_category` fields [added](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/270792) in GitLab 19.8 [with a feature flag](../feature_flags/_index.md) named `rate_limiter_endpoint_block_summary`. Disabled by default.
+- [Enabled on GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/work_items/638075) in GitLab 19.8.
+
+{{< /history >}}
+
+When the LabKit rate limiter blocks a request, GitLab returns a `429` status code
+before the request reaches a controller or an API endpoint.
+`production_json.log` and `api_json.log` have no entry for the blocked request.
+Instead, GitLab logs a `Rate_Limit_Block` message to `auth_json.log`.
+
+To limit the log volume, GitLab does not log a message for every blocked request.
+GitLab logs a message only when the request count of a rule reaches one of these values:
+
+- One more than the limit.
+- Two, four, eight, or a higher power of two times the limit.
+
+For example, for a limit of 60 requests each hour, GitLab logs a message for requests 61, 120, 240, and 480 in that hour.
+The count is separate for each client that the rule counts, as shown in the `counted_by` field.
+
+For example:
+
+```json
+{
+    "severity":"ERROR",
+    "time":"2026-10-30T09:21:14.512Z",
+    "correlation_id":"01JBRZ6Q7J5Y0T8V2N4K6M8P0R",
+    "message":"Rate_Limit_Block",
+    "status":429,
+    "matched":"throttle_unauthenticated_api",
+    "rule":"unauthenticated_api",
+    "endpoint_id":"GET /api/:version/projects",
+    "feature_category":"groups_and_projects",
+    "remote_ip":"x.x.x.x",
+    "path":"/api/v4/projects",
+    "method":"GET",
+    "limit":500,
+    "period_s":60,
+    "count":501,
+    "counted_by":{"ip":"x.x.x.x"},
+    "rate_limit_state":["rack_request:unauthenticated_api:block"]
+}
+```
+
+The message has these fields:
+
+| Field              | Description |
+| ------------------ | ----------- |
+| `severity`         | Always `ERROR`. |
+| `time`             | Time that GitLab logged the message, in UTC. |
+| `correlation_id`   | Correlation ID of the blocked request that GitLab logged. |
+| `message`          | Always `Rate_Limit_Block`. |
+| `status`           | Always `429`. |
+| `matched`          | Name of the throttle that blocked the request. For a rule with no throttle, the name of the rule. The `Rack_Attack` message uses the same field name. |
+| `rule`             | Name of the LabKit rule that blocked the request. |
+| `endpoint_id`      | Endpoint that the request was for. The same values as the `endpoint_id` field of a `rate_limit_block_summary` message, except `other`. Present only when the `rate_limiter_endpoint_block_summary` feature flag is enabled. |
+| `feature_category` | Feature category of the endpoint. `unknown` when the endpoint has no feature category, and for every message with an `endpoint_id` of `unknown`. Present only when the `rate_limiter_endpoint_block_summary` feature flag is enabled. |
+| `remote_ip`        | IP address of the client. GitLab logs this field for every rule, also for rules that count requests by requester. |
+| `path`             | Path of the request, without the query string. If GitLab is installed under a relative URL, the path does not include the relative URL. The `path` field of a `Rack_Attack` message includes both. |
+| `method`           | HTTP method of the request. |
+| `limit`            | Number of requests that the rule allows in each period. |
+| `period_s`         | Length of the period, in seconds. |
+| `count`            | Number of requests that the rule counted for this client in the current period. |
+| `counted_by`       | Values that the rule counts requests by, for example `ip` for a rule that counts by IP address. For a rule that counts by authenticated requester, the field contains `requester_type` (`user` or `deploy_token`) and `requester_id`. Some rules count by other values, such as `aid`. For an IPv6 client, the `ip` value can be the network of the client instead of its exact address. |
+| `rate_limit_state` | Rate limit rules that counted the request or ended the check. The format is the same as the `rate_limit_state` field in `production_json.log`. |
+
+To find the requests that GitLab blocked for a user or an IP address:
+
+1. In `auth_json.log`, search for `Rate_Limit_Block` messages in the time period of the problem.
+1. Filter the messages by `counted_by`, `remote_ip`, or `path`.
+
+GitLab does not log most blocked requests, so most blocked requests have no `Rate_Limit_Block` message.
+If you search for the `correlation_id` of a blocked request, you find a `Rate_Limit_Block` message only if GitLab logged that request.
+
+### `rate_limit_block_summary` messages
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268019) in GitLab 19.6 [with a feature flag](../feature_flags/_index.md) named `rate_limiter_endpoint_block_summary`. Disabled by default.
+- [Enabled on GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/work_items/638075) in GitLab 19.6.
+- `feature_category` field [added](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/270781) in GitLab 19.7.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+Each Puma worker counts the requests that the LabKit rate limiter blocks, by endpoint and rule.
+About every 15 minutes, the worker logs one `rate_limit_block_summary` message to `auth_json.log`
+for each endpoint and rule that it blocked requests for.
+When a worker stops gracefully, it logs the counts it has left.
+
+Each message has the counts of one worker only.
+To get the number of blocked requests for an endpoint, add the `block_count` values of all messages in the time period.
+
+Each worker counts up to five endpoint and rule pairs in each period.
+The worker counts the blocks for any other pair in one message, with `endpoint_id` and `rate_limit_rule` set to `other`.
+
+For example:
+
+```json
+{
+    "severity":"INFO",
+    "time":"2026-11-05T09:25:00.104Z",
+    "message":"rate_limit_block_summary",
+    "endpoint_id":"GET /api/:version/projects",
+    "rate_limit_rule":"unauthenticated_api",
+    "feature_category":"groups_and_projects",
+    "block_count":42
+}
+```
+
+The message has these fields:
+
+| Field              | Description |
+| ------------------ | ----------- |
+| `severity`         | Always `INFO`. |
+| `time`             | Time that GitLab logged the message, in UTC. |
+| `message`          | Always `rate_limit_block_summary`. |
+| `endpoint_id`      | Endpoint that the blocked requests were for. `unknown` when GitLab cannot find the endpoint without a database lookup, such as for project and group pages, and for an API path with no endpoint. `other` for the blocks of pairs over the limit of five. |
+| `rate_limit_rule`  | Name of the LabKit rule that blocked the requests. The same value as the `rule` field of a `Rate_Limit_Block` message. `other` for the blocks of pairs over the limit of five. |
+| `feature_category` | Feature category of the endpoint. `unknown` when the endpoint has no feature category, and for every message with an `endpoint_id` of `unknown`. Not present in the message for `other`. |
+| `block_count`      | Number of requests that the rule blocked for this endpoint on this worker since the worker's previous message. |
 
 ## `graphql_json.log`
 
@@ -898,7 +1146,7 @@ This file logs the progress of [database migrations](../raketasks/maintenance.md
 
 This log is located:
 
-- In the `/var/log/gitlab/mailroom/current` file on Linux package installations.
+- In the `/var/log/gitlab/mailroom/mail_room_json.log` file on Linux package installations.
 - In the `/home/git/gitlab/log/mail_room_json.log` file on self-compiled installations.
 
 This structured log file records internal activity in the `mail_room` gem.
@@ -913,7 +1161,7 @@ This log is located:
 - In the `/home/git/gitlab/log/web_hooks.log` file on self-compiled installations.
 - On the Sidekiq pods under the `subcomponent="web_hooks"` key on Helm chart installations.
 
-The back-off, disablement, and re-enablement events for Webhook are recorded in this file. For example:
+The back-off, disablement, and re-enablement events for webhooks are recorded in this file. For example:
 
 ```json
 {"severity":"INFO","time":"2020-11-24T02:30:59.860Z","hook_id":12,"action":"backoff","disabled_until":"2020-11-24T04:30:59.860Z","recent_failures":2}
@@ -927,7 +1175,7 @@ Reconfigure log files are in `/var/log/gitlab/reconfigure` for Linux package ins
 don't have reconfigure logs. A reconfigure log is populated whenever `gitlab-ctl reconfigure` is run manually or as part
 of an upgrade.
 
-Reconfigure logs files are named according to the UNIX timestamp of when the reconfigure
+Reconfigure log files are named according to the UNIX timestamp of when the reconfigure
 was initiated, such as `1509705644.log`
 
 ## `sidekiq_exporter.log` and `web_exporter.log`
@@ -989,7 +1237,7 @@ This log is located:
 ### `zoekt.log` fields
 
 Entries from the periodic metrics cron job are distinguished by the `metric`
-field (`node_metrics` or `indices_metrics`). Per-request log entries do not
+field (`node_metrics`, `indices_metrics`, or `enabled_namespaces_metrics`). Per-request log entries do not
 carry a `metric` field and instead append the Zoekt fields documented below
 to whichever Rails request or Sidekiq job log line they were captured in.
 
@@ -1018,6 +1266,17 @@ flat key name with dots, not a nested object path.
 | Field | Type | Description |
 |:------|:-----|:------------|
 | `meta.zoekt.with_stale_used_storage_bytes_updated_at` | Integer | Number of Zoekt indices whose `used_storage_bytes` value has not been updated recently |
+
+#### Enabled namespaces metrics entries (`metric: enabled_namespaces_metrics`)
+
+These entries are emitted once per metrics collection cycle.
+
+The key `meta.zoekt.enabled_namespaces_without_replicas` is a literal
+flat key name with dots, not a nested object path.
+
+| Field | Type | Description |
+|:------|:-----|:------------|
+| `meta.zoekt.enabled_namespaces_without_replicas` | Integer | Number of namespaces enabled for exact code search that have no Zoekt replicas and are waiting for rollout |
 
 #### Per-request fields
 
@@ -1205,21 +1464,325 @@ The log file is located at:
 
 {{< details >}}
 
-- Tier: Premium, Ultimate
+- Tier: Free, Premium, Ultimate
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
 
 The `mcp.log` file logs information related to the
-[GitLab MCP server](../../user/gitlab_duo/model_context_protocol/mcp_server.md). Logging includes
-MCP server availability denials, with a `denial_reason` field that explains why a request was
-refused.
+[GitLab MCP server](../../user/model_context_protocol/mcp_server.md).
 
-The log file is located at:
+This log is located in the following locations:
 
-- In the `/var/log/gitlab/gitlab-rails/mcp.log` file on Linux package installations.
-- In the `/home/git/gitlab/log/mcp.log` file on self-compiled installations.
+- The `/var/log/gitlab/gitlab-rails/mcp.log` file on Linux package installations.
+- The `/home/git/gitlab/log/mcp.log` file on self-compiled installations.
 - On the Webservice pods under the `subcomponent="mcp"` key on Helm chart installations.
+
+### Tool call fields
+
+{{< history >}}
+
+- `read_only` field for tool calls [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278207) in GitLab 19.7.
+- `gitaly_calls` and `gitaly_duration_s` fields for tool calls [added](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/271952) in GitLab 19.7.
+- `redis_calls`, `redis_duration_s`, and other Redis fields for tool calls [added](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/277059) in GitLab 19.7.
+
+{{< /history >}}
+
+Each tool call logs one line with `event_name` set to `tools_call`, `message` set to
+`MCP tool call`, and `ai_component` set to `mcp_server`.
+
+The line has a `tool_status` field that records how the call ended:
+
+| `tool_status` | Field description |
+| --- | --- |
+| `ok` | The tool ran successfully. |
+| `bad_request` | The agent sent missing, malformed, or invalid arguments or tool requirements, or requested an unknown or invalid tool version. GitLab also uses it when the call names too many projects or groups to check tool governance rules. |
+| `unauthorized` | The user lacks access to the resource, or a [tool governance](../../user/ai-governance/tool-governance.md) rule denied the tool. GitLab also uses it when it refuses the GitLab Duo session that the token is bound to. The message returned to the agent might say the resource was not found. |
+| `not_found` | The tool or resource does not exist, the resource is inaccessible, or read-only mode refused the tool. |
+| `rate_limited` | A rate limit throttled the call, either a limit on the tool itself or on the API endpoint it runs. This applies to every tool. Before this status existed, these calls were logged as `error`. |
+| `error` | A backend or downstream failure, or a failure the tool could not categorize. |
+
+Calls to tools that run a REST API route also include a `status` field with the HTTP status code
+that the route returned, for example `404`. Unlike `tool_status`, which groups outcomes into
+categories, `status` is the exact HTTP status code. The route runs inside the MCP request, so it has
+no `api_json.log` line of its own. The MCP request is logged once in `api_json.log` as a `POST`
+to `/api/:version/mcp`.
+
+GitLab records `error_type` when it rejects the call before the tool runs, or when the tool
+raises an exception that it does not handle.
+The value is the full class name of the exception, for example `API::Mcp::Handlers::CallTool::ToolDeniedError`.
+The following errors set `error_type`:
+
+- An unknown tool or a tool refused by read-only mode.
+- An unknown or invalid tool version, or invalid tool requirements.
+- A call that names too many projects or groups for GitLab to check tool governance rules.
+- A denial by a tool governance rule.
+- A refused GitLab Duo session.
+- An exception that the tool does not handle.
+
+Tools handle most invalid arguments and unexpected exceptions themselves, and return an error response.
+These calls have `tool_status` set to `bad_request` or `error`, and no `error_type`.
+GitLab reports unexpected exceptions to the error tracking service, whether or not the tool handles them.
+
+Tool calls also record a `gl_root_namespace_id` field with the ID of the top-level namespace
+of the project or group that the tool call targets. The field is empty if the tool does not target
+a project or group. The field is also empty if GitLab cannot find the project or group that the
+tool call names, for example because it does not exist or the lookup failed.
+The field is also empty when the caller cannot read the project or group.
+GitLab Community Edition always leaves the field empty.
+
+The `initialize` and `tools_call` lines include `mcp_client_name` and `mcp_client_version` fields when the
+MCP client identifies itself. The values come from the `clientInfo` in the request `_meta`, or from
+the first product token of the `User-Agent` header, for example `Cursor/1.0.0`. The `initialize`
+line also has `declared_client_name` and `declared_client_version` fields from the `clientInfo` in
+the request. The values are reported by the client and are not verified. Each value is truncated
+to 64 characters.
+
+Calls to tools that run one of several underlying tools, such as `search` or `save_merge_request`,
+also include a `dispatched_tool_name` field. It records which underlying tool handled the call,
+for example `gitlab_search_in_project`.
+
+When a tool runs database queries, the `tools_call` line includes database fields that count only
+the queries the tool ran. Queries for authentication and tool lookup are not included.
+The fields have the same names as in `api_json.log`, for example `db_count`, `db_main_count`, and
+`db_main_duration_s`. `db_duration_s` is the total query time across all databases.
+Fields whose value did not change are left out. The `*_txn_max_duration_s` fields are always
+left out, because they hold the longest transaction in the whole request.
+Calls that GitLab rejects before the tool runs have no database fields.
+
+Tools that read from Gitaly, such as tools for files, diffs, commits, and merge conflicts,
+add the following fields:
+
+- `gitaly_calls`, which is the number of Gitaly calls the tool made.
+- `gitaly_duration_s`, which is the total time in seconds.
+
+The fields have the same names as in `api_json.log`.
+Both fields are absent when:
+
+- The tool made no Gitaly calls.
+- GitLab rejects the call before the tool runs.
+
+When a tool uses Redis, the `tools_call` line includes Redis fields that cover only the Redis
+calls the tool made. The fields don't include Redis calls made before the tool runs.
+The fields have the same names as in `api_json.log`, for example `redis_calls`,
+`redis_duration_s`, and per-instance fields such as `redis_cache_calls`.
+GitLab leaves out fields whose value did not change.
+Calls that GitLab rejects before the tool runs have no Redis fields.
+
+For tool calls from a GitLab Duo Agent Platform session, the `tools_call` line has a `meta.duo_workflow_id`
+field with the session ID. Workhorse reports this value, and GitLab does not verify it.
+
+The `tools_call` line also has these fields:
+
+| Field | Value |
+| --- | --- |
+| `tool_name` | The tool name the client called. GitLab first removes the prefix that the `X-Gitlab-Mcp-Server-Tool-Name-Prefix` header sets. |
+| `canonical_tool_name` | The tool that the alias resolves to. Present only when `tool_name` is an alias. |
+| `tool_version` | The version of the tool that GitLab selected for the call. Empty when GitLab cannot find the tool or the requested version. |
+| `requested_tool_version` | The version the client pinned in `_meta["com.gitlab/tool_requirements"]`. GitLab truncates the value to 255 characters. |
+| `read_only` | The string `true` when `X-Gitlab-Mcp-Server-Read-Only` enables read-only mode for the call, otherwise `false`. |
+| `request_id` | The JSON-RPC request `id`. |
+| `duration_s` | How long the tool ran, in seconds. For a call that GitLab rejects before the tool runs, how long GitLab took to reject it. |
+| `argument_keys` | The names of the arguments the client sent. This field does not contain the values. |
+| `normalized_arguments` | A list of the changes GitLab made to arguments before the tool ran. A renamed argument has the form `from->to`. For example `id->project_id` or `id:gid->work_item_iid`. A changed type has the form `argument:from->to`. For example, `project_id:integer->string`. Present only when GitLab changes an argument. |
+| `gl_user_id` | The ID of the user who made the call. |
+
+### Expanded logging
+
+{{< details >}}
+
+- Tier: Premium, Ultimate
+- Offering: GitLab.com, GitLab Self-Managed
+
+{{< /details >}}
+
+Expanded logging adds the argument values and error messages of a tool call to its `tools_call` line.
+
+Prerequisites:
+
+- On GitLab Self-Managed, an administrator must turn on expanded logging for the instance.
+  The steps are in the next topic.
+- On GitLab.com, the top-level group of the project or group that the call targets must
+  [share usage data with GitLab](../../user/gitlab_duo/data_usage.md#share-group-usage-data-with-gitlab).
+
+On GitLab.com, GitLab can also turn on expanded logging for a user.
+
+The `tools_call` line has the following fields when expanded logging is on:
+
+- `arguments`: The argument names and values.
+- `error_message`: The error message.
+  GitLab logs it for the same errors that set `error_type`.
+
+In `arguments`, GitLab replaces a value with `[FILTERED]` when the argument name is on a built-in list
+of sensitive names.
+For example, the list matches:
+
+- Names that contain `password`, `secret`, `search`, or `content`.
+- Names that end in `token` or `key`.
+- The names `title`, `description`, `body`, `query`, `note`, `text`, `message`, and `output`.
+
+The list matches names only, including the names of nested keys.
+GitLab logs the values of arguments with other names, even when a value contains sensitive data.
+
+The `arguments` field shows the arguments after GitLab changes arguments that use an older format or a mismatched ID type.
+For a tool that runs one of several underlying tools, the field shows the arguments that GitLab
+passed to the underlying tool.
+The names can differ from `argument_keys`.
+
+#### Turn on expanded logging on GitLab Self-Managed
+
+Turn on expanded logging to add argument values and error messages to `tools_call` lines.
+The {{< ui text="AiPowered|Enable AI logs" >}} setting applies to the whole instance.
+The setting also turns on expanded logging for other AI features, for example prompts and responses in `llm.log`.
+
+Prerequisites:
+
+- Administrator access.
+
+To turn on expanded logging:
+
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="GitLab Duo" >}}.
+1. Select {{< ui text="AiPowered|Change configuration" >}}.
+1. Under {{< ui text="AiPowered|Enable AI logs" >}}, select the {{< ui text="AiPowered|Capture detailed information about AI-related activities and requests." >}} checkbox.
+1. Select {{< ui text="Save changes" >}}.
+
+### Request and session events
+
+In addition to `tools_call` lines, the MCP server logs these events.
+
+#### Access denied
+
+When the MCP server is not available to a user, GitLab logs a line with `event_name` set to
+`permission_denied`, `message` set to `MCP server not available`, and `ai_component` set to `mcp_server`.
+GitLab then rejects the request.
+The line has these fields:
+
+| Field | Value |
+| --- | --- |
+| `denial_reason` | Why GitLab rejected the request. `instance_setting_disabled` on GitLab Self-Managed and GitLab Dedicated, when the MCP server is turned off for the instance. `no_enabled_namespace` on GitLab.com, when none of the user's top-level groups has the MCP server turned on. |
+| `gl_user_id` | The ID of the user who made the request. |
+
+#### Initialize
+
+When GitLab accepts an `initialize` request, it logs a line with `event_name` set to `initialize`,
+`message` set to `MCP initialize`, and `ai_component` set to `mcp_server`.
+GitLab does not log a line when it rejects the request, for example for a missing or unsupported protocol version.
+In addition to the `mcp_client_name`, `mcp_client_version`, `declared_client_name`, and
+`declared_client_version` fields, the line has these fields:
+
+| Field | Value |
+| --- | --- |
+| `requested_protocol_version` | The MCP protocol version that the client requested. |
+| `protocol_version` | The MCP protocol version that GitLab answered with. |
+| `server_instructions_sent` | The boolean `true` when GitLab sent server instructions to the client, otherwise `false`. |
+| `gl_user_id` | The ID of the user who made the request. |
+
+#### Tool list
+
+When a client lists the available tools, GitLab logs a line with `event_name` set to `tools_list`,
+`message` set to `MCP tools list`, and `ai_component` set to `mcp_server`.
+The line has these fields:
+
+| Field | Value |
+| --- | --- |
+| `tool_count` | The number of tools returned to the client. |
+| `gl_user_id` | The ID of the user who made the request. |
+| `toolset_source` | How the client chose tool groups. `default` when the `X-Gitlab-Enabled-Mcp-Server-Toolsets` header is empty or missing, `all` when the header includes `all`, and `explicit` in all other cases. |
+| `requested_toolsets` | The names of the requested tool groups, sorted and separated by commas. Present only when `toolset_source` is `explicit`. |
+| `read_only` | The string `true` when the read-only header restricts listing and calls, otherwise `false`. |
+| `tools_header_present` | The string `true` when the `X-Gitlab-Enabled-Mcp-Server-Tools` header names at least one tool, otherwise `false`. |
+
+When `toolset_source` is `default` and `tools_header_present` is `true`, GitLab returns only the
+tools that the `X-Gitlab-Enabled-Mcp-Server-Tools` header names.
+
+Expanded logging does not add fields to this line.
+If the `X-Gitlab-Enabled-Mcp-Server-Tools` header names tools that GitLab does not recognize, GitLab also logs a warning with `message` set to
+`Unknown MCP tool names in allowed_tools`, and the unrecognized names in a `names` field.
+GitLab does not recognize Orbit tool names unless the request selects the `orbit` tool group.
+
+If the `X-Gitlab-Enabled-Mcp-Server-Toolsets` header includes a name GitLab does not recognize,
+GitLab logs one warning with `message` set to `Ignoring unknown MCP toolsets` and the unrecognized
+names in a `names` field.
+GitLab writes this warning when it continues with the recognized toolsets, and when every name is
+unrecognized and the request returns `400 Bad Request`.
+The `tools_list` line is not written for that failed request.
+`tools/call` ignores the toolsets header, so a tool call does not write this warning.
+
+#### GitLab Duo session refused
+
+{{< details >}}
+
+- Tier: Premium, Ultimate
+- Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
+
+{{< /details >}}
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266252) in GitLab 19.6 [with a feature flag](../feature_flags/_index.md) named `duo_mcp_server_governance_rule_enforcement`. Enabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+GitLab logs this event for a token bound to a GitLab Duo session that GitLab cannot resolve or read.
+GitLab checks the session even when no tool governance rules are set:
+
+- For a tool call, when the call targets a project or group that the user can read.
+- For a tool list, when the `X-Gitlab-Namespace-Id` header names a group or project that the user can read,
+  or when the user has a
+  [default GitLab Duo namespace](../../user/profile/preferences.md#set-a-default-gitlab-duo-namespace).
+
+The line has `event_name` set to `session_refused`, `message` set to `MCP session refused`,
+and `ai_component` set to `mcp_server`.
+The line has these fields:
+
+| Field | Value |
+| --- | --- |
+| `duo_workflow_id` | The ID of the session the token is bound to. Empty when `refusal_reason` is `invalid_workflow_scope`. |
+| `refusal_reason` | Why GitLab refused the session. |
+| `gl_user_id` | The ID of the user who made the request. |
+
+`refusal_reason` has one of these values:
+
+| `refusal_reason` | Meaning |
+| --- | --- |
+| `invalid_workflow_scope` | GitLab cannot read one session ID from the token, because the token has more than one session scope or the scope is malformed. |
+| `workflow_not_found` | No session has the ID in the token. |
+| `workflow_not_readable` | The session exists, but the user cannot view it. |
+
+After GitLab refuses the session:
+
+- A tool call fails with `tool_status` set to `unauthorized`, and `error_type` set to
+  `EE::API::Mcp::Handlers::CallTool::SessionRefusedError`.
+- A tool list returns no tools.
+
+#### GitLab Duo session created
+
+{{< details >}}
+
+- Tier: Premium, Ultimate
+- Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
+
+{{< /details >}}
+
+{{< history >}}
+
+- Logging of GitLab Duo session creation over MCP [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/630113) in GitLab 19.5.
+
+{{< /history >}}
+
+When a GitLab Duo session is created through the MCP server, GitLab logs a line with `event_name` set to
+`duo_session_created`, `message` set to `Duo session created over MCP`, and `ai_component` set to `mcp_server`.
+This line has `source_type` set to `mcp`.
+The `duo_workflow_id` field holds the session ID. The `mcp_client_name` and `mcp_client_version`
+fields hold the MCP client that created the session, when the client identifies itself.
+The line also shows which flow or agent the session runs, in the fields `item_type`, `flow_name`,
+`component_name`, `custom_item_id`, `item_version`, and `item_schema_version`.
+Fields that do not apply are left out.
 
 ## `epic_work_item_sync.log`
 
@@ -1247,7 +1810,7 @@ This log is located:
 
 {{< /details >}}
 
-The `secret_push_protection.log` file logs information related to [secret push protection](../../user/application_security/secret_detection/secret_push_protection/_index.md) feature.
+The `secret_push_protection.log` file logs information related to the [secret push protection](../../user/application_security/secret_detection/secret_push_protection/_index.md) feature.
 
 This log is located:
 
@@ -1315,7 +1878,7 @@ This log is located:
 - In the `/home/git/gitlab/log/user_experience_slis.log` file on self-compiled installations.
 - On the Webservice pods under the `subcomponent="user_experience_slis"` key on Helm chart installations.
 
-It contains a JSON structured log for User Experience SLIs that match with its metrics.
+It contains a JSON structured log for User Experience SLIs that match with their metrics.
 
 Each line contains JSON that can be ingested by services like Elasticsearch.
 
@@ -1418,7 +1981,7 @@ For example:
 ## Product Usage Data log
 
 > [!note]
-> We recommend against using the raw logs for analysing feature usage, as the data quality has not yet been certified for accuracy.
+> We recommend against using the raw logs for analyzing feature usage, as the data quality has not yet been certified for accuracy.
 >
 > The list of events can change in each version based on new features or changes to existing features. Certified in-product adoption reports will be available after the data is ready for analysis.
 
@@ -1567,7 +2130,7 @@ in that file. For example:
 {"severity":"INFO","time":"2020-12-04T09:29:44.592Z","correlation_id":"33680b1490ccd35981b03639c406a697","filename":"app/models/ci/pipeline.rb","method_path":"app/models/ci/pipeline.rb:each_with_object","request_id":"rYHomD0VJS4","duration_ms":26.889,"count":2,"query_type": "active-record"}
 ```
 
-These statistics are logged on .com only, disabled on self-deployments.
+These statistics are logged on .com only, and are disabled on self-deployments.
 
 ## Gathering logs
 

@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Job logs
 ---
 
@@ -222,6 +222,18 @@ the Rake task that checks the
 [integrity of the uploaded files](../raketasks/check.md#uploaded-files-integrity).
 For more information, see how to
 [delete references to missing artifacts](../raketasks/check.md#delete-references-to-missing-artifacts).
+
+## Frequency of job log updates
+
+While a job is running, the `X-GitLab-Trace-Update-Interval` header specifies how often GitLab
+Runner sends job log updates.
+
+By default:
+
+- If a job's log is not open, updates are sent every 60 seconds.
+- If a job's log is open, updates are sent every 3 seconds.
+
+To configure job log update intervals, use the setting in the [Admin area](../settings/continuous_integration.md#configure-the-frequency-of-job-log-updates) or the [Settings API](../../api/settings.md).
 
 ## Incremental logging
 

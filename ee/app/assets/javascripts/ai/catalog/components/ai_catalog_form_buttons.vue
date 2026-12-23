@@ -22,7 +22,7 @@ export default {
 
 <template>
   <div class="gl-flex gl-flex-wrap gl-gap-3">
-    <slot></slot>
+    <slot />
     <gl-button
       :disabled="isDisabled"
       :to="cancelRoute"

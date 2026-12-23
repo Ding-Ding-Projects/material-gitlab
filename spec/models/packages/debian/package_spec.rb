@@ -2,22 +2,17 @@
 
 require 'spec_helper'
 
-RSpec.describe Packages::Debian::Package, type: :model, feature_category: :package_registry do
+RSpec.describe Packages::Debian::Package, feature_category: :package_registry do
   describe 'associations' do
     it { is_expected.to have_one(:publication).inverse_of(:package).class_name('Packages::Debian::Publication') }
 
-    it do
+    it 'has one project distribution through its publication' do
       is_expected.to have_one(:distribution)
         .through(:publication)
         .source(:distribution)
         .inverse_of(:packages)
         .class_name('Packages::Debian::ProjectDistribution')
     end
-  end
-
-  describe 'delegates' do
-    it { is_expected.to delegate_method(:codename).to(:distribution).with_prefix(:distribution) }
-    it { is_expected.to delegate_method(:suite).to(:distribution).with_prefix(:distribution) }
   end
 
   describe '.with_codename' do
@@ -32,8 +27,8 @@ RSpec.describe Packages::Debian::Package, type: :model, feature_category: :packa
     let_it_be(:distribution1) { create(:debian_project_distribution, :with_suite) }
     let_it_be(:distribution2) { create(:debian_project_distribution, :with_suite) }
 
-    let_it_be(:package1) { create(:debian_package, published_in: distribution1) }
-    let_it_be(:package2) { create(:debian_package, published_in: distribution2) }
+    let_it_be(:package1) { create(:debian_package, published_in: distribution1, without_package_files: true) }
+    let_it_be(:package2) { create(:debian_package, published_in: distribution2, without_package_files: true) }
 
     context 'with a codename' do
       subject { described_class.with_codename_or_suite(distribution1.codename).to_a }
@@ -57,7 +52,7 @@ RSpec.describe Packages::Debian::Package, type: :model, feature_category: :packa
       it { is_expected.not_to allow_value('a_b').for(:name) }
 
       context 'when debian incoming' do
-        subject { create(:debian_incoming) }
+        subject { create(:debian_incoming, without_package_files: true) }
 
         # Only 'incoming' is accepted
         it { is_expected.to allow_value('incoming').for(:name) }
@@ -74,7 +69,7 @@ RSpec.describe Packages::Debian::Package, type: :model, feature_category: :packa
       it { is_expected.not_to allow_value('1_0').for(:version) }
 
       context 'when debian incoming' do
-        subject { create(:debian_incoming) }
+        subject { create(:debian_incoming, without_package_files: true) }
 
         it { is_expected.to allow_value(nil).for(:version) }
         it { is_expected.not_to allow_value('2:4.9.5+dfsg-5+deb10u1').for(:version) }
@@ -83,7 +78,7 @@ RSpec.describe Packages::Debian::Package, type: :model, feature_category: :packa
     end
 
     describe 'uniqueness for package type debian' do
-      let_it_be(:package) { create(:debian_package) }
+      let_it_be(:package) { create(:debian_package, without_package_files: true) }
 
       it 'does not allow a Debian package with same project, name, version and distribution' do
         new_package = build(:debian_package, project: package.project, name: package.name, version: package.version)
@@ -100,7 +95,7 @@ RSpec.describe Packages::Debian::Package, type: :model, feature_category: :packa
       end
 
       context 'with pending_destruction package' do
-        let_it_be(:package) { create(:debian_package, :pending_destruction) }
+        let_it_be(:package) { create(:debian_package, :pending_destruction, without_package_files: true) }
 
         it 'allows a Debian package with same project, name, version and distribution' do
           new_package = build(:debian_package, project: package.project, name: package.name, version: package.version)
@@ -126,13 +121,13 @@ RSpec.describe Packages::Debian::Package, type: :model, feature_category: :packa
   end
 
   describe '.incoming_package!' do
-    let_it_be(:debian_package) { create(:debian_package) }
-    let_it_be(:debian_processing_incoming) { create(:debian_incoming, :processing) }
+    let_it_be(:debian_package) { create(:debian_package, without_package_files: true) }
+    let_it_be(:debian_processing_incoming) { create(:debian_incoming, :processing, without_package_files: true) }
 
     subject(:incoming_packages) { described_class.incoming_package! }
 
     context 'when incoming exists' do
-      let_it_be(:debian_incoming) { create(:debian_incoming) }
+      let_it_be(:debian_incoming) { create(:debian_incoming, without_package_files: true) }
 
       it { is_expected.to eq(debian_incoming) }
     end
@@ -145,8 +140,8 @@ RSpec.describe Packages::Debian::Package, type: :model, feature_category: :packa
   describe '.existing_packages_with' do
     let_it_be(:name) { 'my-package' }
     let_it_be(:version) { '1.0.0' }
-    let_it_be(:package1) { create(:debian_package, name: name, version: version) }
-    let_it_be(:package2) { create(:debian_package) }
+    let_it_be(:package1) { create(:debian_package, name: name, version: version, without_package_files: true) }
+    let_it_be(:package2) { create(:debian_package, without_package_files: true) }
 
     subject { described_class.existing_packages_with(name: name, version: version) }
 
@@ -165,7 +160,7 @@ RSpec.describe Packages::Debian::Package, type: :model, feature_category: :packa
     it { is_expected.to be(false) }
 
     context 'with debian_incoming' do
-      let(:package) { create(:debian_incoming) }
+      let(:package) { build_stubbed(:debian_incoming, without_package_files: true) }
 
       it { is_expected.to be(true) }
     end

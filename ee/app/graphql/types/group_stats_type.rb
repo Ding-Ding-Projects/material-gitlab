@@ -7,7 +7,10 @@ module Types
 
     authorize :read_group
 
+    authorize_granular_token parent_authorizes: :read_group
+
     field :release_stats, Types::GroupReleaseStatsType,
+      feature_category: :release_orchestration,
       null: true, method: :itself,
       description: 'Statistics related to releases within the group.'
   end

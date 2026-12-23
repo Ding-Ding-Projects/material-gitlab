@@ -8,6 +8,8 @@ module ErrorTracking
     private
 
     def perform
+      return invalid_param_error('issue_id') if sentry_backend? && !valid_sentry_issue_id?
+
       response = find_issue_details(params[:issue_id])
 
       compose_response(response) do
@@ -54,6 +56,8 @@ module ErrorTracking
           { issue: error }
         end
       else
+        return sentry_cache_entry_limit_error if sentry_cache_entry_limited?('issue_details', issue_id: issue_id)
+
         project_error_tracking_setting.issue_details(issue_id: issue_id)
       end
     end

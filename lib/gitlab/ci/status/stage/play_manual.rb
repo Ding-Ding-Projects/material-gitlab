@@ -29,7 +29,7 @@ module Gitlab
             _('Run all manual')
           end
 
-          def self.matches?(stage, user)
+          def self.matches?(stage, _user)
             stage.manual_playable?
           end
 

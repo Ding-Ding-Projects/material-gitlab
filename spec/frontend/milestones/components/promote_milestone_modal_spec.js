@@ -1,10 +1,10 @@
 import { GlModal } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR } from '@gitlab/frontend-utils';
 import { TEST_HOST } from 'helpers/test_constants';
 import waitForPromises from 'helpers/wait_for_promises';
 import { createAlert } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR } from '~/lib/utils/http_status';
 import * as urlUtils from '~/lib/utils/url_utility';
 import PromoteMilestoneModal from '~/milestones/components/promote_milestone_modal.vue';
 
@@ -65,22 +65,21 @@ describe('Promote milestone modal', () => {
       });
     });
 
-    it('redirects when a milestone is promoted', async () => {
+    describe('when a milestone is promoted', () => {
       const responseURL = `${TEST_HOST}/dummy/endpoint`;
-      jest.spyOn(axios, 'post').mockImplementation((url) => {
-        expect(url).toBe(milestoneMockData.promoteUrl);
-        return Promise.resolve({
-          data: {
-            url: responseURL,
-          },
-        });
+
+      beforeEach(() => {
+        jest.spyOn(axios, 'post').mockResolvedValue({ data: { url: responseURL } });
       });
 
-      wrapper.findComponent(GlModal).vm.$emit('primary');
-      await waitForPromises();
+      it('redirects', async () => {
+        wrapper.findComponent(GlModal).vm.$emit('primary');
+        await waitForPromises();
 
-      expect(urlUtils.visitUrl).toHaveBeenCalledWith(responseURL);
-      expect(wrapper.emitted('promotion-modal-visible')).toEqual([[false]]);
+        expect(axios.post).toHaveBeenCalledWith(milestoneMockData.promoteUrl, expect.anything());
+        expect(urlUtils.visitUrl).toHaveBeenCalledWith(responseURL);
+        expect(wrapper.emitted('promotion-modal-visible')).toEqual([[false]]);
+      });
     });
 
     it('displays an error if promoting a milestone failed', async () => {

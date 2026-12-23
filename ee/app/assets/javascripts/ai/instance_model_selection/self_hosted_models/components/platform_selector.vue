@@ -13,6 +13,11 @@ export default {
       type: String,
       required: true,
     },
+    labelId: {
+      type: String,
+      required: false,
+      default: null,
+    },
   },
   emits: ['update:platform'],
   computed: {
@@ -49,6 +54,7 @@ export default {
     :selected="platform"
     :items="$options.platforms"
     :toggle-text="toggleText"
+    :toggle-aria-labelled-by="labelId"
     block
     @select="onPlatformChange"
   />

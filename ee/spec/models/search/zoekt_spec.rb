@@ -355,47 +355,31 @@ RSpec.describe Search::Zoekt, feature_category: :global_search do
     end
   end
 
-  describe '.delete_in' do
-    subject(:delete_in) { described_class.delete_in(1.second, project.id, root_namespace_id: group.id) }
+  describe '.with_project_context', :request_store do
+    let(:root_namespace_id_key) { Labkit::Context.log_key(Labkit::Fields::GL_ROOT_NAMESPACE_ID) }
 
-    context 'when licensed_and_indexing_enabled? returns false' do
-      before do
-        allow(described_class).to receive(:licensed_and_indexing_enabled?).and_return(false)
+    it 'replaces the request context with the project, its organization, root namespace and plan' do
+      group.actual_plan
+      loaded_project = Project.find(project.id)
+
+      context = Gitlab::ApplicationContext.with_context(organization: create(:organization)) do
+        described_class.with_project_context(loaded_project) { Gitlab::ApplicationContext.current }
       end
 
-      it 'does not call IndexingTaskWorker' do
-        expect(Search::Zoekt::IndexingTaskWorker).not_to receive(:perform_async)
-
-        expect(delete_in).to be false
-      end
+      expect(context).to include(
+        'meta.project' => project.full_path,
+        'meta.organization_id' => project.organization_id,
+        root_namespace_id_key => group.id,
+        'meta.subscription_plan' => group.actual_plan_name
+      )
     end
 
-    context 'when licensed_and_indexing_enabled? returns true' do
-      before do
-        allow(described_class).to receive(:licensed_and_indexing_enabled?).and_return(true)
+    it 'removes the request organization when there is no project' do
+      context = Gitlab::ApplicationContext.with_context(organization: create(:organization)) do
+        described_class.with_project_context(nil) { Gitlab::ApplicationContext.current }
       end
 
-      context 'when node_id is not provided' do
-        it 'calls IndexingTaskWorker async' do
-          expect(Search::Zoekt::IndexingTaskWorker).to receive(:perform_async)
-            .with(project.id, 'delete_repo', { root_namespace_id: group.id, node_id: node.id, delay: 1.second })
-
-          delete_in
-        end
-      end
-
-      context 'when node_id is provided' do
-        subject(:delete_in) do
-          described_class.delete_in(2.seconds, project.id, root_namespace_id: group.id, node_id: node.id)
-        end
-
-        it 'calls IndexingTaskWorker async' do
-          expect(Search::Zoekt::IndexingTaskWorker).to receive(:perform_async)
-            .with(project.id, 'delete_repo', { root_namespace_id: group.id, node_id: node.id, delay: 2.seconds })
-
-          delete_in
-        end
-      end
+      expect(context).not_to include('meta.organization_id')
     end
   end
 

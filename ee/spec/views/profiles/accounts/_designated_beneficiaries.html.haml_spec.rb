@@ -22,7 +22,7 @@ RSpec.describe 'profiles/accounts/_designated_beneficiaries.html.haml', feature_
 
   context 'when user can designate account beneficiaries' do
     before do
-      allow(user).to receive(:can?).with(:create_designated_account_beneficiaries).and_return(true)
+      allow(view).to receive(:can?).with(user, :create_designated_account_beneficiaries).and_return(true)
     end
 
     it { is_expected.to have_text(s_('Profiles|Legacy contacts')) }
@@ -40,7 +40,7 @@ RSpec.describe 'profiles/accounts/_designated_beneficiaries.html.haml', feature_
 
   context 'when user cannot designate account beneficiaries' do
     before do
-      allow(user).to receive(:can?).with(:create_designated_account_beneficiaries).and_return(false)
+      allow(view).to receive(:can?).with(user, :create_designated_account_beneficiaries).and_return(false)
     end
 
     it { is_expected.to be_blank }

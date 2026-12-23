@@ -20,7 +20,7 @@ export default {
       required: true,
       validator: (issues) =>
         issues.every(
-          (issue) => issue.id && issue.state && issue.title && issue.webUrl && issue.iid,
+          (issue) => issue.id && issue.state && issue.title && issue.webPath && issue.iid,
         ),
     },
     violationId: {

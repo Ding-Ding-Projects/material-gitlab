@@ -1,5 +1,5 @@
 <script>
-import { GlSprintf, GlButton, GlLoadingIcon, GlModal } from '@gitlab/ui';
+import { GlSprintf, GlButton, GlLoadingIcon, GlModal, GlAlert } from '@gitlab/ui';
 
 import axios from '~/lib/utils/axios_utils';
 import { createAlert } from '~/alert';
@@ -14,28 +14,9 @@ export default {
     GlButton,
     GlLoadingIcon,
     GlModal,
+    GlAlert,
   },
   i18n: {
-    copyToken: s__('GroupSaml|Copy SCIM token'),
-    copyEndpointUrl: s__('GroupSaml|Copy SCIM API endpoint URL'),
-    tokenLabel: s__('GroupSaml|Your SCIM token'),
-    endpointUrlLabel: s__('GroupSaml|SCIM API endpoint URL'),
-    generateTokenButtonText: s__('GroupSAML|Generate a SCIM token'),
-    tokenHasNotBeenGeneratedMessage: s__(
-      'GroupSAML|Generate a SCIM token to set up your System for Cross-Domain Identity Management.',
-    ),
-    tokenNeedsToBeResetDescription: s__(
-      'GroupSAML|The SCIM token is now hidden. To see the value of the token again, you need to %{linkStart}reset it%{linkEnd}.',
-    ),
-    tokenHasBeenGeneratedOrResetDescription: s__(
-      "GroupSAML|Make sure you save this token — you won't be able to access it again.",
-    ),
-    generateTokenErrorMessage: s__(
-      'GroupSAML|An error occurred generating your SCIM token. Please try again.',
-    ),
-    resetTokenErrorMessage: s__(
-      'GroupSAML|An error occurred resetting your SCIM token. Please try again.',
-    ),
     modal: {
       title: __('Are you sure?'),
       body: s__(
@@ -60,7 +41,7 @@ export default {
   },
   tokenInputId: 'scim_token',
   endpointUrlInputId: 'scim_token_endpoint_url',
-  inject: ['initialEndpointUrl', 'generateTokenPath'],
+  inject: ['initialEndpointUrl', 'generateTokenPath', 'samlProviderEnabled'],
   data() {
     return {
       loading: false,
@@ -111,10 +92,12 @@ export default {
       }
     },
     handleGenerateTokenButtonClick() {
-      this.callApi(this.$options.i18n.generateTokenErrorMessage);
+      this.callApi(
+        s__('GroupSAML|An error occurred generating your SCIM token. Please try again.'),
+      );
     },
     handleModalPrimary() {
-      this.callApi(this.$options.i18n.resetTokenErrorMessage);
+      this.callApi(s__('GroupSAML|An error occurred resetting your SCIM token. Please try again.'));
     },
     handleResetButtonClick() {
       this.modalVisible = true;
@@ -124,7 +107,31 @@ export default {
 </script>
 
 <template>
-  <div class="gl-relative gl-mt-5">
+  <div
+    v-if="!samlProviderEnabled && tokenHasNotBeenGenerated"
+    class="gl-mt-5"
+    data-testid="saml-provider-disabled-no-token-message"
+  >
+    {{
+      s__(
+        'GroupSAML|SCIM provisioning requires SAML to be enabled. Enable SAML to generate a SCIM token.',
+      )
+    }}
+  </div>
+  <div v-else class="gl-relative gl-mt-5">
+    <gl-alert
+      v-if="!samlProviderEnabled"
+      :dismissible="false"
+      variant="warning"
+      class="gl-mb-3"
+      data-testid="saml-provider-disabled-with-token-alert"
+    >
+      {{
+        s__(
+          'GroupSAML|SAML is disabled. The SCIM token below is still active, and you can reset it without re-enabling SAML.',
+        )
+      }}
+    </gl-alert>
     <gl-modal
       v-model="modalVisible"
       :modal-id="$options.modal.id"
@@ -145,19 +152,23 @@ export default {
       data-testid="content-container"
     >
       <p>
-        {{ $options.i18n.tokenHasNotBeenGeneratedMessage }}
+        {{
+          s__(
+            'GroupSAML|Generate a SCIM token to set up your System for Cross-Domain Identity Management.',
+          )
+        }}
       </p>
       <gl-button @click="handleGenerateTokenButtonClick">{{
-        $options.i18n.generateTokenButtonText
+        s__('GroupSAML|Generate a SCIM token')
       }}</gl-button>
     </div>
     <div v-else :class="contentContainerClasses" data-testid="content-container">
       <input-copy-toggle-visibility
-        :label="$options.i18n.tokenLabel"
+        :label="s__('GroupSaml|Your SCIM token')"
         :label-for="$options.tokenInputId"
         :form-input-group-props="tokenFormInputGroupProps"
         :value="tokenInputValue"
-        :copy-button-title="$options.i18n.copyToken"
+        :copy-button-title="s__('GroupSaml|Copy SCIM token')"
         :show-toggle-visibility-button="!tokenNeedsToBeReset"
         :show-copy-button="!tokenNeedsToBeReset"
         readonly
@@ -165,23 +176,29 @@ export default {
         <template #description>
           <gl-sprintf
             v-if="tokenNeedsToBeReset"
-            :message="$options.i18n.tokenNeedsToBeResetDescription"
+            :message="
+              s__(
+                'GroupSAML|The SCIM token is now hidden. To see the value of the token again, you need to %{linkStart}reset it%{linkEnd}.',
+              )
+            "
           >
             <template #link="{ content }">
               <gl-button variant="link" @click="handleResetButtonClick">{{ content }}</gl-button>
             </template>
           </gl-sprintf>
           <template v-else>
-            {{ $options.i18n.tokenHasBeenGeneratedOrResetDescription }}
+            {{
+              s__("GroupSAML|Make sure you save this token — you won't be able to access it again.")
+            }}
           </template>
         </template>
       </input-copy-toggle-visibility>
       <input-copy-toggle-visibility
-        :label="$options.i18n.endpointUrlLabel"
+        :label="s__('GroupSaml|SCIM API endpoint URL')"
         :label-for="$options.endpointUrlInputId"
         :form-input-group-props="tokenEndpointUrlFormInputGroupProps"
         :value="endpointUrl"
-        :copy-button-title="$options.i18n.copyEndpointUrl"
+        :copy-button-title="s__('GroupSaml|Copy SCIM API endpoint URL')"
         :show-toggle-visibility-button="false"
         readonly
       />

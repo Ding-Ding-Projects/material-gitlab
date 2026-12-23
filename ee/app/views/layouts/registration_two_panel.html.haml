@@ -14,7 +14,7 @@
     = render 'layouts/published_experiments'
     .gl-flex.gl-flex-col.gl-min-h-screen
       .gl-flex.gl-flex-1.gl-p-8.gl-gap-8
-        .gl-flex-1.gl-flex.gl-flex-col.gl-items-center.gl-min-w-0
+        .gl-flex-1.gl-flex.gl-flex-col.gl-items-center.gl-min-w-0{ class: 'gl-@container/panel' }
           = render "layouts/flash"
           = yield
         .gl-flex-1.gl-hidden.gl-sticky.gl-top-8.gl-self-start.registration-right-panel{ class: 'lg:gl-block' }

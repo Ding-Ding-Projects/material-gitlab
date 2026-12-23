@@ -31,7 +31,7 @@ class BuildDetailsEntity < Ci::JobEntity
     DeploymentClusterEntity.represent(build.deployment, options)
   end
 
-  expose :artifact, if: ->(*) { can?(current_user, :read_job_artifacts, build) } do
+  expose :artifact, if: ->(*) { Ability.allowed?(current_user, :read_job_artifacts, build) } do
     expose :download_path, if: ->(*) { build.locked_artifacts? || build.artifacts? } do |build|
       fast_download_project_job_artifacts_path(project, build)
     end
@@ -40,17 +40,13 @@ class BuildDetailsEntity < Ci::JobEntity
       fast_browse_project_job_artifacts_path(project, build)
     end
 
-    expose :keep_path, if: ->(*) { (build.has_expired_locked_archive_artifacts? || build.has_expiring_archive_artifacts?) && can?(current_user, :keep_job_artifacts, build) } do |build|
+    expose :keep_path, if: ->(*) { (build.has_expired_locked_archive_artifacts? || build.has_expiring_archive_artifacts?) && Ability.allowed?(current_user, :keep_job_artifacts, build) } do |build|
       fast_keep_project_job_artifacts_path(project, build)
     end
 
-    expose :expire_at, if: ->(*) { build.artifacts_expire_at.present? } do |build|
-      build.artifacts_expire_at
-    end
+    expose :expire_at, if: ->(*) { build.artifacts_expire_at.present? }, &:artifacts_expire_at
 
-    expose :expired, if: ->(*) { build.artifacts_expire_at.present? } do |build|
-      build.artifacts_expired?
-    end
+    expose :expired, if: ->(*) { build.artifacts_expire_at.present? }, &:artifacts_expired?
 
     expose :locked do |build|
       build.pipeline.artifacts_locked?
@@ -60,14 +56,14 @@ class BuildDetailsEntity < Ci::JobEntity
   expose :report_artifacts,
     as: :reports,
     using: JobArtifactReportEntity,
-    if: ->(*) { can?(current_user, :read_build, build) }
+    if: ->(*) { Ability.allowed?(current_user, :read_build, build) }
 
   expose :job_annotations,
     as: :annotations,
     using: Ci::JobAnnotationEntity
 
   expose :erased_by, if: ->(*) { build.erased? }, using: UserEntity
-  expose :erase_path, if: ->(*) { build.erasable? && can?(current_user, :erase_build, build) } do |build|
+  expose :erase_path, if: ->(*) { build.erasable? && Ability.allowed?(current_user, :erase_build, build) } do |build|
     erase_project_job_path(project, build)
   end
 
@@ -77,17 +73,17 @@ class BuildDetailsEntity < Ci::JobEntity
     terminal_project_job_path(project, build)
   end
 
-  expose :merge_request, if: ->(*) { can?(current_user, :read_merge_request, build.merge_request) } do
+  expose :merge_request, if: ->(*) { Ability.allowed?(current_user, :read_merge_request, build.oldest_merge_request_for_commit) } do
     expose :iid do |build|
-      build.merge_request.iid
+      build.oldest_merge_request_for_commit.iid
     end
 
     expose :path do |build|
-      project_merge_request_path(build.merge_request.project, build.merge_request)
+      project_merge_request_path(build.oldest_merge_request_for_commit.project, build.oldest_merge_request_for_commit)
     end
   end
 
-  expose :new_issue_path, if: ->(*) { can?(request.current_user, :create_issue, project) && build.failed? } do |build|
+  expose :new_issue_path, if: ->(*) { Ability.allowed?(request.current_user, :create_issue, project) && build.failed? } do |build|
     new_project_issue_path(project, issue: build_failed_issue_options)
   end
 
@@ -102,13 +98,9 @@ class BuildDetailsEntity < Ci::JobEntity
   end
 
   expose :runners do
-    expose :online do |build|
-      build.any_runners_online?
-    end
+    expose :online, &:any_runners_online?
 
-    expose :available do |build|
-      build.any_runners_available?
-    end
+    expose :available, &:any_runners_available?
 
     expose :settings_path, if: ->(*) { can_admin_build? } do |build|
       project_runners_path(project)
@@ -133,11 +125,11 @@ class BuildDetailsEntity < Ci::JobEntity
   end
 
   def can_create_build_terminal?
-    can?(current_user, :create_build_terminal, build) && build.has_terminal?
+    Ability.allowed?(current_user, :create_build_terminal, build) && build.has_terminal?
   end
 
   def can_admin_build?
-    can?(request.current_user, :admin_build, project)
+    Ability.allowed?(request.current_user, :admin_build, project)
   end
 
   def callout_message

@@ -1,14 +1,15 @@
 import MockAxiosAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
 import { DiffFile } from '~/rapid_diffs/web_components/diff_file';
 import { setHTMLFixture } from 'helpers/fixtures';
 import { loadFileAdapter } from '~/rapid_diffs/adapters/load_file';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { TEST_HOST } from 'spec/test_constants';
 import { useDiffsView } from '~/rapid_diffs/stores/diffs_view';
 import { pinia } from '~/pinia/instance';
 import waitForPromises from 'helpers/wait_for_promises';
 import { createAlert } from '~/alert';
+import { INLINE_DIFF_VIEW_TYPE, PARALLEL_DIFF_VIEW_TYPE } from '~/diffs/constants';
 
 jest.mock('~/alert');
 
@@ -85,6 +86,7 @@ describe('loadFileAdapter', () => {
 
   beforeEach(() => {
     mockAdapter = new MockAxiosAdapter(axios);
+    useDiffsView(pinia).viewType = INLINE_DIFF_VIEW_TYPE;
   });
 
   it.each([true, false])('expands file with hide whitespace %s', async (whitespace) => {
@@ -101,6 +103,27 @@ describe('loadFileAdapter', () => {
     mount();
     delegatedClick(getChangesButton());
     expect(getChangesButton().disabled).toBe(true);
+    await waitForPromises();
+    expect(getExpandedContent()).not.toBeFalsy();
+  });
+
+  it.each`
+    viewType                   | viewParam
+    ${INLINE_DIFF_VIEW_TYPE}   | ${''}
+    ${PARALLEL_DIFF_VIEW_TYPE} | ${'&view=parallel'}
+  `('expands file in $viewType view', async ({ viewType, viewParam }) => {
+    useDiffsView(pinia).viewType = viewType;
+    mockAdapter
+      .onGet(`${getRequestUrl()}${viewParam}`)
+      .reply(
+        HTTP_STATUS_OK,
+        createComponentHtml(
+          'new-diff-file',
+          '<div id="expanded">Expanded Content<button></button></div>',
+        ),
+      );
+    mount();
+    delegatedClick(getChangesButton());
     await waitForPromises();
     expect(getExpandedContent()).not.toBeFalsy();
   });

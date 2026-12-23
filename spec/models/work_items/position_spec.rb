@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe WorkItems::Position, feature_category: :team_planning do
+RSpec.describe WorkItems::Position, feature_category: :planning_views do
   let_it_be(:project) { create(:project) }
 
   describe 'associations' do

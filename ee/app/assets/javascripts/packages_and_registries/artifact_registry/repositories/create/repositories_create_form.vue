@@ -1,47 +1,93 @@
 <script>
-import { GlToastMixin } from '@gitlab/ui';
+import { GlAlert, GlSkeletonLoader, GlToastMixin } from '@gitlab/ui';
 import { createAlert } from '~/alert';
+import { fetchPolicies } from '~/lib/graphql';
 import { __, s__ } from '~/locale';
+import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import PageHeading from '~/vue_shared/components/page_heading.vue';
+import NotFound from '../../components/not_found.vue';
 import {
-  REPOSITORIES_LIST_ROUTE_NAME,
-  REPOSITORY_FORMAT_OPTIONS,
-  REPOSITORY_HOSTED_DESCRIPTION,
-  REPOSITORY_KIND_HOSTED,
-  REPOSITORY_NEW_TITLE,
+  NAMESPACE_PERMISSION_CREATE_REPOSITORY,
+  REPOSITORY_DETAIL_ROUTE_NAME,
+  REPOSITORY_KIND_DESCRIPTIONS,
+  REPOSITORY_KIND_NEW_TITLES,
   REPOSITORY_VISIBILITY_PRIVATE,
 } from '../../constants';
 import createRepositoryMutation from '../../graphql/mutations/create_repository.mutation.graphql';
 import { evictRepositoriesList } from '../../graphql/utils/cache_update';
+import { permissionAllows } from '../../graphql/utils/permissions';
+import getRegistryPermissionsQuery from '../../graphql/queries/get_registry_permissions.query.graphql';
 import RepositoryForm from '../components/repository_form.vue';
 
 export default {
   name: 'ArtifactRegistryRepositoriesCreateForm',
-  i18n: {
-    heading: REPOSITORY_NEW_TITLE,
-    description: REPOSITORY_HOSTED_DESCRIPTION,
-    submit: s__('ArtifactRegistry|Create repository'),
-    createSuccess: s__('ArtifactRegistry|Repository was successfully created.'),
-    genericError: __('Something went wrong. Please try again.'),
-  },
   components: {
+    GlAlert,
+    GlSkeletonLoader,
+    NotFound,
     PageHeading,
     RepositoryForm,
   },
   mixins: [GlToastMixin],
-  inject: ['organizationGid', 'slug'],
+  inject: ['organizationGid'],
   data() {
     return {
+      registry: undefined,
+      hasError: false,
       errorMessages: [],
+      upstreamSubmitError: '',
       submitting: false,
     };
+  },
+  apollo: {
+    registry: {
+      query: getRegistryPermissionsQuery,
+      fetchPolicy: fetchPolicies.CACHE_AND_NETWORK,
+      variables() {
+        return { organizationId: this.organizationGid };
+      },
+      update: ({ organization }) => organization?.artifactCentral ?? null,
+      error(error) {
+        this.hasError = true;
+        Sentry.captureException(error);
+      },
+    },
+  },
+  computed: {
+    isLoading() {
+      return this.$apollo.queries.registry.loading;
+    },
+    hasResult() {
+      return !this.isLoading && !this.hasError;
+    },
+    isUnavailable() {
+      return !this.isLoading && this.hasError;
+    },
+    isNotFound() {
+      return this.hasResult && !this.canCreate;
+    },
+    permissions() {
+      return this.isLoading ? undefined : this.registry?.userPermissions;
+    },
+    canCreate() {
+      return permissionAllows(this.permissions, NAMESPACE_PERMISSION_CREATE_REPOSITORY);
+    },
+    kind() {
+      return this.$route.meta.kind;
+    },
+    heading() {
+      return REPOSITORY_KIND_NEW_TITLES[this.kind];
+    },
+    description() {
+      return REPOSITORY_KIND_DESCRIPTIONS[this.kind];
+    },
   },
   methods: {
     async submit(values) {
       this.submitting = true;
       // A retry starts clean, so errors the last attempt raised cannot linger beside
       // whatever this one produces.
-      this.errorMessages = [];
+      this.dismissErrors();
 
       let created = null;
 
@@ -52,41 +98,56 @@ export default {
       } catch (error) {
         // A failure the form cannot act on is page-level rather than field-level, so it
         // surfaces as a dismissible alert and is reported, not as a form error.
-        createAlert({ message: this.$options.i18n.genericError, error, captureError: true });
+        createAlert({
+          message: __('Something went wrong. Please try again.'),
+          error,
+          captureError: true,
+        });
       } finally {
         this.submitting = false;
       }
 
       if (!created) return;
 
-      this.$toast.show(this.$options.i18n.createSuccess);
-      this.$router.push({ name: REPOSITORIES_LIST_ROUTE_NAME });
+      this.$toast.show(s__('ArtifactRegistry|Repository was successfully created.'));
+      this.$router.push({ name: REPOSITORY_DETAIL_ROUTE_NAME, params: { id: created.name } });
     },
-    async createRepository(values) {
+    async createRepository({ upstreamRepositoryIds = [], ...fields }) {
+      const sendsUpstreamList = upstreamRepositoryIds.length > 0;
+
       const { data } = await this.$apollo.mutate({
         mutation: createRepositoryMutation,
         variables: {
           input: {
-            slug: this.slug,
-            kind: REPOSITORY_KIND_HOSTED,
-            ...values,
+            kind: this.kind,
+            ...fields,
+            ...(sendsUpstreamList ? { upstreamRepositoryIds } : {}),
           },
         },
         update: evictRepositoriesList(this.organizationGid),
       });
 
-      const { repository, errors } = data.createRepository;
+      const { repository, errors, refusedUpstreamRepositoryId } = data.createRepository;
 
       if (errors.length) {
-        this.errorMessages = errors;
+        if (refusedUpstreamRepositoryId) {
+          this.upstreamSubmitError = errors.join(' ');
+        } else {
+          this.errorMessages = errors;
+        }
+
         return null;
       }
 
       return repository;
     },
+    dismissErrors() {
+      this.errorMessages = [];
+      this.upstreamSubmitError = '';
+    },
   },
   newRepository: {
-    format: REPOSITORY_FORMAT_OPTIONS[0].value,
+    format: null,
     name: '',
     description: '',
     visibility: REPOSITORY_VISIBILITY_PRIVATE,
@@ -95,18 +156,31 @@ export default {
 </script>
 
 <template>
-  <div>
-    <page-heading :heading="$options.i18n.heading">
-      <template #description>{{ $options.i18n.description }}</template>
+  <not-found v-if="isNotFound" />
+
+  <gl-alert v-else-if="isUnavailable" variant="danger" :dismissible="false">
+    {{ s__('ArtifactRegistry|The Artifact Central service is unavailable.') }}
+  </gl-alert>
+
+  <div v-else>
+    <page-heading :heading="heading">
+      <template #description>{{ description }}</template>
     </page-heading>
 
+    <gl-skeleton-loader v-if="isLoading" :lines="4" />
+
     <repository-form
+      v-else
       :repository="$options.newRepository"
-      :submit-text="$options.i18n.submit"
+      :kind="kind"
+      create-mode
+      :submit-text="s__('ArtifactRegistry|Create repository')"
       :submitting="submitting"
       :error-messages="errorMessages"
+      :upstream-submit-error="upstreamSubmitError"
+      :permissions="permissions"
       @submit="submit"
-      @dismiss-errors="errorMessages = []"
+      @dismiss-errors="dismissErrors"
     />
   </div>
 </template>

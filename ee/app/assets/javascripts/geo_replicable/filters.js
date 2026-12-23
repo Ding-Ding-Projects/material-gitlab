@@ -1,6 +1,6 @@
 import { pathSegments } from '~/lib/utils/url_utility';
 import { isGid, convertToGraphQLId } from '~/graphql_shared/utils';
-import { SORT_DIRECTION } from 'ee/geo_shared/constants';
+import { SORT_DIRECTION } from 'ee/geo_domain/constants';
 import {
   FILTERED_SEARCH_TOKENS,
   TOKEN_TYPES,

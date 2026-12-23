@@ -16,7 +16,7 @@ RSpec.describe Gitlab::GithubImport::Importer::Events::Closed, :clean_gitlab_red
 
   let_it_be(:user) { create(:user) }
 
-  let(:client) { instance_double('Gitlab::GithubImport::Client') }
+  let(:client) { instance_double(Gitlab::GithubImport::Client) }
   let(:issuable) { create(:issue, project: project) }
   let(:commit_id) { nil }
   let(:created_at) { 1.month.ago }
@@ -143,7 +143,7 @@ RSpec.describe Gitlab::GithubImport::Importer::Events::Closed, :clean_gitlab_red
     end
 
     context 'with MergeRequest' do
-      let(:issuable) { create(:merge_request, source_project: project, target_project: project) }
+      let(:issuable) { create(:merge_request, :skip_diff_creation, source_project: project, target_project: project) }
       let(:expected_state_event_attrs) do
         {
           user_id: mapped_user_id,
@@ -182,7 +182,7 @@ RSpec.describe Gitlab::GithubImport::Importer::Events::Closed, :clean_gitlab_red
       end
 
       context 'with MergeRequest' do
-        let(:issuable) { create(:merge_request, source_project: project, target_project: project) }
+        let(:issuable) { create(:merge_request, :skip_diff_creation, source_project: project, target_project: project) }
         let(:expected_state_event_attrs) do
           {
             user_id: mapped_user_id,
@@ -196,60 +196,6 @@ RSpec.describe Gitlab::GithubImport::Importer::Events::Closed, :clean_gitlab_red
         it_behaves_like 'new event'
         it_behaves_like 'do not push placeholder references'
       end
-    end
-  end
-
-  context 'when user mapping is disabled' do
-    let(:mapped_user_id) { user.id }
-    let(:expected_event_attrs) do
-      {
-        project_id: project.id,
-        author_id: mapped_user_id,
-        target_id: issuable.id,
-        target_type: issuable.class.name,
-        action: 'closed',
-        created_at: issue_event.created_at,
-        updated_at: issue_event.created_at,
-        imported_from: 'github'
-      }.stringify_keys
-    end
-
-    before do
-      project.build_or_assign_import_data(data: { user_contribution_mapping_enabled: false }).save!
-      allow_next_instance_of(Gitlab::GithubImport::UserFinder) do |finder|
-        allow(finder).to receive(:find).with(1000, 'github_author').and_return(user.id)
-      end
-    end
-
-    context 'with Issue' do
-      let(:expected_state_event_attrs) do
-        {
-          user_id: mapped_user_id,
-          issue_id: issuable.id,
-          state: 'closed',
-          created_at: issue_event.created_at,
-          imported_from: 'github'
-        }.stringify_keys
-      end
-
-      it_behaves_like 'new event'
-      it_behaves_like 'do not push placeholder references'
-    end
-
-    context 'with MergeRequest' do
-      let(:issuable) { create(:merge_request, source_project: project, target_project: project) }
-      let(:expected_state_event_attrs) do
-        {
-          user_id: mapped_user_id,
-          merge_request_id: issuable.id,
-          state: 'closed',
-          created_at: issue_event.created_at,
-          imported_from: 'github'
-        }.stringify_keys
-      end
-
-      it_behaves_like 'new event'
-      it_behaves_like 'do not push placeholder references'
     end
   end
 end

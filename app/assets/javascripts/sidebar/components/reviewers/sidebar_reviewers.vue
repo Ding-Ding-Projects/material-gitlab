@@ -35,8 +35,14 @@ export default {
     ApprovalSummary: defineAsyncComponent(
       () => import('ee_component/merge_requests/components/reviewers/approval_summary.vue'),
     ),
+    SuggestedReviewers: defineAsyncComponent(
+      () => import('ee_component/merge_requests/components/reviewers/suggested_reviewers.vue'),
+    ),
   },
   mixins: [InternalEvents.mixin()],
+  inject: {
+    aiSuggestedReviewersAvailable: { default: false },
+  },
   props: {
     mediator: {
       type: Object,
@@ -61,8 +67,10 @@ export default {
     },
   },
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     issuable: {
+      context: {
+        batchKey: 'MRSidebarData',
+      },
       query: getMergeRequestReviewersQuery,
       variables() {
         return {
@@ -73,8 +81,9 @@ export default {
       update(data) {
         return data.namespace?.issuable;
       },
-      result() {
+      result({ data }) {
         this.initialLoading = false;
+        this.duoCodeReviewDefaultLevel = data?.namespace?.duoCodeReviewDefaultLevel ?? null;
       },
       error() {
         createAlert({ message: __('An error occurred while fetching reviewers.') });
@@ -99,6 +108,8 @@ export default {
             },
           },
         ) {
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
           if (mergeRequestReviewersUpdated) {
             this.store.setReviewersFromRealtime(
               mergeRequestReviewersUpdated.reviewers.nodes.map((r) => ({
@@ -113,6 +124,8 @@ export default {
   },
   data() {
     return {
+      issuable: undefined,
+      duoCodeReviewDefaultLevel: null,
       loading: false,
       initialLoading: true,
       drawerOpen: false,
@@ -127,6 +140,9 @@ export default {
     },
     canUpdate() {
       return this.issuable?.userPermissions?.adminMergeRequest || false;
+    },
+    canRerequest() {
+      return this.issuable?.userPermissions?.updateMergeRequest || false;
     },
     isReviewer() {
       const { username } = this.store?.currentUser || {};
@@ -156,7 +172,7 @@ export default {
     eventHub.$on('sidebar.toggleReviewerDrawer', this.toggleDrawerOpen);
     diffsEventHub.$on(EVT_REVIEW_DRAWER_APPROVED, this.reportReviewApprovedEvent);
   },
-  beforeDestroy() {
+  beforeUnmount() {
     diffsEventHub.$off(EVT_REVIEW_DRAWER_APPROVED, this.reportReviewApprovedEvent);
     eventHub.$off('sidebar.removeReviewer', this.removeReviewer);
     eventHub.$off('sidebar.addReviewer', this.addReviewer);
@@ -258,12 +274,15 @@ export default {
       v-if="!initialLoading"
       :users="reviewers"
       :editable="canUpdate"
+      :can-rerequest="canRerequest"
       :issuable-type="issuableType"
+      :duo-code-review-default-level="duoCodeReviewDefaultLevel"
       class="gl-pt-2"
       @request-review="requestReview"
       @assign-self="reviewBySelf"
       @remove-reviewer="removeReviewerById"
     />
+    <suggested-reviewers v-if="aiSuggestedReviewersAvailable" :can-update="canUpdate" />
     <mounting-portal mount-to="#js-reviewer-drawer-portal">
       <reviewer-drawer
         :open="drawerOpen"

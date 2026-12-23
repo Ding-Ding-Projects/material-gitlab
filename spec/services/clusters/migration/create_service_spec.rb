@@ -24,7 +24,8 @@ RSpec.describe Clusters::Migration::CreateService, feature_category: :deployment
   shared_examples 'migrating a legacy cluster to use the agent' do
     context 'when the user does not have permission' do
       before do
-        allow(user).to receive(:can?).with(:admin_cluster, cluster).and_return(false)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :admin_cluster, cluster).and_return(false)
       end
 
       it 'returns an error' do

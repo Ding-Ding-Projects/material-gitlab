@@ -2,10 +2,11 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Diff::FileCollection::MergeRequestDiff do
+RSpec.describe Gitlab::Diff::FileCollection::MergeRequestDiff, feature_category: :code_review_workflow do
+  subject { described_class.new(diffable, diff_options: nil) }
+
   let(:merge_request) { create(:merge_request) }
   let(:diffable) { merge_request.merge_request_diff }
-  let(:subject) { described_class.new(diffable, diff_options: nil) }
   let(:diff_files) { subject.diff_files }
 
   describe '#diff_files' do

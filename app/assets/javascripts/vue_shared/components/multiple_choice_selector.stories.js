@@ -4,7 +4,7 @@ import MultipleChoiceSelectorItem from './multiple_choice_selector_item.vue';
 
 export default {
   component: MultipleChoiceSelector,
-  title: 'vue_shared/multiple_choice_selector',
+  title: 'vue_shared/components/multiple_choice_selector',
 };
 
 const data = () => ({

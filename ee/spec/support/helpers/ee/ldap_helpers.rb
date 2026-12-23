@@ -21,9 +21,7 @@ module EE
     #
     #  stub_ldap_group_find_by_cn('ldap_group1', ldap_group1, adapter)
     def stub_ldap_group_find_by_cn(cn, entry, adapter = nil)
-      if entry.present?
-        return_value = EE::Gitlab::Auth::Ldap::Group.new(entry, adapter)
-      end
+      return_value = EE::Gitlab::Auth::Ldap::Group.new(entry, adapter) if entry.present?
 
       allow(EE::Gitlab::Auth::Ldap::Group)
         .to receive(:find_by_cn)

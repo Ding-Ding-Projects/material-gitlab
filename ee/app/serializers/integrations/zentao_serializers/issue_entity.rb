@@ -10,7 +10,7 @@ module Integrations
         sanitize(item['id'])
       end
 
-      expose :project_id do |item|
+      expose :project_id do |_item|
         project.id
       end
 

@@ -27,7 +27,9 @@ RSpec.describe Groups::EnterpriseUsers::BulkAssociateByDomainWorker, :saas, feat
     end
 
     shared_examples 'bulk perform async Groups::EnterpriseUsers::AssociateWorker' do
-      it 'bulk perform async Groups::EnterpriseUsers::AssociateWorker', :aggregate_failures do
+      it 'bulk perform async Groups::EnterpriseUsers::AssociateWorker ' \
+         'only for users with email domain that is equal to the specified domain, ' \
+         'excluding users who are already enterprise users of the group', :aggregate_failures do
         expect(User).to receive(:select).with(:id).and_call_original
         expect(User).to receive(:human).and_call_original
         expect(User).to receive(:with_email_domain).with(pages_domain.domain).and_call_original
@@ -35,15 +37,7 @@ RSpec.describe Groups::EnterpriseUsers::BulkAssociateByDomainWorker, :saas, feat
         expect(User).to receive(:each_batch).with(of: 100).and_call_original
 
         expect(Groups::EnterpriseUsers::AssociateWorker)
-          .to receive(:bulk_perform_async).and_call_original
-
-        worker.perform(pages_domain_id)
-      end
-
-      it 'bulk perform async Groups::EnterpriseUsers::AssociateWorker ' \
-         'only for users with email domain that is equal to the specified domain, ' \
-         'excluding users who are already enterprise users of the group', :aggregate_failures do
-        expect(Groups::EnterpriseUsers::AssociateWorker).to receive(:bulk_perform_async) do |args_list|
+          .to receive(:bulk_perform_async).and_wrap_original do |original_method, args_list|
           expected_args_list = [
             user_with_the_specified_domain_1,
             user_with_the_specified_domain_2,
@@ -53,6 +47,8 @@ RSpec.describe Groups::EnterpriseUsers::BulkAssociateByDomainWorker, :saas, feat
           ].map { |user| [user.id] }
 
           expect(args_list).to match_array(expected_args_list)
+
+          original_method.call(args_list)
         end
 
         worker.perform(pages_domain_id)
@@ -68,28 +64,7 @@ RSpec.describe Groups::EnterpriseUsers::BulkAssociateByDomainWorker, :saas, feat
     context 'when pages_domain exist for given pages_domain_id' do
       let(:pages_domain) { create(:pages_domain, domain: email_domain, project: project) }
       let(:pages_domain_id) { pages_domain.id }
-      let(:email_domain) { 'example.GitLab.com' }
-
-      let!(:user_with_the_specified_domain_1) do
-        create(:user, email: "user_with_the_specified_domain_1@#{pages_domain.domain}")
-      end
-
-      let!(:user_with_the_specified_domain_2) do
-        create(:user, email: "user_with_the_specified_domain_2@#{pages_domain.domain}").tap do |user|
-          user.update_column(:email, "user_with_the_specified_domain_2@#{pages_domain.domain.swapcase}")
-        end
-      end
-
-      let!(:user_with_subdomain_of_the_specified_domain) do
-        create(:user, email: "user_with_subdomain_of_the_specified_domain@subdomain.#{pages_domain.domain}")
-      end
-
-      let!(:user_with_domain_that_contains_the_specified_domain) do
-        create(
-          :user,
-          email: "user_with_domain_that_contains_the_specified_domain@subdomain.#{pages_domain.domain}.example.com"
-        )
-      end
+      let_it_be(:email_domain) { 'example.GitLab.com' }
 
       context 'when pages_domain belongs to project' do
         context 'when project belongs to user' do
@@ -102,48 +77,8 @@ RSpec.describe Groups::EnterpriseUsers::BulkAssociateByDomainWorker, :saas, feat
 
       context 'when project belongs to root group' do
         let_it_be(:root_group) { create(:group) }
-        let_it_be(:project) { create(:project, namespace: root_group) }
-
-        let!(:enterprise_user_of_the_group_with_the_specified_domain) do
-          create(
-            :user,
-            enterprise_group_id: root_group.id,
-            email: "enterprise_user_of_the_group_with_the_specified_domain@#{pages_domain.domain}"
-          )
-        end
-
-        let!(:enterprise_user_of_some_group_with_the_specified_domain) do
-          create(
-            :enterprise_user,
-            email: "enterprise_user_of_some_group_with_the_specified_domain@#{pages_domain.domain}"
-          )
-        end
-
-        let!(:not_enterprise_user_with_the_specified_domain) do
-          create(
-            :user,
-            enterprise_group_id: nil, email: "not_enterprise_user_with_the_specified_domain@#{pages_domain.domain}"
-          )
-        end
-
-        let!(:user_without_user_detail_record_with_the_specified_domain) do
-          create(
-            :user,
-            email: "user_without_user_detail_record_with_the_specified_domain@#{pages_domain.domain}"
-          ).tap do |user|
-            user.user_detail.destroy!
-          end
-        end
-
-        let!(:service_account_with_the_specified_domain) do
-          create(
-            :user,
-            :service_account,
-            provisioned_by_group_id: root_group.id,
-            enterprise_group_id: nil,
-            email: "service_account@#{pages_domain.domain}"
-          )
-        end
+        let_it_be(:project_creator) { create(:user) }
+        let_it_be(:project) { create(:project, namespace: root_group, creator: project_creator) }
 
         context 'when domain_verification feature is not available for the group' do
           before do
@@ -154,6 +89,68 @@ RSpec.describe Groups::EnterpriseUsers::BulkAssociateByDomainWorker, :saas, feat
         end
 
         context 'when domain_verification feature is available for the group' do
+          let_it_be(:user_with_the_specified_domain_1) do
+            create(:user, email: "user_with_the_specified_domain_1@#{email_domain}")
+          end
+
+          let_it_be(:user_with_the_specified_domain_2) do
+            create(:user, email: "user_with_the_specified_domain_2@#{email_domain}").tap do |user|
+              user.update_column(:email, "user_with_the_specified_domain_2@#{email_domain.swapcase}")
+            end
+          end
+
+          let_it_be(:user_with_subdomain_of_the_specified_domain) do
+            create(:user, email: "user_with_subdomain_of_the_specified_domain@subdomain.#{email_domain}")
+          end
+
+          let_it_be(:user_with_domain_that_contains_the_specified_domain) do
+            create(
+              :user,
+              email: "user_with_domain_that_contains_the_specified_domain@subdomain.#{email_domain}.example.com"
+            )
+          end
+
+          let_it_be(:enterprise_user_of_the_group_with_the_specified_domain) do
+            create(
+              :user,
+              enterprise_group_id: root_group.id,
+              email: "enterprise_user_of_the_group_with_the_specified_domain@#{email_domain}"
+            )
+          end
+
+          let_it_be(:enterprise_user_of_some_group_with_the_specified_domain) do
+            create(
+              :enterprise_user,
+              email: "enterprise_user_of_some_group_with_the_specified_domain@#{email_domain}"
+            )
+          end
+
+          let_it_be(:not_enterprise_user_with_the_specified_domain) do
+            create(
+              :user,
+              enterprise_group_id: nil, email: "not_enterprise_user_with_the_specified_domain@#{email_domain}"
+            )
+          end
+
+          let_it_be(:user_without_user_detail_record_with_the_specified_domain) do
+            create(
+              :user,
+              email: "user_without_user_detail_record_with_the_specified_domain@#{email_domain}"
+            ).tap do |user|
+              user.user_detail.destroy!
+            end
+          end
+
+          let_it_be(:service_account_with_the_specified_domain) do
+            create(
+              :user,
+              :service_account,
+              provisioned_by_group_id: root_group.id,
+              enterprise_group_id: nil,
+              email: "service_account@#{email_domain}"
+            )
+          end
+
           before do
             stub_licensed_features(domain_verification: true)
           end
@@ -162,7 +159,7 @@ RSpec.describe Groups::EnterpriseUsers::BulkAssociateByDomainWorker, :saas, feat
 
           context 'when project is in subgroup' do
             let_it_be(:subgroup) { create(:group, parent: root_group) }
-            let_it_be(:project) { create(:project, namespace: subgroup) }
+            let_it_be(:project) { create(:project, namespace: subgroup, creator: project_creator) }
 
             include_examples 'bulk perform async Groups::EnterpriseUsers::AssociateWorker'
           end

@@ -10,7 +10,7 @@ RSpec.describe Projects::Settings::IntegrationHookLogsController, feature_catego
 
   let(:project) { integration.project }
 
-  it_behaves_like WebHooks::HookLogActions do
+  it_behaves_like 'web hook log actions' do
     let(:edit_hook_path) { edit_project_settings_integration_url(project, integration) }
 
     before do

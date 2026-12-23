@@ -1,7 +1,7 @@
 <script>
 import { sortBy } from 'lodash-es';
 import { GlSprintf } from '@gitlab/ui';
-import { __, s__, formatNumber } from '~/locale';
+import { s__, formatNumber } from '~/locale';
 import ColumnChart from './column_chart.vue';
 
 export default {
@@ -9,12 +9,6 @@ export default {
   components: {
     ColumnChart,
     GlSprintf,
-  },
-  i18n: {
-    xAxisTitle: __('User'),
-    yAxisTitle: __('Pushes'),
-    emptyDescription: s__('ContributionAnalytics|No pushes for the selected time period.'),
-    description: s__('ContributionAnalytics|%{pushCount} by %{authorCount}.'),
   },
   props: {
     pushes: {
@@ -37,9 +31,9 @@ export default {
     },
     description() {
       if (!this.pushCount && !this.authorCount) {
-        return this.$options.i18n.emptyDescription;
+        return s__('ContributionAnalytics|No pushes for the selected time period.');
       }
-      return this.$options.i18n.description;
+      return s__('ContributionAnalytics|%{pushCount} by %{authorCount}.');
     },
   },
   methods: {
@@ -65,8 +59,8 @@ export default {
     <column-chart
       class="gl-w-full"
       :chart-data="chartData"
-      :x-axis-title="$options.i18n.xAxisTitle"
-      :y-axis-title="$options.i18n.yAxisTitle"
+      :x-axis-title="__('User')"
+      :y-axis-title="__('Pushes')"
     />
   </div>
 </template>

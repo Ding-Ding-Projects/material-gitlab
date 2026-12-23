@@ -40,7 +40,6 @@ module EE
         data: {
           html: 'true',
           placement: 'right',
-          container: 'body',
           title: 'Get a Kerberos token for your<br>account with kinit.'
         }
     end

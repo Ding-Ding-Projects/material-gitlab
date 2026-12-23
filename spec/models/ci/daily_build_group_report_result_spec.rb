@@ -6,9 +6,10 @@ RSpec.describe Ci::DailyBuildGroupReportResult, feature_category: :continuous_in
   let(:daily_build_group_report_result) { build(:ci_daily_build_group_report_result) }
 
   describe 'associations' do
-    it do
+    it 'belongs to last_pipeline through composite keys, as the inverse of its daily_build_group_report_results' do
       is_expected.to belong_to(:last_pipeline).class_name('Ci::Pipeline')
-        .with_foreign_key(:last_pipeline_id).inverse_of(:daily_build_group_report_results)
+        .with_query_constraints([:last_pipeline_id, :partition_id]).with_primary_key([:id, :partition_id])
+        .inverse_of(:daily_build_group_report_results)
     end
 
     it { is_expected.to belong_to(:project) }
@@ -100,18 +101,33 @@ RSpec.describe Ci::DailyBuildGroupReportResult, feature_category: :continuous_in
     end
 
     describe '.by_projects' do
-      subject { described_class.by_projects([project.id]) }
+      subject(:results) { described_class.by_projects([project.id]) }
 
       it 'returns records by projects' do
-        expect(subject).to contain_exactly(recent_build_group_report_result, old_build_group_report_result)
+        expect(results).to contain_exactly(recent_build_group_report_result, old_build_group_report_result)
+      end
+    end
+
+    describe '.excluding_projects' do
+      let_it_be(:other_project) { create(:project, group: group) }
+      let!(:other_build_group_report_result) do
+        create(:ci_daily_build_group_report_result, project: other_project, group: group)
+      end
+
+      subject(:results) { described_class.excluding_projects([project.id]) }
+
+      it 'returns records not belonging to the given projects' do
+        recent_build_group_report_result
+
+        expect(results).to contain_exactly(other_build_group_report_result)
       end
     end
 
     describe '.by_group' do
-      subject { described_class.by_group(group) }
+      subject(:results) { described_class.by_group(group) }
 
       it 'returns records by group' do
-        expect(subject).to contain_exactly(recent_build_group_report_result)
+        expect(results).to contain_exactly(recent_build_group_report_result)
       end
     end
 
@@ -127,7 +143,7 @@ RSpec.describe Ci::DailyBuildGroupReportResult, feature_category: :continuous_in
       subject(:coverages) { described_class.ordered_by_date_and_group_name }
 
       it 'returns coverages ordered by data and group name' do
-        expect(subject).to contain_exactly(recent_build_group_report_result, old_build_group_report_result)
+        expect(coverages).to contain_exactly(recent_build_group_report_result, old_build_group_report_result)
       end
     end
 
@@ -145,10 +161,10 @@ RSpec.describe Ci::DailyBuildGroupReportResult, feature_category: :continuous_in
     end
 
     describe '.with_coverage' do
-      subject { described_class.with_coverage }
+      subject(:results) { described_class.with_coverage }
 
       it 'returns data with coverage' do
-        expect(subject).to contain_exactly(recent_build_group_report_result, old_build_group_report_result)
+        expect(results).to contain_exactly(recent_build_group_report_result, old_build_group_report_result)
       end
     end
 
@@ -182,20 +198,5 @@ RSpec.describe Ci::DailyBuildGroupReportResult, feature_category: :continuous_in
     let!(:model) { create(:ci_daily_build_group_report_result) }
 
     let!(:parent) { model.project }
-  end
-
-  describe 'partitioning' do
-    include Ci::PartitioningHelpers
-
-    let(:pipeline) { create(:ci_pipeline) }
-    let(:daily_build_group_report_result) { create(:ci_daily_build_group_report_result, last_pipeline: pipeline) }
-
-    before do
-      stub_current_partition_id(ci_testing_partition_id)
-    end
-
-    it 'assigns the same partition id as the one that pipeline has' do
-      expect(daily_build_group_report_result.partition_id).to eq(ci_testing_partition_id)
-    end
   end
 end

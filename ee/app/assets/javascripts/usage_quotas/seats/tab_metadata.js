@@ -1,5 +1,5 @@
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { __ } from '~/locale';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import { createAsyncTabContentWrapper } from '~/usage_quotas/components/async_tab_content_wrapper';
 import apolloProvider from '../shared/provider';
 
@@ -53,9 +53,7 @@ export const getSeatTabMetadata = ({ includeEl = false } = {}) => {
   } = parseProvideData(el);
 
   const SeatUsageApp = () => {
-    const component = import(
-      /* webpackChunkName: 'uq_seats' */ './components/subscription_seats.vue'
-    );
+    const component = import(/* webpackChunkName: 'uq_seats' */ './components/seat_usage_app.vue');
     return createAsyncTabContentWrapper(component);
   };
 

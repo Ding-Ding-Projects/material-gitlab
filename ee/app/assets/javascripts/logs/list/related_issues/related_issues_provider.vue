@@ -4,6 +4,7 @@ import { getSlotFunction, normalizeRender } from '~/lib/utils/vue3compat/normali
 import getLogsRelatedIssues from './graphql/get_logs_related_issues.query.graphql';
 
 export default normalizeRender({
+  name: 'LogsRelatedIssuesProvider',
   props: {
     projectFullPath: {
       type: String,

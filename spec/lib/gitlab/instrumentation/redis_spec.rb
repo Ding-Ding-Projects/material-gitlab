@@ -33,13 +33,15 @@ RSpec.describe Gitlab::Instrumentation::Redis, feature_category: :redis do
 
   describe '.payload', :request_store do
     let_it_be(:redis_store_class) { define_helper_redis_store_class }
+    let(:redis_store_name) { redis_store_class.store_name.underscore }
 
     before do
       # If this is the first spec in a spec run that uses Redis, there
       # will be an extra SELECT command to choose the right database. We
       # don't want to make the spec less precise, so we force that to
-      # happen (if needed) first, then clear the counts.
-      redis_store_class.with { |redis| redis.info }
+      # happen (if needed) on every store first, then clear the counts.
+      redis_store_class.with(&:info)
+      Gitlab::Redis::Queues.with(&:info)
       RequestStore.clear!
 
       stub_rails_env('staging') # to avoid raising CrossSlotError
@@ -50,8 +52,7 @@ RSpec.describe Gitlab::Instrumentation::Redis, feature_category: :redis do
       Gitlab::Redis::Queues.with { |redis| redis.set('shared-state-test', 123) }
     end
 
-    it 'returns payload filtering out zeroed values',
-      quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/446221' do
+    it 'returns payload filtering out zeroed values' do
       expected_payload = {
         # Aggregated results
         redis_calls: 3,
@@ -61,13 +62,13 @@ RSpec.describe Gitlab::Instrumentation::Redis, feature_category: :redis do
         redis_read_bytes: be >= 0,
         redis_write_bytes: be >= 0,
 
-        # Queues results
-        redis_sessions_calls: 2,
-        redis_sessions_cross_slot_calls: 1,
-        redis_sessions_allowed_cross_slot_calls: 1,
-        redis_sessions_duration_s: be >= 0,
-        redis_sessions_read_bytes: be >= 0,
-        redis_sessions_write_bytes: be >= 0,
+        # Redis store results
+        "redis_#{redis_store_name}_calls": 2,
+        "redis_#{redis_store_name}_cross_slot_calls": 1,
+        "redis_#{redis_store_name}_allowed_cross_slot_calls": 1,
+        "redis_#{redis_store_name}_duration_s": be >= 0,
+        "redis_#{redis_store_name}_read_bytes": be >= 0,
+        "redis_#{redis_store_name}_write_bytes": be >= 0,
 
         # Queues results
         redis_queues_calls: 1,
@@ -90,7 +91,7 @@ RSpec.describe Gitlab::Instrumentation::Redis, feature_category: :redis do
       expected_detail_stores = Gitlab::Redis::ALL_CLASSES.map(&:store_name)
                                  .map { |store_name| details_row.merge(storage: store_name) }
       expected_detail_stores << details_row.merge(storage: 'ActionCable')
-      expect(described_class.detail_store).to contain_exactly(*expected_detail_stores)
+      expect(described_class.detail_store).to match_array(expected_detail_stores)
     end
   end
 end

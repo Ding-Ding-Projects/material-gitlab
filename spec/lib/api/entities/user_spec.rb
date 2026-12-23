@@ -103,7 +103,7 @@ RSpec.describe API::Entities::User do
     end
 
     it 'exposes user as a bot' do
-      expect(subject[:bot]).to eq(true)
+      expect(subject[:bot]).to be(true)
     end
 
     context 'when the requester is not an admin' do
@@ -150,7 +150,7 @@ RSpec.describe API::Entities::User do
     end
 
     it 'exposes user as a bot' do
-      expect(subject[:bot]).to eq(true)
+      expect(subject[:bot]).to be(true)
     end
 
     context 'when the requester is not a group member' do
@@ -212,5 +212,9 @@ RSpec.describe API::Entities::User do
     local_time = '2:30 PM'
     expect(entity).to receive(:local_time).with(timezone).and_return(local_time)
     expect(subject[:local_time]).to eq(local_time)
+  end
+
+  it 'does not expose local_time_iso8601' do
+    expect(subject).not_to include(:local_time_iso8601)
   end
 end

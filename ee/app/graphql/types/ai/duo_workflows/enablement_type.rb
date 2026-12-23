@@ -7,6 +7,8 @@ module Types
         graphql_name 'DuoWorkflowEnablement'
         description 'Duo Agent Platform enablement status checks.'
 
+        authorize_granular_token parent_authorizes: :read_project
+
         def self.authorization_scopes
           super + [:ai_workflows]
         end

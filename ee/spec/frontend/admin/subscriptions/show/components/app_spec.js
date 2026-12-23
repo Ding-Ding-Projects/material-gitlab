@@ -67,6 +67,7 @@ describe('SubscriptionManagementApp', () => {
   const findSubscriptionFetchErrorAlert = () =>
     wrapper.findComponentByTestId('subscription-fetch-error-alert');
   const findExportLicenseUsageFileLink = () => wrapper.findByTestId('export-license-usage-btn');
+  const findExportUsageReportLink = () => wrapper.findByTestId('export-usage-report-btn');
 
   let currentSubscriptionResolver;
   let pastSubscriptionsResolver;
@@ -394,6 +395,33 @@ describe('SubscriptionManagementApp', () => {
           expect(findExportLicenseUsageFileLink().exists()).toBe(true);
         });
 
+        it('does not render the "Export usage report" link without a report path', () => {
+          expect(findExportUsageReportLink().exists()).toBe(false);
+        });
+
+        describe('when the instance can produce a billable usage report', () => {
+          beforeEach(async () => {
+            createComponent(
+              {
+                hasActiveLicense: true,
+                billableUsageReportPath: '/admin/subscription/billable_usage',
+              },
+              [currentSubscriptionResolver, pastSubscriptionsResolver, futureSubscriptionsResolver],
+            );
+            await waitForPromises();
+          });
+
+          it('renders the "Export usage report" link to the report page', () => {
+            expect(findExportUsageReportLink().attributes('href')).toBe(
+              '/admin/subscription/billable_usage',
+            );
+          });
+
+          it('replaces the legacy "Export license usage file" link', () => {
+            expect(findExportLicenseUsageFileLink().exists()).toBe(false);
+          });
+        });
+
         describe('when user is not an admin', () => {
           beforeEach(async () => {
             futureSubscriptionsResolver = jest.fn().mockResolvedValue(futureResponseEmpty);
@@ -407,6 +435,10 @@ describe('SubscriptionManagementApp', () => {
 
           it('does not render the link to export the license usage as a file', () => {
             expect(findExportLicenseUsageFileLink().exists()).toBe(false);
+          });
+
+          it('does not render the "Export usage report" link either', () => {
+            expect(findExportUsageReportLink().exists()).toBe(false);
           });
         });
       });

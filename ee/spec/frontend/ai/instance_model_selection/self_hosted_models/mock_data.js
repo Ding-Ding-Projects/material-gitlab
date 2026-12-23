@@ -19,6 +19,7 @@ export const mockSelfHostedModel = {
   provider: 'API',
   endpoint: 'https://mock-endpoint.com',
   identifier: 'provider/some-model-1',
+  iamRole: null,
   apiToken: 'mock-api-token-123',
   featureSettings: {
     nodes: [],
@@ -33,6 +34,7 @@ export const mockBedrockSelfHostedModel = {
   provider: 'BEDROCK',
   endpoint: BEDROCK_DUMMY_ENDPOINT,
   identifier: 'bedrock/some-model-1',
+  iamRole: null,
   apiToken: '',
   featureSettings: {
     nodes: [],

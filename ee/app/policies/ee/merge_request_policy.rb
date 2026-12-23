@@ -6,18 +6,12 @@ module EE
     extend ::Gitlab::Utils::Override
 
     prepended do
-      with_scope :subject
-      condition(:can_override_approvers, score: 0) do
-        @subject.target_project&.can_override_approvers?
-      end
-
       condition(:external_status_checks_enabled) do
         @subject.target_project&.licensed_feature_available?(:external_status_checks)
       end
 
       condition(:read_only, scope: :subject) { read_only? }
       condition(:approval_rules_editable) { approval_rules_editable? }
-      condition(:new_editing_rules) { new_editing_rules? }
 
       condition(:merge_request_group_approver, score: 140) do
         next false unless @user
@@ -58,7 +52,9 @@ module EE
       end
 
       condition(:user_allowed_to_use_generate_commit_message) do
-        @user.allowed_to_use?(:generate_commit_message, licensed_feature: :generate_commit_message)
+        ::Ai::UserAuthorizer.for(@user).allowed_to_use?(
+          :generate_commit_message, licensed_feature: :generate_commit_message
+        )
       end
 
       condition(:summarize_review_enabled) do
@@ -97,14 +93,22 @@ module EE
 
       rule { approval_rules_editable }.policy do
         enable :update_approvers
+        enable :create_approval_rule
+        enable :update_approval_rule
+        enable :delete_approval_rule
       end
 
       rule { ~approval_rules_editable }.policy do
         prevent :update_approvers
+        prevent :create_approval_rule
+        prevent :update_approval_rule
+        prevent :delete_approval_rule
       end
 
+      # Approval rule groups can include users who aren't project members.
       rule { merge_request_group_approver }.policy do
         enable :approve_merge_request
+        enable :create_merge_request_review
       end
 
       rule do
@@ -121,12 +125,14 @@ module EE
 
       rule { read_only }.policy do
         prevent :update_merge_request
+        prevent :create_merge_request_review
       end
 
       rule { approval_rules_licence_enabled }.enable :create_merge_request_approval_rules
 
       rule { role_enables_admin_merge_request }.policy do
         enable :approve_merge_request
+        enable :create_merge_request_review
       end
 
       rule do

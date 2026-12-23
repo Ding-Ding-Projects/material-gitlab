@@ -17,8 +17,25 @@ const ROW_LABELS = [
   'Timestamp',
 ];
 
+const ROW_LABELS_WITH_HUMAN_AUTHOR = [
+  'Author ID',
+  'Author name',
+  'Human author ID',
+  'Human author name',
+  'Target type',
+  'Target details',
+  'Event type',
+  'IP address',
+  'Timestamp',
+];
+
 describe('SummarySection', () => {
   let wrapper;
+
+  const mockHumanAuthor = {
+    id: 'gid://gitlab/User/99',
+    name: 'Human User',
+  };
 
   const mockEvent = {
     author: {
@@ -129,6 +146,36 @@ describe('SummarySection', () => {
 
     it('renders an em-dash for the timestamp', () => {
       expect(rowValue('Timestamp')).toBe(EM_DASH);
+    });
+  });
+
+  describe('with a human author (composite event)', () => {
+    beforeEach(() => {
+      createComponent({ event: { ...mockEvent, humanAuthor: mockHumanAuthor } });
+    });
+
+    it('renders all summary rows including human author rows in order', () => {
+      expect(rowLabels()).toEqual(ROW_LABELS_WITH_HUMAN_AUTHOR);
+    });
+
+    it('renders the human author id from the GraphQL id', () => {
+      expect(rowValue('Human author ID')).toBe(String(getIdFromGraphQLId(mockHumanAuthor.id)));
+    });
+
+    it('renders the human author name', () => {
+      expect(rowValue('Human author name')).toBe('Human User');
+    });
+  });
+
+  describe('without a human author (non-composite event)', () => {
+    beforeEach(() => {
+      createComponent({ event: { ...mockEvent, humanAuthor: null } });
+    });
+
+    it('does not render human author rows', () => {
+      expect(rowLabels()).toEqual(ROW_LABELS);
+      expect(rowLabels()).not.toContain('Human author ID');
+      expect(rowLabels()).not.toContain('Human author name');
     });
   });
 });

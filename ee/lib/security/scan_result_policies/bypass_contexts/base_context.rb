@@ -13,11 +13,11 @@ module Security
         end
 
         def audit_name(_bypass_type)
-          raise NotImplementedError
+          raise Gitlab::AbstractMethodError
         end
 
-        def audit_message(bypass_type:, identifier:, branch_name:, project:, user:, security_policy:)
-          raise NotImplementedError
+        def audit_message(bypass_type:, identifier:, branch_name:, project:, user:, security_policy:) # rubocop:disable Lint/UnusedMethodArgument -- abstract method defines the contract for subclasses
+          raise Gitlab::AbstractMethodError
         end
 
         def enrich_audit_details(details, **_kwargs)

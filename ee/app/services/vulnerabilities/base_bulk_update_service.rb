@@ -2,8 +2,6 @@
 
 module Vulnerabilities
   class BaseBulkUpdateService
-    include Gitlab::Allowable
-
     MAX_BATCH = 100
 
     def initialize(current_user, vulnerability_ids, comment)
@@ -54,7 +52,11 @@ module Vulnerabilities
     end
 
     def authorized_for_project(project)
-      can?(user, :admin_vulnerability, project)
+      Ability.allowed?(user, required_permission, project)
+    end
+
+    def required_permission
+      :admin_vulnerability
     end
 
     def refresh_statistics

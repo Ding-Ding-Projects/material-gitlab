@@ -28,11 +28,13 @@ RSpec.describe Gitlab::GithubImport::ObjectImporter, :aggregate_failures, featur
   let(:client) { double(:client) }
   let(:github_identifiers) do
     {
-      some_id: 1,
-      some_type: '_some_type_',
+      iid: 1,
+      title: 'Secret title',
       object_type: 'dummy'
     }
   end
+
+  let(:logged_github_identifiers) { { iid: 1, object_type: 'dummy' } }
 
   let(:representation_class) do
     Class.new do
@@ -51,8 +53,8 @@ RSpec.describe Gitlab::GithubImport::ObjectImporter, :aggregate_failures, featur
 
       def github_identifiers
         {
-          some_id: 1,
-          some_type: '_some_type_',
+          iid: 1,
+          title: 'Secret title',
           object_type: 'dummy'
         }
       end
@@ -83,7 +85,7 @@ RSpec.describe Gitlab::GithubImport::ObjectImporter, :aggregate_failures, featur
         .to receive(:info)
         .with(
           {
-            external_identifiers: github_identifiers,
+            external_identifiers: logged_github_identifiers,
             message: 'starting importer',
             project_id: project.id,
             Labkit::Fields::GL_ORGANIZATION_ID => project.organization_id,
@@ -95,7 +97,7 @@ RSpec.describe Gitlab::GithubImport::ObjectImporter, :aggregate_failures, featur
         .to receive(:info)
         .with(
           {
-            external_identifiers: github_identifiers,
+            external_identifiers: logged_github_identifiers,
             message: 'importer finished',
             project_id: project.id,
             Labkit::Fields::GL_ORGANIZATION_ID => project.organization_id,
@@ -151,7 +153,7 @@ RSpec.describe Gitlab::GithubImport::ObjectImporter, :aggregate_failures, featur
         .with(
           {
             message: 'starting importer',
-            external_identifiers: github_identifiers,
+            external_identifiers: logged_github_identifiers,
             project_id: project.id,
             Labkit::Fields::GL_ORGANIZATION_ID => project.organization_id,
             importer: 'klass_name'
@@ -168,7 +170,7 @@ RSpec.describe Gitlab::GithubImport::ObjectImporter, :aggregate_failures, featur
             project_id: project.id,
             Labkit::Fields::GL_ORGANIZATION_ID => project.organization_id,
             source: 'klass_name',
-            external_identifiers: github_identifiers
+            external_identifiers: logged_github_identifiers
           }
         )
 
@@ -181,7 +183,7 @@ RSpec.describe Gitlab::GithubImport::ObjectImporter, :aggregate_failures, featur
             project_id: project.id,
             Labkit::Fields::GL_ORGANIZATION_ID => project.organization_id,
             source: 'klass_name',
-            external_identifiers: github_identifiers
+            external_identifiers: logged_github_identifiers
           }
         )
 
@@ -244,7 +246,7 @@ RSpec.describe Gitlab::GithubImport::ObjectImporter, :aggregate_failures, featur
           .to receive(:info)
           .with(
             {
-              external_identifiers: github_identifiers,
+              external_identifiers: logged_github_identifiers,
               message: 'starting importer',
               project_id: project.id,
               Labkit::Fields::GL_ORGANIZATION_ID => project.organization_id,
@@ -290,7 +292,7 @@ RSpec.describe Gitlab::GithubImport::ObjectImporter, :aggregate_failures, featur
       it 'logs the error and raises an exception' do
         expect(Gitlab::GithubImport::Logger).to receive(:warn).with(
           {
-            external_identifiers: github_identifiers,
+            external_identifiers: logged_github_identifiers,
             message: 'Failed to obtaing lock for user finder. Retrying later.',
             project_id: project.id,
             Labkit::Fields::GL_ORGANIZATION_ID => project.organization_id,

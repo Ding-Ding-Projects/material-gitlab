@@ -4,13 +4,13 @@ require 'spec_helper'
 
 RSpec.describe 'Test cases', :js, feature_category: :quality_management do
   let_it_be(:user) { create(:user) }
-  let_it_be(:project) { create(:project, :repository) }
+  let_it_be(:project) { create(:project, :repository, developers: user) }
   let_it_be(:label1) { create(:label, project: project, title: 'bug') }
   let_it_be(:label2) { create(:label, project: project, title: 'enhancement') }
   let_it_be(:label3) { create(:label, project: project, title: 'documentation') }
 
   before do
-    project.add_developer(user)
+    stub_feature_flags(work_item_test_case_migration: false)
     stub_licensed_features(quality_management: true, requirements: true)
 
     sign_in(user)
@@ -28,14 +28,14 @@ RSpec.describe 'Test cases', :js, feature_category: :quality_management do
 
     it 'shows page title, title, description, confidentiality and label input fields' do
       page.within('.issuable-create-container') do
-        expect(page.find('.page-title')).to have_content('New test case')
+        expect(page.find('.page-title')).to have_text('New test case')
       end
 
       page.within('.issuable-create-container form') do
-        expect(find_by_testid('issuable-title')).to have_selector('input#issuable-title')
-        expect(find_by_testid('issuable-description')).to have_selector('.js-vue-markdown-field')
-        expect(find_by_testid('issuable-confidential')).to have_selector('input#issuable-confidential')
-        expect(find_by_testid('issuable-labels')).to have_selector('.labels-select-wrapper')
+        expect(find_by_testid('issuable-title')).to have_field('issuable-title')
+        expect(find_by_testid('issuable-description')).to have_css('.js-vue-markdown-field')
+        expect(find_by_testid('issuable-confidential')).to have_field('issuable-confidential')
+        expect(find_by_testid('issuable-labels')).to have_css('.labels-select-wrapper')
       end
     end
 
@@ -45,15 +45,15 @@ RSpec.describe 'Test cases', :js, feature_category: :quality_management do
 
         wait_for_requests
 
-        expect(page.find('.js-labels-list .dropdown-content')).to have_selector('li', count: 3)
-        expect(page.find('.js-labels-list .dropdown-footer')).to have_selector('li', count: 2)
+        expect(page.find('.js-labels-list .dropdown-content')).to have_css('li', count: 3)
+        expect(page.find('.js-labels-list .dropdown-footer')).to have_css('li', count: 2)
       end
     end
 
     it 'shows page actions' do
       page.within('.issuable-create-container .footer-block') do
-        expect(page.find('button')).to have_content('Submit test case')
-        expect(page.find('a')).to have_content('Cancel')
+        expect(page.find('button')).to have_text('Submit test case')
+        expect(page.find('a')).to have_text('Cancel')
       end
     end
 
@@ -64,7 +64,7 @@ RSpec.describe 'Test cases', :js, feature_category: :quality_management do
 
       it 'saves test case as confidential' do
         page.within('.content-wrapper .project-test-cases') do
-          expect(page).to have_content(title)
+          expect(page).to have_text(title)
           expect(page).to have_css('[data-testid="eye-slash-icon"]')
         end
       end
@@ -77,15 +77,13 @@ RSpec.describe 'Test cases', :js, feature_category: :quality_management do
 
       it 'saves test case as non-confidential' do
         page.within('.content-wrapper .project-test-cases') do
-          expect(page).to have_content(title)
-          expect(page).not_to have_css('[data-testid="eye-slash-icon"]')
+          expect(page).to have_text(title)
+          expect(page).to have_no_css('[data-testid="eye-slash-icon"]')
         end
       end
     end
   end
 end
-
-private
 
 def fill_and_submit_form(confidential:)
   page.within('.issuable-create-container form') do

@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe ::Gitlab::RepoPath do
   include Gitlab::Routing
 
-  let_it_be(:project) { create(:project_with_design, :repository) }
+  let_it_be(:project) { create(:project_with_design) }
   let_it_be(:personal_snippet) { create(:personal_snippet) }
   let_it_be(:project_snippet) { create(:project_snippet, project: project) }
   let_it_be(:redirect_route) { 'foo/bar/baz' }
@@ -25,12 +25,42 @@ RSpec.describe ::Gitlab::RepoPath do
         expect(described_class.parse("snippets/#{personal_snippet.id}")).to eq([personal_snippet, nil, Gitlab::GlRepository::SNIPPET, nil])
       end
 
+      context 'with a personal snippet in an organization with scoped paths' do
+        let_it_be(:organization) { create(:organization) }
+        let_it_be(:organization_snippet) { create(:personal_snippet, organization: organization) }
+        let(:bare_path) { "snippets/#{organization_snippet.id}" }
+        let(:prefixed_path) { "o/#{organization.path}/#{bare_path}" }
+
+        context 'when the snippet carries the organization prefix' do
+          before do
+            stub_feature_flags(organization_scoped_route_paths: organization)
+          end
+
+          it 'parses the prefixed path' do
+            expect(described_class.parse(prefixed_path))
+              .to eq([organization_snippet, nil, Gitlab::GlRepository::SNIPPET, nil])
+          end
+
+          it 'parses the bare path as redirected' do
+            expect(described_class.parse(bare_path))
+              .to eq([organization_snippet, nil, Gitlab::GlRepository::SNIPPET, bare_path])
+          end
+        end
+
+        context 'when the snippet does not carry the organization prefix' do
+          it 'parses the prefixed path as redirected' do
+            expect(described_class.parse(prefixed_path))
+              .to eq([organization_snippet, nil, Gitlab::GlRepository::SNIPPET, prefixed_path])
+          end
+        end
+      end
+
       it 'parses a project snippet repository path' do
         expect(described_class.parse("#{project.full_path}/snippets/#{project_snippet.id}")).to eq([project_snippet, project, Gitlab::GlRepository::SNIPPET, nil])
       end
 
       it 'parses a full project design repository path' do
-        expect(described_class.parse(project.design_repository.full_path)).to match_array([project.design_management_repository, project, Gitlab::GlRepository::DESIGN, nil])
+        expect(described_class.parse(DesignManagement.repository_for(project).full_path)).to match_array([project.design_management_repository, project, Gitlab::GlRepository::DESIGN, nil])
       end
     end
 
@@ -74,6 +104,29 @@ RSpec.describe ::Gitlab::RepoPath do
       end
     end
 
+    context 'when more than one repository type matches the path' do
+      let(:first_type) { instance_double(Gitlab::Repositories::RepoType, valid?: true, path_suffix: '') }
+      let(:second_type) { instance_double(Gitlab::Repositories::RepoType, valid?: true, path_suffix: '') }
+
+      before do
+        allow(Gitlab::GlRepository).to receive(:types).and_return(first: first_type, second: second_type)
+      end
+
+      it 'returns the first type that finds a container and does not try the next types' do
+        expect(described_class).to receive(:find_container).with(first_type, project.full_path).once.and_return([project, project])
+        expect(described_class).not_to receive(:find_container).with(second_type, anything)
+
+        expect(described_class.parse(project.full_path)).to eq([project, project, first_type, nil])
+      end
+
+      it 'tries the next type when a type finds no container' do
+        allow(described_class).to receive(:find_container).with(first_type, project.full_path).and_return([nil, nil])
+        allow(described_class).to receive(:find_container).with(second_type, project.full_path).and_return([project, project])
+
+        expect(described_class.parse(project.full_path)).to eq([project, project, second_type, nil])
+      end
+    end
+
     it 'returns the default type for non existent paths' do
       expect(described_class.parse('path/non-existent.git')).to eq([nil, nil, Gitlab::GlRepository.default_type, nil])
     end
@@ -86,6 +139,49 @@ RSpec.describe ::Gitlab::RepoPath do
       project_without_design = create(:project)
 
       expect(described_class.parse(project_without_design.full_path + '.design.git')).to eq([nil, nil, Gitlab::GlRepository.default_type, nil])
+    end
+  end
+
+  describe '.personal_snippet_id' do
+    it 'extracts the id from a personal snippet repository path' do
+      expect(described_class.personal_snippet_id('snippets/42.git')).to eq('42')
+    end
+
+    it 'extracts the id from a path with the organization prefix' do
+      expect(described_class.personal_snippet_id('o/my-org/snippets/42.git')).to eq('42')
+    end
+
+    it 'returns nil for other repository paths', :aggregate_failures do
+      expect(described_class.personal_snippet_id('group/project/snippets/42.git')).to be_nil
+      expect(described_class.personal_snippet_id('group/project.git')).to be_nil
+      expect(described_class.personal_snippet_id('snippets/abc.git')).to be_nil
+      expect(described_class.personal_snippet_id(nil)).to be_nil
+    end
+  end
+
+  describe '.top_level_namespace_path' do
+    it 'returns the first segment of a multi-segment repository path', :aggregate_failures do
+      expect(described_class.top_level_namespace_path('group/sub/project.git')).to eq('group')
+      expect(described_class.top_level_namespace_path('/group/project.git')).to eq('group')
+      expect(described_class.top_level_namespace_path('group/sub.wiki.git')).to eq('group')
+    end
+
+    it 'keeps the organization prefix of a root that carries it', :aggregate_failures do
+      expect(described_class.top_level_namespace_path('o/my-org/group/sub/project.git')).to eq('o/my-org/group')
+      expect(described_class.top_level_namespace_path('/o/my-org/group/project.git')).to eq('o/my-org/group')
+      expect(described_class.top_level_namespace_path('o/my-org/group.wiki.git')).to eq('o/my-org/group')
+      expect(described_class.top_level_namespace_path('o/my-org/project.git')).to be_nil
+    end
+
+    it 'strips the repository type suffix from a single-segment path', :aggregate_failures do
+      expect(described_class.top_level_namespace_path('group.wiki.git')).to eq('group')
+      expect(described_class.top_level_namespace_path('group.design.git')).to eq('group')
+    end
+
+    it 'returns nil for bare single segments and blank paths', :aggregate_failures do
+      expect(described_class.top_level_namespace_path('project.git')).to be_nil
+      expect(described_class.top_level_namespace_path('')).to be_nil
+      expect(described_class.top_level_namespace_path(nil)).to be_nil
     end
   end
 
@@ -122,6 +218,30 @@ RSpec.describe ::Gitlab::RepoPath do
 
     it 'extracts path and id from project snippet route' do
       expect(described_class.find_snippet("#{project.full_path}/snippets/#{project_snippet.id}")).to eq(project_snippet)
+    end
+
+    context 'with the organization prefix' do
+      let_it_be(:organization) { create(:organization) }
+      let_it_be(:other_organization) { create(:organization) }
+      let_it_be(:organization_snippet) { create(:personal_snippet, organization: organization) }
+
+      it 'finds a personal snippet of that organization' do
+        path = "o/#{organization.path}/snippets/#{organization_snippet.id}"
+
+        expect(described_class.find_snippet(path)).to eq(organization_snippet)
+      end
+
+      it 'finds a personal snippet under the prefix of another organization, without revealing the owner #security',
+        :aggregate_failures do
+        path = "o/#{other_organization.path}/snippets/#{organization_snippet.id}"
+
+        expect(described_class.find_snippet(path)).to eq(organization_snippet)
+        expect(described_class.parse(path)).to eq([organization_snippet, nil, Gitlab::GlRepository::SNIPPET, path])
+      end
+
+      it 'returns nil for a project snippet' do
+        expect(described_class.find_snippet("o/#{organization.path}/snippets/#{project_snippet.id}")).to be_nil
+      end
     end
 
     it 'returns nil for invalid snippet paths' do

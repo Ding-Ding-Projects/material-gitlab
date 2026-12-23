@@ -16,7 +16,7 @@ RSpec.describe Gitlab::Ci::Status::Bridge::Common, feature_category: :continuous
       project: downstream_pipeline.project)
   end
 
-  subject do
+  subject(:status) do
     Gitlab::Ci::Status::Core
       .new(bridge, user)
       .extend(described_class)
@@ -28,13 +28,13 @@ RSpec.describe Gitlab::Ci::Status::Bridge::Common, feature_category: :continuous
         downstream_pipeline.project.add_developer(user)
       end
 
-      it { expect(subject).to have_details }
-      it { expect(subject.details_path).to include "pipelines/#{downstream_pipeline.id}" }
+      it { expect(status).to have_details }
+      it { expect(status.details_path).to include "pipelines/#{downstream_pipeline.id}" }
     end
 
     context 'when user does not have access to read downstream pipeline' do
-      it { expect(subject).not_to have_details }
-      it { expect(subject.details_path).to be_nil }
+      it { expect(status).not_to have_details }
+      it { expect(status.details_path).to be_nil }
     end
   end
 
@@ -42,21 +42,21 @@ RSpec.describe Gitlab::Ci::Status::Bridge::Common, feature_category: :continuous
     let(:description) { 'my description' }
     let(:bridge) { create(:ci_bridge, description: description) }
 
-    subject do
+    subject(:status) do
       Gitlab::Ci::Status::Created
         .new(bridge, user)
         .extend(described_class)
     end
 
     it 'returns description' do
-      expect(subject.label).to eq description
+      expect(status.label).to eq description
     end
 
     context 'when description is nil' do
       let(:description) { nil }
 
       it 'returns core status label' do
-        expect(subject.label).to eq('created')
+        expect(status.label).to eq('created')
       end
     end
 
@@ -64,7 +64,7 @@ RSpec.describe Gitlab::Ci::Status::Bridge::Common, feature_category: :continuous
       let(:description) { '' }
 
       it 'returns core status label' do
-        expect(subject.label).to eq('created')
+        expect(status.label).to eq('created')
       end
     end
   end

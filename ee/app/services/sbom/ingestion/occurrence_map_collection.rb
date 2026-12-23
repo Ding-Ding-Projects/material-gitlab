@@ -24,7 +24,7 @@ module Sbom
       attr_reader :pipeline, :sbom_report
 
       def tracked_context
-        response = ::Security::ProjectTrackedContexts::FindOrCreateService.from_pipeline(pipeline).execute
+        response = ::Security::ProjectTrackedContexts::FindOrCreateService.from_pipeline(pipeline).execute!
 
         if response.error?
           raise "Failed to find or create tracked context for project #{pipeline.project.id}: " \

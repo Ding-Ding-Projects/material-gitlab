@@ -1,7 +1,7 @@
 ---
 stage: none
 group: none
-info: "To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>"
+info: "To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>"
 toc: false
 title: Deprecations and removals by version
 ---
@@ -13,6 +13,7 @@ The following GitLab features are deprecated and no longer recommended for use.
 - On GitLab.com, deprecated features can be removed at any time during the month leading up to the release.
 - To view documentation for a removed feature, see the [GitLab Docs archive](https://docs.gitlab.com/archives/).
 - For GraphQL API deprecations, you should [verify your API calls work without the deprecated items](../api/graphql/_index.md#verify-against-the-future-breaking-change-schema).
+- Before you upgrade, review the [upgrade notes](versions/_index.md) for each version in your upgrade path.
 
 For advanced searching and filtering of this deprecation information, try
 [a tool built by our Customer Success team](https://gitlab-com.gitlab.io/cs-tools/gitlab-cs-tools/what-is-new-since/?tab=deprecations).
@@ -45,7 +46,60 @@ For deprecation reviewers (Technical Writers only):
   <https://handbook.gitlab.com/handbook/marketing/blog/release-posts/#update-the-deprecations-doc>
 -->
 
+## GitLab 21.0
+
+### Code Suggestions v2 and v3 AI Gateway endpoints
+
+- Announced in GitLab 19.5
+- Removal in GitLab 21.0 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
+- To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/gitlab/-/issues/605661).
+
+The AI Gateway endpoints `/v2/completions`, `/v2/code/completions`, `/v2/code/generations`, and
+`/v3/code/completions` are deprecated in GitLab 19.5 and will be removed in GitLab 21.0.
+Code Suggestions requests should use `/v4/code/suggestions` instead.
+
+GitLab.com has used `/v4/code/suggestions` since GitLab 19.1.
+No action is required for GitLab.com.
+
+GitLab Self-Managed, GitLab Dedicated, and GitLab editor extensions will switch to the v4 endpoint
+in upcoming releases. To track the versions that include this change, see
+[issue 605661](https://gitlab.com/gitlab-org/gitlab/-/issues/605661).
+If you run a self-hosted AI Gateway, the AI Gateway image for GitLab 21.0 also removes these endpoints.
+
+To avoid disruption, before GitLab 21.0 is released:
+
+- Upgrade your instance to the latest version of GitLab.
+- Update your editor extensions to the latest version.
+- Update any custom clients that call the AI Gateway directly to use `/v4/code/suggestions`.
+
 ## GitLab 20.0
+
+### Code intelligence (LSIF) is deprecated
+
+- Announced in GitLab 19.7
+- Removal in GitLab 20.0 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
+- To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/gitlab/-/issues/638863).
+
+[Code intelligence](https://docs.gitlab.com/user/project/code_intelligence/), which shows definitions and
+references from an uploaded LSIF report, is deprecated in GitLab 19.7 and will be removed in GitLab 20.0.
+Use [code navigation](https://docs.gitlab.com/user/project/code_navigation/) instead.
+Code navigation reads the knowledge graph from GitLab Orbit, so it doesn't need an indexer or a CI/CD job.
+Code navigation is available in GitLab Premium and Ultimate.
+
+In GitLab 20.0:
+
+- Code intelligence information no longer appears in the repository file view or in merge request diffs.
+- Jobs that use `artifacts:reports:lsif` keep running and passing. GitLab accepts the report but doesn't process it.
+- The `code_intelligence_go` job is removed from the Auto DevOps template.
+- The GraphQL field `RepositoryBlob.codeNavigationPath` and the `ci_max_artifact_size_lsif` plan limit are removed.
+- The `lsif` job artifact type remains, so you can still list and download existing artifacts until they expire.
+
+No action is required to keep your pipelines working. After you set up code navigation, you can
+remove the job that uploads `artifacts:reports:lsif`, or the `code-intelligence` CI/CD component,
+to save compute minutes.
+
+The removal depends on code navigation being available on GitLab Self-Managed and GitLab Dedicated.
+If code navigation isn't available on those offerings by GitLab 20.0, the removal moves to the next major release.
 
 ### Compliance pipelines
 
@@ -96,6 +150,15 @@ The `previousStageJobs` field in the GraphQL `CiJob` type is deprecated and will
 
 In GitLab 20.0, GitLab will begin deprecation of Design Management. Design Management allows users to upload design assets such as wireframes and mockups to GitLab issues for collaboration. We've made this decision after careful consideration of existing usage and estimated customer impact. The ongoing maintenance required for Design Management outweighed the current usage, and we're focusing our efforts on solutions that better align with modern designer workflows. In GitLab 20.0 and later, users will no longer be able to upload new designs. Existing designs will remain available in read-only mode until GitLab 21.0, giving users time to save their designs as needed. GitLab is exploring alternatives that better integrate with the tools designers already use.
 
+### Elasticsearch 7.x no longer supported for advanced search
+
+- Announced in GitLab 18.10
+- Removal in GitLab 20.0 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
+- To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/gitlab/-/issues/583544).
+
+The [maintenance term for Elasticsearch 7.x](https://www.elastic.co/support/eol) ended on 2026-01-15.
+For GitLab Self-Managed, administrators must upgrade their Elasticsearch instance to use advanced search.
+
 ### Enforce keyset pagination on audit event API
 
 - Announced in GitLab 17.8
@@ -104,6 +167,41 @@ In GitLab 20.0, GitLab will begin deprecation of Design Management. Design Manag
 
 The Audit Event APIs for instances, groups, and projects currently support optional keyset pagination. In GitLab 20.0
 we will enforce keyset pagination on these APIs.
+
+### Geo GraphQL `uploadRegistries` field
+
+- Announced in GitLab 19.7
+- Removal in GitLab 20.0 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
+- To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/gitlab/-/work_items/637008).
+
+The `uploadRegistries` field on the GraphQL `GeoNode` type is deprecated in GitLab 19.7 and will be removed in GitLab 20.0.
+The `UploadRegistry` type and the `UPLOAD_REGISTRY` value of the `GeoRegistryClass` enum are removed with it.
+
+In GitLab 19.6, Geo replicates uploads by upload type, such as project uploads and group uploads, instead of as a single uploads data type.
+Each upload type has its own registries field on `GeoNode`, for example `projectUploadRegistries`, `groupUploadRegistries`, and `userUploadRegistries`.
+These fields return the same replication and verification state, and become generally available in GitLab 19.9.
+Until GitLab 20.0, `uploadRegistries` keeps returning this state for all upload types combined.
+
+To prepare for the removal, query the fields for the upload types you need instead of `uploadRegistries`.
+Read the upload ID from the field for that type, such as `projectUploadId`, instead of `fileId`. The upload IDs do not change.
+
+### GitLab Helm chart value `gitlab.kas.ingress.grpc.enabled`
+
+- Announced in GitLab 19.5
+- Removal in GitLab 20.0 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
+- To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/charts/gitlab/-/work_items/6663).
+
+In the GitLab Helm chart, the KAS gRPC Ingress is now controlled by `global.kas.ingress.grpc.enabled`,
+which also decides whether the address advertised to the agent for Kubernetes uses native gRPC (`grpcs://`)
+or WebSocket (`wss://`).
+
+The `kas` chart's local value `gitlab.kas.ingress.grpc.enabled` is deprecated and will be removed in chart 11.0
+(GitLab 20.0). It still controls whether the gRPC Ingress is rendered, but the other charts cannot see it when
+they derive the advertised address, so the Ingress and the address can disagree.
+
+If you set `gitlab.kas.ingress.grpc.enabled`, move the value to `global.kas.ingress.grpc.enabled` before
+upgrading to chart 11.0. Leaving both unset keeps the default. The gRPC Ingress is rendered for the NGINX
+Ingress provider, and agents are pointed at `grpcs://` when the chart routes gRPC to KAS.
 
 ### Go module proxy (experimental) is deprecated
 
@@ -116,6 +214,62 @@ The experimental Go module proxy in the GitLab package registry is deprecated an
 It will be replaced by a **Go virtual registry**, which will provide a more complete and reliable experience for resolving Go modules through GitLab.
 
 **Action required:** If you are using GitLab as a Go module proxy, plan to migrate to the Go virtual registry once it becomes available. In the interim, you may configure an alternative proxy (such as `proxy.golang.org` or a self-hosted solution) by updating your `GOPROXY` environment variable.
+
+### GraphQL GitLab Credits usage fields
+
+- Announced in GitLab 19.6
+- Removal in GitLab 20.0 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
+- To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/gitlab/-/work_items/637330).
+
+The GitLab Credits usage GraphQL API reports usage for the entire subscription and no longer breaks
+usage down by wallet. The following fields are deprecated in GitLab 19.6 and will be removed in GitLab 20.0:
+
+- On `GitlabSubscriptionUsage`: `monthlyWaiver`, `monthlyCommitment`, `overage`, and `paidTierTrial`.
+  Replaced by `creditsUsed` and `dailyUsage`.
+- On `GitlabSubscriptionUsage`: `lastEventTransactionAt`, `purchaseCreditsPath`,
+  `subscriptionPortalUsageDashboardUrl`, `overageTermsAccepted`, `canAcceptOverageTerms`, and
+  `dapPromoEnabled`. No replacement.
+- On `GitlabSubscriptionUsage`: `dailyAverage`. It divides by every day in the requested range, including
+  days that have not happened yet. Compute the average from `creditsUsed` and the number of elapsed days
+  in the range instead.
+- On `GitlabSubscriptionUsageUsersUsage`: `creditsUsed` and `dailyUsage`. Replaced by `creditsUsed` and
+  `dailyUsage` on `GitlabSubscriptionUsage`.
+- On `GitlabSubscriptionUsageUsersUsage`: `totalUsersUsingCredits`, `totalUsersUsingMonthlyCommitment`, and
+  `totalUsersUsingOverage`. No replacement.
+- On `GitlabSubscriptionUsageUserUsage`: `creditsUsed`, `monthlyCommitmentCreditsUsed`,
+  `monthlyWaiverCreditsUsed`, `overageCreditsUsed`, and `paidTierTrialCreditsUsed`. Replaced by
+  `totalCreditsUsed`.
+- On `GitlabSubscriptionUsageUserUsage`: `totalCredits`. No replacement.
+- On `GitlabSubscriptionUsageUserEvent`: `eventType`. Replaced by `flowType`.
+- On `GitlabSubscriptionUserCreditsUsage`: `usedFlowTypes`. No replacement.
+
+### GraphQL `useWorkItemsView` user preference
+
+- Announced in GitLab 19.5
+- Removal in GitLab 20.0 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
+- To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/gitlab/-/work_items/550770).
+
+The `useWorkItemsView` field on the `UserPreferences` type and the `useWorkItemsView` argument on the
+`userPreferencesUpdate` mutation are deprecated in GitLab 19.5 and will be removed in GitLab 20.0. The
+issue-to-work-item migration is complete and the work item view is always used, making this preference
+unnecessary. As of GitLab 19.5, the argument is accepted but ignored and the field always returns `true`.
+Remove the argument from your mutations and the field from your queries. There is no replacement.
+
+### GraphQL `widgets` field on `WorkItem`
+
+- Announced in GitLab 19.7
+- Removal in GitLab 20.0 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
+- To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/groups/gitlab-org/-/work_items/20609).
+
+The `widgets` field on the GraphQL `WorkItem` type is deprecated in GitLab 19.7 and will be removed in GitLab 20.0.
+Its `onlyTypes` and `exceptTypes` arguments are removed with it.
+
+Use the `features` field instead. It returns the same widget types, with one field for each type, such as
+`features { assignees { assignees { nodes { username } } } }`. A widget the work item type does not support
+returns `null`, instead of being left out of the `widgets` list.
+
+To prepare for the removal, replace inline fragments on `widgets`, like `... on WorkItemWidgetAssignees`,
+with the matching field on `features`.
 
 ### Legacy `retry:when` failure reasons `stuck_or_timeout_failure` and `job_execution_timeout` are deprecated
 
@@ -144,28 +298,28 @@ The following group-level GraphQL APIs for audit event streaming destinations ar
 
 Deprecated mutations:
 
-- `externalAuditEventDestinationCreate` — use `groupAuditEventStreamingDestinationsCreate` instead.
-- `externalAuditEventDestinationDestroy` — use `groupAuditEventStreamingDestinationsDelete` instead.
-- `externalAuditEventDestinationUpdate` — use `groupAuditEventStreamingDestinationsUpdate` instead.
-- `googleCloudLoggingConfigurationCreate` — use `groupAuditEventStreamingDestinationsCreate` with `gcpLogging` category instead.
-- `googleCloudLoggingConfigurationDestroy` — use `groupAuditEventStreamingDestinationsDelete` instead.
-- `googleCloudLoggingConfigurationUpdate` — use `groupAuditEventStreamingDestinationsUpdate` instead.
-- `auditEventsAmazonS3ConfigurationCreate` — use `groupAuditEventStreamingDestinationsCreate` with `amazonS3` category instead.
-- `auditEventsAmazonS3ConfigurationDelete` — use `groupAuditEventStreamingDestinationsDelete` instead.
-- `auditEventsAmazonS3ConfigurationUpdate` — use `groupAuditEventStreamingDestinationsUpdate` instead.
-- `auditEventsStreamingHeadersCreate` — configure headers by using the streaming destination configuration using `groupAuditEventStreamingDestinationsUpdate`.
-- `auditEventsStreamingHeadersDestroy` — configure headers by using the streaming destination configuration using `groupAuditEventStreamingDestinationsUpdate`.
-- `auditEventsStreamingHeadersUpdate` — configure headers by using the streaming destination configuration using `groupAuditEventStreamingDestinationsUpdate`.
-- `auditEventsStreamingDestinationEventsAdd` — use `auditEventsGroupDestinationEventsAdd` instead.
-- `auditEventsStreamingDestinationEventsRemove` — use `auditEventsGroupDestinationEventsRemove` instead.
-- `auditEventsStreamingHttpNamespaceFiltersAdd` — use `auditEventsGroupDestinationNamespaceFilterCreate` instead.
-- `auditEventsStreamingHttpNamespaceFiltersDelete` — use `auditEventsGroupDestinationNamespaceFilterDelete` instead.
+- `externalAuditEventDestinationCreate` - use `groupAuditEventStreamingDestinationsCreate` instead.
+- `externalAuditEventDestinationDestroy` - use `groupAuditEventStreamingDestinationsDelete` instead.
+- `externalAuditEventDestinationUpdate` - use `groupAuditEventStreamingDestinationsUpdate` instead.
+- `googleCloudLoggingConfigurationCreate` - use `groupAuditEventStreamingDestinationsCreate` with `gcpLogging` category instead.
+- `googleCloudLoggingConfigurationDestroy` - use `groupAuditEventStreamingDestinationsDelete` instead.
+- `googleCloudLoggingConfigurationUpdate` - use `groupAuditEventStreamingDestinationsUpdate` instead.
+- `auditEventsAmazonS3ConfigurationCreate` - use `groupAuditEventStreamingDestinationsCreate` with `amazonS3` category instead.
+- `auditEventsAmazonS3ConfigurationDelete` - use `groupAuditEventStreamingDestinationsDelete` instead.
+- `auditEventsAmazonS3ConfigurationUpdate` - use `groupAuditEventStreamingDestinationsUpdate` instead.
+- `auditEventsStreamingHeadersCreate` - configure headers by using the streaming destination configuration using `groupAuditEventStreamingDestinationsUpdate`.
+- `auditEventsStreamingHeadersDestroy` - configure headers by using the streaming destination configuration using `groupAuditEventStreamingDestinationsUpdate`.
+- `auditEventsStreamingHeadersUpdate` - configure headers by using the streaming destination configuration using `groupAuditEventStreamingDestinationsUpdate`.
+- `auditEventsStreamingDestinationEventsAdd` - use `auditEventsGroupDestinationEventsAdd` instead.
+- `auditEventsStreamingDestinationEventsRemove` - use `auditEventsGroupDestinationEventsRemove` instead.
+- `auditEventsStreamingHttpNamespaceFiltersAdd` - use `auditEventsGroupDestinationNamespaceFilterCreate` instead.
+- `auditEventsStreamingHttpNamespaceFiltersDelete` - use `auditEventsGroupDestinationNamespaceFilterDelete` instead.
 
 Deprecated group fields:
 
-- `Group.externalAuditEventDestinations` — use `Group.externalAuditEventStreamingDestinations` instead.
-- `Group.googleCloudLoggingConfigurations` — use `Group.externalAuditEventStreamingDestinations` with `gcpLogging` category instead.
-- `Group.amazonS3Configurations` — use `Group.externalAuditEventStreamingDestinations` with `amazonS3` category instead.
+- `Group.externalAuditEventDestinations` - use `Group.externalAuditEventStreamingDestinations` instead.
+- `Group.googleCloudLoggingConfigurations` - use `Group.externalAuditEventStreamingDestinations` with `gcpLogging` category instead.
+- `Group.amazonS3Configurations` - use `Group.externalAuditEventStreamingDestinations` with `amazonS3` category instead.
 
 The new unified streaming destination APIs support all destination categories (HTTP, Google Cloud Logging, Amazon S3) through a single set of endpoints with a `category` parameter.
 
@@ -179,28 +333,47 @@ The following instance-level GraphQL APIs for audit event streaming destinations
 
 Deprecated mutations:
 
-- `instanceExternalAuditEventDestinationCreate` — use `instanceAuditEventStreamingDestinationsCreate` instead.
-- `instanceExternalAuditEventDestinationDestroy` — use `instanceAuditEventStreamingDestinationsDelete` instead.
-- `instanceExternalAuditEventDestinationUpdate` — use `instanceAuditEventStreamingDestinationsUpdate` instead.
-- `instanceGoogleCloudLoggingConfigurationCreate` — use `instanceAuditEventStreamingDestinationsCreate` with `gcpLogging` category instead.
-- `instanceGoogleCloudLoggingConfigurationDestroy` — use `instanceAuditEventStreamingDestinationsDelete` instead.
-- `instanceGoogleCloudLoggingConfigurationUpdate` — use `instanceAuditEventStreamingDestinationsUpdate` instead.
-- `auditEventsInstanceAmazonS3ConfigurationCreate` — use `instanceAuditEventStreamingDestinationsCreate` with `amazonS3` category instead.
-- `auditEventsInstanceAmazonS3ConfigurationDelete` — use `instanceAuditEventStreamingDestinationsDelete` instead.
-- `auditEventsInstanceAmazonS3ConfigurationUpdate` — use `instanceAuditEventStreamingDestinationsUpdate` instead.
-- `auditEventsStreamingInstanceHeadersCreate` — configure headers by using the streaming destination configuration using `instanceAuditEventStreamingDestinationsUpdate`.
-- `auditEventsStreamingInstanceHeadersDestroy` — configure headers by using the streaming destination configuration using `instanceAuditEventStreamingDestinationsUpdate`.
-- `auditEventsStreamingInstanceHeadersUpdate` — configure headers by using the streaming destination configuration using `instanceAuditEventStreamingDestinationsUpdate`.
-- `auditEventsStreamingDestinationInstanceEventsAdd` — use `auditEventsInstanceDestinationEventsAdd` instead.
-- `auditEventsStreamingDestinationInstanceEventsRemove` — use `auditEventsInstanceDestinationEventsRemove` instead.
+- `instanceExternalAuditEventDestinationCreate` - use `instanceAuditEventStreamingDestinationsCreate` instead.
+- `instanceExternalAuditEventDestinationDestroy` - use `instanceAuditEventStreamingDestinationsDelete` instead.
+- `instanceExternalAuditEventDestinationUpdate` - use `instanceAuditEventStreamingDestinationsUpdate` instead.
+- `instanceGoogleCloudLoggingConfigurationCreate` - use `instanceAuditEventStreamingDestinationsCreate` with `gcpLogging` category instead.
+- `instanceGoogleCloudLoggingConfigurationDestroy` - use `instanceAuditEventStreamingDestinationsDelete` instead.
+- `instanceGoogleCloudLoggingConfigurationUpdate` - use `instanceAuditEventStreamingDestinationsUpdate` instead.
+- `auditEventsInstanceAmazonS3ConfigurationCreate` - use `instanceAuditEventStreamingDestinationsCreate` with `amazonS3` category instead.
+- `auditEventsInstanceAmazonS3ConfigurationDelete` - use `instanceAuditEventStreamingDestinationsDelete` instead.
+- `auditEventsInstanceAmazonS3ConfigurationUpdate` - use `instanceAuditEventStreamingDestinationsUpdate` instead.
+- `auditEventsStreamingInstanceHeadersCreate` - configure headers by using the streaming destination configuration using `instanceAuditEventStreamingDestinationsUpdate`.
+- `auditEventsStreamingInstanceHeadersDestroy` - configure headers by using the streaming destination configuration using `instanceAuditEventStreamingDestinationsUpdate`.
+- `auditEventsStreamingInstanceHeadersUpdate` - configure headers by using the streaming destination configuration using `instanceAuditEventStreamingDestinationsUpdate`.
+- `auditEventsStreamingDestinationInstanceEventsAdd` - use `auditEventsInstanceDestinationEventsAdd` instead.
+- `auditEventsStreamingDestinationInstanceEventsRemove` - use `auditEventsInstanceDestinationEventsRemove` instead.
 
 Deprecated query fields:
 
-- `instanceExternalAuditEventDestinations` — use `auditEventsInstanceStreamingDestinations` instead.
-- `instanceGoogleCloudLoggingConfigurations` — use `auditEventsInstanceStreamingDestinations` with `gcpLogging` category instead.
-- `auditEventsInstanceAmazonS3Configurations` — use `auditEventsInstanceStreamingDestinations` with `amazonS3` category instead.
+- `instanceExternalAuditEventDestinations` - use `auditEventsInstanceStreamingDestinations` instead.
+- `instanceGoogleCloudLoggingConfigurations` - use `auditEventsInstanceStreamingDestinations` with `gcpLogging` category instead.
+- `auditEventsInstanceAmazonS3Configurations` - use `auditEventsInstanceStreamingDestinations` with `amazonS3` category instead.
 
 The new unified streaming destination APIs support all destination categories (HTTP, Google Cloud Logging, Amazon S3) through a single set of endpoints with a `category` parameter.
+
+### Linux package support for Ubuntu 22.04
+
+- Announced in GitLab 19.6
+- Removal in GitLab 20.0 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
+- To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/gitlab/-/issues/635015).
+
+Ubuntu standard support for Ubuntu 22.04 [ends on June 1, 2027](https://wiki.ubuntu.com/Releases).
+
+In accordance with our [Linux package supported platforms policy](https://docs.gitlab.com/install/package/#supported-platforms),
+we drop package builds once a vendor stops supporting the operating system.
+
+From GitLab 20.0, we will no longer provide packages for the Ubuntu 22.04 distribution for Linux package installs.
+GitLab 19.11 will be the last GitLab version with Linux packages for Ubuntu 22.04.
+
+If you currently run GitLab on Ubuntu 22.04, you must upgrade to Ubuntu 24.04 or another
+[supported operating system](https://docs.gitlab.com/install/package/#supported-platforms) before upgrading to GitLab
+20.0. Canonical provides an [upgrade guide](https://documentation.ubuntu.com/server/how-to/software/upgrade-your-release/)
+to help you migrate.
 
 ### Support for NGINX Ingress, HAProxy, and Traefik charts
 
@@ -220,12 +393,210 @@ We recommend to migrate to the bundled Envoy Gateway and Gateway API.
 Alternatively, you can deploy and configure an
 [external Ingress controller and class](https://docs.gitlab.com/charts/charts/globals/#configure-ingress-settings).
 
-## GitLab 19.5
+When you use Traefik with `global.shell.tcp.proxyProtocol` set to `true`, GitLab Shell will
+also configure the PROXY protocol through a Traefik `ServersTransportTCP` by default, instead of
+the `IngressRouteTCP` `proxyProtocol` option, which Traefik deprecated in v3.5.2. The setting
+[`gitlab.gitlab-shell.traefik.serversTransport.enabled`](https://docs.gitlab.com/charts/charts/gitlab/gitlab-shell/#traefik-proxy-protocol)
+will default to `true`. The new default requires Traefik v3.5.2 or later. If you run an earlier Traefik version,
+upgrade Traefik, or set `gitlab.gitlab-shell.traefik.serversTransport.enabled` to `false`.
+
+### Support for PostgreSQL 17
+
+- Announced in GitLab 19.8
+- Removal in GitLab 20.0 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
+- To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/omnibus-gitlab/-/work_items/10017).
+
+GitLab follows an
+[annual upgrade cadence for PostgreSQL](https://handbook.gitlab.com/handbook/engineering/data-engineering/database-excellence/database-frameworks/postgresql-upgrade-cadence/).
+
+Support for PostgreSQL 17 is scheduled for removal in GitLab 20.0.
+In GitLab 20.0, PostgreSQL 18 becomes the minimum required PostgreSQL version for both packaged and external databases.
+
+PostgreSQL 18 support depends on how you run the database:
+
+- External databases: GitLab 19.0 and later.
+- Linux package: As of GitLab 19.6, PostgreSQL 18 is the default for new installations,
+  and existing installations can upgrade to it.
+
+You can upgrade at any time before GitLab 20.0.
+
+If you are running a single PostgreSQL instance you installed by using the Linux package,
+GitLab might attempt an automatic PostgreSQL upgrade when you upgrade to GitLab 19.11.
+Make sure you have enough disk space to accommodate the upgrade.
+
+For more information, see [Upgrade packaged PostgreSQL server](https://docs.gitlab.com/omnibus/settings/database/#upgrade-packaged-postgresql-server).
+
+### `--master` option for `gitlab-ctl patroni failover` and `switchover`
+
+- Announced in GitLab 19.4
+- Removal in GitLab 20.0 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
+- To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/omnibus-gitlab/-/work_items/9467).
+
+The `--master` option of the `gitlab-ctl patroni failover` and
+`gitlab-ctl patroni switchover` commands is deprecated and will be removed
+in GitLab 20.0. Both commands accept `--leader` as of GitLab 19.4, which
+matches the option name that `patronictl` uses.
+
+To migrate, replace `--master` with `--leader` in scripts and runbooks that
+call these commands. The option accepts the same value: the name of the
+current leader node. Until removal, `--master` keeps its behavior and
+prints a deprecation warning.
+
+### `WRITE` value of the GraphQL `SecretsManagementAction` enum
+
+- Announced in GitLab 19.6
+- Removal in GitLab 20.0 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
+- To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/gitlab/-/work_items/632994).
+
+GitLab deprecates the `WRITE` value of the `SecretsManagementAction` GraphQL enum in GitLab 19.6.
+GitLab removes `WRITE` in GitLab 20.0. This is a breaking change.
+
+`WRITE` grants both create and update. GitLab 19.6 adds an `UPDATE` value, so you can grant each one separately.
+The change affects the `actions` argument of `projectSecretsPermissionUpdate` and `groupSecretsPermissionUpdate`,
+and the `actions` field of the `ProjectSecretsPermission` and `GroupSecretsPermission` types.
+
+Until GitLab 20.0, the `actions` field still returns `WRITE` for a grant that has create and update.
+From GitLab 20.0, it returns `CREATE` and `UPDATE` in place of `WRITE`.
+
+To prepare, send `CREATE` and `UPDATE` in place of `WRITE`. Update code that reads `actions` to
+accept `CREATE` and `UPDATE`. Existing grants keep working. You do not need to change any data.
+
+### `gitlab-ctl generate-secrets` command
+
+- Announced in GitLab 19.7
+- Removal in GitLab 20.0
+- To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/omnibus-gitlab/-/work_items/8639).
+
+The `gitlab-ctl generate-secrets` command for Linux package installations is
+deprecated and will be removed in GitLab 20.0. The command was never documented, and it
+works only when `package['generate_secrets_json_file']` is set to `false`.
+
+To generate secrets, run `gitlab-ctl reconfigure` with `package['generate_secrets_json_file']`
+set to `true`, which is the default. Reconfigure writes the secrets to
+`/etc/gitlab/gitlab-secrets.json`. To use the same secrets on other nodes, copy that file to them.
+
+The `package['generate_secrets_json_file']` and `package['generate_default_secrets']`
+settings are not affected.
+
+### `kpt`-based `agentk` is deprecated
+
+- Announced in GitLab 17.9
+- Removal in GitLab 20.0 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
+- To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/cluster-integration/gitlab-agent/-/issues/656).
+
+We'll remove support for the `kpt`-based installation of the agent for Kubernetes.
+The `kpt` package is broken and outdated. It has been unmaintained since 2022, lacks features added to the Helm chart since then, and has no known users.
+Instead, you should install the agent with one of the supported installation methods:
+
+- Helm (recommended)
+- GitLab CLI
+- Flux
+
+To migrate from `kpt` to Helm, follow [the agent installation documentation](https://docs.gitlab.com/user/clusters/agent/install/) to overwrite your `kpt`-deployed `agentk` instance.
+
+## GitLab 19.11
+
+For upgrade instructions and known issues, see the [GitLab 19 upgrade notes](versions/gitlab_19_changes.md).
+
+### Linux package `oak` settings and colocated Kubernetes clusters
+
+- Announced in GitLab 19.7
+- Removal in GitLab 19.11 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
+- To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/omnibus-gitlab/-/work_items/10150).
+
+OAK (Omnibus Adjacent Kubernetes) is a beta feature that runs advanced components, such as OpenBao
+for the GitLab Secrets Manager, in a Kubernetes cluster next to a Linux package installation.
+
+OAK now supports only Kubernetes clusters that run outside your GitLab hosts. In GitLab 19.11,
+the `oak` settings in `/etc/gitlab/gitlab.rb` will be removed, and the Linux package no longer:
+
+- Generates Helm values files, such as `/etc/gitlab/openbao-helm-values.yaml`.
+- Configures NGINX to listen on `oak['network_address']`.
+- Configures NGINX as a reverse proxy for OpenBao through the `oak` settings.
+
+If you use `oak` settings, before you upgrade to GitLab 19.11:
+
+1. Run your Kubernetes cluster outside your GitLab hosts.
+1. If the OpenBao database is on the Linux package PostgreSQL, move it to an external PostgreSQL instance.
+   GitLab recommends external data stores for components that run in the cluster.
+1. Copy the `openbao-static-unseal` secret from the old cluster to the new cluster.
+   Without the same unseal key, OpenBao cannot decrypt the data in the database.
+1. Install OpenBao with your own Helm values.
+1. Replace the `oak['components']['openbao']` settings with `gitlab_rails['openbao']` (`url` and, optionally,
+   `internal_url`).
+1. Expose OpenBao directly from the cluster, or route it through the GitLab host with the
+   `nginx['component_proxy']['openbao']` setting, available in GitLab 19.7 and later.
+1. Remove all `oak` settings from `/etc/gitlab/gitlab.rb`.
+
+From GitLab 19.11, `gitlab-ctl reconfigure` fails if `oak` settings remain in `/etc/gitlab/gitlab.rb`.
+For detailed steps, see [migrate from a colocated cluster](https://docs.gitlab.com/administration/secrets_manager/linux_package_integration/#migrate-from-a-colocated-cluster).
+
+## GitLab 19.7
+
+For upgrade instructions and known issues, see the [GitLab 19 upgrade notes](versions/gitlab_19_changes.md).
+
+### Linux package support for SUSE distributions
+
+- Announced in GitLab 18.9
+- Removal in GitLab 19.7 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
+- To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/gitlab/-/work_items/590801).
+
+We are ending Linux package support for SUSE distributions in GitLab 19.7. This affects:
+
+- openSUSE Leap 15.6
+- SUSE Linux Enterprise Server 15.6
+
+openSUSE Leap 15.6 has reached end-of-life. While SUSE Linux Enterprise Server remains supported by SUSE via
+long-term service, adoption among GitLab customers is too low to make continued support commercially viable.
+
+Support has been [extended through GitLab 19.6](https://gitlab.com/groups/gitlab-org/build/-/epics/49)
+on a best-effort basis for openSUSE Leap 15.6 and SUSE Linux Enterprise Server 15.6.
+Customers on these distributions that use the Linux package will not be able to upgrade GitLab past version `19.6.x`.
+GitLab 19.6 is the last version with Linux packages for these distributions.
+This extension does not include SUSE Linux Enterprise Server 12.5; the last version with
+Linux packages for SLES 12.5 remains GitLab EE 18.11.
+
+For customers on one of these distributions, we recommend migrating to a
+[Docker deployment of GitLab](https://docs.gitlab.com/install/docker/installation/) on your existing distribution.
+This avoids having to migrate to a different Linux distribution to continue to receive GitLab upgrades.
+
+**Update**: Due to [RPM package size constraints on SLES 12.5](https://gitlab.com/gitlab-org/omnibus-gitlab/-/work_items/9716),
+[Mattermost](https://docs.gitlab.com/update/deprecations/#mattermost-bundled-with-linux-package) and
+[Spamcheck](https://docs.gitlab.com/update/deprecations/#spamcheck-support-in-the-linux-package-and-gitlab-helm-chart)
+were removed from SLES 12.5 packages in GitLab 18.11 ahead of their planned removal from all distributions
+in GitLab 19.0.
+
+### Static compliance violations report
+
+- Announced in GitLab 18.2
+- Removal in GitLab 19.7 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
+- To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/groups/gitlab-org/-/epics/12774).
+
+The existing static compliance violations report is deprecated in GitLab 18.2 and will be removed in GitLab 19.7.
+
+To replace the static compliance violations report:
+
+- In GitLab 17.11, we released [custom compliance frameworks](https://docs.gitlab.com/user/compliance/compliance_frameworks/).
+- In GitLab 18.2, we released the new [dynamic compliance violations report](https://docs.gitlab.com/user/compliance/compliance_center/compliance_violations_report/).
+
+These features give all of the same functionality as the static violations report, but you can configure the violations that you require.
+
+In GitLab 19.7, we'll replace the static compliance violations report with the dynamic report using compliance frameworks for more accurate reporting on requirements
+and controls.
+
+The following GraphQL fields are also deprecated and will be removed in GitLab 19.7:
+
+- `Group.mergeRequestViolations`. Use `Group.projectComplianceViolations` instead.
+- `Project.mergeRequestViolations`. Use `Group.projectComplianceViolations` with the `projectId` filter instead.
+
+## GitLab 19.6
+
+For upgrade instructions and known issues, see the [GitLab 19 upgrade notes](versions/gitlab_19_changes.md).
 
 ### Bitbucket Cloud issue and wiki import
 
 - Announced in GitLab 19.1
-- Removal in GitLab 19.5 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
+- Removal in GitLab 19.6 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
 - To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/gitlab/-/work_items/601061).
 
 Atlassian is [sunsetting Bitbucket Cloud Issues and Wikis](https://community.atlassian.com/forums/Bitbucket-articles/Announcing-sunset-of-Bitbucket-Issues-and-Wikis/ba-p/3193882)
@@ -233,7 +604,7 @@ on August 20, 2026. After that date, the underlying API endpoints are removed
 and GitLab can no longer import issues or wikis from Bitbucket Cloud.
 
 In GitLab 19.3, the Bitbucket Cloud importer is planned to handle the API
-removal gracefully and skip issues and wikis. In GitLab 19.5, the import
+removal gracefully and skip issues and wikis. In GitLab 19.6, the import
 code for issues and wikis is planned to be removed.
 
 Users who need their Bitbucket issue data should complete imports before the
@@ -242,7 +613,56 @@ August 20, 2026 due date, or use the
 after exporting from Bitbucket. For wikis, clone the Bitbucket wiki repository
 locally before the due date.
 
+## GitLab 19.5
+
+For upgrade instructions and known issues, see the [GitLab 19 upgrade notes](versions/gitlab_19_changes.md).
+
+### GraphQL `secretPermissionUpdate` and `secretPermissionDelete` mutations
+
+- Announced in GitLab 19.5
+- Removal in GitLab 19.5 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
+- To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/gitlab/-/work_items/630579).
+
+As part of moving the GitLab Secrets Manager from Beta to Generally Available, GitLab removes the
+`secretPermissionUpdate` and `secretPermissionDelete` GraphQL mutations in GitLab 19.5.
+Use `projectSecretsPermissionUpdate` and `projectSecretsPermissionDelete` instead. The replacement mutations
+call the same services as the old mutations.
+
+The new mutations take an `actions` argument in place of the old `permissions` argument,
+which took lowercase string values. The new `actions` argument takes a `SecretsManagementAction` enum. Each
+value in this enum is upper case. Map each old value to a new value:
+
+- `"read"` maps to `READ`.
+- `"create"` on its own maps to `CREATE`.
+- `"update"`, with or without `"create"`, maps to `WRITE`.
+- `"delete"` maps to `DELETE`.
+
+The response shape also changes. Update your code to match these changes:
+
+- The payload field changes name from `secretPermission` to `secretsPermission`.
+- The payload type changes name from `SecretPermission` to `ProjectSecretsPermission`.
+- The new type has no `permissions` field. Read the `actions` field instead.
+
 ## GitLab 19.3
+
+For upgrade instructions and known issues, see the [GitLab 19 upgrade notes](versions/gitlab_19_changes.md).
+
+### Linux package support for Amazon Linux 2
+
+- Announced in GitLab 18.9
+- Removal in GitLab 19.3 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
+- To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/gitlab/-/work_items/590802).
+
+In GitLab 19.3, we are removing Amazon Linux 2 (AL2) package builds for the Linux package.
+
+Amazon Linux 2 reaches end of life in June 2026 and will no longer receive security updates after that date.
+In accordance with our [Linux package supported platforms policy](https://docs.gitlab.com/install/package/#supported-platforms),
+we drop package builds once a vendor stops supporting the operating system, with at least a six-month announcement period.
+
+If you currently run GitLab on Amazon Linux 2, you must migrate to Amazon Linux 2023 (AL2023) or another
+[supported operating system](https://docs.gitlab.com/install/package/#supported-platforms) before upgrading to GitLab 19.3.
+Amazon provides [migration documentation](https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/using-features.migration-al.generic.from-al2.html)
+to help you move from AL2 to AL2023.
 
 ### REST API returns 400 for non-numeric IDs on integer path parameters
 
@@ -260,6 +680,8 @@ To migrate, send a single numeric ID with each request. Legitimate clients
 already do this, so no action is required for well-formed requests.
 
 ## GitLab 19.2
+
+For upgrade instructions and known issues, see the [GitLab 19 upgrade notes](versions/gitlab_19_changes.md).
 
 ### Advanced Search is Required for Self Managed Ultimate Tier
 
@@ -286,35 +708,9 @@ for full or partial functionality.
 Guidance for enabling Advanced Search can be
 [found in our documentation](https://docs.gitlab.com/user/search/advanced_search/).
 
-## GitLab 19.1
-
-### Elasticsearch 7.x no longer supported for advanced search
-
-- Announced in GitLab 18.10
-- Removal in GitLab 19.1 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
-- To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/gitlab/-/issues/583544).
-
-The [maintenance term for Elasticsearch 7.x](https://www.elastic.co/support/eol) ended on 2026-01-15.
-For GitLab Self-Managed, administrators must upgrade their Elasticsearch instance to use advanced search.
-
-### Linux package support for Amazon Linux 2
-
-- Announced in GitLab 18.9
-- Removal in GitLab 19.1 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
-- To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/gitlab/-/work_items/590802).
-
-In GitLab 19.1, we are removing Amazon Linux 2 (AL2) package builds for the Linux package.
-
-Amazon Linux 2 reaches end of life in June 2026 and will no longer receive security updates after that date.
-In accordance with our [Linux package supported platforms policy](https://docs.gitlab.com/install/package/#supported-platforms),
-we drop package builds once a vendor stops supporting the operating system, with at least a six-month announcement period.
-
-If you currently run GitLab on Amazon Linux 2, you must migrate to Amazon Linux 2023 (AL2023) or another
-[supported operating system](https://docs.gitlab.com/install/package/#supported-platforms) before upgrading to GitLab 19.1.
-Amazon provides [migration documentation](https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/using-features.migration-al.generic.from-al2.html)
-to help you move from AL2 to AL2023.
-
 ## GitLab 19.0
+
+For upgrade instructions and known issues, see the [GitLab 19 upgrade notes](versions/gitlab_19_changes.md).
 
 ### Azure storage driver for the container registry
 
@@ -375,33 +771,6 @@ Workflows requiring access to more data must use keyset-based pagination paramet
 **Why it matters**
 
 This limit ensures consistent service quality and performance across GitLab.com by managing resource utilization effectively.
-
-### Linux package support for SUSE distributions
-
-- Announced in GitLab 18.9
-- Removal in GitLab 19.0 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
-- To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/gitlab/-/work_items/590801).
-
-We are ending support for SUSE distributions in GitLab 19.0. This affects:
-
-- openSUSE Leap 15.6
-- SUSE Linux Enterprise Server 12.5
-- SUSE Linux Enterprise Server 15.6
-
-openSUSE Leap 15.6 is approaching end-of-life. While SUSE Linux Enterprise Server remains supported by SUSE via
-long-term service, adoption among GitLab customers is too low to make continued support commercially viable.
-
-Customers on SUSE distributions that use the Linux package will not be able to upgrade GitLab past version `18.11.x`.
-
-For customers on one of these distributions, we recommend migrating to a
-[Docker deployment of GitLab](https://docs.gitlab.com/install/docker/installation/) on your existing distribution.
-This avoids having to migrate to a different Linux distribution to continue to receive GitLab upgrades.
-
-**Update**: Due to [RPM package size constraints on SLES 12.5](https://gitlab.com/gitlab-org/omnibus-gitlab/-/work_items/9716),
-[Mattermost](https://docs.gitlab.com/update/deprecations/#mattermost-bundled-with-linux-package) and
-[Spamcheck](https://docs.gitlab.com/update/deprecations/#spamcheck-support-in-the-linux-package-and-gitlab-helm-chart)
-were removed from SLES 12.5 packages in GitLab 18.11 ahead of their planned removal from all distributions
-in GitLab 19.0.
 
 ### Linux package support for Ubuntu 20.04
 
@@ -648,7 +1017,7 @@ To continue to use `heroku/builder:22` after GitLab 19.0, set `AUTO_DEVOPS_BUILD
 - To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/groups/gitlab-org/-/work_items/18493).
 
 The **Trending** tab in **Explore** > **Projects** and its associated GraphQL arguments are deprecated in GitLab 18.8 and will be removed in GitLab 19.0.
-In the month before the GitLab 19.0 release, the ***Trending** tab redirects to the **Active** tab sorted by stars in descending order on GitLab.com.
+In the month before the GitLab 19.0 release, the **Trending** tab redirects to the **Active** tab sorted by stars in descending order on GitLab.com.
 
 **What's being removed**
 
@@ -689,27 +1058,9 @@ Users importing repositories from Bitbucket Server, or from Bitbucket Cloud thro
 
 With the [upcoming default behavior change to the CI/CD job token](https://docs.gitlab.com/update/deprecations/#default-cicd-job-token-ci_job_token-scope-changed) in GitLab 18.0, we are also deprecating the associated `ciJobTokenScopeAddProject` GraphQL mutation in favor of `ciJobTokenScopeAddGroupOrProject`.
 
-## GitLab 18.8
-
-### Static compliance violations report
-
-- Announced in GitLab 18.2
-- Removal in GitLab 18.8 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
-- To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/groups/gitlab-org/-/epics/12774).
-
-The existing static compliance violations report is deprecated in GitLab 18.2 and will be removed in GitLab 18.8.
-
-To replace the static compliance violations report:
-
-- In GitLab 17.11, we released [custom compliance frameworks](https://docs.gitlab.com/user/compliance/compliance_frameworks/).
-- In GitLab 18.2, we released the new [dynamic compliance violations report](https://docs.gitlab.com/user/compliance/compliance_center/compliance_violations_report/).
-
-These features give all of the same functionality as the static violations report, but you can configure the violations that you require.
-
-In GitLab 18.8, we'll replace the static compliance violations report with the dynamic report using compliance frameworks for more accurate reporting on requirements
-and controls.
-
 ## GitLab 18.6
+
+For upgrade instructions and known issues, see the [GitLab 18 upgrade notes](versions/gitlab_18_changes.md).
 
 ### Early Mistral models deprecated for GitLab Duo Self-Hosted
 
@@ -762,6 +1113,8 @@ Exact code search provides a better user experience and is compatible with exist
 
 ## GitLab 18.5
 
+For upgrade instructions and known issues, see the [GitLab 18 upgrade notes](versions/gitlab_18_changes.md).
+
 ### Support for OpenSearch 1.x in advanced search
 
 - Announced in GitLab 18.2
@@ -773,6 +1126,8 @@ For GitLab Self-Managed and GitLab Dedicated, administrators must upgrade their 
 to use advanced search.
 
 ## GitLab 18.4
+
+For upgrade instructions and known issues, see the [GitLab 18 upgrade notes](versions/gitlab_18_changes.md).
 
 ### Bitnami PostgreSQL and Redis images in GitLab chart
 
@@ -807,6 +1162,8 @@ or potentially remove Bitnami components from the GitLab chart entirely. For mor
 
 ## GitLab 18.3
 
+For upgrade instructions and known issues, see the [GitLab 18 upgrade notes](versions/gitlab_18_changes.md).
+
 ### cert-manager Helm chart update
 
 - Announced in GitLab 18.0
@@ -826,10 +1183,12 @@ If you've previously used the `certmanager.install` setting:
 
 Also review the cert-manager release notes:
 
-- [Release Notes 1.12 - 1.16](https://cert-manager.io/docs/releases/upgrading/upgrading-1.12)
-- [Release Notes 1.17](https://cert-manager.io/docs/releases/upgrading/upgrading-1.16-1.17)
+- [Release Notes 1.12 - 1.16](https://cert-manager.io/docs/releases/upgrading/upgrading-1.12/)
+- [Release Notes 1.17](https://cert-manager.io/docs/releases/upgrading/upgrading-1.16-1.17/)
 
 ## GitLab 18.1
+
+For upgrade instructions and known issues, see the [GitLab 18 upgrade notes](versions/gitlab_18_changes.md).
 
 ### Pipeline job limits extended to the Commits API
 
@@ -840,6 +1199,8 @@ Also review the cert-manager release notes:
 Starting in GitLab 18.0, the maximum [number of jobs in active pipelines](https://docs.gitlab.com/administration/instance_limits/#number-of-jobs-in-active-pipelines) will also apply when creating jobs using the [Commits API](https://docs.gitlab.com/api/commits/#set-the-pipeline-status-of-a-commit). Review your integration to ensure it stays within the configured job limits.
 
 ## GitLab 18.0
+
+For upgrade instructions and known issues, see the [GitLab 18 upgrade notes](versions/gitlab_18_changes.md).
 
 ### API Discovery will use branch pipelines by default
 
@@ -938,7 +1299,7 @@ To prepare for this change, project maintainers using job tokens for cross-proje
 should populate their project's **Authorized groups and projects** allowlists. They should then change
 the setting to **Only this project and any groups and projects in the allowlist**.
 
-To help identify projects that need access to your project by authenticating with a CI/CD job token, in GitLab 17.6 we also introduced a method to [track job token authentications](https://about.gitlab.com/releases/2024/11/21/gitlab-17-6-released/#track-cicd-job-token-authentications) to your projects. You can use that data to populate your CI/CI job token allowlist.
+To help identify projects that need access to your project by authenticating with a CI/CD job token, in GitLab 17.6 we also introduced a method to [track job token authentications](https://docs.gitlab.com/releases/17/gitlab-17-6-released/#track-cicd-job-token-authentications) to your projects. You can use that data to populate your CI/CI job token allowlist.
 
 From GitLab 17.10 to 18.6, you can use [migration tooling](https://archives.docs.gitlab.com/18.6/ci/jobs/ci_job_token/#auto-populate-a-projects-allowlist) to automatically populate the CI/CD job token allowlist from the job token authentication log. We encourage you to use this migration tool to populate and use the allowlist before [general enforcement of allowlists in GitLab 18.0](https://docs.gitlab.com/update/deprecations/?removal_milestone=18.0#cicd-job-token-authorized-groups-and-projects-allowlist-enforcement). In GitLab 18.0, automatic population and enforcement of the allowlist will occur on GitLab.com as previously announced.
 
@@ -1081,7 +1442,7 @@ To prepare for this change, we recommend reviewing and updating your GraphQL que
 > This change affects you only if you're using the [GitLab NGINX chart](https://docs.gitlab.com/charts/charts/nginx/),
 > and you have set your own NGINX RBAC rules.
 >
-> If you're using your own [external NGINX chart](https://docs.gitlab.com/charts/advanced/external-nginx/),
+> If you're using your own [external NGINX chart](https://docs.gitlab.com/charts/advanced/external-ingress/nginx/),
 > or you're using the GitLab NGINX chart without any NGINX RBAC rules changes, this deprecation doesn't apply to you.
 
 In GitLab 17.6 (Helm chart 8.6), the GitLab chart updated the default NGINX
@@ -1280,7 +1641,7 @@ This distinction can cause jobs that currently pass to fail in GitLab 18.0.
 - Removal in GitLab 18.0 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
 - To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/gitlab/-/issues/498671).
 
-In 18.0 we are removing the `duoProAssignedUsersCount` GraphQL field. Users may experience issues if they are using this field with the [`aiMetrics` API](https://docs.gitlab.com/api/graphql/reference/#aimetrics), and instead they can use the `duoAssignedUsersCount`. This removal is part of the [fix to count both GitLab Duo Pro and Duo seats assigned users](https://gitlab.com/gitlab-org/gitlab/-/issues/485510).
+In 18.0 we are removing the `duoProAssignedUsersCount` GraphQL field. Users may experience issues if they are using this field with the [`aiMetrics` API](https://docs.gitlab.com/api/graphql/reference/objects/#aimetrics), and instead they can use the `duoAssignedUsersCount`. This removal is part of the [fix to count both GitLab Duo Pro and Duo seats assigned users](https://gitlab.com/gitlab-org/gitlab/-/issues/485510).
 
 ### Rename `setPreReceiveSecretDetection` GraphQL mutation to `setSecretPushProtection`
 
@@ -1363,6 +1724,8 @@ For migration instructions, see
 
 ## GitLab 17.11
 
+For upgrade instructions and known issues, see the [GitLab 17 upgrade notes](versions/gitlab_17_changes.md).
+
 ### OAuth ROPC grant without client credentials is deprecated
 
 - Announced in GitLab 17.11
@@ -1372,6 +1735,8 @@ For migration instructions, see
 GitLab.com requires client authentication for OAuth Resource Owner Password Credentials (ROPC) OAuth grant as of April 8, 2025. ROPC was omitted by the OAuth working group in RFC Version 2.1. Existing ROPC integrations without client credentials will experience service disruption after this date. If you experience disruption, update your integrations to include client credentials before the deadline. More information can be found [on our blog](https://about.gitlab.com/blog/improving-oauth-ropc-security-on-gitlab-com/).
 
 ## GitLab 17.9
+
+For upgrade instructions and known issues, see the [GitLab 17 upgrade notes](versions/gitlab_17_changes.md).
 
 ### Support for openSUSE Leap 15.5
 
@@ -1385,6 +1750,8 @@ Therefore, we will no longer support the openSUSE Leap 15.5 distribution for Lin
 openSUSE Leap 15.6 for continued support.
 
 ## GitLab 17.8
+
+For upgrade instructions and known issues, see the [GitLab 17 upgrade notes](versions/gitlab_17_changes.md).
 
 ### Support for CentOS 7
 
@@ -1443,6 +1810,8 @@ another RHEL-compatible operating system.
 
 ## GitLab 17.7
 
+For upgrade instructions and known issues, see the [GitLab 17 upgrade notes](versions/gitlab_17_changes.md).
+
 ### Error handling for `/repository/tree` REST API endpoint returns `404`
 
 - Announced in GitLab 16.5
@@ -1472,6 +1841,8 @@ See the [GitLab 17.5 changes](https://docs.gitlab.com/update/versions/gitlab_17_
 
 ## GitLab 17.6
 
+For upgrade instructions and known issues, see the [GitLab 17 upgrade notes](versions/gitlab_17_changes.md).
+
 ### Support for Debian 10
 
 - Announced in GitLab 17.3
@@ -1485,6 +1856,8 @@ Debian 11 or Debian 12 for continued support.
 
 ## GitLab 17.4
 
+For upgrade instructions and known issues, see the [GitLab 17 upgrade notes](versions/gitlab_17_changes.md).
+
 ### Removed Needs tab from the pipeline view
 
 - Announced in GitLab 17.1
@@ -1495,6 +1868,8 @@ We are removing the Needs tab from the pipeline view, as it duplicates the infor
 
 ## GitLab 17.3
 
+For upgrade instructions and known issues, see the [GitLab 17 upgrade notes](versions/gitlab_17_changes.md).
+
 ### FIPS-compliant Secure analyzers will change from UBI Minimal to UBI Micro
 
 - Announced in GitLab 17.2
@@ -1502,17 +1877,19 @@ We are removing the Needs tab from the pipeline view, as it duplicates the infor
 - To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/gitlab/-/issues/471869).
 
 We're updating the base image of some of the analyzers used to scan your code for security vulnerabilities.
-We're only changing the analyzer images that are already based on Red Hat Universal Base Image (UBI), so this change only affects you if you've specifically enabled [FIPS mode](https://docs.gitlab.com/development/fips_compliance/) for security scanning.
+We're only changing the analyzer images that are already based on Red Hat Universal Base Image (UBI), so this change only affects you if you've specifically enabled [FIPS mode](https://docs.gitlab.com/development/fips_gitlab/) for security scanning.
 The default images that GitLab security scans use are not affected because they aren't based on UBI.
 
 In GitLab 17.3, we will change the base image of the UBI-based analyzers from UBI Minimal to [UBI Micro](https://www.redhat.com/en/blog/introduction-ubi-micro), which includes fewer unnecessary packages and omits a package manager.
 The updated images will be smaller and will be affected by fewer vulnerabilities in packages provided by the operating system.
 
-The GitLab Support Team's [Statement of Support](https://about.gitlab.com/support/statement-of-support/#ci-cd-templates) excludes undocumented customizations, including those that rely on specific contents of the analyzer image.
+The GitLab Support Team's [Statement of Support](https://support.gitlab.com/hc/en-us/articles/11625911285404-Statement-of-Support#user-content-cicd-templates-and-components) excludes undocumented customizations, including those that rely on specific contents of the analyzer image.
 For example, installing additional packages in a `before_script` is not a supported modification.
 Nevertheless, if you rely on this type of customization, see the [deprecation issue for this change](https://gitlab.com/gitlab-org/gitlab/-/issues/471869#action-required) to learn how to respond to this change or to provide feedback about your current customizations.
 
 ## GitLab 17.0
+
+For upgrade instructions and known issues, see the [GitLab 17 upgrade notes](versions/gitlab_17_changes.md).
 
 ### Agent for Kubernetes option `ca-cert-file` renamed
 
@@ -1643,7 +2020,7 @@ Support for the Grype scanner in the GitLab container scanning analyzer is depre
 GitLab 16.9.
 
 From GitLab 17.0, the Grype analyzer will no longer be maintained, except for limited fixes as
-explained in our [statement of support](https://about.gitlab.com/support/statement-of-support/#version-support).
+explained in our [statement of support](https://support.gitlab.com/hc/en-us/articles/11625911285404-Statement-of-Support#user-content-version-support).
 
 Users are advised to use the default setting for `CS_ANALYZER_IMAGE`, which uses the Trivy
 scanner.
@@ -1696,7 +2073,7 @@ In GitLab 11.11 the Windows Batch executor, the CMD shell was deprecated in GitL
 - Removal in GitLab 17.0 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
 - To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/gitlab/-/issues/415185).
 
-These fields (`architectureName`, `ipAddress`, `platformName`, `revision`, `version`) are now deprecated from the [GraphQL `CiRunner`](https://docs.gitlab.com/api/graphql/reference/#cirunner) type as they are duplicated with the introduction of runner managers grouped within a runner configuration.
+These fields (`architectureName`, `ipAddress`, `platformName`, `revision`, `version`) are now deprecated from the [GraphQL `CiRunner`](https://docs.gitlab.com/api/graphql/reference/objects/#cirunner) type as they are duplicated with the introduction of runner managers grouped within a runner configuration.
 
 ### Deprecate `fmt` job in Terraform Module CI/CD template
 
@@ -2256,8 +2633,8 @@ Required pipeline configuration will be removed in GitLab 17.0. This impacts use
 
 You should replace required pipeline configuration with either:
 
-- [Security policies scoped to compliance frameworks](https://docs.gitlab.com/user/application_security/policies/scan_execution_policies/#security-policy-scopes), which are experimental.
-- [Compliance pipelines](https://docs.gitlab.com/user/group/compliance_pipelines/), which are available now.
+- [Security policies scoped to compliance frameworks](https://docs.gitlab.com/user/application_security/policies/#configure-the-policy-scope), which are experimental.
+- [Compliance pipelines](https://docs.gitlab.com/user/compliance/compliance_pipelines/), which are available now.
 
 We recommend these alternative solutions because they provides greater flexibility, allowing required pipelines to be assigned to specific
 compliance framework labels.
@@ -2435,7 +2812,7 @@ We are deprecating the built-in pull-based deployment features of the GitLab age
 
 The GitLab agent for Kubernetes **is not deprecated**. This change affects only the pull-based functionality of the agent. All other functionality will remain intact, and GitLab will continue to support the agent for Kubernetes.
 
-If you use the agent for pull-based deployments, you should [migrate to Flux](https://docs.gitlab.com/user/clusters/agent/gitops/agent/#migrate-to-flux). Because Flux is a mature CNCF project for GitOps, we decided to [integrate Flux with GitLab in February 2023](https://about.gitlab.com/blog/why-did-we-choose-to-integrate-fluxcd-with-gitlab/).
+If you use the agent for pull-based deployments, you should [migrate to Flux](https://docs.gitlab.com/user/clusters/agent/gitops/migrate_to_flux/). Because Flux is a mature CNCF project for GitOps, we decided to [integrate Flux with GitLab in February 2023](https://about.gitlab.com/blog/why-did-we-choose-to-integrate-fluxcd-with-gitlab/).
 
 ### Twitter OmniAuth login option is deprecated from GitLab Self-Managed
 
@@ -2614,6 +2991,8 @@ As a workaround, you should use the [packages API](https://docs.gitlab.com/api/p
 
 ## GitLab 16.9
 
+For upgrade instructions and known issues, see the [GitLab 16 upgrade notes](versions/gitlab_16_changes.md).
+
 ### Deprecation of `lfs_check` feature flag
 
 - Announced in GitLab 16.6
@@ -2627,6 +3006,8 @@ After [dramatically improving the performance](https://gitlab.com/gitlab-org/git
 If this feature flag is disabled for your environment, and you are concerned about performance issues, please enable it and monitor the performance before it is removed in 16.9. If you see any performance issues after enabling it, please let us know in [this feedback issue](https://gitlab.com/gitlab-org/gitlab/-/issues/233550).
 
 ## GitLab 16.8
+
+For upgrade instructions and known issues, see the [GitLab 16 upgrade notes](versions/gitlab_16_changes.md).
 
 ### openSUSE Leap 15.4 packages
 
@@ -2644,6 +3025,8 @@ To prepare for GitLab 15.8 and later, you should:
 1. Switch from the openSUSE Leap 15.4 GitLab-provided packages to the openSUSE Leap 15.5 GitLab-provided packages.
 
 ## GitLab 16.7
+
+For upgrade instructions and known issues, see the [GitLab 16 upgrade notes](versions/gitlab_16_changes.md).
 
 ### Shimo integration
 
@@ -2665,6 +3048,8 @@ Any API calls to change the rate limits for `user_email_lookup_limit` must use `
 
 ## GitLab 16.6
 
+For upgrade instructions and known issues, see the [GitLab 16 upgrade notes](versions/gitlab_16_changes.md).
+
 ### Job token allowlist covers public and internal projects
 
 - Announced in GitLab 16.3
@@ -2676,6 +3061,8 @@ Starting in 16.6, projects that are **public** or **internal** will no longer au
 If you have [public or internal](https://docs.gitlab.com/user/public_access/#change-project-visibility) projects with the **Limit access to this project** setting enabled, you must add any projects which make job token requests to your project's allowlist for continued authorization.
 
 ## GitLab 16.5
+
+For upgrade instructions and known issues, see the [GitLab 16 upgrade notes](versions/gitlab_16_changes.md).
 
 ### Adding non-LDAP synced members to a locked LDAP group is deprecated
 
@@ -2707,6 +3094,8 @@ As a result, the following Rake tasks that relied on legacy code have also been 
 | `geo:verification:wiki:reset` | Moved to UI. No equivalent Rake task in the SSF. |
 
 ## GitLab 16.3
+
+For upgrade instructions and known issues, see the [GitLab 16 upgrade notes](versions/gitlab_16_changes.md).
 
 ### Bundled Grafana deprecated and disabled
 
@@ -2773,6 +3162,8 @@ Bugs and vulnerabilities in this legacy analyzer will no longer be fixed.
 
 ## GitLab 16.1
 
+For upgrade instructions and known issues, see the [GitLab 16 upgrade notes](versions/gitlab_16_changes.md).
+
 ### GitLab Runner images based on Alpine 3.12, 3.13, 3.14
 
 - Announced in GitLab 15.11
@@ -2787,6 +3178,8 @@ We will stop publishing runner images based on the following, end-of-life Alpine
 - Alpine 3.14 (end-of-life on 2023-05-23)
 
 ## GitLab 16.0
+
+For upgrade instructions and known issues, see the [GitLab 16 upgrade notes](versions/gitlab_16_changes.md).
 
 ### Auto DevOps no longer provisions a PostgreSQL database by default
 
@@ -2875,7 +3268,7 @@ Instead, use the [`/approval_rules` endpoint](https://docs.gitlab.com/api/merge_
 - Removal in GitLab 16.0 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
 - To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/gitlab/-/issues/384455).
 
-You can use the GitLab Conan repository with [project-level](https://docs.gitlab.com/user/packages/conan_repository/#add-a-remote-for-your-project) or [instance-level](https://docs.gitlab.com/user/packages/conan_repository/#add-a-remote-for-your-instance) endpoints. Each level supports the Conan search command. However, the search endpoint for the project level is also returning packages from outside the target project.
+You can use the GitLab Conan repository with [project-level](https://docs.gitlab.com/user/packages/conan_1_repository/#add-a-remote-for-your-project) or [instance-level](https://docs.gitlab.com/user/packages/conan_1_repository/#add-a-remote-for-your-instance) endpoints. Each level supports the Conan search command. However, the search endpoint for the project level is also returning packages from outside the target project.
 
 This unintended functionality is deprecated in GitLab 15.8 and will be removed in GitLab 16.0. The search endpoint for the project level will only return packages from the target project.
 
@@ -2931,7 +3324,7 @@ to continue to use the GitLab for Jira Cloud app. Without OAuth, you can't manag
 - Removal in GitLab 16.0 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
 - To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/gitlab/-/issues/384198).
 
-With the move to the new DAST API analyzer and the `DAST-API.gitlab-ci.yml` template for DAST API scans, we will be removing the ability to scan APIs with the DAST analyzer. Use of the `DAST.gitlab-ci.yml` or `DAST-latest.gitlab-ci.yml` templates for API scans is deprecated as of GitLab 15.7 and will no longer work in GitLab 16.0. Please use `DAST-API.gitlab-ci.yml` template and refer to the [DAST API analyzer](https://docs.gitlab.com/user/application_security/dast_api/#configure-dast-api-with-an-openapi-specification) documentation for configuration details.
+With the move to the new DAST API analyzer and the `DAST-API.gitlab-ci.yml` template for DAST API scans, we will be removing the ability to scan APIs with the DAST analyzer. Use of the `DAST.gitlab-ci.yml` or `DAST-latest.gitlab-ci.yml` templates for API scans is deprecated as of GitLab 15.7 and will no longer work in GitLab 16.0. Please use `DAST-API.gitlab-ci.yml` template and refer to the [DAST API analyzer](https://docs.gitlab.com/user/application_security/api_security_testing/configuration/enabling_the_analyzer/#configure-api-security-testing-with-an-openapi-specification) documentation for configuration details.
 
 ### DAST API variables
 
@@ -3005,7 +3398,7 @@ For more information, see [the deprecation notes for Consul 1.9.0](https://githu
 - Removal in GitLab 16.0 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
 - To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/gitlab/-/issues/391896).
 
-The [`CI_PRE_CLONE_SCRIPT` variable](https://docs.gitlab.com/ci/runners/saas/linux_saas_runner/#pre-clone-script) supported by GitLab.com Runners is deprecated as of GitLab 15.9 and will be removed in 16.0. The `CI_PRE_CLONE_SCRIPT` variable enables you to run commands in your CI/CD job prior to the runner executing Git init and get fetch. For more information about how this feature works, see [Pre-clone script](https://docs.gitlab.com/ci/runners/saas/linux_saas_runner/#pre-clone-script). As an alternative, you can use the [`pre_get_sources_script`](https://docs.gitlab.com/ci/yaml/#hookspre_get_sources_script).
+The [`CI_PRE_CLONE_SCRIPT` variable (archived)](https://archives.docs.gitlab.com/15.11/ee/ci/runners/saas/linux_saas_runner.html#pre-clone-script-deprecated) supported by GitLab.com Runners is deprecated as of GitLab 15.9 and will be removed in 16.0. The `CI_PRE_CLONE_SCRIPT` variable enables you to run commands in your CI/CD job prior to the runner executing Git init and get fetch. For more information about how this feature works, see [Pre-clone script](https://archives.docs.gitlab.com/15.11/ee/ci/runners/saas/linux_saas_runner.html#pre-clone-script-deprecated). As an alternative, you can use the [`pre_get_sources_script`](https://docs.gitlab.com/ci/yaml/#hookspre_get_sources_script).
 
 ### Developer role providing the ability to import projects to a group
 
@@ -3063,7 +3456,7 @@ From GitLab 16.0, when you search for environments with the API, you must use at
 - Announced in GitLab 15.9
 - Removal in GitLab 16.0 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
 
-In the [GraphQL API](https://docs.gitlab.com/api/graphql/), the `external` field of [`ReleaseAssetLink` type](https://docs.gitlab.com/api/graphql/reference/#releaseassetlink) was used to indicate whether a [release link](https://docs.gitlab.com/user/project/releases/release_fields/#links) is internal or external to your GitLab instance.
+In the [GraphQL API](https://docs.gitlab.com/api/graphql/), the `external` field of [`ReleaseAssetLink` type](https://docs.gitlab.com/api/graphql/reference/objects/#releaseassetlink) was used to indicate whether a [release link](https://docs.gitlab.com/user/project/releases/release_fields/#links) is internal or external to your GitLab instance.
 As of GitLab 15.9, we treat all release links as external, and therefore, this field is deprecated in GitLab 15.9, and will be removed in GitLab 16.0.
 To avoid any disruptions to your workflow, please stop using the `external` field because it will be removed and will not be replaced.
 
@@ -3245,7 +3638,7 @@ The Managed Licenses API is now deprecated and is scheduled for removal in GitLa
 
 The [**Maximum number of active pipelines per project** limit](https://docs.gitlab.com/administration/settings/continuous_integration/#set-cicd-limits) was never enabled by default and will be removed in GitLab 16.0. This limit can also be configured in the Rails console under [`ci_active_pipelines`](https://docs.gitlab.com/administration/instance_limits/#number-of-pipelines-running-concurrently). Instead, use the other recommended rate limits that offer similar protection:
 
-- [**Pipelines rate limits**](https://docs.gitlab.com/administration/settings/rate_limit_on_pipelines_creation/).
+- [**Pipelines rate limits**](https://docs.gitlab.com/administration/cicd/limits/#pipeline-creation-rate-limits).
 - [**Total number of jobs in currently active pipelines**](https://docs.gitlab.com/administration/settings/continuous_integration/#set-cicd-limits).
 
 ### Monitor performance metrics through Prometheus
@@ -3373,7 +3766,7 @@ Alternatives to using the `gitlab:import:repos` Rake task include:
 
 - Migrating projects using either [an export file](https://docs.gitlab.com/user/project/settings/import_export/) or
   [direct transfer](https://docs.gitlab.com/user/group/import/#migrate-groups-by-direct-transfer-recommended) migrate repositories as well.
-- Importing a [repository by URL](https://docs.gitlab.com/user/project/import/repo_by_url/).
+- Importing a [repository by URL](https://docs.gitlab.com/user/import/third_party_systems/repo_by_url/).
 - Importing [repositories from a non-GitLab source](https://docs.gitlab.com/user/import/).
 
 ### Redis 5 deprecated
@@ -3704,7 +4097,7 @@ Previously, the [`PipelineSecurityReportFinding` GraphQL type was updated](https
 - Removal in GitLab 16.0 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
 - To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/gitlab/-/issues/334018).
 
-The `started` iteration state in the [iterations GraphQL API](https://docs.gitlab.com/api/graphql/reference/#iterationstate)
+The `started` iteration state in the [iterations GraphQL API](https://docs.gitlab.com/api/graphql/reference/enums/#iterationstate)
 and [iterations REST API](https://docs.gitlab.com/api/iterations/#list-project-iterations) is deprecated.
 
 The GraphQL API version will be removed in GitLab 16.0. This state is being replaced with the `current` state (already available)
@@ -3722,6 +4115,8 @@ The `VulnerabilityFindingDismiss` GraphQL mutation is being deprecated and will 
 
 ## GitLab 15.11
 
+For upgrade instructions and known issues, see the [GitLab 15 upgrade notes](versions/gitlab_15_changes.md).
+
 ### openSUSE Leap 15.3 packages
 
 - Announced in GitLab 15.8
@@ -3736,6 +4131,8 @@ Starting in GitLab 15.7 we started providing packages for openSUSE Leap 15.4, an
 
 ## GitLab 15.10
 
+For upgrade instructions and known issues, see the [GitLab 15 upgrade notes](versions/gitlab_15_changes.md).
+
 ### Automatic backup upload using OpenStack Swift and Rackspace APIs
 
 - Announced in GitLab 15.8
@@ -3748,6 +4145,8 @@ We are deprecating support for **uploading backups to remote storage** using Ope
 - If you're using Rackspace storage, you need to switch to a different provider or manually upload the backup file after the backup task is complete.
 
 ## GitLab 15.9
+
+For upgrade instructions and known issues, see the [GitLab 15 upgrade notes](versions/gitlab_15_changes.md).
 
 ### Live Preview no longer available in the Web IDE
 
@@ -3766,6 +4165,8 @@ The Live Preview feature of the Web IDE was intended to provide a client-side pr
 `omniauth-authentiq` is an OmniAuth strategy gem that was part of GitLab. The company providing authentication services, Authentiq, has shut down. Therefore the gem is being removed.
 
 ## GitLab 15.7
+
+For upgrade instructions and known issues, see the [GitLab 15 upgrade notes](versions/gitlab_15_changes.md).
 
 ### File Type variable expansion in `.gitlab-ci.yml`
 
@@ -3787,6 +4188,8 @@ As of December 22, 2022, we are removing the Flowdock integration because the se
 
 ## GitLab 15.6
 
+For upgrade instructions and known issues, see the [GitLab 15 upgrade notes](versions/gitlab_15_changes.md).
+
 ### NFS for Git repository storage
 
 - Announced in GitLab 14.0
@@ -3803,6 +4206,8 @@ Gitaly Cluster offers tremendous benefits for our customers such as:
 We encourage customers currently using NFS for Git repositories to plan their migration by reviewing our documentation on [migrating to Gitaly Cluster](https://docs.gitlab.com/administration/gitaly/#migrate-to-gitaly-cluster).
 
 ## GitLab 15.4
+
+For upgrade instructions and known issues, see the [GitLab 15 upgrade notes](versions/gitlab_15_changes.md).
 
 ### Bundled Grafana deprecated
 
@@ -3856,6 +4261,8 @@ If you applied customizations to any of the affected analyzers or if you current
 
 ## GitLab 15.3
 
+For upgrade instructions and known issues, see the [GitLab 15 upgrade notes](versions/gitlab_15_changes.md).
+
 ### Vulnerability Report sort by State
 
 - Announced in GitLab 15.0
@@ -3879,6 +4286,8 @@ GitLab 15.3 to simplify the codebase and prevent any unwanted performance degrad
 
 ## GitLab 15.1
 
+For upgrade instructions and known issues, see the [GitLab 15 upgrade notes](versions/gitlab_15_changes.md).
+
 ### Deprecate support for Debian 9
 
 - Announced in GitLab 14.9
@@ -3887,6 +4296,8 @@ GitLab 15.3 to simplify the codebase and prevent any unwanted performance degrad
 Long term service and support (LTSS) for [Debian 9 Stretch ends in July 2022](https://wiki.debian.org/LTS). Therefore, we will no longer support the Debian 9 distribution for the GitLab package. Users can upgrade to Debian 10 or Debian 11.
 
 ## GitLab 15.0
+
+For upgrade instructions and known issues, see the [GitLab 15 upgrade notes](versions/gitlab_15_changes.md).
 
 ### Audit events for repository push events
 
@@ -3906,7 +4317,7 @@ dramatically slow down GitLab instances. For this reason, they are being removed
 - Removal in GitLab 15.0 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
 - To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/gitlab/-/issues/26600).
 
-To reduce the overall complexity and maintenance burden of the [object storage feature](https://docs.gitlab.com/administration/object_storage/), support for using `background_upload` to upload files is deprecated and will be fully removed in GitLab 15.0. Review the [15.0 specific changes](https://docs.gitlab.com/omnibus/update/gitlab_15_changes/) for the [removed background uploads settings for object storage](https://docs.gitlab.com/omnibus/update/gitlab_15_changes/#removed-background-uploads-settings-for-object-storage).
+To reduce the overall complexity and maintenance burden of the [object storage feature](https://docs.gitlab.com/administration/object_storage/), support for using `background_upload` to upload files is deprecated and will be fully removed in GitLab 15.0. Review the [15.0 specific changes](https://docs.gitlab.com/update/versions/gitlab_15_changes/#1500) for the [removed background uploads settings for object storage](https://docs.gitlab.com/update/versions/gitlab_15_changes/#1500).
 
 This impacts a small subset of object storage providers:
 
@@ -4266,10 +4677,10 @@ The GitLab Package stage offers a Package Registry, container registry, and Depe
 
 The permissions model for GraphQL is being updated. After 15.0, users with the Guest, Reporter, and Developer role can no longer update these settings:
 
-- [Package Registry settings](https://docs.gitlab.com/api/graphql/reference/#packagesettings)
-- [Container registry cleanup policy](https://docs.gitlab.com/api/graphql/reference/#containerexpirationpolicy)
-- [Dependency Proxy time-to-live policy](https://docs.gitlab.com/api/graphql/reference/#dependencyproxyimagettlgrouppolicy)
-- [Enabling the Dependency Proxy for your group](https://docs.gitlab.com/api/graphql/reference/#dependencyproxysetting)
+- [Package Registry settings](https://docs.gitlab.com/api/graphql/reference/objects/#packagesettings)
+- [Container registry cleanup policy](https://docs.gitlab.com/api/graphql/reference/objects/#containerexpirationpolicy)
+- [Dependency Proxy time-to-live policy](https://docs.gitlab.com/api/graphql/reference/objects/#dependencyproxyimagettlgrouppolicy)
+- [Enabling the Dependency Proxy for your group](https://docs.gitlab.com/api/graphql/reference/objects/#dependencyproxysetting)
 
 ### Known host required for GitLab Runner SSH executor
 
@@ -4277,7 +4688,7 @@ The permissions model for GraphQL is being updated. After 15.0, users with the G
 - Removal in GitLab 15.0 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
 - To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/28192).
 
-In [GitLab 14.3](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/3074), we added a configuration setting in the GitLab Runner `config.toml` file. This setting, [`[runners.ssh.disable_strict_host_key_checking]`](https://docs.gitlab.com/runner/executors/ssh/#security), controls whether or not to use strict host key checking with the SSH executor.
+In [GitLab 14.3](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/3074), we added a configuration setting in the GitLab Runner `config.toml` file. This setting, [`[runners.ssh.disable_strict_host_key_checking]`](https://docs.gitlab.com/runner/executors/ssh/#configure-strict-host-key-checking), controls whether or not to use strict host key checking with the SSH executor.
 
 In GitLab 15.0 and later, the default value for this configuration option will change from `true` to `false`. This means that strict host key checking will be enforced when using the GitLab Runner SSH executor.
 
@@ -4725,7 +5136,7 @@ The new security approvals feature is similar to vulnerability check. For exampl
 - Removal in GitLab 15.0 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
 - To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/gitlab/-/issues/327453).
 
-As part of the work to create a [Package Registry GraphQL API](https://gitlab.com/groups/gitlab-org/-/epics/6318), the Package group deprecated the `Version` type for the basic `PackageType` type and moved it to [`PackageDetailsType`](https://docs.gitlab.com/api/graphql/reference/#packagedetailstype).
+As part of the work to create a [Package Registry GraphQL API](https://gitlab.com/groups/gitlab-org/-/epics/6318), the Package group deprecated the `Version` type for the basic `PackageType` type and moved it to [`PackageDetailsType`](https://docs.gitlab.com/api/graphql/reference/objects/#packagedetailstype).
 
 In milestone 15.0, we will completely remove `Version` from `PackageType`.
 
@@ -4783,7 +5194,7 @@ Since it isn't used in the context of GitLab (the product), `htpasswd` authentic
 - Removal in GitLab 15.0 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
 - To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/gitlab/-/issues/342882).
 
-In GraphQL, there are two `pipelines` fields that you can use in a [`PackageDetailsType`](https://docs.gitlab.com/api/graphql/reference/#packagedetailstype) to get the pipelines for package versions:
+In GraphQL, there are two `pipelines` fields that you can use in a [`PackageDetailsType`](https://docs.gitlab.com/api/graphql/reference/objects/#packagedetailstype) to get the pipelines for package versions:
 
 - The `versions` field's `pipelines` field. This returns all the pipelines associated with all the package's versions, which can pull an unbounded number of objects in memory and create performance concerns.
 - The `pipelines` field of a specific `version`. This returns only the pipelines associated with that single package version.
@@ -4795,7 +5206,7 @@ To mitigate possible performance problems, we will remove the `versions` field's
 - Announced in GitLab 14.8
 - Removal in GitLab 15.0 ([breaking change](https://docs.gitlab.com/update/terminology/#breaking-change))
 
-The `projectFingerprint` field in the [`PipelineSecurityReportFinding`](https://docs.gitlab.com/api/graphql/reference/#pipelinesecurityreportfinding)
+The `projectFingerprint` field in the [`PipelineSecurityReportFinding`](https://docs.gitlab.com/api/graphql/reference/objects/#pipelinesecurityreportfinding)
 GraphQL object is being deprecated. This field contains a "fingerprint" of security findings used to determine uniqueness.
 The method for calculating fingerprints has changed, resulting in different values. Going forward, the new values will be
 exposed in the UUID field. Data previously available in the `projectFingerprint` field will eventually be removed entirely.
@@ -4911,7 +5322,7 @@ The following changes have been removed from their original milestone and are be
 > [!note]
 > This change has been removed from its original milestone and is being reassessed.
 
-In GitLab 19.0, we will remove CodeClimate-based Code Quality scanning.
+We will remove CodeClimate-based Code Quality scanning in a future release.
 This change was previously scheduled for GitLab 18.0 and has now been delayed.
 
 In its place, you should use quality tools directly in your CI/CD pipeline and [provide the tool's report as an artifact](https://docs.gitlab.com/ci/testing/code_quality/#import-code-quality-results-from-a-cicd-job).
@@ -4919,11 +5330,11 @@ We've already documented how to integrate many tools directly, and you can integ
 
 We expect to implement this change by:
 
-1. Changing the [`Code-Quality.gitlab-ci.yml` CI/CD template](https://gitlab.com/gitlab-org/gitlab/-/blob/master/lib/gitlab/ci/templates/Jobs/Code-Quality.gitlab-ci.yml) to no longer execute scans. Today, this template runs CodeClimate-based scans. (We plan to change the template rather than delete it to reduce the impact on any pipelines that still `include` the template after 19.0.)
+1. Changing the [`Code-Quality.gitlab-ci.yml` CI/CD template](https://gitlab.com/gitlab-org/gitlab/-/blob/master/lib/gitlab/ci/templates/Jobs/Code-Quality.gitlab-ci.yml) to no longer execute scans. Today, this template runs CodeClimate-based scans. (We plan to change the template rather than delete it to reduce the impact on any pipelines that still `include` the template after removal.)
 1. No longer running CodeClimate-based scanning as part of Auto DevOps.
 
 Effective immediately, CodeClimate-based scanning will receive only [limited updates](https://docs.gitlab.com/update/terminology/#deprecation).
-After End of Support in GitLab 19.0, we won't provide further updates.
+After End of Support, we won't provide further updates.
 However, we won't delete previously published container images or remove the ability to run them by using custom CI/CD pipeline job definitions.
 
 For more details, see [Scan code for quality violations](https://docs.gitlab.com/ci/testing/code_quality/#scan-code-for-quality-violations).
@@ -5028,7 +5439,7 @@ Please review the fully detailed changes below and consult [the migration guide]
 > [!note]
 > This change has been removed from its original milestone and is being reassessed.
 
-In GitLab 19.0, we will update the [SAST CI/CD templates](https://docs.gitlab.com/user/application_security/sast#stable-vs-latest-sast-templates) to enable [GitLab Advanced SAST](https://docs.gitlab.com/user/application_security/sast/gitlab_advanced_sast/) by default in projects with GitLab Ultimate.
+In GitLab 19.0, we will update the [SAST CI/CD templates](https://docs.gitlab.com/user/application_security/sast/#stable-vs-latest-sast-templates) to enable [GitLab Advanced SAST](https://docs.gitlab.com/user/application_security/sast/gitlab_advanced_sast/) by default in projects with GitLab Ultimate.
 Before this change, the GitLab Advanced SAST analyzer is enabled only if you set the CI/CD variable `GITLAB_ADVANCED_SAST_ENABLED` to `true`.
 This change was previously scheduled for GitLab 18.0 and has now been delayed.
 
@@ -5099,6 +5510,36 @@ For a more robust, secure, forthcoming, and reliable integration with Kubernetes
 For updates and details about this deprecation, follow [this epic](https://gitlab.com/groups/gitlab-org/configure/-/epics/8).
 
 GitLab Self-Managed customers can still use the feature [with a feature flag](https://docs.gitlab.com/update/deprecations/#self-managed-certificate-based-integration-with-kubernetes).
+
+### GraphQL `content` arguments for snippets and commits
+
+- Announced in GitLab 19.7
+- To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/gitlab/-/work_items/642946).
+
+> [!note]
+> This change has been removed from its original milestone and is being reassessed.
+
+In GitLab 19.7, the following GraphQL items are deprecated:
+
+- The `content` argument of `SnippetBlobActionInputType`, used by the `createSnippet` and `updateSnippet` mutations.
+- The `content` and `encoding` arguments of `CommitAction`, used by the `commitCreate` mutation.
+- The `content` field in the `commitCreate` mutation response.
+
+Instead of the deprecated arguments, use the `contentFile` argument.
+`contentFile` accepts the file content as a file upload in a multipart request:
+
+- For `commitCreate`, upload text or binary files as they are.
+  Do not use `encoding` with `contentFile`.
+- For `createSnippet` and `updateSnippet`, the uploaded file must be UTF-8 encoded text,
+  which is the same content the `content` argument accepts.
+
+The `content` response field has no replacement.
+The field is `null` when any action uses `contentFile`.
+
+The deprecated items remain available, and their removal is not scheduled.
+
+To use `contentFile`, send the request as `multipart/form-data`.
+For more information and examples, see [GraphQL file uploads](https://docs.gitlab.com/api/graphql/getting_started/#file-uploads).
 
 ### GraphQL deprecation of `dependencyProxyTotalSizeInBytes` field
 
@@ -5175,7 +5616,7 @@ To prepare for the pending removal, update all pipeline execution policies that 
 > This change has been removed from its original milestone and is being reassessed.
 
 Rate limits will be enabled by default for commonly used [User](https://docs.gitlab.com/administration/settings/user_and_ip_rate_limits/),
-[Project](https://docs.gitlab.com/administration/settings/rate_limit_on_projects_api/), and [Group](https://docs.gitlab.com/administration/settings/rate_limit_on_groups_api/) endpoints.
+[Project](https://docs.gitlab.com/rate_limits/api/projects/), and [Group](https://docs.gitlab.com/rate_limits/api/groups/) endpoints.
 Enabling these rate limits by default can help improve overall system stability,
 by reducing the potential for heavy API usage to negatively impact the broader user experience. Requests made above the rate
 limit will return an [HTTP 429](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/429) error code and [additional rate limit headers](https://docs.gitlab.com/administration/settings/user_and_ip_rate_limits/#response-headers).
@@ -5289,7 +5730,7 @@ the new `agentk` image will start deploying from the new location seamlessly in 
 > [!note]
 > This change has been removed from its original milestone and is being reassessed.
 
-In GitLab 19.0, CI/CD job tokens will switch from a string token format to the JWT token format. This changes impacts new and existing CI/CD job tokens in all projects. If you experience issues, you can still [use the legacy format for your CI/CD tokens](https://docs.gitlab.com/ci/jobs/ci_job_token#use-legacy-format-for-cicd-tokens) until the GitLab 20.0 release.
+In GitLab 19.0, CI/CD job tokens will switch from a string token format to the JWT token format. This changes impacts new and existing CI/CD job tokens in all projects. If you experience issues, you can still [use the legacy format for your CI/CD tokens](https://docs.gitlab.com/ci/jobs/ci_job_token/#use-legacy-format-for-cicd-tokens) until the GitLab 20.0 release.
 
 Known issues:
 
@@ -5308,23 +5749,6 @@ Support for using `bin_path` and `use_bundled_binaries` configuration options in
 removed in GitLab 19.0.
 
 The Git binaries provided by Gitaly will be the only supported way to execute Git.
-
-### `kpt`-based `agentk` is deprecated
-
-- Announced in GitLab 17.9
-- To discuss this change or learn more, see the [deprecation issue](https://gitlab.com/gitlab-org/cluster-integration/gitlab-agent/-/issues/656).
-
-> [!note]
-> This change has been removed from its original milestone and is being reassessed.
-
-We'll remove support for the `kpt`-based installation of the agent for Kubernetes.
-Instead, you should install the agent with one of the supported installation methods:
-
-- Helm (recommended)
-- GitLab CLI
-- Flux
-
-To migrate from `kpt` to Helm, follow [the agent installation documentation](https://docs.gitlab.com/user/clusters/agent/install/) to overwrite your `kpt`-deployed `agentk` instance.
 
 ### `mergeTrainIndex` and `mergeTrainsCount` GraphQL fields deprecated
 

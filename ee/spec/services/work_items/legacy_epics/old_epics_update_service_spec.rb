@@ -34,6 +34,7 @@ RSpec.describe WorkItems::LegacyEpics::UpdateService, feature_category: :portfol
 
     it_behaves_like 'issuable update service updating last_edited_at values' do
       let(:issuable) { epic }
+
       subject(:update_issuable) { update_epic(update_params) }
     end
 
@@ -403,7 +404,7 @@ RSpec.describe WorkItems::LegacyEpics::UpdateService, feature_category: :portfol
               new_ref = new_parent.work_item.to_reference(group)
 
               epic.reload
-              expect(existing_parent.notes.last.note).to eq("moved child epic #{child_ref} to #{new_ref}")
+              expect(existing_parent.notes.last.note).to eq("moved child Epic #{child_ref} to #{new_ref}")
               expect(epic.notes.first.note).to eq("added #{new_ref} as parent item")
               expect(new_parent.notes.first.note).to eq("added #{child_ref} as child item")
             end

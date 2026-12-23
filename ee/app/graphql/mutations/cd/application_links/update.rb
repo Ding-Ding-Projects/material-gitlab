@@ -5,6 +5,7 @@ module Mutations
     module ApplicationLinks
       class Update < ::Mutations::BaseMutation
         graphql_name 'CdApplicationLinkUpdate'
+        feature_category :continuous_delivery
         description 'Updates a link on a continuous deployment application.'
 
         authorize :update_cd_application_link

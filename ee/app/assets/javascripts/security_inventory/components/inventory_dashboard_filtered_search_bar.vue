@@ -1,46 +1,51 @@
 <script>
+import { uniq } from 'lodash-es';
 import { s__ } from '~/locale';
+import { InternalEvents } from '~/tracking';
 import FilteredSearchBar from '~/vue_shared/components/filtered_search_bar/filtered_search_bar_root.vue';
-import { FILTERED_SEARCH_TERM } from '~/vue_shared/components/filtered_search_bar/constants';
-import { queryToObject } from '~/lib/utils/url_utility';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+import {
+  FILTERED_SEARCH_TERM,
+  OPERATORS_IS_NOT_OR,
+} from '~/vue_shared/components/filtered_search_bar/constants';
+import { convertToGraphQLId } from '~/graphql_shared/utils';
+import { TYPENAME_SECURITY_ATTRIBUTE } from 'ee/graphql_shared/constants';
 import { CRITICAL, HIGH, MEDIUM, LOW, INFO, UNKNOWN } from 'ee/vulnerabilities/constants';
 import getSecurityCategoriesAndAttributes from 'ee/security_configuration/graphql/group_security_categories_and_attributes.query.graphql';
-import { ATTRIBUTE_TOKEN_PREFIX } from 'ee/security_configuration/security_attributes/components/shared/attribute_constants';
+import { getAttributeHeaderToken } from 'ee/security_configuration/security_attributes/components/shared/attribute_utils';
 import {
-  getAttributeHeaderToken,
+  ATTRIBUTE_TYPE_PREFIX,
   getAttributeCategoryTokens,
-} from 'ee/security_configuration/security_attributes/components/shared/attribute_utils';
+} from 'ee/security_dashboard/utils/attribute_utils';
 import {
-  DEPENDENCY_SCANNING_KEY,
-  SAST_KEY,
-  SAST_ADVANCED_KEY,
-  SECRET_DETECTION_PIPELINE_BASED_KEY,
-  SECRET_PUSH_PROTECTION_KEY,
-  CONTAINER_SCANNING_KEY,
-  CONTAINER_SCANNING_FOR_REGISTRY_KEY,
-  DAST_KEY,
-  SAST_IAC_KEY,
+  ANALYZER_KEYS,
   SEVERITY_FILTER_OPERATOR_TO_CONST,
+  CAPABILITIES_CARD_FILTER_TO_VARIABLES,
+  CAPABILITIES_KEY,
+  CAPABILITIES_FILTER_LABELS,
   STATUS_KEY,
   STATUS_FILTER_TO_VARIABLES,
+  EVENT_FILTER_SECURITY_INVENTORY,
 } from '../constants';
-import { toolCoverageTokens } from './tool_coverage_tokens';
+import {
+  hasFilterData,
+  isAttributeParam,
+  queryParamsToTokens,
+  tokensToQueryParams,
+} from '../filter_url_sync';
+import { visibleToolCoverageTokens } from './tool_coverage_tokens';
 import { vulnerabilityCountTokens } from './vulnerability_count_tokens';
+import { capabilitiesCardOptions, capabilitiesTokens } from './capabilities_tokens';
 import { statusTokens } from './status_tokens';
+
+const SEVERITY_KEYS = [CRITICAL, HIGH, MEDIUM, LOW, INFO, UNKNOWN];
 
 export default {
   name: 'InventoryDashboardFilteredSearchBar',
   components: {
     FilteredSearchBar,
   },
-  mixins: [glFeatureFlagMixin()],
+  mixins: [InternalEvents.mixin()],
   props: {
-    initialFilters: {
-      type: Object,
-      required: false,
-      default: () => ({}),
-    },
     namespace: {
       type: String,
       required: true,
@@ -50,13 +55,33 @@ export default {
       required: false,
       default: false,
     },
+    showCapabilitiesFilter: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    showCapabilitiesCard: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    trackFilters: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    urlQuery: {
+      type: Object,
+      required: false,
+      default: () => ({}),
+    },
   },
-  emits: ['filter-subgroups-and-projects'],
+  emits: ['filter-subgroups-and-projects', 'filters-initialized', 'url-params-changed'],
   data() {
     return {
       initialSortBy: 'updated_at_desc',
-      filterParams: {},
       securityCategories: [],
+      categoriesLoaded: false,
     };
   },
   apollo: {
@@ -67,34 +92,63 @@ export default {
           fullPath: this.namespace,
         };
       },
-      update: (data) => data?.group?.securityCategories,
+      update: (data) => data?.group?.securityCategories ?? [],
+      result() {
+        this.categoriesLoaded = true;
+      },
+      error() {
+        this.categoriesLoaded = true;
+      },
     },
   },
   computed: {
     searchTokens() {
-      if (!this.glFeatures.securityInventoryFiltering) return [];
-
       return [
+        ...visibleToolCoverageTokens(),
         ...(this.showStatusFilter ? statusTokens : []),
+        ...(this.showCapabilitiesFilter ? this.capabilitiesFilterTokens : []),
         getAttributeHeaderToken(
           this.securityCategories,
           s__('SecurityAttributes|Security attributes'),
         ),
-        ...getAttributeCategoryTokens(this.securityCategories),
+        ...getAttributeCategoryTokens(this.securityCategories).map((token) => ({
+          ...token,
+          operators: OPERATORS_IS_NOT_OR,
+        })),
         ...vulnerabilityCountTokens,
-        ...toolCoverageTokens,
       ];
     },
+    capabilitiesFilterTokens() {
+      if (!this.showCapabilitiesCard) return capabilitiesTokens;
+
+      return capabilitiesTokens.map((token) => ({
+        ...token,
+        options: [...capabilitiesCardOptions, ...token.options],
+      }));
+    },
     initialFilterValue() {
-      if (this.initialFilters.search) {
-        return [this.initialFilters.search];
-      }
-      const searchParam = queryToObject(window.location.search).search;
-      return searchParam ? [searchParam] : [];
+      return queryParamsToTokens(this.urlQuery, this.searchTokens);
+    },
+    hasAttributeParams() {
+      return Object.keys(this.urlQuery).some(isAttributeParam);
+    },
+    canRestoreFromUrl() {
+      return this.categoriesLoaded || !this.hasAttributeParams;
+    },
+    restorableFilterValue() {
+      return this.canRestoreFromUrl ? this.initialFilterValue : null;
     },
   },
+  watch: {
+    restorableFilterValue: { immediate: true, handler: 'emitInitializedFilters' },
+  },
   methods: {
-    onFilter(filters = []) {
+    emitInitializedFilters(filters) {
+      if (!filters) return;
+
+      this.$emit('filters-initialized', this.buildFilterParams(filters));
+    },
+    buildFilterParams(filters = []) {
       const filterParams = {
         vulnerabilityCountFilters: [],
         securityAnalyzerFilters: [],
@@ -103,40 +157,40 @@ export default {
       const plainText = [];
 
       filters.forEach((filter) => {
-        if (!filter.value.data) return;
+        if (!hasFilterData(filter.value.data)) return;
 
         if (filter.type === FILTERED_SEARCH_TERM) {
           plainText.push(filter.value.data);
-        } else if (
-          [
-            DEPENDENCY_SCANNING_KEY,
-            SAST_KEY,
-            SAST_ADVANCED_KEY,
-            SECRET_DETECTION_PIPELINE_BASED_KEY,
-            SECRET_PUSH_PROTECTION_KEY,
-            CONTAINER_SCANNING_KEY,
-            CONTAINER_SCANNING_FOR_REGISTRY_KEY,
-            DAST_KEY,
-            SAST_IAC_KEY,
-          ].includes(filter.type)
-        ) {
+        } else if (ANALYZER_KEYS.includes(filter.type)) {
           filterParams.securityAnalyzerFilters.push({
             analyzerType: filter.type,
             status: filter.value.data,
           });
-        } else if ([CRITICAL, HIGH, MEDIUM, LOW, INFO, UNKNOWN].includes(filter.type)) {
+        } else if (SEVERITY_KEYS.includes(filter.type)) {
           filterParams.vulnerabilityCountFilters.push({
             severity: filter.type.toUpperCase(),
             operator: SEVERITY_FILTER_OPERATOR_TO_CONST[filter.value.operator],
             count: parseInt(filter.value.data, 10) || 0,
           });
-        } else if (filter.type.startsWith(ATTRIBUTE_TOKEN_PREFIX)) {
+        } else if (filter.type.startsWith(ATTRIBUTE_TYPE_PREFIX)) {
           filterParams.attributeFilters.push({
             operator: filter.value.operator === '!=' ? 'IS_NOT_ONE_OF' : 'IS_ONE_OF',
-            attributes: filter.value.data,
+            attributes: filter.value.data.map((id) =>
+              convertToGraphQLId(TYPENAME_SECURITY_ATTRIBUTE, id),
+            ),
           });
         } else if (filter.type === STATUS_KEY && STATUS_FILTER_TO_VARIABLES[filter.value.data]) {
           Object.assign(filterParams, STATUS_FILTER_TO_VARIABLES[filter.value.data]);
+        } else if (
+          filter.type === CAPABILITIES_KEY &&
+          CAPABILITIES_CARD_FILTER_TO_VARIABLES[filter.value.data]
+        ) {
+          Object.assign(filterParams, CAPABILITIES_CARD_FILTER_TO_VARIABLES[filter.value.data]);
+        } else if (
+          filter.type === CAPABILITIES_KEY &&
+          CAPABILITIES_FILTER_LABELS[filter.value.data]
+        ) {
+          filterParams.triggerType = filter.value.data;
         }
       });
 
@@ -144,8 +198,27 @@ export default {
         filterParams.search = plainText.join(' ');
       }
 
-      this.filterParams = { ...filterParams };
-      this.$emit('filter-subgroups-and-projects', this.filterParams);
+      return filterParams;
+    },
+    trackFilterTypes(filters) {
+      const filterTypes = filters
+        .filter((filter) => hasFilterData(filter.value.data))
+        .map(({ type }) => {
+          if (type === FILTERED_SEARCH_TERM) return 'search';
+          if (type.startsWith(ATTRIBUTE_TYPE_PREFIX)) return 'security_attribute';
+          return type;
+        });
+
+      if (!filterTypes.length) return;
+
+      this.trackEvent(EVENT_FILTER_SECURITY_INVENTORY, {
+        label: uniq(filterTypes).sort().join(','),
+      });
+    },
+    onFilter(filters = []) {
+      if (this.trackFilters) this.trackFilterTypes(filters);
+      this.$emit('url-params-changed', tokensToQueryParams(filters, this.searchTokens));
+      this.$emit('filter-subgroups-and-projects', this.buildFilterParams(filters));
     },
   },
 };
@@ -153,6 +226,7 @@ export default {
 
 <template>
   <filtered-search-bar
+    v-if="canRestoreFromUrl"
     class="gl-pr-3"
     v-bind="$attrs"
     :namespace="namespace"
@@ -162,6 +236,7 @@ export default {
     :search-input-placeholder="s__('SecurityInventoryFilter|Search projects…')"
     :search-text-option-label="s__('SecurityInventoryFilter|Search for project name')"
     terms-as-tokens
-    @onFilter="onFilter"
+    sync-filter-and-sort
+    @on-filter="onFilter"
   />
 </template>

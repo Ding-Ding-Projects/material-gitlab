@@ -46,28 +46,40 @@ describe('linked_file utilities', () => {
   });
 
   describe('withLinkedFileUrlParams', () => {
-    it('sets file_path when oldPath equals newPath', () => {
-      const url = new URL('https://example.com/merge_requests/1');
-      const result = withLinkedFileUrlParams(url, {
-        oldPath: 'app/models/user.rb',
-        newPath: 'app/models/user.rb',
+    describe('when oldPath equals newPath', () => {
+      let result;
+
+      beforeEach(() => {
+        const url = new URL('https://example.com/merge_requests/1');
+        result = withLinkedFileUrlParams(url, {
+          oldPath: 'app/models/user.rb',
+          newPath: 'app/models/user.rb',
+        });
       });
 
-      expect(result.searchParams.get('file_path')).toBe('app/models/user.rb');
-      expect(result.searchParams.has('old_path')).toBe(false);
-      expect(result.searchParams.has('new_path')).toBe(false);
+      it('sets file_path', () => {
+        expect(result.searchParams.get('file_path')).toBe('app/models/user.rb');
+        expect(result.searchParams.has('old_path')).toBe(false);
+        expect(result.searchParams.has('new_path')).toBe(false);
+      });
     });
 
-    it('sets old_path and new_path when paths differ', () => {
-      const url = new URL('https://example.com/merge_requests/1');
-      const result = withLinkedFileUrlParams(url, {
-        oldPath: 'app/models/old_user.rb',
-        newPath: 'app/models/new_user.rb',
+    describe('when paths differ', () => {
+      let result;
+
+      beforeEach(() => {
+        const url = new URL('https://example.com/merge_requests/1');
+        result = withLinkedFileUrlParams(url, {
+          oldPath: 'app/models/old_user.rb',
+          newPath: 'app/models/new_user.rb',
+        });
       });
 
-      expect(result.searchParams.get('old_path')).toBe('app/models/old_user.rb');
-      expect(result.searchParams.get('new_path')).toBe('app/models/new_user.rb');
-      expect(result.searchParams.has('file_path')).toBe(false);
+      it('sets old_path and new_path', () => {
+        expect(result.searchParams.get('old_path')).toBe('app/models/old_user.rb');
+        expect(result.searchParams.get('new_path')).toBe('app/models/new_user.rb');
+        expect(result.searchParams.has('file_path')).toBe(false);
+      });
     });
 
     it('removes existing linked file parameters before adding new ones', () => {
@@ -107,47 +119,71 @@ describe('linked_file utilities', () => {
       expect(result.searchParams.get('file_path')).toBe('app/models/user.rb');
     });
 
-    it('sets hash when hash is provided', () => {
-      const url = new URL('https://example.com/merge_requests/1');
-      const result = withLinkedFileUrlParams(url, {
-        oldPath: 'app/models/user.rb',
-        newPath: 'app/models/user.rb',
-        hash: 'abc123',
+    describe('when hash is provided', () => {
+      let result;
+
+      beforeEach(() => {
+        const url = new URL('https://example.com/merge_requests/1');
+        result = withLinkedFileUrlParams(url, {
+          oldPath: 'app/models/user.rb',
+          newPath: 'app/models/user.rb',
+          hash: 'abc123',
+        });
       });
 
-      expect(result.hash).toBe('#abc123');
-      expect(result.searchParams.get('file_path')).toBe('app/models/user.rb');
+      it('sets hash', () => {
+        expect(result.hash).toBe('#abc123');
+        expect(result.searchParams.get('file_path')).toBe('app/models/user.rb');
+      });
     });
 
-    it('preserves hash when fileId is not provided', () => {
-      const url = new URL('https://example.com/merge_requests/1#other');
-      const result = withLinkedFileUrlParams(url, {
-        oldPath: 'app/models/user.rb',
-        newPath: 'app/models/user.rb',
+    describe('when fileId is not provided', () => {
+      let result;
+
+      beforeEach(() => {
+        const url = new URL('https://example.com/merge_requests/1#other');
+        result = withLinkedFileUrlParams(url, {
+          oldPath: 'app/models/user.rb',
+          newPath: 'app/models/user.rb',
+        });
       });
 
-      expect(result.hash).toBe('#other');
+      it('preserves hash', () => {
+        expect(result.hash).toBe('#other');
+      });
     });
 
-    it('sets the line param when line is provided', () => {
-      const url = new URL('https://example.com/merge_requests/1');
-      const result = withLinkedFileUrlParams(url, {
-        oldPath: 'app/models/user.rb',
-        newPath: 'app/models/user.rb',
-        line: 'line_abc_20',
+    describe('when line is provided', () => {
+      let result;
+
+      beforeEach(() => {
+        const url = new URL('https://example.com/merge_requests/1');
+        result = withLinkedFileUrlParams(url, {
+          oldPath: 'app/models/user.rb',
+          newPath: 'app/models/user.rb',
+          line: 'line_abc_20',
+        });
       });
 
-      expect(result.searchParams.get('line')).toBe('line_abc_20');
+      it('sets the line param', () => {
+        expect(result.searchParams.get('line')).toBe('line_abc_20');
+      });
     });
 
-    it('does not set the line param when line is not provided', () => {
-      const url = new URL('https://example.com/merge_requests/1');
-      const result = withLinkedFileUrlParams(url, {
-        oldPath: 'app/models/user.rb',
-        newPath: 'app/models/user.rb',
+    describe('when line is not provided', () => {
+      let result;
+
+      beforeEach(() => {
+        const url = new URL('https://example.com/merge_requests/1');
+        result = withLinkedFileUrlParams(url, {
+          oldPath: 'app/models/user.rb',
+          newPath: 'app/models/user.rb',
+        });
       });
 
-      expect(result.searchParams.has('line')).toBe(false);
+      it('does not set the line param', () => {
+        expect(result.searchParams.has('line')).toBe(false);
+      });
     });
   });
 });

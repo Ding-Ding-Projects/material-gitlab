@@ -12,6 +12,9 @@ RSpec.describe Project, feature_category: :groups_and_projects do
   let(:project) { create(:project) }
 
   describe 'associations' do
+    # refind: examples stub the project, add associations to it, and it strong_memoizes
+    let_it_be_with_refind(:project) { create(:project) }
+
     it { is_expected.to delegate_method(:shared_runners_seconds).to(:statistics) }
 
     it { is_expected.to delegate_method(:ci_minutes_usage).to(:shared_runners_limit_namespace) }
@@ -25,9 +28,16 @@ RSpec.describe Project, feature_category: :groups_and_projects do
     it { is_expected.to delegate_method(:auto_duo_code_review_enabled=).to(:project_setting).with_arguments(true) }
     it { is_expected.to delegate_method(:duo_remote_flows_enabled).to(:project_setting) }
     it { is_expected.to delegate_method(:ai_audit_events_storage_enabled).to(:project_setting) }
+    it { is_expected.to delegate_method(:ai_governance_enabled).to(:project_setting) }
+    it { is_expected.to delegate_method(:ai_governance_dap_dashboard_enabled).to(:project_setting) }
+    it { is_expected.to delegate_method(:ai_governance_external_agents_dashboard_enabled).to(:project_setting) }
+    it { is_expected.to delegate_method(:ai_governance_mcp_auditing_enabled).to(:project_setting) }
+    it { is_expected.to delegate_method(:ai_agent_governance_enforcement).to(:project_setting) }
     it { is_expected.to delegate_method(:duo_remote_flows_enabled=).to(:project_setting).with_arguments(true) }
     it { is_expected.to delegate_method(:duo_foundational_flows_enabled).to(:project_setting) }
     it { is_expected.to delegate_method(:duo_foundational_flows_enabled=).to(:project_setting).with_arguments(true) }
+    it { is_expected.to delegate_method(:duo_scheduled_triggers_enabled).to(:project_setting) }
+    it { is_expected.to delegate_method(:duo_scheduled_triggers_enabled=).to(:project_setting).with_arguments(true) }
 
     it { is_expected.to have_one(:import_state).class_name('ProjectImportState') }
     it { is_expected.to have_one(:wiki_repository).class_name('Projects::WikiRepository').inverse_of(:project) }
@@ -41,7 +51,6 @@ RSpec.describe Project, feature_category: :groups_and_projects do
     it { is_expected.to have_one(:security_statistics).class_name('Security::ProjectStatistics') }
     it { is_expected.to have_one(:security_orchestration_policy_configuration).class_name('Security::OrchestrationPolicyConfiguration').inverse_of(:project) }
     it { is_expected.to have_one(:dependency_proxy_packages_setting).class_name('DependencyProxy::Packages::Setting').inverse_of(:project) }
-    it { is_expected.to have_one(:project_push_rule).inverse_of(:project) }
 
     it { is_expected.to have_many(:path_locks) }
     it { is_expected.to have_many(:vulnerability_archives).class_name('Vulnerabilities::Archive') }
@@ -51,7 +60,6 @@ RSpec.describe Project, feature_category: :groups_and_projects do
     it { is_expected.to have_many(:dast_site_profiles) }
     it { is_expected.to have_many(:dast_site_tokens) }
     it { is_expected.to have_many(:dast_sites) }
-    it { is_expected.to have_many(:audit_events).dependent(false) }
     it { is_expected.to have_many(:protected_environments) }
     it { is_expected.to have_many(:upstream_project_subscriptions) }
     it { is_expected.to have_many(:upstream_projects) }
@@ -119,7 +127,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
     it { is_expected.to have_many(:workspaces).class_name('RemoteDevelopment::Workspace') }
     it { is_expected.to have_many(:workspace_agentk_states).class_name('RemoteDevelopment::WorkspaceAgentkState') }
 
-    it { is_expected.to have_many(:configured_ai_catalog_items).class_name('Ai::Catalog::ItemConsumer') }
+    it { is_expected.to have_many(:ai_catalog_item_consumers).class_name('Ai::Catalog::ItemConsumer') }
     it { is_expected.to have_many(:ai_flow_triggers).class_name('Ai::FlowTrigger') }
     it { is_expected.to have_many(:policy_dismissals).class_name('Security::PolicyDismissal') }
     it { is_expected.to have_many(:enabled_foundational_flow_records).class_name('Ai::Catalog::EnabledFoundationalFlow') }
@@ -140,6 +148,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
           'cross_project_push_for_job_token_allowed' => 'ci_',
           'inbound_job_token_scope_enabled' => 'ci_',
           'push_repository_for_job_token_allowed' => 'ci_',
+          'push_pipelines_for_job_token_allowed' => 'ci_',
           'id_token_sub_claim_components' => 'ci_',
           'delete_pipelines_in_seconds' => 'ci_',
           'job_token_scope_enabled' => 'ci_outbound_',
@@ -187,48 +196,6 @@ RSpec.describe Project, feature_category: :groups_and_projects do
     describe '#auto_rollback_enabled?' do
       it_behaves_like 'a ci_cd_settings predicate method' do
         let(:delegated_method) { :auto_rollback_enabled? }
-      end
-    end
-
-    describe '#jira_vulnerabilities_integration_enabled?' do
-      context 'when project lacks a jira_integration relation' do
-        it 'returns false' do
-          expect(project.jira_vulnerabilities_integration_enabled?).to be false
-        end
-      end
-
-      context 'when project has a jira_integration relation' do
-        before do
-          create(:jira_integration, project: project)
-        end
-
-        it 'accesses the value from the jira_integration' do
-          expect(project.jira_integration)
-            .to receive(:jira_vulnerabilities_integration_enabled?)
-
-          project.jira_vulnerabilities_integration_enabled?
-        end
-      end
-    end
-
-    describe '#configured_to_create_issues_from_vulnerabilities?' do
-      context 'when project lacks a jira_integration relation' do
-        it 'returns false' do
-          expect(project.configured_to_create_issues_from_vulnerabilities?).to be false
-        end
-      end
-
-      context 'when project has a jira_integration relation' do
-        before do
-          create(:jira_integration, project: project)
-        end
-
-        it 'accesses the value from the jira_integration' do
-          expect(project.jira_integration)
-            .to receive(:configured_to_create_issues_from_vulnerabilities?)
-
-          project.configured_to_create_issues_from_vulnerabilities?
-        end
       end
     end
 
@@ -301,7 +268,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
       end
     end
 
-    context 'import_state dependant predicate method' do
+    context 'for import_state dependent predicate method' do
       shared_examples 'returns expected values' do
         context 'when project lacks a import_state relation' do
           it 'returns false' do
@@ -377,7 +344,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
             end
           end
 
-          context 'but branch does not match anything' do
+          context 'and branch does not match anything' do
             let(:protected_branches) { [create(:protected_branch, name: branch.reverse)] }
 
             it { is_expected.to be_empty }
@@ -415,7 +382,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
             end
           end
 
-          context 'but branch matches' do
+          context 'and branch matches' do
             let(:protected_branches) { [create(:protected_branch, name: branch)] }
 
             it { is_expected.to be_empty }
@@ -437,7 +404,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
     end
   end
 
-  context 'scopes' do
+  context 'for scopes' do
     describe '.requiring_code_owner_approval' do
       let!(:project) { create(:project) }
       let!(:expected_project) { protected_branch_needing_approval.project }
@@ -464,6 +431,22 @@ RSpec.describe Project, feature_category: :groups_and_projects do
       it 'returns empty when no matching ids exist' do
         expect(described_class.by_ids([non_existing_record_id]))
           .to be_empty
+      end
+    end
+
+    describe '.with_repository_updated_since', :freeze_time do
+      let(:time) { 1.week.ago }
+      let!(:recent_project) { create_project_updated_at(1.day.ago) }
+      let!(:boundary_project) { create_project_updated_at(time) }
+      let!(:stale_project) { create_project_updated_at(2.months.ago) }
+
+      def create_project_updated_at(updated_at)
+        create(:project).tap { |project| project.update_column(:last_repository_updated_at, updated_at) }
+      end
+
+      it 'returns projects whose repository was updated at or after the time' do
+        expect(described_class.with_repository_updated_since(time)).to include(recent_project, boundary_project)
+          .and exclude(stale_project)
       end
     end
 
@@ -507,7 +490,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
 
     describe '.with_wiki_enabled' do
       it 'returns a project' do
-        project = create(:project_empty_repo, wiki_access_level: ProjectFeature::ENABLED)
+        project = create(:project, wiki_access_level: ProjectFeature::ENABLED)
         project1 = create(:project, wiki_access_level: ProjectFeature::DISABLED)
 
         expect(described_class.with_wiki_enabled).to include(project)
@@ -640,41 +623,6 @@ RSpec.describe Project, feature_category: :groups_and_projects do
       end
     end
 
-    describe '.with_feature_available', :saas do
-      let(:premium_feature) { GitlabSubscriptions::Features::PREMIUM_FEATURES.first }
-      let_it_be(:user) { create(:user) }
-
-      let_it_be(:ultimate_group) { create(:group_with_plan, :private, plan: :ultimate_plan) }
-      let_it_be(:ultimate_subgroup) { create(:group, :private, parent: ultimate_group) }
-      let_it_be(:another_ultimate_group) { create(:group_with_plan, :private, plan: :ultimate_plan) }
-      let_it_be(:another_ultimate_subgroup) { create(:group, :private, parent: another_ultimate_group) }
-      let_it_be(:premium_group) { create(:group_with_plan, :private, plan: :premium_plan) }
-      let_it_be(:premium_subgroup) { create(:group, :private, parent: premium_group) }
-      let_it_be(:no_plan_group) { create(:group_with_plan, :public, plan: nil) }
-      let_it_be(:no_plan_subgroup) { create(:group, :public, parent: no_plan_group) }
-      let_it_be(:ultimate_project) { create(:project, :private, :archived, creator: user, namespace: ultimate_group) }
-      let_it_be(:premium_project) { create(:project, :private, :archived, creator: user, namespace: premium_group) }
-      let_it_be(:no_plan_public_project) { create(:project, :public, :archived, creator: user, namespace: no_plan_group) }
-      let_it_be(:ultimate_subgroup_project) { create(:project, :private, :archived, creator: user, namespace: ultimate_subgroup) }
-      let_it_be(:another_ultimate_subgroup_project) { create(:project, :private, :archived, creator: user, namespace: another_ultimate_subgroup) }
-      let_it_be(:premium_subgroup_project) { create(:project, :private, :archived, creator: user, namespace: premium_subgroup) }
-      let_it_be(:no_plan_private_project) { create(:project, :private, :archived, creator: user, namespace: no_plan_group) }
-      let_it_be(:no_plan_subgroup_private_project) { create(:project, :private, :archived, creator: user, namespace: no_plan_subgroup) }
-
-      subject(:result) { described_class.with_feature_available(premium_feature) }
-
-      it 'lists projects with the feature available' do
-        is_expected.to contain_exactly(
-          premium_project,
-          premium_subgroup_project,
-          ultimate_project,
-          ultimate_subgroup_project,
-          another_ultimate_subgroup_project,
-          no_plan_public_project
-        )
-      end
-    end
-
     describe '.with_project_setting' do
       it 'eager loads the project setting and avoids N+1 queries' do
         create(:project)
@@ -686,7 +634,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
       end
     end
 
-    context 'compliance framework scopes' do
+    context 'for compliance framework scopes' do
       let_it_be(:namespace) { create(:group) }
       let_it_be(:project_with_framework_1) { create(:project, group: namespace) }
       let_it_be(:project_with_framework_2) { create(:project, group: namespace) }
@@ -817,8 +765,8 @@ RSpec.describe Project, feature_category: :groups_and_projects do
 
     describe '.not_indexed_in_elasticsearch' do
       it "only matches indexed projects" do
-        non_indexed_project = create(:project, :empty_repo)
-        create(:project, :empty_repo).tap { |p| create(:index_status, project: p) }
+        non_indexed_project = create(:project)
+        create(:project).tap { |p| create(:index_status, project: p) }
 
         expect(described_class.not_indexed_in_elasticsearch).to match_array([non_indexed_project])
       end
@@ -938,14 +886,14 @@ RSpec.describe Project, feature_category: :groups_and_projects do
       end
     end
 
-    context 'mirror' do
+    context 'for mirror' do
       subject { build(:project, mirror: true) }
 
       it { is_expected.to validate_presence_of(:import_url) }
       it { is_expected.to validate_presence_of(:mirror_user) }
     end
 
-    context 'approvals_before_merge' do
+    context 'for approvals_before_merge' do
       it { is_expected.to validate_numericality_of(:approvals_before_merge) }
       it { expect(build(:project, approvals_before_merge: nil)).to be_invalid }
     end
@@ -1037,6 +985,11 @@ RSpec.describe Project, feature_category: :groups_and_projects do
           {
             association_name: :milestones,
             on_change: :visibility_level
+          },
+          {
+            association_name: :snippets,
+            on_change: :visibility_level,
+            depends_on_finished_migration: :add_project_visibility_level_to_snippets
           }
         )
       end
@@ -1102,15 +1055,15 @@ RSpec.describe Project, feature_category: :groups_and_projects do
 
     context 'when mirror is started' do
       it 'returns empty' do
-        create(:project, :mirror, :import_scheduled)
+        create(:project, :mirror, :import_started)
 
         expect(described_class.mirrors_to_sync(timestamp)).to be_empty
       end
     end
 
     context 'when mirror is finished' do
-      let!(:project) { create(:project) }
-      let!(:import_state) { create(:import_state, :mirror, :finished, project: project) }
+      let_it_be_with_reload(:project) { create(:project) }
+      let_it_be_with_reload(:import_state) { create(:import_state, :mirror, :finished, project: project) }
 
       it 'returns project if next_execution_timestamp is not in the future' do
         expect(described_class.mirrors_to_sync(timestamp)).to match_array(project)
@@ -1128,7 +1081,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
           create(:import_state, :mirror, :finished, project: another_project)
         end
 
-        it 'returns project if next_execution_timestamp is not in the future', quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/9484' do
+        it 'returns project if next_execution_timestamp is not in the future' do
           expect(described_class.mirrors_to_sync(timestamp, limit: 1)).to match_array(project)
         end
       end
@@ -1171,6 +1124,28 @@ RSpec.describe Project, feature_category: :groups_and_projects do
         group.update!(archived: true)
 
         expect(described_class.mirrors_to_sync(timestamp)).to be_empty
+      end
+    end
+
+    context 'when continuous GitHub sync is on' do
+      let_it_be_with_reload(:project) { create(:project) }
+      let_it_be(:import_state) { create(:import_state, :mirror, :finished, project: project) }
+      let_it_be_with_reload(:import_sync_repository) do
+        create(:import_sync_repository, project: project, authority_state: :provider_canonical)
+      end
+
+      it 'excludes the project so it is not repeatedly re-selected while sync stays on' do
+        expect(described_class.mirrors_to_sync(timestamp)).to be_empty
+      end
+
+      context 'when continuous GitHub sync stops' do
+        before do
+          import_sync_repository.update!(authority_state: :gitlab_canonical)
+        end
+
+        it 'includes the project again' do
+          expect(described_class.mirrors_to_sync(timestamp)).to match_array(project)
+        end
       end
     end
   end
@@ -1290,14 +1265,56 @@ RSpec.describe Project, feature_category: :groups_and_projects do
   end
 
   describe '#ensure_external_webhook_token' do
-    let(:project) { create(:project, :repository) }
-
     it "sets external_webhook_token when it's missing" do
       project.update_attribute(:external_webhook_token, nil)
       expect(project.external_webhook_token).to be_blank
 
       project.ensure_external_webhook_token
       expect(project.external_webhook_token).to be_present
+    end
+  end
+
+  describe '#group_protected_branches' do
+    subject { project.group_protected_branches }
+
+    let_it_be(:group, freeze: false) { create(:group, :nested) }
+    let_it_be(:project, freeze: false) { create(:project, group: group) }
+    let_it_be(:protected_branch, freeze: false) { create(:protected_branch, group: group.root_ancestor, project: nil) }
+
+    context 'when the group_protected_branches feature is licensed' do
+      before do
+        stub_licensed_features(group_protected_branches: true)
+      end
+
+      it 'returns protected branches of the group' do
+        is_expected.to match_array([protected_branch])
+      end
+    end
+
+    context 'when the group_protected_branches feature is not licensed' do
+      before do
+        stub_licensed_features(group_protected_branches: false)
+      end
+
+      it 'returns an empty relation' do
+        is_expected.to be_empty
+      end
+    end
+  end
+
+  describe '#all_protected_branches' do
+    let(:group) { create(:group) }
+    let!(:group_protected_branch) { create(:protected_branch, group: group, project: nil) }
+    let!(:project_protected_branch) { create(:protected_branch, project: subject) }
+
+    subject { create(:project, group: group) }
+
+    before do
+      stub_licensed_features(group_protected_branches: true)
+    end
+
+    it 'includes the group protected branches' do
+      expect(subject.all_protected_branches).to match_array([group_protected_branch, project_protected_branch])
     end
   end
 
@@ -1309,7 +1326,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
 
     it { is_expected.to eq(push_rule) }
 
-    context 'push rules unlicensed' do
+    context 'when push rules are unlicensed' do
       before do
         stub_licensed_features(push_rules: false)
       end
@@ -1359,7 +1376,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
       end
     end
 
-    context 'push rules unlicensed' do
+    context 'when push rules are unlicensed' do
       before do
         stub_licensed_features(push_rules: false)
       end
@@ -1367,7 +1384,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
       it { is_expected.to be_nil }
     end
 
-    context 'push rules licensed' do
+    context 'when push rules are licensed' do
       context 'when has push rule' do
         let(:push_rule) { build(:push_rule) }
 
@@ -1427,7 +1444,9 @@ RSpec.describe Project, feature_category: :groups_and_projects do
     end
   end
 
-  context 'merge requests related settings' do
+  context 'for merge requests related settings' do
+    let_it_be_with_refind(:project) { create(:project) }
+
     shared_examples 'reads project column when license is unavailable' do
       before do
         stub_licensed_features(admin_merge_request_approvers_rules: false)
@@ -1495,11 +1514,11 @@ RSpec.describe Project, feature_category: :groups_and_projects do
     describe '#policy_prevents_editing_approval_rules?' do
       subject { project.policy_prevents_editing_approval_rules? }
 
-      let!(:configuration) do
+      let_it_be(:configuration) do
         create(:security_orchestration_policy_configuration, project: project)
       end
 
-      let!(:policy) do
+      let_it_be_with_reload(:policy) do
         create(:security_policy,
           :prevent_editing_approval_rules,
           security_orchestration_policy_configuration: configuration,
@@ -1515,6 +1534,14 @@ RSpec.describe Project, feature_category: :groups_and_projects do
       context 'when security_orchestration_policies is not available' do
         before do
           stub_licensed_features(security_orchestration_policies: false)
+        end
+
+        it { is_expected.to be false }
+      end
+
+      context 'when the policy is disabled' do
+        before do
+          policy.update!(enabled: false)
         end
 
         it { is_expected.to be false }
@@ -1538,6 +1565,8 @@ RSpec.describe Project, feature_category: :groups_and_projects do
     end
 
     shared_examples 'a predicate wrapper method' do
+      let(:project) { build_stubbed(:project) }
+
       where(:wrapped_method_return, :subject_return) do
         true  | true
         false | false
@@ -1805,9 +1834,10 @@ RSpec.describe Project, feature_category: :groups_and_projects do
 
     it { is_expected.to be(false) }
 
-    context 'project is in a group' do
-      let(:group) { create(:group) }
-      let(:project) { create(:project, namespace: group) }
+    context 'when project is in a group' do
+      let_it_be(:group) { create(:group) }
+      # Refind: has_group_hooks? memoizes on the project, which fails on a frozen record and must not leak.
+      let_it_be_with_refind(:project) { create(:project, namespace: group) }
 
       shared_examples 'returns false when the feature is not available' do
         specify do
@@ -1821,14 +1851,14 @@ RSpec.describe Project, feature_category: :groups_and_projects do
 
       it { is_expected.to be(false) }
 
-      context 'the group has hooks' do
-        let!(:group_hook) { create(:group_hook, group: group, push_events: true) }
+      context 'when the group has hooks' do
+        before_all { create(:group_hook, group: group, push_events: true) }
 
         it { is_expected.to be(true) }
 
         it_behaves_like 'returns false when the feature is not available'
 
-        context 'but the hook is not in scope' do
+        context 'and the hook is not in scope' do
           subject { project.has_group_hooks?(:issue_hooks) }
 
           it_behaves_like 'returns false when the feature is not available'
@@ -1851,10 +1881,12 @@ RSpec.describe Project, feature_category: :groups_and_projects do
         end
       end
 
-      context 'the group inherits a hook' do
-        let(:parent_group) { create(:group) }
-        let!(:group_hook) { create(:group_hook, group: parent_group) }
-        let(:group) { create(:group, parent: parent_group) }
+      context 'when the group inherits a hook' do
+        let_it_be(:parent_group) { create(:group) }
+        let_it_be(:group) { create(:group, parent: parent_group) }
+        let_it_be_with_refind(:project) { create(:project, namespace: group) }
+
+        before_all { create(:group_hook, group: parent_group) }
 
         it_behaves_like 'returns false when the feature is not available'
 
@@ -1874,7 +1906,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
   end
 
   describe "#execute_hooks" do
-    context "group hooks" do
+    context "for group hooks" do
       let_it_be_with_reload(:group) { create(:group) }
       let_it_be_with_reload(:project) { create(:project, namespace: group) }
       let_it_be_with_reload(:group_hook) { create(:group_hook, group: group, resource_access_token_events: true) }
@@ -2076,6 +2108,48 @@ RSpec.describe Project, feature_category: :groups_and_projects do
     end
   end
 
+  describe '#visible_group_links', :aggregate_failures do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:root_group) { create(:group, reporters: user) }
+    let_it_be(:subgroup) { create(:group, parent: root_group) }
+    let_it_be(:saml_provider) { create(:saml_provider, group: root_group) }
+    let_it_be(:other_root_group) { create(:group, reporters: user) }
+    let_it_be(:other_saml_provider) { create(:saml_provider, group: other_root_group) }
+    let_it_be_with_reload(:linked_project) { create(:project) }
+    let_it_be(:link) { create(:project_group_link, project: linked_project, group: subgroup) }
+    let_it_be(:other_link) { create(:project_group_link, project: linked_project, group: other_root_group) }
+
+    subject(:links) { linked_project.visible_group_links(for_user: user) }
+
+    shared_examples 'preloads the root SAML providers in one query' do
+      it 'loads the root SAML providers of all linked groups in one query' do
+        recorder = ActiveRecord::QueryRecorder.new { links }
+
+        expect(recorder.log.count { |query| query.include?('"saml_providers"') }).to eq(1)
+        expect(links.map { |group_link| group_link.group.root_saml_provider })
+          .to contain_exactly(saml_provider, other_saml_provider)
+      end
+    end
+
+    it 'returns the links to groups the user can read' do
+      expect(links).to contain_exactly(link, other_link)
+    end
+
+    it_behaves_like 'preloads the root SAML providers in one query'
+
+    context 'when a link references a namespace that does not resolve to a group' do
+      before_all do
+        create(:project_group_link, project: linked_project).update_column(:group_id, create(:namespace).id)
+      end
+
+      it 'leaves out the unresolved link' do
+        expect(links).to contain_exactly(link, other_link)
+      end
+
+      it_behaves_like 'preloads the root SAML providers in one query'
+    end
+  end
+
   describe '#allowed_to_share_with_group?' do
     let(:project) { create(:project) }
 
@@ -2086,6 +2160,74 @@ RSpec.describe Project, feature_category: :groups_and_projects do
     it "returns false" do
       project.namespace.update!(share_with_group_lock: true)
       expect(project.allowed_to_share_with_group?).to be_falsey
+    end
+
+    context 'for group related project' do
+      subject(:project) { build_stubbed(:project, namespace: group, group: group) }
+
+      let(:group) { build_stubbed :group }
+
+      context 'with lock_memberships_to_ldap application setting enabled' do
+        before do
+          stub_application_setting(lock_memberships_to_ldap: true)
+        end
+
+        it { is_expected.not_to be_allowed_to_share_with_group }
+      end
+
+      context 'with lock_memberships_to_saml group setting enabled' do
+        let(:group) { build_stubbed(:group) }
+
+        before do
+          stub_application_setting(lock_memberships_to_saml: true)
+        end
+
+        context 'with lock for ldap membership disabled' do
+          it { is_expected.not_to be_allowed_to_share_with_group }
+        end
+
+        context 'with lock for ldap membership enabled' do
+          before do
+            stub_application_setting(lock_memberships_to_ldap: true)
+          end
+
+          it { is_expected.not_to be_allowed_to_share_with_group }
+        end
+      end
+
+      context 'with lock_memberships_to_saml group setting disabled' do
+        let(:group) { build_stubbed(:group) }
+
+        before do
+          stub_application_setting(lock_memberships_to_saml: false)
+        end
+
+        context 'with lock for ldap membership disabled' do
+          it { is_expected.to be_allowed_to_share_with_group }
+        end
+
+        context 'with lock for ldap membership enabled' do
+          before do
+            stub_application_setting(lock_memberships_to_ldap: true)
+          end
+
+          it { is_expected.not_to be_allowed_to_share_with_group }
+        end
+      end
+    end
+
+    context 'for personal project' do
+      subject(:project) { build_stubbed(:project, namespace: namespace) }
+
+      let(:namespace) { build_stubbed :namespace }
+
+      context 'with lock_memberships_to_ldap application setting enabled' do
+        before do
+          stub_application_setting(lock_memberships_to_ldap: true)
+        end
+
+        it { is_expected.to be_allowed_to_share_with_group }
+      end
     end
   end
 
@@ -2116,170 +2258,171 @@ RSpec.describe Project, feature_category: :groups_and_projects do
         expect(project).not_to be_membership_locked
       end
     end
+
+    context 'with an instance-wide membership lock' do
+      let(:group) { build_stubbed(:group, membership_lock: false) }
+
+      where(:setting) { %i[lock_memberships_to_ldap lock_memberships_to_saml] }
+
+      with_them do
+        before do
+          stub_application_setting(setting => true)
+        end
+
+        it 'is true' do
+          expect(project).to be_membership_locked
+        end
+
+        context 'when the project has no group' do
+          let(:project) { described_class.new }
+
+          it 'is false' do
+            expect(project).not_to be_membership_locked
+          end
+        end
+      end
+    end
+  end
+
+  describe '#membership_locked_for?' do
+    let_it_be(:lock_group) { create(:group) }
+    let_it_be(:lock_project) { create(:project, group: lock_group) }
+    let_it_be(:maintainer) { create(:user, maintainer_of: lock_project) }
+    let_it_be(:developer) { create(:user, developer_of: lock_project) }
+    let_it_be(:admin) { create(:admin) }
+
+    it 'is false without a lock' do
+      expect(lock_project.membership_locked_for?(developer, service_account: false)).to be(false)
+    end
+
+    context 'with an instance-wide membership lock' do
+      before do
+        stub_application_setting(lock_memberships_to_ldap: true)
+      end
+
+      it 'is true for a non-admin' do
+        expect(lock_project.membership_locked_for?(maintainer, service_account: false)).to be(true)
+      end
+
+      it 'is true without an actor, even for a service account' do
+        expect(lock_project.membership_locked_for?(nil, service_account: true)).to be(true)
+      end
+
+      it 'is false for an admin in admin mode', :enable_admin_mode do
+        expect(lock_project.membership_locked_for?(admin, service_account: false)).to be(false)
+      end
+
+      it 'is true for an admin outside admin mode' do
+        expect(lock_project.membership_locked_for?(admin, service_account: false)).to be(true)
+      end
+
+      it 'is false for a service account added by someone who can manage it' do
+        expect(lock_project.membership_locked_for?(maintainer, service_account: true)).to be(false)
+      end
+
+      it 'is true for a service account added by someone who cannot manage it' do
+        expect(lock_project.membership_locked_for?(developer, service_account: true)).to be(true)
+      end
+    end
+
+    context 'with the group membership lock' do
+      let_it_be(:locked_project) { create(:project, group: create(:group, membership_lock: true)) }
+
+      it 'is true even for an admin adding a service account', :enable_admin_mode do
+        expect(locked_project.membership_locked_for?(admin, service_account: true)).to be(true)
+      end
+    end
   end
 
   describe '#feature_available?' do
-    let(:namespace) { build(:namespace) }
+    let_it_be(:organization) { create(:common_organization) }
+    let_it_be(:user) { create(:user, organization: organization) }
+    let_it_be(:ultimate_plan) { create(:ultimate_plan) }
+    let_it_be(:bronze_plan) { create(:bronze_plan) }
+
+    let(:namespace) { build(:namespace, organization: organization, owner: user) }
     let(:project) { build(:project, namespace: namespace) }
-    let(:group) { build(:group) }
-    let(:group_project) { build(:project, namespace: group) }
-    let(:user) { build(:user) }
-    let(:plan_license) { nil }
 
     subject { project.feature_available?(feature, user) }
 
     context 'when feature symbol is included on Namespace features code' do
-      before do
+      # One example per feature: per-example overhead dominates these near-identical scenarios.
+      def available?(
+        feature, namespace_factory:, check_namespace_plan:, allowed_on_global_license:, plan: nil,
+        stub_actual_plan: false, public_project: false)
+        owner = user if namespace_factory == :namespace
+        namespace = build(namespace_factory, organization: organization, owner: owner)
+        project = build(:project, namespace: namespace)
+
         stub_application_setting('check_namespace_plan?' => check_namespace_plan)
-        allow(Gitlab).to receive(:com?).and_return(true)
         stub_licensed_features(feature => allowed_on_global_license)
-        allow(namespace).to receive(:plan) { plan_license }
+        allow(namespace).to receive(:plan) { plan }
+        allow(namespace).to receive(:actual_plan) { plan } if stub_actual_plan
+
+        if public_project
+          allow(namespace).to receive(:public?).and_return(true)
+          allow(project).to receive(:public?).and_return(true)
+        end
+
+        project.feature_available?(feature, user)
+      end
+
+      before do
+        allow(Gitlab).to receive(:com?).and_return(true)
       end
 
       GitlabSubscriptions::Features::ALL_FEATURES.each do |feature_sym|
-        context feature_sym.to_s do
-          let(:feature) { feature_sym }
+        it "returns the expected availability of #{feature_sym}", :aggregate_failures do
+          allowed_for_user_namespace = ::GitlabSubscriptions::Features::GROUP_ONLY_LICENSED_FEATURES.exclude?(feature_sym)
+
+          # [scenario, options, expected with group namespace, expected with user namespace]
+          scenarios = []
 
           unless GitlabSubscriptions::Features::GLOBAL_FEATURES.include?(feature_sym)
-            context "checking #{feature_sym} availability both on Global and Namespace license" do
-              let(:check_namespace_plan) { true }
+            namespace_check = { check_namespace_plan: true }
 
-              context 'allowed by Plan License AND Global License' do
-                let(:allowed_on_global_license) { true }
-                let(:plan_license) { build(:ultimate_plan) }
+            scenarios << [
+              'checking both Global and Namespace license, allowed by Plan License AND Global License',
+              namespace_check.merge(allowed_on_global_license: true, plan: ultimate_plan, stub_actual_plan: true),
+              true, allowed_for_user_namespace
+            ]
+            scenarios << [
+              'checking both Global and Namespace license, not allowed by Plan License but project and namespace are public',
+              namespace_check.merge(allowed_on_global_license: true, plan: bronze_plan, public_project: true),
+              true, allowed_for_user_namespace
+            ]
 
-                before do
-                  allow(namespace).to receive(:actual_plan) { plan_license }
-                end
-
-                context 'with group namespace' do
-                  let(:namespace) { group }
-                  let(:project) { group_project }
-
-                  it 'returns true' do
-                    is_expected.to be(true)
-                  end
-                end
-
-                context 'with user namespace' do
-                  it 'respects group-only feature restrictions' do
-                    expected = ::GitlabSubscriptions::Features::GROUP_ONLY_LICENSED_FEATURES.include?(feature_sym) ? false : true
-                    is_expected.to eq(expected)
-                  end
-                end
-              end
-
-              context 'not allowed by Plan License but project and namespace are public' do
-                let(:allowed_on_global_license) { true }
-                let(:plan_license) { build(:bronze_plan) }
-
-                before do
-                  allow(namespace).to receive(:public?).and_return(true)
-                  allow(project).to receive(:public?).and_return(true)
-                end
-
-                context 'with group namespace' do
-                  let(:namespace) { group }
-                  let(:project) { group_project }
-
-                  it 'returns true' do
-                    is_expected.to be(true)
-                  end
-                end
-
-                context 'with user namespace' do
-                  it 'respects group-only feature restrictions' do
-                    expected = ::GitlabSubscriptions::Features::GROUP_ONLY_LICENSED_FEATURES.include?(feature_sym) ? false : true
-                    is_expected.to eq(expected)
-                  end
-                end
-              end
-
-              unless GitlabSubscriptions::Features.plans_with_feature(feature_sym).include?(License::STARTER_PLAN)
-                context 'not allowed by Plan License' do
-                  let(:allowed_on_global_license) { true }
-                  let(:plan_license) { build(:bronze_plan) }
-
-                  context 'with group namespace' do
-                    let(:namespace) { group }
-                    let(:project) { group_project }
-
-                    it 'returns false' do
-                      is_expected.to be(false)
-                    end
-                  end
-
-                  context 'with user namespace' do
-                    it 'returns false' do
-                      is_expected.to be(false)
-                    end
-                  end
-                end
-              end
-
-              context 'not allowed by Global License' do
-                let(:allowed_on_global_license) { false }
-                let(:plan_license) { build(:ultimate_plan) }
-
-                context 'with group namespace' do
-                  let(:namespace) { group }
-                  let(:project) { group_project }
-
-                  it 'returns false' do
-                    is_expected.to be(false)
-                  end
-                end
-
-                context 'with user namespace' do
-                  it 'returns false' do
-                    is_expected.to be(false)
-                  end
-                end
-              end
+            unless GitlabSubscriptions::Features.plans_with_feature(feature_sym).include?(License::STARTER_PLAN)
+              scenarios << [
+                'checking both Global and Namespace license, not allowed by Plan License',
+                namespace_check.merge(allowed_on_global_license: true, plan: bronze_plan),
+                false, false
+              ]
             end
+
+            scenarios << [
+              'checking both Global and Namespace license, not allowed by Global License',
+              namespace_check.merge(allowed_on_global_license: false, plan: ultimate_plan),
+              false, false
+            ]
           end
 
-          context "when checking #{feature_sym} only for Global license" do
-            let(:check_namespace_plan) { false }
+          scenarios << [
+            'checking only Global license, allowed by Global License',
+            { check_namespace_plan: false, allowed_on_global_license: true },
+            true, allowed_for_user_namespace
+          ]
+          scenarios << [
+            'checking only Global license, not allowed by Global License',
+            { check_namespace_plan: false, allowed_on_global_license: false },
+            false, false
+          ]
 
-            context 'allowed by Global License' do
-              let(:allowed_on_global_license) { true }
-
-              context 'with group namespace' do
-                let(:namespace) { group }
-                let(:project) { group_project }
-
-                it 'returns true' do
-                  is_expected.to be(true)
-                end
-              end
-
-              context 'with user namespace' do
-                it 'respects group-only feature restrictions' do
-                  expected = ::GitlabSubscriptions::Features::GROUP_ONLY_LICENSED_FEATURES.include?(feature_sym) ? false : true
-                  is_expected.to eq(expected)
-                end
-              end
-            end
-
-            context 'not allowed by Global License' do
-              let(:allowed_on_global_license) { false }
-
-              context 'with group namespace' do
-                let(:namespace) { group }
-                let(:project) { group_project }
-
-                it 'returns false' do
-                  is_expected.to be(false)
-                end
-              end
-
-              context 'with user namespace' do
-                it 'returns false' do
-                  is_expected.to be(false)
-                end
-              end
-            end
+          scenarios.each do |scenario, options, expected_for_group, expected_for_user|
+            expect(available?(feature_sym, namespace_factory: :group, **options))
+              .to be(expected_for_group), "#{scenario}, with group namespace: expected #{expected_for_group}"
+            expect(available?(feature_sym, namespace_factory: :namespace, **options))
+              .to be(expected_for_user), "#{scenario}, with user namespace: expected #{expected_for_user}"
           end
         end
       end
@@ -2304,7 +2447,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
       end
     end
 
-    context 'legacy open-source license' do
+    context 'with legacy open-source license' do
       let(:feature) { :sast }
 
       before do
@@ -2312,7 +2455,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
         stub_licensed_features(feature => true)
       end
 
-      context 'public projects' do
+      context 'for public projects' do
         let(:project) { build(:project, :public, namespace: namespace) }
 
         where(:gitlab_dot_com?, :legacy_open_source_license_available_ff, :ultimate_features) do
@@ -2402,29 +2545,6 @@ RSpec.describe Project, feature_category: :groups_and_projects do
     end
   end
 
-  describe '#ai_catalog_available?' do
-    let(:user) { build(:user) }
-
-    subject(:ai_catalog_available) { project.ai_catalog_available? }
-
-    where(:stage_check_available, :duo_features_enabled, :expectation) do
-      true  | true | true
-      true  | false | false
-      false | true | false
-      false | false | false
-    end
-
-    with_them do
-      before do
-        allow(::Gitlab::Llm::StageCheck).to receive(:available?)
-          .with(project, :ai_catalog).and_return(stage_check_available)
-        project.duo_features_enabled = duo_features_enabled
-      end
-
-      it { is_expected.to be expectation }
-    end
-  end
-
   describe '#root_namespace' do
     let(:project) { build(:project, namespace: parent) }
 
@@ -2494,7 +2614,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
 
       context 'for private project' do
         before do
-          project.visibility_level = Project::INTERNAL
+          project.visibility_level = Project::PRIVATE
         end
 
         it { is_expected.to be_truthy }
@@ -2571,27 +2691,6 @@ RSpec.describe Project, feature_category: :groups_and_projects do
       end
 
       expect(project.reset_approvals_on_push).to be true
-    end
-  end
-
-  describe '#approvals_before_merge' do
-    where(:license_value, :db_value, :expected) do
-      true  | 5 | 5
-      true  | 0 | 0
-      false | 5 | 0
-      false | 0 | 0
-    end
-
-    with_them do
-      let(:project) { build(:project, approvals_before_merge: db_value) }
-
-      subject { project.approvals_before_merge }
-
-      before do
-        stub_licensed_features(merge_request_approvers: license_value)
-      end
-
-      it { is_expected.to eq(expected) }
     end
   end
 
@@ -2767,12 +2866,36 @@ RSpec.describe Project, feature_category: :groups_and_projects do
     end
   end
 
+  describe '#hidden_integrations' do
+    let_it_be(:project) { create(:project) }
+
+    subject { project.hidden_integrations }
+
+    before do
+      stub_application_setting(slack_app_enabled: true)
+    end
+
+    it { is_expected.to include('slack') }
+
+    context 'when the allowed_integrations allowlist blocks the GitLab for Slack app' do
+      before do
+        stub_application_setting(allow_all_integrations: false)
+        stub_licensed_features(integrations_allow_list: true)
+        stub_application_setting(allowed_integrations: [::Integrations::Slack.to_param])
+      end
+
+      it 'keeps the deprecated integration visible, because no replacement is reachable' do
+        is_expected.not_to include('slack')
+      end
+    end
+  end
+
   describe '#disabled_integrations' do
     let(:project) { build(:project) }
 
     subject { project.disabled_integrations }
 
-    context 'github' do
+    context 'for github' do
       where(:license_feature, :disabled_integrations) do
         :github_integration | %w[github]
       end
@@ -2796,7 +2919,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
       end
     end
 
-    context 'artifact registry' do
+    context 'for artifact registry' do
       before do
         stub_saas_features(google_cloud_support: true)
       end
@@ -2812,7 +2935,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
       end
     end
 
-    context 'workload identity federation' do
+    context 'for workload identity federation' do
       it { is_expected.to include('google_cloud_platform_workload_identity_federation') }
 
       context 'when google artifact registry feature is available' do
@@ -2975,10 +3098,11 @@ RSpec.describe Project, feature_category: :groups_and_projects do
 
   describe '#licensed_features', :saas do
     let(:plan_license) { :free }
-    let(:global_license) { create(:license) }
-    let(:group) { create(:group) }
+    let_it_be_with_refind(:global_license) { create(:license) }
+    # Reload drops the group's cached subscription; refind gives each example a fresh project and namespace.
+    let_it_be_with_reload(:group) { create(:group) }
     let!(:gitlab_subscription) { create(:gitlab_subscription, plan_license, namespace: group) }
-    let(:project) { create(:project, group: group) }
+    let_it_be_with_refind(:project) { create(:project, group: group) }
 
     before do
       allow(License).to receive(:current).and_return(global_license)
@@ -3121,17 +3245,6 @@ RSpec.describe Project, feature_category: :groups_and_projects do
     end
   end
 
-  describe '#latest_ingested_security_pipeline' do
-    let_it_be_with_refind(:project) { create(:project) }
-    let_it_be(:pipeline_1) { create(:ee_ci_pipeline, :with_dast_report, :success, project: project) }
-    let_it_be(:pipeline_2) { create(:ee_ci_pipeline, project: project) }
-    let_it_be(:pipeline_3) { create(:ee_ci_pipeline, :success, project: project) }
-
-    subject { project.latest_ingested_security_pipeline }
-
-    it { is_expected.to eq(pipeline_1) }
-  end
-
   describe '#latest_ingested_sbom_pipeline', :clean_gitlab_redis_shared_state do
     let_it_be(:project) { create(:project) }
 
@@ -3226,10 +3339,27 @@ RSpec.describe Project, feature_category: :groups_and_projects do
   describe '#after_import' do
     let_it_be_with_reload(:project) { create(:project) }
 
-    context 'elasticsearch indexing' do
+    it 'writes the missing status rows' do
+      create(:import_state, project: project)
+
+      expect(::WorkItems::Statuses::BackfillProjectRowsWorker).to receive(:perform_async).with(project.id)
+
+      project.after_import
+    end
+
+    it 'does not write status rows for a fork' do
+      create(:import_state, project: project)
+      allow(project).to receive(:forked?).and_return(true)
+
+      expect(::WorkItems::Statuses::BackfillProjectRowsWorker).not_to receive(:perform_async)
+
+      project.after_import
+    end
+
+    context 'for elasticsearch indexing' do
       let_it_be(:import_state) { create(:import_state, project: project) }
 
-      context 'elasticsearch indexing disabled for this project' do
+      context 'when elasticsearch indexing is disabled for this project' do
         before do
           expect(project).to receive(:use_elasticsearch?).and_return(false)
         end
@@ -3241,7 +3371,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
         end
       end
 
-      context 'elasticsearch indexing enabled for this project' do
+      context 'when elasticsearch indexing is enabled for this project' do
         before do
           expect(project).to receive(:use_elasticsearch?).and_return(true)
         end
@@ -3254,7 +3384,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
 
         context 'when project is forked' do
           before do
-            expect(project).to receive(:forked?).and_return(true)
+            allow(project).to receive(:forked?).and_return(true)
           end
 
           it 'does not index the wiki repository' do
@@ -3266,7 +3396,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
       end
     end
 
-    context 'foundational flows sync' do
+    context 'for foundational flows sync' do
       let_it_be(:group) { create(:group) }
       let_it_be(:user) { create(:user) }
       let_it_be_with_reload(:project) { create(:project, group: group, creator: user) }
@@ -3309,59 +3439,18 @@ RSpec.describe Project, feature_category: :groups_and_projects do
 
           project.after_import
         end
-      end
-    end
-  end
 
-  describe '#sync_foundational_flows_after_import' do
-    let_it_be(:group) { create(:group) }
-    let_it_be(:user) { create(:user) }
-    let_it_be(:project) { create(:project, group: group, creator: user) }
+        context 'when creator is nil' do
+          before do
+            allow(project).to receive(:creator).and_return(nil)
+          end
 
-    context 'when project has no group' do
-      let_it_be(:project) { create(:project, namespace: create(:user).namespace, creator: user) }
+          it 'enqueues SyncProjectFoundationalFlowsWorker with nil user_id' do
+            expect(Ai::Catalog::Flows::SyncProjectFoundationalFlowsWorker)
+              .to receive(:perform_async).with(project.id, nil)
 
-      it 'does not enqueue worker' do
-        expect(Ai::Catalog::Flows::SyncProjectFoundationalFlowsWorker).not_to receive(:perform_async)
-
-        project.sync_foundational_flows_after_import
-      end
-    end
-
-    context 'when duo_foundational_flows_enabled is false' do
-      before do
-        allow(project).to receive(:duo_foundational_flows_enabled).and_return(false)
-      end
-
-      it 'does not enqueue worker' do
-        expect(Ai::Catalog::Flows::SyncProjectFoundationalFlowsWorker).not_to receive(:perform_async)
-
-        project.sync_foundational_flows_after_import
-      end
-    end
-
-    context 'when duo_foundational_flows_enabled is true' do
-      before do
-        allow(project).to receive(:duo_foundational_flows_enabled).and_return(true)
-      end
-
-      it 'enqueues SyncProjectFoundationalFlowsWorker with project id and creator id' do
-        expect(Ai::Catalog::Flows::SyncProjectFoundationalFlowsWorker)
-          .to receive(:perform_async).with(project.id, user.id)
-
-        project.sync_foundational_flows_after_import
-      end
-
-      context 'when creator is nil' do
-        before do
-          allow(project).to receive(:creator).and_return(nil)
-        end
-
-        it 'enqueues worker with nil user_id' do
-          expect(Ai::Catalog::Flows::SyncProjectFoundationalFlowsWorker)
-            .to receive(:perform_async).with(project.id, nil)
-
-          project.sync_foundational_flows_after_import
+            project.after_import
+          end
         end
       end
     end
@@ -3497,6 +3586,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
   describe '#add_import_job' do
     let_it_be(:user) { create(:user) }
     let_it_be(:mirroring_params) { { mirror: true, import_url: 'http://some_url.com', mirror_user_id: user.id } }
+    let(:import_jid) { '123' }
 
     before do
       stub_licensed_features(custom_project_templates: true)
@@ -3538,6 +3628,37 @@ RSpec.describe Project, feature_category: :groups_and_projects do
           it 'schedules an import job' do
             expect(project.add_import_job).to be_present
           end
+        end
+      end
+
+      context 'when success was previously recorded while mirroring' do
+        let(:project) do
+          create(:project, :small_repo, import_type: 'gitlab_custom_project_template').tap do |project|
+            project.update!(mirroring_params)
+          end
+        end
+
+        before do
+          stub_licensed_features(custom_project_templates: true, repository_mirrors: true)
+          project.import_state.update!(
+            last_update_at: Time.current,
+            last_successful_update_at: Time.current
+          )
+          allow(project.repository).to receive(:exists?).and_return(false)
+        end
+
+        it 'schedules a mirror update instead of a full import after a transient repository miss', :aggregate_failures do
+          expect(RepositoryUpdateMirrorWorker).to receive(:perform_async).with(project.id).and_return('mirror-jid')
+          expect(RepositoryImportWorker).not_to receive(:perform_async)
+
+          expect(project.add_import_job).to eq('mirror-jid')
+        end
+
+        it 'enqueues the mirror update with status_expiration, so the server middleware clears its status key' do
+          jid = project.add_import_job
+          job = RepositoryUpdateMirrorWorker.jobs.find { |j| j['jid'] == jid }
+
+          expect(job).to include('status_expiration' => be_present)
         end
       end
     end
@@ -3602,6 +3723,32 @@ RSpec.describe Project, feature_category: :groups_and_projects do
         end
       end
     end
+
+    context 'when forked' do
+      let(:forked_from_project) { create(:project, :repository) }
+      let(:project) { create(:project) }
+
+      before do
+        fork_project(forked_from_project, nil, target_project: project)
+      end
+
+      context 'without mirror' do
+        it 'returns nil' do
+          project = create(:project)
+
+          expect(project.add_import_job).to be_nil
+        end
+      end
+
+      context 'with mirror' do
+        it 'schedules RepositoryUpdateMirrorWorker' do
+          project = create(:project, :mirror, :repository)
+
+          expect(RepositoryUpdateMirrorWorker).to receive(:perform_async).with(project.id).and_return(import_jid)
+          expect(project.add_import_job).to eq(import_jid)
+        end
+      end
+    end
   end
 
   describe '#gitlab_custom_project_template_import?' do
@@ -3660,7 +3807,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
       expect(project.has_pool_repository?).to be false
     end
 
-    it 'returns true when there is a pool repository' do
+    it 'returns true when there is a pool repository', :skip_gitaly_mvcc do
       pool = create(:pool_repository, :ready)
       project = create(:project, pool_repository: pool)
 
@@ -3688,7 +3835,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
     end
   end
 
-  describe '#object_pool_missing?' do
+  describe '#object_pool_missing?', :skip_gitaly_mvcc do
     let(:pool) { create(:pool_repository, :ready) }
 
     subject { create(:project, :repository, pool_repository: pool) }
@@ -3699,7 +3846,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
       expect(subject.object_pool_missing?).to be true
     end
 
-    it "returns false when pool repository doesnt't exist" do
+    it "returns false when pool repository doesn't exist" do
       allow(subject).to receive(:has_pool_repository?).and_return(false)
 
       expect(subject.object_pool_missing?).to be false
@@ -4040,17 +4187,17 @@ RSpec.describe Project, feature_category: :groups_and_projects do
       end
     end
 
-    context 'project is inside a fork network' do
+    context 'when project is inside a fork network' do
       subject { project }
 
       let(:project) { create(:project, fork_network: fork_network) }
-      let(:fork_network) { create(:fork_network) }
+      let_it_be_with_refind(:fork_network) { create(:fork_network) }
 
       before do
         stub_config_setting(host: 'gitlab.com')
       end
 
-      context 'the project is the root of the fork network' do
+      context 'when the project is the root of the fork network' do
         before do
           project.import_url = "https://customgitlab.com/foo/bar.git"
           expect(fork_network).to receive(:root_project).and_return(project)
@@ -4059,7 +4206,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
         it { is_expected.to be_valid }
       end
 
-      context 'the URL is inside the fork network' do
+      context 'when the URL is inside the fork network' do
         before do
           project.import_url = "https://#{Gitlab.config.gitlab.host}/#{project.fork_network.root_project.full_path}.git"
         end
@@ -4067,7 +4214,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
         it { is_expected.to be_valid }
       end
 
-      context 'the URL is external but the project exists' do
+      context 'when the URL is external but the project exists' do
         it 'raises an error' do
           project.import_url = "https://customgitlab.com/#{project.fork_network.root_project.full_path}.git"
           project.validate
@@ -4076,42 +4223,12 @@ RSpec.describe Project, feature_category: :groups_and_projects do
         end
       end
 
-      context 'the URL is not inside the fork network' do
+      context 'when the URL is not inside the fork network' do
         it 'raises an error' do
           project.import_url = "https://customgitlab.com/foo/bar.git"
           project.validate
 
           expect(project.errors[:url]).to include('must be inside the fork network')
-        end
-      end
-    end
-  end
-
-  describe '#add_import_job' do
-    let(:import_jid) { '123' }
-
-    context 'forked' do
-      let(:forked_from_project) { create(:project, :repository) }
-      let(:project) { create(:project) }
-
-      before do
-        fork_project(forked_from_project, nil, target_project: project)
-      end
-
-      context 'without mirror' do
-        it 'returns nil' do
-          project = create(:project)
-
-          expect(project.add_import_job).to be_nil
-        end
-      end
-
-      context 'with mirror' do
-        it 'schedules RepositoryUpdateMirrorWorker' do
-          project = create(:project, :mirror, :repository)
-
-          expect(RepositoryUpdateMirrorWorker).to receive(:perform_async).with(project.id).and_return(import_jid)
-          expect(project.add_import_job).to eq(import_jid)
         end
       end
     end
@@ -4160,76 +4277,6 @@ RSpec.describe Project, feature_category: :groups_and_projects do
     end
   end
 
-  describe '#allowed_to_share_with_group?' do
-    context 'for group related project' do
-      subject(:project) { build_stubbed(:project, namespace: group, group: group) }
-
-      let(:group) { build_stubbed :group }
-
-      context 'with lock_memberships_to_ldap application setting enabled' do
-        before do
-          stub_application_setting(lock_memberships_to_ldap: true)
-        end
-
-        it { is_expected.not_to be_allowed_to_share_with_group }
-      end
-
-      context 'with lock_memberships_to_saml group setting enabled' do
-        let(:group) { build_stubbed(:group) }
-
-        before do
-          stub_application_setting(lock_memberships_to_saml: true)
-        end
-
-        context 'with lock for ldap membership disabled' do
-          it { is_expected.not_to be_allowed_to_share_with_group }
-        end
-
-        context 'with lock for ldap membership enabled' do
-          before do
-            stub_application_setting(lock_memberships_to_ldap: true)
-          end
-
-          it { is_expected.not_to be_allowed_to_share_with_group }
-        end
-      end
-
-      context 'with lock_memberships_to_saml group setting disabled' do
-        let(:group) { build_stubbed(:group) }
-
-        before do
-          stub_application_setting(lock_memberships_to_saml: false)
-        end
-
-        context 'with lock for ldap membership disabled' do
-          it { is_expected.to be_allowed_to_share_with_group }
-        end
-
-        context 'with lock for ldap membership enabled' do
-          before do
-            stub_application_setting(lock_memberships_to_ldap: true)
-          end
-
-          it { is_expected.not_to be_allowed_to_share_with_group }
-        end
-      end
-    end
-
-    context 'personal project' do
-      subject(:project) { build_stubbed(:project, namespace: namespace) }
-
-      let(:namespace) { build_stubbed :namespace }
-
-      context 'with lock_memberships_to_ldap application setting enabled' do
-        before do
-          stub_application_setting(lock_memberships_to_ldap: true)
-        end
-
-        it { is_expected.to be_allowed_to_share_with_group }
-      end
-    end
-  end
-
   # Despite stubbing the current node as the primary or secondary, the
   # behaviour for EE::Project#lfs_http_url_to_repo() is to call
   # Project#lfs_http_url_to_repo() which does not have a Geo context.
@@ -4246,7 +4293,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
     let_it_be(:group2_sub2) { create(:group, parent: group2) }
 
     before_all do
-      group2.update!(custom_project_templates_group_id: group2_sub2.id)
+      create(:namespace_template_setting, namespace: group2, custom_project_templates_group_id: group2_sub2.id)
       create(:project, group: group1)
       create_list(:project, 2, group: group2)
       create_list(:project, 3, group: group2_sub1)
@@ -4273,7 +4320,8 @@ RSpec.describe Project, feature_category: :groups_and_projects do
       it 'passes nil as target_branch' do
         allow(::Gitlab::LicenseScanning.scanner_for_project(subject)).to receive(:pipeline).and_return(nil)
 
-        expect(::SCA::LicenseCompliance).to receive(:new).with(subject, nil, nil)
+        expect(::SCA::LicenseCompliance).to receive(:new)
+          .with(subject, nil, nil, ::Gitlab::LicenseScanning::UNSCOPED, self_and_project_descendants: false)
         subject.license_compliance
       end
     end
@@ -4284,9 +4332,21 @@ RSpec.describe Project, feature_category: :groups_and_projects do
 
       subject(:license_compliance) { project.license_compliance(pipeline) }
 
+      context 'when including child pipelines' do
+        subject(:license_compliance) { project.license_compliance(pipeline, self_and_project_descendants: true) }
+
+        it 'passes the option to the license compliance' do
+          expect(::SCA::LicenseCompliance).to receive(:new)
+            .with(project, pipeline, pipeline.ref, ::Gitlab::LicenseScanning::UNSCOPED, self_and_project_descendants: true)
+
+          license_compliance
+        end
+      end
+
       context 'when pipeline has no associated merge requests' do
         it 'passes the pipeline ref as target_branch' do
-          expect(::SCA::LicenseCompliance).to receive(:new).with(project, pipeline, pipeline.ref)
+          expect(::SCA::LicenseCompliance).to receive(:new)
+            .with(project, pipeline, pipeline.ref, ::Gitlab::LicenseScanning::UNSCOPED, self_and_project_descendants: false)
 
           license_compliance
         end
@@ -4297,7 +4357,8 @@ RSpec.describe Project, feature_category: :groups_and_projects do
         let_it_be(:pipeline) { create(:ci_pipeline, project: project, merge_request_id: merge_request.id) }
 
         it 'uses the merge request target branch' do
-          expect(::SCA::LicenseCompliance).to receive(:new).with(project, pipeline, merge_request.target_branch)
+          expect(::SCA::LicenseCompliance).to receive(:new)
+            .with(project, pipeline, merge_request.target_branch, ::Gitlab::LicenseScanning::UNSCOPED, self_and_project_descendants: false)
 
           license_compliance
         end
@@ -4317,7 +4378,8 @@ RSpec.describe Project, feature_category: :groups_and_projects do
         end
 
         it 'uses the most recent associated merge request target branch' do
-          expect(::SCA::LicenseCompliance).to receive(:new).with(project, pipeline, merge_request.target_branch)
+          expect(::SCA::LicenseCompliance).to receive(:new)
+            .with(project, pipeline, merge_request.target_branch, ::Gitlab::LicenseScanning::UNSCOPED, self_and_project_descendants: false)
 
           license_compliance
         end
@@ -4332,7 +4394,8 @@ RSpec.describe Project, feature_category: :groups_and_projects do
           end
 
           it 'uses the most recently created merge request target branch' do
-            expect(::SCA::LicenseCompliance).to receive(:new).with(project, pipeline, merge_request.target_branch)
+            expect(::SCA::LicenseCompliance).to receive(:new)
+              .with(project, pipeline, merge_request.target_branch, ::Gitlab::LicenseScanning::UNSCOPED, self_and_project_descendants: false)
 
             license_compliance
           end
@@ -4352,7 +4415,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
       end
     end
 
-    context 'instance-level custom project templates' do
+    context 'for instance-level custom project templates' do
       before do
         stub_ee_application_setting(custom_project_templates_group_id: subgroup.id)
       end
@@ -4362,9 +4425,9 @@ RSpec.describe Project, feature_category: :groups_and_projects do
       end
     end
 
-    context 'group-level custom project templates' do
+    context 'for group-level custom project templates' do
       before do
-        group.update!(custom_project_templates_group_id: subgroup.id)
+        create(:namespace_template_setting, namespace: group, custom_project_templates_group_id: subgroup.id)
       end
 
       it 'returns true' do
@@ -4374,7 +4437,9 @@ RSpec.describe Project, feature_category: :groups_and_projects do
   end
 
   describe '#remove_import_data' do
-    let(:import_data) { ProjectImportData.new(data: { 'test' => 'some data' }) }
+    def import_data
+      ProjectImportData.new(data: { 'test' => 'some data' })
+    end
 
     context 'when mirror' do
       let(:user) { create(:user) }
@@ -4384,6 +4449,46 @@ RSpec.describe Project, feature_category: :groups_and_projects do
         expect(project.mirror?).to be true
         expect(project.jira_import?).to be false
         expect { project.remove_import_data }.not_to change { ProjectImportData.count }
+      end
+    end
+
+    context 'with an import sync repository' do
+      let_it_be_with_reload(:project) { create(:project, import_data: import_data) }
+
+      it 'keeps the import data when the repository is provider_canonical' do
+        create(:import_sync_repository, project: project, authority_state: :provider_canonical)
+
+        expect { project.reload.remove_import_data }.not_to change { ProjectImportData.count }
+      end
+
+      it 'removes the import data when the repository is provisioning' do
+        create(:import_sync_repository, project: project, authority_state: :provisioning)
+
+        expect { project.reload.remove_import_data }.to change { ProjectImportData.count }.by(-1)
+      end
+
+      where(:authority_state) { [[:cutting_over], [:cutover_failed]] }
+
+      with_them do
+        it 'keeps the import data while the cutover is unfinished' do
+          create(:import_sync_repository, project: project, authority_state: authority_state)
+
+          expect { project.reload.remove_import_data }.not_to change { ProjectImportData.count }
+        end
+      end
+
+      it 'removes the import data when the repository is gitlab_canonical' do
+        create(:import_sync_repository, project: project, authority_state: :gitlab_canonical)
+
+        expect { project.reload.remove_import_data }.to change { ProjectImportData.count }.by(-1)
+      end
+    end
+
+    context 'without an import sync repository' do
+      let_it_be_with_reload(:project) { create(:project, import_data: import_data) }
+
+      it 'removes the import data' do
+        expect { project.remove_import_data }.to change { ProjectImportData.count }.by(-1)
       end
     end
   end
@@ -4396,6 +4501,35 @@ RSpec.describe Project, feature_category: :groups_and_projects do
       expect(ProjectTemplateExportWorker).to receive(:perform_async).with(user.id, project.id, nil, {})
 
       project.add_template_export_job(current_user: user)
+    end
+
+    it 'passes the after export strategy on as native JSON types', :aggregate_failures do
+      user = build_stubbed(:user)
+      project = build(:project)
+      after_export_strategy = Import::AfterExportStrategies::CustomTemplateExportImportStrategy
+        .new(export_into_project_id: non_existing_record_id)
+
+      expect(ProjectTemplateExportWorker).to receive(:perform_async) do |_user_id, _project_id, strategy, _params|
+        expect([strategy]).to param_containing_valid_native_json_types
+        expect(strategy).to eq(
+          'export_into_project_id' => non_existing_record_id,
+          'klass' => 'Import::AfterExportStrategies::CustomTemplateExportImportStrategy'
+        )
+      end
+
+      project.add_template_export_job(current_user: user, after_export_strategy: after_export_strategy)
+    end
+
+    it 'passes the params on as native JSON types', :aggregate_failures do
+      user = build_stubbed(:user)
+      project = build(:project)
+
+      expect(ProjectTemplateExportWorker).to receive(:perform_async) do |_user_id, _project_id, _strategy, params|
+        expect([params]).to param_containing_valid_native_json_types
+        expect(params).to eq({ 'description' => 'Template description' })
+      end
+
+      project.add_template_export_job(current_user: user, params: { description: 'Template description' })
     end
   end
 
@@ -4419,7 +4553,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
     end
   end
 
-  context 'indexing updates in Elasticsearch', :elastic do
+  context 'for indexing updates in Elasticsearch', :elastic do
     before do
       stub_ee_application_setting(elasticsearch_indexing: true)
     end
@@ -4432,7 +4566,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
       context 'when updating the visibility_level' do
         it 'triggers ElasticAssociationIndexerWorker to update associations' do
           expect(ElasticAssociationIndexerWorker).to receive(:perform_async)
-            .with('Project', project.id, %w[issues work_items merge_requests notes milestones])
+            .with('Project', project.id, %w[issues work_items merge_requests notes milestones snippets])
 
           project.update!(visibility_level: Gitlab::VisibilityLevel::PRIVATE)
         end
@@ -4469,7 +4603,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
 
     before do
       allow(project).to receive(:ci_minutes_usage)
-        .and_return(double('quota', minutes_used_up?: minutes_used_up))
+        .and_return(instance_double(::Ci::Minutes::Usage, minutes_used_up?: minutes_used_up))
     end
 
     context 'when compute minutes are available for project' do
@@ -4502,7 +4636,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
 
     before do
       allow(project).to receive(:ci_minutes_usage)
-        .and_return(double('quota', minutes_used_up?: minutes_used_up))
+        .and_return(instance_double(::Ci::Minutes::Usage, minutes_used_up?: minutes_used_up))
     end
 
     context 'when compute minutes are available for project' do
@@ -4564,8 +4698,9 @@ RSpec.describe Project, feature_category: :groups_and_projects do
   describe '#affected_by_security_policy_management_project?' do
     subject { project.affected_by_security_policy_management_project?(security_policy_management_project) }
 
-    let_it_be(:spp_project) { create(:project, :repository) }
-    let_it_be(:other_spp_project) { create(:project, :repository) }
+    let_it_be(:spp_project) { create(:project) }
+    let_it_be(:other_spp_project) { create(:project) }
+    let_it_be(:project) { create(:project) }
 
     let(:security_policy_management_project) { spp_project }
 
@@ -4627,6 +4762,10 @@ RSpec.describe Project, feature_category: :groups_and_projects do
     subject(:configurations) { project.all_security_orchestration_policy_configurations }
 
     context 'when security orchestration policy is configured for project only' do
+      # refind: organization_policy_setting is memoized on the project and the CSP context stubs it.
+      let_it_be_with_refind(:project) { create(:project) }
+
+      # Per example: the stubs below must hit the instance cached on project's association.
       let!(:project_security_orchestration_policy_configuration) do
         create(:security_orchestration_policy_configuration, project: project)
       end
@@ -4639,9 +4778,15 @@ RSpec.describe Project, feature_category: :groups_and_projects do
         it { is_expected.to be_empty }
 
         context 'when including invalid configurations' do
-          subject { project.all_security_orchestration_policy_configurations(include_invalid: true) }
+          subject(:configurations_with_invalid) { project.all_security_orchestration_policy_configurations(include_invalid: true) }
 
           it { is_expected.to contain_exactly(project_security_orchestration_policy_configuration) }
+
+          it 'does not validate the configuration' do
+            expect(project_security_orchestration_policy_configuration).not_to receive(:policy_configuration_valid?)
+
+            configurations_with_invalid
+          end
         end
       end
 
@@ -4737,6 +4882,46 @@ RSpec.describe Project, feature_category: :groups_and_projects do
         end
       end
     end
+
+    context 'when each organization designates a CSP group' do
+      let_it_be(:organization) { create(:organization) }
+      let_it_be(:other_organization) { create(:organization) }
+      let_it_be(:project) { create(:project, organization: organization) }
+      let_it_be(:csp_group) { create(:group, organization: organization) }
+      let_it_be(:other_csp_group) { create(:group, organization: other_organization) }
+
+      let_it_be(:csp_configuration) do
+        create(:security_orchestration_policy_configuration, :namespace, namespace: csp_group)
+      end
+
+      let_it_be(:other_csp_configuration) do
+        create(:security_orchestration_policy_configuration, :namespace, namespace: other_csp_group)
+      end
+
+      before_all do
+        create(:security_policy_settings, organization: organization, csp_namespace: csp_group)
+        create(:security_policy_settings, organization: other_organization, csp_namespace: other_csp_group)
+      end
+
+      it 'only includes the CSP configuration of the project organization' do
+        expect(project.all_security_orchestration_policy_configurations(include_invalid: true))
+          .to contain_exactly(csp_configuration)
+      end
+    end
+  end
+
+  describe '#policy_store_experiment_active?' do
+    it "follows the project's group" do
+      group = build_stubbed(:group)
+      allow(group).to receive(:policy_store_experiment_active?).and_return(true)
+
+      expect(build_stubbed(:project, group: group).policy_store_experiment_active?).to be(true)
+    end
+
+    it 'is not active for a project in a user namespace' do
+      expect(build_stubbed(:project, namespace: build_stubbed(:user_namespace)).policy_store_experiment_active?)
+        .to be(false)
+    end
   end
 
   describe '#all_inherited_security_orchestration_policy_configurations' do
@@ -4799,91 +4984,6 @@ RSpec.describe Project, feature_category: :groups_and_projects do
     end
   end
 
-  describe '#dormant?' do
-    context 'when Gitlab.com', :saas do
-      context 'when project belongs to paid namespace' do
-        before do
-          stub_application_setting(inactive_projects_min_size_mb: 5)
-          stub_application_setting(inactive_projects_send_warning_email_after_months: 24)
-        end
-
-        it 'returns false' do
-          ultimate_group = create(:group_with_plan, plan: :ultimate_plan)
-          ultimate_project = create(:project, last_activity_at: 3.years.ago, namespace: ultimate_group)
-
-          expect(ultimate_project.dormant?).to be(false)
-        end
-      end
-
-      context 'when project belongs to free namespace' do
-        let_it_be(:no_plan_group) { create(:group_with_plan, plan: nil) }
-        let_it_be_with_reload(:project) { create(:project, namespace: no_plan_group) }
-
-        it_behaves_like 'returns true if project is dormant'
-      end
-    end
-
-    context 'when not Gitlab.com' do
-      let_it_be_with_reload(:project) { create(:project, name: 'test-project') }
-
-      it_behaves_like 'returns true if project is dormant'
-    end
-  end
-
-  describe '.dormant', :saas do
-    before do
-      stub_application_setting(inactive_projects_min_size_mb: 5)
-      stub_application_setting(inactive_projects_send_warning_email_after_months: 24)
-    end
-
-    it 'returns dormant projects belonging to free namespace' do
-      ultimate_group = create(:group_with_plan, plan: :ultimate_plan)
-      premium_group = create(:group_with_plan, plan: :premium_plan)
-      free_plan_group = create(:group_with_plan, plan: :free_plan)
-
-      free_small_active_project =
-        create_project_with_statistics(free_plan_group, with_data: true, size_multiplier: 1.kilobyte).tap do |project|
-          project.update!(last_activity_at: 7.days.ago)
-        end
-
-      free_small_dormant_project =
-        create_project_with_statistics(free_plan_group, with_data: true, size_multiplier: 1.kilobyte).tap do |project|
-          project.update!(last_activity_at: 3.years.ago)
-        end
-
-      free_large_dormant_project =
-        create_project_with_statistics(free_plan_group, with_data: true, size_multiplier: 10.megabytes).tap do |project|
-          project.update!(last_activity_at: 3.years.ago)
-        end
-
-      free_large_active_project =
-        create_project_with_statistics(free_plan_group, with_data: true, size_multiplier: 10.megabytes).tap do |project|
-          project.update!(last_activity_at: 7.days.ago)
-        end
-
-      paid_small_active_project =
-        create_project_with_statistics(premium_group, with_data: true, size_multiplier: 1.megabyte).tap do |project|
-          project.update!(last_activity_at: 7.days.ago)
-        end
-
-      paid_small_dormant_project =
-        create_project_with_statistics(premium_group, with_data: true, size_multiplier: 1.megabyte).tap do |project|
-          project.update!(last_activity_at: 7.years.ago)
-        end
-
-      paid_large_dormant_project =
-        create_project_with_statistics(ultimate_group, with_data: true, size_multiplier: 1.gigabyte).tap do |project|
-          project.update!(last_activity_at: 7.years.ago)
-        end
-
-      expect(described_class.dormant).to contain_exactly(free_large_dormant_project)
-      expect(described_class.dormant).not_to include(
-        free_small_active_project, free_small_dormant_project, free_large_active_project,
-        paid_small_active_project, paid_small_dormant_project, paid_large_dormant_project
-      )
-    end
-  end
-
   describe '#security_training_available?' do
     let(:namespace) { build(:namespace) }
     let(:project) { build(:project, namespace: namespace) }
@@ -4934,109 +5034,12 @@ RSpec.describe Project, feature_category: :groups_and_projects do
     end
   end
 
-  describe '#epic_ids_referenced_by_issues' do
-    let_it_be(:group) { create(:group) }
-    let_it_be(:subgroup) { create(:group, parent: group) }
-    let_it_be(:project) { create(:project, group: subgroup) }
-    let_it_be(:issue1) { create(:issue, project: project) }
-    let_it_be(:issue2) { create(:issue, project: project) }
-    let_it_be(:epic1) { create(:epic, group: group) }
-    let_it_be(:epic2) { create(:epic, group: subgroup) }
-    let_it_be(:unrelated_epic) { create(:epic, group: subgroup) }
-    let_it_be(:epic_issue1) { create(:epic_issue, epic: epic1, issue: issue1) }
-    let_it_be(:epic_issue2) { create(:epic_issue, epic: epic2, issue: issue2) }
-
-    it 'returns epic ids referenced by issues in this project' do
-      stub_const('Project::ISSUE_BATCH_SIZE', 1)
-
-      expect(project.epic_ids_referenced_by_issues).to match_array([epic1.id, epic2.id])
-    end
-  end
-
-  describe '#suggested_reviewers_available?' do
-    subject { project.suggested_reviewers_available? }
-
-    context 'on Gitlab.com', :saas do
-      context 'when licensed features are available', :saas do
-        before do
-          stub_licensed_features(suggested_reviewers: true)
-        end
-
-        it { is_expected.to be false }
-      end
-
-      context 'when licensed features are unavailable', :saas do
-        before do
-          stub_licensed_features(suggested_reviewers: false)
-        end
-
-        it { is_expected.to be false }
-      end
-
-      context 'when hide_suggested_reviewers feature flag is disabled', :saas do
-        before do
-          stub_licensed_features(suggested_reviewers: true)
-          stub_feature_flags(hide_suggested_reviewers: false)
-        end
-
-        it { is_expected.to be true }
-      end
-    end
-
-    context 'on self managed' do
-      context 'when licensed features are available' do
-        before do
-          stub_licensed_features(suggested_reviewers: true)
-        end
-
-        it { is_expected.to be false }
-      end
-    end
-  end
-
-  describe '#can_suggest_reviewers?' do
-    subject { project.can_suggest_reviewers? }
-
-    context 'when available' do
-      before do
-        allow(project).to receive(:suggested_reviewers_available?).and_return(true)
-      end
-
-      context 'when enabled' do
-        before do
-          allow(project).to receive(:suggested_reviewers_enabled).and_return(true)
-        end
-
-        it { is_expected.to be true }
-      end
-
-      context 'when not enabled' do
-        before do
-          allow(project).to receive(:suggested_reviewers_enabled).and_return(false)
-        end
-
-        it { is_expected.to be false }
-      end
-    end
-
-    context 'when not available' do
-      before do
-        allow(project).to receive(:suggested_reviewers_available?).and_return(false)
-      end
-
-      context 'when enabled' do
-        before do
-          allow(project).to receive(:suggested_reviewers_enabled).and_return(true)
-        end
-
-        it { is_expected.to be false }
-      end
-    end
-  end
-
   describe '#any_external_status_checks_not_passed?' do
-    let(:protected_branch) { create(:protected_branch, name: 'main', project: project) }
-    let(:merge_request) { create(:merge_request, source_project: project, target_project: project, target_branch: protected_branch.name) }
+    let_it_be_with_reload(:project) { create(:project) }
+    let_it_be(:protected_branch) { create(:protected_branch, name: 'main', project: project) }
+    let_it_be_with_refind(:merge_request) do
+      create(:merge_request, source_project: project, target_project: project, target_branch: protected_branch.name)
+    end
 
     subject { project.any_external_status_checks_not_passed?(merge_request) }
 
@@ -5093,7 +5096,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
       end
     end
 
-    context 'three configurations of MR checks' do
+    context 'with three configurations of MR checks' do
       let_it_be_with_reload(:group) { create(:group) }
       let_it_be_with_reload(:subgroup) { create(:group, parent: group) }
       let_it_be_with_reload(:project) { create(:project, group: subgroup) }
@@ -5271,10 +5274,10 @@ RSpec.describe Project, feature_category: :groups_and_projects do
   end
 
   describe '#custom_roles_enabled?' do
-    context 'project belongs to group' do
+    context 'when project belongs to group' do
       let_it_be(:project) { create(:project, :in_group) }
 
-      context 'root ancestor has custom roles enabled' do
+      context 'when root ancestor has custom roles enabled' do
         it 'returns true' do
           allow(project.root_ancestor).to receive(:custom_roles_enabled?).and_return(true)
 
@@ -5282,39 +5285,16 @@ RSpec.describe Project, feature_category: :groups_and_projects do
         end
       end
 
-      context 'root ancestor does not have custom roles enabled' do
+      context 'when root ancestor does not have custom roles enabled' do
         it 'returns false' do
           expect(project.custom_roles_enabled?).to be false
         end
       end
     end
 
-    context 'project belongs to user' do
+    context 'when project belongs to user' do
       it 'returns false' do
         expect(project.custom_roles_enabled?).to be false
-      end
-    end
-  end
-
-  describe '#project_epics_enabled?' do
-    let_it_be(:project_in_group) { create(:project, :in_group) }
-    let_it_be(:group) { project_in_group.group }
-
-    where(:license, :feature_flag_actor, :object, :result) do
-      false | false | ref(:project) | false
-      false | ref(:project) | ref(:project) | false
-      false | ref(:group) | ref(:project_in_group) | false
-      true | false | ref(:project) | false
-      true | ref(:project) | ref(:project) | true
-      true | ref(:group) | ref(:project_in_group) | true
-    end
-
-    with_them do
-      it 'returns the right value' do
-        stub_licensed_features(epics: license)
-        stub_feature_flags(project_work_item_epics: feature_flag_actor)
-
-        expect(object.project_epics_enabled?).to be(result)
       end
     end
   end
@@ -5486,7 +5466,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
           stub_licensed_features(security_on_demand_scans: feature_available)
         end
 
-        it do
+        it 'reflects whether the feature is licensed' do
           is_expected.to eq(on_demand_available)
         end
       end
@@ -5603,14 +5583,6 @@ RSpec.describe Project, feature_category: :groups_and_projects do
     end
   end
 
-  describe '#mark_as_vulnerable!' do
-    subject(:mark_as_vulnerable!) { project.mark_as_vulnerable! }
-
-    it 'marks the project as vulnerable' do
-      expect { mark_as_vulnerable! }.to change { project.project_setting.has_vulnerabilities }.to(true)
-    end
-  end
-
   describe '#compliance_management_frameworks_names' do
     let_it_be(:project) { create(:project, :with_multiple_compliance_frameworks) }
 
@@ -5701,12 +5673,6 @@ RSpec.describe Project, feature_category: :groups_and_projects do
     end
   end
 
-  describe '#vulnerability_quota' do
-    subject { project.vulnerability_quota }
-
-    it { is_expected.to be_an_instance_of(Vulnerabilities::Quota) }
-  end
-
   describe '#pipeline_configuration_full_path' do
     let_it_be(:namespace) { create(:group) }
     let_it_be(:project) { create(:project, group: namespace) }
@@ -5741,6 +5707,29 @@ RSpec.describe Project, feature_category: :groups_and_projects do
 
       it 'returns the pipeline of first framework which has pipeline' do
         expect(project.pipeline_configuration_full_path).to eq(framework_2_with_pipeline.pipeline_configuration_full_path)
+      end
+    end
+
+    context 'when an earlier framework has a blank pipeline configuration' do
+      let_it_be(:framework_with_empty_pipeline) do
+        create(:compliance_framework, namespace: namespace, name: 'Empty pipeline').tap do |framework|
+          framework.update_column(:pipeline_configuration_full_path, '')
+        end
+      end
+
+      let_it_be(:framework_with_whitespace_pipeline) do
+        create(:compliance_framework, namespace: namespace, name: 'Whitespace pipeline').tap do |framework|
+          framework.update_column(:pipeline_configuration_full_path, '   ')
+        end
+      end
+
+      let_it_be(:framework_settings_1) { create(:compliance_framework_project_setting, project: project, compliance_management_framework: framework_with_empty_pipeline) }
+      let_it_be(:framework_settings_2) { create(:compliance_framework_project_setting, project: project, compliance_management_framework: framework_with_whitespace_pipeline) }
+      let_it_be(:framework_settings_3) { create(:compliance_framework_project_setting, project: project, compliance_management_framework: framework_1_with_pipeline) }
+      let_it_be(:framework_settings_4) { create(:compliance_framework_project_setting, project: project, compliance_management_framework: framework_2_with_pipeline) }
+
+      it 'returns the path of the first framework with a present pipeline configuration' do
+        expect(project.pipeline_configuration_full_path).to eq(framework_1_with_pipeline.pipeline_configuration_full_path)
       end
     end
 
@@ -5780,20 +5769,9 @@ RSpec.describe Project, feature_category: :groups_and_projects do
     end
   end
 
-  describe '#ai_review_merge_request_allowed?' do
-    let_it_be(:project) { create(:project) }
-    let_it_be(:current_user) { create(:user) }
-
-    it 'delegates to Ai::DuoCodeReview' do
-      expect(Ai::DuoCodeReview).to receive(:enabled?).with(user: current_user, container: project).and_call_original
-
-      project.ai_review_merge_request_allowed?(current_user)
-    end
-  end
-
   describe 'Geo replication', feature_category: :geo_replication do
     describe 'associations' do
-      it do
+      it 'has one project_state of class Geo::ProjectState that is not autosaved' do
         is_expected.to have_one(:project_state)
           .class_name('Geo::ProjectState')
           .inverse_of(:project)
@@ -5819,336 +5797,6 @@ RSpec.describe Project, feature_category: :groups_and_projects do
       let_it_be(:last_replicable_and_not_in_selective_sync) { create(:project, :broken_storage, group: group_2) }
 
       include_examples 'Geo Framework selective sync behavior'
-    end
-  end
-
-  describe '#vulnerability_archival_enabled?' do
-    let_it_be(:root_ancestor) { create(:group) }
-    let_it_be(:group) { create(:group, parent: root_ancestor) }
-    let_it_be_with_refind(:project) { create(:project, group: group) }
-
-    subject { project.vulnerability_archival_enabled? }
-
-    it { is_expected.to be_truthy }
-
-    context 'when the feature is disabled for the direct parent' do
-      before do
-        stub_feature_flags(vulnerability_archival: false)
-      end
-
-      context 'when the feature is disabled for the root ancestor' do
-        it { is_expected.to be_falsey }
-      end
-
-      context 'when the feature is enabled for the root ancestor' do
-        before do
-          stub_feature_flags(vulnerability_archival: root_ancestor)
-        end
-
-        it { is_expected.to be_truthy }
-      end
-    end
-
-    context 'when the feature is disabled for the direct parent' do
-      before do
-        stub_feature_flags(vulnerability_archival: group)
-      end
-
-      context 'when the feature is disabled for the root ancestor' do
-        it { is_expected.to be_truthy }
-      end
-
-      context 'when the feature is enabled for the root ancestor' do
-        before do
-          stub_feature_flags(vulnerability_archival: root_ancestor)
-        end
-
-        it { is_expected.to be_truthy }
-      end
-    end
-  end
-
-  describe '#auto_duo_code_review_settings_available?' do
-    let_it_be_with_refind(:namespace) { create(:group) }
-    let_it_be(:project) { create(:project, group: namespace) }
-    let_it_be(:duo_enterprise_add_on) { create(:gitlab_subscription_add_on, :duo_enterprise) }
-    let_it_be(:duo_core_add_on) { create(:gitlab_subscription_add_on, :duo_core) }
-    let_it_be(:self_hosted_dap_add_on) { create(:gitlab_subscription_add_on, :self_hosted_dap) }
-    let_it_be(:code_review_foundational_flow) { create(:ai_catalog_item, :with_foundational_flow_reference) }
-
-    subject { project.auto_duo_code_review_settings_available? }
-
-    context 'when duo_features_enabled is false' do
-      before do
-        allow(project).to receive(:duo_features_enabled).and_return(false)
-      end
-
-      it 'returns false' do
-        expect(subject).to be false
-      end
-    end
-
-    context 'when duo_features_enabled is true' do
-      before do
-        allow(project).to receive(:duo_features_enabled).and_return(true)
-      end
-
-      context 'without any add-on' do
-        it { is_expected.to be_falsey }
-      end
-
-      context 'on SaaS', :saas do
-        before do
-          stub_ee_application_setting(should_check_namespace_plan: true)
-          allow(::Ai::Catalog::FoundationalFlow).to receive(:[])
-            .with('code_review/v1')
-            .and_return(
-              instance_double(::Ai::Catalog::FoundationalFlow, catalog_item: code_review_foundational_flow)
-            )
-        end
-
-        context 'when duo_foundational_flows_enabled is false' do
-          before do
-            allow(project).to receive(:duo_foundational_flows_enabled).and_return(false)
-            create(:gitlab_subscription_add_on_purchase, namespace: namespace, add_on: duo_core_add_on)
-          end
-
-          it 'returns false even with duo_core add-on' do
-            expect(subject).to be_falsey
-          end
-        end
-
-        context 'when code_review workflow definition is nil' do
-          before do
-            allow(project).to receive(:duo_foundational_flows_enabled).and_return(true)
-            allow(::Ai::Catalog::FoundationalFlow).to receive(:[])
-              .with('code_review/v1')
-              .and_return(nil)
-            create(:gitlab_subscription_add_on_purchase, namespace: namespace, add_on: duo_core_add_on)
-          end
-
-          it { is_expected.to be_falsey }
-        end
-
-        context 'when duo_foundational_flows_enabled is true' do
-          before do
-            allow(project).to receive(:duo_foundational_flows_enabled).and_return(true)
-          end
-
-          context 'when code_review flow is not enabled' do
-            before do
-              allow(::Gitlab::Llm::StageCheck).to receive(:available?)
-                .with(project, :duo_workflow).and_return(true)
-              create(:gitlab_subscription_add_on_purchase, namespace: namespace, add_on: duo_core_add_on)
-            end
-
-            it 'returns false with duo_core add-on' do
-              expect(subject).to be_falsey
-            end
-          end
-
-          context 'when code_review flow is enabled' do
-            before do
-              create(:ai_catalog_enabled_foundational_flow, :for_namespace, namespace: namespace, catalog_item: code_review_foundational_flow)
-            end
-
-            context 'when StageCheck returns false' do
-              before do
-                allow(::Gitlab::Llm::StageCheck).to receive(:available?)
-                  .with(project, :duo_workflow).and_return(false)
-                create(:gitlab_subscription_add_on_purchase, namespace: namespace, add_on: duo_core_add_on)
-              end
-
-              it 'returns false with duo_core add-on' do
-                expect(subject).to be_falsey
-              end
-            end
-
-            context 'when StageCheck returns true' do
-              where(:add_on_type, :add_on) do
-                [
-                  ['duo_core',       ref(:duo_core_add_on)],
-                  ['duo_pro',        lazy { create(:gitlab_subscription_add_on, :duo_pro) }],
-                  ['duo_enterprise', ref(:duo_enterprise_add_on)]
-                ]
-              end
-
-              with_them do
-                before do
-                  create(:gitlab_subscription_add_on_purchase, namespace: namespace, add_on: add_on)
-                  allow(::Gitlab::Llm::StageCheck).to receive(:available?)
-                    .with(project, :duo_workflow).and_return(true)
-                end
-
-                it "returns true for #{params[:add_on_type]}" do
-                  expect(subject).to be_truthy
-                end
-              end
-
-              context 'when StageCheck returns true without any paid add-on' do
-                before do
-                  allow(::Gitlab::Llm::StageCheck).to receive(:available?)
-                    .with(project, :duo_workflow).and_return(true)
-                end
-
-                it 'returns true for Free tier when DAP code review is available' do
-                  expect(subject).to be_truthy
-                end
-              end
-            end
-
-            context 'when duo_foundational_flows_enabled differs between namespace and project' do
-              before do
-                namespace.namespace_settings.update!(duo_foundational_flows_enabled: true)
-                allow(project).to receive(:duo_foundational_flows_enabled).and_return(false)
-                create(:gitlab_subscription_add_on_purchase, namespace: namespace, add_on: duo_core_add_on)
-              end
-
-              it 'returns false because project setting is used' do
-                expect(subject).to be_falsey
-              end
-            end
-          end
-        end
-      end
-
-      context 'on self-managed' do
-        context 'when duo_foundational_flows_enabled is false' do
-          where(:add_on_type) do
-            [ref(:duo_core_add_on), ref(:self_hosted_dap_add_on)]
-          end
-
-          with_them do
-            before do
-              allow(project).to receive(:duo_foundational_flows_enabled).and_return(false)
-              create(:gitlab_subscription_add_on_purchase, :self_managed, add_on: add_on_type)
-            end
-
-            it "returns false for #{params[:add_on_type]}" do
-              expect(subject).to be_falsey
-            end
-          end
-        end
-
-        context 'when code_review workflow definition is nil' do
-          where(:add_on_type) do
-            [ref(:duo_core_add_on), ref(:self_hosted_dap_add_on)]
-          end
-
-          with_them do
-            before do
-              allow(project).to receive(:duo_foundational_flows_enabled).and_return(true)
-              allow(::Ai::Catalog::FoundationalFlow).to receive(:[]).with('code_review/v1').and_return(nil)
-              create(:gitlab_subscription_add_on_purchase, :self_managed, add_on: add_on_type)
-            end
-
-            it "returns false for #{params[:add_on_type]}" do
-              expect(subject).to be_falsey
-            end
-          end
-        end
-
-        context 'when duo_foundational_flows_enabled is true' do
-          before do
-            allow(project).to receive(:duo_foundational_flows_enabled).and_return(true)
-          end
-
-          context 'when code_review flow is not enabled' do
-            where(:add_on_type) do
-              [ref(:duo_core_add_on), ref(:self_hosted_dap_add_on)]
-            end
-
-            with_them do
-              before do
-                allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
-              end
-
-              it "returns false for #{params[:add_on_type]}" do
-                expect(subject).to be_falsey
-              end
-            end
-          end
-
-          context 'when code_review flow is enabled' do
-            before do
-              allow(::Ai::Catalog::FoundationalFlow).to receive(:[])
-                .with('code_review/v1')
-                .and_return(
-                  instance_double(::Ai::Catalog::FoundationalFlow, catalog_item: code_review_foundational_flow)
-                )
-              allow(project).to receive(:enabled_flow_catalog_item_ids).and_return([code_review_foundational_flow.id])
-              allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
-              create(:ai_catalog_enabled_foundational_flow, :for_project, project: project, catalog_item: code_review_foundational_flow)
-            end
-
-            where(:add_on_type) do
-              [ref(:duo_core_add_on), ref(:self_hosted_dap_add_on)]
-            end
-
-            with_them do
-              it "returns true for #{params[:add_on_type]}" do
-                create(:gitlab_subscription_add_on_purchase, :self_managed, add_on: add_on_type)
-
-                expect(subject).to be_truthy
-              end
-            end
-
-            context 'when instance has duo_enterprise add-on' do
-              before do
-                create(:gitlab_subscription_add_on_purchase, :self_managed, add_on: duo_enterprise_add_on)
-              end
-
-              it { is_expected.to be_truthy }
-            end
-
-            context 'when instance has expired duo_enterprise add-on' do
-              before do
-                # An expired add-on without gitlab_credits means StageCheck returns false;
-                # override the parent stub that returns true for this context
-                allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project,
-                  :duo_workflow).and_return(false)
-                create(:gitlab_subscription_add_on_purchase, :expired, :self_managed, add_on: duo_enterprise_add_on)
-              end
-
-              it { is_expected.to be_falsey }
-            end
-
-            context 'when StageCheck returns false' do
-              where(:add_on_type) do
-                [ref(:duo_core_add_on), ref(:self_hosted_dap_add_on)]
-              end
-
-              with_them do
-                before do
-                  allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(false)
-                  create(:gitlab_subscription_add_on_purchase, :self_managed, add_on: add_on_type)
-                end
-
-                it "returns false for #{params[:add_on_type]}" do
-                  expect(subject).to be_falsey
-                end
-              end
-            end
-
-            context 'when StageCheck returns true' do
-              where(:add_on_type) do
-                [ref(:duo_core_add_on), ref(:self_hosted_dap_add_on)]
-              end
-
-              with_them do
-                before do
-                  allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
-                  create(:gitlab_subscription_add_on_purchase, :self_managed, add_on: add_on_type)
-                end
-
-                it "returns true for #{params[:add_on_type]}" do
-                  expect(subject).to be_truthy
-                end
-              end
-            end
-          end
-        end
-      end
     end
   end
 
@@ -6219,8 +5867,8 @@ RSpec.describe Project, feature_category: :groups_and_projects do
   describe '#has_linked_configurations?' do
     let(:project) { build_stubbed(:project) }
     let(:assoc) { instance_double(ActiveRecord::Associations::Association) }
-    let(:target) { double('target') }
-    let(:scope) { double('scope') }
+    let(:target) { instance_double(Array) }
+    let(:scope) { instance_double(ActiveRecord::Relation) }
     let(:loaded) { true }
 
     before do
@@ -6229,9 +5877,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
         .with(:security_policy_management_project_linked_configurations)
         .and_return(assoc)
 
-      allow(assoc).to receive(:loaded?).and_return(loaded)
-      allow(assoc).to receive(:target).and_return(target)
-      allow(assoc).to receive(:scope).and_return(scope)
+      allow(assoc).to receive_messages(loaded?: loaded, target: target, scope: scope)
       allow(scope).to receive(:exists?).and_return(true)
       allow(target).to receive(:any?).and_return(true)
     end
@@ -6380,94 +6026,6 @@ RSpec.describe Project, feature_category: :groups_and_projects do
     it_behaves_like 'cascading project setting', settings_attribute: :duo_foundational_flows_enabled
   end
 
-  describe '#dap_powered_recommend_reviewers_available?' do
-    let_it_be(:project) { create(:project) }
-
-    let(:stage_check_available) { true }
-
-    subject { project.dap_powered_recommend_reviewers_available? }
-
-    before do
-      project.project_setting.update!(duo_foundational_flows_enabled: true)
-      allow(::Gitlab::Llm::StageCheck).to receive(:available?)
-        .with(project, :duo_workflow).and_return(stage_check_available)
-    end
-
-    context 'when the recommend_reviewers flow is enabled for the project' do
-      before do
-        item = create(:ai_catalog_item, :with_foundational_flow_reference,
-          foundational_flow_reference: 'recommend_reviewers/v1')
-        create(:ai_catalog_enabled_foundational_flow, :for_project, project: project, catalog_item: item)
-      end
-
-      it { is_expected.to be true }
-
-      context 'when the feature flag is disabled' do
-        before do
-          stub_feature_flags(dap_powered_recommend_reviewers: false)
-        end
-
-        it { is_expected.to be false }
-      end
-
-      context 'when duo_foundational_flows_enabled is false' do
-        before do
-          project.project_setting.update!(duo_foundational_flows_enabled: false)
-        end
-
-        it { is_expected.to be false }
-      end
-
-      context 'when StageCheck returns false' do
-        let(:stage_check_available) { false }
-
-        it { is_expected.to be false }
-      end
-    end
-
-    context 'when the recommend_reviewers flow is not enabled for the project' do
-      it { is_expected.to be false }
-    end
-  end
-
-  describe '#foundational_flows_available?' do
-    let_it_be(:namespace) { create(:group) }
-    let_it_be_with_reload(:project) { create(:project, group: namespace) }
-
-    let(:stage_check_available) { true }
-
-    subject { project.foundational_flows_available? }
-
-    before do
-      allow(::Gitlab::Llm::StageCheck).to receive(:available?)
-        .with(project, :foundational_flows).and_return(stage_check_available)
-    end
-
-    context 'when duo_foundational_flows_enabled is false' do
-      before do
-        project.project_setting.update!(duo_foundational_flows_enabled: false)
-      end
-
-      it { is_expected.to be(false) }
-    end
-
-    context 'when duo_foundational_flows_enabled is true' do
-      before do
-        project.project_setting.update!(duo_foundational_flows_enabled: true)
-      end
-
-      context 'when StageCheck returns false' do
-        let(:stage_check_available) { false }
-
-        it { is_expected.to be(false) }
-      end
-
-      context 'when StageCheck returns true' do
-        it { is_expected.to be(true) }
-      end
-    end
-  end
-
   describe '#duo_dependency_bump_breaking_changes_available?' do
     let_it_be_with_reload(:project) { create(:project) }
 
@@ -6487,7 +6045,7 @@ RSpec.describe Project, feature_category: :groups_and_projects do
     context 'when the resolve_dependency_bump flow is enabled for the project' do
       before do
         item = create(:ai_catalog_item, :with_foundational_flow_reference,
-          foundational_flow_reference: 'resolve_dependency_bump/experimental')
+          foundational_flow_reference: 'resolve_dependency_bump/v1')
         create(:ai_catalog_enabled_foundational_flow, :for_project, project: project, catalog_item: item)
       end
 
@@ -6511,14 +6069,6 @@ RSpec.describe Project, feature_category: :groups_and_projects do
 
       context 'when StageCheck returns false' do
         let(:stage_check_available) { false }
-
-        it { is_expected.to be false }
-      end
-
-      context 'when the feature flag is disabled' do
-        before do
-          stub_feature_flags(enable_dependency_bump_breaking_changes: false)
-        end
 
         it { is_expected.to be false }
       end
@@ -6586,114 +6136,19 @@ RSpec.describe Project, feature_category: :groups_and_projects do
         expect(subject.size).to eq(3)
       end
     end
-  end
 
-  describe '#enabled_foundational_flow_references' do
-    let_it_be(:namespace) { create(:group) }
-    let_it_be(:project) { create(:project, group: namespace) }
-    let_it_be(:catalog_item_1) do
-      create(:ai_catalog_item, :with_foundational_flow_reference, foundational_flow_reference: 'code_review/v1')
-    end
-
-    let_it_be(:catalog_item_2) do
-      create(:ai_catalog_item, :with_foundational_flow_reference, foundational_flow_reference: 'bug_triage/v1')
-    end
-
-    subject { project.enabled_foundational_flow_references }
-
-    context 'when duo foundational flows are disabled' do
+    context 'when enabled_foundational_flow_records is preloaded' do
       before do
-        allow(project).to receive(:duo_foundational_flows_enabled).and_return(false)
         create(:ai_catalog_enabled_foundational_flow, :for_project, project: project, catalog_item: catalog_item_1)
       end
 
-      it { is_expected.to eq([]) }
-    end
+      it 'reads from the preloaded records instead of querying the database' do
+        preloaded_project = described_class.preload(:enabled_foundational_flow_records).find(project.id)
+        result = nil
 
-    context 'when duo foundational flows are enabled' do
-      before do
-        allow(project).to receive(:duo_foundational_flows_enabled).and_return(true)
+        expect { result = preloaded_project.enabled_flow_catalog_item_ids }.not_to exceed_query_limit(0)
+        expect(result).to contain_exactly(catalog_item_1.id)
       end
-
-      it 'returns the references of the enabled foundational flows' do
-        create(:ai_catalog_enabled_foundational_flow, :for_project, project: project, catalog_item: catalog_item_1)
-        create(:ai_catalog_enabled_foundational_flow, :for_project, project: project, catalog_item: catalog_item_2)
-
-        expect(subject).to contain_exactly('code_review/v1', 'bug_triage/v1')
-      end
-
-      it 'returns an empty array when no foundational flows are enabled' do
-        expect(subject).to eq([])
-      end
-    end
-  end
-
-  describe '#sync_enabled_foundational_flows!' do
-    let_it_be(:project) { create(:project) }
-    let_it_be(:flow1) { create(:ai_catalog_item, :with_foundational_flow_reference, :public, organization: project.organization) }
-    let_it_be(:flow2) { create(:ai_catalog_item, :with_foundational_flow_reference, :public, organization: project.organization) }
-
-    before do
-      project.enabled_foundational_flow_records.delete_all
-    end
-
-    it 'creates enabled foundational flow records for given IDs' do
-      project.sync_enabled_foundational_flows!([flow1.id, flow2.id])
-
-      expect(project.enabled_foundational_flow_records.reload.pluck(:catalog_item_id)).to match_array([flow1.id, flow2.id])
-    end
-
-    it 'removes enabled foundational flow records not in target IDs' do
-      create(:ai_catalog_enabled_foundational_flow, :for_project, project: project, catalog_item: flow1)
-      create(:ai_catalog_enabled_foundational_flow, :for_project, project: project, catalog_item: flow2)
-
-      project.sync_enabled_foundational_flows!([flow1.id])
-
-      expect(project.enabled_foundational_flow_records.reload.pluck(:catalog_item_id)).to eq([flow1.id])
-    end
-
-    it 'deletes all records when target_ids is empty' do
-      create(:ai_catalog_enabled_foundational_flow, :for_project, project: project, catalog_item: flow1)
-
-      project.sync_enabled_foundational_flows!([])
-
-      expect(project.enabled_foundational_flow_records.reload).to be_empty
-    end
-
-    it 'handles duplicates idempotently' do
-      project.sync_enabled_foundational_flows!([flow1.id, flow2.id])
-
-      expect { project.sync_enabled_foundational_flows!([flow1.id, flow2.id]) }
-        .not_to change { project.enabled_foundational_flow_records.reload.count }
-    end
-
-    it 'tracks exceptions and raises when record is invalid' do
-      allow(Ai::Catalog::EnabledFoundationalFlow).to receive(:bulk_insert!)
-                                                       .and_raise(ActiveRecord::RecordInvalid.new(Ai::Catalog::EnabledFoundationalFlow.new))
-
-      expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
-        instance_of(ActiveRecord::RecordInvalid),
-        hash_including(project_id: project.id, target_ids: [flow1.id])
-      )
-
-      expect { project.sync_enabled_foundational_flows!([flow1.id]) }
-        .to raise_error(RuntimeError, /Validation failed/)
-    end
-  end
-
-  describe '#remove_foundational_flow_consumers' do
-    let_it_be(:project) { create(:project) }
-    let_it_be(:flow) { create(:ai_catalog_item, :with_foundational_flow_reference, :public, organization: project.organization) }
-    let_it_be(:consumer) { create(:ai_catalog_item_consumer, project: project, item: flow) }
-
-    it 'removes consumers for the given catalog item IDs' do
-      expect { project.remove_foundational_flow_consumers([flow.id]) }
-        .to change { project.configured_ai_catalog_items.count }.by(-1)
-    end
-
-    it 'does nothing when catalog_item_ids is empty' do
-      expect { project.remove_foundational_flow_consumers([]) }
-        .not_to change { project.configured_ai_catalog_items.count }
     end
   end
 
@@ -6728,29 +6183,6 @@ RSpec.describe Project, feature_category: :groups_and_projects do
         stub_licensed_features(security_scan_profiles: true)
       end
 
-      context 'when security_scan_profiles_feature is disabled' do
-        before do
-          stub_feature_flags(security_scan_profiles_feature: false)
-        end
-
-        context 'when project has a secret_detection scan profile' do
-          let_it_be(:secret_detection_profile) do
-            create(:security_scan_profile,
-              namespace: project.namespace,
-              scan_type: :secret_detection,
-              name: 'Secret Detection Profile')
-          end
-
-          let_it_be(:association) do
-            create(:security_scan_profile_project, scan_profile: secret_detection_profile, project: project)
-          end
-
-          it 'returns nil' do
-            expect(project.security_scan_profile_for(:secret_detection)).to be_nil
-          end
-        end
-      end
-
       context 'when project has a secret_detection scan profile' do
         let_it_be(:secret_detection_profile) do
           create(:security_scan_profile,
@@ -6763,17 +6195,14 @@ RSpec.describe Project, feature_category: :groups_and_projects do
           create(:security_scan_profile_project, scan_profile: secret_detection_profile, project: project)
         end
 
-        it 'returns the relation for existing type' do
+        it 'returns the profile for existing type' do
           result = project.security_scan_profile_for(:secret_detection)
 
-          expect(result).to exist
+          expect(result).to eq(secret_detection_profile)
         end
 
-        it 'returns empty relation for non existing type' do
-          result = project.security_scan_profile_for(:sast)
-
-          expect(result).not_to be_nil
-          expect(result).to be_empty
+        it 'returns nil for non existing type' do
+          expect(project.security_scan_profile_for(:sast)).to be_nil
         end
 
         context 'when filtering by trigger_type' do
@@ -6784,34 +6213,52 @@ RSpec.describe Project, feature_category: :groups_and_projects do
               trigger_type: :default_branch_pipeline)
           end
 
-          it 'returns profiles with matching trigger type' do
+          it 'returns the profile with matching trigger type' do
             result = project.security_scan_profile_for(:secret_detection, :default_branch_pipeline)
 
-            expect(result.first).to eq(secret_detection_profile)
+            expect(result).to eq(secret_detection_profile)
           end
 
-          it 'returns empty relation for non matching trigger type' do
-            result = project.security_scan_profile_for(:secret_detection, :merge_request_pipeline)
-
-            expect(result).not_to be_nil
-            expect(result).to be_empty
+          it 'returns nil for non matching trigger type' do
+            expect(project.security_scan_profile_for(:secret_detection, :merge_request_pipeline)).to be_nil
           end
 
-          it 'returns all profiles when trigger_type is nil' do
+          it 'returns the profile when trigger_type is nil' do
             result = project.security_scan_profile_for(:secret_detection, nil)
 
-            expect(result).to exist
-            expect(result.first).to eq(secret_detection_profile)
+            expect(result).to eq(secret_detection_profile)
           end
         end
       end
 
       context 'when project has no scan profiles' do
-        it 'returns empty relation' do
-          result = project.security_scan_profile_for(:secret_detection)
+        it 'returns nil' do
+          expect(project.security_scan_profile_for(:secret_detection)).to be_nil
+        end
+      end
 
-          expect(result).not_to be_nil
-          expect(result).to be_empty
+      context 'when project has multiple matching profiles' do
+        let_it_be(:first_profile) do
+          create(:security_scan_profile, namespace: project.namespace, scan_type: :secret_detection, name: 'First')
+        end
+
+        let_it_be(:second_profile) do
+          create(:security_scan_profile, namespace: project.namespace, scan_type: :secret_detection, name: 'Second',
+            projects: [project])
+        end
+
+        let_it_be(:first_association) do
+          create(:security_scan_profile_project, scan_profile: first_profile, project: project)
+        end
+
+        it 'returns the lowest-id matching profile' do
+          expect(project.security_scan_profile_for(:secret_detection)).to eq(first_profile)
+        end
+
+        it 'returns the lowest-id matching profile identically when security_scan_profiles is preloaded' do
+          preloaded_project = described_class.with_security_scan_profile_triggers.find(project.id)
+
+          expect(preloaded_project.security_scan_profile_for(:secret_detection)).to eq(first_profile)
         end
       end
     end
@@ -6820,36 +6267,30 @@ RSpec.describe Project, feature_category: :groups_and_projects do
   it_behaves_like 'a resource that has custom roles', :project
 
   context 'with approval policy queries', feature_category: :security_policy_management do
-    let!(:policy_configuration) { create(:security_orchestration_policy_configuration, project: project) }
-    let!(:security_policy) do
+    let_it_be_with_reload(:project) { create(:project) }
+    let_it_be_with_reload(:policy_configuration) do
+      create(:security_orchestration_policy_configuration, project: project)
+    end
+
+    let_it_be_with_reload(:security_policy) do
       create(:security_policy,
         security_orchestration_policy_configuration: policy_configuration,
         linked_projects: [project])
     end
 
-    let!(:approval_policy_rule) do
+    let_it_be(:approval_policy_rule) do
       rule = create(:approval_policy_rule, :any_merge_request, security_policy: security_policy)
       create(:approval_policy_rule_project_link, project: project, approval_policy_rule: rule)
       rule
     end
 
-    let!(:scan_result_policy_read) do
+    before_all do
       create(:scan_result_policy_read, :targeting_commits,
         project: project,
         security_orchestration_policy_configuration: policy_configuration)
     end
 
     describe '#has_approval_policy_rules?' do
-      context 'when flag is disabled' do
-        before do
-          stub_feature_flags(deprecate_scan_result_policies: false)
-        end
-
-        it 'checks scan_result_policy_reads' do
-          expect(project.has_approval_policy_rules?).to be(true)
-        end
-      end
-
       it 'checks approval_policy_rules' do
         expect(project.has_approval_policy_rules?).to be(true)
       end
@@ -6867,16 +6308,6 @@ RSpec.describe Project, feature_category: :groups_and_projects do
     end
 
     describe '#approval_policy_rules_targeting_commits?' do
-      context 'when flag is disabled' do
-        before do
-          stub_feature_flags(deprecate_scan_result_policies: false)
-        end
-
-        it 'checks scan_result_policy_reads targeting commits' do
-          expect(project.approval_policy_rules_targeting_commits?).to be(true)
-        end
-      end
-
       it 'checks approval_policy_rules targeting commits' do
         expect(project.approval_policy_rules_targeting_commits?).to be(true)
       end

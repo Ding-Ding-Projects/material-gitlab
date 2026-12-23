@@ -7,7 +7,11 @@ import { useMockLocationHelper } from 'helpers/mock_window_location_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { GlLoadingIcon } from 'jest/packages_and_registries/shared/stubs';
 import component from '~/packages_and_registries/settings/project/components/container_expiration_policy_form.vue';
-import { UPDATE_SETTINGS_ERROR_MESSAGE } from '~/packages_and_registries/settings/project/constants';
+import { getGlobalAlerts } from '~/lib/utils/global_alerts';
+import {
+  UPDATE_SETTINGS_ERROR_MESSAGE,
+  UPDATE_SETTINGS_SUCCESS_MESSAGE,
+} from '~/packages_and_registries/settings/project/constants';
 import updateContainerExpirationPolicyMutation from '~/packages_and_registries/settings/project/graphql/mutations/update_container_expiration_policy.mutation.graphql';
 import expirationPolicyQuery from '~/packages_and_registries/settings/project/graphql/queries/get_expiration_policy.query.graphql';
 import { mockTracking, unmockTracking } from 'helpers/tracking_helper';
@@ -145,13 +149,18 @@ describe('Container Expiration Policy Settings Form', () => {
       });
     });
 
-    it('shows the default option when none are selected', () => {
-      mountComponent({ props: { value: {} } });
-      expect(finder().props('value')).toEqual(defaultValue);
+    describe('when none are selected', () => {
+      beforeEach(() => {
+        mountComponent({ props: { value: {} } });
+      });
+
+      it('shows the default option', () => {
+        expect(finder().props('value')).toEqual(defaultValue);
+      });
     });
 
     if (type !== 'toggle') {
-      it.each`
+      describe.each`
         isLoading | mutationLoading | enabledValue
         ${false}  | ${false}        | ${false}
         ${true}   | ${false}        | ${false}
@@ -159,29 +168,39 @@ describe('Container Expiration Policy Settings Form', () => {
         ${false}  | ${true}         | ${true}
         ${false}  | ${false}        | ${false}
       `(
-        'is disabled when is loading is $isLoading, mutationLoading is $mutationLoading and enabled is $enabledValue',
+        'when is loading is $isLoading, mutationLoading is $mutationLoading and enabled is $enabledValue',
         ({ isLoading, mutationLoading, enabledValue }) => {
-          mountComponent({
-            props: { isLoading, value: { enabled: enabledValue } },
-            data: { mutationLoading },
+          beforeEach(() => {
+            mountComponent({
+              props: { isLoading, value: { enabled: enabledValue } },
+              data: { mutationLoading },
+            });
           });
-          expect(finder().props('disabled')).toEqual(true);
+
+          it('is disabled', () => {
+            expect(finder().props('disabled')).toEqual(true);
+          });
         },
       );
     } else {
-      it.each`
+      describe.each`
         isLoading | mutationLoading
         ${true}   | ${false}
         ${true}   | ${true}
         ${false}  | ${true}
       `(
-        'is disabled when is loading is $isLoading and mutationLoading is $mutationLoading',
+        'when is loading is $isLoading and mutationLoading is $mutationLoading',
         ({ isLoading, mutationLoading }) => {
-          mountComponent({
-            props: { isLoading, value: {} },
-            data: { mutationLoading },
+          beforeEach(() => {
+            mountComponent({
+              props: { isLoading, value: {} },
+              data: { mutationLoading },
+            });
           });
-          expect(finder().props('disabled')).toEqual(true);
+
+          it('is disabled', () => {
+            expect(finder().props('disabled')).toEqual(true);
+          });
         },
       );
     }
@@ -244,25 +263,30 @@ describe('Container Expiration Policy Settings Form', () => {
         expect(mutationResolver).toHaveBeenCalled();
       });
 
-      it('saves the default values when a value is missing did not change the default options', async () => {
-        const mutationResolver = jest.fn().mockResolvedValue(expirationPolicyMutationPayload());
-        mountComponentWithApollo({
-          mutationResolver,
-          queryPayload: expirationPolicyPayload({ keepN: null, cadence: null, olderThan: null }),
+      describe('when a value is missing did not change the default options', () => {
+        let mutationResolver;
+
+        beforeEach(async () => {
+          mutationResolver = jest.fn().mockResolvedValue(expirationPolicyMutationPayload());
+          mountComponentWithApollo({
+            mutationResolver,
+            queryPayload: expirationPolicyPayload({ keepN: null, cadence: null, olderThan: null }),
+          });
+          await submitForm();
         });
 
-        await submitForm();
-
-        expect(mutationResolver).toHaveBeenCalledWith({
-          input: {
-            cadence: 'EVERY_DAY',
-            enabled: true,
-            keepN: null,
-            nameRegex: 'asdasdssssdfdf',
-            nameRegexKeep: 'sss',
-            olderThan: null,
-            projectPath: 'path',
-          },
+        it('saves the default values', () => {
+          expect(mutationResolver).toHaveBeenCalledWith({
+            input: {
+              cadence: 'EVERY_DAY',
+              enabled: true,
+              keepN: null,
+              nameRegex: 'asdasdssssdfdf',
+              nameRegexKeep: 'sss',
+              olderThan: null,
+              projectPath: 'path',
+            },
+          });
         });
       });
 
@@ -288,31 +312,48 @@ describe('Container Expiration Policy Settings Form', () => {
         });
       });
 
-      it('redirects to package and registry project settings page when submitted successfully', async () => {
-        mountComponentWithApollo({
-          mutationResolver: jest.fn().mockResolvedValue(expirationPolicyMutationPayload()),
+      describe('when submitted successfully', () => {
+        beforeEach(async () => {
+          sessionStorage.clear();
+          mountComponentWithApollo({
+            mutationResolver: jest.fn().mockResolvedValue(expirationPolicyMutationPayload()),
+          });
+          await submitForm();
         });
 
-        await submitForm();
-
-        expect(window.location.assign).toHaveBeenCalledWith(
-          '/settings-path?showSetupSuccessAlert=true',
-        );
+        it('redirects to package and registry project settings page', () => {
+          expect(getGlobalAlerts()).toEqual([
+            {
+              id: 'container-expiration-policy-success',
+              message: UPDATE_SETTINGS_SUCCESS_MESSAGE,
+              variant: 'success',
+              dismissible: true,
+              persistOnPages: [],
+            },
+          ]);
+          expect(window.location.assign).toHaveBeenCalledWith(
+            '/settings-path#container-registry-settings',
+          );
+        });
       });
 
       describe('when submit fails', () => {
         describe('user recoverable errors', () => {
-          it('when there is an error is shown in the nameRegex field t', async () => {
-            mountComponentWithApollo({
-              mutationResolver: jest
-                .fn()
-                .mockResolvedValue(expirationPolicyMutationPayload({ errors: ['foo'] })),
+          describe('when there is an error', () => {
+            beforeEach(async () => {
+              mountComponentWithApollo({
+                mutationResolver: jest
+                  .fn()
+                  .mockResolvedValue(expirationPolicyMutationPayload({ errors: ['foo'] })),
+              });
+
+              await submitForm();
             });
 
-            await submitForm();
-
-            expect(wrapper.vm.$toast.show).toHaveBeenCalledWith(UPDATE_SETTINGS_ERROR_MESSAGE);
-            expect(findRemoveRegexInput().props('error')).toBe('foo');
+            it('is shown in the nameRegex field', () => {
+              expect(wrapper.vm.$toast.show).toHaveBeenCalledWith(UPDATE_SETTINGS_ERROR_MESSAGE);
+              expect(findRemoveRegexInput().props('error')).toBe('foo');
+            });
           });
         });
 
@@ -361,20 +402,24 @@ describe('Container Expiration Policy Settings Form', () => {
         );
       });
 
-      it.each`
+      describe.each`
         isLoading | mutationLoading
         ${true}   | ${true}
         ${false}  | ${true}
         ${true}   | ${false}
       `(
-        'is disabled when isLoading is $isLoading and mutationLoading is $mutationLoading',
+        'when isLoading is $isLoading and mutationLoading is $mutationLoading',
         ({ isLoading, mutationLoading }) => {
-          mountComponent({
-            props: { ...defaultProps, isLoading },
-            data: { mutationLoading },
+          beforeEach(() => {
+            mountComponent({
+              props: { ...defaultProps, isLoading },
+              data: { mutationLoading },
+            });
           });
 
-          expect(findCancelButton().props('disabled')).toBe(true);
+          it('is disabled', () => {
+            expect(findCancelButton().props('disabled')).toBe(true);
+          });
         },
       );
     });
@@ -386,7 +431,7 @@ describe('Container Expiration Policy Settings Form', () => {
         expect(findSaveButton().attributes('type')).toBe('submit');
       });
 
-      it.each`
+      describe.each`
         isLoading | isEdited | localErrors       | mutationLoading
         ${true}   | ${false} | ${{}}             | ${true}
         ${true}   | ${false} | ${{}}             | ${false}
@@ -396,32 +441,40 @@ describe('Container Expiration Policy Settings Form', () => {
         ${true}   | ${false} | ${{ foo: false }} | ${false}
         ${false}  | ${false} | ${{ foo: false }} | ${false}
       `(
-        'is disabled when isLoading is $isLoading, isEdited is $isEdited, localErrors is $localErrors and mutationLoading is $mutationLoading',
+        'when isLoading is $isLoading, isEdited is $isEdited, localErrors is $localErrors and mutationLoading is $mutationLoading',
         ({ localErrors, isEdited, isLoading, mutationLoading }) => {
-          mountComponent({
-            props: { ...defaultProps, isEdited, isLoading },
-            data: { mutationLoading, localErrors },
+          beforeEach(() => {
+            mountComponent({
+              props: { ...defaultProps, isEdited, isLoading },
+              data: { mutationLoading, localErrors },
+            });
           });
 
-          expect(findSaveButton().props('disabled')).toBe(true);
+          it('is disabled', () => {
+            expect(findSaveButton().props('disabled')).toBe(true);
+          });
         },
       );
 
-      it.each`
+      describe.each`
         isLoading | mutationLoading | showLoading
         ${true}   | ${true}         | ${true}
         ${true}   | ${false}        | ${true}
         ${false}  | ${true}         | ${true}
         ${false}  | ${false}        | ${false}
       `(
-        'when isLoading is $isLoading and mutationLoading is $mutationLoading is $showLoading that the loading icon is shown',
+        'when isLoading is $isLoading and mutationLoading is $mutationLoading',
         ({ isLoading, mutationLoading, showLoading }) => {
-          mountComponent({
-            props: { ...defaultProps, isLoading },
-            data: { mutationLoading },
+          beforeEach(() => {
+            mountComponent({
+              props: { ...defaultProps, isLoading },
+              data: { mutationLoading },
+            });
           });
 
-          expect(findSaveButton().props('loading')).toBe(showLoading);
+          it(`${showLoading ? 'shows' : 'does not show'} the loading icon`, () => {
+            expect(findSaveButton().props('loading')).toBe(showLoading);
+          });
         },
       );
     });

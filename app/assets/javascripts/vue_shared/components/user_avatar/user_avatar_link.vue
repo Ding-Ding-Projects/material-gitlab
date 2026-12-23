@@ -134,7 +134,7 @@ export default {
       :tooltip-placement="tooltipPlacement"
       :lazy="lazy"
     >
-      <template v-if="glSlots().default" #default><slot></slot></template>
+      <template v-if="glSlots().default" #default><slot /></template>
     </user-avatar-image>
 
     <span
@@ -149,6 +149,6 @@ export default {
       {{ username }}
     </span>
 
-    <slot name="avatar-badge"></slot>
+    <slot name="avatar-badge" />
   </gl-avatar-link>
 </template>

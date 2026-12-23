@@ -1,4 +1,4 @@
-import VueApollo, { ApolloMutation } from 'vue-apollo';
+import VueApollo from 'vue-apollo';
 import { GlAvatar, GlAvatarLink, GlDisclosureDropdown, GlDisclosureDropdownItem } from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
@@ -32,6 +32,7 @@ const note = {
     username: 'foo-bar',
     avatarUrl: 'https://gitlab.com/avatar',
     webUrl: 'https://gitlab.com/user',
+    webPath: '/user',
   },
   awardEmoji: mockAwardEmoji,
   body: 'test',
@@ -206,7 +207,6 @@ describe('Design note component', () => {
       $route,
     },
     stubs = {
-      ApolloMutation,
       GlDisclosureDropdown,
       GlDisclosureDropdownItem,
       TimelineEntryItem: true,
@@ -268,7 +268,7 @@ describe('Design note component', () => {
       });
 
       expect(findUserAvatarLink().attributes()).toMatchObject({
-        href: note.author.webUrl,
+        href: note.author.webPath,
         'data-user-id': '1',
         'data-username': `${note.author.username}`,
       });
@@ -276,6 +276,7 @@ describe('Design note component', () => {
 
     it('should render author details', () => {
       expect(findUserLink().exists()).toBe(true);
+      expect(findUserLink().attributes('href')).toBe(note.author.webPath);
     });
 
     it('should render a time ago tooltip if note has createdAt property', () => {
@@ -290,7 +291,7 @@ describe('Design note component', () => {
       expect(findDesignNoteAwardsList().exists()).toBe(true);
     });
 
-    it('should not render edit icon when user does not have a permission', () => {
+    it('should not render edit icon if user does not have a permission', () => {
       expect(findEditButton().exists()).toBe(false);
     });
 
@@ -441,26 +442,32 @@ describe('Design note component', () => {
     });
   });
 
-  it('should emit `delete-note` event with proper payload when delete note button is clicked', () => {
-    const payload = {
-      ...note,
-      userPermissions: {
-        adminNote: true,
-        awardEmoji: true,
-      },
-    };
+  describe('when delete note button is clicked', () => {
+    let payload;
 
-    createComponent({
-      props: {
-        note: {
-          ...payload,
+    beforeEach(() => {
+      payload = {
+        ...note,
+        userPermissions: {
+          adminNote: true,
+          awardEmoji: true,
         },
-      },
+      };
+
+      createComponent({
+        props: {
+          note: {
+            ...payload,
+          },
+        },
+      });
+
+      findDeleteDropdownItem().find('button').trigger('click');
     });
 
-    findDeleteDropdownItem().find('button').trigger('click');
-
-    expect(wrapper.emitted()).toEqual({ 'delete-note': [[{ ...payload }]] });
+    it('should emit `delete-note` event with proper payload', () => {
+      expect(wrapper.emitted()).toEqual({ 'delete-note': [[{ ...payload }]] });
+    });
   });
 
   it('shows a success toast after copying the url to the clipboard', () => {
@@ -539,20 +546,24 @@ describe('Design note component', () => {
       expect(awardEmojiAddSuccessHandler).toHaveBeenCalled();
     });
 
-    it('should emit an error when mutation fails', async () => {
-      jest.spyOn(Sentry, 'captureException');
-      createComponent({
-        props: propsData,
-        awardEmojiMutationHandler: awardEmojiUpdateFailureHandler,
+    describe('when mutation fails', () => {
+      beforeEach(async () => {
+        jest.spyOn(Sentry, 'captureException');
+        createComponent({
+          props: propsData,
+          awardEmojiMutationHandler: awardEmojiUpdateFailureHandler,
+        });
+
+        findEmojiPicker().vm.$emit('click', EMOJI_THUMBS_UP);
+
+        await waitForPromises();
       });
 
-      findEmojiPicker().vm.$emit('click', EMOJI_THUMBS_UP);
-
-      await waitForPromises();
-
-      expect(awardEmojiUpdateFailureHandler).toHaveBeenCalled();
-      expect(Sentry.captureException).toHaveBeenCalled();
-      expect(wrapper.emitted('error')).toEqual([[AWARD_EMOJI_TO_NOTE_ERROR]]);
+      it('should emit an error', () => {
+        expect(awardEmojiUpdateFailureHandler).toHaveBeenCalled();
+        expect(Sentry.captureException).toHaveBeenCalled();
+        expect(wrapper.emitted('error')).toEqual([[AWARD_EMOJI_TO_NOTE_ERROR]]);
+      });
     });
   });
 });

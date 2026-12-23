@@ -1,7 +1,7 @@
 ---
-stage: Tenant Scale
+stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Geo
 description: Geographically distribute GitLab.
 ---
@@ -46,11 +46,17 @@ Benefits:
 - Business continuity in the event of a regional disaster.
 - Low Recovery Time Objective (RTO) and Recovery Point Objective (RPO).
 - Automated (but not automatic) failover with GitLab Environment Toolkit (GET).
-- Minimal operational effort - Unassisted continuous replication and verification ensures your secondary sites are up to date and replicated data is not corrupted during transit and at rest.
+- Minimal operational effort - Unassisted continuous replication and verification ensure your secondary sites are up to date and replicated data is not corrupted during transit and at rest.
 
 ### Remote team acceleration
 
 Establish Geo secondary sites geographically closer to your remote teams to provide local caches that accelerate read operations. You can have multiple Geo secondary sites, each tailored to synchronize only the projects your remote teams need. [Transparent proxying](secondary_proxy/_index.md) and geographic routing with [unified URL](replication/location_aware_git_url.md) ensures a consistent and seamless developer experience.
+
+Geo serves Git read requests and LFS objects over Git from a secondary site when the data is up to date.
+Secondary sites also serve static assets, such as JavaScript, CSS, and images, locally.
+Most other requests, including project content in the web UI, user uploads, and advanced search,
+are transparently proxied to the primary site and are not accelerated.
+For more information, see [features accelerated by secondary Geo sites](secondary_proxy/_index.md#features-accelerated-by-secondary-geo-sites).
 
 Benefits:
 
@@ -86,7 +92,7 @@ Benefits:
 
 You can also use Geo to migrate GitLab Self-Managed to [GitLab Dedicated](../../subscriptions/gitlab_dedicated/_index.md). A migration to GitLab Dedicated is similar to an infrastructure migration.
 
-For more information, see [migrate to GitLab Dedicated with Geo](../dedicated/geo_migration.md).
+For more information, see [migrate to GitLab Dedicated with Geo](../dedicated/migrate_with_geo/_index.md).
 
 Benefits:
 
@@ -128,7 +134,7 @@ This is a brief summary of how Geo works in your GitLab environment. For more de
 
 Your Geo instance can be used for cloning and fetching projects, in addition to reading any data. This makes working with large repositories over large distances much faster.
 
-![Geo overview](img/geo_overview_v11_5.png)
+![Diagram showing a Geo primary site replicating data to a secondary site.](img/geo_overview_v11_5.png)
 
 When Geo is enabled, the:
 
@@ -157,7 +163,7 @@ In this diagram:
 - Writes to the database can only be performed on the primary site. A secondary site receives database
   updates by using [PostgreSQL streaming replication](https://www.postgresql.org/docs/16/warm-standby.html#STREAMING-REPLICATION).
 - If present, the [LDAP server](#ldap) should be configured to replicate for [Disaster Recovery](disaster_recovery/_index.md) scenarios.
-- A secondary site performs different type of synchronizations against the primary site, using a special
+- A secondary site performs different types of synchronizations against the primary site, using a special
   authorization protected by JWT:
   - Repositories are cloned/updated via Git over HTTPS.
   - Attachments, LFS objects, and other files are downloaded via HTTPS using a private API endpoint.
@@ -165,17 +171,17 @@ In this diagram:
 From the perspective of a user performing Git operations:
 
 - The primary site behaves as a full read-write GitLab instance.
-- Secondary sites behave as full read-write GitLab instances. Secondary sites transparently proxy all operations to the primary site, with [some notable exceptions](secondary_proxy/_index.md#features-accelerated-by-secondary-geo-sites). In particular, Git fetches are served by the secondary site when it is up-to-date.
+- Secondary sites behave as full read-write GitLab instances. They transparently proxy most requests to the primary site, but serve Git fetches locally when the data is up to date.
 
 From the perspective of a user browsing the GitLab UI, or using the API:
 
 - The primary site behaves as a full read-write GitLab instance.
-- Secondary sites behave as full read-write GitLab instances. Secondary sites transparently proxy all operations to the primary site, with [some notable exceptions](secondary_proxy/_index.md#features-accelerated-by-secondary-geo-sites). In particular, web UI assets are served by the secondary site.
+- Secondary sites behave as full read-write GitLab instances. They transparently proxy most requests to the primary site, but serve static web UI assets locally.
 
 To simplify the diagram, some necessary components are omitted.
 
 - Git over SSH requires [`gitlab-shell`](https://gitlab.com/gitlab-org/gitlab-shell).
-- Git over HTTPS required [`gitlab-workhorse`](https://gitlab.com/gitlab-org/gitlab-workhorse).
+- Git over HTTPS requires [`workhorse`](https://gitlab.com/gitlab-org/gitlab/-/tree/master/workhorse).
 
 A secondary site needs two different PostgreSQL databases:
 
@@ -195,14 +201,18 @@ The following are required to run Geo:
   - [Ubuntu](https://ubuntu.com) 16.04 or later
 - Where possible, you should also use the same operating system version on all
   Geo sites. If using different operating system versions between Geo sites, you
-  **must** [check OS locale data compatibility](replication/troubleshooting/common.md#check-os-locale-data-compatibility)
+  must [check OS locale data compatibility](replication/troubleshooting/common.md#check-os-locale-data-compatibility)
   across Geo sites to avoid silent corruption of database indexes.
 - [Supported PostgreSQL versions](https://handbook.gitlab.com/handbook/engineering/data-engineering/database-excellence/database-frameworks/postgresql-upgrade-cadence/) for your GitLab releases with [Streaming Replication](https://www.postgresql.org/docs/16/warm-standby.html#STREAMING-REPLICATION).
   - [PostgreSQL Logical replication](https://www.postgresql.org/docs/16/logical-replication.html) is not supported.
 - All sites must run [the same PostgreSQL versions](setup/database.md#postgresql-replication).
+  If a secondary site runs a newer version, see
+  [secondary site runs a newer PostgreSQL version than the primary site](replication/troubleshooting/postgresql_replication.md#secondary-site-runs-a-newer-postgresql-version-than-the-primary-site).
 - Git 2.9 or later
 - Git-lfs 2.4.2 or later on the user side when using LFS
 - All sites must run the exact same GitLab version. The [major, minor, and patch versions](../../policy/maintenance.md#versioning) must all match.
+  To check the GitLab version of a site, run `sudo gitlab-rake gitlab:env:info`. For more information, see
+  [Gather GitLab and system information](../raketasks/maintenance.md#gather-gitlab-and-system-information).
 - All sites must define the same [repository storages](../repository_storage_paths.md).
 - When using the container registry with Geo, you must configure separate, external PostgreSQL instances for the container registry metadata database at each site. See [Container registry for a secondary site](replication/container_registry.md) for details.
 
@@ -284,14 +294,13 @@ This new architecture allows GitLab to be resilient to connectivity issues betwe
 > [!warning]
 > These known issues reflect only the latest version of GitLab. If you are using an older version, additional issues might exist.
 
-- Git over SSH through a secondary Geo site does not work reliably. For more information, see [issue #413109](https://gitlab.com/gitlab-org/gitlab/-/issues/413109), [issue #417186](https://gitlab.com/gitlab-org/gitlab/-/issues/417186), [issue #454707](https://gitlab.com/gitlab-org/gitlab/-/issues/454707), and [issue 585913](https://gitlab.com/gitlab-org/gitlab/-/issues/585913).
 - Pushing directly to a secondary site redirects (for HTTP) or proxies (for SSH) the request to the primary site instead of [handling it directly](https://gitlab.com/gitlab-org/gitlab/-/issues/1381). You cannot use Git over HTTP with credentials embedded in the URI, for example, `https://user:personal-access-token@secondary.tld`. For more information, see how to [use a Geo Site](replication/usage.md).
 - The primary site has to be online for OAuth login to happen. Existing sessions and Git are not affected. Support for the secondary site to use an OAuth provider independent from the primary is [being planned](https://gitlab.com/gitlab-org/gitlab/-/issues/208465).
 - The installation takes multiple manual steps that together can take about an hour depending on circumstances. Consider using the
   [GitLab Environment Toolkit](https://gitlab.com/gitlab-org/gitlab-environment-toolkit) Terraform and Ansible scripts to deploy and operate production
   GitLab instances based on our [Reference Architectures](../reference_architectures/_index.md), including automation of common daily tasks.
   [Epic 1465](https://gitlab.com/groups/gitlab-org/-/work_items/1465) proposes to improve Geo installation even more.
-- Real-time updates of issues/merge requests (for example, via long polling) doesn't work on secondary sites where [http proxying is disabled](secondary_proxy/_index.md#disable-secondary-site-http-proxying).
+- Real-time updates of issues/merge requests (for example, via long polling) don't work on secondary sites where [http proxying is disabled](secondary_proxy/_index.md#disable-secondary-site-http-proxying).
 - [Selective synchronization](replication/selective_synchronization.md) only limits what repositories and files are replicated. The entire PostgreSQL data is still replicated. Selective synchronization is not built to accommodate compliance / export control use cases.
 - [Pages access control](../../user/project/pages/pages_access_control.md) doesn't work on secondaries. For more information, see [issue 9336](https://gitlab.com/gitlab-org/gitlab/-/issues/9336) for details.
 - [Disaster recovery](disaster_recovery/_index.md) for deployments that have multiple secondary sites causes downtime due to the need to re-initialize PostgreSQL streaming replication on all non-promoted secondaries to follow the new primary site.
@@ -305,7 +314,7 @@ This new architecture allows GitLab to be resilient to connectivity issues betwe
   - GitLab Pages - should always use a separate domain, as part of [the prerequisites for running GitLab Pages](../pages/_index.md#prerequisites).
 - With a [unified URL](secondary_proxy/_index.md#set-up-a-unified-url-for-geo-sites), Let's Encrypt can't generate certificates unless it can reach both IPs through the same domain. To use TLS certificates with Let's Encrypt, you can manually point the domain to one of the Geo sites, generate the certificate, then copy it to all other sites.
 - When a [secondary site uses a separate URL](secondary_proxy/_index.md#set-up-a-separate-url-for-a-secondary-geo-site) from the primary site, [signing in the secondary site using SAML](replication/single_sign_on.md#saml-with-separate-url-with-proxying-enabled) is only supported if the SAML Identity Provider (IdP) allows an application to be configured with multiple callback URLs.
-- Git clone and fetch requests with option `--depth` over SSH against a secondary site does not work and hangs indefinitely if the secondary site is not up to date at the time the request is initiated. This is due to problems related to translating Git SSH to Git https during proxying. For more information, see [issue 391980](https://gitlab.com/gitlab-org/gitlab/-/issues/391980). A new workflow that does not involve the aforementioned translation step is now available for Linux-packaged GitLab Geo secondary sites which can be enabled with a feature flag. For more details, see [comment in issue 454707](https://gitlab.com/gitlab-org/gitlab/-/issues/454707#note_2102067451). The fix for Cloud Native GitLab Geo secondary sites is tracked in [issue 5641](https://gitlab.com/gitlab-org/charts/gitlab/-/issues/5641).
+- Git clone and fetch requests with option `--depth` over SSH against a secondary site hang indefinitely if the secondary site is not up to date at the time the request is initiated and the `geo_proxy_fetch_ssh_to_primary` feature flag is disabled. For more information, see [issue 391980](https://gitlab.com/gitlab-org/gitlab/-/issues/391980). The flag is enabled by default in GitLab 19.4 and later. Cloud Native GitLab deployments that use the bundled NGINX Ingress must [take action before upgrading to 19.4](replication/troubleshooting/ssh_proxying.md#ssh-pull-and-push-hang-indefinitely-on-cloud-native-deployments-using-nginx-ingress).
 - Do not use [relative URLs](https://docs.gitlab.com/omnibus/settings/configuration/#configure-a-relative-url-for-gitlab)
   with GitLab Geo because they will break the proxy between sites. For more information, see
   [issue 456427](https://gitlab.com/gitlab-org/gitlab/-/issues/456427).
@@ -350,6 +359,11 @@ For more information on tuning Geo, see [Tuning Geo](replication/tuning.md).
 ### Pausing and resuming replication
 
 For more information, see [Pausing and resuming replication](replication/pause_resume_replication.md).
+
+### Resyncing and reverifying data
+
+For more information on manually retrying replication or verification for individual components
+or in bulk, see [Resync and reverify Geo data](replication/resync_reverify.md).
 
 ### Background jobs
 

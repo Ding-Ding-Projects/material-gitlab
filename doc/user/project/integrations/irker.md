@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: irker (IRC gateway)
 description: "Configure the irker integration to send GitLab push notifications to IRC channels."
 ---
@@ -31,7 +31,7 @@ You need to set up an irker daemon. To do so:
    git clone https://gitlab.com/esr/irker.git
    ```
 
-1. Run the Python script named `irkerd`. This is the gateway script.
+1. Run the Python script named `irkerd`. The script is the gateway.
    It acts both as an IRC client, for sending messages to an IRC server,
    and as a TCP server, for receiving messages from the GitLab service.
 
@@ -46,24 +46,24 @@ need to follow the first steps of the next section.
 
 ## Complete these steps in GitLab
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **Integrations**.
-1. Select **irker (IRC gateway)**.
-1. Ensure that the **Active** toggle is enabled.
-1. Optional. Under **Server host**, enter the server host address where `irkerd` runs. If empty,
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="Integrations" >}}.
+1. Select {{< ui text="IrkerService|irker (IRC gateway)" >}}.
+1. Under {{< ui text="Enable integration" >}}, select the {{< ui text="Active" >}} checkbox.
+1. Optional. Under {{< ui text="IrkerService|Server host (optional)" >}}, enter the server host address where `irkerd` runs. If empty,
    it defaults to `localhost`.
-1. Optional. Under **Server port**, enter the server port of `irkerd`. If empty, it defaults to `6659`.
-1. Optional. Under **Default IRC URI**, enter the default IRC URI, in the format `irc[s]://domain.name`.
-   It's prepended to every channel or user provided under **Recipients**, which is not a full URI.
-1. Under **Recipients**, enter the users or channels to receive updates, separated by spaces
+1. Optional. Under {{< ui text="IrkerService|Server port (optional)" >}}, enter the server port of `irkerd`. If empty, it defaults to `6659`.
+1. Optional. Under {{< ui text="IrkerService|Default IRC URI (optional)" >}}, enter the default IRC URI, in the format `irc[s]://domain.name`.
+   It's prepended to every channel or user provided under {{< ui text="IrkerService|Recipients" >}}, which is not a full URI.
+1. Under {{< ui text="IrkerService|Recipients" >}}, enter the users or channels to receive updates, separated by spaces
    (for example, `#channel1 user1`). For more details, see [Enter irker recipients](#enter-irker-recipients).
-1. Optional. To highlight messages, select the **Colorize messages** checkbox.
-1. Optional. Select **Test settings**.
-1. Select **Save changes**.
+1. Optional. To highlight messages, select the {{< ui text="Colorize messages" >}} checkbox.
+1. Optional. Select {{< ui text="Test settings" >}}.
+1. Select {{< ui text="Save changes" >}}.
 
 ## Enter irker recipients
 
-If you left the **Default IRC URI** field empty, enter recipients as a full URI:
+If you left the {{< ui text="IrkerService|Default IRC URI (optional)" >}} text box empty, enter recipients as a full URI:
 `irc[s]://irc.network.net[:port]/#channel`. If you entered a default IRC URI there, you can use just
 channel or user names.
 
@@ -75,5 +75,5 @@ To send messages:
   with the channel password instead of `thesecretpassword`. For example, `chan?key=hunter2`.
   Do not put the `#` sign in front of the channel name. If you do, irker tries to join a
   channel named `#chan?key=password` and so it can leak the channel password through the
-  `/whois` IRC command. This is due to a long-standing irker bug.
+  `/whois` IRC command. A long-standing irker bug causes this behavior.
 - In a user query, add `,isnick` after the user name. For example, `UserSmith,isnick`.

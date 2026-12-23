@@ -6,18 +6,18 @@ module QA
       module Project
         module Secure
           class PipelineSecurity < QA::Page::Base
-            view 'ee/app/assets/javascripts/security_dashboard/components/shared/vulnerability_report/' \
+            view 'ee/app/assets/javascripts/vulnerability_report/components/' \
               'vulnerability_list.vue' do
               element 'vulnerability'
               element 'vulnerability-status-content'
             end
 
-            view 'ee/app/assets/javascripts/security_dashboard/components/shared/vulnerability_report/' \
+            view 'ee/app/assets/javascripts/vulnerability_report/components/' \
               'selection_summary.vue' do
               element 'select-action-listbox'
             end
 
-            view 'ee/app/assets/javascripts/security_dashboard/components/shared/vulnerability_report/' \
+            view 'ee/app/assets/javascripts/vulnerability_report/components/' \
               'bulk_change_status.vue' do
               element 'status-listbox'
               element 'change-status-button'
@@ -33,8 +33,8 @@ module QA
               click_element('change-status-button')
             end
 
-            def has_vulnerability?(vulnerability_name)
-              has_element?('vulnerability', vulnerability_description: vulnerability_name)
+            def has_vulnerability?(vulnerability_name, wait: 2)
+              has_element?('vulnerability', vulnerability_description: vulnerability_name, wait: wait)
             end
 
             def select_vulnerability(vulnerability_name)
@@ -64,7 +64,15 @@ module QA
             end
 
             def select_finding(finding_name)
-              click_element('vulnerability-status-content', status_description: finding_name)
+              check_element('vulnerability-checkbox', true, checkbox_description: finding_name)
+            end
+
+            # Findings are stored by Security::StoreScansWorker after the pipeline succeeds and the tab
+            # does not refetch, so reload until the row is present.
+            def wait_for_finding(finding_name)
+              wait_until(max_duration: 120, sleep_interval: 3, message: "Waiting for finding #{finding_name}") do
+                has_vulnerability?(finding_name)
+              end
             end
 
             def select_state(state)
@@ -88,11 +96,12 @@ module QA
             end
 
             def select_status(status)
+              click_element('clear-icon')
               click_element('filtered-search-term')
               click_button('Status')
-              click_element(:"suggestion-#{status}")
-              click_element('filtered-search-term')
+              click_button(status.capitalize)
               click_element('search-button')
+              click_element('search-button') # second click removes the dynamic dropdown
             end
 
             def create_issue(finding_name)

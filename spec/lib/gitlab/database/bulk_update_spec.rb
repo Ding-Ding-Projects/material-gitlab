@@ -74,11 +74,29 @@ RSpec.describe Gitlab::Database::BulkUpdate, feature_category: :database do
     expect(users.map(&:username)).to eq(%w[foo bar baz])
   end
 
+  it 'is possible to set bigint values above the 32-bit integer range' do
+    event = create(:event)
+    big_id = (2**31) + 1
+
+    described_class.execute(%i[target_id], { event => { target_id: big_id } })
+
+    expect(event.reset.target_id).to eq(big_id)
+  end
+
+  it 'is possible to update timestamptz columns' do
+    event = create(:event)
+    new_time = 1.day.from_now.change(usec: 0)
+
+    described_class.execute(%i[updated_at], { event => { updated_at: new_time } })
+
+    expect(event.reset.updated_at).to be_like_time(new_time)
+  end
+
   it 'is possible to update heterogeneous sets' do
     create_default(:user)
     create_default(:project)
 
-    mr_a = create(:merge_request)
+    mr_a = create(:merge_request, :skip_diff_creation)
     i_a, i_b = create_list(:issue, 2)
 
     mapping = {

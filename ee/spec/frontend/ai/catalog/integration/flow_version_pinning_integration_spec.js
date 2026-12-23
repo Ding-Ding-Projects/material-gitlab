@@ -1,6 +1,5 @@
 import { GlAlert } from '@gitlab/ui';
 import waitForPromises from 'helpers/wait_for_promises';
-import { SkipReason, itSkipVue3 } from 'helpers/vue3_conditional';
 import { visitUrl } from '~/lib/utils/url_utility';
 import AiCatalogItemShow from 'ee/ai/catalog/pages/ai_catalog_item_show.vue';
 import AiCatalogItemEdit from 'ee/ai/catalog/pages/ai_catalog_item_edit.vue';
@@ -43,6 +42,11 @@ const createVersionProp = ({
   baseVersionKey,
   setActiveVersionKey,
 });
+
+jest.mock('~/lib/utils/common_utils', () => ({
+  ...jest.requireActual('~/lib/utils/common_utils'),
+  isLoggedIn: jest.fn().mockReturnValue(true),
+}));
 
 describe('Flow — version pinning integration', () => {
   const LATEST_DEFINITION = 'latest-version-definition';
@@ -87,7 +91,11 @@ describe('Flow — version pinning integration', () => {
         activeVersionKey: VERSION_PINNED,
         baseVersionKey: VERSION_PINNED,
       });
-      const { wrapper } = mountShow({ provide: PROJECT_PROVIDE, flow: projectFlow, versionProp });
+      const { wrapper } = await mountShow({
+        provide: PROJECT_PROVIDE,
+        flow: projectFlow,
+        versionProp,
+      });
       await waitForPromises();
 
       expect(findDefinition(wrapper)).toBe(PINNED_DEFINITION);
@@ -100,7 +108,7 @@ describe('Flow — version pinning integration', () => {
         activeVersionKey: VERSION_PINNED_GROUP,
         baseVersionKey: VERSION_PINNED_GROUP,
       });
-      const { wrapper } = mountShow({ provide: GROUP_PROVIDE, flow: groupFlow, versionProp });
+      const { wrapper } = await mountShow({ provide: GROUP_PROVIDE, flow: groupFlow, versionProp });
       await waitForPromises();
 
       expect(findDefinition(wrapper)).toBe(GROUP_PINNED_DEFINITION);
@@ -113,7 +121,11 @@ describe('Flow — version pinning integration', () => {
         activeVersionKey: VERSION_LATEST,
         baseVersionKey: VERSION_LATEST,
       });
-      const { wrapper } = mountShow({ provide: EXPLORE_PROVIDE, flow: exploreFlow, versionProp });
+      const { wrapper } = await mountShow({
+        provide: EXPLORE_PROVIDE,
+        flow: exploreFlow,
+        versionProp,
+      });
       await waitForPromises();
 
       expect(findDefinition(wrapper)).toBe(LATEST_DEFINITION);
@@ -145,8 +157,10 @@ describe('Flow — version pinning integration', () => {
         activeVersionKey: VERSION_PINNED,
         baseVersionKey: VERSION_PINNED,
       });
-      const { wrapper } = mountEdit({ versionProp });
+      const { wrapper, router } = await mountEdit({ versionProp });
       await waitForPromises();
+
+      expect(router.currentRoute.name).toBe(ROUTE_PRESETS.flowEdit.name);
 
       const alerts = findAlerts(wrapper);
       expect(alerts.wrappers.some((a) => a.text().includes('edit only the latest version'))).toBe(
@@ -160,7 +174,7 @@ describe('Flow — version pinning integration', () => {
         activeVersionKey: VERSION_LATEST,
         baseVersionKey: VERSION_LATEST,
       });
-      const { wrapper } = mountEdit({ versionProp });
+      const { wrapper } = await mountEdit({ versionProp });
       await waitForPromises();
 
       const alerts = findAlerts(wrapper);
@@ -183,63 +197,42 @@ describe('Flow — version pinning integration', () => {
       });
     };
 
-    // Vue Router 4 navigation is async — $route.params.id is undefined
-    // in created() until the initial navigation completes. See linked issue.
-    const vue3Skip = (name) =>
-      new SkipReason({
-        name,
-        reason:
-          'Vue Router 4 resolves navigation async — $route.params.id is undefined in created()',
-        issue: 'https://gitlab.com/gitlab-org/gitlab/-/issues/593908',
-      });
-
     const findFormDefinition = (wrapper) =>
       wrapper.findComponent({ name: 'AiCatalogFlowForm' }).props('initialValues').definition;
 
-    itSkipVue3(
-      vue3Skip('pre-fills definition from project pinned version on project namespace'),
-      async () => {
-        const { wrapper } = mountDuplicate({
-          provide: { ...PROJECT_PROVIDE, isGlobalNamespace: false },
-          flow: projectFlow,
-        });
-        await waitForPromises();
+    it('pre-fills definition from project pinned version on project namespace', async () => {
+      const { wrapper, router } = await mountDuplicate({
+        provide: { ...PROJECT_PROVIDE, isGlobalNamespace: false },
+        flow: projectFlow,
+      });
+      await waitForPromises();
 
-        // eslint-disable-next-line jest/no-standalone-expect
-        expect(findFormDefinition(wrapper)).toBe(PINNED_DEFINITION);
-      },
-    );
+      expect(router.currentRoute.name).toBe(ROUTE_PRESETS.flowDuplicate.name);
+      expect(findFormDefinition(wrapper)).toBe(PINNED_DEFINITION);
+    });
 
-    itSkipVue3(
-      vue3Skip('pre-fills definition from group pinned version on group namespace'),
-      async () => {
-        const { wrapper } = mountDuplicate({
-          provide: { ...GROUP_PROVIDE, isGlobalNamespace: false },
-          flow: groupFlow,
-        });
-        await waitForPromises();
+    it('pre-fills definition from group pinned version on group namespace', async () => {
+      const { wrapper } = await mountDuplicate({
+        provide: { ...GROUP_PROVIDE, isGlobalNamespace: false },
+        flow: groupFlow,
+      });
+      await waitForPromises();
 
-        // eslint-disable-next-line jest/no-standalone-expect
-        expect(findFormDefinition(wrapper)).toBe(GROUP_PINNED_DEFINITION);
-      },
-    );
+      expect(findFormDefinition(wrapper)).toBe(GROUP_PINNED_DEFINITION);
+    });
 
-    itSkipVue3(
-      vue3Skip('pre-fills definition from latest version on explore namespace'),
-      async () => {
-        const { wrapper } = mountDuplicate({
-          provide: { ...EXPLORE_PROVIDE, isGlobalNamespace: true },
-          flow: exploreFlow,
-        });
-        await waitForPromises();
+    it('pre-fills definition from latest version on explore namespace', async () => {
+      const { wrapper } = await mountDuplicate({
+        provide: { ...EXPLORE_PROVIDE, isGlobalNamespace: true },
+        flow: exploreFlow,
+      });
+      await waitForPromises();
 
-        // eslint-disable-next-line jest/no-standalone-expect
-        expect(findFormDefinition(wrapper)).toBe(LATEST_DEFINITION);
-      },
-    );
+      expect(findFormDefinition(wrapper)).toBe(LATEST_DEFINITION);
+    });
   });
 
-  describe('Version alert + mutation', () => {
+  describe('Version alert button interactions', () => {
     const findAlert = (wrapper) => wrapper.findComponent(GlAlert);
     const findAlertButton = (wrapper) => findAlert(wrapper).find('button');
 
@@ -250,10 +243,10 @@ describe('Flow — version pinning integration', () => {
         baseVersionKey: VERSION_PINNED,
       });
 
-      const { wrapper } = mountShow({ provide: PROJECT_PROVIDE, versionProp });
+      const { wrapper } = await mountShow({ provide: PROJECT_PROVIDE, versionProp });
       await waitForPromises();
 
-      findAlert(wrapper).vm.$emit('secondaryAction');
+      findAlert(wrapper).vm.$emit('secondary-action');
 
       expect(visitUrl).toHaveBeenCalledWith('/explore/ai-catalog/flows/4', true);
     });
@@ -266,7 +259,7 @@ describe('Flow — version pinning integration', () => {
         baseVersionKey: VERSION_PINNED,
       });
 
-      const { wrapper } = mountShow({
+      const { wrapper } = await mountShow({
         provide: PROJECT_PROVIDE,
         versionProp,
         apolloHandlers: [
@@ -296,7 +289,7 @@ describe('Flow — version pinning integration', () => {
         baseVersionKey: VERSION_PINNED,
       });
 
-      const { wrapper, apolloProvider } = mountShow({
+      const { wrapper, apolloProvider } = await mountShow({
         provide: PROJECT_PROVIDE,
         versionProp,
         apolloHandlers: [

@@ -45,7 +45,8 @@ export default {
     :primary-button-text="$options.i18n.primaryText"
     :secondary-button-text="$options.i18n.secondaryText"
     :secondary-button-link="$options.docsPath"
-    @primaryAction="$emit('reload')"
+    data-testid="vsa-aggregating-warning"
+    @primary-action="$emit('reload')"
   >
     <p>{{ message }}</p>
     <p>{{ $options.i18n.nextUpdate }}</p>

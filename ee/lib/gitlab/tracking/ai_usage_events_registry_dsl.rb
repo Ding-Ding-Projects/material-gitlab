@@ -41,6 +41,14 @@ module Gitlab
         end
       end
 
+      def non_user_action_events(*names)
+        guard_present_feature!
+
+        names.each do |name|
+          @registered_events.fetch(name)[:non_user_action] = true
+        end
+      end
+
       def transformation(*names, &block)
         return unless block
 
@@ -58,10 +66,20 @@ module Gitlab
         events.transform_values { |options| options[:id] }
       end
 
+      def registered_user_action_events(feature = nil)
+        registered_events(feature).reject { |name, _id| non_user_action_event?(name) }
+      end
+
       def registered_transformations(event_name)
         return [] unless @registered_events
 
         @registered_events[event_name]&.fetch(:transformations)
+      end
+
+      def non_user_action_event?(event_name)
+        return false unless @registered_events && @registered_events[event_name]
+
+        @registered_events[event_name][:non_user_action] == true
       end
 
       def deprecated_event?(event_name)

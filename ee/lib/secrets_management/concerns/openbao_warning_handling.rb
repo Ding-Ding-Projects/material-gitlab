@@ -37,9 +37,13 @@ module SecretsManagement
 
         categories = categorize_openbao_warnings(warnings, method)
 
+        # The raw path ends in a user-chosen secret name, and neither Sentry's
+        # extra payload nor the log filter scrubs it: both match on key names.
+        operation = ::Gitlab::Instrumentation::Openbao.operation_for(endpoint)
+
         Gitlab::AppLogger.warn(
-          message: "[OpenBao] warnings",
-          endpoint: endpoint,
+          ::Labkit::Fields::LOG_MESSAGE => "[OpenBao] warnings",
+          operation: operation,
           namespace: namespace,
           warning_source: 'Openbao',
           safe_warnings: categories[:safe_warnings],
@@ -58,18 +62,13 @@ module SecretsManagement
 
         Gitlab::ErrorTracking.track_and_raise_exception(
           exception,
-          tags: {
-            component: "secrets_manager",
-            subsystem: "openbao",
-            endpoint: endpoint.to_s,
-            method: method&.to_s
-          },
-          extra: {
-            namespace: namespace,
-            safe_warnings: categories[:safe_warnings],
-            critical_warnings: categories[:critical_warnings],
-            unknown_warnings: categories[:unknown_warnings]
-          }
+          subsystem: "openbao",
+          operation: operation,
+          method: method&.to_s,
+          namespace: namespace,
+          safe_warnings: categories[:safe_warnings],
+          critical_warnings: categories[:critical_warnings],
+          unknown_warnings: categories[:unknown_warnings]
         )
       end
 

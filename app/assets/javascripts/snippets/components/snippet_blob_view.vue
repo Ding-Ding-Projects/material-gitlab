@@ -1,5 +1,7 @@
 <script>
 import GetBlobContent from 'shared_queries/snippet/snippet_blob_content.query.graphql';
+import { ERROR_POLICY_NONE } from '~/lib/graphql';
+import { getParameterByName } from '~/lib/utils/url_utility';
 
 import BlobContent from '~/blob/components/blob_content.vue';
 import BlobHeader from '~/blob/components/blob_header.vue';
@@ -7,8 +9,10 @@ import BlobHeader from '~/blob/components/blob_header.vue';
 import {
   SIMPLE_BLOB_VIEWER,
   RICH_BLOB_VIEWER,
+  BLOB_RENDER_ERRORS,
   BLOB_RENDER_EVENT_LOAD,
   BLOB_RENDER_EVENT_SHOW_SOURCE,
+  SNIPPET_EXPAND_MAX_SIZE,
 } from '~/blob/components/constants';
 
 export default {
@@ -20,6 +24,7 @@ export default {
   apollo: {
     blobContent: {
       query: GetBlobContent,
+      errorPolicy: ERROR_POLICY_NONE,
       variables() {
         return {
           ids: [this.snippet.id],
@@ -52,10 +57,18 @@ export default {
     },
   },
   data() {
+    const expanded =
+      getParameterByName('expanded') === 'true' &&
+      getParameterByName('path') === this.blob.path &&
+      this.blob.size < SNIPPET_EXPAND_MAX_SIZE;
+    const richViewer = this.blob?.richViewer;
+    const isSimpleViewerRequested = expanded && getParameterByName('viewer') === SIMPLE_BLOB_VIEWER;
+
     return {
       blobContent: '',
+      expanded,
       activeViewerType:
-        this.blob?.richViewer && !window.location.hash?.startsWith('#LC')
+        richViewer && !isSimpleViewerRequested && !window.location.hash?.startsWith('#LC')
           ? RICH_BLOB_VIEWER
           : SIMPLE_BLOB_VIEWER,
     };
@@ -66,7 +79,13 @@ export default {
     },
     viewer() {
       const { richViewer, simpleViewer } = this.blob;
-      return this.activeViewerType === RICH_BLOB_VIEWER ? richViewer : simpleViewer;
+      const viewer = this.activeViewerType === RICH_BLOB_VIEWER ? richViewer : simpleViewer;
+
+      if (this.expanded && viewer.renderError === BLOB_RENDER_ERRORS.REASONS.COLLAPSED.id) {
+        return { ...viewer, renderError: null };
+      }
+
+      return viewer;
     },
     hasRenderError() {
       return Boolean(this.viewer.renderError);
@@ -82,11 +101,9 @@ export default {
     },
     onContentUpdate(data) {
       const { path: blobPath } = this.blob;
-      const {
-        blobs: { nodes: dataBlobs },
-      } = data.snippets.nodes[0];
+      const dataBlobs = data.snippets.nodes[0]?.blobs?.nodes || [];
       const updatedBlobData = dataBlobs.find((blob) => blob.path === blobPath);
-      return updatedBlobData.richData || updatedBlobData.plainData;
+      return updatedBlobData?.richData || updatedBlobData?.plainData || '';
     },
   },
   BLOB_RENDER_EVENT_LOAD,

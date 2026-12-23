@@ -253,6 +253,22 @@ RSpec.describe Security::ScanResultPolicies::Rule, feature_category: :security_p
       end
     end
 
+    context 'with the sast_iac scanner' do
+      let(:scanners) { %w[sast_iac] }
+
+      it 'maps it to the sast report type' do
+        expect(scanner_configurations.map(&:type)).to eq(%w[sast])
+      end
+    end
+
+    context 'with the sast_iac scanner and scanner-level overrides' do
+      let(:scanners) { [{ 'type' => 'sast_iac', 'severity_levels' => %w[critical] }] }
+
+      it 'maps it to the sast report type' do
+        expect(scanner_configurations.map(&:type)).to eq(%w[sast])
+      end
+    end
+
     context 'with scanner-level is_malicious' do
       let(:scanners) do
         [
@@ -267,6 +283,23 @@ RSpec.describe Security::ScanResultPolicies::Rule, feature_category: :security_p
 
         expect(ds_config.is_malicious).to be true
         expect(cs_config.is_malicious).to be false
+      end
+    end
+
+    context 'with scanner-level dependency settings' do
+      let(:scanners) do
+        [
+          { 'type' => 'dependency_scanning', 'dependency_change' => 'introduced', 'dependency_type' => 'any' },
+          'sast'
+        ]
+      end
+
+      it 'reads the settings per scanner and maps any to nil', :aggregate_failures do
+        ds_config = scanner_configurations.find { |c| c.type == 'dependency_scanning' }
+        sast_config = scanner_configurations.find { |c| c.type == 'sast' }
+
+        expect(ds_config).to have_attributes(dependency_change: 'introduced', dependency_type: nil)
+        expect(sast_config).to have_attributes(dependency_change: nil, dependency_type: nil)
       end
     end
 
@@ -415,6 +448,32 @@ RSpec.describe Security::ScanResultPolicies::Rule, feature_category: :security_p
       end
 
       it { expect(has_scanner_overrides).to be false }
+    end
+
+    context 'when a scanner only has dependency settings' do
+      let(:scanners) do
+        [
+          { 'type' => 'dependency_scanning', 'dependency_change' => 'introduced' }
+        ]
+      end
+
+      it { expect(has_scanner_overrides).to be true }
+    end
+
+    context 'when dependency settings are any' do
+      let(:scanners) do
+        [
+          { 'type' => 'dependency_scanning', 'dependency_change' => 'any', 'dependency_type' => 'any' }
+        ]
+      end
+
+      it { expect(has_scanner_overrides).to be false }
+    end
+
+    context 'when a non-dependency attribute has the value any' do
+      let(:scanners) { [{ 'type' => 'sast', 'severity_levels' => 'any' }] }
+
+      it { expect(has_scanner_overrides).to be true }
     end
 
     context 'with legacy string format' do

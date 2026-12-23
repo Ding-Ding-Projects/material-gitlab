@@ -1,7 +1,8 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+description: View GitLab merge requests, branches, and commits for a Jira issue directly in the Jira development panel.
 title: Jira development panel
 ---
 
@@ -25,8 +26,8 @@ For an overview, see [Jira development panel integration](https://www.youtube.co
 
 {{< history >}}
 
-- Ability to delete branches [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/148712) in GitLab 17.1 [with a feature flag](../../administration/feature_flags/_index.md) named `jira_connect_remove_branches`. Disabled by default.
-- Ability to delete branches made [generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/158224) in GitLab 17.2. Feature flag `jira_connect_remove_branches` removed.
+- Branch deletion [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/148712) in GitLab 17.1 [with a feature flag](../../administration/feature_flags/_index.md) named `jira_connect_remove_branches`. Disabled by default.
+- Branch deletion [generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/158224) in GitLab 17.2. Feature flag `jira_connect_remove_branches` removed.
 
 {{< /history >}}
 
@@ -68,6 +69,14 @@ For the [GitLab for Jira Cloud app](connect-app.md), the following information i
 | Branch name                                 | Link to the branch<br>Link to the deployment          |
 | Commit message                              | Link to the commit<br>Link to the deployment from up to 2,000 commits after the last successful deployment to the environment |
 | [Jira Smart Commit](#jira-smart-commits)    | Custom comment, logged time, or workflow transition   |
+
+## Jira issue key limit
+
+Jira accepts at most 500 Jira issue keys for a single commit, branch, merge request, build, deployment, or feature flag.
+If GitLab extracts more than 500 distinct Jira issue keys from one of these entities, it sends only the first 500 to Jira.
+The remaining issue keys are not linked in the development panel.
+For deployments, GitLab prioritizes issue keys over commit and merge request associations when it truncates the list.
+This limit is set by Jira, not by GitLab.
 
 ## Jira Smart Commits
 

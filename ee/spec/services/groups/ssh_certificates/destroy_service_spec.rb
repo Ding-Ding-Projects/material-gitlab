@@ -22,7 +22,7 @@ RSpec.describe Groups::SshCertificates::DestroyService, '#execute', feature_cate
 
     it 'fails with validation error' do
       response = service.execute
-      expect(response.success?).to eq(false)
+      expect(response.success?).to be(false)
       expect(response.errors.first).to eq("SSH Certificate not found")
     end
   end
@@ -32,7 +32,7 @@ RSpec.describe Groups::SshCertificates::DestroyService, '#execute', feature_cate
 
     it 'fails with validation error' do
       response = service.execute
-      expect(response.success?).to eq(false)
+      expect(response.success?).to be(false)
       expect(response.errors.first).to eq("SSH Certificate not found")
     end
   end

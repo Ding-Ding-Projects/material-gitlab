@@ -22,7 +22,7 @@ module Terraform
     attr_reader :project, :current_user, :params
 
     def can_read_terraform_states?
-      current_user.can?(:read_terraform_state, project)
+      Ability.allowed?(current_user, :read_terraform_state, project)
     end
   end
 end

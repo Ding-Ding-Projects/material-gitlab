@@ -120,7 +120,7 @@ func GetOpts(apiResponse *api.Response) (*UploadOpts, error) {
 	}
 
 	objectStorageParams := apiResponse.RemoteObject.ObjectStorage
-	if opts.UseWorkhorseClient && objectStorageParams != nil {
+	if objectStorageParams != nil {
 		opts.ObjectStorageConfig.Provider = objectStorageParams.Provider
 		opts.ObjectStorageConfig.S3Config = objectStorageParams.S3Config
 		opts.ObjectStorageConfig.GoCloudConfig = objectStorageParams.GoCloudConfig
@@ -151,6 +151,11 @@ func (c *ObjectStorageConfig) IsAWS() bool {
 // IsAzure checks if the object storage provider is Azure Blob Storage.
 func (c *ObjectStorageConfig) IsAzure() bool {
 	return strings.EqualFold(c.Provider, "AzureRM")
+}
+
+// IsGoogle checks if the object storage provider is Google Cloud Storage.
+func (c *ObjectStorageConfig) IsGoogle() bool {
+	return strings.EqualFold(c.Provider, "Google")
 }
 
 // IsGoCloud checks if the object storage provider is configured to use GoCloud.

@@ -20,28 +20,36 @@ describe('AuditEventsApp', () => {
   });
 
   describe('tabs', () => {
-    it.each`
+    describe.each`
       isProject | showStreams | showTabs
       ${true}   | ${true}     | ${false}
       ${true}   | ${false}    | ${false}
       ${false}  | ${true}     | ${true}
       ${false}  | ${false}    | ${false}
     `(
-      'when isProject is $isProject and showStreams $showStreams then showTabs should be $showTabs',
+      'when isProject is $isProject and showStreams $showStreams',
       ({ isProject, showStreams, showTabs }) => {
-        createComponent({ isProject, showStreams });
+        beforeEach(() => {
+          createComponent({ isProject, showStreams });
+        });
 
-        expect(findTabs().exists()).toBe(showTabs);
+        it(`${showTabs ? 'shows' : 'does not show'} the tabs`, () => {
+          expect(findTabs().exists()).toBe(showTabs);
+        });
       },
     );
 
-    it('sends tracking data when the streaming tab is clicked', () => {
-      createComponent({ isProject: false, showStreams: true });
+    describe('when the streaming tab is clicked', () => {
+      beforeEach(() => {
+        createComponent({ isProject: false, showStreams: true });
 
-      findStreamsTab().vm.$emit('click');
+        findStreamsTab().vm.$emit('click');
+      });
 
-      expect(Tracking.event).toHaveBeenCalledWith(undefined, 'click_tab', {
-        label: 'audit_events_streams_tab',
+      it('sends tracking data', () => {
+        expect(Tracking.event).toHaveBeenCalledWith(undefined, 'click_tab', {
+          label: 'audit_events_streams_tab',
+        });
       });
     });
   });

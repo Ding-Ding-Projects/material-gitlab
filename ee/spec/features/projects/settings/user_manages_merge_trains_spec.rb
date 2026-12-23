@@ -40,7 +40,7 @@ RSpec.describe 'User manages merge trains option', :js, feature_category: :merge
     end
 
     it 'does not see the checkbox' do
-      expect(page).not_to have_css('#project_merge_trains_enabled')
+      expect(page).to have_no_css('#project_merge_trains_enabled')
     end
   end
 end

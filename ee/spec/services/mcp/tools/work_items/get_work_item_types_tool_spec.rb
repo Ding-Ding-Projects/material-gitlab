@@ -9,7 +9,7 @@ RSpec.describe Mcp::Tools::WorkItems::GetWorkItemTypesTool, feature_category: :m
   let_it_be(:custom_type) { create(:work_item_custom_type, namespace: root_group, name: 'Custom Feature') }
 
   let(:params) { { group_id: root_group.id.to_s } }
-  let(:tool) { described_class.new(current_user: user, params: params) }
+  let(:tool) { described_class.new(current_user: user, params: params, access_token: nil) }
 
   before_all do
     project.add_developer(user)

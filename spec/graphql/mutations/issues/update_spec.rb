@@ -35,18 +35,18 @@ RSpec.describe Mutations::Issues::Update, feature_category: :team_planning do
       }.merge(expected_attributes)
     end
 
-    subject { mutation.resolve(**mutation_params) }
+    subject(:result) { mutation.resolve(**mutation_params) }
 
     it_behaves_like 'permission level for issue mutation is correctly verified'
 
     context 'when the user can update the issue' do
-      before do
+      before_all do
         project.add_developer(current_user)
       end
 
       context 'when all attributes except timeEstimate are provided' do
         it 'updates issue with correct values' do
-          subject
+          result
 
           expect(issue.reload).to have_attributes(expected_attributes)
         end
@@ -56,7 +56,7 @@ RSpec.describe Mutations::Issues::Update, feature_category: :team_planning do
         it 'raises resource not available error' do
           mutation_params[:iid] = non_existing_record_iid
 
-          expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+          expect { result }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
         end
       end
 
@@ -70,7 +70,7 @@ RSpec.describe Mutations::Issues::Update, feature_category: :team_planning do
         end
 
         it 'sets the milestone correctly' do
-          subject
+          result
 
           expect(issue.reload.milestone).to eq(milestone)
         end
@@ -82,7 +82,7 @@ RSpec.describe Mutations::Issues::Update, feature_category: :team_planning do
         it 'changes the milestone correctly' do
           issue.update_column(:milestone_id, milestone.id)
 
-          expect { subject }.to change { issue.reload.milestone }.from(milestone).to(nil)
+          expect { result }.to change { issue.reload.milestone }.from(milestone).to(nil)
         end
       end
 
@@ -95,14 +95,14 @@ RSpec.describe Mutations::Issues::Update, feature_category: :team_planning do
           mutation_params.except!(:title, :description, :confidential, :due_date, :discussion_locked, :milestone_id)
           mutation_params[:add_label_ids] = []
 
-          expect { subject }.not_to change { issue.reload.milestone }
+          expect { result }.not_to change { issue.reload.milestone }
         end
 
         it 'does not clear the milestone when closing the issue' do
           mutation_params.except!(:title, :description, :confidential, :due_date, :discussion_locked, :milestone_id)
           mutation_params[:state_event] = 'close'
 
-          expect { subject }.not_to change { issue.reload.milestone }
+          expect { result }.not_to change { issue.reload.milestone }
         end
       end
 
@@ -112,14 +112,14 @@ RSpec.describe Mutations::Issues::Update, feature_category: :team_planning do
         it 'closes issue' do
           mutation_params[:state_event] = 'close'
 
-          expect { subject }.to change { issue.reload.state }.from('opened').to('closed')
+          expect { result }.to change { issue.reload.state }.from('opened').to('closed')
         end
 
         it 'reopens issue' do
           issue.close
           mutation_params[:state_event] = 'reopen'
 
-          expect { subject }.to change { issue.reload.state }.from('closed').to('opened')
+          expect { result }.to change { issue.reload.state }.from('closed').to('opened')
         end
       end
 
@@ -132,7 +132,7 @@ RSpec.describe Mutations::Issues::Update, feature_category: :team_planning do
           mutation_params[:add_label_ids] = [label_1.id, label_2.id]
           mutation_params[:remove_label_ids] = [project_label.id]
 
-          subject
+          result
 
           expect(issue.reload.labels).to match_array([label_1, label_2])
         end
@@ -140,7 +140,7 @@ RSpec.describe Mutations::Issues::Update, feature_category: :team_planning do
         it 'does not add label if label id is nil' do
           mutation_params[:add_label_ids] = [nil, label_2.id]
 
-          subject
+          result
 
           expect(issue.reload.labels).to match_array([project_label, label_2])
         end
@@ -148,7 +148,7 @@ RSpec.describe Mutations::Issues::Update, feature_category: :team_planning do
         it 'does not add label if label is not found' do
           mutation_params[:add_label_ids] = [external_label.id, label_2.id]
 
-          subject
+          result
 
           expect(issue.reload.labels).to match_array([project_label, label_2])
         end
@@ -163,7 +163,7 @@ RSpec.describe Mutations::Issues::Update, feature_category: :team_planning do
           mutation_params[:add_label_ids] = [label_1.id, label_2.id]
           mutation_params[:remove_label_ids] = [label_1.id]
 
-          subject
+          result
 
           expect(issue.reload.labels).to match_array([project_label, label_2])
         end
@@ -174,7 +174,7 @@ RSpec.describe Mutations::Issues::Update, feature_category: :team_planning do
 
             mutation_params[:label_ids] = [label_1.id, label_2.id]
 
-            subject
+            result
 
             expect(issue.reload.labels).to match_array([label_1, label_2])
           end
@@ -195,7 +195,7 @@ RSpec.describe Mutations::Issues::Update, feature_category: :team_planning do
         it 'changes the type of the issue' do
           mutation_params[:issue_type] = 'incident'
 
-          expect { subject }.to change { issue.reload.issue_type }.from('issue').to('incident')
+          expect { result }.to change { issue.reload.issue_type }.from('issue').to('incident')
         end
       end
 
@@ -211,7 +211,7 @@ RSpec.describe Mutations::Issues::Update, feature_category: :team_planning do
           it 'raises an argument error and changes are not applied' do
             expect { mutation.ready?(time_estimate: time_estimate) }
               .to raise_error(Gitlab::Graphql::Errors::ArgumentError, 'timeEstimate must be formatted correctly, for example `1h 30m`')
-            expect { subject }.not_to change { issue.reload.time_estimate }
+            expect { result }.not_to change { issue.reload.time_estimate }
           end
         end
 
@@ -222,7 +222,7 @@ RSpec.describe Mutations::Issues::Update, feature_category: :team_planning do
             expect { mutation.ready?(time_estimate: time_estimate) }
               .to raise_error(Gitlab::Graphql::Errors::ArgumentError,
                 'timeEstimate must be greater than or equal to zero. Remember that every new timeEstimate overwrites the previous value.')
-            expect { subject }.not_to change { issue.time_estimate }
+            expect { result }.not_to change { issue.time_estimate }
           end
         end
 
@@ -230,7 +230,7 @@ RSpec.describe Mutations::Issues::Update, feature_category: :team_planning do
           let(:time_estimate) { '0' }
 
           it 'resets the time estimate' do
-            expect { subject }.to change { issue.reload.time_estimate }.from(3600).to(0)
+            expect { result }.to change { issue.reload.time_estimate }.from(3600).to(0)
           end
         end
 
@@ -238,20 +238,23 @@ RSpec.describe Mutations::Issues::Update, feature_category: :team_planning do
           let(:time_estimate) { '1h 30m' }
 
           it 'updates the time estimate' do
-            expect { subject }.to change { issue.reload.time_estimate }.from(3600).to(5400)
+            expect { result }.to change { issue.reload.time_estimate }.from(3600).to(5400)
           end
 
           context 'when user is a guest' do
             let_it_be(:guest) { create(:user) }
             let(:current_user) { guest }
 
-            before do
-              issue.update!(author: guest)
+            before_all do
               project.add_guest(guest)
             end
 
+            before do
+              issue.update!(author: guest)
+            end
+
             it 'does not change time_estimate' do
-              expect { subject }.not_to change { issue.reload.time_estimate }
+              expect { result }.not_to change { issue.reload.time_estimate }
             end
           end
         end

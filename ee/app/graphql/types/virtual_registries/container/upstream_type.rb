@@ -8,6 +8,8 @@ module Types
         description 'Represents a container upstream registry.'
 
         authorize :read_virtual_registry
+        authorize_granular_token permissions: :read_container_virtual_registry_upstream, boundary: :group,
+          boundary_type: :group
         connection_type_class ::Types::CountableConnectionType
 
         implements Types::VirtualRegistries::UpstreamInterface

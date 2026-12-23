@@ -22,11 +22,11 @@ RSpec.describe 'User uploads metrics to incident', :js, feature_category: :incid
 
         within_testid('metrics-tab') do
           expect(page).to have_link('Metric image title', href: 'http://example.gitlab.com/')
-          expect(page).to have_selector('img', wait: 0)
+          expect(page).to have_css('img')
 
           find_by_testid('collapse-button').click
           expect(page).to have_link('Metric image title', href: 'http://example.gitlab.com/')
-          expect(page).not_to have_selector('img', wait: 0)
+          expect(page).to have_no_css('img')
         end
 
         update_metric_image
@@ -38,8 +38,8 @@ RSpec.describe 'User uploads metrics to incident', :js, feature_category: :incid
         delete_metric_image
 
         within_testid('metrics-tab') do
-          expect(page).not_to have_link('New metric image title', href: 'http://example.gitlab.com/new')
-          expect(page).not_to have_selector('img', wait: 0)
+          expect(page).to have_no_link('New metric image title', href: 'http://example.gitlab.com/new')
+          expect(page).to have_no_css('img', wait: 0)
         end
       end
 
@@ -85,7 +85,7 @@ RSpec.describe 'User uploads metrics to incident', :js, feature_category: :incid
       sign_in(user)
       visit project_issue_path(project, incident)
 
-      expect(page).not_to have_link(s_('Incident|Metrics'))
+      expect(page).to have_no_link(s_('Incident|Metrics'))
     end
   end
 end

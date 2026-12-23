@@ -1,33 +1,51 @@
 # @feature_category: artifact_registry
+#import "../fragments/repository_verdicts.fragment.graphql"
 
-query getArtifactRegistryArtifact(
+query getArtifactRegistryRepositoryArtifact(
   $organizationId: OrganizationsOrganizationID!
   $name: String!
   $artifactId: ID!
 ) {
   organization(id: $organizationId) {
     id
-    # `artifactId` repeats here because Apollo prunes only the @client field's own
-    # variables; on `image` and `package` alone it reaches the server unused and it
-    # rejects the query.
-    artifactRegistryRepository(name: $name, artifactId: $artifactId) @client {
+    artifactCentralRepository(name: $name) {
+      id
       name
       format
+      kind
+      # Asking the server for the repository puts `format` under the schema's control, and
+      # `format` decides which of these two answers and which shape the artifact renders under.
       image(id: $artifactId) {
         id
         name
       }
       package(id: $artifactId) {
-        ... on ArtifactRegistryMavenPackage {
+        ... on ArtifactCentralMavenPackageDetails {
           id
           groupId
           artifactId
         }
-        ... on ArtifactRegistryNpmPackage {
+        ... on ArtifactCentralNpmPackageDetails {
           id
           name
           scope
         }
+        ... on ArtifactCentralGoPackageDetails @gl_introduced(version: "19.7.0") {
+          id
+          path
+        }
+        ... on ArtifactCentralDebianPackageDetails @gl_introduced(version: "19.7.0") {
+          id
+          name
+        }
+        ... on ArtifactCentralRpmPackageDetails @gl_introduced(version: "19.7.0") {
+          id
+          name
+          architectures @gl_introduced(version: "19.8.0")
+        }
+      }
+      userPermissions {
+        ...ArtifactCentralRepositoryVerdicts
       }
     }
   }

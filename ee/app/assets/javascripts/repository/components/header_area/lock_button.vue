@@ -1,5 +1,4 @@
 <script>
-import Vue from 'vue';
 import {
   GlAvatar,
   GlAvatarLabeled,
@@ -8,37 +7,31 @@ import {
   GlDisclosureDropdown,
   GlIcon,
   GlModal,
-  GlToast,
   GlToastMixin,
 } from '@gitlab/ui';
 import { uniqueId } from 'lodash-es';
 import { sprintf, __ } from '~/locale';
 import { createAlert } from '~/alert';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import UsersCache from '~/lib/utils/users_cache';
+import { formatLocalTime } from '~/lib/utils/datetime/local_time';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
 import projectInfoQuery from 'ee_else_ce/repository/queries/project_info.query.graphql';
 import lockPathMutation from '~/repository/mutations/lock_path.mutation.graphql';
-
-Vue.use(GlToast);
+import eventHub from '~/repository/event_hub';
+import { LOCK_UPDATED_EVENT } from '~/repository/constants';
 
 export default {
   name: 'LockButton',
   i18n: {
-    lock: __('Lock'),
-    unlock: __('Unlock'),
     locked: __('Locked'),
-    cancel: __('Cancel'),
-    lockedBy: __('Locked by %{locker}'),
-    lockConfirmText: __('Are you sure you want to lock %{name}?'),
-    unlockConfirmText: __('Are you sure you want to unlock %{name}?'),
-    mutationError: __('An error occurred while editing lock information, please try again.'),
     byResourceType: {
       file: {
         unlockAction: __('Unlock file'),
         lockModalTitle: __('Lock file?'),
         unlockModalTitle: __('Unlock file?'),
+        lockConfirmText: __('Are you sure you want to lock the "%{name}" file?'),
+        unlockConfirmText: __('Are you sure you want to unlock the "%{name}" file?'),
         lockedToast: __('The file is locked.'),
         unlockedToast: __('The file is unlocked.'),
         noPermissionMessage: __('You do not have permission to unlock this file.'),
@@ -47,6 +40,8 @@ export default {
         unlockAction: __('Unlock directory'),
         lockModalTitle: __('Lock directory?'),
         unlockModalTitle: __('Unlock directory?'),
+        lockConfirmText: __('Are you sure you want to lock the "%{name}" directory?'),
+        unlockConfirmText: __('Are you sure you want to unlock the "%{name}" directory?'),
         lockedToast: __('The directory is locked.'),
         unlockedToast: __('The directory is unlocked.'),
         noPermissionMessage: __('You do not have permission to unlock this directory.'),
@@ -63,7 +58,7 @@ export default {
     GlModal,
     TimeAgoTooltip,
   },
-  mixins: [glFeatureFlagsMixin(), GlToastMixin],
+  mixins: [GlToastMixin],
   props: {
     isLocked: {
       type: Boolean,
@@ -114,11 +109,10 @@ export default {
   },
   computed: {
     showComponent() {
-      if (!this.glFeatures.repositoryLockInformation) return false;
       return this.isLocked || this.canCreateLock;
     },
     lockedByText() {
-      return sprintf(this.$options.i18n.lockedBy, { locker: this.lockUser?.name }, false);
+      return sprintf(__('Locked by %{locker}'), { locker: this.lockUser?.name }, false);
     },
     lockedAriaLabel() {
       return this.lockUser?.name ? this.lockedByText : this.$options.i18n.locked;
@@ -130,15 +124,15 @@ export default {
       return this.path.split('/').pop();
     },
     lockActionText() {
-      return this.isLocked ? this.$options.i18n.unlock : this.$options.i18n.lock;
+      return this.isLocked ? __('Unlock') : __('Lock');
     },
     modalTitle() {
       return this.isLocked ? this.resourceI18n.unlockModalTitle : this.resourceI18n.lockModalTitle;
     },
     lockConfirmText() {
       const template = this.isLocked
-        ? this.$options.i18n.unlockConfirmText
-        : this.$options.i18n.lockConfirmText;
+        ? this.resourceI18n.unlockConfirmText
+        : this.resourceI18n.lockConfirmText;
       return sprintf(template, { name: this.resourceName }, false);
     },
     modalActions() {
@@ -148,7 +142,7 @@ export default {
           attributes: { variant: 'confirm', 'data-testid': 'confirm-ok-button' },
         },
         cancel: {
-          text: this.$options.i18n.cancel,
+          text: __('Cancel'),
         },
       };
     },
@@ -184,7 +178,7 @@ export default {
             jobTitle: userData.job_title,
             organization: userData.organization,
             location: userData.location,
-            localTime: userData.local_time,
+            localTime: formatLocalTime(userData.local_time_iso8601, userData.local_time),
           };
         })
         .catch(() => {
@@ -202,8 +196,18 @@ export default {
             projectPath: this.projectPath,
             lock,
           },
+          update(cache, { data }) {
+            const project = data?.projectSetLocked?.project;
+            if (!project) return;
+
+            cache.evict({ id: cache.identify(project), fieldName: 'pathLocks' });
+            cache.gc();
+          },
           refetchQueries: [
-            { query: projectInfoQuery, variables: { projectPath: this.projectPath } },
+            {
+              query: projectInfoQuery,
+              variables: { projectPath: this.projectPath, path: this.path },
+            },
           ],
           awaitRefetchQueries: true,
         })
@@ -214,9 +218,14 @@ export default {
             return;
           }
           this.$toast.show(lock ? this.resourceI18n.lockedToast : this.resourceI18n.unlockedToast);
+          eventHub.$emit(LOCK_UPDATED_EVENT, { path: this.path, isLocked: lock });
         })
         .catch((error) => {
-          createAlert({ message: this.$options.i18n.mutationError, captureError: true, error });
+          createAlert({
+            message: __('An error occurred while editing lock information, please try again.'),
+            captureError: true,
+            error,
+          });
         })
         .finally(() => {
           this.isUpdating = false;
@@ -228,20 +237,15 @@ export default {
 
 <template>
   <div v-if="showComponent" class="gl-inline-flex">
-    <gl-button
-      v-if="!isLocked"
-      data-testid="lock-button"
-      icon="lock"
-      :loading="isUpdating"
-      @click="showModal"
-    >
-      {{ $options.i18n.lock }}
+    <gl-button v-if="!isLocked" data-testid="lock-button" :loading="isUpdating" @click="showModal">
+      {{ lockActionText }}
     </gl-button>
 
     <gl-disclosure-dropdown
       v-else
       data-testid="lock-disclosure"
       placement="bottom-end"
+      fluid-width
       @shown="fetchLockUserDetails"
     >
       <template #toggle="{ accessibilityAttributes }">
@@ -272,7 +276,7 @@ export default {
         </div>
       </template>
 
-      <div v-if="lockUser" class="gl-px-4 gl-py-3" data-testid="lock-user-card">
+      <div v-if="lockUser" class="gl-min-w-37 gl-px-4 gl-py-3" data-testid="lock-user-card">
         <div class="gl-mb-3">
           <gl-avatar-link :href="lockUser.webPath" data-testid="lock-user-link">
             <gl-avatar-labeled
@@ -293,7 +297,7 @@ export default {
       </div>
 
       <!-- Extra disclosure content, e.g. an upstream/downstream lock alert for directories -->
-      <slot name="disclosure-alert"></slot>
+      <slot name="disclosure-alert" />
 
       <template #footer>
         <div class="gl-px-4 gl-pb-4">
@@ -324,7 +328,7 @@ export default {
       @primary="toggleLock"
       @hide="hideModal"
     >
-      <p>
+      <p class="gl-break-anywhere">
         {{ lockConfirmText }}
       </p>
     </gl-modal>

@@ -13,7 +13,7 @@ RSpec.describe Gitlab::AvatarCache, :clean_gitlab_redis_cache do
     end
   end
 
-  let(:thing) { double("thing", avatar_path: avatar_path) }
+  let(:thing) { instance_double(User, avatar_path: avatar_path) }
   let(:avatar_path) { "/avatars/my_fancy_avatar.png" }
   let(:key) { described_class.send(:email_key, "foo@bar.com") }
 
@@ -25,7 +25,7 @@ RSpec.describe Gitlab::AvatarCache, :clean_gitlab_redis_cache do
 
   describe "#by_email" do
     it "writes a new value into the cache" do
-      expect(read(key, "20:2:true")).to eq(nil)
+      expect(read(key, "20:2:true")).to be_nil
 
       perform_fetch
 
@@ -62,7 +62,7 @@ RSpec.describe Gitlab::AvatarCache, :clean_gitlab_redis_cache do
   end
 
   describe "#delete_by_email" do
-    subject { described_class.delete_by_email(*emails) }
+    subject(:delete_by_email) { described_class.delete_by_email(*emails) }
 
     before do
       perform_fetch
@@ -80,9 +80,9 @@ RSpec.describe Gitlab::AvatarCache, :clean_gitlab_redis_cache do
       it "removes the email" do
         expect(read(key, "20:2:true")).to eq(avatar_path)
 
-        expect(subject).to eq(1)
+        expect(delete_by_email).to eq(1)
 
-        expect(read(key, "20:2:true")).to eq(nil)
+        expect(read(key, "20:2:true")).to be_nil
       end
     end
 
@@ -92,9 +92,9 @@ RSpec.describe Gitlab::AvatarCache, :clean_gitlab_redis_cache do
       it "removes the emails it finds" do
         expect(read(key, "20:2:true")).to eq(avatar_path)
 
-        expect(subject).to eq(1)
+        expect(delete_by_email).to eq(1)
 
-        expect(read(key, "20:2:true")).to eq(nil)
+        expect(read(key, "20:2:true")).to be_nil
       end
     end
 
@@ -108,7 +108,7 @@ RSpec.describe Gitlab::AvatarCache, :clean_gitlab_redis_cache do
           end
         end
 
-        described_class.delete_by_email(*(Array.new(1001) { |i| i }))
+        described_class.delete_by_email(*Array.new(1001) { |i| i })
       end
     end
   end

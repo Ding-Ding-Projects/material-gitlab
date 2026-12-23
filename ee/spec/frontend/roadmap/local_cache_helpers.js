@@ -1,8 +1,8 @@
 import localRoadmapSettingsQuery from 'ee/roadmap/queries/local_roadmap_settings.query.graphql';
 import { mockLocalRoadmapSettings } from 'ee_jest/roadmap/mock_data';
 
-export const setLocalSettingsInCache = (apolloProvider, settings = {}) => {
-  apolloProvider.clients.defaultClient.cache.writeQuery({
+const writeLocalSettings = (target, settings) => {
+  target.writeQuery({
     query: localRoadmapSettingsQuery,
     data: {
       localRoadmapSettings: {
@@ -12,6 +12,17 @@ export const setLocalSettingsInCache = (apolloProvider, settings = {}) => {
       },
     },
   });
+};
+
+export const setLocalSettingsInCache = (apolloProvider, settings = {}) => {
+  writeLocalSettings(apolloProvider.clients.defaultClient.cache, settings);
+};
+
+export const updateLocalSettingsInCache = (apolloProvider, settings) => {
+  const { defaultClient } = apolloProvider.clients;
+  const { localRoadmapSettings } = defaultClient.readQuery({ query: localRoadmapSettingsQuery });
+
+  writeLocalSettings(defaultClient, { ...localRoadmapSettings, ...settings });
 };
 
 export const expectPayload = (payload) => [

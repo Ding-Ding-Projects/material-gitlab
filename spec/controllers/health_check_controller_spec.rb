@@ -2,23 +2,23 @@
 
 require 'spec_helper'
 
-RSpec.describe HealthCheckController, :request_store, :use_clean_rails_memory_store_caching do
+RSpec.describe HealthCheckController, :request_store, :use_clean_rails_memory_store_caching, feature_category: :error_budgets do
   include StubENV
 
   let(:xml_response) { Hash.from_xml(response.body)['hash'] }
   let(:token) { Gitlab::CurrentSettings.health_check_access_token }
-  let(:whitelisted_ip) { '127.0.0.1' }
-  let(:not_whitelisted_ip) { '127.0.0.2' }
+  let(:allowlisted_ip) { '127.0.0.1' }
+  let(:not_allowlisted_ip) { '127.0.0.2' }
 
   before do
-    allow(Settings.monitoring).to receive(:ip_whitelist).and_return([whitelisted_ip])
+    allow(Settings.monitoring).to receive(:ip_whitelist).and_return([allowlisted_ip])
     stub_env('IN_MEMORY_APPLICATION_SETTINGS', 'false')
   end
 
   describe 'GET #index' do
-    context 'when services are up but accessed from outside whitelisted ips' do
+    context 'when services are up but accessed from outside allowlisted ips' do
       before do
-        allow(Gitlab::RequestContext.instance).to receive(:client_ip).and_return(not_whitelisted_ip)
+        allow(Gitlab::RequestContext.instance).to receive(:client_ip).and_return(not_allowlisted_ip)
       end
 
       it 'returns a not found page' do
@@ -46,9 +46,9 @@ RSpec.describe HealthCheckController, :request_store, :use_clean_rails_memory_st
       end
     end
 
-    context 'when services are up and accessed from whitelisted ips' do
+    context 'when services are up and accessed from allowlisted ips' do
       before do
-        allow(Gitlab::RequestContext.instance).to receive(:client_ip).and_return(whitelisted_ip)
+        allow(Gitlab::RequestContext.instance).to receive(:client_ip).and_return(allowlisted_ip)
       end
 
       it 'supports successful plaintext response' do
@@ -104,7 +104,7 @@ RSpec.describe HealthCheckController, :request_store, :use_clean_rails_memory_st
         before do
           allow(Gitlab::RequestContext.instance)
             .to receive(:client_ip)
-            .and_return("::ffff:#{whitelisted_ip}")
+            .and_return("::ffff:#{allowlisted_ip}")
         end
 
         it 'supports successful plaintext response' do
@@ -124,10 +124,10 @@ RSpec.describe HealthCheckController, :request_store, :use_clean_rails_memory_st
       end
     end
 
-    context 'when a service is down and an endpoint is accessed from whitelisted ip' do
+    context 'when a service is down and an endpoint is accessed from allowlisted ip' do
       before do
         allow(::HealthCheck).to receive(:include_error_in_response_body).and_return(true)
-        allow(Gitlab::RequestContext.instance).to receive(:client_ip).and_return(whitelisted_ip)
+        allow(Gitlab::RequestContext.instance).to receive(:client_ip).and_return(allowlisted_ip)
       end
 
       it 'supports failure plaintext response' do

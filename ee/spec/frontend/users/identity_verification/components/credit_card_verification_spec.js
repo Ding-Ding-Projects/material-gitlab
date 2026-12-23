@@ -50,7 +50,7 @@ describe('CreditCardVerification', () => {
         offerPhoneNumberExemption: true,
         ...provide,
       },
-      propsData: { completed: false, ...props },
+      propsData: props,
       stubs: {
         Zuora: stubComponent(Zuora, {
           methods: { submit: zuoraSubmitSpy },
@@ -245,20 +245,28 @@ describe('CreditCardVerification', () => {
       createComponent();
     });
 
-    it("is disabled when Zuora component emits 'loading' event with true", async () => {
-      findZuora().vm.$emit('loading', true);
+    describe("when Zuora component emits 'loading' event with true", () => {
+      beforeEach(async () => {
+        findZuora().vm.$emit('loading', true);
 
-      await nextTick();
+        await nextTick();
+      });
 
-      expect(findSubmitButton().props('disabled')).toBe(true);
+      it('is disabled', () => {
+        expect(findSubmitButton().props('disabled')).toBe(true);
+      });
     });
 
-    it("is not disabled when <Zuora /> emits 'loading' event with false", async () => {
-      findZuora().vm.$emit('loading', false);
+    describe("when <Zuora /> emits 'loading' event with false", () => {
+      beforeEach(async () => {
+        findZuora().vm.$emit('loading', false);
 
-      await nextTick();
+        await nextTick();
+      });
 
-      expect(findSubmitButton().props('disabled')).toBe(false);
+      it('is not disabled', () => {
+        expect(findSubmitButton().props('disabled')).toBe(false);
+      });
     });
   });
 
@@ -281,10 +289,14 @@ describe('CreditCardVerification', () => {
       expect(findPhoneExemptionLink().exists()).toBe(true);
     });
 
-    it('emits an `exemption-requested` event when clicking the link', () => {
-      findPhoneExemptionLink().vm.$emit('click');
+    describe('when clicking the link', () => {
+      beforeEach(() => {
+        findPhoneExemptionLink().vm.$emit('click');
+      });
 
-      expect(wrapper.emitted('exemption-requested')).toHaveLength(1);
+      it('emits an `exemption-requested` event', () => {
+        expect(wrapper.emitted('exemption-requested')).toHaveLength(1);
+      });
     });
   });
 

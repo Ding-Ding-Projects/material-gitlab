@@ -44,5 +44,11 @@ RSpec.describe Resolvers::Ml::ModelDetailResolver, feature_category: :mlops do
 
       it { is_expected.to be_nil }
     end
+
+    context 'when model is marked for deletion' do
+      let(:args) { { id: global_id_of(create(:ml_models, project: project, deleted_on: Time.current)) } }
+
+      it { is_expected.to be_nil }
+    end
   end
 end

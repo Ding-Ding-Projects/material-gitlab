@@ -40,9 +40,19 @@ module Types
       description: 'Details about which files were changed in the merge request.' do
       argument :path, GraphQL::Types::String, required: false, description: 'Specific file path.'
     end
+    field :diffs, null: true, calls_gitaly: true,
+      resolver: Resolvers::MergeRequests::DiffsResolver,
+      connection_extension: Gitlab::Graphql::Extensions::ForwardOnlyExternallyPaginatedArrayExtension,
+      experiment: { milestone: '19.4' },
+      description: 'Diffs of the merge request, including per-file patch text. Files whose content is ' \
+        'omitted because they exceed size limits are reported with the `collapsed` or `too_large` flags. ' \
+        'When a page exceeds the diff size limits, later files are omitted entirely and the connection ' \
+        '`overflow` field is set. Supports forward-only pagination. This field can only be resolved 10 ' \
+        'times in any single request.' do
+      extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 10
+    end
     field :discussions_with_activity, ::Types::Notes::DiscussionType.connection_type,
       null: false,
-      skip_type_authorization: [:read_note, :read_emoji],
       resolver: Resolvers::Notes::DiscussionsResolver,
       connection_extension: Gitlab::Graphql::Extensions::ForwardOnlyExternallyPaginatedArrayExtension,
       experiment: { milestone: '19.2' },
@@ -56,6 +66,10 @@ module Types
       scopes: [:api, :read_api, :ai_workflows]
     field :iid, GraphQL::Types::String, null: false,
       description: 'Internal ID of the merge request.'
+    field :lock_version, GraphQL::Types::Int, null: false,
+      experiment: { milestone: '19.7' },
+      description: 'Version of the title and description of the merge request, incremented when either changes. ' \
+        'Pass it as `lockVersion` when updating the merge request to detect concurrent edits.'
     field :merge_when_pipeline_succeeds, GraphQL::Types::Boolean, null: true,
       description: 'Indicates if the merge has been set to auto-merge.',
       deprecated: { reason: :renamed, replacement: 'MergeRequest.autoMergeEnabled', milestone: '17.11' }
@@ -85,6 +99,9 @@ module Types
       description: 'Target project of the merge request.'
     field :target_project_id, GraphQL::Types::Int, null: false,
       description: 'ID of the merge request target project.'
+    field :time_to_merge, GraphQL::Types::Int, null: true, complexity: 5,
+      description: 'Time in seconds from creation to merge. ' \
+        'Null if the merge request is not merged or its merge time was not recorded.'
     field :title, GraphQL::Types::String, null: false,
       description: 'Title of the merge request.',
       scopes: [:api, :read_api, :ai_workflows]
@@ -99,6 +116,10 @@ module Types
       description: 'Default squash commit message of the merge request.'
     field :diff_stats_summary, Types::DiffStatsSummaryType, null: true, calls_gitaly: true,
       description: 'Summary of which files were changed in the merge request.'
+    field :diffs_overflow, GraphQL::Types::Boolean, null: false,
+      experiment: { milestone: '19.7' },
+      description: 'Indicates the latest diff of the merge request exceeded the diff size limits when it was ' \
+        'saved. Changed files past the limits are not stored and are absent from `diffs`.'
     field :diverged_from_target_branch, GraphQL::Types::Boolean,
       null: false, calls_gitaly: true,
       method: :diverged_from_target_branch?,
@@ -128,7 +149,19 @@ module Types
 
     field :merge_after, ::Types::TimeType,
       null: true,
-      description: 'Date after which the merge request can be merged.'
+      description: 'Date and time after which the merge request can be merged.'
+    field :merge_before, ::Types::TimeType,
+      null: true,
+      description: 'Date and time before which the merge request can be merged.',
+      experiment: { milestone: '19.6' }
+    field :preparing, GraphQL::Types::Boolean, method: :preparing?, null: false,
+      description: 'Indicates if the merge request diff is still being created.'
+
+    field :merge_source, ::Types::MergeRequests::MergeSourceType,
+      null: true,
+      experiment: { milestone: '19.6' },
+      description: 'Merge request or pushed commit that caused the merge request to be marked as merged. ' \
+        'Null when the merge request is not merged, was merged in GitLab, or has no recorded source.'
 
     field :detailed_merge_status, ::Types::MergeRequests::DetailedMergeStatusEnum, null: true,
       calls_gitaly: true,
@@ -137,7 +170,6 @@ module Types
     field :mergeability_checks, [::Types::MergeRequests::MergeabilityCheckType],
       null: false,
       description: 'Status of all mergeability checks of the merge request.',
-      method: :all_mergeability_checks_results,
       experiment: { milestone: '16.5' },
       calls_gitaly: true
 
@@ -188,9 +220,22 @@ module Types
 
     field :head_pipeline, Types::Ci::PipelineType, null: true, method: :diff_head_pipeline,
       description: 'Pipeline running on the branch HEAD of the merge request.'
+    field :merge_pipeline, Types::Ci::PipelineType, null: true,
+      experiment: { milestone: '19.7' },
+      description: 'First pipeline created on the target branch for the merged commit, ' \
+        'excluding scheduled pipelines. Pipelines created later for the same commit do not replace it. ' \
+        'Null unless the merge request is merged. Can be requested for one merge request per request.' do
+      extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
+    end
     field :pipeline_creation_requests, [Types::Ci::PipelineCreation::RequestType],
       null: false,
-      description: 'Pipeline creation requests for the merge request.'
+      directives: granular_scope_directive(
+        permissions: [:read_merge_request, :read_pipeline], boundary: :project, boundary_type: :project
+      ),
+      # Non-nullable: return [] rather than null the parent MergeRequest
+      if_unauthorized: [].freeze,
+      description: 'Pipeline creation requests for the merge request. ' \
+        'Empty for a fine-grained token that cannot read the project pipelines.'
     field :pipelines,
       null: true,
       description: 'Pipelines for the merge request. Note: for performance reasons, ' \
@@ -202,13 +247,17 @@ module Types
       description: 'Other open merge requests in the same stack as this merge request, ' \
         'ordered from the top of the stack to the bottom. ' \
         'Returns null if this merge request is not part of a stack, or if the stack contains ' \
-        "more than #{::MergeRequests::StackFinder::MAX_STACK_SIZE} merge requests.",
+        "more than #{::MergeRequests::StackFinder::MAX_STACK_SIZE} merge requests. " \
+        "Returns an error when all `stack` fields in one request return more than " \
+        "#{Resolvers::MergeRequests::StackResolver::MAX_STACK_NODES} merge requests in total, " \
+        "counting at least one for each field.",
       resolver: Resolvers::MergeRequests::StackResolver
 
     field :assignees,
       type: Types::MergeRequests::AssigneeType.connection_type,
       null: true,
       complexity: 5,
+      max_page_size: ::Issuable::MAX_NUMBER_OF_ASSIGNEES_OR_REVIEWERS,
       description: 'Assignees of the merge request.'
     field :author, Types::MergeRequests::AuthorType, null: true,
       description: 'User who created the merge request.'
@@ -228,6 +277,26 @@ module Types
       description: 'Indicates if auto merge is enabled for the merge request.'
     field :commit_count, GraphQL::Types::Int, null: true, method: :commits_count,
       description: 'Number of commits in the merge request.'
+    field :conflict_files,
+      Types::MergeRequests::ConflictType.connection_type,
+      null: true,
+      calls_gitaly: true,
+      resolver: Resolvers::MergeRequests::ConflictsResolver,
+      experiment: { milestone: '19.4' },
+      description: 'Files with conflicts that prevent the merge request from being merged, ' \
+        'including raw Git conflict markers. Null unless the merge request cannot be merged ' \
+        'and the current user can push to the source branch. This field can only be resolved ' \
+        'once per request.' do
+      extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
+    end
+    field :conflict_status,
+      Types::MergeRequests::ConflictStatusEnum,
+      null: true,
+      calls_gitaly: true,
+      resolver: Resolvers::MergeRequests::ConflictStatusResolver,
+      experiment: { milestone: '19.4' },
+      description: 'Why conflict files are or are not available. Use alongside conflictFiles ' \
+        'to distinguish permission errors, unchecked mergeability, and missing branches.'
     field :conflicts, GraphQL::Types::Boolean, null: false, method: :cannot_be_merged?,
       description: 'Indicates if the merge request has conflicts.'
     field :milestone, Types::MilestoneType, null: true,
@@ -237,24 +306,36 @@ module Types
       null: true,
       complexity: 15,
       description: 'Participants in the merge request. This includes the author, ' \
-        'assignees, reviewers, and users mentioned in notes.',
-      resolver: Resolvers::Users::ParticipantsResolver
+        "assignees, reviewers, and users mentioned in notes. #{::Gitlab::Graphql::Limit::ParticipantFieldsRateLimit::DESCRIPTION}",
+      resolver: Resolvers::Users::ParticipantsResolver,
+      extensions: [::Gitlab::Graphql::Limit::ParticipantFieldsRateLimit]
     field :reference, GraphQL::Types::String, null: false, method: :to_reference,
       description: 'Internal reference of the merge request. Returned in shortened format by default.' do
       argument :full, GraphQL::Types::Boolean, required: false, default_value: false,
         description: 'Boolean option specifying whether the reference should be returned in full.'
     end
+    field :review_discussions,
+      null: false,
+      resolver: Resolvers::MergeRequests::ReviewDiscussionsResolver,
+      experiment: { milestone: '19.8' },
+      feature_category: :code_review_workflow,
+      description: 'Discussions that hold a note published in the given review, each with all of its notes. ' \
+        'Use it to read one review without paging through every discussion on the merge request.'
     field :reviewers,
       type: Types::MergeRequests::ReviewerType.connection_type,
       null: true,
       complexity: 5,
+      max_page_size: ::Issuable::MAX_NUMBER_OF_ASSIGNEES_OR_REVIEWERS,
       description: 'Users from whom a review has been requested.'
     field :subscribed, GraphQL::Types::Boolean, method: :subscribed?, null: false, complexity: 5,
-      description: 'Indicates if the currently logged in user is subscribed to the merge request.'
+      description: "Indicates if the currently logged in user is subscribed to the merge request. #{::Gitlab::Graphql::Limit::ParticipantFieldsRateLimit::DESCRIPTION}",
+      extensions: [::Gitlab::Graphql::Limit::ParticipantFieldsRateLimit]
     field :supports_lock_on_merge, GraphQL::Types::Boolean, null: false, method: :supports_lock_on_merge?,
       description: 'Indicates if the merge request supports locked labels.'
     field :task_completion_status, Types::TaskCompletionStatus, null: false,
-      description: Types::TaskCompletionStatus.description
+      description: Types::TaskCompletionStatus.description,
+      directives: granular_scope_directive(permissions: :read_merge_request, boundary: :project,
+        boundary_type: :project)
     field :time_estimate, GraphQL::Types::Int, null: false,
       description: 'Time estimate of the merge request.'
     field :total_time_spent, GraphQL::Types::Int, null: false,
@@ -271,8 +352,10 @@ module Types
       description: 'Selected auto merge strategy.'
     field :available_auto_merge_strategies, [GraphQL::Types::String], null: true, calls_gitaly: true,
       description: 'Array of available auto merge strategies.'
+    # Keep the complexity of the field from before it had a resolver: a page multiplier would raise it.
     field :commits, Types::Repositories::CommitType.connection_type, null: true,
-      calls_gitaly: true, description: 'Merge request commits.'
+      calls_gitaly: true, complexity: 2, description: 'Merge request commits.',
+      resolver: Resolvers::MergeRequests::CommitsResolver
     field :commits_without_merge_commits, Types::Repositories::CommitType.connection_type, null: true,
       calls_gitaly: true, description: 'Merge request commits excluding merge commits.'
     field :committers, Types::UserType.connection_type, null: true, complexity: 5,
@@ -299,6 +382,17 @@ module Types
                    [Project settings](https://docs.gitlab.com/user/project/merge_requests/squash_and_merge/#configure-squash-options-for-a-project)
                    may override this value. Use `squash_on_merge` instead to take project squash options into account.
       HEREDOC
+    field :squash_commit_message, GraphQL::Types::String, null: true, calls_gitaly: true,
+      experiment: { milestone: '19.6' },
+      description: 'Squash commit message GitLab uses if the merge request is merged now. ' \
+        'Returns `null` if `squashOnMerge` is `false`, or if the ' \
+        '`merge_request_squash_commit_message` feature flag is disabled. Uses the message saved ' \
+        'when auto-merge is set. Otherwise, uses the default squash commit message. ' \
+        'Before the merge request is merged, placeholders such as `%{merged_by}` render the user who ' \
+        'set auto-merge, or the user running the query. An immediate merge without a squash commit ' \
+        'message uses the default message instead of the one saved with auto-merge, unless the ' \
+        'merge request is rebased automatically before merging. For a merged merge request, this ' \
+        'message can differ from the message used for the squash commit.'
     field :squash_on_merge, GraphQL::Types::Boolean, null: false, method: :squash_on_merge?,
       description: 'Indicates if the merge request will be squashed when merged.'
     field :squash_read_only, GraphQL::Types::Boolean,
@@ -311,6 +405,11 @@ module Types
     field :award_emoji, Types::AwardEmojis::AwardEmojiType.connection_type,
       null: true,
       description: 'List of emoji reactions associated with the merge request.'
+
+    field :resource_label_events,
+      null: true,
+      description: 'Label events of the merge request.',
+      resolver: Resolvers::MergeRequests::ResourceLabelEventsResolver
 
     field :codequality_reports_comparer,
       type: ::Types::Security::CodequalityReportsComparerType,
@@ -372,6 +471,10 @@ module Types
       BatchLoaders::MergeRequestDiffSummaryBatchLoader.load_for(object)
     end
 
+    def diffs_overflow
+      object.merge_request_diff.overflow?
+    end
+
     def source_branch_protected
       object.source_project.present? && ProtectedBranch.protected?(object.source_project, object.source_branch)
     end
@@ -388,18 +491,18 @@ module Types
       object.default_squash_commit_message(user: current_user)
     end
 
+    def squash_commit_message
+      return unless Feature.enabled?(:merge_request_squash_commit_message, object.target_project)
+
+      object.squash_commit_message_on_merge(user: current_user)
+    end
+
     def available_auto_merge_strategies
       AutoMergeService.new(object.project, current_user).available_strategies(object)
     end
 
     def closed_at
       object.metrics&.latest_closed_at
-    end
-
-    def commits
-      object.commits(
-        load_from_gitaly: true
-      ).commits
     end
 
     def commits_without_merge_commits
@@ -420,8 +523,24 @@ module Types
       object.merge_schedule&.merge_after
     end
 
+    def merge_before
+      object.merge_schedule&.merge_before
+    end
+
+    def mergeability_checks
+      @mergeability_checks_results = object.all_mergeability_checks_results
+    end
+
+    # Resolved lazily so that `mergeability_checks`, which is eager, always runs
+    # first when a query selects both and its results can be reused here,
+    # whatever order the two fields appear in the document.
     def detailed_merge_status
-      ::MergeRequests::Mergeability::DetailedMergeStatusService.new(merge_request: object).execute
+      ::Gitlab::Graphql::Lazy.new do
+        ::MergeRequests::Mergeability::DetailedMergeStatusService.new(
+          merge_request: object,
+          precomputed_results: @mergeability_checks_results
+        ).execute
+      end
     end
 
     # This is temporary to fix a bug where `committers` is already loaded and memoized

@@ -4,20 +4,20 @@ require 'spec_helper'
 
 RSpec.describe Dast::Branch, :dynamic_analysis,
   feature_category: :dynamic_application_security_testing do
-  subject { described_class.new(dast_profile) }
+  subject(:branch) { described_class.new(dast_profile) }
 
   context 'when repository does not exist' do
     let_it_be_with_reload(:dast_profile) { create(:dast_profile) }
 
     describe '#name' do
       it 'returns nil' do
-        expect(subject.name).to be_nil
+        expect(branch.name).to be_nil
       end
     end
 
     describe '#exists' do
       it 'returns false' do
-        expect(subject.exists).to be(false)
+        expect(branch.exists).to be(false)
       end
     end
   end
@@ -27,13 +27,13 @@ RSpec.describe Dast::Branch, :dynamic_analysis,
 
     describe '#name' do
       it 'returns profile.branch_name' do
-        expect(subject.name).to eq(dast_profile.branch_name)
+        expect(branch.name).to eq(dast_profile.branch_name)
       end
     end
 
     context 'when branch exists' do
       it 'returns true' do
-        expect(subject.exists).to be(true)
+        expect(branch.exists).to be(true)
       end
     end
 
@@ -43,7 +43,7 @@ RSpec.describe Dast::Branch, :dynamic_analysis,
       end
 
       it 'returns false' do
-        expect(subject.exists).to be(false)
+        expect(branch.exists).to be(false)
       end
     end
   end

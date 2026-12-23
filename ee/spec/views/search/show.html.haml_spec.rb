@@ -10,7 +10,6 @@ RSpec.describe 'search/show', feature_category: :global_search do
       without_count?: false,
       advanced_search_enabled?: false,
       zoekt_enabled?: false,
-      zoekt_language_aggregations_enabled?: false,
       show_sort_dropdown?: false
     )
   end

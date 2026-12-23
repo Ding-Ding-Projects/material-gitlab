@@ -11,7 +11,7 @@ It is based on an [architecture design document](https://handbook.gitlab.com/han
 
 Migration testing is enabled in the [GitLab project](https://gitlab.com/gitlab-org/gitlab)
 for changes that add a new database migration. Trigger this job manually by running the
-`db:gitlabcom-database-testing` job within in `test` stage. To avoid wasting resources,
+`db:gitlabcom-database-testing` job within the `test` stage. To avoid wasting resources,
 only run this job when your MR is ready for review. Additionally, ensure that the MR has the "database" label for the pipeline to appear in the test stage.
 
 The job starts a pipeline on the [ops GitLab instance](https://ops.gitlab.net/).
@@ -21,7 +21,7 @@ When the pipeline starts, a bot notifies you with a comment in the merge request
 When it finishes, the comment gets updated with the test results.
 
 The comment contains testing information for both the `main` and `ci` databases.
-Each database tested has four sections which are described below.
+Each database tested has four sections, which are described below.
 
 ## Summary
 
@@ -31,6 +31,13 @@ The first section of the comment contains a summary of the test results, includi
 - **Migrations** - The time each migration took to complete, whether it was successful,
   and the increment in the size of the database.
 - **Runtime histogram** - Expand this section to see a histogram of query runtimes across all migrations.
+
+> [!note]
+> The pipeline runs migrations and sampled batches with a statement timeout of 120 seconds.
+> GitLab.com uses a statement timeout of 15 seconds.
+> A statement that takes between 15 and 120 seconds succeeds in the pipeline, and the sampled batches report no failure.
+> The same statement times out on GitLab.com.
+> Compare the query timings in the comment with the [timing guidelines](query_performance.md#timing-guidelines-for-queries), not only the job status.
 
 ## Migration details
 
@@ -45,7 +52,7 @@ The next section of the comment contains detailed information for each migration
 
 Occasionally, a migration shows a +8.00 KiB size increase, even if the migration was not
 expected to result in a size increase. Completing any migration adds a row to the
-`schema_migrations` table, which may require a new disk page to be created.
+`schema_migrations` table, which might require a new disk page to be created.
 If a new disk page is created, the size of the database will grow by exactly 8 KiB.
 
 ## Background migration details

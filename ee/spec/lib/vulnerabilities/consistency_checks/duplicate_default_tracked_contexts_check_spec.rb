@@ -7,6 +7,22 @@ RSpec.describe Vulnerabilities::ConsistencyChecks::DuplicateDefaultTrackedContex
 
   subject(:check) { described_class.new(project) }
 
+  describe '#consistent?' do
+    it 'returns false when secure_consistency_check_duplicate_contexts is enabled' do
+      expect(check.consistent?).to be(false)
+    end
+
+    context 'when secure_consistency_check_duplicate_contexts is disabled' do
+      before do
+        stub_feature_flags(secure_consistency_check_duplicate_contexts: false)
+      end
+
+      it 'returns true' do
+        expect(check.consistent?).to be(true)
+      end
+    end
+  end
+
   describe '#fix!' do
     context 'with locking' do
       let_it_be(:context1) do

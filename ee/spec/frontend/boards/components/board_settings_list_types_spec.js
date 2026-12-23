@@ -36,15 +36,16 @@ describe('BoardSettingsListTypes', () => {
       ListType.status,
     ];
 
-    it.each(listTypes)(
-      'renders the list type header label when list type is : `%s`',
-      (listType) => {
+    describe.each(listTypes)('when list type is : `%s`', (listType) => {
+      beforeEach(() => {
         createWrapper({ boardListType: listType });
+      });
 
+      it('renders the list type header label', () => {
         expect(findListTypeHeaderLabel().exists()).toBe(true);
         expect(findListTypeHeaderLabel().text()).toBe(ListTypeTitles[listType]);
-      },
-    );
+      });
+    });
   });
 
   describe('when boardListType is `status`', () => {

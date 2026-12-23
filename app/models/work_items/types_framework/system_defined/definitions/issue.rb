@@ -15,6 +15,7 @@ module WorkItems
                 crm_contacts
                 current_user_todos
                 custom_fields
+                decision_log
                 description
                 designs
                 development
@@ -25,16 +26,16 @@ module WorkItems
                 iteration
                 labels
                 linked_items
+                linked_resources
                 milestone
                 notes
                 notifications
                 participants
                 start_and_due_date
+                status
                 time_tracking
                 vulnerabilities
-                linked_resources
                 weight
-                status
               ]
             end
 

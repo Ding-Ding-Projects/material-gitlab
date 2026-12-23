@@ -4,11 +4,23 @@ import magnifyingGlassIllustrationUrl from '@gitlab/svgs/dist/illustrations/sear
 import pipelineIllustrationUrl from '@gitlab/svgs/dist/illustrations/milestone-sm.svg';
 import vulnerabilityIllustrationUrl from '@gitlab/svgs/dist/illustrations/scan-alert-sm.svg';
 import dependencyFirewallIllustrationUrl from '@gitlab/svgs/dist/illustrations/empty-state/empty-artifacts-sm.svg?url';
-import { GlBadge, GlButton, GlCard, GlIcon, GlSprintf, GlTooltipDirective } from '@gitlab/ui';
-import { mergeUrlParams } from '~/lib/utils/url_utility';
-import SafeHtml from '~/vue_shared/directives/safe_html';
+import {
+  GlAlert,
+  GlBadge,
+  GlButton,
+  GlCard,
+  GlIcon,
+  GlSkeletonLoader,
+  GlSprintf,
+  GlTooltipDirective,
+} from '@gitlab/ui';
+import { mergeUrlParams } from '@gitlab/frontend-utils';
 import { s__, __, n__ } from '~/locale';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+import { DEFAULT_FEATURES } from 'ee/security_orchestration/features';
+import {
+  POLICY_LIMITS_LOAD_ERROR,
+  securityPolicyLimitsMixin,
+} from 'ee/security_orchestration/security_policy_limits';
 import {
   DEPENDENCY_FIREWALL_POLICY_TYPE,
   POLICY_TYPE_COMPONENT_OPTIONS,
@@ -20,6 +32,7 @@ import {
 
 const i18n = {
   cancel: __('Cancel'),
+  limitsLoadError: POLICY_LIMITS_LOAD_ERROR,
   examples: __('Example'),
   selectPolicy: s__('SecurityOrchestration|Select policy'),
   malwareBadgeLabel: s__('SecurityOrchestration|New: Malware blocking'),
@@ -67,31 +80,28 @@ const i18n = {
 };
 
 export default {
+  name: 'PolicyTypeSelector',
   components: {
+    GlAlert,
     GlBadge,
     GlButton,
     GlCard,
     GlIcon,
+    GlSkeletonLoader,
     GlSprintf,
   },
   directives: {
-    SafeHtml,
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [glFeatureFlagsMixin()],
-  inject: [
-    'maxActiveScanExecutionPoliciesReached',
-    'maxActiveScanResultPoliciesReached',
-    'maxActivePipelineExecutionPoliciesReached',
-    'maxActiveVulnerabilityManagementPoliciesReached',
-    'maxScanExecutionPoliciesAllowed',
-    'maxScanResultPoliciesAllowed',
-    'maxPipelineExecutionPoliciesAllowed',
-    'maxVulnerabilityManagementPoliciesAllowed',
-    'policiesPath',
-  ],
+  mixins: [securityPolicyLimitsMixin()],
+  inject: {
+    policiesPath: {},
+    features: { default: () => DEFAULT_FEATURES },
+  },
   computed: {
     policies() {
+      const limits = this.securityPolicyLimits;
+
       return [
         {
           text: POLICY_TYPE_COMPONENT_OPTIONS.approval.text.toLowerCase(),
@@ -100,9 +110,9 @@ export default {
           description: i18n.scanResultPolicyDesc,
           example: i18n.scanResultPolicyExample,
           imageSrc: shieldCheckIllustrationUrl,
-          hasMax: this.maxActiveScanResultPoliciesReached,
-          maxPoliciesAllowed: this.maxScanResultPoliciesAllowed,
-          badge: Boolean(this.glFeatures.securityPoliciesMalwareAttribute),
+          hasMax: Boolean(limits?.approval?.maxActiveReached),
+          maxPoliciesAllowed: limits?.approval?.maxAllowed,
+          badge: true,
         },
         {
           text: POLICY_TYPE_COMPONENT_OPTIONS.scanExecution.text.toLowerCase(),
@@ -111,8 +121,8 @@ export default {
           description: i18n.scanExecutionPolicyDesc,
           example: i18n.scanExecutionPolicyExample,
           imageSrc: magnifyingGlassIllustrationUrl,
-          hasMax: this.maxActiveScanExecutionPoliciesReached,
-          maxPoliciesAllowed: this.maxScanExecutionPoliciesAllowed,
+          hasMax: Boolean(limits?.scanExecution?.maxActiveReached),
+          maxPoliciesAllowed: limits?.scanExecution?.maxAllowed,
         },
         {
           text: POLICY_TYPE_COMPONENT_OPTIONS.pipelineExecution.text.toLowerCase(),
@@ -121,8 +131,8 @@ export default {
           description: i18n.pipelineExecutionPolicyDesc,
           example: i18n.pipelineExecutionPolicyExample,
           imageSrc: pipelineIllustrationUrl,
-          hasMax: this.maxActivePipelineExecutionPoliciesReached,
-          maxPoliciesAllowed: this.maxPipelineExecutionPoliciesAllowed,
+          hasMax: Boolean(limits?.pipelineExecution?.maxActiveReached),
+          maxPoliciesAllowed: limits?.pipelineExecution?.maxAllowed,
         },
         {
           text: POLICY_TYPE_COMPONENT_OPTIONS.vulnerabilityManagement.text.toLowerCase(),
@@ -131,10 +141,10 @@ export default {
           description: i18n.vulnerabilityManagementPolicyDesc,
           example: i18n.vulnerabilityManagementPolicyExample,
           imageSrc: vulnerabilityIllustrationUrl,
-          hasMax: this.maxActiveVulnerabilityManagementPoliciesReached,
-          maxPoliciesAllowed: this.maxVulnerabilityManagementPoliciesAllowed,
+          hasMax: Boolean(limits?.vulnerabilityManagement?.maxActiveReached),
+          maxPoliciesAllowed: limits?.vulnerabilityManagement?.maxAllowed,
         },
-        ...(this.glFeatures.dependencyFirewallPhase1
+        ...(this.features.dependency_firewall_access
           ? [
               {
                 text: POLICY_TYPE_COMPONENT_OPTIONS.dependencyFirewall.text.toLowerCase(),
@@ -164,7 +174,27 @@ export default {
 </script>
 <template>
   <div class="gl-mb-4">
+    <gl-alert
+      v-if="securityPolicyLimitsFailed"
+      class="gl-mb-4"
+      variant="warning"
+      :dismissible="false"
+      data-testid="policy-limits-alert"
+    >
+      {{ $options.i18n.limitsLoadError }}
+    </gl-alert>
+    <!-- Until the limits settle, a card could render unlocked and then lock. -->
     <div
+      v-if="!securityPolicyLimitsSettled"
+      class="gl-mb-4 gl-grid gl-gap-6 @md/panel:gl-grid-cols-2"
+      data-testid="policy-type-skeletons"
+    >
+      <gl-card v-for="option in policies" :key="option.title" body-class="gl-p-6">
+        <gl-skeleton-loader />
+      </gl-card>
+    </div>
+    <div
+      v-else
       class="gl-mb-4 gl-grid gl-gap-6 @md/panel:gl-grid-cols-2"
       data-testid="policy-selection-wizard"
     >

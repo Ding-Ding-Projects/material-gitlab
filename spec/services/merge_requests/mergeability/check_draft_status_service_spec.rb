@@ -16,7 +16,7 @@ RSpec.describe MergeRequests::Mergeability::CheckDraftStatusService, feature_cat
     let(:result) { check_draft_status.execute }
 
     before do
-      expect(merge_request).to receive(:draft?).and_return(draft)
+      allow(merge_request).to receive(:draft?).and_return(draft)
     end
 
     context 'when the merge request is a draft' do
@@ -25,6 +25,7 @@ RSpec.describe MergeRequests::Mergeability::CheckDraftStatusService, feature_cat
       it 'returns a check result with status failed' do
         expect(result.status).to eq Gitlab::MergeRequests::Mergeability::CheckResult::FAILED_STATUS
         expect(result.payload[:identifier]).to eq(:draft_status)
+        expect(merge_request).to have_received(:draft?).once
       end
     end
 
@@ -33,6 +34,7 @@ RSpec.describe MergeRequests::Mergeability::CheckDraftStatusService, feature_cat
 
       it 'returns a check result with status success' do
         expect(result.status).to eq Gitlab::MergeRequests::Mergeability::CheckResult::SUCCESS_STATUS
+        expect(merge_request).to have_received(:draft?).once
       end
     end
   end

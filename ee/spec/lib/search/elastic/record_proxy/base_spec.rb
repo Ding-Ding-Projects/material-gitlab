@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe Search::Elastic::RecordProxy::Base, feature_category: :global_search do
   let(:mock_record_class) { Class.new { attr_accessor :id, :name, :status, :custom_method, :error_method } }

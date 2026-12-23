@@ -1,3 +1,4 @@
+# @feature_category: team_planning
 query contactsCountByState($groupFullPath: ID!, $searchTerm: String) {
   group(fullPath: $groupFullPath) {
     __typename

@@ -111,7 +111,6 @@ describe('ProjectsTable component', () => {
           template: '<div>add-framework-stub</div>',
         }),
         CreateForm: true,
-        EditForm: true,
         GlModal: GlModalStub,
       },
       mocks: {
@@ -129,14 +128,25 @@ describe('ProjectsTable component', () => {
       expect(findTable().text()).not.toContain('No projects found');
     });
 
-    it('renders the empty state when no projects found', () => {
-      wrapper = createComponent({ projects: [], isLoading: false });
+    it('disables the select all checkbox while loading', () => {
+      wrapper = createComponent({ projects: [], isLoading: true });
 
-      const emptyState = findEmptyState();
+      expect(findSelectAllCheckbox().find('input').element.disabled).toBe(true);
+    });
 
-      expect(findLoadingIcon().exists()).toBe(false);
-      expect(emptyState.exists()).toBe(true);
-      expect(emptyState.text()).toBe('No projects found');
+    describe('when no projects found', () => {
+      let emptyState;
+
+      beforeEach(() => {
+        wrapper = createComponent({ projects: [], isLoading: false });
+        emptyState = findEmptyState();
+      });
+
+      it('renders the empty state', () => {
+        expect(findLoadingIcon().exists()).toBe(false);
+        expect(emptyState.exists()).toBe(true);
+        expect(emptyState.text()).toBe('No projects found');
+      });
     });
 
     it('has the correct table headers', () => {
@@ -202,14 +212,19 @@ describe('ProjectsTable component', () => {
         );
       });
 
-      it('does not render alert for sub group when there are frameworks', async () => {
-        wrapper = await createComponent({
-          projects,
-          isLoading: false,
-          groupPath: 'sub-group-path',
+      describe('when there are frameworks', () => {
+        beforeEach(async () => {
+          wrapper = await createComponent({
+            projects,
+            isLoading: false,
+            groupPath: 'sub-group-path',
+          });
+          await waitForPromises();
         });
-        await waitForPromises();
-        expect(findNoFrameworksAlert().exists()).toBe(false);
+
+        it('does not render alert for sub group', () => {
+          expect(findNoFrameworksAlert().exists()).toBe(false);
+        });
       });
     });
 
@@ -218,43 +233,58 @@ describe('ProjectsTable component', () => {
         expect(findSelectAllCheckbox().exists()).toBe(true);
       });
 
-      it('renders empty state when no rows are selected', () => {
-        expect(findSelectAllCheckbox().find('input').element.checked).toBe(false);
+      it('enables the select all checkbox once the projects are loaded', () => {
+        expect(findSelectAllCheckbox().find('input').element.disabled).toBe(false);
       });
 
-      it('renders indeterminate state when not all rows are selected', async () => {
-        await selectRow(0);
-
-        expect(findSelectAllCheckbox().props('indeterminate')).toBe(true);
+      describe('when no rows are selected', () => {
+        it('renders empty state', () => {
+          expect(findSelectAllCheckbox().find('input').element.checked).toBe(false);
+        });
       });
 
-      it('does not render indeterminate state when all rows are selected', async () => {
-        for (let i = 0; i < projects.length; i += 1) {
-          // eslint-disable-next-line no-await-in-loop
-          await selectRow(i);
-        }
+      describe('when not all rows are selected', () => {
+        beforeEach(async () => {
+          await selectRow(0);
+        });
 
-        expect(findSelectAllCheckbox().props('indeterminate')).toBe(false);
+        it('renders indeterminate state', () => {
+          expect(findSelectAllCheckbox().props('indeterminate')).toBe(true);
+        });
       });
 
-      it('renders checked state when all rows are selected', async () => {
-        for (let i = 0; i < projects.length; i += 1) {
-          // eslint-disable-next-line no-await-in-loop
-          await selectRow(i);
-        }
+      describe('when all rows are selected', () => {
+        beforeEach(async () => {
+          for (let i = 0; i < projects.length; i += 1) {
+            // eslint-disable-next-line no-await-in-loop
+            await selectRow(i);
+          }
+        });
 
-        expect(findSelectAllCheckbox().find('input').element.checked).toBe(true);
+        it('does not render indeterminate state', () => {
+          expect(findSelectAllCheckbox().props('indeterminate')).toBe(false);
+        });
+
+        it('renders checked state', () => {
+          expect(findSelectAllCheckbox().find('input').element.checked).toBe(true);
+        });
       });
 
-      it('clears selection when clicking checkbox in indeterminate state', async () => {
-        await selectRow(0);
-        await findSelectAllCheckbox().find('label').trigger('click');
+      describe('when clicking checkbox in indeterminate state', () => {
+        beforeEach(async () => {
+          await selectRow(0);
+          await findSelectAllCheckbox().find('label').trigger('click');
+          await waitForPromises();
+        });
 
-        expect(findSelectedRows()).toHaveLength(0);
+        it('clears selection', () => {
+          expect(findSelectedRows()).toHaveLength(0);
+        });
       });
 
       it('selects all rows', async () => {
         await findSelectAllCheckbox().find('label').trigger('click');
+        await waitForPromises();
 
         expect(findSelectedRows()).toHaveLength(projects.length);
       });
@@ -287,6 +317,14 @@ describe('ProjectsTable component', () => {
       }
       expect(projectPath).toBe(`${groupPath}/project${idx}`);
       expect(framework).toContain(expectedFrameworkName);
+    });
+
+    it('links each project name to the project `webPath`', () => {
+      const hrefs = wrapper
+        .findAllByTestId('project-name-link')
+        .wrappers.map((link) => link.attributes('href'));
+
+      expect(hrefs).toEqual(projects.map((project) => project.webPath));
     });
 
     function itCallsUpdateFrameworksMutation(operations) {
@@ -416,17 +454,21 @@ describe('ProjectsTable component', () => {
         expect(GlModalStub.methods.show).toHaveBeenCalled();
       });
 
-      it('when create modal successfully creates framework calls mutation on selected project', () => {
+      describe('when create modal successfully creates framework', () => {
         const NEW_FRAMEWORK = { id: 'new-framework-id' };
 
-        findCreateModal()
-          .findComponent(CreateForm)
-          .vm.$emit('success', { framework: NEW_FRAMEWORK });
+        beforeEach(() => {
+          findCreateModal()
+            .findComponent(CreateForm)
+            .vm.$emit('success', { framework: NEW_FRAMEWORK });
+        });
 
-        expect(updateComplianceFrameworkMockResponse).toHaveBeenCalledTimes(1);
-        expect(updateComplianceFrameworkMockResponse).toHaveBeenCalledWith({
-          projectId: projects[ROW_WITHOUT_FRAMEWORK_IDX].id,
-          complianceFrameworkIds: [NEW_FRAMEWORK.id],
+        it('calls mutation on selected project', () => {
+          expect(updateComplianceFrameworkMockResponse).toHaveBeenCalledTimes(1);
+          expect(updateComplianceFrameworkMockResponse).toHaveBeenCalledWith({
+            projectId: projects[ROW_WITHOUT_FRAMEWORK_IDX].id,
+            complianceFrameworkIds: [NEW_FRAMEWORK.id],
+          });
         });
       });
 

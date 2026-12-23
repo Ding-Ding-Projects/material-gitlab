@@ -353,6 +353,38 @@ RSpec.describe Gitlab::ImportExport::Project::TreeRestorer, :clean_gitlab_redis_
 
         expect(event.action).to eq('add')
         expect(event.iteration).to eq(iteration)
+        expect(issue.iteration).to eq(iteration)
+      end
+
+      it 'does not log an invalid iterations cadence relation' do
+        create(:iteration, iid: 5, start_date: '2022-08-15', due_date: '2022-08-21', iterations_cadence: cadence)
+        allow(shared.logger).to receive(:warn).and_call_original
+
+        restored_project_json
+
+        expect(shared.logger).not_to have_received(:warn).with(hash_including(relation_key: 'iterations_cadence'))
+      end
+
+      it 'does not validate the existing cadence it only references' do
+        create(:iteration, iid: 5, start_date: '2022-08-15', due_date: '2022-08-21', iterations_cadence: cadence)
+        # Simulate a legacy cadence that is already invalid in the destination group.
+        cadence.update_columns(automatic: true, start_date: nil)
+        allow(shared.logger).to receive(:warn).and_call_original
+
+        restored_project_json
+
+        expect(issue.iteration).not_to be_nil
+        expect(shared.logger).not_to have_received(:warn).with(hash_including(relation_key: 'iterations_cadence'))
+      end
+
+      it 'does not log iteration not found when the iteration is found' do
+        create(:iteration, iid: 5, start_date: '2022-08-15', due_date: '2022-08-21', iterations_cadence: cadence)
+        allow(::Import::Framework::Logger).to receive(:warn).and_call_original
+
+        restored_project_json
+
+        expect(::Import::Framework::Logger).not_to have_received(:warn)
+          .with(hash_including(message: '[Project/Group Import] Iteration not found, dropping iteration link'))
       end
 
       context 'when iterations cadence does not match' do
@@ -365,11 +397,33 @@ RSpec.describe Gitlab::ImportExport::Project::TreeRestorer, :clean_gitlab_redis_
         end
       end
 
+      context 'when the cadence matches but the iteration does not' do
+        it 'imports the issue without an iteration and logs the dropped link' do
+          create(:iteration, iid: 6, start_date: '2022-08-22', due_date: '2022-08-28', iterations_cadence: cadence)
+          allow(::Import::Framework::Logger).to receive(:warn).and_call_original
+
+          restored_project_json
+
+          expect(issue.iteration).to be_nil
+          expect(::Import::Framework::Logger).to have_received(:warn)
+            .with(hash_including(message: '[Project/Group Import] Iteration not found, dropping iteration link', iteration_iid: 5))
+            .at_least(:once)
+        end
+      end
+
       context 'when iteration could not be found' do
-        it 'does not restore iteration events' do
+        it 'imports the issue without an iteration or iteration events' do
+          allow(shared.logger).to receive(:warn).and_call_original
+          allow(::Import::Framework::Logger).to receive(:warn).and_call_original
+
           expect { restored_project_json }.not_to change { ResourceIterationEvent.count }
 
+          expect(issue.iteration).to be_nil
           expect(issue.resource_iteration_events.count).to eq(0)
+          expect(shared.logger).not_to have_received(:warn).with(hash_including(relation_key: 'iterations_cadence'))
+          expect(::Import::Framework::Logger).to have_received(:warn)
+            .with(hash_including(message: '[Project/Group Import] Iteration not found, dropping iteration link', iteration_iid: 5))
+            .at_least(:once)
         end
       end
     end
@@ -468,6 +522,7 @@ RSpec.describe Gitlab::ImportExport::Project::TreeRestorer, :clean_gitlab_redis_
       allow_next_instance_of(Gitlab::Git::Repository) do |instance|
         allow(instance).to receive(:create_branch)
       end
+      allow(::Projects::ImportExport::AfterImportCiPipelinesWorker).to receive(:perform_async)
 
       project_tree_restorer = described_class.new(user: @user, shared: @shared, project: @project)
 

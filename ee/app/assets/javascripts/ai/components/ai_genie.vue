@@ -1,9 +1,7 @@
 <script>
 import { debounce } from 'lodash-es';
 import { GlButton, GlTooltipDirective } from '@gitlab/ui';
-import SafeHtml from '~/vue_shared/directives/safe_html';
 import LineHighlighter from '~/blob/line_highlighter';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import {
   i18n,
   AI_GENIE_DEBOUNCE,
@@ -22,10 +20,8 @@ export default {
     GlButton,
   },
   directives: {
-    SafeHtml,
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [glFeatureFlagsMixin()],
   provide() {
     return {
       trackingEventName: EXPLAIN_CODE_TRACKING_EVENT_NAME,
@@ -62,17 +58,18 @@ export default {
     this.debouncedSelectionChangeHandler = debounce(this.handleSelectionChange, AI_GENIE_DEBOUNCE);
   },
   mounted() {
-    this.lineHighlighter = new LineHighlighter();
+    this.lineHighlighter = new LineHighlighter({ router: this.$router });
     document.addEventListener('selectionchange', this.debouncedSelectionChangeHandler);
   },
-  beforeDestroy() {
+  beforeUnmount() {
     document.removeEventListener('selectionchange', this.debouncedSelectionChangeHandler);
   },
   methods: {
     handleSelectionChange() {
       this.container = document.querySelector(this.containerSelector);
       if (!this.container) {
-        throw new Error(this.$options.i18n.GENIE_NO_CONTAINER_ERROR);
+        this.shouldShowButton = false;
+        return;
       }
       const selection = window.getSelection();
       this.shouldShowButton = this.isWithinContainer(selection) && this.setPosition(selection);

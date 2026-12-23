@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'layouts/header/_read_only_banner' do
+RSpec.describe 'layouts/header/_read_only_banner', feature_category: :geo_replication do
   include EE::GeoHelpers
 
   let_it_be(:geo_primary) { create(:geo_node, :primary) }
@@ -16,7 +16,7 @@ RSpec.describe 'layouts/header/_read_only_banner' do
     it 'do not includes button to visit primary node' do
       render
 
-      expect(rendered).not_to have_link 'Go to the primary site'
+      expect(rendered).to have_no_link 'Go to the primary site'
     end
   end
 

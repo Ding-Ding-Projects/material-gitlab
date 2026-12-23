@@ -45,20 +45,6 @@ module QA
 
       alias_method :full_path, :path_with_namespace
 
-      def sandbox_path
-        return '' if personal_namespace || !group.respond_to?(:sandbox)
-
-        "#{group.sandbox.path}/"
-      end
-
-      attribute :repository_ssh_location do
-        Page::Project::Show.perform(&:repository_clone_ssh_location)
-      end
-
-      attribute :repository_http_location do
-        Page::Project::Show.perform(&:repository_clone_http_location)
-      end
-
       def initialize
         @add_name_uuid = true
         @description = 'My awesome project'
@@ -71,6 +57,20 @@ module QA
         @import_wait_duration = 60
 
         self.name = "the_awesome_project"
+      end
+
+      def sandbox_path
+        return '' if personal_namespace || !group.respond_to?(:sandbox)
+
+        "#{group.sandbox.path}/"
+      end
+
+      attribute :repository_ssh_location do
+        Page::Project::Show.perform(&:repository_clone_ssh_location)
+      end
+
+      attribute :repository_http_location do
+        Page::Project::Show.perform(&:repository_clone_http_location)
       end
 
       def name=(raw_name)
@@ -263,7 +263,10 @@ module QA
         post_body[:template_name] = @template_name if @template_name
 
         # Use experimental SHA256 support https://gitlab.com/groups/gitlab-org/-/epics/794
-        post_body[:repository_object_format] = 'sha256' if Runtime::Env.use_sha256_repository_object_storage
+        # A template's repository keeps the template's format, so the request is rejected there.
+        if Runtime::Env.use_sha256_repository_object_storage && !@template_name
+          post_body[:repository_object_format] = 'sha256'
+        end
 
         post_body
       end
@@ -295,7 +298,7 @@ module QA
       def has_file?(file_path)
         response = repository_tree
 
-        raise ResourceNotFoundError, (response[:message]).to_s if response.is_a?(Hash) && response.has_key?(:message)
+        raise ResourceNotFoundError, response[:message].to_s if response.is_a?(Hash) && response.has_key?(:message)
 
         response.any? { |file| file[:path] == file_path }
       end
@@ -322,6 +325,8 @@ module QA
         end
       end
 
+      # Default for new projects is `no_one_allowed`. A trigger job passes forwarded variables to a
+      # multi-project downstream pipeline as pipeline variables, so that project needs at least `developer`.
       def change_pipeline_variables_minimum_override_role(new_role)
         response = put(request_url(api_put_path), ci_pipeline_variables_minimum_override_role: new_role)
 
@@ -446,6 +451,11 @@ module QA
         auto_paginated_response(request_url(api_commits_path, per_page: '100'), attempts: attempts)
       end
 
+      # @return [Hash] the created commit comment
+      def comment_on_commit(sha:, note:)
+        api_post_to("#{api_commits_path}/#{sha}/comments", note: note)
+      end
+
       def merge_requests(auto_paginate: false, attempts: 0)
         return parse_body(api_get_from(api_merge_requests_path)) unless auto_paginate
 
@@ -560,19 +570,20 @@ module QA
         parse_body(response)
       end
 
-      def job_by_name(job_name)
-        jobs.find { |job| job[:name] == job_name }
+      # Pass ref when several pipelines in the project have a job of the same name.
+      def job_by_name(job_name, ref: nil)
+        jobs.find { |job| job[:name] == job_name && (ref.nil? || job.dig(:pipeline, :ref) == ref) }
       end
 
       def has_job?(job_name)
         !!job_by_name(job_name)
       end
 
-      def visit_job(job_name)
+      def visit_job(job_name, ref: nil)
         # The job may not be listed yet immediately after the pipeline is created, so wait for it
         # to appear before dereferencing it to avoid a NoMethodError on a nil lookup.
         job = Support::Waiter.wait_until(sleep_interval: 3, message: "Waiting for job '#{job_name}' to be created") do
-          job_by_name(job_name)
+          job_by_name(job_name, ref: ref)
         end
 
         url = job[:web_url]
@@ -685,6 +696,7 @@ module QA
         response = post(request_url(api_housekeeping_path), nil)
 
         return if response.code == HTTP_STATUS_CREATED
+        return if response.code == HTTP_STATUS_CONFLICT
 
         raise(
           ResourceQueryError,

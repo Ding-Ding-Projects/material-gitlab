@@ -17,6 +17,6 @@ class LfsFileLock < ApplicationRecord
     return false unless current_user
     return true if current_user.id == user_id
 
-    forced && current_user.can?(:admin_project, project)
+    forced && Ability.allowed?(current_user, :admin_project, project)
   end
 end

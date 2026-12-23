@@ -31,16 +31,24 @@ describe('PipelineEventsConfiguration', () => {
       ]);
     });
 
-    it('shows placeholder toggle text when no statuses are selected', () => {
-      createWrapper();
+    describe('when no statuses are selected', () => {
+      beforeEach(() => {
+        createWrapper();
+      });
 
-      expect(findListbox().props('toggleText')).toBe('Select a condition');
+      it('shows placeholder toggle text', () => {
+        expect(findListbox().props('toggleText')).toBe('Select pipeline events');
+      });
     });
 
-    it('shows joined status labels as toggle text when statuses are selected', () => {
-      createWrapper({ value: filterFor(['failed', 'canceled']) });
+    describe('when statuses are selected', () => {
+      beforeEach(() => {
+        createWrapper({ value: filterFor(['failed', 'canceled']) });
+      });
 
-      expect(findListbox().props('toggleText')).toBe('Failed, Canceled');
+      it('shows joined status labels as toggle text', () => {
+        expect(findListbox().props('toggleText')).toBe('Failed, Canceled');
+      });
     });
 
     it('pre-selects existing statuses from the filter prop', () => {
@@ -51,48 +59,67 @@ describe('PipelineEventsConfiguration', () => {
   });
 
   describe('selecting statuses', () => {
-    it('emits an input event with a filter when statuses are selected', () => {
-      createWrapper();
+    describe('when statuses are selected', () => {
+      beforeEach(() => {
+        createWrapper();
+        findListbox().vm.$emit('select', ['failed', 'success']);
+      });
 
-      findListbox().vm.$emit('select', ['failed', 'success']);
-
-      expect(wrapper.emitted('input')).toEqual([[filterFor(['failed', 'success'])]]);
+      it('emits an input event with a filter', () => {
+        expect(wrapper.emitted('input')).toEqual([[filterFor(['failed', 'success'])]]);
+      });
     });
 
-    it('emits a filter without the pipeline_hooks scope when all statuses are deselected', () => {
-      createWrapper({ value: filterFor(['failed']) });
+    describe('when all statuses are deselected', () => {
+      beforeEach(() => {
+        createWrapper({ value: filterFor(['failed']) });
+        findListbox().vm.$emit('select', []);
+      });
 
-      findListbox().vm.$emit('select', []);
-
-      expect(wrapper.emitted('input')).toEqual([[{}]]);
+      it('emits a filter without the pipeline_hooks scope', () => {
+        expect(wrapper.emitted('input')).toEqual([[{}]]);
+      });
     });
 
-    it('preserves other scopes in the filter when updating pipeline_hooks', () => {
+    describe('when updating pipeline_hooks', () => {
       const otherScope = { other_hooks: { rules: [] } };
-      createWrapper({ value: { ...otherScope, ...filterFor(['failed']) } });
 
-      findListbox().vm.$emit('select', ['success']);
+      beforeEach(() => {
+        createWrapper({ value: { ...otherScope, ...filterFor(['failed']) } });
+        findListbox().vm.$emit('select', ['success']);
+      });
 
-      expect(wrapper.emitted('input')).toEqual([[{ ...otherScope, ...filterFor(['success']) }]]);
+      it('preserves other scopes in the filter', () => {
+        expect(wrapper.emitted('input')).toEqual([[{ ...otherScope, ...filterFor(['success']) }]]);
+      });
     });
   });
 
   describe('invalidFeedback prop', () => {
-    it('keeps the form group valid and hides the message when invalidFeedback is null', () => {
-      createWrapper();
+    describe('when invalidFeedback is null', () => {
+      beforeEach(() => {
+        createWrapper();
+      });
 
-      expect(findFormGroup().attributes('state')).toBe('true');
-      expect(findFormGroup().attributes('invalid-feedback')).toBeUndefined();
-      expect(findListbox().props('state')).toBe(true);
+      it('keeps the form group valid and hides the message', () => {
+        expect(findFormGroup().attributes('state')).toBe('true');
+        expect(findFormGroup().attributes('invalid-feedback')).toBeUndefined();
+        expect(findListbox().props('state')).toBe(true);
+      });
     });
 
-    it('marks the form group invalid and shows the message when invalidFeedback is set', () => {
+    describe('when invalidFeedback is set', () => {
       const message = 'Select at least one pipeline event.';
-      createWrapper({ invalidFeedback: message });
 
-      expect(findFormGroup().attributes('state')).toBeUndefined();
-      expect(findFormGroup().attributes('invalid-feedback')).toBe(message);
-      expect(findListbox().props('state')).toBe(false);
+      beforeEach(() => {
+        createWrapper({ invalidFeedback: message });
+      });
+
+      it('marks the form group invalid and shows the message', () => {
+        expect(findFormGroup().attributes('state')).toBeUndefined();
+        expect(findFormGroup().props('invalidFeedback')).toBe(message);
+        expect(findListbox().props('state')).toBe(false);
+      });
     });
   });
 });

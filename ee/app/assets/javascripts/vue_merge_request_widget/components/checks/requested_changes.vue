@@ -158,20 +158,6 @@ export default {
       variant: 'default',
     },
   },
-  i18n: {
-    permissionToMergeHelpText: __(
-      'Users who can merge this merge request can override the request for changes, and unblock this merge request.',
-    ),
-    invalidPermissionHelpText: __(
-      "You can't override the request for changes because you don't have permission to merge this merge request. To override, ask someone who is eligible to merge this merge request.",
-    ),
-    removeOverrideWarningText: __(
-      'Removing the bypass will cause the merge request to be blocked if any reviews have requested changes.',
-    ),
-    overrideWarningText: __(
-      'Bypassing blocking reviews will allow the merge request to be merged even if any reviewer has requested changes. This applies to future reviews as well.',
-    ),
-  },
 };
 </script>
 
@@ -213,10 +199,18 @@ export default {
         <template #title>{{ __('Bypass requested changes') }}</template>
         <p class="gl-mb-0">
           <template v-if="canMerge">
-            {{ $options.i18n.permissionToMergeHelpText }}
+            {{
+              __(
+                'Users who can merge this merge request can override the request for changes, and unblock this merge request.',
+              )
+            }}
           </template>
           <template v-else>
-            {{ $options.i18n.invalidPermissionHelpText }}
+            {{
+              __(
+                "You can't override the request for changes because you don't have permission to merge this merge request. To override, ask someone who is eligible to merge this merge request.",
+              )
+            }}
           </template>
         </p>
       </gl-popover>
@@ -233,10 +227,18 @@ export default {
         @primary="updateMergeRequest"
       >
         <template v-if="overrideRequestedChanges">
-          {{ $options.i18n.removeOverrideWarningText }}
+          {{
+            __(
+              'Removing the bypass will cause the merge request to be blocked if any reviews have requested changes.',
+            )
+          }}
         </template>
         <template v-else>
-          {{ $options.i18n.overrideWarningText }}
+          {{
+            __(
+              'Bypassing blocking reviews will allow the merge request to be merged even if any reviewer has requested changes. This applies to future reviews as well.',
+            )
+          }}
         </template>
       </gl-modal>
       <gl-modal

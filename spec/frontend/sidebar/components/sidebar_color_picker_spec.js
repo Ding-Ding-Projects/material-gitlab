@@ -1,11 +1,11 @@
-import { GlFormGroup, GlFormInput, GlLink } from '@gitlab/ui';
+import { GlFormGroup, GlFormInput } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import SibebarColorPicker from '~/sidebar/components/sidebar_color_picker.vue';
 import { mockSuggestedEpicColors } from './mock_data';
 
 describe('SibebarColorPicker', () => {
   let wrapper;
-  const findAllColors = () => wrapper.findAllComponents(GlLink);
+  const findAllColors = () => wrapper.findAllByTestId('suggested-color');
   const findFirstColor = () => findAllColors().at(0);
   const findColorPicker = () => wrapper.findAllComponents(GlFormInput).at(0);
   const findColorPickerText = () => wrapper.findAllComponents(GlFormInput).at(1);
@@ -32,6 +32,14 @@ describe('SibebarColorPicker', () => {
     expect(findAllColors()).toHaveLength(14);
   });
 
+  it('renders each suggested color as a button named after the color', () => {
+    createComponent();
+
+    expect(findFirstColor().element.tagName).toBe('BUTTON');
+    expect(findFirstColor().attributes('type')).toBe('button');
+    expect(findFirstColor().attributes('aria-label')).toBe('Apricot');
+  });
+
   it('renders value of the color in textbox', () => {
     createComponent({ value: '#343434' });
     expect(findColorPickerText().attributes('value')).toBe('#343434');
@@ -43,13 +51,19 @@ describe('SibebarColorPicker', () => {
     expect(findColorPickerText().attributes('autofocus')).toBe('true');
   });
 
+  it('labels the color picker input for screen readers', () => {
+    createComponent();
+
+    expect(findColorPicker().attributes('aria-label')).toBe('Select a color');
+  });
+
   describe('color picker', () => {
     beforeEach(() => {
       createComponent();
     });
 
-    it('emits color on click of suggested color link', () => {
-      findFirstColor().vm.$emit('click', new Event('mouseclick'));
+    it('emits color on click of a suggested color', async () => {
+      await findFirstColor().trigger('click');
 
       expect(wrapper.emitted('input')).toEqual([['#E9BE74']]);
     });
@@ -69,7 +83,7 @@ describe('SibebarColorPicker', () => {
     it('sets invalid state if error message is provided', () => {
       createComponent({ errorMessage: 'Invalid hex' });
 
-      expect(findColorPickerTextFormGroup().attributes('invalid-feedback')).toBe('Invalid hex');
+      expect(findColorPickerTextFormGroup().props('invalidFeedback')).toBe('Invalid hex');
     });
   });
 });

@@ -38,7 +38,7 @@ RSpec.shared_context 'stubbed service ping metrics definitions' do
     )
   end
 
-  after do |example|
+  after do |_example|
     Gitlab::Usage::Metric.instance_variable_set(:@all, nil)
     Gitlab::Usage::MetricDefinition.instance_variable_set(:@all, nil)
   end

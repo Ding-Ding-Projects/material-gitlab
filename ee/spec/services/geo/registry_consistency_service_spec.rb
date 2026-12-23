@@ -8,7 +8,7 @@ RSpec.describe Geo::RegistryConsistencyService,
   feature_category: :geo_replication do
   include EE::GeoHelpers
 
-  let(:secondary) { create(:geo_node) }
+  let_it_be(:secondary) { create(:geo_node) }
 
   before do
     stub_current_geo_node(secondary)
@@ -52,21 +52,13 @@ RSpec.describe Geo::RegistryConsistencyService,
       context 'when there are replicable records missing registries' do
         let!(:expected_batch) { create_list(model_class_factory, batch_size) }
 
-        it 'creates missing registries' do
-          expect do
-            subject.execute
-          end.to change { registry_class.model_id_in(expected_batch).count }.by(batch_size)
-        end
-
-        it 'returns truthy' do
-          expect(subject.execute).to be_truthy
-        end
-
-        it 'does not exceed batch size' do
+        it 'creates missing registries up to the batch size and returns truthy', :aggregate_failures do
           not_expected = create(model_class_factory) # rubocop:disable Rails/SaveBang
+          result = nil
 
-          subject.execute
-
+          expect { result = subject.execute }
+            .to change { registry_class.model_id_in(expected_batch).count }.by(batch_size)
+          expect(result).to be_truthy
           expect(registry_class.model_id_in(not_expected)).to be_none
         end
       end
@@ -86,14 +78,9 @@ RSpec.describe Geo::RegistryConsistencyService,
             model_class.where(model_class.primary_key => unused_model_ids).delete_all
           end
 
-          it 'deletes unused registries', :sidekiq_inline do
-            subject.execute
-
-            expect(registry_class.where(model_foreign_key => unused_model_ids)).to be_empty
-          end
-
-          it 'returns truthy' do
+          it 'deletes unused registries and returns truthy', :sidekiq_inline, :aggregate_failures do
             expect(subject.execute).to be_truthy
+            expect(registry_class.where(model_foreign_key => unused_model_ids)).to be_empty
           end
         end
 
@@ -111,14 +98,9 @@ RSpec.describe Geo::RegistryConsistencyService,
             model_class.where(model_class.primary_key => unused_registry_ids).delete_all
           end
 
-          it 'deletes unused registries', :sidekiq_inline do
-            subject.execute
-
-            expect(registry_class.where(model_foreign_key => unused_registry_ids)).to be_empty
-          end
-
-          it 'returns truthy' do
+          it 'deletes unused registries and returns truthy', :sidekiq_inline, :aggregate_failures do
             expect(subject.execute).to be_truthy
+            expect(registry_class.where(model_foreign_key => unused_registry_ids)).to be_empty
           end
         end
 
@@ -136,51 +118,35 @@ RSpec.describe Geo::RegistryConsistencyService,
             model_class.where(model_class.primary_key => unused_registry_ids).delete_all
           end
 
-          it 'deletes unused registries', :sidekiq_inline do
+          it 'deletes unused registries and returns truthy', :sidekiq_inline, :aggregate_failures do
             # Executing two times because when the first source record's ID is 3 or greater, the
             # first execution processes a range which only skips over the gap of unused IDs.
-            2.times { subject.execute }
+            results = Array.new(2) { subject.execute }
 
+            expect(results).to include(true)
             expect(registry_class.where(model_foreign_key => unused_registry_ids)).to be_empty
-          end
-
-          it 'returns truthy' do
-            # Executing two times because when the first source record's ID is 3 or greater, the
-            # first execution processes a range which only skips over the gap of unused IDs.
-            expect(2.times { subject.execute }).to be_truthy
           end
         end
       end
 
       context 'when all replicable records have registries' do
-        it 'does nothing' do
+        it 'does nothing and returns falsey', :aggregate_failures do
           create_list(model_class_factory, batch_size)
 
           subject.execute # create the missing registries
+          result = nil
 
-          expect do
-            subject.execute
-          end.not_to change { registry_class.count }
-        end
-
-        it 'returns falsey' do
-          create_list(model_class_factory, batch_size)
-
-          subject.execute # create the missing registries
-
-          expect(subject.execute).to be_falsey
+          expect { result = subject.execute }.not_to change { registry_class.count }
+          expect(result).to be_falsey
         end
       end
 
       context 'when there are no replicable records' do
-        it 'does nothing' do
-          expect do
-            subject.execute
-          end.not_to change { registry_class.count }
-        end
+        it 'does nothing and returns falsey', :aggregate_failures do
+          result = nil
 
-        it 'returns falsey' do
-          expect(subject.execute).to be_falsey
+          expect { result = subject.execute }.not_to change { registry_class.count }
+          expect(result).to be_falsey
         end
       end
     end
@@ -218,7 +184,28 @@ RSpec.describe Geo::RegistryConsistencyService,
       allow(ContainerRegistry::GitlabApiClient).to receive(:supports_gitlab_api?).and_return(false)
     end
 
-    ::Geo::Secondary::RegistryConsistencyWorker::REGISTRY_CLASSES.each do |klass|
+    # One shared project keeps factories from building a project per record. These classes
+    # need their own: the model is Project itself, or it allows only one record per project
+    # (or open MR per branch).
+    own_project_classes, shared_project_classes =
+      ::Geo::Secondary::RegistryConsistencyWorker::REGISTRY_CLASSES.partition do |klass|
+        [
+          Geo::DesignManagementRepositoryRegistry,
+          Geo::MergeRequestDiffRegistry,
+          Geo::ProjectRepositoryRegistry, # model is Project
+          Geo::ProjectWikiRepositoryRegistry
+        ].include?(klass)
+      end
+
+    context 'with a shared default project', factory_default: :keep do
+      let_it_be(:default_project) { create_default(:project) }
+
+      shared_project_classes.each do |klass|
+        it_behaves_like 'registry consistency service', klass
+      end
+    end
+
+    own_project_classes.each do |klass|
       it_behaves_like 'registry consistency service', klass
     end
   end

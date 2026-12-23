@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: プロジェクトインテグレーション
 description: "プロジェクトとグループのインテグレーションに関するユーザー向けドキュメントです。利用可能なインテグレーションの一覧が含まれています。"
 ---
@@ -33,7 +33,7 @@ description: "プロジェクトとグループのインテグレーションに
 
 ## プロジェクトインテグレーションのグループデフォルト設定を管理する {#manage-group-default-settings-for-a-project-integration}
 
-前提要件: 
+前提条件: 
 
 - グループのオーナーロールを持っている必要があります。
 
@@ -68,7 +68,7 @@ description: "プロジェクトとグループのインテグレーションに
 
 ### グループデフォルト設定を削除する {#remove-a-group-default-setting}
 
-前提要件: 
+前提条件: 
 
 - グループのオーナーロールを持っている必要があります。
 
@@ -83,7 +83,7 @@ description: "プロジェクトとグループのインテグレーションに
 
 ## プロジェクトインテグレーションにインスタンスまたはグループのデフォルト設定を使用する {#use-instance-or-group-default-settings-for-a-project-integration}
 
-前提要件: 
+前提条件: 
 
 - プロジェクトのメンテナー以上のロールを持っている必要があります。
 
@@ -99,7 +99,7 @@ description: "プロジェクトとグループのインテグレーションに
 
 ## プロジェクトまたはグループのインテグレーションにカスタム設定を使用する {#use-custom-settings-for-a-project-or-group-integration}
 
-前提要件: 
+前提条件: 
 
 - プロジェクトインテグレーションのメンテナー以上のロールを持っている必要があります。
 - グループインテグレーションのオーナーロールが必要です。

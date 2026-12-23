@@ -65,9 +65,13 @@ describe('Confidential merge request project form group component', () => {
     });
   });
 
-  it('renders empty state when response is empty', async () => {
-    await factory([]);
+  describe('when response is empty', () => {
+    beforeEach(async () => {
+      await factory([]);
+    });
 
-    expect(wrapper.element).toMatchSnapshot();
+    it('renders empty state', () => {
+      expect(wrapper.element).toMatchSnapshot();
+    });
   });
 });

@@ -30,20 +30,14 @@ module Ci
         end
       end
 
+      # @note `project_id IN (...) LIMIT n` can make PostgreSQL pick sequential scans on every partition,
+      #   which for deleted projects read the whole table to find no rows.
       def artifacts_to_clean
-        scope = ::Ci::JobArtifact
-          .where(loose_foreign_key_definition.column => parent_record_ids)
-          .limit(batch_size)
+        return [] if deleted_parent_records.empty?
 
-        scope = scope.lock('FOR UPDATE SKIP LOCKED') if with_skip_locked
-
-        scope.to_a
+        ::Ci::JobArtifact.find_by_sql(in_query_with_limit(batch_size, columns: [Arel.star]).to_sql)
       end
       # rubocop: enable CodeReuse/ActiveRecord
-
-      def parent_record_ids
-        deleted_parent_records.map(&:primary_key_value)
-      end
 
       def batch_size
         loose_foreign_key_definition.options[:delete_limit] || BATCH_SIZE

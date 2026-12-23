@@ -3,19 +3,18 @@
 require 'spec_helper'
 
 RSpec.describe Ai::AmazonQ::AmazonQTriggerService, feature_category: :ai_agents do
-  let_it_be(:organization) { create(:common_organization) }
+  let_it_be(:organization) { create(:organization) }
   let_it_be_with_reload(:service_account) { create(:user, :service_account, composite_identity_enforced: true) }
   let_it_be(:user) { create(:user) }
-  let_it_be(:project) { create(:project, :repository) }
+  let_it_be(:project) { create(:project, :repository, organization: organization) }
   let_it_be(:issue) { create(:issue, project: project) }
   let_it_be(:merge_request) { create(:merge_request_with_diffs, source_project: project) }
   let_it_be(:oauth_app) { create(:doorkeeper_application) }
   let(:response) { instance_double(HTTParty::Response, success?: true, parsed_response: nil) }
   let(:source) { issue }
-  let(:role_arn) { 'role-arn' }
+  let_it_be(:role_arn) { 'role-arn' }
 
-  before do
-    stub_current_organization(organization)
+  before_all do
     ::Ai::Setting.for_organization(organization).update!(
       amazon_q_service_account_user_id: service_account.id,
       amazon_q_oauth_application_id: oauth_app.id,
@@ -26,7 +25,7 @@ RSpec.describe Ai::AmazonQ::AmazonQTriggerService, feature_category: :ai_agents 
   describe '#execute' do
     let(:command) { 'dev' }
     let(:source) { 'issue' }
-    let!(:note) { create(:note_on_issue, noteable: issue, project: project) }
+    let_it_be(:note) { create(:note_on_issue, noteable: issue, project: project) }
     let(:service) { described_class.new(user: user, command: command, source: source, note: note) }
     let(:unit_primitive) { :amazon_q_integration }
     let(:expected_payload) { anything }
@@ -58,7 +57,7 @@ RSpec.describe Ai::AmazonQ::AmazonQTriggerService, feature_category: :ai_agents 
       end
 
       context 'with a quick action in the issue description' do
-        let(:source) { create(:issue, project: project, title: 'test issue', description: '/q dev') }
+        let_it_be(:source) { create(:issue, project: project, title: 'test issue', description: '/q dev') }
         let(:note) { nil }
 
         it_behaves_like 'successful dev execution'
@@ -128,12 +127,7 @@ RSpec.describe Ai::AmazonQ::AmazonQTriggerService, feature_category: :ai_agents 
     end
 
     context 'with deprecated test command' do
-      # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-      # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-      # subject, or an in-memory mutation that survives reload/refind). Do not
-      # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-      # (see gitlab-org/gitlab#602925).
-      let_it_be(:diff_note, freeze: false) do
+      let(:diff_note) do
         build(:diff_note_on_merge_request, noteable: merge_request, project: project)
       end
 
@@ -235,10 +229,6 @@ RSpec.describe Ai::AmazonQ::AmazonQTriggerService, feature_category: :ai_agents 
     let(:service) { described_class.new(user: user, command: 'dev', source: issue) }
 
     context 'when service account exists' do
-      before do
-        Ai::Setting.for_organization(organization).update!(amazon_q_service_account_user_id: service_account.id)
-      end
-
       it 'returns service account user object' do
         service_account_user = service.send(:amazon_q_service_account)
 
@@ -251,10 +241,6 @@ RSpec.describe Ai::AmazonQ::AmazonQTriggerService, feature_category: :ai_agents 
     let(:service) { described_class.new(user: user, command: 'dev', source: issue) }
 
     context 'when service account is properly configured' do
-      before do
-        Ai::Setting.for_organization(organization).update!(amazon_q_service_account_user_id: service_account.id)
-      end
-
       it 'returns true' do
         expect(service.send(:validate_service_account!)).to be true
       end
@@ -288,38 +274,6 @@ RSpec.describe Ai::AmazonQ::AmazonQTriggerService, feature_category: :ai_agents 
     end
   end
 
-  describe '#search_comments_by_service_account' do
-    let(:discussion) do
-      create(:discussion_note_on_issue, noteable: issue, project: issue.project, note: "test note",
-        author: service_account).discussion
-    end
-
-    let(:service) do
-      described_class.new(user: user, command: 'dev', source: issue, note: discussion.notes.first,
-        discussion_id: discussion.notes.first.discussion_id)
-    end
-
-    it 'filters notes by author_id' do
-      expect(service.send(:search_comments_by_service_account).count).to eq(1)
-    end
-
-    context 'when keyword is blank' do
-      it 'returns notes filtered by author_id' do
-        expect(service.send(:search_comments_by_service_account, []).count).to eq(1)
-      end
-    end
-
-    context 'when keyword is present' do
-      it 'filters notes by keyword' do
-        expect(service.send(:search_comments_by_service_account, ['test']).count).to eq(1)
-      end
-
-      it 'returns empty array when not found keyword' do
-        expect(service.send(:search_comments_by_service_account, ['unknown'])).to be_empty
-      end
-    end
-  end
-
   describe '#handle_note_error' do
     let!(:note) { create(:note_on_issue, noteable: issue, project: project) }
     let(:error_message) { "Test error message" }
@@ -339,7 +293,7 @@ RSpec.describe Ai::AmazonQ::AmazonQTriggerService, feature_category: :ai_agents 
   end
 
   describe '#create_note' do
-    let(:original_note) { create(:note_on_issue, noteable: issue, project: project) }
+    let_it_be(:original_note) { create(:note_on_issue, noteable: issue, project: project) }
     let(:command) { 'dev' }
     let(:generated_message) do
       "I'm generating code for this issue. I'll update this comment and open a merge request when I'm done."
@@ -402,7 +356,7 @@ RSpec.describe Ai::AmazonQ::AmazonQTriggerService, feature_category: :ai_agents 
 
     context 'when progress note does not exist' do
       let(:create_service) { instance_double(Notes::CreateService) }
-      let(:created_note) { create(:note) }
+      let_it_be(:created_note) { create(:note) }
 
       before do
         service.instance_variable_set(:@progress_note, nil)
@@ -448,7 +402,7 @@ RSpec.describe Ai::AmazonQ::AmazonQTriggerService, feature_category: :ai_agents 
     context 'when note is nil' do
       let(:service) { described_class.new(user: user, command: 'dev', source: issue, note: nil) }
       let(:create_service) { instance_double(Notes::CreateService) }
-      let(:created_note) { create(:note) }
+      let_it_be(:created_note) { create(:note) }
 
       before do
         service.instance_variable_set(:@progress_note, nil)

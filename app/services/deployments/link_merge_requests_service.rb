@@ -33,7 +33,8 @@ module Deployments
       # meaningful way (i.e. they can't just retry the deploy themselves).
       return unless deployment.success?
 
-      if (prev = deployment.previous_deployment)
+      prev = deployment.previous_deployment
+      if prev
         link_merge_requests_for_range(prev.sha, deployment.sha)
       else
         # When no previous deployment is found we fall back to linking all merge
@@ -80,7 +81,7 @@ module Deployments
 
     def link_all_merged_merge_requests
       merge_requests =
-        project.merge_requests.merged.by_target_branch(deployment.ref)
+        project.merge_requests.merged.by_target_branch(target_branches)
 
       deployment.link_merge_requests(merge_requests)
     end
@@ -105,9 +106,27 @@ module Deployments
     end
 
     def merge_requests_by_head_commit_sha(commits)
-      merge_request_diffs = MergeRequestDiff.by_head_commit_sha(commits)
+      # Scope the diff lookup to the project. This drops commit SHAs shared by
+      # forks, and the extra project_id predicate lowers the subquery's row
+      # estimate enough that the planner uses the partial index
+      # index_merge_requests_for_latest_diffs_with_state_merged instead of
+      # scanning every merged MR in the project.
+      # See https://gitlab.com/gitlab-org/gitlab/-/work_items/628637.
+      merge_request_diffs = MergeRequestDiff.by_head_commit_sha(commits).by_project_id(project.id)
+
+      # Plucking keeps merge_request_diffs and merge_requests in separate statements.
+      if Feature.enabled?(:link_merge_requests_by_head_commit_sha_without_cross_join, project)
+        merge_request_diffs = merge_request_diffs.pluck_primary_key
+      end
 
       project.merge_requests.merged.by_latest_merge_request_diffs(merge_request_diffs)
+    end
+
+    def target_branches
+      return deployment.ref unless deployment.tag?
+      return [] unless project.repository.ancestor?(deployment.sha, project.repository.head_commit&.sha)
+
+      project.default_branch
     end
 
     def project

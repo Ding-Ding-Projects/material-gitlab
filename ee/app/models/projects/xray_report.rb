@@ -2,7 +2,9 @@
 
 module Projects
   class XrayReport < ApplicationRecord
-    include Gitlab::Utils::StrongMemoize
+    # Bounds the jsonb payload; Code Suggestions reads at most the first
+    # Gitlab::Llm::Chain::Concerns::XrayContext::MAX_LIBRARIES of them.
+    MAX_LIBS = 5_000
 
     belongs_to :project
 
@@ -11,6 +13,7 @@ module Projects
     validates :payload, json_schema: { filename: 'xray_report' }
 
     scope :for_lang, ->(lang) { where(lang: lang) }
+    scope :excluding_langs, ->(langs) { where.not(lang: langs) }
     scope :for_project, ->(project) { where(project: project) }
 
     # instance methods below works with XRay report payload that

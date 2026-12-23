@@ -72,7 +72,7 @@ RSpec.describe IncidentManagement::OncallSchedules::UpdateService, feature_categ
       context 'schedule has a rotation' do
         # Setting fixed timezone for rotation active period updates
         around do |example|
-          travel_to Time.utc(2021, 03, 22, 0, 0)
+          travel_to Time.utc(2021, 3, 22, 0, 0)
 
           example.run
         end
@@ -121,7 +121,7 @@ RSpec.describe IncidentManagement::OncallSchedules::UpdateService, feature_categ
               expect(active_periods(expected_shifts))
                 .to match_array(active_periods(oncall_rotation.reload.shifts))
 
-              travel_to Time.utc(2021, 03, 24, 0, 0)
+              travel_to Time.utc(2021, 3, 24, 0, 0)
 
               expect do
                 IncidentManagement::OncallRotations::PersistShiftsJob.new.perform(oncall_rotation.id)
@@ -168,6 +168,17 @@ RSpec.describe IncidentManagement::OncallSchedules::UpdateService, feature_categ
           let(:new_timezone) { 'Asia/Kolkata' }
 
           it_behaves_like 'updates the rotation active periods', '13:30', '22:30'
+        end
+
+        context 'rotation has a length over the maximum' do
+          before do
+            oncall_rotation.update_columns(length: 1000, length_unit: :weeks)
+          end
+
+          it 'still updates the timezone and the active period' do
+            expect { execute }.to change { oncall_schedule.reload.timezone }.to(new_timezone)
+              .and change { oncall_rotation.reload.attributes_before_type_cast['active_period_start'] }.to('04:00:00')
+          end
         end
 
         context 'new timezone but same offset' do

@@ -29,6 +29,9 @@ module RuboCop
         MSG = 'The date of this file (`%<basename>s`) must not be in the future.'
         BAD_FORMAT_MSG = 'The filename format of (`%<basename>s`) must be of format: YYYYMMDDHHMMSS_some_name.rb.'
 
+        DATE_LENGTH = 14
+        FILE_NAME_REGEX = /^\d{#{DATE_LENGTH}}_[a-z0-9]+(?:[0-9a-z_]*)[a-z0-9]+\.rb$/
+
         def on_new_investigation
           file_path = processed_source.file_path
           basename = File.basename(file_path)
@@ -37,9 +40,6 @@ module RuboCop
         end
 
         private
-
-        DATE_LENGTH = 14
-        FILE_NAME_REGEX = /^\d{#{DATE_LENGTH}}_[a-z0-9]+(?:[0-9a-z_]*)[a-z0-9]+\.rb$/
 
         def for_bad_filename(basename)
           message = if incorrect_filename_format?(basename)

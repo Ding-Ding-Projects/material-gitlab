@@ -40,7 +40,7 @@ describe('TodoSnoozedTimestamp', () => {
     expect(icon.props('ariaLabel')).toBe(label);
   };
 
-  it.each`
+  describe.each`
     snoozedUntil              | expectedLabel
     ${mockForAnHour}          | ${'Snoozed until 2:24 PM'}
     ${mockUntilLaterToday}    | ${'Snoozed until 5:24 PM'}
@@ -48,23 +48,31 @@ describe('TodoSnoozedTimestamp', () => {
     ${mockUntilLaterSameWeek} | ${'Snoozed until Saturday, 8:00 AM'}
     ${mockUntilNextWeek}      | ${'Snoozed until Dec 25, 2024'}
   `(
-    'renders "$expectedLabel" when the item is snoozed until a future date ($snoozedUntil)',
+    'when the item is snoozed until a future date ($snoozedUntil)',
     ({ snoozedUntil, expectedLabel }) => {
-      createComponent({
-        snoozedUntil,
-        hasReachedSnoozeTimestamp: false,
+      beforeEach(() => {
+        createComponent({
+          snoozedUntil,
+          hasReachedSnoozeTimestamp: false,
+        });
       });
 
-      expectWithLabel(expectedLabel);
+      it(`renders "${expectedLabel}"`, () => {
+        expectWithLabel(expectedLabel);
+      });
     },
   );
 
-  it('renders the timeago-formatted snoozed date when the item has reached its snooze time', () => {
-    createComponent({
-      snoozedUntil: mockYesterday,
-      hasReachedSnoozeTimestamp: true,
+  describe('when the item has reached its snooze time', () => {
+    beforeEach(() => {
+      createComponent({
+        snoozedUntil: mockYesterday,
+        hasReachedSnoozeTimestamp: true,
+      });
     });
 
-    expectWithLabel('Previously snoozed');
+    it('renders the timeago-formatted snoozed date', () => {
+      expectWithLabel('Previously snoozed');
+    });
   });
 });

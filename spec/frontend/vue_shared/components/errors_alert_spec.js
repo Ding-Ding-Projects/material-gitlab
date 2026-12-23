@@ -1,5 +1,5 @@
 import { nextTick } from 'vue';
-import { shallowMount } from '@vue/test-utils';
+import { mount, shallowMount } from '@vue/test-utils';
 import { GlAlert } from '@gitlab/ui';
 import ErrorsAlert from '~/vue_shared/components/errors_alert.vue';
 
@@ -25,10 +25,14 @@ describe('ErrorsAlert', () => {
       expect(findErrorAlert().exists()).toBe(false);
     });
 
-    it('renders error alert when there is one error', () => {
-      createWrapper({ errors: [mockError1] });
+    describe('when there is one error', () => {
+      beforeEach(() => {
+        createWrapper({ errors: [mockError1] });
+      });
 
-      expect(findErrorAlert().text()).toBe(mockError1);
+      it('renders error alert', () => {
+        expect(findErrorAlert().text()).toBe(mockError1);
+      });
     });
 
     it('renders error alert with list for multiple errors', () => {
@@ -45,10 +49,45 @@ describe('ErrorsAlert', () => {
       expect(findErrorAlert().attributes('class')).toBe('gl-mb-5');
     });
 
-    it('does not render the default CSS class when overridden', () => {
-      createWrapper({ errors: [mockError1], alertClass: 'gl-mb-4' });
+    describe('when alertClass is overridden', () => {
+      beforeEach(() => {
+        createWrapper({ errors: [mockError1], alertClass: 'gl-mb-4' });
+      });
 
-      expect(findErrorAlert().attributes('class')).toBe('gl-mb-4');
+      it('does not render the default CSS class', () => {
+        expect(findErrorAlert().attributes('class')).toBe('gl-mb-4');
+      });
+    });
+
+    it('uses the danger variant by default', () => {
+      createWrapper({ errors: [mockError1] });
+
+      expect(findErrorAlert().props('variant')).toBe('danger');
+    });
+
+    it('forwards the variant prop to the alert', () => {
+      createWrapper({ errors: [mockError1], variant: 'warning' });
+
+      expect(findErrorAlert().props('variant')).toBe('warning');
+    });
+
+    it('validates supported variants', () => {
+      expect(ErrorsAlert.props.variant.validator('danger')).toBe(true);
+      expect(ErrorsAlert.props.variant.validator('warning')).toBe(true);
+      expect(ErrorsAlert.props.variant.validator('info')).toBe(true);
+      expect(ErrorsAlert.props.variant.validator('success')).toBe(true);
+      expect(ErrorsAlert.props.variant.validator('not-a-variant')).toBe(false);
+    });
+
+    it.each`
+      variant      | role
+      ${'danger'}  | ${'alert'}
+      ${'warning'} | ${'alert'}
+      ${'info'}    | ${'status'}
+    `('uses the $role role for the $variant variant', ({ variant, role }) => {
+      wrapper = mount(ErrorsAlert, { propsData: { errors: [mockError1], variant } });
+
+      expect(wrapper.attributes('role')).toBe(role);
     });
   });
 
@@ -64,26 +103,37 @@ describe('ErrorsAlert', () => {
       HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
     });
 
-    it('scrolls to error alert when errors are set', async () => {
-      createWrapper();
-      await wrapper.setProps({ errors: ['Error occurred'] });
-      await nextTick();
+    describe('when errors are set', () => {
+      beforeEach(async () => {
+        createWrapper();
+        await wrapper.setProps({ errors: ['Error occurred'] });
+        await nextTick();
+      });
 
-      expect(scrollIntoViewMock).toHaveBeenCalledWith({
-        behavior: 'smooth',
-        block: 'center',
+      it('scrolls to error alert', () => {
+        expect(scrollIntoViewMock).toHaveBeenCalledWith({
+          behavior: 'smooth',
+          block: 'center',
+        });
       });
     });
 
-    describe('but the property to scrollOnError is false', () => {
-      it('does not to error alert when errors are set', async () => {
+    describe('when scrollOnError is false', () => {
+      beforeEach(() => {
         createWrapper({ scrollOnError: false });
-        await wrapper.setProps({ errors: ['Error occurred'] });
-        await nextTick();
+      });
 
-        expect(scrollIntoViewMock).not.toHaveBeenCalledWith({
-          behavior: 'smooth',
-          block: 'center',
+      describe('when errors are set', () => {
+        beforeEach(async () => {
+          await wrapper.setProps({ errors: ['Error occurred'] });
+          await nextTick();
+        });
+
+        it('does not scroll to error alert', () => {
+          expect(scrollIntoViewMock).not.toHaveBeenCalledWith({
+            behavior: 'smooth',
+            block: 'center',
+          });
         });
       });
     });
@@ -95,10 +145,14 @@ describe('ErrorsAlert', () => {
         createWrapper({ errors: [mockError1] });
       });
 
-      it('emits dismiss event when clicked on dismiss icon', () => {
-        findErrorAlert().vm.$emit('dismiss');
+      describe('when clicked on dismiss icon', () => {
+        beforeEach(() => {
+          findErrorAlert().vm.$emit('dismiss');
+        });
 
-        expect(wrapper.emitted('dismiss')).toHaveLength(1);
+        it('emits dismiss event', () => {
+          expect(wrapper.emitted('dismiss')).toHaveLength(1);
+        });
       });
     });
   });

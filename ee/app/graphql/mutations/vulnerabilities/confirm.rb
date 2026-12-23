@@ -5,6 +5,8 @@ module Mutations
     class Confirm < BaseMutation
       graphql_name 'VulnerabilityConfirm'
 
+      authorize :confirm_vulnerability
+
       authorize_granular_token permissions: :confirm_vulnerability,
         boundary_argument: :id, boundary: :project,
         boundary_type: :project

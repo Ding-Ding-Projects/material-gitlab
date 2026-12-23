@@ -23,7 +23,7 @@ RSpec.describe 'Groups > Members > Request access', feature_category: :groups_an
       visit group_path(group)
       more_actions_dropdown.click
 
-      expect(page).not_to have_content 'Request access'
+      expect(page).to have_no_content 'Request access'
     end
 
     it 'user can request access to a group', :js do
@@ -35,7 +35,7 @@ RSpec.describe 'Groups > Members > Request access', feature_category: :groups_an
       more_actions_dropdown.click
 
       expect(page).to have_content 'Withdraw access request'
-      expect(page).not_to have_content 'Leave group'
+      expect(page).to have_no_content 'Leave group'
     end
 
     it 'user does not see private projects', :js do
@@ -44,7 +44,7 @@ RSpec.describe 'Groups > Members > Request access', feature_category: :groups_an
       more_actions_dropdown.click
       request_access
 
-      expect(page).not_to have_content project.name
+      expect(page).to have_no_content project.name
     end
 
     it 'user does not see group in the Dashboard > Groups page', :js do
@@ -55,7 +55,7 @@ RSpec.describe 'Groups > Members > Request access', feature_category: :groups_an
 
       visit dashboard_groups_path
 
-      expect(page).not_to have_content group.name
+      expect(page).to have_no_content group.name
     end
   end
 
@@ -74,7 +74,7 @@ RSpec.describe 'Groups > Members > Request access', feature_category: :groups_an
       end
 
       page.within('.content') do
-        expect(page).not_to have_content(user.name)
+        expect(page).to have_no_content(user.name)
       end
     end
 
@@ -97,7 +97,7 @@ RSpec.describe 'Groups > Members > Request access', feature_category: :groups_an
     it 'does not see the request access button', :js do
       more_actions_dropdown.click
 
-      expect(page).not_to have_content 'Request access'
+      expect(page).to have_no_content 'Request access'
     end
   end
 

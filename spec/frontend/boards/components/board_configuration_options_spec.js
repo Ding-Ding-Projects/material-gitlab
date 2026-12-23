@@ -26,20 +26,25 @@ describe('BoardConfigurationOptions', () => {
     expect(closedListCheckbox().attributes('checked')).toEqual(closedCheckbox ? undefined : 'true');
   };
 
-  it.each`
+  describe.each`
     backlogCheckboxValue | closedCheckboxValue
     ${true}              | ${true}
     ${true}              | ${false}
     ${false}             | ${true}
     ${false}             | ${false}
   `(
-    'renders two checkbox when one is $backlogCheckboxValue and other is $closedCheckboxValue',
+    'when one is $backlogCheckboxValue and other is $closedCheckboxValue',
     ({ backlogCheckboxValue, closedCheckboxValue }) => {
-      createComponent({
-        hideBacklogList: backlogCheckboxValue,
-        hideClosedList: closedCheckboxValue,
+      beforeEach(() => {
+        createComponent({
+          hideBacklogList: backlogCheckboxValue,
+          hideClosedList: closedCheckboxValue,
+        });
       });
-      checkboxAssert(backlogCheckboxValue, closedCheckboxValue);
+
+      it('renders two checkbox', () => {
+        checkboxAssert(backlogCheckboxValue, closedCheckboxValue);
+      });
     },
   );
 
@@ -48,7 +53,7 @@ describe('BoardConfigurationOptions', () => {
 
     backlogListCheckbox().vm.$emit('change');
 
-    expect(wrapper.emitted('update:hideBacklogList')).toEqual([[true]]);
+    expect(wrapper.emitted('update:hide-backlog-list')).toEqual([[true]]);
   });
 
   it('emits a correct value on closed checkbox change', () => {
@@ -56,20 +61,28 @@ describe('BoardConfigurationOptions', () => {
 
     closedListCheckbox().vm.$emit('change');
 
-    expect(wrapper.emitted('update:hideClosedList')).toEqual([[true]]);
+    expect(wrapper.emitted('update:hide-closed-list')).toEqual([[true]]);
   });
 
-  it('renders checkboxes disabled when user does not have edit rights', () => {
-    createComponent({ readonly: true });
+  describe('when user does not have edit rights', () => {
+    beforeEach(() => {
+      createComponent({ readonly: true });
+    });
 
-    expect(closedListCheckbox().attributes('disabled')).toBeDefined();
-    expect(backlogListCheckbox().attributes('disabled')).toBeDefined();
+    it('renders checkboxes disabled', () => {
+      expect(closedListCheckbox().attributes('disabled')).toBeDefined();
+      expect(backlogListCheckbox().attributes('disabled')).toBeDefined();
+    });
   });
 
-  it('renders checkboxes enabled when user has edit rights', () => {
-    createComponent();
+  describe('when user has edit rights', () => {
+    beforeEach(() => {
+      createComponent();
+    });
 
-    expect(closedListCheckbox().attributes('disabled')).toBeUndefined();
-    expect(backlogListCheckbox().attributes('disabled')).toBeUndefined();
+    it('renders checkboxes enabled', () => {
+      expect(closedListCheckbox().attributes('disabled')).toBeUndefined();
+      expect(backlogListCheckbox().attributes('disabled')).toBeUndefined();
+    });
   });
 });

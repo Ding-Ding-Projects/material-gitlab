@@ -2,7 +2,6 @@
 import {
   GlButton,
   GlDisclosureDropdown,
-  GlDisclosureDropdownItem,
   GlDisclosureDropdownGroup,
   GlTooltipDirective,
 } from '@gitlab/ui';
@@ -18,7 +17,6 @@ export default {
   components: {
     GlButton,
     GlDisclosureDropdown,
-    GlDisclosureDropdownItem,
     GlDisclosureDropdownGroup,
     ...Actions,
   },
@@ -56,13 +54,21 @@ export default {
       return this.dropdownActions.filter((a) => a.includes('delete'));
     },
     dropdownSafeActions() {
-      return this.dropdownActions.filter((a) => !this.dropdownDeleteActions.includes(a));
+      return this.dropdownActions.filter(
+        (a) => !this.dropdownDeleteActions.includes(a) && a !== 'removeFromOrganization',
+      );
+    },
+    hasRemoveOrganizationAction() {
+      return this.dropdownActions.includes('removeFromOrganization');
     },
     hasDropdownActions() {
       return this.dropdownActions.length > 0;
     },
-    hasDeleteActions() {
-      return this.dropdownDeleteActions.length > 0;
+    hasSafeActions() {
+      return this.dropdownSafeActions.length > 0;
+    },
+    hasBorderedActions() {
+      return this.dropdownDeleteActions.length > 0 || this.hasRemoveOrganizationAction;
     },
     hasEditAction() {
       return this.userActions.includes('edit');
@@ -81,9 +87,6 @@ export default {
     },
   },
   methods: {
-    isLdapAction(action) {
-      return action === 'ldapBlocked';
-    },
     getActionComponent(action) {
       return Actions[capitalizeFirstCharacter(action)];
     },
@@ -132,16 +135,19 @@ export default {
           >
             {{ $options.i18n[action] }}
           </component>
-          <gl-disclosure-dropdown-item
-            v-else-if="isLdapAction(action)"
-            :key="action"
-            :data-testid="action"
-          >
-            {{ $options.i18n[action] }}
-          </gl-disclosure-dropdown-item>
         </template>
 
-        <gl-disclosure-dropdown-group v-if="hasDeleteActions" bordered>
+        <gl-disclosure-dropdown-group v-if="hasBorderedActions" :bordered="hasSafeActions">
+          <component
+            :is="getActionComponent('removeFromOrganization')"
+            v-if="hasRemoveOrganizationAction"
+            :username="user.name"
+            :user-id="user.id"
+            :organization-user-gid="user.organizationUserGid"
+          >
+            {{ $options.i18n.removeFromOrganization }}
+          </component>
+
           <template v-for="action in dropdownDeleteActions">
             <component
               :is="getActionComponent(action)"

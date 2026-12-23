@@ -23,7 +23,7 @@ export default {
   },
   computed: {
     authorUrl() {
-      return this.author.webUrl || this.author.web_url;
+      return this.author.webPath;
     },
     avatarUrl() {
       return this.author.avatarUrl || this.author.avatar_url || gl.mrWidgetData.defaultAvatarUrl;

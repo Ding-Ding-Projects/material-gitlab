@@ -26,6 +26,12 @@ RSpec.describe 'Creating a DAST Site Token', feature_category: :dynamic_applicat
   it_behaves_like 'an on-demand scan mutation when user cannot run an on-demand scan'
 
   it_behaves_like 'an on-demand scan mutation when user can run an on-demand scan' do
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :create_dast_site_validation do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+
     before do
       project.update!(ci_pipeline_variables_minimum_override_role: :developer)
 

@@ -1,4 +1,4 @@
-import { GlButton, GlModal } from '@gitlab/ui';
+import { GlModal } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import AgentFlowCancelationModal from 'ee/ai/duo_agents_platform/pages/show/components/agent_flow_cancelation_modal.vue';
 
@@ -14,16 +14,24 @@ describe('AgentFlowCancelationModal', () => {
       },
       stubs: {
         GlModal,
-        GlButton,
       },
     });
   };
 
   const findModal = () => wrapper.findComponent(GlModal);
-  const findCancelButton = () =>
-    wrapper.findComponent('[data-testid="cancel-session-modal-cancel"]');
-  const findConfirmButton = () =>
-    wrapper.findComponent('[data-testid="cancel-session-modal-confirm"]');
+
+  describe('when the viewer can still reply to the session', () => {
+    beforeEach(() => {
+      createComponent({ canReply: true });
+    });
+
+    it('says that canceling ends replies', () => {
+      expect(wrapper.text()).toContain(
+        "Are you sure you want to cancel this session? You won't be able to reply to this session again.",
+      );
+      expect(wrapper.text()).not.toContain('This action cannot be undone.');
+    });
+  });
 
   describe('when component has rendered', () => {
     beforeEach(() => {
@@ -43,18 +51,26 @@ describe('AgentFlowCancelationModal', () => {
       );
     });
 
-    it('renders cancel button with correct text', () => {
-      expect(findCancelButton().exists()).toBe(true);
-      expect(findCancelButton().text()).toBe('Cancel');
+    it('renders action-cancel with correct text and testid', () => {
+      const actionCancel = findModal().props('actionCancel');
+
+      expect(actionCancel).toMatchObject({
+        text: 'Dismiss',
+        attributes: {
+          'data-testid': 'cancel-session-modal-dismiss',
+        },
+      });
     });
 
-    it('renders confirm button with correct text and variant', () => {
-      const confirmButton = findConfirmButton();
+    it('renders action-primary with correct text, variant, and testid', () => {
+      const actionPrimary = findModal().props('actionPrimary');
 
-      expect(confirmButton.exists()).toBe(true);
-      expect(confirmButton.text()).toBe('Cancel session');
-      expect(confirmButton.props()).toMatchObject({
-        variant: 'danger',
+      expect(actionPrimary).toMatchObject({
+        text: 'Cancel session',
+        attributes: {
+          variant: 'danger',
+          'data-testid': 'cancel-session-modal-confirm',
+        },
       });
     });
   });
@@ -76,10 +92,10 @@ describe('AgentFlowCancelationModal', () => {
       loading  | expected
       ${true}  | ${true}
       ${false} | ${false}
-    `('passes loading=$loading to confirm button', ({ loading, expected }) => {
+    `('passes loading=$loading to action-primary', ({ loading, expected }) => {
       createComponent({ loading });
 
-      expect(findConfirmButton().props('loading')).toBe(expected);
+      expect(findModal().props('actionPrimary').attributes.loading).toBe(expected);
     });
   });
 
@@ -88,15 +104,24 @@ describe('AgentFlowCancelationModal', () => {
       createComponent({ visible: true });
     });
 
-    it.each`
-      action               | finder               | event      | emittedEvent
-      ${'modal hidden'}    | ${() => findModal()} | ${'hide'}  | ${'hide'}
-      ${'cancel clicked'}  | ${findCancelButton}  | ${'click'} | ${'hide'}
-      ${'confirm clicked'} | ${findConfirmButton} | ${'click'} | ${'confirm'}
-    `('emits $emittedEvent when $action', async ({ finder, event, emittedEvent }) => {
-      await finder().vm.$emit(event);
+    describe('when modal hide event fires', () => {
+      beforeEach(async () => {
+        await findModal().vm.$emit('hide');
+      });
 
-      expect(wrapper.emitted(emittedEvent)).toHaveLength(1);
+      it('emits hide', () => {
+        expect(wrapper.emitted('hide')).toHaveLength(1);
+      });
+    });
+
+    describe('when action-primary event fires', () => {
+      beforeEach(async () => {
+        await findModal().vm.$emit('primary');
+      });
+
+      it('emits confirm', () => {
+        expect(wrapper.emitted('confirm')).toHaveLength(1);
+      });
     });
   });
 });

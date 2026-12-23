@@ -6,7 +6,12 @@ module Types
       graphql_name 'GitlabSubscriptionHistory'
       description 'Describes the subscription history of a given namespace'
 
-      authorize :read_billing
+      authorize :read_gitlab_subscription
+      authorize_granular_token permissions: :read_gitlab_subscription,
+        boundaries: [
+          { boundary: :namespace, boundary_type: :group },
+          { boundary: :user, boundary_type: :user }
+        ]
 
       field :created_at, Types::TimeType,
         null: true,

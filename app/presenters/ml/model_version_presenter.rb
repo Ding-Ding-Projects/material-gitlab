@@ -39,7 +39,7 @@ module Ml
     end
 
     def artifacts_count
-      model_version.package.package_files.length
+      model_version.package.installable_package_files.count
     end
   end
 end

@@ -143,7 +143,7 @@ export default {
   <div class="gl-relative gl-w-full">
     <a
       :id="generateKey(epic)"
-      :href="epic.webUrl"
+      :href="epic.webPath"
       :style="timelineBarStyles(epic)"
       :class="{ 'epic-bar-child-epic': epic.isChildEpic }"
       class="epic-bar !gl-rounded-base"

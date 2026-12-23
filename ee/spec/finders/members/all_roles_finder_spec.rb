@@ -27,14 +27,10 @@ RSpec.describe Members::AllRolesFinder, feature_category: :system_access do
     end
   end
 
-  context 'when on SaaS' do
+  context 'when on SaaS', :saas_gitlab_com_subscriptions do
     let_it_be(:group) { create(:group) }
 
     let(:params) { { parent: group } }
-
-    before do
-      stub_saas_features(gitlab_com_subscriptions: true)
-    end
 
     it 'does not return admin roles', :enable_admin_mode do
       expect(find_member_roles).not_to include(member_role_admin)

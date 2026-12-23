@@ -1,4 +1,9 @@
-import { getMessagesToProcess } from 'ee/ai/duo_agentic_chat/utils/messages_utils';
+import {
+  getMessagesToProcess,
+  isToolApprovalRequest,
+  isUserMessage,
+  isClarificationAnswerMessage,
+} from 'ee/ai/duo_agentic_chat/utils/messages_utils';
 import { MOCK_CHAT_MESSAGES } from './mock_data';
 
 const initialMessageId = null;
@@ -192,6 +197,67 @@ describe('Messages_utils', () => {
         ]);
         expect(lastProcessedMessageId).toBe(MOCK_CHAT_MESSAGES.tool3Fail[1].message_id);
       });
+    });
+  });
+
+  describe('isClarificationAnswerMessage', () => {
+    it('detects a clarification answer by its serialized sub type', () => {
+      const message = {
+        content: JSON.stringify({ message_sub_type: 'clarification_answer' }),
+      };
+
+      expect(isClarificationAnswerMessage(message)).toBe(true);
+    });
+
+    it.each([
+      ['plain text content', { content: 'What is GitLab?' }],
+      ['other JSON content', { content: JSON.stringify({ message_sub_type: 'something_else' }) }],
+      ['a non-string content', { content: { text: 'hi' } }],
+      ['no message at all', undefined],
+    ])('returns false for %s', (_, message) => {
+      expect(isClarificationAnswerMessage(message)).toBe(false);
+    });
+  });
+
+  describe('isUserMessage', () => {
+    it.each([
+      ['a locally added prompt, which carries only a role', { role: 'user' }],
+      ['a loaded message, which carries only a message_type', { message_type: 'user' }],
+      ['a capitalised role, as duo-ui reads it', { role: 'User' }],
+    ])('claims %s', (_, message) => {
+      expect(isUserMessage(message)).toBe(true);
+    });
+
+    it.each([
+      ['a response', { role: 'assistant', message_type: 'agent' }],
+      [
+        'a tool approval, whose role duo-ui maps to assistant',
+        { role: 'assistant', message_type: 'request' },
+      ],
+      ['a message with neither field', {}],
+      ['no message at all', undefined],
+    ])('does not claim %s', (_, message) => {
+      expect(isUserMessage(message)).toBe(false);
+    });
+  });
+
+  describe('isToolApprovalRequest', () => {
+    it('claims a request carrying tool_info', () => {
+      expect(
+        isToolApprovalRequest({ message_type: 'request', tool_info: { name: 'run_command' } }),
+      ).toBe(true);
+    });
+
+    it.each([
+      ['a request with no tool to approve', { message_type: 'request' }],
+      [
+        'the tool message an approval produces',
+        { message_type: 'tool', tool_info: { name: 'run_command' } },
+      ],
+      ['a plain response', { message_type: 'agent' }],
+      ['no message at all', undefined],
+    ])('does not claim %s', (_, message) => {
+      expect(isToolApprovalRequest(message)).toBe(false);
     });
   });
 });

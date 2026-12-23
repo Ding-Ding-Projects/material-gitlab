@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::ImportExport::RepoSaver do
+RSpec.describe Gitlab::ImportExport::RepoSaver, feature_category: :importers do
   describe 'bundle a project Git repo' do
     let_it_be(:user) { create(:user) }
 

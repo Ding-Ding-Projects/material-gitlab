@@ -14,28 +14,28 @@ RSpec.describe Issues::ZoomLinkService, feature_category: :team_planning do
     project.add_reporter(user)
   end
 
-  shared_context '"added" Zoom meeting' do
+  shared_context 'with "added" Zoom meeting' do
     before do
       create(:zoom_meeting, issue: issue)
     end
   end
 
-  shared_context '"removed" zoom meetings' do
+  shared_context 'with "removed" zoom meetings' do
     before do
       create(:zoom_meeting, issue: issue, issue_status: :removed)
       create(:zoom_meeting, issue: issue, issue_status: :removed)
     end
   end
 
-  shared_context 'insufficient issue update permissions' do
+  shared_context 'with insufficient issue update permissions' do
     before do
       project.add_guest(user)
     end
   end
 
-  shared_context 'insufficient issue create permissions' do
+  shared_context 'with insufficient issue create permissions' do
     before do
-      expect(service).to receive(:can?).with(user, :create_issue, project).and_return(false)
+      stub_ability(user, project, create_issue: false)
     end
   end
 
@@ -90,7 +90,7 @@ RSpec.describe Issues::ZoomLinkService, feature_category: :team_planning do
 
         include_examples 'can add meeting'
 
-        context 'issue is incident type' do
+        context 'when issue is incident type' do
           let(:issue) { create(:incident) }
           let(:current_user) { user }
 
@@ -105,7 +105,7 @@ RSpec.describe Issues::ZoomLinkService, feature_category: :team_planning do
         end
 
         context 'with insufficient issue update permissions' do
-          include_context 'insufficient issue update permissions'
+          include_context 'with insufficient issue update permissions'
           include_examples 'cannot add meeting'
         end
       end
@@ -121,7 +121,7 @@ RSpec.describe Issues::ZoomLinkService, feature_category: :team_planning do
         end
 
         context 'with insufficient issue create permissions' do
-          include_context 'insufficient issue create permissions'
+          include_context 'with insufficient issue create permissions'
           include_examples 'cannot add meeting'
         end
       end
@@ -134,12 +134,12 @@ RSpec.describe Issues::ZoomLinkService, feature_category: :team_planning do
     end
 
     context 'with "added" Zoom meeting' do
-      include_context '"added" Zoom meeting'
+      include_context 'with "added" Zoom meeting'
       include_examples 'cannot add meeting'
     end
 
     context 'with "added" Zoom meeting and race condition' do
-      include_context '"added" Zoom meeting'
+      include_context 'with "added" Zoom meeting'
       before do
         allow(service).to receive(:can_add_link?).and_return(true)
         allow(issue).to receive(:persisted?).and_return(true)
@@ -156,14 +156,14 @@ RSpec.describe Issues::ZoomLinkService, feature_category: :team_planning do
       it { is_expected.to be(true) }
 
       context 'with insufficient issue update permissions' do
-        include_context 'insufficient issue update permissions'
+        include_context 'with insufficient issue update permissions'
 
         it { is_expected.to be(false) }
       end
     end
 
     context 'with Zoom meeting in the issue description' do
-      include_context  '"added" Zoom meeting'
+      include_context 'with "added" Zoom meeting'
 
       it { is_expected.to be(false) }
     end
@@ -213,7 +213,7 @@ RSpec.describe Issues::ZoomLinkService, feature_category: :team_planning do
     subject(:result) { service.remove_link }
 
     context 'with Zoom meeting' do
-      include_context '"added" Zoom meeting'
+      include_context 'with "added" Zoom meeting'
 
       context 'with existing issue' do
         before do
@@ -232,13 +232,13 @@ RSpec.describe Issues::ZoomLinkService, feature_category: :team_planning do
       end
 
       context 'with insufficient issue update permissions' do
-        include_context 'insufficient issue update permissions'
+        include_context 'with insufficient issue update permissions'
         include_examples 'cannot remove meeting'
       end
     end
 
     context 'without "added" Zoom meeting' do
-      include_context '"removed" zoom meetings'
+      include_context 'with "removed" zoom meetings'
       include_examples 'cannot remove meeting'
     end
   end
@@ -251,21 +251,21 @@ RSpec.describe Issues::ZoomLinkService, feature_category: :team_planning do
     end
 
     context 'with only "removed" zoom meetings' do
-      include_context '"removed" zoom meetings'
+      include_context 'with "removed" zoom meetings'
       it { is_expected.to be(false) }
     end
 
     context 'with "added" Zoom meeting' do
-      include_context '"added" Zoom meeting'
+      include_context 'with "added" Zoom meeting'
       it { is_expected.to be(true) }
 
       context 'with "removed" zoom meetings' do
-        include_context '"removed" zoom meetings'
+        include_context 'with "removed" zoom meetings'
         it { is_expected.to be(true) }
       end
 
       context 'with insufficient issue update permissions' do
-        include_context 'insufficient issue update permissions'
+        include_context 'with insufficient issue update permissions'
         it { is_expected.to be(false) }
       end
     end

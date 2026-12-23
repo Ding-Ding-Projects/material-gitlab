@@ -1,10 +1,10 @@
 import { GlAlert, GlSkeletonLoader } from '@gitlab/ui';
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK, HTTP_STATUS_INTERNAL_SERVER_ERROR } from '@gitlab/frontend-utils';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import MarkdownContent from '~/vue_shared/components/markdown/markdown_content.vue';
 import { buildApiUrl } from '~/api/api_utils';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK, HTTP_STATUS_INTERNAL_SERVER_ERROR } from '~/lib/utils/http_status';
 
 const MARKDOWN_PATH = '/api/:version/markdown';
 

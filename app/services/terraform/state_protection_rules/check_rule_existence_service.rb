@@ -42,7 +42,7 @@ module Terraform
         when 'ci_only'
           params[:current_authenticated_job].present?
         when 'ci_on_protected_branch_only'
-          params[:current_authenticated_job]&.pipeline&.protected_ref?
+          params[:current_authenticated_job]&.protected_ref?
         else
           false
         end

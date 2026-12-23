@@ -377,5 +377,36 @@ RSpec.describe 'Query.project.mergeRequest.findingReportsComparer', feature_cate
         let(:skipped_data_path) { %i[merge_request finding_reports_comparer report added] }
       end
     end
+
+    context 'when querying the ComparedSecurityReportScanner child type' do
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_merge_request, :read_vulnerability] do
+        let(:boundary_object) { project }
+        let(:query) do
+          graphql_query_for(
+            :merge_request, { id: global_id_of(merge_request) },
+            'findingReportsComparer(reportType: SAST, scanMode: PARTIAL) { report { added { scanner { name } } } }')
+        end
+
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+        let(:skipped_data_path) { %i[merge_request finding_reports_comparer report added scanner name] }
+      end
+    end
+
+    context 'when querying the VulnerabilityDetail child types' do
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_merge_request, :read_vulnerability] do
+        let(:boundary_object) { project }
+        let(:query) do
+          graphql_query_for(
+            :merge_request, { id: global_id_of(merge_request) },
+            'findingReportsComparer(reportType: SAST, scanMode: PARTIAL) { report { added { details { ' \
+              '... on VulnerabilityDetailCodeFlows { items { nodeType fileLocation { fileName } } } } } } }')
+        end
+
+        let(:request) { post_graphql(query, current_user: user, token: { personal_access_token: pat }) }
+        let(:skipped_data_path) { %i[merge_request finding_reports_comparer report added details] }
+      end
+    end
   end
 end

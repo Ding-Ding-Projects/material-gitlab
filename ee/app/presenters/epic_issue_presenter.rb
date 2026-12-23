@@ -23,6 +23,6 @@ class EpicIssuePresenter < Gitlab::View::Presenter::Delegated
     return false unless parent_work_item
 
     Ability.allowed?(current_user, :admin_issue_relation, issue) &&
-      Ability.allowed?(current_user, :admin_parent_link, parent_work_item)
+      Ability.allowed?(current_user, :update_work_item_hierarchy, parent_work_item)
   end
 end

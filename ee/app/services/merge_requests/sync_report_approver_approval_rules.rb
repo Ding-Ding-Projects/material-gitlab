@@ -2,8 +2,6 @@
 
 module MergeRequests
   class SyncReportApproverApprovalRules
-    include Gitlab::Allowable
-
     def initialize(merge_request, current_user = nil)
       @merge_request = merge_request
       @current_user = current_user
@@ -20,7 +18,7 @@ module MergeRequests
     attr_reader :merge_request, :current_user
 
     def not_allowed?
-      !can?(current_user, :create_merge_request_approval_rules, merge_request)
+      !Ability.allowed?(current_user, :create_merge_request_approval_rules, merge_request)
     end
   end
 end

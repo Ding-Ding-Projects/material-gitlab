@@ -63,12 +63,16 @@ describe('barrel_roll easter egg', () => {
         expect(findInjectedStyles()).toHaveLength(1);
       });
 
-      it('does not animate when the user prefers reduced motion', () => {
-        jest.spyOn(window, 'matchMedia').mockReturnValue({ matches: true });
+      describe('when the user prefers reduced motion', () => {
+        beforeEach(() => {
+          jest.spyOn(window, 'matchMedia').mockReturnValue({ matches: true });
+        });
 
-        expect(maybeDoBarrelRoll('do a barrel roll')).toBe(true);
-        expect(findInjectedStyles()).toHaveLength(0);
-        expect(document.body.style.animation).toBe('');
+        it('does not animate', () => {
+          expect(maybeDoBarrelRoll('do a barrel roll')).toBe(true);
+          expect(findInjectedStyles()).toHaveLength(0);
+          expect(document.body.style.animation).toBe('');
+        });
       });
     });
   });

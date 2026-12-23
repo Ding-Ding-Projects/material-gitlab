@@ -16,7 +16,7 @@ RSpec.describe PackageMetadata::CompressedPackageDataObject, feature_category: :
           "highest_version" => "2.3.5d", "default_licenses" => ["unknown", "Apache-1.1", "CC-PDDC"] }
       end
 
-      it do
+      it 'returns an object built from the hash attributes and the purl type' do
         is_expected.to eq(described_class.new(purl_type: purl_type, name: 'xpp3/xpp3',
           default_licenses: ['unknown', 'Apache-1.1', 'CC-PDDC'], lowest_version: '1.1.4c', highest_version: '2.3.5d',
           other_licenses: [{ 'licenses' => ['unknown'],

@@ -8,7 +8,7 @@ module Environments
     idempotent!
     feature_category :continuous_delivery
 
-    def perform(environment_id, params = {})
+    def perform(environment_id, _params = {})
       Environment.find_by_id(environment_id).try do |environment|
         Environments::StopService.new(environment.project).unsafe_execute!(environment)
       end

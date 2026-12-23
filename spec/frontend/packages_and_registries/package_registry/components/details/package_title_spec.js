@@ -75,20 +75,28 @@ describe('PackageTitle', () => {
   describe('package icon', () => {
     const iconUrl = 'a-fake-src';
 
-    it('shows an icon when present and package type is NUGET', async () => {
-      await createComponent({
-        ...packageData(),
-        packageType: PACKAGE_TYPE_NUGET,
-        metadata: { iconUrl },
+    describe('when present and package type is NUGET', () => {
+      beforeEach(async () => {
+        await createComponent({
+          ...packageData(),
+          packageType: PACKAGE_TYPE_NUGET,
+          metadata: { iconUrl },
+        });
       });
 
-      expect(findTitleArea().props('avatar')).toBe(iconUrl);
+      it('shows an icon', () => {
+        expect(findTitleArea().props('avatar')).toBe(iconUrl);
+      });
     });
 
-    it('hides the icon when not present', async () => {
-      await createComponent();
+    describe('when not present', () => {
+      beforeEach(async () => {
+        await createComponent();
+      });
 
-      expect(findTitleArea().props('avatar')).toBe(null);
+      it('hides the icon', () => {
+        expect(findTitleArea().props('avatar')).toBe(null);
+      });
     });
   });
 
@@ -120,16 +128,24 @@ describe('PackageTitle', () => {
   });
 
   describe('package tags', () => {
-    it('displays the package-tags component when the package has tags', async () => {
-      await createComponent();
+    describe('when the package has tags', () => {
+      beforeEach(async () => {
+        await createComponent();
+      });
 
-      expect(findPackageTags().exists()).toBe(true);
+      it('displays the package-tags component', () => {
+        expect(findPackageTags().exists()).toBe(true);
+      });
     });
 
-    it('does not display the package-tags component when there are no tags', async () => {
-      await createComponent({ ...packageData(), tags: { nodes: [] } });
+    describe('when there are no tags', () => {
+      beforeEach(async () => {
+        await createComponent({ ...packageData(), tags: { nodes: [] } });
+      });
 
-      expect(findPackageTags().exists()).toBe(false);
+      it('does not display the package-tags component', () => {
+        expect(findPackageTags().exists()).toBe(false);
+      });
     });
   });
 
@@ -178,7 +194,7 @@ describe('PackageTitle', () => {
       expect(findPipelineProject().props()).toMatchObject({
         text: packagePipelines()[0].project.name,
         icon: 'review-list',
-        link: packagePipelines()[0].project.webUrl,
+        link: packagePipelines()[0].project.webPath,
       });
     });
   });

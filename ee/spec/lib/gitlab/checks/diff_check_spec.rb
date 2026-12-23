@@ -14,24 +14,19 @@ RSpec.describe Gitlab::Checks::DiffCheck, feature_category: :source_code_managem
       allow(user_access).to receive(:can_push_to_branch?).and_return(push_allowed)
     end
 
-    shared_examples_for "returns codeowners validation message" do
-      it "returns an error message" do
-        expect(validation_result).to include("Pushes to protected branches")
-      end
-    end
-
-    context 'no push rules active' do
+    context 'when no push rules are active' do
       let_it_be_with_reload(:push_rule) { create(:push_rule) }
 
       it "does not attempt to check commits" do
-        expect(subject).not_to receive(:process_commits)
+        expect(change_check).not_to receive(:process_commits)
 
-        subject.validate!
+        change_check.validate!
       end
     end
 
     describe '#validate_code_owners?' do
       let_it_be_with_reload(:push_rule) { create(:push_rule, file_name_regex: 'READ*') }
+      let_it_be(:project) { create(:project, :public, :repository, push_rule: push_rule) }
 
       let(:validate_code_owners) { subject.send(:validate_code_owners?) }
       let(:protocol) { 'ssh' }
@@ -62,11 +57,21 @@ RSpec.describe Gitlab::Checks::DiffCheck, feature_category: :source_code_managem
           expect(validate_code_owners).to be(false)
         end
       end
+
+      context 'when the branch does not require code owner approval' do
+        it 'returns false without calling the expensive can_push_to_branch? check' do
+          allow(project).to receive(:branch_requires_code_owner_approval?).and_return(false)
+
+          expect(user_access).not_to receive(:can_push_to_branch?)
+
+          expect(validate_code_owners).to be(false)
+        end
+      end
     end
 
     describe "#validate_code_owners" do
-      let!(:code_owner) { create(:user, username: "owner-1") }
-      let(:project) { create(:project, :repository) }
+      let_it_be(:code_owner) { create(:user, username: "owner-1") }
+      let_it_be_with_refind(:project) { create(:project, :repository) }
       let(:codeowner_content) { "*.rb @#{code_owner.username}\ndocs/CODEOWNERS @owner-1\n*.js.coffee @owner-1\nCHANGELOG @owner-1" }
       let(:codeowner_blob) { fake_blob(path: "CODEOWNERS", data: codeowner_content) }
       let(:codeowner_blob_ref) { fake_blob(path: "CODEOWNERS", data: codeowner_content) }
@@ -87,13 +92,12 @@ RSpec.describe Gitlab::Checks::DiffCheck, feature_category: :source_code_managem
           .and_return(codeowner_blob)
       end
 
-      context 'the MR contains a renamed file matching a file path' do
+      context 'when the MR contains a renamed file matching a file path' do
         let(:diff_check) { described_class.new(change_access) }
         let(:protected_branch) { build(:protected_branch, name: 'master', project: project) }
 
         before do
-          expect(project).to receive(:branch_requires_code_owner_approval?)
-            .at_least(:once).and_return(true)
+          allow(project).to receive(:branch_requires_code_owner_approval?).and_return(true)
 
           # This particular commit renames a file:
           allow(project.repository).to receive(:new_commits).and_return(
@@ -101,30 +105,34 @@ RSpec.describe Gitlab::Checks::DiffCheck, feature_category: :source_code_managem
           )
         end
 
-        it "returns an error message" do
+        it "returns an error message", :aggregate_failures do
           expect { diff_check.validate! }.to raise_error do |error|
             expect(error).to be_a(Gitlab::GitAccess::ForbiddenError)
             expect(error.message).to include("CODEOWNERS` were matched:\n- CHANGELOG")
           end
+
+          expect(project).to have_received(:branch_requires_code_owner_approval?).at_least(:once)
         end
       end
 
-      context "the MR contains a matching file path" do
+      context "when the MR contains a matching file path" do
         let(:validation_result) do
           subject.send(:validate_code_owners).call(["docs/CODEOWNERS", "README"])
         end
 
         before do
-          expect(project).to receive(:branch_requires_code_owner_approval?)
-            .at_least(:once).and_return(true)
+          allow(project).to receive(:branch_requires_code_owner_approval?).and_return(true)
         end
 
-        it_behaves_like "returns codeowners validation message"
+        it "returns an error message", :aggregate_failures do
+          expect(validation_result).to include("Pushes to protected branches")
+          expect(project).to have_received(:branch_requires_code_owner_approval?).at_least(:once)
+        end
       end
 
-      context "the MR doesn't contain a matching file path" do
+      context "when the MR doesn't contain a matching file path" do
         it "returns nil" do
-          expect(subject.send(:validate_code_owners)
+          expect(change_check.send(:validate_code_owners)
             .call(["docs/SAFE_FILE_NAME", "README"])).to be_nil
         end
       end
@@ -133,65 +141,69 @@ RSpec.describe Gitlab::Checks::DiffCheck, feature_category: :source_code_managem
     describe "#file_paths_validations" do
       include_context 'change access checks context'
 
+      let_it_be_with_refind(:project) { create(:project, :repository) }
+
       context "when the feature isn't enabled on the project" do
         before do
-          expect(project).to receive(:branch_requires_code_owner_approval?)
-            .once.and_return(false)
+          allow(project).to receive(:branch_requires_code_owner_approval?).and_return(false)
         end
 
-        it "returns an empty array" do
-          expect(subject.send(:file_paths_validations)).to eq([])
+        it "returns an empty array", :aggregate_failures do
+          expect(change_check.send(:file_paths_validations)).to eq([])
+          expect(project).to have_received(:branch_requires_code_owner_approval?).once
         end
       end
 
       context "when the feature is enabled on the project" do
-        context "updated_from_web? == false" do
+        context "when updated_from_web? is false" do
           before do
-            expect(subject).to receive(:updated_from_web?).and_return(false)
-            expect(project).to receive(:branch_requires_code_owner_approval?)
-              .once.and_return(true)
+            allow(change_check).to receive(:updated_from_web?).and_return(false)
+            allow(project).to receive(:branch_requires_code_owner_approval?).and_return(true)
           end
 
-          it "returns an array of Proc(s)" do
-            validations = subject.send(:file_paths_validations)
+          it "returns an array of Proc(s)", :aggregate_failures do
+            validations = change_check.send(:file_paths_validations)
 
             expect(validations.any?).to be_truthy
             expect(validations.any? { |v| !v.is_a? Proc }).to be_falsy
+            expect(change_check).to have_received(:updated_from_web?).once
+            expect(project).to have_received(:branch_requires_code_owner_approval?).once
           end
         end
 
-        context "updated_from_web? == true" do
+        context "when updated_from_web? is true" do
           before do
-            expect(subject).to receive(:updated_from_web?).and_return(true)
+            allow(change_check).to receive(:updated_from_web?).and_return(true)
           end
 
-          it "returns an empty array" do
-            expect(subject.send(:file_paths_validations)).to eq([])
+          it "returns an empty array", :aggregate_failures do
+            expect(change_check.send(:file_paths_validations)).to eq([])
+            expect(change_check).to have_received(:updated_from_web?).once
           end
         end
       end
     end
 
-    context 'file name rules' do
+    context 'with file name rules' do
       # Notice that the commit used creates a file named 'README'
-      context 'file name regex check' do
-        let!(:push_rule) { create(:push_rule, file_name_regex: 'READ*') }
+      context 'with file name regex check' do
+        let_it_be_with_reload(:push_rule) { create(:push_rule, file_name_regex: 'READ*') }
 
         it_behaves_like 'check ignored when push rule unlicensed'
 
         it "returns an error if a new or renamed filed doesn't match the file name regex" do
-          expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, "File name README was prohibited by the pattern \"READ*\".")
+          expect { change_check.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, "File name README was prohibited by the pattern \"READ*\".")
         end
 
         it 'returns an error if the regex is invalid' do
           push_rule.file_name_regex = '+'
 
-          expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, /\ARegular expression '\+' is invalid/)
+          expect { change_check.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, /\ARegular expression '\+' is invalid/)
         end
       end
 
-      context 'denylisted files check' do
-        let(:push_rule) { create(:push_rule, prevent_secrets: true) }
+      context 'with denylisted files check' do
+        let_it_be_with_reload(:push_rule) { create(:push_rule, prevent_secrets: true) }
 
         it_behaves_like 'check ignored when push rule unlicensed'
 
@@ -213,7 +225,7 @@ RSpec.describe Gitlab::Checks::DiffCheck, feature_category: :source_code_managem
               project.repository.commits_between(old_rev, new_rev)
             )
 
-            expect(subject.validate!).to be_truthy
+            expect(change_check.validate!).to be_truthy
           end
         end
 
@@ -232,11 +244,11 @@ RSpec.describe Gitlab::Checks::DiffCheck, feature_category: :source_code_managem
             old_rev = new_rev if new_rev
             new_rev = project.repository.create_file(user, file_path, "commit #{file_path}", message: "commit #{file_path}", branch_name: "master")
 
-            allow(subject).to receive(:commits).and_return(
+            allow(change_check).to receive(:commits).and_return(
               project.repository.commits_between(old_rev, new_rev)
             )
 
-            expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, /File name #{file_path} was prohibited by the pattern/)
+            expect { change_check.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, /File name #{file_path} was prohibited by the pattern/)
           end
         end
 
@@ -253,7 +265,7 @@ RSpec.describe Gitlab::Checks::DiffCheck, feature_category: :source_code_managem
             let(:file_path) { 'aws/credentials' }
 
             it "returns an error if a new or renamed filed doesn't match the file name regex" do
-              expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, /File name #{file_path} was prohibited by the pattern/)
+              expect { change_check.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, /File name #{file_path} was prohibited by the pattern/)
             end
           end
 
@@ -261,25 +273,22 @@ RSpec.describe Gitlab::Checks::DiffCheck, feature_category: :source_code_managem
             let(:file_path) { 'aws/not_credentials' }
 
             it 'does not raise an error' do
-              expect(subject.validate!).to be_truthy
+              expect(change_check.validate!).to be_truthy
             end
           end
         end
       end
     end
 
-    context 'file lock rules' do
+    context 'with file lock rules' do
       let_it_be_with_reload(:push_rule) { create(:push_rule) }
       let_it_be(:owner) { create(:user) }
+      let_it_be_with_refind(:project) { create(:project, :public, :repository, push_rule: push_rule, developers: owner) }
 
       let(:path_lock) { create(:path_lock, path: 'README', project: project) }
 
-      before do
-        project.add_developer(owner)
-      end
-
       shared_examples 'a locked file' do
-        let!(:path_lock) { create(:path_lock, path: filename, project: project, user: owner) }
+        let_it_be(:path_lock) { create(:path_lock, path: filename, project: project, user: owner) }
 
         before do
           allow(project.repository).to receive(:new_commits).and_return(
@@ -330,7 +339,7 @@ RSpec.describe Gitlab::Checks::DiffCheck, feature_category: :source_code_managem
       it 'memoizes the validate_path_locks? call' do
         expect(project).to receive(:any_path_locks?).once.and_call_original
 
-        2.times { subject.validate! }
+        2.times { change_check.validate! }
       end
 
       context 'when the branch is being deleted' do
@@ -339,7 +348,7 @@ RSpec.describe Gitlab::Checks::DiffCheck, feature_category: :source_code_managem
         it 'does not run' do
           path_lock
 
-          expect { subject.validate! }.not_to raise_error
+          expect { change_check.validate! }.not_to raise_error
         end
       end
 
@@ -349,7 +358,7 @@ RSpec.describe Gitlab::Checks::DiffCheck, feature_category: :source_code_managem
         it 'does not run' do
           path_lock
 
-          expect { subject.validate! }.not_to raise_error
+          expect { change_check.validate! }.not_to raise_error
         end
       end
     end

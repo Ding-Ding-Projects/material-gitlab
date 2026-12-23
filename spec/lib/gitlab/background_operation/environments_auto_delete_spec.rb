@@ -39,17 +39,97 @@ RSpec.describe Gitlab::BackgroundOperation::EnvironmentsAutoDelete, :background_
     )
   end
 
-  it 'deletes stopped environments past their auto_delete_at', :aggregate_failures do
-    expect { operation.perform }
-      .to change { environments.exists?(env_to_delete.id) }.from(true).to(false)
-      .and change { environments.exists?(env_to_delete_2.id) }.from(true).to(false)
-      .and not_change { environments.exists?(env_available.id) }
-      .and not_change { environments.exists?(env_no_auto_delete.id) }
-      .and not_change { environments.exists?(env_future_auto_delete.id) }
+  shared_examples 'deleting stopped environments past their auto_delete_at' do
+    it 'deletes stopped environments past their auto_delete_at', :aggregate_failures do
+      expect { operation.perform }
+        .to change { environments.exists?(env_to_delete.id) }.from(true).to(false)
+        .and change { environments.exists?(env_to_delete_2.id) }.from(true).to(false)
+        .and not_change { environments.exists?(env_available.id) }
+        .and not_change { environments.exists?(env_no_auto_delete.id) }
+        .and not_change { environments.exists?(env_future_auto_delete.id) }
+    end
+  end
+
+  it_behaves_like 'deleting stopped environments past their auto_delete_at'
+
+  it 'deletes each environment in batches' do
+    expect(Environments::Job).to receive(:delete_batch_for_environment).twice.and_call_original
+
+    operation.perform
+  end
+
+  context 'when environment_delete_in_batches is disabled' do
+    before do
+      stub_feature_flags(environment_delete_in_batches: false)
+    end
+
+    it_behaves_like 'deleting stopped environments past their auto_delete_at'
   end
 
   it 'only deletes environments matching both conditions' do
     expect { operation.perform }.to change { environments.count }.by(-2)
+  end
+
+  context 'when the job runs out of time after the first environment' do
+    before do
+      allow(Gitlab::Metrics::RuntimeLimiter).to receive(:new).and_call_original
+      allow_next_instance_of(Gitlab::Metrics::RuntimeLimiter, described_class::MAX_RUNTIME) do |limiter|
+        allow(limiter).to receive(:over_time?).and_return(false, true)
+      end
+    end
+
+    it 'leaves the next environment for the next run and logs it', :aggregate_failures do
+      allow(Gitlab::AppLogger).to receive(:info).and_call_original
+
+      expect { operation.perform }
+        .to change { environments.exists?(env_to_delete.id) }.from(true).to(false)
+        .and not_change { environments.exists?(env_to_delete_2.id) }
+
+      expect(Gitlab::AppLogger).to have_received(:info).with(
+        hash_including(
+          'message' => 'Environments left for the next auto-delete run',
+          environment_count: 1,
+          environment_ids: [env_to_delete_2.id]
+        )
+      )
+    end
+  end
+
+  context 'when an environment is left partially deleted' do
+    before do
+      allow_next_instance_of(Environments::DestroyService) do |service|
+        allow(service).to receive(:unsafe_execute!).and_call_original
+        allow(service).to receive(:unsafe_execute!).with(have_attributes(id: env_to_delete.id))
+          .and_return(ServiceResponse.error(message: 'incomplete', reason: :incomplete))
+      end
+    end
+
+    it 'logs it for the next run' do
+      allow(Gitlab::AppLogger).to receive(:info).and_call_original
+
+      operation.perform
+
+      expect(Gitlab::AppLogger).to have_received(:info)
+        .with(hash_including(environment_ids: [env_to_delete.id]))
+    end
+  end
+
+  context 'when an environment is not deleted' do
+    before do
+      allow_next_instance_of(Environments::DestroyService) do |service|
+        allow(service).to receive(:unsafe_execute!).and_call_original
+        allow(service).to receive(:unsafe_execute!).with(have_attributes(id: env_to_delete.id))
+          .and_return(ServiceResponse.error(message: 'error'))
+      end
+    end
+
+    it 'keeps the environment and does not count it', :aggregate_failures do
+      expect { operation.perform }
+        .to change { environments.exists?(env_to_delete_2.id) }.from(true).to(false)
+        .and not_change { environments.exists?(env_to_delete.id) }
+
+      expect(operation.batch_metrics.affected_rows[:delete_all].sum).to eq(1)
+    end
   end
 
   private

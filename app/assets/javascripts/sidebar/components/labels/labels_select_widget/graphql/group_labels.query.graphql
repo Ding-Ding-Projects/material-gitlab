@@ -1,5 +1,6 @@
 #import "~/graphql_shared/fragments/label.fragment.graphql"
 
+# @feature_category: team_planning
 query groupLabels($fullPath: ID!, $searchTerm: String) {
   namespace: group(fullPath: $fullPath) {
     id
@@ -8,6 +9,7 @@ query groupLabels($fullPath: ID!, $searchTerm: String) {
       searchTerm: $searchTerm
       onlyGroupLabels: true
       includeAncestorGroups: true
+      fuzzySearch: true
     ) {
       nodes {
         ...Label

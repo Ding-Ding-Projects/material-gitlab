@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require_relative '../../../../support/helpers/test_reports_helper'
 
 RSpec.describe Gitlab::Ci::Reports::TestReportsComparer do
   include TestReportsHelper
@@ -10,7 +11,7 @@ RSpec.describe Gitlab::Ci::Reports::TestReportsComparer do
   let(:head_reports) { Gitlab::Ci::Reports::TestReport.new }
 
   describe '#suite_comparers' do
-    subject { comparer.suite_comparers }
+    subject(:suite_comparers) { comparer.suite_comparers }
 
     context 'when head and base reports include two test suites' do
       before do
@@ -21,14 +22,14 @@ RSpec.describe Gitlab::Ci::Reports::TestReportsComparer do
       end
 
       it 'returns test suite comparers with specified values' do
-        expect(subject[0]).to be_a(Gitlab::Ci::Reports::TestSuiteComparer)
-        expect(subject[0].name).to eq('rspec')
-        expect(subject[0].head_suite).to eq(head_reports.get_suite('rspec'))
-        expect(subject[0].base_suite).to eq(base_reports.get_suite('rspec'))
-        expect(subject[1]).to be_a(Gitlab::Ci::Reports::TestSuiteComparer)
-        expect(subject[1].name).to eq('junit')
-        expect(subject[1].head_suite).to eq(head_reports.get_suite('junit'))
-        expect(subject[1].base_suite).to eq(base_reports.get_suite('junit'))
+        expect(suite_comparers[0]).to be_a(Gitlab::Ci::Reports::TestSuiteComparer)
+        expect(suite_comparers[0].name).to eq('rspec')
+        expect(suite_comparers[0].head_suite).to eq(head_reports.get_suite('rspec'))
+        expect(suite_comparers[0].base_suite).to eq(base_reports.get_suite('rspec'))
+        expect(suite_comparers[1]).to be_a(Gitlab::Ci::Reports::TestSuiteComparer)
+        expect(suite_comparers[1].name).to eq('junit')
+        expect(suite_comparers[1].head_suite).to eq(head_reports.get_suite('junit'))
+        expect(suite_comparers[1].base_suite).to eq(base_reports.get_suite('junit'))
       end
     end
   end

@@ -5,6 +5,7 @@ import TooltipOnTruncate from '~/vue_shared/directives/tooltip_on_truncate';
 import { SIDEBAR_INDENTATION_INCREMENT } from '../../constants';
 
 export default {
+  name: 'ExpandableGroup',
   components: {
     GlBadge,
     GlButton,

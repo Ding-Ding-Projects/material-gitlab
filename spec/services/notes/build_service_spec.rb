@@ -44,6 +44,111 @@ RSpec.describe Notes::BuildService, feature_category: :team_planning do
           end
         end
 
+        context 'when the discussion has several notes' do
+          let_it_be_with_reload(:merge_request) { create(:merge_request, source_project: project) }
+          let_it_be_with_reload(:first_note) do
+            create(:discussion_note_on_merge_request, noteable: merge_request, project: project, author: author)
+          end
+
+          let_it_be_with_reload(:resolved_reply) do
+            create(:discussion_note_on_merge_request, :resolved, noteable: merge_request, project: project,
+              author: author, in_reply_to: first_note)
+          end
+
+          let(:params) { { in_reply_to_discussion_id: first_note.discussion_id } }
+
+          shared_examples 'a reply that follows the resolved state of the whole thread' do
+            context 'when every note is resolved' do
+              before do
+                first_note.update!(resolved_at: Time.current, resolved_by: author)
+              end
+
+              it 'resolves the reply' do
+                expect(new_note).to be_valid
+                expect(new_note.resolved?).to be(true)
+              end
+            end
+
+            context 'when only some notes are resolved' do
+              it 'does not resolve the reply' do
+                expect(new_note).to be_valid
+                expect(new_note.resolved?).to be(false)
+              end
+            end
+
+            context 'when the first note is resolved but a later one is not' do
+              before do
+                first_note.update!(resolved_at: Time.current, resolved_by: author)
+                resolved_reply.update!(resolved_at: nil, resolved_by: nil)
+              end
+
+              it 'does not resolve the reply' do
+                expect(new_note.resolved?).to be(false)
+              end
+            end
+
+            context 'when the only other notes are system notes' do
+              before do
+                first_note.update!(resolved_at: Time.current, resolved_by: author)
+                resolved_reply.update!(system: true, resolved_at: nil, resolved_by: nil)
+              end
+
+              it 'resolves the reply' do
+                expect(new_note.resolved?).to be(true)
+              end
+            end
+          end
+
+          it_behaves_like 'a reply that follows the resolved state of the whole thread'
+
+          it 'loads only the first note of the discussion' do
+            loaded = 0
+            count_notes = ->(*, payload) { loaded += payload[:record_count] if payload[:class_name] == 'Note' }
+
+            ActiveSupport::Notifications.subscribed(count_notes, 'instantiation.active_record') do
+              expect(new_note.discussion_id).to eq(first_note.discussion_id)
+            end
+
+            expect(loaded).to eq(1)
+          end
+
+          it 'does not query the rest of the thread when the first note is unresolved' do
+            recorder = ActiveRecord::QueryRecorder.new { new_note }
+
+            expect(recorder.log.grep(/\ASELECT 1 AS one FROM "notes"/)).to be_empty
+          end
+        end
+
+        context 'when replying to an individual note on a merge request' do
+          let_it_be_with_reload(:merge_request) { create(:merge_request, source_project: project) }
+          let_it_be(:individual_mr_note) do
+            create(:note_on_merge_request, noteable: merge_request, project: project, author: author)
+          end
+
+          let(:params) { { in_reply_to_discussion_id: individual_mr_note.discussion_id } }
+
+          # The note is converted to a DiscussionNote in memory only, so its row still has no resolvable type.
+          it 'builds an unresolved DiscussionNote' do
+            expect(new_note).to be_a(DiscussionNote)
+            expect(new_note.resolved?).to be(false)
+          end
+        end
+
+        context 'when replying to a diff thread started on a single commit' do
+          let_it_be_with_reload(:merge_request) { create(:merge_request, source_project: project) }
+          let_it_be(:diff_note) do
+            create(:diff_note_on_merge_request, noteable: merge_request, project: project, author: author,
+              commit_id: merge_request.diff_head_sha)
+          end
+
+          let(:params) { { in_reply_to_discussion_id: diff_note.discussion_id } }
+
+          # The API's `commit_id` description says a reply has the same value as the first note in its thread.
+          it 'copies the commit SHA from the first note' do
+            expect(new_note.commit_id).to eq(merge_request.diff_head_sha)
+          end
+        end
+
         context 'when noteable does not support replies' do
           let_it_be_with_reload(:note) { create(:note_on_commit, project: project) }
 
@@ -62,9 +167,78 @@ RSpec.describe Notes::BuildService, feature_category: :team_planning do
             expect(new_note.errors[:base]).to include('Replies to system notes are not allowed')
           end
         end
+
+        context 'when the thread has reached the notes limit' do
+          let_it_be(:system_reply) do
+            create(:discussion_note_on_issue, :system, noteable: note.noteable, project: project, in_reply_to: note)
+          end
+
+          before do
+            stub_const('Discussion::MAX_NOTES_LIMIT', 2)
+          end
+
+          it 'returns an error' do
+            expect(new_note.errors[:base]).to include(_('Maximum number of comments in this thread exceeded'))
+          end
+
+          it 'counts the notes in the thread once' do
+            recorder = ActiveRecord::QueryRecorder.new { new_note }
+
+            expect(recorder.log.grep(/SELECT COUNT\(\*\) FROM \(SELECT 1 AS one FROM "notes"/).size).to eq(1)
+          end
+
+          context 'when skip_notes_limit is true' do
+            subject(:new_note) do
+              described_class.new(project, user, base_params.merge(params, skip_notes_limit: true)).execute
+            end
+
+            it 'builds the reply', :aggregate_failures do
+              expect(new_note.errors).to be_empty
+              expect(new_note.discussion_id).to eq(note.discussion_id)
+            end
+          end
+
+          context 'when limit_notes_per_discussion is disabled' do
+            before do
+              stub_feature_flags(limit_notes_per_discussion: false)
+            end
+
+            it 'builds the reply', :aggregate_failures do
+              expect(new_note.errors).to be_empty
+              expect(new_note.discussion_id).to eq(note.discussion_id)
+            end
+
+            it 'does not count the notes in the thread' do
+              recorder = ActiveRecord::QueryRecorder.new { new_note }
+
+              expect(recorder.log.grep(/SELECT COUNT\(\*\) FROM \(SELECT 1 AS one FROM "notes"/)).to be_empty
+            end
+          end
+        end
+
+        context 'when the thread is below the notes limit' do
+          before do
+            stub_const('Discussion::MAX_NOTES_LIMIT', 2)
+          end
+
+          it 'builds the reply', :aggregate_failures do
+            expect(new_note.errors).to be_empty
+            expect(new_note.discussion_id).to eq(note.discussion_id)
+          end
+
+          context 'when a note in another project has the same discussion_id' do
+            before_all do
+              create(:discussion_note_on_issue, discussion_id: note.discussion_id)
+            end
+
+            it 'counts only the notes in this project' do
+              expect(new_note.errors).to be_empty
+            end
+          end
+        end
       end
 
-      context 'personal snippet note' do
+      context 'for personal snippet note' do
         def reply(note, user = other_user)
           described_class.new(
             nil,
@@ -85,6 +259,15 @@ RSpec.describe Notes::BuildService, feature_category: :team_planning do
 
             expect(new_note).to be_valid
             expect(new_note.in_reply_to?(note)).to be_truthy
+          end
+
+          it 'returns an error when the thread has reached the notes limit' do
+            stub_const('Discussion::MAX_NOTES_LIMIT', 2)
+            snippet = create(:personal_snippet, :public)
+            note = create(:discussion_note_on_personal_snippet, noteable: snippet)
+            create(:discussion_note_on_personal_snippet, noteable: snippet, in_reply_to: note)
+
+            expect(reply(note).errors[:base]).to include(_('Maximum number of comments in this thread exceeded'))
           end
         end
 
@@ -133,7 +316,7 @@ RSpec.describe Notes::BuildService, feature_category: :team_planning do
       end
     end
 
-    context 'confidential comments' do
+    context 'with confidential comments' do
       let_it_be(:guest) { create(:user) }
       let_it_be(:reporter) { create(:user) }
       let_it_be_with_reload(:project) { create(:project, :public, guests: guest, reporters: reporter) }
@@ -154,25 +337,25 @@ RSpec.describe Notes::BuildService, feature_category: :team_planning do
           it { expect(new_note.confidential).to be_falsey }
         end
 
-        context 'reporter' do
+        context 'when user is reporter' do
           let(:user) { reporter }
 
           it_behaves_like 'user allowed to set comment as confidential'
         end
 
-        context 'issuable author' do
+        context 'when user is issuable author' do
           let(:user) { noteable_author }
 
           it_behaves_like 'user not allowed to set comment as confidential'
         end
 
-        context 'issuable assignee' do
+        context 'when user is issuable assignee' do
           let(:user) { issuable_assignee }
 
           it_behaves_like 'user not allowed to set comment as confidential'
         end
 
-        context 'admin' do
+        context 'when user is admin' do
           before do
             enable_admin_mode!(admin)
           end
@@ -182,13 +365,13 @@ RSpec.describe Notes::BuildService, feature_category: :team_planning do
           it_behaves_like 'user allowed to set comment as confidential'
         end
 
-        context 'external' do
+        context 'when user is external' do
           let(:user) { external }
 
           it_behaves_like 'user not allowed to set comment as confidential'
         end
 
-        context 'guest' do
+        context 'when user is guest' do
           let(:user) { guest }
 
           it_behaves_like 'user not allowed to set comment as confidential'
@@ -209,7 +392,7 @@ RSpec.describe Notes::BuildService, feature_category: :team_planning do
         let(:params) { { in_reply_to_discussion_id: note.discussion_id, confidential: false } }
 
         shared_examples 'returns `Discussion to reply to cannot be found` error' do
-          it do
+          it 'adds the error to the base errors of the note' do
             expect(new_note.errors.added?(:base, "Discussion to reply to cannot be found")).to be true
           end
         end

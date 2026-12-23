@@ -46,12 +46,24 @@ describe('GitlabDefaultModelModal', () => {
 
   it('renders the correct title and description', () => {
     expect(findModal().props('title')).toMatch('GitLab default model');
-    expect(findModal().text()).toMatch(
-      'If you select a specific model, this feature will continue to use your selection',
-    );
     expect(findModalGlSprintf().attributes('message')).toMatch(
-      'When you select the %{boldStart}GitLab default model%{boldEnd}, this feature will use the current GitLab managed default model',
+      'When you select the GitLab default model, GitLab uses the current default model for this feature. This model is updated automatically.',
     );
+    expect(findModal().text()).toMatch('Alternatively, you can select a specific model to use.');
+  });
+
+  describe('when `isAutoOption` is true', () => {
+    beforeEach(() => {
+      createComponent({ isAutoOption: true });
+    });
+
+    it('renders the Auto title and description', () => {
+      expect(findModal().props('title')).toMatch('GitLab automatic routing');
+      expect(findModalGlSprintf().attributes('message')).toMatch(
+        'When you select %{boldStart}Auto%{boldEnd}, GitLab routes each request to the most suitable model based on the task at hand.',
+      );
+      expect(findModal().text()).toMatch('Alternatively, you can select a specific model to use.');
+    });
   });
 
   it('has a confirm button', () => {

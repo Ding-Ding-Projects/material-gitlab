@@ -7,7 +7,7 @@ import { stubComponent } from 'helpers/stub_component';
 import eventHubFactory from '~/helpers/event_hub_factory';
 import Alert from '~/content_editor/extensions/alert';
 import AlertTitle from '~/content_editor/extensions/alert_title';
-import { ALERT_TYPES, DEFAULT_ALERT_TITLES } from '~/content_editor/constants/alert_types';
+import { ALERT_TYPES } from '~/content_editor/constants/alert_types';
 import {
   createTestEditor,
   emitEditorEvent,
@@ -67,58 +67,93 @@ describe('content_editor/components/bubble_menus/alert_bubble_menu', () => {
     expect(findAlertTypeListbox().exists()).toBe(true);
   });
 
+  it('shows alert type labels and keeps alert type values', async () => {
+    await showBubbleMenu();
+    expect(findAlertTypeListbox().props('items')).toEqual([
+      { text: 'Note', value: 'note' },
+      { text: 'Tip', value: 'tip' },
+      { text: 'Important', value: 'important' },
+      { text: 'Caution', value: 'caution' },
+      { text: 'Warning', value: 'warning' },
+    ]);
+  });
+
   it('shows remove alert button', async () => {
     await showBubbleMenu();
     expect(findRemoveButton().exists()).toBe(true);
   });
 
   describe('alert type selection', () => {
-    it('updates alert type when selected from listbox', async () => {
-      commands = mockChainedCommands(tiptapEditor, ['focus', 'updateAttributes', 'run']);
+    describe('when selected from listbox', () => {
+      let newAlertType;
 
-      await showBubbleMenu();
-      const newAlertType = ALERT_TYPES.WARNING;
-      findAlertTypeListbox().vm.$emit('select', newAlertType);
-      expect(commands.updateAttributes).toHaveBeenCalledWith(Alert.name, {
-        type: newAlertType,
+      beforeEach(async () => {
+        commands = mockChainedCommands(tiptapEditor, ['focus', 'updateAttributes', 'run']);
+        await showBubbleMenu();
+        newAlertType = ALERT_TYPES.WARNING;
+        findAlertTypeListbox().vm.$emit('select', newAlertType);
+      });
+
+      it('updates alert type', () => {
+        expect(commands.updateAttributes).toHaveBeenCalledWith(Alert.name, {
+          type: newAlertType,
+        });
       });
     });
   });
 
   describe('remove alert', () => {
-    it('removes alert when remove button is clicked', async () => {
-      commands = mockChainedCommands(tiptapEditor, ['focus', 'deleteNode', 'run']);
+    describe('when remove button is clicked', () => {
+      beforeEach(async () => {
+        commands = mockChainedCommands(tiptapEditor, ['focus', 'deleteNode', 'run']);
+        await showBubbleMenu();
+        findRemoveButton().vm.$emit('click');
+      });
 
-      await showBubbleMenu();
-      findRemoveButton().vm.$emit('click');
-      expect(commands.deleteNode).toHaveBeenCalledWith(Alert.name);
+      it('removes alert', () => {
+        expect(commands.deleteNode).toHaveBeenCalledWith(Alert.name);
+      });
     });
   });
 
   describe('bubble menu visibility', () => {
-    it('is visible when Alert is active', () => {
-      jest.spyOn(tiptapEditor, 'isActive').mockReturnValue(true);
+    describe('when Alert is active', () => {
+      beforeEach(() => {
+        jest.spyOn(tiptapEditor, 'isActive').mockReturnValue(true);
+      });
 
-      expect(wrapper.vm.shouldShow({ editor: tiptapEditor })).toBe(true);
+      it('is visible', () => {
+        expect(wrapper.vm.shouldShow({ editor: tiptapEditor })).toBe(true);
+      });
     });
 
-    it('is not visible when Alert is not active', () => {
-      jest.spyOn(tiptapEditor, 'isActive').mockReturnValue(false);
+    describe('when Alert is not active', () => {
+      beforeEach(() => {
+        jest.spyOn(tiptapEditor, 'isActive').mockReturnValue(false);
+      });
 
-      expect(wrapper.vm.shouldShow({ editor: tiptapEditor })).toBe(false);
+      it('is not visible', () => {
+        expect(wrapper.vm.shouldShow({ editor: tiptapEditor })).toBe(false);
+      });
     });
   });
 
   describe('updateAlertTypeToState method', () => {
-    it('updates alertType and selectedAlertType when called', async () => {
-      const mockAlertType = ALERT_TYPES.NOTE;
-      jest.spyOn(tiptapEditor, 'getAttributes').mockReturnValue({ type: mockAlertType });
+    describe('when called', () => {
+      let mockAlertType;
 
-      await wrapper.vm.updateAlertTypeToState();
-      expect(wrapper.vm.alertType).toBe(mockAlertType);
-      expect(wrapper.vm.selectedAlertType).toEqual({
-        text: DEFAULT_ALERT_TITLES[mockAlertType],
-        value: mockAlertType,
+      beforeEach(async () => {
+        mockAlertType = ALERT_TYPES.NOTE;
+        jest.spyOn(tiptapEditor, 'getAttributes').mockReturnValue({ type: mockAlertType });
+        await wrapper.vm.updateAlertTypeToState();
+      });
+
+      it('updates alertType and selectedAlertType', () => {
+        expect(wrapper.vm.alertType).toBe(mockAlertType);
+        expect(wrapper.vm.selectedAlertType).toEqual({
+          text: 'Note',
+          value: mockAlertType,
+        });
       });
     });
   });

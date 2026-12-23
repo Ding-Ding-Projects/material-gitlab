@@ -177,6 +177,7 @@ RSpec.describe Security::Categories::CreateService, feature_category: :security_
       audit_event = AuditEventReader.last
       expect(audit_event.details).to include(
         event_name: 'security_category_created',
+        organization_id: namespace.organization_id,
         author_name: current_user.name,
         custom_message: "Created security category #{params[:name]}",
         category_name: params[:name],

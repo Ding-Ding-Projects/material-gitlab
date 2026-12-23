@@ -10,6 +10,7 @@ import SearchSuggestion from '../components/search_suggestion.vue';
 import { ALL_ID as ALL_IMAGES_VALUE } from '../constants';
 
 export default {
+  name: 'ImageToken',
   components: {
     GlFilteredSearchToken,
     GlLoadingIcon,
@@ -55,7 +56,7 @@ export default {
         return vulnerabilityImages.nodes.map(({ name }) => ({ text: name, value: name, id: name }));
       },
       error() {
-        createAlert({ message: this.$options.i18n.loadingError });
+        createAlert({ message: s__('SecurityOrchestration|Failed to load images.') });
       },
     },
   },
@@ -113,10 +114,6 @@ export default {
     isImageSelected(name) {
       return this.selectedImages.includes(name);
     },
-  },
-  i18n: {
-    label: s__('SecurityReports|Image'),
-    loadingError: s__('SecurityOrchestration|Failed to load images.'),
   },
 };
 </script>

@@ -28,7 +28,7 @@ module Sidebars
 
         override :render?
         def render?
-          can?(context.current_user, :read_wiki, context.group)
+          Ability.allowed?(context.current_user, :read_wiki, context.group)
         end
 
         override :active_routes
@@ -42,7 +42,8 @@ module Sidebars
             super_sidebar_parent: ::Sidebars::Groups::SuperSidebarMenus::PlanMenu,
             item_id: :group_wiki,
             description: _('Create and manage documentation'),
-            library_icon: 'book'
+            library_icon: 'book',
+            tier: tier_for(:group_wikis)
           })
         end
       end

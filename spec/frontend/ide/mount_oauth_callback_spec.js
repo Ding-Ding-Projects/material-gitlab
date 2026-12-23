@@ -62,7 +62,7 @@ describe('~/ide/mount_oauth_callback', () => {
       oauthCallback.mockRejectedValueOnce(mockError);
     });
 
-    it('displays an alert when oauthCallback fails', async () => {
+    it('displays an alert', async () => {
       expect(createAlert).not.toHaveBeenCalled();
 
       await mountOAuthCallback();

@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: Markdownキャッシュ
 description: Markdownキャッシュを無効にします。
 ---
@@ -27,7 +27,7 @@ APIまたはRailsコンソールを使用して、Markdownキャッシュを無�
 
 ### APIを使用する {#use-the-api}
 
-前提要件: 
+前提条件: 
 
 - 管理者アクセス権が必要です。
 
@@ -44,7 +44,7 @@ APIを使用して既存のキャッシュを無効にするには、次のよ�
 
 ### Railsコンソールを使用 {#use-the-rails-console}
 
-前提要件: 
+前提条件: 
 
 - [Railsコンソール](operations/rails_console.md)にアクセスできる必要があります。
 

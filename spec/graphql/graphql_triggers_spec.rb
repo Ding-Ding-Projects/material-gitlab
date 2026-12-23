@@ -148,6 +148,7 @@ RSpec.describe GraphqlTriggers, feature_category: :api do
 
   describe '.work_item_updated' do
     it 'triggers the work_item_updated subscription' do
+      allow(GitlabSchema.subscriptions).to receive(:trigger)
       expect(GitlabSchema.subscriptions).to receive(:trigger).with(
         'workItemUpdated',
         { work_item_id: issuable.to_gid },
@@ -162,6 +163,7 @@ RSpec.describe GraphqlTriggers, feature_category: :api do
         issue = create(:issue, project: project)
         work_item = WorkItem.find(issue.id)
 
+        allow(GitlabSchema.subscriptions).to receive(:trigger)
         expect(GitlabSchema.subscriptions).to receive(:trigger).with(
           'workItemUpdated',
           { work_item_id: work_item.to_gid },
@@ -169,6 +171,49 @@ RSpec.describe GraphqlTriggers, feature_category: :api do
         ).and_call_original
 
         described_class.work_item_updated(issue)
+      end
+    end
+  end
+
+  describe 'namespace work item changes broadcast' do
+    let_it_be_with_refind(:work_item) { create(:work_item, project: project) }
+
+    let(:broadcast_service) { instance_double(::WorkItems::NamespaceChanges::BroadcastService, execute: true) }
+
+    before do
+      allow(GitlabSchema.subscriptions).to receive(:trigger)
+    end
+
+    it 'invokes the broadcast service with a created action' do
+      expect(::WorkItems::NamespaceChanges::BroadcastService).to receive(:new)
+        .with(work_item, action: :created).and_return(broadcast_service)
+
+      described_class.work_item_created(work_item)
+    end
+
+    it 'invokes the broadcast service with a deleted action' do
+      expect(::WorkItems::NamespaceChanges::BroadcastService).to receive(:new)
+        .with(work_item, action: :deleted).and_return(broadcast_service)
+
+      described_class.work_item_deleted(work_item)
+    end
+
+    describe 'on update' do
+      it 'passes the provided updated changes through' do
+        expect(::WorkItems::NamespaceChanges::BroadcastService).to receive(:new)
+          .with(work_item, action: :updated, updated_changes: %w[title]).and_return(broadcast_service)
+
+        described_class.work_item_updated(work_item, updated_changes: %w[title])
+      end
+
+      it 'falls back to the changed model attributes' do
+        work_item.update!(title: 'new title')
+
+        expect(::WorkItems::NamespaceChanges::BroadcastService).to receive(:new)
+          .with(work_item, action: :updated, updated_changes: array_including('title'))
+          .and_return(broadcast_service)
+
+        described_class.work_item_updated(work_item)
       end
     end
   end
@@ -220,9 +265,7 @@ RSpec.describe GraphqlTriggers, feature_category: :api do
   describe '.ci_pipeline_statuses_updated' do
     let_it_be(:pipeline) { create(:ci_pipeline) }
 
-    it 'triggers the project-scoped and full_path-scoped subscriptions' do
-      stub_feature_flags(commit_pipelines_tab_graphql: false)
-
+    it 'triggers the project-scoped and sha-scoped subscriptions' do
       expect(GitlabSchema.subscriptions).to receive(:trigger).with(
         :ci_pipeline_statuses_updated,
         { project_id: pipeline.project.to_gid },
@@ -230,69 +273,11 @@ RSpec.describe GraphqlTriggers, feature_category: :api do
       )
       expect(GitlabSchema.subscriptions).to receive(:trigger).with(
         :ci_pipeline_statuses_updated,
-        { project_full_path: pipeline.project.full_path },
+        { project_id: pipeline.project.to_gid, sha: pipeline.sha },
         pipeline
       )
 
       described_class.ci_pipeline_statuses_updated(pipeline)
-    end
-
-    context 'when commit_pipelines_tab_graphql is enabled' do
-      it 'also triggers the sha-scoped subscriptions for project_id and full_path' do
-        expect(GitlabSchema.subscriptions).to receive(:trigger).with(
-          :ci_pipeline_statuses_updated,
-          { project_id: pipeline.project.to_gid },
-          pipeline
-        )
-        expect(GitlabSchema.subscriptions).to receive(:trigger).with(
-          :ci_pipeline_statuses_updated,
-          { project_full_path: pipeline.project.full_path },
-          pipeline
-        )
-        expect(GitlabSchema.subscriptions).to receive(:trigger).with(
-          :ci_pipeline_statuses_updated,
-          { project_id: pipeline.project.to_gid, sha: pipeline.sha },
-          pipeline
-        )
-        expect(GitlabSchema.subscriptions).to receive(:trigger).with(
-          :ci_pipeline_statuses_updated,
-          { project_full_path: pipeline.project.full_path, sha: pipeline.sha },
-          pipeline
-        )
-
-        described_class.ci_pipeline_statuses_updated(pipeline)
-      end
-    end
-
-    context 'when commit_pipelines_tab_graphql is disabled' do
-      before do
-        stub_feature_flags(commit_pipelines_tab_graphql: false)
-      end
-
-      it 'does not trigger the sha-scoped subscriptions' do
-        expect(GitlabSchema.subscriptions).to receive(:trigger).with(
-          :ci_pipeline_statuses_updated,
-          { project_id: pipeline.project.to_gid },
-          pipeline
-        )
-        expect(GitlabSchema.subscriptions).to receive(:trigger).with(
-          :ci_pipeline_statuses_updated,
-          { project_full_path: pipeline.project.full_path },
-          pipeline
-        )
-        expect(GitlabSchema.subscriptions).not_to receive(:trigger).with(
-          :ci_pipeline_statuses_updated,
-          { project_id: pipeline.project.to_gid, sha: pipeline.sha },
-          pipeline
-        )
-        expect(GitlabSchema.subscriptions).not_to receive(:trigger).with(
-          :ci_pipeline_statuses_updated,
-          { project_full_path: pipeline.project.full_path, sha: pipeline.sha },
-          pipeline
-        )
-
-        described_class.ci_pipeline_statuses_updated(pipeline)
-      end
     end
   end
 
@@ -385,6 +370,64 @@ RSpec.describe GraphqlTriggers, feature_category: :api do
       end
 
       described_class.ci_pipeline_creation_requests_updated(merge_request)
+    end
+  end
+
+  describe '.work_item_saved_view_updated' do
+    let_it_be(:subgroup) { create(:group, :nested) }
+    let_it_be(:saved_view) { create(:saved_view, namespace: subgroup) }
+
+    it 'triggers the work_item_saved_view_updated subscription' do
+      expect(GitlabSchema.subscriptions).to receive(:trigger).with(
+        :work_item_saved_view_updated,
+        { saved_view_id: saved_view.to_gid },
+        saved_view
+      )
+
+      described_class.work_item_saved_view_updated(saved_view)
+    end
+
+    it 'checks the broadcast flag against the root ancestor' do
+      allow(Feature).to receive(:enabled?).and_call_original
+      expect(Feature).to receive(:enabled?)
+        .with(:work_items_realtime_broadcast, subgroup.root_ancestor)
+        .and_return(true)
+
+      described_class.work_item_saved_view_updated(saved_view)
+    end
+
+    it 'checks the rate limit for the saved view' do
+      expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+        .with(:work_item_saved_view_broadcast, scope: { saved_view: saved_view.id.to_s })
+        .and_return(false)
+
+      described_class.work_item_saved_view_updated(saved_view)
+    end
+
+    context 'when the broadcast rate limit for the saved view is exhausted' do
+      before do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:work_item_saved_view_broadcast, scope: { saved_view: saved_view.id.to_s })
+          .and_return(true)
+      end
+
+      it 'does not broadcast the work_item_saved_view_updated subscription' do
+        expect(GitlabSchema.subscriptions).not_to receive(:execute_all)
+
+        described_class.work_item_saved_view_updated(saved_view)
+      end
+    end
+
+    context 'when work_items_realtime_broadcast is disabled' do
+      before do
+        stub_feature_flags(work_items_realtime_broadcast: false)
+      end
+
+      it 'does not trigger the work_item_saved_view_updated subscription' do
+        expect(GitlabSchema.subscriptions).not_to receive(:trigger)
+
+        described_class.work_item_saved_view_updated(saved_view)
+      end
     end
   end
 

@@ -95,10 +95,8 @@ module Gitlab
           puts "Finished. #{attrs.size} rows affected"
           logger.info(message)
         else
-          # :nocov:
           puts "ERROR. #{affected_row_count} tokens deleted, #{attrs.size} tokens should have been deleted"
           logger.warn(message)
-          # :nocov:
         end
         # rubocop:enable Rails/Output
       end

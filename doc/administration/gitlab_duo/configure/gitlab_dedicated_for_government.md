@@ -1,7 +1,7 @@
 ---
 stage: AI Platform
 group: AI Core Infra
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Ensure GitLab Duo is configured and operating correctly on GitLab Dedicated for Government.
 title: Configure GitLab Duo on GitLab Dedicated for Government
 gitlab_dedicated: yes
@@ -17,13 +17,13 @@ For GitLab Dedicated for Government, you must use the GitLab Duo Self-Hosted arc
 The GitLab-managed AI Gateway and models are not available.
 
 > [!note]
-> GitLab Duo Agent Platform features are controlled by feature flags that are disabled
-> by default and are not available on GitLab Dedicated for Government.
+> GitLab Duo Agent Platform capabilities are authorized for use in GitLab Dedicated for Government
+> on a per-capability basis. For more information, see [GitLab Dedicated for Government](../../../subscriptions/gitlab_dedicated_for_government/_index.md#gitlab-duo).
 
 To set up GitLab Duo Self-Hosted:
 
 1. Ensure [Silent Mode is turned off](../../silent_mode/_index.md#turn-off-silent-mode).
-1. [Install the GitLab AI Gateway](../../../install/install_ai_gateway.md) in your AWS GovCloud (US-West).
+1. Install a [self-hosted AI Gateway](../../../install/install_ai_gateway.md) in AWS GovCloud.
    For optimal performance, [co-locate your AI Gateway and instance](../../../install/install_ai_gateway.md#co-locate-your-ai-gateway-and-instance).
    - Use a [FIPS-validated AI Gateway image](../../../install/install_ai_gateway.md#fips-validated-images).
      FIPS-validated images are published in the [container registry](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/container_registry/9518478?orderBy=PUBLISHED_AT&sort=desc&search%5B%5D=self-hosted).

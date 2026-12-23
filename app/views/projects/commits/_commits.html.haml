@@ -2,7 +2,6 @@
 - merge_request = local_assigns.fetch(:merge_request, nil)
 - project = local_assigns.fetch(:project) { merge_request&.project }
 - ref = local_assigns.fetch(:ref) { merge_request&.source_branch }
-- is_commits_page = local_assigns.fetch(:is_commits_page, false)
 - can_update_merge_request = can?(current_user, :update_merge_request, @merge_request)
 - from_ref = local_assigns.fetch(:from_ref) { merge_request&.target_branch }
 - to_ref = local_assigns.fetch(:to_ref) { merge_request&.source_branch }
@@ -18,7 +17,7 @@
 
   %li.gl-border-t{ data: { day: day } }
     %ul.content-list.commit-list.flex-list.js-signature-container{ data: { 'signatures-path' => signature_path } }
-      = render partial: 'projects/commits/commit', collection: daily_commits, locals: { project: project, ref: ref, merge_request: merge_request, is_commits_page: is_commits_page }
+      = render partial: 'projects/commits/commit', collection: daily_commits, locals: { project: project, ref: ref, merge_request: merge_request }
 
 - if context_commits.present?
   %li.js-commit-header.gl-mt-3.gl-py-2
@@ -29,7 +28,7 @@
 
   %li.gl-border-t
     %ul.content-list.commit-list.flex-list
-      = render partial: 'projects/commits/commit', collection: context_commits, locals: { project: project, ref: ref, merge_request: merge_request, is_commits_page: is_commits_page }
+      = render partial: 'projects/commits/commit', collection: context_commits, locals: { project: project, ref: ref, merge_request: merge_request }
 
 - if hidden > 0 && !@merge_request
   %li

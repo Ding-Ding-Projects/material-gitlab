@@ -324,6 +324,12 @@ root namespace ID and type ID make a correct key.
   per-record ID. A per-record key accumulates one entry per record and provides no reduction
   in queries. To resolve a distinct value per record, use batch loading instead:
   `BatchLoader::GraphQL` in GraphQL resolvers, or `Gitlab::SafeRequestLoader` on the REST API.
+- Put every input that changes the value in the key, not only the inputs that change
+  between web requests. For authorization data, that means the user, the scope, and any
+  option that changes which records are visible.
+- Do not add a request cache for authorization data, such as the IDs that a user can
+  read, to code that every caller runs. Add an opt-in parameter instead, so that only
+  the callers that need the cache use it, and the other callers keep their behavior.
 
 #### Combine with StrongMemoize for hot access
 
@@ -346,6 +352,13 @@ For an example, see
   and `Gitlab::SafeRequestStore`, for example, can lead to stale data issues
   where the cache data doesn't have the appropriate value for the new attribute
   (see this past [incident](https://gitlab.com/gitlab-com/gl-infra/production/-/issues/6372)).
+- The store lasts for the whole Sidekiq job. A job that processes many records or
+  users keeps every entry until the job ends, so a key that misses an input returns
+  a value that another record or user built.
+- A job can check permissions for a different user partway through.
+  `Gitlab::Auth::Identity.link_temporarily` drops the policy results that the block
+  caches when the block ends. Other request store keys stay, so a value that you cache
+  inside the block is still in the store after the block ends.
 
 ### When to use SQL caching
 

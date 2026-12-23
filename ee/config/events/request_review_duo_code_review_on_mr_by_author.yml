@@ -10,6 +10,8 @@ identifiers:
 additional_properties:
   property:
     description: The id of the MR
+  label:
+    description: The level of the review that runs
 product_group: code_review
 product_categories:
 - code_review_workflow

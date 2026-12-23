@@ -2,8 +2,8 @@
 title: New event triggers for flows and external agents
 offering: [ gitlab_com, self_managed, gitlab_dedicated ]
 tier: [ Premium, Ultimate ]
-documentation_link: "../../../user/duo_agent_platform/triggers/#create-a-trigger"
-categories: [ Duo Agent Platform ]
+documentation_link: "../../../user/duo_agent_platform/automations/#create-an-event-based-automation"
+categories: [ DAP Triggers ]
 level: secondary
 work_item: https://gitlab.com/groups/gitlab-org/-/work_items/21997
 stage: ai-powered

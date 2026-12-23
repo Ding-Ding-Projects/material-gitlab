@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Editor Extensions
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: JetBrains IDEでGitLab Duoを接続して使用します。
 title: JetBrains IDE用のGitLabプラグイン
 ---
@@ -55,7 +55,7 @@ GitLab Duoプラグインは、JetBrains IDEのテレメトリ設定を使用し
 
 パーソナルアクセストークンをハードコードされたではなく、1Passwordシークレット参照を使用するようにプラグインを設定できます。
 
-前提要件: 
+前提条件: 
 
 - [1Password](https://1password.com)デスクトップアプリがインストールされている。
 - [1Password CLI](https://developer.1password.com/docs/cli/get-started/)ツールがインストールされている。

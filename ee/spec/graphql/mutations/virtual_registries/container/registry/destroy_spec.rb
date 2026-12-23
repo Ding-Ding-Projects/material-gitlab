@@ -19,7 +19,7 @@ RSpec.describe Mutations::VirtualRegistries::Container::Registry::Destroy, featu
   let(:context) { GraphQL::Query::Context.new(query: query, values: { current_user: current_user }) }
   let(:mutation) { described_class.new(object: nil, context: context, field: nil) }
 
-  specify { expect(described_class).to require_graphql_authorizations(:destroy_virtual_registry) }
+  specify { expect(described_class).to require_graphql_authorizations(:delete_virtual_registry) }
 
   describe '#resolve' do
     before do

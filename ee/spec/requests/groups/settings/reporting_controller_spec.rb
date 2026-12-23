@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Groups::Settings::ReportingController, type: :request, feature_category: :insider_threat do
+RSpec.describe Groups::Settings::ReportingController, feature_category: :insider_threat do
   let_it_be(:user) { create(:user) }
 
   let(:group) { create(:group) }
@@ -52,6 +52,8 @@ RSpec.describe Groups::Settings::ReportingController, type: :request, feature_ca
         expect(response).to have_gitlab_http_status(:ok)
         expect(response).to render_template(:show)
       end
+
+      it_behaves_like 'hides the settings search bar'
 
       it_behaves_like '404 when feature is unavailable'
     end

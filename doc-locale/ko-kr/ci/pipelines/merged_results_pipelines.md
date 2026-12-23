@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: 머지된 결과 파이프라인을 사용하여 소스 브랜치와 대상 브랜치 코드를 병합하기 전에 함께 테스트합니다.
 title: 머지된 결과 파이프라인
 ---

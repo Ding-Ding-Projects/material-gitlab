@@ -39,6 +39,45 @@ This API has limitations related to epics, merge requests, and bulk push events:
   the number of refs pushed, and `null` values for individual commit attributes
   (`commit_from`, `commit_to`, `ref`, `commit_title`).
 
+## Filter events by date
+
+The `before` and `after` parameters accept dates in `YYYY-MM-DD` format.
+Both parameters exclude the specified day.
+
+- For user events (`GET /events` and `GET /users/:id/events`), GitLab uses the
+  [instance time zone](../administration/timezone.md) for day boundaries.
+  The default time zone is UTC.
+  If you pass a timestamp, GitLab ignores the time and UTC offset.
+- For project events (`GET /projects/:id/events`), GitLab uses UTC day boundaries when you pass a date.
+  If you pass a timestamp, GitLab uses its date and UTC offset and ignores the time of day.
+
+The contributions calendar groups events by the user's profile time zone.
+To retrieve events for a day in the user's profile time zone:
+
+1. Identify the dates in the instance time zone that overlap the day.
+1. Set `after` to the day before the first date.
+1. Set `before` to the day after the last date.
+1. Use [pagination](rest/_index.md#pagination) to retrieve all results.
+1. Keep events with a `created_at` timestamp at or after the start of the local day
+   and before the start of the next local day.
+
+For example, July 29, 2026, in UTC+02:00 spans parts of July 28 and July 29 in UTC.
+On an instance that uses UTC, set `after` to `2026-07-27` and `before` to `2026-07-30`.
+
+```shell
+curl --request GET \
+  --include \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --url "https://gitlab.example.com/api/v4/users/<user_id>/events?after=2026-07-27&before=2026-07-30"
+```
+
+Follow the `rel="next"` URL in the [`Link` header](rest/_index.md#pagination-link-header) until the response
+has no next link.
+GitLab filters events by visibility after pagination, so a page can be empty even when later pages
+contain events.
+Keep events with a `created_at` timestamp at or after `2026-07-28T22:00:00Z`
+and before `2026-07-29T22:00:00Z`.
+
 ## List all events
 
 Lists all events for the authenticated user.
@@ -58,9 +97,9 @@ Parameters:
 | Parameter     | Type            | Required | Description |
 | ------------- | --------------- | -------- | ----------- |
 | `action`      | string          | no       | If defined, returns events with the specified [action type](../user/profile/contributions_calendar.md#user-contribution-events). |
-| `target_type` | string          | no       | If defined, returns the specified events. Possible values: `epic`, `issue`, `merge_request`, `milestone`, `note`, `project`, `snippet`, and `user`. |
-| `before`      | date (ISO 8601) | no       | If defined, returns events created before the specified date. |
-| `after`       | date (ISO 8601) | no       | If defined, returns events created after the specified date. |
+| `target_type` | string          | no       | If defined, returns the specified events. Possible values: `design`, `issue`, `merge_request`, `milestone`, `note`, `project`, `snippet`, `user`, and `wiki`. |
+| `before`      | date (ISO 8601) | no       | If defined, returns events created before the start of the specified day. For more information, see [Filter events by date](#filter-events-by-date). |
+| `after`       | date (ISO 8601) | no       | If defined, returns events created after the end of the specified day. For more information, see [Filter events by date](#filter-events-by-date). |
 | `scope`       | string          | no       | Include all events across a user's projects. |
 | `sort`        | string          | no       | Direction to sort the results by creation date. Possible values: `asc`, `desc`. Default: `desc`. |
 
@@ -78,7 +117,6 @@ Example response:
 [
   {
     "id": 1,
-    "title": null,
     "project_id": 1,
     "action_name": "opened",
     "target_id": 160,
@@ -101,7 +139,6 @@ Example response:
   },
   {
     "id": 2,
-    "title": null,
     "project_id": 1,
     "action_name": "opened",
     "target_id": 159,
@@ -119,6 +156,52 @@ Example response:
       "web_url": "https://gitlab.example.com/ted"
     },
     "author_username": "ted",
+    "imported": false,
+    "imported_from": "none"
+  }
+]
+```
+
+An event about a wiki page carries a `wiki_page` object. Events with any other target do not.
+To return only those events, filter on `target_type=wiki`.
+
+Example request:
+
+```shell
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --url "https://gitlab.example.com/api/v4/events?target_type=wiki&action=created"
+```
+
+Example response:
+
+```json
+[
+  {
+    "id": 3,
+    "project_id": 1,
+    "action_name": "created",
+    "target_id": 123,
+    "target_iid": null,
+    "target_type": "WikiPage::Meta",
+    "author_id": 25,
+    "target_title": "Deploy",
+    "created_at": "2017-02-09T10:44:02.113Z",
+    "author": {
+      "name": "User 3",
+      "username": "user3",
+      "id": 25,
+      "state": "active",
+      "avatar_url": "http://www.gravatar.com/avatar/97d6d9441ff85fdc730e02a6068d267b?s=80&d=identicon",
+      "web_url": "https://gitlab.example.com/user3"
+    },
+    "wiki_page": {
+      "format": "markdown",
+      "slug": "deploy",
+      "title": "Deploy",
+      "wiki_page_meta_id": 123
+    },
+    "author_username": "user3",
     "imported": false,
     "imported_from": "none"
   }
@@ -145,9 +228,9 @@ Parameters:
 | ------------- | --------------- | -------- | ----------- |
 | `id`          | integer         | yes      | ID or Username of a user. |
 | `action`      | string          | no       | If defined, returns events with the specified [action type](../user/profile/contributions_calendar.md#user-contribution-events). |
-| `target_type` | string          | no       | If defined, returns the specified events. Possible values: `epic`, `issue`, `merge_request`, `milestone`, `note`, `project`, `snippet`, and `user`. |
-| `before`      | date (ISO 8601) | no       | If defined, returns events created before the specified date. |
-| `after`       | date (ISO 8601) | no       | If defined, returns events created after the specified date. |
+| `target_type` | string          | no       | If defined, returns the specified events. Possible values: `design`, `issue`, `merge_request`, `milestone`, `note`, `project`, `snippet`, `user`, and `wiki`. |
+| `before`      | date (ISO 8601) | no       | If defined, returns events created before the start of the specified day. For more information, see [Filter events by date](#filter-events-by-date). |
+| `after`       | date (ISO 8601) | no       | If defined, returns events created after the end of the specified day. For more information, see [Filter events by date](#filter-events-by-date). |
 | `sort`        | string          | no       | Direction to sort the results by creation date. Possible values: `asc`, `desc`. Default: `desc`. |
 | `page`        | integer         | no       | Returns the specified results page. Default: `1`. |
 | `per_page`    | integer         | no       | Number of results per page. Default: `20`. |
@@ -155,7 +238,7 @@ Parameters:
 ```shell
 curl --request GET \
   --header "PRIVATE-TOKEN: <your_access_token>" \
-  --url "https://gitlab.example.com/api/v4/users/:id/events"
+  --url "https://gitlab.example.com/api/v4/users/<user_id>/events"
 ```
 
 Example response:
@@ -164,7 +247,6 @@ Example response:
 [
   {
     "id": 3,
-    "title": null,
     "project_id": 15,
     "action_name": "closed",
     "target_id": 830,
@@ -186,7 +268,6 @@ Example response:
   },
   {
     "id": 4,
-    "title": null,
     "project_id": 15,
     "action_name": "pushed",
     "target_id": null,
@@ -217,7 +298,6 @@ Example response:
   },
   {
     "id": 5,
-    "title": null,
     "project_id": 15,
     "action_name": "closed",
     "target_id": 840,
@@ -239,7 +319,6 @@ Example response:
   },
   {
     "id": 7,
-    "title": null,
     "project_id": 15,
     "action_name": "commented on",
     "target_id": 1312,
@@ -263,7 +342,8 @@ Example response:
       "created_at": "2015-12-04T10:33:56.698Z",
       "system": false,
       "noteable_id": 377,
-      "noteable_type": "Issue"
+      "noteable_type": "Issue",
+      "internal": false
     },
     "author": {
       "name": "Dmitriy Zaporozhets",
@@ -298,9 +378,9 @@ Parameters:
 | ------------- | --------------- | -------- | ----------- |
 | `project_id`  | integer or string  | yes      | ID or [URL-encoded path](rest/_index.md#namespaced-paths) of a project. |
 | `action`      | string          | no       | If defined, returns events with the specified [action type](../user/profile/contributions_calendar.md#user-contribution-events). |
-| `target_type` | string          | no       | If defined, returns the specified events. Possible values: `epic`, `issue`, `merge_request`, `milestone`, `note`, `project`, `snippet`, and `user`. |
-| `before`      | date (ISO 8601) | no       | If defined, returns events created before the specified date. |
-| `after`       | date (ISO 8601) | no       | If defined, returns events created after the specified date. |
+| `target_type` | string          | no       | If defined, returns the specified events. Possible values: `design`, `issue`, `merge_request`, `milestone`, `note`, `project`, `snippet`, `user`, and `wiki`. |
+| `before`      | date (ISO 8601) | no       | If defined, returns events created before the start of the specified day. For more information, see [Filter events by date](#filter-events-by-date). |
+| `after`       | date (ISO 8601) | no       | If defined, returns events created after the end of the specified day. For more information, see [Filter events by date](#filter-events-by-date). |
 | `sort`        | string          | no       | Direction to sort the results by creation date. Possible values: `asc`, `desc`. Default: `desc`. |
 
 Example request:
@@ -317,7 +397,6 @@ Example response:
 [
   {
     "id": 8,
-    "title": null,
     "project_id": 1,
     "action_name": "opened",
     "target_id": 160,
@@ -340,7 +419,6 @@ Example response:
   },
   {
     "id": 9,
-    "title": null,
     "project_id": 1,
     "action_name": "opened",
     "target_id": 159,
@@ -363,14 +441,12 @@ Example response:
   },
   {
     "id": 10,
-    "title": null,
     "project_id": 1,
     "action_name": "commented on",
     "target_id": 1312,
     "target_iid": 1312,
     "target_type": "Note",
     "author_id": 1,
-    "data": null,
     "target_title": null,
     "created_at": "2015-12-04T10:33:58.089Z",
     "note": {
@@ -389,7 +465,8 @@ Example response:
       "system": false,
       "noteable_id": 377,
       "noteable_type": "Issue",
-      "noteable_iid": 377
+      "noteable_iid": 377,
+      "internal": false
     },
     "author": {
       "name": "Dmitriy Zaporozhets",

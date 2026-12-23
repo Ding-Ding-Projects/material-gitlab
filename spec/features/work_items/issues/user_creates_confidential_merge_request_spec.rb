@@ -11,10 +11,11 @@ RSpec.describe 'User creates confidential merge request on issue page', :js, fea
   let(:issue) { create(:issue, project: project, confidential: true) }
 
   before do
+    stub_feature_flags(page_breadcrumbs_in_top_bar: false)
     project.add_developer(user)
   end
 
-  context 'user has no private fork' do
+  context 'when user has no private fork' do
     before do
       fork_project(project, user, repository: true)
       sign_in(user)
@@ -25,7 +26,7 @@ RSpec.describe 'User creates confidential merge request on issue page', :js, fea
       find('button:not([aria-disabled="true"])', text: 'Create merge request').click
 
       within_modal do
-        expect(page).to have_content('No forks are available to you')
+        expect(page).to have_text('No forks are available to you')
         expect(page).to have_button('Create merge request', disabled: true)
       end
     end

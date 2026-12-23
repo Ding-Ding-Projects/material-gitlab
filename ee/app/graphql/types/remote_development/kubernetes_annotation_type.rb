@@ -7,6 +7,8 @@ module Types
       graphql_name 'KubernetesAnnotation'
       description 'Annotation to apply to associated Kubernetes objects of a workspace.'
 
+      authorize_granular_token parent_authorizes: :read_workspaces_agent_config
+
       field :key, GraphQL::Types::String,
         null: false, description: 'Key of the annotation.'
       field :value, GraphQL::Types::String,

@@ -1,0 +1,54 @@
+---
+description: |
+  Re-trial card experiment on the group overview page. Eligible Free group owners are
+  assigned when they visit the group page. Candidates see the re-trial card on the group
+  page; control sees the card on the Billing page only. The primary metric is retrial_started,
+  which fires for both variants wherever the owner starts the trial. Removing an entry here
+  stops that step of the experiment being measured.
+
+experiment: group_page_retrial_card
+
+variants:
+  control:
+    events:
+      - category: group_page_retrial_card
+        action: assignment
+
+      - category: group_page_retrial_card
+        action: render_retrial_card
+        label: billing_page
+
+      - category: group_page_retrial_card
+        action: click_retrial_card
+        label: billing_page
+
+      - category: group_page_retrial_card
+        action: dismiss_retrial_card
+        label: billing_page
+
+      - category: group_page_retrial_card
+        action: retrial_started
+
+  candidate:
+    events:
+      - category: group_page_retrial_card
+        action: assignment
+
+      - category: group_page_retrial_card
+        action: render_retrial_card
+        label: group_page
+
+      - category: group_page_retrial_card
+        action: render_retrial_card
+        label: billing_page
+
+      - category: group_page_retrial_card
+        action: click_retrial_card
+        label: group_page
+
+      - category: group_page_retrial_card
+        action: dismiss_retrial_card
+        label: group_page
+
+      - category: group_page_retrial_card
+        action: retrial_started

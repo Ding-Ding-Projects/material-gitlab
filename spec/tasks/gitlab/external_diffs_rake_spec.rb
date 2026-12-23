@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'gitlab:external_diffs rake tasks', :silence_stdout do
+RSpec.describe 'gitlab:external_diffs rake tasks', :silence_stdout, feature_category: :code_review_workflow do
   before do
     Rake.application.rake_require 'tasks/gitlab/external_diffs'
   end
@@ -27,6 +27,15 @@ RSpec.describe 'gitlab:external_diffs rake tasks', :silence_stdout do
       stub_env('START_ID' => 'foo', 'END_ID' => 'bar', 'BATCH_SIZE' => 'baz')
 
       expect(MergeRequestDiff).to receive(:in_batches).with(start: 'foo', finish: 'bar', of: 'baz')
+
+      run_rake_task('gitlab:external_diffs:force_object_storage')
+    end
+
+    it 'sleeps for UPDATE_DELAY seconds between updates' do
+      stub_env('UPDATE_DELAY' => '5')
+      create(:merge_request).merge_request_diff.update_columns(stored_externally: true, external_diff_store: 1)
+
+      expect(main_object).to receive(:sleep).with(5.0)
 
       run_rake_task('gitlab:external_diffs:force_object_storage')
     end

@@ -37,11 +37,11 @@ describe('AiCatalogRestrictedToGroupHierarchyForm', () => {
   });
 
   it('renders the section title', () => {
-    expect(findFormGroup().attributes('label')).toBe('AI Catalog');
+    expect(findFormGroup().props('label')).toBe('AI Catalog');
   });
 
   it('renders the checkbox label', () => {
-    expect(findCheckbox().find('span').text()).toBe('Restrict the AI Catalog to this group');
+    expect(findCheckbox().find('span').text()).toBe('Confine the AI Catalog to this group');
   });
 
   it('renders the help text', () => {
@@ -58,38 +58,54 @@ describe('AiCatalogRestrictedToGroupHierarchyForm', () => {
     expect(link.attributes('target')).toBe('_blank');
   });
 
-  it.each`
+  describe.each`
     aiCatalogRestrictedToGroupHierarchy | description
     ${true}                             | ${'checked'}
     ${false}                            | ${'unchecked'}
   `(
-    'renders the checkbox as $description when aiCatalogRestrictedToGroupHierarchy is $aiCatalogRestrictedToGroupHierarchy',
-    ({ aiCatalogRestrictedToGroupHierarchy }) => {
-      createComponent({ injectedProps: { aiCatalogRestrictedToGroupHierarchy } });
+    'when aiCatalogRestrictedToGroupHierarchy is $aiCatalogRestrictedToGroupHierarchy',
+    ({ aiCatalogRestrictedToGroupHierarchy, description }) => {
+      beforeEach(() => {
+        createComponent({ injectedProps: { aiCatalogRestrictedToGroupHierarchy } });
+      });
 
-      expect(findCheckbox().props('checked')).toBe(aiCatalogRestrictedToGroupHierarchy);
+      it(`renders the checkbox as ${description}`, () => {
+        expect(findCheckbox().props('checked')).toBe(aiCatalogRestrictedToGroupHierarchy);
+      });
     },
   );
 
-  it('disables the checkbox when disabledCheckbox prop is true', () => {
-    createComponent({ props: { disabledCheckbox: true } });
+  describe('when disabledCheckbox prop is true', () => {
+    beforeEach(() => {
+      createComponent({ props: { disabledCheckbox: true } });
+    });
 
-    expect(findCheckbox().props('disabled')).toBe(true);
+    it('disables the checkbox', () => {
+      expect(findCheckbox().props('disabled')).toBe(true);
+    });
   });
 
-  it('does not disable the checkbox when disabledCheckbox prop is false', () => {
-    createComponent({ props: { disabledCheckbox: false } });
+  describe('when disabledCheckbox prop is false', () => {
+    beforeEach(() => {
+      createComponent({ props: { disabledCheckbox: false } });
+    });
 
-    expect(findCheckbox().props('disabled')).toBe(false);
+    it('does not disable the checkbox', () => {
+      expect(findCheckbox().props('disabled')).toBe(false);
+    });
   });
 
-  it('emits change event with the new value when the checkbox is toggled', async () => {
-    createComponent({ injectedProps: { aiCatalogRestrictedToGroupHierarchy: false } });
+  describe('when the checkbox is toggled', () => {
+    beforeEach(() => {
+      createComponent({ injectedProps: { aiCatalogRestrictedToGroupHierarchy: false } });
+    });
 
-    findCheckbox().vm.$emit('input', true);
-    await nextTick();
-    findCheckbox().vm.$emit('change', true);
+    it('emits change event with the new value', async () => {
+      findCheckbox().vm.$emit('input', true);
+      await nextTick();
+      findCheckbox().vm.$emit('change', true);
 
-    expect(wrapper.emitted('change')).toEqual([[true]]);
+      expect(wrapper.emitted('change')).toEqual([[true]]);
+    });
   });
 });

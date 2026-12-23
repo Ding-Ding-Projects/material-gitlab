@@ -111,7 +111,7 @@ RSpec.describe Gitlab::BackgroundTask, feature_category: :build do
 
     describe '#stop' do
       it 'is a no-op' do
-        expect { background_task.stop }.not_to change { subject.running? }
+        expect { background_task.stop }.not_to change { background_task.running? }
         expect_condition { @task_run.nil? }
       end
     end
@@ -130,7 +130,7 @@ RSpec.describe Gitlab::BackgroundTask, feature_category: :build do
 
     describe '#stop' do
       it 'stops running' do
-        expect { background_task.stop }.to change { subject.running? }.from(true).to(false)
+        expect { background_task.stop }.to change { background_task.running? }.from(true).to(false)
       end
 
       context 'when task responds to stop' do

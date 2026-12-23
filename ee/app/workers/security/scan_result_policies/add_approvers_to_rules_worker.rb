@@ -9,7 +9,7 @@ module Security
       feature_category :security_policy_management
       idempotent!
 
-      concurrency_limit -> { 200 }
+      concurrency_limit -> { WorkerAttributes.env_concurrency_limit(self, 200) }
 
       class << self
         def projects(event)
@@ -26,7 +26,8 @@ module Security
         end
 
         def process_project?(project)
-          project.has_approval_policy_rules? && project.licensed_feature_available?(:security_orchestration_policies)
+          project.has_approval_policy_rules? &&
+            ::Security::PolicyAvailability.available?(project, :security_orchestration_policies)
         end
       end
 
@@ -34,11 +35,25 @@ module Security
         user_ids = event.data[:user_ids]
         return if user_ids.blank?
 
-        self.class.projects(event).find_each do |project|
-          next unless self.class.process_project?(project)
+        projects = self.class.projects(event)
+          .with_namespace.with_group.with_compliance_framework_settings
+          .find_each.select { |project| self.class.process_project?(project) }
+        return if projects.empty?
 
-          Security::ScanResultPolicies::AddApproversToRulesService.new(project: project).execute(user_ids)
+        batch = Security::ScanResultPolicies::AddApproversBatch.new(projects, user_ids) if batch_lookups?
+        configurations_by_id = {}
+
+        projects.each do |project|
+          Security::ScanResultPolicies::AddApproversToRulesService
+            .new(project: project, configurations_by_id: configurations_by_id, batch: batch)
+            .execute(user_ids)
         end
+      end
+
+      private
+
+      def batch_lookups?
+        Feature.enabled?(:add_approvers_batch_lookups, :instance)
       end
     end
   end

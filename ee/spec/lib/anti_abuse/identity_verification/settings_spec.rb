@@ -85,71 +85,50 @@ RSpec.describe AntiAbuse::IdentityVerification::Settings, feature_category: :ins
     it { is_expected.to eq "#{setting_value}-api.arkoselabs.com" }
   end
 
-  describe '.arkose_enabled?' do
+  describe 'Arkose availability' do
     let_it_be(:a_user) { create(:user) }
 
-    subject(:enabled) { described_class.arkose_enabled?(user: user, user_agent: 'user_agent') }
-
-    context 'when fail-open is active' do
-      let(:user) { a_user }
-
-      before do
-        allow(AntiAbuse::IdentityVerification::ArkoseFailOpen).to receive(:active?).and_return(true)
-      end
-
-      it 'returns false immediately' do
-        expect(enabled).to be false
-      end
-
-      it 'short-circuits other checks' do
-        expect(::Gitlab::CurrentSettings).not_to receive(:arkose_labs_enabled)
-        expect(described_class).not_to receive(:arkose_public_api_key)
-        expect(described_class).not_to receive(:arkose_private_api_key)
-
-        enabled
-      end
+    where(:enabled, :private_key, :public_key, :namespace, :fail_open, :qa_request, :user, :group_saml_user,
+      :challenge_required, :fallback_required) do
+      true  | 'private' | 'public' | 'namespace' | false | false | ref(:a_user) | false | true  | false
+      true  | 'private' | 'public' | 'namespace' | false | false | nil          | false | true  | false
+      true  | nil       | 'public' | 'namespace' | false | false | ref(:a_user) | false | false | false
+      true  | 'private' | nil      | 'namespace' | false | false | ref(:a_user) | false | false | false
+      true  | 'private' | 'public' | nil         | false | false | ref(:a_user) | false | false | false
+      true  | nil       | 'public' | 'namespace' | true  | false | ref(:a_user) | false | false | false
+      true  | 'private' | 'public' | 'namespace' | true  | false | ref(:a_user) | false | false | true
+      true  | 'private' | 'public' | 'namespace' | true  | true  | ref(:a_user) | false | false | false
+      true  | 'private' | 'public' | 'namespace' | true  | false | ref(:a_user) | true  | false | false
+      true  | 'private' | 'public' | 'namespace' | false | true  | ref(:a_user) | false | false | false
+      true  | 'private' | 'public' | 'namespace' | false | false | ref(:a_user) | true  | false | false
+      true  | nil       | 'public' | 'namespace' | false | true  | ref(:a_user) | false | false | false
+      false | 'private' | 'public' | 'namespace' | false | false | ref(:a_user) | false | false | false
+      false | nil       | 'public' | 'namespace' | false | false | ref(:a_user) | false | false | false
+      false | 'private' | 'public' | 'namespace' | true  | false | ref(:a_user) | false | false | false
     end
 
-    context 'when fail-open is not active' do
-      where(:private_key, :public_key, :namespace, :qa_request, :user, :group_saml_user, :result) do
-        nil       | 'public' | 'namespace' | false | ref(:a_user) | false | false
-        'private' | nil      | 'namespace' | false | ref(:a_user) | false | false
-        'private' | 'public' | nil         | false | ref(:a_user) | false | false
-        'private' | 'public' | 'namespace' | true  | ref(:a_user) | false | false
-        'private' | 'public' | 'namespace' | false | ref(:a_user) | true  | false
-        'private' | 'public' | 'namespace' | false | ref(:a_user) | false | true
-        'private' | 'public' | 'namespace' | false | nil          | false | true
+    with_them do
+      before do
+        stub_application_setting(arkose_labs_enabled: enabled, arkose_labs_namespace: namespace)
+
+        allow(described_class).to receive_messages(
+          arkose_private_api_key: private_key,
+          arkose_public_api_key: public_key
+        )
+
+        allow(AntiAbuse::IdentityVerification::ArkoseFailOpen).to receive(:active?).and_return(fail_open)
+        allow(::Gitlab::Qa).to receive(:request?).with('user_agent').and_return(qa_request)
+        create(:group_saml_identity, user: user) if group_saml_user
       end
 
-      with_them do
-        before do
-          allow(AntiAbuse::IdentityVerification::ArkoseFailOpen).to receive(:active?).and_return(false)
+      it 'determines whether the challenge is required' do
+        expect(described_class.arkose_challenge_required?(user: user, user_agent: 'user_agent'))
+          .to eq(challenge_required)
+      end
 
-          allow(described_class).to receive_messages(
-            arkose_private_api_key: private_key,
-            arkose_public_api_key: public_key
-          )
-
-          stub_application_setting(arkose_labs_namespace: namespace)
-          allow(::Gitlab::Qa).to receive(:request?).with('user_agent').and_return(qa_request)
-          create(:group_saml_identity, user: user) if group_saml_user
-        end
-
-        context 'when arkose labs is enabled' do
-          before do
-            stub_application_setting(arkose_labs_enabled: true)
-          end
-
-          it { is_expected.to eq result }
-        end
-
-        context 'when arkose labs is disabled' do
-          before do
-            stub_application_setting(arkose_labs_enabled: false)
-          end
-
-          it { is_expected.to be false }
-        end
+      it 'determines whether the fallback is required' do
+        expect(described_class.arkose_fallback_required?(user: user, user_agent: 'user_agent'))
+          .to eq(fallback_required)
       end
     end
   end

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Preloaders::ProjectPolicyPreloader, feature_category: :shared do
+RSpec.describe Preloaders::ProjectPolicyPreloader, feature_category: :groups_and_projects do
   let_it_be(:user) { create(:user) }
   let_it_be(:root_parent) { create(:group, :private, name: 'root-1', path: 'root-1') }
   let_it_be(:guest_project) { create(:project, name: 'public guest', path: 'public-guest', guests: user) }
@@ -19,45 +19,32 @@ RSpec.describe Preloaders::ProjectPolicyPreloader, feature_category: :shared do
     create(:project, :private, name: 'a public maintainer', path: 'a-public-maintainer', maintainers: user)
   end
 
-  let_it_be(:member_role) { create(:member_role, :guest, :read_code, :instance) }
-
   let(:base_projects) do
-    Project.where(id: [guest_project, private_maintainer_project, private_developer_project, public_maintainer_project])
+    [guest_project, private_maintainer_project, private_developer_project, public_maintainer_project]
   end
 
-  context 'when custom roles feature is enabled' do
-    before do
-      stub_licensed_features(custom_roles: true)
-    end
+  it 'avoids N+1 queries when authorizing a list of projects', :request_store do
+    control_projects = preloaded_projects(base_projects)
 
-    it 'avoids N+1 queries when authorizing a list of projects', :request_store do
-      preload_projects_for_policy(user)
-      control = ActiveRecord::QueryRecorder.new { authorize_all_projects(user) }
+    control = ActiveRecord::QueryRecorder.new { authorize_projects(control_projects) }
 
-      new_project1 = create(:project, :private, maintainers: user)
-      new_project2 = create(:project, :private, namespace: root_parent, maintainers: user)
+    new_projects = [
+      create(:project, :private, maintainers: user),
+      create(:project, :private, namespace: root_parent, maintainers: user),
+      create(:project, :private, namespace: create(:group, :private, name: 'root-3', path: 'root-3'),
+        maintainers: user)
+    ]
 
-      another_root = create(:group, :private, name: 'root-3', path: 'root-3')
-      new_project3 = create(:project, :private, namespace: another_root, maintainers: user)
+    action_projects = preloaded_projects(base_projects + new_projects)
 
-      new_project4 = create(:project, :private, :in_group)
-      create(:project_member, :guest, user: user, project: new_project4, member_role: member_role)
-
-      new_project5 = create(:project, :private, :in_group)
-      create(:project_member, :guest, user: user, project: new_project5, member_role: member_role)
-
-      pristine_projects = Project.where(id: base_projects + [new_project1, new_project2, new_project3])
-
-      preload_projects_for_policy(user, pristine_projects)
-      expect { authorize_all_projects(user, pristine_projects) }.not_to exceed_query_limit(control)
-    end
+    expect { authorize_projects(action_projects) }.not_to exceed_query_limit(control)
   end
 
-  def authorize_all_projects(current_user, project_list = base_projects)
-    project_list.each { |project| current_user.can?(:read_code, project) }
+  def preloaded_projects(project_list)
+    Project.id_in(project_list).tap { |projects| described_class.new(projects, user).execute }
   end
 
-  def preload_projects_for_policy(current_user, project_list = base_projects)
-    described_class.new(project_list, current_user).execute
+  def authorize_projects(project_list)
+    project_list.each { |project| Ability.allowed?(user, :read_code, project) }
   end
 end

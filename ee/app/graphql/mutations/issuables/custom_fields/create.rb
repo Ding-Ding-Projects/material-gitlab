@@ -8,7 +8,9 @@ module Mutations
 
         include Mutations::ResolvesGroup
 
-        authorize :admin_custom_field
+        authorize :create_custom_field
+        authorize_granular_token permissions: :create_custom_field, boundary_argument: :group_path,
+          boundary_type: :group
 
         field :custom_field, Types::Issuables::CustomFieldType,
           null: true,

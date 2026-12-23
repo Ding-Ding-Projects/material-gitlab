@@ -4,20 +4,24 @@ module BranchRules
   class DestroyService < BaseService
     private
 
+    def access_denied_message
+      s_('BranchRules|Failed to delete branch rule.')
+    end
+
     def authorized?
-      can?(current_user, :destroy_protected_branch, branch_rule)
+      Ability.allowed?(current_user, :delete_branch_rule, branch_rule)
     end
 
     def execute_on_branch_rule
       service = ProtectedBranches::DestroyService.new(project, current_user)
 
-      return ServiceResponse.success if service.execute(branch_rule.protected_branch)
+      return ServiceResponse.success if service.execute(branch_rule.protected_branch, skip_authorization: true)
 
-      ServiceResponse.error(message: 'Failed to delete branch rule.')
+      ServiceResponse.error(message: s_('BranchRules|Failed to delete branch rule.'))
     end
 
     def execute_on_all_branches_rule
-      ServiceResponse.error(message: 'All branches rules cannot be deleted.')
+      ServiceResponse.error(message: s_('BranchRules|All branches rules cannot be deleted.'))
     end
   end
 end

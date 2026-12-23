@@ -21,7 +21,10 @@ module Resolvers
         group = authorized_find!(group_path: namespace_path)
         return unless group.root?
 
-        ::SecretsManagement::NamespaceEnrollment.find_by_namespace_id(group.id)
+        # An explicit opt-out resolves to null on purpose: clients that predate
+        # the tri-state model treat any record as enrolled, so surfacing a
+        # disabled record would render their toggle as "on" after an opt-out.
+        ::SecretsManagement::NamespaceEnrollment.enabled.find_by_namespace_id(group.id)
       end
 
       private

@@ -54,6 +54,7 @@ RSpec.describe ::Search::Zoekt::TaskSerializerService, feature_category: :global
       meta = payload[:Metadata]
       expect(meta[:project_id]).to eq(project.id.to_s)
       expect(meta[:traversal_ids]).to eq(project.namespace_ancestry)
+      expect(meta[:organization_traversal_ids]).to eq(project.namespace.organization_namespace_ancestry)
       expect(meta[:visibility_level]).to eq(project.visibility_level.to_s)
       expect(meta[:repository_access_level]).to eq(project.repository_access_level.to_s)
       expect(meta[:forked]).to eq("f")
@@ -85,6 +86,7 @@ RSpec.describe ::Search::Zoekt::TaskSerializerService, feature_category: :global
         meta = execute_task[:payload][:Metadata]
         expect(meta[:project_id]).to eq(project.id.to_s)
         expect(meta[:traversal_ids]).to eq(project.namespace_ancestry)
+        expect(meta[:organization_traversal_ids]).to eq(project.namespace.organization_namespace_ancestry)
         expect(meta[:visibility_level]).to eq(project.visibility_level.to_s)
         expect(meta[:repository_access_level]).to eq(project.repository_access_level.to_s)
         expect(meta[:forked]).to eq("f")
@@ -93,6 +95,22 @@ RSpec.describe ::Search::Zoekt::TaskSerializerService, feature_category: :global
 
       it 'sets MissingRepo to true' do
         expect(execute_task[:payload][:MissingRepo]).to be true
+      end
+    end
+
+    context 'when the project is routed through gitway' do
+      let(:gitway_address) { 'tcp://gitway.example.com:8075' }
+
+      before do
+        stub_storage_settings(
+          project.repository_storage => { 'gitaly_address' => 'tcp://gitaly.example.com:8075',
+                                          'gitway_address' => gitway_address }
+        )
+        stub_feature_flags(route_gitaly_through_gitway: false, route_gitaly_through_gitway_for_project: project)
+      end
+
+      it 'hands Zoekt the gitway_address' do
+        expect(execute_task[:payload][:GitalyConnectionInfo][:Address]).to eq(gitway_address)
       end
     end
 

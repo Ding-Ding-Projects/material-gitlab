@@ -40,8 +40,11 @@ module AfterCommitQueue
   protected
 
   def _run_after_commit_queue
-    while action = _after_commit_queue.pop
-      self.instance_eval(&action)
+    loop do
+      action = _after_commit_queue.pop
+      break unless action
+
+      instance_eval(&action)
     end
   end
 

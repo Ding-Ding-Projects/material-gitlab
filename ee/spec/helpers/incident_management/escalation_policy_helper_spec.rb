@@ -3,18 +3,15 @@
 require 'spec_helper'
 
 RSpec.describe IncidentManagement::EscalationPolicyHelper, feature_category: :incident_management do
-  let_it_be(:user) { create(:user) }
-  let_it_be(:project) { create(:project) }
+  let(:user) { build_stubbed(:user) }
+  let(:project) { build_stubbed(:project, namespace: build_stubbed(:namespace)) }
 
   describe '#escalation_policy_data' do
     subject(:data) { helper.escalation_policy_data(project) }
 
     before do
       allow(helper).to receive(:current_user) { user }
-      allow(helper).to receive(:can?).with(
-        user,
-        :admin_incident_management_escalation_policy, project
-      ).and_return(false)
+      allow(helper).to receive(:can?).with(user, :create_escalation_policy, project).and_return(false)
     end
 
     it 'returns escalation policies data' do

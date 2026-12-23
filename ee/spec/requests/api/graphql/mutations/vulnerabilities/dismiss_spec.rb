@@ -32,4 +32,30 @@ RSpec.describe "Mutation.vulnerabilityDismiss", feature_category: :vulnerability
       let(:request) { post_graphql_mutation(authz_mutation, token: { personal_access_token: pat }) }
     end
   end
+
+  context 'when the comment exceeds the maximum length' do
+    before_all do
+      project.add_maintainer(current_user)
+    end
+
+    before do
+      stub_licensed_features(security_dashboard: true)
+    end
+
+    let(:arguments) do
+      {
+        id: vulnerability.to_global_id.to_s,
+        comment: 'a' * (::Vulnerabilities::StateTransition::COMMENT_MAX_LENGTH + 1)
+      }
+    end
+
+    subject(:mutation) { graphql_mutation(:vulnerability_dismiss, arguments) }
+
+    it 'returns a validation error and does not write a state transition' do
+      expect { post_graphql_mutation(mutation, current_user: current_user) }
+        .not_to change { Vulnerabilities::StateTransition.count }
+
+      expect(graphql_errors).to include(a_hash_including('message' => include('too long')))
+    end
+  end
 end

@@ -17,7 +17,12 @@ module QA
               view 'ee/app/assets/javascripts/pages/projects/shared/permissions/' \
                 'secrets_manager/secrets_manager_settings.vue' do
                 element 'secret-manager'
-                element 'secret-manager-toggle'
+              end
+
+              view 'ee/app/assets/javascripts/pages/projects/shared/permissions/' \
+                'secrets_manager/components/secrets_manager_permissions_table.vue' do
+                element 'secrets-manager-roles-tab'
+                element 'secrets-manager-roles-content'
               end
             end
           end
@@ -26,44 +31,23 @@ module QA
             has_element?('secret-manager')
           end
 
-          def has_secrets_manager_enabled?
-            return false unless has_element?('secret-manager-toggle')
-
-            within_element('secret-manager-toggle') do
-              find('[role="switch"]', wait: 5)['aria-checked'] == 'true'
-            end
-          rescue Capybara::ElementNotFound
-            false
-          end
-
-          def enable_secrets_manager
-            toggle_secrets_manager unless has_secrets_manager_enabled?
-          end
-
-          def disable_secrets_manager
-            toggle_secrets_manager if has_secrets_manager_enabled?
-          end
-
           def has_secrets_manager_permissions_section?
-            has_text?('Secrets manager user permissions')
+            has_text?('User permissions')
           end
 
-          def has_owner_permissions_in_roles_tab?
-            find('[role="tab"]', text: 'Roles').click
-            within('tbody') do
-              owner_row = find('tr', text: 'Owner')
-              owner_row.has_text?('Read, Write, Delete')
-            end
+          def has_no_secrets_manager_permissions_section?
+            has_no_text?('User permissions')
           end
 
-          private
+          def click_roles_tab
+            find_element('secrets-manager-roles-tab').click
+          end
 
-          def toggle_secrets_manager
-            raise 'Secrets manager toggle not found' unless has_element?('secret-manager-toggle')
-
-            within_element('secret-manager-toggle') do
-              toggle = find('[role="switch"]', wait: 5)
-              toggle.click unless toggle[:disabled] == 'true' || toggle[:class]&.include?('gl-toggle-disabled')
+          def has_owner_permissions?
+            within_element('secrets-manager-roles-content') do
+              find('tr', text: 'Owner').has_text?('Read secret details, Create secrets, Update secrets, Delete secrets')
+            rescue Capybara::ElementNotFound
+              false
             end
           end
         end

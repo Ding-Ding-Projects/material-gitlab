@@ -1,0 +1,22 @@
+---
+Gettext/StringConcatenation:
+  Details: grace period
+  Exclude:
+    - 'app/views/admin/users/_access.html.haml'
+    - 'app/views/clusters/clusters/user/_form.html.haml'
+    - 'app/views/projects/blob/_header_content.html.haml'
+    - 'app/views/projects/environments/terminal.html.haml'
+    - 'app/views/projects/merge_requests/edit.html.haml'
+    - 'app/views/projects/settings/ci_cd/_autodevops_form.html.haml'
+    - 'app/views/projects/settings/ci_cd/_form.html.haml'
+    - 'app/views/shared/_choose_avatar_button.html.haml'
+    - 'app/views/shared/integrations/mattermost_slash_commands/_detailed_help.html.haml'
+    - 'app/views/shared/projects/_dropdown.html.haml'
+    - 'app/views/shared/web_hooks/_hook.html.haml'
+    - 'ee/app/mailers/emails/ai/flow_schedules.rb'
+    - 'ee/app/services/ai/messaging/adapters/slack.rb'
+    - 'ee/app/views/projects/mirrors/_branch_filter.html.haml'
+    - 'ee/app/views/projects/settings/ci_cd/_composite_identities_pipelines.html.haml'
+    - 'ee/app/views/protected_branches/ee/_code_owner_approval_table_head.html.haml'
+    - 'ee/lib/gitlab/work_items/duo_question_email_body.rb'
+    - 'lib/gitlab/import_export/project/missing_work_item_type_label.rb'

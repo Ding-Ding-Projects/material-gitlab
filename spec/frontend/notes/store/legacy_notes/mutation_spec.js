@@ -224,6 +224,20 @@ describe('Notes Store mutations', () => {
       expect(store.discussions).toHaveLength(3);
     });
 
+    it('puts a newest-first batch before the existing discussions in oldest-first order', () => {
+      discussionsStore.discussions = [{ id: 'newest', notes: [] }];
+
+      store[types.ADD_OR_UPDATE_DISCUSSIONS](
+        [
+          { id: 'newer', notes: [] },
+          { id: 'oldest', notes: [] },
+        ],
+        { prepend: true },
+      );
+
+      expect(store.discussions.map(({ id }) => id)).toEqual(['oldest', 'newer', 'newest']);
+    });
+
     it('adds truncated_diff_lines if discussion is a diffFile', () => {
       discussionsStore.discussions = [];
 
@@ -240,19 +254,22 @@ describe('Notes Store mutations', () => {
       expect(store.discussions[0].truncated_diff_lines).toEqual([{ rich_text: '<span>a</span>' }]);
     });
 
-    it('adds empty truncated_diff_lines when not in discussion', () => {
-      discussionsStore.discussions = [];
-
-      store[types.ADD_OR_UPDATE_DISCUSSIONS]([
-        {
-          ...note,
-          diff_file: {
-            file_hash: 'a',
+    describe('when not in discussion', () => {
+      beforeEach(() => {
+        discussionsStore.discussions = [];
+        store[types.ADD_OR_UPDATE_DISCUSSIONS]([
+          {
+            ...note,
+            diff_file: {
+              file_hash: 'a',
+            },
           },
-        },
-      ]);
+        ]);
+      });
 
-      expect(store.discussions[0].truncated_diff_lines).toEqual([]);
+      it('adds empty truncated_diff_lines', () => {
+        expect(store.discussions[0].truncated_diff_lines).toEqual([]);
+      });
     });
   });
 
@@ -328,6 +345,37 @@ describe('Notes Store mutations', () => {
 
       expect(store.discussions[0].award_emoji).toHaveLength(2);
     });
+
+    describe('when a tone is added with the preference on', () => {
+      beforeEach(() => {
+        window.gon.emoji_skin_tone = 'medium';
+        const tonedNote = {
+          ...note,
+          award_emoji: [
+            { name: 'bath_tone3', user: { id: 1, name: 'Administrator', username: 'root' } },
+            { name: 'bath_tone3', user: { id: 2, name: 'Other', username: 'other' } },
+            { name: 'baseball', user: { id: 1, name: 'Administrator', username: 'root' } },
+          ],
+        };
+        discussionsStore.discussions = [tonedNote];
+        store.$patch({
+          userData: {
+            id: 1,
+            name: 'Administrator',
+            username: 'root',
+          },
+        });
+        store[types.TOGGLE_AWARD]({ note: tonedNote, awardName: 'bath_tone1' });
+      });
+
+      it("should drop the user's other tones of the emoji", () => {
+        expect(store.discussions[0].award_emoji.map(({ name, user }) => [name, user.id])).toEqual([
+          ['bath_tone3', 2],
+          ['baseball', 1],
+          ['bath_tone1', 1],
+        ]);
+      });
+    });
   });
 
   describe('TOGGLE_DISCUSSION', () => {
@@ -359,16 +407,22 @@ describe('Notes Store mutations', () => {
   });
 
   describe('SET_EXPAND_DISCUSSIONS', () => {
-    it('should succeed when discussions are null', () => {
-      expect(() =>
-        store[types.SET_EXPAND_DISCUSSIONS]({ discussionIds: null, expanded: true }),
-      ).not.toThrow();
+    describe('when discussions are null', () => {
+      it('should succeed', () => {
+        expect(() =>
+          store[types.SET_EXPAND_DISCUSSIONS]({ discussionIds: null, expanded: true }),
+        ).not.toThrow();
+      });
     });
 
-    it('should succeed when discussions are empty', () => {
-      store[types.SET_EXPAND_DISCUSSIONS]({ discussionIds: [], expanded: true });
+    describe('when discussions are empty', () => {
+      beforeEach(() => {
+        store[types.SET_EXPAND_DISCUSSIONS]({ discussionIds: [], expanded: true });
+      });
 
-      expect(store.discussions).toEqual([]);
+      it('should succeed', () => {
+        expect(store.discussions).toEqual([]);
+      });
     });
 
     it('should open all closed discussions', () => {

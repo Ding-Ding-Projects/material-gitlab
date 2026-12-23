@@ -10,6 +10,10 @@ module RuboCop
 
     AUTO_CORRECT_MARKER = '# Cop supports --autocorrect.'
 
+    def self.find_cop_by_name(cop_name)
+      RuboCop::Cop::Registry.global.find_by_cop_name(cop_name)
+    end
+
     def initialize(cop_name)
       @cop_name = cop_name
       @files = Set.new
@@ -57,10 +61,6 @@ module RuboCop
       yaml << ''
 
       yaml.join("\n")
-    end
-
-    def self.find_cop_by_name(cop_name)
-      RuboCop::Cop::Registry.global.find_by_cop_name(cop_name)
     end
   end
 end

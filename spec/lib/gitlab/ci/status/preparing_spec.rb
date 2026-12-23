@@ -3,31 +3,31 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Ci::Status::Preparing, feature_category: :continuous_integration do
-  subject do
-    described_class.new(double('subject'), nil)
+  subject(:status) do
+    described_class.new(instance_double(Ci::Build), nil)
   end
 
   describe '#text' do
-    it { expect(subject.text).to eq 'Preparing' }
+    it { expect(status.text).to eq 'Preparing' }
   end
 
   describe '#label' do
-    it { expect(subject.label).to eq 'preparing' }
+    it { expect(status.label).to eq 'preparing' }
   end
 
   describe '#icon' do
-    it { expect(subject.icon).to eq 'status_preparing' }
+    it { expect(status.icon).to eq 'status_preparing' }
   end
 
   describe '#favicon' do
-    it { expect(subject.favicon).to eq 'favicon_status_preparing' }
+    it { expect(status.favicon).to eq 'favicon_status_preparing' }
   end
 
   describe '#group' do
-    it { expect(subject.group).to eq 'preparing' }
+    it { expect(status.group).to eq 'preparing' }
   end
 
   describe '#details_path' do
-    it { expect(subject.details_path).to be_nil }
+    it { expect(status.details_path).to be_nil }
   end
 end

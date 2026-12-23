@@ -17,6 +17,10 @@ module Analytics
 
       attr_reader :mode
 
+      def prepare_run
+        true
+      end
+
       def aggregation_models
         [Issue, MergeRequest]
       end

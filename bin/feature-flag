@@ -37,7 +37,9 @@ class FeatureFlagOptionParser
     :feature_issue_url,
     :introduced_by_url,
     :rollout_issue_url,
+    :rollout_issue_file,
     :username,
+    :non_interactive,
     keyword_init: true
   )
 
@@ -76,6 +78,16 @@ class FeatureFlagOptionParser
 
         opts.on('-i', '--rollout-issue-url [string]', String, 'URL of Issue rolling out the Feature Flag') do |value|
           options.rollout_issue_url = value
+        end
+
+        opts.on('--rollout-issue-file [string]', String,
+          'Write the rollout issue description to this file instead of copying it to the clipboard') do |value|
+          options.rollout_issue_file = value
+        end
+
+        opts.on('--non-interactive',
+          'Never prompt for input. Requires --type and --group, and leaves other missing values empty') do |value|
+          options.non_interactive = value
         end
 
         opts.on('-n', '--dry-run', "Don't actually write anything, just print") do |value|
@@ -166,15 +178,26 @@ class FeatureFlagOptionParser
       super(noun: NOUN)
     end
 
-    def read_rollout_issue_url(options)
-      return unless TYPES.dig(options.type, :rollout_issue)
+    def valid_types
+      TYPES.reject { |_, data| data[:deprecated] }.keys
+    end
 
-      issue_new_url = "https://gitlab.com/gitlab-org/gitlab/-/issues/new"
-      issue_title = "[FF] `#{options.name}` -- #{options.description}"
-      issue_new_url = issue_new_url + "?" + URI.encode_www_form('issue[title]' => issue_title)
+    def rollout_issue_required?(type)
+      TYPES.dig(type, :rollout_issue)
+    end
+
+    def rollout_issue_title(options)
+      "[FF] `#{options.name}` -- #{options.description}"
+    end
+
+    def rollout_issue_new_url(options)
+      "https://gitlab.com/gitlab-org/gitlab/-/work_items/new?" +
+        URI.encode_www_form('issue[title]' => rollout_issue_title(options))
+    end
+
+    def rollout_issue_description(options)
       group_name = find_group_by_label(options.group)
-
-      template = rollout_issue_template
+      template = rollout_issue_template.dup
 
       if options.username
         template.gsub!('<gitlab-username-of-dri>', options.username)
@@ -188,11 +211,16 @@ class FeatureFlagOptionParser
       template.gsub!('<feature-issue-link>', options.feature_issue_url) if options.feature_issue_url
       template.gsub!('<slack-channel-of-dri-team>', group_name['slack_channel']) if group_name&.key?('slack_channel')
       template.gsub!('<group-label>', %Q(~"#{options.group}"))
+      template
+    end
+
+    def read_rollout_issue_url(options)
+      issue_new_url = rollout_issue_new_url(options)
 
       $stdout.puts # rubocop:disable Gitlab/DirectStdio -- CLI script output
       $stdout.puts ">> Press any key and paste the issue content that we copied to your clipboard! 🚀" # rubocop:disable Gitlab/DirectStdio -- CLI script output
       Readline.readline('?> ', false)
-      copy_to_clipboard!(template)
+      copy_to_clipboard!(rollout_issue_description(options))
 
       if open_url!(issue_new_url) != 0
         $stdout.puts ">> Automatic opening of the new issue URL failed, so please visit #{issue_new_url} manually." # rubocop:disable Gitlab/DirectStdio -- CLI script output
@@ -249,29 +277,86 @@ class FeatureFlagCreator
     assert_name!(noun: NOUN)
     assert_existing_feature_flag!
 
-    options.type ||= FeatureFlagOptionParser.read_type
-    options.group ||= FeatureFlagOptionParser.read_group
-    options.feature_issue_url ||= FeatureFlagOptionParser.read_feature_issue_url
-    options.introduced_by_url ||= FeatureFlagOptionParser.read_introduced_by_url
     options.milestone ||= FeatureFlagOptionParser.read_milestone
-    options.username ||= FeatureFlagOptionParser.read_username
-    options.ee ||= FeatureFlagOptionParser.read_ee
-    options.rollout_issue_url ||= FeatureFlagOptionParser.read_rollout_issue_url(options)
+    non_interactive? ? assert_required_options! : read_missing_options
 
     $stdout.puts "\e[32mcreate\e[0m #{file_path}" # rubocop:disable Gitlab/DirectStdio -- CLI script output
     $stdout.puts contents # rubocop:disable Gitlab/DirectStdio -- CLI script output
 
-    unless options.dry_run
-      write
-      amend_commit if options.amend
-    end
+    write unless options.dry_run
+    write_rollout_issue_file if rollout_issue_file_path
 
-    if editor
+    amend_commit if options.amend && !options.dry_run
+
+    if editor && !non_interactive?
       system("#{editor} '#{file_path}'")
     end
   end
 
   private
+
+  def non_interactive?
+    options.non_interactive
+  end
+
+  def read_missing_options
+    options.type ||= FeatureFlagOptionParser.read_type
+    options.group ||= FeatureFlagOptionParser.read_group
+    options.feature_issue_url ||= FeatureFlagOptionParser.read_feature_issue_url
+    options.introduced_by_url ||= FeatureFlagOptionParser.read_introduced_by_url
+    options.username ||= FeatureFlagOptionParser.read_username
+    options.ee ||= FeatureFlagOptionParser.read_ee
+
+    return unless rollout_issue_pending? && rollout_issue_file_path.nil?
+
+    options.rollout_issue_url = FeatureFlagOptionParser.read_rollout_issue_url(options)
+  end
+
+  # `--type` and `--group` values that fail validation are dropped by the parser, so a
+  # nil here means the option was either missing or invalid.
+  def assert_required_options!
+    valid_types = FeatureFlagOptionParser.valid_types
+
+    unless valid_types.include?(options.type)
+      fail_with "Provide a valid --type when using --non-interactive. Valid types: #{valid_types.join(', ')}"
+    end
+
+    return if options.group
+
+    fail_with "Provide a valid --group when using --non-interactive. Valid groups: " \
+      "#{FeatureFlagOptionParser.group_labels.join(', ')}"
+  end
+
+  def rollout_issue_pending?
+    options.rollout_issue_url.nil? && FeatureFlagOptionParser.rollout_issue_required?(options.type)
+  end
+
+  def rollout_issue_file_path
+    return unless rollout_issue_pending?
+
+    options.rollout_issue_file || (default_rollout_issue_file_path if non_interactive?)
+  end
+
+  def default_rollout_issue_file_path
+    File.join('tmp', 'feature_flags', "#{options.name}_rollout_issue.md")
+  end
+
+  def write_rollout_issue_file
+    path = rollout_issue_file_path
+
+    $stdout.puts "\e[32mcreate\e[0m #{path}" # rubocop:disable Gitlab/DirectStdio -- CLI script output
+
+    unless options.dry_run
+      FileUtils.mkdir_p(File.dirname(path))
+      File.write(path, FeatureFlagOptionParser.rollout_issue_description(options))
+    end
+
+    # rubocop:disable Gitlab/DirectStdio -- CLI script output
+    $stdout.puts ">> Suggested title: #{FeatureFlagOptionParser.rollout_issue_title(options)}"
+    $stdout.puts ">> Create the issue at #{FeatureFlagOptionParser.rollout_issue_new_url(options)}"
+    $stdout.puts ">> Then set rollout_issue_url in #{file_path}"
+    # rubocop:enable Gitlab/DirectStdio
+  end
 
   def contents
     config_hash.to_yaml
@@ -295,10 +380,14 @@ class FeatureFlagCreator
   def amend_commit
     fail_with "git add failed" unless system(*%W[git add #{file_path}])
 
-    Kernel.exec(*%w[git commit --amend])
+    command = %w[git commit --amend]
+    command << '--no-edit' if non_interactive?
+
+    Kernel.exec(*command)
   end
 
   def assert_clipboard_command!
+    return if non_interactive? || options.rollout_issue_file || options.rollout_issue_url
     return if FeatureFlagOptionParser.copy_to_clipboard_command
 
     fail_with "Could not find a copy to clipboard command. On Linux, please install xclip or xsel (or wl-clipboard under Wayland). On macOS, make sure pbcopy is available."

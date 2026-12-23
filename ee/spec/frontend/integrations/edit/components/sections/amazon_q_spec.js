@@ -17,7 +17,7 @@ describe('ee/integrations/edit/components/sections/amazon_q.vue', () => {
   let wrapper;
 
   const createWrapper = () => {
-    wrapper = shallowMountExtended(IntegrationSectionAmazonQ, { pinia });
+    wrapper = shallowMountExtended(IntegrationSectionAmazonQ, { global: { plugins: [pinia] } });
   };
 
   const findAmazonQApp = () => wrapper.findComponent(AmazonQApp);

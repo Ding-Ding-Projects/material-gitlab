@@ -28,10 +28,6 @@ module Projects
       source_project.project_members.destroy_all # rubocop: disable Cop/DestroyAll
     end
 
-    def project_members_in_target_project
-      @project.project_members.select(:user_id)
-    end
-
     # Look for members in source_project that are not in the target project
     # rubocop: disable CodeReuse/ActiveRecord
     def non_existent_members

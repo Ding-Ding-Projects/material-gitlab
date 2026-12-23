@@ -1,0 +1,9 @@
+fragment SecurityPolicyProject on Project {
+  id
+  name
+  fullPath
+  webPath
+  repository {
+    rootRef
+  }
+}

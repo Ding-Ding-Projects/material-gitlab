@@ -5,11 +5,13 @@ require 'spec_helper'
 RSpec.describe Gitlab::Checks::LfsCheck, feature_category: :source_code_management do
   include_context 'changes access checks context'
 
+  subject(:lfs_check) { described_class.new(changes_access) }
+
   let(:blob_object) { project.repository.blob_at_branch('lfs', 'files/lfs/lfs_object.iso') }
 
   before do
-    allow_any_instance_of(Gitlab::Git::LfsChanges).to receive(:new_pointers) do
-      [blob_object]
+    allow_next_instance_of(Gitlab::Git::LfsChanges) do |instance|
+      allow(instance).to receive(:new_pointers) { [blob_object] }
     end
   end
 
@@ -20,9 +22,11 @@ RSpec.describe Gitlab::Checks::LfsCheck, feature_category: :source_code_manageme
       end
 
       it 'skips integrity check' do
-        expect_any_instance_of(Gitlab::Git::LfsChanges).not_to receive(:new_pointers)
+        allow_next_instance_of(Gitlab::Git::LfsChanges) do |instance|
+          expect(instance).not_to receive(:new_pointers)
+        end
 
-        subject.validate!
+        lfs_check.validate!
       end
     end
 
@@ -38,9 +42,11 @@ RSpec.describe Gitlab::Checks::LfsCheck, feature_category: :source_code_manageme
               error: false, labels: {})
 
             expect(project.repository).not_to receive(:new_objects)
-            expect_any_instance_of(Gitlab::Git::LfsChanges).not_to receive(:new_pointers)
+            allow_next_instance_of(Gitlab::Git::LfsChanges) do |instance|
+              expect(instance).not_to receive(:new_pointers)
+            end
 
-            subject.validate!
+            lfs_check.validate!
           end
         end
 
@@ -61,7 +67,7 @@ RSpec.describe Gitlab::Checks::LfsCheck, feature_category: :source_code_manageme
         expect(Gitlab::Metrics::Lfs).to receive_message_chain(:check_objects_error_rate, :increment).with(error: true,
           labels: {})
 
-        expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, /LFS objects are missing/)
+        expect { lfs_check.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, /LFS objects are missing/)
       end
 
       it 'succeeds if LFS objects have already been uploaded' do
@@ -71,7 +77,7 @@ RSpec.describe Gitlab::Checks::LfsCheck, feature_category: :source_code_manageme
         expect(Gitlab::Metrics::Lfs).to receive_message_chain(:check_objects_error_rate, :increment).with(error: false,
           labels: {})
 
-        expect { subject.validate! }.not_to raise_error
+        expect { lfs_check.validate! }.not_to raise_error
       end
     end
   end

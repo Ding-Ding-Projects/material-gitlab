@@ -39,14 +39,12 @@ RSpec.shared_examples 'an email with information about unconfirmed user settings
             )
           ))
         else
-          email_bodies.each do |body|
-            expect(body).not_to have_text(
-              format(
-                _("You must confirm your email within %{cut_off_days} days of signing up"),
-                cut_off_days: delete_after_days
-              )
+          expect(email_bodies).to all(have_no_text(
+            format(
+              _("You must confirm your email within %{cut_off_days} days of signing up"),
+              cut_off_days: delete_after_days
             )
-          end
+          ))
         end
       end
     end

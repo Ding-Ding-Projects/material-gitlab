@@ -26,7 +26,7 @@ module AppSec
         private
 
         def allowed?
-          can?(current_user, :create_on_demand_dast_scan, project)
+          Ability.allowed?(current_user, :create_on_demand_dast_scan, project)
         end
 
         def dast_site_validation

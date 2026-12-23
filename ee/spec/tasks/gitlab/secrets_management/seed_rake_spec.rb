@@ -43,28 +43,6 @@ RSpec.describe 'gitlab:secrets_management:seed', :gitlab_secrets_manager, :silen
     end
   end
 
-  describe 'feature flags' do
-    before do
-      stub_feature_flags(
-        secrets_manager: false,
-        group_secrets_manager: false,
-        secrets_manager_namespace_enrollment: false,
-        secrets_manager_instance_enrollment: false
-      )
-    end
-
-    it 'enables all secrets manager and enrollment flags', :aggregate_failures do
-      task
-
-      # rubocop:disable Gitlab/FeatureFlagWithoutActor -- verifying the rake task enabled the flag globally
-      expect(Feature.enabled?(:secrets_manager)).to be true
-      expect(Feature.enabled?(:group_secrets_manager)).to be true
-      expect(Feature.enabled?(:secrets_manager_namespace_enrollment)).to be true
-      expect(Feature.enabled?(:secrets_manager_instance_enrollment)).to be true
-      # rubocop:enable Gitlab/FeatureFlagWithoutActor
-    end
-  end
-
   describe 'enrollment' do
     context 'when not simulating SaaS (default GDK)' do
       it 'calls the instance enrollment service' do

@@ -103,13 +103,15 @@ module Gitlab
         end
 
         def request_headers
+          governing_namespace = ::Ai::UserAuthorizer.for(user).governing_namespace
+
           {
             "Accept" => "application/json",
             'X-Gitlab-Unit-Primitive' => 'amazon_q_integration'
           }.merge(Gitlab::AiGateway.headers(
             user: user, unit_primitive_name: :amazon_q_integration,
-            organization_id: user.governing_namespace&.organization_id,
-            governing_namespace_id: user.governing_namespace&.id))
+            organization_id: governing_namespace&.organization_id,
+            governing_namespace_id: governing_namespace&.id))
         end
 
         def with_response_logger

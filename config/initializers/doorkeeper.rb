@@ -53,7 +53,7 @@ Doorkeeper.configure do
   force_ssl_in_redirect_uri false
 
   # Specify what redirect URI's you want to block during Application creation.
-  # Any redirect URI is whitelisted by default.
+  # Any redirect URI is allowed by default.
   #
   # You can use this option in order to forbid URI's with 'javascript' scheme
   # for example.
@@ -71,17 +71,21 @@ Doorkeeper.configure do
   default_scopes(*Gitlab::Auth::DEFAULT_SCOPES)
   optional_scopes(*Gitlab::Auth.optional_scopes)
 
-  # Change the way client credentials are retrieved from the request object.
-  # By default it retrieves first from the `HTTP_AUTHORIZATION` header, then
-  # falls back to the `:client_id` and `:client_secret` params from the `params` object.
-  # Check out the wiki for more information on customization
-  # client_credentials :from_basic, :from_params
+  # Callables keep first-wins for a token or client secret sent by more than one method.
+  # Doorkeeper rejects those since 5.9.5 (client credentials) and 5.9.7 (access tokens),
+  # which changes status codes. See https://gitlab.com/gitlab-org/gitlab/-/work_items/632432.
 
-  # Change the way access token is authenticated from the request object.
-  # By default it retrieves first from the `HTTP_AUTHORIZATION` header, then
-  # falls back to the `:access_token` or `:bearer_token` params from the `params` object.
-  # Check out the wiki for more information on customization
-  access_token_methods :from_access_token_param, :from_bearer_authorization, :from_bearer_param
+  # Overrides https://github.com/doorkeeper-gem/doorkeeper/blob/v5.9.9/lib/doorkeeper/config.rb#L605
+  # Discovery maps only the symbols to its auth methods and ignores the no-op callable.
+  client_credentials :from_basic, :from_params, ->(_request) {}
+
+  # Overrides https://github.com/doorkeeper-gem/doorkeeper/blob/v5.9.9/lib/doorkeeper/config.rb#L609
+  # A single callable, since Token.from_request still counts symbols listed next to one.
+  access_token_methods(->(request) {
+    Doorkeeper::OAuth::Token.from_access_token_param(request).presence ||
+      Doorkeeper::OAuth::Token.from_bearer_authorization(request).presence ||
+      Doorkeeper::OAuth::Token.from_bearer_param(request)
+  })
 
   hash_token_secrets using: '::Gitlab::DoorkeeperSecretStoring::Sha512Hash'
 
@@ -98,7 +102,7 @@ Doorkeeper.configure do
   # Under some circumstances you might want to have applications auto-approved,
   # so that the user skips the authorization step.
   # For example if dealing with trusted a application.
-  skip_authorization do |resource_owner, client|
+  skip_authorization do |_resource_owner, client|
     client.application.trusted?
   end
 
@@ -124,6 +128,9 @@ Doorkeeper.configure do
   # Use a custom class for generating the application secret.
   # https://doorkeeper.gitbook.io/guides/configuration/other-configurations#custom-application-secret-generator
   application_secret_generator 'Gitlab::DoorkeeperSecretStoring::Token::UniqueApplicationToken'
+
+  # Generate access tokens in the routable token format, so the HTTP Router can route them to their cell.
+  access_token_generator 'Gitlab::DoorkeeperSecretStoring::Token::RoutableAccessToken'
 
   custom_access_token_attributes [:organization_id]
 
@@ -164,10 +171,64 @@ Doorkeeper.configure do
       ::Doorkeeper::OpenidConnect::Request.create!(
         access_grant: access_grant,
         nonce: pre_auth.nonce,
-        organization_id: access_grant.organization_id
+        organization_id: resource_owner.organization_id
       )
     end
   end
+
+  Doorkeeper::OAuth::AuthorizationCodeRequest.prepend(
+    Module.new do
+      private
+
+      # @note Grants have no foreign key to users, so the owner can be deleted while the code is still valid.
+      def validate_grant
+        super && grant.resource_owner.present?
+      end
+
+      def custom_token_attributes_with_data
+        super.merge(organization_id: grant.resource_owner_organization_id)
+      end
+    end
+  )
+
+  Doorkeeper::OAuth::PreAuthorization.prepend(
+    Module.new do
+      extend ::Gitlab::Utils::Override
+
+      private
+
+      # @note Doorkeeper ignores the port only for loopback IP addresses (RFC 8252), but a Client ID Metadata
+      #   Document may register `localhost`, which Claude Code calls back on with a random port. Doorkeeper's
+      #   main branch also treats `localhost` as loopback, which would make this override redundant.
+      # @see https://github.com/doorkeeper-gem/doorkeeper/blob/5669d70d6503aabf1aa0f9d9ff5d254c8a14b6cd/lib/doorkeeper/oauth/helpers/uri_checker.rb#L65-L72
+      override :validate_redirect_uri
+      def validate_redirect_uri
+        super || cimd_localhost_redirect_uri?
+      end
+
+      def cimd_localhost_redirect_uri?
+        return false unless client.application.cimd?
+        return false unless Feature.enabled?(:oauth_client_id_metadata_documents, :instance)
+
+        requested = URI.parse(redirect_uri)
+        return false unless requested.host == 'localhost' && requested.userinfo.nil? && requested.query.nil?
+
+        registered = client.redirect_uri.split.filter_map do |registered_uri|
+          as_loopback_ip(registered_uri) if URI.parse(registered_uri).host == 'localhost'
+        end
+
+        ::Doorkeeper::OAuth::Helpers::URIChecker.valid_for_authorization?(
+          as_loopback_ip(redirect_uri), registered.join(' ')
+        )
+      rescue URI::InvalidURIError
+        false
+      end
+
+      def as_loopback_ip(uri)
+        URI.parse(uri).tap { |parsed| parsed.host = '127.0.0.1' }.to_s
+      end
+    end
+  )
 
   Doorkeeper::OAuth::ClientCredentialsRequest.prepend(
     Module.new do

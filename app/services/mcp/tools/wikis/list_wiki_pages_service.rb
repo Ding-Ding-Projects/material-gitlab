@@ -4,10 +4,19 @@ module Mcp
   module Tools
     module Wikis
       class ListWikiPagesService < Base::GraphqlService
-        register_version '0.1.0', {
-          description: 'List wiki pages in a GitLab project or group.',
+        register_version VERSIONS[:v0_1_0], {
+          toolset: :wikis,
+          human_description: 'List wiki pages in a GitLab project or group.',
+          description: 'List the wiki pages of a GitLab project or group. Provide exactly one of project_id or ' \
+            'group_id. Returns each page title, slug, and web URL, never page content; use get_wiki_page ' \
+            'to read one page. Each call returns one page of results; when end_cursor is present, pass it ' \
+            'as after to fetch the next page. To find pages by their content, use search with scope ' \
+            'wiki_blobs. Group wikis are available only on tiers that include them.',
           annotations: {
-            readOnlyHint: true
+            title: 'List wiki pages',
+            readOnlyHint: true,
+            idempotentHint: true,
+            openWorldHint: false
           },
           input_schema: {
             type: 'object',
@@ -20,16 +29,7 @@ module Mcp
                 type: 'string',
                 description: 'ID or path of the group. Required if project_id is not provided.'
               },
-              first: {
-                type: 'integer',
-                minimum: 1,
-                maximum: 100,
-                description: 'Number of wiki pages to return after the cursor (forward pagination, max 100)'
-              },
-              after: {
-                type: 'string',
-                description: 'Cursor for forward pagination. Use endCursor from previous response.'
-              }
+              **Mcp::Tools::Concerns::CursorPagination.input_schema_params(items: 'wiki pages', cursor_style: :metadata)
             }
           }
         }
@@ -42,11 +42,6 @@ module Mcp
 
         def perform_v0_1_0(arguments)
           execute_graphql_tool(arguments)
-        end
-
-        override :perform_default
-        def perform_default(arguments = {})
-          perform_v0_1_0(arguments)
         end
       end
     end

@@ -35,6 +35,7 @@ RSpec.describe Gitlab::SidekiqMiddleware::Throttling::Middleware, feature_catego
       allow(Gitlab::SidekiqMiddleware::Throttling::Decider).to receive(:new).and_return(decider)
       allow(tracker).to receive(:currently_throttled?).and_return(false)
       allow(tracker).to receive(:record)
+      allow(concurrency_limit_service).to receive(:override_active?).and_return(false)
       stub_exclusive_lease(lease_key, timeout: timeout)
       stub_feature_flags(disable_sidekiq_throttling_middleware_TestWorker: false)
     end
@@ -54,6 +55,12 @@ RSpec.describe Gitlab::SidekiqMiddleware::Throttling::Middleware, feature_catego
 
       it 'does not make a throttling decision' do
         expect(decider).not_to receive(:execute)
+
+        perform
+      end
+
+      it 'does not check PgBouncer pool saturation' do
+        expect(Gitlab::SidekiqMiddleware::Throttling::PoolSaturation).not_to receive(:leading_stopped_pools)
 
         perform
       end
@@ -92,6 +99,7 @@ RSpec.describe Gitlab::SidekiqMiddleware::Throttling::Middleware, feature_catego
         expect(Sidekiq.logger).to receive(:info).with(
           class: 'TestWorker',
           throttling_decision: strategy.name,
+          throttling_reason: 'db_duration_quota_exceeded',
           message: "TestWorker is throttled with strategy #{strategy.name}.",
           new_concurrency_limit: new_limit,
           previous_concurrency_limit: current_limit
@@ -106,6 +114,7 @@ RSpec.describe Gitlab::SidekiqMiddleware::Throttling::Middleware, feature_catego
         expect(Gitlab::Metrics).to receive(:counter).with(:sidekiq_throttling_events_total, anything)
                                                     .and_return(counter_double)
         expect(counter_double).to receive(:increment).with({ worker: 'TestWorker', strategy: strategy.name,
+                                                             reason: 'db_duration_quota_exceeded',
                                                              feature_category: :scalability })
 
         perform
@@ -135,13 +144,29 @@ RSpec.describe Gitlab::SidekiqMiddleware::Throttling::Middleware, feature_catego
 
         perform
       end
+
+      it 'does not check PgBouncer pool saturation' do
+        expect(Gitlab::SidekiqMiddleware::Throttling::PoolSaturation).not_to receive(:leading_stopped_pools)
+
+        perform
+      end
+    end
+
+    context 'when an operator override is active' do
+      before do
+        allow(concurrency_limit_service).to receive(:override_active?).with('TestWorker').and_return(true)
+      end
+
+      include_examples 'yields control'
+      include_examples 'skips throttling checks'
+      include_examples 'skips throttling actions'
     end
 
     context 'when not already throttled' do
       let(:current_limit) { 10 }
 
       before do
-        allow(concurrency_limit_service).to receive(:current_limit).and_return(current_limit)
+        allow(concurrency_limit_service).to receive(:adaptive_limit).and_return(current_limit)
       end
 
       context 'when throttling is not needed' do
@@ -159,7 +184,9 @@ RSpec.describe Gitlab::SidekiqMiddleware::Throttling::Middleware, feature_catego
       end
 
       context 'when throttling is needed' do
-        let(:decision) { Gitlab::SidekiqMiddleware::Throttling::Decider::Decision.new(true, strategy) }
+        let(:decision) do
+          Gitlab::SidekiqMiddleware::Throttling::Decider::Decision.new(true, strategy, 'db_duration_quota_exceeded')
+        end
 
         before do
           allow(decider).to receive(:execute).and_return(decision)
@@ -177,6 +204,21 @@ RSpec.describe Gitlab::SidekiqMiddleware::Throttling::Middleware, feature_catego
           include_examples 'performs throttling', 0.5
         end
 
+        context 'when an override races with the adaptive write' do
+          let(:strategy) { Gitlab::SidekiqMiddleware::Throttling::Strategy::SoftThrottle }
+
+          before do
+            allow(concurrency_limit_service).to receive(:set_current_limit!).and_return(0)
+          end
+
+          it 'does not record or log the throttle', :aggregate_failures do
+            expect(tracker).not_to receive(:record)
+            expect(Sidekiq.logger).not_to receive(:info)
+
+            perform
+          end
+        end
+
         context 'when current limit is 0' do
           let(:current_limit) { 0 }
           let(:decision) do
@@ -190,6 +232,94 @@ RSpec.describe Gitlab::SidekiqMiddleware::Throttling::Middleware, feature_catego
       end
     end
 
+    context 'when the worker leads a saturated PgBouncer pool' do
+      let(:current_limit) { 10 }
+      let(:pool_saturation) { Gitlab::SidekiqMiddleware::Throttling::PoolSaturation }
+      let(:verdict) do
+        Gitlab::SidekiqMiddleware::Throttling::PoolVerdict.new('stop', 'saturated',
+          leaders: %w[TestWorker], leaders_last_sample: %w[OtherWorker], stopped_at: 1_700_000_000)
+      end
+
+      let(:match) { pool_saturation::Match.new(connection_name: :main, pool: 'sidekiq_urgent', verdict: verdict) }
+      let(:decision) do
+        Gitlab::SidekiqMiddleware::Throttling::Decider::Decision.new(
+          false, Gitlab::SidekiqMiddleware::Throttling::Strategy::None)
+      end
+
+      before do
+        allow(concurrency_limit_service).to receive(:adaptive_limit).and_return(current_limit)
+        allow(decider).to receive(:execute).and_return(decision)
+        allow(pool_saturation).to receive(:leading_stopped_pools).with('TestWorker').and_return([match])
+      end
+
+      include_examples 'yields control'
+      include_examples 'skips throttling actions'
+
+      it 'logs what the pool trigger would do' do
+        expect(Sidekiq.logger).to receive(:info).with(
+          'class_name' => 'TestWorker',
+          message: 'Sidekiq worker would be throttled by PgBouncer pool saturation',
+          database: 'main',
+          pool: 'sidekiq_urgent',
+          signal_reason: 'saturated',
+          leaders: %w[TestWorker],
+          leaders_last_sample: %w[OtherWorker],
+          stopped_at: 1_700_000_000,
+          db_duration_throttle: false
+        )
+
+        perform
+      end
+
+      it 'does not report a throttling event' do
+        expect(Gitlab::Metrics).not_to receive(:counter).with(:sidekiq_throttling_events_total, anything)
+
+        perform
+      end
+
+      context 'when the DB duration trigger also throttles the worker' do
+        let(:decision) do
+          Gitlab::SidekiqMiddleware::Throttling::Decider::Decision.new(
+            true, Gitlab::SidekiqMiddleware::Throttling::Strategy::SoftThrottle)
+        end
+
+        it 'logs the overlap and applies only the DB duration throttle' do
+          expect(Sidekiq.logger).to receive(:info).with(hash_including(db_duration_throttle: true))
+          expect(Sidekiq.logger).to receive(:info).with(hash_including(throttling_decision: 'SoftThrottle'))
+          expect(concurrency_limit_service).to receive(:set_current_limit!).with('TestWorker', limit: 8).once
+
+          perform
+        end
+      end
+
+      context 'when checking the pools fails' do
+        before do
+          allow(pool_saturation).to receive(:leading_stopped_pools).and_raise(Redis::CannotConnectError)
+        end
+
+        include_examples 'yields control'
+
+        it 'tracks the error instead of failing the job' do
+          expect(Gitlab::ErrorTracking).to receive(:track_exception)
+            .with(an_instance_of(Redis::CannotConnectError), worker: 'TestWorker')
+
+          expect { perform }.not_to raise_error
+        end
+      end
+
+      context 'when feature flag :sidekiq_throttling_pgbouncer_shadow is disabled' do
+        before do
+          stub_feature_flags(sidekiq_throttling_pgbouncer_shadow: false)
+        end
+
+        it 'does not check the pools' do
+          expect(pool_saturation).not_to receive(:leading_stopped_pools)
+
+          perform
+        end
+      end
+    end
+
     context 'when lease cannot be obtained' do
       before do
         stub_exclusive_lease_taken(lease_key, timeout: timeout)
@@ -198,6 +328,13 @@ RSpec.describe Gitlab::SidekiqMiddleware::Throttling::Middleware, feature_catego
       include_examples 'yields control'
       include_examples 'skips throttling checks'
       include_examples 'skips throttling actions'
+
+      it 'logs the taken lease at debug level', :aggregate_failures do
+        expect(Gitlab::AppJsonLogger).to receive(:debug).with(hash_including(lease_key: lease_key))
+        expect(Gitlab::AppJsonLogger).not_to receive(:info)
+
+        perform
+      end
     end
 
     context 'when disable_sidekiq_throttling_middleware FF is enabled' do

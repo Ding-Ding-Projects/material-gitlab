@@ -24,6 +24,15 @@ RSpec.describe CustomerRelations::Organizations::CreateService, feature_category
       expect(response.message).to match_array(['You have insufficient permissions to create an organization for this group'])
     end
 
+    it 'returns an error when only create_crm_organization is denied (wrong-permission guard)', :aggregate_failures do
+      group.add_developer(user)
+      stub_ability(user, group, create_crm_organization: false)
+
+      expect { response }.not_to change { CustomerRelations::Organization.count }
+      expect(response).to be_error
+      expect(response.message).to match_array(['You have insufficient permissions to create an organization for this group'])
+    end
+
     it 'returns an error when the crm_organization is not persisted' do
       group.add_developer(user)
       params[:name] = nil

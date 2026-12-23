@@ -17,7 +17,7 @@ RSpec.describe '"Your work" navbar', :js, feature_category: :navigation do
     insert_after_nav_item(
       after_item,
       new_nav_item: {
-        nav_item: s_("Orbit|Orbit"),
+        nav_item: s_("Orbit|GitLab Orbit"),
         nav_sub_items: []
       }
     )

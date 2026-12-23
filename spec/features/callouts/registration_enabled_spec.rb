@@ -36,7 +36,7 @@ RSpec.describe 'Registration enabled callout', feature_category: :system_access 
       it 'does not display callout on pages other than root, admin, or dashboard' do
         visit project_work_items_path(project)
 
-        expect(page).not_to have_content callout_title
+        expect(page).to have_no_content callout_title
       end
 
       context 'when callout is dismissed', :js do
@@ -47,12 +47,12 @@ RSpec.describe 'Registration enabled callout', feature_category: :system_access 
             find_by_testid('close-registration-enabled-callout').click
           end
 
-          expect(page).not_to have_content callout_title
+          expect(page).to have_no_content callout_title
 
           visit root_dashboard_path
 
           expect(page).to have_title _('Projects')
-          expect(page).not_to have_content callout_title
+          expect(page).to have_no_content callout_title
         end
       end
     end
@@ -64,7 +64,7 @@ RSpec.describe 'Registration enabled callout', feature_category: :system_access 
       end
 
       it 'does not display callout' do
-        expect(page).not_to have_content callout_title
+        expect(page).to have_no_content callout_title
       end
     end
   end

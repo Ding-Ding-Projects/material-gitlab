@@ -32,13 +32,18 @@ describe('MessagesTable', () => {
     expect(findTargetRoles().exists()).toBe(true);
   });
 
-  it('emits a delete-message event when a delete button is clicked', () => {
+  describe('when a delete button is clicked', () => {
     const { id } = MOCK_MESSAGES[0];
-    createComponent();
-    findDeleteButton(id).element.click();
-    findModal().vm.$emit('primary');
 
-    expect(wrapper.emitted('delete-message')).toHaveLength(1);
-    expect(wrapper.emitted('delete-message')[0]).toEqual([id]);
+    beforeEach(() => {
+      createComponent();
+      findDeleteButton(id).element.click();
+      findModal().vm.$emit('primary');
+    });
+
+    it('emits a delete-message event', () => {
+      expect(wrapper.emitted('delete-message')).toHaveLength(1);
+      expect(wrapper.emitted('delete-message')[0]).toEqual([id]);
+    });
   });
 });

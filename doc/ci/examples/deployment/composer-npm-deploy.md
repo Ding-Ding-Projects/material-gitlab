@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Running Composer and npm scripts with deployment through SCP in GitLab CI/CD
 ---
 
@@ -14,18 +14,18 @@ title: Running Composer and npm scripts with deployment through SCP in GitLab CI
 
 Use [GitLab CI/CD](../../_index.md) to build dependencies of a PHP project while compiling assets with an npm script.
 
-It is possible to create your own image with custom PHP and Node.js versions. For brevity, this guide uses an existing [Docker image](https://hub.docker.com/r/tetraweb/php/) with both PHP and Node.js installed.
+It is possible to create your own image with custom PHP and Node.js versions. For brevity, this guide uses the official [`php`](https://hub.docker.com/_/php) Docker image and installs Node.js in the `before_script`.
 
 ```yaml
-image: tetraweb/php
+image: php:8.3
 ```
 
-The next step is to install zip/unzip packages and make composer available. Place these in the `before_script` section:
+The next step is to install the zip/unzip packages and Node.js, and make Composer available. Place these in the `before_script` section:
 
 ```yaml
 before_script:
   - apt-get update
-  - apt-get install zip unzip
+  - apt-get install -y git zip unzip nodejs npm
   - php -r "copy('https://getcomposer.org/installer', 'composer-setup.php');"
   - php composer-setup.php
   - php -r "unlink('composer-setup.php');"
@@ -54,11 +54,11 @@ All these operations put all files into a `build` folder, which is ready to be d
 
 You have multiple options such as rsync, SCP, or SFTP. For now, use SCP.
 
-To make this work, you must add a GitLab CI/CD Variable (accessible on `gitlab.example/your-project-name/variables`). Name this variable `STAGING_PRIVATE_KEY` and set it to the **private** SSH key of your server.
+To make this work, you must add a GitLab CI/CD Variable (accessible on `gitlab.example/your-project-name/variables`). Name this variable `STAGING_PRIVATE_KEY` and set it to the private SSH key of your server.
 
 ### Security tip
 
-Create a user that has access **only** to the folder that needs to be updated.
+Create a user that has access only to the folder that needs to be updated.
 
 After you create that variable, make sure that key is added to the Docker container on run:
 
@@ -137,7 +137,7 @@ The final `.gitlab-ci.yml` looks like this:
 
 ```yaml
 stage_deploy:
-  image: tetraweb/php
+  image: php:8.3
   artifacts:
     paths:
       - build/
@@ -145,7 +145,7 @@ stage_deploy:
     - if: $CI_COMMIT_BRANCH == "dev"
   before_script:
     - apt-get update
-    - apt-get install zip unzip
+    - apt-get install -y git zip unzip nodejs npm
     - php -r "copy('https://getcomposer.org/installer', 'composer-setup.php');"
     - php composer-setup.php
     - php -r "unlink('composer-setup.php');"

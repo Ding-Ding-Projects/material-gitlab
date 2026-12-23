@@ -22,7 +22,6 @@ fragment Requirement on Requirement {
   }
   userPermissions {
     updateRequirement
-    adminRequirement
   }
   author {
     ...Author

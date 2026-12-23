@@ -118,7 +118,6 @@ describe('TestRunsTab', () => {
   });
 
   const createComponent = ({
-    provide = {},
     policy = mockPolicy,
     testRun = mockTestRun,
     queryResponse = null,
@@ -150,7 +149,6 @@ describe('TestRunsTab', () => {
       provide: {
         namespaceType,
         namespacePath: isGroup ? 'gitlab-org' : 'gitlab-org/gitlab',
-        ...provide,
       },
       stubs: {
         GlSprintf,
@@ -196,12 +194,14 @@ describe('TestRunsTab', () => {
   });
 
   describe('loading state', () => {
-    it('shows loading icon when fetching test run data', () => {
-      createComponent();
+    describe('when fetching test run data', () => {
+      it('shows loading icon', () => {
+        createComponent();
 
-      expect(findLoadingIcon().exists()).toBe(true);
-      expect(findTestRunResults().exists()).toBe(false);
-      expect(findNoTestRun().exists()).toBe(false);
+        expect(findLoadingIcon().exists()).toBe(true);
+        expect(findTestRunResults().exists()).toBe(false);
+        expect(findNoTestRun().exists()).toBe(false);
+      });
     });
   });
 
@@ -255,32 +255,42 @@ describe('TestRunsTab', () => {
   });
 
   describe('with test run error message', () => {
-    it('displays error message when provided', async () => {
-      createComponent({
-        testRun: {
-          ...mockTestRun,
-          state: 'FAILED',
-          errorMessage: 'Pipeline execution failed',
-        },
-      });
-      await waitForPromises();
+    describe('when provided', () => {
+      beforeEach(async () => {
+        createComponent({
+          testRun: {
+            ...mockTestRun,
+            state: 'FAILED',
+            errorMessage: 'Pipeline execution failed',
+          },
+        });
 
-      expect(findTestRunDetails().text()).toContain('Pipeline execution failed');
+        await waitForPromises();
+      });
+
+      it('displays error message', () => {
+        expect(findTestRunDetails().text()).toContain('Pipeline execution failed');
+      });
     });
 
-    it('displays generic error message when errorMessage is null', async () => {
-      createComponent({
-        testRun: {
-          ...mockTestRun,
-          state: 'FAILED',
-          errorMessage: null,
-        },
-      });
-      await waitForPromises();
+    describe('when errorMessage is null', () => {
+      beforeEach(async () => {
+        createComponent({
+          testRun: {
+            ...mockTestRun,
+            state: 'FAILED',
+            errorMessage: null,
+          },
+        });
 
-      expect(findTestRunDetails().text()).toContain(
-        'The test run failed for an unspecified reason',
-      );
+        await waitForPromises();
+      });
+
+      it('displays generic error message', () => {
+        expect(findTestRunDetails().text()).toContain(
+          'The test run failed for an unspecified reason',
+        );
+      });
     });
   });
 
@@ -316,41 +326,59 @@ describe('TestRunsTab', () => {
       expect(findNoTestRun().exists()).toBe(false);
     });
 
-    it('renders details from activeTestRun when the query response is empty', async () => {
-      const emptyResponse = createMockQueryResponseWithRuns([]);
-      createComponent({ activeTestRun: pendingTestRun, queryResponse: emptyResponse });
-      await waitForPromises();
+    describe('when the query response is empty', () => {
+      beforeEach(async () => {
+        const emptyResponse = createMockQueryResponseWithRuns([]);
 
-      expect(findTestRunResults().exists()).toBe(true);
-      expect(findTestRunDetails().text()).toContain('Pending');
-      expect(findNoTestRun().exists()).toBe(false);
+        createComponent({ activeTestRun: pendingTestRun, queryResponse: emptyResponse });
+
+        await waitForPromises();
+      });
+
+      it('renders details from activeTestRun', () => {
+        expect(findTestRunResults().exists()).toBe(true);
+        expect(findTestRunDetails().text()).toContain('Pending');
+        expect(findNoTestRun().exists()).toBe(false);
+      });
     });
 
-    it('keeps the activeTestRun when the query returns a different (stale) run id', async () => {
-      const staleRun = {
-        ...mockTestRun,
-        id: 'gid://gitlab/Security::ScheduledPipelineExecutionPolicyTestRun/1',
-        state: 'COMPLETE',
-      };
-      createComponent({
-        activeTestRun: pendingTestRun,
-        queryResponse: createMockQueryResponse(staleRun),
-      });
-      await waitForPromises();
+    describe('when the query returns a different (stale) run id', () => {
+      beforeEach(async () => {
+        const staleRun = {
+          ...mockTestRun,
+          id: 'gid://gitlab/Security::ScheduledPipelineExecutionPolicyTestRun/1',
+          state: 'COMPLETE',
+        };
 
-      expect(findTestRunDetails().text()).toContain('Pending');
-      expect(findTestRunDetails().text()).not.toContain('Complete');
+        createComponent({
+          activeTestRun: pendingTestRun,
+          queryResponse: createMockQueryResponse(staleRun),
+        });
+
+        await waitForPromises();
+      });
+
+      it('keeps the activeTestRun', () => {
+        expect(findTestRunDetails().text()).toContain('Pending');
+        expect(findTestRunDetails().text()).not.toContain('Complete');
+      });
     });
 
-    it('adopts query data when its run id matches activeTestRun (state may be fresher)', async () => {
-      const advanced = { ...pendingTestRun, state: 'RUNNING' };
-      createComponent({
-        activeTestRun: pendingTestRun,
-        queryResponse: createMockQueryResponse(advanced),
-      });
-      await waitForPromises();
+    describe('when the query run id matches activeTestRun (state may be fresher)', () => {
+      beforeEach(async () => {
+        const advanced = { ...pendingTestRun, state: 'RUNNING' };
 
-      expect(findTestRunDetails().text()).toContain('Running');
+        createComponent({
+          activeTestRun: pendingTestRun,
+          queryResponse: createMockQueryResponse(advanced),
+        });
+
+        await waitForPromises();
+      });
+
+      it('adopts query data', () => {
+        expect(findTestRunDetails().text()).toContain('Running');
+      });
     });
 
     it('subscribes to updates for the activeTestRun id without waiting for the query', () => {
@@ -362,15 +390,24 @@ describe('TestRunsTab', () => {
       expect(subscriptionHandler).toHaveBeenCalledWith({ testRunId: pendingTestRun.id });
     });
 
-    it('updates the rendered run when activeTestRun changes to a different id', async () => {
-      createComponent({ activeTestRun: null, queryResponse: createMockQueryResponseWithRuns([]) });
-      await waitForPromises();
-      expect(findNoTestRun().exists()).toBe(true);
+    describe('when activeTestRun changes to a different id', () => {
+      beforeEach(async () => {
+        createComponent({
+          activeTestRun: null,
+          queryResponse: createMockQueryResponseWithRuns([]),
+        });
 
-      await wrapper.setProps({ activeTestRun: pendingTestRun });
+        await waitForPromises();
+      });
 
-      expect(findTestRunResults().exists()).toBe(true);
-      expect(findTestRunDetails().text()).toContain('Pending');
+      it('updates the rendered run', async () => {
+        expect(findNoTestRun().exists()).toBe(true);
+
+        await wrapper.setProps({ activeTestRun: pendingTestRun });
+
+        expect(findTestRunResults().exists()).toBe(true);
+        expect(findTestRunDetails().text()).toContain('Pending');
+      });
     });
   });
 
@@ -434,18 +471,24 @@ describe('TestRunsTab', () => {
       expect(findProjectSelector().exists()).toBe(true);
     });
 
-    it('disables run test button when no project selected', () => {
-      expect(findRunTestButton().props('disabled')).toBe(true);
+    describe('when no project selected', () => {
+      it('disables run test button', () => {
+        expect(findRunTestButton().props('disabled')).toBe(true);
+      });
     });
 
-    it('enables run test button when project is selected', async () => {
-      await findProjectSelector().vm.$emit('select', {
-        id: '1',
-        name: 'Test Project',
-        fullPath: 'gitlab-org/test',
+    describe('when project is selected', () => {
+      beforeEach(async () => {
+        await findProjectSelector().vm.$emit('select', {
+          id: '1',
+          name: 'Test Project',
+          fullPath: 'gitlab-org/test',
+        });
       });
 
-      expect(findRunTestButton().attributes('disabled')).toBeUndefined();
+      it('enables run test button', () => {
+        expect(findRunTestButton().attributes('disabled')).toBeUndefined();
+      });
     });
   });
 
@@ -495,15 +538,20 @@ describe('TestRunsTab', () => {
   });
 
   describe('running a test', () => {
-    it('shows loading state when test is running', async () => {
-      createComponent({ testRun: null });
-      await waitForPromises();
+    describe('when test is running', () => {
+      beforeEach(async () => {
+        createComponent({ testRun: null });
 
-      expect(findRunTestButton().attributes('loading')).toBeUndefined();
+        await waitForPromises();
+      });
 
-      await findRunTestButton().vm.$emit('click');
+      it('shows loading state', async () => {
+        expect(findRunTestButton().attributes('loading')).toBeUndefined();
 
-      expect(findRunTestButton().attributes('loading')).toBe('true');
+        await findRunTestButton().vm.$emit('click');
+
+        expect(findRunTestButton().attributes('loading')).toBe('true');
+      });
     });
 
     it('prevents multiple simultaneous test runs', async () => {
@@ -514,15 +562,16 @@ describe('TestRunsTab', () => {
       expect(findRunTestButton().props('disabled')).toBe(true);
     });
 
-    it.each(['RUNNING', 'PENDING'])(
-      'disables button when a test run is already in %s state',
-      async (state) => {
+    describe.each(['RUNNING', 'PENDING'])('when a test run is already in %s state', (state) => {
+      beforeEach(async () => {
         createComponent({ testRun: { ...mockTestRun, state, completed: false } });
         await waitForPromises();
+      });
 
+      it('disables button', () => {
         expect(findRunTestButton().props('disabled')).toBe(true);
-      },
-    );
+      });
+    });
 
     it('calls mutation with correct variables at project level', async () => {
       createComponent({ testRun: null });
@@ -589,51 +638,80 @@ describe('TestRunsTab', () => {
       duration: null,
     };
 
-    it.each([
+    describe.each([
       ['RUNNING', mockRunningTestRun],
       ['PENDING', mockPendingTestRun],
-    ])('subscribes when test run is in %s state', async (state, testRun) => {
-      const subscriptionHandler = jest.fn().mockResolvedValue({});
-      createComponent({
-        testRun,
-        subscriptionHandler,
+    ])('when test run is in %s state', (state, testRun) => {
+      let subscriptionHandler;
+
+      beforeEach(async () => {
+        subscriptionHandler = jest.fn().mockResolvedValue({});
+        createComponent({
+          testRun,
+          subscriptionHandler,
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(subscriptionHandler).toHaveBeenCalledWith({ testRunId: testRun.id });
-    });
-
-    it('does not subscribe when test run is already completed', async () => {
-      const subscriptionHandler = jest.fn();
-      createComponent({ testRun: mockTestRun, subscriptionHandler });
-      await waitForPromises();
-
-      expect(subscriptionHandler).not.toHaveBeenCalled();
-    });
-
-    it('does not subscribe when there is no test run', async () => {
-      const subscriptionHandler = jest.fn();
-      createComponent({ testRun: null, subscriptionHandler });
-      await waitForPromises();
-
-      expect(subscriptionHandler).not.toHaveBeenCalled();
-    });
-
-    it('updates test run data when subscription fires', async () => {
-      const completedRun = {
-        ...mockTestRun,
-        state: 'COMPLETE',
-        completed: true,
-        finishedAt: '2024-01-01T00:05:00Z',
-        duration: 300,
-      };
-      const subscriptionHandler = jest.fn().mockResolvedValue({
-        data: { securityPolicyScheduleTestRunUpdated: completedRun },
+      it('subscribes', () => {
+        expect(subscriptionHandler).toHaveBeenCalledWith({ testRunId: testRun.id });
       });
-      createComponent({ testRun: mockRunningTestRun, subscriptionHandler });
-      await waitForPromises();
+    });
 
-      expect(findTestRunDetails().text()).toContain('Complete');
+    describe('when test run is already completed', () => {
+      let subscriptionHandler;
+
+      beforeEach(async () => {
+        subscriptionHandler = jest.fn();
+
+        createComponent({ testRun: mockTestRun, subscriptionHandler });
+
+        await waitForPromises();
+      });
+
+      it('does not subscribe', () => {
+        expect(subscriptionHandler).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when there is no test run', () => {
+      let subscriptionHandler;
+
+      beforeEach(async () => {
+        subscriptionHandler = jest.fn();
+
+        createComponent({ testRun: null, subscriptionHandler });
+
+        await waitForPromises();
+      });
+
+      it('does not subscribe', () => {
+        expect(subscriptionHandler).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when subscription fires', () => {
+      beforeEach(async () => {
+        const completedRun = {
+          ...mockTestRun,
+          state: 'COMPLETE',
+          completed: true,
+          finishedAt: '2024-01-01T00:05:00Z',
+          duration: 300,
+        };
+
+        const subscriptionHandler = jest.fn().mockResolvedValue({
+          data: { securityPolicyScheduleTestRunUpdated: completedRun },
+        });
+
+        createComponent({ testRun: mockRunningTestRun, subscriptionHandler });
+
+        await waitForPromises();
+      });
+
+      it('updates test run data', () => {
+        expect(findTestRunDetails().text()).toContain('Complete');
+      });
     });
   });
 
@@ -642,64 +720,89 @@ describe('TestRunsTab', () => {
     const findEstimatedTotalDuration = () => wrapper.findByTestId('estimated-total-duration');
     const findPipelinesPerHour = () => wrapper.findByTestId('pipelines-per-hour');
 
-    it('shows all three estimate items when test run is complete and estimate data is available', async () => {
-      createComponent({
-        testRun: { ...mockTestRun, duration: 60 },
-        estimateData: { linkedProjectsCount: 5, scheduleTimeWindowSeconds: 3600 },
-      });
-      await waitForPromises();
+    describe('when test run is complete and estimate data is available', () => {
+      beforeEach(async () => {
+        createComponent({
+          testRun: { ...mockTestRun, duration: 60 },
+          estimateData: { linkedProjectsCount: 5, scheduleTimeWindowSeconds: 3600 },
+        });
 
-      expect(findLinkedProjectsCount().text()).toContain('Linked projects: 5');
-      expect(findEstimatedTotalDuration().text()).toContain('Max estimated total run time');
-      expect(findPipelinesPerHour().text()).toContain(
-        'Max estimated rate: approximately 5 pipelines per hour',
-      );
+        await waitForPromises();
+      });
+
+      it('shows all three estimate items', () => {
+        expect(findLinkedProjectsCount().text()).toContain('Linked projects: 5');
+        expect(findEstimatedTotalDuration().text()).toContain('Max estimated total run time');
+        expect(findPipelinesPerHour().text()).toContain(
+          'Max estimated rate: approximately 5 pipelines per hour',
+        );
+      });
     });
 
-    it('hides all estimate items when linkedProjectsCount is null', async () => {
-      createComponent({
-        testRun: { ...mockTestRun, duration: 60 },
-        estimateData: { linkedProjectsCount: null, scheduleTimeWindowSeconds: 3600 },
-      });
-      await waitForPromises();
+    describe('when linkedProjectsCount is null', () => {
+      beforeEach(async () => {
+        createComponent({
+          testRun: { ...mockTestRun, duration: 60 },
+          estimateData: { linkedProjectsCount: null, scheduleTimeWindowSeconds: 3600 },
+        });
 
-      expect(findLinkedProjectsCount().exists()).toBe(false);
-      expect(findEstimatedTotalDuration().exists()).toBe(false);
-      expect(findPipelinesPerHour().exists()).toBe(false);
+        await waitForPromises();
+      });
+
+      it('hides all estimate items', () => {
+        expect(findLinkedProjectsCount().exists()).toBe(false);
+        expect(findEstimatedTotalDuration().exists()).toBe(false);
+        expect(findPipelinesPerHour().exists()).toBe(false);
+      });
     });
 
-    it('hides all estimate items when linkedProjectsCount is 0', async () => {
-      createComponent({
-        testRun: { ...mockTestRun, duration: 60 },
-        estimateData: { linkedProjectsCount: 0, scheduleTimeWindowSeconds: 3600 },
-      });
-      await waitForPromises();
+    describe('when linkedProjectsCount is 0', () => {
+      beforeEach(async () => {
+        createComponent({
+          testRun: { ...mockTestRun, duration: 60 },
+          estimateData: { linkedProjectsCount: 0, scheduleTimeWindowSeconds: 3600 },
+        });
 
-      expect(findLinkedProjectsCount().exists()).toBe(false);
-      expect(findEstimatedTotalDuration().exists()).toBe(false);
-      expect(findPipelinesPerHour().exists()).toBe(false);
+        await waitForPromises();
+      });
+
+      it('hides all estimate items', () => {
+        expect(findLinkedProjectsCount().exists()).toBe(false);
+        expect(findEstimatedTotalDuration().exists()).toBe(false);
+        expect(findPipelinesPerHour().exists()).toBe(false);
+      });
     });
 
-    it('shows linked projects but hides duration and rate when test run has no duration', async () => {
-      createComponent({
-        testRun: { ...mockTestRun, state: 'RUNNING', duration: null, finishedAt: null },
-        estimateData: { linkedProjectsCount: 5, scheduleTimeWindowSeconds: 3600 },
-      });
-      await waitForPromises();
+    describe('when test run has no duration', () => {
+      beforeEach(async () => {
+        createComponent({
+          testRun: { ...mockTestRun, state: 'RUNNING', duration: null, finishedAt: null },
+          estimateData: { linkedProjectsCount: 5, scheduleTimeWindowSeconds: 3600 },
+        });
 
-      expect(findLinkedProjectsCount().text()).toContain('Linked projects: 5');
-      expect(findEstimatedTotalDuration().exists()).toBe(false);
-      expect(findPipelinesPerHour().exists()).toBe(false);
+        await waitForPromises();
+      });
+
+      it('shows linked projects but hides duration and rate', () => {
+        expect(findLinkedProjectsCount().text()).toContain('Linked projects: 5');
+        expect(findEstimatedTotalDuration().exists()).toBe(false);
+        expect(findPipelinesPerHour().exists()).toBe(false);
+      });
     });
 
-    it('shows estimated total run time when duration is 0', async () => {
-      createComponent({
-        testRun: { ...mockTestRun, duration: 0 },
-        estimateData: { linkedProjectsCount: 5, scheduleTimeWindowSeconds: 3600 },
-      });
-      await waitForPromises();
+    describe('when duration is 0', () => {
+      beforeEach(async () => {
+        createComponent({
+          testRun: { ...mockTestRun, duration: 0 },
+          estimateData: { linkedProjectsCount: 5, scheduleTimeWindowSeconds: 3600 },
+        });
 
-      expect(findEstimatedTotalDuration().exists()).toBe(true);
+        await waitForPromises();
+      });
+
+      it('shows estimated total run time', () => {
+        expect(findEstimatedTotalDuration().exists()).toBe(true);
+      });
     });
 
     it('shows estimates for failed test runs that recorded a duration', async () => {
@@ -713,16 +816,21 @@ describe('TestRunsTab', () => {
       expect(findPipelinesPerHour().exists()).toBe(true);
     });
 
-    it('hides pipelines-per-hour when scheduleTimeWindowSeconds is null', async () => {
-      createComponent({
-        testRun: { ...mockTestRun, duration: 60 },
-        estimateData: { linkedProjectsCount: 5, scheduleTimeWindowSeconds: null },
-      });
-      await waitForPromises();
+    describe('when scheduleTimeWindowSeconds is null', () => {
+      beforeEach(async () => {
+        createComponent({
+          testRun: { ...mockTestRun, duration: 60 },
+          estimateData: { linkedProjectsCount: 5, scheduleTimeWindowSeconds: null },
+        });
 
-      expect(findLinkedProjectsCount().text()).toContain('Linked projects: 5');
-      expect(findEstimatedTotalDuration().exists()).toBe(true);
-      expect(findPipelinesPerHour().exists()).toBe(false);
+        await waitForPromises();
+      });
+
+      it('hides pipelines-per-hour', () => {
+        expect(findLinkedProjectsCount().text()).toContain('Linked projects: 5');
+        expect(findEstimatedTotalDuration().exists()).toBe(true);
+        expect(findPipelinesPerHour().exists()).toBe(false);
+      });
     });
 
     it('formats sub-1 pipelines-per-hour rate with one decimal', async () => {
@@ -749,102 +857,138 @@ describe('TestRunsTab', () => {
       );
     });
 
-    it('uses singular pipeline label when rate rounds to exactly 1', async () => {
-      createComponent({
-        testRun: { ...mockTestRun, duration: 60 },
-        estimateData: { linkedProjectsCount: 1, scheduleTimeWindowSeconds: 3600 },
-      });
-      await waitForPromises();
+    describe('when rate rounds to exactly 1', () => {
+      beforeEach(async () => {
+        createComponent({
+          testRun: { ...mockTestRun, duration: 60 },
+          estimateData: { linkedProjectsCount: 1, scheduleTimeWindowSeconds: 3600 },
+        });
 
-      expect(findPipelinesPerHour().text()).toContain(
-        'Max estimated rate: approximately 1 pipeline per hour',
-      );
+        await waitForPromises();
+      });
+
+      it('uses singular pipeline label', () => {
+        expect(findPipelinesPerHour().text()).toContain(
+          'Max estimated rate: approximately 1 pipeline per hour',
+        );
+      });
     });
 
-    it('hides pipelines-per-hour row when rate would round to 0.0', async () => {
-      createComponent({
-        testRun: { ...mockTestRun, duration: 60 },
-        estimateData: { linkedProjectsCount: 1, scheduleTimeWindowSeconds: 3600000 },
-      });
-      await waitForPromises();
+    describe('when rate would round to 0.0', () => {
+      beforeEach(async () => {
+        createComponent({
+          testRun: { ...mockTestRun, duration: 60 },
+          estimateData: { linkedProjectsCount: 1, scheduleTimeWindowSeconds: 3600000 },
+        });
 
-      expect(findPipelinesPerHour().exists()).toBe(false);
+        await waitForPromises();
+      });
+
+      it('hides pipelines-per-hour row', () => {
+        expect(findPipelinesPerHour().exists()).toBe(false);
+      });
     });
 
-    it('hides all estimate items when estimate data is absent', async () => {
-      createComponent({ testRun: { ...mockTestRun, duration: 60 } });
-      await waitForPromises();
+    describe('when estimate data is absent', () => {
+      beforeEach(async () => {
+        createComponent({ testRun: { ...mockTestRun, duration: 60 } });
 
-      expect(findLinkedProjectsCount().exists()).toBe(false);
-      expect(findEstimatedTotalDuration().exists()).toBe(false);
-      expect(findPipelinesPerHour().exists()).toBe(false);
+        await waitForPromises();
+      });
+
+      it('hides all estimate items', () => {
+        expect(findLinkedProjectsCount().exists()).toBe(false);
+        expect(findEstimatedTotalDuration().exists()).toBe(false);
+        expect(findPipelinesPerHour().exists()).toBe(false);
+      });
     });
 
-    it('prefers liveTestRun over query data when computing the displayed test run', async () => {
-      const queryRun = {
-        ...mockTestRun,
-        id: 'gid://gitlab/Security::ScheduledPipelineExecutionPolicyTestRun/old',
-        state: 'COMPLETE',
-        completed: true,
-        project: {
-          __typename: 'Project',
-          id: 'gid://gitlab/Project/1',
-          fullPath: 'cached/query/path',
-          name: 'Cached',
-        },
-      };
-      const liveRun = {
-        ...mockTestRun,
-        id: 'gid://gitlab/Security::ScheduledPipelineExecutionPolicyTestRun/live',
-        state: 'RUNNING',
-        completed: false,
-        project: {
-          __typename: 'Project',
-          id: 'gid://gitlab/Project/2',
-          fullPath: 'live/run/path',
-          name: 'Live',
-        },
-      };
-      createComponent({
-        testRun: queryRun,
-        mutationResponse: createMockMutationResponse(liveRun),
+    describe('when a test run is started after the query run loads', () => {
+      beforeEach(async () => {
+        const queryRun = {
+          ...mockTestRun,
+          id: 'gid://gitlab/Security::ScheduledPipelineExecutionPolicyTestRun/old',
+          state: 'COMPLETE',
+          completed: true,
+          project: {
+            __typename: 'Project',
+            id: 'gid://gitlab/Project/1',
+            fullPath: 'cached/query/path',
+            name: 'Cached',
+          },
+        };
+
+        const liveRun = {
+          ...mockTestRun,
+          id: 'gid://gitlab/Security::ScheduledPipelineExecutionPolicyTestRun/live',
+          state: 'RUNNING',
+          completed: false,
+          project: {
+            __typename: 'Project',
+            id: 'gid://gitlab/Project/2',
+            fullPath: 'live/run/path',
+            name: 'Live',
+          },
+        };
+
+        createComponent({
+          testRun: queryRun,
+          mutationResponse: createMockMutationResponse(liveRun),
+        });
+
+        await waitForPromises();
       });
-      await waitForPromises();
-      expect(findTestRunDetails().text()).toContain('cached/query/path');
 
-      await findRunTestButton().vm.$emit('click');
-      await waitForPromises();
+      it('prefers liveTestRun over query data', async () => {
+        expect(findTestRunDetails().text()).toContain('cached/query/path');
 
-      expect(findTestRunDetails().text()).toContain('live/run/path');
-      expect(findTestRunDetails().text()).not.toContain('cached/query/path');
+        await findRunTestButton().vm.$emit('click');
+        await waitForPromises();
+
+        expect(findTestRunDetails().text()).toContain('live/run/path');
+        expect(findTestRunDetails().text()).not.toContain('cached/query/path');
+      });
     });
   });
 
   describe('error handling', () => {
-    it('shows error alert when mutation returns errors', async () => {
-      createComponent({
-        testRun: null,
-        mutationResponse: createMockMutationResponse(null, ['Policy not found']),
+    describe('when mutation returns errors', () => {
+      beforeEach(async () => {
+        createComponent({
+          testRun: null,
+          mutationResponse: createMockMutationResponse(null, ['Policy not found']),
+        });
+
+        await waitForPromises();
+
+        await findRunTestButton().vm.$emit('click');
+
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      await findRunTestButton().vm.$emit('click');
-      await waitForPromises();
-
-      expect(findErrorAlert().exists()).toBe(true);
-      expect(findErrorAlert().text()).toContain('Policy not found');
+      it('shows error alert', () => {
+        expect(findErrorAlert().exists()).toBe(true);
+        expect(findErrorAlert().text()).toContain('Policy not found');
+      });
     });
 
-    it('shows error alert when mutation throws', async () => {
-      createComponent({ testRun: null });
-      mutationHandler.mockRejectedValueOnce(new Error('Network error'));
-      await waitForPromises();
+    describe('when mutation throws', () => {
+      beforeEach(async () => {
+        createComponent({ testRun: null });
 
-      await findRunTestButton().vm.$emit('click');
-      await waitForPromises();
+        mutationHandler.mockRejectedValueOnce(new Error('Network error'));
 
-      expect(findErrorAlert().exists()).toBe(true);
-      expect(findErrorAlert().text()).toContain('Network error');
+        await waitForPromises();
+
+        await findRunTestButton().vm.$emit('click');
+
+        await waitForPromises();
+      });
+
+      it('shows error alert', () => {
+        expect(findErrorAlert().exists()).toBe(true);
+        expect(findErrorAlert().text()).toContain('Network error');
+      });
     });
 
     it('can dismiss error alert', async () => {

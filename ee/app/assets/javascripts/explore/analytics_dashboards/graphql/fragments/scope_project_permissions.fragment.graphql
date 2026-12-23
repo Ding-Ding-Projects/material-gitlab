@@ -1,0 +1,6 @@
+fragment AnalyticsDashboardScopeProjectPermissions on Project {
+  id
+  userPermissions {
+    readProAiAnalytics
+  }
+}

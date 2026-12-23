@@ -115,7 +115,7 @@ export default {
           :size="24"
           data-testid="token-access-avatar"
         />
-        <gl-link :href="item.webUrl" data-testid="token-access-name">
+        <gl-link :href="item.webPath" data-testid="token-access-name">
           {{ item.fullPath }}
         </gl-link>
         <gl-badge v-if="isCurrentProject(item)" class="gl-ml-3">{{

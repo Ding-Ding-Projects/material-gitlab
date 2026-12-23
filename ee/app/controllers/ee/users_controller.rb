@@ -22,14 +22,15 @@ module EE
     # https://gitlab.com/gitlab-org/gitlab/-/issues/345897
     def available_project_templates
       @custom_project_templates =
-        user.available_custom_project_templates(search: params[:search]).page(params[:page])
+        user.available_custom_project_templates(search: project_templates_params[:search])
+            .page(project_templates_params[:page])
 
       render layout: false
     end
 
     def available_group_templates
       @target_group =
-        GroupFinder.new(current_user).execute(id: params[:group_id])
+        GroupFinder.new(current_user).execute(id: group_templates_params[:group_id])
 
       # To ensure kaminari can accurately paginate we paginate before
       # grouping, this means kaminari only cares about the projects while the
@@ -38,13 +39,22 @@ module EE
       # id asc. We group the projects by their group which allows the
       # frontend to render sections.
       @group_project_templates =
-        ::Projects::GroupTemplatesFinder.new(current_user, params[:group_id]).execute.page(params[:page])
+        ::Projects::GroupTemplatesFinder.new(current_user, group_templates_params[:group_id])
+          .execute.page(group_templates_params[:page])
       @groups_with_project_templates = @group_project_templates.group_by(&:group)
 
       render layout: false
     end
 
     private
+
+    def project_templates_params
+      params.permit(:search, :page)
+    end
+
+    def group_templates_params
+      params.permit(:group_id, :page)
+    end
 
     override :personal_projects
     def personal_projects

@@ -32,4 +32,29 @@ RSpec.describe API::Helpers::MembersHelpers, feature_category: :groups_and_proje
       it_behaves_like 'query without source filters'
     end
   end
+
+  describe '#member_add_update_rate_limit_cost' do
+    where(:member_count, :cost) do
+      [
+        [0, 1],
+        [1, 1],
+        [2, 2],
+        [10, 10],
+        [11, 10],
+        [100, 10]
+      ]
+    end
+
+    with_them do
+      it 'charges one unit per member, up to 10 per request' do
+        expect(helper.member_add_update_rate_limit_cost(member_count)).to eq(cost)
+      end
+    end
+
+    it 'keeps the per-request cap within the limit, so one request never costs more than the budget' do
+      limit = ::Gitlab::ApplicationRateLimiter::LabkitAdapter::SupportedRateLimits.limit_for(:member_add_update)
+
+      expect(described_class::MEMBER_ADD_UPDATE_MAX_COST_PER_REQUEST).to be <= limit
+    end
+  end
 end

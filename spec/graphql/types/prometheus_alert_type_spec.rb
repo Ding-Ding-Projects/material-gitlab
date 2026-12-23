@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSchema.types['PrometheusAlert'] do
+RSpec.describe GitlabSchema.types['PrometheusAlert'], feature_category: :incident_management do
   specify { expect(described_class.graphql_name).to eq('PrometheusAlert') }
 
   it 'has the expected fields' do
@@ -12,6 +12,4 @@ RSpec.describe GitlabSchema.types['PrometheusAlert'] do
 
     expect(described_class).to have_graphql_fields(*expected_fields)
   end
-
-  specify { expect(described_class).to require_graphql_authorizations(:admin_operations) }
 end

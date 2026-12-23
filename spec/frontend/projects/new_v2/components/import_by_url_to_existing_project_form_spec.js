@@ -1,8 +1,8 @@
 import { GlFormInputGroup, GlFormCheckbox } from '@gitlab/ui';
 import { nextTick } from 'vue';
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import waitForPromises from 'helpers/wait_for_promises';
 import { shallowMountExtended, mountExtended } from 'helpers/vue_test_utils_helper';
 import ImportByUrlToExistingProjectForm from '~/projects/new_v2/components/import_by_url_to_existing_project_form.vue';
@@ -157,7 +157,7 @@ describe('ImportByUrlToExistingProjectForm', () => {
         );
       });
 
-      it('shows success message when connection is successful', () => {
+      it('shows success message', () => {
         expect($toast.show).toHaveBeenCalledWith('Connection successful.');
       });
     });
@@ -177,19 +177,34 @@ describe('ImportByUrlToExistingProjectForm', () => {
   });
 
   describe('mirror repository functionality', () => {
-    it('is rendered disabled when hasRepositoryMirrorsFeature is false', () => {
-      createComponent();
-      expect(findMirrorCheckbox().attributes('disabled')).not.toBeUndefined();
+    describe('when hasRepositoryMirrorsFeature is false', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('is rendered disabled', () => {
+        expect(findMirrorCheckbox().attributes('disabled')).not.toBeUndefined();
+      });
     });
 
-    it('is not disabled when hasRepositoryMirrorsFeature is true', () => {
-      createComponent(shallowMountExtended, { provide: { hasRepositoryMirrorsFeature: true } });
-      expect(findMirrorCheckbox().attributes('disabled')).toBeUndefined();
+    describe('when hasRepositoryMirrorsFeature is true', () => {
+      beforeEach(() => {
+        createComponent(shallowMountExtended, { provide: { hasRepositoryMirrorsFeature: true } });
+      });
+
+      it('is not disabled', () => {
+        expect(findMirrorCheckbox().attributes('disabled')).toBeUndefined();
+      });
     });
 
-    it('is not rendered when ciCdOnly connection', () => {
-      createComponent(shallowMountExtended, { provide: { ciCdOnly: true } });
-      expect(findMirrorCheckbox().exists()).toBe(false);
+    describe('when ciCdOnly connection', () => {
+      beforeEach(() => {
+        createComponent(shallowMountExtended, { provide: { ciCdOnly: true } });
+      });
+
+      it('is not rendered', () => {
+        expect(findMirrorCheckbox().exists()).toBe(false);
+      });
     });
   });
 });

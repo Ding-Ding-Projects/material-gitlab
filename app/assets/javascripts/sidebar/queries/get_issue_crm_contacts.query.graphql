@@ -1,5 +1,6 @@
 #import "./issue_crm_contacts.fragment.graphql"
 
+# @feature_category: team_planning
 query issueCrmContacts($id: IssueID!) {
   issue(id: $id) {
     ...CrmContacts

@@ -6,6 +6,11 @@ module Groups
     include ScheduleBulkRepositoryShardMovesMethods
     extend ::Gitlab::Utils::Override
 
+    override :schedule_bulk_worker_klass
+    def self.schedule_bulk_worker_klass
+      ::Groups::ScheduleBulkRepositoryShardMovesWorker
+    end
+
     private
 
     override :repository_klass
@@ -21,11 +26,6 @@ module Groups
     override :container_column
     def container_column
       :group_id
-    end
-
-    override :schedule_bulk_worker_klass
-    def self.schedule_bulk_worker_klass
-      ::Groups::ScheduleBulkRepositoryShardMovesWorker
     end
   end
 end

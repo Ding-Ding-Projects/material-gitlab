@@ -8,6 +8,7 @@ module Onboarding
     NAMESPACE_CREATE_FAILED = :namespace_create_failed
     PROJECT_CREATE_FAILED = :project_create_failed
     USER_VALIDATION_FAILED = :user_validation_failed
+    LEAD_VALIDATION_FAILED = :lead_validation_failed
     NOT_FOUND = :not_found
 
     # Flow steps
@@ -15,7 +16,21 @@ module Onboarding
     GROUP_FLOW = 'group_flow'
     PROJECT_FLOW = 'project_flow'
     LEAD_FLOW = 'lead_flow'
-    RESUBMIT_TRIAL = 'resubmit_trial'
+
+    # Per-user limits on the creates each step makes. The welcome controller checks them before calling this service.
+    # Every step can end in a lead and a trial, so each shares the `trial_create` limit of the trial page.
+    RATE_LIMIT_KEYS = {
+      FULL => %i[trial_create groups_create projects_create],
+      GROUP_FLOW => %i[trial_create groups_create projects_create],
+      PROJECT_FLOW => %i[trial_create projects_create],
+      LEAD_FLOW => %i[trial_create]
+    }.freeze
+
+    def self.blank_lead_value?(value)
+      # CustomersDot's ActiveSupport `blank?` treats Unicode spaces such as U+0085 as blank;
+      # GitLab's fast_blank `blank?` only checks ASCII ones.
+      value.to_s.match?(/\A[[:space:]]*\z/)
+    end
 
     def initialize(params:, user:, step:, namespace_id: nil, project_id: nil)
       @params = params
@@ -35,8 +50,6 @@ module Onboarding
         project_flow
       when LEAD_FLOW
         lead_flow
-      when RESUBMIT_TRIAL
-        resubmit_trial
       else
         not_found
       end
@@ -61,10 +74,13 @@ module Onboarding
     end
 
     def namespace_eligible?
-      GitlabSubscriptions::Trials.namespace_eligible?(namespace) && user.can?(:admin_namespace, namespace)
+      GitlabSubscriptions::Trials.namespace_eligible?(namespace) && Ability.allowed?(user, :admin_namespace, namespace)
     end
 
     def full_flow
+      # Check before saving the user, so a blank name doesn't end onboarding.
+      return lead_validation_failed if lead_validation_errors.any?
+
       save_onboarding_status
 
       if user.errors.none?
@@ -83,7 +99,8 @@ module Onboarding
     end
 
     def group_flow
-      return not_found unless user.can_create_group?
+      return not_found unless Ability.allowed?(user, :create_group)
+      return lead_validation_failed if lead_validation_errors.any?
 
       response = create_group
       @namespace = response[:group]
@@ -108,6 +125,7 @@ module Onboarding
 
     def project_flow
       return not_found unless valid_existing_namespace?
+      return lead_validation_failed(namespace_id: namespace.id) if lead_validation_errors.any?
 
       create_project_flow
     end
@@ -124,8 +142,6 @@ module Onboarding
 
       if response.success?
         namespace = response[:group]
-
-        ::Onboarding::Progress.onboard(namespace)
 
         # We need to stick to the primary database in order to allow the following request
         # fetch the namespace from an up-to-date replica or a primary database.
@@ -174,6 +190,8 @@ module Onboarding
       if submit_lead.success?
         submit_trial
 
+        GitlabSubscriptions::Trials::PendingTrialMarker.set(namespace.id)
+
         success
       else
         Gitlab::AppJsonLogger.info(class_name: self.class.name, message: 'Trial creation failed in lead stage')
@@ -191,7 +209,7 @@ module Onboarding
     end
 
     def valid_existing_project?
-      project && user.can?(:admin_project, project)
+      project && Ability.allowed?(user, :admin_project, project)
     end
 
     def valid_existing_namespace_and_project?
@@ -204,12 +222,22 @@ module Onboarding
       submit_lead_and_trial
     end
 
-    def resubmit_trial
-      return not_found unless valid_existing_namespace_and_project?
+    def lead_validation_errors
+      {
+        first_name: _('First name is required.'),
+        last_name: _('Last name is required.'),
+        company_name: _('Company name is required.')
+      }.select { |field, _message| self.class.blank_lead_value?(params[field]) }
+    end
 
-      submit_trial
+    def lead_validation_failed(payload = {})
+      Gitlab::AppJsonLogger.info(class_name: self.class.name, message: 'Trial creation failed in lead validation')
 
-      success
+      ServiceResponse.error(
+        message: 'Trial creation failed in lead validation',
+        reason: LEAD_VALIDATION_FAILED,
+        payload: payload.compact.merge(model_errors: lead_validation_errors)
+      )
     end
 
     def submit_lead
@@ -282,7 +310,7 @@ module Onboarding
     def success
       ServiceResponse.success(
         message: 'Trial applied',
-        payload: { namespace: namespace, project: project }
+        payload: { namespace: namespace }
       )
     end
   end

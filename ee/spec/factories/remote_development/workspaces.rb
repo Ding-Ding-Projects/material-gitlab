@@ -6,7 +6,7 @@ FactoryBot.define do
     # noinspection RailsParamDefResolve -- RubyMine flags this as requiring a hash, but a symbol is a valid option
     association :project, :in_group
     user
-    agent factory: [:ee_cluster_agent, :with_existing_workspaces_agent_config]
+    agent { association(:ee_cluster_agent, :with_existing_workspaces_agent_config, project: project) }
     personal_access_token
 
     name { "workspace-#{agent.id}-#{user.id}-#{random_string}" }

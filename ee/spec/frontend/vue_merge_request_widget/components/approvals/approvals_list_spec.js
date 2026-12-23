@@ -1,5 +1,6 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
+import { cloneDeep } from 'lodash-es';
 import { createMockSubscription as createMockApolloSubscription } from 'mock-apollo-client';
 import approvalRulesSecurityPoliciesResponse from 'test_fixtures/graphql/merge_requests/approvals/approval_rules_with_scan_result_policies.json';
 import approvalRulesResponse from 'test_fixtures/graphql/merge_requests/approvals/approval_rules.json';
@@ -165,11 +166,17 @@ describe('EE MRWidget approvals list', () => {
         expect(summary.text()).toContain(`${count} of ${required} approvals from ${name}`);
       });
 
-      it('does not render eligible approvers list when there are none', () => {
-        const rowWithoutEligibleApprovers = wrapper.findAllByTestId('approval-rules-row').at(0);
-        const approvers = rowWithoutEligibleApprovers.findAllComponents(UserAvatarList);
+      describe('when there are no eligible approvers', () => {
+        let approvers;
 
-        expect(approvers).toHaveLength(2);
+        beforeEach(() => {
+          const rowWithoutEligibleApprovers = wrapper.findAllByTestId('approval-rules-row').at(0);
+          approvers = rowWithoutEligibleApprovers.findAllComponents(UserAvatarList);
+        });
+
+        it('does not render eligible approvers list', () => {
+          expect(approvers).toHaveLength(2);
+        });
       });
 
       it('renders eligible approvers list if any', () => {
@@ -275,6 +282,39 @@ describe('EE MRWidget approvals list', () => {
     });
   });
 
+  describe('when a code owner section groups several rules', () => {
+    beforeEach(async () => {
+      const response = cloneDeep(approvalRulesCodeownersResponse);
+      const codeOwnerRule = response.data.project.mergeRequest.approvalState.rules.find(
+        (rule) => rule.type === 'CODE_OWNER',
+      );
+
+      Object.assign(codeOwnerRule, {
+        name: 'Frontend',
+        section: 'Frontend',
+        patterns: ['*.vue', '*.js'],
+      });
+
+      createComponent(response);
+
+      await waitForPromises();
+    });
+
+    it('renders the section as the name and lists every pattern', () => {
+      const row = findRows().at(5);
+
+      expect(row.find('[data-testid="approval-name"]').text()).toBe('Frontend');
+      expect(row.findAll('[data-testid="rule-pattern"]').wrappers.map((w) => w.text())).toEqual([
+        '*.vue',
+        '*.js',
+      ]);
+    });
+
+    it('does not render the duplicated section name', () => {
+      expect(wrapper.find('[data-testid="rule-section"]').exists()).toBe(false);
+    });
+  });
+
   describe('tooltip', () => {
     it('renders tooltip for security rule', async () => {
       createComponent(approvalRulesSecurityPoliciesResponse);
@@ -282,7 +322,7 @@ describe('EE MRWidget approvals list', () => {
       const row = findRows().at(4);
       const codeOwnerRow = findRowElement(row, 'name');
       expect(codeOwnerRow.find('[data-testid="approval-name"]').attributes('title')).toBe(
-        'This policy needs 1 approval because a license scanner found license violations, a merge request has been opened against a protected branch and a security scanner found vulnerabilities matching the criteria',
+        'This policy needs 1 approval because a license scanner found license violations, a merge request has been opened against a protected branch, and a security scanner found vulnerabilities matching the criteria',
       );
     });
 
@@ -302,23 +342,24 @@ describe('EE MRWidget approvals list', () => {
       await waitForPromises();
     });
 
-    it('updates approvals when the subscription data is streamed to the Apollo client', async () => {
-      const newMergeRequestApprovalStateUpdated = JSON.parse(
-        JSON.stringify(approvalRulesResponse.data.project.mergeRequest),
-      );
-
-      newMergeRequestApprovalStateUpdated.approvalState.rules[0].approvalsRequired = 0;
-
-      mockedSubscription.next({
-        data: {
-          mergeRequestApprovalStateUpdated: newMergeRequestApprovalStateUpdated,
-        },
+    describe('when the subscription data is streamed to the Apollo client', () => {
+      beforeEach(async () => {
+        const newMergeRequestApprovalStateUpdated = JSON.parse(
+          JSON.stringify(approvalRulesResponse.data.project.mergeRequest),
+        );
+        newMergeRequestApprovalStateUpdated.approvalState.rules[0].approvalsRequired = 0;
+        mockedSubscription.next({
+          data: {
+            mergeRequestApprovalStateUpdated: newMergeRequestApprovalStateUpdated,
+          },
+        });
+        await waitForPromises();
       });
 
-      await waitForPromises();
-
-      expect(wrapper.findAllComponents(NumberOfApprovals).at(0).props('rule')).toMatchObject({
-        approvalsRequired: 0,
+      it('updates approvals', () => {
+        expect(wrapper.findAllComponents(NumberOfApprovals).at(0).props('rule')).toMatchObject({
+          approvalsRequired: 0,
+        });
       });
     });
   });

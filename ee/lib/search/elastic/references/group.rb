@@ -10,10 +10,19 @@ module Search
         DOC_TYPE = 'group'
         INDEX_NAME = 'groups'
 
+        # Fields that need a migration to be finished. Use #set_field to conditionally set a field value
+        # depending on if the migration has completed.
+        FIELDS_WITH_MIGRATIONS = {
+          'active' => :add_active_to_groups,
+          'organization_traversal_ids' => :add_organization_fields_to_groups
+        }.freeze
+
         # Maps schema versions to their corresponding migration names.
         # Set migration to nil for baseline versions that don't require migration completion.
         SCHEMA_VERSIONS = {
-          26_01 => nil
+          26_02 => nil,
+          26_03 => FIELDS_WITH_MIGRATIONS['active'],
+          26_04 => FIELDS_WITH_MIGRATIONS['organization_traversal_ids']
         }.freeze
         SCHEMA_VERSION = SCHEMA_VERSIONS.keys.max.freeze
 
@@ -49,8 +58,14 @@ module Search
             records = model_klass.id_in(ids).preload_indexing_data
 
             records_by_id = records.index_by(&:id)
+            # Group#active? walks the hierarchy per record. Resolve the whole batch in one
+            # query instead, or indexing is N+1 in the number of documents.
+            active_ids = model_klass.id_in(ids).self_and_ancestors_active.pluck_primary_key.to_set
+
             refs.each do |ref|
-              ref.database_record = records_by_id[ref.identifier]
+              record = records_by_id[ref.identifier]
+              record.elastic_active = active_ids.include?(record.id) if record
+              ref.database_record = record
             end
 
             refs
@@ -98,6 +113,15 @@ module Search
           end
         end
 
+        # preload_indexing_data resolves this for a whole batch; fall back for a single
+        # reference serialized outside that path.
+        def active_state
+          state = database_record.elastic_active
+          return state unless state.nil?
+
+          database_record.active?
+        end
+
         def add_computed_fields(fields)
           fields.merge!(
             full_name: database_record.full_name,
@@ -105,6 +129,17 @@ module Search
             traversal_ids: database_record.elastic_namespace_ancestry,
             archived: database_record.archived?
           )
+
+          # Ancestor-aware, unlike archived: GroupsFinder filters active on
+          # self_and_ancestors_active, so an own-flag would diverge for subgroups.
+          # The index is dynamic: 'strict', so this must wait for the mapping migration.
+          set_field(fields, 'active') { active_state }
+
+          set_field(fields, 'organization_traversal_ids') do
+            ::Search.organization_traversal_ids(
+              database_record.organization_id, database_record.elastic_namespace_ancestry
+            )
+          end
         end
       end
     end

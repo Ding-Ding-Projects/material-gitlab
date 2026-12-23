@@ -62,13 +62,11 @@ module EE
     def spnego_credentials!(spnego_token)
       require 'gssapi'
       gss = GSSAPI::Simple.new(nil, nil, ::Gitlab.config.kerberos.keytab)
-      # the GSSAPI::Simple constructor transforms a nil service name into a default value, so
-      # pass service name to acquire_credentials explicitly to support the special meaning of nil
+      # The GSSAPI::Simple constructor substitutes a default for nil, so pass the service name to acquire_credentials.
+      # Passing nil explicitly lets GSSAPI accept any valid service principal name from the keytab.
       gss_service_name =
         if ::Gitlab.config.kerberos.service_principal_name.present?
           gss.import_name(::Gitlab.config.kerberos.service_principal_name)
-        else
-          nil # accept any valid service principal name from keytab
         end
 
       gss.acquire_credentials(gss_service_name) # grab credentials from keytab

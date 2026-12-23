@@ -49,8 +49,10 @@ module API
               end
             end
 
-            def generate_metadata_service(packages)
-              ::Packages::Npm::GenerateMetadataService.new(params[:package_name], packages)
+            def generate_metadata_service(packages, include_time:, include_integrity:)
+              ::Packages::Npm::GenerateMetadataService.new(
+                params[:package_name], packages, include_time: include_time, include_integrity: include_integrity
+              )
             end
 
             def bad_request_missing_attribute!(attribute)
@@ -65,7 +67,7 @@ module API
           end
           namespace '-/package/*package_name' do
             desc 'Get all tags for a given NPM package' do
-              detail 'This feature was introduced in GitLab 12.7'
+              detail 'Lists all dist-tags for a specified package. This feature was introduced in GitLab 12.7'
               success [
                 { code: 200, model: ::API::Entities::NpmPackageTag }
               ]
@@ -96,7 +98,8 @@ module API
 
               track_package_event(:list_tags, :npm, project: project, namespace: project.namespace)
 
-              metadata = generate_metadata_service(packages).execute(only_dist_tags: true).payload
+              metadata = generate_metadata_service(packages, include_time: false, include_integrity: false)
+                .execute(only_dist_tags: true).payload
               present metadata, with: ::API::Entities::NpmPackageTag
             end
 
@@ -107,7 +110,8 @@ module API
               requirements: ::API::Helpers::Packages::Npm::NPM_ENDPOINT_REQUIREMENTS
                 .merge(::API::NO_FORMAT_SUFFIX_REQUIREMENT) do
               desc 'Create or Update the given tag for the given NPM package and version' do
-                detail 'This feature was introduced in GitLab 12.7'
+                detail 'Creates or updates a specified dist-tag for a package. This feature was introduced in ' \
+                  'GitLab 12.7'
                 success code: 204
                 failure [
                   { code: 400, message: 'Bad Request' },
@@ -139,15 +143,15 @@ module API
 
                 track_package_event(:create_tag, :npm, project: project, namespace: project.namespace)
 
-                enqueue_sync_npm_metadata_cache_worker(project, package_name)
+                result = ::Packages::Npm::CreateTagService.new(package, tag).execute
 
-                ::Packages::Npm::CreateTagService.new(package, tag).execute
+                enqueue_sync_npm_metadata_cache_worker(project, package_name) if result.payload[:changed]
 
                 no_content!
               end
 
               desc 'Deletes the given tag' do
-                detail 'This feature was introduced in GitLab 12.7'
+                detail 'Deletes a specified dist-tag for a package. This feature was introduced in GitLab 12.7'
                 success code: 204
                 failure [
                   { code: 400, message: 'Bad Request' },
@@ -167,7 +171,8 @@ module API
                 bad_request_missing_attribute!('Package Name') if package_name.blank?
                 bad_request_missing_attribute!('Tag') if tag.blank?
 
-                authorize_destroy_package!(project)
+                authorize_delete_package!(project)
+                protect_package!(package_name, :npm, project: project)
 
                 package_tag = ::Packages::TagsFinder
                   .new(project, package_name, ::Packages::Npm::Package)
@@ -177,9 +182,9 @@ module API
 
                 track_package_event(:delete_tag, :npm, project: project, namespace: project.namespace)
 
-                enqueue_sync_npm_metadata_cache_worker(project, package_name)
-
                 ::Packages::RemoveTagService.new(package_tag).execute
+
+                enqueue_sync_npm_metadata_cache_worker(project, package_name)
 
                 no_content!
               end
@@ -197,7 +202,6 @@ module API
               { code: 403, message: 'Forbidden' },
               { code: 404, message: 'Not Found' }
             ]
-            is_array true
             tags %w[packages_npm]
           end
           route_setting :authentication, job_token_allowed: true, deploy_token_allowed: true
@@ -222,7 +226,6 @@ module API
               { code: 403, message: 'Forbidden' },
               { code: 404, message: 'Not Found' }
             ]
-            is_array true
             tags %w[packages_npm]
           end
           route_setting :authentication, job_token_allowed: true, deploy_token_allowed: true

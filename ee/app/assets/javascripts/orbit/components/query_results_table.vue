@@ -10,7 +10,6 @@ const i18n = {
 
 export default defineComponent({
   name: 'QueryResultsTable',
-  compatConfig: { MODE: 3 },
   components: {
     GlEmptyState,
     GlTable,

@@ -29,6 +29,6 @@ export default {
     </gl-alert>
     <gl-loading-icon v-if="loading" size="lg" />
 
-    <slot v-else></slot>
+    <slot v-else />
   </div>
 </template>

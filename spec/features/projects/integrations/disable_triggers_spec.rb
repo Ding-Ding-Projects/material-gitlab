@@ -26,8 +26,8 @@ RSpec.describe 'Disable individual triggers', :js, feature_category: :integratio
     let(:integration_name) { 'Asana' }
 
     it "doesn't show unnecessary Trigger checkboxes" do
-      expect(page).not_to have_content "Trigger"
-      expect(page).not_to have_css(checkbox_selector, visible: :all)
+      expect(page).to have_no_content "Trigger"
+      expect(page).to have_no_css(checkbox_selector, visible: :all)
     end
   end
 end

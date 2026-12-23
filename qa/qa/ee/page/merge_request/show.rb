@@ -23,17 +23,14 @@ module QA
 
               view 'ee/app/assets/javascripts/vue_merge_request_widget/widgets/security_reports/mr_widget_security_reports.vue' do
                 element 'vulnerability-report-grouped'
-                element 'sast-scan-report'
-                element 'dependency-scan-report'
-                element 'container-scan-report'
-                element 'dast-scan-report'
-                element 'coverage-fuzzing-report'
-                element 'api-fuzzing-report'
-                element 'secret-detection-report'
               end
 
               view 'app/assets/javascripts/vue_merge_request_widget/components/widget/widget.vue' do
                 element 'toggle-button'
+              end
+
+              view 'app/assets/javascripts/vue_merge_request_widget/components/widget/merge_reports_widget.vue' do
+                element 'merge-reports-widget'
               end
 
               view 'app/assets/javascripts/vue_merge_request_widget/components/approvals/approvals.vue' do
@@ -44,20 +41,9 @@ module QA
                 element 'approvals-summary-content'
               end
 
-              view 'ee/app/assets/javascripts/security_dashboard/components/pipeline/vulnerability_finding_modal.vue' do
+              view 'ee/app/assets/javascripts/vulnerability_report/components/pipeline/vulnerability_finding_modal.vue' do
                 element 'vulnerability-modal-content'
-                element 'dismiss-button'
-                element 'save-editing-dismissal'
-                element 'dismissal-comment'
                 element 'cancel-button'
-              end
-
-              view 'ee/app/assets/javascripts/vue_shared/security_reports/components/split_button.vue' do
-                element 'create-issue-button', "`${selectedButton.action}-button`" # rubocop:disable QA/ElementWithPattern -- create-issue is coming from selectedButton.action
-              end
-
-              view 'ee/app/assets/javascripts/security_dashboard/components/pipeline/vulnerability_dismissal_reason.vue' do
-                element 'dismissal-reason'
               end
 
               view 'ee/app/assets/javascripts/vue_shared/security_reports/components/event_item.vue' do
@@ -117,6 +103,17 @@ module QA
             end
           end
 
+          def expand_merge_reports
+            return unless has_element?('merge-reports-widget', wait: 1)
+
+            within_element('merge-reports-widget') do
+              next unless has_element?('toggle-button', wait: 1)
+
+              toggle = find_element('toggle-button')
+              toggle.click if toggle['aria-expanded'] == 'false'
+            end
+          end
+
           def expand_vulnerability_report
             within_element('vulnerability-report-grouped') do
               click_element('toggle-button') if has_element?('toggle-button')
@@ -145,44 +142,6 @@ module QA
             wait_for_requests
           end
 
-          def dismiss_vulnerability_with_comment(name, comment)
-            expand_vulnerability_report
-            click_vulnerability(name)
-            add_comment_and_dismiss(comment)
-          end
-
-          def add_comment_and_dismiss(comment)
-            click_element('dismiss-button')
-            find(dismissal_reason_selector, wait: 5).click
-            find(dismissal_reason_item_selector("not_applicable")).click
-            find_element('dismissal-comment').fill_in with: comment, fill_options: { automatic_label_click: true }
-            click_element('save-editing-dismissal')
-
-            wait_until(reload: false) do
-              has_no_element?('vulnerability-modal-content')
-            end
-          end
-
-          def dismissal_reason_selector
-            "[data-testid='dismissal-reason'] > button"
-          end
-
-          def dismissal_reason_item_selector(reason)
-            "[data-testid='listbox-item-#{reason}']"
-          end
-
-          def create_vulnerability_issue(name)
-            expand_vulnerability_report
-            click_vulnerability(name)
-
-            previous_page = page.current_url
-            click_element('create-issue-button')
-
-            wait_until(max_duration: 15, reload: false) do
-              page.current_url != previous_page
-            end
-          end
-
           def cancel_vulnerability_modal
             click_element('cancel-button')
           end
@@ -191,46 +150,22 @@ module QA
             # The widget renders immediately in a loading state, so both the presence and the
             # not-loading check must happen inside the wait loop for the timeout to be meaningful.
             wait_until(reload: true, max_duration: timeout, sleep_interval: 2, raise_on_failure: false) do
+              expand_merge_reports
               has_element?('vulnerability-report-grouped', wait: 10) &&
                 find_element('vulnerability-report-grouped').has_no_content?("is loading")
             end
           end
 
-          def has_vulnerability_count?(expected_count = nil)
-            # Match text cut off in order to find both "1 vulnerability" and "X vulnerabilities"
+          def has_vulnerability_count?(expected_count)
             click_element('title-content')
 
-            unless expected_count
-              return find_element('vulnerability-report-grouped').has_content?(/Security scanning detected/)
-            end
+            pattern = /Security scanning detected #{expected_count}( new)?( potential)? vulnerabilit/
 
-            find_element('vulnerability-report-grouped').has_content?(/Security scanning detected #{expected_count}( new)?( potential)? vulnerabilit/)
-          end
-
-          def has_sast_vulnerability_count_of?(expected)
-            find_element('sast-scan-report').has_content?(/SAST detected #{expected}( new)?( potential)? vulnerabilit/)
-          end
-
-          def has_secret_detection_vulnerability_count_of?(expected)
-            find_element('secret-detection-report').has_content?(/Secret detection detected #{expected}( new)?( potential)? vulnerabilit/)
-          end
-
-          def has_dependency_vulnerability_count_of?(expected)
-            find_element('dependency-scan-report').has_content?(/Dependency scanning detected #{expected}( new)?( potential)? vulnerabilit|Dependency scanning detected .* vulnerabilities out of #{expected}/)
-          end
-
-          def has_container_vulnerability_count_of?(expected)
-            find_element('container-scan-report').has_content?(/Container scanning detected #{expected}( new)?( potential)? vulnerabilit|Container scanning detected .* vulnerabilities out of #{expected}/)
-          end
-
-          def has_dast_vulnerability_count?
-            find_element('dast-scan-report').has_content?(/DAST detected \d*( new)?( potential)? vulnerabilit/)
-          end
-
-          def has_security_finding_dismissed_on_mr_widget?(comment)
-            within_element('vulnerability-modal-content') do
-              has_element?('event-item-content', text: /Dismissed.*/) &&
-                has_element?('event-item-content', text: comment)
+            # The widget stops polling once its comparison settles, so a wait without reloading can
+            # sit on a stale "no new" count for the full timeout.
+            wait_until(reload: true, max_duration: 120, sleep_interval: 5, raise_on_failure: false) do
+              expand_merge_reports
+              has_element?('vulnerability-report-grouped', text: pattern, wait: 10)
             end
           end
 

@@ -8,13 +8,22 @@ module Gitlab
           include Chain::Helpers
           include Gitlab::Utils::StrongMemoize
 
+          DEFAULT_TIMEOUT_SECONDS = 900
+          TIMEOUT_SECONDS = (
+            Integer(ENV.fetch('GITLAB_CI_PIPELINE_SEED_TIMEOUT_SECONDS', DEFAULT_TIMEOUT_SECONDS), exception: false) ||
+            DEFAULT_TIMEOUT_SECONDS
+          ).clamp(1, 1800).seconds
+          OVERRIDE_TIMEOUT_SECONDS = 1800.seconds
+          TIMEOUT_MESSAGE = 'Pipeline creation timed out while evaluating rules. ' \
+            'Pipelines with many jobs defined in the configuration can take longer to evaluate.'
+
           def perform!
             raise ArgumentError, 'missing YAML processor result' unless @command.yaml_processor_result
             raise ArgumentError, 'missing workflow rules result' unless @command.workflow_rules_result
 
             # Allocate next IID. This operation must be outside of transactions of pipeline creations.
             logger.instrument(:pipeline_allocate_seed_attributes, once: true) do
-              pipeline.ensure_project_iid!
+              pipeline.ensure_project_iid! if @command.allocate_pipeline_iid?
               pipeline.ensure_ci_ref!
             end
 
@@ -31,7 +40,11 @@ module Gitlab
 
             return error(seed_errors.join("\n"), failure_reason: :config_error) if seed_errors
 
+            log_rules_parse_failure_jobs
+
             @command.pipeline_seed = pipeline_seed
+          rescue Gitlab::Ci::Pipeline::Seed::Context::TimeoutError => e
+            handle_timeout(e)
           end
 
           def break?
@@ -39,6 +52,23 @@ module Gitlab
           end
 
           private
+
+          def log_rules_parse_failure_jobs
+            return if @command.readonly?
+
+            seeds = pipeline_seed.rules_parse_failure_seeds
+            return if seeds.empty?
+
+            Gitlab::AppJsonLogger.info(
+              class_name: self.class.name,
+              message: 'jobs marked as failed because rules could not be evaluated',
+              project_id: project.id,
+              extra: {
+                pipeline_source: @command.source.to_s,
+                job_errors: seeds.map { |seed| "#{seed.name}: #{seed.rules_parse_error_message}" }
+              }
+            )
+          end
 
           def pipeline_seed
             logger.instrument(:pipeline_seed_initialization, once: true) do
@@ -55,9 +85,43 @@ module Gitlab
             Gitlab::Ci::Pipeline::Seed::Context.new(
               pipeline,
               root_variables: root_variables,
-              logger: logger,
-              suspend_options: @command.suspend_options
-            )
+              logger: logger
+            ).tap do |ctx|
+              ctx.set_deadline(seed_timeout) if seed_timeout_enabled?
+            end
+          end
+          strong_memoize_attr :context
+
+          def seed_timeout_enabled?
+            Feature.enabled?(:ci_pipeline_seed_timeout, project)
+          end
+
+          def seed_timeout
+            if Feature.enabled?(:ci_pipeline_seed_timeout_override, project.root_namespace, type: :ops)
+              OVERRIDE_TIMEOUT_SECONDS
+            else
+              TIMEOUT_SECONDS
+            end
+          end
+
+          def handle_timeout(exception)
+            Gitlab::ErrorTracking.log_exception(exception, timeout_log_attributes)
+
+            error(timeout_message, failure_reason: :seed_timeout)
+          end
+
+          def timeout_message
+            TIMEOUT_MESSAGE
+          end
+
+          def timeout_log_attributes
+            {
+              Labkit::Fields::GL_PROJECT_ID => project.id,
+              pipeline_source: pipeline.source,
+              job_candidates_count: @command.yaml_processor_result.jobs.size,
+              evaluated_job_candidates_count: context.evaluated_job_candidates_count,
+              seed_timeout_s: seed_timeout.to_f
+            }
           end
 
           def root_variables
@@ -71,3 +135,5 @@ module Gitlab
     end
   end
 end
+
+Gitlab::Ci::Pipeline::Chain::Seed.prepend_mod

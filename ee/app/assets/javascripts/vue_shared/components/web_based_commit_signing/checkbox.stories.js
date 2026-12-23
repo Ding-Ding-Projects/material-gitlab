@@ -5,7 +5,7 @@ import WebBasedCommitSigningCheckbox from './checkbox.vue';
 
 export default {
   component: WebBasedCommitSigningCheckbox,
-  title: 'vue_shared/web_based_commit_signing/checkbox',
+  title: 'ee/vue_shared/components/web_based_commit_signing/checkbox',
   argTypes: {
     hasGroupPermissions: {
       control: 'boolean',

@@ -55,6 +55,35 @@ RSpec.describe Search::Zoekt::Index, :aggregate_failures, feature_category: :glo
     end
   end
 
+  describe 'provisioning from the dynamic buffer factor' do
+    before do
+      Rails.cache.delete(described_class::GLOBAL_BUFFER_FACTOR_CACHE_KEY)
+    end
+
+    it 'reserves enough that a filled index is not immediately past a watermark' do
+      observed_group = create(:group)
+      enabled_namespace = create(:zoekt_enabled_namespace, namespace: observed_group)
+      source_bytes = 500.megabytes
+      indexed_bytes = 150.megabytes
+      observed_group.create_root_storage_statistics!(repository_size: source_bytes)
+      create(:zoekt_index, :ready,
+        zoekt_enabled_namespace: enabled_namespace, namespace_id: observed_group.id,
+        node: create(:zoekt_node, :enough_free_space),
+        replica: create(:zoekt_replica, zoekt_enabled_namespace: enabled_namespace),
+        used_storage_bytes: indexed_bytes
+      )
+
+      # A namespace indexing at the fleet-wide ratio fills to exactly what the factor predicted,
+      # so this is the best case a new index can land in.
+      new_index = build(:zoekt_index,
+        used_storage_bytes: indexed_bytes,
+        reserved_storage_bytes: (source_bytes * described_class.global_buffer_factor).to_i
+      )
+
+      expect(new_index.appropriate_watermark_level).to eq(:overprovisioned)
+    end
+  end
+
   describe '#appropriate_watermark_level' do
     # Reference the constants to make the test more resilient to changes
     let(:ideal) { described_class::STORAGE_IDEAL_PERCENT_USED }
@@ -315,6 +344,35 @@ RSpec.describe Search::Zoekt::Index, :aggregate_failures, feature_category: :glo
       end
     end
 
+    describe '.ever_indexed / .newest_last_indexed_at' do
+      let_it_be(:time) { Time.zone.parse('2026-09-09 12:00:00 UTC') }
+      let_it_be(:never_run) { create(:zoekt_index) }
+      let_it_be(:older) { create(:zoekt_index, last_indexed_at: time - 10.minutes) }
+      let_it_be(:newer) { create(:zoekt_index, last_indexed_at: time - 2.minutes) }
+
+      it 'carries the epoch column default when an index has never completed a run' do
+        expect(never_run.last_indexed_at).to eq(described_class::NEVER_INDEXED_AT)
+      end
+
+      it 'excludes never-indexed rows from ever_indexed' do
+        expect(described_class.ever_indexed).to include(older, newer)
+        expect(described_class.ever_indexed).not_to include(never_run)
+      end
+
+      it 'returns the newest last_indexed_at in the scope' do
+        expect(described_class.ever_indexed.newest_last_indexed_at).to eq(newer.last_indexed_at)
+      end
+
+      it 'returns nil when the scope is empty' do
+        expect(described_class.none.newest_last_indexed_at).to be_nil
+      end
+
+      it 'would return the epoch default if never-indexed rows were not excluded' do
+        expect(described_class.id_in([never_run.id]).newest_last_indexed_at)
+          .to eq(described_class::NEVER_INDEXED_AT)
+      end
+    end
+
     describe '.with_latest_used_storage_bytes_updated_at' do
       let_it_be(:time) { Time.zone.now }
       let_it_be(:idx) { create(:zoekt_index) }
@@ -372,16 +430,6 @@ RSpec.describe Search::Zoekt::Index, :aggregate_failures, feature_category: :glo
       end
     end
 
-    describe '.negative_reserved_storage_bytes' do
-      let_it_be(:negative_reserved_storage_bytes_index) { create(:zoekt_index, :negative_reserved_storage_bytes) }
-
-      it 'returns indices only with negative reserved_storage_bytes' do
-        results = described_class.negative_reserved_storage_bytes
-        expect(results.all? { |idx| idx.reserved_storage_bytes < 0 }).to be true
-        expect(results).to include(negative_reserved_storage_bytes_index)
-      end
-    end
-
     describe '.should_be_marked_as_orphaned' do
       let_it_be(:idx) { create(:zoekt_index) }
       let_it_be(:idx_missing_replica) { create(:zoekt_index) }
@@ -410,6 +458,22 @@ RSpec.describe Search::Zoekt::Index, :aggregate_failures, feature_category: :glo
       end
     end
 
+    describe '.pending_removal' do
+      let_it_be(:idx) { create(:zoekt_index) }
+      let_it_be(:idx_missing_replica) { create(:zoekt_index) }
+      let_it_be(:idx_pending_eviction) { create(:zoekt_index, state: :pending_eviction) }
+      let_it_be(:idx_evicted) { create(:zoekt_index, state: :evicted) }
+      let_it_be(:idx_orphaned) { create(:zoekt_index, state: :orphaned) }
+      let_it_be(:idx_pending_deletion) { create(:zoekt_index, state: :pending_deletion) }
+
+      it 'returns indices without a replica or marked for removal' do
+        idx_missing_replica.replica.destroy!
+
+        expect(described_class.pending_removal).to contain_exactly(idx_missing_replica, idx_pending_eviction,
+          idx_evicted, idx_orphaned, idx_pending_deletion)
+      end
+    end
+
     describe '.should_be_pending_eviction' do
       let_it_be(:idx_healthy) { create(:zoekt_index, :healthy) }
       let_it_be(:idx_critical_watermark_exceeded) { create(:zoekt_index, :critical_watermark_exceeded) }
@@ -435,10 +499,7 @@ RSpec.describe Search::Zoekt::Index, :aggregate_failures, feature_category: :glo
     end
 
     describe '.with_mismatched_watermark_levels' do
-      let(:ideal_percent) { described_class::STORAGE_IDEAL_PERCENT_USED }
       let(:low_watermark) { described_class::STORAGE_LOW_WATERMARK }
-      let(:high_watermark) { described_class::STORAGE_HIGH_WATERMARK }
-      let(:critical_watermark) { described_class::STORAGE_CRITICAL_WATERMARK }
       let(:mismatched_indices) { described_class.with_mismatched_watermark_levels }
       let(:overprovisioned_mismatch) { create(:zoekt_index, :overprovisioned) }
       let(:healthy_mismatch) { create(:zoekt_index, :healthy) }
@@ -542,6 +603,32 @@ RSpec.describe Search::Zoekt::Index, :aggregate_failures, feature_category: :glo
     end
   end
 
+  context 'with ready indices on a node by reserved storage' do
+    let_it_be(:node) { create(:zoekt_node) }
+    let_it_be(:small) { create(:zoekt_index, :ready, node: node, reserved_storage_bytes: 100) }
+    let_it_be(:large) { create(:zoekt_index, :ready, node: node, reserved_storage_bytes: 500) }
+    let_it_be(:medium) { create(:zoekt_index, :ready, node: node, reserved_storage_bytes: 300) }
+    let_it_be(:empty) { create(:zoekt_index, :ready, node: node, reserved_storage_bytes: 0) }
+    let_it_be(:not_ready) { create(:zoekt_index, :in_progress, node: node, reserved_storage_bytes: 200) }
+
+    describe '.smallest_ready_id_reserving_at_least' do
+      it 'returns the ready index with the smallest reservation of at least the given bytes' do
+        expect(node.indices.smallest_ready_id_reserving_at_least(150)).to eq(medium.id)
+      end
+
+      it 'returns nothing when no ready index reserves enough' do
+        expect(node.indices.smallest_ready_id_reserving_at_least(501)).to be_nil
+      end
+    end
+
+    describe '.largest_ready_reservations' do
+      it 'returns ready indices with a reservation, largest first' do
+        expect(node.indices.largest_ready_reservations(limit: 10))
+          .to eq([[large.id, 500], [medium.id, 300], [small.id, 100]])
+      end
+    end
+  end
+
   describe '.bulk_update_storage_bytes_and_watermark_level!' do
     let_it_be(:node) { create(:zoekt_node) }
     let_it_be_with_reload(:idx_a) { create(:zoekt_index, node: node, used_storage_bytes: 1) }
@@ -585,6 +672,71 @@ RSpec.describe Search::Zoekt::Index, :aggregate_failures, feature_category: :glo
     end
   end
 
+  describe '.eviction_candidates' do
+    let_it_be(:node) { create(:zoekt_node) }
+    let_it_be(:small) { create(:zoekt_index, :ready, node: node, used_storage_bytes: 10) }
+    let_it_be(:medium) { create(:zoekt_index, :ready, node: node, used_storage_bytes: 20) }
+    let_it_be(:large) { create(:zoekt_index, :ready, node: node, used_storage_bytes: 30) }
+    # Indices that are not ready yet hold a placeholder size, so they must be skipped even when it would fit.
+    let_it_be(:pending) { create(:zoekt_index, node: node, used_storage_bytes: 15) }
+    let_it_be(:pending_deletion) { create(:zoekt_index, node: node, state: :pending_deletion, used_storage_bytes: 15) }
+    let_it_be(:missing_replica) { create(:zoekt_index, :ready, node: node, used_storage_bytes: 15) }
+    let_it_be(:other_node) { create(:zoekt_index, :ready, used_storage_bytes: 15) }
+
+    before_all do
+      missing_replica.replica.destroy!
+    end
+
+    def candidates(bytes_to_free:, limit: 10)
+      described_class.for_node(node).eviction_candidates(bytes_to_free: bytes_to_free, limit: limit)
+    end
+
+    it 'returns only the smallest ready index that frees enough on its own' do
+      expect(candidates(bytes_to_free: 15)).to eq([[medium.namespace_id, 20, medium.zoekt_replica_id]])
+    end
+
+    context 'when no single index frees enough' do
+      it 'returns ready indices on the node with a replica, largest first' do
+        expect(candidates(bytes_to_free: 31)).to eq([
+          [large.namespace_id, 30, large.zoekt_replica_id],
+          [medium.namespace_id, 20, medium.zoekt_replica_id],
+          [small.namespace_id, 10, small.zoekt_replica_id]
+        ])
+      end
+
+      it 'applies the limit' do
+        expect(candidates(bytes_to_free: 31, limit: 1).size).to eq(1)
+      end
+    end
+
+    context 'when a namespace is being moved' do
+      before do
+        Search::Zoekt::Replica.id_in(medium.zoekt_replica_id).update_all(retiring_at: Time.current)
+      end
+
+      it 'skips its index' do
+        expect(candidates(bytes_to_free: 15)).to eq([[large.namespace_id, 30, large.zoekt_replica_id]])
+      end
+    end
+  end
+
+  describe '.with_retiring_replica and .of_namespaces_being_moved' do
+    let_it_be(:retiring_replica) { create(:zoekt_replica, retiring_at: Time.current) }
+    let_it_be(:retiring_index) do
+      create(:zoekt_index, replica: retiring_replica, zoekt_enabled_namespace: retiring_replica.zoekt_enabled_namespace)
+    end
+
+    let_it_be(:replacement_index) do
+      create(:zoekt_index, zoekt_enabled_namespace: retiring_replica.zoekt_enabled_namespace,
+        replica: create(:zoekt_replica, zoekt_enabled_namespace: retiring_replica.zoekt_enabled_namespace))
+    end
+
+    it 'finds the indices of the retiring replica', :aggregate_failures do
+      expect(described_class.with_retiring_replica).to contain_exactly(retiring_index)
+      expect(described_class.of_namespaces_being_moved).to contain_exactly(retiring_index, replacement_index)
+    end
+  end
+
   describe '#should_be_deleted?' do
     it 'returns true if the index state is orphaned or pending_deletion' do
       expect(zoekt_index).not_to be_should_be_deleted
@@ -600,16 +752,72 @@ RSpec.describe Search::Zoekt::Index, :aggregate_failures, feature_category: :glo
     end
   end
 
+  describe '#initializing_with_all_finished_repositories?' do
+    before do
+      zoekt_index.update!(state: :initializing)
+    end
+
+    it 'returns true when every repository is ready or failed' do
+      create(:zoekt_repository, zoekt_index: zoekt_index, state: :ready)
+      create(:zoekt_repository, zoekt_index: zoekt_index, state: :failed)
+
+      expect(zoekt_index).to be_initializing_with_all_finished_repositories
+    end
+
+    it 'returns true when the index has no repositories' do
+      expect(zoekt_index).to be_initializing_with_all_finished_repositories
+    end
+
+    it 'returns false when a repository is initializing' do
+      create(:zoekt_repository, zoekt_index: zoekt_index, state: :initializing)
+
+      expect(zoekt_index).not_to be_initializing_with_all_finished_repositories
+    end
+
+    it 'returns false when a repository is unfinished in another state' do
+      create(:zoekt_repository, zoekt_index: zoekt_index, state: :orphaned)
+
+      expect(zoekt_index).not_to be_initializing_with_all_finished_repositories
+    end
+
+    it 'treats the same states as finished as the with_all_finished_repositories scope' do
+      Search::Zoekt::Repository.states.each_key do |state|
+        repo = create(:zoekt_repository, zoekt_index: zoekt_index, state: state)
+
+        expect(zoekt_index.initializing_with_all_finished_repositories?)
+          .to eq(described_class.id_in(zoekt_index.id).with_all_finished_repositories.exists?)
+
+        repo.destroy!
+      end
+    end
+
+    it 'reads at most one repository in index order' do
+      recorder = ActiveRecord::QueryRecorder.new { zoekt_index.initializing_with_all_finished_repositories? }
+
+      order = 'ORDER BY "zoekt_repositories"."state" ASC, "zoekt_repositories"."schema_version" ASC LIMIT 1'
+      shape = /"zoekt_repositories"\."state" IN \(.+\) #{Regexp.escape(order)}\b/
+
+      expect(recorder.log).to include(a_string_matching(shape))
+    end
+
+    it 'reads the state from the database, not from the loaded object' do
+      described_class.id_in(zoekt_index.id).update_all(state: described_class.states[:ready])
+
+      expect(zoekt_index).to be_initializing
+      expect(zoekt_index).not_to be_initializing_with_all_finished_repositories
+    end
+  end
+
   describe '#project_namespace_id_exhaustive_range' do
     using RSpec::Parameterized::TableSyntax
 
     let(:zoekt_index) { build(:zoekt_index) }
 
     where(:id_from, :id_to, :expected_range) do
-      100   | 200  | (100..200)
-      100   | nil  | (100..)
-      nil   | 200  | (..200)
-      nil   | nil  | nil
+      100 | 200 | (100..200)
+      100 | nil | (100..)
+      nil | 200 | (..200)
+      nil | nil | nil
     end
 
     with_them do
@@ -652,33 +860,39 @@ RSpec.describe Search::Zoekt::Index, :aggregate_failures, feature_category: :glo
     end
 
     context 'when there are ready indices with real used_storage_bytes' do
+      let(:sentinel) { described_class::DEFAULT_USED_STORAGE_BYTES }
+      let(:used_a) { sentinel + 1.megabyte } # ~1 MB above sentinel; source = 2 MB
+      let(:used_b) { sentinel + 2.megabytes } # ~2 MB above sentinel; source = 5 MB
+      let(:expected) do
+        ((used_a + used_b).to_f / ((used_a * 2) + (used_b * 5))) * described_class::DYNAMIC_BUFFER_SAFETY_MARGIN
+      end
+
+      before do
+        [[used_a, 2], [used_b, 5]].each do |used, source_ratio|
+          group = create(:group)
+          enabled_namespace = create(:zoekt_enabled_namespace, namespace: group)
+          node = create(:zoekt_node, :enough_free_space)
+          replica = create(:zoekt_replica, zoekt_enabled_namespace: enabled_namespace)
+          group.create_root_storage_statistics!(repository_size: used * source_ratio)
+          create(:zoekt_index, zoekt_enabled_namespace: enabled_namespace, node: node, replica: replica,
+            namespace_id: group.id, state: :ready, used_storage_bytes: used)
+        end
+      end
+
       it 'returns total_used / total_source * safety margin' do
-        sentinel = described_class::DEFAULT_USED_STORAGE_BYTES
-
-        grp_a = create(:group)
-        en_a = create(:zoekt_enabled_namespace, namespace: grp_a)
-        nd_a = create(:zoekt_node, :enough_free_space)
-        rep_a = create(:zoekt_replica, zoekt_enabled_namespace: en_a)
-        used_a = sentinel + 1.megabyte   # ~1 MB above sentinel; source = 2 MB
-        source_a = used_a * 2
-        grp_a.create_root_storage_statistics!(repository_size: source_a)
-        create(:zoekt_index, zoekt_enabled_namespace: en_a, node: nd_a, replica: rep_a,
-          namespace_id: grp_a.id, state: :ready, used_storage_bytes: used_a)
-
-        grp_b = create(:group)
-        en_b = create(:zoekt_enabled_namespace, namespace: grp_b)
-        nd_b = create(:zoekt_node, :enough_free_space)
-        rep_b = create(:zoekt_replica, zoekt_enabled_namespace: en_b)
-        used_b = sentinel + 2.megabytes  # ~2 MB above sentinel; source = 5 MB
-        source_b = used_b * 5
-        grp_b.create_root_storage_statistics!(repository_size: source_b)
-        create(:zoekt_index, zoekt_enabled_namespace: en_b, node: nd_b, replica: rep_b,
-          namespace_id: grp_b.id, state: :ready, used_storage_bytes: used_b)
-
-        total_used = used_a + used_b
-        total_source = source_a + source_b
-        expected = (total_used.to_f / total_source) * described_class::DYNAMIC_BUFFER_SAFETY_MARGIN
         expect(factor).to be_within(0.0001).of(expected)
+      end
+
+      context 'when the enabled namespaces span several batches' do
+        before do
+          allow(Search::Zoekt::EnabledNamespace).to receive(:each_batch).and_wrap_original do |method, **, &block|
+            method.call(of: 1, &block)
+          end
+        end
+
+        it 'returns the same ratio' do
+          expect(factor).to be_within(0.0001).of(expected)
+        end
       end
     end
 

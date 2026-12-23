@@ -13,7 +13,7 @@ module EnvironmentHelper
     link_to link_label, deployment_path(deployment)
   end
 
-  def environments_detail_data(user, project, environment)
+  def environments_detail_data(_user, project, environment)
     {
       name: environment.name,
       id: environment.id,
@@ -23,7 +23,7 @@ module EnvironmentHelper
       can_update_environment: can?(current_user, :update_environment, environment),
       can_destroy_environment: can_destroy_environment?(environment),
       can_stop_environment: can?(current_user, :stop_environment, environment),
-      can_admin_environment: can?(current_user, :admin_environment, project),
+      can_create_environment_terminal: can?(current_user, :create_environment_terminal, environment),
       environments_fetch_path: project_environments_path(project, format: :json),
       environment_edit_path: edit_project_environment_path(project, environment),
       environment_stop_path: stop_project_environment_path(project, environment),
@@ -32,6 +32,8 @@ module EnvironmentHelper
       environment_terminal_path: terminal_project_environment_path(project, environment),
       has_terminals: environment.has_terminals?,
       is_environment_available: environment.available?,
+      state: environment.state,
+      has_stop_action: environment.stop_actions_available?,
       description_html: markdown_field(environment, :description),
       auto_stop_at: environment.auto_stop_at,
       graphql_etag_key: environment.etag_cache_key

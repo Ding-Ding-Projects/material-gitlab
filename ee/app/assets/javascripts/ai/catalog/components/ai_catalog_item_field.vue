@@ -24,7 +24,7 @@ export default {
     <dt class="gl-text-strong">{{ title }}</dt>
     <dd class="gl-mb-0 gl-break-anywhere">
       <template v-if="glSlots().default">
-        <slot></slot>
+        <slot />
       </template>
       <template v-else-if="value">
         {{ value }}

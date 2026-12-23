@@ -1,21 +1,14 @@
 <script>
 import { GlLoadingIcon } from '@gitlab/ui';
-// eslint-disable-next-line no-restricted-imports
-import { mapActions, mapState } from 'vuex';
-import { s__ } from '~/locale';
+import { mapActions, mapState } from 'pinia';
 import PageHeading from '~/vue_shared/components/page_heading.vue';
 import { VIEW_ADMIN_GEO_SETTINGS_PAGELOAD } from 'ee/geo_settings/constants';
 import { InternalEvents } from '~/tracking';
+import { useGeoSettings } from '../store';
 import GeoSettingsForm from './geo_settings_form.vue';
 
 export default {
   name: 'GeoSettingsApp',
-  i18n: {
-    geoSettingsTitle: s__('Geo|Geo Settings'),
-    geoSettingsSubtitle: s__(
-      'Geo|Set the timeout in seconds to send a secondary site status to the primary and IPs allowed for the secondary sites.',
-    ),
-  },
   components: {
     GlLoadingIcon,
     GeoSettingsForm,
@@ -23,7 +16,7 @@ export default {
   },
   mixins: [InternalEvents.mixin()],
   computed: {
-    ...mapState(['isLoading']),
+    ...mapState(useGeoSettings, ['isLoading']),
   },
   created() {
     this.fetchGeoSettings();
@@ -32,16 +25,20 @@ export default {
     this.trackEvent(VIEW_ADMIN_GEO_SETTINGS_PAGELOAD);
   },
   methods: {
-    ...mapActions(['fetchGeoSettings']),
+    ...mapActions(useGeoSettings, ['fetchGeoSettings']),
   },
 };
 </script>
 
 <template>
   <article data-testid="geoSettingsContainer">
-    <page-heading :heading="$options.i18n.geoSettingsTitle">
+    <page-heading :heading="s__('Geo|Geo Settings')">
       <template #description>
-        {{ $options.i18n.geoSettingsSubtitle }}
+        {{
+          s__(
+            'Geo|Set the timeout in seconds to send a secondary site status to the primary and IPs allowed for the secondary sites.',
+          )
+        }}
       </template>
     </page-heading>
     <gl-loading-icon v-if="isLoading" size="xl" />

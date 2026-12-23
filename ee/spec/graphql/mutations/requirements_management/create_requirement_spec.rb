@@ -12,11 +12,11 @@ RSpec.describe Mutations::RequirementsManagement::CreateRequirement, feature_cat
   describe '#resolve' do
     shared_examples 'requirements not available' do
       it 'raises a not accessible error' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { mutation_result }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
 
-    subject do
+    subject(:mutation_result) do
       mutation.resolve(
         project_path: project.full_path,
         title: 'foo',
@@ -37,9 +37,9 @@ RSpec.describe Mutations::RequirementsManagement::CreateRequirement, feature_cat
         end
 
         it 'creates new requirement' do
-          expect(subject[:requirement].title).to eq('foo')
-          expect(subject[:requirement].description).to eq('some desc')
-          expect(subject[:errors]).to be_empty
+          expect(mutation_result[:requirement].title).to eq('foo')
+          expect(mutation_result[:requirement].description).to eq('some desc')
+          expect(mutation_result[:errors]).to be_empty
         end
       end
 

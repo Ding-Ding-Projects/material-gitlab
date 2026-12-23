@@ -3,7 +3,11 @@
 module API
   module Entities
     class Namespace < Entities::NamespaceBasic
-      expose :members_count_with_descendants, documentation: { type: 'Integer', example: 5 }, if: ->(namespace, opts) { expose_members_count_with_descendants?(namespace, opts) } do |namespace, _|
+      expose :members_count_with_descendants, documentation: {
+        type: 'Integer', example: 5,
+        desc: 'Number of members of the group and its subgroups. ' \
+          'Returned only for groups, to users who can administer the group.'
+      }, if: ->(namespace, opts) { expose_members_count_with_descendants?(namespace, opts) } do |namespace, _|
         namespace.users_with_descendants.count
       end
 
@@ -11,11 +15,19 @@ module API
         namespace.kind == 'group' && Ability.allowed?(opts[:current_user], :admin_group, namespace)
       end
 
-      expose :root_repository_size, documentation: { type: 'Integer', example: 123 }, if: ->(namespace, opts) { admin_request_for_group?(namespace, opts) } do |namespace, _|
+      expose :root_repository_size, documentation: {
+        type: 'Integer', example: 123,
+        desc: 'Total size of all repositories in the namespace, in bytes. ' \
+          'Returned only for groups, to users who can administer the group.'
+      }, if: ->(namespace, opts) { admin_request_for_group?(namespace, opts) } do |namespace, _|
         namespace.root_storage_statistics&.repository_size
       end
 
-      expose :projects_count, documentation: { type: 'Integer', example: 123 }, if: ->(namespace, opts) { admin_request_for_group?(namespace, opts) } do |namespace, _|
+      expose :projects_count, documentation: {
+        type: 'Integer', example: 123,
+        desc: 'Number of projects in the group and its subgroups. ' \
+          'Returned only for groups, to users who can administer the group.'
+      }, if: ->(namespace, opts) { admin_request_for_group?(namespace, opts) } do |namespace, _|
         namespace.all_projects.count
       end
 

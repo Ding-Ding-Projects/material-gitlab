@@ -59,6 +59,15 @@ RSpec.describe 'Query LDAP admin links', feature_category: :permissions do
       let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
     end
 
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      :read_ldap_admin_role_link do
+      let(:user) { admin }
+      let(:boundary_object) { :instance }
+      let(:query) { graphql_query_for('ldap_admin_role_links', arguments, 'nodes { provider { id label } }') }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+      let(:skipped_data_path) { [:ldap_admin_role_links, :nodes, 0, :provider, :id] }
+    end
+
     context 'when querying ldap admin role links' do
       before do
         post_graphql(query, current_user: current_user)
@@ -79,6 +88,36 @@ RSpec.describe 'Query LDAP admin links', feature_category: :permissions do
           'lastSuccessfulSyncAt' => nil,
           'syncError' => nil
         }])
+      end
+    end
+
+    context 'when extract_admin_roles_from_member_roles is enabled', :enable_admin_mode do
+      let(:fields) { 'nodes { adminMemberRole { id name } }' }
+
+      before do
+        stub_feature_flags(extract_admin_roles_from_member_roles: true)
+        # The member_roles trigger keeps the admin_roles copy in sync, so rename the copy directly.
+        Authz::AdminRole.where(id: admin_member_role.id).update_all(name: 'Admin role from admin_roles')
+      end
+
+      it 'returns the admin role from admin_roles with its MemberRole global ID' do
+        post_graphql(query, current_user: current_user)
+
+        expect(ldap_admin_role_links['nodes']).to eq([{
+          'adminMemberRole' => {
+            'id' => admin_member_role.to_global_id.to_s,
+            'name' => 'Admin role from admin_roles'
+          }
+        }])
+      end
+
+      it 'does not add queries per link' do
+        control = ActiveRecord::QueryRecorder.new { post_graphql(query, current_user: current_user) }
+
+        other_role = create(:member_role, :admin, name: 'Other admin role')
+        create(:ldap_admin_role_link, :skip_validate, member_role: other_role, cn: 'group2')
+
+        expect { post_graphql(query, current_user: current_user) }.not_to exceed_query_limit(control)
       end
     end
   end

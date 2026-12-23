@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::DiscussionsDiff::HighlightCache, :clean_gitlab_redis_cache do
+RSpec.describe Gitlab::DiscussionsDiff::HighlightCache, :clean_gitlab_redis_cache, feature_category: :code_review_workflow do
   def fake_file(offset)
     {
       text: 'foo',
@@ -57,10 +57,8 @@ RSpec.describe Gitlab::DiscussionsDiff::HighlightCache, :clean_gitlab_redis_cach
   describe '#read_multiple' do
     context 'when cached diff exceeds the default max_total_elements limit' do
       it 'parses successfully without raising JSON::ParserError' do
-        # Write a mapping whose JSON element count exceeds the default
-        # max_total_elements limit of 100_000 to simulate a large diff hunk.
-        # Each Gitlab::Diff::Line hash has 7 keys, contributing ~15 elements
-        # to the total count (hash_key + hash_set per key, plus array_append).
+        # 7000 lines x ~15 JSON elements each exceeds the default max_total_elements (100_000),
+        # simulating a large diff hunk.
         large_mapping = { 99 => Array.new(7000) { |i| fake_file(i) } }
         described_class.write_multiple(large_mapping)
 
@@ -85,7 +83,7 @@ RSpec.describe Gitlab::DiscussionsDiff::HighlightCache, :clean_gitlab_redis_cach
 
       expect(found.size).to eq(2)
 
-      expect(found.first).to eq(nil)
+      expect(found.first).to be_nil
       expect(found.second.size).to eq(2)
       expect(found.second).to all(be_a(Gitlab::Diff::Line))
     end

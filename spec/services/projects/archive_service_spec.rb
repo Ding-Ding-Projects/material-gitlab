@@ -78,6 +78,33 @@ RSpec.describe Projects::ArchiveService, feature_category: :groups_and_projects 
         end
       end
 
+      context 'when project deletion is in progress' do
+        before do
+          project.update!(pending_delete: true)
+        end
+
+        it 'returns deletion in progress error without archiving the project' do
+          result = service.execute
+
+          expect(result).to be_error
+          expect(result.message).to eq('Cannot archive project since its deletion is in progress.')
+          expect(project.reload).not_to be_self_archived
+        end
+
+        context 'when the project is also scheduled for deletion' do
+          before do
+            project.update!(marked_for_deletion_at: Date.current)
+          end
+
+          it 'returns deletion in progress error' do
+            result = service.execute
+
+            expect(result).to be_error
+            expect(result.message).to eq('Cannot archive project since its deletion is in progress.')
+          end
+        end
+      end
+
       context 'when project ancestors are not archived' do
         context 'when archiving project fails with project errors' do
           before do
@@ -168,12 +195,26 @@ RSpec.describe Projects::ArchiveService, feature_category: :groups_and_projects 
             service.execute
           end
 
-          it 'unlinks fork' do
-            allow(Projects::UnlinkForkService).to receive(:new).and_return(unlink_fork_service)
-
-            expect(unlink_fork_service).to receive(:execute)
+          it 'closes merge requests from and to forks without unlinking the fork' do
+            expect(Projects::CloseForkMergeRequestsService).to receive(:new)
+              .with(project: project, current_user: user).and_call_original
+            expect(Projects::UnlinkForkService).not_to receive(:new)
 
             service.execute
+          end
+
+          context 'when keep_fork_relationship_on_archive is disabled' do
+            before do
+              stub_feature_flags(keep_fork_relationship_on_archive: false)
+            end
+
+            it 'unlinks fork' do
+              allow(Projects::UnlinkForkService).to receive(:new).and_return(unlink_fork_service)
+
+              expect(unlink_fork_service).to receive(:execute)
+
+              service.execute
+            end
           end
 
           it 'publishes a ProjectArchivedEvent' do

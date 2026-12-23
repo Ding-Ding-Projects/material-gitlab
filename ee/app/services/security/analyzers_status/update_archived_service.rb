@@ -3,28 +3,30 @@
 module Security
   module AnalyzersStatus
     class UpdateArchivedService
-      def self.execute(project)
-        new(project).execute
+      def self.execute(projects)
+        new(projects).execute
       end
 
-      def initialize(project)
-        @project = project
+      def initialize(projects)
+        @projects = Array(projects)
       end
 
       def execute
-        return unless project&.analyzer_statuses&.exists?
+        archived, unarchived = projects.partition(&:self_or_ancestors_archived?)
 
-        update_analyzer_statuses
+        update_archived(archived.map(&:id), true)
+        update_archived(unarchived.map(&:id), false)
       end
 
       private
 
-      attr_reader :project
+      attr_reader :projects
 
-      def update_analyzer_statuses
-        archived = project.self_or_ancestors_archived?
-        project.analyzer_statuses.update!(archived: archived)
-        project.security_inventory_filters&.update!(archived: archived)
+      def update_archived(ids, archived)
+        return if ids.empty?
+
+        Security::AnalyzerProjectStatus.update_archived_for(ids, archived: archived)
+        Security::InventoryFilter.update_archived_for(ids, archived: archived)
       end
     end
   end

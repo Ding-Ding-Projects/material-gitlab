@@ -8,7 +8,7 @@ fragment pendingMemberApprovals on MemberApprovalConnection {
       name
       username
       avatarUrl
-      webUrl
+      webPath
       publicEmail
       lastActivityOn
     }
@@ -21,7 +21,7 @@ fragment pendingMemberApprovals on MemberApprovalConnection {
     requestedBy {
       id
       username
-      webUrl
+      webPath
       name
     }
     newAccessLevel {

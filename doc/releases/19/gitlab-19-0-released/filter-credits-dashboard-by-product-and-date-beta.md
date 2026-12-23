@@ -1,5 +1,5 @@
 ---
-title: Filter Credits dashboard by product and date (Beta)
+title: Filter Credits dashboard by product and date (beta)
 stage: fulfillment
 level: secondary
 tier: [ Premium, Ultimate ]

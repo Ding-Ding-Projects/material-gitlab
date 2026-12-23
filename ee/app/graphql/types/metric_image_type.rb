@@ -6,6 +6,7 @@ module Types
     description 'Represents a metric image upload'
 
     authorize :read_issuable_metric_image
+    authorize_granular_token parent_authorizes: :read_issuable_metric_image
 
     field :id, GraphQL::Types::ID, null: false,
       description: 'ID of the metric upload.'

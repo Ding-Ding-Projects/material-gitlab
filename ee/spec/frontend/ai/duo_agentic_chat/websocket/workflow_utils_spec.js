@@ -3,10 +3,8 @@ import {
   buildStartRequest,
   processWorkflowMessage,
 } from 'ee/ai/duo_agentic_chat/websocket/workflow_utils';
+import { createUserPrompt } from 'ee/ai/duo_agentic_chat/services/user_prompt';
 import { GITLAB_DEFAULT_MODEL } from 'ee/ai/model_selection/constants';
-import * as websocketUtils from '~/lib/utils/websocket_utils';
-
-jest.mock('~/lib/utils/websocket_utils');
 
 describe('workflow_utils', () => {
   describe('buildWebsocketUrl', () => {
@@ -90,6 +88,42 @@ describe('workflow_utils', () => {
           });
 
           expect(url).not.toContain('user_selected_model_identifier');
+        });
+      });
+
+      describe('effort level', () => {
+        it('includes user_selected_effort for an explicit level, even on the default model', () => {
+          const url = buildWebsocketUrl({
+            rootNamespaceId: 'gid://gitlab/Group/123',
+            userModelSelectionEnabled: true,
+            currentModel: { value: GITLAB_DEFAULT_MODEL },
+            defaultModel: { value: GITLAB_DEFAULT_MODEL },
+            currentEffort: 'high',
+          });
+
+          expect(url).toContain('user_selected_effort=high');
+          expect(url).not.toContain('user_selected_model_identifier');
+        });
+
+        it.each(['default', undefined, null])('does not include it for %s', (currentEffort) => {
+          const url = buildWebsocketUrl({
+            rootNamespaceId: 'gid://gitlab/Group/123',
+            userModelSelectionEnabled: true,
+            currentModel: { value: 'custom-model' },
+            currentEffort,
+          });
+
+          expect(url).not.toContain('user_selected_effort');
+        });
+
+        it('does not include it when model selection is disabled', () => {
+          const url = buildWebsocketUrl({
+            rootNamespaceId: 'gid://gitlab/Group/123',
+            userModelSelectionEnabled: false,
+            currentEffort: 'high',
+          });
+
+          expect(url).not.toContain('user_selected_effort');
         });
       });
     });
@@ -218,7 +252,7 @@ describe('workflow_utils', () => {
       it('builds start request with required fields', () => {
         const request = buildStartRequest({
           workflowId: '123',
-          goal: 'test goal',
+          userPrompt: createUserPrompt({ text: 'test goal' }),
           metadata: 'test metadata',
         });
 
@@ -232,7 +266,6 @@ describe('workflow_utils', () => {
             goal: 'test goal',
             approval: {},
             useOrbit: true,
-            regenerate: false,
           },
         });
       });
@@ -242,7 +275,7 @@ describe('workflow_utils', () => {
       it('builds start request with required fields', () => {
         const request = buildStartRequest({
           workflowId: '123',
-          goal: 'test goal',
+          userPrompt: createUserPrompt({ text: 'test goal' }),
           metadata: 'test metadata',
           workflowDefinition: 'agent/v1',
         });
@@ -257,7 +290,6 @@ describe('workflow_utils', () => {
             goal: 'test goal',
             approval: {},
             useOrbit: true,
-            regenerate: false,
           },
         });
       });
@@ -268,7 +300,7 @@ describe('workflow_utils', () => {
         const additionalContext = [{ content: 'context data' }];
         const request = buildStartRequest({
           workflowId: '123',
-          goal: 'test goal',
+          userPrompt: createUserPrompt({ text: 'test goal' }),
           metadata: 'test metadata',
           additionalContext,
         });
@@ -281,7 +313,7 @@ describe('workflow_utils', () => {
       it('includes flowConfig and schema version', () => {
         const request = buildStartRequest({
           workflowId: '123',
-          goal: 'test goal',
+          userPrompt: createUserPrompt({ text: 'test goal' }),
           metadata: 'test metadata',
           agentConfig: 'version: my_version\ncomponents:\n  - name: test\n    type: agent',
         });
@@ -293,7 +325,7 @@ describe('workflow_utils', () => {
       it('returns a plain object for flowConfig that can be transferred to a Web Worker via postMessage', () => {
         const request = buildStartRequest({
           workflowId: '123',
-          goal: 'test goal',
+          userPrompt: createUserPrompt({ text: 'test goal' }),
           metadata: 'test metadata',
           agentConfig: 'version: my_version\ncomponents:\n  - name: test\n    type: agent',
         });
@@ -312,7 +344,7 @@ describe('workflow_utils', () => {
       it('includes flowConfigId, flowVersion and schema version when a schema version is present', () => {
         const request = buildStartRequest({
           workflowId: '123',
-          goal: 'test goal',
+          userPrompt: createUserPrompt({ text: 'test goal' }),
           metadata: 'test metadata',
           flowConfig: {
             flowConfigId: 'agentic_chat',
@@ -329,7 +361,7 @@ describe('workflow_utils', () => {
       it('omits the flow config when no schema version is present', () => {
         const request = buildStartRequest({
           workflowId: '123',
-          goal: 'test goal',
+          userPrompt: createUserPrompt({ text: 'test goal' }),
           metadata: 'test metadata',
           flowConfig: {
             flowConfigId: 'chat',
@@ -349,7 +381,7 @@ describe('workflow_utils', () => {
         const approval = { approved: true };
         const request = buildStartRequest({
           workflowId: '123',
-          goal: 'test goal',
+          userPrompt: createUserPrompt({ text: 'test goal' }),
           metadata: 'test metadata',
           approval,
         });
@@ -363,7 +395,7 @@ describe('workflow_utils', () => {
         const clientCapabilities = ['incremental_streaming'];
         const request = buildStartRequest({
           workflowId: '123',
-          goal: 'test goal',
+          userPrompt: createUserPrompt({ text: 'test goal' }),
           metadata: 'test metadata',
           clientCapabilities,
         });
@@ -376,7 +408,7 @@ describe('workflow_utils', () => {
       it('defaults to empty array', () => {
         const request = buildStartRequest({
           workflowId: '123',
-          goal: 'test goal',
+          userPrompt: createUserPrompt({ text: 'test goal' }),
           metadata: 'test metadata',
         });
 
@@ -388,7 +420,7 @@ describe('workflow_utils', () => {
       it('includes useOrbit: true in request when orbitEnabled is true', () => {
         const request = buildStartRequest({
           workflowId: '123',
-          goal: 'test goal',
+          userPrompt: createUserPrompt({ text: 'test goal' }),
           metadata: 'test metadata',
           orbitEnabled: true,
         });
@@ -399,7 +431,7 @@ describe('workflow_utils', () => {
       it('includes useOrbit: false in request when orbitEnabled is false', () => {
         const request = buildStartRequest({
           workflowId: '123',
-          goal: 'test goal',
+          userPrompt: createUserPrompt({ text: 'test goal' }),
           metadata: 'test metadata',
           orbitEnabled: false,
         });
@@ -412,7 +444,7 @@ describe('workflow_utils', () => {
       it('defaults useOrbit to true', () => {
         const request = buildStartRequest({
           workflowId: '123',
-          goal: 'test goal',
+          userPrompt: createUserPrompt({ text: 'test goal' }),
           metadata: 'test metadata',
         });
 
@@ -420,70 +452,59 @@ describe('workflow_utils', () => {
       });
     });
 
-    describe('isRetry (mapped to regenerate)', () => {
-      it('defaults regenerate to false when isRetry is not provided', () => {
+    describe('resumeCheckpointTs', () => {
+      it('omits resume_checkpoint_ts when no checkpoint is given', () => {
         const request = buildStartRequest({
           workflowId: '123',
-          goal: 'test goal',
+          userPrompt: createUserPrompt({ text: 'test goal' }),
           metadata: 'test metadata',
         });
 
-        expect(request.startRequest.regenerate).toBe(false);
+        expect(request.startRequest).not.toHaveProperty('resume_checkpoint_ts');
       });
 
-      it('sets regenerate: true when isRetry: true is passed', () => {
+      it('sends the checkpoint the run should resume from', () => {
         const request = buildStartRequest({
           workflowId: '123',
-          goal: 'test goal',
+          userPrompt: createUserPrompt({ text: 'test goal' }),
           metadata: 'test metadata',
-          isRetry: true,
+          resumeCheckpointTs: '1f18b420-43e9-63d1-8001-ddf0ad2a7186',
         });
 
-        expect(request.startRequest.regenerate).toBe(true);
+        expect(request.startRequest.resume_checkpoint_ts).toBe(
+          '1f18b420-43e9-63d1-8001-ddf0ad2a7186',
+        );
       });
     });
   });
 
   describe('processWorkflowMessage', () => {
-    const mockEvent = { data: 'test' };
-
-    beforeEach(() => {
-      jest.clearAllMocks();
+    const makeEvent = (action) => ({ data: action });
+    const makeCheckpointAction = (checkpoint, status = 'running', goal = 'test goal') => ({
+      newCheckpoint: { checkpoint, status, goal },
     });
 
     describe('when action is null', () => {
-      it('returns null', async () => {
-        websocketUtils.parseMessage.mockResolvedValue(null);
-
-        const result = await processWorkflowMessage(mockEvent, null);
-
-        expect(result).toBeNull();
+      it('returns null', () => {
+        expect(processWorkflowMessage(makeEvent(null), null)).toBeNull();
       });
     });
 
     describe('when action has no newCheckpoint', () => {
-      it('returns null', async () => {
-        websocketUtils.parseMessage.mockResolvedValue({ otherData: 'value' });
-
-        const result = await processWorkflowMessage(mockEvent, null);
-
-        expect(result).toBeNull();
+      it('returns null', () => {
+        expect(processWorkflowMessage(makeEvent({ otherData: 'value' }), null)).toBeNull();
       });
     });
 
-    describe('when checkpoint JSON is malformed', () => {
-      it('returns null for invalid JSON', async () => {
-        websocketUtils.parseMessage.mockResolvedValue({
-          newCheckpoint: {
-            checkpoint: 'not valid json{{{',
-            status: 'running',
-            goal: 'test goal',
-          },
-        });
+    describe('when checkpoint is not an object', () => {
+      it('returns null when checkpoint is a string (worker failed to parse it)', () => {
+        const action = makeCheckpointAction('not valid json{{{');
+        expect(processWorkflowMessage(makeEvent(action), null)).toBeNull();
+      });
 
-        const result = await processWorkflowMessage(mockEvent, null);
-
-        expect(result).toBeNull();
+      it('returns null when checkpoint is null', () => {
+        const action = makeCheckpointAction(null);
+        expect(processWorkflowMessage(makeEvent(action), null)).toBeNull();
       });
     });
 
@@ -494,41 +515,20 @@ describe('workflow_utils', () => {
         ${'missing ui_chat_log'}    | ${{ channel_values: {} }}
         ${'channel_values is null'} | ${{ channel_values: null }}
         ${'empty object'}           | ${{}}
-      `('returns null when $desc', async ({ checkpoint }) => {
-        websocketUtils.parseMessage.mockResolvedValue({
-          newCheckpoint: {
-            checkpoint: JSON.stringify(checkpoint),
-            status: 'running',
-            goal: 'test goal',
-          },
-        });
-
-        const result = await processWorkflowMessage(mockEvent, null);
-
-        expect(result).toBeNull();
+      `('returns null when $desc', ({ checkpoint }) => {
+        const action = makeCheckpointAction(checkpoint);
+        expect(processWorkflowMessage(makeEvent(action), null)).toBeNull();
       });
     });
 
     describe('when valid workflow message is received', () => {
-      it('processes and returns transformed data', async () => {
+      it('processes and returns transformed data', () => {
         const mockMessages = [
           { content: 'test message', role: 'assistant', message_type: 'agent' },
         ];
-        const mockCheckpoint = {
-          channel_values: {
-            ui_chat_log: mockMessages,
-          },
-        };
+        const action = makeCheckpointAction({ channel_values: { ui_chat_log: mockMessages } });
 
-        websocketUtils.parseMessage.mockResolvedValue({
-          newCheckpoint: {
-            checkpoint: JSON.stringify(mockCheckpoint),
-            status: 'running',
-            goal: 'test goal',
-          },
-        });
-
-        const result = await processWorkflowMessage(mockEvent, null);
+        const result = processWorkflowMessage(makeEvent(action), null);
 
         expect(result).toEqual({
           messages: [
@@ -544,7 +544,7 @@ describe('workflow_utils', () => {
         });
       });
 
-      it('correctly sets message IDs on the sequential messages', async () => {
+      it('correctly sets message IDs on sequential messages', () => {
         const mockMessageFirstPass = {
           content: 'Hello',
           role: 'user',
@@ -564,36 +564,11 @@ describe('workflow_utils', () => {
           message_id: 2,
         };
 
-        const mockCheckpoint = (messages) => {
-          return {
-            checkpoint: JSON.stringify({
-              channel_values: {
-                ui_chat_log: messages,
-              },
-            }),
-            status: 'running',
-            goal: 'test goal',
-          };
-        };
+        const makeCheckpointEvent = (messages) =>
+          makeEvent(makeCheckpointAction({ channel_values: { ui_chat_log: messages } }));
 
-        // We build the realistic iterative checkpoint events behavior
-        websocketUtils.parseMessage
-          .mockResolvedValueOnce({
-            newCheckpoint: mockCheckpoint([mockMessageFirstPass]),
-          })
-          .mockResolvedValueOnce({
-            newCheckpoint: mockCheckpoint([mockMessageFirstPass, mockMessageSecondPass]),
-          })
-          .mockResolvedValueOnce({
-            newCheckpoint: mockCheckpoint([
-              mockMessageFirstPass,
-              mockMessageSecondPass,
-              mockMessageThirdPass,
-            ]),
-          });
-
-        // First pass - user message is included
-        let result = await processWorkflowMessage(mockEvent, null);
+        // First pass – user message is included
+        let result = processWorkflowMessage(makeCheckpointEvent([mockMessageFirstPass]), null);
         let { lastProcessedMessageId } = result;
         expect(result).toEqual({
           messages: [
@@ -608,8 +583,11 @@ describe('workflow_utils', () => {
           lastProcessedMessageId: mockMessageFirstPass.message_id,
         });
 
-        // Second pass - returns all messages from the last processed message onwards
-        result = await processWorkflowMessage(mockEvent, lastProcessedMessageId);
+        // Second pass – returns messages from last processed message onwards
+        result = processWorkflowMessage(
+          makeCheckpointEvent([mockMessageFirstPass, mockMessageSecondPass]),
+          lastProcessedMessageId,
+        );
         ({ lastProcessedMessageId } = result);
         expect(result).toEqual({
           messages: [
@@ -629,8 +607,11 @@ describe('workflow_utils', () => {
           lastProcessedMessageId: mockMessageSecondPass.message_id,
         });
 
-        // Third pass - returns messages from the last processed message onwards (agent + tool)
-        result = await processWorkflowMessage(mockEvent, lastProcessedMessageId);
+        // Third pass – returns messages from last processed message onwards (agent + tool)
+        result = processWorkflowMessage(
+          makeCheckpointEvent([mockMessageFirstPass, mockMessageSecondPass, mockMessageThirdPass]),
+          lastProcessedMessageId,
+        );
         expect(result).toEqual({
           messages: [
             {

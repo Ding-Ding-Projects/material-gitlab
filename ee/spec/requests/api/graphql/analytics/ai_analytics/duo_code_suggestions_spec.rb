@@ -125,7 +125,10 @@ RSpec.describe '(Group|Project|Organization).analytics.duoCodeSuggestions', :cli
   let_it_be(:project1) { create(:project, group: group) }
   let_it_be(:project2) { create(:project, group: group2) }
 
-  let_it_be(:current_user) { create(:user, reporter_of: [group, group2, group3, other_organization_group]) }
+  let_it_be(:current_user) do
+    create(:user, organization: organization, reporter_of: [group, group2, group3, other_organization_group])
+  end
+
   let_it_be(:partial_member) { create(:user, reporter_of: group) }
   let_it_be(:guest) { create(:user, guest_of: [group, group2]) }
   let_it_be(:admin) { create(:admin) }
@@ -147,11 +150,12 @@ RSpec.describe '(Group|Project|Organization).analytics.duoCodeSuggestions', :cli
   end
 
   before do
+    stub_feature_flags(aggregation_engine_request_limits: false)
     stub_licensed_features(ai_analytics: true)
     allow(Gitlab::ClickHouse).to receive(:globally_enabled_for_analytics?).and_return(true)
 
     events_data = suggestions_data.flat_map do |s|
-      namespace_path = s[:project].project_namespace.traversal_path(with_organization: false)
+      traversal_path = s[:project].project_namespace.traversal_path(with_organization: true)
       extras = {
         unique_tracking_id: s[:uid],
         language: s[:language],
@@ -166,7 +170,7 @@ RSpec.describe '(Group|Project|Organization).analytics.duoCodeSuggestions', :cli
           user_id: s[:user_id],
           event: shown_event,
           timestamp: s[:shown_at],
-          namespace_path: namespace_path,
+          traversal_path: traversal_path,
           extras: extras
         }
       end
@@ -176,7 +180,7 @@ RSpec.describe '(Group|Project|Organization).analytics.duoCodeSuggestions', :cli
           user_id: s[:user_id],
           event: accepted_event,
           timestamp: s[:accepted_at],
-          namespace_path: namespace_path,
+          traversal_path: traversal_path,
           extras: extras
         }
       end
@@ -186,7 +190,7 @@ RSpec.describe '(Group|Project|Organization).analytics.duoCodeSuggestions', :cli
           user_id: s[:user_id],
           event: rejected_event,
           timestamp: s[:rejected_at],
-          namespace_path: namespace_path,
+          traversal_path: traversal_path,
           extras: extras
         }
       end
@@ -207,8 +211,6 @@ RSpec.describe '(Group|Project|Organization).analytics.duoCodeSuggestions', :cli
     args.blank? ? '' : "(#{args})"
   end
 
-  # Builds an organization-rooted query for the organization-specific tests
-  # where the requested sources vary per example.
   def build_query(
     group_full_paths_argument = nil, project_full_paths_argument: nil, engine_arguments: '',
     aggregated_fields: 'nodes { totalCount }')
@@ -292,6 +294,8 @@ RSpec.describe '(Group|Project|Organization).analytics.duoCodeSuggestions', :cli
                       usersCount
                       acceptanceRate
                       suggestionSizeSum
+                      acceptedSuggestionSize: suggestionSizeSum(status: "accepted")
+                      shownSuggestionSize: suggestionSizeSum(status: "shown")
                       acceptedCount
                       rejectedCount
                       shownCount
@@ -324,6 +328,8 @@ RSpec.describe '(Group|Project|Organization).analytics.duoCodeSuggestions', :cli
           'usersCount' => 1,
           'acceptanceRate' => 0.0,
           'suggestionSizeSum' => 55,
+          'acceptedSuggestionSize' => 0,
+          'shownSuggestionSize' => 55,
           'acceptedCount' => 0,
           'rejectedCount' => 1,
           'shownCount' => 2
@@ -340,6 +346,8 @@ RSpec.describe '(Group|Project|Organization).analytics.duoCodeSuggestions', :cli
           'usersCount' => 1,
           'acceptanceRate' => 1.0,
           'suggestionSizeSum' => 20,
+          'acceptedSuggestionSize' => 20,
+          'shownSuggestionSize' => 20,
           'acceptedCount' => 1,
           'rejectedCount' => 0,
           'shownCount' => 1
@@ -356,6 +364,8 @@ RSpec.describe '(Group|Project|Organization).analytics.duoCodeSuggestions', :cli
           'usersCount' => 1,
           'acceptanceRate' => 0.0,
           'suggestionSizeSum' => 15,
+          'acceptedSuggestionSize' => 0,
+          'shownSuggestionSize' => 15,
           'acceptedCount' => 0,
           'rejectedCount' => 0,
           'shownCount' => 1
@@ -425,6 +435,8 @@ RSpec.describe '(Group|Project|Organization).analytics.duoCodeSuggestions', :cli
                       usersCount
                       acceptanceRate
                       suggestionSizeSum
+                      acceptedSuggestionSize: suggestionSizeSum(status: "accepted")
+                      shownSuggestionSize: suggestionSizeSum(status: "shown")
                       acceptedCount
                       rejectedCount
                       shownCount
@@ -450,6 +462,8 @@ RSpec.describe '(Group|Project|Organization).analytics.duoCodeSuggestions', :cli
           'usersCount' => 3,
           'acceptanceRate' => be_within(0.01).of(0.5),
           'suggestionSizeSum' => 225,
+          'acceptedSuggestionSize' => 120,
+          'shownSuggestionSize' => 225,
           'acceptedCount' => 4,
           'rejectedCount' => 2,
           'shownCount' => 8
@@ -580,6 +594,15 @@ RSpec.describe '(Group|Project|Organization).analytics.duoCodeSuggestions', :cli
 
     it_behaves_like 'duoCodeSuggestions query'
     it_behaves_like 'reports inaccessible sources'
+    it_behaves_like 'an aggregation engine that does not require Siphon' do
+      let(:siphon_query) { minimal_query }
+    end
+
+    it_behaves_like 'an aggregation engine authorizing granular tokens',
+      :duo_code_suggestions, :read_pro_ai_analytics, :read_group do
+      let(:boundary_object) { group }
+      let(:engine_query) { minimal_query }
+    end
 
     context 'when requesting projects within the group' do
       let(:scope_arguments) { %(descendantsScope: { projectFullPaths: #{full_paths_argument(project1)} }) }
@@ -614,6 +637,12 @@ RSpec.describe '(Group|Project|Organization).analytics.duoCodeSuggestions', :cli
 
     it_behaves_like 'duoCodeSuggestions query'
     it_behaves_like 'reports inaccessible sources'
+
+    it_behaves_like 'an aggregation engine authorizing granular tokens',
+      :duo_code_suggestions, :read_pro_ai_analytics, :read_project do
+      let(:boundary_object) { project1 }
+      let(:engine_query) { minimal_query }
+    end
 
     context 'when passing source arguments' do
       let(:scope_arguments) { %(descendantsScope: { projectFullPaths: #{full_paths_argument(project1)} }) }
@@ -931,19 +960,27 @@ RSpec.describe '(Group|Project|Organization).analytics.duoCodeSuggestions', :cli
     describe 'source arguments validation' do
       let(:max_sources) { ::Types::Analytics::Aggregation::ScopeInputType::MAX_SOURCES }
 
-      it 'requires at least one of groupFullPaths or projectFullPaths' do
+      it 'aggregates the top-level groups of the organization where the user can read analytics' do
         post_graphql(build_query, current_user: current_user)
 
-        expect(graphql_errors).to match(
-          [hash_including('message' => 'at least one of the groupFullPaths or projectFullPaths arguments is required')]
-        )
+        expect(graphql_errors).to be_nil
+        expect(aggregated_data['nodes']).to eq([{ 'totalCount' => 9 }])
       end
 
-      it 'rejects empty groupFullPaths and projectFullPaths lists' do
+      it 'treats empty groupFullPaths and projectFullPaths lists as no sources' do
         post_graphql(build_query('[]', project_full_paths_argument: '[]'), current_user: current_user)
 
+        expect(graphql_errors).to be_nil
+        expect(aggregated_data['nodes']).to eq([{ 'totalCount' => 9 }])
+      end
+
+      it 'reports users without accessible top-level groups' do
+        user = create(:user).tap { |u| create(:organization_user, organization: organization, user: u) }
+
+        post_graphql(build_query, current_user: user)
+
         expect(graphql_errors).to match(
-          [hash_including('message' => 'at least one of the groupFullPaths or projectFullPaths arguments is required')]
+          [hash_including('message' => /No top-level groups with accessible analytics found/)]
         )
       end
 
@@ -981,6 +1018,41 @@ RSpec.describe '(Group|Project|Organization).analytics.duoCodeSuggestions', :cli
           )
         end.not_to exceed_query_limit(control)
       end
+    end
+  end
+
+  describe 'negative filters' do
+    let(:query) do
+      <<~QUERY
+        query {
+          group(fullPath: "#{group.full_path}") {
+            analytics {
+              all: duoCodeSuggestions {
+                aggregated { nodes { totalCount } }
+              }
+              ruby: duoCodeSuggestions(language: ["ruby"]) {
+                aggregated { nodes { totalCount } }
+              }
+              notRuby: duoCodeSuggestions(languageNot: ["ruby"]) {
+                aggregated { nodes { totalCount } }
+              }
+            }
+          }
+        }
+      QUERY
+    end
+
+    it 'returns the complement of the matching inclusion filter', :aggregate_failures do
+      post_graphql(query, current_user: current_user)
+
+      expect(graphql_errors).to be_nil
+
+      analytics = graphql_data.dig('group', 'analytics')
+      count = ->(key) { analytics.dig(key, 'aggregated', 'nodes').first['totalCount'] }
+
+      expect(count.call('all')).to eq(8)
+      expect(count.call('ruby')).to eq(3)
+      expect(count.call('notRuby')).to eq(5)
     end
   end
 end

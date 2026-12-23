@@ -2,10 +2,24 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::Logger, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::Logger, feature_category: :ai_catalog_curation do
   subject(:logger) { described_class.new('/dev/null') }
 
-  it_behaves_like 'a json logger', { 'feature_category' => 'workflow_catalog' }
+  it_behaves_like 'a json logger', { 'feature_category' => 'ai_catalog_curation' }
+
+  describe '.build', :request_store do
+    it 'returns a separate instance for each call in the same request, writing to the same log device',
+      :aggregate_failures do
+      first = described_class.build
+      second = described_class.build
+
+      first.context(klass: 'FirstClass')
+
+      expect(second).not_to be(first)
+      expect(second.default_attributes).to include(Labkit::Fields::CLASS_NAME => nil)
+      expect(second.instance_variable_get(:@logdev)).to be(first.instance_variable_get(:@logdev))
+    end
+  end
 
   describe '#context' do
     let_it_be(:klass) { 'MyClass' }
@@ -39,14 +53,9 @@ RSpec.describe Ai::Catalog::Logger, feature_category: :workflow_catalog do
   end
 
   describe '#default_attributes' do
-    # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-    # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-    # subject, or an in-memory mutation that survives reload/refind). Do not
-    # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-    # (see gitlab-org/gitlab#602925).
-    let_it_be(:item, freeze: false) { create(:ai_catalog_item, id: 1) }
-    let_it_be(:version, freeze: false) do
-      create(:ai_catalog_item_version, id: 3, schema_version: 1, version: '1.2.0', item: item)
+    let_it_be_with_reload(:item) { create(:ai_catalog_item) }
+    let_it_be_with_reload(:version) do
+      create(:ai_catalog_item_version, schema_version: 1, version: '1.2.0', item: item)
     end
 
     let_it_be(:consumer) do
@@ -60,12 +69,12 @@ RSpec.describe Ai::Catalog::Logger, feature_category: :workflow_catalog do
       logger.context(klass: 'MyClass', item: item, version: version, consumer: consumer)
 
       is_expected.to eq({
-        feature_category: :workflow_catalog,
+        feature_category: :ai_catalog_curation,
         Labkit::Fields::CLASS_NAME => 'MyClass',
-        item_id: 1,
+        item_id: item.id,
         item_project_id: item.project_id,
         item_item_type: item.item_type,
-        version_id: 3,
+        version_id: version.id,
         version_schema_version: 1,
         version_version: '1.2.0',
         consumer_id: 4,
@@ -96,6 +105,20 @@ RSpec.describe Ai::Catalog::Logger, feature_category: :workflow_catalog do
 
       is_expected.to include(version_id: version.id)
     end
+
+    it 'derives item and version from a consumer set by a later call' do
+      other_item = build_stubbed(:ai_catalog_item)
+      other_version = build_stubbed(:ai_catalog_item_version, item: other_item)
+      other_consumer = build_stubbed(:ai_catalog_item_consumer, item: other_item)
+      allow(item).to receive(:resolve_version).and_return(version)
+      allow(other_item).to receive(:resolve_version).and_return(other_version)
+
+      logger.context(consumer: consumer)
+      logger.default_attributes
+      logger.context(consumer: other_consumer)
+
+      is_expected.to include(item_id: other_item.id, version_id: other_version.id)
+    end
   end
 
   describe 'logging methods' do
@@ -122,7 +145,7 @@ RSpec.describe Ai::Catalog::Logger, feature_category: :workflow_catalog do
           log.send(level, message: 'Test message', extra: 'foo')
 
           log_entry = Gitlab::Json.safe_parse(output.string)
-          expect(log_entry['feature_category']).to eq('workflow_catalog')
+          expect(log_entry['feature_category']).to eq('ai_catalog_curation')
           expect(log_entry['class_name']).to eq('MyClass')
           expect(log_entry['item_id']).to eq(10)
           expect(log_entry['item_project_id']).to eq(20)

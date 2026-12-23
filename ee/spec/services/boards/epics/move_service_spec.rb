@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Boards::Epics::MoveService do
+RSpec.describe Boards::Epics::MoveService, feature_category: :planning_views do
   describe '#execute' do
     let_it_be(:user) { create(:user) }
     let_it_be(:group) { create(:group) }
@@ -29,11 +29,11 @@ RSpec.describe Boards::Epics::MoveService do
       stub_licensed_features(epics: true)
     end
 
-    subject { described_class.new(group, user, params).execute(epic) }
+    subject(:move_epic) { described_class.new(group, user, params).execute(epic) }
 
     context 'when user does not have permissions to move an epic' do
       it 'does not close the epic' do
-        expect { subject }.not_to change { epic.state }
+        expect { move_epic }.not_to change { epic.state }
       end
     end
 
@@ -44,27 +44,27 @@ RSpec.describe Boards::Epics::MoveService do
 
       context 'when moving an epic between lists' do
         context 'when moving the epic from backlog' do
-          context 'to a labeled list' do
+          context 'when moving to a labeled list' do
             let(:to_list) { development_list }
 
             it 'keeps the epic opened and adds the labels' do
-              expect { subject }.not_to change { epic.state }
+              expect { move_epic }.not_to change { epic.state }
 
               expect(epic.labels).to eq([development])
             end
           end
 
-          context 'to the closed list' do
+          context 'when moving to the closed list' do
             it 'closes the epic' do
-              expect { subject }.to change { epic.state }.from('opened').to('closed')
+              expect { move_epic }.to change { epic.state }.from('opened').to('closed')
             end
           end
 
-          context 'to the closed list in another board' do
+          context 'when moving to the closed list in another board' do
             let(:to_list) { other_board_list }
 
             it 'does not close the epic' do
-              expect { subject }.not_to change { epic.state }
+              expect { move_epic }.not_to change { epic.state }
             end
           end
         end
@@ -76,25 +76,25 @@ RSpec.describe Boards::Epics::MoveService do
 
           let(:from_list) { development_list }
 
-          context 'to another labeled list' do
+          context 'when moving to another labeled list' do
             let(:to_list) { testing_list }
 
             it 'changes the labels' do
-              subject
+              move_epic
 
               expect(epic.labels).to match_array([testing, no_board_label])
             end
           end
 
-          context 'to the closed list' do
+          context 'when moving to the closed list' do
             let(:to_list) { closed }
 
             it 'closes the epic' do
-              expect { subject }.to change { epic.state }.from('opened').to('closed')
+              expect { move_epic }.to change { epic.state }.from('opened').to('closed')
             end
 
             it 'removes the board labels from the epic' do
-              subject
+              move_epic
 
               expect(epic.labels).to eq([no_board_label])
             end
@@ -135,7 +135,7 @@ RSpec.describe Boards::Epics::MoveService do
             end
 
             it 'raises an error' do
-              expect { subject }.to raise_error(ActiveRecord::RecordNotFound)
+              expect { move_epic }.to raise_error(ActiveRecord::RecordNotFound)
             end
           end
         end
@@ -148,7 +148,7 @@ RSpec.describe Boards::Epics::MoveService do
             end
 
             it 'moves the epic' do
-              subject
+              move_epic
 
               expect(epic_relative_position(epic)).to be > epic_relative_position(epic2)
             end
@@ -160,7 +160,7 @@ RSpec.describe Boards::Epics::MoveService do
             end
 
             it 'moves the epic' do
-              subject
+              move_epic
 
               expect(epic_relative_position(epic)).to be > epic_relative_position(epic1)
             end
@@ -172,7 +172,7 @@ RSpec.describe Boards::Epics::MoveService do
             end
 
             it 'moves the epic' do
-              subject
+              move_epic
 
               expect(epic_relative_position(epic)).to be < epic_relative_position(epic3)
             end
@@ -187,7 +187,7 @@ RSpec.describe Boards::Epics::MoveService do
               let(:position_in_list) { 4 }
 
               it 'moves the epic' do
-                subject
+                move_epic
 
                 expect(epic_relative_position(epic)).to be > epic_relative_position(epic3)
                 expect(epic_relative_position(epic)).to be > epic_relative_position(epic2)
@@ -199,7 +199,7 @@ RSpec.describe Boards::Epics::MoveService do
               let(:position_in_list) { 0 }
 
               it 'moves the epic' do
-                subject
+                move_epic
 
                 expect(epic_relative_position(epic)).to be < epic_relative_position(epic3)
               end
@@ -209,7 +209,7 @@ RSpec.describe Boards::Epics::MoveService do
               let(:position_in_list) { -1 }
 
               it 'moves the epic' do
-                subject
+                move_epic
 
                 expect(epic_relative_position(epic)).to be > epic_relative_position(epic1)
               end
@@ -231,7 +231,7 @@ RSpec.describe Boards::Epics::MoveService do
           end
         end
 
-        context 'during a movement to another list' do
+        context 'when moving to another list' do
           before do
             epic.labels = [development]
           end
@@ -250,7 +250,7 @@ RSpec.describe Boards::Epics::MoveService do
         end
       end
 
-      context 'service calls' do
+      context 'with service calls' do
         let(:reposition_service) { instance_double(Boards::Epics::RepositionService) }
         let(:update_service) { instance_double(::WorkItems::LegacyEpics::UpdateService) }
         let(:service_result) { ServiceResponse.success }
@@ -263,7 +263,7 @@ RSpec.describe Boards::Epics::MoveService do
           allow(update_service).to receive(:execute).and_return(service_result)
         end
 
-        context 'RepositionService' do
+        context 'for RepositionService' do
           it 'always calls RepositionService regardless of params' do
             expect(Boards::Epics::RepositionService).to receive(:new).with(
               epic: epic,
@@ -272,7 +272,7 @@ RSpec.describe Boards::Epics::MoveService do
             )
             expect(reposition_service).to receive(:execute)
 
-            subject
+            move_epic
           end
 
           context 'when moving between different lists with labels' do
@@ -287,12 +287,12 @@ RSpec.describe Boards::Epics::MoveService do
               )
               expect(reposition_service).to receive(:execute)
 
-              subject
+              move_epic
             end
           end
         end
 
-        context 'UpdateService conditional calling' do
+        context 'for UpdateService conditional calling' do
           context 'when params require UpdateService' do
             context 'when moving to a list that triggers label changes' do
               let(:from_list) { backlog }
@@ -306,7 +306,7 @@ RSpec.describe Boards::Epics::MoveService do
                 )
                 expect(update_service).to receive(:execute).with(epic)
 
-                subject
+                move_epic
               end
             end
 
@@ -322,7 +322,7 @@ RSpec.describe Boards::Epics::MoveService do
                 )
                 expect(update_service).to receive(:execute).with(epic)
 
-                subject
+                move_epic
               end
             end
 
@@ -342,7 +342,7 @@ RSpec.describe Boards::Epics::MoveService do
                 )
                 expect(update_service).to receive(:execute).with(epic)
 
-                subject
+                move_epic
               end
             end
           end
@@ -356,7 +356,7 @@ RSpec.describe Boards::Epics::MoveService do
               it 'does not call UpdateService' do
                 expect(::WorkItems::LegacyEpics::UpdateService).not_to receive(:new)
 
-                subject
+                move_epic
               end
             end
 
@@ -367,7 +367,7 @@ RSpec.describe Boards::Epics::MoveService do
               it 'does not call UpdateService' do
                 expect(::WorkItems::LegacyEpics::UpdateService).not_to receive(:new)
 
-                subject
+                move_epic
               end
             end
           end

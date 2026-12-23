@@ -76,7 +76,7 @@ RSpec.describe 'check.rake', :delete, :silence_stdout, feature_category: :gitaly
     end
 
     context 'when LDAP is enabled' do
-      let(:ldap) { double(:ldap) }
+      let(:ldap) { instance_double(Net::LDAP) }
       let(:adapter) { ldap_adapter('ldapmain', ldap) }
 
       before do
@@ -106,12 +106,12 @@ RSpec.describe 'check.rake', :delete, :silence_stdout, feature_category: :gitaly
       end
 
       it 'sanitizes output' do
-        user = double(dn: 'uid=fake_user1', uid: 'fake_user1')
+        user = instance_double(Gitlab::Auth::Ldap::Person, dn: 'uid=fake_user1', uid: 'fake_user1')
         allow(adapter).to receive(:users).and_return([user])
         stub_env('SANITIZE', 'true')
 
-        expect { subject }.to output(/User output sanitized/).to_stdout
-        expect { subject }.not_to output('fake_user1').to_stdout
+        expect { subject }
+          .to output(a_string_matching(/User output sanitized/).and(exclude('fake_user1'))).to_stdout
       end
     end
   end

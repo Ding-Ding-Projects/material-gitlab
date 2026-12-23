@@ -93,6 +93,65 @@ RSpec.describe VirtualRegistries::Upstreams::Local::CheckService, :aggregate_fai
         message: described_class::ERRORS[:file_not_found_on_upstreams].message
     end
 
+    context 'with a matching file without md5' do
+      before do
+        ::Packages::PackageFile.id_in(top_level_package_file.id).update_all(file_md5: nil)
+      end
+
+      context 'with a following upstream' do
+        let(:upstreams) { [top_level_project_upstream, subproject_upstream] }
+
+        it 'logs the error, skips the upstream and returns the following one' do
+          expect(Gitlab::ErrorTracking).to receive(:log_exception).with(
+            an_instance_of(ArgumentError).and(having_attributes(message: "Md5 can't be blank")),
+            upstream_id: top_level_project_upstream.id,
+            package_file_id: top_level_package_file.id
+          )
+
+          expect(execute).to be_success
+          expect(execute[:upstream]).to eq(subproject_upstream)
+          expect(execute[:local_file]).to have_attributes(
+            raw_file_id: subproject_package_file.id,
+            md5: subproject_package_file.file_md5
+          )
+        end
+      end
+
+      context 'without a following upstream' do
+        let(:upstreams) { [top_level_project_upstream] }
+
+        it_behaves_like 'returning an error service response',
+          message: 'File not found on any upstream',
+          reason: :file_not_found_on_upstreams
+      end
+
+      context 'in FIPS mode', :fips_mode do
+        let(:upstreams) { [top_level_project_upstream, subproject_upstream] }
+
+        it 'returns the upstream with the file without md5' do
+          expect(Gitlab::ErrorTracking).not_to receive(:log_exception)
+
+          expect(execute).to be_success
+          expect(execute[:upstream]).to eq(top_level_project_upstream)
+          expect(execute[:local_file]).to have_attributes(raw_file_id: top_level_package_file.id, md5: nil)
+        end
+      end
+    end
+
+    context 'when the file lookup raises an ArgumentError' do
+      let(:upstreams) { [top_level_project_upstream, subproject_upstream] }
+
+      before do
+        allow_next_instance_of(::Packages::Maven::GroupsAndProjectsPackageFilesFinder) do |finder|
+          allow(finder).to receive(:execute).and_raise(ArgumentError, 'lookup failed')
+        end
+      end
+
+      it 'raises the error instead of treating it as a miss' do
+        expect { execute }.to raise_error(ArgumentError, 'lookup failed')
+      end
+    end
+
     context 'with a not found finder instance' do
       let(:upstreams) { [top_level_group_upstream] }
 

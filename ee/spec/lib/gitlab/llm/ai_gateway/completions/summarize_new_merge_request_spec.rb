@@ -2,7 +2,14 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::AiGateway::Completions::SummarizeNewMergeRequest, feature_category: :duo_code_review do
+RSpec.describe Gitlab::Llm::AiGateway::Completions::SummarizeNewMergeRequest, feature_category: :dap_code_review do
+  before do
+    # The model definitions are not available here, so a pinned model is sent as is. The ModelMetadata spec covers a
+    # pinned model that the definitions no longer list.
+    allow(::Ai::ModelSelection::ModelDefinitions).to receive(:fetch)
+      .and_return(::Ai::ModelSelection::ModelDefinitions.new(ServiceResponse.error(message: 'Not available')))
+  end
+
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project, :repository) }
   let(:prompt_class) { Gitlab::Llm::Templates::SummarizeNewMergeRequest }
@@ -101,6 +108,46 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::SummarizeNewMergeRequest, fe
       end
 
       it_behaves_like 'makes AI request and publishes response'
+    end
+
+    context 'when source_project_id is a project other than the resource' do
+      let_it_be(:other_project) { create(:project, :repository) }
+
+      let(:options) do
+        {
+          source_branch: 'feature',
+          target_branch: project.default_branch,
+          source_project_id: other_project.id
+        }
+      end
+
+      before do
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?)
+          .with(user, :create_merge_request_from, other_project).and_return(can_create_merge_request_from)
+      end
+
+      context 'when the user can create a merge request from it' do
+        let(:can_create_merge_request_from) { true }
+
+        it 'extracts the diff from that project' do
+          expect(Gitlab::Llm::Utils::MergeRequestTool)
+            .to receive(:extract_diff).with(hash_including(source_project: other_project)).and_return(nil)
+
+          summarize_new_merge_request
+        end
+      end
+
+      context 'when the user cannot create a merge request from it' do
+        let(:can_create_merge_request_from) { false }
+
+        it 'extracts the diff from the resource' do
+          expect(Gitlab::Llm::Utils::MergeRequestTool)
+            .to receive(:extract_diff).with(hash_including(source_project: project)).and_return(nil)
+
+          summarize_new_merge_request
+        end
+      end
     end
   end
 

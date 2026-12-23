@@ -195,7 +195,7 @@ describe('FrameworkInfoDrawer component', () => {
         expect(findFrameworkCopyIdButton().text()).toBe('Copy ID');
       });
 
-      it('calls copyFrameworkIdToClipboard method when copy button is clicked', async () => {
+      it('copies the framework ID to the clipboard on copy button click', async () => {
         await findFrameworkCopyIdButton().vm.$emit('click');
         await waitForPromises();
         expect(copyToClipboard).toHaveBeenCalledWith('1');
@@ -261,7 +261,7 @@ describe('FrameworkInfoDrawer component', () => {
             defaultFramework.projects.nodes[0].name,
           );
           expect(findProjectsLinks().at(0).attributes('href')).toBe(
-            defaultFramework.projects.nodes[0].webUrl,
+            defaultFramework.projects.nodes[0].webPath,
           );
         });
 
@@ -273,8 +273,7 @@ describe('FrameworkInfoDrawer component', () => {
               id: `gid://gitlab/Project/${node.id}-page-2`,
             }));
 
-          beforeEach(() => {});
-          it('renders when we have next page in list', () => {
+          it('renders the button for a list with a next page', () => {
             expect(findLoadMoreButton().exists()).toBe(true);
           });
 
@@ -291,24 +290,29 @@ describe('FrameworkInfoDrawer component', () => {
             );
           });
 
-          it('does not render when we do not have next page', async () => {
-            secondPageResponse.namespace.projects.pageInfo.hasNextPage = false;
+          describe('when the list has no next page', () => {
+            beforeEach(async () => {
+              secondPageResponse.namespace.projects.pageInfo.hasNextPage = false;
 
-            createComponent({
-              projectsInNamespaceResolverMock: jest.fn().mockResolvedValue({
-                data: secondPageResponse,
-              }),
-              props: {
-                groupPath: GROUP_PATH,
-                rootAncestor: {
-                  path: GROUP_PATH,
+              createComponent({
+                projectsInNamespaceResolverMock: jest.fn().mockResolvedValue({
+                  data: secondPageResponse,
+                }),
+                props: {
+                  groupPath: GROUP_PATH,
+                  rootAncestor: {
+                    path: GROUP_PATH,
+                  },
+                  framework: defaultFramework,
                 },
-                framework: defaultFramework,
-              },
+              });
+
+              await waitForPromises();
             });
 
-            await waitForPromises();
-            expect(findLoadMoreButton().exists()).toBe(false);
+            it('does not render the button', () => {
+              expect(findLoadMoreButton().exists()).toBe(false);
+            });
           });
         });
       });
@@ -370,7 +374,7 @@ describe('FrameworkInfoDrawer component', () => {
       expect(findRequirementsCount().text()).toBe(EXPECTED_REQUIREMENTS_COUNT.toString());
     });
 
-    it('renders the requirements accordion when requirements exist', () => {
+    it('renders the requirements accordion', () => {
       const accordion = findRequirementsAccordion();
       expect(accordion.exists()).toBe(true);
     });
@@ -414,7 +418,7 @@ describe('FrameworkInfoDrawer component', () => {
       expect(copyControlIdButton.at(0).text()).toBe('Copy ID');
     });
 
-    it('calls copyControlIdToClipboard method when copy button is clicked', async () => {
+    it('copies the control ID to the clipboard on copy button click', async () => {
       await findCopyControlIdButton().at(0).vm.$emit('click');
       await waitForPromises();
       expect(copyToClipboard).toHaveBeenCalledWith('3');
@@ -428,19 +432,23 @@ describe('FrameworkInfoDrawer component', () => {
   });
 
   describe('requirements loading state', () => {
-    it('shows loading icon when controls are being fetched', () => {
-      createComponent({
-        props: {
-          groupPath: GROUP_PATH,
-          rootAncestor: {
-            path: GROUP_PATH,
+    describe('when controls are being fetched', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            groupPath: GROUP_PATH,
+            rootAncestor: {
+              path: GROUP_PATH,
+            },
+            framework: defaultFramework,
           },
-          framework: defaultFramework,
-        },
-        complianceRequirementControlsResolverMock: pendingPromiseMock,
+          complianceRequirementControlsResolverMock: pendingPromiseMock,
+        });
       });
 
-      expect(findRequirementsCount().findComponent(GlLoadingIcon).exists()).toBe(true);
+      it('shows loading icon', () => {
+        expect(findRequirementsCount().findComponent(GlLoadingIcon).exists()).toBe(true);
+      });
     });
   });
 
@@ -521,38 +529,46 @@ describe('FrameworkInfoDrawer component', () => {
       );
     });
 
-    it('shows additional info when user does not have access to top-level group', () => {
-      createComponent({
-        props: {
-          groupPath: `${GROUP_PATH}/child`,
-          rootAncestor: {
-            path: GROUP_PATH,
-            webUrl: `/web/${GROUP_PATH}`,
-            name: 'Root',
+    describe('when user does not have access to top-level group', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            groupPath: `${GROUP_PATH}/child`,
+            rootAncestor: {
+              path: GROUP_PATH,
+              webUrl: `/web/${GROUP_PATH}`,
+              name: 'Root',
+            },
+            framework: defaultFramework,
           },
-          framework: defaultFramework,
-        },
-        provide: { canAccessRootAncestorComplianceCenter: false },
+          provide: { canAccessRootAncestorComplianceCenter: false },
+        });
       });
 
-      expect(findPopover().text()).toMatchInterpolatedText(
-        'You must have the Owner role for the top-level group Root',
-      );
+      it('shows additional info', () => {
+        expect(findPopover().text()).toMatchInterpolatedText(
+          'You must have the Owner role for the top-level group Root',
+        );
+      });
     });
   });
 
-  it('does not render associated projects when they are not provided', () => {
-    createComponent({
-      props: {
-        groupPath: GROUP_PATH,
-        rootAncestor: {
-          path: GROUP_PATH,
+  describe('when associated projects are not provided', () => {
+    beforeEach(() => {
+      createComponent({
+        props: {
+          groupPath: GROUP_PATH,
+          rootAncestor: {
+            path: GROUP_PATH,
+          },
+          framework: { ...defaultFramework, projects: null },
         },
-        framework: { ...defaultFramework, projects: null },
-      },
+      });
     });
 
-    expect(findProjectsTitle().exists()).toBe(false);
+    it('does not render associated projects', () => {
+      expect(findProjectsTitle().exists()).toBe(false);
+    });
   });
 
   describe('framework watcher functionality', () => {
@@ -582,7 +598,7 @@ describe('FrameworkInfoDrawer component', () => {
       });
     });
 
-    it('resets projects display when framework changes', async () => {
+    it('resets projects display on framework change', async () => {
       createComponent({
         projectsInNamespaceResolverMock,
         props: {
@@ -620,7 +636,7 @@ describe('FrameworkInfoDrawer component', () => {
       );
     });
 
-    it('maintains projects display when the same framework is set', async () => {
+    it('maintains projects display on setting the same framework', async () => {
       createComponent({
         projectsInNamespaceResolverMock,
         props: {
@@ -767,21 +783,25 @@ describe('FrameworkInfoDrawer component', () => {
       expect(sortedRequirements[2].name).toBe('Requirement 3');
     });
 
-    it('returns empty array when requirements are not provided', () => {
-      createComponent({
-        props: {
-          groupPath: GROUP_PATH,
-          rootAncestor: {
-            path: GROUP_PATH,
+    describe('when requirements are not provided', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            groupPath: GROUP_PATH,
+            rootAncestor: {
+              path: GROUP_PATH,
+            },
+            framework: {
+              ...defaultFramework,
+              complianceRequirements: { nodes: null },
+            },
           },
-          framework: {
-            ...defaultFramework,
-            complianceRequirements: { nodes: null },
-          },
-        },
+        });
       });
 
-      expect(wrapper.vm.orderedRequirements).toEqual([]);
+      it('returns empty array', () => {
+        expect(wrapper.vm.orderedRequirements).toEqual([]);
+      });
     });
   });
 });

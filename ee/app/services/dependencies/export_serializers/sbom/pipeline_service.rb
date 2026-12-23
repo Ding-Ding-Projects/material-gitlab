@@ -29,7 +29,10 @@ module Dependencies
         end
 
         def serializer_service
-          @service ||= ::Sbom::ExportSerializers::JsonService.new(merged_report)
+          @service ||= ::Sbom::ExportSerializers::JsonService.new(
+            merged_report,
+            separate_component_group_and_name: dependency_list_export.separate_component_group_and_name?
+          )
         end
 
         def merged_report

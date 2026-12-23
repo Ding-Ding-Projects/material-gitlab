@@ -140,7 +140,7 @@ RSpec.describe NotificationSetting do
           subject.update!(failed_pipeline: column)
         end
 
-        it do
+        it 'returns true unless the column is false' do
           expect(subject.event_enabled?(:failed_pipeline)).to eq(expected)
         end
       end
@@ -160,7 +160,7 @@ RSpec.describe NotificationSetting do
           subject.update!(fixed_pipeline: column)
         end
 
-        it do
+        it 'returns true unless the column is false' do
           expect(subject.event_enabled?(:fixed_pipeline)).to eq(expected)
         end
       end

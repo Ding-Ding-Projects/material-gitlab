@@ -1,3 +1,4 @@
+# @feature_category: workspaces
 query getAgentsWithMappingStatus($namespace: ID!) {
   namespace(fullPath: $namespace) {
     id

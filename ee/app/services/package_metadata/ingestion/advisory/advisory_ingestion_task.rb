@@ -6,18 +6,21 @@ module PackageMetadata
       class AdvisoryIngestionTask
         Error = Class.new(StandardError)
 
+        def self.execute(import_data)
+          new(import_data).execute
+        end
+
         def initialize(import_data)
           @import_data = import_data
           @advisory_map = {}
         end
 
-        def self.execute(import_data)
-          new(import_data).execute
-        end
-
         def execute
+          # scan_queued_at is left out so an upsert never clears the marker of a scan that has not run.
           results = PackageMetadata::Advisory.bulk_upsert!(valid_advisories, unique_by: %w[advisory_xid source_xid],
-            returns: %w[advisory_xid source_xid id published_date])
+            returns: %w[advisory_xid source_xid id published_date]) do |attributes|
+            attributes.delete('scan_queued_at')
+          end
 
           map = results.each_with_object({}) do |(advisory_xid, source_xid, id, published_date), acc|
             acc[advisory_xid] = Hashie::Mash.new({

@@ -9,6 +9,7 @@ import SubgroupsQuery from '../../graphql/subgroups.query.graphql';
 import ExpandableGroup from './expandable_group.vue';
 
 export default {
+  name: 'GroupList',
   components: {
     ExpandableGroup,
     GlIntersectionObserver,

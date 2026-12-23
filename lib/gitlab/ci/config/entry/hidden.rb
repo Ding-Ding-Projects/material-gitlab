@@ -14,7 +14,7 @@ module Gitlab
             validates :config, presence: true
           end
 
-          def self.matching?(name, config)
+          def self.matching?(name, _config)
             name.to_s.start_with?('.')
           end
 

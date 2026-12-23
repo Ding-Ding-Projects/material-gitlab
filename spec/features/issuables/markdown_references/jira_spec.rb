@@ -32,41 +32,33 @@ RSpec.describe "Jira", :js, feature_category: :markdown do
     it "creates a link to the referenced issue on the preview" do
       click_button("Preview")
 
-      wait_for_requests
-
       page.within(".md-preview-holder") do
+        expect(page).to have_text("Referencing internal issue")
+
         links_expectations
       end
     end
 
-    it "creates a link to the referenced issue after submit" do
+    it "creates a link to and a note on the referenced issues after submit",
+      :aggregate_failures, :sidekiq_might_not_need_inline do
       click_button("Comment")
-
-      wait_for_requests
 
       page.within("#diff-notes-app") do
+        expect(page).to have_testid("noteable-note-container", text: "Referencing internal issue")
+
         links_expectations
       end
-    end
 
-    it "creates a note on the referenced issues", :sidekiq_might_not_need_inline do
-      click_button("Comment")
+      mention_references = {
+        issue_actual_project => merge_request.to_reference,
+        issue_other_project => merge_request.to_reference(other_project)
+      }
 
-      wait_for_requests
-
-      if referenced_issues.include?(issue_actual_project)
-        visit(issue_path(issue_actual_project))
-
-        page.within('.work-item-notes') do
-          expect(page).to have_content("#{user.name} mentioned in merge request #{merge_request.to_reference}")
-        end
-      end
-
-      if referenced_issues.include?(issue_other_project)
-        visit(issue_path(issue_other_project))
+      mention_references.slice(*referenced_issues).each do |issue, reference|
+        visit(issue_path(issue))
 
         page.within('.work-item-notes') do
-          expect(page).to have_content("#{user.name} mentioned in merge request #{merge_request.to_reference(other_project)}")
+          expect(page).to have_text("#{user.name} mentioned in merge request #{reference}")
         end
       end
     end
@@ -115,7 +107,7 @@ RSpec.describe "Jira", :js, feature_category: :markdown do
   end
 
   context "when internal issues tracker is disabled for the other project" do
-    let_it_be(:other_project) { create(:project, :public, :repository, :issues_disabled) }
+    let_it_be(:other_project) { create(:project, :public, :issues_disabled) }
 
     context "when only internal issues tracker is enabled for the actual project" do
       include_examples "correct references" do
@@ -173,20 +165,14 @@ RSpec.describe "Jira", :js, feature_category: :markdown do
   end
 
   def links_expectations
-    issues.each do |issue|
-      if referenced_issues.include?(issue)
-        expect(page).to have_link(issue.to_reference, href: issue_path(issue))
-      else
-        expect(page).not_to have_link(issue.to_reference, href: issue_path(issue))
-      end
-    end
+    links = issues.map { |issue| [issue.to_reference, issue_path(issue), referenced_issues.include?(issue)] }
+    links << ["JIRA-5", "https://jira.example.com/browse/JIRA-5", jira_referenced]
 
-    if jira_referenced
-      expect(page).to have_link("JIRA-5", href: "https://jira.example.com/browse/JIRA-5")
-    else
-      expect(page).not_to have_link("JIRA-5", href: "https://jira.example.com/browse/JIRA-5")
-    end
+    present_links, absent_links = links.partition(&:last)
 
-    expect(page).not_to have_link("##{non_existing_record_iid}")
+    present_links.each { |text, href| expect(page).to have_link(text, href: href) }
+    absent_links.each { |text, href| expect(page).to have_no_link(text, href: href) }
+
+    expect(page).to have_no_link("##{non_existing_record_iid}")
   end
 end

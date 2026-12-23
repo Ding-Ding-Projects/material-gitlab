@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Projects::Settings::DeployKeysPresenter do
+RSpec.describe Projects::Settings::DeployKeysPresenter, feature_category: :continuous_delivery do
   let_it_be_with_refind(:project) { create(:project) }
   let_it_be(:other_project) { create(:project) }
   let_it_be(:user) { create(:user, maintainer_of: [project, other_project]) }
@@ -48,17 +48,59 @@ RSpec.describe Projects::Settings::DeployKeysPresenter do
         expect(presenter.available_public_keys_size).to eq(1)
       end
     end
+
+    context 'with keys from other organizations' do
+      let_it_be(:isolated_organization) { create(:organization, :isolated) }
+      let_it_be(:isolated_user) { create(:user, organizations: [isolated_organization]) }
+      let_it_be(:isolated_project) do
+        create(:project, organization: isolated_organization, maintainers: isolated_user)
+      end
+
+      let_it_be(:other_isolated_project) do
+        create(:project, organization: isolated_organization, maintainers: isolated_user)
+      end
+
+      let_it_be(:other_organization_project_key) do
+        create(:deploy_key, organization: create(:organization), projects: [other_project, other_isolated_project])
+      end
+
+      let_it_be(:isolated_organization_project_key) do
+        create(:deploy_key, organization: isolated_organization, projects: [other_project, other_isolated_project])
+      end
+
+      let_it_be(:other_organization_public_key) do
+        create(:deploy_key, public: true, organization: create(:organization))
+      end
+
+      let_it_be(:isolated_organization_public_key) do
+        create(:deploy_key, public: true, organization: isolated_organization)
+      end
+
+      it 'excludes keys from isolated organizations', :aggregate_failures do
+        expect(presenter.available_project_keys).to contain_exactly(other_deploy_key, other_organization_project_key)
+        expect(presenter.available_project_keys_size).to eq(2)
+        expect(presenter.available_public_keys).to contain_exactly(public_deploy_key, other_organization_public_key)
+        expect(presenter.available_public_keys_size).to eq(2)
+      end
+
+      context 'when the project organization is isolated' do
+        subject(:presenter) { described_class.new(isolated_project, current_user: isolated_user) }
+
+        it 'returns only keys from the project organization', :aggregate_failures do
+          expect(presenter.available_project_keys).to contain_exactly(isolated_organization_project_key)
+          expect(presenter.available_project_keys_size).to eq(1)
+          expect(presenter.available_public_keys).to contain_exactly(isolated_organization_public_key)
+          expect(presenter.available_public_keys_size).to eq(1)
+        end
+      end
+    end
   end
 
   describe '#enabled_keys' do
-    let!(:deploy_key) { create(:deploy_key, public: true) }
-
-    let!(:deploy_keys_project) do
-      create(:deploy_keys_project, project: project, deploy_key: deploy_key)
-    end
+    let_it_be(:deploy_key) { create(:deploy_key, public: true, projects: [project]) }
 
     it 'returns currently enabled keys' do
-      expect(presenter.enabled_keys).to eq [deploy_keys_project.deploy_key]
+      expect(presenter.enabled_keys).to eq [deploy_key]
     end
 
     it 'does not contain enabled_keys inside available_keys' do
@@ -71,12 +113,7 @@ RSpec.describe Projects::Settings::DeployKeysPresenter do
   end
 
   describe '#available_keys/#available_project_keys' do
-    let(:other_deploy_key) { create(:another_deploy_key) }
-
-    before do
-      project_key = create(:deploy_keys_project, deploy_key: other_deploy_key)
-      project_key.project.add_developer(user)
-    end
+    let_it_be(:other_deploy_key) { create(:another_deploy_key, projects: [other_project]) }
 
     it 'returns the current available_keys' do
       expect(presenter.available_keys).not_to be_empty
@@ -92,20 +129,19 @@ RSpec.describe Projects::Settings::DeployKeysPresenter do
   end
 
   context 'prevent N + 1 queries' do
+    before_all do
+      create_records
+    end
+
     before do
       allow(Ability).to receive(:allowed?).and_return(true)
-
-      create_records
-
-      project.add_maintainer(user)
     end
 
     def create_records
-      other_project = create(:project)
-      other_project.add_maintainer(user)
+      other_project = create(:project, maintainers: user)
 
-      create(:deploy_keys_project, project: project, deploy_key: create(:deploy_key))
-      create(:deploy_keys_project, project: other_project, deploy_key: create(:deploy_key))
+      create(:deploy_key, projects: [project])
+      create(:deploy_key, projects: [other_project])
       create(:deploy_key, public: true)
     end
 

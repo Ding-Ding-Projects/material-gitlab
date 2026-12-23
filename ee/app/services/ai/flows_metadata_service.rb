@@ -30,26 +30,41 @@ module Ai
     # @param project [Project, nil] a project to scope capabilities to. Takes
     #   precedence over `namespace` when both are given, mirroring the REST
     #   `direct_access` endpoint's `project || namespace` precedence.
-    def initialize(current_user:, namespace: nil, project: nil)
+    # @param client_type [Symbol, nil] the calling surface (:cli or :ide).
+    #   Controls which feature flag gates the `duo_developer` capability so
+    #   CLI and IDE rollouts can be managed independently. When nil, falls
+    #   back to duo_cli_default_flow for backwards compatibility.
+    def initialize(current_user:, namespace: nil, project: nil, client_type: nil)
       @current_user = current_user
       @namespace = namespace
       @project = project
+      @client_type = client_type
     end
 
     def execute
       [
         { name: 'job_trace_pagination', metadata: nil },
         { name: 'tool_call_approval_source', metadata: nil },
+        { name: 'incremental_checkpoints', metadata: nil },
+        { name: 'incremental_checkpoints_only', metadata: nil },
+        { name: 'idle_status_event', metadata: nil },
+        # Tells clients that this Workhorse can handle the pull. It's not a grant: Workhorse asks Rails for a session's
+        # workspace agents only when compute_server_capabilities adds this name for that session.
+        { name: 'pull_ai_catalog_items', metadata: nil },
         advanced_search_capability,
-        incremental_checkpoints_capability,
         duo_developer_capability,
+        duo_developer_glab_capability,
+        duo_auto_mode_capability,
+        checkout_code_review_capability,
+        image_response_capability,
+        file_access_policy_capability,
         *dws_capabilities
       ].compact
     end
 
     private
 
-    attr_reader :current_user, :namespace, :project
+    attr_reader :current_user, :namespace, :project, :client_type
 
     def advanced_search_capability
       return unless ::Gitlab::CurrentSettings.search_using_elasticsearch?(scope: project || namespace)
@@ -57,33 +72,100 @@ module Ai
       { name: 'advanced_search', metadata: nil }
     end
 
-    def incremental_checkpoints_capability
-      return unless ::Ai::DuoWorkflows::Workflow.incremental_checkpoints_enabled_for?(namespace)
+    # Tool-read images: the client returns them only when the instance says it can carry them.
+    def image_response_capability
+      return unless current_user
+      return unless Feature.enabled?(:dap_tool_image_input, current_user)
 
-      { name: 'incremental_checkpoints', metadata: nil }
+      { name: 'image_response', metadata: nil }
     end
 
-    # Advertises the "default flow" the Duo CLI should run when the
-    # `duo_cli_default_flow` feature flag is enabled, with `metadata`
-    # carrying the registry coordinates so the client never hardcodes a
-    # flow version.
-    #
-    # TODO: `flow_config_id`/`flow_config_schema_version`/`flow_version`
-    # are hardcoded below because there is no shared source of truth for
-    # them yet. Extract them into a shared constant/registry:
-    # https://gitlab.com/gitlab-org/gitlab/-/work_items/605476
+    # @note The Duo CLI enforces its own file access policy only when the instance advertises it.
+    def file_access_policy_capability
+      return unless current_user
+      return unless Feature.enabled?(:duo_file_access_policy, current_user)
+
+      { name: 'file_access_policy', metadata: nil }
+    end
+
+    # @todo The 2.x coordinates below are still hardcoded; 4.x comes from the Developer definition.
+    #   Extract the rest into a shared constant/registry:
+    #   https://gitlab.com/gitlab-org/gitlab/-/work_items/605476
     def duo_developer_capability
       return unless current_user
-      return unless Feature.enabled?(:duo_cli_default_flow, current_user)
+      return unless duo_developer_flag_enabled?
+
+      # duo_cli_developer_4 is the internal override: 4.x for every client, including ones without glab.
+      return { name: 'duo_developer', metadata: chat_engine_flow_config } if duo_developer_4_enabled?
 
       {
         name: 'duo_developer',
         metadata: {
           flow_config_id: 'developer',
           flow_config_schema_version: 'v1',
-          flow_version: '2.0.0-interactive'
+          flow_version: duo_developer_flow_version
         }
       }
+    end
+
+    # @note Developer 4.x reaches GitLab through glab, so a client picks this over `duo_developer` only when it
+    #   provides an authenticated glab. Clients that don't know this name stay on `duo_developer`.
+    def duo_developer_glab_capability
+      return unless current_user
+      return unless duo_developer_flag_enabled? && duo_developer_4_enabled?
+
+      { name: 'duo_developer_glab', metadata: chat_engine_flow_config }
+    end
+
+    # @note Read from the Developer definition, which CI runs also use, so the surfaces can't drift apart.
+    def chat_engine_flow_config
+      ::Ai::Catalog::FoundationalFlow::Developer::Definition.chat_engine_flow_config
+    end
+
+    def duo_developer_flag_enabled?
+      # nil: caller predates clientType; keep CLI behaviour until migrated.
+      # TODO: remove once all CLI clients pass clientType:
+      # https://gitlab.com/gitlab-org/gitlab/-/work_items/630562
+      if client_type == :ide
+        Feature.enabled?(:duo_ide_default_flow, current_user)
+      else
+        Feature.enabled?(:duo_cli_default_flow, current_user)
+      end
+    end
+
+    def duo_developer_flow_version
+      # duo_cli_local_review is CLI-only; IDE always gets the base version.
+      return '2.1.0-interactive' if client_type != :ide && Feature.enabled?(:duo_cli_local_review, current_user)
+
+      '2.0.0-interactive'
+    end
+
+    # Duo Developer on the chat engine, for the Duo CLI and the IDE alike. Enabled per user,
+    # or per top-level group when the client scopes the query to a project or namespace.
+    def duo_developer_4_enabled?
+      return true if Feature.enabled?(:duo_cli_developer_4, current_user)
+
+      container = project || namespace
+      container.present? && Feature.enabled?(:duo_cli_developer_4, container.root_ancestor)
+    end
+
+    def duo_auto_mode_capability
+      return unless duo_auto_mode_enabled?
+
+      { name: 'duo_auto_mode', metadata: nil }
+    end
+
+    def duo_auto_mode_enabled?
+      ::Ai::DuoSettings::AutoMode.consented?(container: project || namespace)
+    end
+
+    def checkout_code_review_capability
+      return unless current_user
+
+      verdict = ::Ai::DuoWorkflows::CheckoutCodeReview.tool_verdict(user: current_user, project: project)
+      return unless verdict
+
+      { name: 'checkout_code_review', metadata: { tool_verdict: verdict } }
     end
 
     # Fetches capabilities that only the Duo Workflow Service knows about
@@ -130,7 +212,9 @@ module Ai
           feature_setting: feature_setting, user: current_user
         ),
         current_user: current_user,
-        secure: ::Gitlab::DuoWorkflow::Client.secure?(feature_setting: feature_setting)
+        secure: ::Gitlab::DuoWorkflow::Client.secure?(feature_setting: feature_setting),
+        feature_setting: feature_setting,
+        container: project || namespace
       )
     end
 
@@ -146,10 +230,9 @@ module Ai
     end
 
     def tool_approval_for_session_enabled?
-      return !!project.project_setting.tool_approval_for_session_enabled? if project
-      return false unless namespace
-
-      !!namespace.namespace_settings&.tool_approval_for_session_enabled?
+      ::Ai::DuoSettings::CascadingSettingResolver.enabled?(
+        project: project, namespace: namespace, attribute: :tool_approval_for_session_enabled?
+      )
     end
   end
 end

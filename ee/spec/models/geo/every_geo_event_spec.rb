@@ -3,18 +3,18 @@
 require 'spec_helper'
 
 RSpec.describe 'Every Geo event', feature_category: :geo_replication do
-  subject { events }
+  subject(:geo_events) { events }
 
   it 'includes Geo::Eventable' do
     is_expected.to all(satisfy { |klass| klass.ancestors.include?(Geo::Eventable) })
   end
 
   it 'has its class in Geo::EventLog::EVENT_CLASSES' do
-    expect(subject.map(&:name)).to match_array(Geo::EventLog::EVENT_CLASSES)
+    expect(geo_events.map(&:name)).to match_array(Geo::EventLog::EVENT_CLASSES)
   end
 
   def events
-    root  = Rails.root.join('ee', 'app', 'models')
+    root  = Rails.root.join('ee/app/models')
     geo   = root.join('geo')
 
     events = Dir[geo.join('**', '*.rb')]

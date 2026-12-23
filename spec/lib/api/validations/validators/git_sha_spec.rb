@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe API::Validations::Validators::GitSha do
+RSpec.describe API::Validations::Validators::GitSha, feature_category: :api do
   include ApiValidatorsHelpers
 
   let(:sha) { RepoHelpers.sample_commit.id }

@@ -41,6 +41,14 @@ RSpec.shared_examples 'issue analytics controller' do
 
           expect(response).to render_template(:show)
         end
+
+        it 'does not apply the rate limit', :clean_gitlab_redis_rate_limiting do
+          stub_application_setting(issues_analytics_limit: 1)
+
+          2.times { get :show, params: params }
+
+          expect(response).to render_template(:show)
+        end
       end
 
       context 'as JSON' do

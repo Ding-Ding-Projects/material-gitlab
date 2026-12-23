@@ -59,13 +59,13 @@ RSpec.describe 'Adding a DiffNote', feature_category: :code_review_workflow do
 
     it_behaves_like 'a Note mutation that creates a Note'
 
-    context 'add comment to old line' do
+    context 'when adding comment to old line' do
       let(:variables) { base_variables.deep_merge({ position: { old_line: 14 } }) }
 
       it_behaves_like 'a Note mutation that creates a Note'
     end
 
-    context 'add a comment with a position without lines' do
+    context 'when adding a comment with a position without lines' do
       let(:variables) { base_variables }
 
       it_behaves_like 'a Note mutation that does not create a Note'
@@ -73,11 +73,21 @@ RSpec.describe 'Adding a DiffNote', feature_category: :code_review_workflow do
 
     it_behaves_like 'a Note mutation when there are active record validation errors', model: DiffNote
 
-    context 'with quarantine', quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/2525' do
-      it_behaves_like 'a Note mutation when there are rate limit validation errors'
+    context 'with internal set' do
+      let(:variables) { super().merge(internal: true) }
+
+      it_behaves_like 'a diff Note mutation that rejects internal notes'
     end
 
-    context do
+    context 'with internal set to false' do
+      let(:variables) { super().merge(internal: false) }
+
+      it_behaves_like 'a Note mutation that creates a Note'
+    end
+
+    it_behaves_like 'a Note mutation when there are rate limit validation errors'
+
+    context 'with fake diff refs' do
       let(:diff_refs) { build(:commit).diff_refs } # Allow fake diff refs so arguments are valid
 
       it_behaves_like 'a Note mutation when the given resource id is not for a Noteable'

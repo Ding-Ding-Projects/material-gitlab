@@ -25,7 +25,7 @@ RSpec.describe BulkImports::BatchedRelationExportService, feature_category: :imp
 
       it 'removes existing batches' do
         expect_next_instance_of(BulkImports::Export) do |export|
-          expect(export.batches).to receive(:destroy_all)
+          expect(export).to receive(:remove_existing_batches!).and_call_original
         end
 
         service.execute
@@ -109,6 +109,31 @@ RSpec.describe BulkImports::BatchedRelationExportService, feature_category: :imp
           service.execute
         end
 
+        context 'with export uploads' do
+          let!(:batch_upload) do
+            create(:bulk_import_export_upload, :with_export_file, export: export, batch: export_batch)
+          end
+
+          let!(:export_upload) { create(:bulk_import_export_upload, :with_export_file, export: export) }
+
+          let(:batch_uploads) { Upload.for_model_type_and_id(BulkImports::ExportUpload, batch_upload.id) }
+          let(:export_uploads) { Upload.for_model_type_and_id(BulkImports::ExportUpload, export_upload.id) }
+
+          it 'removes the batch uploads with their files', :sidekiq_inline, :aggregate_failures do
+            file = batch_uploads.first.absolute_path
+
+            expect { service.execute }
+              .to change { BulkImports::ExportBatch.exists?(export_batch.id) }.from(true).to(false)
+              .and change { BulkImports::ExportUpload.exists?(batch_upload.id) }.from(true).to(false)
+              .and change { batch_uploads.count }.from(1).to(0)
+              .and change { File.exist?(file) }.from(true).to(false)
+          end
+
+          it 'keeps the upload of the export itself', :sidekiq_inline do
+            expect { service.execute }.to not_change { export_uploads.count }.from(1)
+          end
+        end
+
         context 'when the export is for an offline transfer' do
           let_it_be(:offline_export_record) { create(:offline_export) }
           let_it_be_with_reload(:offline_bulk_export) do
@@ -175,9 +200,46 @@ RSpec.describe BulkImports::BatchedRelationExportService, feature_category: :imp
     end
 
     context 'with offline_export_id' do
-      let_it_be(:offline_export) { create(:offline_export, user: user) }
+      let_it_be(:offline_export) { create(:offline_export, :with_configuration, user: user) }
+
+      let(:configuration) { offline_export.configuration }
 
       subject(:service) { described_class.new(user, portable, relation, jid, offline_export_id: offline_export.id) }
+
+      before do
+        stub_object_storage(
+          connection_params: { provider: configuration.provider }.merge(configuration.object_storage_credentials),
+          remote_directory: configuration.bucket
+        )
+      end
+
+      context 'when there are no batches to export' do
+        let(:relation) { 'milestones' }
+
+        it 'writes the relation metadata to object storage' do
+          service.execute
+
+          directory = Fog::Storage.new(provider: 'AWS', **configuration.object_storage_credentials)
+            .directories.new(key: configuration.bucket)
+          file = directory.files.get("#{configuration.export_prefix}/group_#{portable.id}/metadata/#{relation}.json")
+
+          expect(Gitlab::Json.safe_parse(file.body)).to eq('status' => 'finished', 'total_objects_count' => 0)
+        end
+
+        context 'when writing the relation metadata fails' do
+          before do
+            allow_next_instance_of(Import::Offline::Exports::WriteRelationMetadataService) do |service|
+              allow(service).to receive(:execute).and_raise(Import::Clients::ObjectStorage::UploadError)
+            end
+          end
+
+          it 'raises the error and leaves the export started', :aggregate_failures do
+            expect { service.execute }.to raise_error(Import::Clients::ObjectStorage::UploadError)
+
+            expect(portable.bulk_import_exports.last.started?).to be(true)
+          end
+        end
+      end
 
       it 'creates export with offline_export_id' do
         service.execute

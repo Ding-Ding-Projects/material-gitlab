@@ -24,7 +24,7 @@ module Organizations
     end
 
     def can_read_user_organizations?
-      current_user&.can?(:read_user_organizations, target_user)
+      Ability.allowed?(current_user, :read_user_organizations, target_user)
     end
   end
 end

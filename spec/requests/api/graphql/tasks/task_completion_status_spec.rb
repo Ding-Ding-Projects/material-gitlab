@@ -52,7 +52,9 @@ RSpec.describe 'getting task completion status information', feature_category: :
 
       context 'when type is merge request' do
         it_behaves_like 'graphql task completion status provider', 'mergeRequest' do
-          let(:item) { create(:merge_request, author: user1, source_project: project, description: desc) }
+          let(:item) do
+            create(:merge_request, :skip_diff_creation, author: user1, source_project: project, description: desc)
+          end
         end
       end
     end

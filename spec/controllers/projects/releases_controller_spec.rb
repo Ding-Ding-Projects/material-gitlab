@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Projects::ReleasesController do
+RSpec.describe Projects::ReleasesController, feature_category: :release_orchestration do
   include AccessMatchersForController
 
   let_it_be(:developer) { create(:user) }
@@ -112,6 +112,36 @@ RSpec.describe Projects::ReleasesController do
         get_index
 
         expect(json_response.map { |release| release["id"] }).to eq([release_2.id, release_1.id])
+      end
+
+      it 'loads no release associations' do
+        recorder = ActiveRecord::QueryRecorder.new { get_index }
+
+        expect(recorder.log).not_to include(a_string_matching(/FROM "(evidences|milestone_releases|release_links)"/))
+      end
+
+      context 'with more releases than the limit' do
+        before do
+          stub_const("#{described_class}::JSON_RELEASES_LIMIT", 1)
+        end
+
+        it 'returns the newest releases up to the limit' do
+          get_index
+
+          expect(json_response.pluck('id')).to eq([release_2.id])
+        end
+
+        context 'when project_releases_json_limit is disabled' do
+          before do
+            stub_feature_flags(project_releases_json_limit: false)
+          end
+
+          it 'returns every release' do
+            get_index
+
+            expect(json_response.pluck('id')).to eq([release_2.id, release_1.id])
+          end
+        end
       end
 
       it_behaves_like 'common access controls'
@@ -347,7 +377,7 @@ RSpec.describe Projects::ReleasesController do
       let!(:latest_release) { create(:release, project: project, released_at: Time.current, tag: 'latest') }
 
       shared_examples_for 'redirects to latest release ordered by using released_at' do
-        it do
+        it 'orders releases by released_at descending and redirects to the latest tag' do
           expect(Release).to receive(:order_released_desc).and_call_original
 
           subject

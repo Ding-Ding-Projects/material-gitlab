@@ -31,13 +31,6 @@ class Namespace
       TraversalHierarchy.sync_traversal_ids!(root)
     end
 
-    # Identify all incorrect traversal_ids in the current namespace hierarchy.
-    def incorrect_traversal_ids
-      Namespace
-        .joins("INNER JOIN (#{TraversalHierarchy.recursive_traversal_ids(root)}) as cte ON namespaces.id = cte.id")
-        .where('namespaces.traversal_ids::bigint[] <> cte.traversal_ids')
-    end
-
     class << self
       def for_namespace(namespace)
         new(recursive_root_ancestor(namespace))
@@ -89,8 +82,6 @@ class Namespace
       def sync_traversal_ids_tree!(node)
         # An issue in Rails since 2013 prevents this kind of join based update in
         # ActiveRecord. https://github.com/rails/rails/issues/13496
-        # Ideally it would be:
-        #   `incorrect_traversal_ids.update_all('traversal_ids = cte.traversal_ids')`
         sql = <<-SQL
           UPDATE namespaces
           SET traversal_ids = cte.traversal_ids

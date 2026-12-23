@@ -8,7 +8,8 @@ module EE
     SEC_AI_WORKFLOW_ALLOWED_SETTING_ATTRIBUTES = [
       :duo_sast_vr_workflow_enabled,
       :duo_sast_fp_detection_enabled,
-      :duo_secret_detection_fp_enabled
+      :duo_secret_detection_fp_enabled,
+      :duo_vulnerability_context_analysis_enabled
     ].freeze
 
     prepended do
@@ -21,11 +22,8 @@ module EE
 
       before_action do
         push_licensed_feature(:remote_development)
-        push_licensed_feature(:orbit, @project)
-        push_frontend_feature_flag(:orbit_code_intelligence, current_user)
-        push_frontend_feature_flag(:repository_lock_information, @project)
-        push_frontend_feature_flag(:duo_secret_detection_false_positive, @project, type: :beta)
-        push_frontend_feature_flag(:enable_dependency_bump_breaking_changes, @project&.root_ancestor, type: :beta)
+        push_frontend_ability(ability: :read_code_navigation, resource: @project, user: current_user)
+        push_frontend_feature_flag(:blame_agent_sessions, @project)
       end
 
       before_action only: [:show, :edit] do
@@ -34,8 +32,7 @@ module EE
       end
 
       before_action only: [:edit] do
-        push_frontend_feature_flag(:secrets_manager_paid_experience, @project.root_ancestor)
-        push_frontend_feature_flag(:agent_artifacts_page, @project.root_ancestor, type: :beta)
+        push_frontend_feature_flag(:policy_store_setting_enforcement, @project.root_ancestor)
       end
 
       feature_category :groups_and_projects, [:transfer_personal]
@@ -76,9 +73,7 @@ module EE
 
     override :project_params
     def project_params(attributes: [])
-      if restrict_params_to_sec_ai_workflow_setting?
-        return sec_ai_workflow_setting_params
-      end
+      return sec_ai_workflow_setting_params if restrict_params_to_sec_ai_workflow_setting?
 
       super.tap do |project_attrs|
         normalize_pipeline_execution_policy_bot_access_file_patterns!(project_attrs)
@@ -88,7 +83,7 @@ module EE
     override :custom_import_params
     def custom_import_params
       custom_params = super
-      ci_cd_param   = params.dig(:project, :ci_cd_only) || params[:ci_cd_only]
+      ci_cd_param = ci_cd_only_params.dig(:project, :ci_cd_only) || ci_cd_only_params[:ci_cd_only]
 
       custom_params[:ci_cd_only] = ci_cd_param if ci_cd_param == 'true'
       custom_params
@@ -101,6 +96,10 @@ module EE
 
     private
 
+    def ci_cd_only_params
+      params.permit(:ci_cd_only, project: :ci_cd_only)
+    end
+
     # This method allows security managers to update project level setting of SEC AI features
     # (e.g. SAST Vulnerability Resolution, False Positive Detection).
     # To prevent security managers from updating other project settings,
@@ -108,12 +107,15 @@ module EE
     # If adding new settings, ensure param filtering is applied in restrict_params_to_sec_ai_workflow_setting?.
     # This implementation is part of: https://gitlab.com/groups/gitlab-org/-/work_items/21725.
     def sec_ai_workflow_setting_in_params?
-      setting_attrs = params.dig(:project, :project_setting_attributes)
+      setting_attrs = params
+        .permit(project: { project_setting_attributes: SEC_AI_WORKFLOW_ALLOWED_SETTING_ATTRIBUTES })
+        .dig(:project, :project_setting_attributes)
       return false unless setting_attrs
 
       setting_attrs.key?(:duo_sast_vr_workflow_enabled) ||
         setting_attrs.key?(:duo_sast_fp_detection_enabled) ||
-        setting_attrs.key?(:duo_secret_detection_fp_enabled)
+        setting_attrs.key?(:duo_secret_detection_fp_enabled) ||
+        setting_attrs.key?(:duo_vulnerability_context_analysis_enabled)
     end
 
     def sec_ai_workflow_setting_update?
@@ -171,16 +173,14 @@ module EE
         attributes << :only_allow_merge_if_all_status_checks_passed
       end
 
-      if project&.licensed_feature_available?(:security_orchestration_policies)
+      if ::Security::PolicyAvailability.available?(project, :security_orchestration_policies)
         attributes << :spp_repository_pipeline_access
         attributes << :pipeline_execution_policy_bot_access_enabled
         attributes << :pipeline_execution_policy_bot_access_group_id
         attributes << { pipeline_execution_policy_bot_access_file_patterns: [] }
       end
 
-      if project&.licensed_feature_available?(:ai_workflows)
-        attributes << :duo_remote_flows_enabled
-      end
+      attributes << :duo_remote_flows_enabled if project&.licensed_feature_available?(:ai_workflows)
 
       add_duo_workflow_attributes(attributes)
       attributes
@@ -191,19 +191,14 @@ module EE
 
       attributes << { duo_context_exclusion_settings: { exclusion_rules: [] } }
 
-      unless project&.project_setting&.duo_features_enabled_locked?
-        attributes << :duo_features_enabled
-      end
+      attributes << :duo_features_enabled unless project&.project_setting&.duo_features_enabled_locked?
 
       attributes << :duo_sast_fp_detection_enabled
+      attributes << :duo_vulnerability_context_analysis_enabled
 
-      if ::Feature.enabled?(:enable_dependency_bump_breaking_changes, project&.root_ancestor)
-        attributes << :duo_dependency_bump_breaking_changes_enabled
-      end
+      attributes << :duo_dependency_bump_breaking_changes_enabled
 
-      if ::Feature.enabled?(:duo_secret_detection_false_positive, project)
-        attributes << :duo_secret_detection_fp_enabled
-      end
+      attributes << :duo_secret_detection_fp_enabled
 
       attributes << :duo_sast_vr_workflow_enabled
 
@@ -214,9 +209,28 @@ module EE
       return unless project&.licensed_feature_available?(:ai_workflows)
 
       attributes << :duo_remote_flows_enabled
-      attributes << :duo_foundational_flows_enabled if project.duo_remote_flows_enabled
+      attributes << :duo_foundational_flows_enabled if flow_execution_enabled_before_or_after_update?
+      attributes << :duo_scheduled_triggers_enabled if scheduled_triggers_attribute_permitted?
+
       attributes << :tool_approval_for_session_enabled
+      attributes << :duo_auto_mode_enabled
       attributes << :dap_session_tracking_enabled if project.project_setting.dap_session_tracking_available?
+    end
+
+    def scheduled_triggers_attribute_permitted?
+      return false if project.project_setting.duo_scheduled_triggers_enabled_locked?
+
+      flow_execution_enabled_before_or_after_update?
+    end
+
+    def flow_execution_enabled_before_or_after_update?
+      return true if project.duo_remote_flows_enabled
+
+      submitted = params
+        .permit(project: { project_setting_attributes: [:duo_remote_flows_enabled] })
+        .dig(:project, :project_setting_attributes, :duo_remote_flows_enabled)
+
+      ::Gitlab::Utils.to_boolean(submitted, default: false)
     end
 
     def project_params_ee
@@ -240,17 +254,13 @@ module EE
 
       attrs += merge_request_rules_params
 
-      if project&.feature_available?(:auto_rollback)
-        attrs << :auto_rollback_enabled
-      end
+      attrs << :auto_rollback_enabled if project&.feature_available?(:auto_rollback)
 
       if project&.feature_available?(:project_level_analytics_dashboard)
         attrs << { analytics_dashboards_pointer_attributes: [:id, :target_project_id, :_destroy] }
       end
 
-      if ::Ai::AmazonQ.connected?
-        attrs << :amazon_q_auto_review_enabled
-      end
+      attrs << :amazon_q_auto_review_enabled if ::Ai::AmazonQ.connected?
 
       if allow_mirror_params?
         attrs + mirror_params
@@ -290,13 +300,9 @@ module EE
         attrs << :merge_requests_disable_committers_approval
       end
 
-      if can?(current_user, :modify_approvers_rules, project)
-        attrs << :disable_overriding_approvers_per_merge_request
-      end
+      attrs << :disable_overriding_approvers_per_merge_request if can?(current_user, :modify_approvers_rules, project)
 
-      if can?(current_user, :modify_merge_request_author_setting, project)
-        attrs << :merge_requests_author_approval
-      end
+      attrs << :merge_requests_author_approval if can?(current_user, :modify_merge_request_author_setting, project)
 
       attrs
     end

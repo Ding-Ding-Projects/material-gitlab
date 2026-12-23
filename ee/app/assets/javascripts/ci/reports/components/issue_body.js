@@ -1,3 +1,4 @@
+import { defineAsyncComponent } from 'vue';
 import LicenseStatusIcon from 'ee/vue_shared/license_compliance/components/license_status_icon.vue';
 import {
   components as componentsCE,
@@ -8,10 +9,13 @@ import {
 
 export const components = {
   ...componentsCE,
-  LicenseIssueBody: () =>
-    import('ee/vue_shared/license_compliance/components/license_issue_body.vue'),
-  BlockingMergeRequestsBody: () =>
-    import('ee/vue_merge_request_widget/components/blocking_merge_requests/blocking_merge_request_body.vue'),
+  LicenseIssueBody: defineAsyncComponent(
+    () => import('ee/vue_shared/license_compliance/components/license_issue_body.vue'),
+  ),
+  BlockingMergeRequestsBody: defineAsyncComponent(
+    () =>
+      import('ee/vue_merge_request_widget/components/blocking_merge_requests/blocking_merge_request_body.vue'),
+  ),
 };
 
 export const componentNames = {

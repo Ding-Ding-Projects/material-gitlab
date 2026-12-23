@@ -64,7 +64,7 @@ module Gitlab
 
           return unless excessive_errors?
 
-          exit!("Consecutive errors for over #{MAX_ERROR_DURATION} seconds")
+          shutdown!("Consecutive errors for over #{MAX_ERROR_DURATION} seconds")
         end
 
         def track_failing_since(error)
@@ -138,7 +138,7 @@ module Gitlab
           @exit = true
         end
 
-        def exit!(error_message)
+        def shutdown!(error_message)
           logger.error("Exiting due to: #{error_message}") if error_message
 
           @exit = true

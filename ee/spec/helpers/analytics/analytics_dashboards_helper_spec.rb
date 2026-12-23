@@ -2,104 +2,73 @@
 
 require 'spec_helper'
 
-RSpec.describe Analytics::AnalyticsDashboardsHelper, feature_category: :product_analytics do
-  using RSpec::Parameterized::TableSyntax
-
+RSpec.describe Analytics::AnalyticsDashboardsHelper, feature_category: :custom_dashboards_foundation do
   let_it_be_with_refind(:group) { create(:group) } # rubocop:disable RSpec/FactoryBot/AvoidCreate
   let_it_be_with_refind(:project) { create(:project, group: group) } # rubocop:disable RSpec/FactoryBot/AvoidCreate
   let_it_be(:user) { build_stubbed(:user) }
-  let_it_be(:add_on) { create(:gitlab_subscription_add_on, :product_analytics) } # rubocop:disable RSpec/FactoryBot/AvoidCreate
-
-  let(:product_analytics_instrumentation_key) { '1234567890' }
 
   before do
     allow(helper).to receive(:current_user) { user }
     allow(helper).to receive(:image_path).and_return('illustrations/empty-state/empty-dashboard-md.svg')
     allow(helper).to receive(:project_analytics_dashboards_path).with(project).and_return('/-/analytics/dashboards')
-
-    stub_application_setting(product_analytics_data_collector_host: 'https://new-collector.example.com')
-    stub_application_setting(project_collector_host: 'https://project-collector.example.com')
-    stub_application_setting(cube_api_base_url: 'https://cube.example.com')
-    stub_application_setting(cube_api_key: '0987654321')
   end
 
   describe '#analytics_dashboards_list_app_data' do
     context 'for project' do
-      where(
-        :product_analytics_enabled_setting,
-        :feature_flag_enabled,
-        :licensed_feature_enabled,
-        :user_has_permission,
-        :user_can_admin_project,
-        :enabled
-      ) do
-        true  | true | true | true | true | true
-        true  | true | true | true | false | true
-        false | true | true | true | true | false
-        true  | false | true | true | true | false
-        true  | true | false | true | true | false
-        true  | true | true | false | true | false
+      subject(:data) { helper.analytics_dashboards_list_app_data(project) }
+
+      before do
+        stub_licensed_features(scoped_labels: true)
       end
 
-      with_them do
+      it 'returns the expected data' do
+        expect(data).to eq({
+          is_project: 'true',
+          is_group: 'false',
+          dashboard_empty_state_illustration_path: 'illustrations/empty-state/empty-dashboard-md.svg',
+          namespace_full_path: project.full_path,
+          router_base: '/-/analytics/dashboards',
+          overview_counts_aggregation_enabled: "false",
+          has_scoped_labels_feature: 'true',
+          data_source_clickhouse: 'false',
+          merge_request_throughput_data_source_clickhouse: 'false',
+          explore_dashboards_path: '/explore/analytics_dashboards'
+        })
+      end
+
+      context 'with value stream aggregation enabled' do
         before do
-          project.project_setting.update!(product_analytics_instrumentation_key: product_analytics_instrumentation_key)
-
-          stub_application_setting(product_analytics_enabled: product_analytics_enabled_setting)
-          stub_feature_flags(product_analytics_features: feature_flag_enabled)
-          stub_licensed_features(product_analytics: licensed_feature_enabled, scoped_labels: licensed_feature_enabled)
-
-          allow(helper).to receive(:can?).with(user, :read_customizable_dashboards,
-            project).and_return(user_has_permission)
-          allow(helper).to receive(:can?).with(user, :admin_project, project).and_return(user_can_admin_project)
+          create_value_stream_aggregation(project.root_ancestor)
         end
 
-        subject(:data) { helper.analytics_dashboards_list_app_data(project) }
+        it 'returns the expected data' do
+          expect(data).to include({ overview_counts_aggregation_enabled: "true" })
+        end
+      end
 
-        def expected_data(has_permission)
-          {
-            is_project: 'true',
-            is_group: 'false',
-            collector_host: user_has_permission ? 'https://new-collector.example.com' : nil,
-            dashboard_empty_state_illustration_path: 'illustrations/empty-state/empty-dashboard-md.svg',
-            namespace_name: project.name,
-            namespace_full_path: project.full_path,
-            features: (enabled && has_permission ? [:product_analytics] : []).to_json,
-            router_base: '/-/analytics/dashboards',
-            overview_counts_aggregation_enabled: "false",
-            has_scoped_labels_feature: licensed_feature_enabled.to_s,
-            data_source_clickhouse: 'false'
-          }
+      context 'when ClickHouse is enabled for analytics', :saas do
+        before do
+          allow(Gitlab::ClickHouse).to receive(:enabled_for_analytics?).and_return(true)
         end
 
-        context 'with snowplow' do
-          before do
-            stub_application_setting(product_analytics_configurator_connection_string: 'http://localhost:3000')
-          end
+        it 'returns the expected data' do
+          expect(data).to include({
+            data_source_clickhouse: "true",
+            merge_request_throughput_data_source_clickhouse: "true"
+          })
+        end
+      end
 
-          it 'returns the expected data' do
-            expect(data).to eq(expected_data(true))
-          end
+      context 'when ClickHouse is enabled for analytics on a non-SaaS instance' do
+        before do
+          allow(Gitlab::ClickHouse).to receive(:enabled_for_analytics?).and_return(true)
         end
 
-        context 'with value stream aggregation enabled' do
-          before do
-            create_value_stream_aggregation(project.root_ancestor)
-          end
-
-          it 'returns the expected data' do
-            expect(data).to include({ overview_counts_aggregation_enabled: "true" })
-          end
-        end
-
-        context 'when ClickHouse is enabled for analytics', :saas do
-          before do
-            allow(Gitlab::ClickHouse).to receive(:enabled_for_analytics?).and_return(true)
-          end
-
-          it 'returns the expected data' do
-            expect(data).to include({ data_source_clickhouse: "true" })
-          end
+        it 'keeps the PostgreSQL data source for merge request throughput' do
+          expect(data).to include({
+            data_source_clickhouse: "true",
+            merge_request_throughput_data_source_clickhouse: "false"
+          })
         end
       end
     end
@@ -109,20 +78,19 @@ RSpec.describe Analytics::AnalyticsDashboardsHelper, feature_category: :product_
 
       subject(:data) { helper.analytics_dashboards_list_app_data(sub_group) }
 
-      def expected_data(collector_host)
-        {
+      it 'returns the expected data' do
+        expect(data).to eq({
           is_project: 'false',
           is_group: 'true',
-          collector_host: collector_host ? 'https://new-collector.example.com' : nil,
           dashboard_empty_state_illustration_path: 'illustrations/empty-state/empty-dashboard-md.svg',
-          namespace_name: sub_group.name,
           namespace_full_path: sub_group.full_path,
-          features: [].to_json,
           router_base: "/groups/#{sub_group.full_path}/-/analytics/dashboards",
           overview_counts_aggregation_enabled: "false",
           has_scoped_labels_feature: 'false',
-          data_source_clickhouse: 'false'
-        }
+          data_source_clickhouse: 'false',
+          merge_request_throughput_data_source_clickhouse: 'false',
+          explore_dashboards_path: '/explore/analytics_dashboards'
+        })
       end
 
       context 'with value stream aggregation enabled' do
@@ -145,33 +113,29 @@ RSpec.describe Analytics::AnalyticsDashboardsHelper, feature_category: :product_
         end
       end
 
-      context 'when user does not have permission' do
-        before do
-          allow(helper).to receive(:can?).with(user, :read_customizable_dashboards, sub_group).and_return(false)
-        end
-
-        it 'returns the expected data' do
-          expect(data).to eq(expected_data(false))
-        end
-      end
-
-      context 'when user has permission' do
-        before do
-          allow(helper).to receive(:can?).with(user, :read_customizable_dashboards, sub_group).and_return(true)
-        end
-
-        it 'returns the expected data' do
-          expect(data).to eq(expected_data(true))
-        end
-      end
-
       context 'when ClickHouse is enabled for analytics', :saas do
         before do
           allow(Gitlab::ClickHouse).to receive(:enabled_for_analytics?).and_return(true)
         end
 
         it 'returns the expected data' do
-          expect(data).to include({ data_source_clickhouse: "true" })
+          expect(data).to include({
+            data_source_clickhouse: "true",
+            merge_request_throughput_data_source_clickhouse: "true"
+          })
+        end
+      end
+
+      context 'when ClickHouse is enabled for analytics on a non-SaaS instance' do
+        before do
+          allow(Gitlab::ClickHouse).to receive(:enabled_for_analytics?).and_return(true)
+        end
+
+        it 'keeps the PostgreSQL data source for merge request throughput' do
+          expect(data).to include({
+            data_source_clickhouse: "true",
+            merge_request_throughput_data_source_clickhouse: "false"
+          })
         end
       end
     end
@@ -179,20 +143,19 @@ RSpec.describe Analytics::AnalyticsDashboardsHelper, feature_category: :product_
     context 'for group' do
       subject(:data) { helper.analytics_dashboards_list_app_data(group) }
 
-      def expected_data(collector_host)
-        {
+      it 'returns the expected data' do
+        expect(data).to eq({
           is_project: 'false',
           is_group: 'true',
-          collector_host: collector_host ? 'https://new-collector.example.com' : nil,
           dashboard_empty_state_illustration_path: 'illustrations/empty-state/empty-dashboard-md.svg',
-          namespace_name: group.name,
           namespace_full_path: group.full_path,
-          features: [].to_json,
           router_base: "/groups/#{group.full_path}/-/analytics/dashboards",
           overview_counts_aggregation_enabled: "false",
           has_scoped_labels_feature: 'false',
-          data_source_clickhouse: 'false'
-        }
+          data_source_clickhouse: 'false',
+          merge_request_throughput_data_source_clickhouse: 'false',
+          explore_dashboards_path: '/explore/analytics_dashboards'
+        })
       end
 
       context 'with value stream aggregation enabled' do
@@ -215,23 +178,13 @@ RSpec.describe Analytics::AnalyticsDashboardsHelper, feature_category: :product_
         end
       end
 
-      context 'when user does not have permission' do
+      context 'when the explore analytics dashboards flag is disabled' do
         before do
-          allow(helper).to receive(:can?).with(user, :read_customizable_dashboards, group).and_return(false)
+          stub_feature_flags(explore_analytics_dashboards: false)
         end
 
-        it 'returns the expected data' do
-          expect(data).to eq(expected_data(false))
-        end
-      end
-
-      context 'when user has permission' do
-        before do
-          allow(helper).to receive(:can?).with(user, :read_customizable_dashboards, group).and_return(true)
-        end
-
-        it 'returns the expected data' do
-          expect(data).to eq(expected_data(true))
+        it 'does not return a path to the explore dashboards' do
+          expect(data).to include({ explore_dashboards_path: nil })
         end
       end
 
@@ -241,9 +194,58 @@ RSpec.describe Analytics::AnalyticsDashboardsHelper, feature_category: :product_
         end
 
         it 'returns the expected data' do
-          expect(data).to include({ data_source_clickhouse: "true" })
+          expect(data).to include({
+            data_source_clickhouse: "true",
+            merge_request_throughput_data_source_clickhouse: "true"
+          })
         end
       end
+
+      context 'when ClickHouse is enabled for analytics on a non-SaaS instance' do
+        before do
+          allow(Gitlab::ClickHouse).to receive(:enabled_for_analytics?).and_return(true)
+        end
+
+        it 'keeps the PostgreSQL data source for merge request throughput' do
+          expect(data).to include({
+            data_source_clickhouse: "true",
+            merge_request_throughput_data_source_clickhouse: "false"
+          })
+        end
+      end
+    end
+
+    context 'when scoped labels are not licensed' do
+      subject(:data) { helper.analytics_dashboards_list_app_data(project) }
+
+      before do
+        stub_licensed_features(scoped_labels: false)
+      end
+
+      it 'has_scoped_labels_feature to be false' do
+        expect(data).to include({ has_scoped_labels_feature: "false" })
+      end
+    end
+  end
+
+  describe '#merge_request_throughput_data_source_clickhouse?' do
+    using RSpec::Parameterized::TableSyntax
+
+    subject { helper.merge_request_throughput_data_source_clickhouse? }
+
+    where(:clickhouse_enabled, :saas, :expected) do
+      true  | true  | true
+      true  | false | false
+      false | true  | false
+    end
+
+    with_them do
+      before do
+        allow(Gitlab::ClickHouse).to receive(:enabled_for_analytics?).and_return(clickhouse_enabled)
+        stub_saas_features(siphon_clickhouse_analytics: saas)
+      end
+
+      it { is_expected.to be(expected) }
     end
   end
 

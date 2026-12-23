@@ -3,10 +3,7 @@
 module Organizations
   class CreateService < ::Organizations::BaseService
     def execute(skip_authorization: false)
-      unless skip_authorization
-        return error_no_permissions unless can?(current_user, :create_organization)
-        return error_feature_flag unless Feature.enabled?(:organization_switching, current_user)
-      end
+      return error_no_permissions unless skip_authorization || Ability.allowed?(current_user, :create_organization)
 
       add_organization_owner_attributes unless skip_authorization
       organization = Organization.new(params)
@@ -19,6 +16,7 @@ module Organizations
       end
 
       if saved
+        grant_organization_admin_roles(organization)
         ServiceResponse.success(payload: { organization: organization })
       else
         error_creating(organization)
@@ -33,6 +31,15 @@ module Organizations
       @params[:organization_users_attributes] = [{ user: current_user, access_level: :owner }]
     end
 
+    # The first owner is written through nested attributes on the organization
+    # row, so no organization-user service ever sees that membership. Without
+    # a current_user no owner was added, so there is nothing to sync.
+    def grant_organization_admin_roles(organization)
+      return unless current_user && ::Authz::Organizations::OwnerRoleSync.enabled?
+
+      ::Authz::Organizations::GrantOwnerRoleWorker.perform_async(organization.id, nil, current_user.id)
+    end
+
     def error_no_permissions
       ServiceResponse.error(message: [_('You have insufficient permissions to create organizations')])
     end
@@ -41,11 +48,6 @@ module Organizations
       message = organization.errors.full_messages || _('Failed to create organization')
 
       ServiceResponse.error(message: Array(message))
-    end
-
-    def error_feature_flag
-      # Don't translate feature flag error because it's temporary.
-      ServiceResponse.error(message: ['Feature flag `organization_switching` is not enabled for this user.'])
     end
   end
 end

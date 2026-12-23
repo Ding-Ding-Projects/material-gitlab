@@ -18,7 +18,7 @@ module Security
         project = Project.find_by_id(project_id)
 
         return unless project
-        return unless project.licensed_feature_available?(:security_orchestration_policies)
+        return unless ::Security::PolicyAvailability.available?(project, :security_orchestration_policies)
 
         current_user = User.find_by_id(current_user_id)
         old_namespace = Namespace.find_by_id(old_namespace_id)
@@ -49,22 +49,25 @@ module Security
       def delete_security_policy_project_links(project)
         project.security_policy_project_links.each_batch { |relation| relation.delete_all }
         project.approval_policy_rule_project_links.each_batch { |relation| relation.delete_all }
+        # Group-inherited policies stop applying once the project leaves the group, but that group's
+        # config is never re-synced against this project, so its schedules must be cleaned up explicitly.
+        Security::PipelineExecutionProjectSchedule.for_project(project).each_batch { |relation| relation.delete_all }
+        Security::ScanExecutionProjectSchedule.for_project(project).each_batch { |relation| relation.delete_all }
       end
 
       def delete_approval_rules(old_namespace, project)
         delete_rules_for_configurations(all_policy_configurations(project), project)
-        return unless old_namespace
+        delete_rules_for_configurations(all_policy_configurations(old_namespace), project) if old_namespace
 
-        delete_rules_for_configurations(all_policy_configurations(old_namespace), project)
+        # Rules of a configuration outside both hierarchies, e.g. left by an earlier transfer, still enforce.
+        delete_rules_for_configurations(
+          Security::OrchestrationPolicyConfiguration.with_scan_result_policy_rules_for_project(project), project
+        )
       end
 
       def delete_rules_for_configurations(configurations, project)
         configurations.each do |configuration|
-          configuration.delete_scan_finding_rules_for_project(project.id)
-          configuration.delete_merge_request_rules_for_project(project.id)
-          configuration.delete_software_license_policies_for_project(project)
-          configuration.delete_policy_violations_for_project(project)
-          configuration.delete_scan_result_policy_reads_for_project(project.id)
+          configuration.delete_scan_result_policy_rules_for_project(project)
         end
       end
 

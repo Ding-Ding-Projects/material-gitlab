@@ -3,13 +3,13 @@
 require 'spec_helper'
 
 RSpec.describe Sidebars::Groups::SuperSidebarMenus::AnalyzeMenu, feature_category: :navigation do
-  subject { described_class.new({}) }
+  subject(:menu) { described_class.new({}) }
 
-  let(:items) { subject.instance_variable_get(:@items) }
+  let(:items) { menu.instance_variable_get(:@items) }
 
   it 'has title and sprite_icon' do
-    expect(subject.title).to eq(s_("Navigation|Analyze"))
-    expect(subject.sprite_icon).to eq("chart")
+    expect(menu.title).to eq(s_("Navigation|Analyze"))
+    expect(menu.sprite_icon).to eq("chart")
   end
 
   it 'defines list of NilMenuItem placeholders' do

@@ -15,10 +15,14 @@ tiers:
   - ultimate
 additional_properties:
   label:
-    description: The outcome enum. Either 'allowed', 'blocked-license', 'blocked-vulnerability', 'blocked-malicious', 'warn-license', 'warn-vulnerability', or 'warn-malicious'
+    description: "The outcome enum. Either 'allowed', 'blocked-<rule>' or 'warn-<rule>', where <rule> is the type of the rule that caused the outcome: 'license', 'vulnerability' (risk severity rule), 'malicious', 'age' or 'package-version'"
   property:
     description: The cache status (1 for hit, 0 for miss)
   value:
     description: The runtime in milliseconds
   purl:
     description: The package URL (purl)
+  session_id:
+    description: Client-supplied identifier grouping all evaluations from a single package-manager invocation. Present only for API-driven evaluations.
+  pmdb_cache:
+    description: "Whether the package metadata lookups came from the shared package metadata cache: 'hit' or 'miss'. Absent when the cache is not used (feature flag off). Unrelated to `property`."

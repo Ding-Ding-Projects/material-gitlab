@@ -41,6 +41,10 @@ describe('vue_merge_request_widget/widgets/security_reports/mr_widget_security_r
       expect(wrapper.emitted('loaded')[0]).toContain(0);
     });
 
+    it('reports it is empty until the reports load', () => {
+      expect(wrapper.emitted('empty')).toEqual([[true], [false]]);
+    });
+
     it('displays the correct message', () => {
       expect(wrapper.findByText('Security scans have run').exists()).toBe(true);
     });
@@ -86,24 +90,26 @@ describe('vue_merge_request_widget/widgets/security_reports/mr_widget_security_r
       },
     );
 
-    it('creates a dropdown item to download artifact without file type when not present', () => {
-      const artifactName = 'sam_scan';
-      const downloadPath = '/root/security-reports/-/jobs/16/artifacts/download?file_type=sast';
+    describe('when the file type is not present', () => {
+      it('creates a dropdown item to download artifact without file type', () => {
+        const artifactName = 'sam_scan';
+        const downloadPath = '/root/security-reports/-/jobs/16/artifacts/download?file_type=sast';
 
-      expect(findDropdown().exists()).toBe(true);
+        expect(findDropdown().exists()).toBe(true);
 
-      expect(findDropdown().props('items')).toEqual(
-        expect.arrayContaining([
-          {
-            href: downloadPath,
-            text: `Download ${artifactName}`,
-            extraAttrs: {
-              download: '',
-              rel: 'nofollow',
+        expect(findDropdown().props('items')).toEqual(
+          expect.arrayContaining([
+            {
+              href: downloadPath,
+              text: `Download ${artifactName}`,
+              extraAttrs: {
+                download: '',
+                rel: 'nofollow',
+              },
             },
-          },
-        ]),
-      );
+          ]),
+        );
+      });
     });
 
     it.each`

@@ -36,9 +36,12 @@ RSpec.describe 'getting requirement counts for a project', feature_category: :re
   end
 
   context 'when user has access to the project' do
+    before_all do
+      project.add_developer(current_user)
+    end
+
     before do
       stub_licensed_features(requirements: true)
-      project.add_developer(current_user)
     end
 
     it_behaves_like 'a working graphql query' do
@@ -53,6 +56,22 @@ RSpec.describe 'getting requirement counts for a project', feature_category: :re
       expect(graphql_errors).to be_nil
       expect(counts['opened']).to eq 1
       expect(counts['archived']).to eq 1
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_project, :read_requirement] do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+      let(:skipped_data_path) { %i[project requirement_states_count opened] }
+    end
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+      let(:parent_data_path) { %i[project] }
+      let(:field_data_path) { %i[project requirement_states_count] }
     end
   end
 
@@ -69,9 +88,12 @@ RSpec.describe 'getting requirement counts for a project', feature_category: :re
   end
 
   context 'when requirements feature is not available' do
+    before_all do
+      project.add_developer(current_user)
+    end
+
     before do
       stub_licensed_features(requirements: false)
-      project.add_developer(current_user)
     end
 
     it_behaves_like 'nil requirement counts'

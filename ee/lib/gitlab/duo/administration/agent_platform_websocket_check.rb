@@ -4,6 +4,8 @@ module Gitlab
   module Duo
     module Administration
       class AgentPlatformWebsocketCheck
+        include TlsSocketHelpers
+
         WEBSOCKET_PATH = 'api/v4/ai/duo_workflows/ws'
         CONNECT_TIMEOUT = 15
         READ_TIMEOUT = 15
@@ -54,6 +56,7 @@ module Gitlab
 
         def handshake(uri, token)
           socket = open_socket(uri)
+          socket.post_connection_check(uri.host) if @tls_verified
           socket.write(request(uri, token))
 
           raise Timeout::Error, 'timed out waiting for a handshake response' unless socket.wait_readable(READ_TIMEOUT)
@@ -74,41 +77,21 @@ module Gitlab
         end
 
         def open_socket(uri)
-          return tcp_socket(uri) unless uri.is_a?(URI::HTTPS)
+          return tcp_socket(uri.host, uri.port) unless uri.is_a?(URI::HTTPS)
 
-          begin
-            socket = tls_socket(uri, OpenSSL::SSL::VERIFY_PEER)
-            @tls_verified = true
-            socket
-          rescue OpenSSL::SSL::SSLError
-            @tls_verified = false
-            tls_socket(uri, OpenSSL::SSL::VERIFY_NONE)
-          end
-        end
-
-        def tcp_socket(uri)
-          Socket.tcp(uri.host, uri.port, connect_timeout: CONNECT_TIMEOUT)
-        end
-
-        def tls_socket(uri, verify_mode)
-          context = OpenSSL::SSL::SSLContext.new
-          context.verify_mode = verify_mode
-          ssl = OpenSSL::SSL::SSLSocket.new(tcp_socket(uri), context)
-          ssl.hostname = uri.host
-          ssl.sync_close = true
-          ssl.connect
-          ssl
+          socket, @tls_verified = open_tls_socket(uri.host, uri.port)
+          socket
         end
 
         def request(uri, token)
           [
             "GET #{uri.request_uri} HTTP/1.1",
-            "Host: #{uri.host}:#{uri.port}",
+            "Host: #{uri.authority}",
             "Upgrade: websocket",
             "Connection: Upgrade",
             "Sec-WebSocket-Key: #{Base64.strict_encode64(SecureRandom.random_bytes(16))}",
             "Sec-WebSocket-Version: 13",
-            "Origin: #{Gitlab.config.gitlab.url}",
+            "Origin: #{uri.origin}",
             "Authorization: Bearer #{token}",
             "\r\n"
           ].join("\r\n")
@@ -116,7 +99,11 @@ module Gitlab
 
         def access_token
           result = ::Ai::DuoWorkflows::WorkflowContextGenerationService
-            .new(current_user: user, organization: user.organization) # rubocop:disable Gitlab/AvoidUserOrganization -- runs outside a request where Current.organization is not set
+            .new(
+              current_user: user,
+              organization: user.organization, # rubocop:disable Gitlab/AvoidUserOrganization -- runs outside a request where Current.organization is not set
+              surface: ::Ai::ToolRules::GovernanceSurface::WEB
+            )
             .generate_oauth_token
 
           raise result.message if result.respond_to?(:error?) && result.error?

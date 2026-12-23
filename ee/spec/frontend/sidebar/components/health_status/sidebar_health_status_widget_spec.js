@@ -60,22 +60,23 @@ describe('SidebarHealthStatusWidget component', () => {
     });
   };
 
-  it.each`
+  describe.each`
     healthStatus                     | healthStatusText
     ${HEALTH_STATUS_ON_TRACK}        | ${healthStatusTextMap[HEALTH_STATUS_ON_TRACK]}
     ${HEALTH_STATUS_NEEDS_ATTENTION} | ${healthStatusTextMap[HEALTH_STATUS_NEEDS_ATTENTION]}
     ${HEALTH_STATUS_AT_RISK}         | ${healthStatusTextMap[HEALTH_STATUS_AT_RISK]}
-  `(
-    'renders "$healthStatusText" when health status = "$healthStatus"',
-    async ({ healthStatus, healthStatusText }) => {
+  `('when health status = "$healthStatus"', ({ healthStatus, healthStatusText }) => {
+    beforeEach(async () => {
       mountComponent({ healthStatus });
       await waitForPromises();
+    });
 
+    it(`renders "${healthStatusText}"`, () => {
       expect(wrapper.findComponent(SidebarEditableItem).text()).toContain(healthStatusText);
       expect(findIssueHealthStatus().exists()).toBe(true);
       expect(findIssueHealthStatus().props('healthStatus')).toBe(healthStatus);
-    },
-  );
+    });
+  });
 
   it('renders dropdown', async () => {
     mountComponent();
@@ -98,34 +99,43 @@ describe('SidebarHealthStatusWidget component', () => {
         iid: '1',
         projectPath: 'foo/bar',
       });
-      expect(wrapper.emitted('statusUpdated')).toEqual([[healthStatus]]);
+      expect(wrapper.emitted('status-updated')).toEqual([[healthStatus]]);
     });
 
-    it('does not call a GraphQL mutation when the health status value is the same', async () => {
-      const healthStatus = HEALTH_STATUS_AT_RISK;
-      const mutationHandler = createMutationHandler({ healthStatus });
-      mountComponent({ healthStatus, mutationHandler });
+    describe('when the health status value is the same', () => {
+      let mutationHandler;
 
-      await waitForPromises();
-
-      findHealthStatusDropdown().vm.$emit('change', healthStatus);
-
-      expect(mutationHandler).not.toHaveBeenCalled();
-      expect(wrapper.emitted('statusUpdated')).not.toBeTruthy();
-    });
-
-    it('shows an alert message when there is an error', async () => {
-      const error = new Error('oh no');
-      mountComponent({ mutationHandler: jest.fn().mockRejectedValue(error) });
-
-      findHealthStatusDropdown().vm.$emit('change', HEALTH_STATUS_AT_RISK);
-      await waitForPromises();
-
-      expect(createAlert).toHaveBeenCalledWith({
-        message: 'Something went wrong while setting issue health status.',
+      beforeEach(async () => {
+        const healthStatus = HEALTH_STATUS_AT_RISK;
+        mutationHandler = createMutationHandler({ healthStatus });
+        mountComponent({ healthStatus, mutationHandler });
+        await waitForPromises();
+        findHealthStatusDropdown().vm.$emit('change', healthStatus);
       });
-      expect(Sentry.captureException).toHaveBeenCalledWith(error);
-      expect(wrapper.emitted('statusUpdated')).not.toBeTruthy();
+
+      it('does not call a GraphQL mutation', () => {
+        expect(mutationHandler).not.toHaveBeenCalled();
+        expect(wrapper.emitted('status-updated')).not.toBeTruthy();
+      });
+    });
+
+    describe('when there is an error', () => {
+      let error;
+
+      beforeEach(async () => {
+        error = new Error('oh no');
+        mountComponent({ mutationHandler: jest.fn().mockRejectedValue(error) });
+        findHealthStatusDropdown().vm.$emit('change', HEALTH_STATUS_AT_RISK);
+        await waitForPromises();
+      });
+
+      it('shows an alert message', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'Something went wrong while setting issue health status.',
+        });
+        expect(Sentry.captureException).toHaveBeenCalledWith(error);
+        expect(wrapper.emitted('status-updated')).not.toBeTruthy();
+      });
     });
 
     it('tracks updating health status', async () => {
@@ -140,7 +150,7 @@ describe('SidebarHealthStatusWidget component', () => {
       expect(trackingSpy).toHaveBeenCalledWith(undefined, 'change_health_status', {
         property: healthStatus,
       });
-      expect(wrapper.emitted('statusUpdated')).toEqual([[healthStatus]]);
+      expect(wrapper.emitted('status-updated')).toEqual([[healthStatus]]);
     });
   });
 });

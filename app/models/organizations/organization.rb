@@ -11,17 +11,14 @@ module Organizations
     include Organizations::Stateful
     include Cells::Claimable
 
-    cells_claims_attribute :path, type: CLAIMS_BUCKET_TYPE::ORGANIZATION_PATH, feature_flag: :cells_claims_organizations
-    cells_claims_attribute :id, type: CLAIMS_BUCKET_TYPE::ORGANIZATION_IDS, feature_flag: :cells_claims_organizations
+    cells_claims_attribute :path, type: CLAIMS_CLAIM_TYPE::CLAIM_TYPE_ORGANIZATION_PATH
+    cells_claims_attribute :id, type: CLAIMS_CLAIM_TYPE::CLAIM_TYPE_ORGANIZATION_ID
 
     cells_claims_metadata subject_type: CLAIMS_SUBJECT_TYPE::ORGANIZATION, subject_key: :id
 
     DEFAULT_ORGANIZATION_ID = 1
 
     scope :without_default, -> { id_not_in(DEFAULT_ORGANIZATION_ID) }
-    scope :with_namespace_path, ->(path) {
-      joins(namespaces: :route).where(route: { path: path.to_s })
-    }
     scope :with_user, ->(user) {
       joins(:organization_users).merge(Organizations::OrganizationUser.by_user(user))
                                 .order(:id)
@@ -33,6 +30,7 @@ module Organizations
     before_destroy :check_if_default_organization
     before_destroy :check_if_last_organization
 
+    has_many :abuse_reports
     has_many :namespaces
     has_many :groups
     has_many :pool_repositories
@@ -51,6 +49,9 @@ module Organizations
 
     has_many :organization_users, inverse_of: :organization
     has_many :organization_user_details, inverse_of: :organization
+    has_many :teams, class_name: 'Organizations::Team', inverse_of: :organization
+    has_one :organization_linked_group, class_name: 'Organizations::LinkedGroup', inverse_of: :organization,
+      autosave: true
     # if considering disable_joins on the below see:
     # https://gitlab.com/gitlab-org/gitlab/-/merge_requests/140343#note_1705047949
     has_many :users, through: :organization_users, inverse_of: :organizations
@@ -82,8 +83,8 @@ module Organizations
       :state_metadata=,
       :soft_deleted_at,
       :soft_deleted_at=,
-      :read_only_reason,
-      :read_only_reason=,
+      :maintenance_reason,
+      :maintenance_reason=,
       to: :organization_detail
 
     accepts_nested_attributes_for :organization_detail
@@ -107,9 +108,25 @@ module Organizations
       with_isolation_record.where("LOWER(path) = ?", path.downcase).first
     end
 
+    # The Organization owning the namespace with the given full path. Matches
+    # Routable#find_by_full_path semantics (case-insensitive, and following
+    # redirect routes of renamed namespaces) in one query per route source.
     def self.find_by_namespace_path_with_isolation_record(path)
-      with_isolation_record.where(id: with_namespace_path(path).select(:id)).first
+      organization_via_namespace_route(Route, path) || organization_via_namespace_route(RedirectRoute, path)
     end
+
+    def self.find_by_personal_snippet_id_with_isolation_record(snippet_id)
+      organization_ids = PersonalSnippet.where(id: snippet_id).select(:organization_id)
+
+      with_isolation_record.where(id: organization_ids).first
+    end
+
+    def self.organization_via_namespace_route(route_model, path)
+      namespace_ids = route_model.where(source_type: Namespace.name).iwhere(path: path.to_s).select(:source_id)
+
+      with_isolation_record.where(id: Namespace.where(id: namespace_ids).select(:organization_id)).first
+    end
+    private_class_method :organization_via_namespace_route
 
     def self.default?(id)
       id == DEFAULT_ORGANIZATION_ID
@@ -128,39 +145,25 @@ module Organizations
       self.class.default?(id)
     end
 
-    def empty?
-      groups.none? && projects.none?
+    def traversal_path(with_organization: true) # rubocop:disable Lint/UnusedMethodArgument, Gitlab/OmniscientClassMethods -- same interface as Namespace#traversal_path
+      "#{id}/"
     end
 
-    # Single source of truth for "is this organization read-only AND is the
-    # enforcement feature flag enabled for it?". The request-level enforcement
-    # concern, the OAuth new-user guard, and the API helpers all call this so
-    # the cutover-safety decision cannot drift between call sites.
-    def read_only_enforced?
-      read_only? && Feature.enabled?(:organization_read_only_enforcement, self)
+    def empty?
+      groups.none? &&
+        projects.none? &&
+        snippets.none? &&
+        topics.none? &&
+        integrations.none? &&
+        system_hooks.none?
+    end
+
+    def under_maintenance?
+      maintenance? || maintenance_initialization?
     end
 
     def to_param
       path
-    end
-
-    def owner_user_ids
-      # rubocop:disable Database/AvoidUsingPluckWithoutLimit -- few owners, and not used with IN clause
-      organization_users.owners.pluck(:user_id)
-      # rubocop:enable Database/AvoidUsingPluckWithoutLimit
-    end
-    strong_memoize_attr :owner_user_ids
-
-    def user?(user)
-      organization_users.exists?(user: user)
-    end
-
-    def owner?(user)
-      organization_users.owners.exists?(user: user)
-    end
-
-    def add_owner(user)
-      organization_users.owners.create(user: user)
     end
 
     def web_url(only_path: nil)
@@ -172,6 +175,10 @@ module Organizations
     # unscoped path - /my-group/my-project
     def scoped_paths?
       !default?
+    end
+
+    def scoped_path
+      scoped_paths? ? path : nil
     end
 
     def inspect

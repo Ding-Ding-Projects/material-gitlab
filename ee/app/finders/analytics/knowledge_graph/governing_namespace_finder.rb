@@ -3,35 +3,40 @@
 module Analytics
   module KnowledgeGraph
     class GoverningNamespaceFinder
+      include Gitlab::Utils::StrongMemoize
+
+      def self.for(user)
+        ::Gitlab::SafeRequestStore.fetch([:orbit_governing_namespace_finder, user.id]) { new(user) }
+      end
+
       def initialize(user)
         @user = user
       end
 
       def candidates
-        return ::Group.none unless ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
-
-        paid_group_ids = ::GitlabSubscription
-          .with_hosted_plan([::Plan::PREMIUM, ::Plan::ULTIMATE])
-          .namespace_id_in(user.gitlab_com_root_group_ids)
-          .select(:namespace_id)
-
-        ::Group.id_in(paid_group_ids).with_knowledge_graph_enabled_namespace
+        ::Group.id_in(candidate_ids)
       end
 
       def eligible?(namespace_id)
         return false unless namespace_id
 
-        candidates.exists?(id: namespace_id) # rubocop:disable CodeReuse/ActiveRecord -- finder-built relation
+        candidate_ids.include?(namespace_id.to_i)
       end
 
       def single_candidate_fallback
-        namespaces = candidates.limit(2).to_a
-        namespaces.first if namespaces.size == 1
+        ::Group.find_by_id(candidate_ids.first) if candidate_ids.one?
       end
 
       private
 
       attr_reader :user
+
+      def candidate_ids
+        return [] unless ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
+
+        ::Analytics::Orbit::MemberGroups.for(user).on_root_ids - user.namespace_bans.map(&:namespace_id)
+      end
+      strong_memoize_attr :candidate_ids
     end
   end
 end

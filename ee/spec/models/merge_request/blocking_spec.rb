@@ -23,7 +23,7 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
   end
 
   describe '#merge_blocked_by_other_mrs?' do
-    context 'licensed' do
+    context 'when licensed' do
       before do
         stub_licensed_features(blocking_merge_requests: true)
       end
@@ -50,7 +50,7 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
       end
     end
 
-    context 'unlicensed' do
+    context 'when unlicensed' do
       before do
         stub_licensed_features(blocking_merge_requests: false)
       end
@@ -85,8 +85,8 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
   end
 
   describe '#visible_blocking_merge_request_refs' do
-    let(:merge_request) { create(:merge_request) }
-    let(:other_mr) { create(:merge_request) }
+    let(:merge_request) { create(:merge_request, :skip_diff_creation) }
+    let(:other_mr) { create(:merge_request, :skip_diff_creation) }
     let(:user) { create(:user) }
 
     it 'returns the references for the result of #visible_blocking_merge_requests' do
@@ -112,7 +112,7 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
       expect(blocked_mr.hidden_blocking_merge_requests_count(user)).to eq(0)
     end
 
-    context 'MR is hidden' do
+    context 'when MR is hidden' do
       before do
         blocking_mr.target_project.team.add_guest(user)
       end
@@ -121,7 +121,7 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
         expect(blocked_mr.hidden_blocking_merge_requests_count(user)).to eq(1)
       end
 
-      context 'MR is merged' do
+      context 'when MR is merged' do
         before do
           blocking_mr.update_columns(state_id: described_class.available_states[:merged])
         end

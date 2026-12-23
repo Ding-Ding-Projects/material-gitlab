@@ -18,7 +18,7 @@ RSpec.describe 'Secure Files', :js, feature_category: :secrets_management do
 
     it 'does not show the secure files settings' do
       visit project_settings_ci_cd_path(project)
-      expect(page).not_to have_content('Secure files')
+      expect(page).to have_no_content('Secure files')
     end
   end
 
@@ -55,7 +55,7 @@ RSpec.describe 'Secure Files', :js, feature_category: :secrets_management do
     visit project_settings_ci_cd_path(project)
 
     within '#js-secure-files' do
-      expect(page).not_to have_content(file.name)
+      expect(page).to have_no_content(file.name)
     end
   end
 

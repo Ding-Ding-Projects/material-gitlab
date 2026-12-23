@@ -20,7 +20,7 @@ RSpec.describe Groups::Analytics::DevopsAdoptionController, feature_category: :d
         before do
           allow(Ability).to receive(:allowed?).and_call_original
           expect(Ability).to receive(:allowed?).with(current_user, :read_group, group).and_return(true)
-          expect(Ability).to receive(:allowed?).with(current_user, :view_group_devops_adoption, group).and_return(false)
+          expect(Ability).to receive(:allowed?).with(current_user, :read_devops_adoption, group).and_return(false)
         end
 
         it 'renders 403, forbidden error' do

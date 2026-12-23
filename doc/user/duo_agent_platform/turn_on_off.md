@@ -1,7 +1,7 @@
 ---
-stage: AI-powered
-group: AI Framework
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Security Governance
+Group: AI Control Plane
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Control GitLab Duo Agent Platform availability for groups, projects, and instances.
 title: Control GitLab Duo Agent Platform availability
 ---
@@ -13,15 +13,24 @@ title: Control GitLab Duo Agent Platform availability
 
 {{< /details >}}
 
+{{< history >}}
+
+- Group settings layout and options [changed](https://gitlab.com/groups/gitlab-org/-/work_items/23651) in GitLab 19.6 [with a feature flag](../../administration/feature_flags/_index.md) named `duo_group_agent_readiness_settings`. Disabled by default.
+  - [Enabled on GitLab.com, GitLab Self-Managed, and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/work_items/630145) in GitLab 19.7.
+
+{{< /history >}}
+
 GitLab Duo Agent Platform is on by default.
 Agent Platform includes a [set of features](_index.md).
+
+To use Agent Platform, [GitLab Credits](../../subscriptions/gitlab_credits.md) are required.
 
 You can turn Agent Platform on or off:
 
 - On GitLab.com: For top-level groups.
 - On GitLab Self-Managed: For instances.
 
-To configure tool governance for Agent Platform, see [agent tool governance](agents/tool-governance.md).
+To configure tool governance for Agent Platform, see [agent tool governance](../ai-governance/tool-governance.md).
 
 ## Turn GitLab Duo Agent Platform on or off
 
@@ -36,6 +45,8 @@ To configure tool governance for Agent Platform, see [agent tool governance](age
 {{< history >}}
 
 - Available on the Free tier on GitLab.com with GitLab Credits in GitLab 18.10.
+- For top-level groups, the {{< ui text="AiPowered|Turn on GitLab Duo Agentic Chat, agents, and flows" >}} checkbox [renamed](https://gitlab.com/groups/gitlab-org/-/work_items/23651) to {{< ui text="DuoAgentPlatform|Agent Platform" >}} in GitLab 19.6 [with a feature flag](../../administration/feature_flags/_index.md) named `duo_group_agent_readiness_settings`. Disabled by default.
+  - [Enabled on GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/work_items/630145) in GitLab 19.7.
 
 {{< /history >}}
 
@@ -48,16 +59,12 @@ To turn Agent Platform on or off for a top-level group:
 1. In the top bar, select **Search or go to** and find your top-level group.
 1. Select **Settings** > **GitLab Duo**.
 1. Select **Change configuration**.
-1. Under **GitLab Duo Agent Platform**, select or clear the **Turn on GitLab Duo Agentic Chat, agents, and flows** checkbox.
+1. Under {{< ui text="DuoAgentPlatform|Agent and flow setup" >}}, turn the {{< ui text="DuoAgentPlatform|Agent Platform" >}} toggle on or off.
 1. Select **Save changes**.
 
 Agent Platform availability changes for all subgroups and projects.
 
-When Agent Platform is turned off, the following features are hidden:
-
-- Related settings for flows and
-  [foundational agents](agents/foundational_agents/_index.md#turn-foundational-agents-on-or-off).
-- The AI Catalog.
+When Agent Platform is turned off, agents and flows cannot run in the group, and the AI Catalog is hidden.
 
 ### On GitLab Self-Managed
 
@@ -65,7 +72,8 @@ Prerequisites:
 
 - Administrator access.
 - An instance with one of the following:
-  - An active GitLab Duo Pro, Enterprise, or Self-Hosted add-on with a paid license.
+  - For online licenses, an active GitLab Duo Pro or Enterprise add-on.
+    For offline licenses, an active GitLab Duo Agent Platform Self-Hosted add-on.
   - Active GitLab Credits.
 
 To turn Agent Platform on or off for an instance:
@@ -111,7 +119,7 @@ To lock GitLab Duo on for a top-level group:
 1. In the top bar, select **Search or go to** and find your top-level group.
 1. In the left sidebar, select **Settings** > **GitLab Duo**.
 1. Select **Change configuration**.
-1. Under **GitLab Duo availability**, select **Always on**.
+1. Under {{< ui text="DuoAgentPlatform|Agent and flow setup" >}}, from the {{< ui text="DuoAgentPlatform|GitLab Duo" >}} dropdown list, select {{< ui text="AiPowered|Always on" >}}.
 1. Select **Save changes**.
 
 GitLab Duo is locked on for all subgroups and projects.
@@ -125,7 +133,8 @@ Prerequisites:
 
 - Administrator access.
 - An instance with one of the following:
-  - An active GitLab Duo Pro, Enterprise, or Self-Hosted add-on with a paid license.
+  - For online licenses, an active GitLab Duo Pro or Enterprise add-on.
+    For offline licenses, an active GitLab Duo Agent Platform Self-Hosted add-on.
   - Active GitLab Credits.
 
 To lock GitLab Duo on for an instance:
@@ -176,7 +185,7 @@ To change GitLab Duo availability for a top-level group:
 1. In the top bar, select **Search or go to** and find your top-level group.
 1. Select **Settings** > **GitLab Duo**.
 1. Select **Change configuration**.
-1. Under **GitLab Duo availability**, select an option.
+1. Under {{< ui text="DuoAgentPlatform|Agent and flow setup" >}}, from the {{< ui text="DuoAgentPlatform|GitLab Duo" >}} dropdown list, select an option.
 1. Select **Save changes**.
 
 GitLab Duo availability changes for all subgroups and projects.
@@ -192,7 +201,7 @@ To change GitLab Duo availability for a group or subgroup:
 1. In the top bar, select **Search or go to** and find your group or subgroup.
 1. Select **Settings** > **General**.
 1. Expand **GitLab Duo features**.
-1. Under **GitLab Duo availability**, select an option.
+1. Under {{< ui text="DuoAgentPlatform|Agent and flow setup" >}}, from the {{< ui text="DuoAgentPlatform|GitLab Duo" >}} dropdown list, select an option.
 1. Select **Save changes**.
 
 GitLab Duo availability changes for all subgroups and projects.
@@ -219,7 +228,8 @@ Prerequisites:
 
 - Administrator access.
 - An instance with one of the following:
-  - An active GitLab Duo Pro, Enterprise, or Self-Hosted add-on with a paid license.
+  - For online licenses, an active GitLab Duo Pro or Enterprise add-on.
+    For offline licenses, an active GitLab Duo Agent Platform Self-Hosted add-on.
   - Active GitLab Credits.
 
 To change GitLab Duo availability for an instance:
@@ -241,7 +251,7 @@ To change GitLab Duo availability for a group or subgroup:
 1. In the top bar, select **Search or go to** and find your group or subgroup.
 1. Select **Settings** > **General**.
 1. Expand **GitLab Duo features**.
-1. Under **GitLab Duo availability**, select an option.
+1. Under {{< ui text="DuoAgentPlatform|Agent and flow setup" >}}, from the {{< ui text="DuoAgentPlatform|GitLab Duo" >}} dropdown list, select an option.
 1. Select **Save changes**.
 
 GitLab Duo availability changes for all subgroups and projects.
@@ -281,6 +291,8 @@ when you upgrade to GitLab 18.0 or later, to use GitLab Duo Core, you must turn 
 {{< history >}}
 
 - Available on the Free tier on GitLab.com with GitLab Credits in GitLab 18.10.
+- For top-level groups, the {{< ui text="AiPowered|Turn on GitLab Duo Agent Platform access" >}} checkbox [renamed](https://gitlab.com/groups/gitlab-org/-/work_items/23651) to {{< ui text="DuoAgentPlatform|Seatless access" >}} in GitLab 19.6 [with a feature flag](../../administration/feature_flags/_index.md) named `duo_group_agent_readiness_settings`. Disabled by default.
+  - [Enabled on GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/work_items/630145) in GitLab 19.7.
 
 {{< /history >}}
 
@@ -293,10 +305,8 @@ To change GitLab Duo Core availability for a top-level group:
 1. In the top bar, select **Search or go to** and find your top-level group.
 1. Select **Settings** > **GitLab Duo**.
 1. Select **Change configuration**.
-1. Under **GitLab Duo availability**, select an option.
-1. Under **GitLab Duo Core**, select or clear the **Turn on features for GitLab Duo Core** checkbox.
-   If you selected **Always off** for GitLab Duo availability, you cannot access
-   this setting.
+1. Under {{< ui text="DuoAgentPlatform|Agent Platform" >}}, turn the {{< ui text="DuoAgentPlatform|Seatless access" >}} toggle on or off.
+   If Agent Platform is off, you cannot change this setting.
 1. Select **Save changes**.
 
 It might take up to 10 minutes for the change to take effect.
@@ -307,7 +317,8 @@ Prerequisites:
 
 - Administrator access.
 - An instance with one of the following:
-  - An active GitLab Duo Pro, Enterprise, or Self-Hosted add-on with a paid license.
+  - For online licenses, an active GitLab Duo Pro or Enterprise add-on.
+    For offline licenses, an active GitLab Duo Agent Platform Self-Hosted add-on.
   - Active GitLab Credits.
 
 To change GitLab Duo Core availability for an instance:
@@ -316,7 +327,7 @@ To change GitLab Duo Core availability for an instance:
 1. In the left sidebar, select **GitLab Duo**.
 1. Select **Change configuration**.
 1. Under **GitLab Duo availability**, select an option.
-1. Under **GitLab Duo Core**, select or clear the **Turn on features for GitLab Duo Core** checkbox.
+1. Under **GitLab Duo Core**, select or clear the {{< ui text="AiPowered|Turn on GitLab Duo Agent Platform access" >}} checkbox.
    If you selected **Always off** for GitLab Duo availability, you cannot access
    this setting.
 1. Select **Save changes**.
@@ -349,7 +360,7 @@ To turn on GitLab Duo experiment and beta features for a top-level group:
 1. In the top bar, select **Search or go to** and find your group.
 1. In the left sidebar, select **Settings** > **GitLab Duo**.
 1. Select **Change configuration**.
-1. Under **Feature preview**, select **Turn on experiment and beta GitLab Duo features**.
+1. Under {{< ui text="DuoAgentPlatform|Other GitLab Duo settings" >}}, in the {{< ui text="DuoAgentPlatform|Experimental and beta features" >}} section, select {{< ui text="AiPowered|Turn on experiment and beta GitLab Duo features" >}}.
 1. Select **Save changes**.
 
 This setting [cascades to all projects](../project/merge_requests/approvals/settings.md#cascade-settings-from-the-instance-or-top-level-group)
@@ -368,7 +379,8 @@ Prerequisites:
 
 - Administrator access.
 - An instance with one of the following:
-  - An active GitLab Duo Pro, Enterprise, or Self-Hosted add-on with a paid license.
+  - For online licenses, an active GitLab Duo Pro or Enterprise add-on.
+    For offline licenses, an active GitLab Duo Agent Platform Self-Hosted add-on.
   - Active GitLab Credits.
 
 To turn on GitLab Duo experiment and beta features for an instance:

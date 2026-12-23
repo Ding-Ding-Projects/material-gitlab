@@ -1,11 +1,11 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK, HTTP_STATUS_INTERNAL_SERVER_ERROR } from '@gitlab/frontend-utils';
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import { useMockLocationHelper } from 'helpers/mock_window_location_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import ProtectedTagCreate from '~/protected_tags/protected_tag_create';
 import { createAlert } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK, HTTP_STATUS_INTERNAL_SERVER_ERROR } from '~/lib/utils/http_status';
 
 jest.mock('~/alert');
 
@@ -67,13 +67,16 @@ describe('ProtectedTagCreate', () => {
         expect(window.location.reload).toHaveBeenCalled();
       });
 
-      it('still reloads when the form names no section to return to', async () => {
-        create({ withUpdateSection: false });
+      describe('when the form names no section to return to', () => {
+        beforeEach(async () => {
+          create({ withUpdateSection: false });
+          await submitForm();
+        });
 
-        await submitForm();
-
-        expect(window.location.hash).toBeUndefined();
-        expect(window.location.reload).toHaveBeenCalled();
+        it('still reloads', () => {
+          expect(window.location.hash).toBeUndefined();
+          expect(window.location.reload).toHaveBeenCalled();
+        });
       });
     });
 

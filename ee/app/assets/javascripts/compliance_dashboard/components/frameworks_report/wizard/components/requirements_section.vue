@@ -11,7 +11,7 @@ import {
   GlAlert,
 } from '@gitlab/ui';
 
-import { s__, __, sprintf } from '~/locale';
+import { s__, sprintf } from '~/locale';
 import { createAlert } from '~/alert';
 import glLicensedFeaturesMixin from '~/vue_shared/mixins/gl_licensed_features_mixin';
 import { emptyRequirement, requirementEvents, maxRequirementsNumber } from '../constants';
@@ -41,10 +41,6 @@ export default {
   props: {
     requirements: {
       type: Array,
-      required: true,
-    },
-    isNewFramework: {
-      type: Boolean,
       required: true,
     },
     isInherited: {
@@ -192,16 +188,6 @@ export default {
       tdClass: '!gl-text-right !gl-bg-default',
     },
   ],
-  i18n: {
-    requirements: s__('ComplianceFrameworks|Requirements'),
-    requirementsDescription: s__(
-      'ComplianceFrameworks|Configure requirements set forth by laws, regulations, and industry standards.',
-    ),
-    actionEdit: __('Edit'),
-    actionDelete: __('Delete'),
-    newRequirement: s__('ComplianceFrameworks|New requirement'),
-    pingDisabled: s__('ComplianceFrameworks|Disabled'),
-  },
   emptyRequirement,
   requirementEvents,
   EXTERNAL_CONTROL_LABEL,
@@ -209,8 +195,12 @@ export default {
 </script>
 <template>
   <edit-section
-    :title="$options.i18n.requirements"
-    :description="$options.i18n.requirementsDescription"
+    :title="s__('ComplianceFrameworks|Requirements')"
+    :description="
+      s__(
+        'ComplianceFrameworks|Configure requirements set forth by laws, regulations, and industry standards.',
+      )
+    "
     :items-count="requirements.length"
     :is-inherited="isInherited"
   >
@@ -252,7 +242,7 @@ export default {
               {{ $options.EXTERNAL_CONTROL_LABEL }}
             </gl-badge>
             <gl-badge v-if="showPingDisabledBadge(control)" variant="warning" class="gl-ml-2">
-              {{ $options.i18n.pingDisabled }}
+              {{ s__('ComplianceFrameworks|Disabled') }}
             </gl-badge>
           </li>
         </ul>
@@ -273,13 +263,13 @@ export default {
             @action="showRequirementModal(item, getAbsoluteIndex(index))"
           >
             <template #list-item>
-              {{ $options.i18n.actionEdit }}
+              {{ __('Edit') }}
             </template>
           </gl-disclosure-dropdown-item>
 
           <gl-disclosure-dropdown-item data-testid="delete-action" @action="handleDelete(index)">
             <template #list-item>
-              {{ $options.i18n.actionDelete }}
+              {{ __('Delete') }}
             </template>
           </gl-disclosure-dropdown-item>
         </gl-disclosure-dropdown>
@@ -321,7 +311,7 @@ export default {
         :disabled="addRequirementDisabled"
         @click="showRequirementModal($options.emptyRequirement)"
       >
-        {{ $options.i18n.newRequirement }}
+        {{ s__('ComplianceFrameworks|New requirement') }}
       </gl-button>
     </div>
     <requirement-modal
@@ -329,7 +319,6 @@ export default {
       ref="requirementModal"
       :gitlab-standard-controls="complianceRequirementControls"
       :requirement="requirementToEdit"
-      :is-new-framework="isNewFramework"
       @[$options.requirementEvents.create]="handleCreate"
       @[$options.requirementEvents.update]="handleUpdate"
     />

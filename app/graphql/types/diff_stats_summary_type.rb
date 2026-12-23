@@ -8,6 +8,8 @@ module Types
 
     description 'Aggregated summary of changes'
 
+    authorize_granular_token skip_reason: :parent_authorizes
+
     field :additions, GraphQL::Types::Int, null: false,
       description: 'Number of lines added.'
     field :changes, GraphQL::Types::Int, null: false,

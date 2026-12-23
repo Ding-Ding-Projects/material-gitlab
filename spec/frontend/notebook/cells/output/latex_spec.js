@@ -21,16 +21,21 @@ describe('LaTeX output cell', () => {
       },
     });
 
-  it.each`
+  describe.each`
     index | expectation
     ${0}  | ${true}
     ${1}  | ${false}
-  `('sets `Prompt.show-output` to $expectation when index is $index', ({ index, expectation }) => {
-    const wrapper = createComponent(inlineLatex, index);
-    const prompt = wrapper.findComponent(Prompt);
+  `('when index is $index', ({ index, expectation }) => {
+    let prompt;
 
-    expect(prompt.props().count).toEqual(count);
-    expect(prompt.props().showOutput).toEqual(expectation);
+    beforeEach(() => {
+      prompt = createComponent(inlineLatex, index).findComponent(Prompt);
+    });
+
+    it(`sets \`Prompt.show-output\` to ${expectation}`, () => {
+      expect(prompt.props().count).toEqual(count);
+      expect(prompt.props().showOutput).toEqual(expectation);
+    });
   });
 
   it('strips the `$$` delimter from LaTeX', () => {

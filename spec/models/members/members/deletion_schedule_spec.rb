@@ -11,6 +11,18 @@ RSpec.describe Members::DeletionSchedule, feature_category: :seat_cost_managemen
     it { is_expected.to belong_to(:scheduled_by).required }
   end
 
+  describe 'enums' do
+    it 'defines the reason enum' do
+      is_expected.to define_enum_for(:reason)
+        .with_values(unspecified: 0, scim_deprovisioning: 1, dormant_member_removal: 2)
+        .with_prefix
+    end
+
+    it 'defaults reason to unspecified' do
+      expect(described_class.new.reason).to eq('unspecified')
+    end
+  end
+
   describe 'validations' do
     it 'validates uniqueness of user and namespace' do
       new_schedule = build(:members_deletion_schedules, user: schedule.user, namespace: schedule.namespace)

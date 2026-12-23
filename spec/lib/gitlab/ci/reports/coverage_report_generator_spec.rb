@@ -77,6 +77,42 @@ RSpec.describe Gitlab::Ci::Reports::CoverageReportGenerator,
       end
     end
 
+    context 'when a report fails to parse' do
+      let!(:build_rspec) { create(:ci_build, :success, name: 'rspec', pipeline: pipeline) }
+      let!(:build_jvm) { create(:ci_build, :success, name: 'jvm', pipeline: pipeline) }
+
+      before do
+        create(:ci_job_artifact, :cobertura, job: build_rspec)
+        create(:ci_job_artifact, :jacoco, job: build_jvm)
+
+        allow_next_instance_of(Gitlab::Ci::Parsers::Coverage::Cobertura) do |parser|
+          allow(parser).to receive(:parse!) do |_data, report, **|
+            report.add_file('partially_parsed.rb', { 1 => 1 })
+            raise Gitlab::Ci::Parsers::Coverage::Cobertura::InvalidXMLError, 'XML parsing failed'
+          end
+        end
+      end
+
+      it 'logs a warning and keeps coverage from the other builds' do
+        expect(Gitlab::AppLogger).to receive(:warn)
+          .with(
+            hash_including(
+              Labkit::Fields::CLASS_NAME => described_class.name,
+              Labkit::Fields::ERROR_TYPE => 'Gitlab::Ci::Parsers::Coverage::Cobertura::InvalidXMLError',
+              message: 'Failed to parse coverage report artifact',
+              Labkit::Fields::GL_PIPELINE_ID => pipeline.id,
+              build_id: build_rspec.id
+            )
+          )
+
+        expect(subject.files.keys).to match_array(jacoco_filenames)
+      end
+
+      it 'discards data the failed report parsed before the error' do
+        expect(subject.files).not_to have_key('partially_parsed.rb')
+      end
+    end
+
     context 'when builds are retried' do
       let!(:build_rspec) { create(:ci_build, :success, name: 'rspec', retried: true, pipeline: pipeline) }
       let!(:build_golang) { create(:ci_build, :success, name: 'golang', retried: true, pipeline: pipeline) }
@@ -129,6 +165,44 @@ RSpec.describe Gitlab::Ci::Reports::CoverageReportGenerator,
       end
 
       it_behaves_like 'having a coverage report'
+    end
+
+    context 'when pipeline has an aggregated JaCoCo coverage report' do
+      let_it_be(:aggregate_branch) { 'jvm_aggregate_branch' }
+      let_it_be(:aggregate_filenames) do
+        %w[
+          myapp-module1/src/main/java/org/acme/module1/ExampleResource.java
+          myapp-module2/src/main/java/org/acme/module2/AnotherResource.java
+        ]
+      end
+
+      let(:merge_request) { create(:merge_request, source_branch: aggregate_branch) }
+      let(:pipeline) { create(:ci_pipeline, :success, head_pipeline_of: merge_request) }
+      let!(:build_jvm) { create(:ci_build, :success, name: 'jvm-aggregate', pipeline: pipeline) }
+
+      before_all do
+        project.repository.add_branch(project.creator, aggregate_branch, 'master')
+        aggregate_filenames.each do |filename|
+          project.repository.create_file(
+            project.creator,
+            filename,
+            'Sample content',
+            message: "Add #{filename}",
+            branch_name: aggregate_branch
+          )
+        end
+      end
+
+      before do
+        create(:ci_job_artifact, :jacoco_aggregate, job: build_jvm)
+      end
+
+      it 'returns coverage data for all modules in the aggregated report' do
+        expect(subject.files).to eq({
+          'myapp-module1/src/main/java/org/acme/module1/ExampleResource.java' => { 9 => 3, 14 => 2 },
+          'myapp-module2/src/main/java/org/acme/module2/AnotherResource.java' => { 9 => 0, 14 => 4 }
+        })
+      end
     end
   end
 end

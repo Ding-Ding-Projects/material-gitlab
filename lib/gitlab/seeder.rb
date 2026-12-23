@@ -5,12 +5,14 @@ module Gitlab
     extend ActionView::Helpers::NumberHelper
 
     MASS_INSERT_PREFIX = 'mass_insert'
-    MASS_INSERT_PROJECT_START = "#{MASS_INSERT_PREFIX}_project_"
-    MASS_INSERT_GROUP_START = "#{MASS_INSERT_PREFIX}_group_"
-    MASS_INSERT_USER_START = "#{MASS_INSERT_PREFIX}_user_"
+    MASS_INSERT_PROJECT_START = "#{MASS_INSERT_PREFIX}_project_".freeze
+    MASS_INSERT_GROUP_START = "#{MASS_INSERT_PREFIX}_group_".freeze
+    MASS_INSERT_USER_START = "#{MASS_INSERT_PREFIX}_user_".freeze
     REPORTED_USER_START = 'reported_user_'
     ESTIMATED_INSERT_PER_MINUTE = 250_000
     MASS_INSERT_ENV = 'MASS_INSERT'
+    ADMIN_PASSWORD_ENV = 'GITLAB_ROOT_PASSWORD'
+    DEFAULT_ADMIN_PASSWORD = '5iveL!fe'
 
     module NamespaceSeed
       extend ActiveSupport::Concern
@@ -43,6 +45,14 @@ module Gitlab
           )
         end
       end
+    end
+
+    def self.admin_password
+      admin_password_from_env || DEFAULT_ADMIN_PASSWORD
+    end
+
+    def self.admin_password_from_env
+      ENV[ADMIN_PASSWORD_ENV].presence
     end
 
     def self.log_message(message)
@@ -127,19 +137,19 @@ module Gitlab
     def self.without_gitaly_timeout
       # Remove Gitaly timeout
       old_timeout = Gitlab::CurrentSettings.current_application_settings.gitaly_timeout_default
-      Gitlab::CurrentSettings.current_application_settings.update_columns(gitaly_timeout_default: 0)
+      Gitlab::CurrentSettings.writable_application_settings.update_columns(gitaly_timeout_default: 0)
       # Otherwise we still see the default value when running seed_fu
       ApplicationSetting.expire
 
       yield
     ensure
-      Gitlab::CurrentSettings.current_application_settings.update_columns(gitaly_timeout_default: old_timeout)
+      Gitlab::CurrentSettings.writable_application_settings.update_columns(gitaly_timeout_default: old_timeout)
       ApplicationSetting.expire
     end
 
     def self.without_new_note_notifications
       NotificationService.alias_method :original_new_note, :new_note
-      NotificationService.define_method(:new_note) { |note| }
+      NotificationService.define_method(:new_note) { |_note| nil }
 
       yield
     ensure
@@ -150,20 +160,20 @@ module Gitlab
     def self.without_statement_timeout
       Gitlab::Database::EachDatabase.each_connection do |connection|
         connection.execute('SET statement_timeout=0')
+        Gitlab::Database::TransactionTimeout.disable(connection)
       end
       yield
     ensure
       Gitlab::Database::EachDatabase.each_connection do |connection|
         connection.execute('RESET statement_timeout')
+        Gitlab::Database::TransactionTimeout.reset(connection)
       end
     end
 
     def self.without_database_logging
-      old_loggers = Gitlab::Database.database_base_models.transform_values do |model|
-        model.logger
-      end
+      old_loggers = Gitlab::Database.database_base_models.transform_values(&:logger)
 
-      Gitlab::Database.database_base_models.each do |_, model|
+      Gitlab::Database.database_base_models.each_value do |model|
         model.logger = nil
       end
 
@@ -175,4 +185,3 @@ module Gitlab
     end
   end
 end
-# :nocov:

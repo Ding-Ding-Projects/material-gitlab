@@ -27,7 +27,7 @@ describe('EE Edit Access Levels Drawer', () => {
   const createComponent = ({
     props = {},
     showEnterpriseAccessLevels = true,
-    customRolesForProtectedBranchesEnabled = true,
+    customRolesLicensed = true,
     memberRoles,
     queryError = false,
   } = {}) => {
@@ -51,7 +51,7 @@ describe('EE Edit Access Levels Drawer', () => {
       },
       provide: {
         showEnterpriseAccessLevels,
-        customRolesForProtectedBranchesEnabled,
+        customRolesLicensed,
       },
     });
   };
@@ -99,8 +99,8 @@ describe('EE Edit Access Levels Drawer', () => {
       expect(memberRolesHandler).not.toHaveBeenCalled();
     });
 
-    it('does not fetch custom roles when the feature flag is disabled', async () => {
-      createComponent({ customRolesForProtectedBranchesEnabled: false });
+    it('does not fetch custom roles when custom roles are not available', async () => {
+      createComponent({ customRolesLicensed: false });
       wrapper.setProps({ isOpen: true });
       await waitForPromises();
 
@@ -150,8 +150,8 @@ describe('EE Edit Access Levels Drawer', () => {
       expect(findCustomRolesCheckboxes().props('selectedIds')).toEqual([1]);
     });
 
-    it('does not render the custom roles section when the feature flag is disabled', async () => {
-      createComponent({ customRolesForProtectedBranchesEnabled: false });
+    it('does not render the custom roles section when custom roles are not available', async () => {
+      createComponent({ customRolesLicensed: false });
       wrapper.setProps({ isOpen: true });
       await waitForPromises();
 

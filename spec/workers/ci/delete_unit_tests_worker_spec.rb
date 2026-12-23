@@ -22,7 +22,7 @@ RSpec.describe Ci::DeleteUnitTestsWorker, feature_category: :code_testing do
     let!(:unit_test_2_old_failure) { create(:ci_unit_test_failure, unit_test: unit_test_2, failed_at: 15.days.ago) }
 
     it 'only deletes old unit tests and their failures' do
-      subject
+      perform_idempotent_work
 
       expect(unit_test_1.reload).to be_persisted
       expect(unit_test_1_recent_failure.reload).to be_persisted

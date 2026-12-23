@@ -5,6 +5,7 @@ module Mutations
     module Environments
       class Update < ::Mutations::BaseMutation
         graphql_name 'CdEnvironmentUpdate'
+        feature_category :continuous_delivery
         description 'Updates a continuous deployment environment.'
 
         authorize :update_cd_environment

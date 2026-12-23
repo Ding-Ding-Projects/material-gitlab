@@ -6,15 +6,44 @@ RSpec.describe Projects::TagsController, feature_category: :source_code_manageme
   let(:project) { create(:project, :public, :repository) }
   let!(:release) { create(:release, project: project, tag: "v1.1.0") }
   let!(:invalid_release) { create(:release, project: project, tag: 'does-not-exist') }
-  let(:user) { create(:user) }
+  let_it_be(:user) { create(:user) }
 
   describe 'GET index' do
-    subject { get :index, params: { namespace_id: project.namespace.to_param, project_id: project } }
+    subject(:index_request) { get :index, params: { namespace_id: project.namespace.to_param, project_id: project } }
 
     it 'returns the tags for the page' do
-      subject
+      index_request
 
       expect(assigns(:tags).map(&:name)).to include('v1.1.0', 'v1.0.0')
+    end
+
+    context 'when requesting a later page' do
+      before do
+        allow(Kaminari.config).to receive(:default_per_page).and_return(2)
+      end
+
+      it 'returns the remaining tags and the full total', :aggregate_failures do
+        get :index, params: {
+          namespace_id: project.namespace.to_param, project_id: project,
+          sort: 'name_asc', page: 2, per_page: 2
+        }
+
+        expect(assigns(:tags).map(&:name)).to eq(['v1.1.1'])
+        expect(assigns(:tags).total_count).to eq(3)
+        expect(assigns(:tags).total_pages).to eq(2)
+      end
+
+      it 'paginates the complete search results', :aggregate_failures do
+        allow(Kaminari.config).to receive(:default_per_page).and_return(1)
+
+        get :index, params: {
+          namespace_id: project.namespace.to_param, project_id: project,
+          sort: 'name_asc', search: 'v1.1', page: 2, per_page: 1
+        }
+
+        expect(assigns(:tags).map(&:name)).to eq(['v1.1.1'])
+        expect(assigns(:tags).total_count).to eq(2)
+      end
     end
 
     context 'when batch loading signatures' do
@@ -52,9 +81,9 @@ RSpec.describe Projects::TagsController, feature_category: :source_code_manageme
       end
     end
 
-    context 'default sort for tags' do
+    context 'with default sort for tags' do
       it 'sorts tags by recently updated' do
-        subject
+        index_request
 
         expect(assigns(:sort)).to eq('updated_desc')
       end
@@ -90,7 +119,7 @@ RSpec.describe Projects::TagsController, feature_category: :source_code_manageme
     end
 
     it 'returns releases matching those tags' do
-      subject
+      index_request
 
       expect(assigns(:releases)).to include(release)
       expect(assigns(:releases)).not_to include(invalid_release)
@@ -102,16 +131,16 @@ RSpec.describe Projects::TagsController, feature_category: :source_code_manageme
       end
 
       it 'does not contain release data' do
-        subject
+        index_request
 
         expect(assigns(:releases)).to be_empty
       end
     end
 
-    context '@tag_pipeline_status' do
+    context 'for @tag_pipeline_status' do
       context 'when no pipelines exist' do
         it 'is empty' do
-          subject
+          index_request
 
           expect(assigns(:tag_pipeline_statuses)).to be_empty
         end
@@ -130,7 +159,7 @@ RSpec.describe Projects::TagsController, feature_category: :source_code_manageme
         end
 
         it 'all relevant commit statuses are received' do
-          subject
+          index_request
 
           expect(assigns(:tag_pipeline_statuses)['v1.1.0'].group).to eq("running")
           expect(assigns(:tag_pipeline_statuses)['v1.0.0'].group).to eq("success")
@@ -157,7 +186,7 @@ RSpec.describe Projects::TagsController, feature_category: :source_code_manageme
         end
 
         it 'chooses the latest to determine status' do
-          subject
+          index_request
 
           expect(assigns(:tag_pipeline_statuses)['v1.0.0'].group).to eq("success")
         end
@@ -166,7 +195,7 @@ RSpec.describe Projects::TagsController, feature_category: :source_code_manageme
   end
 
   describe 'GET show' do
-    context "valid tag" do
+    context "with valid tag" do
       let(:id) { 'v1.0.0' }
 
       before do
@@ -176,7 +205,7 @@ RSpec.describe Projects::TagsController, feature_category: :source_code_manageme
       it { is_expected.to respond_with(:success) }
     end
 
-    context "invalid tag" do
+    context "with invalid tag" do
       let(:id) { 'latest' }
 
       before do
@@ -216,66 +245,98 @@ RSpec.describe Projects::TagsController, feature_category: :source_code_manageme
       sign_in(user)
     end
 
-    let(:release_description) { nil }
-
     subject(:request) do
       post(:create, params: {
         namespace_id: project.namespace.to_param,
         project_id: project,
         tag_name: '1.0',
-        ref: 'master',
-        release_description: release_description
+        ref: 'master'
       })
     end
 
     it 'creates tag' do
-      subject
+      request
 
       expect(response).to have_gitlab_http_status(:found)
       expect(project.repository.find_tag('1.0')).to be_present
     end
 
-    # TODO: remove this with the release creation moved to it's own form https://gitlab.com/gitlab-org/gitlab/-/issues/214245
-    context 'when release description is set' do
-      let(:release_description) { 'some release description' }
-
-      it 'creates tag and release' do
-        subject
-
-        expect(response).to have_gitlab_http_status(:found)
-        expect(project.repository.find_tag('1.0')).to be_present
-
-        release = project.releases.find_by_tag!('1.0')
-
-        expect(release).to be_present
-        expect(release.description).to eq(release_description)
+    context 'when a message is given' do
+      subject(:request) do
+        post(:create, params: {
+          namespace_id: project.namespace.to_param,
+          project_id: project,
+          tag_name: '1.0',
+          ref: 'master',
+          message: 'Release 1.0'
+        })
       end
 
-      it 'passes the last pipeline for evidence creation', :sidekiq_inline do
-        sha = project.repository.commit('master').sha
-        create(:ci_empty_pipeline, sha: sha, project: project) # old pipeline
-        pipeline = create(:ci_empty_pipeline, sha: sha, project: project)
+      it 'creates an annotated tag with that message' do
+        request
 
-        # simulating pipeline creation by new tag
-        expect_any_instance_of(Repository).to receive(:add_tag).and_wrap_original do |m, *args|
-          create(:ci_empty_pipeline, sha: sha, project: project)
-          m.call(*args)
+        expect(response).to have_gitlab_http_status(:found)
+        expect(project.repository.find_tag('1.0').message).to eq('Release 1.0')
+      end
+    end
+
+    context 'when tag creation fails' do
+      subject(:request) do
+        post(:create, params: {
+          namespace_id: project.namespace.to_param,
+          project_id: project,
+          tag_name: 'v1.0.0',
+          ref: 'master'
+        })
+      end
+
+      it 'renders the new template with the error', :aggregate_failures do
+        request
+
+        expect(response).to render_template(:new)
+        expect(assigns(:error)).to be_present
+      end
+    end
+
+    context 'when rate limited' do
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :tags_create, with_redirect: true do
+        let(:current_user) { user }
+        let_it_be(:other_project) { create(:project, :public, :small_repo, developers: user) }
+
+        def request
+          post(:create, params: {
+            namespace_id: project.namespace.to_param,
+            project_id: project,
+            tag_name: 'rate-limited-tag',
+            ref: 'master'
+          })
         end
 
-        expect_next_instance_of(Releases::CreateEvidenceService, anything, pipeline: pipeline) do |service|
-          expect(service).to receive(:execute).and_call_original
+        def request_with_second_scope
+          post(:create, params: {
+            namespace_id: other_project.namespace.to_param,
+            project_id: other_project,
+            tag_name: 'rate-limited-tag-2',
+            ref: 'master'
+          })
         end
+      end
+    end
 
-        subject
+    context 'when the user is not allowed to create a tag' do
+      let(:other_project) { create(:project, :public, :small_repo) }
 
-        aggregate_failures do
-          expect(response).to have_gitlab_http_status(:found)
+      it 'does not consume the rate limit budget' do
+        expect(::Gitlab::ApplicationRateLimiter).not_to receive(:throttled_request?)
 
-          release = project.releases.find_by_tag('1.0')
+        post(:create, params: {
+          namespace_id: other_project.namespace.to_param,
+          project_id: other_project,
+          tag_name: 'unauthorized-tag',
+          ref: 'master'
+        })
 
-          expect(release).to be_present
-          expect(release&.description).to eq(release_description)
-        end
+        expect(response).to have_gitlab_http_status(:not_found)
       end
     end
   end

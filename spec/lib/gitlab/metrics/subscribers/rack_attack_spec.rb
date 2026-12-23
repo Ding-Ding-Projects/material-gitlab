@@ -36,8 +36,8 @@ RSpec.describe Gitlab::Metrics::Subscribers::RackAttack, :request_store do
     context 'when matched throttle does not require user information' do
       let(:event) do
         ActiveSupport::Notifications::Event.new(
-          event_name, Time.current, Time.current + 2.seconds, '1', request: double(
-            :request,
+          event_name, Time.current, Time.current + 2.seconds, '1', request: instance_double(
+            Rack::Attack::Request,
             ip: '1.2.3.4',
             request_method: 'GET',
             path: '/api/v4/internal/authorized_keys',
@@ -74,8 +74,8 @@ RSpec.describe Gitlab::Metrics::Subscribers::RackAttack, :request_store do
       context 'when event contains parameters with sensitive info' do
         let(:event) do
           ActiveSupport::Notifications::Event.new(
-            event_name, Time.current, Time.current + 2.seconds, '1', request: double(
-              :request,
+            event_name, Time.current, Time.current + 2.seconds, '1', request: instance_double(
+              Rack::Attack::Request,
               ip: '1.2.3.4',
               request_method: 'GET',
               path: '/api/v4/internal/authorized_keys',
@@ -121,8 +121,8 @@ RSpec.describe Gitlab::Metrics::Subscribers::RackAttack, :request_store do
         context 'when user not found' do
           let(:event) do
             ActiveSupport::Notifications::Event.new(
-              event_name, Time.current, Time.current + 2.seconds, '1', request: double(
-                :request,
+              event_name, Time.current, Time.current + 2.seconds, '1', request: instance_double(
+                Rack::Attack::Request,
                 ip: '1.2.3.4',
                 request_method: 'GET',
                 path: '/api/v4/internal/authorized_keys',
@@ -164,8 +164,8 @@ RSpec.describe Gitlab::Metrics::Subscribers::RackAttack, :request_store do
           let(:user) { create(:user) }
           let(:event) do
             ActiveSupport::Notifications::Event.new(
-              event_name, Time.current, Time.current + 2.seconds, '1', request: double(
-                :request,
+              event_name, Time.current, Time.current + 2.seconds, '1', request: instance_double(
+                Rack::Attack::Request,
                 ip: '1.2.3.4',
                 request_method: 'GET',
                 path: '/api/v4/internal/authorized_keys',
@@ -210,8 +210,8 @@ RSpec.describe Gitlab::Metrics::Subscribers::RackAttack, :request_store do
           let(:deploy_token) { create(:deploy_token) }
           let(:event) do
             ActiveSupport::Notifications::Event.new(
-              event_name, Time.current, Time.current + 2.seconds, '1', request: double(
-                :request,
+              event_name, Time.current, Time.current + 2.seconds, '1', request: instance_double(
+                Rack::Attack::Request,
                 ip: '1.2.3.4',
                 request_method: 'GET',
                 path: '/api/v4/internal/authorized_keys',
@@ -255,8 +255,8 @@ RSpec.describe Gitlab::Metrics::Subscribers::RackAttack, :request_store do
   shared_examples 'emit metric' do |use_gauge: false|
     let(:event) do
       ActiveSupport::Notifications::Event.new(
-        event_name, Time.current, Time.current + 2.seconds, '1', request: double(
-          :request,
+        event_name, Time.current, Time.current + 2.seconds, '1', request: instance_double(
+          Rack::Attack::Request,
           ip: '1.2.3.4',
           request_method: 'GET',
           path: '/api/v4/internal/authorized_keys',
@@ -289,8 +289,8 @@ RSpec.describe Gitlab::Metrics::Subscribers::RackAttack, :request_store do
     context 'incomplete rack env' do
       let(:event) do
         ActiveSupport::Notifications::Event.new(
-          event_name, Time.current, Time.current + 2.seconds, '1', request: double(
-            :request,
+          event_name, Time.current, Time.current + 2.seconds, '1', request: instance_double(
+            Rack::Attack::Request,
             ip: '1.2.3.4',
             request_method: 'GET',
             path: '/api/v4/internal/authorized_keys',
@@ -385,8 +385,8 @@ RSpec.describe Gitlab::Metrics::Subscribers::RackAttack, :request_store do
   describe '#safelist' do
     let(:event) do
       ActiveSupport::Notifications::Event.new(
-        'safelist.rack_attack', Time.current, Time.current + 2.seconds, '1', request: double(
-          :request,
+        'safelist.rack_attack', Time.current, Time.current + 2.seconds, '1', request: instance_double(
+          Rack::Attack::Request,
           env: {
             'rack.attack.matched' => 'throttle_unauthenticated'
           }

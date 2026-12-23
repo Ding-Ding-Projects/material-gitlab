@@ -56,7 +56,7 @@ export default {
   created() {
     eventHub.$on(SHOW_SESSION, this.refetchSessions);
   },
-  beforeDestroy() {
+  beforeUnmount() {
     eventHub.$off(SHOW_SESSION, this.refetchSessions);
   },
   methods: {

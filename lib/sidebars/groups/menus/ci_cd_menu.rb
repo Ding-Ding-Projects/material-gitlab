@@ -37,7 +37,7 @@ module Sidebars
             super_sidebar_parent: ::Sidebars::Groups::SuperSidebarMenus::BuildMenu,
             active_routes: { controller: 'groups/runners' },
             item_id: :runners,
-            description: _('Scale your CI/CD pipelines with shared compute resources'),
+            description: _('Run CI/CD jobs on shared compute resources'),
             library_icon: 'runners'
           )
         end

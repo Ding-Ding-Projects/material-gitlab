@@ -9,7 +9,7 @@ RSpec.describe GitlabSubscriptions::SelfManaged::TrialFormComponent, feature_cat
 
   describe 'rendering' do
     it 'renders the trial form heading' do
-      is_expected.to have_content(_('Start your free Ultimate trial!'))
+      is_expected.to have_text(_('Start your free Ultimate trial!'))
     end
 
     it 'renders the form element' do

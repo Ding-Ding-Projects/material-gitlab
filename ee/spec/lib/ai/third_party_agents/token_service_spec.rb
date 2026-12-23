@@ -8,6 +8,8 @@ RSpec.describe Ai::ThirdPartyAgents::TokenService, :with_current_organization, f
   let_it_be(:project) { create(:project, group: group) }
 
   let(:governing_namespace) { nil }
+  let(:billing_subject) { user }
+  let(:extra_claims) { {} }
   let(:ai_gateway_headers) { { 'header' => 'value' } }
 
   let(:public_headers) do
@@ -38,17 +40,21 @@ RSpec.describe Ai::ThirdPartyAgents::TokenService, :with_current_organization, f
   end
 
   before do
-    allow(user).to receive(:governing_namespace).with(project).and_return(governing_namespace)
+    allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+      allow(authorizer).to receive(:governing_namespace).with(project).and_return(governing_namespace)
+    end
     allow(Gitlab::AiGateway).to receive(:headers)
       .with(user: user, unit_primitive_name: :ai_gateway_model_provider_proxy, namespace_id: project&.namespace_id,
         project_id: project&.id, organization_id: current_organization&.id,
-        governing_namespace_id: governing_namespace&.id, ai_feature_name: :duo_workflow)
+        governing_namespace_id: governing_namespace&.id, ai_feature_name: :duo_workflow,
+        extra_claims: extra_claims, subject: billing_subject)
       .and_return(ai_gateway_headers)
 
     allow(Gitlab::AiGateway).to receive(:public_headers)
       .with(user: user, ai_feature_name: :duo_workflow, unit_primitive_name: :ai_gateway_model_provider_proxy,
         namespace_id: project&.namespace_id, project_id: project&.id,
-        organization_id: current_organization&.id, governing_namespace_id: governing_namespace&.id)
+        organization_id: current_organization&.id, governing_namespace_id: governing_namespace&.id,
+        subject: billing_subject)
       .and_return(public_headers)
 
     allow(Gitlab::AiGateway).to receive(:access_token_url)
@@ -69,6 +75,22 @@ RSpec.describe Ai::ThirdPartyAgents::TokenService, :with_current_organization, f
 
   describe '#direct_access_token' do
     subject(:result) { token_service.direct_access_token }
+
+    context 'when a billing subject is provided' do
+      let_it_be(:service_account) { create(:user, :service_account) }
+      let(:billing_subject) { service_account }
+
+      subject(:token_service) do
+        described_class.new(current_user: user, project: project, organization: current_organization,
+          subject: service_account)
+      end
+
+      it 'builds the token request and the returned headers for the billing subject' do
+        expect(result).to be_success
+        expect(Gitlab::AiGateway).to have_received(:headers).with(hash_including(subject: service_account))
+        expect(Gitlab::AiGateway).to have_received(:public_headers).with(hash_including(subject: service_account))
+      end
+    end
 
     it 'returns a successful service response with the token information' do
       expect(result).to be_success
@@ -237,6 +259,87 @@ RSpec.describe Ai::ThirdPartyAgents::TokenService, :with_current_organization, f
       end
     end
 
+    context 'when the AI Gateway reports insufficient credits' do
+      let(:http_status) { 402 }
+      let(:response_body) do
+        { error: 'insufficient_credits', error_code: 'USAGE_QUOTA_EXCEEDED',
+          message: 'Consumer does not have sufficient credits for this request' }.to_json
+      end
+
+      it 'returns an error response that names the cause' do
+        expect(result).to be_error
+        expect(result.message).to eq(
+          'Token creation failed: not enough GitLab Credits. Contact your administrator for more credits.'
+        )
+        expect(result.reason).to eq(:insufficient_credits)
+      end
+    end
+
+    context 'when the cloud connector access token is in question' do
+      shared_examples 'requesting a token' do
+        it 'requests a token from the AI Gateway' do
+          allow(::Gitlab::Audit::Auditor).to receive(:audit)
+
+          expect(result).to be_success
+          expect(a_request(:post, auth_url)).to have_been_made
+        end
+      end
+
+      context 'when the instance is on an offline cloud license' do
+        let(:error_message) do
+          'An offline cloud license is not issued a cloud connector access token, so this request would reach ' \
+            'the cloud connector without one. Set the "Local AI Gateway URL" in your GitLab Duo settings'
+        end
+
+        before do
+          create_current_license(cloud_licensing_enabled: true, offline_cloud_licensing_enabled: true)
+        end
+
+        it 'returns an error naming the URL without requesting a token', :aggregate_failures do
+          expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+          expect(result).to be_error
+          expect(result.message).to eq(error_message)
+          expect(a_request(:post, auth_url)).not_to have_been_made
+        end
+
+        context 'and the AI Gateway URL is set' do
+          before do
+            stub_application_setting(ai_gateway_url: 'http://local-aigw:5052')
+          end
+
+          it 'returns an error saying no self-hosted model covers the token, without requesting one',
+            :aggregate_failures do
+            expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+            expect(result).to be_error
+            expect(result.message).to eq(
+              'An offline cloud license is not issued a cloud connector access token, and no self-hosted model ' \
+                'setting covers this feature, so the Local AI Gateway would reject the request. ' \
+                'This feature is not available with GitLab Duo Self-Hosted.'
+            )
+            expect(a_request(:post, auth_url)).not_to have_been_made
+          end
+        end
+      end
+
+      context 'when the instance is on an online cloud license' do
+        before do
+          create_current_license(cloud_licensing_enabled: true)
+        end
+
+        it_behaves_like 'requesting a token'
+      end
+
+      context 'when the instance has no license' do
+        before do
+          allow(License).to receive(:current).and_return(nil)
+        end
+
+        it_behaves_like 'requesting a token'
+      end
+    end
+
     context 'when token is not included in response' do
       let(:response_body) { { foo: :bar }.to_json }
 
@@ -344,11 +447,11 @@ RSpec.describe Ai::ThirdPartyAgents::TokenService, :with_current_organization, f
   end
 
   describe 'creating AI gateway headers' do
-    it 'uses the current user for public headers' do
+    it 'uses the current user for public headers and as the billing subject' do
       expect(Gitlab::AiGateway).to receive(:public_headers)
         .with(user: user, ai_feature_name: :duo_workflow, unit_primitive_name: :ai_gateway_model_provider_proxy,
           namespace_id: project.namespace_id, governing_namespace_id: governing_namespace&.id,
-          project_id: project.id, organization_id: current_organization.id)
+          project_id: project.id, organization_id: current_organization.id, subject: user)
         .and_return(public_headers)
 
       token_service.direct_access_token
@@ -399,11 +502,13 @@ RSpec.describe Ai::ThirdPartyAgents::TokenService, :with_current_organization, f
           it 'fails fast when a user without a namespace preference selected' do
             expect(result).to be_error
             expect(result.message).to eq('Missing default GitLab Duo namespace user preference')
+            expect(result.reason).to eq(:missing_duo_namespace)
           end
         end
 
         context 'with default Duo namespace' do
           let(:governing_namespace) { group }
+          let(:extra_claims) { { gitlab_paid_credit_models_allowed: true } }
 
           before_all do
             group.add_developer(user)
@@ -418,6 +523,42 @@ RSpec.describe Ai::ThirdPartyAgents::TokenService, :with_current_organization, f
             )
           end
         end
+
+        context 'when the governing namespace has Duo disabled' do
+          let(:governing_namespace) { create(:group, :with_duo_default_off) }
+
+          it 'does not issue a direct access token' do
+            expect(result).to be_error
+            expect(result.message).to eq('GitLab Duo features are disabled for the billing namespace')
+            expect(result.reason).to eq(:duo_features_disabled)
+            expect(WebMock).not_to have_requested(:post, auth_url)
+          end
+
+          it 'logs the error' do
+            expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
+              instance_of(described_class::DirectAccessError),
+              {}
+            )
+
+            result
+          end
+        end
+
+        # Older namespaces can predate the settings record, so the billing namespace
+        # cannot be confirmed as Duo-enabled and the token is refused.
+        context 'when the governing namespace has no settings record' do
+          let(:governing_namespace) { create(:group) }
+
+          before do
+            allow(governing_namespace).to receive(:namespace_settings).and_return(nil)
+          end
+
+          it 'does not issue a direct access token' do
+            expect(result).to be_error
+            expect(result.message).to eq('GitLab Duo features are disabled for the billing namespace')
+            expect(WebMock).not_to have_requested(:post, auth_url)
+          end
+        end
       end
     end
 
@@ -429,7 +570,7 @@ RSpec.describe Ai::ThirdPartyAgents::TokenService, :with_current_organization, f
           .with(user: user, unit_primitive_name: :ai_gateway_model_provider_proxy,
             namespace_id: project.namespace_id, project_id: project.id,
             organization_id: nil, governing_namespace_id: governing_namespace&.id,
-            ai_feature_name: :duo_workflow)
+            ai_feature_name: :duo_workflow, extra_claims: {})
           .and_return(ai_gateway_headers)
 
         allow(Gitlab::AiGateway).to receive(:public_headers)
@@ -445,6 +586,145 @@ RSpec.describe Ai::ThirdPartyAgents::TokenService, :with_current_organization, f
 
         expect(result).to be_success
         expect(result.payload[:headers]).not_to have_key('x-gitlab-organization-id')
+      end
+    end
+  end
+
+  describe 'model allowlist claims' do
+    let(:governing_namespace) { group }
+    let(:enforced_model_refs) { %w[claude_sonnet_3_7_20250219 claude_sonnet_4_20250514] }
+    let(:feature_setting) { build(:ai_namespace_feature_setting, namespace: group) }
+    let(:selection_result) { ServiceResponse.success(payload: feature_setting) }
+
+    before do
+      stub_saas_features(gitlab_duo_saas_only: true)
+
+      allow_next_instance_of(::Ai::FeatureSettingSelectionService, user, :duo_agent_platform_agentic_chat,
+        governing_namespace) do |service|
+        allow(service).to receive(:execute).and_return(selection_result)
+      end
+
+      allow(::Ai::ModelSelection::UserModelSelection).to receive(:for)
+        .with(user, feature_setting: feature_setting)
+        .and_return(instance_double(::Ai::ModelSelection::UserModelSelection,
+          enforced_model_refs: enforced_model_refs))
+    end
+
+    def expect_extra_claims(extra_claims)
+      expect(Gitlab::AiGateway).to receive(:headers)
+        .with(hash_including(extra_claims: extra_claims))
+        .and_return(ai_gateway_headers)
+    end
+
+    it 'adds the enforced model refs alongside the paid-credit claim' do
+      expect_extra_claims({
+        gitlab_paid_credit_models_allowed: true,
+        gitlab_allowed_model_refs: %w[claude_sonnet_3_7_20250219 claude_sonnet_4_20250514]
+      })
+
+      expect(token_service.direct_access_token).to be_success
+    end
+
+    context 'when no model is restricted' do
+      let(:enforced_model_refs) { nil }
+
+      it 'adds only the paid-credit claim' do
+        expect_extra_claims({ gitlab_paid_credit_models_allowed: true })
+
+        expect(token_service.direct_access_token).to be_success
+      end
+    end
+
+    context 'when not on GitLab.com' do
+      before do
+        stub_saas_features(gitlab_duo_saas_only: false)
+      end
+
+      it 'adds no claims and does not consult the credit gate' do
+        expect(::Ai::FeatureSettingSelectionService).not_to receive(:new)
+        expect(::Ai::ModelSelection::CreditGate).not_to receive(:new)
+        expect_extra_claims({})
+
+        expect(token_service.direct_access_token).to be_success
+      end
+    end
+
+    context 'when the feature setting cannot be selected' do
+      let(:selection_result) { ServiceResponse.error(message: 'missing_default_namespace') }
+
+      it 'adds only the paid-credit claim' do
+        expect_extra_claims({ gitlab_paid_credit_models_allowed: true })
+
+        expect(token_service.direct_access_token).to be_success
+      end
+    end
+
+    context 'when no feature setting applies' do
+      let(:selection_result) { ServiceResponse.success(payload: nil) }
+
+      before do
+        allow(::Ai::ModelSelection::UserModelSelection).to receive(:for).and_call_original
+      end
+
+      it 'adds only the paid-credit claim' do
+        expect_extra_claims({ gitlab_paid_credit_models_allowed: true })
+
+        expect(token_service.direct_access_token).to be_success
+      end
+    end
+
+    describe 'paid-credit claim' do
+      let(:enforced_model_refs) { nil }
+
+      context 'when the caller is on a trial without credits' do
+        before do
+          allow_next_instance_of(::Ai::ModelSelection::CreditGate) do |gate|
+            allow(gate).to receive(:applies?).and_return(true)
+          end
+        end
+
+        it 'denies paid-credit models' do
+          expect_extra_claims({ gitlab_paid_credit_models_allowed: false })
+
+          expect(token_service.direct_access_token).to be_success
+        end
+
+        context 'when the feature setting cannot be selected' do
+          let(:selection_result) { ServiceResponse.error(message: 'missing_default_namespace') }
+
+          it 'still denies paid-credit models' do
+            expect_extra_claims({ gitlab_paid_credit_models_allowed: false })
+
+            expect(token_service.direct_access_token).to be_success
+          end
+        end
+
+        context 'when model refs are enforced' do
+          let(:enforced_model_refs) { %w[claude_sonnet_4_20250514] }
+
+          it 'sends both claims' do
+            expect_extra_claims({
+              gitlab_paid_credit_models_allowed: false,
+              gitlab_allowed_model_refs: %w[claude_sonnet_4_20250514]
+            })
+
+            expect(token_service.direct_access_token).to be_success
+          end
+        end
+      end
+
+      context 'when the caller is entitled to paid-credit models' do
+        before do
+          allow_next_instance_of(::Ai::ModelSelection::CreditGate) do |gate|
+            allow(gate).to receive(:applies?).and_return(false)
+          end
+        end
+
+        it 'allows paid-credit models' do
+          expect_extra_claims({ gitlab_paid_credit_models_allowed: true })
+
+          expect(token_service.direct_access_token).to be_success
+        end
       end
     end
   end

@@ -7,21 +7,28 @@ module EE
 
       prepended do
         params do
-          requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project owned by the authenticated user'
+          requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
         end
         resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
           desc 'Approve or reject a deployment' do
             detail 'Approves or rejects a deployment.'
             success ::API::Entities::Deployments::Approval
+            failure [
+              { code: 400, message: 'Bad request' },
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' }
+            ]
             tags %w[deploy_resources]
           end
           params do
-            requires :deployment_id, type: Integer, desc: 'The ID of the deployment'
-            requires :status, type: String, values: ::Deployments::Approval.statuses.keys, desc: 'The status of the approval (either `approved` or `rejected`)'
-            optional :comment, type: String, desc: 'A comment to go with the approval'
-            optional :represented_as, type: String, desc: 'The name of the User/Group/Role to use for the approval, when the user belongs to multiple approval rules'
+            requires :deployment_id, type: Integer, desc: 'ID of the deployment.'
+            requires :status, type: String, values: ::Deployments::Approval.statuses.keys, desc: 'Status of the approval.'
+            optional :comment, type: String, desc: 'Comment to go with the approval.'
+            optional :represented_as, type: String, desc: 'Name of the user, group, or role to use for the approval when the user belongs to [multiple approval rules](https://docs.gitlab.com/ci/environments/deployment_approvals/#add-multiple-approval-rules).'
           end
           route_setting :authentication, job_token_allowed: true
+          route_setting :tier, :premium
           route_setting :authorization, permissions: :approve_deployment, boundary_type: :project,
             job_token_policies: :admin_deployments
           post ':id/deployments/:deployment_id/approval' do

@@ -69,7 +69,7 @@ module Security
         private
 
         def template_ci_configuration(scan_type)
-          @opts[:template_cache].fetch(scan_type, template: scan_template)
+          @opts[:template_cache].fetch(scan_type, template: scan_template, inputs: @opts[:inputs] || {})
         end
 
         def scan_template

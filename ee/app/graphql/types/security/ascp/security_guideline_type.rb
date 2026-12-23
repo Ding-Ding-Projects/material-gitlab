@@ -8,6 +8,8 @@ module Types
         graphql_name 'AscpSecurityGuideline'
         description 'A security guideline for an ASCP component'
 
+        authorize_granular_token parent_authorizes: :read_ascp_security_context
+
         def self.authorization_scopes
           super + [:ai_workflows]
         end

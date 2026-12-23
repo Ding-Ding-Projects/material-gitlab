@@ -1,7 +1,7 @@
 ---
 stage: Data Access
 group: Database Operations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Patroni, PgBouncer 및 Consul을 사용하여 Linux 패키지 설치에 PostgreSQL 복제 및 자동 장애 조치를 설정합니다."
 title: Linux 패키지 설치를 위한 PostgreSQL 복제 및 장애 조치
 ---

@@ -19,12 +19,16 @@ describe('DastProfileSummaryCell', () => {
     expect(wrapper.element).toMatchSnapshot();
   });
 
-  it('renders nothing when value prop is undefined', () => {
-    createFullComponent({
-      label: 'Row Label',
-      value: undefined,
+  describe('when value prop is undefined', () => {
+    beforeEach(() => {
+      createFullComponent({
+        label: 'Row Label',
+        value: undefined,
+      });
     });
 
-    expect(wrapper.find('*').exists()).toBe(false);
+    it('renders nothing', () => {
+      expect(wrapper.find('*').exists()).toBe(false);
+    });
   });
 });

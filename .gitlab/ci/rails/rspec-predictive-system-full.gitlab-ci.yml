@@ -34,6 +34,7 @@ dont-interrupt-me:
   needs:
     - pipeline: $PARENT_PIPELINE_ID
       job: clone-gitlab-repo
+      optional: true
     - pipeline: $PARENT_PIPELINE_ID
       job: setup-test-env
     - pipeline: $PARENT_PIPELINE_ID
@@ -61,13 +62,27 @@ rspec-ee system predictive full:
     - .base-predictive-system-full
     - .rspec-ee-system-parallel
 
+rspec-ee system es9 predictive full:
+  tags:
+    - $GLCI_MEDIUM_RUNNER_REQUIRED
+  extends:
+    - .rspec-ee-base-pg17-es9
+    - .base-predictive-system-full
+  parallel: 2
+
 rspec-predictive-system-full-artifact-collector:
   stage: post-test
+  image: ${GITLAB_DEPENDENCY_PROXY_ADDRESS}alpine:3
+  variables:
+    GIT_STRATEGY: none
   needs:
     - job: rspec system predictive full
       optional: true
       artifacts: true
     - job: rspec-ee system predictive full
+      optional: true
+      artifacts: true
+    - job: rspec-ee system es9 predictive full
       optional: true
       artifacts: true
   rules:

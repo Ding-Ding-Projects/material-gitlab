@@ -3,10 +3,10 @@
 require 'spec_helper'
 
 RSpec.describe BlockingMergeRequestEntity do
-  let(:merge_request) { create(:merge_request) }
-  let(:project) { merge_request.target_project }
-  let(:user) { create(:user) }
+  let_it_be_with_reload(:merge_request) { create(:merge_request, :skip_diff_creation) }
+  let_it_be(:user) { create(:user) }
 
+  let(:project) { merge_request.target_project }
   let(:web_url) { Gitlab::Routing.url_helpers.project_merge_request_path(project, merge_request) }
   let(:request) { double('request', current_user: user) }
   let(:extra_options) { {} }
@@ -39,7 +39,7 @@ RSpec.describe BlockingMergeRequestEntity do
     subject { entity.as_json[:head_pipeline] }
 
     before do
-      merge_request.head_pipeline = create(:ci_pipeline, project: project)
+      merge_request.head_pipeline = build_stubbed(:ci_pipeline, project: project)
     end
 
     context 'visible pipeline' do
@@ -56,7 +56,7 @@ RSpec.describe BlockingMergeRequestEntity do
   end
 
   describe '#reference' do
-    let(:other_project) { create(:project) }
+    let(:other_project) { build_stubbed(:project) }
 
     subject { entity.as_json[:reference] }
 
@@ -69,5 +69,15 @@ RSpec.describe BlockingMergeRequestEntity do
         is_expected.to eq(merge_request.to_reference(other_project))
       end
     end
+  end
+
+  describe 'milestone' do
+    let(:represent) do
+      ->(merge_request, user) do
+        described_class.new(merge_request, request: EntityRequest.new(current_user: user)).as_json
+      end
+    end
+
+    it_behaves_like 'exposes the issuable milestone only when readable #security', :merge_request, :source_project
   end
 end

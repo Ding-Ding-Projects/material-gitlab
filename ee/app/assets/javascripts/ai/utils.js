@@ -1,40 +1,17 @@
-import { duoChatGlobalState } from '~/super_sidebar/state';
-import { getIdFromGraphQLId } from '~/graphql_shared/utils';
+import {
+  DUO_CHAT_COMMAND_CHAT_START,
+  DUO_CHAT_COMMAND_INPUT_FOCUS,
+  DUO_CHAT_COMMAND_PROMPT_SEND,
+} from '@gitlab-mfe/context';
+import { CHAT_MODES, duoChatGlobalState } from 'ee/ai/state';
 import { setCookie, getCookie } from '~/lib/utils/common_utils';
 import { getStorageValue, saveStorageValue } from '~/lib/utils/local_storage';
 import {
   DUO_AGENTIC_MODE_COOKIE,
   DUO_AGENTIC_MODE_COOKIE_EXPIRATION,
-  CHAT_MODES,
 } from 'ee/ai/tanuki_bot/constants';
-import { eventHub, SHOW_NEW_CHAT } from './events/panel';
-
-/**
- * Derive a stable, non-negative integer from an agent id to use as a GlAvatar `entityId`.
- *
- * GlAvatar's identicon color comes from `entityId` (entityId % 7 + 1), not `entityName`. Agent
- * ids are either numeric (catalog items) or slug-based (foundational agents, e.g.
- * `gid://gitlab/Ai::FoundationalChatAgent/chat`). A slug would make `entityId % 7` evaluate to
- * `NaN`, so we hash it into an integer to give each agent a distinct, deterministic color.
- *
- * @param {String} agentId - The agent's GraphQL global id.
- * @returns {Number} A non-negative integer suitable for GlAvatar's `entityId`.
- */
-export const agentAvatarEntityId = (agentId) => {
-  if (!agentId) return 0;
-
-  const numericId = getIdFromGraphQLId(agentId);
-  if (Number.isInteger(numericId)) return numericId;
-
-  let hash = 0;
-  for (let i = 0; i < agentId.length; i += 1) {
-    // eslint-disable-next-line no-bitwise
-    hash = (hash << 5) - hash + agentId.charCodeAt(i);
-    // eslint-disable-next-line no-bitwise
-    hash |= 0;
-  }
-  return Math.abs(hash);
-};
+import { eventHub, SHOW_CHAT, SHOW_NEW_CHAT } from './events/panel';
+import { dispatchDuoChatCommand } from './duo_chat_host';
 
 export const concatStreamedChunks = (arr) => {
   if (!arr) return '';
@@ -78,6 +55,10 @@ export const setAgenticMode = ({ agenticMode = true, saveCookie = false } = {}) 
   }
 };
 
+// What the panel shows: chatMode defaults to agentic even where agentic is unavailable.
+const isAgenticChatShown = () =>
+  duoChatGlobalState.isAgenticAvailable && duoChatGlobalState.chatMode === CHAT_MODES.AGENTIC;
+
 const openChatAndGetState = () => {
   // Get the current chat mode from global state
   const currentMode = duoChatGlobalState.chatMode;
@@ -119,30 +100,36 @@ export const sendDuoChatCommand = ({
     throw new Error('Both arguments `question` and `resourceId` are required');
   }
 
-  const { isAgenticMode } = openChatAndGetState();
+  if (isAgenticChatShown()) {
+    // The chat starts its own new chat for the command, so the panel is not reset first.
+    eventHub.$emit(SHOW_CHAT);
+    dispatchDuoChatCommand(DUO_CHAT_COMMAND_PROMPT_SEND, {
+      // Without an agenticPrompt, the slash command is sent as the prompt.
+      prompt: agenticPrompt || question,
+      agent,
+    });
+    return;
+  }
 
+  openChatAndGetState();
+
+  // The panel resets the classic chat when it handles SHOW_NEW_CHAT, so the command goes after.
   window.requestIdleCallback(() => {
-    // In Agentic mode, use the agenticPrompt if provided; otherwise fall back to the slash command
-    const effectiveQuestion = isAgenticMode && agenticPrompt ? agenticPrompt : question;
-
-    const stateOptions = {
-      question: effectiveQuestion,
-      resourceId,
-      variables,
-    };
-
-    if (isAgenticMode && agent) {
-      stateOptions.agent = agent;
-    }
-
-    duoChatGlobalState.commands = [...duoChatGlobalState.commands, stateOptions];
+    duoChatGlobalState.commands = [
+      ...duoChatGlobalState.commands,
+      { question, resourceId, variables },
+    ];
   });
 };
 
 export const focusDuoChatInput = () => {
   openChatAndGetState();
 
-  duoChatGlobalState.focusChatInput = true;
+  if (isAgenticChatShown()) {
+    dispatchDuoChatCommand(DUO_CHAT_COMMAND_INPUT_FOCUS);
+  } else {
+    duoChatGlobalState.focusChatInput = true;
+  }
 };
 
 /**
@@ -162,6 +149,7 @@ export const openDuoChatWithAgent = ({
   resourceId,
   welcomeMessage = null,
   predefinedPrompts = null,
+  predefinedPromptTrackingLabels = null,
   additionalContext = null,
 } = {}) => {
   if (!agent || !resourceId) {
@@ -169,27 +157,16 @@ export const openDuoChatWithAgent = ({
   }
 
   setAgenticMode();
-  openChatAndGetState();
-
-  const enqueue = () => {
-    duoChatGlobalState.commands = [
-      ...duoChatGlobalState.commands,
-      {
-        agent,
-        resourceId,
-        autoSend: false,
-        welcomeMessage,
-        predefinedPrompts,
-        additionalContext,
-      },
-    ];
-  };
-
-  if (window.requestIdleCallback) {
-    window.requestIdleCallback(enqueue);
-  } else {
-    setTimeout(enqueue, 0);
-  }
+  eventHub.$emit(SHOW_CHAT);
+  dispatchDuoChatCommand(DUO_CHAT_COMMAND_CHAT_START, {
+    agent,
+    welcomeMessage,
+    predefinedPrompts: predefinedPrompts?.map((text, index) => ({
+      text,
+      trackingLabel: predefinedPromptTrackingLabels?.[index],
+    })),
+    additionalContext,
+  });
 };
 
 export const clearDuoChatCommands = () => {

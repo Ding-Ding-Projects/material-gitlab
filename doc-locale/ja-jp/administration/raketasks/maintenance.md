@@ -1,7 +1,7 @@
 ---
 stage: GitLab Delivery
 group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: メンテナンスRakeタスク
 ---
 
@@ -380,7 +380,7 @@ GitLab 17.1以降、移行はGitLabリリースケイデンスに準拠した順
 
 データベースのインデックスは、定期的に再構築して、領域を再利用し、時間の経過とともにインデックスの健全な肥大化レベルを維持できます。再インデックスは、[定期的なcronジョブ](https://docs.gitlab.com/omnibus/settings/database.html#automatic-database-reindexing)として実行することもできます。肥大化の「健全な」レベルは、特定のインデックスに大きく依存しますが、通常は30%0未満である必要があります。
 
-前提要件: 
+前提条件: 
 
 - この機能を使用するには、PostgreSQL 12以降が必要です。
 - これらのインデックスタイプは**not supported**（サポートされていません）：式のインデックスと、制約除外に使用されるインデックス。
@@ -521,7 +521,7 @@ Rakeタスクは5分間実行されます。指定したパスに圧縮フォル
 
 この拡張機能を有効にするのはオプションであり、PostgreSQLとGitLabを再起動する必要があります。このデータは、遅いデータベースによって引き起こされるGitLabのパフォーマンスイシューのトラブルシューティングに必要となる可能性があります。
 
-前提要件: 
+前提条件: 
 
 - 拡張機能を有効または無効にするには、スーパーユーザー特権を持つPostgreSQLユーザーである必要があります。
 
@@ -638,7 +638,7 @@ PostgreSQL照合チェッカー:
 
 基盤となる`glibc`ライブラリを変更するオペレーティングシステムのアップグレード後に、このタスクを実行します。
 
-前提要件: 
+前提条件: 
 
 - PostgreSQL 13以降。
 

@@ -2,12 +2,13 @@
 
 require 'spec_helper'
 
-RSpec.describe 'shared/_clone_panel' do
+RSpec.describe 'shared/_clone_panel', feature_category: :geo_replication do
   include EE::GeoHelpers
 
   let_it_be(:primary) { create(:geo_node, :primary) }
-  let_it_be(:secondary) { create(:geo_node) }
-  let_it_be(:project) { create(:project) }
+
+  let(:secondary) { build_stubbed(:geo_node) }
+  let(:project) { build_stubbed(:project) }
 
   shared_examples 'has no geo-specific instructions' do
     it 'has no geo-specific instructions' do

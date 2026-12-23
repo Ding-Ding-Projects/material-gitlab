@@ -19,12 +19,28 @@ module Ai
     attribute :ultimate_only, :boolean, default: false
     attribute :selectable_in_chat, :boolean, default: true
     attribute :item_type, :integer # Maps to the Ai::Catalog::Item.item_type types
-    attribute :public, :boolean
     attribute :visibility, :integer
     attribute :verification_level, :integer
-    attribute :tools, default: []
+    attribute :tools, default: -> { [] }
+    attribute :suggested_questions, default: -> { [] }
+    # Nil means Ai::Catalog::CodingEnvironment::DEFAULT, as for an undeclared flow.
+    attribute :coding_environment, :string
+    # What web chat grants every agent.
+    attribute :agent_privileges, default: -> {
+      [
+        ::Ai::DuoWorkflows::Workflow::AgentPrivileges::READ_ONLY_GITLAB,
+        ::Ai::DuoWorkflows::Workflow::AgentPrivileges::READ_WRITE_GITLAB,
+        ::Ai::DuoWorkflows::Workflow::AgentPrivileges::START_FLOWS
+      ].freeze
+    }
+    attribute :pre_approved_agent_privileges, default: -> {
+      [
+        ::Ai::DuoWorkflows::Workflow::AgentPrivileges::READ_ONLY_GITLAB
+      ].freeze
+    }
 
     validates :name, :reference, :description, presence: true
+    validates :coding_environment, inclusion: { in: ::Ai::Catalog::CodingEnvironment::VALUES.keys }, allow_nil: true
 
     strong_memoize_attr def system_prompt
       prompt_file = File.join(Ai::FoundationalChatAgentsDefinitions::SYSTEM_PROMPTS_PATH, "#{reference}.md")
@@ -40,6 +56,10 @@ module Ai
 
     def item_type
       Ai::Catalog::Item.item_types.key(super)
+    end
+
+    def visibility
+      Ai::Catalog::Item.visibilities.key(super)
     end
 
     def reference_with_version
@@ -58,6 +78,24 @@ module Ai
 
     def duo_chat?
       CHAT_REFERENCES.include?(reference)
+    end
+
+    def licensed_for?(namespace)
+      !ultimate_only || namespace.licensed_feature_available?(:ai_features)
+    end
+
+    # Whether the Duo settings page lists the agent for the namespace: the Orbit agent needs the Knowledge
+    # Graph service, Ultimate-only agents the license.
+    def listed_for?(namespace, user = nil)
+      return false if reference == 'orbit_agent' && !::Analytics::KnowledgeGraph.enabled_for?(user)
+
+      licensed_for?(namespace)
+    end
+
+    def listed_for_instance?(user = nil)
+      return false if reference == 'orbit_agent' && !::Analytics::KnowledgeGraph.enabled_for?(user)
+
+      !ultimate_only || ::License.feature_available?(:ai_features)
     end
 
     class << self
@@ -105,6 +143,17 @@ module Ai
         all.any? { |agent| agent.workflow_definition == definition }
       end
 
+      # Exact, unlike with_workflow_definition, which also matches a version that does not exist.
+      def find_by_workflow_definition(definition)
+        all.find { |agent| agent.workflow_definition == definition }
+      end
+
+      def mcp_workhorse_session?(workflow_definition)
+        agent = find_by_workflow_definition(workflow_definition)
+
+        !!agent && !agent.duo_chat?
+      end
+
       def reference_from_workflow_definition(definition)
         definition.split("/")[0]
       end
@@ -121,10 +170,6 @@ module Ai
         return if definition.nil?
 
         where(reference: reference_from_workflow_definition(definition)).first
-      end
-
-      def ultimate_only_references
-        all.select(&:ultimate_only).map(&:reference).to_set
       end
 
       def find_by_reference(reference)

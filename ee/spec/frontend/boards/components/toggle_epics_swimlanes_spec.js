@@ -20,13 +20,22 @@ describe('ToggleEpicsSwimlanes', () => {
     });
   };
 
-  it('maintains state when props are changed', async () => {
+  beforeEach(() => {
     createComponent({ isSwimlanesOn: true });
+  });
 
+  it('renders the toggle on', () => {
     expect(findToggle().props('value')).toBe(true);
+  });
 
-    wrapper.setProps({ isSwimlanesOn: false });
-    await nextTick();
-    expect(findToggle().props('value')).toBe(false);
+  describe('when props are changed', () => {
+    beforeEach(async () => {
+      wrapper.setProps({ isSwimlanesOn: false });
+      await nextTick();
+    });
+
+    it('maintains state', () => {
+      expect(findToggle().props('value')).toBe(false);
+    });
   });
 });

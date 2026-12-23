@@ -9,9 +9,9 @@ module API
       expose :sha, documentation: { type: 'String', example: '99d03678b90d914dbb1b109132516d71a4a03ea8' }
       expose :created_at, documentation: { type: 'DateTime', example: '2016-08-11T11:32:35.444Z' }
       expose :updated_at, documentation: { type: 'DateTime', example: '2016-08-11T11:32:35.444Z' }
-      expose :user,        using: Entities::UserBasic
-      expose :environment, using: Entities::EnvironmentBasic
-      expose :deployable,  using: Entities::Ci::Job
+      expose :user,        using: ::API::Entities::UserBasic
+      expose :environment, using: ::API::Entities::EnvironmentBasic
+      expose :deployable,  using: ::API::Entities::Ci::Job
       expose :status, documentation: { type: 'String', example: 'created' }
     end
   end

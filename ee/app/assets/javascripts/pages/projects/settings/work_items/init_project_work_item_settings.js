@@ -1,4 +1,3 @@
-import { GlToast } from '@gitlab/ui';
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import VueRouter from 'vue-router';
@@ -31,9 +30,6 @@ export const initProjectWorkItemSettings = () => {
     }),
     apolloProvider,
     name: 'ProjectWorkItemSettings',
-    // `$toast` was previously supplied by another bundle's global `Vue.use(GlToast)`.
-    // Vue 3 apps do not inherit it, so the app installs what it depends on.
-    plugins: [GlToast],
     component: ProjectWorkItemSettings,
     props: {
       fullPath,

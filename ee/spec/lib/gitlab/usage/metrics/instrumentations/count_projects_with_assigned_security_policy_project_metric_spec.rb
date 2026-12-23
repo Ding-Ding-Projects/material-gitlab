@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountProjectsWithAssignedSecurityPolicyProjectMetric do
+RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountProjectsWithAssignedSecurityPolicyProjectMetric, feature_category: :security_policy_management do
   before_all do
     create(:security_orchestration_policy_configuration, created_at: 2.months.ago)
     create(:security_orchestration_policy_configuration, :namespace, created_at: 2.months.ago)

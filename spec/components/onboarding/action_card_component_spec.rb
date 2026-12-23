@@ -2,7 +2,7 @@
 
 require "spec_helper"
 
-RSpec.describe Onboarding::ActionCardComponent, type: :component, feature_category: :shared do
+RSpec.describe Onboarding::ActionCardComponent, feature_category: :shared do
   let(:icon) { 'group' }
   let(:title) { 'Create a group' }
   let(:description) { 'Groups are the best way to manage projects and members' }
@@ -50,7 +50,7 @@ RSpec.describe Onboarding::ActionCardComponent, type: :component, feature_catego
     let(:html_options) { { data: { testid: 'card_test_id' } } }
 
     it 'sets the testid' do
-      expect(page).to have_selector('.action-card[data-testid="card_test_id"]')
+      expect(page).to have_css('.action-card[data-testid="card_test_id"]')
     end
   end
 
@@ -58,7 +58,7 @@ RSpec.describe Onboarding::ActionCardComponent, type: :component, feature_catego
     let(:link_options) { { data: { testid: 'link_test_id' } } }
 
     it 'sets the testid' do
-      expect(page).to have_selector('[data-testid="link_test_id"]')
+      expect(page).to have_css('[data-testid="link_test_id"]')
     end
   end
 end

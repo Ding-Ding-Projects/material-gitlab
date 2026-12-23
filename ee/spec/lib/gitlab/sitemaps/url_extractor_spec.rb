@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Sitemaps::UrlExtractor do
+RSpec.describe Gitlab::Sitemaps::UrlExtractor, feature_category: :navigation do
   include Gitlab::Routing
 
   before do
@@ -10,13 +10,13 @@ RSpec.describe Gitlab::Sitemaps::UrlExtractor do
   end
 
   describe '.extract' do
-    subject { described_class.extract(element) }
+    subject(:extracted_url) { described_class.extract(element) }
 
     context 'when element is a string' do
       let(:element) { "https://gitlab.com" }
 
       it 'returns the string without any processing' do
-        expect(subject).to eq element
+        expect(extracted_url).to eq element
       end
     end
 
@@ -26,7 +26,7 @@ RSpec.describe Gitlab::Sitemaps::UrlExtractor do
       it 'calls .extract_from_group' do
         expect(described_class).to receive(:extract_from_group)
 
-        subject
+        extracted_url
       end
     end
 
@@ -36,7 +36,7 @@ RSpec.describe Gitlab::Sitemaps::UrlExtractor do
       it 'calls .extract_from_project' do
         expect(described_class).to receive(:extract_from_project)
 
-        subject
+        extracted_url
       end
     end
 
@@ -44,7 +44,7 @@ RSpec.describe Gitlab::Sitemaps::UrlExtractor do
       let(:element) { build(:user) }
 
       it 'returns nil' do
-        expect(subject).to be_nil
+        expect(extracted_url).to be_nil
       end
     end
   end
@@ -52,7 +52,7 @@ RSpec.describe Gitlab::Sitemaps::UrlExtractor do
   describe '.extract_from_group' do
     let(:group) { build(:group) }
 
-    subject { described_class.extract_from_group(group) }
+    subject(:group_urls) { described_class.extract_from_group(group) }
 
     it 'returns several group urls' do
       expected_urls = [
@@ -63,7 +63,7 @@ RSpec.describe Gitlab::Sitemaps::UrlExtractor do
         group_epics_url(group)
       ]
 
-      expect(subject).to match_array(expected_urls)
+      expect(group_urls).to match_array(expected_urls)
     end
   end
 
@@ -72,7 +72,7 @@ RSpec.describe Gitlab::Sitemaps::UrlExtractor do
 
     let(:project_feature) { project.project_feature }
 
-    subject { described_class.extract_from_project(project) }
+    subject(:project_urls) { described_class.extract_from_project(project) }
 
     it 'returns several project urls' do
       expected_urls = [
@@ -83,77 +83,77 @@ RSpec.describe Gitlab::Sitemaps::UrlExtractor do
         project_wiki_url(project, Wiki::HOMEPAGE)
       ]
 
-      expect(subject).to match_array(expected_urls)
+      expect(project_urls).to match_array(expected_urls)
     end
 
-    context 'when wiki access level is' do
-      context 'disabled' do
+    context 'with wiki access level' do
+      context 'when disabled' do
         it 'does not include wiki url' do
           project_feature.update!(wiki_access_level: ProjectFeature::DISABLED)
 
-          expect(subject).not_to include(project_wiki_url(project, Wiki::HOMEPAGE))
+          expect(project_urls).not_to include(project_wiki_url(project, Wiki::HOMEPAGE))
         end
       end
 
-      context 'private' do
+      context 'when private' do
         it 'does not include wiki url' do
           project_feature.update!(wiki_access_level: ProjectFeature::PRIVATE)
 
-          expect(subject).not_to include(project_wiki_url(project, Wiki::HOMEPAGE))
+          expect(project_urls).not_to include(project_wiki_url(project, Wiki::HOMEPAGE))
         end
       end
     end
 
-    context 'when snippets are disabled' do
-      context 'disabled' do
+    context 'with snippets access level' do
+      context 'when disabled' do
         it 'does not include snippets url' do
           project_feature.update!(snippets_access_level: ProjectFeature::DISABLED)
 
-          expect(subject).not_to include(project_snippets_url(project))
+          expect(project_urls).not_to include(project_snippets_url(project))
         end
       end
 
-      context 'private' do
+      context 'when private' do
         it 'does not include snippets url' do
           project_feature.update!(snippets_access_level: ProjectFeature::PRIVATE)
 
-          expect(subject).not_to include(project_snippets_url(project))
+          expect(project_urls).not_to include(project_snippets_url(project))
         end
       end
     end
 
-    context 'when issues are disabled' do
-      context 'disabled' do
+    context 'with issues access level' do
+      context 'when disabled' do
         it 'does not include issues url' do
           project_feature.update!(issues_access_level: ProjectFeature::DISABLED)
 
-          expect(subject).not_to include(project_issues_url(project))
+          expect(project_urls).not_to include(project_issues_url(project))
         end
       end
 
-      context 'private' do
+      context 'when private' do
         it 'does not include issues url' do
           project_feature.update!(issues_access_level: ProjectFeature::PRIVATE)
 
-          expect(subject).not_to include(project_issues_url(project))
+          expect(project_urls).not_to include(project_issues_url(project))
         end
       end
     end
 
-    context 'when merge requests are disabled' do
-      context 'disabled' do
+    context 'with merge requests access level' do
+      context 'when disabled' do
         it 'does not include merge requests url' do
           project_feature.update!(merge_requests_access_level: ProjectFeature::DISABLED)
 
-          expect(subject).not_to include(project_merge_requests_url(project))
+          expect(project_urls).not_to include(project_merge_requests_url(project))
         end
       end
 
-      context 'private' do
+      context 'when private' do
         it 'does not include merge requests url' do
           project_feature.update!(merge_requests_access_level: ProjectFeature::PRIVATE)
 
-          expect(subject).not_to include(project_merge_requests_url(project))
+          expect(project_urls).not_to include(project_merge_requests_url(project))
         end
       end
     end

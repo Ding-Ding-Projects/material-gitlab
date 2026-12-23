@@ -35,7 +35,7 @@ FactoryBot.define do
       name { 'development' }
     end
 
-    trait :with_folders do |environment|
+    trait :with_folders do |_environment|
       sequence(:name) { |n| "#{folder}/environment#{n}" }
 
       transient do
@@ -43,7 +43,7 @@ FactoryBot.define do
       end
     end
 
-    trait :with_review_app do |environment|
+    trait :with_review_app do |_environment|
       sequence(:name) { |n| "review/#{n}" }
 
       transient do

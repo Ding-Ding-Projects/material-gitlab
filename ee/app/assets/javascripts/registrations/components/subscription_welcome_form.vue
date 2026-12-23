@@ -44,6 +44,7 @@ export default {
         project_name: this.userData.projectName,
         namespace_id: this.namespaceId,
       },
+      submitting: false,
     };
   },
   computed: {
@@ -106,17 +107,16 @@ export default {
     onCompanyNameChange(input, text) {
       input(text);
       if (text) {
-        this.formValues.group_name = `${text}-${this.$options.i18n.group}`;
-        this.formValues.project_name = `${text}-${this.$options.i18n.project}`;
+        this.formValues.group_name = `${text}-${__('group')}`;
+        this.formValues.project_name = `${text}-${__('project')}`;
       }
     },
     onSubmit() {
+      if (this.submitting) return;
+
+      this.submitting = true;
       this.$refs.form.$el.submit();
     },
-  },
-  i18n: {
-    group: __('group'),
-    project: __('project'),
   },
   formId: 'subscription-welcome-form',
 };
@@ -220,7 +220,13 @@ export default {
       </template>
     </gl-form-fields>
 
-    <gl-button type="submit" variant="confirm" block class="js-no-auto-disable">
+    <gl-button
+      type="submit"
+      variant="confirm"
+      block
+      class="js-no-auto-disable"
+      :loading="submitting"
+    >
       {{ __('Continue') }}
     </gl-button>
   </gl-form>

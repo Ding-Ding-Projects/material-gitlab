@@ -15,6 +15,12 @@ module Search
         def redis_score_key(shard_number)
           "elastic:dead_queue:#{shard_number}:score"
         end
+
+        private
+
+        def track_timeline?
+          false
+        end
       end
 
       def execute(shards: SHARDS)

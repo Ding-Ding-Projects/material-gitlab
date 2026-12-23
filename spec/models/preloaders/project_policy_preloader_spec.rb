@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Preloaders::ProjectPolicyPreloader do
+RSpec.describe Preloaders::ProjectPolicyPreloader, feature_category: :groups_and_projects do
   let_it_be(:user) { create(:user) }
   let_it_be(:root_parent) { create(:group, :private, name: 'root-1', path: 'root-1') }
   let_it_be(:guest_project) { create(:project, name: 'public guest', path: 'public-guest', guests: user) }
@@ -39,8 +39,16 @@ RSpec.describe Preloaders::ProjectPolicyPreloader do
     expect { authorize_all_projects(user, pristine_projects) }.not_to exceed_query_limit(control)
   end
 
+  it 'preloads project_namespace for the deletion state check' do
+    projects = base_projects.to_a
+
+    preload_projects_for_policy(user, projects)
+
+    expect(projects.map { |project| project.association(:project_namespace).loaded? }).to all(be(true))
+  end
+
   def authorize_all_projects(current_user, project_list = base_projects)
-    project_list.each { |project| current_user.can?(:read_project, project) }
+    project_list.each { |project| Ability.allowed?(current_user, :read_project, project) }
   end
 
   def preload_projects_for_policy(current_user, project_list = base_projects)

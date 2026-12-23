@@ -13,11 +13,9 @@ module Ci
         return bridge.drop!(:upstream_bridge_project_not_found)
       end
 
-      unless upstream_pipeline
-        return bridge.skip!
-      end
+      return bridge.skip! unless upstream_pipeline
 
-      unless can?(current_user, :read_pipeline, upstream_pipeline)
+      unless Ability.allowed?(current_user, :read_pipeline, upstream_pipeline)
         return bridge.drop!(:insufficient_upstream_permissions)
       end
 

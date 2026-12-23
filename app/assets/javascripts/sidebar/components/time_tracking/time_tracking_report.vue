@@ -3,14 +3,8 @@ import { GlLoadingIcon, GlTableLite, GlButton, GlTooltipDirective } from '@gitla
 import { createAlert } from '~/alert';
 import { TYPENAME_ISSUE, TYPENAME_MERGE_REQUEST } from '~/graphql_shared/constants';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { TYPE_ISSUE } from '~/issues/constants';
-import {
-  localeDateFormat,
-  newDate,
-  parseSeconds,
-  stringifyTime,
-} from '~/lib/utils/datetime_utility';
+import { formatLocalizedTimeSpent, localeDateFormat, newDate } from '~/lib/utils/datetime_utility';
 import { __, s__ } from '~/locale';
 import { timelogQueries } from '../../queries/constants';
 import deleteTimelogMutation from '../../queries/delete_timelog.mutation.graphql';
@@ -28,7 +22,6 @@ export default {
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [glFeatureFlagsMixin()],
   inject: {
     issuableType: {
       default: null,
@@ -72,7 +65,6 @@ export default {
         const type = this.issuableType === TYPE_ISSUE ? TYPENAME_ISSUE : TYPENAME_MERGE_REQUEST;
         return {
           id: convertToGraphQLId(type, this.issuableId),
-          useWorkItemFeatures: Boolean(this.glFeatures.workItemFeaturesField),
         };
       },
       update(data) {
@@ -118,11 +110,7 @@ export default {
       return summary ?? note?.body;
     },
     formatTimeSpent(seconds) {
-      const negative = seconds < 0;
-      return (
-        (negative ? '- ' : '') +
-        stringifyTime(parseSeconds(seconds, { limitToHours: this.limitToHours }))
-      );
+      return formatLocalizedTimeSpent(seconds, this.limitToHours);
     },
     deleteTimelog(timelogId) {
       this.removingIds.push(timelogId);
@@ -190,7 +178,7 @@ export default {
 
     <template #cell(actions)="{ item: { id, userPermissions } }">
       <gl-button
-        v-if="userPermissions.adminTimelog"
+        v-if="userPermissions.deleteTimelog"
         v-gl-tooltip="$options.i18n.deleteButtonText"
         category="tertiary"
         icon="remove"

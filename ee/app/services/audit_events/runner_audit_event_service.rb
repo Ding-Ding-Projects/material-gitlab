@@ -15,14 +15,17 @@ module AuditEvents
     # @param [Group, Project, nil] scope the scope that the operation applies to (nil represents the instance)
     # @param [String] name the audit event name
     # @param [String] message the format for the audit event message. Can include placeholders such as %{runner_type}
+    # @param [Hash] additional_details extra details to store with the audit event
     # @param [Hash] kwargs additional placeholders for message
-    def initialize(runner, author, scope, name:, message:, token_field: :runner_authentication_token, **kwargs)
+    def initialize(
+      runner, author, scope, name:, message:, token_field: :runner_authentication_token, additional_details: {},
+      **kwargs)
       @scope = runner.instance_type? ? Gitlab::Audit::InstanceScope.new : scope
 
       raise ArgumentError, 'Missing scope' if @scope.nil?
       raise ArgumentError, 'Missing message' if message.blank?
 
-      @additional_details = {}
+      @additional_details = additional_details.dup
       @additional_details[token_field] = safe_author(author) if author.is_a?(String)
       @additional_details[:errors] = runner.errors.full_messages if runner.errors.present?
 

@@ -1,27 +1,28 @@
 <script>
-import { DEFAULT_PER_PAGE } from '~/api';
-import axios from '~/lib/utils/axios_utils';
-import { buildApiUrl } from '~/api/api_utils';
 import {
   HTTP_STATUS_UNPROCESSABLE_ENTITY,
   HTTP_STATUS_TOO_MANY_REQUESTS,
-} from '~/lib/utils/http_status';
+} from '@gitlab/frontend-utils';
+import { DEFAULT_PER_PAGE } from '~/api';
+import axios from '~/lib/utils/axios_utils';
+import { buildApiUrl } from '~/api/api_utils';
 import { s__ } from '~/locale';
 import { captureException } from '~/sentry/sentry_browser_wrapper';
 import offlineTransferSourceOwnedGroupsQuery from '~/import/offline_transfer/graphql/queries/offline_transfer_source_owned_groups.query.graphql';
 import FormStepper from '~/import/offline_transfer/components/form_stepper.vue';
 import SelectGroupsTab from '~/import/offline_transfer/export/select_groups_tab.vue';
-import ExportConfigTab from '~/import/offline_transfer/export/export_config_tab.vue';
-import { OFFLINE_EXPORT_TAB_HEADINGS } from '../constants';
+import ObjectStorageFields from '~/import/offline_transfer/components/object_storage_fields.vue';
+import { OFFLINE_EXPORT_TAB_HEADINGS, OBJECT_STORAGE_VARIANT_EXPORT } from '../constants';
+import { isStorageConfigValid } from '../storage_config_validation';
+import { extractServerMessage } from '../utils';
 import ReviewExportTab from './review_export_tab.vue';
-import { isStorageConfigValid } from './storage_config_validation';
 
 export default {
   name: 'OfflineTransferExportApp',
   components: {
     FormStepper,
     SelectGroupsTab,
-    ExportConfigTab,
+    ObjectStorageFields,
     ReviewExportTab,
   },
   data() {
@@ -55,7 +56,7 @@ export default {
       // leverages `loading` on both search + pagination, not just initial query
       notifyOnNetworkStatusChange: true,
       update(data) {
-        return data.groups;
+        return data.organization?.groups;
       },
       variables() {
         return {
@@ -139,13 +140,13 @@ export default {
         this.hasSubmitSucceeded = true;
       } catch (error) {
         const status = error.response?.status;
-        const serverMessage = this.extractErrorMessage(error);
-        const isKnownRejection =
+        const serverMessage = extractServerMessage(error);
+        const isUserActionableError =
           (status === HTTP_STATUS_UNPROCESSABLE_ENTITY ||
             status === HTTP_STATUS_TOO_MANY_REQUESTS) &&
           Boolean(serverMessage);
 
-        if (isKnownRejection) {
+        if (isUserActionableError) {
           this.submissionError = serverMessage;
           this.isRetryBlocked = true;
         } else {
@@ -157,13 +158,6 @@ export default {
       } finally {
         this.isSubmitting = false;
       }
-    },
-    extractErrorMessage(error) {
-      const message = error.response?.data?.message;
-
-      if (typeof message === 'string' && message) return message;
-      if (typeof message?.error === 'string' && message.error) return message.error;
-      return null;
     },
     onSearch(searchTerm) {
       this.search = searchTerm;
@@ -243,6 +237,7 @@ export default {
     },
   },
   STEPS: OFFLINE_EXPORT_TAB_HEADINGS,
+  OBJECT_STORAGE_VARIANT_EXPORT,
 };
 </script>
 
@@ -299,7 +294,12 @@ export default {
 
       <template #step-1>
         <h2 class="gl-heading-3">{{ s__('OfflineTransferExport|Enter AWS credentials') }}</h2>
-        <export-config-tab v-model="storageConfig" :validation-attempted="showStorageConfigError" />
+        <object-storage-fields
+          v-model="storageConfig"
+          class="gl-max-w-xl"
+          :variant="$options.OBJECT_STORAGE_VARIANT_EXPORT"
+          :validation-attempted="showStorageConfigError"
+        />
       </template>
 
       <template #step-2>

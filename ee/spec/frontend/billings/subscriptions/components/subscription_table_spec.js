@@ -2,20 +2,19 @@ import { mount } from '@vue/test-utils';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import MockAdapter from 'axios-mock-adapter';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
 import SubscriptionTable from 'ee/billings/subscriptions/components/subscription_table.vue';
 import SubscriptionTableRow from 'ee/billings/subscriptions/components/subscription_table_row.vue';
-import initialStore from 'ee/billings/subscriptions/store';
-import * as types from 'ee/billings/subscriptions/store/mutation_types';
+import { useBillingsSubscription } from 'ee/billings/subscriptions/store';
 import { mockDataSubscription } from 'ee_jest/billings/mock_data';
 import { extendedWrapper } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { createAlert } from '~/alert';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { getSubscriptionData } from 'ee/fulfillment/shared_queries/subscription_actions.customer.query.graphql';
 import { getTemporaryExtensionData } from 'ee/fulfillment/shared_queries/temporary_extension.customer.query.graphql';
 import Tracking from '~/tracking';
@@ -30,9 +29,10 @@ const defaultInjectedProps = {
   planName: 'Gold',
 };
 
-Vue.use(Vuex);
+Vue.use(PiniaVuePlugin);
 
 describe('SubscriptionTable component', () => {
+  let pinia;
   let store;
   let wrapper;
   let mockApollo;
@@ -51,8 +51,10 @@ describe('SubscriptionTable component', () => {
     apolloMock = { subscription: { canAddSeats: true, canRenew: true, nextTermStartDate: null } },
     temporaryExtensionMock = { temporaryExtension: { endDate: '2023-12-28' } },
   } = {}) => {
-    store = new Vuex.Store(initialStore());
-    jest.spyOn(store, 'dispatch').mockImplementation();
+    pinia = createTestingPinia({ stubActions: false });
+    store = useBillingsSubscription();
+    jest.spyOn(store, 'fetchSubscription').mockResolvedValue();
+    Object.assign(store, state);
     mockApollo = createMockApollo([
       [
         getSubscriptionData,
@@ -70,7 +72,7 @@ describe('SubscriptionTable component', () => {
 
     wrapper = extendedWrapper(
       mount(SubscriptionTable, {
-        store,
+        global: { plugins: [pinia] },
         apolloProvider: mockApollo,
         provide: {
           ...defaultInjectedProps,
@@ -80,7 +82,6 @@ describe('SubscriptionTable component', () => {
       }),
     );
 
-    Object.assign(store.state, state);
     await nextTick();
   };
 
@@ -98,16 +99,16 @@ describe('SubscriptionTable component', () => {
       expect(findCrudComponent().props('isLoading')).toBe(true);
     });
 
-    it('dispatches the correct actions', () => {
-      expect(store.dispatch).toHaveBeenCalledWith('fetchSubscription');
+    it('fetches the subscription on creation', () => {
+      expect(store.fetchSubscription).toHaveBeenCalledTimes(1);
     });
   });
 
   describe('with success', () => {
     beforeEach(async () => {
       await createComponentWithStore();
-      store.state.isLoadingSubscription = false;
-      store.commit(types.RECEIVE_SUBSCRIPTION_SUCCESS, mockDataSubscription.gold);
+      store.isLoadingSubscription = false;
+      store.receiveSubscriptionSuccess(mockDataSubscription.gold);
       await nextTick();
     });
 

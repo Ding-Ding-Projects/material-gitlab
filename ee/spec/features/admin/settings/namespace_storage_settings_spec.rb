@@ -16,9 +16,8 @@ RSpec.describe 'Admin updates namespace storage settings', :with_current_organiz
     allow(Organizations::Organization).to receive(:default_organization).and_return(default_organization)
   end
 
-  context 'when checking namespace plans' do
+  context 'when checking namespace plans', :saas_gitlab_com_subscriptions do
     before do
-      stub_saas_features(gitlab_com_subscriptions: true)
       visit namespace_storage_admin_application_settings_path
     end
 
@@ -27,7 +26,7 @@ RSpec.describe 'Admin updates namespace storage settings', :with_current_organiz
 
       click_button _('Save changes')
 
-      expect(page).to have_content 'Application settings saved successfully'
+      expect(page).to have_text 'Application settings saved successfully'
       expect_field_value _('Cost factor for forks of projects'), '0.008'
     end
 
@@ -36,8 +35,8 @@ RSpec.describe 'Admin updates namespace storage settings', :with_current_organiz
 
       click_button _('Save changes')
 
-      expect(page).to have_content 'Application settings update failed'
-      expect(page).to have_content 'Namespace storage forks cost factor must be less than or equal to 1'
+      expect(page).to have_text 'Application settings update failed'
+      expect(page).to have_text 'Namespace storage forks cost factor must be less than or equal to 1'
     end
   end
 end

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'AiDuoWorkflowCreate', feature_category: :duo_chat do
+RSpec.describe 'AiDuoWorkflowCreate', :clean_gitlab_redis_rate_limiting, feature_category: :chat_engine do
   include GraphqlHelpers
 
   let_it_be(:licensed_guest) { create(:user) }
@@ -76,6 +76,8 @@ RSpec.describe 'AiDuoWorkflowCreate', feature_category: :duo_chat do
   subject(:request) { post_graphql_mutation(mutation, current_user: current_user) }
 
   before do
+    # The precondition check runs on by default; make the factory project look runner-ready.
+    stub_duo_runner_available(true)
     stub_licensed_features(ai_workflows: true, agentic_chat: true, ai_chat: true)
     project.root_ancestor.update!(experiment_features_enabled: true)
     allow_next_instance_of(Ai::UsageQuotaService) do |instance|
@@ -85,7 +87,47 @@ RSpec.describe 'AiDuoWorkflowCreate', feature_category: :duo_chat do
     end
   end
 
+  context 'when identity verification is required', :saas do
+    let_it_be(:trial_user) { create(:user) }
+
+    let_it_be_with_reload(:trial_group) do
+      create(:group_with_plan, plan: :ultimate_trial_plan, trial: true,
+        trial_starts_on: Date.current, trial_ends_on: 30.days.from_now, developers: trial_user)
+    end
+
+    let_it_be(:trial_project) { create(:project, group: trial_group) }
+
+    let(:current_user) { trial_user }
+    let(:container_input) { { project_id: trial_project.to_global_id } }
+
+    before do
+      stub_licensed_features(ai_features: true, ai_workflows: true, agentic_chat: true, ai_chat: true)
+      create(:gitlab_subscription_add_on_purchase, :active_trial, :duo_core, namespace: trial_group)
+      trial_group.namespace_settings.update!(duo_features_enabled: true, duo_core_features_enabled: true)
+      trial_group.ai_settings.update!(duo_agent_platform_enabled: true)
+      allow(::Gitlab::Llm::StageCheck).to receive(:available?).and_return(true)
+
+      allow_next_found_instance_of(User) do |found_user|
+        allow(found_user).to receive(:identity_verified?).and_return(false)
+      end
+    end
+
+    it 'raises identity verification error' do
+      post_graphql_mutation(mutation, current_user: current_user)
+
+      expect(graphql_errors.first['message'])
+        .to eq(s_('DuoAgentsPlatform|Identity verification is required to use GitLab Duo Agent Platform'))
+    end
+  end
+
   context 'when container is a project', :saas do
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :create_duo_workflow do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:authz_mutation) { graphql_mutation(:ai_duo_workflow_create, input, 'errors') }
+      let(:request) { post_graphql_mutation(authz_mutation, token: { personal_access_token: pat }) }
+    end
+
     it 'creates a new workflow' do
       expect_workflow_service_called_with(container: container)
 
@@ -132,11 +174,63 @@ RSpec.describe 'AiDuoWorkflowCreate', feature_category: :duo_chat do
     end
   end
 
+  context 'when the caller is a Duo automation service account', :saas do
+    include_context 'with scheduled triggers available'
+
+    let_it_be(:automation_sa) do
+      create(:user, :service_account, composite_identity_enforced: false,
+        provisioned_by_project: project, developer_of: project)
+    end
+
+    let(:workflow_type) { 'software_development' }
+    let(:input) { { goal: 'Do anything', workflow_definition: workflow_type, environment: 'WEB', **container_input } }
+
+    before do
+      allow(::Gitlab::Llm::StageCheck).to receive(:available?).and_return(true)
+      project.project_setting.update!(duo_features_enabled: true)
+      create(:ai_flow_trigger, :autonomous, project: project, autonomous_service_account: automation_sa)
+    end
+
+    it 'rejects its personal access token' do
+      post_graphql_mutation(mutation, current_user: automation_sa)
+
+      expect(response).to have_gitlab_http_status(:unauthorized)
+      expect(::Ai::DuoWorkflows::Workflow.where(user: automation_sa)).to be_empty
+    end
+
+    context 'when it authenticates with an OAuth token, as a run does' do
+      let(:oauth_token) { create(:oauth_access_token, user: automation_sa, scopes: [:api]) }
+
+      it 'does not create a session' do
+        post_graphql_mutation(mutation, token: { oauth_access_token: oauth_token })
+
+        expect(::Ai::DuoWorkflows::Workflow.where(user: automation_sa)).to be_empty
+        expect(graphql_errors).to include(
+          a_hash_including('message' => "only the automation's own runs can start a session as this account")
+        )
+      end
+    end
+  end
+
   context 'when container is a namespace' do
     let(:container) { group }
     let(:current_user) { licensed_developer }
     let(:workflow_type) { 'default' }
     let(:container_input) { { namespace_id: group.to_global_id } }
+
+    # `:saas` matches the project container context: agentic chat access resolves
+    # the Duo seat assignment, which only applies on SaaS. The surrounding context
+    # stays non-SaaS so the non-chat expectations below are unaffected.
+    context 'when authorizing a granular token', :saas do
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :create_duo_workflow do
+        # Only chat workflows are supported at the namespace level.
+        let(:workflow_type) { 'chat' }
+        let(:user) { current_user }
+        let(:boundary_object) { group }
+        let(:authz_mutation) { graphql_mutation(:ai_duo_workflow_create, input, 'errors') }
+        let(:request) { post_graphql_mutation(authz_mutation, token: { personal_access_token: pat }) }
+      end
+    end
 
     it 'creates a new workflow' do
       expect_workflow_service_called_with(container: container)
@@ -205,6 +299,15 @@ RSpec.describe 'AiDuoWorkflowCreate', feature_category: :duo_chat do
         let(:container_input) { {} }
         let(:current_user) { licensed_developer }
 
+        # No container argument resolves a concrete boundary, so the user
+        # boundary applies.
+        it_behaves_like 'authorizing granular token permissions for GraphQL', :create_duo_workflow do
+          let(:user) { current_user }
+          let(:boundary_object) { :user }
+          let(:authz_mutation) { graphql_mutation(:ai_duo_workflow_create, input, 'errors') }
+          let(:request) { post_graphql_mutation(authz_mutation, token: { personal_access_token: pat }) }
+        end
+
         it 'uses the default duo namespace from user preferences' do
           post_graphql_mutation(mutation, current_user: current_user)
 
@@ -225,6 +328,72 @@ RSpec.describe 'AiDuoWorkflowCreate', feature_category: :duo_chat do
 
       include_examples 'a mutation that returns top-level errors',
         errors: ['forbidden to access agentic chat']
+    end
+  end
+
+  context 'with the AI users per IP limit', :saas do
+    it 'checks the limit with the client request' do
+      expect(Ai::UsersPerIpLimit).to receive(:new)
+        .with(user: current_user, request: an_instance_of(ActionDispatch::Request)).and_call_original
+
+      expect { request }.to change { ::Ai::DuoWorkflows::Workflow.count }.by(1)
+    end
+
+    it 'checks the limit without a request or ActionCable channel' do
+      expect(Ai::UsersPerIpLimit).to receive(:new)
+        .with(user: current_user, request: nil).and_call_original
+
+      GitlabSchema.execute(
+        mutation.query,
+        variables: mutation.variables,
+        context: { current_user: current_user }
+      )
+    end
+
+    context 'when the limit is exceeded' do
+      before do
+        allow_next_instance_of(Ai::UsersPerIpLimit) do |limit|
+          allow(limit).to receive(:throttled?).and_return(true)
+        end
+      end
+
+      it 'returns an error without creating a workflow' do
+        expect { request }.not_to change { ::Ai::DuoWorkflows::Workflow.count }
+
+        expect(graphql_errors).to include(
+          a_hash_including('message' => Gitlab::ApplicationRateLimiter.throttled_error_message)
+        )
+      end
+    end
+  end
+
+  context 'with the per-user session create limit', :saas do
+    it 'counts the request against the user' do
+      expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+        .with(:duo_workflow_session_create, scope: { user: current_user }).and_call_original
+
+      expect { request }.to change { ::Ai::DuoWorkflows::Workflow.count }.by(1)
+    end
+
+    context 'when the limit is exceeded' do
+      before do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:duo_workflow_session_create, scope: { user: current_user }).and_return(true)
+      end
+
+      it 'returns a rate limited error without creating a workflow', :aggregate_failures do
+        expect { request }.not_to change { ::Ai::DuoWorkflows::Workflow.count }
+
+        expect(graphql_errors).to include(
+          a_hash_including(
+            'message' => Gitlab::ApplicationRateLimiter.throttled_error_message,
+            'extensions' => a_hash_including(
+              'error_type' => 'rate_limited', 'limit' => 'duo_workflow_session_create', 'retry_after_seconds' => 60
+            )
+          )
+        )
+      end
     end
   end
 
@@ -330,6 +499,27 @@ RSpec.describe 'AiDuoWorkflowCreate', feature_category: :duo_chat do
     end
   end
 
+  context 'when merge_request_id is provided', :saas do
+    # Guests can't read merge requests in a private project, so the MR lookup would return nothing.
+    let(:current_user) { licensed_developer }
+    let(:input) do
+      super().merge(merge_request_id: merge_request.iid)
+    end
+
+    it 'creates a workflow associated with the merge request' do
+      expect_workflow_service_called_with(container: container, merge_request_iid: merge_request.iid)
+
+      post_graphql_mutation(mutation, current_user: current_user)
+
+      expect(response).to have_gitlab_http_status(:success)
+
+      workflow = ::Ai::DuoWorkflows::Workflow.last
+      expect(workflow.merge_request).to eq(merge_request)
+      expect(workflow.issue).to be_nil
+      expect(mutation_response['errors']).to be_empty
+    end
+  end
+
   context 'when invalid issue_id is provided', :saas do
     let(:invalid_issue_iid) { 999999 }
     let(:input) do
@@ -346,6 +536,78 @@ RSpec.describe 'AiDuoWorkflowCreate', feature_category: :duo_chat do
       workflow = ::Ai::DuoWorkflows::Workflow.last
       expect(workflow.issue).to be_nil
       expect(mutation_response['errors']).to be_empty
+    end
+  end
+
+  context 'when issue_id is provided with a group as the namespace', :saas do
+    let_it_be(:group_work_item) { create(:work_item, :epic, namespace: group, iid: issue.iid) }
+
+    let(:container) { group }
+    let(:current_user) { licensed_developer }
+    let(:container_input) { { namespace_id: group.to_global_id } }
+    let(:issue_iid) { group_work_item.iid }
+    let(:input) { super().merge(issue_id: issue_iid) }
+
+    before do
+      stub_licensed_features(ai_workflows: true, agentic_chat: true, ai_chat: true, epics: true)
+    end
+
+    it 'links the work item of the group, not the project issue with the same IID', :aggregate_failures do
+      expect_workflow_service_called_with(container: container, issue_id: issue_iid)
+
+      post_graphql_mutation(mutation, current_user: current_user)
+
+      expect(response).to have_gitlab_http_status(:success)
+      expect(mutation_response['errors']).to be_empty
+
+      workflow = ::Ai::DuoWorkflows::Workflow.last
+      expect(workflow.namespace).to eq(group)
+      expect(workflow.project).to be_nil
+      expect(workflow.work_item).to eq(group_work_item)
+      expect(workflow.work_item_links.link_type_source.map(&:work_item)).to eq([group_work_item])
+    end
+
+    context 'when the group has no work item with that IID' do
+      let(:issue_iid) { non_existing_record_iid }
+
+      it 'creates a workflow without a work item', :aggregate_failures do
+        expect_workflow_service_called_with(container: container, issue_id: issue_iid)
+
+        post_graphql_mutation(mutation, current_user: current_user)
+
+        expect(mutation_response['errors']).to be_empty
+        expect(::Ai::DuoWorkflows::Workflow.last.issue).to be_nil
+      end
+    end
+
+    context 'when the user cannot read the work item' do
+      let_it_be(:group_work_item) { create(:work_item, :epic, :confidential, namespace: group) }
+
+      let(:current_user) { licensed_guest }
+
+      it 'creates a workflow without a work item', :aggregate_failures do
+        post_graphql_mutation(mutation, current_user: current_user)
+
+        expect(mutation_response['errors']).to be_empty
+        expect(::Ai::DuoWorkflows::Workflow.last.issue).to be_nil
+      end
+    end
+
+    context 'when the namespace is the default one, not an argument' do
+      let(:container_input) { {} }
+
+      before do
+        allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+          allow(authorizer).to receive(:default_duo_namespace).and_return(group)
+        end
+      end
+
+      it 'does not look the work item up', :aggregate_failures do
+        post_graphql_mutation(mutation, current_user: current_user)
+
+        expect(mutation_response['errors']).to be_empty
+        expect(::Ai::DuoWorkflows::Workflow.last.issue).to be_nil
+      end
     end
   end
 
@@ -382,12 +644,10 @@ RSpec.describe 'AiDuoWorkflowCreate', feature_category: :duo_chat do
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :foundational_flows).and_return(true)
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :ai_catalog).and_return(true)
-      allow(::Ai::Catalog::FoundationalFlow['fix_pipeline/v1']).to receive(:catalog_item).and_return(flow_item)
+      allow(::Ai::Catalog::FoundationalFlow.fix_pipeline_v1).to receive(:catalog_item).and_return(flow_item)
     end
 
     it 'is never eligible for the client-executed branch' do
-      stub_feature_flags(duo_client_executed_flow_governance: true)
-
       expect(::Ai::DuoWorkflows::FlowExecutionAuthorizer).to receive(:new)
         .with(hash_including(caller_can_execute: false))
         .and_call_original
@@ -405,6 +665,75 @@ RSpec.describe 'AiDuoWorkflowCreate', feature_category: :duo_chat do
       expect(response).to have_gitlab_http_status(:success)
       expect(mutation_response['errors']).to be_empty
       expect(mutation_response['workflow']).to be_present
+    end
+
+    context 'when the flow is named by its display name' do
+      let(:workflow_type) { ::Ai::Catalog::FoundationalFlow.fix_pipeline_v1.display_name }
+
+      it 'stores the canonical reference' do
+        post_graphql_mutation(mutation, current_user: current_user)
+
+        expect(mutation_response['errors']).to be_empty
+        expect(::Ai::DuoWorkflows::Workflow.last.workflow_definition).to eq('fix_pipeline/v1')
+      end
+    end
+
+    context 'when tool rules allow every privilege' do
+      let(:declared) { ::Ai::Catalog::FoundationalFlow.fix_pipeline_v1.agent_privileges }
+
+      before do
+        # Allow everything, so only the declaration can narrow the lists.
+        all = ::Ai::DuoWorkflows::Workflow::AgentPrivileges::ALL_PRIVILEGES.keys
+
+        allow_next_instance_of(::Ai::ToolRules::ResolutionService) do |service|
+          allow(service).to receive(:execute).and_return(ServiceResponse.success(payload: {
+            agent_privileges: all, pre_approved_agent_privileges: all
+          }))
+        end
+      end
+
+      it 'grants the declared privileges when the client sends none' do
+        post_graphql_mutation(mutation, current_user: current_user)
+
+        expect(mutation_response['errors']).to be_empty
+
+        workflow = ::Ai::DuoWorkflows::Workflow.last
+        expect(workflow.agent_privileges).to match_array(declared)
+        expect(workflow.pre_approved_agent_privileges).to match_array(declared)
+      end
+
+      context 'when the client sends privileges the flow does not declare' do
+        let(:input) do
+          privileges = ::Ai::DuoWorkflows::Workflow::AgentPrivileges
+          client_privileges = privileges::DEFAULT_PRIVILEGES + [privileges::START_FLOWS]
+
+          super().merge(agent_privileges: client_privileges, pre_approved_agent_privileges: client_privileges)
+        end
+
+        it 'limits them to the declared privileges, keeping RUN_MCP_TOOLS' do
+          post_graphql_mutation(mutation, current_user: current_user)
+
+          expect(mutation_response['errors']).to be_empty
+
+          workflow = ::Ai::DuoWorkflows::Workflow.last
+          expected = declared + [::Ai::DuoWorkflows::Workflow::AgentPrivileges::RUN_MCP_TOOLS]
+          expect(workflow.agent_privileges).to match_array(expected)
+          expect(workflow.pre_approved_agent_privileges).to match_array(expected)
+        end
+      end
+    end
+
+    context 'when the environment is external' do
+      let(:input) { super().merge(environment: 'EXTERNAL') }
+
+      it 'returns an error and creates no workflow', :aggregate_failures do
+        expect { post_graphql_mutation(mutation, current_user: current_user) }
+          .not_to change { ::Ai::DuoWorkflows::Workflow.count }
+
+        expect(mutation_response['errors']).to contain_exactly(
+          'Foundational flows do not support the external environment'
+        )
+      end
     end
 
     context 'when duo_foundational_flows_enabled is false' do
@@ -458,7 +787,7 @@ RSpec.describe 'AiDuoWorkflowCreate', feature_category: :duo_chat do
 
     context 'when foundational flow has no catalog_item' do
       before do
-        allow(::Ai::Catalog::FoundationalFlow['fix_pipeline/v1']).to receive(:catalog_item).and_return(nil)
+        allow(::Ai::Catalog::FoundationalFlow.fix_pipeline_v1).to receive(:catalog_item).and_return(nil)
       end
 
       it 'skips authorization and creates the workflow' do
@@ -478,7 +807,6 @@ RSpec.describe 'AiDuoWorkflowCreate', feature_category: :duo_chat do
     let(:container_input) { { namespace_id: group.to_global_id } }
 
     before do
-      stub_feature_flags(duo_client_executed_flow_governance: true)
       allow(Ability).to receive(:allowed?).and_call_original
     end
 
@@ -490,6 +818,51 @@ RSpec.describe 'AiDuoWorkflowCreate', feature_category: :duo_chat do
       expect(response).to have_gitlab_http_status(:success)
       expect(mutation_response['errors']).to be_empty
       expect(::Ai::DuoWorkflows::Workflow.last.workflow_definition).to eq('chat')
+      expect(::Ai::DuoWorkflows::Workflow.last).to be_execution_unclassified
+    end
+  end
+
+  context 'when source is provided', :saas do
+    let(:input) { super().merge(source: 'WEB_CHAT') }
+
+    it 'persists the source as source_type' do
+      post_graphql_mutation(mutation, current_user: current_user)
+
+      expect(response).to have_gitlab_http_status(:success)
+      expect(mutation_response['errors']).to be_empty
+      expect(GlobalID::Locator.locate(mutation_response.dig('workflow', 'id'))).to be_source_web_chat
+    end
+
+    context 'when source is not a client source type' do
+      let(:input) { super().merge(source: 'MCP') }
+
+      it 'returns an argument error and creates no workflow' do
+        expect { post_graphql_mutation(mutation, current_user: current_user) }
+          .not_to change { ::Ai::DuoWorkflows::Workflow.count }
+
+        expect(graphql_errors.first['message']).to eq('mcp is not a client source type')
+      end
+    end
+
+    # The External surfaces for GitLab Duo tool rule column trusts `slack` because only the server sets it.
+    context 'when source is SLACK' do
+      let(:input) { super().merge(source: 'SLACK') }
+
+      it 'returns an argument error and creates no workflow' do
+        expect { post_graphql_mutation(mutation, current_user: current_user) }
+          .not_to change { ::Ai::DuoWorkflows::Workflow.count }
+
+        expect(graphql_errors.first['message']).to eq('slack is not a client source type')
+      end
+    end
+  end
+
+  context 'when source is not provided', :saas do
+    it 'leaves source_type unset' do
+      post_graphql_mutation(mutation, current_user: current_user)
+
+      expect(mutation_response['errors']).to be_empty
+      expect(GlobalID::Locator.locate(mutation_response.dig('workflow', 'id')).source_type).to be_nil
     end
   end
 
@@ -508,25 +881,6 @@ RSpec.describe 'AiDuoWorkflowCreate', feature_category: :duo_chat do
     end
   end
 
-  context 'when dap_web_search feature flag is disabled', :saas do
-    let(:input) { super().merge(web_search_enabled: true) }
-
-    before do
-      stub_feature_flags(dap_web_search: false)
-    end
-
-    it 'ignores web_search_enabled and creates workflow with web search disabled' do
-      post_graphql_mutation(mutation, current_user: current_user)
-
-      expect(response).to have_gitlab_http_status(:success)
-      expect(mutation_response['errors']).to be_empty
-
-      workflow_id = mutation_response.dig('workflow', 'id')
-      workflow = GlobalID::Locator.locate(workflow_id)
-      expect(workflow.web_search_enabled).to be false
-    end
-  end
-
   # Exact match on purpose: an argument this mutation must never pass, such as a
   # service account, fails here. `execution: nil` pins that runs created through
   # this mutation are not governed by execution mode.
@@ -535,6 +889,8 @@ RSpec.describe 'AiDuoWorkflowCreate', feature_category: :duo_chat do
       container: container,
       current_user: current_user,
       execution: nil,
+      privileges_from_client: true,
+      link_group_work_item: container_input.key?(:namespace_id),
       params: {
         goal: "Automate PR reviews",
         agent_privileges: [1, 2, 3],

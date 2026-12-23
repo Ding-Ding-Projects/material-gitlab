@@ -6,8 +6,6 @@ module EE
       module UpdateService
         extend ::Gitlab::Utils::Override
 
-        include MaxLimits
-
         private
 
         override :execute_by_params
@@ -26,17 +24,10 @@ module EE
 
         def max_limit_settings_by_params
           {}.tap do |attrs|
-            attrs.merge!(list_max_limit_attributes_by_params) if max_limits_provided?
-            attrs.merge!(limit_metric_by_params) if limit_metric_provided?
+            attrs[:max_issue_count] = params[:max_issue_count].to_i if params[:max_issue_count].present?
+            attrs[:max_issue_weight] = params[:max_issue_weight].to_i if params[:max_issue_weight].present?
+            attrs[:limit_metric] = params[:limit_metric] if params.key?(:limit_metric)
           end
-        end
-
-        def limit_metric_by_params
-          { limit_metric: params[:limit_metric] }
-        end
-
-        def limit_metric_provided?
-          params.key?(:limit_metric)
         end
       end
     end

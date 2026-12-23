@@ -3,7 +3,7 @@ import CrudComponent from './crud_component.vue';
 
 export default {
   component: CrudComponent,
-  title: 'vue_shared/crud',
+  title: 'vue_shared/components/crud_component',
 };
 
 const Template = (args, { argTypes }) => ({
@@ -195,6 +195,12 @@ isCollapsible.args = {
   toggleText: 'Add action',
   isCollapsible: true,
   isEmpty: false,
+};
+
+export const plainToggle = Template.bind({});
+plainToggle.args = {
+  ...isCollapsible.args,
+  plainToggle: true,
 };
 
 export const TableExample = TableTemplate.bind({});

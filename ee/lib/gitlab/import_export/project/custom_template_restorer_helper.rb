@@ -7,7 +7,7 @@ module Gitlab
         private
 
         def user_can_admin_source?
-          user.can_admin_all_resources? || user.can?(:clone_project_configuration, source_project)
+          user.can_admin_all_resources? || Ability.allowed?(user, :clone_project_configuration, source_project)
         end
 
         def check_user_authorization

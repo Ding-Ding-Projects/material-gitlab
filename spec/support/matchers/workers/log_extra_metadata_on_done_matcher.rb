@@ -4,9 +4,7 @@ RSpec::Matchers.define :log_extra_metadata_on_done do |expected|
   match do |worker|
     actual_extras = worker.logging_extras
 
-    expected_extras = expected.transform_keys do |k|
-      "#{::ApplicationWorker::LOGGING_EXTRA_KEY}.#{worker.class.name.gsub('::', '_').underscore}.#{k}"
-    end
+    expected_extras = expected.transform_keys { |k| ::ApplicationWorker.logging_extras_key(worker.class, k) }
 
     expect(actual_extras).to include(expected_extras)
   end

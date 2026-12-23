@@ -26,7 +26,9 @@ module Security
       private
 
       def eligible_to_run?(group)
-        !(group.archived? || group.pending_delete? || group.protected_branches.none?)
+        return false unless group.licensed_feature_available?(:group_protected_branches)
+
+        !(group.archived? || group.self_deletion_scheduled? || group.protected_branches.none?)
       end
     end
   end

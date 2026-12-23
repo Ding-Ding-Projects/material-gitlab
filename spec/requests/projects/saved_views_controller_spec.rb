@@ -12,35 +12,18 @@ RSpec.describe 'Projects::SavedViews', feature_category: :planning_views do
 
   describe 'GET /projects/:project/-/views/:id' do
     context 'when feature is enabled' do
-      context 'when saved view exists' do
-        let(:saved_view) { create(:saved_view, namespace: project.project_namespace) }
+      subject(:show_saved_view) { get project_saved_view_path(project, non_existing_record_id) }
 
-        subject(:show_saved_view) { get project_saved_view_path(project, saved_view.id) }
+      it 'renders the work items index' do
+        show_saved_view
 
-        it 'renders the work items index' do
-          show_saved_view
-
-          expect(response).to have_gitlab_http_status(:ok)
-          expect(response.body).to include('id="js-work-items"')
-        end
-      end
-
-      context 'when saved view does not exist' do
-        subject(:show_saved_view) { get project_saved_view_path(project, 'non-existent-id') }
-
-        it 'renders the work items index' do
-          show_saved_view
-
-          expect(response).to have_gitlab_http_status(:ok)
-          expect(response.body).to include('id="js-work-items"')
-        end
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response.body).to include('id="js-work-items"')
       end
     end
 
     context 'when user is not authenticated' do
-      let(:saved_view) { create(:saved_view, namespace: project.project_namespace) }
-
-      subject(:show_saved_view) { get project_saved_view_path(project, saved_view.id) }
+      subject(:show_saved_view) { get project_saved_view_path(project, non_existing_record_id) }
 
       before do
         sign_out(user)

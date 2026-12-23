@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'AiCatalogItemStar mutation', :with_current_organization, feature_category: :workflow_catalog do
+RSpec.describe 'AiCatalogItemStar mutation', :with_current_organization, feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
   include GraphqlHelpers
 
@@ -42,6 +42,37 @@ RSpec.describe 'AiCatalogItemStar mutation', :with_current_organization, feature
   end
 
   context 'when the user is authenticated' do
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :star_ai_catalog_item do
+      let_it_be(:project) { create(:project, :in_group, maintainers: current_user) }
+      # The item must belong to the boundary project so the mutation's
+      # directive can extract the project boundary from the `id` argument.
+      # `item` stays `let` (not `let_it_be`) because the star mutation under
+      # test mutates its star state, which would leak across examples.
+      let(:item) { create(:ai_catalog_item, :public, organization: current_organization, project: project) }
+
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:authz_mutation) do
+        graphql_mutation(:ai_catalog_item_star, { id: item.to_global_id.to_s, starred: starred }, 'errors')
+      end
+
+      let(:request) { post_graphql_mutation(authz_mutation, token: { personal_access_token: pat }) }
+    end
+
+    # Foundational items have no project, so no project boundary resolves and the
+    # user boundary applies instead.
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :star_ai_catalog_item do
+      let(:item) { create(:ai_catalog_item, :public, organization: current_organization, project: nil) }
+
+      let(:user) { current_user }
+      let(:boundary_object) { :user }
+      let(:authz_mutation) do
+        graphql_mutation(:ai_catalog_item_star, { id: item.to_global_id.to_s, starred: starred }, 'errors')
+      end
+
+      let(:request) { post_graphql_mutation(authz_mutation, token: { personal_access_token: pat }) }
+    end
+
     context 'when starring an item' do
       let(:starred) { true }
 

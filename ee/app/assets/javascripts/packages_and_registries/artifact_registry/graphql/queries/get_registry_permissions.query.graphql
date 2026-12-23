@@ -1,0 +1,14 @@
+# @feature_category: artifact_registry
+#import "../fragments/namespace_verdicts.fragment.graphql"
+
+query getArtifactRegistryPermissions($organizationId: OrganizationsOrganizationID!) {
+  organization(id: $organizationId) {
+    id
+    artifactCentral {
+      id
+      userPermissions {
+        ...ArtifactCentralNamespaceVerdicts
+      }
+    }
+  }
+}

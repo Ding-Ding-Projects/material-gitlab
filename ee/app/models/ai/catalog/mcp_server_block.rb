@@ -26,7 +26,6 @@ module Ai
       end
 
       # Race-safe, idempotent creation of a block for the namespace + server. Returns the record.
-      # A concurrent insert loses the unique-index race and is recovered by re-reading the winner.
       def self.block!(namespace:, mcp_server:, created_by:)
         attrs = {
           organization_id: mcp_server.organization_id,
@@ -37,20 +36,17 @@ module Ai
         find_or_create_by!(attrs) { |block| block.created_by = created_by }
       rescue ActiveRecord::RecordNotUnique
         find_by!(attrs)
+      rescue ActiveRecord::RecordInvalid => e
+        # The uniqueness validation runs before the insert, so a racing loser sees this rather
+        # than RecordNotUnique.
+        raise unless e.record.errors.of_kind?(:namespace_id, :taken)
+
+        find_by!(attrs)
       end
 
       # Removes the namespace's own block for the server (allow). No-op when absent.
       def self.unblock!(namespace:, mcp_server:)
         for_namespaces([namespace.id]).for_servers([mcp_server.id]).delete_all
-      end
-
-      # `[namespace_id, ai_catalog_mcp_server_id]` pairs that are blocked, for batching kill-switch
-      # enforcement across many workflows in a single query.
-      def self.blocked_namespace_server_pairs(namespace_ids, server_ids)
-        # rubocop:disable Database/AvoidUsingPluckWithoutLimit -- bounded by namespace ancestry and the
-        # agents' MCP server ids within a single page-size-capped GraphQL batch
-        for_namespaces(namespace_ids).for_servers(server_ids).pluck(:namespace_id, :ai_catalog_mcp_server_id)
-        # rubocop:enable Database/AvoidUsingPluckWithoutLimit
       end
     end
   end

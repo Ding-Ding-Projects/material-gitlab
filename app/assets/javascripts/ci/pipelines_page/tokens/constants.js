@@ -1,4 +1,4 @@
-import { s__ } from '~/locale';
+import { __, s__ } from '~/locale';
 
 export const PIPELINE_SOURCES = [
   {
@@ -18,7 +18,7 @@ export const PIPELINE_SOURCES = [
     value: 'schedule',
   },
   {
-    text: s__('PipelineSource|API'),
+    text: __('API'),
     value: 'api',
   },
   {

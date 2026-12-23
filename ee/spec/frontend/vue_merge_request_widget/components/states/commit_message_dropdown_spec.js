@@ -33,12 +33,15 @@ describe('Commit message drodpown component', () => {
       expect(findAiCommitMessage().exists()).toBe(true);
     });
 
-    it('emits append when AI commit message component emits update', () => {
-      createComponent({ aiCommitMessageEnabled: true });
+    describe('when AI commit message component emits update', () => {
+      beforeEach(() => {
+        createComponent({ aiCommitMessageEnabled: true });
+        findAiCommitMessage().vm.$emit('update', 'commit message');
+      });
 
-      findAiCommitMessage().vm.$emit('update', 'commit message');
-
-      expect(wrapper.emitted('append')).toEqual([['commit message']]);
+      it('emits append', () => {
+        expect(wrapper.emitted('append')).toEqual([['commit message']]);
+      });
     });
   });
 });

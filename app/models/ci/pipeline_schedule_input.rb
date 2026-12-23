@@ -21,16 +21,24 @@ module Ci
 
     def self.pluck_identifiers(pipeline_schedule_id, inputs_names)
       where(pipeline_schedule_id: pipeline_schedule_id, name: inputs_names)
-        .limit(Ci::Pipeline::INPUTS_LIMIT)
+        .limit([inputs_names.length, ::PlanLimits::MAX_CI_PIPELINE_INPUTS].min)
         .pluck(:id, :name)
     end
 
     private
 
     def value_does_not_exceed_max_size
-      return if Gitlab::Json.encode(value).size <= MAX_VALUE_SIZE
+      serialized_value = Gitlab::Json.encode(value)
 
-      errors.add(:value, "exceeds max serialized size: #{MAX_VALUE_SIZE} characters")
+      if Feature.enabled?(:ci_input_value_bytesize_validation, project)
+        return if serialized_value.bytesize <= MAX_VALUE_SIZE
+
+        errors.add(:value, "exceeds max serialized size: #{MAX_VALUE_SIZE} bytes")
+      else
+        return if serialized_value.size <= MAX_VALUE_SIZE
+
+        errors.add(:value, "exceeds max serialized size: #{MAX_VALUE_SIZE} characters")
+      end
     end
 
     def pipeline_schedule_id_immutable

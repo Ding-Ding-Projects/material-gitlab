@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe 'User can display performance bar', :js, feature_category: :performance_tooling do
   shared_examples 'performance bar cannot be displayed' do
     it 'does not show the performance bar by default' do
-      expect(page).not_to have_css('#js-peek')
+      expect(page).to have_no_css('#js-peek')
     end
 
     context 'when user press `pb`' do
@@ -14,14 +14,14 @@ RSpec.describe 'User can display performance bar', :js, feature_category: :perfo
       end
 
       it 'does not show the performance bar by default' do
-        expect(page).not_to have_css('#js-peek')
+        expect(page).to have_no_css('#js-peek')
       end
     end
   end
 
   shared_examples 'performance bar can be displayed' do
     it 'does not show the performance bar by default' do
-      expect(page).not_to have_css('#js-peek')
+      expect(page).to have_no_css('#js-peek')
     end
 
     context 'when user press `pb`' do
@@ -106,7 +106,7 @@ RSpec.describe 'User can display performance bar', :js, feature_category: :perfo
       it 'does not show Stats link by default' do
         find('body').native.send_keys('pb')
 
-        expect(page).not_to have_link('Stats', visible: :all)
+        expect(page).to have_no_link('Stats', visible: :all)
       end
 
       context 'when GITLAB_PERFORMANCE_BAR_STATS_URL environment variable is set' do
@@ -154,7 +154,7 @@ RSpec.describe 'User can display performance bar', :js, feature_category: :perfo
       it 'renders the original page' do
         visit root_path(performance_bar: 'flamegraph')
 
-        expect(page).not_to have_selector('iframe#speedscope-iframe')
+        expect(page).to have_no_css('iframe#speedscope-iframe')
       end
     end
   end

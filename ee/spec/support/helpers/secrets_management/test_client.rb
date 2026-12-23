@@ -2,7 +2,14 @@
 
 module SecretsManagement
   class TestClient < SecretsManagerClient
-    attr_reader :jwt, :role, :auth_namespace, :auth_mount, :use_cel_auth, :namespace
+    attr_reader :jwt, :role, :auth_namespace, :auth_mount, :use_cel_auth, :namespace, :root_token
+
+    # root_token skips the JWT login, so test setup and assertions don't depend on the
+    # privileged JWT's policy
+    def initialize(root_token: nil, **kwargs)
+      @root_token = root_token
+      super(**kwargs)
+    end
 
     def read_secrets_engine_configuration(mount_path)
       make_request(:get, "sys/mounts/#{mount_path}")
@@ -18,12 +25,12 @@ module SecretsManagement
 
     def with_namespace(namespace)
       TestClient.new(jwt: @jwt, role: @role, auth_namespace: @auth_namespace, auth_mount: @auth_mount,
-        use_cel_auth: @use_cel_auth, namespace: namespace)
+        use_cel_auth: @use_cel_auth, namespace: namespace, root_token: @root_token)
     end
 
     def with_auth_namespace(auth_namespace)
       TestClient.new(jwt: @jwt, role: @role, auth_namespace: auth_namespace, auth_mount: @auth_mount,
-        use_cel_auth: @use_cel_auth, namespace: @namespace)
+        use_cel_auth: @use_cel_auth, namespace: @namespace, root_token: @root_token)
     end
 
     def each_secrets_engine
@@ -93,6 +100,13 @@ module SecretsManagement
     def configuration
       SecretsManagerClient.configuration
     end
+
+    def connection
+      return super unless root_token
+
+      token_connection(root_token)
+    end
+    strong_memoize_attr :connection
 
     def get_raw_policy(name)
       read_raw_policy(name)

@@ -21,7 +21,7 @@ RSpec.describe Resolvers::Projects::ServicesResolver do
         end
 
         context 'when user developer' do
-          before do
+          before_all do
             project.add_developer(user)
           end
 
@@ -30,7 +30,7 @@ RSpec.describe Resolvers::Projects::ServicesResolver do
       end
 
       context 'when user can read project services' do
-        before do
+        before_all do
           project.add_maintainer(user)
         end
 
@@ -48,7 +48,7 @@ RSpec.describe Resolvers::Projects::ServicesResolver do
         end
 
         context 'when user developer' do
-          before do
+          before_all do
             project.add_developer(user)
           end
 
@@ -57,7 +57,7 @@ RSpec.describe Resolvers::Projects::ServicesResolver do
       end
 
       context 'when user can read project services' do
-        before do
+        before_all do
           project.add_maintainer(user)
         end
 

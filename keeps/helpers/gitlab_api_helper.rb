@@ -7,7 +7,9 @@ module Keeps
     class GitlabApiHelper
       MINIMUM_REMAINING_RATE = 25
 
-      def initialize
+      def initialize(token: nil)
+        @token = token || ENV['GITLAB_QA_TEST_FAILURE_ISSUE_ACCESS_TOKEN']
+
         Gitlab::HTTP_V2.configure do |config|
           config.allowed_internal_uris = []
           config.log_exception_proc = ->(exception, extra_info) do
@@ -48,14 +50,18 @@ module Keeps
         end while get_result.delete(:more_pages)
       end
 
+      def post(url, body)
+        Gitlab::HTTP_V2.post( # rubocop:disable Gitlab/HttpV2 -- Not running inside rails application
+          url,
+          headers: default_headers,
+          body: body.to_json
+        )
+      end
+
       def get(url)
         http_response = Gitlab::HTTP_V2.get( # rubocop:disable Gitlab/HttpV2 -- Not running inside rails application
           url,
-          headers: {
-            'User-Agent' => "GitLab-Housekeeper/#{self.class.name}",
-            'Content-type' => 'application/json',
-            'PRIVATE-TOKEN': ENV['GITLAB_QA_TEST_FAILURE_ISSUE_ACCESS_TOKEN']
-          }
+          headers: default_headers
         )
 
         {
@@ -64,6 +70,14 @@ module Keeps
           results: http_response.parsed_response,
           ratelimit_remaining: http_response.headers['ratelimit-remaining'],
           ratelimit_reset_at: http_response.headers['ratelimit-reset']
+        }
+      end
+
+      def default_headers
+        {
+          'User-Agent' => "GitLab-Housekeeper/#{self.class.name}",
+          'Content-type' => 'application/json',
+          'PRIVATE-TOKEN' => @token
         }
       end
 

@@ -26,146 +26,120 @@ RSpec.describe 'epics swimlanes', :js, feature_category: :planning_views do
   before do
     stub_licensed_features(epics: true, swimlanes: true)
     sign_in(user)
-    visit_board_page
-    load_epic_swimlanes
   end
 
-  context 'link to swimlanes view' do
+  context 'with link to swimlanes view' do
     before do
-      stub_licensed_features(epics: true, swimlanes: true)
-      sign_in(user)
       visit_epics_swimlanes_page
     end
 
-    it 'displays epics swimlanes when link to boards with group_by epic in URL' do
-      expect(page).to have_selector('[data-testid="board-swimlanes"]')
+    it 'displays epics swimlanes, the default and label lists, and the unassigned issues lane only on expand',
+      :aggregate_failures do
+      expect(page).to have_css('[data-testid="board-swimlanes"]')
 
       wait_for_all_requests
 
       epic_lanes = page.all(:css, '.board-epic-lane')
       expect(epic_lanes.length).to eq(2)
-    end
 
-    it 'displays issue not assigned to epic title and unassigned issues lane only on expand' do
-      expect(page).not_to have_selector('[data-testid="board-lane-unassigned-issues"]')
-
-      load_unassigned_issues
-
-      expect(page).to have_selector('[data-testid="board-lane-unassigned-issues"]')
-    end
-
-    it 'displays default lists and a label list' do
       lists = %w[Open Label1 Closed]
 
-      wait_for_requests
-
-      expect(page).to have_selector('.board-header', count: 3)
+      expect(page).to have_css('.board-header', count: 3)
 
       page.all('.board-header').each_with_index do |list, i|
-        expect(list.find('.board-title')).to have_content(lists[i])
+        expect(list.find('.board-title')).to have_text(lists[i])
       end
+
+      expect(page).to have_no_css('[data-testid="board-lane-unassigned-issues"]')
+
+      load_unassigned_issues
+
+      expect(page).to have_css('[data-testid="board-lane-unassigned-issues"]')
     end
   end
 
-  context 'switch to swimlanes view' do
-    it 'displays epics swimlanes when selecting Epic in Group by dropdown' do
-      expect(page).to have_selector('[data-testid="board-swimlanes"]')
+  context 'when swimlanes are turned on from the board' do
+    before do
+      visit_board_page
+      load_epic_swimlanes
+    end
+
+    it 'displays epics swimlanes and the unassigned issues lane only on expand', :aggregate_failures do
+      expect(page).to have_css('[data-testid="board-swimlanes"]')
 
       epic_lanes = page.all(:css, '.board-epic-lane')
       expect(epic_lanes.length).to eq(2)
-    end
 
-    it 'displays issue not assigned to epic title and unassigned issues lane only on expand' do
-      expect(page).not_to have_selector('[data-testid="board-lane-unassigned-issues"]')
+      expect(page).to have_no_css('[data-testid="board-lane-unassigned-issues"]')
 
       load_unassigned_issues
 
-      expect(page).to have_selector('[data-testid="board-lane-unassigned-issues"]')
-    end
-  end
-
-  context 'issue cards' do
-    let(:issue_card) { first("[data-testid='board-epic-lane-issues'] [data-testid='board-card']") }
-
-    before do
-      wait_for_all_requests
-
-      issue_card.click
+      expect(page).to have_css('[data-testid="board-lane-unassigned-issues"]')
     end
 
-    it 'highlights an issue card on click' do
-      expect(issue_card[:class]).to include('is-active')
-      expect(issue_card[:class]).not_to include('multi-select')
-    end
+    context 'with issue cards' do
+      let(:issue_card) { first("[data-testid='board-epic-lane-issues'] [data-testid='board-card']") }
 
-    it 'unhighlights a selected issue card on click' do
-      issue_card.click
+      it 'highlights an issue card on click and unhighlights it on a second click', :aggregate_failures do
+        issue_card.click
 
-      expect(issue_card[:class]).not_to include('is-active')
-      expect(issue_card[:class]).not_to include('multi-select')
-    end
-  end
+        expect(issue_card[:class]).to include('is-active')
+        expect(issue_card[:class]).not_to include('multi-select')
 
-  context 'add issue to swimlanes list' do
-    before do
-      wait_for_all_requests
+        issue_card.click
 
-      load_unassigned_issues
-    end
-
-    it 'displays new issue button' do
-      expect(first('.board')).to have_button('Create new issue', count: 1)
-    end
-
-    it 'shows form in unassigned issues lane when clicking button' do
-      page.within(first('.board')) do
-        click_button 'Create new issue'
-      end
-
-      within_testid('board-lane-unassigned-issues') do
-        expect(page).to have_selector('.board-new-issue-form')
+        expect(issue_card[:class]).not_to include('is-active')
+        expect(issue_card[:class]).not_to include('multi-select')
       end
     end
 
-    it 'hides form when clicking cancel' do
-      page.within(first('.board')) do
-        click_button 'Create new issue'
+    context 'when adding issue to swimlanes list' do
+      before do
+        load_unassigned_issues
       end
 
-      within_testid('board-lane-unassigned-issues') do
-        expect(page).to have_selector('.board-new-issue-form')
+      it 'shows the new issue form in the unassigned issues lane and hides it on cancel', :aggregate_failures do
+        expect(first('.board')).to have_button('Create new issue', count: 1)
 
-        click_button 'Cancel'
+        page.within(first('.board')) do
+          click_button 'Create new issue'
+        end
 
-        expect(page).not_to have_selector('.board-new-issue-form')
-      end
-    end
+        within_testid('board-lane-unassigned-issues') do
+          expect(page).to have_css('.board-new-issue-form')
 
-    it 'creates new issue in unassigned issues lane' do
-      page.within(first('.board')) do
-        click_button 'Create new issue'
-      end
+          click_button 'Cancel'
 
-      wait_for_all_requests
-
-      page.within(first('.board-new-issue-form')) do
-        find('.form-control').set('bug')
-        click_button 'Create issue'
+          expect(page).to have_no_css('.board-new-issue-form')
+        end
       end
 
-      wait_for_all_requests
+      it 'creates new issue in unassigned issues lane' do
+        page.within(first('.board')) do
+          click_button 'Create new issue'
+        end
 
-      page.within(first('.board [data-testid="issue-count-badge"]')) do
-        expect(page).to have_content('3')
-      end
+        wait_for_all_requests
 
-      wait_for_all_requests
+        page.within(first('.board-new-issue-form')) do
+          find('.form-control').set('bug')
+          click_button 'Create issue'
+        end
 
-      within_testid('board-lane-unassigned-issues') do
-        page.within(first('.board-card')) do
-          issue = project.issues.find_by!(title: 'bug')
+        wait_for_all_requests
 
-          expect(page).to have_content(issue.to_reference)
+        page.within(first('.board [data-testid="issue-count-badge"]')) do
+          expect(page).to have_text('3')
+        end
+
+        wait_for_all_requests
+
+        within_testid('board-lane-unassigned-issues') do
+          page.within(first('.board-card')) do
+            issue = project.issues.find_by!(title: 'bug')
+
+            expect(page).to have_text(issue.to_reference)
+          end
         end
       end
     end

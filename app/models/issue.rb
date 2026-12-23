@@ -22,7 +22,6 @@ class Issue < ApplicationRecord
   include IssueAvailableFeatures
   include Todoable
   include FromUnion
-  include EachBatch
   include PgFullTextSearchable
   include Gitlab::DueAtFilterable
   include WorkItems::TypesFramework::HasType
@@ -84,7 +83,7 @@ class Issue < ApplicationRecord
   has_many :events, as: :target, dependent: :delete_all # rubocop:disable Cop/ActiveRecordDependent
 
   has_many :merge_request_issues,
-    class_name: 'MergeRequestsClosingIssues',
+    class_name: 'MergeRequestIssue',
     inverse_of: :issue,
     dependent: :delete_all # rubocop:disable Cop/ActiveRecordDependent
 
@@ -95,7 +94,7 @@ class Issue < ApplicationRecord
   # an N+1 per work item.
   has_many :merge_request_closing_issues,
     -> { link_type_closes },
-    class_name: 'MergeRequestsClosingIssues',
+    class_name: 'MergeRequestIssue',
     inverse_of: :issue
 
   has_many :issue_assignees
@@ -126,7 +125,7 @@ class Issue < ApplicationRecord
   has_many :alert_management_alerts, class_name: 'AlertManagement::Alert', inverse_of: :issue, validate: false
   has_many :issue_customer_relations_contacts, class_name: 'CustomerRelations::IssueContact', inverse_of: :issue
   has_many :customer_relations_contacts, through: :issue_customer_relations_contacts, source: :contact, class_name: 'CustomerRelations::Contact', inverse_of: :issues
-  has_many :incident_management_timeline_events, class_name: 'IncidentManagement::TimelineEvent', foreign_key: :issue_id, inverse_of: :incident
+  has_many :incident_management_timeline_events, class_name: 'IncidentManagement::TimelineEvent', inverse_of: :incident
   has_many :assignment_events, class_name: 'ResourceEvents::IssueAssignmentEvent', inverse_of: :issue
 
   has_one :dates_source,
@@ -137,6 +136,8 @@ class Issue < ApplicationRecord
   has_one :work_item_transition, class_name: 'WorkItems::Transition', inverse_of: :work_item
   has_one :work_item_position, class_name: 'WorkItems::Position', inverse_of: :work_item
 
+  attribute :relative_position, :integer, limit: 8
+
   alias_method :escalation_status, :incident_management_issuable_escalation_status
 
   accepts_nested_attributes_for :issuable_severity, update_only: true
@@ -146,6 +147,9 @@ class Issue < ApplicationRecord
   validates :namespace, presence: true
   validates :work_item_type, presence: true
   validates :confidential, inclusion: { in: [true, false], message: 'must be a boolean' }
+  validates :relative_position,
+    numericality: { only_integer: true, in: ::Gitlab::RelativePositioning::ACTIVE_BUCKET },
+    allow_nil: true, if: :will_save_change_to_relative_position?
 
   validate :allowed_work_item_type_change, on: :update, if: :work_item_type_id_changed?
   validate :due_date_after_start_date, if: :validate_due_date?
@@ -180,7 +184,15 @@ class Issue < ApplicationRecord
 
   scope :non_archived, ->(use_existing_join: false) do
     relation = use_existing_join ? self : left_joins(:project)
-    relation.where(project_id: nil).or(relation.where(projects: { archived: false }))
+    relation = relation.where(project_id: nil).or(relation.where(projects: { archived: false }))
+
+    # Check ancestors through the issue's own traversal IDs. Joining namespaces here caused board timeouts:
+    # https://gitlab.com/gitlab-com/request-for-help/-/issues/4001
+    archived_ancestors = NamespaceSetting
+      .where('namespace_settings.namespace_id = ANY (issues.namespace_traversal_ids)')
+      .where(archived: true)
+
+    relation.where.not(archived_ancestors.select(1).arel.exists)
   end
 
   scope :with_due_date, -> { where.not(due_date: nil) }
@@ -239,7 +251,8 @@ class Issue < ApplicationRecord
   scope :with_alert_management_alerts, -> { joins(:alert_management_alert) }
   scope :with_api_entity_associations, -> {
     preload(:timelogs, :closed_by, :assignees, :author, :issuable_severity,
-      :labels, namespace: [{ parent: :route }, :route], milestone: { project: [:route, { namespace: :route }] },
+      :labels, namespace: [{ parent: :route }, :route],
+      milestone: [:group, { project: [:route, { namespace: :route }] }],
       project: [:project_namespace, :project_feature, :route, { group: :route }, { namespace: :route }],
       duplicated_to: { project: [:project_feature] }
     )
@@ -307,26 +320,19 @@ class Issue < ApplicationRecord
     where_composite(%i[project_id iid], composites)
   end
 
-  # When the flag is enabled, filter on `work_item_positions.relative_position` (kept
-  # in sync with `issues.relative_position` by a trigger); otherwise the legacy column.
   # LEFT JOIN treats both a missing joined row and a NULL position as "null".
-  scope :with_null_relative_position, ->(root_namespace = nil) {
-    if read_relative_positions_from_work_item_positions?(root_namespace)
-      left_joins(:work_item_position).where(work_item_positions: { relative_position: nil })
-    else
-      where(relative_position: nil)
-    end
-  }
-  scope :with_non_null_relative_position, ->(root_namespace = nil) {
-    if read_relative_positions_from_work_item_positions?(root_namespace)
-      joins(:work_item_position).where.not(work_item_positions: { relative_position: nil })
-    else
-      where.not(relative_position: nil)
-    end
+  scope :with_null_relative_position, -> {
+    left_joins(:work_item_position).where(work_item_positions: { relative_position: nil })
   }
   scope :with_projects_matching_search_data, -> { where('issue_search_data.project_id = issues.project_id') }
 
   before_validation :ensure_namespace_id, :ensure_work_item_type, :ensure_namespace_traversal_ids
+  # Every issue gets a positions row, even without a position. Keep the int4 `issues` column empty
+  # until it's ignored: https://gitlab.com/gitlab-org/gitlab/-/work_items/642587
+  before_create :defer_relative_position_to_work_item_positions
+  after_create :persist_deferred_relative_position
+  before_update :persist_relative_position_to_work_item_positions, if: :will_save_change_to_relative_position?
+
   after_save :ensure_metrics!, unless: :skip_metrics?
   after_commit :expire_etag_cache, unless: :importing?
   after_create_commit :record_create_action, unless: :importing?
@@ -411,48 +417,37 @@ class Issue < ApplicationRecord
     [:assignees] + super
   end
 
-  # Finds the previous/next sibling by position - from `work_item_positions.relative_position`
-  # when the flag is on, otherwise `issues.relative_position` (via InOperatorOptimization).
   def next_object_by_relative_position(ignoring: nil, order: :asc)
-    relation =
-      if self.class.read_relative_positions_from_work_item_positions?(namespace.root_ancestor)
-        next_sibling_from_work_item_positions(order: order)
-      else
-        next_sibling_from_issues(order: order)
-      end
-
+    relation = next_sibling_from_work_item_positions(order: order)
     relation = exclude_self(relation, excluded: ignoring) if ignoring.present?
 
     relation.take
   end
 
   def self.relative_positioning_query_base(issue)
-    relation = where(namespace_id: issue.namespace.work_item_positioning_root.self_and_descendant_ids(skope: Namespace))
+    root = issue.namespace.work_item_positioning_root
 
-    if read_relative_positions_from_work_item_positions?(issue.namespace.root_ancestor)
-      relation = relation.joins(:work_item_position)
-    end
-
-    relation
+    # Scope by the positioning root on `work_item_positions` so the `(relative_positioning_namespace_id,
+    # relative_position)` index is used. The table is dense (one row per work item), so the join drops nothing.
+    joins(:work_item_position)
+      .where(work_item_positions: { relative_positioning_namespace_id: root.id })
   end
 
-  # The Arel column ItemContext orders/compares against. When the cutover flag
-  # is enabled for the record's positioning root, this is the joined
-  # `work_item_positions.relative_position` (resolvable because
-  # `relative_positioning_query_base` adds the JOIN); otherwise the legacy
-  # `issues.relative_position`.
-  def self.relative_positioning_column(object = nil)
-    root_namespace = object&.namespace&.root_ancestor
-
-    if read_relative_positions_from_work_item_positions?(root_namespace)
-      WorkItems::Position.arel_table[:relative_position]
-    else
-      arel_table[:relative_position]
-    end
+  # The Arel column ItemContext orders and compares against; `relative_positioning_query_base` adds the JOIN.
+  def self.relative_positioning_column(_object = nil)
+    WorkItems::Position.arel_table[:relative_position]
   end
 
   def self.relative_positioning_parent_column
     :project_id
+  end
+
+  def self.relative_positioning_min_position
+    ::Gitlab::RelativePositioning::ACTIVE_BUCKET.begin
+  end
+
+  def self.relative_positioning_max_position
+    ::Gitlab::RelativePositioning::ACTIVE_BUCKET.end
   end
 
   def self.reference_prefix
@@ -499,7 +494,7 @@ class Issue < ApplicationRecord
   end
 
   def self.link_reference_pattern
-    @link_reference_pattern ||= compose_link_reference_pattern(%r{issues(?:\/incident)?}, Gitlab::Regex.issue)
+    @link_reference_pattern ||= compose_link_reference_pattern(%r{issues(?:/incident)?}, Gitlab::Regex.issue)
   end
 
   def self.reference_valid?(reference)
@@ -543,36 +538,67 @@ class Issue < ApplicationRecord
     end
   end
 
-  # Guard for the work_item_positions read cutover (step 5 of
-  # https://gitlab.com/gitlab-org/gitlab/-/work_items/594236). Positioning is scoped
-  # per root namespace, so the flag is evaluated against the positioning root and
-  # flips consistently across a group hierarchy. Callers that know the root namespace
-  # pass it; callers without it (e.g. finder-driven sorts via `sort_by_attribute`)
-  # pass nil and follow the flag's instance-level default until the actor is threaded
-  # through.
-  def self.read_relative_positions_from_work_item_positions?(root_namespace = nil)
-    Feature.enabled?(:read_relative_positions_from_work_item_positions, root_namespace)
-  end
+  # Bulk-write positions (e.g. move_nulls) to work_item_positions. Sets each object's position in memory to match.
+  def self.assign_relative_positions(mapping)
+    return if mapping.empty?
 
-  # Order by `work_item_positions.relative_position` when the flag is on, else the legacy
-  # `issues.relative_position`. LEFT JOIN keeps unpositioned issues last (NULLS LAST).
-  def self.order_by_relative_position(root_namespace = nil)
-    if read_relative_positions_from_work_item_positions?(root_namespace)
-      order = Gitlab::Pagination::Keyset::Order.build([column_order_work_item_position, column_order_id_asc])
-      order.apply_cursor_conditions(left_joins(:work_item_position)).reorder(order)
-    else
-      reorder(Gitlab::Pagination::Keyset::Order.build([column_order_relative_position, column_order_id_asc]))
+    now = Time.current
+    rows = mapping.map do |issue, attrs|
+      {
+        work_item_id: issue.id,
+        namespace_id: issue.namespace_id,
+        relative_positioning_namespace_id: issue.namespace.work_item_positioning_root.id,
+        relative_position: attrs[:relative_position],
+        created_at: now,
+        updated_at: now
+      }
+    end
+
+    WorkItems::Position.upsert_all(rows, unique_by: :work_item_id)
+
+    # Reflect the new value on any already-loaded association so the getter serves it without a
+    # per-row query and without leaving the object dirty.
+    mapping.each do |issue, attrs|
+      next unless issue.association(:work_item_position).loaded?
+
+      (issue.work_item_position || issue.build_work_item_position).relative_position = attrs[:relative_position]
     end
   end
+  private_class_method :assign_relative_positions
 
-  # Legacy keyset column: orders by `issues.relative_position`.
-  def self.column_order_relative_position
-    Gitlab::Pagination::Keyset::ColumnOrderDefinition.new(
-      attribute_name: 'relative_position',
-      column_expression: arel_table[:relative_position],
-      order_expression: Issue.arel_table[:relative_position].asc.nulls_last,
-      nullable: :nulls_last
-    )
+  # Preload work_item_positions so a batch read (e.g. move_nulls) doesn't N+1 via #relative_position.
+  def self.preload_positioning_associations(objects)
+    objects = objects.to_a
+    return if objects.empty?
+
+    ActiveRecord::Associations::Preloader.new(records: objects, associations: :work_item_position).call
+  end
+  private_class_method :preload_positioning_associations
+
+  # Order by `work_item_positions.relative_position`. LEFT JOIN keeps unpositioned issues last (NULLS LAST).
+  # With a root (board or finder-driven sort), broad reads filter it in WHERE so the root-leading
+  # index serves the ordered read. Selective reads (`walk_positions_index: false`, e.g. a label
+  # list) filter it in ON, else the planner may probe positions for every candidate before the
+  # selective filter.
+  def self.order_by_relative_position(root_namespace = nil, walk_positions_index: true)
+    relation =
+      if root_namespace && !walk_positions_index
+        positions = WorkItems::Position.arel_table
+        join = arel_table.join(positions, Arel::Nodes::OuterJoin).on(
+          positions[:work_item_id].eq(arel_table[:id])
+            .and(positions[:relative_positioning_namespace_id].eq(root_namespace.id))
+        )
+
+        joins(join.join_sources)
+      elsif root_namespace
+        left_joins(:work_item_position)
+          .where(work_item_positions: { relative_positioning_namespace_id: root_namespace.id })
+      else
+        left_joins(:work_item_position)
+      end
+
+    order = Gitlab::Pagination::Keyset::Order.build([column_order_work_item_position, column_order_id_asc])
+    order.apply_cursor_conditions(relation).reorder(order)
   end
 
   # Keyset ordering by the joined `work_item_positions.relative_position`. A distinct
@@ -650,6 +676,22 @@ class Issue < ApplicationRecord
     namespace.root_ancestor&.issue_repositioning_disabled?
   end
 
+  # @note Joining `issues` costs an index lookup per shifted row, so this updates work_item_positions alone.
+  def update_relative_siblings(_relation, range, delta, excluded: [])
+    WorkItems::Position
+      .where(relative_positioning_namespace_id: namespace.work_item_positioning_root.id, relative_position: range)
+      .where.not(work_item_id: excluded.map(&:id))
+      .update_all(relative_position: WorkItems::Position.arel_table[:relative_position] + delta)
+  end
+
+  # Serve the position from work_item_positions; the issues column is no longer written.
+  # A pending in-memory change still wins.
+  def relative_position
+    return super if will_save_change_to_relative_position?
+
+    work_item_position&.relative_position
+  end
+
   # `from` argument can be a Namespace or Project.
   def to_reference(from = nil, full: false, absolute_path: false)
     reference = "#{self.class.reference_prefix}#{iid}"
@@ -692,16 +734,14 @@ class Issue < ApplicationRecord
   end
 
   def can_move?(user, to_namespace = nil)
-    if to_namespace
-      return false unless user.can?(:admin_issue, to_namespace)
-    end
+    return false if to_namespace && !Ability.allowed?(user, :admin_issue, to_namespace)
 
-    !moved? && persisted? && user.can?(:admin_issue, self)
+    !moved? && persisted? && Ability.allowed?(user, :admin_issue, self)
   end
   alias_method :can_clone?, :can_move?
 
   def to_branch_name(current_user: nil)
-    if self.confidential?
+    if confidential?
       "#{iid}-confidential-issue"
     else
       self.class.to_branch_name(iid, title, project: project, current_user: current_user)
@@ -734,7 +774,7 @@ class Issue < ApplicationRecord
   end
 
   def can_be_worked_on?
-    !self.closed? && !self.project.forked?
+    !closed? && !project.forked?
   end
 
   # Always enforce spam check for support bot but allow for other users when issue is not publicly visible
@@ -753,7 +793,7 @@ class Issue < ApplicationRecord
   def supports_parent?; end
 
   def as_json(options = {})
-    super(options).tap do |json|
+    super.tap do |json|
       if options.key?(:labels)
         json[:labels] = labels.as_json(
           project: project,
@@ -787,18 +827,11 @@ class Issue < ApplicationRecord
   # rubocop: enable CodeReuse/ServiceClass
 
   def merge_requests_count(user = nil)
-    ::MergeRequestsClosingIssues.count_for_issue(self.id, user)
-  end
-
-  def previous_updated_at
-    previous_changes['updated_at']&.first || updated_at
+    ::MergeRequestIssue.count_for_issue(id, user)
   end
 
   def banzai_render_context(field)
-    additional_attributes = { label_url_method: :project_issues_url }
-    additional_attributes[:group] = namespace if namespace.is_a?(Group)
-
-    super.merge(additional_attributes)
+    super.merge({ label_url_method: :project_issues_url }, banzai_group_context)
   end
 
   def design_collection
@@ -823,6 +856,14 @@ class Issue < ApplicationRecord
     work_item_type_with_default.supports_assignee?(resource_parent)
   end
 
+  def max_number_of_labels
+    MAX_NUMBER_OF_LABELS
+  end
+
+  def labels_limit_exceeded_message
+    format(_("Cannot add more than %{limit} labels to a work item."), limit: max_number_of_labels)
+  end
+
   def supports_time_tracking?
     issue_type_supports?(:time_tracking)
   end
@@ -840,8 +881,8 @@ class Issue < ApplicationRecord
   end
 
   def update_upvotes_count
-    self.lock!
-    self.update_column(:upvotes_count, self.upvotes)
+    lock!
+    update_column(:upvotes_count, upvotes)
   end
 
   def hidden?
@@ -961,10 +1002,7 @@ class Issue < ApplicationRecord
   end
 
   def use_work_item_url?
-    return false if require_legacy_views?
-    return true if work_item_type&.task?
-
-    resource_parent.use_work_item_url?
+    !require_legacy_views?
   end
 
   # Some Issues types/conditions were not fully migrated to WorkItems UI/workflows yet.
@@ -977,7 +1015,7 @@ class Issue < ApplicationRecord
   end
 
   def require_legacy_views?
-    work_item_type&.use_legacy_view? || false
+    work_item_type&.use_legacy_view?(resource_parent) || false
   end
 
   def ==(other)
@@ -987,13 +1025,62 @@ class Issue < ApplicationRecord
   end
   alias_method :eql?, :==
 
+  # Links the preloaded project and its project namespace both ways, so
+  # neither side loads a second copy of the other.
+  def share_loaded_project_with_namespace
+    return unless association(:project).loaded? && association(:namespace).loaded?
+    return unless project && namespace.is_a?(::Namespaces::ProjectNamespace)
+    return unless namespace.id == project.project_namespace_id
+
+    namespace.association(:project).target ||= project
+    project.association(:project_namespace).target ||= namespace
+  end
+
   private
+
+  def mentionable_params
+    super.merge(banzai_group_context)
+  end
+
+  def banzai_group_context
+    namespace.is_a?(Group) ? { group: namespace } : {}
+  end
+
+  def defer_relative_position_to_work_item_positions
+    @deferred_relative_position = read_attribute(:relative_position)
+    write_attribute(:relative_position, nil)
+  end
+
+  # Restore the value in memory, as on update, so a later assignment (for example to nil) is tracked as a change.
+  def persist_deferred_relative_position
+    write_attribute(:relative_position, @deferred_relative_position)
+    @deferred_relative_position = nil
+    persist_relative_position_to_work_item_positions
+  end
+
+  def persist_relative_position_to_work_item_positions
+    now = Time.current
+    WorkItems::Position.upsert(
+      {
+        work_item_id: id,
+        namespace_id: namespace_id,
+        relative_positioning_namespace_id: namespace.work_item_positioning_root.id,
+        relative_position: read_attribute(:relative_position),
+        created_at: now,
+        updated_at: now
+      },
+      unique_by: :work_item_id
+    )
+
+    clear_attribute_changes([:relative_position])
+    association(:work_item_position).reset # upsert bypassed the cache
+  end
 
   # Neighbour lookup reading positions from the joined `work_item_positions` table.
   def next_sibling_from_work_item_positions(order:)
     position_column = WorkItems::Position.arel_table[:relative_position]
     id_column = Issue.arel_table[:id]
-    namespace_ids = namespace.work_item_positioning_root.self_and_descendant_ids(skope: Namespace).select(:id)
+    root = namespace.work_item_positioning_root
 
     position_predicate, position_order, id_order =
       if order == :asc
@@ -1004,37 +1091,15 @@ class Issue < ApplicationRecord
 
     Issue
       .joins(:work_item_position)
-      .where(namespace_id: namespace_ids)
+      .where(work_item_positions: { relative_positioning_namespace_id: root.id })
       .where(position_predicate)
       .reorder(position_order, id_order)
-  end
-
-  # Legacy neighbour lookup reading `issues.relative_position` via InOperatorOptimization.
-  def next_sibling_from_issues(order:)
-    array_mapping_scope = ->(id_expression) do
-      rel = Issue.where(Issue.arel_table[:namespace_id].eq(id_expression))
-
-      if order == :asc
-        rel.where(Issue.arel_table[:relative_position].gt(relative_position))
-      else
-        rel.where(Issue.arel_table[:relative_position].lt(relative_position))
-      end
-    end
-
-    Gitlab::Pagination::Keyset::InOperatorOptimization::QueryBuilder.new(
-      scope: Issue.order(relative_position: order, id: order),
-      array_scope: namespace.work_item_positioning_root.self_and_descendant_ids(skope: Namespace).select(:id),
-      array_mapping_scope: array_mapping_scope,
-      finder_query: ->(_, id_expression) { Issue.where(Issue.arel_table[:id].eq(id_expression)) }
-    ).execute
   end
 
   def due_date_after_start_date
     return unless start_date.present? && due_date.present?
 
-    if due_date < start_date
-      errors.add(:due_date, 'must be greater than or equal to start date')
-    end
+    errors.add(:due_date, 'must be greater than or equal to start date') if due_date < start_date
   end
 
   # Although parent/child relationship can be set only for WorkItems, we
@@ -1077,13 +1142,20 @@ class Issue < ApplicationRecord
       !confidential? && !hidden? && !::Gitlab::ExternalAuthorization.enabled?
   end
 
-  def could_not_move(exception)
+  def could_not_move(_exception)
     # Symptom of running out of space - schedule rebalancing
     Issues::RebalancingWorker.perform_async(nil, nil, namespace.work_item_positioning_root.id)
   end
 
   def ensure_namespace_id
     self.namespace = project.project_namespace if project
+  end
+
+  override :work_items_types_provider
+  def work_items_types_provider
+    share_loaded_project_with_namespace
+
+    super
   end
 
   def ensure_work_item_type

@@ -16,6 +16,8 @@ module Mutations
         enforces_write_entitlement_for :project_secret, find_by: :project_path
 
         authorize :update_project_secrets
+        authorize_granular_token permissions: :update_secret,
+          boundary_argument: :project_path, boundary_type: :project
 
         argument :project_path, GraphQL::Types::ID,
           required: true,

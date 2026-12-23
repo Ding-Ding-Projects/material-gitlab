@@ -21,7 +21,7 @@ module ExternalStatusChecks
     private
 
     def authorized?
-      current_user.can?(:delete_external_status_check, external_status_check)
+      Ability.allowed?(current_user, :delete_external_status_check, external_status_check)
     end
 
     def unauthorized_error_response

@@ -1,7 +1,6 @@
 <script>
 import { GlLink } from '@gitlab/ui';
 import { decimalBytes } from '~/lib/utils/unit_format';
-import { s__ } from '~/locale';
 
 export default {
   name: 'ColumnsName',
@@ -13,9 +12,6 @@ export default {
       type: Object,
       required: true,
     },
-  },
-  i18n: {
-    latestJob: s__('CorpusManagement|Latest Job:'),
   },
   computed: {
     fileSize() {
@@ -45,7 +41,7 @@ export default {
       <span class="gl-text-subtle" data-testid="file-size">({{ fileSize }})</span>
     </div>
     <div class="gl-truncate">
-      {{ $options.i18n.latestJob }}
+      {{ s__('CorpusManagement|Latest Job:') }}
       <gl-link v-if="jobUrl" :href="jobUrl" target="_blank">
         {{ latestJob }}
       </gl-link>

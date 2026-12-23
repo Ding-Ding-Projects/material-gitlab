@@ -3,32 +3,29 @@
 require 'spec_helper'
 
 RSpec.describe API::Todos, feature_category: :notifications do
-  let_it_be(:group) { create(:group) }
+  let_it_be_with_reload(:group) { create(:group) }
   let_it_be(:project) { create(:project, group: group) }
 
-  let(:user) { create(:user) }
-  let(:epic) { create(:epic, group: group) }
+  let_it_be(:user) { create(:user) }
 
   describe 'GET /todos' do
-    let(:author_1) { create(:user) }
-    let!(:pat) { create(:personal_access_token, user: user) }
+    let_it_be(:author_1) { create(:user) }
+    let_it_be(:pat) { create(:personal_access_token, user: user) }
 
-    before do
+    before_all do
       group.add_developer(user)
       group.add_developer(author_1)
     end
 
     def create_todo_for_new_epic
-      new_group = create(:group)
-      label = create(:label)
-      new_epic = create(:labeled_epic, group: new_group, labels: [label])
-      new_group.add_developer(author_1)
-      new_group.add_developer(user)
+      new_group = create(:group, organization: group.organization, developers: [author_1, user])
+      label = create(:label, project: project)
+      new_epic = create(:labeled_epic, group: new_group, labels: [label], author: author_1)
       create(:todo, project: nil, group: new_group, author: author_1, user: user, target: new_epic)
     end
 
     context 'when there is an Epic Todo' do
-      let!(:epic_todo) { create_todo_for_new_epic }
+      let_it_be(:epic_todo) { create_todo_for_new_epic }
 
       before do
         stub_licensed_features(epics: true)
@@ -36,8 +33,11 @@ RSpec.describe API::Todos, feature_category: :notifications do
         get api('/todos', personal_access_token: pat)
       end
 
-      specify do
+      it 'includes the Epic Todo in the response', :aggregate_failures do
         expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).to include(
+          a_hash_including('id' => epic_todo.id)
+        )
       end
 
       it 'avoids N+1 queries', :request_store, quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/448371' do
@@ -49,41 +49,32 @@ RSpec.describe API::Todos, feature_category: :notifications do
 
         expect { get api('/todos', personal_access_token: pat) }.not_to exceed_query_limit(control)
       end
-
-      it 'includes the Epic Todo in the response' do
-        expect(json_response).to include(
-          a_hash_including('id' => epic_todo.id)
-        )
-      end
     end
 
     context 'when there is a duo todo' do
-      let!(:todo) { create(:todo, :pending, :duo_enterprise_access, user: user) }
+      let_it_be(:todo) { create(:todo, :pending, :duo_enterprise_access, user: user) }
 
-      before do
+      it 'includes the todo message in the body', :aggregate_failures do
         get api('/todos', personal_access_token: pat)
-      end
 
-      specify do
         expect(response).to have_gitlab_http_status(:ok)
-      end
-
-      it 'includes the todo message in the body' do
         expect(json_response).to include(a_hash_including('body' => ::GitlabSubscriptions::Duo.todo_message))
       end
     end
   end
 
   describe 'POST :id/epics/:epic_iid/todo' do
+    let_it_be(:epic) { create(:epic, group: group, author: user) }
+
     def create_todo
       post api("/groups/#{group.id}/epics/#{epic.iid}/todo", user)
     end
 
-    subject { create_todo }
+    subject(:create_todo_request) { create_todo }
 
     context 'when epics feature is disabled' do
       it 'returns 403 forbidden error' do
-        subject
+        create_todo_request
 
         expect(response).to have_gitlab_http_status(:forbidden)
       end
@@ -97,7 +88,7 @@ RSpec.describe API::Todos, feature_category: :notifications do
       it_behaves_like 'authorizing granular token permissions', :create_todo do
         let(:boundary_object) { group }
 
-        before do
+        before_all do
           group.add_developer(user)
         end
 
@@ -105,7 +96,7 @@ RSpec.describe API::Todos, feature_category: :notifications do
       end
 
       it 'creates a todo on an epic' do
-        expect { subject }.to change { Todo.count }.by(1)
+        expect { create_todo_request }.to change { Todo.count }.by(1)
 
         expect(response).to have_gitlab_http_status(:created)
         expect(json_response['project']).to be_nil
@@ -123,7 +114,7 @@ RSpec.describe API::Todos, feature_category: :notifications do
       it 'returns 304 there already exist a todo on that epic' do
         create_todo
 
-        expect { subject }.not_to change { Todo.count }
+        expect { create_todo_request }.not_to change { Todo.count }
 
         expect(response).to have_gitlab_http_status(:not_modified)
       end
@@ -139,7 +130,7 @@ RSpec.describe API::Todos, feature_category: :notifications do
       it 'returns an error if the epic is not accessible' do
         group.update!(visibility_level: Gitlab::VisibilityLevel::PRIVATE)
 
-        subject
+        create_todo_request
 
         expect(response).to have_gitlab_http_status(:not_found)
       end

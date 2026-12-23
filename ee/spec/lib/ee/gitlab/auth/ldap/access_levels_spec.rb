@@ -19,7 +19,7 @@ RSpec.describe EE::Gitlab::Auth::Ldap::AccessLevels do
         access_levels.set(dns, to: { base_access_level: Gitlab::Access::DEVELOPER, member_role_id: nil })
       end
 
-      it do
+      it 'assigns the given access level to every DN' do
         is_expected
           .to eq({
             'uid=janedoe,ou=users,dc=example,dc=com' => { base_access_level: Gitlab::Access::DEVELOPER,
@@ -73,7 +73,7 @@ RSpec.describe EE::Gitlab::Auth::Ldap::AccessLevels do
             access_levels.set([dn], to: { base_access_level: Gitlab::Access::DEVELOPER, member_role_id: 1 })
           end
 
-          it do
+          it 'replaces the default role with the custom role' do
             is_expected.to eq({ dn => { base_access_level: Gitlab::Access::DEVELOPER, member_role_id: 1 } })
           end
         end
@@ -84,7 +84,7 @@ RSpec.describe EE::Gitlab::Auth::Ldap::AccessLevels do
             access_levels.set([dn], to: { base_access_level: Gitlab::Access::DEVELOPER, member_role_id: nil })
           end
 
-          it do
+          it 'keeps the custom role' do
             is_expected.to eq({ dn => { base_access_level: Gitlab::Access::DEVELOPER, member_role_id: 1 } })
           end
         end

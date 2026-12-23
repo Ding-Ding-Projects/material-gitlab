@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Resolvers::Ai::Conversations::ThreadsResolver, feature_category: :duo_chat do
+RSpec.describe Resolvers::Ai::Conversations::ThreadsResolver, feature_category: :chat_engine do
   include GraphqlHelpers
 
   describe '#resolve' do

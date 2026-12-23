@@ -19,7 +19,7 @@ RSpec.describe Resolvers::Ai::FlowsMetadataResolver, feature_category: :duo_agen
 
     it 'delegates capability computation to Ai::FlowsMetadataService' do
       expect_next_instance_of(
-        ::Ai::FlowsMetadataService, current_user: user, namespace: nil, project: nil
+        ::Ai::FlowsMetadataService, current_user: user, namespace: nil, project: nil, client_type: nil
       ) do |service|
         expect(service).to receive(:execute).and_return([{ name: 'job_trace_pagination', metadata: nil }])
       end
@@ -53,7 +53,7 @@ RSpec.describe Resolvers::Ai::FlowsMetadataResolver, feature_category: :duo_agen
 
       it 'passes the namespace to the service' do
         expect_next_instance_of(
-          ::Ai::FlowsMetadataService, current_user: user, namespace: namespace, project: nil
+          ::Ai::FlowsMetadataService, current_user: user, namespace: namespace, project: nil, client_type: nil
         ) do |service|
           expect(service).to receive(:execute).and_return([])
         end
@@ -103,7 +103,7 @@ RSpec.describe Resolvers::Ai::FlowsMetadataResolver, feature_category: :duo_agen
 
       it 'passes the resolved project to the service' do
         expect_next_instance_of(
-          ::Ai::FlowsMetadataService, current_user: user, namespace: nil, project: project
+          ::Ai::FlowsMetadataService, current_user: user, namespace: nil, project: project, client_type: nil
         ) do |service|
           expect(service).to receive(:execute).and_return([])
         end
@@ -132,7 +132,7 @@ RSpec.describe Resolvers::Ai::FlowsMetadataResolver, feature_category: :duo_agen
 
       it 'passes both the namespace and the project to the service' do
         expect_next_instance_of(
-          ::Ai::FlowsMetadataService, current_user: user, namespace: namespace, project: project
+          ::Ai::FlowsMetadataService, current_user: user, namespace: namespace, project: project, client_type: nil
         ) do |service|
           expect(service).to receive(:execute).and_return([])
         end

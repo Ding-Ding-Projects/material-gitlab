@@ -6,12 +6,12 @@ module Sidebars # rubocop:disable Gitlab/BoundedContexts -- sidebar menu follows
       class OrbitMenu < ::Sidebars::Menu
         override :link
         def link
-          dashboard_orbit_path
+          dashboard_orbit_path(organization_path: nil)
         end
 
         override :title
         def title
-          s_('Orbit|Orbit')
+          s_('Orbit|GitLab Orbit')
         end
 
         override :sprite_icon

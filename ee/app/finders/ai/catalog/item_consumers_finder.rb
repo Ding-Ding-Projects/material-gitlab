@@ -2,8 +2,16 @@
 
 module Ai
   module Catalog
+    # Pass `include_inherited: false` to exclude consumers that a project inherits from
+    # its top-level group. They're included by default when `project_id` is given.
+    # Pass `readable_items_only: true` to exclude consumers whose item the user cannot read.
     class ItemConsumersFinder
       include Gitlab::Utils::StrongMemoize
+
+      USAGE_SORT_DIRECTIONS = {
+        usage_count_asc: :asc,
+        usage_count_desc: :desc
+      }.freeze
 
       def initialize(current_user, params: {})
         @current_user = current_user
@@ -14,20 +22,34 @@ module Ai
         validate_args!
 
         consumers = by_container
-        consumers = with_parents(consumers) if container && include_inherited?
         consumers = include_foundational_consumers(consumers) if include_foundational_consumers?
         consumers = by_group_hierarchy_restriction(consumers) if restrict_to_group_hierarchy?
         consumers = by_item(consumers) if item_id
         consumers = by_foundational_flow_reference(consumers) if foundational_flow_reference
         consumers = by_configurable_for_project(consumers) if configurable_for_project_id
         consumers = by_item_type(consumers)
+        consumers = by_readable_item(consumers) if readable_items_only? && container
         consumers = exclude_disabled_item_types(consumers) if container
-        consumers.with_priority_ordering(current_user)
+
+        if usage_sort_direction
+          consumers.with_usage_ordering(usage_sort_direction)
+        else
+          consumers.with_priority_ordering(current_user)
+        end
+      end
+
+      def container
+        @container ||= project_id ? Project.find_by_id(project_id) : Group.find_by_id(group_id)
       end
 
       private
 
       attr_reader :current_user, :params
+
+      def usage_sort_direction
+        USAGE_SORT_DIRECTIONS[params[:sort]]
+      end
+      strong_memoize_attr :usage_sort_direction
 
       def include_foundational_consumers?
         params.fetch(:include_foundational_consumers, false)
@@ -69,11 +91,6 @@ module Ai
         [params[:item_type], *params[:item_types]].compact
       end
 
-      def include_inherited?
-        params.fetch(:include_inherited, false)
-      end
-      strong_memoize_attr :include_inherited?
-
       def foundational_flow_reference
         params[:foundational_flow_reference]
       end
@@ -100,31 +117,53 @@ module Ai
         consumers.for_item(allowed_items.select(:id))
       end
 
-      def none
-        ItemConsumer.none
+      def readable_items_only?
+        params.fetch(:readable_items_only, false)
       end
 
-      def container
-        @container ||= project_id ? Project.find_by_id(project_id) : Group.find_by_id(group_id)
+      # @note Applies the visibility and membership checks of read_ai_catalog_item in ItemPolicy in SQL, so
+      #   pagination stays correct. It does not apply the availability checks, such as Duo features being off.
+      def by_readable_item(consumers)
+        # Consumers share their item's organization, so this matches the policy's organization owner rule.
+        return consumers if Ability.allowed?(current_user, :update_organization, container.organization)
+
+        readable = consumers.with_items_visible_to_user(current_user)
+        restricted = consumers.with_restricted_items_in_root_namespace(container.root_ancestor)
+        return readable unless restricted.exists? && member_of_root_ancestor?
+
+        readable.or(restricted)
+      end
+
+      def member_of_root_ancestor?
+        return false unless current_user
+
+        ItemPolicy.cached_authorized_root_ancestor_ids(current_user).include?(container.root_ancestor.id)
+      end
+
+      def none
+        ItemConsumer.none
       end
 
       def by_container
         return none if container.nil?
         return none unless Ability.allowed?(current_user, :read_ai_catalog_item_consumer, container)
 
-        container.configured_ai_catalog_items
+        consumers = container.ai_catalog_item_consumers
+        return consumers unless include_inherited?
+
+        consumers.or(ItemConsumer.for_groups(container.root_ancestor).inheritance)
       end
 
-      def with_parents(consumers)
-        current_container = container
+      def include_inherited?
+        return false unless container.is_a?(::Project)
 
-        loop do
-          current_container = current_container.parent
-          return consumers if current_container.nil? || current_container.is_a?(Namespaces::UserNamespace)
+        root_ancestor = container.root_ancestor
+        return false unless root_ancestor.is_a?(::Group)
+        return false unless ::Feature.enabled?(:ai_catalog_group_inherited_consumers, root_ancestor)
 
-          consumers = consumers.or(current_container.configured_ai_catalog_items)
-        end
+        params[:include_inherited] != false
       end
+      strong_memoize_attr :include_inherited?
 
       strong_memoize_attr def filtered_item_types
         types = (item_types.presence || all_types).map(&:to_sym)

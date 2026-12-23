@@ -123,6 +123,17 @@ module Gitlab
           Cookie.delete!(cookie_key)
         end
 
+        # @return [Hash] the latest WAL locations from the cookie, or an empty hash when there are none
+        # @note Equivalent to {#latest_wal_locations} followed by {#delete!}, in one round trip.
+        def read_and_delete_latest_wal_locations!
+          unless job_wal_locations.present?
+            delete!
+            return {}
+          end
+
+          Cookie.read_and_delete!(cookie_key).fetch('wal_locations', {})
+        end
+
         def reschedule
           Gitlab::SidekiqLogging::DeduplicationLogger.instance.rescheduled_log(job)
 
@@ -183,9 +194,8 @@ module Gitlab
 
         private
 
-        attr_writer :existing_wal_locations
+        attr_writer :existing_wal_locations, :existing_jid
         attr_reader :queue_name, :job
-        attr_writer :existing_jid
 
         def worker_klass
           @worker_klass ||= worker_class_name.to_s.safe_constantize

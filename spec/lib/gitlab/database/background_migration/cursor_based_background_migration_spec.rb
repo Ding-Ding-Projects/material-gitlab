@@ -95,6 +95,53 @@ RSpec.describe 'Cursor based batched background migrations', feature_category: :
       expect(model.where('backfilled >= 1').count).to eq(model.count)
     end
 
+    context 'when the entire migration range is a single row (min_cursor == max_cursor)' do
+      let(:migration) do
+        create(:batched_background_migration, :active,
+          job_class_name: background_migration_name,
+          batch_class_name: batching_strategy_name,
+          table_name: table_name,
+          batch_size: 10,
+          sub_batch_size: 1,
+          pause_ms: 100,
+          min_cursor: [50, 5],
+          max_cursor: [50, 5]
+        )
+      end
+
+      it 'creates a job and processes the single row' do
+        runner.run_entire_migration(migration)
+
+        expect(migration.batched_jobs.count).to eq(1)
+        expect(model.where(id_a: 50, id_b: 5).where('backfilled >= 1').count).to eq(1)
+        expect(model.where('backfilled >= 1').count).to eq(1)
+      end
+    end
+
+    context 'when the declared range holds no rows but rows exist beyond max_cursor' do
+      let(:migration) do
+        # Row [0, 0] does not exist (the table starts at [0, 1]), so this single-cursor range is
+        # empty while rows exist beyond it. No job should be created, and no invalid range built.
+        create(:batched_background_migration, :active,
+          job_class_name: background_migration_name,
+          batch_class_name: batching_strategy_name,
+          table_name: table_name,
+          batch_size: 10,
+          sub_batch_size: 1,
+          pause_ms: 100,
+          min_cursor: [0, 0],
+          max_cursor: [0, 0]
+        )
+      end
+
+      it 'creates no job and processes nothing' do
+        runner.run_entire_migration(migration)
+
+        expect(migration.batched_jobs.count).to eq(0)
+        expect(model.where('backfilled >= 1').count).to eq(0)
+      end
+    end
+
     context 'when the last batch only has one row' do
       let(:migration) do
         create(:batched_background_migration, :active,

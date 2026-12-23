@@ -99,6 +99,37 @@ RSpec.describe Resolvers::Ci::RunnersJobsStatisticsResolver, '#resolve', feature
           expect(response.object).to match(expected_job_statistics)
         end
 
+        it 'reads through the load balancer so the statement can run on a replica' do
+          allow(::CommitStatus.connection).to receive(:select_all).and_call_original
+          expect(::CommitStatus.connection).not_to receive(:execute)
+
+          response
+
+          expect(::CommitStatus.connection).to have_received(:select_all).with(/PERCENTILE_CONT/)
+        end
+
+        context 'with recent partitions' do
+          before do
+            allow(::Ci::Partition).to receive(:recent_ids).and_return([pipeline1.partition_id, pipeline2.partition_id])
+          end
+
+          it 'counts jobs on recent partitions' do
+            expect(response.object).to match(expected_job_statistics)
+          end
+        end
+
+        context 'when jobs are not on a recent partition' do
+          before do
+            allow(::Ci::Partition).to receive(:recent_ids).and_return([non_existing_record_id])
+          end
+
+          it 'excludes them from the statistics' do
+            expect(response.object).to match(a_hash_including(
+              queued_duration: { p50: nil, p75: nil, p90: nil, p95: nil, p99: nil }
+            ))
+          end
+        end
+
         context 'when intervalstyle setting is configured to "postgres"' do
           it 'hadles durations properly' do
             # ActiveRecord cannot parse the 'postgres' intervalstyle, it returns nil

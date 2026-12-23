@@ -10,13 +10,13 @@ RSpec.describe ProtectedEnvironments::EnvironmentDropdownService, feature_catego
   let(:developer_role) { { id: 30, text: 'Developers + Maintainers', before_divider: true } }
 
   describe '#roles_hash' do
-    subject { described_class.new(container).roles_hash }
+    subject(:roles_hash) { described_class.new(container).roles_hash }
 
     context 'when container is a project' do
       let(:container) { project }
 
       it 'returns a hash with all access levels for allowed to deploy option' do
-        expect(subject[:roles]).to match_array([maintainer_role, developer_role])
+        expect(roles_hash[:roles]).to match_array([maintainer_role, developer_role])
       end
     end
 
@@ -24,11 +24,11 @@ RSpec.describe ProtectedEnvironments::EnvironmentDropdownService, feature_catego
       let(:container) { group }
 
       it 'returns a hash with only maintainer access level for allowed to deploy option' do
-        expect(subject[:roles]).to match_array([maintainer_role])
+        expect(roles_hash[:roles]).to match_array([maintainer_role])
       end
 
       it 'does not include the developer role' do
-        expect(subject[:roles]).not_to include(developer_role)
+        expect(roles_hash[:roles]).not_to include(developer_role)
       end
     end
   end

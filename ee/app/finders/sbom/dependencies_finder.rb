@@ -2,8 +2,6 @@
 
 module Sbom
   class DependenciesFinder
-    include Gitlab::Utils::StrongMemoize
-
     FILTER_PACKAGE_MANAGERS_VALUES = %w[
       bundler
       yarn

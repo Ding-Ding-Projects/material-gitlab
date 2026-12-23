@@ -47,7 +47,10 @@ module MergeRequests
         # those guards itself before invoking this service.
         return 'Feature not available' unless project.licensed_feature_available?(:merge_request_approvers)
         return 'Feature disabled' unless merge_request.reviewer_auto_assignment_enabled?
-        return 'Insufficient permissions' unless current_user&.can?(:set_merge_request_metadata, merge_request)
+
+        unless Ability.allowed?(current_user, :set_merge_request_metadata, merge_request)
+          return 'Insufficient permissions'
+        end
 
         nil
       end
@@ -67,8 +70,8 @@ module MergeRequests
         MergeRequests::UpdateReviewersService.new(
           project: project,
           current_user: current_user,
-          params: { reviewer_ids: all_reviewer_ids }
-        ).execute(merge_request)
+          params: { reviewer_ids: all_reviewer_ids, auto_assigned: true }
+        ).execute_without_rate_limiting(merge_request)
       rescue ActiveRecord::RecordInvalid => e
         Gitlab::ErrorTracking.track_exception(e, merge_request_id: merge_request.id)
         error("Failed to assign reviewers: #{e.message}")

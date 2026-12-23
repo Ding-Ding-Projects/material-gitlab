@@ -15,8 +15,6 @@ module EE
 
         before_action only: [:root] do
           push_frontend_feature_flag(:data_transfer_monitoring, group)
-          push_frontend_feature_flag(:product_analytics_billing, group, type: :development)
-          push_frontend_feature_flag(:product_analytics_billing_override, group, type: :wip)
         end
       end
 
@@ -30,9 +28,9 @@ module EE
         respond_to do |format|
           format.csv do
             send_data(
-              GitlabSubscriptions::SeatUsageHistoryExportService.new(history_records).csv_data,
+              ::GitlabSubscriptions::SeatUsageHistoryExportService.new(history_records).csv_data,
               type: 'text/csv; charset=utf-8',
-              filename: "seat-usage-history-#{group.path}-#{Date.today}.csv"
+              filename: "seat-usage-history-#{group.path}-#{Date.current}.csv"
             )
           end
         end

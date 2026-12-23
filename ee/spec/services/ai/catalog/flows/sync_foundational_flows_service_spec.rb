@@ -35,6 +35,15 @@ RSpec.describe Ai::Catalog::Flows::SyncFoundationalFlowsService, feature_categor
     expect(Gitlab::AppLogger).to receive(:warn).with(hash_including(expected_fields))
   end
 
+  def expect_group_flows_removed(catalog_item_ids)
+    expect_next_instance_of(
+      Ai::Catalog::Flows::RemoveGroupFoundationalFlowsService,
+      container, catalog_item_ids: catalog_item_ids, current_user: current_user
+    ) do |remove_service|
+      expect(remove_service).to receive(:execute)
+    end
+  end
+
   before do
     allow(Ai::Catalog::Item).to receive(:foundational_flow_ids).and_return([flow1.id, flow2.id, flow3.id])
   end
@@ -63,7 +72,7 @@ RSpec.describe Ai::Catalog::Flows::SyncFoundationalFlowsService, feature_categor
           allow(container).to receive(:enabled_flow_catalog_item_ids).and_return([flow1.id])
           allow(Ability).to receive(:allowed?).and_return(true)
 
-          expect(container).to receive(:remove_foundational_flow_consumers).with([flow2.id, flow3.id])
+          expect_group_flows_removed([flow2.id, flow3.id])
 
           service.execute
         end
@@ -71,9 +80,50 @@ RSpec.describe Ai::Catalog::Flows::SyncFoundationalFlowsService, feature_categor
         it 'handles empty enabled flows list' do
           allow(container).to receive(:enabled_flow_catalog_item_ids).and_return([])
 
-          expect(container).to receive(:remove_foundational_flow_consumers).with([flow1.id, flow2.id, flow3.id])
+          expect_group_flows_removed([flow1.id, flow2.id, flow3.id])
 
           service.execute
+        end
+
+        it 'does not read project opt-outs' do
+          create(:ai_catalog_foundational_flow_opt_out, project: project, catalog_item: flow1)
+          allow(container).to receive(:enabled_flow_catalog_item_ids).and_return([flow1.id])
+          allow(Ability).to receive(:allowed?).and_return(true)
+          create_service = instance_double(Ai::Catalog::ItemConsumers::CreateService, execute: ServiceResponse.success)
+          allow(Ai::Catalog::ItemConsumers::CreateService).to receive(:new).and_return(create_service)
+
+          expect(Ai::Catalog::FoundationalFlowOptOut).not_to receive(:catalog_item_ids_for_project)
+
+          service.execute
+
+          expect(Ai::Catalog::ItemConsumers::CreateService).to have_received(:new)
+            .with(hash_including(params: hash_including(item: flow1)))
+        end
+
+        context 'with a flow that needs no enablement' do
+          let_it_be(:slack_flow) do
+            create(:ai_catalog_item, :with_foundational_flow_reference,
+              foundational_flow_reference: 'slack_assistant/v1', organization: group.organization)
+          end
+
+          let(:create_service) { instance_double(Ai::Catalog::ItemConsumers::CreateService) }
+
+          before do
+            allow(Ai::Catalog::Item).to receive(:foundational_flow_ids).and_return([flow1.id, slack_flow.id])
+            allow(container).to receive(:enabled_flow_catalog_item_ids).and_return([flow1.id, slack_flow.id])
+            allow(Ability).to receive(:allowed?).and_return(true)
+            allow(create_service).to receive(:execute).and_return(ServiceResponse.success)
+            allow(Ai::Catalog::ItemConsumers::CreateService).to receive(:new).and_return(create_service)
+          end
+
+          it 'creates no consumer for it and removes the one it had' do
+            expect_group_flows_removed([slack_flow.id])
+
+            service.execute
+
+            expect(Ai::Catalog::ItemConsumers::CreateService).to have_received(:new).once
+              .with(hash_including(params: hash_including(item: flow1)))
+          end
         end
       end
 
@@ -88,7 +138,6 @@ RSpec.describe Ai::Catalog::Flows::SyncFoundationalFlowsService, feature_categor
         it 'creates consumers with parent consumer for flows' do
           parent_consumer = create(:ai_catalog_item_consumer, group: group, item: flow1)
           allow(container).to receive(:enabled_flow_catalog_item_ids).and_return([flow1.id])
-          allow(group).to receive(:configured_ai_catalog_items).and_return([parent_consumer])
 
           create_service = instance_double(Ai::Catalog::ItemConsumers::CreateService)
           allow(create_service).to receive(:execute).and_return(
@@ -98,7 +147,11 @@ RSpec.describe Ai::Catalog::Flows::SyncFoundationalFlowsService, feature_categor
             .with(
               container: container,
               current_user: user,
-              params: hash_including(item: flow1, parent_item_consumer: parent_consumer)
+              params: hash_including(
+                item: flow1,
+                parent_item_consumer: parent_consumer,
+                kind: :direct
+              )
             ).and_return(create_service)
 
           service.execute
@@ -113,6 +166,48 @@ RSpec.describe Ai::Catalog::Flows::SyncFoundationalFlowsService, feature_categor
           expect_sync_failure_log(container, current_user)
 
           service.execute
+        end
+
+        context 'when the project opted out of one of two flows' do
+          let(:create_service) { instance_double(Ai::Catalog::ItemConsumers::CreateService) }
+
+          before do
+            create(:ai_catalog_item_consumer, group: group, item: flow1)
+            flow2_parent_consumer = create(:ai_catalog_item_consumer, group: group, item: flow2)
+            create(:ai_catalog_foundational_flow_opt_out, project: container, catalog_item: flow1)
+            allow(container).to receive(:enabled_flow_catalog_item_ids).and_return([flow1.id, flow2.id])
+            allow(create_service).to receive(:execute)
+              .and_return(ServiceResponse.success(payload: { item_consumer: flow2_parent_consumer }))
+            allow(Ai::Catalog::ItemConsumers::CreateService).to receive(:new).and_return(create_service)
+          end
+
+          it 'syncs only the other flow without recording a failure', :aggregate_failures do
+            expect(Gitlab::AppLogger).not_to receive(:warn)
+
+            result = service.execute
+
+            expect(Ai::Catalog::ItemConsumers::CreateService).to have_received(:new).once
+              .with(hash_including(params: hash_including(item: flow2)))
+            expect(result.payload).to include(successful_count: 1, failures: [])
+          end
+
+          it 'removes the consumer of the opted-out flow' do
+            expect_next_instance_of(
+              Ai::Catalog::Flows::RemoveProjectFoundationalFlowsService,
+              [container], catalog_item_ids: [flow1.id, flow3.id], current_user: current_user
+            ) do |remove_service|
+              expect(remove_service).to receive(:execute)
+            end
+
+            service.execute
+          end
+
+          it 'loads the opt-outs once' do
+            expect(Ai::Catalog::FoundationalFlowOptOut).to receive(:catalog_item_ids_for_project)
+              .once.with(container.id).and_call_original
+
+            service.execute
+          end
         end
       end
 
@@ -129,7 +224,7 @@ RSpec.describe Ai::Catalog::Flows::SyncFoundationalFlowsService, feature_categor
           allow(container).to receive(:enabled_flow_catalog_item_ids).and_return([flow.id])
           allow(Ability).to receive(:allowed?).with(user, :provision_ai_catalog, container).and_return(true)
           allow(Ability).to receive(:allowed?).with(user, :read_ai_catalog_item, flow).and_return(true)
-          allow(Ability).to receive(:allowed?).with(user, :manage_ai_flow_triggers, container).and_return(true)
+          allow(Ability).to receive(:allowed?).with(user, :create_ai_flow_trigger, container).and_return(true)
           allow(Ai::Catalog::ItemConsumers::CreateService).to receive(:new).and_return(create_service)
         end
 
@@ -243,6 +338,34 @@ RSpec.describe Ai::Catalog::Flows::SyncFoundationalFlowsService, feature_categor
             described_class.new(container, current_user: user).execute
           end
 
+          it 'applies the flow definition default_trigger_filter to the trigger' do
+            flow_def = Ai::Catalog::FoundationalFlow.bl_security_experimental
+            allow(Ai::Catalog::FoundationalFlow).to receive(:[]).and_return(flow_def)
+
+            expect_next_instance_of(::Ai::FlowTriggers::CreateService) do |instance|
+              expect(instance).to receive(:execute).with(
+                hash_including(filter: flow_def.default_trigger_filter)
+              ).and_call_original
+            end
+
+            described_class.new(container, current_user: user).execute
+          end
+
+          it 'omits the filter when the flow definition is gone by the time the filter is read' do
+            flow_def = instance_double(Ai::Catalog::FoundationalFlow, requires_enablement: true,
+              triggers: [::Ai::FlowTrigger::EVENT_TYPES[:assign]])
+            # The first lookups yield the enablement check and the event types; the filter lookup finds nothing.
+            allow(Ai::Catalog::FoundationalFlow).to receive(:[]).and_return(flow_def, flow_def, nil)
+
+            expect_next_instance_of(::Ai::FlowTriggers::CreateService) do |instance|
+              expect(instance).to receive(:execute)
+                .with(hash_excluding(:filter))
+                .and_return(ServiceResponse.success)
+            end
+
+            described_class.new(container, current_user: user).execute
+          end
+
           context 'when all triggers already exist as separate rows' do
             before do
               create(:ai_flow_trigger,
@@ -256,12 +379,6 @@ RSpec.describe Ai::Catalog::Flows::SyncFoundationalFlowsService, feature_categor
                 project: container,
                 ai_catalog_item_consumer: project_consumer,
                 event_types: [::Ai::FlowTrigger::EVENT_TYPES[:mention]]
-              )
-              create(:ai_flow_trigger,
-                :for_catalog_consumer,
-                project: container,
-                ai_catalog_item_consumer: project_consumer,
-                event_types: [::Ai::FlowTrigger::EVENT_TYPES[:merge_request]]
               )
             end
 
@@ -280,8 +397,7 @@ RSpec.describe Ai::Catalog::Flows::SyncFoundationalFlowsService, feature_categor
                 project: container,
                 event_types: [
                   ::Ai::FlowTrigger::EVENT_TYPES[:assign],
-                  ::Ai::FlowTrigger::EVENT_TYPES[:mention],
-                  ::Ai::FlowTrigger::EVENT_TYPES[:merge_request]
+                  ::Ai::FlowTrigger::EVENT_TYPES[:mention]
                 ]
               )
             end
@@ -312,7 +428,6 @@ RSpec.describe Ai::Catalog::Flows::SyncFoundationalFlowsService, feature_categor
             allow(create_service).to receive(:execute).and_return(
               ServiceResponse.success(payload: { item_consumer: project_consumer })
             )
-            allow(group).to receive(:configured_ai_catalog_items).and_return([parent_consumer])
           end
 
           it 'does not create triggers when flow definition is missing' do
@@ -324,7 +439,7 @@ RSpec.describe Ai::Catalog::Flows::SyncFoundationalFlowsService, feature_categor
           end
 
           it 'does not create triggers when flow definition has no triggers' do
-            flow_def = instance_double(Ai::Catalog::FoundationalFlow, triggers: [])
+            flow_def = instance_double(Ai::Catalog::FoundationalFlow, requires_enablement: true, triggers: [])
             allow(Ai::Catalog::FoundationalFlow).to receive(:[]).and_return(flow_def)
 
             expect(Ai::FlowTriggers::CreateService).not_to receive(:new)
@@ -351,7 +466,6 @@ RSpec.describe Ai::Catalog::Flows::SyncFoundationalFlowsService, feature_categor
             allow(create_service).to receive(:execute).and_return(
               ServiceResponse.success(payload: { item_consumer: project_consumer })
             )
-            allow(group).to receive(:configured_ai_catalog_items).and_return([parent_consumer])
 
             # Create existing trigger for 'assign' event
             create(:ai_flow_trigger,
@@ -362,9 +476,10 @@ RSpec.describe Ai::Catalog::Flows::SyncFoundationalFlowsService, feature_categor
           end
 
           it 'only creates triggers for new events' do
-            flow_def = instance_double(Ai::Catalog::FoundationalFlow, triggers: [
-              ::Ai::FlowTrigger::EVENT_TYPES[:assign], ::Ai::FlowTrigger::EVENT_TYPES[:mention]
-            ])
+            flow_def = instance_double(Ai::Catalog::FoundationalFlow,
+              default_trigger_filter: {},
+              requires_enablement: true,
+              triggers: [::Ai::FlowTrigger::EVENT_TYPES[:assign], ::Ai::FlowTrigger::EVENT_TYPES[:mention]])
             allow(Ai::Catalog::FoundationalFlow).to receive(:[]).and_return(flow_def)
 
             expect_next_instance_of(::Ai::FlowTriggers::CreateService) do |instance|
@@ -395,11 +510,12 @@ RSpec.describe Ai::Catalog::Flows::SyncFoundationalFlowsService, feature_categor
             allow(create_service).to receive(:execute).and_return(
               ServiceResponse.success(payload: { item_consumer: project_consumer })
             )
-            allow(group).to receive(:configured_ai_catalog_items).and_return([parent_consumer])
           end
 
           it 'skips invalid event types' do
             flow_def = instance_double(Ai::Catalog::FoundationalFlow,
+              default_trigger_filter: {},
+              requires_enablement: true,
               triggers: [::Ai::FlowTrigger::EVENT_TYPES[:assign], 'Invalid trigger'])
             allow(Ai::Catalog::FoundationalFlow).to receive(:[]).and_return(flow_def)
 
@@ -433,7 +549,7 @@ RSpec.describe Ai::Catalog::Flows::SyncFoundationalFlowsService, feature_categor
         it 'still removes consumers not in the enabled list' do
           allow(container).to receive(:enabled_flow_catalog_item_ids).and_return([flow1.id])
 
-          expect(container).to receive(:remove_foundational_flow_consumers).with([flow2.id, flow3.id])
+          expect_group_flows_removed([flow2.id, flow3.id])
 
           service.execute
         end
@@ -558,7 +674,7 @@ RSpec.describe Ai::Catalog::Flows::SyncFoundationalFlowsService, feature_categor
       end
 
       it 'removes consumers not in the enabled list' do
-        expect(container).to receive(:remove_foundational_flow_consumers).with([flow2.id, flow3.id])
+        expect_group_flows_removed([flow2.id, flow3.id])
 
         service.execute
       end
@@ -585,7 +701,7 @@ RSpec.describe Ai::Catalog::Flows::SyncFoundationalFlowsService, feature_categor
       end
 
       it 'still removes consumers not in the enabled list' do
-        expect(container).to receive(:remove_foundational_flow_consumers).with([flow2.id, flow3.id])
+        expect_group_flows_removed([flow2.id, flow3.id])
 
         service.execute
       end
@@ -597,13 +713,47 @@ RSpec.describe Ai::Catalog::Flows::SyncFoundationalFlowsService, feature_categor
       end
 
       it 'removes all foundational flow consumers' do
-        expect(container).to receive(:remove_foundational_flow_consumers).with([flow1.id, flow2.id, flow3.id])
+        expect_group_flows_removed([flow1.id, flow2.id, flow3.id])
 
         service.execute
       end
 
       it 'does not create any consumers' do
         expect(Ai::Catalog::ItemConsumers::CreateService).not_to receive(:new)
+
+        service.execute
+      end
+
+      context 'when group consumers have service accounts' do
+        let_it_be(:service_account) { create(:user, :service_account, provisioned_by_group: group) }
+
+        before do
+          create(:ai_catalog_item_consumer, group: group, item: flow1, service_account: service_account)
+        end
+
+        it 'deletes the consumers and removes the service account members from the hierarchy' do
+          expect(Ai::Catalog::DeleteServiceAccountMembersFromHierarchyWorker)
+            .to receive(:perform_async).with(user.id, service_account.id, group.id, { 'skip_authorization' => true })
+
+          expect { service.execute }.to change { group.ai_catalog_item_consumers.count }.from(1).to(0)
+        end
+      end
+    end
+
+    context 'when foundational flows are disabled for a project' do
+      let(:container) { project }
+
+      before do
+        container.project_setting.update!(duo_foundational_flows_enabled: false)
+      end
+
+      it 'removes the foundational flows from the project' do
+        expect_next_instance_of(
+          Ai::Catalog::Flows::RemoveProjectFoundationalFlowsService,
+          [container], catalog_item_ids: [flow1.id, flow2.id, flow3.id], current_user: user
+        ) do |remove_service|
+          expect(remove_service).to receive(:execute)
+        end
 
         service.execute
       end
@@ -641,7 +791,7 @@ RSpec.describe Ai::Catalog::Flows::SyncFoundationalFlowsService, feature_categor
 
         service_account = e2e_group.service_accounts.first
         expect(service_account.username).to start_with('duo-')
-        expect(e2e_group.configured_ai_catalog_items.count).to eq(1)
+        expect(e2e_group.ai_catalog_item_consumers.count).to eq(1)
       end
     end
 
@@ -656,7 +806,7 @@ RSpec.describe Ai::Catalog::Flows::SyncFoundationalFlowsService, feature_categor
 
       it 'does not create a service account' do
         expect { service.execute }.not_to change { e2e_group.reload.service_accounts.count }
-        expect(e2e_group.configured_ai_catalog_items.count).to eq(0)
+        expect(e2e_group.ai_catalog_item_consumers.count).to eq(0)
       end
     end
 
@@ -671,8 +821,752 @@ RSpec.describe Ai::Catalog::Flows::SyncFoundationalFlowsService, feature_categor
 
       it 'creates the expected service account via the full policy + service chain' do
         expect { service.execute }.to change { e2e_group.reload.service_accounts.count }.from(0).to(1)
-        expect(e2e_group.configured_ai_catalog_items.count).to eq(1)
+        expect(e2e_group.ai_catalog_item_consumers.count).to eq(1)
       end
+    end
+  end
+
+  describe 'system provisioning' do
+    let(:developer) { create(:user) }
+    let(:system_provisioned_group) { create(:group) }
+    let(:system_provisioned_project) { create(:project, group: system_provisioned_group, creator: developer) }
+    let(:system_provisioned_flow) do
+      create(
+        :ai_catalog_flow,
+        :public,
+        :with_released_version,
+        organization: system_provisioned_group.organization,
+        foundational_flow_reference: 'developer/v1'
+      )
+    end
+
+    let(:system_provisioned_service_account) do
+      create(:service_account, provisioned_by_group: system_provisioned_group, composite_identity_enforced: true)
+    end
+
+    let!(:system_provisioned_parent_consumer) do
+      create(
+        :ai_catalog_item_consumer,
+        group: system_provisioned_group,
+        item: system_provisioned_flow,
+        service_account: system_provisioned_service_account
+      )
+    end
+
+    let(:initiating_user) { developer }
+
+    subject(:system_provisioned_service) do
+      described_class.new(
+        system_provisioned_project,
+        current_user: initiating_user,
+        provisioning_mode: :system_provisioned
+      )
+    end
+
+    before do
+      system_provisioned_group.add_developer(developer)
+      system_provisioned_project.project_setting.update!(
+        duo_foundational_flows_enabled: true, duo_features_enabled: true)
+      create(:ai_catalog_enabled_foundational_flow, :for_project,
+        project: system_provisioned_project, catalog_item: system_provisioned_flow)
+      allow(::Gitlab::Llm::StageCheck).to receive(:available?).and_return(true)
+    end
+
+    it 'materializes the system-provisioned flow for a Developer without elevating their role', :aggregate_failures do
+      expect(Ability.allowed?(developer, :provision_ai_catalog, system_provisioned_project)).to be(false)
+
+      expect { system_provisioned_service.execute }
+        .to change {
+          Ai::Catalog::ItemConsumer.where(project: system_provisioned_project, item: system_provisioned_flow).count
+        }.by(1)
+        .and change {
+          system_provisioned_project.members.where(user: system_provisioned_service_account).count
+        }.by(1)
+        .and change {
+          system_provisioned_project.ai_flow_triggers.count
+        }.by(1)
+
+      consumer = Ai::Catalog::ItemConsumer.find_by!(project: system_provisioned_project, item: system_provisioned_flow)
+      membership = system_provisioned_project.members.find_by!(user: system_provisioned_service_account)
+
+      expect(consumer.parent_item_consumer).to eq(system_provisioned_parent_consumer)
+      expect(consumer.flow_triggers.sole.event_types).to match_array(system_provisioned_flow.foundational_flow.triggers)
+      expect(membership).to have_attributes(
+        access_level: Gitlab::Access::DEVELOPER,
+        created_by_id: nil
+      )
+      expect(system_provisioned_project.team.max_member_access(developer.id)).to eq(Gitlab::Access::DEVELOPER)
+    end
+
+    it 'remains idempotent with a freshly loaded project and service', :aggregate_failures do
+      first_result = system_provisioned_service.execute
+      retry_service = described_class.new(
+        Project.find(system_provisioned_project.id),
+        current_user: initiating_user,
+        provisioning_mode: :system_provisioned
+      )
+
+      expect { retry_service.execute }
+        .to not_change {
+          Ai::Catalog::ItemConsumer.where(project: system_provisioned_project, item: system_provisioned_flow).count
+        }
+        .and not_change {
+          system_provisioned_project.members.where(user: system_provisioned_service_account).count
+        }
+        .and not_change {
+          system_provisioned_project.ai_flow_triggers.count
+        }
+
+      expect(first_result).to be_success
+      expect(first_result.payload).to include(successful_count: 1, failures: [])
+    end
+
+    context 'when the flow has been deleted' do
+      before do
+        system_provisioned_flow.soft_delete
+      end
+
+      it 'skips the flow without a failure', :aggregate_failures do
+        expect(Gitlab::AppLogger).not_to receive(:warn)
+
+        result = nil
+        expect { result = system_provisioned_service.execute }
+          .not_to change { Ai::Catalog::ItemConsumer.where(project: system_provisioned_project).count }
+
+        expect(result.payload[:failures]).to eq([])
+      end
+
+      it 'does not count the deleted flow as synced' do
+        expect(system_provisioned_service.execute.payload).to include(successful_count: 0, failures: [])
+      end
+    end
+
+    context 'when the project already uses the deleted flow' do
+      before do
+        system_provisioned_service.execute
+        system_provisioned_flow.soft_delete
+      end
+
+      it 'keeps the flow and counts it as synced', :aggregate_failures do
+        retry_service = described_class.new(
+          Project.find(system_provisioned_project.id),
+          current_user: initiating_user,
+          provisioning_mode: :system_provisioned
+        )
+
+        result = nil
+        expect { result = retry_service.execute }
+          .not_to change {
+            Ai::Catalog::ItemConsumer.where(project: system_provisioned_project, item: system_provisioned_flow).count
+          }
+
+        expect(result.payload).to include(successful_count: 1, failures: [])
+      end
+    end
+
+    context 'when the project opted out of the flow' do
+      before do
+        create(:ai_catalog_foundational_flow_opt_out,
+          project: system_provisioned_project, catalog_item: system_provisioned_flow)
+      end
+
+      it 'does not materialize the flow or record a failure', :aggregate_failures do
+        result = nil
+        expect { result = system_provisioned_service.execute }
+          .to not_change { Ai::Catalog::ItemConsumer.where(project: system_provisioned_project).count }
+          .and not_change { Ai::Catalog::FoundationalFlowOptOut.count }
+
+        expect(result.payload).to include(successful_count: 0, failures: [])
+      end
+    end
+
+    context 'when the project has a consumer and an opt-out for the flow' do
+      before do
+        allow(Ai::Catalog::Item).to receive(:foundational_flow_ids).and_return([system_provisioned_flow.id])
+        system_provisioned_service.execute
+        create(:ai_catalog_foundational_flow_opt_out,
+          project: system_provisioned_project, catalog_item: system_provisioned_flow)
+      end
+
+      it 'removes the consumer and keeps the opt-out', :aggregate_failures do
+        result = nil
+        expect do
+          result = described_class.new(
+            Project.find(system_provisioned_project.id),
+            current_user: initiating_user,
+            provisioning_mode: :system_provisioned
+          ).execute
+        end.to change { Ai::Catalog::ItemConsumer.where(project: system_provisioned_project).count }.from(1).to(0)
+          .and not_change { Ai::Catalog::FoundationalFlowOptOut.count }
+
+        expect(result.payload).to include(successful_count: 0, failures: [])
+      end
+    end
+
+    context 'when the project opts out after the sync loaded its opt-outs' do
+      before do
+        create(:ai_catalog_foundational_flow_opt_out,
+          project: system_provisioned_project, catalog_item: system_provisioned_flow)
+        allow(Ai::Catalog::FoundationalFlowOptOut).to receive(:catalog_item_ids_for_project).and_return([])
+      end
+
+      it 'does not treat the system-provisioned consumer as the project opting back in' do
+        expect { system_provisioned_service.execute }
+          .to change { Ai::Catalog::ItemConsumer.where(project: system_provisioned_project).count }.by(1)
+          .and not_change { Ai::Catalog::FoundationalFlowOptOut.count }
+      end
+    end
+
+    context 'when the project opted out of another flow' do
+      let(:other_flow) do
+        create(:ai_catalog_item, :with_foundational_flow_reference, organization: system_provisioned_group.organization)
+      end
+
+      before do
+        create(:ai_catalog_foundational_flow_opt_out, project: system_provisioned_project, catalog_item: other_flow)
+      end
+
+      it 'passes the opt-outs, loaded once, to the authorization', :aggregate_failures do
+        expect(Ai::Catalog::FoundationalFlowOptOut).to receive(:catalog_item_ids_for_project).once.and_call_original
+        expect(Ai::Catalog::Flows::SystemProvisioningAuthorization).to receive(:new)
+          .with(hash_including(opted_out_item_ids: Set[other_flow.id])).and_call_original
+
+        expect(system_provisioned_service.execute.payload).to include(successful_count: 1, failures: [])
+      end
+    end
+
+    context 'when the project takes its flow selection from its group' do
+      before do
+        Ai::Catalog::EnabledFoundationalFlow.for_project(system_provisioned_project.id).delete_all
+        create(:ai_catalog_enabled_foundational_flow, :for_namespace,
+          namespace: system_provisioned_group, catalog_item: system_provisioned_flow)
+      end
+
+      it 'copies the selection to the project and materializes the flow', :aggregate_failures do
+        expect { system_provisioned_service.execute }
+          .to change {
+            Ai::Catalog::EnabledFoundationalFlow.for_project(system_provisioned_project.id).count
+          }.from(0).to(1)
+          .and change {
+            Ai::Catalog::ItemConsumer.where(project: system_provisioned_project, item: system_provisioned_flow).count
+          }.by(1)
+      end
+    end
+
+    context 'when the project settings rule out foundational flows' do
+      before do
+        system_provisioned_project.project_setting.update!(duo_features_enabled: false)
+      end
+
+      it 'does not copy the flow selection' do
+        expect(Ai::Catalog::FoundationalFlows::SyncService).not_to receive(:new)
+
+        system_provisioned_service.execute
+      end
+    end
+
+    it 'queries the allowlist once per privileged write boundary as flow count grows', :aggregate_failures do
+      %w[code_review/v1 fix_pipeline/v1].each do |reference|
+        flow = create(
+          :ai_catalog_flow,
+          :public,
+          :with_released_version,
+          organization: system_provisioned_group.organization,
+          foundational_flow_reference: reference
+        )
+        service_account = create(
+          :service_account,
+          provisioned_by_group: system_provisioned_group,
+          composite_identity_enforced: true
+        )
+        create(:ai_catalog_item_consumer, group: system_provisioned_group, item: flow, service_account: service_account)
+        create(:ai_catalog_enabled_foundational_flow, :for_project,
+          project: system_provisioned_project, catalog_item: flow)
+      end
+
+      result = nil
+      recorder = ActiveRecord::QueryRecorder.new do
+        result = system_provisioned_service.execute
+      end
+
+      expect(result).to be_success
+      expect(result.payload).to include(successful_count: 3, failures: [])
+      # Includes a constant 3 queries for copying the group flow selection onto the project.
+      expect(recorder).not_to exceed_query_limit(8).for_model(Ai::Catalog::EnabledFoundationalFlow)
+    end
+
+    context 'when the flow declares a default trigger filter' do
+      let(:system_provisioned_flow) do
+        create(
+          :ai_catalog_flow,
+          :public,
+          :with_released_version,
+          organization: system_provisioned_group.organization,
+          foundational_flow_reference: 'bl_security/experimental'
+        )
+      end
+
+      before do
+        stub_licensed_features(ai_features: true)
+        stub_saas_features(gitlab_com_subscriptions: true)
+        system_provisioned_group.namespace_settings.update!(experiment_features_enabled: true)
+      end
+
+      it 'creates the trigger with the default filter for a new project', :aggregate_failures do
+        result = nil
+
+        expect { result = system_provisioned_service.execute }
+          .to change { system_provisioned_project.ai_flow_triggers.count }.by(1)
+
+        consumer = Ai::Catalog::ItemConsumer.find_by!(
+          project: system_provisioned_project, item: system_provisioned_flow
+        )
+        trigger = consumer.flow_triggers.sole
+
+        expect(result.payload).to include(successful_count: 1, failures: [])
+        expect(trigger.event_types).to eq([Ai::FlowTrigger::EVENT_TYPES[:pipeline_hooks]])
+        expect(trigger.filter).to eq(Ai::Catalog::FoundationalFlow.bl_security_experimental.default_trigger_filter)
+      end
+    end
+
+    context 'when foundational-flow licensing is unavailable' do
+      before do
+        allow(::Gitlab::Llm::StageCheck).to receive(:available?)
+          .with(system_provisioned_project, :foundational_flows).and_return(false)
+      end
+
+      it 'refuses provisioning through the complete synchronization path', :aggregate_failures do
+        result = system_provisioned_service.execute
+
+        expect(result).to be_success
+        expect(result.payload).to include(successful_count: 0)
+        expect(result.payload[:failures]).to contain_exactly(
+          hash_including(catalog_item_id: system_provisioned_flow.id, reason: :foundational_flows_unavailable)
+        )
+        expect(Ai::Catalog::ItemConsumer.exists?(project: system_provisioned_project)).to be(false)
+        expect(system_provisioned_project.members.exists?(user: system_provisioned_service_account)).to be(false)
+        expect(system_provisioned_project.ai_flow_triggers).to be_empty
+      end
+    end
+
+    context 'when a non-foundational item is persisted in the project allowlist' do
+      let(:custom_flow) do
+        create(:ai_catalog_flow, :public, :with_released_version, organization: system_provisioned_group.organization)
+      end
+
+      before do
+        enabled_record = Ai::Catalog::EnabledFoundationalFlow.find_by!(
+          project: system_provisioned_project,
+          catalog_item: system_provisioned_flow
+        )
+        enabled_record.update_column(:catalog_item_id, custom_flow.id)
+      end
+
+      it 'rejects the real custom item at the locked consumer boundary', :aggregate_failures do
+        result = system_provisioned_service.execute
+
+        expect(result).to be_success
+        expect(result.payload).to include(successful_count: 0)
+        expect(result.payload[:failures]).to contain_exactly(
+          hash_including(catalog_item_id: custom_flow.id, reason: :item_not_foundational)
+        )
+        expect(Ai::Catalog::ItemConsumer.exists?(project: system_provisioned_project)).to be(false)
+        expect(system_provisioned_project.members.exists?(user: system_provisioned_service_account)).to be(false)
+        expect(system_provisioned_project.ai_flow_triggers).to be_empty
+      end
+    end
+
+    context 'when the allowlist entry is removed after target discovery' do
+      before do
+        allow(Ai::Catalog::Item).to receive(:with_ids).and_wrap_original do |original, ids|
+          relation = original.call(ids)
+          Ai::Catalog::EnabledFoundationalFlow.where(
+            project: system_provisioned_project,
+            catalog_item: system_provisioned_flow
+          ).delete_all
+          relation
+        end
+      end
+
+      it 'rechecks the real allowlist and refuses the stale target', :aggregate_failures do
+        result = system_provisioned_service.execute
+
+        expect(result).to be_success
+        expect(result.payload).to include(successful_count: 0)
+        expect(result.payload[:failures]).to contain_exactly(
+          hash_including(catalog_item_id: system_provisioned_flow.id, reason: :item_not_enabled)
+        )
+        expect(Ai::Catalog::ItemConsumer.exists?(project: system_provisioned_project)).to be(false)
+        expect(system_provisioned_project.members.exists?(user: system_provisioned_service_account)).to be(false)
+        expect(system_provisioned_project.ai_flow_triggers).to be_empty
+      end
+    end
+
+    context 'with valid and invalid flows in one synchronization' do
+      let(:flow_without_parent) do
+        create(
+          :ai_catalog_flow,
+          :public,
+          :with_released_version,
+          organization: system_provisioned_group.organization,
+          foundational_flow_reference: 'code_review/v1'
+        )
+      end
+
+      before do
+        create(:ai_catalog_enabled_foundational_flow, :for_project,
+          project: system_provisioned_project, catalog_item: flow_without_parent)
+      end
+
+      it 'materializes the valid flow and reports the independent failure', :aggregate_failures do
+        result = system_provisioned_service.execute
+
+        expect(result).to be_success
+        expect(result.payload).to include(successful_count: 1)
+        expect(result.payload[:failures]).to contain_exactly(
+          hash_including(catalog_item_id: flow_without_parent.id, reason: :parent_consumer_missing)
+        )
+        expect(Ai::Catalog::ItemConsumer.exists?(
+          project: system_provisioned_project,
+          item: system_provisioned_flow,
+          parent_item_consumer: system_provisioned_parent_consumer
+        )).to be(true)
+        expect(
+          Ai::Catalog::ItemConsumer.exists?(project: system_provisioned_project, item: flow_without_parent)
+        ).to be(false)
+        expect(system_provisioned_project.members.exists?(user: system_provisioned_service_account)).to be(true)
+        expect(system_provisioned_project.ai_flow_triggers.count).to eq(1)
+      end
+    end
+
+    it 'uses system attribution and retains system-provisioned context in audit events' do
+      expect { system_provisioned_service.execute }.to change { AuditEvents::ProjectAuditEvent.count }.by_at_least(1)
+
+      audit_event = AuditEvents::ProjectAuditEvent.all.find do |event|
+        event.details[:event_name] == 'enable_ai_catalog_flow' && event.project_id == system_provisioned_project.id
+      end
+
+      expect(audit_event.details).to include(
+        author_name: '(System)',
+        provisioning_source: 'inherited_project',
+        initiating_user_id: developer.id,
+        parent_item_consumer_id: system_provisioned_parent_consumer.id,
+        root_group_id: system_provisioned_group.id
+      )
+    end
+
+    it 'uses system attribution for the system-provisioned service-account membership' do
+      system_provisioned_service.execute
+
+      audit_event = AuditEvents::ProjectAuditEvent.all.find do |event|
+        event.details[:event_name] == 'member_created' && event.target_id == system_provisioned_service_account.id
+      end
+
+      expect(audit_event.details).to include(
+        author_name: '(System)',
+        provisioning_source: 'inherited_project',
+        initiating_user_id: developer.id,
+        parent_item_consumer_id: system_provisioned_parent_consumer.id,
+        root_group_id: system_provisioned_group.id,
+        add: 'user_access'
+      )
+    end
+
+    context 'when the service account already has lower direct project access' do
+      let!(:existing_membership) do
+        create(
+          :project_member,
+          :reporter,
+          project: system_provisioned_project,
+          user: system_provisioned_service_account
+        )
+      end
+
+      it 'keeps the existing role without a membership audit', :aggregate_failures do
+        expect { system_provisioned_service.execute }.to not_change { system_provisioned_project.members.count }
+          .and not_change { existing_membership.reload.access_level }.from(Gitlab::Access::REPORTER)
+
+        expect(AuditEvents::ProjectAuditEvent.all).not_to include(
+          an_object_having_attributes(
+            target_id: system_provisioned_service_account.id,
+            details: hash_including(event_name: a_string_matching(/\Amember_(created|updated)\z/))
+          )
+        )
+      end
+    end
+
+    it 'does not repeat a membership audit on an idempotent retry' do
+      system_provisioned_service.execute
+      membership_audit_count = AuditEvents::ProjectAuditEvent.all.count do |event|
+        event.target_id == system_provisioned_service_account.id &&
+          event.details[:event_name].in?(%w[member_created member_updated])
+      end
+
+      retry_service = described_class.new(
+        Project.find(system_provisioned_project.id),
+        current_user: initiating_user,
+        provisioning_mode: :system_provisioned
+      )
+
+      expect { retry_service.execute }.not_to change {
+        AuditEvents::ProjectAuditEvent.all.count do |event|
+          event.target_id == system_provisioned_service_account.id &&
+            event.details[:event_name].in?(%w[member_created member_updated])
+        end
+      }.from(membership_audit_count)
+    end
+
+    it 'repairs missing computed triggers without granting the Developer trigger permissions' do
+      system_provisioned_service.execute
+      consumer = Ai::Catalog::ItemConsumer.find_by!(
+        project: system_provisioned_project, item: system_provisioned_flow
+      )
+      consumer.flow_triggers.sole.destroy!
+
+      expect(Ability.allowed?(developer, :create_ai_flow_trigger, system_provisioned_project)).to be(false)
+      expect { system_provisioned_service.execute }
+        .to change { system_provisioned_project.ai_flow_triggers.count }.by(1)
+
+      audit_event = AuditEvents::ProjectAuditEvent.all.find do |event|
+        event.details[:event_name] == 'flow_trigger_created' && event.project_id == system_provisioned_project.id
+      end
+
+      expect(audit_event.details).to include(
+        author_name: '(System)',
+        provisioning_source: 'inherited_project',
+        initiating_user_id: developer.id,
+        parent_item_consumer_id: system_provisioned_parent_consumer.id,
+        root_group_id: system_provisioned_group.id
+      )
+    end
+
+    context 'when trigger creation returns a structured error' do
+      before do
+        allow_next_instance_of(Ai::FlowTriggers::CreateService) do |service|
+          allow(service).to receive(:execute).and_return(
+            ServiceResponse.error(message: 'Trigger validation failed', reason: :validation_error)
+          )
+        end
+      end
+
+      it 'preserves the reason in the per-item result' do
+        result = system_provisioned_service.execute
+
+        expect(result).to be_success
+        expect(result.payload).to include(successful_count: 0)
+        expect(result.payload[:failures]).to contain_exactly(
+          hash_including(catalog_item_id: system_provisioned_flow.id, reason: :validation_error)
+        )
+      end
+    end
+
+    context 'when the initiating user no longer exists' do
+      let(:initiating_user) { nil }
+
+      it 'still materializes the hierarchy-authorized flow' do
+        expect { system_provisioned_service.execute }.to change {
+          Ai::Catalog::ItemConsumer.where(project: system_provisioned_project, item: system_provisioned_flow).count
+        }.by(1)
+      end
+    end
+
+    context 'when Duo features are disabled but unlocked' do
+      before do
+        system_provisioned_project.project_setting.update!(duo_features_enabled: false)
+      end
+
+      it 'does not create the consumer, membership, or trigger', :aggregate_failures do
+        result = nil
+
+        expect { result = system_provisioned_service.execute }
+          .to not_change {
+            Ai::Catalog::ItemConsumer.where(project: system_provisioned_project, item: system_provisioned_flow).count
+          }
+          .and not_change {
+            system_provisioned_project.members.where(user: system_provisioned_service_account).count
+          }
+          .and not_change {
+            system_provisioned_project.ai_flow_triggers.count
+          }
+
+        expect(result).to be_success
+        expect(result.payload).to include(successful_count: 0, failures: [])
+      end
+
+      context 'when the project already has the foundational flow' do
+        before do
+          create(:ai_catalog_item_consumer, project: system_provisioned_project, item: system_provisioned_flow,
+            parent_item_consumer: system_provisioned_parent_consumer)
+          system_provisioned_project.add_developer(system_provisioned_service_account)
+          allow(Ai::Catalog::Item).to receive(:foundational_flow_ids).and_return([system_provisioned_flow.id])
+        end
+
+        it 'removes the consumer and the service account membership', :aggregate_failures do
+          expect { system_provisioned_service.execute }
+            .to change {
+              Ai::Catalog::ItemConsumer.where(project: system_provisioned_project, item: system_provisioned_flow).count
+            }.from(1).to(0)
+            .and change {
+              system_provisioned_project.members.where(user: system_provisioned_service_account).count
+            }.from(1).to(0)
+        end
+      end
+    end
+
+    context 'when the project is transferred after its hierarchy is loaded' do
+      let(:new_group) { create(:group, organization: system_provisioned_group.organization) }
+
+      before do
+        system_provisioned_project.root_ancestor
+        Project.where(id: system_provisioned_project.id).update_all(namespace_id: new_group.id)
+      end
+
+      it 'reloads the project and refuses the stale parent authority', :aggregate_failures do
+        result = nil
+
+        expect { result = system_provisioned_service.execute }
+          .to not_change {
+            Ai::Catalog::ItemConsumer.where(
+              project_id: system_provisioned_project.id, item: system_provisioned_flow
+            ).count
+          }
+          .and not_change {
+            Member.where(source_type: 'Project', source_id: system_provisioned_project.id,
+              user: system_provisioned_service_account).count
+          }
+          .and not_change {
+            Ai::FlowTrigger.where(project_id: system_provisioned_project.id).count
+          }
+
+        expect(result).to be_success
+        expect(result.payload).to include(successful_count: 0)
+        expect(result.payload[:failures]).to contain_exactly(
+          hash_including(catalog_item_id: system_provisioned_flow.id, reason: :parent_consumer_mismatch)
+        )
+      end
+    end
+
+    context 'when a system-provisioned write fails inside its transaction' do
+      before do
+        allow_next_instance_of(Ai::Catalog::ItemConsumers::CreateService) do |service|
+          allow(service).to receive(:add_service_account_to_project).and_return([:failure, nil])
+        end
+      end
+
+      it 'rolls back the consumer created before the failure' do
+        expect { system_provisioned_service.execute }.not_to change {
+          Ai::Catalog::ItemConsumer.where(project: system_provisioned_project, item: system_provisioned_flow).count
+        }
+      end
+    end
+
+    context 'when the parent service account is missing' do
+      before do
+        system_provisioned_parent_consumer.update!(service_account: nil)
+      end
+
+      it 'keeps the failure non-fatal and returns a stable reason' do
+        expect(::Namespaces::ServiceAccounts::GroupCreateService).not_to receive(:new)
+
+        result = system_provisioned_service.execute
+
+        expect(result).to be_success
+        expect(result.payload).to include(successful_count: 0)
+        expect(result.payload[:failures]).to contain_exactly(
+          hash_including(catalog_item_id: system_provisioned_flow.id, reason: :parent_service_account_missing)
+        )
+      end
+    end
+
+    context 'when the parent consumer is missing' do
+      before do
+        system_provisioned_parent_consumer.destroy!
+      end
+
+      it 'does not auto-resolve or create root-group state', :aggregate_failures do
+        expect(::Namespaces::ServiceAccounts::GroupCreateService).not_to receive(:new)
+
+        result = system_provisioned_service.execute
+
+        expect(result).to be_success
+        expect(result.payload).to include(successful_count: 0)
+        expect(result.payload[:failures]).to contain_exactly(
+          hash_including(catalog_item_id: system_provisioned_flow.id, reason: :parent_consumer_missing)
+        )
+        expect(
+          Ai::Catalog::ItemConsumer.exists?(project: system_provisioned_project, item: system_provisioned_flow)
+        ).to be(false)
+        expect(system_provisioned_project.members.exists?(user: system_provisioned_service_account)).to be(false)
+        expect(system_provisioned_project.ai_flow_triggers).to be_empty
+      end
+    end
+
+    context 'when the parent consumer is deleted after discovery' do
+      before do
+        allow_next_instance_of(Ai::Catalog::ItemConsumers::CreateService) do |service|
+          allow(service).to receive(:execute).and_wrap_original do |method|
+            system_provisioned_parent_consumer.delete
+            method.call
+          end
+        end
+      end
+
+      it 'returns the stable missing-parent reason without tracking an exception', :aggregate_failures do
+        expect(::Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+        result = system_provisioned_service.execute
+
+        expect(result).to be_success
+        expect(result.payload).to include(successful_count: 0)
+        expect(result.payload[:failures]).to contain_exactly(
+          hash_including(catalog_item_id: system_provisioned_flow.id, reason: :parent_consumer_missing)
+        )
+        expect(
+          Ai::Catalog::ItemConsumer.exists?(project: system_provisioned_project, item: system_provisioned_flow)
+        ).to be(false)
+      end
+    end
+
+    context 'when creating the consumer raises an unexpected error' do
+      let(:error) { StandardError.new('unexpected') }
+
+      before do
+        allow(Ai::Catalog::ItemConsumers::CreateService).to receive(:new).and_raise(error)
+      end
+
+      it 'tracks the error and reports it as a per-item failure', :aggregate_failures do
+        expect(::Gitlab::ErrorTracking).to receive(:track_exception).with(
+          error, catalog_item_id: system_provisioned_flow.id, container_id: system_provisioned_project.id
+        )
+
+        result = system_provisioned_service.execute
+
+        expect(result).to be_success
+        expect(result.payload).to include(successful_count: 0)
+        expect(result.payload[:failures]).to contain_exactly(
+          hash_including(catalog_item_id: system_provisioned_flow.id, reason: :unexpected_error)
+        )
+      end
+    end
+
+    it 'rejects system-provisioned mode for a group container' do
+      expect do
+        described_class.new(system_provisioned_group, current_user: developer, provisioning_mode: :system_provisioned)
+      end.to raise_error(ArgumentError, 'System provisioning requires a project')
+    end
+
+    it 'rejects an unknown authorization mode' do
+      expect do
+        described_class.new(system_provisioned_project, current_user: developer, provisioning_mode: :skip_authorization)
+      end.to raise_error(ArgumentError, 'Unknown provisioning mode: :skip_authorization')
+    end
+
+    it 'keeps the default project path user-authorized' do
+      service = described_class.new(system_provisioned_project, current_user: developer)
+
+      expect { service.execute }.not_to change {
+        Ai::Catalog::ItemConsumer.where(project: system_provisioned_project, item: system_provisioned_flow).count
+      }
     end
   end
 
@@ -692,10 +1586,20 @@ RSpec.describe Ai::Catalog::Flows::SyncFoundationalFlowsService, feature_categor
         expect(service.send(:foundational_flows_enabled?)).to be(false)
       end
 
-      it 'returns nil when project_setting is nil' do
-        allow(container).to receive(:project_setting).and_return(nil)
+      it 'returns false when duo_features_enabled is false' do
+        container.project_setting.update!(duo_foundational_flows_enabled: true, duo_features_enabled: false)
 
-        expect(service.send(:foundational_flows_enabled?)).to be_nil
+        expect(service.send(:foundational_flows_enabled?)).to be(false)
+      end
+
+      it 'returns true when the project fails for reasons other than its settings', :aggregate_failures do
+        container.project_setting.update!(
+          duo_foundational_flows_enabled: true, duo_remote_flows_enabled: true, duo_features_enabled: true
+        )
+        allow(Gitlab::Llm::StageCheck).to receive(:available?).and_return(false)
+
+        expect(::Ai::Catalog::FoundationalFlows::ContainerFlows.new(container).available?).to be(false)
+        expect(service.send(:foundational_flows_enabled?)).to be(true)
       end
     end
 
@@ -738,7 +1642,6 @@ RSpec.describe Ai::Catalog::Flows::SyncFoundationalFlowsService, feature_categor
 
         create_service = instance_double(Ai::Catalog::ItemConsumers::CreateService)
         allow(create_service).to receive(:execute).and_return(ServiceResponse.success)
-        allow(group).to receive(:configured_ai_catalog_items).and_return([parent_consumer])
 
         expect(Ai::Catalog::ItemConsumers::CreateService).to receive(:new)
            .with(
@@ -763,7 +1666,7 @@ RSpec.describe Ai::Catalog::Flows::SyncFoundationalFlowsService, feature_categor
     end
 
     context 'when container is a Namespace' do
-      let(:container) { create(:namespace) }
+      let(:container) { build_stubbed(:namespace) }
 
       it 'checks namespace_settings' do
         allow(container).to receive_message_chain(:namespace_settings, :duo_foundational_flows_enabled).and_return(true)
@@ -795,7 +1698,7 @@ RSpec.describe Ai::Catalog::Flows::SyncFoundationalFlowsService, feature_categor
       expect(Ai::Catalog::ItemConsumers::CreateService).to receive(:new).with(
         container: container,
         current_user: user,
-        params: { item: flow1 }
+        params: { item: flow1, kind: :direct }
       ).and_return(create_service)
 
       service.execute
@@ -835,6 +1738,14 @@ RSpec.describe Ai::Catalog::Flows::SyncFoundationalFlowsService, feature_categor
       )
 
       service.execute
+    end
+
+    it 're-raises an unexpected error outside system provisioning' do
+      allow(container).to receive(:enabled_flow_catalog_item_ids).and_return([flow1.id])
+      allow(Ability).to receive(:allowed?).and_return(true)
+      allow(Ai::Catalog::ItemConsumers::CreateService).to receive(:new).and_raise(StandardError, 'unexpected')
+
+      expect { service.execute }.to raise_error(StandardError, 'unexpected')
     end
   end
 end

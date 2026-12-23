@@ -71,30 +71,30 @@ RSpec.describe BadgesHelper do
       let(:spacing_class_regex) { %r{<svg .*class=".*my-icon-class".*>.*</svg>} }
 
       describe 'with text' do
-        subject { helper.gl_badge_tag(label, icon: "question-o", icon_classes: 'my-icon-class') }
+        subject(:badge_with_text) { helper.gl_badge_tag(label, icon: "question-o", icon_classes: 'my-icon-class') }
 
         it 'renders an icon' do
-          expect(subject).to match(%r{<svg .*#question-o".*>.*</svg>})
+          expect(badge_with_text).to match(%r{<svg .*#question-o".*>.*</svg>})
         end
 
         it 'adds a spacing class and any custom classes to the icon' do
-          expect(subject).to match(spacing_class_regex)
+          expect(badge_with_text).to match(spacing_class_regex)
         end
       end
 
       describe 'icon only' do
-        subject { helper.gl_badge_tag(label, icon: 'question-o', icon_only: true) }
+        subject(:icon_only_badge) { helper.gl_badge_tag(label, icon: 'question-o', icon_only: true) }
 
         it 'adds an img role to element' do
-          expect(subject).to match(%r{<span .*role="img".*>})
+          expect(icon_only_badge).to match(%r{<span .*role="img".*>})
         end
 
         it 'adds aria-label to element' do
-          expect(subject).to match(%r{<span .*aria-label="#{label}".*>})
+          expect(icon_only_badge).to match(%r{<span .*aria-label="#{label}".*>})
         end
 
         it 'does not add a spacing class to the icon' do
-          expect(subject).not_to match(spacing_class_regex)
+          expect(icon_only_badge).not_to match(spacing_class_regex)
         end
       end
     end

@@ -125,7 +125,7 @@ RSpec.describe 'Releases (JavaScript fixtures)', feature_category: :release_orch
     )
   end
 
-  before do
+  before_all do
     project.add_owner(user)
   end
 

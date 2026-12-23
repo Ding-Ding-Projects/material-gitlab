@@ -5,9 +5,12 @@ import { mapState } from 'vuex';
 import ClipboardButton from '~/vue_shared/components/clipboard_button.vue';
 import FileIcon from '~/vue_shared/components/file_icon.vue';
 import HighlightedText from '~/vue_shared/components/highlighted_text.vue';
-import { s__ } from '~/locale';
 import { InternalEvents } from '~/tracking';
-import { EVENT_CLICK_CLIPBOARD_BUTTON, EVENT_CLICK_HEADER_LINK } from '~/search/results/tracking';
+import {
+  EVENT_CLICK_CLIPBOARD_BUTTON,
+  EVENT_CLICK_HEADER_LINK,
+  EVENT_CLICK_SEARCH_RESULT,
+} from '~/search/results/tracking';
 import { GL_LIGHT } from '~/constants';
 import { CODE_THEME_DEFAULT, CODE_THEME_DARK, DEFAULT_HEADER_LABEL_COLOR } from '../constants';
 
@@ -47,10 +50,10 @@ export default {
       type: String,
       required: true,
     },
-  },
-  i18n: {
-    fileLink: s__('GlobalSearch|Open file in repository'),
-    isHeaderOnly: s__('GlobalSearch|File name match only'),
+    position: {
+      type: Number,
+      required: true,
+    },
   },
   computed: {
     ...mapState(['query']),
@@ -76,6 +79,12 @@ export default {
     },
     trackHeaderClick() {
       this.trackEvent(EVENT_CLICK_HEADER_LINK);
+      // Zoekt blob results render here, not via search_result_tracking_attrs in haml.
+      this.trackEvent(EVENT_CLICK_SEARCH_RESULT, {
+        label: 'blobs',
+        value: this.position,
+        search_type: 'zoekt',
+      });
     },
   },
   DEFAULT_HEADER_LABEL_COLOR,
@@ -88,7 +97,7 @@ export default {
 
       <gl-link
         :href="fileUrl"
-        :title="$options.i18n.fileLink"
+        :title="s__('GlobalSearch|Open file in repository')"
         class="gl-font-bold !gl-text-link"
         :class="codeTheme"
         @click="trackHeaderClick"
@@ -113,7 +122,7 @@ export default {
       <gl-label
         v-if="isHeaderOnly"
         :background-color="$options.DEFAULT_HEADER_LABEL_COLOR"
-        :title="$options.i18n.isHeaderOnly"
+        :title="s__('GlobalSearch|File name match only')"
         class="gl-self-center"
       />
     </div>

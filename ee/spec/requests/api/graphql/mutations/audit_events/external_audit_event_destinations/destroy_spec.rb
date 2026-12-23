@@ -41,8 +41,11 @@ RSpec.describe 'Destroy an external audit event destination', feature_category: 
     end
 
     context 'when current user is a group owner but destination belongs to another group' do
-      before do
+      before_all do
         group.add_owner(owner)
+      end
+
+      before do
         destination.update!(group: create(:group))
       end
 
@@ -61,7 +64,7 @@ RSpec.describe 'Destroy an external audit event destination', feature_category: 
     end
 
     context 'when current user is a group owner' do
-      before do
+      before_all do
         group.add_owner(owner)
       end
 
@@ -87,7 +90,7 @@ RSpec.describe 'Destroy an external audit event destination', feature_category: 
     end
 
     context 'when current user is a group maintainer' do
-      before do
+      before_all do
         group.add_maintainer(owner)
       end
 
@@ -95,7 +98,7 @@ RSpec.describe 'Destroy an external audit event destination', feature_category: 
     end
 
     context 'when current user is a group developer' do
-      before do
+      before_all do
         group.add_developer(owner)
       end
 
@@ -103,7 +106,7 @@ RSpec.describe 'Destroy an external audit event destination', feature_category: 
     end
 
     context 'when current user is a group guest' do
-      before do
+      before_all do
         group.add_guest(owner)
       end
 

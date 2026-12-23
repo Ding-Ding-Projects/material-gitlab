@@ -2,7 +2,7 @@
 
 FactoryBot.define do
   factory :analyzer_namespace_status, class: 'Security::AnalyzerNamespaceStatus' do
-    namespace
+    namespace { @overrides[:group] || association(:namespace) }
     success { 0 }
     failure { 0 }
     stale { 0 }

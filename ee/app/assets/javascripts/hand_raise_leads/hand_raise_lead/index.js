@@ -6,7 +6,7 @@ export function initHandRaiseLead() {
 
   if (modalEl) {
     // The modal is mounted through a dynamic import, but its trigger is clickable as
-    // soon as the page renders. `openModal` is fire-and-forget, so a click landing
+    // soon as the page renders. `open-modal` is fire-and-forget, so a click landing
     // before the modal has registered its own listener was dropped entirely: the
     // button did nothing and nothing was reported. Hold such a click and replay it
     // once the modal is listening.
@@ -14,19 +14,19 @@ export function initHandRaiseLead() {
     const holdOpenModal = (options) => {
       pendingOptions = options ?? {};
     };
-    eventHub.$on('openModal', holdOpenModal);
+    eventHub.$on('open-modal', holdOpenModal);
 
     import(/* webpackChunkName: 'initHandRaiseLeadModal' */ './init_hand_raise_lead_modal')
       .then(({ default: initHandRaiseLeadModal }) => {
         initHandRaiseLeadModal();
-        eventHub.$off('openModal', holdOpenModal);
+        eventHub.$off('open-modal', holdOpenModal);
 
         if (pendingOptions) {
-          eventHub.$emit('openModal', pendingOptions);
+          eventHub.$emit('open-modal', pendingOptions);
         }
       })
       .catch((error) => {
-        eventHub.$off('openModal', holdOpenModal);
+        eventHub.$off('open-modal', holdOpenModal);
         Sentry.captureException(error);
       });
   }

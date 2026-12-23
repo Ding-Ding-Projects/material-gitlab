@@ -19,6 +19,8 @@ RSpec.describe MigrateExternalDiffsWorker, feature_category: :code_review_workfl
     it 'does nothing if the diff is missing' do
       diff.destroy!
 
+      expect(MergeRequests::MigrateExternalDiffsService).not_to receive(:new)
+
       worker.perform(diff.id)
     end
   end

@@ -3,7 +3,6 @@
 module EE
   module PersonalAccessTokens
     module RevokeService
-      include ::Gitlab::Allowable
       extend ::Gitlab::Utils::Override
 
       def execute
@@ -25,7 +24,7 @@ module EE
 
         token.user&.group_managed_account? &&
           token.user&.managing_group == group &&
-          can?(current_user, :admin_group_credentials_inventory, group)
+          Ability.allowed?(current_user, :revoke_personal_access_token, group)
       end
 
       def send_audit_event(token, response)

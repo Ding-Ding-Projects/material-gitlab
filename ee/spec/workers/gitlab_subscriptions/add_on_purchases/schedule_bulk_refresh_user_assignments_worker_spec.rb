@@ -4,6 +4,8 @@ require 'spec_helper'
 
 RSpec.describe GitlabSubscriptions::AddOnPurchases::ScheduleBulkRefreshUserAssignmentsWorker, feature_category: :seat_cost_management do
   describe '#perform' do
+    subject(:worker) { described_class.new }
+
     let(:worker_class) { GitlabSubscriptions::AddOnPurchases::BulkRefreshUserAssignmentsWorker }
 
     describe 'idempotence' do
@@ -11,7 +13,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::ScheduleBulkRefreshUserAssig
         it 'schedules ScheduleBulkRefreshUserAssignmentsWorker' do
           expect(worker_class).to receive(:perform_with_capacity).twice
 
-          subject
+          perform_idempotent_work
         end
       end
     end
@@ -20,7 +22,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::ScheduleBulkRefreshUserAssig
       it 'schedules the worker to perform with capacity' do
         expect(worker_class).to receive(:perform_with_capacity).once
 
-        subject.perform
+        worker.perform
       end
     end
   end

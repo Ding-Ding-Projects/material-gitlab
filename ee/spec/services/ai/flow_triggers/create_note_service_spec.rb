@@ -2,17 +2,12 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::FlowTriggers::CreateNoteService, feature_category: :duo_agent_platform do
+RSpec.describe Ai::FlowTriggers::CreateNoteService, feature_category: :dap_triggers do
   let_it_be_with_refind(:project) { create(:project, :repository) }
   let_it_be(:author) { create(:service_account, maintainer_of: project, name: 'Author Name') }
   let_it_be(:resource) { create(:issue, project: project) }
   let_it_be(:existing_note) { create(:note, project: project, noteable: resource) }
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
-  let_it_be(:discussion, freeze: false) { existing_note.discussion }
+  let(:discussion) { existing_note.discussion }
 
   let(:params) { { input: 'test input', event: 'mention' } }
 
@@ -32,12 +27,36 @@ RSpec.describe Ai::FlowTriggers::CreateNoteService, feature_category: :duo_agent
         author,
         note: s_('AiFlowTriggers|🔄 Processing the request...'),
         noteable: resource,
-        in_reply_to_discussion_id: discussion.id
+        in_reply_to_discussion_id: discussion.id,
+        session_author: nil,
+        skip_new_note_worker: true
       ).and_call_original
 
       note = service.create_note
 
       expect(note).to be_persisted
+    end
+
+    context 'when another workflow id is in the application context' do
+      around do |example|
+        ::Gitlab::ApplicationContext.with_context(duo_workflow_id: '123') { example.run }
+      end
+
+      it 'creates the note outside that workflow context' do
+        context_during_create = :unset
+
+        allow_next_instance_of(Notes::CreateService) do |instance|
+          allow(instance).to receive(:execute).and_wrap_original do |method|
+            context_during_create = ::Gitlab::ApplicationContext.current_context_attribute(:duo_workflow_id)
+            method.call
+          end
+        end
+
+        service.create_note
+
+        expect(context_during_create).to be_nil
+        expect(::Gitlab::ApplicationContext.current_context_attribute(:duo_workflow_id)).to eq('123')
+      end
     end
 
     context 'when no discussion is provided' do
@@ -56,22 +75,66 @@ RSpec.describe Ai::FlowTriggers::CreateNoteService, feature_category: :duo_agent
           author,
           note: s_('AiFlowTriggers|🔄 Processing the request...'),
           noteable: resource,
-          in_reply_to_discussion_id: nil
+          in_reply_to_discussion_id: nil,
+          session_author: nil,
+          skip_new_note_worker: true
         ).and_call_original
 
         service.create_note
+      end
+    end
+
+    context 'when the session user is given' do
+      let(:session_user) { create(:user, developer_of: project) }
+
+      subject(:service) do
+        described_class.new(project: project, resource: resource, author: author, session_user: session_user)
+      end
+
+      it 'posts the note as the service account with the session user as its author' do
+        expect(Notes::CreateService).to receive(:new)
+          .with(project, author, hash_including(session_author: session_user)).and_call_original
+
+        expect(service.create_note.author).to eq(session_user)
+      end
+
+      it 'does not queue NewNoteWorker until the session is linked' do
+        expect(Notes::CreateService).to receive(:new)
+          .with(project, author, hash_including(skip_new_note_worker: true)).and_call_original
+        expect(NewNoteWorker).not_to receive(:perform_async)
+
+        service.create_note
+      end
+
+      context 'when the session user is the service account' do
+        let(:session_user) { author }
+
+        it 'keeps the service account as the author and leaves queueing to #execute' do
+          expect(Notes::CreateService).to receive(:new)
+            .with(project, author, hash_including(skip_new_note_worker: true)).and_call_original
+          expect(NewNoteWorker).not_to receive(:perform_async)
+
+          expect(service.create_note.author).to eq(author)
+        end
+      end
+
+      context 'when the session author feature flags are disabled' do
+        before do
+          stub_feature_flags(agent_presence_note_author: false)
+        end
+
+        it 'keeps the service account as the author and leaves queueing to #execute' do
+          expect(NewNoteWorker).not_to receive(:perform_async)
+
+          expect(service.create_note.author).to eq(author)
+        end
       end
     end
   end
 
   describe '#mark_started' do
     let_it_be(:workflow_workload) { create(:duo_workflows_workload, project: project) }
-    # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-    # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-    # subject, or an in-memory mutation that survives reload/refind). Do not
-    # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-    # (see gitlab-org/gitlab#602925).
-    let_it_be(:workflow, freeze: false) { workflow_workload.workflow }
+    let_it_be_with_reload(:workflow) { workflow_workload.workflow }
     let(:note) { create(:note, project: project, noteable: resource, author: author) }
 
     it 'updates the note with a success message and workflow link' do
@@ -81,6 +144,34 @@ RSpec.describe Ai::FlowTriggers::CreateNoteService, feature_category: :duo_agent
       expect(note.note).to include('✅ Author Name has started. You can view progress')
       expect(note.note).to include("agent-sessions/#{workflow.id}")
       expect(note.note).to include('target="_blank" rel="noopener noreferrer"')
+    end
+
+    it 'links the note to the workflow as created' do
+      expect { service.mark_started(note, workflow) }.to change { Ai::DuoWorkflows::WorkflowNote.count }.by(1)
+
+      expect(Ai::DuoWorkflows::WorkflowNote.last).to have_attributes(
+        workflow: workflow, note: note, link_type: 'created'
+      )
+    end
+
+    context 'with a session event link type' do
+      subject(:service) do
+        described_class.new(project: project, resource: resource, author: author, link_type: :session_event)
+      end
+
+      it 'links the note to the workflow as a session event' do
+        service.mark_started(note, workflow)
+
+        expect(Ai::DuoWorkflows::WorkflowNote.last).to have_attributes(
+          workflow: workflow, note: note, link_type: 'session_event'
+        )
+      end
+    end
+
+    it 'does not create a duplicate link when called twice' do
+      service.mark_started(note, workflow)
+
+      expect { service.mark_started(note, workflow) }.not_to change { Ai::DuoWorkflows::WorkflowNote.count }
     end
 
     context 'when the author name contains HTML' do
@@ -99,10 +190,10 @@ RSpec.describe Ai::FlowTriggers::CreateNoteService, feature_category: :duo_agent
     context 'when the note is not persisted' do
       let(:note) { build(:note, project: project, noteable: resource) }
 
-      it 'does not attempt to update' do
+      it 'does not attempt to update or link' do
         expect(note).not_to receive(:update)
 
-        service.mark_started(note, workflow)
+        expect { service.mark_started(note, workflow) }.not_to change { Ai::DuoWorkflows::WorkflowNote.count }
       end
     end
 
@@ -142,6 +233,18 @@ RSpec.describe Ai::FlowTriggers::CreateNoteService, feature_category: :duo_agent
 
       note.reload
       expect(note.note).to include('❌ Could not start processing due to this error: Something went wrong')
+    end
+
+    context 'when the note was created with the session user as author' do
+      let_it_be(:session_user) { create(:user, developer_of: project) }
+
+      let(:note) { create(:note, project: project, noteable: resource, author: session_user) }
+
+      it 'restores the service account as the author' do
+        service.mark_failed(note, 'Something went wrong')
+
+        expect(note.reload.author).to eq(author)
+      end
     end
 
     it 'sanitizes HTML in error messages' do
@@ -211,7 +314,7 @@ RSpec.describe Ai::FlowTriggers::CreateNoteService, feature_category: :duo_agent
 
   describe '#execute' do
     let_it_be(:workflow_workload) { create(:duo_workflows_workload, project: project) }
-    let_it_be(:workflow, freeze: false) { workflow_workload.workflow }
+    let_it_be_with_reload(:workflow) { workflow_workload.workflow }
 
     let(:mock_response) { ServiceResponse.success(payload: workflow_workload.workload) }
 
@@ -222,7 +325,9 @@ RSpec.describe Ai::FlowTriggers::CreateNoteService, feature_category: :duo_agent
           author,
           note: s_('AiFlowTriggers|🔄 Processing the request...'),
           noteable: resource,
-          in_reply_to_discussion_id: discussion.id
+          in_reply_to_discussion_id: discussion.id,
+          session_author: nil,
+          skip_new_note_worker: true
         ).and_call_original
 
         initial_note_count = Note.count
@@ -241,6 +346,75 @@ RSpec.describe Ai::FlowTriggers::CreateNoteService, feature_category: :duo_agent
         expect(created_note.note).to include('✅ Author Name has started. You can view progress')
         expect(created_note.note).to include("agent-sessions/#{workflow.id}")
         expect(created_note.note).to include('target="_blank" rel="noopener noreferrer"')
+      end
+
+      it 'queues NewNoteWorker once after the note text is updated' do
+        expect(NewNoteWorker).to receive(:perform_async).once do |note_id|
+          expect(Note.find(note_id).note).to include('✅ Author Name has started')
+        end
+
+        service.execute(params) { [mock_response, workflow] }
+      end
+
+      context 'when the block raises' do
+        it 'queues NewNoteWorker once and re-raises' do
+          expect(NewNoteWorker).to receive(:perform_async).once
+
+          expect { service.execute(params) { raise 'boom' } }.to raise_error('boom')
+        end
+      end
+
+      context 'when the session user is given' do
+        let_it_be(:session_user) { create(:user, developer_of: project) }
+
+        let(:workflow) do
+          create(:duo_workflows_workflow, project: project, user: session_user, service_account_id: author.id)
+        end
+
+        subject(:service) do
+          described_class.new(project: project, resource: resource, author: author, session_user: session_user)
+        end
+
+        it 'stores the session user as the author and the service account as the posting user' do
+          service.execute(params) { [mock_response, workflow] }
+
+          created_note = Note.last
+          expect(created_note.author).to eq(session_user)
+          expect(created_note.agent_session).to eq(workflow)
+          expect(created_note.posting_user).to eq(author)
+        end
+
+        it 'queues NewNoteWorker once after the session link is written' do
+          expect(NewNoteWorker).to receive(:perform_async).once do |note_id|
+            expect(Ai::DuoWorkflows::WorkflowNote.where(workflow: workflow, note_id: note_id)).to exist
+          end
+
+          service.execute(params) { [mock_response, workflow] }
+        end
+
+        context 'when the block raises' do
+          it 'restores the service account as author, queues NewNoteWorker, and re-raises' do
+            expect(NewNoteWorker).to receive(:perform_async).once do |note_id|
+              expect(Note.find(note_id).author).to eq(author)
+            end
+
+            expect { service.execute(params) { raise 'boom' } }.to raise_error('boom')
+
+            expect(Note.last.author).to eq(author)
+          end
+        end
+
+        context 'when note creation raises' do
+          before do
+            allow(service).to receive(:create_note).and_raise('boom')
+          end
+
+          it 'does not queue NewNoteWorker and re-raises' do
+            expect(NewNoteWorker).not_to receive(:perform_async)
+
+            expect { service.execute(params) { [mock_response, workflow] } }.to raise_error('boom')
+          end
+        end
       end
 
       context 'when the username contains HTML' do
@@ -272,6 +446,36 @@ RSpec.describe Ai::FlowTriggers::CreateNoteService, feature_category: :duo_agent
 
         created_note = Note.last
         expect(created_note.note).to include('❌ Could not start processing due to this error: Something went wrong')
+      end
+
+      it 'queues NewNoteWorker once after the note text is updated' do
+        expect(NewNoteWorker).to receive(:perform_async).once do |note_id|
+          expect(Note.find(note_id).note).to include('❌ Could not start processing')
+        end
+
+        service.execute(params) { [error_response, nil] }
+      end
+
+      context 'when the session user is given' do
+        let_it_be(:session_user) { create(:user, developer_of: project) }
+
+        subject(:service) do
+          described_class.new(project: project, resource: resource, author: author, session_user: session_user)
+        end
+
+        it 'leaves the error note authored by the service account' do
+          service.execute(params) { [error_response, nil] }
+
+          expect(Note.last.author).to eq(author)
+        end
+
+        it 'queues NewNoteWorker once after the service account is restored as author' do
+          expect(NewNoteWorker).to receive(:perform_async).once do |note_id|
+            expect(Note.find(note_id).author).to eq(author)
+          end
+
+          service.execute(params) { [error_response, nil] }
+        end
       end
     end
 
@@ -305,6 +509,24 @@ RSpec.describe Ai::FlowTriggers::CreateNoteService, feature_category: :duo_agent
         expect(unpersisted_note).not_to receive(:update)
 
         service.execute(params) { [mock_response, workflow] }
+      end
+
+      it 'does not queue NewNoteWorker' do
+        expect(NewNoteWorker).not_to receive(:perform_async)
+
+        service.execute(params) { [mock_response, workflow] }
+      end
+
+      context 'when the session user is given' do
+        subject(:service) do
+          described_class.new(project: project, resource: resource, author: author, session_user: create(:user))
+        end
+
+        it 'does not queue NewNoteWorker' do
+          expect(NewNoteWorker).not_to receive(:perform_async)
+
+          service.execute(params) { [mock_response, workflow] }
+        end
       end
     end
 
@@ -356,7 +578,9 @@ RSpec.describe Ai::FlowTriggers::CreateNoteService, feature_category: :duo_agent
           author,
           note: s_('AiFlowTriggers|🔄 Processing the request...'),
           noteable: resource,
-          in_reply_to_discussion_id: nil
+          in_reply_to_discussion_id: nil,
+          session_author: nil,
+          skip_new_note_worker: true
         ).and_call_original
 
         service.execute(params) { [mock_response, workflow] }
@@ -381,7 +605,9 @@ RSpec.describe Ai::FlowTriggers::CreateNoteService, feature_category: :duo_agent
           author,
           note: s_('AiFlowTriggers|🔄 Processing the request...'),
           noteable: merge_request,
-          in_reply_to_discussion_id: discussion.id
+          in_reply_to_discussion_id: discussion.id,
+          session_author: nil,
+          skip_new_note_worker: true
         ).and_call_original
 
         service.execute(params) { [mock_response, workflow] }

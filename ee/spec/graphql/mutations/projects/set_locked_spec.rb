@@ -23,7 +23,7 @@ RSpec.describe Mutations::Projects::SetLocked, feature_category: :source_code_ma
     context 'when the user can lock the file' do
       let(:lock) { true }
 
-      before do
+      before_all do
         project.add_developer(current_user)
       end
 
@@ -99,7 +99,7 @@ RSpec.describe Mutations::Projects::SetLocked, feature_category: :source_code_ma
     context 'when the user can unlock the file' do
       let(:lock) { false }
 
-      before do
+      before_all do
         project.add_developer(current_user)
       end
 

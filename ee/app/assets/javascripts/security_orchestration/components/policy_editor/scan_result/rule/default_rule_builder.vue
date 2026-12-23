@@ -13,9 +13,6 @@ export default {
   emptyRuleCopy: s__(
     'ScanResultPolicy|When %{scanners} finds scanner-specific conditions in an open merge request that targets %{branches} %{branchExceptions} and matches %{boldDescription} the following criteria',
   ),
-  i18n: {
-    tooltipFilterDisabledTitle: s__('ScanResultPolicy|Select a scan type before adding criteria'),
-  },
   name: 'DefaultRuleBuilder',
   components: {
     BranchExceptionSelector,
@@ -143,7 +140,7 @@ export default {
       <template #content>
         <scan-filter-selector
           :disabled="true"
-          :tooltip-title="$options.i18n.tooltipFilterDisabledTitle"
+          :tooltip-title="s__('ScanResultPolicy|Select a scan type before adding criteria')"
           class="gl-w-full !gl-bg-default"
         />
       </template>

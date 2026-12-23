@@ -55,7 +55,10 @@ export default {
     SafeHtml,
   },
   inject: {
-    canAdminClusterAgentMapping: {
+    canCreateClusterAgentMapping: {
+      default: false,
+    },
+    canDeleteClusterAgentMapping: {
       default: false,
     },
   },
@@ -84,6 +87,10 @@ export default {
     },
   },
   computed: {
+    // The status toggle creates a mapping when allowing an agent and deletes it when blocking.
+    canToggleAgentMapping() {
+      return this.canCreateClusterAgentMapping && this.canDeleteClusterAgentMapping;
+    },
     agentsWithStatusLabels() {
       return this.agents.map((agent) => ({
         ...agent,
@@ -99,7 +106,7 @@ export default {
         fields.push(MAPPING_STATUS_LABEL_FIELD);
       }
 
-      if (this.canAdminClusterAgentMapping) {
+      if (this.canToggleAgentMapping) {
         fields.push(MAPPING_ACTIONS_FIELD);
       }
 
@@ -124,7 +131,7 @@ export default {
           item.statusBadge.text
         }}</gl-badge>
       </template>
-      <template v-if="canAdminClusterAgentMapping" #cell(actions)="{ item }">
+      <template v-if="canToggleAgentMapping" #cell(actions)="{ item }">
         <toggle-agent-mapping-status-mutation :namespace-id="namespaceId" :agent="item">
           <template #default="{ execute, loading }">
             <agent-mapping-status-toggle :agent="item" :loading="loading" @toggle="execute" />

@@ -61,6 +61,6 @@ export default {
         </a>
       </div>
     </div>
-    <slot name="footer"></slot>
+    <slot name="footer" />
   </div>
 </template>

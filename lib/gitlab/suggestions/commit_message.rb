@@ -16,11 +16,17 @@ module Gitlab
         project = suggestion_set.target_project
         user_defined_message = @custom_message.presence || project.suggestion_commit_message.presence
         message = user_defined_message || DEFAULT_SUGGESTION_COMMIT_MESSAGE
+        context_values = self.class.context_values(user, project, suggestion_set.branch)
 
         Gitlab::StringPlaceholderReplacer
           .replace_string_placeholders(message, PLACEHOLDERS_REGEX) do |key|
-          PLACEHOLDERS[key].call(user, suggestion_set)
+          context_values.fetch(key) { PLACEHOLDERS[key].call(user, suggestion_set) }
         end
+      end
+
+      # Values that don't depend on the suggestions being applied, so the UI can preview them.
+      def self.context_values(user, project, branch)
+        CONTEXT_PLACEHOLDERS.transform_values { |value| value.call(user, project, branch) }
       end
 
       def self.format_paths(paths)
@@ -33,15 +39,18 @@ module Gitlab
 
       attr_reader :user, :suggestion_set
 
+      CONTEXT_PLACEHOLDERS = {
+        'branch_name' => ->(_user, _project, branch) { branch },
+        'project_name' => ->(_user, project, _branch) { project.name },
+        'project_path' => ->(_user, project, _branch) { project.path },
+        'user_full_name' => ->(user, _project, _branch) { user&.name },
+        'username' => ->(user, _project, _branch) { user&.username }
+      }.freeze
+
       PLACEHOLDERS = {
-        'branch_name' => ->(user, suggestion_set) { suggestion_set.branch },
-        'files_count' => ->(user, suggestion_set) { suggestion_set.file_paths.length },
-        'file_paths' => ->(user, suggestion_set) { format_paths(suggestion_set.file_paths) },
-        'project_name' => ->(user, suggestion_set) { suggestion_set.target_project.name },
-        'project_path' => ->(user, suggestion_set) { suggestion_set.target_project.path },
-        'user_full_name' => ->(user, suggestion_set) { user.name },
-        'username' => ->(user, suggestion_set) { user.username },
-        'suggestions_count' => ->(user, suggestion_set) { suggestion_set.suggestions.size },
+        'files_count' => ->(_user, suggestion_set) { suggestion_set.file_paths.length },
+        'file_paths' => ->(_user, suggestion_set) { format_paths(suggestion_set.file_paths) },
+        'suggestions_count' => ->(_user, suggestion_set) { suggestion_set.suggestions.size },
         'co_authored_by' => ->(user, suggestions_set) {
           suggestions_set.authors.without(user).map do |author|
             "#{Commit::CO_AUTHORED_TRAILER}: #{author.name} <#{author.commit_email_or_default}>"
@@ -52,7 +61,7 @@ module Gitlab
       # This regex is built dynamically using the keys from the PLACEHOLDER struct.
       # So, we can easily add new placeholder just by modifying the PLACEHOLDER hash.
       # This regex will build the new PLACEHOLDER_REGEX with the new information
-      PLACEHOLDERS_REGEX = Regexp.union(PLACEHOLDERS.keys.map do |key|
+      PLACEHOLDERS_REGEX = Regexp.union((CONTEXT_PLACEHOLDERS.keys + PLACEHOLDERS.keys).map do |key|
         Regexp.new(Regexp.escape(key))
       end).freeze
     end

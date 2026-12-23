@@ -3,6 +3,13 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Llm::AiGateway::Completions::GenerateCommitMessage, feature_category: :code_review_workflow do
+  before do
+    # The model definitions are not available here, so a pinned model is sent as is. The ModelMetadata spec covers a
+    # pinned model that the definitions no longer list.
+    allow(::Ai::ModelSelection::ModelDefinitions).to receive(:fetch)
+      .and_return(::Ai::ModelSelection::ModelDefinitions.new(ServiceResponse.error(message: 'Not available')))
+  end
+
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project, :public) }
   let_it_be(:merge_request) { create(:merge_request) }

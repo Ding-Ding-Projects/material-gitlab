@@ -158,7 +158,7 @@ export default {
         </div>
       </div>
 
-      <slot v-if="index < currentStep" :name="`complete-step-${index}`"></slot>
+      <slot v-if="index < currentStep" :name="`complete-step-${index}`" />
 
       <div v-if="index === currentStep" class="gl-mt-5 gl-flex gl-gap-3">
         <gl-button

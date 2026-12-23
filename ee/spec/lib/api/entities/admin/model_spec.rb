@@ -76,6 +76,30 @@ RSpec.describe API::Entities::Admin::Model, feature_category: :geo_replication d
     end
   end
 
+  describe 'links' do
+    let_it_be(:model) { create(:project) }
+
+    subject(:result) { described_class.new(model, options).as_json }
+
+    context 'when with_links is not passed' do
+      let(:options) { { request: double } }
+
+      it 'does not expose links' do
+        expect(result).not_to have_key(:links)
+      end
+    end
+
+    context 'when with_links is true' do
+      let(:options) { { request: double, with_links: true } }
+
+      it 'exposes the links of the record' do
+        expect(result[:links]).to include(
+          type: 'view_model', text: s_('Geo|View project'), link: Gitlab::Routing.url_helpers.admin_project_url(model)
+        )
+      end
+    end
+  end
+
   context 'with a model which has a composite primary key' do
     let(:model) { create(:virtual_registries_packages_maven_cache_remote_entry) }
     let(:entity) { described_class.new(model, request: double) }

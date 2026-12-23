@@ -45,6 +45,10 @@ module VirtualRegistries
 
             (upstream_checked_at + upstream.cache_validity_hours.hours).past?
           end
+
+          def digest_addressed?
+            VirtualRegistries::Container.extract_digest_from_path(relative_path).present?
+          end
         end
       end
     end

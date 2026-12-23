@@ -10,6 +10,7 @@ module WorkItems
       def execute
         result = create_custom_lifecycle!
 
+        schedule_converted_status_backfill if converted_system_defined_lifecycle?
         track_internal_events_for_statuses
         # Even if we transition the system-defined lifecycle to custom lifecycle first
         # we only count one created lifecycle because that is the action the user performed.

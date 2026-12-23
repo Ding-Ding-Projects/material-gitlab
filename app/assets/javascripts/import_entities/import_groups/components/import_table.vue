@@ -17,12 +17,13 @@ import {
   GlTooltipDirective,
 } from '@gitlab/ui';
 import { debounce, isNumber, isUndefined } from 'lodash-es';
+import { HTTP_STATUS_TOO_MANY_REQUESTS } from '@gitlab/frontend-utils';
+import { getFirstComponentChild } from '~/lib/utils/vue3compat/get_first_component_child';
 import PageHeading from '~/vue_shared/components/page_heading.vue';
 import EmptyResult from '~/vue_shared/components/empty_result.vue';
 import { createAlert } from '~/alert';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { s__, __, sprintf } from '~/locale';
-import { HTTP_STATUS_TOO_MANY_REQUESTS } from '~/lib/utils/http_status';
 import PaginationBar from '~/vue_shared/components/pagination_bar/pagination_bar.vue';
 import { getGroupPathAvailability } from '~/rest_api';
 import axios from '~/lib/utils/axios_utils';
@@ -115,6 +116,8 @@ export default {
 
   data() {
     return {
+      bulkImportSourceGroups: undefined,
+      availableNamespaces: undefined,
       filter: '',
       page: 1,
       perPage: DEFAULT_PAGE_SIZE,
@@ -129,7 +132,6 @@ export default {
   },
 
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     bulkImportSourceGroups: {
       query: bulkImportSourceGroupsQuery,
       variables() {
@@ -139,7 +141,6 @@ export default {
         this.showError = true;
       },
     },
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     availableNamespaces: {
       query: searchNamespacesWhereUserCanImportProjectsQuery,
       update(data) {
@@ -324,7 +325,7 @@ export default {
     this.statusPoller.startPolling();
   },
 
-  beforeDestroy() {
+  beforeUnmount() {
     this.statusPoller.stopPolling();
   },
 
@@ -490,7 +491,7 @@ export default {
       // Acquire reference to BTable to manipulate selection
       // issue: https://gitlab.com/gitlab-org/gitlab-services/design.gitlab.com/-/issues/2831
       // refs are not reactive, so do not use computed here
-      return this.$refs.table?.$children[0];
+      return getFirstComponentChild(this.$refs.table);
     },
 
     preventSelectingAlreadyImportedGroups(updatedSelection) {

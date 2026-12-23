@@ -111,7 +111,9 @@ module Security
       strong_memoize_attr :target_branch_ref
 
       def pipeline_author
-        pipeline.user || Gitlab::Audit::DeletedAuthor.new(id: -4, name: 'Unknown User')
+        pipeline.user || Gitlab::Audit::DeletedAuthor.new(
+          id: Gitlab::Audit::NullAuthor::UNKNOWN_USER_AUTHOR_ID, name: 'Unknown User'
+        )
       end
       strong_memoize_attr :pipeline_author
     end

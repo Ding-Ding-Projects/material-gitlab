@@ -18,7 +18,7 @@ module Mutations
                 scope: filter.external_audit_event_destination.group,
                 target: filter.external_audit_event_destination,
                 message: "#{action.capitalize} namespace filter for http audit event streaming destination " \
-                         "#{filter.external_audit_event_destination.name} and namespace #{filter.namespace.full_path}"
+                  "#{filter.external_audit_event_destination.name} and namespace #{filter.namespace.full_path}"
               }
 
               ::Gitlab::Audit::Auditor.audit(audit_context)

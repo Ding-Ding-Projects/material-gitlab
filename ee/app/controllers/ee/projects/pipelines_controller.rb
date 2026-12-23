@@ -16,6 +16,8 @@ module EE
         end
 
         before_action only: [:show, :security] do
+          push_frontend_feature_flag(:vulnerability_report_latest_mr, project)
+
           if ::Feature.enabled?(:pipeline_security_ai_vr, project)
             push_frontend_ability(
               ability: :resolve_vulnerability_with_ai,
@@ -43,7 +45,8 @@ module EE
       end
 
       def licenses
-        scanner = ::Gitlab::LicenseScanning.scanner_for_pipeline(project, pipeline)
+        scanner = ::Gitlab::LicenseScanning.scanner_for_pipeline(project, pipeline,
+          self_and_project_descendants: include_child_pipeline_sboms?)
         return access_to_licenses_denied! unless scanner.has_data?
 
         respond_to do |format|
@@ -52,18 +55,19 @@ module EE
           end
           format.json do
             render status: :ok, json: LicenseScanningReportsSerializer.new.represent(
-              project.license_compliance(pipeline).find_policies(detected_only: true)
+              project.license_compliance(pipeline, current_user,
+                self_and_project_descendants: include_child_pipeline_sboms?).find_policies(detected_only: true)
             )
           end
         end
       end
 
       def license_count
-        scanner = ::Gitlab::LicenseScanning.scanner_for_pipeline(project, pipeline)
+        scanner = ::Gitlab::LicenseScanning.scanner_for_pipeline(project, pipeline, current_user,
+          self_and_project_descendants: include_child_pipeline_sboms?)
         return access_to_licenses_denied! unless scanner.has_data?
 
-        count = Rails.cache.fetch(['license_count', project.cache_key_with_version, pipeline.cache_key_with_version],
-          expires_in: 7.days) do
+        count = Rails.cache.fetch(license_count_cache_key, expires_in: 7.days) do
           scanner.report.licenses.count
         end
 
@@ -75,6 +79,21 @@ module EE
       end
 
       private
+
+      def license_count_cache_key
+        unless include_child_pipeline_sboms?
+          return ['license_count', project.cache_key_with_version, pipeline.cache_key_with_version, current_user.id]
+        end
+
+        # Keyed on the hierarchy's SBOM builds, not pipeline timestamps, so it changes only
+        # when a (child) pipeline adds or replaces an SBOM, not on every pipeline update.
+        ['license_count', project.cache_key_with_version, pipeline.id,
+          pipeline.sbom_report_build_ids_in_self_and_project_descendants, current_user.id]
+      end
+
+      def include_child_pipeline_sboms?
+        ::Feature.enabled?(:include_child_pipeline_sboms_in_pipeline_licenses, project)
+      end
 
       # This overrides the default implementation
       # because this controller chose to respond with a 302 instead of a 404

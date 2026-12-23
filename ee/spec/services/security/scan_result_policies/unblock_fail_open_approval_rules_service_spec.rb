@@ -155,6 +155,40 @@ RSpec.describe Security::ScanResultPolicies::UnblockFailOpenApprovalRulesService
     let(:report_types) { %i[scan_finding license_scanning] }
 
     it_behaves_like "unblocks all report types"
+
+    it 'resets the approval cache, then triggers the merge request subscriptions' do
+      expect(merge_request).to receive(:reset_approval_cache!).ordered.and_call_original
+      expect(GraphqlTriggers).to receive(:merge_request_approval_state_updated).with(merge_request).ordered
+      expect(GraphqlTriggers).to receive(:merge_request_merge_status_updated).with(merge_request).ordered
+
+      execute
+    end
+
+    it 'triggers the merge request subscriptions when only the violations are left' do
+      ApprovalMergeRequestRule.remove_required_approved(
+        [scan_finding_fail_open_rule, license_scanning_fail_open_rule], project: project)
+
+      expect(GraphqlTriggers).to receive(:merge_request_approval_state_updated).with(merge_request)
+
+      execute
+    end
+
+    it 'triggers the merge request subscriptions when only the required approvals are left' do
+      Security::ScanResultPolicyViolation.for_merge_request(merge_request).delete_all
+
+      expect(GraphqlTriggers).to receive(:merge_request_approval_state_updated).with(merge_request)
+
+      execute
+    end
+
+    it 'does not trigger the merge request subscriptions when the rules are already unblocked' do
+      described_class.new(merge_request: merge_request, report_types: report_types).execute
+
+      expect(GraphqlTriggers).not_to receive(:merge_request_approval_state_updated)
+      expect(GraphqlTriggers).not_to receive(:merge_request_merge_status_updated)
+
+      execute
+    end
   end
 
   context "without report_types" do
@@ -173,15 +207,5 @@ RSpec.describe Security::ScanResultPolicies::UnblockFailOpenApprovalRulesService
     it "doesn't raise" do
       expect { execute }.not_to raise_error
     end
-  end
-
-  context "when deprecate_scan_result_policies is disabled" do
-    let(:report_types) { %i[scan_finding license_scanning] }
-
-    before do
-      stub_feature_flags(deprecate_scan_result_policies: false)
-    end
-
-    it_behaves_like "unblocks all report types"
   end
 end

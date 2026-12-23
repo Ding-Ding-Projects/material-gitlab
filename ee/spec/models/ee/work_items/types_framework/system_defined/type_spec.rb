@@ -33,19 +33,11 @@ RSpec.describe WorkItems::TypesFramework::SystemDefined::Type, feature_category:
       requirement: true
     }
 
-    it_behaves_like 'work item type configuration', :show_project_selector?, {
-      epic: false,
-      objective: true,
-      key_result: true,
-      test_case: true,
-      requirement: true
-    }
-
     it_behaves_like 'work item type configuration', :can_be_conversion_target?, {
       epic: true,
       objective: true,
       key_result: true,
-      test_case: false,
+      test_case: true,
       requirement: false
     }
 
@@ -77,15 +69,64 @@ RSpec.describe WorkItems::TypesFramework::SystemDefined::Type, feature_category:
       epic: false,
       objective: false,
       key_result: false,
-      test_case: true,
+      test_case: false,
       requirement: false
-    }
+    }, nil
+
+    context 'when work_item_test_case_migration feature flag is disabled' do
+      before do
+        stub_feature_flags(work_item_test_case_migration: false)
+      end
+
+      it_behaves_like 'work item type configuration', :use_legacy_view?, {
+        test_case: true
+      }, nil
+    end
+
+    describe '#use_legacy_view? with a resource parent' do
+      let_it_be(:subgroup) { create(:group, parent: group) }
+      let_it_be(:subgroup_project) { create(:project, group: subgroup) }
+      let_it_be(:other_project) { create(:project) }
+
+      let(:test_case_type) { described_class.find_by_type(:test_case) }
+
+      context 'when the flag is enabled for the root ancestor only' do
+        before do
+          stub_feature_flags(work_item_test_case_migration: group)
+        end
+
+        it 'uses the work item view for test cases in the root ancestor hierarchy' do
+          expect(test_case_type.use_legacy_view?(group)).to be(false)
+          expect(test_case_type.use_legacy_view?(project)).to be(false)
+          expect(test_case_type.use_legacy_view?(subgroup_project)).to be(false)
+        end
+
+        it 'uses the legacy view for test cases in another root namespace' do
+          expect(test_case_type.use_legacy_view?(other_project)).to be(true)
+        end
+      end
+
+      context 'when the flag is disabled' do
+        before do
+          stub_feature_flags(work_item_test_case_migration: false)
+        end
+
+        it 'uses the legacy view for test cases' do
+          expect(test_case_type.use_legacy_view?(project)).to be(true)
+        end
+
+        it 'does not change other types' do
+          expect(described_class.find_by_type(:issue).use_legacy_view?(project)).to be(false)
+          expect(described_class.find_by_type(:incident).use_legacy_view?(project)).to be(true)
+        end
+      end
+    end
 
     it_behaves_like 'work item type configuration', :supports_move_action?, {
       epic: false,
       objective: false,
       key_result: false,
-      test_case: false,
+      test_case: true,
       requirement: false
     }
 
@@ -601,6 +642,7 @@ RSpec.describe WorkItems::TypesFramework::SystemDefined::Type, feature_category:
     let(:issue_type) { build(:work_item_system_defined_type, :issue) }
     let(:epic_type) { build(:work_item_system_defined_type, :epic) }
     let(:task_type) { build(:work_item_system_defined_type, :task) }
+    let(:test_case_type) { build(:work_item_system_defined_type, :test_case) }
     let(:ticket_type) { build(:work_item_system_defined_type, :ticket) }
 
     context 'with EE hierarchy including epics' do
@@ -613,6 +655,28 @@ RSpec.describe WorkItems::TypesFramework::SystemDefined::Type, feature_category:
 
         # This will depend on your actual hierarchy configuration
         expect(descendants).to match_array([epic_type, issue_type, task_type, ticket_type])
+      end
+
+      context 'when quality_management is licensed for the resource parent' do
+        before do
+          stub_licensed_features(epics: true, subepics: true, quality_management: true)
+        end
+
+        it 'includes the test case type' do
+          expect(epic_type.descendant_types(resource_parent: group))
+            .to match_array([epic_type, issue_type, task_type, test_case_type, ticket_type])
+        end
+
+        context 'when work_item_test_case_migration is disabled' do
+          before do
+            stub_feature_flags(work_item_test_case_migration: false)
+          end
+
+          it 'excludes the test case type' do
+            expect(epic_type.descendant_types(resource_parent: group))
+              .to match_array([epic_type, issue_type, task_type, ticket_type])
+          end
+        end
       end
     end
 
@@ -672,6 +736,7 @@ RSpec.describe WorkItems::TypesFramework::SystemDefined::Type, feature_category:
 
   describe '#allowed_child_types' do
     let(:issue_type) { build(:work_item_system_defined_type, :issue) }
+    let(:ticket_type) { build(:work_item_system_defined_type, :ticket) }
     let(:epic_type) { build(:work_item_system_defined_type, :epic) }
     let(:task_type) { build(:work_item_system_defined_type, :task) }
 
@@ -720,7 +785,7 @@ RSpec.describe WorkItems::TypesFramework::SystemDefined::Type, feature_category:
 
           context "for epic type" do
             let(:type) { epic_type }
-            let(:expected_child_types) { [issue_type, epic_type] }
+            let(:expected_child_types) { [issue_type, epic_type, ticket_type] }
 
             it_behaves_like 'includes expected child types'
           end
@@ -740,7 +805,7 @@ RSpec.describe WorkItems::TypesFramework::SystemDefined::Type, feature_category:
 
           context "for epic type" do
             let(:type) { epic_type }
-            let(:expected_child_types) { [epic_type, issue_type] }
+            let(:expected_child_types) { [epic_type, issue_type, ticket_type] }
 
             it_behaves_like 'does not include expected child types'
           end
@@ -794,7 +859,7 @@ RSpec.describe WorkItems::TypesFramework::SystemDefined::Type, feature_category:
         end
 
         # This context is to test when the licenses_for_relation exists, but there is no license for a type.
-        # In the currect hierarchy this example does not exists, but adding the spec to cover it
+        # In the current hierarchy this example does not exists, but adding the spec to cover it
         context "for licensed types, where there is no license check on the child" do
           before do
             epic_task_hierarchy = WorkItems::TypesFramework::SystemDefined::HierarchyRestriction
@@ -848,6 +913,7 @@ RSpec.describe WorkItems::TypesFramework::SystemDefined::Type, feature_category:
 
   describe '#allowed_parent_types' do
     let(:issue_type) { build(:work_item_system_defined_type, :issue) }
+    let(:ticket_type) { build(:work_item_system_defined_type, :ticket) }
     let(:epic_type) { build(:work_item_system_defined_type, :epic) }
     let(:task_type) { build(:work_item_system_defined_type, :task) }
 
@@ -909,6 +975,13 @@ RSpec.describe WorkItems::TypesFramework::SystemDefined::Type, feature_category:
             it_behaves_like 'includes expected parent types'
           end
 
+          context "for ticket_type" do
+            let(:type) { ticket_type }
+            let(:expected_types) { [epic_type] }
+
+            it_behaves_like 'includes expected parent types'
+          end
+
           context "for task_type" do
             let(:type) { task_type }
             let(:expected_types) { [issue_type] }
@@ -931,6 +1004,13 @@ RSpec.describe WorkItems::TypesFramework::SystemDefined::Type, feature_category:
 
           context "for issue_type" do
             let(:type) { issue_type }
+            let(:expected_types) { [epic_type] }
+
+            it_behaves_like 'does not include expected parent types'
+          end
+
+          context "for ticket_type" do
+            let(:type) { ticket_type }
             let(:expected_types) { [epic_type] }
 
             it_behaves_like 'does not include expected parent types'
@@ -999,7 +1079,7 @@ RSpec.describe WorkItems::TypesFramework::SystemDefined::Type, feature_category:
         end
 
         # This context is to test when the licenses_for_relation exists, but there is no license for a type.
-        # In the currect hierarchy this example does not exists, but adding the spec to cover it
+        # In the current hierarchy this example does not exists, but adding the spec to cover it
         context "for licensed types, where there is no license check on the parent" do
           before do
             epic_task_hierarchy = WorkItems::TypesFramework::SystemDefined::HierarchyRestriction
@@ -1160,13 +1240,90 @@ RSpec.describe WorkItems::TypesFramework::SystemDefined::Type, feature_category:
       end
     end
 
+    context 'with the ticket type' do
+      let(:ticket_type) { build(:work_item_system_defined_type, :ticket) }
+
+      before do
+        stub_licensed_features(
+          ai_workflows: true,
+          custom_fields: true,
+          issuable_health_status: true,
+          issue_weights: true,
+          iterations: true,
+          security_dashboard: true,
+          work_item_status: true
+        )
+      end
+
+      it 'includes the licensed widgets' do
+        widget_types = ticket_type.widgets(project).map(&:widget_type)
+
+        expect(widget_types).to include('agent_plan', 'ai_session', 'custom_fields', 'decision_log',
+          'health_status', 'iteration', 'status', 'vulnerabilities', 'weight')
+      end
+
+      context 'when the licensed features are not available' do
+        before do
+          stub_licensed_features(
+            ai_workflows: false,
+            custom_fields: false,
+            issuable_health_status: false,
+            issue_weights: false,
+            iterations: false,
+            security_dashboard: false,
+            work_item_status: false
+          )
+        end
+
+        it 'excludes the licensed widgets' do
+          widget_types = ticket_type.widgets(project).map(&:widget_type)
+
+          expect(widget_types).not_to include('agent_plan', 'ai_session', 'custom_fields', 'decision_log',
+            'health_status', 'iteration', 'status', 'vulnerabilities', 'weight')
+        end
+      end
+    end
+
+    context 'with the test case type' do
+      let(:test_case_type) { build(:work_item_system_defined_type, :test_case) }
+
+      before do
+        stub_licensed_features(custom_fields: true, quality_management: true, work_item_status: true)
+      end
+
+      it 'includes the assignees, custom_fields, and status widgets' do
+        widget_types = test_case_type.widgets(project).map(&:widget_type)
+
+        expect(widget_types).to include('assignees', 'custom_fields', 'status')
+      end
+
+      context 'when the work_item_test_case_migration feature flag is disabled for the root ancestor' do
+        before do
+          stub_feature_flags(work_item_test_case_migration: false)
+        end
+
+        it 'excludes the assignees, custom_fields, and status widgets' do
+          widget_types = test_case_type.widgets(project).map(&:widget_type)
+
+          expect(widget_types).not_to include('assignees', 'custom_fields', 'status')
+        end
+
+        it 'keeps the assignees, custom_fields, and status widgets on other types' do
+          widget_types = issue_type.widgets(project).map(&:widget_type)
+
+          expect(widget_types).to include('assignees', 'custom_fields', 'status')
+        end
+      end
+    end
+
     context 'with group as resource_parent' do
       context 'when licensed features are available' do
         before do
           stub_licensed_features(
             issuable_health_status: true,
             issue_weights: true,
-            epics: true
+            epics: true,
+            work_item_status: true
           )
         end
 
@@ -1182,6 +1339,28 @@ RSpec.describe WorkItems::TypesFramework::SystemDefined::Type, feature_category:
           widget_types = widgets.map(&:widget_type)
 
           expect(widget_types).to include('description', 'labels')
+        end
+
+        context 'for the status widget on the epic type' do
+          it 'includes the status widget when the epic status flag is enabled' do
+            expect(epic_type.widgets(group).map(&:widget_type)).to include('status')
+          end
+
+          it 'excludes the status widget when the epic status flag is disabled' do
+            stub_feature_flags(work_item_status_for_epics: false)
+
+            expect(epic_type.widgets(group).map(&:widget_type)).not_to include('status')
+          end
+        end
+
+        context 'for the status widget on non-epic types' do
+          let(:issue_type) { build(:work_item_system_defined_type, :issue) }
+
+          it 'is unaffected by the epic status flag' do
+            stub_feature_flags(work_item_status_for_epics: false)
+
+            expect(issue_type.widgets(project).map(&:widget_type)).to include('status')
+          end
         end
       end
 
@@ -1495,8 +1674,8 @@ RSpec.describe WorkItems::TypesFramework::SystemDefined::Type, feature_category:
       expect(requirement_type.filterable_list_view?).to be false
     end
 
-    it 'returns false for test_case type' do
-      expect(test_case_type.filterable_list_view?).to be false
+    it 'returns true for test_case type' do
+      expect(test_case_type.filterable_list_view?).to be true
     end
   end
 
@@ -1507,9 +1686,153 @@ RSpec.describe WorkItems::TypesFramework::SystemDefined::Type, feature_category:
     let(:objective_type) { build(:work_item_system_defined_type, :objective) }
     let(:key_result_type) { build(:work_item_system_defined_type, :key_result) }
 
-    it 'returns false for all EE types', :aggregate_failures do
-      [epic_type, requirement_type, test_case_type, objective_type, key_result_type].each do |type|
+    it 'returns false for all EE types except test_case', :aggregate_failures do
+      [epic_type, requirement_type, objective_type, key_result_type].each do |type|
         expect(type.filterable_board_view?).to be false
+      end
+    end
+
+    it 'returns true for test_case type' do
+      expect(test_case_type.filterable_board_view?).to be true
+    end
+  end
+
+  describe '#legacy_test_case?' do
+    let_it_be(:other_project) { create(:project, group: create(:group)) }
+
+    let(:test_case_type) { build(:work_item_system_defined_type, :test_case) }
+
+    it 'returns false for a test case when work_item_test_case_migration is enabled' do
+      expect(test_case_type.legacy_test_case?(project)).to be(false)
+    end
+
+    context 'when work_item_test_case_migration is enabled for the root ancestor only' do
+      before do
+        stub_feature_flags(work_item_test_case_migration: group)
+      end
+
+      it 'returns false inside the hierarchy and true outside it', :aggregate_failures do
+        expect(test_case_type.legacy_test_case?(project)).to be(false)
+        expect(test_case_type.legacy_test_case?(other_project)).to be(true)
+        expect(test_case_type.legacy_test_case?(nil)).to be(true)
+      end
+    end
+
+    context 'when work_item_test_case_migration is disabled' do
+      before do
+        stub_feature_flags(work_item_test_case_migration: false)
+      end
+
+      it 'returns true for a test case only', :aggregate_failures do
+        expect(test_case_type.legacy_test_case?(project)).to be(true)
+        expect(build(:work_item_system_defined_type, :issue).legacy_test_case?(project)).to be(false)
+      end
+    end
+  end
+
+  describe 'test case hierarchy' do
+    let(:test_case_type) { build(:work_item_system_defined_type, :test_case) }
+    let(:task_type) { build(:work_item_system_defined_type, :task) }
+    let(:epic_type) { build(:work_item_system_defined_type, :epic) }
+
+    before do
+      stub_licensed_features(epics: true, quality_management: true)
+    end
+
+    it 'allows a task as a child of a test case', :aggregate_failures do
+      expect(test_case_type.allowed_child_types(resource_parent: project).map(&:base_type)).to eq(%w[task])
+      expect(test_case_type.descendant_types(resource_parent: project).map(&:base_type)).to eq(%w[task])
+      expect(task_type.allowed_parent_types(resource_parent: project).map(&:base_type)).to include('test_case')
+    end
+
+    it 'allows an epic as a parent of a test case', :aggregate_failures do
+      expect(test_case_type.allowed_parent_types(authorize: true, resource_parent: project).map(&:base_type))
+        .to eq(%w[epic])
+      expect(epic_type.allowed_child_types(authorize: true, resource_parent: group).map(&:base_type))
+        .to include('test_case')
+    end
+
+    context 'when epics are not licensed' do
+      before do
+        stub_licensed_features(epics: false, quality_management: true)
+      end
+
+      it 'does not allow an epic as a parent of a test case', :aggregate_failures do
+        expect(test_case_type.allowed_parent_types(authorize: true, resource_parent: project)).to be_empty
+        expect(epic_type.allowed_child_types(authorize: true, resource_parent: group).map(&:base_type))
+          .not_to include('test_case')
+      end
+    end
+
+    context 'when quality_management is not licensed' do
+      before do
+        stub_licensed_features(epics: true, quality_management: false)
+      end
+
+      it 'does not offer test case as a child or parent type', :aggregate_failures do
+        expect(epic_type.allowed_child_types(authorize: true, resource_parent: group).map(&:base_type))
+          .to match_array(%w[issue ticket])
+        expect(epic_type.descendant_types(resource_parent: group).map(&:base_type)).not_to include('test_case')
+        expect(task_type.allowed_parent_types(authorize: true, resource_parent: project).map(&:base_type))
+          .to match_array(%w[incident issue ticket])
+      end
+    end
+
+    context 'when work_item_test_case_migration is disabled' do
+      before do
+        stub_feature_flags(work_item_test_case_migration: false)
+      end
+
+      it 'does not allow a task as a child of a test case', :aggregate_failures do
+        expect(test_case_type.allowed_child_types(resource_parent: project)).to be_empty
+        expect(test_case_type.descendant_types(resource_parent: project)).to be_empty
+        expect(task_type.allowed_parent_types(resource_parent: project).map(&:base_type))
+          .to match_array(%w[incident issue ticket])
+      end
+
+      it 'does not allow an epic as a parent of a test case', :aggregate_failures do
+        expect(test_case_type.allowed_parent_types(resource_parent: project)).to be_empty
+        expect(epic_type.allowed_child_types(resource_parent: group).map(&:base_type))
+          .to match_array(%w[epic issue ticket])
+      end
+    end
+  end
+
+  describe 'test case conversion' do
+    let(:test_case_type) { build(:work_item_system_defined_type, :test_case) }
+    let(:issue_type) { build(:work_item_system_defined_type, :issue) }
+
+    before_all do
+      project.add_developer(user)
+    end
+
+    before do
+      stub_licensed_features(quality_management: true)
+    end
+
+    it 'converts to and from a test case', :aggregate_failures do
+      expect(test_case_type.supported_conversion_types(project, user).map(&:base_type)).to include('issue')
+      expect(issue_type.supported_conversion_types(project, user).map(&:base_type)).to include('test_case')
+    end
+
+    context 'when quality_management is not licensed' do
+      before do
+        stub_licensed_features(quality_management: false)
+      end
+
+      it 'does not offer test case as a target' do
+        expect(issue_type.supported_conversion_types(project, user).map(&:base_type)).not_to include('test_case')
+      end
+    end
+
+    context 'when work_item_test_case_migration is disabled' do
+      before do
+        stub_feature_flags(work_item_test_case_migration: false)
+      end
+
+      it 'does not convert to or from a test case', :aggregate_failures do
+        expect(test_case_type.supported_conversion_types(project, user)).to be_empty
+        expect(issue_type.supported_conversion_types(project, user).map(&:base_type)).not_to include('test_case')
       end
     end
   end

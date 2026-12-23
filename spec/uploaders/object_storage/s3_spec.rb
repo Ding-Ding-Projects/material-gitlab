@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe ObjectStorage::S3, feature_category: :source_code_management do
   describe '.signed_head_url' do
-    subject { described_class.signed_head_url(package_file.file) }
+    subject(:signed_url) { described_class.signed_head_url(package_file.file) }
 
     let(:package_file) { build_stubbed(:package_file) }
 
@@ -24,7 +24,7 @@ RSpec.describe ObjectStorage::S3, feature_category: :source_code_management do
           expect(instance).to receive(:head_url).and_return(a_valid_url)
         end
 
-        subject
+        signed_url
       end
 
       it 'delegates to Fog::AWS::Storage::Files#head_url' do
@@ -32,7 +32,7 @@ RSpec.describe ObjectStorage::S3, feature_category: :source_code_management do
           expect(instance).to receive(:head_url).and_return('stubbed_url')
         end
 
-        expect(subject).to eq('stubbed_url')
+        expect(signed_url).to eq('stubbed_url')
       end
     end
   end

@@ -41,6 +41,57 @@ RSpec.describe Organizations::ConfirmService, feature_category: :organization do
           .with(organization_id: organization.id)
       end
 
+      it 'does not publish a GroupTransferredEvent for groups already in the organization' do
+        expect { response }.to not_publish_event(Organizations::GroupTransferredEvent)
+      end
+
+      context 'when a group is transferred in from another organization' do
+        let_it_be(:other_organization) { create(:organization) }
+        let_it_be_with_reload(:external_group) do
+          create(:group, organization: other_organization, owners: user)
+        end
+
+        let(:group_ids) { [external_group.id] }
+
+        it 'publishes a GroupTransferredEvent once the transaction commits' do
+          expect { response }.to publish_event(Organizations::GroupTransferredEvent).with(
+            group_id: external_group.id,
+            old_organization_id: other_organization.id,
+            new_organization_id: organization.id
+          )
+        end
+
+        context 'when the organization fails to confirm after the group is transferred' do
+          # Pass the object so the service operates on this instance and the stub applies.
+          let(:params) { { organization: organization, group_ids: group_ids } }
+
+          before do
+            allow(organization).to receive(:confirmed?).and_return(false)
+          end
+
+          it 'returns an error and leaves the group transferred' do
+            expect(response).to be_error
+            expect(external_group.reload.organization_id).to eq(organization.id)
+          end
+
+          it 'does not publish an Organizations::ConfirmedEvent' do
+            expect { response }.to not_publish_event(Organizations::ConfirmedEvent)
+          end
+        end
+
+        context 'when the organization is already active' do
+          before do
+            organization.update_column(:state, Organizations::Organization.states[:active])
+          end
+
+          it 'returns an error and leaves the group where it was', :aggregate_failures do
+            expect(response).to be_error
+            expect(response.message).to eq(_('Organization must be unconfirmed'))
+            expect(external_group.reload.organization_id).to eq(other_organization.id)
+          end
+        end
+      end
+
       context 'when group_ids is not provided' do
         let(:params) { { organization_id: organization_id } }
 
@@ -140,7 +191,7 @@ RSpec.describe Organizations::ConfirmService, feature_category: :organization do
         'organization cannot be found'    | ref(:user)              | non_existing_record_id      | ref(:valid_group_ids)   | :unconfirmed | 'Organization not found'
         'user lacks permissions'          | ref(:unauthorized_user) | ref(:valid_organization_id) | ref(:valid_group_ids)   | :unconfirmed | 'Insufficient permissions'
         'a group id does not exist'       | ref(:user)              | ref(:valid_organization_id) | ref(:invalid_group_ids) | :unconfirmed | 'One or more groups could not be found'
-        'organization is not unconfirmed' | ref(:user)              | ref(:valid_organization_id) | ref(:valid_group_ids)   | :active      | 'State cannot transition via "confirm"'
+        'organization is not unconfirmed' | ref(:user)              | ref(:valid_organization_id) | ref(:valid_group_ids)   | :active      | 'Organization must be unconfirmed'
       end
       # rubocop:enable Layout/LineLength
 

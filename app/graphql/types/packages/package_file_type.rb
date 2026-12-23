@@ -6,6 +6,7 @@ module Types
       graphql_name 'PackageFile'
       description 'Represents a package file'
       authorize :read_package
+      authorize_granular_token parent_authorizes: :read_package
 
       field :created_at, Types::TimeType, null: false, description: 'Created date.'
       field :download_path, GraphQL::Types::String, null: false, description: 'Download path of the package file.'

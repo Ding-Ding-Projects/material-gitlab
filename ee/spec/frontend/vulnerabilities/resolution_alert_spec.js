@@ -26,13 +26,15 @@ describe('Vulnerability list component', () => {
     });
 
     it('should render the default branch name in the alert title', () => {
-      expect(findAlert().attributes().title).toMatch(defaultBranchName);
+      expect(findAlert().attributes('title')).toBe(`No longer detected in ${defaultBranchName}`);
     });
 
-    it('should call the dismiss method when dismissed', () => {
-      expect(wrapper.vm.isVisible).toBe(true);
-      wrapper.vm.dismiss();
-      expect(wrapper.vm.isVisible).toBe(false);
+    describe('when dismissed', () => {
+      it('should call the dismiss method', () => {
+        expect(wrapper.vm.isVisible).toBe(true);
+        wrapper.vm.dismiss();
+        expect(wrapper.vm.isVisible).toBe(false);
+      });
     });
   });
 
@@ -55,7 +57,7 @@ describe('Vulnerability list component', () => {
     });
 
     it('should render the fallback in the alert title', () => {
-      expect(findAlert().attributes('title')).toMatch('in the default branch');
+      expect(findAlert().attributes('title')).toBe('No longer detected in the default branch');
     });
   });
 });

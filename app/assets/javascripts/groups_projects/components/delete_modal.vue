@@ -145,7 +145,7 @@ export default {
   >
     <template #modal-title>{{ __('Are you absolutely sure?') }}</template>
     <div>
-      <slot name="alert"></slot>
+      <slot name="alert" />
       <p data-testid="modal-body-message">
         <gl-sprintf :message="modalBodyMessage">
           <template #delayedDeletionPeriodInDays>{{ delayedDeletionPeriodInDays }}</template>

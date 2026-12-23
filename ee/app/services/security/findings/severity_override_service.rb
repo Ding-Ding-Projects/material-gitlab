@@ -3,7 +3,6 @@
 module Security
   module Findings
     class SeverityOverrideService < BaseService
-      include Gitlab::Allowable
       include Security::ScanResultPolicies::SyncOnVulnerabilityStateChange
 
       def initialize(user:, security_finding:, severity:)
@@ -45,7 +44,7 @@ module Security
       private
 
       def authorized?
-        can?(@current_user, :admin_vulnerability, @project) &&
+        Ability.allowed?(@current_user, :update_vulnerability_severity, @project) &&
           Feature.disabled?(:hide_vulnerability_severity_override, @project&.root_ancestor)
       end
 
@@ -56,7 +55,8 @@ module Security
           vulnerability.finding.update!(severity: @severity)
 
           Vulnerabilities::StatisticsUpdateService.update_for(vulnerability)
-          Vulnerabilities::Reads::UpsertService.new(vulnerability, { severity: @severity }, projects: @project).execute
+          Vulnerabilities::Reads::UpsertService.new(vulnerability, { severity: @severity }, projects: @project,
+            findings: Array(vulnerability.finding)).execute
         end
       end
 

@@ -78,77 +78,102 @@ describe('SharedForm', () => {
       expect(findSubmitBtn().text()).toBe(defaultPropsData.submitButtonText);
     });
 
-    it.each([true, false])(
-      'renders the pipeline configuration correctly when enabled is %s',
-      (enabled) => {
+    describe.each([true, false])('when enabled is %s', (enabled) => {
+      beforeEach(() => {
         jest.spyOn(Utils, 'fetchPipelineConfigurationFileExists').mockReturnValue(true);
         wrapper = createComponent(
           { pipelineConfigurationFullPath: 'foo.yml@bar/baz' },
           { pipelineConfigurationFullPathEnabled: enabled },
         );
+      });
 
+      it('renders the pipeline configuration correctly', () => {
         expect(findPipelineConfigurationGroup().exists()).toBe(enabled);
-      },
-    );
-
-    it('hides pipeline configuration field when pipelineConfigurationFullPath is null', () => {
-      wrapper = createComponent(
-        { pipelineConfigurationFullPath: null },
-        { pipelineConfigurationFullPathEnabled: true, pipelineConfigurationEnabled: true },
-      );
-
-      expect(findPipelineConfigurationGroup().exists()).toBe(false);
+      });
     });
 
-    it('hides pipeline configuration field when pipelineConfigurationFullPath is empty', () => {
-      wrapper = createComponent(
-        { pipelineConfigurationFullPath: '' },
-        { pipelineConfigurationFullPathEnabled: true, pipelineConfigurationEnabled: true },
-      );
+    describe('when pipelineConfigurationFullPath is null', () => {
+      beforeEach(() => {
+        wrapper = createComponent(
+          { pipelineConfigurationFullPath: null },
+          { pipelineConfigurationFullPathEnabled: true, pipelineConfigurationEnabled: true },
+        );
+      });
 
-      expect(findPipelineConfigurationGroup().exists()).toBe(false);
+      it('hides pipeline configuration field', () => {
+        expect(findPipelineConfigurationGroup().exists()).toBe(false);
+      });
     });
 
-    it('shows pipeline configuration field when pipelineConfigurationFullPath has a value', () => {
-      jest.spyOn(Utils, 'fetchPipelineConfigurationFileExists').mockReturnValue(true);
-      wrapper = createComponent(
-        { pipelineConfigurationFullPath: 'foo.yml@bar/baz' },
-        { pipelineConfigurationFullPathEnabled: true, pipelineConfigurationEnabled: true },
-      );
+    describe('when pipelineConfigurationFullPath is empty', () => {
+      beforeEach(() => {
+        wrapper = createComponent(
+          { pipelineConfigurationFullPath: '' },
+          { pipelineConfigurationFullPathEnabled: true, pipelineConfigurationEnabled: true },
+        );
+      });
 
-      expect(findPipelineConfigurationGroup().exists()).toBe(true);
+      it('hides pipeline configuration field', () => {
+        expect(findPipelineConfigurationGroup().exists()).toBe(false);
+      });
     });
 
-    it('keeps pipeline configuration field visible when user clears the value', async () => {
-      jest.spyOn(Utils, 'fetchPipelineConfigurationFileExists').mockReturnValue(true);
-      wrapper = createComponent(
-        { pipelineConfigurationFullPath: 'foo.yml@bar/baz' },
-        { pipelineConfigurationFullPathEnabled: true, pipelineConfigurationEnabled: true },
-      );
-
-      expect(findPipelineConfigurationGroup().exists()).toBe(true);
-
-      await findPipelineConfigurationInput().vm.$emit('input', '');
-
-      expect(findPipelineConfigurationGroup().exists()).toBe(true);
-    });
-
-    describe('When pipeline configuration is not enabled', () => {
-      it('renders disabled pipeline configuration input when framework has existing pipeline config', () => {
+    describe('when pipelineConfigurationFullPath has a value', () => {
+      beforeEach(() => {
         jest.spyOn(Utils, 'fetchPipelineConfigurationFileExists').mockReturnValue(true);
         wrapper = createComponent(
           { pipelineConfigurationFullPath: 'foo.yml@bar/baz' },
-          { pipelineConfigurationEnabled: false },
+          { pipelineConfigurationFullPathEnabled: true, pipelineConfigurationEnabled: true },
         );
-
-        expect(findDisabledPopover().exists()).toBe(true);
       });
 
-      it('hides disabled pipeline configuration input when framework has no existing pipeline config', () => {
-        wrapper = createComponent({}, { pipelineConfigurationEnabled: false });
+      it('shows pipeline configuration field', () => {
+        expect(findPipelineConfigurationGroup().exists()).toBe(true);
+      });
+    });
 
-        expect(findDisabledPopover().exists()).toBe(false);
-        expect(findDisabledPipelineConfigurationGroup().exists()).toBe(false);
+    describe('when user clears the value', () => {
+      beforeEach(() => {
+        jest.spyOn(Utils, 'fetchPipelineConfigurationFileExists').mockReturnValue(true);
+        wrapper = createComponent(
+          { pipelineConfigurationFullPath: 'foo.yml@bar/baz' },
+          { pipelineConfigurationFullPathEnabled: true, pipelineConfigurationEnabled: true },
+        );
+      });
+
+      it('keeps pipeline configuration field visible', async () => {
+        expect(findPipelineConfigurationGroup().exists()).toBe(true);
+
+        await findPipelineConfigurationInput().vm.$emit('input', '');
+
+        expect(findPipelineConfigurationGroup().exists()).toBe(true);
+      });
+    });
+
+    describe('When pipeline configuration is not enabled', () => {
+      describe('when framework has existing pipeline config', () => {
+        beforeEach(() => {
+          jest.spyOn(Utils, 'fetchPipelineConfigurationFileExists').mockReturnValue(true);
+          wrapper = createComponent(
+            { pipelineConfigurationFullPath: 'foo.yml@bar/baz' },
+            { pipelineConfigurationEnabled: false },
+          );
+        });
+
+        it('renders disabled pipeline configuration input', () => {
+          expect(findDisabledPopover().exists()).toBe(true);
+        });
+      });
+
+      describe('when framework has no existing pipeline config', () => {
+        beforeEach(() => {
+          wrapper = createComponent({}, { pipelineConfigurationEnabled: false });
+        });
+
+        it('hides disabled pipeline configuration input', () => {
+          expect(findDisabledPopover().exists()).toBe(false);
+          expect(findDisabledPipelineConfigurationGroup().exists()).toBe(false);
+        });
       });
     });
   });
@@ -195,7 +220,7 @@ describe('SharedForm', () => {
       },
     );
 
-    it.each`
+    describe.each`
       pipelineConfigurationFullPath | validity
       ${null}                       | ${null}
       ${''}                         | ${null}
@@ -204,23 +229,27 @@ describe('SharedForm', () => {
       ${'foo.yaml@bar/baz'}         | ${true}
       ${'foo.yml@bar/baz'}          | ${true}
     `(
-      'sets the correct state for the input and group when pipeline configuration is $pipelineConfigurationFullPath',
-      async ({ pipelineConfigurationFullPath, validity }) => {
-        jest
-          .spyOn(Utils, 'fetchPipelineConfigurationFileExists')
-          .mockReturnValue(Boolean(validity));
+      'when pipeline configuration is $pipelineConfigurationFullPath',
+      ({ pipelineConfigurationFullPath, validity }) => {
+        beforeEach(async () => {
+          jest
+            .spyOn(Utils, 'fetchPipelineConfigurationFileExists')
+            .mockReturnValue(Boolean(validity));
 
-        wrapper = createComponent({ pipelineConfigurationFullPath });
+          wrapper = createComponent({ pipelineConfigurationFullPath });
 
-        await waitForPromises();
+          await waitForPromises();
+        });
 
-        if (!pipelineConfigurationFullPath) {
-          expect(findPipelineConfigurationGroup().exists()).toBe(false);
-          return;
-        }
+        it('sets the correct state for the input and group', () => {
+          if (!pipelineConfigurationFullPath) {
+            expect(findPipelineConfigurationGroup().exists()).toBe(false);
+            return;
+          }
 
-        expect(findPipelineConfigurationGroup().props('state')).toBe(validity);
-        expect(findPipelineConfigurationInput().props('state')).toBe(validity);
+          expect(findPipelineConfigurationGroup().props('state')).toBe(validity);
+          expect(findPipelineConfigurationInput().props('state')).toBe(validity);
+        });
       },
     );
 
@@ -238,7 +267,7 @@ describe('SharedForm', () => {
       expect(findColorPicker().props('state')).toBe(validity);
     });
 
-    it.each`
+    describe.each`
       name     | description | color     | pipelineConfigurationFullPath | disabled
       ${null}  | ${null}     | ${null}   | ${null}                       | ${'true'}
       ${'Foo'} | ${null}     | ${null}   | ${null}                       | ${'true'}
@@ -249,40 +278,49 @@ describe('SharedForm', () => {
       ${'Foo'} | ${'Bar'}    | ${'#000'} | ${''}                         | ${undefined}
       ${'Foo'} | ${'Bar'}    | ${'#000'} | ${'foo.yml@bar/baz'}          | ${undefined}
     `(
-      'should set the submit buttons disabled attribute to $disabled when name: $name, description: $description, color: $color, pipelineConfigurationFullPath: $pipelineConfigurationFullPath',
-      async ({ name, description, color, pipelineConfigurationFullPath, disabled }) => {
-        if (pipelineConfigurationFullPath?.includes('zab')) {
-          jest.spyOn(Utils, 'fetchPipelineConfigurationFileExists').mockReturnValue(false);
-        } else {
-          jest.spyOn(Utils, 'fetchPipelineConfigurationFileExists').mockReturnValue(true);
-        }
+      'when name: $name, description: $description, color: $color, pipelineConfigurationFullPath: $pipelineConfigurationFullPath',
+      ({ name, description, color, pipelineConfigurationFullPath, disabled }) => {
+        beforeEach(async () => {
+          if (pipelineConfigurationFullPath?.includes('zab')) {
+            jest.spyOn(Utils, 'fetchPipelineConfigurationFileExists').mockReturnValue(false);
+          } else {
+            jest.spyOn(Utils, 'fetchPipelineConfigurationFileExists').mockReturnValue(true);
+          }
 
-        wrapper = createComponent({ name, description, color, pipelineConfigurationFullPath });
+          wrapper = createComponent({ name, description, color, pipelineConfigurationFullPath });
 
-        await waitForPromises();
+          await waitForPromises();
+        });
 
-        expect(findSubmitBtn().attributes().disabled).toBe(disabled);
+        it('sets the submit buttons disabled attribute', () => {
+          expect(findSubmitBtn().attributes().disabled).toBe(disabled);
+        });
       },
     );
   });
 
   describe('Updating data', () => {
-    it('updates the initial form data when the props are updated', async () => {
-      jest.spyOn(Utils, 'fetchPipelineConfigurationFileExists').mockReturnValue(true);
+    describe('when the props are updated', () => {
       const { name, description, pipelineConfigurationFullPath, color } = frameworkFoundResponse;
-      wrapper = createComponent({ pipelineConfigurationFullPath });
 
-      expect(findNameInput().props('value')).toBe(null);
-      expect(findDescriptionInput().props('value')).toBe(null);
-      expect(findPipelineConfigurationInput().props('value')).toBe(pipelineConfigurationFullPath);
-      expect(findColorPicker().props('value')).toBe(null);
+      beforeEach(() => {
+        jest.spyOn(Utils, 'fetchPipelineConfigurationFileExists').mockReturnValue(true);
+        wrapper = createComponent({ pipelineConfigurationFullPath });
+      });
 
-      await wrapper.setProps({ name, description, color });
+      it('updates the initial form data', async () => {
+        expect(findNameInput().props('value')).toBe(null);
+        expect(findDescriptionInput().props('value')).toBe(null);
+        expect(findPipelineConfigurationInput().props('value')).toBe(pipelineConfigurationFullPath);
+        expect(findColorPicker().props('value')).toBe(null);
 
-      expect(findNameInput().props('value')).toBe(name);
-      expect(findDescriptionInput().props('value')).toBe(description);
-      expect(findPipelineConfigurationInput().props('value')).toBe(pipelineConfigurationFullPath);
-      expect(findColorPicker().props('value')).toBe(color);
+        await wrapper.setProps({ name, description, color });
+
+        expect(findNameInput().props('value')).toBe(name);
+        expect(findDescriptionInput().props('value')).toBe(description);
+        expect(findPipelineConfigurationInput().props('value')).toBe(pipelineConfigurationFullPath);
+        expect(findColorPicker().props('value')).toBe(color);
+      });
     });
   });
 

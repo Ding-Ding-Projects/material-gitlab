@@ -13,13 +13,13 @@ RSpec.describe IssuePresenter do
       allow(incident).to receive(:sla_available?).and_return(available)
     end
 
-    context 'issue sla available' do
+    context 'when issue sla is available' do
       let(:available) { true }
 
       it { is_expected.to eq(issuable_sla.due_at) }
     end
 
-    context 'issue sla not available' do
+    context 'when issue sla is not available' do
       let(:available) { false }
 
       it { is_expected.to be_nil }
@@ -38,7 +38,15 @@ RSpec.describe IssuePresenter do
     context 'when issue has test_case type' do
       let_it_be(:issue) { build_stubbed(:quality_test_case) }
 
-      it { is_expected.to eq("http://localhost/#{issue.project.full_path}/-/quality/test_cases/#{issue.iid}") }
+      it { is_expected.to eq(::Gitlab::UrlBuilder.build(issue)) }
+
+      context 'when work_item_test_case_migration is disabled' do
+        before do
+          stub_feature_flags(work_item_test_case_migration: false)
+        end
+
+        it { is_expected.to eq("http://localhost/#{issue.project.full_path}/-/quality/test_cases/#{issue.iid}") }
+      end
     end
   end
 end

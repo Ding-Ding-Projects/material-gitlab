@@ -6,10 +6,8 @@ class Vulnerabilities::FindingSerializer < BaseSerializer
   entity Vulnerabilities::FindingEntity
 
   def represent(resource, opts = {})
-    if paginated?
-      resource = paginator.paginate(resource)
-    end
+    resource = paginator.paginate(resource) if paginated?
 
-    super(resource, opts)
+    super
   end
 end

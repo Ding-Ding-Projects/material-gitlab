@@ -9,16 +9,8 @@ RSpec.describe "User views milestone detail", feature_category: :team_planning d
   let_it_be(:milestone) { create(:milestone, group: group) }
   let_it_be(:user) { create(:project_member, :developer, user: create(:user), project: project).user }
 
-  def toggle_sidebar
-    click_button 'Toggle sidebar'
-  end
-
   def sidebar_release_block
     find_by_testid('milestone-sidebar-releases')
-  end
-
-  def sidebar_release_block_collapsed_icon
-    find_by_testid('milestone-sidebar-releases-collapsed-icon')
   end
 
   before do
@@ -32,21 +24,7 @@ RSpec.describe "User views milestone detail", feature_category: :team_planning d
     end
 
     it 'shows "None" in the "Releases" section' do
-      expect(sidebar_release_block).to have_content 'Releases None'
-    end
-
-    describe 'when the sidebar is collapsed' do
-      before do
-        toggle_sidebar
-      end
-
-      it 'shows "0" in the "Releases" section' do
-        expect(sidebar_release_block).to have_content '0'
-      end
-
-      it 'has a tooltip that reads "Releases"' do
-        expect(sidebar_release_block_collapsed_icon['title']).to eq 'Releases'
-      end
+      expect(sidebar_release_block).to have_text 'Releases None'
     end
   end
 
@@ -58,21 +36,7 @@ RSpec.describe "User views milestone detail", feature_category: :team_planning d
     end
 
     it 'shows "Version 5" in the "Release" section' do
-      expect(sidebar_release_block).to have_content 'Release Version 5'
-    end
-
-    describe 'when the sidebar is collapsed' do
-      before do
-        toggle_sidebar
-      end
-
-      it 'shows "1" in the "Releases" section' do
-        expect(sidebar_release_block).to have_content '1'
-      end
-
-      it 'has a tooltip that reads "1 release"' do
-        expect(sidebar_release_block_collapsed_icon['title']).to eq '1 release'
-      end
+      expect(sidebar_release_block).to have_text 'Release Version 5'
     end
   end
 
@@ -87,21 +51,7 @@ RSpec.describe "User views milestone detail", feature_category: :team_planning d
     end
 
     it 'shows a shortened list of releases in the "Releases" section' do
-      expect(sidebar_release_block).to have_content 'Releases Version 10 • Version 9 • Version 8 • 3 more releases'
-    end
-
-    describe 'when the sidebar is collapsed' do
-      before do
-        toggle_sidebar
-      end
-
-      it 'shows "6" in the "Releases" section' do
-        expect(sidebar_release_block).to have_content '6'
-      end
-
-      it 'has a tooltip that reads "6 releases"' do
-        expect(sidebar_release_block_collapsed_icon['title']).to eq '6 releases'
-      end
+      expect(sidebar_release_block).to have_text 'Releases Version 10 • Version 9 • Version 8 • 3 more releases'
     end
   end
 
@@ -112,9 +62,9 @@ RSpec.describe "User views milestone detail", feature_category: :team_planning d
 
       visit group_milestone_path(group, milestone)
 
-      expect(sidebar_release_block).to have_content 'PUBLIC RELEASE'
-      expect(sidebar_release_block).not_to have_content 'PRIVATE RELEASE'
-      expect(sidebar_release_block).to have_content '1 more release'
+      expect(sidebar_release_block).to have_text 'PUBLIC RELEASE'
+      expect(sidebar_release_block).to have_no_text 'PRIVATE RELEASE'
+      expect(sidebar_release_block).to have_text '1 more release'
     end
   end
 end

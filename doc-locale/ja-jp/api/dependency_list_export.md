@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
 group: Security Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: プロジェクトまたはグループの依存関係のエクスポートファイルを生成およびダウンロードするには、依存関係リストエクスポートAPIを使用します。
 title: 依存関係リストエクスポートAPI
 ---

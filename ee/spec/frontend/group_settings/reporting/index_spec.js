@@ -28,8 +28,10 @@ describe('initSettingsForm', () => {
     wrapper = createWrapper(initSettingsForm());
   };
 
-  it('returns false when there is no app root', () => {
-    expect(initSettingsForm()).toBe(false);
+  describe('when there is no app root', () => {
+    it('returns false', () => {
+      expect(initSettingsForm()).toBe(false);
+    });
   });
 
   describe('when there is an app root', () => {

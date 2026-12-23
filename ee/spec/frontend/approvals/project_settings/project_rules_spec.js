@@ -100,10 +100,14 @@ describe('Approvals ProjectRules', () => {
       });
     });
 
-    it('when `false` renders branches', () => {
-      factory({ isBranchRulesEdit: false });
+    describe('when `false`', () => {
+      beforeEach(() => {
+        factory({ isBranchRulesEdit: false });
+      });
 
-      expect(findBranches().exists()).toBe(true);
+      it('renders branches', () => {
+        expect(findBranches().exists()).toBe(true);
+      });
     });
   });
 
@@ -122,7 +126,7 @@ describe('Approvals ProjectRules', () => {
 
       const userAddedRulesWrappers = userAddedRules.wrappers || userAddedRules;
 
-      const userAddedRulesMappedItems = [...userAddedRulesWrappers.map(getRowData)];
+      const userAddedRulesMappedItems = [...userAddedRulesWrappers.map((tr) => getRowData(tr))];
 
       expect(userAddedRulesMappedItems).toEqual(
         TEST_RULES.filter((_, index) => index !== 0).map((rule) => ({

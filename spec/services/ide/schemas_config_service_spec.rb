@@ -16,7 +16,7 @@ RSpec.describe Ide::SchemasConfigService, feature_category: :web_ide do
       end
     end
 
-    subject { described_class.new(project, user, filename: filename).execute }
+    subject(:execute_service) { described_class.new(project, user, filename: filename).execute }
 
     context 'when no predefined schema exists for the given filename', unless: Gitlab.ee? do
       it 'returns an empty object' do
@@ -31,7 +31,7 @@ RSpec.describe Ide::SchemasConfigService, feature_category: :web_ide do
 
       it 'uses predefined schema matches' do
         expect(Gitlab::HTTP).to receive(:get).with('https://json.schemastore.org/gitlab-ci')
-        expect(subject[:schema]['title']).to eq "Sample schema"
+        expect(execute_service[:schema]['title']).to eq "Sample schema"
       end
     end
   end

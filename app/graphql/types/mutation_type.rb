@@ -75,6 +75,7 @@ module Types
     mount_mutation Mutations::Import::SourceUsers::Reassign, experiment: { milestone: '17.2' }
     mount_mutation Mutations::Import::SourceUsers::ResendNotification, experiment: { milestone: '17.2' }
     mount_mutation Mutations::Import::SourceUsers::RetryFailedReassignment, experiment: { milestone: '18.11' }
+    mount_mutation Mutations::Import::SourceUsers::Revoke, experiment: { milestone: '19.5' }
     mount_mutation Mutations::IncidentManagement::TimelineEvent::Create, experiment: { milestone: '15.6' }
     mount_mutation Mutations::IncidentManagement::TimelineEvent::PromoteFromNote
     mount_mutation Mutations::IncidentManagement::TimelineEvent::Update
@@ -101,16 +102,23 @@ module Types
     mount_mutation Mutations::Members::Projects::BulkUpdate
     mount_mutation Mutations::MergeRequests::Accept
     mount_mutation Mutations::MergeRequests::Create
+    mount_mutation Mutations::MergeRequests::CSV::Export, experiment: { milestone: '19.6' }
     mount_mutation Mutations::MergeRequests::Update
     mount_mutation Mutations::MergeRequests::SetLabels
     mount_mutation Mutations::MergeRequests::SetLocked
     mount_mutation Mutations::MergeRequests::SetMilestone
     mount_mutation Mutations::MergeRequests::SetSubscription
     mount_mutation Mutations::MergeRequests::SetDraft, calls_gitaly: true
+    mount_mutation Mutations::MergeRequests::CreatePipeline, calls_gitaly: true
     mount_mutation Mutations::MergeRequests::SetAssignees
     mount_mutation Mutations::MergeRequests::SetReviewers, scopes: [:api, :ai_workflows]
     mount_mutation Mutations::MergeRequests::ReviewerRereview
     mount_mutation Mutations::MergeRequests::RequestChanges
+    mount_mutation Mutations::MergeRequests::ResolveConflicts, scopes: [:api, :ai_workflows], calls_gitaly: true,
+      experiment: { milestone: '19.6' }
+    mount_mutation Mutations::MergeRequests::SavedViews::Create, experiment: { milestone: '19.4' }
+    mount_mutation Mutations::MergeRequests::SavedViews::Update, experiment: { milestone: '19.4' }
+    mount_mutation Mutations::MergeRequests::SavedViews::Delete, experiment: { milestone: '19.4' }
     mount_mutation Mutations::MergeRequests::WorkItemRelations::Create
     mount_mutation Mutations::MergeRequests::WorkItemRelations::Destroy
     mount_mutation Mutations::Metrics::Dashboard::Annotations::Create, deprecated: {
@@ -125,7 +133,7 @@ module Types
     mount_mutation Mutations::Notes::Create::DiffNote, calls_gitaly: true
     mount_mutation Mutations::Notes::Create::LatestDiffNote, calls_gitaly: true, experiment: { milestone: '18.10' }
     mount_mutation Mutations::Notes::Create::ImageDiffNote, calls_gitaly: true
-    mount_mutation Mutations::Notes::Create::Discussion, calls_gitaly: true
+    mount_mutation Mutations::Notes::Create::Discussion, calls_gitaly: true, scopes: [:api, :ai_workflows]
     mount_mutation Mutations::Notes::Update::Note, scopes: [:api, :ai_workflows]
     mount_mutation Mutations::Notes::Update::ImageDiffNote
     mount_mutation Mutations::Notes::ConvertToThread
@@ -135,6 +143,8 @@ module Types
     mount_mutation Mutations::Organizations::Create, experiment: { milestone: '16.6' }
     mount_mutation Mutations::Organizations::Delete, experiment: { milestone: '19.1' }
     mount_mutation Mutations::Organizations::Update, experiment: { milestone: '16.7' }
+    mount_mutation Mutations::Organizations::OrganizationUsers::Create, experiment: { milestone: '19.3' }
+    mount_mutation Mutations::Organizations::OrganizationUsers::Delete, experiment: { milestone: '19.3' }
     mount_mutation Mutations::Organizations::OrganizationUsers::Update, experiment: { milestone: '17.5' }
     mount_mutation Mutations::Organizations::Restore, experiment: { milestone: '19.3' }
     mount_mutation Mutations::Projects::BlobsRemove, calls_gitaly: true, experiment: { milestone: '17.1' }
@@ -154,11 +164,14 @@ module Types
     mount_mutation Mutations::ReleaseAssetLinks::Update
     mount_mutation Mutations::ReleaseAssetLinks::Delete
     mount_mutation Mutations::Terraform::State::Delete
+    mount_mutation Mutations::Terraform::State::DeletePermanently, experiment: { milestone: '19.6' }
+    mount_mutation Mutations::Terraform::State::Restore, experiment: { milestone: '19.5' }
     mount_mutation Mutations::Terraform::State::Lock
     mount_mutation Mutations::Terraform::State::Unlock
     mount_mutation Mutations::Terraform::StateProtectionRule::Create, experiment: { milestone: '19.1' }
     mount_mutation Mutations::Terraform::StateProtectionRule::Delete, experiment: { milestone: '19.1' }
     mount_mutation Mutations::Terraform::StateProtectionRule::Update, experiment: { milestone: '18.11' }
+    mount_mutation Mutations::TimeTracking::TimelogCategory::Create, experiment: { milestone: '19.7' }
     mount_mutation Mutations::Timelogs::Create
     mount_mutation Mutations::Timelogs::Delete
     mount_mutation Mutations::Todos::Create
@@ -241,11 +254,12 @@ module Types
     mount_mutation Mutations::Groups::Transfer, experiment: { milestone: '19.3' }
     mount_mutation Mutations::Groups::Update
     mount_mutation Mutations::UserCallouts::Create
+    mount_mutation Mutations::Users::Callouts::Delete, experiment: { milestone: '19.6' }
     mount_mutation Mutations::Users::GroupCallouts::Create
     mount_mutation Mutations::UserPreferences::Update
     mount_mutation Mutations::Packages::Destroy
     mount_mutation Mutations::Packages::BulkDestroy,
-      extensions: [::Gitlab::Graphql::Limit::FieldCallCount => { limit: 1 }]
+      extensions: [{ ::Gitlab::Graphql::Limit::FieldCallCount => { limit: 1 } }]
     mount_mutation Mutations::Packages::DestroyFile
     mount_mutation Mutations::Packages::Protection::Rule::Create
     mount_mutation Mutations::Packages::Protection::Rule::Delete
@@ -297,6 +311,9 @@ module Types
     mount_mutation Mutations::BranchRules::Delete, experiment: { milestone: '16.9' }
     mount_mutation Mutations::Pages::Deployment::Delete, experiment: { milestone: '17.1' }
     mount_mutation Mutations::Pages::Deployment::Restore, experiment: { milestone: '17.1' }
+    mount_mutation Mutations::Wikis::WikiPageCreate, calls_gitaly: true, experiment: { milestone: '19.7' }
+    mount_mutation Mutations::Wikis::WikiPageUpdate, calls_gitaly: true, experiment: { milestone: '19.7' }
+    mount_mutation Mutations::Wikis::WikiPageDestroy, calls_gitaly: true, experiment: { milestone: '19.7' }
     mount_mutation Mutations::Wikis::WikiPageSubscribe, experiment: { milestone: '18.1' }
     mount_mutation Mutations::Users::PersonalAccessTokens::Create, experiment: { milestone: '18.7' }
     mount_mutation Mutations::Users::PersonalAccessTokens::Rotate, experiment: { milestone: '18.7' }

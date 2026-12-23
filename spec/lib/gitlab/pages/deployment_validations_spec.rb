@@ -19,15 +19,38 @@ RSpec.describe Gitlab::Pages::DeploymentValidations, :aggregate_failures, featur
 
   shared_examples "valid pages deployment" do
     specify do
-      expect(validations.valid?).to eq(true)
+      expect(validations.valid?).to be(true)
       expect(validations.errors.full_messages).to eq([])
     end
   end
 
   shared_examples "invalid pages deployment" do |message:|
     specify do
-      expect(validations.valid?).to eq(false)
+      expect(validations.valid?).to be(false)
       expect(validations.errors.full_messages).to include(message)
+    end
+  end
+
+  context "when pages is disabled for the project" do
+    before do
+      project.project_feature.update!(pages_access_level: ProjectFeature::DISABLED)
+    end
+
+    include_examples "invalid pages deployment",
+      message: _("GitLab Pages is disabled for this project")
+
+    it "only reports the pages disabled error" do
+      validations.valid?
+
+      expect(validations.errors.full_messages).to eq([_("GitLab Pages is disabled for this project")])
+    end
+
+    context "when the feature flag is disabled" do
+      before do
+        stub_feature_flags(fail_pages_deploy_when_pages_disabled: false)
+      end
+
+      include_examples "valid pages deployment"
     end
   end
 
@@ -52,6 +75,19 @@ RSpec.describe Gitlab::Pages::DeploymentValidations, :aggregate_failures, featur
         include_examples "invalid pages deployment",
           message: "missing artifacts metadata"
       end
+    end
+  end
+
+  describe "artifacts metadata reads" do
+    it "parses the publish path metadata only once across repeated validations" do
+      allow(build).to receive(:artifacts_metadata_entry).and_call_original
+      expect(build).to receive(:artifacts_metadata_entry)
+        .with("public/", recursive: true)
+        .once
+        .and_call_original
+
+      expect(validations.valid?).to be(true)
+      expect(validations.valid?).to be(true)
     end
   end
 
@@ -151,8 +187,7 @@ RSpec.describe Gitlab::Pages::DeploymentValidations, :aggregate_failures, featur
 
       context "and size is above the limit" do
         before do
-          allow(metadata_entry).to receive(:total_size).and_return(1.megabyte)
-          allow(metadata_entry).to receive(:entries).and_return([])
+          allow(metadata_entry).to receive_messages(total_size: 1.megabyte, entries: [])
         end
 
         include_examples "valid pages deployment"
@@ -166,8 +201,7 @@ RSpec.describe Gitlab::Pages::DeploymentValidations, :aggregate_failures, featur
 
       context "and size is below the limit" do
         before do
-          allow(metadata_entry).to receive(:total_size).and_return(1.megabyte)
-          allow(metadata_entry).to receive(:entries).and_return([])
+          allow(metadata_entry).to receive_messages(total_size: 1.megabyte, entries: [])
         end
 
         include_examples "valid pages deployment"
@@ -175,8 +209,7 @@ RSpec.describe Gitlab::Pages::DeploymentValidations, :aggregate_failures, featur
 
       context "and size is above the limit" do
         before do
-          allow(metadata_entry).to receive(:total_size).and_return(101.megabytes)
-          allow(metadata_entry).to receive(:entries).and_return([])
+          allow(metadata_entry).to receive_messages(total_size: 101.megabytes, entries: [])
         end
 
         include_examples "invalid pages deployment",
@@ -192,7 +225,7 @@ RSpec.describe Gitlab::Pages::DeploymentValidations, :aggregate_failures, featur
         :failed,
         pipeline: pipeline,
         ref: build.ref,
-        stage: "deploy",
+        ci_stage: create(:ci_stage, name: "deploy", pipeline: pipeline),
         name: "pages:deploy"
       )
     end

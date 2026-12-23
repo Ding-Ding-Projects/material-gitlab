@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe Gitlab::Insights::Validators::ConfigValidator, feature_category: :value_stream_management do
   subject(:validator) { described_class.new(config) }

@@ -90,12 +90,7 @@ module QA
       end
 
       # Override api_post_to method to add multipart request option
-      #
-      # @param [String] post_path
-      # @param [Hash] post_body
-      # @param [Hash] args
-      # @return [Hash]
-      def api_post_to(post_path, post_body, args = {})
+      def api_post_to(post_path, post_body, _args = {})
         super(post_path, post_body, { content_type: 'multipart/form-data' })
       end
 

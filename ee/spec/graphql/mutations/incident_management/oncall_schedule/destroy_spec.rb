@@ -23,7 +23,7 @@ RSpec.describe Mutations::IncidentManagement::OncallSchedule::Destroy, feature_c
         .resolve(**args)
     end
 
-    context 'user has access to project' do
+    context 'when user has access to project' do
       before_all do
         project.add_maintainer(current_user)
       end
@@ -39,9 +39,11 @@ RSpec.describe Mutations::IncidentManagement::OncallSchedule::Destroy, feature_c
 
       context 'when OncallSchedules::DestroyService responds with an error' do
         before do
-          allow_any_instance_of(::IncidentManagement::OncallSchedules::DestroyService)
-            .to receive(:execute)
-            .and_return(ServiceResponse.error(payload: { oncall_schedule: nil }, message: 'An error has occurred'))
+          allow_next_instance_of(::IncidentManagement::OncallSchedules::DestroyService) do |instance|
+            allow(instance).to receive(:execute)
+              .and_return(ServiceResponse.error(payload: { oncall_schedule: nil },
+                message: 'An error has occurred'))
+          end
         end
 
         it 'returns errors' do

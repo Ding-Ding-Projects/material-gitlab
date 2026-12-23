@@ -2,13 +2,13 @@
 
 require 'spec_helper'
 
-RSpec.describe IssuableActions do
-  let(:project) { double('project') }
-  let(:user) { double('user') }
-  let(:issuable) { double('issuable') }
+RSpec.describe IssuableActions, feature_category: :team_planning do
+  let(:project) { instance_double(Project) }
+  let(:user) { instance_double(User) }
+  let(:issuable) { instance_double(Issue) }
   let(:finder_params_for_issuable) { { project: project, target: issuable } }
   let(:notes_result) { [] }
-  let(:discussion_serializer) { double('discussion_serializer') }
+  let(:discussion_serializer) { instance_double(DiscussionSerializer) }
 
   let(:controller) do
     klass = Class.new do
@@ -35,7 +35,7 @@ RSpec.describe IssuableActions do
         }
       end
 
-      def prepare_notes_for_rendering(notes)
+      def prepare_notes_for_rendering(_notes)
         []
       end
 
@@ -53,10 +53,12 @@ RSpec.describe IssuableActions do
     end
 
     it 'instantiates and calls DiscussionsListService as expected' do
+      paginator = instance_double(Gitlab::Pagination::Keyset::Paginator, has_next_page?: false)
+
       expect(Issuable::DiscussionsListService).to receive(:new).with(
-        user, issuable, finder_params_for_issuable
+        user, issuable, finder_params_for_issuable, preload_duo_associations: true
       ).and_return(
-        double(execute: notes_result, paginator: double(has_next_page?: false))
+        instance_double(Issuable::DiscussionsListService, execute: notes_result, paginator: paginator)
       )
 
       expect(DiscussionSerializer).to receive(:new).and_return(discussion_serializer)

@@ -148,7 +148,79 @@ RSpec.describe SystemAccess::GroupSamlMicrosoftGroupSyncWorker, :aggregate_failu
                 stub_microsoft_groups(['Other Users'])
               end
 
-              it_behaves_like 'sync unavailable'
+              it 'removes subgroup memberships and reverts to the top-level default membership role' do
+                top_level_group.add_member(user, top_level_group_link_access_level)
+                group.add_member(user, group_link_access_level)
+
+                expect_sync_service_call(group_links: [], manage_group_ids: [group.id])
+                expect_metadata_logging_call({ added: 0, updated: 1, removed: 1 })
+
+                perform
+
+                expect(top_level_member_access_level).to eq(saml_provider.default_membership_role)
+                expect(group.member(user)).to be_nil
+              end
+
+              context 'when no top-level group link exists' do
+                before do
+                  SamlGroupLink.by_group_id(top_level_group.id).delete_all
+                end
+
+                context 'when a subgroup has a group link' do
+                  it 'removes the subgroup membership and leaves the top-level membership unchanged' do
+                    top_level_group.add_member(user, Gitlab::Access::DEVELOPER)
+                    group.add_member(user, group_link_access_level)
+
+                    expect_sync_service_call(group_links: [], manage_group_ids: [group.id])
+                    expect_metadata_logging_call({ added: 0, updated: 0, removed: 1 })
+
+                    perform
+
+                    expect(top_level_member_access_level).to eq(Gitlab::Access::DEVELOPER)
+                    expect(group.member(user)).to be_nil
+                  end
+                end
+
+                context 'when multiple subgroups have group links' do
+                  let_it_be(:other_group) { create(:group, parent: top_level_group) }
+                  let_it_be(:other_group_link_access_level) { Gitlab::Access::DEVELOPER }
+                  let_it_be(:other_group_link) do
+                    create(:saml_group_link,
+                      group: other_group,
+                      saml_group_name: 'Deployment Users',
+                      access_level: other_group_link_access_level
+                    )
+                  end
+
+                  before do
+                    stub_microsoft_groups(['Other Users', other_group_link.saml_group_name])
+                  end
+
+                  it 'removes the subgroup memberships for the missing groups' do
+                    top_level_group.add_member(user, Gitlab::Access::DEVELOPER)
+                    group.add_member(user, group_link_access_level)
+                    other_group.add_member(user, other_group_link_access_level)
+
+                    expect_sync_service_call(group_links: [other_group_link],
+                      manage_group_ids: [group.id, other_group.id])
+                    expect_metadata_logging_call({ added: 0, updated: 0, removed: 1 })
+
+                    perform
+
+                    expect(top_level_member_access_level).to eq(Gitlab::Access::DEVELOPER)
+                    expect(group.member(user)).to be_nil
+                    expect(other_group.member(user).access_level).to eq(other_group_link_access_level)
+                  end
+                end
+              end
+
+              context 'when the hierarchy has no group links' do
+                before do
+                  SamlGroupLink.by_group_id([top_level_group.id, group.id]).delete_all
+                end
+
+                it_behaves_like 'sync unavailable'
+              end
             end
 
             context 'when group links match' do
@@ -276,4 +348,7 @@ RSpec.describe SystemAccess::GroupSamlMicrosoftGroupSyncWorker, :aggregate_failu
       end
     end
   end
+
+  it_behaves_like 'worker with data consistency', described_class,
+    data_consistency: :sticky, feature_flag: :group_saml_group_sync_workers_load_balancing
 end

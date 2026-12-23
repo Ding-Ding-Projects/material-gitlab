@@ -82,6 +82,8 @@ RSpec.describe Geo::BlobReplicatorGenerator, feature_category: :geo_replication 
       content = read_migration('ee/db/geo/migrate', 'create_vulnerability_remediation_upload_registry')
       expect(content).to include('class CreateVulnerabilityRemediationUploadRegistry')
       expect(content).to include('create_table :vulnerability_remediation_upload_registry')
+      expect(content).to include('t.text :blob_path, limit: 1024')
+      expect(content).to include('t.text :uploader_class, limit: 255')
     end
 
     it 'generates the partition unique index migration before the states migration' do
@@ -168,6 +170,12 @@ RSpec.describe Geo::BlobReplicatorGenerator, feature_category: :geo_replication 
       end
     end
 
+    it 'generates a registry migration with blob_path but not uploader_class' do
+      content = read_migration('ee/db/geo/migrate', 'create_ci_secure_file_registry')
+      expect(content).to include('t.text :blob_path, limit: 1024')
+      expect(content).not_to include('uploader_class')
+    end
+
     it 'generates a standard replicator spec' do
       assert_file('ee/spec/replicators/geo/ci_secure_file_replicator_spec.rb') do |content|
         expect(content).to include("include_examples 'a blob replicator'")
@@ -196,8 +204,8 @@ RSpec.describe Geo::BlobReplicatorGenerator, feature_category: :geo_replication 
   context 'with multiple sharding keys' do
     before do
       run_generator %w[
-        ai_vectorizable_file_upload
-        --table-name=ai_vectorizable_file_uploads
+        import_export_upload_upload
+        --table-name=import_export_upload_uploads
         --sharding-key namespace_id project_id
         --milestone=18.11
         --upload-partition
@@ -205,19 +213,19 @@ RSpec.describe Geo::BlobReplicatorGenerator, feature_category: :geo_replication 
     end
 
     it 'adds a column, index and FK per key plus a multi-column not-null constraint' do
-      content = read_migration('db/migrate', 'create_ai_vectorizable_file_upload_states')
+      content = read_migration('db/migrate', 'create_import_export_upload_upload_states')
       expect(content).to include('t.bigint :namespace_id')
       expect(content).to include('t.bigint :project_id')
-      expect(content).to include('add_concurrent_foreign_key :ai_vectorizable_file_upload_states, :namespaces')
-      expect(content).to include('add_concurrent_foreign_key :ai_vectorizable_file_upload_states, :projects')
+      expect(content).to include('add_concurrent_foreign_key :import_export_upload_upload_states, :namespaces')
+      expect(content).to include('add_concurrent_foreign_key :import_export_upload_upload_states, :projects')
       expect(content).to include(
-        'add_multi_column_not_null_constraint(:ai_vectorizable_file_upload_states, :namespace_id, :project_id)'
+        'add_multi_column_not_null_constraint(:import_export_upload_upload_states, :namespace_id, :project_id)'
       )
     end
 
     it 'generates one sharding-key trigger migration per key' do
       %w[namespace_id project_id].each do |key|
-        content = read_migration('db/migrate', "add_ai_vectorizable_file_upload_states_#{key}_sharding_key_trigger")
+        content = read_migration('db/migrate', "add_import_export_upload_upload_states_#{key}_sharding_key_trigger")
         expect(content).to include("sharding_key: :#{key}")
       end
     end
@@ -315,7 +323,6 @@ RSpec.describe Geo::BlobReplicatorGenerator, feature_category: :geo_replication 
         field :something_else, null: true
         field :verification_max_capacity, GraphQL::Types::Int, null: true, description: 'x'
       RUBY
-      write_stub('config/authz/graphql/authorization_todo.txt', "type:AaaRegistry\ntype:ZzzRegistry\n")
       write_stub('config/initializers_before_autoloader/000_inflections.rb',
         "    packages_helm_metadata_cache_registry\n")
       write_stub('ee/spec/support/shared_contexts/graphql/geo/registries_shared_context.rb', <<~RUBY)
@@ -409,13 +416,6 @@ RSpec.describe Geo::BlobReplicatorGenerator, feature_category: :geo_replication 
       )
       expect(read('ee/spec/support/shared_contexts/graphql/geo/registries_shared_context.rb')).to match(
         %r{Geo::ContainerRepositoryRegistry.*\n\s*Geo::VulnerabilityRemediationUploadRegistry.*\n\s*end}
-      )
-    end
-
-    it 'inserts the authorization todo entry in sorted order' do
-      todo = read('config/authz/graphql/authorization_todo.txt')
-      expect(todo).to match(
-        /type:AaaRegistry\ntype:VulnerabilityRemediationUploadRegistry\ntype:ZzzRegistry/
       )
     end
 

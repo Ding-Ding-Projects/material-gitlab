@@ -5,6 +5,7 @@ module QA
     'Software Supply Chain Security',
     :requires_admin,
     :skip_live_env, # We need to enable local requests to use a local mock streaming server
+    :skip_dedicated,
     feature_category: :compliance_management
   ) do
     describe 'Instance audit event streaming' do
@@ -53,21 +54,14 @@ module QA
         include_examples 'streamed events', 'group_created', 'Group'
       end
 
-      context 'when a project is created', quarantine: {
-        type: :investigating,
-        issue: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/24034'
-      } do
-        # Create a group first so its audit event is streamed before we check for the create project event
+      context 'when a project is created' do
         let!(:group) { create(:group) }
         let(:entity_path) { create(:project, group: group).full_path }
 
         include_examples 'streamed events', 'project_created', 'Project'
       end
 
-      context 'when a user is created', quarantine: {
-        type: :investigating,
-        issue: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/24034'
-      } do
+      context 'when a user is created' do
         let(:entity_path) { create(:user).username }
 
         include_examples 'streamed events', 'user_created', 'User'

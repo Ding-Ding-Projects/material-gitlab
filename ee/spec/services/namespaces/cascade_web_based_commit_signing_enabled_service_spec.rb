@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Namespaces::CascadeWebBasedCommitSigningEnabledService, type: :service, feature_category: :source_code_management do
+RSpec.describe Namespaces::CascadeWebBasedCommitSigningEnabledService, feature_category: :source_code_management do
   let_it_be_with_refind(:group) { create(:group) }
   let_it_be_with_refind(:subgroup) { create(:group, parent: group) }
   let_it_be_with_refind(:project) { create(:project, group: group) }

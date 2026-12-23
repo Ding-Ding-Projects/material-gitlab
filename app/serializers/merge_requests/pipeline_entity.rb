@@ -38,7 +38,7 @@ class MergeRequests::PipelineEntity < Grape::Entity
       project = pipeline.project
       rel = pipeline.downloadable_artifacts_in_self_and_project_descendants
 
-      allowed_to_read_artifacts = rel.select { |artifact| can?(request.current_user, :read_job_artifacts, artifact) }
+      allowed_to_read_artifacts = Ability.filter_allowed(request.current_user, :read_job_artifacts, rel)
 
       BuildArtifactEntity.represent(allowed_to_read_artifacts, options.merge(project: project))
     end

@@ -83,6 +83,16 @@ RSpec.describe Gitlab::Access, feature_category: :permissions do
     end
   end
 
+  describe '.values_with_minimal_access' do
+    it 'includes MINIMAL_ACCESS in EE' do
+      expect(described_class.values_with_minimal_access).to include(Gitlab::Access::MINIMAL_ACCESS)
+    end
+
+    it 'includes all standard access level values' do
+      expect(described_class.values_with_minimal_access).to include(*described_class.all_values)
+    end
+  end
+
   describe '.options_with_minimal_access' do
     it 'returns the hash of roles with Owner' do
       expected_result = {

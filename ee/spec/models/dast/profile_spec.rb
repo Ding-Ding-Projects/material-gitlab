@@ -80,7 +80,7 @@ RSpec.describe Dast::Profile, :dynamic_analysis,
       end
     end
 
-    context 'when a branch_name is specified but the project does not have a respository' do
+    context 'when a branch_name is specified but the branch does not exist' do
       let_it_be(:project) { create(:project, :repository) }
 
       subject { build(:dast_profile, project: project, branch_name: SecureRandom.hex) }

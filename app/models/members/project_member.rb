@@ -64,22 +64,20 @@ class ProjectMember < Member
 
   override :access_level_inclusion
   def access_level_inclusion
-    unless access_level.in?(Gitlab::Access.all_values)
-      errors.add(:access_level, "is not included in the list")
-    end
+    errors.add(:access_level, "is not included in the list") unless access_level.in?(Gitlab::Access.all_values)
   end
 
   # This method is overridden in the test environment, see stubbed_member.rb
   override :refresh_member_authorized_projects
   def refresh_member_authorized_projects
     return unless user
+    return if Authz::ProjectAuthorizations::RefreshEvent.replaces_sidekiq?(:projects)
 
     execute_project_authorizations_refresh
 
+    # Low-priority safety net for the specialized refresh above, to catch
+    # authorizations it may have missed.
     # rubocop:disable CodeReuse/ServiceClass
-    # Until we compare the inconsistency rates of the new, specialized service and
-    # the old approach, we still run AuthorizedProjectsWorker
-    # but with some delay and lower urgency as a safety net.
     UserProjectAccessChangedService.new(user_id)
                                    .execute(priority: UserProjectAccessChangedService::LOW_PRIORITY)
     # rubocop:enable CodeReuse/ServiceClass
@@ -99,9 +97,9 @@ class ProjectMember < Member
   override :post_destroy_member_hook
   def post_destroy_member_hook
     if expired?
-      event_service.expired_leave_project(self.project, self.user)
+      event_service.expired_leave_project(project, user)
     else
-      event_service.leave_project(self.project, self.user)
+      event_service.leave_project(project, user)
     end
 
     super

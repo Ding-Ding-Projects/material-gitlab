@@ -1,8 +1,7 @@
 import { defaultAreaOpacity } from '@gitlab/ui/src/utils/charts/config';
-import dateFormat, { masks } from '~/lib/dateformat';
+import { masks } from '~/lib/dateformat';
 import {
   nDaysBefore,
-  getStartOfDay,
   getCurrentUtcDate,
   nWeeksBefore,
   nYearsBefore,
@@ -26,16 +25,13 @@ const SAME_DAY_OFFSET = 1;
 
 export const LAST_30_DAYS = nDaysBefore(TODAY, 30 - SAME_DAY_OFFSET, { utc: true });
 
+// VSA and the DORA dashboard only show the last 2 years.
+export const DATE_RANGE_MIN_DATE = nDaysBefore(TODAY, 730, { utc: true });
+
 const lastXDays = __('Last %{days} days');
 const lastWeek = nWeeksBefore(TODAY, 1, { utc: true });
 const last90Days = nDaysBefore(TODAY, 90 - SAME_DAY_OFFSET, { utc: true });
 const last180Days = nDaysBefore(TODAY, 180 - SAME_DAY_OFFSET, { utc: true });
-
-const startOfToday = getStartOfDay(new Date(), { utc: true });
-const formatDateParam = (d) => dateFormat(d, dateFormats.isoDate, true);
-const mrStartDate = formatDateParam(nDaysBefore(startOfToday, DATE_RANGE_LIMIT, { utc: true }));
-const mrEndDate = formatDateParam(startOfToday);
-const mrProjectLink = `-/analytics/dashboards/merge_request_analytics?date_range_option=custom&start_date=${mrStartDate}&end_date=${mrEndDate}`;
 
 export const DATE_RANGE_CUSTOM_VALUE = 'custom';
 export const DATE_RANGE_LAST_30_DAYS_VALUE = 'last_30_days';
@@ -92,7 +88,7 @@ export const UNITS = {
 };
 
 export const NUMBER_OF_DAYS_SELECTED = (numDays) => {
-  return n__('1 day selected', '%d days selected', numDays);
+  return n__('%d day selected', '%d days selected', numDays);
 };
 
 export const ISSUES_COMPLETED_TYPE = 'issues_completed';
@@ -230,8 +226,6 @@ export const VALUE_STREAM_METRIC_TILE_METADATA = {
     description: s__(
       'ValueStreamAnalytics|Average number of deployments to production per day. This metric measures how often value is delivered to end users.',
     ),
-    groupLink: '-/analytics/dashboards/dora_metrics',
-    projectLink: '-/analytics/dashboards/dora_metrics',
     docsLink: helpPagePath('user/analytics/dora_metrics', { anchor: 'deployment-frequency' }),
   },
   [DORA_METRICS.LEAD_TIME_FOR_CHANGES]: {
@@ -240,8 +234,6 @@ export const VALUE_STREAM_METRIC_TILE_METADATA = {
     description: s__(
       'ValueStreamAnalytics|The time to successfully deliver a commit into production. This metric reflects the efficiency of CI/CD pipelines.',
     ),
-    groupLink: '-/analytics/dashboards/dora_metrics',
-    projectLink: '-/analytics/dashboards/dora_metrics',
     docsLink: helpPagePath('user/analytics/dora_metrics', { anchor: 'lead-time-for-changes' }),
   },
   [DORA_METRICS.TIME_TO_RESTORE_SERVICE]: {
@@ -250,8 +242,6 @@ export const VALUE_STREAM_METRIC_TILE_METADATA = {
     description: s__(
       'ValueStreamAnalytics|The time it takes an organization to recover from a failure in production.',
     ),
-    groupLink: '-/analytics/dashboards/dora_metrics',
-    projectLink: '-/analytics/dashboards/dora_metrics',
     docsLink: helpPagePath('user/analytics/dora_metrics', { anchor: 'time-to-restore-service' }),
   },
   [DORA_METRICS.CHANGE_FAILURE_RATE]: {
@@ -259,16 +249,12 @@ export const VALUE_STREAM_METRIC_TILE_METADATA = {
     description: s__(
       'ValueStreamAnalytics|Percentage of deployments that cause an incident in production.',
     ),
-    groupLink: '-/analytics/dashboards/dora_metrics',
-    projectLink: '-/analytics/dashboards/dora_metrics',
     docsLink: helpPagePath('user/analytics/dora_metrics', { anchor: 'change-failure-rate' }),
     unit: UNITS.PERCENT,
   },
   [FLOW_METRICS.LEAD_TIME]: {
     label: s__('DORA4Metrics|Lead time'),
     description: s__('ValueStreamAnalytics|Median time from issue created to issue closed.'),
-    groupLink: '-/analytics/value_stream_analytics',
-    projectLink: '-/value_stream_analytics',
     docsLink: helpPagePath('user/group/value_stream_analytics/_index', {
       anchor: 'lifecycle-metrics',
     }),
@@ -279,8 +265,6 @@ export const VALUE_STREAM_METRIC_TILE_METADATA = {
     description: s__(
       'ValueStreamAnalytics|Median time between when an issue is first referenced in the commit message of a merge request and when that referenced issue is closed.',
     ),
-    groupLink: '-/analytics/value_stream_analytics',
-    projectLink: '-/value_stream_analytics',
     docsLink: helpPagePath('user/group/value_stream_analytics/_index', {
       anchor: 'lifecycle-metrics',
     }),
@@ -290,8 +274,6 @@ export const VALUE_STREAM_METRIC_TILE_METADATA = {
     label: s__('DORA4Metrics|New issues'),
     unit: UNITS.COUNT,
     description: s__('ValueStreamAnalytics|Number of new issues created.'),
-    groupLink: '-/issues_analytics',
-    projectLink: '-/analytics/issues_analytics',
     docsLink: helpPagePath('user/group/issues_analytics/_index'),
   },
   [FLOW_METRICS.COMMITS]: {
@@ -303,8 +285,6 @@ export const VALUE_STREAM_METRIC_TILE_METADATA = {
     label: s__('DORA4Metrics|Deploys'),
     unit: UNITS.COUNT,
     description: s__('ValueStreamAnalytics|Total number of deploys to production.'),
-    groupLink: '-/analytics/productivity_analytics',
-    projectLink: mrProjectLink,
     docsLink: helpPagePath('user/analytics/merge_request_analytics'),
   },
 };
@@ -314,32 +294,22 @@ export const PIPELINE_ANALYTICS_METRIC_METADATA = {
     description: s__(
       'CICDAnalytics|The total number of pipelines that have run in the selected time period.',
     ),
-    groupLink: '',
-    projectLink: '-/pipelines/charts',
     docsLink: helpPagePath('user/analytics/ci_cd_analytics#pipeline-metrics'),
   },
   [PIPELINE_ANALYTICS_METRICS.SUCCESS_RATE]: {
     description: s__('CICDAnalytics|The percentage of pipelines that completed successfully.'),
-    groupLink: '',
-    projectLink: '-/pipelines/charts',
     docsLink: helpPagePath('user/analytics/ci_cd_analytics#pipeline-metrics'),
   },
   [PIPELINE_ANALYTICS_METRICS.FAILURE_RATE]: {
     description: s__('CICDAnalytics|The percentage of pipelines that failed.'),
-    groupLink: '',
-    projectLink: '-/pipelines/charts',
     docsLink: helpPagePath('user/analytics/ci_cd_analytics#pipeline-metrics'),
   },
   [PIPELINE_ANALYTICS_METRICS.OTHER_RATE]: {
     description: s__('CICDAnalytics|The percentage of pipelines that were skipped or canceled.'),
-    groupLink: '',
-    projectLink: '-/pipelines/charts',
     docsLink: helpPagePath('user/analytics/ci_cd_analytics#pipeline-metrics'),
   },
   [PIPELINE_ANALYTICS_METRICS.MEDIAN]: {
     description: s__('CICDAnalytics|The median time it takes for pipelines to complete.'),
-    groupLink: '',
-    projectLink: '-/pipelines/charts',
     docsLink: helpPagePath('user/analytics/ci_cd_analytics#pipeline-metrics'),
   },
 };
@@ -348,14 +318,10 @@ export const VALUE_STREAM_METRIC_METADATA = {
   ...VALUE_STREAM_METRIC_TILE_METADATA,
   [FLOW_METRICS.ISSUES_COMPLETED]: {
     description: s__('ValueStreamAnalytics|Number of issues closed by month.'),
-    groupLink: '-/issues_analytics',
-    projectLink: '-/analytics/issues_analytics',
     docsLink: helpPagePath('user/group/issues_analytics/_index'),
   },
   [CONTRIBUTOR_METRICS.COUNT]: {
     description: s__('ValueStreamAnalytics|Number of monthly unique users with contributions.'),
-    groupLink: '-/contribution_analytics',
-    projectLink: '-/graphs/master?ref_type=heads',
     docsLink: helpPagePath('user/profile/contributions_calendar.html', {
       anchor: 'user-contribution-events',
     }),
@@ -364,20 +330,14 @@ export const VALUE_STREAM_METRIC_METADATA = {
     description: s__(
       'ValueStreamAnalytics|Number of critical vulnerabilities identified per month.',
     ),
-    groupLink: '-/security/vulnerabilities?severity=CRITICAL',
-    projectLink: '-/security/vulnerability_report?severity=CRITICAL',
     docsLink: helpPagePath('user/application_security/vulnerabilities/severities.html'),
   },
   [VULNERABILITY_METRICS.HIGH]: {
     description: s__('ValueStreamAnalytics|High vulnerabilities over time.'),
-    groupLink: '-/security/vulnerabilities?severity=HIGH',
-    projectLink: '-/security/vulnerability_report?severity=HIGH',
     docsLink: helpPagePath('user/application_security/vulnerabilities/severities.html'),
   },
   [MERGE_REQUEST_METRICS.THROUGHPUT]: {
     description: s__('ValueStreamAnalytics|Number of merge requests merged by month.'),
-    groupLink: '-/analytics/productivity_analytics',
-    projectLink: mrProjectLink,
     docsLink: helpPagePath('user/analytics/merge_request_analytics', {
       anchor: 'view-the-number-of-merge-requests-in-a-date-range',
     }),
@@ -386,14 +346,10 @@ export const VALUE_STREAM_METRIC_METADATA = {
     description: s__(
       'ValueStreamAnalytics|Median time between merge request created and merge request merged.',
     ),
-    groupLink: '-/analytics/productivity_analytics',
-    projectLink: mrProjectLink,
     docsLink: helpPagePath('user/analytics/merge_request_analytics'),
   },
   [AI_METRICS.CODE_SUGGESTIONS_USERS_COUNT]: {
     description: s__('AiImpactAnalytics|Number of users who used Code Suggestions.'),
-    groupLink: '',
-    projectLink: '',
     docsLink: helpPagePath('user/project/repository/code_suggestions/_index', {
       anchor: 'use-code-suggestions',
     }),
@@ -402,22 +358,16 @@ export const VALUE_STREAM_METRIC_METADATA = {
     description: s__(
       'AiImpactAnalytics|Code Suggestions accepted out of total Code Suggestions generated.',
     ),
-    groupLink: '',
-    projectLink: '',
     docsLink: helpPagePath('user/project/repository/code_suggestions/_index', {
       anchor: 'use-code-suggestions',
     }),
   },
   [AI_METRICS.DUO_CHAT_USERS_COUNT]: {
     description: s__('AiImpactAnalytics|Number of users who used Duo Chat (non-agentic).'),
-    groupLink: '',
-    projectLink: '',
     docsLink: helpPagePath('user/gitlab_duo_chat/_index'),
   },
   [AI_METRICS.DUO_RCA_USERS_COUNT]: {
     description: s__('AiImpactAnalytics|Number of users who used Root Cause Analysis.'),
-    groupLink: '',
-    projectLink: '',
     docsLink: helpPagePath('user/gitlab_duo/use_cases', {
       anchor: 'root-cause-analysis-use-cases',
     }),
@@ -426,36 +376,26 @@ export const VALUE_STREAM_METRIC_METADATA = {
     description: s__(
       'AiImpactAnalytics|Number of users who used at least one GitLab Duo or GitLab Duo Agent Platform feature.',
     ),
-    groupLink: '',
-    projectLink: '',
     docsLink: helpPagePath('user/gitlab_duo/feature_summary'),
   },
   [AI_METRICS.DUO_REVIEW_REQUESTS_COUNT]: {
     description: s__('AiImpactAnalytics|Number of Duo Code Review requests.'),
-    groupLink: '',
-    projectLink: '',
     docsLink: helpPagePath('user/gitlab_duo/feature_summary'),
   },
   [AI_METRICS.DUO_REVIEW_COMMENT_COUNT]: {
     description: s__('AiImpactAnalytics|Number of Duo Code Review comments.'),
-    groupLink: '',
-    projectLink: '',
     docsLink: helpPagePath('user/gitlab_duo/feature_summary'),
   },
   [AI_METRICS.DUO_AGENT_PLATFORM_CHATS]: {
     description: s__(
       'AiImpactAnalytics|Number of chat sessions initiated through GitLab Duo Agent Platform.',
     ),
-    groupLink: '',
-    projectLink: '',
     docsLink: helpPagePath('user/gitlab_duo/feature_summary'),
   },
   [AI_METRICS.DUO_AGENT_PLATFORM_FLOWS]: {
     description: s__(
       'AiImpactAnalytics|Number of agent flows (excluding chats) executed through GitLab Duo Agent Platform.',
     ),
-    groupLink: '',
-    projectLink: '',
     docsLink: helpPagePath('user/gitlab_duo/feature_summary'),
   },
   ...PIPELINE_ANALYTICS_METRIC_METADATA,
@@ -557,3 +497,11 @@ export const AREA_CHART_SERIES_OPTIONS = {
   areaStyle: { opacity: defaultAreaOpacity },
   type: 'line',
 };
+
+// Panel state variants rendered by panel_state.vue in place of a panel body.
+export const PANEL_STATE_NO_DATA = 'no-data';
+export const PANEL_STATE_NO_ACCESS = 'no-access';
+export const PANEL_STATE_NOT_CONFIGURED = 'not-configured';
+export const PANEL_STATE_UNAVAILABLE = 'unavailable';
+export const PANEL_STATE_ERROR = 'error';
+export const PANEL_STATE_ERROR_NO_RETRY = 'error-no-retry';

@@ -216,6 +216,79 @@ RSpec.describe Gitlab::PrinciplesDistiller::Sync::Manifest do
         expect { manifest.load }.not_to raise_error
       end
     end
+
+    # The publisher force-pushes its own tooling and metadata branches, so a team branch with the same suffix would be
+    # overwritten.
+    context 'when an explicit team_slug is reserved' do
+      let(:slug) { 'metadata' }
+      let(:manifest_yaml) do
+        <<~YAML
+          principles:
+            qa:
+              owner_team: '@org/qa'
+              team_slug: '#{slug}'
+              sources:
+                - path: doc/qa.md
+        YAML
+      end
+
+      it 'aborts naming the principle' do
+        expect { manifest.load }
+          .to raise_error(SystemExit)
+          .and output(/reserved branch suffix.*: qa/m).to_stderr
+      end
+
+      context 'when the slug normalizes to a reserved suffix' do
+        let(:slug) { ' Tooling! ' }
+
+        it 'rejects the normalized collision' do
+          expect { manifest.load }
+            .to raise_error(SystemExit)
+            .and output(/reserved branch suffix.*: qa/m).to_stderr
+        end
+      end
+    end
+
+    context 'when a derived team_slug is reserved' do
+      let(:manifest_yaml) do
+        <<~YAML
+          principles:
+            ci:
+              owner_team: '@org/tooling'
+              sources:
+                - path: doc/ci.md
+        YAML
+      end
+
+      it 'aborts naming the principle' do
+        expect { manifest.load }
+          .to raise_error(SystemExit)
+          .and output(/reserved branch suffix.*: ci/m).to_stderr
+      end
+    end
+
+    context 'when a shared owner has a safe explicit slug on one principle' do
+      let(:manifest_yaml) do
+        <<~YAML
+          principles:
+            ci:
+              owner_team: '@org/tooling'
+              sources:
+                - path: doc/ci.md
+            qa:
+              owner_team: '@org/tooling'
+              team_slug: developer-tooling
+              sources:
+                - path: doc/qa.md
+        YAML
+      end
+
+      it 'accepts the shared branch slug', :aggregate_failures do
+        expect { manifest.load }.not_to raise_error
+
+        expect(manifest.team_slug('@org/tooling')).to eq('developer-tooling')
+      end
+    end
   end
 
   describe '.source_file_exists?' do
@@ -245,6 +318,38 @@ RSpec.describe Gitlab::PrinciplesDistiller::Sync::Manifest do
 
     context 'when neither the file nor an _index.md exists' do
       it { expect(manifest.source_file_exists?('doc/missing.md')).to be(false) }
+    end
+  end
+
+  describe '.resolve_source_path' do
+    subject(:resolved_path) { manifest.resolve_source_path(path) }
+
+    let(:path) { 'doc/backend.md' }
+
+    before do
+      Gitlab::PrinciplesDistiller::Workspace.path = tmpdir
+    end
+
+    context 'when the declared file exists' do
+      before do
+        FileUtils.mkdir_p(File.join(tmpdir, 'doc'))
+        File.write(File.join(tmpdir, path), 'content')
+      end
+
+      it { is_expected.to eq(path) }
+    end
+
+    context 'when the file was converted to a directory with an _index.md' do
+      before do
+        FileUtils.mkdir_p(File.join(tmpdir, 'doc', 'backend'))
+        File.write(File.join(tmpdir, 'doc', 'backend', '_index.md'), 'content')
+      end
+
+      it { is_expected.to eq('doc/backend/_index.md') }
+    end
+
+    context 'when neither path exists' do
+      it { is_expected.to be_nil }
     end
   end
 
@@ -567,6 +672,46 @@ RSpec.describe Gitlab::PrinciplesDistiller::Sync::Manifest do
     end
   end
 
+  describe '.prior_distillation_sha' do
+    subject(:prior_sha) { manifest.prior_distillation_sha('qa') }
+
+    let(:principles_dir) { File.join(tmpdir, '.ai', 'principles', 'distilled') }
+    let(:principle_path) { File.join(principles_dir, 'qa.md') }
+
+    before do
+      Gitlab::PrinciplesDistiller::Workspace.path = tmpdir
+      FileUtils.mkdir_p(principles_dir)
+    end
+
+    context 'when the distilled file has a recorded SHA' do
+      before do
+        File.write(principle_path, "---\ndistilled_at_sha: abc123\n---\n# QA")
+      end
+
+      it { is_expected.to eq('abc123') }
+    end
+
+    context 'when the distilled file is missing' do
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the distilled file has no frontmatter' do
+      before do
+        File.write(principle_path, '# QA')
+      end
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the frontmatter has no recorded SHA' do
+      before do
+        File.write(principle_path, "---\nsource_checksum: abc123\n---\n# QA")
+      end
+
+      it { is_expected.to be_nil }
+    end
+  end
+
   describe '.new_sources_for' do
     let(:config) { { 'sources' => [{ 'path' => 'doc/old.md' }, { 'path' => 'doc/new.md' }] } }
 
@@ -660,7 +805,6 @@ RSpec.describe Gitlab::PrinciplesDistiller::Sync::Manifest do
     before do
       Gitlab::PrinciplesDistiller::Workspace.path = tmpdir
       File.write(File.join(tmpdir, 'AGENTS.md'), agents_md_content)
-      File.write(File.join(tmpdir, 'CLAUDE.md'), agents_md_content)
     end
 
     it 'replaces the generated section with grouped principles' do
@@ -692,12 +836,11 @@ RSpec.describe Gitlab::PrinciplesDistiller::Sync::Manifest do
       expect(database_pos).to be < backend_pos
     end
 
-    it 'keeps CLAUDE.md identical to AGENTS.md' do
+    it 'does not write CLAUDE.md' do
       manifest.data = manifest_data
       manifest.generate_agents_md_context_loading
 
-      expect(File.read(File.join(tmpdir, 'AGENTS.md')))
-        .to eq(File.read(File.join(tmpdir, 'CLAUDE.md')))
+      expect(File.exist?(File.join(tmpdir, 'CLAUDE.md'))).to be(false)
     end
 
     it 'does nothing when AGENTS.md does not exist' do
@@ -1312,7 +1455,7 @@ RSpec.describe Gitlab::PrinciplesDistiller::Sync::Manifest do
           # >>> generated: documentation — gitlab-ai-principles-distiller (from .ai/principles/manifest.yml; do not edit)
           # distilled_at_sha: recorded
           # source_checksum: recorded
-          - name: Documentation
+          - name: "AI Distilled Principles: Documentation"
             fileFilters:
               - "doc/**/*.md"
             instructions: |
@@ -1362,6 +1505,13 @@ RSpec.describe Gitlab::PrinciplesDistiller::Sync::Manifest do
       expect(result.failing).to eq([])
       expect(result.pending).to eq([])
       expect(result).to be_clean
+    end
+
+    it 'reports the principle under stale when the group name lacks the prefix, even with current directives' do
+      write_distilled(sha: 'recorded', checksum: 'recorded')
+      File.write(duo_path, File.read(duo_path).sub('"AI Distilled Principles: Documentation"', 'Documentation'))
+
+      expect(manifest.problematic_duo_review_instructions.stale).to eq(['documentation'])
     end
 
     it 'classifies a fence as pending (not failing) when it is seeded but not yet distilled' do

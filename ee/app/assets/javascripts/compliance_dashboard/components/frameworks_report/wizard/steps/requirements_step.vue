@@ -10,10 +10,6 @@ export default {
       type: Array,
       required: true,
     },
-    isNewFramework: {
-      type: Boolean,
-      required: true,
-    },
     isInherited: {
       type: Boolean,
       required: false,
@@ -33,7 +29,6 @@ export default {
 <template>
   <requirements-section
     :requirements="requirements"
-    :is-new-framework="isNewFramework"
     :is-inherited="isInherited"
     :readonly="readonly"
     @[$options.requirementEvents.create]="$emit($options.requirementEvents.create, $event)"

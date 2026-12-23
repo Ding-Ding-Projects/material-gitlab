@@ -30,16 +30,24 @@ describe('SecurityNavItem', () => {
       expect(findReportListItem().text()).toBe('Security scan');
     });
 
-    it('passes isLoading true when isLoadingScans is true', () => {
-      createComponent({ provide: { isLoadingScans: true } });
+    describe('when isLoadingScans is true', () => {
+      beforeEach(() => {
+        createComponent({ provide: { isLoadingScans: true } });
+      });
 
-      expect(findReportListItem().props('isLoading')).toBe(true);
+      it('passes isLoading true', () => {
+        expect(findReportListItem().props('isLoading')).toBe(true);
+      });
     });
 
-    it('passes isLoading false when isLoadingScans is false', () => {
-      createComponent();
+    describe('when isLoadingScans is false', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findReportListItem().props('isLoading')).toBe(false);
+      it('passes isLoading false', () => {
+        expect(findReportListItem().props('isLoading')).toBe(false);
+      });
     });
   });
 

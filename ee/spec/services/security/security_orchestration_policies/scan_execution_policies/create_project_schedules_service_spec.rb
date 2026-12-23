@@ -46,6 +46,14 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ScanExecutionPolicies::C
       it 'creates a project schedule for each rule schedule' do
         expect { execute }.to change { Security::ScanExecutionProjectSchedule.count }.by(2)
       end
+
+      it 'loads the shared policy configuration once', :aggregate_failures do
+        recorder = ActiveRecord::QueryRecorder.new { execute }
+
+        configuration_queries = recorder.log.grep(/FROM "security_orchestration_policy_configurations"/)
+
+        expect(configuration_queries.size).to eq(1)
+      end
     end
 
     context 'when project schedules already exist' do

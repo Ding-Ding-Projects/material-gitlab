@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# rubocop:disable Gitlab/NoCodeCoverageComment -- see perform_doctor_checks/check_parity.rb for
-# explanation of :nocov: on rightward assignment lines (SimpleCov #1033).
+# rubocop:disable Gitlab/NoCodeCoverageComment -- see perform_doctor_checks/check_ai_references.rb for
+# explanation of simplecov:disable on rightward assignment lines (SimpleCov #1033).
 
 module AiHarness
   module Doctor
@@ -10,9 +10,9 @@ module AiHarness
         # @param message [Gitlab::Fp::Message] the err message
         # @return [void]
         def self.print(message)
-          # :nocov:
+          # simplecov:disable
           message.content => { stderr_text: String => output }
-          # :nocov:
+          # simplecov:enable
           $stderr.print(output) # rubocop:disable Gitlab/DirectStdio -- CLI script, must write to stderr
           nil
         end

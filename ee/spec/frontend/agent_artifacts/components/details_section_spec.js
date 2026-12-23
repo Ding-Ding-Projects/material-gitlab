@@ -50,6 +50,17 @@ describe('DetailsSection', () => {
     });
   });
 
+  describe('with an ip_address key', () => {
+    beforeEach(() => {
+      createComponent({ ip_address: '192.0.2.10' });
+    });
+
+    it('labels it IP address', () => {
+      expect(fieldLabels()).toEqual(['IP address']);
+      expect(fieldValue('IP address')).toBe('192.0.2.10');
+    });
+  });
+
   describe('with an object-valued key', () => {
     beforeEach(() => {
       createComponent({
@@ -132,6 +143,27 @@ describe('DetailsSection', () => {
       expect(findBlock(key).exists()).toBe(true);
       expect(findAttributeList().exists()).toBe(false);
       expect(findBlock(key).findComponent(CollapsibleText).props('text')).toBe(value);
+    });
+  });
+
+  describe('human_author_* keys', () => {
+    beforeEach(() => {
+      createComponent({
+        status: 'finished',
+        human_author_id: '99',
+        human_author_name: 'Human User',
+        human_author_username: 'human_user',
+      });
+    });
+
+    it('filters out human_author_id, human_author_name, and human_author_username', () => {
+      expect(fieldLabels()).not.toContain('Human author id');
+      expect(fieldLabels()).not.toContain('Human author name');
+      expect(fieldLabels()).not.toContain('Human author username');
+    });
+
+    it('still renders other keys', () => {
+      expect(fieldLabels()).toContain('Status');
     });
   });
 });

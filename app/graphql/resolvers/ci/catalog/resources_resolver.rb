@@ -25,6 +25,10 @@ module Resolvers
           required: false,
           description: 'Filter catalog resources by verification level.'
 
+        argument :exclude_verification_level, ::Types::Namespaces::VerificationLevelEnum,
+          required: false,
+          description: 'Exclude catalog resources with the given verification level.'
+
         argument :topics, [GraphQL::Types::String],
           required: false,
           description: 'Filter catalog resources by project topic names.'
@@ -37,9 +41,15 @@ module Resolvers
           required: false,
           description: 'Filter catalog resources to those whose project namespace matches one of the given groups.'
 
+        before_connection_authorization do |resources, current_user|
+          projects = resources.map(&:project)
+          ActiveRecord::Associations::Preloader.new(records: projects, associations: :project_feature).call
+          ::Preloaders::ProjectPolicyPreloader.new(projects, current_user).execute
+        end
+
         def resolve_with_lookahead(
-          scope:, search: nil, sort: nil, verification_level: nil, topics: nil, min_access_level: nil,
-          group_ids: nil
+          scope:, search: nil, sort: nil, verification_level: nil, exclude_verification_level: nil, topics: nil,
+          min_access_level: nil, group_ids: nil
         )
           apply_lookahead(
             ::Ci::Catalog::Listing
@@ -49,6 +59,7 @@ module Resolvers
                 search: search,
                 scope: scope,
                 verification_level: verification_level,
+                exclude_verification_level: exclude_verification_level,
                 topics: topics,
                 min_access_level: min_access_level,
                 group_ids: group_ids&.map(&:model_id)
@@ -64,8 +75,7 @@ module Resolvers
             web_path: { project: { namespace: :route } },
             readme_html: { project: :route },
             archived: { project: { namespace: [:namespace_settings,
-              :namespace_settings_with_ancestors_inherited_settings] } },
-            versions: { versions: :components }
+              :namespace_settings_with_ancestors_inherited_settings] } }
           }
         end
       end

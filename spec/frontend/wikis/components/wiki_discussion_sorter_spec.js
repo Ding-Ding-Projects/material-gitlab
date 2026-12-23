@@ -67,18 +67,21 @@ describe('WikiDiscussionSorter', () => {
   });
 
   describe('interactions', () => {
-    it('emits sort-changed event when selection changes', () => {
-      setupMockApollo();
-      createComponent();
+    describe('when selection changes', () => {
+      beforeEach(() => {
+        setupMockApollo();
+        createComponent();
+        jest.spyOn(mockApollo.defaultClient, 'mutate');
+        findSortByNewestFirst().vm.$emit('action');
+      });
 
-      jest.spyOn(mockApollo.defaultClient, 'mutate');
-      findSortByNewestFirst().vm.$emit('action');
-
-      expect(mockApollo.defaultClient.mutate).toHaveBeenCalledWith({
-        mutation: sortWikiDiscussion,
-        variables: {
-          sortOrder: 'created_desc',
-        },
+      it('emits sort-changed event', () => {
+        expect(mockApollo.defaultClient.mutate).toHaveBeenCalledWith({
+          mutation: sortWikiDiscussion,
+          variables: {
+            sortOrder: 'created_desc',
+          },
+        });
       });
     });
 
@@ -93,10 +96,15 @@ describe('WikiDiscussionSorter', () => {
   });
 
   describe('edge cases', () => {
-    it('renders without crashing when cache is not initialised', () => {
-      setupMockApollo(false);
-      createComponent();
-      expect(wrapper.exists()).toBe(true);
+    describe('when cache is not initialised', () => {
+      beforeEach(() => {
+        setupMockApollo(false);
+        createComponent();
+      });
+
+      it('renders without crashing', () => {
+        expect(wrapper.exists()).toBe(true);
+      });
     });
   });
 });

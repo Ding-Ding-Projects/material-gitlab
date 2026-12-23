@@ -2,11 +2,11 @@ import { GlCollapsibleListbox } from '@gitlab/ui';
 import MockAdapter from 'axios-mock-adapter';
 import { mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import { captureException } from '~/sentry/sentry_browser_wrapper';
 import waitForPromises from 'helpers/wait_for_promises';
 
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { createAlert } from '~/alert';
 
 import GithubOrganizationsBox from '~/import_entities/import_projects/components/github_organizations_box.vue';
@@ -50,16 +50,20 @@ describe('GithubOrganizationsBox component', () => {
     expect(findListbox().props('loading')).toBe(true);
   });
 
-  it('sets toggle-text to all organizations when selection is not provided', () => {
-    createComponent({ value: '' });
-    expect(findListbox().props('toggleText')).toBe('All organizations');
+  describe('when selection is not provided', () => {
+    it('sets toggle-text to all organizations', () => {
+      createComponent({ value: '' });
+      expect(findListbox().props('toggleText')).toBe('All organizations');
+    });
   });
 
-  it('sets toggle-text to organization name when it is provided', () => {
-    const ORG_NAME = 'org';
-    createComponent({ value: ORG_NAME });
+  describe('when organization name is provided', () => {
+    it('sets toggle-text to organization name', () => {
+      const ORG_NAME = 'org';
+      createComponent({ value: ORG_NAME });
 
-    expect(findListbox().props('toggleText')).toBe(ORG_NAME);
+      expect(findListbox().props('toggleText')).toBe(ORG_NAME);
+    });
   });
 
   it('emits selected organization from underlying listbox', () => {
@@ -149,9 +153,11 @@ describe('GithubOrganizationsBox component', () => {
           expect(findListbox().props('items')).toHaveLength(29);
         });
 
-        it('disables infinite scroll when page 2 has less than 25 organizations', async () => {
-          await waitForPromises();
-          expect(findListbox().props('infiniteScroll')).toBe(false);
+        describe('when page 2 has less than 25 organizations', () => {
+          it('disables infinite scroll', async () => {
+            await waitForPromises();
+            expect(findListbox().props('infiniteScroll')).toBe(false);
+          });
         });
       });
     });

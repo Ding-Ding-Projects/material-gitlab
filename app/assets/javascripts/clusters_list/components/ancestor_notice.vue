@@ -1,7 +1,7 @@
 <script>
 import { GlLink, GlSprintf, GlAlert } from '@gitlab/ui';
-// eslint-disable-next-line no-restricted-imports
-import { mapState } from 'vuex';
+import { mapState } from 'pinia';
+import { useClustersList } from '../store';
 
 export default {
   name: 'AncestorNotice',
@@ -11,7 +11,7 @@ export default {
     GlAlert,
   },
   computed: {
-    ...mapState(['ancestorHelperPath', 'hasAncestorClusters']),
+    ...mapState(useClustersList, ['ancestorHelperPath', 'hasAncestorClusters']),
   },
 };
 </script>

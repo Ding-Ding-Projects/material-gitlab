@@ -5,6 +5,8 @@ module Mutations
     class MarkAsSpam < Base
       graphql_name 'MarkAsSpamSnippet'
 
+      authorize :update_snippet
+
       argument :id, ::Types::GlobalIDType[::Snippet],
         required: true,
         description: 'Global ID of the snippet to update.'
@@ -28,10 +30,6 @@ module Mutations
 
       def authorized_resource?(snippet)
         super && snippet.submittable_as_spam_by?(context[:current_user])
-      end
-
-      def ability_name
-        "admin"
       end
     end
   end

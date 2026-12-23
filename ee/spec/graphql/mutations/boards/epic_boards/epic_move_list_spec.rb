@@ -28,15 +28,15 @@ RSpec.describe ::Mutations::Boards::EpicBoards::EpicMoveList, feature_category: 
     }
   end
 
-  subject do
+  subject(:resolve_mutation) do
     sync(resolve(described_class, args: params.merge(move_params), ctx: query_context))
   end
 
-  context 'arguments' do
-    subject { described_class }
+  context 'with arguments' do
+    subject(:mutation_class) { described_class }
 
     it 'has the correct arguments' do
-      expect(subject).to have_graphql_arguments(
+      expect(mutation_class).to have_graphql_arguments(
         :clientMutationId, :boardId, :epicId, :fromListId, :toListId, :moveBeforeId, :moveAfterId, :positionInList
       )
     end
@@ -50,7 +50,7 @@ RSpec.describe ::Mutations::Boards::EpicBoards::EpicMoveList, feature_category: 
     context 'when user does not have permissions' do
       it 'does not allow the move' do
         expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ResourceNotAvailable) do
-          subject
+          resolve_mutation
         end
       end
     end
@@ -61,7 +61,7 @@ RSpec.describe ::Mutations::Boards::EpicBoards::EpicMoveList, feature_category: 
       end
 
       it 'moves the epic to another list' do
-        expect { subject }.to change { epic.reload.labels }.from([]).to([development])
+        expect { resolve_mutation }.to change { epic.reload.labels }.from([]).to([development])
       end
     end
   end

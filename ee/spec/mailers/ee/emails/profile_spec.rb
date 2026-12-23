@@ -30,16 +30,14 @@ RSpec.describe EE::Emails::Profile do
     end
 
     it 'includes the email reason' do
-      is_expected.to have_body_text %r{You're receiving this email because of your account on <a .*>localhost<\/a>}
+      is_expected.to have_body_text %r{You're receiving this email because of your account on <a .*>localhost</a>}
     end
   end
 
   describe '#pipl_compliance_notification' do
     subject { Notify.pipl_compliance_notification(user, pipl_user.pipl_access_end_date) }
 
-    let_it_be(:pipl_user) do
-      create(:pipl_user, initial_email_sent_at: Time.current, user: user)
-    end
+    let(:pipl_user) { build_stubbed(:pipl_user, initial_email_sent_at: Time.current, user: user) }
 
     it 'has the correct subject' do
       is_expected.to have_subject('Important Change to Your GitLab.com Account')

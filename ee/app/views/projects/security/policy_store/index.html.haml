@@ -1,0 +1,10 @@
+- title = _('Policy store')
+- page_title title
+- breadcrumb_title title
+- @content_wrapper_class = 'js-security-policies-container-wrapper'
+
+-# No newPolicyPath: policies are authored at the organization or group. A project
+-# has no detail page, so the app leaves rows unlinked.
+#js-policy-store{ data: { mount_props: policy_store_mount_props(project,
+  { emptyListSvgPath: image_path('illustrations/empty-state/empty-secure-add-md.svg'),
+    organizationId: project.organization_id }) } }

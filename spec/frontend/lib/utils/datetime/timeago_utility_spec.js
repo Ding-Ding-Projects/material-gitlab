@@ -1,7 +1,9 @@
+import timezoneMock from 'timezone-mock';
 import {
   getTimeago,
   localTimeAgo,
   initTimeagoPrintHandler,
+  initLocalDateTimes,
   timeFor,
   duration,
 } from '~/lib/utils/datetime/timeago_utility';
@@ -62,6 +64,38 @@ describe('TimeAgo utils', () => {
           expect(getTimeago().format(date)).toEqual(
             localeDateFormat[DATE_ONLY_FORMAT].format(date),
           );
+        });
+
+        it.each`
+          date                           | relativeDate              | result
+          ${'2019-06-01T10:00:00+02:00'} | ${undefined}              | ${'Jun 1, 2019'}
+          ${'2019-07-08'}                | ${undefined}              | ${'11 months ago'}
+          ${'2019-07-05'}                | ${undefined}              | ${'Jul 5, 2019'}
+          ${'2026-01-01T00:00:00Z'}      | ${'2026-06-01T00:00:00Z'} | ${'4 months ago'}
+          ${'2026-01-01T00:00:00Z'}      | ${new Date('2027-06-01')} | ${'Jan 1, 2026'}
+        `(
+          'formats `$date` relative to `$relativeDate` as `$result`',
+          ({ date, relativeDate, result }) => {
+            expect(getTimeago().format(date, undefined, { relativeDate })).toBe(result);
+          },
+        );
+
+        describe('in a time zone west of UTC', () => {
+          beforeEach(() => {
+            timezoneMock.register('US/Pacific');
+          });
+
+          afterEach(() => {
+            timezoneMock.unregister();
+          });
+
+          it('formats a date-only string from local midnight, not UTC midnight', () => {
+            const formatSpy = jest.spyOn(localeDateFormat[DATE_ONLY_FORMAT], 'format');
+
+            getTimeago().format('2019-07-05');
+
+            expect(formatSpy.mock.calls[0][0].getTime()).toBe(Date.parse('2019-07-05T07:00:00Z'));
+          });
         });
       });
     });
@@ -156,11 +190,17 @@ describe('TimeAgo utils', () => {
   });
 
   describe('timeFor', () => {
-    it('returns localize `past due` when in past', () => {
-      const date = new Date();
-      date.setFullYear(date.getFullYear() - 1);
+    describe('when the date is in the past', () => {
+      let date;
 
-      expect(timeFor(date)).toBe('Past due');
+      beforeEach(() => {
+        date = new Date();
+        date.setFullYear(date.getFullYear() - 1);
+      });
+
+      it('returns the localized `past due`', () => {
+        expect(timeFor(date)).toBe('Past due');
+      });
     });
 
     it.each([
@@ -284,6 +324,63 @@ describe('TimeAgo utils', () => {
 
         expect(element.innerText).toBe(text);
       });
+    });
+
+    describe('when an element has a datetime that cannot be parsed', () => {
+      let invalid;
+      let valid;
+
+      beforeEach(() => {
+        localeDateFormat.reset();
+        window.gon = { time_display_relative: true };
+        document.body.innerHTML = `
+          <time title="Dec 6, 292277024627 3:30pm" datetime="292277024627-12-06T15:30:07Z">Dec 06, 292277024627</time>
+          <time title="some time" datetime="2020-02-18T22:22:32Z">1 hour ago</time>
+        `;
+        [invalid, valid] = document.querySelectorAll('time');
+      });
+
+      it('keeps the server-rendered text and title of that element and does not throw', () => {
+        expect(() => {
+          localTimeAgo([invalid, valid]);
+          jest.runAllTimers();
+        }).not.toThrow();
+
+        expect(invalid.textContent).toBe('Dec 06, 292277024627');
+        expect(invalid.getAttribute('title')).toBe('Dec 6, 292277024627 3:30pm');
+      });
+
+      it('still renders the other elements', () => {
+        localTimeAgo([invalid, valid]);
+        jest.runAllTimers();
+
+        expect(valid.innerText).toBe('4 months ago');
+        expect(valid.getAttribute('title')).toBe('Tuesday, February 18, 2020 at 10:22:32 PM GMT');
+      });
+    });
+  });
+
+  describe('initLocalDateTimes', () => {
+    it('replaces the server-rendered fallback with the local absolute date', () => {
+      document.body.innerHTML =
+        '<time class="js-local-datetime" datetime="2020-02-18T22:22:32Z">February 18, 2020 22:22 UTC</time>';
+
+      initLocalDateTimes();
+
+      expect(document.querySelector('time').textContent).toBe('Feb 18, 2020, 10:22 PM GMT');
+    });
+
+    it('keeps the fallback text of an element with an invalid datetime, and renders the rest', () => {
+      document.body.innerHTML = `
+        <time class="js-local-datetime" datetime="not-a-date">soon</time>
+        <time class="js-local-datetime" datetime="2020-02-18T22:22:32Z">February 18, 2020 22:22 UTC</time>
+      `;
+
+      expect(() => initLocalDateTimes()).not.toThrow();
+
+      const [invalid, valid] = document.querySelectorAll('time');
+      expect(invalid.textContent).toBe('soon');
+      expect(valid.textContent).toBe('Feb 18, 2020, 10:22 PM GMT');
     });
   });
 });

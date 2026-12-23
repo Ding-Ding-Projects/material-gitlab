@@ -4,12 +4,12 @@ module Types
   module Boards
     class EpicListType < BaseObject
       graphql_name 'EpicList'
+      feature_category :planning_views
       description 'Represents an epic board list'
-
-      include Gitlab::Utils::StrongMemoize
 
       accepts ::Boards::EpicList
       authorize :read_epic_board_list
+      authorize_granular_token permissions: :read_epic_board_list, boundary: :group, boundary_type: :group
 
       alias_method :list, :object
 
@@ -36,7 +36,7 @@ module Types
         description: 'List epics.'
 
       field :metadata, Types::Boards::EpicListMetadataType,
-        null: true, extras: [:lookahead], description: 'Epic list metatada.'
+        null: true, extras: [:lookahead], description: 'Epic list metadata.'
 
       def collapsed
         object.collapsed?(current_user)

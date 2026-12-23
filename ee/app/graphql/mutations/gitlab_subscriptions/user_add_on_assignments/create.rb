@@ -21,16 +21,18 @@ module Mutations
           null: true,
           description: 'User who the add-on purchase was assigned to.'
 
-        authorize :admin_add_on_purchase
+        authorize :create_add_on_assignment
 
         authorize_granular_token permissions: :create_add_on_assignment,
           boundaries: [
             { boundary_argument: :add_on_purchase_id, boundary: :namespace, boundary_type: :group },
-            { boundary: :instance, boundary_type: :instance }
+            { boundary: :instance, boundary_type: :instance, assignable_when: [:admin] }
           ]
 
         def resolve(**)
-          create_service = create_user_add_on_service.execute
+          create_service = PaperTrail.request(whodunnit: current_user.id) do
+            create_user_add_on_service.execute
+          end
 
           if create_service.success?
             {

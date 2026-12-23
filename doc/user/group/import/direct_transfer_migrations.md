@@ -1,7 +1,7 @@
 ---
-stage: Create
+stage: GitLab Dedicated
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Migrate groups and projects by using direct transfer
 description: "Migrate groups and projects between GitLab instances by using direct transfer."
 ---
@@ -30,7 +30,7 @@ If there are any problems, you can:
 
 {{< history >}}
 
-- Renaming milestone titles to avoid clashes on destination instances [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/221447) in GitLab 18.6.7 and later, 18.7.5 and later, and 18.8.5 and later.
+- Renaming milestone titles to avoid clashes on destination instances [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/221447) in GitLab 18.6.7, 18.7.5, 18.8.5, and 18.9.
 
 {{< /history >}}
 
@@ -85,7 +85,7 @@ This requirement does not apply for migrations from GitLab.com to GitLab Dedicat
   (imported-3d-1770206299)`. To avoid this, rename the milestone in the source group or project before initiating a direct transfer.
 - Ensure either that:
   - The source and destination namespaces belong to the same organization.
-  - When the source and designation namespaces belong to different organisations, that neither
+  - When the source and destination namespaces belong to different organizations, that neither
     organization is marked as isolated.
 
 ## User membership mapping

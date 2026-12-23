@@ -16,6 +16,34 @@ describe('IssuesDashboardAppEE component', () => {
     });
   };
 
+  describe.each`
+    flag         | licensed | available
+    ${true}      | ${true}  | ${true}
+    ${true}      | ${false} | ${false}
+    ${false}     | ${true}  | ${false}
+    ${false}     | ${false} | ${false}
+    ${undefined} | ${true}  | ${false}
+  `('when the flag is $flag and the license is $licensed', ({ flag, licensed, available }) => {
+    beforeEach(() => {
+      wrapper = shallowMount(IssuesDashboardAppEE, {
+        provide: {
+          hasStatusFeature: licensed,
+          glFeatures: { workItemStatusOnDashboard: flag },
+        },
+        stubs: {
+          IssuesDashboardApp: {
+            inject: ['hasStatusSortFeature'],
+            template: '<div>{{ hasStatusSortFeature }}</div>',
+          },
+        },
+      });
+    });
+
+    it('provides status sorting availability to the dashboard', () => {
+      expect(wrapper.text()).toBe(String(available));
+    });
+  });
+
   describe('tokens', () => {
     describe('when workItemStatusOnDashboard=true', () => {
       describe('when hasStatusFeature=true', () => {

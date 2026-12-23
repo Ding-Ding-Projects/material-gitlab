@@ -33,6 +33,18 @@ RSpec.describe Import::Offline::Configuration, feature_category: :importers do
     it { is_expected.not_to allow_value('CapitalLetters').for(:bucket) }
     it { is_expected.not_to allow_value('special.characters/\?<>@&=_ ').for(:bucket) }
 
+    describe '#export_prefix' do
+      it { is_expected.to allow_value('2026-03-25_18-17-27_export_4B2u4G61').for(:export_prefix) }
+      it { is_expected.to allow_value('My-Export_prefix-123').for(:export_prefix) }
+      it { is_expected.not_to allow_value('..').for(:export_prefix) }
+      it { is_expected.not_to allow_value('../other_export').for(:export_prefix) }
+      it { is_expected.not_to allow_value('export/prefix').for(:export_prefix) }
+      it { is_expected.not_to allow_value('export.prefix').for(:export_prefix) }
+      it { is_expected.not_to allow_value('export prefix').for(:export_prefix) }
+      it { is_expected.not_to allow_value("export_prefix\nother").for(:export_prefix) }
+      it { is_expected.not_to allow_value('export_prefix?<>@&=').for(:export_prefix) }
+    end
+
     describe '#source_hostname' do
       it { is_expected.to allow_value(nil).for(:source_hostname) }
       it { is_expected.to allow_value('http://example.com:8080').for(:source_hostname) }
@@ -723,6 +735,73 @@ RSpec.describe Import::Offline::Configuration, feature_category: :importers do
 
       it 'returns an empty array' do
         expect(configuration.project_paths_for('root-group/source-group')).to eq([])
+      end
+    end
+  end
+
+  describe '#root_group_paths' do
+    let(:configuration) do
+      build(:offline_configuration, entity_prefix_mapping: {
+        'root-group' => 'group_1',
+        'root-group/source-group' => 'group_2',
+        'root-group/source-group/project' => 'project_1',
+        'other-root-group' => 'group_3',
+        'orphaned-root/orphaned-subgroup' => 'group_4',
+        'orphaned-root/orphaned-subgroup/project' => 'project_2'
+      })
+    end
+
+    it 'returns the top-level group paths' do
+      expect(configuration.root_group_paths).to contain_exactly('root-group', 'other-root-group')
+    end
+
+    context 'when a top-level path is not a group' do
+      let(:configuration) do
+        build(:offline_configuration, entity_prefix_mapping: { 'root-group' => 'project_1' })
+      end
+
+      it 'is excluded' do
+        expect(configuration.root_group_paths).to eq([])
+      end
+    end
+
+    context 'when the mapping is empty' do
+      let(:configuration) { build(:offline_configuration, entity_prefix_mapping: {}) }
+
+      it 'returns an empty array' do
+        expect(configuration.root_group_paths).to eq([])
+      end
+    end
+  end
+
+  describe '#paths_without_exported_root' do
+    let(:configuration) do
+      build(:offline_configuration, entity_prefix_mapping: {
+        'root-group' => 'group_1',
+        'root-group/source-group' => 'group_2',
+        'root-group/source-group/project' => 'project_1',
+        'orphaned-root/orphaned-subgroup' => 'group_3',
+        'orphaned-root/orphaned-subgroup/project' => 'project_2'
+      })
+    end
+
+    it 'returns the paths whose top-level group was not exported' do
+      expect(configuration.paths_without_exported_root).to contain_exactly(
+        'orphaned-root/orphaned-subgroup',
+        'orphaned-root/orphaned-subgroup/project'
+      )
+    end
+
+    context 'when every path has an exported top-level group' do
+      let(:configuration) do
+        build(:offline_configuration, entity_prefix_mapping: {
+          'root-group' => 'group_1',
+          'root-group/source-group' => 'group_2'
+        })
+      end
+
+      it 'returns an empty array' do
+        expect(configuration.paths_without_exported_root).to eq([])
       end
     end
   end

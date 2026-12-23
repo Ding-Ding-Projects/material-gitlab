@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: グループマイルストーンAPI
 ---
 
@@ -36,7 +36,7 @@ GET /groups/:id/milestones?containing_date=2013-10-02T09%3A24%3A18Z
 GET /groups/:id/milestones?start_date=2013-10-02T09%3A24%3A18Z&end_date=2013-11-02T09%3A24%3A18Z
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性                   | 型   | 必須 | 説明 |
 | ---------                   | ------ | -------- | ----------- |
@@ -90,7 +90,7 @@ curl --request GET \
 GET /groups/:id/milestones/:milestone_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型   | 必須 | 説明 |
 | --------- | ------ | -------- | ----------- |
@@ -105,7 +105,7 @@ GET /groups/:id/milestones/:milestone_id
 POST /groups/:id/milestones
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型   | 必須 | 説明 |
 | --------- | ------ | -------- | ----------- |
@@ -123,7 +123,7 @@ POST /groups/:id/milestones
 PUT /groups/:id/milestones/:milestone_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型   | 必須 | 説明 |
 | --------- | ------ | -------- | ----------- |
@@ -143,7 +143,7 @@ PUT /groups/:id/milestones/:milestone_id
 DELETE /groups/:id/milestones/:milestone_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型   | 必須 | 説明 |
 | --------- | ------ | -------- | ----------- |
@@ -158,7 +158,7 @@ DELETE /groups/:id/milestones/:milestone_id
 GET /groups/:id/milestones/:milestone_id/issues
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型   | 必須 | 説明 |
 | --------- | ------ | -------- | ----------- |
@@ -175,7 +175,7 @@ GET /groups/:id/milestones/:milestone_id/issues
 GET /groups/:id/milestones/:milestone_id/merge_requests
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型   | 必須 | 説明 |
 | --------- | ------ | -------- | ----------- |
@@ -197,7 +197,7 @@ GET /groups/:id/milestones/:milestone_id/merge_requests
 GET /groups/:id/milestones/:milestone_id/burndown_events
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型   | 必須 | 説明 |
 | --------- | ------ | -------- | ----------- |

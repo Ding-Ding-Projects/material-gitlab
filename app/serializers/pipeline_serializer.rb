@@ -11,7 +11,7 @@ class PipelineSerializer < BaseSerializer
     resource = paginator.paginate(resource) if paginated?
     resource = Gitlab::Ci::Pipeline::Preloader.preload!(resource) if opts.delete(:preload)
 
-    super(resource, opts)
+    super
   end
   # rubocop: enable CodeReuse/ActiveRecord
 
@@ -50,7 +50,6 @@ class PipelineSerializer < BaseSerializer
       :trigger,
       :user,
       (:latest_statuses if preload_statuses),
-      (:limited_failed_builds if disable_failed_builds),
       {
         **(disable_failed_builds ? {} : { failed_builds: %i[project job_definition] }),
         **manual_and_scheduled_actions_relations,

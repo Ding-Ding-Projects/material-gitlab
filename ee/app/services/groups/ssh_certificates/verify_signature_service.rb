@@ -63,6 +63,9 @@ module Groups
         return false unless certificate.verify
 
         Time.current.between?(certificate.valid_after, certificate.valid_before)
+      rescue SSHData::Error
+        # OpenSSL without ML-DSA, such as in FIPS mode, raises AlgorithmError for an ML-DSA CA.
+        false
       end
     end
   end

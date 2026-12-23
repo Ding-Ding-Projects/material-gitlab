@@ -10,6 +10,8 @@ module Types
 
         include ::Gitlab::Utils::StrongMemoize
 
+        authorize_granular_token parent_authorizes: :read_google_cloud_artifact_registry
+
         NAME_REGEX = %r{
           \Aprojects/
           (?<project_id>[^/]+)

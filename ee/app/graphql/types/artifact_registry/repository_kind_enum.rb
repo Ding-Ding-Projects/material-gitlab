@@ -3,8 +3,8 @@
 module Types
   module ArtifactRegistry
     class RepositoryKindEnum < BaseEnum
-      graphql_name 'ArtifactRegistryRepositoryKind'
-      description 'How an Artifact Registry repository sources its artifacts.'
+      graphql_name 'ArtifactCentralRepositoryKind'
+      description 'How an Artifact Central repository sources its artifacts.'
 
       value 'HOSTED', value: 'hosted', description: 'Stores artifacts published to GitLab.'
       value 'VIRTUAL', value: 'virtual', description: 'Serves other repositories through a single endpoint.'

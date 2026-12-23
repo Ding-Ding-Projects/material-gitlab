@@ -11,11 +11,7 @@ RSpec.describe 'admin/users/_form.html.haml', feature_category: :user_management
   end
 
   context 'for namespace plan' do
-    context 'when gitlab_com_subscriptions SaaS feature is available' do
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
-
+    context 'when gitlab_com_subscriptions SaaS feature is available', :saas_gitlab_com_subscriptions do
       it 'renders licensed features' do
         render
 
@@ -39,7 +35,7 @@ RSpec.describe 'admin/users/_form.html.haml', feature_category: :user_management
       it 'does not render licensed features' do
         render
 
-        expect(rendered).not_to have_text('Licensed Features')
+        expect(rendered).to have_no_text('Licensed Features')
       end
     end
   end
@@ -54,7 +50,7 @@ RSpec.describe 'admin/users/_form.html.haml', feature_category: :user_management
     end
 
     it 'does not render access level radios' do
-      expect(rendered).not_to have_selector '#access_levels'
+      expect(rendered).to have_no_css '#access_levels'
     end
   end
 end

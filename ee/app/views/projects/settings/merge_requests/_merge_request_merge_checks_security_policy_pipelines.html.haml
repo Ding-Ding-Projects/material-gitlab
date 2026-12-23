@@ -1,6 +1,6 @@
 - project = local_assigns.fetch(:project)
 
-- if Feature.enabled?(:security_policy_pipeline_check, project) && project.licensed_feature_available?(:security_orchestration_policies)
+- if Feature.enabled?(:security_policy_pipeline_check, project) && ::Security::PolicyAvailability.available?(project, :security_orchestration_policies)
   = form.fields_for :project_setting do |settings|
     = settings.gitlab_ui_checkbox_component :security_policy_pipeline_must_succeed do |c|
       - c.with_label do

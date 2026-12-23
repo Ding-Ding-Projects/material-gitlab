@@ -38,10 +38,14 @@ describe('FormAgentType', () => {
       ]);
     });
 
-    it('emits input event when a radio option is selected', () => {
-      findRadioGroup().vm.$emit('input', 'THIRD_PARTY_FLOW');
+    describe('when a radio option is selected', () => {
+      beforeEach(() => {
+        findRadioGroup().vm.$emit('input', 'THIRD_PARTY_FLOW');
+      });
 
-      expect(wrapper.emitted('input')).toEqual([['THIRD_PARTY_FLOW']]);
+      it('emits input event', () => {
+        expect(wrapper.emitted('input')).toEqual([['THIRD_PARTY_FLOW']]);
+      });
     });
   });
 

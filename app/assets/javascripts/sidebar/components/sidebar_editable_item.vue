@@ -4,9 +4,6 @@ import { __ } from '~/locale';
 
 export default {
   name: 'SidebarEditableItem',
-  i18n: {
-    unassigned: __('Unassigned'),
-  },
   components: { GlButton, GlLoadingIcon },
   directives: {
     GlTooltip: GlTooltipDirective,
@@ -93,7 +90,7 @@ export default {
       return this.isDirty ? __('Escape') : this.editKeyshortcuts;
     },
   },
-  destroyed() {
+  unmounted() {
     window.removeEventListener('click', this.collapseWhenOffClick);
     window.removeEventListener('keyup', this.collapseOnEscape);
   },
@@ -152,7 +149,7 @@ export default {
       <span class="hide-collapsed" data-testid="title" @click="collapse">
         {{ title }}
       </span>
-      <slot name="title-extra"></slot>
+      <slot name="title-extra" />
       <gl-loading-icon
         v-if="loading || initialLoading"
         size="sm"
@@ -165,11 +162,11 @@ export default {
         inline
         class="hide-expanded gl-mx-auto gl-my-0"
       />
-      <slot name="collapsed-right"></slot>
+      <slot name="collapsed-right" />
       <gl-button
         v-if="canUpdate && !initialLoading && canEdit"
         :id="buttonId"
-        v-gl-tooltip.viewport.html
+        v-gl-tooltip.html
         category="tertiary"
         size="small"
         class="hide-collapsed shortcut-sidebar-dropdown-toggle -gl-mr-2 gl-ml-auto"
@@ -191,7 +188,7 @@ export default {
         <slot name="collapsed">{{ __('None') }}</slot>
       </div>
       <div v-show="edit" data-testid="expanded-content" :class="{ 'gl-mt-3': !isClassicSidebar }">
-        <slot :edit="edit" :toggle="toggle"></slot>
+        <slot :edit="edit" :toggle="toggle" />
       </div>
     </template>
   </div>

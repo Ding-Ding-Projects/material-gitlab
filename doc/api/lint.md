@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: CI Lint API
 ---
 
@@ -20,9 +20,10 @@ For example, the following command uses JQ to properly escape a given YAML file,
 
 ```shell
 jq --null-input --arg yaml "$(<example-gitlab-ci.yml)" '.content=$yaml' \
-| curl --url "https://gitlab.com/api/v4/projects/:id/ci/lint?include_merged_yaml=true" \
---header 'Content-Type: application/json' \
---data @-
+| curl --request POST \
+    --url "https://gitlab.example.com/api/v4/projects/:id/ci/lint?include_merged_yaml=true" \
+    --header 'Content-Type: application/json' \
+    --data @-
 ```
 
 1. Create a YAML file named `example-gitlab-ci.yml`:
@@ -48,7 +49,8 @@ jq --null-input --arg yaml "$(<example-gitlab-ci.yml)" '.content=$yaml' \
 
    ```shell
    jq --null-input --arg yaml "$(<example-gitlab-ci.yml)" '.content=$yaml' \
-   | curl --url "https://gitlab.com/api/v4/projects/:id/ci/lint?include_merged_yaml=true" \
+   | curl --request POST \
+       --url "https://gitlab.com/api/v4/projects/:id/ci/lint?include_merged_yaml=true" \
        --header 'Content-Type: application/json' \
        --data @-
    ```
@@ -108,14 +110,19 @@ POST /projects/:id/ci/lint
 | `include_jobs` | boolean | No       | If the list of jobs that would exist in a static check or pipeline simulation should be included in the response. Default: `false`. |
 | `ref`          | string  | No       | If `dry_run` is `true`, sets the branch or tag context to use to validate the CI/CD YAML configuration. Defaults to the project's default branch when not set. |
 
-Example request:
+This example runs a pipeline creation simulation in the context of the `main` branch,
+and includes the list of jobs in the response:
 
 ```shell
 curl --request POST \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --header "Content-Type: application/json" \
   --url "https://gitlab.example.com/api/v4/projects/:id/ci/lint" \
   --data @- <<'EOF'
 {
+  "dry_run": true,
+  "include_jobs": true,
+  "ref": "main",
   "content": "{
     \"image\": \"ruby:2.6\",
     \"services\": [\"postgres\"],
@@ -147,7 +154,22 @@ Example responses:
     "merged_yaml": "---\ntest_job:\n  script: echo 1\n",
     "errors": [],
     "warnings": [],
-    "includes": []
+    "includes": [],
+    "jobs": [
+      {
+        "name": "test_job",
+        "stage": "test",
+        "before_script": [],
+        "script": [
+          "echo 1"
+        ],
+        "after_script": [],
+        "tag_list": [],
+        "environment": null,
+        "when": "on_success",
+        "allow_failure": false
+      }
+    ]
   }
   ```
 
@@ -167,12 +189,23 @@ Example responses:
 
 ## Validate existing CI/CD configuration
 
+{{< history >}}
+
+- `ci_lint_api_require_authentication` setting [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267969) in GitLab 19.6.
+
+{{< /history >}}
+
 Validates the existing `.gitlab-ci.yml` configuration for a specified project.
 This endpoint validates the CI/CD configuration in the context of the
 project, including:
 
 - Using the project's CI/CD variables.
 - Searching the project's files for `include:local` entries.
+
+If an administrator [requires authentication for the CI Lint API](../administration/settings/continuous_integration.md#require-authentication-for-the-ci-lint-api),
+this endpoint requires authentication, including for public projects.
+In this case, requests that use `CI_JOB_TOKEN` also return `401 Unauthorized`, because
+this endpoint doesn't accept CI/CD job tokens. Use a personal, project, or group access token instead.
 
 ```plaintext
 GET /projects/:id/ci/lint
@@ -187,11 +220,16 @@ GET /projects/:id/ci/lint
 | `ref`          | string  | No       | (Deprecated) When `dry_run` is `true`, sets the branch or tag context to use to validate the CI/CD YAML configuration. Defaults to the project's default branch when not set. Use `dry_run_ref` instead. |
 | `sha`          | string  | No       | (Deprecated) The CI/CD configuration content is taken from this commit SHA, branch, or tag. Defaults to the SHA of the head of the project's default branch when not set. Use `content_ref` instead. |
 
-Example request:
+This example:
+
+- Reads the CI/CD configuration from the `feature-branch` branch.
+- Runs a pipeline creation simulation in the context of the `main` branch.
+- Includes the list of jobs in the response.
 
 ```shell
 curl --request GET \
-  --url "https://gitlab.example.com/api/v4/projects/:id/ci/lint"
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --url "https://gitlab.example.com/api/v4/projects/:id/ci/lint?content_ref=feature-branch&dry_run=true&dry_run_ref=main&include_jobs=true"
 ```
 
 Example responses:

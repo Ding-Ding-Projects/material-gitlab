@@ -128,6 +128,13 @@ RSpec.describe ::API::MlModelPackages, feature_category: :mlops do
       it { is_expected.to have_gitlab_http_status(:success) }
     end
 
+    context 'for the maximum file size' do
+      let(:maximum_size) { project.actual_limits.ml_model_max_file_size }
+
+      it_behaves_like 'sending the maximum size and its error response to Workhorse',
+        message: 'Artifact file is too large'
+    end
+
     it_behaves_like 'updating personal access token last used'
 
     describe 'user access' do
@@ -233,6 +240,50 @@ RSpec.describe ::API::MlModelPackages, feature_category: :mlops do
         it_behaves_like 'process ml model package upload'
       end
 
+      context 'when the model is marked for deletion' do
+        let(:marked_model) { create(:ml_models, project: project, deleted_on: Time.current) }
+        let(:version_id) { create(:ml_model_versions, :with_package, model: marked_model).id }
+
+        it { is_expected.to have_gitlab_http_status(:not_found) }
+      end
+
+      context 'when a file with the same name was uploaded before' do
+        before do
+          stub_package_file_object_storage(enabled: false)
+        end
+
+        it 'replaces the previous file', :aggregate_failures do
+          previous_file = create(:package_file, package: model_version.package, file_name: saved_file_name)
+
+          expect { api_response }.not_to change { model_version.package.installable_package_files.count }
+
+          expect(api_response).to have_gitlab_http_status(:created)
+          expect(previous_file.reload).to be_pending_destruction
+        end
+
+        context 'when the file is for a candidate' do
+          let_it_be(:candidate) do
+            create(:ml_candidates, project: project, experiment: model.default_experiment, model_version: nil)
+          end
+
+          let_it_be(:candidate_package) do
+            create(:ml_model_package, project: project, name: candidate.package_name,
+              version: candidate.package_version)
+          end
+
+          let(:version_id) { "candidate:#{candidate.iid}" }
+
+          it 'replaces the previous file', :aggregate_failures do
+            previous_file = create(:package_file, package: candidate_package, file_name: saved_file_name)
+
+            expect { api_response }.not_to change { candidate_package.installable_package_files.count }
+
+            expect(api_response).to have_gitlab_http_status(:created)
+            expect(previous_file.reload).to be_pending_destruction
+          end
+        end
+      end
+
       context 'when file is for candidate' do
         let_it_be(:candidate) do
           create(:ml_candidates, project: model.project, experiment: model.default_experiment, model_version: nil)
@@ -257,6 +308,26 @@ RSpec.describe ::API::MlModelPackages, feature_category: :mlops do
           let(:version_id) { "candidate:#{non_existing_record_id}" }
 
           it { is_expected.to have_gitlab_http_status(:not_found) }
+        end
+
+        context 'when a concurrent upload creates the candidate package after the lookup' do
+          let!(:concurrent_package) do
+            build(:ml_model_package, project: project, name: candidate.package_name,
+              version: candidate.package_version)
+          end
+
+          it 'adds the file to the concurrent package', :aggregate_failures do
+            expect_next_instance_of(Packages::MlModel::Package) do |package|
+              concurrent_package.save!
+              # The validation ran before the concurrent upload committed, so the unique index rejects the insert.
+              allow(package).to receive(:valid?).and_return(true)
+            end
+
+            expect { api_response }.to change { Packages::Package.count }.by(1)
+
+            expect(api_response).to have_gitlab_http_status(:created)
+            expect(concurrent_package.package_files.count).to eq(1)
+          end
         end
       end
 
@@ -334,6 +405,21 @@ RSpec.describe ::API::MlModelPackages, feature_category: :mlops do
         let(:file_path) { 'my_dir/' }
 
         it_behaves_like 'process ml model package download'
+      end
+
+      context 'when the model version has no package' do
+        let_it_be(:model_version_without_package) { create(:ml_model_versions, model: model, version: '0.2.0') }
+
+        let(:version_id) { model_version_without_package.id }
+
+        it { is_expected.to have_gitlab_http_status(:not_found) }
+      end
+
+      context 'when the model is marked for deletion' do
+        let(:marked_model) { create(:ml_models, project: project, deleted_on: Time.current) }
+        let(:version_id) { create(:ml_model_versions, :with_package, model: marked_model).id }
+
+        it { is_expected.to have_gitlab_http_status(:not_found) }
       end
 
       it_behaves_like 'Not found when model version does not exist'

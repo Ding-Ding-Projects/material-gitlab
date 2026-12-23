@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Create, download, browse, and manage job artifacts in GitLab CI/CD.
 title: Job artifacts
 ---
@@ -27,6 +27,122 @@ Related topics:
 
 - [Job artifacts API](../../api/job_artifacts.md)
 - [Job artifacts administration](../../administration/cicd/job_artifacts.md)
+
+## Choose job artifacts or a package registry
+
+Job artifacts and the package registry can both store files that your pipeline produces.
+They differ in how long the files last and who can use them.
+
+Use job artifacts for output that belongs to one pipeline.
+Use the package registry for output that people or other projects use after the pipeline ends.
+
+To choose, match your output to one of these cases:
+
+| When the output is                                         | Use                                                                 | Examples |
+|------------------------------------------------------------|---------------------------------------------------------------------|----------|
+| Passed between jobs or stages in the same pipeline         | Job artifacts                                                       | Build output that a later test job uses |
+| A short-lived result of a pipeline                         | Job artifacts                                                       | Test reports, logs, code coverage |
+| Meant to expire after a set time                           | Job artifacts                                                       | Temporary intermediate files |
+| Tied to a specific pipeline or commit                      | Job artifacts                                                       | The build from one pipeline that you want to download to inspect or debug |
+| Reused across pipelines to speed up jobs, and safe to lose | [Cache](../caching/_index.md#how-cache-is-different-from-artifacts) | Downloaded dependencies |
+| A versioned release                                        | Package registry (generic or a format like Maven or npm)            | Binaries, installers, release files |
+| Required to have a stable URL or to outlive the pipeline   | Package registry                                                    | Files that other projects, customers, or deploy tools download |
+| A library or module that other projects depend on          | Package registry                                                    | Packages installed with npm, Maven, PyPI, or NuGet |
+| Promoted through environments or release channels          | Package registry                                                    | A release that moves from staging to production |
+| A container image                                          | Container registry                                                  | Docker images |
+
+The package registry also gives you package versions, duplicate handling,
+and [cleanup policies](../../user/packages/package_registry/reduce_package_registry_storage.md)
+that work independently of any pipeline.
+
+> [!note]
+> Do not use job artifacts as a release store. Artifacts kept by the **Keep artifacts from most
+> recent successful jobs** setting ignore `expire_in`, and the URL for the latest artifacts on a
+> branch points to different files after each new pipeline.
+> To publish a release, use a [versioned package](../../user/packages/generic_packages/_index.md).
+> For more information, see
+> [keep artifacts from most recent successful jobs](#keep-artifacts-from-most-recent-successful-jobs).
+>
+> To download the latest build from a branch, see
+> [download job artifacts by job name and branch](#by-job-name-and-branch).
+
+### Handle large artifacts
+
+Outputs you pass between jobs in one pipeline usually belong in job artifacts,
+even when they are large.
+
+The size limit applies to each artifact archive, not each file:
+
+- On GitLab.com, the limit is 1 GB compressed. For more information, see
+  [GitLab.com settings](../../user/gitlab_com/_index.md).
+- On GitLab Self-Managed and GitLab Dedicated, an administrator can set the limit for the
+  instance, a group, or a project. For more information, see
+  [set the maximum artifacts size](#set-the-maximum-artifacts-size).
+
+Some report artifact types have lower limits.
+For more information, see
+[maximum file size per type of artifact](../../administration/cicd/limits.md#maximum-file-size-per-type-of-artifact).
+
+If your output is too large, use one of these options:
+
+- Reduce the archive. List only the paths later jobs need in `artifacts:paths`,
+  or skip files with [`artifacts:exclude`](../yaml/_index.md#artifactsexclude).
+- Split the output across jobs. Each job's archive has its own limit, so several jobs can each
+  upload part of the output. This approach increases storage use and pipeline complexity,
+  so use it only when you cannot reduce the archive.
+- Pass the file through the generic package registry.
+  Use this option only when you cannot reduce or split the output.
+  On GitLab.com, a generic package file can be up to 5 GB.
+  Packages do not expire automatically. They stay in the registry until a user with the
+  Maintainer or Owner role deletes them.
+  For an example, see
+  [pass a large file through the generic package registry](#pass-a-large-file-through-the-generic-package-registry).
+
+You cannot move report artifacts, such as those you create with `artifacts:reports`,
+to the package registry because GitLab reads them from the pipeline.
+To fit a report artifact within its limit, reduce the archive.
+
+#### Pass a large file through the generic package registry
+
+To pass a large file between jobs, upload it to the generic package registry in one job and
+download it in a later job. Delete the package when the pipeline finishes.
+Use the pipeline ID as the package version so each pipeline has its own package:
+
+```yaml
+variables:
+  PACKAGE_URL: "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/pipeline-handoff/${CI_PIPELINE_ID}"
+
+build:
+  stage: build
+  # The build and test jobs need an image that includes curl. They use the runner's default image.
+  script:
+    - make image  # Creates image.tar.gz
+    - 'curl --fail --header "JOB-TOKEN: ${CI_JOB_TOKEN}" --upload-file image.tar.gz "${PACKAGE_URL}/image.tar.gz"'
+
+test:
+  stage: test
+  script:
+    - 'curl --fail --header "JOB-TOKEN: ${CI_JOB_TOKEN}" --output image.tar.gz "${PACKAGE_URL}/image.tar.gz"'
+    - ./run-tests.sh image.tar.gz
+
+cleanup:
+  stage: .post
+  when: always
+  allow_failure: true
+  image: alpine:latest
+  before_script:
+    - apk add --no-cache curl jq
+  script:
+    - 'PACKAGE_ID=$(curl --fail --header "JOB-TOKEN: ${CI_JOB_TOKEN}" "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages?package_type=generic&package_name=pipeline-handoff&package_version=${CI_PIPELINE_ID}" | jq ".[0].id")'
+    - 'curl --fail --request DELETE --header "JOB-TOKEN: ${CI_JOB_TOKEN}" "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/${PACKAGE_ID}"'
+```
+
+The `cleanup` job deletes the package by using `CI_JOB_TOKEN`.
+Deleting a package requires the Maintainer or Owner role.
+If a user with the Developer role runs the pipeline, the `cleanup` job fails and the package stays
+in the registry. `allow_failure: true` prevents that failure from failing the pipeline.
+
+Package storage counts toward your [namespace storage](../../user/storage_usage_quotas.md).
 
 ## Create job artifacts
 
@@ -72,13 +188,14 @@ pdf:
     expire_in: 1 week
 ```
 
-If `expire_in` is not defined, the [**Default artifacts expiration**](../../administration/settings/continuous_integration.md#set-default-artifacts-expiration)
+If `expire_in` is not defined, the [{{< ui text="Default artifacts expiration" >}}](../../administration/settings/continuous_integration.md#set-default-artifacts-expiration)
 instance setting is used.
 
-To prevent artifacts from expiring, you can select **Keep** from the job details page.
+To prevent artifacts from expiring, you can select {{< ui text="Job|Keep" >}} from the job details page.
 The option is not available when an artifact has no expiry set.
 
-By default, artifacts are always kept for the most recent successful pipeline on each ref.
+By default, artifacts from the most recently completed pipeline and the most recent
+successful pipeline on each ref are kept regardless of `expire_in`.
 
 ### With an explicitly defined artifact name
 
@@ -167,6 +284,23 @@ use `$CI_COMMIT_REF_SLUG` instead of `$CI_COMMIT_REF_NAME` to ensure proper arti
 
 Variables are expanded before globs.
 
+### With upload conditions
+
+By default, artifacts are uploaded only when the job succeeds (`on_success`). Use
+`artifacts:when: on_failure` to upload only when the job fails, or `artifacts:when: always`
+to upload regardless of job status.
+
+For example, to save the build log only when the build fails:
+
+```yaml
+build:
+  script: make build > build.log 2>&1
+  artifacts:
+    when: on_failure
+    paths:
+      - build.log
+```
+
 ## Fetching artifacts
 
 By default, jobs fetch all artifacts from jobs defined in previous stages. These artifacts
@@ -190,7 +324,7 @@ job:
 
 ## View all job artifacts in a project
 
-You can view all artifacts stored in a project from the **Build** > **Artifacts** page.
+You can view all artifacts stored in a project from the {{< ui text="Navigation|Build" >}} > {{< ui text="Artifacts" >}} page.
 This list displays all jobs and their associated artifacts. Expand an entry to access
 all artifacts associated with a job, including:
 
@@ -202,23 +336,34 @@ You can download or delete individual artifacts from this list.
 
 ## Download job artifacts
 
-You can download job artifacts by using the GitLab UI or the API.
+You can download job artifacts from the GitLab UI or through the API. To use the API, use a
+publicly accessible URL, either by job name and branch to get the latest artifacts, or by job ID
+to target a specific report.
 
-From the GitLab UI, you can download job artifacts from:
+From the GitLab UI:
 
-- Any **Pipelines** list. On the right of the pipeline, select **Download artifacts** ({{< icon name="download" >}}).
-- Any **Jobs** list. On the right of the job, select **Download artifacts** ({{< icon name="download" >}}).
-- A job's detail page. On the right of the page, select **Download**.
-- A merge request **Overview** page. On the right of the latest pipeline, select **Artifacts** ({{< icon name="download" >}}).
-- The **Artifacts** page. On the right of the job, select **Download** ({{< icon name="download" >}}).
-- The artifacts browser. On the top of the page, select **Download artifacts archive** ({{< icon name="download" >}}).
+| Location                          | Select                                                        | Use this when                                                                                                                       |
+|-----------------------------------|---------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------|
+| Any {{< ui text="Pipelines" >}} list            | {{< ui text="Download artifacts" >}} ({{< icon name="download" >}})         | You don't yet know which job's artifacts you want. When you select this, GitLab opens a list of the pipeline's jobs to choose from. |
+| Any {{< ui text="Jobs" >}} list                 | {{< ui text="Download artifacts" >}} ({{< icon name="download" >}})         | You're scanning multiple jobs and want to download from one without opening it.                                                     |
+| A job's detail page               | {{< ui text="Job\|Download" >}}                                                  | You're reading that job's log, for example while investigating a failure.                                                           |
+| A merge request {{< ui text="Overview" >}} page | {{< ui text="Artifacts" >}} ({{< icon name="download" >}})                  | You want artifacts from the merge request's latest pipeline.                                                                        |
+| The {{< ui text="Artifacts\|Artifacts" >}} page            | {{< ui text="Download" >}} ({{< icon name="download" >}})                   | You're browsing the full list of artifacts in the project.                                                                          |
+| The artifacts browser             | {{< ui text="Download artifacts archive" >}} ({{< icon name="download" >}}) | You're browsing an archive's contents and want to download the whole archive.                                                       |
 
-[Report artifacts](../yaml/artifacts_reports.md) can only be downloaded from the **Pipelines** list
-or **Artifacts** page.
+To restrict who can download job artifacts, use the `artifacts:access` keyword in your `.gitlab-ci.yml` file. For example:
 
-### From a URL
+```yaml
+job:
+  artifacts:
+    access: maintainer
+    paths:
+      - build/
+```
 
-You can download the artifacts archive for a specific job with a publicly accessible URL.
+### By job name and branch
+
+Download the latest artifacts archive for a job using its name and branch, without needing to look up a job ID first.
 
 For example, to download the latest artifacts of a job named `build` in the `main` branch
 of a project on GitLab.com:
@@ -241,6 +386,19 @@ on the [project overview page](../../user/project/working_with_projects.md#find-
 Artifacts for parent and child pipelines are searched in hierarchical order from parent to child.
 For example, if both parent and child pipelines have a job with the same name, the job artifacts
 from the parent pipeline are returned.
+
+### By job ID
+
+[Report artifacts](../yaml/artifacts_reports.md) (for example, JUnit test results) are not included in
+the artifacts archive downloaded by job name and branch. To download a report file, use a job ID
+and add `file_type` to the URL:
+
+```plaintext
+https://gitlab.com/api/v4/projects/<project-id>/jobs/<job-id>/artifacts?file_type=junit
+```
+
+GitLab serves reports in the format the runner uploaded them in, which
+varies by report type.
 
 ### With a CI/CD job token
 
@@ -268,30 +426,20 @@ build_submodule:
 
 To fetch artifacts from a job in the same pipeline, use the `needs:artifacts` keyword.
 
-### Control who can download artifacts
-
-To restrict who can download job artifacts, use the `artifacts:access` keyword in your `.gitlab-ci.yml` file. For example:
-
-```yaml
-job:
-  artifacts:
-    access: maintainer
-    paths:
-      - build/
-```
-
 ## Browse the contents of the artifacts archive
 
 You can browse the contents of the artifacts from the UI without downloading the artifact locally,
 from:
 
-- Any **Jobs** list. On the right of the job, select **Browse** ({{< icon name="folder-open" >}}).
-- A job's detail page. On the right of the page, select **Browse**.
-- The **Artifacts** page. On the right of the job, select **Browse** ({{< icon name="folder-open" >}}).
+- Any {{< ui text="Jobs" >}} list. On the right of the job, select {{< ui text="Browse artifacts" >}} ({{< icon name="folder-open" >}}).
+- A job's detail page. On the right of the page, select {{< ui text="Job|Browse" >}}.
+- The {{< ui text="Artifacts|Artifacts" >}} page. On the right of the job, select {{< ui text="Artifacts|Browse" >}} ({{< icon name="folder-open" >}}).
 
 If GitLab Pages is enabled globally, even if it is disabled in the project settings,
 you can preview some artifacts file extensions directly in your browser. If the project
-is internal or private, you must enable GitLab Pages access control to enable the preview.
+is internal or private, an administrator must also turn on
+[GitLab Pages access control](../../administration/pages/_index.md#access-control) for the
+instance.
 
 The following extensions are supported:
 
@@ -303,7 +451,7 @@ The following extensions are supported:
 | `.txt`         | {{< no >}}  | {{< yes >}}                       |
 | `.log`         | {{< no >}}  | {{< yes >}}                       |
 
-### From a URL
+### Browse artifacts from a URL
 
 You can browse the job artifacts of the latest successful pipeline for a specific job
 with a publicly accessible URL.
@@ -334,11 +482,11 @@ You can configure artifact size limits for:
 
 To change the maximum artifact size for a group or project:
 
-1. In the top bar, select **Search or go to** and find your project or group.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **General pipelines**.
-1. Change the value of **Maximum artifacts size** (in MB).
-1. Select **Save changes**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project or group.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="General pipelines" >}}.
+1. Change the value of {{< ui text="Maximum artifacts size" >}} (in MB).
+1. Select {{< ui text="Save changes" >}}.
 
 ## Delete job log and artifacts
 
@@ -356,18 +504,18 @@ Prerequisites:
 To delete a job:
 
 1. Go to a job's detail page.
-1. In the upper-right corner of the job's log, select **Erase job log and artifacts** ({{< icon name="remove" >}}).
+1. In the upper-right corner of the job's log, select {{< ui text="Job|Erase job log and artifacts" >}} ({{< icon name="remove" >}}).
 
-You can also delete individual artifacts from the **Artifacts** page.
+You can also delete individual artifacts from the {{< ui text="Artifacts|Artifacts" >}} page.
 
 ### Bulk delete artifacts
 
 You can delete multiple artifacts at the same time:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Build** > **Artifacts**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Build" >}} > {{< ui text="Artifacts" >}}.
 1. Select the checkboxes next to the artifacts you want to delete. You can select up to 100 artifacts.
-1. Select **Delete selected**.
+1. Select {{< ui text="Artifacts|Delete selected" >}}.
 
 ## Link to job artifacts in the merge request UI
 
@@ -383,40 +531,46 @@ test:
     paths: ['file.txt']
 ```
 
-With this configuration, the **View exposed artifact** section displays a link to `file.txt` labeled **artifact 1**.
+With this configuration, the {{< ui text="View exposed artifact" >}} section displays a link to `file.txt` labeled **artifact 1**.
 
 ![A merge request widget that links to exposed artifacts.](img/mr_artifact_expose_v18_4.png)
 
 ## Keep artifacts from most recent successful jobs
 
-By default, artifacts are always kept for the most recent successful pipeline on each ref.
-Any `expire_in` configuration does not apply to the most recent artifacts.
+By default, for each Git ref (branch or tag), GitLab preserves artifacts from the following:
 
-When a new pipeline on the same ref completes successfully, the previous pipeline's artifacts
-are deleted according to the `expire_in` configuration. The artifacts of the new pipeline
-are kept automatically.
+- The latest pipeline for the ref, even if it failed or is blocked by a manual job.
+- The most recent successful pipeline, if it's different from the latest pipeline.
 
-A pipeline's artifacts are only deleted according to the `expire_in` configuration if a
-new pipeline runs for the same ref and:
+Any `expire_in` configuration does not apply to these artifacts.
+
+The artifacts of other, older pipelines on the same ref start expiring when a newer
+pipeline on that ref does one of the following:
 
 - Succeeds.
-- Stops running due to being blocked by a manual job.
+- Fails.
+- Is canceled.
+- Is skipped.
+- Is blocked by a manual job.
+
+For example, if the latest pipeline on a branch fails, GitLab keeps its artifacts along
+with those of the last successful pipeline.
 
 Keeping the latest artifacts can use a large amount of storage space in projects
 with a lot of jobs or large artifacts. If the latest artifacts are not needed in
 a project, you can disable this behavior to save space:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **Artifacts**.
-1. Clear the **Keep artifacts from most recent successful jobs** checkbox.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="Artifacts" >}}.
+1. Clear the {{< ui text="Keep artifacts from most recent successful jobs" >}} checkbox.
 
 After disabling this setting, all new artifacts expire according to the `expire_in` configuration.
 Artifacts in old pipelines continue to be kept until a new pipeline runs for the same ref.
 Then the artifacts in the earlier pipeline for that ref are allowed to expire too.
 
 You can disable this behavior for all projects on GitLab Self-Managed with the
-[**Keep artifacts from latest successful pipelines**](../../administration/settings/continuous_integration.md#keep-artifacts-from-latest-successful-pipelines) instance setting.
+[{{< ui text="AdminSettings|Keep the latest artifacts for all jobs in the latest successful pipelines" >}}](../../administration/settings/continuous_integration.md#keep-artifacts-from-latest-successful-pipelines) instance setting.
 
 ## Related topics
 

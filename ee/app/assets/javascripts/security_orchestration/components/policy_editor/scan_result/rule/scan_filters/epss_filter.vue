@@ -15,12 +15,6 @@ export default {
   DEFAULT_CUSTOM_VALUE: 0.2,
   EPSS_OPERATOR_ITEMS,
   EPSS_OPERATOR_VALUE_ITEMS,
-  i18n: {
-    label: s__('ScanResultPolicy|EPSS has a'),
-    message: s__('ScanResultPolicy|%{operator} %{value} chance of exploration'),
-    operatorPlaceholder: s__('ScanResultPolicy|Select operator'),
-    valuePlaceholder: s__('ScanResultPolicy|Select probability'),
-  },
   name: 'EpssFilter',
   components: {
     GlCollapsibleListbox,
@@ -52,12 +46,12 @@ export default {
     },
     selectedOperatorText() {
       return (
-        EPSS_OPERATOR_TEXT_MAP[this.selectedOperator] || this.$options.i18n.operatorPlaceholder
+        EPSS_OPERATOR_TEXT_MAP[this.selectedOperator] || s__('ScanResultPolicy|Select operator')
       );
     },
     selectedValueText() {
       const text = convertToPercentString(this.sanitizedSelectedValue);
-      return EPSS_OPERATOR_VALUE_MAP[text] || this.$options.i18n.valuePlaceholder;
+      return EPSS_OPERATOR_VALUE_MAP[text] || s__('ScanResultPolicy|Select probability');
     },
     sanitizedSelectedValue() {
       const value = Number.isNaN(Number(this.selectedValue)) ? 0 : this.selectedValue;
@@ -106,12 +100,12 @@ export default {
 <template>
   <section-layout
     class="gl-w-full gl-bg-default gl-pr-1 @md/panel:gl-items-center"
-    :rule-label="$options.i18n.label"
+    :rule-label="s__('ScanResultPolicy|EPSS has a')"
     :show-remove-button="false"
     label-classes="!gl-text-base !gl-w-10 @md/panel:!gl-w-12 !gl-pl-0 !gl-font-bold gl-mr-4"
   >
     <template #content>
-      <gl-sprintf :message="$options.i18n.message">
+      <gl-sprintf :message="s__('ScanResultPolicy|%{operator} %{value} chance of exploration')">
         <template #operator>
           <gl-collapsible-listbox
             data-testid="operator-list"

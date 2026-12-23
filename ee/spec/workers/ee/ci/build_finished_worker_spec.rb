@@ -117,7 +117,7 @@ RSpec.describe Ci::BuildFinishedWorker, feature_category: :continuous_integratio
       end
 
       shared_examples 'does not schedule processing of requirement reports' do
-        it do
+        it 'does not enqueue ProcessRequirementsReportsWorker' do
           expect(RequirementsManagement::ProcessRequirementsReportsWorker).not_to receive(:perform_async)
 
           perform

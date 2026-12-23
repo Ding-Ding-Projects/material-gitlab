@@ -19,25 +19,25 @@ RSpec.describe 'Projects > Settings > User manages merge request settings', feat
 
     it 'shows all merge strategy options', :aggregate_failures do
       page.within '.merge-request-settings-form' do
-        expect(page).to have_content 'Merge commit'
-        expect(page).to have_content 'Merge commit with semi-linear history'
-        expect(page).to have_content 'Fast-forward merge'
+        expect(page).to have_text 'Merge commit'
+        expect(page).to have_text 'Merge commit with semi-linear history'
+        expect(page).to have_text 'Fast-forward merge'
       end
     end
 
     it 'shows Squash commit options', :aggregate_failures do
       page.within '.merge-request-settings-form' do
-        expect(page).to have_content 'Do not allow'
-        expect(page).to have_content 'Squashing is never performed and the checkbox is hidden.'
+        expect(page).to have_text 'Do not allow'
+        expect(page).to have_text 'Squashing is never performed and the checkbox is hidden.'
 
-        expect(page).to have_content 'Allow'
-        expect(page).to have_content 'Checkbox is visible and unselected by default.'
+        expect(page).to have_text 'Allow'
+        expect(page).to have_text 'Checkbox is visible and unselected by default.'
 
-        expect(page).to have_content 'Encourage'
-        expect(page).to have_content 'Checkbox is visible and selected by default.'
+        expect(page).to have_text 'Encourage'
+        expect(page).to have_text 'Checkbox is visible and selected by default.'
 
-        expect(page).to have_content 'Require'
-        expect(page).to have_content 'Squashing is always performed. Checkbox is visible and selected, and users cannot change it.'
+        expect(page).to have_text 'Require'
+        expect(page).to have_text 'Squashing is always performed. Checkbox is visible and selected, and users cannot change it.'
       end
     end
   end
@@ -47,8 +47,8 @@ RSpec.describe 'Projects > Settings > User manages merge request settings', feat
       it 'shows the Merge Requests settings' do
         visit project_settings_merge_requests_path(project)
 
-        expect(page).to have_content 'Pipelines must succeed'
-        expect(page).to have_content 'All threads must be resolved'
+        expect(page).to have_text 'Pipelines must succeed'
+        expect(page).to have_text 'All threads must be resolved'
 
         visit edit_project_path(project)
 
@@ -56,12 +56,12 @@ RSpec.describe 'Projects > Settings > User manages merge request settings', feat
         find_by_testid('project-features-save-button').click
 
         # Waiting for page to load to ensure MR settings are saved in the backend
-        expect(page).to have_content('successfully updated')
+        expect(page).to have_text('successfully updated')
         wait_for_requests
 
         visit project_settings_merge_requests_path(project)
 
-        expect(page).to have_content "Page not found"
+        expect(page).to have_text "Page not found"
       end
     end
 
@@ -72,8 +72,8 @@ RSpec.describe 'Projects > Settings > User manages merge request settings', feat
       end
 
       it 'shows the Merge Requests settings that do not depend on Builds feature' do
-        expect(page).to have_content 'Pipelines must succeed'
-        expect(page).to have_content 'All threads must be resolved'
+        expect(page).to have_text 'Pipelines must succeed'
+        expect(page).to have_text 'All threads must be resolved'
 
         visit edit_project_path(project)
 
@@ -81,13 +81,13 @@ RSpec.describe 'Projects > Settings > User manages merge request settings', feat
         find_by_testid('project-features-save-button').click
 
         # Waiting for page to load to ensure MR settings are saved in the backend
-        expect(page).to have_content('successfully updated')
+        expect(page).to have_text('successfully updated')
         wait_for_requests
 
         visit project_settings_merge_requests_path(project)
 
-        expect(page).to have_content 'Pipelines must succeed'
-        expect(page).to have_content 'All threads must be resolved'
+        expect(page).to have_text 'Pipelines must succeed'
+        expect(page).to have_text 'All threads must be resolved'
       end
     end
   end
@@ -99,8 +99,8 @@ RSpec.describe 'Projects > Settings > User manages merge request settings', feat
     end
 
     it 'does not show the Merge Requests settings' do
-      expect(page).not_to have_content 'Pipelines must succeed'
-      expect(page).not_to have_content 'All threads must be resolved'
+      expect(page).to have_no_text 'Pipelines must succeed'
+      expect(page).to have_no_text 'All threads must be resolved'
 
       visit edit_project_path(project)
 
@@ -110,13 +110,13 @@ RSpec.describe 'Projects > Settings > User manages merge request settings', feat
       end
 
       # Waiting for page to load to ensure MR settings are saved in the backend
-      expect(page).to have_content('successfully updated')
+      expect(page).to have_text('successfully updated')
       wait_for_requests
 
       visit project_settings_merge_requests_path(project)
 
-      expect(page).to have_content 'Pipelines must succeed'
-      expect(page).to have_content 'All threads must be resolved'
+      expect(page).to have_text 'Pipelines must succeed'
+      expect(page).to have_text 'All threads must be resolved'
     end
   end
 
@@ -246,7 +246,7 @@ RSpec.describe 'Projects > Settings > User manages merge request settings', feat
       end
 
       it 'allows to change merge request target project behavior' do
-        expect(page).to have_content 'The default target project for merge requests'
+        expect(page).to have_text 'The default target project for merge requests'
 
         radio = find_field('project_project_setting_attributes_mr_default_target_self_false')
         expect(radio).to be_checked
@@ -270,7 +270,7 @@ RSpec.describe 'Projects > Settings > User manages merge request settings', feat
     it 'does not show target project section' do
       visit project_settings_merge_requests_path(project)
 
-      expect(page).not_to have_content 'The default target project for merge requests'
+      expect(page).to have_no_text 'The default target project for merge requests'
     end
   end
 end

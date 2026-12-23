@@ -22,7 +22,7 @@ RSpec.describe Onboarding, feature_category: :onboarding do
       true  | true  | false | false | true  | false
 
       # use_cache: true, user.onboarding_in_progress? false cases
-      true  | true  | false | true  | true  | false
+      true | true | false | true | true | false
 
       # use_cache: true, user.onboarding_in_progress? true, cached cases
       true  | true  | true  | true  | true  | true

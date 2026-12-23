@@ -19,6 +19,26 @@ export const mockHeaders = {
   },
 };
 
+// Raw (unparsed) API response headers, unlike the pre-parsed `mockHeaders`.
+export const mockRawPaginationHeaders = {
+  'x-page': 1,
+  'x-per-page': 20,
+  'x-next-page': 2,
+  'x-total': 22,
+  'x-total-pages': 2,
+  'x-prev-page': null,
+};
+
+export const mockRawNextPageHeaders = { 'x-next-page': '3', 'x-page': '2' };
+
+export const mockRawSearchPageHeaders = { 'x-next-page': '2', 'x-page': '1' };
+
+export const mockRawSearchResultsHeaders = {
+  ...mockRawSearchPageHeaders,
+  'X-Total': '37',
+  'X-Total-Pages': '2',
+};
+
 // eslint-disable-next-line max-params
 export function mockPipelineData(
   status = 'success',

@@ -1,19 +1,21 @@
-import Vue, { watch } from 'vue';
+import { nextTick, watch } from 'vue';
 import { MOUNTED, HIGHLIGHT_LINES, CLEAR_HIGHLIGHT } from '~/rapid_diffs/adapter_events';
 import DiffDiscussionRow from '~/rapid_diffs/app/discussions/diff_discussion_row.vue';
 import {
   getLineNumbers,
   getLineChange,
   getLineCode,
-  getNewLineRangeContent,
   findLineRow,
 } from '~/rapid_diffs/utils/line_utils';
+import { getCodeSuggestionsConfig } from '~/rapid_diffs/utils/code_suggestions';
 import { createAlert } from '~/alert';
 import { pinia } from '~/pinia/instance';
 import { apolloProvider } from '~/graphql_shared/issuable_client';
+import { initVueApp, unmountVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 
 function mountDiscussionRow({
   lineRow,
+  diffElement,
   parallel,
   appData,
   store,
@@ -26,11 +28,14 @@ function mountDiscussionRow({
   const [rowOldLine, rowNewLine] = getLineNumbers(lineRow);
   const changed = lineRow.querySelector('[data-change]') !== null;
   const placeholder = lineRow.closest('tbody').insertRow(lineRow.sectionRowIndex + 1);
-  const instance = new Vue({
+  const instance = initVueApp({
     el: placeholder,
+    component: DiffDiscussionRow,
     pinia,
     apolloProvider,
     name: 'DiffDiscussionRowRoot',
+    // The comment form sizes itself on mount; inside the placeholder <tr> it would measure a nested row.
+    mountsNextToTarget: true,
     provide() {
       return {
         store,
@@ -40,7 +45,7 @@ function mountDiscussionRow({
         endpoints: {
           discussions: appData.discussionsEndpoint,
           previewMarkdown: appData.previewMarkdownEndpoint,
-          markdownDocs: appData.markdownDocsEndpoint,
+          markdownDocs: appData.markdownDocsPath,
           register: appData.registerPath,
           signIn: appData.signInPath,
           reportAbuse: appData.reportAbusePath,
@@ -51,62 +56,69 @@ function mountDiscussionRow({
         blobRawPath: appData.blobRawPath,
         suggestionsHelpPath: appData.suggestionsHelpPath,
         defaultSuggestionCommitMessage: appData.defaultSuggestionCommitMessage,
+        suggestionCommitMessageValues: appData.suggestionCommitMessageValues,
         linkedFileData: appData.linkedFileData,
         newCommentTemplatePaths: appData.newCommentTemplatePaths || [],
         showWhitespace,
+        resolveCodeSuggestions: (discussion) =>
+          getCodeSuggestionsConfig({
+            discussion,
+            diffElement,
+            diffRefs,
+            canReceiveSuggestion: store.canReceiveSuggestion,
+            blobRawPath: appData.blobRawPath,
+          }),
       };
     },
-    render(h) {
-      return h(DiffDiscussionRow, {
-        props: {
-          oldLine: rowOldLine,
-          newLine: rowNewLine,
-          parallel,
-          changed,
-        },
-        on: {
-          'start-thread': ({ oldPath, newPath, oldLine, newLine }) => {
-            const side = newLine && !oldLine ? 'new' : 'old';
-            const lineChange = getLineChange(lineRow.querySelector(`[data-position="${side}"]`));
-            const lineCode = getLineCode({ id, row: lineRow, oldLine, newLine });
-            const linePos = { old_line: oldLine, new_line: newLine };
-            const lineRange = { start: linePos, end: linePos };
-            const lines = getNewLineRangeContent(lineRow.closest('table'), lineRange, side);
-            store.addNewLineDiscussionForm({
-              oldPath,
-              newPath,
-              lineChange,
-              lineCode,
-              lineRange,
-              diffRefs,
-              extraOptions: { lines },
-            });
-          },
-          empty() {
-            trigger(CLEAR_HIGHLIGHT);
-            instance.$destroy();
-            instance.$el.remove();
-          },
-          highlight(lineRange) {
-            if (store.lineRangeEditing) return;
-            trigger(HIGHLIGHT_LINES, lineRange);
-          },
-          'clear-highlight': () => {
-            if (store.lineRangeEditing) return;
-            trigger(CLEAR_HIGHLIGHT);
-          },
-        },
-      });
+    props: {
+      oldLine: rowOldLine,
+      newLine: rowNewLine,
+      parallel,
+      changed,
+    },
+    events: {
+      'start-thread': ({ oldPath, newPath, oldLine, newLine }) => {
+        const side = newLine && !oldLine ? 'new' : 'old';
+        const lineChange = getLineChange(lineRow.querySelector(`[data-position="${side}"]`));
+        const lineCode = getLineCode({ id, row: lineRow, oldLine, newLine });
+        const linePos = { old_line: oldLine, new_line: newLine };
+        const lineRange = { start: linePos, end: linePos };
+        store.addNewLineDiscussionForm({
+          oldPath,
+          newPath,
+          lineChange,
+          lineCode,
+          lineRange,
+          diffRefs,
+        });
+      },
+      empty() {
+        const row = instance.$el;
+        unmountVueApp(instance);
+        row.remove();
+        // Clear after removal: focus inside the row would restore its own highlight
+        trigger(CLEAR_HIGHLIGHT);
+      },
+      // Hiding threads removes the focused element, so keep focus on the toggle that shows them again
+      hide() {
+        const cell = [...instance.$el.cells].find((td) => td.contains(document.activeElement));
+        if (!cell) return;
+        nextTick(() => {
+          cell.querySelector('[data-gutter-toggle] button')?.focus();
+          trigger(CLEAR_HIGHLIGHT);
+        });
+      },
+      highlight(lineRange) {
+        if (store.lineRangeEditing) return;
+        trigger(HIGHLIGHT_LINES, lineRange);
+      },
+      'clear-highlight': () => {
+        if (store.lineRangeEditing) return;
+        trigger(CLEAR_HIGHLIGHT);
+      },
     },
   });
-  const row = instance.$el;
-  // In Vue 3, createApp().mount(el) renders inside el rather than replacing it.
-  // This results in a nested <tr> inside the placeholder <tr>.
-  // Detect and fix by replacing the outer <tr> with the inner one.
-  if (row.parentNode?.tagName === 'TR') {
-    row.parentNode.replaceWith(row);
-  }
-  row.destroy = () => instance.$destroy();
+  instance.$el.destroy = () => unmountVueApp(instance);
 }
 
 export const createLineDiscussionsAdapter = ({ store, parallel, errorMessage }) => ({
@@ -122,6 +134,7 @@ export const createLineDiscussionsAdapter = ({ store, parallel, errorMessage }) 
             if (!lineRow) return;
             mountDiscussionRow({
               lineRow,
+              diffElement,
               parallel,
               appData: { ...appData, oldPath, newPath, blobRawPath },
               store,
@@ -156,7 +169,6 @@ export const createLineDiscussionsAdapter = ({ store, parallel, errorMessage }) 
       const [oldLine, newLine] = getLineNumbers(row);
       const { oldPath, newPath, diffRefs } = this.data;
       const lineCode = getLineCode({ id: this.id, row, oldLine, newLine });
-      const lines = getNewLineRangeContent(this.diffElement, button.lineRange, lineChange.position);
       const existingDiscussionId = store.addNewLineDiscussionForm({
         oldPath,
         newPath,
@@ -164,7 +176,6 @@ export const createLineDiscussionsAdapter = ({ store, parallel, errorMessage }) 
         lineCode,
         lineRange: button.lineRange,
         diffRefs,
-        extraOptions: { lines },
       });
       if (existingDiscussionId) {
         document

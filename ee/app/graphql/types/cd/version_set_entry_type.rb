@@ -4,6 +4,7 @@ module Types
   module Cd
     class VersionSetEntryType < ::Types::BaseObject
       graphql_name 'CdVersionSetEntry'
+      feature_category :continuous_delivery
       description 'Continuous deployment version set entry.'
 
       connection_type_class Types::CountableConnectionType

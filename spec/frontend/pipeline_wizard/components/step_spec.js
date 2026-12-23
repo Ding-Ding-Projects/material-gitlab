@@ -21,7 +21,7 @@ describe('Pipeline Wizard - Step Page', () => {
 
   const getInputWrappers = () => wrapper.findAllComponents(InputWrapper);
   const forEachInputWrapper = (cb) => {
-    getInputWrappers().wrappers.forEach(cb);
+    getInputWrappers().wrappers.forEach((inputWrapper, index) => cb(inputWrapper, index));
   };
   const getStepNav = () => {
     return wrapper.findComponent(StepNav);
@@ -177,7 +177,7 @@ describe('Pipeline Wizard - Step Page', () => {
       expect(getStepNav().attributes('nextbuttonenabled')).toBe('true');
     });
 
-    it('passes validate state to all input wrapper children when next is clicked', async () => {
+    it('passes validate state to all input wrapper children after next is clicked', async () => {
       forEachInputWrapper((inputWrapper) => {
         expectFalsyAttributeValue(inputWrapper, 'validate');
       });
@@ -203,10 +203,14 @@ describe('Pipeline Wizard - Step Page', () => {
       findInputWrappers();
     });
 
-    it('injects the template when an input wrapper emits a beforeUpdate:compiled event', () => {
-      input1.vm.$emit('beforeUpdate:compiled');
+    describe('when an input wrapper emits a before-update-compiled event', () => {
+      beforeEach(() => {
+        input1.vm.$emit('before-update-compiled');
+      });
 
-      expect(wrapper.vm.compiled.toString()).toBe(compiledYamlAfterInitialLoad);
+      it('injects the template', () => {
+        expect(wrapper.vm.compiled.toString()).toBe(compiledYamlAfterInitialLoad);
+      });
     });
 
     it('lets the "update:compiled" event bubble upwards', async () => {
@@ -214,7 +218,7 @@ describe('Pipeline Wizard - Step Page', () => {
 
       await input1.vm.$emit('update:compiled', compiled);
 
-      const updateEvents = wrapper.emitted()['update:compiled'];
+      const updateEvents = wrapper.emitted('update:compiled');
       const latestUpdateEvent = updateEvents[updateEvents.length - 1];
 
       expect(latestUpdateEvent[0].toString()).toBe(compiled.toString());

@@ -45,5 +45,24 @@ RSpec.describe Security::Configuration::SetContainerScanningForRegistryService, 
         end
       end
     end
+
+    context 'when the project has no security setting' do
+      let_it_be_with_reload(:project) do
+        create(:project).tap do |project|
+          project.security_setting.delete
+          project.reload
+        end
+      end
+
+      it 'creates the security setting with the requested value' do
+        expect(described_class.execute(namespace: project, enable: true))
+          .to have_attributes(errors: be_blank, payload: include(enabled: true))
+
+        expect(project.reload.security_setting).to have_attributes(
+          container_scanning_for_registry_enabled: true,
+          license_configuration_source: 'sbom'
+        )
+      end
+    end
   end
 end

@@ -1,11 +1,11 @@
 <script>
 import { GlAlert, GlLoadingIcon } from '@gitlab/ui';
 import { isEmpty } from 'lodash-es';
+import { HTTP_STATUS_TOO_MANY_REQUESTS, parseBoolean } from '@gitlab/frontend-utils';
 import { s__ } from '~/locale';
 import Tracking from '~/tracking';
 import Api from 'ee/api';
 import { ERROR_LOADING_PAYMENT_FORM, ZUORA_SCRIPT_URL } from 'ee/subscriptions/constants';
-import { parseBoolean } from '~/lib/utils/common_utils';
 
 const parseJson = (data) => {
   if (typeof data === 'string') {
@@ -75,12 +75,6 @@ error states in either the iframe (client side validation) or as an alert.
 
 */
 export default {
-  i18n: {
-    paymentValidationError: s__('Billings|Error validating card details'),
-    paymentValidationLimitExceededError: s__(
-      'Billings|Credit card has exceeded the daily verification limit. Use a different card or try again later.',
-    ),
-  },
   name: 'ZuoraSimple',
   components: {
     GlAlert,
@@ -153,7 +147,7 @@ export default {
     this.loadZuoraScript();
     window.addEventListener('message', this.handleMessage, true);
   },
-  destroyed() {
+  unmounted() {
     window.removeEventListener('message', this.handleMessage, true);
   },
   methods: {
@@ -174,7 +168,7 @@ export default {
           this.renderZuoraIframe();
         })
         .catch((error = {}) => {
-          this.handleError(ERROR_LOADING_PAYMENT_FORM);
+          this.handleError(this.rateLimitMessage(error.response) || ERROR_LOADING_PAYMENT_FORM);
           this.track(TrackingEvent.ERROR, {
             label: TrackingLabel.FETCH_PARAMS,
             property: error.errorMessage || error.message || ERROR_LOADING_PAYMENT_FORM,
@@ -304,13 +298,30 @@ export default {
       this.isLoading = true;
       this.$emit(Event.PAYMENT_SUBMISSION_PROCESSING);
     },
+    rateLimitMessage(response) {
+      if (response?.status !== HTTP_STATUS_TOO_MANY_REQUESTS) {
+        return null;
+      }
+
+      return response.data?.message || null;
+    },
+    validationErrorMessage(message, response) {
+      const isRateLimited = response?.status === HTTP_STATUS_TOO_MANY_REQUESTS;
+      const errorMessage = isRateLimited ? response.data?.message : message;
+
+      return errorMessage || s__('Billings|Error validating card details');
+    },
     validatePaymentMethod(id) {
       this.isLoading = true;
       return Api.validatePaymentMethod(id, this.currentUserId)
         .then(({ data }) => {
           if (!parseBoolean(data.success)) {
             if (data.data?.errors === CREDIT_CARD_LIMIT_EXCEEDED_ERROR) {
-              throw new Error(this.$options.i18n.paymentValidationLimitExceededError);
+              throw new Error(
+                s__(
+                  'Billings|Credit card has exceeded the daily verification limit. Use a different card or try again later.',
+                ),
+              );
             } else {
               throw new Error();
             }
@@ -322,8 +333,8 @@ export default {
             property: `payment_method_id: ${id}`,
           });
         })
-        .catch(({ message }) => {
-          const errorMessage = message || this.$options.i18n.paymentValidationError;
+        .catch(({ message, response }) => {
+          const errorMessage = this.validationErrorMessage(message, response);
           this.handleError(errorMessage);
           this.track(TrackingEvent.ERROR, {
             label: TrackingLabel.PAYMENT_VALIDATE,

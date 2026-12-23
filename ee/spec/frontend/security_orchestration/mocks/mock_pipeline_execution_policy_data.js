@@ -96,7 +96,7 @@ schedules:
 type: pipeline_execution_schedule_policy
 `;
 
-export const mockSchedulePipelineExecutionWithTypeManifest = `name: ''
+const mockSchedulePipelineExecutionWithTypeManifest = `name: ''
 description: ''
 enabled: true
 schedules:
@@ -161,11 +161,6 @@ content:
 skip_ci:
   allowed: false
 `;
-
-export const mockWithScopePipelineExecutionObject = {
-  ...mockPipelineExecutionObject,
-  policy_scope: { projects: { excluding: [] } },
-};
 
 export const mockWithSuffixPipelineExecutionObject = {
   ...mockPipelineExecutionObject,
@@ -235,18 +230,6 @@ export const mockInvalidStrategyPipelineExecutionObject = {
   type: PIPELINE_EXECUTION_POLICY_TYPE,
 };
 
-export const skipCiConfigurationManifest = `name: Ci config file
-description: triggers all protected branches except main
-enabled: true
-pipeline_config_strategy: inject_ci
-skip_ci:
-  allowed: true
-content:
-  include:
-    - project: GitLab.org/GitLab
-      file: .pipeline-execution.yml
-`;
-
 export const mockPipelineExecutionManifest = `type: pipeline_execution_policy
 name: Include external file
 description: This policy enforces pipeline execution with configuration from external file
@@ -273,7 +256,7 @@ export const mockInvalidTypePipelineExecutionManifest = `invalid_pipeline_execut
       allowed: false
       exceptions: []`;
 
-export const mockPipelineExecutionWithConfigurationManifest = `type: pipeline_execution_policy
+const mockPipelineExecutionWithConfigurationManifest = `type: pipeline_execution_policy
 name: Include external file
 description: This policy enforces pipeline execution with configuration from external file
 pipeline_config_strategy: inject_policy
@@ -287,7 +270,7 @@ content:
        file: pipeline_execution_jobs.yml
 `;
 
-export const mockPipelineExecutionManifestWithVariablesOverride = `type: pipeline_execution_policy
+const mockPipelineExecutionManifestWithVariablesOverride = `type: pipeline_execution_policy
 name: Include external file
 description: This policy enforces pipeline execution with configuration from external file
 pipeline_config_strategy: inject_policy
@@ -302,6 +285,19 @@ variables_override:
   exceptions:
     - DAST_BROWSER_DEVTOOLS_LOG
     - DAST_BROWSER_DEVTOOLS
+`;
+
+const mockPipelineExecutionManifestWithEnforceOnChildPipelines = `type: pipeline_execution_policy
+name: Include external file
+description: This policy enforces pipeline execution with configuration from external file
+pipeline_config_strategy: inject_policy
+enabled: false
+enforce_on_child_pipelines: true
+content:
+   include:
+     - project: gitlab-policies/js6
+       ref: main
+       file: pipeline_execution_jobs.yml
 `;
 
 const mockPipelineExecutionWithSnoozeManifest = `name: ''
@@ -326,7 +322,7 @@ schedules:
 type: pipeline_execution_schedule_policy
 `;
 
-export const mockPipelineScanExecutionObject = {
+const mockPipelineScanExecutionObject = {
   type: PIPELINE_EXECUTION_POLICY_TYPE,
   name: 'Include external file',
   description: 'This policy enforces pipeline execution with configuration from external file',
@@ -398,7 +394,12 @@ export const mockProjectPipelineExecutionWithVariablesOverride = {
   yaml: mockPipelineExecutionManifestWithVariablesOverride,
 };
 
-export const mockGroupPipelineExecutionPolicy = {
+export const mockProjectPipelineExecutionWithEnforceOnChildPipelines = {
+  ...mockProjectPipelineExecutionPolicy,
+  yaml: mockPipelineExecutionManifestWithEnforceOnChildPipelines,
+};
+
+const mockGroupPipelineExecutionPolicy = {
   ...mockProjectPipelineExecutionPolicy,
   enabled: false,
   source: {
@@ -473,20 +474,6 @@ export const mockSnoozePipelineExecutionSchedulePolicy = {
   __typename: 'PipelineExecutionSchedulePolicy',
 };
 
-export const mockGroupPipelineExecutionSchedulePolicy = {
-  ...mockProjectPipelineExecutionSchedulePolicy,
-  source: {
-    __typename: 'GroupSecurityPolicySource',
-    inherited: true,
-    namespace: {
-      __typename: 'Namespace',
-      id: '1',
-      fullPath: 'parent-group-path',
-      name: 'parent-group-name',
-    },
-  },
-};
-
 export const mockGroupPipelineExecutionSchedulePolicyList = {
   ...mockGroupPipelineExecutionPolicyList,
   policyConfigurationId: MOCK_POLICY_CONFIGURATION_ID,
@@ -520,8 +507,4 @@ export const mockGroupPipelineExecutionSchedulePolicyList = {
 export const mockPipelineExecutionPoliciesResponse = [
   mockProjectPipelineExecutionPolicy,
   mockGroupPipelineExecutionPolicy,
-];
-export const mockPipelineExecutionSchedulePoliciesResponse = [
-  mockProjectPipelineExecutionSchedulePolicy,
-  mockGroupPipelineExecutionSchedulePolicy,
 ];

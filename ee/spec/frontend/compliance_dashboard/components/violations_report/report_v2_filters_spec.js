@@ -109,62 +109,89 @@ describe('ComplianceViolationsReportV2 component - Filters', () => {
       expect(filtersBar.props('groupPath')).toBe(groupPath);
     });
 
-    it('calls Apollo query with filters parameter when filters are applied', async () => {
-      const mockResolver = jest.fn().mockResolvedValue(mockViolationsResponse);
-      wrapper = createComponent(mockResolver);
+    describe('when filters are applied', () => {
+      let mockResolver;
 
-      const filtersBar = findFiltersBar();
-      filtersBar.vm.$emit('update:filters', {
-        status: 'DETECTED',
-        projectId: 'gid://gitlab/Project/123',
+      beforeEach(async () => {
+        mockResolver = jest.fn().mockResolvedValue(mockViolationsResponse);
+        wrapper = createComponent(mockResolver);
+        const filtersBar = findFiltersBar();
+        filtersBar.vm.$emit('update:filters', {
+          status: 'DETECTED',
+          projectId: 'gid://gitlab/Project/123',
+        });
+        await nextTick();
       });
 
-      await nextTick();
-
-      expect(mockResolver).toHaveBeenCalledWith(
-        expect.objectContaining({
-          filters: {
-            status: ['DETECTED'],
-            projectId: 'gid://gitlab/Project/123',
-          },
-        }),
-      );
+      it('calls Apollo query with filters parameter', () => {
+        expect(mockResolver).toHaveBeenCalledWith(
+          expect.objectContaining({
+            filters: {
+              status: ['DETECTED'],
+              projectId: 'gid://gitlab/Project/123',
+            },
+          }),
+        );
+      });
     });
 
-    it('resets pagination cursor when filters change', async () => {
-      const mockResolver = jest.fn().mockResolvedValue(mockViolationsResponseWithPagination);
-      wrapper = createComponent(mockResolver);
-      await waitForPromises();
+    describe('after navigating to the next page', () => {
+      let mockResolver;
 
-      // Navigate to next page first
-      const pagination = findPagination();
-      pagination.vm.$emit('next');
-      await nextTick();
+      beforeEach(async () => {
+        mockResolver = jest.fn().mockResolvedValue(mockViolationsResponseWithPagination);
+        wrapper = createComponent(mockResolver);
+        await waitForPromises();
+        const pagination = findPagination();
+        pagination.vm.$emit('next');
+        await nextTick();
+      });
 
-      // Verify we navigated
-      expect(mockResolver).toHaveBeenCalledWith(
-        expect.objectContaining({
-          after: 'cursor2',
-        }),
-      );
+      it('queries with the next page cursor', () => {
+        expect(mockResolver).toHaveBeenCalledWith(
+          expect.objectContaining({
+            after: 'cursor2',
+          }),
+        );
+      });
 
-      mockResolver.mockClear();
+      describe('when filters change', () => {
+        beforeEach(async () => {
+          mockResolver.mockClear();
+          findFiltersBar().vm.$emit('update:filters', { status: 'DETECTED' });
+          await nextTick();
+        });
 
-      // Apply filter - should reset cursor
-      const filtersBar = findFiltersBar();
-      filtersBar.vm.$emit('update:filters', { status: 'DETECTED' });
-      await nextTick();
+        it('resets pagination cursor', () => {
+          expect(mockResolver).toHaveBeenCalledWith(
+            expect.objectContaining({
+              after: null,
+              before: null,
+              filters: {
+                status: ['DETECTED'],
+              },
+            }),
+          );
+        });
+      });
 
-      // Cursor should be reset (no after/before)
-      expect(mockResolver).toHaveBeenCalledWith(
-        expect.objectContaining({
-          after: null,
-          before: null,
-          filters: {
-            status: ['DETECTED'],
-          },
-        }),
-      );
+      describe('when a date filter changes', () => {
+        beforeEach(async () => {
+          mockResolver.mockClear();
+          findFiltersBar().vm.$emit('update:filters', { createdAfter: '2024-03-01' });
+          await nextTick();
+        });
+
+        it('resets pagination cursor', () => {
+          expect(mockResolver).toHaveBeenCalledWith(
+            expect.objectContaining({
+              after: null,
+              before: null,
+              filters: { createdAfter: '2024-03-01' },
+            }),
+          );
+        });
+      });
     });
 
     it('converts filter values to GraphQL format correctly (projectId as Global ID)', async () => {
@@ -359,80 +386,90 @@ describe('ComplianceViolationsReportV2 component - Filters', () => {
       });
     });
 
-    it('returns undefined when no filters are set', async () => {
-      const mockResolver = jest.fn().mockResolvedValue(mockViolationsResponse);
-      wrapper = createComponent(mockResolver);
-      await waitForPromises();
+    describe('when no filters are set', () => {
+      let mockResolver;
 
-      // When component loads without filters, query should not have filters parameter
-      expect(mockResolver).toHaveBeenCalledWith(
-        expect.objectContaining({
-          filters: undefined,
-        }),
-      );
-    });
-
-    it('passes createdAfter to GraphQL query when only that date filter is set', async () => {
-      const mockResolver = jest.fn().mockResolvedValue(mockViolationsResponse);
-      wrapper = createComponent(mockResolver);
-      await waitForPromises();
-
-      mockResolver.mockClear();
-
-      const filtersBar = findFiltersBar();
-      filtersBar.vm.$emit('update:filters', { createdAfter: '2024-01-15' });
-
-      await nextTick();
-
-      expect(mockResolver).toHaveBeenCalledWith(
-        expect.objectContaining({
-          filters: { createdAfter: '2024-01-15' },
-        }),
-      );
-    });
-
-    it('passes createdBefore to GraphQL query when only that date filter is set', async () => {
-      const mockResolver = jest.fn().mockResolvedValue(mockViolationsResponse);
-      wrapper = createComponent(mockResolver);
-      await waitForPromises();
-
-      mockResolver.mockClear();
-
-      const filtersBar = findFiltersBar();
-      filtersBar.vm.$emit('update:filters', { createdBefore: '2024-06-30' });
-
-      await nextTick();
-
-      expect(mockResolver).toHaveBeenCalledWith(
-        expect.objectContaining({
-          filters: { createdBefore: '2024-06-30' },
-        }),
-      );
-    });
-
-    it('passes both createdAfter and createdBefore when a date range is set', async () => {
-      const mockResolver = jest.fn().mockResolvedValue(mockViolationsResponse);
-      wrapper = createComponent(mockResolver);
-      await waitForPromises();
-
-      mockResolver.mockClear();
-
-      const filtersBar = findFiltersBar();
-      filtersBar.vm.$emit('update:filters', {
-        createdAfter: '2024-01-01',
-        createdBefore: '2024-12-31',
+      beforeEach(async () => {
+        mockResolver = jest.fn().mockResolvedValue(mockViolationsResponse);
+        wrapper = createComponent(mockResolver);
+        await waitForPromises();
       });
 
-      await nextTick();
+      it('does not pass the filters parameter', () => {
+        expect(mockResolver).toHaveBeenCalledWith(
+          expect.objectContaining({
+            filters: undefined,
+          }),
+        );
+      });
+    });
 
-      expect(mockResolver).toHaveBeenCalledWith(
-        expect.objectContaining({
-          filters: {
-            createdAfter: '2024-01-01',
-            createdBefore: '2024-12-31',
-          },
-        }),
-      );
+    describe('when only one date filter is set', () => {
+      it('passes createdAfter to GraphQL query', async () => {
+        const mockResolver = jest.fn().mockResolvedValue(mockViolationsResponse);
+        wrapper = createComponent(mockResolver);
+        await waitForPromises();
+
+        mockResolver.mockClear();
+
+        const filtersBar = findFiltersBar();
+        filtersBar.vm.$emit('update:filters', { createdAfter: '2024-01-15' });
+
+        await nextTick();
+
+        expect(mockResolver).toHaveBeenCalledWith(
+          expect.objectContaining({
+            filters: { createdAfter: '2024-01-15' },
+          }),
+        );
+      });
+
+      it('passes createdBefore to GraphQL query', async () => {
+        const mockResolver = jest.fn().mockResolvedValue(mockViolationsResponse);
+        wrapper = createComponent(mockResolver);
+        await waitForPromises();
+
+        mockResolver.mockClear();
+
+        const filtersBar = findFiltersBar();
+        filtersBar.vm.$emit('update:filters', { createdBefore: '2024-06-30' });
+
+        await nextTick();
+
+        expect(mockResolver).toHaveBeenCalledWith(
+          expect.objectContaining({
+            filters: { createdBefore: '2024-06-30' },
+          }),
+        );
+      });
+    });
+
+    describe('when a date range is set', () => {
+      let mockResolver;
+
+      beforeEach(async () => {
+        mockResolver = jest.fn().mockResolvedValue(mockViolationsResponse);
+        wrapper = createComponent(mockResolver);
+        await waitForPromises();
+        mockResolver.mockClear();
+        const filtersBar = findFiltersBar();
+        filtersBar.vm.$emit('update:filters', {
+          createdAfter: '2024-01-01',
+          createdBefore: '2024-12-31',
+        });
+        await nextTick();
+      });
+
+      it('passes both createdAfter and createdBefore', () => {
+        expect(mockResolver).toHaveBeenCalledWith(
+          expect.objectContaining({
+            filters: {
+              createdAfter: '2024-01-01',
+              createdBefore: '2024-12-31',
+            },
+          }),
+        );
+      });
     });
 
     it('combines date filters with status, project, and control filters', async () => {
@@ -466,60 +503,34 @@ describe('ComplianceViolationsReportV2 component - Filters', () => {
       );
     });
 
-    it('resets pagination cursor when a date filter changes', async () => {
-      const mockResolver = jest.fn().mockResolvedValue(mockViolationsResponseWithPagination);
-      wrapper = createComponent(mockResolver);
-      await waitForPromises();
+    describe('when re-emitted without the date filter', () => {
+      let mockResolver;
 
-      // Navigate to next page first
-      const pagination = findPagination();
-      pagination.vm.$emit('next');
-      await nextTick();
+      beforeEach(async () => {
+        mockResolver = jest.fn().mockResolvedValue(mockViolationsResponse);
+        wrapper = createComponent(mockResolver);
+        await waitForPromises();
 
-      expect(mockResolver).toHaveBeenCalledWith(
-        expect.objectContaining({
-          after: 'cursor2',
-        }),
-      );
+        const filtersBar = findFiltersBar();
+        filtersBar.vm.$emit('update:filters', {
+          status: 'DETECTED',
+          createdAfter: '2024-01-01',
+        });
+        await waitForPromises();
 
-      mockResolver.mockClear();
+        mockResolver.mockClear();
 
-      // Apply a date filter - should reset cursor
-      const filtersBar = findFiltersBar();
-      filtersBar.vm.$emit('update:filters', { createdAfter: '2024-03-01' });
-      await nextTick();
-
-      expect(mockResolver).toHaveBeenCalledWith(
-        expect.objectContaining({
-          after: null,
-          before: null,
-          filters: { createdAfter: '2024-03-01' },
-        }),
-      );
-    });
-
-    it('removes only the date filter when re-emitted without it, keeping other filters active', async () => {
-      const mockResolver = jest.fn().mockResolvedValue(mockViolationsResponse);
-      wrapper = createComponent(mockResolver);
-      await waitForPromises();
-
-      const filtersBar = findFiltersBar();
-      filtersBar.vm.$emit('update:filters', {
-        status: 'DETECTED',
-        createdAfter: '2024-01-01',
+        filtersBar.vm.$emit('update:filters', { status: 'DETECTED' });
+        await nextTick();
       });
-      await waitForPromises();
 
-      mockResolver.mockClear();
-
-      filtersBar.vm.$emit('update:filters', { status: 'DETECTED' });
-      await nextTick();
-
-      expect(mockResolver).toHaveBeenCalledWith(
-        expect.objectContaining({
-          filters: { status: ['DETECTED'] },
-        }),
-      );
+      it('removes only the date filter, keeping other filters active', () => {
+        expect(mockResolver).toHaveBeenCalledWith(
+          expect.objectContaining({
+            filters: { status: ['DETECTED'] },
+          }),
+        );
+      });
     });
   });
 

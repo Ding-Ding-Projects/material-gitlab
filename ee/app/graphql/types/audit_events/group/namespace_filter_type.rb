@@ -6,8 +6,10 @@ module Types
       class NamespaceFilterType < ::Types::BaseObject
         graphql_name 'GroupAuditEventNamespaceFilter'
         description 'Represents a subgroup or project filter that belongs to ' \
-                    'a group level external audit event streaming destination.'
-        authorize :admin_external_audit_events
+          'a group level external audit event streaming destination.'
+        authorize :read_audit_event_streaming_destination
+        authorize_granular_token permissions: :read_audit_event_streaming_destination,
+          boundary: :group, boundary_type: :group
 
         field :id, GraphQL::Types::ID,
           null: false,

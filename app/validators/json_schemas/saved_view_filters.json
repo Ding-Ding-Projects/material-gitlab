@@ -62,6 +62,12 @@
     "label_wildcard_id": {
       "type": "string"
     },
+    "label_wildcard_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "milestone_ids": {
       "type": "array",
       "items": {
@@ -173,6 +179,36 @@
     "due_after": {
       "type": "string"
     },
+    "relative_date_filters": {
+      "type": "object",
+      "properties": {
+        "created_before": {
+          "$ref": "#/$defs/relative_date"
+        },
+        "created_after": {
+          "$ref": "#/$defs/relative_date"
+        },
+        "updated_before": {
+          "$ref": "#/$defs/relative_date"
+        },
+        "updated_after": {
+          "$ref": "#/$defs/relative_date"
+        },
+        "closed_before": {
+          "$ref": "#/$defs/relative_date"
+        },
+        "closed_after": {
+          "$ref": "#/$defs/relative_date"
+        },
+        "due_before": {
+          "$ref": "#/$defs/relative_date"
+        },
+        "due_after": {
+          "$ref": "#/$defs/relative_date"
+        }
+      },
+      "additionalProperties": false
+    },
     "exclude_projects": {
       "type": "boolean"
     },
@@ -237,6 +273,12 @@
           "type": "array",
           "items": {
             "type": "integer"
+          }
+        },
+        "label_wildcard_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
           }
         },
         "milestone_ids": {
@@ -331,6 +373,12 @@
             "type": "integer"
           }
         },
+        "label_wildcard_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "custom_field": {
           "type": "array",
           "items": {
@@ -349,6 +397,32 @@
           }
         }
       },
+      "additionalProperties": false
+    }
+  },
+  "$defs": {
+    "relative_date": {
+      "type": "object",
+      "properties": {
+        "amount": {
+          "type": "integer",
+          "minimum": -9999,
+          "maximum": 9999
+        },
+        "unit": {
+          "type": "string",
+          "enum": [
+            "DAY",
+            "WEEK",
+            "MONTH",
+            "YEAR"
+          ]
+        }
+      },
+      "required": [
+        "amount",
+        "unit"
+      ],
       "additionalProperties": false
     }
   },

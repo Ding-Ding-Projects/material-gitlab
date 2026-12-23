@@ -20,6 +20,19 @@ RSpec.shared_examples 'GitLab Duo administration' do
     wait_for_all_requests
   end
 
+  def select_all_users(expected_count)
+    expect(page).to have_css('[data-testid="select-all-users"]:not(:disabled)')
+
+    find_by_testid('select-all-users').click
+
+    expect(page).to have_css('[data-testid="select-all-users"]:checked')
+    summary_text = format(
+      ns_('Billing|%{value} user selected', 'Billing|%{value} users selected', expected_count),
+      value: expected_count
+    )
+    expect(find_by_testid('selected-users-summary')).to have_text(summary_text)
+  end
+
   context 'when bulk assign and unassign duo pro seats' do
     let_it_be_with_reload(:add_on_purchase) do
       create(:gitlab_subscription_add_on_purchase, :duo_pro, quantity: 10, namespace: group)
@@ -37,8 +50,7 @@ RSpec.shared_examples 'GitLab Duo administration' do
           it 'assigns the selected users' do
             expect(add_on_purchase.assigned_users.size).to eq(0)
 
-            find_by_testid('select-all-users').click
-            expect(find_by_testid('select-all-users')).to be_checked
+            select_all_users(4)
 
             expect(page).to have_content('Assign seat')
             find_by_testid('assign-seats-button').click
@@ -62,8 +74,7 @@ RSpec.shared_examples 'GitLab Duo administration' do
           it 'assigns the selected users' do
             expect(add_on_purchase.assigned_users).to eq([])
 
-            find_by_testid('select-all-users').click
-            expect(find_by_testid('select-all-users')).to be_checked
+            select_all_users(4)
 
             find_by_testid('assign-seats-button').click
 
@@ -89,8 +100,7 @@ RSpec.shared_examples 'GitLab Duo administration' do
         it 'unassigns the selected users' do
           expect(add_on_purchase.reload.assigned_users.map(&:user)).to eq(users)
 
-          find_by_testid('select-all-users').click
-          expect(find_by_testid('select-all-users')).to be_checked
+          select_all_users(7)
 
           expect(page).to have_content('Remove seat')
           find_by_testid('unassign-seats-button').click

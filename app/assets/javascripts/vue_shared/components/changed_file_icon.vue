@@ -1,6 +1,5 @@
 <script>
 import { GlButton, GlTooltipDirective, GlIcon } from '@gitlab/ui';
-import getCommitIconMap from '~/ide/commit_icon';
 import { __ } from '~/locale';
 
 export default {
@@ -44,12 +43,22 @@ export default {
     },
   },
   computed: {
+    changeIconName() {
+      if (this.file.deleted) {
+        return 'file-deletion';
+      }
+      if (this.file.tempFile && !this.file.prevPath) {
+        return 'file-addition';
+      }
+
+      return 'file-modified';
+    },
     changedIcon() {
       // False positive i18n lint: https://gitlab.com/gitlab-org/frontend/eslint-plugin-i18n/issues/26
       // eslint-disable-next-line @gitlab/require-i18n-strings
       const suffix = this.file.staged && this.showStagedIcon ? '-solid' : '';
 
-      return `${getCommitIconMap(this.file).icon}${suffix}`;
+      return `${this.changeIconName}${suffix}`;
     },
     changedIconClass() {
       return `${this.changedIcon} !gl-float-left gl-block`;

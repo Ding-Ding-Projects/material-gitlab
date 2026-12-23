@@ -11,11 +11,11 @@ RSpec.describe ApprovalRules::ProjectRuleDestroyService, feature_category: :code
     let!(:project_rule) { create(:approval_project_rule, project: project) }
     let(:current_user) { create(:user, name: 'Bruce Wayne') }
 
-    subject { described_class.new(project_rule, current_user).execute }
+    subject(:destroy_result) { described_class.new(project_rule, current_user).execute }
 
     shared_context 'an audit event is added' do
       it 'adds an audit event' do
-        expect { subject }.to change { AuditEventReader.count }.by(1)
+        expect { destroy_result }.to change { AuditEventReader.count }.by(1)
         expect(AuditEventReader.last.details).to include({
           author_name: current_user.name,
           custom_message: 'Deleted approval rule',
@@ -41,12 +41,12 @@ RSpec.describe ApprovalRules::ProjectRuleDestroyService, feature_category: :code
       let_it_be(:current_user) { create(:user, name: 'Bruce Wayne', developer_of: project) }
 
       it 'returns an error response' do
-        expect(subject).to be_error
-        expect(subject.message).to eq('Prohibited')
+        expect(destroy_result).to be_error
+        expect(destroy_result.message).to eq('Prohibited')
       end
 
       it 'does not destroy the project rule' do
-        expect { subject }.not_to change { ApprovalProjectRule.count }
+        expect { destroy_result }.not_to change { ApprovalProjectRule.count }
       end
 
       it 'checks the delete_approval_rule ability against the rule' do
@@ -55,7 +55,7 @@ RSpec.describe ApprovalRules::ProjectRuleDestroyService, feature_category: :code
           .with(current_user, :delete_approval_rule, project_rule)
           .and_call_original
 
-        subject
+        destroy_result
       end
     end
 
@@ -64,7 +64,7 @@ RSpec.describe ApprovalRules::ProjectRuleDestroyService, feature_category: :code
 
       context 'when there is no merge request rules' do
         it 'destroys project rule' do
-          expect { subject }.to change { ApprovalProjectRule.count }.by(-1)
+          expect { destroy_result }.to change { ApprovalProjectRule.count }.by(-1)
         end
 
         include_context 'an audit event is added'
@@ -81,7 +81,7 @@ RSpec.describe ApprovalRules::ProjectRuleDestroyService, feature_category: :code
           let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
 
           it 'destroys merge request rules' do
-            expect { subject }.to change { ApprovalMergeRequestRule.count }.by(-1)
+            expect { destroy_result }.to change { ApprovalMergeRequestRule.count }.by(-1)
           end
 
           include_context 'an audit event is added'
@@ -93,7 +93,7 @@ RSpec.describe ApprovalRules::ProjectRuleDestroyService, feature_category: :code
           end
 
           it 'does nothing' do
-            expect { subject }.not_to change { ApprovalMergeRequestRule.count }
+            expect { destroy_result }.not_to change { ApprovalMergeRequestRule.count }
           end
 
           include_context 'an audit event is added'
@@ -107,7 +107,7 @@ RSpec.describe ApprovalRules::ProjectRuleDestroyService, feature_category: :code
           end
 
           it 'raises an AccessDeniedError' do
-            expect { subject }.to raise_error(Gitlab::Access::AccessDeniedError)
+            expect { destroy_result }.to raise_error(Gitlab::Access::AccessDeniedError)
           end
         end
       end

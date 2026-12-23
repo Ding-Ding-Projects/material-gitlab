@@ -8,13 +8,10 @@ describe('VulnerabilitiesPopover component', () => {
   let wrapper;
   let userCalloutDismissSpy;
 
-  const createWrapper = ({ shouldShowCallout = true, glFeatures = {} } = {}) => {
+  const createWrapper = ({ shouldShowCallout = true } = {}) => {
     userCalloutDismissSpy = jest.fn();
 
     wrapper = shallowMountExtended(VulnerabilitiesPopover, {
-      provide: {
-        glFeatures: { maliciousPackageDetection: true, ...glFeatures },
-      },
       stubs: {
         UserCalloutDismisser: makeMockUserCalloutDismisser({
           dismiss: userCalloutDismissSpy,
@@ -43,18 +40,6 @@ describe('VulnerabilitiesPopover component', () => {
     expect(findVulnerabilityInfoPopover().text()).toBe(
       'Risk includes known vulnerabilities and malware packages currently detected in your project. Previously detected findings that are no longer present are excluded to keep risk assessments accurate.',
     );
-  });
-
-  describe('when maliciousPackageDetection feature flag is disabled', () => {
-    beforeEach(() => {
-      createWrapper({ glFeatures: { maliciousPackageDetection: false } });
-    });
-
-    it('renders the risk explanation without mentioning malware packages', () => {
-      expect(findVulnerabilityInfoPopover().text()).toBe(
-        'Risk includes known vulnerabilities currently detected in your project. Previously detected findings that are no longer present are excluded to keep risk assessments accurate.',
-      );
-    });
   });
 
   describe('when popover has been dismissed', () => {

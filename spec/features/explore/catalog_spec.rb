@@ -120,7 +120,7 @@ RSpec.describe 'CI/CD Catalog', :js, feature_category: :pipeline_composition do
       end
 
       it 'does not show the catalog resource' do
-        expect(page).not_to have_content(private_project.name)
+        expect(page).to have_no_content(private_project.name)
       end
     end
   end
@@ -131,11 +131,11 @@ RSpec.describe 'CI/CD Catalog', :js, feature_category: :pipeline_composition do
     end
 
     it 'does not show legal disclaimer' do
-      expect(page).not_to have_content('This catalog contains third-party content')
-      expect(page).not_to have_content(
+      expect(page).to have_no_content('This catalog contains third-party content')
+      expect(page).to have_no_content(
         'Use of this content is subject to the relevant content provider\'s terms of use.'
       )
-      expect(page).not_to have_content('GitLab does not control and has no liability for third-party content')
+      expect(page).to have_no_content('GitLab does not control and has no liability for third-party content')
     end
   end
 

@@ -88,7 +88,7 @@ export default {
     @close="$emit('toggle-settings', $event)"
   >
     <template #title>
-      <h2 class="gl-my-0 gl-text-size-h2 gl-leading-24">{{ __('Roadmap settings') }}</h2>
+      <h2 class="gl-heading-scale-500 gl-my-0">{{ __('Roadmap settings') }}</h2>
     </template>
     <template #default>
       <roadmap-daterange @set-date-range="setLocalSettings" />

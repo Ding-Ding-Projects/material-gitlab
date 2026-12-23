@@ -131,6 +131,7 @@ RSpec.describe PreMergeChecks, time_travel_to: Time.parse('2024-05-29T10:00:00 U
     let(:latest_mr_pipeline) { double('pipeline', **latest_mr_pipeline_detailed) }
     let(:mr_author_username) { 'some-user' }
     let(:merge_request) { double('merge_request', author: double('author', username: mr_author_username)) }
+    let(:mr_diffs) { [{ old_path: 'lib/gitlab.rb', new_path: 'lib/gitlab.rb' }] }
 
     # We need to take some precautions when using the `gitlab` gem in this project.
     #
@@ -142,6 +143,7 @@ RSpec.describe PreMergeChecks, time_travel_to: Time.parse('2024-05-29T10:00:00 U
       allow(instance).to receive(:api_client).and_return(api_client)
       allow(api_client).to yield_pipelines(:merge_request_pipelines, mr_pipelines)
       allow(api_client).to receive(:merge_request).with(project_id, merge_request_iid.to_i).and_return(merge_request)
+      allow(api_client).to yield_pipelines(:merge_request_diffs, mr_diffs)
 
       # Ensure we don't output to stdout while running tests
       allow(instance).to receive(:puts)
@@ -325,6 +327,64 @@ RSpec.describe PreMergeChecks, time_travel_to: Time.parse('2024-05-29T10:00:00 U
               expect(result.message).to include(
                 "Expected latest pipeline (#{latest_mr_pipeline_web_url}) to be a tier-3 pipeline"
               )
+            end
+          end
+        end
+
+        context 'and it is a tier-1 predictive pipeline' do
+          let(:latest_mr_pipeline_name) { "Ruby 3.4.10 MR [tier:1, types:code,rspec-predictive,docs, opts:]" }
+
+          context 'when the merge request only changes docs' do
+            let(:mr_diffs) do
+              [
+                { old_path: 'doc/api/settings.md', new_path: 'doc/api/settings.md' },
+                { old_path: 'doc/api/groups.md', new_path: 'doc/api/groups.md' }
+              ]
+            end
+
+            it 'returns a successful PreMergeChecksStatus' do
+              expect(instance.execute).to be_success
+            end
+
+            context 'and the pipeline failed' do
+              let(:latest_mr_pipeline_status) { "failed" }
+
+              it 'returns a failed PreMergeChecksStatus' do
+                expect(instance.execute).not_to be_success
+                expect(instance.execute.message).to include("to be successful!")
+              end
+            end
+
+            # The predictive check only reads the first entry of `types:`.
+            context 'and predictive is the first pipeline type' do
+              let(:latest_mr_pipeline_name) { "Ruby 3.4.10 MR [tier:1, types:rspec-predictive,docs, opts:]" }
+
+              it 'returns a successful PreMergeChecksStatus' do
+                expect(instance.execute).to be_success
+              end
+            end
+          end
+
+          context 'when the merge request changes docs and code' do
+            let(:mr_diffs) do
+              [
+                { old_path: 'doc/api/settings.md', new_path: 'doc/api/settings.md' },
+                { old_path: 'lib/gitlab.rb', new_path: 'lib/gitlab.rb' }
+              ]
+            end
+
+            it 'returns a failed PreMergeChecksStatus' do
+              expect(instance.execute).not_to be_success
+              expect(instance.execute.message).to include("to be a tier-3 pipeline")
+            end
+          end
+
+          context 'when the merge request moves a file out of docs' do
+            let(:mr_diffs) { [{ old_path: 'doc/api/settings.md', new_path: 'lib/settings.md' }] }
+
+            it 'returns a failed PreMergeChecksStatus' do
+              expect(instance.execute).not_to be_success
+              expect(instance.execute.message).to include("to be a tier-3 pipeline")
             end
           end
         end

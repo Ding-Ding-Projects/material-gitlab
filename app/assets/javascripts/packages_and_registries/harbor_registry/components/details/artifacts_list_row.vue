@@ -1,5 +1,5 @@
 <script>
-import { GlTooltipDirective, GlSprintf, GlIcon } from '@gitlab/ui';
+import { GlSprintf, GlIcon } from '@gitlab/ui';
 import { numberToHumanSize } from '~/lib/utils/number_utils';
 import { n__ } from '~/locale';
 import ClipboardButton from '~/vue_shared/components/clipboard_button.vue';
@@ -21,9 +21,6 @@ export default {
     ListItem,
     ClipboardButton,
     TimeAgoTooltip,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   inject: ['repositoryUrl', 'harborIntegrationProjectName'],
   props: {

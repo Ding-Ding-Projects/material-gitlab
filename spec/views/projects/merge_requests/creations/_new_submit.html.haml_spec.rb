@@ -3,8 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe 'projects/merge_requests/creations/_new_submit.html.haml', feature_category: :code_review_workflow do
-  let(:merge_request) { create(:merge_request) }
-  let!(:pipeline) { create(:ci_empty_pipeline) }
+  let(:merge_request) { create(:merge_request) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- merge_request.commits needs a real Gitaly repository
+  let!(:pipeline) { create(:ci_pipeline) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- spec queries Ci::Pipeline.all
 
   before do
     controller.prepend_view_path('app/views/projects')
@@ -17,10 +17,12 @@ RSpec.describe 'projects/merge_requests/creations/_new_submit.html.haml', featur
     assign(:target_project, merge_request.target_project)
     assign(:mr_presenter, merge_request.present(current_user: merge_request.author))
 
-    allow(view).to receive(:can?).and_return(true)
-    allow(view).to receive(:url_for).and_return('#')
-    allow(view).to receive(:current_user).and_return(merge_request.author)
-    allow(view).to receive(:current_application_settings).and_return(Gitlab::CurrentSettings.current_application_settings)
+    allow(view).to receive_messages(
+      can?: true,
+      url_for: '#',
+      current_user: merge_request.author,
+      current_application_settings: Gitlab::CurrentSettings.current_application_settings
+    )
   end
 
   context 'when there are pipelines for merge request but no pipeline for last commit' do
@@ -33,7 +35,39 @@ RSpec.describe 'projects/merge_requests/creations/_new_submit.html.haml', featur
     it 'shows <<Pipelines>> tab and hides <<Builds>> tab' do
       render
       expect(rendered).to have_text('Pipelines 1')
-      expect(rendered).not_to have_text('Builds')
+      expect(rendered).to have_no_text('Builds')
+    end
+  end
+
+  describe 'summarize disabled reason' do
+    before do
+      assign(:pipelines, Ci::Pipeline.none)
+      allow(view).to receive(:summarize_new_merge_request_disabled_reason)
+        .with(merge_request).and_return('Disabled reason')
+    end
+
+    it 'renders the reason when the user can summarize' do
+      render
+
+      expect(rendered).to have_css(
+        '.js-markdown-editor[data-can-summarize="true"][data-summarize-disabled-reason="Disabled reason"]'
+      )
+    end
+
+    context 'when the user cannot summarize' do
+      before do
+        allow(view).to receive(:can?)
+          .with(merge_request.author, :access_summarize_new_merge_request, merge_request.target_project)
+          .and_return(false)
+      end
+
+      it 'does not compute the reason', :aggregate_failures do
+        render
+
+        expect(rendered).to have_css('.js-markdown-editor[data-can-summarize="false"]')
+        expect(rendered).to have_no_css('.js-markdown-editor[data-summarize-disabled-reason]')
+        expect(view).not_to have_received(:summarize_new_merge_request_disabled_reason)
+      end
     end
   end
 end

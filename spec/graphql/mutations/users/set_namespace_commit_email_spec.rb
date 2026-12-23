@@ -5,7 +5,8 @@ require 'spec_helper'
 RSpec.describe Mutations::Users::SetNamespaceCommitEmail, feature_category: :user_profile do
   include GraphqlHelpers
 
-  let(:current_user) { create(:user) }
+  let_it_be(:current_user) { create(:user) }
+
   let(:group) { create(:group, :private) }
   let(:email) { create(:email, user: current_user) }
   let(:input) { {} }
@@ -62,7 +63,7 @@ RSpec.describe Mutations::Users::SetNamespaceCommitEmail, feature_category: :use
 
         let(:namespace_id) { project.project_namespace.to_global_id }
 
-        before do
+        before_all do
           project.add_reporter(current_user)
         end
 

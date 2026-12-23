@@ -9,9 +9,17 @@ module Gitlab
             include Chain::Helpers
             include ::Gitlab::Utils::StrongMemoize
 
+            PER_USER_RATE_LIMIT = {
+              key: :pipelines_created_per_user,
+              scope: ->(chain) { { user: chain.current_user } }
+            }.freeze
+
             RATE_LIMITS = [
-              { key: :pipelines_create, scope: ->(chain) { [chain.project, chain.current_user, chain.command.sha] } },
-              { key: :pipelines_created_per_user, scope: ->(chain) { chain.current_user } }
+              {
+                key: :pipelines_create,
+                scope: ->(chain) { { project: chain.project, user: chain.current_user, sha: chain.command.sha } }
+              },
+              PER_USER_RATE_LIMIT
             ].freeze
 
             EXCLUDED_WORKFLOW_DEFINITIONS = [
@@ -21,19 +29,19 @@ module Gitlab
             ].freeze
 
             def perform!
-              # We exclude child-pipelines from the rate limit because they represent
-              # sub-pipelines, as well as execution policy pipelines
-              # that would otherwise hit the rate limit due to having the same scope (project, user, sha).
+              # Execution policy pipelines are excluded because
+              # they would otherwise hit the rate limit due to having the same scope (project, user, sha).
               # We also exclude specific duo workflow definitions (e.g., sast_fp_detection/v1)
               # to prevent rate limiting when processing multiple vulnerabilities concurrently.
+              # Lint requests are excluded because Gitlab::Ci::Lint applies the dedicated :ci_lint limit.
               return if excluded_from_rate_limit?
 
               throttled_keys = find_throttled_keys
 
-              if throttled_keys.any?
-                create_log_entry(throttled_keys)
-                error(throttle_message) if enforce_throttle?
-              end
+              return if throttled_keys.empty?
+
+              create_log_entry(throttled_keys)
+              error(throttle_message) if enforce_throttle?
             end
 
             def break?
@@ -43,15 +51,9 @@ module Gitlab
             private
 
             def excluded_from_rate_limit?
-              pipeline.parent_pipeline? ||
-                creating_policy_pipeline? ||
+              creating_policy_pipeline? ||
                 excluded_duo_workflow? ||
-                excluded_lint_request?
-            end
-
-            def excluded_lint_request?
-              command.linting? &&
-                ::Feature.enabled?(:ci_enforce_ci_lint_rate_limit, project, type: :gitlab_com_derisk)
+                command.linting?
             end
 
             def creating_policy_pipeline?
@@ -65,10 +67,15 @@ module Gitlab
             end
 
             def find_throttled_keys
-              RATE_LIMITS.filter_map do |limit|
+              rate_limits.filter_map do |limit|
                 scope = limit[:scope].call(self)
                 limit[:key] if ::Gitlab::ApplicationRateLimiter.throttled?(limit[:key], scope: scope)
               end
+            end
+
+            def rate_limits
+              # Child pipelines share the parent's commit, so the per-commit limit would block any fan-out past it.
+              pipeline.parent_pipeline? ? [PER_USER_RATE_LIMIT] : RATE_LIMITS
             end
 
             def create_log_entry(throttled_keys)

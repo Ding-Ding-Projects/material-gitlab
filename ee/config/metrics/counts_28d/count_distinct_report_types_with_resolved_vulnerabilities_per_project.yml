@@ -1,7 +1,7 @@
 ---
 key_path: usage_activity_by_stage.count_distinct_report_types_with_resolved_vulnerabilities_per_project_metric
 description: Count of distinct report types with resolved vulnerabilities grouped by project
-product_group: static_analysis
+product_group: code_scanning
 product_categories:
 - static_application_security_testing
 - secret_detection

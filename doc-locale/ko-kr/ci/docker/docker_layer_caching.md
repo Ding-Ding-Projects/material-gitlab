@@ -2,7 +2,7 @@
 stage: Verify
 group: Pipeline Execution
 info: To determine the technical writer assigned to the Stage/Group associated with this page,
-  see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+  see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: 인라인 또는 레지스트리 캐시 백엔드를 사용하여 파이프라인 실행 간에 이미지 레이어를 캐싱하여 Docker-in-Docker 빌드를 가속화합니다.
 title: Docker-in-Docker 빌드에서 Docker 레이어 캐싱
 ---

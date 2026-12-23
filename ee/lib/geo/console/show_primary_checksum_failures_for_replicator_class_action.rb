@@ -11,16 +11,16 @@ module Geo
       def execute
         limit = get_limit_from_user(default: 10)
 
-        checksum_failed_count = @replicator_class.model.verification_failed.count
+        model = @replicator_class.model
+        failed_relation = model.verification_failed
+        checksum_failed_count = failed_relation.count
         @output_stream.puts "Total failed to checksum on the primary: #{checksum_failed_count}"
         @output_stream.puts ""
         @output_stream.puts "Showing top #{limit} primary checksum failures for #{@replicator_class.replicable_title}:"
         @output_stream.puts ""
 
-        counts = @replicator_class
-          .model
-          .verification_failed
-          .group(:verification_failure)
+        counts = failed_relation
+          .group(model.verification_arel_table[:verification_failure])
           .limit(limit)
           .order("count_all DESC")
           .count

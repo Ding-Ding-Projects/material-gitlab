@@ -1,7 +1,7 @@
 ---
-stage: Create
+stage: GitLab Dedicated
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Migrate GitLab data by using file exports
 description: "Use file exports to migrate GitLab data."
 ---
@@ -15,7 +15,7 @@ description: "Use file exports to migrate GitLab data."
 
 {{< history >}}
 
-- Renaming milestone titles to avoid clashes on destination instances [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/221447) in GitLab 18.6.7 and later, 18.7.5 and later, and 18.8.5 and later.
+- Renaming milestone titles to avoid clashes on destination instances [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/221447) in GitLab 18.6.7, 18.7.5, 18.8.5, and 18.9.
 
 {{< /history >}}
 
@@ -45,7 +45,7 @@ Use file exports to:
 - For merge requests, only the latest diff is preserved during import or export.
   After importing or exporting a project, only the latest diff version and the latest pipeline in merge requests are visible.
 - Imported milestones with titles [matching existing milestones](../milestones/_index.md#milestone-title-rules) within the
-  destination namespace will have titles updated upon import. The new title will be appended with a unique suffix, e.g. `18.0` will become `18.0
+  destination namespace will have titles updated upon import. The new title will be appended with a unique suffix. For example, `18.0` will become `18.0
   (imported-3d-1770206299)`. To avoid this, rename the milestone in the source group or project before initiating a direct transfer.
 
 ## Migrate projects by uploading an export file
@@ -55,20 +55,70 @@ then imported into another GitLab instance.
 
 ### Preserving user contributions
 
-The requirements for preserving user contribution depends on whether you're migrating to GitLab.com
+The requirements for preserving user contributions depend on whether you're migrating to GitLab.com
 or to a GitLab Self-Managed instance.
 
 #### When migrating from GitLab Self-Managed to GitLab.com
 
 When migrating projects by using file exports, an administrator's access token is required for user contributions to map correctly.
 
-Therefore, user contributions never map correctly when importing file exports from a GitLab Self-Managed instance to GitLab.com.
+Therefore, user contributions don't map correctly when importing file exports from a GitLab Self-Managed instance to GitLab.com,
+except for [enterprise users of the top-level group](#map-enterprise-users-on-gitlabcom).
 Instead, all GitLab user associations (such as comment author) are changed to the user importing the project. To preserve
 contribution history, do one of the following:
 
 - [Migrate by using direct transfer](../../group/import/_index.md).
 - Consider engaging Professional Services. For more information, see the
   [Professional Services catalog](https://about.gitlab.com/professional-services/catalog/).
+
+#### Map enterprise users on GitLab.com
+
+{{< details >}}
+
+- Tier: Premium, Ultimate
+- Offering: GitLab.com
+
+{{< /details >}}
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/592886) in GitLab 19.6 [with a flag](../../../administration/feature_flags/_index.md) named `file_import_enterprise_user_mapping`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+On GitLab.com, an Owner of a top-level group with a [verified domain](../../enterprise_user/_index.md#manage-group-domains)
+can keep the memberships and contributions of enterprise users when importing file exports into that group or its
+subgroups, without an administrator.
+Exported members who are [enterprise users](../../enterprise_user/_index.md) of that top-level group
+are added as members, and their contributions are mapped to them.
+All other users and their contributions are mapped to the user importing the file.
+
+To map an enterprise user:
+
+- The user's public email on the source instance must match their primary email on GitLab.com.
+  If users can't set a public email on the source instance, you can add their emails to the export file instead.
+  For more information, see [edit project export files](#edit-project-export-files).
+- The user must be active or deactivated. Blocked, banned, and pending approval users are not mapped.
+- The user must not be a bot or service account.
+- You must have the Owner role for the top-level group as a direct member.
+- You must import into an existing top-level group or one of its subgroups. A new top-level group has no enterprise users.
+
+[Custom roles](../../custom_roles/_index.md) from the source instance are not imported,
+including custom roles that do not use a seat.
+Members with a custom role get its base role instead, and seat checks use the base role.
+
+In the following cases, contributions are still mapped to the enterprise users, but none of them are added as members:
+
+- You import a project into a group that has the [**Users cannot be added to projects in this group**](../../group/access_and_permissions.md#prevent-members-from-being-added-to-projects-in-a-group)
+  setting turned on.
+- [Restricted access](../../../subscriptions/manage_seats.md#restricted-access) is turned on, and
+  the new billable members would exceed the seats in your subscription.
+
+After the import, add these users as members.
 
 #### When migrating to GitLab Self-Managed
 
@@ -81,7 +131,7 @@ To ensure GitLab maps users and their contributions correctly:
 - Required users must exist on the destination GitLab instance. An administrator can create confirmed users either in
   bulk in a Rails console or one by one in the UI.
 - Users must [set a public email in their profiles](../../profile/_index.md#set-your-public-email) on the source GitLab
-  instance that matches their primary email address on the destination GitLab instance. You can also manually add users'
+  instance that matches their confirmed primary email address on the destination GitLab instance. You can also manually add users'
   public emails by [editing project export files](#edit-project-export-files).
 - [In GitLab 18.4 and later](https://gitlab.com/gitlab-org/gitlab/-/issues/559224), when you create
   direct memberships while importing a project directly into an existing group, the
@@ -101,7 +151,8 @@ other users. Supplementary comments mentioning original authors are:
 
 You can add or remove data from export files. For example, you can:
 
-- Manually add users public emails to the `project_members.ndjson` file.
+- Manually add users' public emails to the `project_members.ndjson` file. Set `public_email` in each member's `user`
+  object. For group exports, members are in the `tree/groups/<group_id>/members.ndjson` file.
 - Trim CI pipelines by removing lines from the `ci_pipelines.ndjson` file.
 
 To edit a project export file:
@@ -154,7 +205,7 @@ To enable file exports as an import source for the destination instance:
 You can export projects from the Community Edition to the Enterprise Edition
 and vice versa, assuming [compatibility](#compatibility) is met.
 
-If you're exporting a project from the Enterprise Edition to the Community Edition, you may lose
+If you're exporting a project from the Enterprise Edition to the Community Edition, you might lose
 data that is retained only in the Enterprise Edition. For more information, see
 [reverting from EE to CE](../../../update/convert_to_ee/revert.md).
 
@@ -179,8 +230,12 @@ To export a project and its data, follow these steps:
    - Follow a link contained in an email that you should receive.
    - Refresh the project settings page and in the **Export project** area, select **Download export**.
 
-The export is generated in your configured `shared_path`, a temporary shared directory
-(by default, `<shared_path>/tmp/gitlab_exports`), and then either:
+To leave out data such as issues, merge requests, or uploads, use `excluded_relations` in the
+[project export API](../../../api/project_import_export.md#exclude-relations-from-a-project-export).
+You cannot exclude relations when you export from the UI.
+
+The export is generated in your configured `shared_path`
+(by default, in `<shared_path>/tmp/gitlab_exports`), and then either:
 
 - Moved to your configured `uploads_directory`.
 - Uploaded to object storage.
@@ -191,6 +246,14 @@ On GitLab instances with separate Sidekiq, Gitaly, and GitLab application (Rails
 the directory specified in the
 [`shared_path`](https://gitlab.com/gitlab-org/omnibus-gitlab/-/blob/b350e3cd5b06a94adb463ece4d41b9f3df6ab282/files/gitlab-config-template/gitlab.rb.template#L731)
 setting must be available to all nodes.
+
+GitLab exports each project relation, such as issues, merge requests, and LFS objects, as a separate archive.
+To merge the archives, Sidekiq copies or downloads each archive in turn.
+Sidekiq extracts each archive in the operating system temporary directory, not in `shared_path`.
+The [`TMPDIR`](https://docs.gitlab.com/omnibus/settings/environment-variables/#tmpdir) environment variable sets this directory, which defaults to `/tmp`.
+The temporary directory on your Sidekiq nodes must have enough free space for the largest relation archive
+and its extracted contents.
+A separate setting for this directory is proposed in [issue 599256](https://gitlab.com/gitlab-org/gitlab/-/work_items/599256).
 
 #### Project items that are exported
 
@@ -212,6 +275,12 @@ For a quick overview, items that are exported include:
   - Issue resource state events
   - Issue resource milestone events
   - Issue resource iteration events
+
+  > [!note]
+  > Iterations and iteration cadences are not created on import. An issue keeps its iteration only if the
+  > destination group or one of its ancestors has an iteration cadence with the same title, and that cadence has an
+  > iteration with the same internal ID, start date, and due date. Otherwise, the issue is imported without the iteration.
+
 - Merge requests
   - Merge request diffs
   - Merge request comments
@@ -233,6 +302,11 @@ For a quick overview, items that are exported include:
 - Protected branches and tags
 - Push rules
 - Emoji reactions
+
+  > [!note]
+  > Emoji reactions that use custom emoji are imported only if a custom emoji with the same name exists on the
+  > destination. Reactions that reference a custom emoji missing from the destination are skipped.
+
 - Direct project members
   (if you have the Maintainer or Owner role for the exported project's group)
 - Inherited project members as direct project members
@@ -266,6 +340,12 @@ Items that are not exported include:
 
 ### Import a project and its data
 
+{{< history >}}
+
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/256551) in GitLab 19.5 to retain the creation date of the source project.
+
+{{< /history >}}
+
 You can import a project and its data. The amount of data you can import depends on the maximum import file size:
 
 - On GitLab Self-Managed, administrators can
@@ -274,7 +354,7 @@ You can import a project and its data. The amount of data you can import depends
 
 > [!warning]
 > Only import projects from sources you trust. If you import a project from an untrusted source, it
-> may be possible for an attacker to steal your sensitive data.
+> might be possible for an attacker to steal your sensitive data.
 
 #### Prerequisites
 
@@ -319,6 +399,11 @@ Exported items are imported with the following changes:
 
 Deploy keys aren't imported. To use deploy keys, you must enable them in your imported project and update protected branches.
 
+> [!warning]
+> Imported pipelines for merge requests retain their source status and can satisfy **Pipelines must succeed** and
+> the [security policy pipeline check](../../application_security/policies/pipeline_execution_policies.md#security-policy-pipeline-check)
+> on the destination instance without running again. Run a new pipeline on any imported merge requests before you merge them.
+
 #### Import large projects
 
 {{< details >}}
@@ -359,6 +444,7 @@ To help avoid abuse, by default, users are rate limited to:
 {{< history >}}
 
 - [Deprecated](https://gitlab.com/groups/gitlab-org/-/work_items/4619) in GitLab 14.6.
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/256551) in GitLab 19.5 to retain the creation date of the source group.
 
 {{< /history >}}
 
@@ -380,7 +466,7 @@ Using file exports, you can:
 
 GitLab maps user contributions correctly when an admin access token is used to perform the import. GitLab does not map
 user contributions correctly when you are importing from a GitLab Self-Managed instance to GitLab.com. Correct mapping of user
-contributions when importing from a GitLab Self-Managed instance to GitLab.com can be preserved with paid involvement of
+contributions when importing from a GitLab Self-Managed instance to GitLab.com can be preserved with paid involvement of the
 Professional Services team.
 
 ### Additional information
@@ -392,12 +478,12 @@ Professional Services team.
 - If imported into a parent group, a subgroup inherits the same level of visibility unless otherwise restricted.
 - You can export groups from the [Community Edition to the Enterprise Edition](https://about.gitlab.com/install/)
   and vice versa. The Enterprise Edition retains some group data that isn't part of the Community Edition. If you're
-  exporting a group from the Enterprise Edition to the Community Edition, you may lose this data. For more information,
+  exporting a group from the Enterprise Edition to the Community Edition, you might lose this data. For more information,
   see [reverting from EE to CE](../../../update/convert_to_ee/revert.md).
 
 The maximum import file size depends on whether you import to GitLab Self-Managed or GitLab.com:
 
-- If importing to a GitLab Self-Managed instance, you can import a import file of any size. Administrators can change
+- If importing to a GitLab Self-Managed instance, you can import an import file of any size. Administrators can change
   this behavior using either:
   - The `max_import_size` option in the [Application settings API](../../../api/settings.md#update-application-settings).
   - The [**Admin** area](../../../administration/settings/account_and_limit_settings.md).
@@ -428,8 +514,8 @@ for your version of GitLab to check which items can be imported to the destinati
 Group items that are exported include:
 
 - Milestones
-- Group Labels (without associated label priorities)
-- Boards and Board Lists
+- Group labels (without associated label priorities)
+- Boards and board lists
 - Badges
 - Subgroups (including all the aforementioned data)
 - Epics
@@ -453,6 +539,10 @@ Items that are not exported include:
   sure these users exist before importing the desired groups.
 - Users must set a public email in the source GitLab instance that matches their confirmed primary email in the
   destination GitLab instance. Most users receive an email asking them to confirm their email address.
+  You can also manually add users' public emails by [editing export files](#edit-project-export-files).
+- On GitLab.com, an Owner of a top-level group can [map enterprise users](#map-enterprise-users-on-gitlabcom)
+  of that group without an administrator. Import into an existing top-level group with a verified domain, or one of
+  its subgroups.
 
 ### Export a group
 
@@ -484,7 +574,7 @@ To import the group:
 
 To help avoid abuse, by default, users are rate limited to:
 
-| Request Type    | Limit |
+| Request type    | Limit |
 |-----------------|-------|
 | Export          | 6 groups per minute |
 | Download export | 1 download per group per minute |
@@ -496,4 +586,4 @@ To help avoid abuse, by default, users are rate limited to:
 - [Project import and export administration Rake tasks](../../../administration/raketasks/project_import_export.md)
 - [Migrating GitLab groups](../../group/import/_index.md)
 - [Group import and export API](../../../api/group_import_export.md)
-- [Migrate groups by direct transfer](../../group/import/_index.md).
+- [Migrate groups by direct transfer](../../group/import/_index.md)

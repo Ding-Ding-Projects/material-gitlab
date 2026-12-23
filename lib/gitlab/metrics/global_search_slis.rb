@@ -7,7 +7,11 @@ module Gitlab
 
       puma_enabled!
 
+      DURATION_BUCKETS = [0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 15, 20, 30, 45, 60].freeze
+
       class << self
+        include Gitlab::Utils::StrongMemoize
+
         # The following targets are the 99.95th percentile of code searches
         # gathered on 25-10-2022
         # from https://log.gprd.gitlab.net/goto/0c89cd80-23af-11ed-8656-f5f2137823ba (internal only)
@@ -17,7 +21,15 @@ module Gitlab
         ADVANCED_CONTENT_TARGET_S = 2.452
         ADVANCED_CODE_TARGET_S = 15.52
         ZOEKT_TARGET_S = 15.52
+        # Not a percentile of anything, unlike the constants above: this is what
+        # a combination is scored against when no target has been derived for it.
         DEFAULT_TARGET_S = 5
+
+        # Autocomplete reports nil type/level/scope, so it derives no target and
+        # took DEFAULT_TARGET_S by accident. Named so the 5 is a choice for this
+        # endpoint, and a scope added later cannot inherit it.
+        AUTOCOMPLETE_TARGET_S = 5
+        AUTOCOMPLETE_ENDPOINT_ID = 'SearchController#autocomplete'
 
         def initialize_slis!
           all_labels = possible_labels + autocomplete_labels
@@ -26,7 +38,7 @@ module Gitlab
           Gitlab::Metrics::Sli::ErrorRate.initialize_sli(:global_search, all_labels)
         end
 
-        def record_apdex(elapsed:, search_type:, search_level:, search_scope:)
+        def record_apdex(elapsed:, search_type:, search_level:, search_scope:, observe_duration: true)
           target = duration_target(search_type, search_scope)
           success = elapsed < target
 
@@ -43,6 +55,17 @@ module Gitlab
             search_type: search_type,
             search_level: search_level,
             search_scope: search_scope
+          )
+
+          return unless observe_duration && Feature.enabled?(:global_search_duration_histogram, :instance)
+
+          duration_histogram.observe(
+            {
+              search_type: search_type,
+              search_level: search_level,
+              search_scope: search_scope
+            },
+            elapsed
           )
         end
 
@@ -64,6 +87,15 @@ module Gitlab
         private
 
         def duration_target(search_type, search_scope)
+          return AUTOCOMPLETE_TARGET_S if endpoint_id == AUTOCOMPLETE_ENDPOINT_ID
+
+          derived_duration_target(search_type, search_scope) || DEFAULT_TARGET_S
+        end
+
+        # Returns nil rather than DEFAULT_TARGET_S for an unknown combination, so
+        # a caller can tell a derived target from a fallthrough. The three of them
+        # that currently equal 5 are indistinguishable by value alone.
+        def derived_duration_target(search_type, search_scope)
           if search_type == 'basic' && search_scope == 'merge_requests'
             BASIC_MR_TARGET_S
           elsif search_type == 'basic' && content_search?(search_scope)
@@ -76,10 +108,18 @@ module Gitlab
             ADVANCED_CODE_TARGET_S
           elsif search_type == 'zoekt' && code_search?(search_scope)
             ZOEKT_TARGET_S
-          else
-            DEFAULT_TARGET_S
           end
         end
+
+        def duration_histogram
+          Gitlab::Metrics.histogram(
+            :gitlab_global_search_duration_seconds,
+            'Duration of a global search, in seconds',
+            {},
+            DURATION_BUCKETS
+          )
+        end
+        strong_memoize_attr :duration_histogram
 
         def search_types
           ::SearchService.supported_search_types
@@ -96,7 +136,7 @@ module Gitlab
         def endpoint_ids
           api_endpoints = ['GET /api/:version/search', 'GET /api/:version/projects/:id/(-/)search',
             'GET /api/:version/groups/:id/(-/)search']
-          web_endpoints = ['SearchController#show', 'SearchController#count']
+          web_endpoints = ['SearchController#show']
 
           endpoints = []
 
@@ -132,7 +172,7 @@ module Gitlab
             search_type: nil,
             search_level: nil,
             search_scope: nil,
-            endpoint_id: 'SearchController#autocomplete'
+            endpoint_id: AUTOCOMPLETE_ENDPOINT_ID
           }]
         end
 

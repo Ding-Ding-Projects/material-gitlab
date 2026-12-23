@@ -17,6 +17,8 @@ module Security
 
     strip_attributes! :name, :description
 
+    attr_writer :preset_key # Virtual, non-persisted identifier for default profiles; falls back to scan_type.
+
     belongs_to :namespace, optional: false
 
     enum :scan_type, Enums::Security.security_profile_types
@@ -44,6 +46,7 @@ module Security
     validates :description, length: { maximum: 2047 }, allow_blank: true
     validate :root_namespace_validation
     validate :namespace_profiles_limit, on: :create
+    validate :name_available, if: :name_changed?
 
     before_validation :set_triggers_namespace
 
@@ -51,12 +54,15 @@ module Security
     scope :deleted, -> { where.not(deleted_at: nil) }
     scope :by_namespace, ->(namespace) { where(namespace: namespace) }
     scope :by_type, ->(type) { where(scan_type: type) }
+    scope :by_name, ->(name) { where(name: name) }
+    scope :by_name_case_insensitive, ->(name) { where(arel_table[:name].lower.eq(name.to_s.downcase)) }
     scope :by_gitlab_recommended, ->(gitlab_recommended = true) { where(gitlab_recommended: gitlab_recommended) }
     scope :with_trigger_type, ->(trigger_type) {
       joins(:scan_profile_triggers).where(security_scan_profile_triggers: { trigger_type: trigger_type })
     }
     scope :scanner, -> { where(scan_type: Enums::Security.scan_profile_types.keys) }
-    scope :post_processing, -> { where(scan_type: Enums::Security.post_processing_scan_profile_types.keys) }
+    scope :remediation, -> { where(scan_type: Enums::Security.remediation_scan_profile_types.keys) }
+    scope :not_flow_backed, -> { where.not(scan_type: Enums::Security::FLOW_BACKED_SCAN_TYPES) }
     scope :with_trigger_configurations, -> { includes(scan_profile_triggers: :configuration) }
 
     def self.scan_type_names_for_project(project)
@@ -74,6 +80,40 @@ module Security
       limit(limit).ids
     end
 
+    def self.all_business_logic_post_review_threads_for_project?(project)
+      trigger_type = ::Gitlab::Duo::SecurityReview::Automatic::TRIGGER_TYPE
+
+      profiles = project.security_scan_profiles.not_deleted.by_type(:business_logic).with_trigger_configurations
+        .limit(::Security::ScanProfileProject::MAX_PROFILES_PER_PROJECT)
+        .to_a
+
+      return false if profiles.empty?
+
+      profiles.all? { |profile| profile.effective_configuration_for(trigger_type)[:post_review_threads] == true }
+    end
+
+    def self.other_with_same_type(profile)
+      not_deleted.by_namespace(profile.namespace_id).by_type(profile.scan_type)
+        .where.not(id: profile.id)
+    end
+
+    def self.project_counts_by_id(scan_profile_ids)
+      Security::ScanProfileProject
+        .for_scan_profiles(scan_profile_ids)
+        .unarchived
+        .group(:security_scan_profile_id)
+        .count
+    end
+
+    def self.project_counts_within(namespace, scan_profile_ids)
+      Security::ScanProfileProject
+        .for_scan_profiles(scan_profile_ids)
+        .unarchived
+        .within(namespace.traversal_ids)
+        .group(:security_scan_profile_id)
+        .count
+    end
+
     def self.really_destroy_all!(ids)
       return 0 if ids.blank?
 
@@ -84,12 +124,20 @@ module Security
       CI_TEMPLATE_NAMES.fetch(scan_type&.to_sym, DEFAULT_CI_TEMPLATE_NAME)
     end
 
-    def post_processing?
-      Enums::Security.post_processing_scan_profile_types.key?(scan_type&.to_sym)
+    def preset_key
+      @preset_key || scan_type
+    end
+
+    def remediation?
+      Enums::Security.remediation_scan_profile_types.key?(scan_type&.to_sym)
     end
 
     def scanner?
       Enums::Security.scan_profile_types.key?(scan_type&.to_sym)
+    end
+
+    def git_push_trigger?
+      scan_profile_triggers.any? { |trigger| trigger.trigger_type == 'git_push_event' }
     end
 
     def effective_configuration_for(trigger_type, project: nil)
@@ -132,6 +180,16 @@ module Security
 
     def root_namespace_validation
       errors.add(:namespace, 'must be a root namespace.') unless namespace&.root?
+    end
+
+    def name_available
+      return if gitlab_recommended? || !name_reserved?
+
+      errors.add(:name, s_('SecurityScanProfile|is reserved for GitLab-recommended scan profiles.'))
+    end
+
+    def name_reserved?
+      ::Security::DefaultScanProfiles.reserved_name?(name)
     end
 
     def set_triggers_namespace

@@ -33,6 +33,14 @@ RSpec.describe 'Update an upstream registry', feature_category: :virtual_registr
     stub_licensed_features(packages_virtual_registry: true)
   end
 
+  it_behaves_like 'authorizing granular token permissions for GraphQL',
+    :update_maven_virtual_registry_upstream do
+    let(:user) { current_user }
+    let(:boundary_object) { group }
+    let(:mutation) { graphql_mutation(:mavenUpstreamUpdate, params) }
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+  end
+
   it 'updates the maven upstream registry' do
     mutation
 

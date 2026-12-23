@@ -101,11 +101,11 @@ RSpec.describe Gitlab::Geo::Oauth::LoginState, feature_category: :geo_replicatio
     it 'returns a string with salt, token, and return_to colon separated' do
       subject = described_class.new(return_to: return_to)
 
-      salt, token, return_to = subject.encode.split(':', 3)
+      salt, token, encoded_return_to = subject.encode.split(':', 3)
 
       expect(salt).not_to be_blank
       expect(token).not_to be_blank
-      expect(return_to).to eq return_to
+      expect(encoded_return_to).to eq('/project/test?foo=bar#zoo')
     end
   end
 

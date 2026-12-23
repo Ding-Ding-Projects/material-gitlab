@@ -4,12 +4,13 @@ RSpec.shared_context 'for ConfidentialityWorkItemsTable context' do
   using RSpec::Parameterized::TableSyntax
 
   include AdminModeHelper
+  include PermissionTableHelpers
 
   # rubocop:disable Metrics/AbcSize -- this table is a shared context
 
-  # This table is tests work item confidentiality for work items.
-  # Use it with the 'search respects visibility' shared example.
-  # It is required on the context to have three named `let` variables named:
+  # This table tests work item confidentiality.
+  # Use it with the 'search respects confidentiality' shared example.
+  # The context must define four `let` variables:
   #   - `non_confidential`: one regular work item
   #   - `confidential`: one confidential work item (no assignee)
   #   - `confidential_user_as_assignee`: one confidential work item (no assignee, shared example will set assignee)

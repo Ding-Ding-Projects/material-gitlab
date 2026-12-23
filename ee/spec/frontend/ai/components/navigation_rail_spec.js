@@ -1,7 +1,10 @@
+import { GlNavItem } from '@gitlab/ui';
+import { GlBreakpointInstance } from '@gitlab/ui/src/utils'; // eslint-disable-line no-restricted-syntax -- GlBreakpointInstance is used intentionally to switch the indicator position on viewport width
+import { nextTick } from 'vue';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
-import { shouldDisableShortcuts } from '~/behaviors/shortcuts/shortcuts_toggle';
+import { keyboardShortcutsDisabled } from '~/behaviors/shortcuts/shortcuts_disabled';
 import { keysFor, DUO_CHAT } from '~/behaviors/shortcuts/keybindings';
 import NavigationRail from 'ee/ai/components/navigation_rail.vue';
 import NewChatButton from 'ee/ai/components/new_chat_button.vue';
@@ -19,7 +22,8 @@ const TAB_TO_ROUTE = {
   // Note: suggestions tab has no route mapping - it is effectively unused in production
 };
 
-jest.mock('~/behaviors/shortcuts/shortcuts_toggle');
+jest.mock('@gitlab/ui/src/utils');
+jest.mock('~/behaviors/shortcuts/shortcuts_disabled');
 jest.mock('~/behaviors/shortcuts/keybindings');
 
 describe('NavigationRail', () => {
@@ -57,7 +61,7 @@ describe('NavigationRail', () => {
   const findNewChatButton = () => wrapper.findComponent(NewChatButton);
 
   beforeEach(() => {
-    shouldDisableShortcuts.mockReturnValue(false);
+    keyboardShortcutsDisabled.mockReturnValue(false);
     keysFor.mockReturnValue([DUO_CHAT]);
   });
 
@@ -197,7 +201,7 @@ describe('NavigationRail', () => {
       `(
         'aria-keyshortcuts is $scenario',
         ({ shortcutsDisabled, chatDisabledReason, shouldShow }) => {
-          shouldDisableShortcuts.mockReturnValue(shortcutsDisabled);
+          keyboardShortcutsDisabled.mockReturnValue(shortcutsDisabled);
           createComponent({ chatDisabledReason });
           expect(findChatButton().attributes('aria-keyshortcuts') !== undefined).toBe(shouldShow);
         },
@@ -368,6 +372,40 @@ describe('NavigationRail', () => {
           'An administrator has turned off GitLab Duo for this project.',
         );
       });
+    });
+  });
+
+  describe('indicator position', () => {
+    const findAllNavItems = () => wrapper.findAllComponents(GlNavItem);
+
+    it.each`
+      isDesktop | expectedPosition
+      ${true}   | ${'right'}
+      ${false}  | ${'bottom'}
+    `(
+      'sets indicator-position="$expectedPosition" on every nav item when isDesktop=$isDesktop',
+      ({ isDesktop, expectedPosition }) => {
+        GlBreakpointInstance.isDesktop.mockReturnValue(isDesktop);
+        createComponent();
+
+        const navItems = findAllNavItems();
+        expect(navItems.length).toBeGreaterThan(0);
+        navItems.wrappers.forEach((navItem) => {
+          expect(navItem.props('indicatorPosition')).toBe(expectedPosition);
+        });
+      },
+    );
+
+    it('updates the indicator position on window resize', async () => {
+      GlBreakpointInstance.isDesktop.mockReturnValue(true);
+      createComponent();
+      expect(findAllNavItems().at(0).props('indicatorPosition')).toBe('right');
+
+      GlBreakpointInstance.isDesktop.mockReturnValue(false);
+      window.dispatchEvent(new Event('resize'));
+      await nextTick();
+
+      expect(findAllNavItems().at(0).props('indicatorPosition')).toBe('bottom');
     });
   });
 });

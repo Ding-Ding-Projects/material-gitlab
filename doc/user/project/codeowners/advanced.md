@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Repository Services
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Use Code Owners to define experts for your codebase, and set review requirements based on file type or location.
 title: Advanced `CODEOWNERS` configuration
 ---
@@ -25,8 +25,9 @@ GitLab uses `File::fnmatch` with the `File::FNM_DOTMATCH` and `File::FNM_PATHNAM
 - The patterns follow a subset of shell filename globbing rules, and are not regular expressions.
 - The `File::FNM_DOTMATCH` flag allows `*` to match dotfiles like `.gitignore`.
 - The `File::FNM_PATHNAME` flag prevents `*` from matching the `/` path separator.
-- `**` matches directories recursively. For example, `**/*.rb` matches `config/database.rb`
+- `**/` matches directories recursively. For example, `**/*.rb` matches `config/database.rb`
   and `app/controllers/users/stars_controller.rb`.
+  A trailing `/**` does not match files in subdirectories. Use a trailing `/` instead.
 
 ## Default Code Owners and optional sections
 
@@ -40,7 +41,7 @@ README.md
 
 ^[Database] @database-team
 model/db/
-config/db/database-setup.md @docs-team
+model/db/database-setup.md @docs-team
 ```
 
 ## Regular entries and sections
@@ -60,7 +61,7 @@ README.md
 
 [Database] @database-team
 model/db/
-config/db/database-setup.md @docs-team
+model/db/database-setup.md @docs-team
 ```
 
 In this example:
@@ -68,9 +69,9 @@ In this example:
 - `@general-approvers` owns all items everywhere, without overrides.
 - `@docs-team` owns all items in the `Documentation` section.
 - `@database-team` owns all items in the `Database` section except
-  `config/db/database-setup.md`, which has an override assigning it to `@docs-team`.
+  `model/db/database-setup.md`, which has an override assigning it to `@docs-team`.
 - A merge request that modifies `model/db/CHANGELOG.txt` would require three approvals: one from each
-  of the `@general-approvers`,`@docs-team`, and `@database-team` groups.
+  of the `@general-approvers`, `@docs-team`, and `@database-team` groups.
 
 Compare this behavior to when you use only [default owners for sections](reference.md#set-default-code-owner-for-a-section),
 when specific entries in a section override the section default.
@@ -124,8 +125,8 @@ This requires `n` approvals from the Code Owners in this section.
 Valid entries for `n` are integers `≥ 1`. `[1]` is optional because it is the default. Invalid values for `n` are treated as `1`.
 
 > [!warning]
-> [Issue 384881](https://gitlab.com/gitlab-org/gitlab/-/issues/385881) proposes changes
-> to the behavior of this setting. Do not intentionally set invalid values. They may
+> [Issue 385881](https://gitlab.com/gitlab-org/gitlab/-/issues/385881) proposes changes
+> to the behavior of this setting. Do not intentionally set invalid values. They might
 > become valid in the future and cause unexpected behavior.
 
 To require multiple approvals from Code Owners:
@@ -147,7 +148,7 @@ For example, to require two approvals for the `[Documentation]` section:
 *.rb @dev-team
 ```
 
-The `Documentation` Code Owners section in the Approvals area displays two approvals are required:
+The `Documentation` Code Owners section in the Approvals area displays that two approvals are required:
 
 ![MR widget - Multiple Approval Code Owners sections](img/multi_approvals_code_owners_sections_v15_9.png)
 
@@ -167,7 +168,7 @@ graph TD
 In this example:
 
 - Parent group X (`group-x`) owns Project A.
-- Parent group X also contains a subgroup, Subgroup Y. (`group-x/subgroup-y`)
+- Parent group X also contains a subgroup, Subgroup Y (`group-x/subgroup-y`).
 - Subgroup Y owns Project B.
 
 The eligible Code Owners are:
@@ -226,11 +227,24 @@ Without escaping, GitLab parses `folder with spaces/*.md @group` as: `path: "fol
 
 ### Unparsable sections
 
-If a section heading cannot be parsed, the section is:
+{{< history >}}
 
-1. Parsed as an entry.
-1. Added to the previous section.
-1. If no previous section exists, the section is added to the default section.
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/185180) in GitLab 17.11 to ignore unparsable section headings instead of parsing them as entries.
+
+{{< /history >}}
+
+If a section heading cannot be parsed, GitLab:
+
+- Ignores the heading.
+- Adds the entries that follow the heading to the previous section.
+  If no previous section exists, the entries are added to the default section.
+- Shows an `Unparsable sections` error when you
+  [view the `CODEOWNERS` file](troubleshooting.md#validate-your-codeowners-file).
+
+The `Unparsable sections` error also appears for some malformed headings that GitLab can
+still use, like `[Docs]]` or `[Docs][ 1]`.
+GitLab treats these headings as sections, so the error does not always mean the heading is
+ignored.
 
 #### After the default section
 
@@ -241,12 +255,10 @@ If a section heading cannot be parsed, the section is:
 docs/ @docs_group
 ```
 
-GitLab recognizes the heading `[Section name` as an entry. The default section includes 3 rules:
+GitLab ignores the heading `[Section name`. The default section includes two rules:
 
-- Default section
-  - `*` owned by `@group`
-  - `[Section` owned by `name`
-  - `docs/` owned by `@docs_group`
+- `*` owned by `@group`
+- `docs/` owned by `@docs_group`
 
 #### After a named section
 
@@ -258,10 +270,9 @@ docs/**/* @group
 docs/ @docs_group
 ```
 
-GitLab recognizes the heading `[Section name` as an entry. The `[Docs]` section includes 3 rules:
+GitLab ignores the heading `[Section name`. The `[Docs]` section includes two rules:
 
 - `docs/**/*` owned by `@group`
-- `[Section` owned by `name`
 - `docs/` owned by `@docs_group`
 
 ### Malformed owners

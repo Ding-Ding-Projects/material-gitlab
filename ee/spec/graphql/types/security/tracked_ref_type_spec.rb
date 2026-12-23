@@ -12,7 +12,25 @@ RSpec.describe Types::Security::TrackedRefType, feature_category: :vulnerability
 
   before_all { project.add_developer(user) }
 
-  specify { expect(described_class).to require_graphql_authorizations(:read_security_project_tracked_ref) }
+  specify { expect(described_class).to require_graphql_authorizations(:read_vulnerability) }
+
+  describe '.authorization_scopes' do
+    it 'includes :ai_workflows' do
+      expect(described_class.authorization_scopes).to include(:ai_workflows)
+    end
+  end
+
+  describe 'field scopes' do
+    it 'includes :ai_workflows scope for name' do
+      expect(described_class.fields['name'].scopes)
+        .to include(:api, :read_api, :ai_workflows)
+    end
+
+    it 'includes :ai_workflows scope for refType' do
+      expect(described_class.fields['refType'].scopes)
+        .to include(:api, :read_api, :ai_workflows)
+    end
+  end
 
   describe 'custom field resolvers' do
     let_it_be(:tracked_ref) { create(:security_project_tracked_context, :tracked, project: project) }

@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Product Planning
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: GitLabのテストケースは、既存の開発プラットフォームでテストシナリオを作成するのに役立ちます。
 title: テストケース
 ---
@@ -34,7 +34,7 @@ title: テストケース
 
 {{< /history >}}
 
-前提要件:
+前提条件:
 
 - プランナー以上のロールが必要です。
 
@@ -49,7 +49,7 @@ GitLabプロジェクトでテストケースを作成するには:
 
 プロジェクト内のすべてのテストケースは、テストケースリストで確認できます。ラベルやテストケースのタイトルなど、検索クエリを使用してイシューリストをフィルタリングできます。
 
-前提要件:
+前提条件:
 
 - 公開プロジェクト内の非公開でないテストケース: プロジェクトのメンバーである必要はありません。
 - プライベートプロジェクト内の非公開でないテストケース: プロジェクトのゲストロール以上が必要です。
@@ -73,7 +73,7 @@ GitLabプロジェクトでテストケースを作成するには:
 
 テストケースのタイトルと説明を編集できます。
 
-前提要件:
+前提条件:
 
 - プランナー以上のロールが必要です。
 - ゲストロールに降格されたユーザーは、より高いレベルのロールで作成したテストケースを引き続き編集できます。
@@ -96,7 +96,7 @@ GitLabプロジェクトでテストケースを作成するには:
 
 個人情報を含むテストケースで作業している場合は、そのテストケースを非公開に設定できます。
 
-前提要件:
+前提条件:
 
 - プランナー以上のロールが必要です。
 
@@ -117,7 +117,7 @@ GitLabプロジェクトでテストケースを作成するには:
 
 テストケースの使用を停止する場合は、アーカイブすることができます。後で[アーカイブされたテストケースを再オープンする](#reopen-an-archived-test-case)ことができます。
 
-前提要件:
+前提条件:
 
 - プランナー以上のロールが必要です。
 
@@ -139,7 +139,7 @@ GitLabプロジェクトでテストケースを作成するには:
 
 アーカイブされたテストケースを再度使用する場合は、再オープンすることができます。
 
-前提要件:
+前提条件:
 
 - プランナー以上のロールが必要です。
 

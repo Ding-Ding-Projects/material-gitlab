@@ -1,14 +1,15 @@
 # frozen_string_literal: true
 
-RSpec.shared_examples 'a hook that gets automatically disabled on failure' do
-  let(:logger) { instance_double('Gitlab::WebHooks::Logger') }
+RSpec.shared_examples 'a hook that gets automatically disabled on failure' do |filtered_by_scopes: true|
+  let(:logger) { instance_double(Gitlab::WebHooks::Logger) }
+  let(:log_organization_id) { hook.parent.organization_id }
 
   before do
     allow(hook).to receive(:logger).and_return(logger)
     allow(logger).to receive(:info)
   end
 
-  describe '.executable and .disabled', :freeze_time do
+  describe '.executable and .disabled', :freeze_time, if: filtered_by_scopes do
     include_context 'with webhook auto-disabling failure thresholds'
 
     with_them do
@@ -114,7 +115,7 @@ RSpec.shared_examples 'a hook that gets automatically disabled on failure' do
         .with(a_hash_including(
           hook_id: hook.id,
           action: 'enable',
-          Labkit::Fields::GL_ORGANIZATION_ID => hook.parent.organization_id,
+          Labkit::Fields::GL_ORGANIZATION_ID => log_organization_id,
           recent_failures: 0,
           disabled_until: nil
         ))
@@ -168,7 +169,7 @@ RSpec.shared_examples 'a hook that gets automatically disabled on failure' do
           .with(a_hash_including(
             hook_id: hook.id,
             action: 'backoff',
-            Labkit::Fields::GL_ORGANIZATION_ID => hook.parent.organization_id,
+            Labkit::Fields::GL_ORGANIZATION_ID => log_organization_id,
             recent_failures: 1
           ))
 
@@ -185,7 +186,7 @@ RSpec.shared_examples 'a hook that gets automatically disabled on failure' do
         expect { hook.backoff! }.to change { hook.executable? }.from(true).to(false)
         expect(hook).to be_temporarily_disabled
         expect(hook).not_to be_permanently_disabled
-        expect(hook.class.executable).not_to include(hook)
+        expect(hook.class.executable).not_to include(hook) if filtered_by_scopes
       end
 
       it 'increments recent_failures' do
@@ -205,7 +206,7 @@ RSpec.shared_examples 'a hook that gets automatically disabled on failure' do
           .with(a_hash_including(
             hook_id: hook.id,
             action: 'backoff',
-            Labkit::Fields::GL_ORGANIZATION_ID => hook.parent.organization_id,
+            Labkit::Fields::GL_ORGANIZATION_ID => log_organization_id,
             recent_failures: WebHooks::AutoDisabling::TEMPORARILY_DISABLED_FAILURE_THRESHOLD + 1,
             disabled_until: 1.minute.from_now
           ))
@@ -218,7 +219,7 @@ RSpec.shared_examples 'a hook that gets automatically disabled on failure' do
 
         expect(hook).to be_temporarily_disabled
         expect(hook).not_to be_permanently_disabled
-        expect(hook.class.executable).not_to include(hook)
+        expect(hook.class.executable).not_to include(hook) if filtered_by_scopes
 
         travel_to(hook.disabled_until + 1.second) do
           expect(hook).not_to be_temporarily_disabled

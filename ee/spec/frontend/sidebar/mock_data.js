@@ -1,7 +1,7 @@
 export const mockGroupPath = 'gitlab-org';
 export const mockProjectPath = `${mockGroupPath}/some-project`;
 
-export const mockIssueId = 'gid://gitlab/Issue/1';
+const mockIssueId = 'gid://gitlab/Issue/1';
 
 export const mockIssue = {
   projectPath: mockProjectPath,
@@ -10,12 +10,12 @@ export const mockIssue = {
   id: mockIssueId,
 };
 
-export const mockCadence1 = {
+const mockCadence1 = {
   id: 'gid://gitlab/Iterations::Cadence/1',
   title: 'Plan cadence',
 };
 
-export const mockCadence2 = {
+const mockCadence2 = {
   id: 'gid://gitlab/Iterations::Cadence/2',
   title: 'Automatic cadence',
 };
@@ -25,6 +25,7 @@ export const mockIteration1 = {
   id: 'gid://gitlab/Iteration/1',
   title: null,
   webUrl: 'http://gdk.test:3000/groups/gitlab-org/-/iterations/1',
+  webPath: '/groups/gitlab-org/-/iterations/1',
   state: 'opened',
   startDate: '2021-10-05',
   dueDate: '2021-10-10',
@@ -36,54 +37,11 @@ export const mockIteration2 = {
   id: 'gid://gitlab/Iteration/2',
   title: 'Awesome Iteration',
   webUrl: 'http://gdk.test:3000/groups/gitlab-org/-/iterations/2',
+  webPath: '/groups/gitlab-org/-/iterations/2',
   state: 'opened',
   startDate: '2021-10-12',
   dueDate: '2021-10-17',
   iterationCadence: mockCadence2,
-};
-
-export const mockEpic1 = {
-  __typename: 'Epic',
-  id: 'gid://gitlab/Epic/1',
-  iid: '1',
-  title: 'Foobar Epic',
-  webUrl: 'http://gdk.test:3000/groups/gitlab-org/-/epics/1',
-  state: 'opened',
-};
-
-export const mockWorkItemEpic1 = {
-  id: 'gid://gitlab/WorkItem/727',
-  iid: '3',
-  title: 'Work item Epic 1',
-  webUrl: 'http://127.0.0.1:3000/groups/gitlab-org/-/work_items/130',
-  state: 'OPEN',
-  workItemType: {
-    id: 'gid://gitlab/WorkItems::Type/3284',
-    name: 'Epic',
-    __typename: 'WorkItemType',
-  },
-};
-
-export const mockWorkItemEpic2 = {
-  id: 'gid://gitlab/WorkItem/728',
-  iid: '4',
-  title: 'Work item Epic 2',
-  webUrl: 'http://127.0.0.1:3000/groups/gitlab-org/-/work_items/131',
-  state: 'OPEN',
-  workItemType: {
-    id: 'gid://gitlab/WorkItems::Type/3284',
-    name: 'Epic',
-    __typename: 'WorkItemType',
-  },
-};
-
-export const mockEpic2 = {
-  __typename: 'Epic',
-  id: 'gid://gitlab/Epic/2',
-  iid: '2',
-  title: 'Awesome Epic',
-  webUrl: 'http://gdk.test:3000/groups/gitlab-org/-/epics/2',
-  state: 'opened',
 };
 
 export const mockGroupIterationsResponse = {
@@ -94,45 +52,6 @@ export const mockGroupIterationsResponse = {
         nodes: [mockIteration1, mockIteration2],
       },
       __typename: 'IterationConnection',
-    },
-    __typename: 'Group',
-  },
-};
-
-export const mockGroupEpicsResponse = {
-  data: {
-    namespace: {
-      id: '1',
-      attributes: {
-        nodes: [mockEpic1, mockEpic2],
-      },
-      __typename: 'EpicConnection',
-    },
-    __typename: 'Group',
-  },
-};
-
-export const mockGroupWorkItemEpicsResponse = {
-  data: {
-    namespace: {
-      id: '1',
-      attributes: {
-        nodes: [mockWorkItemEpic1, mockWorkItemEpic2],
-      },
-      __typename: 'EpicConnection',
-    },
-    __typename: 'Group',
-  },
-};
-
-export const emptyGroupEpicsResponse = {
-  data: {
-    namespace: {
-      id: '1',
-      attributes: {
-        nodes: [],
-      },
-      __typename: 'EpicConnection',
     },
     __typename: 'Group',
   },
@@ -168,183 +87,12 @@ export const mockCurrentIterationResponse2 = {
   },
 };
 
-export const noCurrentEpicResponse = {
-  data: {
-    namespace: {
-      id: '1',
-      issuable: {
-        id: mockIssueId,
-        hasEpic: false,
-        hasParent: false,
-        attribute: null,
-        __typename: 'Issue',
-      },
-      __typename: 'Project',
-    },
-  },
-};
-
-export const currentEpicResponse = {
-  data: {
-    namespace: {
-      id: '1',
-      issuable: {
-        id: mockIssueId,
-        hasEpic: true,
-        hasParent: false,
-        attribute: mockEpic1,
-        __typename: 'Issue',
-      },
-      __typename: 'Project',
-    },
-  },
-};
-
-export const currentEpicHasParentResponse = {
-  data: {
-    namespace: {
-      id: '1',
-      issuable: {
-        id: mockIssueId,
-        hasEpic: false,
-        hasParent: true,
-        attribute: null,
-        __typename: 'Issue',
-      },
-      __typename: 'Project',
-    },
-  },
-};
-
-export const currentWorkItemEpicResponse = {
-  data: {
-    workItem: {
-      id: 'gid://gitlab/Issue/1',
-      widgets: [
-        {
-          type: 'HIERARCHY',
-          parent: {
-            id: 'gid://gitlab/WorkItem/3',
-            title: 'Work Item Epic',
-            webUrl: 'http://127.0.0.1:3000/groups/gitlab-org/-/work_items/130',
-            __typename: 'WorkItem',
-          },
-          __typename: 'WorkItemWidgetHierarchy',
-        },
-      ],
-      __typename: 'WorkItem',
-    },
-  },
-};
-
-export const mockEpicUpdatesSubscriptionResponse = {
-  data: {
-    issuableEpicUpdated: null,
-  },
-};
-
 export const noParentUpdatedResponse = {
   data: {
     workItem: {
       id: 'gid://gitlab/Issue/1',
-      widgets: [{}],
+      features: { hierarchy: { parent: null } },
       __typename: 'Project',
-    },
-  },
-};
-
-export const mockNoPermissionEpicResponse = {
-  data: {
-    namespace: {
-      id: '1',
-      issuable: {
-        id: mockIssueId,
-        hasEpic: true,
-        hasParent: false,
-        attribute: null,
-        __typename: 'Issue',
-      },
-      __typename: 'Project',
-    },
-  },
-};
-
-export const mockEpicMutationResponse = {
-  data: {
-    issuableSetAttribute: {
-      errors: [],
-      issuable: {
-        id: 'gid://gitlab/Issue/1',
-        hasParent: false,
-        attribute: {
-          id: 'gid://gitlab/Epic/2',
-          title: 'Awesome Epic',
-          state: 'opened',
-          __typename: 'Epic',
-        },
-        __typename: 'Issue',
-      },
-      __typename: 'IssueSetEpicPayload',
-    },
-  },
-};
-
-export const mockSetEpicNullMutationResponse = {
-  data: {
-    issuableSetAttribute: {
-      errors: [],
-      issuable: {
-        id: 'gid://gitlab/Issue/1',
-        hasParent: false,
-        attribute: null,
-        __typename: 'Issue',
-      },
-      __typename: 'IssueSetEpicPayload',
-    },
-  },
-};
-
-export const mockSetWorkItemEpicNullMutationResponse = {
-  data: {
-    issuableSetAttribute: {
-      workItem: {
-        id: 'gid://gitlab/WorkItem/1',
-        widgets: [
-          {
-            type: 'HIERARCHY',
-            parent: null,
-            __typename: 'WorkItemWidgetHierarchy',
-          },
-        ],
-        __typename: 'WorkItem',
-      },
-      errors: [],
-      __typename: 'WorkItemUpdatePayload',
-    },
-  },
-};
-
-export const mockWorkItemEpicMutationResponse = {
-  data: {
-    issuableSetAttribute: {
-      workItem: {
-        id: 'gid://gitlab/Issue/1',
-        widgets: [
-          {
-            type: 'HIERARCHY',
-            parent: {
-              id: 'gid://gitlab/WorkItem/4',
-              title: 'Work Item Epic 2',
-              webUrl: 'http://127.0.0.1:3000/groups/gitlab-org/-/work_items/131',
-              __typename: 'WorkItem',
-            },
-            __typename: 'WorkItemWidgetHierarchy',
-          },
-        ],
-        __typename: 'WorkItem',
-      },
-      errors: [],
-      __typename: 'WorkItemUpdatePayload',
     },
   },
 };
@@ -428,6 +176,7 @@ export const mockGetMergeRequestReviewers = {
   data: {
     namespace: {
       id: 'gid://gitlab/Project/1',
+      duoCodeReviewDefaultLevel: null,
       issuable: {
         id: 'gid://gitlab/MergeRequest/1',
         reviewers: {
@@ -447,11 +196,12 @@ export const mockGetMergeRequestReviewers = {
                 approved: true,
                 reviewState: 'APPROVED',
                 applicableApprovalRules: [{ id: 'gid://gitlab/ApprovalMergeRequestRule/1' }],
+                duoCodeReviewLastLevel: null,
               },
             },
           ],
         },
-        userPermissions: { adminMergeRequest: true },
+        userPermissions: { adminMergeRequest: true, updateMergeRequest: true },
       },
     },
   },

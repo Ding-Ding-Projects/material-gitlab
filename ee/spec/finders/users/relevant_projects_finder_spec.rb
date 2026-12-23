@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Users::RelevantProjectsFinder, feature_category: :duo_chat do
+RSpec.describe Users::RelevantProjectsFinder, feature_category: :chat_engine do
   let_it_be(:user) { create(:user) }
 
   # projects that may be included in the results

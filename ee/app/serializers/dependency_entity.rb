@@ -2,6 +2,7 @@
 
 class DependencyEntity < Grape::Entity
   include RequestAwareEntity
+  include DependencyMalwareGating
 
   class AncestorEntity < Grape::Entity
     expose :name, :version
@@ -23,7 +24,8 @@ class DependencyEntity < Grape::Entity
   end
 
   class VulnerabilityEntity < Grape::Entity
-    expose :severity, :id
+    expose :severity
+    expose :id, documentation: { type: 'Integer', format: 'int64' }
     expose :title, as: :name
     expose :url do |vulnerability, options|
       # Use options[:project] instead of vulnerability.project to avoid N+1 queries.
@@ -62,11 +64,11 @@ class DependencyEntity < Grape::Entity
   expose :malware,
     documentation: {
       type: 'Boolean',
-      desc: 'Malware status: true if a GLAM identifier is present, ' \
-        'false if the SSCS add-on is active but none found, ' \
-        'null if the SSCS add-on is inactive.'
+      desc: 'Malware status: true if the package version matches a malware advisory, ' \
+        'false otherwise. Omitted when malware detection is not enabled for the ' \
+        'project or group.'
     },
-    if: ->(_) { can_read_vulnerabilities? && malware_field_enabled? } do |occurrence, _opts|
+    if: ->(_) { render_malware_field? } do |occurrence, _opts|
     occurrence.malware_status
   end
   expose :policy_dismissals, using: Security::PolicyDismissalEntity, if: ->(_) { group? && can_read_security_resource? }
@@ -91,30 +93,19 @@ class DependencyEntity < Grape::Entity
   end
 
   def can_read_vulnerabilities?
-    can?(request.user, :read_security_resource, subject)
+    Ability.allowed?(request.user, :read_security_resource, subject)
   end
 
   def can_read_security_resource?
-    can?(request.user, :read_security_resource, subject)
+    Ability.allowed?(request.user, :read_security_resource, subject)
   end
 
   def can_read_licenses?
-    can?(request.user, :read_licenses, subject)
+    Ability.allowed?(request.user, :read_licenses, subject)
   end
 
   def group?
     request.try(:group).present?
-  end
-
-  def subject
-    request.try(:project) || request.try(:group)
-  end
-
-  def malware_field_enabled?
-    project = request.try(:project)
-    return false unless project
-
-    Feature.enabled?(:dependency_malware_field_project, project, type: :wip)
   end
 
   def apply_license_overrides(occurrence)

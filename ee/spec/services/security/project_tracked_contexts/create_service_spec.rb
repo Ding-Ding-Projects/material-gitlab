@@ -3,8 +3,11 @@
 require 'spec_helper'
 
 RSpec.describe Security::ProjectTrackedContexts::CreateService, feature_category: :vulnerability_management do
+  using RSpec::Parameterized::TableSyntax
+
   let_it_be(:project) { create(:project, :repository) }
   let_it_be(:user) { create(:user) }
+  let_it_be(:another_project) { create(:project) }
 
   let(:context_name) { 'master' }
   let(:context_type) { :branch }
@@ -35,6 +38,42 @@ RSpec.describe Security::ProjectTrackedContexts::CreateService, feature_category
       context 'when ref exists in repository' do
         let(:context_name) { 'feature' }
 
+        context 'when a tracked context for the ref is being deleted' do
+          before do
+            create(:security_project_tracked_context, :deleting, project: project, context_name: 'feature')
+          end
+
+          it 'returns an error and does not create a tracked context', :aggregate_failures do
+            expect { result }.not_to change { Security::ProjectTrackedContext.count }
+
+            expect(result).to be_error
+            expect(result.message).to eq(
+              s_('SecurityTrackedRefs|This ref was untracked recently and its data is still being deleted. ' \
+                'Try again later.')
+            )
+          end
+        end
+
+        context 'when a tracked context being deleted does not match the ref' do
+          where(:other_name, :other_type, :other_project) do
+            'master'  | :branch | ref(:project)
+            'feature' | :tag    | ref(:project)
+            'feature' | :branch | ref(:another_project)
+          end
+
+          with_them do
+            before do
+              create(:security_project_tracked_context, :deleting,
+                project: other_project, context_name: other_name, context_type: other_type)
+            end
+
+            it 'creates the tracked context' do
+              expect { result }.to change { Security::ProjectTrackedContext.where(project: project).count }.by(1)
+              expect(result).to be_success
+            end
+          end
+        end
+
         context 'when tracked context does not exist' do
           it 'creates a new tracked context' do
             expect { result }.to change { Security::ProjectTrackedContext.count }.by(1)
@@ -56,6 +95,21 @@ RSpec.describe Security::ProjectTrackedContexts::CreateService, feature_category
             tracked_context = result.payload[:tracked_context]
 
             expect(tracked_context.traversal_ids).to eq(project.namespace.traversal_ids)
+          end
+
+          it 'logs the creation of the tracked context' do
+            expect(Gitlab::AppJsonLogger).to receive(:info).with(
+              hash_including(
+                'class_name' => described_class.name,
+                'message' => 'Security tracked context created',
+                'gl_project_id' => project.id,
+                'context_name' => 'feature',
+                'context_type' => 'branch',
+                'is_default' => false
+              )
+            )
+
+            result
           end
 
           context 'when is_default is true' do

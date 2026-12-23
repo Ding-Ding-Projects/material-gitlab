@@ -87,7 +87,7 @@ class BulkImports::Tracker < ApplicationRecord
     end
 
     event :cancel do
-      transition any => :canceled
+      transition [:created, :enqueued, :started] => :canceled
     end
 
     event :cleanup_stale do

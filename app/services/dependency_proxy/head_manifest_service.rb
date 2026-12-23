@@ -21,8 +21,9 @@ module DependencyProxy
       else
         error(response.body, response.code)
       end
-    rescue Timeout::Error => exception
-      error(exception.message, 599)
+    rescue Timeout::Error, *Gitlab::HTTP::HTTP_ERRORS => exception
+      Gitlab::ErrorTracking.log_exception(exception, image: @image)
+      error(exception.message, 503, pass_back: { reason: :upstream_request_failed })
     end
 
     private

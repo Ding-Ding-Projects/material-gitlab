@@ -47,12 +47,6 @@ RSpec.describe PushRules::CreatePredefinedRuleService, feature_category: :source
       service.execute
     end
 
-    it "sets project.push_rule.is_sample to false" do
-      service.execute
-
-      expect(project.push_rule.is_sample).to be_falsey
-    end
-
     it "updates project.project_setting with the new push rule" do
       service.execute
 

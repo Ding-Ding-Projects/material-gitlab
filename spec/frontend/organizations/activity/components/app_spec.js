@@ -1,5 +1,6 @@
 import { GlEmptyState, GlKeysetPagination, GlLoadingIcon, GlFilteredSearchToken } from '@gitlab/ui';
 import AxiosMockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import events from 'test_fixtures/controller/users/activity.json';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { DEFAULT_PER_PAGE } from '~/api';
@@ -14,7 +15,6 @@ import { OPERATORS_IS } from '~/vue_shared/components/filtered_search_bar/consta
 import FilteredSearchBar from '~/vue_shared/components/filtered_search_bar/filtered_search_bar_root.vue';
 import ContributionEvents from '~/contribution_events/components/contribution_events.vue';
 import { createAlert } from '~/alert';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import waitForPromises from 'helpers/wait_for_promises';
 import {
   MOCK_ALL_EVENT,
@@ -86,69 +86,85 @@ describe('OrganizationsActivityApp', () => {
       axios.get.mockClear();
     });
 
-    it('when next page is fetched, calls API with correct params', async () => {
-      findGlKeysetPagination().vm.$emit('next');
-
-      expect(axios.get).toHaveBeenCalledWith(defaultProps.organizationActivityPath, {
-        params: {
-          offset: DEFAULT_PER_PAGE,
-          limit: DEFAULT_PER_PAGE,
-          event_filter: MOCK_ALL_EVENT,
-        },
+    describe('when next page is fetched', () => {
+      beforeEach(() => {
+        findGlKeysetPagination().vm.$emit('next');
       });
 
-      await waitForPromises();
-      expect(findGlKeysetPagination().props()).toMatchObject({
-        hasNextPage: true,
-        hasPreviousPage: true,
-      });
-    });
+      it('calls API with correct params', async () => {
+        expect(axios.get).toHaveBeenCalledWith(defaultProps.organizationActivityPath, {
+          params: {
+            offset: DEFAULT_PER_PAGE,
+            limit: DEFAULT_PER_PAGE,
+            event_filter: MOCK_ALL_EVENT,
+          },
+        });
 
-    it('when previous page is fetched, calls API with correct params', async () => {
-      // First go to page 2
-      findGlKeysetPagination().vm.$emit('next');
-      await waitForPromises();
-      axios.get.mockClear();
-
-      // Then go back to page 1
-      findGlKeysetPagination().vm.$emit('prev');
-
-      expect(axios.get).toHaveBeenCalledWith(defaultProps.organizationActivityPath, {
-        params: {
-          offset: 0,
-          limit: DEFAULT_PER_PAGE,
-          event_filter: MOCK_ALL_EVENT,
-        },
-      });
-
-      await waitForPromises();
-      expect(findGlKeysetPagination().props()).toMatchObject({
-        hasNextPage: true,
-        hasPreviousPage: false,
+        await waitForPromises();
+        expect(findGlKeysetPagination().props()).toMatchObject({
+          hasNextPage: true,
+          hasPreviousPage: true,
+        });
       });
     });
 
-    it('when filter is updated with empty value, calls API with event_filter: all', () => {
-      findFilteredSearchBar().vm.$emit('onFilter', []);
+    describe('when previous page is fetched', () => {
+      beforeEach(async () => {
+        // First go to page 2
+        findGlKeysetPagination().vm.$emit('next');
+        await waitForPromises();
+        axios.get.mockClear();
 
-      expect(axios.get).toHaveBeenCalledWith(defaultProps.organizationActivityPath, {
-        params: {
-          offset: 0,
-          limit: DEFAULT_PER_PAGE,
-          event_filter: MOCK_ALL_EVENT,
-        },
+        // Then go back to page 1
+        findGlKeysetPagination().vm.$emit('prev');
+      });
+
+      it('calls API with correct params', async () => {
+        expect(axios.get).toHaveBeenCalledWith(defaultProps.organizationActivityPath, {
+          params: {
+            offset: 0,
+            limit: DEFAULT_PER_PAGE,
+            event_filter: MOCK_ALL_EVENT,
+          },
+        });
+
+        await waitForPromises();
+        expect(findGlKeysetPagination().props()).toMatchObject({
+          hasNextPage: true,
+          hasPreviousPage: false,
+        });
       });
     });
 
-    it(`when filter is updated with ${MOCK_SELECTED_CONTRIBUTION_TYPE.type}: ${MOCK_CONTRIBUTION_TYPE_VALUE.data}, calls API with event_filter: ${MOCK_CONTRIBUTION_TYPE_VALUE.data}`, () => {
-      findFilteredSearchBar().vm.$emit('onFilter', [MOCK_SELECTED_CONTRIBUTION_TYPE]);
+    describe('when filter is updated with empty value', () => {
+      beforeEach(() => {
+        findFilteredSearchBar().vm.$emit('on-filter', []);
+      });
 
-      expect(axios.get).toHaveBeenCalledWith(defaultProps.organizationActivityPath, {
-        params: {
-          offset: 0,
-          limit: DEFAULT_PER_PAGE,
-          event_filter: MOCK_CONTRIBUTION_TYPE_VALUE.data,
-        },
+      it('calls API with event_filter: all', () => {
+        expect(axios.get).toHaveBeenCalledWith(defaultProps.organizationActivityPath, {
+          params: {
+            offset: 0,
+            limit: DEFAULT_PER_PAGE,
+            event_filter: MOCK_ALL_EVENT,
+          },
+        });
+      });
+    });
+
+    describe(`when filter is updated with ${MOCK_SELECTED_CONTRIBUTION_TYPE.type}: ${MOCK_CONTRIBUTION_TYPE_VALUE.data}`, () => {
+      beforeEach(() => {
+        findFilteredSearchBar().vm.$emit('on-filter', [MOCK_SELECTED_CONTRIBUTION_TYPE]);
+      });
+
+      it(`calls API with event_filter: ${MOCK_CONTRIBUTION_TYPE_VALUE.data}`, () => {
+        expect(axios.get).toHaveBeenCalledWith(defaultProps.organizationActivityPath, {
+          params: {
+            offset: 0,
+            limit: DEFAULT_PER_PAGE,
+            event_filter: MOCK_CONTRIBUTION_TYPE_VALUE.data,
+          },
+        });
       });
     });
   });

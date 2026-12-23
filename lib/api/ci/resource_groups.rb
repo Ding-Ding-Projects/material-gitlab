@@ -18,7 +18,7 @@ module API
       params do
         requires :id,
           types: [String, Integer],
-          desc: 'The ID or URL-encoded path of the project owned by the authenticated user'
+          desc: 'ID or URL-encoded path of the project.'
       end
       resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
         desc 'List all resource groups' do
@@ -38,7 +38,17 @@ module API
         get ':id/resource_groups' do
           authorize! :read_resource_group, user_project
 
-          present paginate(user_project.resource_groups), with: Entities::Ci::ResourceGroup
+          resource_groups = user_project.resource_groups
+
+          if Feature.enabled?(:resource_groups_list_index_only_scan, user_project)
+            resource_groups = ::Gitlab::Pagination::Offset::PaginationWithIndexOnlyScan.new(
+              scope: resource_groups.order(:id), # rubocop: disable CodeReuse/ActiveRecord -- the order paginate applies by default
+              page: params[:page],
+              per_page: params[:per_page]
+            ).paginate_with_kaminari
+          end
+
+          present paginate(resource_groups), with: Entities::Ci::ResourceGroup
         end
 
         desc 'Retrieve a resource group' do
@@ -51,7 +61,8 @@ module API
           tags ci_resource_groups_tags
         end
         params do
-          requires :key, type: String, desc: 'The key of the resource group'
+          requires :key, type: String, desc: 'URL-encoded key of the resource group, for example `resource%5Fa` ' \
+                                         'instead of `resource_a`.'
         end
         route_setting :authorization, permissions: :read_resource_group, boundary_type: :project
         get ':id/resource_groups/:key', requirements: RESOURCE_GROUP_ENDPOINT_REQUIREMENTS do
@@ -61,7 +72,8 @@ module API
         end
 
         desc 'Retrieve current job for a resource group' do
-          detail 'Retrieves the current job for a specified resource group in a project.'
+          detail 'Retrieves the current job for a specified resource group in a project. This feature was ' \
+            'introduced in GitLab 18.6.'
           success Entities::Ci::JobBasic
           failure [
             { code: 401, message: 'Unauthorized' },
@@ -70,7 +82,8 @@ module API
           tags ci_resource_groups_tags
         end
         params do
-          requires :key, type: String, desc: 'The key of the resource group'
+          requires :key, type: String, desc: 'URL-encoded key of the resource group, for example `resource%5Fa` ' \
+                                         'instead of `resource_a`.'
         end
         route_setting :authorization, permissions: [:read_resource_group, :read_job], boundary_type: :project
         get ':id/resource_groups/:key/current_job', requirements: RESOURCE_GROUP_ENDPOINT_REQUIREMENTS do
@@ -94,7 +107,8 @@ module API
           tags ci_resource_groups_tags
         end
         params do
-          requires :key, type: String, desc: 'The key of the resource group'
+          requires :key, type: String, desc: 'URL-encoded key of the resource group, for example `resource%5Fa` ' \
+                                         'instead of `resource_a`.'
 
           use :pagination
         end
@@ -122,11 +136,13 @@ module API
           tags ci_resource_groups_tags
         end
         params do
-          requires :key, type: String, desc: 'The key of the resource group'
+          requires :key, type: String, desc: 'URL-encoded key of the resource group, for example `resource%5Fa` ' \
+                                         'instead of `resource_a`.'
 
           optional :process_mode,
             type: String,
-            desc: 'The process mode of the resource group',
+            desc: 'Process mode of the resource group. Read [process ' \
+              'modes](https://docs.gitlab.com/ci/resource_groups/#process-modes) for more information.',
             values: ::Ci::ResourceGroup.process_modes.keys
         end
         route_setting :authorization, permissions: :update_resource_group, boundary_type: :project

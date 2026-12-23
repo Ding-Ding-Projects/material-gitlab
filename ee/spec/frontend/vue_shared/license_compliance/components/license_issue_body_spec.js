@@ -1,10 +1,6 @@
 import { GlLink } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
-import {
-  LICENSE_LINK_TELEMETRY_EVENT,
-  CLICK_EXTERNAL_LINK_LICENSE_COMPLIANCE,
-} from 'ee/vue_shared/license_compliance/constants';
-import api from '~/api';
+import { CLICK_EXTERNAL_LINK_LICENSE_COMPLIANCE } from 'ee/vue_shared/license_compliance/constants';
 import LicenseIssueBody from 'ee/vue_shared/license_compliance/components/license_issue_body.vue';
 import LicensePackages from 'ee/vue_shared/license_compliance/components/license_packages.vue';
 import { extendedWrapper } from 'helpers/vue_test_utils_helper';
@@ -83,23 +79,13 @@ describe('LicenseIssueBody', () => {
   });
 
   describe('event tracking', () => {
-    let trackUserEventSpy;
     const { bindInternalEventDocument } = useMockInternalEventsTracking();
 
-    beforeEach(() => {
-      trackUserEventSpy = jest.spyOn(api, 'trackRedisHllUserEvent').mockImplementation(() => {});
-    });
-
-    afterEach(() => {
-      trackUserEventSpy.mockRestore();
-    });
-
-    it('tracks users_clicking_license_testing_visiting_external_website', () => {
+    it('tracks click_external_link_license_compliance', () => {
       const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
 
       findGlLink().vm.$emit('click');
 
-      expect(trackUserEventSpy).toHaveBeenCalledWith(LICENSE_LINK_TELEMETRY_EVENT);
       expect(trackEventSpy).toHaveBeenCalledWith(
         CLICK_EXTERNAL_LINK_LICENSE_COMPLIANCE,
         {},

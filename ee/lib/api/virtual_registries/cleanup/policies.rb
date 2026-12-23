@@ -35,7 +35,6 @@ module API
           not_found! unless ::VirtualRegistries::Setting.find_for_group(group).enabled
 
           authenticate!
-          authorize! :admin_virtual_registry, group.virtual_registry_policy_subject
         end
 
         resource :groups, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
@@ -51,10 +50,17 @@ module API
               success Entities::VirtualRegistries::Cleanup::Policy
               tags %w[virtual_registries]
               hidden true
+              failure [
+                { code: 401, message: 'Unauthorized' },
+                { code: 403, message: 'Forbidden' },
+                { code: 404, message: 'Not found' }
+              ]
             end
 
             route_setting :authorization, permissions: :read_virtual_registry_cleanup_policy, boundary_type: :group
             get do
+              authorize! :read_virtual_registry_cleanup_policy, group.virtual_registry_policy_subject
+
               present policy, with: Entities::VirtualRegistries::Cleanup::Policy
             end
 
@@ -64,6 +70,12 @@ module API
               success Entities::VirtualRegistries::Cleanup::Policy
               tags %w[virtual_registries]
               hidden true
+              failure [
+                { code: 400, message: 'Bad request' },
+                { code: 401, message: 'Unauthorized' },
+                { code: 403, message: 'Forbidden' },
+                { code: 404, message: 'Not found' }
+              ]
             end
 
             params do
@@ -80,8 +92,11 @@ module API
               end
             end
 
+            route_setting :lifecycle, :experiment
             route_setting :authorization, permissions: :create_virtual_registry_cleanup_policy, boundary_type: :group
             post do
+              authorize! :create_virtual_registry_cleanup_policy, group.virtual_registry_policy_subject
+
               policy = ::VirtualRegistries::Cleanup::Policy.new(
                 declared_params(include_missing: false).merge(group:)
               )
@@ -97,6 +112,12 @@ module API
               success Entities::VirtualRegistries::Cleanup::Policy
               tags %w[virtual_registries]
               hidden true
+              failure [
+                { code: 400, message: 'Bad request' },
+                { code: 401, message: 'Unauthorized' },
+                { code: 403, message: 'Forbidden' },
+                { code: 404, message: 'Not found' }
+              ]
             end
 
             params do
@@ -114,8 +135,11 @@ module API
               at_least_one_of :enabled, :keep_n_days_after_download, :cadence, :notify_on_success, :notify_on_failure
             end
 
+            route_setting :lifecycle, :experiment
             route_setting :authorization, permissions: :update_virtual_registry_cleanup_policy, boundary_type: :group
             patch do
+              authorize! :update_virtual_registry_cleanup_policy, group.virtual_registry_policy_subject
+
               render_validation_error!(policy) unless policy.update(declared_params(include_missing: false))
 
               present policy, with: Entities::VirtualRegistries::Cleanup::Policy
@@ -127,10 +151,19 @@ module API
               success code: 204, message: 'Resource deleted'
               tags %w[virtual_registries]
               hidden true
+              failure [
+                { code: 401, message: 'Unauthorized' },
+                { code: 403, message: 'Forbidden' },
+                { code: 404, message: 'Not found' },
+                { code: 412, message: 'Precondition failed' }
+              ]
             end
 
+            route_setting :lifecycle, :experiment
             route_setting :authorization, permissions: :delete_virtual_registry_cleanup_policy, boundary_type: :group
             delete do
+              authorize! :delete_virtual_registry_cleanup_policy, group.virtual_registry_policy_subject
+
               destroy_conditionally!(policy)
             end
           end

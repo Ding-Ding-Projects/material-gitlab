@@ -20,6 +20,13 @@ RSpec.describe API::WorkItems::Delete, feature_category: :portfolio_management d
         expect(response).to have_gitlab_http_status(:no_content)
         expect(WorkItem.find_by_id(work_item.id)).to be_nil
       end
+
+      it 'ignores filter values in the query string' do
+        delete api(api_request_path, owner), params: { state: 'closed', search: 'no-such-title' }
+
+        expect(response).to have_gitlab_http_status(:no_content)
+        expect(WorkItem.find_by_id(work_item.id)).to be_nil
+      end
     end
 
     context 'when the delete service returns an error' do
@@ -60,6 +67,23 @@ RSpec.describe API::WorkItems::Delete, feature_category: :portfolio_management d
       end
     end
 
+    context 'when the user is rate limited' do
+      before do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:work_item_delete, scope: { user: owner }).and_return(true)
+      end
+
+      it 'returns 429 and keeps the work item' do
+        delete api(api_request_path, owner)
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(json_response['message']['error'])
+          .to eq('This endpoint has been requested too many times. Try again later.')
+        expect(WorkItem.find_by_id(work_item.id)).to be_present
+      end
+    end
+
     context 'when feature flag is disabled' do
       before do
         stub_feature_flags(work_item_rest_api: false)
@@ -68,7 +92,7 @@ RSpec.describe API::WorkItems::Delete, feature_category: :portfolio_management d
       it 'returns 403' do
         delete api(api_request_path, owner)
 
-        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(response).to have_gitlab_http_status(:not_found)
       end
     end
   end
@@ -123,6 +147,32 @@ RSpec.describe API::WorkItems::Delete, feature_category: :portfolio_management d
         delete api(api_request_path, personal_access_token: pat)
       end
     end
+
+    it_behaves_like 'denies access with the ai_workflows scope' do
+      let(:user) { owner }
+      let(:api_request) { delete api(api_request_path, oauth_access_token: oauth_token) }
+
+      it 'keeps the work item' do
+        api_request
+
+        expect(WorkItem.find_by_id(work_item.id)).to be_present
+      end
+    end
+
+    context 'when a granular token sends a project_id for the project in its boundary' do
+      let_it_be(:project_outside_path) { create(:project, :private, owners: owner) }
+
+      it_behaves_like 'work item route checking the token boundary against the path', :delete_work_item do
+        let(:token_owner) { owner }
+        let(:container_outside_path) { project_outside_path }
+        let(:work_item_in_path) { work_item }
+        let(:request_with_container_param) do
+          ->(pat) do
+            delete api(api_request_path, personal_access_token: pat), params: { project_id: project_outside_path.id }
+          end
+        end
+      end
+    end
   end
 
   describe 'DELETE /groups/:id/-/work_items/:work_item_iid' do
@@ -130,6 +180,23 @@ RSpec.describe API::WorkItems::Delete, feature_category: :portfolio_management d
       delete api("/groups/#{group.id}/-/work_items/1", owner)
 
       expect(response).to have_gitlab_http_status(:not_found)
+    end
+
+    context 'when a granular token sends a group_id for the group in its boundary' do
+      let_it_be(:group_outside_path) { create(:group, :private, owners: owner) }
+      let_it_be(:group_work_item_in_path) { create(:work_item, :group_level, namespace: group) }
+
+      it_behaves_like 'work item route checking the token boundary against the path', :delete_work_item do
+        let(:token_owner) { owner }
+        let(:container_outside_path) { group_outside_path }
+        let(:work_item_in_path) { group_work_item_in_path }
+        let(:request_with_container_param) do
+          ->(pat) do
+            delete api("/groups/#{group.id}/-/work_items/#{group_work_item_in_path.iid}", personal_access_token: pat),
+              params: { group_id: group_outside_path.id }
+          end
+        end
+      end
     end
   end
 end

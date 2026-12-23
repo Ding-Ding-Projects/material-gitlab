@@ -26,6 +26,11 @@ const VULNERABILITY_MANAGEMENT_PERMISSIONS = [
   ADMIN_VULNERABILITY_PERMISSION,
   READ_VULNERABILITY_PERMISSION,
 ];
+const GRANULAR_VULNERABILITY_PERMISSIONS = [
+  { value: 'UPDATE_VULNERABILITY_SEVERITY', name: 'Edit vulnerability severity' },
+  { value: 'UPDATE_VULNERABILITY_STATUS', name: 'Edit vulnerability status' },
+  { value: 'DISMISS_VULNERABILITY', name: 'Dismiss vulnerabilities' },
+];
 
 const ADMIN_PERMISSIONS = [
   { value: 'READ_ADMIN_CICD', name: 'Read CI/CD' },
@@ -60,6 +65,84 @@ describe('getPermissionsTree function', () => {
             { ...ADMIN_VULNERABILITY_PERMISSION, children: [READ_VULNERABILITY_PERMISSION] },
           ],
         },
+      ]);
+    });
+
+    it('nests the granular vulnerability permissions under manage vulnerabilities', () => {
+      const template = getCustomPermissionsTreeTemplate();
+      const tree = getPermissionsTree(template, [
+        ...VULNERABILITY_MANAGEMENT_PERMISSIONS,
+        ...GRANULAR_VULNERABILITY_PERMISSIONS,
+      ]);
+
+      expect(tree).toEqual([
+        {
+          name: 'Vulnerability management',
+          permissions: [
+            READ_DEPENDENCY_PERMISSION,
+            {
+              ...ADMIN_VULNERABILITY_PERMISSION,
+              children: [
+                READ_VULNERABILITY_PERMISSION,
+                ...GRANULAR_VULNERABILITY_PERMISSIONS.map((permission) => ({
+                  ...permission,
+                  includedInParent: true,
+                })),
+              ],
+            },
+          ],
+        },
+      ]);
+    });
+
+    it('removes the template permissions that are not available', () => {
+      const template = getCustomPermissionsTreeTemplate();
+      const tree = getPermissionsTree(template, [READ_DEPENDENCY_PERMISSION]);
+
+      expect(tree).toEqual([
+        { name: 'Vulnerability management', permissions: [READ_DEPENDENCY_PERMISSION] },
+      ]);
+    });
+
+    describe('when none of the children of a permission are available', () => {
+      let tree;
+
+      beforeEach(() => {
+        const template = getCustomPermissionsTreeTemplate();
+        tree = getPermissionsTree(template, [ADMIN_VULNERABILITY_PERMISSION]);
+      });
+
+      it('removes the children of a permission', () => {
+        expect(tree).toEqual([
+          { name: 'Vulnerability management', permissions: [ADMIN_VULNERABILITY_PERMISSION] },
+        ]);
+      });
+    });
+
+    describe('when the parent of a child permission is not available', () => {
+      let tree;
+
+      beforeEach(() => {
+        const template = getCustomPermissionsTreeTemplate();
+        tree = getPermissionsTree(template, [READ_VULNERABILITY_PERMISSION]);
+      });
+
+      it('keeps an available child permission', () => {
+        expect(tree).toEqual([
+          { name: 'Vulnerability management', permissions: [READ_VULNERABILITY_PERMISSION] },
+        ]);
+      });
+    });
+
+    it('groups the registry protection rule permissions with their registries', () => {
+      const containerPermission = { value: 'READ_CONTAINER_REGISTRY_PROTECTION_RULE', name: 'A' };
+      const packagePermission = { value: 'READ_PACKAGE_PROTECTION_RULE', name: 'B' };
+      const template = getCustomPermissionsTreeTemplate();
+      const tree = getPermissionsTree(template, [containerPermission, packagePermission]);
+
+      expect(tree).toEqual([
+        { name: 'Container image', permissions: [containerPermission] },
+        { name: 'Package registry', permissions: [packagePermission] },
       ]);
     });
 

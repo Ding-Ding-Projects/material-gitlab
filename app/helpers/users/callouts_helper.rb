@@ -2,21 +2,30 @@
 
 module Users
   module CalloutsHelper
+    include Gitlab::Utils::StrongMemoize
+
     GKE_CLUSTER_INTEGRATION = 'gke_cluster_integration'
-    SUGGEST_POPOVER_DISMISSED = 'suggest_popover_dismissed'
-    TABS_POSITION_HIGHLIGHT = 'tabs_position_highlight'
     OPENSSL_CALLOUT = 'openssl_callout'
     UNFINISHED_TAG_CLEANUP_CALLOUT = 'unfinished_tag_cleanup_callout'
-    PAGES_MOVED_CALLOUT = 'pages_moved_callout'
     REGISTRATION_ENABLED_CALLOUT_ALLOWED_CONTROLLER_PATHS = [/^root/, /^dashboard\S*/, /^admin\S*/].freeze
     SINGLE_ORIGIN_FALLBACK_CALLOUT_ALLOWED_CONTROLLER_PATHS = [/^root/, /^dashboard\S*/, /^admin\S*/].freeze
     SINGLE_ORIGIN_FALLBACK_CALLOUT = 'single_origin_fallback_callout'
+    ORGANIZATION_ROLLOUT_CALLOUT_ALLOWED_CONTROLLER_PATHS = [
+      /^root/, /^dashboard\S*/, %r{^admin(?!/organizations/)\S*}
+    ].freeze
+    ORGANIZATION_ROLLOUT_CALLOUT = 'organization_rollout_callout'
     WEB_HOOK_DISABLED = 'web_hook_disabled'
+    WEB_HOOK_DELIVERY_LOGGING_CALLOUT = 'web_hook_delivery_logging_callout'
     BRANCH_RULES_TIP_CALLOUT = 'branch_rules_tip_callout'
     TRANSITION_TO_JIHU_CALLOUT = 'transition_to_jihu_callout'
     PERIOD_IN_TERRAFORM_STATE_NAME_ALERT = 'period_in_terraform_state_name_alert'
     EMAIL_OTP_ENROLLMENT_CALLOUT = 'email_otp_enrollment_callout'
     FEATURE_LIBRARY_SHIMMER = 'feature_library_shimmer_seen'
+    TAILORED_NAVIGATION_ONBOARDING = 'tailored_navigation_onboarding'
+    TAILORED_NAVIGATION_DEFAULT_PINS_MERGED = 'tailored_navigation_default_pins_merged'
+    USE_GITLAB_LOCALLY_HOMEPAGE_WIDGET = 'use_gitlab_locally_homepage_widget'
+    USE_GITLAB_LOCALLY_HOMEPAGE_WIDGET_MAX_SIGN_IN_COUNT = 5
+    USE_GITLAB_LOCALLY_HOMEPAGE_WIDGET_MAX_ACCOUNT_AGE = 30.days
 
     def show_gke_cluster_integration_callout?(project)
       active_nav_link?(controller: sidebar_operations_paths) &&
@@ -25,10 +34,6 @@ module Users
     end
 
     def render_dashboard_ultimate_trial(user); end
-
-    def show_suggest_popover?
-      !user_dismissed?(SUGGEST_POPOVER_DISMISSED)
-    end
 
     def show_unfinished_tag_cleanup_callout?
       !user_dismissed?(UNFINISHED_TAG_CLEANUP_CALLOUT)
@@ -94,10 +99,37 @@ module Users
         WebIde::ExtensionMarketplace.single_origin_fallback_enabled?
     end
 
-    def show_feature_library_shimmer?
-      return false unless Feature.enabled?(:feature_library_modal, current_user)
+    def show_organization_rollout_callout?
+      return false if Gitlab.com?
+      return false unless current_user&.can_admin_all_resources?
 
+      return false unless ORGANIZATION_ROLLOUT_CALLOUT_ALLOWED_CONTROLLER_PATHS.any? do |path|
+        controller.controller_path.match?(path)
+      end
+
+      return false if user_dismissed?(ORGANIZATION_ROLLOUT_CALLOUT)
+
+      organization = organization_rollout_callout_organization
+      organization.present? && ::Organizations::Release.enabled?(:org_admin_area, organization)
+    end
+
+    def organization_rollout_callout_organization
+      # rubocop:disable Gitlab/AvoidDefaultOrganization -- the callout announces the instance-wide organization rollout
+      ::Organizations::Organization.default_organization
+      # rubocop:enable Gitlab/AvoidDefaultOrganization
+    end
+    strong_memoize_attr :organization_rollout_callout_organization
+
+    def show_feature_library_shimmer?
       !user_dismissed?(FEATURE_LIBRARY_SHIMMER)
+    end
+
+    def show_use_gitlab_locally_homepage_widget?
+      return false unless current_user
+      return false if current_user.sign_in_count >= USE_GITLAB_LOCALLY_HOMEPAGE_WIDGET_MAX_SIGN_IN_COUNT
+      return false if current_user.created_at <= USE_GITLAB_LOCALLY_HOMEPAGE_WIDGET_MAX_ACCOUNT_AGE.ago
+
+      !user_dismissed?(USE_GITLAB_LOCALLY_HOMEPAGE_WIDGET)
     end
 
     private

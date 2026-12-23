@@ -7,11 +7,13 @@ import PageHeading from '~/vue_shared/components/page_heading.vue';
 import ResourceListsLoadingStateList from '~/vue_shared/components/resource_lists/loading_state_list.vue';
 import getAllCustomizableDashboardsQuery from '../graphql/queries/get_all_customizable_dashboards.query.graphql';
 import DashboardListItem from './list/dashboard_list_item.vue';
+import GitlabIntelligenceBanner from './gitlab_intelligence_banner.vue';
 
 export default {
   name: 'DashboardsListEE',
   components: {
     DashboardListItem,
+    GitlabIntelligenceBanner,
     GlLink,
     GlSprintf,
     PageHeading,
@@ -21,6 +23,10 @@ export default {
   inject: {
     namespaceFullPath: {
       type: String,
+    },
+    exploreDashboardsPath: {
+      type: String,
+      default: null,
     },
   },
   data() {
@@ -58,7 +64,7 @@ export default {
       },
     },
   },
-  beforeDestroy() {
+  beforeUnmount() {
     this.alert?.dismiss();
   },
   methods: {
@@ -91,6 +97,11 @@ export default {
         </gl-sprintf>
       </template>
     </page-heading>
+    <gitlab-intelligence-banner
+      v-if="exploreDashboardsPath"
+      :explore-dashboards-path="exploreDashboardsPath"
+      class="gl-mb-5"
+    />
     <ul data-testid="dashboards-list" class="content-list gl-border-t gl-border-subtle">
       <resource-lists-loading-state-list v-if="isLoading" />
       <template v-else>

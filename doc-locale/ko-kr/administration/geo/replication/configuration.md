@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "세컨더리 Geo 사이트 설정을 완료하려면 시크릿, SSH 키를 복제하고 새로운 사이트를 프라이머리에 추가하여 데이터 동기화를 시작하세요."
 title: 새로운 세컨더리 사이트 구성
 ---

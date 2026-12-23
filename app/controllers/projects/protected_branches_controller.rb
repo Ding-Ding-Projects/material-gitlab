@@ -1,6 +1,12 @@
 # frozen_string_literal: true
 
 class Projects::ProtectedBranchesController < Projects::ProtectedRefsController
+  # rubocop:disable Rails/LexicallyScopedActionFilter -- actions are defined in Projects::ProtectedRefsController
+  before_action :authorize_create_protected_branch!, only: :create
+  before_action :authorize_update_protected_branch!, only: [:index, :show, :update]
+  before_action :authorize_delete_protected_branch!, only: :destroy
+  # rubocop:enable Rails/LexicallyScopedActionFilter
+
   def show
     super
 
@@ -21,8 +27,8 @@ class Projects::ProtectedBranchesController < Projects::ProtectedRefsController
     ::ProtectedBranches
   end
 
-  def load_protected_ref
-    @protected_ref = @project.protected_branches.find(params[:id])
+  def find_protected_ref
+    @project.protected_branches.find(params.permit(:id)[:id])
   end
 
   def access_levels
@@ -36,6 +42,18 @@ class Projects::ProtectedBranchesController < Projects::ProtectedRefsController
         push_access_levels_attributes: access_level_attributes }] + attrs).uniq
 
     params.require(:protected_branch).permit(attrs)
+  end
+
+  def authorize_create_protected_branch!
+    access_denied! unless can?(current_user, :create_protected_branch, project)
+  end
+
+  def authorize_update_protected_branch!
+    access_denied! unless can?(current_user, :update_protected_branch, project)
+  end
+
+  def authorize_delete_protected_branch!
+    access_denied! unless can?(current_user, :delete_protected_branch, project)
   end
 
   private

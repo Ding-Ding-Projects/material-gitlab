@@ -8,13 +8,13 @@ import {
   GlSprintf,
   GlTooltipDirective as GlTooltip,
 } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import { truncate } from '~/lib/utils/text_utility';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
 import isLastDeployment from '../graphql/queries/is_last_deployment.query.graphql';
 import ExternalUrl from './environment_external_url.vue';
 import Actions from './environment_actions.vue';
 import StopComponent from './environment_stop.vue';
+import ForceStop from './environment_force_stop.vue';
 import Rollback from './environment_rollback.vue';
 import Pin from './environment_pin.vue';
 import Terminal from './environment_terminal_button.vue';
@@ -35,6 +35,7 @@ export default {
     DeployBoardWrapper,
     ExternalUrl,
     StopComponent,
+    ForceStop,
     Rollback,
     Pin,
     Terminal,
@@ -71,16 +72,6 @@ export default {
         return { environment: this.environment };
       },
     },
-  },
-  i18n: {
-    emptyState: s__(
-      'Environments|There are no deployments for this environment yet. %{linkStart}Learn more about setting up deployments.%{linkEnd}',
-    ),
-    autoStopIn: s__('Environment|Auto stop %{time}'),
-    tierTooltip: s__('Environment|Deployment tier'),
-    name: s__('Environments|Name'),
-    deployments: s__('Environments|Deployments'),
-    actions: s__('Environments|Actions'),
   },
   computed: {
     externalUrl() {
@@ -126,6 +117,9 @@ export default {
     canStop() {
       return this.environment?.canStop;
     },
+    canForceStop() {
+      return this.environment?.canForceStop;
+    },
     retryPath() {
       return this.lastDeployment?.deployable?.retryPath;
     },
@@ -134,6 +128,7 @@ export default {
         this.retryPath ||
         this.canShowAutoStopDate ||
         this.terminalPath ||
+        this.canForceStop ||
         this.canDeleteEnvironment,
       );
     },
@@ -168,21 +163,28 @@ export default {
 <template>
   <div
     class="gl-border gl-mt-4 gl-flex gl-flex-col @lg/panel:gl-mt-0 @lg/panel:gl-flex-row @lg/panel:gl-border-x-0 @lg/panel:gl-border-t-0"
+    data-testid="environment-item"
   >
     <div
       class="gl-border-b gl-flex gl-shrink-0 gl-items-baseline gl-p-4 @lg/panel:gl-w-1/5 @lg/panel:gl-border-b-0"
     >
       <strong
         class="gl-block gl-w-1/3 gl-flex-shrink-0 gl-pr-4 @md/panel:gl-w-1/4 @lg/panel:gl-hidden"
-        >{{ $options.i18n.name }}</strong
+        >{{ s__('Environments|Name') }}</strong
       >
-      <gl-link v-gl-tooltip :href="environment.environmentPath" class="gl-truncate" :title="name">
+      <gl-link
+        v-gl-tooltip
+        :href="environment.environmentPath"
+        class="gl-truncate"
+        :title="name"
+        data-testid="environment-name-link"
+      >
         {{ displayName }}
       </gl-link>
       <gl-badge
         v-if="tier"
         v-gl-tooltip
-        :title="$options.i18n.tierTooltip"
+        :title="s__('Environment|Deployment tier')"
         class="gl-ml-3 gl-font-monospace"
         >{{ tier }}</gl-badge
       >
@@ -193,7 +195,7 @@ export default {
       <template v-if="hasDeployment">
         <strong
           class="gl-block gl-w-1/3 gl-flex-shrink-0 gl-px-4 @md/panel:gl-w-1/4 @lg/panel:gl-hidden"
-          >{{ $options.i18n.deployments }}</strong
+          >{{ s__('Environments|Deployments') }}</strong
         >
         <ul class="main-notes-list timeline gl-relative -gl-ml-4 gl-w-2/3 @lg/panel:gl-w-full">
           <deployment
@@ -209,7 +211,13 @@ export default {
         </ul>
       </template>
       <div v-else class="gl-px-4 gl-align-middle" data-testid="deployments-empty-state">
-        <gl-sprintf :message="$options.i18n.emptyState">
+        <gl-sprintf
+          :message="
+            s__(
+              'Environments|There are no deployments for this environment yet. %{linkStart}Learn more about setting up deployments.%{linkEnd}',
+            )
+          "
+        >
           <template #link="{ content }">
             <gl-link :href="helpPagePath" variant="inline">{{ content }}</gl-link>
           </template>
@@ -229,7 +237,7 @@ export default {
     <div class="gl-flex gl-flex-grow gl-items-baseline gl-p-4">
       <strong
         class="gl-block gl-w-1/3 gl-flex-shrink-0 gl-pr-4 @md/panel:gl-w-1/4 @lg/panel:gl-hidden"
-        >{{ $options.i18n.actions }}</strong
+        >{{ s__('Environments|Actions') }}</strong
       >
       <div class="gl-ml-auto">
         <gl-button-group>
@@ -286,6 +294,13 @@ export default {
               data-track-label="environment_terminal"
             />
 
+            <force-stop
+              v-if="canForceStop"
+              :environment="environment"
+              data-track-action="click_button"
+              data-track-label="environment_force_stop"
+            />
+
             <delete
               v-if="canDeleteEnvironment"
               :environment="environment"
@@ -299,7 +314,7 @@ export default {
           class="gl-mb-0 gl-mt-3 gl-text-sm gl-text-subtle"
           data-testid="auto-stop-time"
         >
-          <gl-sprintf :message="$options.i18n.autoStopIn">
+          <gl-sprintf :message="s__('Environment|Auto stop %{time}')">
             <template #time>
               <time-ago-tooltip :time="environment.autoStopAt" css-class="gl-font-bold" />
             </template>

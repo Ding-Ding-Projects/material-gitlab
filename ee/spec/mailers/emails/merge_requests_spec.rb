@@ -6,7 +6,7 @@ require 'email_spec'
 RSpec.describe Emails::MergeRequests, feature_category: :code_review_workflow do
   include EmailSpec::Matchers
 
-  # rubocop: disable RSpec/FactoryBot/AvoidCreate
+  # rubocop: disable RSpec/FactoryBot/AvoidCreate -- The mailer looks up records by id in the DB
   let_it_be_with_reload(:current_user) { create(:user, name: 'Jane Doe') }
   let_it_be_with_reload(:reviewer) { create(:user) }
   let_it_be_with_reload(:merge_request) { create(:merge_request, author: current_user, reviewers: [reviewer]) }

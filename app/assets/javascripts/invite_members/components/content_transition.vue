@@ -26,7 +26,7 @@ export default {
   <div>
     <transition v-for="{ key, attributes } in slots" :key="key" :name="transitionName">
       <div v-show="shouldShow(key)" v-bind="attributes">
-        <slot :name="key"></slot>
+        <slot :name="key" />
       </div>
     </transition>
   </div>

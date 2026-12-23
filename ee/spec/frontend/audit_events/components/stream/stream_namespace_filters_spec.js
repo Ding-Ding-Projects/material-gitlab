@@ -6,7 +6,7 @@ import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import StreamNamespaceFilters from 'ee/audit_events/components/stream/stream_namespace_filters.vue';
 import getNamespaceFiltersQuery from 'ee/audit_events/graphql/queries/get_namespace_filters.query.graphql';
 
-import { AUDIT_STREAMS_FILTERING, MAXIMUM_NAMESPACE_FILTERS } from 'ee/audit_events/constants';
+import { MAXIMUM_NAMESPACE_FILTERS } from 'ee/audit_events/constants';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { mockAuditEventDefinitions, getMockNamespaceFilters } from '../../mock_data';
@@ -64,56 +64,77 @@ describe('StreamNamespaceFilters', () => {
     beforeEach(waitForPromises);
 
     describe('selection', () => {
-      it('emits `input` with a single entry when one path is selected', () => {
-        const target = allProjects[1];
+      describe('when one path is selected', () => {
+        let target;
 
-        findCollapsibleListbox().vm.$emit('select', [target.fullPath]);
+        beforeEach(() => {
+          [, target] = allProjects;
 
-        expect(wrapper.emitted('input')).toStrictEqual([
-          [
-            [
-              {
-                namespace: target.fullPath,
-                name: target.name,
-              },
-            ],
-          ],
-        ]);
-      });
-
-      it('emits `input` with all selected entries when multiple paths are selected', () => {
-        const target1 = allGroups[0];
-        const target2 = allProjects[0];
-
-        findCollapsibleListbox().vm.$emit('select', [target1.fullPath, target2.fullPath]);
-
-        expect(wrapper.emitted('input')[0][0]).toStrictEqual([
-          { namespace: target1.fullPath, name: target1.name },
-          { namespace: target2.fullPath, name: target2.name },
-        ]);
-      });
-
-      it('preserves previously selected entries when re-selecting after a search narrowed the source', async () => {
-        createComponent({
-          value: [{ namespace: allGroups[0].fullPath, name: allGroups[0].name }],
+          findCollapsibleListbox().vm.$emit('select', [target.fullPath]);
         });
-        await waitForPromises();
 
-        findCollapsibleListbox().vm.$emit('select', [
-          allGroups[0].fullPath,
-          allProjects[0].fullPath,
-        ]);
-
-        expect(wrapper.emitted('input')[0][0]).toStrictEqual([
-          { namespace: allGroups[0].fullPath, name: allGroups[0].name },
-          { namespace: allProjects[0].fullPath, name: allProjects[0].name },
-        ]);
+        it('emits `input` with a single entry', () => {
+          expect(wrapper.emitted('input')).toStrictEqual([
+            [
+              [
+                {
+                  namespace: target.fullPath,
+                  name: target.name,
+                },
+              ],
+            ],
+          ]);
+        });
       });
 
-      it('emits an empty array when `reset` fires', () => {
-        findCollapsibleListbox().vm.$emit('reset');
+      describe('when multiple paths are selected', () => {
+        let target1;
+        let target2;
 
-        expect(wrapper.emitted('input')).toStrictEqual([[[]]]);
+        beforeEach(() => {
+          [target1] = allGroups;
+          [target2] = allProjects;
+
+          findCollapsibleListbox().vm.$emit('select', [target1.fullPath, target2.fullPath]);
+        });
+
+        it('emits `input` with all selected entries', () => {
+          expect(wrapper.emitted('input')[0][0]).toStrictEqual([
+            { namespace: target1.fullPath, name: target1.name },
+            { namespace: target2.fullPath, name: target2.name },
+          ]);
+        });
+      });
+
+      describe('when re-selecting after a search narrowed the source', () => {
+        beforeEach(async () => {
+          createComponent({
+            value: [{ namespace: allGroups[0].fullPath, name: allGroups[0].name }],
+          });
+          await waitForPromises();
+
+          findCollapsibleListbox().vm.$emit('select', [
+            allGroups[0].fullPath,
+            allProjects[0].fullPath,
+          ]);
+        });
+
+        it('preserves previously selected entries', () => {
+          expect(wrapper.emitted('input')[0][0]).toStrictEqual([
+            { namespace: allGroups[0].fullPath, name: allGroups[0].name },
+            { namespace: allProjects[0].fullPath, name: allProjects[0].name },
+          ]);
+        });
+      });
+
+      describe('when `reset` fires', () => {
+        beforeEach(() => {
+          findCollapsibleListbox().vm.$emit('reset');
+        });
+
+        it('emits an empty array', () => {
+          expect(wrapper.emitted('input')).toStrictEqual([[[]]]);
+        });
       });
 
       it('caps the emitted selection at MAXIMUM_NAMESPACE_FILTERS', () => {
@@ -144,19 +165,28 @@ describe('StreamNamespaceFilters', () => {
     });
 
     describe('toggle text', () => {
-      it('shows the placeholder when nothing is selected', () => {
-        expect(findCollapsibleListbox().props('toggleText')).toBe(
-          AUDIT_STREAMS_FILTERING.SELECT_NAMESPACE,
-        );
+      describe('when nothing is selected', () => {
+        beforeEach(async () => {
+          createComponent({ value: [] });
+          await waitForPromises();
+        });
+
+        it('shows the placeholder', () => {
+          expect(findCollapsibleListbox().props('toggleText')).toBe('Select namespace');
+        });
       });
 
-      it('shows the namespace name when a single entry is selected', async () => {
-        createComponent({
-          value: [{ namespace: allProjects[0].fullPath, name: allProjects[0].name }],
+      describe('when a single entry is selected', () => {
+        beforeEach(async () => {
+          createComponent({
+            value: [{ namespace: allProjects[0].fullPath, name: allProjects[0].name }],
+          });
+          await waitForPromises();
         });
-        await waitForPromises();
 
-        expect(findCollapsibleListbox().props('toggleText')).toBe(allProjects[0].name);
+        it('shows the namespace name', () => {
+          expect(findCollapsibleListbox().props('toggleText')).toBe(allProjects[0].name);
+        });
       });
 
       it('shows a comma-separated list for a small number of selected entries', async () => {
@@ -173,46 +203,65 @@ describe('StreamNamespaceFilters', () => {
         expect(text).toContain(allProjects[0].name);
       });
 
-      it('falls back to the namespace path when the source has not provided a name', async () => {
-        createComponent({
-          value: [{ namespace: 'unloaded/path' }],
+      describe('when the source has not provided a name', () => {
+        beforeEach(async () => {
+          createComponent({
+            value: [{ namespace: 'unloaded/path' }],
+          });
+          await waitForPromises();
         });
-        await waitForPromises();
 
-        expect(findCollapsibleListbox().props('toggleText')).toBe('unloaded/path');
+        it('falls back to the namespace path', () => {
+          expect(findCollapsibleListbox().props('toggleText')).toBe('unloaded/path');
+        });
       });
     });
 
     describe('selection counter', () => {
-      it('shows "0 of 5 selected" when nothing is selected', () => {
-        expect(findSelectionCount().text()).toBe('0 of 5 selected');
+      describe('when nothing is selected', () => {
+        beforeEach(async () => {
+          createComponent({ value: [] });
+          await waitForPromises();
+        });
+
+        it('shows "0 of 5 selected"', () => {
+          expect(findSelectionCount().text()).toBe('0 of 5 selected');
+        });
       });
 
-      it('shows "2 of 5 selected" when two entries are selected', async () => {
-        createComponent({
-          value: [
-            { namespace: allGroups[0].fullPath, name: allGroups[0].name },
-            { namespace: allProjects[0].fullPath, name: allProjects[0].name },
-          ],
+      describe('when two entries are selected', () => {
+        beforeEach(async () => {
+          createComponent({
+            value: [
+              { namespace: allGroups[0].fullPath, name: allGroups[0].name },
+              { namespace: allProjects[0].fullPath, name: allProjects[0].name },
+            ],
+          });
+          await waitForPromises();
         });
-        await waitForPromises();
 
-        expect(findSelectionCount().text()).toBe('2 of 5 selected');
+        it('shows "2 of 5 selected"', () => {
+          expect(findSelectionCount().text()).toBe('2 of 5 selected');
+        });
       });
 
-      it('shows "5 of 5 selected" when the maximum is reached', async () => {
-        createComponent({
-          value: [
-            { namespace: 'path/1' },
-            { namespace: 'path/2' },
-            { namespace: 'path/3' },
-            { namespace: 'path/4' },
-            { namespace: 'path/5' },
-          ],
+      describe('when the maximum is reached', () => {
+        beforeEach(async () => {
+          createComponent({
+            value: [
+              { namespace: 'path/1' },
+              { namespace: 'path/2' },
+              { namespace: 'path/3' },
+              { namespace: 'path/4' },
+              { namespace: 'path/5' },
+            ],
+          });
+          await waitForPromises();
         });
-        await waitForPromises();
 
-        expect(findSelectionCount().text()).toBe('5 of 5 selected');
+        it('shows "5 of 5 selected"', () => {
+          expect(findSelectionCount().text()).toBe('5 of 5 selected');
+        });
       });
     });
   });

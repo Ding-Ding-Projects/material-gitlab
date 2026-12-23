@@ -39,12 +39,12 @@ RSpec.describe Resolvers::Ai::GitlabCreditsAvailableResolver, feature_category: 
             expect(result).to be(true)
           end
 
-          it 'instantiates DuoChat with nil group' do
+          it 'instantiates DuoChat with nil container' do
             result
 
             expect(::Gitlab::Llm::DuoChat).to have_received(:new).with(
               user: current_user,
-              group: nil
+              container: nil
             )
           end
         end
@@ -70,12 +70,12 @@ RSpec.describe Resolvers::Ai::GitlabCreditsAvailableResolver, feature_category: 
           allow(duo_chat_instance).to receive(:credits_available?).and_return(true)
         end
 
-        it 'passes nil as group' do
+        it 'passes nil as container' do
           result
 
           expect(::Gitlab::Llm::DuoChat).to have_received(:new).with(
             user: current_user,
-            group: nil
+            container: nil
           )
         end
 
@@ -101,7 +101,7 @@ RSpec.describe Resolvers::Ai::GitlabCreditsAvailableResolver, feature_category: 
 
           expect(::Gitlab::Llm::DuoChat).to have_received(:new).with(
             user: current_user,
-            group: provided_namespace
+            container: provided_namespace
           )
         end
 

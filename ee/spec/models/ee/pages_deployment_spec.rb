@@ -33,7 +33,7 @@ RSpec.describe PagesDeployment, feature_category: :pages do
         end
 
         with_them do
-          it do
+          it 'returns only the matching deployment' do
             result = described_class.search('any_keyword')
 
             expect(result).to contain_exactly(pages_deployment1)
@@ -68,26 +68,25 @@ RSpec.describe PagesDeployment, feature_category: :pages do
       let_it_be(:project_3) { create(:project, group: group_2) }
 
       # Pages deployment for the root group
-      let!(:first_replicable_and_in_selective_sync) do
-        stub_pages_object_storage(::Pages::DeploymentUploader, enabled: false)
+      let_it_be(:first_replicable_and_in_selective_sync) do
         create(:pages_deployment, project: project_1)
       end
 
       # Pages deployment for a subgroup
-      let!(:second_replicable_and_in_selective_sync) do
-        stub_pages_object_storage(::Pages::DeploymentUploader, enabled: false)
+      let_it_be(:second_replicable_and_in_selective_sync) do
         create(:pages_deployment, project: project_2)
       end
 
       # Pages deployment for a subgroup and on object storage
-      let!(:third_replicable_on_object_storage_and_in_selective_sync) do
-        stub_pages_object_storage(::Pages::DeploymentUploader, enabled: true)
-        create(:pages_deployment, :object_storage, project: project_1)
+      let_it_be(:third_replicable_on_object_storage_and_in_selective_sync) do
+        RSpec::Mocks.with_temporary_scope do
+          stub_pages_object_storage(::Pages::DeploymentUploader, enabled: true)
+          create(:pages_deployment, :object_storage, project: project_1)
+        end
       end
 
       # Pages deployment for a group not in selective sync
-      let!(:last_replicable_and_not_in_selective_sync) do
-        stub_pages_object_storage(::Pages::DeploymentUploader, enabled: false)
+      let_it_be(:last_replicable_and_not_in_selective_sync) do
         create(:pages_deployment, project: project_3)
       end
 

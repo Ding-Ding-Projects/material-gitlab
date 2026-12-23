@@ -88,11 +88,18 @@ RSpec.describe Groups::VirtualRegistries::Maven::UpstreamsController, feature_ca
 
         it_behaves_like 'returning response status', :ok
 
-        it 'assigns the upstream to @maven_upstream' do
+        it 'renders the show page with the upstream data' do
           get_show
 
-          expect(assigns(:maven_upstream)).to eq(maven_upstream)
-          expect(response).to render_template(:show)
+          upstream_data = Gitlab::Json::SafeParser.parse(
+            Nokogiri::HTML.parse(response.body).at_css('#js-vue-maven-upstream-details')['data-provide']
+          )
+
+          expect(upstream_data['initialUpstream']).to include(
+            'id' => maven_upstream.id,
+            'name' => maven_upstream.name,
+            'url' => maven_upstream.url
+          )
         end
 
         context 'when the upstream does not exist' do

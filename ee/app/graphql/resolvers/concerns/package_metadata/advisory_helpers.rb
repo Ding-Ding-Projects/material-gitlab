@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-# rubocop: disable Gitlab/BoundedContexts -- this namespace is already established, embedding it deeper into another namespace would make things inconsistent.
 module PackageMetadata
   module AdvisoryHelpers
     extend ActiveSupport::Concern
@@ -14,4 +13,3 @@ module PackageMetadata
     end
   end
 end
-# rubocop: enable Gitlab/BoundedContexts

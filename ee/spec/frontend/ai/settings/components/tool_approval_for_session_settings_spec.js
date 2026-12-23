@@ -80,36 +80,46 @@ describe('ToolApprovalForSessionSettings', () => {
       createComponent();
     });
 
-    it('emits change event when dropdown selection changes', () => {
-      findDropdown().vm.$emit('select', AVAILABILITY_OPTIONS.DEFAULT_ON);
+    describe('when dropdown selection changes', () => {
+      it('emits change event', () => {
+        findDropdown().vm.$emit('select', AVAILABILITY_OPTIONS.DEFAULT_ON);
 
-      expect(wrapper.emitted('change')).toEqual([[AVAILABILITY_OPTIONS.DEFAULT_ON]]);
+        expect(wrapper.emitted('change')).toEqual([[AVAILABILITY_OPTIONS.DEFAULT_ON]]);
+      });
     });
   });
 
   describe('dropdown items include secondary text', () => {
-    it('includes group-specific secondary text when isGroupSettings is true', () => {
-      createComponent({ provide: { isGroupSettings: true } });
+    describe('when isGroupSettings is true', () => {
+      beforeEach(() => {
+        createComponent({ provide: { isGroupSettings: true } });
+      });
 
-      const items = findDropdown().props('items');
-      expect(items[0].secondaryText).toBe(
-        'Tool approval for sessions is available. Subgroups can turn it off.',
-      );
-      expect(items[2].secondaryText).toBe(
-        'Tool approval for sessions is not available and cannot be turned on for any subgroup.',
-      );
+      it('includes group-specific secondary text', () => {
+        const items = findDropdown().props('items');
+        expect(items[0].secondaryText).toBe(
+          'Tool approval for sessions is available. Subgroups can turn it off.',
+        );
+        expect(items[2].secondaryText).toBe(
+          'Tool approval for sessions is not available and cannot be turned on for any subgroup.',
+        );
+      });
     });
 
-    it('includes instance-specific secondary text when isGroupSettings is false', () => {
-      createComponent({ provide: { isGroupSettings: false } });
+    describe('when isGroupSettings is false', () => {
+      beforeEach(() => {
+        createComponent({ provide: { isGroupSettings: false } });
+      });
 
-      const items = findDropdown().props('items');
-      expect(items[0].secondaryText).toBe(
-        'Tool approval for sessions is available. Groups and subgroups can turn it off.',
-      );
-      expect(items[2].secondaryText).toBe(
-        'Tool approval for sessions is not available and cannot be turned on for any group or subgroup.',
-      );
+      it('includes instance-specific secondary text', () => {
+        const items = findDropdown().props('items');
+        expect(items[0].secondaryText).toBe(
+          'Tool approval for sessions is available. Groups and subgroups can turn it off.',
+        );
+        expect(items[2].secondaryText).toBe(
+          'Tool approval for sessions is not available and cannot be turned on for any group or subgroup.',
+        );
+      });
     });
   });
 
@@ -120,10 +130,14 @@ describe('ToolApprovalForSessionSettings', () => {
       expect(findDropdown().props('disabled')).toBe(false);
     });
 
-    it('disables dropdown when disabled prop is true', () => {
-      createComponent({ props: { disabled: true } });
+    describe('when disabled prop is true', () => {
+      beforeEach(() => {
+        createComponent({ props: { disabled: true } });
+      });
 
-      expect(findDropdown().props('disabled')).toBe(true);
+      it('disables dropdown', () => {
+        expect(findDropdown().props('disabled')).toBe(true);
+      });
     });
   });
 
@@ -134,15 +148,19 @@ describe('ToolApprovalForSessionSettings', () => {
       expect(findCascadingLockIcon().exists()).toBe(false);
     });
 
-    it('does not render cascading lock when cascading settings is null', () => {
-      createComponent({
-        provide: {
-          toolApprovalForSessionCascadingSettings: null,
-        },
+    describe('when cascading settings is null', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: {
+            toolApprovalForSessionCascadingSettings: null,
+          },
+        });
       });
 
-      expect(findCascadingLockIcon().exists()).toBe(false);
-      expect(findDropdown().props('disabled')).toBe(false);
+      it('does not render cascading lock', () => {
+        expect(findCascadingLockIcon().exists()).toBe(false);
+        expect(findDropdown().props('disabled')).toBe(false);
+      });
     });
 
     describe('when locked by application setting', () => {

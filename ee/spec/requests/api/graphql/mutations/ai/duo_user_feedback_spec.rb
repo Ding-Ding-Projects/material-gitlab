@@ -139,4 +139,10 @@ RSpec.describe 'DuoUserFeedback', feature_category: :ai_abstraction_layer do
   end
 
   it_behaves_like "process feedback"
+
+  it_behaves_like 'authorizing granular token permissions for GraphQL', :create_duo_user_feedback do
+    let(:boundary_object) { :user }
+    let(:authz_mutation) { graphql_mutation(:duo_user_feedback, input, 'errors') }
+    let(:request) { post_graphql_mutation(authz_mutation, token: { personal_access_token: pat }) }
+  end
 end

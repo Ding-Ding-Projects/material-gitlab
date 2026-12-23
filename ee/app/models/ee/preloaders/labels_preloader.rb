@@ -19,15 +19,18 @@ module EE
           associations: { project: [:group, :invited_groups] }
         ).call
 
-        # preloading the root ancestors for the project labels for the authorizations checks
-        project_groups = project_labels.filter_map(&:project).filter_map(&:group)
+        # Preload the root ancestors for the authorization checks. The two lists hold different
+        # instances of a shared group, and the preloader drops duplicates by id, so run it per list.
+        group_lists = [group_labels.filter_map(&:group), project_labels.filter_map(&:project).filter_map(&:group)]
+          .reject(&:empty?)
 
-        return if project_groups.empty?
+        return if group_lists.empty?
 
-        ::Namespaces::Preloaders::GroupRootAncestorPreloader.new(project_groups).execute
+        group_lists.each { |groups| ::Namespaces::Preloaders::GroupRootAncestorPreloader.new(groups).execute }
+        groups = group_lists.flatten
 
         ActiveRecord::Associations::Preloader.new(
-          records: project_groups.map(&:root_ancestor),
+          records: groups.map(&:root_ancestor),
           associations: [:saml_provider]
         ).call
       end

@@ -24,84 +24,6 @@
   }
 }
 
-.build-failures {
-  .build-state {
-    padding: 20px 2px;
-
-    .stage {
-      @apply gl-text-subtle;
-      font-weight: $gl-font-weight-normal;
-      vertical-align: middle;
-    }
-  }
-
-  .build-log {
-    border: 0;
-    line-height: initial;
-  }
-
-  .build-log-row td {
-    border-top: 0;
-    border-bottom-width: 1px;
-    border-bottom-style: solid;
-    padding-top: 0;
-  }
-
-  .build-log {
-    width: 100%;
-    text-align: left;
-    margin-top: $gl-padding;
-  }
-
-  .build-actions {
-    width: 70px;
-    text-align: right;
-  }
-
-  .build-stage {
-    width: 140px;
-  }
-
-  .ci-status-icon-failed {
-    padding: 10px 0 10px 12px;
-    width: 12px + 24px; // padding-left + svg width
-  }
-
-  .build-icon svg {
-    width: 24px;
-    height: 24px;
-    vertical-align: middle;
-  }
-
-  .build-state,
-  .build-log-row {
-    > td:last-child {
-      padding-right: 0;
-    }
-  }
-
-  @include gl-container-width-down(md, panel) {
-    td:empty {
-      display: none;
-    }
-
-    .ci-table {
-      margin-top: 2 * $gl-padding;
-    }
-
-    .build-log-container {
-      padding-top: $gl-padding;
-      padding-bottom: $gl-padding;
-    }
-
-    .build-log {
-      margin-bottom: 0;
-      margin-top: 0;
-    }
-  }
-}
-
-
 // These are single-value classes to use with utility-class style CSS.
 // They are here to still access a variable or because they use magic values.
 // scoped to the graph. Do not add other styles.
@@ -131,19 +53,6 @@
 
   .pipeline-graph-container & {
     max-width: unset;
-  }
-}
-
-// stylelint-disable-next-line gitlab/no-gl-class
-.gl-downstream-pipeline-job-width {
-  width: 8rem;
-
-  .pipeline-graph-container & {
-    width: 100%;
-
-    @include gl-container-width-up(sm, panel) {
-      width: 8rem;
-    }
   }
 }
 
@@ -183,30 +92,10 @@
     overflow: auto;
   }
 
-  .space-children,
-  .space-children > span {
-    display: flex;
-    align-self: center;
-  }
-
   .media {
     align-items: center;
     padding: 10px;
     line-height: 20px;
-
-    /*
-    This fixes the wrapping div of the icon in the report header.
-    Apparently the borderless status icons are half the size of the status icons with border.
-    This means we have to double the size of the wrapping div for borderless icons.
-    */
-    .space-children:first-child {
-      width: 32px;
-      height: 32px;
-      align-items: center;
-      justify-content: center;
-      margin-right: 5px;
-      margin-left: 1px;
-    }
   }
 
   .code-text {

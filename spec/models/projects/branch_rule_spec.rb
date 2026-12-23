@@ -6,7 +6,7 @@ RSpec.describe Projects::BranchRule, feature_category: :source_code_management d
   let_it_be_with_reload(:project) { create(:project, :repository) }
   let_it_be_with_reload(:protected_branch) { create(:protected_branch, project: project, name: 'feature*') }
 
-  subject { described_class.new(protected_branch.project, protected_branch) }
+  subject(:branch_rule) { described_class.new(protected_branch.project, protected_branch) }
 
   describe '::find(id)' do
     context 'when id matches a Project' do
@@ -28,29 +28,29 @@ RSpec.describe Projects::BranchRule, feature_category: :source_code_management d
   end
 
   it 'generates a valid global id' do
-    expect(subject.to_global_id.to_s).to eq("gid://gitlab/Projects::BranchRule/#{protected_branch.id}")
+    expect(branch_rule.to_global_id.to_s).to eq("gid://gitlab/Projects::BranchRule/#{protected_branch.id}")
   end
 
   it 'delegates methods to protected branch' do
-    expect(subject).to delegate_method(:id).to(:protected_branch)
-    expect(subject).to delegate_method(:name).to(:protected_branch)
-    expect(subject).to delegate_method(:group).to(:protected_branch)
-    expect(subject).to delegate_method(:default_branch?).to(:protected_branch)
-    expect(subject).to delegate_method(:created_at).to(:protected_branch)
-    expect(subject).to delegate_method(:updated_at).to(:protected_branch)
+    expect(branch_rule).to delegate_method(:id).to(:protected_branch)
+    expect(branch_rule).to delegate_method(:name).to(:protected_branch)
+    expect(branch_rule).to delegate_method(:group).to(:protected_branch)
+    expect(branch_rule).to delegate_method(:default_branch?).to(:protected_branch)
+    expect(branch_rule).to delegate_method(:created_at).to(:protected_branch)
+    expect(branch_rule).to delegate_method(:updated_at).to(:protected_branch)
   end
 
   it 'is protected' do
-    expect(subject.protected?).to be(true)
+    expect(branch_rule.protected?).to be(true)
   end
 
   it 'branch protection returns protected branch' do
-    expect(subject.branch_protection).to eq(protected_branch)
+    expect(branch_rule.branch_protection).to eq(protected_branch)
   end
 
   describe '#matching_branches_count' do
     it 'returns the number of branches that are matching the protected branch name' do
-      expect(subject.matching_branches_count).to eq(2)
+      expect(branch_rule.matching_branches_count).to eq(2)
     end
   end
 end

@@ -39,7 +39,7 @@ module Gitlab
                 ["#{location} should be a bool or array of strings"]
               end
 
-              def inherit?(key)
+              def inherit?(_key)
                 false
               end
             end

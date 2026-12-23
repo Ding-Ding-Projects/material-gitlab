@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 description: Control project visibility, creation, retention, and deletion.
 title: Control access and visibility
@@ -214,6 +214,41 @@ Prerequisites:
 > You cannot restrict a visibility level that is set as the default for new projects or groups.
 > Conversely, you cannot set a restricted visibility level as the default for new projects or groups.
 
+## Require authentication to view project topics
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/282823) in GitLab 19.8.
+
+{{< /history >}}
+
+By default, everyone, including unauthenticated users, can view the
+[project topics](../../user/project/project_topics.md) on your instance.
+
+When you turn on this setting, unauthenticated users can't view any topic data, including
+topics assigned to public projects. Unauthenticated users can't:
+
+- Open the **Explore topics** pages or their RSS feeds.
+- List or retrieve topics with the [Topics API](../../api/topics.md) or the GraphQL `topics` query.
+- See topics on projects or CI/CD Catalog resources in the UI or API.
+  The REST API `topics` and `tag_list` attributes and the GraphQL `topics` field return empty lists.
+- Filter projects or CI/CD Catalog resources by topic. These filters return no results.
+- View topic avatars.
+
+Authenticated users are not affected.
+
+Prerequisites:
+
+- You must be an administrator.
+
+To require authentication to view project topics:
+
+1. In the upper-right corner, select **Admin**.
+1. In the left sidebar, select **Settings** > **General**.
+1. Expand **Visibility and access controls**.
+1. Select the **Require authentication to view project topics** checkbox.
+1. Select **Save changes**.
+
 ## Configure enabled Git access protocols
 
 With GitLab access restrictions, you can select the protocols users can use to
@@ -276,7 +311,7 @@ Prerequisites:
 1. Enter a root URL for **Custom Git clone URL for HTTP(S)**.
 1. Select **Save changes**.
 
-## Configure defaults for RSA, DSA, ECDSA, ED25519, ECDSA_SK, ED25519_SK SSH keys
+## Configure defaults for RSA, ECDSA, ED25519, ECDSA_SK, ED25519_SK, MLDSA44_ED25519 SSH keys
 
 These options specify the [permitted types and lengths](../../security/ssh_keys_restrictions.md) for SSH keys.
 
@@ -324,7 +359,7 @@ For example, if the GitLab Pages daemon runs on the `10.0.0.0/24` range, globall
 GitLab Pages can still fetch artifacts from pipelines, even if IP address restrictions for the group don't
 include the `10.0.0.0/24` range.
 
-To add a IP address range to the allowlist for a group:
+To add an IP address range to the allowlist for a group:
 
 Prerequisites:
 
@@ -387,7 +422,7 @@ Prerequisites:
 
 - You must be an administrator.
 
-To turn on the display of user data on the [GitLab Credits dashboard](../../subscriptions/gitlab_credits.md#gitlab-credits-dashboard):
+To turn on the display of user data on the [GitLab Credits dashboard](../../subscriptions/gitlab_credits_dashboard.md):
 
 1. In the upper-right corner, select **Admin**.
 1. In the left sidebar, select **Settings** > **General**.
@@ -404,19 +439,27 @@ To turn on the display of user data on the [GitLab Credits dashboard](../../subs
   Disabled by default.
 - [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/598279) in GitLab 19.2.
   Feature flag `mcp_server_availability_setting` removed.
+- [Turned on for existing instances](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/257108)
+  in GitLab 19.5, unless an administrator turned it off.
 
 {{< /history >}}
+
+Access to the MCP server is on by default. When you upgrade to GitLab 19.5, it is turned on
+for your instance unless an administrator turned it off.
 
 Prerequisites:
 
 - Administrator access.
 
-To allow access to the MCP server for your instance:
+To change access to the MCP server for your instance:
 
 1. In the upper-right corner, select **Admin**.
 1. In the left sidebar, select **Settings** > **General**.
 1. Expand **Visibility and access controls**.
-1. In the **MCP client access** section, select the **Allow connection to GitLab** checkbox.
+1. In the **MCP client access** section, select or clear the **Allow connection to GitLab** checkbox.
 1. Select **Save changes**.
 
 When you turn off this setting, the MCP API rejects all requests.
+
+For an overview of administering the GitLab MCP server, see
+[set up the GitLab MCP server for your organization](../../user/model_context_protocol/mcp_server.md#set-up-the-gitlab-mcp-server-for-your-organization).

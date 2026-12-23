@@ -8,7 +8,7 @@ module Groups
     before_action :authorize_admin_group!
     before_action :load_protected_branch, only: %i[update destroy]
 
-    feature_category :source_code_management
+    feature_category :repository_services
 
     def create
       protected_branch = ::ProtectedBranches::CreateService.new(group, current_user, protected_branch_params).execute
@@ -48,11 +48,15 @@ module Groups
     end
 
     def load_protected_branch
-      @protected_branch = group.protected_branches.find(params[:id])
+      @protected_branch = group.protected_branches.find(permitted_params[:id])
     end
 
     def redirect_to_repository_settings
-      redirect_to group_settings_repository_path(group, anchor: params[:update_section])
+      redirect_to group_settings_repository_path(group, anchor: permitted_params[:update_section])
+    end
+
+    def permitted_params
+      params.permit(:id, :update_section)
     end
 
     def access_levels
@@ -62,13 +66,10 @@ module Groups
     def protected_branch_params(*attrs)
       attrs = ([:name,
         :allow_force_push,
-        :code_owner_approval_required,
         { merge_access_levels_attributes: access_level_attributes,
           push_access_levels_attributes: access_level_attributes }] + attrs).uniq
 
-      unless group.licensed_feature_available?(:code_owner_approval_required)
-        params[:code_owner_approval_required] = false
-      end
+      attrs << :code_owner_approval_required if group.licensed_feature_available?(:code_owner_approval_required)
 
       params.require(:protected_branch).permit(attrs)
     end

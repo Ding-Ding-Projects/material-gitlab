@@ -17,15 +17,15 @@ RSpec.describe EE::GitlabRoutingHelper, feature_category: :shared do
     )
   end
 
-  let_it_be_with_reload(:group) { create(:group, path: 'foo') }
-  let_it_be_with_reload(:project) { create(:project, namespace: group, path: 'bar') }
+  let(:group) { build_stubbed(:group, path: 'foo', saml_discovery_token: 'sometoken') }
+  let(:project) { build_stubbed(:project, namespace: group, path: 'bar') }
 
   describe '#geo_primary_web_url' do
     before do
       allow(helper).to receive(:default_clone_protocol).and_return('http')
     end
 
-    context 'public / default URL' do
+    context 'with public / default URL' do
       it 'generates a path to the project' do
         result = helper.geo_primary_web_url(project)
 
@@ -39,7 +39,7 @@ RSpec.describe EE::GitlabRoutingHelper, feature_category: :shared do
       end
     end
 
-    context 'internal URL' do
+    context 'with internal URL' do
       it 'generates a path to the project' do
         result = helper.geo_primary_web_url(project, internal: true)
 
@@ -108,56 +108,56 @@ RSpec.describe EE::GitlabRoutingHelper, feature_category: :shared do
   describe '#geo_primary_default_url_to_repo' do
     subject { helper.geo_primary_default_url_to_repo(repo) }
 
-    context 'HTTP' do
+    context 'with HTTP' do
       before do
         allow(helper).to receive(:default_clone_protocol).and_return('http')
       end
 
-      context 'project' do
+      context 'for project' do
         let(:repo) { project }
 
         it { is_expected.to eq('http://localhost:123/relative/foo/bar.git') }
       end
 
-      context 'wiki' do
+      context 'for wiki' do
         let(:repo) { project.wiki }
 
         it { is_expected.to eq('http://localhost:123/relative/foo/bar.wiki.git') }
       end
     end
 
-    context 'HTTPS' do
+    context 'with HTTPS' do
       before do
         allow(helper).to receive(:default_clone_protocol).and_return('https')
         primary.update!(url: 'https://localhost:123/relative')
       end
 
-      context 'project' do
+      context 'for project' do
         let(:repo) { project }
 
         it { is_expected.to eq('https://localhost:123/relative/foo/bar.git') }
       end
 
-      context 'wiki' do
+      context 'for wiki' do
         let(:repo) { project.wiki }
 
         it { is_expected.to eq('https://localhost:123/relative/foo/bar.wiki.git') }
       end
     end
 
-    context 'SSH' do
+    context 'with SSH' do
       before do
         allow(helper).to receive(:default_clone_protocol).and_return('ssh')
         allow(Gitlab.config.gitlab_shell).to receive(:ssh_user).and_return('git')
       end
 
-      context 'project' do
+      context 'for project' do
         let(:repo) { project }
 
         it { is_expected.to eq("#{primary.clone_url_prefix}foo/bar.git") }
       end
 
-      context 'wiki' do
+      context 'for wiki' do
         let(:repo) { project.wiki }
 
         it { is_expected.to eq("#{primary.clone_url_prefix}foo/bar.wiki.git") }
@@ -168,10 +168,6 @@ RSpec.describe EE::GitlabRoutingHelper, feature_category: :shared do
   describe '#user_group_saml_omniauth_metadata_path' do
     subject(:metadata_path) do
       helper.user_group_saml_omniauth_metadata_path(group)
-    end
-
-    before do
-      group.update!(saml_discovery_token: 'sometoken')
     end
 
     it 'uses metadata path' do
@@ -194,7 +190,7 @@ RSpec.describe EE::GitlabRoutingHelper, feature_category: :shared do
   end
 
   describe '#vulnerability_url' do
-    let_it_be(:vulnerability) { create(:vulnerability) }
+    let(:vulnerability) { build_stubbed(:vulnerability, project: project) }
 
     subject(:vulnerability_link) { vulnerability_url(vulnerability) }
 

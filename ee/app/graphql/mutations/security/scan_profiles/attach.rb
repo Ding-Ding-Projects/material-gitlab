@@ -7,12 +7,16 @@ module Mutations
         graphql_name 'SecurityScanProfileAttach'
 
         include Gitlab::InternalEventsTracking
+        include Mutations::Security::ScanProfiles::SharedScopeResolution
 
-        MAX_IDS = 100
+        description "Attaches a security scan profile to projects and groups. " \
+          "All projects and groups must belong to the same top-level group. " \
+          "Maximum of #{MAX_IDS} project and group IDs combined."
 
         argument :security_scan_profile_id, Types::GlobalIDType[::Security::ScanProfile],
           required: true,
-          description: 'Security scan profile ID to attach.',
+          description: 'Security scan profile ID to attach. For a default profile, use its identifier. ' \
+            'For example, `gid://gitlab/Security::ScanProfile/sast`.',
           prepare: ->(global_id, _ctx) { global_id.model_id }
 
         argument :project_ids, [Types::GlobalIDType[::Project]],
@@ -24,25 +28,39 @@ module Mutations
         argument :group_ids, [Types::GlobalIDType[::Group]],
           required: false,
           default_value: [],
-          description: 'Group IDs to attach the profile to.',
+          description: 'Group IDs to attach the profile to. Applies the profile to all subgroups and projects ' \
+            'in the specified group. Errors for these projects are not returned.',
           prepare: ->(global_ids, _ctx) { global_ids.map(&:model_id) }
+
+        argument :mode, Types::Security::ScanProfileAttachModeEnum,
+          required: false,
+          default_value: :set,
+          replace_null_with_default: true,
+          description: 'How to attach the profile relative to existing profiles of the same scan type. ' \
+            'Defaults to `SET`.'
 
         def self.authorization_scopes
           super + [:ai_workflows]
         end
 
-        def resolve(security_scan_profile_id:, project_ids:, group_ids:)
+        def resolve(security_scan_profile_id:, project_ids:, group_ids:, mode:)
           validate_id_limit!(project_ids, group_ids)
 
           root_namespace = shared_root_namespace!(project_ids, group_ids)
-          raise_resource_not_available_error! unless Feature.enabled?(:security_scan_profiles_feature, root_namespace)
 
           authorized_projects = load_and_authorize_projects!(project_ids)
           authorized_groups = load_and_authorize_groups!(group_ids)
-          profile = resolve_profile!(security_scan_profile_id, root_namespace)
+          authorize_granular_token_targets!(authorized_projects + authorized_groups)
+          profile_result = resolve_profile!(security_scan_profile_id, root_namespace)
+          return { errors: [profile_result.message] } if profile_result.error?
 
-          result = attach_to_projects(profile, authorized_projects)
-          schedule_group_workers(authorized_groups, profile)
+          profile = profile_result.payload[:scan_profile]
+
+          mode_error = ::Security::ScanProfiles::ProjectAttachService.unsupported_mode_error(profile, mode)
+          return { errors: [mode_error] } if mode_error
+
+          result = attach_to_projects(profile, authorized_projects, mode)
+          schedule_group_workers(authorized_groups, profile, mode)
 
           track_internal_event(
             "attach_scan_profile",
@@ -56,54 +74,38 @@ module Mutations
         private
 
         def resolve_profile!(security_scan_profile_id, root_namespace)
-          result =  ::Security::ScanProfiles::FindOrCreateService.execute(
+          result = ::Security::ScanProfiles::FindOrCreateService.execute(
             namespace: root_namespace,
             identifier: security_scan_profile_id
           )
 
-          return result.payload[:scan_profile] if result.success?
+          # A custom profile holding the preset's name is fixable by the user, so report it.
+          return result if result.success? || result.reason == :name_taken
 
           raise_resource_not_available_error!
         end
 
-        def load_and_authorize_projects!(project_ids)
-          return [] if project_ids.empty?
-
-          all_projects = Project.id_in(project_ids)
-          authorized_projects = Project.projects_user_can(all_projects, current_user, :apply_security_scan_profiles)
-          return authorized_projects unless authorized_projects.size != project_ids.size
-
-          raise_resource_not_available_error!
-        end
-
-        def load_and_authorize_groups!(group_ids)
-          return [] if group_ids.empty?
-
-          all_groups = Group.id_in(group_ids)
-          authorized_groups = Group.groups_user_can(all_groups, current_user, :apply_security_scan_profiles)
-          return authorized_groups unless authorized_groups.size != group_ids.size
-
-          raise_resource_not_available_error!
-        end
-
-        def attach_to_projects(profile, projects)
+        def attach_to_projects(profile, projects, mode)
           return { errors: [] } if projects.empty?
 
           ::Security::ScanProfiles::ProjectAttachService.execute(
             profile: profile,
             projects: projects,
-            current_user: current_user
+            current_user: current_user,
+            mode: mode
           )
         end
 
-        def schedule_group_workers(groups, profile)
+        def schedule_group_workers(groups, profile, mode)
           return if groups.empty?
 
           operation_id = create_background_operation(groups.size, profile)
           # rubocop:disable CodeReuse/Worker -- This should schedule async workers
           ::Security::ScanProfiles::AttachWorker.bulk_perform_async_with_contexts(
             groups,
-            arguments_proc: ->(group) { [group.id, profile.id, current_user.id, operation_id, true] },
+            arguments_proc: ->(group) do
+              [group.id, profile.id, current_user.id, operation_id, true, { 'mode' => mode.to_s }]
+            end,
             context_proc: ->(group) { { namespace: group, user: current_user } }
           )
           # rubocop:enable CodeReuse/Worker
@@ -116,23 +118,6 @@ module Mutations
             total_items: groups_count,
             parameters: { profile_id: profile.id }
           )
-        end
-
-        def validate_id_limit!(project_ids, group_ids)
-          total = project_ids.size + group_ids.size
-          return if total <= MAX_IDS
-
-          raise Gitlab::Graphql::Errors::ArgumentError, "Too many ids (maximum: #{MAX_IDS})"
-        end
-
-        def shared_root_namespace!(project_ids, group_ids)
-          root_namespace_ids = (::Project.root_ids_for(project_ids) + ::Namespace.root_ids_for(group_ids)).to_set
-
-          if root_namespace_ids.empty? || root_namespace_ids.size > 1
-            raise Gitlab::Graphql::Errors::ArgumentError, "All items should belong to the same root namespace"
-          end
-
-          Group.find(root_namespace_ids.first)
         end
       end
     end

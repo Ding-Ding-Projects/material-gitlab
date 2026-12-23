@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::ErrorTracking::ContextPayloadGenerator do
+RSpec.describe Gitlab::ErrorTracking::ContextPayloadGenerator, feature_category: :scalability do
   subject(:generator) { described_class.new }
 
   let(:extra) do
@@ -16,7 +16,10 @@ RSpec.describe Gitlab::ErrorTracking::ContextPayloadGenerator do
 
   before do
     allow(Labkit::Correlation::CorrelationId).to receive(:current_id).and_return('cid')
-    allow(I18n).to receive(:locale).and_return('en')
+  end
+
+  around do |example|
+    Gitlab::I18n.with_locale(:en) { example.run }
   end
 
   context 'user metadata' do

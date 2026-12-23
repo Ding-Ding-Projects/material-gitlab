@@ -8,26 +8,34 @@ module WorkItems
           class << self
             def widgets
               %w[
+                agent_plan
                 ai_session
                 assignees
                 award_emoji
                 crm_contacts
                 current_user_todos
+                custom_fields
+                decision_log
                 description
                 designs
                 development
                 email_participants
+                error_tracking
                 health_status
                 hierarchy
                 iteration
                 labels
                 linked_items
+                linked_resources
                 milestone
                 notes
                 notifications
                 participants
+                requester
                 start_and_due_date
+                status
                 time_tracking
+                vulnerabilities
                 weight
               ]
             end
@@ -49,27 +57,33 @@ module WorkItems
               [{ type: :task, maximum_depth: 1 }]
             end
 
-            def use_legacy_view?
+            def licenses_for_parent
+              { 'epic' => :epics }
+            end
+
+            def supports_move_action?
               true
             end
 
-            def service_desk?
+            def filterable_board_view?
               true
+            end
+
+            # @note Tickets must have requester email, and conversion source might not have it
+            def can_be_conversion_target?
+              false
             end
 
             def configurable?
               false
             end
 
+            # @note Tickets can only be created by Service Desk email or /convert_to_ticket quick action
             def creatable?
               false
             end
 
-            def can_be_conversion_target?
-              false
-            end
-
-            def filterable_board_view?
+            def service_desk?
               true
             end
           end

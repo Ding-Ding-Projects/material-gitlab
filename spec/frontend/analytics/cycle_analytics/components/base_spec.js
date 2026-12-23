@@ -10,6 +10,8 @@ import PathNavigation from '~/analytics/cycle_analytics/components/path_navigati
 import StageTable from '~/analytics/cycle_analytics/components/stage_table.vue';
 import ValueStreamFilters from '~/analytics/cycle_analytics/components/value_stream_filters.vue';
 import { NOT_ENOUGH_DATA_ERROR } from '~/analytics/cycle_analytics/constants';
+import { DATE_RANGE_MIN_DATE } from '~/analytics/shared/constants';
+import { generateValueStreamsDashboardLink } from '~/analytics/shared/utils';
 import initState from '~/analytics/cycle_analytics/store/state';
 import { filterParams } from '~/analytics/cycle_analytics/store/getters';
 import {
@@ -27,6 +29,12 @@ const selectedStageEvents = issueEvents.events;
 const noDataSvgPath = 'path/to/no/data';
 const selectedStageCount = stageCounts[selectedStage.id];
 const namespaceRestApiRequestPath = 'rest/full/path/to/foo';
+const valueStreamsDashboardPath = '/value_streams_dashboard';
+
+jest.mock('~/analytics/shared/utils', () => ({
+  ...jest.requireActual('~/analytics/shared/utils'),
+  generateValueStreamsDashboardLink: jest.fn(() => valueStreamsDashboardPath),
+}));
 
 Vue.use(Vuex);
 
@@ -164,6 +172,7 @@ describe('Value stream analytics component', () => {
       selectedProjects: [],
       startDate: createdAfter,
       predefinedDateRange: null,
+      minDate: DATE_RANGE_MIN_DATE,
     });
   });
 
@@ -189,10 +198,11 @@ describe('Value stream analytics component', () => {
     });
 
     it('renders a link to the value streams dashboard using the namespace path', () => {
-      expect(findOverviewMetrics().props('dashboardsPath')).toBeDefined();
-      expect(findOverviewMetrics().props('dashboardsPath')).toBe(
-        '/rest/full/path/to/foo/-/analytics/dashboards/value_streams_dashboard',
+      expect(generateValueStreamsDashboardLink).toHaveBeenCalledWith(
+        namespaceRestApiRequestPath,
+        true,
       );
+      expect(findOverviewMetrics().props('dashboardsPath')).toBe(valueStreamsDashboardPath);
     });
   });
 

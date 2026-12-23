@@ -1,5 +1,5 @@
-import { GlLoadingIcon } from '@gitlab/ui';
-import Vue from 'vue';
+import { GlLoadingIcon, GlTable } from '@gitlab/ui';
+import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
@@ -23,6 +23,8 @@ describe('Customer relations organizations root app', () => {
   const findLoadingIcon = () => wrapper.findComponent(GlLoadingIcon);
   const findNewOrganizationButton = () => wrapper.findByTestId('new-organization-button');
   const findTable = () => wrapper.findComponent(PaginatedTableWithSearchAndTabs);
+  const findGlTable = () => wrapper.findComponent(GlTable);
+  const findEditOrganizationButtons = () => wrapper.findAllByTestId('edit-organization-button');
   const successQueryHandler = jest.fn().mockResolvedValue(getGroupOrganizationsQueryResponse);
   const successCountQueryHandler = jest
     .fn()
@@ -31,9 +33,11 @@ describe('Customer relations organizations root app', () => {
   const mountComponent = ({
     queryHandler = successQueryHandler,
     countQueryHandler = successCountQueryHandler,
-    canAdminCrmOrganization = true,
+    canCreateCrmOrganization = true,
+    canUpdateCrmOrganization = true,
     canReadCrmContact = true,
     textQuery = null,
+    stubs = {},
   } = {}) => {
     fakeApollo = createMockApollo([
       [getGroupOrganizationsQuery, queryHandler],
@@ -41,7 +45,8 @@ describe('Customer relations organizations root app', () => {
     ]);
     wrapper = shallowMountExtended(OrganizationsRoot, {
       provide: {
-        canAdminCrmOrganization,
+        canCreateCrmOrganization,
+        canUpdateCrmOrganization,
         canReadCrmContact,
         groupContactsPath: '/contacts',
         groupFullPath: 'flightjs',
@@ -49,7 +54,7 @@ describe('Customer relations organizations root app', () => {
         textQuery,
       },
       apolloProvider: fakeApollo,
-      stubs: ['router-link', 'router-view'],
+      stubs: { RouterLink: true, RouterView: true, ...stubs },
     });
   };
 
@@ -82,31 +87,74 @@ describe('Customer relations organizations root app', () => {
     expect(findLoadingIcon().exists()).toBe(true);
   });
 
-  describe('contacts link', () => {
-    it('renders when canReadContact is true', () => {
+  describe('table fields', () => {
+    it('wraps the name and description columns so long values do not overflow into neighboring columns', () => {
       mountComponent();
 
-      expect(findContactsLink().attributes('href')).toBe('/contacts');
+      const fields = findGlTable().props('fields');
+
+      expect(fields.find((field) => field.key === 'name').tdClass).toBe('gl-break-anywhere');
+      expect(fields.find((field) => field.key === 'description').tdClass).toBe('gl-break-anywhere');
+    });
+  });
+
+  describe('contacts link', () => {
+    describe('when canReadContact is true', () => {
+      beforeEach(() => {
+        mountComponent();
+      });
+
+      it('renders', () => {
+        expect(findContactsLink().attributes('href')).toBe('/contacts');
+      });
     });
 
-    it('does not render when canReadContact is false', () => {
-      mountComponent({ canReadCrmContact: false });
+    describe('when canReadContact is false', () => {
+      beforeEach(() => {
+        mountComponent({ canReadCrmContact: false });
+      });
 
-      expect(findContactsLink().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findContactsLink().exists()).toBe(false);
+      });
     });
   });
 
   describe('new organization button', () => {
-    it('should exist when user has permission', () => {
-      mountComponent();
+    describe('when user has permission', () => {
+      beforeEach(() => {
+        mountComponent();
+      });
 
-      expect(findNewOrganizationButton().exists()).toBe(true);
+      it('should exist', () => {
+        expect(findNewOrganizationButton().exists()).toBe(true);
+      });
     });
 
-    it('should not exist when user has no permission', () => {
-      mountComponent({ canAdminCrmOrganization: false });
+    describe('when user has no permission', () => {
+      beforeEach(() => {
+        mountComponent({ canCreateCrmOrganization: false });
+      });
 
-      expect(findNewOrganizationButton().exists()).toBe(false);
+      it('should not exist', () => {
+        expect(findNewOrganizationButton().exists()).toBe(false);
+      });
+    });
+  });
+
+  describe('edit organization button', () => {
+    it('renders for a user who can update organizations', async () => {
+      mountComponent({ stubs: { GlTable } });
+      await waitForPromises();
+
+      expect(findEditOrganizationButtons().length).toBeGreaterThan(0);
+    });
+
+    it('does not render for a user who cannot update organizations', async () => {
+      mountComponent({ canUpdateCrmOrganization: false, stubs: { GlTable } });
+      await waitForPromises();
+
+      expect(findEditOrganizationButtons()).toHaveLength(0);
     });
   });
 
@@ -128,6 +176,16 @@ describe('Customer relations organizations root app', () => {
       await waitForPromises();
 
       expect(findTable().props('showErrorMsg')).toBe(false);
+    });
+  });
+
+  describe('sorting', () => {
+    it('passes the new sort direction back to the table', async () => {
+      mountComponent();
+      findGlTable().vm.$emit('sort-changed', { sortBy: 'createdAt', sortDesc: true });
+      await nextTick();
+
+      expect(findGlTable().props('sortDesc')).toBe(true);
     });
   });
 

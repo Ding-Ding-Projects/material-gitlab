@@ -44,6 +44,13 @@ module EE
           where(project_id: ::Project.in_organization(organization_ids).select('id'))
         }
 
+        def self.ids_for_organizations(ids, organization_ids)
+          # rubocop:disable Database/AvoidUsingPluckWithoutLimit -- bounded by the caller's own
+          # ids argument (for example, one rollout's distinct cluster_agent_ids), not user input
+          for_organizations(organization_ids).where(id: ids).pluck(:id)
+          # rubocop:enable Database/AvoidUsingPluckWithoutLimit
+        end
+
         scope :with_workspaces_agent_config, -> {
                                                joins(:unversioned_latest_workspaces_agent_config)
                                              }

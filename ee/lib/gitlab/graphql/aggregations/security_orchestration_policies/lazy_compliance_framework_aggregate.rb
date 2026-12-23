@@ -76,7 +76,19 @@ module Gitlab
           end
 
           def security_policies(configurations)
-            ::Security::SecurityPoliciesFinder.new(@current_user, configurations).execute
+            readable_configurations = readable_configuration_per_spp(configurations)
+
+            ::Security::SecurityPoliciesFinder.new(@current_user, readable_configurations).execute
+          end
+
+          # Configurations sharing a management project yield identical policies, which are deduplicated anyway,
+          # so reading one per project avoids fanning out over every linked project or group.
+          def readable_configuration_per_spp(configurations)
+            configurations.group_by(&:security_policy_management_project_id).filter_map do |_, configs|
+              configs.find do |config|
+                Ability.allowed?(@current_user, :read_security_orchestration_policies, config.source)
+              end
+            end
           end
 
           def container

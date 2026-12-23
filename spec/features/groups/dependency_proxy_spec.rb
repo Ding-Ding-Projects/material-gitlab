@@ -25,7 +25,7 @@ RSpec.describe 'Group Dependency Proxy', feature_category: :virtual_registry do
       end
     end
 
-    context 'feature is available', :js do
+    context 'when feature is available', :js do
       context 'when logged in as group owner' do
         before do
           sign_in(owner)
@@ -47,7 +47,10 @@ RSpec.describe 'Group Dependency Proxy', feature_category: :virtual_registry do
         it 'shows the proxy URL' do
           visit path
 
-          expect(find('input[data-testid="proxy-url"]').value).to have_content('/dependency_proxy/containers')
+          expect(page).to have_field(
+            s_('DependencyProxy|Dependency Proxy image prefix'),
+            with: %r{/dependency_proxy/containers}
+          )
         end
 
         it 'has link to settings' do
@@ -62,16 +65,16 @@ RSpec.describe 'Group Dependency Proxy', feature_category: :virtual_registry do
           proxy_toggle = find_by_testid('dependency-proxy-setting-toggle')
           proxy_toggle_button = proxy_toggle.find('button')
 
-          expect(proxy_toggle).to have_css("button.is-checked")
+          expect(proxy_toggle).to have_button(class: "is-checked")
 
           proxy_toggle_button.click
 
-          expect(page).to have_content _('Settings saved successfully.')
-          expect(proxy_toggle).not_to have_css("button.is-checked")
+          expect(page).to have_text _('Settings saved successfully.')
+          expect(proxy_toggle).to have_no_button(class: "is-checked", disabled: :all)
 
           visit path
 
-          expect(page).to have_content s_('404|404: Page not found')
+          expect(page).to have_text s_('404|404: Page not found')
         end
       end
 
@@ -82,21 +85,24 @@ RSpec.describe 'Group Dependency Proxy', feature_category: :virtual_registry do
         end
 
         it 'does not show the feature toggle but shows the proxy URL' do
-          expect(find('input[data-testid="proxy-url"]').value).to have_content('/dependency_proxy/containers')
+          expect(page).to have_field(
+            s_('DependencyProxy|Dependency Proxy image prefix'),
+            with: %r{/dependency_proxy/containers}
+          )
         end
 
         it 'does not have link to settings' do
-          expect(page).not_to have_link s_('DependencyProxy|Configure in settings')
+          expect(page).to have_no_link s_('DependencyProxy|Configure in settings')
         end
       end
     end
 
-    context 'feature is not avaible' do
+    context 'when feature is not available' do
       before do
         sign_in(owner)
       end
 
-      context 'feature is disabled globally' do
+      context 'when feature is disabled globally' do
         it 'renders 404 page' do
           disable_feature
 

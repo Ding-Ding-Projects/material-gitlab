@@ -20,8 +20,8 @@ describe('Experimental new namespace creation app', () => {
     title: 'Create something',
     initialBreadcrumbs: [{ text: 'Something', href: '#' }],
     panels: [
-      { name: 'panel1', selector: '#some-selector1' },
-      { name: 'panel2', selector: '#some-selector2' },
+      { name: 'panel1', title: 'Panel 1', selector: '#some-selector1' },
+      { name: 'panel2', title: 'Panel 2', selector: '#some-selector2' },
     ],
     persistenceKey: 'DEMO-PERSISTENCE-KEY',
   };
@@ -93,21 +93,27 @@ describe('Experimental new namespace creation app', () => {
   });
 
   describe('contribute to built-in templates message', () => {
-    const TEMPLATE_PANELS = [{ name: 'template_panel', key: 'template', selector: '#template' }];
+    const TEMPLATE_PANELS = [
+      { name: 'template_panel', title: 'Template', key: 'template', selector: '#template' },
+    ];
 
-    it.each`
+    describe.each`
       showBuiltInProjectTemplates | rendered | outcome
       ${true}                     | ${true}  | ${'renders the message'}
       ${false}                    | ${false} | ${'does not render the message'}
     `(
-      '$outcome when showBuiltInProjectTemplates is $showBuiltInProjectTemplates',
-      ({ showBuiltInProjectTemplates, rendered }) => {
-        window.location.hash = `#${TEMPLATE_PANELS[0].name}`;
-        createComponent({
-          propsData: { panels: TEMPLATE_PANELS, showBuiltInProjectTemplates },
+      'when showBuiltInProjectTemplates is $showBuiltInProjectTemplates',
+      ({ showBuiltInProjectTemplates, rendered, outcome }) => {
+        beforeEach(() => {
+          window.location.hash = `#${TEMPLATE_PANELS[0].name}`;
+          createComponent({
+            propsData: { panels: TEMPLATE_PANELS, showBuiltInProjectTemplates },
+          });
         });
 
-        expect(findContributeMessage().exists()).toBe(rendered);
+        it(`${outcome}`, () => {
+          expect(findContributeMessage().exists()).toBe(rendered);
+        });
       },
     );
 
@@ -131,16 +137,39 @@ describe('Experimental new namespace creation app', () => {
     expect(wrapper.text()).toContain(EXTRA_DESCRIPTION);
   });
 
-  it('renders relevant container when hash changes', async () => {
-    createComponent();
-    expect(findWelcomePage().exists()).toBe(true);
+  describe('when hash changes', () => {
+    beforeEach(() => {
+      createComponent();
+    });
 
-    window.location.hash = `#${DEFAULT_PROPS.panels[0].name}`;
-    window.dispatchEvent(new Event('hashchange'));
+    it('renders relevant container', async () => {
+      expect(findWelcomePage().exists()).toBe(true);
 
-    await nextTick();
-    expect(findWelcomePage().exists()).toBe(false);
-    expect(findLegacyContainer().exists()).toBe(true);
+      window.location.hash = `#${DEFAULT_PROPS.panels[0].name}`;
+      window.dispatchEvent(new Event('hashchange'));
+
+      await nextTick();
+      expect(findWelcomePage().exists()).toBe(false);
+      expect(findLegacyContainer().exists()).toBe(true);
+    });
+  });
+
+  describe('when the hash changes to the welcome panel', () => {
+    beforeEach(() => {
+      window.location.hash = `#${DEFAULT_PROPS.panels[0].name}`;
+      createComponent();
+    });
+
+    it('renders the welcome page', async () => {
+      expect(findWelcomePage().exists()).toBe(false);
+
+      window.location.hash = '#index';
+      window.dispatchEvent(new Event('hashchange'));
+
+      await nextTick();
+      expect(findWelcomePage().exists()).toBe(true);
+      expect(localStorage.getItem(DEFAULT_PROPS.persistenceKey)).toBe(DEFAULT_PROPS.panels[0].name);
+    });
   });
 
   describe('account verification alert', () => {

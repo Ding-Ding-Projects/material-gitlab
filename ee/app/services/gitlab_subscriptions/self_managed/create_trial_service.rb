@@ -15,6 +15,9 @@ module GitlabSubscriptions
       end
 
       def execute
+        return credits_only_license_error if License.current&.credits_only?
+        return invalid_email_error unless valid_email?
+
         response = create_and_activate_trial
 
         if response[:success]
@@ -38,7 +41,11 @@ module GitlabSubscriptions
       end
 
       def apply_for_trial
-        client.generate_self_managed_ultimate_trial({ trial: trial_params })
+        params = { trial: trial_params }
+
+        TrialParams.report_violations(params)
+
+        client.generate_self_managed_ultimate_trial(params)
       end
 
       def trial_application_success?
@@ -67,6 +74,22 @@ module GitlabSubscriptions
         Gitlab::SubscriptionPortal::Client
       end
 
+      def valid_email?
+        Gitlab::Utils::Email.valid_email?(@params[:email_address])
+      end
+
+      # @note Checked before CustomersDot creates the trial, so the requester's email isn't used up.
+      def credits_only_license_error
+        message = s_(
+          "SuperSonics|Trial licenses can't be added to an instance with a GitLab Credits subscription."
+        )
+        ServiceResponse.error(message: message, reason: FORM_FAILURE)
+      end
+
+      def invalid_email_error
+        ServiceResponse.error(message: s_('Trial|Please enter a valid email address.'), reason: FORM_FAILURE)
+      end
+
       def generic_error
         message = s_(
           "Trial|Please reach out to %{support_link_start}GitLab Support%{support_link_end} for assistance."
@@ -83,7 +106,9 @@ module GitlabSubscriptions
           company: @params[:company_name],
           country: @params[:country],
           state: @params[:state],
-          consent_to_marketing: @params[:consent_to_marketing]
+          consent_to_marketing: @params[:consent_to_marketing],
+          gitlab_version: ::Gitlab::VERSION,
+          instance_id: ::Gitlab::GlobalAnonymousId.instance_id
         }.compact
       end
     end

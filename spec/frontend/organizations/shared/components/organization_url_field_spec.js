@@ -19,14 +19,11 @@ describe('OrganizationUrlField', () => {
     },
   };
 
-  const createComponent = ({ propsData = {} } = {}) => {
+  const createComponent = () => {
     wrapper = mountExtended(OrganizedUrlField, {
       attachTo: document.body,
       provide: defaultProvide,
-      propsData: {
-        ...defaultPropsData,
-        ...propsData,
-      },
+      propsData: defaultPropsData,
     });
   };
 

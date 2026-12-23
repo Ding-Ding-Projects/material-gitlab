@@ -9,7 +9,9 @@ module PackageMetadata
 
       attr_accessor :cve_id, :epss_score, :is_known_exploit
 
-      def initialize(cve_id:, epss_score:, is_known_exploit: false)
+      # Unknown keys are collected here and thrown away, so a field added upstream
+      # doesn't discard the whole record.
+      def initialize(cve_id:, epss_score:, is_known_exploit: false, **_unknown_fields)
         @cve_id = cve_id
         @epss_score = epss_score
         @is_known_exploit = is_known_exploit

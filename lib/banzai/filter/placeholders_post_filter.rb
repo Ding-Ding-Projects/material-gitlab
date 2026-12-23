@@ -171,7 +171,9 @@ module Banzai
           context[:ref] if project&.repository_exists? && Ability.allowed?(current_user, :read_code, project)
         end,
         'commit_sha' => PlaceholderReplacer.new(ALLOWED_URI_CONTEXT_ALL_BUT_HOST) do
-          project&.commit&.sha if project&.repository_exists? && Ability.allowed?(current_user, :read_code, project)
+          if project&.repository_exists? && Ability.allowed?(current_user, :read_code, project)
+            project.repository.root_ref_sha
+          end
         end,
         'latest_tag' => PlaceholderReplacer.new(ALLOWED_URI_CONTEXT_ALL_BUT_HOST, uri_encode: false) do
           if project&.repository_exists? && Ability.allowed?(current_user, :read_code, project)
@@ -179,8 +181,7 @@ module Banzai
             #   http://gdk.test:3000/root/comrak/-/tree/a/b/c
             # where "a/b/c" is a tag name.  (These actually work, unlike branches.)
             # To support this kind of expansion, we must not percent-encode the tag name.
-            TagsFinder.new(project.repository, per_page: 1, sort: 'updated_desc')
-              &.execute&.first&.name
+            project.repository.latest_tag_name
           end
         end
       }.freeze
@@ -189,8 +190,7 @@ module Banzai
       PLACEHOLDERS_FULL_ANCHORED_REGEX = /\A%\{#{PLACEHOLDERS_REGEX}}\z/
 
       def call
-        return doc unless project&.markdown_placeholders_feature_flag_enabled? ||
-          group&.markdown_placeholders_feature_flag_enabled?
+        return doc unless Banzai::FeatureFlags.markdown_placeholders_enabled?(project, group)
 
         return doc if context[:disable_placeholders] || context[:broadcast_message_placeholders]
 

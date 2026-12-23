@@ -3,33 +3,10 @@
 require 'spec_helper'
 
 RSpec.describe WorkItems::StatusPolicy, feature_category: :team_planning do
-  let_it_be(:user) { create(:user) }
-  let_it_be(:group) { create(:group, :private) }
-  let_it_be(:status) { create(:work_item_custom_status, namespace: group) }
+  let(:user) { build_stubbed(:user) }
+  let(:status) { build_stubbed(:work_item_custom_status, namespace: build_stubbed(:group)) }
 
   subject(:policy) { described_class.new(user, status) }
 
-  before do
-    stub_licensed_features(work_item_status: true)
-  end
-
-  context 'when user has access to the status' do
-    before_all do
-      group.add_guest(user)
-    end
-
-    it { is_expected.to be_allowed(:read_work_item_status) }
-
-    context 'when feature is not available' do
-      before do
-        stub_licensed_features(work_item_status: false)
-      end
-
-      it { is_expected.to be_disallowed(:read_work_item_status) }
-    end
-  end
-
-  context 'when user does not have access to the status' do
-    it { is_expected.to be_disallowed(:read_work_item_status) }
-  end
+  it { is_expected.to delegate_to(GroupPolicy) }
 end

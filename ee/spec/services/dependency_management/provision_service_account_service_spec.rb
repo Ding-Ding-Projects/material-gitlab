@@ -157,6 +157,53 @@ RSpec.describe DependencyManagement::ProvisionServiceAccountService,
       it 'includes a meaningful nil-specific message' do
         expect(execute.message).to include('add_member returned nil')
       end
+
+      it 'destroys the orphaned service account' do
+        created_user = nil
+        allow_next_instance_of(Namespaces::ServiceAccounts::ProjectCreateService) do |svc|
+          original_execute = svc.method(:execute)
+          allow(svc).to receive(:execute) do
+            result = original_execute.call
+            created_user = result[:user]
+            result
+          end
+        end
+
+        execute
+
+        expect(User.exists?(created_user.id)).to be(false)
+      end
+
+      it 'reassigns a sole-approver rule instead of losing it silently, and logs it', :aggregate_failures do
+        created_user = nil
+        protected_environment = create(:protected_environment)
+        approval_rule = nil
+
+        allow(Gitlab::Audit::Auditor).to receive(:audit).and_call_original
+
+        allow_next_instance_of(Namespaces::ServiceAccounts::ProjectCreateService) do |svc|
+          original_execute = svc.method(:execute)
+          allow(svc).to receive(:execute) do
+            result = original_execute.call
+            created_user = result[:user]
+            approval_rule = create(:protected_environment_approval_rule,
+              protected_environment: protected_environment, user: created_user)
+            result
+          end
+        end
+
+        execute
+
+        expect(User.exists?(created_user.id)).to be(false)
+
+        approval_rule.reload
+        expect(approval_rule.user_id).to be_nil
+        expect(approval_rule.access_level).to eq(Gitlab::Access::MAINTAINER)
+
+        expect(Gitlab::Audit::Auditor).to have_received(:audit).with(hash_including(
+          name: 'protected_environment_approval_rule_reassigned'
+        ))
+      end
     end
 
     context 'when add_member returns an unpersisted member' do

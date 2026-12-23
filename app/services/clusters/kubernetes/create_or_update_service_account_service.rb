@@ -3,19 +3,8 @@
 module Clusters
   module Kubernetes
     class CreateOrUpdateServiceAccountService
-      def initialize(kubeclient, service_account_name:, service_account_namespace:, token_name:, rbac:, service_account_namespace_labels: nil, namespace_creator: false, role_binding_name: nil)
-        @kubeclient = kubeclient
-        @service_account_name = service_account_name
-        @service_account_namespace = service_account_namespace
-        @service_account_namespace_labels = service_account_namespace_labels
-        @token_name = token_name
-        @rbac = rbac
-        @namespace_creator = namespace_creator
-        @role_binding_name = role_binding_name
-      end
-
       def self.gitlab_creator(kubeclient, rbac:)
-        self.new(
+        new(
           kubeclient,
           service_account_name: Clusters::Kubernetes::GITLAB_SERVICE_ACCOUNT_NAME,
           service_account_namespace: Clusters::Kubernetes::GITLAB_SERVICE_ACCOUNT_NAMESPACE,
@@ -25,7 +14,7 @@ module Clusters
       end
 
       def self.namespace_creator(kubeclient, service_account_name:, service_account_namespace:, service_account_namespace_labels:, rbac:)
-        self.new(
+        new(
           kubeclient,
           service_account_name: service_account_name,
           service_account_namespace: service_account_namespace,
@@ -35,6 +24,17 @@ module Clusters
           namespace_creator: true,
           role_binding_name: "gitlab-#{service_account_namespace}"
         )
+      end
+
+      def initialize(kubeclient, service_account_name:, service_account_namespace:, token_name:, rbac:, service_account_namespace_labels: nil, namespace_creator: false, role_binding_name: nil)
+        @kubeclient = kubeclient
+        @service_account_name = service_account_name
+        @service_account_namespace = service_account_namespace
+        @service_account_namespace_labels = service_account_namespace_labels
+        @token_name = token_name
+        @rbac = rbac
+        @namespace_creator = namespace_creator
+        @role_binding_name = role_binding_name
       end
 
       def execute

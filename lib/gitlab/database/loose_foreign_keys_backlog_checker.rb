@@ -15,38 +15,49 @@ module Gitlab
     # For every gitlab_shared connection (main, ci, sec) it returns, per parent table:
     #   - pending_records:           rows still awaiting cleanup (status = pending), capped at PENDING_RECORDS_LIMIT
     #   - capped:                    true when pending_records hit the cap (i.e. the real count is "N+")
-    #   - oldest_pending_age_seconds: age of the oldest pending row (the fall-behind signal)
-    #   - deferred_records:          rows rescheduled into the future (consume_after > now)
+    #   - oldest_pending_age_seconds: age of the oldest pending row (the fall-behind signal), or nil
+    #                                when the lookup timed out
+    #   - deferred_records:          rows rescheduled into the future (consume_after > now), clamped like
+    #                                pending_records. For a capped table it counts only the rows the capped
+    #                                scan read, so it is a lower bound.
+    #   - severity:                  Findings::WARNING once the oldest pending row passes STALE_BACKLOG_AGE
     #
-    # The count/deferred aggregate is served entirely by the `status = pending` partial index
-    # (partition, fully_qualified_table_name, consume_after, id) - i.e. an index-only scan that never
-    # touches the heap - so it stays cheap even on a large backlog. The oldest age is read separately as
-    # a single-row lookup per table (see #oldest_pending_at).
+    # The table list and the count/deferred aggregate are served entirely by the `status = pending`
+    # partial index (partition, fully_qualified_table_name, consume_after, id) - i.e. index-only scans
+    # that never touch the heap - so they stay cheap even on a large backlog. The oldest age is read
+    # separately as a single-row lookup per table (see #oldest_pending_at).
     class LooseForeignKeysBacklogChecker
       # Parent tables with fewer pending records than this are omitted from the results. A drop of
       # transient rows is expected and healthy; only accumulating tables are worth surfacing, and
       # this keeps both the admin output and the emitted metric cardinality bounded.
       MIN_PENDING_RECORDS = 1
 
-      # Upper bound on the pending rows counted per store, so the count scan is always bounded (no
-      # disabled statement timeout, which is a no-op behind PgBouncer anyway). A table with this many
-      # pending records is already critically behind, so the exact magnitude past the cap is not useful
-      # for alerting. We scan one extra row (PENDING_RECORDS_LIMIT + 1) so a table that reaches the cap
-      # is reported with `capped: true` and a count clamped to PENDING_RECORDS_LIMIT (rendered "N+").
-      #
-      # Caveat: the cap is per query (per store), not per table, so in the rare case where several
-      # tables together exceed the cap without any single one reaching it, the trailing tables are
-      # under-counted without being flagged.
+      # Caps the pending rows counted per table in each partition, so every scan stays bounded and one
+      # table's backlog cannot hide another's. A table that reaches the cap reports `capped: true` ("N+").
       PENDING_RECORDS_LIMIT = 10_000
 
+      STALE_BACKLOG_AGE = 1.day
+
+      # What #oldest_pending_at returns when its lookup times out, as nil means no pending row is left.
+      AGE_UNKNOWN = :unknown
+
       def self.run(logger: Gitlab::AppLogger)
-        results = {}
+        connections = {}
+        findings = []
 
         Gitlab::Database.database_base_models_with_gitlab_shared.each do |database_name, base_model|
-          results[database_name] = new(base_model.connection, database_name, logger).run
+          backlog, database_findings = new(base_model.connection, database_name, logger).run
+
+          connections[database_name] = backlog
+          findings.concat(database_findings)
         end
 
-        results
+        {
+          'connections' => connections,
+          'findings' => Diagnostics::Findings.sort(findings),
+          'severity' => Diagnostics::Findings.worst(findings.pluck(:severity)),
+          'counts' => Diagnostics::Findings.counts(findings)
+        }
       end
 
       attr_reader :connection, :database_name, :logger
@@ -58,16 +69,32 @@ module Gitlab
       end
 
       def run
+        @incomplete = false
         logger.info("Checking Loose Foreign Keys cleanup backlog on #{database_name} database...")
 
         backlog = aggregate_backlog
 
         logger.info("Found #{backlog.size} parent table(s) with a pending LFK cleanup backlog on #{database_name}.")
 
-        backlog
+        [backlog, findings(backlog)]
       end
 
       private
+
+      # @note The worker caches findings, so they carry a code that the page translates for the admin who
+      #   reads it: see `findingMessages` in loose_foreign_keys_backlog_checker_app.vue.
+      def findings(backlog)
+        stale_tables = backlog.select { |entry| entry['severity'] }.pluck('parent_table')
+
+        findings = []
+        findings << finding('lfk_backlog_stale', parent_tables: stale_tables) if stale_tables.any?
+        findings << finding('lfk_backlog_incomplete') if @incomplete
+        findings
+      end
+
+      def finding(code, **attributes)
+        { severity: Diagnostics::Findings::WARNING, code: code, database: database_name, **attributes }
+      end
 
       # The backlog for a single parent table can live in more than one store at once while the
       # DeletedRecordStore rollout is in progress (the cell-local table plus a sharding-key table), so
@@ -82,20 +109,24 @@ module Gitlab
         finalize(aggregated)
       end
 
-      # Reads one store's backlog into the accumulator. Both scans walk the `status = pending` partial
-      # index, which can bloat with dead entries for already-processed records (LFK marks status = 2
-      # rather than deleting), so on a cold, bloated index they can exceed the statement timeout. When
-      # that happens, degrade gracefully - skip this store's contribution rather than failing the whole
-      # diagnostic - and surface it via error tracking so the bloat/vacuum can be followed up.
+      # @note A statement timeout on the bloated partial index skips only the query that timed out
+      #   (see #skip_on_timeout) and is tracked, so the check returns a partial result instead of failing.
       def collect_model_backlog(model, aggregated)
         capped_counts(model).each do |table_name, pending, deferred|
+          oldest = oldest_pending_at(model, table_name)
+          # The cleaner consumed the counted rows before the lookup, so this store has no backlog left.
+          next unless oldest
+
           entry = aggregated[table_name] ||= new_entry(table_name)
 
           entry['pending_records'] += pending.to_i
           entry['deferred_records'] += deferred.to_i
 
-          oldest = oldest_pending_at(model, table_name)
-          entry['oldest_pending_at'] = [entry['oldest_pending_at'], oldest].compact.min if oldest
+          if oldest == AGE_UNKNOWN
+            entry['age_unknown'] = true
+          else
+            entry['oldest_pending_at'] = [entry['oldest_pending_at'], oldest].compact.min
+          end
         end
         # Degrade to a partial result instead of failing the whole diagnostic when the partial index is
         # bloated with dead entries; the fix is vacuum/backlog, not a different query.
@@ -109,11 +140,12 @@ module Gitlab
           'pending_records' => 0,
           'capped' => false,
           'oldest_pending_at' => nil,
-          'deferred_records' => 0
+          'deferred_records' => 0,
+          'severity' => nil
         }
       end
 
-      # Turns the internal accumulator into the reported shape: clamp the count to the cap (flagging
+      # Turns the internal accumulator into the reported shape: clamp the counts to the cap (flagging
       # `capped`), convert the oldest timestamp into an age, drop tables below the reporting threshold,
       # and order oldest-first.
       def finalize(aggregated)
@@ -122,33 +154,83 @@ module Gitlab
         aggregated.each_value do |entry|
           entry['capped'] = entry['pending_records'] > PENDING_RECORDS_LIMIT
           entry['pending_records'] = [entry['pending_records'], PENDING_RECORDS_LIMIT].min
+          entry['deferred_records'] = [entry['deferred_records'], PENDING_RECORDS_LIMIT].min
 
           oldest = entry.delete('oldest_pending_at')
-          entry['oldest_pending_age_seconds'] = oldest ? (now - oldest).round : 0
+          age = oldest && (now - oldest).round
+          # A store whose lookup failed can hold an older row, so a known age only stands when it is
+          # already stale.
+          age = nil if entry.delete('age_unknown') && (age.nil? || age < STALE_BACKLOG_AGE)
+          entry['oldest_pending_age_seconds'] = age
+          entry['severity'] = Diagnostics::Findings::WARNING if age && age >= STALE_BACKLOG_AGE
         end
 
+        # An unknown age sorts first, as it can hide the oldest backlog.
         aggregated
           .values
           .select { |entry| entry['pending_records'] >= MIN_PENDING_RECORDS }
-          .sort_by { |entry| -entry['oldest_pending_age_seconds'] }
+          .sort_by { |entry| -(entry['oldest_pending_age_seconds'] || Float::INFINITY) }
       end
 
-      # Counts pending rows (and the deferred subset) grouped by parent table, reading at most
-      # PENDING_RECORDS_LIMIT + 1 rows in the partial-index order. Only index columns are selected
-      # (fully_qualified_table_name, consume_after), so this is an index-only scan.
+      # Counts pending rows (and the deferred subset) per parent table, summed over the store's
+      # partitions. Each table is counted on its own, so a large backlog on one table cannot crowd
+      # another out of the count. Returns [table_name, pending, deferred] rows.
       def capped_counts(model)
+        counts = Hash.new { |hash, table_name| hash[table_name] = [0, 0] }
+
+        model.partitioning_strategy.current_partitions.each do |partition|
+          table_names = skip_on_timeout(model, partition: partition.value) { pending_tables(model, partition.value) }
+          next unless table_names
+
+          table_names.each do |table_name|
+            next if counts.fetch(table_name, [0]).first > PENDING_RECORDS_LIMIT
+
+            pending, deferred = skip_on_timeout(model, table_name, partition: partition.value) do
+              capped_count(model, partition.value, table_name)
+            end
+            next unless pending
+
+            counts[table_name][0] += pending
+            counts[table_name][1] += deferred
+          end
+        end
+
+        counts.map { |table_name, (pending, deferred)| [table_name, pending, deferred] }
+      end
+
+      # @return [Object, nil] the block's result, or nil when its query times out
+      def skip_on_timeout(model, table = nil, partition:)
+        yield
+      rescue ActiveRecord::QueryCanceled => e # rubocop:disable Database/RescueQueryCanceled -- degrade to a partial result instead of failing the diagnostic; see #collect_model_backlog
+        track_slow_query(e, model, table, partition: partition)
+        nil
+      end
+
+      # Distinct parent tables with pending rows in one partition, read with a loose index scan:
+      # one index lookup per table rather than a scan of every pending row.
+      def pending_tables(model, partition_value)
+        model
+          .status_pending
+          .for_partition(partition_value)
+          .loose_index_scan(column: :fully_qualified_table_name)
+          .map(&:fully_qualified_table_name)
+      end
+
+      # Reads at most PENDING_RECORDS_LIMIT + 1 rows of one table in one partition. Only index columns
+      # are read (consume_after), so this is an index-only scan.
+      def capped_count(model, partition_value, table_name)
         capped_pending = model
           .status_pending
-          .select(:fully_qualified_table_name, :consume_after)
-          .order(:partition, :fully_qualified_table_name, :consume_after, :id)
+          .for_partition(partition_value)
+          .for_table(table_name)
+          .select(:consume_after)
+          .order(:consume_after, :id)
           .limit(PENDING_RECORDS_LIMIT + 1)
 
         model
           .unscoped
           .from(capped_pending, model.table_name)
-          .group(:fully_qualified_table_name)
-          .pluck(
-            :fully_qualified_table_name,
+          .pick(
             Arel.sql('COUNT(*)'),
             Arel.sql('COUNT(*) FILTER (WHERE consume_after > now())')
           )
@@ -157,7 +239,8 @@ module Gitlab
       # created_at of the record at the head of the cleanup queue for the table - the next one the
       # cleaner will process, and for a stalled queue the oldest. A single-row lookup in the partial
       # index order, so it reads one heap row rather than scanning the whole backlog for MIN(created_at).
-      # Returns nil (age reported as unknown) if it times out on a bloated index rather than failing.
+      # Returns AGE_UNKNOWN if it times out on a bloated index rather than failing, and nil when the
+      # cleaner consumed the counted rows before this lookup.
       def oldest_pending_at(model, table)
         model
           .status_pending
@@ -166,16 +249,19 @@ module Gitlab
           .pick(:created_at)
       rescue ActiveRecord::QueryCanceled => e # rubocop:disable Database/RescueQueryCanceled -- degrade to unknown age instead of failing; see #collect_model_backlog
         track_slow_query(e, model, table)
-        nil
+        AGE_UNKNOWN
       end
 
-      def track_slow_query(error, model, table = nil)
+      def track_slow_query(error, model, table = nil, partition: nil)
+        @incomplete = true
+
         Gitlab::ErrorTracking.track_exception(
           error,
           checker: self.class.name,
           database: database_name,
           store: model.table_name,
-          parent_table: table
+          parent_table: table,
+          partition: partition
         )
       end
 

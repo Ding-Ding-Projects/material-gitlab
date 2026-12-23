@@ -21,10 +21,10 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::AssignPartition, feature_category: :
       stub_current_partition_id(current_partition_id)
     end
 
-    subject { step.perform! }
+    subject(:perform) { step.perform! }
 
     it 'assigns partition_id to pipeline' do
-      expect { subject }.to change { pipeline.partition_id }.to(current_partition_id)
+      expect { perform }.to change { pipeline.partition_id }.to(current_partition_id)
     end
 
     context 'with partition_id on the Command' do
@@ -36,7 +36,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::AssignPartition, feature_category: :
       end
 
       it 'assigns partition_id to pipeline' do
-        expect { subject }.to change { pipeline.partition_id }.to(125)
+        expect { perform }.to change { pipeline.partition_id }.to(125)
       end
     end
 
@@ -55,7 +55,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::AssignPartition, feature_category: :
       end
 
       it 'assigns partition_id to pipeline' do
-        expect { subject }.to change { pipeline.partition_id }.to(125)
+        expect { perform }.to change { pipeline.partition_id }.to(125)
       end
     end
   end

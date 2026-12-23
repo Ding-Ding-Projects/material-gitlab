@@ -13,6 +13,7 @@ import {
 } from 'ee_jest/ci/reports/status_checks_report/mock_data';
 import axios from '~/lib/utils/axios_utils';
 import statusChecksExtension from 'ee/vue_merge_request_widget/widgets/status_checks/index.vue';
+import MrWidget from '~/vue_merge_request_widget/components/widget/widget.vue';
 import {
   HTTP_STATUS_INTERNAL_SERVER_ERROR,
   HTTP_STATUS_NOT_FOUND,
@@ -123,6 +124,36 @@ describe('Status checks extension', () => {
           expect(wrapper.text()).toContain(text);
         });
       });
+    });
+  });
+
+  describe('view report action button', () => {
+    const reportsTabPath = '/group-name/project-name/-/merge_requests/1/reports';
+
+    it('displays the "View report" button', async () => {
+      await setupWithResponse(HTTP_STATUS_OK, approvedChecks, { reportsTabPath });
+
+      const actionButtons = wrapper.findComponent(MrWidget).props('actionButtons');
+
+      expect(actionButtons[0]).toMatchObject({
+        href: `${reportsTabPath}/status-checks`,
+        text: 'View report',
+      });
+    });
+
+    it('onClick navigates to the reports tab without page reload', async () => {
+      await setupWithResponse(HTTP_STATUS_OK, approvedChecks, { reportsTabPath });
+
+      const pushStateSpy = jest.spyOn(window.history, 'pushState');
+      const dispatchEventSpy = jest.spyOn(window, 'dispatchEvent');
+
+      const actionButtons = wrapper.findComponent(MrWidget).props('actionButtons');
+      const event = { preventDefault: jest.fn() };
+      actionButtons[0].onClick(actionButtons[0], event);
+
+      expect(event.preventDefault).toHaveBeenCalled();
+      expect(pushStateSpy).toHaveBeenCalledWith(null, null, `${reportsTabPath}/status-checks`);
+      expect(dispatchEventSpy).toHaveBeenCalledWith(expect.any(PopStateEvent));
     });
   });
 
@@ -262,18 +293,23 @@ describe('Status checks extension', () => {
         resizeWindow(1024);
       });
 
-      it('should show a loading state when clicked', async () => {
-        jest
-          .spyOn(StatusCheckRetryApi, 'mrStatusCheckRetry')
-          .mockResolvedValue({ response: { status: HTTP_STATUS_OK, data: {} } });
+      describe('when clicked', () => {
+        let actionButton;
 
-        const actionButton = await getAndClickRetryActionButton();
+        beforeEach(async () => {
+          jest
+            .spyOn(StatusCheckRetryApi, 'mrStatusCheckRetry')
+            .mockResolvedValue({ response: { status: HTTP_STATUS_OK, data: {} } });
+          actionButton = await getAndClickRetryActionButton();
+        });
 
-        expect(actionButton.attributes('disabled')).toBeDefined();
-        expect(actionButton.find('[aria-label="Loading"]').exists()).toBe(true);
+        it('should show a loading state', () => {
+          expect(actionButton.attributes('aria-disabled')).toBe('true');
+          expect(actionButton.find('[aria-label="Loading"]').exists()).toBe(true);
+        });
       });
 
-      it('should poll the status checks when retry was successful', async () => {
+      it('should poll the status checks after a successful retry', async () => {
         jest
           .spyOn(StatusCheckRetryApi, 'mrStatusCheckRetry')
           .mockResolvedValue({ response: { status: HTTP_STATUS_OK, data: {} } });
@@ -292,20 +328,23 @@ describe('Status checks extension', () => {
         expect(mock.history.get[1].url).toBe(getChecksEndpoint);
       });
 
-      it('should refetch the status checks when retried status check is already approved', async () => {
-        jest
-          .spyOn(StatusCheckRetryApi, 'mrStatusCheckRetry')
-          .mockRejectedValue({ response: { status: HTTP_STATUS_UNPROCESSABLE_ENTITY, data: {} } });
-        mock.onGet(getChecksEndpoint).reply(HTTP_STATUS_OK, approvedChecks);
+      describe('when retried status check is already approved', () => {
+        beforeEach(async () => {
+          jest.spyOn(StatusCheckRetryApi, 'mrStatusCheckRetry').mockRejectedValue({
+            response: { status: HTTP_STATUS_UNPROCESSABLE_ENTITY, data: {} },
+          });
+          mock.onGet(getChecksEndpoint).reply(HTTP_STATUS_OK, approvedChecks);
+          getAndClickRetryActionButton();
+          await waitForPromises();
+        });
 
-        getAndClickRetryActionButton();
-        await waitForPromises();
-
-        expect(mock.history.get).toHaveLength(2);
-        expect(mock.history.get[0].url).toBe(getChecksEndpoint);
+        it('should refetch the status checks', () => {
+          expect(mock.history.get).toHaveLength(2);
+          expect(mock.history.get[0].url).toBe(getChecksEndpoint);
+        });
       });
 
-      it('should log to Sentry when the server errors', async () => {
+      it('should log to Sentry if the server errors', async () => {
         const sentrySpy = jest.spyOn(Sentry, 'captureException');
         jest
           .spyOn(StatusCheckRetryApi, 'mrStatusCheckRetry')

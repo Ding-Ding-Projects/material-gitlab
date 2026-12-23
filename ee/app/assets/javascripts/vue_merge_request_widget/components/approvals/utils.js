@@ -1,4 +1,4 @@
-import { sprintf, __, n__, s__ } from '~/locale';
+import { sprintf, n__, s__, createListFormat } from '~/locale';
 
 export const convertRulesToStrings = (rules) => {
   const reportTypes = rules.map((rule) => rule.reportType || '');
@@ -19,15 +19,7 @@ export const convertRulesToStrings = (rules) => {
     }
   });
 
-  let rulesString = '';
-  if (strings.length === 1) {
-    [rulesString] = strings;
-  } else if (strings.length > 1) {
-    const last = strings.pop();
-    rulesString = strings.join(__(', ')) + __(' and ') + last;
-  }
-
-  return rulesString;
+  return createListFormat({ type: 'conjunction' }).format(strings);
 };
 
 export const createSecurityPolicyRuleHelpText = (scanResultPolicies) => {

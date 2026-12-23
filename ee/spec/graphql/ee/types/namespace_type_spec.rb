@@ -23,8 +23,9 @@ RSpec.describe GitlabSchema.types['Namespace'], feature_category: :groups_and_pr
       scan_execution_policies
       approval_policies
       vulnerability_management_policies
+      security_policy_limits
       security_policy_project
-      product_analytics_stored_events_limit
+      policy_store
       subscription_history
       custom_fields
       statuses
@@ -37,6 +38,24 @@ RSpec.describe GitlabSchema.types['Namespace'], feature_category: :groups_and_pr
     ]
 
     expect(described_class).to include_graphql_fields(*expected_fields)
+  end
+
+  describe 'policyStore', feature_category: :security_policy_management do
+    let(:namespace_field) { described_class.fields['policyStore'] }
+    let(:group_field) { GitlabSchema.types['Group'].fields['policyStore'] }
+
+    it 'is an experiment introduced in 19.7', :aggregate_failures do
+      expect(namespace_field.deprecation).to be_experiment
+      expect(namespace_field.deprecation.milestone).to eq('19.7')
+    end
+
+    it 'leaves the Group field with its own description and milestone', :aggregate_failures do
+      expect(group_field).not_to eq(namespace_field)
+      expect(group_field.deprecation.milestone).to eq('19.4')
+      expect(group_field.deprecation.original_description).to eq(
+        'Policy store catalogs. Returns `null` when the policy store experiment is not active for the group.'
+      )
+    end
   end
 
   describe 'Storage related fields' do
@@ -65,6 +84,49 @@ RSpec.describe GitlabSchema.types['Namespace'], feature_category: :groups_and_pr
       expect(namespace['additionalPurchasedStorageSize']).to eq(100.megabytes)
       expect(namespace['containsLockedProjects']).to be false
       expect(namespace['actualRepositorySizeLimit']).to eq(10_240)
+    end
+
+    context 'when the group is in a billed Organization', :saas do
+      let_it_be(:billed_organization) { create(:organization) }
+      let_it_be(:nominated_group) { create(:group, organization: billed_organization) }
+      let_it_be(:other_group) { create(:group, organization: billed_organization) }
+      let_it_be(:other_group_member) { create(:group_member, group: other_group, user: user) }
+
+      let(:query) do
+        %(
+          query {
+            namespace(fullPath: "#{other_group.full_path}") {
+              additionalPurchasedStorageSize
+              totalRepositorySizeExcess
+              containsLockedProjects
+            }
+          }
+        )
+      end
+
+      before_all do
+        create(:organization_gitlab_subscription, organization: billed_organization,
+          gitlab_subscription: create(:gitlab_subscription, namespace: nominated_group))
+        create(:project_statistics, project: create(:project, namespace: nominated_group),
+          repository_size: 15.gigabytes)
+        create(:project_statistics, project: create(:project, namespace: other_group), repository_size: 30.gigabytes)
+        create(:namespace_limit, namespace: nominated_group,
+          additional_purchased_storage_size: 50.gigabytes / 1.megabyte)
+        create(:namespace_limit, namespace: other_group, additional_purchased_storage_size: 1.gigabyte / 1.megabyte)
+      end
+
+      before do
+        stub_ee_application_setting(repository_size_limit: 10.gigabytes)
+        stub_feature_flags(organization_billing: billed_organization)
+      end
+
+      it 'returns the pooled values that containsLockedProjects compares' do
+        namespace = storage_related_query.dig('data', 'namespace')
+
+        expect(namespace['additionalPurchasedStorageSize']).to eq(51.gigabytes)
+        expect(namespace['totalRepositorySizeExcess']).to eq(25.gigabytes)
+        expect(namespace['containsLockedProjects']).to be false
+      end
     end
   end
 

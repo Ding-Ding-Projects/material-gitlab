@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Security::Scan, feature_category: :vulnerability_management do
+  using RSpec::Parameterized::TableSyntax
+
   let_it_be(:project) { create(:project) }
 
   it_behaves_like 'cleanup by a loose foreign key' do
@@ -149,29 +151,6 @@ RSpec.describe Security::Scan, feature_category: :vulnerability_management do
     end
   end
 
-  describe '#has_warnings?' do
-    let(:scan) { build(:security_scan, info: info) }
-    let(:info) { { warnings: validator_warnings } }
-
-    subject(:has_warnings?) { scan.has_warnings? }
-
-    context 'when there are warnings' do
-      let(:validator_warnings) { [{ type: 'Foo', message: 'Bar' }] }
-
-      it 'returns true' do
-        expect(has_warnings?).to be(true)
-      end
-    end
-
-    context 'when there are no warnings' do
-      let(:validator_warnings) { [] }
-
-      it 'returns false' do
-        expect(has_warnings?).to be(false)
-      end
-    end
-  end
-
   describe '#has_errors?' do
     let(:scan) { build(:security_scan, info: info) }
 
@@ -199,6 +178,69 @@ RSpec.describe Security::Scan, feature_category: :vulnerability_management do
 
         it { is_expected.to be(true) }
       end
+    end
+  end
+
+  describe '.sarif_derived' do
+    let_it_be(:sarif_scan) { create(:security_scan, scan_type: :sast, scanner_external_id: 'semgrep') }
+    let_it_be(:non_sarif_scan) { create(:security_scan, scan_type: :sast, scanner_external_id: nil) }
+
+    subject { described_class.sarif_derived }
+
+    it { is_expected.to contain_exactly(sarif_scan) }
+  end
+
+  describe '.by_scanner_external_ids' do
+    let_it_be(:semgrep_scan) { create(:security_scan, scan_type: :sast, scanner_external_id: 'semgrep') }
+    let_it_be(:native_scan) { create(:security_scan, scan_type: :sast, scanner_external_id: nil) }
+
+    subject { described_class.by_scanner_external_ids(%w[semgrep]) }
+
+    it { is_expected.to contain_exactly(semgrep_scan) }
+  end
+
+  describe '.not_by_scanner_external_ids' do
+    let_it_be(:semgrep_scan) { create(:security_scan, scan_type: :sast, scanner_external_id: 'semgrep') }
+    let_it_be(:other_scan) { create(:security_scan, scan_type: :sast, scanner_external_id: 'other') }
+    let_it_be(:native_scan) { create(:security_scan, scan_type: :sast, scanner_external_id: nil) }
+
+    subject { described_class.not_by_scanner_external_ids(%w[semgrep]) }
+
+    it { is_expected.to contain_exactly(other_scan, native_scan) }
+  end
+
+  describe '.without_empty_sarif_runs' do
+    let_it_be(:scan) { create(:security_scan) }
+    let_it_be(:empty_sarif_scan) { create(:security_scan, scan_type: :sarif, info: { empty_sarif_run: true }) }
+
+    subject { described_class.without_empty_sarif_runs }
+
+    it { is_expected.to include(scan) }
+    it { is_expected.not_to include(empty_sarif_scan) }
+  end
+
+  describe '.empty_sarif_runs' do
+    let_it_be(:scan) { create(:security_scan) }
+    let_it_be(:empty_sarif_scan) { create(:security_scan, scan_type: :sarif, info: { empty_sarif_run: true }) }
+
+    subject { described_class.empty_sarif_runs }
+
+    it { is_expected.to contain_exactly(empty_sarif_scan) }
+  end
+
+  describe '#empty_sarif_run?' do
+    subject(:empty_sarif_run) { scan.empty_sarif_run? }
+
+    context 'when the scan is marked as an empty SARIF run' do
+      let(:scan) { build(:security_scan, info: { empty_sarif_run: true }) }
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'when the scan is not marked as an empty SARIF run' do
+      let(:scan) { build(:security_scan, info: {}) }
+
+      it { is_expected.to be(false) }
     end
   end
 
@@ -277,6 +319,30 @@ RSpec.describe Security::Scan, feature_category: :vulnerability_management do
     it { is_expected.to contain_exactly(scan_1, scan_2) }
   end
 
+  context 'with scans of two pipelines, the newer pipeline scanned first' do
+    let_it_be(:older_build) { create(:ci_build, :success) }
+    let_it_be(:newer_build) { create(:ci_build, :success) }
+    let_it_be(:newer_scan) { create(:security_scan, build: newer_build) }
+    let_it_be(:older_scan) { create(:security_scan, build: older_build) }
+
+    let(:scans) { described_class.by_pipeline_ids([older_scan.pipeline_id, newer_scan.pipeline_id]) }
+
+    describe '.oldest_pipeline_id' do
+      it { expect(scans.oldest_pipeline_id).to eq(older_scan.pipeline_id) }
+    end
+
+    describe '.newest_pipeline_id' do
+      it { expect(scans.newest_pipeline_id).to eq(newer_scan.pipeline_id) }
+    end
+  end
+
+  describe '.id_before' do
+    let_it_be(:earlier_scan) { create(:security_scan) }
+    let_it_be(:scan) { create(:security_scan) }
+
+    it { expect(described_class.id_before(scan.id)).to include(earlier_scan).and exclude(scan) }
+  end
+
   describe '.without_statuses' do
     let_it_be(:succeeded_scan) { create(:security_scan, status: :succeeded) }
     let_it_be(:purged_scan) { create(:security_scan, status: :purged) }
@@ -315,89 +381,24 @@ RSpec.describe Security::Scan, feature_category: :vulnerability_management do
   end
 
   describe '.results_ready?' do
-    let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
-
-    subject(:results_ready?) { described_class.results_ready?(pipeline) }
-
-    context 'when all security jobs are complete' do
-      let_it_be(:sast_build) { create(:ee_ci_build, :sast, :success, pipeline: pipeline, project: project) }
-
-      before do
-        create(:ee_ci_build, :running, pipeline: pipeline, project: project)
-      end
-
-      # Scans are created after ci build commit
-      it 'returns false when there are scans processing' do
-        expect(results_ready?).to be(false)
-      end
-
-      context 'when there are no scans processing' do
-        before do
-          sast_build.security_scans.update_all(status: :succeeded)
-        end
-
-        it { is_expected.to be(true) }
-      end
-
-      context 'when a scan is preparing but not latest' do
-        before do
-          sast_build.security_scans.update_all(status: :preparing, latest: false)
-        end
-
-        it { is_expected.to be(true) }
-      end
-    end
-
-    context 'when security jobs are still running' do
-      before do
-        create(:ee_ci_build, :sast, :running, pipeline: pipeline, project: project)
-      end
-
-      it { is_expected.to be(false) }
-    end
-
-    context 'when pipeline is blocked by manual jobs' do
-      let_it_be(:pipeline) { create(:ci_pipeline, :blocked, project: project) }
-
-      before do
-        create(:ee_ci_build, :sast, :success, pipeline: pipeline, project: project)
-        create(:ee_ci_build, :dast, :manual, :actionable, pipeline: pipeline, project: project)
-      end
-
-      it 'returns false when scans are still processing' do
-        expect(results_ready?).to be(false)
-      end
-
-      context 'when scans are succeeded' do
-        before do
-          pipeline.security_scans.update_all(status: :succeeded)
-        end
-
-        it { is_expected.to be(true) }
-      end
-    end
-  end
-
-  describe '.processing?' do
-    using RSpec::Parameterized::TableSyntax
-
     let_it_be_with_reload(:pipeline) { create(:ci_pipeline, project: project) }
-    let!(:scan) { create(:security_scan, scan_type: :sast, status: status, pipeline: pipeline, project: project) }
     let(:scan_types) { described_class.scan_types.keys }
 
-    subject(:processing?) { described_class.processing?(pipeline, scan_types) }
+    subject(:results_ready?) { described_class.results_ready?(pipeline, scan_types) }
 
     where(:status, :expected) do
-      'created'            | true
-      'preparing'          | true
-      'succeeded'          | false
-      'job_failed'         | false
-      'report_error'       | false
-      'preparation_failed' | false
-      'purged'             | false
+      'created'            | false
+      'preparing'          | false
+      'succeeded'          | true
+      'job_failed'         | true
+      'report_error'       | true
+      'preparation_failed' | true
+      'purged'             | true
     end
 
     with_them do
+      let!(:scan) { create(:security_scan, scan_type: :sast, status: status, pipeline: pipeline, project: project) }
+
       it { is_expected.to eq(expected) }
 
       context 'when scan is in a child pipeline' do
@@ -415,6 +416,127 @@ RSpec.describe Security::Scan, feature_category: :vulnerability_management do
 
       context 'when checking a scan type for which there is no scan' do
         let(:scan_types) { [:dast] }
+
+        it { is_expected.to be(true) }
+      end
+    end
+
+    context 'when security jobs are still running' do
+      before do
+        create(:ee_ci_build, :sast, :running, pipeline: pipeline, project: project)
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when a processing scan is not latest' do
+      before do
+        create(
+          :security_scan,
+          scan_type: :sast,
+          status: :preparing,
+          latest: false,
+          pipeline: pipeline,
+          project: project
+        )
+      end
+
+      it { is_expected.to be(true) }
+    end
+  end
+
+  describe '.processing?' do
+    let_it_be_with_reload(:pipeline) { create(:ci_pipeline, project: project) }
+    let(:scan_types) { described_class.scan_types.keys }
+
+    subject(:processing?) { described_class.processing?(pipeline, scan_types) }
+
+    where(:status, :expected) do
+      'created'            | true
+      'preparing'          | true
+      'succeeded'          | false
+      'job_failed'         | false
+      'report_error'       | false
+      'preparation_failed' | false
+      'purged'             | false
+    end
+
+    with_them do
+      let!(:scan) { create(:security_scan, scan_type: :sast, status: status, pipeline: pipeline, project: project) }
+
+      it { is_expected.to eq(expected) }
+
+      context 'when scan is in a child pipeline' do
+        let_it_be(:parent) { create(:ci_pipeline, project: project) }
+        let_it_be(:pipeline) { create(:ci_pipeline, child_of: parent, project: project) }
+
+        it { is_expected.to eq(expected) }
+      end
+
+      context 'when checking an in-scope scan type' do
+        let(:scan_types) { [:sast] }
+
+        it { is_expected.to eq(expected) }
+      end
+
+      context 'when checking a scan type for which there is no scan' do
+        let(:scan_types) { [:dast] }
+
+        it { is_expected.to be(false) }
+      end
+    end
+
+    context 'when build_ids are provided' do
+      let!(:build) { create(:ee_ci_build, :success, pipeline: pipeline, project: project) }
+
+      before do
+        create(:security_scan, scan_type: :sast, status: :created, build: build, pipeline: pipeline, project: project)
+      end
+
+      where(:build_ids, :expected) do
+        lazy { [build.id] } | true
+        []                  | false
+      end
+
+      with_them do
+        subject(:processing?) { described_class.processing?(pipeline, [:sast], build_ids) }
+
+        it { is_expected.to eq(expected) }
+      end
+    end
+  end
+
+  describe '.ingestion_pending?' do
+    let_it_be_with_reload(:pipeline) { create(:ci_pipeline, project: project) }
+
+    subject(:ingestion_pending?) { described_class.ingestion_pending?(pipeline) }
+
+    context 'without security report artifacts or scans' do
+      it { is_expected.to be(false) }
+    end
+
+    context 'with a security report artifact' do
+      before do
+        build = create(:ee_ci_build, :success, pipeline: pipeline, project: project)
+        create(:ee_ci_job_artifact, :sast, job: build, project: project)
+      end
+
+      context 'when no scan is stored yet' do
+        it { is_expected.to be(true) }
+      end
+
+      context 'when a scan is processing' do
+        before do
+          create(:security_scan, scan_type: :sast, status: :created, pipeline: pipeline, project: project)
+        end
+
+        it { is_expected.to be(true) }
+      end
+
+      context 'when all scans are stored' do
+        before do
+          create(:security_scan, scan_type: :sast, status: :succeeded, pipeline: pipeline, project: project)
+        end
 
         it { is_expected.to be(false) }
       end
@@ -632,6 +754,37 @@ RSpec.describe Security::Scan, feature_category: :vulnerability_management do
     it { is_expected.to match_array(artifact_finding_uuids) }
   end
 
+  describe '#report_scanner_external_id' do
+    let_it_be(:artifact) { create(:ee_ci_job_artifact, :dast) }
+    let_it_be(:scan) { create(:security_scan, build: artifact.job) }
+
+    subject { scan.report_scanner_external_id }
+
+    it { is_expected.to eq(artifact.security_report.scanner.external_id) }
+
+    context 'when no security report matches the scan' do
+      subject { unmatched_scan.report_scanner_external_id }
+
+      let(:unmatched_scan) { create(:security_scan, build: artifact.job, scanner_external_id: 'unknown-tool') }
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the security report has no scanner' do
+      subject { scannerless_scan.report_scanner_external_id }
+
+      let(:report) { instance_double(::Gitlab::Ci::Reports::Security::Report, scanner: nil) }
+      let(:artifact_double) { instance_double(Ci::JobArtifact, security_reports: [report]) }
+      let(:scannerless_scan) { create(:security_scan) }
+
+      before do
+        allow(scannerless_scan).to receive(:job_artifact).and_return(artifact_double)
+      end
+
+      it { is_expected.to be_nil }
+    end
+  end
+
   describe '#report_primary_identifiers' do
     it 'returns the matching primary_identifiers' do
       artifact = create(:ee_ci_job_artifact, :sast_semgrep_for_gosec)
@@ -640,6 +793,67 @@ RSpec.describe Security::Scan, feature_category: :vulnerability_management do
       expect(scan.report_primary_identifiers).to match_array(
         artifact.security_report.primary_identifiers
       )
+    end
+  end
+
+  describe '#reviewed_files' do
+    let(:scan) { build(:security_scan) }
+
+    it 'delegates to the report scan' do
+      report_scan = Gitlab::Ci::Reports::Security::Scan.new('reviewed_files' => ['a.rb'])
+      report = instance_double(Gitlab::Ci::Reports::Security::Report, scan: report_scan)
+      allow(scan).to receive(:security_report).and_return(report)
+
+      expect(scan.reviewed_files).to eq(['a.rb'])
+    end
+
+    it 'is nil without a security report' do
+      allow(scan).to receive(:security_report).and_return(nil)
+
+      expect(scan.reviewed_files).to be_nil
+    end
+  end
+
+  describe '#full_secret_detection_scan?' do
+    let(:scan) { build(:security_scan, scan_type: :secret_detection) }
+
+    subject { scan.full_secret_detection_scan? }
+
+    where(:git_strategy, :full_scan) do
+      'FetchNone'            | true
+      'FetchAll'             | true
+      'FetchRange'           | false
+      'FetchShallow'         | false
+      'FetchLogOpts'         | false
+      'FetchSHARangeLogOpts' | false
+      nil                    | false
+    end
+
+    with_them do
+      before do
+        report_scan = Gitlab::Ci::Reports::Security::Scan.new
+        report_scan.git_strategy = git_strategy
+        report = instance_double(Gitlab::Ci::Reports::Security::Report, scan: report_scan)
+
+        allow(scan).to receive(:security_report).and_return(report)
+      end
+
+      it { is_expected.to be(full_scan) }
+    end
+
+    context 'without a security report' do
+      before do
+        allow(scan).to receive(:security_report).and_return(nil)
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'with a report from a commit-range scan' do
+      let_it_be(:artifact) { create(:ee_ci_job_artifact, :secret_detection_observability) }
+      let(:scan) { create(:security_scan, scan_type: :secret_detection, build: artifact.job) }
+
+      it { is_expected.to be(false) }
     end
   end
 
@@ -738,6 +952,44 @@ RSpec.describe Security::Scan, feature_category: :vulnerability_management do
 
     it 'returns only scans that have associated partial scan records' do
       expect(described_class.partial).to match_array([sast_partial_scan])
+    end
+  end
+
+  describe '.including_partial_scan' do
+    let_it_be(:full_scan) { create(:security_scan, scan_type: :sast) }
+    let_it_be(:partial_scan) { create(:vulnerabilities_partial_scan, scan: create(:security_scan, scan_type: :sast)) }
+
+    it 'returns every scan with its partial scan loaded', :aggregate_failures do
+      scans = described_class.id_in([full_scan, partial_scan.scan]).including_partial_scan.to_a
+
+      expect(scans).to match_array([full_scan, partial_scan.scan])
+      expect(scans).to all(satisfy { |scan| scan.association(:partial_scan).loaded? })
+    end
+  end
+
+  context 'with differential and other partial scans' do
+    let_it_be(:full_scan) { create(:security_scan, scan_type: :sast) }
+    let_it_be(:differential_scan) do
+      create(:vulnerabilities_partial_scan, mode: :differential, scan: create(:security_scan, scan_type: :sast)).scan
+    end
+
+    let_it_be(:incomplete_graph_scan) do
+      create(:vulnerabilities_partial_scan, mode: :incomplete_graph,
+        scan: create(:security_scan, scan_type: :dependency_scanning)).scan
+    end
+
+    let(:scans) { described_class.id_in([full_scan, differential_scan, incomplete_graph_scan]) }
+
+    describe '.differential' do
+      it 'returns only scans with a differential partial scan' do
+        expect(scans.differential).to contain_exactly(differential_scan)
+      end
+    end
+
+    describe '.without_differential_scan' do
+      it 'returns full scans and scans with other partial scans' do
+        expect(scans.without_differential_scan).to contain_exactly(full_scan, incomplete_graph_scan)
+      end
     end
   end
 

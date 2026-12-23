@@ -1,6 +1,6 @@
 <script>
 import { GlButton } from '@gitlab/ui';
-import { __, s__, sprintf } from '~/locale';
+import { __, s__, sprintf, formatNumber } from '~/locale';
 
 export default {
   name: 'CurrentPlanHeader',
@@ -45,6 +45,18 @@ export default {
       type: Boolean,
       required: true,
     },
+    // Self-managed only. When set, replaces the user count, which the subscription details
+    // further down the page already show.
+    monthlyCommitmentCredits: {
+      type: Number,
+      required: false,
+      default: null,
+    },
+    manageSubscriptionPath: {
+      type: String,
+      required: false,
+      default: '',
+    },
   },
   computed: {
     header() {
@@ -63,8 +75,16 @@ export default {
         return [{ value: this.seats, description: s__('BillingPlans|Seats in use') }];
       }
 
+      const usage =
+        this.monthlyCommitmentCredits === null
+          ? { value: this.seats, description: s__('BillingPlans|users') }
+          : {
+              value: formatNumber(this.monthlyCommitmentCredits),
+              description: s__('BillingPlans|GitLab Credits per month'),
+            };
+
       return [
-        { value: this.seats, description: s__('BillingPlans|users') },
+        usage,
         { value: this.totalGroups, description: s__('BillingPlans|groups') },
         { value: this.totalProjects, description: s__('BillingPlans|projects') },
       ];
@@ -114,6 +134,15 @@ export default {
         data-track-label="manage_seats"
         :href="manageSeatsPath"
         >{{ s__('BillingPlans|Manage seats') }}</gl-button
+      >
+    </div>
+    <div v-else-if="manageSubscriptionPath" class="gl-mt-5 gl-flex-row">
+      <gl-button
+        category="secondary"
+        data-track-action="click_button"
+        data-track-label="manage_subscription"
+        :href="manageSubscriptionPath"
+        >{{ s__('BillingPlans|Manage subscription') }}</gl-button
       >
     </div>
   </div>

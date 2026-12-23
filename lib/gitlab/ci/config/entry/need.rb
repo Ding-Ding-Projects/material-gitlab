@@ -58,6 +58,12 @@ module Gitlab
               validates :job, type: String, presence: true
               validates :artifacts, boolean: true, allow_nil: true
               validates :optional, boolean: true, allow_nil: true
+
+              validate on: :composed do
+                next unless parallel_matrix_value_alias?
+
+                errors.add(:config, 'parallel:matrix value aliases are not supported in needs')
+              end
             end
 
             def type
@@ -75,14 +81,23 @@ module Gitlab
 
               result
             end
+
+            def parallel_matrix_value_alias?
+              matrix = parallel_value.is_a?(Hash) ? parallel_value[:matrix] : nil
+              return false unless matrix.is_a?(Array)
+
+              matrix.any? do |vars|
+                vars.is_a?(Hash) && vars.values.any? { |values| values.any?(Hash) }
+              end
+            end
           end
 
           class CrossPipelineDependency < ::Gitlab::Config::Entry::Node
             include ::Gitlab::Config::Entry::Validatable
             include ::Gitlab::Config::Entry::Attributable
 
-            ALLOWED_KEYS = %i[pipeline job artifacts].freeze
-            attributes :pipeline, :job, :artifacts
+            ALLOWED_KEYS = %i[pipeline job artifacts optional].freeze
+            attributes :pipeline, :job, :artifacts, :optional
 
             validations do
               validates :config, presence: true
@@ -90,6 +105,7 @@ module Gitlab
               validates :pipeline, type: String, presence: true
               validates :job, type: String, presence: true
               validates :artifacts, boolean: true, allow_nil: true
+              validates :optional, boolean: true, allow_nil: true
             end
 
             def type
@@ -97,7 +113,7 @@ module Gitlab
             end
 
             def value
-              super.merge(artifacts: artifacts || artifacts.nil?)
+              super.merge(artifacts: artifacts || artifacts.nil?, optional: !!optional)
             end
           end
 

@@ -1,12 +1,10 @@
 <script>
-import { isGroup as isGroupUtil } from 'ee/security_orchestration/components/utils';
 import LoaderWithMessage from 'ee/security_orchestration/components/loader_with_message.vue';
 import { resolveScopeType } from './scope_type_config';
 
 export default {
   name: 'PolicyScopeRenderer',
   components: { LoaderWithMessage },
-  inject: ['namespaceType'],
   props: {
     variant: {
       type: String,
@@ -17,6 +15,11 @@ export default {
       type: Object,
       required: false,
       default: () => ({}),
+    },
+    isGroup: {
+      type: Boolean,
+      required: false,
+      default: false,
     },
     isInstanceLevel: {
       type: Boolean,
@@ -35,9 +38,6 @@ export default {
     },
   },
   computed: {
-    isGroup() {
-      return isGroupUtil(this.namespaceType);
-    },
     resolved() {
       return resolveScopeType(this.policyScope, this.variant, {
         isGroup: this.isGroup,

@@ -157,7 +157,7 @@ describe('TodoItemActions', () => {
     });
 
     it.each(['snoozed', 'un-snoozed'])(
-      'emits the `change` event when it receives the `%s` event',
+      'emits the `change` event on receiving the `%s` event',
       (event) => {
         createComponent();
 

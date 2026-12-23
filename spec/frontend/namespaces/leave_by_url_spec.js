@@ -65,13 +65,17 @@ describe('leaveByUrl', () => {
       expect(createAlert).not.toHaveBeenCalled();
     });
 
-    it('shows permission error when element timeout occurs', async () => {
-      waitForElement.mockRejectedValue(new Error('Some error'));
+    describe('when element timeout occurs', () => {
+      beforeEach(async () => {
+        waitForElement.mockRejectedValue(new Error('Some error'));
 
-      await leaveByUrl(NAMESPACE_TYPES.PROJECT);
+        await leaveByUrl(NAMESPACE_TYPES.PROJECT);
+      });
 
-      expect(createAlert).toHaveBeenCalledWith({
-        message: 'You do not have permission to leave this project.',
+      it('shows permission error', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'You do not have permission to leave this project.',
+        });
       });
     });
   });

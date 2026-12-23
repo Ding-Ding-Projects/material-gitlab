@@ -124,8 +124,8 @@ RSpec.describe 'Update a compliance requirement control', feature_category: :com
           mutate
 
           expect(mutation_response['errors']).to contain_exactly(
-            _("Failed to update compliance requirement control. " \
-              "Error: 'invalid_name' is not a valid name")
+            start_with(_("Failed to update compliance requirement control. " \
+              "Error: 'invalid_name' is not a valid name"))
           )
         end
 

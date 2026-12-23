@@ -30,8 +30,8 @@ RSpec.describe "Internal references", :js, feature_category: :markdown do
   end
 
   context "when referencing to open issue" do
-    context "from private project" do
-      context "from issue" do
+    context "when referenced from private project" do
+      context "when referenced from issue" do
         before do
           create_referencing_note(private_project_issue, public_project_issue)
         end
@@ -44,11 +44,11 @@ RSpec.describe "Internal references", :js, feature_category: :markdown do
             wait_for_requests
           end
 
-          it { expect(page).not_to have_css(".note") }
+          it { expect(page).to have_no_css(".note") }
         end
       end
 
-      context "from merge request" do
+      context "when referenced from merge request" do
         before do
           create_referencing_note(private_project_merge_request, public_project_issue)
         end
@@ -62,7 +62,7 @@ RSpec.describe "Internal references", :js, feature_category: :markdown do
           end
 
           it "doesn't show any references" do
-            expect(page).not_to have_text 'Related merge requests'
+            expect(page).to have_no_text 'Related merge requests'
           end
         end
 
@@ -80,8 +80,8 @@ RSpec.describe "Internal references", :js, feature_category: :markdown do
               expect(page).to have_link(private_project_merge_request.title)
             end
 
-            expect(page).to have_content("mentioned in merge request #{private_project_merge_request.to_reference(public_project)}")
-                       .and have_content(private_project_user.name)
+            expect(page).to have_text("mentioned in merge request #{private_project_merge_request.to_reference(public_project)}")
+                       .and have_text(private_project_user.name)
           end
         end
       end
@@ -89,8 +89,8 @@ RSpec.describe "Internal references", :js, feature_category: :markdown do
   end
 
   context "when referencing to open merge request" do
-    context "from private project" do
-      context "from issue" do
+    context "when referenced from private project" do
+      context "when referenced from issue" do
         before do
           create_referencing_note(private_project_issue, public_project_merge_request)
         end
@@ -103,11 +103,11 @@ RSpec.describe "Internal references", :js, feature_category: :markdown do
             wait_for_requests
           end
 
-          it { expect(page).not_to have_css(".note") }
+          it { expect(page).to have_no_css(".note") }
         end
       end
 
-      context "from merge request" do
+      context "when referenced from merge request" do
         before do
           create_referencing_note(private_project_merge_request, public_project_merge_request)
         end
@@ -121,7 +121,7 @@ RSpec.describe "Internal references", :js, feature_category: :markdown do
           end
 
           it "doesn't show any references" do
-            expect(page).not_to have_text 'Related merge requests'
+            expect(page).to have_no_text 'Related merge requests'
           end
         end
 
@@ -134,8 +134,8 @@ RSpec.describe "Internal references", :js, feature_category: :markdown do
           end
 
           it "shows references", :sidekiq_might_not_need_inline do
-            expect(page).to have_content("mentioned in merge request #{private_project_merge_request.to_reference(public_project)}")
-                       .and have_content(private_project_user.name)
+            expect(page).to have_text("mentioned in merge request #{private_project_merge_request.to_reference(public_project)}")
+                       .and have_text(private_project_user.name)
           end
         end
       end

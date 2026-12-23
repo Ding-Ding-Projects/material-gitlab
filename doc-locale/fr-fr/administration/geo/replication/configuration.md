@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Finalisez la configuration de votre site Geo secondaire en répliquant les secrets, les clés SSH, et en ajoutant le nouveau site au site principal pour démarrer la synchronisation des données."
 title: Configurer un nouveau site secondaire
 ---

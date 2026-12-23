@@ -20,12 +20,6 @@ export default {
       loading: true,
     };
   },
-  i18n: {
-    title: __('Related feature flags'),
-    error: __('There was an error loading related feature flags'),
-    active: __('Active'),
-    inactive: __('Inactive'),
-  },
   computed: {
     shouldShowRelatedFeatureFlags() {
       return this.loading || this.numberOfFeatureFlags > 0;
@@ -43,7 +37,7 @@ export default {
         })
         .catch((error) =>
           createAlert({
-            message: this.$options.i18n.error,
+            message: __('There was an error loading related feature flags'),
             error,
           }),
         )
@@ -59,7 +53,7 @@ export default {
       return active ? 'feature-flag' : 'feature-flag-disabled';
     },
     iconTooltip({ active }) {
-      return active ? this.$options.i18n.active : this.$options.i18n.inactive;
+      return active ? __('Active') : __('Inactive');
     },
   },
 };
@@ -69,7 +63,7 @@ export default {
     v-if="shouldShowRelatedFeatureFlags"
     anchor-id="related-feature-flags"
     :is-loading="loading"
-    :title="$options.i18n.title"
+    :title="__('Related feature flags')"
     icon="feature-flag"
     :count="numberOfFeatureFlags"
     is-collapsible

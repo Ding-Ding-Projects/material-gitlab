@@ -1,0 +1,9 @@
+---
+name: mobile_app_universal_links
+description: Serve /.well-known/apple-app-site-association so that iOS opens GitLab links in the GitLab mobile app
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/283527
+rollout_issue_url: https://gitlab.com/gitlab-org/gitlab/-/issues/649171
+milestone: '19.8'
+type: gitlab_com_derisk
+group: group::mobile
+default_enabled: false

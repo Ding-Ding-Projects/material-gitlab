@@ -6,9 +6,9 @@ RSpec.describe 'Setting the epic of an issue', feature_category: :team_planning 
   include GraphqlHelpers
 
   let_it_be(:current_user) { create(:user) }
-  let_it_be(:group) { create(:group) }
+  let_it_be(:group) { create(:group, developers: current_user) }
   let_it_be(:epic) { create(:epic, group: group) }
-  let_it_be(:project) { create(:project, group: group) }
+  let_it_be(:project) { create(:project, group: group, developers: current_user) }
   let_it_be_with_reload(:issue) { create(:issue, project: project, epic: create(:epic, group: group)) }
   # `freeze: false` is required here: this `let_it_be` subject is a Hash that
   # a test mutates via `input[:epic_id] = nil`; freezing raises FrozenError
@@ -39,14 +39,12 @@ RSpec.describe 'Setting the epic of an issue', feature_category: :team_planning 
   end
 
   before do
-    project.add_developer(current_user)
-    group.add_developer(current_user)
     stub_licensed_features(epics: true)
   end
 
   it 'returns an error if the user is not allowed to update the issue' do
-    error = "The resource that you are attempting to access does not exist or you "\
-            "don't have permission to perform this action"
+    error = "The resource that you are attempting to access does not exist or you " \
+      "don't have permission to perform this action"
 
     post_graphql_mutation(mutation, current_user: create(:user))
 
@@ -63,7 +61,11 @@ RSpec.describe 'Setting the epic of an issue', feature_category: :team_planning 
   it 'sets given epic to the issue' do
     # TODO: remove threshold after epic-work item sync
     # issue: https://gitlab.com/gitlab-org/gitlab/-/issues/438295
-    allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(147)
+    # Was 147. The token's last-used IP is now recorded. CI measures 150 in a
+    # batch and 155 when it reruns the example on its own.
+    # See https://gitlab.com/gitlab-com/gl-infra/production-engineering/-/work_items/29728
+    # 155 -> 159: resolving project access looks up memberships and shares (!263762, !263759).
+    allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(159)
 
     post_graphql_mutation(mutation, current_user: current_user)
 

@@ -52,6 +52,10 @@ FactoryBot.define do
       policy factory: [:pipeline_execution_policy, :inject_policy]
     end
 
+    trait :enforce_on_child_pipelines do
+      policy { association(:pipeline_execution_policy, enforce_on_child_pipelines: true) }
+    end
+
     trait :suffix_on_conflict do
       policy factory: [:pipeline_execution_policy, :suffix_on_conflict]
     end

@@ -22,19 +22,21 @@ describe('IssuableAssignees', () => {
   const findEmptyAssignee = () => wrapper.find('[data-testid="none"]');
 
   describe('when no assignees are present', () => {
-    it.each`
+    describe.each`
       signedIn | editable | message
       ${true}  | ${true}  | ${'None - assign yourself'}
       ${true}  | ${false} | ${'None'}
       ${false} | ${true}  | ${'None'}
       ${false} | ${false} | ${'None'}
-    `(
-      'renders "$message" when signedIn is $signedIn and editable is $editable',
-      ({ signedIn, editable, message }) => {
+    `('when signedIn is $signedIn and editable is $editable', ({ signedIn, editable, message }) => {
+      beforeEach(() => {
         createComponent({ signedIn, editable });
+      });
+
+      it(`renders "${message}"`, () => {
         expect(removeWhitespace(findEmptyAssignee().text())).toBe(message);
-      },
-    );
+      });
+    });
   });
 
   describe('when assignees are present', () => {

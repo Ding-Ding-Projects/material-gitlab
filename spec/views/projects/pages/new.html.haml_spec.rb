@@ -1,9 +1,10 @@
 # frozen_string_literal: true
+
 require 'spec_helper'
 
 RSpec.describe 'projects/pages/new' do
-  let_it_be(:user) { create(:user) }
-  let_it_be(:project) { create(:project, :repository, maintainers: user) }
+  let(:user) { build_stubbed(:user) }
+  let(:project) { build_stubbed(:project) }
 
   before do
     allow(project).to receive(:show_pages_onboarding?).and_return(true)
@@ -14,6 +15,6 @@ RSpec.describe 'projects/pages/new' do
 
   it "shows the onboarding wizard" do
     render
-    expect(rendered).to have_selector('#js-pages')
+    expect(rendered).to have_css('#js-pages')
   end
 end

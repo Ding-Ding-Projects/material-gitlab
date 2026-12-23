@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Security::SecurityOrchestrationPolicies::UpdatePipelineExecutionPolicyMetadataService, feature_category: :security_policy_management do
   let(:service) do
-    described_class.new(security_policy: policy, enforced_scans: enforced_scans, prefill_variables: prefill_variables)
+    described_class.new(security_policy: policy, enforced_scans: enforced_scans)
   end
 
   let_it_be(:project) { create(:project) }
@@ -17,10 +17,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::UpdatePipelineExecutionP
     subject(:execute) { service.execute }
 
     let(:enforced_scans) { %w[sast] }
-    let(:prefill_variables) { { 'ENVIRONMENT' => { description: 'Policy environment' } } }
-    let(:expected_metadata) do
-      { 'enforced_scans' => enforced_scans, 'prefill_variables' => prefill_variables.deep_stringify_keys }
-    end
+    let(:expected_metadata) { { 'enforced_scans' => enforced_scans } }
 
     it 'updates the metadata' do
       expect(execute).to be_success
@@ -34,6 +31,18 @@ RSpec.describe Security::SecurityOrchestrationPolicies::UpdatePipelineExecutionP
       end
 
       it 'updates the metadata keeping the original information' do
+        expect(execute).to be_success
+        expect(policy.reload.metadata).to eq(expected_metadata.merge('foo' => 'bar'))
+      end
+    end
+
+    context 'when metadata contains stored prefill_variables' do
+      let(:policy) do
+        create(:security_policy, :pipeline_execution_policy, security_orchestration_policy_configuration: configuration,
+          metadata: { prefill_variables: { 'FOO' => { value: 'bar' } }, foo: 'bar' })
+      end
+
+      it 'removes prefill_variables and keeps other information' do
         expect(execute).to be_success
         expect(policy.reload.metadata).to eq(expected_metadata.merge('foo' => 'bar'))
       end

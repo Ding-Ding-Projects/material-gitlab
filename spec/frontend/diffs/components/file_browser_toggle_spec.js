@@ -3,6 +3,7 @@ import { createTestingPinia } from '@pinia/testing';
 import { GlAnimatedSidebarIcon, GlButton, GlTooltip } from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
 import { PiniaVuePlugin } from 'pinia';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import FileBrowserToggle from '~/diffs/components/file_browser_toggle.vue';
 import { useFileBrowser } from '~/diffs/stores/file_browser';
 import {
@@ -10,12 +11,10 @@ import {
   MR_TOGGLE_FILE_BROWSER,
   MR_FOCUS_FILE_BROWSER,
 } from '~/behaviors/shortcuts/keybindings';
-import { shouldDisableShortcuts } from '~/behaviors/shortcuts/shortcuts_toggle';
+import { keyboardShortcutsDisabled } from '~/behaviors/shortcuts/shortcuts_disabled';
 import { Mousetrap } from '~/lib/mousetrap';
-import { parseBoolean } from '~/lib/utils/common_utils';
-import { setHTMLFixture } from 'helpers/fixtures';
 
-jest.mock('~/behaviors/shortcuts/shortcuts_toggle');
+jest.mock('~/behaviors/shortcuts/shortcuts_disabled');
 
 const toggleHotkeys = keysFor(MR_TOGGLE_FILE_BROWSER);
 const focusHotkeys = keysFor(MR_FOCUS_FILE_BROWSER);
@@ -24,24 +23,19 @@ Vue.use(PiniaVuePlugin);
 
 describe('FileBrowserToggle', () => {
   let wrapper;
-  let showToast;
 
   const findToggle = () => wrapper.findComponent(GlButton);
 
   const createComponent = ({ mountFn = shallowMount } = {}) => {
     const pinia = createTestingPinia();
     useFileBrowser();
-    showToast = jest.fn();
     wrapper = mountFn(FileBrowserToggle, {
-      pinia,
-      mocks: {
-        $toast: { show: showToast },
-      },
+      global: { plugins: [pinia] },
     });
   };
 
   beforeEach(() => {
-    shouldDisableShortcuts.mockReturnValue(false);
+    keyboardShortcutsDisabled.mockReturnValue(false);
   });
 
   it('sets initial browser visibility', () => {
@@ -64,20 +58,24 @@ describe('FileBrowserToggle', () => {
     expect(icon.props('isOn') ?? parseBoolean(icon.attributes('is-on'))).toBe(true);
   });
 
-  it('shows toggle button when browser is hidden', async () => {
-    createComponent();
-    useFileBrowser().fileBrowserVisible = false;
-    await nextTick();
+  describe('when browser is hidden', () => {
+    beforeEach(async () => {
+      createComponent();
+      useFileBrowser().fileBrowserVisible = false;
+      await nextTick();
+    });
 
-    const toggle = findToggle();
-    expect(toggle.exists()).toBe(true);
-    expect(toggle.props('variant')).toBe('default');
-    expect(toggle.props('selected')).toBe(false);
-    expect(toggle.attributes('aria-label')).toBe('Show file browser');
-    const icon = toggle.findComponent(GlAnimatedSidebarIcon);
-    expect(icon.exists()).toBe(true);
-    // Vue compat doesn't know about component props if it extends other component
-    expect(icon.props('isOn') ?? parseBoolean(icon.attributes('is-on'))).toBe(false);
+    it('shows toggle button', () => {
+      const toggle = findToggle();
+      expect(toggle.exists()).toBe(true);
+      expect(toggle.props('variant')).toBe('default');
+      expect(toggle.props('selected')).toBe(false);
+      expect(toggle.attributes('aria-label')).toBe('Show file browser');
+      const icon = toggle.findComponent(GlAnimatedSidebarIcon);
+      expect(icon.exists()).toBe(true);
+      // Vue compat doesn't know about component props if it extends other component
+      expect(icon.props('isOn') ?? parseBoolean(icon.attributes('is-on'))).toBe(false);
+    });
   });
 
   it('toggles visibility', () => {
@@ -103,20 +101,18 @@ describe('FileBrowserToggle', () => {
     });
 
     describe('focus', () => {
-      it('focuses search field on shortcut trigger', async () => {
-        setHTMLFixture(`<input id="diff-tree-search">`);
+      it('requests search focus on shortcut trigger', () => {
         createComponent();
         Mousetrap.trigger(focusHotkeys[0]);
-        await nextTick();
         expect(useFileBrowser().setFileBrowserVisibility).toHaveBeenCalledWith(true);
-        expect(document.activeElement).toBe(document.querySelector('#diff-tree-search'));
+        expect(useFileBrowser().requestSearchFocus).toHaveBeenCalled();
       });
 
       it('does not focus on shortcut trigger after component is destroyed', () => {
         createComponent();
         wrapper.destroy();
         Mousetrap.trigger(focusHotkeys[0]);
-        expect(useFileBrowser().setFileBrowserVisibility).not.toHaveBeenCalled();
+        expect(useFileBrowser().requestSearchFocus).not.toHaveBeenCalled();
       });
     });
   });
@@ -141,15 +137,25 @@ describe('FileBrowserToggle', () => {
       expect(findTooltip().text()).toContain('Show file browser');
     });
 
-    it('displays keyboard shortcut when shortcuts are enabled', () => {
-      createComponent({ mountFn: mount });
-      expect(findTooltip().find('kbd').exists()).toBe(true);
+    describe('when shortcuts are enabled', () => {
+      beforeEach(() => {
+        createComponent({ mountFn: mount });
+      });
+
+      it('displays keyboard shortcut', () => {
+        expect(findTooltip().find('kbd').exists()).toBe(true);
+      });
     });
 
-    it('does not display keyboard shortcut when shortcuts are disabled', () => {
-      shouldDisableShortcuts.mockReturnValue(true);
-      createComponent({ mountFn: mount });
-      expect(findTooltip().find('kbd').exists()).toBe(false);
+    describe('when shortcuts are disabled', () => {
+      beforeEach(() => {
+        keyboardShortcutsDisabled.mockReturnValue(true);
+        createComponent({ mountFn: mount });
+      });
+
+      it('does not display keyboard shortcut', () => {
+        expect(findTooltip().find('kbd').exists()).toBe(false);
+      });
     });
   });
 });

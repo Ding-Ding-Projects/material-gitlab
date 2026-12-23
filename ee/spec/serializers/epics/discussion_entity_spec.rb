@@ -55,15 +55,15 @@ RSpec.describe Epics::DiscussionEntity, feature_category: :team_planning do
   end
 
   it 'always returns expanded? as true' do
-    expect(json[:expanded]).to eq(true)
+    expect(json[:expanded]).to be(true)
   end
 
   it 'always returns resolved? as false' do
-    expect(json[:resolved]).to eq(false)
+    expect(json[:resolved]).to be(false)
   end
 
   it 'always returns resolvable? as false' do
-    expect(json[:resolvable]).to eq(false)
+    expect(json[:resolvable]).to be(false)
   end
 
   context 'when discussion is not expanded' do

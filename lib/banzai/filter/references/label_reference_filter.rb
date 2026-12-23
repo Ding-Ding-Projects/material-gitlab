@@ -18,9 +18,7 @@ module Banzai
           labels_absolute_indexed.each do |absolute_path, fitered_ids|
             label_ids = fitered_ids&.pluck(:label_id)&.compact
 
-            if label_ids.present?
-              relation << find_labels(parent, absolute_path: absolute_path).where(id: label_ids)
-            end
+            relation << find_labels(parent, absolute_path: absolute_path).where(id: label_ids) if label_ids.present?
 
             label_names = fitered_ids&.pluck(:label_name)&.compact
             if label_names.present?
@@ -50,7 +48,7 @@ module Banzai
         # This contract is slightly broken here, as we only have either the label_id
         # or the label_name, but not both.  But below, we have both pieces of information.
         # But it's accounted for in `find_object`
-        def parse_symbol(symbol, match_data)
+        def parse_symbol(_symbol, match_data)
           absolute_path = !!match_data&.named_captures&.fetch('absolute_path')
 
           {
@@ -133,7 +131,7 @@ module Banzai
 
         def wrap_link(link, label)
           presenter = label.present(issuable_subject: project || group)
-          LabelsHelper.wrap_label_html(link, label: presenter)
+          LabelsHelper.wrap_label_html(link, label: presenter, for_email: context[:for_email])
         end
 
         def full_path_ref?(matches)
@@ -144,10 +142,15 @@ module Banzai
           super + ' gl-link gl-label-link'
         end
 
-        # Returns a String containing text.
-        def object_link_title(object, matches)
+        def data_attributes_for(original, parent, object, **attrs)
+          # Causes the title (returned by `object_link_title` below) to be interpreted as HTML.
+          super.merge!(html: true)
+        end
+
+        # Returns a String containing HTML.
+        def object_link_title(object, _matches)
           presenter = object.present(issuable_subject: project || group)
-          LabelsHelper.label_tooltip_title(presenter)
+          LabelsHelper.label_tooltip_title_html(presenter)
         end
 
         def parent
@@ -161,5 +164,3 @@ module Banzai
     end
   end
 end
-
-Banzai::Filter::References::LabelReferenceFilter.prepend_mod_with('Banzai::Filter::References::LabelReferenceFilter')

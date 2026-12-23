@@ -1,4 +1,4 @@
-import { s__ } from '~/locale';
+import { __, s__ } from '~/locale';
 
 export const JOB_SOURCES = [
   {
@@ -18,7 +18,7 @@ export const JOB_SOURCES = [
     value: 'SCHEDULE',
   },
   {
-    text: s__('JobSource|API'),
+    text: __('API'),
     value: 'API',
   },
   {

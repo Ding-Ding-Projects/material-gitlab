@@ -246,6 +246,37 @@ RSpec.describe Projects::CreateService, '#execute', feature_category: :groups_an
 
         create_proj
       end
+
+      it_behaves_like 'leaves the project refresh to the refresh queue' do
+        let(:refresh_action) { create_proj }
+        let(:queued_refresh_event) { { target_type: :project, target_id: create_proj.id } }
+
+        it 'still authorizes the creator inline' do
+          stub_feature_flags(authz_refresh_sidekiq_projects: false)
+
+          expect(create_proj.project_authorizations.where(user_id: user.id)).to exist
+        end
+      end
+
+      context 'when a different step in after_create_actions raises an error' do
+        before do
+          stub_application_setting(pages_unique_domain_default_enabled: true)
+
+          allow(Gitlab::Pages).to receive(:add_unique_domain_to).and_raise(StandardError, 'boom')
+        end
+
+        it 'authorizes the creator and enqueues the refresh workers', :aggregate_failures do
+          expect(AuthorizedProjectUpdate::ProjectRecalculateWorker).to receive(:perform_async)
+          expect(AuthorizedProjectUpdate::EnqueueGroupMembersRefreshAuthorizedProjectsWorker)
+            .to receive(:perform_async).with(group.id)
+
+          project = create_proj
+
+          expect(project).to be_persisted
+          expect(project.project_authorizations.where(user_id: user.id).pluck(:access_level))
+            .to contain_exactly(50)
+        end
+      end
     end
   end
 
@@ -710,6 +741,14 @@ RSpec.describe Projects::CreateService, '#execute', feature_category: :groups_an
       expect(project.owner).to eq(user)
       expect(project.namespace).to eq(user.namespace)
       expect(project.project_namespace).to be_in_sync_with_project(project)
+      expect(project.project_namespace.project).to equal(project)
+    end
+
+    it 'validates the project once' do
+      validator = Project.validators.find { |v| v.is_a?(Projects::VisibilityLevelValidator) }
+      expect(validator).to receive(:validate).once.and_call_original
+
+      create_project(user, opts)
     end
 
     it 'raises when repository fails to create' do
@@ -795,6 +834,32 @@ RSpec.describe Projects::CreateService, '#execute', feature_category: :groups_an
           expect(project.errors.messages[:base].first).to match('There is already a repository with that name on disk')
           expect(project.project_namespace).to be_in_sync_with_project(project)
         end
+      end
+    end
+  end
+
+  context 'when skip_repository is set to true' do
+    let(:opts) do
+      {
+        name: 'skip-repo-project',
+        namespace_id: namespace.id,
+        skip_repository: true
+      }
+    end
+
+    it 'creates the project without a repository or project_repository record', :aggregate_failures do
+      project = create_project(user, opts)
+
+      expect(project).to be_persisted
+      expect(project.repository_exists?).to be(false)
+      expect(project.project_repository).to be_nil
+    end
+
+    %i[initialize_with_readme initialize_with_sast initialize_with_secret_detection].each do |option|
+      it "rejects #{option}, which needs a repository" do
+        expect { create_project(user, opts.merge(option => true)) }
+          .to raise_error(ArgumentError, 'skip_repository cannot be combined with repository initialization')
+          .and not_change { Project.count }
       end
     end
   end
@@ -1026,6 +1091,24 @@ RSpec.describe Projects::CreateService, '#execute', feature_category: :groups_an
     end
   end
 
+  context 'when SAST and Secret Detection initialization is requested without a default branch name' do
+    let(:project) { create_project(user, opts) }
+    let(:fallback_branch_name) { Gitlab::DefaultBranch.value }
+
+    before do
+      opts[:initialize_with_sast] = '1'
+      opts[:initialize_with_secret_detection] = '1'
+      opts[:initialize_with_readme] = '0'
+      stub_application_setting(default_branch_name: nil)
+    end
+
+    it 'creates `.gitlab-ci.yml` on the fallback branch', :aggregate_failures do
+      expect(project.repository.branch_names).to contain_exactly(fallback_branch_name)
+      expect(project.repository.commit_count).to be(2)
+      expect(project.repository.blob_at(fallback_branch_name, '.gitlab-ci.yml')).to be_present
+    end
+  end
+
   context 'when SHA256 format is requested' do
     let(:project) { create_project(user, opts) }
     let(:opts) { super().merge(initialize_with_readme: true, repository_object_format: 'sha256') }
@@ -1049,6 +1132,67 @@ RSpec.describe Projects::CreateService, '#execute', feature_category: :groups_an
         expect(project.repository.commit_count).to be(1)
         expect(project.project_repository.object_format).to eq 'sha1'
         expect(project.commit.id.size).to eq 40
+      end
+    end
+  end
+
+  context 'when an object format is requested for an import or template' do
+    subject(:project) { create_project(user, opts.merge(repository_object_format: object_format)) }
+
+    let(:object_format) { 'sha256' }
+
+    shared_examples 'rejects the object format' do
+      it 'does not create the project', :aggregate_failures do
+        expect(project).not_to be_persisted
+        expect(project.errors[:base]).to contain_exactly(
+          s_('ProjectsNew|Repository object format cannot be SHA-256 when importing a project or creating it from a template.')
+        )
+      end
+    end
+
+    context 'when importing from a URL' do
+      let(:opts) { super().merge(import_url: 'https://gitlab.example.com/gitlab-org/gitlab-test.git') }
+
+      it_behaves_like 'rejects the object format'
+
+      context 'when SHA1 format is requested' do
+        let(:object_format) { 'sha1' }
+
+        it { is_expected.to be_persisted }
+      end
+
+      context 'when "support_sha256_repositories" feature flag is disabled' do
+        before do
+          stub_feature_flags(support_sha256_repositories: false)
+        end
+
+        it { is_expected.to be_persisted }
+      end
+    end
+
+    context 'when creating from a built-in template' do
+      let(:opts) { super().merge(template_name: 'rails') }
+
+      it_behaves_like 'rejects the object format'
+
+      it 'does not create the project from the template' do
+        expect(::Projects::CreateFromTemplateService).not_to receive(:new)
+
+        project
+      end
+
+      context 'when SHA1 format is requested' do
+        let(:object_format) { 'sha1' }
+
+        it { is_expected.to be_persisted }
+      end
+
+      context 'when "support_sha256_repositories" feature flag is disabled' do
+        before do
+          stub_feature_flags(support_sha256_repositories: false)
+        end
+
+        it { is_expected.to be_persisted }
       end
     end
   end
@@ -1144,7 +1288,7 @@ RSpec.describe Projects::CreateService, '#execute', feature_category: :groups_an
   end
 
   it 'calls the passed block' do
-    fake_block = double('block')
+    fake_block = instance_double(Proc)
     opts[:relations_block] = fake_block
 
     expect_next_instance_of(Project) do |project|
@@ -1240,7 +1384,7 @@ RSpec.describe Projects::CreateService, '#execute', feature_category: :groups_an
 
     it 'does not save the project with an error if the service denies access' do
       expect(::Gitlab::ExternalAuthorization)
-        .to receive(:access_allowed?).with(user, 'new-label', any_args) { false }
+        .to receive(:access_allowed?).with(user, 'new-label', any_args).and_return(false)
 
       project = create_project(user, opts.merge({ external_authorization_classification_label: 'new-label' }))
 
@@ -1250,7 +1394,7 @@ RSpec.describe Projects::CreateService, '#execute', feature_category: :groups_an
 
     it 'saves the project when the user has access to the label' do
       expect(::Gitlab::ExternalAuthorization)
-        .to receive(:access_allowed?).with(user, 'new-label', any_args) { true }.at_least(1).time
+        .to receive(:access_allowed?).with(user, 'new-label', any_args).and_return(true).at_least(1).time
 
       project = create_project(user, opts.merge({ external_authorization_classification_label: 'new-label' }))
 
@@ -1260,7 +1404,7 @@ RSpec.describe Projects::CreateService, '#execute', feature_category: :groups_an
 
     it 'does not save the project when the user has no access to the default label and no label is provided' do
       expect(::Gitlab::ExternalAuthorization)
-        .to receive(:access_allowed?).with(user, 'default_label', any_args) { false }
+        .to receive(:access_allowed?).with(user, 'default_label', any_args).and_return(false)
 
       project = create_project(user, opts)
 
@@ -1289,20 +1433,14 @@ RSpec.describe Projects::CreateService, '#execute', feature_category: :groups_an
     end
 
     it 'schedules authorization update for users with access to group', :sidekiq_inline do
-      stub_feature_flags(do_not_run_safety_net_auth_refresh_jobs: false)
-
       expect(AuthorizedProjectsWorker).not_to(
         receive(:bulk_perform_async)
       )
       expect(AuthorizedProjectUpdate::ProjectRecalculateWorker).to(
         receive(:perform_async).and_call_original
       )
-      expect(AuthorizedProjectUpdate::UserRefreshFromReplicaWorker).to(
-        receive(:bulk_perform_in).with(
-          1.hour,
-          array_including([user.id], [other_user.id]),
-          batch_delay: 30.seconds, batch_size: 100
-        ).and_call_original
+      expect(AuthorizedProjectUpdate::EnqueueGroupMembersRefreshAuthorizedProjectsWorker).to(
+        receive(:perform_async).with(group.id).and_call_original
       )
 
       project = create_project(user, opts)
@@ -1342,7 +1480,10 @@ RSpec.describe Projects::CreateService, '#execute', feature_category: :groups_an
         with_them do
           it 'creates project following the parent config' do
             params = opts.merge(namespace_id: group.id)
-            params = params.merge(shared_runners_enabled: desired_config_for_new_project) unless desired_config_for_new_project.nil?
+            unless desired_config_for_new_project.nil?
+              params = params.merge(shared_runners_enabled: desired_config_for_new_project)
+            end
+
             project = create_project(user, params)
 
             expect(project).to be_valid

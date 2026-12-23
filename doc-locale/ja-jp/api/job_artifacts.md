@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: ジョブアーティファクトAPI
 ---
 
@@ -24,7 +24,7 @@ cURLを使用してGitLab.comからアーティファクトをダウンロード
 GET /projects/:id/jobs/:job_id/artifacts
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性   | 型              | 必須 | 説明 |
 | ----------- | ----------------- | -------- | ----------- |
@@ -85,7 +85,7 @@ cURLを使用してGitLab.comからアーティファクトをダウンロード
 GET /projects/:id/jobs/artifacts/:ref_name/download?job=name
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性   | 型              | 必須 | 説明 |
 | ----------- | ----------------- | -------- | ----------- |
@@ -140,7 +140,7 @@ cURLを使用してGitLab.comからアーティファクトをダウンロード
 GET /projects/:id/jobs/:job_id/artifacts/*artifact_path
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性       | 型              | 必須 | 説明 |
 | --------------- | ----------------- | -------- | ----------- |
@@ -174,7 +174,7 @@ curl --request GET \
 GET /projects/:id/jobs/:job_id/artifacts/tree
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性   | 型              | 必須 | 説明 |
 | ----------- | ----------------- | -------- | ----------- |
@@ -282,7 +282,7 @@ cURLを使用してGitLab.comからアーティファクトをダウンロード
 GET /projects/:id/jobs/artifacts/:ref_name/raw/*artifact_path?job=name
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性       | 型              | 必須 | 説明 |
 | --------------- | ----------------- | -------- | ----------- |
@@ -323,7 +323,7 @@ curl --request GET \
 POST /projects/:id/jobs/:job_id/artifacts/keep
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 | --------- | ----------------- | -------- | ----------- |
@@ -386,7 +386,7 @@ curl --request POST \
 DELETE /projects/:id/jobs/:job_id/artifacts
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 | --------- | ----------------- | -------- | ----------- |
@@ -421,7 +421,7 @@ curl --request DELETE \
 DELETE /projects/:id/artifacts
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型           | 必須 | 説明 |
 |-----------|----------------|----------|-------------|

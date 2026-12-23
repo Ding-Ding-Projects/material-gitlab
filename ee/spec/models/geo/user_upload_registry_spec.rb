@@ -10,4 +10,5 @@ RSpec.describe Geo::UserUploadRegistry, :geo, feature_category: :geo_replication
   end
 
   include_examples 'a Geo framework registry'
+  include_examples 'a Geo framework partition upload registry'
 end

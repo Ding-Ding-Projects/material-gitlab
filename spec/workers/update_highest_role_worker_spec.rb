@@ -24,7 +24,7 @@ RSpec.describe UpdateHighestRoleWorker, :clean_gitlab_redis_shared_state, featur
 
       let(:user) { create(:user, active_attributes) }
 
-      subject { worker.perform(user.id) }
+      subject(:perform_worker) { worker.perform(user.id) }
 
       context 'when user is active and not internal' do
         context 'when user highest role exists' do
@@ -32,7 +32,7 @@ RSpec.describe UpdateHighestRoleWorker, :clean_gitlab_redis_shared_state, featur
             user_highest_role = create(:user_highest_role, user: user)
             create(:group_member, :developer, user: user)
 
-            expect { subject }
+            expect { perform_worker }
               .to change { user_highest_role.reload.highest_access_level }
               .from(nil)
               .to(Gitlab::Access::DEVELOPER)
@@ -43,7 +43,7 @@ RSpec.describe UpdateHighestRoleWorker, :clean_gitlab_redis_shared_state, featur
           it 'creates the highest role for the user' do
             create(:group_member, :developer, user: user)
 
-            expect { subject }.to change { UserHighestRole.count }.by(1)
+            expect { perform_worker }.to change { UserHighestRole.count }.by(1)
           end
         end
       end

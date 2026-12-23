@@ -48,22 +48,30 @@ describe('QuartersPresetMixin', () => {
 
   describe('methods', () => {
     describe('hasStartDateForQuarter', () => {
-      it('returns true when Epic.startDate falls within timeframeItem', () => {
-        wrapper = createComponent({
-          epic: { ...mockEpic, startDate: mockTimeframeQuarters[1].range[0] },
-          timeframeItem: mockTimeframeQuarters[0],
+      describe('when Epic.startDate falls within timeframeItem', () => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            epic: { ...mockEpic, startDate: mockTimeframeQuarters[1].range[0] },
+            timeframeItem: mockTimeframeQuarters[0],
+          });
         });
 
-        expect(wrapper.vm.hasStartDateForQuarter(mockTimeframeQuarters[1])).toBe(true);
+        it('returns true', () => {
+          expect(wrapper.vm.hasStartDateForQuarter(mockTimeframeQuarters[1])).toBe(true);
+        });
       });
 
-      it('returns false when Epic.startDate does not fall within timeframeItem', () => {
-        wrapper = createComponent({
-          epic: { ...mockEpic, startDate: mockTimeframeQuarters[0].range[0] },
-          timeframeItem: mockTimeframeQuarters[1],
+      describe('when Epic.startDate does not fall within timeframeItem', () => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            epic: { ...mockEpic, startDate: mockTimeframeQuarters[0].range[0] },
+            timeframeItem: mockTimeframeQuarters[1],
+          });
         });
 
-        expect(wrapper.vm.hasStartDateForQuarter(mockTimeframeQuarters[1])).toBe(false);
+        it('returns false', () => {
+          expect(wrapper.vm.hasStartDateForQuarter(mockTimeframeQuarters[1])).toBe(false);
+        });
       });
     });
 
@@ -106,28 +114,40 @@ describe('QuartersPresetMixin', () => {
     });
 
     describe('getTimelineBarStartOffsetForQuarters', () => {
-      it('returns empty string when Epic startDate is out of range', () => {
-        wrapper = createComponent({
-          epic: { ...mockEpic, startDateOutOfRange: true },
+      describe('when Epic startDate is out of range', () => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            epic: { ...mockEpic, startDateOutOfRange: true },
+          });
         });
 
-        expect(wrapper.vm.getTimelineBarStartOffsetForQuarters(wrapper.vm.epic)).toBe('');
+        it('returns empty string', () => {
+          expect(wrapper.vm.getTimelineBarStartOffsetForQuarters(wrapper.vm.epic)).toBe('');
+        });
       });
 
-      it('returns empty string when Epic startDate is undefined and endDate is out of range', () => {
-        wrapper = createComponent({
-          epic: { ...mockEpic, startDateUndefined: true, endDateOutOfRange: true },
+      describe('when Epic startDate is undefined and endDate is out of range', () => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            epic: { ...mockEpic, startDateUndefined: true, endDateOutOfRange: true },
+          });
         });
 
-        expect(wrapper.vm.getTimelineBarStartOffsetForQuarters(wrapper.vm.epic)).toBe('');
+        it('returns empty string', () => {
+          expect(wrapper.vm.getTimelineBarStartOffsetForQuarters(wrapper.vm.epic)).toBe('');
+        });
       });
 
-      it('return `left: 0;` when Epic startDate is first day of the quarter', () => {
-        wrapper = createComponent({
-          epic: { ...mockEpic, startDate: mockTimeframeQuarters[0].range[0] },
+      describe('when Epic startDate is first day of the quarter', () => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            epic: { ...mockEpic, startDate: mockTimeframeQuarters[0].range[0] },
+          });
         });
 
-        expect(wrapper.vm.getTimelineBarStartOffsetForQuarters(wrapper.vm.epic)).toBe('left: 0;');
+        it('return `left: 0;`', () => {
+          expect(wrapper.vm.getTimelineBarStartOffsetForQuarters(wrapper.vm.epic)).toBe('left: 0;');
+        });
       });
 
       it('returns proportional `left` value based on Epic startDate and days in the quarter', () => {

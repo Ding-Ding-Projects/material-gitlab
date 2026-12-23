@@ -13,6 +13,6 @@ RSpec.describe BulkImports::Projects::Graphql::GetProjectQuery, feature_category
   it 'queries project based on source_full_path' do
     expected = { full_path: tracker.entity.source_full_path }
 
-    expect(subject.variables).to eq(expected)
+    expect(query.variables).to eq(expected)
   end
 end

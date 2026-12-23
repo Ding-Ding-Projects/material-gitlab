@@ -59,12 +59,16 @@ describe('DeleteDeployment', () => {
       expect(wrapper.findByTestId('restore-deployment').exists()).toBe(false);
     });
 
-    it('calls the delete mutation when clicked', async () => {
-      button.vm.$emit('click');
-      await nextTick();
+    describe('when clicked', () => {
+      beforeEach(async () => {
+        button.vm.$emit('click');
+        await nextTick();
+      });
 
-      expect(deleteDeploymentHandler).toHaveBeenCalledWith({
-        deploymentId: '123',
+      it('calls the delete mutation', () => {
+        expect(deleteDeploymentHandler).toHaveBeenCalledWith({
+          deploymentId: '123',
+        });
       });
     });
   });
@@ -81,12 +85,16 @@ describe('DeleteDeployment', () => {
       expect(wrapper.findByTestId('delete-deployment').exists()).toBe(false);
     });
 
-    it('calls the restore mutation when clicked', async () => {
-      button.vm.$emit('click');
-      await nextTick();
+    describe('when clicked', () => {
+      beforeEach(async () => {
+        button.vm.$emit('click');
+        await nextTick();
+      });
 
-      expect(restoreDeploymentHandler).toHaveBeenCalledWith({
-        deploymentId: '123',
+      it('calls the restore mutation', () => {
+        expect(restoreDeploymentHandler).toHaveBeenCalledWith({
+          deploymentId: '123',
+        });
       });
     });
   });
@@ -97,22 +105,26 @@ describe('DeleteDeployment', () => {
       restoreDeploymentHandler: jest.fn().mockRejectedValue(restoreDeploymentError),
     };
 
-    it.each`
+    describe.each`
       state         | message
       ${'active'}   | ${'There was an error trying to delete the deployment'}
       ${'inactive'} | ${'There was an error trying to restore the deployment'}
-    `('renders the correct toast when state is $state', async ({ state, message }) => {
-      wrapper = createComponent({ active: state === 'active' }, handlers);
+    `('when state is $state', ({ state, message }) => {
+      beforeEach(() => {
+        wrapper = createComponent({ active: state === 'active' }, handlers);
+        button = wrapper.getComponent(GlButton);
+      });
 
-      button = wrapper.getComponent(GlButton);
-      button.vm.$emit('click');
+      it('renders the correct toast', async () => {
+        button.vm.$emit('click');
 
-      await waitForPromises();
+        await waitForPromises();
 
-      expect(createAlert).toHaveBeenCalledWith({
-        message,
-        captureError: true,
-        error: expect.any(Error),
+        expect(createAlert).toHaveBeenCalledWith({
+          message,
+          captureError: true,
+          error: expect.any(Error),
+        });
       });
     });
   });

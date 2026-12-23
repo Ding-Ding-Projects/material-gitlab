@@ -7,7 +7,10 @@ RSpec.describe MergeRequests::RefreshService, feature_category: :code_review_wor
   include UserHelpers
 
   let(:group) { create(:group) }
-  let(:project) { create(:project, :repository, namespace: group, approvals_before_merge: 1, reset_approvals_on_push: true) }
+  let(:project) do
+    create(:project, :repository, namespace: group, approvals_before_merge: 1, reset_approvals_on_push: true)
+  end
+
   let(:forked_project) { fork_project(project, fork_user, repository: true) }
 
   let(:fork_user) { create(:user) }
@@ -51,7 +54,7 @@ RSpec.describe MergeRequests::RefreshService, feature_category: :code_review_wor
         expect(service).to receive(:execute).with(project, source_branch, newrev)
       end
 
-      subject
+      execute
     end
 
     it 'calls the approval worker' do
@@ -63,7 +66,7 @@ RSpec.describe MergeRequests::RefreshService, feature_category: :code_review_wor
         "refs/heads/#{source_branch}"
       )
 
-      subject
+      execute
     end
 
     context 'when branch is deleted' do
@@ -72,7 +75,7 @@ RSpec.describe MergeRequests::RefreshService, feature_category: :code_review_wor
       it 'does not check merge train status' do
         expect(MergeTrains::CheckStatusService).not_to receive(:new)
 
-        subject
+        execute
       end
     end
 
@@ -88,7 +91,7 @@ RSpec.describe MergeRequests::RefreshService, feature_category: :code_review_wor
         end
 
         it 'does not call merge_request.destroy_requested_changes' do
-          expect { subject }.not_to change { merge_request.requested_changes.count }.from(1)
+          expect { execute }.not_to change { merge_request.requested_changes.count }.from(1)
         end
       end
 
@@ -103,7 +106,7 @@ RSpec.describe MergeRequests::RefreshService, feature_category: :code_review_wor
           end
 
           it 'does not call merge_request.destroy_requested_changes' do
-            expect { subject }.not_to change { merge_request.requested_changes.count }.from(1)
+            expect { execute }.not_to change { merge_request.requested_changes.count }.from(1)
           end
         end
 
@@ -113,7 +116,7 @@ RSpec.describe MergeRequests::RefreshService, feature_category: :code_review_wor
           end
 
           it 'calls merge_request.destroy_requested_changes' do
-            expect { subject }.to change { merge_request.requested_changes.count }.from(1).to(0)
+            expect { execute }.to change { merge_request.requested_changes.count }.from(1).to(0)
           end
 
           context 'when user is a reviewer' do
@@ -123,7 +126,7 @@ RSpec.describe MergeRequests::RefreshService, feature_category: :code_review_wor
             end
 
             it 'updates reviewer state to unreviewed' do
-              subject
+              execute
 
               expect(merge_request.merge_request_reviewers.first).to be_unreviewed
             end
@@ -132,19 +135,74 @@ RSpec.describe MergeRequests::RefreshService, feature_category: :code_review_wor
       end
     end
 
+    describe 'DAP Software Factory validation', feature_category: :dap_triggers do
+      let(:scheduled_merge_request_ids) do
+        ::Ai::DapFactory::ValidateMergeRequestWorker.jobs.pluck('args')
+      end
+
+      before do
+        stub_licensed_features(ai_catalog: true)
+        merge_request
+        another_merge_request
+      end
+
+      it 'schedules a validation of the open merge requests of the branch into the default branch' do
+        execute
+
+        expect(scheduled_merge_request_ids).to contain_exactly([merge_request.id])
+      end
+
+      context 'when the Software Factory is off for the target project' do
+        before do
+          stub_feature_flags(dap_software_factory: false)
+        end
+
+        it 'schedules nothing' do
+          execute
+
+          expect(scheduled_merge_request_ids).to be_empty
+        end
+      end
+
+      context 'when Duo features are off for the target project' do
+        before do
+          project.project_setting.update!(duo_features_enabled: false)
+        end
+
+        it 'schedules nothing' do
+          execute
+
+          expect(scheduled_merge_request_ids).to be_empty
+        end
+      end
+
+      context 'when the push is to a fork whose merge request targets a project with the Software Factory on' do
+        let(:service) { described_class.new(project: forked_project, current_user: fork_user) }
+
+        before do
+          project.add_developer(fork_user)
+          forked_merge_request
+          stub_feature_flags(dap_software_factory: project)
+        end
+
+        it 'schedules the validation' do
+          execute
+
+          expect(scheduled_merge_request_ids).to contain_exactly([forked_merge_request.id])
+        end
+      end
+    end
+
     describe 'schedule_duo_code_review' do
       let(:ai_review_allowed) { true }
 
       before do
-        allow(project)
-          .to receive(:auto_duo_code_review_enabled)
-          .and_return(auto_duo_code_review)
+        allow(project).to receive_messages(
+          auto_duo_code_review_enabled: auto_duo_code_review,
+          auto_duo_code_review_on_push_enabled: false
+        )
 
-        allow_next_found_instance_of(MergeRequest) do |mr|
-          allow(mr)
-            .to receive(:ai_review_merge_request_allowed?)
-            .and_return(ai_review_allowed)
-        end
+        allow(::Gitlab::Duo::CodeReview).to receive(:allowed_for_merge_request?).and_return(ai_review_allowed)
       end
 
       context 'when auto_duo_code_review_enabled is false' do
@@ -153,7 +211,7 @@ RSpec.describe MergeRequests::RefreshService, feature_category: :code_review_wor
         it 'does not call ::Llm::ReviewMergeRequestService' do
           expect(Llm::ReviewMergeRequestService).not_to receive(:new)
 
-          subject
+          execute
         end
       end
 
@@ -179,7 +237,7 @@ RSpec.describe MergeRequests::RefreshService, feature_category: :code_review_wor
           it 'does not call ::Llm::ReviewMergeRequestService' do
             expect(Llm::ReviewMergeRequestService).not_to receive(:new)
 
-            subject
+            execute
           end
         end
 
@@ -191,7 +249,7 @@ RSpec.describe MergeRequests::RefreshService, feature_category: :code_review_wor
           it 'does not call ::Llm::ReviewMergeRequestService' do
             expect(Llm::ReviewMergeRequestService).not_to receive(:new)
 
-            subject
+            execute
           end
         end
 
@@ -199,7 +257,7 @@ RSpec.describe MergeRequests::RefreshService, feature_category: :code_review_wor
           it 'does not call ::Llm::ReviewMergeRequestService' do
             expect(Llm::ReviewMergeRequestService).not_to receive(:new)
 
-            subject
+            execute
           end
         end
 
@@ -215,9 +273,9 @@ RSpec.describe MergeRequests::RefreshService, feature_category: :code_review_wor
 
             it 'does not call any review service' do
               expect(Llm::ReviewMergeRequestService).not_to receive(:new)
-              expect(Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService).not_to receive(:new)
+              expect(Ai::DuoWorkflows::CodeReview::StartReviewWorker).not_to receive(:perform_async)
 
-              subject
+              execute
             end
           end
 
@@ -238,7 +296,7 @@ RSpec.describe MergeRequests::RefreshService, feature_category: :code_review_wor
                   expect(svc).to receive(:execute)
                 end
 
-                subject
+                execute
               end
 
               it 'does not call DAP service' do
@@ -246,15 +304,30 @@ RSpec.describe MergeRequests::RefreshService, feature_category: :code_review_wor
                   allow(svc).to receive(:execute)
                 end
 
-                expect(Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService).not_to receive(:new)
+                expect(Ai::DuoWorkflows::CodeReview::StartReviewWorker).not_to receive(:perform_async)
 
-                subject
+                execute
+              end
+
+              context 'when review on push is enabled' do
+                before do
+                  allow(project).to receive(:auto_duo_code_review_on_push_enabled).and_return(true)
+                end
+
+                it 'requests the first review without cancelling one' do
+                  expect(::Ai::DuoWorkflows::CodeReview::CancelReviewService).not_to receive(:new)
+                  expect_next_instance_of(Llm::ReviewMergeRequestService, current_user, merge_request) do |svc|
+                    expect(svc).to receive(:execute)
+                  end
+
+                  execute
+                end
               end
 
               context 'when the git pusher is different from the MR author' do
                 let(:pusher) { create(:user) }
 
-                subject do
+                subject(:execute_as_pusher) do
                   described_class.new(project: project, current_user: pusher)
                     .execute(oldrev, newrev, "refs/heads/#{source_branch}")
                 end
@@ -264,7 +337,7 @@ RSpec.describe MergeRequests::RefreshService, feature_category: :code_review_wor
                     .with(have_attributes(id: merge_request.author_id), merge_request)
                     .and_return(instance_double(Llm::ReviewMergeRequestService, execute: nil))
 
-                  subject
+                  execute_as_pusher
                 end
               end
             end
@@ -276,44 +349,191 @@ RSpec.describe MergeRequests::RefreshService, feature_category: :code_review_wor
               before do
                 project.project_setting.update!(duo_features_enabled: true, duo_foundational_flows_enabled: true)
                 create(:gitlab_subscription_add_on_purchase, :self_managed, add_on: duo_core_add_on)
-                allow(current_user).to receive(:allowed_to_use?).with(:duo_agent_platform, anything).and_return(true)
+                allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+                  allow(authorizer).to receive(:allowed_to_use?).with(:duo_agent_platform, anything).and_return(true)
+                end
+                allow(::Gitlab::Llm::StageCheck).to receive(:available?).and_call_original
                 allow(::Gitlab::Llm::StageCheck).to receive(:available?)
                   .with(merge_request.project, :duo_workflow).and_return(true)
-                allow(::Ai::Catalog::FoundationalFlow).to receive(:[])
-                  .with('code_review/v1')
+                allow(::Ai::Catalog::FoundationalFlow).to receive(:code_review_v1)
                   .and_return(
                     instance_double(
-                      ::Ai::Catalog::FoundationalFlow, catalog_item: code_review_foundational_flow
+                      ::Ai::Catalog::FoundationalFlow,
+                      catalog_item: code_review_foundational_flow,
+                      foundational_flow_reference: 'code_review/v1',
+                      resolve_ai_feature: 'review_merge_request_dap'
                     )
                   )
                 create(:ai_catalog_enabled_foundational_flow, :for_namespace, namespace: project.root_ancestor,
                   catalog_item: code_review_foundational_flow)
-                allow(Ability).to receive(:allowed?).and_call_original
-                allow(Ability).to receive(:allowed?).with(current_user, :create_note, merge_request).and_return(true)
+                stub_ability(current_user, merge_request, create_note: true)
+                stub_ability(current_user, project, create_duo_workflow_for_ci: true)
               end
 
-              it 'calls Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService' do
-                expect_next_instance_of(
-                  Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService,
-                  user: current_user,
-                  merge_request: merge_request
-                ) do |svc|
-                  expect(svc).to receive(:execute)
-                end
+              it 'enqueues Ai::DuoWorkflows::CodeReview::StartReviewWorker' do
+                expect(Ai::DuoWorkflows::CodeReview::StartReviewWorker)
+                  .to receive(:perform_async).with(merge_request.id, current_user.id)
 
-                subject
+                execute
+              end
+
+              it 'does not start the flow inside the current request' do
+                expect(Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService).not_to receive(:new)
+
+                execute
               end
 
               it 'does not call legacy Llm::ReviewMergeRequestService' do
-                allow_next_instance_of(Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService) do |svc|
-                  allow(svc).to receive(:execute)
-                end
+                allow(Ai::DuoWorkflows::CodeReview::StartReviewWorker).to receive(:perform_async)
 
                 expect(Llm::ReviewMergeRequestService).not_to receive(:new)
 
-                subject
+                execute
+              end
+
+              context 'when the git pusher can create the pipeline but the merge request author cannot' do
+                let(:pusher) { create(:user) }
+
+                before do
+                  allow(::Gitlab::Duo::CodeReview).to receive(:dap?).and_return(true)
+                  stub_ability(current_user, project, create_duo_workflow_for_ci: false)
+                  stub_ability(pusher, project, create_duo_workflow_for_ci: true)
+                end
+
+                it 'does not start a review' do
+                  expect(Ai::DuoWorkflows::CodeReview::StartReviewWorker).not_to receive(:perform_async)
+
+                  described_class.new(project: project, current_user: pusher)
+                    .execute(oldrev, newrev, "refs/heads/#{source_branch}")
+                end
               end
             end
+          end
+        end
+      end
+
+      context 'when review on push is enabled' do
+        let(:auto_duo_code_review) { true }
+        let(:duo_code_review_bot) { ::Users::Internal.in_organization(project.organization_id).duo_code_review_bot }
+
+        before do
+          allow(project).to receive(:auto_duo_code_review_on_push_enabled).and_return(true)
+          merge_request.reviewers = [duo_code_review_bot]
+          allow(::Gitlab::Duo::CodeReview).to receive(:dap?).and_return(true)
+          stub_ability(current_user, project, create_duo_workflow_for_ci: true)
+        end
+
+        it 'cancels the in-flight review and requests a new one' do
+          merge_request.merge_request_diff.update_column(:patch_id_sha, 'f1e2d3c4b5a6f1e2d3c4b5a6f1e2d3c4b5a6f1e2')
+
+          cancel_review_service = instance_double(::Ai::DuoWorkflows::CodeReview::CancelReviewService)
+          expect(::Ai::DuoWorkflows::CodeReview::CancelReviewService)
+            .to receive(:new)
+            .with(merge_request: kind_of(MergeRequest), current_user: current_user)
+            .and_return(cancel_review_service)
+          expect(cancel_review_service).to receive(:execute)
+
+          expect(Ai::DuoWorkflows::CodeReview::StartReviewWorker)
+            .to receive(:perform_async).with(merge_request.id, current_user.id)
+
+          execute
+        end
+
+        it 'resolves the review mode once' do
+          merge_request.merge_request_diff.update_column(:patch_id_sha, 'f1e2d3c4b5a6f1e2d3c4b5a6f1e2d3c4b5a6f1e2')
+          allow(Ai::DuoWorkflows::CodeReview::StartReviewWorker).to receive(:perform_async)
+
+          expect(::Gitlab::Duo::CodeReview).to receive(:dap?).once.and_return(true)
+
+          execute
+        end
+
+        context 'when the diff content has not changed' do
+          it 'does not request a review' do
+            expect(::Ai::DuoWorkflows::CodeReview::CancelReviewService).not_to receive(:new)
+            expect(Ai::DuoWorkflows::CodeReview::StartReviewWorker).not_to receive(:perform_async)
+
+            execute
+          end
+        end
+
+        context 'when a patch id is missing' do
+          it 'requests a review' do
+            merge_request.merge_request_diff.update_column(:patch_id_sha, nil)
+
+            expect(Ai::DuoWorkflows::CodeReview::StartReviewWorker)
+              .to receive(:perform_async).with(merge_request.id, current_user.id)
+
+            execute
+          end
+        end
+
+        context 'when review on push is disabled for the project' do
+          before do
+            allow(project).to receive(:auto_duo_code_review_on_push_enabled).and_return(false)
+          end
+
+          it 'does not request a review' do
+            expect(::Ai::DuoWorkflows::CodeReview::CancelReviewService).not_to receive(:new)
+            expect(Ai::DuoWorkflows::CodeReview::StartReviewWorker).not_to receive(:perform_async)
+
+            execute
+          end
+        end
+
+        context 'when the review uses the classic flow' do
+          before do
+            allow(::Gitlab::Duo::CodeReview).to receive(:dap?).and_return(false)
+            merge_request.merge_request_diff.update_column(:patch_id_sha, 'f1e2d3c4b5a6f1e2d3c4b5a6f1e2d3c4b5a6f1e2')
+          end
+
+          it 'does not request a review' do
+            expect(::Ai::DuoWorkflows::CodeReview::CancelReviewService).not_to receive(:new)
+            expect(Llm::ReviewMergeRequestService).not_to receive(:new)
+
+            execute
+          end
+        end
+
+        context 'when Duo Code Review bot is not a reviewer' do
+          before do
+            merge_request.reviewers = []
+          end
+
+          it 'does not request a review' do
+            expect(::Ai::DuoWorkflows::CodeReview::CancelReviewService).not_to receive(:new)
+            expect(Ai::DuoWorkflows::CodeReview::StartReviewWorker).not_to receive(:perform_async)
+
+            execute
+          end
+        end
+
+        context 'when force pushing to the target branch of a merge request' do
+          let!(:stacked_merge_request) do
+            create(:merge_request,
+              source_project: project,
+              source_branch: 'feature',
+              target_branch: source_branch,
+              target_project: project,
+              reviewers: [duo_code_review_bot])
+          end
+
+          before do
+            stacked_merge_request.merge_request_diff.update_column(
+              :patch_id_sha,
+              'f1e2d3c4b5a6f1e2d3c4b5a6f1e2d3c4b5a6f1e2'
+            )
+
+            allow_next_instance_of(Gitlab::Git::Push) do |push|
+              allow(push).to receive(:force_push?).and_return(true)
+            end
+          end
+
+          it 'does not request a review' do
+            expect(::Ai::DuoWorkflows::CodeReview::CancelReviewService).not_to receive(:new)
+            expect(Ai::DuoWorkflows::CodeReview::StartReviewWorker).not_to receive(:perform_async)
+
+            execute
           end
         end
       end

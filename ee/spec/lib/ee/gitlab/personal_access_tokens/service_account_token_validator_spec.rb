@@ -57,6 +57,37 @@ RSpec.describe ::EE::Gitlab::PersonalAccessTokens::ServiceAccountTokenValidator,
             end
           end
         end
+
+        context 'when provisioned by a group in a billed Organization' do
+          using RSpec::Parameterized::TableSyntax
+
+          let_it_be(:billed_organization) { create(:organization) }
+          let_it_be(:nominated_group) { create(:group, organization: billed_organization) }
+          let_it_be_with_refind(:member_group) { create(:group, organization: billed_organization) }
+
+          let(:user) { create(:user, :service_account, provisioned_by_group: member_group) }
+
+          where(:flag_enabled, :own_subscription_traits, :organization_subscription_traits, :setting, :expected) do
+            true  | [:free]                          | [:premium] | false | false
+            true  | [:free]                          | [:premium] | true  | true
+            false | [:free]                          | [:premium] | false | true
+            true  | [:free]                          | [:expired] | false | true
+            true  | [:ultimate_trial, :active_trial] | [:expired] | false | false
+          end
+
+          with_them do
+            before do
+              stub_feature_flags(organization_billing: flag_enabled ? billed_organization : false)
+              create(:gitlab_subscription, *own_subscription_traits, namespace: member_group)
+              create(:organization_gitlab_subscription, organization: billed_organization,
+                gitlab_subscription: create(:gitlab_subscription, *organization_subscription_traits,
+                  namespace: nominated_group))
+              member_group.namespace_settings.update!(service_access_tokens_expiration_enforced: setting)
+            end
+
+            it { expect(validator.expiry_enforced?).to be(expected) }
+          end
+        end
       end
     end
 

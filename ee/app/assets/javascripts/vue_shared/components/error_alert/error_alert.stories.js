@@ -4,7 +4,7 @@ import ErrorAlert from './error_alert.vue';
 
 export default {
   component: ErrorAlert,
-  title: 'ee/vue_shared/components/error_alert',
+  title: 'ee/vue_shared/components/error_alert/error_alert',
 };
 
 const Template = (args, { argTypes }) => ({

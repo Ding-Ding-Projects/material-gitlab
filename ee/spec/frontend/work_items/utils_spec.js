@@ -4,7 +4,15 @@ import {
   sortStatuses,
   getSortValueEE,
   getSortedWorkItems,
+  isWorkplanEnabled,
+  canCheckImplementCredits,
+  canCheckWorkplanCredits,
+  getWorkplanBillingConfig,
+  getWorkplanFlowState,
+  getWorkplanCreditsProblem,
+  workItemRoadmapPath,
 } from 'ee/work_items/utils';
+import { getChatPanelConfig } from 'ee/ai/utils/chat_panel_config';
 import { STATUS_CATEGORY_VALUE_MAP, HEALTH_STATUS_VALUE_MAP } from 'ee/work_items/constants';
 import {
   HEALTH_STATUS_ASC,
@@ -17,14 +25,25 @@ import {
   WEIGHT_DESC,
   CREATED_ASC,
 } from '~/work_items/list/constants';
-import {
-  WIDGET_TYPE_WEIGHT,
-  WIDGET_TYPE_STATUS,
-  WIDGET_TYPE_HEALTH_STATUS,
-  WIDGET_TYPE_LINKED_ITEMS,
-} from '~/work_items/constants';
 import { getSortValue as getSortValueCE } from '~/work_items/utils';
 import { namespaceWorkItemTypesQueryResponse } from 'jest/work_items/mock_data';
+
+jest.mock('ee/ai/utils/chat_panel_config');
+
+describe('isWorkplanEnabled', () => {
+  describe.each`
+    description                                          | workItem                                                     | expected
+    ${'workItem is undefined'}                           | ${undefined}                                                 | ${false}
+    ${'no agent plan widget or feature'}                 | ${{ features: {} }}                                          | ${false}
+    ${'features.agentPlan without aiPlanningEnabled'}    | ${{ features: { agentPlan: {} } }}                           | ${false}
+    ${'features.agentPlan with aiPlanningEnabled false'} | ${{ features: { agentPlan: { aiPlanningEnabled: false } } }} | ${false}
+    ${'features.agentPlan with aiPlanningEnabled true'}  | ${{ features: { agentPlan: { aiPlanningEnabled: true } } }}  | ${true}
+  `('when $description', ({ workItem, expected }) => {
+    it('returns the expected value', () => {
+      expect(isWorkplanEnabled(workItem)).toBe(expected);
+    });
+  });
+});
 
 describe('getDefaultStateType', () => {
   const mockLifecycle = {
@@ -132,33 +151,53 @@ describe('getStatuses', () => {
       expect.objectContaining({ name: 'Duplicate' }),
     ]);
   });
+
+  describe('ordering within a category', () => {
+    const workItemType = (allowedStatuses) => ({
+      widgetDefinitions: [{ type: 'STATUS', allowedStatuses }],
+    });
+    const inDev = { id: '4', category: 'in_progress', name: 'In dev' };
+    const inReview = { id: '3', category: 'in_progress', name: 'In review' };
+
+    it('follows the lifecycle order', () => {
+      expect(getStatuses([workItemType([inDev, inReview])])).toEqual([inDev, inReview]);
+    });
+
+    it('ranks a status shared by several lifecycles by its first appearance', () => {
+      expect(
+        getStatuses([workItemType([inReview, inDev]), workItemType([inDev, inReview])]),
+      ).toEqual([inReview, inDev]);
+    });
+  });
 });
 
 describe('getSortValueEE', () => {
   it.each`
-    sortKey                 | item                                                                                | expectedValue
-    ${WEIGHT_ASC}           | ${{ widgets: [{ type: WIDGET_TYPE_WEIGHT, weight: 5 }] }}                           | ${5}
-    ${WEIGHT_DESC}          | ${{ widgets: [{ type: WIDGET_TYPE_WEIGHT, weight: 5 }] }}                           | ${5}
-    ${STATUS_ASC}           | ${{ widgets: [{ type: WIDGET_TYPE_STATUS, status: { category: 'in_progress' } }] }} | ${STATUS_CATEGORY_VALUE_MAP.in_progress}
-    ${STATUS_DESC}          | ${{ widgets: [{ type: WIDGET_TYPE_STATUS, status: { category: 'in_progress' } }] }} | ${STATUS_CATEGORY_VALUE_MAP.in_progress}
-    ${HEALTH_STATUS_ASC}    | ${{ widgets: [{ type: WIDGET_TYPE_HEALTH_STATUS, healthStatus: 'onTrack' }] }}      | ${HEALTH_STATUS_VALUE_MAP.onTrack}
-    ${HEALTH_STATUS_DESC}   | ${{ widgets: [{ type: WIDGET_TYPE_HEALTH_STATUS, healthStatus: 'onTrack' }] }}      | ${HEALTH_STATUS_VALUE_MAP.onTrack}
-    ${BLOCKING_ISSUES_ASC}  | ${{ widgets: [{ type: WIDGET_TYPE_LINKED_ITEMS, blockingCount: 3 }] }}              | ${3}
-    ${BLOCKING_ISSUES_DESC} | ${{ widgets: [{ type: WIDGET_TYPE_LINKED_ITEMS, blockingCount: 3 }] }}              | ${3}
+    sortKey                 | item                                                                 | expectedValue
+    ${WEIGHT_ASC}           | ${{ features: { weight: { weight: 5 } } }}                           | ${5}
+    ${WEIGHT_DESC}          | ${{ features: { weight: { weight: 5 } } }}                           | ${5}
+    ${STATUS_ASC}           | ${{ features: { status: { status: { category: 'in_progress' } } } }} | ${STATUS_CATEGORY_VALUE_MAP.in_progress}
+    ${STATUS_DESC}          | ${{ features: { status: { status: { category: 'in_progress' } } } }} | ${STATUS_CATEGORY_VALUE_MAP.in_progress}
+    ${HEALTH_STATUS_ASC}    | ${{ features: { healthStatus: { healthStatus: 'onTrack' } } }}       | ${HEALTH_STATUS_VALUE_MAP.onTrack}
+    ${HEALTH_STATUS_DESC}   | ${{ features: { healthStatus: { healthStatus: 'onTrack' } } }}       | ${HEALTH_STATUS_VALUE_MAP.onTrack}
+    ${BLOCKING_ISSUES_ASC}  | ${{ features: { linkedItems: { blockingCount: 3 } } }}               | ${3}
+    ${BLOCKING_ISSUES_DESC} | ${{ features: { linkedItems: { blockingCount: 3 } } }}               | ${3}
   `('returns expected value for $sortKey', ({ sortKey, item, expectedValue }) => {
     expect(getSortValueEE(item, sortKey)).toBe(expectedValue);
   });
 
-  it.each`
-    sortKey                | item                                                       | description
-    ${WEIGHT_ASC}          | ${{ widgets: [] }}                                         | ${'weight widget is missing'}
-    ${STATUS_ASC}          | ${{ widgets: [] }}                                         | ${'status widget is missing'}
-    ${STATUS_ASC}          | ${{ widgets: [{ type: WIDGET_TYPE_STATUS, status: {} }] }} | ${'status category is missing'}
-    ${HEALTH_STATUS_ASC}   | ${{ widgets: [] }}                                         | ${'health status widget is missing'}
-    ${HEALTH_STATUS_ASC}   | ${{ widgets: [{ type: WIDGET_TYPE_HEALTH_STATUS }] }}      | ${'health status value is missing'}
-    ${BLOCKING_ISSUES_ASC} | ${{ widgets: [] }}                                         | ${'linked items widget is missing'}
-  `('returns null when $description', ({ sortKey, item }) => {
-    expect(getSortValueEE(item, sortKey)).toBeNull();
+  describe.each`
+    sortKey                | item                                        | description
+    ${WEIGHT_ASC}          | ${{ features: {} }}                         | ${'weight widget is missing'}
+    ${STATUS_ASC}          | ${{ features: {} }}                         | ${'status widget is missing'}
+    ${STATUS_ASC}          | ${{ features: { status: { status: {} } } }} | ${'status category is missing'}
+    ${HEALTH_STATUS_ASC}   | ${{ features: {} }}                         | ${'health status widget is missing'}
+    ${HEALTH_STATUS_ASC}   | ${{ features: { healthStatus: {} } }}       | ${'health status value is missing'}
+    ${BLOCKING_ISSUES_ASC} | ${{ features: {} }}                         | ${'linked items widget is missing'}
+  `('when $description', ({ sortKey, item }) => {
+    it('returns null', () => {
+      expect(getSortValueEE(item, sortKey)).toBeNull();
+    });
   });
 
   it('falls back to CE getSortValue for unsupported sort keys', () => {
@@ -171,14 +210,160 @@ describe('getSortValueEE', () => {
 describe('getSortedWorkItems (EE)', () => {
   it('sorts work items by weight ascending and keeps nulls last', () => {
     const items = [
-      { id: 1, widgets: [{ type: WIDGET_TYPE_WEIGHT, weight: null }] },
-      { id: 2, widgets: [{ type: WIDGET_TYPE_WEIGHT, weight: 5 }] },
-      { id: 3, widgets: [{ type: WIDGET_TYPE_WEIGHT, weight: 1 }] },
-      { id: 4, widgets: [] },
+      { id: 1, features: { weight: { weight: null } } },
+      { id: 2, features: { weight: { weight: 5 } } },
+      { id: 3, features: { weight: { weight: 1 } } },
+      { id: 4, features: {} },
     ];
 
     const sorted = getSortedWorkItems(items, WEIGHT_ASC);
 
     expect(sorted.map(({ id }) => id)).toEqual([3, 2, 1, 4]);
+  });
+});
+
+describe('getWorkplanCreditsProblem', () => {
+  describe.each`
+    description                     | credits                                                                                         | expected
+    ${'the check has not resolved'} | ${null}                                                                                         | ${null}
+    ${'credits are available'}      | ${{ gitlabCreditsAvailable: true, gitlabCreditsUnavailableReason: null }}                       | ${null}
+    ${'credits are exhausted'}      | ${{ gitlabCreditsAvailable: false, gitlabCreditsUnavailableReason: null }}                      | ${'exhausted'}
+    ${'no namespace can be billed'} | ${{ gitlabCreditsAvailable: false, gitlabCreditsUnavailableReason: 'NAMESPACE_MISSING' }}       | ${'exhausted'}
+    ${'usage billing is forbidden'} | ${{ gitlabCreditsAvailable: false, gitlabCreditsUnavailableReason: 'USAGE_BILLING_FORBIDDEN' }} | ${'billing_forbidden'}
+  `('when $description', ({ credits, expected }) => {
+    it('returns the expected value', () => {
+      expect(getWorkplanCreditsProblem(credits)).toBe(expected);
+    });
+  });
+});
+
+describe('getWorkplanBillingConfig', () => {
+  it('reads billing data from the Duo panel config', () => {
+    getChatPanelConfig.mockReturnValue({
+      defaultProps: {
+        isTrial: true,
+        isFreeAddonCreditsUser: false,
+        canBuyAddon: true,
+        purchaseCreditsPath: '/purchase',
+        chatTitle: 'ignored',
+      },
+    });
+
+    expect(getWorkplanBillingConfig()).toEqual({
+      isTrial: true,
+      isFreeAddonCreditsUser: false,
+      canBuyAddon: true,
+      purchaseCreditsPath: '/purchase',
+    });
+  });
+
+  describe('when the Duo panel is not on the page', () => {
+    beforeEach(() => {
+      getChatPanelConfig.mockReturnValue(null);
+    });
+
+    it('falls back to no billing data', () => {
+      expect(getWorkplanBillingConfig()).toEqual({
+        isTrial: false,
+        isFreeAddonCreditsUser: false,
+        canBuyAddon: false,
+        purchaseCreditsPath: '',
+      });
+    });
+  });
+});
+
+describe('getWorkplanFlowState', () => {
+  const project = {
+    duoFeaturesEnabled: true,
+    namespace: { id: 'gid://gitlab/Group/1' },
+    duoWorkflowStatusCheck: {
+      remoteFlowsEnabled: true,
+      foundationalFlowsEnabled: true,
+      enabledFoundationalFlows: ['workplan/v1'],
+    },
+  };
+  const buildWorkItem = (generateWorkItemAgentPlan) => ({
+    userPermissions: { generateWorkItemAgentPlan },
+  });
+
+  describe.each`
+    description                                      | data                                                 | expected
+    ${'the user can generate a workplan'}            | ${{ project, workItem: buildWorkItem(true) }}        | ${{ available: true, canStart: true }}
+    ${'the user cannot generate a workplan'}         | ${{ project, workItem: buildWorkItem(false) }}       | ${{ available: true, canStart: false }}
+    ${'the permission is not returned'}              | ${{ project, workItem: buildWorkItem(null) }}        | ${{ available: true, canStart: true }}
+    ${'the work item has no project, as on a group'} | ${{ project: null, workItem: buildWorkItem(false) }} | ${{ available: false, canStart: true }}
+  `('when $description', ({ data, expected }) => {
+    it('returns the expected flow state', () => {
+      expect(getWorkplanFlowState(data)).toMatchObject(expected);
+    });
+  });
+});
+
+describe('getWorkplanFlowState disabledReason', () => {
+  const buildProject = (overrides = {}, flows = ['workplan/v1']) => ({
+    duoFeaturesEnabled: true,
+    duoWorkflowStatusCheck: {
+      remoteFlowsEnabled: true,
+      foundationalFlowsEnabled: true,
+      enabledFoundationalFlows: flows,
+      ...overrides,
+    },
+  });
+
+  describe.each`
+    description               | project                                              | expected
+    ${'the project is ready'} | ${buildProject()}                                    | ${''}
+    ${'there is no project'}  | ${null}                                              | ${'Workplan generation is only available for work items in a project.'}
+    ${'Duo is off'}           | ${{ ...buildProject(), duoFeaturesEnabled: false }}  | ${'GitLab Duo is turned off for this project.'}
+    ${'flows are off'}        | ${buildProject({ remoteFlowsEnabled: false })}       | ${'Flow execution is turned off for this project.'}
+    ${'foundational off'}     | ${buildProject({ foundationalFlowsEnabled: false })} | ${'Foundational flows are turned off for this project.'}
+    ${'workplan flow off'}    | ${buildProject({}, ['developer/v1'])}                | ${'The Generate Workplan flow is turned off for this project. If it was turned on recently, the change might not have reached the project yet.'}
+  `('when $description', ({ project, expected }) => {
+    it('returns the reason', () => {
+      expect(getWorkplanFlowState({ project }).disabledReason).toBe(expected);
+    });
+  });
+});
+
+describe('canCheckWorkplanCredits', () => {
+  const flow = { available: true, canStart: true, namespaceId: 'gid://gitlab/Group/1' };
+
+  describe.each`
+    description                        | workplanFlow                      | expected
+    ${'the flow is not loaded'}        | ${null}                           | ${false}
+    ${'the project is not configured'} | ${{ ...flow, available: false }}  | ${false}
+    ${'the user cannot start a flow'}  | ${{ ...flow, canStart: false }}   | ${false}
+    ${'there is no namespace'}         | ${{ ...flow, namespaceId: null }} | ${false}
+    ${'a flow can start'}              | ${flow}                           | ${true}
+  `('when $description', ({ workplanFlow, expected }) => {
+    it('returns the expected value', () => {
+      expect(canCheckWorkplanCredits(workplanFlow)).toBe(expected);
+    });
+  });
+});
+
+describe('workItemRoadmapPath', () => {
+  it('constructs a path to the roadmap page', () => {
+    expect(workItemRoadmapPath('project/group', '2')).toBe(
+      '/groups/project/group/-/roadmap?epic_iid=2&layout=MONTHS&timeframe_range_type=CURRENT_YEAR',
+    );
+  });
+});
+
+describe('canCheckImplementCredits', () => {
+  const flow = { available: true, canStart: true, namespaceId: 'gid://gitlab/Group/1' };
+
+  describe.each`
+    description                        | workplanFlow                      | expected
+    ${'the flow is not loaded'}        | ${null}                           | ${false}
+    ${'the project is not configured'} | ${{ ...flow, available: false }}  | ${true}
+    ${'the user cannot start a flow'}  | ${{ ...flow, canStart: false }}   | ${true}
+    ${'there is no namespace'}         | ${{ ...flow, namespaceId: null }} | ${false}
+    ${'a flow can start'}              | ${flow}                           | ${true}
+  `('when $description', ({ workplanFlow, expected }) => {
+    it('returns the expected value', () => {
+      expect(canCheckImplementCredits(workplanFlow)).toBe(expected);
+    });
   });
 });

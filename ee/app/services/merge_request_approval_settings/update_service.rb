@@ -68,7 +68,7 @@ module MergeRequestApprovalSettings
     end
 
     def allowed?
-      can?(current_user, :admin_merge_request_approval_settings, container)
+      Ability.allowed?(current_user, :update_merge_request_approval_setting, container)
     end
 
     def log_audit_event(setting)

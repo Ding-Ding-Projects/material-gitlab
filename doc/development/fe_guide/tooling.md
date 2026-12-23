@@ -37,7 +37,7 @@ To check a specific file in the repository with ESLINT, run the following script
 yarn run lint:eslint $PATH_TO_FILE
 ```
 
-To check **all** files in the repository with ESLint, run the following script:
+To check all files in the repository with ESLint, run the following script:
 
 ```shell
 yarn run lint:eslint:all
@@ -45,7 +45,7 @@ yarn run lint:eslint:all
 
 A list of problems found are logged to the console.
 
-To apply automatic ESLint fixes to **all** files in the repository, run the following script:
+To apply automatic ESLint fixes to all files in the repository, run the following script:
 
 ```shell
 yarn run lint:eslint:all:fix
@@ -127,12 +127,67 @@ Once a todo file has been created for a given rule, make sure to plan for the wo
 address those violations. Todo files should be as short lived as possible. If some offenses cannot
 be addressed, switch to inline ignores by [disabling ESLint for a single violation](#disabling-eslint-for-a-single-violation).
 
-When all offending files have been fixed, the todo file should be removed along with the `export`
-statement in `.eslint_todo/index.mjs`.
+The script lints with the full ESLint configuration, so `.graphql` files need a local GraphQL
+schema. If ESLint cannot parse a file, the script keeps the entries for that file, lists the file
+in the output, and exits with an error.
+To generate the schema, run `./scripts/dump_graphql_schema`.
+
+#### Update todo files
+
+After you fix offenses, update every todo file in a single lint pass:
+
+```shell
+node scripts/frontend/generate_eslint_todo_list.mjs --all
+```
+
+The script removes entries for files that no longer exist or no longer violate the rule.
+When no offenses remain for a rule, the script deletes the todo file and its `export` statement in
+`.eslint_todo/index.mjs`.
+
+Use these options to adjust the run:
+
+- `--check`: Do not write anything. Exit with an error if a todo file is outdated.
+- `--concurrency <value>`: Lint with several threads, for example `--concurrency 4` or
+  `--concurrency auto`. Each thread uses about 2 GB of memory. The default is `off`.
+
+A weekly [housekeeper](https://gitlab.com/gitlab-org/gitlab/-/tree/master/gems/gitlab-housekeeper)
+job also runs `--all` and opens a merge request when a todo file changes. To try the job locally
+without opening a merge request, generate the GraphQL schema, then run
+`bundle exec gitlab-housekeeper -d -k Keeps::GenerateEslintTodos`.
+
+### Enable a rule with a grace period
+
+Enabling a rule as `error` can break the default branch, even with an up-to-date todo file.
+Merge trains do not run ESLint. They only check that the MR pipeline is less than 16 hours old.
+An MR whose pipeline ran before the rule was enabled can still merge a new offense in a file that
+is not in the todo file. The full `eslint` job then fails on the default branch and in every
+tier-2 and tier-3 MR pipeline.
+
+To reduce this risk, enable the rule in two merge requests:
+
+1. In the first merge request, enable the rule as `error`, generate its todo file, and add the
+   rule to `.eslint_todo/grace_period_rules.txt`.
+
+   The full `eslint` CI job passes the rules in this file to
+   [`--suppress-rule`](https://eslint.org/docs/latest/use/suppressions), so their offenses
+   do not fail it. In merge request pipelines, the job then lints the changed files without
+   suppressions, so new offenses still fail. Inline `eslint-disable` comments for the rule
+   keep working, and local runs always enforce the rule.
+
+1. In a second merge request, remove the rule from `.eslint_todo/grace_period_rules.txt`.
+   Merge it after the first merge request has been on the default branch for at least 16 hours.
+   Before you merge, rebase, regenerate the todo file, and review any changes to it. Then run a
+   fresh pipeline.
+
+The grace period does not cover every case:
+
+- Use it only for rules that check each file on its own. Linting changed files cannot catch
+  offenses in unchanged files, such as an import that breaks when another file is deleted.
+- Merge requests with the `pipeline::expedited` label skip ESLint.
 
 ### The `no-undef` rule and declaring globals
 
-**Never** disable the `no-undef` rule. Declare globals with `/* global Foo */` instead.
+Never disable the `no-undef` rule. Declare globals with `/* global Foo */` instead.
 
 When declaring multiple globals, always use one `/* global [name] */` line per variable.
 
@@ -146,56 +201,16 @@ When declaring multiple globals, always use one `/* global [name] */` line per v
 /* global jQuery */
 ```
 
-### Deprecating functions with `import/no-deprecated`
+### Deprecating modules and functions
 
-Our `@gitlab/eslint-plugin` Node module contains the [`eslint-plugin-import`](https://gitlab.com/gitlab-org/frontend/eslint-plugin) package.
+To deprecate a module, or to mark code for migration, add an entry to the
+`no-restricted-imports` or `no-restricted-properties` rule in `eslint.config.mjs`.
+Give each entry a `message` that names the replacement and links to the issue that
+tracks the migration. For examples, see the `vuex` and `axios` entries.
 
-We can use the [`import/no-deprecated`](https://github.com/benmosher/eslint-plugin-import/blob/HEAD/docs/rules/no-deprecated.md) rule to deprecate functions using a JSDoc block with a `@deprecated` tag:
-
-```javascript
-/**
- * Convert search query into an object
- *
- * @param {String} query from "document.location.search"
- * @param {Object} options
- * @param {Boolean} options.gatherArrays - gather array values into an Array
- * @returns {Object}
- *
- *For example: "?one=1&two=2" into {one: 1, two: 2}
- * @deprecated Please use `queryToObject` instead. See https://gitlab.com/gitlab-org/gitlab/-/issues/283982 for more information
- */
-export function queryToObject(query, options = {}) {
-  ...
-}
-```
-
-It is strongly encouraged that you:
-
-- Put in an **alternative path for developers** looking to use this function.
-- **Provide a link to the issue** that tracks the migration process.
-
-> [!note]
-> Uses are detected if you import the deprecated function into another file. They are not detected when the function is used in the same file.
-
-Running `$ yarn eslint` after this will give us the list of deprecated usages:
-
-```shell
-$ yarn eslint
-
-./app/assets/javascripts/issuable_form.js
-   9:10  error  Deprecated: Please use `queryToObject` instead. See https://gitlab.com/gitlab-org/gitlab/-/issues/283982 for more information  import/no-deprecated
-  33:23  error  Deprecated: Please use `queryToObject` instead. See https://gitlab.com/gitlab-org/gitlab/-/issues/283982 for more information  import/no-deprecated
-...
-```
-
-Grep for disabled cases of this rule to generate a working list to create issues from, so you can track the effort of removing deprecated uses:
-
-```shell
-$ grep "eslint-disable.*import/no-deprecated" -r .
-
-./app/assets/javascripts/issuable_form.js:import { queryToObject, objectToQuery } from './lib/utils/url_utility'; // eslint-disable-line import/no-deprecate
-./app/assets/javascripts/issuable_form.js:  // eslint-disable-next-line import/no-deprecated
-```
+We do not use the `import-x/no-deprecated` rule. It is turned off because it is
+slow, and it does not report all uses. A `@deprecated` JSDoc tag still shows a
+warning in editors, but ESLint does not report it.
 
 ### `vue/multi-word-component-names` is disabled in my file
 
@@ -216,6 +231,10 @@ We use [`@graphql-eslint/eslint-plugin`](https://www.npmjs.com/package/@graphql-
 to lint GraphQL schema and operations. This plugin requires the entire schema to function properly.
 It is thus recommended to generate an up-to-date dump of the schema when running ESLint locally.
 You can do this by running the `./scripts/dump_graphql_schema` script.
+The script uses Docker to process the schema with Apollo.
+If Docker is not running, the script uses the schema from Rails instead.
+The script also deletes the ESLint cache, so that ESLint checks all `.graphql` files
+against the new schema.
 
 ## Formatting with Prettier
 
@@ -346,7 +365,7 @@ Each provided key gets one of the following verdicts:
 | `REMOVABLE` | Remove it | No component injects the key anywhere, so the provide is dead. |
 | `LIKELY-REMOVABLE` | Remove it, then confirm | Injectors exist, but none are reachable from this provider in the module import graph. Reachability is a heuristic that misses some dynamic imports, so confirm with the component specs or by loading the page. |
 | `IN USE` | Keep it | An injector is reachable from this provider. This result is a possibility of use, not proof, because shared modules can link unrelated components. |
-| `INCONCLUSIVE` | Investigate manually | A dynamic boundary, such as a `Vue.component()` global registration or an unresolved dynamic import, prevents a reliable verdict. |
+| `INCONCLUSIVE` | Investigate manually | Something prevents a reliable verdict: a dynamic boundary (a `Vue.component()` global registration or an unresolved dynamic import), an injector that only exists in a vendored npm package (reachability can't be assessed across `node_modules`), a provider whose `render()` only forwards its default slot (real descendants come from the call site, not this file's imports), or an unreachable injector that shares a directory with the provider (a strong sign the reachability heuristic missed a real relationship). |
 
 To remove a key the script reports as `REMOVABLE` or `LIKELY-REMOVABLE`, work through the layers
 that feed it, and stop at any layer that another consumer still uses:
@@ -364,3 +383,93 @@ that feed it, and stop at any layer that another consumer still uses:
 A removed provide that a descendant still injects throws an `injection not found` error at
 runtime, so load the affected page or run its feature spec to confirm the removal is safe.
 Scope each change to a single provider file.
+
+## Find unused production exports
+
+Shared modules collect exports that nothing uses anymore.
+When the last caller of a helper is removed, the helper and its tests stay behind.
+The `scripts/frontend/check_unused_production_code.mjs` script uses [`knip`](https://knip.dev/) to
+find the exports of a module that no production code uses.
+It also lists the specs that import each export, so you can clean up the tests in the same change.
+
+To check a module or a set of modules, run the script with one or more file paths or globs:
+
+```shell
+node scripts/frontend/check_unused_production_code.mjs <file|glob> [<file|glob>...]
+```
+
+For example, to check a single module and then a whole directory (quote globs so the shell does
+not expand them):
+
+```shell
+node scripts/frontend/check_unused_production_code.mjs app/assets/javascripts/lib/utils/common_utils.js
+
+node scripts/frontend/check_unused_production_code.mjs 'app/assets/javascripts/lib/utils/**/*.{js,vue}'
+```
+
+The script prints the exports that need an action, and the specs that import them.
+Add `--verbose` to also print the exports to keep and their production importers, or `--json` for
+machine-readable output.
+Each export gets one of the following verdicts:
+
+| Verdict    | Action                       | Description |
+|------------|------------------------------|-------------|
+| `remove`   | Delete it and its tests      | No production code uses the export, and the module itself does not use it either. |
+| `unexport` | Remove the `export` keyword  | Only the module itself uses the export. |
+| `keep`     | None                         | Production code uses the export, possibly through a dynamic import or a namespace import. |
+
+After you remove an `export` keyword, update the specs that imported the export.
+They should test the behavior through the exported function that uses it.
+
+Spec usage does not change the verdict: an export that only specs use is still a removal candidate.
+The exception is a test seam, an export whose name ends in `ForTests`.
+A test seam exists for specs, so the script keeps it while a spec uses it.
+
+The script treats the following files as production entry points:
+
+- Every `pages/**/index.js` and `entrypoints/**` file, in both CE and EE.
+- The base entry points in `config/helpers/entry_points.js`.
+- The modules that a webpack alias substitutes for a package, such as
+  `lib/utils/vue3compat/vue.js` for `vue`.
+  The script reports these modules as webpack alias targets and keeps all their exports.
+
+Some exports are used in ways that the script cannot see:
+
+- Code that loads a module through a path in a string.
+- Vuex actions and getters that are dispatched by name.
+
+A finding is a candidate to review, not an error.
+Application code can also land before the feature that uses it, behind a feature flag.
+Before you remove an export, check its history with `git log` and search for open merge requests
+that use it.
+
+The first run takes about 30 seconds.
+Later runs reuse the `knip` cache in `node_modules/.cache/knip-unused-production-code` and take about
+10 seconds.
+The script removes the caches of older configurations, and you can delete the directory at any time.
+A CE module that has an EE override, such as a file that `ee_else_ce` resolves, takes longer,
+because the script also analyzes the FOSS build.
+
+### Find unused GraphQL documents
+
+The script also checks the `.graphql` files in `app/assets/javascripts` and
+`ee/app/assets/javascripts`: queries, mutations, subscriptions, and fragments.
+The script follows the `#import` lines in these files, so a fragment that only an unused query
+imports is also unused.
+
+The script checks a `.graphql` file as a whole, not export by export.
+The script prints a file only when no production entry point reaches the file.
+For each file, the script lists the specs that import the file, and the Ruby specs and fixtures
+that load the file by its path.
+The script lists a Ruby file when the file quotes the full path, or a directory and the rest
+of the path as separate strings.
+For a document in `ee/app/assets/javascripts`, the Ruby file must also pass an `ee:` value other
+than `false`, such as `ee: true` or `ee: Gitlab.ee?`, unless the file quotes the full path.
+Before you delete a file, search for other Ruby files that build its path in a different way.
+Add `--verbose` to also print the files in use and their importers.
+
+To list every unused GraphQL document:
+
+```shell
+node scripts/frontend/check_unused_production_code.mjs '{,ee/}app/assets/javascripts/**/*.graphql'
+```

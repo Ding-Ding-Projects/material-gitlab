@@ -7,28 +7,28 @@ RSpec.describe Gitlab::SlashCommands::IssueClose do
     let(:issue) { create(:issue, project: project) }
     let(:project) { create(:project) }
     let(:user) { issue.author }
-    let(:chat_name) { double(:chat_name, user: user) }
+    let(:chat_name) { instance_double(ChatName, user: user) }
     let(:regex_match) { described_class.match("issue close #{issue.iid}") }
 
-    subject do
+    subject(:execute) do
       described_class.new(project, chat_name).execute(regex_match)
     end
 
     context 'when the user does not have permission' do
-      let(:chat_name) { double(:chat_name, user: create(:user)) }
+      let(:chat_name) { instance_double(ChatName, user: create(:user)) }
 
       it 'does not allow the user to close the issue' do
-        expect(subject[:response_type]).to be(:ephemeral)
-        expect(subject[:text]).to match("not found")
+        expect(execute[:response_type]).to be(:ephemeral)
+        expect(execute[:text]).to match("not found")
         expect(issue.reload).to be_open
       end
     end
 
     context 'the issue exists' do
-      let(:title) { subject[:attachments].first[:title] }
+      let(:title) { execute[:attachments].first[:title] }
 
       it 'closes and returns the issue' do
-        expect(subject[:response_type]).to be(:in_channel)
+        expect(execute[:response_type]).to be(:in_channel)
         expect(issue.reload).to be_closed
         expect(title).to start_with(issue.title)
       end
@@ -37,7 +37,7 @@ RSpec.describe Gitlab::SlashCommands::IssueClose do
         let(:regex_match) { described_class.match("issue close #{issue.to_reference}") }
 
         it 'closes and returns the issue' do
-          expect(subject[:response_type]).to be(:in_channel)
+          expect(execute[:response_type]).to be(:in_channel)
           expect(issue.reload).to be_closed
           expect(title).to start_with(issue.title)
         end
@@ -48,8 +48,8 @@ RSpec.describe Gitlab::SlashCommands::IssueClose do
       let(:regex_match) { described_class.match("issue close 2343242") }
 
       it "returns not found" do
-        expect(subject[:response_type]).to be(:ephemeral)
-        expect(subject[:text]).to match("not found")
+        expect(execute[:response_type]).to be(:ephemeral)
+        expect(execute[:text]).to match("not found")
       end
     end
 
@@ -57,9 +57,9 @@ RSpec.describe Gitlab::SlashCommands::IssueClose do
       let(:issue) { create(:issue, :closed, project: project) }
 
       it 'shows the issue' do
-        expect(subject[:response_type]).to be(:ephemeral)
+        expect(execute[:response_type]).to be(:ephemeral)
         expect(issue.reload).to be_closed
-        expect(subject[:text]).to match("already closed")
+        expect(execute[:text]).to match("already closed")
       end
     end
   end

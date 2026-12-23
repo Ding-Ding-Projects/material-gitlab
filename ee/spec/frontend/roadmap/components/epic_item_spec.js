@@ -18,7 +18,7 @@ import epicChildEpicsQuery from 'ee/roadmap/queries/epic_child_epics.query.graph
 import { DATE_RANGES, PRESET_TYPES } from 'ee/roadmap/constants';
 import { getTimeframeForRangeType } from 'ee/roadmap/utils/roadmap_utils';
 
-import { mockEpic, mockGroupId, mockEpicChildEpicsQueryResponse } from 'ee_jest/roadmap/mock_data';
+import { mockEpic, mockEpicChildEpicsQueryResponse } from 'ee_jest/roadmap/mock_data';
 import { setLocalSettingsInCache } from '../local_cache_helpers';
 
 Vue.use(VueApollo);
@@ -60,9 +60,6 @@ describe('EpicItemComponent', () => {
         epic,
         childLevel: 0,
       },
-      provide: {
-        currentGroupId: mockGroupId,
-      },
       data() {
         return {
           // Arbitrarily set the current date to be in timeframe[1] (2017-12-01)
@@ -73,74 +70,114 @@ describe('EpicItemComponent', () => {
   };
 
   describe('start date', () => {
-    it('returns Epic.startDate when start date is within range', () => {
-      createComponent();
+    describe('when start date is within range', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findEpicItemTimeline().props('startDate')).toBe(mockEpic.startDate);
+      it('returns Epic.startDate', () => {
+        expect(findEpicItemTimeline().props('startDate')).toBe(mockEpic.startDate);
+      });
     });
 
-    it('returns Epic.originalStartDate when start date is out of range', () => {
-      const mockStartDate = new Date(2018, 0, 1);
-      const epic = { ...mockEpic, startDateOutOfRange: true, originalStartDate: mockStartDate };
-      createComponent({ epic });
+    describe('when start date is out of range', () => {
+      let mockStartDate;
 
-      expect(findEpicItemTimeline().props('startDate')).toBe(mockStartDate);
+      beforeEach(() => {
+        mockStartDate = new Date(2018, 0, 1);
+        const epic = { ...mockEpic, startDateOutOfRange: true, originalStartDate: mockStartDate };
+        createComponent({ epic });
+      });
+
+      it('returns Epic.originalStartDate', () => {
+        expect(findEpicItemTimeline().props('startDate')).toBe(mockStartDate);
+      });
     });
   });
 
   describe('end date', () => {
-    it('returns Epic.endDate when end date is within range', () => {
-      createComponent();
+    describe('when end date is within range', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findEpicItemTimeline().props('endDate')).toBe(mockEpic.endDate);
+      it('returns Epic.endDate', () => {
+        expect(findEpicItemTimeline().props('endDate')).toBe(mockEpic.endDate);
+      });
     });
 
-    it('returns Epic.originalEndDate when end date is out of range', () => {
-      const mockEndDate = new Date(2018, 0, 1);
-      const epic = { ...mockEpic, endDateOutOfRange: true, originalEndDate: mockEndDate };
-      createComponent({ epic });
+    describe('when end date is out of range', () => {
+      let mockEndDate;
 
-      expect(findEpicItemTimeline().props('endDate')).toBe(mockEndDate);
+      beforeEach(() => {
+        mockEndDate = new Date(2018, 0, 1);
+        const epic = { ...mockEpic, endDateOutOfRange: true, originalEndDate: mockEndDate };
+        createComponent({ epic });
+      });
+
+      it('returns Epic.originalEndDate', () => {
+        expect(findEpicItemTimeline().props('endDate')).toBe(mockEndDate);
+      });
     });
   });
 
   describe('timeframeString', () => {
-    it('returns timeframe string correctly when both start and end dates are defined', () => {
-      createComponent();
+    describe('when both start and end dates are defined', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findEpicItemDetails().props('timeframeString')).toBe('Nov 10, 2017 – Jun 2, 2018');
+      it('returns timeframe string correctly', () => {
+        expect(findEpicItemDetails().props('timeframeString')).toBe('Nov 10, 2017 – Jun 2, 2018');
+      });
     });
 
-    it('returns timeframe string correctly when no dates are defined', () => {
-      const epic = { ...mockEpic, endDateUndefined: true, startDateUndefined: true };
-      createComponent({ epic });
+    describe('when no dates are defined', () => {
+      beforeEach(() => {
+        const epic = { ...mockEpic, endDateUndefined: true, startDateUndefined: true };
+        createComponent({ epic });
+      });
 
-      expect(findEpicItemDetails().props('timeframeString')).toBe('No start and end date');
+      it('returns timeframe string correctly', () => {
+        expect(findEpicItemDetails().props('timeframeString')).toBe('No start and end date');
+      });
     });
 
-    it('returns timeframe string correctly when only start date is defined', () => {
-      const epic = { ...mockEpic, endDateUndefined: true };
-      createComponent({ epic });
+    describe('when only start date is defined', () => {
+      beforeEach(() => {
+        const epic = { ...mockEpic, endDateUndefined: true };
+        createComponent({ epic });
+      });
 
-      expect(findEpicItemDetails().props('timeframeString')).toBe('Nov 10, 2017 – No end date');
+      it('returns timeframe string correctly', () => {
+        expect(findEpicItemDetails().props('timeframeString')).toBe('Nov 10, 2017 – No end date');
+      });
     });
 
-    it('returns timeframe string correctly when only end date is defined', () => {
-      const epic = { ...mockEpic, startDateUndefined: true };
-      createComponent({ epic });
+    describe('when only end date is defined', () => {
+      beforeEach(() => {
+        const epic = { ...mockEpic, startDateUndefined: true };
+        createComponent({ epic });
+      });
 
-      expect(findEpicItemDetails().props('timeframeString')).toBe('No start date – Jun 2, 2018');
+      it('returns timeframe string correctly', () => {
+        expect(findEpicItemDetails().props('timeframeString')).toBe('No start date – Jun 2, 2018');
+      });
     });
 
-    it('returns timeframe string with hidden year for start date when both start and end dates are from same year', () => {
-      const epic = {
-        ...mockEpic,
-        startDate: new Date(2018, 0, 1),
-        endDate: new Date(2018, 3, 1),
-      };
-      createComponent({ epic });
+    describe('when both start and end dates are from same year', () => {
+      beforeEach(() => {
+        const epic = {
+          ...mockEpic,
+          startDate: new Date(2018, 0, 1),
+          endDate: new Date(2018, 3, 1),
+        };
+        createComponent({ epic });
+      });
 
-      expect(findEpicItemDetails().props('timeframeString')).toBe('Jan 1 – Apr 1, 2018');
+      it('returns timeframe string with hidden year for start date', () => {
+        expect(findEpicItemDetails().props('timeframeString')).toBe('Jan 1 – Apr 1, 2018');
+      });
     });
   });
 
@@ -197,7 +234,7 @@ describe('EpicItemComponent', () => {
         });
       });
 
-      it('passes `isFetchingChildren` prop as true when query is in flight', () => {
+      it('passes `isFetchingChildren` prop as true while query is in flight', () => {
         expect(findEpicItemDetails().props('isFetchingChildren')).toBe(true);
       });
 

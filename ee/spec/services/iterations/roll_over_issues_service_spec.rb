@@ -14,7 +14,7 @@ RSpec.describe Iterations::RollOverIssuesService, feature_category: :team_planni
   let(:from_iteration) { closed_iteration1 }
   let(:to_iteration) { current_iteration }
 
-  subject { execute_service }
+  subject(:service_response) { execute_service }
 
   context 'when from iteration or null iteration or both are nil' do
     context 'when to iteration is nil' do
@@ -65,7 +65,7 @@ RSpec.describe Iterations::RollOverIssuesService, feature_category: :team_planni
         it 'does not triggers note created subscription' do
           expect(GraphqlTriggers).not_to receive(:work_item_note_created)
 
-          subject
+          service_response
         end
       end
     end
@@ -125,7 +125,7 @@ RSpec.describe Iterations::RollOverIssuesService, feature_category: :team_planni
           # 2. for the new current iteration
           expect(GraphqlTriggers).to receive(:work_item_note_created).twice
 
-          subject
+          service_response
         end
       end
     end

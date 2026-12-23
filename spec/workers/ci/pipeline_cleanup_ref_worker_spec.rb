@@ -9,14 +9,14 @@ RSpec.describe Ci::PipelineCleanupRefWorker, :sidekiq_inline, feature_category: 
 
   let(:worker) { described_class.new }
 
-  subject { worker.perform(pipeline.id) }
+  subject(:perform) { worker.perform(pipeline.id) }
 
   it 'does remove persistent ref' do
     expect_next_instance_of(Ci::PersistentRef) do |persistent_ref|
       expect(persistent_ref).to receive(:delete).once
     end
 
-    subject
+    perform
   end
 
   context 'when pipeline is still running' do
@@ -27,7 +27,7 @@ RSpec.describe Ci::PipelineCleanupRefWorker, :sidekiq_inline, feature_category: 
         expect(persistent_ref).not_to receive(:delete)
       end
 
-      subject
+      perform
     end
   end
 
@@ -45,7 +45,7 @@ RSpec.describe Ci::PipelineCleanupRefWorker, :sidekiq_inline, feature_category: 
         method.call(*args, **kwargs, &block)
       end
 
-      subject
+      perform
     end
   end
 
@@ -53,9 +53,9 @@ RSpec.describe Ci::PipelineCleanupRefWorker, :sidekiq_inline, feature_category: 
     let(:lease_key) { "projects/#{pipeline.project_id}/serialized_remove_refs" }
     let!(:lease) { stub_exclusive_lease_taken(lease_key) }
 
-    it 'does not raise error' do
+    it 'raises an error after exhausting lock retries' do
       expect(lease).to receive(:try_obtain).exactly(described_class::LOCK_RETRY + 1).times
-      expect { subject }.to raise_error(Gitlab::ExclusiveLeaseHelpers::FailedToObtainLockError)
+      expect { perform }.to raise_error(Gitlab::ExclusiveLeaseHelpers::FailedToObtainLockError)
     end
   end
 end

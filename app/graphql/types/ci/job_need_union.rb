@@ -7,7 +7,7 @@ module Types
 
       possible_types Types::Ci::JobType, Types::Ci::BuildNeedType
 
-      def self.resolve_type(object, context)
+      def self.resolve_type(object, _context)
         case object
         when ::Ci::BuildNeed
           Types::Ci::BuildNeedType

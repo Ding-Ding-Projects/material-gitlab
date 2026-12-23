@@ -47,6 +47,11 @@ module Security
           rules_diff.updated.any? || actions_changed? || fallback_behavior_changed?
         end
 
+        # @note Approval policy reads and approval rules store the policy index per project.
+        def needs_project_sync_besides_bypass_settings?(approval_policy:)
+          needs_refresh? || needs_rules_refresh? || (approval_policy && policy_index_changed?)
+        end
+
         def needs_complete_rules_refresh?
           return false unless actions_changed?
 
@@ -60,12 +65,31 @@ module Security
           diff.key?(:enabled)
         end
 
+        def policy_index_changed?
+          diff.key?(:policy_index)
+        end
+
         def actions_changed?
           diff.key?(:actions)
         end
 
         def fallback_behavior_changed?
           diff.key?(:fallback_behavior)
+        end
+
+        def bypass_settings_changed?
+          diff.key?(:bypass_settings)
+        end
+
+        # @note Only service accounts and access tokens can be bypassed automatically.
+        def bot_bypass_settings_changed?
+          return false unless bypass_settings_changed?
+
+          from, to = [diff[:bypass_settings].from, diff[:bypass_settings].to].map do |settings|
+            settings.to_h.deep_symbolize_keys.slice(:service_accounts, :access_tokens)
+          end
+
+          from != to
         end
 
         def scope_changed?

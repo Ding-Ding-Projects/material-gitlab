@@ -49,6 +49,17 @@ module WorkItems
           track_internal_events_for_statuses
           init_and_reset_status_data!
         end
+
+        @converted_system_defined_lifecycle = true
+      end
+
+      def converted_system_defined_lifecycle?
+        @converted_system_defined_lifecycle == true
+      end
+
+      # Rows written before the conversion still hold system-defined status ids.
+      def schedule_converted_status_backfill
+        ::WorkItems::Statuses::BackfillConvertedStatusIdsWorker.perform_async(group.id)
       end
 
       def apply_status_changes(statuses_to_process)
@@ -123,9 +134,12 @@ module WorkItems
       end
 
       def update_custom_status!(status, status_params)
-        expire_mappings_from_status(status) if lifecycle.present?
+        update_attributes = status_params.to_h.slice(:name, :description, :color, :category)
+        update_attributes.delete(:category) if update_attributes[:category].blank?
 
-        update_attributes = status_params.to_h.slice(:name, :description, :color)
+        ensure_category_change_is_safe!(status, update_attributes)
+
+        expire_mappings_from_status(status) if lifecycle.present?
 
         status.assign_attributes(update_attributes)
 
@@ -137,11 +151,61 @@ module WorkItems
         status.save!
       end
 
+      def ensure_category_change_is_safe!(status, update_attributes)
+        return unless update_attributes.key?(:category)
+
+        new_category = update_attributes[:category].to_s
+        return if status.category == new_category
+
+        if used_in_other_lifecycle?(status)
+          raise StandardError, format(
+            s_('WorkItem|"%{status_name}" is already in the "%{category}" category. A status keeps ' \
+              'its category in every lifecycle that uses it. To use a different category, create a ' \
+              'status with a different name.'),
+            status_name: status.name,
+            category: status.category.to_s.humanize
+          )
+        end
+
+        return unless crosses_state_unsafely?(status, new_category)
+
+        raise StandardError, format(
+          s_('WorkItem|"%{status_name}" is already in the "%{category}" category. A status that is ' \
+            'in use cannot move between open and closed states. To use a different category, create ' \
+            'a status with a different name.'),
+          status_name: status.name,
+          category: status.category.to_s.humanize
+        )
+      end
+
+      def used_in_other_lifecycle?(status)
+        excluded_lifecycle_id = lifecycle.id if custom_lifecycle?
+        status.used_in_lifecycle_other_than?(excluded_lifecycle_id)
+      end
+
+      def crosses_state_unsafely?(status, new_category)
+        new_state = state_for_category(new_category)
+        return false if new_state.nil? || status.state == new_state
+
+        directly_in_use = lifecycle.present? && status.in_use_in_lifecycle?(lifecycle) &&
+          !status.shielded_by_open_mapping?(group)
+
+        directly_in_use || status.used_as_mapping_target?(group)
+      end
+
+      def state_for_category(category)
+        matching_state, _categories = ::WorkItems::Statuses::SharedConstants::CATEGORIES_STATE.find do |_, categories|
+          categories.include?(category.to_sym)
+        end
+
+        matching_state
+      end
+
       def expire_mappings_from_status(status)
         Statuses::Custom::Mapping.originating_from_status(
           namespace: group,
           status: status,
-          work_item_type: lifecycle.work_item_types(group)
+          work_item_type: lifecycle_work_item_types
         ).where(valid_until: nil).update_all(valid_until: Time.current) # rubocop:disable CodeReuse/ActiveRecord -- query only used here
       end
 
@@ -180,7 +244,10 @@ module WorkItems
         return if status.namespace_id == group.id
         return if lifecycle.present? && status.namespace_id == lifecycle.namespace_id
 
-        raise StandardError, "Status '#{status.name}' doesn't belong to this namespace."
+        raise StandardError, format(
+          s_("WorkItem|Status '%{status_name}' doesn't belong to this namespace."),
+          status_name: status.name
+        )
       end
 
       def validate_status_removal_constraints
@@ -220,9 +287,12 @@ module WorkItems
 
         ensure_mapped_statuses_have_same_state(source_status, target_status)
 
-        lifecycle.work_item_types(group).each do |work_item_type|
-          create_or_update_mapping(source_status, target_status, work_item_type,
-            old_status_role: previous_role_for_status(status_to_remove))
+        lifecycle_work_item_types.each do |work_item_type|
+          # A masked type gets its real connection before its mapping so the
+          # mutation never leaves a mapping without a backing lifecycle row.
+          lifecycle_provider.ensure_connection!(work_item_type)
+
+          create_or_update_mapping(source_status, target_status, work_item_type)
         end
       end
 
@@ -238,8 +308,10 @@ module WorkItems
         if lifecycle_status_ids.include?(target_status.id)
           target_status
         else
-          raise StandardError,
-            "Mapping target status '#{target_status.name}' does not belong to the target lifecycle"
+          raise StandardError, format(
+            s_("WorkItem|Mapping target status '%{status_name}' does not belong to the target lifecycle"),
+            status_name: target_status.name
+          )
         end
       end
 
@@ -257,17 +329,12 @@ module WorkItems
       def ensure_mapped_statuses_have_same_state(source_status, target_status)
         return if source_status.state == target_status.state
 
-        raise StandardError,
-          "Mapping statuses '#{source_status.name}' and '#{target_status.name}' " \
-            "must be of a category of the same state (open/closed)."
-      end
-
-      def previous_role_for_status(status)
-        case status.id
-        when @previous_lifecycle_default_ids[:open] then :open
-        when @previous_lifecycle_default_ids[:closed] then :closed
-        when @previous_lifecycle_default_ids[:duplicate] then :duplicate
-        end
+        raise StandardError, format(
+          s_("WorkItem|Mapping statuses '%{source_status}' and '%{target_status}' " \
+            'must be of a category of the same state (open/closed).'),
+          source_status: source_status.name,
+          target_status: target_status.name
+        )
       end
 
       def destroy_eligible_statuses(statuses)
@@ -279,11 +346,12 @@ module WorkItems
         # rubocop:disable CodeReuse/ActiveRecord -- queries only used here
         status.is_a?(WorkItems::Statuses::Custom::Status) &&
           !Statuses::Custom::LifecycleStatus.exists?(namespace: group, status: status) &&
-          !Statuses::Custom::Mapping.exists?(namespace: group, new_status: status)
+          !status.used_as_mapping_target?(group) &&
+          !status.used_in_mapping?(group)
         # rubocop:enable CodeReuse/ActiveRecord
       end
 
-      def create_or_update_mapping(old_status, new_status, work_item_type, valid_until: nil, old_status_role: nil)
+      def create_or_update_mapping(old_status, new_status, work_item_type, valid_until: nil)
         prevent_mapping_chains(old_status, new_status, work_item_type)
 
         existing_mappings = Statuses::Custom::Mapping.originating_from_status(
@@ -305,8 +373,7 @@ module WorkItems
           new_status_id: new_status.id,
           work_item_type_id: work_item_type.id,
           valid_from: valid_from,
-          valid_until: valid_until,
-          old_status_role: old_status_role
+          valid_until: valid_until
         ).first_or_create!
       end
 
@@ -386,11 +453,13 @@ module WorkItems
                    end
 
           next unless in_use
+          next if find_mapping_for_status(status)
 
-          unless find_mapping_for_status(status)
-            raise StandardError, "Cannot remove status '#{status.name}' from lifecycle " \
-              "because it is in use and no mapping is provided"
-          end
+          raise StandardError, format(
+            s_("WorkItem|Cannot remove status '%{status_name}' from lifecycle " \
+              'because it is in use and no mapping is provided'),
+            status_name: status.name
+          )
         end
       end
 
@@ -406,7 +475,10 @@ module WorkItems
 
         return if find_mapping_for_status(conflicting_status)
 
-        raise StandardError, "Cannot remove default status '#{conflicting_status.name}' without providing a mapping"
+        raise StandardError, format(
+          s_("WorkItem|Cannot remove default status '%{status_name}' without providing a mapping"),
+          status_name: conflicting_status.name
+        )
       end
 
       def update_lifecycle_status_positions!
@@ -485,14 +557,6 @@ module WorkItems
         end
       end
 
-      def record_previous_default_statuses
-        @previous_lifecycle_default_ids = {
-          open: lifecycle.default_open_status_id,
-          closed: lifecycle.default_closed_status_id,
-          duplicate: lifecycle.default_duplicate_status_id
-        }
-      end
-
       def system_defined_status?(status)
         status.is_a?(::WorkItems::Statuses::SystemDefined::Status)
       end
@@ -511,6 +575,18 @@ module WorkItems
         find_by_gid(GlobalID.parse(params[:id]))
       end
       strong_memoize_attr :lifecycle
+
+      # Snapshot taken before any connection is persisted, so a masked type
+      # stays in the list for every status processed in this mutation.
+      def lifecycle_work_item_types
+        lifecycle.work_item_types(group)
+      end
+      strong_memoize_attr :lifecycle_work_item_types
+
+      def lifecycle_provider
+        ::WorkItems::Statuses::Lifecycles::Provider.new(group.id)
+      end
+      strong_memoize_attr :lifecycle_provider
 
       def status_mappings
         params[:status_mappings] || []

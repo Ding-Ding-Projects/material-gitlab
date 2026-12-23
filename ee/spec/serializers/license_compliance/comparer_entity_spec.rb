@@ -2,7 +2,21 @@
 
 require 'spec_helper'
 
-RSpec.describe LicenseCompliance::ComparerEntity do
+RSpec.describe LicenseCompliance::ComparerEntity, feature_category: :software_composition_analysis do
+  let_it_be(:project) { create_default(:project) }
+
+  let_it_be(:base_pipeline) do
+    pipeline = create(:ci_pipeline, :success, project: project)
+    create(:ee_ci_build, :license_scan_v2_1, :success, pipeline: pipeline)
+    pipeline
+  end
+
+  let_it_be(:head_pipeline) do
+    pipeline = create(:ci_pipeline, :success, project: project)
+    create(:ee_ci_build, :success, pipeline: pipeline)
+    pipeline
+  end
+
   let(:entity) do
     described_class.new(
       ::Gitlab::Ci::Reports::LicenseScanning::ReportsComparer.new(
@@ -11,16 +25,6 @@ RSpec.describe LicenseCompliance::ComparerEntity do
       ),
       request: request
     )
-  end
-
-  let_it_be(:project) { create_default(:project, :repository) }
-
-  let_it_be(:base_pipeline) do
-    create(:ci_pipeline, :success, project: project, builds: [create(:ee_ci_build, :license_scan_v2_1, :success)])
-  end
-
-  let_it_be(:head_pipeline) do
-    create(:ci_pipeline, :success, project: project, builds: [create(:ee_ci_build, :success)])
   end
 
   let(:request) { EntityRequest.new(approval_required: false, has_denied_licenses: false) }

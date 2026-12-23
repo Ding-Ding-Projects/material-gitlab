@@ -71,7 +71,7 @@ class ReleasePresenter < Gitlab::View::Presenter::Delegated
   private
 
   def can_read_code?
-    can?(current_user, :read_code, project)
+    Ability.allowed?(current_user, :read_code, project)
   end
 
   def params_for_issues_and_mrs(state: 'opened')
@@ -79,6 +79,6 @@ class ReleasePresenter < Gitlab::View::Presenter::Delegated
   end
 
   def release_edit_page_available?
-    can?(current_user, :update_release, release)
+    Ability.allowed?(current_user, :update_release, release)
   end
 end

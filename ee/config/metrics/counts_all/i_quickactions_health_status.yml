@@ -1,7 +1,7 @@
 ---
 key_path: redis_hll_counters.quickactions.i_quickactions_health_status
 description: Count of unique active users using the `/health_status` quick action
-product_group: project_management
+product_group: work_items
 product_categories:
 - team_planning
 value_type: number

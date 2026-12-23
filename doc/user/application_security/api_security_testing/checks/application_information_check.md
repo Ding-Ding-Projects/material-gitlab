@@ -1,13 +1,13 @@
 ---
 stage: Application Security Testing
 group: Dynamic Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Application information disclosure
 ---
 
 ## Description
 
-Application information disclosure check. This includes information such as version numbers, database error messages, stack traces.
+Application information disclosure check. This includes information such as version numbers, database error messages, and stack traces.
 
 ## Remediation
 
@@ -19,5 +19,5 @@ Software version numbers and verbose error messages (such as ASP.NET version num
 
 ## Links
 
-- [OWASP](https://owasp.org/Top10/A05_2021-Security_Misconfiguration/)
+- [OWASP](https://top10.owasp.org/A05_2021-Security_Misconfiguration/)
 - [CWE](https://cwe.mitre.org/data/definitions/200.html)

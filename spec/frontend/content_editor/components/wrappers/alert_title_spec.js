@@ -43,33 +43,45 @@ describe('content/components/wrappers/alert_title', () => {
     buildEditor();
   });
 
-  it('renders default title when the node is empty', async () => {
-    createWrapper({ content: '', childCount: 0 });
+  describe('when the node is empty', () => {
+    beforeEach(async () => {
+      createWrapper({ content: '', childCount: 0 });
 
-    await emitEditorEvent({ event: 'transaction', tiptapEditor });
-
-    expect(wrapper.find('.markdown-alert-title').text()).toBe(
-      DEFAULT_ALERT_TITLES[ALERT_TYPES.NOTE],
-    );
-  });
-
-  it('does not render default title when the node has content', async () => {
-    createWrapper({ content: 'Custom Title', childCount: 1 });
-
-    await emitEditorEvent({ event: 'transaction', tiptapEditor });
-
-    expect(wrapper.find('.markdown-alert-title').text()).toBe('');
-  });
-
-  it.each(Object.values(ALERT_TYPES))(
-    'updates alert type to %s when parent element has corresponding class',
-    async (alertType) => {
-      createWrapper({ content: '', childCount: 0 }, alertType);
-
-      alert.className = `markdown-alert markdown-alert-${alertType}`;
       await emitEditorEvent({ event: 'transaction', tiptapEditor });
+    });
 
-      expect(wrapper.find('.markdown-alert-title').text()).toBe(DEFAULT_ALERT_TITLES[alertType]);
+    it('renders default title', () => {
+      expect(wrapper.find('.markdown-alert-title').text()).toBe(
+        DEFAULT_ALERT_TITLES[ALERT_TYPES.NOTE],
+      );
+    });
+  });
+
+  describe('when the node has content', () => {
+    beforeEach(async () => {
+      createWrapper({ content: 'Custom Title', childCount: 1 });
+
+      await emitEditorEvent({ event: 'transaction', tiptapEditor });
+    });
+
+    it('does not render default title', () => {
+      expect(wrapper.find('.markdown-alert-title').text()).toBe('');
+    });
+  });
+
+  describe.each(Object.values(ALERT_TYPES))(
+    'when the parent element has the %s alert class',
+    (alertType) => {
+      beforeEach(async () => {
+        createWrapper({ content: '', childCount: 0 }, alertType);
+
+        alert.className = `markdown-alert markdown-alert-${alertType}`;
+        await emitEditorEvent({ event: 'transaction', tiptapEditor });
+      });
+
+      it('updates the alert type', () => {
+        expect(wrapper.find('.markdown-alert-title').text()).toBe(DEFAULT_ALERT_TITLES[alertType]);
+      });
     },
   );
 });

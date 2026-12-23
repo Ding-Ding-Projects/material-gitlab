@@ -4,6 +4,7 @@ module Mutations
   module Ci
     class Lint < BaseMutation
       graphql_name 'CiLint'
+      feature_category :pipeline_composition
 
       description <<~MD
         Linted and processed contents of a CI config.
@@ -40,7 +41,7 @@ module Mutations
         ref ||= project.default_branch
 
         result = ::Gitlab::Ci::Lint
-          .new(project: project, current_user: context[:current_user])
+          .new(project: project, current_user: context[:current_user], surface: :graphql_ci_lint)
           .validate(content, dry_run: dry_run, ref: ref)
 
         {
@@ -48,7 +49,7 @@ module Mutations
           errors: []
         }
       rescue ::Gitlab::Ci::Lint::RateLimitError
-        raise_resource_not_available_error!(_('This endpoint has been requested too many times. Try again later.'))
+        raise_resource_not_available_error!(Gitlab::ApplicationRateLimiter.throttled_error_message)
       rescue GRPC::InvalidArgument => e
         Gitlab::ErrorTracking.track_and_raise_exception(e, ref: ref)
       end

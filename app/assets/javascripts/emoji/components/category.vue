@@ -18,6 +18,16 @@ export default {
       type: Array,
       required: true,
     },
+    activeEmoji: {
+      type: String,
+      required: false,
+      default: '',
+    },
+    idPrefix: {
+      type: String,
+      required: false,
+      default: '',
+    },
   },
   emits: ['appear', 'click'],
   data() {
@@ -52,6 +62,8 @@ export default {
         v-for="(emojiGroup, index) in emojis"
         :key="index"
         :emojis="emojiGroup"
+        :active-emoji="activeEmoji"
+        :id-prefix="idPrefix ? `${idPrefix}-${encodeURIComponent(category)}` : ''"
         :render-group="renderGroup"
         @emoji-click="onClick"
       />

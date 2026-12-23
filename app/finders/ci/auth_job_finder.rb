@@ -14,9 +14,18 @@ module Ci
     NotRunningJobError = Class.new(AuthError)
     ErasedJobError = Class.new(AuthError)
     DeletedProjectError = Class.new(AuthError)
-    ExpiredJobTokenError = Class.new(AuthError)
+
+    class ExpiredJobTokenError < AuthError
+      attr_reader :token_context
+
+      def initialize(message, job:, token_context: {})
+        super(message, job: job)
+        @token_context = token_context
+      end
+    end
 
     MAX_TOKEN_BYTESIZE = ::Gitlab::Auth::AuthFinders::MAX_JOB_TOKEN_SIZE_BYTES
+    EXPIRED_TOKEN_JOB_LOOKUP_GRACE_PERIOD = 30.minutes
 
     def initialize(token:)
       @token = token
@@ -49,15 +58,29 @@ module Ci
     end
 
     def find_job_by_jwt
-      # Intentionally bypass JWT expiration verification to recover the job identity.
-      # Expiration is checked separately via `jwt.expired?`.
+      # Check expiry separately so we can still identify the job for cleanup and logging
+      # after verifying the signature. An expired JWT never authenticates the request.
       jwt = ::Ci::JobToken::Jwt.decode(token, verify_expiration: false)
-      return unless jwt&.job
-
-      raise ExpiredJobTokenError.new('Job token has expired', job: jwt.job) if jwt.expired?
+      return unless jwt
+      return handle_expired_token(jwt) if jwt.expired?
+      return unless jwt.job
 
       link_composite_identity!(jwt)
       jwt.job
+    end
+
+    def handle_expired_token(jwt)
+      # Runner updates can fail a timed-out job promptly after expiry. The grace period
+      # allows two runs of Ci::TimedOutBuilds::DropTimedOutWorker on its default schedule.
+      if Feature.enabled?(:ci_job_token_skip_long_expired_lookup, Feature.current_request)
+        job = jwt.job unless jwt.expired?(at: EXPIRED_TOKEN_JOB_LOOKUP_GRACE_PERIOD.ago)
+      else
+        job = jwt.job
+        return unless job
+      end
+
+      token_context = job ? {} : jwt.job_log_context
+      raise ExpiredJobTokenError.new('Job token has expired', job: job, token_context: token_context)
     end
 
     def link_composite_identity!(jwt)

@@ -231,9 +231,23 @@ RSpec.describe Security::Ingestion::Tasks::IngestVulnerabilities, feature_catego
           expect(latest_transition.detected).to be(true)
         end
 
+        it 'loads only the finding columns needed for the detection transitions' do
+          expect(::Vulnerabilities::DetectionTransitions::InsertService).to receive(:new).at_least(:once)
+            .and_wrap_original do |original, findings, **kwargs|
+              loaded_columns = findings.map { |finding| finding.attribute_names & Vulnerabilities::Finding.column_names }
+              expect(loaded_columns).to all(match_array(%w[id project_id vulnerability_id]))
+
+              original.call(findings, **kwargs)
+            end
+
+          ingest_vulnerabilities
+        end
+
         it 'does not change the state of non-resolved vulnerabilities' do
           expect { ingest_vulnerabilities }.not_to change { existing_vulnerability.reload.state }.from('detected')
         end
+
+        it_behaves_like 'it syncs vulnerabilities with ES', -> { [existing_vulnerability.id] }
       end
 
       context 'when non-resolved vulnerability does not have a detected: false transition' do

@@ -8,10 +8,10 @@ import {
   GlButton,
   GlModalDirective,
 } from '@gitlab/ui';
-// eslint-disable-next-line no-restricted-imports
-import { mapActions, mapState } from 'vuex';
+import { mapActions, mapState } from 'pinia';
 import { __, s__ } from '~/locale';
 import { GROUP_BADGE, PROJECT_BADGE } from '../constants';
+import { useBadgeSettings } from '../store';
 import Badge from './badge.vue';
 
 export default {
@@ -31,11 +31,9 @@ export default {
   i18n: {
     edit: __('Edit'),
     delete: __('Delete'),
-    emptyGroupMessage: s__('Badges|This group has no badges. Add an existing badge or create one.'),
-    emptyProjectMessage: s__('Badges|This project has no badges. Start by adding a new badge.'),
   },
   computed: {
-    ...mapState(['badges', 'pagination', 'isLoading', 'kind']),
+    ...mapState(useBadgeSettings, ['badges', 'pagination', 'isLoading', 'kind']),
     isGroupBadge() {
       return this.kind === GROUP_BADGE;
     },
@@ -44,8 +42,8 @@ export default {
     },
     emptyMessage() {
       return this.isGroupBadge
-        ? this.$options.i18n.emptyGroupMessage
-        : this.$options.i18n.emptyProjectMessage;
+        ? s__('Badges|This group has no badges. Add an existing badge or create one.')
+        : s__('Badges|This project has no badges. Start by adding a new badge.');
     },
     fields() {
       return [
@@ -74,7 +72,7 @@ export default {
     },
   },
   methods: {
-    ...mapActions(['editBadge', 'updateBadgeInModal', 'loadBadges']),
+    ...mapActions(useBadgeSettings, ['editBadge', 'updateBadgeInModal', 'loadBadges']),
     badgeKindText(item) {
       if (item.kind === PROJECT_BADGE) {
         return s__('Badges|Project Badge');

@@ -1,7 +1,7 @@
 ---
 stage: Growth
 group: Acquisition
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Start an Ultimate trial on GitLab.com or GitLab Self-Managed.
 title: Ultimate trials
 ---
@@ -30,17 +30,28 @@ Prerequisites:
 - For GitLab Self-Managed, you must have GitLab 18.9 or later.
 - For GitLab.com, your trial must start after February 10, 2026.
 
-If you're on the Free tier and you start an Ultimate trial, your trial includes 24 [GitLab credits](gitlab_credits.md#included-credits) per user.
+If you're on the Free tier and you start an Ultimate trial, your trial includes 16 [GitLab credits](gitlab_credits.md#included-credits) per user.
 You can use credits to test GitLab Duo Agent Platform features.
 
-For GitLab.com, if you have already [purchased a Monthly Commitment Pool](gitlab_credits.md#for-the-free-tier), you are not allocated additional credits for the trial period.
+> [!note]
+> Some frontier models are not included in GitLab Duo Agent Platform trials.
+> To use a frontier model, you can [buy GitLab Credits](gitlab_credits.md#buy-gitlab-credits).
+> Alternatively, you can [select another available model](../user/duo_agent_platform/model_selection.md#select-a-model-for-a-feature).
+
+For GitLab.com, if you have already [purchased a monthly commitment pool](gitlab_credits.md#for-the-free-tier), you are not allocated additional credits for the trial period.
 Credits used during the trial period are deducted from the pool.
 
 Credits are valid for the duration of the trial (30 days). Unused credits do not carry over if you buy a subscription, or when your trial ends.
 If you use all included credits before your trial ends, you cannot get more credits.
 
-If you have not set a [default GitLab Duo namespace](../user/profile/preferences.md#set-a-default-gitlab-duo-namespace), you cannot use AI features that require proxy endpoint use during your trial.
-This includes external agents and direct `/v1/proxy` API calls (for example, CLIs, IDEs, or custom scripts calling the proxy with a GitLab token). This restriction does not affect Agentic Chat, or custom and foundational agents and flows.
+AI features that route through the AI Gateway proxy endpoints are not available on Ultimate trials.
+The proxy endpoints are available only on paid Premium or Ultimate subscriptions.
+AI features that require proxy endpoint include external agents (for example, GitLab-managed Claude Code and Codex agents) and direct `/v1/proxy` API calls made from CLIs, IDEs, or custom scripts that authenticate with a GitLab token through `POST /api/v4/ai/third_party_agents/direct_access`.
+
+Proxy requests from a trial namespace are rejected by the AI Gateway with an HTTP `402` response and an `insufficient_credits` or `USAGE_QUOTA_EXCEEDED` error code.
+This response is expected on trials and does not indicate a problem with credit provisioning.
+This response applies regardless of whether a [default GitLab Duo namespace](../user/profile/preferences.md#set-a-default-gitlab-duo-namespace) is set, whether GitLab Credits are still available on the trial, or which model is requested.
+This restriction does not affect Agentic Chat, and custom and foundational agents and flows. These features use the GitLab Duo Workflow Service rather than the AI Gateway proxy, and consume trial credits.
 
 If you already started or completed a trial that did not include credits, you can start a new trial:
 
@@ -91,7 +102,7 @@ To start a trial for GitLab Self-Managed, complete a form to receive a trial lic
 Prerequisites:
 
 - You must have a GitLab Self-Managed instance [installed](../install/_index.md) and configured.
-- Your instance must be able to [synchronize your subscription data](manage_subscription.md#subscription-data-synchronization) with GitLab.
+- Your instance must [synchronize your subscription data](manage_subscription.md#subscription-data-synchronization) with GitLab.
 - You must be an administrator.
 
 To start a trial:

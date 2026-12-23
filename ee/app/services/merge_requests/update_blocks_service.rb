@@ -2,7 +2,6 @@
 
 module MergeRequests
   class UpdateBlocksService
-    include ::Gitlab::Allowable
     include ::Gitlab::Utils::StrongMemoize
 
     class << self
@@ -24,7 +23,7 @@ module MergeRequests
 
       DeclarativePolicy.user_scope do
         @visible_blocks, @hidden_blocks = merge_request.blocks_as_blockee.partition do |block|
-          can?(current_user, :read_merge_request, block.blocking_merge_request)
+          Ability.allowed?(current_user, :read_merge_request, block.blocking_merge_request)
         end
       end
     end
@@ -86,11 +85,11 @@ module MergeRequests
     attr_reader :visible_blocks, :hidden_blocks
 
     def update?
-      params.fetch(:update, false)
+      Gitlab::Utils.to_boolean(params[:update], default: false)
     end
 
     def remove_hidden?
-      params.fetch(:remove_hidden, false)
+      Gitlab::Utils.to_boolean(params[:remove_hidden], default: false)
     end
 
     def references

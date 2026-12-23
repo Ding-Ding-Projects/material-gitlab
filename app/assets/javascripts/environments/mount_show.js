@@ -1,17 +1,17 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import VueRouter from 'vue-router';
-import { GlToast } from '@gitlab/ui';
 import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
 import { removeLastSlashInUrlPath } from '~/lib/utils/url_utility';
 import { injectVueAppBreadcrumbs } from '~/lib/utils/breadcrumbs';
+import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
+import SpaRouterView from '~/vue_shared/spa/components/router_view.vue';
 import EnvironmentBreadcrumbs from './environment_details/environment_breadcrumbs.vue';
 import EnvironmentsDetailHeader from './components/environments_detail_header.vue';
 import { apolloProvider as createApolloProvider } from './graphql/client';
 import { ROUTE_NAME_LOGS, ROUTE_NAME_ENVIRONMENT_DETAILS } from './constants';
 
 Vue.use(VueApollo);
-Vue.use(GlToast);
 
 const apolloProvider = createApolloProvider();
 
@@ -20,44 +20,36 @@ export const initHeader = () => {
   const container = document.getElementById('environments-detail-view');
   const dataset = convertObjectPropsToCamelCase(JSON.parse(container.dataset.details));
 
-  return new Vue({
+  return initVueApp({
     el,
     name: 'EnvironmentsDetailHeaderRoot',
     apolloProvider,
     provide: {
       projectFullPath: dataset.projectFullPath,
     },
-    data() {
-      const environment = {
+    component: EnvironmentsDetailHeader,
+    props: {
+      environment: {
         name: dataset.name,
         id: Number(dataset.id),
         externalUrl: dataset.externalUrl,
         isAvailable: dataset.isEnvironmentAvailable,
+        state: dataset.state,
+        hasStopAction: dataset.hasStopAction,
         hasTerminals: dataset.hasTerminals,
         autoStopAt: dataset.autoStopAt,
         onSingleEnvironmentPage: true,
         stopPath: dataset.environmentStopPath,
         deletePath: dataset.environmentDeletePath,
         descriptionHtml: dataset.descriptionHtml,
-      };
-
-      return {
-        environment,
-      };
-    },
-    render(createElement) {
-      return createElement(EnvironmentsDetailHeader, {
-        props: {
-          environment: this.environment,
-          canDestroyEnvironment: dataset.canDestroyEnvironment,
-          canUpdateEnvironment: dataset.canUpdateEnvironment,
-          canStopEnvironment: dataset.canStopEnvironment,
-          canAdminEnvironment: dataset.canAdminEnvironment,
-          cancelAutoStopPath: dataset.environmentCancelAutoStopPath,
-          terminalPath: dataset.environmentTerminalPath,
-          updatePath: dataset.environmentEditPath,
-        },
-      });
+      },
+      canDestroyEnvironment: dataset.canDestroyEnvironment,
+      canUpdateEnvironment: dataset.canUpdateEnvironment,
+      canStopEnvironment: dataset.canStopEnvironment,
+      canCreateEnvironmentTerminal: dataset.canCreateEnvironmentTerminal,
+      cancelAutoStopPath: dataset.environmentCancelAutoStopPath,
+      terminalPath: dataset.environmentTerminalPath,
+      updatePath: dataset.environmentEditPath,
     },
   });
 };
@@ -113,7 +105,7 @@ export const initPage = async () => {
 
   injectVueAppBreadcrumbs(router, EnvironmentBreadcrumbs);
 
-  return new Vue({
+  return initVueApp({
     el,
     name: 'EnvironmentsRouterViewRoot',
     apolloProvider,
@@ -123,8 +115,6 @@ export const initPage = async () => {
       graphqlEtagKey: dataSet.graphqlEtagKey,
       kasTunnelUrl: removeLastSlashInUrlPath(dataElement.dataset.kasTunnelUrl),
     },
-    render(createElement) {
-      return createElement('router-view');
-    },
+    component: SpaRouterView,
   });
 };

@@ -7,7 +7,6 @@ RSpec.describe 'User edits On-demand Scan', feature_category: :dynamic_applicati
   let_it_be(:project) { create(:project, :repository, developers: user) }
   let_it_be(:dast_profile) { create(:dast_profile, project: project, branch_name: project.default_branch) }
 
-  let(:on_demand_scans_path) { project_on_demand_scans_path(project) }
   let(:edit_on_demand_scan_path) { edit_project_on_demand_scan_path(project, dast_profile) }
 
   before do

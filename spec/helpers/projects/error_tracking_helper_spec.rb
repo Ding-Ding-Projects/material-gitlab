@@ -19,10 +19,7 @@ RSpec.describe Projects::ErrorTrackingHelper do
     end
 
     before do
-      allow(helper)
-        .to receive(:can?)
-        .with(current_user, :admin_operations, project)
-        .and_return(can_enable_error_tracking)
+      stub_ability(current_user, project, update_error_tracking_setting: can_enable_error_tracking)
     end
 
     context 'without error_tracking_setting' do

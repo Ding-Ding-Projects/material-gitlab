@@ -35,7 +35,7 @@ RSpec.describe Banzai::Filter::AudioLinkFilter, feature_category: :markdown do
     end
   end
 
-  shared_examples 'an unchanged element' do |ext|
+  shared_examples 'an unchanged element' do
     it 'leaves the document unchanged' do
       element = filter(link_to_image(src)).children.first
 
@@ -53,6 +53,25 @@ RSpec.describe Banzai::Filter::AudioLinkFilter, feature_category: :markdown do
       it_behaves_like 'an audio element' do
         let(:src) { "/path/audio.#{ext.upcase}" }
       end
+    end
+  end
+
+  context 'when the element has a controlslist attribute' do
+    Gitlab::FileTypeDetection::SAFE_AUDIO_EXT.each do |ext|
+      it "adds controlslist to the #{ext} audio tag" do
+        image = %(<img src="/path/audio.#{ext}" controlslist="nodownload"/>)
+        audio = filter(image).at_css('audio')
+
+        expect(audio['controlslist']).to eq 'nodownload'
+      end
+    end
+  end
+
+  context 'when the element has no controlslist attribute' do
+    it 'does not add controlslist to the audio tag' do
+      audio = filter(link_to_image('/path/audio.mp3')).at_css('audio')
+
+      expect(audio['controlslist']).to be_nil
     end
   end
 

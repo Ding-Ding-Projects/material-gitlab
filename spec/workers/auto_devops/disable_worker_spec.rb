@@ -8,7 +8,7 @@ RSpec.describe AutoDevops::DisableWorker, '#perform', feature_category: :auto_de
   let(:auto_devops) { project.auto_devops }
   let(:pipeline) { create(:ci_pipeline, :failed, :auto_devops_source, project: project, user: user) }
 
-  subject { described_class.new }
+  subject(:worker) { described_class.new }
 
   before do
     stub_application_setting(auto_devops_enabled: true)
@@ -16,7 +16,7 @@ RSpec.describe AutoDevops::DisableWorker, '#perform', feature_category: :auto_de
   end
 
   it 'disables auto devops for project' do
-    subject.perform(pipeline.id)
+    worker.perform(pipeline.id)
 
     expect(auto_devops.reload.enabled).to be(false)
   end
@@ -29,7 +29,7 @@ RSpec.describe AutoDevops::DisableWorker, '#perform', feature_category: :auto_de
     it 'sends an email to pipeline user and project owner(s)' do
       expect(NotificationService).to receive_message_chain(:new, :autodevops_disabled).with(pipeline, [user.email, owner.email])
 
-      subject.perform(pipeline.id)
+      worker.perform(pipeline.id)
     end
   end
 
@@ -40,7 +40,7 @@ RSpec.describe AutoDevops::DisableWorker, '#perform', feature_category: :auto_de
     it 'sends an email to pipeline user' do
       expect(NotificationService).to receive_message_chain(:new, :autodevops_disabled).with(pipeline, [user.email])
 
-      subject.perform(pipeline.id)
+      worker.perform(pipeline.id)
     end
   end
 
@@ -52,7 +52,7 @@ RSpec.describe AutoDevops::DisableWorker, '#perform', feature_category: :auto_de
     it 'does not send an email' do
       expect(NotificationService).not_to receive(:new)
 
-      subject.perform(pipeline.id)
+      worker.perform(pipeline.id)
     end
   end
 
@@ -67,7 +67,7 @@ RSpec.describe AutoDevops::DisableWorker, '#perform', feature_category: :auto_de
       )
       expect(NotificationService).not_to receive(:new)
 
-      subject.perform(non_existing_pipeline_id)
+      worker.perform(non_existing_pipeline_id)
 
       expect(auto_devops.reload.enabled).to be_nil
     end

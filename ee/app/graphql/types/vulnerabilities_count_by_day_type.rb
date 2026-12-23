@@ -6,6 +6,8 @@ module Types
     graphql_name 'VulnerabilitiesCountByDay'
     description 'Represents the count of vulnerabilities by severity on a particular day. This data is retained for 365 days'
 
+    authorize_granular_token parent_authorizes: :read_security_dashboard
+
     field :date, GraphQL::Types::ISO8601Date, null: false, description: 'Date for the count.'
 
     field :total,
@@ -20,4 +22,5 @@ module Types
         description: "Total number of vulnerabilities on a particular day with #{severity} severity"
     end
   end
+  # rubocop: enable Graphql/AuthorizeTypes
 end

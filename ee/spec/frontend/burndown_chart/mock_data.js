@@ -34,37 +34,21 @@ export const day4 = {
   scopeWeight: 22,
 };
 
-export const legacyBurndownEvents = [
-  {
-    action: 'created',
-    created_at: day1.date,
-    weight: 2,
-  },
-  {
-    action: 'created',
-    created_at: day2.date,
-    weight: 1,
-  },
-  {
-    action: 'created',
-    created_at: day3.date,
-    weight: 1,
-  },
-  {
-    action: 'closed',
-    created_at: day4.date,
-    weight: 2,
-  },
-];
+export const reportError = {
+  __typename: 'TimeboxReportError',
+  code: 'TOO_MANY_EVENTS',
+  message: 'Burnup chart could not be generated due to too many events',
+};
 
-export const getBurnupQueryIterationSuccess = (days) => ({
+const getBurnupQueryResponse = (parent, days, error) => ({
   data: {
-    iteration: {
-      __typename: 'Iteration',
-      id: 'gid://gitlab/Iteration/139072',
+    [parent]: {
+      __typename: parent === 'iteration' ? 'Iteration' : 'Milestone',
+      id: `gid://gitlab/${parent === 'iteration' ? 'Iteration' : 'Milestone'}/139072`,
       title: null,
       report: {
         __typename: 'TimeboxReport',
+        error,
         burnupTimeSeries: days,
         stats: {
           __typename: 'TimeReportStats',
@@ -76,3 +60,9 @@ export const getBurnupQueryIterationSuccess = (days) => ({
     },
   },
 });
+
+export const getBurnupQueryIterationSuccess = (days, error = null) =>
+  getBurnupQueryResponse('iteration', days, error);
+
+export const getBurnupQueryMilestoneSuccess = (days, error = null) =>
+  getBurnupQueryResponse('milestone', days, error);

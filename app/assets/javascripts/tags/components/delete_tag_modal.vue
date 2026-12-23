@@ -1,8 +1,7 @@
 <script>
-import { GlButton, GlFormInput, GlModal, GlSprintf } from '@gitlab/ui';
-import { parseBoolean } from '~/lib/utils/common_utils';
+import { GlButton, GlFormGroup, GlFormInput, GlModal, GlSprintf } from '@gitlab/ui';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import csrf from '~/lib/utils/csrf';
-import { sprintf } from '~/locale';
 import eventHub from '../event_hub';
 import { I18N_DELETE_TAG_MODAL } from '../constants';
 
@@ -12,6 +11,7 @@ export default {
   components: {
     GlModal,
     GlButton,
+    GlFormGroup,
     GlFormInput,
     GlSprintf,
   },
@@ -26,23 +26,14 @@ export default {
   },
   computed: {
     title() {
-      const modalTitle = this.isProtected
+      return this.isProtected
         ? this.$options.i18n.modalTitleProtectedTag
         : this.$options.i18n.modalTitle;
-
-      return sprintf(modalTitle, { tagName: this.tagName });
     },
     message() {
-      const modalMessage = this.isProtected
+      return this.isProtected
         ? this.$options.i18n.modalMessageProtectedTag
         : this.$options.i18n.modalMessage;
-
-      return sprintf(modalMessage, { tagName: this.tagName });
-    },
-    confirmationText() {
-      return sprintf(this.$options.i18n.confirmationText, {
-        tagName: this.tagName,
-      });
     },
     buttonText() {
       return this.isProtected
@@ -62,7 +53,7 @@ export default {
       btn.addEventListener('click', this.deleteTagBtnListener.bind(this, btn));
     }
   },
-  destroyed() {
+  unmounted() {
     eventHub.$off('openModal', this.openModal);
     for (const btn of document.querySelectorAll('.js-delete-tag-button')) {
       btn.removeEventListener('click', this.deleteTagBtnListener.bind(this, btn));
@@ -98,42 +89,33 @@ export default {
 
 <template>
   <gl-modal ref="modal" size="sm" :modal-id="modalId" :title="title">
-    <div data-testid="modal-message">
+    <p data-testid="modal-message">
       <gl-sprintf :message="message">
-        <template #strong="{ content }">
-          <strong> {{ content }} </strong>
-        </template>
-      </gl-sprintf>
-    </div>
-    <p class="gl-mt-4">
-      <gl-sprintf :message="confirmationText">
-        <template #strong="{ content }">
+        <template #tagName>
           <strong>
-            {{ content }}
+            <code class="gl-whitespace-pre-wrap">{{ tagName }}</code>
           </strong>
         </template>
       </gl-sprintf>
     </p>
 
     <form ref="form" :action="path" method="post" @submit.prevent="submitForm">
-      <div v-if="isProtected" class="gl-mt-4">
-        <p>
+      <gl-form-group v-if="isProtected" label-for="delete-tag-input">
+        <template #label>
           <gl-sprintf :message="$options.i18n.confirmationTextProtectedTag">
-            <template #strong="{ content }">
-              {{ content }}
+            <template #phrase>
+              <code class="gl-whitespace-pre-wrap">{{ tagName }}</code>
             </template>
           </gl-sprintf>
-          <code> {{ tagName }} </code>
-          <gl-form-input
-            v-model="enteredTagName"
-            name="delete_tag_input"
-            type="text"
-            class="gl-mt-4"
-            aria-labelledby="input-label"
-            autocomplete="off"
-          />
-        </p>
-      </div>
+        </template>
+        <gl-form-input
+          id="delete-tag-input"
+          v-model="enteredTagName"
+          name="delete_tag_input"
+          type="text"
+          autocomplete="off"
+        />
+      </gl-form-group>
 
       <input ref="method" type="hidden" name="_method" value="delete" />
       <input :value="$options.csrf.token" type="hidden" name="authenticity_token" />

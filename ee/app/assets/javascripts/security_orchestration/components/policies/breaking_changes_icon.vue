@@ -1,11 +1,7 @@
 <script>
 import { GlIcon, GlLink, GlPopover, GlSprintf } from '@gitlab/ui';
-import { s__ } from '~/locale';
 
 export default {
-  i18n: {
-    title: s__('SecurityOrchestration|Policy is invalid'),
-  },
   name: 'BreakingChangesIcon',
   components: {
     GlIcon,
@@ -43,7 +39,11 @@ export default {
 
 <template>
   <div>
-    <gl-popover :title="$options.i18n.title" :target="id" show-close-button>
+    <gl-popover
+      :title="s__('SecurityOrchestration|Policy is invalid')"
+      :target="id"
+      show-close-button
+    >
       <template v-if="hasMultipleViolations">
         <ul class="gl-pl-5">
           <li

@@ -34,8 +34,11 @@ namespace :jira_connect do
   resources :installations, only: [:index] do
     collection do
       put :update
+      post :register
     end
   end
+
+  resource :session, only: [:create]
 
   resources :oauth_callbacks, only: [:index]
   resource :oauth_application_id, only: [:show]

@@ -8,14 +8,14 @@ RSpec.describe Environments::ScheduleToDeleteReviewAppsService, feature_category
   let_it_be(:maintainer) { create(:user) }
   let_it_be(:developer)  { create(:user) }
   let_it_be(:reporter)   { create(:user) }
-  let_it_be(:project)    { create(:project, :repository, :private, namespace: maintainer.namespace, maintainers: maintainer, developers: developer, reporters: reporter) }
+  let_it_be(:project)    { create(:project, :small_repo, :private, namespace: maintainer.namespace, maintainers: maintainer, developers: developer, reporters: reporter) }
 
   let(:service)      { described_class.new(project, current_user, before: 30.days.ago, dry_run: dry_run) }
   let(:dry_run)      { false }
   let(:current_user) { maintainer }
 
   describe "#execute" do
-    subject { service.execute }
+    subject(:execute) { service.execute }
 
     shared_examples "can schedule for deletion" do
       let_it_be_with_reload(:old_stopped_review_env) { create(:environment, :with_review_app, :stopped, created_at: 31.days.ago, project: project) }
@@ -35,9 +35,9 @@ RSpec.describe Environments::ScheduleToDeleteReviewAppsService, feature_category
         end
 
         it "marks the correct environment as scheduled_entries" do
-          expect(subject.success?).to be_truthy
-          expect(subject.scheduled_entries).to contain_exactly(old_stopped_review_env)
-          expect(subject.unprocessable_entries).to be_empty
+          expect(execute.success?).to be_truthy
+          expect(execute.scheduled_entries).to contain_exactly(old_stopped_review_env)
+          expect(execute.unprocessable_entries).to be_empty
 
           old_stopped_review_env.reload
           new_stopped_review_env.reload
@@ -61,9 +61,9 @@ RSpec.describe Environments::ScheduleToDeleteReviewAppsService, feature_category
         let(:dry_run) { true }
 
         it "returns the same but doesn't update the record" do
-          expect(subject.success?).to be_truthy
-          expect(subject.scheduled_entries).to contain_exactly(old_stopped_review_env)
-          expect(subject.unprocessable_entries).to be_empty
+          expect(execute.success?).to be_truthy
+          expect(execute.scheduled_entries).to contain_exactly(old_stopped_review_env)
+          expect(execute.unprocessable_entries).to be_empty
 
           old_stopped_review_env.reload
           new_stopped_review_env.reload
@@ -83,6 +83,18 @@ RSpec.describe Environments::ScheduleToDeleteReviewAppsService, feature_category
         end
       end
 
+      context "when the user cannot delete one of the environments" do
+        before do
+          stub_ability(current_user, old_stopped_review_env, delete_environment: false)
+        end
+
+        it "returns it as unprocessable" do
+          expect(execute.status).to eq(:bad_request)
+          expect(execute.unprocessable_entries).to contain_exactly(old_stopped_review_env)
+          expect(old_stopped_review_env.reload.auto_delete_at).to be_nil
+        end
+      end
+
       describe "execution in parallel" do
         before do
           stub_exclusive_lease_taken(service.send(:key))
@@ -91,8 +103,8 @@ RSpec.describe Environments::ScheduleToDeleteReviewAppsService, feature_category
         it "does not execute unsafe_mark_scheduled_entries_environments" do
           expect(service).not_to receive(:unsafe_mark_scheduled_entries_environments)
 
-          expect(subject.success?).to be_falsey
-          expect(subject.status).to eq(:conflict)
+          expect(execute.success?).to be_falsey
+          expect(execute.status).to eq(:conflict)
         end
       end
     end
@@ -115,11 +127,11 @@ RSpec.describe Environments::ScheduleToDeleteReviewAppsService, feature_category
       it "fails to delete environments" do
         old_stopped_review_env = create(:environment, :with_review_app, :stopped, created_at: 31.days.ago, project: project)
 
-        expect(subject.success?).to be_falsey
+        expect(execute.success?).to be_falsey
 
         # Both of these should be empty as we fail before testing them
-        expect(subject.scheduled_entries).to be_empty
-        expect(subject.unprocessable_entries).to be_empty
+        expect(execute.scheduled_entries).to be_empty
+        expect(execute.unprocessable_entries).to be_empty
 
         old_stopped_review_env.reload
 

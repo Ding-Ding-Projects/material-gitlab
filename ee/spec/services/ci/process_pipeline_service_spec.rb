@@ -4,11 +4,11 @@ require 'spec_helper'
 
 RSpec.describe Ci::ProcessPipelineService, '#execute', feature_category: :continuous_integration do
   let_it_be(:user) { create(:user) }
-  let_it_be(:project) { create(:project, :repository, maintainers: user) }
-  let_it_be_with_reload(:downstream) { create(:project, :repository, developers: user) }
+  let_it_be(:project) { create(:project, :small_repo, maintainers: user) }
+  let_it_be_with_reload(:downstream) { create(:project, :small_repo, developers: user) }
 
   let_it_be(:pipeline) do
-    create(:ci_empty_pipeline, ref: 'master', project: project, user: user)
+    create(:ci_pipeline, ref: 'master', project: project, user: user)
   end
 
   let_it_be(:build_stage) { create(:ci_stage, name: 'build', pipeline: pipeline, position: 0) }
@@ -53,7 +53,7 @@ RSpec.describe Ci::ProcessPipelineService, '#execute', feature_category: :contin
       .where(name: expected.map(&:first))
       .pluck(:name, :status)
 
-    expect(statuses).to contain_exactly(*expected)
+    expect(statuses).to match_array(expected)
   end
 
   def update_build_status(name, status)

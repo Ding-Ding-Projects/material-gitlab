@@ -5,6 +5,8 @@ module Namespaces
     include Gitlab::Utils::StrongMemoize
 
     EXPIRATION_TIME = 8.hours
+    FAILURE_EXPIRATION_TIME = 5.minutes
+    FAIL_FAST_REQUEST_OPTIONS = { timeout: 1.second, max_retries: 0 }.freeze
 
     def initialize(params = {})
       @params = params
@@ -52,12 +54,14 @@ module Namespaces
     end
 
     def eligible_plans
-      [no_subscription_plan_name, *::Plan::PLANS_ELIGIBLE_FOR_TRIAL]
+      [no_subscription_plan_name, *::GitlabSubscriptions::SystemDefined::Plan::PLANS_ELIGIBLE_FOR_TRIAL]
     end
 
     def find_eligible_namespace_ids
-      if cache_exists?
-        cached_eligible_namespace_ids
+      entries = read_cached_entries
+
+      if namespace_ids.all? { |id| cached_or_recently_failed?(entries, id) }
+        cached_eligible_namespace_ids(entries)
       else
         cache_eligible_namespace_ids
       end
@@ -71,13 +75,23 @@ module Namespaces
       "namespaces:eligible_trials:#{id}"
     end
 
+    def failure_cache_key(id)
+      "namespaces:eligible_trials:failed:#{id}"
+    end
+
     def cache_keys
       namespace_ids.map { |id| cache_key(id) }
     end
     strong_memoize_attr :cache_keys
 
-    def cache_exists?
-      cache_keys.all? { |key| Rails.cache.exist?(key) }
+    # Only fail-fast callers read the failure keys, so other callers treat a recorded failure as a cache miss.
+    def read_cached_entries
+      keys = cache_keys
+      keys += namespace_ids.map { |id| failure_cache_key(id) } if fail_fast?
+
+      Gitlab::Instrumentation::RedisClusterValidator.allow_cross_slot_commands do
+        Rails.cache.read_multi(*keys)
+      end
     end
 
     def filter_namespace_ids(id_trials_hash)
@@ -86,13 +100,16 @@ module Namespaces
       end
     end
 
-    def cached_eligible_namespace_ids
-      values = Rails.cache.read_multi(*cache_keys).values
-      filter_namespace_ids(Hash[namespace_ids.zip(values)])
+    def cached_or_recently_failed?(entries, id)
+      entries.key?(cache_key(id)) || entries.key?(failure_cache_key(id))
+    end
+
+    def cached_eligible_namespace_ids(entries)
+      filter_namespace_ids(namespace_ids.index_with { |id| entries.fetch(cache_key(id), []) })
     end
 
     def eligible_trials_request
-      response = client.namespace_eligible_trials(namespace_ids: namespace_ids)
+      response = client.namespace_eligible_trials(namespace_ids: namespace_ids, **request_options)
 
       if response[:success]
         response.dig(:data, :namespaces)
@@ -103,9 +120,29 @@ module Namespaces
           error_message: response.dig(:data, :errors)
         )
 
+        cache_failed_request
+
         {}
       end
     end
+
+    def request_options
+      fail_fast? ? FAIL_FAST_REQUEST_OPTIONS : {}
+    end
+
+    def cache_failed_request
+      return unless fail_fast?
+
+      Rails.cache.write_multi(
+        namespace_ids.to_h { |id| [failure_cache_key(id), true] },
+        expires_in: FAILURE_EXPIRATION_TIME
+      )
+    end
+
+    def fail_fast?
+      !!params[:fail_fast]
+    end
+    strong_memoize_attr :fail_fast?
 
     def cache_eligible_namespace_ids
       response_data = eligible_trials_request

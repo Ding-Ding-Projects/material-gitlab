@@ -6,6 +6,7 @@ module Mutations
       graphql_name 'MergeRequestUpdate'
 
       include ValidateTimeEstimate
+      include ::Mutations::Issuables::LockVersionArgument
 
       authorize_granular_token permissions: :update_merge_request, boundary_argument: :project_path,
         boundary_type: :project
@@ -36,7 +37,14 @@ module Mutations
 
       argument :merge_after, ::Types::TimeType,
         required: false,
-        description: copy_field_description(Types::MergeRequestType, :merge_after)
+        description: "#{copy_field_description(Types::MergeRequestType, :merge_after)} " \
+          'To remove the merge schedule, set `mergeAfter` and `mergeBefore` to `null`.'
+
+      argument :merge_before, ::Types::TimeType,
+        required: false,
+        description: "#{copy_field_description(Types::MergeRequestType, :merge_before)} " \
+          'Set to `null` to remove the end time.',
+        experiment: { milestone: '19.6' }
 
       argument :remove_source_branch, GraphQL::Types::Boolean,
         required: false,
@@ -46,9 +54,20 @@ module Mutations
         merge_request = authorized_find!(project_path: project_path, iid: iid)
         args = parse_arguments(args)
 
-        ::MergeRequests::UpdateService
-          .new(project: merge_request.project, current_user: current_user, params: args)
-          .execute(merge_request)
+        begin
+          ::MergeRequests::UpdateService
+            .new(project: merge_request.project, current_user: current_user, params: args)
+            .execute(merge_request)
+        rescue ActiveRecord::StaleObjectError
+          # A stale `lockVersion`, or a concurrent edit during the request. Both are fixed by re-reading.
+          return {
+            merge_request: merge_request.reset,
+            errors: [_('Someone edited this merge request at the same time you did. ' \
+              'Read it again and reapply your changes.')]
+          }
+        rescue ::Issuable::Callbacks::Base::Error => e
+          merge_request.errors.add(:base, e.message)
+        end
 
         errors = errors_on_object(merge_request)
 
@@ -74,7 +93,7 @@ module Mutations
 
         args[:force_remove_source_branch] = args.delete(:remove_source_branch) if args.key?(:remove_source_branch)
 
-        args.compact
+        args.compact.merge(args.slice(:merge_after, :merge_before))
       end
     end
   end

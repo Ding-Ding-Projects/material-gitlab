@@ -11,6 +11,24 @@ module Ci
 
     TEMPORARY_LOCK_TIMEOUT = 3.seconds
 
+    # Held back from the request timeout so that a phase timing out still
+    # leaves time to drop the build, which auto-retries it synchronously in an
+    # after-commit hook, and to answer the runner.
+    UNWIND_RESERVE = 10.seconds
+
+    # Raised when a read-only phase of job assignment takes too long. A
+    # StandardError so the rescue in `process_build` can fail the build,
+    # unlike Rack::Timeout's Exception-based error. One subclass per phase, so
+    # metrics and error tracking distinguish where the budget ran out.
+    PhaseTimeoutError = Class.new(StandardError)
+    PreAssignRunnerChecksTimeoutError = Class.new(PhaseTimeoutError)
+    PresentBuildTimeoutError = Class.new(PhaseTimeoutError)
+
+    PHASE_TIMEOUT_ERRORS = {
+      pre_assign_runner_checks: PreAssignRunnerChecksTimeoutError,
+      present_build: PresentBuildTimeoutError
+    }.freeze
+
     Result = Struct.new(:build, :build_json, :build_presented, :valid?)
 
     class ResultFactory
@@ -44,7 +62,10 @@ module Ci
     # affect 5% of the worst case scenarios.
     MAX_QUEUE_DEPTH = 45
 
-    def initialize(runner, runner_manager)
+    # request_timeout_at is the monotonic time by which this request has to be
+    # finished. Without one, the read-only phases run untimed.
+    def initialize(runner, runner_manager, request_timeout_at: nil)
+      @phase_timeout_at = request_timeout_at - UNWIND_RESERVE if request_timeout_at
       @runner = runner
       @runner_manager = runner_manager
       @metrics = ::Gitlab::Ci::Queue::Metrics.new(runner)
@@ -103,6 +124,17 @@ module Ci
           break
         end
 
+        # An earlier build may have consumed the request time budget. Stop
+        # scanning instead of raising at phase entry, which would drop this
+        # build through no fault of its own.
+        if @phase_timeout_at && remaining_time_budget <= 0
+          @metrics.increment_queue_operation(:queue_time_budget_exhausted)
+
+          valid = false
+
+          break
+        end
+
         # We read builds from replicas
         # It is likely that some other concurrent connection is processing
         # a given build at a given moment. To avoid an expensive compute
@@ -141,11 +173,11 @@ module Ci
 
     # rubocop: disable CodeReuse/ActiveRecord
     def each_build(params, &blk)
-      queue = Ci::Queue::BuildQueueService.new(runner)
+      queue = Ci::Queue::BuildQueueService.new(runner, runner_manager)
       builds = queue.build_candidates.limit(MAX_QUEUE_DEPTH + 1)
 
-      build_and_partition_ids = retrieve_queue(-> { queue.execute(builds) })
-      size = build_and_partition_ids.size
+      build_partition_and_project_ids = retrieve_queue(-> { queue.execute(builds) })
+      size = build_partition_and_project_ids.size
       queue_size = if size > MAX_QUEUE_DEPTH
                      queue.build_candidates.count
                    else
@@ -154,8 +186,16 @@ module Ci
 
       @metrics.observe_queue_size(-> { queue_size }, @runner.runner_type)
 
-      build_and_partition_ids.each do |build_id, partition_id|
-        yield Ci::Build.find_by!(partition_id: partition_id, id: build_id), queue_size
+      build_partition_and_project_ids.each do |build_id, partition_id, project_id|
+        build = if ::Feature.enabled?(:ci_suspendable_environment_runner_routing, ::Project.actor_from_id(project_id),
+          type: :gitlab_com_derisk)
+                  Ci::Build.preload(job_runtime_environment: :runtime_environment)
+                    .find_by!(partition_id: partition_id, id: build_id)
+                else
+                  Ci::Build.find_by!(partition_id: partition_id, id: build_id)
+                end
+
+        yield build, queue_size
       end
     end
     # rubocop: enable CodeReuse/ActiveRecord
@@ -205,6 +245,8 @@ module Ci
         return ResultFactory.invalid
       end
 
+      share_project_with_pipeline(build)
+
       # Make sure that composite identity is propagated to `PipelineProcessWorker`
       # when the build's status change.
       ::Gitlab::Auth::Identity.link_from_job(build)
@@ -212,7 +254,13 @@ module Ci
       # In case when 2 runners try to assign the same build, second runner will be declined
       # with StateMachines::InvalidTransition or StaleObjectError when doing run! or save method.
       if assign_runner_with_instrumentation!(build, params)
-        present_build_with_instrumentation!(build, queue_size: queue_size, queue_depth: queue_depth)
+        issue_job_scoped_runner_token = job_scoped_runner_token_supported?(params)
+
+        # Marked here, not in `present_build!`, because only read-only work may run there
+        mark_job_scoped_runner_token_required(build) if issue_job_scoped_runner_token
+
+        present_build_with_instrumentation!(build, issue_job_scoped_runner_token: issue_job_scoped_runner_token,
+          queue_size: queue_size, queue_depth: queue_depth)
       end
     rescue ActiveRecord::StaleObjectError
       # StaleObjectError indicates another runner is concurrently processing this build.
@@ -233,13 +281,23 @@ module Ci
 
       ResultFactory.invalid
     rescue StandardError => ex
+      # We call #reset because the state machine may have the wrong `from`
+      # state, see https://gitlab.com/gitlab-org/gitlab/-/work_items/590004
+      build.reset
+
+      failure_reason = known_exception_failure_reason(ex)
+      if failure_reason
+        drop_build!(build, failure_reason)
+        return
+      end
+
+      # Counted here, not above: a known exception isn't a conflict, and
+      # counting it as one would understate genuine conflicts.
       @metrics.increment_queue_operation(:build_conflict_exception)
 
       # If an error (e.g. GRPC::DeadlineExceeded) occurred constructing the
-      # result, consider this as a failure to be retried. We call #reset because
-      # the state machine may have the wrong `from` state, see
-      # https://gitlab.com/gitlab-org/gitlab/-/work_items/590004
-      scheduler_failure!(build.reset)
+      # result, consider this as a failure to be retried.
+      drop_build!(build)
       track_exception_for_build(ex, build)
 
       # skip, and move to next one
@@ -302,24 +360,59 @@ module Ci
       end
     end
 
+    # Runner matching already loaded the build's project, and what follows reads `pipeline.project`:
+    # the `pending -> running` hook through `ensure_persistent_ref`, then the variables builder and
+    # the pipeline URL. Sharing the instance keeps the same row from being loaded, and memoized, twice.
+    def share_project_with_pipeline(build)
+      pipeline = build.pipeline
+      return if pipeline.association(:project).loaded?
+
+      pipeline.association(:project).target = build.project
+    end
+
     def runner_matched?(build)
       @logger.instrument(:process_build_runner_matched) do
-        if ::Feature.enabled?(:ci_resume_environment_runner_routing, type: :gitlab_com_derisk)
-          next false unless resume_environment_available_to_runner?(build) # rubocop:disable Style/SoleNestedConditional -- clearer as two separate conditions
-        end
-
         runner.matches_build?(build)
       end
     end
 
-    def present_build_with_instrumentation!(build, queue_size:, queue_depth:)
+    def present_build_with_instrumentation!(build, issue_job_scoped_runner_token:, queue_size:, queue_depth:)
       @logger.instrument(:process_build_present_build) do
-        present_build!(build, queue_size: queue_size, queue_depth: queue_depth)
+        with_phase_timeout(:present_build) do
+          present_build!(build, issue_job_scoped_runner_token: issue_job_scoped_runner_token,
+            queue_size: queue_size, queue_depth: queue_depth)
+        end
       end
     end
 
+    # A build whose variables are slow to evaluate can hold the request until
+    # Rack::Timeout kills it with an error that bypasses `rescue
+    # StandardError`, blocking the queue and, after the transition to
+    # `running`, leaving the build with no runner attached. Timing out early
+    # instead lets the rescue in `process_build` drop the build with
+    # `scheduler_failure`. Only read-only work may run inside the timed
+    # block, so that the interrupt cannot abort a state transition.
+    def with_phase_timeout(phase, &blk)
+      return yield unless @phase_timeout_at
+
+      error_class = PHASE_TIMEOUT_ERRORS.fetch(phase)
+      remaining = remaining_time_budget
+
+      raise error_class, "#{phase} started with no request time budget remaining" if remaining <= 0
+
+      Timeout.timeout(remaining, error_class, "#{phase} exceeded the remaining request time budget", &blk)
+    rescue PhaseTimeoutError
+      @metrics.increment_queue_operation(:"queue_phase_timeout_#{phase}")
+
+      raise
+    end
+
+    def remaining_time_budget
+      @phase_timeout_at - ::Gitlab::Metrics::System.monotonic_time
+    end
+
     # Force variables evaluation to occur now
-    def present_build!(build, queue_size:, queue_depth:)
+    def present_build!(build, issue_job_scoped_runner_token:, queue_size:, queue_depth:)
       # The JWT token may have been memoized during pre_assign_runner_checks (e.g., when
       # validating build dependencies or checking secrets providers), before update_timeout_state
       # set the job's timeout. Reset it so the token is regenerated with the correct expiration.
@@ -331,6 +424,10 @@ module Ci
       presented_build = ::Ci::BuildRunnerPresenter.new(build) # rubocop:disable CodeReuse/Presenter -- old code
       presented_build.set_queue_metrics(size: queue_size, depth: queue_depth)
 
+      if issue_job_scoped_runner_token
+        presented_build.job_scoped_runner_token = ::Ci::JobScopedRunnerToken.encode(build)
+      end
+
       @logger.instrument(:present_build_logs) do
         log_artifacts_context(build)
         log_build_dependencies_size(presented_build)
@@ -340,7 +437,21 @@ module Ci
         Gitlab::Json.dump(::API::Entities::Ci::JobRequest::Response.new(presented_build))
       end
 
+      log_git_settings(presented_build)
+      log_job_scoped_runner_token_issued(presented_build)
+
       ResultFactory.success(build, build_json, presented_build)
+    end
+
+    def job_scoped_runner_token_supported?(params)
+      params.dig(:info, :features, :job_scoped_runner_token).present?
+    end
+
+    # @note Without the mark, the job's updates also accept its CI_JOB_TOKEN.
+    def mark_job_scoped_runner_token_required(build)
+      ::Ci::JobScopedRunnerToken.mark_required(build)
+    rescue ::Redis::BaseError, ::RedisClient::Error, ::ConnectionPool::TimeoutError => e
+      ::Gitlab::ErrorTracking.track_exception(e, **build_tracking_data(build))
     end
 
     def log_build_dependencies_size(presented_build)
@@ -348,11 +459,25 @@ module Ci
 
       presented_build.all_dependencies.then do |dependencies|
         size = dependencies.sum do |build|
-          build.available_artifacts? ? build.artifacts_file.size : 0
+          build.available_artifacts? ? build.artifacts_size.to_i : 0
         end
 
         log_build_dependencies(size: size, count: dependencies.size) if size > 0
       end
+    end
+
+    def log_git_settings(presented_build)
+      ::Gitlab::ApplicationContext.push(
+        git_depth: presented_build.git_depth,
+        git_depth_source: presented_build.git_depth_source,
+        git_strategy: presented_build.git_strategy
+      )
+    end
+
+    def log_job_scoped_runner_token_issued(presented_build)
+      return unless presented_build.job_scoped_runner_token
+
+      ::Gitlab::ApplicationContext.push(job_scoped_runner_token_issued: true)
     end
 
     def assign_runner_with_instrumentation!(build, params)
@@ -366,7 +491,9 @@ module Ci
       build.runner_session_attributes = params[:session] if params[:session].present?
 
       failure_reason, _ = @logger.instrument(:assign_runner_failure_reason) do
-        pre_assign_runner_checks.find { |_, check| check.call(build, params) }
+        with_phase_timeout(:pre_assign_runner_checks) do
+          pre_assign_runner_checks.find { |_, check| check.call(build, params) }
+        end
       end
 
       # Persisting the runner assignment changes `runner_id`, which would
@@ -384,7 +511,7 @@ module Ci
           @metrics.increment_queue_operation(:runner_pre_assign_checks_success)
 
           @logger.instrument(:assign_runner_run) do
-            build.run!(runner_manager)
+            build.start!(runner_manager)
           end
         end
       end
@@ -402,17 +529,28 @@ module Ci
         .try_obtain
     end
 
-    def scheduler_failure!(build)
+    def drop_build!(build, failure_reason = :scheduler_failure)
       Gitlab::OptimisticLocking.retry_lock(build, 3,
         name: 'register_job_scheduler_failure') do |subject|
-        subject.drop!(:scheduler_failure)
+        subject.drop!(failure_reason)
       end
     rescue StandardError => ex
       build.doom!
 
       # This requires extra exception, otherwise we would loose information
-      # why we cannot perform `scheduler_failure`
+      # why we cannot perform `drop_build!`
       track_exception_for_build(ex, build)
+    end
+
+    # Maps an exception raised while assigning or presenting a build to a
+    # specific failure_reason, when it represents an expected, already-logged
+    # failure rather than a bug. `nil` means unknown, so the generic
+    # scheduler_failure handling above (which also reports to Sentry) applies.
+    # EE extends it, see EE::Ci::RegisterJobService.
+    def known_exception_failure_reason(exception)
+      return :pipeline_variables_file_missing if exception.is_a?(::Ci::Pipeline::VariablesFileMissingError)
+
+      nil
     end
 
     def track_success(result, depth)
@@ -451,13 +589,6 @@ module Ci
       }
     end
 
-    def resume_environment_available_to_runner?(build)
-      env_key = build.options.dig(:suspend_options, :environment_key)
-      return true if env_key.blank?
-
-      ::Gitlab::Ci::Matching::EnvironmentKey.new(env_key).matches_runner?(runner, runner_manager: runner_manager)
-    end
-
     def pre_assign_runner_checks
       {
         missing_dependency_failure: ->(build, _) { !build.has_valid_build_dependencies? },
@@ -466,23 +597,15 @@ module Ci
         project_deleted: ->(build, _) { build.project.pending_delete? },
         builds_disabled: ->(build, _) { !build.project.builds_enabled? },
         user_blocked: ->(build, _) { build.user&.blocked? },
-        id_token_burned_project_path: ->(build, _) { id_token_burned_project_path?(build) }
+        id_token_burned_project_path: ->(build, _) { id_token_burned_project_path?(build) },
+        id_token_target_audience_not_allowed: ->(build, _) { build.id_token_target_audience_not_allowed? }
       }
     end
 
     def id_token_burned_project_path?(build)
       return false unless build.id_tokens?
-      return false unless build.project.ci_id_token_sub_claim_components.include?('project_path')
 
-      burned_project_path?(build)
-    end
-
-    def burned_project_path?(build)
-      ::Authn::BurnedProjectRoute.blocked_for?(
-        organization_id: build.project.organization_id,
-        path: build.project.full_path,
-        except_project_id: build.project.id
-      )
+      Gitlab::Ci::JwtV2.burned_path_in_sub?(build, build.project.ci_id_token_sub_claim_components)
     end
   end
 end

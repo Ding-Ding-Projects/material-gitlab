@@ -43,7 +43,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::AnnotatePolicyYamlServic
             user_approvers_ids:
               - #{user.id}
               - #{other_user.id}
-              - 999
+              - #{non_existing_record_id}
         YAML
       end
 
@@ -56,7 +56,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::AnnotatePolicyYamlServic
             user_approvers_ids:
               - #{user.id} # test_user
               - #{other_user.id} # other_user
-              - 999 # not_found
+              - #{non_existing_record_id} # not_found
         YAML
       end
 
@@ -78,7 +78,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::AnnotatePolicyYamlServic
                 users:
                   - id: #{user.id}
                   - id: #{other_user.id}
-                  - id: 1234
+                  - id: #{non_existing_record_id}
         YAML
       end
 
@@ -96,7 +96,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::AnnotatePolicyYamlServic
               users:
                 - id: #{user.id} # test_user
                 - id: #{other_user.id} # other_user
-                - id: 1234 # not_found
+                - id: #{non_existing_record_id} # not_found
         YAML
       end
 
@@ -117,7 +117,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::AnnotatePolicyYamlServic
           - type: require_approval
             group_approvers_ids:
               - #{security_private_group.id}
-              - 12345
+              - #{non_existing_record_id}
         YAML
       end
 
@@ -135,7 +135,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::AnnotatePolicyYamlServic
           - type: require_approval
             group_approvers_ids:
               - #{security_private_group.id} # #{annotation_string}
-              - 12345 # not_found
+              - #{non_existing_record_id} # not_found
         YAML
       end
 
@@ -247,7 +247,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::AnnotatePolicyYamlServic
               including:
                 - id: #{test_project.id}
                 - id: #{security_project.id}
-                - id: 999
+                - id: #{non_existing_record_id}
         YAML
       end
 
@@ -261,7 +261,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::AnnotatePolicyYamlServic
               including:
                 - id: #{test_project.id} # test_gitlab_org/test_project
                 - id: #{security_project.id} # #{annotation_string}
-                - id: 999 # not_found
+                - id: #{non_existing_record_id} # not_found
         YAML
       end
 
@@ -337,11 +337,11 @@ RSpec.describe Security::SecurityOrchestrationPolicies::AnnotatePolicyYamlServic
             groups:
               including:
                 - id: #{security_private_group.id}
-                - id: 111
+                - id: #{non_existing_record_id}
             projects:
               excluding:
                 - id: #{test_project.id}
-                - id: 111
+                - id: #{non_existing_record_id}
           actions:
           - type: require_approval
             approvals_required: 1
@@ -372,11 +372,11 @@ RSpec.describe Security::SecurityOrchestrationPolicies::AnnotatePolicyYamlServic
             groups:
               including:
                 - id: #{security_private_group.id} # test_gitlab_org/security_private_group
-                - id: 111 # not_found
+                - id: #{non_existing_record_id} # not_found
             projects:
               excluding:
                 - id: #{test_project.id} # test_gitlab_org/test_project
-                - id: 111 # not_found
+                - id: #{non_existing_record_id} # not_found
           actions:
           - type: require_approval
             approvals_required: 1

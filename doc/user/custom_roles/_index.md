@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authorization
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Custom roles
 description: Create custom roles with tailored permissions to meet specific organizational needs.
 ---
@@ -20,8 +20,9 @@ description: Create custom roles with tailored permissions to meet specific orga
 - Ability to create and remove an instance-wide custom role on GitLab Self-Managed [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/141562) in GitLab 16.9.
 - Custom admin roles [introduced](https://gitlab.com/groups/gitlab-org/-/epics/15854) as an [experiment](../../policy/development_stages_support.md) in GitLab 17.7 [with a feature flag](../../administration/feature_flags/_index.md) named `custom_ability_read_admin_dashboard`.
 - Ability to manage custom admin roles with the UI [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/181346) in GitLab 17.9 [with a feature flag](../../administration/feature_flags/_index.md) named `custom_admin_roles`. Disabled by default.
+- Feature flag `custom_ability_read_admin_dashboard` [removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/536133) in GitLab 18.1.
 - Custom admin roles [generally available](https://gitlab.com/groups/gitlab-org/-/epics/15957) in GitLab 18.3. Feature flag `custom_admin_roles` enabled by default.
-- Feature flag `custom_admin_roles` removed in GitLab 19.0.
+- Feature flag `custom_admin_roles` [removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/548639) in GitLab 19.0.
 
 {{< /history >}}
 
@@ -81,7 +82,7 @@ To create a custom member role:
 1. Select any permissions for the custom role.
 1. Select **Create role**.
 
-You can also [use the API](../../api/graphql/reference/_index.md#mutationmemberrolecreate) to create a custom role.
+You can also [use the API](../../api/graphql/reference/mutations.md#memberrolecreate) to create a custom role.
 
 ## Create a custom admin role
 
@@ -109,7 +110,7 @@ To create a custom admin role:
 1. Select any permissions for the custom role.
 1. Select **Create role**.
 
-You can also [use the API](../../api/graphql/reference/_index.md#mutationmemberroleadmincreate) to create a custom role.
+You can also [use the API](../../api/graphql/reference/mutations.md#memberroleadmincreate) to create a custom role.
 
 ## Edit a custom role
 
@@ -137,7 +138,7 @@ To edit a custom role:
 1. Modify the role.
 1. Select **Save role**.
 
-You can also use the API to edit a [custom member role](../../api/graphql/reference/_index.md#mutationmemberroleupdate) or a [custom admin role](../../api/graphql/reference/_index.md#mutationmemberroleadminupdate).
+You can also use the API to edit a [custom member role](../../api/graphql/reference/mutations.md#memberroleupdate) or a [custom admin role](../../api/graphql/reference/mutations.md#memberroleadminupdate).
 
 ## View details of a custom role
 
@@ -179,7 +180,7 @@ To delete a custom role:
 1. Next to a custom role, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}) > **Delete role**.
 1. On the confirmation dialog, select **Delete role**.
 
-You can also use the API to delete a [custom member role](../../api/graphql/reference/_index.md#mutationmemberroledelete) or a [custom admin role](../../api/graphql/reference/_index.md#mutationmemberroleadmindelete).
+You can also use the API to delete a [custom member role](../../api/graphql/reference/mutations.md#memberroledelete) or a [custom admin role](../../api/graphql/reference/mutations.md#memberroleadmindelete).
 
 ## Assign a custom member role
 
@@ -201,7 +202,7 @@ To assign a custom member role to an existing user:
 1. From the **Role** dropdown list, select a role to assign to the member.
 1. Select **Update role** to assign the role.
 
-You can also [use the API](../../api/graphql/reference/_index.md#mutationmemberroletouserassign) to assign or modify custom role assignments.
+You can also [use the API](../../api/graphql/reference/mutations.md#memberroletouserassign) to assign or modify custom role assignments.
 
 ## Assign a custom admin role
 
@@ -220,12 +221,12 @@ Prerequisites:
 To assign a custom admin role to an existing user:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Users**.
+1. In the left sidebar, select **Instance overview** > **Users**.
 1. Select **Edit** for a user.
 1. In the **Access** section, set the access level to either **Regular** or **Auditor**.
 1. From the **Admin area** dropdown list, select a custom admin role.
 
-You can also [use the API](../../api/graphql/reference/_index.md#mutationmemberroletouserassign) to assign or modify custom role assignments.
+You can also [use the API](../../api/graphql/reference/mutations.md#memberroletouserassign) to assign or modify custom role assignments.
 
 ## Assign a custom role to an invited group
 
@@ -291,5 +292,5 @@ To assign custom roles to LDAP or SAML groups:
 If a permission does not exist, you can:
 
 - Discuss individual custom role and permission requests in [issue 391760](https://gitlab.com/gitlab-org/gitlab/-/issues/391760).
-- Create an issue to request the permission with the [permission proposal issue template](https://gitlab.com/gitlab-org/gitlab/-/issues/new?description_template=Permission%20Proposal).
+- Create an issue to request the permission with the [permission proposal issue template](https://gitlab.com/gitlab-org/gitlab/-/work_items/new?description_template=Permission%20Proposal).
 - Contribute to GitLab and add the permission.

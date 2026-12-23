@@ -21,6 +21,8 @@ module Dependencies # rubocop:disable Gitlab/BoundedContexts -- This is an exist
       validates :start_id, presence: true
       validates :end_id, presence: true
 
+      scope :for_exports, ->(exports) { where(dependency_list_export_id: exports) }
+
       def retrieve_upload(_identifier, paths)
         Upload.find_by(model: self, path: paths)
       end

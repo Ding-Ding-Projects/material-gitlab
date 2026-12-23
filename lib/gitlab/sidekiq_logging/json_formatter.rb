@@ -10,7 +10,7 @@ module Gitlab
       TIMESTAMP_FIELDS = %w[created_at scheduled_at enqueued_at started_at retried_at failed_at completed_at
         concurrency_limit_buffered_at].freeze
 
-      def call(severity, timestamp, progname, data)
+      def call(severity, timestamp, _progname, data)
         output = {
           severity: severity,
           time: timestamp.utc.iso8601(3)

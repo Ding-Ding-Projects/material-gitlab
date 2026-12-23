@@ -108,13 +108,25 @@ RSpec.describe Emails::PagesDomains do
   describe '#pages_domain_auto_ssl_failed_email' do
     let(:email_subject) { "#{project.name} | ACTION REQUIRED: Something went wrong while obtaining the Let's Encrypt certificate for GitLab Pages domain '#{domain.domain}'" }
 
-    subject { Notify.pages_domain_auto_ssl_failed_email(domain, user) }
+    subject(:email) { Notify.pages_domain_auto_ssl_failed_email(domain, user) }
 
     it_behaves_like 'a pages domain email'
 
     it 'says that we failed to obtain certificate' do
       is_expected.to have_body_text "Something went wrong while obtaining the Let's Encrypt certificate."
       is_expected.to have_body_text help_page_url('user/project/pages/custom_domains_ssl_tls_certification/lets_encrypt_integration.md', anchor: 'troubleshooting')
+    end
+
+    it 'renders the project and domain labels in both parts' do
+      html_part = email.html_part.body.to_s
+      text_part = email.text_part.body.to_s
+
+      aggregate_failures do
+        expect(html_part).to include(format(_('Project: %{link}'), link: "<a href=\"#{project_url(project)}\">#{ERB::Util.html_escape(project.human_name)}</a>"))
+        expect(html_part).to include(format(_('Domain: %{link}'), link: "<a href=\"#{project_pages_domain_url(project, domain)}\">#{domain.domain}</a>"))
+        expect(text_part).to include(format(_('Project: %{url}'), url: project_url(project)))
+        expect(text_part).to include(format(_('Domain: %{url}'), url: project_pages_domain_url(project, domain)))
+      end
     end
   end
 end

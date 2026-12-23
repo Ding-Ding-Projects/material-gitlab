@@ -41,6 +41,36 @@ RSpec.describe ClickHouse::CiFinishedBuildsSyncCronWorker, :click_house, :freeze
     end
   end
 
+  describe 'scheduled worker count' do
+    subject(:scheduled_args) do
+      Gitlab::SidekiqConfig::CronJobs.config.jobs.dig('click_house_ci_finished_builds_sync_worker', 'args')
+    end
+
+    around do |example|
+      Gitlab::SidekiqConfig::CronJobs.reset!
+      example.run
+      Gitlab::SidekiqConfig::CronJobs.reset!
+    end
+
+    before do
+      allow(Gitlab).to receive_messages(com?: gitlab_com, jh?: false)
+    end
+
+    context 'when on GitLab.com' do
+      let(:gitlab_com) { true }
+
+      it 'runs 5 workers, so the sync keeps up with GitLab.com job volume' do
+        expect(scheduled_args).to eq([5])
+      end
+    end
+
+    context 'when not on GitLab.com' do
+      let(:gitlab_com) { false }
+
+      it { is_expected.to eq([1]) }
+    end
+  end
+
   context 'when clickhouse database is not available' do
     before do
       allow(Gitlab::ClickHouse).to receive(:configured?).and_return(false)

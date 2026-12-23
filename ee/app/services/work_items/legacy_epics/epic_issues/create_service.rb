@@ -17,16 +17,26 @@ module WorkItems
             .for_issue(referenced_child_work_items.map(&:id)).pluck_primary_key
 
           parent_work_item = legacy_epic.work_item
-          ::WorkItems::UpdateService.new(
+          update_service = ::WorkItems::UpdateService.new(
             container: parent_work_item.resource_parent,
             current_user: user,
             params: {},
-            widget_params: { hierarchy_widget: { children: referenced_child_work_items } }
-          ).execute(parent_work_item).then do |result|
-            Gitlab::WorkItems::LegacyEpics::TransformServiceResponse.new(result:)
-              .transform(created_references_lambda: -> { created_references },
-                error_message_lambda: -> { error_message_creator })
-          end
+            widget_params: {
+              hierarchy_widget: { children: referenced_child_work_items }.merge(params.slice(:skip_add_children_limits))
+            }
+          )
+
+          # Issue epic assignment and project transfer are counted or bounded on their own,
+          # so they ask for the parent update to skip the work item update limit.
+          result = if params[:skip_work_item_update_limit]
+                     update_service.execute_without_rate_limiting(parent_work_item)
+                   else
+                     update_service.execute(parent_work_item)
+                   end
+
+          Gitlab::WorkItems::LegacyEpics::TransformServiceResponse.new(result:)
+            .transform(created_references_lambda: -> { created_references },
+              error_message_lambda: -> { error_message_creator })
         end
 
         private
@@ -53,7 +63,7 @@ module WorkItems
           extractor = Gitlab::ReferenceExtractor.new(nil, user)
           extractor.analyze(text, { group: legacy_epic.group })
 
-          WorkItem.id_in(extractor.issues.map(&:id)) + extractor.work_items
+          (WorkItem.id_in(extractor.issues.map(&:id)) + extractor.work_items).sort_by(&:id)
         end
 
         def created_references

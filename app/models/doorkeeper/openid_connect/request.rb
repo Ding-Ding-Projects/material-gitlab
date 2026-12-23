@@ -13,6 +13,8 @@ module Doorkeeper # rubocop:disable Gitlab/BoundedContexts -- Override from a ge
         class_name: 'Doorkeeper::AccessGrant',
         inverse_of: :openid_request
 
+      populate_sharding_key :resource_owner_id, source: :access_grant
+
       belongs_to :organization, class_name: 'Organizations::Organization', optional: false
     end
   end

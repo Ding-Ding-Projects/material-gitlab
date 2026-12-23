@@ -65,14 +65,7 @@ RSpec.describe Deployments::CreateService, feature_category: :continuous_deliver
   end
 
   describe '#deployment_attributes' do
-    let(:environment) do
-      double(
-        :environment,
-        deployment_platform: double(:platform, cluster_id: 1),
-        project_id: 2,
-        id: 3
-      )
-    end
+    let(:environment) { instance_double(Environment, project_id: 2, id: 3) }
 
     it 'only includes attributes that we want to persist' do
       service = described_class.new(

@@ -28,6 +28,30 @@ RSpec.describe Geo::CiJobArtifactVerificationSummaryCalculatorWorker, :geo, feat
       end
     end
 
+    context 'when the site is a Geo secondary' do
+      before do
+        stub_current_geo_node(create(:geo_node))
+      end
+
+      it 'does not execute the calculator service' do
+        expect(Geo::CiJobArtifactVerificationSummaryCalculatorService).not_to receive(:new)
+
+        described_class.new.perform
+      end
+    end
+
+    context 'when the site is an org migration target' do
+      before do
+        stub_org_migration_target_cell
+      end
+
+      it 'does not execute the calculator service' do
+        expect(Geo::CiJobArtifactVerificationSummaryCalculatorService).not_to receive(:new)
+
+        described_class.new.perform
+      end
+    end
+
     context 'when feature flag is disabled' do
       before do
         stub_feature_flags(geo_job_artifact_verification_summaries: false)

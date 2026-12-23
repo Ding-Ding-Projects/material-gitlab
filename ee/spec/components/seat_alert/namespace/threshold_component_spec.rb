@@ -26,7 +26,7 @@ RSpec.describe SeatAlert::Namespace::ThresholdComponent, :aggregate_failures, :s
   it_behaves_like 'seat alert namespace component'
 
   it 'renders the threshold title' do
-    expect(component).to have_content('Your namespace is approaching its seat limit')
+    expect(component).to have_text('Your namespace is approaching its seat limit')
   end
 
   it 'renders info variant alert' do
@@ -53,11 +53,11 @@ RSpec.describe SeatAlert::Namespace::ThresholdComponent, :aggregate_failures, :s
     let(:seat_control) { :block_overages }
 
     it 'renders the seat count' do
-      expect(component).to have_content('95 of 100 seats')
+      expect(component).to have_text('95 of 100 seats')
     end
 
     it 'renders text about restricted access blocking new users' do
-      expect(component).to have_content('restricted access will block new users')
+      expect(component).to have_text('restricted access will block new users')
     end
   end
 
@@ -65,15 +65,15 @@ RSpec.describe SeatAlert::Namespace::ThresholdComponent, :aggregate_failures, :s
     let(:seat_control) { :off }
 
     it 'renders the seat count' do
-      expect(component).to have_content('95 of 100 seats')
+      expect(component).to have_text('95 of 100 seats')
     end
 
     it 'renders text suggesting to turn on restricted access' do
-      expect(component).to have_content('turn on restricted access to block new users automatically')
+      expect(component).to have_text('turn on restricted access to block new users automatically')
     end
 
     it 'presents the actions as alternative suggestions' do
-      expect(component).to have_content('more seats or turn on restricted access')
+      expect(component).to have_text('more seats or turn on restricted access')
     end
   end
 end

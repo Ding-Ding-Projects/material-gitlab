@@ -74,7 +74,7 @@ RSpec.describe ComplianceManagement::Standards::Soc2::AtLeastOneNonAuthorApprova
             create(:approval_project_rule, project: project, approvals_required: approvals_required)
           end
 
-          it do
+          it 'records the adherence check with the expected status' do
             expect(project).to receive(:merge_requests_author_approval?).and_return(merge_requests_author_approval)
             expect(project).to receive(:merge_requests_disable_committers_approval?)
               .and_return(prevent_approval_by_committer)

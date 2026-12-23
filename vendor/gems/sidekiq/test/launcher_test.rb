@@ -47,7 +47,10 @@ describe Sidekiq::Launcher do
 
       assert_equal "1", workers
       refute_nil rtt
-      assert_in_delta 1000, rtt.to_i, 1000
+      # The round trip to Redis depends on the machine: a busy CI runner takes several
+      # milliseconds, so only check that a reading below the warning level was stored.
+      assert_operator rtt.to_i, :>, 0
+      assert_operator rtt.to_i, :<, Sidekiq::Launcher::RTT_WARNING_LEVEL
 
       expires = @config.redis { |c| c.pttl(@id) }
       assert_in_delta 120000, expires, 500

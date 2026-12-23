@@ -8,7 +8,8 @@ import {
 import { historyPushState } from '~/lib/utils/common_utils';
 import { queryToObject } from '~/lib/utils/url_utility';
 import { __ } from '~/locale';
-import issueAnalyticsStore from './stores';
+import { pinia } from '~/pinia/instance';
+import { useIssuesAnalytics } from './stores';
 
 export default class FilteredSearchIssueAnalytics extends FilteredSearchManager {
   constructor({ hasIssuesCompletedFeature = false }) {
@@ -51,6 +52,6 @@ export default class FilteredSearchIssueAnalytics extends FilteredSearchManager 
     historyPushState(path);
 
     const filters = queryToObject(path, { gatherArrays: true });
-    issueAnalyticsStore.dispatch('issueAnalytics/setFilters', filters);
+    useIssuesAnalytics(pinia).setFilters(filters);
   };
 }

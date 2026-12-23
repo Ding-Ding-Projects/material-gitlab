@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::Flows::DestroyService, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::Flows::DestroyService, feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
 
   before do

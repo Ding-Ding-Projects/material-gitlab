@@ -55,7 +55,7 @@ RSpec.describe Gitlab::Ci::ProjectConfig, feature_category: :pipeline_compositio
     end
 
     shared_examples 'does not include compliance pipeline configuration content' do
-      it do
+      it 'uses neither the compliance source nor the compliance include content' do
         expect(config.source).not_to eq(:compliance_source)
         expect(config.content).not_to eq(content_result)
       end
@@ -71,7 +71,7 @@ RSpec.describe Gitlab::Ci::ProjectConfig, feature_category: :pipeline_compositio
         end
 
         context 'when compliance pipeline configuration is defined' do
-          let(:framework) do
+          let_it_be(:framework) do
             create(
               :compliance_framework,
               namespace: compliance_group,
@@ -79,7 +79,7 @@ RSpec.describe Gitlab::Ci::ProjectConfig, feature_category: :pipeline_compositio
             )
           end
 
-          let!(:framework_project_setting) do
+          let_it_be(:framework_project_setting) do
             create(:compliance_framework_project_setting, project: project,
               compliance_management_framework: framework)
           end
@@ -90,7 +90,7 @@ RSpec.describe Gitlab::Ci::ProjectConfig, feature_category: :pipeline_compositio
           end
 
           context 'when pipeline is downstream of a bridge' do
-            let(:bridge) { create(:ci_bridge) }
+            let_it_be(:bridge) { create(:ci_bridge) }
 
             it 'does include compliance pipeline configuration' do
               expect(config.source).to eq(:compliance_source)
@@ -129,8 +129,8 @@ RSpec.describe Gitlab::Ci::ProjectConfig, feature_category: :pipeline_compositio
         end
 
         context 'when compliance pipeline configuration is not defined' do
-          let(:framework) { create(:compliance_framework, namespace: compliance_group) }
-          let!(:framework_project_setting) do
+          let_it_be(:framework) { create(:compliance_framework, namespace: compliance_group) }
+          let_it_be(:framework_project_setting) do
             create(:compliance_framework_project_setting, project: project,
               compliance_management_framework: framework)
           end
@@ -139,11 +139,13 @@ RSpec.describe Gitlab::Ci::ProjectConfig, feature_category: :pipeline_compositio
         end
 
         context 'when compliance pipeline configuration is empty' do
-          let(:framework) do
-            create(:compliance_framework, namespace: compliance_group, pipeline_configuration_full_path: '')
+          let_it_be(:framework) do
+            create(:compliance_framework, namespace: compliance_group).tap do |framework|
+              framework.update_column(:pipeline_configuration_full_path, '')
+            end
           end
 
-          let!(:framework_project_setting) do
+          let_it_be(:framework_project_setting) do
             create(:compliance_framework_project_setting, project: project,
               compliance_management_framework: framework)
           end
@@ -174,7 +176,7 @@ RSpec.describe Gitlab::Ci::ProjectConfig, feature_category: :pipeline_compositio
 
   context 'when config is SecurityPolicyDefault' do
     let_it_be_with_reload(:project) { create(:project, :repository) }
-    let!(:security_policy_configuration) do
+    let_it_be_with_reload(:security_policy_configuration) do
       create(:security_orchestration_policy_configuration, project: project)
     end
 
@@ -273,6 +275,16 @@ RSpec.describe Gitlab::Ci::ProjectConfig, feature_category: :pipeline_compositio
               end
             end
 
+            context 'when source is a policy-generated pipeline source' do
+              %i[security_orchestration_policy pipeline_execution_policy_schedule].each do |source|
+                context "when source is #{source}" do
+                  let(:source) { source }
+
+                  it_behaves_like 'includes security policies default pipeline configuration content'
+                end
+              end
+            end
+
             context 'when source is passed as string' do
               %w[push merge_request_event].each do |source|
                 context "when source is #{source}" do
@@ -349,6 +361,41 @@ RSpec.describe Gitlab::Ci::ProjectConfig, feature_category: :pipeline_compositio
                 end
               end
 
+              context 'when policy also has a schedule rule' do
+                let(:schedule_rule) { { type: 'schedule', branch_type: 'default', cadence: '0 0 * * *' } }
+                let(:policy) { build(:scan_execution_policy, enabled: true, rules: [rule, schedule_rule]) }
+
+                let(:policy_pipeline_sources) { %w[push] }
+
+                context 'when the pipeline rule applies' do
+                  it_behaves_like 'includes security policies default pipeline configuration content'
+                end
+
+                context 'when the pipeline rule does not include the current source' do
+                  let(:policy_pipeline_sources) { %w[web] }
+
+                  it 'does not include security policies default pipeline configuration content' do
+                    expect(config.source).to be_nil
+                  end
+                end
+
+                context 'when only the schedule rule applies to the branch' do
+                  let(:branches) { %w[production] }
+
+                  it 'does not include security policies default pipeline configuration content' do
+                    expect(config.source).to be_nil
+                  end
+                end
+
+                context 'when the schedule rule excepts a branch the pipeline rule targets' do
+                  let(:schedule_rule) do
+                    { type: 'schedule', branch_type: 'default', branch_exceptions: %w[master], cadence: '0 0 * * *' }
+                  end
+
+                  it_behaves_like 'includes security policies default pipeline configuration content'
+                end
+              end
+
               context 'when source is passed as string' do
                 let(:policy_pipeline_sources) { %w[push] }
                 let(:source) { 'push' }
@@ -380,7 +427,7 @@ RSpec.describe Gitlab::Ci::ProjectConfig, feature_category: :pipeline_compositio
                 let(:pipeline_source_value) { nil }
 
                 it 'returns true for the policy' do
-                  result = fallback_config.send(:policy_applicable_for_pipeline_source?, policy)
+                  result = fallback_config.send(:policy_applicable_for_pipeline_source?, policy[:rules])
                   expect(result).to be(true)
                 end
               end
@@ -389,7 +436,7 @@ RSpec.describe Gitlab::Ci::ProjectConfig, feature_category: :pipeline_compositio
                 let(:pipeline_source_value) { :push }
 
                 it 'checks against policy rules' do
-                  result = fallback_config.send(:policy_applicable_for_pipeline_source?, policy)
+                  result = fallback_config.send(:policy_applicable_for_pipeline_source?, policy[:rules])
                   expect(result).to be(true)
                 end
               end
@@ -492,7 +539,8 @@ RSpec.describe Gitlab::Ci::ProjectConfig, feature_category: :pipeline_compositio
         end
 
         context 'when the policy should not be enforced to the pipeline source' do
-          Enums::Ci::Pipeline.dangling_sources.except(:security_orchestration_policy).each_key do |source|
+          Enums::Ci::Pipeline.dangling_sources
+            .except(:security_orchestration_policy, :pipeline_execution_policy_schedule).each_key do |source|
             context "when pipeline source is #{source}" do
               let(:source) { source }
 

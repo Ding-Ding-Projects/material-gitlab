@@ -80,6 +80,16 @@ module RelativePositioning
     private
 
     # @api private
+    # No-op by default; overridden on Issue to preload work_item_positions (avoids an N+1).
+    def preload_positioning_associations(_objects); end
+
+    # @api private
+    # Persists a batch of positions; overridden on Issue to write work_item_positions.
+    def assign_relative_positions(mapping)
+      ::Gitlab::Database::BulkUpdate.execute([:relative_position], mapping, &:model_class)
+    end
+
+    # @api private
     def gap_size(context, gaps:, at_end:, starting_from:)
       ideal = relative_positioning_ideal_distance
       min_pos = relative_positioning_min_position
@@ -119,6 +129,7 @@ module RelativePositioning
     #                          positions are placed _before_ all siblings with positions.
     # @returns [Number] The number of moved records.
     def move_nulls(objects, at_end:)
+      preload_positioning_associations(objects)
       objects = objects.reject(&:relative_position)
       return 0 if objects.empty?
 
@@ -153,12 +164,13 @@ module RelativePositioning
 
       representative.model_class.transaction do
         indexed.each_slice(100) do |batch|
-          mapping = batch.to_h.transform_values! do |i|
+          # Pairs, not a hash: epic tree nodes of different types can share an id and would collide as keys.
+          mapping = batch.map do |object, i|
             desired_pos = position + (delta * (i + 1))
-            { relative_position: desired_pos.clamp(lower_bound, upper_bound) }
+            [object, { relative_position: desired_pos.clamp(lower_bound, upper_bound) }]
           end
 
-          ::Gitlab::Database::BulkUpdate.execute([:relative_position], mapping, &:model_class)
+          assign_relative_positions(mapping)
         end
       end
 
@@ -229,14 +241,13 @@ module RelativePositioning
 
   # This method is used during rebalancing - override it to customise the update
   # logic:
-  def update_relative_siblings(relation, range, delta)
-    # The column must be table-qualified: when the relation has joins, the
-    # updated table also appears in the FROM clause, so a bare column name is
-    # ambiguous.
+  def update_relative_siblings(relation, range, delta, **)
+    # The range predicate uses `relative_positioning_column`; the SET writes the model's own
+    # column, table-qualified to disambiguate a joined table.
     position = self.class.arel_table[:relative_position]
 
     relation
-      .where(relative_position: range)
+      .where(self.class.relative_positioning_column(self).between(range))
       .update_all(relative_position: position + delta)
   end
 

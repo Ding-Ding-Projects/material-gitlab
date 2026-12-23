@@ -1,7 +1,7 @@
 ---
 stage: Fulfillment
 group: Provision
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "GraphQL API를 사용하여 사용자에게 GitLab Duo 사용자를 할당합니다. 필수 조건, 쿼리, 뮤테이션 및 추가 기능 사용자 할당을 효율적으로 관리하는 방법에 대해 알아봅니다."
 title: GraphQL을 사용하여 GitLab Duo 사용자 할당
 ---

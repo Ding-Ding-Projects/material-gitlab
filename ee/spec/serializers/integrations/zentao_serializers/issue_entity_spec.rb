@@ -3,8 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Integrations::ZentaoSerializers::IssueEntity do
-  let_it_be(:zentao_integration) { create(:zentao_integration) }
-  let_it_be(:project) { zentao_integration.project }
+  let(:zentao_integration) { build_stubbed(:zentao_integration) }
+  let(:project) { zentao_integration.project }
 
   let(:zentao_issue) do
     { id: 'story-34',
@@ -31,7 +31,7 @@ RSpec.describe Integrations::ZentaoSerializers::IssueEntity do
       ] }.deep_stringify_keys
   end
 
-  subject { described_class.new(zentao_issue, project: project).as_json }
+  subject(:json) { described_class.new(zentao_issue, project: project).as_json }
 
   context 'when status is "opened"' do
     let(:issue_status) { 'opened' }
@@ -40,7 +40,7 @@ RSpec.describe Integrations::ZentaoSerializers::IssueEntity do
       expected_hash = common_expected_hash.merge(
         status: 'opened', state: 'opened', closed_at: nil)
 
-      expect(subject).to include(expected_hash)
+      expect(json).to include(expected_hash)
     end
   end
 
@@ -51,7 +51,7 @@ RSpec.describe Integrations::ZentaoSerializers::IssueEntity do
       expected_hash = common_expected_hash.merge(
         status: 'closed', state: 'closed', closed_at: '2021-01-02T00:00:00Z'.to_datetime)
 
-      expect(subject).to include(expected_hash)
+      expect(json).to include(expected_hash)
     end
   end
 

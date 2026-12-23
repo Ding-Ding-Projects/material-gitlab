@@ -1,3 +1,4 @@
+# @feature_category: quality_management
 query projectTestCaseTaskList($projectPath: ID!, $testCaseId: String) {
   project(fullPath: $projectPath) {
     id

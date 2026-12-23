@@ -1,11 +1,7 @@
 <script>
-import { s__ } from '~/locale';
 import BaseSeverityStatusScanner from './base_severity_status_scanner.vue';
 
 export default {
-  i18n: {
-    title: s__('SecurityOrchestration|DAST Scanning Rule'),
-  },
   name: 'DastScanner',
   components: {
     BaseSeverityStatusScanner,
@@ -34,7 +30,7 @@ export default {
   <base-severity-status-scanner
     :scanner="scanner"
     :visible="visible"
-    :title="$options.i18n.title"
+    :title="s__('SecurityOrchestration|DAST Scanning Rule')"
     @changed="handleChanged"
     @remove="$emit('remove')"
   />

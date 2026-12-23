@@ -15,7 +15,14 @@ module ComplianceManagement
 
       MAX_COMPLIANCE_CONTROLS_PER_REQUIREMENT_COUNT = 5
       CONTROL_EXPRESSION_SCHEMA_PATH = 'ee/app/validators/json_schemas/compliance_requirements_control_expression.json'
-      CONTROL_EXPRESSION_SCHEMA = JSONSchemer.schema(Rails.root.join(CONTROL_EXPRESSION_SCHEMA_PATH))
+      CONTROL_EXPRESSION_SCHEMA = JSONSchemer.schema(
+        Rails.root.join(CONTROL_EXPRESSION_SCHEMA_PATH),
+        formats: {
+          'git-branch-name' => ->(value, _) do
+            value.is_a?(String) && !value.start_with?('/') && Gitlab::GitRefValidator.validate(value)
+          end
+        }
+      )
 
       belongs_to :compliance_requirement,
         class_name: 'ComplianceManagement::ComplianceFramework::ComplianceRequirement',
@@ -34,13 +41,16 @@ module ComplianceManagement
         external: 1
       }
 
+      before_validation :set_predefined_expression, if: :internal?
+
       validates_presence_of :name, :control_type, :namespace, :compliance_requirement
       validates_presence_of :expression, if: :internal?
 
       validates :expression, length: { maximum: 255 }
-      validate :validate_internal_expression, if: :internal?
+      validate :validate_predefined_control, if: :internal?
+      validate :validate_expression_schema, if: :internal?
       validate :controls_count_per_requirement
-      validate :validate_name_with_expression, if: :internal?
+      validate :validate_expression_matches_control, if: :internal?
 
       validates :external_url, presence: true,
         # needs to evaluate .com? at runtime for specs to be able to differentiate - there must be a better way
@@ -73,7 +83,7 @@ module ComplianceManagement
       end
 
       def expression_as_hash(symbolize_names: false)
-        ::Gitlab::Json.parse(expression, symbolize_names: symbolize_names)
+        ::Gitlab::Json.safe_parse(expression, symbolize_names: symbolize_names)
       rescue JSON::ParserError
         errors.add(:expression, _('should be a valid json object.'))
 
@@ -86,17 +96,36 @@ module ComplianceManagement
 
       private
 
+      def predefined_control
+        ComplianceManagement::ControlExpression.find(name.to_s)
+      end
+
+      def validate_predefined_control
+        return if name.blank? || predefined_control
+
+        errors.add(:name, _('is not a predefined compliance control.'))
+      end
+
+      def set_predefined_expression
+        return if expression.present?
+
+        control = predefined_control
+        return if control.nil?
+
+        self.expression = ::Gitlab::Json.dump(control.expression)
+      end
+
       def controls_count_per_requirement
-        if compliance_requirement.nil? || compliance_requirement.compliance_requirements_controls.count <
-            MAX_COMPLIANCE_CONTROLS_PER_REQUIREMENT_COUNT
-          return
-        end
+        return if compliance_requirement.nil?
+
+        other_controls_count = compliance_requirement.compliance_requirements_controls.excluding(self).count
+        return if other_controls_count < MAX_COMPLIANCE_CONTROLS_PER_REQUIREMENT_COUNT
 
         errors.add(:compliance_requirement, format(_("cannot have more than %{count} controls"),
           count: MAX_COMPLIANCE_CONTROLS_PER_REQUIREMENT_COUNT))
       end
 
-      def validate_internal_expression
+      def validate_expression_schema
         return if expression.blank?
 
         hashed_expression = expression_as_hash
@@ -106,21 +135,30 @@ module ComplianceManagement
         return if expression_schema_errors.blank?
 
         expression_schema_errors.each do |error|
-          errors.add(:expression, JSONSchemer::Errors.pretty(error))
+          message = if error['type'] == 'format' && error.dig('schema', 'format') == 'git-branch-name'
+                      _("must be a valid branch name.")
+                    else
+                      JSONSchemer::Errors.pretty(error)
+                    end
+
+          errors.add(:expression, message)
         end
       end
 
-      def validate_name_with_expression
-        return if expression.blank? || name.blank?
-        return if errors[:expression].any?
+      def validate_expression_matches_control
+        return if errors[:expression].any? || expression.blank?
 
         hashed_expression = expression_as_hash(symbolize_names: true)
         return if errors[:expression].any?
 
-        predefined_control = ComplianceManagement::ControlExpression.find(name.to_s)
-        return errors.add(:name, _("is not valid.")) unless predefined_control
+        control = predefined_control
+        return if control.nil?
 
-        return if predefined_control.matches_expression?(hashed_expression)
+        if Controls::Registry.find_by_name(control.id)[:value_format]
+          return if control.expression.except(:value) == hashed_expression.except(:value)
+        elsif control.matches_expression?(hashed_expression)
+          return
+        end
 
         errors.add(:expression, _("does not match the name of the predefined control."))
       end

@@ -21,7 +21,7 @@ RSpec.describe 'accepting a merge request', :request_store, feature_category: :c
   let(:mutation_response) { graphql_mutation_response(:merge_request_accept) }
 
   context 'when the user is not allowed to accept a merge request' do
-    before do
+    before_all do
       project.add_reporter(current_user)
     end
 
@@ -29,7 +29,7 @@ RSpec.describe 'accepting a merge request', :request_store, feature_category: :c
   end
 
   context 'when user has permissions to create a merge request' do
-    before do
+    before_all do
       project.add_maintainer(current_user)
     end
 
@@ -54,6 +54,21 @@ RSpec.describe 'accepting a merge request', :request_store, feature_category: :c
       expect(mutation_response['mergeRequest']).to include(
         'state' => merge_request.state
       )
+    end
+
+    context 'when auto-merge is already set' do
+      let!(:merge_request) { create(:merge_request, :merge_when_checks_pass, source_project: project) }
+      let(:mutation) { graphql_mutation(:merge_request_accept, input, 'errors') }
+
+      it 'does not merge the merge request and returns an error' do
+        expect_next_found_instance_of(MergeRequest) do |instance|
+          expect(instance).not_to receive(:merge_async)
+        end
+
+        post_graphql_mutation(mutation, current_user: current_user)
+
+        expect(mutation_response['errors']).to contain_exactly(Mutations::MergeRequests::Accept::ALREADY_SCHEDULED)
+      end
     end
   end
 end

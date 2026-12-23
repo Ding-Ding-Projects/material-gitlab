@@ -2,7 +2,7 @@
 import { GlDashboardLayout, GlButton, GlEmptyState, GlAlert, GlToastMixin } from '@gitlab/ui';
 import { s__ } from '~/locale';
 import DashboardLoader from '~/explore/analytics_dashboards/components/dashboard_loader.vue';
-import AnalyticsDashboardPanel from '~/analytics/shared/components/analytics_dashboard_panel.vue';
+import AnalyticsDashboardPanel from '~/explore/analytics_dashboards/components/analytics_dashboard_panel.vue';
 import { wrapVisualizationInPanel, serializePanelsForMutation } from '../utils';
 import updateCustomDashboardMutation from '../graphql/update_custom_dashboard.mutation.graphql';
 import DashboardSettingsDrawer from '../components/dashboard_settings_drawer.vue';
@@ -40,6 +40,10 @@ export default {
     hasPanels() {
       return Boolean(this.panels?.length);
     },
+    // The editor only handles top-level panels, so saving a dashboard with views would drop them.
+    hasViews() {
+      return Boolean(this.config?.views?.length);
+    },
   },
   methods: {
     onDashboardLoaded(dashboard) {
@@ -66,6 +70,8 @@ export default {
       this.dashboard.config.panels.push(wrapVisualizationInPanel(visualization, title));
       this.closeAddPanelDrawer();
     },
+    // The layout's copy keeps each panel's load-time `loadPriority`. A drag never re-queries and
+    // the value is dropped on save, so it is not recomputed here.
     onLayoutChange({ panels }) {
       this.dashboard.config.panels = panels;
     },
@@ -93,9 +99,8 @@ export default {
           variables: {
             input: {
               id: dashboardId,
-              name: title,
-              description,
               config: {
+                ...this.config,
                 title,
                 description,
                 panels: serializePanelsForMutation(this.panels),
@@ -144,91 +149,105 @@ export default {
       >
         {{ saveErrorMessage }}
       </gl-alert>
-      <gl-dashboard-layout
-        :config="config"
-        :cell-height="cellHeight"
-        :min-cell-height="minCellHeight"
-        :is-static-grid="false"
-        @changed="onLayoutChange"
-      >
-        <template #actions>
-          <div class="gl-mb-3 gl-text-right">
-            <gl-button
-              icon="settings"
-              :aria-label="s__('AnalyticsDashboards|Settings')"
-              data-testid="dashboard-settings-button"
-              @click="openSettingsDrawer"
-            />
-          </div>
-          <div class="gl-flex gl-gap-2">
-            <gl-button
-              icon="plus"
-              data-testid="dashboard-add-panel-button"
-              @click="openAddPanelDrawer"
-              >{{ $options.i18n.addPanel }}</gl-button
-            >
-            <gl-button
-              variant="confirm"
-              :loading="isSaving"
-              data-testid="dashboard-save-button"
-              @click="saveDashboard(dashboardId)"
-              >{{ s__('AnalyticsDashboards|Save') }}</gl-button
-            >
-          </div>
-        </template>
+      <gl-empty-state
+        v-if="hasViews"
+        :title="s__('AnalyticsDashboards|This dashboard cannot be edited yet')"
+        :description="
+          s__('AnalyticsDashboards|Dashboards with tabs are not supported by the editor.')
+        "
+        illustration-name="empty-dashboard-md"
+        data-testid="dashboard-views-unsupported"
+      />
+      <template v-else>
+        <gl-dashboard-layout
+          :config="config"
+          :cell-height="cellHeight"
+          :min-cell-height="minCellHeight"
+          :is-static-grid="false"
+          @changed="onLayoutChange"
+        >
+          <template #actions>
+            <div class="gl-mb-3 gl-text-right">
+              <gl-button
+                icon="settings"
+                :aria-label="s__('AnalyticsDashboards|Settings')"
+                data-testid="dashboard-settings-button"
+                @click="openSettingsDrawer"
+              />
+            </div>
+            <div class="gl-flex gl-gap-2">
+              <gl-button
+                icon="plus"
+                data-testid="dashboard-add-panel-button"
+                @click="openAddPanelDrawer"
+                >{{ $options.i18n.addPanel }}</gl-button
+              >
+              <gl-button
+                variant="confirm"
+                :loading="isSaving"
+                data-testid="dashboard-save-button"
+                @click="saveDashboard(dashboardId)"
+                >{{ __('Save') }}</gl-button
+              >
+            </div>
+          </template>
 
-        <template #panel="{ panel: { title, tooltip, visualization, queryOverrides } }">
-          <analytics-dashboard-panel
-            :title="title"
-            :tooltip="tooltip"
-            :visualization="visualization"
-            :query-overrides="queryOverrides"
-          />
-        </template>
-
-        <template #empty-state>
-          <div
-            v-if="!hasPanels"
-            class="gl-border gl-w-full gl-rounded-base gl-border-dashed gl-py-13"
+          <template
+            #panel="{ panel: { title, tooltip, visualization, queryOverrides, loadPriority } }"
           >
-            <gl-empty-state
-              :title="s__('AnalyticsDashboards|Start building your dashboard')"
-              :description="
-                s__(
-                  'AnalyticsDashboards|Add panels to this dashboard to visualize your analytics data.',
-                )
-              "
-              illustration-name="empty-epic-md"
+            <analytics-dashboard-panel
+              :title="title"
+              :tooltip="tooltip"
+              :visualization="visualization"
+              :query-overrides="queryOverrides"
+              :load-priority="loadPriority"
+            />
+          </template>
+
+          <template #empty-state>
+            <div
+              v-if="!hasPanels"
+              class="gl-border gl-w-full gl-rounded-base gl-border-dashed gl-py-13"
             >
-              <template #actions>
-                <gl-button
-                  variant="confirm"
-                  icon="plus"
-                  data-testid="empty-state-add-panel-button"
-                  @click="openAddPanelDrawer"
-                  >{{ $options.i18n.addPanel }}</gl-button
-                >
-              </template>
-            </gl-empty-state>
-          </div>
-        </template>
-      </gl-dashboard-layout>
+              <gl-empty-state
+                :title="s__('AnalyticsDashboards|Start building your dashboard')"
+                :description="
+                  s__(
+                    'AnalyticsDashboards|Add panels to this dashboard to visualize your analytics data.',
+                  )
+                "
+                illustration-name="empty-epic-md"
+              >
+                <template #actions>
+                  <gl-button
+                    variant="confirm"
+                    icon="plus"
+                    data-testid="empty-state-add-panel-button"
+                    @click="openAddPanelDrawer"
+                    >{{ $options.i18n.addPanel }}</gl-button
+                  >
+                </template>
+              </gl-empty-state>
+            </div>
+          </template>
+        </gl-dashboard-layout>
 
-      <dashboard-settings-drawer
-        :dashboard-id="dashboardId"
-        :dashboard-config="config"
-        :open="isSettingsDrawerOpen"
-        :is-saving="isSaving"
-        @update="updateDashboardConfig"
-        @save="saveDashboard(dashboardId)"
-        @close="closeSettingsDrawer"
-      />
+        <dashboard-settings-drawer
+          :dashboard-id="dashboardId"
+          :dashboard-config="config"
+          :open="isSettingsDrawerOpen"
+          :is-saving="isSaving"
+          @update="updateDashboardConfig"
+          @save="saveDashboard(dashboardId)"
+          @close="closeSettingsDrawer"
+        />
 
-      <add-panel-drawer
-        :open="isAddPanelDrawerOpen"
-        @add-panel="addPanel"
-        @close="closeAddPanelDrawer"
-      />
+        <add-panel-drawer
+          :open="isAddPanelDrawerOpen"
+          @add-panel="addPanel"
+          @close="closeAddPanelDrawer"
+        />
+      </template>
     </template>
   </dashboard-loader>
 </template>

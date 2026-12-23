@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe PasswordsController, :with_current_organization, type: :request, feature_category: :system_access do
+RSpec.describe PasswordsController, :with_current_organization, feature_category: :system_access do
   describe '#edit' do
     let_it_be_with_reload(:user) { create(:user) }
     let(:reset_password_token) { user.send_reset_password_instructions }
@@ -17,6 +17,40 @@ RSpec.describe PasswordsController, :with_current_organization, type: :request, 
       perform_request
 
       expect(response).to be_ok
+    end
+
+    context 'when the token does not match any user' do
+      let(:reset_password_token) { 'unknown-token' }
+
+      it 'redirects to password reset page' do
+        perform_request
+
+        expect(response).to redirect_to(new_user_password_url(user_email: ''))
+        expect(flash[:alert]).to eq('Your password reset token has expired.')
+      end
+    end
+
+    context 'when no token is passed' do
+      let(:reset_password_token) { nil }
+
+      it 'redirects to sign in with the Devise no-token message' do
+        perform_request
+
+        expect(response).to redirect_to(new_user_session_path)
+        expect(flash[:alert]).to eq(I18n.t('devise.passwords.no_token'))
+      end
+    end
+
+    context 'when the token digest is blank' do
+      before do
+        allow(Devise.token_generator).to receive(:digest).and_return(false)
+      end
+
+      it 'shows edit page' do
+        perform_request
+
+        expect(response).to be_ok
+      end
     end
 
     context 'when reset password token has expired' do
@@ -46,6 +80,22 @@ RSpec.describe PasswordsController, :with_current_organization, type: :request, 
 
         expect(response).to redirect_to(new_user_password_url(user_email: ''))
         expect(flash[:alert]).to eq('Your password reset token has expired.')
+      end
+    end
+
+    context 'when user belongs to a non-default organization', :without_current_organization do
+      let_it_be(:non_default_organization) { create(:organization) }
+      let_it_be_with_reload(:user) { create(:user, organization: non_default_organization) }
+
+      subject(:perform_request) do
+        get edit_user_password_path(organization_path: non_default_organization.path),
+          params: { reset_password_token: reset_password_token }
+      end
+
+      it 'shows edit page' do
+        perform_request
+
+        expect(response).to be_ok
       end
     end
 
@@ -98,6 +148,44 @@ RSpec.describe PasswordsController, :with_current_organization, type: :request, 
         expect { perform_request }.to change { user.reload.encrypted_password }
 
         expect(response).to redirect_to(new_user_session_path)
+      end
+
+      context 'when the request is organization-scoped', :without_current_organization do
+        let_it_be(:non_default_organization) { create(:organization) }
+        let(:user) do
+          create(:user, password_automatically_set: true, password_expires_at: 10.minutes.ago,
+            organization: non_default_organization)
+        end
+
+        subject(:perform_request) do
+          put user_password_path(organization_path: non_default_organization.path), params: {
+            organization_user: {
+              password: password,
+              password_confirmation: password,
+              reset_password_token: reset_password_token
+            }
+          }
+        end
+
+        it 'updates the password and redirects to the unscoped sign in page' do
+          expect { perform_request }.to change { user.reload.encrypted_password }
+
+          expect(response).to redirect_to(new_user_session_path(organization_path: nil))
+        end
+
+        # sign_in_after_reset_password is false in config/initializers/8_devise.rb.
+        # Guards against redirecting signed-in users to the sign in page if that changes.
+        context 'when users are signed in after a password reset' do
+          before do
+            allow(User).to receive(:sign_in_after_reset_password).and_return(true)
+          end
+
+          it 'redirects to the after sign in path' do
+            perform_request
+
+            expect(response).to redirect_to(root_path(organization_path: non_default_organization.path))
+          end
+        end
       end
 
       context 'when reset_password_token is expired' do

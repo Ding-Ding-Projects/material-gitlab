@@ -2,7 +2,7 @@ import HumanTimeframe from './human_timeframe.vue';
 
 export default {
   component: HumanTimeframe,
-  title: 'vue_shared/datetime/human_timeframe',
+  title: 'vue_shared/components/datetime/human_timeframe',
   argTypes: {
     from: {
       control: 'text',

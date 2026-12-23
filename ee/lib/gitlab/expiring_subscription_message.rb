@@ -36,7 +36,26 @@ module Gitlab
       license_message_subject&.html_safe
     end
 
+    def audience_message
+      return unless notifiable? && notified_only_as_admin?
+
+      audience = audience_text
+      content_tag(:p, audience) if audience
+    end
+
     private
+
+    def notified_only_as_admin?
+      notify_as_admin && subscribable.notify_admins? && !subscribable.notify_users?
+    end
+
+    def audience_text
+      return s_('SubscriptionBanner|Only administrators can see this message.') if self_managed?
+      return if namespace.nil?
+      return unless namespace.root_ancestor.group_namespace?
+
+      s_('SubscriptionBanner|Only Owners of the top-level group can see this message.')
+    end
 
     def license_message_subject
       message = subscribable.expired? ? expired_subject : expiring_subject
@@ -208,7 +227,7 @@ module Gitlab
     end
 
     def plan_downgraded?
-      plan_name.downcase == ::Plan::FREE
+      plan_name.downcase == ::GitlabSubscriptions::SystemDefined::Plan::FREE
     end
 
     def show_downgrade_messaging?

@@ -43,11 +43,6 @@ module Geo
       inverse_of: :achievement_upload,
       class_name: 'Geo::AchievementUploadState'
 
-    scope :with_verification_state, ->(state) {
-      joins(:achievement_upload_state)
-        .where(achievement_upload_states: { verification_state: verification_state_value(state) })
-    }
-
     scope :namespace_id_in, ->(ids) { where(namespace_id: ids) }
 
     def verification_state_object

@@ -7,7 +7,10 @@ FactoryBot.define do
       association :virtual_registries_packages_maven_local_upstream
     end
     group { upstream.group }
-    package_file { association :package_file }
+    package_file do
+      association(:package_file,
+        package: association(:generic_package, **{ project: upstream.local_project }.compact))
+    end
     sequence(:relative_path) { |n| "/a/relative/path/test-#{n}.txt" }
     upstream_checked_at { 5.minutes.ago }
 

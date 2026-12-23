@@ -34,6 +34,6 @@ export default {
     class="multiple-choice-selector gl-border gl-block gl-rounded-base"
     @change="onChange"
   >
-    <template v-if="glSlots().default" #default><slot></slot></template>
+    <template v-if="glSlots().default" #default><slot /></template>
   </gl-form-radio-group>
 </template>

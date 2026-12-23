@@ -356,7 +356,7 @@ describe('PoliciesSection component', () => {
         expect(findDrawer().props('policy').name).toBe('test');
       });
 
-      it('deselects policy when drawer emits close event', async () => {
+      it('deselects the policy after the drawer emits close', async () => {
         await wrapper.find('table tbody tr').trigger('click');
         await nextTick();
         expect(findDrawer().props('policy').name).toBe('test');
@@ -396,11 +396,15 @@ describe('PoliciesSection component', () => {
         expect(findDrawer().exists()).toBe(false);
       });
 
-      it('does not open drawer when row is clicked', async () => {
-        await wrapper.find('table tbody tr').trigger('click');
-        await nextTick();
+      describe('when row is clicked', () => {
+        beforeEach(async () => {
+          await wrapper.find('table tbody tr').trigger('click');
+          await nextTick();
+        });
 
-        expect(findDrawer().exists()).toBe(false);
+        it('does not open drawer', () => {
+          expect(findDrawer().exists()).toBe(false);
+        });
       });
     });
 
@@ -431,12 +435,16 @@ describe('PoliciesSection component', () => {
         expect(findDrawer().exists()).toBe(true);
       });
 
-      it('opens drawer when row is clicked', async () => {
-        await wrapper.find('table tbody tr').trigger('click');
-        await nextTick();
+      describe('when row is clicked', () => {
+        beforeEach(async () => {
+          await wrapper.find('table tbody tr').trigger('click');
+          await nextTick();
+        });
 
-        expect(findDrawer().props('policy')).not.toBeNull();
-        expect(findDrawer().props('policy').name).toBe('test');
+        it('opens drawer', () => {
+          expect(findDrawer().props('policy')).not.toBeNull();
+          expect(findDrawer().props('policy').name).toBe('test');
+        });
       });
     });
   });

@@ -57,6 +57,7 @@ export default {
             text: this.discussionsHidden
               ? __('Show comments on this file')
               : __('Hide comments on this file'),
+            icon: this.discussionsHidden ? 'comments' : 'eye-slash',
             action: this.toggleComments,
             extraAttrs: {
               'data-testid': 'toggle-comment-button',

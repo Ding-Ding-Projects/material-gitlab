@@ -1,5 +1,6 @@
 import MockAdapter from 'axios-mock-adapter';
 import { cloneDeep } from 'lodash-es';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import {
   getMemberRole,
   getRoleDropdownItems,
@@ -7,7 +8,6 @@ import {
 } from 'ee/members/components/table/drawer/utils';
 import { callRoleUpdateApi } from '~/members/components/table/drawer/utils';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { roleDropdownItems } from 'ee/members/utils';
 import { upgradedMember, ldapMember } from '../../../mock_data';
 
@@ -25,6 +25,25 @@ describe('Role details drawer utils', () => {
 
       expect(roles.flatten).toContain(ldapRole);
       expect(roles.formatted).toContainEqual({ text: 'LDAP', options: [ldapRole] });
+    });
+
+    it('does not return LDAP role for inherited LDAP members', () => {
+      const roles = getRoleDropdownItems({ ...ldapMember, isDirectMember: false });
+
+      expect(roles.flatten).not.toContain(ldapRole);
+      expect(roles.formatted).not.toContainEqual({ text: 'LDAP', options: [ldapRole] });
+    });
+
+    it('returns LDAP role once for LDAP users without custom roles', () => {
+      const member = { ...ldapMember, customRoles: [] };
+      const roles = getRoleDropdownItems(member);
+      const defaultRoles = roleDropdownItems(member).flatten;
+
+      expect(roles.flatten).toEqual([ldapRole, ...defaultRoles]);
+      expect(roles.formatted).toEqual([
+        { text: 'LDAP', options: [ldapRole] },
+        { text: 'Default roles', options: defaultRoles },
+      ]);
     });
   });
 
@@ -44,6 +63,13 @@ describe('Role details drawer utils', () => {
       const role = getMemberRole(roles, ldapMember);
 
       expect(role).toBe(ldapRole);
+    });
+
+    it('returns actual role for inherited LDAP members', () => {
+      const member = { ...ldapMember, isDirectMember: false };
+      const role = getMemberRole(roles, member);
+
+      expect(role.text).toBe('custom role 1');
     });
 
     it('returns actual role for LDAP users that have had their role overridden', () => {

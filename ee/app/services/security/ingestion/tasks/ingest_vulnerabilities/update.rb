@@ -14,23 +14,14 @@ module Security
 
           private
 
-          # Important Note:
-          #   Sorting by the primary key (vulnerabilities.id) is important to
-          #   prevent deadlock errors. This UPDATE locks the matched rows in the
-          #   order they appear in the VALUES list, so concurrent ingestion
-          #   transactions (e.g. advisory-driven CVS scans and pipeline report
-          #   ingestion) that touch the same vulnerabilities must acquire those
-          #   row locks in a consistent order. See gitlab-org/gitlab#603318.
           def attributes
-            finding_maps
-              .sort_by(&:vulnerability_id)
-              .map do |finding_map|
-                attributes_for(
-                  finding_map.vulnerability_id,
-                  finding_map.report_finding,
-                  finding_map.finding_id
-                )
-              end
+            finding_maps.map do |finding_map|
+              attributes_for(
+                finding_map.vulnerability_id,
+                finding_map.report_finding,
+                finding_map.finding_id
+              )
+            end
           end
 
           def attributes_for(vulnerability_id, report_finding, finding_id)

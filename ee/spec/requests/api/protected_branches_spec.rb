@@ -5,12 +5,178 @@ require 'spec_helper'
 RSpec.describe API::ProtectedBranches, feature_category: :source_code_management do
   let_it_be(:user) { create(:user) }
   let_it_be_with_reload(:project) { create(:project, :repository) }
-  let_it_be(:policy_configuration) { create(:security_orchestration_policy_configuration) }
+  let_it_be(:policy_configuration) do
+    create(:security_orchestration_policy_configuration,
+      project: project, security_policy_management_project: project)
+  end
 
   let(:protected_name) { 'feature' }
   let(:branch_name) { protected_name }
   let!(:protected_branch) do
     create(:protected_branch, project: project, name: protected_name)
+  end
+
+  describe 'group visibility in access levels #security' do
+    let_it_be_with_reload(:project) { create(:project, :public, :small_repo) }
+    let_it_be(:private_group) { create(:group, :private) }
+    let_it_be(:public_group) { create(:group, :public) }
+    let_it_be(:group_member) { create(:user, guest_of: private_group) }
+    let_it_be(:non_member) { create(:user) }
+
+    let(:group) { private_group }
+    let(:caller) { nil }
+    let(:levels) { json_response.fetch(level_name) }
+
+    before do
+      stub_licensed_features(protected_refs_for_users: true, unprotection_restrictions: true)
+      create(:project_group_link, project: project, group: private_group, group_access: Gitlab::Access::DEVELOPER)
+      create(:project_group_link, project: project, group: public_group, group_access: Gitlab::Access::DEVELOPER)
+    end
+
+    shared_examples 'hidden group details' do
+      it 'hides the group ID and name', :aggregate_failures do
+        get api(route, caller)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(levels).to include(
+          a_hash_including('id' => group_access_level.id, 'group_id' => nil, 'access_level_description' => 'Group')
+        )
+        expect(response.body).not_to include(group.name)
+      end
+    end
+
+    shared_examples 'visible group details' do
+      it 'returns the group ID and name', :aggregate_failures do
+        get api(route, caller)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(levels).to include(
+          a_hash_including(
+            'id' => group_access_level.id, 'group_id' => group.id, 'access_level_description' => group.name
+          )
+        )
+      end
+    end
+
+    shared_examples 'group visibility by caller' do
+      context 'with a private group' do
+        context 'with an anonymous caller' do
+          it_behaves_like 'hidden group details'
+        end
+
+        context 'with a non-member' do
+          let(:caller) { non_member }
+
+          it_behaves_like 'hidden group details'
+        end
+
+        context 'with a group member' do
+          let(:caller) { group_member }
+
+          it_behaves_like 'visible group details'
+        end
+      end
+
+      context 'with a public group' do
+        let(:group) { public_group }
+
+        context 'with an anonymous caller' do
+          it_behaves_like 'visible group details'
+        end
+
+        context 'with a non-member' do
+          let(:caller) { non_member }
+
+          it_behaves_like 'visible group details'
+        end
+      end
+
+      context 'with a role access level' do
+        let(:caller) { non_member }
+
+        before do
+          protected_branch.public_send(level_name).find_or_create_by!(access_level: Gitlab::Access::MAINTAINER,
+            group_id: nil, user_id: nil)
+        end
+
+        it 'is unchanged', :aggregate_failures do
+          get api(route, caller)
+
+          expect(levels).to include(
+            a_hash_including('access_level' => Gitlab::Access::MAINTAINER, 'group_id' => nil,
+              'access_level_description' => 'Maintainers')
+          )
+        end
+      end
+    end
+
+    %w[push_access_levels merge_access_levels unprotect_access_levels].each do |name|
+      context "with #{name}" do
+        let(:level_name) { name }
+        let(:group_access_level) { protected_branch.public_send(name).create!(group: group) }
+
+        before do
+          group_access_level
+        end
+
+        context 'when listing protected branches' do
+          let(:route) { "/projects/#{project.id}/protected_branches" }
+          let(:levels) do
+            json_response.find { |entry| entry['id'] == protected_branch.id }.fetch(level_name)
+          end
+
+          it_behaves_like 'group visibility by caller'
+        end
+
+        context 'when retrieving a protected branch' do
+          let(:route) { "/projects/#{project.id}/protected_branches/#{protected_branch.name}" }
+
+          it_behaves_like 'group visibility by caller'
+        end
+      end
+    end
+  end
+
+  describe 'deploy key visibility in access levels #security' do
+    let_it_be_with_reload(:project) { create(:project, :public, :small_repo) }
+    let_it_be(:non_member) { create(:user) }
+    let_it_be(:deploy_key_owner) { create(:user, maintainer_of: project) }
+    let_it_be(:deploy_key) { create(:deploy_key, :private, write_access_to: project, user: deploy_key_owner) }
+
+    let(:levels) { json_response.fetch('push_access_levels') }
+
+    let!(:deploy_key_access_level) do
+      create(:protected_branch_push_access_level, protected_branch: protected_branch, deploy_key: deploy_key)
+    end
+
+    shared_examples 'hidden deploy key details' do
+      it 'hides the deploy key ID and title', :aggregate_failures do
+        get api(route, non_member)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(levels).to include(
+          a_hash_including(
+            'id' => deploy_key_access_level.id, 'deploy_key_id' => nil, 'access_level_description' => 'Deploy key'
+          )
+        )
+        expect(response.body).not_to include(deploy_key.title)
+      end
+    end
+
+    context 'when listing protected branches' do
+      let(:route) { "/projects/#{project.id}/protected_branches" }
+      let(:levels) do
+        json_response.find { |entry| entry['id'] == protected_branch.id }.fetch('push_access_levels')
+      end
+
+      it_behaves_like 'hidden deploy key details'
+    end
+
+    context 'when retrieving a protected branch' do
+      let(:route) { "/projects/#{project.id}/protected_branches/#{protected_branch.name}" }
+
+      it_behaves_like 'hidden deploy key details'
+    end
   end
 
   describe "GET /projects/:id/protected_branches/:branch" do
@@ -27,8 +193,8 @@ RSpec.describe API::ProtectedBranches, feature_category: :source_code_management
 
       context 'with per user/group access levels' do
         let(:push_user) { create(:user) }
-        let(:merge_group) { create(:group) }
-        let(:unprotect_group) { create(:group) }
+        let(:merge_group) { create(:group, :public) }
+        let(:unprotect_group) { create(:group, :public) }
 
         before do
           project.add_developer(push_user)
@@ -42,9 +208,9 @@ RSpec.describe API::ProtectedBranches, feature_category: :source_code_management
         it 'returns access level details' do
           get api(route, user)
 
-          push_user_ids = json_response['push_access_levels'].map { |level| level['user_id'] }
-          merge_group_ids = json_response['merge_access_levels'].map { |level| level['group_id'] }
-          unprotect_group_ids = json_response['unprotect_access_levels'].map { |level| level['group_id'] }
+          push_user_ids = json_response['push_access_levels'].pluck('user_id')
+          merge_group_ids = json_response['merge_access_levels'].pluck('group_id')
+          unprotect_group_ids = json_response['unprotect_access_levels'].pluck('group_id')
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(push_user_ids).to include(push_user.id)
@@ -65,7 +231,7 @@ RSpec.describe API::ProtectedBranches, feature_category: :source_code_management
         it 'returns member_role_id in access level details', :aggregate_failures do
           get api(route, user)
 
-          merge_member_role_ids = json_response['merge_access_levels'].map { |level| level['member_role_id'] }
+          merge_member_role_ids = json_response['merge_access_levels'].pluck('member_role_id')
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(merge_member_role_ids).to include(member_role.id)
@@ -74,7 +240,7 @@ RSpec.describe API::ProtectedBranches, feature_category: :source_code_management
     end
 
     context 'when authenticated as a maintainer' do
-      before do
+      before_all do
         project.add_maintainer(user)
       end
 
@@ -96,70 +262,55 @@ RSpec.describe API::ProtectedBranches, feature_category: :source_code_management
         let_it_be(:group) { create(:group) }
         let_it_be(:member_role) { create(:member_role, :developer, namespace: group) }
 
-        let(:group_project) { create(:project, :repository, group: group) }
+        let_it_be_with_reload(:group_project) { create(:project, :repository, group: group) }
         let(:route) { "/projects/#{group_project.id}/protected_branches/#{branch_name}" }
         let!(:protected_branch) do
           create(:protected_branch, project: group_project, name: protected_name)
         end
 
-        before do
+        before_all do
           group_project.add_maintainer(user)
+        end
+
+        before do
           stub_licensed_features(custom_roles: true)
           protected_branch.push_access_levels.create!(
             member_role: member_role, access_level: member_role.base_access_level
           )
         end
 
-        context 'when custom_roles_for_protected_branches is enabled' do
-          it 'returns member_role_id and member_role_name in push access levels', :aggregate_failures do
-            get api(route, user)
+        it 'returns member_role_id and member_role_name in push access levels', :aggregate_failures do
+          get api(route, user)
 
-            expect(response).to have_gitlab_http_status(:ok)
-            push_level = json_response['push_access_levels'].find { |l| l['member_role_id'].present? }
-            expect(push_level).to be_present
-            expect(push_level['member_role_id']).to eq(member_role.id)
-            expect(push_level['member_role_name']).to eq(member_role.name)
-          end
-
-          it 'returns null member_role fields for access levels without a member role', :aggregate_failures do
-            get api(route, user)
-
-            expect(response).to have_gitlab_http_status(:ok)
-            default_level = json_response['push_access_levels'].find { |l| l['member_role_id'].nil? }
-            expect(default_level).to be_present
-            expect(default_level['member_role_id']).to be_nil
-            expect(default_level['member_role_name']).to be_nil
-          end
-
-          it 'returns member_role_id and member_role_name in merge access levels', :aggregate_failures do
-            protected_branch.merge_access_levels.create!(
-              member_role: member_role, access_level: member_role.base_access_level
-            )
-
-            get api(route, user)
-
-            expect(response).to have_gitlab_http_status(:ok)
-            merge_level = json_response['merge_access_levels'].find { |l| l['member_role_id'].present? }
-            expect(merge_level).to be_present
-            expect(merge_level['member_role_id']).to eq(member_role.id)
-            expect(merge_level['member_role_name']).to eq(member_role.name)
-          end
+          expect(response).to have_gitlab_http_status(:ok)
+          push_level = json_response['push_access_levels'].find { |l| l['member_role_id'].present? }
+          expect(push_level).to be_present
+          expect(push_level['member_role_id']).to eq(member_role.id)
+          expect(push_level['member_role_name']).to eq(member_role.name)
         end
 
-        context 'when custom_roles_for_protected_branches is disabled' do
-          before do
-            stub_feature_flags(custom_roles_for_protected_branches: false)
-          end
+        it 'returns null member_role fields for access levels without a member role', :aggregate_failures do
+          get api(route, user)
 
-          it 'does not expose member_role_id or member_role_name', :aggregate_failures do
-            get api(route, user)
+          expect(response).to have_gitlab_http_status(:ok)
+          default_level = json_response['push_access_levels'].find { |l| l['member_role_id'].nil? }
+          expect(default_level).to be_present
+          expect(default_level['member_role_id']).to be_nil
+          expect(default_level['member_role_name']).to be_nil
+        end
 
-            expect(response).to have_gitlab_http_status(:ok)
-            json_response['push_access_levels'].each do |level|
-              expect(level).not_to have_key('member_role_id')
-              expect(level).not_to have_key('member_role_name')
-            end
-          end
+        it 'returns member_role_id and member_role_name in merge access levels', :aggregate_failures do
+          protected_branch.merge_access_levels.create!(
+            member_role: member_role, access_level: member_role.base_access_level
+          )
+
+          get api(route, user)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          merge_level = json_response['merge_access_levels'].find { |l| l['member_role_id'].present? }
+          expect(merge_level).to be_present
+          expect(merge_level['member_role_id']).to eq(member_role.id)
+          expect(merge_level['member_role_name']).to eq(member_role.name)
         end
       end
 
@@ -179,7 +330,7 @@ RSpec.describe API::ProtectedBranches, feature_category: :source_code_management
     end
 
     context 'when authenticated as a developer' do
-      before do
+      before_all do
         project.add_developer(user)
       end
 
@@ -187,7 +338,7 @@ RSpec.describe API::ProtectedBranches, feature_category: :source_code_management
     end
 
     context 'when authenticated as a guest' do
-      before do
+      before_all do
         project.add_guest(user)
       end
 
@@ -201,8 +352,11 @@ RSpec.describe API::ProtectedBranches, feature_category: :source_code_management
     let(:route) { "/projects/#{project.id}/protected_branches/#{branch_name}" }
 
     context 'when authenticated as a maintainer' do
-      before do
+      before_all do
         project.add_maintainer(user)
+      end
+
+      before do
         protected_branch.unprotect_access_levels << create(:protected_branch_unprotect_access_level)
       end
 
@@ -230,9 +384,7 @@ RSpec.describe API::ProtectedBranches, feature_category: :source_code_management
             ]
           patch api(route, user), params: params
           expect(response).to have_gitlab_http_status(:ok)
-          access_levels = json_response[key].map do |access_level|
-            access_level['access_level']
-          end
+          access_levels = json_response[key].pluck('access_level')
 
           expect(access_levels).to match_array [30, 40]
           expect(json_response[key].last['user_id']).to eq(user.id)
@@ -281,7 +433,7 @@ RSpec.describe API::ProtectedBranches, feature_category: :source_code_management
       end
 
       context 'with deploy key' do
-        let(:deploy_key) { create(:deploy_key, write_access_to: project, user: user) }
+        let_it_be(:deploy_key) { create(:deploy_key, write_access_to: project, user: user) }
 
         it 'adds a deploy key for allowed to push option' do
           patch api(route, user), params: { allowed_to_push: [{ deploy_key_id: deploy_key.id }] }
@@ -379,20 +531,6 @@ RSpec.describe API::ProtectedBranches, feature_category: :source_code_management
             expect(response).to have_gitlab_http_status(:unprocessable_entity)
           end
         end
-
-        context 'when feature flag is disabled' do
-          before do
-            stub_feature_flags(custom_roles_for_protected_branches: false)
-          end
-
-          it 'returns an error' do
-            patch api(route, user), params: {
-              allowed_to_merge: [{ member_role_id: member_role.id }]
-            }
-
-            expect(response).to have_gitlab_http_status(:unprocessable_entity)
-          end
-        end
       end
 
       context "when the feature is enabled" do
@@ -441,7 +579,10 @@ RSpec.describe API::ProtectedBranches, feature_category: :source_code_management
 
       context 'with blocking approval policy' do
         let(:params) { { allow_force_push: true } }
-        let!(:read) { create(:scan_result_policy_read, :blocking_protected_branches, project: project) }
+        let_it_be(:read) do
+          create(:scan_result_policy_read, :blocking_protected_branches,
+            project: project, security_orchestration_policy_configuration: policy_configuration)
+        end
 
         subject(:update_branch) { patch api(route, user), params: params }
 
@@ -505,7 +646,7 @@ RSpec.describe API::ProtectedBranches, feature_category: :source_code_management
     end
 
     context 'when authenticated as a developer' do
-      before do
+      before_all do
         project.add_developer(user)
       end
 
@@ -517,7 +658,7 @@ RSpec.describe API::ProtectedBranches, feature_category: :source_code_management
     end
 
     context 'when authenticated as a guest' do
-      before do
+      before_all do
         project.add_guest(user)
       end
 
@@ -539,7 +680,7 @@ RSpec.describe API::ProtectedBranches, feature_category: :source_code_management
     end
 
     context 'when authenticated as a maintainer' do
-      before do
+      before_all do
         project.add_maintainer(user)
       end
 
@@ -568,7 +709,7 @@ RSpec.describe API::ProtectedBranches, feature_category: :source_code_management
       end
 
       context 'with deploy key' do
-        let(:deploy_key) { create(:deploy_key, write_access_to: project, user: user) }
+        let_it_be(:deploy_key) { create(:deploy_key, write_access_to: project, user: user) }
 
         it 'adds a deploy key for allowed to push option' do
           post post_endpoint, params: { name: branch_name, allowed_to_push: [{ deploy_key_id: deploy_key.id }] }
@@ -589,7 +730,7 @@ RSpec.describe API::ProtectedBranches, feature_category: :source_code_management
         end
       end
 
-      context "code_owner_approval_required" do
+      context "with code_owner_approval_required" do
         context "when feature is enabled" do
           before do
             stub_licensed_features(code_owner_approval_required: true)
@@ -654,11 +795,11 @@ RSpec.describe API::ProtectedBranches, feature_category: :source_code_management
       end
 
       context 'with granular access' do
-        let(:invited_group) do
+        let_it_be(:invited_group) do
           create(:project_group_link, project: project).group
         end
 
-        let(:project_member) do
+        let_it_be(:project_member) do
           create(:project_member, project: project).user
         end
 
@@ -778,21 +919,6 @@ RSpec.describe API::ProtectedBranches, feature_category: :source_code_management
               expect(response).to have_gitlab_http_status(:unprocessable_entity)
             end
           end
-
-          context 'when feature flag is disabled' do
-            before do
-              stub_feature_flags(custom_roles_for_protected_branches: false)
-            end
-
-            it 'returns an error' do
-              post post_endpoint, params: {
-                name: branch_name,
-                allowed_to_merge: [{ member_role_id: member_role.id }]
-              }
-
-              expect(response).to have_gitlab_http_status(:unprocessable_entity)
-            end
-          end
         end
 
         context 'when array types have a wrong format' do
@@ -853,7 +979,7 @@ RSpec.describe API::ProtectedBranches, feature_category: :source_code_management
     end
 
     context 'when authenticated as a developer' do
-      before do
+      before_all do
         project.add_developer(user)
       end
 
@@ -865,7 +991,7 @@ RSpec.describe API::ProtectedBranches, feature_category: :source_code_management
     end
 
     context 'when authenticated as a guest' do
-      before do
+      before_all do
         project.add_guest(user)
       end
 
@@ -874,6 +1000,24 @@ RSpec.describe API::ProtectedBranches, feature_category: :source_code_management
 
         expect(response).to have_gitlab_http_status(:forbidden)
       end
+    end
+  end
+
+  context 'when continuous GitHub sync is on' do
+    let_it_be(:maintainer) { create(:user, maintainer_of: project) }
+
+    before do
+      project.update!(import_type: 'github')
+      create(:import_sync_repository, project: project, authority_state: :provider_canonical)
+      project.association(:import_sync_repository).reset
+    end
+
+    it 'lets a maintainer protect and unprotect a branch' do
+      post api("/projects/#{project.id}/protected_branches", maintainer), params: { name: 'synced' }
+      expect(response).to have_gitlab_http_status(:created)
+
+      delete api("/projects/#{project.id}/protected_branches/synced", maintainer)
+      expect(response).to have_gitlab_http_status(:no_content)
     end
   end
 end

@@ -1,8 +1,10 @@
 import Vue from 'vue';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
 import api from '~/api';
 import LicenseManagement from 'ee/vue_shared/license_compliance/mr_widget_license_report.vue';
+import { useLicenseManagement } from 'ee/vue_shared/license_compliance/store';
+import { createCustomGetters } from 'helpers/pinia_helpers';
 import { stubComponent } from 'helpers/stub_component';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { TEST_HOST } from 'spec/test_constants';
@@ -18,34 +20,26 @@ import {
   generateReportGroup,
 } from './mock_data';
 
-Vue.use(Vuex);
+Vue.use(PiniaVuePlugin);
 
 describe('License Report MR Widget', () => {
   const apiUrl = `${TEST_HOST}/license_management`;
   const licenseComplianceDocsPath = `${TEST_HOST}/path/to/security/approvals/help`;
   let wrapper;
+  let pinia;
+  let storeGetters;
 
   const defaultState = {
     managedLicenses: [allowedLicense, deniedLicense],
-    isLoadingManagedLicenses: true,
+    isLoadingManagedLicenses: false,
   };
 
   const defaultGetters = {
-    isLoading() {
-      return false;
-    },
-    licenseReport() {
-      return licenseReportMock;
-    },
-    licenseSummaryText() {
-      return 'FOO';
-    },
-    reportContainsDeniedLicense() {
-      return false;
-    },
-    licenseReportGroups() {
-      return [];
-    },
+    isLoading: false,
+    licenseReport: licenseReportMock,
+    licenseSummaryText: 'FOO',
+    reportContainsDeniedLicense: false,
+    licenseReportGroups: [],
   };
 
   const defaultProps = {
@@ -58,35 +52,23 @@ describe('License Report MR Widget', () => {
     fullReportPath: `${TEST_HOST}/path/to/the/full/report`,
     apiUrl,
     licenseComplianceDocsPath,
-    sbomReportsErrors: [],
-  };
-
-  const defaultActions = {
-    setAPISettings: () => {},
-    fetchManagedLicenses: () => {},
-    fetchParsedLicenseReport: () => {},
   };
 
   const mountComponent = ({
     props = defaultProps,
-    getters = defaultGetters,
+    getters: customGetters = defaultGetters,
     state = defaultState,
-    actions = defaultActions,
     stubs = { ReportSection },
   } = {}) => {
-    const store = new Vuex.Store({
-      modules: {
-        licenseManagement: {
-          namespaced: true,
-          state,
-          getters,
-          actions,
-        },
-      },
+    storeGetters = customGetters;
+    pinia = createTestingPinia({
+      plugins: [createCustomGetters(() => ({ licenseManagement: storeGetters }))],
     });
+    Object.assign(useLicenseManagement(), state);
+
     wrapper = shallowMountExtended(LicenseManagement, {
       propsData: props,
-      store,
+      global: { plugins: [pinia] },
       stubs,
     });
   };
@@ -99,9 +81,7 @@ describe('License Report MR Widget', () => {
       it('should be false, if the report is empty', () => {
         const getters = {
           ...defaultGetters,
-          licenseReport() {
-            return [];
-          },
+          licenseReport: [],
         };
         mountComponent({ getters });
 
@@ -143,23 +123,13 @@ describe('License Report MR Widget', () => {
           undefined,
         );
       });
-
-      it('tracks users_visiting_testing_manage_license_compliance', () => {
-        wrapper.findComponentByTestId('manage-licenses-button').vm.$emit('click');
-
-        expect(trackUserEventSpy).toHaveBeenCalledWith(
-          'users_visiting_testing_manage_license_compliance',
-        );
-      });
     });
 
     describe('licenseReportStatus', () => {
       it('should be `LOADING`, if the report is loading', () => {
         const getters = {
           ...defaultGetters,
-          isLoading() {
-            return true;
-          },
+          isLoading: true,
         };
         mountComponent({ getters });
 
@@ -229,9 +199,7 @@ describe('License Report MR Widget', () => {
         mountComponent({
           getters: {
             ...defaultGetters,
-            licenseReportGroups() {
-              return mockReportGroups;
-            },
+            licenseReportGroups: mockReportGroups,
           },
         });
 
@@ -251,9 +219,7 @@ describe('License Report MR Widget', () => {
           mountComponent({
             getters: {
               ...defaultGetters,
-              licenseReportGroups() {
-                return mockReportGroups;
-              },
+              licenseReportGroups: mockReportGroups,
             },
           });
 
@@ -263,9 +229,8 @@ describe('License Report MR Widget', () => {
         },
       );
 
-      it.each([0, 1, 2])(
-        'should include %d report items when section has that many licenses',
-        (numberOfLicenses) => {
+      describe.each([0, 1, 2])('when the section has %d licenses', (numberOfLicenses) => {
+        beforeEach(() => {
           const mockReportGroups = [
             generateReportGroup({
               numberOfLicenses,
@@ -275,15 +240,15 @@ describe('License Report MR Widget', () => {
           mountComponent({
             getters: {
               ...defaultGetters,
-              licenseReportGroups() {
-                return mockReportGroups;
-              },
+              licenseReportGroups: mockReportGroups,
             },
           });
+        });
 
+        it('should include that many report items', () => {
           expect(findAllReportItems()).toHaveLength(numberOfLicenses);
-        },
-      );
+        });
+      });
 
       it('renders the report items in the correct order', () => {
         const mockReportGroups = [
@@ -295,9 +260,7 @@ describe('License Report MR Widget', () => {
         mountComponent({
           getters: {
             ...defaultGetters,
-            licenseReportGroups() {
-              return mockReportGroups;
-            },
+            licenseReportGroups: mockReportGroups,
           },
         });
 
@@ -312,90 +275,112 @@ describe('License Report MR Widget', () => {
   describe('`View full report` button', () => {
     const selector = '[data-testid="full-report-button"]';
 
-    it('should be rendered when fullReportPath prop is provided', () => {
-      mountComponent();
+    describe('when fullReportPath prop is provided', () => {
+      beforeEach(() => {
+        mountComponent();
+      });
 
-      const linkEl = wrapper.find(selector);
+      it('should be rendered', () => {
+        const linkEl = wrapper.find(selector);
 
-      expect(linkEl.exists()).toBe(true);
-      expect(linkEl.attributes('href')).toEqual(defaultProps.fullReportPath);
-      expect(linkEl.text()).toBe('View full report');
+        expect(linkEl.exists()).toBe(true);
+        expect(linkEl.attributes('href')).toEqual(defaultProps.fullReportPath);
+        expect(linkEl.text()).toBe('View full report');
+      });
     });
 
-    it('should not be rendered when fullReportPath prop is not provided', () => {
-      const props = { ...defaultProps, fullReportPath: null };
-      mountComponent({ props });
+    describe('when fullReportPath prop is not provided', () => {
+      beforeEach(() => {
+        const props = { ...defaultProps, fullReportPath: null };
+        mountComponent({ props });
+      });
 
-      expect(wrapper.find(selector).exists()).toBe(false);
+      it('should not be rendered', () => {
+        expect(wrapper.find(selector).exists()).toBe(false);
+      });
     });
   });
 
   describe('`Manage licenses` button', () => {
     const selector = '[data-testid="manage-licenses-button"]';
 
-    it('should be rendered when securityPoliciesPath prop is provided', () => {
-      mountComponent();
+    describe('when securityPoliciesPath prop is provided', () => {
+      beforeEach(() => {
+        mountComponent();
+      });
 
-      const linkEl = wrapper.find(selector);
+      it('should be rendered', () => {
+        const linkEl = wrapper.find(selector);
 
-      expect(linkEl.exists()).toBe(true);
-      expect(linkEl.attributes('href')).toEqual(defaultProps.securityPoliciesPath);
-      expect(linkEl.text()).toBe('Manage licenses');
+        expect(linkEl.exists()).toBe(true);
+        expect(linkEl.attributes('href')).toEqual(defaultProps.securityPoliciesPath);
+        expect(linkEl.text()).toBe('Manage licenses');
+      });
     });
 
-    it('should not be rendered when securityPoliciesPath prop is not provided', () => {
-      const props = { ...defaultProps, securityPoliciesPath: null };
-      mountComponent({ props });
+    describe('when securityPoliciesPath prop is not provided', () => {
+      beforeEach(() => {
+        const props = { ...defaultProps, securityPoliciesPath: null };
+        mountComponent({ props });
+      });
 
-      expect(wrapper.find(selector).exists()).toBe(false);
+      it('should not be rendered', () => {
+        expect(wrapper.find(selector).exists()).toBe(false);
+      });
     });
 
-    it('has gl-mr-3 class when isCollapsbile is true', () => {
-      mountComponent({
-        stubs: {
-          ReportSection: stubComponent(ReportSection, {
-            template: `
+    describe('when isCollapsible is true', () => {
+      beforeEach(() => {
+        mountComponent({
+          stubs: {
+            ReportSection: stubComponent(ReportSection, {
+              template: `
               <div>
                 <slot name="action-buttons" :is-collapsible="true" />
               </div>
             `,
-          }),
-        },
+            }),
+          },
+        });
       });
-      expect(wrapper.find(selector).classes()).toContain('gl-mr-3');
+
+      it('has gl-mr-3 class', () => {
+        expect(wrapper.find(selector).classes()).toContain('gl-mr-3');
+      });
     });
 
-    it('does not have gl-mr-3 class when isCollapsbile is false', () => {
-      mountComponent({
-        stubs: {
-          ReportSection: stubComponent(ReportSection, {
-            template: `
+    describe('when isCollapsible is false', () => {
+      beforeEach(() => {
+        mountComponent({
+          stubs: {
+            ReportSection: stubComponent(ReportSection, {
+              template: `
               <div>
                 <slot name="action-buttons" :is-collapsible="false" />
               </div>
             `,
-          }),
-        },
+            }),
+          },
+        });
       });
-      expect(wrapper.find(selector).classes()).not.toContain('gl-mr-3');
+
+      it('does not have gl-mr-3 class', () => {
+        expect(wrapper.find(selector).classes()).not.toContain('gl-mr-3');
+      });
     });
   });
 
   it('should init store after mount', () => {
-    const actions = {
-      setAPISettings: jest.fn(),
-      fetchParsedLicenseReport: jest.fn(),
-    };
-    mountComponent({ actions });
+    mountComponent();
 
-    expect(actions.setAPISettings).toHaveBeenCalledWith(expect.any(Object), {
+    expect(useLicenseManagement().setAPISettings).toHaveBeenCalledWith({
       apiUrlManageLicenses: apiUrl,
       licensesApiPath: defaultProps.licensesApiPath,
       approvalsApiPath: defaultProps.approvalsApiPath,
       canManageLicenses: true,
     });
 
-    expect(actions.fetchParsedLicenseReport).toHaveBeenCalledWith(expect.any(Object), undefined);
+    expect(useLicenseManagement().fetchParsedLicenseReport).toHaveBeenCalledWith();
   });
 
   describe('approval status', () => {
@@ -408,9 +393,7 @@ describe('License Report MR Widget', () => {
     it('shows a link to security approval help page if report contains denied licenses', () => {
       const getters = {
         ...defaultGetters,
-        reportContainsDeniedLicense() {
-          return true;
-        },
+        reportContainsDeniedLicense: true,
       };
       mountComponent({
         getters,
@@ -423,16 +406,26 @@ describe('License Report MR Widget', () => {
     });
   });
 
-  describe('given SBOM report errors are present', () => {
+  describe('SBOM report errors', () => {
     const sbomErrors = [['Invalid SBOM report']];
 
-    it('passes the correct props to the sbom-report-errort alert', () => {
-      const props = { ...defaultProps, sbomReportsErrors: sbomErrors };
-      mountComponent({ props });
+    it('does not render the sbom-report-errors alert by default', () => {
+      mountComponent();
 
-      const componentWrapper = wrapper.findComponent(SbomReportsErrorsAlert);
-      expect(componentWrapper.exists()).toBe(true);
-      expect(componentWrapper.props('errors')).toEqual(sbomErrors);
+      expect(wrapper.findComponent(SbomReportsErrorsAlert).exists()).toBe(false);
+    });
+
+    describe('when errors are provided', () => {
+      beforeEach(() => {
+        const props = { ...defaultProps, sbomReportsErrors: sbomErrors };
+        mountComponent({ props });
+      });
+
+      it('passes the correct props to the sbom-report-errors alert', () => {
+        const componentWrapper = wrapper.findComponent(SbomReportsErrorsAlert);
+        expect(componentWrapper.exists()).toBe(true);
+        expect(componentWrapper.props('errors')).toEqual(sbomErrors);
+      });
     });
   });
 });

@@ -1,8 +1,9 @@
 ---
 data_category: optional
 key_path: counts.all_searches
-description: Total Searches for All Basic Search and Advanced Search in self-managed
-  and SaaS
+description: Total searches served by basic search, advanced search and exact code
+  search (Zoekt). Exact code search from the web UI and the GraphQL API is counted
+  from 19.6. Semantic code search is not counted.
 product_group: global_search
 product_categories:
 - global_search

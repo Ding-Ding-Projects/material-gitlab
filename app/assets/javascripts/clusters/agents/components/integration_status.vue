@@ -1,6 +1,5 @@
 <script>
 import { GlCollapse, GlButton, GlIcon } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import { AGENT_STATUSES } from '~/clusters_list/constants';
 import { getAgentLastContact, getAgentStatus } from '~/clusters_list/clusters_util';
 import {
@@ -17,9 +16,6 @@ export default {
     GlButton,
     GlIcon,
     AgentIntegrationStatusRow,
-  },
-  i18n: {
-    title: s__('ClusterAgents|Integration Status'),
   },
   AGENT_STATUSES,
   props: {
@@ -74,7 +70,7 @@ export default {
       class="gl-mr-3"
       @click="toggleCollapse"
     >
-      {{ $options.i18n.title }} </gl-button
+      {{ s__('ClusterAgents|Integration Status') }} </gl-button
     ><span data-testid="agent-status">
       <gl-icon
         :name="$options.AGENT_STATUSES[agentStatus].icon"

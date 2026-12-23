@@ -67,9 +67,9 @@ RSpec.describe 'Projects > Members > Import project members', :js, feature_categ
 
           within import_project_members_modal_selector do
             expect(page).to have_text('There are not enough available seats to invite this many users.')
-            expect(page).not_to have_content('You must purchase more seats for your subscription before ' \
-                                             'this amount of users can be added.')
-            expect(page).not_to have_link 'Purchase more seats'
+            expect(page).to have_no_content('You must purchase more seats for your subscription before ' \
+                                            'this amount of users can be added.')
+            expect(page).to have_no_link 'Purchase more seats'
           end
         end
       end
@@ -92,7 +92,7 @@ RSpec.describe 'Projects > Members > Import project members', :js, feature_categ
         click_button 'Import project members'
 
         expect(page).to have_text('Members were successfully added')
-        expect(page).not_to have_selector(import_project_members_modal_selector)
+        expect(page).to have_no_selector(import_project_members_modal_selector)
       end
     end
   end

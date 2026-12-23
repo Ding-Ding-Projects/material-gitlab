@@ -1,7 +1,7 @@
 #import "ee/graphql_shared/fragments/epic.fragment.graphql"
 #import "~/graphql_shared/fragments/label.fragment.graphql"
 
-# @feature_category: portfolio_management
+# @feature_category: planning_views
 query epicBoardListEpicsWithColor(
   $fullPath: ID!
   $boardId: BoardsEpicBoardID!

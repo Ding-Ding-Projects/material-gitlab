@@ -9,8 +9,8 @@ RSpec.describe API::GroupServiceAccounts, :with_current_organization, :aggregate
   let_it_be(:admin) { create(:admin) }
   let_it_be(:user) { create(:user) }
   let_it_be(:personal_access_token) { create(:personal_access_token, user: user) }
-  let(:current_user) { create(:user) }
-  let(:group) { create(:group) }
+  let_it_be(:current_user) { create(:user) }
+  let_it_be(:group) { create(:group) }
   let(:subgroup) { create(:group, :private, parent: group) }
 
   let_it_be_with_reload(:service_account_user) { create(:user, :service_account) }
@@ -33,7 +33,7 @@ RSpec.describe API::GroupServiceAccounts, :with_current_organization, :aggregate
         expect(json_response['username']).to start_with("service_account_group_#{group_id}")
         expect(json_response['name']).to eq('Service account user')
         expect(json_response['email']).to start_with("service_account_group_#{group_id}")
-        expect(json_response.keys).to match_array(%w[id name username email public_email])
+        expect(json_response.keys).to match_array(%w[id name username email public_email external])
       end
 
       it 'creates the user with the correct attributes' do
@@ -62,7 +62,7 @@ RSpec.describe API::GroupServiceAccounts, :with_current_organization, :aggregate
           expect(json_response['username']).to eq(params[:username])
           expect(json_response['name']).to eq(params[:name])
           expect(json_response['email']).to eq(params[:email])
-          expect(json_response.keys).to match_array(%w[id name username email public_email])
+          expect(json_response.keys).to match_array(%w[id name username email public_email external])
         end
 
         it 'creates the user with the correct attributes' do
@@ -147,7 +147,7 @@ RSpec.describe API::GroupServiceAccounts, :with_current_organization, :aggregate
         perform_request
 
         expect(response).to have_gitlab_http_status(:ok)
-        expect(json_response.keys).to match_array(%w[id name username email public_email])
+        expect(json_response.keys).to match_array(%w[id name username email public_email external])
         expect(json_response['name']).to eq(params[:name])
         expect(json_response['username']).to eq(params[:username])
       end
@@ -165,7 +165,7 @@ RSpec.describe API::GroupServiceAccounts, :with_current_organization, :aggregate
           perform_request
 
           expect(response).to have_gitlab_http_status(:ok)
-          expect(json_response.keys).to match_array(%w[id name username email public_email unconfirmed_email])
+          expect(json_response.keys).to match_array(%w[id name username email public_email unconfirmed_email external])
           expect(json_response['unconfirmed_email']).to eq('test@test.com')
           expect(json_response['email']).not_to eq('test@test.com')
         end
@@ -265,7 +265,7 @@ RSpec.describe API::GroupServiceAccounts, :with_current_organization, :aggregate
     context 'when current user is a group owner' do
       let_it_be(:user) { create(:user) }
 
-      before do
+      before_all do
         group.add_owner(user)
       end
 
@@ -361,9 +361,12 @@ RSpec.describe API::GroupServiceAccounts, :with_current_organization, :aggregate
 
         let(:current_user) { user }
 
+        before_all do
+          group.add_owner(user2)
+        end
+
         before do
           stub_ee_application_setting(allow_top_level_group_owners_to_create_service_accounts: true)
-          group.add_owner(user2)
         end
 
         def request
@@ -388,7 +391,7 @@ RSpec.describe API::GroupServiceAccounts, :with_current_organization, :aggregate
     end
 
     context 'when current user is a group owner' do
-      before do
+      before_all do
         group.add_owner(user)
       end
 
@@ -421,7 +424,7 @@ RSpec.describe API::GroupServiceAccounts, :with_current_organization, :aggregate
 
             expect(response).to have_gitlab_http_status(:ok)
             expect(json_response['email']).to eq('test@test.com')
-            expect(json_response.keys).to match_array(%w[id name username email public_email])
+            expect(json_response.keys).to match_array(%w[id name username email public_email external])
           end
         end
       end
@@ -442,9 +445,12 @@ RSpec.describe API::GroupServiceAccounts, :with_current_organization, :aggregate
     let(:path) { "/groups/#{group_id}/service_accounts/#{service_account_user.id}" }
 
     context "when allow top level group owners application setting is enabled" do
+      before_all do
+        group.add_owner(user)
+      end
+
       before do
         stub_ee_application_setting(allow_top_level_group_owners_to_create_service_accounts: true)
-        group.add_owner(user)
       end
 
       it "is available for group owners", :sidekiq_inline, :saas do
@@ -467,7 +473,7 @@ RSpec.describe API::GroupServiceAccounts, :with_current_organization, :aggregate
     let(:target_user_id) { service_account_user.id }
     let(:path) { "/groups/#{group_id}/service_accounts/#{target_user_id}/personal_access_tokens" }
     let(:params) { nil }
-    let(:admin_service_account) { create(:user, :service_account, :admin, provisioned_by_group: group) }
+    let_it_be(:admin_service_account) { create(:user, :service_account, :admin, provisioned_by_group: group) }
 
     subject(:perform_request) { get(api(path, user), params: params) }
 
@@ -477,11 +483,11 @@ RSpec.describe API::GroupServiceAccounts, :with_current_organization, :aggregate
       context 'when the requested service account is an admin' do
         let(:target_user_id) { admin_service_account.id }
 
-        let!(:impersonation_token) do
+        let_it_be(:impersonation_token) do
           create(:personal_access_token, :impersonation, user: admin_service_account)
         end
 
-        let!(:admin_sa_token) { create(:personal_access_token, user: admin_service_account) }
+        let_it_be(:admin_sa_token) { create(:personal_access_token, user: admin_service_account) }
 
         it 'returns 200 and lists tokens' do
           perform_request
@@ -517,18 +523,18 @@ RSpec.describe API::GroupServiceAccounts, :with_current_organization, :aggregate
     end
 
     context 'when the user is a top-level-group owner' do
-      before do
+      before_all do
         group.add_owner(user)
       end
 
       context 'when the requested service account is an admin' do
         let(:target_user_id) { admin_service_account.id }
 
-        let!(:impersonation_token) do
+        let_it_be(:impersonation_token) do
           create(:personal_access_token, :impersonation, user: admin_service_account)
         end
 
-        let!(:admin_sa_token) { create(:personal_access_token, user: admin_service_account) }
+        let_it_be(:admin_sa_token) { create(:personal_access_token, user: admin_service_account) }
 
         it 'returns 200 and lists tokens' do
           perform_request
@@ -546,10 +552,6 @@ RSpec.describe API::GroupServiceAccounts, :with_current_organization, :aggregate
       end
 
       context 'when the service_account is provisioned_by the group' do
-        # let_it_be overrides outer let(:group) so PAT let_it_be blocks get a stable committed group,
-        # preventing stale provisioned_by_group association caches from causing foreign key violations.
-        let_it_be(:group) { create(:group) }
-        let_it_be_with_reload(:service_account_user) { create(:user, :service_account, provisioned_by_group: group) }
         let_it_be(:current_user) { user }
         let_it_be(:active_token1) { create(:personal_access_token, user: service_account_user) }
         let_it_be(:active_token2) { create(:personal_access_token, user: service_account_user) }
@@ -676,7 +678,7 @@ RSpec.describe API::GroupServiceAccounts, :with_current_organization, :aggregate
     end
 
     context 'when user is not a top-level-group owner' do
-      before do
+      before_all do
         group.add_maintainer(user)
       end
 
@@ -710,7 +712,7 @@ RSpec.describe API::GroupServiceAccounts, :with_current_organization, :aggregate
     end
 
     context 'when user is a group owner' do
-      before do
+      before_all do
         group.add_owner(user)
       end
 
@@ -748,7 +750,6 @@ RSpec.describe API::GroupServiceAccounts, :with_current_organization, :aggregate
         context 'when an error is thrown by the model' do
           let(:group_id) { group.id }
           let(:error_message) { 'error message' }
-          let!(:admin_personal_access_token) { create(:personal_access_token, :admin_mode, user: admin) }
 
           before do
             allow_next_instance_of(::PersonalAccessTokens::CreateService) do |create_service|
@@ -809,7 +810,7 @@ RSpec.describe API::GroupServiceAccounts, :with_current_organization, :aggregate
     end
 
     context 'when user is not a group owner' do
-      before do
+      before_all do
         group.add_maintainer(user)
       end
 
@@ -830,10 +831,7 @@ RSpec.describe API::GroupServiceAccounts, :with_current_organization, :aggregate
   end
 
   describe 'DELETE /groups/:id/service_accounts/:user_id/personal_access_tokens/:token_id' do
-    let(:group) { create(:group) }
-    let(:service_account_user) { create(:user, :service_account, provisioned_by_group: group) }
-
-    let(:token) { create(:personal_access_token, user: service_account_user) }
+    let_it_be_with_reload(:token) { create(:personal_access_token, user: service_account_user) }
     let(:group_id) { group.id }
     let(:user_id) { service_account_user.id }
     let(:token_id) { token.id }
@@ -871,7 +869,7 @@ RSpec.describe API::GroupServiceAccounts, :with_current_organization, :aggregate
     end
 
     context 'when the requesting user is a group owner' do
-      before do
+      before_all do
         group.add_owner(current_user)
       end
 
@@ -973,7 +971,7 @@ RSpec.describe API::GroupServiceAccounts, :with_current_organization, :aggregate
 
     context 'when the requesting user does not have sufficient permissions' do
       context 'when user is not a group owner' do
-        before do
+        before_all do
           group.add_maintainer(current_user)
         end
 
@@ -995,7 +993,7 @@ RSpec.describe API::GroupServiceAccounts, :with_current_organization, :aggregate
   describe 'POST /groups/:id/service_accounts/:user_id/personal_access_tokens/:token_id/rotate' do
     let(:group_id) { group.id }
     let(:user_id) { service_account_user.id }
-    let(:token) { create(:personal_access_token, user: service_account_user) }
+    let_it_be_with_reload(:token) { create(:personal_access_token, user: service_account_user) }
     let(:token_id) { token.id }
     let(:params) { nil }
     let(:path) do
@@ -1022,7 +1020,7 @@ RSpec.describe API::GroupServiceAccounts, :with_current_organization, :aggregate
     end
 
     context 'when user is a group owner' do
-      before do
+      before_all do
         group.add_owner(user)
       end
 

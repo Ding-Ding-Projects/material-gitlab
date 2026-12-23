@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::Chain::Concerns::ReaderTooling, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Chain::Concerns::ReaderTooling, feature_category: :chat_engine do
   let(:context) do
     ::Gitlab::Llm::Chain::GitlabContext.new(
       current_user: build(:user),

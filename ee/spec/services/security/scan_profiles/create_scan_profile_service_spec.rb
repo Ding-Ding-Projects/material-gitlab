@@ -74,6 +74,63 @@ RSpec.describe Security::ScanProfiles::CreateScanProfileService, feature_categor
       end
     end
 
+    context 'with a triage_and_remediation profile and two differently-configured triggers' do
+      let(:params) do
+        {
+          scan_type: 'triage_and_remediation',
+          name: 'Triage and remediation',
+          triggers: [
+            { trigger_type: 'sbom_ingested', configuration: { auto_remediation: { cooldown: 3 } } },
+            { trigger_type: 'sast_false_positive', configuration: { cwe_classes: ['CWE-89'] } }
+          ]
+        }
+      end
+
+      it 'persists a configuration per trigger, each validated against its own schema', :aggregate_failures do
+        expect { response }
+          .to change { Security::ScanProfile.count }.by(1)
+          .and change { Security::ScanProfileTrigger.count }.by(2)
+          .and change { Security::ScanProfiles::Configuration.count }.by(2)
+
+        expect(response).to be_success
+        expect(response.payload[:scan_profile].scan_profile_triggers).to contain_exactly(
+          have_attributes(
+            trigger_type: 'sbom_ingested',
+            configuration: have_attributes(
+              namespace: namespace,
+              configuration: { 'auto_remediation' => { 'cooldown' => 3 } }
+            )
+          ),
+          have_attributes(
+            trigger_type: 'sast_false_positive',
+            configuration: have_attributes(namespace: namespace, configuration: { 'cwe_classes' => ['CWE-89'] })
+          )
+        )
+      end
+    end
+
+    context 'when a triage_and_remediation configuration is invalid for its own trigger schema' do
+      let(:params) do
+        {
+          scan_type: 'triage_and_remediation',
+          name: 'Triage and remediation',
+          triggers: [{ trigger_type: 'secret_detection_false_positive', configuration: { cwe_classes: ['CWE-89'] } }]
+        }
+      end
+
+      it 'returns an error naming the configuration attribute and persists nothing', :aggregate_failures do
+        expect { response }
+          .to not_change { Security::ScanProfile.count }
+          .and not_change { Security::ScanProfileTrigger.count }
+          .and not_change { Security::ScanProfiles::Configuration.count }
+
+        expect(response).to be_error
+        expect(response.reason).to eq(:invalid)
+        expect(response.message)
+          .to eq('Configuration object property at `/cwe_classes` is a disallowed additional property')
+      end
+    end
+
     context 'when the configuration is invalid' do
       let(:params) do
         {
@@ -209,6 +266,7 @@ RSpec.describe Security::ScanProfiles::CreateScanProfileService, feature_categor
           target_type: 'Security::ScanProfile',
           details: hash_including(
             custom_message: "Created security scan profile 'Audited profile'",
+            organization_id: namespace.organization_id,
             profile_id: response.payload[:scan_profile].id,
             scan_type: 'sast',
             trigger_types: ['default_branch_pipeline']

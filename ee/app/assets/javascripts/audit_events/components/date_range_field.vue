@@ -34,6 +34,9 @@ export default {
     defaultDateRange() {
       return { startDate: this.defaultStartDate, endDate: this.defaultEndDate };
     },
+    dateRangeTooltip() {
+      return sprintf(__('Date range limited to %{number} days'), { number: MAX_DATE_RANGE });
+    },
   },
   methods: {
     onInput({ startDate, endDate }) {
@@ -44,16 +47,11 @@ export default {
       }
     },
     daysSelectedMessage(daysSelected) {
-      return n__('1 day selected', '%d days selected', daysSelected);
+      return n__('%d day selected', '%d days selected', daysSelected);
     },
   },
   CURRENT_DATE,
   MAX_DATE_RANGE,
-  i18n: {
-    dateRangeTooltip: sprintf(__('Date range limited to %{number} days'), {
-      number: MAX_DATE_RANGE,
-    }),
-  },
 };
 </script>
 
@@ -67,7 +65,7 @@ export default {
       :default-max-date="$options.CURRENT_DATE"
       :max-date-range="$options.MAX_DATE_RANGE"
       :same-day-selection="true"
-      :tooltip="$options.i18n.dateRangeTooltip"
+      :tooltip="dateRangeTooltip"
       start-picker-class="@md/panel:gl-flex @lg/panel:gl-items-end"
       end-picker-class="@md/panel:gl-flex @lg/panel:gl-items-end"
       date-range-indicator-class="gl-whitespace-nowrap"

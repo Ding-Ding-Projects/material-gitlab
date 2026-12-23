@@ -55,12 +55,6 @@ module Ci
       reason == :user_blocked ? Ci::DropPipelineForBlockedUserWorker : Ci::DropPipelineWorker
     end
 
-    def disable_schedules_for_user(user)
-      Ci::PipelineSchedule.owned_by(user).active.each_batch do |relation|
-        relation.update_all(active: false)
-      end
-    end
-
     def disable_schedules_for_projects(project_ids)
       Ci::PipelineSchedule.for_project(project_ids).active.each_batch do |relation|
         relation.update_all(active: false)

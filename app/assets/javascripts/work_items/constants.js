@@ -39,10 +39,12 @@ export const WIDGET_TYPE_TIME_TRACKING = 'TIME_TRACKING';
 export const WIDGET_TYPE_WEIGHT = 'WEIGHT';
 export const WIDGET_TYPE_PARTICIPANTS = 'PARTICIPANTS';
 export const WIDGET_TYPE_PROGRESS = 'PROGRESS';
+export const WIDGET_TYPE_REQUESTER = 'REQUESTER';
 export const WIDGET_TYPE_HIERARCHY = 'HIERARCHY';
 export const WIDGET_TYPE_MILESTONE = 'MILESTONE';
 export const WIDGET_TYPE_ITERATION = 'ITERATION';
 export const WIDGET_TYPE_STATUS = 'STATUS';
+export const WIDGET_TYPE_AI_SESSION = 'AI_SESSION';
 export const WIDGET_TYPE_NOTES = 'NOTES';
 export const WIDGET_TYPE_HEALTH_STATUS = 'HEALTH_STATUS';
 export const WIDGET_TYPE_LINKED_ITEMS = 'LINKED_ITEMS';
@@ -54,6 +56,11 @@ export const WIDGET_TYPE_CRM_CONTACTS = 'CRM_CONTACTS';
 export const WIDGET_TYPE_EMAIL_PARTICIPANTS = 'EMAIL_PARTICIPANTS';
 export const WIDGET_TYPE_CUSTOM_FIELDS = 'CUSTOM_FIELDS';
 export const WIDGET_TYPE_VULNERABILITIES = 'VULNERABILITIES';
+// Value is 'AGENT_PLAN' because the backend derives it from the widget class name
+// https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/models/work_items/widgets/agent_plan.rb
+// Rename tracked in https://gitlab.com/gitlab-org/gitlab/-/issues/612831
+export const WIDGET_TYPE_WORKPLAN = 'AGENT_PLAN';
+export const WIDGET_TYPE_DECISION_LOG = 'DECISION_LOG';
 
 // Maps a `workItem.features` key to its widget `type`
 // for widgets shown as child/linked item metadata.
@@ -62,6 +69,7 @@ export const WIDGET_TYPE_BY_FEATURE_KEY = {
   labels: WIDGET_TYPE_LABELS,
   startAndDueDate: WIDGET_TYPE_START_AND_DUE_DATE,
   milestone: WIDGET_TYPE_MILESTONE,
+  hierarchy: WIDGET_TYPE_HIERARCHY,
   weight: WIDGET_TYPE_WEIGHT,
   healthStatus: WIDGET_TYPE_HEALTH_STATUS,
   progress: WIDGET_TYPE_PROGRESS,
@@ -88,9 +96,6 @@ export const WORK_ITEM_TYPE_NAME_REQUIREMENTS = 'Requirement';
 export const WORK_ITEM_TYPE_NAME_TASK = 'Task';
 export const WORK_ITEM_TYPE_NAME_TEST_CASE = 'Test Case';
 export const WORK_ITEM_TYPE_NAME_TICKET = 'Ticket';
-
-export const RSS_FILTER_EXCLUDE_EPIC = { 'not[type][]': 'epic' };
-export const RSS_FILTER_EPIC_ONLY = { 'type[]': 'epic' };
 
 export const WORK_ITEM_TREE_COLLAPSE_TRACKING_ACTION_COLLAPSED = 'hierarchy_widget_collapsed';
 export const WORK_ITEM_TREE_COLLAPSE_TRACKING_ACTION_EXPANDED = 'hierarchy_widget_expanded';
@@ -134,6 +139,8 @@ export const DEFAULT_PAGE_SIZE_NOTES = 15; // Reduced from 20 to lower query com
 export const DEFAULT_PAGE_SIZE_EMOJIS = 100;
 export const DEFAULT_PAGE_SIZE_CHILD_ITEMS = 50;
 export const DEFAULT_PAGE_SIZE_BOARD_COLUMN = 20;
+// Board column counts stop here; anything above renders as "1,000+".
+export const BOARD_COLUMN_COUNT_LIMIT = 1000;
 export const DEFAULT_PAGE_SIZE_BOARD_COLUMN_SUBSEQUENT = 100;
 
 export const WORK_ITEM_NOTES_SORT_ORDER_KEY = 'sort_direction_work_item';
@@ -166,7 +173,6 @@ export const WORK_ITEM_ACTIVITY_SORT_OPTIONS = [
 
 export const TODO_ADD_ICON = 'todo-add';
 export const TODO_DONE_ICON = 'todo-done';
-export const TODO_PENDING_STATE = 'pending';
 
 export const WORK_ITEM_TO_ISSUABLE_MAP = {
   [WIDGET_TYPE_ASSIGNEES]: 'assignees',
@@ -242,13 +248,23 @@ export const WORK_ITEM_REFERENCE_CHAR = '#';
 
 export const NEW_WORK_ITEM_IID = 'new-work-item-iid';
 export const NEW_WORK_ITEM_GID = 'gid://gitlab/WorkItem/new';
-export const NO_WORK_ITEM_IID = 'no-work-item-iid';
 
 export const DETAIL_VIEW_QUERY_PARAM_NAME = 'show';
 export const DETAIL_VIEW_DESIGN_VERSION_PARAM_NAME = 'version';
 
 export const WORK_ITEM_DETAIL_PANEL = 'work-item-detail';
-export const AGENT_PLAN_PANEL = 'agent-plan';
+export const WORKPLAN_PANEL = 'workplan';
+export const DECISION_LOG_PANEL = 'decision-log';
+export const READINESS_PANEL = 'readiness';
+export const SOFTWARE_FACTORY_PANEL = 'software-factory';
+// Every value `show` can hold that is a panel key rather than an encoded child reference.
+export const CONTEXTUAL_PANEL_KEYS = [
+  WORK_ITEM_DETAIL_PANEL,
+  WORKPLAN_PANEL,
+  DECISION_LOG_PANEL,
+  READINESS_PANEL,
+  SOFTWARE_FACTORY_PANEL,
+];
 export const ROUTES = {
   index: 'planningView',
   workItem: 'workItem',
@@ -258,16 +274,6 @@ export const ROUTES = {
 };
 
 export const WORK_ITEM_TYPE_ROUTE_WORK_ITEM = 'work_items';
-export const WORK_ITEM_TYPE_ROUTE_ISSUE = 'issues';
-export const WORK_ITEM_TYPE_ROUTE_EPIC = 'epics';
-export const WORK_ITEM_TYPE_ROUTE_SERVICE_DESK = 'service_desk';
-
-export const WORK_ITEM_BASE_ROUTE_MAP = {
-  [WORK_ITEM_TYPE_ROUTE_WORK_ITEM]: null,
-  [WORK_ITEM_TYPE_ROUTE_ISSUE]: WORK_ITEM_TYPE_ENUM_ISSUE,
-  [WORK_ITEM_TYPE_ROUTE_EPIC]: WORK_ITEM_TYPE_ENUM_EPIC,
-  [WORK_ITEM_TYPE_ROUTE_SERVICE_DESK]: WORK_ITEM_TYPE_ENUM_TICKET,
-};
 
 export const WORKITEM_LINKS_METADATA_LOCALSTORAGEKEY = 'workItemLinks.hiddenMetadataKeys';
 export const WORKITEM_TREE_SHOWCLOSED_LOCALSTORAGEKEY = 'workItemTree.showClosed';
@@ -308,6 +314,7 @@ export const WORK_ITEM_WIDGETS_NAME_MAP = {
   [WIDGET_TYPE_HEALTH_STATUS]: s__('WorkItem|Health status'),
   [WIDGET_TYPE_LINKED_ITEMS]: s__('WorkItem|Linked items'),
   [WIDGET_TYPE_COLOR]: s__('WorkItem|Color'),
+  [WIDGET_TYPE_CUSTOM_FIELDS]: s__('WorkItem|Custom fields'),
   [WIDGET_TYPE_DESIGNS]: s__('WorkItem|Designs'),
   [WIDGET_TYPE_DEVELOPMENT]: s__('WorkItem|Development'),
   [WIDGET_TYPE_CRM_CONTACTS]: s__('WorkItem|Contacts'),
@@ -319,9 +326,9 @@ export const CUSTOM_FIELDS_TYPE_NUMBER = 'NUMBER';
 export const CUSTOM_FIELDS_TYPE_TEXT = 'TEXT';
 export const CUSTOM_FIELDS_TYPE_SINGLE_SELECT = 'SINGLE_SELECT';
 export const CUSTOM_FIELDS_TYPE_MULTI_SELECT = 'MULTI_SELECT';
+export const CUSTOM_FIELDS_TYPE_DATE = 'DATE';
 
 export const optimisticUserPermissions = {
-  adminParentLink: false,
   adminWorkItemLink: false,
   createNote: false,
   deleteWorkItem: false,
@@ -331,11 +338,11 @@ export const optimisticUserPermissions = {
   setWorkItemMetadata: false,
   summarizeComments: false,
   updateWorkItem: false,
+  updateWorkItemHierarchy: false,
   __typename: 'WorkItemPermissions',
 };
 
 export const newWorkItemOptimisticUserPermissions = {
-  adminParentLink: true,
   adminWorkItemLink: true,
   createNote: true,
   deleteWorkItem: true,
@@ -345,6 +352,7 @@ export const newWorkItemOptimisticUserPermissions = {
   setWorkItemMetadata: true,
   summarizeComments: true,
   updateWorkItem: true,
+  updateWorkItemHierarchy: true,
   __typename: 'WorkItemPermissions',
 };
 
@@ -361,6 +369,7 @@ export const METADATA_KEYS = {
   PARENT: 'parent',
   COMMENTS: 'comments',
   POPULARITY: 'popularity',
+  AI_SESSION: 'aiSession',
 };
 
 export const WORK_ITEM_LIST_PREFERENCES_METADATA_FIELDS = [
@@ -368,85 +377,84 @@ export const WORK_ITEM_LIST_PREFERENCES_METADATA_FIELDS = [
     key: 'status',
     label: __('Status'),
     icon: 'status',
-    isPresentInGroup: true,
     isAvailableInBoard: true,
+    licensedFeature: 'hasStatusFeature',
   },
   {
     key: 'assignee',
     label: __('Assignee'),
     icon: 'profile',
-    isPresentInGroup: true,
     isAvailableInBoard: true,
   },
   {
     key: 'labels',
     label: __('Labels'),
     icon: 'labels',
-    isPresentInGroup: true,
     isAvailableInBoard: true,
   },
   {
     key: 'weight',
     label: __('Weight'),
     icon: 'weight',
-    isPresentInGroup: false,
     isAvailableInBoard: true,
+    licensedFeature: 'hasIssueWeightsFeature',
   },
   {
     key: 'milestone',
     label: __('Milestone'),
     icon: 'milestone',
-    isPresentInGroup: true,
     isAvailableInBoard: true,
   },
   {
     key: 'iteration',
     label: __('Iteration'),
     icon: 'iteration',
-    isPresentInGroup: false,
     isAvailableInBoard: true,
+    licensedFeature: 'hasIterationsFeature',
   },
   {
     key: 'dates',
     label: __('Dates'),
     icon: 'calendar',
-    isPresentInGroup: true,
     isAvailableInBoard: true,
   },
   {
     key: 'health',
     label: __('Health'),
     icon: 'status-health',
-    isPresentInGroup: true,
     isAvailableInBoard: true,
+    licensedFeature: 'hasIssuableHealthStatusFeature',
   },
   {
     key: 'blocked',
     label: s__('WorkItems|Blocked/Blocking'),
     icon: 'entity-blocked',
-    isPresentInGroup: true,
     isAvailableInBoard: true,
   },
   {
     key: 'parent',
     label: __('Parent'),
     icon: 'work-item-parent',
-    isPresentInGroup: true,
     isAvailableInBoard: true,
   },
   {
     key: 'comments',
     label: __('Comments'),
     icon: 'comments',
-    isPresentInGroup: true,
     isAvailableInBoard: false,
   },
   {
     key: 'popularity',
     label: __('Popularity'),
     icon: 'thumb-up',
-    isPresentInGroup: true,
     isAvailableInBoard: false,
+  },
+  {
+    key: 'aiSession',
+    label: __('AI session'),
+    icon: 'duo-chat',
+    isAvailableInBoard: true,
+    isBoardOnly: true,
   },
 ];
 
@@ -478,3 +486,13 @@ export const VIEW_CONTEXT = {
 
 export const VIEW_MODE_LIST = 'list';
 export const VIEW_MODE_BOARD = 'board';
+export const VIEW_MODE_TABLE = 'table';
+export const PARAM_VIEW_MODE = 'view_mode';
+
+// Remove the board view popover and its callout once this date has passed; see https://gitlab.com/gitlab-org/gitlab/-/work_items/635037.
+export const BOARD_VIEW_POPOVER_END_DATE = '2026-12-31';
+
+export const DISPLAY_SETTINGS_PAGE_ROOT = 'root';
+export const DISPLAY_SETTINGS_PAGE_GROUP_BY = 'groupBy';
+
+export const GROUP_BY_NONE = 'none';

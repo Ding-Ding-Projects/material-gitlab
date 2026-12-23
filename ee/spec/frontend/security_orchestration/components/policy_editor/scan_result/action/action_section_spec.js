@@ -36,9 +36,14 @@ describe('ActionSection', () => {
       expect(findActionSeparator().exists()).toBe(false);
     });
 
-    it('renders the action separator when the action index is > 0', () => {
-      factory({ props: { actionIndex: 1 } });
-      expect(findActionSeparator().exists()).toBe(true);
+    describe('when the action index is > 0', () => {
+      beforeEach(() => {
+        factory({ props: { actionIndex: 1 } });
+      });
+
+      it('renders the action separator', () => {
+        expect(findActionSeparator().exists()).toBe(true);
+      });
     });
   });
 
@@ -65,16 +70,22 @@ describe('ActionSection', () => {
   });
 
   describe('errors', () => {
-    it('renders the alert when there is an error', () => {
+    describe('when there is an error', () => {
       const error = { title: 'Error', message: 'Something went wrong', index: 0 };
-      factory({ props: { errors: [error] } });
-      const allAlerts = findAllAlerts();
-      expect(allAlerts).toHaveLength(1);
-      expect(allAlerts.at(0).props()).toMatchObject({
-        title: error.title,
-        dismissible: false,
+
+      beforeEach(() => {
+        factory({ props: { errors: [error] } });
       });
-      expect(allAlerts.at(0).text()).toBe(error.message);
+
+      it('renders the alert', () => {
+        const allAlerts = findAllAlerts();
+        expect(allAlerts).toHaveLength(1);
+        expect(allAlerts.at(0).props()).toMatchObject({
+          title: error.title,
+          dismissible: false,
+        });
+        expect(allAlerts.at(0).text()).toBe(error.message);
+      });
     });
 
     it('renders the alert only for related to action error', () => {

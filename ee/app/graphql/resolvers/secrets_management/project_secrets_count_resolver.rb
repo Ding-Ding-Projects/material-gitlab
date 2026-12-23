@@ -18,7 +18,7 @@ module Resolvers
         # some authorization access errors are due to feature flags
         # so we should return null in this case
         return unless Ability.allowed?(current_user, :read_project_secrets, project)
-        return unless project.secrets_manager&.active?
+        return unless project.secrets_manager&.usable_after_refresh?
 
         ::SecretsManagement::ProjectSecretsCountService.new(project, current_user).execute
       end

@@ -7,7 +7,7 @@ module Banzai
 
       COMMITS_LIMIT = 1000
 
-      def referenced_by(nodes, options = {})
+      def referenced_by(nodes, _options = {})
         commit_ids = commit_ids_per_project(nodes)
         projects = find_projects_for_hash_keys(commit_ids)
 
@@ -30,7 +30,7 @@ module Banzai
 
       private
 
-      def can_read_reference?(user, ref_project, node)
+      def can_read_reference?(user, ref_project, _node)
         can?(user, :download_code, ref_project)
       end
     end

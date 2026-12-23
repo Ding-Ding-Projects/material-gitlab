@@ -5,7 +5,7 @@ module API
     class RunnerControllers < ::API::Base
       include ::API::PaginationParams
 
-      feature_category :continuous_integration
+      feature_category :runner_core
       before do
         authenticated_as_admin!
 
@@ -19,7 +19,7 @@ module API
           detail 'Lists all runner controllers.'
           is_array true
           success Entities::Ci::RunnerController
-          tags %w[runners]
+          tags %w[runner_controllers]
           failure [
             { code: 403, message: 'Forbidden' }
           ]
@@ -28,7 +28,9 @@ module API
           use :pagination
         end
         route_setting :lifecycle, :experiment
-        route_setting :authorization, permissions: :read_runner_controller, boundary_type: :instance
+        route_setting :tier, :ultimate
+        route_setting :authorization, permissions: :read_runner_controller, boundary_type: :instance,
+          assignable_when: [:admin]
         get do
           controllers = ::Ci::RunnerController.all
 
@@ -45,10 +47,12 @@ module API
           tags %w[runner_controllers]
         end
         params do
-          requires :id, type: Integer, desc: 'ID of the runner controller'
+          requires :id, type: Integer, desc: 'ID of the runner controller.'
         end
         route_setting :lifecycle, :experiment
-        route_setting :authorization, permissions: :read_runner_controller, boundary_type: :instance
+        route_setting :tier, :ultimate
+        route_setting :authorization, permissions: :read_runner_controller, boundary_type: :instance,
+          assignable_when: [:admin]
         get ':id' do
           controller = ::Ci::RunnerController.find_by_id(params[:id])
 
@@ -69,14 +73,16 @@ module API
           tags %w[runner_controllers]
         end
         params do
-          optional :description, type: String, desc: 'Description of the runner controller',
+          optional :description, type: String, desc: 'Description of the runner controller.',
             documentation: { example: 'Controller for managing runner' }
           optional :state, type: String, values: ::Ci::RunnerController.states.keys, default: 'disabled',
-            desc: 'State of the runner controller (disabled, enabled, dry_run)',
+            desc: 'State of the runner controller.',
             documentation: { example: 'enabled' }
         end
         route_setting :lifecycle, :experiment
-        route_setting :authorization, permissions: :create_runner_controller, boundary_type: :instance
+        route_setting :tier, :ultimate
+        route_setting :authorization, permissions: :create_runner_controller, boundary_type: :instance,
+          assignable_when: [:admin]
         post do
           result = ::Ci::RunnerControllers::CreateService.new(
             current_user: current_user,
@@ -99,15 +105,17 @@ module API
           tags %w[runner_controllers]
         end
         params do
-          requires :id, type: Integer, desc: 'ID of the runner controller'
-          optional :description, type: String, desc: 'Description of the runner controller',
+          requires :id, type: Integer, desc: 'ID of the runner controller.'
+          optional :description, type: String, desc: 'Description of the runner controller.',
             documentation: { example: 'Controller for managing runner' }
           optional :state, type: String, values: ::Ci::RunnerController.states.keys,
-            desc: 'State of the runner controller (disabled, enabled, dry_run)',
+            desc: 'State of the runner controller.',
             documentation: { example: 'dry_run' }
         end
         route_setting :lifecycle, :experiment
-        route_setting :authorization, permissions: :update_runner_controller, boundary_type: :instance
+        route_setting :tier, :ultimate
+        route_setting :authorization, permissions: :update_runner_controller, boundary_type: :instance,
+          assignable_when: [:admin]
         put ':id' do
           controller = ::Ci::RunnerController.find_by_id(params[:id])
 
@@ -126,7 +134,7 @@ module API
 
         desc 'Delete a runner controller' do
           detail 'Deletes a specified runner controller. Administrators only.'
-          success Entities::Ci::RunnerController
+          success code: 204, message: 'Runner controller was deleted'
           failure [
             { code: 403, message: 'Forbidden' },
             { code: 404, message: 'Not found' }
@@ -134,10 +142,12 @@ module API
           tags %w[runner_controllers]
         end
         params do
-          requires :id, type: Integer, desc: 'ID of the runner controller'
+          requires :id, type: Integer, desc: 'ID of the runner controller.'
         end
         route_setting :lifecycle, :experiment
-        route_setting :authorization, permissions: :delete_runner_controller, boundary_type: :instance
+        route_setting :tier, :ultimate
+        route_setting :authorization, permissions: :delete_runner_controller, boundary_type: :instance,
+          assignable_when: [:admin]
         delete ':id' do
           controller = ::Ci::RunnerController.find_by_id(params[:id])
 

@@ -6,6 +6,7 @@ import WorkItemRolledUpHealthStatus from 'ee/work_items/components/work_item_lin
 import WorkItemLinkChildMetadata from 'ee/work_items/components/shared/work_item_link_child_metadata.vue';
 import WorkItemIterationAttribute from 'ee/work_items/components/shared/work_item_iteration_attribute.vue';
 import WorkItemAttribute from '~/vue_shared/components/work_item_attribute.vue';
+import WorkItemDatesAttribute from '~/work_items/components/shared/work_item_dates_attribute.vue';
 import { workItemObjectiveMetadataWidgetsEE } from '../../mock_data';
 
 describe('WorkItemLinkChildMetadataEE', () => {
@@ -28,6 +29,7 @@ describe('WorkItemLinkChildMetadataEE', () => {
       },
       stubs: {
         WorkItemAttribute,
+        WorkItemDatesAttribute,
       },
     });
   };
@@ -81,24 +83,30 @@ describe('WorkItemLinkChildMetadataEE', () => {
       expect(findWorkItemAttribute().at(0).props('title')).toBe(`${WEIGHT.weight}`);
     });
 
-    it('renders rollup weight with icon and value when rolledUpWeight is not null', () => {
-      const rolledUpWeightWidget = {
-        type: 'WEIGHT',
-        weight: null,
-        rolledUpWeight: 5,
-        __typename: 'WorkItemWidgetWeight',
-      };
-      createComponent({
-        metadataWidgets: {
-          WEIGHT: rolledUpWeightWidget,
-        },
+    describe('when rolledUpWeight is not null', () => {
+      let rolledUpWeightWidget;
+
+      beforeEach(() => {
+        rolledUpWeightWidget = {
+          type: 'WEIGHT',
+          weight: null,
+          rolledUpWeight: 5,
+          __typename: 'WorkItemWidgetWeight',
+        };
+        createComponent({
+          metadataWidgets: {
+            WEIGHT: rolledUpWeightWidget,
+          },
+        });
       });
 
-      expect(findWorkItemAttribute().at(0).exists()).toBe(true);
-      expect(findWorkItemAttribute().at(0).props('iconName')).toBe('weight');
-      expect(findWorkItemAttribute().at(0).props('title')).toBe(
-        `${rolledUpWeightWidget.rolledUpWeight}`,
-      );
+      it('renders rollup weight with icon and value', () => {
+        expect(findWorkItemAttribute().at(0).exists()).toBe(true);
+        expect(findWorkItemAttribute().at(0).props('iconName')).toBe('weight');
+        expect(findWorkItemAttribute().at(0).props('title')).toBe(
+          `${rolledUpWeightWidget.rolledUpWeight}`,
+        );
+      });
     });
 
     it('renders tooltip', () => {
@@ -148,8 +156,7 @@ describe('WorkItemLinkChildMetadataEE', () => {
     });
 
     describe('when due date in the past', () => {
-      let overdueDate = new Date();
-      overdueDate = overdueDate.getDate() - 17;
+      const overdueDate = '2020-01-01';
 
       describe('when work item is open', () => {
         it('renders as overdue', () => {
@@ -219,21 +226,29 @@ describe('WorkItemLinkChildMetadataEE', () => {
           });
         });
 
-        it('renders with warning variant and calendar-due icon when due within 6 days', () => {
-          createComponentWithDueDate({ dueDate: '2020-07-12' });
+        describe('when due within 6 days', () => {
+          beforeEach(() => {
+            createComponentWithDueDate({ dueDate: '2020-07-12' });
+          });
 
-          expect(findDatesIcon().props()).toMatchObject({
-            variant: 'warning',
-            name: 'calendar-due',
+          it('renders with warning variant and calendar-due icon', () => {
+            expect(findDatesIcon().props()).toMatchObject({
+              variant: 'warning',
+              name: 'calendar-due',
+            });
           });
         });
 
-        it('renders with normal variant when due exactly 7 days away', () => {
-          createComponentWithDueDate({ dueDate: '2020-07-13' });
+        describe('when due exactly 7 days away', () => {
+          beforeEach(() => {
+            createComponentWithDueDate({ dueDate: '2020-07-13' });
+          });
 
-          expect(findDatesIcon().props()).toMatchObject({
-            variant: 'current',
-            name: 'calendar',
+          it('renders with normal variant', () => {
+            expect(findDatesIcon().props()).toMatchObject({
+              variant: 'current',
+              name: 'calendar',
+            });
           });
         });
       });
@@ -260,18 +275,23 @@ describe('WorkItemLinkChildMetadataEE', () => {
       expect(findIteration().exists()).toBe(true);
     });
 
-    it('does not render iteration when iteration data is not present', () => {
-      createComponent({
-        metadataWidgets: {
-          ...ITERATION,
-          iteration: null,
-        },
+    describe('when iteration data is not present', () => {
+      beforeEach(() => {
+        createComponent({
+          metadataWidgets: {
+            ...ITERATION,
+            iteration: null,
+          },
+        });
       });
-      expect(findIteration().exists()).toBe(false);
+
+      it('does not render iteration', () => {
+        expect(findIteration().exists()).toBe(false);
+      });
     });
   });
 
-  it('renders rolled up health status when rolled up health status values exist', () => {
+  it('renders rolled up health status', () => {
     const { rolledUpHealthStatus } = HEALTH_STATUS;
 
     expect(findRolledUpHealthStatus().exists()).toBe(true);
@@ -281,15 +301,19 @@ describe('WorkItemLinkChildMetadataEE', () => {
     });
   });
 
-  it('renders health status badge when the health status is open', () => {
+  it('renders health status badge', () => {
     const { healthStatus } = HEALTH_STATUS;
 
     expect(wrapper.findComponent(IssueHealthStatus).props('healthStatus')).toBe(healthStatus);
   });
 
-  it('does not render health status badge when the work item is closed', () => {
-    createComponent({ isChildItemOpen: false });
+  describe('when the work item is closed', () => {
+    beforeEach(() => {
+      createComponent({ isChildItemOpen: false });
+    });
 
-    expect(wrapper.findComponent(IssueHealthStatus).exists()).toBe(false);
+    it('does not render health status badge', () => {
+      expect(wrapper.findComponent(IssueHealthStatus).exists()).toBe(false);
+    });
   });
 });

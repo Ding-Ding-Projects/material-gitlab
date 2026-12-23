@@ -7,12 +7,11 @@ import DuoAgentPlatformServiceUrlInputForm from 'ee/ai/settings/components/duo_a
 let wrapper;
 
 const duoAgentPlatformServiceUrl = 'localhost:50052';
-const createComponent = ({ props = {} } = {}) => {
+const createComponent = () => {
   wrapper = extendedWrapper(
     shallowMount(DuoAgentPlatformServiceUrlInputForm, {
       propsData: {
         value: duoAgentPlatformServiceUrl,
-        ...props,
       },
       stubs: {
         GlFormGroup,
@@ -37,7 +36,7 @@ describe('DuoAgentPlatformServiceUrlInputForm', () => {
   describe('form input', () => {
     it('renders the form group with correct label', () => {
       const formGroup = wrapper.findComponent(GlFormGroup);
-      expect(formGroup.attributes('label')).toEqual(
+      expect(formGroup.props('label')).toEqual(
         'Local URL for the GitLab Duo Agent Platform service',
       );
     });
@@ -46,13 +45,18 @@ describe('DuoAgentPlatformServiceUrlInputForm', () => {
       expect(findFormInput().attributes('value')).toEqual(duoAgentPlatformServiceUrl);
     });
 
-    it('emits a change event when updated', async () => {
+    describe('when updated', () => {
       const newDuoAgentPlatformServiceUrl = 'new-duo-agent-platform-url:50052';
-      findFormInput().vm.$emit('update', newDuoAgentPlatformServiceUrl);
 
-      await nextTick();
+      beforeEach(async () => {
+        findFormInput().vm.$emit('update', newDuoAgentPlatformServiceUrl);
 
-      expect(wrapper.emitted('change')).toEqual([[newDuoAgentPlatformServiceUrl]]);
+        await nextTick();
+      });
+
+      it('emits a change event', () => {
+        expect(wrapper.emitted('change')).toEqual([[newDuoAgentPlatformServiceUrl]]);
+      });
     });
   });
 });

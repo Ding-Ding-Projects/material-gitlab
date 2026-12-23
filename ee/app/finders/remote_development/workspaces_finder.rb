@@ -18,7 +18,7 @@ module RemoteDevelopment
       #       circuit for performance if the user can't access the feature, because otherwise
       #       there is an N+1 call for each workspace via `authorize :read_workspace` in
       #       the graphql resolver.
-      return Workspace.none unless current_user.can?(:access_workspaces_feature)
+      return Workspace.none unless Ability.allowed?(current_user, :access_workspaces_feature)
 
       filter_arguments = {
         ids: ids,

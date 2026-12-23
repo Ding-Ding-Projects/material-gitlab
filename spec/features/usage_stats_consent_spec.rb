@@ -8,16 +8,6 @@ RSpec.describe 'Usage stats consent', feature_category: :service_ping do
     let(:message) { 'To help improve GitLab, we would like to periodically collect usage information.' }
 
     before do
-      if Gitlab.ee?
-        allow_any_instance_of(EE::User)
-          .to receive(:has_current_license?)
-          .and_return(false)
-      else
-        allow(user)
-          .to receive(:has_current_license?)
-          .and_return(false)
-      end
-
       gitlab_sign_in(user)
       enable_admin_mode!(user)
     end
@@ -31,13 +21,13 @@ RSpec.describe 'Usage stats consent', feature_category: :service_ping do
         click_link button_text
 
         expect(page).to have_content('Application settings saved successfully')
-        expect(page).not_to have_content(message)
+        expect(page).to have_no_content(message)
 
         gitlab_sign_out
         gitlab_sign_in(user)
         visit root_dashboard_path
 
-        expect(page).not_to have_content(message)
+        expect(page).to have_no_content(message)
       end
     end
 

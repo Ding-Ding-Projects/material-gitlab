@@ -1,8 +1,8 @@
 ---
 stage: AI-powered
 group: Agent Foundations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
-description: AIを活用したAIエージェントとフローにより、ソフトウェア開発ライフサイクル全体のタスクを自動化します。
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+description: AIを活用したエージェントとフローにより、ソフトウェア開発ライフサイクル全体のタスクを自動化します。
 title: GitLab Duo Agent Platform
 ---
 
@@ -42,26 +42,26 @@ GitLab Duo Agent Platformは、複数のインテリジェントなアシスタ�
 
 Agent Platformを使用するには:
 
-- GitLab Duoを[有効にする](turn_on_off.md#turn-gitlab-duo-on-or-off)。
-- GitLab Duo ProまたはEnterpriseを契約していない場合は、トップレベルグループまたはインスタンスで[GitLab Duo Coreを有効にする](turn_on_off.md#turn-gitlab-duo-core-on-or-off)。
-- GitLab 18.9以前では、Agent PlatformをGitLab Duo Enterpriseアドオンとともに使用できません。Agent PlatformをGitLab Duo Enterpriseとともに使用するには、GitLab 18.10以降にアップグレードしてください。
+- [GitLab Duoが有効](turn_on_off.md#turn-gitlab-duo-on-or-off)になっていること。
+- GitLab Duo ProまたはEnterpriseを利用していない場合は、トップレベルグループまたはインスタンスで[GitLab Duo Coreが有効](turn_on_off.md#turn-gitlab-duo-core-on-or-off)になっていること。
+- GitLab 18.9以前では、Agent PlatformをGitLab Duo Enterpriseアドオンとともに使用することはできません。Agent PlatformをGitLab Duo Enterpriseとともに使用するには、GitLab 18.10以降にアップグレードしてください。
 - 使用しているGitLabのバージョンに応じて:
-  - GitLab 18.8以降では、[エージェントPlatformを有効にする](turn_on_off.md#turn-gitlab-duo-agent-platform-on-or-off)。
-  - GitLab 18.7以前では、[ベータ版機能と実験的機能を有効にする](turn_on_off.md#turn-on-beta-and-experimental-features)。
-- GitLab Self-Managedの場合は、[インスタンスを設定](../../administration/gitlab_duo/configure/_index.md)してください。
-- GitLab Duo Self-Hostedの場合は、エージェントPlatformサービスで[AIゲートウェイをインストールする](../../install/install_ai_gateway.md)。
+  - GitLab 18.8以降では、[Agent Platformが有効](turn_on_off.md#turn-gitlab-duo-agent-platform-on-or-off)になっていること。
+  - GitLab 18.7以前では、[ベータ版機能と実験的機能が有効](turn_on_off.md#turn-on-beta-and-experimental-features)になっていること。
+- GitLab Self-Managedでは、[インスタンスを設定](../../administration/gitlab_duo/configure/_index.md)していること。
+- GitLab Duo Self-Hostedでは、Agent Platformサービスを含む[AIゲートウェイをインストール](../../install/install_ai_gateway.md)していること。
 
-ローカル環境でエージェントPlatformを使用するには:
+ローカル環境でAgent Platformを使用するには:
 
-- エディタ拡張機能をインストールし、GitLabで認証する。
-- [グループネームスペース](../namespace/_index.md)内にプロジェクトがある。
-- デベロッパー、メンテナー、またはオーナーロールがある。
+- エディタ拡張機能をインストールし、GitLabに対して認証していること。
+- [グループネームスペース](../namespace/_index.md)内にプロジェクトがあること。
+- デベロッパー、メンテナー、またはオーナーロールを持っていること。
 
 ## 一般提供機能 {#generally-available-features}
 
-これらの機能は一般提供されており、使用時に[GitLabクレジット](../../subscriptions/gitlab_credits.md)を消費します。
+次の機能は一般提供されており、使用時に[GitLabクレジット](../../subscriptions/gitlab_credits.md)を消費します。
 
-Freeプランで利用可能な機能は、[GitLabクレジット](../../subscriptions/gitlab_credits.md#for-the-free-tier)の購入が必要です。
+Freeプランで利用可能な機能を使用するには、[GitLabクレジット](../../subscriptions/gitlab_credits.md#for-the-free-tier)を購入する必要があります。
 
 | 機能 | Free | Premium | Ultimate |
 |---------|---------|---------|---------|
@@ -83,7 +83,7 @@ Freeプランで利用可能な機能は、[GitLabクレジット](../../subscri
 
 **補足説明**: 
 
-1. MCPクライアントは直接クレジットを消費しません。ただし、エージェントPlatformの使用（MCPクライアントを通じて行われたモデルリクエストなど）はクレジットを消費する場合があります。
+1. MCPクライアントが直接クレジットを消費することはありません。ただし、MCPクライアントを通じて行われたモデルリクエストなど、Agent Platformの使用によってクレジットが消費される場合があります。
 
 ## ベータ版機能と実験的機能 {#beta-and-experiment-features}
 
@@ -92,7 +92,7 @@ Freeプランで利用可能な機能は、[GitLabクレジット](../../subscri
 [Free](../../subscriptions/gitlab_credits.md#for-the-free-tier)プランのユーザーの場合、ベータ版および実験的な機能はクレジットを消費しませんが、それらにアクセスするにはマンスリーコミットメントプールにクレジットが必要です。
 
 > [!warning]
-> 機能が一般提供されると、すべてのGitLabバージョンおよびすべての提供形態でその機能の使用がGitLabクレジットを消費し始めます。ベータ機能は、いつでも使用量課金によって一般公開に変更される可能性があります。
+> 機能が一般提供になると、すべてのGitLabバージョンおよびすべての提供形態で、その機能の使用によってGitLabクレジットが消費されるようになります。ベータ機能は、いつでも使用量課金によって一般公開に変更される可能性があります。
 
 | 機能 | Free | Premium | Ultimate |
 |---------|---|---|---|

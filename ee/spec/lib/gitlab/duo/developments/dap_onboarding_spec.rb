@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Duo::Developments::DapOnboarding, :silence_stdout, feature_category: :duo_chat do
+RSpec.describe Gitlab::Duo::Developments::DapOnboarding, :silence_stdout, feature_category: :chat_engine do
   describe '.execute' do
     let_it_be(:organization) { create(:organization) }
     let_it_be(:admin_user) { create(:admin, username: 'root') }

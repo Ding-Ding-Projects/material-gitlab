@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
-# this model does not have any kind of authorization so we disable it
-# rubocop:disable Graphql/AuthorizeTypes
+# rubocop:disable Graphql/AuthorizeTypes -- Authorized through the parent PackageDependencyLinkType (`authorize :read_package`)
 
 module Types
   module Packages
@@ -9,9 +8,12 @@ module Types
       graphql_name 'PackageDependency'
       description 'Represents a package dependency.'
 
+      authorize_granular_token parent_authorizes: :read_package
+
       field :id, ::Types::GlobalIDType[::Packages::Dependency], null: false, description: 'ID of the dependency.'
       field :name, GraphQL::Types::String, null: false, description: 'Name of the dependency.'
       field :version_pattern, GraphQL::Types::String, null: false, description: 'Version pattern of the dependency.'
     end
   end
 end
+# rubocop:enable Graphql/AuthorizeTypes

@@ -118,6 +118,23 @@ RSpec.describe Gitlab::Email::Handler::CreateIssueHandler do
   end
 
   context "something is wrong" do
+    context "when the email adds more labels than the limit" do
+      let(:email_raw) { "#{email_fixture('emails/valid_new_issue.eml')}\n/label ~bug ~feature\n" }
+
+      before do
+        project.add_developer(user)
+        create(:label, project: project, title: 'bug')
+        create(:label, project: project, title: 'feature')
+        stub_const('Issuable::MAX_NUMBER_OF_LABELS', 1)
+      end
+
+      it "raises an InvalidIssueError without creating the issue" do
+        expect { receiver.execute }
+          .to raise_error(Gitlab::Email::InvalidIssueError, 'Cannot add more than 1 labels to a work item.')
+          .and not_change { project.issues.count }
+      end
+    end
+
     context "when the issue could not be saved" do
       before do
         allow_any_instance_of(Issue).to receive(:persisted?).and_return(false)

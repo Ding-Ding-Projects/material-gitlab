@@ -38,12 +38,18 @@ describe('review app link', () => {
     expect(wrapper.findComponent(GlButton).props('isUnsafeLink')).toBe(true);
   });
 
-  it('tracks an event when clicked', () => {
-    const spy = mockTracking('_category_', wrapper.element, jest.spyOn);
-    triggerEvent(wrapper.element);
+  describe('when clicked', () => {
+    let spy;
 
-    expect(spy).toHaveBeenCalledWith('_category_', 'open_review_app', {
-      label: 'review_app',
+    beforeEach(() => {
+      spy = mockTracking('_category_', wrapper.element, jest.spyOn);
+      triggerEvent(wrapper.element);
+    });
+
+    it('tracks an event', () => {
+      expect(spy).toHaveBeenCalledWith('_category_', 'open_review_app', {
+        label: 'review_app',
+      });
     });
   });
 });

@@ -13,6 +13,51 @@ RSpec.describe Ai::SelfHostedModel, feature_category: :"self-hosted_models" do
     it { is_expected.to validate_uniqueness_of(:name) }
     it { is_expected.to validate_length_of(:identifier).is_at_most(255) }
 
+    describe 'iam_role' do
+      subject(:self_hosted_model) do
+        build(:ai_self_hosted_model, provider: :bedrock, endpoint: nil, api_token: nil, iam_role: nil)
+      end
+
+      it { is_expected.to allow_value(nil).for(:iam_role) }
+      it { is_expected.to allow_value('').for(:iam_role) }
+      it { is_expected.to allow_value('arn:aws:iam::123456789012:role/my-role').for(:iam_role) }
+      it { is_expected.to allow_value('arn:aws:iam::123456789012:role/path/to/my_role+=,.@-1').for(:iam_role) }
+      it { is_expected.to allow_value('arn:aws-us-gov:iam::123456789012:role/my-role').for(:iam_role) }
+      it { is_expected.not_to allow_value('my-role').for(:iam_role) }
+      it { is_expected.not_to allow_value('arn:aws:iam::12345:role/my-role').for(:iam_role) }
+      it { is_expected.not_to allow_value('arn:aws:iam::123456789012:user/my-user').for(:iam_role) }
+      it { is_expected.not_to allow_value('arn:aws:iam::123456789012:role/').for(:iam_role) }
+      it { is_expected.not_to allow_value('arn:aws:iam::123456789012:role/path/').for(:iam_role) }
+      it { is_expected.not_to allow_value('arn:aws:iam::123456789012:role//x').for(:iam_role) }
+      it { is_expected.not_to allow_value("arn:aws:iam::123456789012:role/#{'a' * 65}").for(:iam_role) }
+      it { is_expected.to allow_value("arn:aws:iam::123456789012:role/#{'a' * 64}").for(:iam_role) }
+      it { is_expected.not_to allow_value("arn:aws:iam::123456789012:role/a\nb").for(:iam_role) }
+      it { is_expected.not_to allow_value("arn:aws:iam::123456789012:role/#{'a' * 2048}").for(:iam_role) }
+
+      context 'when an API key is set' do
+        before do
+          self_hosted_model.api_token = 'token'
+        end
+
+        it { is_expected.not_to allow_value('arn:aws:iam::123456789012:role/my-role').for(:iam_role) }
+        it { is_expected.to allow_value(nil).for(:iam_role) }
+
+        it 'explains that the API key and IAM role are mutually exclusive' do
+          self_hosted_model.iam_role = 'arn:aws:iam::123456789012:role/my-role'
+          self_hosted_model.validate
+
+          expect(self_hosted_model.errors[:iam_role]).to include('cannot be set together with an API key')
+        end
+      end
+
+      context 'when the provider is not Amazon Bedrock' do
+        subject(:self_hosted_model) { build(:ai_self_hosted_model, provider: :api) }
+
+        it { is_expected.not_to allow_value('arn:aws:iam::123456789012:role/my-role').for(:iam_role) }
+        it { is_expected.to allow_value(nil).for(:iam_role) }
+      end
+    end
+
     describe 'endpoint' do
       context 'for API provided models' do
         it { is_expected.not_to allow_value(nil).for(:endpoint) }
@@ -89,6 +134,39 @@ RSpec.describe Ai::SelfHostedModel, feature_category: :"self-hosted_models" do
       end
     end
 
+    describe '#iam_role_metadata' do
+      let(:role) { 'arn:aws:iam::123456789012:role/r' }
+
+      it 'is empty without an IAM role' do
+        expect(build(:ai_self_hosted_model, provider: :bedrock, api_token: nil).iam_role_metadata).to eq({})
+      end
+
+      it 'returns the IAM role for a Bedrock model without an API key' do
+        model = build(:ai_self_hosted_model, provider: :bedrock, api_token: nil, iam_role: role)
+
+        expect(model.iam_role_metadata)
+          .to eq({ iam_role: role })
+      end
+
+      it 'is empty when the IAM role is blank' do
+        model = build(:ai_self_hosted_model, provider: :bedrock, api_token: nil, iam_role: '')
+
+        expect(model.iam_role_metadata).to eq({})
+      end
+
+      it 'is empty when an API key is set' do
+        model = build(:ai_self_hosted_model, provider: :bedrock, api_token: 'token', iam_role: role)
+
+        expect(model.iam_role_metadata).to eq({})
+      end
+
+      it 'is empty for a model that is not Amazon Bedrock' do
+        model = build(:ai_self_hosted_model, provider: :api, api_token: nil, iam_role: role)
+
+        expect(model.iam_role_metadata).to eq({})
+      end
+    end
+
     describe '#model_ref' do
       context 'when an identifier is present' do
         subject(:self_hosted_model) { build(:ai_self_hosted_model, model: :mistral, identifier: 'mistral-7b') }
@@ -148,28 +226,6 @@ RSpec.describe Ai::SelfHostedModel, feature_category: :"self-hosted_models" do
 
       it 'defaults to api' do
         expect(described_class.new.provider).to eq('api')
-      end
-    end
-
-    describe '#unsupported_family_for_duo_agent_platform_code_review?' do
-      subject { build(:ai_self_hosted_model, model: model).unsupported_family_for_duo_agent_platform_code_review? }
-
-      where(:model, :expected) do
-        :gpt           | false
-        :general       | false
-        :claude_3      | false
-        :mistral       | true
-        :llama3        | true
-        :codegemma     | true
-        :codestral     | true
-        :codellama     | true
-        :deepseekcoder | true
-        :mixtral       | true
-        :embedding     | true
-      end
-
-      with_them do
-        it { is_expected.to eq(expected) }
       end
     end
   end

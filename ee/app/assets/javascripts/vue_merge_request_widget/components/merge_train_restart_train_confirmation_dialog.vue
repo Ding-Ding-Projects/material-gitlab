@@ -26,13 +26,17 @@ export default {
   computed: {
     title() {
       return this.mergeTrainType === MT_RESTART_TRAIN
-        ? this.$options.i18n.restartTitle
-        : this.$options.i18n.skipTitle;
+        ? __('Merge now and restart train')
+        : __(`Merge now and don't restart train`);
     },
     info() {
       return this.mergeTrainType === MT_RESTART_TRAIN
-        ? this.$options.i18n.restartInfo
-        : this.$options.i18n.skipInfo;
+        ? s__(
+            `mrWidget|Merging immediately is not recommended because your changes won't be validated by the merge train, and any running merge train pipelines will be restarted. %{linkStart}What are the risks?%{linkEnd}`,
+          )
+        : s__(
+            'mrWidget|Merging immediately is not recommended. The merged changes could cause pipeline failures on the target branch, and the changes will not be validated against the commits being added by the merge requests currently in the merge train. Read the %{linkStart}documentation%{linkEnd} for more information.',
+          );
     },
   },
   methods: {
@@ -50,18 +54,6 @@ export default {
       this.$emit('process-merge-train-merge');
       this.hide();
     },
-  },
-  i18n: {
-    restartTitle: __('Merge now and restart train'),
-    skipTitle: __(`Merge now and don't restart train`),
-    cancel: __('Cancel'),
-    restartInfo: s__(
-      `mrWidget|Merging immediately is not recommended because your changes won't be validated by the merge train, and any running merge train pipelines will be restarted. %{linkStart}What are the risks?%{linkEnd}`,
-    ),
-    skipInfo: s__(
-      'mrWidget|Merging immediately is not recommended. The merged changes could cause pipeline failures on the target branch, and the changes will not be validated against the commits being added by the merge requests currently in the merge train. Read the %{linkStart}documentation%{linkEnd} for more information.',
-    ),
-    confirmation: __('Are you sure you want to continue?'),
   },
   helpPath: helpPagePath('ci/pipelines/merge_trains', {
     anchor: 'skip-the-merge-train-and-merge-immediately',
@@ -88,7 +80,7 @@ export default {
       </gl-sprintf>
     </p>
     <template #modal-footer>
-      <gl-button ref="cancelButton" @click="cancel">{{ $options.i18n.cancel }}</gl-button>
+      <gl-button ref="cancelButton" @click="cancel">{{ __('Cancel') }}</gl-button>
       <gl-button variant="danger" data-testid="process-merge-train" @click="processMergeTrainMerge">
         {{ title }}
       </gl-button>

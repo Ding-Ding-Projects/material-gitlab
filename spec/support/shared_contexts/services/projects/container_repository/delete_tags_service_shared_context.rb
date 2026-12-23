@@ -33,7 +33,9 @@ RSpec.shared_context 'container repository delete tags service shared context' d
     end
   end
 
-  def stub_put_manifest_request(tag, status = 200, headers = { DependencyProxy::Manifest::DIGEST_HEADER => 'sha256:dummy' })
+  def stub_put_manifest_request(
+    tag, status = 200, headers = { DependencyProxy::Manifest::DIGEST_HEADER => 'sha256:dummy' }
+  )
     stub_request(:put, "http://registry.gitlab/v2/#{repository.path}/manifests/#{tag}")
       .to_return(status: status, body: '', headers: headers)
   end
@@ -62,7 +64,7 @@ RSpec.shared_context 'container repository delete tags service shared context' d
     Array.wrap(names).each do |name|
       expect_any_instance_of(ContainerRegistry::Client)
         .to receive(:delete_repository_tag_by_digest)
-        .with(repository.path, name) { true }
+        .with(repository.path, name).and_return(true)
     end
   end
 end

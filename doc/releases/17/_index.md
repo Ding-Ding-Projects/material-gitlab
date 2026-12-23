@@ -3,6 +3,7 @@ stage: Release Notes
 group: Monthly Release
 title: GitLab 17 release notes
 description: GitLab version 17 release announcements with new features and improvements
+layout: landing
 ---
 
 {{< cards >}}

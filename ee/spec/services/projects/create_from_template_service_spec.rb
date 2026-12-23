@@ -19,9 +19,7 @@ RSpec.describe Projects::CreateFromTemplateService, feature_category: :importers
   using RSpec::Parameterized::TableSyntax
 
   let(:group) { create(:group) }
-  let!(:project) { create(:project, :public, namespace: group) }
   let(:user) { create(:user) }
-  let(:project_name) { project.name }
   let(:use_custom_template) { true }
 
   let(:subgroup_1) { create(:group, parent: group) }
@@ -76,6 +74,10 @@ RSpec.describe Projects::CreateFromTemplateService, feature_category: :importers
     end
 
     context 'does not create project from custom template' do
+      let(:user) { build_stubbed(:user) }
+      let(:subgroup_1_2) { build_stubbed(:group) }
+      let(:project_template) { build_stubbed(:project) }
+
       after do
         project = subject.execute
 
@@ -139,32 +141,31 @@ RSpec.describe Projects::CreateFromTemplateService, feature_category: :importers
           project_params.delete(:template_name)
           project_params[:template_project_id] = project_template.id
         end
-
-        @project = subject.execute
       end
 
+      let!(:created_project) { subject.execute }
+
       it 'returns the created project' do
-        expect(@project).to be_saved
-        expect(@project.import_scheduled?).to be(true)
+        expect(created_project).to be_saved
+        expect(created_project.import_scheduled?).to be(true)
       end
 
       context 'the result project' do
         it 'overrides template description' do
-          expect(@project.description).to match('project description')
+          expect(created_project.description).to match('project description')
         end
 
         it 'overrides template visibility_level' do
-          expect(@project.visibility_level).to eq(Gitlab::VisibilityLevel::PUBLIC)
+          expect(created_project.visibility_level).to eq(Gitlab::VisibilityLevel::PUBLIC)
         end
       end
 
       describe 'creating project from a Group project template' do
-        let(:project_name) { project_template.name }
         let(:group_with_project_templates_id) { subgroup_1_2.id }
         let(:group2) { create(:group) }
 
         before do
-          subgroup_1.update!(custom_project_templates_group_id: subgroup_1_2.id)
+          create(:namespace_template_setting, namespace: subgroup_1, custom_project_templates_group_id: subgroup_1_2.id)
           group.add_maintainer(user)
           group2.add_maintainer(user)
         end
@@ -190,7 +191,6 @@ RSpec.describe Projects::CreateFromTemplateService, feature_category: :importers
 
           context 'when project is created outside of group hierarchy' do
             let(:user) { create(:user) }
-            let(:project) { create(:project, :public, namespace: user.namespace) }
             let(:namespace_id) { user.namespace_id }
 
             it_behaves_like 'a project that isn\'t persisted'
@@ -383,7 +383,7 @@ RSpec.describe Projects::CreateFromTemplateService, feature_category: :importers
         project_params.delete(:template_name)
         project_params[:template_project_id] = project_template.id
 
-        group.update!(custom_project_templates_group_id: subgroup_1.id)
+        create(:namespace_template_setting, namespace: group, custom_project_templates_group_id: subgroup_1.id)
         subgroup_1.add_guest(user)
         subgroup_2.add_maintainer(user)
       end

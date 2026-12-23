@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Security::ScanPresenter do
+RSpec.describe Security::ScanPresenter, feature_category: :vulnerability_management do
   let(:presenter) { described_class.new(security_scan) }
   let(:security_scan) { build_stubbed(:security_scan, info: { 'errors' => [{ 'type' => 'foo', 'message' => 'bar' }], 'warnings' => [{ 'type' => 'foo', 'message' => 'bar' }] }) }
 

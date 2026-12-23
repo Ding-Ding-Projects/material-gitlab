@@ -3,6 +3,7 @@
 require 'forwardable'
 
 require_relative '../lib/gitlab_edition'
+require_relative '../tooling/lib/tooling/domains'
 
 module RuboCop
   module CodeReuseHelpers
@@ -29,6 +30,12 @@ module RuboCop
     # Returns the file path (as a `String`) for an AST node.
     def file_path_for_node(node)
       node.location.expression.source_buffer.name
+    end
+
+    # Returns the file path with any domains/<name>/ segment removed, so a domain
+    # file is treated like its counterpart in the top-level app/, lib/ or ee/ trees.
+    def host_path_for_node(node)
+      file_path_for_node(node).sub(%r{\A(#{Regexp.escape(rails_root)}/)#{Tooling::Domains::ROOT}}, '\1')
     end
 
     # Returns the name of a constant node.
@@ -88,20 +95,20 @@ module RuboCop
 
     # Returns true if the given node resides in spec or ee/spec.
     def in_spec?(node)
-      file_path_for_node(node).start_with?(
+      host_path_for_node(node).start_with?(
         ce_spec_directory,
         ee_spec_directory
       )
     end
 
     def in_ee?(node)
-      file_path_for_node(node).start_with?(ee_directory)
+      host_path_for_node(node).start_with?(ee_directory)
     end
 
     # Returns `true` if the given AST node resides in the given directory,
     # relative to app and/or ee/app.
     def in_app_directory?(node, directory)
-      file_path_for_node(node).start_with?(
+      host_path_for_node(node).start_with?(
         File.join(ce_app_directory, directory),
         File.join(ee_app_directory, directory)
       )
@@ -110,7 +117,7 @@ module RuboCop
     # Returns `true` if the given AST node resides in the given directory,
     # relative to lib and/or ee/lib.
     def in_lib_directory?(node, directory)
-      file_path_for_node(node).start_with?(
+      host_path_for_node(node).start_with?(
         File.join(ce_lib_directory, directory),
         File.join(ee_lib_directory, directory)
       )

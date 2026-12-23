@@ -85,17 +85,20 @@ describe('Vulnerability Code Flow File Viewer component', () => {
   const findCollapseExpandButton = () => wrapper.findComponentByTestId('collapse-expand-file');
 
   describe('loading and error states', () => {
-    it('shows a warning if the file was not found', () => {
-      createWrapper({ blobInfo: {} });
+    describe('when blobInfo is empty', () => {
+      beforeEach(() => {
+        createWrapper({ blobInfo: {} });
+      });
 
-      expect(findGlAlert().text()).toBe(
-        `${defaultProps.filePath} was not found in ref ${defaultProps.branchRef}`,
-      );
-    });
+      it('shows a warning if the file was not found', () => {
+        expect(findGlAlert().text()).toBe(
+          `${defaultProps.filePath} was not found in ref ${defaultProps.branchRef}`,
+        );
+      });
 
-    it('displays an error alert when blobInfo is empty', () => {
-      createWrapper({ blobInfo: {} });
-      expect(findGlAlert().exists()).toBe(true);
+      it('displays an error alert', () => {
+        expect(findGlAlert().exists()).toBe(true);
+      });
     });
   });
 
@@ -129,9 +132,14 @@ describe('Vulnerability Code Flow File Viewer component', () => {
       expect(findFileTitle().attributes('href')).toBe(defaultProps.blobInfo.webPath);
     });
 
-    it('renders GlButton with correct aria-label when file is expanded', () => {
-      createWrapper();
-      expect(findCollapseExpandButton().attributes('aria-label')).toBe('Hide file contents');
+    describe('when the file is expanded', () => {
+      beforeEach(() => {
+        createWrapper();
+      });
+
+      it('renders GlButton with correct aria-label', () => {
+        expect(findCollapseExpandButton().attributes('aria-label')).toBe('Hide file contents');
+      });
     });
 
     it('renders the expand buttons with correct aria-label', () => {
@@ -140,27 +148,42 @@ describe('Vulnerability Code Flow File Viewer component', () => {
       expect(findExpandBottomButton().attributes('aria-label')).toBe('Expand all lines');
     });
 
-    it('does not render expand line buttons when the first markdown block starts at the first line of content', () => {
-      createWrapper({ hlInfo });
-      expect(findExpandTopButton().exists()).toBe(false);
+    describe('when the first markdown block starts at the first line of content', () => {
+      beforeEach(() => {
+        createWrapper({ hlInfo });
+      });
+
+      it('does not render the top expand line button', () => {
+        expect(findExpandTopButton().exists()).toBe(false);
+      });
     });
 
-    it('does not render expand line buttons when the last markdown block matches content length', () => {
+    it('does not render the bottom expand line button for a last markdown block that matches content length', () => {
       createWrapper({ hlInfo });
       expect(findExpandBottomButton().exists()).toBe(false);
     });
 
-    it('renders the expand line buttons when the first markdown block does not starts at the first line of content', () => {
-      createWrapper({ hlInfo: hlInfoExpanded });
-      expect(findExpandTopButton().exists()).toBe(true);
+    describe('when the first markdown block does not start at the first line of content', () => {
+      beforeEach(() => {
+        createWrapper({ hlInfo: hlInfoExpanded });
+      });
+
+      it('renders the top expand line button', () => {
+        expect(findExpandTopButton().exists()).toBe(true);
+      });
     });
 
-    it('renders expand line buttons when the last markdown block does not matches content length', () => {
-      createWrapper({ hlInfo: hlInfoExpanded });
-      expect(findExpandBottomButton().exists()).toBe(true);
+    describe('when the last markdown block does not match content length', () => {
+      beforeEach(() => {
+        createWrapper({ hlInfo: hlInfoExpanded });
+      });
+
+      it('renders the bottom expand line button', () => {
+        expect(findExpandBottomButton().exists()).toBe(true);
+      });
     });
 
-    it('toggles the blob view when the expand button is clicked', async () => {
+    it('toggles the blob view on each click of the expand button', async () => {
       createWrapper({ hlInfo: hlInfoExpanded });
       expect(findVulFileContentViewer().exists()).toBe(true);
       await findCollapseExpandButton().vm.$emit('click');

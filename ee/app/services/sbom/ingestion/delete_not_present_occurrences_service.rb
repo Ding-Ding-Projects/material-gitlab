@@ -74,7 +74,6 @@ module Sbom
       def track_elasticsearch_deletes(ids)
         return if ids.empty?
         return unless ::Search::Elastic::SbomOccurrenceRefIndexHelper.indexing_allowed?
-        return unless Feature.enabled?(:sbom_occurrence_ref_es_indexing, project.root_ancestor)
 
         es_parent = Sbom::OccurrenceRef.generate_es_parent(project)
         refs = ids.map { |id| ::Search::Elastic::References::Sbom::OccurrenceRef.new(id, es_parent) }
@@ -83,7 +82,7 @@ module Sbom
       end
 
       def tracked_context
-        response = ::Security::ProjectTrackedContexts::FindOrCreateService.from_pipeline(pipeline).execute
+        response = ::Security::ProjectTrackedContexts::FindOrCreateService.from_pipeline(pipeline).execute!
 
         if response.error?
           raise "Failed to find or create tracked context for project #{project.id}: #{response.errors.join(',')}"

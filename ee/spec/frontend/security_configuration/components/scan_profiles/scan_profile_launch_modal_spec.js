@@ -105,19 +105,28 @@ describe('ScanProfileLaunchModal', () => {
       createComponent();
     });
 
-    it('calls dismiss when primary button is clicked', () => {
-      findModal().vm.$emit('primary');
+    describe('when primary button is clicked', () => {
+      beforeEach(() => {
+        findModal().vm.$emit('primary');
+      });
 
-      expect(dismissSpy).toHaveBeenCalled();
+      it('calls dismiss', () => {
+        expect(dismissSpy).toHaveBeenCalled();
+      });
     });
 
-    it('opens documentation in new tab when secondary button is clicked', () => {
-      const mockEvent = { preventDefault: jest.fn() };
+    describe('when secondary button is clicked', () => {
+      let mockEvent;
 
-      findModal().vm.$emit('secondary', mockEvent);
+      beforeEach(() => {
+        mockEvent = { preventDefault: jest.fn() };
+        findModal().vm.$emit('secondary', mockEvent);
+      });
 
-      expect(mockEvent.preventDefault).toHaveBeenCalled();
-      expect(visitUrl).toHaveBeenCalled();
+      it('opens documentation in new tab', () => {
+        expect(mockEvent.preventDefault).toHaveBeenCalled();
+        expect(visitUrl).toHaveBeenCalled();
+      });
     });
   });
 });

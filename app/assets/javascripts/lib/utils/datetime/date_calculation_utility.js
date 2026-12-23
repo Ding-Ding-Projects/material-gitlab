@@ -278,14 +278,6 @@ export const getDatesInRange = (d1, d2, formatter = (x) => x) => {
 export const secondsToMilliseconds = (seconds) => seconds * 1000;
 
 /**
- * Converts the supplied number of milliseconds to seconds.
- *
- * @param {Number} milliseconds
- * @return {Number} number of seconds
- */
-export const millisecondsToSeconds = (milliseconds) => milliseconds / 1000;
-
-/**
  * Converts the supplied number of seconds to minutes.
  *
  * @param {Number} seconds
@@ -596,12 +588,12 @@ export const approximateDuration = (seconds = 0) => {
     return __('less than a minute');
   }
   if (seconds < MINUTES_LIMIT) {
-    return n__('1 minute', '%d minutes', seconds < ONE_MINUTE_LIMIT ? 1 : minutes);
+    return n__('%d minute', '%d minutes', seconds < ONE_MINUTE_LIMIT ? 1 : minutes);
   }
   if (seconds < HOURS_LIMIT) {
-    return n__('about 1 hour', 'about %d hours', seconds < ONE_HOUR_LIMIT ? 1 : hours);
+    return n__('about %d hour', 'about %d hours', seconds < ONE_HOUR_LIMIT ? 1 : hours);
   }
-  return n__('1 day', '%d days', seconds < ONE_DAY_LIMIT ? 1 : days);
+  return n__('%d day', '%d days', seconds < ONE_DAY_LIMIT ? 1 : days);
 };
 
 /**
@@ -675,18 +667,6 @@ export const isInTimePeriod = (date, start, end) =>
   differenceInMilliseconds(start, date) >= 0 && differenceInMilliseconds(date, end) >= 0;
 
 /**
- * Removes the time component of the date.
- *
- * @param {Date} date
- * @return {Date} Returns a clone of the date with the time set to midnight
- */
-export const removeTime = (date) => {
-  const clone = cloneDate(date);
-  clone.setHours(0, 0, 0, 0);
-  return clone;
-};
-
-/**
  * Returns the start of the provided day
  *
  * @param {Object} [options={}] Additional options for this calculation
@@ -725,40 +705,6 @@ export const getStartOfWeek = (date, { utc = false } = {}) => {
   const diff = cloneValue.getDate() - cloneValue.getDay() + (cloneValue.getDay() === 0 ? -6 : 1);
 
   return new Date(date.setDate(diff));
-};
-
-/**
- * Calculates the time remaining from today in words in the format
- * `n days/weeks/months/years remaining`.
- *
- * @param {Date} date A date in future
- * @return {String} The time remaining in the format `n days/weeks/months/years remaining`
- */
-export const getTimeRemainingInWords = (date) => {
-  const today = removeTime(new Date());
-  const dateInFuture = removeTime(date);
-
-  const oneWeekFromNow = nWeeksAfter(today, 1);
-  const oneMonthFromNow = nMonthsAfter(today, 1);
-  const oneYearFromNow = nYearsAfter(today, 1);
-
-  if (fallsBefore(dateInFuture, oneWeekFromNow)) {
-    const days = getDayDifference(today, dateInFuture);
-    return n__('1 day remaining', '%d days remaining', days);
-  }
-
-  if (fallsBefore(dateInFuture, oneMonthFromNow)) {
-    const weeks = Math.floor(getDayDifference(today, dateInFuture) / 7);
-    return n__('1 week remaining', '%d weeks remaining', weeks);
-  }
-
-  if (fallsBefore(dateInFuture, oneYearFromNow)) {
-    const months = differenceInMonths(today, dateInFuture);
-    return n__('1 month remaining', '%d months remaining', months);
-  }
-
-  const years = dateInFuture.getFullYear() - today.getFullYear();
-  return n__('1 year remaining', '%d years remaining', years);
 };
 
 /**
@@ -863,15 +809,6 @@ export const isValidDateString = (dateString) => {
   }
   return !Number.isNaN(Date.parse(isoFormatted));
 };
-
-/**
- * Converts the given number of days to seconds.
- *
- * @param {number} days Number of days to convert
- *
- * @returns {number} The equivalent number of seconds
- */
-export const daysToSeconds = (days) => SECONDS_IN_DAY * days;
 
 export const APPROACHING_DUE_DATE_THRESHOLD_DAYS = 7;
 

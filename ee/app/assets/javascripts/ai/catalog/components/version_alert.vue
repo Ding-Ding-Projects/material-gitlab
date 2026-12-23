@@ -8,18 +8,21 @@ import {
   AI_CATALOG_CONSUMER_TYPE_GROUP,
   AI_CATALOG_CONSUMER_TYPE_PROJECT,
   AI_CATALOG_CONSUMER_LABELS,
-  AI_CATALOG_ITEM_LABELS,
   AI_CATALOG_TYPE_AGENT,
   AI_CATALOG_TYPE_THIRD_PARTY_FLOW,
   AI_CATALOG_TYPE_FLOW,
+  AI_CATALOG_TYPE_SKILL,
 } from 'ee/ai/catalog/constants';
 import {
   exploreAiCatalogAgentPath,
   exploreAiCatalogFlowPath,
+  exploreAiCatalogSkillPath,
 } from 'ee/lib/utils/path_helpers/explore';
+import { getRegistryItem } from '../item_type_registry';
 import { prerequisitesError } from '../utils';
 import aiCatalogAgentQuery from '../graphql/queries/ai_catalog_agent.query.graphql';
 import aiCatalogFlowQuery from '../graphql/queries/ai_catalog_flow.query.graphql';
+import aiCatalogSkillQuery from '../graphql/queries/ai_catalog_skill.query.graphql';
 import updateAiCatalogConfiguredItem from '../graphql/mutations/update_ai_catalog_item_consumer.mutation.graphql';
 
 const AGENT_MESSAGES = {
@@ -44,6 +47,15 @@ const ITEM_TYPE_MESSAGES = {
   },
   [AI_CATALOG_TYPE_AGENT]: AGENT_MESSAGES,
   [AI_CATALOG_TYPE_THIRD_PARTY_FLOW]: AGENT_MESSAGES,
+  [AI_CATALOG_TYPE_SKILL]: {
+    groupUpdateMessage: s__(
+      "AICatalog|Updating a skill in this group does not update the skills enabled in this group's projects.",
+    ),
+    projectUpdateMessage: s__(
+      'AICatalog|Only this skill in this project will be updated. Other projects using this skill will not be affected.',
+    ),
+    successMessage: s__('AICatalog|Skill is now at version %{newVersion}.'),
+  },
 };
 
 export default {
@@ -61,9 +73,12 @@ export default {
       type: String,
       required: true,
       validator: (value) =>
-        [AI_CATALOG_TYPE_FLOW, AI_CATALOG_TYPE_AGENT, AI_CATALOG_TYPE_THIRD_PARTY_FLOW].includes(
-          value,
-        ),
+        [
+          AI_CATALOG_TYPE_FLOW,
+          AI_CATALOG_TYPE_AGENT,
+          AI_CATALOG_TYPE_THIRD_PARTY_FLOW,
+          AI_CATALOG_TYPE_SKILL,
+        ].includes(value),
     },
     itemId: {
       type: String,
@@ -80,6 +95,12 @@ export default {
   },
   emits: ['error'],
   computed: {
+    itemRegistry() {
+      return getRegistryItem(this.itemType);
+    },
+    itemTypeLabel() {
+      return this.itemRegistry.label;
+    },
     updateMessage() {
       const messages = ITEM_TYPE_MESSAGES[this.itemType];
       return this.isGroupNamespace ? messages.groupUpdateMessage : messages.projectUpdateMessage;
@@ -89,6 +110,9 @@ export default {
       if (this.itemType === AI_CATALOG_TYPE_FLOW) {
         return exploreAiCatalogFlowPath(itemId);
       }
+      if (this.itemType === AI_CATALOG_TYPE_SKILL) {
+        return exploreAiCatalogSkillPath(itemId);
+      }
       // AI_CATALOG_TYPE_AGENT and AI_CATALOG_TYPE_THIRD_PARTY_FLOW
       return exploreAiCatalogAgentPath(itemId);
     },
@@ -96,6 +120,8 @@ export default {
       switch (this.itemType) {
         case AI_CATALOG_TYPE_FLOW:
           return aiCatalogFlowQuery;
+        case AI_CATALOG_TYPE_SKILL:
+          return aiCatalogSkillQuery;
         default:
           // AI_CATALOG_TYPE_AGENT and AI_CATALOG_TYPE_THIRD_PARTY_FLOW
           return aiCatalogAgentQuery;
@@ -114,7 +140,7 @@ export default {
         errors: [
           prerequisitesError(s__('AICatalog|Could not update %{itemType} in the %{target}.'), {
             target: AI_CATALOG_CONSUMER_LABELS[targetType],
-            itemType: AI_CATALOG_ITEM_LABELS[this.itemType],
+            itemType: this.itemTypeLabel,
           }),
         ],
       });
@@ -142,7 +168,7 @@ export default {
         if (errors.length > 0) {
           this.$emit('error', {
             title: sprintf(s__('AICatalog|Could not update %{itemType}.'), {
-              itemType: AI_CATALOG_ITEM_LABELS[this.itemType],
+              itemType: this.itemTypeLabel,
             }),
             errors,
           });
@@ -163,16 +189,14 @@ export default {
 </script>
 
 <template>
-  <!-- eslint-disable vue/v-on-event-hyphenation -->
   <gl-alert
     :dismissible="false"
     :title="s__('AICatalog|A new version is available')"
     :primary-button-text="s__('AICatalog|Update')"
     :secondary-button-text="s__('AICatalog|View latest version')"
-    @primaryAction="updateVersion"
-    @secondaryAction="viewLatestVersion"
+    @primary-action="updateVersion"
+    @secondary-action="viewLatestVersion"
   >
     {{ updateMessage }}
   </gl-alert>
-  <!-- eslint-enable vue/v-on-event-hyphenation -->
 </template>

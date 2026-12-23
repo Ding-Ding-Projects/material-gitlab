@@ -127,6 +127,8 @@ RSpec.describe Projects::ContainerRepository::Gitlab::CleanupTagsService, featur
     context 'with a single tags page' do
       let(:tags_page_size) { 1000 }
 
+      it_behaves_like 'when delete regex has a top-level alternative'
+
       it_behaves_like 'when regex matching everything is specified',
         delete_expectations: [%w[A Ba Bb C D 17-8-stable]]
 

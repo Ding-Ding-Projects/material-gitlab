@@ -12,7 +12,7 @@ additional_properties:
   label:
     description: Flow type, eg. chat
   property:
-    description: workflow's new status eg. failed or paused
+    description: Why the session was force-failed, eg. no_activity
   value:
     description: id of the session
 product_group: agent_execution

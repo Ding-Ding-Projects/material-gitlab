@@ -23,6 +23,81 @@ module Accessibility
       end
     end
 
+    # axe can't check anything outside the viewport, and our panels scroll inside themselves, so axe would
+    # miss everything below the first screen. `data-axe-check` makes the page grow with its content instead
+    # (see `html[data-axe-check]` in the stylesheets), and the window grows to show what the check covers.
+    # The check waits until the checked content shows no loading indicator, so axe doesn't audit a page that is
+    # still loading or saving.
+    module AxeFitPageInWindow
+      # CI draws pages on the CPU, so a taller window costs time and memory that grow with its height.
+      # Content below this height stays out of view, as it was before the window grew.
+      MAX_WINDOW_HEIGHT = 8_000
+      LOADING_INDICATORS = '.gl-spinner, .gl-skeleton-loader, .gl-animate-skeleton-loader, .gl-dots-loader'
+
+      def within(*selectors)
+        (@fit_selectors ||= []).concat(selectors.grep(String))
+        super
+      end
+
+      def audit(page)
+        return super if @audit
+
+        wait_for_loaded_content(page)
+        fit_page_in_window(page) { super }
+      end
+
+      private
+
+      def wait_for_loaded_content(page)
+        scope = @fit_selectors.blank? ? 'html' : @fit_selectors.join(', ')
+        # The document, not the page: axe audits the whole document, even inside a Capybara `within` block.
+        page.document.assert_no_selector(:css, ":is(#{scope}) :is(#{LOADING_INDICATORS})")
+      rescue Capybara::ExpectationNotMet => e
+        raise e.class, "be_axe_clean: the checked content still shows a loading indicator. #{e.message}"
+      end
+
+      def fit_page_in_window(page)
+        window = page.current_window
+        width, height = window.size
+        page.execute_script("document.documentElement.dataset.axeCheck = ''")
+        # Lazily rendered content, such as virtualized diff files, only has an estimated size until it's in view.
+        # The first resize brings it into view, so the second one can measure its real size.
+        # Never shrinks the window: hidden or short content measures less than it, and a tiny window stops rendering.
+        content_height = nil
+        2.times do
+          content_height = checked_content_height(page)
+          window.resize_to(width, [[content_height, MAX_WINDOW_HEIGHT].min, height].max)
+        end
+        warn_about_unchecked_content(content_height)
+        yield
+      ensure
+        page.execute_script('delete document.documentElement.dataset.axeCheck')
+        window.resize_to(width, height)
+      end
+
+      def warn_about_unchecked_content(content_height)
+        return if content_height <= MAX_WINDOW_HEIGHT
+
+        warn "be_axe_clean: the checked content is #{content_height}px tall, so axe skips everything below " \
+          "#{MAX_WINDOW_HEIGHT}px. Narrow the check with `within`. #{RSpec.current_example&.location}"
+      end
+
+      # The bottom of the checked elements, or of the page without `within`, plus the browser's own toolbars.
+      # Waits for a rendered frame first: `content-visibility: auto` only renders newly visible content then.
+      def checked_content_height(page)
+        page.evaluate_async_script(<<~JS, @fit_selectors || [])
+          const [selectors, done] = [arguments[0], arguments[arguments.length - 1]];
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            const elements = selectors.flatMap((selector) => [...document.querySelectorAll(selector)]);
+            const bottom = elements.length
+              ? Math.max(...elements.map((element) => element.getBoundingClientRect().bottom + window.scrollY))
+              : document.documentElement.scrollHeight;
+            done(Math.ceil(bottom) + window.outerHeight - window.innerHeight);
+          }));
+        JS
+      end
+    end
+
     # Adds severity ("impact") filtering, which axe-core-rspec does not provide.
     # A check fails only on violations whose impact is at or above the requested
     # threshold; less severe violations are ignored. Filtering is strictly
@@ -129,4 +204,5 @@ module Accessibility
 end
 
 Axe::Matchers::BeAxeClean.prepend(Accessibility::Patches::AxeTestidSupport)
+Axe::Matchers::BeAxeClean.prepend(Accessibility::Patches::AxeFitPageInWindow)
 Axe::Matchers::BeAxeClean.prepend(Accessibility::Patches::AxeImpactFilter)

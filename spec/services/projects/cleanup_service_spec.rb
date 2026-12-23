@@ -36,10 +36,35 @@ RSpec.describe Projects::CleanupService, feature_category: :source_code_manageme
       expect(enqueue[:status]).to eq(:success)
     end
 
-    it 'returns an error if making the repository read-only fails' do
-      project.set_repository_read_only!
+    context 'when the repository is already read-only' do
+      before do
+        project.set_repository_read_only!
+      end
 
-      expect(enqueue[:status]).to eq(:error)
+      it 'returns an error without enqueueing a worker', :aggregate_failures do
+        expect(enqueue).to eq(
+          status: :error,
+          message: 'Failed to make repository read-only: Repository already read-only'
+        )
+        expect(RepositoryCleanupWorker.jobs).to be_empty
+      end
+
+      it 'does not store the uploaded object map' do
+        expect(Projects::UpdateService).not_to receive(:new)
+
+        enqueue
+      end
+    end
+
+    it 'returns an error if the repository becomes read-only after the object map is stored', :aggregate_failures do
+      allow(project).to receive(:set_repository_read_only!)
+        .and_raise(Project::RepositoryReadOnlyError, 'Repository already read-only')
+
+      expect(enqueue).to eq(
+        status: :error,
+        message: 'Failed to make repository read-only: Repository already read-only'
+      )
+      expect(RepositoryCleanupWorker.jobs).to be_empty
     end
 
     it 'returns an error if updating the project fails' do
@@ -53,7 +78,9 @@ RSpec.describe Projects::CleanupService, feature_category: :source_code_manageme
   end
 
   describe '.cleanup_after' do
-    let(:project) { create(:project, :repository, bfg_object_map: fixture_file_upload('spec/fixtures/bfg_object_map.txt')) }
+    let(:project) do
+      create(:project, :repository, bfg_object_map: fixture_file_upload('spec/fixtures/bfg_object_map.txt'))
+    end
 
     subject(:cleanup_after) { described_class.cleanup_after(project) }
 
@@ -70,10 +97,21 @@ RSpec.describe Projects::CleanupService, feature_category: :source_code_manageme
 
       expect(project.bfg_object_map).not_to be_exist
     end
+
+    it 'keeps the repository read-only if removing the BFG object map fails', :aggregate_failures do
+      allow(project.bfg_object_map).to receive(:remove!).and_raise(IOError, 'remove failed')
+
+      expect { cleanup_after }.to raise_error(IOError, 'remove failed')
+      expect(project.reload.repository_read_only?).to be(true)
+      expect(project.bfg_object_map).to be_exist
+    end
   end
 
   describe '#execute' do
-    let(:project) { create(:project, :repository, bfg_object_map: fixture_file_upload('spec/fixtures/bfg_object_map.txt')) }
+    let(:project) do
+      create(:project, :repository, bfg_object_map: fixture_file_upload('spec/fixtures/bfg_object_map.txt'))
+    end
+
     let(:object_map) { project.bfg_object_map }
     let(:cleaner) { service.__send__(:repository_cleaner) }
 
@@ -85,6 +123,10 @@ RSpec.describe Projects::CleanupService, feature_category: :source_code_manageme
       expect(cleaner).to receive(:apply_bfg_object_map_stream).with(kind_of(IO))
 
       service.execute
+    end
+
+    it 'returns true once the cleanup is complete' do
+      expect(service.execute).to be(true)
     end
 
     it 'runs garbage collection on the repository' do
@@ -131,12 +173,103 @@ RSpec.describe Projects::CleanupService, feature_category: :source_code_manageme
         expect(MergeRequestDiff.exists?(diff.id)).to be_falsy
       end
 
+      it 'counts the removed merge request diffs' do
+        service.execute
+
+        expect(service.stats).to include(merge_request_diffs: 1)
+      end
+
       it 'ignores non-commit responses from Gitaly' do
         entry.type = :UNKNOWN
 
         service.execute
 
         expect(MergeRequestDiff.exists?(diff.id)).to be_truthy
+      end
+    end
+
+    context 'with merge request diffs spread over several batches' do
+      let(:diffs) do
+        %w[feature fix markdown].map do |branch|
+          create(
+            :merge_request,
+            source_project: project, target_project: project, source_branch: branch, target_branch: 'master'
+          ).merge_request_diff
+        end
+      end
+
+      let(:entries) { diffs.map { |diff| build_entry(diff.commits.first.id) } }
+
+      before do
+        stub_const("#{described_class}::MERGE_REQUEST_DIFF_BATCH_SIZE", 1)
+
+        allow(cleaner)
+          .to receive(:apply_bfg_object_map_stream)
+          .and_yield(Gitaly::ApplyBfgObjectMapStreamResponse.new(entries: entries))
+      end
+
+      it 'removes the diffs of every batch', :aggregate_failures do
+        service.execute
+
+        expect(MergeRequestDiff.where(id: diffs.map(&:id))).to be_empty
+        expect(service.stats).to include(merge_request_diffs: 3)
+      end
+
+      it 'destroys each batch of diffs in its own transaction' do
+        expect(MergeRequestDiff).to receive(:transaction).exactly(3).times.and_call_original
+
+        service.execute
+      end
+
+      it 'looks the records up for one slice of old commit SHAs at a time', :aggregate_failures do
+        stub_const("#{described_class}::OLD_COMMIT_SHA_SLICE_SIZE", 1)
+
+        expect(MergeRequestDiff).to receive(:by_commit_sha)
+          .with(project.id, satisfy { |shas| shas.size == 1 }).exactly(3).times.and_call_original
+        expect(NoteDiffFile).to receive(:referencing_sha)
+          .with(satisfy { |shas| shas.size == 1 }, project_id: project.id).exactly(3).times.and_call_original
+
+        service.execute
+
+        expect(MergeRequestDiff.where(id: diffs.map(&:id))).to be_empty
+      end
+
+      it 'keeps the diffs of finished batches when a later batch fails', :aggregate_failures do
+        calls = 0
+
+        allow(MergeRequestDiff).to receive(:id_in).and_wrap_original do |original, ids|
+          calls += 1
+          raise ActiveRecord::StatementInvalid, 'boom' if calls == 3
+
+          original.call(ids)
+        end
+
+        expect { service.execute }.to raise_error(ActiveRecord::StatementInvalid, 'boom')
+        expect(MergeRequestDiff.where(id: diffs.map(&:id)).count).to eq(1)
+      end
+    end
+
+    context 'when the lookup returns a diff once per rewritten commit' do
+      let(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
+      let(:diff) { merge_request.merge_request_diff }
+      let(:entries) { diff.commits.first(2).map { |commit| build_entry(commit.id) } }
+
+      before do
+        # The GitLab.com lookup repeats a diff once per matching commit.
+        stub_read_new_commits_table
+
+        allow(cleaner)
+          .to receive(:apply_bfg_object_map_stream)
+          .and_yield(Gitaly::ApplyBfgObjectMapStreamResponse.new(entries: entries))
+      end
+
+      it 'destroys the diff once instead of once per commit', :aggregate_failures do
+        expect(MergeRequestDiff).to receive(:id_in).with([diff.id]).once.and_call_original
+
+        service.execute
+
+        expect(MergeRequestDiff.exists?(diff.id)).to be_falsy
+        expect(service.stats).to include(merge_request_diffs: 1)
       end
     end
 
@@ -170,12 +303,230 @@ RSpec.describe Projects::CleanupService, feature_category: :source_code_manageme
         expect(read_cache(highlight_cache, cache_id)).to be_nil
       end
 
+      it 'counts the removed note diff files' do
+        service.execute
+
+        expect(service.stats).to include(note_diff_files: 1)
+      end
+
+      it 'clears the highlight cache once per batch' do
+        create(:diff_note_on_commit, project: project, commit_id: diff_note.commit_id)
+        stub_const("#{described_class}::NOTE_DIFF_FILE_BATCH_SIZE", 1)
+
+        expect(highlight_cache).to receive(:clear_multiple).twice.and_call_original
+
+        service.execute
+      end
+
       it 'ignores non-commit responses from Gitaly' do
         entry.type = :UNKNOWN
 
         service.execute
 
         expect(NoteDiffFile.exists?(note_diff_file.id)).to be_truthy
+      end
+    end
+
+    context 'with a tainted diff and a tainted note diff file in the same run' do
+      let(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
+      let(:diff) { merge_request.merge_request_diff }
+      let(:diff_note) { create(:diff_note_on_commit, project: project) }
+      let(:note_diff_file) { diff_note.note_diff_file }
+      let(:entries) { [build_entry(diff.commits.first.id), build_entry(diff_note.commit_id)] }
+
+      before do
+        allow(cleaner)
+          .to receive(:apply_bfg_object_map_stream)
+          .and_yield(Gitaly::ApplyBfgObjectMapStreamResponse.new(entries: entries))
+      end
+
+      it 'removes and counts both from the same slice of commits', :aggregate_failures do
+        service.execute
+
+        expect(MergeRequestDiff.exists?(diff.id)).to be_falsy
+        expect(NoteDiffFile.exists?(note_diff_file.id)).to be_falsy
+        expect(service.stats).to eq(merge_request_diffs: 1, note_diff_files: 1)
+      end
+    end
+
+    context 'when the caller requests a stop' do
+      let(:stop_requested) { -> { true } }
+      let(:diffs) do
+        %w[feature fix markdown].map do |branch|
+          create(
+            :merge_request,
+            source_project: project, target_project: project, source_branch: branch, target_branch: 'master'
+          ).merge_request_diff
+        end
+      end
+
+      let(:entries) { diffs.map { |diff| build_entry(diff.commits.first.id) } }
+
+      subject(:service) { described_class.new(project, nil, stop_requested: stop_requested) }
+
+      before do
+        stub_const("#{described_class}::MERGE_REQUEST_DIFF_BATCH_SIZE", 1)
+
+        allow(cleaner)
+          .to receive(:apply_bfg_object_map_stream)
+          .and_yield(Gitaly::ApplyBfgObjectMapStreamResponse.new(entries: entries))
+
+        # The runs below use new service instances.
+        allow(Gitlab::Git::RepositoryCleaner).to receive(:new).and_return(cleaner)
+      end
+
+      it 'stops after the first batch of diffs', :aggregate_failures do
+        expect(service.execute).to be(false)
+
+        expect(MergeRequestDiff.where(id: diffs.map(&:id)).count).to eq(2)
+        expect(service.stats).to include(merge_request_diffs: 1)
+      end
+
+      it 'skips the final cleanup steps and keeps the repository read-only', :aggregate_failures do
+        expect(Projects::GitGarbageCollectWorker).not_to receive(:new)
+        expect(project.repository).not_to receive(:expire_all_method_caches)
+
+        service.execute
+
+        expect(project.reload.repository_read_only?).to be(true)
+        expect(object_map.exists?).to be(true)
+      end
+
+      it 'finishes the cleanup when it runs again', :aggregate_failures do
+        service.execute
+
+        expect(described_class.new(project).execute).to be(true)
+
+        expect(MergeRequestDiff.where(id: diffs.map(&:id))).to be_empty
+        expect(project.reload.repository_read_only?).to be(false)
+        expect(object_map.exists?).to be(false)
+      end
+
+      it 'does not stop in the middle of a transaction', :aggregate_failures do
+        baseline = ApplicationRecord.connection.open_transactions
+        open_transactions = []
+        stop = -> { open_transactions.push(ApplicationRecord.connection.open_transactions).any? }
+
+        described_class.new(project, nil, stop_requested: stop).execute
+
+        expect(open_transactions).not_to be_empty
+        expect(open_transactions).to all(eq(baseline))
+      end
+
+      context 'when the caller only asks to stop later' do
+        let(:answers) { [false, true] }
+        let(:stop_requested) { -> { answers.shift } }
+
+        it 'removes the diffs up to that point', :aggregate_failures do
+          expect(service.execute).to be(false)
+
+          expect(MergeRequestDiff.where(id: diffs.map(&:id)).count).to eq(1)
+        end
+      end
+
+      context 'when the stop comes between slices of old commit SHAs' do
+        before do
+          stub_const("#{described_class}::OLD_COMMIT_SHA_SLICE_SIZE", 1)
+        end
+
+        it 'stops before looking up the next slice', :aggregate_failures do
+          expect(MergeRequestDiff).to receive(:by_commit_sha).once.and_call_original
+
+          expect(service.execute).to be(false)
+
+          expect(MergeRequestDiff.where(id: diffs.map(&:id)).count).to eq(2)
+          expect(service.stats).to include(merge_request_diffs: 1)
+        end
+      end
+
+      context 'when the stop comes while removing note diff files' do
+        let(:first_note) { create(:diff_note_on_commit, project: project) }
+        let(:sha) { first_note.commit_id }
+        let(:diff_notes) do
+          [first_note] + create_list(:diff_note_on_commit, 2, project: project, commit_id: sha)
+        end
+
+        let(:entries) { [build_entry(sha)] }
+
+        before do
+          diff_notes
+          stub_const("#{described_class}::NOTE_DIFF_FILE_BATCH_SIZE", 1)
+        end
+
+        it 'stops after the first batch', :aggregate_failures do
+          expect(service.execute).to be(false)
+
+          expect(NoteDiffFile.where(diff_note_id: diff_notes.map(&:id)).count).to eq(2)
+          expect(service.stats).to include(note_diff_files: 1)
+        end
+
+        it 'finishes the removal when it runs again', :aggregate_failures do
+          service.execute
+
+          expect(described_class.new(project).execute).to be(true)
+
+          expect(NoteDiffFile.where(diff_note_id: diff_notes.map(&:id))).to be_empty
+        end
+      end
+
+      context 'when nothing in the object map has any records' do
+        let(:entries) { [build_entry('a' * 40)] }
+
+        it 'does not stop before this run has removed anything' do
+          expect(service.execute).to be(true)
+        end
+      end
+
+      context 'when bound_repository_cleanup_transactions is disabled' do
+        before do
+          stub_feature_flags(bound_repository_cleanup_transactions: false)
+        end
+
+        it 'ignores the request, as a single transaction can not be interrupted', :aggregate_failures do
+          expect(service.execute).to be(true)
+
+          expect(MergeRequestDiff.where(id: diffs.map(&:id))).to be_empty
+        end
+      end
+    end
+
+    context 'when bound_repository_cleanup_transactions is disabled' do
+      let(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
+      let(:diff) { merge_request.merge_request_diff }
+      let(:diff_note) { create(:diff_note_on_commit, project: project) }
+      let(:note_diff_file) { diff_note.note_diff_file }
+      let(:entries) { [build_entry(diff.commits.first.id), build_entry(diff_note.commit_id)] }
+
+      before do
+        stub_feature_flags(bound_repository_cleanup_transactions: false)
+
+        allow(cleaner)
+          .to receive(:apply_bfg_object_map_stream)
+          .and_yield(Gitaly::ApplyBfgObjectMapStreamResponse.new(entries: entries))
+      end
+
+      it 'removes and counts the tainted records', :aggregate_failures do
+        service.execute
+
+        expect(MergeRequestDiff.exists?(diff.id)).to be_falsy
+        expect(NoteDiffFile.exists?(note_diff_file.id)).to be_falsy
+        expect(service.stats).to include(merge_request_diffs: 1, note_diff_files: 1)
+      end
+
+      context 'when the lookup returns a diff once per rewritten commit' do
+        let(:entries) { diff.commits.first(2).map { |commit| build_entry(commit.id) } }
+
+        before do
+          # The GitLab.com lookup repeats a diff once per matching commit.
+          stub_read_new_commits_table
+        end
+
+        it 'counts the diff once instead of once per commit', :aggregate_failures do
+          service.execute
+
+          expect(MergeRequestDiff.exists?(diff.id)).to be_falsy
+          expect(service.stats).to include(merge_request_diffs: 1)
+        end
       end
     end
 

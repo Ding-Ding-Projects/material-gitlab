@@ -105,7 +105,7 @@ RSpec.describe Gitlab::Diff::File, feature_category: :source_code_management do
   end
 
   describe '#ipynb?' do
-    context 'is ipynb' do
+    context 'when it is ipynb' do
       let(:commit) { project.commit("532c837") }
 
       it 'is true' do
@@ -113,7 +113,7 @@ RSpec.describe Gitlab::Diff::File, feature_category: :source_code_management do
       end
     end
 
-    context 'is not ipynb' do
+    context 'when it is not ipynb' do
       it 'is false' do
         expect(diff_file.ipynb?).to be_falsey
       end
@@ -121,7 +121,7 @@ RSpec.describe Gitlab::Diff::File, feature_category: :source_code_management do
   end
 
   describe '#has_renderable?' do
-    context 'file is ipynb' do
+    context 'when file is ipynb' do
       let(:commit) { project.commit("532c837") }
 
       it 'has renderable viewer' do
@@ -129,7 +129,7 @@ RSpec.describe Gitlab::Diff::File, feature_category: :source_code_management do
       end
     end
 
-    context 'file is not ipynb' do
+    context 'when file is not ipynb' do
       let(:commit) { project.commit("d59c60028b053793cecfb4022de34602e1a9218e") }
 
       it 'does not have renderable viewer' do
@@ -194,6 +194,32 @@ RSpec.describe Gitlab::Diff::File, feature_category: :source_code_management do
     end
   end
 
+  describe '#renderable_notebook?' do
+    context 'when the file is a modified notebook' do
+      let(:commit) { project.commit("532c837") }
+
+      it 'is true' do
+        expect(diff_file.renderable_notebook?).to be(true)
+      end
+
+      context 'when the external diff is missing' do
+        before do
+          allow(diff_file.diff).to receive(:external_diff_missing?).and_return(true)
+        end
+
+        it 'is false' do
+          expect(diff_file.renderable_notebook?).to be(false)
+        end
+      end
+    end
+
+    context 'when the file is not a notebook' do
+      it 'is false' do
+        expect(diff_file.renderable_notebook?).to be(false)
+      end
+    end
+  end
+
   describe '#diff_lines' do
     let(:diff_lines) { diff_file.diff_lines }
 
@@ -248,17 +274,102 @@ RSpec.describe Gitlab::Diff::File, feature_category: :source_code_management do
   end
 
   describe '#unfold_diff_lines' do
-    let(:unfolded_lines) { double('expanded-lines') }
+    let(:unfolded_lines) { [instance_double(Gitlab::Diff::Line)] }
     let(:unfolder) { instance_double(Gitlab::Diff::LinesUnfolder) }
-    let(:position) { instance_double(Gitlab::Diff::Position, old_line: 10) }
+    let(:position) { instance_double(Gitlab::Diff::Position, old_line: 10, line_range_start_position: nil) }
 
     before do
       allow(Gitlab::Diff::LinesUnfolder).to receive(:new) { unfolder }
     end
 
+    context 'when there is no position' do
+      it 'does not unfold' do
+        expect(Gitlab::Diff::LinesUnfolder).not_to receive(:new)
+
+        expect { diff_file.unfold_diff_lines(nil) }.not_to change { diff_file.diff_lines }
+      end
+    end
+
+    context 'when the position is a range starting on another line' do
+      let(:position) do
+        build(:text_diff_position, old_line: 20, new_line: 20, line_range: {
+          'start' => { 'type' => nil, 'old_line' => 10, 'new_line' => 10 },
+          'end' => { 'type' => nil, 'old_line' => 20, 'new_line' => 20 }
+        })
+      end
+
+      let(:range_start) { having_attributes(old_line: 10, new_line: 10, line_range: nil) }
+
+      before do
+        allow(unfolder).to receive(:unfold_required?).and_return(false)
+        allow(diff_file).to receive(:line_for_position).and_return(nil)
+      end
+
+      it 'unfolds the range start up to the note line, then the note line back to the range start' do
+        expect(Gitlab::Diff::LinesUnfolder).to receive(:new)
+          .with(diff_file, range_start, extend_to: 20).ordered
+        expect(Gitlab::Diff::LinesUnfolder).to receive(:new)
+          .with(diff_file, position, extend_to: 10).ordered
+
+        diff_file.unfold_diff_lines(position)
+      end
+
+      context 'when the range start is already in the diff' do
+        before do
+          allow(diff_file).to receive(:line_for_position).with(range_start)
+            .and_return(instance_double(Gitlab::Diff::Line))
+        end
+
+        it 'unfolds only the note line, extended back to the range start' do
+          expect(Gitlab::Diff::LinesUnfolder).to receive(:new).once
+            .with(diff_file, position, extend_to: 10)
+
+          diff_file.unfold_diff_lines(position)
+        end
+      end
+
+      context 'when the note line is an added line in the diff' do
+        let(:position) do
+          build(:text_diff_position, :added, new_line: 20, line_range: {
+            'start' => { 'type' => nil, 'old_line' => 10, 'new_line' => 10 },
+            'end' => { 'type' => 'new', 'old_line' => nil, 'new_line' => 20 }
+          })
+        end
+
+        before do
+          allow(diff_file).to receive(:line_for_position).with(position)
+            .and_return(instance_double(Gitlab::Diff::Line, old_pos: 18))
+        end
+
+        it 'extends the range start unfold to the old line the added line precedes' do
+          expect(Gitlab::Diff::LinesUnfolder).to receive(:new)
+            .with(diff_file, range_start, extend_to: 18).ordered
+          expect(Gitlab::Diff::LinesUnfolder).to receive(:new)
+            .with(diff_file, position, extend_to: 10).ordered
+
+          diff_file.unfold_diff_lines(position)
+        end
+
+        context 'when the added line is not in the diff' do
+          before do
+            allow(diff_file).to receive(:line_for_position).with(position).and_return(nil)
+          end
+
+          it 'unfolds the range start without extending it' do
+            expect(Gitlab::Diff::LinesUnfolder).to receive(:new)
+              .with(diff_file, range_start, extend_to: nil).ordered
+            expect(Gitlab::Diff::LinesUnfolder).to receive(:new)
+              .with(diff_file, position, extend_to: 10).ordered
+
+            diff_file.unfold_diff_lines(position)
+          end
+        end
+      end
+    end
+
     context 'when unfold required' do
       before do
-        allow(unfolder).to receive(:unfold_required?) { true }
+        allow(unfolder).to receive(:unfold_required?).and_return(true)
         allow(unfolder).to receive(:unfolded_diff_lines) { unfolded_lines }
       end
 
@@ -283,7 +394,7 @@ RSpec.describe Gitlab::Diff::File, feature_category: :source_code_management do
 
     context 'when unfold not required' do
       before do
-        allow(unfolder).to receive(:unfold_required?) { false }
+        allow(unfolder).to receive(:unfold_required?).and_return(false)
       end
 
       it 'does not invalidate highlighted diff lines' do
@@ -301,6 +412,70 @@ RSpec.describe Gitlab::Diff::File, feature_category: :source_code_management do
       it 'does not update @diff_lines' do
         expect { diff_file.unfold_diff_lines(position) }
           .not_to change { diff_file.diff_lines }
+      end
+    end
+  end
+
+  describe '#unfold_diff_lines with a line range starting on a folded line' do
+    let(:raw_old_blob) { (1..20).map { |i| "line #{i}\n" }.join }
+    let(:old_blob) { Blob.decorate(Gitlab::Git::Blob.new(data: raw_old_blob, size: raw_old_blob.bytesize)) }
+    let(:raw_diff) do
+      <<~DIFF
+        @@ -9,4 +9,5 @@
+         line 9
+         line 10
+        +added
+         line 11
+         line 12
+      DIFF
+    end
+
+    let(:diff_file) do
+      diff = Gitlab::Git::Diff.new({ diff: raw_diff, new_path: 'file.txt', old_path: 'file.txt',
+                                     a_mode: '100644', b_mode: '100644', new_file: false,
+                                     renamed_file: false, deleted_file: false, too_large: false })
+
+      described_class.new(diff, repository: build_stubbed(:project).repository)
+    end
+
+    # Comment on lines 3 to 11 of the new file, ending on the added line.
+    let(:position) do
+      build(:text_diff_position, :added, file: 'file.txt', new_line: 11, line_range: {
+        'start' => { 'type' => nil, 'old_line' => 3, 'new_line' => 3 },
+        'end' => { 'type' => 'new', 'old_line' => nil, 'new_line' => 11 }
+      })
+    end
+
+    let(:shown_old_lines) { diff_file.diff_lines.reject { |line| line.type == 'match' }.map(&:old_pos).uniq }
+
+    before do
+      allow(old_blob).to receive(:load_all_data!)
+      allow(diff_file).to receive(:old_blob).and_return(old_blob)
+    end
+
+    it 'shows every line of the range', :aggregate_failures do
+      diff_file.unfold_diff_lines(position)
+
+      expect(diff_file).to be_unfolded
+      expect(shown_old_lines).to eq((1..12).to_a)
+      expect(diff_file.diff_lines.map(&:type)).not_to include('match')
+      expect(diff_file.line_for_position(position)).to have_attributes(text: '+added')
+    end
+
+    context 'when the range starts on a line already in the diff' do
+      let(:position) do
+        build(:text_diff_position, :added, file: 'file.txt', new_line: 11, line_range: {
+          'start' => { 'type' => nil, 'old_line' => 9, 'new_line' => 9 },
+          'end' => { 'type' => 'new', 'old_line' => nil, 'new_line' => 11 }
+        })
+      end
+
+      it 'does not read the old blob' do
+        expect(old_blob).not_to receive(:data)
+
+        diff_file.unfold_diff_lines(position)
+
+        expect(diff_file).not_to be_unfolded
       end
     end
   end
@@ -339,7 +514,12 @@ RSpec.describe Gitlab::Diff::File, feature_category: :source_code_management do
 
   describe '#old_blob and #new_blob' do
     let(:diff_file) do
-      described_class.new(diff, diff_refs: commit.diff_refs, repository: project.repository, max_blob_size: max_blob_size)
+      described_class.new(
+        diff,
+        diff_refs: commit.diff_refs,
+        repository: project.repository,
+        max_blob_size: max_blob_size
+      )
     end
 
     let(:max_blob_size) { 1000 }
@@ -427,6 +607,19 @@ RSpec.describe Gitlab::Diff::File, feature_category: :source_code_management do
       end
     end
 
+    context 'when the repository no longer exists' do
+      let(:commit) { project.commit('1a0b36b3cdad1d2ee32457c102a8c0b7056fa863') }
+      let(:diff_file) { commit.diffs.diff_file_with_new_path('LICENSE') }
+
+      before do
+        allow(project.repository.raw).to receive(:attributes).and_raise(Gitlab::Git::Repository::NoRepository)
+      end
+
+      it 'returns true' do
+        expect(diff_file.diffable?).to be_truthy
+      end
+    end
+
     context 'when the content is binary' do
       let(:commit) { project.commit('2f63565e7aac07bcdadb654e253078b727143ec4') }
       let(:diff_file) { commit.diffs.diff_file_with_new_path('files/images/6049019_460s.jpg') }
@@ -510,6 +703,32 @@ RSpec.describe Gitlab::Diff::File, feature_category: :source_code_management do
     end
   end
 
+  describe '#path_traversal?' do
+    it 'is false for a normal path' do
+      allow(diff_file).to receive_messages(old_path: 'foo/bar.rb', new_path: 'foo/bar.rb')
+
+      expect(diff_file.path_traversal?).to be(false)
+    end
+
+    it 'is false for filenames that merely contain dots' do
+      allow(diff_file).to receive_messages(old_path: 'foo/..bar', new_path: 'a..b')
+
+      expect(diff_file.path_traversal?).to be(false)
+    end
+
+    it 'detects a traversal segment in new_path' do
+      allow(diff_file).to receive_messages(old_path: 'placeholder.txt', new_path: 'x/../../../../raw/main')
+
+      expect(diff_file.path_traversal?).to be(true)
+    end
+
+    it 'detects a traversal segment in old_path' do
+      allow(diff_file).to receive_messages(old_path: '../escape', new_path: 'safe.rb')
+
+      expect(diff_file.path_traversal?).to be(true)
+    end
+  end
+
   describe '#file_hash' do
     it 'returns a hash of file_path' do
       expect(diff_file.file_hash).to eq(Digest::SHA1.hexdigest(diff_file.file_path))
@@ -551,8 +770,10 @@ RSpec.describe Gitlab::Diff::File, feature_category: :source_code_management do
 
     context 'when diff has both to_id and from_id' do
       before do
-        allow(diff).to receive(:to_id).and_return('efd587ccb47caf5f31fc954edb21f0a713d9ecc3')
-        allow(diff).to receive(:from_id).and_return('0792c58905eff3432b721f8c4a64363d8e28d9ae')
+        allow(diff).to receive_messages(
+          to_id: 'efd587ccb47caf5f31fc954edb21f0a713d9ecc3',
+          from_id: '0792c58905eff3432b721f8c4a64363d8e28d9ae'
+        )
       end
 
       it 'uses to_id over from_id' do
@@ -563,8 +784,7 @@ RSpec.describe Gitlab::Diff::File, feature_category: :source_code_management do
 
     context 'when diff has from_id but not to_id (deleted file)' do
       before do
-        allow(diff).to receive(:to_id).and_return(nil)
-        allow(diff).to receive(:from_id).and_return('0792c58905eff3432b721f8c4a64363d8e28d9ae')
+        allow(diff).to receive_messages(to_id: nil, from_id: '0792c58905eff3432b721f8c4a64363d8e28d9ae')
       end
 
       it 'does not load the blob' do
@@ -580,8 +800,7 @@ RSpec.describe Gitlab::Diff::File, feature_category: :source_code_management do
 
     context 'when diff has neither from_id nor to_id (persisted diff)' do
       before do
-        allow(diff).to receive(:to_id).and_return(nil)
-        allow(diff).to receive(:from_id).and_return(nil)
+        allow(diff).to receive_messages(to_id: nil, from_id: nil)
       end
 
       it 'falls back to blob.id' do
@@ -591,7 +810,7 @@ RSpec.describe Gitlab::Diff::File, feature_category: :source_code_management do
     end
   end
 
-  context 'diff file stats' do
+  context 'when diff file stats' do
     let(:diff_file) do
       described_class.new(diff, diff_refs: commit.diff_refs, repository: project.repository, stats: stats)
     end
@@ -647,7 +866,7 @@ RSpec.describe Gitlab::Diff::File, feature_category: :source_code_management do
 
     describe '#added_lines' do
       context 'when stats argument given' do
-        let(:stats) { double(Gitaly::DiffStats, additions: 10, deletions: 15) }
+        let(:stats) { Gitaly::DiffStats.new(additions: 10, deletions: 15) }
 
         it 'returns added lines from stats' do
           expect(diff_file.added_lines).to eq(stats.additions)
@@ -683,7 +902,7 @@ RSpec.describe Gitlab::Diff::File, feature_category: :source_code_management do
 
     describe '#removed_lines' do
       context 'when stats argument given' do
-        let(:stats) { double(Gitaly::DiffStats, additions: 10, deletions: 15) }
+        let(:stats) { Gitaly::DiffStats.new(additions: 10, deletions: 15) }
 
         it 'returns removed lines from stats' do
           expect(diff_file.removed_lines).to eq(stats.deletions)
@@ -853,8 +1072,7 @@ RSpec.describe Gitlab::Diff::File, feature_category: :source_code_management do
 
     context 'when mode changed' do
       before do
-        allow(diff_file).to receive(:content_changed?).and_return(nil)
-        allow(diff_file).to receive(:mode_changed?).and_return(true)
+        allow(diff_file).to receive_messages(content_changed?: nil, mode_changed?: true)
       end
 
       it 'returns a Mode Changed viewer' do
@@ -864,12 +1082,14 @@ RSpec.describe Gitlab::Diff::File, feature_category: :source_code_management do
 
     context 'when no other conditions apply' do
       before do
-        allow(diff_file).to receive(:content_changed?).and_return(false)
-        allow(diff_file).to receive(:new_file?).and_return(false)
-        allow(diff_file).to receive(:deleted_file?).and_return(false)
-        allow(diff_file).to receive(:renamed_file?).and_return(false)
-        allow(diff_file).to receive(:mode_changed?).and_return(false)
-        allow(diff_file).to receive(:text?).and_return(false)
+        allow(diff_file).to receive_messages(
+          content_changed?: false,
+          new_file?: false,
+          deleted_file?: false,
+          renamed_file?: false,
+          mode_changed?: false,
+          text?: false
+        )
       end
 
       it 'returns a No Preview viewer' do
@@ -926,6 +1146,26 @@ RSpec.describe Gitlab::Diff::File, feature_category: :source_code_management do
       context 'when everything is right' do
         it 'returns the viewer' do
           expect(diff_file.rich_viewer).to be_a(DiffViewer::Image)
+        end
+      end
+
+      context 'when the diff file is collapsed' do
+        before do
+          allow(diff_file).to receive(:collapsed?).and_return(true)
+        end
+
+        it 'returns the viewer' do
+          expect(diff_file.rich_viewer).to be_a(DiffViewer::Image)
+        end
+      end
+
+      context 'when the diff file is collapsed because it is generated' do
+        before do
+          allow(diff_file).to receive_messages(collapsed?: true, generated?: true)
+        end
+
+        it 'returns nil' do
+          expect(diff_file.rich_viewer).to be_nil
         end
       end
     end
@@ -1048,7 +1288,13 @@ RSpec.describe Gitlab::Diff::File, feature_category: :source_code_management do
   end
 
   context 'when neither blob exists' do
-    let(:blank_diff_refs) { Gitlab::Diff::DiffRefs.new(base_sha: Gitlab::Git::SHA1_BLANK_SHA, head_sha: Gitlab::Git::SHA1_BLANK_SHA) }
+    let(:blank_diff_refs) do
+      Gitlab::Diff::DiffRefs.new(
+        base_sha: Gitlab::Git::SHA1_BLANK_SHA,
+        head_sha: Gitlab::Git::SHA1_BLANK_SHA
+      )
+    end
+
     let(:diff_file) { described_class.new(diff, diff_refs: blank_diff_refs, repository: project.repository) }
 
     describe '#blob' do
@@ -1345,8 +1591,7 @@ RSpec.describe Gitlab::Diff::File, feature_category: :source_code_management do
     let(:text?) { true }
 
     before do
-      allow(diff_file).to receive(:diffable?).and_return(diffable?)
-      allow(diff_file).to receive(:text?).and_return(text?)
+      allow(diff_file).to receive_messages(diffable?: diffable?, text?: text?)
     end
 
     subject(:ai_reviewable?) { diff_file.ai_reviewable? }
@@ -1363,6 +1608,82 @@ RSpec.describe Gitlab::Diff::File, feature_category: :source_code_management do
       let(:text?) { false }
 
       it { is_expected.to be(false) }
+    end
+  end
+
+  describe '#ai_reviewable_patch?' do
+    let(:patch) { "@@ -1,2 +1,2 @@\n-old\n+new\n context\n" }
+    let(:diff) do
+      Gitlab::Git::Diff.new({ diff: patch, new_path: 'file.txt', old_path: 'file.txt',
+                              a_mode: '100644', b_mode: '100644' })
+    end
+
+    subject(:ai_reviewable_patch?) { diff_file.ai_reviewable_patch? }
+
+    it { is_expected.to be(true) }
+
+    it 'does not load blobs' do
+      expect(diff_file).not_to receive(:old_blob)
+      expect(diff_file).not_to receive(:new_blob)
+
+      ai_reviewable_patch?
+    end
+
+    context 'when not diffable by .gitattributes' do
+      before do
+        allow(diff_file).to receive(:diffable_by_attribute?).and_return(false)
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when git replaced the patch with a binary notice' do
+      let(:patch) { "Binary files a/file.txt and b/file.txt differ\n" }
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when the patch contains a NUL byte' do
+      let(:patch) { "@@ -0,0 +1,2 @@\n+%PDF-1.5\n+binary\0content\n" }
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'with an LFS pointer patch' do
+      let(:patch) do
+        "@@ -0,0 +1,3 @@\n+version https://git-lfs.github.com/spec/v1\n+oid sha256:#{'a' * 64}\n+size 1024\n"
+      end
+
+      before do
+        stub_lfs_setting(enabled: true)
+      end
+
+      it { is_expected.to be(false) }
+
+      context 'when the patch changes the pointer' do
+        let(:patch) do
+          "@@ -1,3 +1,3 @@\n version https://git-lfs.github.com/spec/v1\n" \
+            "-oid sha256:#{'a' * 64}\n+oid sha256:#{'b' * 64}\n-size 1024\n+size 2048\n"
+        end
+
+        it { is_expected.to be(false) }
+      end
+
+      context 'when LFS is disabled' do
+        before do
+          stub_lfs_setting(enabled: false)
+        end
+
+        it 'treats the pointer as a text file' do
+          is_expected.to be(true)
+        end
+      end
+    end
+
+    context 'when a text file mentions the LFS spec after its first line' do
+      let(:patch) { "@@ -1,2 +1,2 @@\n # Notes\n-old\n+version https://git-lfs.github.com/spec/v1\n" }
+
+      it { is_expected.to be(true) }
     end
   end
 
@@ -1398,11 +1719,24 @@ RSpec.describe Gitlab::Diff::File, feature_category: :source_code_management do
     subject(:whitespace_only?) { diff_file.whitespace_only? }
 
     it 'returns true for non-collapsed empty diffs' do
-      allow(diff_file).to receive(:collapsed?).and_return(false)
-      allow(diff_file).to receive(:diff_lines_for_serializer).and_return(nil)
-      allow(diff_file).to receive(:added_lines).and_return(2)
-      allow(diff_file).to receive(:removed_lines).and_return(2)
+      allow(diff_file).to receive_messages(
+        collapsed?: false,
+        diff_lines_for_serializer: nil,
+        added_lines: 2,
+        removed_lines: 2
+      )
       expect(whitespace_only?).to be(true)
+    end
+
+    it 'returns false when the external diff is missing' do
+      allow(diff_file).to receive_messages(
+        external_diff_missing?: true,
+        collapsed?: false,
+        diff_lines_for_serializer: nil,
+        added_lines: 2,
+        removed_lines: 2
+      )
+      expect(whitespace_only?).to be(false)
     end
 
     context 'when file is binary' do
@@ -1476,12 +1810,113 @@ RSpec.describe Gitlab::Diff::File, feature_category: :source_code_management do
     it { expect(diff_file.rendered?).to be_falsy }
   end
 
+  describe '#collapsed_without_preview?' do
+    subject { diff_file.collapsed_without_preview? }
+
+    let(:image_file) do
+      project.commit('2f63565e7aac07bcdadb654e253078b727143ec4').diffs
+        .diff_file_with_new_path('files/images/6049019_460s.jpg')
+    end
+
+    it { is_expected.to be(false) }
+
+    context 'when a text file is collapsed' do
+      before do
+        allow(diff_file).to receive(:collapsed?).and_return(true)
+      end
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'when an image is collapsed' do
+      let(:diff_file) { image_file }
+
+      before do
+        allow(diff_file).to receive(:collapsed?).and_return(true)
+      end
+
+      it { is_expected.to be(false) }
+
+      context 'when it is generated' do
+        before do
+          allow(diff_file).to receive(:generated?).and_return(true)
+        end
+
+        it { is_expected.to be(true) }
+      end
+    end
+  end
+
+  describe '#image_path?' do
+    where(:old_path, :new_path, :expected) do
+      [
+        ['logo.png', 'logo.png', true],
+        ['logo.txt', 'logo.PNG', true],
+        ['README.md', 'README.md', false],
+        ['Makefile', 'Makefile', false]
+      ]
+    end
+
+    with_them do
+      it 'checks the extension of either path' do
+        allow(diff_file).to receive_messages(old_path: old_path, new_path: new_path)
+
+        expect(diff_file.image_path?).to be(expected)
+      end
+    end
+  end
+
   describe '#no_preview?' do
     subject(:no_preview?) { diff_file.no_preview? }
 
     it 'returns true for collapsed file' do
       allow(diff_file).to receive(:collapsed?).and_return(true)
       expect(no_preview?).to be(true)
+    end
+
+    it 'returns true when the external diff is missing' do
+      allow(diff_file).to receive(:external_diff_missing?).and_return(true)
+      expect(no_preview?).to be(true)
+    end
+
+    it 'returns false for a binary file whose external diff is missing' do
+      allow(diff_file).to receive_messages(external_diff_missing?: true, text?: false)
+      expect(no_preview?).to be(false)
+    end
+
+    it 'does not count a missing external diff for a file that is never diffed' do
+      allow(diff_file).to receive_messages(external_diff_missing?: true, diffable?: false)
+      expect(no_preview?).to be(false)
+    end
+
+    it 'does not count a missing external diff for an LFS file' do
+      allow(diff_file).to receive_messages(external_diff_missing?: true, stored_externally?: true)
+      expect(no_preview?).to be(false)
+    end
+
+    context 'with an image whose external diff is missing' do
+      let(:commit) { project.commit('2f63565e7aac07bcdadb654e253078b727143ec4') }
+      let(:diff_file) { commit.diffs.diff_file_with_new_path('files/images/6049019_460s.jpg') }
+
+      it 'returns false, because the image renders from its blobs' do
+        allow(diff_file).to receive(:external_diff_missing?).and_return(true)
+        expect(no_preview?).to be(false)
+      end
+    end
+
+    context 'with a collapsed image' do
+      let(:commit) { project.commit('2f63565e7aac07bcdadb654e253078b727143ec4') }
+      let(:diff_file) { commit.diffs.diff_file_with_new_path('files/images/6049019_460s.jpg') }
+
+      it 'returns false' do
+        allow(diff_file).to receive(:collapsed?).and_return(true)
+        expect(no_preview?).to be(false)
+      end
+
+      it 'returns true when the image is generated' do
+        allow(diff_file).to receive_messages(collapsed?: true, generated?: true)
+        expect(no_preview?).to be(true)
+      end
     end
 
     it 'returns true for unmodified file' do

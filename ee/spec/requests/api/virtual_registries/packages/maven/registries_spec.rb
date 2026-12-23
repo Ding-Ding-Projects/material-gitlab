@@ -17,7 +17,7 @@ RSpec.describe API::VirtualRegistries::Packages::Maven::Registries, :aggregate_f
         api_request
 
         expect(response).to have_gitlab_http_status(:ok)
-        expect(Gitlab::Json.parse(response.body)).to contain_exactly(registry.as_json)
+        expect(::Gitlab::Json::SafeParser.parse(response.body)).to contain_exactly(registry.as_json)
       end
     end
 
@@ -33,6 +33,12 @@ RSpec.describe API::VirtualRegistries::Packages::Maven::Registries, :aggregate_f
       end
 
       it_behaves_like 'virtual registry invalid oauth token'
+
+      context 'with an IAM-issued oauth token' do
+        let(:headers) { {} }
+
+        it_behaves_like 'virtual registry IAM oauth token', success_shared_example_name: 'successful response'
+      end
 
       it_behaves_like 'authorizing granular token permissions', :read_maven_virtual_registry do
         let(:boundary_object) { group }
@@ -75,7 +81,7 @@ RSpec.describe API::VirtualRegistries::Packages::Maven::Registries, :aggregate_f
         expect { api_request }.to change { registry_class.count }.by(1)
 
         expect(response).to have_gitlab_http_status(:created)
-        expect(Gitlab::Json.parse(response.body)).to eq(registry_class.last.as_json)
+        expect(::Gitlab::Json::SafeParser.parse(response.body)).to eq(registry_class.last.as_json)
       end
     end
 
@@ -201,7 +207,7 @@ RSpec.describe API::VirtualRegistries::Packages::Maven::Registries, :aggregate_f
         api_request
 
         expect(response).to have_gitlab_http_status(:ok)
-        expect(Gitlab::Json.parse(response.body)).to eq(registry_as_json)
+        expect(::Gitlab::Json::SafeParser.parse(response.body)).to eq(registry_as_json)
       end
     end
 

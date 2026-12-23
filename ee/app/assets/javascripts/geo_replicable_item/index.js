@@ -1,8 +1,11 @@
+import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
-import { getGraphqlClient } from 'ee/geo_shared/graphql/geo_client';
+import { getGraphqlClient } from 'ee/geo_domain/graphql/geo_client';
 import GeoReplicableItemApp from './components/app.vue';
+
+Vue.use(VueApollo);
 
 export const initGeoReplicableItem = () => {
   const el = document.getElementById('js-geo-replicable-item');

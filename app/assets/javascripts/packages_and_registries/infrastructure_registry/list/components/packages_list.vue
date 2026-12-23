@@ -75,7 +75,7 @@ export default {
 
 <template>
   <div class="gl-flex gl-flex-col">
-    <slot v-if="isListEmpty && !isLoading" name="empty-state"></slot>
+    <slot v-if="isListEmpty && !isLoading" name="empty-state" />
 
     <div v-else-if="isLoading">
       <packages-list-loader />

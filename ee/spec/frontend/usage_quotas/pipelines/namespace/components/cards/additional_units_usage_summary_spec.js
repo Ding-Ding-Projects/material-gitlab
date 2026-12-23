@@ -13,11 +13,10 @@ describe('AdditionalUnitsUsageSummary', () => {
     additionalUnitsUsedPercentage: defaultProvide.ciMinutesPurchasedMinutesUsedPercentage,
   };
 
-  const createComponent = ({ props = {} } = {}) => {
+  const createComponent = () => {
     wrapper = shallowMountExtended(AdditionalUnitsUsageSummary, {
       propsData: {
         ...defaultProps,
-        ...props,
       },
     });
   };

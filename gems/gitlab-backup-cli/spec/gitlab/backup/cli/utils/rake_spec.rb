@@ -25,7 +25,7 @@ RSpec.describe Gitlab::Backup::Cli::Utils::Rake do
 
       rake.execute
 
-      expect(rake.success?).to eq(true)
+      expect(rake.success?).to be(true)
     end
 
     context 'when chdir is set' do
@@ -46,7 +46,7 @@ RSpec.describe Gitlab::Backup::Cli::Utils::Rake do
 
         rake.execute
 
-        expect(rake.success?).to eq(true)
+        expect(rake.success?).to be(true)
         expect(rake.output).to match(/#{tmpdir}/)
       end
     end
@@ -66,7 +66,7 @@ RSpec.describe Gitlab::Backup::Cli::Utils::Rake do
 
       expect(output_streams).to eq([[:stdout, Gitlab::Backup::Cli::VERSION]])
 
-      expect(rake.success?).to eq(true)
+      expect(rake.success?).to be(true)
     end
   end
 

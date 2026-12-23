@@ -1,4 +1,4 @@
-# @feature_category: duo_agent_platform
+# @feature_category: dap_triggers
 #import "../fragments/flow_trigger.fragment.graphql"
 
 mutation createAiFlowTrigger($input: AiFlowTriggerCreateInput!) {
@@ -7,5 +7,6 @@ mutation createAiFlowTrigger($input: AiFlowTriggerCreateInput!) {
       ...FlowTriggerFragment
     }
     errors
+    errorReason
   }
 }

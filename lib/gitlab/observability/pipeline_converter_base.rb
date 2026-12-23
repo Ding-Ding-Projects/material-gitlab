@@ -54,6 +54,7 @@ module Gitlab
             { key: 'job.created_at', value: { intValue: time_to_nanoseconds(build[:created_at]) } }) || nil,
           { key: 'job.duration', value: { intValue: (build[:duration] || 0).to_i } },
           { key: 'job.failure_reason', value: { stringValue: build[:failure_reason] || '' } },
+          job_exit_code_attribute(build, 'job.exit_code'),
           build[:id] && { key: 'job.id', value: { intValue: build[:id] } },
           { key: 'job.manual', value: { boolValue: build[:manual] || false } },
           { key: 'job.name', value: { stringValue: build[:name] } },
@@ -65,6 +66,13 @@ module Gitlab
           (build[:when].present? &&
             { key: 'job.when', value: { stringValue: build[:when] } }) || nil
         ]
+      end
+
+      # Absent unless the runner reported an exit code; never defaulted to 0.
+      def job_exit_code_attribute(build, key)
+        return if build[:exit_code].nil?
+
+        { key: key, value: { intValue: build[:exit_code] } }
       end
 
       def job_legacy_artifacts_attributes(build)
@@ -267,6 +275,7 @@ module Gitlab
       def job_semconv_attributes(build)
         (job_semconv_cicd_attributes(build) +
           job_semconv_gitlab_attributes(build) +
+          job_semconv_requested_tags_attributes(build) +
           job_semconv_runner_attributes(build)).compact
       end
 
@@ -299,6 +308,7 @@ module Gitlab
           { key: 'gitlab.cicd.pipeline.task.run.duration', value: { intValue: (build[:duration] || 0).to_i } },
           { key: 'gitlab.cicd.pipeline.task.run.failure_reason',
             value: { stringValue: build[:failure_reason] || '' } },
+          job_exit_code_attribute(build, 'gitlab.cicd.pipeline.task.run.exit_code'),
           { key: 'gitlab.cicd.pipeline.task.run.queued_duration',
             value: { intValue: (build[:queued_duration] || 0).to_i } },
           (build[:when].present? &&
@@ -344,6 +354,22 @@ module Gitlab
           (build.dig(:user, :username) &&
             { key: 'gitlab.cicd.pipeline.task.user.username',
               value: { stringValue: build.dig(:user, :username) } }) || nil
+        ]
+      end
+
+      def job_semconv_requested_tags_attributes(build)
+        return [] unless build.key?(:requested_tags)
+
+        tags = Array(build[:requested_tags]).sort
+        # JSON, not a comma join: the tag parser allows a quoted tag to contain a comma.
+        # generate, not dump: dump HTML-escapes &, < and >.
+        tag_set = Gitlab::Json.generate(tags) if tags.any?
+
+        [
+          { key: 'gitlab.cicd.pipeline.task.tags',
+            value: { arrayValue: { values: tags.map { |tag| { stringValue: tag } } } } },
+          ({ key: 'gitlab.cicd.pipeline.task.tag_set', value: { stringValue: tag_set } } if tag_set),
+          { key: 'gitlab.cicd.pipeline.task.untagged', value: { boolValue: tags.empty? } }
         ]
       end
 

@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Peek::Views::Memory, :request_store do
-  subject! { described_class.new }
+  subject!(:view) { described_class.new }
 
   before do
     stub_memory_instrumentation
@@ -11,18 +11,18 @@ RSpec.describe Peek::Views::Memory, :request_store do
 
   context 'with process_action.action_controller notification' do
     it 'returns empty results when it has not yet fired' do
-      expect(subject.results).to eq({})
+      expect(view.results).to eq({})
     end
 
     it 'returns memory instrumentation data when it has fired' do
       publish_notification
 
-      expect(subject.results[:calls]).to eq('2 MiB')
-      expect(subject.results[:details]).to all(have_key(:item_header))
-      expect(subject.results[:details]).to all(have_key(:item_content))
-      expect(subject.results[:summary]).to include('Objects allocated' => '200 k')
-      expect(subject.results[:summary]).to include('Allocator calls' => '500')
-      expect(subject.results[:summary]).to include('Large allocations' => '1 KiB')
+      expect(view.results[:calls]).to eq('2 MiB')
+      expect(view.results[:details]).to all(have_key(:item_header))
+      expect(view.results[:details]).to all(have_key(:item_content))
+      expect(view.results[:summary]).to include('Objects allocated' => '200 k')
+      expect(view.results[:summary]).to include('Allocator calls' => '500')
+      expect(view.results[:summary]).to include('Large allocations' => '1 KiB')
     end
   end
 

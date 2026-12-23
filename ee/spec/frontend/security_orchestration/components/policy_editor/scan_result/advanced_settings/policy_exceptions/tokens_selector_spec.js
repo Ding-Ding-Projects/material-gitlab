@@ -38,10 +38,10 @@ describe('TokensSelector', () => {
     });
 
     it('renders form group with correct props', () => {
-      expect(findFormGroup().attributes()).toMatchObject({
+      expect(findFormGroup().props()).toMatchObject({
         id: 'tokens-list',
-        optionaltext: '(optional)',
-        'label-for': 'tokens-list',
+        optionalText: '(optional)',
+        labelFor: 'tokens-list',
         label: 'Select token exceptions',
         description: 'Apply this approval rule to any branch or a specific protected branch.',
       });
@@ -75,16 +75,20 @@ describe('TokensSelector', () => {
       expect(findCollapsibleListbox().props('selected')).toEqual([1, 2]);
     });
 
-    it('emits set-access-tokens event when tokens are selected via listbox', async () => {
-      await findCollapsibleListbox().vm.$emit('select', [1, 3]);
+    describe('when tokens are selected via listbox', () => {
+      it('emits set-access-tokens event', async () => {
+        await findCollapsibleListbox().vm.$emit('select', [1, 3]);
 
-      expect(wrapper.emitted('set-access-tokens')).toEqual([[[{ id: 1 }, { id: 3 }]]]);
+        expect(wrapper.emitted('set-access-tokens')).toEqual([[[{ id: 1 }, { id: 3 }]]]);
+      });
     });
 
-    it('emits set-access-tokens event when tokens are selected via checkbox group', async () => {
-      await findFormCheckboxGroup().vm.$emit('input', [2, 4]);
+    describe('when tokens are selected via checkbox group', () => {
+      it('emits set-access-tokens event', async () => {
+        await findFormCheckboxGroup().vm.$emit('input', [2, 4]);
 
-      expect(wrapper.emitted('set-access-tokens')).toEqual([[[{ id: 2 }, { id: 4 }]]]);
+        expect(wrapper.emitted('set-access-tokens')).toEqual([[[{ id: 2 }, { id: 4 }]]]);
+      });
     });
 
     it('shows correct toggle text for multiple selections', () => {
@@ -98,9 +102,14 @@ describe('TokensSelector', () => {
       expect(findCollapsibleListbox().props('toggleText')).toBe('project-token-1');
     });
 
-    it('shows default text when no tokens selected', () => {
-      createComponent({ selectedTokens: [] });
-      expect(findCollapsibleListbox().props('toggleText')).toBe('Select access token');
+    describe('when no tokens selected', () => {
+      beforeEach(() => {
+        createComponent({ selectedTokens: [] });
+      });
+
+      it('shows default text', () => {
+        expect(findCollapsibleListbox().props('toggleText')).toBe('Select access token');
+      });
     });
   });
 
@@ -142,11 +151,15 @@ describe('TokensSelector', () => {
       expect(checkboxGroup.attributes('checked')).toEqual('1,2');
     });
 
-    it('shows message when no tokens are created', () => {
-      createComponent({}, { availableAccessTokens: [] });
+    describe('when no tokens are created', () => {
+      beforeEach(() => {
+        createComponent({}, { availableAccessTokens: [] });
+      });
 
-      expect(wrapper.text()).toContain('There are no access tokens created');
-      expect(findFormCheckboxGroup().exists()).toBe(false);
+      it('shows message', () => {
+        expect(wrapper.text()).toContain('There are no access tokens created');
+        expect(findFormCheckboxGroup().exists()).toBe(false);
+      });
     });
   });
 

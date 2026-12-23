@@ -8,6 +8,7 @@ import {
   GlLoadingIcon,
   GlLink,
   GlTruncate,
+  GlTruncateText,
 } from '@gitlab/ui';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
@@ -89,13 +90,13 @@ describe('McpRegistryApp', () => {
     wrapper = mountExtended(McpRegistryApp, {
       apolloProvider,
       provide,
-      stubs: { GlTruncate },
+      stubs: { GlTruncate, GlTruncateText },
     });
   };
 
   const findRows = () => wrapper.findAllByTestId('mcp-server-row');
   const findStatuses = () => wrapper.findAllByTestId('mcp-server-status');
-  const findToggleButtons = () => wrapper.findAllComponentsByTestId('mcp-server-toggle-block');
+  const findToggleButtons = () => wrapper.findAllByTestId('mcp-server-toggle-block');
   const findToggleAt = (i) => findToggleButtons().at(i);
   const findMutationError = () => wrapper.findByTestId('mcp-mutation-error');
   const findPagination = () => wrapper.findComponent(GlKeysetPagination);
@@ -177,8 +178,36 @@ describe('McpRegistryApp', () => {
       expect(href).not.toContain('javascript');
     });
 
-    it('renders a description only for servers that have one', () => {
-      expect(wrapper.findAllByTestId('mcp-server-description')).toHaveLength(2);
+    it('renders a description for every server, falling back to "None" if absent', () => {
+      // All 3 rows render the description testid; 2 have real text, 1 shows "None".
+      expect(wrapper.findAllByTestId('mcp-server-description')).toHaveLength(3);
+    });
+
+    it('wraps each present description in a two-line expandable text block', () => {
+      // Only the 2 servers with a description get GlTruncateText; the "None" fallback does not.
+      const truncateTexts = wrapper.findAllComponents(GlTruncateText);
+      expect(truncateTexts).toHaveLength(2);
+      expect(truncateTexts.at(0).props()).toMatchObject({
+        lines: 2,
+        mobileLines: 2,
+        showMoreText: 'Show more',
+        showLessText: 'Show less',
+      });
+    });
+
+    it('renders the URL with middle truncation inside the name cell', () => {
+      const urlEl = wrapper.findByTestId('mcp-server-url');
+      expect(urlEl.exists()).toBe(true);
+      const truncate = urlEl.findComponent(GlTruncate);
+      expect(truncate.props('position')).toBe('middle');
+    });
+
+    it('renders the server name truncated with a tooltip', () => {
+      const nameTruncate = wrapper.findComponentByTestId('mcp-server-name');
+      expect(nameTruncate.props()).toMatchObject({
+        text: 'figma',
+        withTooltip: true,
+      });
     });
   });
 
@@ -189,7 +218,7 @@ describe('McpRegistryApp', () => {
     });
 
     it('fires the mutation with blocked: true for an active server', async () => {
-      findToggleAt(0).vm.$emit('click');
+      findToggleAt(0).trigger('click');
       await waitForPromises();
 
       expect(mutationHandler).toHaveBeenCalledWith({
@@ -201,31 +230,39 @@ describe('McpRegistryApp', () => {
     });
 
     it('fires the mutation with blocked: false for a blocked server', async () => {
-      findToggleAt(1).vm.$emit('click');
+      findToggleAt(1).trigger('click');
       await waitForPromises();
 
       expect(mutationHandler).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'gid://gitlab/Ai::Catalog::McpServer/2', blocked: false }),
       );
     });
+  });
 
-    it('shows an error alert when the mutation returns errors', async () => {
+  describe('with a mutation that returns errors', () => {
+    beforeEach(async () => {
       createComponent({
         mutationHandlerImpl: jest.fn().mockResolvedValue(mockMutationResponse('ACTIVE', ['boom'])),
       });
       await waitForPromises();
+    });
 
-      findToggleAt(0).vm.$emit('click');
+    it('shows an error alert', async () => {
+      findToggleAt(0).trigger('click');
       await waitForPromises();
 
       expect(findMutationError().exists()).toBe(true);
     });
+  });
 
-    it('shows an error alert when the mutation rejects', async () => {
+  describe('with a mutation that rejects', () => {
+    beforeEach(async () => {
       createComponent({ mutationHandlerImpl: jest.fn().mockRejectedValue(new Error('network')) });
       await waitForPromises();
+    });
 
-      findToggleAt(0).vm.$emit('click');
+    it('shows an error alert', async () => {
+      findToggleAt(0).trigger('click');
       await waitForPromises();
 
       expect(findMutationError().exists()).toBe(true);
@@ -264,11 +301,15 @@ describe('McpRegistryApp', () => {
       expect(wrapper.findByTestId('mcp-servers-empty').text()).toBe('No MCP servers found.');
     });
 
-    it('renders an error alert when the query fails', async () => {
-      createComponent({ queryHandlerImpl: jest.fn().mockRejectedValue(new Error('boom')) });
-      await waitForPromises();
+    describe('with a query that fails', () => {
+      beforeEach(async () => {
+        createComponent({ queryHandlerImpl: jest.fn().mockRejectedValue(new Error('boom')) });
+        await waitForPromises();
+      });
 
-      expect(wrapper.findComponent(GlAlert).text()).toBe('Failed to load MCP servers.');
+      it('renders an error alert', () => {
+        expect(wrapper.findComponent(GlAlert).text()).toBe('Failed to load MCP servers.');
+      });
     });
   });
 
@@ -304,7 +345,7 @@ describe('McpRegistryApp', () => {
     });
 
     it('fires the mutation scoped to the project', async () => {
-      findToggleAt(0).vm.$emit('click');
+      findToggleAt(0).trigger('click');
       await waitForPromises();
 
       expect(mutationHandler).toHaveBeenCalledWith({

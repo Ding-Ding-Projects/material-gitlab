@@ -88,15 +88,15 @@ class EpicEntity < IssuableEntity
 
   expose :current_user do
     expose :can_create_note do |epic|
-      can?(request.current_user, :create_note, epic)
+      Ability.allowed?(request.current_user, :create_note, epic)
     end
 
     expose :can_create_confidential_note do |epic|
-      can?(request.current_user, :mark_note_as_internal, epic)
+      Ability.allowed?(request.current_user, :mark_note_as_internal, epic)
     end
 
     expose :can_update do |epic|
-      can?(request.current_user, :update_epic, epic)
+      Ability.allowed?(request.current_user, :update_epic, epic)
     end
   end
 
@@ -108,7 +108,7 @@ class EpicEntity < IssuableEntity
     preview_markdown_path(epic.group, target_type: 'Epic', target_id: epic.iid)
   end
 
-  expose :confidential_epics_docs_path, if: ->(epic) { epic.work_item.confidential? } do |epic|
+  expose :confidential_epics_docs_path, if: ->(epic) { epic.work_item.confidential? } do |_epic|
     help_page_path('user/group/epics/manage_epics.md', anchor: 'make-an-epic-confidential')
   end
 

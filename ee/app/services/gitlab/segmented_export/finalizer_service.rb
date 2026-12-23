@@ -27,8 +27,11 @@ module Gitlab
       attr_reader :export
 
       def fail_and_cleanup_export
-        export.failed!
-        export.schedule_for_deletion
+        # The export may already be finished or failed (e.g. a segment failed). The state
+        # machine only allows `failed` from created/running, so skip it to avoid raising.
+        # Keep an existing `expires_at` so a late finalisation run doesn't push deletion back.
+        export.failed! unless export.completed?
+        export.schedule_export_deletion unless export.expires_at
       end
 
       def can_be_finalized?

@@ -15,13 +15,16 @@ RSpec.describe API::Orbit::McpHandlers::CallTool, feature_category: :knowledge_g
     Analytics::KnowledgeGraph::RequestContext.new(source_type: Analytics::KnowledgeGraph::SourceType::MCP)
   end
 
+  let(:request) { Grape::Request.new(Rack::MockRequest.env_for('/api/v4/orbit/mcp')) }
+
   subject(:handler) do
     described_class.new(
       params,
       access_token,
       user,
       grpc_client: grpc_client,
-      request_context: request_context
+      request_context: request_context,
+      request: request
     )
   end
 
@@ -31,6 +34,9 @@ RSpec.describe API::Orbit::McpHandlers::CallTool, feature_category: :knowledge_g
 
   describe '#invoke' do
     before do
+      allow(Mcp::Tools::Orbit::CommandCatalog).to receive(:commands).with(user).and_return(
+        %w[query_graph get_graph_schema get_response_format].map { |name| { name: name } }
+      )
       auth_context = instance_double(
         Analytics::KnowledgeGraph::AuthorizationContext, has_enabled_namespaces?: true
       )
@@ -38,54 +44,28 @@ RSpec.describe API::Orbit::McpHandlers::CallTool, feature_category: :knowledge_g
     end
 
     context 'when query_graph tool is called' do
-      let(:send_data_header) { 'Gitlab-Workhorse-Send-Data' }
-      let(:send_data_value) { 'orbit-query:test-encoded-data' }
-
-      before do
-        allow(Gitlab::Workhorse).to receive(:send_orbit_query)
-          .with(hash_including(query: 'find pipelines', user: user, format: :llm, mcp_id: nil))
-          .and_return([send_data_header, send_data_value])
-      end
-
-      it 'returns a WorkhorseSendData struct' do
+      it 'returns an OrbitQuery with the query arguments' do
         result = handler.invoke
 
-        expect(result).to be_a(described_class::WorkhorseSendData)
-        expect(result.header_name).to eq(send_data_header)
-        expect(result.header_value).to eq(send_data_value)
+        expect(result).to be_a(described_class::OrbitQuery)
+        expect(result.query_args).to include(query: 'find pipelines', user: user, format: :llm, mcp_id: nil)
       end
     end
 
     context 'when query_graph is called with format raw' do
       let(:arguments) { invoke_command_arguments('query_graph', { 'query' => 'find pipelines', 'format' => 'raw' }) }
 
-      before do
-        allow(Gitlab::Workhorse).to receive(:send_orbit_query)
-          .with(hash_including(query: 'find pipelines', user: user, format: :raw, mcp_id: nil))
-          .and_return(['Gitlab-Workhorse-Send-Data', 'orbit-query:test'])
-      end
-
-      it 'passes raw format to Workhorse' do
+      it 'passes raw format in the query arguments' do
         result = handler.invoke
 
-        expect(result).to be_a(described_class::WorkhorseSendData)
-        expect(Gitlab::Workhorse).to have_received(:send_orbit_query)
-          .with(hash_including(format: :raw))
+        expect(result).to be_a(described_class::OrbitQuery)
+        expect(result.query_args).to include(format: :raw)
       end
     end
 
     context 'when query_graph is called without format' do
-      before do
-        allow(Gitlab::Workhorse).to receive(:send_orbit_query)
-          .with(hash_including(query: 'find pipelines', user: user, format: :llm, mcp_id: nil))
-          .and_return(['Gitlab-Workhorse-Send-Data', 'orbit-query:test'])
-      end
-
       it 'defaults to llm format' do
-        handler.invoke
-
-        expect(Gitlab::Workhorse).to have_received(:send_orbit_query)
-          .with(hash_including(format: :llm))
+        expect(handler.invoke.query_args).to include(format: :llm)
       end
     end
 
@@ -93,18 +73,33 @@ RSpec.describe API::Orbit::McpHandlers::CallTool, feature_category: :knowledge_g
       let(:query) { { 'query_type' => 'search', 'node' => { 'id' => 'n', 'entity' => 'Project' } } }
       let(:arguments) { invoke_command_arguments('query_graph', { 'query' => query }) }
 
-      before do
-        allow(Gitlab::Workhorse).to receive(:send_orbit_query)
-          .with(hash_including(query: query.to_json, user: user, format: :llm, mcp_id: nil))
-          .and_return(['Gitlab-Workhorse-Send-Data', 'orbit-query:test'])
-      end
-
-      it 'serializes the Hash to JSON before passing to Workhorse' do
+      it 'returns a tool error' do
         result = handler.invoke
 
-        expect(result).to be_a(described_class::WorkhorseSendData)
-        expect(Gitlab::Workhorse).to have_received(:send_orbit_query)
-          .with(hash_including(query: query.to_json))
+        expect(result[:isError]).to be(true)
+        expect(result[:content].first[:text]).to eq("'query' must be GQL text")
+      end
+    end
+
+    context 'when query_graph is called with an empty Hash query' do
+      let(:arguments) { invoke_command_arguments('query_graph', { 'query' => {} }) }
+
+      it 'returns a tool error' do
+        result = handler.invoke
+
+        expect(result[:isError]).to be(true)
+        expect(result[:content].first[:text]).to eq("'query' must be GQL text")
+      end
+    end
+
+    context 'when query_graph is called without a query' do
+      let(:arguments) { invoke_command_arguments('query_graph', {}) }
+
+      it 'returns a tool error' do
+        result = handler.invoke
+
+        expect(result[:isError]).to be(true)
+        expect(result[:content].first[:text]).to eq("Missing required parameter 'query'")
       end
     end
 
@@ -123,27 +118,22 @@ RSpec.describe API::Orbit::McpHandlers::CallTool, feature_category: :knowledge_g
         expect(result[:content].first[:text]).to include('No Knowledge Graph enabled namespaces available')
       end
 
-      it 'does not call Workhorse' do
-        allow(Gitlab::Workhorse).to receive(:send_orbit_query)
-
-        handler.invoke
-
-        expect(Gitlab::Workhorse).not_to have_received(:send_orbit_query)
+      it 'does not return an OrbitQuery' do
+        expect(handler.invoke).not_to be_a(described_class::OrbitQuery)
       end
     end
 
     context 'when list_commands is called' do
       let(:tool_name) { 'list_commands' }
-      let(:arguments) { { 'command_names' => ['get_query_dsl'], 'format' => 'llm' } }
+      let(:arguments) { { 'command_names' => ['get_graph_schema'], 'format' => 'llm' } }
       let(:commands_result) do
-        [{ name: 'get_query_dsl', description: 'Return query DSL', parameters: { 'type' => 'object' } }]
+        [{ name: 'get_graph_schema', description: 'Return the graph schema', parameters: { 'type' => 'object' } }]
       end
 
       before do
         allow(grpc_client).to receive(:list_agent_commands)
-          .with(user: user, command_names: ['get_query_dsl'], format: :llm,
-            request_context: an_instance_of(Analytics::KnowledgeGraph::RequestContext))
-          .and_return({ formatted_text: "commands[1]:\n  - name: get_query_dsl" })
+          .with(command_names: ['get_graph_schema'], format: :llm)
+          .and_return({ formatted_text: "commands[1]:\n  - name: get_graph_schema" })
       end
 
       it 'returns the LLM-formatted command catalog from gRPC' do
@@ -151,16 +141,15 @@ RSpec.describe API::Orbit::McpHandlers::CallTool, feature_category: :knowledge_g
 
         expect(result[:isError]).to be(false)
         expect(result[:content].first[:text]).to include('commands[1]:')
-        expect(result[:content].first[:text]).to include('name: get_query_dsl')
+        expect(result[:content].first[:text]).to include('name: get_graph_schema')
       end
 
       context 'with raw format' do
-        let(:arguments) { { 'command_names' => ['get_query_dsl'], 'format' => 'raw' } }
+        let(:arguments) { { 'command_names' => ['get_graph_schema'], 'format' => 'raw' } }
 
         before do
           allow(grpc_client).to receive(:list_agent_commands)
-            .with(user: user, command_names: ['get_query_dsl'], format: :raw,
-              request_context: an_instance_of(Analytics::KnowledgeGraph::RequestContext))
+            .with(command_names: ['get_graph_schema'], format: :raw)
             .and_return(commands_result)
         end
 
@@ -169,7 +158,7 @@ RSpec.describe API::Orbit::McpHandlers::CallTool, feature_category: :knowledge_g
 
           expect(result[:isError]).to be(false)
           parsed = Gitlab::Json.safe_parse(result[:content].first[:text])
-          expect(parsed.first['name']).to eq('get_query_dsl')
+          expect(parsed.first['name']).to eq('get_graph_schema')
         end
       end
     end
@@ -178,15 +167,14 @@ RSpec.describe API::Orbit::McpHandlers::CallTool, feature_category: :knowledge_g
       let(:tool_name) { 'invoke_command' }
       let(:arguments) do
         {
-          'command_name' => 'get_query_dsl',
+          'command_name' => 'get_graph_schema',
           'parameters' => { 'format' => 'llm' }
         }
       end
 
       before do
         allow(grpc_client).to receive(:invoke_agent_command)
-          .with(command_name: 'get_query_dsl', parameters: { 'format' => 'llm' }, user: user,
-            request_context: an_instance_of(Analytics::KnowledgeGraph::RequestContext))
+          .with(command_name: 'get_graph_schema', parameters: { 'format' => 'llm' })
           .and_return({ formatted_text: 'dsl text' })
       end
 
@@ -207,22 +195,17 @@ RSpec.describe API::Orbit::McpHandlers::CallTool, feature_category: :knowledge_g
         }
       end
 
-      before do
-        allow(Gitlab::Workhorse).to receive(:send_orbit_query)
-          .with(hash_including(query: 'find pipelines', user: user, format: :llm, mcp_id: nil))
-          .and_return(['Gitlab-Workhorse-Send-Data', 'orbit-query:test'])
-      end
-
-      it 'routes to the existing Workhorse path' do
+      it 'routes to the Orbit query path' do
         result = handler.invoke
 
-        expect(result).to be_a(described_class::WorkhorseSendData)
+        expect(result).to be_a(described_class::OrbitQuery)
+        expect(result.query_args).to include(query: 'find pipelines', user: user, format: :llm, mcp_id: nil)
       end
     end
 
     context 'when invoke_command receives downstream arguments at the top level' do
       let(:tool_name) { 'invoke_command' }
-      let(:arguments) { { 'command_name' => 'get_query_dsl', 'format' => 'llm' } }
+      let(:arguments) { { 'command_name' => 'get_graph_schema', 'format' => 'llm' } }
 
       it 'raises an invalid parameter error' do
         expect { handler.invoke }.to raise_error(ArgumentError, /Put downstream command inputs inside 'parameters'/)
@@ -237,18 +220,136 @@ RSpec.describe API::Orbit::McpHandlers::CallTool, feature_category: :knowledge_g
       end
     end
 
-    %w[query_graph get_graph_schema get_graph_status].each do |legacy_tool|
-      context "when #{legacy_tool} (a removed legacy tool) is called" do
-        let(:params) { { name: legacy_tool, arguments: {} } }
+    context 'when a catalog command is called directly' do
+      let(:tool_name) { 'get_graph_schema' }
+      let(:arguments) { { 'format' => 'llm' } }
 
-        it 'raises ArgumentError treating it as an unknown tool' do
-          expect { handler.invoke }.to raise_error(ArgumentError, /Unknown tool: #{legacy_tool}/)
-        end
+      before do
+        allow(grpc_client).to receive(:invoke_agent_command)
+          .with(command_name: 'get_graph_schema', parameters: { 'format' => 'llm' })
+          .and_return({ formatted_text: 'dsl text' })
+      end
+
+      it 'invokes the command through gRPC' do
+        result = handler.invoke
+
+        expect(result[:isError]).to be(false)
+        expect(result[:content].first[:text]).to eq('dsl text')
+      end
+    end
+
+    context 'when query_graph is called directly' do
+      let(:tool_name) { 'query_graph' }
+      let(:arguments) { { 'query' => 'find pipelines' } }
+
+      it 'routes to the Orbit query path' do
+        result = handler.invoke
+
+        expect(result).to be_a(described_class::OrbitQuery)
+        expect(result.query_args).to include(query: 'find pipelines', user: user, format: :llm)
+      end
+    end
+
+    context 'when get_orbit_context is called directly' do
+      let(:tool_name) { 'get_orbit_context' }
+      let(:arguments) { { token: 'group/project#7', expand: true } }
+      let(:context_response) { { version: Analytics::Orbit::ContextService::VERSION, entities: [] } }
+      let(:context_service) { instance_double(Analytics::Orbit::ContextService, execute: context_response) }
+      let(:formatter) { instance_double(Analytics::Orbit::ContextLlmFormatter, execute: "orbit_context text\n") }
+
+      before do
+        allow(Analytics::Orbit::ContextService).to receive(:new).and_return(context_service)
+        allow(Analytics::Orbit::ContextLlmFormatter).to receive(:new).with(context_response).and_return(formatter)
+      end
+
+      it 'dispatches through ContextTool without fetching the command catalog', :aggregate_failures do
+        result = handler.invoke
+
+        expect(Mcp::Tools::Orbit::CommandCatalog).not_to have_received(:commands)
+        expect(Analytics::Orbit::ContextService).to have_received(:new).with(
+          user, 'group/project#7', expand: true, format: :llm, env: request.env, access_token: access_token,
+          request_context: having_attributes(source_type: Analytics::KnowledgeGraph::SourceType::MCP)
+        )
+        expect(result).to include(content: [{ type: 'text', text: "orbit_context text\n" }], isError: false)
+        expect(result).not_to have_key(:reason)
+      end
+
+      it 'strips internal error reason on failure', :aggregate_failures do
+        result = described_class.new(
+          { name: 'get_orbit_context', arguments: {} },
+          access_token, user, grpc_client: grpc_client, request_context: request_context, request: request
+        ).invoke
+
+        expect(result[:isError]).to be(true)
+        expect(result[:content].first[:text]).to eq('Validation error: token is missing')
+        expect(result).not_to have_key(:reason)
+      end
+
+      it 'raises Unknown tool when orbit_mcp_direct_tools is disabled' do
+        stub_feature_flags(orbit_mcp_direct_tools: false)
+
+        expect { handler.invoke }.to raise_error(ArgumentError, /Unknown tool: get_orbit_context/)
+      end
+
+      it 'skips governance check when MCP governance is disabled everywhere' do
+        allow(Ai::ToolRules::McpGovernance).to receive(:enabled_anywhere?).and_return(false)
+        allow(Ai::ToolRules::McpGovernance).to receive(:check_denied)
+
+        handler.invoke
+
+        expect(Ai::ToolRules::McpGovernance).not_to have_received(:check_denied)
+      end
+
+      it 'returns a refused error when the Duo session workflow cannot be resolved', :aggregate_failures do
+        allow(Ai::ToolRules::McpGovernance).to receive_messages(
+          enabled_anywhere?: true, check_denied: { denied: true, refused: true }
+        )
+
+        result = handler.invoke
+
+        expect(result[:isError]).to be(true)
+        expect(result[:content].first[:text]).to eq(
+          "get_orbit_context is refused because its Duo session's workflow can't be resolved."
+        )
+        expect(Analytics::Orbit::ContextService).not_to have_received(:new)
+      end
+
+      it 'omits the container path when the denying container is not readable', :aggregate_failures do
+        allow(Ai::ToolRules::McpGovernance).to receive_messages(
+          enabled_anywhere?: true, check_denied: { denied: true, denied_by: nil }
+        )
+
+        result = handler.invoke
+
+        expect(result[:isError]).to be(true)
+        expect(result[:content].first[:text]).to eq('get_orbit_context is denied by a Deny rule.')
+        expect(Analytics::Orbit::ContextService).not_to have_received(:new)
+      end
+    end
+
+    context 'when the catalog cannot be read' do
+      let(:tool_name) { 'get_graph_schema' }
+      let(:arguments) { {} }
+
+      it 'raises an internal error on an authorization failure' do
+        allow(Mcp::Tools::Orbit::CommandCatalog).to receive(:commands)
+          .and_raise(Analytics::KnowledgeGraph::GrpcClient::AuthorizationError, 'no header')
+
+        expect { handler.invoke }.to raise_error(API::Orbit::Mcp::InternalError, 'no header')
+      end
+    end
+
+    context 'when a directly called command has invalid arguments' do
+      let(:tool_name) { 'query_graph' }
+      let(:arguments) { {} }
+
+      it 'returns an error result' do
+        expect(handler.invoke).to include(isError: true)
       end
     end
 
     context 'when invoke_command raises ConnectionError' do
-      let(:arguments) { invoke_command_arguments('get_query_dsl', {}) }
+      let(:arguments) { invoke_command_arguments('get_graph_schema', {}) }
 
       before do
         allow(grpc_client).to receive(:invoke_agent_command)
@@ -260,34 +361,74 @@ RSpec.describe API::Orbit::McpHandlers::CallTool, feature_category: :knowledge_g
       end
     end
 
-    context 'when invoke_command raises ExecutionError' do
-      let(:arguments) { invoke_command_arguments('get_query_dsl', {}) }
+    context 'when invoke_command raises a client-class ConnectionError' do
+      let(:arguments) { invoke_command_arguments('no_such_command', {}) }
 
-      before do
-        allow(grpc_client).to receive(:invoke_agent_command)
-          .and_raise(Analytics::KnowledgeGraph::GrpcClient::ExecutionError, 'INVALID_COMMAND: get_query_dsl')
+      where(:grpc_code) do
+        [
+          GRPC::Core::StatusCodes::INVALID_ARGUMENT,
+          GRPC::Core::StatusCodes::NOT_FOUND,
+          GRPC::Core::StatusCodes::FAILED_PRECONDITION
+        ]
       end
 
-      it 'returns MCP error result with isError true' do
-        result = handler.invoke
+      with_them do
+        before do
+          allow(grpc_client).to receive(:invoke_agent_command).and_raise(
+            Analytics::KnowledgeGraph::GrpcClient::ConnectionError.new(
+              'invoke_agent_command failed', grpc_code: grpc_code, grpc_details: 'Tool not found: no_such_command'
+            )
+          )
+        end
 
-        expect(result[:isError]).to be(true)
-        expect(result[:content]).to be_an(Array)
-        expect(result[:content].first[:type]).to eq('text')
-        expect(result[:content].first[:text]).to include('INVALID_COMMAND: get_query_dsl')
+        it 'returns MCP error result with the gRPC details' do
+          result = handler.invoke
+
+          expect(result[:isError]).to be(true)
+          expect(result[:content].first[:text]).to eq('Tool not found: no_such_command')
+        end
       end
     end
 
-    context 'when invoke_command raises StreamError' do
-      let(:arguments) { invoke_command_arguments('get_query_dsl', {}) }
+    context 'when invoke_command raises a client-class ConnectionError without details' do
+      let(:arguments) { invoke_command_arguments('no_such_command', {}) }
 
       before do
-        allow(grpc_client).to receive(:invoke_agent_command)
-          .and_raise(Analytics::KnowledgeGraph::GrpcClient::StreamError, 'Stream ended without result')
+        allow(grpc_client).to receive(:invoke_agent_command).and_raise(
+          Analytics::KnowledgeGraph::GrpcClient::ConnectionError.new(
+            'invoke_agent_command failed', grpc_code: GRPC::Core::StatusCodes::NOT_FOUND, grpc_details: ''
+          )
+        )
       end
 
       it 'raises API::Orbit::Mcp::InternalError' do
-        expect { handler.invoke }.to raise_error(API::Orbit::Mcp::InternalError, /Stream ended without result/)
+        expect { handler.invoke }.to raise_error(API::Orbit::Mcp::InternalError, /invoke_agent_command failed/)
+      end
+    end
+
+    context 'when invoke_command raises a ConnectionError whose details must stay internal' do
+      let(:arguments) { invoke_command_arguments('get_graph_schema', {}) }
+
+      where(:grpc_code) do
+        [
+          GRPC::Core::StatusCodes::UNAVAILABLE,
+          GRPC::Core::StatusCodes::INTERNAL,
+          GRPC::Core::StatusCodes::UNAUTHENTICATED
+        ]
+      end
+
+      with_them do
+        before do
+          allow(grpc_client).to receive(:invoke_agent_command).and_raise(
+            Analytics::KnowledgeGraph::GrpcClient::ConnectionError.new(
+              'invoke_agent_command failed', grpc_code: grpc_code, grpc_details: 'internal detail'
+            )
+          )
+        end
+
+        it 'raises API::Orbit::Mcp::InternalError' do
+          expect { handler.invoke }.to raise_error(API::Orbit::Mcp::InternalError, /invoke_agent_command failed/)
+        end
       end
     end
 
@@ -322,31 +463,15 @@ RSpec.describe API::Orbit::McpHandlers::CallTool, feature_category: :knowledge_g
       end
 
       context 'when calling query_graph' do
-        before do
-          allow(Gitlab::Workhorse).to receive(:send_orbit_query)
-            .and_return(['Gitlab-Workhorse-Send-Data', 'orbit-query:test'])
-        end
-
-        it 'passes session_id to send_orbit_query' do
-          handler.invoke
-
-          expect(Gitlab::Workhorse).to have_received(:send_orbit_query)
-            .with(hash_including(request_context: having_attributes(session_id: 'workflow-abc-123')))
+        it 'passes session_id in the query arguments' do
+          expect(handler.invoke.query_args[:request_context]).to have_attributes(session_id: 'workflow-abc-123')
         end
       end
     end
 
     context 'when session_id is not provided' do
-      before do
-        allow(Gitlab::Workhorse).to receive(:send_orbit_query)
-          .and_return(['Gitlab-Workhorse-Send-Data', 'orbit-query:test'])
-      end
-
-      it 'passes nil session_id to send_orbit_query' do
-        handler.invoke
-
-        expect(Gitlab::Workhorse).to have_received(:send_orbit_query)
-          .with(hash_including(request_context: having_attributes(session_id: nil)))
+      it 'passes nil session_id in the query arguments' do
+        expect(handler.invoke.query_args[:request_context]).to have_attributes(session_id: nil)
       end
     end
 
@@ -365,64 +490,74 @@ RSpec.describe API::Orbit::McpHandlers::CallTool, feature_category: :knowledge_g
       end
 
       context 'when calling query_graph' do
-        before do
-          allow(Gitlab::Workhorse).to receive(:send_orbit_query)
-            .and_return(['Gitlab-Workhorse-Send-Data', 'orbit-query:test'])
-        end
-
-        it 'passes user_agent to send_orbit_query' do
-          handler.invoke
-
-          expect(Gitlab::Workhorse).to have_received(:send_orbit_query)
-            .with(hash_including(request_context: having_attributes(user_agent: 'TestAgent/1.0')))
+        it 'passes user_agent in the query arguments' do
+          expect(handler.invoke.query_args[:request_context]).to have_attributes(user_agent: 'TestAgent/1.0')
         end
       end
 
       context 'when calling list_commands' do
-        let(:tool_name) { 'list_commands' }
-        let(:arguments) { { 'command_names' => ['get_query_dsl'], 'format' => 'llm' } }
-
-        before do
-          allow(grpc_client).to receive(:list_agent_commands)
-            .and_return({ formatted_text: "commands[1]:\n  - name: get_query_dsl" })
+        subject(:handler) do
+          described_class.new(
+            params,
+            access_token,
+            user,
+            request_context: Analytics::KnowledgeGraph::RequestContext.new(
+              source_type: Analytics::KnowledgeGraph::SourceType::MCP,
+              user_agent: 'TestAgent/1.0'
+            )
+          )
         end
 
-        it 'passes user_agent to grpc_client.list_agent_commands' do
+        let(:tool_name) { 'list_commands' }
+        let(:arguments) { { 'command_names' => ['get_graph_schema'], 'format' => 'llm' } }
+
+        before do
+          allow(Analytics::KnowledgeGraph::GrpcClient).to receive(:new).and_return(grpc_client)
+          allow(grpc_client).to receive(:list_agent_commands)
+            .and_return({ formatted_text: "commands[1]:\n  - name: get_graph_schema" })
+        end
+
+        it 'passes user_agent when instantiating GrpcClient' do
           handler.invoke
 
-          expect(grpc_client).to have_received(:list_agent_commands)
-            .with(hash_including(request_context: having_attributes(user_agent: 'TestAgent/1.0')))
+          expect(Analytics::KnowledgeGraph::GrpcClient).to have_received(:new)
+            .with(user: user, request_context: having_attributes(user_agent: 'TestAgent/1.0'))
         end
       end
 
       context 'when calling invoke_command' do
+        subject(:handler) do
+          described_class.new(
+            params,
+            access_token,
+            user,
+            request_context: Analytics::KnowledgeGraph::RequestContext.new(
+              source_type: Analytics::KnowledgeGraph::SourceType::MCP,
+              user_agent: 'TestAgent/1.0'
+            )
+          )
+        end
+
         let(:tool_name) { 'invoke_command' }
-        let(:arguments) { { 'command_name' => 'get_query_dsl', 'parameters' => { 'format' => 'llm' } } }
+        let(:arguments) { { 'command_name' => 'get_graph_schema', 'parameters' => { 'format' => 'llm' } } }
 
         before do
+          allow(Analytics::KnowledgeGraph::GrpcClient).to receive(:new).and_return(grpc_client)
           allow(grpc_client).to receive(:invoke_agent_command).and_return({ formatted_text: 'dsl text' })
         end
 
-        it 'passes user_agent to grpc_client.invoke_agent_command' do
+        it 'passes user_agent when instantiating GrpcClient' do
           handler.invoke
 
-          expect(grpc_client).to have_received(:invoke_agent_command)
-            .with(hash_including(request_context: having_attributes(user_agent: 'TestAgent/1.0')))
+          expect(Analytics::KnowledgeGraph::GrpcClient).to have_received(:new)
+            .with(user: user, request_context: having_attributes(user_agent: 'TestAgent/1.0'))
         end
       end
     end
 
     context 'when user_agent is not provided' do
-      before do
-        allow(Gitlab::Workhorse).to receive(:send_orbit_query)
-          .and_return(['Gitlab-Workhorse-Send-Data', 'orbit-query:test'])
-      end
-
-      it 'passes nil user_agent to send_orbit_query' do
-        handler.invoke
-
-        expect(Gitlab::Workhorse).to have_received(:send_orbit_query)
-          .with(hash_including(request_context: having_attributes(user_agent: nil)))
+      it 'passes nil user_agent in the query arguments' do
+        expect(handler.invoke.query_args[:request_context]).to have_attributes(user_agent: nil)
       end
     end
   end

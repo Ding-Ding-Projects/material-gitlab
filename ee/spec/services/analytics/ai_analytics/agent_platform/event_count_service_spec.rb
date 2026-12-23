@@ -61,7 +61,7 @@ RSpec.describe Analytics::AiAnalytics::AgentPlatform::EventCountService, feature
           clickhouse_fixture(:ai_usage_events, [
             {
               user_id: user1.id,
-              namespace_path: project_namespace.traversal_path(with_organization: false),
+              traversal_path: project_namespace.traversal_path(with_organization: true),
               event: 8, # created
               extras: {
                 session_id: 1,

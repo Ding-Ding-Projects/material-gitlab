@@ -95,6 +95,28 @@ RSpec.describe Gitlab::Git::RefResolver, feature_category: :source_code_manageme
 
       it { is_expected.to be_nil }
     end
+
+    context 'with skip_existence_check' do
+      let(:resolver) { described_class.new(repository, origin_ref, skip_existence_check: true) }
+
+      where(:origin_ref) do
+        %w[refs/heads/nonexistent-branch refs/tags/nonexistent-tag refs/merge-requests/999/train]
+      end
+
+      with_them do
+        it 'resolves the full path without checking that it exists' do
+          expect(repository).not_to receive(:ref_exists?)
+
+          is_expected.to eq(origin_ref)
+        end
+      end
+
+      context 'when ref is a short name that does not exist' do
+        let(:origin_ref) { 'nonexistent' }
+
+        it { is_expected.to be_nil }
+      end
+    end
   end
 
   describe '#ambiguous?' do

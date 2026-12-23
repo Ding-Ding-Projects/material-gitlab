@@ -30,7 +30,7 @@ RSpec.shared_examples 'queued users' do
     end
 
     def expect_to_have_warning_invite_indicator(page, user)
-      expect(page).to have_selector("#{member_token_selector(user.id)} .gl-bg-orange-100")
+      expect(page).to have_css("#{member_token_selector(user.id)} .gl-bg-status-warning")
       expect(page).to have_selector(member_token_warning_selector(user.id))
     end
 

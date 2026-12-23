@@ -23,7 +23,7 @@ describe('Rapid Diffs renderHtmlStreams', () => {
     expect(cleanup).toHaveBeenCalled();
   });
 
-  it('cleans up even when streaming throws', async () => {
+  it('cleans up after streaming throws', async () => {
     const cleanup = jest.fn();
     const error = new Error('boom');
     fixWebComponentsStreamingOnSafari.mockReturnValue(cleanup);

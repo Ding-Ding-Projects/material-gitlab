@@ -16,13 +16,5 @@ RSpec.describe SecretsManagement::GroupSecretsPermissionPolicy, feature_category
     )
   end
 
-  let(:delegations) { policy.delegated_policies }
-
-  it 'delegates to GroupPolicy' do
-    expect(delegations.size).to eq(1)
-
-    delegations.each_value do |delegated_policy|
-      expect(delegated_policy).to be_instance_of(::GroupPolicy)
-    end
-  end
+  it { is_expected.to delegate_to(::GroupPolicy) }
 end

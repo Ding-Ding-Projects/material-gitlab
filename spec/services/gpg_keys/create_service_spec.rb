@@ -6,38 +6,38 @@ RSpec.describe GpgKeys::CreateService, feature_category: :source_code_management
   let(:user) { create(:user) }
   let(:params) { attributes_for(:gpg_key) }
 
-  subject { described_class.new(user, params) }
+  subject(:service) { described_class.new(user, params) }
 
-  context 'notification', :mailer do
+  context 'when a key is created', :mailer do
     it 'sends a notification' do
       perform_enqueued_jobs do
-        subject.execute
+        service.execute
       end
-      should_email(user)
+      expect(sent_to_user(user)).to eq(1)
     end
   end
 
   it 'creates a gpg key' do
-    expect { subject.execute }.to change { user.gpg_keys.where(params).count }.by(1)
+    expect { service.execute }.to change { user.gpg_keys.where(params).count }.by(1)
   end
 
   context 'when the public key contains subkeys' do
     let(:params) { attributes_for(:gpg_key_with_subkeys) }
 
     it 'generates the gpg subkeys' do
-      gpg_key = subject.execute
+      gpg_key = service.execute
 
       expect(gpg_key.subkeys.count).to eq(2)
     end
   end
 
-  context 'invalid key' do
+  context 'when the key is invalid' do
     let(:params) { {} }
 
     it 'returns an invalid key' do
       expect(GpgKeys::ValidateIntegrationsService).not_to receive(:new)
 
-      gpg_key = subject.execute
+      gpg_key = service.execute
 
       expect(gpg_key).not_to be_persisted
     end

@@ -1,5 +1,5 @@
 <script>
-import { GlLoadingIcon, GlInfiniteScroll, GlSprintf, GlLink } from '@gitlab/ui';
+import { GlLoadingIcon, GlButton, GlSprintf, GlLink } from '@gitlab/ui';
 import { throttle } from 'lodash-es';
 import { s__ } from '~/locale';
 import { createAlert } from '~/alert';
@@ -24,12 +24,13 @@ const PAGE_SIZE = 100;
 const OPEN_DRAWER_QUERY_PARAM = 'drawerOpen';
 
 export default {
+  name: 'LogsList',
   components: {
     PageHeading,
     GlLoadingIcon,
     LogsTable,
     LogsDrawer,
-    GlInfiniteScroll,
+    GlButton,
     GlSprintf,
     LogsFilteredSearch,
     UrlSync,
@@ -38,14 +39,6 @@ export default {
     ObservabilityNoDataEmptyState,
   },
   mixins: [InternalEvents.mixin()],
-  i18n: {
-    infiniteScrollLegend: s__(`ObservabilityLogs|Showing %{count} logs`),
-    pageTitle: s__(`ObservabilityLogs|Logs`),
-    description: s__(
-      `ObservabilityLogs|Monitor log events captured from your systems. Send log data to this project using OpenTelemetry. %{docsLink}`,
-    ),
-    docsLinkText: s__(`ObservabilityLogs|Learn more.`),
-  },
   docsLink: `${DOCS_URL}/development/logs`,
   props: {
     observabilityClient: {
@@ -79,7 +72,6 @@ export default {
       selectedLog: null,
       nextPageToken: null,
       logsVolumeChartHeight: 0,
-      listHeight: 0,
     };
   },
   computed: {
@@ -112,7 +104,7 @@ export default {
     }, DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
     window.addEventListener('resize', this.resizeThrottled);
   },
-  beforeDestroy() {
+  beforeUnmount() {
     window.removeEventListener('resize', this.resizeThrottled);
   },
   methods: {
@@ -131,9 +123,7 @@ export default {
           abortController: this.fetchLogsAbortController,
         });
         this.logs = [...this.logs, ...logs];
-        if (nextPageToken) {
-          this.nextPageToken = nextPageToken;
-        }
+        this.nextPageToken = nextPageToken ?? null;
         this.fetchLogsAbortController = null;
         this.loadingLogs = false;
         if (this.shouldOpenDrawer) {
@@ -189,7 +179,7 @@ export default {
     closeDrawer() {
       this.selectedLog = null;
     },
-    bottomReached() {
+    loadMore() {
       this.fetchLogs();
     },
     onFilter({ dateRange, attributes }) {
@@ -205,15 +195,10 @@ export default {
       this.fetchMetadata();
     },
     resize() {
-      // Note: this JS measurements are just temporary. We will soon replace InfiniteScrolling with Pagination
-      // and review the page layout https://gitlab.com/gitlab-org/opstrace/opstrace/-/issues/2824
       const searchBarHeight = this.$refs.filteredSearch.$el.clientHeight;
       const containerHeight = window.innerHeight - contentTop() - searchBarHeight;
       // volume chart should be 20% of the container
       this.logsVolumeChartHeight = Math.max(100, (containerHeight * 20) / 100);
-      // some hardcoded vertical padding needed to account for the infinitescrolling legend
-      const LIST_V_PADDING = 90;
-      this.listHeight = containerHeight - this.logsVolumeChartHeight - LIST_V_PADDING;
     },
   },
 };
@@ -224,12 +209,18 @@ export default {
     <url-sync :query="query" />
 
     <header>
-      <page-heading :heading="$options.i18n.pageTitle">
+      <page-heading :heading="s__('ObservabilityLogs|Logs')">
         <template #description>
-          <gl-sprintf :message="$options.i18n.description">
+          <gl-sprintf
+            :message="
+              s__(
+                'ObservabilityLogs|Monitor log events captured from your systems. Send log data to this project using OpenTelemetry. %{docsLink}',
+              )
+            "
+          >
             <template #docsLink>
               <gl-link target="_blank" :href="$options.docsLink">
-                <span>{{ $options.i18n.docsLinkText }}</span>
+                <span>{{ s__('ObservabilityLogs|Learn more.') }}</span>
               </gl-link>
             </template>
           </gl-sprintf>
@@ -255,26 +246,29 @@ export default {
       <gl-loading-icon size="lg" />
     </div>
 
-    <gl-infinite-scroll
-      v-else
-      :max-list-height="listHeight"
-      :fetched-items="logs.length"
-      @bottomReached="bottomReached"
-    >
-      <template #items>
-        <observability-no-data-empty-state v-if="!logs.length" />
-        <logs-table v-else :logs="logs" @log-selected="onToggleDrawer" />
-      </template>
+    <template v-else>
+      <observability-no-data-empty-state v-if="!logs.length && !nextPageToken" />
+      <logs-table v-else-if="logs.length" :logs="logs" @log-selected="onToggleDrawer" />
 
-      <template #default>
-        <gl-loading-icon v-if="loadingLogs" size="md" />
-        <span v-else data-testid="logs-infinite-scrolling-legend">
-          <gl-sprintf v-if="logs.length" :message="$options.i18n.infiniteScrollLegend">
+      <div class="gl-mt-5 gl-flex gl-items-center gl-justify-center gl-gap-3">
+        <span v-if="logs.length" data-testid="logs-count-legend">
+          <gl-sprintf :message="s__('ObservabilityLogs|Showing %{count} logs')">
             <template #count>{{ logs.length }}</template>
           </gl-sprintf>
         </span>
-      </template>
-    </gl-infinite-scroll>
+        <gl-button
+          v-if="nextPageToken"
+          data-testid="load-more-button"
+          size="small"
+          category="tertiary"
+          variant="confirm"
+          :loading="loadingLogs"
+          @click="loadMore"
+        >
+          {{ __('Load more') }}
+        </gl-button>
+      </div>
+    </template>
 
     <logs-drawer
       :log="selectedLog"

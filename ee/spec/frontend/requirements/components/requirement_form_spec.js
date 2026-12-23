@@ -1,6 +1,5 @@
 import { GlDrawer, GlFormCheckbox, GlSprintf } from '@gitlab/ui';
 import { getByText } from '@testing-library/dom';
-import $ from 'jquery';
 import { extendedWrapper, shallowMountExtended } from 'helpers/vue_test_utils_helper';
 
 import RequirementForm from 'ee/requirements/components/requirement_form.vue';
@@ -19,7 +18,6 @@ import { mockRequirementsOpen, mockTestReport } from '../mock_data';
 jest.mock('~/behaviors/markdown/render_gfm');
 
 describe('RequirementForm', () => {
-  let documentEventSpyOn;
   let wrapper;
 
   const createComponent = ({
@@ -27,6 +25,7 @@ describe('RequirementForm', () => {
     enableRequirementEdit = false,
     requirement = null,
     requirementRequestActive = false,
+    saveDisabled = false,
   } = {}) =>
     shallowMountExtended(RequirementForm, {
       provide: {
@@ -38,6 +37,7 @@ describe('RequirementForm', () => {
         enableRequirementEdit,
         requirement,
         requirementRequestActive,
+        saveDisabled,
       },
       stubs: {
         GlDrawer,
@@ -50,13 +50,9 @@ describe('RequirementForm', () => {
 
   const findCheckbox = () => wrapper.findComponent(GlFormCheckbox);
   const findIssuableBody = () => wrapper.findComponent(IssuableBody);
-  const findSaveButton = () => wrapper.findByTestId('requirement-save');
+  const findSaveButton = () => wrapper.findComponentByTestId('requirement-save');
   const findTitle = () => wrapper.findByTestId('new-requirement-title');
   const findStatusBadge = () => wrapper.findComponent(RequirementStatusBadge);
-
-  beforeEach(() => {
-    documentEventSpyOn = jest.spyOn($.prototype, 'on');
-  });
 
   describe('new requirement', () => {
     describe('default behavior', () => {
@@ -69,7 +65,7 @@ describe('RequirementForm', () => {
         expect(findStatusBadge(wrapper).exists()).toBe(false);
       });
 
-      it('displays the save button with text "Create requirement" when there is no requirement', () => {
+      it('displays the save button with text "Create requirement" without a requirement', () => {
         expect(findSaveButton(wrapper).text()).toBe('Create requirement');
       });
 
@@ -88,28 +84,49 @@ describe('RequirementForm', () => {
         expect(findCheckbox(wrapper).exists()).toBe(false);
       });
 
-      it('emits `save` event on component with object as param containing `title` & `description` when form is in create mode', () => {
-        const issuableTitle = 'foo';
-        const issuableDescription = '_bar_';
-
-        wrapper.vm.handleSave({
-          issuableTitle,
-          issuableDescription,
+      describe('when `saveDisabled` is true', () => {
+        beforeEach(() => {
+          wrapper = createComponent({ saveDisabled: true });
         });
 
-        expect(wrapper.emitted('save')).toHaveLength(1);
-        expect(wrapper.emitted('save')[0]).toEqual([
-          {
-            title: issuableTitle,
-            description: issuableDescription,
-          },
-        ]);
+        it('disables the save button without showing a loading state', () => {
+          expect(findSaveButton().props('disabled')).toBe(true);
+          expect(findSaveButton().props('loading')).toBe(false);
+        });
       });
 
-      it('emits `drawer-close` event when form create mode', () => {
-        wrapper.vm.handleCancel();
+      describe('when saved', () => {
+        let issuableTitle;
+        let issuableDescription;
 
-        expect(wrapper.emitted('drawer-close')).toHaveLength(1);
+        beforeEach(() => {
+          issuableTitle = 'foo';
+          issuableDescription = '_bar_';
+          wrapper.vm.handleSave({
+            issuableTitle,
+            issuableDescription,
+          });
+        });
+
+        it('emits `save` event on component with object as param containing `title` & `description`', () => {
+          expect(wrapper.emitted('save')).toHaveLength(1);
+          expect(wrapper.emitted('save')[0]).toEqual([
+            {
+              title: issuableTitle,
+              description: issuableDescription,
+            },
+          ]);
+        });
+      });
+
+      describe('when cancelled', () => {
+        beforeEach(() => {
+          wrapper.vm.handleCancel();
+        });
+
+        it('emits `drawer-close` event', () => {
+          expect(wrapper.emitted('drawer-close')).toHaveLength(1);
+        });
       });
 
       describe('keyboard events', () => {
@@ -158,14 +175,19 @@ describe('RequirementForm', () => {
       });
 
       describe('drawerOpen', () => {
-        it('sets `satisfied` value to false when `drawerOpen` prop is changed to false', async () => {
-          await wrapper.setProps({
-            drawerOpen: false,
+        describe('when `drawerOpen` prop is changed to false', () => {
+          beforeEach(async () => {
+            await wrapper.setProps({
+              drawerOpen: false,
+            });
           });
-          expect(wrapper.vm.satisfied).toBe(false);
+
+          it('sets `satisfied` value to false', () => {
+            expect(wrapper.vm.satisfied).toBe(false);
+          });
         });
 
-        it('binds `keydown` event listener on document when `drawerOpen` prop is changed to true', async () => {
+        it('binds `keydown` event listener on document after `drawerOpen` prop is changed to true', async () => {
           jest.spyOn(document, 'addEventListener');
 
           await wrapper.setProps({
@@ -194,23 +216,66 @@ describe('RequirementForm', () => {
         expect(renderGFM).toHaveBeenCalled();
       });
 
-      it('binds events `zen_mode:enter` & `zen_mode:leave` events on document', () => {
-        expect(documentEventSpyOn).toHaveBeenCalledWith('zen_mode:enter', expect.any(Function));
-        expect(documentEventSpyOn).toHaveBeenCalledWith('zen_mode:leave', expect.any(Function));
+      describe('after `zen_mode:enter`', () => {
+        beforeEach(() => {
+          document.dispatchEvent(new CustomEvent('zen_mode:enter'));
+        });
+
+        it('keeps the drawer open on Escape', () => {
+          findIssuableBody().vm.$emit(
+            'keydown-title',
+            new KeyboardEvent('keydown', { key: 'Escape' }),
+          );
+
+          expect(wrapper.emitted('drawer-close')).toBeUndefined();
+        });
+
+        describe('then `zen_mode:leave`', () => {
+          beforeEach(() => {
+            document.dispatchEvent(new CustomEvent('zen_mode:leave'));
+          });
+
+          it('closes the drawer on Escape', () => {
+            findIssuableBody().vm.$emit(
+              'keydown-title',
+              new KeyboardEvent('keydown', { key: 'Escape' }),
+            );
+
+            expect(wrapper.emitted('drawer-close')).toEqual([[]]);
+          });
+        });
       });
     });
 
-    describe('beforeDestroy', () => {
-      let documentEventSpyOff;
-
-      it('unbinds events `zen_mode:enter` & `zen_mode:leave` events on document', () => {
+    describe('beforeUnmount', () => {
+      it('stops listening to `zen_mode:enter` on document', () => {
         const wrapperTemp = createComponent();
-        documentEventSpyOff = jest.spyOn($.prototype, 'off');
+        const { vm } = wrapperTemp;
+
+        wrapperTemp.destroy();
+        document.dispatchEvent(new CustomEvent('zen_mode:enter'));
+
+        expect(vm.zenModeEnabled).toBe(false);
+      });
+
+      it('stops listening to `zen_mode:leave` on document', () => {
+        const wrapperTemp = createComponent();
+        const { vm } = wrapperTemp;
+
+        document.dispatchEvent(new CustomEvent('zen_mode:enter'));
+        wrapperTemp.destroy();
+        document.dispatchEvent(new CustomEvent('zen_mode:leave'));
+
+        expect(vm.zenModeEnabled).toBe(true);
+      });
+
+      it('destroys the `ZenMode` instance', () => {
+        const wrapperTemp = createComponent();
+        const destroySpy = jest.spyOn(wrapperTemp.vm.zenMode, 'destroy');
 
         wrapperTemp.destroy();
 
-        expect(documentEventSpyOff).toHaveBeenCalledWith('zen_mode:enter');
-        expect(documentEventSpyOff).toHaveBeenCalledWith('zen_mode:leave');
+        expect(destroySpy).toHaveBeenCalledTimes(1);
       });
     });
   });
@@ -222,28 +287,37 @@ describe('RequirementForm', () => {
           requirement: mockRequirementsOpen[0],
         });
       });
-      it('emits `disable-edit` event when form edit mode', () => {
-        wrapper.vm.handleCancel();
-
-        expect(wrapper.emitted('disable-edit')).toHaveLength(1);
-      });
-
-      it('emits `save` event on component with object as param containing `iid`, `title`, `description` & `lastTestReportState` when form is in update mode', () => {
-        const { iid, title, description } = mockRequirementsOpen[0];
-        wrapper.vm.handleSave({
-          issuableTitle: title,
-          issuableDescription: description,
+      describe('when cancelled', () => {
+        beforeEach(() => {
+          wrapper.vm.handleCancel();
         });
 
-        expect(wrapper.emitted('save')).toHaveLength(1);
-        expect(wrapper.emitted('save')[0]).toEqual([
-          {
-            iid,
-            title,
-            description,
-            lastTestReportState: wrapper.vm.newLastTestReportState(),
-          },
-        ]);
+        it('emits `disable-edit` event', () => {
+          expect(wrapper.emitted('disable-edit')).toHaveLength(1);
+        });
+      });
+
+      describe('when saved', () => {
+        const { iid, title, description } = mockRequirementsOpen[0];
+
+        beforeEach(() => {
+          wrapper.vm.handleSave({
+            issuableTitle: title,
+            issuableDescription: description,
+          });
+        });
+
+        it('emits `save` event on component with object as param containing `iid`, `title`, `description` & `lastTestReportState`', () => {
+          expect(wrapper.emitted('save')).toHaveLength(1);
+          expect(wrapper.emitted('save')[0]).toEqual([
+            {
+              iid,
+              title,
+              description,
+              lastTestReportState: wrapper.vm.newLastTestReportState(),
+            },
+          ]);
+        });
       });
 
       it('renders drawer header with `requirement.reference` and test report badge', () => {
@@ -293,12 +367,17 @@ describe('RequirementForm', () => {
         expect(findStatusBadge(wrapper).exists()).toBe(true);
       });
 
-      it('renders the save button with text "Saves changes" when there is a requirement', () => {
-        wrapper = createComponent({
-          enableRequirementEdit: true,
-          requirement: mockRequirementsOpen[1],
+      describe('when there is a requirement', () => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            enableRequirementEdit: true,
+            requirement: mockRequirementsOpen[1],
+          });
         });
-        expect(findSaveButton(wrapper).text()).toBe('Save changes');
+
+        it('renders the save button with text "Saves changes"', () => {
+          expect(findSaveButton(wrapper).text()).toBe('Save changes');
+        });
       });
 
       it('returns requirement object while in show/edit mode', () => {
@@ -334,14 +413,18 @@ describe('RequirementForm', () => {
             wrapper = createComponent({ requirement: initialRequirement });
           });
 
-          it("returns null when `satisfied` hasn't changed", () => {
+          it('returns null while `satisfied` is unchanged', () => {
             expect(wrapper.vm.newLastTestReportState()).toBe(null);
           });
 
-          it(`returns ${newLastTestReportState} when \`satisfied\` has changed from ${initialRequirement.satisfied} to ${updatedProps}`, async () => {
-            await wrapper.setProps(updatedProps);
+          describe(`when \`satisfied\` has changed from ${initialRequirement.satisfied} to ${updatedProps}`, () => {
+            beforeEach(async () => {
+              await wrapper.setProps(updatedProps);
+            });
 
-            expect(wrapper.vm.newLastTestReportState()).toBe(newLastTestReportState);
+            it(`returns ${newLastTestReportState}`, () => {
+              expect(wrapper.vm.newLastTestReportState()).toBe(newLastTestReportState);
+            });
           });
         });
       },

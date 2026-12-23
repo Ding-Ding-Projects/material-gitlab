@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Projects::DesignManagement::Designs::RawImagesController do
+RSpec.describe Projects::DesignManagement::Designs::RawImagesController, feature_category: :design_management do
   include DesignManagementTestHelpers
 
   let_it_be_with_reload(:project) { create(:project, :private) }
@@ -84,7 +84,7 @@ RSpec.describe Projects::DesignManagement::Designs::RawImagesController do
             allow(DesignManagement::GitRepository).to receive(:new).and_call_original
           end
 
-          it do
+          it 'reads the design blob at the expected ref and responds with ok' do
             expect_next_instance_of(DesignManagement::GitRepository) do |repository|
               expect(repository).to receive(:blob_at).with(expected_ref, design.full_path).and_call_original
             end
@@ -113,7 +113,8 @@ RSpec.describe Projects::DesignManagement::Designs::RawImagesController do
 
         context 'when sha is nil' do
           let(:sha) { nil }
-          let(:expected_ref) { project.design_repository.root_ref }
+          # Eager, so the GitRepository is built before expect_next_instance_of stubs .new
+          let!(:expected_ref) { DesignManagement.repository_for(project).root_ref }
 
           it_behaves_like 'a successful request for sha'
         end
@@ -151,7 +152,7 @@ RSpec.describe Projects::DesignManagement::Designs::RawImagesController do
       let(:file) { fixture_file_upload('spec/fixtures/dk.png', '`/png') }
       let(:lfs_pointer) { Gitlab::Git::LfsPointerFile.new(file.read) }
       let(:design) { create(:design, :with_lfs_file, file: lfs_pointer.pointer, issue: issue) }
-      let(:lfs_oid) { project.design_repository.blob_at(design.repository.root_ref, design.full_path).lfs_oid }
+      let(:lfs_oid) { DesignManagement.repository_for(project).blob_at(design.repository.root_ref, design.full_path).lfs_oid }
       let(:filepath) { design.full_path }
     end
   end

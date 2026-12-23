@@ -27,7 +27,7 @@ RSpec.describe Ci::JobArtifacts::DestroyBatchService, feature_category: :job_art
     subject(:execute) { service.execute }
 
     it 'creates a deleted object for artifact with attached file' do
-      expect { subject }.to change { Ci::DeletedObject.count }.by(1)
+      expect { execute }.to change { Ci::DeletedObject.count }.by(1)
     end
 
     it 'does not remove the attached file' do
@@ -42,7 +42,7 @@ RSpec.describe Ci::JobArtifacts::DestroyBatchService, feature_category: :job_art
           'Ci::JobArtifacts::DestroyBatchService#execute'
         )
 
-      expect { subject }.to change { Ci::JobArtifact.count }.by(-2)
+      expect { execute }.to change { Ci::JobArtifact.count }.by(-2)
     end
 
     it 'reports metrics for destroyed artifacts' do
@@ -135,7 +135,7 @@ RSpec.describe Ci::JobArtifacts::DestroyBatchService, feature_category: :job_art
         it 'does not make multiple queries when fetching multiple project refresh records' do
           control = ActiveRecord::QueryRecorder.new { control_service.execute }
 
-          expect { subject }.not_to exceed_query_limit(control)
+          expect { execute }.not_to exceed_query_limit(control)
         end
       end
 
@@ -151,7 +151,7 @@ RSpec.describe Ci::JobArtifacts::DestroyBatchService, feature_category: :job_art
             project_id: artifact_under_refresh_2.project.id
           ).once
 
-          expect { subject }.to change { Ci::JobArtifact.count }.by(-4)
+          expect { execute }.to change { Ci::JobArtifact.count }.by(-4)
         end
 
         it_behaves_like 'avoiding N+1 queries'
@@ -166,7 +166,7 @@ RSpec.describe Ci::JobArtifacts::DestroyBatchService, feature_category: :job_art
             project_ids: match_array([artifact_under_refresh_1.project.id, artifact_under_refresh_2.project.id])
           )
 
-          expect { subject }.to change { Ci::JobArtifact.count }.by(-1)
+          expect { execute }.to change { Ci::JobArtifact.count }.by(-1)
           expect(Ci::JobArtifact.where(id: artifact_under_refresh_1.id)).to exist
           expect(Ci::JobArtifact.where(id: artifact_under_refresh_2.id)).to exist
           expect(Ci::JobArtifact.where(id: artifact_under_refresh_3.id)).to exist
@@ -187,14 +187,14 @@ RSpec.describe Ci::JobArtifacts::DestroyBatchService, feature_category: :job_art
       end
 
       it 'deletes the artifact' do
-        expect { subject }.to change { Ci::JobArtifact.count }.by(-1)
+        expect { execute }.to change { Ci::JobArtifact.count }.by(-1)
       end
 
       context 'when skip_projects_on_refresh is set to true' do
         let(:skip_projects_on_refresh) { true }
 
         it 'deletes the artifact' do
-          expect { subject }.to change { Ci::JobArtifact.count }.by(-1)
+          expect { execute }.to change { Ci::JobArtifact.count }.by(-1)
         end
       end
     end
@@ -204,7 +204,7 @@ RSpec.describe Ci::JobArtifacts::DestroyBatchService, feature_category: :job_art
         it 'does not log any warnings', :aggregate_failures do
           expect(Gitlab::ProjectStatsRefreshConflictsLogger).not_to receive(:warn_artifact_deletion_during_stats_refresh)
 
-          expect { subject }.to change { Ci::JobArtifact.count }.by(-2)
+          expect { execute }.to change { Ci::JobArtifact.count }.by(-2)
         end
       end
 
@@ -214,7 +214,7 @@ RSpec.describe Ci::JobArtifacts::DestroyBatchService, feature_category: :job_art
         it 'does not log any warnings', :aggregate_failures do
           expect(Gitlab::ProjectStatsRefreshConflictsLogger).not_to receive(:warn_skipped_artifact_deletion_during_stats_refresh)
 
-          expect { subject }.to change { Ci::JobArtifact.count }.by(-2)
+          expect { execute }.to change { Ci::JobArtifact.count }.by(-2)
         end
       end
     end

@@ -15,7 +15,7 @@ RSpec.describe ::Gitlab::Ci::Config::Entry::Need, feature_category: :pipeline_co
 
       describe '#value' do
         it 'returns job needs configuration' do
-          expect(subject.value).to eq(pipeline: 'some/project')
+          expect(need.value).to eq(pipeline: 'some/project')
         end
       end
     end
@@ -29,7 +29,7 @@ RSpec.describe ::Gitlab::Ci::Config::Entry::Need, feature_category: :pipeline_co
 
       describe '#errors' do
         it 'is returns an error about an empty config' do
-          expect(subject.errors)
+          expect(need.errors)
             .to include("bridge hash config can't be blank")
         end
       end
@@ -59,18 +59,18 @@ RSpec.describe ::Gitlab::Ci::Config::Entry::Need, feature_category: :pipeline_co
         end
 
         describe '#valid?' do
-          it { expect(subject.valid?).to eq(validity) }
+          it { expect(need.valid?).to eq(validity) }
         end
 
         describe '#value' do
           it 'returns job needs configuration' do
-            expect(subject.value)
+            expect(need.value)
               .to eq(artifacts: value, job: 'some/job', project: 'some/project', ref: 'some/ref')
           end
         end
 
         describe '#type' do
-          it { expect(subject.type).to eq(:cross_dependency) }
+          it { expect(need.type).to eq(:cross_dependency) }
         end
       end
     end
@@ -100,17 +100,17 @@ RSpec.describe ::Gitlab::Ci::Config::Entry::Need, feature_category: :pipeline_co
           let(:config) { general_config.merge(value).freeze }
 
           describe '#valid?' do
-            it { expect(subject.valid?).to eq(validity) }
+            it { expect(need.valid?).to eq(validity) }
           end
 
           describe '#value' do
             it 'returns needs configuration' do
-              expect(subject.value).to eq(config)
+              expect(need.value).to eq(config)
             end
           end
 
           describe '#type' do
-            it { expect(subject.type).to eq(:cross_dependency) }
+            it { expect(need.type).to eq(:cross_dependency) }
           end
 
           describe '#errors' do

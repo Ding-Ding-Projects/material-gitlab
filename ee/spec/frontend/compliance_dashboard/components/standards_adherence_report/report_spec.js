@@ -61,10 +61,12 @@ describe('ComplianceStandardsAdherenceReport component', () => {
         createComponent({ activeComplianceFrameworks: true });
       });
 
-      it('tracks when mounted', () => {
-        expect(trackingSpy).toHaveBeenCalledTimes(1);
-        expect(trackingSpy).toHaveBeenCalledWith(undefined, 'user_perform_visit', {
-          with_active_compliance_frameworks: 'true',
+      describe('when mounted', () => {
+        it('tracks', () => {
+          expect(trackingSpy).toHaveBeenCalledTimes(1);
+          expect(trackingSpy).toHaveBeenCalledWith(undefined, 'user_perform_visit', {
+            with_active_compliance_frameworks: 'true',
+          });
         });
       });
     });

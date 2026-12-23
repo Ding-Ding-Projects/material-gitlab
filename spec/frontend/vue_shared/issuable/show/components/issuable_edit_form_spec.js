@@ -40,8 +40,8 @@ const createComponent = ({ propsData = issuableEditFormProps } = {}) =>
 describe('IssuableEditForm', () => {
   let wrapper;
   const assertEvent = (eventSpy) => {
-    expect(eventSpy).toHaveBeenNthCalledWith(1, 'update.issuable', expect.any(Function));
-    expect(eventSpy).toHaveBeenNthCalledWith(2, 'close.form', expect.any(Function));
+    expect(eventSpy).toHaveBeenNthCalledWith(1, 'update-issuable', expect.any(Function));
+    expect(eventSpy).toHaveBeenNthCalledWith(2, 'close-form', expect.any(Function));
   };
 
   const findActions = () => wrapper.findByTestId('actions');
@@ -63,40 +63,46 @@ describe('IssuableEditForm', () => {
 
   describe('watch', () => {
     describe('issuable', () => {
-      it('sets title and description to `issuable.title` and `issuable.description` when those values are available', async () => {
-        wrapper.setProps({
-          issuable: {
-            ...issuableEditFormProps.issuable,
-            title: 'Foo',
-            description: 'Foobar',
-          },
+      describe('when `issuable.title` and `issuable.description` are available', () => {
+        beforeEach(async () => {
+          wrapper.setProps({
+            issuable: {
+              ...issuableEditFormProps.issuable,
+              title: 'Foo',
+              description: 'Foobar',
+            },
+          });
+          await nextTick();
         });
 
-        await nextTick();
-
-        expect(wrapper.vm.issuableMeta.issuableTitle).toBe('Foo');
-        expect(wrapper.vm.issuableMeta.issuableDescription).toBe('Foobar');
+        it('sets title and description to `issuable.title` and `issuable.description`', () => {
+          expect(wrapper.vm.issuableMeta.issuableTitle).toBe('Foo');
+          expect(wrapper.vm.issuableMeta.issuableDescription).toBe('Foobar');
+        });
       });
 
-      it('sets title and description to empty string when `issuable.title` and `issuable.description` is unavailable', async () => {
-        wrapper.setProps({
-          issuable: {
-            ...issuableEditFormProps.issuable,
-            title: null,
-            description: null,
-          },
+      describe('when `issuable.title` and `issuable.description` is unavailable', () => {
+        beforeEach(async () => {
+          wrapper.setProps({
+            issuable: {
+              ...issuableEditFormProps.issuable,
+              title: null,
+              description: null,
+            },
+          });
+          await nextTick();
         });
 
-        await nextTick();
-
-        expect(wrapper.vm.issuableMeta.issuableTitle).toBe('');
-        expect(wrapper.vm.issuableMeta.issuableDescription).toBe('');
+        it('sets title and description to empty string', () => {
+          expect(wrapper.vm.issuableMeta.issuableTitle).toBe('');
+          expect(wrapper.vm.issuableMeta.issuableDescription).toBe('');
+        });
       });
     });
   });
 
   describe('created', () => {
-    it('binds `update.issuable` and `close.form` event listeners', () => {
+    it('binds `update-issuable` and `close-form` event listeners', () => {
       const eventOnSpy = jest.spyOn(IssuableEventHub, '$on');
       const wrapperTemp = createComponent();
 
@@ -106,8 +112,8 @@ describe('IssuableEditForm', () => {
     });
   });
 
-  describe('beforeDestroy', () => {
-    it('unbinds `update.issuable` and `close.form` event listeners', () => {
+  describe('beforeUnmount', () => {
+    it('unbinds `update-issuable` and `close-form` event listeners', () => {
       const wrapperTemp = createComponent();
       const eventOffSpy = jest.spyOn(IssuableEventHub, '$off');
 
@@ -125,11 +131,11 @@ describe('IssuableEditForm', () => {
     });
 
     describe('resetAutosave', () => {
-      it('resets title on "update.issuable event"', () => {
+      it('resets title on `update-issuable`', () => {
         const clearDescriptionAutosaveSpy = jest.fn();
         markdownEditorEventHub.$on(CLEAR_AUTOSAVE_ENTRY_EVENT, clearDescriptionAutosaveSpy);
 
-        IssuableEventHub.$emit('update.issuable');
+        IssuableEventHub.$emit('update-issuable');
         expect(Autosave.prototype.reset).toHaveBeenCalled();
         expect(clearDescriptionAutosaveSpy).toHaveBeenCalled();
       });

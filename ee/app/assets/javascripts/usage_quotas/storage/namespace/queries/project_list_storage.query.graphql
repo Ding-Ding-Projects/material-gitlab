@@ -1,3 +1,4 @@
+# @feature_category: usage_visibility
 #import "~/graphql_shared/fragments/page_info.fragment.graphql"
 
 query getProjectListStorageStatisticsEE(

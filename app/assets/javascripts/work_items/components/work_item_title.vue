@@ -15,10 +15,6 @@ export default {
   directives: {
     SafeHtml,
   },
-  i18n: {
-    titleLabel: __('Title (required)'),
-    requiredFieldFeedback: __('A title is required'),
-  },
   props: {
     title: {
       type: String,
@@ -45,7 +41,7 @@ export default {
       default: true,
     },
   },
-  emits: ['updateDraft', 'updateWorkItem'],
+  emits: ['update-draft', 'update-work-item'],
   data() {
     return {
       inputId: uniqueId('work-item-title-'),
@@ -53,7 +49,7 @@ export default {
   },
   computed: {
     invalidFeedback() {
-      return this.title ? '' : this.$options.i18n.requiredFieldFeedback;
+      return this.title ? '' : __('A title is required');
     },
   },
   safeHtmlConfig: {
@@ -64,12 +60,7 @@ export default {
       return n__('%d character over limit.', '%d characters over limit.', count);
     },
     emitField($event) {
-      this.$emit('updateDraft', $event);
-    },
-    // Used in ./create_work_item.vue
-    // eslint-disable-next-line vue/no-unused-properties
-    focusInput() {
-      this.$refs.workitemTitleField.focus();
+      this.$emit('update-draft', $event);
     },
   },
   TITLE_LENGTH_MAX,
@@ -79,22 +70,21 @@ export default {
 <template>
   <gl-form-group
     v-if="isEditing"
-    :label="$options.i18n.titleLabel"
+    :label="__('Title (required)')"
     :label-for="inputId"
     :invalid-feedback="invalidFeedback"
     :state="isValid"
   >
     <gl-form-input
       :id="inputId"
-      ref="workitemTitleField"
       class="gl-w-full"
       :value="title"
       :state="isValid"
       autofocus
       aria-describedby="character-count-text"
       data-testid="work-item-title-input"
-      @keydown.meta.enter="$emit('updateWorkItem')"
-      @keydown.ctrl.enter="$emit('updateWorkItem')"
+      @keydown.meta.enter="$emit('update-work-item')"
+      @keydown.ctrl.enter="$emit('update-work-item')"
       @input="emitField"
     />
     <template #description>

@@ -32,6 +32,10 @@ class GeoNodeStatus < ApplicationRecord
   # See https://gitlab.com/gitlab-org/gitlab/-/issues/598940.
   PRIMARY_TOTAL_COUNT_CACHE_EXPIRY = 1.hour
 
+  SINGLE_PASS_METRICS = %i[
+    count registry_count synced_count failed_count verified_count verification_failed_count verification_total_count
+  ].freeze
+
   def self.status_fields_for(replicable_class)
     {
       "#{replicable_class.replicable_name_plural}_count": "Number of #{replicable_class.replicable_title_plural} on the primary",
@@ -64,6 +68,28 @@ class GeoNodeStatus < ApplicationRecord
     container_repositories_replication_enabled
   ] + replicator_class_status_fields + usage_data_fields).freeze
 
+  # Logical replication publisher fields, filled on the primary. Kept out of RESOURCE_STATUS_FIELDS so the REST entities
+  # and Service Ping don't enumerate them.
+  PUBLISHER_STATUS_FIELDS = %w[
+    logical_replication_slots_count
+    logical_replication_slots_inactive_count
+    logical_replication_slots_lost_count
+    logical_replication_slots_unreserved_count
+    logical_replication_slots_max_retained_wal_bytes
+  ].freeze
+
+  # Logical replication subscriber fields, filled on the secondary. Kept out of RESOURCE_STATUS_FIELDS so Service Ping
+  # doesn't enumerate them; API::Entities::GeoSiteStatus exposes them explicitly. logical_replication_enabled says
+  # which transport the secondary uses, so the Geo Sites page doesn't have to infer it from the lag.
+  SUBSCRIBER_STATUS_FIELDS = %w[
+    logical_replication_enabled
+    logical_replication_subscriptions_count
+    logical_replication_subscriptions_down_count
+    logical_replication_subscriptions_disabled_count
+    logical_replication_subscription_errors_count
+    logical_replication_relations_not_ready_count
+  ].freeze
+
   # Why are disabled classes included? See https://gitlab.com/gitlab-org/gitlab/-/merge_requests/38959#note_402656534
   def self.replicator_class_prometheus_metrics
     Gitlab::Geo::REPLICATOR_CLASSES.map do |replicable_class|
@@ -78,6 +104,15 @@ class GeoNodeStatus < ApplicationRecord
     replication_slots_count: 'Total number of replication slots on the primary',
     replication_slots_used_count: 'Number of replication slots in use on the primary',
     replication_slots_max_retained_wal_bytes: 'Maximum number of bytes retained in the WAL on the primary',
+    logical_replication_slots_count: 'Number of logical replication slots on the primary',
+    logical_replication_slots_inactive_count: 'Number of inactive logical replication slots on the primary, excluding initial-copy table sync slots',
+    logical_replication_slots_lost_count: 'Number of invalidated (lost) logical replication slots on the primary',
+    logical_replication_slots_unreserved_count: 'Number of logical replication slots on the primary past max_slot_wal_keep_size, invalidated at the next checkpoint unless they catch up',
+    logical_replication_slots_max_retained_wal_bytes: 'Maximum number of bytes retained in the WAL by a logical replication slot on the primary',
+    logical_replication_subscriptions_count: 'Number of logical replication subscriptions on the secondary',
+    logical_replication_subscriptions_down_count: 'Number of logical replication subscriptions on the secondary that are missing on the main database, disabled, have no apply worker, or are not receiving data',
+    logical_replication_subscription_errors_count: 'Cumulative apply and sync errors of logical replication subscriptions on the secondary',
+    logical_replication_relations_not_ready_count: 'Number of subscribed tables on the secondary not yet synchronized',
     last_event_id: 'Database ID of the latest event log entry on the primary',
     last_event_timestamp: 'Time of the latest event log entry on the primary',
     cursor_last_event_id: 'Last database ID of the event log processed by the secondary',
@@ -101,7 +136,7 @@ class GeoNodeStatus < ApplicationRecord
 
         # Backwards-compatible line for when the status was written by an
         # earlier release without the `status` field
-        val ||= read_attribute(attr_name)
+        val = read_attribute(attr_name) if val.nil?
 
         convert_status_value(attr_name, val)
       end
@@ -115,6 +150,8 @@ class GeoNodeStatus < ApplicationRecord
   end
 
   alternative_status_store_accessor RESOURCE_STATUS_FIELDS
+  alternative_status_store_accessor PUBLISHER_STATUS_FIELDS
+  alternative_status_store_accessor SUBSCRIBER_STATUS_FIELDS
   alias_method :repositories_count, :project_repositories_count
   alias_method :repositories_count=, :project_repositories_count=
 
@@ -196,7 +233,7 @@ class GeoNodeStatus < ApplicationRecord
     return if val.nil?
 
     case attr_name
-    when /_count(?:_weekly)?\z/, /_time\z/ then val.to_i
+    when /_count(?:_weekly)?\z/, /_time\z/, /_bytes\z/ then val.to_i
     when /_enabled\z/ then val.to_s == 'true'
     else raise "Unhandled status attribute name format \"#{attr_name}\""
     end
@@ -235,6 +272,11 @@ class GeoNodeStatus < ApplicationRecord
     self.revision = Gitlab.revision
 
     load_status_message
+
+    # Only a secondary reports these. A promoted primary reads back the row it posted as a secondary, so each
+    # load starts without them.
+    self.status = status.except(*SUBSCRIBER_STATUS_FIELDS)
+
     load_primary_data
     load_secondary_or_org_migration_target_data
   end
@@ -330,18 +372,42 @@ class GeoNodeStatus < ApplicationRecord
     self.replication_slots_used_count = geo_node.replication_slots_used_count
     self.replication_slots_max_retained_wal_bytes = geo_node.replication_slots_max_retained_wal_bytes
 
+    logical_slots = geo_node.logical_replication_slots_summary || {}
+
+    self.logical_replication_slots_count = logical_slots[:count]
+    self.logical_replication_slots_inactive_count = logical_slots[:inactive_count]
+    self.logical_replication_slots_lost_count = logical_slots[:lost_count]
+    self.logical_replication_slots_unreserved_count = logical_slots[:unreserved_count]
+    self.logical_replication_slots_max_retained_wal_bytes = logical_slots[:max_retained_wal_bytes]
+
     load_primary_ssf_replicable_data
   end
 
   def load_secondary_or_org_migration_target_data
     return unless Gitlab::Geo.secondary_or_org_migration_target?
 
-    self.db_replication_lag_seconds = Gitlab::Geo::HealthCheck.new.db_replication_lag_seconds if Gitlab::Geo.secondary?
+    load_replication_lag_and_subscriber_data if Gitlab::Geo.secondary?
+
     self.cursor_last_event_id = current_cursor_last_event_id
     self.cursor_last_event_date = Geo::EventLog.find_by(id: cursor_last_event_id)&.created_at
 
     load_secondary_ssf_replicable_data
     load_secondary_usage_data
+  end
+
+  # @note A failed catalog read must not stop the status from posting; perform_checks reads the catalogs
+  #   separately, so a persistent failure also marks the site unhealthy. The fields are read before the lag,
+  #   which reuses the loaded subscriptions, so a failure is tracked once. The transport is set before the
+  #   catalog read, so a site whose read failed still reports logical replication.
+  def load_replication_lag_and_subscriber_data
+    health_check = Gitlab::Geo::HealthCheck.new
+    self.logical_replication_enabled = health_check.logical_replication_mode?
+    assign_attributes(health_check.replication_status_fields)
+  rescue ActiveRecord::ActiveRecordError => e
+    Gitlab::ErrorTracking.track_exception(e)
+    self.db_replication_lag_seconds = nil
+  else
+    self.db_replication_lag_seconds = health_check.db_replication_lag_seconds
   end
 
   # We must use Gitlab::Geo.verification_enabled_replicator_classes instead of
@@ -356,6 +422,15 @@ class GeoNodeStatus < ApplicationRecord
       collect_metric(replicator, :checksum_failed_count) { replicator.checksum_failed_count }
       collect_metric(replicator, :checksum_total_count) { replicator.checksum_total_count }
     end
+
+    # The loop above already wrote uploads_* from the legacy replicator, including when
+    # force checksumming keeps it verifying with replication off.
+    return if ::Geo::UploadReplicator.verification_enabled?
+
+    aggregate_upload_partition_metrics(
+      Gitlab::Geo.upload_partition_replicator_classes.select(&:verification_enabled?),
+      %i[count checksummed_count checksum_failed_count checksum_total_count]
+    )
   end
 
   # See PRIMARY_TOTAL_COUNT_CACHE_EXPIRY above for why this is cached.
@@ -384,15 +459,58 @@ class GeoNodeStatus < ApplicationRecord
   # data to verify.
   def load_secondary_ssf_replicable_data
     Gitlab::Geo.replication_enabled_replicator_classes.each do |replicator|
-      collect_metric(replicator, :count) { replicator.registry_count }
-      collect_metric(replicator, :registry_count) { replicator.registry_count }
-      collect_metric(replicator, :synced_count) { replicator.synced_count }
-      collect_metric(replicator, :failed_count) { replicator.failed_count }
-      collect_metric(replicator, :verified_count) { replicator.verified_count }
-      collect_metric(replicator, :verification_failed_count) { replicator.verification_failed_count }
-      collect_metric(replicator, :verification_total_count) { replicator.verification_total_count }
+      if Feature.enabled?(:geo_single_pass_registry_counts, type: :ops) # rubocop:disable Gitlab/FeatureFlagWithoutActor -- instance-wide ops flag
+        collect_metrics(replicator, SINGLE_PASS_METRICS) do
+          counts = replicator.registry_counts
+          # Deliberately the same value: on a secondary the registry is the source of truth for totals
+          # See https://gitlab.com/gitlab-org/gitlab/-/merge_requests/40313
+          counts.merge(count: counts[:registry_count])
+        end
+      else
+        # Deliberately the same value: on a secondary the registry is the source of truth for totals
+        # See https://gitlab.com/gitlab-org/gitlab/-/merge_requests/40313
+        collect_metric(replicator, :registry_count, :count) { replicator.registry_count }
+        collect_metric(replicator, :synced_count) { replicator.synced_count }
+        collect_metric(replicator, :failed_count) { replicator.failed_count }
+        collect_metric(replicator, :verified_count) { replicator.verified_count }
+        collect_metric(replicator, :verification_failed_count) { replicator.verification_failed_count }
+        collect_metric(replicator, :verification_total_count) { replicator.verification_total_count }
+      end
+
       collect_metric(replicator, :oldest_unsynced_time) { replicator.oldest_unsynced }
     end
+
+    return if ::Geo::UploadReplicator.replication_enabled?
+
+    partitions = Gitlab::Geo.upload_partition_replicator_classes.select(&:replication_enabled?)
+
+    aggregate_upload_partition_metrics(
+      partitions,
+      %i[registry_count count synced_count failed_count verified_count verification_failed_count
+        verification_total_count]
+    )
+    aggregate_oldest_unsynced_upload_time(partitions)
+  end
+
+  # The legacy Geo::UploadReplicator is replaced by per-type partition replicators.
+  # When it has not loaded the uploads_* fields, they report the sum over the enabled partitions.
+  def aggregate_upload_partition_metrics(partitions, metric_names)
+    metric_names.each do |metric|
+      values = partitions.filter_map { |replicator| self["#{replicator.replicable_name_plural}_#{metric}"] }
+      next if values.empty?
+
+      status["uploads_#{metric}"] = values.sum
+    end
+  end
+
+  # Partitions without unsynced records report -1, which must not win the minimum.
+  def aggregate_oldest_unsynced_upload_time(partitions)
+    values = partitions.filter_map do |replicator|
+      self["#{replicator.replicable_name_plural}_oldest_unsynced_time"]
+    end
+    return if values.empty?
+
+    self.uploads_oldest_unsynced_time = values.reject { |value| value == -1 }.min || -1
   end
 
   def load_secondary_usage_data
@@ -408,15 +526,24 @@ class GeoNodeStatus < ApplicationRecord
     @primary_storage_digest ||= Gitlab::Geo.primary_node.find_or_build_status.storage_configuration_digest
   end
 
-  def collect_metric(replicator, metric_name)
+  def collect_metric(replicator, *metric_names)
+    collect_metrics(replicator, metric_names) do
+      value = yield
+      metric_names.index_with { value }
+    end
+  end
+
+  # The block returns { metric_name => value }; metric_names only labels the error report.
+  def collect_metrics(replicator, metric_names)
     # If timeout is present, we know this was called from the metrics worker
     abort_before_query_can_overrun_status_timeout! if timeout
 
-    field_name = "#{replicator.replicable_name_plural}_#{metric_name}"
-    value = yield
-    public_send(:"#{field_name}=", value) # rubocop:disable GitlabSecurity/PublicSend
+    yield.each do |name, value|
+      public_send(:"#{replicator.replicable_name_plural}_#{name}=", value) # rubocop:disable GitlabSecurity/PublicSend
+    end
   rescue ActiveRecord::QueryCanceled => e # rubocop:disable Database/RescueQueryCanceled -- required to handle frequent query timeouts
-    Gitlab::ErrorTracking.track_exception(e, extra: { metric: field_name })
+    field_names = metric_names.map { |name| "#{replicator.replicable_name_plural}_#{name}" }
+    Gitlab::ErrorTracking.track_exception(e, extra: { metric: field_names.join(', ') })
   end
 
   def abort_before_query_can_overrun_status_timeout!

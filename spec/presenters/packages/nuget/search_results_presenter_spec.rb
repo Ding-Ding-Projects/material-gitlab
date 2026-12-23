@@ -3,12 +3,21 @@
 require 'spec_helper'
 
 RSpec.describe Packages::Nuget::SearchResultsPresenter, feature_category: :package_registry do
-  let_it_be(:project) { create(:project) }
-  let_it_be(:package_a) { create(:nuget_package, :with_metadatum, project: project, name: 'DummyPackageA') }
-  let_it_be(:tag1) { create(:packages_tag, package: package_a, name: 'tag1') }
-  let_it_be(:tag2) { create(:packages_tag, package: package_a, name: 'tag2') }
-  let_it_be(:packages_b) { create_list(:nuget_package, 5, project: project, name: 'DummyPackageB') }
-  let_it_be(:packages_c) { create_list(:nuget_package, 5, project: project, name: 'DummyPackageC') }
+  let_it_be(:project) { create(:project) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the presenter queries packages from the database
+  let_it_be(:package_a) do
+    create(:nuget_package, :with_metadatum, project: project, name: 'DummyPackageA', without_package_files: true) # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the presenter queries packages from the database
+  end
+
+  let_it_be(:tag1) { create(:packages_tag, package: package_a, name: 'tag1') } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the presenter queries packages from the database
+  let_it_be(:tag2) { create(:packages_tag, package: package_a, name: 'tag2') } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the presenter queries packages from the database
+
+  let_it_be(:packages_b) do
+    create_list(:nuget_package, 5, project: project, name: 'DummyPackageB', without_package_files: true) # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the presenter queries packages from the database
+  end
+
+  let_it_be(:packages_c) do
+    create_list(:nuget_package, 5, project: project, name: 'DummyPackageC', without_package_files: true) # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the presenter queries packages from the database
+  end
 
   let(:package_ids) { [package_a, *packages_b, *packages_c].map(&:id) }
   let(:packages) do
@@ -16,8 +25,8 @@ RSpec.describe Packages::Nuget::SearchResultsPresenter, feature_category: :packa
   end
 
   let(:search_results) do
-    double(
-      'search_results',
+    instance_double(
+      ::Packages::Nuget::SearchService::Result,
       total_count: 3,
       results: packages
     )
@@ -45,18 +54,18 @@ RSpec.describe Packages::Nuget::SearchResultsPresenter, feature_category: :packa
     it 'avoids n+1 database queries', :use_sql_query_cache do
       control = ActiveRecord::QueryRecorder.new(skip_cached: false) { data }
 
-      create_list(:nuget_package, 2, project: project, name: 'DummyPackageD')
+      create_list(:nuget_package, 2, project: project, name: 'DummyPackageD', without_package_files: true) # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the presenter queries packages from the database
 
       expect { described_class.new(search_results).data }.to issue_same_number_of_queries_as(control)
     end
 
     context 'when total_count is 0' do
-      let(:search_results) { double('search_results', total_count: 0) }
+      let(:search_results) { instance_double(::Packages::Nuget::SearchService::Result, total_count: 0) }
 
       it { is_expected.to be_empty }
     end
 
-    def expect_package_result(package_json, name, versions, tags = [], with_metadatum: false) # rubocop:disable Metrics/AbcSize
+    def expect_package_result(package_json, name, versions, tags = [], with_metadatum: false) # rubocop:disable Metrics/AbcSize -- One assertion per field
       expect(package_json[:type]).to eq 'Package'
       expect(package_json[:name]).to eq(name)
       expect(package_json[:total_downloads]).to eq 0
@@ -69,7 +78,7 @@ RSpec.describe Packages::Nuget::SearchResultsPresenter, feature_category: :packa
       end
 
       if tags.any?
-        expect(package_json[:tags].split(::Packages::Tag::NUGET_TAGS_SEPARATOR)).to contain_exactly(*tags)
+        expect(package_json[:tags].split(::Packages::Tag::NUGET_TAGS_SEPARATOR)).to match_array(tags)
       else
         expect(package_json[:tags]).to be_blank
       end

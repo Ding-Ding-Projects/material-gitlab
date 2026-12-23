@@ -1,8 +1,8 @@
-import { shallowMount } from '@vue/test-utils';
-import { GlAlert } from '@gitlab/ui';
+import { GlAlert, GlTooltip } from '@gitlab/ui';
 import Vue from 'vue';
 // eslint-disable-next-line no-restricted-imports
 import Vuex from 'vuex';
+import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import TasksByTypeChart from 'ee/analytics/cycle_analytics/components/tasks_by_type/chart.vue';
 import TasksByTypeFilters from 'ee/analytics/cycle_analytics/components/tasks_by_type/filters.vue';
@@ -35,9 +35,10 @@ describe('TypeOfWorkCharts', () => {
     });
 
   const createWrapper = ({ state = {}, rootGetters = {}, props = {} } = {}) => {
-    wrapper = shallowMount(TypeOfWorkCharts, {
+    wrapper = shallowMountExtended(TypeOfWorkCharts, {
       store: createStore(state, rootGetters),
       stubs: {
+        GlTooltip,
         TasksByTypeChart: true,
         TasksByTypeFilters: true,
       },
@@ -56,6 +57,7 @@ describe('TypeOfWorkCharts', () => {
   const findTasksByTypeChart = () => wrapper.findComponent(TasksByTypeChart);
   const findNoDataAvailableState = () => wrapper.findComponent(NoDataAvailableState);
   const findErrorAlert = () => wrapper.findComponent(GlAlert);
+  const findTooltip = () => wrapper.findComponent(GlTooltip);
 
   describe('with data', () => {
     beforeEach(() => {
@@ -75,6 +77,12 @@ describe('TypeOfWorkCharts', () => {
       );
     });
 
+    it('shows the description in a tooltip on the info icon', () => {
+      expect(findTooltip().props('target')()).toBe(
+        wrapper.findByTestId('vsa-task-by-type-description').element,
+      );
+    });
+
     it('renders the subject filters', () => {
       expect(findSubjectFilters().props()).toEqual(
         expect.objectContaining({
@@ -84,18 +92,26 @@ describe('TypeOfWorkCharts', () => {
       );
     });
 
-    it('emits `set-subject` when a subject is selected', () => {
-      findSubjectFilters().vm.$emit('set-subject', TASKS_BY_TYPE_SUBJECT_MERGE_REQUEST);
+    describe('when a subject is selected', () => {
+      beforeEach(() => {
+        findSubjectFilters().vm.$emit('set-subject', TASKS_BY_TYPE_SUBJECT_MERGE_REQUEST);
+      });
 
-      expect(wrapper.emitted('set-subject')[0][0]).toEqual(TASKS_BY_TYPE_SUBJECT_MERGE_REQUEST);
+      it('emits `set-subject`', () => {
+        expect(wrapper.emitted('set-subject')[0][0]).toEqual(TASKS_BY_TYPE_SUBJECT_MERGE_REQUEST);
+      });
     });
 
-    it('emits `toggle-label` when a label is selected', () => {
-      const testLabel = 'mylabel';
+    describe('when a label is selected', () => {
+      let testLabel;
+      beforeEach(() => {
+        testLabel = 'mylabel';
+        findSubjectFilters().vm.$emit('toggle-label', testLabel);
+      });
 
-      findSubjectFilters().vm.$emit('toggle-label', testLabel);
-
-      expect(wrapper.emitted('toggle-label')[0][0]).toEqual(testLabel);
+      it('emits `toggle-label`', () => {
+        expect(wrapper.emitted('toggle-label')[0][0]).toEqual(testLabel);
+      });
     });
   });
 

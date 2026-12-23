@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Search::Admin::VectorStoragePresenter, feature_category: :global_search do
+RSpec.describe Search::Admin::VectorStoragePresenter, feature_category: :semantic_code_search do
   let(:elasticsearch_options) { { 'url' => 'http://localhost:9200', 'username' => 'admin' } }
   let(:opensearch_options) { { 'url' => 'http://localhost:9202', 'aws' => true, 'aws_region' => 'us-east-1' } }
 

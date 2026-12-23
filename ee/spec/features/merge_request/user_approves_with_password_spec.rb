@@ -19,7 +19,7 @@ RSpec.describe 'Merge request > User approves with password', :js, feature_categ
     approve_with_password user.password
 
     page.within('.js-mr-approvals') do
-      expect(page).not_to have_button('Approve')
+      expect(page).to have_no_button('Approve')
       expect(page).to have_text('Approved by')
     end
   end
@@ -29,7 +29,7 @@ RSpec.describe 'Merge request > User approves with password', :js, feature_categ
     unapprove
 
     expect(page).to have_button('Approve')
-    expect(page).not_to have_text('Approved by')
+    expect(page).to have_no_text('Approved by')
   end
 
   it 'shows error, when user approves and enters incorrect password' do
@@ -40,7 +40,7 @@ RSpec.describe 'Merge request > User approves with password', :js, feature_categ
       click_button 'Cancel'
     end
 
-    expect(page).not_to have_text('Approved by')
+    expect(page).to have_no_text('Approved by')
   end
 end
 

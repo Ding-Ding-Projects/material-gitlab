@@ -1,8 +1,8 @@
 <script>
 import { GlAlert, GlLink, GlSprintf } from '@gitlab/ui';
-// eslint-disable-next-line no-restricted-imports
-import { mapActions, mapGetters } from 'vuex';
+import { mapActions, mapState } from 'pinia';
 import { s__ } from '~/locale';
+import { useAdminSubscription } from '../store';
 
 export const i18n = Object.freeze({
   CONNECTIVITY_ERROR_TITLE: s__('SuperSonics|There is a connectivity issue'),
@@ -24,10 +24,10 @@ export default {
   },
   inject: ['connectivityHelpURL'],
   computed: {
-    ...mapGetters(['didSyncFail', 'didSyncSucceed']),
+    ...mapState(useAdminSubscription, ['didSyncFail', 'didSyncSucceed']),
   },
   methods: {
-    ...mapActions(['dismissAlert']),
+    ...mapActions(useAdminSubscription, ['dismissAlert']),
   },
   i18n,
 };

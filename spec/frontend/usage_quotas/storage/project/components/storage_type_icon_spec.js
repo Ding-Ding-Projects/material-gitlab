@@ -17,7 +17,7 @@ describe('StorageTypeIcon', () => {
   const findGlIcon = () => wrapper.findComponent(GlIcon);
 
   describe('rendering icon', () => {
-    it.each`
+    describe.each`
       expected                     | provided
       ${'doc-image'}               | ${'lfsObjects'}
       ${'snippet'}                 | ${'snippets'}
@@ -25,13 +25,14 @@ describe('StorageTypeIcon', () => {
       ${'package'}                 | ${'packages'}
       ${'disk'}                    | ${'wiki'}
       ${'disk'}                    | ${'anything-else'}
-    `(
-      'renders icon with name of $expected when name prop is $provided',
-      ({ expected, provided }) => {
+    `('when name prop is $provided', ({ expected, provided }) => {
+      beforeEach(() => {
         createComponent({ name: provided });
+      });
 
+      it('renders the expected icon', () => {
         expect(findGlIcon().props('name')).toBe(expected);
-      },
-    );
+      });
+    });
   });
 });

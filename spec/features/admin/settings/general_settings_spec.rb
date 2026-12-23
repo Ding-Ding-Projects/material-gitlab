@@ -76,6 +76,40 @@ RSpec.describe 'Admin updates general settings', feature_category: :settings do
         end
       end
 
+      describe 'embedded content' do
+        it 'enable embedded content providers' do
+          within_testid('admin-iframe-settings') do
+            click_unchecked_field('Enable embedded content')
+            click_unchecked_field('YouTube')
+
+            expect_save_settings
+
+            expect_field_checked('Enable embedded content')
+            expect_field_checked('YouTube')
+            expect_field_unchecked('Figma')
+          end
+
+          expect(current_settings.iframe_rendering_allowlist).to eq(%w[youtube])
+        end
+
+        it 'disable all embedded content providers' do
+          current_settings.update!(iframe_rendering_enabled: true, iframe_rendering_allowlist: %w[youtube figma])
+          visit general_admin_application_settings_path
+
+          within_testid('admin-iframe-settings') do
+            click_checked_field('YouTube')
+            click_checked_field('Figma')
+
+            expect_save_settings
+
+            expect_field_unchecked('YouTube')
+            expect_field_unchecked('Figma')
+          end
+
+          expect(current_settings.iframe_rendering_allowlist).to eq([])
+        end
+      end
+
       it 'change Visibility and Access Controls', :aggregate_failures do
         within_testid('admin-import-export-settings') do
           within_testid('project-export') do
@@ -116,6 +150,7 @@ RSpec.describe 'Admin updates general settings', feature_category: :settings do
           select 'Are forbidden', from: 'ED25519 SSH keys'
           select 'Are forbidden', from: 'ECDSA_SK SSH keys'
           select 'Are forbidden', from: 'ED25519_SK SSH keys'
+          select 'Are forbidden', from: 'MLDSA44_ED25519 SSH keys'
 
           expect_save_settings
 
@@ -125,6 +160,7 @@ RSpec.describe 'Admin updates general settings', feature_category: :settings do
           expect_field_value('ED25519 SSH keys', forbidden)
           expect_field_value('ECDSA_SK SSH keys', forbidden)
           expect_field_value('ED25519_SK SSH keys', forbidden)
+          expect_field_value('MLDSA44_ED25519 SSH keys', forbidden)
         end
       end
 
@@ -156,6 +192,30 @@ RSpec.describe 'Admin updates general settings', feature_category: :settings do
 
           expect_field_value(_('Maximum import size (MiB)'), '15')
         end
+      end
+
+      it 'change Maximum size of a single record in import files' do
+        within_testid('admin-import-export-settings') do
+          fill_field_with_new_value(s_('Import|Maximum size of a single record in import files (MiB)'), '100')
+
+          expect_save_settings
+
+          expect_field_value(s_('Import|Maximum size of a single record in import files (MiB)'), '100')
+        end
+      end
+
+      it 'change the default source branch removal for new projects', :aggregate_failures do
+        label = s_('AdminSettings|Enable "Delete source branch" option by default')
+
+        within_testid('merge-requests-settings') do
+          click_checked_field(label)
+
+          expect_save_settings
+
+          expect_field_unchecked(label)
+        end
+
+        expect(current_settings.default_remove_source_branch_after_merge).to be(false)
       end
 
       it 'change Diff limits settings', :aggregate_failures do
@@ -194,9 +254,9 @@ RSpec.describe 'Admin updates general settings', feature_category: :settings do
             #       `Dormant users` subsection has _not_ loaded, we check that the
             #       `Account and limit` section _was_ loaded
             expect(page).to have_content('Account and limit')
-            expect(page).not_to have_content('Dormant users')
-            expect(page).not_to have_field('Deactivate dormant users after a period of inactivity')
-            expect(page).not_to have_field('Days of inactivity before deactivation')
+            expect(page).to have_no_content('Dormant users')
+            expect(page).to have_no_field('Deactivate dormant users after a period of inactivity')
+            expect(page).to have_no_field('Days of inactivity before deactivation')
           end
         end
 
@@ -239,7 +299,7 @@ RSpec.describe 'Admin updates general settings', feature_category: :settings do
             quarantine: { issue: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/20325',
                           type: 'flaky' } do
             selector = '#application_setting_deactivate_dormant_users_period_error'
-            expect(page).not_to have_selector(selector, visible: :visible)
+            expect(page).to have_no_selector(selector, visible: :visible)
 
             within_testid('account-and-limit-settings-content') do
               check 'application_setting_deactivate_dormant_users'
@@ -421,8 +481,8 @@ RSpec.describe 'Admin updates general settings', feature_category: :settings do
             within_testid('slack-settings') do
               expect(page).to have_content(configure_heading)
 
-              expect(page).not_to have_content(create_heading)
-              expect(page).not_to have_content(update_heading)
+              expect(page).to have_no_content(create_heading)
+              expect(page).to have_no_content(update_heading)
             end
           end
         end
@@ -478,116 +538,97 @@ RSpec.describe 'Admin updates general settings', feature_category: :settings do
       end
     end
 
-    describe 'Personal Access Token enforcement settings' do
-      context 'when `granular_personal_access_tokens_enforcement` feature flag is disabled' do
+    describe 'Personal Access Token enforcement settings', :freeze_time do
+      context 'when enforcement is not yet enabled' do
         before do
-          stub_feature_flags(granular_personal_access_tokens_enforcement: false)
           visit general_admin_application_settings_path
         end
 
-        it 'does not show the enforcement section' do
-          expect(page).not_to have_content(
+        it 'shows the enforcement section' do
+          expect(page).to have_content(
             s_('AccessTokens|Fine-grained personal access tokens')
           )
         end
+
+        it 'shows the enforcement date input disabled by default', :js do
+          within_testid('account-and-limit-settings-content') do
+            expect(page).to have_field(
+              s_('AccessTokens|Fine-grained personal access tokens enforcement date'),
+              disabled: true
+            )
+          end
+        end
+
+        it 'enables the enforcement date input when the checkbox is checked', :js do
+          within_testid('account-and-limit-settings-content') do
+            click_unchecked_field(
+              s_('AccessTokens|Require fine-grained personal access tokens after a specific date')
+            )
+
+            expect(page).to have_field(
+              s_('AccessTokens|Fine-grained personal access tokens enforcement date'),
+              disabled: false
+            )
+          end
+        end
+
+        it 'saves the granular token enforcement settings', :aggregate_failures do
+          within_testid('account-and-limit-settings-content') do
+            click_unchecked_field(
+              s_('AccessTokens|Require fine-grained personal access tokens after a specific date')
+            )
+            fill_field_with_new_value(s_('AccessTokens|Fine-grained personal access tokens enforcement date'),
+              1.month.from_now.to_date.to_s)
+
+            expect_save_settings
+
+            expect_field_checked(
+              s_('AccessTokens|Require fine-grained personal access tokens after a specific date')
+            )
+            expect_field_value(s_('AccessTokens|Fine-grained personal access tokens enforcement date'),
+              1.month.from_now.to_date.to_s)
+          end
+        end
+
+        it 'shows an inline validation error when checkbox is checked but date is cleared' do
+          within_testid('account-and-limit-settings-content') do
+            click_unchecked_field(
+              s_('AccessTokens|Require fine-grained personal access tokens after a specific date')
+            )
+            fill_in s_('AccessTokens|Fine-grained personal access tokens enforcement date'), with: ''
+
+            expect(page).to have_content(_('Please enter a date value.'))
+          end
+        end
       end
 
-      context 'when `granular_personal_access_tokens_enforcement` feature flag is enabled', :freeze_time do
+      context 'when enforcement is already enabled' do
         before do
-          stub_feature_flags(granular_personal_access_tokens_enforcement: true)
+          current_settings.update_columns(
+            personal_access_token_settings: {
+              enforce_granular_tokens: true,
+              granular_tokens_enforced_after: 1.month.ago.to_date
+            }
+          )
+
+          visit general_admin_application_settings_path
         end
 
-        context 'when enforcement is not yet enabled' do
-          before do
-            visit general_admin_application_settings_path
-          end
-
-          it 'shows the enforcement section' do
-            expect(page).to have_content(
-              s_('AccessTokens|Fine-grained personal access tokens')
-            )
-          end
-
-          it 'shows the enforcement date input disabled by default', :js do
-            within_testid('account-and-limit-settings-content') do
-              expect(page).to have_field(
-                s_('AccessTokens|Fine-grained personal access tokens enforcement date'),
-                disabled: true
-              )
-            end
-          end
-
-          it 'enables the enforcement date input when the checkbox is checked', :js do
-            within_testid('account-and-limit-settings-content') do
-              click_unchecked_field(
-                s_('AccessTokens|Require fine-grained personal access tokens after a specific date')
-              )
-
-              expect(page).to have_field(
-                s_('AccessTokens|Fine-grained personal access tokens enforcement date'),
-                disabled: false
-              )
-            end
-          end
-
-          it 'saves the granular token enforcement settings', :aggregate_failures do
-            within_testid('account-and-limit-settings-content') do
-              click_unchecked_field(
-                s_('AccessTokens|Require fine-grained personal access tokens after a specific date')
-              )
-              fill_field_with_new_value(s_('AccessTokens|Fine-grained personal access tokens enforcement date'),
-                1.month.from_now.to_date.to_s)
-
-              expect_save_settings
-
-              expect_field_checked(
-                s_('AccessTokens|Require fine-grained personal access tokens after a specific date')
-              )
-              expect_field_value(s_('AccessTokens|Fine-grained personal access tokens enforcement date'),
-                1.month.from_now.to_date.to_s)
-            end
-          end
-
-          it 'shows an inline validation error when checkbox is checked but date is cleared' do
-            within_testid('account-and-limit-settings-content') do
-              click_unchecked_field(
-                s_('AccessTokens|Require fine-grained personal access tokens after a specific date')
-              )
-              fill_in s_('AccessTokens|Fine-grained personal access tokens enforcement date'), with: ''
-
-              expect(page).to have_content(_('Please enter a date value.'))
-            end
-          end
+        it 'saving without changing the date does not throw an error' do
+          within_testid('account-and-limit-settings-content') { expect_save_settings }
         end
 
-        context 'when enforcement is already enabled' do
-          before do
-            current_settings.update_columns(
-              personal_access_token_settings: {
-                enforce_granular_tokens: true,
-                granular_tokens_enforced_after: 1.month.ago.to_date
-              }
+        it 'unchecking the checkbox updates granular token enforcement settings', :js do
+          within_testid('account-and-limit-settings-content') do
+            click_checked_field(
+              s_('AccessTokens|Require fine-grained personal access tokens after a specific date')
             )
 
-            visit general_admin_application_settings_path
-          end
+            expect_save_settings
 
-          it 'saving without changing the date does not throw an error' do
-            within_testid('account-and-limit-settings-content') { expect_save_settings }
-          end
-
-          it 'unchecking the checkbox updates granular token enforcement settings', :js do
-            within_testid('account-and-limit-settings-content') do
-              click_checked_field(
-                s_('AccessTokens|Require fine-grained personal access tokens after a specific date')
-              )
-
-              expect_save_settings
-
-              expect_field_unchecked(
-                s_('AccessTokens|Require fine-grained personal access tokens after a specific date')
-              )
-            end
+            expect_field_unchecked(
+              s_('AccessTokens|Require fine-grained personal access tokens after a specific date')
+            )
           end
         end
       end

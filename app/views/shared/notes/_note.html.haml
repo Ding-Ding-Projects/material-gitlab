@@ -2,7 +2,7 @@
 - return unless note.readable_by?(current_user)
 
 - show_image_comment_badge = local_assigns.fetch(:show_image_comment_badge, false)
-- note_editable = can?(current_user, :admin_note, note)
+- note_editable = can?(current_user, :update_note, note)
 - note_counter = local_assigns.fetch(:note_counter, 0)
 
 %li.timeline-entry.note-wrapper{ id: dom_id(note),
@@ -42,9 +42,9 @@
               %span.system-note-message
                 = markdown_field(note, :note)
             - if note.created_at
-              %span.system-note-separator.gl-hidden{ class: "@sm/panel:gl-inline" }
+              %span.gl-hidden{ class: "@sm/panel:gl-inline" }
                 &middot;
-              %a.system-note-separator{ href: "##{dom_id(note)}" }= time_ago_with_tooltip(note.created_at, placement: 'bottom', html_class: 'note-created-ago')
+              %a{ href: "##{dom_id(note)}" }= time_ago_with_tooltip(note.created_at, placement: 'bottom', html_class: 'note-created-ago')
             - if note.imported?
               = render "import/shared/imported_badge", importable: note.system? ? _('activity') : _('comment')
         - unless note.system?

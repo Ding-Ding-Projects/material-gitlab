@@ -13,7 +13,7 @@ module Projects
       private
 
       def authorize_read_dependency_firewall_dashboard!
-        return if ::Security::DependencyFirewall::Availability.enforced_for?(project) &&
+        return if ::Security::DependencyFirewall::Availability.accessible_for?(project) &&
           can?(current_user, :read_security_orchestration_policies, project)
 
         render_404

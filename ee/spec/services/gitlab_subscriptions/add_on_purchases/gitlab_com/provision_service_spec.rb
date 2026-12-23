@@ -4,6 +4,8 @@ require 'spec_helper'
 
 RSpec.describe GitlabSubscriptions::AddOnPurchases::GitlabCom::ProvisionService,
   :aggregate_failures, feature_category: :plan_provisioning do
+  using RSpec::Parameterized::TableSyntax
+
   describe '#execute' do
     subject(:execute_service) { described_class.new(namespace, add_on_products).execute }
 
@@ -43,9 +45,9 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::GitlabCom::ProvisionService,
     let(:add_on_products) { { add_on_name => [add_on_product] } }
 
     it 'creates add-on' do
-      expect { execute_service }.to change { GitlabSubscriptions::AddOn.count }.by(1)
+      expect { execute_service }.to change { GitlabSubscriptions::AddOnPurchase.count }.by(1)
 
-      expect(GitlabSubscriptions::AddOn.first).to be_duo_enterprise
+      expect(GitlabSubscriptions::AddOnPurchase.first.add_on).to be_duo_enterprise
     end
 
     it 'creates add-on purchase' do
@@ -171,9 +173,9 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::GitlabCom::ProvisionService,
       let(:add_on_name) { :duo_pro }
 
       it 'creates add-on by using the add-on mapping' do
-        expect { execute_service }.to change { GitlabSubscriptions::AddOn.count }.by(1)
+        expect { execute_service }.to change { GitlabSubscriptions::AddOnPurchase.count }.by(1)
 
-        expect(GitlabSubscriptions::AddOn.first).to be_code_suggestions
+        expect(GitlabSubscriptions::AddOnPurchase.first.add_on).to be_code_suggestions
       end
 
       context 'with existing Duo Enterprise add-on purchase' do
@@ -269,7 +271,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::GitlabCom::ProvisionService,
             'quantity' => quantity,
             'trial' => trial
           }],
-          'product_analytics' => [{
+          'secrets_manager' => [{
             'started_on' => started_at,
             'expires_on' => expires_on,
             'purchase_xid' => purchase_xid,
@@ -277,10 +279,6 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::GitlabCom::ProvisionService,
             'trial' => trial
           }]
         }
-      end
-
-      it 'creates multiple add-ons' do
-        expect { execute_service }.to change { GitlabSubscriptions::AddOn.count }.by(2)
       end
 
       it 'provisions multiple add-ons purchases' do
@@ -296,10 +294,6 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::GitlabCom::ProvisionService,
           expect { execute_service }.to change { GitlabSubscriptions::AddOnPurchase.count }.by(1)
         end
 
-        it 'creates add-ons' do
-          expect { execute_service }.to change { GitlabSubscriptions::AddOn.count }.by(1)
-        end
-
         it 'returns success service response' do
           expect(execute_service).to be_success
           expect(execute_service.message).to eq 'Nothing to provision or de-provision'
@@ -309,7 +303,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::GitlabCom::ProvisionService,
 
           expect(add_on_purchases.first).to be_persisted
           expect(add_on_purchases.first).to have_attributes(
-            expected_attributes.merge(add_on: have_attributes(name: 'product_analytics'))
+            expected_attributes.merge(add_on: have_attributes(name: 'secrets_manager'))
           )
         end
 
@@ -349,10 +343,6 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::GitlabCom::ProvisionService,
             'duo_core' => [add_on_product],
             'duo_pro' => [add_on_product]
           }
-        end
-
-        it 'creates multiple add-ons' do
-          expect { execute_service }.to change { GitlabSubscriptions::AddOn.count }.by(2)
         end
 
         it 'provisions multiple add-ons purchases' do
@@ -403,7 +393,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::GitlabCom::ProvisionService,
         end
 
         it 'provisions Duo Pro' do
-          expect { execute_service }.to change { GitlabSubscriptions::AddOn.count }.by(1)
+          expect { execute_service }.to change { GitlabSubscriptions::AddOnPurchase.count }.by(1)
 
           expect(GitlabSubscriptions::AddOnPurchase.first.add_on).to be_code_suggestions
         end
@@ -463,7 +453,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::GitlabCom::ProvisionService,
         end
 
         it 'provisions Duo Pro' do
-          expect { execute_service }.to change { GitlabSubscriptions::AddOn.count }.by(1)
+          expect { execute_service }.to change { GitlabSubscriptions::AddOnPurchase.count }.by(1)
 
           expect(GitlabSubscriptions::AddOnPurchase.first.add_on).to be_code_suggestions
         end
@@ -590,8 +580,8 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::GitlabCom::ProvisionService,
       end
 
       it 'provisions valid add-ons' do
-        expect { execute_service }.to change { GitlabSubscriptions::AddOn.count }.by(1)
-        expect(GitlabSubscriptions::AddOn.first).to be_duo_core
+        expect { execute_service }.to change { GitlabSubscriptions::AddOnPurchase.count }.by(1)
+        expect(GitlabSubscriptions::AddOnPurchase.first.add_on).to be_duo_core
       end
 
       it 'creates add-on purchases for valid add-ons' do
@@ -608,6 +598,96 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::GitlabCom::ProvisionService,
           .to receive(:perform_async).with(namespace.id)
 
         execute_service
+      end
+    end
+
+    describe 'marking automatic Duo Code Review as pending' do
+      let(:namespace_settings) { namespace.namespace_settings }
+
+      shared_examples 'does not mark automatic Duo Code Review as pending' do
+        it 'does not mark automatic Duo Code Review as pending' do
+          expect { execute_service }
+            .not_to change { namespace_settings.reload.enable_duo_code_review_by_default }
+        end
+      end
+
+      it 'marks automatic Duo Code Review as pending' do
+        expect { execute_service }
+          .to change { namespace_settings.reload.enable_duo_code_review_by_default }
+          .from('never').to('pending')
+      end
+
+      where(:add_on_name, :expected_label) do
+        :duo_core       | 'duo_core'
+        :duo_pro        | 'code_suggestions'
+        :duo_enterprise | 'duo_enterprise'
+        :gitlab_credits | 'gitlab_credits'
+      end
+
+      with_them do
+        it 'tracks the internal event' do
+          expect { execute_service }
+            .to trigger_internal_events('enable_duo_code_review_by_default_marked_pending')
+            .with(namespace: namespace, additional_properties: { label: expected_label })
+        end
+      end
+
+      context 'with self_hosted_dap' do
+        let(:add_on_name) { :self_hosted_dap }
+
+        it_behaves_like 'does not mark automatic Duo Code Review as pending'
+      end
+
+      context 'when an existing add-on purchase is renewed' do
+        before do
+          create(:gitlab_subscription_add_on_purchase, :expired, :duo_enterprise, namespace: namespace)
+        end
+
+        it_behaves_like 'does not mark automatic Duo Code Review as pending'
+      end
+
+      context 'when the namespace already holds another active Duo add-on' do
+        let(:add_on_name) { :gitlab_credits }
+
+        before do
+          create(:gitlab_subscription_add_on_purchase, :active, :code_suggestions, namespace: namespace)
+        end
+
+        it_behaves_like 'does not mark automatic Duo Code Review as pending'
+      end
+
+      context 'when the customer has already chosen the automatic Duo Code Review setting' do
+        before do
+          namespace_settings.update!(auto_duo_code_review_enabled: true)
+        end
+
+        it_behaves_like 'does not mark automatic Duo Code Review as pending'
+      end
+
+      context 'when automatic Duo Code Review was previously disabled' do
+        before do
+          namespace_settings.enable_duo_code_review_by_default_disabled!
+        end
+
+        it_behaves_like 'does not mark automatic Duo Code Review as pending'
+      end
+
+      context 'when the add-on purchase fails to be created' do
+        before do
+          allow_next_instance_of(GitlabSubscriptions::AddOnPurchases::CreateService) do |instance|
+            allow(instance).to receive(:execute).and_return(error)
+          end
+        end
+
+        it_behaves_like 'does not mark automatic Duo Code Review as pending'
+      end
+
+      context 'when the feature flag is disabled' do
+        before do
+          stub_feature_flags(auto_enable_duo_code_review_on_duo_add_on_purchase: false)
+        end
+
+        it_behaves_like 'does not mark automatic Duo Code Review as pending'
       end
     end
   end

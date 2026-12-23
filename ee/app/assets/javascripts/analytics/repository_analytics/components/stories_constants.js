@@ -1,6 +1,28 @@
+export const groupProjectsResponse = {
+  data: {
+    group: {
+      __typename: 'Group',
+      id: 101,
+      projects: {
+        nodes: [
+          { id: 'gid://fake-domain/Project/1234', name: 'tui' },
+          { id: 'gid://fake-domain/Project/5678', name: 'cli' },
+        ],
+        pageInfo: {
+          hasNextPage: false,
+          hasPreviousPage: false,
+          startCursor: null,
+          endCursor: null,
+        },
+      },
+    },
+  },
+};
+
 export const projectsTestCoverageResponse = {
   data: {
     group: {
+      __typename: 'Group',
       id: 101,
       projects: {
         nodes: [
@@ -45,6 +67,7 @@ export const projectsTestCoverageResponse = {
 export const projectsTestCoverageNoDataResponse = {
   data: {
     group: {
+      __typename: 'Group',
       id: 101,
       projects: { nodes: [] },
     },

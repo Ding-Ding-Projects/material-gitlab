@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: ジョブログを検索することなく、単体テストの結果を表示し、デバッグします。
 title: 単体テストレポート
 ---
@@ -54,10 +54,10 @@ GitLabは、JUnit XMLの要素と属性のサブセットを解析し、UIにテ
 | `testcase`   | `classname`     | テストクラス名またはカテゴリ名。UIにスイート名として表示されます。 |
 | `testcase`   | `name`          | 個々のテスト名。 |
 | `testcase`   | `file`          | テストが定義されているファイルパス。 |
-| `testcase`   | `time`          | テスト実行時間（秒）。 |
+| `testcase`   | `time`          | テストの実行時間（秒）。 |
 | `failure`    | 要素の内容 | 失敗メッセージとスタックトレース。 |
 | `error`      | 要素の内容 | エラーメッセージとスタックトレース。 |
-| `skipped`    | 要素の内容 | テストをスキップする理由。 |
+| `skipped`    | 要素の内容 | テストをスキップした理由。 |
 | `system-out` | 要素の内容 | システム出力とアタッチメントタグ。`testcase`要素からのみ解析されます。 |
 | `system-err` | 要素の内容 | システムエラー出力。`testcase`要素からのみ解析されます。 |
 

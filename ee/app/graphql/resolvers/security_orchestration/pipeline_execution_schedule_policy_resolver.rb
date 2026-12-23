@@ -6,6 +6,14 @@ module Resolvers
       include ResolvesOrchestrationPolicy
       include ConstructPipelineExecutionSchedulePolicies
 
+      # A project namespace is checked on its project, as Types::NamespaceType does.
+      authorize_granular_token permissions: :read_security_policy,
+        boundaries: [
+          { boundary: :itself, boundary_type: :project },
+          { boundary: :project, boundary_type: :project },
+          { boundary: :itself, boundary_type: :group }
+        ]
+
       type Types::SecurityOrchestration::PipelineExecutionSchedulePolicyType, null: true
 
       argument :relationship, ::Types::SecurityOrchestration::SecurityPolicyRelationTypeEnum,

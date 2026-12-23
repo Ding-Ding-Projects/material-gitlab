@@ -3,18 +3,17 @@
 module Organizations
   # Creates an unconfirmed organization for a TLG and transfer the TLG into it.
   class CreateFromGroupService
-    include Gitlab::Allowable
-
-    def initialize(group:, current_user: nil, skip_authorization: false)
+    def initialize(group:, current_user: nil, skip_authorization: false, params: {})
       @group = group
       @current_user = current_user
       @skip_authorization = skip_authorization
+      @params = params
     end
 
     def execute
       return error_not_root_group unless group.root?
       return error_not_in_default_organization unless in_default_organization?
-      return error_insufficient_permissions if !skip_authorization && !can?(current_user, :admin_group, group) # rubocop:disable Gitlab/Authz/PermissionCheck -- this matches the ability check in app/controllers/groups/application_controller.rb#authorize_admin_group!
+      return error_insufficient_permissions if !skip_authorization && !Ability.allowed?(current_user, :admin_group, group) # rubocop:disable Gitlab/Authz/PermissionCheck -- this matches the ability check in app/controllers/groups/application_controller.rb#authorize_admin_group!
 
       create_result = create_organization
       return create_result if create_result.error?
@@ -29,7 +28,7 @@ module Organizations
 
     private
 
-    attr_reader :group, :current_user, :skip_authorization
+    attr_reader :group, :current_user, :skip_authorization, :params
 
     def in_default_organization?
       Organization.default?(group.organization_id)
@@ -48,7 +47,7 @@ module Organizations
       Organizations::CreateService.new(
         current_user: current_user,
         params: {
-          name: group.name,
+          name: params[:name].presence || group.name,
           path: path,
           state: :unconfirmed,
           visibility_level: group.visibility_level

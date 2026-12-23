@@ -69,40 +69,58 @@ describe('RelatedIssuesList', () => {
       createComponent({ relatedIssues: [issuable1, issuable2, issuable3, issuable4, issuable5] });
     });
 
-    it('updates the order correctly when an item is moved to the top', () => {
-      const beforeAfterIds = wrapper.vm.getBeforeAfterId(
-        wrapper.vm.$el.querySelector('ul li:first-child'),
-      );
+    let beforeAfterIds;
 
-      expect(beforeAfterIds.beforeId).toBeNull();
-      expect(beforeAfterIds.afterId).toBe(2);
+    describe('when an item is moved to the top', () => {
+      beforeEach(() => {
+        beforeAfterIds = wrapper.vm.getBeforeAfterId(
+          wrapper.vm.$el.querySelector('ul li:first-child'),
+        );
+      });
+
+      it('updates the order correctly', () => {
+        expect(beforeAfterIds.beforeId).toBeNull();
+        expect(beforeAfterIds.afterId).toBe(2);
+      });
     });
 
-    it('updates the order correctly when an item is moved to the bottom', () => {
-      const beforeAfterIds = wrapper.vm.getBeforeAfterId(
-        wrapper.vm.$el.querySelector('ul li:last-child'),
-      );
+    describe('when an item is moved to the bottom', () => {
+      beforeEach(() => {
+        beforeAfterIds = wrapper.vm.getBeforeAfterId(
+          wrapper.vm.$el.querySelector('ul li:last-child'),
+        );
+      });
 
-      expect(beforeAfterIds.beforeId).toBe(4);
-      expect(beforeAfterIds.afterId).toBeNull();
+      it('updates the order correctly', () => {
+        expect(beforeAfterIds.beforeId).toBe(4);
+        expect(beforeAfterIds.afterId).toBeNull();
+      });
     });
 
-    it('updates the order correctly when an item is swapped with adjacent item', () => {
-      const beforeAfterIds = wrapper.vm.getBeforeAfterId(
-        wrapper.vm.$el.querySelector('ul li:nth-child(3)'),
-      );
+    describe('when an item is swapped with adjacent item', () => {
+      beforeEach(() => {
+        beforeAfterIds = wrapper.vm.getBeforeAfterId(
+          wrapper.vm.$el.querySelector('ul li:nth-child(3)'),
+        );
+      });
 
-      expect(beforeAfterIds.beforeId).toBe(2);
-      expect(beforeAfterIds.afterId).toBe(4);
+      it('updates the order correctly', () => {
+        expect(beforeAfterIds.beforeId).toBe(2);
+        expect(beforeAfterIds.afterId).toBe(4);
+      });
     });
 
-    it('updates the order correctly when an item is moved somewhere in the middle', () => {
-      const beforeAfterIds = wrapper.vm.getBeforeAfterId(
-        wrapper.vm.$el.querySelector('ul li:nth-child(4)'),
-      );
+    describe('when an item is moved somewhere in the middle', () => {
+      beforeEach(() => {
+        beforeAfterIds = wrapper.vm.getBeforeAfterId(
+          wrapper.vm.$el.querySelector('ul li:nth-child(4)'),
+        );
+      });
 
-      expect(beforeAfterIds.beforeId).toBe(3);
-      expect(beforeAfterIds.afterId).toBe(5);
+      it('updates the order correctly', () => {
+        expect(beforeAfterIds.beforeId).toBe(3);
+        expect(beforeAfterIds.afterId).toBe(5);
+      });
     });
   });
 

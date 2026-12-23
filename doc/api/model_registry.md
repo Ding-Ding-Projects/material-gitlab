@@ -1,7 +1,7 @@
 ---
 stage: Deploy
 group: MLOps
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Model registry API
 ---
 
@@ -84,6 +84,7 @@ curl --request PUT \
 ### Send the file
 
 Uploads the file to a machine learning model package.
+If the package already has a file with the same path and filename, the uploaded file replaces it.
 
 ```plaintext
 PUT /api/v4/projects/:id/packages/ml_models/:model_version_id/files/(*path/):file_name

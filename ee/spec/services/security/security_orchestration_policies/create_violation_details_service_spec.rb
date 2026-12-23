@@ -312,64 +312,6 @@ RSpec.describe Security::SecurityOrchestrationPolicies::CreateViolationDetailsSe
       end
     end
 
-    context 'when deprecate_scan_result_policies feature flag is disabled' do
-      let_it_be(:scan_result_policy_read) do
-        create(:scan_result_policy_read, project: project, approval_policy_rule: policy_rule)
-      end
-
-      let_it_be(:legacy_violation) do
-        create(:scan_result_policy_violation,
-          merge_request: merge_request,
-          project: project,
-          scan_result_policy_read: scan_result_policy_read,
-          approval_policy_rule: policy_rule)
-      end
-
-      let(:uuid) { SecureRandom.uuid }
-      let(:violation_detail_data) { {} }
-
-      before do
-        stub_feature_flags(deprecate_scan_result_policies: false)
-      end
-
-      it 'creates no rows when violation_detail_data keys do not match scan_result_policy_id' do
-        legacy_attrs = [{ scan_result_policy_id: scan_result_policy_read.id }]
-
-        expect { service.execute(legacy_attrs) }.not_to change { detail.count }
-      end
-
-      it 'creates rows when violation_detail_data is keyed by scan_result_policy_id' do
-        legacy_service = described_class.new(
-          merge_request: merge_request,
-          violation_detail_data: {
-            scan_result_policy_read.id => { 'full_newly_detected_uuids' => [uuid] }
-          }
-        )
-
-        legacy_attrs = [{ scan_result_policy_id: scan_result_policy_read.id }]
-
-        expect { legacy_service.execute(legacy_attrs) }.to change { detail.count }.by(1)
-        expect(detail.last).to have_attributes(finding_uuid: uuid, finding_state: 'newly_detected',
-          policy_rule_type: 'scan_finding', project_id: project.id)
-      end
-
-      it 'uses scan_result_policy_read.id as the violation_detail_data key in the legacy path' do
-        commits = %w[sha1 sha2]
-        legacy_service = described_class.new(
-          merge_request: merge_request,
-          violation_detail_data: {
-            scan_result_policy_read.id => { 'full_commit_shas' => commits }
-          }
-        )
-
-        legacy_attrs = [{ scan_result_policy_id: scan_result_policy_read.id }]
-        legacy_service.execute(legacy_attrs)
-
-        row = detail.any_merge_request.order(:id).last
-        expect(row.total_commit_shas_count).to eq(commits.size)
-      end
-    end
-
     context 'when existing detail rows are replaced atomically' do
       let(:uuid_old) { SecureRandom.uuid }
       let(:uuid_new) { SecureRandom.uuid }

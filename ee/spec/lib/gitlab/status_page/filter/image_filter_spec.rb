@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::StatusPage::Filter::ImageFilter do
+RSpec.describe Gitlab::StatusPage::Filter::ImageFilter, feature_category: :incident_management do
   include FilterSpecHelper
 
   describe '.call' do
@@ -38,7 +38,7 @@ RSpec.describe Gitlab::StatusPage::Filter::ImageFilter do
       end
     end
 
-    context 'no image tags in original html' do
+    context 'when there are no image tags in the original html' do
       let(:original_html) { %(<a href="hello/world"></a>) }
 
       it { is_expected.to eq(original_html) }

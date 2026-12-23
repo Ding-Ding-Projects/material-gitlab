@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::ActiveContext::References::Preprocessors::CodeRootNamespaceResolver, :aggregate_failures, feature_category: :code_suggestions do
+RSpec.describe Ai::ActiveContext::References::Preprocessors::CodeRootNamespaceResolver, :aggregate_failures, feature_category: :semantic_code_search do
   let(:mock_reference_class) do
     Class.new(::ActiveContext::Reference) do
       include Ai::ActiveContext::References::Preprocessors::CodeRootNamespaceResolver
@@ -50,7 +50,7 @@ RSpec.describe Ai::ActiveContext::References::Preprocessors::CodeRootNamespaceRe
 
   before do
     allow(::ActiveContext::Logger).to receive(:info)
-    allow(::ActiveContext::Logger).to receive(:retryable_exception)
+    allow(::ActiveContext::Logger).to receive(:exception)
   end
 
   describe '.resolve_code_root_namespace' do
@@ -71,7 +71,7 @@ RSpec.describe Ai::ActiveContext::References::Preprocessors::CodeRootNamespaceRe
       )
 
       expect(preprocessed_result).to eq({
-        successful: references, failed: [], retryable: []
+        successful: references, failed: [], infinite_retry: []
       })
 
       successful_refs = preprocessed_result[:successful]
@@ -104,7 +104,7 @@ RSpec.describe Ai::ActiveContext::References::Preprocessors::CodeRootNamespaceRe
         )
 
         expect(preprocessed_result).to eq({
-          successful: [reference_with_non_existing_project_id], failed: [], retryable: []
+          successful: [reference_with_non_existing_project_id], failed: [], infinite_retry: []
         })
 
         successful_ref = preprocessed_result[:successful].first
@@ -116,10 +116,10 @@ RSpec.describe Ai::ActiveContext::References::Preprocessors::CodeRootNamespaceRe
       let(:references) { [] }
 
       it 'leaves the root namespace id unset without query projects' do
-        expect(Project).not_to receive(:root_namespace_ids_by_project_ids)
+        expect(::Namespaces::ProjectLookup).not_to receive(:root_namespace_ids_by_project_ids)
 
         expect(preprocessed_result).to eq({
-          successful: [], failed: [], retryable: []
+          successful: [], failed: [], infinite_retry: []
         })
       end
     end
@@ -128,36 +128,30 @@ RSpec.describe Ai::ActiveContext::References::Preprocessors::CodeRootNamespaceRe
       let(:error) { ActiveRecord::StatementInvalid.new('connection lost') }
 
       before do
-        allow(Project).to receive(:root_namespace_ids_by_project_ids).and_raise(error)
+        allow(::Namespaces::ProjectLookup).to receive(:root_namespace_ids_by_project_ids).and_raise(error)
       end
 
       it 'marks the reference as failed and logs the exception' do
-        expect(ActiveContext::Logger).to receive(:retryable_exception).with(
+        expect(ActiveContext::Logger).to receive(:exception).with(
           instance_of(ActiveRecord::StatementInvalid),
-          class_name: anything,
-          queue_name: nil,
-          preprocessor: 'code_root_namespace_resolver',
-          infinite_retry: false,
-          refs: references.map(&:serialize)
+          hash_including(handling: :retryable, queue_name: nil, preprocessor: 'code_root_namespace_resolver')
         )
 
-        expect(preprocessed_result).to eq({ successful: [], failed: references, retryable: [] })
+        expect(preprocessed_result).to eq({ successful: [], failed: references, infinite_retry: [] })
       end
 
       context 'when queue_name is passed' do
         subject(:preprocessed_result) { ActiveContext::Reference.preprocess_references(references, queue_name: 'test_queue') }
 
         it 'marks the reference as failed and logs the exception with the queue_name' do
-          expect(ActiveContext::Logger).to receive(:retryable_exception).with(
+          expect(ActiveContext::Logger).to receive(:exception).with(
             instance_of(ActiveRecord::StatementInvalid),
-            class_name: anything,
-            queue_name: 'test_queue',
-            preprocessor: 'code_root_namespace_resolver',
-            infinite_retry: false,
-            refs: references.map(&:serialize)
+            hash_including(
+              handling: :retryable, queue_name: 'test_queue', preprocessor: 'code_root_namespace_resolver'
+            )
           )
 
-          expect(preprocessed_result).to eq({ successful: [], failed: references, retryable: [] })
+          expect(preprocessed_result).to eq({ successful: [], failed: references, infinite_retry: [] })
         end
       end
     end

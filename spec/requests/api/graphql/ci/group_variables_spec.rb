@@ -31,8 +31,27 @@ RSpec.describe 'Query.group(fullPath).ciVariables', feature_category: :pipeline_
     )
   end
 
+  describe 'granular token authorization' do
+    let_it_be(:owner) { create(:user, owner_of: group) }
+    let_it_be(:variable) { create(:ci_group_variable, group: group) }
+
+    let(:user) { owner }
+    let(:boundary_object) { group }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_group, :read_variable] do
+      let(:skipped_data_path) { [:group, :ci_variables, :nodes, 0, :key] }
+    end
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_group do
+      let(:parent_data_path) { %i[group] }
+      let(:field_data_path) { %i[group ci_variables] }
+    end
+  end
+
   context 'when the user can administer the group' do
-    before do
+    before_all do
       group.add_owner(user)
     end
 
@@ -87,6 +106,15 @@ RSpec.describe 'Query.group(fullPath).ciVariables', feature_category: :pipeline_
         'raw' => false,
         'environmentScope' => 'staging'
       })
+    end
+
+    it 'returns the variable count limit when it is lower and enforced' do
+      stub_feature_flags(ci_variable_count_limit_override: false)
+      group.actual_limits.update!(ci_group_variables_count: 5)
+
+      post_graphql(query, current_user: user)
+
+      expect(graphql_data.dig('group', 'ciVariables', 'limit')).to be(5)
     end
   end
 

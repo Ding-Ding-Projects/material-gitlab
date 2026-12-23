@@ -10,6 +10,14 @@ RSpec.describe Groups::RestoreService, feature_category: :groups_and_projects do
 
   subject(:execute) { described_class.new(group, user, {}).execute }
 
+  context 'for Elasticsearch' do
+    it 'enqueues a reindex of the group and its descendants' do
+      expect(::Search::Elastic::GroupActiveStateWorker).to receive(:perform_async).with(group.id)
+
+      execute
+    end
+  end
+
   context 'for cache invalidation', :use_clean_rails_memory_store_caching do
     it 'invalidates the free group upgrade link cache' do
       cache_key = ['users', user.id, 'free_group_upgrade_link']

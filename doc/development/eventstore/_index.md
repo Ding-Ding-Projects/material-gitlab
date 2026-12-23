@@ -8,7 +8,7 @@ title: GitLab EventStore
 ## Background
 
 The monolithic GitLab project is becoming larger and more domains are being defined.
-As a result, these domains are becoming entangled with each others due to temporal coupling.
+As a result, these domains are becoming entangled with each other due to temporal coupling.
 
 An emblematic example is the [`PostReceive`](https://gitlab.com/gitlab-org/gitlab/blob/master/app/workers/post_receive.rb)
 worker where a lot happens across multiple domains. If a new behavior reacts to
@@ -25,7 +25,7 @@ This type of architecture:
 
 ## What is EventStore?
 
-`Gitlab:EventStore` is a basic pub-sub system built on top of the existing Sidekiq workers and observability we have today.
+`Gitlab::EventStore` is a basic pub-sub system built on top of the existing Sidekiq workers and observability we have today.
 We use this system to apply an event-driven approach when modeling a domain while keeping coupling
 to a minimum.
 
@@ -106,7 +106,7 @@ to the type of work they are responsible for. For example, one subscriber could 
 `urgency: high` while another one less critical could set `urgency: low`.
 
 The EventStore is only an abstraction that allows us to have Dependency Inversion. This helps
-separating a business transaction from side-effects (often executed in other domains).
+separate a business transaction from side-effects (often executed in other domains).
 
 When an event is published, the EventStore calls `perform_async` on each subscribed worker,
 passing in the event information as arguments. This essentially schedules a Sidekiq job on each
@@ -364,6 +364,17 @@ Changes to the schema or event name require multiple rollouts. While the new ver
 As changing the schema ultimately impacts the Sidekiq arguments, refer to our
 [Sidekiq style guide](../sidekiq/compatibility_across_updates.md#changing-the-arguments-for-a-worker) with regards to multiple rollouts.
 
+Each rollout must be in a different release. During and after an upgrade, the new release processes events from an earlier release:
+
+- During a [zero-downtime upgrade](../../update/zero_downtime.md), nodes of the previous release still publish events.
+- Jobs queued before the upgrade run on the upgraded nodes. An upgrade can skip all releases between two
+  [required upgrade stops](../../update/upgrade_paths.md#required-upgrade-stops).
+  These jobs can therefore come from the previous required upgrade stop or any later release.
+
+Some rollouts remove support for an event or a payload from earlier releases.
+Such a rollout must be in a release after the first required upgrade stop that includes the change
+that stops publishing the event or payload.
+
 #### Rename event
 
 1. Rollout 1: Introduce new event and prepare the subscribers.
@@ -372,7 +383,15 @@ As changing the schema ultimately impacts the Sidekiq arguments, refer to our
 1. Rollout 2: Route new event to subscribers.
    - Change the publisher to use the new event.
    - Change all the subscriptions that used the old event to use the new event.
+   - Keep the old event class and the code in the subscriber workers that processes the old event.
+     Subscriber jobs from earlier releases still use the old event.
+1. Rollout 3: Remove the old event in a release after the first required upgrade stop that includes Rollout 2.
+   For example, if Rollout 2 is in `x.6`, Rollout 3 must be in `x.9` or later, because `x.8` is a required upgrade stop.
    - Remove the old event class.
+   - Remove the code in the subscriber workers that processes the old event.
+
+When the event class of a subscriber job does not exist, the job raises `Gitlab::EventStore::InvalidEvent`
+on each retry. After the last retry, Sidekiq moves the job to the dead set.
 
 #### Add properties
 
@@ -383,6 +402,8 @@ As changing the schema ultimately impacts the Sidekiq arguments, refer to our
    - Change the publisher to provide the new property
 1. Rollout 3: (if the property should be `required`):
    - Change the schema and the subscriber code to always expect it.
+   - This rollout must be in a release after the first required upgrade stop that includes Rollout 2.
+     Events from earlier releases do not have the property and fail the schema validation.
 
 #### Remove properties
 
@@ -542,25 +563,54 @@ store.subscribe ::MergeRequests::UpdateHeadPipelineWorker,
   delay: 1.minute
 ```
 
-The `delay` parameter switches the dispatching of the event to use `perform_in` method
+The `delay` parameter switches the dispatching of the event to use the `perform_in` method
 on the subscriber Sidekiq worker, instead of `perform_async`.
 
 This technique is useful when publishing many events and leverage the Sidekiq deduplication.
 
+### Run a subscriber with the IP address of the publisher
+
+By default, a subscriber worker runs without an IP address, so
+[IP address restrictions](../../user/group/access_and_permissions.md#restrict-group-access-by-ip-address)
+do not check the work of the subscriber.
+To run a subscriber with the IP address of the request that published the event,
+override `forward_ip_address_state?` in the subscriber worker:
+
+```ruby
+class MergeRequests::CreatedSubscriberWorker
+  include Gitlab::EventStore::Subscriber
+
+  def self.forward_ip_address_state?(event)
+    true
+  end
+end
+```
+
+The event store then enqueues the subscriber with the IP address in `Gitlab::IpAddressState` at publish time.
+IP address restrictions check the work of the subscriber against that IP address.
+
+Forward the IP address only when the publisher sets it on purpose, for example when:
+
+- A request from the user of the event publishes the event.
+- The publisher sets `Gitlab::IpAddressState` explicitly, as `MergeRequests::AfterCreateEventPublisher` does.
+
+Do not forward the IP address for events that a request from another user or from an integration can publish.
+The event store does not forward the IP address for events published with `Gitlab::EventStore.publish_group`.
+
 ### Publishing group of events
 
-In some scenarios we publish multiple events of same type in a single business transaction.
-This puts additional load to Sidekiq by invoking a job for each event. In such cases, we can
+In some scenarios we publish multiple events of the same type in a single business transaction.
+This puts additional load on Sidekiq by invoking a job for each event. In such cases, we can
 publish a group of events by calling `Gitlab::EventStore.publish_group`. This method accepts an
-array of events of similar type. By default the subscriber worker receives a group of max 10 events,
-but this can be configured by defining `group_size` parameter while creating the subscription.
-The number of published events are dispatched to the subscriber in batches based on the
+array of events of a similar type. By default the subscriber worker receives a group of max 10 events,
+but this can be configured by defining the `group_size` parameter while creating the subscription.
+The number of published events is dispatched to the subscriber in batches based on the
 configured `group_size`. If the number of groups exceeds 100, we schedule each group with a delay
 of 10 seconds, to reduce the load on Sidekiq.
 
 ```ruby
-store.subscribe ::Security::RefreshProjectPoliciesWorker,
-  to: ::ProjectAuthorizations::AuthorizationsChangedEvent,
+store.subscribe ::Security::ScanResultPolicies::AddApproversToRulesWorker,
+  to: ::ProjectAuthorizations::AuthorizationsAddedEvent,
   delay: 1.minute,
   group_size: 25
 ```
@@ -601,7 +651,7 @@ end
 
 ### Test a legacy Event class
 
-Use the `'an event with schema''` shared example to validate the `schema`:
+Use the `'an event with schema'` shared example to validate the `schema`:
 
 ```ruby
 RSpec.describe MergeRequests::ApprovedEvent, feature_category: :code_review_workflow do
@@ -711,7 +761,7 @@ end
   - Define the event class and publish the event in the same code where the event always occurs (CE or EE).
     - If the event occurs as a result of a CE feature, the event class must both be defined and published in CE.
       Likewise if the event occurs as a result of an EE feature, the event class must both be defined and published in EE.
-  - Define subscribers that depends on the event in the same code where the dependent feature exists (CE or EE).
+  - Define subscribers that depend on the event in the same code where the dependent feature exists (CE or EE).
     - You can have an event published in CE (for example `Projects::ProjectCreatedEvent`) and a subscriber that depends
       on this event defined in EE (for example `Security::SyncSecurityPolicyWorker`).
 - Define the event class and publish the event within the same bounded context (top-level Ruby namespace).

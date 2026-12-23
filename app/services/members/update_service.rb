@@ -72,7 +72,7 @@ module Members
     end
 
     def has_update_permissions?(member, permission)
-      can?(current_user, action_member_permission(permission, member), member) &&
+      Ability.allowed?(current_user, action_member_permission(permission, member), member) &&
         !prevent_upgrade_to_owner?(member) &&
         !prevent_downgrade_from_owner?(member) &&
         !role_too_high?(member)
@@ -111,13 +111,13 @@ module Members
     def publish_event(members)
       return if members.empty?
 
+      user_ids = members.filter_map(&:user_id)
+
       Gitlab::EventStore.publish(
-        Members::UpdatedEvent.new(
-          data: {
-            source_id: source.id,
-            source_type: source.class.name,
-            user_ids: members.filter_map(&:user_id)
-          }
+        Members::UpdatedCloudEvent.build(
+          source: source,
+          current_user: current_user,
+          user_ids: user_ids
         )
       )
     end

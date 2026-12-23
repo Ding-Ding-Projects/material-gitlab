@@ -68,6 +68,14 @@ RSpec.describe 'Creation of a machine learning model version', feature_category:
 
       it_behaves_like 'a mutation that returns errors in the response', errors: ["Version must be semantic version"]
     end
+
+    context 'when the model is marked for deletion' do
+      let_it_be(:deleted_model) { create(:ml_models, project: project, deleted_on: Time.current) }
+
+      let(:input) { { project_path: project.full_path, modelId: deleted_model.to_gid, version: version } }
+
+      it_behaves_like 'a mutation that returns errors in the response', errors: ['Model not found']
+    end
   end
 
   context 'when a candidate_id is present' do

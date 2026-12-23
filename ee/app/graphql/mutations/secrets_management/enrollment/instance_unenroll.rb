@@ -10,6 +10,8 @@ module Mutations
         include ::SecretsManagement::MutationErrorHandling
 
         authorize :delete_secrets_manager_enrollment
+        authorize_granular_token permissions: :delete_secrets_manager_enrollment,
+          boundary: :instance, boundary_type: :instance
 
         def resolve
           authorize!(:global)

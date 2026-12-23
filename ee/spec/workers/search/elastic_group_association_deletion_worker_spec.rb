@@ -60,6 +60,85 @@ RSpec.describe Search::ElasticGroupAssociationDeletionWorker, :elastic_helpers, 
             expect(items_in_index(work_item_index)).to include(sub_group_work_item.id)
           end
         end
+
+        it 'keeps work items already reindexed under a new root ancestor on the same shard' do
+          reindexed_id = non_existing_record_id
+          es_client.index(
+            index: work_item_index,
+            id: "work_item_#{reindexed_id}_#{group.id}",
+            routing: "group_#{parent_group.id}",
+            refresh: true,
+            body: {
+              type: 'work_item', id: reindexed_id, namespace_id: group.id,
+              traversal_ids: "#{non_existing_record_id}-#{group.id}-"
+            }
+          )
+
+          perform
+          helper.refresh_index(index_name: work_item_index)
+
+          expect(items_in_index(work_item_index)).to contain_exactly(reindexed_id, sub_group_work_item.id)
+        end
+      end
+
+      context 'with milestones' do
+        let(:main_index) { Elastic::Latest::Config.index_name }
+        let(:group_milestone) { create(:milestone, group: group) }
+        let(:sub_group_milestone) { create(:milestone, group: sub_group) }
+        let(:project_milestone) { create(:milestone, project: create(:project, group: group)) }
+
+        before do
+          group_milestone
+          sub_group_milestone
+          project_milestone
+          ensure_elasticsearch_index!
+        end
+
+        def milestone_ids_in_index
+          es_client.search(
+            index: main_index,
+            body: { query: { term: { type: 'milestone' } } }
+          ).dig('hits', 'hits').map { |hit| hit['_source']['id'] }
+        end
+
+        it 'deletes only the group milestones' do
+          expect(milestone_ids_in_index).to contain_exactly(
+            group_milestone.id, sub_group_milestone.id, project_milestone.id
+          )
+
+          perform
+          helper.refresh_index(index_name: main_index)
+
+          expect(milestone_ids_in_index).to contain_exactly(sub_group_milestone.id, project_milestone.id)
+        end
+
+        it 'deletes the milestones of descendant groups when we pass include_descendants' do
+          described_class.new.perform(group.id, parent_group.id, { include_descendants: true })
+          helper.refresh_index(index_name: main_index)
+
+          expect(milestone_ids_in_index).to contain_exactly(project_milestone.id)
+        end
+
+        it 'keeps group milestones already reindexed under a new root ancestor on the same shard' do
+          reindexed_id = non_existing_record_id
+          es_client.index(
+            index: main_index,
+            id: "milestone_#{reindexed_id}",
+            routing: "n_#{parent_group.id}",
+            refresh: true,
+            body: {
+              type: 'milestone', id: reindexed_id, namespace_id: group.id,
+              traversal_ids: "#{non_existing_record_id}-#{group.id}-"
+            }
+          )
+
+          perform
+          helper.refresh_index(index_name: main_index)
+
+          expect(milestone_ids_in_index).to contain_exactly(
+            reindexed_id, sub_group_milestone.id, project_milestone.id
+          )
+        end
       end
     end
   end

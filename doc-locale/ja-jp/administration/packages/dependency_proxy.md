@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Container Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: GitLab依存プロキシの管理
 description: 頻繁にアクセスされるアップストリームアーティファクト（コンテナイメージやパッケージなど）のGitLab依存プロキシを管理するための管理者ガイド。
 ---

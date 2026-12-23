@@ -138,16 +138,6 @@
     margin-top: 0;
   }
 
-  .instance-runners-info {
-    // stylelint-disable-next-line gitlab/no-gl-class
-    .gl-alert-body {
-      // selector-max-compound-selectors
-      p:last-child {
-        margin-bottom: 0;
-      }
-    }
-  }
-
   .form-check .form-text {
     margin-bottom: $grid-size;
   }

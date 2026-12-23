@@ -1,7 +1,7 @@
 ---
 stage: GitLab Delivery
 group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: 소스 파일을 사용하여 Debian 또는 Ubuntu에서 GitLab을 컴파일하고 각 구성 요소를 수동으로 구성하여 설치합니다.
 title: 자체 컴파일 설치
 ---

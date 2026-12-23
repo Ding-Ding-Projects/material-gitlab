@@ -14,9 +14,9 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::CleanupWorker, feature_categ
     let_it_be(:non_seat_assignable_add_on) { create(:gitlab_subscription_add_on, :duo_core) }
     let_it_be(:expires_on) { 1.day.from_now }
     let_it_be(:namespace_path) { 'Socotra' }
+    let_it_be(:namespace) { create(:group, path: namespace_path) }
 
-    let(:namespace) { create(:group, path: namespace_path) }
-    let!(:add_on_purchase) do
+    let(:add_on_purchase) do
       create(
         :gitlab_subscription_add_on_purchase,
         add_on: add_on,
@@ -34,15 +34,6 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::CleanupWorker, feature_categ
       )
     end
 
-    let(:no_assigned_user_add_on_purchase) do
-      create(
-        :gitlab_subscription_add_on_purchase,
-        add_on: add_on,
-        expires_on: expires_on.to_date,
-        namespace: namespace
-      )
-    end
-
     it_behaves_like 'an idempotent worker' do
       subject(:worker) { described_class.new }
 
@@ -51,7 +42,16 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::CleanupWorker, feature_categ
       end
 
       context 'with expired add_on_purchase' do
-        let(:expires_on) { (GitlabSubscriptions::AddOnPurchase::CLEANUP_DELAY_PERIOD + 1.day).ago }
+        let_it_be(:expires_on) { (GitlabSubscriptions::AddOnPurchase::CLEANUP_DELAY_PERIOD + 1.day).ago }
+
+        let_it_be_with_reload(:add_on_purchase) do
+          create(
+            :gitlab_subscription_add_on_purchase,
+            add_on: add_on,
+            expires_on: expires_on.to_date,
+            namespace: namespace
+          )
+        end
 
         it 'does nothing' do
           expect { worker.perform }.to not_change { add_on_purchase.reload }
@@ -140,6 +140,14 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::CleanupWorker, feature_categ
 
           context 'without namespace' do
             let(:namespace) { nil }
+            let(:add_on_purchase) do
+              create(
+                :gitlab_subscription_add_on_purchase,
+                add_on: add_on,
+                expires_on: expires_on.to_date,
+                namespace: namespace
+              )
+            end
 
             it 'logs the deletion with blank namespace' do
               expect(Gitlab::AppLogger).to receive(:info).with(
@@ -164,8 +172,6 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::CleanupWorker, feature_categ
         end
 
         context 'without any assigned users' do
-          let(:add_on_purchase) { no_assigned_user_add_on_purchase }
-
           it 'does nothing' do
             expect { worker.perform }.to not_change { add_on_purchase.reload }
           end

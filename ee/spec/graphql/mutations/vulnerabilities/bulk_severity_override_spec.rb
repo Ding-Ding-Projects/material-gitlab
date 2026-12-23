@@ -81,6 +81,61 @@ RSpec.describe Mutations::Vulnerabilities::BulkSeverityOverride, feature_categor
     end
   end
 
+  describe 'comment validations' do
+    using RSpec::Parameterized::TableSyntax
+
+    let(:mutation) do
+      <<~GQL
+        mutation($vulnerabilityIds: [VulnerabilityID!]!, $comment: String!) {
+          vulnerabilitiesSeverityOverride(input: {
+            severity: LOW,
+            vulnerabilityIds: $vulnerabilityIds,
+            comment: $comment
+          }) {
+            errors
+          }
+        }
+      GQL
+    end
+
+    def execute_mutation(comment_value)
+      GraphQL::Query.new(
+        GitlabSchema,
+        mutation,
+        variables: { vulnerabilityIds: vulnerability_ids.map(&:to_s), comment: comment_value },
+        context: {}
+      ).result
+    end
+
+    context 'when the comment is blank' do
+      where(:blank_comment) { ['', ' ', "\n\t "] }
+
+      with_them do
+        it 'returns a comment validation error' do
+          result = execute_mutation(blank_comment)
+
+          expect(result['errors'].first['message']).to include("comment can't be blank")
+        end
+      end
+    end
+
+    context 'when the comment exceeds the maximum length' do
+      it 'returns a comment validation error' do
+        result = execute_mutation('x' * 50_001)
+
+        expect(result['errors'].first['message']).to include('comment is too long (maximum is 50000)')
+      end
+    end
+
+    context 'when the comment is present' do
+      it 'does not return a comment validation error' do
+        result = execute_mutation(comment)
+
+        expect(result['errors'].first['message']).not_to include('comment')
+      end
+    end
+  end
+
   describe '#resolve' do
     let(:mutation) { described_class.new(object: nil, context: query_context, field: nil) }
 
@@ -125,6 +180,93 @@ RSpec.describe Mutations::Vulnerabilities::BulkSeverityOverride, feature_categor
       end
 
       expect { mutation_result }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+    end
+  end
+
+  it_behaves_like 'a vulnerability bulk update rate limited mutation' do
+    let(:service_class) { ::Vulnerabilities::BulkSeverityOverrideService }
+    let(:resolve_args) { { vulnerability_ids: vulnerability_ids, comment: comment, severity: :critical } }
+    let(:enforce_flag) { :enforce_vulnerability_severity_override_rate_limit }
+
+    before do
+      stub_application_setting(
+        vulnerability_severity_override_per_minute_limit: 2,
+        vulnerability_severity_override_per_hour_limit: 2
+      )
+    end
+  end
+
+  describe 'rate limits set to 0', :clean_gitlab_redis_rate_limiting do
+    let(:request) { ActionDispatch::TestRequest.create }
+    let(:rate_limited_mutation) do
+      described_class.new(object: nil, context: query_context(request: request), field: nil)
+    end
+
+    subject(:resolve) do
+      rate_limited_mutation.resolve(
+        vulnerability_ids: vulnerability_ids, comment: comment, severity: :critical
+      )
+    end
+
+    before do
+      stub_application_setting(
+        vulnerability_severity_override_per_minute_limit: 1,
+        vulnerability_severity_override_per_hour_limit: 1
+      )
+
+      # Above every limit this mutation has had, so the user is blocked even if the settings are ignored.
+      described_class::RATE_LIMIT_KEYS.each do |key|
+        Gitlab::ApplicationRateLimiter.throttled?(key, scope: { user: current_user }, cost: 20_000)
+      end
+
+      stub_application_setting(
+        vulnerability_severity_override_per_minute_limit: 0,
+        vulnerability_severity_override_per_hour_limit: 0
+      )
+
+      allow_next_instance_of(::Vulnerabilities::BulkSeverityOverrideService) do |service|
+        allow(service).to receive(:execute).and_return(ServiceResponse.success(payload: { vulnerabilities: [] }))
+      end
+    end
+
+    it 'does not reject or log the call' do
+      expect(Gitlab::AuthLogger).not_to receive(:error)
+
+      expect { resolve }.not_to raise_error
+    end
+  end
+
+  describe 'rate limiting aliased mutations', :clean_gitlab_redis_rate_limiting do
+    let(:mutation) do
+      <<~GQL
+        mutation($vulnerabilityIds: [VulnerabilityID!]!, $comment: String!) {
+          first: vulnerabilitiesSeverityOverride(input: {
+            severity: LOW, vulnerabilityIds: $vulnerabilityIds, comment: $comment
+          }) { errors }
+          second: vulnerabilitiesSeverityOverride(input: {
+            severity: LOW, vulnerabilityIds: $vulnerabilityIds, comment: $comment
+          }) { errors }
+        }
+      GQL
+    end
+
+    before do
+      allow_next_instances_of(::Vulnerabilities::BulkSeverityOverrideService, 2) do |service|
+        allow(service).to receive(:execute).and_return(ServiceResponse.success(payload: { vulnerabilities: [] }))
+      end
+    end
+
+    it 'counts each aliased mutation against the rate limits' do
+      described_class::RATE_LIMIT_KEYS.each do |key|
+        expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(key, scope: { user: current_user }).twice.and_call_original
+      end
+
+      GitlabSchema.execute(
+        mutation,
+        variables: { vulnerabilityIds: vulnerability_ids.map(&:to_s), comment: comment },
+        context: { current_user: current_user }
+      )
     end
   end
 

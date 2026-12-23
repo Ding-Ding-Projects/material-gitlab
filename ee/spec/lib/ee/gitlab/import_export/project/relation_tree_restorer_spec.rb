@@ -31,6 +31,16 @@ RSpec.describe Gitlab::ImportExport::Project::RelationTreeRestorer, feature_cate
 
   subject(:restore) { relation_tree_restorer.restore }
 
+  describe '#validate_built_relation?' do
+    it 'is false for an iterations cadence, which is only referenced and never built' do
+      expect(relation_tree_restorer.send(:validate_built_relation?, build_stubbed(:iterations_cadence))).to be(false)
+    end
+
+    it 'is true for other relations' do
+      expect(relation_tree_restorer.send(:validate_built_relation?, build_stubbed(:label))).to be(true)
+    end
+  end
+
   describe 'custom project template import' do
     context 'when importing from a custom project template' do
       before do

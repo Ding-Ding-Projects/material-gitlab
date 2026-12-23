@@ -5,9 +5,7 @@ require 'spec_helper'
 RSpec.describe 'admin/sessions/new.html.haml', feature_category: :system_access do
   include RenderedHtml
 
-  let(:user) { create(:admin) }
-
-  let(:page) { rendered_html }
+  let(:user) { build_stubbed(:admin) }
 
   before do
     disable_all_signin_methods
@@ -23,7 +21,7 @@ RSpec.describe 'admin/sessions/new.html.haml', feature_category: :system_access 
     it 'shows enter password form' do
       render
 
-      expect(rendered).to have_selector('[data-testid="admin-password-field"]')
+      expect(rendered).to have_css('[data-testid="admin-password-field"]')
     end
 
     it 'warns authentication not possible if password not set' do
@@ -31,15 +29,14 @@ RSpec.describe 'admin/sessions/new.html.haml', feature_category: :system_access 
 
       render
 
-      expect(rendered).to have_no_selector('[data-testid="admin-password-field"]')
+      expect(rendered).to have_no_css('[data-testid="admin-password-field"]')
       expect(rendered).to have_content _('No authentication methods configured.')
     end
   end
 
   context 'when omniauth authentication is enabled' do
     before do
-      allow(view).to receive(:omniauth_enabled?).and_return(true)
-      allow(view).to receive(:password_authentication_enabled_for_web?).and_return(true)
+      allow(view).to receive_messages(omniauth_enabled?: true, password_authentication_enabled_for_web?: true)
     end
 
     let(:openid_connect_button_action_url) do
@@ -51,25 +48,54 @@ RSpec.describe 'admin/sessions/new.html.haml', feature_category: :system_access 
     it 'shows omniauth form' do
       render
 
-      expect(rendered).not_to have_content _('No authentication methods configured.')
+      expect(rendered).to have_no_content _('No authentication methods configured.')
       within('[data-testid="divider"]') do
         expect(rendered).to have_content(_('or sign in with'))
       end
       expect(rendered).to have_css('.js-oauth-login')
     end
 
+    it 'shows the divider when the password form is shown' do
+      allow(view).to receive(:allow_admin_mode_password_authentication_for_web?).and_return(true)
+
+      render
+
+      expect(rendered).to have_css('[data-testid="admin-password-field"]')
+      expect(rendered).to have_css('[data-testid="divider"]')
+    end
+
+    it 'does not show the divider when the password form is not shown' do
+      allow(view).to receive(:allow_admin_mode_password_authentication_for_web?).and_return(false)
+
+      render
+
+      expect(rendered).to have_no_css('[data-testid="admin-password-field"]')
+      expect(rendered).to have_css('.js-oauth-login')
+      expect(rendered).to have_no_content(_('or sign in with'))
+    end
+
+    it 'shows the divider below the LDAP form when the password form is not shown', :aggregate_failures do
+      allow(view).to receive(:omniauth_callback_path).with(:user, 'ldapmain').and_return('/ldapmain')
+      allow(view).to receive_messages(
+        allow_admin_mode_password_authentication_for_web?: false,
+        ldap_servers: [{ provider_name: 'ldapmain', label: 'LDAP' }.with_indifferent_access],
+        form_based_providers: [:ldapmain],
+        ldap_sign_in_enabled?: true
+      )
+
+      render
+
+      expect(rendered).to have_field(_('Username'))
+      expect(rendered).to have_content(_('or sign in with'))
+    end
+
     context 'when step-up auth config is set' do
       let(:oidc_step_up_auth_options) { build(:omniauth_provider_config) }
-
-      let(:oidc_step_up_auth_options_without_params) do
-        build(:omniauth_provider_config, step_up_auth_params: nil)
-      end
 
       before do
         stub_omniauth_setting(enabled: true, providers: [oidc_step_up_auth_options])
 
-        allow(view).to receive(:omniauth_enabled?).and_return(true)
-        allow(view).to receive(:auth_providers).and_return(['openid_connect'])
+        allow(view).to receive_messages(omniauth_enabled?: true, auth_providers: ['openid_connect'])
       end
 
       it 'includes additional params related to step-up auth in form action url' do
@@ -97,7 +123,7 @@ RSpec.describe 'admin/sessions/new.html.haml', feature_category: :system_access 
   end
 
   context 'with ldap authentication' do
-    let(:user) { create(:omniauth_user, :admin, extern_uid: 'my-uid', provider: 'ldapmain') }
+    let(:user) { build_stubbed(:omniauth_user, :admin, extern_uid: 'my-uid', provider: 'ldapmain') }
     let(:server) { { provider_name: 'ldapmain', label: 'LDAP' }.with_indifferent_access }
 
     before do
@@ -107,10 +133,10 @@ RSpec.describe 'admin/sessions/new.html.haml', feature_category: :system_access 
     it 'is shown when enabled' do
       render
 
-      expect(rendered).to have_selector('[data-testid="ldap-tab"]')
+      expect(rendered).to have_css('[data-testid="ldap-tab"]')
       expect(rendered).to have_css('#ldapmain')
       expect(rendered).to have_field(_('Username'))
-      expect(rendered).not_to have_content('No authentication methods configured')
+      expect(rendered).to have_no_content('No authentication methods configured')
     end
 
     it 'is not shown when LDAP sign in is disabled' do
@@ -118,27 +144,30 @@ RSpec.describe 'admin/sessions/new.html.haml', feature_category: :system_access 
 
       render
 
-      expect(rendered).not_to have_selector('[data-testid="ldap-tab"]')
-      expect(rendered).not_to have_field(_('Username'))
+      expect(rendered).to have_no_css('[data-testid="ldap-tab"]')
+      expect(rendered).to have_no_field(_('Username'))
       expect(rendered).to have_content('No authentication methods configured')
     end
 
     def enable_ldap
-      allow(view).to receive(:ldap_servers).and_return([server])
-      allow(view).to receive(:form_based_providers).and_return([:ldapmain])
       allow(view).to receive(:omniauth_callback_path).with(:user, 'ldapmain').and_return('/ldapmain')
-      allow(view).to receive(:ldap_sign_in_enabled?).and_return(true)
+      allow(view).to receive_messages(
+        ldap_servers: [server],
+        form_based_providers: [:ldapmain],
+        ldap_sign_in_enabled?: true
+      )
     end
 
     def disable_ldap_sign_in
-      allow(view).to receive(:ldap_sign_in_enabled?).and_return(false)
-      allow(view).to receive(:ldap_servers).and_return([])
+      allow(view).to receive_messages(ldap_sign_in_enabled?: false, ldap_servers: [])
     end
   end
 
   def disable_all_signin_methods
-    allow(view).to receive(:password_authentication_enabled_for_web?).and_return(false)
-    allow(view).to receive(:omniauth_enabled?).and_return(false)
-    allow(view).to receive(:ldap_sign_in_enabled?).and_return(false)
+    allow(view).to receive_messages(
+      password_authentication_enabled_for_web?: false,
+      omniauth_enabled?: false,
+      ldap_sign_in_enabled?: false
+    )
   end
 end

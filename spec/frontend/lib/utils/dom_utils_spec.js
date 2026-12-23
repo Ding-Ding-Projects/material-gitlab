@@ -1,8 +1,6 @@
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import {
   addClassIfElementExists,
-  canScrollUp, // eslint-disable-line import/no-deprecated
-  canScrollDown, // eslint-disable-line import/no-deprecated
   getContentWrapperHeight,
   parseBooleanDataAttributes,
   isElementVisible,
@@ -12,8 +10,6 @@ import {
   waitForElement,
   toggleDisplay,
 } from '~/lib/utils/dom_utils';
-
-const TEST_MARGIN = 5;
 
 describe('DOM Utils', () => {
   describe('addClassIfElementExists', () => {
@@ -51,86 +47,6 @@ describe('DOM Utils', () => {
       expect(childElement).toBe(null);
 
       addClassIfElementExists(childElement, className);
-    });
-  });
-
-  describe('canScrollUp', () => {
-    [1, 100].forEach((scrollTop) => {
-      it(`is true if scrollTop is > 0 (${scrollTop})`, () => {
-        expect(
-          // eslint-disable-next-line import/no-deprecated
-          canScrollUp({
-            scrollTop,
-          }),
-        ).toBe(true);
-      });
-    });
-
-    [0, -10].forEach((scrollTop) => {
-      it(`is false if scrollTop is <= 0 (${scrollTop})`, () => {
-        expect(
-          // eslint-disable-next-line import/no-deprecated
-          canScrollUp({
-            scrollTop,
-          }),
-        ).toBe(false);
-      });
-    });
-
-    it('is true if scrollTop is > margin', () => {
-      expect(
-        // eslint-disable-next-line import/no-deprecated
-        canScrollUp(
-          {
-            scrollTop: TEST_MARGIN + 1,
-          },
-          TEST_MARGIN,
-        ),
-      ).toBe(true);
-    });
-
-    it('is false if scrollTop is <= margin', () => {
-      expect(
-        // eslint-disable-next-line import/no-deprecated
-        canScrollUp(
-          {
-            scrollTop: TEST_MARGIN,
-          },
-          TEST_MARGIN,
-        ),
-      ).toBe(false);
-    });
-  });
-
-  describe('canScrollDown', () => {
-    let element;
-
-    beforeEach(() => {
-      element = {
-        scrollTop: 7,
-        offsetHeight: 22,
-        scrollHeight: 30,
-      };
-    });
-
-    it('is true if element can be scrolled down', () => {
-      expect(canScrollDown(element)).toBe(true); // eslint-disable-line import/no-deprecated
-    });
-
-    it('is false if element cannot be scrolled down', () => {
-      element.scrollHeight -= 1;
-
-      expect(canScrollDown(element)).toBe(false); // eslint-disable-line import/no-deprecated
-    });
-
-    it('is true if element can be scrolled down, with margin given', () => {
-      element.scrollHeight += TEST_MARGIN;
-
-      expect(canScrollDown(element, TEST_MARGIN)).toBe(true); // eslint-disable-line import/no-deprecated
-    });
-
-    it('is false if element cannot be scrolled down, with margin given', () => {
-      expect(canScrollDown(element, TEST_MARGIN)).toBe(false); // eslint-disable-line import/no-deprecated
     });
   });
 
@@ -181,26 +97,31 @@ describe('DOM Utils', () => {
     });
   });
 
-  describe.each`
-    offsetWidth | offsetHeight | clientRectsLength | visible
-    ${0}        | ${0}         | ${0}              | ${false}
-    ${1}        | ${0}         | ${0}              | ${true}
-    ${0}        | ${1}         | ${0}              | ${true}
-    ${0}        | ${0}         | ${1}              | ${true}
-  `('isElementVisible', ({ offsetWidth, offsetHeight, clientRectsLength, visible }) => {
-    const element = {
-      offsetWidth,
-      offsetHeight,
-      getClientRects: () => new Array(clientRectsLength),
-    };
+  describe('isElementVisible', () => {
+    describe.each`
+      offsetWidth | offsetHeight | clientRectsLength | visible
+      ${0}        | ${0}         | ${0}              | ${false}
+      ${1}        | ${0}         | ${0}              | ${true}
+      ${0}        | ${1}         | ${0}              | ${true}
+      ${0}        | ${0}         | ${1}              | ${true}
+    `(
+      'when offsetWidth=$offsetWidth, offsetHeight=$offsetHeight, and getClientRects().length=$clientRectsLength',
+      ({ offsetWidth, offsetHeight, clientRectsLength, visible }) => {
+        let element;
 
-    const paramDescription = `offsetWidth=${offsetWidth}, offsetHeight=${offsetHeight}, and getClientRects().length=${clientRectsLength}`;
+        beforeEach(() => {
+          element = {
+            offsetWidth,
+            offsetHeight,
+            getClientRects: () => new Array(clientRectsLength),
+          };
+        });
 
-    describe('isElementVisible', () => {
-      it(`returns ${visible} when ${paramDescription}`, () => {
-        expect(isElementVisible(element)).toBe(visible);
-      });
-    });
+        it(`returns ${visible}`, () => {
+          expect(isElementVisible(element)).toBe(visible);
+        });
+      },
+    );
   });
 
   describe('getParentByTagName', () => {
@@ -283,42 +204,52 @@ describe('DOM Utils', () => {
       element = document.createElement('div');
     });
 
-    it('does nothing if element is null', () => {
+    it('does not throw if element is null', () => {
       expect(() => toggleDisplay(null, true)).not.toThrow();
     });
 
-    it('shows element by clearing display style when show is true', () => {
-      element.style.display = 'none';
-
-      toggleDisplay(element, true);
-
-      expect(element.style.display).toBe('');
-    });
-
-    it('hides element by setting display to none when show is false', () => {
-      toggleDisplay(element, false);
-
-      expect(element.style.display).toBe('none');
-    });
-
-    it.each(['hidden', 'gl-hidden', '!gl-hidden', 'hide'])(
-      'removes "%s" class when showing element',
-      (className) => {
-        element.classList.add(className);
+    describe('when show is true', () => {
+      beforeEach(() => {
+        element.style.display = 'none';
 
         toggleDisplay(element, true);
+      });
 
-        expect(element.classList.contains(className)).toBe(false);
+      it('shows element by clearing display style', () => {
+        expect(element.style.display).toBe('');
+      });
+    });
+
+    describe.each(['hidden', 'gl-hidden', '!gl-hidden', 'hide'])(
+      'when showing an element with the "%s" class',
+      (className) => {
+        beforeEach(() => {
+          element.classList.add(className);
+
+          toggleDisplay(element, true);
+        });
+
+        it('removes the class', () => {
+          expect(element.classList.contains(className)).toBe(false);
+        });
       },
     );
 
-    it('does not add hidden classes when hiding element', () => {
-      toggleDisplay(element, false);
+    describe('when hiding element', () => {
+      beforeEach(() => {
+        toggleDisplay(element, false);
+      });
 
-      expect(element.classList.contains('hidden')).toBe(false);
-      expect(element.classList.contains('gl-hidden')).toBe(false);
-      expect(element.classList.contains('!gl-hidden')).toBe(false);
-      expect(element.classList.contains('hide')).toBe(false);
+      it('sets display to none', () => {
+        expect(element.style.display).toBe('none');
+      });
+
+      it('does not add hidden classes', () => {
+        expect(element.classList.contains('hidden')).toBe(false);
+        expect(element.classList.contains('gl-hidden')).toBe(false);
+        expect(element.classList.contains('!gl-hidden')).toBe(false);
+        expect(element.classList.contains('hide')).toBe(false);
+      });
     });
   });
 

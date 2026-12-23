@@ -87,6 +87,24 @@ RSpec.describe Issuable::CommonSystemNotesService, feature_category: :team_plann
       end
     end
 
+    context 'when issuable is a project-level issue' do
+      let(:issuable) { create(:issue, project: project) }
+
+      subject(:execute_service) do
+        described_class.new(project: project, current_user: user).execute(issuable, old_labels: [])
+      end
+
+      before do
+        issuable.update!(start_date: Date.current)
+      end
+
+      it 'only creates the start date or due date system note', :aggregate_failures do
+        expect { execute_service }.to change { Note.count }.from(0).to(1)
+
+        expect(Note.last.system_note_metadata.action).to eq('start_date_or_due_date')
+      end
+    end
+
     it_behaves_like 'issuable iteration changed'
   end
 

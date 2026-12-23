@@ -3,29 +3,28 @@
 module DuoChatPanel
   class ChatComponent < ViewComponent::Base
     include SafeFormatHelper
-    # TODO: Migrate to accept a DuoChatPanel::Container, replacing DuoChatHelper https://gitlab.com/gitlab-org/gitlab/-/work_items/596322
-    include DuoChatPanel::DuoChatHelper
+    include DuoChatPanel::PanelCommon
     include DuoChatPanel::PanelAutoExpand
+    include DuoChatPanel::MfeData
     include ::Gitlab::Utils::StrongMemoize
 
     VALID_DUO_ADD_ONS = %w[duo_enterprise duo_pro duo_core].freeze
 
-    def initialize(user:, project:, group:, controller_name: nil)
+    def initialize(container:, user:)
+      @container = container
       @user = user
-      @project = project
-      @group = group
-      @controller_name = controller_name
     end
 
     private
 
-    attr_reader :user, :project, :group, :controller_name
+    attr_reader :container, :user
 
     def data
-      scope_data
+      { testid: 'duo-chat-panel-chat' }
+        .merge(scope_data)
         .merge(duo_chat_data)
         .merge(chat_feature_data)
-        .merge(subscription_status_data(duo_scope[:namespace], duo_scope[:project]))
+        .merge(subscription_status_data)
         .merge(billing_attributes)
         .merge(free_addon_data)
         .merge(hand_raise_lead_data)
@@ -37,18 +36,34 @@ module DuoChatPanel
       helpers.hand_raise_modal_dataset(governing_namespace).transform_keys { |key| :"hand_raise_lead_#{key}" }
     end
 
-    # TODO: Replace with Container#frontend_data https://gitlab.com/gitlab-org/gitlab/-/work_items/596322
     def scope_data
       {
         user_id: user.to_global_id,
-        project_id: (duo_scope[:project].to_global_id if duo_scope[:project]&.persisted?),
-        project_path: (duo_scope[:project].full_path if duo_scope[:project]&.persisted?),
-        namespace_id: (duo_scope[:namespace].to_global_id if duo_scope[:namespace]&.persisted?),
-        root_namespace_id: (container.root_ancestor.to_global_id if container&.persisted?),
+        project_id: container.project_id,
+        project_path: container.project_path,
+        namespace_id: container.namespace_id,
+        root_namespace_id: container.root_namespace_id,
+        default_namespace_governs: default_namespace_governs?.to_s,
         resource_id: ::Gitlab::ApplicationContext.current_context_attribute(:ai_resource).presence,
-        metadata: ::Gitlab::DuoWorkflow::Client.metadata(user, namespace: container&.root_ancestor,
-          project: duo_scope[:project]&.persisted? ? duo_scope[:project] : nil).to_json
+        metadata: duo_workflow_metadata
+      }.merge(governing_namespace_data)
+    end
+
+    def governing_namespace_data
+      return {} unless saas? && governing_namespace
+
+      {
+        governing_namespace_path: governing_namespace.full_path,
+        governing_namespace_name: governing_namespace.name
       }
+    end
+
+    def duo_workflow_metadata
+      ::Gitlab::DuoWorkflow::Client.metadata(
+        user,
+        namespace: container.root_ancestor,
+        project: container.project
+      ).to_json
     end
 
     def duo_chat_data
@@ -61,20 +76,37 @@ module DuoChatPanel
         chat_disabled_reason: duo_chat.chat_disabled_reason.to_s,
         credits_available: credits_available_for_panel.to_s,
         default_namespace_selected: duo_chat.default_duo_namespace_check_passes?.to_s,
-        agentic_unavailable_message: agentic_unavailable_message(container, is_agentic_available),
-        duo_agent_platform_enabled: duo_agent_platform_enabled?.to_s
+        agentic_unavailable_message: agentic_unavailable_message(is_agentic_available),
+        duo_agent_platform_enabled: duo_agent_platform_enabled?.to_s,
+        web_search_allowed_for_group: web_search_allowed_for_group?.to_s,
+        web_search_requestable: web_search_requestable?.to_s,
+        file_attachments_allowed: ::Ai::FileAttachments.allowed?(container.root_ancestor, user: user).to_s
       }
     end
 
     def duo_agent_platform_enabled?
-      ::Ai::DuoWorkflow.duo_agent_platform_available?(container)
+      ::Ai::DuoWorkflow.duo_agent_platform_available?(container.record)
+    end
+
+    def web_search_allowed_for_group?
+      ::Ai::DuoWorkflow.web_search_allowed?(container.record)
+    end
+
+    # Whether the user has someone to ask to allow web search. On GitLab.com only a top-level
+    # group can, so the user must be a member of this project or group under one.
+    def web_search_requestable?
+      return true unless saas?
+      return false unless container.root_ancestor.is_a?(::Group)
+
+      record = container.record
+      record.is_a?(::Project) ? record.team.member?(user) : record.member?(user)
     end
 
     # Skip the credits check (which hits the customers portal) when the
     # subscription is expired - the panel will render the cancelled empty state
     # and credit availability is irrelevant.
     def credits_available_for_panel
-      return false if subscription_expired?(duo_scope[:namespace], duo_scope[:project])
+      return false if subscription_expired?(container.record)
 
       duo_chat.credits_available?
     end
@@ -83,42 +115,37 @@ module DuoChatPanel
       {
         force_agentic_mode_for_core_duo_users: force_agentic_mode_for_core_duo_users?.to_s,
         chat_title: chat_title,
-        duo_settings_path: duo_disabled_admin_settings_path(container, duo_scope[:default_namespace_applied]),
-        preferences_path: helpers.profile_preferences_path(anchor: 'user_duo_default_namespace_id'),
-        expanded: ('true' if helpers.ai_panel_expanded?),
-        explore_ai_catalog_path: (helpers.explore_ai_catalog_path if ai_catalog_available?),
+        duo_settings_path: duo_disabled_admin_settings_path,
+        preferences_path: ::Gitlab::Routing.url_helpers.profile_preferences_path(anchor: 'duo'),
+        explore_ai_catalog_path: (::Gitlab::Routing.url_helpers.explore_ai_catalog_path if ai_catalog_available?),
         auto_expand: should_auto_expand_panel?(user, 'duo_panel_auto_expanded').to_s
-      }
+      }.merge(mfe_data)
     end
 
     def ai_catalog_available?
       Ability.allowed?(user, :read_ai_catalog)
     end
 
-    # TODO: Refactor to accept a Container https://gitlab.com/gitlab-org/gitlab/-/work_items/596322
     def duo_chat
-      @duo_chat ||= ::Gitlab::Llm::DuoChat.new(
-        user: user, container: container,
-        project: duo_scope[:project], group: duo_scope[:namespace]
-      )
+      @duo_chat ||= ::Gitlab::Llm::DuoChat.new(user: user, container: container.record)
     end
 
-    def subscription_status_data(group, project)
+    def subscription_status_data
       if saas?
-        saas_subscription_status(group, project)
+        saas_subscription_status
       else
         self_managed_subscription_status
       end
     end
 
-    def saas_subscription_status(group, project)
-      namespace = (group || project)&.root_ancestor
+    def saas_subscription_status
+      namespace = container.root_ancestor
       return { trial_active: nil, subscription_active: nil, subscription_expired: 'false' } unless namespace
 
       {
         trial_active: namespace.trial_active?.to_s,
         subscription_active: GitlabSubscriptions.active?(namespace).to_s,
-        subscription_expired: saas_subscription_expired?(group, project).to_s
+        subscription_expired: saas_subscription_expired?(container.record).to_s
       }
     end
 
@@ -144,9 +171,17 @@ module DuoChatPanel
     end
 
     def governing_namespace
-      user.governing_namespace(container)
+      ::Ai::UserAuthorizer.for(user).governing_namespace(container.record)
     end
     strong_memoize_attr :governing_namespace
+
+    # On GitLab.com, the page's top-level group decides agent availability only when the user
+    # has GitLab Duo access there. Otherwise the default GitLab Duo namespace decides.
+    def default_namespace_governs?
+      return false unless saas?
+
+      container.default_namespace_applied? || governing_namespace != container.root_ancestor
+    end
 
     def can_buy?
       if saas?
@@ -171,9 +206,10 @@ module DuoChatPanel
       return ::Gitlab::Routing.url_helpers.subscription_portal_url if trial?
 
       if saas?
-        helpers.group_settings_gitlab_credits_dashboard_index_path(governing_namespace)
+        ::GitlabSubscriptions::OrganizationCreditsDashboard.path_for(governing_namespace, user) ||
+          ::Gitlab::Routing.url_helpers.group_settings_gitlab_credits_dashboard_index_path(governing_namespace)
       else
-        helpers.admin_gitlab_credits_dashboard_index_path
+        ::Gitlab::Routing.url_helpers.admin_gitlab_credits_dashboard_index_path
       end
     end
 
@@ -190,7 +226,7 @@ module DuoChatPanel
     def tier_upgrade_path
       return unless saas? && governing_namespace
 
-      helpers.upgrade_base_plan_subscriptions_path(namespace_id: governing_namespace.id)
+      ::Gitlab::Routing.url_helpers.upgrade_base_plan_subscriptions_path(namespace_id: governing_namespace.id)
     end
 
     def purchase_credits_path_for_self_managed
@@ -204,21 +240,21 @@ module DuoChatPanel
     end
 
     # rubocop:disable Layout/LineLength -- i18n
-    def agentic_unavailable_message(container, is_agentic_available)
+    def agentic_unavailable_message(is_agentic_available)
       return if is_agentic_available
 
       response = user.allowed_to_use(
         :agentic_chat,
         unit_primitive_name: :duo_chat,
-        root_namespace: container&.root_ancestor
+        root_namespace: container.root_ancestor
       )
 
-      return unless response.allowed? && container.nil? && VALID_DUO_ADD_ONS.include?(response.enablement_type)
+      return unless response.allowed? && container.record.nil? && VALID_DUO_ADD_ONS.include?(response.enablement_type)
 
-      preferences_url = '/-/profile/preferences#user_duo_default_namespace_id'
+      preferences_url = ::Gitlab::Routing.url_helpers.profile_preferences_path(anchor: 'duo')
       preferences_link = helpers.link_to('', preferences_url)
       safe_format(
-        s_('DuoChat|Duo Agentic Chat is not available at the moment in this page. To work with Duo Agentic Chat in pages outside the scope of a project please select a %{strong_start}Default GitLab Duo namespace%{strong_end} in your %{preferences_link_start}User Profile Preferences%{preferences_link_end}.'),
+        s_('DuoChat|GitLab Duo Agentic Chat is not available on this page. To use GitLab Duo Agentic Chat outside a project, select a %{strong_start}default group for GitLab Duo%{strong_end} in your %{preferences_link_start}preferences%{preferences_link_end}.'),
         tag_pair(helpers.content_tag(:strong, ''), :strong_start, :strong_end).merge(
           tag_pair(preferences_link, :preferences_link_start, :preferences_link_end)
         )
@@ -240,8 +276,6 @@ module DuoChatPanel
     end
 
     def force_agentic_mode_for_core_duo_users?
-      return false unless ::Feature.enabled?(:no_duo_classic_for_duo_core_users, user)
-
       duo_chat_authorization_response.allowed? &&
         duo_chat_authorization_response.enablement_type == "duo_core"
     end
@@ -255,26 +289,21 @@ module DuoChatPanel
       ::Ai::AmazonQ.enabled? ? _('GitLab Duo Chat with Amazon Q') : _('GitLab Duo Chat')
     end
 
-    def duo_disabled_admin_settings_path(container, default_namespace_applied)
-      return unless container && !default_namespace_applied
+    def duo_disabled_admin_settings_path
+      return unless container.record && !container.default_namespace_applied?
 
-      response = ::Gitlab::Llm::Chain::Utils::ChatAuthorizer.container(container: container, user: user)
+      response = ::Gitlab::Llm::Chain::Utils::ChatAuthorizer.container(container: container.record, user: user)
       return if response.allowed?
 
-      duo_settings_path_for(container)
+      duo_settings_path_for
     end
 
-    # TODO: Replace with Container#project? https://gitlab.com/gitlab-org/gitlab/-/work_items/596322
-    def duo_settings_path_for(container)
-      if container.is_a?(Project)
-        return unless Ability.allowed?(user, :admin_project, container)
+    # TODO: Consolidate with Container#admin_duo_settings_path, which applies the same persistence,
+    # scope and permission checks https://gitlab.com/gitlab-org/gitlab/-/work_items/596322
+    def duo_settings_path_for
+      return unless container.user_can_admin?(user)
 
-        helpers.edit_project_path(container, anchor: 'js-gitlab-duo-settings')
-      else
-        return unless Ability.allowed?(user, :admin_group, container)
-
-        container.duo_settings_path
-      end
+      container.duo_settings_path
     end
   end
 end

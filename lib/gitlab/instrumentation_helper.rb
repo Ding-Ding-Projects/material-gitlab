@@ -16,6 +16,10 @@ module Gitlab
       instrument_redis(payload)
       instrument_elasticsearch(payload)
       instrument_zoekt(payload)
+      instrument_openbao(payload)
+      instrument_click_house(payload)
+      instrument_topology_service(payload)
+      instrument_iam_service(payload)
       instrument_throttle(payload)
       instrument_active_record(payload)
       instrument_external_http(payload)
@@ -28,10 +32,12 @@ module Gitlab
       instrument_worker_id(payload)
       instrument_uploads(payload)
       instrument_rate_limiting_gates(payload)
+      instrument_rate_limit_state(payload)
       instrument_global_search_api(payload)
       instrument_ldap(payload)
       instrument_exclusive_lock(payload)
       instrument_gvl(payload)
+      instrument_authz(payload)
     end
 
     def instrument_gitaly(payload)
@@ -73,6 +79,29 @@ module Gitlab
 
       payload[:zoekt_calls] = zoekt_calls
       payload[:zoekt_duration_s] = Gitlab::Instrumentation::Zoekt.query_time
+    end
+
+    def instrument_openbao(payload)
+      # OpenBao is only reachable from EE, but nothing the instrumentation
+      # touches lives in EE.
+      openbao_calls = Gitlab::Instrumentation::Openbao.get_request_count
+
+      return if openbao_calls == 0
+
+      payload[:openbao_calls] = openbao_calls
+      payload[:openbao_duration_s] = Gitlab::Instrumentation::Openbao.query_time
+    end
+
+    def instrument_click_house(payload)
+      payload.merge!(::Gitlab::Metrics::Subscribers::ClickHouse.payload)
+    end
+
+    def instrument_topology_service(payload)
+      payload.merge!(::Gitlab::Instrumentation::TopologyService.payload)
+    end
+
+    def instrument_iam_service(payload)
+      payload.merge!(::Gitlab::Instrumentation::IamService.payload)
     end
 
     def instrument_external_http(payload)
@@ -136,6 +165,12 @@ module Gitlab
       payload.merge!(::Gitlab::Instrumentation::RateLimitingGates.payload)
     end
 
+    # Empty when no limiter reported a rule, so a request that matched nothing
+    # keeps the line it has today.
+    def instrument_rate_limit_state(payload)
+      payload.merge!(::Gitlab::Instrumentation::RateLimitState.payload)
+    end
+
     def instrument_global_search_api(payload)
       payload.merge!(::Gitlab::Instrumentation::GlobalSearchApi.payload)
     end
@@ -156,6 +191,10 @@ module Gitlab
       payload.merge!(Gitlab::Instrumentation::ExclusiveLock.payload)
     end
 
+    def instrument_authz(payload)
+      payload.merge!(::Gitlab::Instrumentation::Authz.payload)
+    end
+
     def instrument_middleware_path_traversal_check(payload)
       duration = ::Gitlab::Instrumentation::Middleware::PathTraversalCheck.duration
 
@@ -166,13 +205,11 @@ module Gitlab
 
     def instrument_gvl(payload)
       context = Gitlab::RequestContext.instance
-      return unless context.gvl_local_timer_start && context.gvl_global_timer_start
-      return unless GVLTools::LocalTimer.enabled? && GVLTools::GlobalTimer.enabled?
+      return unless context.gvl_local_timer_start
+      return unless GVLTools::LocalTimer.enabled?
 
       payload[:gvl_thread_wait_s] =
         (GVLTools::LocalTimer.monotonic_time - context.gvl_local_timer_start) / 1_000_000_000.0
-      payload[:gvl_process_wait_s] =
-        (GVLTools::GlobalTimer.monotonic_time - context.gvl_global_timer_start) / 1_000_000_000.0
     end
 
     # Returns the total queuing duration for a Sidekiq job in seconds, as a float, if the
@@ -247,7 +284,37 @@ module Gitlab
       round_elapsed_time(scheduled_at_time, enqueued_at_time)
     end
 
-    def self.round_elapsed_time(start, end_time = Time.now)
+    # Returns the time elapsed since the root of the job's call chain started in seconds, as a float,
+    # if the `meta.root_started_at` field propagated through the context is available.
+    #
+    # * If the job doesn't contain the field, returns nil
+    # * If the job contains an invalid value, returns nil
+    # * If the root started in the future, returns 0
+    # @param [Hash] job a Sidekiq job, represented as a hash
+    def self.correlation_duration_for_job(job)
+      started_at = convert_to_time(job[Labkit::Context.log_key(:root_started_at)])
+      return unless started_at
+
+      round_elapsed_time(started_at)
+    end
+
+    # Returns the start of the job's call chain from the `meta.root_started_at` field as a Unix
+    # timestamp, or nil when the field is missing or not a positive number.
+    def self.root_started_at_for_job(job)
+      started_at = job[Labkit::Context.log_key(:root_started_at)]
+
+      started_at if started_at.is_a?(Numeric) && started_at > 0
+    end
+
+    # Returns the depth of the job in its call chain from the `meta.correlation_depth` field, or nil
+    # when the field is missing or not a positive integer.
+    def self.correlation_depth_for_job(job)
+      depth = job[Labkit::Context.log_key(:correlation_depth)]
+
+      depth if depth.is_a?(Integer) && depth > 0
+    end
+
+    def self.round_elapsed_time(start, end_time = Time.current)
       # It's possible that if there is clock-skew between two nodes this
       # value may be less than zero. In that event, we record the value
       # as zero.
@@ -270,7 +337,7 @@ module Gitlab
       return time_value if time_value.is_a?(Time)
       return Time.iso8601(time_value) if time_value.is_a?(String)
 
-      Time.at(time_value) if time_value.is_a?(Numeric) && time_value > 0
+      Time.zone.at(time_value) if time_value.is_a?(Numeric) && time_value > 0
     rescue ArgumentError
       # Swallow invalid dates. Better to loose some observability
       # than bring all background processing down because of a date

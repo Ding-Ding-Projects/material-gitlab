@@ -16,7 +16,7 @@ describe('import_projects utils', () => {
   };
 
   describe('isProjectImportable', () => {
-    it.each`
+    describe.each`
       status                 | result
       ${STATUSES.FINISHED}   | ${false}
       ${STATUSES.FAILED}     | ${true}
@@ -24,13 +24,15 @@ describe('import_projects utils', () => {
       ${STATUSES.STARTED}    | ${false}
       ${STATUSES.NONE}       | ${true}
       ${STATUSES.SCHEDULING} | ${false}
-    `('returns $result when project is compatible and status is $status', ({ status, result }) => {
-      expect(
-        isProjectImportable({
-          ...COMPATIBLE_PROJECT,
-          importedProject: { importStatus: status },
-        }),
-      ).toBe(result);
+    `('when project is compatible and status is $status', ({ status, result }) => {
+      it('returns the expected result', () => {
+        expect(
+          isProjectImportable({
+            ...COMPATIBLE_PROJECT,
+            importedProject: { importStatus: status },
+          }),
+        ).toBe(result);
+      });
     });
 
     it('returns true if import status is not defined', () => {
@@ -53,13 +55,15 @@ describe('import_projects utils', () => {
   });
 
   describe('getImportStatus', () => {
-    it('returns actual status when project status is provided', () => {
-      expect(
-        getImportStatus({
-          ...COMPATIBLE_PROJECT,
-          importedProject: { importStatus: STATUSES.FINISHED },
-        }),
-      ).toBe(STATUSES.FINISHED);
+    describe('when project status is provided', () => {
+      it('returns actual status', () => {
+        expect(
+          getImportStatus({
+            ...COMPATIBLE_PROJECT,
+            importedProject: { importStatus: STATUSES.FINISHED },
+          }),
+        ).toBe(STATUSES.FINISHED);
+      });
     });
 
     it('returns NONE as status if import status is not provided', () => {

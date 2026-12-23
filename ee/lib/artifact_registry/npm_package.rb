@@ -1,25 +1,13 @@
 # frozen_string_literal: true
 
 module ArtifactRegistry
-  class NpmPackage
-    def initialize(attributes = {})
-      @attributes = attributes || {}
-    end
+  class NpmPackage < ValueObject
+    include TimeCoercion
 
-    def id
-      @attributes['id']
-    end
+    expose_attribute :id, :name, :scope, :versions_count
 
-    def name
-      @attributes['name']
-    end
-
-    def scope
-      @attributes['scope']
-    end
-
-    def versions_count
-      @attributes['versions_count']
+    def last_downloaded_at
+      parse_time(@attributes['last_downloaded_at'])
     end
   end
 end

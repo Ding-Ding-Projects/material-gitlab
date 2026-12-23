@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Container Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: One-step import
 description: Enable the container registry metadata database in one step.
 ---
@@ -19,8 +19,9 @@ simpler operation compared to the three-step import method.
 ## One-step import
 
 > [!warning]
-> The registry must be shut down or remain in `read-only` mode during the import.
+> The registry must remain in `read-only` mode during the import.
 > Otherwise, data written during the import becomes inaccessible or leads to inconsistencies.
+> If you stop the registry instead, the step to apply database migrations can start it again, and the registry then accepts pushes during the import.
 
 {{< tabs >}}
 
@@ -37,7 +38,7 @@ simpler operation compared to the three-step import method.
 1. Ensure the registry is set to `read-only` mode.
 
    Edit your `/etc/gitlab/gitlab.rb` and add the `maintenance` section to the `registry['storage']` configuration.
-   For example, for a `gcs` backend registry using a `gs://my-company-container-registry` bucket,
+   For example, for a `gcs`-backed registry using a `gs://my-company-container-registry` bucket,
    the configuration could be:
 
    ```ruby
@@ -103,7 +104,7 @@ simpler operation compared to the three-step import method.
 1. Ensure the registry is set to `read-only` mode.
 
    Edit your `/etc/gitlab/gitlab.rb` and add the `maintenance` section to the `registry['storage']` configuration.
-   For example, for a `gcs` backend registry using a `gs://my-company-container-registry` bucket,
+   For example, for a `gcs`-backed registry using a `gs://my-company-container-registry` bucket,
    the configuration could be:
 
    ```ruby
@@ -182,7 +183,7 @@ Prerequisites:
 1. Ensure the registry is set to `read-only` mode.
 
    Edit your `/etc/gitlab/gitlab.rb` and add the `maintenance` section to the `registry['storage']` configuration.
-   For example, for a `gcs` backed registry using a `gs://my-company-container-registry` bucket,
+   For example, for a `gcs`-backed registry using a `gs://my-company-container-registry` bucket,
    the configuration could be:
 
    ```ruby

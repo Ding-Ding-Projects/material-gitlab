@@ -11,6 +11,115 @@ RSpec.describe API::Mcp::Base, feature_category: :mcp_server do
   end
 
   describe 'POST /mcp' do
+    valid_read_only_headers = {
+      nil => false,
+      'true' => true,
+      'TRUE' => true,
+      ' TrUe ' => true,
+      'false' => false,
+      'FALSE' => false,
+      " \tFaLsE\t " => false
+    }
+    invalid_read_only_headers = ['', ' ', '1', 'yes', 'on', 'true,false', 'tru']
+
+    {
+      'tools/list' => 'tools_list',
+      'tools/call' => 'tools_call'
+    }.each do |method_name, tool_log_event|
+      context "with the read-only header on #{method_name}" do
+        let(:logger) { instance_spy(Gitlab::Mcp::Logger) }
+        let(:request_params) do
+          { jsonrpc: '2.0', method: method_name, id: 'read-only-header',
+            params: { name: 'get_mcp_server_version', arguments: {} } }
+        end
+
+        before do
+          allow(Gitlab::Mcp::Logger).to receive(:build).and_return(logger)
+        end
+
+        valid_read_only_headers.each do |value, expected_read_only|
+          context "with #{value.inspect} as the header" do
+            before do
+              headers = value.nil? ? {} : { 'X-Gitlab-Mcp-Server-Read-Only' => value }
+              post api('/mcp', user, oauth_access_token: access_token),
+                params: request_params, headers: headers, as: :json
+            end
+
+            it "applies #{expected_read_only} to the request", :aggregate_failures do
+              expect(response).to have_gitlab_http_status(:ok)
+              expect(json_response).not_to have_key('error')
+              expect(logger).to have_received(:conditional_info)
+                .with(user, hash_including(event_name: tool_log_event, read_only: expected_read_only.to_s))
+            end
+
+            case method_name
+            when 'tools/list'
+              it 'lists the server version tool' do
+                expect(json_response.dig('result', 'tools')).to include(
+                  a_hash_including('name' => 'get_mcp_server_version')
+                )
+              end
+            when 'tools/call'
+              it 'returns the server version', :aggregate_failures do
+                result = json_response.fetch('result')
+
+                expect(result['isError']).to be(false)
+                expect(result.dig('structuredContent', 'version')).to eq(Gitlab::VERSION)
+              end
+            end
+          end
+        end
+
+        invalid_read_only_headers.each do |value|
+          it "rejects #{value.inspect} without tracking or logging tool calls", :aggregate_failures do
+            expect do
+              post api('/mcp', user, oauth_access_token: access_token),
+                params: request_params, headers: { 'X-Gitlab-Mcp-Server-Read-Only' => value }, as: :json
+            end.not_to trigger_internal_events('list_mcp_tools', 'start_mcp_tool_call', 'finish_mcp_tool_call')
+
+            expect(response).to have_gitlab_http_status(:bad_request)
+            expect(json_response['id']).to eq('read-only-header')
+            expect(json_response.dig('error', 'code')).to eq(-32602)
+            expect(json_response.dig('error', 'data', 'params'))
+              .to eq('X-Gitlab-Mcp-Server-Read-Only must be true or false')
+            expect(logger).not_to have_received(:conditional_info)
+            expect(logger).not_to have_received(:info)
+          end
+        end
+      end
+    end
+
+    context 'with unknown MCP toolsets' do
+      let(:logger) { instance_spy(Gitlab::Mcp::Logger) }
+
+      before do
+        allow(Gitlab::Mcp::Logger).to receive(:build).and_return(logger)
+      end
+
+      it 'ignores an unknown toolset on tools/call', :aggregate_failures do
+        post api('/mcp', user, oauth_access_token: access_token),
+          params: { jsonrpc: '2.0', method: 'tools/call', id: 'toolsets-header',
+                    params: { name: 'get_mcp_server_version', arguments: {} } },
+          headers: { 'X-Gitlab-Enabled-Mcp-Server-Toolsets' => 'bogus' }, as: :json
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.dig('result', 'isError')).to be(false)
+        expect(logger).not_to have_received(:warn).with(
+          hash_including(message: 'Ignoring unknown MCP toolsets'))
+      end
+
+      it 'reports an unknown toolset before an invalid read-only header on tools/list' do
+        post api('/mcp', user, oauth_access_token: access_token),
+          params: { jsonrpc: '2.0', method: 'tools/list', id: 'toolsets-header' },
+          headers: { 'X-Gitlab-Enabled-Mcp-Server-Toolsets' => 'bogus', 'X-Gitlab-Mcp-Server-Read-Only' => 'yes' },
+          as: :json
+
+        expect(json_response.dig('error', 'data', 'params')).to start_with('Unknown toolsets: bogus.')
+        expect(logger).to have_received(:warn).with(
+          message: 'Ignoring unknown MCP toolsets', names: ['bogus']).once
+      end
+    end
+
     context 'when unauthenticated' do
       it 'returns authentication error' do
         post api('/mcp')
@@ -24,7 +133,7 @@ RSpec.describe API::Mcp::Base, feature_category: :mcp_server do
         metadata_url = "#{Gitlab.config.gitlab.url}/.well-known/oauth-protected-resource/api/v4/mcp"
         expect(response).to have_gitlab_http_status(:unauthorized)
         expect(response.headers['WWW-Authenticate'])
-          .to eq(%(Bearer realm="GitLab", resource_metadata="#{metadata_url}"))
+          .to eq(%(Bearer realm="GitLab", scope="mcp", resource_metadata="#{metadata_url}"))
       end
     end
 
@@ -34,7 +143,7 @@ RSpec.describe API::Mcp::Base, feature_category: :mcp_server do
           params: { jsonrpc: '2.0', method: 'initialize', id: '1', params: { protocolVersion: '2025-06-18' } }
 
         expect(response).to have_gitlab_http_status(:ok)
-        expect(Gitlab::Json.parse(response.body)).to eq({
+        expect(Gitlab::Json::SafeParser.parse(response.body)).to eq({
           "id" => "1",
           "jsonrpc" => "2.0",
           "result" => {
@@ -69,6 +178,183 @@ RSpec.describe API::Mcp::Base, feature_category: :mcp_server do
             params: { jsonrpc: '2.0', method: 'initialize', id: '1', params: { protocolVersion: '2025-06-18' } }
 
           expect(response).to have_gitlab_http_status(:forbidden)
+        end
+      end
+
+      context 'when signed in through the session, with no token' do
+        before do
+          sign_in(user)
+          # sign_in's one-shot login skips /api/v4/mcp (ee/spec/spec_helper.rb), so another request starts the session.
+          get api('/version')
+        end
+
+        it 'refuses the request as insufficient_scope', :aggregate_failures do
+          post api('/mcp'),
+            params: { jsonrpc: '2.0', method: 'initialize', id: '1', params: { protocolVersion: '2025-06-18' } }
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+          expect(json_response['error']).to eq('insufficient_scope')
+        end
+      end
+
+      context 'when the token is refused' do
+        let(:initialize_params) do
+          { jsonrpc: '2.0', method: 'initialize', id: '1', params: { protocolVersion: '2025-06-18' } }
+        end
+
+        let(:metadata_url) { "#{Gitlab.config.gitlab.url}/.well-known/oauth-protected-resource/api/v4/mcp" }
+
+        def challenge(error, error_description, scope: 'mcp')
+          %(Bearer realm="GitLab", error="#{error}", error_description="#{error_description}", ) +
+            %(scope="#{scope}", resource_metadata="#{metadata_url}")
+        end
+
+        context 'with a token whose scopes do not cover the request' do
+          let(:read_user_token) { create(:oauth_access_token, user: user, scopes: [:read_user]) }
+
+          it 'answers with the challenge of the 401, naming the mcp scope in it and the body', :aggregate_failures do
+            post api('/mcp', oauth_access_token: read_user_token), params: initialize_params
+
+            expect(response).to have_gitlab_http_status(:forbidden)
+            expect(json_response['error']).to eq('insufficient_scope')
+            expect(json_response['scope']).to eq('mcp')
+            expect(response.headers['WWW-Authenticate']).to eq(
+              challenge('insufficient_scope',
+                'The request requires higher privileges than provided by the access token.')
+            )
+          end
+        end
+
+        context 'with a token that has api and not mcp' do
+          let(:api_token) { create(:oauth_access_token, user: user, scopes: [:api]) }
+
+          it 'answers with the challenge of the 401, naming the mcp scope in it and the body', :aggregate_failures do
+            post api('/mcp', oauth_access_token: api_token), params: initialize_params
+
+            expect(response).to have_gitlab_http_status(:forbidden)
+            expect(json_response['error']).to eq('insufficient_scope')
+            expect(json_response['scope']).to eq('mcp')
+            expect(response.headers['WWW-Authenticate']).to eq(
+              challenge('insufficient_scope',
+                'The request requires higher privileges than provided by the access token.')
+            )
+          end
+
+          it 'logs the refusal as insufficient_scope, as the API guard does' do
+            expect(API::API::LOG_FORMATTER).to receive(:call) do |_severity, _datetime, _, data|
+              expect(data.stringify_keys).to include(
+                'meta.auth_fail_reason' => 'insufficient_scope',
+                'meta.auth_fail_token_id' => "OauthAccessToken/#{api_token.id}",
+                'meta.auth_fail_requested_scopes' => 'mcp',
+                'route' => '/api/:version/mcp'
+              )
+            end
+
+            post api('/mcp', oauth_access_token: api_token), params: initialize_params
+          end
+        end
+
+        context 'with a token that sudo needs another scope for' do
+          let_it_be(:admin) { create(:admin) }
+          let_it_be(:mcp_pat) { create(:personal_access_token, user: admin, scopes: [:mcp]) }
+
+          it 'names the sudo scope in the challenge and the body', :enable_admin_mode, :aggregate_failures do
+            post api('/mcp', personal_access_token: mcp_pat), params: initialize_params,
+              headers: { 'Sudo' => user.username }
+
+            expect(response).to have_gitlab_http_status(:forbidden)
+            expect(json_response['scope']).to eq('sudo')
+            expect(response.headers['WWW-Authenticate']).to eq(
+              challenge('insufficient_scope',
+                'The request requires higher privileges than provided by the access token.', scope: 'sudo')
+            )
+          end
+        end
+
+        context 'with a revoked token' do
+          let(:revoked_pat) { create(:personal_access_token, :revoked, user: user, scopes: [:mcp]) }
+
+          it 'answers with the challenge of the 401, adding the error', :aggregate_failures do
+            post api('/mcp', personal_access_token: revoked_pat), params: initialize_params
+
+            expect(response).to have_gitlab_http_status(:unauthorized)
+            expect(json_response['error']).to eq('invalid_token')
+            expect(response.headers['WWW-Authenticate']).to eq(
+              challenge('invalid_token', 'Token was revoked. You have to re-authorize from the user.')
+            )
+          end
+        end
+
+        context 'with an expired token' do
+          let(:expired_pat) { create(:personal_access_token, :expired, user: user, scopes: [:mcp]) }
+
+          it 'answers with the challenge of the 401, adding the error' do
+            post api('/mcp', personal_access_token: expired_pat), params: initialize_params
+
+            expect(response.headers['WWW-Authenticate']).to eq(
+              challenge('invalid_token', 'Token is expired. You can either do re-authorization or token refresh.')
+            )
+          end
+        end
+
+        context 'with an impersonation token while impersonation is disabled' do
+          let(:impersonation_pat) { create(:personal_access_token, :impersonation, user: user, scopes: [:mcp]) }
+
+          before do
+            stub_config_setting(impersonation_enabled: false)
+          end
+
+          it 'answers with the challenge of the 401, adding the error' do
+            post api('/mcp', personal_access_token: impersonation_pat), params: initialize_params
+
+            expect(response.headers['WWW-Authenticate']).to eq(
+              challenge('invalid_token', 'Token is an impersonation token but impersonation was disabled.')
+            )
+          end
+        end
+
+        context 'with a token GitLab does not know' do
+          it 'answers with the challenge of the 401, adding the error', :aggregate_failures do
+            post api('/mcp'), params: initialize_params,
+              headers: { 'Authorization' => 'Bearer glpat-notarealtokenatall0000' }
+
+            expect(response).to have_gitlab_http_status(:unauthorized)
+            expect(json_response).to eq('error' => 'invalid_token', 'error_description' => 'Bad Access Token.')
+            expect(response.headers['WWW-Authenticate']).to eq(challenge('invalid_token', 'Bad Access Token.'))
+          end
+
+          it 'answers the same to one without a token prefix, sent in the PRIVATE-TOKEN header' do
+            post api('/mcp'), params: initialize_params, headers: { 'PRIVATE-TOKEN' => 'notarealtokenatall0000' }
+
+            expect(response.headers['WWW-Authenticate']).to eq(challenge('invalid_token', 'Bad Access Token.'))
+          end
+
+          context 'when the api_invalid_token_for_unknown_token feature flag is disabled' do
+            before do
+              stub_feature_flags(api_invalid_token_for_unknown_token: false)
+            end
+
+            it 'answers the same', :aggregate_failures do
+              post api('/mcp'), params: initialize_params,
+                headers: { 'Authorization' => 'Bearer glpat-notarealtokenatall0000' }
+
+              expect(response).to have_gitlab_http_status(:unauthorized)
+              expect(json_response).to eq('error' => 'invalid_token', 'error_description' => 'Bad Access Token.')
+              expect(response.headers['WWW-Authenticate']).to eq(challenge('invalid_token', 'Bad Access Token.'))
+            end
+          end
+        end
+
+        context 'with a valid token in the PRIVATE-TOKEN header, which the endpoint does not read' do
+          let(:mcp_pat) { create(:personal_access_token, user: user, scopes: [:mcp]) }
+
+          it 'keeps the challenge without an error', :aggregate_failures do
+            post api('/mcp'), params: initialize_params, headers: { 'PRIVATE-TOKEN' => mcp_pat.token }
+
+            expect(response).to have_gitlab_http_status(:unauthorized)
+            expect(response.headers['WWW-Authenticate'])
+              .to eq(%(Bearer realm="GitLab", scope="mcp", resource_metadata="#{metadata_url}"))
+          end
         end
       end
 
@@ -113,6 +399,110 @@ RSpec.describe API::Mcp::Base, feature_category: :mcp_server do
           expect(json_response['error']['code']).to eq(-32600)
           expect(json_response['error']['data']['validations']).to include('jsonrpc does not have a valid value')
         end
+
+        it 'echoes the request id' do
+          post api('/mcp', user, oauth_access_token: access_token),
+            params: { jsonrpc: '1.0', method: 'initialize', id: '1' }
+
+          expect(json_response['id']).to eq('1')
+        end
+      end
+
+      context 'when params are invalid' do
+        it 'returns JSON-RPC Invalid params error that echoes the request id' do
+          post api('/mcp', user, oauth_access_token: access_token),
+            params: { jsonrpc: '2.0', method: 'initialize', id: 'abc-123',
+                      params: { protocolVersion: '1999-01-01' } }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['error']['code']).to eq(-32602)
+          expect(json_response['id']).to eq('abc-123')
+        end
+
+        it 'preserves an integer request id' do
+          post api('/mcp', user, oauth_access_token: access_token),
+            params: { jsonrpc: '2.0', method: 'initialize', id: 7,
+                      params: { protocolVersion: '1999-01-01' } }.to_json,
+            headers: { 'Content-Type' => 'application/json' }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['id']).to eq(7)
+        end
+      end
+
+      context 'when tools/call params are not an object' do
+        where(:request_params) do
+          [
+            { jsonrpc: '2.0', method: 'tools/call', id: '1', params: [] },
+            { jsonrpc: '2.0', method: 'tools/call', id: '1' }
+          ]
+        end
+
+        with_them do
+          it 'returns JSON-RPC Invalid params error', :aggregate_failures do
+            expect(API::Mcp::Handlers::CallTool).not_to receive(:new)
+
+            post api('/mcp', user, oauth_access_token: access_token),
+              params: request_params.to_json,
+              headers: { 'Content-Type' => 'application/json' }
+
+            expect(response).to have_gitlab_http_status(:bad_request)
+            expect(json_response['error']['code']).to eq(-32602)
+            expect(json_response['error']['message']).to eq('Invalid params')
+            expect(json_response.dig('error', 'data', 'params')).to eq('params must be an object')
+            expect(json_response['id']).to eq('1')
+          end
+        end
+      end
+
+      context 'when tools/call name is missing or not a string' do
+        where(:tool_params) { [{}, { name: 123 }] }
+
+        with_them do
+          it 'returns JSON-RPC Invalid params with a prefix header', :aggregate_failures do
+            post api('/mcp', user, oauth_access_token: access_token),
+              params: { jsonrpc: '2.0', method: 'tools/call', id: '1', params: tool_params },
+              headers: { 'X-Gitlab-Mcp-Server-Tool-Name-Prefix' => 'prefix' }, as: :json
+
+            expect(response).to have_gitlab_http_status(:bad_request)
+            expect(json_response.dig('error', 'code')).to eq(-32602)
+            expect(json_response.dig('error', 'data', 'params')).to eq('name must be a string')
+          end
+        end
+      end
+
+      context 'when tools/call arguments are not an object' do
+        where(:arguments) { [[[]], ['x']] }
+
+        with_them do
+          it 'returns JSON-RPC Invalid params', :aggregate_failures do
+            post api('/mcp', user, oauth_access_token: access_token),
+              params: { jsonrpc: '2.0', method: 'tools/call', id: '1',
+                        params: { name: 'get_mcp_server_version', arguments: arguments } }, as: :json
+
+            expect(response).to have_gitlab_http_status(:bad_request)
+            expect(json_response.dig('error', 'code')).to eq(-32602)
+            expect(json_response.dig('error', 'data', 'params')).to eq('arguments must be an object')
+          end
+        end
+      end
+
+      context 'when tools/call arguments are optional or an object' do
+        where(:tool_params) do
+          [{ name: 'get_mcp_server_version' },
+            { name: 'get_mcp_server_version', arguments: nil },
+            { name: 'get_mcp_server_version', arguments: {} }]
+        end
+
+        with_them do
+          it 'executes the tool', :aggregate_failures do
+            post api('/mcp', user, oauth_access_token: access_token),
+              params: { jsonrpc: '2.0', method: 'tools/call', id: '1', params: tool_params }, as: :json
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(json_response.dig('result', 'isError')).to be_falsey
+          end
+        end
       end
 
       context 'when required method param is missing' do
@@ -155,6 +545,81 @@ RSpec.describe API::Mcp::Base, feature_category: :mcp_server do
           expect(response).to have_gitlab_http_status(:accepted)
           expect(response.body).to be_empty
         end
+
+        it 'rejects initialize with Invalid Request and no id', :aggregate_failures do
+          post api('/mcp', user, oauth_access_token: access_token),
+            params: { jsonrpc: '2.0', method: 'initialize', params: { protocolVersion: '2025-06-18' } }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['error']['code']).to eq(-32600)
+          expect(json_response['error']['message']).to eq('Invalid Request')
+          expect(json_response).not_to have_key('id')
+        end
+
+        it 'rejects tools/call without dispatching a tool', :aggregate_failures do
+          expect(::Gitlab::Mcp::ClientInfo).not_to receive(:from_request)
+
+          post api('/mcp', user, oauth_access_token: access_token),
+            params: { jsonrpc: '2.0', method: 'tools/call', params: { name: 'get_mcp_server_version', arguments: {} } }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['error']['code']).to eq(-32600)
+          expect(json_response).not_to have_key('id')
+        end
+
+        it 'rejects tools/list and ping', :aggregate_failures do
+          %w[tools/list ping].each do |method|
+            post api('/mcp', user, oauth_access_token: access_token), params: { jsonrpc: '2.0', method: method }
+
+            expect(response).to have_gitlab_http_status(:bad_request)
+            expect(json_response['error']['code']).to eq(-32600)
+          end
+        end
+
+        it 'rejects an unknown non-notification method with Invalid Request rather than Method not found',
+          :aggregate_failures do
+          post api('/mcp', user, oauth_access_token: access_token),
+            params: { jsonrpc: '2.0', method: 'unknown/method' }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['error']['code']).to eq(-32600)
+          expect(json_response).not_to have_key('id')
+        end
+      end
+
+      context 'when notifications are sent without an id' do
+        %w[notifications/initialized notifications/cancelled].each do |method|
+          it "accepts #{method} with an empty body", :aggregate_failures do
+            post api('/mcp', user, oauth_access_token: access_token),
+              params: { jsonrpc: '2.0', method: method, params: { requestId: 1 } }.to_json,
+              headers: { 'Content-Type' => 'application/json' }
+
+            expect(response).to have_gitlab_http_status(:accepted)
+            expect(response.body).to be_empty
+          end
+        end
+      end
+
+      context 'when id param is an explicit null' do
+        it 'rejects notifications/initialized', :aggregate_failures do
+          post api('/mcp', user, oauth_access_token: access_token),
+            params: { jsonrpc: '2.0', method: 'notifications/initialized', id: nil }.to_json,
+            headers: { 'Content-Type' => 'application/json' }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['error']['code']).to eq(-32600)
+          expect(json_response['error']['data']['validations']).to include('id is empty')
+        end
+
+        it 'rejects a normal request', :aggregate_failures do
+          post api('/mcp', user, oauth_access_token: access_token),
+            params: { jsonrpc: '2.0', method: 'ping', id: nil }.to_json,
+            headers: { 'Content-Type' => 'application/json' }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['error']['code']).to eq(-32600)
+          expect(json_response['error']['data']['validations']).to include('id is empty')
+        end
       end
 
       context 'when id param is an integer' do
@@ -193,6 +658,17 @@ RSpec.describe API::Mcp::Base, feature_category: :mcp_server do
           expect(response).to have_gitlab_http_status(:bad_request)
           expect(json_response['error']['code']).to eq(-32600)
           expect(json_response['error']['data']['validations']).to include('id is invalid')
+          expect(json_response).not_to have_key('id')
+        end
+
+        it 'rejects a float id', :aggregate_failures do
+          post api('/mcp', user, oauth_access_token: access_token),
+            params: { jsonrpc: '2.0', method: 'ping', id: 1.5 }.to_json,
+            headers: { 'Content-Type' => 'application/json' }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['error']['code']).to eq(-32600)
+          expect(json_response).not_to have_key('id')
         end
       end
 
@@ -204,6 +680,213 @@ RSpec.describe API::Mcp::Base, feature_category: :mcp_server do
           expect(response).to have_gitlab_http_status(:not_found)
           expect(json_response['error']['code']).to eq(-32601)
           expect(json_response['error']['message']).to eq('Method not found')
+        end
+      end
+
+      context 'when a notification has no handler' do
+        it 'returns accepted with an empty body', :aggregate_failures do
+          post api('/mcp', user, oauth_access_token: access_token),
+            params: { jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 1 } }
+
+          expect(response).to have_gitlab_http_status(:accepted)
+          expect(response.body).to be_empty
+        end
+      end
+
+      context 'with a deferred initialize header' do
+        using RSpec::Parameterized::TableSyntax
+
+        let_it_be(:dap_token) { create(:oauth_access_token, user: user, scopes: [:mcp, :ai_workflows]) }
+
+        let(:protocol_version) { API::Mcp::Handlers::InitializeRequest::LATEST_HANDSHAKE_PROTOCOL_VERSION }
+        let(:initialize_params) do
+          { protocolVersion: protocol_version, clientInfo: { name: 'mcp-client', version: 'v1.0.0' } }
+        end
+
+        let(:header_value) { Base64.strict_encode64(initialize_params.to_json) }
+        let(:logger) { instance_spy(Gitlab::Mcp::Logger) }
+        let(:not_json) { Base64.strict_encode64('not json') }
+        let(:not_object) { Base64.strict_encode64('[]') }
+        let(:unsupported_version) { Base64.strict_encode64({ protocolVersion: '2020-01-01' }.to_json) }
+
+        before do
+          allow(Gitlab::Mcp::Logger).to receive(:build).and_return(logger)
+        end
+
+        def post_list_tools(headers = {}, token: dap_token)
+          post api('/mcp', user, oauth_access_token: token),
+            params: { jsonrpc: '2.0', method: 'tools/list', id: '1' },
+            headers: { 'User-Agent' => 'GitLab-Workhorse-Mcp-Client', **headers }
+        end
+
+        it 'tracks the initialize from the header and answers the request', :aggregate_failures do
+          expect { post_list_tools({ 'X-Gitlab-Mcp-Deferred-Initialize' => header_value }) }
+            .to trigger_internal_events('initialize_mcp_connection')
+            .with(
+              category: 'API::Mcp::Handlers::InitializeRequest',
+              user: user,
+              additional_properties: {
+                protocol_version: protocol_version,
+                mcp_client_name: 'GitLab-Workhorse-Mcp-Client',
+                declared_client_name: 'mcp-client',
+                declared_client_version: 'v1.0.0'
+              }
+            )
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['result']['tools']).to be_present
+          expect(logger).not_to have_received(:warn)
+        end
+
+        it 'tracks nothing and logs no warning without the header', :aggregate_failures do
+          expect { post_list_tools }.not_to trigger_internal_events('initialize_mcp_connection')
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(logger).not_to have_received(:warn)
+        end
+
+        where(:case_name, :value, :token, :reason) do
+          'a token without ai_workflows' | ref(:header_value)        | ref(:access_token) | 'missing_ai_workflows_scope'
+          'not base64'                   | '%%%'                     | ref(:dap_token)    | 'invalid_base64'
+          'not JSON'                     | ref(:not_json)            | ref(:dap_token)    | 'invalid_json'
+          'not a JSON object'            | ref(:not_object)          | ref(:dap_token)    | 'not_a_json_object'
+          'an unsupported version'       | ref(:unsupported_version) | ref(:dap_token)    | 'invalid_protocol_version'
+        end
+
+        with_them do
+          it 'answers the request, tracks nothing and logs why', :aggregate_failures do
+            expect { post_list_tools({ 'X-Gitlab-Mcp-Deferred-Initialize' => value }, token: token) }
+              .not_to trigger_internal_events('initialize_mcp_connection')
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(json_response['result']['tools']).to be_present
+            expect(logger).to have_received(:warn).with(
+              hash_including(
+                event_name: 'deferred_initialize_ignored', reason: reason, Labkit::Fields::GL_USER_ID => user.id
+              )
+            )
+          end
+        end
+      end
+    end
+
+    describe 'per-request _meta' do
+      let(:version_key) { API::Helpers::Mcp::RequestMeta::PROTOCOL_VERSION_KEY }
+      let(:capabilities_key) { API::Helpers::Mcp::RequestMeta::CLIENT_CAPABILITIES_KEY }
+      let(:supported_versions) { API::Mcp::Handlers::InitializeRequest::SUPPORTED_PROTOCOL_VERSIONS }
+
+      def post_ping(rpc_params = nil, id: 1)
+        body = { jsonrpc: '2.0', method: 'ping', id: id }
+        body[:params] = rpc_params unless rpc_params.nil?
+
+        post api('/mcp', user, oauth_access_token: access_token), params: body.to_json,
+          headers: { 'Content-Type' => 'application/json' }
+      end
+
+      it 'accepts a notification without client capabilities' do
+        post api('/mcp', user, oauth_access_token: access_token),
+          params: { jsonrpc: '2.0', method: 'notifications/initialized',
+                    params: { _meta: { version_key => '2026-07-28' } } }.to_json,
+          headers: { 'Content-Type' => 'application/json' }
+
+        expect(response).to have_gitlab_http_status(:accepted)
+      end
+
+      context 'with a modern request that has both keys' do
+        it 'is successful', :aggregate_failures do
+          post_ping({ _meta: { version_key => '2026-07-28', capabilities_key => {} } })
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['id']).to eq(1)
+        end
+      end
+
+      context 'with a modern request without client capabilities' do
+        it 'returns Invalid params', :aggregate_failures do
+          post_ping({ _meta: { version_key => '2026-07-28' } })
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['error']['code']).to eq(-32602)
+          expect(json_response['error']['data']['params']).to include(capabilities_key)
+          expect(json_response['id']).to eq(1)
+        end
+      end
+
+      context 'with an unknown protocol version' do
+        it 'returns Unsupported protocol version', :aggregate_failures do
+          post_ping({ _meta: { version_key => '2099-01-01', capabilities_key => {} } })
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['error']['code']).to eq(-32022)
+          expect(json_response['error']['data']['supported']).to eq(supported_versions)
+          expect(json_response['error']['data']['requested']).to eq('2099-01-01')
+          expect(json_response['id']).to eq(1)
+        end
+      end
+
+      context 'with a legacy request' do
+        it 'is successful without _meta' do
+          post_ping
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+
+        it 'is successful with Array params' do
+          post_ping(['not-a-hash'])
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+
+        it 'is successful when _meta is a string' do
+          post_ping({ _meta: 'not-a-hash' })
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+
+        it 'is successful with a handshake version' do
+          post_ping({ _meta: { version_key => '2025-06-18' } })
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+
+      context 'when a legacy client and a modern client use the same endpoint' do
+        it 'answers both', :aggregate_failures do
+          post_ping({ _meta: { version_key => '2025-06-18' } }, id: 1)
+          expect(response).to have_gitlab_http_status(:ok)
+
+          post_ping({ _meta: { version_key => '2026-07-28', capabilities_key => {} } }, id: 2)
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['id']).to eq(2)
+        end
+      end
+
+      context 'with initialize' do
+        it 'ignores an unknown _meta version', :aggregate_failures do
+          post api('/mcp', user, oauth_access_token: access_token),
+            params: { jsonrpc: '2.0', method: 'initialize', id: '1', params: {
+              protocolVersion: '2025-06-18', _meta: { version_key => '2099-01-01' }
+            } }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['result']['protocolVersion']).to eq('2025-06-18')
+        end
+      end
+
+      context 'when the mcp_server_stateless_protocol flag is off' do
+        before do
+          stub_feature_flags(mcp_server_stateless_protocol: false)
+        end
+
+        it 'treats an unknown version as a legacy request' do
+          post_ping({ _meta: { version_key => '2099-01-01' } })
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+
+        it 'does not require client capabilities' do
+          post_ping({ _meta: { version_key => '2026-07-28' } })
+
+          expect(response).to have_gitlab_http_status(:ok)
         end
       end
     end
@@ -226,11 +909,12 @@ RSpec.describe API::Mcp::Base, feature_category: :mcp_server do
         stub_application_setting(mcp_server_enabled: false)
       end
 
-      it 'returns not_found' do
+      it 'returns forbidden' do
         post api('/mcp', user, oauth_access_token: access_token),
           params: { jsonrpc: '2.0', method: 'initialize', id: '1', params: { protocolVersion: '2025-06-18' } }
 
-        expect(response).to have_gitlab_http_status(:not_found)
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(json_response['message']).to eq('403 Forbidden - MCP server disabled for this instance')
       end
 
       it 'logs that the MCP server is not available' do
@@ -246,6 +930,55 @@ RSpec.describe API::Mcp::Base, feature_category: :mcp_server do
 
         post api('/mcp', user, oauth_access_token: access_token),
           params: { jsonrpc: '2.0', method: 'initialize', id: '1', params: { protocolVersion: '2025-11-25' } }
+      end
+
+      it 'tracks the denial with the OAuth application and client' do
+        expect do
+          post api('/mcp', user, oauth_access_token: access_token),
+            params: { jsonrpc: '2.0', method: 'initialize', id: '1', params: { protocolVersion: '2025-11-25' } },
+            headers: { 'User-Agent' => 'Cursor/1.2.3' }
+        end.to trigger_internal_events('deny_mcp_server_access').with(
+          category: 'InternalEventTracking',
+          user: user,
+          additional_properties: {
+            denial_reason: 'instance_setting_disabled',
+            oauth_application_id: access_token.application_id,
+            mcp_client_name: 'Cursor',
+            mcp_client_version: '1.2.3'
+          }
+        )
+      end
+
+      shared_examples 'tracks the denial without an OAuth application' do
+        it 'tracks the denial without an OAuth application' do
+          expect do
+            post api('/mcp', personal_access_token: pat),
+              params: { jsonrpc: '2.0', method: 'initialize', id: '1', params: { protocolVersion: '2025-11-25' } },
+              headers: { 'User-Agent' => 'Cursor/1.2.3' }
+          end.to trigger_internal_events('deny_mcp_server_access').with(
+            category: 'InternalEventTracking',
+            user: user,
+            additional_properties: {
+              denial_reason: 'instance_setting_disabled',
+              mcp_client_name: 'Cursor',
+              mcp_client_version: '1.2.3'
+            }
+          )
+        end
+      end
+
+      context 'with a fine-grained personal access token' do
+        let(:pat) do
+          create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(:user), permissions: :execute_mcp_tool)
+        end
+
+        it_behaves_like 'tracks the denial without an OAuth application'
+      end
+
+      context 'with a legacy personal access token with the api scope' do
+        let(:pat) { create(:personal_access_token, user: user, scopes: [:api]) }
+
+        it_behaves_like 'tracks the denial without an OAuth application'
       end
     end
 
@@ -273,7 +1006,7 @@ RSpec.describe API::Mcp::Base, feature_category: :mcp_server do
         metadata_url = "#{Gitlab.config.gitlab.url}/.well-known/oauth-protected-resource/api/v4/mcp"
         expect(response).to have_gitlab_http_status(:unauthorized)
         expect(response.headers['WWW-Authenticate'])
-          .to eq(%(Bearer realm="GitLab", resource_metadata="#{metadata_url}"))
+          .to eq(%(Bearer realm="GitLab", scope="mcp", resource_metadata="#{metadata_url}"))
       end
     end
 
@@ -282,6 +1015,19 @@ RSpec.describe API::Mcp::Base, feature_category: :mcp_server do
         get api('/mcp', user, oauth_access_token: access_token)
 
         expect(response).to have_gitlab_http_status(:method_not_allowed)
+      end
+    end
+
+    context 'when mcp_server_enabled is false' do
+      before do
+        stub_application_setting(mcp_server_enabled: false)
+      end
+
+      it 'returns forbidden' do
+        get api('/mcp', user, oauth_access_token: access_token)
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(json_response['message']).to eq('403 Forbidden - MCP server disabled for this instance')
       end
     end
 

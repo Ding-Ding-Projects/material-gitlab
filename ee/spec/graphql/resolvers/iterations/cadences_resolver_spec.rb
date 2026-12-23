@@ -29,7 +29,7 @@ RSpec.describe Resolvers::Iterations::CadencesResolver, feature_category: :team_
           expect(resolve_group_iteration_cadences).to contain_exactly(active_group_iteration_cadence)
         end
 
-        context 'iteration cadences by id' do
+        context 'when querying iteration cadences by id' do
           it 'returns iterations cadence by global id' do
             expect(resolve_group_iteration_cadences({ id: active_group_iteration_cadence.to_global_id }, parent, { current_user: current_user })).to contain_exactly(active_group_iteration_cadence)
           end
@@ -37,7 +37,7 @@ RSpec.describe Resolvers::Iterations::CadencesResolver, feature_category: :team_
       end
     end
 
-    context 'iterations cadences for project' do
+    context 'with project parent' do
       let(:parent) { project }
 
       it_behaves_like 'fetches iteration cadences'
@@ -55,7 +55,7 @@ RSpec.describe Resolvers::Iterations::CadencesResolver, feature_category: :team_
       end
     end
 
-    context 'iterations cadences for group' do
+    context 'with group parent' do
       let(:parent) { group }
 
       it_behaves_like 'fetches iteration cadences'

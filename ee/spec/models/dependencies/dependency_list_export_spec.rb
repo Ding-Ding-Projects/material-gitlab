@@ -8,6 +8,7 @@ RSpec.describe Dependencies::DependencyListExport, feature_category: :dependency
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, group: group) }
   let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
+  let_it_be(:author) { create(:user) }
 
   describe 'associations' do
     subject(:export) { build(:dependency_list_export, project: project) }
@@ -16,7 +17,7 @@ RSpec.describe Dependencies::DependencyListExport, feature_category: :dependency
     it { is_expected.to belong_to(:group) }
     it { is_expected.to belong_to(:author).class_name('User') }
 
-    it do
+    it 'has many export parts that are destroyed with the export' do
       is_expected
         .to have_many(:export_parts)
         .class_name('Dependencies::DependencyListExport::Part')
@@ -27,7 +28,7 @@ RSpec.describe Dependencies::DependencyListExport, feature_category: :dependency
       it_behaves_like 'a partition-pruned pipeline association' do
         # .reload clears the :pipeline target cached by the attribute writer.
         let(:related_resource) do
-          create(:dependency_list_export, pipeline: pipeline, project: pipeline.project).reload
+          create(:dependency_list_export, pipeline: pipeline, project: pipeline.project, author: author).reload
         end
       end
     end
@@ -83,10 +84,21 @@ RSpec.describe Dependencies::DependencyListExport, feature_category: :dependency
   end
 
   describe '.expired' do
-    let!(:expired_now) { create(:dependency_list_export, expires_at: Time.zone.now) }
-    let!(:expired_recently) { create(:dependency_list_export, expires_at: 1.hour.ago) }
-    let!(:expiring_soon) { create(:dependency_list_export, expires_at: 1.hour.from_now) }
-    let!(:not_set) { create(:dependency_list_export, expires_at: nil) }
+    let!(:expired_now) do
+      create(:dependency_list_export, project: project, author: author, expires_at: Time.zone.now)
+    end
+
+    let!(:expired_recently) do
+      create(:dependency_list_export, project: project, author: author, expires_at: 1.hour.ago)
+    end
+
+    let!(:expiring_soon) do
+      create(:dependency_list_export, project: project, author: author, expires_at: 1.hour.from_now)
+    end
+
+    let!(:not_set) do
+      create(:dependency_list_export, project: project, author: author, expires_at: nil)
+    end
 
     subject(:expired) { described_class.expired }
 
@@ -95,10 +107,25 @@ RSpec.describe Dependencies::DependencyListExport, feature_category: :dependency
     end
   end
 
+  describe '.for_group and .for_project' do
+    let_it_be(:other_project) { create(:project) }
+    let_it_be(:group_export) { create(:dependency_list_export, project: nil, group: group, author: author) }
+    let_it_be(:project_export) { create(:dependency_list_export, project: project, author: author) }
+    let_it_be(:other_project_export) { create(:dependency_list_export, project: other_project, author: author) }
+
+    it 'returns exports for the given groups' do
+      expect(described_class.for_group([group.id])).to contain_exactly(group_export)
+    end
+
+    it 'returns exports for the given projects' do
+      expect(described_class.for_project([project.id])).to contain_exactly(project_export)
+    end
+  end
+
   describe '#status' do
     subject(:dependency_list_export) do
       SecApplicationRecord.feature_flagged_transaction_for(project) do
-        create(:dependency_list_export, project: project)
+        create(:dependency_list_export, project: project, author: author)
       end
     end
 
@@ -128,7 +155,9 @@ RSpec.describe Dependencies::DependencyListExport, feature_category: :dependency
 
     context 'when the export is running' do
       context 'and it finishes' do
-        subject(:dependency_list_export) { create(:dependency_list_export, :with_file, :running, project: project) }
+        subject(:dependency_list_export) do
+          create(:dependency_list_export, :with_file, :running, project: project, author: author)
+        end
 
         before do
           dependency_list_export.finish!
@@ -138,7 +167,7 @@ RSpec.describe Dependencies::DependencyListExport, feature_category: :dependency
       end
 
       context 'and it fails' do
-        subject(:dependency_list_export) { create(:dependency_list_export, :running, project: project) }
+        subject(:dependency_list_export) { create(:dependency_list_export, :running, project: project, author: author) }
 
         before do
           dependency_list_export.failed!
@@ -150,7 +179,7 @@ RSpec.describe Dependencies::DependencyListExport, feature_category: :dependency
   end
 
   describe '#completed?' do
-    let(:export) { create(:dependency_list_export, status) }
+    let(:export) { create(:dependency_list_export, status, project: project, author: author) }
 
     where(:status, :expected) do
       :created  | false
@@ -167,7 +196,7 @@ RSpec.describe Dependencies::DependencyListExport, feature_category: :dependency
   end
 
   describe '#retrieve_upload' do
-    let(:dependency_list_export) { create(:dependency_list_export, :finished, project: project) }
+    let(:dependency_list_export) { create(:dependency_list_export, :finished, project: project, author: author) }
     let(:relative_path) { dependency_list_export.file.url[1..] }
 
     subject(:retrieve_upload) { dependency_list_export.retrieve_upload(dependency_list_export, relative_path) }
@@ -260,7 +289,7 @@ RSpec.describe Dependencies::DependencyListExport, feature_category: :dependency
   end
 
   describe '#schedule_export_deletion' do
-    let(:export) { create(:dependency_list_export) }
+    let(:export) { create(:dependency_list_export, project: project, author: author) }
 
     subject(:schedule_export_deletion) { export.schedule_export_deletion }
 
@@ -272,7 +301,7 @@ RSpec.describe Dependencies::DependencyListExport, feature_category: :dependency
 
   describe '#timed_out?' do
     let(:created_at) { (Dependencies::DependencyListExport::MAX_EXPORT_DURATION - 1.hour).ago }
-    let(:export) { create(:dependency_list_export, created_at: created_at) }
+    let(:export) { create(:dependency_list_export, project: project, author: author, created_at: created_at) }
 
     subject { export.timed_out? }
 
@@ -290,21 +319,21 @@ RSpec.describe Dependencies::DependencyListExport, feature_category: :dependency
   context 'with loose foreign key on dependency_list_exports.user_id' do
     it_behaves_like 'cleanup by a loose foreign key' do
       let_it_be(:parent) { create(:user) }
-      let_it_be(:model) { create(:dependency_list_export, author: parent) }
+      let_it_be(:model) { create(:dependency_list_export, project: project, author: parent) }
     end
   end
 
   context 'with loose foreign key on dependency_list_exports.project_id' do
     it_behaves_like 'cleanup by a loose foreign key' do
       let_it_be(:parent) { create(:project) }
-      let_it_be(:model) { create(:dependency_list_export, project: parent) }
+      let_it_be(:model) { create(:dependency_list_export, project: parent, author: author) }
     end
   end
 
   context 'with loose foreign key on dependency_list_exports.group_id' do
     it_behaves_like 'cleanup by a loose foreign key' do
       let_it_be(:parent) { create(:group) }
-      let_it_be(:model) { create(:dependency_list_export, project: nil, group: parent) }
+      let_it_be(:model) { create(:dependency_list_export, project: nil, group: parent, author: author) }
     end
   end
 

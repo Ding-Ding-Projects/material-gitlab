@@ -179,6 +179,45 @@ RSpec.describe Groups::Analytics::DashboardsController, feature_category: :group
     end
   end
 
+  describe 'GET duo_and_sdlc_trends' do
+    let(:request) { get("#{group_analytics_dashboards_path(group)}/duo_and_sdlc_trends") }
+
+    before do
+      stub_licensed_features(group_level_analytics_dashboard: true)
+      sign_in(user)
+    end
+
+    it 'redirects to Explore scoped to the group' do
+      request
+
+      expect(response).to redirect_to(
+        explore_analytics_dashboards_path(vueroute: 'duo_and_sdlc_trends', scope: group.full_path)
+      )
+    end
+
+    context 'when the user cannot reach Explore analytics dashboards' do
+      before do
+        stub_feature_flags(explore_analytics_dashboards: false)
+      end
+
+      it 'renders the legacy dashboards app' do
+        request
+
+        expect(response).to be_successful
+      end
+    end
+
+    context 'when the user is not authorized to view the group dashboards' do
+      let_it_be(:other_user) { create(:user, :with_namespace) }
+
+      before do
+        sign_in(other_user)
+      end
+
+      it_behaves_like 'forbidden response'
+    end
+  end
+
   def js_list_app_attributes
     Nokogiri::HTML.parse(response.body).at_css('div#js-analytics-dashboards-list-app').attributes
   end

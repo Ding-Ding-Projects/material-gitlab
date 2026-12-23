@@ -5,10 +5,6 @@ module Gitlab
     class File
       include ::Gitlab::Utils::StrongMemoize
 
-      # `FNM_DOTMATCH` makes sure we also match files starting with a `.`
-      # `FNM_PATHNAME` makes sure ** matches path separators
-      FNMATCH_FLAGS = (::File::FNM_DOTMATCH | ::File::FNM_PATHNAME).freeze
-
       # Maxmimum number of references to validate
       # This maximum is currently not based on any benchmark
       MAX_REFERENCES = 200
@@ -59,11 +55,7 @@ module Gitlab
       end
 
       def entries_for_path(path)
-        if Feature.enabled?(:optimized_codeowners_pattern_matching, project, type: :gitlab_com_derisk)
-          return pattern_index.entries_for_path(path)
-        end
-
-        entries_for_path_brute_force(path)
+        pattern_index.entries_for_path(path)
       end
 
       def valid?
@@ -75,23 +67,6 @@ module Gitlab
       end
 
       private
-
-      def entries_for_path_brute_force(path)
-        path = "/#{path}" unless path.start_with?('/')
-
-        matches = []
-
-        parsed_data.each do |_, section_entries|
-          matching_patterns = section_entries.keys.reverse.select { |pattern| path_matches?(pattern, path) }
-          matching_entries = matching_patterns.map { |pattern| section_entries[pattern] }
-
-          next if matching_entries.any?(&:exclusion?)
-
-          matches << matching_entries.first.dup if matching_entries.any?
-        end
-
-        matches
-      end
 
       def pattern_index
         PatternIndex.new(parsed_data)
@@ -175,9 +150,7 @@ module Gitlab
       end
 
       def validate_and_get_owners(entry_owners, section, line_number)
-        if entry_owners.split.any? { |owner| invalid_owner?(owner) }
-          errors.add(:malformed_entry_owner, line_number)
-        end
+        errors.add(:malformed_entry_owner, line_number) if entry_owners.split.any? { |owner| invalid_owner?(owner) }
 
         owners = entry_owners.presence || section.default_owners
         errors.add(:missing_entry_owner, line_number) if owners.blank?
@@ -201,19 +174,11 @@ module Gitlab
         # Replace all whitespace preceded by a \ with a regular whitespace
         pattern = pattern.gsub(/\\\s+/, ' ')
 
-        unless pattern.start_with?('/')
-          pattern = "/**/#{pattern}"
-        end
+        pattern = "/**/#{pattern}" unless pattern.start_with?('/')
 
-        if pattern.end_with?('/')
-          pattern = "#{pattern}**/*"
-        end
+        pattern = "#{pattern}**/*" if pattern.end_with?('/')
 
         pattern
-      end
-
-      def path_matches?(pattern, path)
-        ::File.fnmatch?(pattern, path, FNMATCH_FLAGS)
       end
     end
   end

@@ -10,6 +10,7 @@ module Registrations
     include ::Onboarding::SetRedirect
     include ::Onboarding::InProgress
     include ::Onboarding::StatusPresenterAccess
+    include ::Onboarding::NamespaceCreateRateLimitable
 
     layout :welcome_layout
 
@@ -21,6 +22,11 @@ module Registrations
 
     before_action :verify_in_onboarding_flow!, unless: :skip_verify_in_onboarding_flow?
     before_action :set_update_onboarding_status_params, only: :update
+    before_action only: :update do
+      check_namespace_create_rate_limits!(
+        ::Onboarding::FreeNamespaceCreateService::RATE_LIMIT_KEYS.fetch(step_param, [])
+      )
+    end
 
     feature_category :onboarding
     urgency :low, [:update]
@@ -43,7 +49,7 @@ module Registrations
       ).execute
 
       if result.success?
-        track_event('successfully_submitted_form')
+        track_event('successfully_submitted_form', property: country_default_outcome)
 
         if onboarding_status_presenter.continue_full_onboarding?
           redirect_to unified_success_path(result.payload[:project])
@@ -67,11 +73,7 @@ module Registrations
     private
 
     def unified_success_path(project)
-      if ::Feature.enabled?(:remove_onboarding_tutorial_pages, current_user)
-        new_project_path(namespace_id: project.namespace_id)
-      else
-        project_learn_gitlab_path(project)
-      end
+      new_project_path(namespace_id: project.namespace_id)
     end
 
     def resubmit_params(result, step:)
@@ -118,13 +120,20 @@ module Registrations
       action_name == 'update'
     end
 
-    def track_event(action, label: onboarding_status_presenter.tracking_label)
+    def track_event(action, label: onboarding_status_presenter.tracking_label, property: nil)
       ::Gitlab::Tracking.event(
         helpers.body_data_page,
         action,
         user: current_user,
-        label: label
+        label: label,
+        property: property
       )
+    end
+
+    def country_default_outcome
+      ::Onboarding::DefaultCountry
+        .new(request)
+        .outcome_for(unified_form_params[:country])
     end
 
     def onboarding_status_presenter_params

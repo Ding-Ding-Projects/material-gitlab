@@ -2,13 +2,13 @@
 
 require 'spec_helper'
 
-RSpec.describe Environments::StopService, feature_category: :continuous_delivery do
+RSpec.describe Environments::StopService, :with_current_organization, feature_category: :continuous_delivery do
   include CreateEnvironmentsHelpers
 
   let(:service) { described_class.new(project, user) }
 
   shared_examples_for 'stopping environment' do
-    let_it_be_with_reload(:project) { create(:project, :private, :repository) }
+    let_it_be_with_reload(:project) { create(:project, :private, :repository, organization: current_organization) }
     let_it_be(:developer) { create(:user, developer_of: project) }
     let_it_be(:reporter) { create(:user, reporter_of: project) }
 
@@ -52,6 +52,24 @@ RSpec.describe Environments::StopService, feature_category: :continuous_delivery
           expect { subject }.to change { environment.reload.state }.from('available').to('stopped')
           expect(stop_review_job.reload.status).to eq('manual')
         end
+
+        context 'when the environment has already been stopped' do
+          let!(:environment) { create(:environment, :stopped, project: project) }
+
+          it 'returns a success status without changing the state' do
+            expect { subject }.not_to change { environment.reload.state }
+            expect(subject.status).to eq(:success)
+          end
+        end
+
+        context 'when the environment is currently stopping' do
+          let!(:environment) { create(:environment, :stopping, project: project) }
+
+          it 'completes the stop and returns a success status' do
+            expect { subject }.to change { environment.reload.state }.from('stopping').to('stopped')
+            expect(subject.status).to eq(:success)
+          end
+        end
       end
 
       context 'when the environment has already been stopped' do
@@ -83,7 +101,7 @@ RSpec.describe Environments::StopService, feature_category: :continuous_delivery
   end
 
   describe '#execute' do
-    subject { service.execute(environment) }
+    subject(:execute) { service.execute(environment) }
 
     include_examples 'stopping environment'
 
@@ -92,7 +110,7 @@ RSpec.describe Environments::StopService, feature_category: :continuous_delivery
       let(:user) { reporter }
 
       it 'does not stop the environment' do
-        expect { subject }.not_to change { environment.reload.state }
+        expect { execute }.not_to change { environment.reload.state }
       end
     end
   end
@@ -100,13 +118,13 @@ RSpec.describe Environments::StopService, feature_category: :continuous_delivery
   describe '#unsafe_execute!' do
     let(:user) { nil }
 
-    subject { service.unsafe_execute!(environment) }
+    subject(:execute) { service.unsafe_execute!(environment) }
 
     include_examples 'stopping environment'
   end
 
   describe '#execute_for_branch' do
-    let_it_be_with_reload(:project) { create(:project, :private, :repository) }
+    let_it_be_with_reload(:project) { create(:project, :private, :repository, organization: current_organization) }
     let_it_be(:user) { create(:user) }
 
     context 'when environment with review app exists' do
@@ -201,7 +219,7 @@ RSpec.describe Environments::StopService, feature_category: :continuous_delivery
   end
 
   describe '#execute_for_merge_request_pipeline' do
-    subject { service.execute_for_merge_request_pipeline(merge_request) }
+    subject(:execute) { service.execute_for_merge_request_pipeline(merge_request) }
 
     let_it_be_with_reload(:merge_request) { create(:merge_request, source_branch: 'feature', target_branch: 'master') }
     let_it_be_with_reload(:project) { merge_request.project }
@@ -239,7 +257,7 @@ RSpec.describe Environments::StopService, feature_category: :continuous_delivery
         let!(:environment3_deployment) { create(:deployment, environment: environment3, sha: pipeline.sha) }
 
         before do
-          subject
+          execute
         end
 
         it 'stops the associated created_environments' do
@@ -256,7 +274,7 @@ RSpec.describe Environments::StopService, feature_category: :continuous_delivery
         before do
           review_job.persisted_environment.update_column(:merge_request_id, nil)
 
-          subject
+          execute
         end
 
         it 'stops the associated environments' do
@@ -265,7 +283,7 @@ RSpec.describe Environments::StopService, feature_category: :continuous_delivery
       end
 
       it 'stops the active environment' do
-        subject
+        execute
         expect(pipeline.environments_in_self_and_project_descendants.first).to be_stopping
       end
 
@@ -279,20 +297,20 @@ RSpec.describe Environments::StopService, feature_category: :continuous_delivery
         end
 
         it 'does not stop the active environment' do
-          subject
+          execute
 
           expect(pipeline.environments_in_self_and_project_descendants.first).to be_available
         end
       end
 
-      context 'with environment related jobs ' do
+      context 'with environment related jobs' do
         let!(:environment) { create(:environment, :available, name: 'staging', project: project) }
         let!(:prepare_staging_job) { create(:ci_build, :prepare_staging, pipeline: pipeline, project: project) }
         let!(:start_staging_job) { create(:ci_build, :start_staging, :with_deployment, :manual, pipeline: pipeline, project: project, user: user) }
         let!(:stop_staging_job) { create(:ci_build, :stop_staging, :manual, pipeline: pipeline, project: project, user: user) }
 
         it 'does not stop environments that was not started by the merge request' do
-          subject
+          execute
 
           expect(prepare_staging_job.persisted_environment.state).to eq('available')
         end
@@ -305,7 +323,7 @@ RSpec.describe Environments::StopService, feature_category: :continuous_delivery
       end
 
       it 'does not stop the active environment' do
-        subject
+        execute
 
         expect(pipeline.environments_in_self_and_project_descendants.first).to be_available
       end
@@ -315,7 +333,7 @@ RSpec.describe Environments::StopService, feature_category: :continuous_delivery
       let!(:job) { create(:ci_build, pipeline: pipeline, project: project) }
 
       it 'does not raise exception' do
-        expect { subject }.not_to raise_exception
+        expect { execute }.not_to raise_exception
       end
     end
 
@@ -329,7 +347,7 @@ RSpec.describe Environments::StopService, feature_category: :continuous_delivery
       end
 
       it 'does not stop the active environment' do
-        subject
+        execute
 
         expect(pipeline.environments_in_self_and_project_descendants.first).to be_available
       end

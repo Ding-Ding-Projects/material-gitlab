@@ -74,10 +74,39 @@ RSpec.describe 'Querying namespace secrets manager enrollment', feature_category
       end
     end
 
-    context 'when root group is not enrolled' do
+    # An opt-out intentionally resolves to null, same as never enrolled:
+    # clients treat any returned record as an active enrollment, so a disabled
+    # record would render the enrollment toggle as "on" after an opt-out.
+    context 'when root group has opted out' do
+      before_all do
+        create(:secrets_manager_namespace_enrollment, :disabled, namespace: root_group)
+      end
+
       it 'returns null' do
         expect(resolved_data).to be_nil
       end
+    end
+
+    context 'when root group was never enrolled' do
+      it 'returns null' do
+        expect(resolved_data).to be_nil
+      end
+    end
+
+    context 'with a fine-grained personal access token' do
+      let(:user) { current_user }
+      let(:boundary_object) { root_group }
+      let(:query) do
+        graphql_query_for(:namespace_secrets_manager_enrollment, { namespace_path: namespace_path }, 'beta')
+      end
+
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+      before do
+        create(:secrets_manager_namespace_enrollment, namespace: root_group)
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :read_secrets_manager
     end
   end
 end

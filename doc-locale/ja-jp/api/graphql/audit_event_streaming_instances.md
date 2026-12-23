@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Compliance
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: GraphQL APIを使用して、GitLabインスタンス全体の監査イベントストリーミング先を管理します。これには、HTTPおよびGoogle Cloud Logging設定が含まれます。
 title: インスタンスの監査イベントストリーミングGraphQL API
 ---
@@ -33,7 +33,7 @@ GraphQL APIを使用して、インスタンスの監査イベントストリー
 
 新しいHTTPストリーミング先をインスタンスに追加します。
 
-前提要件: 
+前提条件: 
 
 - インスタンスの管理者アクセス制御。
 
@@ -102,7 +102,7 @@ mutation {
 
 インスタンスのすべてのHTTPストリーミング先を一覧表示します。
 
-前提要件: 
+前提条件: 
 
 - インスタンスの管理者アクセス制御。
 
@@ -138,7 +138,7 @@ query {
 
 インスタンスのHTTPストリーミング先を更新します。
 
-前提要件: 
+前提条件: 
 
 - インスタンスの管理者アクセス制御。
 
@@ -190,7 +190,7 @@ mutation {
 
 最後のストリーミング先が正常に削除されると、インスタンスのストリーミングは無効になります。
 
-前提要件: 
+前提条件: 
 
 - インスタンスの管理者アクセス制御。
 
@@ -235,7 +235,7 @@ mutation {
 
 #### APIを使用してイベントタイプのフィルターを追加する {#use-the-api-to-add-an-event-type-filter}
 
-前提要件: 
+前提条件: 
 
 - インスタンスに対する管理者アクセス権が必要です。
 
@@ -259,7 +259,7 @@ mutation {
 
 #### APIを使用してイベントタイプのフィルターを削除する {#use-the-api-to-remove-an-event-type-filter}
 
-前提要件: 
+前提条件: 
 
 - インスタンスに対する管理者アクセス権が必要です。
 
@@ -297,7 +297,7 @@ Google Cloud Logging監査イベントのストリーミングを設定する前
 
 新しいGoogle Cloud Logging設定のストリーミング先をインスタンスに追加します。
 
-前提要件: 
+前提条件: 
 
 - インスタンスへの管理者アクセス権が必要です。
 - サービスアカウントを作成し、Google Cloud Loggingを有効にするために必要な権限を持つGoogle Cloudプロジェクトが必要です。
@@ -329,7 +329,7 @@ mutation {
 
 インスタンスのすべてのGoogle Cloud Logging設定のストリーミング先を一覧表示します。
 
-前提要件: 
+前提条件: 
 
 - インスタンスへの管理者アクセス権が必要です。
 
@@ -357,7 +357,7 @@ query {
 
 インスタンスのGoogle Cloud Logging設定のストリーミング先を更新します。
 
-前提要件: 
+前提条件: 
 
 - インスタンスへの管理者アクセス権が必要です。
 
@@ -391,7 +391,7 @@ mutation {
 
 最後のストリーミング先が正常に削除されると、インスタンスのストリーミングは無効になります。
 
-前提要件: 
+前提条件: 
 
 - インスタンスへの管理者アクセス権が必要です。
 

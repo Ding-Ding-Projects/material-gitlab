@@ -29,7 +29,7 @@ RSpec.describe Issuable::DestroyService, feature_category: :team_planning do
             epic_id = epic.id
             epic_work_item_id = epic.issue_id
 
-            expect { subject.execute(issuable) }.to change { Epic.count }.by(-1).and(
+            expect { service.execute(issuable) }.to change { Epic.count }.by(-1).and(
               change { WorkItem.count }.by(-1)).and(change { LabelLink.count(-2) })
 
             expect(Epic.find_by_id(epic_id)).to be_nil
@@ -40,7 +40,7 @@ RSpec.describe Issuable::DestroyService, feature_category: :team_planning do
             expect(Gitlab::UsageDataCounters::EpicActivityUniqueCounter).to receive(
               :track_epic_destroyed).with(author: user, namespace: group)
 
-            subject.execute(issuable)
+            service.execute(issuable)
           end
         end
 
@@ -68,7 +68,7 @@ RSpec.describe Issuable::DestroyService, feature_category: :team_planning do
             epic_id = epic.id
             epic_work_item_id = epic.issue_id
 
-            expect { subject.execute(issuable) }.to change { Epic.count }.by(-1).and(
+            expect { service.execute(issuable) }.to change { Epic.count }.by(-1).and(
               change { WorkItem.count }.by(-1)).and(change { LabelLink.count(-2) })
 
             expect(Epic.find_by_id(epic_id)).to be_nil
@@ -96,7 +96,7 @@ RSpec.describe Issuable::DestroyService, feature_category: :team_planning do
             expect(Note.where(noteable_type: 'Epic', noteable_id: epic_id).count).to eq(2)
             expect(Note.where(noteable_type: 'Issue', noteable_id: epic_work_item_id).count).to eq(1)
 
-            expect { subject.execute(issuable) }.to change { Epic.count }.by(-1).and(
+            expect { service.execute(issuable) }.to change { Epic.count }.by(-1).and(
               change { WorkItem.count }.by(-1)).and(change { Note.count }.by(-3))
 
             expect(Epic.find_by_id(epic_id)).to be_nil
@@ -142,7 +142,7 @@ RSpec.describe Issuable::DestroyService, feature_category: :team_planning do
             expect(ResourceLabelEvent.where(epic_id: epic_id).count).to eq(1)
             expect(ResourceLabelEvent.where(issue_id: epic_work_item_id).count).to eq(1)
 
-            expect { subject.execute(issuable) }.to change { Epic.count }.by(-1).and(
+            expect { service.execute(issuable) }.to change { Epic.count }.by(-1).and(
               change { WorkItem.count }.by(-1)).and(change { ResourceLabelEvent.count }.by(-2))
 
             expect(Epic.find_by_id(epic_id)).to be_nil
@@ -190,7 +190,7 @@ RSpec.describe Issuable::DestroyService, feature_category: :team_planning do
             expect(ResourceStateEvent.where(epic_id: epic_id).count).to eq(1)
             expect(ResourceStateEvent.where(issue_id: epic_work_item_id).count).to eq(1)
 
-            expect { subject.execute(issuable) }.to change { Epic.count }.by(-1).and(
+            expect { service.execute(issuable) }.to change { Epic.count }.by(-1).and(
               change { WorkItem.count }.by(-1)).and(change { ResourceStateEvent.count }.by(-2))
 
             expect(Epic.find_by_id(epic_id)).to be_nil
@@ -238,7 +238,7 @@ RSpec.describe Issuable::DestroyService, feature_category: :team_planning do
             expect(DescriptionVersion.where(epic_id: epic_id).count).to eq(1)
             expect(DescriptionVersion.where(issue_id: epic_work_item_id).count).to eq(1)
 
-            expect { subject.execute(issuable) }.to change { Epic.count }.by(-1).and(
+            expect { service.execute(issuable) }.to change { Epic.count }.by(-1).and(
               change { WorkItem.count }.by(-1)).and(change { DescriptionVersion.count }.by(-2))
 
             expect(Epic.find_by_id(epic_id)).to be_nil
@@ -284,7 +284,7 @@ RSpec.describe Issuable::DestroyService, feature_category: :team_planning do
       it 'does not track usage ping epic destroy event' do
         expect(Gitlab::UsageDataCounters::EpicActivityUniqueCounter).not_to receive(:track_epic_destroyed)
 
-        subject.execute(issuable)
+        service.execute(issuable)
       end
 
       RSpec.shared_examples 'logs delete issuable audit event' do
@@ -333,6 +333,16 @@ RSpec.describe Issuable::DestroyService, feature_category: :team_planning do
         let(:issuable_name) { 'MergeRequest' }
         let(:scope) { issuable.project }
 
+        it_behaves_like 'a service that removes its handles_removal_of rows' do
+          let(:removal_service) { service }
+          let(:removal_parent) { issuable }
+          let(:removal_execute_args) { [issuable] }
+
+          before do
+            create(:merge_requests_code_owner_rule_sync, merge_request: issuable)
+          end
+        end
+
         it 'calls MergeRequestDestroyAuditor with correct arguments' do
           expect_next_instance_of(MergeRequests::MergeRequestDestroyAuditor, issuable, user) do |instance|
             expect(instance).to receive(:execute)
@@ -347,6 +357,21 @@ RSpec.describe Issuable::DestroyService, feature_category: :team_planning do
           end
 
           service.execute(issuable)
+        end
+
+        it 'deletes the code owner rule sync before the merge request is destroyed', :aggregate_failures do
+          create(:merge_requests_code_owner_rule_sync, merge_request: issuable)
+          other_rule_sync = create(:merge_requests_code_owner_rule_sync)
+          # The FK is ON DELETE CASCADE, so the row must be gone before destroy runs to prove the explicit delete.
+          rule_sync_exists_at_destroy = nil
+          allow(issuable).to receive(:destroy).and_wrap_original do |original, *args|
+            rule_sync_exists_at_destroy = MergeRequests::CodeOwnerRuleSync.exists?(issuable.id)
+            original.call(*args)
+          end
+
+          expect { service.execute(issuable) }.to change { MergeRequests::CodeOwnerRuleSync.count }.by(-1)
+          expect(rule_sync_exists_at_destroy).to be(false)
+          expect(MergeRequests::CodeOwnerRuleSync.exists?(other_rule_sync.merge_request_id)).to be(true)
         end
       end
     end

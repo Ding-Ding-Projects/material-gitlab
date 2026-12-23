@@ -23,7 +23,10 @@ import {
   TOKEN_TYPE_ASSIGNEE,
   TOKEN_TYPE_REVIEWER,
   TOKEN_TYPE_AUTHOR,
+  TOKEN_TYPE_CLOSED,
+  TOKEN_TYPE_CREATED,
   TOKEN_TYPE_DRAFT,
+  TOKEN_TYPE_DUE_DATE,
   TOKEN_TYPE_CONFIDENTIAL,
   TOKEN_TYPE_SUBSCRIBED,
   TOKEN_TYPE_ITERATION,
@@ -37,8 +40,9 @@ import {
   TOKEN_TYPE_STATE,
   TOKEN_TYPE_PARENT,
   TOKEN_TYPE_STATUS,
+  TOKEN_TYPE_UPDATED,
 } from '~/vue_shared/components/filtered_search_bar/constants';
-import { DEFAULT_PAGE_SIZE } from '~/vue_shared/issuable/list/constants';
+import { DEFAULT_PAGE_SIZE } from '~/issuable/list/constants';
 import {
   WORK_ITEM_TO_ISSUABLE_MAP,
   WIDGET_TYPE_MILESTONE,
@@ -103,8 +107,6 @@ import getSubscribedSavedViewsQuery from '~/work_items/list/graphql/work_item_sa
 import namespaceSavedViewQuery from '~/work_items/list/graphql/namespace_saved_view.query.graphql';
 import workItemSavedViewUnsubscribe from '~/work_items/list/graphql/unsubscribe_from_saved_view.mutation.graphql';
 import workItemSavedViewReorder from '~/work_items/graphql/reorder_saved_view.mutation.graphql';
-import getUserWorkItemsPreferences from '~/work_items/graphql/get_user_preferences.query.graphql';
-import updateWorkItemListUserPreference from '~/work_items/graphql/update_work_item_list_user_preferences.mutation.graphql';
 
 export const getInitialPageParams = (
   pageSize,
@@ -116,16 +118,21 @@ export const getInitialPageParams = (
 ) => ({
   firstPageSize: lastPageSize ? undefined : firstPageSize,
   lastPageSize,
-  afterCursor,
-  beforeCursor,
+  afterCursor: afterCursor ?? undefined,
+  beforeCursor: beforeCursor ?? undefined,
 });
 
-// REST keyset cursors include the `_kd` direction marker; GraphQL cursors do not.
-// A cursor is considered compatible when its presence (or absence) of `_kd` matches
-// the API mode being used. Empty/invalid cursors are treated as compatible so they
-// pass through unchanged and can be handled by downstream logic.
+// REST keyset cursors include the `_kd` direction marker and REST offset cursors (sorts with
+// no keyset form) carry an `offset` key; GraphQL cursors have neither. A cursor is compatible
+// when that matches the API mode being used. Empty/undecodable cursors are treated as compatible
+// so they pass through unchanged and can be handled by downstream logic. The exception is a bare
+// page number, which neither API accepts as a cursor.
 export const isCursorCompatibleWithApi = (cursor, useRestApi) => {
   if (!cursor) return true;
+
+  // A bare page number comes from a URL bookmarked before the REST API paged by cursor on every sort.
+  // The flag is per user, so a GraphQL-mode user can open such a link too.
+  if (/^\d+$/.test(cursor)) return false;
 
   let decoded;
   try {
@@ -134,11 +141,12 @@ export const isCursorCompatibleWithApi = (cursor, useRestApi) => {
     return true;
   }
 
-  if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) return true;
+  // GraphQL offset cursors are a bare integer, which the REST API rejects, so they only fit GraphQL mode.
+  if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) return !useRestApi;
 
-  const hasDirectionMarker = Object.hasOwn(decoded, '_kd');
+  const isRestCursor = Object.hasOwn(decoded, '_kd') || Object.hasOwn(decoded, 'offset');
 
-  return useRestApi ? hasDirectionMarker : !hasDirectionMarker;
+  return useRestApi ? isRestCursor : !isRestCursor;
 };
 
 export const getSortKey = (sort, sortMap = urlSortParams) =>
@@ -159,17 +167,13 @@ export const getSortOptions = ({
   hasIssuableHealthStatusFeature,
   hasIssueWeightsFeature,
   hasStatusFeature,
-  hasPriority = true,
-  hasMilestoneDueDate = true,
   hasDueDate = true,
-  hasLabelPriority = true,
   hasManualSort = true,
   hasStartDate = false,
   hasMergedDate = false,
-  hasWeight = true,
 } = {}) => {
   const sortOptions = [
-    hasPriority && {
+    {
       id: 1,
       title: __('Priority'),
       sortDirection: {
@@ -201,7 +205,7 @@ export const getSortOptions = ({
         descending: CLOSED_AT_DESC,
       },
     },
-    hasMilestoneDueDate && {
+    {
       id: 5,
       title: __('Milestone due date'),
       sortDirection: {
@@ -225,7 +229,7 @@ export const getSortOptions = ({
         descending: POPULARITY_DESC,
       },
     },
-    hasLabelPriority && {
+    {
       id: 8,
       title: __('Label priority'),
       sortDirection: {
@@ -292,7 +296,7 @@ export const getSortOptions = ({
     });
   }
 
-  if (hasIssueWeightsFeature && hasWeight) {
+  if (hasIssueWeightsFeature) {
     sortOptions.push({
       id: sortOptions.length + 1,
       title: __('Weight'),
@@ -325,13 +329,19 @@ const getUrlParams = (tokenType) =>
 const getApiParams = (tokenType) =>
   Object.values(filtersMap[tokenType][API_PARAM]).flatMap((filterObj) => filterObj);
 
-const urlParamKeys = tokenTypes.flatMap(getUrlParams);
-const apiParamKeys = tokenTypes.flatMap(getApiParams);
+const urlParamKeys = tokenTypes.flatMap((tokenType) => getUrlParams(tokenType));
+const apiParamKeys = tokenTypes.flatMap((tokenType) => getApiParams(tokenType));
 
 const getTokenTypeFromUrlParamKey = (urlParamKey) =>
   tokenTypes.find((tokenType) => getUrlParams(tokenType).includes(urlParamKey));
 
 const getTokenTypeFromApiParamKey = (apiParamKey) => {
+  // Delete `isLegacyTypesKey` once https://gitlab.com/gitlab-org/gitlab/-/work_items/596878 is complete
+  const isLegacyTypesKey = apiParamKey === 'types';
+  if (isLegacyTypesKey) {
+    return TOKEN_TYPE_TYPE;
+  }
+
   return tokenTypes.find((tokenType) => {
     return getApiParams(tokenType).includes(apiParamKey);
   });
@@ -342,7 +352,7 @@ const getOperatorFromUrlParamKey = (tokenType, urlParamKey) =>
     Object.values(filterObj).includes(urlParamKey),
   )[0];
 
-export const convertMultipleIsTypeTokensToOr = (tokens) => {
+const convertMultipleIsTypeTokensToOr = (tokens) => {
   const typeIsTokenIndices = [];
   tokens.forEach((token, index) => {
     if (token.type === TOKEN_TYPE_TYPE && token.value.operator === OPERATOR_IS) {
@@ -368,13 +378,21 @@ export const convertMultipleIsTypeTokensToOr = (tokens) => {
   });
 };
 
-export const getFilterTokens = (locationSearch, options = {}) => {
+// `isExtraParam` accepts params missing from `filtersMap`. Their key is used as the token type.
+export const getFilterTokens = (
+  locationSearch,
+  { isExtraParam = () => false, ...options } = {},
+) => {
   const tokens = Array.from(new URLSearchParams(locationSearch).entries())
     .filter(
       ([key]) =>
-        urlParamKeys.includes(key) && (options.includeStateToken || key !== TOKEN_TYPE_STATE),
+        (urlParamKeys.includes(key) || isExtraParam(key)) &&
+        (options.includeStateToken || key !== TOKEN_TYPE_STATE),
     )
     .map(([key, data]) => {
+      if (isExtraParam(key)) {
+        return { type: key, value: { data, operator: OPERATOR_IS } };
+      }
       const type = getTokenTypeFromUrlParamKey(key);
       const operator = getOperatorFromUrlParamKey(type, key);
       return {
@@ -404,7 +422,11 @@ export const convertOldTypeTokenEnumToGid = (tokens, workItemTypesConfiguration)
   const getGidFromTypeTokenEnum = (typeEnum) => {
     // typeEnum can either be lowercase (epic) or screaming snake case (KEY_RESULT).
     // The system type name is in title case (Key Result)
-    const typeName = typeEnum.toLowerCase().split('_').map(capitalizeFirstCharacter).join(' ');
+    const typeName = typeEnum
+      .toLowerCase()
+      .split('_')
+      .map((word) => capitalizeFirstCharacter(word))
+      .join(' ');
     const typeConfig = workItemTypesConfiguration.find((type) => type.name === typeName);
     if (typeConfig) {
       createAlert({
@@ -497,7 +519,6 @@ const convertToTokenValue = (token, baseValue) => {
     case TOKEN_TYPE_CONFIDENTIAL:
       return trueYesFalseNo(baseValue);
     case TOKEN_TYPE_SUBSCRIBED:
-    case TOKEN_TYPE_TYPE:
       return baseValue.toUpperCase();
     case TOKEN_TYPE_HEALTH:
       if (isWildcardValue(token, capitalize(baseValue))) {
@@ -506,6 +527,13 @@ const convertToTokenValue = (token, baseValue) => {
       return camelCase(baseValue);
     case TOKEN_TYPE_STATUS:
       return baseValue.name;
+    case TOKEN_TYPE_CLOSED:
+    case TOKEN_TYPE_CREATED:
+    case TOKEN_TYPE_DUE_DATE:
+    case TOKEN_TYPE_UPDATED:
+      // Saved views round-trip dates through a GraphQL Time arg, so they come back as
+      // full ISO strings. Slice rather than parse: parsing would shift the calendar day.
+      return baseValue.slice(0, 10);
     default:
       if (isWildcardValue(token, capitalize(baseValue))) {
         return capitalize(baseValue);
@@ -526,12 +554,16 @@ export const getSavedViewFilterTokens = (filterObject, options = {}) => {
   const iterationCadenceIds = [filterObject[iterationCadenceKey] ?? []].flat().filter(Boolean);
 
   const tokens = Object.entries(filterObject)
-    .filter(
-      ([key]) =>
-        (apiParamKeys.concat('workItemTypeIds').includes(key) ||
+    .filter(([key]) => {
+      // Delete `isLegacyTypesKey` once https://gitlab.com/gitlab-org/gitlab/-/work_items/596878 is complete
+      const isLegacyTypesKey = key === 'types';
+      return (
+        (isLegacyTypesKey ||
+          apiParamKeys.includes(key) ||
           ['not', 'or', 'in', HIERARCHY_FILTERS].includes(key)) &&
-        (options.includeStateToken || key !== TOKEN_TYPE_STATE),
-    )
+        (options.includeStateToken || key !== TOKEN_TYPE_STATE)
+      );
+    })
     .reduce((acc, [key, value]) => {
       // Here the delimited search values are again formatted into array for filter tokens
       if (key === 'search' && value?.includes(SAVED_VIEW_SEARCH_DELIMITER)) {
@@ -562,9 +594,20 @@ export const getSavedViewFilterTokens = (filterObject, options = {}) => {
         Object.entries(value).forEach(([apiParamKey, data]) => {
           const type = getTokenTypeFromApiParamKey(apiParamKey);
           if (!type) return;
-          const notData =
-            type === TOKEN_TYPE_PARENT ? getIdFromGraphQLId(data?.[0])?.toString() : data;
-          acc.push({ type, data: notData, operator: OPERATOR_NOT });
+          if (type === TOKEN_TYPE_PARENT) {
+            acc.push({
+              type,
+              data: getIdFromGraphQLId(data?.[0])?.toString(),
+              operator: OPERATOR_NOT,
+            });
+            return;
+          }
+          // The server resolves ids back to names, so every `not` filter it knows about comes
+          // back as an array. Push one token per value: single-select tokens then match the
+          // filter bar, and groupMultiSelectFilterTokens merges the multi-select ones back.
+          acc.push(
+            ...[data].flat().map((datum) => ({ type, data: datum, operator: OPERATOR_NOT })),
+          );
         });
         return acc;
       }
@@ -631,16 +674,6 @@ export const getSavedViewFilterTokens = (filterObject, options = {}) => {
     }, [])
     .map(({ type, data, operator }) => {
       if (Array.isArray(data)) {
-        /**
-         * heath status returns an array for a single value with
-         * the 'not' operator.
-         */
-        if (operator === OPERATOR_NOT && type === TOKEN_TYPE_HEALTH) {
-          return {
-            type,
-            value: { data: convertToTokenValue(type, data[0]), operator },
-          };
-        }
         return {
           type,
           value: { data: data.map((datum) => convertToTokenValue(type, datum)), operator },
@@ -673,12 +706,6 @@ const convertGidToId = (value) => {
   return Array.isArray(value)
     ? value.map((val) => String(getIdFromGraphQLId(val.toLowerCase())))
     : String(getIdFromGraphQLId(value.toLowerCase()));
-};
-
-export const convertNumberToGid = (value) => {
-  return Array.isArray(value)
-    ? value.map((val) => convertToGraphQLId(TYPENAME_WORK_ITEMS_TYPE, val))
-    : convertToGraphQLId(TYPENAME_WORK_ITEMS_TYPE, value);
 };
 
 /**
@@ -739,18 +766,23 @@ export function groupMultiSelectFilterTokens(filterTokensToGroup, tokenDefs) {
 
     const sameTypeAndOperator = (t) =>
       t.type === token.type && t.value.operator === token.value.operator;
-    const existingToken = groupedTokens.find(sameTypeAndOperator);
+    const existingToken = groupedTokens.find((t) => sameTypeAndOperator(t));
+
+    // Saved view `or` tokens already carry arrays, so flatten instead of nesting them.
+    const data = [token.value.data].flat();
 
     if (!existingToken) {
       groupedTokens.push({
         ...token,
         value: {
           ...token.value,
-          data: [token.value.data],
+          data,
         },
       });
-    } else if (!existingToken.value.data.includes(token.value.data)) {
-      existingToken.value.data.push(token.value.data);
+    } else {
+      existingToken.value.data.push(
+        ...data.filter((datum) => !existingToken.value.data.includes(datum)),
+      );
     }
   });
 
@@ -811,7 +843,7 @@ const formatData = (token) => {
     return data === 'yes';
   }
   if (token.type === TOKEN_TYPE_TYPE) {
-    return data.toUpperCase();
+    return convertToGraphQLId(TYPENAME_WORK_ITEMS_TYPE, data);
   }
   if (token.type === TOKEN_TYPE_HEALTH) {
     return camelCase(data);
@@ -848,47 +880,49 @@ export const convertToApiParams = (filterTokens) => {
     return token;
   });
 
-  normalizedTokens.filter(isNotEmptySearchToken).forEach((token) => {
-    const filterType = getFilterType(token);
-    const apiField = filtersMap[token.type][API_PARAM][filterType];
-    let obj;
-    if (token.value.operator === OPERATOR_NOT) {
-      obj = not;
-    } else if (token.value.operator === OPERATOR_OR) {
-      obj = or;
-    } else {
-      obj = params;
-    }
-    const data = formatData(token);
-    if (isIterationCadenceIdParam(token.type, token.value.data)) {
-      const [iteration, cadence] = data.split('&');
-      const cadenceId = fullIterationCadenceId(cadence);
-      const iterationWildCardId = iteration.toUpperCase();
-      obj.set(apiField, obj.has(apiField) ? [obj.get(apiField), cadenceId].flat() : cadenceId);
-      const secondApiField = filtersMap[token.type][API_PARAM][WILDCARD_FILTER];
-      obj.set(
-        secondApiField,
-        obj.has(secondApiField)
-          ? [obj.get(secondApiField), iterationWildCardId].flat()
-          : iterationWildCardId,
-      );
-    } else if (isParentIdParam(token.type)) {
-      // Due to complex nature of the hierarchy filters we had to add this block
-      // https://gitlab.com/gitlab-org/gitlab/-/issues/565597
+  normalizedTokens
+    .filter((token) => isNotEmptySearchToken(token))
+    .forEach((token) => {
+      const filterType = getFilterType(token);
+      const apiField = filtersMap[token.type][API_PARAM][filterType];
+      let obj;
       if (token.value.operator === OPERATOR_NOT) {
-        obj.set(apiField, [convertToGraphQLId(TYPENAME_WORK_ITEM, data)]);
+        obj = not;
+      } else if (token.value.operator === OPERATOR_OR) {
+        obj = or;
       } else {
-        obj.set(HIERARCHY_FILTERS, {
-          [apiField]: wildcardFilterValues.includes(capitalize(data))
-            ? data.toUpperCase()
-            : [convertToGraphQLId(TYPENAME_WORK_ITEM, data)],
-          includeDescendantWorkItems: true,
-        });
+        obj = params;
       }
-    } else {
-      obj.set(apiField, obj.has(apiField) ? [obj.get(apiField), data].flat() : data);
-    }
-  });
+      const data = formatData(token);
+      if (isIterationCadenceIdParam(token.type, token.value.data)) {
+        const [iteration, cadence] = data.split('&');
+        const cadenceId = fullIterationCadenceId(cadence);
+        const iterationWildCardId = iteration.toUpperCase();
+        obj.set(apiField, obj.has(apiField) ? [obj.get(apiField), cadenceId].flat() : cadenceId);
+        const secondApiField = filtersMap[token.type][API_PARAM][WILDCARD_FILTER];
+        obj.set(
+          secondApiField,
+          obj.has(secondApiField)
+            ? [obj.get(secondApiField), iterationWildCardId].flat()
+            : iterationWildCardId,
+        );
+      } else if (isParentIdParam(token.type)) {
+        // Due to complex nature of the hierarchy filters we had to add this block
+        // https://gitlab.com/gitlab-org/gitlab/-/issues/565597
+        if (token.value.operator === OPERATOR_NOT) {
+          obj.set(apiField, [convertToGraphQLId(TYPENAME_WORK_ITEM, data)]);
+        } else {
+          obj.set(HIERARCHY_FILTERS, {
+            [apiField]: wildcardFilterValues.includes(capitalize(data))
+              ? data.toUpperCase()
+              : [convertToGraphQLId(TYPENAME_WORK_ITEM, data)],
+            includeDescendantWorkItems: true,
+          });
+        }
+      } else {
+        obj.set(apiField, obj.has(apiField) ? [obj.get(apiField), data].flat() : data);
+      }
+    });
 
   if (not.size) {
     params.set('not', Object.fromEntries(not));
@@ -902,14 +936,16 @@ export const convertToApiParams = (filterTokens) => {
 };
 
 export const convertToUrlParams = (filterTokens) => {
-  const urlParamsMap = filterTokens.filter(isNotEmptySearchToken).reduce((acc, token) => {
-    const filterType = getFilterType(token);
-    const urlParam = filtersMap[token.type][URL_PARAM][token.value.operator]?.[filterType];
-    return acc.set(
-      urlParam,
-      acc.has(urlParam) ? [acc.get(urlParam), token.value.data].flat() : token.value.data,
-    );
-  }, new Map());
+  const urlParamsMap = filterTokens
+    .filter((token) => isNotEmptySearchToken(token))
+    .reduce((acc, token) => {
+      const filterType = getFilterType(token);
+      const urlParam = filtersMap[token.type][URL_PARAM][token.value.operator]?.[filterType];
+      return acc.set(
+        urlParam,
+        acc.has(urlParam) ? [acc.get(urlParam), token.value.data].flat() : token.value.data,
+      );
+    }, new Map());
 
   return Object.fromEntries(urlParamsMap);
 };
@@ -919,10 +955,6 @@ export const convertToSearchQuery = (filterTokens) =>
     .filter((token) => token.type === FILTERED_SEARCH_TERM && token.value.data)
     .map((token) => token.value.data)
     .join(' ') || undefined;
-
-export function findWidget(type, workItem) {
-  return workItem?.widgets?.find((widget) => widget.type === type);
-}
 
 export function mapWorkItemWidgetsToIssuableFields({
   list,
@@ -945,11 +977,21 @@ export function mapWorkItemWidgetsToIssuableFields({
     );
 
     Object.keys(WORK_ITEM_TO_ISSUABLE_MAP).forEach((widgetType) => {
-      const currentWidget = findWidget(widgetType, workItem);
+      const currentWidget = workItem.features?.[camelCase(widgetType)];
       if (!currentWidget) {
         return;
       }
       const property = WORK_ITEM_TO_ISSUABLE_MAP[widgetType];
+
+      // The detail query may select a widget's type without its fields.
+      // Writing `undefined` would clear the cached value instead of keeping it.
+      const value =
+        property === WORK_ITEM_TO_ISSUABLE_MAP[WIDGET_TYPE_TIME_TRACKING]
+          ? currentWidget.humanReadableAttributes?.timeEstimate
+          : currentWidget[property];
+      if (value === undefined) {
+        return;
+      }
 
       // handling the case for assignees and labels
       if (
@@ -975,12 +1017,7 @@ export function mapWorkItemWidgetsToIssuableFields({
         return;
       }
 
-      // handling the case for time tracking
-      if (property === WORK_ITEM_TO_ISSUABLE_MAP[WIDGET_TYPE_TIME_TRACKING]) {
-        activeItem[property] = currentWidget.humanReadableAttributes?.timeEstimate;
-        return;
-      }
-      activeItem[property] = currentWidget[property];
+      activeItem[property] = value;
     });
 
     activeItem.title = workItem.title;
@@ -990,55 +1027,27 @@ export function mapWorkItemWidgetsToIssuableFields({
   });
 }
 
-const removeSavedViewFromCache = (savedViews, savedView) => {
-  const index = savedViews.findIndex(({ id }) => id === savedView.id);
-  if (index !== -1) savedViews.splice(index, 1);
-};
+// Updates the subscribed and the full saved view lists, skipping a list that is not cached.
+const updateCachedSavedViews = ({ cache, fullPath, updateViews }) => {
+  [true, false].forEach((subscribedOnly) => {
+    const query = {
+      query: getSubscribedSavedViewsQuery,
+      variables: {
+        fullPath,
+        subscribedOnly,
+        sort: subscribedOnly ? SAVED_VIEW_SORT_RELATIVE_POSITION : SAVED_VIEW_SORT_NAME_ASC,
+      },
+    };
 
-const updateSavedViewInCache = (savedViews, savedView) => {
-  const index = savedViews.findIndex(({ id }) => id === savedView.id);
-  // eslint-disable-next-line no-param-reassign
-  if (index !== -1) savedViews[index] = savedView;
-};
+    const sourceData = cache.readQuery(query);
+    if (!sourceData) return;
 
-// Manually update the saved views Apollo cache since its
-// fields differ from the mutation, causing automatic cache updates to fail.
-const updateSavedViewsQueryCache = ({
-  cache,
-  responseData,
-  mutationKey,
-  namespacePath,
-  action = 'create', // 'create', 'update', or 'remove'
-  subscribedOnly,
-}) => {
-  const sort = subscribedOnly ? SAVED_VIEW_SORT_RELATIVE_POSITION : SAVED_VIEW_SORT_NAME_ASC;
+    const data = produce(sourceData, (draftState) => {
+      updateViews(draftState.namespace.savedViews.nodes, { subscribedOnly });
+    });
 
-  const query = {
-    query: getSubscribedSavedViewsQuery,
-    variables: { fullPath: namespacePath, subscribedOnly, sort },
-  };
-
-  const sourceData = cache.readQuery(query);
-  if (!sourceData) return;
-
-  const newData = produce(sourceData, (draftState) => {
-    const { savedView } = responseData[mutationKey];
-    const savedViews = draftState.namespace.savedViews.nodes;
-
-    if (action === 'remove') {
-      removeSavedViewFromCache(savedViews, savedView);
-    } else if (action === 'update') {
-      updateSavedViewInCache(savedViews, savedView);
-    } else if (action === 'create') {
-      savedViews.push(savedView);
-    }
-
-    if (sort === SAVED_VIEW_SORT_NAME_ASC) {
-      savedViews.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
-    }
+    cache.writeQuery({ ...query, data });
   });
-
-  cache.writeQuery({ ...query, data: newData });
 };
 
 const updateNamespaceSavedViewQueryCache = ({ cache, savedView, fullPath, id = '' }) => {
@@ -1065,58 +1074,43 @@ const updateNamespaceSavedViewQueryCache = ({ cache, savedView, fullPath, id = '
   cache.writeQuery({ ...query, data: newData });
 };
 
-const updateSavedViewsCache = ({ cache, responseData, mutationKey, namespacePath, isEdit }) => {
-  const action = isEdit ? 'update' : 'create';
+// Manually update the saved views Apollo cache since its
+// fields differ from the mutation, causing automatic cache updates to fail.
+const updateSavedViewsCache = ({ cache, savedView, fullPath, isEdit }) => {
+  updateCachedSavedViews({
+    cache,
+    fullPath,
+    updateViews: (savedViews, { subscribedOnly }) => {
+      if (isEdit) {
+        const index = savedViews.findIndex(({ id }) => id === savedView.id);
+        // eslint-disable-next-line no-param-reassign
+        if (index !== -1) savedViews[index] = savedView;
+      } else {
+        savedViews.push(savedView);
+      }
 
-  updateSavedViewsQueryCache({
-    cache,
-    responseData,
-    mutationKey,
-    namespacePath,
-    action,
-    subscribedOnly: true,
-  });
-  updateSavedViewsQueryCache({
-    cache,
-    responseData,
-    mutationKey,
-    namespacePath,
-    action,
-    subscribedOnly: false,
+      if (!subscribedOnly) {
+        savedViews.sort((a, b) =>
+          a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }),
+        );
+      }
+    },
   });
 };
 
 export const updateCacheAfterViewRemoval = ({ cache, view, action, fullPath }) => {
-  const variants = [true, false];
-
-  variants.forEach((subscribedOnly) => {
-    const query = {
-      query: getSubscribedSavedViewsQuery,
-      variables: {
-        fullPath,
-        subscribedOnly,
-        sort: subscribedOnly ? SAVED_VIEW_SORT_RELATIVE_POSITION : SAVED_VIEW_SORT_NAME_ASC,
-      },
-    };
-
-    const sourceData = cache.readQuery(query);
-    if (!sourceData) return;
-
-    const newData = produce(sourceData, (draftState) => {
-      const savedViews = draftState.namespace.savedViews.nodes;
-
-      if (subscribedOnly || (!subscribedOnly && action === 'delete')) {
+  updateCachedSavedViews({
+    cache,
+    fullPath,
+    updateViews: (savedViews, { subscribedOnly }) => {
+      if (subscribedOnly || action === 'delete') {
         const index = savedViews.findIndex((v) => v.id === view.id);
-        if (index !== -1) {
-          savedViews.splice(index, 1);
-        }
-      } else if (!subscribedOnly && action === 'unsubscribe') {
+        if (index !== -1) savedViews.splice(index, 1);
+      } else if (action === 'unsubscribe') {
         const unsubscribedView = savedViews.find((v) => v.id === view.id);
         if (unsubscribedView) unsubscribedView.subscribed = false;
       }
-    });
-
-    cache.writeQuery({ ...query, data: newData });
+    },
   });
 };
 
@@ -1242,6 +1236,9 @@ export const saveSavedView = async ({
     filters: updatedSavedViewFilters,
     displaySettings,
     sort,
+    updatedAt: '',
+    author: {},
+    lastUpdatedBy: {},
     __typename: 'WorkItemSavedViewType',
   };
 
@@ -1255,9 +1252,6 @@ export const saveSavedView = async ({
             ...commonSavedViewResponse,
             userPermissions,
             subscribed,
-            updatedAt: '',
-            author: {},
-            lastUpdatedBy: {},
           }
         : {
             id: NEW_SAVED_VIEWS_GID,
@@ -1280,18 +1274,14 @@ export const saveSavedView = async ({
     update: (cache, { data: responseData }) => {
       if (!responseData || responseData[mutationKey].errors?.length) return;
 
-      updateSavedViewsCache({
-        cache,
-        responseData,
-        mutationKey,
-        namespacePath,
-        isEdit,
-      });
+      const { savedView } = responseData[mutationKey];
+
+      updateSavedViewsCache({ cache, savedView, fullPath: namespacePath, isEdit });
 
       if (isEdit) {
         updateNamespaceSavedViewQueryCache({
           cache,
-          savedView: responseData[mutationKey].savedView,
+          savedView,
           fullPath: namespacePath,
           id,
         });
@@ -1313,33 +1303,17 @@ export const saveSavedView = async ({
 
 // Centralized logic for subscribing to a saved view
 export const updateCacheAfterSubscribe = (cache, view, fullPath) => {
-  const variants = [true, false];
-
-  variants.forEach((subscribedOnly) => {
-    const query = {
-      query: getSubscribedSavedViewsQuery,
-      variables: {
-        fullPath,
-        subscribedOnly,
-        sort: subscribedOnly ? SAVED_VIEW_SORT_RELATIVE_POSITION : SAVED_VIEW_SORT_NAME_ASC,
-      },
-    };
-
-    const sourceData = cache.readQuery(query);
-    if (!sourceData) return;
-
-    const newData = produce(sourceData, (draftState) => {
-      const savedViews = draftState.namespace.savedViews.nodes;
-
-      if (!subscribedOnly) {
+  updateCachedSavedViews({
+    cache,
+    fullPath,
+    updateViews: (savedViews, { subscribedOnly }) => {
+      if (subscribedOnly) {
+        savedViews.push(view);
+      } else {
         const subscribedView = savedViews.find((v) => v.id === view.id);
         if (subscribedView) subscribedView.subscribed = true;
-      } else {
-        savedViews.push(view);
       }
-    });
-
-    cache.writeQuery({ ...query, data: newData });
+    },
   });
 };
 
@@ -1387,24 +1361,10 @@ export const updateCacheAfterViewReorder = ({
   position,
   fullPath,
 }) => {
-  const variants = [true, false];
-
-  variants.forEach((subscribedOnly) => {
-    const query = {
-      query: getSubscribedSavedViewsQuery,
-      variables: {
-        fullPath,
-        subscribedOnly,
-        sort: subscribedOnly ? SAVED_VIEW_SORT_RELATIVE_POSITION : SAVED_VIEW_SORT_NAME_ASC,
-      },
-    };
-
-    const sourceData = cache.readQuery(query);
-    if (!sourceData) return;
-
-    const newData = produce(sourceData, (draftState) => {
-      const savedViews = draftState.namespace.savedViews.nodes;
-
+  updateCachedSavedViews({
+    cache,
+    fullPath,
+    updateViews: (savedViews) => {
       // Remove the moved view from its current position
       const movedIndex = savedViews.findIndex((v) => v.id === movedView.id);
       if (movedIndex === -1) return;
@@ -1421,9 +1381,7 @@ export const updateCacheAfterViewReorder = ({
 
       const insertIndex = position === 'before' ? referenceIndex : referenceIndex + 1;
       savedViews.splice(insertIndex, 0, removed);
-    });
-
-    cache.writeQuery({ ...query, data: newData });
+    },
   });
 };
 
@@ -1455,61 +1413,3 @@ export const reorderSavedView = async ({
       }),
   });
 };
-
-// Persists namespace-level work item display settings (for example collapsed
-// groups or hidden metadata fields) and patches the cached preferences so the
-// change is reflected without a refetch. Errors propagate to the caller.
-export const updateNamespaceDisplaySettings = ({
-  apolloClient,
-  namespacePath,
-  workItemTypeId,
-  isSavedView = false,
-  sort,
-  displaySettings,
-}) =>
-  apolloClient.mutate({
-    mutation: updateWorkItemListUserPreference,
-    variables: {
-      namespace: namespacePath,
-      displaySettings,
-    },
-    optimisticResponse: {
-      workItemUserPreferenceUpdate: {
-        errors: [],
-        userPreferences: {
-          displaySettings,
-          sort,
-          __typename: 'WorkItemTypesUserPreference',
-        },
-        __typename: 'WorkItemUserPreferenceUpdatePayload',
-      },
-    },
-    update(
-      cache,
-      {
-        data: {
-          workItemUserPreferenceUpdate: { userPreferences },
-        },
-      },
-    ) {
-      cache.updateQuery(
-        {
-          query: getUserWorkItemsPreferences,
-          variables: {
-            namespace: namespacePath,
-            workItemTypeId,
-            userPreferencesOnly: isSavedView,
-          },
-        },
-        (existingData) =>
-          produce(existingData, (draftData) => {
-            if (draftData?.currentUser) {
-              draftData.currentUser.workItemPreferences = {
-                ...(draftData?.currentUser?.workItemPreferences ?? {}),
-                displaySettings: userPreferences.displaySettings,
-              };
-            }
-          }),
-      );
-    },
-  });

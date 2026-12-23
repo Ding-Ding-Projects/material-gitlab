@@ -2,10 +2,10 @@
 
 require 'spec_helper'
 
-RSpec.describe Operations::FeatureFlag do
+RSpec.describe Operations::FeatureFlag, feature_category: :feature_flags do
   include FeatureFlagHelpers
 
-  subject { create(:operations_feature_flag) }
+  subject(:feature_flag) { create(:operations_feature_flag) }
 
   it_behaves_like 'includes Limitable concern' do
     let_it_be(:project) { create(:project) }
@@ -58,7 +58,7 @@ RSpec.describe Operations::FeatureFlag do
     it { is_expected.to validate_presence_of(:project) }
     it { is_expected.to validate_presence_of(:name) }
     it { is_expected.to validate_uniqueness_of(:name).scoped_to(:project_id) }
-    it { is_expected.to define_enum_for(:version).with_values(new_version_flag: 2) }
+    it { expect(build_stubbed(:operations_feature_flag)).to define_enum_for(:version).with_values(new_version_flag: 2) }
 
     context 'a version 2 feature flag' do
       it 'is valid if associated with Operations::FeatureFlags::Strategy models' do
@@ -169,16 +169,16 @@ RSpec.describe Operations::FeatureFlag do
   end
 
   describe '#hook_attrs' do
-    subject { build_stubbed(:operations_feature_flag) }
+    subject(:feature_flag) { build_stubbed(:operations_feature_flag) }
 
     it 'includes expected attributes' do
       hook_attrs = {
-        id: subject.id,
-        name: subject.name,
-        description: subject.description,
-        active: subject.active
+        id: feature_flag.id,
+        name: feature_flag.name,
+        description: feature_flag.description,
+        active: feature_flag.active
       }
-      expect(subject.hook_attrs).to eq(hook_attrs)
+      expect(feature_flag.hook_attrs).to eq(hook_attrs)
     end
   end
 end

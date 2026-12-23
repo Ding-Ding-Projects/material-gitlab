@@ -8,13 +8,15 @@ RSpec.describe Geo::BlobUploadService, feature_category: :geo_replication do
   let_it_be(:primary, freeze: true) { create(:geo_node, :primary) }
 
   let(:package_file) do
-    file = create(:package_file, :npm)
-    checksum = file.class.sha256_hexdigest(file.file.path)
-    file.update_column(:verification_checksum, checksum)
-    file
+    create(:package_file, :npm).tap do |file|
+      checksum = file.class.sha256_hexdigest(file.file.path)
+      file.verification_state_object.update!(verification_checksum: checksum)
+    end
   end
 
-  subject { described_class.new(replicable_name: 'package_file', replicable_id: package_file.id, decoded_params: {}) }
+  subject(:service) do
+    described_class.new(replicable_name: 'package_file', replicable_id: package_file.id, decoded_params: {})
+  end
 
   before do
     stub_current_geo_node(primary)
@@ -22,13 +24,13 @@ RSpec.describe Geo::BlobUploadService, feature_category: :geo_replication do
 
   describe '#initialize' do
     it 'initializes with valid attributes' do
-      expect { subject }.not_to raise_error
+      expect { service }.not_to raise_error
     end
   end
 
   describe '#execute' do
     it 'works with valid attributes' do
-      expect { subject.execute }.not_to raise_error
+      expect { service.execute }.not_to raise_error
     end
 
     it 'errors with an invalid attributes' do

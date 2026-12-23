@@ -32,7 +32,7 @@ describe('CacheEntriesTable', () => {
         ...props,
       },
       provide: {
-        glAbilities: { destroyVirtualRegistry: canDelete },
+        glAbilities: { deleteVirtualRegistry: canDelete },
         i18n: {
           upstreams: { deleteCacheModalTitle: 'Delete Maven upstream cache entry?' },
         },

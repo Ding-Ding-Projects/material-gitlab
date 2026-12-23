@@ -10,8 +10,8 @@ import {
   GlFormInput,
   GlForm,
 } from '@gitlab/ui';
-import { __ } from '~/locale';
-import { createAlert } from '~/alert';
+import { __, n__, sprintf } from '~/locale';
+import { createAlert, VARIANT_WARNING } from '~/alert';
 import PreviewItem from '~/batch_comments/components/preview_item.vue';
 import { useBatchComments } from '~/batch_comments/store';
 import { getContentWrapperHeight } from '~/lib/utils/dom_utils';
@@ -28,8 +28,10 @@ import markdownEditorEventHub from '~/vue_shared/components/markdown/eventhub';
 import { updateText } from '~/lib/utils/text_markdown';
 import { useNotes } from '~/notes/store/legacy_notes';
 import diffsEventHub from '~/diffs/event_hub';
+import { getIdFromGraphQLId } from '~/graphql_shared/utils';
+import { STATUS_MERGED } from '~/issues/constants';
 import { EVT_REVIEW_DRAWER_APPROVED } from '../../diffs/constants';
-import userCanApproveQuery from '../queries/can_approve.query.graphql';
+import reviewDrawerQuery from '../queries/review_drawer.query.graphql';
 
 const REVIEW_STATES = {
   REVIEWED: 'reviewed',
@@ -44,16 +46,16 @@ const NOTIFY_EVENTS = {
 export default {
   name: 'ReviewDrawer',
   apollo: {
-    userPermissions: {
+    mergeRequest: {
       fetchPolicy: fetchPolicies.NETWORK_ONLY,
-      query: userCanApproveQuery,
+      query: reviewDrawerQuery,
       variables() {
         return {
           projectPath: this.projectPath,
           iid: `${this.getNoteableData.iid}`,
         };
       },
-      update: (data) => data.project?.mergeRequest?.userPermissions ?? {},
+      update: (data) => data.project?.mergeRequest ?? {},
     },
   },
   components: {
@@ -83,7 +85,7 @@ export default {
       isSubmitting: false,
       summarizeReviewLoading: false,
       showMarkdownEditor: false,
-      userPermissions: {},
+      mergeRequest: {},
       noteData: {
         noteable_type: '',
         noteable_id: '',
@@ -99,7 +101,14 @@ export default {
   computed: {
     ...mapState(useLegacyDiffs, ['projectPath']),
     ...mapState(useBatchComments, ['sortedDrafts', 'draftsCount', 'drawerOpened']),
-    ...mapState(useNotes, ['getNoteableData', 'getNotesData', 'getCurrentUserLastNote']),
+    ...mapState(useNotes, [
+      'getNoteableData',
+      'getNotesData',
+      'getCurrentUserLastNote',
+      'getUserData',
+      'openState',
+      'notesById',
+    ]),
     getDrawerHeaderHeight() {
       if (!this.drawerOpened) return '0';
 
@@ -110,6 +119,50 @@ export default {
     },
     autosaveKey() {
       return `submit_review_dropdown/${this.getNoteableData.id}`;
+    },
+    userPermissions() {
+      return this.mergeRequest.userPermissions ?? {};
+    },
+    reviewers() {
+      return this.mergeRequest.reviewers?.nodes ?? [];
+    },
+    currentUserIsReviewer() {
+      const currentUserId = this.getUserData?.id;
+
+      if (!currentUserId) return false;
+
+      return this.reviewers.some((reviewer) => getIdFromGraphQLId(reviewer.id) === currentUserId);
+    },
+    currentUserHasApproved() {
+      const currentUserId = this.getUserData?.id;
+      const approvers = this.mergeRequest.approvedBy?.nodes ?? [];
+
+      if (!currentUserId) return false;
+
+      return approvers.some((approver) => getIdFromGraphQLId(approver.id) === currentUserId);
+    },
+    currentUserIsAuthor() {
+      const currentUserId = this.getUserData?.id;
+      const authorId = this.mergeRequest.author?.id;
+
+      if (!currentUserId || !authorId) return false;
+
+      return getIdFromGraphQLId(authorId) === currentUserId;
+    },
+    canBeAddedAsReviewer() {
+      // Mirrors the backend can_add_reviewer?; the numeric cap is enforced server-side.
+      return this.mergeRequest.allowsMultipleReviewers || this.reviewers.length === 0;
+    },
+    showAssignReviewerHint() {
+      // Avoid flashing the hint before the reviewers query resolves.
+      if (this.$apollo.queries.mergeRequest.loading) return false;
+
+      return (
+        this.userPermissions.updateMergeRequest &&
+        !this.currentUserIsAuthor &&
+        !this.currentUserIsReviewer &&
+        this.canBeAddedAsReviewer
+      );
     },
     radioGroupOptions() {
       return [
@@ -130,7 +183,7 @@ export default {
             </p>`,
           ].join('<br />'),
           value: REVIEW_STATES.APPROVED,
-          disabled: !this.userPermissions.canApprove,
+          disabled: !this.userPermissions.canApprove || this.openState === STATUS_MERGED,
         },
         {
           html: [
@@ -140,6 +193,12 @@ export default {
             </p>`,
           ].join('<br />'),
           value: REVIEW_STATES.REQUESTED_CHANGES,
+          disabled:
+            // canApprove is false once you've approved, but an approver can still request changes.
+            (!this.userPermissions.updateMergeRequest &&
+              !this.userPermissions.canApprove &&
+              !this.currentUserHasApproved) ||
+            this.openState === STATUS_MERGED,
         },
       ];
     },
@@ -171,10 +230,39 @@ export default {
       try {
         const { note, reviewer_state: reviewerState } = this.noteData;
 
-        if (this.draftsCount > 0) {
-          await this.publishReviewInBatches(this.noteData);
-        } else {
-          await this.publishReview({ ...this.noteData });
+        const response =
+          this.draftsCount > 0
+            ? await this.publishReviewInBatches(this.noteData)
+            : await this.publishReview({ ...this.noteData });
+        const summaryNoteId = response?.summary_note_id;
+        const approvalRefused = Boolean(response?.reviewer_state_error);
+        const unpublishedDraftsCount = response?.unpublished_drafts?.length || 0;
+        const hasUnpublishedDrafts = unpublishedDraftsCount > 0;
+
+        if (approvalRefused) {
+          const message =
+            reviewerState === REVIEW_STATES.REQUESTED_CHANGES
+              ? __('Your review was submitted, but changes were not requested: %{reason}')
+              : __('Your review was submitted, but the merge request was not approved: %{reason}');
+
+          createAlert({
+            message: sprintf(message, { reason: response.reviewer_state_error }),
+            variant: VARIANT_WARNING,
+          });
+        }
+
+        if (hasUnpublishedDrafts) {
+          createAlert({
+            message: sprintf(
+              n__(
+                'Your review was submitted, but %{count} comment is still pending.',
+                'Your review was submitted, but %{count} comments are still pending.',
+                unpublishedDraftsCount,
+              ),
+              { count: unpublishedDraftsCount },
+            ),
+            variant: VARIANT_WARNING,
+          });
         }
 
         markdownEditorEventHub.$emit(CLEAR_AUTOSAVE_ENTRY_EVENT, this.autosaveKey);
@@ -185,19 +273,21 @@ export default {
 
         if (note) {
           this.userLastNoteWatcher = this.$watch(
-            'getCurrentUserLastNote',
-            () => {
-              if (note) {
-                window.location.hash = `note_${this.getCurrentUserLastNote.id}`;
-              }
+            () => (summaryNoteId ? this.notesById[summaryNoteId] : this.getCurrentUserLastNote),
+            (scrollNote) => {
+              if (!scrollNote) return;
+
+              window.location.hash = `note_${scrollNote.id}`;
 
               window.mrTabs?.tabShown('show');
 
               setTimeout(() => {
-                scrollToElement(document.getElementById(`note_${this.getCurrentUserLastNote.id}`));
+                scrollToElement(document.getElementById(`note_${scrollNote.id}`));
 
-                this.clearDrafts();
-                this.setDrawerOpened(false);
+                if (!hasUnpublishedDrafts) {
+                  this.clearDrafts();
+                  this.setDrawerOpened(false);
+                }
                 this.isSubmitting = false;
               });
 
@@ -206,25 +296,30 @@ export default {
             { deep: true },
           );
         } else {
-          if (reviewerState === REVIEW_STATES.APPROVED) {
+          if (reviewerState === REVIEW_STATES.APPROVED && !approvalRefused) {
             window.mrTabs?.tabShown('show');
           }
 
-          this.clearDrafts();
-          this.setDrawerOpened(false);
+          if (!hasUnpublishedDrafts) {
+            this.clearDrafts();
+            this.setDrawerOpened(false);
+          }
           this.isSubmitting = false;
         }
 
-        if (NOTIFY_EVENTS[reviewerState]) {
+        if (NOTIFY_EVENTS[reviewerState] && !approvalRefused) {
           diffsEventHub.$emit(NOTIFY_EVENTS[reviewerState], {
             summary: note ? 1 : 0,
             comments: this.draftsCount,
           });
         }
       } catch (e) {
-        if (e.data?.message) {
-          createAlert({ message: e.data.message, captureError: true, error: e });
-        }
+        const message =
+          e?.data?.message ||
+          e?.response?.data?.message ||
+          __('Something went wrong. Please try again.');
+
+        createAlert({ message, captureError: true, error: e });
 
         this.isSubmitting = false;
       }
@@ -240,6 +335,11 @@ export default {
       } finally {
         this.discarding = false;
       }
+    },
+    stopHandledEscape(event) {
+      // at.js handles Escape in the textarea but lets it reach GlDrawer's document listener.
+      // The rich text editor prevents every Escape, so it must not keep the drawer open.
+      if (event.defaultPrevented && event.target.tagName === 'TEXTAREA') event.stopPropagation();
     },
     updateNote(note) {
       const textArea = this.$el.querySelector('textarea');
@@ -285,10 +385,10 @@ export default {
     @close="setDrawerOpened(false)"
   >
     <template #title>
-      <h2 class="gl-heading-3 gl-m-0">{{ __('Submit your review') }}</h2>
+      <h2 class="gl-heading-scale-500 gl-m-0">{{ __('Submit your review') }}</h2>
     </template>
 
-    <div class="gl-flex gl-h-full gl-flex-col">
+    <div class="gl-flex gl-h-full gl-flex-col" @keydown.esc="stopHandledEscape">
       <div class="gl-border-b gl-mb-6 gl-pb-6">
         <h3 class="gl-heading-4">
           {{ __('Review approval') }}
@@ -330,11 +430,12 @@ export default {
               @keydown.meta.enter="submitReview"
               @keydown.ctrl.enter="submitReview"
             >
-              <template v-if="canSummarize" #header-buttons>
+              <template v-if="canSummarize && draftsCount > 0" #header-buttons>
                 <markdown-header-divider class="gl-ml-2" />
                 <summarize-my-review
                   :id="getNoteableData.id"
-                  v-model="summarizeReviewLoading"
+                  :summarize-review-loading="summarizeReviewLoading"
+                  @loading="summarizeReviewLoading = $event"
                   @input="updateNote"
                 />
               </template>
@@ -353,6 +454,13 @@ export default {
               @focus="showMarkdownEditor = true"
             />
           </div>
+          <p
+            v-if="showAssignReviewerHint"
+            class="gl-mb-0 gl-mt-3 gl-text-subtle"
+            data-testid="assign-reviewer-hint"
+          >
+            {{ __('You will be added as a reviewer.') }}
+          </p>
           <div class="gl-mt-3 gl-flex gl-gap-3">
             <gl-button
               type="submit"

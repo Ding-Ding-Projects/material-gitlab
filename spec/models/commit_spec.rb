@@ -105,14 +105,18 @@ RSpec.describe Commit, feature_category: :source_code_management do
 
   describe '#diff_refs' do
     it 'is equal to itself' do
-      expect(commit.diff_refs).to eq(commit.diff_refs)
+      diff_refs = commit.diff_refs
+
+      expect(commit.diff_refs).to eq(diff_refs)
     end
 
-    context 'from a factory' do
+    context 'when created from a factory' do
       let(:commit) { create(:commit) }
 
       it 'is equal to itself' do
-        expect(commit.diff_refs).to eq(commit.diff_refs)
+        diff_refs = commit.diff_refs
+
+        expect(commit.diff_refs).to eq(diff_refs)
       end
     end
   end
@@ -184,7 +188,7 @@ RSpec.describe Commit, feature_category: :source_code_management do
       end
     end
 
-    context 'using eager loading' do
+    context 'with eager loading' do
       let_it_be(:alice) { create(:user, email: 'alice@example.com') }
       let_it_be(:bob) { create(:user, email: 'hunter2@example.com') }
       let!(:jeff) { create(:user) }
@@ -452,7 +456,7 @@ RSpec.describe Commit, feature_category: :source_code_management do
     it "truncates a message with a newline before 80 characters at the newline" do
       message = commit.safe_message.split(" ").first
 
-      allow(commit).to receive(:safe_message).and_return(message + "\n" + message)
+      allow(commit).to receive(:safe_message).and_return("#{message}\n#{message}")
       expect(commit.title).to eq(message)
     end
 
@@ -483,13 +487,13 @@ TEXT
     it "returns first line of message if there is a newLine" do
       message = commit.safe_message.split(" ").first
 
-      allow(commit).to receive(:safe_message).and_return(message + "\n" + message)
+      allow(commit).to receive(:safe_message).and_return("#{message}\n#{message}")
       expect(commit.full_title).to eq(message)
     end
 
     it 'truncates html representation if more than 1KiB' do
       # Commit title is over 2KiB on a single line
-      huge_commit_title = ('panic ' * 350) + 'trailing text'
+      huge_commit_title = "#{'panic ' * 350}trailing text"
 
       allow(commit).to receive(:safe_message).and_return(huge_commit_title)
 
@@ -584,7 +588,7 @@ TEXT
 
     it { expect(data).to be_a(Hash) }
 
-    it do
+    it 'includes the commit message' do
       expect(data[:message]).to include('adds bar folder and branch-test text file to check Repository merged_to_root_ref method')
     end
 
@@ -633,15 +637,15 @@ TEXT
   describe '#cherry_pick_message' do
     let_it_be_with_reload(:user) { create(:user) }
 
-    context 'of a regular commit' do
+    context 'for a regular commit' do
       let(:commit) { project.commit('video') }
 
-      it do
+      it 'appends the cherry-picked commit reference' do
         expect(commit.cherry_pick_message(user)).to include("\n\n(cherry picked from commit 88790590ed1337ab189bccaa355f068481c90bec)")
       end
     end
 
-    context 'of a merge commit' do
+    context 'for a merge commit' do
       let(:repository) { project.repository }
 
       let(:merge_request) do
@@ -665,13 +669,13 @@ TEXT
         repository.commit(merge_commit_id)
       end
 
-      context 'that is found' do
+      context 'when the merge request is found' do
         before do
           # Artificially mark as completed.
           merge_request.update!(merge_commit_sha: merge_commit.id)
         end
 
-        it do
+        it 'appends the cherry-picked commit reference and the merged commits' do
           expected_appended_text = <<~STR.rstrip
 
             (cherry picked from commit #{merge_commit.sha})
@@ -684,7 +688,7 @@ TEXT
         end
       end
 
-      context "that is existing but not found" do
+      context "when the merge request exists but is not found" do
         it 'does not include details of the merged commits' do
           expect(merge_commit.cherry_pick_message(user)).to end_with("(cherry picked from commit #{merge_commit.sha})")
         end
@@ -712,12 +716,12 @@ TEXT
   end
 
   describe '#reverts_commit?' do
-    let(:another_commit) { double(:commit, revert_description: "This reverts commit #{commit.sha}") }
+    let(:another_commit) { instance_double(described_class, revert_description: "This reverts commit #{commit.sha}") }
     let(:user) { commit.author }
 
     it { expect(commit.reverts_commit?(another_commit, user)).to be_falsy }
 
-    context 'commit has no description' do
+    context 'when commit has no description' do
       before do
         allow(commit).to receive(:description?).and_return(false)
       end
@@ -725,7 +729,7 @@ TEXT
       it { expect(commit.reverts_commit?(another_commit, user)).to be_falsy }
     end
 
-    context "another_commit's description does not revert commit" do
+    context "when another_commit's description does not revert commit" do
       before do
         allow(commit).to receive(:description).and_return("Foo Bar")
       end
@@ -733,19 +737,19 @@ TEXT
       it { expect(commit.reverts_commit?(another_commit, user)).to be_falsy }
     end
 
-    context "another_commit's description reverts commit" do
+    context "when another_commit's description reverts commit" do
       before do
-        allow(commit).to receive(:description).and_return("Foo #{another_commit.revert_description} Bar")
+        allow(commit).to receive(:description).and_return("Foo #{another_commit.revert_description(user)} Bar")
       end
 
       it { expect(commit.reverts_commit?(another_commit, user)).to be_truthy }
     end
 
-    context "another_commit's description reverts merged merge request" do
+    context "when another_commit's description reverts merged merge request" do
       before do
         revert_description = "This reverts merge request !foo123"
         allow(another_commit).to receive(:revert_description).and_return(revert_description)
-        allow(commit).to receive(:description).and_return("Foo #{another_commit.revert_description} Bar")
+        allow(commit).to receive(:description).and_return("Foo #{another_commit.revert_description(user)} Bar")
       end
 
       it { expect(commit.reverts_commit?(another_commit, user)).to be_truthy }
@@ -775,8 +779,7 @@ TEXT
     end
 
     before do
-      allow(commit).to receive(:author).and_return(user1)
-      allow(commit).to receive(:committer).and_return(user2)
+      allow(commit).to receive_messages(author: user1, committer: user2)
     end
 
     it 'includes the commit author' do
@@ -965,6 +968,27 @@ TEXT
       expect(unsigned_commit.has_signature?).to be_falsey
       expect(commit.has_signature?).to be_falsey
     end
+
+    describe '#signed_commit' do
+      it 'returns the wrapper for the signature type' do
+        expect(gpg_signed_commit.signed_commit).to be_a(Gitlab::Gpg::Commit)
+        expect(x509_signed_commit.signed_commit).to be_a(Gitlab::X509::Commit)
+        expect(ssh_signed_commit.signed_commit).to be_a(Gitlab::Ssh::Commit)
+      end
+
+      it 'returns nil for a commit without a signature' do
+        expect(unsigned_commit.signed_commit).to be_nil
+        expect(commit.signed_commit).to be_nil
+      end
+
+      it 'memoizes the wrapper' do
+        [gpg_signed_commit, x509_signed_commit, ssh_signed_commit].each do |signed|
+          wrapper = signed.signed_commit
+
+          expect(signed.signed_commit).to be(wrapper)
+        end
+      end
+    end
   end
 
   describe '#has_been_reverted?' do
@@ -1026,13 +1050,14 @@ TEXT
   end
 
   describe '#tipping_refs' do
+    let_it_be(:project) { create(:project, :repository) }
     let_it_be(:tag_name) { 'v1.1.0' }
     let_it_be(:branch_names) { %w[master not-merged-branch v1.1.0] }
 
     shared_examples 'tipping ref names' do
       context 'when called without limits' do
         it 'return tipping refs names' do
-          expect(called_method.call).to eq(expected)
+          expect(called_method.call).to match_array(expected)
         end
       end
 
@@ -1042,24 +1067,25 @@ TEXT
           expect(called_method.call(limit).size).to be <= limit
         end
       end
+    end
 
-      describe '#tipping_branches' do
-        let(:called_method) { ->(limit = 0) { commit.tipping_branches(limit: limit) } }
-        let(:expected) { branch_names }
+    describe '#tipping_branches' do
+      let(:called_method) { ->(limit = 0) { commit.tipping_branches(limit: limit) } }
+      let(:expected) { branch_names }
 
-        it_behaves_like 'with tipping ref names'
-      end
+      it_behaves_like 'tipping ref names'
+    end
 
-      describe '#tipping_tags' do
-        let(:called_method) { ->(limit = 0) { commit.tipping_tags(limit: limit) } }
-        let(:expected) { [tag_name] }
+    describe '#tipping_tags' do
+      let(:commit) { project.repository.commit(project.repository.find_tag(tag_name).dereferenced_target.sha) }
+      let(:called_method) { ->(limit = 0) { commit.tipping_tags(limit: limit) } }
+      let(:expected) { [tag_name] }
 
-        it_behaves_like 'with tipping ref names'
-      end
+      it_behaves_like 'tipping ref names'
     end
   end
 
-  context 'containing refs' do
+  context 'for containing refs' do
     shared_examples 'containing ref names' do
       context 'without arguments' do
         it 'returns branch names containing the commit' do

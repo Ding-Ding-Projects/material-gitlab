@@ -60,11 +60,7 @@ RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_pro
       end
 
       context 'when filtering by user type' do
-        let_it_be(:service_account) { create(:user, :service_account) }
-
-        before do
-          group.add_developer(service_account)
-        end
+        let_it_be(:service_account) { create(:user, :service_account, developer_of: group) }
 
         it 'returns only service accounts' do
           get :index, params: { group_id: group, user_type: 'service_account' }
@@ -118,11 +114,10 @@ RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_pro
       end
 
       context 'when filtering by user type' do
-        let_it_be(:service_account) { create(:user, :service_account) }
+        let_it_be(:service_account) { create(:user, :service_account, developer_of: group) }
 
         before do
           group.add_developer(user)
-          group.add_developer(service_account)
         end
 
         it 'returns only service accounts' do
@@ -135,14 +130,12 @@ RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_pro
 
     context 'when user has owner access to subgroup' do
       let_it_be(:nested_group) { create(:group, parent: group) }
-      let_it_be(:nested_group_user) { create(:user) }
+      let_it_be(:nested_group_user) { create(:user, owner_of: nested_group) }
       let_it_be(:shared_group) { create(:group, parent: group) }
-      let_it_be(:shared_group_user) { create(:user) }
+      let_it_be(:shared_group_user) { create(:user, owner_of: shared_group) }
 
       before_all do
         group.add_owner(user)
-        nested_group.add_owner(nested_group_user)
-        shared_group.add_owner(shared_group_user)
         create(:group_group_link, shared_group: nested_group, shared_with_group: shared_group)
       end
 
@@ -179,6 +172,58 @@ RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_pro
 
     before do
       sign_in(user)
+    end
+
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :member_add_update, use_second_scope: false do
+      let(:current_user) { user }
+
+      def request
+        put :update, params: {
+          group_member: { access_level: Gitlab::Access::DEVELOPER },
+          group_id: group,
+          id: requester
+        }, xhr: true
+      end
+    end
+
+    it 'does not count a request from a user who cannot update members' do
+      developer = create(:user, developer_of: group)
+      sign_in(developer)
+      allow(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?).and_call_original
+
+      put :update, params: {
+        group_member: { access_level: Gitlab::Access::DEVELOPER },
+        group_id: group,
+        id: requester
+      }, xhr: true
+
+      expect(response).to have_gitlab_http_status(:forbidden)
+      expect(Gitlab::ApplicationRateLimiter).not_to have_received(:throttled_request?)
+        .with(anything, anything, :member_add_update, anything)
+    end
+
+    context 'when the member_mutation_rate_limit feature flag is disabled' do
+      before do
+        stub_feature_flags(member_mutation_rate_limit: false)
+      end
+
+      it 'counts the request in log mode', :clean_gitlab_redis_rate_limiting, :request_store do
+        rate_limit_state = []
+        allow(Gitlab::Instrumentation::RateLimitState)
+          .to receive(:track).and_wrap_original do |original, *args|
+          original.call(*args)
+          rate_limit_state = Gitlab::Instrumentation::RateLimitState.payload.fetch(:rate_limit_state, [])
+        end
+
+        put :update, params: {
+          group_member: { access_level: Gitlab::Access::DEVELOPER },
+          group_id: group,
+          id: requester
+        }, xhr: true
+
+        expect(rate_limit_state)
+          .to include('applimiter_member_add_update:limit_member_adds_and_updates_by_source_user_log:allow')
+      end
     end
 
     context 'access level' do
@@ -283,6 +328,34 @@ RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_pro
 
     before do
       sign_in(user)
+    end
+
+    context 'when rate limited' do
+      # The limit is checked after authorization, which needs a member to remove on each request.
+      before do
+        group.add_owner(user)
+      end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :members_delete, with_redirect: true,
+        use_second_scope: false do
+        let(:current_user) { user }
+
+        def request
+          delete :destroy, params: { group_id: group, id: create(:group_member, :developer, group: group) }
+        end
+      end
+
+      context 'when the member_mutation_rate_limit feature flag is disabled' do
+        before do
+          stub_feature_flags(member_mutation_rate_limit: false)
+        end
+
+        it_behaves_like 'unthrottled endpoint', rate_limit_key: :members_delete do
+          def request
+            delete :destroy, params: { group_id: group, id: create(:group_member, :developer, group: group) }
+          end
+        end
+      end
     end
 
     context 'when member is not found' do
@@ -472,6 +545,35 @@ RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_pro
       sign_in(user)
     end
 
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :member_notification_email, with_redirect: true,
+      use_second_scope: false do
+      let(:current_user) { user }
+
+      def request
+        post :request_access, params: { group_id: group }
+      end
+    end
+
+    context 'when the member_mutation_rate_limit feature flag is disabled' do
+      before do
+        stub_feature_flags(member_mutation_rate_limit: false)
+      end
+
+      it 'counts the request in log mode', :clean_gitlab_redis_rate_limiting, :request_store do
+        rate_limit_state = []
+        allow(Gitlab::Instrumentation::RateLimitState)
+          .to receive(:track).and_wrap_original do |original, *args|
+          original.call(*args)
+          rate_limit_state = Gitlab::Instrumentation::RateLimitState.payload.fetch(:rate_limit_state, [])
+        end
+
+        post :request_access, params: { group_id: group }
+
+        expect(rate_limit_state)
+          .to include('applimiter_member_notification_email:limit_member_notification_emails_by_source_user_log:allow')
+      end
+    end
+
     it 'creates a new GroupMember that is not a team member', :aggregate_failures do
       post :request_access, params: { group_id: group }
 
@@ -487,6 +589,43 @@ RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_pro
 
     before do
       sign_in(user)
+    end
+
+    context 'when rate limited' do
+      # The limit is checked after authorization, which needs an access request to approve on each request.
+      before do
+        group.add_owner(user)
+      end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :member_add_update, with_redirect: true,
+        use_second_scope: false do
+        let(:current_user) { user }
+
+        def request
+          post :approve_access_request,
+            params: { group_id: group, id: create(:group_member, :access_request, group: group) }
+        end
+      end
+
+      context 'when the member_mutation_rate_limit feature flag is disabled' do
+        before do
+          stub_feature_flags(member_mutation_rate_limit: false)
+        end
+
+        it 'counts the request in log mode', :clean_gitlab_redis_rate_limiting, :request_store do
+          rate_limit_state = []
+          allow(Gitlab::Instrumentation::RateLimitState)
+            .to receive(:track).and_wrap_original do |original, *args|
+            original.call(*args)
+            rate_limit_state = Gitlab::Instrumentation::RateLimitState.payload.fetch(:rate_limit_state, [])
+          end
+
+          post :approve_access_request, params: { group_id: group, id: member }
+
+          expect(rate_limit_state)
+            .to include('applimiter_member_add_update:limit_member_adds_and_updates_by_source_user_log:allow')
+        end
+      end
     end
 
     context 'when member is not found' do
@@ -522,6 +661,47 @@ RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_pro
           expect(response).to redirect_to(group_group_members_path(group))
           expect(group.members).to include member
         end
+      end
+    end
+  end
+
+  describe 'POST resend_invite' do
+    let_it_be(:invited_member) { create(:group_member, :invited, group: group) }
+
+    before_all do
+      group.add_owner(user)
+    end
+
+    before do
+      sign_in(user)
+    end
+
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :member_notification_email, with_redirect: true,
+      use_second_scope: false do
+      let(:current_user) { user }
+
+      def request
+        post :resend_invite, params: { group_id: group, id: invited_member }
+      end
+    end
+
+    context 'when the member_mutation_rate_limit feature flag is disabled' do
+      before do
+        stub_feature_flags(member_mutation_rate_limit: false)
+      end
+
+      it 'counts the request in log mode', :clean_gitlab_redis_rate_limiting, :request_store do
+        rate_limit_state = []
+        allow(Gitlab::Instrumentation::RateLimitState)
+          .to receive(:track).and_wrap_original do |original, *args|
+          original.call(*args)
+          rate_limit_state = Gitlab::Instrumentation::RateLimitState.payload.fetch(:rate_limit_state, [])
+        end
+
+        post :resend_invite, params: { group_id: group, id: invited_member }
+
+        expect(rate_limit_state)
+          .to include('applimiter_member_notification_email:limit_member_notification_emails_by_source_user_log:allow')
       end
     end
   end
@@ -597,6 +777,82 @@ RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_pro
         post :resend_invite, params: { group_id: group, id: membership }
 
         expect(response).to have_gitlab_http_status(:found)
+      end
+    end
+  end
+
+  describe 'per-action permissions' do
+    let_it_be(:member) { create(:group_member, :developer, group: group) }
+    let_it_be(:access_request) { create(:group_member, :access_request, group: group) }
+    let_it_be(:invite) { create(:group_member, :invited, group: group) }
+
+    before_all do
+      group.add_owner(user)
+    end
+
+    before do
+      sign_in(user)
+      stub_ability(user, group, permission => false)
+    end
+
+    context 'without update_group_member' do
+      let(:permission) { :update_group_member }
+
+      it 'does not update the member' do
+        put :update, params: { group_member: { access_level: Gitlab::Access::GUEST }, group_id: group, id: member },
+          xhr: true
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(member.reload.access_level).to eq(Gitlab::Access::DEVELOPER)
+      end
+    end
+
+    context 'without delete_group_member' do
+      let(:permission) { :delete_group_member }
+
+      it 'does not remove the member' do
+        delete :destroy, params: { group_id: group, id: member }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(group.members).to include(member)
+      end
+    end
+
+    context 'without admin_member_access_request' do
+      let(:permission) { :admin_member_access_request }
+
+      it 'does not approve the access request' do
+        post :approve_access_request, params: { group_id: group, id: access_request }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(access_request.reload.requested_at).to be_present
+      end
+    end
+
+    context 'without create_group_member' do
+      let(:permission) { :create_group_member }
+
+      it 'does not resend the invitation' do
+        post :resend_invite, params: { group_id: group, id: invite }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+
+      it 'does not search users to invite' do
+        get :invite_search, params: { group_id: group }, format: :json
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+    end
+
+    context 'without read_group_member_invite' do
+      let(:permission) { :read_group_member_invite }
+
+      it 'does not list invited members' do
+        get :index, params: { group_id: group }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(assigns(:invited_members)).to be_nil
       end
     end
   end

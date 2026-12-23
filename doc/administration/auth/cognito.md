@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Use AWS Cognito as an OAuth 2.0 authentication provider
 ---
 
@@ -12,7 +12,7 @@ title: Use AWS Cognito as an OAuth 2.0 authentication provider
 
 {{< /details >}}
 
-Amazon Web Services (AWS) Cognito lets you allow new users to create accounts, sign-in, and access your GitLab instance.
+Amazon Web Services (AWS) Cognito lets you allow new users to create accounts, sign in, and access your GitLab instance.
 The following documentation enables AWS Cognito as an OAuth 2.0 provider.
 
 ## Configure AWS Cognito

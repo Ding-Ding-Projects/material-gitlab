@@ -24,11 +24,11 @@ module DeployTokens
     def init_collection
       case scope
       when Group, Project
-        raise Gitlab::Access::AccessDeniedError unless current_user.can?(:read_deploy_token, scope)
+        raise Gitlab::Access::AccessDeniedError unless Ability.allowed?(current_user, :read_deploy_token, scope)
 
         scope.deploy_tokens
       when :all
-        raise Gitlab::Access::AccessDeniedError unless current_user.can_read_all_resources?
+        raise Gitlab::Access::AccessDeniedError unless Ability.allowed?(current_user, :read_deploy_token)
 
         DeployToken.all
       else

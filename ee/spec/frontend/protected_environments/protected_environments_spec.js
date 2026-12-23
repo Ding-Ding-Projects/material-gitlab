@@ -198,17 +198,27 @@ describe('ee/protected_environments/protected_environments.vue', () => {
   });
 
   describe('pagination', () => {
-    it('does not show pagination when there is 1 page', () => {
-      createComponent();
+    describe('when there is 1 page', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findPagination().exists()).toBe(false);
+      it('does not show pagination', () => {
+        expect(findPagination().exists()).toBe(false);
+      });
     });
 
-    it('shows pagination when there are more then 1 page', () => {
-      const pageInfo = { ...DEFAULT_PAGE_INFO, totalPages: 2 };
-      createComponent({ pageInfo });
+    describe('when there is more than 1 page', () => {
+      let pageInfo;
 
-      expect(findPagination().props('pageInfo')).toBe(pageInfo);
+      beforeEach(() => {
+        pageInfo = { ...DEFAULT_PAGE_INFO, totalPages: 2 };
+        createComponent({ pageInfo });
+      });
+
+      it('shows pagination with the page info', () => {
+        expect(findPagination().props('pageInfo')).toBe(pageInfo);
+      });
     });
 
     it('calls setPage action', () => {
@@ -257,19 +267,29 @@ describe('ee/protected_environments/protected_environments.vue', () => {
         expect(findAddForm().exists()).toBe(true);
       });
 
-      it('when canceled, hides the add form', async () => {
-        await findAddForm().vm.$emit('cancel');
+      describe('when canceled', () => {
+        beforeEach(async () => {
+          await findAddForm().vm.$emit('cancel');
+        });
 
-        expect(findAddForm().exists()).toBe(false);
+        it('hides the add form', () => {
+          expect(findAddForm().exists()).toBe(false);
+        });
       });
 
-      it('when form success, hides the form and refetches', async () => {
+      it('does not refetch the environments', () => {
         expect(fetchProtectedEnvironmentsMock).not.toHaveBeenCalled();
+      });
 
-        await findAddForm().vm.$emit('success', { name: environmentName });
+      describe('when the form succeeds', () => {
+        beforeEach(async () => {
+          await findAddForm().vm.$emit('success', { name: environmentName });
+        });
 
-        expect(findAddForm().exists()).toBe(false);
-        expect(fetchProtectedEnvironmentsMock).toHaveBeenCalled();
+        it('hides the form and refetches the environments', () => {
+          expect(findAddForm().exists()).toBe(false);
+          expect(fetchProtectedEnvironmentsMock).toHaveBeenCalled();
+        });
       });
 
       it('shows a toast message after protecting the environment', async () => {

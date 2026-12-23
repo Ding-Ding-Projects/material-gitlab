@@ -1,15 +1,17 @@
 import MockAdapter from 'axios-mock-adapter';
-import { nextTick } from 'vue';
+import Vue from 'vue';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
+import waitForPromises from 'helpers/wait_for_promises';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import Contributors from '~/contributors/components/contributors.vue';
-import { createStore } from '~/contributors/stores';
+import { useContributors } from '~/contributors/stores';
 import { MASTER_CHART_HEIGHT } from '~/contributors/constants';
 import axios from '~/lib/utils/axios_utils';
 import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { visitUrl } from '~/lib/utils/url_utility';
 import RefSelector from '~/vue_shared/components/ref/components/ref_selector.vue';
 import { REF_TYPE_BRANCHES, REF_TYPE_TAGS } from '~/vue_shared/components/ref/constants';
-import { SET_CHART_DATA, SET_LOADING_STATE } from '~/contributors/stores/mutation_types';
 import ContributorAreaChart from '~/contributors/components/contributor_area_chart.vue';
 import IndividualChart from '~/contributors/components/individual_chart.vue';
 
@@ -19,9 +21,11 @@ jest.mock('~/lib/utils/url_utility', () => ({
   setUrlFragment: jest.fn(),
 }));
 
+Vue.use(PiniaVuePlugin);
+
 let wrapper;
 let mock;
-let store;
+let pinia;
 const endpoint = 'contributors/-/graphs';
 const branch = 'main';
 const chartData = [
@@ -34,8 +38,9 @@ const commitsPath = 'some/path';
 const createWrapper = () => {
   mock = new MockAdapter(axios);
   jest.spyOn(axios, 'get');
-  mock.onGet().reply(HTTP_STATUS_OK, chartData);
-  store = createStore();
+  mock.onGet(endpoint).reply(HTTP_STATUS_OK, chartData);
+  pinia = createTestingPinia({ stubActions: false });
+  useContributors();
 
   wrapper = shallowMountExtended(Contributors, {
     propsData: {
@@ -44,7 +49,7 @@ const createWrapper = () => {
       projectId,
       commitsPath,
     },
-    store,
+    global: { plugins: [pinia] },
   });
 };
 
@@ -59,25 +64,25 @@ describe('Contributors', () => {
     createWrapper();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await waitForPromises();
     mock.restore();
+    jest.restoreAllMocks();
   });
 
-  it('should fetch chart data when mounted', () => {
-    expect(axios.get).toHaveBeenCalledWith(endpoint);
+  describe('when mounted', () => {
+    it('should fetch chart data', () => {
+      expect(axios.get).toHaveBeenCalledWith(endpoint);
+    });
   });
 
-  it('should display loader whiled loading data', async () => {
-    store.commit(SET_LOADING_STATE, true);
-    await nextTick();
+  it('should display loader while loading data', () => {
     expect(findLoadingIcon().exists()).toBe(true);
   });
 
   describe('loading complete', () => {
-    beforeEach(() => {
-      store.commit(SET_LOADING_STATE, false);
-      store.commit(SET_CHART_DATA, chartData);
-      return nextTick();
+    beforeEach(async () => {
+      await waitForPromises();
     });
 
     it('does not display loading spinner', () => {
@@ -102,10 +107,14 @@ describe('Contributors', () => {
       expect(historyButton.attributes('href')).toBe(commitsPath);
     });
 
-    it('visits a URL when clicking on a branch/tag', () => {
-      findRefSelector().vm.$emit('input', branch);
+    describe('when clicking on a branch/tag', () => {
+      beforeEach(() => {
+        findRefSelector().vm.$emit('input', branch);
+      });
 
-      expect(visitUrl).toHaveBeenCalledWith(`${endpoint}/${branch}`);
+      it('visits a URL', () => {
+        expect(visitUrl).toHaveBeenCalledWith(`${endpoint}/${branch}`);
+      });
     });
 
     it('renders the master chart', () => {
@@ -132,7 +141,7 @@ describe('Contributors', () => {
           name: 'John',
           email: 'jawnnypoo@gmail.com',
           commits: 2,
-          dates: [expect.any(Object)],
+          dates: [{ name: 'Commits', data: expect.any(Array) }],
         },
         chartOptions: {
           xAxis: {

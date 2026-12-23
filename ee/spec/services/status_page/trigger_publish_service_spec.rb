@@ -9,22 +9,19 @@ RSpec.describe StatusPage::TriggerPublishService, feature_category: :incident_ma
   let(:service) { described_class.new(project, user, triggered_by, action: :update) }
 
   describe '#execute' do
-    # Variables used by shared examples
-    let(:execute) { subject }
-
     let_it_be_with_reload(:status_page_setting) do
       create(:status_page_setting, :enabled, project: project)
     end
 
-    subject { service.execute }
+    subject(:execute) { service.execute }
 
     describe 'invalid action' do
-      let(:service) { described_class.new(project, user, double(:issue), action: :something_invalid) }
+      let(:service) { described_class.new(project, user, instance_double(Issue), action: :something_invalid) }
 
       it 'raises an argument error and does not process' do
         expect(StatusPage::PublishWorker).not_to receive(:perform_async)
 
-        expect { subject }.to raise_error(ArgumentError)
+        expect { execute }.to raise_error(ArgumentError)
       end
     end
 
@@ -222,7 +219,7 @@ RSpec.describe StatusPage::TriggerPublishService, feature_category: :incident_ma
         include_context 'status page enabled'
 
         it 'raises ArgumentError' do
-          expect { subject }
+          expect { execute }
             .to raise_error(ArgumentError, 'unsupported trigger type Object')
         end
       end

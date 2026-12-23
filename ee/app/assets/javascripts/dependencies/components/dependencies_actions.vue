@@ -3,15 +3,10 @@ import { defineAsyncComponent } from 'vue';
 import { GlSorting } from '@gitlab/ui';
 // eslint-disable-next-line no-restricted-imports
 import { mapActions, mapState } from 'vuex';
-import { __ } from '~/locale';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { NAMESPACE_PROJECT, NAMESPACE_GROUP } from '../constants';
 import { SORT_FIELDS, SORT_ASCENDING } from '../store/constants';
 
 export default {
-  i18n: {
-    sortDirectionLabel: __('Sort direction'),
-  },
   name: 'DependenciesActions',
   components: {
     GlSorting,
@@ -24,7 +19,6 @@ export default {
         import('ee/dependencies/components/filtered_search/project_dependencies_filtered_search.vue'),
     ),
   },
-  mixins: [glFeatureFlagsMixin()],
   inject: ['namespaceType'],
   computed: {
     isSortAscending() {
@@ -88,12 +82,12 @@ export default {
     <gl-sorting
       :text="sortFieldName"
       :is-ascending="isSortAscending"
-      :sort-direction-tool-tip="$options.i18n.sortDirectionLabel"
+      :sort-direction-tool-tip="__('Sort direction')"
       :sort-options="sortOptions"
       :sort-by="sortField"
       class="gl-ml-auto"
-      @sortDirectionChange="toggleSortOrder"
-      @sortByChange="setSortField"
+      @sort-direction-change="toggleSortOrder"
+      @sort-by-change="setSortField"
     />
   </div>
 </template>

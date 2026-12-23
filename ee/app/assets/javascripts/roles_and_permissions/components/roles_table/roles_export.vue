@@ -30,7 +30,10 @@ export default {
         }
 
         createAlert({
-          message: sprintf(this.$options.i18n.exportRoleSuccess, { email: this.currentUserEmail }),
+          message: sprintf(
+            s__('MemberRole|Role report requested. CSV will be emailed to %{email}.'),
+            { email: this.currentUserEmail },
+          ),
           variant: VARIANT_INFO,
         });
         return Promise.resolve();
@@ -39,18 +42,13 @@ export default {
       }
     },
     handleExportError() {
-      return Promise.reject(this.$options.i18n.exportRoleError);
+      return Promise.reject(
+        s__('MemberRole|Unable to export role report. Contact support if this error persists.'),
+      );
     },
   },
   i18n: {
     exportRoleReport: s__('MemberRole|Export role report'),
-    exportRoleDescription: s__(
-      'MemberRole|The CSV report contains a list of users, assigned role and access in all groups, subgroups, and projects. When the export is completed, it will be sent as an attachment to %{email}.',
-    ),
-    exportRoleSuccess: s__('MemberRole|Role report requested. CSV will be emailed to %{email}.'),
-    exportRoleError: s__(
-      'MemberRole|Unable to export role report. Contact support if this error persists.',
-    ),
   },
 };
 </script>
@@ -70,7 +68,13 @@ export default {
       variant="confirm"
       @close="showModal = false"
     >
-      <gl-sprintf :message="$options.i18n.exportRoleDescription">
+      <gl-sprintf
+        :message="
+          s__(
+            'MemberRole|The CSV report contains a list of users, assigned role and access in all groups, subgroups, and projects. When the export is completed, it will be sent as an attachment to %{email}.',
+          )
+        "
+      >
         <template #email>
           <code>{{ currentUserEmail }}</code>
         </template>

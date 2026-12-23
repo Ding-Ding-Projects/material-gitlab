@@ -4,6 +4,7 @@ import { GlCard, GlFormRadio, GlFormRadioGroup } from '@gitlab/ui';
 import { STRATEGIES, STRATEGIES_RULE_MAP } from '../lib';
 
 export default {
+  name: 'StrategySelector',
   STRATEGIES,
   components: {
     GlCard,

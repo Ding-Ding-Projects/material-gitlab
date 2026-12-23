@@ -47,6 +47,14 @@ RSpec.describe 'Destroy a registries upstreams cache', :sidekiq_inline, feature_
     stub_licensed_features(container_virtual_registry: true)
   end
 
+  it_behaves_like 'authorizing granular token permissions for GraphQL',
+    :purge_container_virtual_registry_cache do
+    let(:user) { current_user }
+    let(:boundary_object) { group }
+    let(:mutation) { graphql_mutation(:containerVirtualRegistryCacheDelete, mutation_params, 'errors') }
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+  end
+
   shared_examples 'returning error message' do
     let(:error_msg) do
       "The resource that you are attempting to access does " \

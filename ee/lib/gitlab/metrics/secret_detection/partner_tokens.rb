@@ -12,8 +12,6 @@ module Gitlab
         RATE_LIMIT_HITS = :validity_check_rate_limit_hits_total
 
         class << self
-          include Gitlab::Utils::StrongMemoize
-
           def observe_api_duration(duration, partner:)
             api_duration_histogram.observe(
               { partner: partner },

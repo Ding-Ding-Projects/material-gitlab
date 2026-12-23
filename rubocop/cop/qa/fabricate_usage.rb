@@ -5,7 +5,7 @@ require_relative '../../qa_helpers'
 module RuboCop
   module Cop
     module QA
-      # This cop checks for the usages of API fabrications and suggests using
+      # Checks for the usages of API fabrications and suggests using
       # the corresponding QA factories instead.
       # @example
       #   Good:

@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+
 require 'openssl'
 require 'digest'
 
@@ -45,10 +46,9 @@ module Gitlab
             !verified_signature ||
             signed_by_user.nil?
 
-        if signed_by_user.verified_emails.include?(@email.downcase)
-          return :verified if certificate_emails.find do |ce|
-            ce.casecmp?(@email)
-          end
+        if signed_by_user.verified_emails.include?(@email.downcase) &&
+            certificate_emails.any? { |ce| ce.casecmp?(@email) }
+          return :verified
         end
 
         :unverified
@@ -67,11 +67,10 @@ module Gitlab
           store = OpenSSL::X509::Store.new
           store.set_default_paths
 
-          if Feature.enabled?(:x509_forced_cert_loading, type: :ops)
-            # Forcibly load the default cert file because the OpenSSL library seemingly ignores it
-            if File.exist?(Gitlab::X509::Certificate.default_cert_file)
-              store.add_file(Gitlab::X509::Certificate.default_cert_file)
-            end
+          # Forcibly load the default cert file because the OpenSSL library seemingly ignores it
+          if Feature.enabled?(:x509_forced_cert_loading, type: :ops) &&
+              File.exist?(Gitlab::X509::Certificate.default_cert_file)
+            store.add_file(Gitlab::X509::Certificate.default_cert_file)
           end
 
           # valid_signing_time? checks the time attributes already

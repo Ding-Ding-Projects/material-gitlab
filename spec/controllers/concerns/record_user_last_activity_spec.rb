@@ -67,7 +67,7 @@ RSpec.describe RecordUserLastActivity, feature_category: :seat_cost_management d
 
   describe '#set_member_last_activity' do
     shared_examples 'does not update publish an activity event' do
-      it do
+      it 'does not publish a Users::ActivityEvent' do
         expect { controller.set_member_last_activity }.not_to publish_event(Users::ActivityEvent)
       end
     end
@@ -78,7 +78,8 @@ RSpec.describe RecordUserLastActivity, feature_category: :seat_cost_management d
           .to publish_event(Users::ActivityEvent)
           .with({
             user_id: user.id,
-            namespace_id: context.root_ancestor.id
+            namespace_id: context.root_ancestor.id,
+            namespace_type: context.root_ancestor.type
           })
       end
     end

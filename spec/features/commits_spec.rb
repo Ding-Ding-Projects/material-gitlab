@@ -39,11 +39,11 @@ RSpec.describe 'Commits', feature_category: :source_code_management do
       )
     end
 
-    context 'commit status is Generic Commit Status' do
+    context 'when commit status is Generic Commit Status' do
       let(:stage) { create(:ci_stage, pipeline: pipeline, name: 'external') }
       let!(:status) { create(:generic_commit_status, pipeline: pipeline, ref: pipeline.ref, ci_stage: stage) }
 
-      before do
+      before_all do
         project.add_reporter(user)
       end
 
@@ -56,20 +56,20 @@ RSpec.describe 'Commits', feature_category: :source_code_management do
 
         it 'contains commit short id' do
           within_testid('pipeline-header') do
-            expect(page).to have_content pipeline.sha[0..7]
+            expect(page).to have_text pipeline.sha[0..7]
           end
         end
 
         it 'contains generic commit status build' do
           within_testid('jobs-tab-table') do
-            expect(page).to have_content "##{status.id}" # build id
-            expect(page).to have_content 'generic'       # build name
+            expect(page).to have_text "##{status.id}"
+            expect(page).to have_text 'generic'
           end
         end
       end
     end
 
-    context 'commit status is Ci Build' do
+    context 'when commit status is Ci Build' do
       let!(:build) { create(:ci_build, pipeline: pipeline) }
       let(:artifacts_file) { fixture_file_upload('spec/fixtures/banana_sample.gif', 'image/gif') }
 
@@ -91,7 +91,7 @@ RSpec.describe 'Commits', feature_category: :source_code_management do
             )
           end
 
-          context 'while viewing a branch' do
+          context 'when viewing a branch' do
             before do
               visit project_commits_path(project, :master)
             end
@@ -104,7 +104,47 @@ RSpec.describe 'Commits', feature_category: :source_code_management do
             end
           end
 
-          context 'while viewing a commit' do
+          # Regression test for https://gitlab.com/gitlab-org/gitlab/-/issues/579690:
+          # a dangling-source pipeline (e.g. a security policy scan) newer than the
+          # commit's real CI pipeline must not determine the badge status.
+          context 'when a newer dangling pipeline exists' do
+            # Newer than the default-branch pipeline above, so it is the latest CI-source pipeline.
+            let!(:failed_ci_pipeline) do
+              create(
+                :ci_pipeline,
+                project: project,
+                ref: project.default_branch,
+                sha: project.commit.sha,
+                status: :failed,
+                source: :push
+              )
+            end
+
+            # Newest pipeline overall and green; a naive "latest of any source" would surface this.
+            let!(:dangling_pipeline) do
+              create(
+                :ci_pipeline,
+                project: project,
+                ref: project.default_branch,
+                sha: project.commit.sha,
+                status: :success,
+                source: :security_orchestration_policy
+              )
+            end
+
+            before do
+              visit project_commits_path(project, :master)
+            end
+
+            it 'shows the CI pipeline status and ignores the dangling pipeline', :aggregate_failures do
+              page.within("#commit-#{commit_short_id}") do
+                expect(page).to have_css("[data-testid='ci-icon']")
+                expect(page).to have_css('[data-testid="status_failed_borderless-icon"]')
+              end
+            end
+          end
+
+          context 'when viewing a commit' do
             let_it_be(:sha) { project.commit.sha }
             let_it_be(:short_sha) { sha[..7] }
 
@@ -122,7 +162,7 @@ RSpec.describe 'Commits', feature_category: :source_code_management do
                 # Git prioritizes matching short SHAs to branches over commits
                 it 'does not show any build status' do
                   page.within("#commit-#{commit_short_id}") do
-                    expect(page).not_to have_css("[data-testid='ci-icon']")
+                    expect(page).to have_no_css("[data-testid='ci-icon']")
                   end
                 end
               end
@@ -134,7 +174,7 @@ RSpec.describe 'Commits', feature_category: :source_code_management do
 
                 it 'does not show any build status' do
                   page.within("#commit-#{commit_short_id}") do
-                    expect(page).not_to have_css("[data-testid='ci-icon']")
+                    expect(page).to have_no_css("[data-testid='ci-icon']")
                   end
                 end
               end
@@ -161,7 +201,7 @@ RSpec.describe 'Commits', feature_category: :source_code_management do
 
                 it 'does not show any build status' do
                   page.within("#commit-#{commit_short_id}") do
-                    expect(page).not_to have_css("[data-testid='ci-icon']")
+                    expect(page).to have_no_css("[data-testid='ci-icon']")
                   end
                 end
               end
@@ -171,22 +211,21 @@ RSpec.describe 'Commits', feature_category: :source_code_management do
 
         describe 'Commit builds', :js do
           before do
-            project.add_developer(user)
             visit pipeline_path(pipeline)
           end
 
           it 'shows pipeline data' do
-            expect(page).to have_content pipeline.sha[0..7]
-            expect(page).to have_content pipeline.user.name
+            expect(page).to have_text pipeline.sha[0..7]
+            expect(page).to have_text pipeline.user.name
           end
         end
 
-        context 'Download artifacts', :js do
+        context 'when downloading artifacts', :js do
           before do
             create(:ci_job_artifact, :archive, file: artifacts_file, job: build)
           end
 
-          it do
+          it 'links to the archive artifact download for the job' do
             visit builds_project_pipeline_path(project, pipeline)
             wait_for_requests
             expect(page).to have_link('Download artifacts', href: download_project_job_artifacts_path(project, build, file_type: :archive))
@@ -209,39 +248,45 @@ RSpec.describe 'Commits', feature_category: :source_code_management do
           before do
             visit pipeline_path(pipeline)
             wait_for_requests
-            click_on 'Cancel pipeline'
+            click_on 'Cancel the running pipeline'
             wait_for_requests
           end
 
           it 'cancels pipeline and jobs', :js, :sidekiq_might_not_need_inline do
-            expect(page).to have_content 'Canceled'
+            expect(page).to have_text 'Canceled'
           end
         end
       end
 
       context "when logged as reporter", :js do
-        before do
+        before_all do
           project.add_reporter(user)
+        end
+
+        before do
           create(:ci_job_artifact, :archive, file: artifacts_file, job: build)
           visit builds_project_pipeline_path(project, pipeline)
           wait_for_requests
         end
 
         it 'renders header' do
-          expect(page).to have_content pipeline.sha[0..7]
-          expect(page).to have_content pipeline.user.name
-          expect(page).not_to have_link('Cancel pipeline')
-          expect(page).not_to have_link('Retry')
+          expect(page).to have_text pipeline.sha[0..7]
+          expect(page).to have_text pipeline.user.name
+          expect(page).to have_no_button('Cancel the running pipeline')
+          expect(page).to have_no_link('Retry')
         end
 
-        it do
+        it 'shows the download artifacts link' do
           expect(page).to have_link('Download artifacts')
         end
       end
 
       context 'when accessing internal project with disallowed access', :js do
-        before do
+        before_all do
           project.add_reporter(user)
+        end
+
+        before do
           project.update!(
             visibility_level: Gitlab::VisibilityLevel::INTERNAL,
             public_builds: false)
@@ -249,62 +294,27 @@ RSpec.describe 'Commits', feature_category: :source_code_management do
           visit pipeline_path(pipeline)
         end
 
-        it do
-          expect(page).to have_content pipeline.sha[0..7]
-          expect(page).to have_content pipeline.user.name
+        it 'shows pipeline data without cancel or retry actions' do
+          expect(page).to have_text pipeline.sha[0..7]
+          expect(page).to have_text pipeline.user.name
 
-          expect(page).not_to have_link('Cancel pipeline')
-          expect(page).not_to have_link('Retry')
+          expect(page).to have_no_button('Cancel the running pipeline')
+          expect(page).to have_no_link('Retry')
         end
       end
     end
   end
 
-  context 'viewing commits for a branch' do
+  context 'when viewing commits for a branch', :js do
     let(:branch_name) { 'master' }
 
-    before do
-      stub_feature_flags(project_commits_refactor: false)
+    before_all do
       project.add_maintainer(user)
-      sign_in(user)
-      project.repository.create_branch(ref_with_hash, branch_name)
-      visit project_commits_path(project, branch_name)
     end
-
-    it 'includes a date on which the commits were authored' do
-      commits = project.repository.commits(branch_name, limit: 40)
-      commits.chunk { |c| c.committed_date.in_time_zone.to_date }.each do |day, _daily_commits|
-        expect(page).to have_content(day.strftime("%b %d, %Y"))
-      end
-    end
-
-    it 'includes the committed_date for each commit' do
-      commits = project.repository.commits(branch_name, limit: 40)
-
-      commits.each do |commit|
-        expect(page).to have_content("authored #{commit.authored_date.strftime('%b %d, %Y')}")
-      end
-    end
-
-    it 'switches ref to ref containing a hash', :js do
-      switch_ref_to(ref_with_hash)
-
-      expect(page).to have_selector ref_selector, text: ref_with_hash
-    end
-
-    it 'shows the ref switcher with the multi-file editor enabled', :js do
-      set_cookie('new_repo', 'true')
-      visit project_commits_path(project, branch_name)
-
-      expect(find(ref_selector)).to have_content branch_name
-    end
-  end
-
-  context 'viewing commits for a branch with refactored UI', :js do
-    let(:branch_name) { 'master' }
 
     before do
-      project.add_maintainer(user)
+      # The flag swaps the author line checked below for the attribution line, covered in Jest.
+      stub_feature_flags(commit_agent_sessions: false)
       sign_in(user)
       project.repository.create_branch(ref_with_hash, branch_name)
       visit project_commits_path(project, branch_name)
@@ -319,7 +329,7 @@ RSpec.describe 'Commits', feature_category: :source_code_management do
       expect(page).to have_testid('daily-commits', count: expected_days.length)
 
       expected_days.each do |day|
-        expect(page).to have_content(day)
+        expect(page).to have_text(day)
       end
 
       within_testid('daily-commits', match: :first) do
@@ -334,7 +344,7 @@ RSpec.describe 'Commits', feature_category: :source_code_management do
       expect(page).to have_testid('commit-row', count: commits.length)
 
       within_testid('commit-row', match: :first) do
-        expect(page).to have_content("#{commits.first.author_name} authored")
+        expect(page).to have_text("#{commits.first.author_name} authored")
         expect(page).to have_testid('commit-authored-date')
       end
     end
@@ -342,49 +352,11 @@ RSpec.describe 'Commits', feature_category: :source_code_management do
     it 'switches ref to ref containing a hash' do
       switch_ref_to(ref_with_hash)
 
-      expect(page).to have_selector ref_selector, text: ref_with_hash
+      expect(page).to have_css ref_selector, text: ref_with_hash
     end
   end
 
-  context 'viewing commits for an author' do
-    let(:author_commit) { project.repository.commits(nil, limit: 1).first }
-    let(:commits) { project.repository.commits(nil, author: author, limit: 40) }
-
-    before do
-      stub_feature_flags(project_commits_refactor: false)
-      project.add_maintainer(user)
-      sign_in(user)
-      visit project_commits_path(project, nil, author: author)
-    end
-
-    shared_examples 'show commits by author' do
-      it "includes the author's commits" do
-        commits.each do |commit|
-          expect(page).to have_content("#{author_commit.author_name} authored #{commit.authored_date.strftime('%b %d, %Y')}")
-        end
-      end
-    end
-
-    context 'author is complete' do
-      let(:author) { "#{author_commit.author_name} <#{author_commit.author_email}>" }
-
-      it_behaves_like 'show commits by author'
-    end
-
-    context 'author is just a name' do
-      let(:author) { author_commit.author_name.to_s }
-
-      it_behaves_like 'show commits by author'
-    end
-
-    context 'author is just an email' do
-      let(:author) { author_commit.author_email.to_s }
-
-      it_behaves_like 'show commits by author'
-    end
-  end
-
-  context 'viewing commits for an author with refactored UI', :js do
+  context 'when viewing commits for an author', :js do
     let(:author_commit) { project.repository.commit }
     let(:other_author_commit) do
       # A commit on the first (unfiltered) page authored by someone else,
@@ -404,10 +376,10 @@ RSpec.describe 'Commits', feature_category: :source_code_management do
         visit project_commits_path(project, nil, author: author)
 
         expect(page).to have_testid('commit-row')
-        expect(page).to have_content("#{author_commit.author_name} authored")
+        expect(page).to have_text("#{author_commit.author_name} authored")
 
-        expect(page).not_to have_content("#{other_author_commit.author_name} authored")
-        expect(page).not_to have_content(other_author_commit.title)
+        expect(page).to have_no_text("#{other_author_commit.author_name} authored")
+        expect(page).to have_no_text(other_author_commit.title)
       end
     end
 

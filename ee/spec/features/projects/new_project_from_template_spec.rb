@@ -12,9 +12,9 @@ RSpec.describe 'New project from template', :js, feature_category: :source_code_
     visit new_project_path
   end
 
-  context 'create from template' do
+  context 'when creating from a template' do
     before do
-      page.find('a[href="#create_from_template"]').click
+      click_link href: '#create_from_template'
     end
 
     it 'shows template tabs' do
@@ -31,7 +31,7 @@ RSpec.describe 'New project from template', :js, feature_category: :source_code_
           expect(page).to have_link('Built-in', href: '#built-in')
           expect(page).to have_link('Group', href: '#custom-group-project-templates')
 
-          expect(page).not_to have_link('Instance', href: '#custom-instance-project-templates')
+          expect(page).to have_no_link('Instance', href: '#custom-instance-project-templates')
         end
       end
     end

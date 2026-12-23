@@ -15,7 +15,7 @@ RSpec.describe 'Admin Geo Sites', :js, :geo, feature_category: :geo_replication 
 
   def expect_no_fields(site_fields)
     site_fields.each do |field|
-      expect(page).not_to have_field(field)
+      expect(page).to have_no_field(field)
     end
   end
 
@@ -36,13 +36,12 @@ RSpec.describe 'Admin Geo Sites', :js, :geo, feature_category: :geo_replication 
   describe 'index' do
     before do
       visit admin_geo_nodes_path
-      wait_for_requests
     end
 
     it 'shows all public Geo Sites and Add site link' do
       expect(page).to have_link('Add site', href: new_admin_geo_node_path)
       page.within(find('.geo-site-core-details-grid-columns', match: :first)) do
-        expect(page).to have_content(geo_site.url)
+        expect(page).to have_text(geo_site.url)
       end
     end
   end
@@ -94,8 +93,6 @@ RSpec.describe 'Admin Geo Sites', :js, :geo, feature_category: :geo_replication 
   end
 
   describe 'create a new Geo Site' do
-    let(:new_ssh_key) { attributes_for(:key)[:key] }
-
     before do
       visit new_admin_geo_node_path
     end
@@ -105,12 +102,9 @@ RSpec.describe 'Admin Geo Sites', :js, :geo, feature_category: :geo_replication 
       fill_in 'site-url-field', with: 'https://test.gitlab.com'
       click_button 'Save'
 
-      wait_for_requests
       expect(page).to have_current_path admin_geo_nodes_path, ignore_query: true
 
-      page.within(find('.geo-site-core-details-grid-columns', match: :first)) do
-        expect(page).to have_content(geo_site.url)
-      end
+      expect(page).to have_text('https://test.gitlab.com')
     end
 
     it 'includes Geo Sites in breadcrumbs' do
@@ -130,11 +124,10 @@ RSpec.describe 'Admin Geo Sites', :js, :geo, feature_category: :geo_replication 
       fill_in 'site-internal-url-field', with: 'http://internal-url.com'
       click_button 'Save changes'
 
-      wait_for_requests
       expect(page).to have_current_path admin_geo_nodes_path, ignore_query: true
 
       page.within(find('.geo-site-core-details-grid-columns', match: :first)) do
-        expect(page).to have_content('http://newsite.com')
+        expect(page).to have_text('http://newsite.com')
       end
     end
 
@@ -146,7 +139,6 @@ RSpec.describe 'Admin Geo Sites', :js, :geo, feature_category: :geo_replication 
   describe 'remove an existing Geo Site' do
     before do
       visit admin_geo_nodes_path
-      wait_for_requests
     end
 
     it 'removes an existing Geo Site' do
@@ -156,9 +148,8 @@ RSpec.describe 'Admin Geo Sites', :js, :geo, feature_category: :geo_replication 
         page.click_button('Remove site')
       end
 
-      expect(page).to have_current_path admin_geo_nodes_path, ignore_query: true
-      wait_for_requests
-      expect(page).not_to have_css('.geo-site-core-details-grid-columns')
+      expect(page).to have_text(s_('Geo|Discover GitLab Geo'))
+      expect(page).to have_no_css('.geo-site-core-details-grid-columns')
     end
   end
 
@@ -166,32 +157,11 @@ RSpec.describe 'Admin Geo Sites', :js, :geo, feature_category: :geo_replication 
     before do
       geo_site.delete
       visit admin_geo_nodes_path
-      wait_for_requests
     end
 
-    it 'hides the New Site button' do
-      expect(page).not_to have_link('Add site', href: new_admin_geo_node_path)
-    end
-
-    it 'shows Discover GitLab Geo' do
-      expect(page).to have_content('Discover GitLab Geo')
-    end
-  end
-
-  describe 'Geo Site form routes' do
-    routes = []
-
-    before do
-      routes = [{ path: new_admin_geo_node_path, slug: '/new' }, { path: edit_admin_geo_node_path(geo_site), slug: '/edit' }]
-    end
-
-    routes.each do |route|
-      it "#{route.slug} renders the geo form" do
-        visit route.path
-
-        expect(page).to have_css(".geo-site-form-container")
-        expect(page).not_to have_css(".js-geo-site-form")
-      end
+    it 'shows Discover GitLab Geo without the Add site link' do
+      expect(page).to have_text(s_('Geo|Discover GitLab Geo'))
+      expect(page).to have_no_link('Add site', href: new_admin_geo_node_path)
     end
   end
 end

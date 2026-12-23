@@ -60,7 +60,7 @@ RSpec.describe 'Admin mode', :with_current_organization, :js, feature_category: 
       it 'shows no admin buttons' do
         visit root_dashboard_path
 
-        expect(page).not_to have_link('Admin')
+        expect(page).to have_no_link('Admin')
       end
     end
   end

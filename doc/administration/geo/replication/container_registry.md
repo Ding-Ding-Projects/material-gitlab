@@ -1,7 +1,7 @@
 ---
-stage: Tenant Scale
+stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Container registry for a secondary site
 ---
 
@@ -16,7 +16,7 @@ You can set up a container registry on your secondary Geo site that replicates c
 
 Do not push to the container registry on the secondary Geo site, because the data is not propagated to the primary site.
 
-We do not recommend pulling container registry data from the secondary site because it may be stale. The feature request [issue 365864](https://gitlab.com/gitlab-org/gitlab/-/issues/365864) would solve this problem. You are encouraged to upvote the issue to register your interest.
+We do not recommend pulling container registry data from the secondary site because it may be stale. The feature request [issue 365864](https://gitlab.com/gitlab-org/gitlab/-/work_items/365864) would solve this problem. You are encouraged to upvote the issue to register your interest.
 
 > [!warning]
 > **Important:** The container registry metadata database is separate from container image replication. While container images replicate from primary to secondary sites, the metadata database does not. When using GitLab Geo with the container registry metadata database enabled, you must configure separate, external PostgreSQL instances for the container registry at each Geo site (both primary and secondary). The container registry metadata database cannot use the default GitLab-managed PostgreSQL database. Each site's metadata database operates independently without replication between them. For setup instructions, see [Using an external database](../../packages/container_registry_metadata_database.md#using-an-external-database).
@@ -30,7 +30,7 @@ Geo supports the following types of container registries:
 
 ## Supported image formats
 
-The following container image formats are support by Geo:
+The following container image formats are supported by Geo:
 
 - [Docker V2, schema 1](https://distribution.github.io/distribution/spec/deprecated-schema-v1/)
 - [Docker V2, schema 2](https://distribution.github.io/distribution/spec/manifest-v2-2/)
@@ -115,15 +115,31 @@ primary is used to make communication more secure.
    that starts with a letter. You can generate one with `/dev/urandom tr -dc _A-Z-a-z-0-9 | head -c 32 | sed "s/^[0-9]*//"; echo`
 
    > [!note]
-   > If you use an external Registry (not the one integrated with GitLab), you only need to specify
-   > the notification secret (`registry['notification_secret']`) in the
-   > `/etc/gitlab/gitlab.rb` file.
+   > Unless you set `gitlab_rails['registry_notification_secret']` explicitly, name this
+   > endpoint `geo_event`. On a node whose `/etc/gitlab/gitlab.rb` contains a
+   > `registry['notifications']` block, the Linux package derives that secret from this
+   > endpoint's `Authorization` header only when the endpoint name matches. With any
+   > other name, and no explicit setting, GitLab has no notification secret and the
+   > registry's notifications are rejected `401 Unauthorized`.
+   >
+   > If you use an external registry (not the one integrated with GitLab), there is no
+   > `registry['notifications']` block to derive the secret from, so you must set it
+   > yourself in `/etc/gitlab/gitlab.rb`:
+   >
+   > ```ruby
+   > gitlab_rails['registry_notification_secret'] = '<replace_with_a_secret_token>'
+   > ```
 
 1. For GitLab HA only. Edit `/etc/gitlab/gitlab.rb` on every web node:
 
    ```ruby
-   registry['notification_secret'] = '<replace_with_a_secret_token_generated_above>'
+   gitlab_rails['registry_notification_secret'] = '<replace_with_a_secret_token_generated_above>'
    ```
+
+   Web nodes have no `registry['notifications']` block, so there is nothing to derive
+   the secret from and it must be set explicitly. A web node that does carry the block,
+   because the same `/etc/gitlab/gitlab.rb` is copied to every node, derives the secret
+   the same way the registry node does.
 
 1. Reconfigure each node you just updated:
 
@@ -211,6 +227,42 @@ To verify container registry replication is working, on the secondary site:
 
 You can monitor the synchronization process on each Geo site from the primary site's **Geo Nodes** dashboard in your browser.
 
+## Garbage collection on Geo sites
+
+Garbage collection on the primary site does not free storage on the secondary site.
+Each site must clean up its own container registry storage. When you delete a tag
+on the primary site, the deletion is replicated to the secondary site. However, the
+image layers remain in storage on both sites until garbage collection removes them.
+
+How you run garbage collection depends on your registry configuration.
+
+### Garbage collection with the container registry metadata database
+
+Each site has its own registry metadata database, and the registry runs
+[online garbage collection](../../packages/container_registry_metadata_database.md#online-garbage-collection-monitoring)
+on each site automatically. You do not need to run garbage collection manually.
+
+### Garbage collection without the metadata database, with separate storage for each site
+
+Run [garbage collection](../../packages/container_registry.md#container-registry-garbage-collection)
+on each site. The secondary site cannot replicate container images while garbage
+collection runs, and Geo retries the failed synchronizations after it completes.
+
+### Garbage collection without the metadata database, with shared storage
+
+> [!warning]
+> Using shared storage is not recommended. A wrong configuration may result in data loss.
+
+When you have shared storage, both sites read and write the same storage bucket, so the
+primary site owns all registry blobs. The secondary site must not touch them: do not run
+garbage collection on the secondary site, as it could delete images that were recently
+pushed to the primary site, and replication would copy blobs onto themselves.
+
+In short:
+
+1. On the secondary site, [disable the container registry replication](#disable-container-registry-replication).
+1. On the primary site, run [garbage collection](../../packages/container_registry.md#container-registry-garbage-collection).
+
 ## Troubleshooting
 
 ### Confirm that container registry replication is enabled
@@ -242,6 +294,60 @@ You can further verify this by checking `geo.log` for entries from `Geo::Contain
 `401 Unauthorized` errors indicate that the primary site's container registry notification is not accepted by the Rails application, preventing it from notifying GitLab that something was pushed.
 
 To fix this, make sure that the authorization headers being sent with the registry notification match what's configured on the primary site, as should be done during step [Configure primary site](#configure-primary-site).
+
+If they appear to match, check that GitLab holds a notification secret at all.
+On each node that runs Rails:
+
+```shell
+grep notification_secret /var/opt/gitlab/gitlab-rails/etc/gitlab.yml
+```
+
+An empty value means GitLab has nothing to compare the incoming header against,
+so every notification is rejected no matter what the registry sends.
+Two causes produce an empty value:
+
+- The node's `/etc/gitlab/gitlab.rb` has no `registry['notifications']` block,
+  so there is nothing to derive the secret from. This is the usual state of a web
+  node, and of every node when the registry is external.
+  Set `gitlab_rails['registry_notification_secret']` explicitly,
+  as described in [configure primary site](#configure-primary-site).
+- The block is present, but its endpoint is not named `geo_event`.
+  The derivation matches on the endpoint name, so any other name produces no secret.
+
+The Linux package does not write the derived secret to `/etc/gitlab/gitlab-secrets.json`,
+so it is derived again on every `gitlab-ctl reconfigure`.
+A misnamed endpoint is therefore not a one-time mistake that a later reconfigure repairs.
+
+Rejected notifications are retried according to the `maxretries` value in the endpoint
+configuration and then discarded, so the push itself succeeds and no Geo event is ever
+created for it.
+While the secret remains empty, no later push starts replication either.
+
+After you correct the secret, a later push to a repository resyncs the whole repository,
+including any pushes missed during the outage.
+A repository that receives no later push is not resynced right away.
+It resyncs after the primary site's periodic reverification recalculates its checksum
+and the secondary site detects the mismatch, which can take up to the
+[reverification interval](../disaster_recovery/background_verification.md#repository-re-verification).
+To resync sooner, either select **Resync all** as described in
+[Manually trigger a container registry sync event](#manually-trigger-a-container-registry-sync-event),
+or [reverify all container repositories on the primary site](resync_reverify.md#reverify-one-component-on-all-sites).
+The targeted `gitlab:geo:reverify_container_repositories_since` task described in
+[Repository not resynced after downtime](#repository-not-resynced-after-downtime)
+does not apply here.
+It selects repositories the primary site verified recently, and while the notifications
+were rejected the primary site did not reverify the repositories that were pushed to,
+so the task cannot tell them apart from any other repository.
+
+To confirm the rejections from the GitLab side,
+check `api_json.log` rather than `production_json.log`.
+The notification endpoint is part of the REST API,
+so its requests, including the rejections, are logged in `api_json.log`
+and not in `production_json.log`:
+
+```shell
+grep container_registry_event /var/log/gitlab/gitlab-rails/api_json.log
+```
 
 #### Registry error: `token from untrusted issuer: "<token>"`
 
@@ -345,6 +451,39 @@ the outage and `geo_container_repository_force_primary_checksumming` to have rem
 If registry notifications were misconfigured for a period of time, for example due to user
 error, tag pushes during that period are not recorded, so Geo has no way to determine which
 container repositories changed. In this situation, the recommended action is to
-[reverify all container repositories on the primary site](troubleshooting/synchronization_verification.md#reverify-one-component-on-all-sites).
+[reverify all container repositories on the primary site](resync_reverify.md#reverify-one-component-on-all-sites).
 The primary site recalculates all checksums, and secondary sites then resync only the
 repositories whose content changed.
+
+### Container repository sync fails because tags fail to sync
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/253800) in GitLab 19.6 [with a feature flag](../../feature_flags/_index.md) named `geo_container_repository_report_tag_sync_failures`. Enabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+When a tag fails to sync, the secondary site marks the container repository sync as failed.
+The `last_sync_failure` field reports how many tags failed and names up to five of them, for example:
+
+```plaintext
+Container repository sync failed: 2 of 3 tags failed to sync: v1, v2
+```
+
+The number after `of` counts the tags this sync attempted, not every tag in the repository,
+and names longer than 24 characters end in `...`.
+If more than five tags failed, the list ends with `and <count> more`,
+where `<count>` is the number of other failed tags.
+The `geo.log` file on the secondary site records the error for each failed tag.
+
+A failed tag doesn't stop the sync.
+Geo still syncs the other tags in the repository.
+Geo retries the failed sync automatically, and the failure clears after a sync succeeds.
+
+To restore the previous behavior, where tag errors are only logged and the sync reports success,
+disable the `geo_container_repository_report_tag_sync_failures` feature flag on the primary site.
+A secondary site can take up to an hour to apply the change.

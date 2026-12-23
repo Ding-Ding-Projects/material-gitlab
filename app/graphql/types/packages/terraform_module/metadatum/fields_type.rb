@@ -8,6 +8,8 @@ module Types
           graphql_name 'TerraformModuleMetadataFields'
           description 'Terraform module metadata fields type'
 
+          authorize_granular_token parent_authorizes: :read_package
+
           field :examples, [Types::Packages::TerraformModule::Metadatum::ExampleType], null: true,
             description: 'Examples of the module.'
           field :root, Types::Packages::TerraformModule::Metadatum::RootType, null: false,

@@ -8,6 +8,8 @@ module Types
         graphql_name 'WorkItemWidgetDefinitionCustomFields'
         description 'Represents a custom fields widget definition'
 
+        authorize_granular_token skip_reason: :parent_authorizes
+
         implements ::Types::WorkItems::WidgetDefinitionInterface
 
         field :custom_field_values,

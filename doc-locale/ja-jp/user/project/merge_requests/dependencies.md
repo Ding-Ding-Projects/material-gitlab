@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: マージリクエスト依存関係を設定して、関連または依存するコンテンツを持つマージリクエストのマージ順序を制御します。
 title: マージリクエストの依存関係
 ---
@@ -103,7 +103,7 @@ graph LR;
 - デベロッパー、メンテナー、またはオーナーのロールを持っているか、プロジェクトでマージリクエストを作成する権限を持っている必要があります。
 - 依存するマージリクエストは、PremiumまたはUltimateプランのプロジェクトにある必要があります。
 
-新しいマージリクエストを作成し、それを別のマージリクエストに依存するものとしてマークするには:
+新しいマージリクエストを作成し、別のマージリクエストへの依存を設定するには:
 
 1. [新しいマージリクエストを作成します](creating_merge_requests.md)。
 1. **マージリクエストの依存関係**に、この作業がマージされる前にマージされるべきマージリクエストへの参照または完全なURLを貼り付けます。参照は`path/to/project!merge_request_id`の形式です。
@@ -117,7 +117,7 @@ graph LR;
 
 - デベロッパー、メンテナー、またはオーナーのロールを持っているか、プロジェクトでマージリクエストを編集する権限を持っている必要があります。
 
-これを行うには、次の手順を実行します:
+これを行うには:
 
 1. 上部のバーで、**検索または移動先**を選択して、プロジェクトを見つけます。
 1. 左サイドバーで、**コード** > **マージリクエスト**を選択し、目的のマージリクエストを特定します。

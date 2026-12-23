@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: プロジェクトマイルストーンAPI
 ---
 
@@ -32,7 +32,7 @@ GET /projects/:id/milestones?updated_before=2013-10-02T09%3A24%3A18Z
 GET /projects/:id/milestones?updated_after=2013-10-02T09%3A24%3A18Z
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性                         | 型   | 必須 | 説明 |
 | ----------------------------      | ------ | -------- | ----------- |
@@ -79,7 +79,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /projects/:id/milestones/:milestone_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性      | 型           | 必須 | 説明                                                                                                     |
 |----------------|----------------|----------|-----------------------------------------------------------------------------------------------------------------|
@@ -94,7 +94,7 @@ GET /projects/:id/milestones/:milestone_id
 POST /projects/:id/milestones
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性     | 型           | 必須 | 説明                                                                                                     |
 |---------------|----------------|----------|-----------------------------------------------------------------------------------------------------------------|
@@ -112,7 +112,7 @@ POST /projects/:id/milestones
 PUT /projects/:id/milestones/:milestone_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性      | 型           | 必須 | 説明                                                                                                     |
 |----------------|----------------|----------|-----------------------------------------------------------------------------------------------------------------|
@@ -141,7 +141,7 @@ PUT /projects/:id/milestones/:milestone_id
 DELETE /projects/:id/milestones/:milestone_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性      | 型           | 必須 | 説明                                                                                                     |
 |----------------|----------------|----------|-----------------------------------------------------------------------------------------------------------------|
@@ -156,7 +156,7 @@ DELETE /projects/:id/milestones/:milestone_id
 GET /projects/:id/milestones/:milestone_id/issues
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性      | 型           | 必須 | 説明                                                                                                     |
 |----------------|----------------|----------|-----------------------------------------------------------------------------------------------------------------|
@@ -171,7 +171,7 @@ GET /projects/:id/milestones/:milestone_id/issues
 GET /projects/:id/milestones/:milestone_id/merge_requests
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性      | 型           | 必須 | 説明                                                                                                     |
 |----------------|----------------|----------|-----------------------------------------------------------------------------------------------------------------|
@@ -195,7 +195,7 @@ GET /projects/:id/milestones/:milestone_id/merge_requests
 POST /projects/:id/milestones/:milestone_id/promote
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性      | 型           | 必須 | 説明                                                                                                     |
 |----------------|----------------|----------|-----------------------------------------------------------------------------------------------------------------|
@@ -217,7 +217,7 @@ POST /projects/:id/milestones/:milestone_id/promote
 GET /projects/:id/milestones/:milestone_id/burndown_events
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性      | 型           | 必須 | 説明                                                                                                     |
 |----------------|----------------|----------|-----------------------------------------------------------------------------------------------------------------|

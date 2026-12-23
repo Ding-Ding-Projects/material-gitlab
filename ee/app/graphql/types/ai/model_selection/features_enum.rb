@@ -8,7 +8,7 @@ module Types
         description 'AI features that can be configured through the Model Selection feature settings.'
 
         # embeddings_code is managed through the Semantic Search settings
-        EXCLUDED_FEATURES = [:embeddings_code, :feature_discovery_search].freeze
+        EXCLUDED_FEATURES = [:embeddings_code].freeze
 
         ::Ai::ModelSelection::FeaturesConfigurable::FEATURES.each_key do |feature_key|
           next if EXCLUDED_FEATURES.include?(feature_key)

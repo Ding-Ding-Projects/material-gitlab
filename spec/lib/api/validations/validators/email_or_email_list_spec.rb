@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe API::Validations::Validators::EmailOrEmailList do
+RSpec.describe API::Validations::Validators::EmailOrEmailList, feature_category: :api do
   include ApiValidatorsHelpers
 
   subject do

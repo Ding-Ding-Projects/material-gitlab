@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'pathname'
+
 require_relative 'duo_instructions'
 
 module Gitlab
@@ -18,6 +20,9 @@ module Gitlab
         CLAUDE_SKILL_PATH = "#{CLAUDE_SKILL_DIR}/SKILL.md".freeze
         AGENTS_SKILL_PATH = '.agents/skills/gitlab-coding-principles/SKILL.md'
         CODEOWNERS_PATH = '.gitlab/CODEOWNERS'
+
+        # Branch suffixes owned by the tooling and metadata MRs, so no team may resolve to them.
+        RESERVED_TEAM_SLUGS = [AutoMr::TOOLING_SLUG, AutoMr::METADATA_SLUG].freeze
         DUO_REVIEW_INSTRUCTIONS_PATH = DuoInstructions::DUO_PATH
 
         # Markers delimiting the gem-managed per-file CODEOWNERS block. The
@@ -33,7 +38,7 @@ module Gitlab
 
         # Files regenerated from the manifest/distilled principles on every
         # run that are committed to the separate "tooling" MR rather than any
-        # per-team branch (see Sync::AutoMr). AGENTS.md, CLAUDE.md, and the
+        # per-team branch (see Sync::AutoMr). AGENTS.md and the
         # SKILL.md files embed the full routing table for ALL principles, so
         # SSOT teams have no stake in their content.
         #
@@ -44,7 +49,6 @@ module Gitlab
         # mergeable.
         TOOLING_PATHS = [
           'AGENTS.md',
-          'CLAUDE.md',
           AGENTS_SKILL_PATH,
           CLAUDE_SKILL_PATH,
           CODEOWNERS_PATH
@@ -230,6 +234,13 @@ module Gitlab
           reject_known_sources(config.fetch('sources', []), prior_sources)
         end
 
+        def prior_distillation_sha(name)
+          path = Workspace.safe_join(principles_path(name))
+          return unless File.exist?(path)
+
+          extract_frontmatter(File.read(path))&.fetch('distilled_at_sha', nil)
+        end
+
         def extract_frontmatter(content)
           return unless content.start_with?("---\n")
 
@@ -304,15 +315,20 @@ module Gitlab
               # traversal segments that would escape the workspace. Same
               # guarantee applies to the other `Workspace.safe_join` callsites
               # in this gem.
-              full_path = Workspace.safe_join(path)
-              if File.exist?(full_path)
-                File.read(full_path)
-              else
-                idx_path = index_fallback_path(full_path)
-                File.read(idx_path) if File.exist?(idx_path)
-              end
+              resolved_path = resolve_source_path(path)
+              File.read(Workspace.safe_join(resolved_path)) if resolved_path
             end
           end
+        end
+
+        def resolve_source_path(path)
+          full_path = Workspace.safe_join(path)
+          return path if File.exist?(full_path)
+
+          fallback = index_fallback_path(full_path)
+          return unless File.exist?(fallback)
+
+          Pathname.new(fallback).relative_path_from(Pathname.new(Workspace.path)).to_s
         end
 
         # Whether a manifest-referenced SSOT path resolves to a file on disk,
@@ -320,9 +336,7 @@ module Gitlab
         # `_index.md` (e.g. `doc/foo.md` -> `doc/foo/_index.md`). Shared by
         # the Validator and Workflow so the existence rule lives in one place.
         def source_file_exists?(path)
-          full_path = Workspace.safe_join(path)
-
-          File.exist?(full_path) || File.exist?(index_fallback_path(full_path))
+          !resolve_source_path(path).nil?
         end
 
         # Every manifest-referenced SSOT path (each principle's `sources[].path`
@@ -391,8 +405,7 @@ module Gitlab
           end
         end
 
-        # Refreshes the generated OpenCode-context section in AGENTS.md (and
-        # copies the result to CLAUDE.md for parity).
+        # Refreshes the generated OpenCode-context section in AGENTS.md.
         def generate_agents_md_context_loading
           routing_table = build_skill_routing_table
 
@@ -421,10 +434,7 @@ module Gitlab
 
           File.write(agents_path, updated)
 
-          claude_path = Workspace.safe_join('CLAUDE.md')
-          File.write(claude_path, updated)
-
-          puts "  Updated AGENTS.md and CLAUDE.md (#{principles.size} principles, " \
+          puts "  Updated AGENTS.md (#{principles.size} principles, " \
             "#{static_entries.size} static entries)"
         end
 
@@ -493,7 +503,8 @@ module Gitlab
 
         # Classifies the fenced principles whose region needs attention and
         # returns a DuoInstructions::Result grouping them into stale (recorded
-        # directives differ from the distilled frontmatter), malformed (a BEGIN
+        # directives differ from the distilled frontmatter, or the group name
+        # lacks the `AI Distilled Principles: ` prefix), malformed (a BEGIN
         # marker without exactly one matching region), pending (a freshly seeded
         # fence whose manifest entry exists but whose distilled file has not been
         # generated yet), and orphaned (a fence with neither a distilled file nor
@@ -701,6 +712,12 @@ module Gitlab
               '(principles sharing an owner_team must agree on the branch slug)'
           end
 
+          reserved = reserved_team_slug_principles
+          if reserved.any?
+            errors << "`team_slug:` resolves to a reserved branch suffix (#{RESERVED_TEAM_SLUGS.join(', ')}): " \
+              "#{reserved.join(', ')} (set an explicit `team_slug:`)"
+          end
+
           return if errors.empty?
 
           abort Rainbow("ERROR: manifest.yml principles #{errors.join('; ')}").red
@@ -719,6 +736,11 @@ module Gitlab
               slugs = configs.filter_map { |config| config['team_slug'] }.uniq
               conflicts[handle] = slugs if slugs.size > 1
             end
+        end
+
+        # A team branch whose suffix equals one of the publisher's own branches would be force-pushed over by it.
+        def reserved_team_slug_principles
+          principles.keys.select { |name| RESERVED_TEAM_SLUGS.include?(team_slug(principle_team(name))) }
         end
 
         def principles_filename(name)

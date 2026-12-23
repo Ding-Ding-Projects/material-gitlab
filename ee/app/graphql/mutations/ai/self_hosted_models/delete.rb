@@ -12,8 +12,11 @@ module Mutations
           required: true,
           description: 'Global ID of the self-hosted model to delete.'
 
+        authorize_granular_token permissions: :delete_ai_self_hosted_model,
+          boundary: :instance, boundary_type: :instance
+
         def resolve(**args)
-          check_feature_access!
+          raise_resource_not_available_error! unless Ability.allowed?(current_user, :delete_ai_self_hosted_model)
 
           model = find_object(id: args[:id])
 

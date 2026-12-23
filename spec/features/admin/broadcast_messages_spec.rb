@@ -15,7 +15,7 @@ RSpec.describe 'Admin Broadcast Messages', :js, feature_category: :notifications
       click_button('Add new message')
 
       page.within(preview_container) do
-        expect(page).to have_content('Your message here')
+        expect(page).to have_text('Your message here')
       end
 
       fill_in 'Message', with: 'test message'
@@ -23,7 +23,7 @@ RSpec.describe 'Admin Broadcast Messages', :js, feature_category: :notifications
       wait_for_requests
 
       page.within(preview_container) do
-        expect(page).to have_content('test message')
+        expect(page).to have_text('test message')
       end
 
       click_button 'Add broadcast message'
@@ -32,7 +32,7 @@ RSpec.describe 'Admin Broadcast Messages', :js, feature_category: :notifications
       wait_for_requests
 
       page.within(first_message_container) do
-        expect(page).to have_content('test message')
+        expect(page).to have_text('test message')
       end
 
       # edit
@@ -49,7 +49,7 @@ RSpec.describe 'Admin Broadcast Messages', :js, feature_category: :notifications
       wait_for_requests
 
       page.within(preview_container) do
-        expect(page).to have_content('changed test message')
+        expect(page).to have_text('changed test message')
       end
 
       click_button 'Update broadcast message'
@@ -58,7 +58,7 @@ RSpec.describe 'Admin Broadcast Messages', :js, feature_category: :notifications
       wait_for_requests
 
       page.within(first_message_container) do
-        expect(page).to have_content('changed test message')
+        expect(page).to have_text('changed test message')
       end
     end
 

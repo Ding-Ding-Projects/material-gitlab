@@ -3,7 +3,6 @@
 module Dependencies
   class DependencyListExport < ::SecApplicationRecord
     include FileStoreMounter
-    include EachBatch
     include Ci::Partitionable::AssociationFinder
 
     MAX_EXPORT_DURATION = 24.hours
@@ -37,6 +36,8 @@ module Dependencies
     }
 
     scope :expired, -> { where(expires_at: ..Time.zone.now) }
+    scope :for_group, ->(group) { where(group: group) }
+    scope :for_project, ->(project) { where(project: project) }
 
     state_machine :status, initial: :created do
       state :created, value: 0

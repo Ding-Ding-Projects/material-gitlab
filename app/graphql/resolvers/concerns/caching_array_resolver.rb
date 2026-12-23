@@ -68,7 +68,7 @@ module CachingArrayResolver
             .preload(preload) # rubocop: disable CodeReuse/ActiveRecord
             .group_by { |r| r[primary_key] }
 
-          by_id.values.each do |item_group|
+          by_id.each_value do |item_group|
             item = item_group.first
             item_group.map(&:union_member_idx).each do |i|
               found(loader, keys[i], item)
@@ -80,7 +80,7 @@ module CachingArrayResolver
   end
 
   # Override to apply filters on a per-item basis
-  def allowed?(item)
+  def allowed?(_item)
     true
   end
 

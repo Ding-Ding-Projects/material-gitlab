@@ -27,6 +27,14 @@ RSpec.describe Gitlab::Ci::Pipeline::SecurityScanProfiles::PipelineContext, feat
     end
   end
 
+  describe '#merge_train_pipeline?' do
+    it 'delegates to the eligibility service' do
+      allow(context.send(:eligibility_service)).to receive(:merge_train_pipeline?).and_return(true)
+
+      expect(context.merge_train_pipeline?).to be true
+    end
+  end
+
   describe '#collect_injected_job_names_with_metadata and #job_injected?' do
     let(:metadata_key) { ::Security::SecurityOrchestrationPolicies::CiConfigurationMetadata::METADATA_KEY }
 

@@ -6,14 +6,15 @@ RSpec.describe Ci::ParseSecureFileMetadataWorker, feature_category: :mobile_devo
   describe '#perform' do
     include_examples 'an idempotent worker' do
       let(:secure_file) { create(:ci_secure_file) }
-      subject { described_class.new.perform(secure_file&.id) }
+
+      let(:job_args) { [secure_file.id] }
 
       context 'when the file is found' do
         it 'calls update_metadata!' do
           allow(::Ci::SecureFile).to receive(:find_by_id).and_return(secure_file)
           expect(secure_file).to receive(:update_metadata!)
 
-          subject
+          described_class.new.perform(secure_file.id)
         end
       end
     end
@@ -24,7 +25,7 @@ RSpec.describe Ci::ParseSecureFileMetadataWorker, feature_category: :mobile_devo
       it 'does not call update_metadata!' do
         expect(secure_file).not_to receive(:update_metadata!)
 
-        subject
+        described_class.new.perform(secure_file&.id)
       end
     end
   end

@@ -36,12 +36,18 @@ describe('transformNewCodeQualityFinding', () => {
       );
     });
 
-    it('omits engine_name from text when absent', () => {
-      const result = transformNewCodeQualityFinding(newFindingWithoutEngineName);
+    describe('when engine_name is absent', () => {
+      let result;
 
-      expect(result.text).toBe(
-        `${capitalizeFirstCharacter(newFindingWithoutEngineName.severity)} - ${newFindingWithoutEngineName.description}`,
-      );
+      beforeEach(() => {
+        result = transformNewCodeQualityFinding(newFindingWithoutEngineName);
+      });
+
+      it('omits engine_name from text', () => {
+        expect(result.text).toBe(
+          `${capitalizeFirstCharacter(newFindingWithoutEngineName.severity)} - ${newFindingWithoutEngineName.description}`,
+        );
+      });
     });
   });
 
@@ -80,12 +86,18 @@ describe('transformResolvedCodeQualityFinding', () => {
       );
     });
 
-    it('omits engine_name from text when absent', () => {
-      const result = transformResolvedCodeQualityFinding(resolvedFindingWithoutEngineName);
+    describe('when engine_name is absent', () => {
+      let result;
 
-      expect(result.text).toBe(
-        `${capitalizeFirstCharacter(resolvedFindingWithoutEngineName.severity)} - ${resolvedFindingWithoutEngineName.description}`,
-      );
+      beforeEach(() => {
+        result = transformResolvedCodeQualityFinding(resolvedFindingWithoutEngineName);
+      });
+
+      it('omits engine_name from text', () => {
+        expect(result.text).toBe(
+          `${capitalizeFirstCharacter(resolvedFindingWithoutEngineName.severity)} - ${resolvedFindingWithoutEngineName.description}`,
+        );
+      });
     });
   });
 

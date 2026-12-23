@@ -1,5 +1,7 @@
 import { defineStore } from 'pinia';
-import { getCookie, parseBoolean, setCookie } from '~/lib/utils/common_utils';
+import { parseBoolean } from '@gitlab/frontend-utils';
+import { getCookie, setCookie } from '~/lib/utils/common_utils';
+import { PanelBreakpointInstance } from '~/panel_breakpoint_instance';
 import {
   FILE_BROWSER_VISIBLE,
   TRACKING_CLICK_FILE_BROWSER_SETTING,
@@ -11,6 +13,9 @@ import { queueRedisHllEvents } from '~/diffs/utils/queue_events';
 import { linkTreeNodes, sortTree } from '~/ide/stores/utils';
 import { generateTreeList } from '~/diffs/utils/tree_worker_utils';
 
+// JSON keeps the pair unambiguous: a path can contain any separator we'd join it with
+export const blobPathsKey = (oldPath, newPath) => JSON.stringify([oldPath, newPath]);
+
 export const useFileBrowser = defineStore('fileBrowser', {
   state() {
     return {
@@ -20,6 +25,7 @@ export const useFileBrowser = defineStore('fileBrowser', {
       renderTreeList: true,
       fileBrowserVisible: true,
       fileBrowserDrawerVisible: false,
+      focusSearchRequest: 0,
     };
   },
   actions: {
@@ -70,14 +76,21 @@ export const useFileBrowser = defineStore('fileBrowser', {
     toggleFileBrowserDrawerVisibility() {
       this.fileBrowserDrawerVisible = !this.fileBrowserDrawerVisible;
     },
+    requestSearchFocus() {
+      this.focusSearchRequest += 1;
+    },
     toggleFileBrowserVisibility() {
       this.fileBrowserVisible = !this.fileBrowserVisible;
       setCookie(FILE_BROWSER_VISIBLE, this.fileBrowserVisible);
     },
-    initFileBrowserVisibility() {
+    initFileBrowserVisibility({ autoHide = false } = {}) {
       const visibilityPreference = getCookie(FILE_BROWSER_VISIBLE);
+
       if (visibilityPreference) {
         this.fileBrowserVisible = parseBoolean(visibilityPreference);
+      } else if (autoHide) {
+        const shouldHide = !PanelBreakpointInstance.isDesktop() || this.flatBlobsList.length <= 1;
+        this.fileBrowserVisible = !shouldHide;
       }
     },
   },
@@ -92,6 +105,14 @@ export const useFileBrowser = defineStore('fileBrowser', {
       };
       walk(this.tree);
       return blobs;
+    },
+    blobIndexByPaths() {
+      return new Map(
+        this.flatBlobsList.map((entry, index) => [
+          blobPathsKey(entry.filePaths.old, entry.filePaths.new),
+          index,
+        ]),
+      );
     },
     allBlobs() {
       return this.flatBlobsList.reduce((acc, file) => {

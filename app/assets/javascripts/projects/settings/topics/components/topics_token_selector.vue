@@ -18,10 +18,6 @@ export default {
   },
   i18n: {
     topicsTitle: s__('ProjectSettings|Project topics'),
-    topicsHelpText: s__(
-      'ProjectSettings|Topics are publicly visible even on private projects. Do not include sensitive information in topic names. %{linkStart}Learn more%{linkEnd}.',
-    ),
-    placeholder: s__('ProjectSettings|Search for topic'),
   },
   props: {
     selected: {
@@ -45,11 +41,7 @@ export default {
         };
       },
       update(data) {
-        return (
-          data.topics?.nodes.filter(
-            (topic) => !this.selectedTokens.some((token) => token.name === topic.name),
-          ) || []
-        );
+        return data.topics?.nodes || [];
       },
       debounce: 250,
     },
@@ -65,11 +57,24 @@ export default {
     loading() {
       return this.$apollo.queries.topics.loading;
     },
+    availableTopics() {
+      // Filter selected tokens out of the dropdown locally so no refetch is
+      // needed when tokens change.
+      return this.topics.filter(
+        (topic) => !this.selectedTokens.some((token) => token.name === topic.name),
+      );
+    },
     placeholderText() {
-      return this.selectedTokens.length ? '' : this.$options.i18n.placeholder;
+      return this.selectedTokens.length ? '' : s__('ProjectSettings|Search for topic');
     },
     topicsHelpUrl() {
       return helpPagePath('user/project/project_topics');
+    },
+  },
+  watch: {
+    selected(newSelected) {
+      // Keep internal state in sync with prop changes (e.g., after form reload)
+      this.selectedTokens = newSelected;
     },
   },
   methods: {
@@ -102,12 +107,12 @@ export default {
     <gl-token-selector
       ref="tokenSelector"
       :selected-tokens="selectedTokens"
-      :dropdown-items="topics"
+      :dropdown-items="availableTopics"
       :loading="loading"
       allow-user-defined-tokens
       show-add-new-always
       :placeholder="placeholderText"
-      :text-input-attrs="{ id: 'project_topics_input' }"
+      :text-input-attrs="{ id: 'project_topics_input', 'aria-label': $options.i18n.topicsTitle }"
       @keydown.enter="handleEnter"
       @text-input="filterTopics"
       @input="onTokensUpdate"
@@ -124,7 +129,13 @@ export default {
       </template>
     </gl-token-selector>
     <template #description>
-      <gl-sprintf :message="$options.i18n.topicsHelpText">
+      <gl-sprintf
+        :message="
+          s__(
+            'ProjectSettings|Topics are publicly visible even on private projects. Do not include sensitive information in topic names. %{linkStart}Learn more%{linkEnd}.',
+          )
+        "
+      >
         <template #link="{ content }">
           <gl-link :href="topicsHelpUrl" target="_blank">{{ content }}</gl-link>
         </template>

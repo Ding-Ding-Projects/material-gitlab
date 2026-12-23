@@ -6,21 +6,12 @@ module SecretsManagement
       claims = super
       claims[:sub] = "user:#{current_user.username}"
       claims[:secrets_manager_scope] = 'user'
-      claims[:groups] = group_ids
       claims[:role_id] = role_id
       claims[:member_role_id] = member_role_id
       claims
     end
 
     private
-
-    def group_ids
-      # Get all groups the user is a member of that are relevant to this group hierarchy
-      user_groups = current_user.authorized_groups
-      group_hierarchy = group.self_and_ancestors
-
-      user_groups.where(id: group_hierarchy.pluck(:id)).pluck(:id).map(&:to_s) # rubocop:disable CodeReuse/ActiveRecord -- We are using .where here because the models are ActiveRecord classes.
-    end
 
     def role_id
       # Use the share-aware effective access so that membership granted via a

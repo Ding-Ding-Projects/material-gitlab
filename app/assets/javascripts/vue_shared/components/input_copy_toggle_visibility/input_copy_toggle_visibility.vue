@@ -13,13 +13,10 @@ import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { copyToClipboard } from '~/lib/utils/copy_to_clipboard';
 import { Mousetrap, MOUSETRAP_COPY_KEYBOARD_SHORTCUT } from '~/lib/mousetrap';
 import SimpleCopyButton from '~/vue_shared/components/simple_copy_button.vue';
+import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
 
 export default {
   name: 'InputCopyToggleVisibility',
-  i18n: {
-    toggleVisibilityLabelHide: __('Click to hide'),
-    toggleVisibilityLabelReveal: __('Click to reveal'),
-  },
   components: {
     GlFormInputGroup,
     GlFormInput,
@@ -31,6 +28,7 @@ export default {
   directives: {
     GlTooltip: GlTooltipDirective,
   },
+  mixins: [glSlotsMixin],
   props: {
     value: {
       type: String,
@@ -56,11 +54,6 @@ export default {
       type: String,
       required: false,
       default: __('Copy'),
-    },
-    copyButtonToastMessage: {
-      type: [String, Boolean],
-      required: false,
-      default: __('Copied to clipboard.'),
     },
     readonly: {
       type: Boolean,
@@ -95,9 +88,7 @@ export default {
   },
   computed: {
     toggleVisibilityLabel() {
-      return this.valueIsVisible
-        ? this.$options.i18n.toggleVisibilityLabelHide
-        : this.$options.i18n.toggleVisibilityLabelReveal;
+      return this.valueIsVisible ? __('Click to hide') : __('Click to reveal');
     },
     toggleVisibilityIcon() {
       return this.valueIsVisible ? 'eye-slash' : 'eye';
@@ -121,7 +112,7 @@ export default {
     this.mousetrap = new Mousetrap(this.$refs.input.$el);
     this.mousetrap.bind(MOUSETRAP_COPY_KEYBOARD_SHORTCUT, this.handleKeyboardCopy);
   },
-  beforeDestroy() {
+  beforeUnmount() {
     this.mousetrap?.unbind(MOUSETRAP_COPY_KEYBOARD_SHORTCUT);
   },
 
@@ -203,15 +194,13 @@ export default {
             v-if="showCopyButton"
             :text="value"
             :title="copyButtonTitle"
-            :toast-message="copyButtonToastMessage"
             @copied="$emit('copied')"
           />
         </gl-button-group>
       </template>
     </gl-form-input-group>
-    <!-- eslint-disable-next-line @gitlab/vue-prefer-dollar-scopedslots -->
-    <template v-for="slot in Object.keys($slots)" #[slot]>
-      <slot :name="slot"></slot>
+    <template v-for="slot in Object.keys(glSlots())" #[slot]>
+      <slot :name="slot" />
     </template>
   </gl-form-group>
 </template>

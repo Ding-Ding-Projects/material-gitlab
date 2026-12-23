@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: GitLab for Jira Cloudアプリの管理
 ---
 
@@ -270,7 +270,7 @@ Atlassian Marketplaceリスティングの作成の詳細については、[Atla
 
 GitLab for Jiraアプリを使用すると、複数のGitLabインスタンスを単一のJira Cloudインスタンスに接続できます。インストール方法は、接続するインスタンスによって異なります。
 
-前提要件:
+前提条件:
 
 - 各インスタンスには、個別のOAuth認証が必要です。
 - 各インストール方法の前提条件を満たしている必要があります。

@@ -3,6 +3,26 @@
 require 'spec_helper'
 
 RSpec.describe Namespaces::Descendants, feature_category: :database do
+  describe 'scopes' do
+    let_it_be(:cache) { create(:namespace_descendants) }
+    let_it_be_with_reload(:other_cache) { create(:namespace_descendants) }
+
+    describe '.for_namespace' do
+      it 'returns the cache of the given namespace' do
+        expect(described_class.for_namespace(cache.namespace)).to contain_exactly(cache)
+      end
+    end
+
+    describe '.calculated' do
+      it 'leaves out rows that were never built' do
+        other_cache.update!(calculated_at: nil)
+
+        expect(described_class.calculated).to include(cache)
+        expect(described_class.calculated).not_to include(other_cache)
+      end
+    end
+  end
+
   describe 'associations' do
     it { is_expected.to belong_to(:namespace) }
   end
@@ -130,6 +150,17 @@ RSpec.describe Namespaces::Descendants, feature_category: :database do
 
       expect(described_class.load_outdated_batch(10)).to match_array([cache1.namespace_id, cache3.namespace_id,
         cache4.namespace_id])
+    end
+  end
+
+  describe '.up_to_date_self_and_descendant_group_ids' do
+    let_it_be(:up_to_date) { create(:namespace_descendants, :up_to_date, self_and_descendant_group_ids: [1, 2]) }
+    let_it_be(:outdated) { create(:namespace_descendants, :outdated) }
+
+    it 'returns the cached group IDs of the up-to-date records' do
+      ids = [up_to_date.namespace_id, outdated.namespace_id, non_existing_record_id]
+
+      expect(described_class.up_to_date_self_and_descendant_group_ids(ids)).to eq(up_to_date.namespace_id => [1, 2])
     end
   end
 

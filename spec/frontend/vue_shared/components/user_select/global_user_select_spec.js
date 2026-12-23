@@ -1,9 +1,9 @@
 import { GlTokenSelector } from '@gitlab/ui';
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import waitForPromises from 'helpers/wait_for_promises';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import GlobalUserSelect from '~/vue_shared/components/user_select/global_user_select.vue';
 
 const usersMock = [{ id: 1, name: 'Sidney Jones', username: 'user1' }];
@@ -41,18 +41,22 @@ describe('Global user select dropdown', () => {
   });
 
   describe('textInputAttrs', () => {
-    it('does not include id when inputId prop is not provided', () => {
+    it('does not include id by default', () => {
       expect(findTokenSelector().props('textInputAttrs')).toEqual({
         'data-testid': 'global-user-select-input',
       });
     });
 
-    it('includes id when inputId prop is provided', async () => {
-      await wrapper.setProps({ inputId: 'my-custom-id' });
+    describe('when inputId prop is provided', () => {
+      beforeEach(async () => {
+        await wrapper.setProps({ inputId: 'my-custom-id' });
+      });
 
-      expect(findTokenSelector().props('textInputAttrs')).toEqual({
-        'data-testid': 'global-user-select-input',
-        id: 'my-custom-id',
+      it('includes id', () => {
+        expect(findTokenSelector().props('textInputAttrs')).toEqual({
+          'data-testid': 'global-user-select-input',
+          id: 'my-custom-id',
+        });
       });
     });
   });

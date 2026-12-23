@@ -185,6 +185,21 @@ describe('GroupSelect', () => {
       });
     });
 
+    describe('when search returns no groups', () => {
+      beforeEach(async () => {
+        apiAction.mockReset();
+        apiAction.mockResolvedValueOnce({ data: [], headers: {} });
+        createComponent({ isProject });
+        await waitForPromises();
+      });
+
+      it('explains that only member groups can be invited', () => {
+        expect(findListbox().text()).toContain(
+          "No groups found. You can only invite groups you're a member of.",
+        );
+      });
+    });
+
     describe('infinite scroll', () => {
       beforeEach(async () => {
         createComponent({ isProject });
@@ -250,7 +265,9 @@ describe('GroupSelect', () => {
             findListbox().vm.$emit('bottom-reached');
             await waitForPromises();
 
-            expect(wrapper.emitted('error')).toEqual([[GroupSelect.i18n.errorMessage]]);
+            expect(wrapper.emitted('error')).toEqual([
+              ['An error occurred fetching the groups. Please refresh the page to try again.'],
+            ]);
           });
 
           it('does not emit `error` event if error is from request cancellation', async () => {

@@ -26,7 +26,7 @@ RSpec.describe Git::TagHooksService, :service, feature_category: :source_code_ma
       expect_next_instance_of(SystemHooksService) do |system_hooks_service|
         expect(system_hooks_service)
           .to receive(:execute_hooks)
-          .with(push_data, :tag_push_hooks)
+          .with(push_data, :tag_push_hooks, organization: project.organization)
       end
 
       service.execute
@@ -127,7 +127,7 @@ RSpec.describe Git::TagHooksService, :service, feature_category: :source_code_ma
           expect(subject.size).to eq(1)
         end
 
-        context "the commit" do
+        context "for the commit" do
           subject { push_data[:commits].first }
 
           it { is_expected.to include(timestamp: commit.date.xmlschema) }
@@ -161,11 +161,11 @@ RSpec.describe Git::TagHooksService, :service, feature_category: :source_code_ma
       end
     end
 
-    context 'annotated tag' do
+    context 'for an annotated tag' do
       include_examples 'tag push data expectations'
     end
 
-    context 'lightweight tag' do
+    context 'for a lightweight tag' do
       let(:tag_name) { 'light-tag' }
       let(:newrev) { '5937ac0a7beb003549fc5fd26fc247adbce4a52e' }
 

@@ -18,7 +18,7 @@ RSpec.describe Mutations::SecurityPolicy::AssignSecurityPolicyProject, feature_c
 
     subject(:resolve) { mutation.resolve(full_path: container.full_path, security_policy_project_id: policy_project_id) }
 
-    shared_context 'assigns security policy project' do
+    shared_examples 'assigns security policy project' do
       context 'when licensed feature is available' do
         before do
           stub_licensed_features(security_orchestration_policies: true)
@@ -35,7 +35,7 @@ RSpec.describe Mutations::SecurityPolicy::AssignSecurityPolicyProject, feature_c
             end
 
             it 'assigns the security policy project' do
-              result = subject
+              result = resolve
 
               expect(result[:errors]).to be_empty
               expect(container.security_orchestration_policy_configuration).not_to be_nil
@@ -65,7 +65,7 @@ RSpec.describe Mutations::SecurityPolicy::AssignSecurityPolicyProject, feature_c
 
           context 'when user is a not a member of the security project' do
             it 'raises exception' do
-              expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+              expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
             end
           end
         end
@@ -78,7 +78,7 @@ RSpec.describe Mutations::SecurityPolicy::AssignSecurityPolicyProject, feature_c
           end
 
           it 'raises exception' do
-            expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+            expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
           end
         end
       end
@@ -87,7 +87,7 @@ RSpec.describe Mutations::SecurityPolicy::AssignSecurityPolicyProject, feature_c
         let_it_be(:policy_project_id) { 'invalid' }
 
         it 'raises exception' do
-          expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+          expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
         end
       end
 
@@ -97,20 +97,20 @@ RSpec.describe Mutations::SecurityPolicy::AssignSecurityPolicyProject, feature_c
         end
 
         it 'raises exception' do
-          expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+          expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
         end
       end
     end
 
     context 'when both fullPath and projectPath are not provided' do
-      subject { mutation.resolve(security_policy_project_id: policy_project_id) }
+      subject(:resolve) { mutation.resolve(security_policy_project_id: policy_project_id) }
 
       before do
         stub_licensed_features(security_orchestration_policies: true)
       end
 
       it 'raises exception' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ArgumentError)
+        expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ArgumentError)
       end
     end
 

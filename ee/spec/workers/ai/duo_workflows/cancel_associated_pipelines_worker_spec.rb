@@ -71,7 +71,7 @@ RSpec.describe Ai::DuoWorkflows::CancelAssociatedPipelinesWorker, feature_catego
 
         perform
 
-        expect(::Ci::CancelPipelineService).to have_received(:new).twice
+        expect(::Ci::CancelPipelineService).to have_received(:new).with(hash_including(rate_limit: false)).twice
       end
 
       it 'skips non-cancelable pipelines' do
@@ -101,6 +101,7 @@ RSpec.describe Ai::DuoWorkflows::CancelAssociatedPipelinesWorker, feature_catego
           instance_of(StandardError),
           hash_including(
             workflow_id: workflow.id,
+            Labkit::Fields::GL_ORGANIZATION_ID => project.organization_id,
             pipeline_id: pipeline1.id,
             message: "Failed to cancel pipeline"
           )

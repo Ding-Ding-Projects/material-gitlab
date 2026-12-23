@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Ci::Config::Entry::Imageable do
+RSpec.describe Gitlab::Ci::Config::Entry::Imageable, feature_category: :pipeline_composition do
   let(:node_class) do
     Class.new(::Gitlab::Config::Entry::Node) do
       include ::Gitlab::Ci::Config::Entry::Imageable

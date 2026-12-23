@@ -1,18 +1,11 @@
 <script>
-import {
-  GlIcon,
-  GlPopover,
-  GlLink,
-  GlSkeletonLoader,
-  GlProgressBar,
-  GlTooltipDirective,
-} from '@gitlab/ui';
+import { GlIcon, GlPopover, GlLink, GlSkeletonLoader, GlProgressBar } from '@gitlab/ui';
 import TimeboxStatusBadge from 'ee_component/iterations/components/timebox_status_badge.vue';
 import { __, sprintf } from '~/locale';
 import { humanTimeframe, localeDateFormat, newDate } from '~/lib/utils/datetime_utility';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 
-import query from '~/issuable/popover/queries/iteration.query.graphql';
+import query from 'ee/issuable/popover/queries/iteration.query.graphql';
 
 export default {
   name: 'IterationPopover',
@@ -23,9 +16,6 @@ export default {
     GlProgressBar,
     GlSkeletonLoader,
     TimeboxStatusBadge,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   props: {
     target: {
@@ -149,7 +139,7 @@ export default {
     </div>
     <gl-link
       v-if="showTimeframe"
-      :href="iteration.webUrl"
+      :href="iteration.webPath"
       variant="meta"
       class="gl-text-base gl-font-bold"
       data-testid="iteration-timeframe"

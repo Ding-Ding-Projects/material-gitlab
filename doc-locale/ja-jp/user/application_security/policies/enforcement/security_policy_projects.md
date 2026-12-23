@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
 group: Security Policies
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: マージリクエスト承認ポリシーを使用してGitLabのセキュリティルールを適用し、プロジェクト全体のスキャン、承認、およびコンプライアンスを自動化する方法について説明します。
 title: セキュリティポリシープロジェクト
 ---
@@ -32,7 +32,7 @@ title: セキュリティポリシープロジェクト
 
 {{< /details >}}
 
-前提要件: 
+前提条件: 
 
 - セキュリティポリシープロジェクトにリンクするには、オーナーロールまたは`manage_security_policy_link`権限を持つ[カスタムロール](../../../custom_roles/_index.md)が必要です。詳細については、[職務分離](_index.md#separation-of-duties)を参照してください。
 
@@ -71,7 +71,7 @@ GitLab Self-Managedでは、[コンプライアンスとセキュリティポリ
 
 {{< /alert >}}
 
-前提要件: 
+前提条件: 
 
 - セキュリティポリシープロジェクトにリンクするには、オーナーロールまたは`manage_security_policy_link`権限を持つ[カスタムロール](../../../custom_roles/_index.md)が必要です。詳細については、[職務分離](_index.md#separation-of-duties)を参照してください。
 - インスタンス全体で承認グループをグローバルにサポートするには、[GitLabインスタンスアプリケーションの設定](../../../../api/settings.md)で`security_policy_global_group_approvers_enabled`を有効にします。
@@ -103,7 +103,7 @@ GitLab Self-Managedでは、[コンプライアンスとセキュリティポリ
 
 セキュリティポリシープロジェクトに含まれるポリシーをグループ、サブグループ、またはプロジェクトに対して適用するには、それらをリンクします。デフォルトでは、リンクされているすべてのエンティティに適用されます。ポリシーごとにきめ細かくポリシーを適用するには、各ポリシーでスコープを設定します。
 
-前提要件: 
+前提条件: 
 
 - セキュリティポリシープロジェクトにリンクするには、オーナーロールまたは`manage_security_policy_link`権限を持つ[カスタムロール](../../../custom_roles/_index.md)が必要です。詳細については、[職務分離](../_index.md#separation-of-duties)を参照してください。
 

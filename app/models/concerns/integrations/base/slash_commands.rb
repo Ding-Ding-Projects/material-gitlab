@@ -27,7 +27,7 @@ module Integrations
 
         return unknown_user_message(params) unless user
 
-        unless user.can?(:use_slash_commands)
+        unless Ability.allowed?(user, :use_slash_commands)
           return Gitlab::SlashCommands::Presenters::Access.new.deactivated if user.deactivated?
 
           return Gitlab::SlashCommands::Presenters::Access.new.access_denied(project)

@@ -4,13 +4,14 @@
 
 import $ from 'jquery';
 import { escape, template, uniqBy } from 'lodash-es';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { AJAX_USERS_SELECT_PARAMS_MAP } from '~/users_select/constants';
 import initDeprecatedJQueryDropdown from '~/deprecated_jquery_dropdown';
 import { TYPE_MERGE_REQUEST } from '~/issues/constants';
 import { isUserBusy } from '~/set_status_modal/utils';
 import { fixTitle, dispose } from '~/tooltips';
 import axios from '~/lib/utils/axios_utils';
-import { parseBoolean, spriteIcon } from '~/lib/utils/common_utils';
+import { spriteIcon } from '~/lib/utils/common_utils';
 import { s__, __, sprintf } from '~/locale';
 import { autocompleteUsersPath } from '~/lib/utils/path_helpers/autocomplete';
 import { getAjaxUsersSelectParams } from './utils';
@@ -684,7 +685,21 @@ UsersSelect.prototype.users = function (query, options, callback) {
     params.target_branch = options.targetBranch || null;
   }
 
+  // Cache results per request so repeating a search in the same session
+  // (for example typing, deleting, then retyping the same term, or reopening
+  // the dropdown) does not trigger another identical request. The key covers
+  // every parameter because a single instance can back dropdowns for different
+  // merge requests.
+  this.usersCache = this.usersCache || new Map();
+  const cacheKey = JSON.stringify(params);
+
+  if (this.usersCache.has(cacheKey)) {
+    callback(this.usersCache.get(cacheKey));
+    return Promise.resolve();
+  }
+
   return axios.get(url, { params }).then(({ data }) => {
+    this.usersCache.set(cacheKey, data);
     callback(data);
   });
 };
@@ -702,9 +717,7 @@ UsersSelect.prototype.renderRow = function (
   const tooltipClass = tooltip ? `has-tooltip` : '';
   const selectedClass = selected === true ? 'is-active' : '';
   const linkClasses = `${selectedClass} ${tooltipClass}`;
-  const tooltipAttributes = tooltip
-    ? `data-container="body" data-placement="left" data-title="${tooltip}"`
-    : '';
+  const tooltipAttributes = tooltip ? `data-placement="left" data-title="${tooltip}"` : '';
   const dataUserSuggested = user.suggested ? `data-user-suggested=${user.suggested}` : '';
 
   const busyBadge =

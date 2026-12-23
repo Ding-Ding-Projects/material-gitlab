@@ -35,11 +35,15 @@ describe('ToggleFocus', () => {
     expect(findButton().attributes('title')).toBe(ToggleFocus.i18n.toggleFocusMode);
   });
 
-  it('toggles the icon when the button is clicked', async () => {
-    createComponent();
-    findButton().vm.$emit('click');
-    await nextTick();
+  describe('when the button is clicked', () => {
+    beforeEach(async () => {
+      createComponent();
+      findButton().vm.$emit('click');
+      await nextTick();
+    });
 
-    expect(findButton().props('icon')).toBe('minimize');
+    it('toggles the icon', () => {
+      expect(findButton().props('icon')).toBe('minimize');
+    });
   });
 });

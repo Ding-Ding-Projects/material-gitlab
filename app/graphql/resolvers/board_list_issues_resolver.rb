@@ -13,6 +13,22 @@ module Resolvers
 
     alias_method :list, :object
 
+    # Group boards list issues from many projects, and each issue is authorized on its own, so preload what
+    # the checks read for the whole list. Namespaces too: the lookahead's project group is a separate association.
+    before_connection_authorization do |nodes, current_user|
+      ActiveRecord::Associations::Preloader.new(records: nodes.filter_map(&:project),
+        associations: [:namespace, :organization]).call
+      ::Ability.preload_for_batch_checks(current_user, nodes)
+      # The batch checks can replace each issue's namespace with its project's, which drops the
+      # route the lookahead preloaded for `reference`. Preloads nothing when the routes are still loaded.
+      ActiveRecord::Associations::Preloader.new(records: nodes, associations: { namespace: :route }).call
+    end
+
+    # https://gitlab.com/gitlab-org/gitlab/-/issues/235681
+    def self.complexity_multiplier(_args)
+      0.005
+    end
+
     def resolve_with_lookahead(**args)
       filters = item_filters(args[:filters])
       mutually_exclusive_milestone_args!(filters)
@@ -21,11 +37,6 @@ module Resolvers
       service = ::Boards::Issues::ListService.new(list.board.resource_parent, context[:current_user], filter_params)
 
       apply_lookahead(service.execute)
-    end
-
-    # https://gitlab.com/gitlab-org/gitlab/-/issues/235681
-    def self.complexity_multiplier(args)
-      0.005
     end
 
     private

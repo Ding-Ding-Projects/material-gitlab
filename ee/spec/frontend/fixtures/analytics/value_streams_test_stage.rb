@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+
 require 'spec_helper'
 
 RSpec.describe 'Analytics, Value streams: test stage (JavaScript fixtures)', :sidekiq_inline, feature_category: :value_stream_management do

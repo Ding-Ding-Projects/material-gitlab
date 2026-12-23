@@ -3,7 +3,6 @@
 module Search
   module Zoekt
     class Replica < ApplicationRecord
-      include EachBatch
       include NamespaceValidateable
 
       self.table_name = 'zoekt_replicas'
@@ -32,6 +31,13 @@ module Search
       end
 
       scope :for_namespace, ->(id) { where(namespace_id: id) }
+      scope :retiring, -> { where.not(retiring_at: nil) }
+      scope :not_retiring, -> { where(retiring_at: nil) }
+      scope :ordered_by_retiring_at, -> { order(:retiring_at, :id) }
+      scope :created_since, ->(time) { where(created_at: time..) }
+      scope :with_index_on_node, ->(node) { where(id: Index.for_node(node).select(:zoekt_replica_id)) }
+      scope :preload_zoekt_enabled_namespace, -> { preload(:zoekt_enabled_namespace) }
+      scope :preload_indices, -> { preload(:indices) }
       scope :without_indices, -> { left_joins(:indices).where(zoekt_indices: { zoekt_replica_id: nil }) }
 
       def self.for_enabled_namespace!(zoekt_enabled_namespace)
@@ -52,6 +58,38 @@ module Search
           .for_namespace(namespace_id)
           .ready
           .exists?
+      end
+
+      # @note Call on a relation grouped by replica id, such as with_all_ready_indices.
+      #   An unchanged updated_at means the replica is ready for the first time. Any write to updated_at,
+      #   such as a state change or marking a move, hides the replica from the metric.
+      #   A replica created more than 3 days after enablement replaces an earlier one, so it is not counted.
+      # @return [Array<Array(Integer, Time, Boolean)>] id, enablement time, and whether it is ready for the first time
+      def self.pluck_time_to_ready_attributes
+        joins(:zoekt_enabled_namespace)
+          .pluck( # rubocop:disable Database/AvoidUsingPluckWithoutLimit -- only replicas turning ready in this run, the same rows the update changes
+            :id,
+            'MIN(zoekt_enabled_namespaces.created_at)',
+            Arel.sql(<<~SQL.squish)
+              zoekt_replicas.updated_at = zoekt_replicas.created_at
+              AND zoekt_replicas.created_at < MIN(zoekt_enabled_namespaces.created_at) + interval '3 days'
+            SQL
+          )
+      end
+
+      def indexed_only_on?(node_ids)
+        indices.all? { |index| node_ids.include?(index.zoekt_node_id) }
+      end
+
+      def ready_projects_not_ready_in?(replicas)
+        Repository.where(state: %i[failed pending initializing])
+          .where(zoekt_index_id: Index.where(zoekt_replica_id: replicas.select(:id)).select(:id))
+          .where(project_id: Repository.ready.where(zoekt_index_id: indices.select(:id)).select(:project_id))
+          .exists?
+      end
+
+      def on_node_over_high_watermark?
+        indices.preload(:node).any? { |index| index.node.watermark_exceeded_high? }
       end
 
       def fetch_repositories_with_project_identifier(project_id)

@@ -3,6 +3,8 @@ import { nextTick } from 'vue';
 import { shallowMount } from '@vue/test-utils';
 import Api from '~/api';
 import { extendedWrapper } from 'helpers/vue_test_utils_helper';
+import { stubComponent } from 'helpers/stub_component';
+import RouterViewWithSlot from '~/vue_shared/spa/components/router_view_with_slot';
 import BasePipelineTabs from '~/ci/pipeline_details/tabs/pipeline_tabs.vue';
 import PipelineTabs from 'ee/ci/pipeline_details/tabs/pipeline_tabs.vue';
 import CodequalityReportApp from 'ee/codequality_report/codequality_report.vue';
@@ -42,6 +44,7 @@ describe('The Pipeline Tabs', () => {
     totalJobCount: 10,
     testsCount: 123,
     manualVariablesCount: 0,
+    manualVariablesFileMissing: false,
     displayPipelineVariables: false,
     canReadVariables: false,
   };
@@ -49,6 +52,14 @@ describe('The Pipeline Tabs', () => {
   const $router = {
     push: jest.fn(),
   };
+
+  const RouterViewStubTarget = { name: 'RouterViewStubTarget', template: '<div />' };
+  const RouterViewWithSlotStub = stubComponent(RouterViewWithSlot, {
+    data() {
+      return { RouterViewStubTarget };
+    },
+    template: `<div><slot :Component="RouterViewStubTarget" /></div>`,
+  });
 
   const createComponent = ({ propsData = {}, provide = {}, stubs = {} } = {}) => {
     wrapper = extendedWrapper(
@@ -61,6 +72,7 @@ describe('The Pipeline Tabs', () => {
         stubs: {
           BasePipelineTabs,
           RouterView: true,
+          RouterViewWithSlot: RouterViewWithSlotStub,
           ...stubs,
         },
         mocks: {
@@ -82,7 +94,7 @@ describe('The Pipeline Tabs', () => {
     const tabs = wrapper.findAllComponents(GlTab);
 
     tabs.wrappers.forEach((tab) => {
-      expect(tab.attributes('lazy')).toBe('true');
+      expect(tab.props('lazy')).toBe(true);
     });
   });
 
@@ -128,7 +140,7 @@ describe('The Pipeline Tabs', () => {
         ${'License'}  | ${findLicenseTab}  | ${'exposeLicenseScanningData'} | ${true}   | ${'shows'}
         ${'License'}  | ${findLicenseTab}  | ${'exposeLicenseScanningData'} | ${false}  | ${'hides'}
       `(
-        '$text $tabName tab when $provideKey is $provideKey',
+        '$text $tabName tab if $provideKey is $provideKey',
         ({ tabComponent, provideKey, isVisible }) => {
           createComponent({
             provide: { [provideKey]: isVisible },
@@ -149,7 +161,7 @@ describe('The Pipeline Tabs', () => {
       ${true}     | ${true}   | ${'/path'}                    | ${true}           | ${'shows'}
       ${true}     | ${false}  | ${'/path'}                    | ${false}          | ${'hides'}
     `(
-      '$text Code Quality tab when canGenerateCodequalityReports is $canGenerate and codequalityReportDownloadPath is $codequalityReportDownloadPath',
+      '$text Code Quality tab if canGenerateCodequalityReports is $canGenerate and codequalityReportDownloadPath is $codequalityReportDownloadPath',
       ({ canGenerate, isReportAvailable, isVisible, codequalityReportDownloadPath }) => {
         createComponent({
           provide: {
@@ -174,7 +186,10 @@ describe('The Pipeline Tabs', () => {
           canGenerateCodequalityReports: true,
           codequalityReportDownloadPath: '/dsda',
         },
-        stubs: { GlTab, CodequalityReportApp },
+        stubs: {
+          GlTab: stubComponent(GlTab, { template: '<div><slot name="title" /><slot /></div>' }),
+          CodequalityReportApp,
+        },
         propsData: {
           sbomReportsErrors: [],
         },
@@ -191,12 +206,14 @@ describe('The Pipeline Tabs', () => {
       expect(getCodequalityCount().text()).toBe(`${newLicenseCount}`);
     });
 
-    it('shows the correct codequality badge when the count is 0', async () => {
-      const newLicenseCount = 0;
-      findCodeQualityRouterView().vm.$emit('update-badge-count', newLicenseCount);
-      await nextTick();
+    describe('when the count is 0', () => {
+      it('shows the correct codequality badge', async () => {
+        const newLicenseCount = 0;
+        findCodeQualityRouterView().vm.$emit('update-badge-count', newLicenseCount);
+        await nextTick();
 
-      expect(getCodequalityCount().text()).toBe(`${newLicenseCount}`);
+        expect(getCodequalityCount().text()).toBe(`${newLicenseCount}`);
+      });
     });
   });
 
@@ -210,18 +227,24 @@ describe('The Pipeline Tabs', () => {
       });
     });
 
-    it('tracks "users_visiting_pipeline_security" metric when tab is selected', () => {
-      findSecurityTab().vm.$emit('click');
+    describe('when tab is selected', () => {
+      it('tracks "users_visiting_pipeline_security" metric', () => {
+        findSecurityTab().vm.$emit('click');
 
-      expect(Api.trackRedisHllUserEvent).toHaveBeenCalledTimes(1);
-      expect(Api.trackRedisHllUserEvent).toHaveBeenCalledWith(SERVICE_PING_PIPELINE_SECURITY_VISIT);
+        expect(Api.trackRedisHllUserEvent).toHaveBeenCalledTimes(1);
+        expect(Api.trackRedisHllUserEvent).toHaveBeenCalledWith(
+          SERVICE_PING_PIPELINE_SECURITY_VISIT,
+        );
+      });
     });
 
-    it("doesn't track the metric when other tab is selected", () => {
-      findJobsTab().vm.$emit('click');
-      findTestsTab().vm.$emit('click');
+    describe('when other tab is selected', () => {
+      it("doesn't track the metric", () => {
+        findJobsTab().vm.$emit('click');
+        findTestsTab().vm.$emit('click');
 
-      expect(Api.trackRedisHllUserEvent).not.toHaveBeenCalled();
+        expect(Api.trackRedisHllUserEvent).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -229,7 +252,9 @@ describe('The Pipeline Tabs', () => {
     beforeEach(() => {
       createComponent({
         provide: { exposeLicenseScanningData: true },
-        stubs: { GlTab },
+        stubs: {
+          GlTab: stubComponent(GlTab, { template: '<div><slot name="title" /><slot /></div>' }),
+        },
         propsData: {
           sbomReportsErrors: [],
         },
@@ -261,7 +286,9 @@ describe('The Pipeline Tabs', () => {
       beforeEach(() => {
         createComponent({
           provide: { exposeLicenseScanningData: true, licenseScanCount: undefined },
-          stubs: { GlTab },
+          stubs: {
+            GlTab: stubComponent(GlTab, { template: '<div><slot name="title" /><slot /></div>' }),
+          },
           propsData: {
             sbomReportsErrors: [],
           },

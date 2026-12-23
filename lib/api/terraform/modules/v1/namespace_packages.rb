@@ -85,12 +85,17 @@ module API
           end
 
           params do
-            requires :module_namespace, type: String, desc: "Group's ID or slug", regexp: ::API::NO_SLASH_URL_PART_REGEX
+            requires :module_namespace, type: String,
+              desc: "Group's ID or slug. The slug is the path of the top-level group (namespace) that the module's " \
+                "project or subgroup belongs to.",
+              regexp: ::API::NO_SLASH_URL_PART_REGEX
             includes :module_name
           end
           params do
-            requires :module_name, type: String, desc: 'The module name'
-            requires :module_system, type: String, desc: 'The module system (provider)'
+            requires :module_name, type: String, desc: 'Name of the module.'
+            requires :module_system, type: String,
+              desc: 'Name of the module system, or ' \
+                '[provider](https://developer.hashicorp.com/terraform/registry/providers).'
           end
 
           namespace 'packages/terraform/modules/v1/:module_namespace/:module_name/:module_system',
@@ -110,7 +115,6 @@ module API
               failure [
                 { code: 403, message: 'Forbidden' }
               ]
-              is_array true
               tags %w[terraform]
             end
             route_setting :authorization, permissions: :read_terraform_module,
@@ -121,7 +125,11 @@ module API
             end
 
             desc 'Retrieve download URL for latest module version' do
-              detail 'Retrieves download URL for latest module version.'
+              detail 'Retrieves download URL for latest module version. Redirects to ' \
+                '`packages/terraform/modules/v1/:module_namespace/:module_name/:module_system/:module_version/' \
+                'download` ' \
+                'for the latest version, which returns the URL in the `X-Terraform-Get` header with an empty ' \
+                '`204 No Content` response.'
               success code: 302
               failure [
                 { code: 403, message: 'Forbidden' },
@@ -181,7 +189,8 @@ module API
               end
 
               desc 'Get download location for specific version of a module' do
-                detail 'Download specific version of a module'
+                detail 'Returns the download URL for a specified module version in the `X-Terraform-Get` header, ' \
+                  'with an empty `204 No Content` response.'
                 success code: 204
                 failure [
                   { code: 403, message: 'Forbidden' },
@@ -240,11 +249,9 @@ module API
                 end
               end
 
-              # This endpoint has to be the last within namespace '*module_version' block
-              # due to how the route matching works in grape.
-              # The never-matching :format requirement (::API::NO_FORMAT_SUFFIX_REQUIREMENT) stops grape
-              # from splitting the semver version into params[:module_version] and params[:format],
-              # which would lead to an invalid/not found module version.
+              # This endpoint has to be the last within the namespace '*module_version' block (grape route matching).
+              # The never-matching :format requirement (::API::NO_FORMAT_SUFFIX_REQUIREMENT) stops grape splitting
+              # the semver version into params[:module_version] and params[:format], which would 404.
               desc 'Get details about specific version of a module' do
                 detail 'Get details about specific version of a module'
                 success code: 200, model: Entities::Terraform::ModuleVersion

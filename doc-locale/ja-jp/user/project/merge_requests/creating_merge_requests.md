@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLabでマージリクエストを作成する方法。
 title: マージリクエストを作成する
 ---
@@ -206,7 +206,7 @@ Gitリポジトリが空の状態でイシューまたはタスクからマー�
 - アップストリームリポジトリでマージリクエストを作成できる。
 - フォークの[表示レベル設定](../../public_access.md#change-project-visibility)の厳格度が、アップストリームリポジトリ以下である。例: フォークがプライベートで、アップストリームがパブリックの場合、この設定は表示されません。
 
-これを行うには、次の手順を実行します:
+これを行うには:
 
 1. 上部のバーで、**検索または移動先**を選択して、プロジェクトを見つけます。
 1. **設定** > **マージリクエスト**を選択します。

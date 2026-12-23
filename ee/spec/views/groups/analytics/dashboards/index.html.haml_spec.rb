@@ -21,10 +21,12 @@ RSpec.describe 'groups/analytics/dashboards/index',
     assign(:group, group)
   end
 
-  it 'renders as expected' do
+  it 'renders the dashboards list app' do
     render
 
-    expect(rendered).to have_selector('#js-analytics-dashboards-list-app')
+    expect(rendered).to have_css('#js-analytics-dashboards-list-app')
     expect(rendered).to have_css("[data-namespace-full-path='#{group.full_path}']")
+    expect(view.content_for(:page_specific_styles)).to include('page_bundles/analytics_dashboards')
+    expect(view.content_for(:page_specific_styles)).not_to include('explore_analytics_dashboards')
   end
 end

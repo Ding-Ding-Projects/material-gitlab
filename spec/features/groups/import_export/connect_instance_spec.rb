@@ -83,10 +83,10 @@ RSpec.describe 'Import/Export - Connect to another instance', :js, feature_categ
 
     it 'does not render direct transfer section', :aggregate_failures do
       expect(page).to have_content('Importing groups by direct transfer is currently disabled.')
-      expect(page).not_to have_content('Import groups by direct transfer')
-      expect(page).not_to have_field('GitLab source instance base URL')
-      expect(page).not_to have_field('Personal access token')
-      expect(page).not_to have_button('Connect instance')
+      expect(page).to have_no_content('Import groups by direct transfer')
+      expect(page).to have_no_field('GitLab source instance base URL')
+      expect(page).to have_no_field('Personal access token')
+      expect(page).to have_no_button('Connect instance')
     end
   end
 

@@ -1,0 +1,8 @@
+---
+# Cop supports --autocorrect.
+Layout/ExtraSpacing:
+  Exclude:
+    - 'ee/spec/support/shared_contexts/secrets_check_shared_contexts.rb'
+    - 'lib/gitlab/ci/ansi2json/v2/ansi_evaluator.rb'
+    - 'spec/finders/releases_finder_spec.rb'
+    - 'spec/lib/gitlab/sql/pattern_spec.rb'

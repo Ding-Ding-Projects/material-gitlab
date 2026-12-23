@@ -3,6 +3,7 @@
 module Features
   module HandRaiseLeadHelpers
     include ListboxHelpers
+    include SubscriptionPortalHelpers
 
     def expect_fill_in_and_submit_hand_raise_lead(
       user, namespace, glm_content: nil, product_interaction: 'Hand Raise PQL')
@@ -36,8 +37,10 @@ module Features
 
       lead_params = ActionController::Parameters.new(hand_raise_lead_params).permit!
 
+      stub_cdot_hand_raise_lead
+
       expect_next_instance_of(GitlabSubscriptions::CreateHandRaiseLeadService) do |service|
-        expect(service).to receive(:execute).with(lead_params).and_return(ServiceResponse.success)
+        expect(service).to receive(:execute).with(lead_params).and_call_original
       end
 
       fill_hand_raise_lead_form_and_submit(form_data)

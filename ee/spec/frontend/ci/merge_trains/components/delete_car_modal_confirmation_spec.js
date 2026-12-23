@@ -3,7 +3,7 @@ import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import DeleteCarModalConfirmation from 'ee/ci/merge_trains/components/delete_car_modal_confirmation.vue';
 import { MODAL_ID } from 'ee/ci/merge_trains/constants';
 
-describe('MergeTrainsTable', () => {
+describe('DeleteCarModalConfirmation', () => {
   let wrapper;
 
   const mergeRequestTitle = 'Hello world';

@@ -36,14 +36,13 @@ describe('ExclusionDeleteModal', () => {
     active: true,
   };
 
-  const createComponent = ({ props = {}, resolver = mutateDelete } = {}) => {
+  const createComponent = ({ resolver = mutateDelete } = {}) => {
     apolloProvider = createMockApollo([[deleteMutation, resolver]]);
 
     wrapper = shallowMount(ExclusionDeleteModal, {
       apolloProvider,
       propsData: {
         exclusion: mockExclusion,
-        ...props,
       },
       mocks: {
         $toast: {
@@ -92,42 +91,52 @@ describe('ExclusionDeleteModal', () => {
       expect(showMock).toHaveBeenCalled();
     });
 
-    it('captures exception in Sentry when unexpected error occurs', async () => {
-      jest.spyOn(Sentry, 'captureException');
-      const mockErrorResolver = jest.fn().mockRejectedValue(new Error('Unexpected error'));
+    describe('when unexpected error occurs', () => {
+      beforeEach(async () => {
+        jest.spyOn(Sentry, 'captureException');
+        const mockErrorResolver = jest.fn().mockRejectedValue(new Error('Unexpected error'));
 
-      createComponent({ resolver: mockErrorResolver });
+        createComponent({ resolver: mockErrorResolver });
 
-      await findModal().vm.$emit('primary');
-      await waitForPromises();
-
-      expect(createAlert).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: 'Unexpected error',
-          title: 'Failed to delete the exclusion:',
-        }),
-      );
-
-      expect(Sentry.captureException).toHaveBeenCalledWith(new Error('Unexpected error'));
-    });
-
-    it('displays an error message when deletion fails', async () => {
-      const errorMessage = 'Something went wrong';
-      const mockErrorResolver = jest.fn().mockResolvedValue({
-        data: {
-          projectSecurityExclusionDelete: {
-            errors: [errorMessage],
-          },
-        },
+        await findModal().vm.$emit('primary');
+        await waitForPromises();
       });
 
-      createComponent({ resolver: mockErrorResolver });
-      await findModal().vm.$emit('primary');
-      await waitForPromises();
+      it('captures exception in Sentry', () => {
+        expect(createAlert).toHaveBeenCalledWith(
+          expect.objectContaining({
+            message: 'Unexpected error',
+            title: 'Failed to delete the exclusion:',
+          }),
+        );
 
-      expect(createAlert).toHaveBeenCalledWith({
-        message: errorMessage,
-        title: 'Failed to delete the exclusion:',
+        expect(Sentry.captureException).toHaveBeenCalledWith(new Error('Unexpected error'));
+      });
+    });
+
+    describe('when deletion fails', () => {
+      let errorMessage;
+
+      beforeEach(async () => {
+        errorMessage = 'Something went wrong';
+        const mockErrorResolver = jest.fn().mockResolvedValue({
+          data: {
+            projectSecurityExclusionDelete: {
+              errors: [errorMessage],
+            },
+          },
+        });
+
+        createComponent({ resolver: mockErrorResolver });
+        await findModal().vm.$emit('primary');
+        await waitForPromises();
+      });
+
+      it('displays an error message', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: errorMessage,
+          title: 'Failed to delete the exclusion:',
+        });
       });
     });
   });

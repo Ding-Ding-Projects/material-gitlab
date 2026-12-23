@@ -68,7 +68,7 @@ export default {
             class="gl-mr-3"
           />
           <gl-link
-            :href="project.webUrl"
+            :href="project.webPath"
             class="gl-font-bold"
             data-testid="pipelines-quota-tab-project-name"
             >{{ project.nameWithNamespace }}</gl-link

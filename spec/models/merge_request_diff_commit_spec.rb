@@ -26,7 +26,7 @@ RSpec.describe MergeRequestDiffCommit, feature_category: :code_review_workflow d
     let(:invalid_items_for_bulk_insertion) { [] } # class does not have any validations defined
   end
 
-  # rubocop:disable Database/MultipleDatabases -- This is a test for a partitioned table, which doesn't have an ActiveRecord model
+  # rubocop:disable Database/MultipleDatabases -- Partitioned table without an ActiveRecord model
   def load_partitioned_diff_commits(project_id, commits_metadata_id, diff_id)
     ActiveRecord::Base.connection.execute(
       <<~SQL
@@ -62,7 +62,8 @@ RSpec.describe MergeRequestDiffCommit, feature_category: :code_review_workflow d
         partitioned_diff_commit = partitioned_diff_commits.first
 
         expect(partitioned_diff_commit['project_id']).to eq(project.id)
-        expect(partitioned_diff_commit['merge_request_commits_metadata_id']).to eq(diff_commit.merge_request_commits_metadata_id)
+        expect(partitioned_diff_commit['merge_request_commits_metadata_id'])
+          .to eq(diff_commit.merge_request_commits_metadata_id)
         expect(partitioned_diff_commit['merge_request_diff_id']).to eq(diff_commit.merge_request_diff_id)
         expect(partitioned_diff_commit['relative_order']).to eq(diff_commit.relative_order)
       end
@@ -249,6 +250,8 @@ RSpec.describe MergeRequestDiffCommit, feature_category: :code_review_workflow d
     end
 
     before do
+      stub_read_new_commits_table
+
       create(
         :diff_commit_without_metadata,
         merge_request_diff: merge_request_diff,
@@ -305,9 +308,9 @@ RSpec.describe MergeRequestDiffCommit, feature_category: :code_review_workflow d
       expect(result).to be_empty
     end
 
-    context 'when mr_diff_commits_read_new_table is disabled' do
+    context 'when reading from the legacy commits table' do
       before do
-        stub_feature_flags(mr_diff_commits_read_new_table: false)
+        stub_read_new_commits_table(false)
       end
 
       it 'returns commit shas from both metadata and diff commits' do
@@ -326,96 +329,50 @@ RSpec.describe MergeRequestDiffCommit, feature_category: :code_review_workflow d
         expect(result.size).to eq(1)
       end
     end
-
-    context 'when mr_diff_commits_project_id_pruning is disabled' do
-      before do
-        stub_feature_flags(mr_diff_commits_project_id_pruning: false)
-      end
-
-      it 'returns correct results' do
-        result = described_class
-          .for_merge_request_diff(merge_request_diff.id, project.id)
-          .commit_shas_from_metadata(project_id: project.id, limit: nil)
-
-        expect(result).to include('abc123')
-      end
-
-      it 'omits the project_id filter on merge_request_diff_commits' do
-        # When pruning is disabled, the caller passes no project_id to for_merge_request_diff,
-        # mirroring MergeRequestDiff#commit_shas_from_metadata's disabled-pruning code path.
-        expect do
-          described_class
-            .for_merge_request_diff(merge_request_diff.id)
-            .commit_shas_from_metadata(project_id: project.id, limit: nil)
-        end.to query_diff_commits_without_project_id
-      end
-    end
   end
 
-  describe '.project_id_pruning_enabled?' do
+  describe '.read_new_commits_table?' do
     let_it_be(:project) { create(:project) }
 
-    it 'returns true when all feature flags are enabled' do
-      expect(described_class.project_id_pruning_enabled?(project.id)).to be true
+    it 'is false while the table is not partitioned' do
+      expect(described_class.read_new_commits_table?(project.id)).to be false
     end
 
-    context 'when mr_diff_commits_project_id_pruning is disabled' do
-      before do
-        stub_feature_flags(mr_diff_commits_project_id_pruning: false)
-      end
+    it 'is true once the table is partitioned' do
+      allow(described_class).to receive(:commits_table_partitioned?).and_return(true)
 
-      it 'returns false' do
-        expect(described_class.project_id_pruning_enabled?(project.id)).to be false
-      end
+      expect(described_class.read_new_commits_table?(project.id)).to be true
     end
 
-    context 'when read_new_commits_table? returns false' do
-      before do
-        stub_feature_flags(mr_diff_commits_read_new_table: false)
-      end
+    it 'resolves the table from the catalog, since Rails caches the pre-swap columns' do
+      recorder = ActiveRecord::QueryRecorder.new { described_class.read_new_commits_table?(project.id) }
 
-      it 'returns false' do
-        expect(described_class.project_id_pruning_enabled?(project.id)).to be false
+      expect(recorder.log.join).to include('pg_partitioned_table')
+    end
+
+    it 'checks the catalog once per request' do
+      Gitlab::SafeRequestStore.ensure_request_store do
+        described_class.read_new_commits_table?(project.id)
+
+        recorder = ActiveRecord::QueryRecorder.new { described_class.read_new_commits_table?(project.id) }
+
+        expect(recorder.log.join).not_to include('pg_partitioned_table')
       end
     end
   end
 
   describe '#to_hash' do
-    subject { merge_request.commits.first }
+    subject(:diff_commit) { merge_request.commits.first }
 
-    context 'when disable_message_attribute_on_mr_diff_commits is false' do
-      # Both these feature flags are can interact to suppress display of the message
-      #   attribute. Without disabling both feature flags, we can not prove the
-      #  isolated case of disable_message_attribute_on_mr_diff_commits.
-      #
-      before do
-        stub_feature_flags(disable_message_attribute_on_mr_diff_commits: false)
-        stub_feature_flags(optimized_commit_storage: false)
-      end
-
-      it 'returns the same results as Commit#to_hash, except for parent_ids' do
-        commit_from_repo = project.repository.commit(subject.sha)
-        commit_from_repo_hash = commit_from_repo.to_hash.merge(parent_ids: [])
-
-        expect(subject.to_hash).to eq(commit_from_repo_hash)
-      end
+    before do
+      stub_feature_flags(optimized_commit_storage: false)
     end
 
-    context 'when disable_message_attribute_on_mr_diff_commits is true' do
-      before do
-        # Strictly speaking, we don't need to set this flag to `true` but let's
-        #   be explicit.
-        #
-        stub_feature_flags(disable_message_attribute_on_mr_diff_commits: true)
-        stub_feature_flags(optimized_commit_storage: false)
-      end
+    it 'returns the same results as Commit#to_hash, except for parent_ids' do
+      commit_from_repo = project.repository.commit(diff_commit.sha)
+      commit_from_repo_hash = commit_from_repo.to_hash.merge(parent_ids: [])
 
-      it 'returns the same results as Commit#to_hash, except for parent_ids and message' do
-        commit_from_repo = project.repository.commit(subject.sha)
-        commit_from_repo_hash = commit_from_repo.to_hash.merge(parent_ids: [], message: "")
-
-        expect(subject.to_hash).to eq(commit_from_repo_hash)
-      end
+      expect(diff_commit.to_hash).to eq(commit_from_repo_hash)
     end
   end
 
@@ -441,7 +398,8 @@ RSpec.describe MergeRequestDiffCommit, feature_category: :code_review_workflow d
     let(:rows) do
       [
         {
-          message: "Add submodule from gitlab.com\n\nSigned-off-by: Dmitriy Zaporozhets \u003cdmitriy.zaporozhets@gmail.com\u003e\n",
+          message: "Add submodule from gitlab.com\n\n" \
+            "Signed-off-by: Dmitriy Zaporozhets \u003cdmitriy.zaporozhets@gmail.com\u003e\n",
           authored_date: "2014-02-27T10:01:38.000+01:00".to_time,
           committed_date: "2014-02-27T10:01:38.000+01:00".to_time,
           commit_author_id: an_instance_of(Integer),
@@ -453,7 +411,8 @@ RSpec.describe MergeRequestDiffCommit, feature_category: :code_review_workflow d
           project_id: an_instance_of(Integer)
         },
         {
-          message: "Change some files\n\nSigned-off-by: Dmitriy Zaporozhets \u003cdmitriy.zaporozhets@gmail.com\u003e\n",
+          message: "Change some files\n\n" \
+            "Signed-off-by: Dmitriy Zaporozhets \u003cdmitriy.zaporozhets@gmail.com\u003e\n",
           authored_date: "2014-02-27T09:57:31.000+01:00".to_time,
           committed_date: "2014-02-27T09:57:31.000+01:00".to_time,
           commit_author_id: an_instance_of(Integer),
@@ -533,14 +492,25 @@ RSpec.describe MergeRequestDiffCommit, feature_category: :code_review_workflow d
       expect(commit_row.committer).to eq(commit_user_row)
     end
 
+    it 'returns the number of rows inserted' do
+      diff = create(:merge_request_diff, merge_request: merge_request)
+
+      expect(described_class.create_bulk(diff.id, commits, project)).to eq(2)
+    end
+
     context 'for merge_request_commits_metadata' do
+      # Without a diff of its own, the merge request hasn't stored metadata for these commits yet
+      let(:merge_request) { create(:merge_request, :skip_diff_creation) }
       let(:merge_request_diff) { create(:merge_request_diff, merge_request: merge_request) }
       let(:merge_request_diff_id) { merge_request_diff.id }
 
       it 'also inserts all commit metadata to merge_request_commits_metadata' do
         create_bulk(merge_request_diff_id)
 
-        merge_request_diff.merge_request_diff_commits.each do |mrdc|
+        diff_commits = merge_request_diff.merge_request_diff_commits.reset
+        expect(diff_commits.size).to eq(commits.size)
+
+        diff_commits.each do |mrdc|
           metadata = mrdc.merge_request_commits_metadata
           commit = commits[mrdc.relative_order]
           row = rows[mrdc.relative_order]
@@ -633,7 +603,7 @@ RSpec.describe MergeRequestDiffCommit, feature_category: :code_review_workflow d
       let(:sha) { Gitlab::Database::ShaAttribute.serialize(sha_hex) }
       let(:metadata) { create(:merge_request_commits_metadata, project: project, sha: sha) }
       let(:commits) do
-        [double(:commit, to_hash: {
+        [instance_double(Gitlab::Git::Commit, to_hash: {
           id: sha_hex,
           author_name: 'Feature Test Author',
           author_email: 'feature@test.com',
@@ -665,7 +635,7 @@ RSpec.describe MergeRequestDiffCommit, feature_category: :code_review_workflow d
   describe '.prepare_commits_for_bulk_insert' do
     it 'returns the commit hashes and unique user triples' do
       organization_id = create(:organization).id
-      commit = double(:commit, to_hash: {
+      commit = instance_double(Gitlab::Git::Commit, to_hash: {
         parent_ids: %w[foo bar],
         author_name: 'a' * 1000,
         author_email: 'a' * 1000,
@@ -824,18 +794,7 @@ RSpec.describe MergeRequestDiffCommit, feature_category: :code_review_workflow d
     end
 
     describe '#message' do
-      it 'returns blank string', :aggregate_failures do
-        expect(diff_commit_with_metadata.message).to eq('')
-        expect(diff_commit_without_metadata.message).to eq('')
-      end
-
-      context 'when disable_message_attribute_on_mr_diff_commits is disabled' do
-        before do
-          stub_feature_flags(disable_message_attribute_on_mr_diff_commits: false)
-        end
-
-        it_behaves_like 'delegated method to merge_request_commits_metadata', :message
-      end
+      it_behaves_like 'delegated method to merge_request_commits_metadata', :message
     end
 
     describe '#trailers' do

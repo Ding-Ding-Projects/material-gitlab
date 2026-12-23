@@ -22,6 +22,16 @@ RSpec.describe Search::Zoekt::Cache, :clean_gitlab_redis_cache, feature_category
     {}
   end
 
+  let(:known_languages) { [] }
+  let(:filters_key) { Gitlab::Json.generate(filters.sort) }
+  let(:languages_key) { Gitlab::Json.generate(known_languages.sort) }
+
+  let(:data) do
+    "#{query}-g#{group_id}-p#{project_id}-#{search_mode}-3-#{filters_key}-#{languages_key}"
+  end
+
+  let(:fingerprint) { OpenSSL::Digest.hexdigest('SHA256', data) }
+
   let(:default_options) do
     {
       per_page: per_page,
@@ -29,14 +39,18 @@ RSpec.describe Search::Zoekt::Cache, :clean_gitlab_redis_cache, feature_category
       max_per_page: 40,
       search_mode: search_mode,
       filters: filters,
-      count_only: count_only
+      count_only: count_only,
+      known_languages: known_languages
     }
   end
 
   subject(:cache) do
-    described_class.new(
-      query,
-      **default_options.merge(current_user: user1, project_id: project_id, group_id: group_id, page: page)
+    described_class.new(query, **cache_options)
+  end
+
+  def cache_options(**overrides)
+    default_options.merge(
+      current_user: user1, project_id: project_id, group_id: group_id, page: page, **overrides
     )
   end
 
@@ -130,8 +144,6 @@ RSpec.describe Search::Zoekt::Cache, :clean_gitlab_redis_cache, feature_category
 
         it 'does not overwrite the cached pages 1-MAX_PAGES' do
           redis = ::Gitlab::Redis::Cache.with { |r| r }
-          data = "#{query}-g#{group_id}-p#{project_id}-#{search_mode}-3-#{Gitlab::Json.generate(filters.sort)}"
-          fingerprint = OpenSSL::Digest.hexdigest('SHA256', data)
           page1_key = "cache:zoekt:{#{user1.id}}/#{count_only}/#{fingerprint}/#{per_page}/1"
 
           # Seed page 1 in cache
@@ -148,8 +160,6 @@ RSpec.describe Search::Zoekt::Cache, :clean_gitlab_redis_cache, feature_category
 
     describe 'cache key' do
       let(:redis) { ::Gitlab::Redis::Cache.with { |r| r } }
-      let(:data) { "#{query}-g#{group_id}-p#{project_id}-#{search_mode}-3-#{Gitlab::Json.generate(filters.sort)}" }
-      let(:fingerprint) { OpenSSL::Digest.hexdigest('SHA256', data) }
 
       context 'when current_user is nil' do
         let(:user1) { nil }
@@ -175,6 +185,32 @@ RSpec.describe Search::Zoekt::Cache, :clean_gitlab_redis_cache, feature_category
           expect(redis.exists?("cache:zoekt:{#{user1.id}}/false/#{fingerprint}/#{per_page}/#{page}")).to be true
         end
       end
+
+      context 'when known_languages is populated' do
+        let(:known_languages) { %w[Ruby Go] }
+
+        it 'sets a different key than the same search without the language list' do
+          cache.fetch { response }
+
+          without = OpenSSL::Digest.hexdigest(
+            'SHA256',
+            "#{query}-g#{group_id}-p#{project_id}-#{search_mode}-3-#{filters_key}-#{Gitlab::Json.generate([])}"
+          )
+
+          expect(redis.exists?("cache:zoekt:{#{user1.id}}/true/#{fingerprint}/#{per_page}/#{page}")).to be true
+          expect(redis.exists?("cache:zoekt:{#{user1.id}}/true/#{without}/#{per_page}/#{page}")).to be false
+        end
+      end
+    end
+
+    describe 'known_languages isolation' do
+      it 'does not serve a result cached without the language list' do
+        described_class.new(query, **cache_options(known_languages: [])).fetch { [{}, 0, 0] }
+
+        warm = described_class.new(query, **cache_options(known_languages: %w[Ruby Go]))
+
+        expect(warm.fetch { response }).to eq(response)
+      end
     end
 
     describe 'count-only caching' do
@@ -191,8 +227,6 @@ RSpec.describe Search::Zoekt::Cache, :clean_gitlab_redis_cache, feature_category
 
           # Verify data was cached by checking Redis
           redis = ::Gitlab::Redis::Cache.with { |r| r }
-          data = "#{query}-g#{group_id}-p#{project_id}-#{search_mode}-3-#{Gitlab::Json.generate(filters.sort)}"
-          fingerprint = OpenSSL::Digest.hexdigest('SHA256', data)
           cached_data = redis.get("cache:zoekt:{#{user1.id}}/#{count_only}/#{fingerprint}/#{per_page}/#{page}")
 
           expect(cached_data).not_to be_nil
@@ -225,8 +259,6 @@ RSpec.describe Search::Zoekt::Cache, :clean_gitlab_redis_cache, feature_category
 
           # Verify data was not cached
           redis = ::Gitlab::Redis::Cache.with { |r| r }
-          data = "#{query}-g#{group_id}-p#{project_id}-#{search_mode}-3-#{Gitlab::Json.generate(filters.sort)}"
-          fingerprint = OpenSSL::Digest.hexdigest('SHA256', data)
           cached_data = redis.get("cache:zoekt:{#{user1.id}}/#{count_only}/#{fingerprint}/#{per_page}/#{page}")
 
           expect(cached_data).to be_nil

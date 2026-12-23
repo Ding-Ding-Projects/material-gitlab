@@ -3,12 +3,12 @@
 require 'spec_helper'
 
 RSpec.describe Peek::Views::ActiveRecord, :request_store, feature_category: :database do
-  subject { Peek.views.find { |v| v.instance_of?(Peek::Views::ActiveRecord) } }
+  subject(:view) { Peek.views.find { |v| v.instance_of?(Peek::Views::ActiveRecord) } }
 
-  let(:connection_replica) { double(:connection_replica) }
-  let(:connection_primary_1) { double(:connection_primary) }
-  let(:connection_primary_2) { double(:connection_primary) }
-  let(:connection_unknown) { double(:connection_unknown) }
+  let(:connection_replica) { instance_double(ActiveRecord::ConnectionAdapters::PostgreSQLAdapter) }
+  let(:connection_primary_1) { instance_double(ActiveRecord::ConnectionAdapters::PostgreSQLAdapter) }
+  let(:connection_primary_2) { instance_double(ActiveRecord::ConnectionAdapters::PostgreSQLAdapter) }
+  let(:connection_unknown) { instance_double(ActiveRecord::ConnectionAdapters::PostgreSQLAdapter) }
 
   let(:event_1) do
     {
@@ -68,7 +68,7 @@ RSpec.describe Peek::Views::ActiveRecord, :request_store, feature_category: :dat
       ActiveSupport::Notifications.publish('sql.active_record', Time.current, Time.current + 4.seconds, '4', event_4)
     end
 
-    expect(subject.results).to match(
+    expect(view.results).to match(
       calls: 4,
       summary: {
         "Cached" => 1,

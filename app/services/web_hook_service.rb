@@ -8,22 +8,18 @@ class WebHookService
 
     attr_reader :body, :headers, :code
 
+    def initialize
+      @headers = Gitlab::HTTP::Response::Headers.new({})
+      @body = ''
+      @code = ERROR_MESSAGE
+    end
+
     def success?
       false
     end
 
     def redirection?
       false
-    end
-
-    def internal_server_error?
-      true
-    end
-
-    def initialize
-      @headers = Gitlab::HTTP::Response::Headers.new({})
-      @body = ''
-      @code = ERROR_MESSAGE
     end
   end
 
@@ -48,13 +44,18 @@ class WebHookService
     hook_name.to_s.singularize.titleize
   end
 
-  def initialize(hook, data, hook_name, uniqueness_token = nil, idempotency_key: nil, force: false)
+  def initialize(
+    hook, data, hook_name, uniqueness_token = nil,
+    idempotency_key: nil, force: false, skip_custom_template: false
+  )
     @hook = hook
-    @data = data.to_h
+    # A logged body can be any JSON value, not only an object.
+    @data = skip_custom_template ? data : data.to_h
     @hook_name = hook_name.to_s
     @uniqueness_token = uniqueness_token
     @idempotency_key = idempotency_key || generate_idempotency_key
     @force = force
+    @skip_custom_template = skip_custom_template
     @request_options = {
       timeout: Gitlab.config.gitlab.webhook_timeout,
       allow_local_requests: hook.allow_local_requests?
@@ -93,7 +94,10 @@ class WebHookService
       execution_duration: ::Gitlab::Metrics::System.monotonic_time - start_time
     )
 
-    ServiceResponse.success(message: response.body, payload: { http_status: response.code })
+    ServiceResponse.success(
+      message: response.body,
+      payload: { http_status: response.code, response_category: response_category(response) }
+    )
   rescue CustomWebHookTemplateError,
     Gitlab::Json::LimitedEncoder::NumberLimitExceeded => e
     log_execution(
@@ -117,7 +121,12 @@ class WebHookService
       request_data: request_payload
     )
 
-    Gitlab::AppLogger.error("WebHook Error after #{execution_duration.to_i.seconds}s => #{e}")
+    Gitlab::AppLogger.error(
+      message: "WebHook Error",
+      hook_id: hook.id,
+      execution_duration_s: execution_duration,
+      error_message: error_message
+    )
 
     ServiceResponse.error(message: error_message, payload: error_payload(e))
   end
@@ -177,6 +186,13 @@ class WebHookService
 
   def log_execution(response:, execution_duration:, error_message: nil, request_data: request_payload)
     category = response_category(response)
+
+    if skip_log_payload?(category)
+      # The job only runs LogExecutionService#update_hook_failure_state, a no-op without auto-disabling.
+      queue_failure_state_update(category) if hook.auto_disabling_enabled?
+      return
+    end
+
     log_data = {
       trigger: hook_name,
       url: hook.url,
@@ -191,10 +207,29 @@ class WebHookService
     }
 
     if @force # executed as part of test - run log-execution inline.
-      ::WebHooks::LogExecutionService.new(hook: hook, log_data: log_data, response_category: category).execute
+      ::WebHooks::LogExecutionService
+        .new(hook: hook, log_data: log_data, response_category: category, force: true)
+        .execute
     else
       queue_log_execution_with_retry(log_data, category)
     end
+  end
+
+  # @note No log row is written, so the payload stays out of the job. Older Sidekiq nodes insert a
+  #   row for an empty log_data, so the flag stays off until every node runs this version.
+  # @todo Enable the flag and remove it: https://gitlab.com/gitlab-org/gitlab/-/work_items/647975
+  def skip_log_payload?(category)
+    return false if @force || hook.log_delivery?(category)
+
+    Feature.enabled?(:webhook_log_job_without_payload, :instance)
+  end
+
+  # @note Without a parent jid, a random token keeps deduplication from dropping failures,
+  #   because retries and resends reuse their idempotency_key.
+  def queue_failure_state_update(category)
+    ::WebHooks::LogExecutionWorker.perform_async(
+      hook.id, {}, category.to_s, uniqueness_token.presence || SecureRandom.uuid
+    )
   end
 
   def queue_log_execution_with_retry(log_data, category)
@@ -320,7 +355,7 @@ class WebHookService
   end
 
   def request_payload
-    return data unless hook.custom_webhook_template.present?
+    return data if @skip_custom_template || hook.custom_webhook_template.blank?
 
     start_time = Gitlab::Metrics::System.monotonic_time
     stringified = Gitlab::WebHooks.normalize_dates(data.deep_stringify_keys)

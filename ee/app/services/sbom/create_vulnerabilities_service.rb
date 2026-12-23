@@ -52,7 +52,7 @@ module Sbom
 
       valid_sbom_reports.each do |sbom_report|
         unless sbom_report.source.present?
-          track_missing_source_error
+          track_missing_source_error unless sbom_report.third_party?
           next
         end
 
@@ -65,7 +65,7 @@ module Sbom
         sbom_report.components.each_slice(::Security::IngestionConstants::COMPONENTS_BATCH_SIZE) do |occurrence_batch|
           @possibly_affected_sbom_occurrences_count += occurrence_batch.count
 
-          affected_packages(occurrence_batch).each_batch do |affected_package_batch|
+          affected_packages(occurrence_batch).each do |affected_package_batch|
             finding_maps = affected_package_batch.filter_map do |affected_package|
               # We need to match every affected package to one occurrence
               affected_occurrence = occurrence_batch.find do |occurrence|
@@ -93,7 +93,8 @@ module Sbom
               )
             end
 
-            ingested_ids_by_report_type[sbom_report.source.source_type] += create_vulnerabilities(finding_maps)
+            ingested_ids_by_report_type[sbom_report.source.source_type] +=
+              create_vulnerabilities(finding_maps, scan_type: :advisory)
           end
         end
       end
@@ -120,7 +121,7 @@ module Sbom
     end
 
     def affected_packages(occurrence_batch)
-      ::PackageMetadata::AffectedPackage.for_occurrences(occurrence_batch).with_advisory
+      ::PackageMetadata::API.each_affected_package_batch(occurrence_batch) # rubocop:disable Gitlab/PackageMetadataBoundary -- Reviewed PMDB reader, through PackageMetadata::API
     end
 
     def all_sbom_reports
@@ -148,7 +149,7 @@ module Sbom
     strong_memoize_attr :scanner
 
     def tracked_context
-      result = ::Security::ProjectTrackedContexts::FindOrCreateService.from_pipeline(pipeline).execute
+      result = ::Security::ProjectTrackedContexts::FindOrCreateService.from_pipeline(pipeline).execute!
 
       raise ArgumentError, result.message unless result.success?
 

@@ -4,6 +4,7 @@ class Projects::GroupLinksController < Projects::ApplicationController
   layout 'project_settings'
   before_action :authorize_admin_project!, except: [:destroy]
   before_action :authorize_admin_project_member!, only: [:update]
+  before_action :check_group_link_rate_limit!, only: [:update, :destroy]
 
   feature_category :groups_and_projects
 
@@ -55,10 +56,21 @@ class Projects::GroupLinksController < Projects::ApplicationController
     end
   end
 
-  protected
+  private
+
+  # @note `destroy` skips authorization here, so anonymous requests reach this. The service rejects them.
+  def check_group_link_rate_limit!
+    return unless current_user
+
+    check_rate_limit!(:group_link_mutation, scope: { user: current_user })
+  end
+
+  def id_param
+    params.permit(:id)[:id]
+  end
 
   def group_link
-    @project.project_group_links.find(params[:id])
+    @project.project_group_links.find(id_param)
   end
   strong_memoize_attr :group_link
 

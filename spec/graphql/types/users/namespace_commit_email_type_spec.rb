@@ -16,4 +16,10 @@ RSpec.describe GitlabSchema.types['NamespaceCommitEmail'], feature_category: :us
   end
 
   specify { expect(described_class).to require_graphql_authorizations(:read_user_email_address) }
+
+  it 'declares read_user_email as the permission its parent checks for a granular token' do
+    directive = described_class.directives.find { |d| d.is_a?(::Directives::Authz::GranularScope) }
+
+    expect(directive.arguments[:parent_authorizes]).to eq(%w[read_user_email])
+  end
 end

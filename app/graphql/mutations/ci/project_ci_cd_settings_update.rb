@@ -6,7 +6,6 @@ module Mutations
       graphql_name 'ProjectCiCdSettingsUpdate'
 
       include FindsProject
-      include Gitlab::Utils::StrongMemoize
 
       authorize :admin_project
       authorize_granular_token permissions: :update_ci_cd_setting,

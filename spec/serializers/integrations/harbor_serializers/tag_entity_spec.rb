@@ -3,8 +3,6 @@
 require 'spec_helper'
 
 RSpec.describe Integrations::HarborSerializers::TagEntity do
-  let_it_be(:harbor_integration) { create(:harbor_integration) }
-
   let(:push_time) { "2022-03-22T09:04:56.186Z" }
   let(:pull_time) { "2022-03-23T09:04:56.186Z" }
 
@@ -21,10 +19,10 @@ RSpec.describe Integrations::HarborSerializers::TagEntity do
     }.deep_stringify_keys
   end
 
-  subject { described_class.new(tag).as_json }
+  subject(:json) { described_class.new(tag).as_json }
 
   it 'returns the Harbor artifact' do
-    expect(subject).to include({
+    expect(json).to include({
       harbor_repository_id: 5,
       harbor_artifact_id: 5,
       harbor_id: 6,

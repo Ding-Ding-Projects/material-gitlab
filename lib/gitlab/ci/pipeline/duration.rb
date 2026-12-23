@@ -93,9 +93,9 @@ module Gitlab
           end
         end
 
-        def from_pipeline(pipeline)
+        def from_pipeline(pipeline, prune_partitions: false)
           builds =
-            self_and_downstreams_builds_of_pipeline(pipeline)
+            self_and_downstreams_builds_of_pipeline(pipeline, prune_partitions: prune_partitions)
 
           from_builds(builds)
         end
@@ -103,7 +103,7 @@ module Gitlab
         private
 
         def from_builds(builds)
-          now = Time.now
+          now = Time.current
 
           periods = builds.map do |b|
             Period.new(started_at: b.started_at, finished_at: b.finished_at || now)
@@ -141,16 +141,30 @@ module Gitlab
         end
 
         # rubocop: disable CodeReuse/ActiveRecord
-        def self_and_downstreams_builds_of_pipeline(pipeline)
-          ::Ci::Build
+        def self_and_downstreams_builds_of_pipeline(pipeline, prune_partitions:)
+          builds =
+            if prune_partitions
+              builds_in_hierarchy_partitions(pipeline)
+            else
+              ::Ci::Build.in_pipelines(pipeline.self_and_downstreams.select(:id))
+            end
+
+          builds
             .select(:id, :type, :started_at, :finished_at)
-            .in_pipelines(
-              pipeline.self_and_downstreams.select(:id)
-            )
             .with_status(STATUSES)
             .latest
             .where.not(started_at: nil)
             .order(:started_at)
+        end
+
+        def builds_in_hierarchy_partitions(pipeline)
+          pipeline_keys = ::Gitlab::Ci::PipelineSourceHierarchy.new(pipeline)
+            .base_and_descendants
+            .pluck(:pipeline_id, :partition_id)
+
+          pipeline_keys.group_by(&:last).map do |partition_id, keys|
+            ::Ci::Build.in_partition(partition_id).in_pipelines(keys.map(&:first))
+          end.reduce(:or)
         end
         # rubocop: enable CodeReuse/ActiveRecord
 

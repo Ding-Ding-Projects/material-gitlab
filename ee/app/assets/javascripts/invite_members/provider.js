@@ -8,7 +8,7 @@ Vue.use(VueApollo);
 const gitlabClient = createClient();
 const customersDotClient = createCustomersDotClient();
 
-export default new VueApollo({
+export const apolloProvider = new VueApollo({
   defaultClient: createCustomersDotClient(),
   clients: {
     gitlabClient,

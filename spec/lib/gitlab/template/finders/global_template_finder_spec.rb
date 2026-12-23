@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'labkit/context'
+require 'gitlab/safe_request_store'
 
 RSpec.describe Gitlab::Template::Finders::GlobalTemplateFinder do
   let(:base_dir) { Dir.mktmpdir }
@@ -78,9 +80,7 @@ RSpec.describe Gitlab::Template::Finders::GlobalTemplateFinder do
         expect(finder.find('Bar/test-template')).to be_present
       end
 
-      # NOTE: This spec fails, the template Bar/test-template is found
-      # See Gitlab issue: https://gitlab.com/gitlab-org/gitlab/issues/205719
-      xit 'does not find the template without a prefix' do
+      it 'does not find the template without a prefix', skip: 'https://gitlab.com/gitlab-org/gitlab/issues/205719' do
         expect(finder.find('test-template')).to be_nil
       end
 
@@ -105,9 +105,7 @@ RSpec.describe Gitlab::Template::Finders::GlobalTemplateFinder do
           expect(finder.find('Bar/test-template')).to be_nil
         end
 
-        # NOTE: This spec fails, the template Bar/test-template is found
-        # See Gitlab issue: https://gitlab.com/gitlab-org/gitlab/issues/205719
-        xit 'does not find the template without a prefix' do
+        it 'does not find the template without a prefix', skip: 'https://gitlab.com/gitlab-org/gitlab/issues/205719' do
           expect(finder.find('test-template')).to be_nil
         end
 
@@ -119,7 +117,7 @@ RSpec.describe Gitlab::Template::Finders::GlobalTemplateFinder do
         end
       end
 
-      context 'while listed as an exclusion' do
+      context 'while matching an exclusion pattern' do
         let(:excluded_patterns) { [%r{\.latest$}] }
 
         it 'excludes the template matched the pattern' do

@@ -76,13 +76,18 @@ describe('PaginatedDependenciesTable component', () => {
     expect(store.dispatch).toHaveBeenCalledWith('fetchDependencies', { page });
   });
 
-  it('dispatches `fetchVulnerabilitiesViaGraphQL` when a row is expanded', async () => {
+  describe('when a row is expanded', () => {
     const item = {};
-    const table = wrapper.findComponent(DependenciesTable);
-    await table.vm.$emit('row-click', item);
 
-    expect(store.dispatch).toHaveBeenCalledWith('fetchVulnerabilitiesViaGraphQL', {
-      item,
+    beforeEach(async () => {
+      const table = wrapper.findComponent(DependenciesTable);
+      await table.vm.$emit('row-click', item);
+    });
+
+    it('dispatches `fetchVulnerabilitiesViaGraphQL`', () => {
+      expect(store.dispatch).toHaveBeenCalledWith('fetchVulnerabilitiesViaGraphQL', {
+        item,
+      });
     });
   });
 
@@ -113,7 +118,7 @@ describe('PaginatedDependenciesTable component', () => {
     });
   });
 
-  describe('when an error occured on load', () => {
+  describe('when an error occurred on load', () => {
     let state;
 
     beforeEach(async () => {
@@ -208,19 +213,27 @@ describe('PaginatedDependenciesTable component', () => {
       await nextTick();
     });
 
-    it('dispatches fetchDependenciesViaGraphQL when clicking next', async () => {
-      await findKeysetPagination().vm.$emit('next', nextCursor);
+    describe('when clicking next', () => {
+      beforeEach(async () => {
+        await findKeysetPagination().vm.$emit('next', nextCursor);
+      });
 
-      expect(store.dispatch).toHaveBeenCalledWith('fetchDependenciesViaGraphQL', {
-        cursor: nextCursor,
+      it('dispatches fetchDependenciesViaGraphQL', () => {
+        expect(store.dispatch).toHaveBeenCalledWith('fetchDependenciesViaGraphQL', {
+          cursor: nextCursor,
+        });
       });
     });
 
-    it('dispatches fetchDependenciesViaGraphQL when clicking previous', async () => {
-      await findKeysetPagination().vm.$emit('prev', prevCursor);
+    describe('when clicking previous', () => {
+      beforeEach(async () => {
+        await findKeysetPagination().vm.$emit('prev', prevCursor);
+      });
 
-      expect(store.dispatch).toHaveBeenCalledWith('fetchDependenciesViaGraphQL', {
-        cursor: prevCursor,
+      it('dispatches fetchDependenciesViaGraphQL', () => {
+        expect(store.dispatch).toHaveBeenCalledWith('fetchDependenciesViaGraphQL', {
+          cursor: prevCursor,
+        });
       });
     });
   });
@@ -257,16 +270,24 @@ describe('PaginatedDependenciesTable component', () => {
         };
       });
 
-      it('dispatches fetchDependencies when clicking next', () => {
-        findKeysetPagination().vm.$emit('next', nextCursor);
+      describe('when clicking next', () => {
+        beforeEach(() => {
+          findKeysetPagination().vm.$emit('next', nextCursor);
+        });
 
-        expect(store.dispatch).toHaveBeenCalledWith('fetchDependencies', { cursor: nextCursor });
+        it('dispatches fetchDependencies', () => {
+          expect(store.dispatch).toHaveBeenCalledWith('fetchDependencies', { cursor: nextCursor });
+        });
       });
 
-      it('dispatches fetchDependencies when clicking previous', () => {
-        findKeysetPagination().vm.$emit('prev', prevCursor);
+      describe('when clicking previous', () => {
+        beforeEach(() => {
+          findKeysetPagination().vm.$emit('prev', prevCursor);
+        });
 
-        expect(store.dispatch).toHaveBeenCalledWith('fetchDependencies', { cursor: prevCursor });
+        it('dispatches fetchDependencies', () => {
+          expect(store.dispatch).toHaveBeenCalledWith('fetchDependencies', { cursor: prevCursor });
+        });
       });
     });
   });

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Metrics::LlmChatFirstToken, feature_category: :duo_chat do
+RSpec.describe Gitlab::Metrics::LlmChatFirstToken, feature_category: :chat_engine do
   describe '#initialize_slis!' do
     it 'initializes SLIs for Llm Duo Chat' do
       expect(Gitlab::Metrics::Sli::Apdex).to receive(:initialize_sli).with(

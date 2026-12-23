@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Gitlab::GitalyClient::RemoteService, feature_category: :source_code_management do
   let(:project) { create(:project) }
   let(:storage_name) { project.repository_storage }
-  let(:relative_path) { project.disk_path + '.git' }
+  let(:relative_path) { "#{project.disk_path}.git" }
   let(:client) { described_class.new(project.repository) }
 
   describe '#find_remote_root_ref' do
@@ -88,14 +88,36 @@ RSpec.describe Gitlab::GitalyClient::RemoteService, feature_category: :source_co
   end
 
   describe '.exists?' do
-    context "when the remote doesn't exist" do
-      let(:url) { 'https://gitlab.com/gitlab-org/ik-besta-niet-of-ik-word-geplaagd.git' }
-      let(:storage_name) { 'default' }
+    let(:url) { 'https://gitlab.com/gitlab-org/ik-besta-niet-of-ik-word-geplaagd.git' }
+    let(:storage_name) { 'default' }
 
+    before do
+      allow(Gitlab::GitalyClient).to receive(:random_storage).and_return(storage_name)
+    end
+
+    context "when the remote doesn't exist" do
       it 'returns false' do
-        expect(Gitaly::FindRemoteRepositoryRequest).to receive(:new).with(remote: url, storage_name: storage_name).and_call_original
+        expected_request = Gitaly::FindRemoteRepositoryRequest.new(remote: url, storage_name: storage_name, resolved_address: '')
+
+        expect(Gitlab::GitalyClient).to receive(:call)
+          .with(storage_name, :remote_service, :find_remote_repository, expected_request, timeout: Gitlab::GitalyClient.medium_timeout)
+          .and_return(double(exists: false))
 
         expect(described_class.exists?(url)).to be(false)
+      end
+    end
+
+    context 'when resolved_address is provided' do
+      let(:resolved_address) { '93.184.216.34' }
+
+      it 'includes resolved_address in the request' do
+        expected_request = Gitaly::FindRemoteRepositoryRequest.new(remote: url, storage_name: storage_name, resolved_address: resolved_address)
+
+        expect(Gitlab::GitalyClient).to receive(:call)
+          .with(storage_name, :remote_service, :find_remote_repository, expected_request, timeout: Gitlab::GitalyClient.medium_timeout)
+          .and_return(double(exists: false))
+
+        expect(described_class.exists?(url, resolved_address: resolved_address)).to be(false)
       end
     end
   end

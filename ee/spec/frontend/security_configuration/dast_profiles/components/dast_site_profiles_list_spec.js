@@ -184,7 +184,7 @@ describe('EE - DastSiteProfileList', () => {
             name: buttonLabel,
           });
 
-          expect(validateButton.hasAttribute('disabled')).toBe(isBtnDisabled);
+          expect(validateButton.getAttribute('aria-disabled') === 'true').toBe(isBtnDisabled);
         });
       },
     );

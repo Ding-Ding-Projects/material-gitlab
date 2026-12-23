@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSchema.types['ProjectStatistics'], feature_category: :consumables_cost_management do
+RSpec.describe GitlabSchema.types['ProjectStatistics'], feature_category: :usage_visibility do
   it 'includes the EE specific fields' do
     expected_fields = [
       :cost_factored_storage_size, :cost_factored_repository_size, :cost_factored_build_artifacts_size,

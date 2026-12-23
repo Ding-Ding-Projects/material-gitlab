@@ -6,12 +6,11 @@ RSpec.describe Gitlab::GithubImport::Stage::ImportIssuesAndDiffNotesWorker, feat
   let_it_be(:project) { create(:project) }
 
   let(:settings) { ::Gitlab::GithubImport::Settings.new(project.reload) }
-  let(:single_endpoint_optional_stage) { true }
 
   subject(:worker) { described_class.new }
 
   before do
-    settings.write({ optional_stages: { single_endpoint_notes_import: single_endpoint_optional_stage } })
+    settings.write({})
   end
 
   it_behaves_like Gitlab::GithubImport::StageMethods
@@ -19,10 +18,10 @@ RSpec.describe Gitlab::GithubImport::Stage::ImportIssuesAndDiffNotesWorker, feat
 
   describe '#import' do
     it 'imports the issues and diff notes' do
-      client = double(:client)
+      client = instance_double(Gitlab::GithubImport::Client)
 
-      worker.importers(project).each do |klass|
-        importer = double(:importer)
+      worker.importers.each do |klass|
+        importer = instance_double(klass)
         waiter = Gitlab::JobWaiter.new(2, '123')
 
         expect(klass)
@@ -44,24 +43,11 @@ RSpec.describe Gitlab::GithubImport::Stage::ImportIssuesAndDiffNotesWorker, feat
   end
 
   describe '#importers' do
-    context 'when optional stage single_endpoint_notes_import is enabled' do
-      it 'includes single endpoint diff notes importer' do
-        expect(worker.importers(project)).to contain_exactly(
-          Gitlab::GithubImport::Importer::IssuesImporter,
-          Gitlab::GithubImport::Importer::SingleEndpointDiffNotesImporter
-        )
-      end
-    end
-
-    context 'when optional stage single_endpoint_notes_import is disabled' do
-      let(:single_endpoint_optional_stage) { false }
-
-      it 'includes default diff notes importer' do
-        expect(worker.importers(project)).to contain_exactly(
-          Gitlab::GithubImport::Importer::IssuesImporter,
-          Gitlab::GithubImport::Importer::DiffNotesImporter
-        )
-      end
+    it 'includes single endpoint diff notes importer' do
+      expect(worker.importers).to contain_exactly(
+        Gitlab::GithubImport::Importer::IssuesImporter,
+        Gitlab::GithubImport::Importer::SingleEndpointDiffNotesImporter
+      )
     end
   end
 end

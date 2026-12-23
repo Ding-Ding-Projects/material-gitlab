@@ -3,6 +3,7 @@ import { cloneDeep } from 'lodash-es';
 import Vue from 'vue';
 // eslint-disable-next-line no-restricted-imports
 import Vuex from 'vuex';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import RoleUpdater from 'ee/members/components/table/drawer/role_updater.vue';
@@ -14,7 +15,7 @@ import {
 import { captureException } from '~/sentry/sentry_browser_wrapper';
 import GuestOverageConfirmation from 'ee/members/components/table/drawer/guest_overage_confirmation.vue';
 import waitForPromises from 'helpers/wait_for_promises';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
+import { RATE_LIMITED_ERROR_TYPE } from '~/graphql_shared/constants';
 import { CONTEXT_TYPE, MEMBERS_TAB_TYPES } from 'ee_else_ce/members/constants';
 import { updateableCustomRoleMember, ldapMember, ldapOverriddenMember } from '../../../mock_data';
 
@@ -178,24 +179,88 @@ describe('Role updater EE', () => {
       });
     });
 
-    it('saves role when overage check passes', () => {
-      findGuestOverageConfirmation().vm.$emit('confirm');
+    describe('when overage check passes', () => {
+      beforeEach(() => {
+        findGuestOverageConfirmation().vm.$emit('confirm');
+      });
 
-      expect(callRoleUpdateApi).toHaveBeenCalledTimes(1);
-      expect(callRoleUpdateApi).toHaveBeenCalledWith(updateableCustomRoleMember, newRole);
+      it('saves role', () => {
+        expect(callRoleUpdateApi).toHaveBeenCalledTimes(1);
+        expect(callRoleUpdateApi).toHaveBeenCalledWith(updateableCustomRoleMember, newRole);
+      });
     });
 
-    it.each([true, false])('emits busy = %s event when overage check emits busy event', (busy) => {
-      findGuestOverageConfirmation().vm.$emit('busy', busy);
+    describe.each([true, false])('when overage check emits busy event with %s', (busy) => {
+      beforeEach(() => {
+        findGuestOverageConfirmation().vm.$emit('busy', busy);
+      });
 
-      expect(wrapper.emitted('busy')).toHaveLength(1);
-      expect(wrapper.emitted('busy')[0][0]).toBe(busy);
+      it('emits busy event', () => {
+        expect(wrapper.emitted('busy')).toHaveLength(1);
+        expect(wrapper.emitted('busy')[0][0]).toBe(busy);
+      });
     });
 
-    it('emits reset event when overage check is canceled', () => {
-      findGuestOverageConfirmation().vm.$emit('cancel');
+    describe('when overage check is canceled', () => {
+      beforeEach(() => {
+        findGuestOverageConfirmation().vm.$emit('cancel');
+      });
 
-      expect(wrapper.emitted('reset')).toHaveLength(1);
+      it('emits reset event', () => {
+        expect(wrapper.emitted('reset')).toHaveLength(1);
+      });
+    });
+
+    describe('when overage check has an error', () => {
+      const error = new Error();
+
+      beforeEach(() => {
+        findGuestOverageConfirmation().vm.$emit('error', error);
+      });
+
+      it('emits error alert', () => {
+        expect(wrapper.emitted('alert')).toHaveLength(1);
+        expect(wrapper.emitted('alert')[0][0]).toEqual({
+          message: 'Could not update role.',
+          variant: 'danger',
+          dismissible: false,
+        });
+      });
+
+      it('captures sentry exception', () => {
+        expect(captureException).toHaveBeenCalledTimes(1);
+        expect(captureException).toHaveBeenCalledWith(error);
+      });
+
+      it('does not save role', () => {
+        expect(callRoleUpdateApi).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when overage check fails with a rate limit error', () => {
+      const error = Object.assign(new Error('GraphQL error'), {
+        graphQLErrors: [
+          { message: 'Try again later.', extensions: { error_type: RATE_LIMITED_ERROR_TYPE } },
+        ],
+      });
+
+      beforeEach(() => {
+        findGuestOverageConfirmation().vm.$emit('error', error);
+      });
+
+      it('emits an error alert with the server message', () => {
+        expect(wrapper.emitted('alert')).toEqual([
+          [{ message: 'Try again later.', variant: 'danger', dismissible: false }],
+        ]);
+      });
+
+      it('captures the error', () => {
+        expect(captureException).toHaveBeenCalledWith(error);
+      });
+
+      it('does not save the role', () => {
+        expect(callRoleUpdateApi).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -252,30 +317,38 @@ describe('Role updater EE', () => {
 
   describe('ldap member', () => {
     describe('LDAP override warning', () => {
-      it('shows warning when user is synced to the LDAP role and a non-LDAP role is selected', async () => {
-        createWrapper({ member: ldapMember, role: {} });
-        await wrapper.setProps({ role: newRole });
+      describe('when user is synced to the LDAP role and a non-LDAP role is selected', () => {
+        beforeEach(async () => {
+          createWrapper({ member: ldapMember, role: {} });
+          await wrapper.setProps({ role: newRole });
+        });
 
-        expect(wrapper.emitted('alert')).toHaveLength(1);
-        expect(wrapper.emitted('alert')[0][0]).toEqual({
-          variant: 'warning',
-          dismissible: false,
-          message:
-            'This member is an LDAP user. Changing their role will override the settings from the LDAP group sync.',
+        it('shows warning', () => {
+          expect(wrapper.emitted('alert')).toHaveLength(1);
+          expect(wrapper.emitted('alert')[0][0]).toEqual({
+            variant: 'warning',
+            dismissible: false,
+            message:
+              'This member is an LDAP user. Changing their role will override the settings from the LDAP group sync.',
+          });
         });
       });
 
-      it.each`
+      describe.each`
         phrase                                                       | member                        | role
         ${'user is not a LDAP user'}                                 | ${updateableCustomRoleMember} | ${newRole}
         ${'user role is LDAP synced and LDAP sync role is selected'} | ${ldapMember}                 | ${ldapRole}
         ${'user role is overridden and LDAP sync role is selected'}  | ${ldapOverriddenMember}       | ${ldapRole}
         ${'user role is overridden and another role is selected'}    | ${ldapOverriddenMember}       | ${newRole}
-      `('does not show warning when $phrase', async ({ member, role }) => {
-        createWrapper({ member, role: {} });
-        await wrapper.setProps({ role });
+      `('when $phrase', ({ member, role }) => {
+        beforeEach(async () => {
+          createWrapper({ member, role: {} });
+          await wrapper.setProps({ role });
+        });
 
-        expect(wrapper.emitted('alert')).toBeUndefined();
+        it('does not show warning', () => {
+          expect(wrapper.emitted('alert')).toBeUndefined();
+        });
       });
     });
 
@@ -304,6 +377,58 @@ describe('Role updater EE', () => {
           message:
             'Reverted to LDAP group sync settings. The role will be updated after the next LDAP sync.',
         });
+      });
+    });
+
+    describe('when role is overridden, LDAP role is saved, and the LDAP override request fails', () => {
+      const member = cloneDeep(ldapOverriddenMember);
+
+      beforeEach(() => {
+        mockAxios.onPatch(ldapMember.ldapOverridePath).replyOnce(HTTP_STATUS_INTERNAL_SERVER_ERROR);
+        return createWrapperAndConfirmOverage({ member, role: ldapRole });
+      });
+
+      it('keeps member isOverridden as true', () => {
+        expect(member.isOverridden).toBe(true);
+      });
+
+      it('emits error alert', () => {
+        expect(wrapper.emitted('alert')).toEqual([
+          [null],
+          [{ message: 'Could not update role.', variant: 'danger', dismissible: false }],
+        ]);
+      });
+
+      it('captures sentry exception', () => {
+        expect(captureException).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    describe('when role is LDAP synced, another role is saved, and the LDAP override request fails', () => {
+      const member = cloneDeep(ldapMember);
+
+      beforeEach(() => {
+        mockAxios.onPatch(ldapMember.ldapOverridePath).replyOnce(HTTP_STATUS_INTERNAL_SERVER_ERROR);
+        return createWrapperAndConfirmOverage({ member });
+      });
+
+      it('does not save new role', () => {
+        expect(callRoleUpdateApi).not.toHaveBeenCalled();
+      });
+
+      it('keeps member isOverridden as false', () => {
+        expect(member.isOverridden).toBe(false);
+      });
+
+      it('emits error alert', () => {
+        expect(wrapper.emitted('alert')).toEqual([
+          [null],
+          [{ message: 'Could not update role.', variant: 'danger', dismissible: false }],
+        ]);
+      });
+
+      it('captures sentry exception', () => {
+        expect(captureException).toHaveBeenCalledTimes(1);
       });
     });
 

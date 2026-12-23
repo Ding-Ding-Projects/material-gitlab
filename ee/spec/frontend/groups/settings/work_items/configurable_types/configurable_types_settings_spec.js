@@ -96,28 +96,32 @@ describe('ConfigurableTypesSettings', () => {
   });
 
   describe('WorkItemTypesCustomization visibility', () => {
-    it('renders WorkItemTypesCustomization when showTypeCustomizationToggle is true', () => {
-      createWrapper({
-        config: { ...getSettingsConfig('root'), showTypeCustomizationToggle: true },
+    describe('when showTypeCustomizationToggle is true', () => {
+      beforeEach(() => {
+        createWrapper({
+          config: { ...getSettingsConfig('root'), showTypeCustomizationToggle: true },
+        });
       });
 
-      expect(findWorkItemTypesCustomization().exists()).toBe(true);
+      it('renders WorkItemTypesCustomization', () => {
+        expect(findWorkItemTypesCustomization().exists()).toBe(true);
+      });
     });
 
-    it('does not render WorkItemTypesCustomization when showTypeCustomizationToggle is false', () => {
-      createWrapper({
-        config: { ...getSettingsConfig('root'), showTypeCustomizationToggle: false },
+    describe('when showTypeCustomizationToggle is false', () => {
+      beforeEach(() => {
+        createWrapper({
+          config: { ...getSettingsConfig('root'), showTypeCustomizationToggle: false },
+        });
       });
 
-      expect(findWorkItemTypesCustomization().exists()).toBe(false);
-    });
-
-    it('still renders WorkItemTypesList when showTypeCustomizationToggle is false', () => {
-      createWrapper({
-        config: { ...getSettingsConfig('root'), showTypeCustomizationToggle: false },
+      it('does not render WorkItemTypesCustomization', () => {
+        expect(findWorkItemTypesCustomization().exists()).toBe(false);
       });
 
-      expect(findWorkItemTypesList().exists()).toBe(true);
+      it('still renders WorkItemTypesList', () => {
+        expect(findWorkItemTypesList().exists()).toBe(true);
+      });
     });
 
     it('renders with different id', () => {
@@ -151,11 +155,15 @@ describe('ConfigurableTypesSettings', () => {
       createWrapper();
     });
 
-    it('emits toggle-expand event when SettingsBlock emits toggle-expand', () => {
-      findSettingsBlock().vm.$emit('toggle-expand', true);
+    describe('when SettingsBlock emits toggle-expand', () => {
+      beforeEach(() => {
+        findSettingsBlock().vm.$emit('toggle-expand', true);
+      });
 
-      expect(wrapper.emitted('toggle-expand')).toHaveLength(1);
-      expect(wrapper.emitted('toggle-expand')[0]).toEqual([true]);
+      it('emits toggle-expand event', () => {
+        expect(wrapper.emitted('toggle-expand')).toHaveLength(1);
+        expect(wrapper.emitted('toggle-expand')[0]).toEqual([true]);
+      });
     });
 
     it('emits toggle-expand event with false value', () => {

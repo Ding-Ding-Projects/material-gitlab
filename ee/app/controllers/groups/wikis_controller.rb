@@ -22,4 +22,8 @@ class Groups::WikisController < Groups::ApplicationController
   def authorize_admin_wiki!
     access_denied! unless can?(current_user, :admin_wiki, group)
   end
+
+  def authorize_delete_wiki!
+    access_denied! unless can?(current_user, :delete_wiki, group)
+  end
 end

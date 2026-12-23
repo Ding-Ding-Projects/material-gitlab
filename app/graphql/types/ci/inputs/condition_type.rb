@@ -6,7 +6,10 @@ module Types
       # rubocop:disable Graphql/AuthorizeTypes -- authorized by parent Ci::Inputs::SpecType
       class ConditionType < BaseObject
         graphql_name 'CiInputsCondition'
+        feature_category :pipeline_composition
         description 'Condition node in rule expression tree.'
+
+        authorize_granular_token skip_reason: :parent_authorizes
 
         field :field, GraphQL::Types::String,
           null: true,

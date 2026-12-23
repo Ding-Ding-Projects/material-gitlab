@@ -87,7 +87,7 @@ bypass_settings:
         name: '*test2'
 `;
 
-export const mockNoFallbackScanResultManifestNewFormat = `name: critical vulnerability CS approvals
+const mockNoFallbackScanResultManifestNewFormat = `name: critical vulnerability CS approvals
 description: This policy enforces critical vulnerability CS approvals
 enabled: true
 rules:
@@ -324,7 +324,7 @@ export const mockProjectScanResultPolicyList = {
   },
 };
 
-export const mockGroupScanResultPolicy = {
+const mockGroupScanResultPolicy = {
   __typename: 'ScanResultPolicy',
   id: 'gid://gitlab/Security::ApprovalPolicy/2',
   csp: false,
@@ -478,48 +478,6 @@ actions:
     approvals_required: 1
 `;
 
-export const mockWithBranchesScanResultManifest = `type: approval_policy
-name: low vulnerability SAST approvals
-description: This policy enforces low vulnerability SAST approvals
-enabled: true
-rules:
-  - type: scan_finding
-    branches:
-      - main
-    scanners:
-      - sast
-    vulnerabilities_allowed: 1
-    severity_levels:
-      - low
-    vulnerability_states:
-      - newly_detected
-actions:
-  - type: require_approval
-    approvals_required: 1
-    user_approvers:
-      - the.one
-`;
-
-export const mockProjectWithBranchesScanResultPolicy = {
-  __typename: 'ScanResultPolicy',
-  csp: false,
-  name: 'low vulnerability SAST approvals',
-  updatedAt: new Date('2021-06-07T00:00:00.000Z'),
-  yaml: mockWithBranchesScanResultManifest,
-  editPath: '/policies/policy-name/edit?type="approval_policy"',
-  enabled: true,
-  actionApprovers: [],
-  userApprovers: [{ name: 'the.one' }],
-  allGroupApprovers: [],
-  roleApprovers: [],
-  source: {
-    __typename: 'ProjectSecurityPolicySource',
-    project: {
-      fullPath: 'project/path/second',
-    },
-  },
-};
-
 export const mockProjectWithAllApproverTypesScanResultPolicy = {
   __typename: 'ScanResultPolicy',
   csp: false,
@@ -577,7 +535,7 @@ export const mockInvalidGroupApprovalSettingStructureScanResultManifest =
     .concat(`approval_settings:\n  prevent_pushing_and_force_pushing:\n   []\n`)
     .concat(`fallback_behavior:\n  fail: open`);
 
-export const mockProjectApprovalSettingsScanResultManifest = mockDefaultBranchesScanResultManifest
+const mockProjectApprovalSettingsScanResultManifest = mockDefaultBranchesScanResultManifest
   .concat(
     `
 approval_settings:
@@ -587,32 +545,6 @@ approval_settings:
 `,
   )
   .concat(`fallback_behavior:\n  fail: open`);
-
-export const mockGroupApprovalSettingsScanResultManifest = mockDefaultBranchesScanResultManifest
-  .concat(
-    `
-approval_settings:
-  block_branch_modification: true
-  block_group_branch_modification:
-    enabled: true
-    exceptions:
-      - release/*
-  prevent_pushing_and_force_pushing: true
-`,
-  )
-  .concat(`fallback_behavior:\n  fail: open`);
-
-export const mockGroupApprovalSettingsScanResultObject = {
-  ...mockDefaultBranchesScanResultObject,
-  approval_settings: {
-    block_branch_modification: true,
-    block_group_branch_modification: {
-      enabled: true,
-      exceptions: ['release/*'],
-    },
-    prevent_pushing_and_force_pushing: true,
-  },
-};
 
 const defaultScanResultPolicy = {
   __typename: 'ScanResultPolicy',
@@ -654,14 +586,14 @@ export const createApprovers = ({
   customRole = false,
 }) => {
   const mockUser = {
-    webUrl: `webUrl1`,
+    webPath: `/webPath1`,
     __typename: 'UserCore',
     name: `username1`,
     id: `gid://gitlab/User/1`,
   };
 
   const mockGroup = {
-    webUrl: `webUrl2`,
+    webPath: `/webPath2`,
     __typename: 'Group',
     fullPath: `grouppath2`,
     id: `gid://gitlab/Group/2`,

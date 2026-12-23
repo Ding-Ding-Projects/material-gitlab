@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Projects::Alerting::NotifyService do
+RSpec.describe Projects::Alerting::NotifyService, feature_category: :incident_management do
   let_it_be_with_refind(:project) { create(:project) }
 
   describe '#execute' do
@@ -16,7 +16,7 @@ RSpec.describe Projects::Alerting::NotifyService do
       }
     end
 
-    subject { service.execute(token, integration) }
+    subject(:execute) { service.execute(token, integration) }
 
     context 'existing alert with same payload fingerprint' do
       let(:existing_alert) { create(:alert_management_alert, :from_payload, project: project, payload: payload) }
@@ -30,11 +30,11 @@ RSpec.describe Projects::Alerting::NotifyService do
         let(:fingerprinting_enabled) { false }
 
         it 'creates AlertManagement::Alert' do
-          expect { subject }.to change { AlertManagement::Alert.count }
+          expect { execute }.to change { AlertManagement::Alert.count }
         end
 
         it 'does not increment the existing alert count' do
-          expect { subject }.not_to change { existing_alert.reload.events }
+          expect { execute }.not_to change { existing_alert.reload.events }
         end
       end
 
@@ -42,11 +42,11 @@ RSpec.describe Projects::Alerting::NotifyService do
         let(:fingerprinting_enabled) { true }
 
         it 'does not create AlertManagement::Alert' do
-          expect { subject }.not_to change { AlertManagement::Alert.count }
+          expect { execute }.not_to change { AlertManagement::Alert.count }
         end
 
         it 'increments the existing alert count' do
-          expect { subject }.to change { existing_alert.reload.events }.from(1).to(2)
+          expect { execute }.to change { existing_alert.reload.events }.from(1).to(2)
         end
 
         context 'end_time provided for subsequent alert' do
@@ -54,11 +54,11 @@ RSpec.describe Projects::Alerting::NotifyService do
           let(:payload) { { 'title' => 'title', 'end_time' => Time.current.change(usec: 0).iso8601 } }
 
           it 'does not create AlertManagement::Alert' do
-            expect { subject }.not_to change { AlertManagement::Alert.count }
+            expect { execute }.not_to change { AlertManagement::Alert.count }
           end
 
           it 'resolves the existing alert', :aggregate_failures do
-            expect { subject }.to change { existing_alert.reload.resolved? }.from(false).to(true)
+            expect { execute }.to change { existing_alert.reload.resolved? }.from(false).to(true)
             expect(existing_alert.ended_at).to eq(payload['end_time'])
           end
         end

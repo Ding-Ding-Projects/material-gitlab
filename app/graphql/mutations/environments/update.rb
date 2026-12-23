@@ -4,6 +4,7 @@ module Mutations
   module Environments
     class Update < ::Mutations::BaseMutation
       graphql_name 'EnvironmentUpdate'
+      feature_category :environment_management
       description 'Update an environment.'
 
       authorize :update_environment

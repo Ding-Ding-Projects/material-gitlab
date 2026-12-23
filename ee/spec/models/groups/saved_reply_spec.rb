@@ -24,7 +24,7 @@ RSpec.describe Groups::SavedReply, feature_category: :code_review_workflow do
       let_it_be(:subgroup) { create(:group, parent: group) }
       let_it_be(:subgroup_saved_reply) { create(:group_saved_reply, group: subgroup) }
 
-      it do
+      it 'returns the saved replies of both the group and the subgroup' do
         expect(described_class.for_groups([subgroup.id, group.id])).to match_array([saved_reply, subgroup_saved_reply])
       end
     end

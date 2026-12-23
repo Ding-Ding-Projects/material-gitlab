@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 'Tutorial: Update Git commit messages'
 ---
 
@@ -195,21 +195,21 @@ Now you're ready to rewrite the commit messages using an interactive rebase.
 
    - For a one-line commit message, update the text. For example:
 
-   ```plaintext
-   Update the monthly milestone plan
-   ```
+     ```plaintext
+     Update the monthly milestone plan
+     ```
 
    - For a commit message with a title and body, separate them with a blank line. For example:
 
-   ```plaintext
-   Update the monthly milestone plan
+     ```plaintext
+     Update the monthly milestone plan
 
-   Make the milestone plan clearer by listing the responsibilities
-   of each maintainer.
-   ```
+     Make the milestone plan clearer by listing the responsibilities
+     of each maintainer.
+     ```
 
    After you save and exit, Git updates the commit message and processes the next
-   commits in order. You should see the message `Successfully rebased and update refs/heads/my-branch-name`
+   commits in order. You should see the message `Successfully rebased and updated refs/heads/my-branch-name`
    when finished.
 
 1. Verify the updates.

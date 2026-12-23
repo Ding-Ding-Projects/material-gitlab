@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ContainerExpirationPoliciesHelper do
+RSpec.describe ContainerExpirationPoliciesHelper, feature_category: :container_registry do
   describe '#keep_n_options' do
     it 'returns keep_n options formatted for dropdown usage' do
       expected_result = [

@@ -27,9 +27,6 @@ export default {
   name: 'CiResourceHeader',
   i18n: {
     moreActionsLabel: __('More actions'),
-    reportAbuse: __('Report abuse'),
-    lastRelease: s__('CiCatalog|Released %{date}'),
-    lastReleaseMissing: s__('CiCatalog|No release available'),
   },
   components: {
     AbuseCategorySelector,
@@ -80,12 +77,17 @@ export default {
       required: false,
       default: null,
     },
+    // A bundled resource has no source project to link to and no author to report.
+    isBundled: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
   },
   emits: ['version-selected', 'version-search'],
   data() {
     return {
       isReportAbuseDrawerOpen: false,
-      selectedVersionId: null,
       selectedVersion: {},
     };
   },
@@ -113,10 +115,10 @@ export default {
     lastReleaseText() {
       if (this.currentVersion?.releasedAt) {
         const date = formatDate(this.currentVersion.releasedAt);
-        return sprintf(this.$options.i18n.lastRelease, { date });
+        return sprintf(s__('CiCatalog|Released %{date}'), { date });
       }
 
-      return this.$options.i18n.lastReleaseMissing;
+      return s__('CiCatalog|No release available');
     },
     currentVersion() {
       return this.resource?.versions?.nodes[0] || {};
@@ -139,6 +141,9 @@ export default {
     versionBadgeVariant() {
       return this.isLatestVersion ? 'info' : 'neutral';
     },
+    selectedVersionValue() {
+      return this.selectedVersion.value ?? null;
+    },
     toggleButtonText() {
       if (this.selectedVersion.text) {
         return this.selectedVersion.text;
@@ -150,11 +155,13 @@ export default {
     },
   },
   watch: {
+    // `initialVersionId` is null until the parent's versions query resolves, so the
+    // selection cannot be seeded in `data()`. The lookup needs `versions` to be
+    // populated in the same flush, which is how the parent assigns both.
     initialVersionId: {
       immediate: true,
       handler(versionId) {
         if (versionId) {
-          this.selectedVersionId = versionId;
           this.selectedVersion = this.getSelectedVersion(versionId);
         }
       },
@@ -190,7 +197,16 @@ export default {
     <div class="gl-flex gl-justify-between gl-py-5">
       <ci-resource-header-skeleton-loader v-if="isLoadingData" />
       <div v-else class="gl-flex">
-        <gl-avatar-link :href="resource.webPath">
+        <gl-avatar
+          v-if="isBundled"
+          class="gl-mr-4"
+          :entity-id="entityId"
+          :entity-name="resource.name"
+          :alt="''"
+          shape="rect"
+          :size="64"
+        />
+        <gl-avatar-link v-else :href="resource.webPath">
           <gl-avatar
             class="gl-mr-4"
             :entity-id="entityId"
@@ -206,8 +222,16 @@ export default {
             {{ webPath }}
           </div>
           <span class="gl-flex gl-items-center gl-gap-3">
+            <span
+              v-if="isBundled"
+              class="gl-text-lg gl-font-bold gl-text-default"
+              data-testid="resource-name"
+              >{{ resource.name }}</span
+            >
             <gl-link
+              v-else
               class="gl-text-lg gl-font-bold gl-text-default hover:gl-text-default"
+              data-testid="resource-name"
               :href="resource.webPath"
             >
               {{ resource.name }}
@@ -242,7 +266,7 @@ export default {
       </div>
       <div class="gl-ml-auto">
         <gl-collapsible-listbox
-          v-model="selectedVersionId"
+          :selected="selectedVersionValue"
           :items="versions"
           :loading="isSearchingVersions"
           searchable
@@ -269,6 +293,7 @@ export default {
           </template>
         </gl-collapsible-listbox>
         <gl-disclosure-dropdown
+          v-if="!isBundled"
           v-gl-tooltip
           :title="$options.i18n.moreActionsLabel"
           :toggle-text="$options.i18n.moreActionsLabel"
@@ -285,7 +310,7 @@ export default {
             @action="onAbuseButtonClicked"
           >
             <template #list-item>
-              {{ $options.i18n.reportAbuse }}
+              {{ __('Report abuse') }}
             </template>
           </gl-disclosure-dropdown-item>
         </gl-disclosure-dropdown>

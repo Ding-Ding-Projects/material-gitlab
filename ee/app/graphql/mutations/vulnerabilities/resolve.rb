@@ -5,6 +5,8 @@ module Mutations
     class Resolve < BaseMutation
       graphql_name 'VulnerabilityResolve'
 
+      authorize :resolve_vulnerability
+
       authorize_granular_token permissions: :resolve_vulnerability,
         boundary_argument: :id, boundary: :project,
         boundary_type: :project

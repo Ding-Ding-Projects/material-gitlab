@@ -14,7 +14,7 @@ module EE
       expose :weight
 
       def can_read_epic?(issuable)
-        can?(request.current_user, :read_epic, issuable.epic)
+        Ability.allowed?(request.current_user, :read_epic, issuable.epic)
       end
     end
   end

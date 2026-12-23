@@ -11,9 +11,13 @@ module PackageMetadata
     attr_accessor :purl_type, :package_name, :affected_range, :solution, :fixed_versions, :distro_version,
       :versions, :overridden_advisory_fields, :pm_advisory_id
 
+    # Unknown keys are collected here and thrown away, so a field added upstream
+    # doesn't discard the whole advisory.
+    # rubocop:disable Metrics/ParameterLists -- keyword per exporter field
     def initialize(
       purl_type:, package_name:, affected_range:, solution: '', fixed_versions: '', distro: '',
-      versions: [], overridden_advisory_fields: {})
+      versions: [], overridden_advisory_fields: {}, **_unknown_fields)
+      # rubocop:enable Metrics/ParameterLists
       @purl_type = purl_type
       @package_name = package_name
       @affected_range = affected_range

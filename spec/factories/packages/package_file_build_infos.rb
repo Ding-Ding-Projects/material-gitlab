@@ -5,7 +5,7 @@ FactoryBot.define do
     package_file
 
     trait :with_pipeline do
-      association :pipeline, factory: [:ci_pipeline, :with_job]
+      pipeline { association(:ci_pipeline, :with_job, project: package_file.package.project) }
     end
   end
 end

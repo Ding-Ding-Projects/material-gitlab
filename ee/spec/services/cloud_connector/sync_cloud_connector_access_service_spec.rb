@@ -6,7 +6,7 @@ RSpec.describe CloudConnector::SyncCloudConnectorAccessService, :freeze_time, fe
   describe '#execute' do
     shared_examples 'returns error with proper message' do |message|
       it 'returns error' do
-        expect(sync_cloud_connector_access.error?).to eq(true)
+        expect(sync_cloud_connector_access.error?).to be(true)
       end
 
       it 'returns error message' do
@@ -58,7 +58,7 @@ RSpec.describe CloudConnector::SyncCloudConnectorAccessService, :freeze_time, fe
                 "name" => "agent_quick_actions",
                 "description" => "Quick actions for agent.",
                 "group" => "group::duo_chat",
-                "feature_category" => "duo_chat",
+                "feature_category" => "chat_engine",
                 "backend_services" => ["ai_gateway_agent"],
                 "license_types" => ["ultimate"]
               }
@@ -93,7 +93,7 @@ RSpec.describe CloudConnector::SyncCloudConnectorAccessService, :freeze_time, fe
 
         context 'when token and access data is successfully stored' do
           it 'returns successful response' do
-            expect(sync_cloud_connector_access.success?).to eq(true)
+            expect(sync_cloud_connector_access.success?).to be(true)
           end
         end
 
@@ -121,6 +121,12 @@ RSpec.describe CloudConnector::SyncCloudConnectorAccessService, :freeze_time, fe
         let(:response) { { success: false, errors: ["GraphQL Error"] } }
 
         include_examples 'returns error with proper message', 'GraphQL Error'
+      end
+
+      context 'when the portal client returns the errors as a String' do
+        let(:response) { { success: false, errors: 'HTTP status code: 503' } }
+
+        include_examples 'returns error with proper message', 'HTTP status code: 503'
       end
     end
 

@@ -12,7 +12,7 @@ Gem::Specification.new do |spec|
   spec.description = "REST API client for Bitbucket Cloud, used by the GitLab Bitbucket Cloud importer."
   spec.homepage = "https://gitlab.com/gitlab-org/gitlab/-/tree/master/gems/gitlab-bitbucket"
   spec.license = "MIT"
-  spec.required_ruby_version = ">= 3.2"
+  spec.required_ruby_version = ">= 3.3"
   spec.metadata["rubygems_mfa_required"] = "true"
 
   spec.files = Dir["lib/**/*.rb"]
@@ -28,7 +28,7 @@ Gem::Specification.new do |spec|
   spec.add_dependency "omniauth-oauth2", "~> 1.8"
   spec.add_dependency "rack", ">= 2.2"
 
-  spec.add_development_dependency "gitlab-styles", "~> 13.0"
+  spec.add_development_dependency "gitlab-styles", "~> 15.0"
   spec.add_development_dependency "rspec", "~> 3.12"
   spec.add_development_dependency "rspec-parameterized", "~> 1.0"
   spec.add_development_dependency "webmock", "~> 3.18"

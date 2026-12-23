@@ -10,7 +10,7 @@ RSpec.describe Banzai::ReferenceParser::MilestoneParser, feature_category: :mark
   let(:milestone) { create(:milestone, project: project) }
   let(:link) { empty_html_link }
 
-  subject { described_class.new(Banzai::RenderContext.new(project, user)) }
+  subject(:parser) { described_class.new(Banzai::RenderContext.new(project, user)) }
 
   describe '#nodes_visible_to_user' do
     context 'when the link has a data-issue attribute' do
@@ -24,19 +24,19 @@ RSpec.describe Banzai::ReferenceParser::MilestoneParser, feature_category: :mark
 
   describe '#referenced_by' do
     describe 'when the link has a data-milestone attribute' do
-      context 'using an existing milestone ID' do
+      context 'when using an existing milestone ID' do
         it 'returns an Array of milestones' do
           link['data-milestone'] = milestone.id.to_s
 
-          expect(subject.referenced_by([link])).to eq([milestone])
+          expect(parser.referenced_by([link])).to eq([milestone])
         end
       end
 
-      context 'using a non-existing milestone ID' do
+      context 'when using a non-existing milestone ID' do
         it 'returns an empty Array' do
           link['data-milestone'] = ''
 
-          expect(subject.referenced_by([link])).to eq([])
+          expect(parser.referenced_by([link])).to eq([])
         end
       end
     end

@@ -38,7 +38,7 @@ module VirtualRegistries
       def allowed?
         return false unless current_user # anonymous users can't access virtual registries
 
-        can?(current_user, :update_virtual_registry, upstream)
+        Ability.allowed?(current_user, :update_virtual_registry, upstream)
       end
 
       def valid_params?

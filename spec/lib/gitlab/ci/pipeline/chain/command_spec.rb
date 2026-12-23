@@ -21,12 +21,12 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Command, feature_category: :pipeline
     let(:command) { described_class.new(dry_run: dry_run, origin_ref: project.default_branch_or_main) }
     let(:dry_run) { false }
 
-    it { is_expected.to eq(false) }
+    it { is_expected.to be(false) }
 
     context 'when dry_run is true' do
       let(:dry_run) { true }
 
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
     end
   end
 
@@ -36,12 +36,12 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Command, feature_category: :pipeline
     let(:command) { described_class.new(linting: linting) }
     let(:linting) { false }
 
-    it { is_expected.to eq(false) }
+    it { is_expected.to be(false) }
 
     context 'when linting is true' do
       let(:linting) { true }
 
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
     end
   end
 
@@ -65,6 +65,26 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Command, feature_category: :pipeline
     end
   end
 
+  describe '#allocate_pipeline_iid?' do
+    using RSpec::Parameterized::TableSyntax
+
+    subject { command.allocate_pipeline_iid? }
+
+    let(:command) do
+      described_class.new(dry_run: dry_run, linting: linting, origin_ref: project.default_branch_or_main)
+    end
+
+    where(:dry_run, :linting, :result) do
+      false | false | true
+      true  | false | false
+      false | true  | false
+    end
+
+    with_them do
+      it { is_expected.to eq(result) }
+    end
+  end
+
   describe '#ref_exists?' do
     let(:command) { described_class.new(project: project, origin_ref: origin_ref) }
 
@@ -73,13 +93,61 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Command, feature_category: :pipeline
     context 'when ref can be resolved' do
       let(:origin_ref) { 'master' }
 
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
     end
 
     context 'when ref cannot be resolved' do
       let(:origin_ref) { 'nonexistent' }
 
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
+    end
+
+    context 'when the full ref path does not exist' do
+      let(:origin_ref) { 'refs/merge-requests/999/train' }
+      let(:merge_request) { build_stubbed(:merge_request) }
+      let(:command) do
+        described_class.new(project: project, origin_ref: origin_ref, bridge: bridge, merge_request: merge_request)
+      end
+
+      context 'when creating a child pipeline' do
+        let(:bridge) { instance_double(Ci::Bridge, triggers_child_pipeline?: true) }
+
+        it { is_expected.to be(true) }
+
+        it 'classifies the ref from its path' do
+          expect(command.merge_request_ref?).to be(true)
+        end
+
+        context 'when the ref is a branch' do
+          let(:origin_ref) { 'refs/heads/deleted-branch' }
+
+          it { is_expected.to be(false) }
+        end
+
+        context 'when the ref is a tag' do
+          let(:origin_ref) { 'refs/tags/deleted-tag' }
+
+          it { is_expected.to be(false) }
+        end
+
+        context 'when the pipeline has no merge request' do
+          let(:merge_request) { nil }
+
+          it { is_expected.to be(false) }
+        end
+      end
+
+      context 'when creating a multi-project pipeline' do
+        let(:bridge) { instance_double(Ci::Bridge, triggers_child_pipeline?: false) }
+
+        it { is_expected.to be(false) }
+      end
+
+      context 'when not triggered by a bridge' do
+        let(:bridge) { nil }
+
+        it { is_expected.to be(false) }
+      end
     end
   end
 
@@ -91,25 +159,25 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Command, feature_category: :pipeline
     context 'for existing branch' do
       let(:origin_ref) { 'master' }
 
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
     end
 
     context 'for fully described tag ref' do
       let(:origin_ref) { 'refs/tags/master' }
 
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
 
     context 'for fully described branch ref' do
       let(:origin_ref) { 'refs/heads/master' }
 
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
     end
 
     context 'for invalid branch' do
       let(:origin_ref) { 'something' }
 
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
   end
 
@@ -121,25 +189,25 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Command, feature_category: :pipeline
     context 'for existing ref' do
       let(:origin_ref) { 'v1.0.0' }
 
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
     end
 
     context 'for fully described tag ref' do
       let(:origin_ref) { 'refs/tags/v1.0.0' }
 
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
     end
 
     context 'for fully described branch ref' do
       let(:origin_ref) { 'refs/heads/v1.0.0' }
 
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
 
     context 'for invalid ref' do
       let(:origin_ref) { 'something' }
 
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
   end
 
@@ -155,13 +223,13 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Command, feature_category: :pipeline
         project.repository.create_ref(project.repository.root_ref_sha, origin_ref)
       end
 
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
     end
 
     context 'for branch ref' do
       let(:origin_ref) { 'refs/heads/some_branch' }
 
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
   end
 
@@ -177,13 +245,13 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Command, feature_category: :pipeline
         project.repository.create_ref(project.repository.root_ref_sha, origin_ref)
       end
 
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
     end
 
     context 'for branch ref' do
       let(:origin_ref) { 'refs/heads/some_branch' }
 
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
   end
 
@@ -255,6 +323,65 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Command, feature_category: :pipeline
 
       it 'returns SHA for given ref using resolved_ref' do
         is_expected.to eq(project.commit.id)
+      end
+    end
+
+    context 'when neither a ref nor a SHA is specified' do
+      let(:command) { described_class.new(project: project) }
+
+      it 'returns the default branch SHA' do
+        is_expected.to eq(project.commit.id)
+      end
+    end
+
+    context 'when the SHA is not a valid revision' do
+      let(:command) { described_class.new(project: project, checkout_sha: '-invalid') }
+
+      it 'returns nil without calling Gitaly' do
+        expect(Gitlab::Git::Commit).not_to receive(:find_commit)
+
+        is_expected.to be_nil
+      end
+    end
+
+    context 'when the commit lookup fails' do
+      let_it_be(:commit_sha) { project.commit.id }
+
+      let(:command) { described_class.new(project: project, checkout_sha: commit_sha) }
+
+      before do
+        allow(Gitlab::GitalyClient).to receive(:call).and_call_original
+        allow(Gitlab::GitalyClient).to receive(:call)
+          .with(anything, :commit_service, :find_commit, any_args)
+          .and_raise(error)
+      end
+
+      context 'when Gitaly is unavailable' do
+        let(:error) { GRPC::Unavailable.new('connections to all backends failing') }
+
+        it 'raises the error' do
+          expect { command.sha }.to raise_error(Gitlab::Git::CommandError, /connections to all backends failing/)
+        end
+
+        context 'when ci_pipeline_commit_lookup_raises_gitaly_errors is disabled' do
+          before do
+            stub_feature_flags(ci_pipeline_commit_lookup_raises_gitaly_errors: false)
+          end
+
+          it { is_expected.to be_nil }
+        end
+      end
+
+      context 'when Gitaly rejects the revision' do
+        let(:error) { GRPC::InvalidArgument.new }
+
+        it { is_expected.to be_nil }
+      end
+
+      context 'when the repository does not exist' do
+        let(:error) { GRPC::NotFound.new }
+
+        it { is_expected.to be_nil }
       end
     end
   end
@@ -361,7 +488,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Command, feature_category: :pipeline
         expect_any_instance_of(Project).to receive(:protected_for?).with('refs/heads/master').and_return(true)
       end
 
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
     end
 
     context 'when a ref is unprotected' do
@@ -369,7 +496,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Command, feature_category: :pipeline
         expect_any_instance_of(Project).to receive(:protected_for?).with('refs/heads/master').and_return(false)
       end
 
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
   end
 
@@ -379,7 +506,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Command, feature_category: :pipeline
     subject { command.ambiguous_ref? }
 
     context 'when ref is not ambiguous' do
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
 
     context 'when ref is ambiguous' do
@@ -388,7 +515,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Command, feature_category: :pipeline
         project.repository.add_branch(project.creator, 'ref', 'master')
       end
 
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
     end
   end
 
@@ -484,7 +611,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Command, feature_category: :pipeline
     before do
       allow(::Gitlab::Ci::Pipeline::Metrics).to receive(:active_jobs_histogram)
         .and_return(histogram)
-      allow(project.all_pipelines).to receive(:jobs_count_in_alive_pipelines)
+      allow(::Ci::Pipeline).to receive(:jobs_count_in_alive_pipelines)
         .and_return(jobs_count)
       allow(command).to receive(:pipeline_seed).and_return(pipeline_seed)
     end

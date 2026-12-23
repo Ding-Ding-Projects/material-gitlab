@@ -13,8 +13,8 @@ module EE
           return result unless result.success?
 
           # Custom fields are already passed as IDs, check if they exist when reading the saved view
-          normalize_attribute(:custom_field, :custom_field) { |values| normalize_custom_field_entries(values) }
-          normalize_attribute(:iteration_id, :iteration_id) { |value| value }
+          normalize_with_context(:custom_field, :custom_field) { |values| normalize_custom_field_entries(values) }
+          normalize_with_context(:iteration_id, :iteration_id) { |value| value }
 
           normalize_iteration_cadence_id
           normalize_status
@@ -25,6 +25,16 @@ module EE
         end
 
         private
+
+        # Recognizes `key::*` scoped label wildcards, same as live-list filtering.
+        override :label_wildcard?
+        def label_wildcard?(value)
+          return true if super
+
+          return false unless container.root_ancestor.licensed_feature_available?(:scoped_labels)
+
+          value.to_s.end_with?("#{::Label::SCOPED_LABEL_SEPARATOR}#{::EE::Issuables::LabelFilter::SCOPED_LABEL_WILDCARD}")
+        end
 
         def normalize_custom_field_entries(custom_fields)
           custom_fields.filter_map do |cf|
@@ -90,6 +100,7 @@ module EE
           return unless filters[:status]
 
           status_filter = filters[:status]
+          status_filter = status_filter[:id] if status_filter.is_a?(Hash) && status_filter[:id]
 
           # Status can be provided as either an ID or by name. We store the value as an ID regardless, but also the
           # format it was provided in, plus a boolean indicating whether the status is custom or system-defined so

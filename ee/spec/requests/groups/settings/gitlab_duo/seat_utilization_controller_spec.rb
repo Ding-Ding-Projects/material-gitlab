@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Groups::Settings::GitlabDuo::SeatUtilizationController, type: :request, feature_category: :ai_abstraction_layer do
+RSpec.describe Groups::Settings::GitlabDuo::SeatUtilizationController, feature_category: :ai_abstraction_layer do
   let_it_be(:user) { create(:user) }
   let_it_be(:group) { create(:group) }
 
@@ -56,19 +56,11 @@ RSpec.describe Groups::Settings::GitlabDuo::SeatUtilizationController, type: :re
       it_behaves_like 'renders not found error'
     end
 
-    context "when show_gitlab_duo_settings_app? returns true", :saas do
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
-
+    context "when show_gitlab_duo_settings_app? returns true", :saas, :saas_gitlab_com_subscriptions do
       it_behaves_like 'renders seat management index page for group'
     end
 
-    context 'with a non seat assignable duo add on', :saas do
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
-
+    context 'with a non seat assignable duo add on', :saas, :saas_gitlab_com_subscriptions do
       context 'when duo core add on is provisioned' do
         let(:add_on_type) { :duo_core }
 

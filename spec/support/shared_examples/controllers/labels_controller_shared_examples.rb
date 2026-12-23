@@ -8,8 +8,8 @@ RSpec.shared_examples 'lock_on_merge when editing labels' do
     end
 
     it 'does not display the checkbox/help text' do
-      expect(page).not_to have_content(_('Lock label after a merge request is merged'))
-      expect(page).not_to have_content(label_lock_on_merge_help_text)
+      expect(page).to have_no_content(_('Lock label after a merge request is merged'))
+      expect(page).to have_no_content(label_lock_on_merge_help_text)
     end
   end
 
@@ -32,8 +32,8 @@ end
 
 RSpec.shared_examples 'lock_on_merge when creating labels' do
   it 'is not supported when creating a label' do
-    expect(page).not_to have_content(_('Lock label after a merge request is merged'))
-    expect(page).not_to have_content(label_lock_on_merge_help_text)
+    expect(page).to have_no_content(_('Lock label after a merge request is merged'))
+    expect(page).to have_no_content(label_lock_on_merge_help_text)
   end
 end
 
@@ -60,8 +60,10 @@ RSpec.shared_examples 'handles archived labels' do
     end
   end
 
-  context 'with archived not set' do
-    let(:archived) { nil }
+  # `?archived=` reaches the controller as an empty string; nil would instead
+  # exercise the absent-param default, which excludes archived labels.
+  context 'with an empty archived value' do
+    let(:archived) { '' }
 
     it 'returns all labels' do
       list_labels_with_archive

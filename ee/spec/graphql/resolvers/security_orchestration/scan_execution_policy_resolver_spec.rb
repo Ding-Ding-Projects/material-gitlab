@@ -7,6 +7,8 @@ RSpec.describe Resolvers::SecurityOrchestration::ScanExecutionPolicyResolver, fe
   include Security::PolicyCspHelpers
 
   let_it_be(:group) { create(:group) }
+  let_it_be(:user) { create(:user) }
+
   let!(:policy_configuration) do
     create(
       :security_orchestration_policy_configuration,
@@ -15,7 +17,7 @@ RSpec.describe Resolvers::SecurityOrchestration::ScanExecutionPolicyResolver, fe
     )
   end
 
-  let_it_be(:project) { create(:project, group: group) }
+  let_it_be(:project) { create(:project, group: group, creator: user) }
   let(:policy) { build(:scan_execution_policy, name: 'Run DAST in every pipeline', actions: actions) }
   let(:actions) { attributes_for(:scan_execution_policy)[:actions] }
   let(:policy_yaml) { build(:orchestration_policy_yaml, scan_execution_policy: [policy]) }
@@ -27,8 +29,6 @@ RSpec.describe Resolvers::SecurityOrchestration::ScanExecutionPolicyResolver, fe
         '.gitlab/security-policies/policy.yml' => policy_yaml
       })
   end
-
-  let_it_be(:user) { create(:user) }
 
   let(:args) { {} }
   let(:deprecated_properties) { [] }
@@ -108,11 +108,7 @@ RSpec.describe Resolvers::SecurityOrchestration::ScanExecutionPolicyResolver, fe
 
       context 'when policies are available for project only' do
         # project not belonging to a group.
-        let_it_be(:project) { create(:project) }
-
-        before do
-          project.add_developer(user)
-        end
+        let_it_be(:project) { create(:project, developers: user) }
 
         it 'returns scan execution policies' do
           expect(resolve_policies).to eq(expected_resolved)
@@ -120,7 +116,7 @@ RSpec.describe Resolvers::SecurityOrchestration::ScanExecutionPolicyResolver, fe
       end
 
       context 'when policies are available for namespace only' do
-        let_it_be(:project) { create(:project, group: group) }
+        let_it_be(:project) { create(:project, group: group, creator: user) }
 
         let!(:policy_configuration) { nil }
 
@@ -133,7 +129,7 @@ RSpec.describe Resolvers::SecurityOrchestration::ScanExecutionPolicyResolver, fe
           )
         end
 
-        before do
+        before_all do
           group.add_developer(user)
         end
 
@@ -206,7 +202,7 @@ RSpec.describe Resolvers::SecurityOrchestration::ScanExecutionPolicyResolver, fe
       end
 
       context 'when policies are available for project and namespace' do
-        let_it_be(:project) { create(:project, group: group) }
+        let_it_be(:project) { create(:project, group: group, creator: user, developers: user) }
 
         let!(:group_policy_configuration) do
           create(
@@ -217,8 +213,7 @@ RSpec.describe Resolvers::SecurityOrchestration::ScanExecutionPolicyResolver, fe
           )
         end
 
-        before do
-          project.add_developer(user)
+        before_all do
           group.add_developer(user)
         end
 
@@ -318,21 +313,15 @@ RSpec.describe Resolvers::SecurityOrchestration::ScanExecutionPolicyResolver, fe
   end
 
   context 'when action_scan_types is given' do
-    before do
-      stub_licensed_features(security_orchestration_policies: true)
+    before_all do
       project.add_developer(user)
     end
 
-    context 'when there are multiple policies' do
-      let(:secret_detection_policy) do
-        build(
-          :scan_execution_policy,
-          name: 'Run secret detection in every pipeline',
-          description: 'Secret detection',
-          actions: [{ scan: 'secret_detection' }]
-        )
-      end
+    before do
+      stub_licensed_features(security_orchestration_policies: true)
+    end
 
+    context 'when there are multiple policies' do
       let(:args) { { action_scan_types: [::Types::Security::ReportTypeEnum.values['DAST'].value] } }
 
       it 'returns policy matching the given scan type' do
@@ -350,13 +339,7 @@ RSpec.describe Resolvers::SecurityOrchestration::ScanExecutionPolicyResolver, fe
   end
 
   context 'when deduplicate_policies is given' do
-    before do
-      stub_licensed_features(security_orchestration_policies: true)
-      project.add_developer(user)
-      group.add_developer(user)
-    end
-
-    let_it_be(:project) { create(:project, group: group) }
+    let_it_be(:project) { create(:project, group: group, creator: user, developers: user) }
 
     let!(:group_policy_configuration) do
       create(
@@ -365,6 +348,14 @@ RSpec.describe Resolvers::SecurityOrchestration::ScanExecutionPolicyResolver, fe
         security_policy_management_project: policy_management_project,
         namespace: group
       )
+    end
+
+    before_all do
+      group.add_developer(user)
+    end
+
+    before do
+      stub_licensed_features(security_orchestration_policies: true)
     end
 
     context 'when deduplicate_policies is false (default)' do

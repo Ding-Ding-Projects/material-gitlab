@@ -6,12 +6,7 @@ import CrudComponent from '~/vue_shared/components/crud_component.vue';
 export default {
   name: 'StatusChecksTable',
   i18n: {
-    addStatusCheck: s__('BranchRules|Add status check'),
-    statusChecksTitle: s__('BranchRules|Status checks'),
-    statusChecksEmptyState: s__('BranchRules|No status checks have been added.'),
     editButton: __('Edit'),
-    deleteButton: __('Delete'),
-    deleteStatusCheckLabel: s__('BranchRules|Delete %{statusCheckName}'),
   },
   components: {
     CrudComponent,
@@ -31,7 +26,7 @@ export default {
   emits: ['open-status-check-delete-modal', 'open-status-check-drawer'],
   methods: {
     getDeleteAriaLabel(name) {
-      return sprintf(this.$options.i18n.deleteStatusCheckLabel, {
+      return sprintf(s__('BranchRules|Delete %{statusCheckName}'), {
         statusCheckName: name,
       });
     },
@@ -41,17 +36,17 @@ export default {
 
 <template>
   <crud-component
-    :title="$options.i18n.statusChecksTitle"
+    :title="s__('BranchRules|Status checks')"
     icon="check-circle"
     :count="statusChecks.length"
   >
     <template #actions>
       <gl-button size="small" data-testid="add-btn" @click="$emit('open-status-check-drawer')">
-        {{ $options.i18n.addStatusCheck }}
+        {{ s__('BranchRules|Add status check') }}
       </gl-button>
     </template>
     <p v-if="!statusChecks.length" class="gl-break-words gl-text-subtle">
-      {{ $options.i18n.statusChecksEmptyState }}
+      {{ s__('BranchRules|No status checks have been added.') }}
     </p>
 
     <div
@@ -78,7 +73,7 @@ export default {
           category="tertiary"
           icon="remove"
           data-testid="delete-btn"
-          :title="$options.i18n.deleteButton"
+          :title="__('Delete')"
           :aria-label="getDeleteAriaLabel(statusCheck.name)"
           @click="$emit('open-status-check-delete-modal', statusCheck)"
         />

@@ -21,7 +21,10 @@ RSpec.describe 'projects/merge_requests/_page.html.haml', feature_category: :cod
     assign(:merge_request, merge_request)
     assign(:noteable, merge_request)
 
-    allow(view).to receive(:rapid_diffs_page_enabled?)
+    allow(view).to receive(:rapid_diffs_presenter)
+    allow_next_instance_of(RapidDiffs::MergeRequestAppComponent) do |component|
+      allow(component).to receive(:render_in).and_return('')
+    end
     allow(view).to receive(:sticky_header_data)
 
     stub_template 'projects/merge_requests/_mr_title.html.haml' => ''
@@ -32,7 +35,7 @@ RSpec.describe 'projects/merge_requests/_page.html.haml', feature_category: :cod
     it 'renders' do
       render
 
-      expect(rendered).to have_selector('#js-vue-mr-discussions')
+      expect(rendered).to have_css('#js-vue-mr-discussions')
     end
 
     [true, false].each do |archived_status|
@@ -43,7 +46,23 @@ RSpec.describe 'projects/merge_requests/_page.html.haml', feature_category: :cod
           render
         end
 
-        specify { expect(rendered).to have_selector("#js-vue-mr-discussions[data-archived=\"#{archived_status}\"]") }
+        specify { expect(rendered).to have_css("#js-vue-mr-discussions[data-archived=\"#{archived_status}\"]") }
+      end
+    end
+  end
+
+  describe '.js-changes-tab-count' do
+    [true, false].each do |initial_preparation|
+      context "when initial_preparation? is #{initial_preparation}" do
+        before do
+          allow(merge_request).to receive(:initial_preparation?).and_return(initial_preparation)
+
+          render
+        end
+
+        it 'exposes it as data-preparing' do
+          expect(rendered).to have_css(".js-changes-tab-count[data-preparing=\"#{initial_preparation}\"]")
+        end
       end
     end
   end

@@ -156,7 +156,7 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
   end
 
   shared_examples_for 'project path without .git suffix' do
-    context "GET info/refs" do
+    context "for GET info/refs" do
       let(:path) { "/#{repository_path}/info/refs" }
 
       context "when no params are added" do
@@ -210,7 +210,7 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
       end
     end
 
-    context "POST git-upload-pack" do
+    context "for POST git-upload-pack" do
       it "fails to find a route" do
         clone_post(repository_path) do |response|
           expect(response).to have_gitlab_http_status(:not_found)
@@ -218,10 +218,113 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
       end
     end
 
-    context "POST git-receive-pack" do
+    context "for POST git-receive-pack" do
       it "fails to find a route" do
         push_post(repository_path) do |response|
           expect(response).to have_gitlab_http_status(:not_found)
+        end
+      end
+    end
+  end
+
+  shared_examples_for 'repo visibility variations' do
+    let_it_be(:group) { create(:group) }
+
+    context 'and the repo is disabled' do
+      let_it_be(:project) { create(:project, :public, :repository, :repository_disabled, namespace: group) }
+      let(:path) { "#{project.full_path}.git" }
+      let(:env) { {} }
+
+      it_behaves_like 'pulls require Basic HTTP Authentication'
+      it_behaves_like 'pushes require Basic HTTP Authentication'
+      it_behaves_like 'operations are not allowed with expired password'
+    end
+
+    context 'and the repo is enabled' do
+      let_it_be(:project) { create(:project, :public, :repository, :repository_enabled, namespace: group) }
+      let(:path) { "#{project.full_path}.git" }
+      let(:env) { {} }
+
+      it_behaves_like 'pulls are allowed'
+    end
+
+    context 'and only project members are allowed' do
+      let_it_be(:project) { create(:project, :public, :repository, :repository_private, namespace: group) }
+
+      it_behaves_like 'pulls require Basic HTTP Authentication'
+      it_behaves_like 'pushes require Basic HTTP Authentication'
+      it_behaves_like 'operations are not allowed with expired password'
+    end
+  end
+
+  shared_examples_for 'and build created by' do
+    shared_examples 'can download code only' do
+      let(:path) { "#{project.full_path}.git" }
+      let(:env) { { user: 'gitlab-ci-token', password: build.token } }
+
+      it_behaves_like 'pulls are allowed'
+
+      context 'when the repo does not exist' do
+        let(:project) { create(:project, reporters: user) }
+
+        it 'rejects pulls with 404 Not Found' do
+          clone_get(path, **env)
+
+          expect(response).to have_gitlab_http_status(:not_found)
+          expect(response.body).to eq(git_access_error(:no_repo))
+        end
+      end
+
+      it 'rejects pushes with 403 Forbidden' do
+        push_get(path, **env)
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(response.body).to eq(git_access_error(:push_code))
+      end
+    end
+
+    context 'as administrator' do
+      let_it_be(:user) { create(:admin, reporter_of: project) }
+
+      context 'when admin mode is enabled', :enable_admin_mode do
+        it_behaves_like 'can download code only'
+
+        it 'downloads from other project get status 403' do
+          clone_get "#{other_project.full_path}.git", user: 'gitlab-ci-token', password: build.token
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+        end
+      end
+
+      context 'when admin mode is disabled' do
+        it_behaves_like 'can download code only'
+
+        it 'downloads from other project get status 403' do
+          clone_get "#{other_project.full_path}.git", user: 'gitlab-ci-token', password: build.token
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+        end
+      end
+    end
+
+    context 'as regular user' do
+      let_it_be_with_reload(:user) { create(:user, reporter_of: project) }
+
+      it_behaves_like 'can download code only'
+
+      it 'downloads from other project get status 403' do
+        clone_get "#{other_project.full_path}.git", user: 'gitlab-ci-token', password: build.token
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+
+      context 'when users password is expired' do
+        it 'rejects pulls with 401 unauthorized' do
+          user.update!(password_expires_at: 2.days.ago)
+
+          download(path, user: 'gitlab-ci-token', password: build.token) do |response|
+            expect(response).to have_gitlab_http_status(:unauthorized)
+          end
         end
       end
     end
@@ -261,6 +364,60 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
                 expect(response).to have_gitlab_http_status(:ok)
               end
             end.to change { user.projects.count }.by(1)
+          end
+
+          it 'defers repository creation to Workhorse with the default branch setting', :aggregate_failures do
+            stub_application_setting(default_branch_name: 'trunk')
+
+            upload(path, user: user.username, password: user.password) do |response|
+              json_body = Gitlab::Json::SafeParser.parse(response.body)
+
+              expect(response).to have_gitlab_http_status(:ok)
+              expect(json_body['PendingRepositoryCreation']).to be(true)
+              expect(json_body['PendingRepositoryDefaultBranch']).to eq('trunk')
+            end
+
+            expect(user.projects.find_by(path: 'new-project').repository_exists?).to be(false)
+          end
+
+          it 'stays pending when the first push never reached receive-pack', :aggregate_failures do
+            2.times do
+              upload(path, user: user.username, password: user.password) do |response|
+                expect(Gitlab::Json::SafeParser.parse(response.body)['PendingRepositoryCreation']).to be(true)
+              end
+            end
+
+            expect(user.projects.where(path: 'new-project').count).to eq(1)
+          end
+
+          shared_examples 'creates the repository eagerly' do
+            it 'creates the repository', :aggregate_failures do
+              upload(path, user: user.username, password: user.password) do |response|
+                json_body = Gitlab::Json::SafeParser.parse(response.body)
+
+                expect(response).to have_gitlab_http_status(:ok)
+                expect(json_body['PendingRepositoryCreation']).to be(false)
+                expect(json_body['PendingRepositoryDefaultBranch']).to eq('')
+              end
+
+              expect(user.projects.find_by(path: 'new-project').repository_exists?).to be(true)
+            end
+          end
+
+          context 'when deferred_repository_creation_for_push is disabled' do
+            before do
+              stub_feature_flags(deferred_repository_creation_for_push: false)
+            end
+
+            it_behaves_like 'creates the repository eagerly'
+          end
+
+          context 'when support_sha256_repositories is disabled' do
+            before do
+              stub_feature_flags(support_sha256_repositories: false)
+            end
+
+            it_behaves_like 'creates the repository eagerly'
           end
 
           it 'rejects push with 422 Unprocessable Entity when project is invalid' do
@@ -304,9 +461,18 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
 
           it "responds to pulls with the wiki's repo" do
             download(path) do |response|
-              json_body = Gitlab::Json.parse(response.body)
+              json_body = Gitlab::Json::SafeParser.parse(response.body)
 
               expect(json_body['Repository']['relative_path']).to eq(wiki.repository.relative_path)
+            end
+          end
+
+          it 'does not report pending repository creation', :aggregate_failures do
+            download(path) do |response|
+              json_body = Gitlab::Json::SafeParser.parse(response.body)
+
+              expect(json_body['PendingRepositoryCreation']).to be(false)
+              expect(json_body['PendingRepositoryDefaultBranch']).to eq('')
             end
           end
         end
@@ -319,7 +485,7 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
               project.add_developer(user) # rubocop:disable RSpec/BeforeAllRoleAssignment -- user is a per-example let (basic auth password and per-example mutation prevent let_it_be), so before_all cannot access it
             end
 
-            context 'but the repo is disabled' do
+            context 'and the repo is disabled' do
               let(:project) { create(:project, :wiki_repo, :public, :repository_disabled, :wiki_enabled) }
 
               it_behaves_like 'pulls are allowed'
@@ -367,7 +533,7 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
               end
             end
 
-            context 'but the repo is disabled' do
+            context 'and the repo is disabled' do
               let(:project) { create(:project, :wiki_repo, :private, :repository_disabled, :wiki_enabled) }
 
               it 'allows clones' do
@@ -428,7 +594,7 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
             it_behaves_like 'pulls are allowed'
             it_behaves_like 'pushes are allowed'
 
-            context 'but git-receive-pack over HTTP is disabled in config' do
+            context 'and git-receive-pack over HTTP is disabled in config' do
               before do
                 allow(Gitlab.config.gitlab_shell).to receive(:receive_pack).and_return(false)
               end
@@ -441,7 +607,7 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
               end
             end
 
-            context 'but git-upload-pack over HTTP is disabled in config' do
+            context 'and git-upload-pack over HTTP is disabled in config' do
               it "rejects pushes with 403 Forbidden" do
                 allow(Gitlab.config.gitlab_shell).to receive(:upload_pack).and_return(false)
 
@@ -452,7 +618,7 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
               end
             end
 
-            context 'but the service parameter is missing' do
+            context 'and the service parameter is missing' do
               it 'rejects clones with 403 Forbidden' do
                 get("/#{path}/info/refs", headers: auth_env(*env.values_at(:user, :password), nil))
 
@@ -489,7 +655,7 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
               it_behaves_like 'pushes are allowed'
             end
 
-            context 'but the service parameter is missing' do
+            context 'and the service parameter is missing' do
               it 'rejects clones with 401 Unauthorized' do
                 get("/#{path}/info/refs")
 
@@ -509,31 +675,7 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
         end
 
         context 'when the repo is public' do
-          context 'but the repo is disabled' do
-            let(:project) { create(:project, :public, :repository, :repository_disabled) }
-            let(:path) { "#{project.full_path}.git" }
-            let(:env) { {} }
-
-            it_behaves_like 'pulls require Basic HTTP Authentication'
-            it_behaves_like 'pushes require Basic HTTP Authentication'
-            it_behaves_like 'operations are not allowed with expired password'
-          end
-
-          context 'but the repo is enabled' do
-            let(:project) { create(:project, :public, :repository, :repository_enabled) }
-            let(:path) { "#{project.full_path}.git" }
-            let(:env) { {} }
-
-            it_behaves_like 'pulls are allowed'
-          end
-
-          context 'but only project members are allowed' do
-            let(:project) { create(:project, :public, :repository, :repository_private) }
-
-            it_behaves_like 'pulls require Basic HTTP Authentication'
-            it_behaves_like 'pushes require Basic HTTP Authentication'
-            it_behaves_like 'operations are not allowed with expired password'
-          end
+          it_behaves_like 'repo visibility variations'
         end
 
         context 'and the user requests a redirected path' do
@@ -634,8 +776,8 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
                 it 'updates the user last activity', :clean_gitlab_redis_shared_state do
                   expect(user.last_activity_on).to be_nil
 
-                  download(path, **env) do |response|
-                    expect(user.reload.last_activity_on).to eql(Date.today)
+                  download(path, **env) do |_response|
+                    expect(user.reload.last_activity_on).to eql(Date.current)
                   end
                 end
               end
@@ -666,7 +808,7 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
 
                   shared_examples 'validate scoped user id linking' do |action|
                     it "doesn't link scopes user id for #{action}" do
-                      send(action, path, **env) do |response|
+                      send(action, path, **env) do |_response|
                         expect(json_response['GlScopedUserID']).to be_nil
                       end
                     end
@@ -713,7 +855,7 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
 
                     shared_examples 'correct git user attribution' do |action|
                       it "has the correct git user attribution for #{action}" do
-                        send(action, path, **env) do |response|
+                        send(action, path, **env) do |_response|
                           expect(json_response['GL_USERNAME']).to eq(service_account.username)
                           expect(json_response['GlScopedUserID']).to eq(user.id.to_s)
                         end
@@ -722,6 +864,43 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
 
                     it_behaves_like 'correct git user attribution', :upload
                     it_behaves_like 'correct git user attribution', :download
+                  end
+                end
+
+                context "when oauth token owner is a service account without composite identity" do
+                  let_it_be(:service_account) { create(:user, :service_account) }
+                  let(:scopes) { ::Gitlab::Auth::AI_WORKFLOW_SCOPES }
+                  let!(:token) do
+                    OauthAccessToken.create!(
+                      application_id: application.id,
+                      expires_in: 1.hour,
+                      resource_owner_id: service_account.id,
+                      organization: organization,
+                      scopes: scopes
+                    ).plaintext_token
+                  end
+
+                  context 'when service account does not have access to the project' do
+                    it 'rejects pulls with 401 unauthorized' do
+                      download(path, **env) do |response|
+                        expect(response).to have_gitlab_http_status(:unauthorized)
+                      end
+                    end
+
+                    it 'rejects pushes with 401 unauthorized' do
+                      upload(path, **env) do |response|
+                        expect(response).to have_gitlab_http_status(:unauthorized)
+                      end
+                    end
+                  end
+
+                  context 'when service account has developer access to the project' do
+                    before_all do
+                      project.add_developer(service_account)
+                    end
+
+                    it_behaves_like 'pulls are allowed'
+                    it_behaves_like 'pushes are allowed'
                   end
                 end
 
@@ -751,13 +930,9 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
               end
 
               context 'when user has 2FA enabled' do
-                let(:user) { create(:user, :two_factor) }
-                let(:access_token) { create(:personal_access_token, user: user) }
+                let_it_be_with_reload(:user) { create(:user, :two_factor, maintainer_of: project) }
+                let_it_be_with_reload(:access_token) { create(:personal_access_token, user: user) }
                 let(:path) { "#{project.full_path}.git" }
-
-                before do
-                  project.add_maintainer(user) # rubocop:disable RSpec/BeforeAllRoleAssignment -- user is a per-example let (basic auth password and per-example mutation prevent let_it_be), so before_all cannot access it
-                end
 
                 context 'when username and password are provided' do
                   it_behaves_like 'pulls are disallowed'
@@ -906,38 +1081,71 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
                     end
                   end
                 end
+              end
 
-                context 'when granular_personal_access_tokens feature flag is disabled' do
-                  let(:permissions) { [:download_code, :push_code] }
+              context 'when authenticating with a granular OAuth access token' do
+                let_it_be(:application) { create(:oauth_application) }
 
-                  before do
-                    stub_feature_flags(granular_personal_access_tokens: false)
-                  end
+                let(:oauth_token) { create(:oauth_access_token, :granular, resource_owner: user, application: application) }
+                let(:env) { { user: 'oauth2', password: oauth_token.plaintext_token } }
+
+                before do
+                  scopes = Doorkeeper.configuration.scopes + Doorkeeper::OAuth::Scopes.from_array([Gitlab::Auth::GRANULAR_SCOPE])
+                  allow(Doorkeeper.configuration).to receive(:scopes).and_return(scopes)
+
+                  create(:oauth_consent_grant, user: user, application: application,
+                    boundary: ::Authz::Boundary.for(project), permissions: permissions)
+                end
+
+                context 'without any code permissions' do
+                  let(:permissions) { [] }
 
                   it 'denies pulls' do
                     download(path, **env) do |response|
                       expect(response).to have_gitlab_http_status(:forbidden)
-                      expect(response.body).to eq('Access denied: Fine-grained personal access tokens are not yet supported.')
+                      expect(response.body).to eq("Access denied: This operation requires a fine-grained oauth access token with the following project permissions: [Code: Download].")
                     end
                   end
 
                   it 'denies pushes' do
                     upload(path, **env) do |response|
                       expect(response).to have_gitlab_http_status(:forbidden)
-                      expect(response.body).to eq('Access denied: Fine-grained personal access tokens are not yet supported.')
+                      expect(response.body).to eq("Access denied: This operation requires a fine-grained oauth access token with the following project permissions: [Code: Push].")
+                    end
+                  end
+                end
+
+                context 'with download_code permission' do
+                  let(:permissions) { :download_code }
+
+                  it_behaves_like 'pulls are allowed'
+
+                  it 'denies pushes' do
+                    upload(path, **env) do |response|
+                      expect(response).to have_gitlab_http_status(:forbidden)
+                      expect(response.body).to eq("Access denied: This operation requires a fine-grained oauth access token with the following project permissions: [Code: Push].")
+                    end
+                  end
+                end
+
+                context 'with push_code permission' do
+                  let(:permissions) { :push_code }
+
+                  it_behaves_like 'pushes are allowed'
+
+                  it 'denies pulls' do
+                    download(path, **env) do |response|
+                      expect(response).to have_gitlab_http_status(:forbidden)
+                      expect(response.body).to eq("Access denied: This operation requires a fine-grained oauth access token with the following project permissions: [Code: Download].")
                     end
                   end
                 end
               end
 
               context 'when user has email OTP enabled' do
-                let(:user) { create(:user, email_otp_required_after: 1.second.ago) }
-                let(:access_token) { create(:personal_access_token, user: user) }
+                let_it_be(:user) { create(:user, email_otp_required_after: 1.second.ago, maintainer_of: project) }
+                let_it_be(:access_token) { create(:personal_access_token, user: user) }
                 let(:path) { "#{project.full_path}.git" }
-
-                before do
-                  project.add_maintainer(user) # rubocop:disable RSpec/BeforeAllRoleAssignment -- user is a per-example let (basic auth password and per-example mutation prevent let_it_be), so before_all cannot access it
-                end
 
                 context 'when username and password are provided' do
                   it_behaves_like 'pulls are allowed'
@@ -969,15 +1177,13 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
               context 'for ensuring the valid state of `email_otp_required_after`' do
                 context 'when email_otp_required_after is unset despite instance requirement' do
                   let_it_be_with_reload(:user) do
-                    create(:user, email_otp_required_after: nil)
+                    create(:user, email_otp_required_after: nil, maintainer_of: project)
                   end
 
                   let_it_be(:access_token) { create(:personal_access_token, user: user) }
                   let(:path) { "#{project.full_path}.git" }
 
                   before do
-                    project.add_maintainer(user) # rubocop:disable RSpec/BeforeAllRoleAssignment -- user is a per-example let (basic auth password and per-example mutation prevent let_it_be), so before_all cannot access it
-
                     stub_application_setting(require_minimum_email_based_otp_for_users_with_passwords: true)
                   end
 
@@ -1049,8 +1255,9 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
                 context 'when LDAP is configured' do
                   before do
                     allow(Gitlab::Auth::Ldap::Config).to receive(:enabled?).and_return(true)
-                    allow_any_instance_of(Gitlab::Auth::Ldap::Authentication)
-                      .to receive(:login).and_return(nil)
+                    allow_next_instance_of(Gitlab::Auth::Ldap::Authentication) do |instance|
+                      allow(instance).to receive(:login).and_return(nil)
+                    end
                   end
 
                   it_behaves_like 'pulls are disallowed'
@@ -1090,7 +1297,9 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
                   maxretry = options[:maxretry]
                   ip = '1.2.3.4'
 
-                  allow_any_instance_of(ActionDispatch::Request).to receive(:ip).and_return(ip)
+                  allow_next_instance_of(ActionDispatch::Request) do |instance|
+                    allow(instance).to receive(:ip).and_return(ip)
+                  end
                   Rack::Attack::Allow2Ban.reset(ip, options)
 
                   maxretry.times.each do
@@ -1103,7 +1312,7 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
               end
 
               context 'and the user requests a redirected path' do
-                let!(:redirect) { project.route.create_redirect('foo/bar') }
+                let_it_be(:redirect) { project.route.create_redirect('foo/bar') }
                 let(:path) { "#{redirect.path}.git" }
                 let(:project_moved_message) do
                   <<-MSG.strip_heredoc
@@ -1164,13 +1373,14 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
         end
 
         context "when a gitlab ci token is provided" do
-          let(:project) { create(:project, :repository) }
-          let(:build) { create(:ci_build, :running, project: project, user: user) }
-          let(:other_project) do
+          let_it_be(:project) { create(:project, :repository) }
+          let_it_be(:other_project) do
             create(:project, :repository).tap do |o|
               make_project_fully_accessible(project, o)
             end
           end
+
+          let(:build) { create(:ci_build, :running, project: project, user: user) }
 
           context 'when build created by system is authenticated' do
             let(:user) { nil }
@@ -1195,97 +1405,27 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
           end
 
           context 'and build created by' do
-            before do
-              project.add_reporter(user)
-            end
-
-            shared_examples 'can download code only' do
-              let(:path) { "#{project.full_path}.git" }
-              let(:env) { { user: 'gitlab-ci-token', password: build.token } }
-
-              it_behaves_like 'pulls are allowed'
-
-              context 'when the repo does not exist' do
-                let(:project) { create(:project) }
-
-                it 'rejects pulls with 404 Not Found' do
-                  clone_get(path, **env)
-
-                  expect(response).to have_gitlab_http_status(:not_found)
-                  expect(response.body).to eq(git_access_error(:no_repo))
-                end
-              end
-
-              it 'rejects pushes with 403 Forbidden' do
-                push_get(path, **env)
-
-                expect(response).to have_gitlab_http_status(:forbidden)
-                expect(response.body).to eq(git_access_error(:push_code))
-              end
-            end
-
-            context 'administrator' do
-              let(:user) { create(:admin) }
-
-              context 'when admin mode is enabled', :enable_admin_mode do
-                it_behaves_like 'can download code only'
-
-                it 'downloads from other project get status 403' do
-                  clone_get "#{other_project.full_path}.git", user: 'gitlab-ci-token', password: build.token
-
-                  expect(response).to have_gitlab_http_status(:forbidden)
-                end
-              end
-
-              context 'when admin mode is disabled' do
-                it_behaves_like 'can download code only'
-
-                it 'downloads from other project get status 403' do
-                  clone_get "#{other_project.full_path}.git", user: 'gitlab-ci-token', password: build.token
-
-                  expect(response).to have_gitlab_http_status(:forbidden)
-                end
-              end
-            end
-
-            context 'regular user' do
-              let(:user) { create(:user) }
-
-              it_behaves_like 'can download code only'
-
-              it 'downloads from other project get status 403' do
-                clone_get "#{other_project.full_path}.git", user: 'gitlab-ci-token', password: build.token
-
-                expect(response).to have_gitlab_http_status(:forbidden)
-              end
-
-              context 'when users password is expired' do
-                it 'rejects pulls with 401 unauthorized' do
-                  user.update!(password_expires_at: 2.days.ago)
-
-                  download(path, user: 'gitlab-ci-token', password: build.token) do |response|
-                    expect(response).to have_gitlab_http_status(:unauthorized)
-                  end
-                end
-              end
-            end
+            it_behaves_like 'and build created by'
           end
         end
       end
 
       it_behaves_like 'project path without .git suffix' do
-        let(:repository_path) { create(:project, :repository, :public, path: 'project.git-project').full_path }
+        let_it_be(:project) { create(:project, :repository, :public, path: 'project.git-project') }
+        let(:repository_path) { project.full_path }
       end
 
-      context "retrieving an info/refs file" do
-        let(:project) { create(:project, :repository, :public) }
+      context "when retrieving an info/refs file" do
+        let_it_be(:project) { create(:project, :repository, :public) }
 
         context "when the file exists" do
           before do
             # Provide a dummy file in its place
-            allow_any_instance_of(Repository).to receive(:blob_at).and_call_original
-            allow_any_instance_of(Repository).to receive(:blob_at).with('b83d6e391c22777fca1ed3012fce84f633d7fed0', 'info/refs') do
-              Blob.decorate(Gitlab::Git::Blob.find(project.repository, 'master', 'bar/branch-test.txt'), project)
+            allow_next_instance_of(Repository) do |instance|
+              allow(instance).to receive(:blob_at).and_call_original
+              allow(instance).to receive(:blob_at).with('b83d6e391c22777fca1ed3012fce84f633d7fed0', 'info/refs') do
+                Blob.decorate(Gitlab::Git::Blob.find(project.repository, 'master', 'bar/branch-test.txt'), project)
+              end
             end
 
             get "/#{project.full_path}/-/blob/master/info/refs"
@@ -1337,7 +1477,7 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
             it_behaves_like 'pulls are allowed'
             it_behaves_like 'pushes are allowed'
 
-            context 'but git-receive-pack over HTTP is disabled in config' do
+            context 'and git-receive-pack over HTTP is disabled in config' do
               before do
                 allow(Gitlab.config.gitlab_shell).to receive(:receive_pack).and_return(false)
               end
@@ -1350,7 +1490,7 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
               end
             end
 
-            context 'but git-upload-pack over HTTP is disabled in config' do
+            context 'and git-upload-pack over HTTP is disabled in config' do
               it "rejects pushes with 403 Forbidden" do
                 allow(Gitlab.config.gitlab_shell).to receive(:upload_pack).and_return(false)
 
@@ -1361,7 +1501,7 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
               end
             end
 
-            context 'but the service parameter is missing' do
+            context 'and the service parameter is missing' do
               it 'rejects clones with 403 Forbidden' do
                 get("/#{path}/info/refs", headers: auth_env(*env.values_at(:user, :password), nil))
 
@@ -1398,7 +1538,7 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
               it_behaves_like 'pushes are allowed'
             end
 
-            context 'but the service parameter is missing' do
+            context 'and the service parameter is missing' do
               it 'rejects clones with 401 Unauthorized' do
                 get("/#{path}/info/refs")
 
@@ -1418,31 +1558,7 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
         end
 
         context 'when the repo is public' do
-          context 'but the repo is disabled' do
-            let(:project) { create(:project, :public, :repository, :repository_disabled) }
-            let(:path) { "#{project.full_path}.git" }
-            let(:env) { {} }
-
-            it_behaves_like 'pulls require Basic HTTP Authentication'
-            it_behaves_like 'pushes require Basic HTTP Authentication'
-            it_behaves_like 'operations are not allowed with expired password'
-          end
-
-          context 'but the repo is enabled' do
-            let(:project) { create(:project, :public, :repository, :repository_enabled) }
-            let(:path) { "#{project.full_path}.git" }
-            let(:env) { {} }
-
-            it_behaves_like 'pulls are allowed'
-          end
-
-          context 'but only project members are allowed' do
-            let(:project) { create(:project, :public, :repository, :repository_private) }
-
-            it_behaves_like 'pulls require Basic HTTP Authentication'
-            it_behaves_like 'pushes require Basic HTTP Authentication'
-            it_behaves_like 'operations are not allowed with expired password'
-          end
+          it_behaves_like 'repo visibility variations'
         end
 
         context 'and the user requests a redirected path' do
@@ -1547,8 +1663,8 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
                 it 'updates the user last activity', :clean_gitlab_redis_shared_state do
                   expect(user.last_activity_on).to be_nil
 
-                  download(path, **env) do |response|
-                    expect(user.reload.last_activity_on).to eql(Date.today)
+                  download(path, **env) do |_response|
+                    expect(user.reload.last_activity_on).to eql(Date.current)
                   end
                 end
               end
@@ -1583,13 +1699,9 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
               end
 
               context 'when user has 2FA enabled' do
-                let(:user) { create(:user, :two_factor) }
-                let(:access_token) { create(:personal_access_token, user: user) }
+                let_it_be_with_reload(:user) { create(:user, :two_factor, maintainer_of: project) }
+                let_it_be(:access_token) { create(:personal_access_token, user: user) }
                 let(:path) { "#{project.full_path}.git" }
-
-                before do
-                  project.add_maintainer(user) # rubocop:disable RSpec/BeforeAllRoleAssignment -- user is a per-example let (basic auth password and per-example mutation prevent let_it_be), so before_all cannot access it
-                end
 
                 context 'when username and password are provided' do
                   it_behaves_like 'pulls are disallowed'
@@ -1668,8 +1780,9 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
                 context 'when LDAP is configured' do
                   before do
                     allow(Gitlab::Auth::Ldap::Config).to receive(:enabled?).and_return(true)
-                    allow_any_instance_of(Gitlab::Auth::Ldap::Authentication)
-                      .to receive(:login).and_return(nil)
+                    allow_next_instance_of(Gitlab::Auth::Ldap::Authentication) do |instance|
+                      allow(instance).to receive(:login).and_return(nil)
+                    end
                   end
 
                   it_behaves_like 'pulls are disallowed'
@@ -1691,7 +1804,9 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
                   maxretry = options[:maxretry]
                   ip = '1.2.3.4'
 
-                  allow_any_instance_of(ActionDispatch::Request).to receive(:ip).and_return(ip)
+                  allow_next_instance_of(ActionDispatch::Request) do |instance|
+                    allow(instance).to receive(:ip).and_return(ip)
+                  end
                   Rack::Attack::Allow2Ban.reset(ip, options)
 
                   maxretry.times.each do
@@ -1704,7 +1819,7 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
               end
 
               context 'and the user requests a redirected path' do
-                let!(:redirect) { project.route.create_redirect('foo/bar') }
+                let_it_be(:redirect) { project.route.create_redirect('foo/bar') }
                 let(:path) { "#{redirect.path}.git" }
                 let(:project_moved_message) do
                   <<-MSG.strip_heredoc
@@ -1747,13 +1862,14 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
         end
 
         context "when a gitlab ci token is provided" do
-          let(:project) { create(:project, :repository) }
-          let(:build) { create(:ci_build, :running, project: project, user: user) }
-          let(:other_project) do
+          let_it_be(:project) { create(:project, :repository) }
+          let_it_be(:other_project) do
             create(:project, :repository).tap do |o|
               make_project_fully_accessible(project, o)
             end
           end
+
+          let(:build) { create(:ci_build, :running, project: project, user: user) }
 
           # legacy behavior that is blocked/deprecated
           context 'when build created by system is authenticated' do
@@ -1775,96 +1891,25 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
           end
 
           context 'and build created by' do
-            before do
-              project.add_reporter(user)
-            end
-
-            shared_examples 'can download code only' do
-              let(:path) { "#{project.full_path}.git" }
-              let(:env) { { user: 'gitlab-ci-token', password: build.token } }
-
-              it_behaves_like 'pulls are allowed'
-
-              context 'when the repo does not exist' do
-                let(:project) { create(:project) }
-
-                it 'rejects pulls with 404 Not Found' do
-                  clone_get(path, **env)
-
-                  expect(response).to have_gitlab_http_status(:not_found)
-                  expect(response.body).to eq(git_access_error(:no_repo))
-                end
-              end
-
-              it 'rejects pushes with 403 Forbidden' do
-                push_get(path, **env)
-
-                expect(response).to have_gitlab_http_status(:forbidden)
-                expect(response.body).to eq(git_access_error(:push_code))
-              end
-            end
-
-            context 'administrator' do
-              let(:user) { create(:admin) }
-
-              context 'when admin mode is enabled', :enable_admin_mode do
-                it_behaves_like 'can download code only'
-
-                it 'downloads from other project get status 403' do
-                  clone_get "#{other_project.full_path}.git", user: 'gitlab-ci-token', password: build.token
-
-                  expect(response).to have_gitlab_http_status(:forbidden)
-                end
-              end
-
-              context 'when admin mode is disabled' do
-                it_behaves_like 'can download code only'
-
-                it 'downloads from other project get status 403' do
-                  clone_get "#{other_project.full_path}.git", user: 'gitlab-ci-token', password: build.token
-
-                  expect(response).to have_gitlab_http_status(:forbidden)
-                end
-              end
-            end
-
-            context 'regular user' do
-              let(:user) { create(:user) }
-
-              it_behaves_like 'can download code only'
-
-              it 'downloads from other project get status 403' do
-                clone_get "#{other_project.full_path}.git", user: 'gitlab-ci-token', password: build.token
-
-                expect(response).to have_gitlab_http_status(:forbidden)
-              end
-
-              context 'when users password is expired' do
-                it 'rejects pulls with 401 unauthorized' do
-                  user.update!(password_expires_at: 2.days.ago)
-
-                  download(path, user: 'gitlab-ci-token', password: build.token) do |response|
-                    expect(response).to have_gitlab_http_status(:unauthorized)
-                  end
-                end
-              end
-            end
+            it_behaves_like 'and build created by'
           end
 
           context 'and project is internal' do
             let_it_be(:user) { create(:user) }
             let_it_be(:top_level_group) { create(:group, name: 'top-level-group', visibility_level: Gitlab::VisibilityLevel::PUBLIC) }
-            let_it_be(:main_project) { create(:project, :repository,  name: 'main', group: top_level_group, visibility_level: Gitlab::VisibilityLevel::PUBLIC, package_registry_access_level: ProjectFeature::DISABLED, packages_enabled: false) }
+            let_it_be(:main_project) do
+              create(:project, :repository, name: 'main', group: top_level_group,
+                visibility_level: Gitlab::VisibilityLevel::PUBLIC,
+                package_registry_access_level: ProjectFeature::DISABLED, packages_enabled: false, reporters: user)
+            end
+
             let_it_be(:project) { create(:project, :repository, name: 'internal', group: top_level_group, visibility_level: Gitlab::VisibilityLevel::INTERNAL, package_registry_access_level: ProjectFeature::DISABLED, packages_enabled: false) }
 
             let_it_be(:main_ci_build) { create(:ci_build, status: :running, project: main_project, user: user) }
             let(:env) { { user: 'gitlab-ci-token', password: main_ci_build.token } }
             let(:path) { "#{project.full_path}.git" }
 
-            before_all do
-              main_project.add_reporter(user)
-            end
-            context 'regular user with internal project' do
+            context 'as regular user with internal project' do
               it_behaves_like 'pulls are allowed'
 
               context 'when the internal project is not related to top_level_group' do
@@ -1888,7 +1933,7 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
             context 'with private repository and enabled package registry' do
               let_it_be(:project) { create(:project, :repository, name: 'internal', visibility_level: Gitlab::VisibilityLevel::INTERNAL, repository_access_level: ProjectFeature::PRIVATE, package_registry_access_level: ProjectFeature::ENABLED, packages_enabled: true) }
 
-              context 'regular user with internal project' do
+              context 'as regular user with internal project' do
                 it 'disallows pulls' do
                   download(path, **env) do |response|
                     expect(response).to have_gitlab_http_status(:forbidden)
@@ -1901,44 +1946,44 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
         end
       end
 
-      it_behaves_like 'project path without .git suffix' do
-        let(:repository_path) do
-          project = create(:project, :repository, :public)
-          project.update_attribute(:path, 'project.')
-          project.full_path
-        end
-      end
-
-      context "retrieving an info/refs file" do
-        let(:project) do
-          project = create(:project, :repository, :public)
-          project.update_attribute(:path, 'project.')
-          project
+      context 'for a public project with the same path suffix' do
+        let_it_be(:project) do
+          create(:project, :repository, :public).tap do |project|
+            project.update_attribute(:path, 'project.')
+          end
         end
 
-        context "when the file exists" do
-          before do
-            # Provide a dummy file in its place
-            allow_any_instance_of(Repository).to receive(:blob_at).and_call_original
-            allow_any_instance_of(Repository).to receive(:blob_at).with('b83d6e391c22777fca1ed3012fce84f633d7fed0', 'info/refs') do
-              Blob.decorate(Gitlab::Git::Blob.find(project.repository, 'master', 'bar/branch-test.txt'), project)
+        it_behaves_like 'project path without .git suffix' do
+          let(:repository_path) { project.full_path }
+        end
+
+        context "when retrieving an info/refs file" do
+          context "when the file exists" do
+            before do
+              # Provide a dummy file in its place
+              allow_next_instance_of(Repository) do |instance|
+                allow(instance).to receive(:blob_at).and_call_original
+                allow(instance).to receive(:blob_at).with('b83d6e391c22777fca1ed3012fce84f633d7fed0', 'info/refs') do
+                  Blob.decorate(Gitlab::Git::Blob.find(project.repository, 'master', 'bar/branch-test.txt'), project)
+                end
+              end
+
+              get "/#{project.full_path}/-/blob/master/info/refs"
             end
 
-            get "/#{project.full_path}/-/blob/master/info/refs"
+            it "returns the file" do
+              expect(response).to have_gitlab_http_status(:ok)
+            end
           end
 
-          it "returns the file" do
-            expect(response).to have_gitlab_http_status(:ok)
-          end
-        end
+          context "when the file does not exist" do
+            before do
+              get "/#{project.full_path}/-/blob/master/info/refs"
+            end
 
-        context "when the file does not exist" do
-          before do
-            get "/#{project.full_path}/-/blob/master/info/refs"
-          end
-
-          it "redirects" do
-            expect(response).to have_gitlab_http_status(:found)
+            it "redirects" do
+              expect(response).to have_gitlab_http_status(:found)
+            end
           end
         end
       end
@@ -1964,7 +2009,7 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
 
           it "responds to pulls with the wiki's repo" do
             download(path) do |response|
-              json_body = Gitlab::Json.parse(response.body)
+              json_body = Gitlab::Json::SafeParser.parse(response.body)
 
               expect(json_body['Repository']['relative_path']).to eq(wiki.repository.relative_path)
             end
@@ -1979,7 +2024,7 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
               project.add_developer(user) # rubocop:disable RSpec/BeforeAllRoleAssignment -- user is a per-example let (basic auth password and per-example mutation prevent let_it_be), so before_all cannot access it
             end
 
-            context 'but the repo is disabled' do
+            context 'and the repo is disabled' do
               let(:project) do
                 project = create(:project, :wiki_repo, :public, :repository_disabled, :wiki_enabled)
                 project.update_attribute(:path, 'foo.')
@@ -2035,7 +2080,7 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
               end
             end
 
-            context 'but the repo is disabled' do
+            context 'and the repo is disabled' do
               let(:project) do
                 project = create(:project, :wiki_repo, :private, :repository_disabled, :wiki_enabled)
                 project.update_attribute(:path, 'foo.')
@@ -2077,13 +2122,15 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
   end
 
   describe "User with LDAP identity" do
-    let(:user) { create(:omniauth_user, :ldap) }
+    let_it_be_with_reload(:user) { create(:omniauth_user, :ldap) }
     let(:path) { 'doesnt/exist.git' }
 
     before do
       allow(Gitlab::Auth::OAuth::Provider).to receive(:enabled?).and_return(true)
-      allow_any_instance_of(Gitlab::Auth::Ldap::Authentication).to receive(:login).and_return(nil)
-      allow_any_instance_of(Gitlab::Auth::Ldap::Authentication).to receive(:login).with(user.username, user.password).and_return(user)
+      allow_next_instance_of(Gitlab::Auth::Ldap::Authentication) do |instance|
+        allow(instance).to receive(:login).and_return(nil)
+        allow(instance).to receive(:login).with(user.username, user.password).and_return(user)
+      end
     end
 
     it_behaves_like 'pulls require Basic HTTP Authentication'
@@ -2099,15 +2146,11 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
       end
 
       context "when the project exists" do
-        let(:project) { create(:project, :repository) }
+        let_it_be(:project) { create(:project, :repository, maintainers: user) }
         let(:path) { "#{project.full_path}.git" }
         let(:env) { { user: user.username, password: user.password } }
 
         context 'and the user is on the team' do
-          before do
-            project.add_maintainer(user)
-          end
-
           it "responds with status 200" do
             clone_get(path, **env) do |response|
               expect(response).to have_gitlab_http_status(:ok)
@@ -2139,14 +2182,50 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
     end
   end
 
+  describe 'gon variables' do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:project) { create(:project, :repository, maintainers: user) }
+    let(:path) { "#{project.full_path}.git" }
+    let(:env) { { user: user.username, password: user.password } }
+
+    it 'does not build them for a request whose format resolves to HTML' do
+      expect_next_instance_of(Repositories::GitHttpController) do |controller|
+        expect(controller).not_to receive(:add_gon_variables)
+      end
+
+      push_get(path, **env)
+
+      expect(request.format).to be_html
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(json_response['GL_ID']).to eq("user-#{user.id}")
+    end
+
+    context 'when the git_http_skip_gon_variables feature flag is disabled' do
+      before do
+        stub_feature_flags(git_http_skip_gon_variables: false)
+      end
+
+      it 'builds them for a request whose format resolves to HTML' do
+        expect_next_instance_of(Repositories::GitHttpController) do |controller|
+          expect(controller).to receive(:add_gon_variables).and_call_original
+        end
+
+        push_get(path, **env)
+
+        expect(request.format).to be_html
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['GL_ID']).to eq("user-#{user.id}")
+      end
+    end
+  end
+
   context 'when terms are enforced' do
-    let(:project) { create(:project, :repository) }
-    let(:user) { create(:user) }
+    let_it_be_with_reload(:user) { create(:user) }
+    let_it_be(:project) { create(:project, :repository, maintainers: user) }
     let(:path) { "#{project.full_path}.git" }
     let(:env) { { user: user.username, password: user.password } }
 
     before do
-      project.add_maintainer(user)
       enforce_terms
     end
 
@@ -2179,11 +2258,273 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
       it_behaves_like 'pushes are allowed'
     end
 
-    context 'from CI' do
+    context 'when request is from CI' do
       let(:build) { create(:ci_build, :running, user: user, project: project) }
       let(:env) { { user: 'gitlab-ci-token', password: build.token } }
 
       it_behaves_like 'pulls are allowed'
+    end
+  end
+
+  describe 'Current.organization resolution' do
+    let_it_be(:organization) { create(:organization) }
+    let_it_be(:top_level_group) { create(:group, :public, organization: organization) }
+    let_it_be(:subgroup) { create(:group, :public, parent: top_level_group, organization: organization) }
+    let_it_be(:project) { create(:project, :public, :empty_repo, group: subgroup, organization: organization) }
+    let_it_be(:user) { create(:user, maintainer_of: top_level_group) }
+
+    before do
+      # Keep the application context readable after the request finishes
+      allow(Labkit::Context).to receive(:pop)
+    end
+
+    it 'resolves the organization owning the repository from the URL path' do
+      clone_get("#{project.full_path}.git")
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(Gitlab::ApplicationContext.current).to include('meta.organization_id' => organization.id)
+    end
+
+    it 'resolves the organization when the URL path differs in case', :aggregate_failures do
+      clone_get("#{project.full_path.upcase}.git")
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(Gitlab::ApplicationContext.current).to include('meta.organization_id' => organization.id)
+    end
+
+    context 'when the top-level group was renamed' do
+      let_it_be(:renamed_organization) { create(:organization) }
+      let_it_be_with_reload(:renamed_group) { create(:group, :public, organization: renamed_organization) }
+      let_it_be_with_reload(:renamed_project) do
+        create(:project, :public, :empty_repo, group: renamed_group, organization: renamed_organization)
+      end
+
+      it 'resolves the organization for the old path via its redirect route', :aggregate_failures do
+        old_path = "#{renamed_project.full_path}.git"
+        renamed_group.update!(path: "#{renamed_group.path}-renamed")
+
+        clone_get(old_path)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(Gitlab::ApplicationContext.current).to include('meta.organization_id' => renamed_organization.id)
+      end
+    end
+
+    context 'when cloning a personal snippet' do
+      let_it_be(:snippet_organization) { create(:organization) }
+      let_it_be(:snippet) { create(:personal_snippet, :public, :empty_repo, organization: snippet_organization) }
+
+      it 'resolves the organization owning the snippet', :aggregate_failures do
+        clone_get("snippets/#{snippet.id}.git")
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(Gitlab::ApplicationContext.current).to include('meta.organization_id' => snippet_organization.id)
+      end
+
+      it 'resolves the organization from a path with the organization prefix', :aggregate_failures do
+        clone_get("o/#{snippet_organization.path}/snippets/#{snippet.id}.git")
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(Gitlab::ApplicationContext.current).to include('meta.organization_id' => snippet_organization.id)
+      end
+
+      context 'when the snippet carries the organization prefix' do
+        before do
+          stub_feature_flags(organization_scoped_route_paths: snippet_organization)
+        end
+
+        it 'still serves the path without the prefix' do
+          clone_get("snippets/#{snippet.id}.git")
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+
+      it 'serves the snippet under the prefix of another organization, without revealing the owner #security',
+        :aggregate_failures do
+        clone_get("o/#{organization.path}/snippets/#{snippet.id}.git")
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(Gitlab::ApplicationContext.current).to include('meta.organization_id' => snippet_organization.id)
+      end
+    end
+
+    it 'does not set the data context before authentication' do
+      expect(Gitlab::Auth).to receive(:find_for_git_client).and_wrap_original do |original, *args, **kwargs|
+        expect(::Current.data_context).to be_nil
+
+        original.call(*args, **kwargs)
+      end
+
+      clone_get("#{project.full_path}.git", user: user.username, password: user.password)
+
+      expect(response).to have_gitlab_http_status(:ok)
+    end
+
+    it 'sets the data context with the Git user after authentication' do
+      expect(Gitlab::Current::DataContext).to receive(:new)
+        .with(organization: organization, user: user).once.and_call_original
+
+      clone_get("#{project.full_path}.git", user: user.username, password: user.password)
+
+      expect(response).to have_gitlab_http_status(:ok)
+    end
+
+    it 'resolves the organization before authentication' do
+      expect(Gitlab::Auth).to receive(:find_for_git_client).and_wrap_original do |original, *args, **kwargs|
+        expect(::Current.organization).to eq(organization)
+
+        original.call(*args, **kwargs)
+      end
+
+      clone_get("#{project.full_path}.git", user: user.username, password: user.password)
+
+      expect(response).to have_gitlab_http_status(:ok)
+    end
+
+    context 'when authentication fails' do
+      it 'still resolves the organization for the rejected request' do
+        clone_get("#{project.full_path}.git", user: 'foo', password: 'bar')
+
+        expect(response).to have_gitlab_http_status(:unauthorized)
+        expect(Gitlab::ApplicationContext.current).to include('meta.organization_id' => organization.id)
+      end
+    end
+
+    context 'when the project does not exist yet (push-to-create)' do
+      before do
+        # Push-to-create runs Projects::CreateService; each synced cascading setting adds an ancestor lookup.
+        # +3 for the Duo settings that decide whether the project gets foundational flows (EE).
+        allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(Gitlab.ee? ? 140 : 133)
+      end
+
+      it 'resolves the organization from the namespace in the URL path' do
+        push_get("#{subgroup.full_path}/new-project.git", user: user.username, password: user.password)
+
+        expect(Gitlab::ApplicationContext.current).to include('meta.organization_id' => organization.id)
+      end
+    end
+  end
+
+  describe 'CI job attribution' do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:project) { create(:project, :repository, developers: user) }
+    let_it_be(:build) { create(:ci_build, :running, project: project, user: user) }
+
+    let(:path) { "#{project.full_path}.git" }
+
+    before do
+      # Keep the application context readable after the request finishes
+      allow(Labkit::Context).to receive(:pop)
+    end
+
+    it 'stores the job in the application context when authenticated with a CI job token', :aggregate_failures do
+      clone_post(path, user: 'gitlab-ci-token', password: build.token)
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(Gitlab::ApplicationContext.current).to include(
+        'meta.job_id' => build.id,
+        'meta.pipeline_id' => build.pipeline_id
+      )
+    end
+
+    it 'does not store a job when authenticated with a password', :aggregate_failures do
+      clone_post(path, user: user.username, password: user.password)
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(Gitlab::ApplicationContext.current).not_to have_key('meta.job_id')
+    end
+  end
+
+  describe 'push rate limit per project', :clean_gitlab_redis_rate_limiting do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:other_user) { create(:user) }
+    let_it_be(:reporter) { create(:user) }
+    let_it_be(:project) do
+      create(:project, :repository, :wiki_repo, developers: [user, other_user], reporters: reporter)
+    end
+
+    let(:path) { "#{project.full_path}.git" }
+    let(:env) { { user: user.username, password: user.password } }
+    let(:message) { 'Too many pushes to this project. Try again later.' }
+
+    before do
+      stub_application_setting(git_push_per_project_limit: 1)
+    end
+
+    it 'rejects the push upload once the project is over the limit', :aggregate_failures do
+      push_post(path, **env)
+      expect(response).to have_gitlab_http_status(:ok)
+
+      push_post(path, **env)
+      expect(response).to have_gitlab_http_status(:too_many_requests)
+      expect(response.body).to eq(message)
+      expect(response.headers['Retry-After']).to eq('60')
+      expect(response.headers['RateLimit-Name']).to eq('git_push_per_project')
+    end
+
+    it 'shares one bucket for the project across users', :aggregate_failures do
+      push_post(path, **env)
+      expect(response).to have_gitlab_http_status(:ok)
+
+      push_post(path, user: other_user.username, password: other_user.password)
+      expect(response).to have_gitlab_http_status(:too_many_requests)
+    end
+
+    it 'does not count ref discovery', :aggregate_failures do
+      2.times do
+        push_get(path, **env)
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      push_post(path, **env)
+      expect(response).to have_gitlab_http_status(:ok)
+    end
+
+    it 'does not count or limit pulls', :aggregate_failures do
+      2.times do
+        clone_post(path, **env)
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      push_post(path, **env)
+      expect(response).to have_gitlab_http_status(:ok)
+
+      push_post(path, **env)
+      expect(response).to have_gitlab_http_status(:too_many_requests)
+
+      clone_post(path, **env)
+      expect(response).to have_gitlab_http_status(:ok)
+    end
+
+    it 'does not count a push the user is not allowed to make', :aggregate_failures do
+      push_post(path, user: reporter.username, password: reporter.password)
+      expect(response).to have_gitlab_http_status(:forbidden)
+
+      push_post(path, **env)
+      expect(response).to have_gitlab_http_status(:ok)
+    end
+
+    it 'does not limit pushes to the wiki', :aggregate_failures do
+      wiki_path = "#{project.wiki.repository.full_path}.git"
+
+      2.times do
+        push_post(wiki_path, **env)
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
+    context 'when the feature flag is disabled' do
+      before do
+        stub_feature_flags(rate_limit_git_push_per_project: false)
+      end
+
+      it 'does not limit pushes', :aggregate_failures do
+        2.times do
+          push_post(path, **env)
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
     end
   end
 end

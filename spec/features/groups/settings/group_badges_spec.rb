@@ -45,7 +45,7 @@ RSpec.describe 'Group Badges', feature_category: :groups_and_projects,
       end
     end
 
-    it do
+    it 'shows the added badge with its link and image URLs after submitting the form' do
       click_button 'Add new badge'
       within_testid('badge-settings') do
         fill_in 'badge-link-url', with: badge_link_url

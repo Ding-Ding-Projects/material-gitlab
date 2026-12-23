@@ -4,6 +4,7 @@ module Mutations
   module Deployments
     class DeploymentApprove < BaseMutation
       graphql_name 'ApproveDeployment'
+      feature_category :continuous_delivery
 
       argument :id,
         Types::GlobalIDType[::Deployment],
@@ -24,7 +25,7 @@ module Mutations
         GraphQL::Types::String,
         required: false,
         description: 'Name of the User/Group/Role to use for the approval, ' \
-                     'when the user belongs to multiple approval rules.'
+          'when the user belongs to multiple approval rules.'
 
       field :deployment_approval,
         Types::Deployments::ApprovalType,

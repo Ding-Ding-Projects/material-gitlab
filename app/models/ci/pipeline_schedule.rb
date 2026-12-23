@@ -7,11 +7,11 @@ module Ci
     include StripAttribute
     include CronSchedulable
     include Limitable
-    include EachBatch
     include BatchNullifyDependentAssociations
     include Gitlab::Utils::StrongMemoize
+    include Gitlab::Loggable
 
-    VALID_REF_FORMAT_REGEX = %r{\A(#{Gitlab::Git::TAG_REF_PREFIX}|#{Gitlab::Git::BRANCH_REF_PREFIX})[\S]+}
+    VALID_REF_FORMAT_REGEX = %r{\A(#{Gitlab::Git::TAG_REF_PREFIX}|#{Gitlab::Git::BRANCH_REF_PREFIX})\S+}
 
     SORT_ORDERS = {
       id_asc: { order_by: 'id', sort: 'asc' },
@@ -44,11 +44,15 @@ module Ci
     validates :variables, nested_attributes_duplicates: true
     validates :inputs, nested_attributes_duplicates: { child_attributes: %i[name] }
     validates :project, presence: true
+    validate :cron_has_future_run, if: :allow_next_run_at_update?, unless: :importing?
 
     validates :inputs, length: {
-      maximum: Ci::Pipeline::INPUTS_LIMIT,
+      maximum: ->(schedule) { schedule.project.actual_limits.ci_pipeline_inputs_count },
       message: ->(*) { _('exceeds the limit of %{count}.') }
-    }
+    }, if: :validate_inputs_limit?
+
+    validate :variables_within_limit
+    after_validation :lift_variable_base_errors
 
     strip_attributes! :cron
 
@@ -79,10 +83,6 @@ module Ci
       owner == current_user
     end
 
-    def own!(user)
-      update(owner: user)
-    end
-
     def inactive?
       !active?
     end
@@ -93,6 +93,27 @@ module Ci
 
     def job_variables
       variables&.map(&:to_hash_variable) || []
+    end
+
+    # @note The single variable services save without saving the schedule, so they call this instead of the validation.
+    def reject_variables_over_limit?
+      limit = variables_count_limit
+      return false if limit == 0
+
+      count = pending_variables_count
+      return false if count <= limit
+
+      log_variables_count_exceeded(count, limit)
+      true
+    end
+
+    def variables_limit_message
+      format(
+        _('The number of pipeline schedule variables exceeds the limit of %{limit}. ' \
+          'For more information, see %{link}'),
+        limit: variables_count_limit,
+        link: Ci::PipelineScheduleVariable.limits_doc_link
+      )
     end
 
     override :set_next_run_at
@@ -159,10 +180,65 @@ module Ci
 
     private
 
+    # @note Counts the stored rows once, so a batch costs one query rather than one per variable.
+    def pending_variables_count
+      variables.size - variables.target.count(&:marked_for_destruction?)
+    end
+
+    def variables_count_limit
+      return 0 unless project
+
+      project.actual_limits.ci_pipeline_schedule_variables_count
+    end
+
+    def variables_within_limit
+      # Only an addition can breach the limit, so a schedule already over it
+      # stays editable.
+      return if variables.target.none? { |variable| variable.new_record? && !variable.marked_for_destruction? }
+      return unless reject_variables_over_limit?
+
+      errors.add(:base, variables_limit_message)
+    end
+
+    # @note Autosave copies a variable's base error as `variables.base`, which renders with a "Variables" prefix.
+    def lift_variable_base_errors
+      messages = errors.where(:'variables.base').map(&:message)
+      return if messages.empty?
+
+      errors.delete(:'variables.base')
+      messages.each { |message| errors.add(:base, message) }
+    end
+
+    def log_variables_count_exceeded(count, limit)
+      entry = build_structured_payload_labkit(
+        Labkit::Fields::LOG_MESSAGE => 'CI pipeline schedule variables exceed the plan count limit',
+        Labkit::Fields::GL_ROOT_NAMESPACE_ID => project.root_ancestor.id,
+        extra: {
+          owner_type: project.class.name,
+          owner_id: project.id,
+          pipeline_schedule_id: id,
+          variables_count: count,
+          limit: limit,
+          over_limit: true
+        }
+      )
+      strong_memoize_with(:variables_count_log, entry) { Gitlab::AppJsonLogger.info(entry) }
+    end
+
     def ambiguous_ref?
       strong_memoize_with(:ambiguous_ref, ref) do
         project.repository.ambiguous_ref?(ref)
       end
+    end
+
+    def cron_has_future_run
+      return if errors[:cron].present? || errors[:cron_timezone].present?
+
+      Gitlab::Ci::CronParser.new(cron, cron_timezone).next_time_from(Time.zone.now)
+    rescue RuntimeError => error
+      raise unless error.message.start_with?('too many loops for ') && error.message.include?('#next_time, breaking,')
+
+      errors.add(:cron, :no_future_run, message: s_('PipelineSchedules|has no calculable future run time.'))
     end
 
     def cron_or_activation_changed?
@@ -176,6 +252,12 @@ module Ci
     override :allow_next_run_at_update?
     def allow_next_run_at_update?
       cron_or_activation_changed?
+    end
+
+    def validate_inputs_limit?
+      return false unless project
+
+      new_record? || inputs.any?(&:new_record?)
     end
   end
 end

@@ -7,7 +7,8 @@ RSpec.describe Gitlab::Search::AbuseValidators::NoAbusiveCoercionFromStringValid
     described_class.new({ attributes: { foo: :bar } })
   end
 
-  let(:instance) { double(:instance) }
+  let(:instance) { Class.new { include ActiveModel::Validations }.new }
+  let(:errors) { instance_double(ActiveModel::Errors) }
   let(:attribute) { :attribute }
   let(:validation_msg) { 'abusive coercion from string detected' }
   let(:validate) { subject.validate_each(instance, attribute, attribute_value) }
@@ -23,13 +24,15 @@ RSpec.describe Gitlab::Search::AbuseValidators::NoAbusiveCoercionFromStringValid
   end
 
   with_them do
-    it do
+    it 'adds the abusive coercion error unless the value is a string' do
       if valid?
         expect(instance).not_to receive(:errors)
       else
-        expect(instance).to receive_message_chain(:errors, :add).with(attribute, validation_msg)
-        validate
+        allow(instance).to receive(:errors).and_return(errors)
+        expect(errors).to receive(:add).with(attribute, validation_msg)
       end
+
+      validate
     end
   end
 end

@@ -7,9 +7,22 @@ module EE
         extend ActiveSupport::Concern
 
         prepended do
-          expose :pending_approval_count, documentation: { type: 'Integer', example: 0 }
-          expose :approvals, using: ::API::Entities::Deployments::Approval
-          expose :approval_summary, using: ::API::Entities::Deployments::ApprovalSummary
+          expose :pending_approval_count, documentation: {
+            type: 'Integer', example: 0,
+            desc: 'Number of approvals the deployment still needs. Is `0` unless the environment is protected. ' \
+              'Premium and Ultimate only.'
+          }
+          expose :approvals, using: ::API::Entities::Deployments::Approval,
+            documentation: {
+              type: '::API::Entities::Deployments::Approval', is_array: true,
+              desc: 'Approvals and rejections of the deployment. Premium and Ultimate only.'
+            }
+          expose :approval_summary, using: ::API::Entities::Deployments::ApprovalSummary,
+            documentation: {
+              type: '::API::Entities::Deployments::ApprovalSummary',
+              desc: 'Approval status of the deployment for each approval rule of the protected environment. ' \
+                'Premium and Ultimate only.'
+            }
         end
       end
     end

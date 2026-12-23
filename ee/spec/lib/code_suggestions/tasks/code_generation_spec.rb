@@ -33,9 +33,8 @@ RSpec.describe CodeSuggestions::Tasks::CodeGeneration, feature_category: :code_s
     )
   end
 
-  context 'when using saas anthropic model' do
+  context 'when using saas anthropic model', :saas_gitlab_com_subscriptions do
     before do
-      stub_saas_features(gitlab_com_subscriptions: true)
       allow(CodeSuggestions::Prompts::CodeGeneration::AiGatewayMessages)
         .to receive(:new).and_return(anthropic_messages_prompt)
       stub_const('CodeSuggestions::Tasks::Base::AI_GATEWAY_CONTENT_SIZE', 3)
@@ -105,11 +104,6 @@ RSpec.describe CodeSuggestions::Tasks::CodeGeneration, feature_category: :code_s
 
     let(:expected_body) do
       {
-        'current_file' => {
-          'content_above_cursor' => 'sor',
-          'content_below_cursor' => 'som',
-          'file_name' => 'test.py'
-        },
         'prompt_components' => [
           {
             'payload' => {
@@ -142,8 +136,7 @@ RSpec.describe CodeSuggestions::Tasks::CodeGeneration, feature_category: :code_s
             },
             'type' => 'code_editor_generation'
           }
-        ],
-        'telemetry' => [{ 'model_engine' => 'anthropic' }]
+        ]
       }
     end
 
@@ -184,11 +177,6 @@ RSpec.describe CodeSuggestions::Tasks::CodeGeneration, feature_category: :code_s
         let(:endpoint_path) { 'v4/code/suggestions' }
         let(:expected_body) do
           {
-            'current_file' => {
-              'content_above_cursor' => 'some content_above_cursor',
-              'content_below_cursor' => 'some content_below_cursor',
-              'file_name' => 'test.py'
-            },
             'prompt_components' => [
               {
                 'payload' => {
@@ -249,9 +237,7 @@ RSpec.describe CodeSuggestions::Tasks::CodeGeneration, feature_category: :code_s
               "identifier" => "provider/some-model",
               "name" => "mistral",
               "provider" => "openai"
-            },
-            'stream' => false,
-            'telemetry' => []
+            }
           }
         end
       end

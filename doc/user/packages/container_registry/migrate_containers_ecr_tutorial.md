@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Container Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 'Tutorial: Migrate container images from Amazon ECR to GitLab'
 description: Tutorial to automate the bulk migration of container images into GitLab from Amazon Elastic Container Registry.
 ---
@@ -150,7 +150,7 @@ After setting up the pipeline:
 1. Commit and push the `.gitlab-ci.yml` file to your repository.
 1. Go to **CI/CD** > **Pipelines** to monitor the migration progress.
 1. After completion, verify the migration:
-   - Go to **Packages and registries** > **Container Registry**.
+   - Go to **Packages and registries** > **Container registry**.
    - Verify all repositories and tags are present.
    - Test pulling some migrated images.
 

@@ -45,7 +45,7 @@ RSpec.describe ::Gitlab::Ci::Config::Entry::Needs, feature_category: :pipeline_c
       end
     end
 
-    context 'cross dependencies limit' do
+    context 'with cross dependencies limit' do
       context 'when enforcing limit for cross project dependencies' do
         let(:limit) { described_class::NEEDS_CROSS_PROJECT_DEPENDENCIES_LIMIT }
 
@@ -88,7 +88,7 @@ RSpec.describe ::Gitlab::Ci::Config::Entry::Needs, feature_category: :pipeline_c
           end
 
           it 'does not count cross pipeline dependencies' do
-            expect(subject).to be_valid
+            expect(needs).to be_valid
           end
         end
       end
@@ -111,7 +111,7 @@ RSpec.describe ::Gitlab::Ci::Config::Entry::Needs, feature_category: :pipeline_c
           end
 
           it 'does not count cross project dependencies' do
-            expect(subject).to be_valid
+            expect(needs).to be_valid
           end
         end
       end

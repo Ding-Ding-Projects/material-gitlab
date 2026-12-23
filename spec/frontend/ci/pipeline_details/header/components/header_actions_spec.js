@@ -24,7 +24,7 @@ describe('Header actions', () => {
     isDeleting: false,
   };
 
-  const createComponent = (props) => {
+  const createComponent = (props, slots = {}) => {
     glModalDirective = jest.fn();
 
     wrapper = shallowMountExtended(HeaderActions, {
@@ -32,6 +32,7 @@ describe('Header actions', () => {
         ...props,
         ...defaultProps,
       },
+      slots,
       directives: {
         glModal: {
           bind(_, { value }) {
@@ -42,14 +43,47 @@ describe('Header actions', () => {
     });
   };
 
+  describe('order', () => {
+    const failedPipeline = pipelineHeaderFailed.data.project.pipeline;
+    const retryableAndCancelablePipeline = {
+      ...failedPipeline,
+      cancelable: true,
+      userPermissions: { ...failedPipeline.userPermissions, cancelPipeline: true },
+    };
+    const testIds = ['retry-pipeline', 'cancel-pipeline', 'slot-content', 'delete-pipeline'];
+
+    it.each`
+      description                   | pipeline                                       | expected
+      ${'retryable'}                | ${failedPipeline}                              | ${['retry-pipeline', 'slot-content', 'delete-pipeline']}
+      ${'cancelable'}               | ${pipelineHeaderRunning.data.project.pipeline} | ${['cancel-pipeline', 'slot-content', 'delete-pipeline']}
+      ${'retryable and cancelable'} | ${retryableAndCancelablePipeline}              | ${['retry-pipeline', 'cancel-pipeline', 'slot-content', 'delete-pipeline']}
+    `(
+      'renders slot content before delete for a $description pipeline',
+      ({ pipeline, expected }) => {
+        createComponent({ pipeline }, { default: '<span data-testid="slot-content"></span>' });
+
+        const order = wrapper
+          .findAll('[data-testid]')
+          .wrappers.map((el) => el.attributes('data-testid'))
+          .filter((id) => testIds.includes(id));
+
+        expect(order).toEqual(expected);
+      },
+    );
+  });
+
   describe('confirmation modal', () => {
-    it('should display modal when delete button is clicked', () => {
-      createComponent({ pipeline: pipelineHeaderFailed.data.project.pipeline });
+    describe('when delete button is clicked', () => {
+      beforeEach(() => {
+        createComponent({ pipeline: pipelineHeaderFailed.data.project.pipeline });
 
-      findDeleteButton().vm.$emit('click');
+        findDeleteButton().vm.$emit('click');
+      });
 
-      expect(findModal().props('modalId')).toBe('pipeline-delete-modal');
-      expect(glModalDirective).toHaveBeenCalledWith('pipeline-delete-modal');
+      it('should display modal', () => {
+        expect(findModal().props('modalId')).toBe('pipeline-delete-modal');
+        expect(glModalDirective).toHaveBeenCalledWith('pipeline-delete-modal');
+      });
     });
   });
 

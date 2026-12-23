@@ -64,25 +64,25 @@ RSpec.describe 'SAML access enforcement', feature_category: :system_access do
       end
     end
 
-    context 'group resources' do
+    context 'for group resources' do
       it_behaves_like 'resource access' do
         let(:resource_path) { group_path(group) }
       end
     end
 
-    context 'subgroup resources' do
+    context 'for subgroup resources' do
       it_behaves_like 'resource access' do
         let(:resource_path) { group_path(sub_group) }
       end
     end
 
-    context 'project resources' do
+    context 'for project resources' do
       it_behaves_like 'resource access' do
         let(:resource_path) { project_path(project) }
       end
     end
 
-    context 'subgroup project resources' do
+    context 'for subgroup project resources' do
       it_behaves_like 'resource access' do
         let(:resource_path) { project_path(sub_group_project) }
       end
@@ -102,37 +102,37 @@ RSpec.describe 'SAML access enforcement', feature_category: :system_access do
       end
 
       it 'allows access to resource' do
-        expect(page).not_to have_content('Page not found')
-        expect(page.title).not_to have_content(
+        expect(page).to have_no_text('Page not found')
+        expect(page.title).to have_no_text(
           format(_('SAML single sign-on for %{group_name}'), group_name: group.name)
         )
-        expect(page).to have_content(resource_name)
+        expect(page).to have_text(resource_name)
         expect(page).to have_current_path(resource_path, ignore_query: true)
       end
     end
 
-    context 'group resources' do
+    context 'for group resources' do
       it_behaves_like 'resource access' do
         let(:resource_path) { group_path(group) }
         let(:resource_name) { group.name }
       end
     end
 
-    context 'subgroup resources' do
+    context 'for subgroup resources' do
       it_behaves_like 'resource access' do
         let(:resource_path) { group_path(sub_group) }
         let(:resource_name) { sub_group.name }
       end
     end
 
-    context 'project resources' do
+    context 'for project resources' do
       it_behaves_like 'resource access' do
         let(:resource_path) { project_path(project) }
         let(:resource_name) { project.name }
       end
     end
 
-    context 'subgroup project resources' do
+    context 'for subgroup project resources' do
       it_behaves_like 'resource access' do
         let(:resource_path) { project_path(sub_group_project) }
         let(:resource_name) { sub_group_project.name }
@@ -147,7 +147,7 @@ RSpec.describe 'SAML access enforcement', feature_category: :system_access do
       mock_group_saml(uid: identity.extern_uid)
     end
 
-    context 'automatically re-authenticates with SAML provider' do
+    context 'when automatically re-authenticating with SAML provider' do
       it_behaves_like 'visit resource access via SAML provider'
     end
 
@@ -180,7 +180,7 @@ RSpec.describe 'SAML access enforcement', feature_category: :system_access do
     context 'with a merge request' do
       let!(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
 
-      context 'redirects to the SSO page and then merge request page after login' do
+      context 'when redirecting to the SSO page and then merge request page after login' do
         it_behaves_like 'visit resource access via SAML provider' do
           let(:resource_path) { project_merge_request_path(project, merge_request, { test: "value" }) }
         end

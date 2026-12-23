@@ -1,11 +1,12 @@
 <script>
 import { GlBadge, GlTooltip, GlSprintf } from '@gitlab/ui';
-import { s__, n__ } from '~/locale';
+import { n__ } from '~/locale';
 import RequirementStatus from '../requirement_status.vue';
 import complianceRequirementsControls from '../../graphql/queries/compliance_requirements_controls.query.graphql';
 import { EXTERNAL_CONTROL_LABEL } from '../../../../constants';
 
 export default {
+  name: 'RequirementStatusWithTooltip',
   components: {
     GlBadge,
     GlTooltip,
@@ -57,6 +58,10 @@ export default {
     failedControls() {
       return this.relevantControls.filter((control) => control.status === 'FAIL');
     },
+
+    notApplicableControls() {
+      return this.relevantControls.filter((control) => control.status === 'NOT_APPLICABLE');
+    },
   },
   methods: {
     getControlName(controlStatus) {
@@ -74,9 +79,6 @@ export default {
   },
   i18n: {
     EXTERNAL_CONTROL_LABEL,
-    failedControls: s__('AdherenceReport|Failed controls'),
-    pendingControls: s__('AdherenceReport|Pending controls'),
-    passedControls: s__('AdherenceReport|Passed controls'),
     pendingCount: (count) =>
       n__(
         'AdherenceReport|%{pendingCount}/%{totalCount} control is pending',
@@ -105,7 +107,7 @@ export default {
         </h3>
         <template v-if="failedControls.length > 0">
           <h4 class="gl-m-0 gl-mb-3 gl-text-sm gl-font-bold gl-text-inherit">
-            {{ $options.i18n.failedControls }}:
+            {{ s__('AdherenceReport|Failed controls') }}:
           </h4>
           <ul class="gl-mb-4 gl-pl-4">
             <li
@@ -124,7 +126,7 @@ export default {
         </template>
         <template v-if="pendingControls.length > 0">
           <h4 class="gl-m-0 gl-mb-3 gl-text-sm gl-font-bold gl-text-inherit">
-            {{ $options.i18n.pendingControls }}:
+            {{ s__('AdherenceReport|Pending controls') }}:
           </h4>
           <ul class="gl-mb-4 gl-pl-4">
             <li v-for="controlStatus in pendingControls" :key="controlStatus.id">
@@ -141,11 +143,31 @@ export default {
         <!-- Passed Controls Section -->
         <template v-if="passedControls.length > 0">
           <h4 class="gl-m-0 gl-mb-3 gl-text-sm gl-font-bold gl-text-inherit">
-            {{ $options.i18n.passedControls }}:
+            {{ s__('AdherenceReport|Passed controls') }}:
           </h4>
           <ul class="gl-pl-4">
             <li
               v-for="controlStatus in passedControls"
+              :key="controlStatus.id"
+              class="gl-text-nowrap"
+            >
+              {{ getControlName(controlStatus) }}
+              <gl-badge
+                v-if="controlStatus.complianceRequirementsControl.controlType === 'external'"
+              >
+                {{ $options.i18n.EXTERNAL_CONTROL_LABEL }}
+              </gl-badge>
+            </li>
+          </ul>
+        </template>
+
+        <template v-if="notApplicableControls.length > 0">
+          <h4 class="gl-m-0 gl-mb-3 gl-mt-4 gl-text-sm gl-font-bold gl-text-inherit">
+            {{ s__('AdherenceReport|Not applicable controls') }}:
+          </h4>
+          <ul class="gl-pl-4">
+            <li
+              v-for="controlStatus in notApplicableControls"
               :key="controlStatus.id"
               class="gl-text-nowrap"
             >
@@ -165,6 +187,7 @@ export default {
       :pass-count="status.passCount"
       :pending-count="status.pendingCount"
       :fail-count="status.failCount"
+      :not-applicable-count="status.notApplicableCount"
       class="gl-inline-flex"
     />
   </div>

@@ -139,6 +139,17 @@ RSpec.describe Resolvers::Sbom::DependencyPathsResolver, feature_category: :vuln
           end
         end
       end
+
+      context "with a non-positive limit" do
+        let(:args) { { occurrence: descendant.to_gid, limit: 0 } }
+
+        it "returns a GraphQL::ExecutionError" do
+          result = dependency_paths
+
+          expect(result).to be_a(GraphQL::ExecutionError)
+          expect(result.message).to match(/limit must be greater than 0/)
+        end
+      end
     end
   end
 

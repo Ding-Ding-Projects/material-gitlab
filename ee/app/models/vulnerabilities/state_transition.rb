@@ -2,15 +2,16 @@
 
 module Vulnerabilities
   class StateTransition < ::SecApplicationRecord
-    include EachBatch
     include BulkInsertSafe
 
     self.table_name = 'vulnerability_state_transitions'
 
+    COMMENT_MAX_LENGTH = 50_000
+
     belongs_to :author, class_name: 'User', inverse_of: :vulnerability_state_transitions
     belongs_to :vulnerability, class_name: 'Vulnerability', inverse_of: :state_transitions
     belongs_to :vulnerability_occurrence, optional: true, class_name: 'Vulnerabilities::Finding'
-    validates :comment, length: { maximum: 50_000 }
+    validates :comment, length: { maximum: COMMENT_MAX_LENGTH }
     validates :vulnerability_id, :from_state, :to_state, presence: true
     validate :to_state_and_from_state_differ
 

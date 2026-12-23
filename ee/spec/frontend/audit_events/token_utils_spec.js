@@ -13,8 +13,16 @@ describe('Audit Event Text Utils', () => {
       expect(parseUsername('@username')).toBe('username');
     });
 
-    it('returns the username unchanged when it does not include a @ character', () => {
-      expect(parseUsername('username')).toBe('username');
+    describe('when it does not include a @ character', () => {
+      let result;
+
+      beforeEach(() => {
+        result = parseUsername('username');
+      });
+
+      it('returns the username unchanged', () => {
+        expect(result).toBe('username');
+      });
     });
   });
 

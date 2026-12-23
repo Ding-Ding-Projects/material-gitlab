@@ -20,7 +20,7 @@ module Types
           validates: { length: { maximum: ::WorkItems::SharedFilterArguments::MAX_FIELD_LIMIT } },
           description: "Global IDs of the selected options for custom fields with select type " \
             "(maximum is #{::WorkItems::SharedFilterArguments::MAX_FIELD_LIMIT} IDs).",
-          prepare: ->(ids, _ctx) { ids.map(&:model_id) }
+          prepare: ->(ids, _ctx) { ids&.map(&:model_id) }
 
         argument :selected_option_values, [GraphQL::Types::String],
           required: false,

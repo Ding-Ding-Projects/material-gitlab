@@ -29,7 +29,7 @@ RSpec.describe CronjobQueue, feature_category: :sidekiq do
       # To keep track of the context that was active for certain arguments
       cattr_accessor(:contexts) { {} }
 
-      def perform(identifier, *args)
+      def perform(identifier, *_args)
         self.class.contexts.merge!(identifier => Gitlab::ApplicationContext.current)
       end
     end

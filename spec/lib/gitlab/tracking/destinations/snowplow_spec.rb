@@ -77,7 +77,7 @@ RSpec.describe Gitlab::Tracking::Destinations::Snowplow, :do_not_stub_snowplow_b
           expect(tracker)
             .to have_received(:track_struct_event)
                   .with(category: 'category', action: 'action', label: 'label', property: 'property', value: 1.5,
-                    context: nil, tstamp: (Time.now.to_f * 1000).to_i)
+                    context: nil, subject: nil, tstamp: (Time.now.to_f * 1000).to_i)
         end
 
         it 'increase total snowplow events counter' do
@@ -90,6 +90,40 @@ RSpec.describe Gitlab::Tracking::Destinations::Snowplow, :do_not_stub_snowplow_b
                                        .and_return(counter)
 
           subject.event('category', 'action', label: 'label', property: 'property', value: 1.5)
+        end
+
+        context 'when the current request carries a User-Agent', :request_store do
+          let(:user_agent) { 'GitLabMobile/1.2.0 (iOS 26.0.1; build 45)' }
+
+          before do
+            Gitlab::RequestContext.instance.user_agent = user_agent
+          end
+
+          it 'attributes the event to that client' do
+            subject.event('category', 'action', label: 'label', property: 'property', value: 1.5)
+
+            expect(tracker)
+              .to have_received(:track_struct_event)
+                    .with(hash_including(
+                      subject: an_object_having_attributes(details: hash_including('ua' => user_agent))
+                    ))
+          end
+
+          context 'when the User-Agent is oversized and contains control characters' do
+            let(:user_agent) { "GitLabMobile/1.2.0\u0000 #{'x' * 300}" }
+
+            it 'sends the sanitised value' do
+              subject.event('category', 'action', label: 'label', property: 'property', value: 1.5)
+
+              expect(tracker)
+                .to have_received(:track_struct_event)
+                      .with(hash_including(
+                        subject: an_object_having_attributes(
+                          details: hash_including('ua' => "GitLabMobile/1.2.0 #{'x' * 231}")
+                        )
+                      ))
+            end
+          end
         end
       end
 
@@ -131,6 +165,47 @@ RSpec.describe Gitlab::Tracking::Destinations::Snowplow, :do_not_stub_snowplow_b
               .and_return(emitter)
 
       subject.event('category', 'action', label: 'label', property: 'property', value: 1.5)
+    end
+  end
+
+  describe '#event return value' do
+    it 'returns true when the event is handed to the emitter' do
+      expect(subject.event('category', 'action')).to be(true)
+    end
+
+    context 'when event is ineligible' do
+      let(:event_eligible) { false }
+
+      it 'returns false' do
+        expect(subject.event('category', 'action')).to be(false)
+      end
+    end
+  end
+
+  context 'with snowplow and product usage data disabled' do
+    before do
+      allow(Gitlab::Tracking::EventEligibilityChecker).to receive(:new).and_call_original
+      stub_application_setting(snowplow_enabled?: false)
+      stub_env('GITLAB_PRODUCT_USAGE_DATA_ENABLED', 'false')
+
+      allow(SnowplowTracker::Tracker).to receive(:new).and_return(tracker)
+      allow(tracker).to receive(:track_struct_event).and_call_original
+    end
+
+    it 'drops events on the regular destination', :aggregate_failures do
+      expect(subject.event('category', 'action')).to be(false)
+      expect(tracker).not_to have_received(:track_struct_event)
+    end
+
+    context 'with a billing destination configuration' do
+      subject(:billing_destination) do
+        described_class.new(Gitlab::Tracking::Destinations::DestinationConfiguration.billing_configuration)
+      end
+
+      it 'emits the event', :aggregate_failures do
+        expect(billing_destination.event('category', 'secrets_read')).to be(true)
+        expect(tracker).to have_received(:track_struct_event).with(hash_including(action: 'secrets_read'))
+      end
     end
   end
 
@@ -177,7 +252,7 @@ RSpec.describe Gitlab::Tracking::Destinations::Snowplow, :do_not_stub_snowplow_b
     let(:payload) { { "event" => "page_view", "user_id" => "123" } }
 
     before do
-      allow(Gitlab::Tracking::SnowplowTestEmitter).to receive(:new).and_return(emitter)
+      allow(Gitlab::Testing::SnowplowTestEmitter).to receive(:new).and_return(emitter)
     end
 
     it "forwards the payload to the emitter" do
@@ -294,12 +369,6 @@ RSpec.describe Gitlab::Tracking::Destinations::Snowplow, :do_not_stub_snowplow_b
         end
       end
 
-      # Dedicated instance tests
-      it_behaves_like 'app_id with staging', 'dedicated', false, 'example.com', 'gitlab_dedicated'
-      it_behaves_like 'app_id with staging', 'dedicated', true, nil, 'gitlab_dedicated_staging'
-      it_behaves_like 'app_id with staging', 'dedicated', false, 'gitlab-test.example.test',
-        'gitlab_dedicated_staging'
-
       # Self-hosted instance tests
       it_behaves_like 'app_id with staging', 'self-hosted', false, 'example.com', 'gitlab_sm'
       it_behaves_like 'app_id with staging', 'self-hosted', true, nil, 'gitlab_sm_staging'
@@ -358,29 +427,6 @@ RSpec.describe Gitlab::Tracking::Destinations::Snowplow, :do_not_stub_snowplow_b
             is_expected.to eq('gitlab_sm_billing_staging')
           end
         end
-
-        context 'when dedicated instance' do
-          before do
-            stub_application_setting(gitlab_dedicated_instance?: true)
-            allow(Gitlab).to receive(:staging?).and_return(false)
-            stub_config_setting(host: 'example.com')
-          end
-
-          it 'appends the suffix to the base app_id' do
-            is_expected.to eq('gitlab_dedicated_billing')
-          end
-        end
-
-        context 'when dedicated staging instance' do
-          before do
-            stub_application_setting(gitlab_dedicated_instance?: true)
-            allow(Gitlab).to receive(:staging?).and_return(true)
-          end
-
-          it 'appends the suffix before the staging suffix' do
-            is_expected.to eq('gitlab_dedicated_billing_staging')
-          end
-        end
       end
     end
   end
@@ -432,7 +478,7 @@ RSpec.describe Gitlab::Tracking::Destinations::Snowplow, :do_not_stub_snowplow_b
     let(:snowplow_emitter_thread_count) { true }
 
     it 'initializes emitter with thread_count' do
-      expect(Gitlab::Tracking::SnowplowTestEmitter)
+      expect(Gitlab::Testing::SnowplowTestEmitter)
         .to receive(:new).with(endpoint: anything, options: hash_including(thread_count: 15))
 
       subject.send(:emitter)
@@ -441,7 +487,7 @@ RSpec.describe Gitlab::Tracking::Destinations::Snowplow, :do_not_stub_snowplow_b
 
   context 'when snowplow_emitter_thread_count flag is disabled' do
     it 'initializes emitter without thread_count' do
-      expect(Gitlab::Tracking::SnowplowTestEmitter)
+      expect(Gitlab::Testing::SnowplowTestEmitter)
         .to receive(:new).with(endpoint: anything, options: hash_not_including(:thread_count))
 
       subject.send(:emitter)
@@ -528,7 +574,7 @@ RSpec.describe Gitlab::Tracking::Destinations::Snowplow, :do_not_stub_snowplow_b
     context 'in test environment' do
       it 'uses SnowplowTestEmitter to prevent HTTP requests' do
         # In test environment, we expect SnowplowTestEmitter to prevent HTTP requests
-        expect(Gitlab::Tracking::SnowplowTestEmitter).to receive(:new)
+        expect(Gitlab::Testing::SnowplowTestEmitter).to receive(:new)
         expect(SnowplowTracker::AsyncEmitter).not_to receive(:new)
         expect(Gitlab::Tracking::SnowplowLoggingEmitter).not_to receive(:new)
         subject.send(:emitter)
@@ -546,29 +592,19 @@ RSpec.describe Gitlab::Tracking::Destinations::Snowplow, :do_not_stub_snowplow_b
         allow(Rails.env).to receive(:test?).and_return(false)
       end
 
-      context 'when billing_events_oidc_auth flag is enabled' do
-        it 'uses the BillingAuthEmitter with the authenticated collector path' do
-          expect(Gitlab::Tracking::BillingAuthEmitter)
-            .to receive(:new)
-                  .with(endpoint: anything, options: hash_including(path: described_class::BILLING_AUTH_POST_PATH))
+      it 'uses the BillingAuthEmitter with the authenticated collector path' do
+        expect(Gitlab::Tracking::BillingAuthEmitter)
+          .to receive(:new)
+                .with(endpoint: anything, options: hash_including(path: described_class::BILLING_AUTH_POST_PATH))
 
-          billing_destination.send(:emitter)
-        end
+        billing_destination.send(:emitter)
       end
+    end
+  end
 
-      context 'when billing_events_oidc_auth flag is disabled' do
-        before do
-          stub_feature_flags(billing_events_oidc_auth: false)
-        end
-
-        it 'does not use the BillingAuthEmitter or the authenticated path' do
-          expect(Gitlab::Tracking::BillingAuthEmitter).not_to receive(:new)
-          expect(SnowplowTracker::AsyncEmitter)
-            .to receive(:new).with(endpoint: anything, options: hash_not_including(:path))
-
-          billing_destination.send(:emitter)
-        end
-      end
+  describe '.dedicated?' do
+    it 'returns false', unless: Gitlab.ee? do
+      expect(described_class.dedicated?).to be(false)
     end
   end
 end

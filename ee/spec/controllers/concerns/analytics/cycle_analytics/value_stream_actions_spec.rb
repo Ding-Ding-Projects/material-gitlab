@@ -21,8 +21,7 @@ RSpec.describe Analytics::CycleAnalytics::ValueStreamActions, feature_category: 
     subject(:controller) { controller_class.new }
 
     before do
-      allow(controller).to receive(:current_user).and_return(current_user)
-      allow(controller).to receive(:vsa_path).and_return('gdk.test/test_path')
+      allow(controller).to receive_messages(current_user: current_user, vsa_path: 'gdk.test/test_path')
     end
 
     shared_examples 'data attributes for frontend' do
@@ -40,9 +39,9 @@ RSpec.describe Analytics::CycleAnalytics::ValueStreamActions, feature_category: 
       end
 
       it 'returns the expected result for edit endpoint' do
-        allow(controller).to receive(:action_name).and_return('edit')
-        allow(controller).to receive(:value_stream).and_return(
-          build(:cycle_analytics_value_stream, name: 'test', namespace: group)
+        allow(controller).to receive_messages(
+          action_name: 'edit',
+          value_stream: build(:cycle_analytics_value_stream, name: 'test', namespace: group)
         )
 
         expect(controller.call_data_attributes.keys).to contain_exactly(
@@ -79,6 +78,20 @@ RSpec.describe Analytics::CycleAnalytics::ValueStreamActions, feature_category: 
 
       it 'returns the correct group path' do
         expect(controller.call_data_attributes[:group_path]).to eq(project.group.full_path)
+      end
+    end
+
+    describe 'for projects in a personal namespace' do
+      let_it_be(:personal_project) { build(:project, namespace: build(:user_namespace)) }
+
+      before do
+        allow(controller).to receive(:namespace).and_return(personal_project.project_namespace)
+      end
+
+      it_behaves_like 'data attributes for frontend'
+
+      it 'returns no group path' do
+        expect(controller.call_data_attributes[:group_path]).to be_nil
       end
     end
   end

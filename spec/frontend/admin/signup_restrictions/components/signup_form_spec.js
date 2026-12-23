@@ -6,7 +6,7 @@ import SignupForm from '~/pages/admin/application_settings/general/components/si
 
 jest.mock('~/lib/utils/csrf', () => ({ token: 'mock-csrf-token' }));
 
-describe('SignUpRestrictionsApp', () => {
+describe('SignupForm', () => {
   /** @type {import('helpers/vue_test_utils_helper').ExtendedWrapper} */
   let wrapper;
 
@@ -36,7 +36,7 @@ describe('SignUpRestrictionsApp', () => {
       mountComponent();
     });
 
-    it.each`
+    describe.each`
       prop                                     | propValue                                       | elementSelector                                                             | formElementPassedDataType | formElementKey | expected
       ${'signupEnabled'}                       | ${mockData.signupEnabled}                       | ${'[name="application_setting[signup_enabled]"]'}                           | ${'prop'}                 | ${'value'}     | ${mockData.signupEnabled}
       ${'requireAdminApprovalAfterUserSignup'} | ${mockData.requireAdminApprovalAfterUserSignup} | ${'[name="application_setting[require_admin_approval_after_user_signup]"]'} | ${'prop'}                 | ${'value'}     | ${mockData.requireAdminApprovalAfterUserSignup}
@@ -51,24 +51,27 @@ describe('SignUpRestrictionsApp', () => {
       ${'emailRestrictions'}                   | ${mockData.emailRestrictions}                   | ${'[name="application_setting[email_restrictions]"]'}                       | ${'value'}                | ${'value'}     | ${mockData.emailRestrictions}
       ${'afterSignUpText'}                     | ${mockData.afterSignUpText}                     | ${'[name="application_setting[after_sign_up_text]"]'}                       | ${'value'}                | ${'value'}     | ${mockData.afterSignUpText}
     `(
-      'form element $elementSelector gets $expected value for $formElementKey $formElementPassedDataType when prop $prop is set to $propValue',
+      'when prop $prop is set to $propValue',
       ({ elementSelector, expected, formElementKey, formElementPassedDataType }) => {
-        const formElement = wrapper.find(elementSelector);
+        it(`sets ${formElementKey} of ${elementSelector} to ${expected}`, () => {
+          // eslint-disable-next-line unicorn/no-array-callback-reference -- Vue Test Utils expects a selector.
+          const formElement = wrapper.find(elementSelector);
 
-        switch (formElementPassedDataType) {
-          case 'attribute':
-            expect(formElement.attributes(formElementKey)).toBe(expected);
-            break;
-          case 'prop':
-            expect(wrapper.findComponent(elementSelector).props(formElementKey)).toBe(expected);
-            break;
-          case 'value':
-            expect(formElement.element.value).toBe(expected);
-            break;
-          default:
-            expect(wrapper.findComponent(elementSelector).props(formElementKey)).toBe(expected);
-            break;
-        }
+          switch (formElementPassedDataType) {
+            case 'attribute':
+              expect(formElement.attributes(formElementKey)).toBe(expected);
+              break;
+            case 'prop':
+              expect(wrapper.findComponent(elementSelector).props(formElementKey)).toBe(expected);
+              break;
+            case 'value':
+              expect(formElement.element.value).toBe(expected);
+              break;
+            default:
+              expect(wrapper.findComponent(elementSelector).props(formElementKey)).toBe(expected);
+              break;
+          }
+        });
       },
     );
     it('gets passed the path for action attribute', () => {

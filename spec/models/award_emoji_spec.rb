@@ -61,7 +61,7 @@ RSpec.describe AwardEmoji, feature_category: :team_planning do
       end
     end
 
-    context 'custom emoji' do
+    context 'with custom emoji' do
       let_it_be(:emoji) { create(:custom_emoji, name: 'partyparrot', namespace: group) }
 
       before_all do
@@ -82,7 +82,7 @@ RSpec.describe AwardEmoji, feature_category: :team_planning do
       end
 
       context 'with merge_request' do
-        let(:awardable) { create(:merge_request, source_project: project) }
+        let(:awardable) { create(:merge_request, :skip_diff_creation, source_project: project) }
 
         include_examples 'awardable'
       end
@@ -122,15 +122,17 @@ RSpec.describe AwardEmoji, feature_category: :team_planning do
     let_it_be(:awardable2) { create(:issue, project: project) }
     let_it_be(:thumbsup) { create(:award_emoji, name: 'thumbsup', awardable: awardable1) }
     let_it_be(:thumbsdown) { create(:award_emoji, name: 'thumbsdown', awardable: awardable2) }
+    let_it_be(:toned_thumbsup) { create(:award_emoji, name: 'thumbsup_tone3', awardable: awardable1) }
+    let_it_be(:toned_thumbsdown) { create(:award_emoji, name: 'thumbsdown_tone5', awardable: awardable2) }
 
     let(:awardables) { [awardable1, awardable2] }
 
     describe '.upvotes' do
-      it { expect(described_class.upvotes).to contain_exactly(thumbsup) }
+      it { expect(described_class.upvotes).to contain_exactly(thumbsup, toned_thumbsup) }
     end
 
     describe '.downvotes' do
-      it { expect(described_class.downvotes).to contain_exactly(thumbsdown) }
+      it { expect(described_class.downvotes).to contain_exactly(thumbsdown, toned_thumbsdown) }
     end
 
     describe '.named' do
@@ -144,8 +146,42 @@ RSpec.describe AwardEmoji, feature_category: :team_planning do
     end
 
     describe '.by_awardable' do
-      it { expect(described_class.by_awardable('Issue', awardables)).to match_array([thumbsup, thumbsdown]) }
-      it { expect(described_class.by_awardable('Issue', awardables.map(&:id))).to match_array([thumbsup, thumbsdown]) }
+      it { expect(described_class.by_awardable('Issue', awardables)).to match_array([thumbsup, thumbsdown, toned_thumbsup, toned_thumbsdown]) }
+      it { expect(described_class.by_awardable('Issue', awardables.map(&:id))).to match_array([thumbsup, thumbsdown, toned_thumbsup, toned_thumbsdown]) }
+    end
+  end
+
+  describe '.upvote_names and .downvote_names' do
+    it 'include every skin tone of the thumbs' do
+      expect(described_class.upvote_names).to contain_exactly('thumbsup', 'thumbsup_tone1', 'thumbsup_tone2', 'thumbsup_tone3', 'thumbsup_tone4', 'thumbsup_tone5')
+      expect(described_class.downvote_names).to contain_exactly('thumbsdown', 'thumbsdown_tone1', 'thumbsdown_tone2', 'thumbsdown_tone3', 'thumbsdown_tone4', 'thumbsdown_tone5')
+    end
+  end
+
+  describe '.votes_for_collection' do
+    let_it_be(:issue) { create(:issue, project: project) }
+    let_it_be(:other_issue) { create(:issue, project: project) }
+
+    before_all do
+      create(:award_emoji, name: 'thumbsup', awardable: issue)
+      create(:award_emoji, name: 'thumbsup_tone3', awardable: issue)
+      create(:award_emoji, name: 'thumbsdown_tone1', awardable: issue)
+      create(:award_emoji, name: 'rocket', awardable: issue)
+      create(:award_emoji, name: 'thumbsup_tone5', awardable: other_issue)
+    end
+
+    subject(:votes) do
+      described_class.votes_for_collection([issue.id, other_issue.id], 'Issue').map do |row|
+        [row.awardable_id, row.name, row.count]
+      end
+    end
+
+    it 'returns one row per awardable and vote, with the skin tones folded into the plain name' do
+      expect(votes).to contain_exactly(
+        [issue.id, 'thumbsup', 2],
+        [issue.id, 'thumbsdown', 1],
+        [other_issue.id, 'thumbsup', 1]
+      )
     end
   end
 
@@ -214,10 +250,14 @@ RSpec.describe AwardEmoji, feature_category: :team_planning do
       award_emoji.save!
     end
 
-    it 'calls bump_updated_at on the note when destroyed' do
-      expect(note).to receive(:bump_updated_at)
+    context 'when destroyed' do
+      let(:note) { build_stubbed(:note_on_issue) }
 
-      award_emoji.destroy!
+      it 'calls bump_updated_at on the note' do
+        expect(note).to receive(:bump_updated_at)
+
+        award_emoji.destroy!
+      end
     end
 
     context 'on another awardable' do
@@ -257,6 +297,27 @@ RSpec.describe AwardEmoji, feature_category: :team_planning do
     end
   end
 
+  describe '#upvote? and #downvote?' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:name, :upvote, :downvote) do
+      'thumbsup'         | true  | false
+      'thumbsup_tone3'   | true  | false
+      'thumbsdown'       | false | true
+      'thumbsdown_tone5' | false | true
+      'rocket'           | false | false
+    end
+
+    with_them do
+      let(:award) { build(:award_emoji, name: name) }
+
+      it 'tells a vote from another reaction' do
+        expect(award.upvote?).to eq(upvote)
+        expect(award.downvote?).to eq(downvote)
+      end
+    end
+  end
+
   describe 'updating upvotes_count' do
     context 'on an issue' do
       let(:issue) { create(:issue, project: project) }
@@ -276,10 +337,20 @@ RSpec.describe AwardEmoji, feature_category: :team_planning do
         upvote.destroy!
         downvote.destroy!
       end
+
+      context 'with a skin tone' do
+        let(:toned_upvote) { build(:award_emoji, user: user, awardable: issue, name: 'thumbsup_tone3') }
+
+        it 'updates upvotes_count on the issue when saved' do
+          expect(issue).to receive(:update_column).with(:upvotes_count, 1).once
+
+          toned_upvote.save!
+        end
+      end
     end
 
     context 'on another awardable' do
-      let(:merge_request) { create(:merge_request) }
+      let(:merge_request) { create(:merge_request, :skip_diff_creation) }
       let(:award_emoji) { build(:award_emoji, user: user, awardable: merge_request) }
 
       it 'does not update upvotes_count on the merge_request when saved' do
@@ -288,10 +359,14 @@ RSpec.describe AwardEmoji, feature_category: :team_planning do
         award_emoji.save!
       end
 
-      it 'does not update upvotes_count on the merge_request when destroyed' do
-        expect(merge_request).not_to receive(:update_column)
+      context 'when destroyed' do
+        let(:merge_request) { build_stubbed(:merge_request) }
 
-        award_emoji.destroy!
+        it 'does not update upvotes_count on the merge_request' do
+          expect(merge_request).not_to receive(:update_column)
+
+          award_emoji.destroy!
+        end
       end
     end
   end
@@ -339,7 +414,7 @@ RSpec.describe AwardEmoji, feature_category: :team_planning do
   end
 
   describe '#to_ability_name' do
-    let(:merge_request) { create(:merge_request, source_project: project) }
+    let(:merge_request) { build_stubbed(:merge_request, source_project: project) }
     let(:award_emoji) { build(:award_emoji, user: user, awardable: merge_request) }
 
     it 'returns correct ability name' do
@@ -352,7 +427,7 @@ RSpec.describe AwardEmoji, feature_category: :team_planning do
 
     let(:project_namespace_id) { project.project_namespace_id }
     let(:issue) { create(:issue, project: project) }
-    let(:merge_request) { create(:merge_request, source_project: project) }
+    let(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
     let(:project_snippet) { create(:project_snippet, project: project) }
     let(:personal_snippet) { create(:personal_snippet) }
     let(:issue_note) { create(:note_on_issue, noteable: issue, project: project) }

@@ -7,7 +7,7 @@ RSpec.describe GitlabSchema.types['ContainerProtectionRepositoryRule'], feature_
 
   specify { expect(described_class.description).to be_present }
 
-  specify { expect(described_class).to require_graphql_authorizations(:admin_container_image) }
+  specify { expect(described_class).to require_graphql_authorizations(:read_container_repository_protection_rule) }
 
   describe 'id' do
     subject { described_class.fields['id'] }

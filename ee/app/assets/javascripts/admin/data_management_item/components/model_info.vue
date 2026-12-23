@@ -1,15 +1,19 @@
 <script>
-import { GlSprintf, GlCard } from '@gitlab/ui';
+import { GlSprintf, GlCard, GlLink } from '@gitlab/ui';
 import TimeAgo from '~/vue_shared/components/time_ago_tooltip.vue';
 import ClipboardButton from '~/vue_shared/components/clipboard_button.vue';
 import { __ } from '~/locale';
 import { numberToHumanSize } from '~/lib/utils/number_utils';
+
+// Link types from Gitlab::Geo::ModelLinks that point to documentation
+const DOCS_LINK_TYPES = ['model_docs', 'troubleshooting'];
 
 export default {
   name: 'ModelInfo',
   components: {
     GlSprintf,
     GlCard,
+    GlLink,
     TimeAgo,
     ClipboardButton,
   },
@@ -25,6 +29,12 @@ export default {
     },
     fileSize() {
       return this.model.fileSize != null ? numberToHumanSize(this.model.fileSize) : __('Unknown');
+    },
+    links() {
+      return (this.model.links ?? []).map((link) => ({
+        ...link,
+        target: DOCS_LINK_TYPES.includes(link.type) ? '_blank' : null,
+      }));
     },
   },
 };
@@ -62,6 +72,16 @@ export default {
           </template>
         </gl-sprintf>
       </p>
+
+      <ul
+        v-if="links.length"
+        data-testid="model-links"
+        class="gl-m-0 gl-flex gl-list-none gl-flex-col gl-gap-4 gl-p-0"
+      >
+        <li v-for="item in links" :key="item.type">
+          <gl-link :href="item.link" :target="item.target">{{ item.text }}</gl-link>
+        </li>
+      </ul>
     </div>
   </gl-card>
 </template>

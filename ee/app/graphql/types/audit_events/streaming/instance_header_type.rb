@@ -8,7 +8,7 @@ module Types
 
         description 'Represents a HTTP header key/value that belongs to an instance level audit streaming destination.'
 
-        authorize :admin_instance_external_audit_events
+        authorize :read_audit_event_streaming_destination
 
         implements BaseHeaderInterface
       end

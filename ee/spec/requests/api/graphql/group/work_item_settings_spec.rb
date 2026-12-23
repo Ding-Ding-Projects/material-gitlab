@@ -70,6 +70,39 @@ RSpec.describe 'Querying work item settings on a group', feature_category: :team
       settings_data = graphql_data_at(:group, :work_item_settings)
       expect(settings_data).to include('customizableTypeVisibility' => false)
     end
+
+    context 'when an organization-scoped settings record exists' do
+      before do
+        create(:work_item_settings, :for_organization, organization: group.organization,
+          customizable_type_visibility: true)
+      end
+
+      it 'returns the persisted settings' do
+        post_graphql(query, current_user: current_user)
+
+        expect(response).to have_gitlab_http_status(:success)
+        expect_graphql_errors_to_be_empty
+
+        settings_data = graphql_data_at(:group, :work_item_settings)
+        expect(settings_data).to include('customizableTypeVisibility' => true)
+      end
+    end
+
+    context 'when a namespace-scoped settings record exists' do
+      before do
+        create(:work_item_settings, namespace: group, customizable_type_visibility: true)
+      end
+
+      it 'ignores it and returns the organization-scoped defaults' do
+        post_graphql(query, current_user: current_user)
+
+        expect(response).to have_gitlab_http_status(:success)
+        expect_graphql_errors_to_be_empty
+
+        settings_data = graphql_data_at(:group, :work_item_settings)
+        expect(settings_data).to include('customizableTypeVisibility' => false)
+      end
+    end
   end
 
   context 'when user is a developer' do

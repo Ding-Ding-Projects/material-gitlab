@@ -5,6 +5,8 @@ module EE
     extend ActiveSupport::Concern
 
     prepended do
+      trace_with ::Gitlab::Graphql::Tracers::CiVariableAuditTracer
+
       lazy_resolve ::Gitlab::Graphql::Aggregations::Epics::LazyEpicAggregate, :epic_aggregate
       lazy_resolve ::Gitlab::Graphql::Aggregations::Epics::LazyLinksAggregate, :links_aggregate
       lazy_resolve ::Gitlab::Graphql::Aggregations::Issues::LazyLinksAggregate, :links_aggregate

@@ -22,7 +22,7 @@ module Emails
       private
 
       def last_request_message(workflow)
-        workflow.latest_ui_chat_log.reverse.find { |m| m['message_type'] == 'request' }&.[]('content')
+        workflow.latest_ui_chat_log_history.reverse.find { |m| m['message_type'] == 'request' }&.[]('content')
       end
     end
   end

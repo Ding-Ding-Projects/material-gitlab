@@ -10,10 +10,21 @@ module Security
 
         self.model = Vulnerabilities::FindingIdentifier
         self.unique_by = %i[occurrence_id identifier_id].freeze
+        # The unique key is the whole row, so a conflicting insert has nothing to update.
+        # DO UPDATE was rewriting ~2.1M unchanged rows an hour and taking an exclusive lock
+        # on each one until the slice transaction committed.
+        self.on_conflict = :nothing
 
         private
 
         def attributes
+          # Important Note:
+          #   Sorted by the unique key so concurrent transactions lock rows in one order.
+          #   See gitlab-org/gitlab#603322 and gitlab-org/gitlab#629998 for more details.
+          finding_identifier_attributes.sort_by { |values| [values[:occurrence_id], values[:identifier_id]] }
+        end
+
+        def finding_identifier_attributes
           finding_maps.flat_map do |finding_map|
             finding_map.identifier_ids.map do |identifier_id|
               {

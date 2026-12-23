@@ -28,6 +28,7 @@ describe('SecretFormWrapper component', () => {
   const findDropdown = () => wrapper.findComponent(GlCollapsibleListbox);
   const findCreateWildcardButton = () => wrapper.findComponentByTestId('create-wildcard-button');
   const findSearchQueryNote = () => wrapper.findByTestId('search-query-note');
+  const findFooterDivider = () => wrapper.findByTestId('footer-divider');
 
   const createComponent = async ({
     isLoading = false,
@@ -68,12 +69,16 @@ describe('SecretFormWrapper component', () => {
   });
 
   describe('while query is loading', () => {
-    beforeEach(() => {
-      createComponent({ loading: true });
+    it('shows loading icon', () => {
+      createComponent({ isLoading: true });
+
+      expect(findDropdown().props('loading')).toBe(true);
     });
 
-    it('shows loading icon', () => {
-      expect(findDropdown().props('loading')).toBe(true);
+    it('does not render the footer divider', () => {
+      createComponent({ isLoading: true });
+
+      expect(findFooterDivider().classes('gl-border-t-1')).toBe(false);
     });
   });
 
@@ -84,6 +89,10 @@ describe('SecretFormWrapper component', () => {
 
     it('does not show loading icon', () => {
       expect(findDropdown().props('loading')).toBe(false);
+    });
+
+    it('renders the footer divider', () => {
+      expect(findFooterDivider().classes('gl-border-t-1')).toBe(true);
     });
 
     it('renders search query note', () => {
@@ -125,10 +134,14 @@ describe('SecretFormWrapper component', () => {
       await createComponent();
     });
 
-    it('emits `select-branch` when a branch is clicked', () => {
-      findDropdown().vm.$emit('select', 'main');
+    describe('when a branch is clicked', () => {
+      beforeEach(() => {
+        findDropdown().vm.$emit('select', 'main');
+      });
 
-      expect(wrapper.emitted('select-branch')).toEqual([['main']]);
+      it('emits `select-branch`', () => {
+        expect(wrapper.emitted('select-branch')).toEqual([['main']]);
+      });
     });
   });
 
@@ -145,25 +158,37 @@ describe('SecretFormWrapper component', () => {
       expect(items.find((i) => i.value === '*')).toBeUndefined();
     });
 
-    it('emits select-branch with * when wildcard option is selected', () => {
-      findDropdown().vm.$emit('select', '*');
+    describe('when wildcard option is selected', () => {
+      beforeEach(() => {
+        findDropdown().vm.$emit('select', '*');
+      });
 
-      expect(wrapper.emitted('select-branch')).toEqual([['*']]);
+      it('emits select-branch with *', () => {
+        expect(wrapper.emitted('select-branch')).toEqual([['*']]);
+      });
     });
 
-    it('displays "All (default)" as toggle text when wildcard is selected', async () => {
-      await createComponent({ props: { selectedBranch: '*' } });
+    describe('when wildcard is selected', () => {
+      beforeEach(async () => {
+        await createComponent({ props: { selectedBranch: '*' } });
+      });
 
-      expect(findDropdown().props('toggleText')).toBe(ALL_BRANCHES_TOGGLE_TEXT);
+      it('displays "All (default)" as toggle text', () => {
+        expect(findDropdown().props('toggleText')).toBe(ALL_BRANCHES_TOGGLE_TEXT);
+      });
     });
 
-    it('does not duplicate wildcard in list when * is the selected branch', async () => {
-      await createComponent({ props: { selectedBranch: '*' } });
+    describe('when * is the selected branch', () => {
+      beforeEach(async () => {
+        await createComponent({ props: { selectedBranch: '*' } });
+      });
 
-      const wildcardItems = findDropdown()
-        .props('items')
-        .filter((i) => i.value === '*');
-      expect(wildcardItems).toHaveLength(1);
+      it('does not duplicate wildcard in list', () => {
+        const wildcardItems = findDropdown()
+          .props('items')
+          .filter((i) => i.value === '*');
+        expect(wildcardItems).toHaveLength(1);
+      });
     });
   });
 
@@ -181,10 +206,14 @@ describe('SecretFormWrapper component', () => {
         expect(findCreateWildcardButton().text()).toBe('Create wildcard: stable/*');
       });
 
-      it('sets new wildcard branch as the selected branch when button is clicked', () => {
-        findCreateWildcardButton().vm.$emit('click', 'stable/*');
+      describe('when button is clicked', () => {
+        beforeEach(() => {
+          findCreateWildcardButton().vm.$emit('click', 'stable/*');
+        });
 
-        expect(wrapper.emitted('select-branch')).toStrictEqual([['stable/*']]);
+        it('sets new wildcard branch as the selected branch', () => {
+          expect(wrapper.emitted('select-branch')).toStrictEqual([['stable/*']]);
+        });
       });
     });
 

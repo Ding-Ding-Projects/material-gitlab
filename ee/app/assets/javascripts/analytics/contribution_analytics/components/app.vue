@@ -1,7 +1,6 @@
 <script>
 import { GlLoadingIcon, GlAlert } from '@gitlab/ui';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
-import { s__, __ } from '~/locale';
 import {
   filterIssues,
   filterMergeRequests,
@@ -42,14 +41,6 @@ export default {
       type: Boolean,
       required: true,
     },
-  },
-  i18n: {
-    loading: s__('ContributionAnalytics|Loading contribution stats for group members'),
-    error: s__('ContributionAnalytics|Failed to load the contribution stats'),
-    pushesHeader: __('Pushes'),
-    mergeRequestsHeader: s__('ContributionAnalytics|Merge requests'),
-    issuesHeader: s__('ContributionAnalytics|Issues'),
-    contributionsPerMemberHeader: s__('ContributionAnalytics|Contributions per group member'),
   },
   data() {
     return {
@@ -118,27 +109,31 @@ export default {
 </script>
 <template>
   <div>
-    <gl-loading-icon v-if="isLoading" :label="$options.i18n.loading" size="lg" />
+    <gl-loading-icon
+      v-if="isLoading"
+      :label="s__('ContributionAnalytics|Loading contribution stats for group members')"
+      size="lg"
+    />
 
     <gl-alert v-else-if="loadError" variant="danger" :dismissible="false">
-      {{ $options.i18n.error }}
+      {{ s__('ContributionAnalytics|Failed to load the contribution stats') }}
     </gl-alert>
 
     <template v-else>
       <div>
-        <h3>{{ $options.i18n.pushesHeader }}</h3>
+        <h3>{{ __('Pushes') }}</h3>
         <pushes-chart :pushes="pushes" />
       </div>
       <div>
-        <h3>{{ $options.i18n.mergeRequestsHeader }}</h3>
+        <h3>{{ s__('ContributionAnalytics|Merge requests') }}</h3>
         <merge-requests-chart :merge-requests="mergeRequests" />
       </div>
       <div>
-        <h3>{{ $options.i18n.issuesHeader }}</h3>
+        <h3>{{ __('Issues') }}</h3>
         <issues-chart :issues="issues" />
       </div>
       <div>
-        <h3>{{ $options.i18n.contributionsPerMemberHeader }}</h3>
+        <h3>{{ s__('ContributionAnalytics|Contributions per group member') }}</h3>
         <group-members-table :contributions="contributions" />
       </div>
     </template>

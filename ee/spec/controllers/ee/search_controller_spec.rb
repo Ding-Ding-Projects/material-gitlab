@@ -238,40 +238,110 @@ RSpec.describe SearchController, :elastic, feature_category: :global_search do
     end
   end
 
-  describe 'GET #count' do
-    it_behaves_like 'support for elasticsearch timeouts',
-      :count, { search: 'hello', scope: 'projects' }, :search_results, :json
-
-    describe 'when Gitlab::Search::Client::ConnectionError is raised' do
-      before do
-        allow_next_instance_of(SearchService) do |service|
-          allow(service).to receive(:search_results)
-            .and_raise(::Gitlab::Search::Client::ConnectionError.new('connection failed'))
-        end
-      end
-
-      it 'returns 503 with an empty body instead of bubbling up to a 500' do
-        get :count, params: { search: 'hello', scope: 'projects' }
-
-        expect(response).to have_gitlab_http_status(:service_unavailable)
-        expect(json_response).to eq({})
-      end
-
-      it 'logs the exception' do
-        expect(::Gitlab::ErrorTracking).to receive(:log_exception)
-          .with(an_instance_of(::Gitlab::Search::Client::ConnectionError), class: 'SearchController')
-
-        get :count, params: { search: 'hello', scope: 'projects' }
-      end
-    end
-  end
-
   describe 'GET #show' do
     it_behaves_like 'unique_users tracking', :show, 'executed' do
       let(:request_params) { { group_id: group.id, scope: 'blobs', search: 'term' } }
     end
 
     it_behaves_like 'support for elasticsearch timeouts', :show, { search: 'hello' }, :search_objects, :html
+
+    context 'with malformed date filter params' do
+      # Uncoerced, each shape raised in a PostgreSQL finder or came back a 400
+      # from Elasticsearch, and neither is rescued here, so both were a 500.
+      where(:param, :value, :why) do
+        [
+          [:created_after,  '2026-99-99', 'day out of range; in_time_zone RAISES ArgumentError'],
+          [:created_before, '2026-99-99', 'day out of range; in_time_zone RAISES ArgumentError'],
+          [:updated_after,  '2026-99-99', 'day out of range; in_time_zone RAISES ArgumentError'],
+          [:updated_before, '2026-99-99', 'day out of range; in_time_zone RAISES ArgumentError'],
+          [:created_after,  '2026-13-01', 'month out of range; in_time_zone RAISES ArgumentError'],
+          [:created_after,  'not-a-date', 'unparseable; in_time_zone returns nil, filter dropped'],
+          [:updated_before, 'not-a-date', 'unparseable; in_time_zone returns nil, filter dropped'],
+          [:created_after,  '',           'empty string; in_time_zone returns nil, filter dropped'],
+          [:updated_after,  '   ',        'whitespace; in_time_zone returns nil, filter dropped']
+        ]
+      end
+
+      with_them do
+        it 'does not raise and never forwards a raw String to a backend' do
+          expect(SearchService).to receive(:new).at_least(:once)
+            .and_wrap_original do |original, *args|
+              original.call(*args).tap do |service|
+                expect(service.params[param]).not_to be_a(String)
+              end
+            end
+
+          expect do
+            get :show, params: { scope: 'merge_requests', search: 'hello', param => value }
+          end.not_to raise_error
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+
+      it 'flashes an alert naming the offending param for an unparseable value' do
+        get :show, params: { scope: 'merge_requests', search: 'hello', created_after: 'not-a-date' }
+
+        expect(flash[:alert]).to include('created_after')
+        expect(flash[:alert]).to include('Invalid date filter')
+      end
+
+      it 'flashes the same alert for an out-of-range value' do
+        get :show, params: { scope: 'merge_requests', search: 'hello', created_after: '2026-99-99' }
+
+        expect(flash[:alert]).to include('created_after')
+        expect(flash[:alert]).to include('Invalid date filter')
+      end
+
+      it 'does not flash for an empty value, which means "no filter"' do
+        get :show, params: { scope: 'merge_requests', search: 'hello', created_after: '' }
+
+        expect(controller).not_to set_flash[:alert]
+      end
+
+      it 'coerces a well-formed date to a Time and does not flash' do
+        expect(SearchService).to receive(:new).at_least(:once)
+          .and_wrap_original do |original, *args|
+            original.call(*args).tap do |service|
+              expect(service.params[:created_after]).to be_a(ActiveSupport::TimeWithZone)
+            end
+          end
+
+        get :show, params: { scope: 'merge_requests', search: 'hello', created_after: '2026-01-31' }
+
+        expect(controller).not_to set_flash[:alert]
+      end
+    end
+
+    context 'with an oversized assignee_ids filter' do
+      let(:max) { ::Search::Params::MAX_ASSIGNEE_IDS }
+
+      it 'flashes an alert naming the offending param' do
+        get :show, params: { scope: 'merge_requests', search: 'hello',
+                             assignee_ids: (1..(max + 1)).map(&:to_s) }
+
+        expect(flash[:alert]).to include('assignee_ids')
+        expect(flash[:alert]).to include('Too many assignee IDs')
+      end
+
+      it 'does not flash for a list at the limit' do
+        get :show, params: { scope: 'merge_requests', search: 'hello',
+                             assignee_ids: (1..max).map(&:to_s) }
+
+        expect(controller).not_to set_flash[:alert]
+      end
+    end
+
+    context 'with a Hash-shaped assignee_ids filter' do
+      it 'flashes an alert describing the malformed value, not the oversized one' do
+        get :show, params: { scope: 'merge_requests', search: 'hello',
+                             assignee_ids: { '0' => '5' } }
+
+        expect(flash[:alert]).to include('assignee_ids')
+        expect(flash[:alert]).to include('Invalid assignee IDs')
+        expect(flash[:alert]).not_to include('Too many assignee IDs')
+      end
+    end
 
     describe 'when Gitlab::Search::Client::ConnectionError errors are raised' do
       before do
@@ -285,6 +355,28 @@ RSpec.describe SearchController, :elastic, feature_category: :global_search do
         get :show, params: { scope: 'blobs', search: 'test' }
 
         expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
+    describe 'perform_search additional properties', :elasticsearch_settings_enabled do
+      let_it_be(:advanced_search_project) { create(:project, :public) }
+
+      it 'records the advanced search type and the project search level' do
+        expect { get :show, params: { scope: 'issues', search: 'test', project_id: advanced_search_project.id } }
+          .to trigger_internal_events('perform_search').with(
+            user: user,
+            category: described_class.to_s,
+            additional_properties: {
+              label: 'work_items',
+              search_type: 'advanced',
+              search_level: 'project',
+              value: 1,
+              filters: 'none',
+              operators: 'none',
+              zero_result: 1,
+              property: a_string_matching(/\A\h{8}-\h{4}-\h{4}-\h{4}-\h{12}\z/)
+            }
+          )
       end
     end
 
@@ -598,6 +690,11 @@ RSpec.describe SearchController, :elastic, feature_category: :global_search do
           )
       end
 
+      # The GraphQL blob search resolver counts the web UI Zoekt search, once per results page.
+      it 'does not count the page view as a Zoekt search' do
+        expect { request }.to not_increment_usage_metrics('counts.count_total_zoekt_searches')
+      end
+
       it 'does not call haml_search_results' do
         expect(controller).not_to receive(:haml_search_results)
 
@@ -633,8 +730,42 @@ RSpec.describe SearchController, :elastic, feature_category: :global_search do
   end
 
   describe 'GET #autocomplete' do
-    it_behaves_like 'unique_users tracking', :autocomplete, 'autocomplete' do
-      let(:request_params) { { group_id: group.id, term: 'term' } }
+    context 'when elasticsearch is enabled' do
+      let_it_be(:group) { create(:group) }
+
+      before do
+        stub_ee_application_setting(elasticsearch_search: true, elasticsearch_indexing: true)
+      end
+
+      it 'does not count the user as an advanced or paid searcher', :clean_gitlab_redis_shared_state do
+        expect { get :autocomplete, params: { group_id: group.id, term: 'term' } }
+          .to not_increment_usage_metrics(
+            'redis_hll_counters.search.i_search_advanced_weekly',
+            'redis_hll_counters.search.i_search_advanced_monthly',
+            'redis_hll_counters.search.i_search_paid_weekly',
+            'redis_hll_counters.search.i_search_paid_monthly'
+          )
+        expect_no_snowplow_event
+      end
+    end
+
+    context 'when the search service resolves to zoekt', :clean_gitlab_redis_shared_state do
+      let_it_be(:project) { create(:project, :public) }
+
+      before do
+        allow_next_instance_of(SearchService) do |search_service|
+          allow(search_service).to receive_messages(search_type: 'zoekt', use_zoekt?: true)
+        end
+      end
+
+      it 'does not trigger search_exact_code internal event' do
+        expect { get :autocomplete, params: { project_id: project.id, term: 'test' } }
+          .to not_trigger_internal_events('search_exact_code')
+          .and not_increment_usage_metrics(
+            'redis_hll_counters.count_distinct_user_id_from_search_exact_code_weekly',
+            'redis_hll_counters.count_distinct_user_id_from_search_exact_code_monthly'
+          )
+      end
     end
 
     describe 'when Gitlab::Search::Client::ConnectionError is raised' do
@@ -776,7 +907,8 @@ RSpec.describe SearchController, :elastic, feature_category: :global_search do
         elapsed: a_kind_of(Numeric),
         search_scope: 'projects',
         search_type: 'basic',
-        search_level: 'global'
+        search_level: 'global',
+        observe_duration: false
       )
 
       get :aggregations, params: { search: 'test', scope: 'projects' }
@@ -814,6 +946,16 @@ RSpec.describe SearchController, :elastic, feature_category: :global_search do
           get :aggregations, params: { search: 'test', scope: 'projects' }
         end
       end
+
+      context 'when the request short-circuits before the search is attempted' do
+        it 'does not record the error rate for an invalid search term' do
+          expect(Gitlab::Metrics::GlobalSearchSlis).not_to receive(:record_error_rate)
+
+          get :aggregations, params: { scope: 'blobs', search: 'a' * (::Search::Params::SEARCH_CHAR_LIMIT + 1) }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+        end
+      end
     end
 
     context 'when search_type is nil' do
@@ -832,6 +974,18 @@ RSpec.describe SearchController, :elastic, feature_category: :global_search do
       expect do
         get :aggregations, params: { scope: 'projects' }
       end.to raise_error(ActionController::ParameterMissing)
+    end
+
+    # `aggregations` never reaches increment_search_counters, so it emits no perform_search.
+    # Logging a request_id here would mint an id that joins to nothing.
+    it 'does not log a search request ID' do
+      expect(controller).to receive(:append_info_to_payload).and_wrap_original do |method, payload|
+        method.call(payload)
+
+        expect(payload[:metadata]).not_to have_key('meta.search.request_id')
+      end
+
+      get :aggregations, params: { search: 'test', scope: 'projects' }
     end
 
     it 'returns an error if search term is invalid' do
@@ -864,6 +1018,58 @@ RSpec.describe SearchController, :elastic, feature_category: :global_search do
         expect(response).to have_gitlab_http_status(:service_unavailable)
         expect(json_response['error']).to eq('Search is currently unavailable. Please try again later.')
         expect(json_response['error_type']).to eq('connection_error')
+      end
+    end
+
+    describe 'when Search::Zoekt::Errors::ClientConnectionError is raised' do
+      let(:error) { ::Search::Zoekt::Errors::ClientConnectionError.new('Failed to open TCP connection to zoekt:6080') }
+
+      before do
+        allow_next_instance_of(SearchService) do |service|
+          allow(service).to receive(:search_aggregations).and_raise(error)
+        end
+      end
+
+      it 'returns service unavailable without exposing the transport failure' do
+        get :aggregations, params: { search: 'test', scope: 'blobs' }
+
+        expect(response).to have_gitlab_http_status(:service_unavailable)
+        expect(json_response['error']).to eq('Search is currently unavailable. Please try again later.')
+        expect(json_response['error_type']).to eq('client_connection_error')
+      end
+
+      it 'counts the failure in the global search error rate' do
+        expect(Gitlab::Metrics::GlobalSearchSlis).to receive(:record_error_rate).with(hash_including(error: true))
+
+        get :aggregations, params: { search: 'test', scope: 'blobs' }
+      end
+    end
+
+    describe 'when Search::Zoekt::Errors::NodeUnavailableError is raised' do
+      let(:error) do
+        ::Search::Zoekt::Errors::NodeUnavailableError.new(
+          'No online nodes found for replica 1 in zoekt enabled namespace 2'
+        )
+      end
+
+      before do
+        allow_next_instance_of(SearchService) do |service|
+          allow(service).to receive(:search_aggregations).and_raise(error)
+        end
+      end
+
+      it 'returns service unavailable without naming the replica or namespace' do
+        get :aggregations, params: { search: 'test', scope: 'blobs' }
+
+        expect(response).to have_gitlab_http_status(:service_unavailable)
+        expect(json_response['error']).to eq('Search is currently unavailable. Please try again later.')
+        expect(json_response['error_type']).to eq('node_unavailable_error')
+      end
+
+      it 'counts the failure in the global search error rate' do
+        expect(Gitlab::Metrics::GlobalSearchSlis).to receive(:record_error_rate).with(hash_including(error: true))
+
+        get :aggregations, params: { search: 'test', scope: 'blobs' }
       end
     end
 

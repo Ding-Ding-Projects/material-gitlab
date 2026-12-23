@@ -24,7 +24,7 @@ RSpec.describe CloudSeed::GoogleCloud::SetupCloudsqlInstanceService, feature_cat
   end
 
   context 'when unauthorized user triggers worker' do
-    subject do
+    subject(:execute) do
       params = {
         gcp_project_id: :gcp_project_id,
         instance_name: :instance_name,
@@ -36,8 +36,8 @@ RSpec.describe CloudSeed::GoogleCloud::SetupCloudsqlInstanceService, feature_cat
     end
 
     it 'raises unauthorized error' do
-      message = subject[:message]
-      status = subject[:status]
+      message = execute[:message]
+      status = execute[:status]
 
       expect(status).to eq(:error)
       expect(message).to eq('Unauthorized user')
@@ -45,7 +45,7 @@ RSpec.describe CloudSeed::GoogleCloud::SetupCloudsqlInstanceService, feature_cat
   end
 
   context 'when authorized user triggers worker' do
-    subject do
+    subject(:execute) do
       user = project.creator
       params = {
         gcp_project_id: :gcp_project_id,
@@ -67,8 +67,8 @@ RSpec.describe CloudSeed::GoogleCloud::SetupCloudsqlInstanceService, feature_cat
           expect(google_api_client).to receive(:get_cloudsql_instance).and_return(get_instance_response_pending)
         end
 
-        message = subject[:message]
-        status = subject[:status]
+        message = execute[:message]
+        status = execute[:status]
 
         expect(status).to eq(:error)
         expect(message).to eq('CloudSQL instance not RUNNABLE: {"state":"PENDING"}')
@@ -97,8 +97,8 @@ RSpec.describe CloudSeed::GoogleCloud::SetupCloudsqlInstanceService, feature_cat
             expect(google_api_client).to receive(:list_cloudsql_users).and_return(list_users_empty)
           end
 
-          message = subject[:message]
-          status = subject[:status]
+          message = execute[:message]
+          status = execute[:status]
 
           expect(status).to eq(:error)
           expect(message).to eq('Database creation failed: {"status":"FAILED"}')
@@ -115,8 +115,8 @@ RSpec.describe CloudSeed::GoogleCloud::SetupCloudsqlInstanceService, feature_cat
             expect(google_api_client).to receive(:list_cloudsql_users).and_return(list_users_empty)
           end
 
-          message = subject[:message]
-          status = subject[:status]
+          message = execute[:message]
+          status = execute[:status]
 
           expect(status).to eq(:error)
           expect(message).to eq('User creation failed: {"status":"FAILED"}')
@@ -133,7 +133,7 @@ RSpec.describe CloudSeed::GoogleCloud::SetupCloudsqlInstanceService, feature_cat
             expect(google_api_client).to receive(:list_cloudsql_users).and_return(list_users)
           end
 
-          status = subject[:status]
+          status = execute[:status]
           expect(status).to eq(:success)
         end
       end
@@ -148,7 +148,7 @@ RSpec.describe CloudSeed::GoogleCloud::SetupCloudsqlInstanceService, feature_cat
             expect(google_api_client).to receive(:list_cloudsql_users).and_return(list_users_empty)
           end
 
-          status = subject[:status]
+          status = execute[:status]
           expect(status).to eq(:success)
         end
       end
@@ -163,7 +163,7 @@ RSpec.describe CloudSeed::GoogleCloud::SetupCloudsqlInstanceService, feature_cat
             expect(google_api_client).to receive(:list_cloudsql_users).and_return(list_users)
           end
 
-          status = subject[:status]
+          status = execute[:status]
           expect(status).to eq(:success)
         end
       end
@@ -178,7 +178,7 @@ RSpec.describe CloudSeed::GoogleCloud::SetupCloudsqlInstanceService, feature_cat
             expect(google_api_client).to receive(:list_cloudsql_users).and_return(list_users_empty)
           end
 
-          subject
+          execute
 
           aggregate_failures 'test generated vars' do
             variables = project.reload.variables
@@ -215,7 +215,7 @@ RSpec.describe CloudSeed::GoogleCloud::SetupCloudsqlInstanceService, feature_cat
               expect(google_api_client).to receive(:list_cloudsql_users).and_return(list_users_empty)
             end
 
-            subject
+            execute
 
             variables = project.reload.variables
             value = variables.find_by(key: 'GCP_PROJECT_ID', environment_scope: :environment_name).value

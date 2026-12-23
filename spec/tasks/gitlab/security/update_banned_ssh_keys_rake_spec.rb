@@ -11,7 +11,7 @@ RSpec.describe 'gitlab:security namespace rake tasks', :silence_stdout, feature_
   let(:fixture_path) { Rails.root.join('spec/fixtures/tasks/gitlab/security') }
   let(:output_file) { File.join(__dir__, 'tmp/banned_keys_test.yml') }
   let(:git_url) { 'https://github.com/rapid7/ssh-badkeys.git' }
-  let(:mock_git) { class_double('Git') }
+  let(:mock_git) { class_double(Git) }
 
   subject(:execute) { run_rake_task('gitlab:security:update_banned_ssh_keys', git_url, output_file) }
 

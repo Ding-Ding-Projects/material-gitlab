@@ -5,11 +5,11 @@ require 'spec_helper'
 RSpec.describe Clusters::EnvironmentSerializer do
   include KubernetesHelpers
 
-  let_it_be(:user) { create(:user) }
-  let_it_be(:project) { create(:project, namespace: user.namespace) }
   let_it_be(:cluster) { create(:cluster) }
 
-  let(:resource) { create(:environment, project: project) }
+  let(:user) { build_stubbed(:user) }
+  let(:project) { build_stubbed(:project, namespace: build_stubbed(:user_namespace, owner: user)) }
+  let(:resource) { build_stubbed(:environment, project: project) }
 
   let(:json_entity) do
     described_class.new(cluster: cluster, current_user: user)

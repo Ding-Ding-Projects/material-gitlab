@@ -65,4 +65,11 @@ RSpec.describe Mutations::Boards::EpicBoards::Update, feature_category: :plannin
         errors: ['Only one of [labels, labelIds] arguments is allowed at the same time.']
     end
   end
+
+  it_behaves_like 'authorizing granular token permissions for GraphQL', :update_epic_board do
+    let_it_be(:user) { create(:user, developer_of: group) }
+
+    let(:boundary_object) { group }
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+  end
 end

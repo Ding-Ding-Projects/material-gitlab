@@ -1,3 +1,4 @@
+# @feature_category: compliance_management
 query failedRequirements($groupPath: ID!) {
   group(fullPath: $groupPath) {
     id
@@ -5,6 +6,7 @@ query failedRequirements($groupPath: ID!) {
       failed
       passed
       pending
+      notApplicable
     }
   }
 }

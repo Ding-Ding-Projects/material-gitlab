@@ -15,7 +15,7 @@ RSpec.describe Todos::Destroy::GroupPrivateService, feature_category: :team_plan
   let_it_be(:todo_project_member)     { create(:todo, user: project_member, group: group) }
 
   describe '#execute', :aggregate_failures do
-    subject { described_class.new(group.id).execute }
+    subject(:execute_service) { described_class.new(group.id).execute }
 
     context 'when a group set to private' do
       before do
@@ -23,7 +23,7 @@ RSpec.describe Todos::Destroy::GroupPrivateService, feature_category: :team_plan
       end
 
       it 'removes todos only for users who are not group users' do
-        expect { subject }.to change { Todo.count }.from(4).to(2)
+        expect { execute_service }.to change { Todo.count }.from(4).to(2)
 
         expect(user.todos).to be_empty
         expect(group_member.todos).to match_array([todo_group_member])
@@ -52,7 +52,7 @@ RSpec.describe Todos::Destroy::GroupPrivateService, feature_category: :team_plan
         end
 
         it 'removes todos only for users who are not group users' do
-          expect { subject }.to change { Todo.count }.from(7).to(4)
+          expect { execute_service }.to change { Todo.count }.from(7).to(4)
 
           expect(parent_member.todos).to contain_exactly(todo_parent_member)
           expect(subgroup_member.todos).to be_empty
@@ -69,7 +69,7 @@ RSpec.describe Todos::Destroy::GroupPrivateService, feature_category: :team_plan
         it 'does not remove todos for users invited to the group' do
           create(:group_group_link, shared_group: group, shared_with_group: invited_group)
 
-          expect { subject }.to change { Todo.count }.from(5).to(3)
+          expect { execute_service }.to change { Todo.count }.from(5).to(3)
 
           expect(invited_group_member.todos).to contain_exactly(todo_invited_group_member)
         end
@@ -80,7 +80,7 @@ RSpec.describe Todos::Destroy::GroupPrivateService, feature_category: :team_plan
 
           create(:group_group_link, shared_group: parent_group, shared_with_group: invited_group)
 
-          expect { subject }.to change { Todo.count }.from(5).to(3)
+          expect { execute_service }.to change { Todo.count }.from(5).to(3)
 
           expect(invited_group_member.todos).to contain_exactly(todo_invited_group_member)
         end
@@ -89,7 +89,7 @@ RSpec.describe Todos::Destroy::GroupPrivateService, feature_category: :team_plan
 
     context 'when group is not private' do
       it 'does not remove any todos' do
-        expect { subject }.not_to change { Todo.count }
+        expect { execute_service }.not_to change { Todo.count }
       end
     end
   end

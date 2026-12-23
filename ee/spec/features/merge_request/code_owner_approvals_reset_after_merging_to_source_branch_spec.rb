@@ -100,7 +100,7 @@ RSpec.describe "Code owner approvals reset after merging to source branch", :js,
 
         wait_for_all_requests
         page.within('.mr-widget-section') do
-          expect(page).to have_content('Ready to merge')
+          expect(page).to have_text('Ready to merge')
         end
       end
 
@@ -122,7 +122,7 @@ RSpec.describe "Code owner approvals reset after merging to source branch", :js,
             quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/438170' do
             visit project_merge_request_path(project, merge_request)
             page.within('.js-mr-approvals') do
-              expect(page).to have_content('Requires 1 approval from Code Owners.')
+              expect(page).to have_text('Requires 1 approval from Code Owners.')
             end
           end
         end
@@ -135,7 +135,7 @@ RSpec.describe "Code owner approvals reset after merging to source branch", :js,
 
             wait_for_all_requests
             page.within('.mr-widget-section') do
-              expect(page).to have_content('Ready to merge')
+              expect(page).to have_text('Ready to merge')
             end
           end
         end

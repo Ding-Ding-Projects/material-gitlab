@@ -95,6 +95,7 @@ RSpec.describe Gitlab::Regex, feature_category: :tooling do
     it { is_expected.to match('<http://custom-url.com|click here>') }
     it { is_expected.to match('<custom-url.com|any-Charact3r$>') }
     it { is_expected.to match('<any-Charact3r$|any-Charact3r$>') }
+    it { is_expected.to match('<http://custom-url.com|click|here>') }
     it { is_expected.to match(('<<|' * 1000) + '<https://gitlab.example|click here>') }
   end
 
@@ -171,6 +172,33 @@ RSpec.describe Gitlab::Regex, feature_category: :tooling do
     subject { described_class.container_repository_name_regex }
 
     it_behaves_like 'container repository name regex'
+  end
+
+  describe '.jira_issue_key_regex' do
+    subject { described_class.jira_issue_key_regex }
+
+    it { is_expected.to eq(/(?<![A-Za-z0-9_])([A-Z][A-Z_0-9]+-\d+)/) }
+    it { is_expected.to be_frozen }
+    it { is_expected.to match('Fix PROJ-123') }
+    it { is_expected.not_to match('xPROJ-123') }
+
+    it 'returns the same regexp on every call' do
+      expect(described_class.jira_issue_key_regex).to be(subject)
+    end
+
+    it 'returns a prebuilt regexp for each boundary' do
+      expect(described_class::JIRA_ISSUE_KEY_REGEXES).to be_frozen
+
+      regex = described_class.jira_issue_key_regex(boundary: :postgresql_word_start)
+
+      expect(regex.source).to eq('\m([A-Z][A-Z_0-9]+-\d+)')
+      expect(described_class.jira_issue_key_regex(boundary: :postgresql_word_start)).to be(regex)
+      expect(described_class.jira_issue_key_regex(boundary: :no_boundary).source).to eq('([A-Z][A-Z_0-9]+-\d+)')
+    end
+
+    it 'raises for an unknown boundary' do
+      expect { described_class.jira_issue_key_regex(boundary: :word) }.to raise_error(KeyError)
+    end
   end
 
   describe '.aws_account_id_regex' do
@@ -1004,6 +1032,35 @@ RSpec.describe Gitlab::Regex, feature_category: :tooling do
     it { is_expected.not_to match('/api/v4/groups/1234/packages/debian/pool/compon/a/pkg/file.name') }
   end
 
+  describe 'Packages::API_PATH_EXTENDED_REGEX' do
+    subject { described_class::Packages::API_PATH_EXTENDED_REGEX }
+
+    it { is_expected.to match('/api/v4/packages/npm/pkg_name') }
+    it { is_expected.to match('/api/v4/group/12345/-/packages/composer/packages') }
+    it { is_expected.to match('/api/v4/groups/1234/-/packages/nuget/index') }
+    it { is_expected.to match('/api/v4/projects/1234/packages/maven/a/path/file.jar') }
+    it { is_expected.to match('/api/v4/projects/1234/packages') }
+    it { is_expected.to match('/api/v4/projects/1234/packages/') }
+    it { is_expected.to match('/api/v4/projects/1234/packages.json') }
+    it { is_expected.to match('/api/v4/projects/1234/packages/50') }
+    it { is_expected.to match('/api/v4/projects/1234/packages/50/pipelines') }
+    it { is_expected.to match('/api/v4/projects/1234/packages/50/package_files') }
+    it { is_expected.to match('/api/v4/projects/1234/packages/50/package_files/7/download') }
+    it { is_expected.to match('/api/v4/projects/some%2Fgroup%2Fproject/packages') }
+    it { is_expected.not_to match('/api/v4/projects/1234') }
+    it { is_expected.not_to match('/api/v4/projects/1234/packagesfoo') }
+    it { is_expected.not_to match('/api/v4/projects/1234/packages.jsonfoo') }
+    it { is_expected.not_to match('/api/v4/projects/1234/registry/repositories') }
+    it { is_expected.not_to match('/api/v4/projects/1234/repository/files/packages%2Fnpm') }
+    it { is_expected.not_to match('/prefix/api/v4/projects/1234/packages') }
+
+    # Stays under the general API throttle: moving it to the packages throttle would loosen its limit.
+    it { is_expected.not_to match('/api/v4/groups/12345/packages') }
+
+    # Same Debian group prefix gap as API_PATH_REGEX: https://gitlab.com/gitlab-org/gitlab/-/issues/326805
+    it { is_expected.not_to match('/api/v4/groups/1234/packages/debian/dists/stable/Release') }
+  end
+
   describe 'Packages::MAVEN_SNAPSHOT_DYNAMIC_PARTS' do
     subject { described_class::Packages::MAVEN_SNAPSHOT_DYNAMIC_PARTS }
 
@@ -1235,5 +1292,39 @@ RSpec.describe Gitlab::Regex, feature_category: :tooling do
     it { is_expected.not_to match('apiVersion: master') }
     it { is_expected.not_to match('apiVersion: "4852e000"') }
     it { is_expected.not_to match('apiVersion: \'v1.0.0\'') }
+  end
+
+  describe '.swift_package_scope_regex' do
+    subject { described_class.swift_package_scope_regex }
+
+    it { is_expected.to match('mona') }
+    it { is_expected.to match('Mona') }
+    it { is_expected.to match('m0na') }
+    it { is_expected.to match('mo-na') }
+    it { is_expected.to match('a' * 39) }
+    it { is_expected.not_to match('a' * 40) }
+    it { is_expected.not_to match('') }
+    it { is_expected.not_to match('-mona') }
+    it { is_expected.not_to match('mona-') }
+    it { is_expected.not_to match('mo--na') }
+    it { is_expected.not_to match('mo_na') }
+    it { is_expected.not_to match('mona.LinkedList') }
+  end
+
+  describe '.swift_package_name_regex' do
+    subject { described_class.swift_package_name_regex }
+
+    it { is_expected.to match('LinkedList') }
+    it { is_expected.to match('linked-list') }
+    it { is_expected.to match('linked_list') }
+    it { is_expected.to match('a' * 100) }
+    it { is_expected.not_to match('a' * 101) }
+    it { is_expected.not_to match('') }
+    it { is_expected.not_to match('-LinkedList') }
+    it { is_expected.not_to match('LinkedList-') }
+    it { is_expected.not_to match('_LinkedList') }
+    it { is_expected.not_to match('Linked--List') }
+    it { is_expected.not_to match('Linked__List') }
+    it { is_expected.not_to match('mona.LinkedList') }
   end
 end

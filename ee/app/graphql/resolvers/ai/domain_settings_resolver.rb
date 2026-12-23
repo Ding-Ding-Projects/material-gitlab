@@ -45,6 +45,7 @@ module Resolvers
         case domain_setting_type
         when 'allowed' then object.ai_allowed_domains
         when 'denied' then object.ai_denied_domains
+        when 'web_search_denied' then object.ai_settings.web_search_denied_domains
         end
       end
 
@@ -54,6 +55,7 @@ module Resolvers
         case domain_setting_type
         when 'allowed' then ai_settings.allowed_domains
         when 'denied' then ai_settings.denied_domains
+        when 'web_search_denied' then ai_settings.web_search_denied_domains
         end
       end
     end

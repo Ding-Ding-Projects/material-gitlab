@@ -3,7 +3,8 @@
 module QA
   RSpec.describe 'Deploy', feature_category: :environment_management,
     only: { pipeline: %i[staging staging-canary canary production] } do
-    describe 'Auto DevOps with a Kubernetes Agent' do
+    # No instance runner picks up the Auto DevOps jobs on Cells: https://gitlab.com/gitlab-com/gl-infra/tenant-scale/cells-infrastructure/team/-/work_items/978
+    describe 'Auto DevOps with a Kubernetes Agent', :skip_cells do
       let!(:app_project) { create(:project, :auto_devops, name: 'autodevops-app-project', template_name: 'express') }
       let!(:cluster) { Service::KubernetesCluster.new(provider_class: Service::ClusterProvider::Gcloud).create! }
       let!(:kubernetes_agent) { create(:cluster_agent, name: 'agent1', project: app_project) }

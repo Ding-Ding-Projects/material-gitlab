@@ -42,11 +42,6 @@ module Geo
       inverse_of: :project_topic_upload,
       class_name: 'Geo::ProjectTopicUploadState'
 
-    scope :with_verification_state, ->(state) {
-      joins(:project_topic_upload_state)
-        .where(project_topic_upload_states: { verification_state: verification_state_value(state) })
-    }
-
     scope :organization_id_in, ->(ids) { where(organization_id: ids) }
 
     def verification_state_object

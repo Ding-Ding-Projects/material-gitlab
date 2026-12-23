@@ -56,6 +56,34 @@ RSpec.shared_examples 'a service for deleting a secret' do |resource_type|
       end
     end
 
+    context "when the active #{resource_type} secrets manager stores an old root namespace" do
+      before do
+        provision_secrets_manager(secrets_manager, user)
+        create_initial_secret
+      end
+
+      include_context 'with an active secrets manager on an old root namespace'
+
+      it 'fails with inactive error' do
+        expect(result).to be_error
+        expect(result.message).to eq('Secrets manager is not active')
+      end
+    end
+
+    context "when the #{resource_type} secrets manager was read from a replica that has not replayed the activation" do
+      before do
+        provision_secrets_manager(secrets_manager, user)
+        create_initial_secret
+      end
+
+      include_context 'with a secrets manager read from a replica that has not replayed the activation'
+
+      it 'deletes the secret' do
+        expect(result).to be_success
+        expect(result.payload[:secret].name).to eq(name)
+      end
+    end
+
     context "when the #{resource_type} secrets manager is not active" do
       it 'fails with inactive error' do
         expect(result).to be_error
@@ -66,6 +94,67 @@ RSpec.shared_examples 'a service for deleting a secret' do |resource_type|
         expect(SecretsManagement::ReconcileNamespaceSecretCountWorker).not_to receive(:perform_async)
 
         expect(result).to be_error
+      end
+    end
+  end
+end
+
+RSpec.shared_examples 'a service deleting secret rotation information rows' do
+  # Note: The including spec must define:
+  # - service (the DeleteService instance)
+  # - result (the service execution result)
+  # - name (secret name)
+  # - rotation_info_factory (e.g. :project_secret_rotation_info or :group_secret_rotation_info)
+  # - parent_association (e.g. :project or :group)
+  # - parent (the project or group instance)
+  # - other_parent (another project or group instance for isolation test)
+
+  context 'with rotation information rows' do
+    let!(:version_one) { create(rotation_info_factory, parent_association => parent, secret_name: name) }
+    let!(:version_three) do
+      create(rotation_info_factory, parent_association => parent, secret_name: name, secret_metadata_version: 3)
+    end
+
+    let!(:other_secret_row) { create(rotation_info_factory, parent_association => parent, secret_name: 'OTHER') }
+    let!(:other_parent_row) { create(rotation_info_factory, parent_association => other_parent, secret_name: name) }
+
+    it 'deletes every rotation row for the secret and no others' do
+      expect(result).to be_success
+
+      expect(version_one.class.where(id: [version_one.id, version_three.id])).to be_empty
+      expect(other_secret_row.reload).to be_persisted
+      expect(other_parent_row.reload).to be_persisted
+    end
+
+    context 'when the OpenBao delete fails' do
+      before do
+        allow(service).to receive(:user_client).and_wrap_original do |orig|
+          client = orig.call
+          allow(client).to receive(:delete_kv_secret)
+            .and_raise(SecretsManagement::SecretsManagerClient::ApiError, 'permission denied')
+          client
+        end
+      end
+
+      it 'keeps the rotation rows' do
+        expect { result }.to raise_error(SecretsManagement::SecretsManagerClient::ApiError)
+
+        expect(version_one.reload).to be_persisted
+        expect(version_three.reload).to be_persisted
+      end
+    end
+
+    context 'when the policy refresh fails' do
+      before do
+        allow(service).to receive(:refresh_secret_ci_policies)
+          .and_raise(SecretsManagement::SecretsManagerClient::ApiError, 'policy write failed')
+      end
+
+      it 'keeps the rotation rows' do
+        expect { result }.to raise_error(SecretsManagement::SecretsManagerClient::ApiError)
+
+        expect(version_one.reload).to be_persisted
+        expect(version_three.reload).to be_persisted
       end
     end
   end

@@ -190,7 +190,7 @@ RSpec.describe "Admin::AbuseReports", :js, :with_current_organization, feature_c
 
     def expect_report_not_shown(*reports)
       reports.each do |r|
-        expect(page).not_to have_content(report_text(r))
+        expect(page).to have_no_content(report_text(r))
       end
     end
 

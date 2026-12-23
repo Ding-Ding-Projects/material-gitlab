@@ -11,7 +11,7 @@ module API
 
         not_found!('Namespace') unless @namespace
 
-        @add_on = find_or_create_subscription_add_on!(params[:add_on_name], @namespace)
+        @add_on = find_subscription_add_on!(params[:add_on_name])
       end
 
       resource :namespaces, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
@@ -27,15 +27,16 @@ module API
           deprecated true
         end
         params do
-          requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the namespace'
-          requires :add_on_name, type: String, desc: 'The name of the add-on'
-          requires :quantity, type: Integer, desc: 'The quantity of the purchase'
-          requires :started_on, type: Date, desc: 'The date when purchase takes effect'
-          requires :expires_on, type: Date, desc: 'The date when purchase expires on'
-          requires :purchase_xid, type: String, desc: 'The purchase identifier (example: the subscription name)'
-          optional :trial, type: Boolean, default: false, desc: 'Whether the add-on is a trial'
+          requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the namespace.'
+          requires :add_on_name, type: String, desc: 'Name of the add-on.'
+          requires :quantity, type: Integer, desc: 'Quantity of the purchase.'
+          requires :started_on, type: Date, desc: 'Date when the purchase takes effect.'
+          requires :expires_on, type: Date, desc: 'Date when the purchase expires.'
+          requires :purchase_xid, type: String, desc: 'Identifier of the purchase, for example the subscription name.'
+          optional :trial, type: Boolean, default: false, desc: 'If `true`, the add-on purchase is a trial.'
         end
-        route_setting :authorization, permissions: :create_add_on_purchase, boundary_type: :instance
+        route_setting :authorization, permissions: :create_add_on_purchase, boundary_type: :instance,
+          assignable_when: [:admin]
         post ":id/subscription_add_on_purchase/:add_on_name" do
           result = ::GitlabSubscriptions::AddOnPurchases::CreateService.new(
             @namespace,
@@ -64,10 +65,11 @@ module API
           deprecated true
         end
         params do
-          requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the namespace'
-          requires :add_on_name, type: String, desc: 'The name of the add-on'
+          requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the namespace.'
+          requires :add_on_name, type: String, desc: 'Name of the add-on.'
         end
-        route_setting :authorization, permissions: :read_add_on_purchase, boundary_type: :instance
+        route_setting :authorization, permissions: :read_add_on_purchase, boundary_type: :instance,
+          assignable_when: [:admin]
         get ":id/subscription_add_on_purchase/:add_on_name" do
           add_on_purchase = find_subscription_add_on_purchase!(@namespace, @add_on)
 
@@ -86,15 +88,16 @@ module API
           deprecated true
         end
         params do
-          requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the namespace'
-          requires :add_on_name, type: String, desc: 'The name of the add-on'
-          requires :started_on, type: Date, desc: 'The date when purchase takes effect'
-          requires :expires_on, type: Date, desc: 'The date when purchase expires on'
-          optional :quantity, type: Integer, desc: 'The quantity of the purchase'
-          optional :purchase_xid, type: String, desc: 'The purchase identifier (example: the subscription name)'
-          optional :trial, type: Boolean, desc: 'Whether the add-on is a trial'
+          requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the namespace.'
+          requires :add_on_name, type: String, desc: 'Name of the add-on.'
+          requires :started_on, type: Date, desc: 'Date when the purchase takes effect.'
+          requires :expires_on, type: Date, desc: 'Date when the purchase expires.'
+          optional :quantity, type: Integer, desc: 'Quantity of the purchase.'
+          optional :purchase_xid, type: String, desc: 'Identifier of the purchase, for example the subscription name.'
+          optional :trial, type: Boolean, desc: 'If `true`, the add-on purchase is a trial.'
         end
-        route_setting :authorization, permissions: :update_add_on_purchase, boundary_type: :instance
+        route_setting :authorization, permissions: :update_add_on_purchase, boundary_type: :instance,
+          assignable_when: [:admin]
         put ":id/subscription_add_on_purchase/:add_on_name" do
           result = ::GitlabSubscriptions::AddOnPurchases::UpdateService.new(
             @namespace,

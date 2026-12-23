@@ -10,15 +10,17 @@ module Gitlab
     # it always wins Organization context, even over an isolated anchor Organization naming a
     # different Organization. The anchor only decides Organization context once the User's own
     # home Organization doesn't already claim it.
+    #
+    # The user can be a callable, which defers the user lookup until the context is read.
     class DataContext
       def initialize(organization: nil, user: nil)
         @organization = organization
-        @user = user
+        @user_or_proc = user
       end
 
       def type
         return :organization if isolated_organization
-        return :user if @user.present?
+        return :user if user.present?
 
         :nil
       end
@@ -27,7 +29,7 @@ module Gitlab
       def context
         case type
         when :organization then isolated_organization
-        when :user then @user
+        when :user then user
         end
       end
 
@@ -39,13 +41,19 @@ module Gitlab
         @isolated_organization = home_organization || anchor_organization
       end
 
-      def home_organization
-        return unless @user
+      def user
+        return @user if defined?(@user)
 
-        # rubocop:disable Gitlab/AvoidUserOrganization -- DataContext is the canonical, deliberate
-        # place to resolve a User's home Organization against isolation, not a scattered call site.
-        organization_boundary(@user.organization)
-        # rubocop:enable Gitlab/AvoidUserOrganization
+        # Assigned first: the lookup can log, and logging reads the data context again.
+        @user = nil
+        @user = @user_or_proc.respond_to?(:call) ? @user_or_proc.call : @user_or_proc
+      end
+
+      def home_organization
+        return unless user
+
+        user_organization = ::Organizations::Organization.find_by_id_with_isolation_record(user.organization_id)
+        organization_boundary(user_organization)
       end
 
       def anchor_organization

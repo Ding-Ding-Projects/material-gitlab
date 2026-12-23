@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Use merge request reviews to discuss and improve code before it merges into your project.
 title: Merge request reviews
 ---
@@ -25,7 +25,7 @@ Reviewers can use any of these tools to review a merge request:
 - The GitLab interface.
 - Visual Studio Code, with the
   [GitLab for VS Code extension](../../../../editor_extensions/visual_studio_code/_index.md).
-- A terminal window, with the [GitLab CLI](../../../../editor_extensions/gitlab_cli/_index.md).
+- A terminal window, with the [GitLab CLI](https://docs.gitlab.com/cli/).
 
 Approvals are one of several merge checks that ensure your merge request merges only when it's truly
 ready. Depending on your project configuration, reviewers can also block a merge request
@@ -47,6 +47,7 @@ The right sidebar shows the list of reviewers, and (if they follow the review fl
 - {{< icon name="comment-lines" >}} Reviewed, requested changes, and
   [blocked this merge request](#prevent-merge-when-you-request-changes) until changes are made.
   This block [can be bypassed](#prevent-merge-when-you-request-changes).
+- {{< icon name="warning" >}} GitLab Duo Code Review failed to complete the review.
 
 <i class="fa-youtube-play" aria-hidden="true"></i>
 For an overview, see the [merge request review](https://www.youtube.com/watch?v=2MayfXKpU08&list=PLFGfElNsQthYDx0A_FaNNfUm9NHsK6zED&index=183) video.
@@ -153,13 +154,14 @@ them a notification email.
 
 - **Assign reviewers** drawer [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/185795) in GitLab 17.11 [with a feature flag](../../../../administration/feature_flags/_index.md) named `improved_review_experience`. Disabled by default.
 - **Assign reviewers** drawer [enabled by default](https://gitlab.com/gitlab-org/gitlab/-/issues/535461) in GitLab 18.1.
+- **Assign reviewers** drawer [generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/535461) in GitLab 18.2. Feature flag `improved_review_experience` removed.
 
 {{< /history >}}
 
 When reviewing a merge request, follow the review process instead of leaving individual
 comments. When you select **Start a review**, the **Reviewers** section of the right sidebar updates
 your status from **Awaiting review** ({{< icon name="dash-circle" >}}) to
-**Reviewer started review** ({{< icon name="comment-dots" >}})
+**Reviewer started review** ({{< icon name="comment-dots" >}}).
 
 To start your review of a merge request:
 
@@ -238,6 +240,10 @@ To read through and edit your review comments when you submit your review:
 1. Optional. Write a summary of your review. GitLab Premium and Ultimate users can select
    **Add summary** ({{< icon name="tanuki-ai" >}}) to create a summary for you. Include any
    quick actions you want performed.
+1. Select {{< ui text="Submit review" >}}.
+
+To submit your review later, select {{< ui text="Continue review" >}}.
+Your comments stay pending, and GitLab applies your selected outcome only when you submit your review.
 
 ### Discard your pending review
 
@@ -264,6 +270,7 @@ To do this:
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/430728) in GitLab 16.11 [with a feature flag](../../../../administration/feature_flags/_index.md) named `mr_reviewer_requests_changes`. Disabled by default.
 - Enabled by default [on GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/issues/451211) and [GitLab Self-Managed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/158226) in GitLab 17.2.
 - [Feature flag removed](https://gitlab.com/gitlab-org/gitlab/-/issues/451211) in GitLab 17.3.
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266699) in GitLab 19.6 to require permission to approve the merge request.
 
 {{< /history >}}
 
@@ -271,6 +278,9 @@ A reviewer [requesting changes](#submit-a-review) blocks a merge request from me
 When this happens, the merge request reports area shows the message
 **Change requests must be approved by the requesting user**. To unblock the merge request,
 the reviewer who requested changes should [re-review and approve](#re-request-a-review) the merge request.
+
+To request changes, you must have permission to approve the merge request.
+Otherwise, your review is submitted as a comment.
 
 ### Remove a change request
 
@@ -298,6 +308,12 @@ To remove your change request without submitting a new review:
 
 ### Bypass a request for changes
 
+{{< history >}}
+
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/work_items/646489) in GitLab 19.8 so that a later request for changes removes the bypass.
+
+{{< /history >}}
+
 If the user who requested changes is unavailable to re-review or approve,
 another user with permission to merge the merge request can override this check:
 
@@ -315,6 +331,10 @@ another user with permission to merge the merge request can override this check:
    author bypassed **Change requests must be approved by the requesting user**:
 
    ![This merge request contains a bypassed check, and should be merged with caution.](img/status_warning_v17_4.png)
+
+A bypass applies only to the requests for changes that exist when you select {{< ui text="mrWidget|Bypass" >}}.
+A later request for changes from any user, including GitLab Duo, removes the bypass
+and blocks the merge request again.
 
 ## Download merge request changes
 

@@ -20,6 +20,14 @@
       "minimum": 1,
       "description": "For bulk processing queues: the batch size or number of queued items to process at a time."
     },
+    "retry_queue_shard_count": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "description": "Number of shards of the code retry queue."
+    },
     "chunk_strategy": {
       "type": [
         "string",

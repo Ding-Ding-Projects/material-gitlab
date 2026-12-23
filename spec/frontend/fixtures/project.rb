@@ -19,7 +19,7 @@ RSpec.describe 'Project (GraphQL fixtures)', feature_category: :groups_and_proje
 
       subject { post_graphql(query, current_user: current_user, variables: { projectPath: project.full_path }) }
 
-      before do
+      before_all do
         project.add_developer(current_user)
       end
 
@@ -53,7 +53,7 @@ RSpec.describe 'Project (GraphQL fixtures)', feature_category: :groups_and_proje
 
       let(:query) { get_graphql_query_as_string(project_by_path_query_path) }
 
-      before do
+      before_all do
         project.add_developer(current_user)
       end
 

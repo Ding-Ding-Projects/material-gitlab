@@ -55,6 +55,46 @@ RSpec.describe 'getting a requirement list for a project', feature_category: :re
       expect(requirements_data[0]['node']['id']).to eq requirement.to_global_id.to_s
     end
 
+    context 'with a granular token' do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:query) do
+        graphql_query_for(:project, { full_path: project.full_path },
+          query_nodes(:requirements, 'id userPermissions { readRequirement }'))
+      end
+
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_project, :read_requirement]
+
+      it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+        let(:parent_data_path) { %i[project] }
+        let(:field_data_path) { %i[project requirements] }
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_requirement] do
+        let(:skipped_data_path) { [:project, :requirements, :nodes, 0, :user_permissions, :read_requirement] }
+      end
+
+      context 'when a granular token authorizes the project and its requirements' do
+        let(:pat) do
+          create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project),
+            permissions: [:read_project, :read_work_item])
+        end
+
+        it 'returns the requirements', :aggregate_failures do
+          request
+
+          expect(graphql_errors).to be_nil
+          expect(graphql_data_at(:project, :requirements, :nodes)).to contain_exactly(
+            'id' => requirement.to_global_id.to_s,
+            'userPermissions' => { 'readRequirement' => true }
+          )
+        end
+      end
+    end
+
     it 'returns cached rendered html fields from requirement issue' do
       post_graphql(query, current_user: current_user)
 
@@ -112,7 +152,7 @@ RSpec.describe 'getting a requirement list for a project', feature_category: :re
       end
     end
 
-    context 'query performance with test reports' do
+    context 'for query performance with test reports' do
       let_it_be(:test_report) { create(:test_report, requirement_issue: requirement.requirement_issue, state: "passed") }
 
       let(:fields) do
@@ -285,9 +325,12 @@ RSpec.describe 'getting a requirement list for a project', feature_category: :re
   end
 
   context 'when requirements feature is not available' do
+    before_all do
+      project.add_developer(current_user)
+    end
+
     before do
       stub_licensed_features(requirements: false)
-      project.add_developer(current_user)
     end
 
     it 'returns nil' do

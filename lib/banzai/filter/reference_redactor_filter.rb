@@ -9,10 +9,11 @@ module Banzai
     #
     class ReferenceRedactorFilter < HTML::Pipeline::Filter
       include Concerns::ContextAccessors
+      prepend Concerns::ReferenceScoping
 
       def call
         unless context[:skip_redaction]
-          redactor_context = RenderContext.new(project, current_user)
+          redactor_context = RenderContext.new(project, current_user, reference_resolver: reference_resolver)
 
           ReferenceRedactor.new(redactor_context).redact([doc])
         end

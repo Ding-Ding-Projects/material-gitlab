@@ -109,12 +109,12 @@ export default {
     </template>
 
     <template v-if="glSlots().description" #description>
-      <slot name="description"></slot>
+      <slot name="description" />
     </template>
 
     <gl-loading-icon v-if="!hasLoaded" size="sm" class="gl-m-5" />
     <template v-else>
-      <slot name="rules"></slot>
+      <slot name="rules" />
       <div v-if="checkShowResetButton" class="!gl-border-b !gl-border-b-gray-300 !gl-px-5 !gl-py-5">
         <div class="gl-flex">
           <gl-button
@@ -130,7 +130,7 @@ export default {
       </div>
     </template>
     <template v-if="glSlots().footer" #footer>
-      <slot name="footer"></slot>
+      <slot name="footer" />
     </template>
     <drawer-rule-create
       :is-mr-edit="isMrEdit"

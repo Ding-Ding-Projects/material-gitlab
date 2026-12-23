@@ -3,7 +3,9 @@
 require 'spec_helper'
 
 RSpec.describe BlobPresenter, feature_category: :source_code_management do
+  # rubocop:disable RSpec/FactoryBot/AvoidCreate -- needs a persisted project with a real Gitaly repository
   let_it_be(:project) { create(:project, :repository) }
+  # rubocop:enable RSpec/FactoryBot/AvoidCreate
   let_it_be(:user) { project.first_owner }
 
   let(:repository) { project.repository }
@@ -42,13 +44,13 @@ RSpec.describe BlobPresenter, feature_category: :source_code_management do
 
     it { expect(presenter.can_current_user_push_to_branch?).to be(true) }
 
-    context 'current_user is nil' do
+    context 'when current_user is nil' do
       let(:user) { nil }
 
       it { expect(presenter.can_current_user_push_to_branch?).to be(false) }
     end
 
-    context 'branch does not exist' do
+    context 'when branch does not exist' do
       let(:branch_exists) { false }
 
       it { expect(presenter.can_current_user_push_to_branch?).to be(false) }
@@ -71,7 +73,10 @@ RSpec.describe BlobPresenter, feature_category: :source_code_management do
         end
 
         describe '#edit_blob_path' do
-          it { expect(presenter.edit_blob_path).to eq("/#{project.full_path}/-/edit/#{ref}/#{path}?ref_type=#{ref_type}") }
+          it 'returns the edit path' do
+            expect(presenter.edit_blob_path)
+              .to eq("/#{project.full_path}/-/edit/#{ref}/#{path}?ref_type=#{ref_type}")
+          end
         end
 
         describe '#raw_path' do
@@ -79,11 +84,17 @@ RSpec.describe BlobPresenter, feature_category: :source_code_management do
         end
 
         describe '#replace_path' do
-          it { expect(presenter.replace_path).to eq("/#{project.full_path}/-/update/#{ref}/#{path}?ref_type=#{ref_type}") }
+          it 'returns the replace path' do
+            expect(presenter.replace_path)
+              .to eq("/#{project.full_path}/-/update/#{ref}/#{path}?ref_type=#{ref_type}")
+          end
         end
 
         describe '#history_path' do
-          it { expect(presenter.history_path).to eq("/#{project.full_path}/-/commits/#{ref}/#{path}?ref_type=#{ref_type}") }
+          it 'returns the history path' do
+            expect(presenter.history_path)
+              .to eq("/#{project.full_path}/-/commits/#{ref}/#{path}?ref_type=#{ref_type}")
+          end
         end
 
         describe '#blame_path' do
@@ -165,8 +176,10 @@ RSpec.describe BlobPresenter, feature_category: :source_code_management do
     it { expect(presenter.archived?).to eq(project.archived) }
 
     context 'with archived group' do
+      # rubocop:disable RSpec/FactoryBot/AvoidCreate -- a persisted project needs a persisted group
       let_it_be(:group) { create(:group).tap { |group| group.update!(archived: true) } }
       let_it_be(:project) { create(:project, :repository, group: group) }
+      # rubocop:enable RSpec/FactoryBot/AvoidCreate
 
       it 'returns true' do
         expect(presenter.archived?).to be_truthy
@@ -203,24 +216,26 @@ RSpec.describe BlobPresenter, feature_category: :source_code_management do
     end
   end
 
-  context 'Ona' do
+  context 'for Ona' do
     let(:gitpod_url) { "https://app.ona.com" }
     let(:gitpod_application_enabled) { true }
     let(:gitpod_user_enabled) { true }
 
     before do
       allow(user).to receive(:gitpod_enabled).and_return(gitpod_user_enabled)
-      allow(Gitlab::CurrentSettings).to receive(:gitpod_enabled).and_return(gitpod_application_enabled)
-      allow(Gitlab::CurrentSettings).to receive(:gitpod_url).and_return(gitpod_url)
+      allow(Gitlab::CurrentSettings).to receive_messages(
+        gitpod_enabled: gitpod_application_enabled,
+        gitpod_url: gitpod_url
+      )
     end
 
-    context 'Ona enabled for application and user' do
+    context 'when Ona is enabled for application and user' do
       describe '#gitpod_blob_url' do
         it { expect(presenter.gitpod_blob_url).to eq("#{gitpod_url}##{"http://localhost/#{project.full_path}/-/tree/#{ref}/#{path}"}") }
       end
     end
 
-    context 'Ona disabled at application level' do
+    context 'when Ona is disabled at application level' do
       let(:gitpod_application_enabled) { false }
 
       describe '#gitpod_blob_url' do
@@ -228,7 +243,7 @@ RSpec.describe BlobPresenter, feature_category: :source_code_management do
       end
     end
 
-    context 'Ona disabled at user level' do
+    context 'when Ona is disabled at user level' do
       let(:gitpod_user_enabled) { false }
 
       describe '#gitpod_blob_url' do
@@ -250,13 +265,19 @@ RSpec.describe BlobPresenter, feature_category: :source_code_management do
   end
 
   describe '#permalink_path' do
-    it { expect(presenter.permalink_path).to eq("/#{project.full_path}/-/blob/#{project.repository.commit(blob.commit_id).sha}/files/ruby/regex.rb") }
+    it 'returns the permalink path' do
+      expect(presenter.permalink_path)
+        .to eq("/#{project.full_path}/-/blob/#{project.repository.commit(blob.commit_id).sha}/files/ruby/regex.rb")
+    end
   end
 
-  context 'environment has been deployed' do
-    let(:external_url) { "https://some.environment" }
-    let(:environment) { create(:environment, project: project, external_url: external_url) }
-    let!(:deployment) { create(:deployment, :success, environment: environment, project: project, sha: blob.commit_id) }
+  context 'when environment has been deployed' do
+    let_it_be(:external_url) { "https://some.environment" }
+    let_it_be(:commit_id) { project.repository.blob_at('HEAD', 'files/ruby/regex.rb').commit_id }
+    # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the presenter queries the database for the latest deployment
+    let_it_be(:environment) { create(:environment, project: project, external_url: external_url) }
+    let_it_be(:deployment) { create(:deployment, :success, environment: environment, project: project, sha: commit_id) }
+    # rubocop:enable RSpec/FactoryBot/AvoidCreate
 
     before do
       allow(project).to receive(:public_path_for_source_path).with(path, blob.commit_id).and_return(path)
@@ -270,10 +291,15 @@ RSpec.describe BlobPresenter, feature_category: :source_code_management do
       it { expect(presenter.environment_external_url_for_route_map).to eq("#{external_url}/#{path}") }
     end
 
-    describe 'chooses the latest deployed environment for #environment_formatted_external_url and #environment_external_url_for_route_map' do
-      let(:another_external_url) { "https://another.environment" }
-      let(:another_environment) { create(:environment, project: project, external_url: another_external_url) }
-      let!(:another_deployment) { create(:deployment, :success, environment: another_environment, project: project, sha: blob.commit_id) }
+    describe 'chooses the latest deployed environment for ' \
+      '#environment_formatted_external_url and #environment_external_url_for_route_map' do
+      let_it_be(:another_external_url) { "https://another.environment" }
+      # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the presenter queries the database for the latest deployment
+      let_it_be(:another_environment) { create(:environment, project: project, external_url: another_external_url) }
+      let_it_be(:another_deployment) do
+        create(:deployment, :success, environment: another_environment, project: project, sha: commit_id)
+      end
+      # rubocop:enable RSpec/FactoryBot/AvoidCreate
 
       it { expect(presenter.environment_formatted_external_url).to eq("another.environment") }
       it { expect(presenter.environment_external_url_for_route_map).to eq("#{another_external_url}/#{path}") }
@@ -282,6 +308,38 @@ RSpec.describe BlobPresenter, feature_category: :source_code_management do
 
   describe '#code_owners' do
     it { expect(presenter.code_owners).to be_empty }
+  end
+
+  describe '#visible_auxiliary_viewer' do
+    subject(:viewer) { presenter.visible_auxiliary_viewer }
+
+    context 'when the blob has no auxiliary viewer' do
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the blob has an auxiliary viewer' do
+      let(:path) { 'LICENSE' }
+
+      it { is_expected.to be_a(BlobViewer::License) }
+
+      context 'when the viewer has a render error' do
+        before do
+          allow(project.repository).to receive(:license).and_return(nil)
+        end
+
+        it { is_expected.to be_nil }
+      end
+
+      context 'when the viewer is not visible to the current user' do
+        before do
+          allow_next_instance_of(BlobViewer::License) do |instance|
+            allow(instance).to receive(:visible_to?).with(user, anything).and_return(false)
+          end
+        end
+
+        it { is_expected.to be_nil }
+      end
+    end
   end
 
   describe '#ide_edit_path' do
@@ -297,7 +355,7 @@ RSpec.describe BlobPresenter, feature_category: :source_code_management do
       expect(query).to include('continue[to]' => presenter.edit_blob_path, 'namespace_key' => user.namespace_id.to_s)
     end
 
-    context 'current_user is nil' do
+    context 'when current_user is nil' do
       let(:user) { nil }
 
       it { expect(presenter.fork_and_edit_path).to be_nil }
@@ -313,7 +371,7 @@ RSpec.describe BlobPresenter, feature_category: :source_code_management do
       expect(query).to include('continue[to]' => presenter.ide_edit_path, 'namespace_key' => user.namespace_id.to_s)
     end
 
-    context 'current_user is nil' do
+    context 'when current_user is nil' do
       let(:user) { nil }
 
       it { expect(presenter.ide_fork_and_edit_path).to be_nil }
@@ -330,7 +388,7 @@ RSpec.describe BlobPresenter, feature_category: :source_code_management do
     it { expect(presenter.project_blob_path_root).to eq("/#{project.full_path}/-/blob/HEAD") }
   end
 
-  context 'given a Gitlab::Graphql::Representation::TreeEntry' do
+  context 'with a Gitlab::Graphql::Representation::TreeEntry' do
     let(:blob) { Gitlab::Graphql::Representation::TreeEntry.new(super(), repository) }
 
     describe '#web_url' do
@@ -346,18 +404,22 @@ RSpec.describe BlobPresenter, feature_category: :source_code_management do
     let(:git_blob) { blob.__getobj__ }
 
     it 'returns highlighted content' do
-      expect(Gitlab::Highlight).to receive(:highlight).with('files/ruby/regex.rb', git_blob.data, plain: nil, language: 'ruby', used_on: :blob, suppress_line_ids: nil)
+      expect(Gitlab::Highlight).to receive(:highlight).with(
+        'files/ruby/regex.rb', git_blob.data, plain: nil, language: 'ruby', used_on: :blob, suppress_line_ids: nil
+      )
 
       presenter.highlight
     end
 
     it 'returns plain content when :plain is true' do
-      expect(Gitlab::Highlight).to receive(:highlight).with('files/ruby/regex.rb', git_blob.data, plain: true, language: 'ruby', used_on: :blob, suppress_line_ids: nil)
+      expect(Gitlab::Highlight).to receive(:highlight).with(
+        'files/ruby/regex.rb', git_blob.data, plain: true, language: 'ruby', used_on: :blob, suppress_line_ids: nil
+      )
 
       presenter.highlight(plain: true)
     end
 
-    context '"to" param is present' do
+    context 'when "to" param is present' do
       before do
         allow(git_blob)
           .to receive(:data)
@@ -365,19 +427,23 @@ RSpec.describe BlobPresenter, feature_category: :source_code_management do
       end
 
       it 'returns limited highlighted content' do
-        expect(Gitlab::Highlight).to receive(:highlight).with('files/ruby/regex.rb', "line one\n", plain: nil, language: 'ruby', used_on: :blob, suppress_line_ids: nil)
+        expect(Gitlab::Highlight).to receive(:highlight).with(
+          'files/ruby/regex.rb', "line one\n", plain: nil, language: 'ruby', used_on: :blob, suppress_line_ids: nil
+        )
 
         presenter.highlight(to: 1)
       end
     end
 
-    context 'gitlab-language contains a match' do
+    context 'when gitlab-language contains a match' do
       before do
         allow(blob).to receive(:language_from_gitattributes).and_return('ruby')
       end
 
       it 'passes language to inner call' do
-        expect(Gitlab::Highlight).to receive(:highlight).with('files/ruby/regex.rb', git_blob.data, plain: nil, language: 'ruby', used_on: :blob, suppress_line_ids: nil)
+        expect(Gitlab::Highlight).to receive(:highlight).with(
+          'files/ruby/regex.rb', git_blob.data, plain: nil, language: 'ruby', used_on: :blob, suppress_line_ids: nil
+        )
 
         presenter.highlight
       end
@@ -385,7 +451,9 @@ RSpec.describe BlobPresenter, feature_category: :source_code_management do
 
     context 'when used_on param is present' do
       it 'returns highlighted content' do
-        expect(Gitlab::Highlight).to receive(:highlight).with('files/ruby/regex.rb', git_blob.data, plain: nil, language: 'ruby', used_on: :diff, suppress_line_ids: nil)
+        expect(Gitlab::Highlight).to receive(:highlight).with(
+          'files/ruby/regex.rb', git_blob.data, plain: nil, language: 'ruby', used_on: :diff, suppress_line_ids: nil
+        )
 
         presenter.highlight(used_on: :diff)
       end
@@ -398,7 +466,13 @@ RSpec.describe BlobPresenter, feature_category: :source_code_management do
     it 'returns trimmed content for longer line' do
       trimmed_lines = git_blob.data.split("\n").map { |line| line[0, 55] }.join("\n")
 
-      expect(Gitlab::Highlight).to receive(:highlight).with('files/ruby/regex.rb', "#{trimmed_lines}\n", plain: nil, language: 'ruby', context: { ellipsis_svg: "svg_icon", ellipsis_indexes: [21, 26, 49] })
+      expect(Gitlab::Highlight).to receive(:highlight).with(
+        'files/ruby/regex.rb',
+        "#{trimmed_lines}\n",
+        plain: nil,
+        language: 'ruby',
+        context: { ellipsis_svg: "svg_icon", ellipsis_indexes: [21, 26, 49] }
+      )
 
       presenter.highlight_and_trim(ellipsis_svg: "svg_icon", trim_length: 55)
     end
@@ -409,7 +483,7 @@ RSpec.describe BlobPresenter, feature_category: :source_code_management do
 
     it { is_expected.to eq('ruby') }
 
-    context 'gitlab-language contains a match' do
+    context 'when gitlab-language contains a match' do
       before do
         allow(blob).to receive(:language_from_gitattributes).and_return('cpp')
       end
@@ -421,6 +495,19 @@ RSpec.describe BlobPresenter, feature_category: :source_code_management do
       let(:blob) { repository.blob_at('HEAD', 'Gemfile.zip') }
 
       it { is_expected.to be_nil }
+    end
+
+    context 'when blob is a GeoJSON file' do
+      # rubocop:disable RSpec/FactoryBot/AvoidCreate -- needs a persisted project with a real Gitaly repository
+      let_it_be(:geojson_project) do
+        create(:project, :custom_repo, files: { 'map.geojson' => '{"type":"FeatureCollection","features":[]}' })
+      end
+      # rubocop:enable RSpec/FactoryBot/AvoidCreate
+
+      let(:repository) { geojson_project.repository }
+      let(:blob) { repository.blob_at(geojson_project.default_branch_or_main, 'map.geojson') }
+
+      it { is_expected.to eq('json') }
     end
   end
 
@@ -480,7 +567,8 @@ RSpec.describe BlobPresenter, feature_category: :source_code_management do
 
       it 'returns highlighted syntax content' do
         expect(presenter.plain_data)
-          .to include '<span id="LC1" class="line" data-lang="ruby"><span class="k">module</span> <span class="nn">Gitlab</span>'
+          .to include '<span id="LC1" class="line" data-lang="ruby">' \
+            '<span class="k">module</span> <span class="nn">Gitlab</span>'
       end
     end
 
@@ -488,7 +576,22 @@ RSpec.describe BlobPresenter, feature_category: :source_code_management do
       let(:file) { 'LICENSE' }
 
       it 'returns plain text highlighted content' do
-        expect(presenter.plain_data).to include('<span id="LC1" class="line" data-lang="plaintext">The MIT License (MIT)</span>')
+        expect(presenter.plain_data)
+          .to include('<span id="LC1" class="line" data-lang="plaintext">The MIT License (MIT)</span>')
+      end
+
+      context 'when highlighting times out' do
+        before do
+          allow(Gitlab::RenderTimeout).to receive(:timeout).and_raise(Timeout::Error)
+          allow(Gitlab::ErrorTracking).to receive(:log_exception)
+        end
+
+        it 'refuses to render rather than returning the blob' do
+          message = _('This file could not be displayed because it took too long to render.')
+
+          expect(presenter.plain_data)
+            .to eq(%(<span id="LC1" class="line" data-lang="plaintext">#{message}</span>))
+        end
       end
     end
   end

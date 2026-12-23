@@ -47,7 +47,7 @@ module Ci
       # @return [Hash<String, Time>] Hash of status => timestamp pairs, empty hash if no data
       def read
         with_redis do |redis|
-          Gitlab::Json.parse(redis.get(key))
+          Gitlab::Json.safe_parse(redis.get(key))
                       .to_h
                       .transform_values { |timestamp| Time.iso8601(timestamp) }
         end

@@ -13,6 +13,20 @@ import {
 import { savedViewFiltersObject, savedViewFilterTokens } from '../mock_data';
 
 describe('getFilterTokens', () => {
+  it('keeps the URL param order of mixed custom field and regular filters', () => {
+    const tokens = getFilterTokens(
+      '?custom-field[2]=8&state=opened&type[]=1&custom-field[1]=5&unknown=x&type[]=2',
+      { hasCustomFieldsFeature: true, convertTypeTokens: true },
+    );
+
+    expect(tokens).toEqual([
+      { type: 'custom-field[2]', value: { data: '8', operator: '=' } },
+      { type: 'type', value: { data: '1', operator: '||' } },
+      { type: 'custom-field[1]', value: { data: '5', operator: '=' } },
+      { type: 'type', value: { data: '2', operator: '||' } },
+    ]);
+  });
+
   it('parses URL search params into filter tokens', () => {
     const locationSearch = '?state=opened';
     const tokens = getFilterTokens(locationSearch, { includeStateToken: true });
@@ -24,61 +38,103 @@ describe('getFilterTokens', () => {
     });
   });
 
-  it('excludes state token when includeStateToken is false', () => {
-    const locationSearch = '?type=issue&state=opened';
-    const tokens = getFilterTokens(locationSearch, { includeStateToken: false });
+  describe('when includeStateToken is false', () => {
+    let tokens;
 
-    expect(tokens.find((t) => t.type === TOKEN_TYPE_STATE)).toBeUndefined();
+    beforeEach(() => {
+      const locationSearch = '?type=issue&state=opened';
+      tokens = getFilterTokens(locationSearch, { includeStateToken: false });
+    });
+
+    it('excludes state token', () => {
+      expect(tokens.find((t) => t.type === TOKEN_TYPE_STATE)).toBeUndefined();
+    });
   });
 
-  it('handles custom fields when feature is enabled', () => {
-    const locationSearch = '?custom-field[123]=456';
-    const tokens = getFilterTokens(locationSearch, { hasCustomFieldsFeature: true });
+  describe('when feature is not enabled', () => {
+    it('ignores custom fields', () => {
+      expect(getFilterTokens('?custom-field[1]=5')).toEqual([]);
+    });
+  });
 
-    expect(tokens).toHaveLength(1);
-    expect(tokens[0]).toMatchObject({
-      type: 'custom-field[123]',
-      value: { data: '456', operator: '=' },
+  describe('when feature is enabled', () => {
+    let tokens;
+
+    beforeEach(() => {
+      const locationSearch = '?custom-field[123]=456';
+      tokens = getFilterTokens(locationSearch, { hasCustomFieldsFeature: true });
+    });
+
+    it('handles custom fields', () => {
+      expect(tokens).toHaveLength(1);
+      expect(tokens[0]).toMatchObject({
+        type: 'custom-field[123]',
+        value: { data: '456', operator: '=' },
+      });
     });
   });
 });
 
 describe('convertToApiParams', () => {
-  it('ignores custom field tokens when feature is not enabled', () => {
-    const filterTokens = [{ type: 'custom-field[123]', value: { data: '456', operator: '=' } }];
-    const params = convertToApiParams(filterTokens);
+  describe('when feature is not enabled', () => {
+    let params;
 
-    expect(params).toEqual({});
+    beforeEach(() => {
+      const filterTokens = [{ type: 'custom-field[123]', value: { data: '456', operator: '=' } }];
+      params = convertToApiParams(filterTokens);
+    });
+
+    it('ignores custom field tokens', () => {
+      expect(params).toEqual({});
+    });
   });
 
-  it('handles custom field tokens when feature is enabled', () => {
-    const filterTokens = [{ type: 'custom-field[123]', value: { data: '456', operator: '=' } }];
-    const params = convertToApiParams(filterTokens, { hasCustomFieldsFeature: true });
+  describe('when feature is enabled', () => {
+    let params;
 
-    expect(params).toEqual({
-      customField: [
-        {
-          customFieldId: 'gid://gitlab/Issuables::CustomField/123',
-          selectedOptionIds: ['gid://gitlab/Issuables::CustomFieldSelectOption/456'],
-        },
-      ],
+    beforeEach(() => {
+      const filterTokens = [{ type: 'custom-field[123]', value: { data: '456', operator: '=' } }];
+      params = convertToApiParams(filterTokens, { hasCustomFieldsFeature: true });
+    });
+
+    it('handles custom field tokens', () => {
+      expect(params).toEqual({
+        customField: [
+          {
+            customFieldId: 'gid://gitlab/Issuables::CustomField/123',
+            selectedOptionIds: ['gid://gitlab/Issuables::CustomFieldSelectOption/456'],
+          },
+        ],
+      });
     });
   });
 });
 
 describe('convertToUrlParams', () => {
-  it('ignores custom field tokens when option not passed', () => {
-    const filterTokens = [{ type: 'custom-field[123]', value: { data: '456', operator: '=' } }];
-    const params = convertToUrlParams(filterTokens);
+  describe('when option not passed', () => {
+    let params;
 
-    expect(params).toEqual({});
+    beforeEach(() => {
+      const filterTokens = [{ type: 'custom-field[123]', value: { data: '456', operator: '=' } }];
+      params = convertToUrlParams(filterTokens);
+    });
+
+    it('ignores custom field tokens', () => {
+      expect(params).toEqual({});
+    });
   });
 
-  it('handles custom field tokens when option passed', () => {
-    const filterTokens = [{ type: 'custom-field[123]', value: { data: '456', operator: '=' } }];
-    const params = convertToUrlParams(filterTokens, { hasCustomFieldsFeature: true });
+  describe('when option passed', () => {
+    let params;
 
-    expect(params['custom-field[123]']).toEqual('456');
+    beforeEach(() => {
+      const filterTokens = [{ type: 'custom-field[123]', value: { data: '456', operator: '=' } }];
+      params = convertToUrlParams(filterTokens, { hasCustomFieldsFeature: true });
+    });
+
+    it('handles custom field tokens', () => {
+      expect(params['custom-field[123]']).toEqual('456');
+    });
   });
 });
 
@@ -158,31 +214,36 @@ describe('mergeDuplicatedCustomFieldTokens', () => {
     });
   });
 
-  it('removes duplicate values when merging', () => {
-    const tokens = [
-      {
-        type: 'custom-field[1]',
-        value: { data: 'option1', operator: OPERATOR_IS },
-      },
-      {
-        type: 'custom-field[1]',
-        value: { data: 'option1', operator: OPERATOR_IS },
-      },
-      {
-        type: 'custom-field[1]',
-        value: { data: 'option2', operator: OPERATOR_IS },
-      },
-    ];
+  describe('when merging', () => {
+    let result;
 
-    const result = mergeDuplicatedCustomFieldTokens(tokens);
+    beforeEach(() => {
+      const tokens = [
+        {
+          type: 'custom-field[1]',
+          value: { data: 'option1', operator: OPERATOR_IS },
+        },
+        {
+          type: 'custom-field[1]',
+          value: { data: 'option1', operator: OPERATOR_IS },
+        },
+        {
+          type: 'custom-field[1]',
+          value: { data: 'option2', operator: OPERATOR_IS },
+        },
+      ];
+      result = mergeDuplicatedCustomFieldTokens(tokens);
+    });
 
-    expect(result).toHaveLength(1);
-    expect(result[0]).toEqual({
-      type: 'custom-field[1]',
-      value: {
-        data: ['option1', 'option2'],
-        operator: OPERATOR_IS,
-      },
+    it('removes duplicate values', () => {
+      expect(result).toHaveLength(1);
+      expect(result[0]).toEqual({
+        type: 'custom-field[1]',
+        value: {
+          data: ['option1', 'option2'],
+          operator: OPERATOR_IS,
+        },
+      });
     });
   });
 

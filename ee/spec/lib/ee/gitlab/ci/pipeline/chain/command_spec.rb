@@ -45,6 +45,40 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Command, feature_category: :continuo
     end
   end
 
+  describe '#allocate_pipeline_iid?' do
+    subject { command.allocate_pipeline_iid? }
+
+    let(:command) do
+      described_class.new(dry_run: dry_run, pipeline_policy_context: pipeline_policy_context,
+        origin_ref: project.default_branch_or_main)
+    end
+
+    let(:dry_run) { false }
+    let(:creating_policy_pipeline) { false }
+    let(:pipeline_policy_context) do
+      instance_double(Gitlab::Ci::Pipeline::ExecutionPolicies::PipelineContext,
+        pipeline_execution_context: instance_double(
+          Gitlab::Ci::Pipeline::PipelineExecutionPolicies::PipelineContext,
+          creating_policy_pipeline?: creating_policy_pipeline
+        )
+      )
+    end
+
+    it { is_expected.to be(true) }
+
+    context 'when dry_run is true' do
+      let(:dry_run) { true }
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when creating_policy_pipeline? is true' do
+      let(:creating_policy_pipeline) { true }
+
+      it { is_expected.to be(true) }
+    end
+  end
+
   describe '#increment_duplicate_job_name_errors_counter' do
     let(:command) { described_class.new }
     let(:suffix_strategy) { 'never' }
@@ -78,6 +112,26 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Command, feature_category: :continuo
 
     it 'delegates eligible? to the eligibility service' do
       expect(context).to respond_to(:eligible?)
+    end
+  end
+
+  describe '#pipeline_policy_context' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:dry_run, :linting, :lint_or_dry_run) do
+      false | false | false
+      true  | false | true
+      false | true  | true
+    end
+
+    with_them do
+      it 'builds the context as lint_or_dry_run for dry runs and linting' do
+        expect(Gitlab::Ci::Pipeline::ExecutionPolicies::PipelineContext)
+          .to receive(:new).with(hash_including(lint_or_dry_run: lint_or_dry_run))
+
+        described_class.new(project: project, origin_ref: 'master', dry_run: dry_run, linting: linting)
+          .pipeline_policy_context
+      end
     end
   end
 end

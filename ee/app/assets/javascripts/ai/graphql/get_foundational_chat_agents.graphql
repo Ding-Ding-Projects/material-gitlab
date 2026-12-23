@@ -1,3 +1,4 @@
+# @feature_category: web_chat
 query getFoundationalChatAgents($projectId: ProjectID, $namespaceId: NamespaceID) {
   aiFoundationalChatAgents(projectId: $projectId, namespaceId: $namespaceId) {
     nodes {
@@ -8,12 +9,12 @@ query getFoundationalChatAgents($projectId: ProjectID, $namespaceId: NamespaceID
       referenceWithVersion
       version
       avatarUrl
-      selectableInChat @gl_introduced(version: "18.11.0")
+      selectableInChat
       tools {
         id
         name
       }
-      flowConfig @gl_introduced(version: "19.2.0") {
+      flowConfig {
         flowConfigId
         flowConfigSchemaVersion
         flowVersion

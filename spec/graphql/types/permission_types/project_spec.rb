@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Types::PermissionTypes::Project do
   include GraphqlHelpers
 
-  it do
+  it 'exposes a field for each expected project permission' do
     expected_permissions = [
       :change_namespace, :change_visibility_level, :rename_project,
       :remove_project, :archive_project, :remove_fork_project,
@@ -26,6 +26,35 @@ RSpec.describe Types::PermissionTypes::Project do
 
     expected_permissions.each do |permission|
       expect(described_class).to have_graphql_field(permission)
+    end
+  end
+
+  describe '#destroy_wiki' do
+    let_it_be(:project) { create(:project) }
+    let_it_be(:owner) { create(:user, owner_of: project) }
+
+    it 'is false even for an owner' do
+      expect(resolve_field(:destroy_wiki, project, current_user: owner)).to be(false)
+    end
+  end
+
+  describe '#destroy_design' do
+    include DesignManagementTestHelpers
+
+    let_it_be(:project) { create(:project) }
+    let_it_be(:reporter) { create(:user, reporter_of: project) }
+    let_it_be(:guest) { create(:user, guest_of: project) }
+
+    before do
+      enable_design_management
+    end
+
+    it 'resolves from delete_design' do
+      expect(resolve_field(:destroy_design, project, current_user: reporter)).to be(true)
+    end
+
+    it 'is false for a user without delete_design' do
+      expect(resolve_field(:destroy_design, project, current_user: guest)).to be(false)
     end
   end
 
@@ -55,6 +84,15 @@ RSpec.describe Types::PermissionTypes::Project do
     end
   end
 
+  describe '#destroy_pages' do
+    let_it_be(:owner) { create(:user) }
+    let_it_be(:project) { create(:project, owners: owner) }
+
+    subject { resolve_field(:destroy_pages, project, current_user: owner) }
+
+    it { is_expected.to be(false) }
+  end
+
   describe '#can_leave' do
     let(:project) { nil }
     let(:current_user) { nil }
@@ -82,6 +120,22 @@ RSpec.describe Types::PermissionTypes::Project do
         let(:project) { create(:project, namespace: user.namespace) }
 
         it { is_expected.to be(false) }
+      end
+
+      context 'when the object is a project member' do
+        subject { resolve_field(:can_leave, member, current_user: current_user) }
+
+        context 'when it is the user membership of a group project' do
+          let_it_be(:member) { create(:project, :in_group, developers: user).member(user) }
+
+          it { is_expected.to be(true) }
+        end
+
+        context 'when it is the user membership of a personal project' do
+          let_it_be(:member) { create(:project, namespace: user.namespace).member(user) }
+
+          it { is_expected.to be(false) }
+        end
       end
     end
 

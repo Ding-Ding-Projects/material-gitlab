@@ -20,14 +20,13 @@ RSpec.describe IssuableCollections do
 
     controller = klass.new
 
-    allow(controller).to receive(:params).and_return(ActionController::Parameters.new(params))
-    allow(controller).to receive(:current_user).and_return(user)
+    allow(controller).to receive_messages(params: ActionController::Parameters.new(params), current_user: user)
 
     controller
   end
 
   describe '#page_count_for_relation' do
-    let(:relation) { double(:relation, limit_value: 20) }
+    let(:relation) { instance_double(ActiveRecord::Relation, limit_value: 20) }
 
     context 'row count is known' do
       let(:params) { { state: 'opened' } }
@@ -61,8 +60,7 @@ RSpec.describe IssuableCollections do
 
   describe '#finder_options' do
     before do
-      allow(controller).to receive(:cookies).and_return({})
-      allow(controller).to receive(:current_user).and_return(nil)
+      allow(controller).to receive_messages(cookies: {}, current_user: nil)
     end
 
     subject { controller.send(:finder_options).to_h }
@@ -140,6 +138,22 @@ RSpec.describe IssuableCollections do
           'iids' => '5',
           'search' => nil
         })
+      end
+
+      it 'clears the search param in place so the search box does not redisplay the iid' do
+        controller.send(:finder_options)
+
+        expect(controller.params[:search]).to be_nil
+      end
+    end
+
+    context 'when the state param is blank' do
+      let(:params) { { scope: 'all' } }
+
+      it 'defaults the state param in place so shared/issuable/_nav marks the tab active' do
+        controller.send(:finder_options)
+
+        expect(controller.params[:state]).to eq('opened')
       end
     end
   end

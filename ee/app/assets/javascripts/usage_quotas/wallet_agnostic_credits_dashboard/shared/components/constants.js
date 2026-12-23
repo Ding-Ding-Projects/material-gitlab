@@ -53,3 +53,6 @@ export const CUSTOM = {
   value: 'custom',
   text: s__('DateRangeFilter|Custom'),
 };
+
+// reflects limit in ee/app/graphql/resolvers/gitlab_subscriptions/subscription_usage_resolver.rb
+export const MAX_DATE_RANGE_IN_DAYS = 366;

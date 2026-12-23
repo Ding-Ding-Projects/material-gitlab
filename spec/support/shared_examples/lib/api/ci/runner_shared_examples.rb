@@ -13,7 +13,7 @@ RSpec.shared_examples 'API::CI::Runner application context metadata' do |api_rou
         'meta.caller_id' => api_route,
         'meta.user' => job.user.username,
         'meta.project' => job.project.full_path,
-        'meta.root_namespace' => job.project.full_path_components.first
+        'meta.root_namespace' => job.project.root_ancestor.path
       }
 
       expect(context.to_h).to include(expected_context)

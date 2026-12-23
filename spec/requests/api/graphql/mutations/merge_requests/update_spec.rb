@@ -40,6 +40,118 @@ RSpec.describe 'Update of an existing merge request', feature_category: :code_re
       let(:mutation_name) { 'mergeRequestUpdate' }
     end
 
+    it_behaves_like 'an update mutation checking lockVersion' do
+      let(:issuable) { merge_request }
+      let(:mutation_name) { :merge_request_update }
+      let(:object_field) { 'mergeRequest' }
+      let(:base_input) { input }
+      let(:update_service_class) { MergeRequests::UpdateService }
+      let(:conflict_message) do
+        'Someone edited this merge request at the same time you did. Read it again and reapply your changes.'
+      end
+
+      def description_input(description)
+        { 'description' => description }
+      end
+    end
+
+    context 'when a description quick action adds labels past the merge request labels limit' do
+      let(:extra_params) { { description: "/label ~one ~two" } }
+      let(:mutation) { graphql_mutation(:merge_request_update, input_params, 'mergeRequest { id } errors') }
+
+      before do
+        stub_const('Issuable::MAX_NUMBER_OF_LABELS', 1)
+        create(:label, project: project, title: 'one')
+        create(:label, project: project, title: 'two')
+      end
+
+      it 'returns the error in the mutation errors without adding the labels', :aggregate_failures do
+        post_graphql_mutation(mutation, current_user: current_user)
+
+        expect(graphql_errors).to be_nil
+        expect(mutation_response['errors']).to eq(['Cannot add more than 1 labels to a merge request.'])
+        expect(merge_request.reload.labels).to be_empty
+      end
+    end
+
+    context 'when clearing merge schedule fields', :freeze_time do
+      let(:scheduled_start) { 1.day.from_now }
+      let(:scheduled_end) { scheduled_start + 1.hour }
+      let(:mutation) do
+        graphql_mutation(:merge_request_update, input_params, 'mergeRequest { mergeAfter mergeBefore } errors')
+      end
+
+      before do
+        merge_request.create_merge_schedule!(merge_after: scheduled_start, merge_before: scheduled_end)
+      end
+
+      context 'when only the end time is null' do
+        let(:extra_params) { { merge_before: nil } }
+
+        it 'clears the end time and preserves the start time', :aggregate_failures do
+          post_graphql_mutation(mutation, current_user: current_user)
+
+          expect(graphql_errors).to be_nil
+          expect(mutation_response['errors']).to be_empty
+          expect(merge_request.reload.merge_schedule).to have_attributes(
+            merge_after: scheduled_start, merge_before: nil)
+          expect(mutation_response['mergeRequest']['mergeBefore']).to be_nil
+        end
+      end
+
+      context 'when moving the start past the old end time and clearing the end time' do
+        let(:extra_params) { { merge_after: scheduled_end + 1.hour, merge_before: nil } }
+
+        it 'saves the later start time without an end time', :aggregate_failures do
+          post_graphql_mutation(mutation, current_user: current_user)
+
+          expect(graphql_errors).to be_nil
+          expect(mutation_response['errors']).to be_empty
+          expect(merge_request.reload.merge_schedule).to have_attributes(
+            merge_after: scheduled_end + 1.hour, merge_before: nil)
+        end
+      end
+
+      context 'when both times are null' do
+        let(:extra_params) { { merge_after: nil, merge_before: nil } }
+
+        it 'removes the schedule', :aggregate_failures do
+          post_graphql_mutation(mutation, current_user: current_user)
+
+          expect(graphql_errors).to be_nil
+          expect(mutation_response['errors']).to be_empty
+          expect(merge_request.reload.merge_schedule).to be_nil
+        end
+      end
+
+      context 'when schedule arguments are omitted' do
+        let(:extra_params) { { title: 'Updated title' } }
+
+        it 'preserves the schedule', :aggregate_failures do
+          post_graphql_mutation(mutation, current_user: current_user)
+
+          expect(graphql_errors).to be_nil
+          expect(mutation_response['errors']).to be_empty
+          expect(merge_request.reload).to have_attributes(title: 'Updated title')
+          expect(merge_request.merge_schedule).to have_attributes(
+            merge_after: scheduled_start, merge_before: scheduled_end)
+        end
+      end
+
+      context 'when the start time is null but the end time is retained' do
+        let(:extra_params) { { merge_after: nil } }
+
+        it 'returns a validation error and preserves the stored schedule', :aggregate_failures do
+          post_graphql_mutation(mutation, current_user: current_user)
+
+          expect(graphql_errors).to be_nil
+          expect(mutation_response['errors']).to include("Merge schedule merge after can't be blank")
+          expect(merge_request.reload.merge_schedule).to have_attributes(
+            merge_after: scheduled_start, merge_before: scheduled_end)
+        end
+      end
+    end
+
     context 'when updating the description' do
       context 'when the description uses the work item closing pattern', :sidekiq_inline do
         let(:work_item) { create(:work_item, :task, project: project) }
@@ -48,7 +160,7 @@ RSpec.describe 'Update of an existing merge request', feature_category: :code_re
         it 'creates a merge request closing issue record' do
           expect do
             post_graphql_mutation(mutation, current_user: current_user)
-          end.to change { MergeRequestsClosingIssues.count }.by(1)
+          end.to change { MergeRequestIssue.count }.by(1)
         end
       end
     end
@@ -72,18 +184,6 @@ RSpec.describe 'Update of an existing merge request', feature_category: :code_re
         expect(mutation_response['mergeRequest']['state']).to eq('closed')
         expect(mutation_response['errors'])
           .to include('Cannot reopen this merge request because the source or target branch no longer exists.')
-      end
-
-      context 'when the prevent_reopen_merge_request_without_branch feature flag is disabled' do
-        before do
-          stub_feature_flags(prevent_reopen_merge_request_without_branch: false)
-        end
-
-        it 'reopens the merge request' do
-          post_graphql_mutation(mutation, current_user: current_user)
-
-          expect(mutation_response['mergeRequest']['state']).to eq('opened')
-        end
       end
     end
 

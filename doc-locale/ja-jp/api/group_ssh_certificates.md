@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: グループSSH証明書API
 ---
 
@@ -34,7 +34,7 @@ title: グループSSH証明書API
 GET /groups/:id/ssh_certificates
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性  | 型   | 必須 | 説明          |
 | ---------- | ------ | -------- |----------------------|
@@ -76,7 +76,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 POST /groups/:id/ssh_certificates
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型       | 必須 | 説明                           |
 |-----------|------------| -------- |---------------------------------------|
@@ -111,7 +111,7 @@ curl --request POST \
 DELETE /groups/:id/ssh_certificates/:id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型    | 必須 | 説明                   |
 |-----------|---------| -------- |-------------------------------|

@@ -4,13 +4,15 @@ import { MOCK_REPLICABLE_CLASS } from '../mock_data';
 
 describe('buildReplicableTypeQuery', () => {
   describe('query fields', () => {
-    it.each([true, false])('shows correct fields when verification=%s', (verificationEnabled) => {
-      const query = buildReplicableTypeQuery({
-        graphqlFieldName: MOCK_REPLICABLE_CLASS.graphqlFieldName,
-        graphqlRegistryIdType: MOCK_REPLICABLE_CLASS.graphqlRegistryIdType,
-        verificationEnabled,
+    describe.each([true, false])('when verification=%s', (verificationEnabled) => {
+      it('shows correct fields', () => {
+        const query = buildReplicableTypeQuery({
+          graphqlFieldName: MOCK_REPLICABLE_CLASS.graphqlFieldName,
+          graphqlRegistryIdType: MOCK_REPLICABLE_CLASS.graphqlRegistryIdType,
+          verificationEnabled,
+        });
+        expect(print(query)).toMatchSnapshot();
       });
-      expect(print(query)).toMatchSnapshot();
     });
   });
 });

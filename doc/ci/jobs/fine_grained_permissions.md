@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authorization
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Fine-grained permissions for CI/CD job tokens
 ---
 
@@ -48,15 +48,15 @@ resources are available to these groups and projects.
 
 To add fine-grained permissions to groups or projects on the job token allowlist:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. Select **Settings** > **CI/CD**.
-1. Expand **Job token permissions**.
-1. In the **CI/CD job token allowlist** section, select **Add**.
-1. From the dropdown list, select **Group or project**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. Select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="Job token permissions" >}}.
+1. In the {{< ui text="CICD|CI/CD job token allowlist" >}} section, select {{< ui text="Add" >}}.
+1. From the dropdown list, select {{< ui text="Group or project" >}}.
 1. Enter the path to an existing group or project.
-1. Select **Fine-grained permissions**.
+1. Select {{< ui text="JobToken|Fine-grained permissions" >}}.
 1. Grant permissions to any [available API endpoints](#available-api-endpoints).
-1. Select **Add**.
+1. Select {{< ui text="Add" >}}.
 
 GitLab adds the group or project to the job token allowlist with the specified permissions. The group or project can now
 access any allowed resources in the current project.
@@ -107,8 +107,8 @@ CI/CD job tokens can access the following REST API endpoints:
 | ---------- | ------------ | --------------- | ----- |
 | Download a specific file from artifacts archive | `GET /projects/:id/jobs/:job_id/artifacts/*artifact_path` | `READ_JOBS` | Read |
 | Download a specific file from artifacts archive from a ref | `GET /projects/:id/jobs/artifacts/:ref_name/raw/*artifact_path` | `READ_JOBS` | Read |
+| Download an artifact from a job | `GET /projects/:id/jobs/:job_id/artifacts` | `READ_JOBS` | Read |
 | Download job artifacts | `GET /jobs/:id/artifacts` | `READ_JOBS` | Read |
-| Download the artifacts archive from a job | `GET /projects/:id/jobs/:job_id/artifacts` | `READ_JOBS` | Read |
 | List all files in an artifacts archive | `GET /projects/:id/jobs/:job_id/artifacts/tree` | `READ_JOBS` | Read |
 | List all jobs by pipeline | `GET /projects/:id/pipelines/:pipeline_id/jobs` | `READ_JOBS` | Read |
 | List all jobs for a project | `GET /projects/:id/jobs` | `READ_JOBS` | Read |
@@ -128,7 +128,6 @@ CI/CD job tokens can access the following REST API endpoints:
 | Permission | API endpoint | Permission name | Scope |
 | ---------- | ------------ | --------------- | ----- |
 | Composer package endpoint to download a package archive | `GET /projects/:id/packages/composer/archives/*package_name` | `READ_PACKAGES` | Read |
-| Download a forwarded (proxied) PyPI package file | `GET /projects/:id/packages/pypi/forward/:package_name/*upstream_path` | `READ_PACKAGES` | Read |
 | Download a package file | `GET /projects/:id/packages/:package_id/package_files/:package_file_id/download` | `READ_PACKAGES` | Read |
 | Download module file | `GET /projects/:id/packages/go/*module_name/@v/:module_version.mod` | `READ_PACKAGES` | Read |
 | Download module source | `GET /projects/:id/packages/go/*module_name/@v/:module_version.zip` | `READ_PACKAGES` | Read |
@@ -258,6 +257,7 @@ CI/CD job tokens can access the following REST API endpoints:
 | ---------- | ------------ | --------------- | ----- |
 | List all merge requests associated with a commit | `GET /projects/:id/repository/commits/:sha/merge_requests` | `READ_REPOSITORIES` | Read |
 | List all project repository tags | `GET /projects/:id/repository/tags` | `READ_REPOSITORIES` | Read |
+| List all references a commit is pushed to | `GET /projects/:id/repository/commits/:sha/refs` | `READ_REPOSITORIES` | Read |
 | List all repository branches | `GET /projects/:id/repository/branches` | `READ_REPOSITORIES` | Read |
 | Retrieve a commit | `GET /projects/:id/repository/commits/:sha` | `READ_REPOSITORIES` | Read |
 | Retrieve a raw file from a repository | `GET /projects/:id/repository/files/:file_path/raw` | `READ_REPOSITORIES` | Read |
@@ -290,12 +290,15 @@ CI/CD job tokens can access the following REST API endpoints:
 
 | Permission | API endpoint | Permission name | Scope |
 | ---------- | ------------ | --------------- | ----- |
+| Get a work item in a project. | `GET /projects/:id/-/work_items/:work_item_iid` | `READ_WORK_ITEMS` | Read |
 | List all project issues | `GET /projects/:id/issues` | `READ_WORK_ITEMS` | Read |
+| List work items in a project. | `GET /projects/:id/-/work_items` | `READ_WORK_ITEMS` | Read |
 | Retrieve a project issue | `GET /projects/:id/issues/:issue_iid` | `READ_WORK_ITEMS` | Read |
 
-## Unavailable API endpoints
+## Endpoints without fine-grained permissions
 
-CI/CD job tokens cannot access the following endpoints:
+The following endpoints do not have fine-grained permissions. CI/CD job tokens can always access
+these endpoints, and the permissions on an allowlist entry do not restrict that access:
 
 | Permission | API endpoint |
 | ---------- | ------------ |
@@ -317,6 +320,7 @@ CI/CD job tokens cannot access the following endpoints:
 | Retrieve an authentication token | `GET /packages/conan/v1/users/authenticate` |
 | Verify authentication credentials | `GET /packages/conan/v1/users/check_credentials` |
 | NPM registry metadata endpoint | `GET /packages/npm/*package_name` |
+| Retrieve status of Dependency Firewall for a project | `GET /projects/:id/dependency_firewall/enablement` |
 | Search for a Conan package | `GET /projects/:id/packages/conan/v1/conans/search` |
 | Verify availability of a Conan repository | `GET /projects/:id/packages/conan/v1/ping` |
 | Retrieve an authentication token | `GET /projects/:id/packages/conan/v1/users/authenticate` |
@@ -328,4 +332,8 @@ CI/CD job tokens cannot access the following endpoints:
 | List all registry repository tags for a project | `GET /projects/:id/registry/repositories/:repository_id/tags` |
 | Retrieve details of a registry repository tag | `GET /projects/:id/registry/repositories/:repository_id/tags/:tag_name` |
 | Transition a DAST site validation to a new state | `POST /internal/dast/site_validations/:id/transition` |
+| Initialize test balancing for a parallel job | `POST /job/test_balancing/initialize` |
+| Request the next batch of test splits for a parallel job | `POST /job/test_balancing/request` |
+| Evaluate a package against Dependency Firewall policies for a project | `POST /projects/:id/dependency_firewall/evaluate` |
+| Evaluate packages restored from the CI cache against Dependency Firewall policies | `POST /projects/:id/dependency_firewall/evaluate_cache` |
 | Issue a short-lived JWT for a single modular-service audience | `POST /token_exchange` |

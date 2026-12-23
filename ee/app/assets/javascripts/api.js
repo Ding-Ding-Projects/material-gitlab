@@ -26,10 +26,7 @@ export default {
   vulnerabilityIssueLinksPath: '/api/:version/vulnerabilities/:id/issue_links',
   duoWorkflowsPath: '/api/:version/ai/duo_workflows/workflows',
   duoWorkflowsWsPath: '/api/:version/ai/duo_workflows/ws',
-  policyStoreTriggersPath: '/api/:version/security/policy_store/triggers',
-  policyStoreRulesPath: '/api/:version/security/policy_store/rules',
-  policyStoreActionsPath: '/api/:version/security/policy_store/actions',
-  policyStorePoliciesPath: '/api/:version/organizations/:id/security/policy_store',
+  duoWorkflowSessionFilesPath: '/api/:version/ai/duo_workflows/workflows/:id/session_files',
   descendantGroupsPath: '/api/:version/groups/:group_id/descendant_groups',
   projectDeploymentFrequencyAnalyticsPath:
     '/api/:version/projects/:id/analytics/deployment_frequency',
@@ -162,6 +159,26 @@ export default {
     });
   },
 
+  triggerDuoFlow(workflowDefinition, attributes = {}) {
+    const url = Api.buildUrl(this.duoWorkflowsPath);
+
+    return axios.post(url, {
+      workflow_definition: workflowDefinition,
+      start_workflow: true,
+      environment: 'web',
+      ...attributes,
+    });
+  },
+
+  uploadDuoWorkflowSessionFile(workflowId, file) {
+    const url = Api.buildUrl(this.duoWorkflowSessionFilesPath).replace(':id', workflowId);
+    const formData = new FormData();
+
+    formData.append('file', file, file.name);
+
+    return axios.post(url, formData);
+  },
+
   triggerFalsePositiveDetection(vulnerabilityId, projectId, aiCatalogItemConsumerId) {
     const url = Api.buildUrl(this.duoWorkflowsPath);
 
@@ -203,29 +220,6 @@ export default {
   getGeoSitesStatus() {
     const url = Api.buildUrl(this.geoSitesStatusPath);
     return axios.get(url);
-  },
-
-  getPolicyTriggers() {
-    const url = Api.buildUrl(this.policyStoreTriggersPath);
-    return axios.get(url);
-  },
-
-  getPolicyRules() {
-    const url = Api.buildUrl(this.policyStoreRulesPath);
-    return axios.get(url);
-  },
-
-  getPolicyActions() {
-    const url = Api.buildUrl(this.policyStoreActionsPath);
-    return axios.get(url);
-  },
-
-  getPolicyStorePolicies(organizationId, params = {}) {
-    const url = Api.buildUrl(this.policyStorePoliciesPath).replace(
-      ':id',
-      encodeURIComponent(organizationId),
-    );
-    return axios.get(url, { params });
   },
 
   createGeoSite(site) {

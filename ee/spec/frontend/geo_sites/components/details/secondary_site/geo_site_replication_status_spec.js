@@ -54,27 +54,80 @@ describe('GeoSiteReplicationStatus', () => {
       });
     });
 
-    describe.each`
-      enabled  | dbReplicationLagSeconds | uiData
-      ${true}  | ${null}                 | ${REPLICATION_STATUS_UI.disabled}
-      ${true}  | ${-1}                   | ${REPLICATION_STATUS_UI.enabled}
-      ${true}  | ${0}                    | ${REPLICATION_STATUS_UI.enabled}
-      ${true}  | ${12}                   | ${REPLICATION_STATUS_UI.enabled}
-      ${false} | ${null}                 | ${REPLICATION_STATUS_UI.disabled}
-      ${false} | ${-1}                   | ${REPLICATION_STATUS_UI.paused}
-      ${false} | ${0}                    | ${REPLICATION_STATUS_UI.paused}
-      ${false} | ${12}                   | ${REPLICATION_STATUS_UI.paused}
-    `(`conditionally`, ({ enabled, dbReplicationLagSeconds, uiData }) => {
-      beforeEach(() => {
-        createComponent({ site: { enabled, dbReplicationLagSeconds } });
-      });
+    describe.each([undefined, false])(
+      'when logicalReplicationEnabled is %s (older release or streaming secondary)',
+      (logicalReplicationEnabled) => {
+        describe.each`
+          enabled  | dbReplicationLagSeconds | uiData
+          ${true}  | ${null}                 | ${REPLICATION_STATUS_UI.disabled}
+          ${true}  | ${-1}                   | ${REPLICATION_STATUS_UI.enabled}
+          ${true}  | ${0}                    | ${REPLICATION_STATUS_UI.enabled}
+          ${true}  | ${12}                   | ${REPLICATION_STATUS_UI.enabled}
+          ${false} | ${null}                 | ${REPLICATION_STATUS_UI.disabled}
+          ${false} | ${-1}                   | ${REPLICATION_STATUS_UI.paused}
+          ${false} | ${0}                    | ${REPLICATION_STATUS_UI.paused}
+          ${false} | ${12}                   | ${REPLICATION_STATUS_UI.paused}
+        `(`conditionally`, ({ enabled, dbReplicationLagSeconds, uiData }) => {
+          beforeEach(() => {
+            createComponent({
+              site: { enabled, dbReplicationLagSeconds, logicalReplicationEnabled },
+            });
+          });
 
-      describe(`when enabled is ${enabled} and replication lag is ${dbReplicationLagSeconds}`, () => {
-        it(`renders the replication status text correctly`, () => {
-          expect(findReplicationStatusText().classes(uiData.color)).toBe(true);
-          expect(findReplicationStatusText().text()).toBe(uiData.text);
+          describe(`when enabled is ${enabled} and replication lag is ${dbReplicationLagSeconds}`, () => {
+            it(`renders the replication status text correctly`, () => {
+              expect(findReplicationStatusText().classes(uiData.color)).toBe(true);
+              expect(findReplicationStatusText().text()).toBe(uiData.text);
+            });
+          });
         });
-      });
-    });
+      },
+    );
+
+    describe.each`
+      enabled  | subscriptionsCount | downCount    | disabledCount | dbReplicationLagSeconds | uiData
+      ${true}  | ${null}            | ${null}      | ${null}       | ${null}                 | ${REPLICATION_STATUS_UI.unknown}
+      ${true}  | ${undefined}       | ${undefined} | ${undefined}  | ${null}                 | ${REPLICATION_STATUS_UI.unknown}
+      ${true}  | ${0}               | ${1}         | ${0}          | ${null}                 | ${REPLICATION_STATUS_UI.disabled}
+      ${true}  | ${1}               | ${1}         | ${0}          | ${null}                 | ${REPLICATION_STATUS_UI.disabled}
+      ${true}  | ${1}               | ${1}         | ${undefined}  | ${null}                 | ${REPLICATION_STATUS_UI.disabled}
+      ${false} | ${1}               | ${1}         | ${0}          | ${null}                 | ${REPLICATION_STATUS_UI.disabled}
+      ${true}  | ${2}               | ${2}         | ${1}          | ${null}                 | ${REPLICATION_STATUS_UI.disabled}
+      ${true}  | ${1}               | ${1}         | ${1}          | ${null}                 | ${REPLICATION_STATUS_UI.paused}
+      ${false} | ${1}               | ${1}         | ${1}          | ${null}                 | ${REPLICATION_STATUS_UI.paused}
+      ${true}  | ${1}               | ${0}         | ${0}          | ${0}                    | ${REPLICATION_STATUS_UI.enabled}
+      ${true}  | ${1}               | ${0}         | ${0}          | ${null}                 | ${REPLICATION_STATUS_UI.enabled}
+      ${false} | ${1}               | ${0}         | ${0}          | ${0}                    | ${REPLICATION_STATUS_UI.paused}
+    `(
+      `under logical replication, where a disabled subscription is an operator pause`,
+      ({
+        enabled,
+        subscriptionsCount,
+        downCount,
+        disabledCount,
+        dbReplicationLagSeconds,
+        uiData,
+      }) => {
+        beforeEach(() => {
+          createComponent({
+            site: {
+              enabled,
+              logicalReplicationEnabled: true,
+              logicalReplicationSubscriptionsCount: subscriptionsCount,
+              logicalReplicationSubscriptionsDownCount: downCount,
+              logicalReplicationSubscriptionsDisabledCount: disabledCount,
+              dbReplicationLagSeconds,
+            },
+          });
+        });
+
+        describe(`when enabled is ${enabled}, subscriptions are ${subscriptionsCount}, down are ${downCount}, disabled are ${disabledCount} and replication lag is ${dbReplicationLagSeconds}`, () => {
+          it(`renders the replication status text correctly`, () => {
+            expect(findReplicationStatusText().classes(uiData.color)).toBe(true);
+            expect(findReplicationStatusText().text()).toBe(uiData.text);
+          });
+        });
+      },
+    );
   });
 });

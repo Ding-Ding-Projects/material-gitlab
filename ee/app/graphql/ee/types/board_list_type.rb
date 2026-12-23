@@ -25,7 +25,9 @@ module EE
           null: true, description: 'Current limit metric for the list.'
 
         field :total_issue_weight, GraphQL::Types::BigInt,
-          null: true, description: 'Total weight of all issues in the list, encoded as a string.'
+          null: true,
+          description: 'Total weight of all issues in the list, encoded as a string, ' \
+            'or `null` when the calculation exceeds the time limit.'
 
         field :status, ::Types::WorkItems::StatusType,
           null: true,

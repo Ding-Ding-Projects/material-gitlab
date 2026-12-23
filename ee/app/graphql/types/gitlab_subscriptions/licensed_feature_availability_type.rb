@@ -6,6 +6,8 @@ module Types
       graphql_name 'LicensedFeatureAvailability'
       description 'Represents the availability of a licensed feature for a namespace or project.'
 
+      authorize_granular_token skip_reason: :parent_authorizes
+
       def self.authorization_scopes
         super + [:ai_workflows]
       end

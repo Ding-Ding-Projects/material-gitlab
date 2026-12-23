@@ -1,6 +1,6 @@
 <script>
 import { s__ } from '~/locale';
-import { SEVERITY_LEVELS } from 'ee/security_dashboard/constants';
+import { SEVERITY_LEVELS } from 'ee/vulnerability_management_domain/constants';
 import RuleMultiSelect from 'ee/security_orchestration/components/policy_editor/rule_multi_select.vue';
 import SectionLayout from 'ee/security_orchestration/components/policy_editor/section_layout.vue';
 
@@ -8,7 +8,6 @@ export default {
   SEVERITY_LEVELS,
   i18n: {
     label: s__('ScanResultPolicy|Severity is:'),
-    severityLevels: s__('ScanResultPolicy|severity levels'),
   },
   name: 'SeverityFilter',
   components: {
@@ -37,7 +36,7 @@ export default {
       <label class="gl-mb-0 gl-mr-2" :title="$options.i18n.label">{{ $options.i18n.label }}</label>
       <rule-multi-select
         :value="selected"
-        :item-type-name="$options.i18n.severityLevels"
+        :item-type-name="s__('ScanResultPolicy|severity levels')"
         :items="$options.SEVERITY_LEVELS"
         data-testid="severities-select"
         @input="selectSeverities"

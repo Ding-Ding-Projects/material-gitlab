@@ -27,10 +27,10 @@ export default {
 <template>
   <gl-empty-state :svg-path="$options.EMPTY_PIPELINE_SVG" :title="title" :description="description">
     <template v-if="glSlots().description" #description>
-      <slot name="description"></slot>
+      <slot name="description" />
     </template>
     <template v-if="glSlots().actions" #actions>
-      <slot name="actions"></slot>
+      <slot name="actions" />
     </template>
   </gl-empty-state>
 </template>

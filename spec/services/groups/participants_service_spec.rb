@@ -25,6 +25,15 @@ RSpec.describe Groups::ParticipantsService, feature_category: :groups_and_projec
       ])
     end
 
+    it 'lists work item assignees right after the author' do
+      assignee = create(:user, guest_of: group)
+      work_item = create(:work_item, :epic, namespace: group, assignees: [assignee])
+
+      usernames = service.execute(work_item).pluck(:username)
+
+      expect(usernames.first(2)).to eq([work_item.author.username, assignee.username])
+    end
+
     it 'does not include `All Group Members`' do
       expect(service_result).not_to include(a_hash_including({ username: "all", name: "All Group Members" }))
     end
@@ -45,6 +54,19 @@ RSpec.describe Groups::ParticipantsService, feature_category: :groups_and_projec
 
       expect(expected_users.count).to eq(4)
       expect(got).to include(*expected_users)
+    end
+
+    describe 'role' do
+      let(:author) { create(:user, developer_of: group) }
+      let(:assignee) { create(:user, developer_of: group) }
+
+      it 'returns author and assignee roles for a group work item, which has no reviewers' do
+        work_item = create(:work_item, :group_level, namespace: group, author: author, assignees: [assignee])
+        roles = service.execute(work_item).select { |p| p[:type] == 'User' }.to_h { |p| [p[:username], p[:role]] }
+
+        expect(roles).to include(author.username => 'author', assignee.username => 'assignee',
+          developer.username => nil)
+      end
     end
 
     context 'when shared with a private group' do

@@ -33,17 +33,6 @@ export default {
     createServiceAccount: __('Create service account'),
     found: __('✔'),
     notFound: __('Not found'),
-    noServiceAccountsTitle: __('No service accounts'),
-    noServiceAccountsDescription: __(
-      'Service Accounts keys authorize GitLab to deploy your Google Cloud project',
-    ),
-    serviceAccountsTitle: __('Service accounts'),
-    serviceAccountsDescription: __(
-      'Service Accounts keys authorize GitLab to deploy your Google Cloud project',
-    ),
-    secretManagersDescription: __(
-      'Enhance security by storing service account keys in secret managers - learn more about %{docLinkStart}secret management with GitLab%{docLinkEnd}',
-    ),
   },
   methods: {
     gcpProjectUrl(id) {
@@ -59,8 +48,10 @@ export default {
   <div>
     <gl-empty-state
       v-if="list.length === 0"
-      :title="$options.i18n.noServiceAccountsTitle"
-      :description="$options.i18n.noServiceAccountsDescription"
+      :title="__('No service accounts')"
+      :description="
+        __('Service Accounts keys authorize GitLab to deploy your Google Cloud project')
+      "
       :primary-button-link="createUrl"
       :primary-button-text="$options.i18n.createServiceAccount"
       :svg-path="emptyIllustrationUrl"
@@ -68,8 +59,8 @@ export default {
     />
 
     <div v-else>
-      <h2 class="gl-text-size-h2">{{ $options.i18n.serviceAccountsTitle }}</h2>
-      <p>{{ $options.i18n.serviceAccountsDescription }}</p>
+      <h2 class="gl-text-size-h2">{{ __('Service accounts') }}</h2>
+      <p>{{ __('Service Accounts keys authorize GitLab to deploy your Google Cloud project') }}</p>
 
       <gl-table :items="list" :fields="$options.tableFields">
         <template #cell(gcp_project)="{ value }">
@@ -88,7 +79,13 @@ export default {
       </gl-button>
 
       <gl-alert class="gl-mt-5" :dismissible="false" variant="tip">
-        <gl-sprintf :message="$options.i18n.secretManagersDescription">
+        <gl-sprintf
+          :message="
+            __(
+              'Enhance security by storing service account keys in secret managers - learn more about %{docLinkStart}secret management with GitLab%{docLinkEnd}',
+            )
+          "
+        >
           <template #docLink="{ content }">
             <gl-link :href="$options.secretsDocsLink">
               {{ content }}

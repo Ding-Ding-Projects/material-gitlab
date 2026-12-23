@@ -1,3 +1,4 @@
+# @feature_category: pipeline_composition
 query ciPipelineCreationInputs($fullPath: ID!, $ref: String!, $failOnCacheMiss: Boolean = false) {
   project(fullPath: $fullPath) {
     id
@@ -8,7 +9,7 @@ query ciPipelineCreationInputs($fullPath: ID!, $ref: String!, $failOnCacheMiss: 
       options
       regex
       required
-      rules @gl_introduced(version: "18.6.0") {
+      rules {
         conditionTree {
           operator
           field

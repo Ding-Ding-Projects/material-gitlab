@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab.comグループのSAML SSO
 ---
 
@@ -54,7 +54,7 @@ AzureをIdentity ProviderとしてSSOを設定するには:
    | **証明書フィンガープリント**              | **Thumbprint**                                 |
 
 1. 次の属性を設定する必要があります。
-   - **一意のユーザー識別子（名前ID）**を`user.objectID`にします。
+   - **Unique User Identifier (Name ID)** には`user.objectID`を指定します。
      - **名前識別子形式**を`persistent`にします。詳細については、[ユーザーSAMLアイデンティティの管理](#manage-user-saml-identity)を参照してください。
    - **追加のクレーム**を[サポートされる属性](#configure-assertions)に追加します。
 

@@ -1,8 +1,9 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'gitlab/utils/malicious_regexp_shared_examples'
 
-RSpec.describe Gitlab::RouteMap do
+RSpec.describe Gitlab::RouteMap, feature_category: :review_apps do
   describe '#initialize' do
     context 'when the data is not YAML' do
       it 'raises an error' do
@@ -70,7 +71,7 @@ RSpec.describe Gitlab::RouteMap do
       end
     end
 
-    subject do
+    subject(:route_map) do
       described_class.new(<<-'MAP'.strip_heredoc)
         # Team data
         - source: 'data/team.yml'
@@ -91,15 +92,15 @@ RSpec.describe Gitlab::RouteMap do
     end
 
     it 'returns the public path for a provided source path' do
-      expect(subject.public_path_for_source_path('data/team.yml')).to eq('team/')
+      expect(route_map.public_path_for_source_path('data/team.yml')).to eq('team/')
 
-      expect(subject.public_path_for_source_path('source/posts/2017-01-30-around-the-world-in-6-releases.html.md.erb')).to eq('2017/01/30/around-the-world-in-6-releases/')
+      expect(route_map.public_path_for_source_path('source/posts/2017-01-30-around-the-world-in-6-releases.html.md.erb')).to eq('2017/01/30/around-the-world-in-6-releases/')
 
-      expect(subject.public_path_for_source_path('source/index.html.haml')).to eq('index.html')
+      expect(route_map.public_path_for_source_path('source/index.html.haml')).to eq('index.html')
 
-      expect(subject.public_path_for_source_path('source/images/blogimages/around-the-world-in-6-releases-cover.png')).to eq('images/blogimages/around-the-world-in-6-releases-cover.png')
+      expect(route_map.public_path_for_source_path('source/images/blogimages/around-the-world-in-6-releases-cover.png')).to eq('images/blogimages/around-the-world-in-6-releases-cover.png')
 
-      expect(subject.public_path_for_source_path('.gitlab/route-map.yml')).to be_nil
+      expect(route_map.public_path_for_source_path('.gitlab/route-map.yml')).to be_nil
     end
   end
 end

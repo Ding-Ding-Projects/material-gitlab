@@ -4,10 +4,9 @@
 #   Remove alongside query during any major release.
 #   https://gitlab.com/gitlab-org/gitlab/-/issues/560601
 module Types
+  # rubocop:disable Graphql/AuthorizeTypes -- Project.grafanaIntegration always returns null, so this type is never resolved
   class GrafanaIntegrationType < ::Types::BaseObject
     graphql_name 'GrafanaIntegration'
-
-    authorize :admin_operations
 
     field :created_at, Types::TimeType, null: false,
       description: 'Timestamp of the issue\'s creation.'
@@ -20,4 +19,5 @@ module Types
     field :updated_at, Types::TimeType, null: false,
       description: 'Timestamp of the issue\'s last activity.'
   end
+  # rubocop:enable Graphql/AuthorizeTypes
 end

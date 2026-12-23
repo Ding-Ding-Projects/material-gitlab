@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Change Record
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Contribute to built-in project templates
 ---
 
@@ -29,7 +29,7 @@ with GitLab, there are a few steps to follow.
 
 1. Create a new public project with the project content you'd like to contribute in a namespace of your choosing. You can view a [working example](https://gitlab.com/gitlab-org/project-templates/dotnetcore).
    - Projects should be free of any unnecessary assets or dependencies.
-1. When the project is ready for review, [create a new issue](https://gitlab.com/gitlab-org/gitlab/issues/new) with a link to your project.
+1. When the project is ready for review, [create a new issue](https://gitlab.com/gitlab-org/gitlab/-/issues/new) with a link to your project.
    - In your issue, `@` mention the relevant Backend Engineering Manager and Product Manager for the [Create:Source Code group](https://handbook.gitlab.com/handbook/product/categories/#source-code-group).
 
 ### Add the logo in `gitlab-svgs`
@@ -127,7 +127,7 @@ To contribute a change:
 
 1. If your merge request gets accepted:
 
-   - Either [open an issue](https://gitlab.com/gitlab-org/gitlab/-/issues/new)
+   - Either [open an issue](https://gitlab.com/gitlab-org/gitlab/-/work_items/new)
      to ask for it to get updated.
    - Or update the vendored template and open a merge request:
 

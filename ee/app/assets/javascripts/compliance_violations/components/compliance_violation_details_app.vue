@@ -1,7 +1,5 @@
 <script>
-import { GlLoadingIcon, GlToast, GlAlert, GlToastMixin } from '@gitlab/ui';
-import Vue from 'vue';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+import { GlLoadingIcon, GlAlert, GlToastMixin } from '@gitlab/ui';
 import { s__, __, sprintf } from '~/locale';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { ComplianceViolationStatusDropdown } from 'ee/vue_shared/compliance';
@@ -12,6 +10,7 @@ import complianceViolationNoteCreatedSubscription from '../graphql/subscriptions
 import complianceViolationNoteUpdatedSubscription from '../graphql/subscriptions/compliance_violation_note_updated.subscription.graphql';
 import complianceViolationNoteDeletedSubscription from '../graphql/subscriptions/compliance_violation_note_deleted.subscription.graphql';
 import { updateCacheAfterCreatingNote, updateCacheAfterDeletingNote } from '../graphql/cache_utils';
+import AiAuditEvent from './ai_audit_event.vue';
 import AuditEvent from './audit_event.vue';
 import CreateCommentForm from './create_comment_form.vue';
 import ComplianceViolationDiscussion from './compliance_violation_discussion.vue';
@@ -19,11 +18,10 @@ import FixSuggestionSection from './fix_suggestion_section.vue';
 import RelatedIssues from './related_issues.vue';
 import ViolationSection from './violation_section.vue';
 
-Vue.use(GlToast);
-
 export default {
   name: 'ComplianceViolationDetailsApp',
   components: {
+    AiAuditEvent,
     AuditEvent,
     ComplianceViolationStatusDropdown,
     CreateCommentForm,
@@ -35,7 +33,7 @@ export default {
     ViolationSection,
     SystemNote,
   },
-  mixins: [glFeatureFlagsMixin(), GlToastMixin],
+  mixins: [GlToastMixin],
   props: {
     violationId: {
       type: String,
@@ -77,6 +75,8 @@ export default {
             };
           },
           updateQuery(previousResult, { subscriptionData: { data } }) {
+            // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+            // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
             if (!data?.workItemNoteCreated) {
               return previousResult;
             }
@@ -94,6 +94,8 @@ export default {
             };
           },
           updateQuery(previousResult, { subscriptionData }) {
+            // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+            // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
             if (!subscriptionData?.data?.workItemNoteDeleted) {
               return previousResult;
             }
@@ -164,13 +166,18 @@ export default {
           throw new Error(result.data.updateProjectComplianceViolation.errors.join(', '));
         }
 
-        this.$toast.show(this.$options.i18n.statusUpdateSuccess, {
+        this.$toast.show(s__('ComplianceReport|Violation status updated successfully.'), {
           variant: 'success',
         });
       } catch (error) {
-        this.$toast.show(this.$options.i18n.statusUpdateError, {
-          variant: 'danger',
-        });
+        this.$toast.show(
+          s__(
+            'ComplianceReport|Failed to update compliance violation status. Please try again later.',
+          ),
+          {
+            variant: 'danger',
+          },
+        );
       } finally {
         this.isStatusUpdating = false;
       }
@@ -184,23 +191,15 @@ export default {
       return note.notes.nodes[0].system;
     },
   },
-  i18n: {
-    status: s__('ComplianceReport|Status'),
-    project: s__('ComplianceReport|Project'),
-    queryError: s__(
-      'ComplianceReport|Failed to load the compliance violation. Refresh the page and try again.',
-    ),
-    statusUpdateError: s__(
-      'ComplianceReport|Failed to update compliance violation status. Please try again later.',
-    ),
-    statusUpdateSuccess: s__('ComplianceReport|Violation status updated successfully.'),
-    activity: s__('ComplianceReport|Activity'),
-  },
 };
 </script>
 <template>
   <gl-alert v-if="queryError" variant="danger" class="gl-mt-3" :dismissible="false">
-    {{ $options.i18n.queryError }}
+    {{
+      s__(
+        'ComplianceReport|Failed to load the compliance violation. Refresh the page and try again.',
+      )
+    }}
   </gl-alert>
   <gl-loading-icon
     v-else-if="isLoading"
@@ -212,7 +211,7 @@ export default {
       {{ title }}
     </h1>
     <div class="gl-mt-5" data-testid="compliance-violation-status">
-      <span class="gl-font-bold">{{ $options.i18n.status }}:</span>
+      <span class="gl-font-bold">{{ s__('ComplianceReport|Status') }}:</span>
       <compliance-violation-status-dropdown
         class="gl-ml-3 gl-align-baseline"
         :value="projectComplianceViolation.status.toLowerCase()"
@@ -221,16 +220,23 @@ export default {
       />
     </div>
     <div class="gl-mt-4">
-      <span class="gl-font-bold">{{ $options.i18n.project }}:</span>
+      <span class="gl-font-bold">{{ s__('ComplianceReport|Project') }}:</span>
       <a
-        :href="projectComplianceViolation.project.webUrl"
+        :href="projectComplianceViolation.project.webPath"
         data-testid="compliance-violation-location-link"
       >
         {{ projectComplianceViolation.project.nameWithNamespace }}
       </a>
     </div>
+    <ai-audit-event
+      v-if="projectComplianceViolation.aiAuditEventId"
+      class="gl-mt-5"
+      :ai-audit-event="projectComplianceViolation.aiAuditEvent"
+      :ai-governance-session="projectComplianceViolation.aiGovernanceSession"
+      :project-path="projectComplianceViolation.project.fullPath"
+    />
     <audit-event
-      v-if="projectComplianceViolation.auditEvent"
+      v-else-if="projectComplianceViolation.auditEvent"
       class="gl-mt-5"
       :audit-event="projectComplianceViolation.auditEvent"
     />
@@ -242,7 +248,7 @@ export default {
     <fix-suggestion-section
       class="gl-mt-5"
       :control-id="projectComplianceViolation.complianceControl.name"
-      :project-path="projectComplianceViolation.project.webUrl"
+      :project-path="projectComplianceViolation.project.fullPath"
     />
     <related-issues
       class="gl-my-5"
@@ -251,7 +257,7 @@ export default {
       :project-path="projectComplianceViolation.project.fullPath"
     />
     <section v-if="hasDiscussions" class="issuable-discussion">
-      <h2 class="gl-mb-4 gl-mt-0 gl-text-size-h1">{{ $options.i18n.activity }}</h2>
+      <h2 class="gl-mb-4 gl-mt-0 gl-text-size-h1">{{ s__('ComplianceReport|Activity') }}</h2>
       <ul class="timeline main-notes-list notes">
         <template v-for="discussion in discussions">
           <system-note

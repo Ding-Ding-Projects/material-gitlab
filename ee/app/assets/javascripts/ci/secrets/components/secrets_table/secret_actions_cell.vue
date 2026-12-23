@@ -8,6 +8,16 @@ export default {
     GlDisclosureDropdownItem,
   },
   props: {
+    canDelete: {
+      type: Boolean,
+      required: false,
+      default: true,
+    },
+    canUpdate: {
+      type: Boolean,
+      required: false,
+      default: true,
+    },
     editRoute: {
       type: Object,
       required: true,
@@ -27,13 +37,14 @@ export default {
 </script>
 <template>
   <gl-disclosure-dropdown
+    v-if="canUpdate || canDelete"
     icon="ellipsis_v"
     :toggle-text="__('Actions')"
     text-sr-only
     category="tertiary"
     no-caret
   >
-    <gl-disclosure-dropdown-item>
+    <gl-disclosure-dropdown-item v-if="canUpdate">
       <template #list-item>
         <router-link
           data-testid="secret-edit-link"
@@ -44,7 +55,7 @@ export default {
         </router-link>
       </template>
     </gl-disclosure-dropdown-item>
-    <gl-disclosure-dropdown-item @action="deleteSecret">
+    <gl-disclosure-dropdown-item v-if="canDelete" @action="deleteSecret">
       <template #list-item>
         <span class="gl-text-danger">{{ __('Delete') }}</span>
       </template>

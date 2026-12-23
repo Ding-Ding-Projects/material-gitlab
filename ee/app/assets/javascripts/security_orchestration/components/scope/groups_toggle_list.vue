@@ -1,16 +1,9 @@
 <script>
 import { GlAccordion, GlAccordionItem, GlLink } from '@gitlab/ui';
 import { s__, n__, sprintf } from '~/locale';
-import { getSecurityPolicyListUrl } from '~/editor/extensions/source_editor_security_policy_schema_ext';
+import { getSecurityPolicyListUrl } from '~/lib/utils/security_policy_url_utility';
 
 export default {
-  i18n: {
-    groupsHeader: s__('SecurityOrchestration|Linked groups'),
-    groupsInlineListHeader: s__('SecurityOrchestration|All projects in linked groups'),
-    groupsInlineListSubHeader: s__('SecurityOrchestration|(%{groups})'),
-    projectsHeader: s__('SecurityOrchestration|Excluded projects'),
-    personalProjectsText: s__('SecurityOrchestration|personal projects'),
-  },
   name: 'GroupsToggleList',
   components: {
     GlAccordion,
@@ -80,7 +73,7 @@ export default {
         },
       );
 
-      return sprintf(this.$options.i18n.groupsInlineListSubHeader, {
+      return sprintf(s__('SecurityOrchestration|(%{groups})'), {
         groups: groupsMessage,
       });
     },
@@ -96,7 +89,7 @@ export default {
 <template>
   <div>
     <div v-if="inlineList" data-testid="groups-list-inline-header">
-      <p class="gl-mb-2">{{ $options.i18n.groupsInlineListHeader }}</p>
+      <p class="gl-mb-2">{{ s__('SecurityOrchestration|All projects in linked groups') }}</p>
       <p v-if="hasGroups" class="gl-m-0">{{ groupsInlineListSubHeader }}</p>
     </div>
 
@@ -104,7 +97,10 @@ export default {
       <p class="gl-mb-3" data-testid="groups-list-header">{{ groupsHeader }}</p>
 
       <gl-accordion :header-level="3" :class="{ 'gl-mb-2': hasProjects }">
-        <gl-accordion-item :title="$options.i18n.groupsHeader" data-testid="groups-list">
+        <gl-accordion-item
+          :title="s__('SecurityOrchestration|Linked groups')"
+          data-testid="groups-list"
+        >
           <ul>
             <li v-for="group of groups" :key="group.fullPath" data-testid="group-item">
               <template v-if="isLink">
@@ -119,10 +115,13 @@ export default {
       </gl-accordion>
 
       <gl-accordion v-if="hasProjects" :header-level="3">
-        <gl-accordion-item :title="$options.i18n.projectsHeader" data-testid="projects-list">
+        <gl-accordion-item
+          :title="s__('SecurityOrchestration|Excluded projects')"
+          data-testid="projects-list"
+        >
           <ul>
             <li v-if="excludingPersonalProjects" data-testid="personal-projects-item">
-              <span>{{ $options.i18n.personalProjectsText }}</span>
+              <span>{{ s__('SecurityOrchestration|personal projects') }}</span>
             </li>
             <li v-for="project of projects" :key="project.fullPath" data-testid="project-item">
               <template v-if="isLink">

@@ -12,10 +12,10 @@ module Gitlab
             @options = options
           end
 
-          def url
+          def url(unit_primitive: nil)
             raise MissingConfigurationError if host.blank? || vertex_ai_project.blank?
 
-            "#{Gitlab::AiGateway.url}/v1/proxy/vertex-ai" \
+            "#{Gitlab::AiGateway.request_url!(unit_primitive: unit_primitive)}/v1/proxy/vertex-ai" \
               "/v1/projects/#{vertex_ai_project}/locations/#{vertex_ai_location}" \
               "/publishers/google/models/#{model}:predict"
           end

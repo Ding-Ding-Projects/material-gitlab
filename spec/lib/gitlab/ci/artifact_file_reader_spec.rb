@@ -10,13 +10,13 @@ RSpec.describe Gitlab::Ci::ArtifactFileReader, feature_category: :pipeline_compo
   let(:path) { 'generated.yml' } # included in the ci_build_artifacts.zip
 
   describe '#read' do
-    subject { described_class.new(job, max_archive_size: max_archive_size).read(path, max_size: max_file_size) }
+    subject(:read) { described_class.new(job, max_archive_size: max_archive_size).read(path, max_size: max_file_size) }
 
     context 'when job has artifacts and metadata' do
       shared_examples 'extracting job artifact archive' do
         it 'returns the content at the path' do
           is_expected.to be_present
-          expect(YAML.safe_load(subject).keys).to contain_exactly('rspec', 'time', 'custom')
+          expect(YAML.safe_load(read).keys).to contain_exactly('rspec', 'time', 'custom')
         end
 
         context 'when path does not exist' do
@@ -26,7 +26,7 @@ RSpec.describe Gitlab::Ci::ArtifactFileReader, feature_category: :pipeline_compo
           end
 
           it 'raises an error' do
-            expect { subject }.to raise_error(described_class::Error, expected_error)
+            expect { read }.to raise_error(described_class::Error, expected_error)
           end
         end
 
@@ -37,7 +37,7 @@ RSpec.describe Gitlab::Ci::ArtifactFileReader, feature_category: :pipeline_compo
           end
 
           it 'raises an error' do
-            expect { subject }.to raise_error(described_class::Error, expected_error)
+            expect { read }.to raise_error(described_class::Error, expected_error)
           end
         end
 
@@ -59,7 +59,7 @@ RSpec.describe Gitlab::Ci::ArtifactFileReader, feature_category: :pipeline_compo
             end
 
             it 'raises an error' do
-              expect { subject }.to raise_error(described_class::Error, expected_error)
+              expect { read }.to raise_error(described_class::Error, expected_error)
             end
           end
         end
@@ -79,7 +79,7 @@ RSpec.describe Gitlab::Ci::ArtifactFileReader, feature_category: :pipeline_compo
             end
 
             it 'raises an error' do
-              expect { subject }.to raise_error(described_class::Error, expected_error)
+              expect { read }.to raise_error(described_class::Error, expected_error)
             end
           end
         end
@@ -128,7 +128,7 @@ RSpec.describe Gitlab::Ci::ArtifactFileReader, feature_category: :pipeline_compo
         it 'raises an error' do
           expected_error = "Path `#{path}` has invalid size in the zip!"
 
-          expect { subject }.to raise_error(described_class::Error, expected_error)
+          expect { read }.to raise_error(described_class::Error, expected_error)
         end
       end
     end
@@ -140,13 +140,13 @@ RSpec.describe Gitlab::Ci::ArtifactFileReader, feature_category: :pipeline_compo
       end
 
       it 'raises an error' do
-        expect { subject }.to raise_error(described_class::Error, expected_error)
+        expect { read }.to raise_error(described_class::Error, expected_error)
       end
     end
 
     context 'when job does not have artifacts' do
       it 'raises an Error' do
-        expect { subject }.to raise_error(described_class::Error,
+        expect { read }.to raise_error(described_class::Error,
           "Job `#{job.name}` (#{job.id}) does not have artifacts")
       end
     end

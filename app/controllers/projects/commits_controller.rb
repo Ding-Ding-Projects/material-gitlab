@@ -8,58 +8,32 @@ class Projects::CommitsController < Projects::ApplicationController
   include ParseCommitDate
   include RedirectsForMissingPathOnTree
   include HandlesGitalyErrors
+  include CheckRepositoryReadRateLimit
 
   COMMITS_DEFAULT_LIMIT = 40
   prepend_before_action(only: [:show]) { authenticate_sessionless_user!(:rss, permission: :read_code) }
   around_action :allow_gitaly_ref_name_caching
   before_action :require_non_empty_project
   before_action :authorize_read_code!
+  before_action -> { check_repository_read_rate_limit!(project) }, only: [:show]
   before_action :assign_ref_vars, except: :commits_root
   before_action :set_is_ambiguous_ref, only: [:show]
   before_action :validate_ref!, except: :commits_root
   before_action :validate_path, if: -> { !request.format.atom? }
   before_action :auth_for_path, except: :commits_root
-  before_action :set_commits, except: :commits_root
+  before_action :set_commits, only: :show, if: -> { request.format.atom? }
 
   feature_category :source_code_management
-  urgency :low, [:signatures, :show]
+  urgency :low, [:show]
 
   def commits_root
     redirect_to project_commits_path(@project, @project.default_branch)
   end
 
-  # rubocop: disable CodeReuse/ActiveRecord
   def show
-    @merge_request = MergeRequestsFinder.new(current_user, project_id: @project.id).execute.opened
-      .find_by(source_project: @project, source_branch: @ref, target_branch: @repository.root_ref)
-
     respond_to do |format|
       format.html
       format.atom { render layout: 'xml' }
-
-      format.json do
-        pager_json(
-          'projects/commits/_commits',
-          @commits.size,
-          project: @project,
-          ref: @ref)
-      end
-    end
-  end
-  # rubocop: enable CodeReuse/ActiveRecord
-
-  def signatures
-    respond_to do |format|
-      format.json do
-        render json: {
-          signatures: @commits.select(&:has_signature?).map do |commit|
-            {
-              commit_sha: commit.sha,
-              html: view_to_html_string('projects/commit/_signature', signature: commit.signature)
-            }
-          end
-        }
-      end
     end
   end
 
@@ -72,8 +46,9 @@ class Projects::CommitsController < Projects::ApplicationController
   def validate_path
     return unless path_present?
 
-    path_exists = @repository.blob_at(@commit.id, @path) || @repository.tree(@commit.id, @path).entries.present?
-    redirect_to_tree_root_for_missing_path(@project, @ref, @path) unless path_exists
+    path_exists = @repository.blob_exists_at?(@commit.id, @path) ||
+      @repository.tree(@commit.id, @path, pagination_params: { limit: 1 }).entries.present?
+    redirect_to_tree_root_for_missing_path(@project, @ref, @path, ref_type: @ref_type) unless path_exists
   end
 
   def require_auth?

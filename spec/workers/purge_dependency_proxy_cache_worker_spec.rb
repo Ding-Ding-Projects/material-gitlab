@@ -2,14 +2,14 @@
 
 require 'spec_helper'
 
-RSpec.describe PurgeDependencyProxyCacheWorker, type: :worker, feature_category: :virtual_registry do
+RSpec.describe PurgeDependencyProxyCacheWorker, feature_category: :virtual_registry do
   let_it_be(:user) { create(:admin) }
   let_it_be_with_refind(:blob) { create(:dependency_proxy_blob) }
   let_it_be_with_reload(:group) { blob.group }
   let_it_be_with_refind(:manifest) { create(:dependency_proxy_manifest, group: group) }
   let_it_be(:group_id) { group.id }
 
-  subject { described_class.new.perform(user.id, group_id) }
+  subject(:perform) { described_class.new.perform(user.id, group_id) }
 
   it_behaves_like 'worker with data consistency', described_class, data_consistency: :delayed
 
@@ -20,8 +20,9 @@ RSpec.describe PurgeDependencyProxyCacheWorker, type: :worker, feature_category:
   describe '#perform' do
     shared_examples 'not expiring blobs and manifests' do
       it 'does not expire blobs and manifests', :aggregate_failures do
-        expect { subject }.not_to change { blob.status }
-        expect { subject }.not_to change { manifest.status }
+        expect { subject }
+          .to not_change { blob.status }
+          .and not_change { manifest.status }
         expect(subject).to be_nil
       end
     end
@@ -32,7 +33,7 @@ RSpec.describe PurgeDependencyProxyCacheWorker, type: :worker, feature_category:
           let(:job_args) { [user.id, group_id] }
 
           it 'marks the blobs as pending_destruction and returns ok', :aggregate_failures do
-            subject
+            perform_idempotent_work
 
             expect(blob).to be_pending_destruction
             expect(manifest).to be_pending_destruction
@@ -52,7 +53,7 @@ RSpec.describe PurgeDependencyProxyCacheWorker, type: :worker, feature_category:
     end
 
     context 'with an invalid user id' do
-      let(:user) { double('User', id: 99999) }
+      let(:user) { instance_double(User, id: non_existing_record_id) }
 
       it_behaves_like 'not expiring blobs and manifests'
     end

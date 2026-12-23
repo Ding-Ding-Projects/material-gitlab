@@ -73,6 +73,14 @@ RSpec.describe SecretsManagement::GroupSecrets::UpdateService, :gitlab_secrets_m
   it_behaves_like 'a service for updating a secret', 'group'
 
   describe '#execute', :aggregate_failures, :freeze_time do
+    let(:ci_client) { secrets_manager_client.with_namespace(full_namespace_path) }
+    let(:secret_path) { secrets_manager.ci_full_path(name) }
+    let(:original_policy_name) { policy_name_for(original_environment, original_protected) }
+
+    def policy_name_for(environment, protected)
+      secrets_manager.ci_policy_name_for_environment(environment, protected: protected)
+    end
+
     before do
       provision_secrets_manager(secrets_manager, user)
       create_initial_secret
@@ -237,6 +245,171 @@ RSpec.describe SecretsManagement::GroupSecrets::UpdateService, :gitlab_secrets_m
           protected: original_protected)
         old_policy = client.get_policy(old_policy_name)
         expect(old_policy.paths).to be_empty
+      end
+
+      it 'deletes the old policy when no other secret uses it' do
+        expect(result).to be_success
+
+        expect_policy_not_to_exist(full_namespace_path, original_policy_name)
+      end
+
+      context 'when another secret uses the old policy' do
+        let(:other_secret_name) { 'OTHER_SECRET' }
+
+        before do
+          SecretsManagement::GroupSecrets::CreateService.new(group, user).execute(
+            name: other_secret_name,
+            value: 'other-value',
+            environment: original_environment,
+            protected: original_protected
+          )
+        end
+
+        it 'keeps the old policy for the other secret' do
+          expect(result).to be_success
+
+          old_policy = ci_client.get_policy(original_policy_name)
+          expect(old_policy.paths).to include(secrets_manager.ci_full_path(other_secret_name))
+          expect(old_policy.paths).not_to include(secret_path)
+        end
+      end
+
+      context 'when another secret already uses the new policy' do
+        let(:other_secret_name) { 'OTHER_SECRET' }
+
+        before do
+          SecretsManagement::GroupSecrets::CreateService.new(group, user).execute(
+            name: other_secret_name,
+            value: 'other-value',
+            environment: environment,
+            protected: original_protected
+          )
+        end
+
+        it 'adds the secret next to the other secret' do
+          expect(result).to be_success
+
+          new_policy = ci_client.get_policy(policy_name_for(environment, original_protected))
+          expect(new_policy.paths).to include(secret_path, secrets_manager.ci_full_path(other_secret_name))
+        end
+      end
+    end
+
+    context 'when the user only has read permission' do
+      let_it_be(:reporter) { create(:user, reporter_of: group) }
+
+      let(:service) { described_class.new(group, reporter) }
+
+      before do
+        update_group_secrets_permission(
+          user: user, group: group, actions: %w[read], principal: { id: reporter.id, type: 'User' }
+        )
+      end
+
+      shared_examples 'a denied update that keeps CI access unchanged' do
+        it 'does not move the secret to another CI policy' do
+          expect { result }.to raise_error(
+            SecretsManagement::SecretsManagerClient::ApiError,
+            "1 error occurred:\n\t* permission denied\n\n"
+          )
+
+          expect(ci_client.get_policy(original_policy_name).paths).to include(secret_path)
+          expect(ci_client.get_policy(target_policy_name).paths).not_to include(secret_path)
+
+          expect_kv_secret_to_have_custom_metadata(
+            full_namespace_path,
+            secrets_manager.ci_secrets_mount_path,
+            secrets_manager.ci_data_path(name),
+            "environment" => original_environment,
+            "protected" => original_protected.to_s
+          )
+        end
+      end
+
+      context 'when changing the environment' do
+        let(:environment) { new_environment }
+        let(:target_policy_name) { policy_name_for(new_environment, original_protected) }
+
+        it_behaves_like 'a denied update that keeps CI access unchanged'
+      end
+
+      context 'when changing the protected flag' do
+        let(:protected) { new_protected }
+        let(:target_policy_name) { policy_name_for(original_environment, new_protected) }
+
+        it_behaves_like 'a denied update that keeps CI access unchanged'
+      end
+    end
+
+    context 'when the user can update secrets but not read their metadata' do
+      let_it_be(:reporter) { create(:user, reporter_of: group) }
+
+      let(:service) { described_class.new(group, reporter) }
+      let(:actions) { %w[write read_value] }
+      let(:value) { new_value }
+
+      before do
+        update_group_secrets_permission(
+          user: user, group: group, actions: actions, principal: { id: reporter.id, type: 'User' }
+        )
+      end
+
+      it 'updates the secret' do
+        expect(result).to be_success
+        expect_kv_secret_to_have_value(
+          full_namespace_path, secrets_manager.ci_secrets_mount_path, secrets_manager.ci_data_path(name), new_value
+        )
+      end
+
+      context 'when the grant has no update' do
+        let(:actions) { %w[create read_value] }
+
+        it 'raises the permission error' do
+          expect { result }.to raise_error(SecretsManagement::SecretsManagerClient::ApiError, /permission denied/)
+        end
+      end
+
+      context 'when the grant is update without create' do
+        let(:actions) { %w[update read_value] }
+
+        it 'updates the existing secret' do
+          expect(result).to be_success
+          expect_kv_secret_to_have_value(
+            full_namespace_path, secrets_manager.ci_secrets_mount_path, secrets_manager.ci_data_path(name), new_value
+          )
+        end
+      end
+    end
+
+    context 'when the CI policy refresh fails after the metadata write' do
+      let(:environment) { new_environment }
+
+      before do
+        allow_next_instance_of(SecretsManagement::CiPolicies::GroupSecretRefresher) do |refresher|
+          allow(refresher).to receive(:refresh_ci_policies_for)
+            .and_raise(SecretsManagement::SecretsManagerClient::ApiError, 'policy write failed')
+        end
+      end
+
+      it 'leaves the update incomplete without granting new CI access' do
+        expect { result }.to raise_error(SecretsManagement::SecretsManagerClient::ApiError, 'policy write failed')
+
+        expect(ci_client.get_policy(original_policy_name).paths).to include(secret_path)
+        expect(ci_client.get_policy(policy_name_for(new_environment, original_protected)).paths)
+          .not_to include(secret_path)
+
+        expect_kv_secret_to_have_custom_metadata(
+          full_namespace_path,
+          secrets_manager.ci_secrets_mount_path,
+          secrets_manager.ci_data_path(name),
+          "environment" => new_environment
+        )
+        expect_kv_secret_not_to_have_custom_metadata(
+          full_namespace_path,
+          secrets_manager.ci_secrets_mount_path,
+          secrets_manager.ci_data_path(name),
+          "update_completed_at"
+        )
       end
     end
 

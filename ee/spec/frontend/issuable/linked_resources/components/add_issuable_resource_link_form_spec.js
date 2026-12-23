@@ -43,13 +43,17 @@ describe('AddIssuableResourceLinkForm', () => {
       expect(findAddButton().props('disabled')).toBe(true);
     });
 
-    it('enables add button when link input is provided', async () => {
-      findLinkTextInput().setValue('link text');
-      findLinkValueInput().setValue('https://foo.example.com');
+    describe('when link input is provided', () => {
+      beforeEach(async () => {
+        findLinkTextInput().setValue('link text');
+        findLinkValueInput().setValue('https://foo.example.com');
 
-      await nextTick();
+        await nextTick();
+      });
 
-      expect(findAddButton().props('disabled')).toBe(false);
+      it('enables add button', () => {
+        expect(findAddButton().props('disabled')).toBe(false);
+      });
     });
   });
 });

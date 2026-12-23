@@ -23,7 +23,7 @@ describe('FileBrowserHeight', () => {
 
   const createComponent = (propsData = {}) => {
     wrapper = shallowMount(FileBrowserHeight, {
-      pinia,
+      global: { plugins: [pinia] },
       slots: { default: `<div id="slotContent"></div>` },
       propsData,
     });
@@ -50,28 +50,34 @@ describe('FileBrowserHeight', () => {
   });
 
   describe('enableStickyHeight prop', () => {
-    it.each`
-      enableStickyHeight | shouldExist | description
-      ${true}            | ${true}     | ${'renders sticky viewport filler'}
-      ${false}           | ${false}    | ${'renders plain div'}
-    `(
-      '$description when enableStickyHeight is $enableStickyHeight',
-      ({ enableStickyHeight, shouldExist }) => {
+    describe.each`
+      enableStickyHeight | shouldExist
+      ${true}            | ${true}
+      ${false}           | ${false}
+    `('when enableStickyHeight is $enableStickyHeight', ({ enableStickyHeight, shouldExist }) => {
+      beforeEach(() => {
         createComponent({ enableStickyHeight });
+      });
 
+      it(`renders ${shouldExist ? 'the sticky viewport filler' : 'a plain container'}`, () => {
         expect(wrapper.findComponent(StickyViewportFillerHeight).exists()).toBe(shouldExist);
         expect(findSlotContent().exists()).toBe(true);
-      },
-    );
+      });
+    });
 
-    it('sets initial props when sticky height is enabled', async () => {
-      createComponent({ enableStickyHeight: true });
-      await nextTick();
-      await nextTick();
-      const filler = wrapper.findComponent(StickyViewportFillerHeight);
-      expect(filler.props('minHeight')).toBe(minHeight);
-      expect(filler.props('stickyTopOffset')).toBe(topPadding);
-      expect(filler.props('stickyBottomOffset')).toBe(bottomPadding);
+    describe('when sticky height is enabled', () => {
+      beforeEach(async () => {
+        createComponent({ enableStickyHeight: true });
+        await nextTick();
+        await nextTick();
+      });
+
+      it('sets initial props', () => {
+        const filler = wrapper.findComponent(StickyViewportFillerHeight);
+        expect(filler.props('minHeight')).toBe(minHeight);
+        expect(filler.props('stickyTopOffset')).toBe(topPadding);
+        expect(filler.props('stickyBottomOffset')).toBe(bottomPadding);
+      });
     });
   });
 });

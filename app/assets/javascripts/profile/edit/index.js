@@ -1,5 +1,5 @@
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import ProfileEditApp from './components/profile_edit_app.vue';
 
 export const initProfileEdit = () => {
@@ -49,17 +49,6 @@ export const initProfileEdit = () => {
     name: 'ProfileEditRoot',
     provide: {
       ...provides,
-      name,
-      pronouns,
-      pronunciation,
-      websiteUrl,
-      location,
-      jobTitle,
-      organization,
-      bio,
-      privateProfile: parseBoolean(privateProfile),
-      includePrivateContributions: parseBoolean(includePrivateContributions),
-      achievementsEnabled: parseBoolean(achievementsEnabled),
       currentEmoji,
       currentMessage,
       currentAvailability,

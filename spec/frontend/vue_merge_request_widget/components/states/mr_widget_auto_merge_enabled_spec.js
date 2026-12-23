@@ -10,7 +10,9 @@ import autoMergeEnabledComponent from '~/vue_merge_request_widget/components/sta
 import autoMergeEnabledQuery from 'ee_else_ce/vue_merge_request_widget/queries/states/auto_merge_enabled.query.graphql';
 import { MWCP_MERGE_STRATEGY } from '~/vue_merge_request_widget/constants';
 import eventHub from '~/vue_merge_request_widget/event_hub';
+import MrWidgetAuthor from '~/vue_merge_request_widget/components/mr_widget_author.vue';
 import MRWidgetService from '~/vue_merge_request_widget/services/mr_widget_service';
+import { checkMrWidgetData } from 'jest/vue_merge_request_widget/mock_data';
 
 Vue.use(VueApollo);
 
@@ -25,7 +27,7 @@ function buildMergeRequestState(props, stateOverride = {}) {
       id: props.mergeUserId,
       name: '',
       username: '',
-      webUrl: '',
+      webPath: '',
       avatarUrl: '',
       ...props.setToAutoMergeBy,
     },
@@ -104,9 +106,7 @@ describe('MRWidgetAutoMergeEnabled', () => {
 
     oldWindowGl = window.gl;
     window.gl = {
-      mrWidgetData: {
-        defaultAvatarUrl: 'no_avatar.png',
-      },
+      mrWidgetData: checkMrWidgetData({ defaultAvatarUrl: 'no_avatar.png' }),
     };
   });
 
@@ -155,22 +155,37 @@ describe('MRWidgetAutoMergeEnabled', () => {
         await waitForPromises();
 
         expect(wrapper.vm.isCancellingAutoMerge).toBe(true);
-        expect(eventHub.$emit).toHaveBeenCalledWith('MRWidgetUpdateRequested');
+        expect(eventHub.$emit).toHaveBeenCalledWith('mr-widget-update-requested');
       });
     });
   });
 
   describe('template', () => {
-    it('should disable cancel auto merge button when the action is in progress', async () => {
+    it('links the merge user to their `webPath`', async () => {
       factory({
         ...defaultMrProps(),
+        setToAutoMergeBy: { name: 'Administrator', webPath: '/root' },
       });
 
       await waitForPromises();
 
-      await findCancelAutoMergeButton().trigger('click');
+      expect(wrapper.findComponent(MrWidgetAuthor).find('a').attributes('href')).toBe('/root');
+    });
 
-      expect(wrapper.findComponent('.js-cancel-auto-merge').props('loading')).toBe(true);
+    describe('when the action is in progress', () => {
+      beforeEach(async () => {
+        factory({
+          ...defaultMrProps(),
+        });
+
+        await waitForPromises();
+
+        await findCancelAutoMergeButton().trigger('click');
+      });
+
+      it('should disable cancel auto merge button', () => {
+        expect(wrapper.findComponent('.js-cancel-auto-merge').props('loading')).toBe(true);
+      });
     });
 
     it('should render the status text as "to be merged automatically..." if MWCP is selected', async () => {

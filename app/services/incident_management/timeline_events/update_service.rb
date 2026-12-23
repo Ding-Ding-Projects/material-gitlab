@@ -35,7 +35,9 @@ module IncidentManagement
 
           non_existing_tags = validate_tags(new_tags)
 
-          return error("#{_("Following tags don't exist")}: #{non_existing_tags}") if non_existing_tags.any?
+          if non_existing_tags.any?
+            return error(format(_("Following tags don't exist: %{tags}"), tags: non_existing_tags))
+          end
         end
 
         begin
@@ -97,7 +99,7 @@ module IncidentManagement
       end
 
       def allowed?
-        user&.can?(:edit_incident_management_timeline_event, timeline_event)
+        Ability.allowed?(user, :edit_incident_management_timeline_event, timeline_event)
       end
     end
   end

@@ -6,17 +6,23 @@
   "AiCatalogCustomAndFoundationalItem": [
     "AiCatalogAgent",
     "AiCatalogFlow",
+    "AiCatalogSkill",
+    "AiCatalogSoftwareFactory",
     "AiCatalogThirdPartyFlow",
     "AiFoundationalChatAgent"
   ],
   "AiCatalogItem": [
     "AiCatalogAgent",
     "AiCatalogFlow",
+    "AiCatalogSkill",
+    "AiCatalogSoftwareFactory",
     "AiCatalogThirdPartyFlow"
   ],
   "AiCatalogItemVersion": [
     "AiCatalogAgentVersion",
     "AiCatalogFlowVersion",
+    "AiCatalogSkillVersion",
+    "AiCatalogSoftwareFactoryVersion",
     "AiCatalogThirdPartyFlowVersion"
   ],
   "AlertManagementIntegration": [
@@ -26,6 +32,24 @@
   "AmazonS3ConfigurationInterface": [
     "AmazonS3ConfigurationType",
     "InstanceAmazonS3ConfigurationType"
+  ],
+  "ArtifactCentralPackage": [
+    "ArtifactCentralDebianPackage",
+    "ArtifactCentralGoPackage",
+    "ArtifactCentralMavenPackage",
+    "ArtifactCentralNpmPackage",
+    "ArtifactCentralRpmPackage"
+  ],
+  "ArtifactCentralPackageDetails": [
+    "ArtifactCentralDebianPackageDetails",
+    "ArtifactCentralGoPackageDetails",
+    "ArtifactCentralMavenPackageDetails",
+    "ArtifactCentralNpmPackageDetails",
+    "ArtifactCentralRpmPackageDetails"
+  ],
+  "ArtifactCentralVersionFile": [
+    "ArtifactCentralMavenVersionFile",
+    "ArtifactCentralNpmVersionFile"
   ],
   "AuditEventStreamingDestinationInterface": [
     "GroupAuditEventStreamingDestination",
@@ -167,6 +191,10 @@
     "ProjectNamespaceMarkdownPaths",
     "UserNamespaceMarkdownPaths"
   ],
+  "MavenTargetUpstream": [
+    "MavenLocalUpstream",
+    "MavenUpstream"
+  ],
   "MemberInterface": [
     "GroupMember",
     "PendingGroupMember",
@@ -269,7 +297,6 @@
   "Registrable": [
     "AbuseReportUploadRegistry",
     "AchievementUploadRegistry",
-    "AiVectorizableFileUploadRegistry",
     "AlertManagementMetricImageUploadRegistry",
     "AppearanceUploadRegistry",
     "BulkImportExportUploadUploadRegistry",
@@ -281,6 +308,7 @@
     "DependencyProxyManifestRegistry",
     "DesignManagementActionUploadRegistry",
     "DesignManagementRepositoryRegistry",
+    "DuoWorkflowsSessionFileRegistry",
     "GroupUploadRegistry",
     "GroupWikiRepositoryRegistry",
     "ImportExportUploadUploadRegistry",
@@ -337,7 +365,14 @@
   ],
   "ScanProfileConfiguration": [
     "AutoRemediationConfiguration",
-    "SecretDetectionConfiguration"
+    "BusinessLogicConfiguration",
+    "DependencyScanningConfiguration",
+    "SastConfiguration",
+    "SastFalsePositiveConfiguration",
+    "SastVulnerabilityResolutionConfiguration",
+    "SecretDetectionConfiguration",
+    "SecretDetectionFalsePositiveConfiguration",
+    "VulnerabilityEnrichmentConfiguration"
   ],
   "SecurityPolicySource": [
     "GroupSecurityPolicySource",
@@ -446,11 +481,14 @@
     "WorkItemWidgetCrmContacts",
     "WorkItemWidgetCurrentUserTodos",
     "WorkItemWidgetCustomFields",
+    "WorkItemWidgetDecisionLog",
     "WorkItemWidgetDescription",
     "WorkItemWidgetDesigns",
     "WorkItemWidgetDevelopment",
     "WorkItemWidgetEmailParticipants",
     "WorkItemWidgetErrorTracking",
+    "WorkItemWidgetEscalationPolicy",
+    "WorkItemWidgetEscalationStatus",
     "WorkItemWidgetHealthStatus",
     "WorkItemWidgetHierarchy",
     "WorkItemWidgetIteration",
@@ -462,7 +500,9 @@
     "WorkItemWidgetNotifications",
     "WorkItemWidgetParticipants",
     "WorkItemWidgetProgress",
+    "WorkItemWidgetRequester",
     "WorkItemWidgetRequirementLegacy",
+    "WorkItemWidgetSeverity",
     "WorkItemWidgetStartAndDueDate",
     "WorkItemWidgetStatus",
     "WorkItemWidgetTestReports",

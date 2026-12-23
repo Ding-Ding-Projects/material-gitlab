@@ -1,0 +1,10 @@
+---
+name: encryption_key_rotation_table_exhausted
+description: An encryption key rotation stops re-encrypting a table without verifying that no row is left on an older key
+introduced_by_issue: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/281467
+introduced_by_mr: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/281467
+feature_category: cell
+milestone: '19.8'
+saved_to_database: true
+scope: [Instance]
+streamed: true

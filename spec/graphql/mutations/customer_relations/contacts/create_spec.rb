@@ -96,5 +96,5 @@ RSpec.describe Mutations::CustomerRelations::Contacts::Create do
     end
   end
 
-  specify { expect(described_class).to require_graphql_authorizations(:admin_crm_contact) }
+  specify { expect(described_class).to require_graphql_authorizations(:create_crm_contact) }
 end

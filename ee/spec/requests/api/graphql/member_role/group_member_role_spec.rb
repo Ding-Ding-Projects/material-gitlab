@@ -34,7 +34,7 @@ RSpec.describe 'Query.group_member_role', feature_category: :permissions do
 
   let(:user) { group_owner }
 
-  subject do
+  subject(:member_roles) do
     graphql_data.dig('group', 'memberRoles', 'nodes')
   end
 
@@ -58,17 +58,15 @@ RSpec.describe 'Query.group_member_role', feature_category: :permissions do
       ]
     end
 
-    context 'when on SaaS' do
+    context 'when on SaaS', :saas_gitlab_com_subscriptions do
       before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-
         post_graphql(member_roles_query(group), current_user: user)
       end
 
       it_behaves_like 'a working graphql query'
 
       it 'returns all group-level member roles' do
-        expect(subject).to match_array(group_roles)
+        expect(member_roles).to match_array(group_roles)
       end
     end
 
@@ -82,7 +80,7 @@ RSpec.describe 'Query.group_member_role', feature_category: :permissions do
       it_behaves_like 'a working graphql query'
 
       it 'returns an empty array' do
-        expect(subject).to be_empty
+        expect(member_roles).to be_empty
       end
     end
   end
@@ -112,18 +110,14 @@ RSpec.describe 'Query.group_member_role', feature_category: :permissions do
       end
 
       context 'with ids as member role argument' do
-        context 'when on SaaS' do
-          before do
-            stub_saas_features(gitlab_com_subscriptions: true)
-          end
-
+        context 'when on SaaS', :saas_gitlab_com_subscriptions do
           context 'with valid member role ids' do
             before do
               post_graphql(member_roles_query(group, [member_role.to_global_id.to_s]), current_user: user)
             end
 
             it 'returns related group-level member roles' do
-              expect(subject).to match_array([{
+              expect(member_roles).to match_array([{
                 'id' => member_role.to_global_id.to_s,
                 'name' => member_role.name,
                 'membersCount' => 0,
@@ -140,7 +134,7 @@ RSpec.describe 'Query.group_member_role', feature_category: :permissions do
             end
 
             it 'returns an empty array' do
-              expect(subject).to be_empty
+              expect(member_roles).to be_empty
             end
           end
         end
@@ -153,7 +147,7 @@ RSpec.describe 'Query.group_member_role', feature_category: :permissions do
           end
 
           it 'returns an empty array' do
-            expect(subject).to be_empty
+            expect(member_roles).to be_empty
           end
         end
       end
@@ -183,15 +177,13 @@ RSpec.describe 'Query.group_member_role', feature_category: :permissions do
 
         let(:user) { another_user }
 
-        context 'when on SaaS' do
+        context 'when on SaaS', :saas_gitlab_com_subscriptions do
           before do
-            stub_saas_features(gitlab_com_subscriptions: true)
-
             post_graphql(member_roles_query(group), current_user: user)
           end
 
           it 'does not return any member roles' do
-            expect(subject).to be_nil
+            expect(member_roles).to be_nil
           end
         end
 
@@ -201,7 +193,7 @@ RSpec.describe 'Query.group_member_role', feature_category: :permissions do
           end
 
           it 'does not return any member roles' do
-            expect(subject).to be_nil
+            expect(member_roles).to be_nil
           end
         end
       end
@@ -216,7 +208,7 @@ RSpec.describe 'Query.group_member_role', feature_category: :permissions do
     end
 
     it 'does not return any member roles' do
-      expect(subject).to be_nil
+      expect(member_roles).to be_nil
     end
   end
 end

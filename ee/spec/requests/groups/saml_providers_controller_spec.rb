@@ -19,16 +19,44 @@ RSpec.describe Groups::SamlProvidersController, feature_category: :system_access
       group.add_owner(user)
     end
 
-    before do
-      create(:saml_provider, group: group)
+    context 'when the SAML provider is enabled' do
+      before do
+        create(:saml_provider, group: group)
+      end
+
+      it 'initializes microsoft application from SystemAccess::GroupMicrosoftApplication' do
+        create(:system_access_group_microsoft_application, group: group, client_xid: 'test-xid-123')
+
+        get_group_saml_providers
+
+        expect(response.body).to match(/test-xid-123/)
+      end
+
+      it 'shows the SCIM token section as enabled' do
+        get_group_saml_providers
+
+        expect(response.body).to include('data-saml-provider-enabled="true"')
+      end
     end
 
-    it 'initializes microsoft application from SystemAccess::GroupMicrosoftApplication' do
-      create(:system_access_group_microsoft_application, group: group, client_xid: 'test-xid-123')
+    context 'when the SAML provider is disabled' do
+      before do
+        create(:saml_provider, group: group, enabled: false)
+      end
 
-      get_group_saml_providers
+      it 'shows the SCIM token section as disabled' do
+        get_group_saml_providers
 
-      expect(response.body).to match(/test-xid-123/)
+        expect(response.body).to include('data-saml-provider-enabled="false"')
+      end
+    end
+
+    context 'when the group has no SAML provider configured at all' do
+      it 'shows the SCIM token section as disabled' do
+        get_group_saml_providers
+
+        expect(response.body).to include('data-saml-provider-enabled="false"')
+      end
     end
   end
 
@@ -65,6 +93,18 @@ RSpec.describe Groups::SamlProvidersController, feature_category: :system_access
 
         before_all do
           group.add_owner(user)
+        end
+
+        context 'without update_saml_sso_setting' do
+          before do
+            stub_ability(user, group, update_saml_sso_setting: false)
+          end
+
+          it 'renders 404 and does not create the application', :aggregate_failures do
+            expect { update_request }.not_to change { SystemAccess::GroupMicrosoftApplication.count }
+
+            expect(response).to have_gitlab_http_status(:not_found)
+          end
         end
 
         it 'raises an error when parameters are missing' do

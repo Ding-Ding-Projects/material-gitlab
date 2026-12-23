@@ -6,6 +6,8 @@ export const ALERT_TYPES = {
   WARNING: 'warning',
 };
 
+// Must match the default titles in the rendered Markdown, so do not translate.
+// Use translated labels only for UI such as the alert type dropdown.
 /* eslint-disable @gitlab/require-i18n-strings */
 export const DEFAULT_ALERT_TITLES = {
   [ALERT_TYPES.NOTE]: 'Note',

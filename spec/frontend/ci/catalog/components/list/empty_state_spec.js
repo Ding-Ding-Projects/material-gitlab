@@ -2,7 +2,7 @@ import { GlEmptyState, GlLink, GlSprintf } from '@gitlab/ui';
 import EMPTY_SVG_URL from '@gitlab/svgs/dist/illustrations/empty-state/empty-catalog-md.svg';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import EmptyState from '~/ci/catalog/components/list/empty_state.vue';
-import { COMPONENTS_DOCS_URL } from '~/ci/catalog/constants';
+import { COMPONENTS_DOCS_URL, TAB_NAME } from '~/ci/catalog/constants';
 
 describe('EmptyState', () => {
   let wrapper;
@@ -14,6 +14,7 @@ describe('EmptyState', () => {
   const createComponent = ({ props = {}, stubGlSprintf = false } = {}) => {
     wrapper = shallowMountExtended(EmptyState, {
       propsData: {
+        currentTab: TAB_NAME.all,
         ...props,
       },
       stubs: {
@@ -52,6 +53,34 @@ describe('EmptyState', () => {
       expect(findEmptyState().props().description).toBe(
         'You need maintainer access to at least one CI/CD catalog project to view usage analytics.',
       );
+    });
+  });
+
+  describe('on the GitLab-maintained tab', () => {
+    beforeEach(() => {
+      createComponent({
+        props: { currentTab: TAB_NAME.gitlabMaintained },
+      });
+    });
+
+    it('renders the GitLab-maintained empty state', () => {
+      expect(findEmptyState().props()).toMatchObject({
+        title: 'No GitLab-maintained components yet',
+        description:
+          'Check back later. GitLab-maintained components appear here when they are available.',
+        svgPath: EMPTY_SVG_URL,
+      });
+    });
+
+    it('renders a search description without the link to create a component', () => {
+      createComponent({
+        props: { currentTab: TAB_NAME.gitlabMaintained, searchTerm: 'my component' },
+        stubGlSprintf: true,
+      });
+
+      expect(findEmptyState().props().title).toBe('No components match your search criteria');
+      expect(findEmptyState().text()).toContain('Edit your search and try again.');
+      expect(findComponentsDocLink().exists()).toBe(false);
     });
   });
 

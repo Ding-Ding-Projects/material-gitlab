@@ -21,7 +21,7 @@ module Ci
     attr_reader :build, :user
 
     def allowed?
-      user.can?(:unschedule_job, build)
+      Ability.allowed?(user, :unschedule_job, build)
     end
 
     def forbidden

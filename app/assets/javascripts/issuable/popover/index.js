@@ -2,6 +2,7 @@ import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import IterationPopover from 'ee_component/issuable/popover/components/iteration_popover.vue';
 import createDefaultClient from '~/lib/graphql';
+import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import { dispose as disposeTooltip } from '~/tooltips';
 import CommitPopover from './components/commit_popover.vue';
 import WorkItemPopover from './components/work_item_popover.vue';
@@ -17,16 +18,7 @@ export const componentsByReferenceTypeMap = {
   milestone: MilestonePopover,
   iteration: IterationPopover,
   commit: CommitPopover,
-};
-
-let renderFn;
-
-const handleIssuablePopoverMouseOut = ({ target }) => {
-  target.removeEventListener('mouseleave', handleIssuablePopoverMouseOut);
-
-  if (renderFn) {
-    clearTimeout(renderFn);
-  }
+  comment: CommentPopover,
 };
 
 const popoverMountedAttr = 'data-popover-mounted';
@@ -40,15 +32,43 @@ function isCommentPopover(target) {
   return noteId && noteId.startsWith('#note_');
 }
 
-export function handleCommentPopoverMount({ target, apolloProvider }) {
-  const PopoverComponent = Vue.extend(CommentPopover);
-
-  new PopoverComponent({
-    propsData: {
+function popoverProps(
+  type,
+  {
+    target,
+    commitSha,
+    projectPath,
+    namespacePath,
+    iid,
+    placement,
+    milestone,
+    iteration,
+    title,
+    titleHtml,
+    innerText,
+  },
+) {
+  if (type === 'comment') return { target };
+  if (type === 'commit') {
+    return {
       target,
-    },
-    apolloProvider,
-  }).$mount();
+      commitSha,
+      projectPath,
+      pageProjectPath: document.body.dataset.projectFullPath,
+    };
+  }
+
+  return {
+    target,
+    namespacePath,
+    iid,
+    placement,
+    milestoneId: milestone,
+    iterationId: iteration,
+    cachedTitle: title || innerText,
+    cachedTitleHtml: titleHtml,
+    show: true,
+  };
 }
 
 /**
@@ -56,57 +76,47 @@ export function handleCommentPopoverMount({ target, apolloProvider }) {
  * hands over as much data as the target element has in data attributes.
  * loads based on data-project-path and data-iid more data about an MR
  * from the API and sets it on the popover
+ *
+ * `onMount` receives the popover's app root. Tear it down with `unmountVueApp`:
+ * on Vue 3 its legacy `$destroy()` is inert.
  */
 export const handleIssuablePopoverMount = ({
   componentsByReferenceType = componentsByReferenceTypeMap,
   apolloProvider,
-  namespacePath,
-  title,
-  titleHtml,
-  iid,
-  milestone,
-  iteration,
-  innerText,
   referenceType,
   target,
-  placement,
+  onMount,
+  cancelOnMouseLeave = true,
+  ...popoverData
 }) => {
-  // Add listener to actually remove it again
-  target.addEventListener('mouseleave', handleIssuablePopoverMouseOut);
+  // Per call, so leaving one target never cancels another target's pending mount.
+  // Returned so a caller that arms on focus can cancel on blur; such a caller passes
+  // `cancelOnMouseLeave: false` so a passing pointer does not cancel a focused target.
+  let timer;
+  const cancel = () => {
+    clearTimeout(timer);
+    target.removeEventListener('mouseleave', cancel);
+  };
+  if (cancelOnMouseLeave) target.addEventListener('mouseleave', cancel);
 
-  renderFn = setTimeout(() => {
-    if (isCommentPopover(target)) {
-      handleCommentPopoverMount({ target, apolloProvider });
-    } else {
-      const PopoverComponent = Vue.extend(componentsByReferenceType[referenceType]);
+  timer = setTimeout(() => {
+    const type = isCommentPopover(target) ? 'comment' : referenceType;
 
-      const isCommit = referenceType === 'commit';
-
-      new PopoverComponent({
-        propsData: {
-          target,
-          ...(isCommit
-            ? {
-                commitSha: target.dataset.commit,
-                projectPath: target.dataset.projectPath,
-              }
-            : {
-                namespacePath,
-                iid,
-                placement,
-                milestoneId: milestone,
-                iterationId: iteration,
-                cachedTitle: title || innerText,
-                cachedTitleHtml: titleHtml,
-                show: true,
-              }),
-        },
-        apolloProvider,
-      }).$mount();
-    }
+    // A detached element is enough: GlPopover portals its markup into `document.body`.
+    // Do not go back to `Vue.extend(Component)` + `new`: under @vue/compat bootstrap-vue builds
+    // its BVPopover helpers through that constructor and inherits the popover's options.
+    const popover = initVueApp({
+      el: document.createElement('div'),
+      component: componentsByReferenceType[type],
+      props: popoverProps(type, { target, ...popoverData }),
+      apolloProvider,
+    });
 
     target.setAttribute(popoverMountedAttr, true);
+    onMount?.(popover);
   }, 200); // 200ms delay so not every mouseover triggers Popover + API Call
+
+  return cancel;
 };
 
 export default (elements, issuablePopoverMount = handleIssuablePopoverMount) => {
@@ -153,6 +163,8 @@ export default (elements, issuablePopoverMount = handleIssuablePopoverMount) => 
               referenceType,
               target,
               placement,
+              commitSha: el.dataset.commit,
+              projectPath,
             });
           }
         });

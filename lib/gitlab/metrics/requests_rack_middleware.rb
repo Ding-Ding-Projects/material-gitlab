@@ -63,6 +63,9 @@ module Gitlab
         end
 
         Gitlab::Metrics::RailsSlis.initialize_request_slis!
+
+        # Builds its route matcher now, so a rate limiter block never builds it.
+        Gitlab::RackAttack::LabkitRateLimit::EndpointResolver.instance
       end
 
       def call(env)

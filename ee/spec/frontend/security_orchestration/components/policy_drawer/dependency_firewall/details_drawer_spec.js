@@ -1,6 +1,8 @@
+import { GlSprintf } from '@gitlab/ui';
 import DependencyFirewallDrawer from 'ee/security_orchestration/components/policy_drawer/dependency_firewall/details_drawer.vue';
 import PolicyDrawerLayout from 'ee/security_orchestration/components/policy_drawer/drawer_layout.vue';
 import DenyAllowViewList from 'ee/security_orchestration/components/policy_drawer/scan_result/deny_allow_view_list.vue';
+import PackageVersionViewList from 'ee/security_orchestration/components/policy_drawer/dependency_firewall/package_version_view_list.vue';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { NAMESPACE_TYPES } from 'ee/security_orchestration/constants';
 import { DEPENDENCY_FIREWALL_POLICY_TYPE_HEADER } from 'ee/security_orchestration/components/constants';
@@ -11,6 +13,16 @@ import {
   mockEmptyRulesDfwPolicy,
   mockWithExceptionsDfwPolicy,
   mockMultipleRulesDfwPolicy,
+  mockMaliciousDfwPolicy,
+  mockMaliciousWithExceptionsDfwPolicy,
+  mockRiskSeverityDfwPolicy,
+  mockPackageVersionDfwPolicy,
+  mockPackageVersionDeniedDfwPolicy,
+  mockPackageVersionAllowedDfwPolicy,
+  mockAgeDfwPolicy,
+  mockLicenseFallbackBehaviorDfwPolicy,
+  mockMaliciousLicenseUnknownDfwPolicy,
+  mockMaliciousInvalidFallbackDfwPolicy,
 } from 'ee_jest/security_orchestration/mocks/mock_dependency_firewall_policy_data';
 
 describe('DependencyFirewallDrawer', () => {
@@ -22,12 +34,38 @@ describe('DependencyFirewallDrawer', () => {
   const findRulesSubheader = () => wrapper.findByTestId('rules-subheader');
   const findNoRulesMessage = () => wrapper.findByTestId('no-rules-message');
   const findRules = () => wrapper.findAllByTestId('rule');
+  const findRulesSubheaders = () => wrapper.findAllByTestId('rules-subheader');
   const findDenyAllowViewLists = () => wrapper.findAllComponents(DenyAllowViewList);
+  const findPackageVersionViewLists = () => wrapper.findAllComponents(PackageVersionViewList);
 
-  const createComponent = ({ propsData = {} } = {}) => {
+  const findFallbackBehavior = () => wrapper.findComponentByTestId('fallback-behavior');
+  const findWarnOnlyNote = () => wrapper.findByTestId('warn-only-note');
+  const fallbackRows = () =>
+    wrapper.findAllByTestId('fallback-case').wrappers.map((row) => {
+      const [label, action] = row.findAll(':scope > span').wrappers;
+
+      return [label.text(), action.text()];
+    });
+  const withFallbackBehavior = (policy, fallbackBehaviorYaml) => ({
+    ...policy,
+    yaml: `${policy.yaml}fallback_behavior:\n${fallbackBehaviorYaml}`,
+  });
+
+  const createComponent = ({
+    propsData = {},
+    dependencyFirewallPackageVersionEnabled = true,
+    dependencyFirewallAgeRuleEnabled = true,
+    dependencyFirewallFallbackBehaviorEnabled = false,
+  } = {}) => {
     wrapper = shallowMountExtended(DependencyFirewallDrawer, {
       propsData,
-      provide: { namespaceType: NAMESPACE_TYPES.PROJECT },
+      stubs: { GlSprintf },
+      provide: {
+        namespaceType: NAMESPACE_TYPES.PROJECT,
+        dependencyFirewallPackageVersionEnabled,
+        dependencyFirewallAgeRuleEnabled,
+        dependencyFirewallFallbackBehaviorEnabled,
+      },
     });
   };
 
@@ -121,8 +159,10 @@ describe('DependencyFirewallDrawer', () => {
       createComponent({ propsData: { policy: mockAllowedDfwPolicy } });
     });
 
-    it('does not render the enforcement type row when enforcement_type is absent', () => {
-      expect(findEnforcementType().exists()).toBe(false);
+    describe('when enforcement_type is absent', () => {
+      it('does not render the enforcement type row', () => {
+        expect(findEnforcementType().exists()).toBe(false);
+      });
     });
 
     it('renders a DenyAllowViewList with isDenied=false', () => {
@@ -193,6 +233,10 @@ describe('DependencyFirewallDrawer', () => {
         { license: { text: 'Apache-2.0' } },
       ]);
     });
+
+    it('renders the identical subheader only once, not once per rule', () => {
+      expect(findRulesSubheaders()).toHaveLength(1);
+    });
   });
 
   describe('empty rules array', () => {
@@ -218,6 +262,363 @@ describe('DependencyFirewallDrawer', () => {
       createComponent({ propsData: { policy: mockEnforcedDfwPolicy } });
 
       expect(findSummary().exists()).toBe(true);
+    });
+  });
+
+  describe('malicious rule', () => {
+    describe('without exceptions', () => {
+      beforeEach(() => {
+        createComponent({ propsData: { policy: mockMaliciousDfwPolicy } });
+      });
+
+      it('renders the malicious-specific subheader instead of the license one', () => {
+        expect(findRulesSubheaders().at(0).text()).toBe(
+          'This policy applies when a dependency is flagged as malicious.',
+        );
+      });
+
+      it('does not render a DenyAllowViewList', () => {
+        expect(findDenyAllowViewLists()).toHaveLength(0);
+      });
+    });
+
+    describe('with exceptions', () => {
+      beforeEach(() => {
+        createComponent({ propsData: { policy: mockMaliciousWithExceptionsDfwPolicy } });
+      });
+
+      it('mentions the exceptions in the subheader', () => {
+        expect(findRulesSubheaders().at(0).text()).toBe(
+          'This policy applies when a dependency is flagged as malicious, except for: pkg:npm/known-safe-package@1.0.0.',
+        );
+      });
+    });
+  });
+
+  describe('risk_severity rule', () => {
+    beforeEach(() => {
+      createComponent({ propsData: { policy: mockRiskSeverityDfwPolicy } });
+    });
+
+    it('renders the risk-severity-specific subheader', () => {
+      expect(findRulesSubheaders().at(0).text()).toBe(
+        'This policy applies when the risk severity for a dependency matches any of the following criteria:',
+      );
+    });
+
+    it('renders a criteria list item with the severity and threshold', () => {
+      expect(findRules().at(0).text()).toContain(
+        'Risk severity is high with a risk score of more than 80.',
+      );
+    });
+  });
+
+  describe('package_version rule', () => {
+    const deniedItems = [
+      {
+        name: 'lodash',
+        version: '4.17.20',
+        reason: 'Known CVE',
+        referenceLink: 'https://example.com/advisory',
+      },
+      { name: 'left-pad', version: '>=1.0.0 <2.0.0' },
+    ];
+    const allowedItems = [
+      { name: 'lodash', version: '4.*', reason: 'Vetted' },
+      { name: 'react', version: '*' },
+    ];
+
+    describe('with denied and allowed entries', () => {
+      beforeEach(() => {
+        createComponent({ propsData: { policy: mockPackageVersionDfwPolicy } });
+      });
+
+      it('renders a denied list followed by an allowed list', () => {
+        const lists = findPackageVersionViewLists();
+
+        expect(lists).toHaveLength(2);
+        expect(lists.at(0).props()).toEqual({ isDenied: true, items: deniedItems });
+        expect(lists.at(1).props()).toEqual({ isDenied: false, items: allowedItems });
+      });
+
+      it('does not render the unsupported rule placeholder', () => {
+        expect(findRulesSubheader().exists()).toBe(false);
+      });
+    });
+
+    describe('with only denied entries', () => {
+      beforeEach(() => {
+        createComponent({ propsData: { policy: mockPackageVersionDeniedDfwPolicy } });
+      });
+
+      it('renders only the denied list', () => {
+        const lists = findPackageVersionViewLists();
+
+        expect(lists).toHaveLength(1);
+        expect(lists.at(0).props()).toEqual({ isDenied: true, items: deniedItems });
+      });
+    });
+
+    describe('with only allowed entries', () => {
+      beforeEach(() => {
+        createComponent({ propsData: { policy: mockPackageVersionAllowedDfwPolicy } });
+      });
+
+      it('renders only the allowed list', () => {
+        const lists = findPackageVersionViewLists();
+
+        expect(lists).toHaveLength(1);
+        expect(lists.at(0).props()).toEqual({ isDenied: false, items: allowedItems });
+      });
+    });
+
+    describe('when dependencyFirewallPackageVersion is disabled', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: { policy: mockPackageVersionDfwPolicy },
+          dependencyFirewallPackageVersionEnabled: false,
+        });
+      });
+
+      it('renders the unsupported rule placeholder', () => {
+        expect(findRulesSubheader().text()).toBe(
+          "This policy applies to a rule type that can't be displayed yet.",
+        );
+      });
+
+      it('does not render package version lists', () => {
+        expect(findPackageVersionViewLists()).toHaveLength(0);
+      });
+    });
+  });
+
+  describe('age rule', () => {
+    it('renders the global limit as the subheader', () => {
+      createComponent({ propsData: { policy: mockAgeDfwPolicy } });
+
+      expect(findRulesSubheader().text()).toBe(
+        'Filter out versions published less than 3 days ago.',
+      );
+    });
+
+    it('renders the ecosystem limits and exceptions as criteria', () => {
+      createComponent({ propsData: { policy: mockAgeDfwPolicy } });
+
+      const items = findRules()
+        .at(0)
+        .findAll('li')
+        .wrappers.map((item) => item.text());
+
+      expect(items).toEqual([
+        'Maven, npm: published less than 7 days ago.',
+        'Except for: pkg:npm/lodash@4.17.21.',
+      ]);
+    });
+
+    describe('when dependencyFirewallAgeRule is disabled', () => {
+      it('renders the unsupported rule placeholder', () => {
+        createComponent({
+          propsData: { policy: mockAgeDfwPolicy },
+          dependencyFirewallAgeRuleEnabled: false,
+        });
+
+        expect(findRulesSubheader().text()).toBe(
+          "This policy applies to a rule type that can't be displayed yet.",
+        );
+        expect(findRules()).toHaveLength(0);
+      });
+    });
+  });
+
+  describe('fallback behavior', () => {
+    describe('with dependencyFirewallFallbackBehavior disabled', () => {
+      beforeEach(() => {
+        createComponent({ propsData: { policy: mockLicenseFallbackBehaviorDfwPolicy } });
+      });
+
+      it('does not render the fallback behavior row', () => {
+        expect(findFallbackBehavior().exists()).toBe(false);
+      });
+    });
+
+    describe('with dependencyFirewallFallbackBehavior enabled', () => {
+      const dependencyFirewallFallbackBehaviorEnabled = true;
+
+      it('lists changed cases, then Evaluation failed and Everything else', () => {
+        createComponent({
+          propsData: { policy: mockLicenseFallbackBehaviorDfwPolicy },
+          dependencyFirewallFallbackBehaviorEnabled,
+        });
+
+        expect(findFallbackBehavior().props('label')).toBe('When data is unavailable');
+        expect(fallbackRows()).toEqual([
+          ['License unknown', 'Warn'],
+          ['Evaluation failed', 'Allow'],
+          ['Everything else', 'Allow'],
+        ]);
+      });
+
+      it('shows only Evaluation failed as the default and Everything else without fallback_behavior', () => {
+        createComponent({
+          propsData: { policy: mockMaliciousDfwPolicy },
+          dependencyFirewallFallbackBehaviorEnabled,
+        });
+
+        expect(fallbackRows()).toEqual([
+          ['Evaluation failed', 'Block (default)'],
+          ['Everything else', 'Allow'],
+        ]);
+      });
+
+      it('does not list a case set to its default value', () => {
+        createComponent({
+          propsData: {
+            policy: withFallbackBehavior(mockMaliciousDfwPolicy, '  package_unknown: allow\n'),
+          },
+          dependencyFirewallFallbackBehaviorEnabled,
+        });
+
+        expect(fallbackRows()).toEqual([
+          ['Evaluation failed', 'Block (default)'],
+          ['Everything else', 'Allow'],
+        ]);
+      });
+
+      describe('when every case is changed', () => {
+        it('omits Everything else', () => {
+          createComponent({
+            propsData: {
+              policy: withFallbackBehavior(
+                mockMaliciousDfwPolicy,
+                '  package_unknown: warn\n  version_unknown: block\n',
+              ),
+            },
+            dependencyFirewallFallbackBehaviorEnabled,
+          });
+
+          expect(fallbackRows()).toEqual([
+            ['Package not in the database', 'Warn'],
+            ['Version not in the database', 'Block'],
+            ['Evaluation failed', 'Block (default)'],
+          ]);
+        });
+      });
+
+      describe('when age_unknown is set on an age policy', () => {
+        it.each(['block', 'warn'])('omits Everything else for age_unknown: %s', (action) => {
+          createComponent({
+            propsData: {
+              policy: withFallbackBehavior(mockAgeDfwPolicy, `  age_unknown: ${action}\n`),
+            },
+            dependencyFirewallFallbackBehaviorEnabled,
+          });
+
+          expect(fallbackRows()).not.toContainEqual(['Everything else', 'Allow']);
+        });
+
+        it('keeps Everything else for age_unknown: allow', () => {
+          createComponent({
+            propsData: {
+              policy: withFallbackBehavior(mockAgeDfwPolicy, '  age_unknown: allow\n'),
+            },
+            dependencyFirewallFallbackBehaviorEnabled,
+          });
+
+          expect(fallbackRows()).toContainEqual(['Everything else', 'Allow']);
+        });
+      });
+
+      describe('when age_unknown is set without an age rule', () => {
+        it('keeps Everything else', () => {
+          createComponent({
+            propsData: {
+              policy: withFallbackBehavior(mockMaliciousDfwPolicy, '  age_unknown: block\n'),
+            },
+            dependencyFirewallFallbackBehaviorEnabled,
+          });
+
+          expect(fallbackRows()).toContainEqual(['Everything else', 'Allow']);
+        });
+      });
+
+      describe('when a case is set that no rule reads', () => {
+        it('omits License unknown without a license rule', () => {
+          createComponent({
+            propsData: { policy: mockMaliciousLicenseUnknownDfwPolicy },
+            dependencyFirewallFallbackBehaviorEnabled,
+          });
+
+          expect(fallbackRows()).toEqual([
+            ['Evaluation failed', 'Block (default)'],
+            ['Everything else', 'Allow'],
+          ]);
+        });
+
+        it('omits Version not in the database without a malicious or risk severity rule', () => {
+          createComponent({
+            propsData: {
+              policy: withFallbackBehavior(mockEnforcedDfwPolicy, '  version_unknown: warn\n'),
+            },
+            dependencyFirewallFallbackBehaviorEnabled,
+          });
+
+          expect(fallbackRows()).toEqual([
+            ['Evaluation failed', 'Block (default)'],
+            ['Everything else', 'Allow'],
+          ]);
+        });
+
+        it('lists Package not in the database for a license rule', () => {
+          createComponent({
+            propsData: {
+              policy: withFallbackBehavior(mockEnforcedDfwPolicy, '  package_unknown: block\n'),
+            },
+            dependencyFirewallFallbackBehaviorEnabled,
+          });
+
+          expect(fallbackRows()).toContainEqual(['Package not in the database', 'Block']);
+        });
+      });
+
+      it('shows an invalid action as written', () => {
+        createComponent({
+          propsData: { policy: mockMaliciousInvalidFallbackDfwPolicy },
+          dependencyFirewallFallbackBehaviorEnabled,
+        });
+
+        expect(fallbackRows()).toContainEqual(['Version not in the database', 'deny']);
+      });
+
+      describe('warn-only note', () => {
+        it('says Block only warns in a warn policy with a Block case', () => {
+          createComponent({
+            propsData: { policy: mockAdvisoryDfwPolicy },
+            dependencyFirewallFallbackBehaviorEnabled,
+          });
+
+          expect(findWarnOnlyNote().text()).toBe('This policy only warns, so Block warns too.');
+        });
+
+        it('is not shown in a warn policy with no Block case', () => {
+          createComponent({
+            propsData: {
+              policy: withFallbackBehavior(mockAdvisoryDfwPolicy, '  evaluation_failed: allow\n'),
+            },
+            dependencyFirewallFallbackBehaviorEnabled,
+          });
+
+          expect(findWarnOnlyNote().exists()).toBe(false);
+        });
+
+        it('is not shown in an enforced policy', () => {
+          createComponent({
+            propsData: { policy: mockMaliciousDfwPolicy },
+            dependencyFirewallFallbackBehaviorEnabled,
+          });
+
+          expect(findWarnOnlyNote().exists()).toBe(false);
+        });
+      });
     });
   });
 });

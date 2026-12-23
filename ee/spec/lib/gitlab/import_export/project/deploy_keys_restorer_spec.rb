@@ -19,7 +19,7 @@ RSpec.describe Gitlab::ImportExport::Project::DeployKeysRestorer, feature_catego
 
   let_it_be(:importable) { create(:project) }
 
-  subject do
+  subject(:restorer) do
     described_class.new(
       project: importable,
       shared: importable.import_export_shared,
@@ -34,7 +34,7 @@ RSpec.describe Gitlab::ImportExport::Project::DeployKeysRestorer, feature_catego
     end
 
     it 'has the same amount of project deploy keys as the source' do
-      subject.restore
+      restorer.restore
       importable_deploy_keys = importable.deploy_keys_projects
 
       expect(importable_deploy_keys.count).to eq(source_project_keys.count)
@@ -42,7 +42,7 @@ RSpec.describe Gitlab::ImportExport::Project::DeployKeysRestorer, feature_catego
     end
 
     it 'has the same deploy_keys_id values and write access compared to source' do
-      subject.restore
+      restorer.restore
       importable_project_keys = importable.deploy_keys_projects.map { |dk| [dk.deploy_key_id, dk.can_push] }
       source_project_keys = source_project.deploy_keys_projects.map { |dk| [dk.deploy_key_id, dk.can_push] }
 
@@ -54,7 +54,7 @@ RSpec.describe Gitlab::ImportExport::Project::DeployKeysRestorer, feature_catego
     let(:user) { create(:user) }
 
     it 'raises an error and logs user' do
-      expect { subject.restore }.to raise_exception(StandardError, 'Unauthorized service')
+      expect { restorer.restore }.to raise_exception(StandardError, 'Unauthorized service')
     end
 
     it 'logs the unauthorized user' do
@@ -65,26 +65,26 @@ RSpec.describe Gitlab::ImportExport::Project::DeployKeysRestorer, feature_catego
         service: described_class.name,
         error: 'Unauthorized service'
       )
-      expect { subject.restore }.to raise_exception(StandardError)
+      expect { restorer.restore }.to raise_exception(StandardError)
     end
   end
 
   context 'when all hooks are not duplicated' do
     before do
       allow(user).to receive(:can_admin_all_resources?).and_return(true)
-      allow(subject).to receive(:duplicate_project_keys).and_return(false)
+      allow(restorer).to receive(:duplicate_project_keys).and_return(false)
     end
 
     it 'reports the failure' do
-      subject.restore
+      restorer.restore
       excepted_msg = 'Could not duplicate all deploy keys projects from custom template Project'
 
       expect(importable.import_failures.last.exception_message).to eq(excepted_msg)
-      expect(subject.restore).to be(true)
+      expect(restorer.restore).to be(true)
     end
 
     it 'returns true' do
-      expect(subject.restore).to be(true)
+      expect(restorer.restore).to be(true)
     end
   end
 end

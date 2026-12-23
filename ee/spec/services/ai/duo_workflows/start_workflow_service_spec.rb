@@ -3,12 +3,14 @@
 require 'spec_helper'
 
 RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature_category: :duo_agent_platform do
+  include FakeBlobHelpers
+
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, :repository, group: group) }
   let_it_be(:developer) { create(:user, developer_of: project) }
   let_it_be(:maintainer) { create(:user, maintainer_of: project) }
   let_it_be(:reporter) { create(:user, reporter_of: project) }
-  let_it_be(:service_account) { create(:user, :service_account) }
+  let_it_be(:service_account) { create(:user, :service_account, provisioned_by_group: group, created_by: maintainer) }
 
   let(:image) { 'example.com/example-image:latest' }
   let(:duo_cli_version) { described_class::DUO_CLI_VERSION }
@@ -59,7 +61,7 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
           description: 'A test flow with no coding environment',
           feature_maturity: 'ga',
           ai_feature: 'duo_agent_platform',
-          pre_approved_agent_privileges: [::Ai::DuoWorkflows::Workflow::AgentPrivileges::READ_WRITE_GITLAB],
+          agent_privileges: [::Ai::DuoWorkflows::Workflow::AgentPrivileges::READ_WRITE_GITLAB],
           triggers: [],
           coding_environment: 'none'
         }]
@@ -74,7 +76,7 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
         project = kwargs[:project]
         workload_definition = kwargs[:workload_definition]
         expect(project).to eq(shadowed_project)
-        expect(workload_definition.tags).to eq([::Ai::DuoWorkflows::Workflow::WORKLOAD_TAG])
+        expect(workload_definition.tags).to eq([::Ai::DuoWorkflows::Workflow.workload_tag_for(project)])
         expect(kwargs[:duo_workflow_definition]).to eq(workflow.workflow_definition)
         method.call(**kwargs)
       end
@@ -88,6 +90,67 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
 
       workload = Ci::Workloads::Workload.find_by_id([workload_id])
       expect(workload.branch_name).to start_with('refs/workloads/')
+    end
+  end
+
+  shared_examples 'forwards report_artifacts to workload definition' do
+    context 'when params include report_artifacts' do
+      let(:report_artifacts) { { 'sast' => ['gl-sast-report.json'] } }
+
+      before do
+        params[:report_artifacts] = report_artifacts
+      end
+
+      it 'sets artifacts_reports, restricted to developers, on the workload definition' do
+        expect(Ci::Workloads::RunWorkloadService).to receive(:new).and_wrap_original do |method, **kwargs|
+          expect(kwargs[:workload_definition].to_job_hash[:artifacts]).to eq(
+            reports: { 'sast' => ['gl-sast-report.json'] },
+            access: 'developer'
+          )
+          method.call(**kwargs)
+        end
+
+        expect(execute).to be_success
+      end
+    end
+
+    context 'when params do not include report_artifacts' do
+      it 'does not set artifacts_reports on the workload definition' do
+        expect(Ci::Workloads::RunWorkloadService).to receive(:new).and_wrap_original do |method, **kwargs|
+          expect(kwargs[:workload_definition].to_job_hash).not_to have_key(:artifacts)
+          method.call(**kwargs)
+        end
+
+        expect(execute).to be_success
+      end
+    end
+
+    context 'when report_artifacts is not a Hash' do
+      before do
+        params[:report_artifacts] = 'invalid'
+        params[:flow_config_id] = 'test_flow'
+      end
+
+      it 'ignores the malformed value' do
+        expect(Ci::Workloads::RunWorkloadService).to receive(:new).and_wrap_original do |method, **kwargs|
+          expect(kwargs[:workload_definition].artifacts_reports).to be_nil
+          method.call(**kwargs)
+        end
+
+        expect(execute).to be_success
+      end
+
+      it 'logs a warning with context' do
+        expect(Gitlab::AppJsonLogger).to receive(:warn).with(hash_including(
+          message: 'report_artifacts is not a Hash, ignoring',
+          report_artifacts_class: 'String',
+          foundational_flow_reference: 'test_flow',
+          workflow_id: workflow.id,
+          project_id: workflow.project_id
+        ))
+
+        execute
+      end
     end
   end
 
@@ -126,6 +189,59 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
         end
 
         expect(execute).to be_success
+      end
+
+      it 'does not set DUO_WORKFLOW_FETCH_FLOW_CONFIG' do
+        expect(Ci::Workloads::RunWorkloadService)
+          .to receive(:new).and_wrap_original do |method, **kwargs|
+          workload_definition = kwargs[:workload_definition]
+
+          expect(workload_definition.variables).not_to have_key(:DUO_WORKFLOW_FETCH_FLOW_CONFIG)
+          expect(workload_definition.commands).to include(%(echo $DUO_WORKFLOW_FLOW_CONFIG))
+          expect(workload_definition.commands).not_to include(%(echo $DUO_WORKFLOW_FETCH_FLOW_CONFIG))
+          expect(workload_definition.commands.join).not_to include('--fetch-flow-config')
+          method.call(**kwargs)
+        end
+
+        expect(execute).to be_success
+      end
+
+      context 'when DWS fetches the flow config' do
+        let(:params) { super().merge(fetch_flow_config: true) }
+
+        it 'sets DUO_WORKFLOW_FETCH_FLOW_CONFIG and keeps DUO_WORKFLOW_FLOW_CONFIG as a fallback' do
+          expect(Ci::Workloads::RunWorkloadService)
+            .to receive(:new).and_wrap_original do |method, **kwargs|
+            workload_definition = kwargs[:workload_definition]
+            variables = workload_definition.variables
+
+            expect(variables[:DUO_WORKFLOW_FLOW_CONFIG]).to eq(::Gitlab::Json.dump(flow_config))
+            expect(variables[:DUO_WORKFLOW_FETCH_FLOW_CONFIG]).to eq('true')
+            expect(workload_definition.commands).to include(%(echo $DUO_WORKFLOW_FETCH_FLOW_CONFIG))
+            expect(workload_definition.commands).not_to include(%(echo $DUO_WORKFLOW_FLOW_CONFIG))
+            method.call(**kwargs)
+          end
+
+          expect(execute).to be_success
+        end
+
+        it 'clears the flow config the installed duo-cli does not use, after the install' do
+          expect(Ci::Workloads::RunWorkloadService)
+            .to receive(:new).and_wrap_original do |method, **kwargs|
+            commands = kwargs[:workload_definition].commands
+            fallback_index = commands.index { |command| command.include?('--fetch-flow-config') }
+
+            expect(fallback_index).to be > commands.index(%(duo --version || echo "duo version check failed"))
+            expect(fallback_index).to be < commands.index { |command| command.include?('duo run --existing') }
+            expect(commands[fallback_index]).to include(
+              %(if duo run --help 2>&1 | grep -q -- '--fetch-flow-config'; then export DUO_WORKFLOW_FLOW_CONFIG=""),
+              'export DUO_WORKFLOW_FETCH_FLOW_CONFIG=""; fi'
+            )
+            method.call(**kwargs)
+          end
+
+          expect(execute).to be_success
+        end
       end
     end
 
@@ -180,318 +296,86 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
       ]
     end
 
-    def standard_context_content(parsed_context)
-      context = parsed_context.find { |ctx| ctx["Category"] == "agent_platform_standard_context" }
-      ::Gitlab::Json.parse(context["Content"]) if context
+    let(:params) do
+      super().merge(
+        additional_context: additional_context,
+        source_branch: 'feature-branch',
+        event_type: 'mention',
+        triggering_conversation: 'explain this finding',
+        client_context: 'Slack context'
+      )
     end
 
-    def trigger_context_content(parsed_context)
-      context = parsed_context.find { |ctx| ctx["Category"] == "agent_platform_trigger_context" }
-      ::Gitlab::Json.parse(context["Content"]) if context
+    before do
+      project.repository.create_branch('feature-branch', project.default_branch)
     end
 
-    def standard_context_metadata(parsed_context)
-      context = parsed_context.find { |ctx| ctx["Category"] == "agent_platform_standard_context" }
-      # metadata is sent as a raw Hash (not a JSON string), so it round-trips as a Hash
-      context["metadata"] if context
+    it 'forwards the flow params to BuildAdditionalContextService' do
+      expect(::Ai::DuoWorkflows::BuildAdditionalContextService).to receive(:new).with(
+        standard_context_params: {
+          project: project,
+          current_user: workflow.user,
+          service_account: service_account,
+          source_branch: 'feature-branch',
+          session_url: workflow.web_url,
+          ref: an_instance_of(String)
+        },
+        trigger_params: {
+          event_type: 'mention',
+          triggering_conversation: 'explain this finding'
+        },
+        additional_context: additional_context,
+        client_context: 'Slack context',
+        resource: nil,
+        foundational_flow: workflow.foundational_flow,
+        goal: 'test-goal'
+      ).at_least(:once).and_call_original
+
+      expect(execute).to be_success
     end
 
-    def trigger_context_metadata(parsed_context)
-      context = parsed_context.find { |ctx| ctx["Category"] == "agent_platform_trigger_context" }
-      # metadata is sent as a raw Hash (not a JSON string), so it round-trips as a Hash
-      context["metadata"] if context
+    it 'serializes the built context into DUO_WORKFLOW_ADDITIONAL_CONTEXT_CONTENT' do
+      expect(Ci::Workloads::RunWorkloadService)
+        .to receive(:new).and_wrap_original do |method, **kwargs|
+        variables = kwargs[:workload_definition].variables
+        parsed_context = ::Gitlab::Json::SafeParser.parse(variables[:DUO_WORKFLOW_ADDITIONAL_CONTEXT_CONTENT])
+
+        expect(parsed_context.map { |ctx| ctx["Category"] }).to eq(
+          %w[
+            agent_user_environment agent_platform_standard_context agent_platform_trigger_context
+            agent_platform_client_context
+          ]
+        )
+        method.call(**kwargs)
+      end
+
+      expect(execute).to be_success
     end
 
-    context 'when additional_context is provided' do
-      let(:params) { super().merge(additional_context: additional_context) }
-
-      it 'includes the original context' do
-        expect(Ci::Workloads::RunWorkloadService)
-          .to receive(:new).and_wrap_original do |method, **kwargs|
-          workload_definition = kwargs[:workload_definition]
-          variables = workload_definition.variables
-          parsed_context = ::Gitlab::Json.parse(variables[:DUO_WORKFLOW_ADDITIONAL_CONTEXT_CONTENT])
-
-          expect(parsed_context).to include(hash_including("Category" => "agent_user_environment"))
-          method.call(**kwargs)
-        end
-
-        expect(execute).to be_success
+    context 'when the workflow definition owns an additional_context_resolver' do
+      let(:merge_request) { create(:merge_request, source_project: project) }
+      let(:reviewer_data) { { "reviewers" => ["alice"] } }
+      let(:workflow) do
+        create(:duo_workflows_workflow, user: maintainer, image: image, workflow_definition: 'recommend_reviewers/v1',
+          merge_request: merge_request, **container_params)
       end
-
-      it 'adds agent_platform_standard_context' do
-        expect(Ci::Workloads::RunWorkloadService)
-          .to receive(:new).and_wrap_original do |method, **kwargs|
-          workload_definition = kwargs[:workload_definition]
-          variables = workload_definition.variables
-          parsed_context = ::Gitlab::Json.parse(variables[:DUO_WORKFLOW_ADDITIONAL_CONTEXT_CONTENT])
-          standard_context = parsed_context.find { |ctx| ctx["Category"] == "agent_platform_standard_context" }
-
-          expect(standard_context).to be_present
-          expect(standard_context_content(parsed_context))
-            .to include("service_account_name" => service_account.username)
-          method.call(**kwargs)
-        end
-
-        expect(execute).to be_success
-      end
-
-      it 'includes version metadata in agent_platform_standard_context' do
-        expect(Ci::Workloads::RunWorkloadService)
-          .to receive(:new).and_wrap_original do |method, **kwargs|
-          workload_definition = kwargs[:workload_definition]
-          variables = workload_definition.variables
-          parsed_context = ::Gitlab::Json.parse(variables[:DUO_WORKFLOW_ADDITIONAL_CONTEXT_CONTENT])
-          metadata = standard_context_metadata(parsed_context)
-
-          expect(metadata).to be_present
-          expect(metadata["version"]).to be_a(String)
-          expect(metadata["version"]).to eq("1.0.0")
-          method.call(**kwargs)
-        end
-
-        expect(execute).to be_success
-      end
-
-      it 'does not add an agent_platform_trigger_context envelope when no trigger params are set' do
-        expect(Ci::Workloads::RunWorkloadService)
-          .to receive(:new).and_wrap_original do |method, **kwargs|
-          workload_definition = kwargs[:workload_definition]
-          variables = workload_definition.variables
-          parsed_context = ::Gitlab::Json.parse(variables[:DUO_WORKFLOW_ADDITIONAL_CONTEXT_CONTENT])
-
-          expect(parsed_context.map { |ctx| ctx["Category"] }).not_to include("agent_platform_trigger_context")
-          method.call(**kwargs)
-        end
-
-        expect(execute).to be_success
-      end
-
-      context 'when triggered by a mention' do
-        let(:params) { super().merge(event_type: 'mention', triggering_conversation: 'explain this finding') }
-
-        it 'adds a separate agent_platform_trigger_context envelope' do
-          expect(Ci::Workloads::RunWorkloadService)
-            .to receive(:new).and_wrap_original do |method, **kwargs|
-            workload_definition = kwargs[:workload_definition]
-            variables = workload_definition.variables
-            parsed_context = ::Gitlab::Json.parse(variables[:DUO_WORKFLOW_ADDITIONAL_CONTEXT_CONTENT])
-
-            expect(trigger_context_content(parsed_context))
-              .to eq('event_type' => 'mention', 'triggering_conversation' => 'explain this finding')
-            method.call(**kwargs)
-          end
-
-          expect(execute).to be_success
-        end
-
-        it 'includes version metadata in agent_platform_trigger_context' do
-          expect(Ci::Workloads::RunWorkloadService)
-            .to receive(:new).and_wrap_original do |method, **kwargs|
-            workload_definition = kwargs[:workload_definition]
-            variables = workload_definition.variables
-            parsed_context = ::Gitlab::Json.parse(variables[:DUO_WORKFLOW_ADDITIONAL_CONTEXT_CONTENT])
-            metadata = trigger_context_metadata(parsed_context)
-
-            expect(metadata).to be_present
-            expect(metadata["version"]).to be_a(String)
-            expect(metadata["version"]).to eq("1.0.0")
-            method.call(**kwargs)
-          end
-
-          expect(execute).to be_success
-        end
-
-        it 'keeps the standard context frozen at its original keys' do
-          expect(Ci::Workloads::RunWorkloadService)
-            .to receive(:new).and_wrap_original do |method, **kwargs|
-            workload_definition = kwargs[:workload_definition]
-            variables = workload_definition.variables
-            parsed_context = ::Gitlab::Json.parse(variables[:DUO_WORKFLOW_ADDITIONAL_CONTEXT_CONTENT])
-
-            expect(standard_context_content(parsed_context).keys)
-              .to match_array(%w[workload_branch primary_branch session_owner_id service_account_name])
-            method.call(**kwargs)
-          end
-
-          expect(execute).to be_success
-        end
-      end
-
-      context 'when only event_type is set' do
-        let(:params) { super().merge(event_type: 'assign') }
-
-        it 'serializes only the set keys into the trigger context envelope' do
-          expect(Ci::Workloads::RunWorkloadService)
-            .to receive(:new).and_wrap_original do |method, **kwargs|
-            workload_definition = kwargs[:workload_definition]
-            variables = workload_definition.variables
-            parsed_context = ::Gitlab::Json.parse(variables[:DUO_WORKFLOW_ADDITIONAL_CONTEXT_CONTENT])
-
-            expect(trigger_context_content(parsed_context)).to eq('event_type' => 'assign')
-            method.call(**kwargs)
-          end
-
-          expect(execute).to be_success
-        end
-      end
-    end
-
-    context 'when agent_platform_standard_context already exists' do
-      let(:additional_context) do
-        [
-          {
-            Category: "agent_user_environment",
-            Content: "some content",
-            Metadata: "{}"
-          },
-          {
-            Category: "agent_platform_standard_context",
-            Content: ::Gitlab::Json.dump({ "key" => "value" })
-          }
-        ]
-      end
-
-      let(:params) { super().merge(additional_context: additional_context) }
-
-      it 'does not create a duplicate' do
-        expect(Ci::Workloads::RunWorkloadService)
-          .to receive(:new).and_wrap_original do |method, **kwargs|
-          workload_definition = kwargs[:workload_definition]
-          variables = workload_definition.variables
-          parsed_context = ::Gitlab::Json.parse(variables[:DUO_WORKFLOW_ADDITIONAL_CONTEXT_CONTENT])
-          standard_contexts = parsed_context.select { |ctx| ctx["Category"] == "agent_platform_standard_context" }
-
-          expect(standard_contexts.size).to eq(1)
-          method.call(**kwargs)
-        end
-
-        expect(execute).to be_success
-      end
-
-      it 'overrides the existing context' do
-        expect(Ci::Workloads::RunWorkloadService)
-          .to receive(:new).and_wrap_original do |method, **kwargs|
-          workload_definition = kwargs[:workload_definition]
-          variables = workload_definition.variables
-          parsed_context = ::Gitlab::Json.parse(variables[:DUO_WORKFLOW_ADDITIONAL_CONTEXT_CONTENT])
-          content = standard_context_content(parsed_context)
-
-          expect(content).not_to eq({ "key" => "value" })
-          expect(content.keys).to match_array(%w[workload_branch primary_branch session_owner_id service_account_name])
-          method.call(**kwargs)
-        end
-
-        expect(execute).to be_success
-      end
-    end
-
-    context 'when agent_platform_trigger_context already exists' do
-      let(:additional_context) do
-        [
-          {
-            Category: "agent_platform_trigger_context",
-            Content: ::Gitlab::Json.dump({ "event_type" => "spoofed" })
-          }
-        ]
-      end
-
-      let(:params) { super().merge(additional_context: additional_context) }
-
-      it 'drops the user-provided envelope' do
-        expect(Ci::Workloads::RunWorkloadService)
-          .to receive(:new).and_wrap_original do |method, **kwargs|
-          workload_definition = kwargs[:workload_definition]
-          variables = workload_definition.variables
-          parsed_context = ::Gitlab::Json.parse(variables[:DUO_WORKFLOW_ADDITIONAL_CONTEXT_CONTENT])
-
-          expect(parsed_context.map { |ctx| ctx["Category"] }).not_to include("agent_platform_trigger_context")
-          method.call(**kwargs)
-        end
-
-        expect(execute).to be_success
-      end
-
-      context 'and trigger params are set' do
-        let(:params) { super().merge(event_type: 'mention', triggering_conversation: 'explain this finding') }
-
-        it 'keeps only the Rails-controlled envelope' do
-          expect(Ci::Workloads::RunWorkloadService)
-            .to receive(:new).and_wrap_original do |method, **kwargs|
-            workload_definition = kwargs[:workload_definition]
-            variables = workload_definition.variables
-            parsed_context = ::Gitlab::Json.parse(variables[:DUO_WORKFLOW_ADDITIONAL_CONTEXT_CONTENT])
-            trigger_contexts = parsed_context.select { |ctx| ctx["Category"] == "agent_platform_trigger_context" }
-
-            expect(trigger_contexts.size).to eq(1)
-            expect(trigger_context_content(parsed_context))
-              .to eq('event_type' => 'mention', 'triggering_conversation' => 'explain this finding')
-            method.call(**kwargs)
-          end
-
-          expect(execute).to be_success
-        end
-      end
-    end
-
-    context 'when a reserved category arrives in a string-keyed envelope' do
-      let(:additional_context) do
-        [
-          {
-            "Category" => "reviewer_data",
-            "Content" => ::Gitlab::Json.dump({ "current_reviewers" => [] })
-          },
-          {
-            "Category" => "agent_platform_standard_context",
-            "Content" => ::Gitlab::Json.dump({ "key" => "value" })
-          },
-          {
-            "Category" => "agent_platform_trigger_context",
-            "Content" => ::Gitlab::Json.dump({ "event_type" => "spoofed" })
-          }
-        ]
-      end
-
-      let(:params) { super().merge(additional_context: additional_context, event_type: 'assign') }
-
-      it 'drops the colliding envelopes and keeps the Rails-controlled ones' do
-        expect(Ci::Workloads::RunWorkloadService)
-          .to receive(:new).and_wrap_original do |method, **kwargs|
-          workload_definition = kwargs[:workload_definition]
-          variables = workload_definition.variables
-          parsed_context = ::Gitlab::Json.parse(variables[:DUO_WORKFLOW_ADDITIONAL_CONTEXT_CONTENT])
-
-          expect(parsed_context.map { |ctx| ctx["Category"] })
-            .to eq(%w[reviewer_data agent_platform_standard_context agent_platform_trigger_context])
-          expect(standard_context_content(parsed_context)).not_to eq({ "key" => "value" })
-          expect(trigger_context_content(parsed_context)).to eq('event_type' => 'assign')
-          method.call(**kwargs)
-        end
-
-        expect(execute).to be_success
-      end
-
-      it 'does not mutate the caller-provided array' do
-        expect { execute }.not_to change { additional_context.size }
-      end
-    end
-
-    context 'when source_branch exists' do
-      let(:params) { super().merge(additional_context: additional_context, source_branch: 'feature-branch') }
 
       before do
-        project.repository.create_branch('feature-branch', project.default_branch)
+        allow_next_instance_of(::Ai::Catalog::FoundationalFlow::RecommendReviewers::Context, merge_request) do |context|
+          allow(context).to receive(:build).and_return(reviewer_data)
+        end
       end
 
-      it 'uses source_branch as primary_branch' do
+      it 'includes the flow envelope categories in DUO_WORKFLOW_ADDITIONAL_CONTEXT_CONTENT' do
         expect(Ci::Workloads::RunWorkloadService)
           .to receive(:new).and_wrap_original do |method, **kwargs|
-          workload_definition = kwargs[:workload_definition]
-          variables = workload_definition.variables
-          parsed_context = ::Gitlab::Json.parse(variables[:DUO_WORKFLOW_ADDITIONAL_CONTEXT_CONTENT])
-          content = standard_context_content(parsed_context)
+          variables = kwargs[:workload_definition].variables
+          parsed_context = ::Gitlab::Json::SafeParser.parse(variables[:DUO_WORKFLOW_ADDITIONAL_CONTEXT_CONTENT])
 
-          expect(content["primary_branch"]).to eq('feature-branch')
+          categories = parsed_context.map { |ctx| ctx["Category"] }
+
+          expect(categories).to include("agent_platform_recommend_reviewers_context")
+          expect(categories).not_to include("reviewer_data")
           method.call(**kwargs)
         end
 
@@ -499,56 +383,97 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
       end
     end
 
-    context 'when source_branch does not exist' do
-      let(:params) { super().merge(additional_context: additional_context, source_branch: 'non-existent-branch') }
+    context 'when workflow has a linked merge request (e.g. code_review)' do
+      let(:merge_request) { create(:merge_request, source_project: project) }
 
-      it 'falls back to default branch as primary_branch' do
-        expect(Ci::Workloads::RunWorkloadService)
-          .to receive(:new).and_wrap_original do |method, **kwargs|
-          workload_definition = kwargs[:workload_definition]
-          variables = workload_definition.variables
-          parsed_context = ::Gitlab::Json.parse(variables[:DUO_WORKFLOW_ADDITIONAL_CONTEXT_CONTENT])
-          content = standard_context_content(parsed_context)
+      before do
+        workflow.update!(merge_request: merge_request)
+      end
 
-          expect(content["primary_branch"]).to eq(project.default_branch_or_main)
-          method.call(**kwargs)
-        end
+      it 'passes the merge request as resource to BuildAdditionalContextService' do
+        expect(::Ai::DuoWorkflows::BuildAdditionalContextService).to receive(:new)
+          .with(hash_including(resource: merge_request))
+          .at_least(:once).and_call_original
 
         expect(execute).to be_success
       end
     end
 
-    context 'when additional_context is not provided' do
-      it 'only includes agent_platform_standard_context' do
-        expect(Ci::Workloads::RunWorkloadService)
-          .to receive(:new).and_wrap_original do |method, **kwargs|
-          workload_definition = kwargs[:workload_definition]
-          variables = workload_definition.variables
-          parsed_context = ::Gitlab::Json.parse(variables[:DUO_WORKFLOW_ADDITIONAL_CONTEXT_CONTENT])
+    context 'when workflow has a linked pipeline (e.g. fix_pipeline)' do
+      let(:pipeline) { create(:ci_pipeline, project: project) }
 
-          expect(parsed_context.size).to eq(1)
-          expect(parsed_context.first["Category"]).to eq("agent_platform_standard_context")
-          method.call(**kwargs)
-        end
+      before do
+        create(:duo_workflows_workflow_pipeline, workflow: workflow, pipeline: pipeline)
+      end
+
+      it 'passes the pipeline as resource to BuildAdditionalContextService' do
+        expect(::Ai::DuoWorkflows::BuildAdditionalContextService).to receive(:new)
+          .with(hash_including(resource: pipeline))
+          .at_least(:once).and_call_original
+
+        expect(execute).to be_success
+      end
+    end
+
+    context 'when workflow definition is a vulnerability flow and goal is a vulnerability id' do
+      let(:vulnerability) { create(:vulnerability, project: project) }
+      let(:workflow) do
+        create(:duo_workflows_workflow, user: maintainer, image: image, workflow_definition: 'secrets_fp_detection/v1',
+          **container_params)
+      end
+
+      before do
+        stub_licensed_features(security_dashboard: true)
+        params.merge!(goal: vulnerability.id.to_s)
+      end
+
+      it 'passes the vulnerability as resource to BuildAdditionalContextService' do
+        expect(::Ai::DuoWorkflows::BuildAdditionalContextService).to receive(:new)
+          .with(hash_including(resource: vulnerability))
+          .at_least(:once).and_call_original
 
         expect(execute).to be_success
       end
 
-      it 'includes version metadata in the standard context envelope' do
-        expect(Ci::Workloads::RunWorkloadService)
-          .to receive(:new).and_wrap_original do |method, **kwargs|
-          workload_definition = kwargs[:workload_definition]
-          variables = workload_definition.variables
-          parsed_context = ::Gitlab::Json.parse(variables[:DUO_WORKFLOW_ADDITIONAL_CONTEXT_CONTENT])
-          metadata = standard_context_metadata(parsed_context)
-
-          expect(metadata).to be_present
-          expect(metadata["version"]).to be_a(String)
-          expect(metadata["version"]).to eq("1.0.0")
-          method.call(**kwargs)
+      context 'when the finding has a secret value' do
+        let(:vulnerability) do
+          create(:vulnerability, report_type: :secret_detection, project: project).tap do |v|
+            create(:vulnerabilities_finding, :identifier, vulnerability: v, report_type: :secret_detection,
+              project: project, raw_metadata: { 'raw_source_code_extract' => 'fake-secret' }.to_json)
+          end
         end
 
-        expect(execute).to be_success
+        it 'sends the secret in the flow context categories' do
+          secret_categories = %w[agent_platform_secrets_fp_detection_context secret_detection_context]
+
+          expect(Ci::Workloads::RunWorkloadService)
+            .to receive(:new).and_wrap_original do |method, **kwargs|
+            variables = kwargs[:workload_definition].variables
+            parsed_context = ::Gitlab::Json::SafeParser.parse(variables[:DUO_WORKFLOW_ADDITIONAL_CONTEXT_CONTENT])
+            secret_envelopes = parsed_context.select { |ctx| secret_categories.include?(ctx["Category"]) }
+
+            expect(secret_envelopes.pluck("Category")).to match_array(secret_categories)
+            expect(secret_envelopes.pluck("Content").map { |c| ::Gitlab::Json::SafeParser.parse(c) })
+              .to all(eq("secret_value" => "fake-secret"))
+            method.call(**kwargs)
+          end
+
+          expect(execute).to be_success
+        end
+      end
+
+      context 'when the user cannot read the vulnerability' do
+        before do
+          stub_licensed_features(security_dashboard: false)
+        end
+
+        it 'passes no resource to BuildAdditionalContextService' do
+          expect(::Ai::DuoWorkflows::BuildAdditionalContextService).to receive(:new)
+            .with(hash_including(resource: nil))
+            .at_least(:once).and_call_original
+
+          expect(execute).to be_success
+        end
       end
     end
   end
@@ -556,7 +481,9 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
   shared_context 'with Duo enabled' do
     before do
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
-      allow(maintainer).to receive(:allowed_to_use?).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
     end
   end
 
@@ -578,7 +505,9 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
     with_them do
       before do
         allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
-        allow(current_user).to receive(:allowed_to_use?).and_return(true)
+        allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+          allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+        end
         project.project_setting.update!(duo_features_enabled: duo_features_enabled,
           duo_remote_flows_enabled: duo_remote_flows_enabled)
         workflow.update!(user: current_user)
@@ -598,6 +527,36 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
     end
   end
 
+  context 'with report_artifacts in params' do
+    include_context 'with Duo enabled'
+
+    before do
+      project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
+      workflow.update!(user: maintainer)
+    end
+
+    it_behaves_like 'forwards report_artifacts to workload definition'
+  end
+
+  context 'with source-stage retries', :aggregate_failures do
+    include_context 'with Duo enabled'
+
+    let(:workload) { Ci::Workloads::Workload.find(execute.payload.fetch(:workload_id)) }
+    let(:build) { workload.pipeline.builds.sole }
+
+    it 'passes a bounded source retry budget to the runner' do
+      expect(execute).to be_success
+
+      expect(build.variables.to_hash).to include('GET_SOURCES_ATTEMPTS' => '6')
+    end
+
+    it 'does not enable job-level retries that could replay agent side effects' do
+      expect(execute).to be_success
+
+      expect(build.options).not_to have_key(:retry)
+    end
+  end
+
   context 'when ci pipeline could not be created' do
     let(:pipeline) do
       instance_double(Ci::Pipeline, created_successfully?: false, full_error_messages: 'full error messages')
@@ -607,9 +566,9 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
 
     before do
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
-      # rubocop:disable RSpec/AnyInstanceOf -- not the next instance
-      allow_any_instance_of(User).to receive_messages(allowed_to_use?: true, allowed_to_use_for_resource?: true)
-      # rubocop:enable RSpec/AnyInstanceOf
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive_messages(allowed_to_use?: true, allowed_to_use_for_resource?: true)
+      end
       allow_next_instance_of(Ci::CreatePipelineService) do |instance|
         allow(instance).to receive(:execute).and_return(service_response)
       end
@@ -637,6 +596,29 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
     end
   end
 
+  context 'with the Workhorse stop signal' do
+    include_context 'with Duo enabled'
+
+    it 'clears the signal before the workload is created' do
+      expect(::Gitlab::DuoWorkflow::WorkhorseStopSignal).to receive(:clear).with(workflow.id).ordered
+      expect(Ci::Workloads::RunWorkloadService).to receive(:new).ordered.and_call_original
+
+      expect(execute).to be_success
+    end
+
+    context 'when the service account is missing' do
+      before do
+        params.delete(:service_account)
+      end
+
+      it 'does not clear the signal' do
+        expect(::Gitlab::DuoWorkflow::WorkhorseStopSignal).not_to receive(:clear)
+
+        expect(execute).to be_error
+      end
+    end
+  end
+
   context 'when service_account is set' do
     include_context 'with Duo enabled'
 
@@ -649,14 +631,28 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
 
       expect(execute).to be_success
     end
+
+    it 'tags logs written while creating the workload with the session ID' do
+      expect(Ci::Workloads::RunWorkloadService)
+        .to receive(:new).and_wrap_original do |method, **kwargs|
+        method.call(**kwargs).tap do |service|
+          allow(service).to receive(:execute).and_wrap_original do |execute_method|
+            expect(Gitlab::ApplicationContext.current_context_attribute(:duo_workflow_id)).to eq(workflow.id.to_s)
+            execute_method.call
+          end
+        end
+      end
+
+      expect(execute).to be_success
+    end
   end
 
   context 'with source_branch parameter' do
     before do
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
-      # rubocop:disable RSpec/AnyInstanceOf -- not the next instance
-      allow_any_instance_of(User).to receive_messages(allowed_to_use?: true, allowed_to_use_for_resource?: true)
-      # rubocop:enable RSpec/AnyInstanceOf
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive_messages(allowed_to_use?: true, allowed_to_use_for_resource?: true)
+      end
       project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
     end
 
@@ -690,6 +686,65 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
       expect(result).to be_error
       expect(result.message).to eq('Source ref not found')
       expect(result.reason).to eq(:source_ref_not_found)
+    end
+
+    context 'when the workflow came from a flow trigger' do
+      let_it_be(:flow_trigger) { create(:ai_flow_trigger, project: project) }
+      let(:workflow) do
+        create(:duo_workflows_workflow, :created, user: maintainer, image: image, project: project,
+          trigger_flow_trigger_id: flow_trigger.id, trigger_event_type: :merge_request, trigger_source: :human)
+      end
+
+      let(:params) { super().merge(trigger_dispatch: true) }
+
+      context 'when the run does not claim to be the dispatch' do
+        let(:params) { super().except(:trigger_dispatch) }
+
+        it 'audits no dispatch' do
+          expect(::Ai::FlowTriggers::AuditDispatchService).not_to receive(:new)
+
+          expect { execute }.not_to change {
+            AuditEvents::ProjectAuditEvent.where(event_name: 'flow_trigger_dispatched').count
+          }
+        end
+      end
+
+      it 'audits the dispatch with the resolved code' do
+        expect(::Gitlab::Audit::Auditor).to receive(:audit).with(
+          hash_including(
+            name: 'flow_trigger_dispatched',
+            target: workflow,
+            additional_details: hash_including(
+              ref: a_string_starting_with('refs/workloads/'),
+              sha: project.repository.commit(project.default_branch).sha,
+              fell_back_to_default_branch: false
+            )
+          )
+        ).and_call_original
+
+        expect(execute).to be_success
+      end
+
+      it 'does not audit a dispatch when the workload cannot be created' do
+        allow_next_instance_of(::Ci::Workloads::RunWorkloadService) do |service|
+          allow(service).to receive(:execute).and_return(ServiceResponse.error(message: 'Pipeline creation failed'))
+        end
+
+        expect { execute }.not_to change { AuditEvents::ProjectAuditEvent.where(event_name: 'flow_trigger_dispatched').count }
+      end
+
+      it 'does not audit a dispatch when the workload branch cannot be created' do
+        allow_next_instance_of(::Ci::Workloads::WorkloadBranchService) do |service|
+          allow(service).to receive(:execute)
+            .and_return(ServiceResponse.error(message: 'Source ref not found', reason: :source_ref_not_found))
+        end
+
+        expect { execute }.not_to change { AuditEvents::ProjectAuditEvent.where(event_name: 'flow_trigger_dispatched').count }
+      end
+    end
+
+    it 'does not audit a dispatch when the workflow did not come from a trigger' do
+      expect { execute }.not_to change { AuditEvents::ProjectAuditEvent.where(event_name: 'flow_trigger_dispatched').count }
     end
 
     context 'when source_branch exists in the repository' do
@@ -737,13 +792,82 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
     end
   end
 
+  context 'with workspace agents' do
+    include_context 'with Duo enabled'
+
+    let(:agents) do
+      [{ 'name' => 'reviewer', 'description' => 'Reviews diffs.', 'toolset' => %w[read_file], 'prompt' => 'Be picky.' }]
+    end
+
+    before do
+      allow_next_instance_of(::Gitlab::DuoWorkflow::WorkspaceAgentsReader) do |reader|
+        allow(reader).to receive(:agents).and_return(agents)
+      end
+    end
+
+    def workload_variables
+      variables = nil
+      expect(Ci::Workloads::RunWorkloadService).to receive(:new).and_wrap_original do |method, **kwargs|
+        variables = kwargs[:workload_definition].variables
+        method.call(**kwargs)
+      end
+
+      expect(execute).to be_success
+      variables
+    end
+
+    it 'passes the agents to the CLI as JSON' do
+      expect(workload_variables[:DUO_WORKFLOW_AGENTS]).to eq(::Gitlab::Json.dump(agents))
+    end
+
+    context 'when the repository declares no agents' do
+      let(:agents) { [] }
+
+      it 'passes an empty list' do
+        expect(workload_variables[:DUO_WORKFLOW_AGENTS]).to eq('[]')
+      end
+    end
+
+    context 'when the dap_workspace_agents feature flag is disabled' do
+      before do
+        stub_feature_flags(dap_workspace_agents: false)
+      end
+
+      it 'passes an empty list without reading the repository' do
+        expect(::Gitlab::DuoWorkflow::WorkspaceAgentsReader).not_to receive(:new)
+
+        expect(workload_variables[:DUO_WORKFLOW_AGENTS]).to eq('[]')
+      end
+    end
+
+    context 'when the Duo Workflow Service pulls the agents' do
+      let(:params) { super().merge(dws_pulls_workspace_agents: true) }
+
+      it 'leaves them out of the job without reading the repository' do
+        expect(::Gitlab::DuoWorkflow::WorkspaceAgentsReader).not_to receive(:new)
+
+        expect(workload_variables).not_to have_key(:DUO_WORKFLOW_AGENTS)
+      end
+    end
+
+    context 'when the Duo Workflow Service does not pull the agents' do
+      let(:params) { super().merge(dws_pulls_workspace_agents: false) }
+
+      it 'passes the agents to the CLI as JSON' do
+        expect(workload_variables[:DUO_WORKFLOW_AGENTS]).to eq(::Gitlab::Json.dump(agents))
+      end
+    end
+  end
+
   context 'with custom image configuration' do
     let(:custom_image) { 'registry.gitlab.com/custom/image:v1.0' }
     let(:duo_config) { instance_double(::Gitlab::DuoAgentPlatform::Config) }
 
     before do
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
-      allow(maintainer).to receive(:allowed_to_use?).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
       project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
       allow(::Gitlab::DuoAgentPlatform::Config).to receive(:new).with(project).and_return(duo_config)
     end
@@ -752,6 +876,7 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
       before do
         allow(duo_config).to receive_messages(
           config_present?: true,
+          reference_repository_path: nil,
           default_image: custom_image,
           id_tokens: nil,
           setup_script: nil,
@@ -773,6 +898,43 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
           end
 
           expect(execute).to be_success
+        end
+
+        context 'when the flow declares coding_environment none' do
+          include_context 'with a foundational flow declaring coding_environment none'
+
+          it 'uses the configured image' do
+            expect(Ci::Workloads::RunWorkloadService)
+              .to receive(:new).and_wrap_original do |method, **kwargs|
+              workload_definition = kwargs[:workload_definition]
+              expect(workload_definition.image).to eq(custom_image)
+              method.call(**kwargs)
+            end
+
+            expect(execute).to be_success
+          end
+
+          context 'when agent-config.yml also has a setup_script' do
+            before do
+              allow(duo_config).to receive(:setup_script).and_return(['apt-get install -y curl'])
+            end
+
+            it 'keeps the configured image and fails early when the image has no curl', :aggregate_failures do
+              expect(Ci::Workloads::RunWorkloadService)
+                .to receive(:new).and_wrap_original do |method, **kwargs|
+                workload_definition = kwargs[:workload_definition]
+                install_command = workload_definition.commands.find { |cmd| cmd.include?('curl -fsSL') }
+
+                expect(workload_definition.image).to eq(custom_image)
+                expect(install_command).to include('command -v curl > /dev/null 2>&1 || {')
+                expect(install_command).to include('This flow skips setup_script')
+                expect(install_command).to include('The sandbox also needs srt, bubblewrap, socat, and ripgrep')
+                method.call(**kwargs)
+              end
+
+              expect(execute).to be_success
+            end
+          end
         end
       end
 
@@ -796,6 +958,7 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
       before do
         allow(duo_config).to receive_messages(
           config_present?: true,
+          reference_repository_path: nil,
           default_image: nil,
           id_tokens: nil,
           setup_script: nil,
@@ -826,7 +989,9 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
 
     before do
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
-      allow(maintainer).to receive(:allowed_to_use?).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
       project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
       allow(::Gitlab::DuoAgentPlatform::Config).to receive(:new).with(project).and_return(duo_config)
       allow(duo_config).to receive_messages(
@@ -853,11 +1018,14 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
 
     before do
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
-      allow(maintainer).to receive(:allowed_to_use?).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
       project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
       allow(::Gitlab::DuoAgentPlatform::Config).to receive(:new).with(project).and_return(duo_config)
       allow(duo_config).to receive_messages(
         config_present?: true,
+        reference_repository_path: nil,
         default_image: config_image,
         id_tokens: nil,
         setup_script: nil,
@@ -923,6 +1091,228 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
     end
   end
 
+  context 'with a GitLab-hosted-runner-only flow' do
+    include_context 'with clean FoundationalFlow cache'
+
+    let(:image) { 'workflow-image:latest' }
+    let(:setup_script) { ['./project-setup.sh'] }
+    let(:cache_config) { { 'paths' => ['node_modules'] } }
+    let(:gitlab_hosted_runner_only) { true }
+    let(:duo_config) { instance_double(::Gitlab::DuoAgentPlatform::Config) }
+    let(:installed_duo_check) do
+      %([ "$(which duo)" = "#{described_class::DUO_CLI_INSTALL_DIR}/duo" ] || ) +
+        %({ echo "duo resolves to $(which duo), not #{described_class::DUO_CLI_INSTALL_DIR}/duo"; exit 1; })
+    end
+
+    let(:workflow) do
+      create(:duo_workflows_workflow, user: maintainer, image: image,
+        workflow_definition: 'gitlab_hosted_runner_test/v1', **container_params)
+    end
+
+    before do
+      allow(::Ai::Catalog::FoundationalFlow).to receive(:fixed_items).and_wrap_original do |original|
+        original.call + [{
+          foundational_flow_reference: 'gitlab_hosted_runner_test/v1',
+          display_name: 'GitLab-Hosted Runner Test',
+          description: 'A test flow that runs only on GitLab-hosted runners',
+          feature_maturity: 'ga',
+          ai_feature: 'duo_agent_platform',
+          agent_privileges: [::Ai::DuoWorkflows::Workflow::AgentPrivileges::READ_WRITE_FILES],
+          triggers: [],
+          gitlab_hosted_runner_only: gitlab_hosted_runner_only
+        }]
+      end
+      allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
+      project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
+      allow(::Gitlab::DuoAgentPlatform::Config).to receive(:new).with(project).and_return(duo_config)
+      allow(duo_config).to receive_messages(
+        config_present?: true,
+        valid_format?: true,
+        default_image: 'config-image:latest',
+        id_tokens: nil,
+        setup_script: setup_script,
+        cache_config: cache_config,
+        network_policy: nil,
+        reference_repository_path: '/opt/duo/ref.git'
+      )
+      allow(Ci::Workloads::RunWorkloadService).to receive(:new).and_call_original
+    end
+
+    it 'uses the instance image, without the agent-config setup_script, cache or git_strategy',
+      :aggregate_failures do
+      expect(execute).to be_success
+
+      expect(Ci::Workloads::RunWorkloadService).to have_received(:new) do |workload_definition:, **_kwargs|
+        expect(workload_definition.image).to eq("registry.gitlab.com/#{described_class::IMAGE_PATH}")
+        expect(workload_definition.cache).to be_nil
+        expect(workload_definition.commands).not_to include(*setup_script)
+        expect(workload_definition.variables[:GIT_STRATEGY]).not_to eq('empty')
+        expect(workload_definition.variables).not_to have_key(:DUO_WORKFLOW_REFERENCE_REPOSITORY_PATH)
+      end
+    end
+
+    it 'always installs the pinned duo binary and fails unless it is the one in PATH', :aggregate_failures do
+      expect(execute).to be_success
+
+      expect(Ci::Workloads::RunWorkloadService).to have_received(:new) do |workload_definition:, **_kwargs|
+        commands = workload_definition.commands
+        install_command = commands.find { |cmd| cmd.include?('curl -fsSL') }
+
+        expect(install_command).to start_with('{ ')
+        expect(install_command).not_to include('command -v duo')
+        expect(install_command).to end_with('} || exit 1')
+        expect(commands).to include(installed_duo_check)
+        expect(commands).not_to include(%(which duo || echo "duo not in PATH"))
+      end
+    end
+
+    context 'when large_workload_tag_for_dap is enabled for the project' do
+      before do
+        stub_feature_flags(large_workload_tag_for_dap: project, suspendable_workload_tag_for_dap: false)
+      end
+
+      it 'keeps the default workload tag' do
+        expect(execute).to be_success
+
+        expect(Ci::Workloads::RunWorkloadService).to have_received(:new) do |workload_definition:, **_kwargs|
+          expect(workload_definition.tags).to eq([::Ai::DuoWorkflows::Workflow::WORKLOAD_TAG])
+        end
+      end
+
+      context 'when the flow is not GitLab-hosted-runner-only' do
+        let(:gitlab_hosted_runner_only) { false }
+
+        it 'uses the large workload tag' do
+          expect(execute).to be_success
+
+          expect(Ci::Workloads::RunWorkloadService).to have_received(:new) do |workload_definition:, **_kwargs|
+            expect(workload_definition.tags).to eq([::Ai::DuoWorkflows::Workflow::LARGE_WORKLOAD_TAG])
+          end
+        end
+      end
+    end
+
+    context 'when suspendable_workload_tag_for_dap is enabled for the project' do
+      before do
+        stub_feature_flags(
+          suspendable_workload_tag_for_dap: project,
+          suspendable_environment_for_dap: project
+        )
+      end
+
+      it 'keeps the default workload tag and does not suspend', :aggregate_failures do
+        expect(execute).to be_success
+
+        expect(Ci::Workloads::RunWorkloadService).to have_received(:new) do |workload_definition:, **_kwargs|
+          expect(workload_definition.tags).to eq([::Ai::DuoWorkflows::Workflow::WORKLOAD_TAG])
+          expect(workload_definition.suspend_on_success).to be(false)
+          expect(workload_definition.suspend_on_failure).to be(false)
+        end
+      end
+
+      context 'when large_workload_tag_for_dap is also enabled for the project' do
+        before do
+          stub_feature_flags(large_workload_tag_for_dap: project)
+        end
+
+        it 'keeps the default workload tag' do
+          expect(execute).to be_success
+
+          expect(Ci::Workloads::RunWorkloadService).to have_received(:new) do |workload_definition:, **_kwargs|
+            expect(workload_definition.tags).to eq([::Ai::DuoWorkflows::Workflow::WORKLOAD_TAG])
+          end
+        end
+      end
+    end
+
+    context 'when trusted_workload_tag_for_dap is enabled for the project on GitLab.com' do
+      before do
+        allow(::Gitlab).to receive(:com?).and_return(true)
+        stub_feature_flags(
+          trusted_workload_tag_for_dap: project,
+          suspendable_workload_tag_for_dap: project,
+          suspendable_environment_for_dap: project
+        )
+      end
+
+      it 'uses the trusted workload tag and does not suspend', :aggregate_failures do
+        expect(execute).to be_success
+
+        expect(Ci::Workloads::RunWorkloadService).to have_received(:new) do |workload_definition:, **_kwargs|
+          expect(workload_definition.tags).to eq([::Ai::DuoWorkflows::Workflow::TRUSTED_WORKLOAD_TAG])
+          expect(workload_definition.suspend_on_success).to be(false)
+          expect(workload_definition.suspend_on_failure).to be(false)
+        end
+      end
+
+      context 'when the flow is not GitLab-hosted-runner-only' do
+        let(:gitlab_hosted_runner_only) { false }
+
+        it 'keeps its normal workload tag' do
+          expect(execute).to be_success
+
+          expect(Ci::Workloads::RunWorkloadService).to have_received(:new) do |workload_definition:, **_kwargs|
+            expect(workload_definition.tags).to eq([::Ai::DuoWorkflows::Workflow::SUSPENDABLE_WORKLOAD_TAG])
+          end
+        end
+      end
+    end
+
+    context 'when duo_workflows_default_image_registry is configured' do
+      before do
+        stub_application_setting(duo_workflows_default_image_registry: 'registry.example.com')
+      end
+
+      it 'still uses the image from the GitLab registry' do
+        expect(execute).to be_success
+
+        expect(Ci::Workloads::RunWorkloadService).to have_received(:new) do |workload_definition:, **_kwargs|
+          expect(workload_definition.image).to eq("registry.gitlab.com/#{described_class::IMAGE_PATH}")
+        end
+      end
+
+      context 'when the flow is not GitLab-hosted-runner-only' do
+        let(:gitlab_hosted_runner_only) { false }
+        let(:image) { nil }
+
+        before do
+          allow(duo_config).to receive(:default_image).and_return(nil)
+        end
+
+        it 'uses the configured registry' do
+          expect(execute).to be_success
+
+          expect(Ci::Workloads::RunWorkloadService).to have_received(:new) do |workload_definition:, **_kwargs|
+            expect(workload_definition.image).to eq("registry.example.com/#{described_class::IMAGE_PATH}")
+          end
+        end
+      end
+    end
+
+    context 'when the flow is not GitLab-hosted-runner-only' do
+      let(:gitlab_hosted_runner_only) { false }
+
+      it 'keeps the workflow image, setup_script, cache, git_strategy and pre-installed duo', :aggregate_failures do
+        expect(execute).to be_success
+
+        expect(Ci::Workloads::RunWorkloadService).to have_received(:new) do |workload_definition:, **_kwargs|
+          commands = workload_definition.commands
+
+          expect(workload_definition.image).to eq(image)
+          expect(workload_definition.cache).to eq(cache_config)
+          expect(workload_definition.variables[:GIT_STRATEGY]).to eq('empty')
+          expect(commands).to include(*setup_script)
+          expect(commands.find { |cmd| cmd.include?('curl -fsSL') }).to start_with('command -v duo')
+          expect(commands).to include(%(which duo || echo "duo not in PATH"))
+          expect(commands).not_to include(installed_duo_check)
+        end
+      end
+    end
+  end
+
   describe 'flow versioning params' do
     let(:workflow) do
       create(:duo_workflows_workflow, user: maintainer, image: image, workflow_definition: 'developer/v1',
@@ -931,7 +1321,9 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
 
     before do
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
-      allow(maintainer).to receive(:allowed_to_use?).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
       project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
     end
 
@@ -959,6 +1351,39 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
       end
     end
 
+    context 'when the session has a recorded flow' do
+      let(:recorded) do
+        { 'flow_id' => 'developer', 'schema_version' => 'v1', 'flow_version' => '3.1.0',
+          'flow_version_constraint' => '^3.0.0' }
+      end
+
+      let(:workflow) do
+        create(:duo_workflows_workflow, user: maintainer, image: image, workflow_definition: 'developer/v1',
+          flow_metadata_json: recorded.to_json, **container_params)
+      end
+
+      let(:params) do
+        super().merge(flow_config_id: 'developer', flow_config_schema_version: 'v1', flow_version: '^3.0.0')
+      end
+
+      it 'records the version the job starts with for its WebSocket token' do
+        expect(execute).to be_success
+        expect(::Gitlab::Json::SafeParser.parse(workflow.reload.flow_metadata_json))
+          .to eq(recorded.merge('run_flow_version' => '^3.0.0'))
+      end
+
+      context 'when the job runs another flow' do
+        let(:recorded) { super().merge('run_flow_version' => '^3.0.0') }
+        let(:params) { super().merge(flow_config_id: 'developer_unstable') }
+
+        it 'clears the recorded run version' do
+          expect(execute).to be_success
+          expect(::Gitlab::Json::SafeParser.parse(workflow.reload.flow_metadata_json))
+            .to eq(recorded.except('run_flow_version'))
+        end
+      end
+    end
+
     context 'when flow_config_id is blank (custom flow)' do
       let(:workflow) do
         create(:duo_workflows_workflow, user: maintainer, image: image,
@@ -981,7 +1406,9 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
   context 'for GITLAB_PROJECT_PATH' do
     before do
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
-      allow(maintainer).to receive(:allowed_to_use?).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
       project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
     end
 
@@ -994,6 +1421,63 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
       end
 
       expect(execute).to be_success
+    end
+  end
+
+  context 'for GITLAB_URL' do
+    before do
+      allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
+      project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
+    end
+
+    it 'sets it to the instance URL so orbit-cli does not send GITLAB_TOKEN to gitlab.com' do
+      expect(Ci::Workloads::RunWorkloadService)
+        .to receive(:new).and_wrap_original do |method, **kwargs|
+        variables = kwargs[:workload_definition].variables
+        expect(variables[:GITLAB_URL]).to eq(Gitlab.config.gitlab.url)
+        method.call(**kwargs)
+      end
+
+      expect(execute).to be_success
+    end
+  end
+
+  context 'for DUO_WORKFLOW_METADATA' do
+    before do
+      allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
+      project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
+    end
+
+    shared_examples 'sets DUO_WORKFLOW_METADATA' do
+      it 'merges modelMetadata into the passed metadata' do
+        expect(Ci::Workloads::RunWorkloadService)
+          .to receive(:new).and_wrap_original do |method, **kwargs|
+          variables = kwargs[:workload_definition].variables
+          expect(::Gitlab::Json.safe_parse(variables[:DUO_WORKFLOW_METADATA])).to eq(expected_metadata)
+          method.call(**kwargs)
+        end
+
+        expect(execute).to be_success
+      end
+    end
+
+    context 'when workflow_metadata is passed' do
+      let(:expected_metadata) { { 'key' => 'val', 'modelMetadata' => nil } }
+
+      it_behaves_like 'sets DUO_WORKFLOW_METADATA'
+    end
+
+    context 'when workflow_metadata is not passed' do
+      let(:params) { super().except(:workflow_metadata) }
+      let(:expected_metadata) { { 'modelMetadata' => nil } }
+
+      it_behaves_like 'sets DUO_WORKFLOW_METADATA'
     end
   end
 
@@ -1011,10 +1495,27 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
   end
 
   context 'for AGENT_PLATFORM_MODEL_METADATA' do
+    include_context 'with mocked ::Ai::ModelSelection::FetchModelDefinitionsService'
+
     before do
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
-      allow(maintainer).to receive(:allowed_to_use?).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
       project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
+    end
+
+    let(:model_definitions_service_response) do
+      ServiceResponse.success(payload: {
+        'models' => [],
+        'unit_primitives' => [
+          {
+            'feature_setting' => 'duo_agent_platform',
+            'default_models' => ['claude_sonnet_4_20250514'],
+            'selectable_models' => %w[claude-3-7-sonnet-20250219 claude_sonnet_3_7_20250219]
+          }
+        ]
+      })
     end
 
     context 'when self-hosted feature setting exists' do
@@ -1072,6 +1573,37 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
       end
 
       it_behaves_like 'sets AGENT_PLATFORM_MODEL_METADATA'
+
+      it 'fetches the model definitions once', :aggregate_failures do
+        expect(::Ai::ModelSelection::ModelDefinitions).to receive(:fetch).once.and_call_original
+
+        expect(execute).to be_success
+      end
+
+      context 'when AI Gateway no longer lists the pinned model' do
+        let(:model_definitions_service_response) do
+          ServiceResponse.success(payload: {
+            'models' => [],
+            'unit_primitives' => [
+              {
+                'feature_setting' => 'duo_agent_platform',
+                'default_models' => ['claude_sonnet_4_20250514'],
+                'selectable_models' => ['claude_sonnet_4_20250514']
+              }
+            ]
+          })
+        end
+
+        let(:expected_model_metadata) do
+          {
+            provider: 'gitlab',
+            feature_setting: 'duo_agent_platform',
+            identifier: nil
+          }.to_json
+        end
+
+        it_behaves_like 'sets AGENT_PLATFORM_MODEL_METADATA'
+      end
     end
 
     context 'when no feature setting exists' do
@@ -1095,9 +1627,13 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
   end
 
   context 'for AGENT_PLATFORM_FEATURE_SETTING_NAME' do
+    include_context 'with mocked ::Ai::ModelSelection::FetchModelDefinitionsService'
+
     before do
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
-      allow(maintainer).to receive(:allowed_to_use?).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
       project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
     end
 
@@ -1163,7 +1699,9 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
   context 'for LANGSMITH_TRACE' do
     before do
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
-      allow(maintainer).to receive(:allowed_to_use?).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
       project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
     end
 
@@ -1196,6 +1734,160 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
     end
   end
 
+  context 'for suspendable environment configuration' do
+    before_all do
+      project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
+    end
+
+    before do
+      allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
+    end
+
+    context 'when suspendable_environment_for_dap is enabled for the project' do
+      before do
+        stub_feature_flags(suspendable_environment_for_dap: project)
+      end
+
+      it 'suspends only on failure and allows the suspend-on-input exit code', :aggregate_failures do
+        expect_workload_definition do |workload_definition|
+          expect(workload_definition.suspend_on_success).to be(false)
+          expect(workload_definition.suspend_on_failure).to be(true)
+          expect(workload_definition.allow_failure_exit_codes).to eq([75])
+          expect(workload_definition.variables[:DUO_SUSPEND_ON_INPUT_EXIT_CODE]).to eq('75')
+          expect(workload_definition.tags).to eq([::Ai::DuoWorkflows::Workflow::SUSPENDABLE_WORKLOAD_TAG])
+        end
+
+        expect(execute).to be_success
+      end
+
+      it 'keeps the suspend-on-input exit code inside the sandbox' do
+        expect_workload_definition do |workload_definition|
+          expect(workload_definition.commands.join("\n"))
+            .to include('DUO_SUSPEND_ON_INPUT_EXIT_CODE="$DUO_SUSPEND_ON_INPUT_EXIT_CODE"')
+        end
+
+        expect(execute).to be_success
+      end
+
+      context 'when dap_dynamic_suspension is disabled' do
+        before do
+          stub_feature_flags(dap_dynamic_suspension: false)
+        end
+
+        it 'suspends the workload on success and on failure', :aggregate_failures do
+          expect_workload_definition do |workload_definition|
+            expect(workload_definition.suspend_on_success).to be(true)
+            expect(workload_definition.suspend_on_failure).to be(true)
+            expect(workload_definition.allow_failure_exit_codes).to be_nil
+            expect(workload_definition.variables).not_to have_key(:DUO_SUSPEND_ON_INPUT_EXIT_CODE)
+            expect(workload_definition.tags).to eq([::Ai::DuoWorkflows::Workflow::SUSPENDABLE_WORKLOAD_TAG])
+          end
+
+          expect(execute).to be_success
+        end
+      end
+
+      context 'when suspendable_workload_tag_for_dap is disabled' do
+        before do
+          stub_feature_flags(suspendable_workload_tag_for_dap: false)
+        end
+
+        it 'does not suspend a workload routed to the default workload tag', :aggregate_failures do
+          expect_workload_definition do |workload_definition|
+            expect(workload_definition.suspend_on_success).to be(false)
+            expect(workload_definition.suspend_on_failure).to be(false)
+            expect(workload_definition.runtime_environment_key).to be_nil
+            expect(workload_definition.allow_failure_exit_codes).to be_nil
+            expect(workload_definition.variables).not_to have_key(:DUO_SUSPEND_ON_INPUT_EXIT_CODE)
+            expect(workload_definition.tags).to eq([::Ai::DuoWorkflows::Workflow::WORKLOAD_TAG])
+          end
+
+          expect(execute).to be_success
+        end
+      end
+
+      context 'when large_workload_tag_for_dap is enabled for the project' do
+        before do
+          stub_feature_flags(large_workload_tag_for_dap: project)
+        end
+
+        it 'does not suspend a workload routed to the large workload tag', :aggregate_failures do
+          expect_workload_definition do |workload_definition|
+            expect(workload_definition.suspend_on_success).to be(false)
+            expect(workload_definition.suspend_on_failure).to be(false)
+            expect(workload_definition.runtime_environment_key).to be_nil
+            expect(workload_definition.tags).to eq([::Ai::DuoWorkflows::Workflow::LARGE_WORKLOAD_TAG])
+          end
+
+          expect(execute).to be_success
+        end
+      end
+    end
+
+    context 'when suspendable_environment_for_dap is disabled' do
+      before do
+        stub_feature_flags(suspendable_environment_for_dap: false)
+      end
+
+      it 'does not suspend the workload', :aggregate_failures do
+        expect_workload_definition do |workload_definition|
+          expect(workload_definition.suspend_on_success).to be(false)
+          expect(workload_definition.suspend_on_failure).to be(false)
+          expect(workload_definition.runtime_environment_key).to be_nil
+          expect(workload_definition.allow_failure_exit_codes).to be_nil
+          expect(workload_definition.variables).not_to have_key(:DUO_SUSPEND_ON_INPUT_EXIT_CODE)
+        end
+
+        expect(execute).to be_success
+      end
+
+      it 'keeps the suspendable workload tag while suspendable_workload_tag_for_dap is enabled' do
+        expect_workload_definition do |workload_definition|
+          expect(workload_definition.tags).to eq([::Ai::DuoWorkflows::Workflow::SUSPENDABLE_WORKLOAD_TAG])
+        end
+
+        expect(execute).to be_success
+      end
+
+      context 'when suspendable_workload_tag_for_dap is disabled' do
+        before do
+          stub_feature_flags(suspendable_workload_tag_for_dap: false)
+        end
+
+        it 'does not suspend and uses the default workload tag' do
+          expect_workload_definition do |workload_definition|
+            expect(workload_definition.suspend_on_success).to be(false)
+            expect(workload_definition.suspend_on_failure).to be(false)
+            expect(workload_definition.tags).to eq([::Ai::DuoWorkflows::Workflow::WORKLOAD_TAG])
+          end
+
+          expect(execute).to be_success
+        end
+      end
+    end
+
+    it 'does not set a runtime_environment_key' do
+      expect_workload_definition do |workload_definition|
+        expect(workload_definition.runtime_environment_key).to be_nil
+      end
+
+      expect(execute).to be_success
+    end
+
+    private
+
+    def expect_workload_definition
+      expect(Ci::Workloads::RunWorkloadService)
+        .to receive(:new).and_wrap_original do |method, **kwargs|
+        yield(kwargs[:workload_definition])
+        method.call(**kwargs)
+      end
+    end
+  end
+
   shared_examples 'sets DUO_WORKFLOW_SERVICE_SERVER' do
     it 'sets the correct service server URL' do
       expect(Ci::Workloads::RunWorkloadService)
@@ -1210,12 +1902,16 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
   end
 
   context 'for DUO_WORKFLOW_SERVICE_SERVER' do
+    include_context 'with mocked ::Ai::ModelSelection::FetchModelDefinitionsService'
+
     let(:cloud_connector_url) { 'cloud.staging.gitlab.com:443' }
     let(:self_hosted_url) { 'self-hosted-dap-service-url:50052' }
 
     before do
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
-      allow(maintainer).to receive(:allowed_to_use?).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
       project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
       allow(Gitlab::DuoWorkflow::Client).to receive_messages(self_hosted_url: self_hosted_url,
         cloud_connected_url: cloud_connector_url)
@@ -1269,15 +1965,15 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
     let(:duo_config) { instance_double(::Gitlab::DuoAgentPlatform::Config) }
     let(:sandbox) { instance_double(::Gitlab::DuoWorkflow::Sandbox) }
     let(:glab_setup) { instance_double(::Gitlab::DuoWorkflow::GlabSetup) }
-    let(:orbit_local_setup) { instance_double(::Gitlab::DuoWorkflow::OrbitLocalSetup) }
+    let(:orbit_setup) { instance_double(::Gitlab::DuoWorkflow::OrbitSetup) }
     let(:sandbox_setup_commands) { ["mkdir -p #{::Gitlab::DuoWorkflow::Sandbox::SANDBOX_SYSTEM_DIR}"] }
     let(:setup_commands) { ['npm install', 'npm run build', 'npm test'] }
     let(:shared_main_commands) do
       [
-        "git remote set-url origin " \
-          '"$(echo "${DUO_WORKFLOW_GIT_HTTP_BASE_URL}" | ' \
-          "sed 's|://|://oauth:'\"${GIT_PASSWORD}\"'@|')/${GITLAB_PROJECT_PATH}.git\"",
+        'git -C "$CI_PROJECT_DIR" remote set-url origin ' \
+          '"${DUO_WORKFLOW_GIT_HTTP_BASE_URL%/}/${GITLAB_PROJECT_PATH}.git"',
         'cd "$CI_PROJECT_DIR"',
+        'git config remote.origin.fetch "+refs/heads/*:refs/remotes/origin/*"',
         'git checkout -B "${DUO_WORKFLOW_SOURCE_BRANCH:-$CI_DEFAULT_BRANCH}"',
         'git fetch --no-tags --filter=blob:none origin ' \
           '"+refs/heads/${CI_DEFAULT_BRANCH}:refs/remotes/origin/${CI_DEFAULT_BRANCH}" || true',
@@ -1293,17 +1989,18 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
     end
 
     let(:cli_install_commands) do
-      cli_install_command = [
-        "command -v duo > /dev/null 2>&1 && ",
-        "echo \"duo-cli already present, skipping installation\" || ",
-        "{ echo \"Installing @gitlab/duo-cli@#{duo_cli_version}...\" && ",
-        "npm install -g @gitlab/duo-cli@#{duo_cli_version}; }"
-      ].join
-
       [
-        cli_install_command,
-        %(ls -la $(npm root -g)/@gitlab/duo-cli || echo "GitLab Duo package not found"),
-        %(export PATH="$(npm bin -g):$PATH"),
+        a_string_including(
+          "command -v duo",
+          described_class::DUO_CLI_REGISTRY_BASE_URL,
+          described_class::DUO_CLI_PROJECT_ID,
+          "/packages/generic/duo-cli/#{duo_cli_version}",
+          "curl -fsSL",
+          described_class::DUO_CLI_INSTALL_DIR,
+          "chmod +x",
+          "Unsupported architecture",
+          "} || exit 1"
+        ),
         %(which duo || echo "duo not in PATH"),
         %(duo --version || echo "duo version check failed")
       ]
@@ -1339,32 +2036,16 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
 
     let(:duo_cli_command) { %(duo run --existing-session-id #{workflow.id} --connection-type websocket) }
 
-    def binary_install_commands
-      [
-        a_string_including(
-          "command -v duo",
-          described_class::DUO_CLI_REGISTRY_BASE_URL,
-          described_class::DUO_CLI_PROJECT_ID,
-          "/packages/generic/duo-cli/#{duo_cli_version}",
-          "curl -fsSL",
-          described_class::DUO_CLI_INSTALL_DIR,
-          "chmod +x",
-          "Unsupported architecture",
-          "} || exit 1"
-        ),
-        %(which duo || echo "duo not in PATH"),
-        %(duo --version || echo "duo version check failed")
-      ]
-    end
-
     before do
-      stub_feature_flags(duo_agent_platform_executor_binary: false)
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
-      allow(maintainer).to receive(:allowed_to_use?).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
       project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
       allow(::Gitlab::DuoAgentPlatform::Config).to receive(:new).with(project).and_return(duo_config)
       allow(duo_config).to receive_messages(
         config_present?: true,
+        reference_repository_path: nil,
         default_image: nil,
         id_tokens: nil,
         cache_config: nil
@@ -1377,8 +2058,8 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
       allow(sandbox).to receive(:wrap_command).with(duo_cli_command).and_return(wrapped_commands)
       allow(::Gitlab::DuoWorkflow::GlabSetup).to receive(:new).and_return(glab_setup)
       allow(glab_setup).to receive(:commands).and_return(glab_setup_commands)
-      allow(::Gitlab::DuoWorkflow::OrbitLocalSetup).to receive(:new).and_return(orbit_local_setup)
-      allow(orbit_local_setup).to receive(:commands).and_return([])
+      allow(::Gitlab::DuoWorkflow::OrbitSetup).to receive(:new).and_return(orbit_setup)
+      allow(orbit_setup).to receive(:commands).and_return([])
     end
 
     context 'when setup_script is present' do
@@ -1395,8 +2076,10 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
         expect(execute).to be_success
 
         expect(Ci::Workloads::RunWorkloadService).to have_received(:new) do |workload_definition:, **_kwargs|
-          expect(workload_definition.commands).to eq(sandbox_setup_commands + setup_commands + shared_main_commands +
-                                                     cli_install_commands + glab_setup_commands + wrapped_commands)
+          expect(workload_definition.commands).to match(
+            sandbox_setup_commands + setup_commands + shared_main_commands +
+              cli_install_commands + glab_setup_commands + wrapped_commands
+          )
         end
 
         expect(execute).to be_success
@@ -1413,8 +2096,10 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
         expect(execute).to be_success
 
         expect(Ci::Workloads::RunWorkloadService).to have_received(:new) do |workload_definition:, **_kwargs|
-          expect(workload_definition.commands).to eq(sandbox_setup_commands + shared_main_commands +
-                                                     cli_install_commands + glab_setup_commands + wrapped_commands)
+          expect(workload_definition.commands).to match(
+            sandbox_setup_commands + shared_main_commands +
+              cli_install_commands + glab_setup_commands + wrapped_commands
+          )
         end
 
         expect(execute).to be_success
@@ -1459,76 +2144,34 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
       end
     end
 
-    context 'with duo_agent_platform_executor_binary feature flag' do
+    context 'with the duo-cli install command' do
       before do
         allow(duo_config).to receive_messages(setup_script: nil, valid_format?: true)
         allow(Ci::Workloads::RunWorkloadService).to receive(:new).and_call_original
       end
 
-      context 'when duo_agent_platform_executor_binary is disabled' do
-        it 'installs duo-cli via npm' do
-          expect(execute).to be_success
+      it 'downloads the binary for the runner platform from the package registry', :aggregate_failures do
+        expect(execute).to be_success
 
-          expect(Ci::Workloads::RunWorkloadService).to have_received(:new) do |workload_definition:, **_kwargs|
-            commands = workload_definition.commands
-            expect(commands).to include(a_string_including("npm install -g @gitlab/duo-cli@#{duo_cli_version}"))
-            expect(commands).to include(a_string_including("npm root -g"))
-            expect(commands).to include(a_string_including("npm bin -g"))
-            expect(commands).not_to include(a_string_including("curl -fsSL"))
-          end
-        end
+        expect(Ci::Workloads::RunWorkloadService).to have_received(:new) do |workload_definition:, **_kwargs|
+          install_command = workload_definition.commands.find { |cmd| cmd.include?('curl -fsSL') }
 
-        it 'uses npm CLI install commands in the correct position' do
-          expect(execute).to be_success
-
-          expect(Ci::Workloads::RunWorkloadService).to have_received(:new) do |workload_definition:, **_kwargs|
-            expect(workload_definition.commands).to eq(
-              sandbox_setup_commands + shared_main_commands +
-                cli_install_commands + glab_setup_commands + wrapped_commands
-            )
-          end
-        end
-      end
-
-      context 'when duo_agent_platform_executor_binary is enabled' do
-        before do
-          stub_feature_flags(duo_agent_platform_executor_binary: true)
-        end
-
-        it 'installs duo-cli via binary download from the package registry', :aggregate_failures do
-          expect(execute).to be_success
-
-          expect(Ci::Workloads::RunWorkloadService).to have_received(:new) do |workload_definition:, **_kwargs|
-            install_command = workload_definition.commands.find { |cmd| cmd.include?('curl -fsSL') }
-
-            expect(install_command).to be_present
-            expect(install_command).to include(described_class::DUO_CLI_REGISTRY_BASE_URL)
-            expect(install_command).to include(described_class::DUO_CLI_PROJECT_ID)
-            expect(install_command).to include("/packages/generic/duo-cli/#{duo_cli_version}")
-            expect(install_command).to include(described_class::DUO_CLI_INSTALL_DIR)
-            expect(install_command).to include("chmod +x")
-            expect(install_command).to end_with("} || exit 1")
-            expect(install_command).to include("uname -s")
-            expect(install_command).to include("uname -m")
-            expect(install_command).to include("x86_64|amd64")
-            expect(install_command).to include("arm64|aarch64")
-            expect(install_command).to include("Unsupported architecture")
-            expect(workload_definition.commands).not_to include(a_string_including("npm install -g @gitlab/duo-cli"))
-            expect(workload_definition.commands).not_to include(a_string_including("npm root -g"))
-            expect(workload_definition.commands).not_to include(a_string_including("npm bin -g"))
-            expect(workload_definition.commands).to include(%(duo --version || echo "duo version check failed"))
-          end
-        end
-
-        it 'uses binary CLI install commands in the correct position' do
-          expect(execute).to be_success
-
-          expect(Ci::Workloads::RunWorkloadService).to have_received(:new) do |workload_definition:, **_kwargs|
-            expect(workload_definition.commands).to match(
-              sandbox_setup_commands + shared_main_commands +
-                binary_install_commands + glab_setup_commands + wrapped_commands
-            )
-          end
+          expect(install_command).to be_present
+          expect(install_command).to include(described_class::DUO_CLI_REGISTRY_BASE_URL)
+          expect(install_command).to include(described_class::DUO_CLI_PROJECT_ID)
+          expect(install_command).to include("/packages/generic/duo-cli/#{duo_cli_version}")
+          expect(install_command).to include(described_class::DUO_CLI_INSTALL_DIR)
+          expect(install_command).to include("chmod +x")
+          expect(install_command).to end_with("} || exit 1")
+          expect(install_command).to include("uname -s")
+          expect(install_command).to include("uname -m")
+          expect(install_command).to include("x86_64|amd64")
+          expect(install_command).to include("arm64|aarch64")
+          expect(install_command).to include("Unsupported architecture")
+          expect(install_command).to include("curl is required to download duo-cli")
+          expect(install_command).not_to include("This flow skips setup_script")
+          expect(install_command).not_to include("The sandbox also needs")
+          expect(workload_definition.commands).to include(%(duo --version || echo "duo version check failed"))
         end
       end
     end
@@ -1608,10 +2251,10 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
             commands = workload_definition.commands
             expect(commands[0]).to eq(sandbox_setup_commands[0])
             expect(commands[1]).to eq('npm install')
-            expect(commands[2..13]).to eq(shared_main_commands)
-            expect(commands[14..18]).to eq(cli_install_commands)
-            expect(commands[19..25]).to eq(glab_setup_commands)
-            expect(commands[26..]).to eq(wrapped_commands)
+            expect(commands[2..14]).to eq(shared_main_commands)
+            expect(commands[15..17]).to match(cli_install_commands)
+            expect(commands[18..24]).to eq(glab_setup_commands)
+            expect(commands[25..]).to eq(wrapped_commands)
             expect(workload_definition.image).to eq(expected_image)
           end
         end
@@ -1619,7 +2262,7 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
         it 'inserts orbit commands between glab setup and wrapped commands when orbit is enabled',
           :aggregate_failures do
           orbit_cmds = %w[__orbit_install__ __orbit_index__ __orbit_skill__]
-          allow(orbit_local_setup).to receive(:commands).and_return(orbit_cmds)
+          allow(orbit_setup).to receive(:commands).and_return(orbit_cmds)
           allow(duo_config).to receive(:setup_script).and_return(['npm install'])
           allow(Ci::Workloads::RunWorkloadService).to receive(:new).and_call_original
 
@@ -1652,13 +2295,20 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
       end
     end
 
-    context 'when orbit local setup is enabled' do
+    context 'when Orbit setup returns commands' do
       let(:orbit_commands) { %w[__orbit_install__ __orbit_index__ __orbit_skill__] }
 
       before do
         allow(duo_config).to receive_messages(setup_script: nil, valid_format?: true)
-        allow(orbit_local_setup).to receive(:commands).and_return(orbit_commands)
+        allow(orbit_setup).to receive(:commands).and_return(orbit_commands)
         allow(Ci::Workloads::RunWorkloadService).to receive(:new).and_call_original
+      end
+
+      it 'builds Orbit setup for a workload with a checkout' do
+        execute
+
+        expect(::Gitlab::DuoWorkflow::OrbitSetup).to have_received(:new)
+          .with(current_user: workflow.user, checkout: true)
       end
 
       it 'includes orbit commands between glab setup and wrapped commands', :aggregate_failures do
@@ -1676,10 +2326,10 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
       end
     end
 
-    context 'when orbit local setup is disabled' do
+    context 'when Orbit setup returns no commands' do
       before do
         allow(duo_config).to receive_messages(setup_script: nil, valid_format?: true)
-        allow(orbit_local_setup).to receive(:commands).and_return([])
+        allow(orbit_setup).to receive(:commands).and_return([])
         allow(Ci::Workloads::RunWorkloadService).to receive(:new).and_call_original
       end
 
@@ -1699,11 +2349,14 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
 
     before do
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
-      allow(maintainer).to receive(:allowed_to_use?).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
       project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
       allow(::Gitlab::DuoAgentPlatform::Config).to receive(:new).with(project).and_return(duo_config)
       allow(duo_config).to receive_messages(
         config_present?: true,
+        reference_repository_path: nil,
         default_image: nil,
         id_tokens: nil,
         setup_script: nil,
@@ -1818,11 +2471,14 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
 
     before do
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
-      allow(maintainer).to receive(:allowed_to_use?).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
       project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
       allow(::Gitlab::DuoAgentPlatform::Config).to receive(:new).with(project).and_return(duo_config)
       allow(duo_config).to receive_messages(
         config_present?: true,
+        reference_repository_path: nil,
         default_image: nil,
         setup_script: nil,
         cache_config: nil,
@@ -1862,6 +2518,45 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
       end
     end
 
+    context 'when the flow has variables' do
+      let_it_be(:flow_consumer) { create(:ai_catalog_item_consumer, :for_flow, project: project) }
+      let_it_be(:flow_variable) do
+        create(:ai_catalog_item_consumer_variable, item_consumer: flow_consumer, key: 'FLOW_API_TOKEN')
+      end
+
+      let(:workflow) do
+        create(:duo_workflows_workflow, user: maintainer, project: project, ai_catalog_item: flow_consumer.item)
+      end
+
+      before do
+        allow(duo_config).to receive(:id_tokens).and_return(nil)
+      end
+
+      it 'allowlists the flow variable keys so they survive the sandbox env reset' do
+        expect(::Gitlab::DuoWorkflow::Sandbox).to receive(:new).and_wrap_original do |method, **kwargs|
+          expect(kwargs[:unmask_env_variables]).to include(:FLOW_API_TOKEN)
+          method.call(**kwargs)
+        end
+
+        expect(execute).to be_success
+      end
+
+      context 'when the feature flag is disabled' do
+        before do
+          stub_feature_flags(ai_catalog_flow_variables: false)
+        end
+
+        it 'does not allowlist the flow variable keys' do
+          expect(::Gitlab::DuoWorkflow::Sandbox).to receive(:new).and_wrap_original do |method, **kwargs|
+            expect(kwargs[:unmask_env_variables]).not_to include(:FLOW_API_TOKEN)
+            method.call(**kwargs)
+          end
+
+          expect(execute).to be_success
+        end
+      end
+    end
+
     context 'when id_tokens are not present' do
       before do
         allow(duo_config).to receive(:id_tokens).and_return(nil)
@@ -1891,12 +2586,14 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
 
     before do
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
-      allow(maintainer).to receive(:allowed_to_use?).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
       project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
-      allow(project.repository).to receive(:blob_data_at).and_call_original
-      allow(project.repository).to receive(:blob_data_at)
-        .with(project.default_branch, ::Gitlab::DuoAgentPlatform::Config::CONFIG_FILE_NAME)
-        .and_return(agent_config_yaml)
+      allow(project.repository).to receive(:blob_at).and_call_original
+      allow(project.repository).to receive(:blob_at)
+        .with(project.default_branch, ::Gitlab::DuoAgentPlatform::Config::CONFIG_FILE_NAME, limit: anything)
+        .and_return(fake_blob(path: ::Gitlab::DuoAgentPlatform::Config::CONFIG_FILE_NAME, data: agent_config_yaml))
       # Instantiate the real Config only after the blob stub is in place, since
       # Config reads the agent-config.yml blob in its constructor.
       allow(::Gitlab::DuoAgentPlatform::Config).to receive(:new).with(project).and_return(duo_config)
@@ -1920,13 +2617,15 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
 
     before do
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
-      allow(maintainer).to receive(:allowed_to_use?).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
       project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
-      # Stub blob_data_at before duo_config is built so Config eager-loads this YAML.
-      allow(project.repository).to receive(:blob_data_at).and_call_original
-      allow(project.repository).to receive(:blob_data_at)
-        .with(project.default_branch, ::Gitlab::DuoAgentPlatform::Config::CONFIG_FILE_NAME)
-        .and_return(agent_config_yaml)
+      # Stub blob_at before duo_config is built so Config eager-loads this YAML.
+      allow(project.repository).to receive(:blob_at).and_call_original
+      allow(project.repository).to receive(:blob_at)
+        .with(project.default_branch, ::Gitlab::DuoAgentPlatform::Config::CONFIG_FILE_NAME, limit: anything)
+        .and_return(fake_blob(path: ::Gitlab::DuoAgentPlatform::Config::CONFIG_FILE_NAME, data: agent_config_yaml))
       allow(::Gitlab::DuoAgentPlatform::Config).to receive(:new).with(project).and_return(duo_config)
     end
 
@@ -1966,11 +2665,14 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
 
     before do
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
-      allow(maintainer).to receive(:allowed_to_use?).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
       project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
       allow(::Gitlab::DuoAgentPlatform::Config).to receive(:new).with(project).and_return(duo_config)
       allow(duo_config).to receive_messages(
         config_present?: true,
+        reference_repository_path: nil,
         default_image: 'node:18',
         id_tokens: nil,
         setup_script: setup_commands,
@@ -2004,11 +2706,14 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
 
     before do
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
-      allow(maintainer).to receive(:allowed_to_use?).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
       project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
       allow(::Gitlab::DuoAgentPlatform::Config).to receive(:new).with(project).and_return(duo_config)
       allow(duo_config).to receive_messages(
         config_present?: false,
+        reference_repository_path: nil,
         default_image: nil,
         id_tokens: nil,
         setup_script: nil,
@@ -2043,7 +2748,9 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
 
     before do
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
-      allow(maintainer).to receive(:allowed_to_use?).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
       project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
       allow(::Gitlab::DuoAgentPlatform::Config).to receive(:new).with(project).and_return(duo_config)
     end
@@ -2054,6 +2761,7 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
       before do
         allow(duo_config).to receive_messages(
           config_present?: true,
+          reference_repository_path: nil,
           default_image: config_image,
           id_tokens: nil,
           setup_script: ['echo "from config"'],
@@ -2087,7 +2795,9 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
     before do
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
       project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
-      allow(maintainer).to receive(:allowed_to_use?).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
     end
 
     it 'sets LOG_LEVEL to debug' do
@@ -2099,13 +2809,53 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
         expect(workload_definition.variables[:LOG_LEVEL]).to eq('debug')
       end
     end
+
+    context 'when the flow keeps only metadata' do
+      let(:workflow) do
+        create(:duo_workflows_workflow, user: maintainer, image: image,
+          workflow_definition: ::Ai::Catalog::FoundationalFlow::BL_SECURITY_FLOW_REFERENCE,
+          **container_params)
+      end
+
+      it 'sets LOG_LEVEL to info' do
+        allow(Ci::Workloads::RunWorkloadService).to receive(:new).and_call_original
+
+        expect(execute).to be_success
+
+        expect(Ci::Workloads::RunWorkloadService).to have_received(:new) do |workload_definition:, **_kwargs|
+          expect(workload_definition.variables[:LOG_LEVEL]).to eq('info')
+        end
+      end
+    end
+  end
+
+  describe 'GITLAB_DUO_SKILLS variable' do
+    before do
+      allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
+      project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
+    end
+
+    it "sets GITLAB_DUO_SKILLS to 'glab' to preload the skill in remote flows", :aggregate_failures do
+      allow(Ci::Workloads::RunWorkloadService).to receive(:new).and_call_original
+
+      expect(execute).to be_success
+
+      expect(Ci::Workloads::RunWorkloadService).to have_received(:new) do |workload_definition:, **_kwargs|
+        expect(workload_definition.variables[:GITLAB_DUO_SKILLS]).to eq('glab')
+      end
+    end
   end
 
   describe 'GLAB_CHECK_UPDATE variable' do
     before do
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
       project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
-      allow(maintainer).to receive(:allowed_to_use?).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
     end
 
     it "sets GLAB_CHECK_UPDATE to '0' to suppress glab's update nudge", :aggregate_failures do
@@ -2123,7 +2873,9 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
     before do
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
       project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
-      allow(maintainer).to receive(:allowed_to_use?).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
     end
 
     it "sets GLAB_IS_OAUTH2 to 'true' so glab sends the token as Bearer", :aggregate_failures do
@@ -2138,11 +2890,47 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
     end
   end
 
-  describe 'git environment variables' do
+  describe 'DUO_WORKFLOW_SERVICE_TOKEN variable' do
     before do
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
       project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
-      allow(maintainer).to receive(:allowed_to_use?).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
+      allow(Ci::Workloads::RunWorkloadService).to receive(:new).and_call_original
+    end
+
+    it 'gives the job a placeholder instead of the minted token' do
+      expect(execute).to be_success
+
+      expect(Ci::Workloads::RunWorkloadService).to have_received(:new) do |workload_definition:, **_kwargs|
+        expect(workload_definition.variables[:DUO_WORKFLOW_SERVICE_TOKEN])
+          .to eq(described_class::DUO_WORKFLOW_SERVICE_TOKEN_PLACEHOLDER)
+      end
+    end
+  end
+
+  describe 'git environment variables' do
+    let(:gitlab_uri) { URI.parse(Gitlab.config.gitlab.url) }
+
+    # The host as git spells it in a credential request. URL-scoped credential.<scheme://host>
+    # keys only match when a non-default port is included, so keep the two in step.
+    let(:gitlab_credential_host) do
+      if gitlab_uri.port == gitlab_uri.default_port
+        gitlab_uri.host
+      else
+        "#{gitlab_uri.host}:#{gitlab_uri.port}"
+      end
+    end
+
+    let(:credential_request) { "protocol=#{gitlab_uri.scheme}\nhost=#{gitlab_credential_host}\n" }
+
+    before do
+      allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
+      project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
       workflow.update!(user: maintainer)
     end
 
@@ -2176,13 +2964,213 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
         .to receive(:new).and_wrap_original do |method, **kwargs|
         variables = kwargs[:workload_definition].variables
 
-        expect(variables[:GIT_CONFIG_COUNT]).to eq('3')
+        # key_0: safe.directory, key_1: url.insteadOf, key_2: reset of the helper list at the
+        # GitLab scope, key_3: DAP OAuth credential.helper (URL-scoped), key_4: proactiveAuth
+        expect(variables[:FF_GIT_URLS_WITHOUT_TOKENS]).to eq('true')
+        expect(variables[:GIT_CONFIG_COUNT]).to eq('5')
         expect(variables[:GIT_CONFIG_KEY_0]).to eq('safe.directory')
         expect(variables[:GIT_CONFIG_VALUE_0]).to eq('/builds/*')
         expect(variables[:GIT_CONFIG_KEY_1]).to start_with('url.')
         expect(variables[:GIT_CONFIG_KEY_1]).to end_with('.insteadOf')
-        expect(variables[:GIT_CONFIG_KEY_2]).to eq("http.#{Gitlab.config.gitlab.url}.proactiveAuth")
-        expect(variables[:GIT_CONFIG_VALUE_2]).to eq('basic')
+        expect(variables[:GIT_CONFIG_KEY_2]).to eq("credential.#{Gitlab.config.gitlab.url}.helper")
+        expect(variables[:GIT_CONFIG_VALUE_2]).to eq('')
+        expect(variables[:GIT_CONFIG_KEY_3]).to eq("credential.#{Gitlab.config.gitlab.url}.helper")
+        expect(variables[:GIT_CONFIG_VALUE_3]).to eq(described_class.git_credential_helper)
+        expect(variables[:GIT_CONFIG_KEY_4]).to eq("http.#{Gitlab.config.gitlab.url}.proactiveAuth")
+        expect(variables[:GIT_CONFIG_VALUE_4]).to eq('basic')
+        method.call(**kwargs)
+      end
+
+      expect(execute).to be_success
+    end
+
+    # The credential.<gitlab-url>.helper key is the real control, and these examples
+    # deliberately bypass it: they install the helper unscoped, which is the shape the key
+    # collapses to if the instance URL ever interpolates blank. What is under test is the
+    # helper refusing on its own in that case.
+    # Path-scoped credential keys match without useHttpPath, so using the full instance URL
+    # (including any relative-URL path) narrows the scope to the GitLab instance path and
+    # avoids offering the OAuth token to unrelated applications on the same host.
+    context 'when the instance is installed under a relative URL root' do
+      before do
+        stub_config_setting(url: 'https://example.com/gitlab')
+      end
+
+      it 'scopes the credential key to the full instance URL, including the path' do
+        expect(Ci::Workloads::RunWorkloadService)
+          .to receive(:new).and_wrap_original do |method, **kwargs|
+          keys = kwargs[:workload_definition].variables
+            .select { |k, _| k.to_s.start_with?('GIT_CONFIG_KEY_') }.values
+
+          expect(keys).to include('credential.https://example.com/gitlab.helper')
+          expect(keys).not_to include('credential.https://example.com.helper')
+          method.call(**kwargs)
+        end
+
+        expect(execute).to be_success
+      end
+    end
+
+    describe "the helper's own guards" do
+      let(:helper) { described_class.git_credential_helper }
+      let(:other_protocol) { gitlab_uri.scheme == 'https' ? 'http' : 'https' }
+
+      def fill(request, password: 'test-oauth-token')
+        Open3.capture2e(
+          {
+            'GIT_CONFIG_COUNT' => '1',
+            'GIT_CONFIG_KEY_0' => 'credential..helper',
+            'GIT_CONFIG_VALUE_0' => helper,
+            'GIT_PASSWORD' => password,
+            'GIT_TERMINAL_PROMPT' => '0',
+            'GIT_CONFIG_GLOBAL' => '/dev/null',
+            'GIT_CONFIG_SYSTEM' => '/dev/null'
+          },
+          'git', 'credential', 'fill', stdin_data: request
+        )
+      end
+
+      it 'serves the GitLab origin' do
+        stdout, status = fill(credential_request)
+
+        expect(status).to be_success, "git could not fill the credential: #{stdout}"
+        expect(stdout).to include('username=oauth')
+        expect(stdout).to include('password=test-oauth-token')
+      end
+
+      # A glob against the raw request would hand the token over here.
+      it 'refuses a host that merely contains the GitLab host' do
+        stdout, _status = fill("protocol=#{gitlab_uri.scheme}\nhost=#{gitlab_credential_host}.evil.test\n")
+
+        expect(stdout).not_to include('username=oauth')
+        expect(stdout).not_to include('test-oauth-token')
+      end
+
+      it 'refuses the right host on the wrong protocol' do
+        stdout, _status = fill("protocol=#{other_protocol}\nhost=#{gitlab_credential_host}\n")
+
+        expect(stdout).not_to include('username=oauth')
+        expect(stdout).not_to include('test-oauth-token')
+      end
+
+      # Git accepts a bare `password=` as an empty password, so the helper has to decline
+      # to answer rather than rely on its exit status.
+      it 'answers nothing when the token is empty' do
+        stdout, _status = fill(credential_request, password: '')
+
+        expect(stdout).not_to include('username=oauth')
+        expect(stdout).not_to include('password=')
+      end
+    end
+
+    it 'wins over the Runner job-token helper that FF_GIT_URLS_WITHOUT_TOKENS installs' do
+      expect(Ci::Workloads::RunWorkloadService)
+        .to receive(:new).and_wrap_original do |method, **kwargs|
+        variables = kwargs[:workload_definition].variables
+
+        Dir.mktmpdir do |dir|
+          # A representative Runner global config: its CI_JOB_TOKEN helper sits at the same
+          # scope as ours, in a file GIT_CONFIG_GLOBAL include-chains, and config files are
+          # read before GIT_CONFIG_* pairs - so it is tried first.
+          ext_conf = File.join(dir, 'ext.conf')
+          seed_conf = File.join(dir, 'seed.conf')
+          scope = "credential.#{gitlab_uri.scheme}://#{gitlab_credential_host}"
+          runner_helper = '!f(){ if [ "$1" = "get" ] ; then echo "password=${CI_JOB_TOKEN}" ; fi ; } ; f'
+
+          [
+            ['-f', ext_conf, '--replace-all', "#{scope}.helper", ''],
+            ['-f', ext_conf, '--add', "#{scope}.helper", runner_helper],
+            ['-f', ext_conf, "#{scope}.username", 'gitlab-ci-token'],
+            ['-f', seed_conf, '--add', 'include.path', ext_conf]
+          ].each do |args|
+            out, status = Open3.capture2e('git', 'config', *args)
+            raise "git config #{args.join(' ')} failed: #{out}" unless status.success?
+          end
+
+          git_env = variables.select { |k, _| k.to_s.start_with?('GIT_CONFIG_') }
+            .transform_keys(&:to_s).transform_values(&:to_s)
+            .merge(
+              'GIT_CONFIG_GLOBAL' => seed_conf,
+              'GIT_TERMINAL_PROMPT' => '0',
+              'CI_JOB_TOKEN' => 'ci-job-token-must-not-win',
+              'GIT_PASSWORD' => variables[:GIT_PASSWORD].to_s
+            )
+
+          stdout, status = Open3.capture2e(
+            git_env, 'git', 'credential', 'fill', stdin_data: credential_request
+          )
+
+          expect(status).to be_success, "git could not fill the credential: #{stdout}"
+          expect(stdout).to include('username=oauth')
+          expect(stdout).to include("password=#{variables[:GIT_PASSWORD]}")
+          expect(stdout).not_to include('ci-job-token-must-not-win')
+        end
+
+        method.call(**kwargs)
+      end
+
+      expect(execute).to be_success
+    end
+
+    it 'runs as the service account, authoring commits as itself and attributing them to the session user' do
+      expect(Ci::Workloads::RunWorkloadService)
+        .to receive(:new).and_wrap_original do |method, **kwargs|
+        variables = kwargs[:workload_definition].variables
+
+        expect(kwargs[:current_user]).to eq(service_account)
+        expect(variables[:GIT_AUTHOR_NAME]).to eq(service_account.name)
+        expect(variables[:GIT_AUTHOR_EMAIL]).to eq(service_account.commit_email_or_default)
+        expect(variables[:GIT_COMMITTER_NAME]).to eq(maintainer.name)
+        expect(variables[:GIT_COMMITTER_EMAIL]).to eq(maintainer.commit_email_or_default)
+        method.call(**kwargs)
+      end
+
+      expect(execute).to be_success
+    end
+
+    # A variables-hash assertion cannot catch this class of bug: the defect was that no
+    # rewrite ran at all, so whatever origin the runner left behind survived into the
+    # flow. Run the real command against a repo whose origin carries a job token, as a
+    # runner-side post_get_sources_script leaves it.
+    it 'strips the job token a post_get_sources_script leaves in origin' do
+      expect(Ci::Workloads::RunWorkloadService)
+        .to receive(:new).and_wrap_original do |method, **kwargs|
+        definition = kwargs[:workload_definition]
+
+        Dir.mktmpdir do |dir|
+          job_token_url =
+            "#{Gitlab.config.gitlab.url.sub('://', '://gitlab-ci-token:JOB-TOKEN@')}/#{project.full_path}.git"
+
+          [
+            %w[init --quiet],
+            ['remote', 'add', 'origin', job_token_url]
+          ].each do |args|
+            out, status = Open3.capture2e('git', '-C', dir, *args)
+            raise "git #{args.join(' ')} failed: #{out}" unless status.success?
+          end
+
+          rewrite = definition.commands.grep(/remote set-url origin/).first
+          expect(rewrite).to be_present, 'the job script does not rewrite origin'
+
+          out, status = Open3.capture2e(
+            {
+              'CI_PROJECT_DIR' => dir,
+              'DUO_WORKFLOW_GIT_HTTP_BASE_URL' => definition.variables[:DUO_WORKFLOW_GIT_HTTP_BASE_URL].to_s,
+              'GITLAB_PROJECT_PATH' => definition.variables[:GITLAB_PROJECT_PATH].to_s
+            },
+            'sh', '-c', rewrite
+          )
+          raise "origin rewrite failed: #{out}" unless status.success?
+
+          url, status = Open3.capture2e('git', '-C', dir, 'config', '--get', 'remote.origin.url')
+
+          expect(status).to be_success, "could not read back origin: #{url}"
+          expect(url.strip).to eq("#{Gitlab.config.gitlab.url.chomp('/')}/#{project.full_path}.git")
+          expect(url).not_to include('JOB-TOKEN')
+          expect(url).not_to include('gitlab-ci-token')
+          expect(url).not_to include('@')
+        end
+
         method.call(**kwargs)
       end
 
@@ -2287,104 +3275,7 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
     end
   end
 
-  context 'when shallow_clone is not set', :aggregate_failures do
-    include_context 'with Duo enabled'
-
-    # shallow_clone / dap_git_tree_zero_option only affect git_clone_variables when
-    # the runner is not doing the full clone, so exercise the legacy path here.
-    before do
-      stub_feature_flags(dap_full_clone: false)
-    end
-
-    context 'when dap_git_tree_zero_option is enabled' do
-      before do
-        stub_feature_flags(dap_git_tree_zero_option: true)
-      end
-
-      it 'does not set GIT_DEPTH' do
-        expect(Ci::Workloads::RunWorkloadService).to receive(:new).and_wrap_original do |method, **kwargs|
-          variables = kwargs[:workload_definition].variables
-
-          expect(variables).not_to have_key(:GIT_DEPTH)
-
-          method.call(**kwargs)
-        end
-
-        expect(execute).to be_success
-      end
-    end
-
-    context 'when dap_git_tree_zero_option is disabled' do
-      before do
-        stub_feature_flags(dap_git_tree_zero_option: false)
-      end
-
-      it 'sets GIT_DEPTH to 1' do
-        expect(Ci::Workloads::RunWorkloadService).to receive(:new).and_wrap_original do |method, **kwargs|
-          variables = kwargs[:workload_definition].variables
-
-          expect(variables[:GIT_DEPTH]).to eq(1)
-
-          method.call(**kwargs)
-        end
-
-        expect(execute).to be_success
-      end
-    end
-  end
-
-  context 'when shallow_clone is true', :aggregate_failures do
-    include_context 'with Duo enabled'
-
-    before do
-      stub_feature_flags(dap_full_clone: false)
-    end
-
-    let(:params) do
-      super().merge(shallow_clone: true)
-    end
-
-    it 'sets GIT_DEPTH to 1' do
-      expect(Ci::Workloads::RunWorkloadService).to receive(:new).and_wrap_original do |method, **kwargs|
-        workload_definition = kwargs[:workload_definition]
-        variables = workload_definition.variables
-
-        expect(variables[:GIT_DEPTH]).to eq(1)
-
-        method.call(**kwargs)
-      end
-
-      expect(execute).to be_success
-    end
-  end
-
-  context 'when shallow_clone is false', :aggregate_failures do
-    include_context 'with Duo enabled'
-
-    before do
-      stub_feature_flags(dap_full_clone: false)
-    end
-
-    let(:params) do
-      super().merge(shallow_clone: false)
-    end
-
-    it 'does not set GIT_DEPTH' do
-      expect(Ci::Workloads::RunWorkloadService).to receive(:new).and_wrap_original do |method, **kwargs|
-        workload_definition = kwargs[:workload_definition]
-        variables = workload_definition.variables
-
-        expect(variables).not_to have_key(:GIT_DEPTH)
-
-        method.call(**kwargs)
-      end
-
-      expect(execute).to be_success
-    end
-  end
-
-  context 'when dap_full_clone is enabled', :aggregate_failures do
-    # dap_full_clone is a development flag, so it is enabled by default in the suite.
+  context 'with full clone git variables', :aggregate_failures do
     include_context 'with Duo enabled'
 
     context 'with the developer flow' do
@@ -2397,16 +3288,16 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
         expect(Ci::Workloads::RunWorkloadService).to receive(:new).and_wrap_original do |method, **kwargs|
           definition = kwargs[:workload_definition]
 
-          # The runner performs a full (GIT_DEPTH=0) blobless clone with its own git.
           # No GIT_STRATEGY=none, so there is no git-in-image requirement.
           expect(definition.variables).not_to have_key(:GIT_STRATEGY)
           expect(definition.variables[:GIT_DEPTH]).to eq(0)
           expect(definition.variables[:GIT_FETCH_EXTRA_FLAGS]).to eq('--prune --quiet --filter=blob:none')
           expect(definition.variables[:GIT_LFS_SKIP_SMUDGE]).to eq(1)
 
-          # Auth is handled by the runner's own clone plus the oauth remote for the
-          # agent's later git ops - no credential.helper. proactiveAuth stays set.
-          expect(definition.variables.values).not_to include('credential.helper')
+          # The runner clones a credential-free URL and both its clone and the agent's
+          # later git ops authenticate through our credential.helper. proactiveAuth stays set.
+          expect(definition.variables[:FF_GIT_URLS_WITHOUT_TOKENS]).to eq('true')
+          expect(definition.variables.values).to include(described_class.git_credential_helper)
           expect(definition.variables.values).to include("http.#{Gitlab.config.gitlab.url}.proactiveAuth")
 
           script = definition.commands.join("\n")
@@ -2414,19 +3305,23 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
           expect(script).not_to include('command -v git >/dev/null 2>&1 ||')
           expect(script).not_to include('git clone --no-checkout')
           expect(script).not_to include('.dap-tmp')
-          # Authenticate origin, re-attach HEAD to a named branch, populate the base ref.
-          expect(script).to include('git remote set-url origin')
+          # Re-attach HEAD to a named branch, populate the base ref.
           expect(script).to include('git checkout -B "${DUO_WORKFLOW_SOURCE_BRANCH:-$CI_DEFAULT_BRANCH}"')
           expect(script).to include(
             'git fetch --no-tags --filter=blob:none origin ' \
               '"+refs/heads/${CI_DEFAULT_BRANCH}:refs/remotes/origin/${CI_DEFAULT_BRANCH}"'
           )
-          # The base-ref fetch needs the authenticated origin, so oauth_remote_commands
-          # must run before it - guard the ordering against a future reorder.
-          cmds = definition.commands
-          set_url_idx = cmds.index { |c| c.include?('git remote set-url origin') }
-          fetch_idx = cmds.index { |c| c.include?('git fetch --no-tags') }
-          expect(set_url_idx).to be < fetch_idx
+          # origin is rewritten, but to a credential-free URL: the helper supplies the
+          # token on demand, keeping it out of .git/config and out of `ps`. The rewrite
+          # is required rather than optional - a runner-side post_get_sources_script can
+          # reset origin to CI_REPOSITORY_URL, which embeds CI_JOB_TOKEN and would take
+          # precedence over the helper.
+          expect(script).to include(
+            'git -C "$CI_PROJECT_DIR" remote set-url origin ' \
+              '"${DUO_WORKFLOW_GIT_HTTP_BASE_URL%/}/${GITLAB_PROJECT_PATH}.git"'
+          )
+          expect(script).not_to include('oauth:')
+          expect(script).not_to include(params[:workflow_oauth_token])
 
           method.call(**kwargs)
         end
@@ -2474,7 +3369,7 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
     end
 
     context 'with a non-developer flow' do
-      it 'also gets the full blobless clone and HEAD re-attach (flag applies to all flows)' do
+      it 'also gets the full blobless clone and HEAD re-attach' do
         expect(Ci::Workloads::RunWorkloadService).to receive(:new).and_wrap_original do |method, **kwargs|
           definition = kwargs[:workload_definition]
 
@@ -2493,36 +3388,8 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
     end
   end
 
-  context 'when dap_full_clone is disabled', :aggregate_failures do
-    include_context 'with Duo enabled'
-
-    before do
-      stub_feature_flags(dap_full_clone: false)
-    end
-
-    it 'still sets proactiveAuth independently of the full_clone flag' do
-      expect(Ci::Workloads::RunWorkloadService).to receive(:new).and_wrap_original do |method, **kwargs|
-        definition = kwargs[:workload_definition]
-
-        expect(definition.variables.values).to include("http.#{Gitlab.config.gitlab.url}.proactiveAuth")
-        expect(definition.variables.values).not_to include('credential.helper')
-        expect(definition.commands.join("\n")).not_to include('git checkout -B')
-
-        method.call(**kwargs)
-      end
-
-      expect(execute).to be_success
-    end
-  end
-
   context 'with Git LFS skip configuration', :aggregate_failures do
     include_context 'with Duo enabled'
-
-    # dap_git_tree_zero_option only affects GIT_FETCH_EXTRA_FLAGS on the legacy
-    # (non-full-clone) path; full clone always uses --prune --quiet --filter=blob:none.
-    before do
-      stub_feature_flags(dap_full_clone: false)
-    end
 
     it 'sets GIT_LFS_SKIP_SMUDGE to skip LFS smudging during clone' do
       expect(Ci::Workloads::RunWorkloadService).to receive(:new).and_wrap_original do |method, **kwargs|
@@ -2535,44 +3402,6 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
       end
 
       expect(execute).to be_success
-    end
-
-    context 'when dap_git_tree_zero_option feature flag is disabled' do
-      before do
-        stub_feature_flags(dap_git_tree_zero_option: false)
-      end
-
-      it 'sets GIT_FETCH_EXTRA_FLAGS to --prune --quiet --filter=blob:none' do
-        expect(Ci::Workloads::RunWorkloadService).to receive(:new).and_wrap_original do |method, **kwargs|
-          workload_definition = kwargs[:workload_definition]
-          variables = workload_definition.variables
-
-          expect(variables[:GIT_FETCH_EXTRA_FLAGS]).to eq('--prune --quiet --filter=blob:none')
-
-          method.call(**kwargs)
-        end
-
-        expect(execute).to be_success
-      end
-    end
-
-    context 'when dap_git_tree_zero_option feature flag is enabled' do
-      before do
-        stub_feature_flags(dap_git_tree_zero_option: true)
-      end
-
-      it 'sets GIT_FETCH_EXTRA_FLAGS to --prune --quiet --filter=tree:0' do
-        expect(Ci::Workloads::RunWorkloadService).to receive(:new).and_wrap_original do |method, **kwargs|
-          workload_definition = kwargs[:workload_definition]
-          variables = workload_definition.variables
-
-          expect(variables[:GIT_FETCH_EXTRA_FLAGS]).to eq('--prune --quiet --filter=tree:0')
-
-          method.call(**kwargs)
-        end
-
-        expect(execute).to be_success
-      end
     end
   end
 
@@ -2612,7 +3441,10 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
     shared_examples 'a workload with no coding environment' do
       it 'sets GIT_STRATEGY=none and omits every clone variable' do
         expect(variables[:GIT_STRATEGY]).to eq('none')
-        expect(variables.keys).not_to include(:GIT_DEPTH, :GIT_FETCH_EXTRA_FLAGS, :GIT_LFS_SKIP_SMUDGE)
+        expect(variables).not_to have_key(:GIT_DEPTH)
+        expect(variables).not_to have_key(:GIT_FETCH_EXTRA_FLAGS)
+        expect(variables).not_to have_key(:GIT_LFS_SKIP_SMUDGE)
+        expect(variables).not_to have_key(:GET_SOURCES_ATTEMPTS)
       end
 
       it 'skips the coding environment commands' do
@@ -2620,19 +3452,33 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
         expect(script).not_to include('git checkout -B')
         expect(script).not_to include('git fetch --no-tags')
       end
+
+      it 'skips local Orbit, which needs a checkout' do
+        expect(script).not_to include('glab orbit')
+      end
     end
 
     shared_examples 'a workload with a full coding environment' do
-      it 'uses the blobless clone variables' do
+      it 'uses the blobless clone variables with source-stage retries' do
         expect(variables).not_to have_key(:GIT_STRATEGY)
         expect(variables[:GIT_DEPTH]).to eq(0)
         expect(variables[:GIT_FETCH_EXTRA_FLAGS]).to eq('--prune --quiet --filter=blob:none')
         expect(variables[:GIT_LFS_SKIP_SMUDGE]).to eq(1)
+        expect(variables[:GET_SOURCES_ATTEMPTS]).to eq(6)
       end
 
       it 'runs the coding environment commands' do
-        expect(script).to include('git remote set-url origin')
+        expect(script).to include('git config remote.origin.fetch "+refs/heads/*:refs/remotes/origin/*"')
         expect(script).to include('git checkout -B')
+        expect(script).to include(
+          'git -C "$CI_PROJECT_DIR" remote set-url origin ' \
+            '"${DUO_WORKFLOW_GIT_HTTP_BASE_URL%/}/${GITLAB_PROJECT_PATH}.git"'
+        )
+      end
+
+      it 'sets up local Orbit for the checkout' do
+        expect(script).to include('glab orbit --yes setup duo --yes')
+        expect(script).to include('glab orbit --yes workspace index --async .')
       end
     end
 
@@ -2658,6 +3504,43 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
       it_behaves_like 'a workload with no coding environment'
     end
 
+    context 'with recommend_reviewers/v1 when the flag is enabled for the session user only' do
+      let(:workflow) do
+        create(:duo_workflows_workflow, user: maintainer, image: image, workflow_definition: 'recommend_reviewers/v1',
+          merge_request: create(:merge_request, source_project: project), **container_params)
+      end
+
+      before do
+        stub_feature_flags(recommend_reviewers_on_workhorse: maintainer)
+      end
+
+      it_behaves_like 'a workload with no coding environment'
+    end
+
+    context 'with a foundational chat agent' do
+      let(:workflow) do
+        create(:duo_workflows_workflow, user: maintainer, image: image,
+          workflow_definition: workflow_definition, **container_params)
+      end
+
+      before do
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(maintainer, :execute_duo_workflow_in_ci, workflow).and_return(true)
+      end
+
+      context 'when the agent declares none' do
+        let(:workflow_definition) { 'analytics_agent/v1' }
+
+        it_behaves_like 'a workload with no coding environment'
+      end
+
+      context 'when the agent declares nothing' do
+        let(:workflow_definition) { 'orbit_agent/v1' }
+
+        it_behaves_like 'a workload with a full coding environment'
+      end
+    end
+
     context 'when a catalog flow declares full in flow_config' do
       let(:params) { super().merge(flow_config: { 'coding_environment' => 'full', 'version' => 'v1' }) }
 
@@ -2667,27 +3550,263 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
     context 'when nothing declares a coding environment' do
       it_behaves_like 'a workload with a full coding environment'
     end
+  end
 
-    # dap_full_clone selects how to clone; coding_environment selects whether to clone.
-    # The declaration must be honoured on both sides of the flag.
-    context 'when dap_full_clone is disabled' do
+  describe 'session capsules' do
+    include_context 'with Duo enabled'
+
+    let(:captured) { {} }
+
+    before do
+      allow(Ci::Workloads::RunWorkloadService).to receive(:new).and_wrap_original do |method, **kwargs|
+        captured[:workload_definition] = kwargs[:workload_definition]
+        method.call(**kwargs)
+      end
+    end
+
+    def workload_definition
+      expect(execute).to be_success
+
+      captured.fetch(:workload_definition)
+    end
+
+    it 'tells the CLI to capture the session through a variable kept inside the sandbox', :aggregate_failures do
+      expect(workload_definition.variables[:DUO_WORKFLOW_CAPSULE_SESSION]).to eq('true')
+      expect(workload_definition.commands.join("\n"))
+        .to include('DUO_WORKFLOW_CAPSULE_SESSION="$DUO_WORKFLOW_CAPSULE_SESSION"')
+      expect(workload_definition.commands.join("\n")).not_to include('--capsule-session')
+    end
+
+    context 'when the duo_workflow_session_capsules flag is disabled' do
       before do
-        stub_feature_flags(dap_full_clone: false)
+        stub_feature_flags(duo_workflow_session_capsules: false)
       end
 
-      context 'when a catalog flow declares none in flow_config' do
-        let(:params) { super().merge(flow_config: { 'coding_environment' => 'none', 'version' => 'v1' }) }
+      it 'does not set the variable' do
+        expect(workload_definition.variables).not_to have_key(:DUO_WORKFLOW_CAPSULE_SESSION)
+      end
+    end
 
-        it_behaves_like 'a workload with no coding environment'
+    context 'when the session keeps metadata only' do
+      before do
+        allow(workflow).to receive(:metadata_content_retention?).and_return(true)
       end
 
-      context 'when nothing declares a coding environment' do
-        it 'is unaffected and uses the legacy clone variables' do
-          expect(variables).not_to have_key(:GIT_STRATEGY)
-          expect(variables[:GIT_LFS_SKIP_SMUDGE]).to eq(1)
-          expect(script).to include('git remote set-url origin')
+      it 'does not set the variable' do
+        expect(workload_definition.variables).not_to have_key(:DUO_WORKFLOW_CAPSULE_SESSION)
+      end
+    end
+
+    context 'when the flow has no coding environment' do
+      let(:params) { super().merge(flow_config: { 'coding_environment' => 'none', 'version' => 'v1' }) }
+
+      it 'does not set the variable' do
+        expect(workload_definition.variables).not_to have_key(:DUO_WORKFLOW_CAPSULE_SESSION)
+      end
+    end
+  end
+
+  describe 'business logic scan job log summary' do
+    using RSpec::Parameterized::TableSyntax
+
+    let(:service) { described_class.new(workflow: workflow, params: params) }
+    let(:workflow) do
+      create(:duo_workflows_workflow, user: maintainer, image: image, workflow_definition: workflow_definition,
+        **container_params)
+    end
+
+    let(:workflow_definition) { ::Ai::Catalog::FoundationalFlow::BlSecurity::Definition::REFERENCE }
+    let(:flag_actor) { project }
+    let(:install_commands) { service.send(:cli_install_commands) + service.send(:fetch_flow_config_fallback_commands) }
+    let(:setup_commands) { service.send(:glab_setup).commands + service.send(:orbit_setup).commands }
+
+    subject(:script_entries) { service.send(:set_up_executor_commands) }
+
+    before do
+      stub_feature_flags(bl_security_job_log_summary: flag_actor)
+    end
+
+    it 'collapses only glab and Orbit setup and keeps the scan and summary in the last entry', :aggregate_failures do
+      expect(script_entries).to match([
+        *install_commands,
+        a_string_including('section_start:%s:duo_setup[collapsed=true]', 'Setting up glab and Orbit'),
+        *setup_commands,
+        a_string_including('section_end:%s:duo_setup'),
+        a_string_starting_with("DUO_START=$(date +%s)\nset +e\n")
+      ])
+      expect(script_entries.last).to include(
+        "duo run --existing-session-id #{workflow.id}", "\nfi\nDUO_RC=$?\n", "\nset -e\n",
+        'Business logic security scan finished.', 'Business logic security scan failed.'
+      ).and end_with('exit "$DUO_RC"')
+      expect(script_entries.grep(/\ADUO_RC=/)).to be_empty
+    end
+
+    shared_examples 'the original executor script' do
+      it 'does not change any script entries' do
+        wrapped_commands = service.send(:sandbox).wrap_command("duo run --existing-session-id #{workflow.id} " \
+          '--connection-type websocket')
+
+        expect(script_entries).to eq(install_commands + setup_commands + wrapped_commands)
+      end
+    end
+
+    context 'when the flag is off for a business logic scan' do
+      let(:flag_actor) { false }
+
+      it_behaves_like 'the original executor script'
+    end
+
+    context 'when the flag is on for another_flow/v1' do
+      let(:workflow_definition) { 'another_flow/v1' }
+
+      it_behaves_like 'the original executor script'
+    end
+
+    context 'when resuming the workflow' do
+      let(:service) do
+        ::Ai::DuoWorkflows::ResumeWorkflowService.new(workflow: workflow, params: params.merge(human_approval: true))
+      end
+
+      it 'includes the approval in the scan inside the summary entry' do
+        expect(script_entries.last).to include('--connection-type websocket --approval true', 'exit "$DUO_RC"')
+      end
+    end
+
+    describe 'executing the final script entry in bash', :aggregate_failures do
+      let(:pipeline_url) { 'https://gitlab.example.com/group/project/-/pipelines/42' }
+      let(:session_url) { 'https://gitlab.example.com/session/$literal`literal`' }
+      let(:valid_report) do
+        Gitlab::Json.dump(
+          vulnerabilities: [{ name: 'finding details' }],
+          scan: { messages: [{ value: 'Reviewed 2 of 3 file groups.', type: 'message metadata' },
+            { value: 'Skipped 1 file group.' }] },
+          extra: 'other report data'
+        )
+      end
+
+      let(:report_with_untrusted_coverage) do
+        Gitlab::Json.dump(
+          vulnerabilities: [],
+          scan: { messages: [{ value: "line\n\r\e\u009b\u2028\u202eend" }, { value: 'x' * 201 }] +
+            Array.new(8, { value: 'in bounds' }) + [{ value: 'over the limit' }] }
+        )
+      end
+
+      before do
+        skip 'node is required to parse the SAST report' unless system('bash', '-c', 'command -v node >/dev/null')
+
+        allow(workflow).to receive(:web_url).and_return(session_url)
+        allow(service.send(:sandbox)).to receive(:wrap_command).with(anything, capture_exit_code: true)
+          .and_return(["bash -c 'exit #{exit_code}'", 'DUO_RC=$?'])
+      end
+
+      def run_summary(dir)
+        script = ['set -e', 'echo "runner logs the entry"', script_entries.last].join("\n")
+        Open3.capture2e({ 'CI_PIPELINE_URL' => pipeline_url }, 'bash', '-c', script, chdir: dir)
+      end
+
+      where(:exit_code, :report, :scan_status, :report_lines) do
+        0  | lazy { valid_report } | 'finished' | ["Findings: 1", "Coverage: Reviewed 2 of 3 file groups.",
+          "Coverage: Skipped 1 file group."]
+        75 | lazy { valid_report } | 'failed'   | ["Findings: 1", "Coverage: Reviewed 2 of 3 file groups.",
+          "Coverage: Skipped 1 file group."]
+        0  | lazy { report_with_untrusted_coverage } | 'finished' | ['Findings: 0', 'Coverage: line      end',
+          "Coverage: #{'x' * 200}", *Array.new(8, 'Coverage: in bounds')]
+        0  | nil                   | 'finished' | ["Report file: not written"]
+        42 | 'invalid JSON'        | 'failed'   | ["Findings: could not read the report file"]
+      end
+
+      with_them do
+        it 'prints only the summary and preserves the scan exit code' do
+          output, status = Dir.mktmpdir do |dir|
+            File.write(File.join(dir, 'gl-sast-report.json'), report) if report
+            run_summary(dir)
+          end
+
+          expect(output.lines.map(&:chomp)).to match([
+            'runner logs the entry',
+            "==== Business logic security scan #{scan_status}. ====",
+            "Exit code: #{exit_code}",
+            a_string_matching(/\ADuration: \d+m \d+s\z/),
+            *report_lines,
+            "Session: #{session_url}",
+            "Security tab: #{pipeline_url}/security"
+          ])
+          expect(status.exitstatus).to eq(exit_code)
         end
       end
+
+      context 'with a symlinked SAST report' do
+        let(:exit_code) { 42 }
+
+        it 'refuses to read the target and preserves the scan exit code' do
+          output, status = Dir.mktmpdir do |dir|
+            File.write(File.join(dir, 'target.json'), valid_report)
+            File.symlink('target.json', File.join(dir, 'gl-sast-report.json'))
+            run_summary(dir)
+          end
+
+          expect(output).to include('Findings: could not read the report file')
+          expect(output).not_to include('Findings: 1', 'Coverage:')
+          expect(status.exitstatus).to eq(exit_code)
+        end
+      end
+    end
+  end
+
+  context 'with a git_strategy reference repository in agent-config.yml', :aggregate_failures do
+    include_context 'with Duo enabled'
+
+    let(:duo_config) { ::Gitlab::DuoAgentPlatform::Config.new(project) }
+    let(:captured) { [] }
+    let(:agent_config_yaml) do
+      <<~YAML
+        setup_script:
+          - bundle install
+        git_strategy:
+          reference_repository_path: /opt/duo/ref.git
+      YAML
+    end
+
+    before do
+      project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
+      allow(project.repository).to receive(:blob_at).and_call_original
+      allow(project.repository).to receive(:blob_at)
+        .with(project.default_branch, ::Gitlab::DuoAgentPlatform::Config::CONFIG_FILE_NAME, limit: anything)
+        .and_return(fake_blob(path: ::Gitlab::DuoAgentPlatform::Config::CONFIG_FILE_NAME, data: agent_config_yaml))
+      allow(::Gitlab::DuoAgentPlatform::Config).to receive(:new).with(project).and_return(duo_config)
+      allow(Ci::Workloads::RunWorkloadService).to receive(:new).and_wrap_original do |method, **kwargs|
+        captured << kwargs[:workload_definition]
+        method.call(**kwargs)
+      end
+    end
+
+    def workload_definition
+      expect(execute).to be_success
+
+      captured.last
+    end
+
+    it 'replaces the runner clone with a job-script clone from the reference repository' do
+      variables = workload_definition.variables
+
+      expect(variables[:GIT_STRATEGY]).to eq('empty')
+      expect(variables[:DUO_WORKFLOW_REFERENCE_REPOSITORY_PATH]).to eq('/opt/duo/ref.git')
+      expect(variables).not_to have_key(:GIT_DEPTH)
+      expect(variables).not_to have_key(:GET_SOURCES_ATTEMPTS)
+      expect(variables).not_to have_key(:GIT_FETCH_EXTRA_FLAGS)
+    end
+
+    it 'does not filter blobs, as the reference repository already holds them' do
+      expect(workload_definition.commands.join("\n")).not_to include('--filter=blob:none')
+    end
+
+    it 'clones before setup_script and keeps the workspace fixup' do
+      commands = workload_definition.commands
+      clone_index = commands.index { |command| command.include?('.git/objects/info/alternates') }
+
+      expect(clone_index).to be < commands.index('bundle install')
+      expect(commands).to include('git checkout -B "${DUO_WORKFLOW_SOURCE_BRANCH:-$CI_DEFAULT_BRANCH}"')
     end
   end
 
@@ -2714,7 +3833,9 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
     before do
       stub_licensed_features(ai_workflows: true)
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
-      allow(maintainer).to receive(:allowed_to_use?).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
       project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
     end
 
@@ -2751,7 +3872,9 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
     before do
       stub_licensed_features(ai_workflows: true)
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
-      allow(maintainer).to receive(:allowed_to_use?).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
       project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
     end
 
@@ -2802,11 +3925,18 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
           variables = kwargs[:workload_definition].variables
           hooks_dir = described_class::GIT_HOOKS_DIR
 
-          expect(variables[:GIT_CONFIG_COUNT]).to eq('4')
+          # key_0: safe.directory, key_1: url.insteadOf, key_2: core.hooksPath,
+          # key_3: reset of the helper list at the GitLab scope,
+          # key_4: DAP OAuth credential.helper (URL-scoped), key_5: proactiveAuth
+          expect(variables[:GIT_CONFIG_COUNT]).to eq('6')
           expect(variables[:GIT_CONFIG_KEY_2]).to eq('core.hooksPath')
           expect(variables[:GIT_CONFIG_VALUE_2]).to eq(hooks_dir)
-          expect(variables[:GIT_CONFIG_KEY_3]).to eq("http.#{Gitlab.config.gitlab.url}.proactiveAuth")
-          expect(variables[:GIT_CONFIG_VALUE_3]).to eq('basic')
+          expect(variables[:GIT_CONFIG_KEY_3]).to eq("credential.#{Gitlab.config.gitlab.url}.helper")
+          expect(variables[:GIT_CONFIG_VALUE_3]).to eq('')
+          expect(variables[:GIT_CONFIG_KEY_4]).to eq("credential.#{Gitlab.config.gitlab.url}.helper")
+          expect(variables[:GIT_CONFIG_VALUE_4]).to eq(described_class.git_credential_helper)
+          expect(variables[:GIT_CONFIG_KEY_5]).to eq("http.#{Gitlab.config.gitlab.url}.proactiveAuth")
+          expect(variables[:GIT_CONFIG_VALUE_5]).to eq('basic')
           method.call(**kwargs)
         end
 
@@ -2818,7 +3948,9 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
           .to receive(:new).and_wrap_original do |method, **kwargs|
           commands = kwargs[:workload_definition].commands
           hooks_dir = described_class::GIT_HOOKS_DIR
-          sandbox_cmd_idx = commands.index("mkdir -p #{::Gitlab::DuoWorkflow::Sandbox::SANDBOX_SYSTEM_DIR}")
+          sandbox_cmd_idx = commands.index do |command|
+            command.start_with?("mkdir -p -m 700 #{::Gitlab::DuoWorkflow::Sandbox::SANDBOX_SYSTEM_DIR}")
+          end
           hook_mkdir_idx = commands.index("mkdir -p #{hooks_dir}")
 
           expect(sandbox_cmd_idx).not_to be_nil
@@ -2838,6 +3970,7 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
           allow(::Gitlab::DuoAgentPlatform::Config).to receive(:new).with(project).and_return(duo_config_double)
           allow(duo_config_double).to receive_messages(
             config_present?: true,
+            reference_repository_path: nil,
             default_image: nil,
             setup_script: [setup_script_cmd],
             cache_config: nil,
@@ -2911,6 +4044,58 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
 
         expect(execute).to be_success
       end
+
+      # A resumed workload reuses the filesystem, so the installer runs again over the
+      # hook it wrote last time. Moving that hook to commit-msg.orig made it invoke
+      # itself on every commit and discarded the framework hook the first run preserved.
+      context 'when the hook is installed twice over the same hooks directory' do
+        let(:hooks_dir) { Dir.mktmpdir }
+        let(:hook_path) { File.join(hooks_dir, 'commit-msg') }
+        let(:orig_hook_path) { File.join(hooks_dir, 'commit-msg.orig') }
+        let(:framework_log) { File.join(hooks_dir, 'framework.log') }
+        let(:framework_hook_body) { "#!/bin/sh\necho ran >> #{framework_log}\n" }
+
+        before do
+          stub_const("#{described_class}::GIT_HOOKS_DIR", hooks_dir)
+
+          # A hook framework such as lefthook may have installed one during setup_script.
+          File.write(hook_path, framework_hook_body)
+          FileUtils.chmod(0o755, hook_path)
+        end
+
+        after do
+          FileUtils.remove_entry(hooks_dir)
+        end
+
+        it 'keeps chaining the framework hook, which still accepts the commit and runs once' do
+          install_commands = nil
+          allow(Ci::Workloads::RunWorkloadService).to receive(:new).and_wrap_original do |method, **kwargs|
+            install_commands = kwargs[:workload_definition].commands.grep(/#{Regexp.escape(hooks_dir)}/)
+            method.call(**kwargs)
+          end
+
+          expect(execute).to be_success
+          expect(install_commands).to be_present
+
+          2.times do |run|
+            output, status = Gitlab::Popen.popen(['sh', '-e', '-c', install_commands.join("\n")])
+            expect(status).to eq(0), "hook installation run #{run + 1} failed: #{output}"
+          end
+
+          # Checked before the hook is invoked: a self-chained hook forks until the
+          # machine gives up rather than failing an expectation.
+          expect(File.read(orig_hook_path)).to eq(framework_hook_body),
+            'expected commit-msg.orig to still be the framework hook, not our own wrapper'
+
+          message_path = File.join(hooks_dir, 'COMMIT_EDITMSG')
+          File.write(message_path, "Add a thing\n")
+          output, status = Gitlab::Popen.popen([hook_path, message_path])
+
+          expect(status).to eq(0), "commit-msg hook failed: #{output}"
+          expect(File.read(framework_log).lines.size).to eq(1)
+          expect(File.read(message_path)).to include("Duo-Session: #{workflow.web_url}")
+        end
+      end
     end
 
     context 'when dap_session_tracking_enabled is false' do
@@ -2937,7 +4122,9 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
           .to receive(:new).and_wrap_original do |method, **kwargs|
           variables = kwargs[:workload_definition].variables
 
-          expect(variables[:GIT_CONFIG_COUNT]).to eq('3')
+          # key_0: safe.directory, key_1: url.insteadOf, key_2: reset of the helper list at the
+          # GitLab scope, key_3: DAP OAuth credential.helper (URL-scoped), key_4: proactiveAuth
+          expect(variables[:GIT_CONFIG_COUNT]).to eq('5')
           git_config_keys = variables.select { |k, _| k.to_s.start_with?('GIT_CONFIG_KEY_') }.values
           expect(git_config_keys).not_to include('core.hooksPath')
           method.call(**kwargs)
@@ -3012,7 +4199,9 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
         stub_licensed_features(ai_workflows: true)
 
         allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
-        allow(maintainer).to receive(:allowed_to_use?).and_return(true)
+        allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+          allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+        end
         project.project_setting.update!(
           duo_features_enabled: true,
           duo_remote_flows_enabled: true,
@@ -3030,6 +4219,37 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
 
         expect(execute).to be_success
       end
+    end
+  end
+
+  describe 'composite identity linking' do
+    let(:service_account) { create(:user, :service_account, composite_identity_enforced: true) }
+
+    before do
+      project.add_member(service_account, Gitlab::Access::DEVELOPER)
+      stub_licensed_features(ai_workflows: true)
+
+      allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
+      project.project_setting.update!(duo_features_enabled: true, duo_remote_flows_enabled: true)
+    end
+
+    it 'links the service account for a permission check, not as the authenticated principal' do
+      expect(execute).to be_success
+
+      expect(::Gitlab::Auth::Identity.new(service_account).link_context).to eq(:permission_check)
+      expect(::Gitlab::SafeRequestStore.store[::Gitlab::Auth::Identity::AUTHENTICATED_IDENTITY_KEY]).to be_nil
+    end
+
+    it 'leaves another service account free to link in the same request' do
+      other_service_account = create(:user, :service_account, composite_identity_enforced: true)
+
+      expect(execute).to be_success
+
+      expect { ::Gitlab::Auth::Identity.new(other_service_account).link!(maintainer, context: :permission_check) }
+        .not_to raise_error
     end
   end
 
@@ -3104,15 +4324,52 @@ RSpec.describe ::Ai::DuoWorkflows::StartWorkflowService, :request_store, feature
       end
     end
 
-    context 'when registry includes a path without a tag' do
-      before do
-        stub_application_setting(
-          duo_workflows_default_image_registry: 'registry.example.com/my-org/my-image'
-        )
+    context 'when registry is a path prefix ending in a slash' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:registry) do
+        [
+          'harbor.example.com/proxygitlab/',
+          'harbor.example.com/nested/proxy/',
+          'harbor.example.com:5000/proxygitlab/'
+        ]
       end
 
-      it 'uses the registry value as-is without appending IMAGE_PATH' do
-        expect(instance_image).to eq('registry.example.com/my-org/my-image')
+      with_them do
+        before do
+          stub_application_setting(duo_workflows_default_image_registry: registry)
+        end
+
+        it 'appends IMAGE_PATH to the prefix' do
+          expect(instance_image).to eq("#{registry}#{described_class::IMAGE_PATH}")
+        end
+      end
+    end
+
+    context 'when registry is a full image reference' do
+      using RSpec::Parameterized::TableSyntax
+
+      digest = "sha256:#{'a1b2' * 16}"
+
+      where(:registry) do
+        [
+          'registry.example.com/my-org/my-image',
+          'registry.example.com/my-image',
+          'harbor.example.com:5000/my-team/custom-image',
+          'registry.example.com:5000/my-org/my-image:v1.0',
+          "registry.example.com/my-image@#{digest}",
+          "registry.example.com:5000/my-org/my-image@#{digest}"
+        ]
+      end
+
+      with_them do
+        before do
+          stub_application_setting(duo_workflows_default_image_registry: registry)
+        end
+
+        it 'uses the registry value as-is without appending IMAGE_PATH' do
+          expect(instance_image).to eq(registry)
+        end
       end
     end
 

@@ -9,8 +9,11 @@ RSpec.describe 'Search bar', :js, feature_category: :planning_views do
   let_it_be(:user) { create(:user) }
   let_it_be(:issue) { create(:issue, project: project) }
 
-  before do
+  before_all do
     project.add_maintainer(user)
+  end
+
+  before do
     sign_in(user)
     visit project_work_items_path(project, sort: 'created_date')
   end
@@ -38,7 +41,7 @@ RSpec.describe 'Search bar', :js, feature_category: :planning_views do
     end
 
     it 'hides by default' do
-      expect(page).not_to have_button 'Clear'
+      expect(page).to have_no_button 'Clear'
     end
 
     it 'hides after clicked' do
@@ -47,14 +50,14 @@ RSpec.describe 'Search bar', :js, feature_category: :planning_views do
 
       click_button 'Clear'
 
-      expect(page).not_to have_button 'Clear'
+      expect(page).to have_no_button 'Clear'
     end
 
     it 'hides when there is no text' do
       click_filtered_search_bar
       send_keys 'a', :backspace, :backspace
 
-      expect(page).not_to have_button 'Clear'
+      expect(page).to have_no_button 'Clear'
     end
 
     it 'shows when there is text' do

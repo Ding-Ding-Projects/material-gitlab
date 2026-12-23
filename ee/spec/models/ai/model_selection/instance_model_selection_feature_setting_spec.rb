@@ -31,12 +31,14 @@ RSpec.describe Ai::ModelSelection::InstanceModelSelectionFeatureSetting, feature
 
   describe 'scopes' do
     describe '.non_default' do
-      let!(:default_setting) { create(:instance_model_selection_feature_setting, :gitlab_default) }
-      let!(:custom_setting) do
+      let_it_be(:default_setting) { create(:instance_model_selection_feature_setting, :gitlab_default) }
+      let_it_be(:custom_setting) do
         create(:instance_model_selection_feature_setting, :with_custom_model, feature: :code_completions)
       end
 
-      let!(:empty_ref_setting) { create(:instance_model_selection_feature_setting, :empty_ref, feature: :duo_chat) }
+      let_it_be(:empty_ref_setting) do
+        create(:instance_model_selection_feature_setting, :empty_ref, feature: :duo_chat)
+      end
 
       it 'returns only settings with non-blank offered_model_ref' do
         expect(described_class.non_default).to contain_exactly(custom_setting)
@@ -176,10 +178,10 @@ RSpec.describe Ai::ModelSelection::InstanceModelSelectionFeatureSetting, feature
 
   describe 'when ::Ai::FeatureConfigurable is included' do
     context 'with request model info' do
-      let(:feature_setting) { create(:instance_model_selection_feature_setting) }
       let(:expected_params_for_request) { expected_params_for_metadata }
 
       context 'when model info should be resolved' do
+        let_it_be(:feature_setting) { create(:instance_model_selection_feature_setting) }
         let(:expected_params_for_metadata) do
           {
             feature_setting: "code_generations",

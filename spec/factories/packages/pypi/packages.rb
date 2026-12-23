@@ -8,10 +8,15 @@ FactoryBot.define do
 
     transient do
       without_loaded_metadatum { false }
+      without_package_files { false }
     end
 
     package_files do
-      [association(:package_file, :pypi, package: instance, file_name: "#{instance.name}-#{instance.version}.tar.gz")]
+      if without_package_files
+        []
+      else
+        [association(:package_file, :pypi, package: instance, file_name: "#{instance.name}-#{instance.version}.tar.gz")]
+      end
     end
 
     pypi_metadatum do

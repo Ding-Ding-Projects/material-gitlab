@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
 group: Security Policies
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Scheduled pipeline execution policies
 ---
 
@@ -290,7 +290,7 @@ When you configure the `branches` property in your schedule:
 ```yaml
 pipeline_execution_schedule_policy:
 - name: Scan Multiple Branches
-  description: 'Run security scans on main, staging and develop branches'
+  description: 'Run security scans on main, staging, and develop branches'
   enabled: true
   content:
     include:

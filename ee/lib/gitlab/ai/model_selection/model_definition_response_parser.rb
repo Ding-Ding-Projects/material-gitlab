@@ -26,6 +26,10 @@ module Gitlab
           model
         end
 
+        def model_requires_paid_credits?(ref)
+          models_by_ref[ref].present? && models_by_ref[ref]['requires_paid_credits'] == true
+        end
+
         def definition_for_feature(feature)
           return unless definitions
           return unless model_definition_per_feature
@@ -37,11 +41,29 @@ module Gitlab
           definition_for_feature(feature)&.fetch('default_model', nil)
         end
 
+        def default_model_refs_for_feature(feature)
+          Array(definition_for_feature(feature)&.fetch('default_models', nil))
+        end
+
         def selectable_model_refs_for_feature(feature, include_dev: false)
           definition = definition_for_feature(feature)
           return [] unless definition
 
           selectable_model_refs_for_definition(definition, include_dev: include_dev)
+        end
+
+        # Returns the refs of all models that AI Gateway lists for a feature: its default,
+        # selectable, beta and developer models. AI Gateway serves only these models for the feature.
+        #
+        # @param feature [String, Symbol] the feature setting name
+        # @return [Array<String>]
+        def listed_model_refs_for_feature(feature)
+          definition = definition_for_feature(feature)
+          return [] unless definition
+
+          (default_model_refs_for_feature(feature) +
+            selectable_model_refs_for_definition(definition, include_dev: true) +
+            Array(definition['beta_models'])).compact_blank.uniq
         end
 
         def definitions_with_dev_selectable_models
@@ -64,12 +86,13 @@ module Gitlab
             [
               model['identifier'],
               {
-                'name' => model['name'],
-                'ref' => model['identifier'],
-                'model_provider' => model['provider'],
-                'model_description' => model['description'],
-                'cost_indicator' => model['cost_indicator']
-              }
+                name: model['name'],
+                ref: model['identifier'],
+                model_provider: model['provider'],
+                model_description: model['description'],
+                cost_indicator: model['cost_indicator'],
+                effort_levels: Array(model['effort_levels'])
+              }.merge(model_origin(model))
             ]
           end
         end
@@ -111,6 +134,16 @@ module Gitlab
           definitions['models'].index_by { |model| model['identifier'] }
         end
         strong_memoize_attr :models_by_ref
+
+        # @note Absent when AI Gateway predates provenance, so old gateways produce the same hash as before.
+        def model_origin(model)
+          {
+            base_model: model['base_model'],
+            family: model['family'],
+            developer: model.dig('provenance', 'developer'),
+            developer_country: model.dig('provenance', 'developer_country')
+          }.compact
+        end
 
         def selectable_model_refs_for_definition(definition, include_dev: false)
           refs = Array(definition.fetch('selectable_models', nil))

@@ -4,6 +4,7 @@ module Types
   module Cd
     class ApplicationType < ::Types::BaseObject
       graphql_name 'CdApplication'
+      feature_category :continuous_delivery
       description 'Continuous deployment application.'
 
       connection_type_class Types::CountableConnectionType
@@ -110,8 +111,8 @@ module Types
 
       def health
         BatchLoader::GraphQL.for(object.id).batch do |application_ids, loader|
-          ::Cd::ServiceEnvironmentHealth.worst_health_by_application(application_ids).each do |application_id, health|
-            loader.call(application_id, health)
+          ::Cd::ServiceEnvironmentHealth.for_application(application_ids).worst_per_application.each do |health|
+            loader.call(health.application_id, health.health)
           end
         end
       end

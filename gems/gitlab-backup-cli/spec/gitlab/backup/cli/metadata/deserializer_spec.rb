@@ -58,6 +58,15 @@ RSpec.describe Gitlab::Backup::Cli::Metadata::Deserializer do
       end
     end
 
+    context 'with a non-UTC offset' do
+      it 'normalizes the returned Time object to UTC' do
+        parsed_time = deserializer.parse_time('2024-05-05T10:00:00+02:00')
+
+        expect(parsed_time).to be_utc
+        expect(parsed_time.iso8601).to eq('2024-05-05T08:00:00Z')
+      end
+    end
+
     context 'with an invalid time' do
       it 'returns nil' do
         expect { deserializer.parse_time('invalid') }.not_to raise_error

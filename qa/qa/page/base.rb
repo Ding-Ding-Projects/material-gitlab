@@ -10,6 +10,13 @@ module QA
     #   Perform action on the page
     #   @yieldparam [self] instance of page object
     class Base
+      prepend Support::Page::Logging
+      include Capybara::DSL
+      include Scenario::Actable
+      include Support::WaitForRequests
+      include Page::Component::AriaDisabledButton
+      extend Validatable
+
       # Generic matcher for common css selectors like:
       # - class name '.someclass'
       # - id '#someid'
@@ -28,15 +35,7 @@ module QA
       # @return [Integer]
       SWAPPED_DOCUMENT_MAX_ATTEMPTS = 3
 
-      prepend Support::Page::Logging
       prepend Mobile::Page::Base if QA::Runtime::Env.mobile_layout?
-
-      include Capybara::DSL
-      include Scenario::Actable
-      include Support::WaitForRequests
-      include Page::Component::AriaDisabledButton
-
-      extend Validatable
 
       ElementNotFound = Class.new(RuntimeError)
 
@@ -497,7 +496,7 @@ module QA
         end
 
         def check_selectors?
-          @check_selectors.nil? ? true : @check_selectors
+          @check_selectors.nil? || @check_selectors
         end
 
         def path

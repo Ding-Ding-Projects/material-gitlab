@@ -1,4 +1,4 @@
-import { GlButton, GlLink, GlDropdownItem, GlDisclosureDropdownItem } from '@gitlab/ui';
+import { GlButton, GlLink, GlDisclosureDropdownItem } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import waitForPromises from 'helpers/wait_for_promises';
 import { captureException } from '~/sentry/sentry_browser_wrapper';
@@ -7,10 +7,8 @@ import eventHub from '~/invite_members/event_hub';
 import {
   TRIGGER_ELEMENT_BUTTON,
   TRIGGER_ELEMENT_WITH_EMOJI,
-  TRIGGER_ELEMENT_DROPDOWN_WITH_EMOJI,
   TRIGGER_ELEMENT_DISCLOSURE_DROPDOWN,
 } from '~/invite_members/constants';
-import { GlEmoji } from '../mock_data/member_modal';
 
 let mockFailModuleLoad = false;
 const mockInitInviteMembersModal = jest.fn();
@@ -41,7 +39,6 @@ const triggerComponent = {
   button: GlButton,
   anchor: GlLink,
   'text-emoji': GlLink,
-  'dropdown-text-emoji': GlDropdownItem,
   'dropdown-text': GlButton,
 };
 
@@ -53,7 +50,6 @@ const createComponent = (props = {}) => {
       ...props,
     },
     stubs: {
-      GlEmoji,
       GlDisclosureDropdownItem,
       GlButton,
     },
@@ -117,58 +113,58 @@ describe.each(triggerItems)('with triggerElement as %s', (triggerItem) => {
       expect(callOrder).toEqual(['init', 'emit']);
     });
 
-    it('still emits and reports to Sentry when the modal fails to initialize', async () => {
-      const error = new Error('failed to initialize');
-      mockInitInviteMembersModal.mockImplementationOnce(() => {
-        throw error;
+    describe('when the modal fails to initialize', () => {
+      let error;
+
+      beforeEach(async () => {
+        error = new Error('failed to initialize');
+        mockInitInviteMembersModal.mockImplementationOnce(() => {
+          throw error;
+        });
+        createComponent();
+        findButton().vm.$emit('click');
+        await waitForPromises();
       });
 
-      createComponent();
-
-      findButton().vm.$emit('click');
-      await waitForPromises();
-
-      expect(captureException).toHaveBeenCalledWith(error);
-      expect(spy).toHaveBeenCalledWith('open-modal', {
-        source: triggerSource,
+      it('still emits and reports to Sentry', () => {
+        expect(captureException).toHaveBeenCalledWith(error);
+        expect(spy).toHaveBeenCalledWith('open-modal', {
+          source: triggerSource,
+        });
       });
     });
 
-    it('still emits and reports to Sentry when the modal chunk fails to load', async () => {
-      mockFailModuleLoad = true;
+    describe('when the modal chunk fails to load', () => {
+      beforeEach(async () => {
+        mockFailModuleLoad = true;
+        createComponent();
+        findButton().vm.$emit('click');
+        await waitForPromises();
+      });
 
-      createComponent();
-
-      findButton().vm.$emit('click');
-      await waitForPromises();
-
-      expect(captureException).toHaveBeenCalledWith(expect.any(Error));
-      expect(spy).toHaveBeenCalledWith('open-modal', {
-        source: triggerSource,
+      it('still emits and reports to Sentry', () => {
+        expect(captureException).toHaveBeenCalledWith(expect.any(Error));
+        expect(spy).toHaveBeenCalledWith('open-modal', {
+          source: triggerSource,
+        });
       });
     });
   });
 });
 
 describe('link with emoji', () => {
-  it('includes the specified icon with correct size when triggerElement is link', () => {
-    const findEmoji = () => wrapper.findComponent(GlEmoji);
+  describe('when triggerElement is link', () => {
+    let findEmoji;
 
-    createComponent({ triggerElement: TRIGGER_ELEMENT_WITH_EMOJI, icon: 'shaking_hands' });
+    beforeEach(() => {
+      findEmoji = () => wrapper.find('gl-emoji');
+      createComponent({ triggerElement: TRIGGER_ELEMENT_WITH_EMOJI, icon: 'shaking_hands' });
+    });
 
-    expect(findEmoji().exists()).toBe(true);
-    expect(findEmoji().attributes('data-name')).toBe('shaking_hands');
-  });
-});
-
-describe('dropdown item with emoji', () => {
-  it('includes the specified icon with correct size when triggerElement is link', () => {
-    const findEmoji = () => wrapper.findComponent(GlEmoji);
-
-    createComponent({ triggerElement: TRIGGER_ELEMENT_DROPDOWN_WITH_EMOJI, icon: 'shaking_hands' });
-
-    expect(findEmoji().exists()).toBe(true);
-    expect(findEmoji().attributes('data-name')).toBe('shaking_hands');
+    it('includes the specified icon with correct size', () => {
+      expect(findEmoji().exists()).toBe(true);
+      expect(findEmoji().attributes('data-name')).toBe('shaking_hands');
+    });
   });
 });
 

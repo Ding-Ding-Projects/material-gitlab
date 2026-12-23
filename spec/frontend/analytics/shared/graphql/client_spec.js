@@ -65,15 +65,19 @@ describe('analytics shared GraphQL client', () => {
       ]);
     });
 
-    it('dedupes labels by id when overlapping pages are merged into the shared entry', () => {
-      writeLabels([label(1), label(2)]);
-      writeLabels([label(2), label(3)]);
+    describe('when overlapping pages are merged into the shared entry', () => {
+      beforeEach(() => {
+        writeLabels([label(1), label(2)]);
+        writeLabels([label(2), label(3)]);
+      });
 
-      expect(readLabelIds()).toEqual([
-        'gid://gitlab/GroupLabel/1',
-        'gid://gitlab/GroupLabel/2',
-        'gid://gitlab/GroupLabel/3',
-      ]);
+      it('dedupes labels by id', () => {
+        expect(readLabelIds()).toEqual([
+          'gid://gitlab/GroupLabel/1',
+          'gid://gitlab/GroupLabel/2',
+          'gid://gitlab/GroupLabel/3',
+        ]);
+      });
     });
   });
 });

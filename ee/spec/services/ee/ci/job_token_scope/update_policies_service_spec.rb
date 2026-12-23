@@ -8,11 +8,12 @@ RSpec.describe Ci::JobTokenScope::UpdatePoliciesService, feature_category: :cont
 
   let_it_be(:current_user) { create(:user, maintainer_of: project, developer_of: target_project) }
 
+  let(:target) { target_project }
   let(:default_permissions) { false }
   let(:policies) { %w[read_deployments read_packages] }
 
   subject(:service_result) do
-    described_class.new(project, current_user).execute(target_project, default_permissions, policies)
+    described_class.new(project, current_user).execute(target, default_permissions, policies)
   end
 
   describe '#execute' do
@@ -52,6 +53,39 @@ RSpec.describe Ci::JobTokenScope::UpdatePoliciesService, feature_category: :cont
         expect(::Gitlab::Audit::Auditor).to receive(:audit).with(audit_event)
 
         service_result
+      end
+    end
+
+    context 'when the current project is reset to default permissions without policies' do
+      let(:target) { project }
+      let(:default_permissions) { true }
+      let(:policies) { [] }
+
+      let(:audit_event) do
+        {
+          name: 'secure_ci_job_token_policies_updated',
+          author: current_user,
+          scope: project,
+          target: project,
+          message: 'CI job token updated to default permissions: true, policies: '
+        }
+      end
+
+      before do
+        create(:ci_job_token_project_scope_link,
+          source_project: project,
+          target_project: project,
+          default_permissions: false,
+          job_token_policies: %w[read_deployments],
+          direction: :inbound
+        )
+      end
+
+      it 'removes the self-link and audits the event', :aggregate_failures do
+        expect(::Gitlab::Audit::Auditor).to receive(:audit).with(audit_event)
+
+        expect(service_result).to be_success
+        expect(::Ci::JobToken::ProjectScopeLink.for_source_and_target(project, project)).to be_nil
       end
     end
 

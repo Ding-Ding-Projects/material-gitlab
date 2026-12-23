@@ -6,6 +6,8 @@ module Types
       graphql_name 'DependencyAggregation'
       description 'A software dependency aggregation used by a group'
 
+      authorize_granular_token parent_authorizes: :read_dependency
+
       implements Types::Sbom::DependencyInterface
 
       field :occurrence_count, GraphQL::Types::Int,

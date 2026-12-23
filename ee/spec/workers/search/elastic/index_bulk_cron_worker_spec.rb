@@ -10,20 +10,68 @@ RSpec.describe Search::Elastic::IndexBulkCronWorker, feature_category: :global_s
 
   let(:shards) { [0, 1] }
   let(:shard_number) { shards.first }
+  let(:max_score) { 42 }
 
   before do
     stub_const("Elastic::ProcessBookkeepingService::SHARDS", shards)
     stub_ee_application_setting(elasticsearch_indexing: true, elasticsearch_requeue_workers: true)
     allow(Search::ClusterHealthCheck::Elastic).to receive(:healthy?).and_return(true)
+    allow(::Elastic::ProcessBookkeepingService).to receive(:max_score).and_return(max_score)
+  end
+
+  describe '.database_health_check_attrs' do
+    it 'defers only on the PatroniApdex indicator' do
+      expect(described_class.database_health_check_attrs).to include(
+        gitlab_schema: :gitlab_main,
+        indicators: [Gitlab::Database::HealthStatus::Indicators::PatroniApdex]
+      )
+    end
+
+    context 'when search_elastic_bulk_index_skip_wal_indicator is disabled' do
+      before do
+        stub_feature_flags(search_elastic_bulk_index_skip_wal_indicator: false)
+      end
+
+      it 'defers on the default indicators' do
+        expect(described_class.database_health_check_attrs).to include(gitlab_schema: :gitlab_main, indicators: nil)
+      end
+    end
+
+    context 'when search_elastic_bulk_index_replica_reads is disabled' do
+      before do
+        stub_feature_flags(search_elastic_bulk_index_replica_reads: false)
+      end
+
+      it 'defers on the default indicators' do
+        expect(described_class.database_health_check_attrs).to include(gitlab_schema: :gitlab_main, indicators: nil)
+      end
+    end
   end
 
   describe '.perform' do
-    it 'queues all shards for execution' do
+    it "queues all shards for execution with each shard's max score" do
       shards.each do |shard_number|
-        expect(described_class).to receive(:perform_async).with(shard_number)
+        expect(::Elastic::ProcessBookkeepingService).to receive(:max_score).with(shard_number).ordered
+        expect(described_class).to receive(:perform_async).with(shard_number, max_score).ordered
       end
 
       worker.perform
+    end
+
+    context 'when search_elastic_bulk_index_replica_reads is disabled' do
+      before do
+        stub_feature_flags(search_elastic_bulk_index_replica_reads: false)
+      end
+
+      it 'queues all shards for execution without a max score' do
+        expect(::Elastic::ProcessBookkeepingService).not_to receive(:max_score)
+
+        shards.each do |shard_number|
+          expect(described_class).to receive(:perform_async).with(shard_number)
+        end
+
+        worker.perform
+      end
     end
 
     context 'when legacy lease is detected' do
@@ -52,6 +100,50 @@ RSpec.describe Search::Elastic::IndexBulkCronWorker, feature_category: :global_s
       end
 
       worker.perform(shard_number)
+    end
+
+    it 'only processes items at or below the max score it was queued with' do
+      expect_next_instance_of(::Elastic::ProcessBookkeepingService) do |service|
+        expect(service).to receive(:execute).with(shards: [shard_number], max_scores: { shard_number => 7 })
+      end
+
+      worker.perform(shard_number, 7)
+    end
+
+    it 'reads a job from a replica only when it has a max score, even with WAL locations',
+      :database_replica, :clean_gitlab_redis_shared_state do
+      Sidekiq::Testing.fake! do
+        # Requeued while the flag is off for the requeuing job, then pushed again by Sidekiq's scheduler with it on
+        stub_feature_flags(search_elastic_bulk_index_replica_reads: false)
+        described_class.perform_in(1, shard_number)
+        job = described_class.jobs.last
+        expect(job).not_to have_key('wal_locations')
+
+        stub_feature_flags(search_elastic_bulk_index_replica_reads: true)
+        described_class.jobs.clear
+        Sidekiq::Client.new.push(job.except('at'))
+        job = described_class.jobs.last
+        expect(job['args']).to eq([shard_number])
+        expect(job['wal_locations']).to be_present
+
+        used_primary = []
+        allow_next_instances_of(::Elastic::ProcessBookkeepingService, 2) do |service|
+          allow(service).to receive(:execute) do
+            used_primary << Gitlab::Database::LoadBalancing::SessionMap.current(ApplicationRecord.load_balancer)
+              .use_primary?
+            [0, 0]
+          end
+        end
+
+        [[shard_number], [shard_number, 7]].each do |args|
+          Gitlab::Database::LoadBalancing::SidekiqServerMiddleware.new.call(worker, job.merge('args' => args),
+            'default') do
+            worker.perform(*args)
+          end
+        end
+
+        expect(used_primary).to eq([true, false])
+      end
     end
 
     context 'when search cluster is unhealthy' do
@@ -96,10 +188,37 @@ RSpec.describe Search::Elastic::IndexBulkCronWorker, feature_category: :global_s
         )
       end
 
-      it 'requeues the worker' do
-        expect(described_class).to receive(:perform_in).with(described_class::RESCHEDULE_INTERVAL, shard_number)
+      it 'requeues the worker with the current max score' do
+        expect(described_class).to receive(:perform_in)
+          .with(described_class::RESCHEDULE_INTERVAL, shard_number, max_score)
 
-        worker.perform(shard_number)
+        worker.perform(shard_number, 7)
+      end
+
+      it 'requeues on the primary, so the job records the primary WAL location',
+        :database_replica, :clean_gitlab_redis_shared_state do
+        allow(::Elastic::ProcessBookkeepingService).to receive(:max_score).and_call_original
+
+        Sidekiq::Testing.fake! do
+          expect { worker.perform(shard_number, 7) }.to change { described_class.jobs.size }.by(1)
+        end
+
+        job = described_class.jobs.last
+        expect(job['args']).to eq([shard_number, 0])
+        expect(job['wal_location_sources']).to be_present
+        expect(job['wal_location_sources'].values).to all(eq(Gitlab::Database::LoadBalancing::ROLE_PRIMARY.to_s))
+      end
+
+      context 'when search_elastic_bulk_index_replica_reads is disabled' do
+        before do
+          stub_feature_flags(search_elastic_bulk_index_replica_reads: false)
+        end
+
+        it 'requeues the worker without a max score' do
+          expect(described_class).to receive(:perform_in).with(described_class::RESCHEDULE_INTERVAL, shard_number)
+
+          worker.perform(shard_number)
+        end
       end
 
       context 'when requeue is disabled' do
@@ -138,5 +257,6 @@ RSpec.describe Search::Elastic::IndexBulkCronWorker, feature_category: :global_s
     end
   end
 
-  it_behaves_like 'worker with data consistency', described_class, data_consistency: :always
+  it_behaves_like 'worker with data consistency', described_class,
+    data_consistency: :sticky, feature_flag: :search_elastic_bulk_index_replica_reads
 end

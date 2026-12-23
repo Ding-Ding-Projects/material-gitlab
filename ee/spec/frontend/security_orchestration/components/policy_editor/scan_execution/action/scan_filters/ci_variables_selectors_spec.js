@@ -34,14 +34,24 @@ describe('CiVariablesSelectors', () => {
       expect(findAddButton().attributes().disabled).toBe('true');
     });
 
-    it('emits "input" with a new variable when the "Add" button is clicked', () => {
-      findAddButton().vm.$emit('click');
-      expect(wrapper.emitted('input')).toEqual([[{ variables: { '': '' } }]]);
+    describe('when the "Add" button is clicked', () => {
+      beforeEach(() => {
+        findAddButton().vm.$emit('click');
+      });
+
+      it('emits "input" with a new variable', () => {
+        expect(wrapper.emitted('input')).toEqual([[{ variables: { '': '' } }]]);
+      });
     });
 
-    it('emits "remove" when the "remove" filter button is clicked', () => {
-      findSectionLayout().vm.$emit('remove');
-      expect(wrapper.emitted('remove')).toEqual([[CI_VARIABLE]]);
+    describe('when the "remove" filter button is clicked', () => {
+      beforeEach(() => {
+        findSectionLayout().vm.$emit('remove');
+      });
+
+      it('emits "remove"', () => {
+        expect(wrapper.emitted('remove')).toEqual([[CI_VARIABLE]]);
+      });
     });
 
     describe('ci variable selector', () => {
@@ -50,46 +60,72 @@ describe('CiVariablesSelectors', () => {
         expect(findCiVariableSelector().props('isErrorSource')).toEqual(false);
       });
 
-      it('emits "input" with the updated variable when a variable is updated', () => {
-        findCiVariableSelector().vm.$emit('input', [VARIABLES.key, VARIABLES.value]);
-        expect(wrapper.emitted('input')).toEqual([
-          [{ variables: { [VARIABLES.key]: VARIABLES.value } }],
-        ]);
+      describe('when a variable is updated', () => {
+        beforeEach(() => {
+          findCiVariableSelector().vm.$emit('input', [VARIABLES.key, VARIABLES.value]);
+        });
+
+        it('emits "input" with the updated variable', () => {
+          expect(wrapper.emitted('input')).toEqual([
+            [{ variables: { [VARIABLES.key]: VARIABLES.value } }],
+          ]);
+        });
       });
     });
   });
 
   describe('removing a variable', () => {
-    it('emits "input" without the variable when a variable is being removed', () => {
-      createComponent({ propsData: { selected: { [VARIABLES.key]: VARIABLES.value, '': '' } } });
-      findCiVariableSelector().vm.$emit('remove', VARIABLES.key);
-      expect(wrapper.emitted('input')).toEqual([[{ variables: { '': '' } }]]);
-      expect(findSectionLayout().props('disableRemoveButton')).toBe(false);
-      expect(findSectionLayout().props('disableRemoveButtonTitle')).toBe('');
+    describe('when a variable is being removed', () => {
+      beforeEach(() => {
+        createComponent({ propsData: { selected: { [VARIABLES.key]: VARIABLES.value, '': '' } } });
+        findCiVariableSelector().vm.$emit('remove', VARIABLES.key);
+      });
+
+      it('emits "input" without the variable', () => {
+        expect(wrapper.emitted('input')).toEqual([[{ variables: { '': '' } }]]);
+        expect(findSectionLayout().props('disableRemoveButton')).toBe(false);
+        expect(findSectionLayout().props('disableRemoveButtonTitle')).toBe('');
+      });
     });
 
-    it('emits "remove" when the last ci variable is removed', () => {
-      createComponent({ propsData: { selected: { [VARIABLES.key]: VARIABLES.value } } });
-      findCiVariableSelector().vm.$emit('remove', VARIABLES.key);
-      expect(wrapper.emitted('remove')).toEqual([[CI_VARIABLE]]);
+    describe('when the last ci variable is removed', () => {
+      beforeEach(() => {
+        createComponent({ propsData: { selected: { [VARIABLES.key]: VARIABLES.value } } });
+        findCiVariableSelector().vm.$emit('remove', VARIABLES.key);
+      });
+
+      it('emits "remove"', () => {
+        expect(wrapper.emitted('remove')).toEqual([[CI_VARIABLE]]);
+      });
     });
   });
 
   describe('error', () => {
-    it('emits "input" with the updated variable when a variable is updated', () => {
-      createComponent({ propsData: { errorSources: [['actions', '0', 'variables']] } });
-      expect(findCiVariableSelector().props('isErrorSource')).toEqual(true);
+    describe('when the variables are an error source', () => {
+      beforeEach(() => {
+        createComponent({ propsData: { errorSources: [['actions', '0', 'variables']] } });
+      });
+
+      it('marks the ci variable selector as an error source', () => {
+        expect(findCiVariableSelector().props('isErrorSource')).toEqual(true);
+      });
     });
   });
 
   describe('default required variables', () => {
-    it('disables remove button when selector has required varaibles', () => {
-      createComponent({ propsData: { selected: { SECURE_ENABLE_LOCAL_CONFIGURATION: 'false' } } });
+    describe('when selector has required variables', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: { selected: { SECURE_ENABLE_LOCAL_CONFIGURATION: 'false' } },
+        });
+      });
 
-      expect(findSectionLayout().props('disableRemoveButton')).toBe(true);
-      expect(findSectionLayout().props('disableRemoveButtonTitle')).toBe(
-        'This is a required variable for this scanner and cannot be removed.',
-      );
+      it('disables remove button', () => {
+        expect(findSectionLayout().props('disableRemoveButton')).toBe(true);
+        expect(findSectionLayout().props('disableRemoveButtonTitle')).toBe(
+          'This is a required variable for this scanner and cannot be removed.',
+        );
+      });
     });
   });
 });

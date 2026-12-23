@@ -28,7 +28,7 @@
   - if current_user.admin?
     = render Pajamas::AlertComponent.new(variant: :warning, dismissible: false, alert_options: { class: 'gl-mb-5'}) do |c|
       - c.with_body do
-        = safe_format(_('You are an administrator, which means authorizing access to %{strong_start}%{client_name}%{strong_end} will allow it to interact with GitLab as an administrator as well.'),
+        = safe_format(_('You are an administrator. Authorizing %{strong_start}%{client_name}%{strong_end} will let it act as an administrator. Only continue if you trust this application.'),
           { client_name: client_name },
           tag_pair(tag.strong, :strong_start, :strong_end))
   - if @consent_data[:requested_scopes].present?
@@ -41,15 +41,20 @@
             = description
   .info-well
     .well-segment
-      %p.gl-text-warning
-        = sprite_icon('warning-solid')
-        = safe_format(_('Make sure you trust %{strong_start}%{client_name}%{strong_end} before authorizing.'),
-          { client_name: client_name },
-          tag_pair(tag.strong, :strong_start, :strong_end))
-      %p
-        = safe_format(_('%{owner} added this OAuth application %{created_date} ago.'),
-          { owner: @consent_data[:client_owner],
-            created_date: time_ago_in_words(@consent_data[:client_created_at]) })
+      - if gitlab_provided_iam_client?(owner: @consent_data[:client_owner], dynamic: @consent_data[:client_dynamic])
+        %p.gl-text-success
+          = sprite_icon('tanuki-verified', css_class: 'gl-fill-icon-success')
+          = _('This application is provided by GitLab.')
+      - else
+        %p.gl-text-warning
+          = sprite_icon('warning-solid')
+          = safe_format(_('Make sure you trust %{strong_start}%{client_name}%{strong_end} before authorizing.'),
+            { client_name: client_name },
+            tag_pair(tag.strong, :strong_start, :strong_end))
+      - if (added_description = oauth_application_added_description(owner_label: @consent_data[:client_owner],
+          created_at: @consent_data[:client_created_at],
+          dynamic: @consent_data[:client_dynamic] == true))
+        %p= added_description
   %div
     = form_tag accept_iam_consent_path, method: :post, class: 'gl-inline-block gl-pr-3' do
       = hidden_field_tag 'consent_challenge', @consent_challenge

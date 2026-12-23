@@ -7,6 +7,7 @@ import BaseItemsDropdown from './base_items_dropdown.vue';
 import ProjectsCountMessage from './projects_count_message.vue';
 import {
   PROJECT_DROPDOWN_I18N,
+  hydrateInBatches,
   createDebouncedSearch,
   normalizeSearchTerm,
   projectsToListboxItems,
@@ -14,6 +15,7 @@ import {
   getDropdownVariant,
   getProjectsText,
   filterExistingSelectedIds,
+  withUnresolvedSelections,
   SHARED_DROPDOWN_PROPS,
 } from './project_dropdown_utils';
 
@@ -162,25 +164,26 @@ export default {
   created() {
     this.debouncedSearch = createDebouncedSearch(this.setSearchTerm);
   },
-  destroyed() {
+  unmounted() {
     this.debouncedSearch.cancel();
   },
   methods: {
     async fetchGroupProjectsByIds() {
-      const variables = {
-        after: this.pageInfo.endCursor,
-        projectIds: this.selectedButNotLoadedProjectIds,
-        ...this.pathVariable,
-      };
+      // No cursor or count here: both belong to the unfiltered browse query. A cursor would skip
+      // matches in the id-filtered result set.
+      const { projects, failed } = await hydrateInBatches(
+        this.selectedButNotLoadedProjectIds,
+        (projectIds) =>
+          this.$apollo
+            .query({
+              query: getGroupProjects,
+              variables: { fullPath: this.groupFullPath, projectIds },
+            })
+            .then(({ data }) => get(data, `${GROUP_PROJECTS_PATH}.nodes`, [])),
+      );
+      this.projects = uniqBy([...this.projects, ...projects], 'id');
 
-      try {
-        const { data } = await this.$apollo.query({
-          query: getGroupProjects,
-          variables,
-        });
-        const { projects: { nodes = [] } = {} } = data.group || {};
-        this.projects = uniqBy([...this.projects, ...nodes], 'id');
-      } catch {
+      if (failed) {
         this.$emit('projects-query-error');
       }
     },
@@ -210,10 +213,22 @@ export default {
       this.searchTerm = normalizeSearchTerm(searchTerm);
     },
     selectItems(selected) {
-      const ids = this.multiple ? selected : [selected];
-      const selectedItems = this.filteredProjects.filter(({ id }) => ids.includes(id));
-      const payload = this.multiple ? selectedItems : selectedItems[0];
-      this.$emit('select', payload);
+      if (!this.multiple) {
+        this.$emit(
+          'select',
+          this.filteredProjects.find(({ id }) => id === selected),
+        );
+        return;
+      }
+
+      const selectedItems = this.filteredProjects.filter(({ id }) => selected.includes(id));
+      this.$emit(
+        'select',
+        withUnresolvedSelections(selectedItems, this.selectedButNotLoadedProjectIds, this.projects),
+      );
+    },
+    clearAll() {
+      this.$emit('select', this.multiple ? [] : undefined);
     },
   },
 };
@@ -235,7 +250,7 @@ export default {
     :item-type-name="itemTypeName"
     @bottom-reached="fetchMoreItems"
     @search="debouncedSearch"
-    @reset="selectItems([])"
+    @reset="clearAll"
     @select="selectItems"
     @select-all="selectItems"
   >

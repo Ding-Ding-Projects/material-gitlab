@@ -6,9 +6,11 @@ module Mutations
       module NamespaceFilters
         class Create < Base
           graphql_name 'AuditEventsInstanceDestinationNamespaceFilterCreate'
+          authorize :update_audit_event_streaming_destination
 
           authorize_granular_token permissions: :update_audit_event_streaming_destination,
-            boundary: :instance, boundary_type: :instance
+            boundary: :instance, boundary_type: :instance,
+            assignable_when: [:admin]
 
           argument :destination_id, ::Types::GlobalIDType[::AuditEvents::Instance::ExternalStreamingDestination],
             required: true,
@@ -29,7 +31,7 @@ module Mutations
             filter = ::AuditEvents::Instance::NamespaceFilter.new(external_streaming_destination: destination,
               namespace: namespace)
 
-            if filter.save
+            if destination.with_lock { filter.save }
               sync_legacy_namespace_filter(destination, namespace)
               audit(filter, action: :created)
             end

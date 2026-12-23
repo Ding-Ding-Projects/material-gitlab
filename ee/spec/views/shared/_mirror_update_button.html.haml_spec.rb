@@ -11,7 +11,6 @@ RSpec.describe 'shared/mirror_update_button' do
 
   let(:owner) { project.first_owner }
   let(:developer) { create(:user, developer_of: project.team) }
-  let(:reporter) { create(:user, reporter_of: project.team) }
 
   let(:update_link) { update_now_project_mirror_path(project) }
   let(:have_update_button) { have_link('Update now', href: update_link) }
@@ -73,7 +72,7 @@ RSpec.describe 'shared/mirror_update_button' do
   end
 
   context 'project is not a mirror' do
-    let(:project) { create(:project) }
+    let(:project) { build_stubbed(:project) }
 
     it 'renders nothing' do
       is_expected.to eq('')

@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :team_planning do
+  include WorkItemTypeVisibilityHelpers
+
   let_it_be(:user, freeze: false) { create(:user) }
   let_it_be(:project, freeze: false) do
     create(:project, :public, creator_id: user.id, namespace: user.namespace, reporters: user)
@@ -162,7 +164,7 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
         expect(response).to match_response_schema('public_api/v4/issues', dir: 'ee')
       end
 
-      context "blocking issues count" do
+      context "for blocking issues count" do
         let_it_be(:issue, freeze: false) { create :issue, author: user, project: project }
 
         it 'returns a blocking issues count of 0 if there are no blocking issues' do
@@ -183,7 +185,7 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
         end
       end
 
-      context "filtering by weight" do
+      context "when filtering by weight" do
         let_it_be(:issue, freeze: false) do
           create(:issue, author: user2, project: project, weight: nil, created_at: 4.days.ago)
         end
@@ -225,7 +227,7 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
         end
       end
 
-      context "filtering by health status" do
+      context "when filtering by health status" do
         let_it_be(:issue, freeze: false) { create(:issue, author: user2, project: project, health_status: nil) }
         let_it_be(:issue1, freeze: false) { create(:issue, author: user2, project: project, health_status: :at_risk) }
         let_it_be(:issue2, freeze: false) { create(:issue, author: user2, project: project, health_status: :at_risk) }
@@ -258,7 +260,7 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
         end
       end
 
-      context 'filtering by assignee_username' do
+      context 'when filtering by assignee_username' do
         let_it_be(:another_assignee, freeze: false) { create(:assignee) }
         let_it_be(:issue1, freeze: false) do
           create(:issue, author: user2, project: project, weight: 1, created_at: 3.days.ago)
@@ -285,7 +287,7 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
         let(:endpoint) { '/issues' }
       end
 
-      context 'filtering by iteration' do
+      context 'when filtering by iteration' do
         let_it_be(:iteration_1, freeze: false) do
           create(:iteration, :with_title, iterations_cadence: create(:iterations_cadence, group: group),
             start_date: Date.current)
@@ -330,7 +332,7 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
         end
       end
 
-      context "filtering by IP-restricted projects" do
+      context "when filtering by IP-restricted projects" do
         let_it_be(:current_user, freeze: false) { user }
         let_it_be(:allowed_cidr_range, freeze: false) { '10.0.0.0/8' }
         let_it_be(:denied_ip, freeze: false) { '192.168.0.2' }
@@ -382,7 +384,7 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
           end
         end
 
-        context "query performance" do
+        context "for query performance" do
           it "does not introduce N+1 queries for ability filtering" do
             control = ActiveRecord::QueryRecorder.new do
               get api('/issues', current_user), params: { scope: 'all' }
@@ -399,9 +401,9 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
   end
 
   describe 'GET /groups/:id/issues' do
-    subject { get api("/groups/#{group.id}/issues", user) }
+    subject(:request) { get api("/groups/#{group.id}/issues", user) }
 
-    context 'filtering by assignee_username' do
+    context 'when filtering by assignee_username' do
       let_it_be(:another_assignee, freeze: false) { create(:assignee) }
       let_it_be(:issue1, freeze: false) do
         create(:issue, author: user2, project: group_project, weight: 1, created_at: 3.days.ago)
@@ -416,13 +418,13 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
           created_at: 1.day.ago)
       end
 
-      subject do
+      subject(:request) do
         get api("/groups/#{group.id}/issues", user),
           params: { assignee_username: [assignee.username, another_assignee.username], scope: 'all' }
       end
 
       it 'returns issues with multiple assignees' do
-        subject
+        request
 
         expect_paginated_array_response(issue3.id)
       end
@@ -438,7 +440,7 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
 
     it_behaves_like 'exposes iteration'
 
-    context 'filtering by iteration' do
+    context 'when filtering by iteration' do
       let_it_be(:cadence, freeze: false) { create(:iterations_cadence, group: group) }
       let_it_be(:iteration_1, freeze: false) do
         create(:iteration, iterations_cadence: cadence, start_date: Time.zone.today)
@@ -508,9 +510,9 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
   end
 
   describe "GET /projects/:id/issues" do
-    subject { get api("/projects/#{project.id}/issues", user) }
+    subject(:request) { get api("/projects/#{project.id}/issues", user) }
 
-    context 'filtering by assignee_username' do
+    context 'when filtering by assignee_username' do
       let_it_be(:another_assignee, freeze: false) { create(:assignee) }
       let_it_be(:issue1, freeze: false) do
         create(:issue, author: user2, project: project, weight: 1, created_at: 3.days.ago)
@@ -525,13 +527,13 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
           created_at: 1.day.ago)
       end
 
-      subject do
+      subject(:request) do
         get api("/projects/#{project.id}/issues", user),
           params: { assignee_username: [assignee.username, another_assignee.username], scope: 'all' }
       end
 
       it 'returns issues with multiple assignees' do
-        subject
+        request
 
         expect_paginated_array_response(issue3.id)
       end
@@ -567,7 +569,7 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
       end
 
       it 'does not contain epic_iid in response' do
-        subject
+        request
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(issue_response_by_id(issue_with_epic.id)).not_to have_key('epic_iid')
@@ -577,13 +579,13 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
     context 'on group project' do
       let_it_be(:issue_with_epic, freeze: false) { create(:issue, project: group_project, epic: epic) }
 
-      subject { get api("/projects/#{group_project.id}/issues", user) }
+      subject(:request) { get api("/projects/#{group_project.id}/issues", user) }
 
       it_behaves_like 'exposes epic'
       it_behaves_like 'exposes iteration'
     end
 
-    context 'filtering by iteration' do
+    context 'when filtering by iteration' do
       let_it_be(:cadence, freeze: false) { create(:iterations_cadence, group: group) }
       let_it_be(:iteration_1, freeze: false) do
         create(:iteration, iterations_cadence: cadence, start_date: Time.zone.today)
@@ -606,14 +608,14 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
     context 'on personal project' do
       let_it_be(:issue_with_epic, freeze: false) { create(:issue, project: project, epic: epic) }
 
-      subject { get api("/projects/#{project.id}/issues/#{issue_with_epic.iid}", user) }
+      subject(:request) { get api("/projects/#{project.id}/issues/#{issue_with_epic.iid}", user) }
 
       before do
         stub_licensed_features(epics: true)
       end
 
       it 'does not contain epic_iid in response' do
-        subject
+        request
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(issue_response_by_id(issue_with_epic.id)).not_to have_key('epic_iid')
@@ -623,7 +625,7 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
     context 'on group project' do
       let_it_be(:issue_with_epic, freeze: false) { create(:issue, project: group_project, epic: epic) }
 
-      subject { get api("/projects/#{group_project.id}/issues/#{issue_with_epic.iid}", user) }
+      subject(:request) { get api("/projects/#{group_project.id}/issues/#{issue_with_epic.iid}", user) }
 
       it_behaves_like 'exposes epic'
     end
@@ -832,7 +834,7 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
       expect(json_response['weight']).to eq(9)
     end
 
-    context 'issuable weights unlicensed' do
+    context 'when issuable weights are unlicensed' do
       before do
         stub_licensed_features(issue_weights: false)
       end
@@ -872,12 +874,12 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
       project.add_developer(user)
     end
 
-    subject do
+    subject(:authorize_request) do
       post api("/projects/#{project.id}/issues/#{issue.iid}/metric_images/authorize", user), headers: workhorse_headers
     end
 
     it 'authorizes uploading with workhorse header' do
-      subject
+      authorize_request
 
       expect(response).to have_gitlab_http_status(:ok)
       expect(response.media_type.to_s).to eq(Gitlab::Workhorse::INTERNAL_API_CONTENT_TYPE)
@@ -886,7 +888,7 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
     it 'rejects requests that bypassed gitlab-workhorse', :verify_workhorse_jwt do
       workhorse_headers.delete(Gitlab::Workhorse::INTERNAL_API_REQUEST_HEADER)
 
-      subject
+      authorize_request
 
       expect(response).to have_gitlab_http_status(:forbidden)
     end
@@ -898,11 +900,12 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
         end
 
         it 'responds with status 200, location of file remote store and object details' do
-          subject
+          authorize_request
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(response.media_type.to_s).to eq(Gitlab::Workhorse::INTERNAL_API_CONTENT_TYPE)
           expect(json_response).not_to have_key('TempPath')
+          expect(json_response['LocalTempPath']).to eq(Dir.tmpdir)
           expect(json_response['RemoteObject']).to have_key('ID')
           expect(json_response['RemoteObject']).to have_key('GetURL')
           expect(json_response['RemoteObject']).to have_key('StoreURL')
@@ -917,7 +920,7 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
         end
 
         it 'handles as a local file' do
-          subject
+          authorize_request
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(response.media_type.to_s).to eq(Gitlab::Workhorse::INTERNAL_API_CONTENT_TYPE)
@@ -943,7 +946,7 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
 
     let(:params) { { url: url, url_text: url_text } }
 
-    subject do
+    subject(:upload_request) do
       workhorse_finalize(
         api("/projects/#{project.id}/issues/#{issue.iid}/metric_images", user2),
         method: :post,
@@ -981,6 +984,8 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
     where(:user_role, :own_issue, :expected_status) do
       :guest    | true  | :unauthorized_upload
       :guest    | false | :unauthorized_upload
+      :planner  | true  | :unauthorized_upload
+      :planner  | false | :unauthorized_upload
       :reporter | true  | :can_upload_metric_image
       :reporter | false | :can_upload_metric_image
     end
@@ -1001,7 +1006,7 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
       it_behaves_like params[:expected_status].to_s
     end
 
-    context 'file size too large' do
+    context 'when file size is too large' do
       before do
         stub_licensed_features(incident_metric_upload: true)
         allow_next_instance_of(UploadedFile) do |upload_file|
@@ -1010,14 +1015,14 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
       end
 
       it 'returns an error' do
-        subject
+        upload_request
 
         expect(response).to have_gitlab_http_status(:bad_request)
         expect(response.body).to match(/File is too large/)
       end
     end
 
-    context 'object storage enabled' do
+    context 'when object storage is enabled' do
       before_all do
         project.add_developer(user2)
       end
@@ -1035,7 +1040,7 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
       it_behaves_like 'can_upload_metric_image'
 
       it 'uploads to remote storage' do
-        subject
+        upload_request
 
         last_upload = IssuableMetricImage.last.uploads.last
         expect(last_upload.store).to eq(::ObjectStorage::Store::REMOTE)
@@ -1054,7 +1059,7 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
 
     let_it_be(:image, freeze: false) { create(:issuable_metric_image, issue: issue) }
 
-    subject { get api("/projects/#{project.id}/issues/#{issue.iid}/metric_images", user2) }
+    subject(:request) { get api("/projects/#{project.id}/issues/#{issue.iid}/metric_images", user2) }
 
     shared_examples 'can_read_metric_image' do
       it 'can read the metric images' do
@@ -1101,6 +1106,24 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
 
       it_behaves_like params[:expected_status].to_s
     end
+
+    context 'when the issue is not an incident' do
+      let_it_be(:plain_issue) { create(:issue, project: project) }
+
+      before_all do
+        project.add_reporter(user2)
+      end
+
+      before do
+        stub_licensed_features(incident_metric_upload: true)
+      end
+
+      it 'returns 404' do
+        get api("/projects/#{project.id}/issues/#{plain_issue.iid}/metric_images", user2)
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
   end
 
   describe 'PUT /projects/:id/issues/:issue_iid/metric_images/:metric_image_id' do
@@ -1113,7 +1136,9 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
     let!(:image) { create(:issuable_metric_image, issue: issue) }
     let(:params) { { url: 'http://test.example.com', url_text: 'Example website 123' } }
 
-    subject { put api("/projects/#{project.id}/issues/#{issue.iid}/metric_images/#{image.id}", user2), params: params }
+    subject(:update_request) do
+      put api("/projects/#{project.id}/issues/#{issue.iid}/metric_images/#{image.id}", user2), params: params
+    end
 
     shared_examples 'can_update_metric_image' do
       it 'can update the metric images' do
@@ -1149,7 +1174,9 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
       :not_member | true  | true  | :unauthorized_update
       :guest      | false | true  | :not_found
       :guest      | false | false | :unauthorized_update
-      :guest      | true  | false | :can_update_metric_image
+      :guest      | true  | false | :unauthorized_update
+      :planner    | false | false | :unauthorized_update
+      :planner    | true  | false | :unauthorized_update
       :reporter   | true  | false | :can_update_metric_image
       :reporter   | false | false | :can_update_metric_image
     end
@@ -1170,31 +1197,31 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
       it_behaves_like params[:expected_status].to_s
     end
 
-    context 'user has access' do
+    context 'when user has access' do
       let_it_be(:issue, freeze: false) { create(:incident, project: project) }
 
       before_all do
         project.add_reporter(user2)
       end
 
-      context 'metric image not found' do
-        subject do
+      context 'when metric image not found' do
+        subject(:delete_request) do
           delete api("/projects/#{project.id}/issues/#{issue.iid}/metric_images/#{non_existing_record_id}", user2)
         end
 
         it 'returns an error' do
-          subject
+          delete_request
 
           expect(response).to have_gitlab_http_status(:not_found)
           expect(json_response['message']).to eq('Metric image not found')
         end
       end
 
-      context 'metric image cannot be updated' do
+      context 'when metric image cannot be updated' do
         let(:params) { { url_text: 'something_long' * 100 } }
 
         it 'returns an error' do
-          subject
+          update_request
 
           expect(response).to have_gitlab_http_status(:bad_request)
           expect(json_response['message']).to eq('Metric image could not be updated')
@@ -1212,7 +1239,9 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
 
     let!(:image) { create(:issuable_metric_image, issue: issue) }
 
-    subject { delete api("/projects/#{project.id}/issues/#{issue.iid}/metric_images/#{image.id}", user2) }
+    subject(:delete_request) do
+      delete api("/projects/#{project.id}/issues/#{issue.iid}/metric_images/#{image.id}", user2)
+    end
 
     shared_examples 'can_delete_metric_image' do
       it 'can delete the metric images' do
@@ -1247,7 +1276,9 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
       :not_member | true  | true  | :unauthorized_delete
       :guest      | false | true  | :not_found
       :guest      | false | false | :unauthorized_delete
-      :guest      | true  | false | :can_delete_metric_image
+      :guest      | true  | false | :unauthorized_delete
+      :planner    | false | false | :unauthorized_delete
+      :planner    | true  | false | :unauthorized_delete
       :reporter   | true  | false | :can_delete_metric_image
       :reporter   | false | false | :can_delete_metric_image
     end
@@ -1268,23 +1299,39 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
       it_behaves_like params[:expected_status].to_s
     end
 
-    context 'user has access' do
+    context 'when user has access' do
       let_it_be(:issue, freeze: false) { create(:incident, project: project) }
 
       before_all do
         project.add_reporter(user2)
       end
 
-      context 'metric image not found' do
-        subject do
+      context 'when metric image not found' do
+        subject(:delete_nonexistent_request) do
           delete api("/projects/#{project.id}/issues/#{issue.iid}/metric_images/#{non_existing_record_id}", user2)
         end
 
         it 'returns an error' do
-          subject
+          delete_nonexistent_request
 
           expect(response).to have_gitlab_http_status(:not_found)
           expect(json_response['message']).to eq('Metric image not found')
+        end
+      end
+
+      context 'when error when deleting' do
+        before do
+          allow_next_found_instance_of(IssuableMetricImage) do |metric_image|
+            allow(metric_image).to receive(:destroy).and_return(false)
+          end
+        end
+
+        it 'returns an error' do
+          delete_request
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['message']).to eq('Metric image could not be deleted')
+          expect(image.reload).to eq(image)
         end
       end
     end
@@ -1350,5 +1397,144 @@ RSpec.describe API::Issues, :mailer, :aggregate_failures, feature_category: :tea
 
   def issue_response_by_id(issue_id)
     Array.wrap(json_response).find { |issue| issue['id'] == issue_id }
+  end
+
+  describe 'MCP tool input schemas', feature_category: :mcp_server do
+    it 'locks the full input schema of create_issue' do
+      expect(Mcp::Tools::Manager.new.get_tool(name: 'create_issue').input_schema).to eq({
+        type: 'object',
+        properties: {
+          'id' => {
+            type: 'string',
+            description: 'ID or URL-encoded path of the project.'
+          },
+          'title' => {
+            type: 'string',
+            description: 'Title of the issue.'
+          },
+          'description' => {
+            type: 'string',
+            description: 'Description of the issue. Limited to 1,048,576 characters.'
+          },
+          'assignee_ids' => {
+            type: 'array',
+            items: {
+              type: 'integer'
+            },
+            description: 'IDs of the users to assign to the issue. Set to `0` or leave empty to unassign all ' \
+              'assignees. Assigning more than one user is Premium and Ultimate only.'
+          },
+          'milestone_id' => {
+            type: 'integer',
+            description: 'Global ID of a milestone to assign to the issue. Set to `0` or leave empty to unassign the ' \
+              'milestone. To find the ID, retrieve an issue that has the milestone assigned and use its ' \
+              '`milestone.id` value.'
+          },
+          'milestone' => {
+            type: 'string',
+            description: 'The title of a project or ancestor-group milestone to assign the issue to. The title is ' \
+              'matched exactly and is case-sensitive.'
+          },
+          'labels' => {
+            type: 'string',
+            description: 'Comma-separated list of label names. `None` means no labels are assigned. `Any` means at ' \
+              'least one label is assigned. `No+Label` (deprecated) means no labels are assigned. Set to an empty ' \
+              'string to unassign all labels. If a label does not already exist, this creates a new project label ' \
+              'and assigns it to the issue. Predefined names are case-insensitive. An issue cannot have more than ' \
+              '100 labels.'
+          },
+          'confidential' => {
+            type: 'boolean',
+            description: 'If `true`, the issue is confidential. If not set, a new issue is not confidential.'
+          },
+          'epic_id' => {
+            type: 'integer',
+            description: 'ID of an epic to associate the issue with. Must be `0` or greater. Premium and Ultimate only.'
+          }
+        },
+        required: %w[id title],
+        additionalProperties: false
+      })
+    end
+  end
+
+  context 'when the issue work item type is disabled' do
+    let_it_be(:availability_group) { create(:group) }
+    let_it_be(:availability_project) { create(:project, group: availability_group, reporters: user) }
+
+    before do
+      disable_work_item_types(availability_group, :issue)
+    end
+
+    it 'rejects creating an issue without a type' do
+      expect do
+        post api("/projects/#{availability_project.id}/issues", user), params: { title: 'new issue' }
+      end.not_to change { Issue.count }
+
+      expect(response).to have_gitlab_http_status(:bad_request)
+      expect(json_response['message'])
+        .to eq('work_item_type' => ['Issue is disabled or archived for this project or group.'])
+    end
+
+    context 'when enforce_work_item_type_availability is disabled' do
+      before do
+        stub_feature_flags(enforce_work_item_type_availability: false)
+      end
+
+      it 'creates an issue as before' do
+        post api("/projects/#{availability_project.id}/issues", user), params: { title: 'new issue' }
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response['issue_type']).to eq('issue')
+      end
+    end
+  end
+
+  context 'when work item types are disabled at the project level' do
+    let_it_be(:availability_group) { create(:group) }
+    let_it_be(:availability_project) { create(:project, group: availability_group, reporters: user) }
+
+    let(:project_issues_path) { "/projects/#{availability_project.id}/issues" }
+
+    before do
+      stub_licensed_features(quality_management: true)
+      disable_work_item_types(availability_project.project_namespace, :issue, :incident, :test_case)
+    end
+
+    where(:params, :type_name) do
+      [
+        [{}, 'Issue'],
+        [{ issue_type: 'issue' }, 'Issue'],
+        [{ issue_type: 'incident' }, 'Incident'],
+        [{ issue_type: 'test_case' }, 'Test Case']
+      ]
+    end
+
+    with_them do
+      it 'rejects creating the issue' do
+        expect do
+          post api(project_issues_path, user), params: params.merge(title: 'new issue')
+        end.not_to change { Issue.count }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['message'])
+          .to eq('work_item_type' => ["#{type_name} is disabled or archived for this project or group."])
+      end
+
+      context 'when enforce_work_item_type_availability is disabled' do
+        before do
+          stub_feature_flags(enforce_work_item_type_availability: false)
+        end
+
+        it 'creates the issue as an issue as before' do
+          expect do
+            post api(project_issues_path, user), params: params.merge(title: 'new issue')
+          end.to change { Issue.count }.by(1)
+
+          expect(response).to have_gitlab_http_status(:created)
+          expect(json_response['issue_type']).to eq('issue')
+        end
+      end
+    end
   end
 end

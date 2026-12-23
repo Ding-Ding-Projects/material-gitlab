@@ -73,7 +73,7 @@ export default {
     ),
     runnerTagsLabel: s__('OnDemandScans|Runner tags'),
     runnerTagsDescription: s__(
-      'OnDemandScans|Only project owners and maintainers can select runner tags.',
+      'OnDemandScans|Only users who can view project runners can select runner tags.',
     ),
     scanConfigurationNameLabel: s__('OnDemandScans|Scan name'),
     scanConfigurationNamePlaceholder: s__('OnDemandScans|My daily scan'),
@@ -134,7 +134,7 @@ export default {
   },
   mixins: [glFeatureFlagMixin()],
   inject: [
-    'canEditRunnerTags',
+    'canReadRunners',
     'projectPath',
     'onDemandScansPath',
     'siteProfilesLibraryPath',
@@ -226,7 +226,7 @@ export default {
       return this.someFieldEmpty || this.hasProfilesConflict;
     },
     runnerTagsDescription() {
-      return this.canEditRunnerTags ? '' : this.$options.i18n.runnerTagsDescription;
+      return this.canReadRunners ? '' : this.$options.i18n.runnerTagsDescription;
     },
     isSubmitButtonDisabled() {
       const {
@@ -422,7 +422,7 @@ export default {
             :description="runnerTagsDescription"
           >
             <runner-tags
-              v-if="canEditRunnerTags"
+              v-if="canReadRunners"
               v-model="selectedTags"
               :project-path="projectPath"
               @error="showGeneralErrors"

@@ -8,4 +8,8 @@ source "https://rubygems.org"
 
 gemspec
 
-gem 'activerecord', '~> 7.2.3' # rubocop:disable Gemfile/MissingFeatureCategory -- feature_category: :rails_platform is already specified in root Gemfile
+if next?
+  gem 'activerecord', '~> 8.1.0' # rubocop:disable Gemfile/MissingFeatureCategory -- feature_category: :rails_platform is already specified in root Gemfile
+else
+  gem 'activerecord', '~> 8.0.0' # rubocop:disable Gemfile/MissingFeatureCategory -- feature_category: :rails_platform is already specified in root Gemfile
+end

@@ -1,7 +1,8 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+description: Install and configure the GitLab for Jira Cloud app on a GitLab Self-Managed instance, including OAuth setup.
 title: GitLab for Jira Cloud app administration
 ---
 
@@ -39,6 +40,33 @@ by Atlassian to [link GitLab repositories to Jira projects](https://support.atla
 The project toolchain does not affect how development information is synced between GitLab and Jira Cloud.
 
 For Jira Data Center or Jira Server, use the [Jira DVCS connector](../../integration/jira/dvcs/_index.md) developed and maintained by Atlassian.
+
+## Connectivity requirements
+
+Both installation methods need your instance to reach Jira Cloud.
+Instances in an offline environment cannot use the app.
+For the HTTPS and certificate requirements, see the prerequisites for each installation method.
+
+The following table lists every connection the app uses.
+The **Method** column shows whether a connection applies to the
+[Atlassian Marketplace listing](#install-the-gitlab-for-jira-cloud-app-from-the-atlassian-marketplace),
+the [manual installation](#install-the-gitlab-for-jira-cloud-app-manually) (private Forge app), or both.
+
+| From | To | Method | Purpose |
+|------|----|--------|---------|
+| Your instance | Your Jira site (`*.atlassian.net`) | Both | Send development data to the Jira development panel. |
+| Your instance | `connect-install-keys.atlassian.com` | Manual | Fetch the Atlassian public key that verifies an install or uninstall event. |
+| Jira Cloud ([Atlassian IP addresses](https://support.atlassian.com/organization-administration/docs/ip-addresses-and-domains-for-atlassian-cloud-products/#Outgoing-Connections)) | `<instance_url>/-/jira_connect/*` | Manual | Install and uninstall events, workspace and repository search, and repository association. |
+| GitLab.com ([GitLab.com IP addresses](../../user/gitlab_com/_index.md#ip-range)) | `<instance_url>/-/jira_connect/*` | Marketplace | Forward install and uninstall events from Jira to your instance. |
+| Your instance | GitLab.com | Marketplace | Fetch the GitLab.com public key that verifies a forwarded event. |
+| Jira users | Your instance | Both | Sign in to configure the app, create branches, and open links from the Jira development panel. |
+
+With the Marketplace listing, Jira Cloud does not connect to your instance directly.
+GitLab.com receives the requests from Jira and either forwards or redirects them to your instance.
+For more information, see [GitLab.com handling of app lifecycle events](#gitlabcom-handling-of-app-lifecycle-events).
+
+If your instance is behind a firewall, put an internet-facing [reverse proxy](#use-a-reverse-proxy) in front of it.
+On the proxy, allow only the inbound sources from the table.
 
 ## Set up OAuth authentication
 
@@ -113,13 +141,7 @@ Alternatively, you might want to [install the GitLab for Jira Cloud app manually
 - The instance must be on GitLab version 15.7 or later.
 - You must set up [OAuth authentication](#set-up-oauth-authentication).
 - Your GitLab instance must use HTTPS and your GitLab certificate must be publicly trusted or contain the full chain certificate.
-- Your network configuration must allow:
-  - Outbound connections from your GitLab Self-Managed instance to Jira Cloud ([Atlassian IP addresses](https://support.atlassian.com/organization-administration/docs/ip-addresses-and-domains-for-atlassian-cloud-products/#Outgoing-Connections))
-  - Inbound and outbound connections between your GitLab Self-Managed instance and GitLab.com ([GitLab.com IP addresses](../../user/gitlab_com/_index.md#ip-range))
-  - For instances behind a firewall:
-    1. Set up an internet-facing [reverse proxy](#using-a-reverse-proxy) in front of your GitLab Self-Managed instance.
-    1. Configure the reverse proxy to allow inbound connections from GitLab.com ([GitLab.com IP addresses](../../user/gitlab_com/_index.md#ip-range))
-    1. Ensure your GitLab Self-Managed instance can still make the outbound connections described previously.
+- Your network must allow the Marketplace connections listed in [connectivity requirements](#connectivity-requirements).
 - The Jira user that installs and configures the app must meet certain [requirements](#jira-user-requirements).
 
 ### Set up your instance for Atlassian Marketplace installation
@@ -180,7 +202,7 @@ to check if Jira Cloud is linked to:
 > The previous manual install method relied on Atlassian Connect development mode. Atlassian
 > [disabled Connect-based private installs on 2026-03-31](https://www.atlassian.com/blog/developer/announcing-connect-end-of-support-timeline-and-next-steps).
 > If you previously installed the app manually with the **App descriptor URL** workflow,
-> migrate to the Forge-based install described in [this section](../../integration/jira/connect-app.md#migration-from-atlassian-connect-to-forge).
+> see [migrate a manual Connect installation to a private Forge app](../../integration/jira/connect-app.md#migrate-a-manual-connect-installation-to-a-private-forge-app).
 
 Install the GitLab for Jira Cloud app manually if you cannot
 [use the official Atlassian Marketplace listing](#install-the-gitlab-for-jira-cloud-app-from-the-atlassian-marketplace).
@@ -196,16 +218,10 @@ under your own Atlassian developer account, pointed at your GitLab Self-Managed 
 
 ### Prerequisites
 
-- The instance must be publicly available over HTTPS, with a publicly trusted certificate.
+- The instance must be publicly available.
+- Your GitLab instance must use HTTPS and your GitLab certificate must be publicly trusted or contain the full chain certificate.
 - You must set up [OAuth authentication](#set-up-oauth-authentication).
-- Your network configuration must allow:
-  - Inbound HTTPS connections from Jira Cloud to `<instance_url>/-/jira_connect` ([Atlassian IP addresses](https://support.atlassian.com/organization-administration/docs/ip-addresses-and-domains-for-atlassian-cloud-products/#Outgoing-Connections)).
-  - Outbound HTTPS connections from your GitLab instance to `*.atlassian.net` to push development data to Jira.
-  - For instances behind a firewall:
-    1. Set up an internet-facing [reverse proxy](#using-a-reverse-proxy) in front of your GitLab Self-Managed instance.
-    1. Configure the reverse proxy to allow inbound connections from Jira Cloud.
-    1. Ensure your GitLab Self-Managed instance can still make the outbound connections described previously.
-- Fully air-gapped instances cannot use the integration. The outbound path to `*.atlassian.net` is required for the development panel and other Jira-side surfaces.
+- Your network must allow the manual installation connections listed in [connectivity requirements](#connectivity-requirements).
 - The Jira user that installs and configures the app must meet certain [requirements](#jira-user-requirements).
 - An Atlassian developer account and an [Atlassian API token](https://id.atlassian.com/manage-profile/security/api-tokens) for the Forge CLI.
 - A machine with [Node.js 22 LTS](https://nodejs.org/), the [Forge CLI](https://developer.atlassian.com/platform/forge/getting-started/), `envsubst`, `git`, and `curl`.
@@ -260,16 +276,17 @@ To publish a private copy of the GitLab for Jira Cloud Forge app and install it 
    if you lose it, you must re-register the app, which forces all installed Jira sites to re-install.
 
 For step-by-step instructions, manual `forge` commands, troubleshooting, and the upgrade workflow, see the
-[Self-managed install guide](https://gitlab.com/gitlab-org/gitlab-jira-forge/-/blob/main/docs/self-managed-install.md)
+[GitLab Self-Managed install guide](https://gitlab.com/gitlab-org/gitlab-jira-forge/-/blob/main/docs/self-managed-install.md)
 in the `gitlab-jira-forge` repository.
 
 After the app is registered, set its Forge app ID in GitLab so that inbound Forge tokens are verified:
 
-1. Copy the `APP_ID` value (an `ari:cloud:ecosystem::app/<uuid>` ARI) from `.env.self-managed`.
+1. Copy the `APP_ID` value (an `ari:cloud:ecosystem::app/<uuid>` Atlassian Resource Identifier, or ARI) from `.env.self-managed`.
 1. In the upper-right corner, select **Admin**.
 1. In the left sidebar, select **Settings** > **General**.
 1. Expand **GitLab for Jira App**.
-1. In **Forge app ID**, paste the ARI, then select **Save changes**.
+1. In **Forge app IDs**, paste the ARI, then select **Save changes**.
+   To accept tokens from several Forge apps, enter one ARI per line.
 
 After the app is installed, [configure the GitLab for Jira Cloud app](../../integration/jira/connect-app.md#configure-the-gitlab-for-jira-cloud-app)
 in Jira to link your GitLab namespaces.
@@ -285,7 +302,172 @@ To pull upstream manifest changes into your private Forge app, re-run the wrappe
 The script fast-forwards the local clone, regenerates the manifest, and redeploys the app.
 For more information about minor and major version upgrades, see
 [Upgrading](https://gitlab.com/gitlab-org/gitlab-jira-forge/-/blob/main/docs/self-managed-install.md#upgrading)
-in the self-managed install guide.
+in the GitLab Self-Managed install guide.
+
+## Switch installation methods
+
+You can switch the GitLab for Jira Cloud app between a manual installation and the Atlassian Marketplace listing.
+A switch in either direction does not keep group links.
+If you have a Connect-based manual installation, you can
+[migrate it to a private Forge app](../../integration/jira/connect-app.md#migrate-a-manual-connect-installation-to-a-private-forge-app)
+and keep your links.
+
+### Compare installation methods
+
+You can install the GitLab for Jira Cloud app from the Atlassian Marketplace
+or as a private Forge app that you publish yourself.
+Each method has different requirements.
+
+<!-- markdownlint-disable MD044 -->
+
+| Consideration | Atlassian Marketplace | Manual installation (private Forge app) |
+|---------------|-----------------------|-----------------------------------------|
+| Updates | GitLab publishes updates. A Jira administrator approves major versions in Jira. | You re-run the wrapper script with `--update` to pull upstream changes. |
+| Accounts and tooling | A Jira administrator. | An Atlassian developer account, the Forge CLI, and Node.js. |
+| GitLab.com involvement | GitLab.com receives install and uninstall events from Jira and forwards them to your instance. It also redirects branch-creation links to your instance. | None. GitLab.com does not know about your instance. |
+| Instances for each Atlassian organization | One | No limit |
+| **Jira Connect Proxy URL** | `https://gitlab.com` | Blank |
+| OAuth redirect URI | `https://gitlab.com/-/jira_connect/oauth_callbacks` | `https://gitlab.example.com/-/jira_connect/oauth_callbacks` |
+| Name shown in Jira | **GitLab for Jira (gitlab.com)** | The name you enter at `forge register`. The wrapper script suggests **GitLab for Jira (gitlab.example.com)**. |
+
+<!-- markdownlint-enable MD044 -->
+
+Group links and synced data belong to the installed app.
+
+### App keys and group links
+
+GitLab stores group links on the installation record of each installed app.
+Jira gives each installed app on a site its own client key.
+GitLab keeps links only when the new app registers with the same Connect app key as the old app.
+
+GitLab builds the Connect app key as `gitlab-jira-connect-<host>`.
+When **Jira Connect Proxy URL** is blank, `<host>` is the hostname of your instance.
+When **Jira Connect Proxy URL** is `https://gitlab.com`, `<host>` is `gitlab.com`.
+The Marketplace app therefore never matches a manual installation,
+and links do not carry over between the two methods.
+
+> [!warning]
+> GitLab signs every call to Jira with the Connect app key.
+> Changing **Jira Connect Proxy URL** changes the key immediately for the whole instance.
+> From that moment, Jira rejects data sync (HTTP 401) from the app you installed with the previous value,
+> for every Jira site connected to your instance.
+> Make this change as the first step of the switch, not as a preparation step.
+
+Replacing the **Jira Connect Application ID** does not affect data sync.
+It affects only the sign-in step on the app configuration page.
+
+### Record your group links
+
+Record the linked groups before a switch or migration,
+and compare them with the linked groups afterward.
+Use one of these methods:
+
+- In Jira, open the [GitLab for Jira Cloud app configuration page](../../integration/jira/connect-app.md#configure-the-gitlab-for-jira-cloud-app).
+  The page lists the linked groups.
+  Use this method on GitLab Dedicated.
+- In a [Rails console](../operations/rails_console.md#starting-a-rails-console-session), run the following.
+  Replace the URL with your Jira site:
+
+  ```ruby
+  JiraConnectInstallation.where(base_url: 'https://example.atlassian.net').map do |installation|
+    [installation.id, installation.subscriptions.map { |subscription| subscription.namespace.full_path }]
+  end
+  ```
+
+### Switch from a manual installation to the Atlassian Marketplace listing
+
+This switch does not keep group links.
+GitLab deletes the links of the manual installation when you uninstall the manual app.
+Jira deletes the development information that the manual app sent.
+This deletion is asynchronous and can take several hours.
+After you link the groups again, GitLab runs an initial sync.
+For each project, the initial sync includes the last 400 merge requests
+and the last 400 branches (with last commit) that mention a Jira issue key.
+GitLab processes projects in batches of 20 per minute.
+Pipelines, deployments, and feature flags sync only for events after you link the groups.
+
+Nothing syncs between when you change **Jira Connect Proxy URL** and when you link the groups again.
+Merge requests and branches from that window sync during the initial sync, up to its limits.
+
+Prerequisites:
+
+- Administrator access.
+- An instance that meets the [Marketplace prerequisites](#prerequisites).
+- No other instance in your Atlassian organization that uses the Marketplace listing.
+
+To switch:
+
+1. [Record your group links](#record-your-group-links).
+1. Add `https://gitlab.com/-/jira_connect/oauth_callbacks` as an additional
+   redirect URI to your existing OAuth application.
+   You do not need a second OAuth application.
+   In the **Redirect URI** text box, put each URI on its own line.
+   Keep the **Jira Connect Application ID** unchanged.
+1. In the **Admin** area, in **Settings** > **General**, in the **GitLab for Jira App** section,
+   set **Jira Connect Proxy URL** to `https://gitlab.com` and select **Save changes**.
+   This step starts the switch.
+   Sync of the manual app stops now.
+1. Install the Marketplace app.
+   Link your instance and the groups from your list.
+   For more information, see [Link your instance](#link-your-instance).
+1. Wait for the initial sync, then check the development panel in Jira.
+1. Uninstall the manual app.
+
+While both apps are installed on the same Jira site,
+the development panel can show data from both.
+
+### Switch from the Atlassian Marketplace listing to a private Forge app
+
+This switch does not keep group links.
+The effects on links and development data are the same as in
+[Switch from a manual installation to the Atlassian Marketplace listing](#switch-from-a-manual-installation-to-the-atlassian-marketplace-listing).
+
+Prerequisites:
+
+- Administrator access.
+- An instance and tools that meet the [manual installation prerequisites](#prerequisites-1).
+
+To switch:
+
+1. [Record your group links](#record-your-group-links).
+1. Add `https://gitlab.example.com/-/jira_connect/oauth_callbacks` as an additional
+   redirect URI to your existing OAuth application.
+   You do not need a second OAuth application.
+   In the **Redirect URI** text box, put each URI on its own line.
+   Keep the **Jira Connect Application ID** unchanged.
+1. In the **Admin** area, in **Settings** > **General**, in the **GitLab for Jira App** section,
+   clear **Jira Connect Proxy URL** and select **Save changes**.
+   This step starts the switch.
+   Sync of the Marketplace app stops now.
+1. Publish and install the private Forge app.
+   For more information, see [Publish a private Forge app](#publish-a-private-forge-app).
+1. Link your groups again from your list.
+1. Uninstall the Marketplace app.
+
+### Roll back a switch
+
+To roll back a switch from a manual installation to the Marketplace listing
+before you uninstall the manual app,
+clear **Jira Connect Proxy URL** and uninstall the Marketplace app.
+The manual app resumes with its links intact.
+
+After you uninstall the manual app, GitLab deletes its group links.
+You cannot reinstall a Connect-based manual app, because Atlassian disabled Connect-based private installations.
+A new private Forge app starts with no links.
+
+To roll back a switch from the Marketplace listing to a private Forge app
+before you uninstall the Marketplace app,
+set **Jira Connect Proxy URL** back to `https://gitlab.com` and uninstall the private Forge app.
+The Marketplace app resumes with its links intact.
+
+### Test a switch on a Jira sandbox site
+
+Each Jira sandbox site has its own app installation,
+so you can test the installation, sign-in, and linking steps there.
+**Jira Connect Proxy URL** is an instance-wide setting,
+so a test on your production GitLab instance also stops sync for your production Jira site.
+Test with a non-production GitLab instance, or plan for the sync pause.
+A test on a sandbox site cannot confirm that links carry over for your production Jira site.
 
 ## Connect multiple GitLab instances
 
@@ -300,7 +482,7 @@ Prerequisites:
 For GitLab.com + GitLab Self-Managed:
 
 - On GitLab.com: Use the Atlassian Marketplace installation.
-- On GitLab Self-managed instances: Install the app manually.
+- On GitLab Self-Managed instances: Install the app manually.
 
 For multiple GitLab Self-Managed instances:
 
@@ -334,6 +516,39 @@ Other GitLab instances that use the proxy must configure the following settings 
 
 - [**Jira Connect Proxy URL**](#set-up-your-instance-for-atlassian-marketplace-installation)
 - [**Redirect URI**](#set-up-oauth-authentication)
+
+## Restrict Jira domains that can install the app
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/256324) in GitLab 19.6.
+
+{{< /history >}}
+
+Configure an allowlist to restrict which Jira domains can install the GitLab for Jira Cloud app
+on your instance.
+Each entry must match the Jira site hostname exactly.
+For example, `atlassian.net` does not allow `example.atlassian.net`.
+If the allowlist is empty, all Jira domains can install the app.
+
+The allowlist applies only to the Connect version of the app.
+It does not restrict the [Forge version](../../integration/jira/connect-app.md#migration-from-atlassian-connect-to-forge).
+
+Prerequisites:
+
+- Administrator access.
+
+> [!warning]
+> Before you save the allowlist, add every Jira site that is already connected.
+> Upgrading or reinstalling the app fails for sites that are not on the allowlist.
+
+To restrict Jira domains that can install the app:
+
+1. In the upper-right corner, select **Admin**.
+1. In the left sidebar, select **Settings** > **General**.
+1. Expand **GitLab for Jira App**.
+1. In **Jira Connect domain allowlist**, enter one Jira domain per line.
+1. Select **Save changes**.
 
 ## Security considerations
 
@@ -386,7 +601,7 @@ Jira sends GitLab.com a JWT token. GitLab.com handles the request by verifying t
 
 GitLab does not share an access token with Jira. However, users must authenticate through OAuth to configure the app.
 
-An access token is retrieved through a [PKCE](https://www.rfc-editor.org/rfc/rfc7636) OAuth flow and stored only on the client side.
+An access token is retrieved through a [Proof Key for Code Exchange (PKCE)](https://www.rfc-editor.org/rfc/rfc7636) OAuth flow and stored only on the client side.
 The app frontend that initializes the OAuth flow is a JavaScript application that's loaded from GitLab through an iframe on Jira.
 
 The OAuth application must have the `api` scope, which grants complete read and write access to the API.
@@ -398,7 +613,30 @@ However, the GitLab for Jira Cloud app only uses this access to:
 
 Access through OAuth is only needed for the time a user configures the GitLab for Jira Cloud app. For more information, see [Access token expiration](../../integration/oauth_provider.md#access-token-expiration).
 
-## Using a reverse proxy
+### Private Forge app hosting
+
+When you [install the app manually](#install-the-gitlab-for-jira-cloud-app-manually),
+you publish a private copy of the [GitLab for Jira Cloud Forge app](https://gitlab.com/gitlab-org/gitlab-jira-forge)
+under your own Atlassian developer account.
+
+- Atlassian hosts only the app manifest on the Forge platform.
+  The app does not run code on the Forge platform.
+  The manifest declares Connect modules that point at your instance,
+  so Jira sends requests to your instance and your instance sends development data to Jira.
+- GitLab.com is not involved and does not know that your instance has installed the app.
+- Your Atlassian developer account owns the app registration.
+  The install script stores the app ID in `.env.self-managed`.
+  You need the app ID to update the app.
+  Back up `.env.self-managed` as described in [Publish a private Forge app](#publish-a-private-forge-app).
+  If you lose the developer account, you must register a new app,
+  and every Jira site must install the new app.
+  A new app starts with no group links and no synced data.
+  Protect the developer account and the Atlassian API token as you would protect other credentials.
+- You control updates.
+  GitLab publishes changes to the Forge app repository,
+  and you decide when to [update the manually installed app](#update-the-manually-installed-app).
+
+## Use a reverse proxy
 
 You should avoid using a reverse proxy in front of your GitLab Self-Managed instance if possible.
 Instead, consider using a public IP address and securing the domain with a firewall.
@@ -411,18 +649,47 @@ that cannot be accessed directly from the internet, keep the following in mind:
 - When you [install the GitLab for Jira Cloud app manually](#install-the-gitlab-for-jira-cloud-app-manually),
   use the reverse proxy FQDN for **Redirect URI** to [set up OAuth authentication](#set-up-oauth-authentication).
 - The reverse proxy must meet the prerequisites for your installation method:
-  - [Prerequisites for connecting the GitLab for Jira Cloud app](#prerequisites).
+  - [Prerequisites for installing the GitLab for Jira Cloud app from the Atlassian Marketplace](#prerequisites).
   - [Prerequisites for installing the GitLab for Jira Cloud app manually](#prerequisites-1).
 - The [Jira development panel](../../integration/jira/development_panel.md) might link
   to the internal GitLab FQDN or GitLab.com instead of the reverse proxy FQDN.
   For more information, see [issue 434085](https://gitlab.com/gitlab-org/gitlab/-/issues/434085).
-- To secure the reverse proxy on the public internet, allow inbound traffic from
-  [Atlassian IP addresses](https://support.atlassian.com/organization-administration/docs/ip-addresses-and-domains-for-atlassian-cloud-products/#Outgoing-Connections) only.
-- If you use a rewrite or subfilter with your proxy, ensure the proxy
+- To secure the reverse proxy on the public internet, allow inbound traffic only from the sources
+  that the [connectivity requirements](#connectivity-requirements) list for your installation method.
+- If you use a `rewrite` or `sub_filter` directive with your proxy, ensure the proxy
   does not rewrite or replace the `gitlab-jira-connect-${host}` app key.
   Otherwise, you might get a [`Failed to link group`](jira_cloud_app_troubleshooting.md#error-failed-to-link-group) error.
+- The reverse proxy must forward the `/-/jira_connect/*` path unchanged.
+  Each JWT from Jira includes a query string hash (`qsh`) of the request method, path, and query string.
+  If the proxy changes any of these, GitLab rejects the request with a `401` or `403` error.
 - When you select [**Create branch**](https://support.atlassian.com/jira-software-cloud/docs/view-development-information-for-an-issue/#Create-feature-branches) in the Jira development panel,
   you are redirected to the reverse proxy FQDN rather than the internal GitLab FQDN.
+
+### Instance paths for the Atlassian Marketplace listing
+
+When you [install the GitLab for Jira Cloud app from the Atlassian Marketplace](#install-the-gitlab-for-jira-cloud-app-from-the-atlassian-marketplace),
+the app uses the following paths on your instance.
+
+The list is not a supported allowlist.
+If the reverse proxy forwards only these paths, the app might stop working after an upgrade.
+
+| Path | From | Purpose |
+|------|------|---------|
+| `POST /-/jira_connect/events/installed` | GitLab.com | Forward the install event from Jira. |
+| `POST /-/jira_connect/events/uninstalled` | GitLab.com | Forward the uninstall event from Jira. |
+| `GET /-/jira_connect/oauth_application_id` | Jira users | Get the OAuth application ID before sign-in. |
+| `/oauth/authorize` and `/oauth/token` | Jira users | Authorize the app with OAuth. |
+| `/users/sign_in` and the paths of your sign-in provider, such as `/users/auth/*` | Jira users | Sign in to GitLab. |
+| `GET /api/v4/user` and `GET /api/v4/groups` | Jira users | Get the authenticated user and the groups to link. |
+| `POST /api/v4/integrations/jira_connect/subscriptions` | Jira users | Link a group. |
+| `GET /-/jira_connect/subscriptions.json` | Jira users | List linked groups. |
+| `DELETE /-/jira_connect/subscriptions/<id>` | Jira users | Unlink a group. |
+| `GET /-/jira_connect/branches/new`, `/api/graphql`, and `/assets/*` | Jira users | Create a branch from Jira. |
+| Project pages | Jira users | Open links from the Jira development panel. |
+
+The reverse proxy must also forward `OPTIONS` requests for `/oauth/token`, `/api/v4/*`,
+`/-/jira_connect/oauth_application_id`, `/-/jira_connect/subscriptions.json`, and `/-/jira_connect/subscriptions/<id>`.
+Before the app calls these paths from Jira, the browser sends an `OPTIONS` preflight request.
 
 ### External NGINX
 

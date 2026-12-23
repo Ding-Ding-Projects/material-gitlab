@@ -8,7 +8,7 @@ RSpec.describe Gitlab::ImportExport::Json::NdjsonWriter, feature_category: :impo
   let(:path) { "#{Dir.tmpdir}/ndjson_writer_spec/tree" }
   let(:exportable_path) { 'projects' }
 
-  subject { described_class.new(path) }
+  subject(:writer) { described_class.new(path) }
 
   after do
     FileUtils.rm_rf(path)
@@ -17,7 +17,7 @@ RSpec.describe Gitlab::ImportExport::Json::NdjsonWriter, feature_category: :impo
   describe "#write_attributes" do
     it "writes correct json to root" do
       expected_hash = { "key" => "value_1", "key_1" => "value_2" }
-      subject.write_attributes(exportable_path, expected_hash)
+      writer.write_attributes(exportable_path, expected_hash)
 
       expect(consume_attributes(path, exportable_path)).to eq(expected_hash)
     end
@@ -28,7 +28,7 @@ RSpec.describe Gitlab::ImportExport::Json::NdjsonWriter, feature_category: :impo
       it "appends json in correct file" do
         relation = "relation"
         value =  { "key" => "value_1", "key_1" => "value_1" }
-        subject.write_relation(exportable_path, relation, value)
+        writer.write_relation(exportable_path, relation, value)
 
         expect(consume_relations(path, exportable_path, relation)).to eq([value])
       end
@@ -39,9 +39,9 @@ RSpec.describe Gitlab::ImportExport::Json::NdjsonWriter, feature_category: :impo
         values = [{ "key" => "value_1", "key_1" => "value_1" }, { "key" => "value_2", "key_1" => "value_2" }]
         relation = "relation"
         file_path = File.join(path, exportable_path, "#{relation}.ndjson")
-        subject.write_relation(exportable_path, relation, values[0])
+        writer.write_relation(exportable_path, relation, values[0])
 
-        expect { subject.write_relation(exportable_path, relation, values[1]) }.not_to raise_exception
+        expect { writer.write_relation(exportable_path, relation, values[1]) }.not_to raise_exception
 
         file_data = File.read(file_path)
 
@@ -56,9 +56,9 @@ RSpec.describe Gitlab::ImportExport::Json::NdjsonWriter, feature_category: :impo
       values =  [{ "key" => "value_1", "key_1" => "value_1" }, { "key" => "value_2", "key_1" => "value_2" }]
       relations = %w[relation1 relation2]
       relations.each do |relation|
-        subject.write_relation_array(exportable_path, relation, values.to_enum)
+        writer.write_relation_array(exportable_path, relation, values.to_enum)
       end
-      subject.close
+      writer.close
 
       relations.each do |relation|
         expect(consume_relations(path, exportable_path, relation)).to eq(values)

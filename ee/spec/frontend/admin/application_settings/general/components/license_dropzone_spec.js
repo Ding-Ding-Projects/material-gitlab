@@ -36,30 +36,44 @@ describe('Upload dropzone component', () => {
     createComponent();
   });
 
-  it('displays an error when upload-dropzone emits an error', async () => {
-    findUploadDropzone().vm.$emit('error');
+  describe('when upload-dropzone emits an error', () => {
+    beforeEach(async () => {
+      findUploadDropzone().vm.$emit('error');
 
-    await nextTick();
-    expect(createAlert).toHaveBeenCalledWith({ message: FILE_UPLOAD_ERROR_MESSAGE });
+      await nextTick();
+    });
+
+    it('displays an error', () => {
+      expect(createAlert).toHaveBeenCalledWith({ message: FILE_UPLOAD_ERROR_MESSAGE });
+    });
   });
 
-  it('displays filename when the file is set in upload-dropzone', async () => {
-    const uploadDropzone = findUploadDropzone();
-    uploadDropzone.vm.$emit('change', { name: 'test-license.txt' });
+  describe('when the file is set in upload-dropzone', () => {
+    beforeEach(async () => {
+      const uploadDropzone = findUploadDropzone();
+      uploadDropzone.vm.$emit('change', { name: 'test-license.txt' });
 
-    await nextTick();
-    expect(wrapper.text()).toEqual(expect.stringContaining('test-license.txt'));
+      await nextTick();
+    });
+
+    it('displays filename', () => {
+      expect(wrapper.text()).toEqual(expect.stringContaining('test-license.txt'));
+    });
   });
 
-  it('properly resets filename when the file was unset by the upload-dropzone', async () => {
-    const uploadDropzone = findUploadDropzone();
-    uploadDropzone.vm.$emit('change', { name: 'test-license.txt' });
-    await nextTick();
+  describe('when the file was unset by the upload-dropzone', () => {
+    beforeEach(async () => {
+      const uploadDropzone = findUploadDropzone();
+      uploadDropzone.vm.$emit('change', { name: 'test-license.txt' });
+      await nextTick();
 
-    uploadDropzone.vm.$emit('change', null);
-    await nextTick();
+      uploadDropzone.vm.$emit('change', null);
+      await nextTick();
+    });
 
-    expect(wrapper.text()).not.toEqual(expect.stringContaining('test-license.txt'));
+    it('properly resets filename', () => {
+      expect(wrapper.text()).not.toEqual(expect.stringContaining('test-license.txt'));
+    });
   });
 
   describe('allows only license file types for the dropzone', () => {

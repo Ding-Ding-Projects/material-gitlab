@@ -126,12 +126,19 @@ describe('expandLinesAdapter', () => {
     );
   });
 
-  it('stops propagation of focusin event when focusing inserted line', async () => {
-    getLines.mockResolvedValueOnce(createLinesResponse());
-    const focusinHandler = jest.fn();
-    getDiffElement().addEventListener('focusin', focusinHandler);
-    await click('down');
-    expect(focusinHandler).not.toHaveBeenCalled();
+  describe('when focusing inserted line', () => {
+    let focusinHandler;
+
+    beforeEach(async () => {
+      getLines.mockResolvedValueOnce(createLinesResponse());
+      focusinHandler = jest.fn();
+      getDiffElement().addEventListener('focusin', focusinHandler);
+      await click('down');
+    });
+
+    it('stops propagation of focusin event', () => {
+      expect(focusinHandler).not.toHaveBeenCalled();
+    });
   });
 
   it('prevents expansion while processing another expansion', () => {

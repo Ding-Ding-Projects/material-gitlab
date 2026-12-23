@@ -119,6 +119,23 @@ RSpec.describe 'Project.value_streams', feature_category: :value_stream_manageme
       expect(graphql_data).to eq(expected_value_stream)
     end
 
+    describe 'granular token authorization' do
+      let(:boundary_object) { project }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }, variables: variables) }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_cycle_analytics, :read_project]
+
+      it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+        let(:parent_data_path) { %i[project] }
+        let(:field_data_path) { %i[project value_streams] }
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_cycle_analytics, :read_project] do
+        let(:skipped_data_path) { %i[project value_streams nodes stages name] }
+      end
+    end
+
     context 'when specifying the value stream id argument' do
       let(:variables) { { fullPath: project.full_path } }
 
@@ -246,6 +263,117 @@ RSpec.describe 'Project.value_streams', feature_category: :value_stream_manageme
                 'value' => 4.hours.seconds.to_i
               }
             })
+          end
+
+          context 'when requesting metrics for more stages than the per-request limit' do
+            let(:stages_with_metrics) do
+              <<~FIELDS
+                nodes {
+                  stages {
+                    metrics(timeframe: { start: $from, end: $to }) {
+                      count {
+                        value
+                      }
+                    }
+                  }
+                }
+              FIELDS
+            end
+
+            let(:query) do
+              <<~QUERY
+                query($fullPath: ID!, $from: Date!, $to: Date!) {
+                  project(fullPath: $fullPath) {
+                    first: valueStreams { #{stages_with_metrics} }
+                    second: valueStreams { #{stages_with_metrics} }
+                    third: valueStreams { #{stages_with_metrics} }
+                  }
+                }
+              QUERY
+            end
+
+            it 'returns a limit error' do
+              expect_graphql_errors_to_include(
+                '"metrics" field can be requested only for 15 ValueStreamStage(s) at a time.'
+              )
+            end
+
+            context 'when the vsa_stage_metrics_validate_timeframe feature flag is disabled' do
+              before do
+                stub_feature_flags(vsa_stage_metrics_validate_timeframe: false)
+                post_graphql(query, current_user: user, variables: variables)
+              end
+
+              it 'returns metrics for every stage' do
+                expect_graphql_errors_to_be_empty
+                expect(graphql_data_at(:project, :third, :nodes, 0, :stages).size).to eq(6)
+              end
+            end
+          end
+
+          context 'when the timeframe is longer than 180 days' do
+            let(:variables) do
+              {
+                fullPath: project.full_path,
+                stageId: stage_id,
+                from: '2024-01-01',
+                to: '2024-06-30'
+              }
+            end
+
+            it 'returns an argument error' do
+              expect(graphql_data_at(:project, :value_streams, :nodes, 0, :stages, 0, :metrics)).to be_nil
+              expect_graphql_errors_to_include('The given date range is larger than 180 days')
+            end
+
+            context 'when the vsa_stage_metrics_validate_timeframe feature flag is disabled' do
+              before do
+                stub_feature_flags(vsa_stage_metrics_validate_timeframe: false)
+                post_graphql(query, current_user: user, variables: variables)
+              end
+
+              it 'returns aggregated metrics' do
+                expect_graphql_errors_to_be_empty
+                expect(graphql_data_at(:project, :value_streams, :nodes, 0, :stages, 0, :metrics, :count))
+                  .to eq({ 'value' => 3 })
+              end
+            end
+          end
+
+          context 'when the timeframe is exactly 180 days' do
+            let(:variables) do
+              {
+                fullPath: project.full_path,
+                stageId: stage_id,
+                from: '2024-01-01',
+                to: '2024-06-29'
+              }
+            end
+
+            it 'returns aggregated metrics' do
+              expect_graphql_errors_to_be_empty
+              expect(graphql_data_at(:project, :value_streams, :nodes, 0, :stages, 0, :metrics, :count))
+                .to eq({ 'value' => 3 })
+            end
+          end
+
+          context 'when an anonymous user queries a public project' do
+            let_it_be(:project) { create(:project, :public) }
+            let(:user) { nil }
+
+            let(:variables) do
+              {
+                fullPath: project.full_path,
+                stageId: stage_id,
+                from: '2016-01-01',
+                to: '2026-10-23'
+              }
+            end
+
+            it 'returns an argument error' do
+              expect(graphql_data_at(:project, :value_streams, :nodes, 0, :stages, 0, :metrics)).to be_nil
+              expect_graphql_errors_to_include('The given date range is larger than 180 days')
+            end
           end
 
           context 'when user has no access' do

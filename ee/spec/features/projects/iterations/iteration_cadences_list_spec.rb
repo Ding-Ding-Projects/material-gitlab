@@ -19,25 +19,28 @@ RSpec.describe 'User views project iteration cadences', :js, feature_category: :
   end
 
   context 'as authorized user' do
-    before do
+    before_all do
       group.add_developer(user)
+    end
+
+    before do
       sign_in(user)
       visit project_iteration_cadences_path(project)
     end
 
     it 'shows read-only iteration cadences', :aggregate_failures do
       expect(page).to have_title('Iteration cadences')
-      expect(page).to have_content(cadence.title)
-      expect(page).to have_content(other_cadence.title)
-      expect(page).not_to have_content(iteration_period(iteration_in_cadence, use_thin_space: false))
-      expect(page).not_to have_content(iteration_period(iteration_in_other_cadence, use_thin_space: false))
+      expect(page).to have_text(cadence.title)
+      expect(page).to have_text(other_cadence.title)
+      expect(page).to have_no_text(iteration_period(iteration_in_cadence, use_thin_space: false))
+      expect(page).to have_no_text(iteration_period(iteration_in_other_cadence, use_thin_space: false))
 
       click_button cadence.title
 
-      expect(page).to have_content(iteration_period(iteration_in_cadence, use_thin_space: false))
-      expect(page).not_to have_content(iteration_period(iteration_in_other_cadence, use_thin_space: false))
-      expect(page).not_to have_content(iteration_period(closed_iteration_in_cadence, use_thin_space: false))
-      expect(page).not_to have_link('New iteration cadence')
+      expect(page).to have_text(iteration_period(iteration_in_cadence, use_thin_space: false))
+      expect(page).to have_no_text(iteration_period(iteration_in_other_cadence, use_thin_space: false))
+      expect(page).to have_no_text(iteration_period(closed_iteration_in_cadence, use_thin_space: false))
+      expect(page).to have_no_link('New iteration cadence')
     end
   end
 end

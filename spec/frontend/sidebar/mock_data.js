@@ -29,11 +29,6 @@ export const mockUser1 = createMockUser({
   compositeIdentityEnforced: false,
 });
 
-export const mockUserWithType1 = {
-  ...mockUser1,
-  type: userTypes.human,
-};
-
 export const mockUser2 = createMockUser({
   id: 'gid://gitlab/User/5',
   avatarUrl: '/avatar2',
@@ -70,12 +65,12 @@ export const mockDisabledUser = createMockUser({
   compositeIdentityEnforced: true,
 });
 
-export const mockUserWithType2 = {
+const mockUserWithType2 = {
   ...mockUser2,
   type: userTypes.human,
 };
 
-export const placeholderAuthor = {
+const placeholderAuthor = {
   id: 'some-placeholder-user',
   type: userTypes.placeholder,
   avatarUrl: '/avatar',
@@ -397,7 +392,7 @@ export const epicParticipantsResponse = () => ({
                 'https://www.gravatar.com/avatar/a95e5b71488f4b9d69ce5ff58bfd28d6?s=80\u0026d=identicon',
               name: 'Jacki Kub',
               username: 'francina.skiles',
-              webUrl: '/franc',
+              webUrl: 'http://test.host/franc',
               webPath: '/franc',
             },
           ],
@@ -921,6 +916,20 @@ export const participantsQueryResponse = {
   },
 };
 
+export const mrAssignee = {
+  __typename: 'UserCore',
+  id: 'gid://gitlab/User/2',
+  avatarUrl: '/avatar',
+  name: 'Jacki Kub',
+  username: 'francina.skiles',
+  webUrl: '/franc',
+  webPath: '/franc',
+  status: null,
+  type: userTypes.human,
+  compositeIdentityEnforced: false,
+  mergeRequestInteraction: { canMerge: false },
+};
+
 export const mrAssigneesQueryResponse = {
   data: {
     namespace: {
@@ -931,7 +940,8 @@ export const mrAssigneesQueryResponse = {
         id: 'gid://gitlab/MergeRequest/1',
         iid: '1',
         author: {
-          id: '1',
+          __typename: 'UserCore',
+          id: 'gid://gitlab/User/1',
           avatarUrl: '/avatar',
           name: 'root',
           username: 'root',
@@ -945,7 +955,15 @@ export const mrAssigneesQueryResponse = {
           },
         },
         assignees: {
-          nodes: [],
+          nodes: [
+            mrAssignee,
+            {
+              ...placeholderAuthor,
+              __typename: 'UserCore',
+              compositeIdentityEnforced: false,
+              mergeRequestInteraction: { canMerge: false },
+            },
+          ],
         },
         userPermissions: {
           canMerge: true,
@@ -970,7 +988,7 @@ export const mockMilestone1 = {
   __typename: 'Milestone',
   id: 'gid://gitlab/Milestone/1',
   title: 'Foobar Milestone',
-  webUrl: 'http://gdk.test:3000/groups/gitlab-org/-/milestones/1',
+  webPath: '/groups/gitlab-org/-/milestones/1',
   state: 'active',
   expired: false,
   dueDate: '2030-09-09',
@@ -980,7 +998,7 @@ export const mockMilestone2 = {
   __typename: 'Milestone',
   id: 'gid://gitlab/Milestone/2',
   title: 'Awesome Milestone',
-  webUrl: 'http://gdk.test:3000/groups/gitlab-org/-/milestones/2',
+  webPath: '/groups/gitlab-org/-/milestones/2',
   state: 'active',
   expired: false,
   dueDate: '2030-09-09',

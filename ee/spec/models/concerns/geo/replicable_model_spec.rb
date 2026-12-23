@@ -52,24 +52,23 @@ RSpec.describe Geo::ReplicableModel, feature_category: :geo_replication do
 
       before do
         expect_next_instance_of(Geo::DummyReplicator) do |instance|
-          expect(instance).to receive(:geo_handle_after_create).and_raise(error)
+          allow(instance).to receive(:geo_handle_after_create).and_raise(error)
         end
       end
 
-      it 'saves the model' do
+      it 'saves the model', :aggregate_failures do
         expect { subject.save! }.to change { DummyModel.count }.by(1)
+        expect(subject.replicator).to have_received(:geo_handle_after_create)
       end
     end
 
     context 'when the replicator does not respond to geo_handle_after_create' do
-      before do
+      it 'saves the model' do
         allow_next_instance_of(Geo::DummyReplicator) do |instance|
           allow(instance).to receive(:respond_to?).with(:geo_handle_after_create).and_return(false)
           expect(instance).not_to receive(:geo_handle_after_create)
         end
-      end
 
-      it 'saves the model' do
         expect { subject.save! }.to change { DummyModel.count }.by(1)
       end
     end
@@ -81,7 +80,7 @@ RSpec.describe Geo::ReplicableModel, feature_category: :geo_replication do
 
       before do
         expect_next_instance_of(Geo::DummyReplicator) do |instance|
-          expect(instance).to receive(:geo_handle_after_destroy).and_raise(error)
+          allow(instance).to receive(:geo_handle_after_destroy).and_raise(error)
         end
       end
 
@@ -89,7 +88,83 @@ RSpec.describe Geo::ReplicableModel, feature_category: :geo_replication do
         subject.save!
 
         expect { subject.destroy! }.to change { DummyModel.count }.by(-1)
+        expect(subject.replicator).to have_received(:geo_handle_after_destroy)
       end
+    end
+
+    context 'when the replicator publishes the deleted event' do
+      before do
+        subject.save!
+        allow(subject.replicator).to receive(:geo_handle_after_destroy)
+      end
+
+      it 'publishes it inside the destroy transaction when geo_events is in the same database' do
+        DummyModel.transaction do
+          subject.destroy!
+
+          expect(subject.replicator).to have_received(:geo_handle_after_destroy).once
+        end
+      end
+
+      context 'when geo_events is in another database' do
+        before do
+          stub_current_geo_node(primary_node)
+          allow(subject).to receive(:geo_events_in_another_database?).and_return(true)
+        end
+
+        it 'publishes it after the commit with the params read before it', :aggregate_failures do
+          DummyModel.transaction do
+            subject.destroy!
+
+            expect(subject.replicator).not_to have_received(:geo_handle_after_destroy)
+          end
+
+          expect(subject.replicator).to have_received(:geo_handle_after_destroy)
+            .with(hash_including('model_record_id' => subject.id)).once
+        end
+
+        it 'does not publish it when the destroy is rolled back' do
+          DummyModel.transaction do
+            subject.destroy!
+
+            raise ActiveRecord::Rollback
+          end
+
+          expect(subject.replicator).not_to have_received(:geo_handle_after_destroy)
+        end
+      end
+    end
+  end
+
+  describe '#geo_destroy_event!' do
+    it 'logs an error when the replicator raises' do
+      error = StandardError.new('testing error')
+      allow(subject.replicator).to receive(:geo_handle_after_destroy).and_raise(error)
+
+      expect(subject).to receive(:log_error).with('Geo replicator after_destroy failed', error)
+
+      subject.geo_destroy_event!
+    end
+
+    it 'does nothing when the replicator does not respond to geo_handle_after_destroy' do
+      allow(subject.replicator).to receive(:respond_to?).and_call_original
+      allow(subject.replicator).to receive(:respond_to?).with(:geo_handle_after_destroy).and_return(false)
+
+      expect(subject.replicator).not_to receive(:geo_handle_after_destroy)
+
+      subject.geo_destroy_event!
+    end
+  end
+
+  describe '#geo_capture_deleted_params!' do
+    it 'logs an error when the replicator cannot read the deleted params' do
+      stub_current_geo_node(primary_node)
+      error = StandardError.new('testing error')
+      allow(subject.replicator).to receive(:deleted_params).and_raise(error)
+
+      expect(subject).to receive(:log_error).with('Geo replicator could not read deleted params', error)
+
+      subject.geo_capture_deleted_params!
     end
   end
 

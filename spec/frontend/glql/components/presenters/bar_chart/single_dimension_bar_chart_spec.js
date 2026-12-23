@@ -1,8 +1,35 @@
-import { GlBarChart } from '@gitlab/ui/src/charts';
+import { GlBarChart, GlChartSeriesLabel } from '@gitlab/ui/src/charts';
+import {
+  GL_COLOR_DATA_BLUE_50,
+  GL_COLOR_DATA_BLUE_400,
+  GL_COLOR_DATA_BLUE_500,
+  GL_COLOR_DATA_BLUE_900,
+} from '@gitlab/ui/src/tokens/build/js/tokens';
+import { nextTick } from 'vue';
 import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import {
+  getSystemColorScheme,
+  listenSystemColorSchemeChange,
+  removeListenerSystemColorSchemeChange,
+} from '~/lib/utils/css_utils';
+import {
+  CHART_STYLE_MODERN,
+  CHART_STYLER_INJECTION_KEY,
+  createStyler,
+} from '~/explore/analytics_dashboards/components/visualizations/chart_styles';
 import SingleDimensionBarChart from '~/glql/components/presenters/bar_chart/single_dimension_bar_chart.vue';
-import { barCategoryAxisOptions } from '~/glql/components/presenters/bar_chart/bar_chart_options';
+import {
+  barCategoryAxisOptions,
+  barChartHeightFor,
+} from '~/glql/components/presenters/bar_chart/bar_chart_options';
 import { chartTooltipStub } from '../../../chart_helpers';
+
+jest.mock('~/lib/utils/css_utils', () => ({
+  ...jest.requireActual('~/lib/utils/css_utils'),
+  getSystemColorScheme: jest.fn(() => 'gl-light'),
+  listenSystemColorSchemeChange: jest.fn(),
+  removeListenerSystemColorSchemeChange: jest.fn(),
+}));
 
 const DIMENSION = { key: 'language', label: 'Language', name: 'language', type: 'dimension' };
 const CREATED = {
@@ -49,8 +76,9 @@ const DATA = {
 describe('SingleDimensionBarChart', () => {
   let wrapper;
 
-  const createComponent = (props = {}) => {
+  const createComponent = (props = {}, provide = {}) => {
     wrapper = shallowMountExtended(SingleDimensionBarChart, {
+      provide,
       propsData: {
         data: DATA,
         dimension: DIMENSION,
@@ -77,12 +105,76 @@ describe('SingleDimensionBarChart', () => {
       expect(findChart().props('yAxisTitle')).toBe('Language');
     });
 
+    it('sizes the chart from its row count', () => {
+      expect(findChart().props('height')).toBe(barChartHeightFor(2));
+    });
+
+    it('keeps the classic key and applies only the presenter options', () => {
+      expect(findChart().vm.$.vnode.key).toBe('classic');
+      expect(findChart().props('option')).toEqual({
+        grid: { left: 85 },
+        xAxis: { axisLabel: { formatter: expect.any(Function) } },
+        yAxis: {
+          nameGap: 65,
+          axisLabel: { formatter: expect.any(Function), width: 49, overflow: 'truncate' },
+        },
+      });
+    });
+
     it('passes reversed [value, dimension] tuples keyed by metric label', () => {
       expect(findChart().props('data')).toEqual({
         'Total count': [
           [21, 'ruby'],
           [14, 'python'],
         ],
+      });
+    });
+  });
+
+  describe('with the modern theme', () => {
+    const provideModern = () => ({
+      [CHART_STYLER_INJECTION_KEY]: createStyler(CHART_STYLE_MODERN),
+    });
+
+    it('keys the chart by the series and merges the themed axes beneath the presenter formatters', () => {
+      createComponent({ shareLabels: true }, provideModern());
+
+      expect(findChart().vm.$.vnode.key).toBe('["Total count"]');
+      const { xAxis, yAxis } = findChart().props('option');
+      expect(xAxis.splitLine.lineStyle.opacity).toBe(0.5);
+      expect(xAxis.axisLabel.formatter(2500000)).toBe('2.5M');
+      expect(yAxis.axisPointer.type).toBe('shadow');
+      expect(yAxis.axisLabel.formatter('ruby')).toBe('ruby · 21 · 60%');
+    });
+
+    describe.each`
+      scheme        | bottom                    | top
+      ${'gl-light'} | ${GL_COLOR_DATA_BLUE_500} | ${GL_COLOR_DATA_BLUE_900}
+      ${'gl-dark'}  | ${GL_COLOR_DATA_BLUE_400} | ${GL_COLOR_DATA_BLUE_50}
+    `('with category colors in $scheme', ({ scheme, bottom, top }) => {
+      beforeEach(() => {
+        getSystemColorScheme.mockReturnValue(scheme);
+        createComponent({ colorBy: 'category' }, provideModern());
+      });
+
+      afterEach(() => {
+        getSystemColorScheme.mockReturnValue('gl-light');
+      });
+
+      it('uses each category shade at the rounded end of its gradient without changing the tuples', () => {
+        const points = findChart().props('data')['Total count'];
+        expect(points.map(({ value }) => value)).toEqual([
+          [21, 'ruby'],
+          [14, 'python'],
+        ]);
+        expect(points.map(({ itemStyle }) => itemStyle.color.colorStops[1].color)).toEqual([
+          bottom,
+          top,
+        ]);
+        expect(points.map(({ itemStyle }) => itemStyle.borderRadius)).toEqual([
+          [0, 8, 8, 0],
+          [0, 8, 8, 0],
+        ]);
       });
     });
   });
@@ -179,6 +271,10 @@ describe('SingleDimensionBarChart', () => {
         ],
       });
     });
+
+    it('adds half a row band per extra tiled bar', () => {
+      expect(findChart().props('height')).toBe(barChartHeightFor(2, { barsPerRow: 2 }));
+    });
   });
 
   describe('with stacked=true', () => {
@@ -188,6 +284,10 @@ describe('SingleDimensionBarChart', () => {
 
     it('renders GlBarChart in stacked presentation', () => {
       expect(findChart().props('presentation')).toBe('stacked');
+    });
+
+    it('sizes the chart by row rather than by bar', () => {
+      expect(findChart().props('height')).toBe(barChartHeightFor(2));
     });
   });
 
@@ -200,28 +300,40 @@ describe('SingleDimensionBarChart', () => {
       expect(xAxisOption().axisLabel.formatter(2500000)).toBe('2.5M');
     });
 
-    it('formats the x-axis as a compact duration when the metric is a quantile', () => {
-      createComponent({
-        metrics: [DURATION_QUANTILE],
-        data: { nodes: [{ language: 'ruby', durationQuantile: 10000 }] },
+    describe('when the metric is a quantile', () => {
+      beforeEach(() => {
+        createComponent({
+          metrics: [DURATION_QUANTILE],
+          data: { nodes: [{ language: 'ruby', durationQuantile: 10000 }] },
+        });
       });
 
-      expect(xAxisOption().axisLabel.formatter(10000)).toBe('2.8h');
+      it('formats the x-axis as a compact duration', () => {
+        expect(xAxisOption().axisLabel.formatter(10000)).toBe('2.8h');
+      });
     });
 
-    it('formats the x-axis as a percentage when the metric is a rate', () => {
-      createComponent({
-        metrics: [ACCEPTANCE_RATE],
-        data: { nodes: [{ language: 'ruby', acceptanceRate: 0.5 }] },
+    describe('when the metric is a rate', () => {
+      beforeEach(() => {
+        createComponent({
+          metrics: [ACCEPTANCE_RATE],
+          data: { nodes: [{ language: 'ruby', acceptanceRate: 0.5 }] },
+        });
       });
 
-      expect(xAxisOption().axisLabel.formatter(0.42)).toBe('42%');
+      it('formats the x-axis as a percentage', () => {
+        expect(xAxisOption().axisLabel.formatter(0.42)).toBe('42%');
+      });
     });
 
-    it('omits the x-axis formatter override when metrics have mixed units', () => {
-      createComponent({ metrics: [TOTAL_COUNT, ACCEPTANCE_RATE] });
+    describe('when metrics have mixed units', () => {
+      beforeEach(() => {
+        createComponent({ metrics: [TOTAL_COUNT, ACCEPTANCE_RATE] });
+      });
 
-      expect(findChart().props('option').xAxis).toBeUndefined();
+      it('omits the x-axis formatter override', () => {
+        expect(findChart().props('option').xAxis).toBeUndefined();
+      });
     });
   });
 
@@ -281,29 +393,235 @@ describe('SingleDimensionBarChart', () => {
     });
   });
 
+  describe('with shareLabels=true', () => {
+    const yAxisFormatter = () => findChart().props('option').yAxis.axisLabel.formatter;
+
+    it('appends the value and its share of the total to each category label', () => {
+      createComponent({ shareLabels: true });
+
+      expect(yAxisFormatter()('ruby')).toBe('ruby · 21 · 60%');
+      expect(yAxisFormatter()('python')).toBe('python · 14 · 40%');
+    });
+
+    it('formats the count with thousands separators', () => {
+      createComponent({
+        shareLabels: true,
+        data: {
+          nodes: [
+            { language: 'ruby', totalCount: 1555 },
+            { language: 'python', totalCount: 500 },
+          ],
+        },
+      });
+
+      expect(yAxisFormatter()('ruby')).toBe('ruby · 1,555 · 75.7%');
+    });
+
+    it('sizes the label gutter from the composite labels', () => {
+      createComponent({ shareLabels: true });
+
+      const { yAxis } = barCategoryAxisOptions(['ruby · 21 · 60%', 'python · 14 · 40%'], {
+        shareLabels: true,
+      });
+
+      expect(findChart().props('option').yAxis.axisLabel.width).toBe(yAxis.axisLabel.width);
+    });
+
+    it('widens the gutter cap so a long share label is not cut off', () => {
+      createComponent({
+        shareLabels: true,
+        data: { nodes: [{ language: 'a-very-long-language-name', totalCount: 1555 }] },
+      });
+
+      expect(findChart().props('option').yAxis.axisLabel.width).toBe(240);
+    });
+
+    it('keeps plain labels for a metric that is not a count', () => {
+      createComponent({ shareLabels: true, metrics: [ACCEPTANCE_RATE] });
+
+      expect(yAxisFormatter()('ruby')).toBe('ruby');
+    });
+
+    it('keeps plain labels with more than one metric', () => {
+      createComponent({ shareLabels: true, metrics: [TOTAL_COUNT, ACCEPTANCE_RATE] });
+
+      expect(yAxisFormatter()('ruby')).toBe('ruby');
+    });
+  });
+
+  describe('with showAxisTitles=false', () => {
+    beforeEach(() => {
+      createComponent({ showAxisTitles: false });
+    });
+
+    it('passes empty axis titles', () => {
+      expect(findChart().props('xAxisTitle')).toBe('');
+      expect(findChart().props('yAxisTitle')).toBe('');
+    });
+
+    it('drops the axis title space from the grid', () => {
+      const { grid } = barCategoryAxisOptions(['ruby', 'python'], { axisTitle: false });
+
+      expect(findChart().props('option').grid).toEqual(grid);
+    });
+
+    it('sizes the chart without room for an axis title', () => {
+      expect(findChart().props('height')).toBe(barChartHeightFor(2, { axisTitle: false }));
+    });
+  });
+
+  describe('with colorBy=category', () => {
+    const styled = (color) => ({
+      itemStyle: { color, borderColor: color },
+      emphasis: { itemStyle: { color, borderColor: color } },
+    });
+
+    it('gives each bar its own solid shade and border, darkest at the top in light mode', () => {
+      createComponent({ colorBy: 'category' });
+
+      // ECharts draws the first row at the bottom, so the last row is the top one.
+      expect(findChart().props('data')).toEqual({
+        'Total count': [
+          { value: [21, 'ruby'], ...styled(GL_COLOR_DATA_BLUE_500) },
+          { value: [14, 'python'], ...styled(GL_COLOR_DATA_BLUE_900) },
+        ],
+      });
+    });
+
+    describe('in dark mode', () => {
+      beforeEach(() => {
+        getSystemColorScheme.mockReturnValue('gl-dark');
+        createComponent({ colorBy: 'category' });
+      });
+
+      afterEach(() => {
+        getSystemColorScheme.mockReturnValue('gl-light');
+      });
+
+      it('flips the scale so the top bar is the lightest', () => {
+        expect(findChart().props('data')).toEqual({
+          'Total count': [
+            { value: [21, 'ruby'], ...styled(GL_COLOR_DATA_BLUE_400) },
+            { value: [14, 'python'], ...styled(GL_COLOR_DATA_BLUE_50) },
+          ],
+        });
+      });
+    });
+
+    describe('when the system colour scheme changes', () => {
+      beforeEach(async () => {
+        createComponent({ colorBy: 'category' });
+
+        const [[onSchemeChange]] = listenSystemColorSchemeChange.mock.calls;
+        onSchemeChange('gl-dark');
+        await nextTick();
+      });
+
+      it('recolours the bars for the new scheme', () => {
+        expect(findChart().props('data')['Total count'][1]).toEqual({
+          value: [14, 'python'],
+          ...styled(GL_COLOR_DATA_BLUE_50),
+        });
+      });
+    });
+
+    describe('when destroyed', () => {
+      let onSchemeChange;
+
+      beforeEach(() => {
+        createComponent({ colorBy: 'category' });
+        [[onSchemeChange]] = listenSystemColorSchemeChange.mock.calls;
+        wrapper.destroy();
+      });
+
+      it('stops listening for scheme changes', () => {
+        expect(removeListenerSystemColorSchemeChange).toHaveBeenCalledWith(onSchemeChange);
+      });
+    });
+
+    it('still sizes the label gutter from the category labels', () => {
+      createComponent({ colorBy: 'category' });
+
+      const { yAxis } = barCategoryAxisOptions(['ruby', 'python']);
+
+      expect(findChart().props('option').yAxis.axisLabel.width).toBe(yAxis.axisLabel.width);
+    });
+
+    it('keeps plain tuples with more than one metric', () => {
+      createComponent({ colorBy: 'category', metrics: [TOTAL_COUNT, ACCEPTANCE_RATE] });
+
+      expect(findChart().props('data')['Total count']).toEqual([
+        [21, 'ruby'],
+        [14, 'python'],
+      ]);
+    });
+  });
+
   describe('rendered tooltip', () => {
-    // Stub the chart and render its `#tooltip-content` slot with fixed params,
-    // so we can assert on the resulting tooltip DOM rather than reaching into
-    // component internals.
-    const mountWithTooltip = ({ metrics, stacked = false, seriesData, data = DATA }) => {
+    // Stub the chart and render its tooltip slots with fixed params, so we can
+    // assert on the resulting tooltip DOM rather than reaching into component
+    // internals.
+    const mountWithTooltip = ({ seriesData, data = DATA, provide = {}, ...props }) => {
       const stub = chartTooltipStub({ seriesData });
       return mountExtended(SingleDimensionBarChart, {
-        propsData: { data, dimension: DIMENSION, metrics, stacked },
+        provide,
+        propsData: { data, dimension: DIMENSION, ...props },
         stubs: { GlBarChart: stub },
       });
     };
 
-    it('formats each series with its own unit when units differ across metrics', () => {
-      const w = mountWithTooltip({
-        metrics: [ACCEPTANCE_RATE, DURATION_QUANTILE],
-        seriesData: [
-          { seriesName: 'Acceptance rate', value: [0.819, 'ruby'], color: '#aaa' },
-          { seriesName: 'p95', value: [5252, 'ruby'], color: '#bbb' },
-        ],
+    describe.each([
+      ['gl-light', '#303470'],
+      ['gl-dark', '#e9ebff'],
+    ])('with modern category colors in %s', (scheme, expectedColor) => {
+      let w;
+
+      beforeEach(() => {
+        getSystemColorScheme.mockReturnValue(scheme);
+        w = mountWithTooltip({
+          colorBy: 'category',
+          metrics: [ACCEPTANCE_RATE],
+          provide: { [CHART_STYLER_INJECTION_KEY]: createStyler(CHART_STYLE_MODERN) },
+          seriesData: [
+            {
+              seriesName: 'Acceptance rate',
+              seriesIndex: 0,
+              dataIndex: 1,
+              value: [0.333, 'python'],
+              color: { type: 'linear' },
+              borderColor: 'var(--gl-background-color-default)',
+            },
+          ],
+        });
       });
 
-      expect(w.text()).toContain('81.9%');
-      expect(w.text()).toContain('1h 27m 32s');
+      afterEach(() => {
+        getSystemColorScheme.mockReturnValue('gl-light');
+      });
+
+      it('uses the hovered bar shade and preserves its formatted value', () => {
+        expect(w.findComponent(GlChartSeriesLabel).props('color')).toBe(expectedColor);
+        expect(w.text()).toContain('33.3%');
+      });
+    });
+
+    describe('when units differ across metrics', () => {
+      let w;
+
+      beforeEach(() => {
+        w = mountWithTooltip({
+          metrics: [ACCEPTANCE_RATE, DURATION_QUANTILE],
+          seriesData: [
+            { seriesName: 'Acceptance rate', value: [0.819, 'ruby'], color: '#aaa' },
+            { seriesName: 'p95', value: [5252, 'ruby'], color: '#bbb' },
+          ],
+        });
+      });
+
+      it('formats each series with its own unit', () => {
+        expect(w.text()).toContain('81.9%');
+        expect(w.text()).toContain('1h 27m 32s');
+      });
     });
 
     it('renders unknown series labels through identity (no unit mapping)', () => {
@@ -324,6 +642,54 @@ describe('SingleDimensionBarChart', () => {
       });
 
       expect(w.text()).toContain('1h 1m 1s');
+    });
+
+    describe('when shareLabels is on', () => {
+      let w;
+
+      beforeEach(() => {
+        w = mountWithTooltip({
+          shareLabels: true,
+          metrics: [TOTAL_COUNT],
+          seriesData: [{ seriesName: 'Total count', value: [21, 'ruby'], color: '#aaa' }],
+        });
+      });
+
+      // The body already lists the count, so the share suffix stays on the axis.
+      it('keeps the plain label in the title', () => {
+        expect(w.text()).toContain('ruby (Language)');
+        expect(w.text()).not.toContain('60%');
+      });
+    });
+
+    describe('when axis titles are hidden', () => {
+      let w;
+
+      beforeEach(() => {
+        w = mountWithTooltip({
+          showAxisTitles: false,
+          metrics: [TOTAL_COUNT],
+          seriesData: [{ seriesName: 'Total count', value: [21, 'ruby'], color: '#aaa' }],
+        });
+      });
+
+      it('still names the dimension in the title', () => {
+        expect(w.text()).toContain('ruby (Language)');
+      });
+    });
+  });
+
+  describe('accessible title', () => {
+    it('names the chart with the panel title inside a dashboard panel', () => {
+      createComponent({}, { getVisualizationTitle: () => 'Panel title' });
+
+      expect(findChart().attributes('accessible-title')).toBe('Panel title');
+    });
+
+    it('has no chart title outside a dashboard panel', () => {
+      createComponent();
+
+      expect(findChart().attributes('accessible-title')).toBe('');
     });
   });
 });

@@ -6,6 +6,8 @@ module Types
     graphql_name 'ProjectFeatureAccess'
     description 'Represents the access level required by the user to access a project feature'
 
+    authorize_granular_token parent_authorizes: :read_project
+
     field :integer_value, GraphQL::Types::Int, null: true,
       description: 'Integer representation of access level.',
       method: :to_i

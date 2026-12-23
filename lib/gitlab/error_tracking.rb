@@ -10,9 +10,23 @@ module Gitlab
       Acme::Client::Error::Timeout
       Acme::Client::Error::UnsupportedOperation
       ActiveRecord::ConnectionTimeoutError
+      Ci::PersistentRef::RefLockedError
+      Gitlab::Ci::Config::External::Context::HTTPTimeoutError
+      Gitlab::Ci::Config::External::Context::TimeoutError
+      Gitlab::Ci::Pipeline::Chain::Validate::External::InvalidResponseCode
+      Gitlab::Ci::Pipeline::Chain::Validate::External::RequestFailed
+      Gitlab::Config::Loader::Yaml::DataTooLargeError
       Gitlab::RequestContext::RequestDeadlineExceeded
       GRPC::DeadlineExceeded
       JIRA::HTTPError
+      Rack::Timeout::RequestTimeoutException
+    ].freeze
+
+    # Request timeout messages don't identify the endpoint, and rack-timeout
+    # adds per-request durations to them, so these are grouped by the endpoint
+    # that timed out instead of the message
+    FINGERPRINT_BY_CALLER_ID = %w[
+      Gitlab::RequestContext::RequestDeadlineExceeded
       Rack::Timeout::RequestTimeoutException
     ].freeze
 
@@ -221,7 +235,13 @@ module Gitlab
       def custom_fingerprinting(event, ex)
         return event unless CUSTOM_FINGERPRINTING.include?(ex.class.name)
 
-        event.fingerprint = [ex.class.name, ex.message]
+        event.fingerprint = [ex.class.name, fingerprint_detail(ex)]
+      end
+
+      def fingerprint_detail(ex)
+        return ex.message unless FINGERPRINT_BY_CALLER_ID.include?(ex.class.name)
+
+        Gitlab::ApplicationContext.current_context_attribute(:caller_id).presence || ex.message
       end
 
       def inject_context_for_exception(event, ex)

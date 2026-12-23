@@ -4,13 +4,13 @@ module Groups
   module Settings
     module GitlabCreditsDashboard
       class UsersController < Groups::ApplicationController
-        before_action :authorize_read_usage_quotas!
-        before_action :ensure_feature_available!
-        before_action do
-          push_frontend_feature_flag(:wallet_agnostic_credits_dashboard, @group)
-        end
+        include GitlabSubscriptions::OrganizationCreditsRedirect
 
-        feature_category :consumables_cost_management
+        before_action :authorize_read_usage_quotas!
+        before_action :redirect_organization_billed_group!
+        before_action :ensure_feature_available!
+
+        feature_category :usage_visibility
 
         def show
           @username = params.permit(:username)[:username]

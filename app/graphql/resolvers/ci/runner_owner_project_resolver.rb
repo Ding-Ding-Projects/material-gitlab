@@ -27,6 +27,7 @@ module Resolvers
       def preloads
         {
           full_path: [:route, { namespace: [:route] }],
+          web_path: [:route, { namespace: [:route] }],
           web_url: [:route, { namespace: [:route] }]
         }
       end

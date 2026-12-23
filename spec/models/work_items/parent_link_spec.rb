@@ -57,7 +57,7 @@ RSpec.describe WorkItems::ParentLink, feature_category: :portfolio_management do
           link = build(:parent_link, work_item_parent: task, work_item: issue)
 
           expect(link).not_to be_valid
-          expect(link.errors[:work_item]).to include("it's not allowed to add this type of parent item")
+          expect(link.errors[:work_item]).to include("Task items cannot have Issue items as children")
         end
       end
 
@@ -222,6 +222,60 @@ RSpec.describe WorkItems::ParentLink, feature_category: :portfolio_management do
 
         expect(result).to include(link1, link2)
       end
+    end
+
+    describe '.descendant_counts_by_type_and_state' do
+      let(:task_type_id) { task1.work_item_type_id }
+      let(:opened) { WorkItem.available_states[:opened] }
+      let(:closed) { WorkItem.available_states[:closed] }
+
+      let(:nested_task) { create(:work_item, :task, :closed, project: project) }
+
+      before do
+        # Tasks cannot have children, so skip validation to build a deeper tree.
+        build(:parent_link, work_item_parent: task1, work_item: nested_task).save!(validate: false)
+      end
+
+      it 'stops at a cycle without counting the parent as its own descendant' do
+        build(:parent_link, work_item_parent: nested_task, work_item: issue1).save!(validate: false)
+
+        expect(described_class.descendant_counts_by_type_and_state([issue1.id])).to eq(
+          issue1.id => { [task_type_id, opened] => 1, [task_type_id, closed] => 1 }
+        )
+      end
+
+      it 'counts all descendants of each given parent, including overlapping subtrees' do
+        result = described_class.descendant_counts_by_type_and_state([issue1.id, task1.id, issue2.id, issue3.id])
+
+        expect(result).to eq(
+          issue1.id => { [task_type_id, opened] => 1, [task_type_id, closed] => 1 },
+          task1.id => { [task_type_id, closed] => 1 },
+          issue2.id => { [task_type_id, opened] => 1 }
+        )
+      end
+    end
+  end
+
+  describe '.parent_ids_with_children' do
+    let_it_be(:parent_with_children) { create(:work_item, project: project) }
+    let_it_be(:parent_with_child) { create(:work_item, project: project) }
+    let_it_be(:childless_parent) { create(:work_item, project: project) }
+
+    before_all do
+      create_list(:parent_link, 2, work_item_parent: parent_with_children)
+      create(:parent_link, work_item_parent: parent_with_child)
+    end
+
+    it 'returns each given parent id with at least one child once' do
+      result = described_class.parent_ids_with_children(
+        [parent_with_children.id, parent_with_child.id, childless_parent.id]
+      )
+
+      expect(result).to contain_exactly(parent_with_children.id, parent_with_child.id)
+    end
+
+    it 'returns an empty array when none of the parents have children' do
+      expect(described_class.parent_ids_with_children([childless_parent.id])).to eq([])
     end
   end
 

@@ -1,15 +1,41 @@
-import Vue from 'vue';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
-import issueAnalytics from './modules/issue_analytics';
+import { defineStore } from 'pinia';
+import { createAlert } from '~/alert';
+import { __ } from '~/locale';
+import service from '../services/issue_analytics_service';
 
-Vue.use(Vuex);
-
-export const createStore = () =>
-  new Vuex.Store({
-    modules: {
-      issueAnalytics: issueAnalytics(),
+export const useIssuesAnalytics = defineStore('issuesAnalytics', {
+  state() {
+    return {
+      loading: false,
+      filters: {},
+      chartData: null,
+    };
+  },
+  getters: {
+    hasFilters: (state) => Object.keys(state.filters).length > 0,
+    appliedFilters: (state) => state.filters,
+  },
+  actions: {
+    setFilters(value) {
+      this.filters = value;
     },
-  });
+    fetchChartData(endpoint) {
+      this.loading = true;
 
-export default createStore();
+      return service
+        .fetchChartData(endpoint, this.appliedFilters)
+        .then((res) => res.data)
+        .then((data) => {
+          this.chartData = data;
+        })
+        .catch(() =>
+          createAlert({
+            message: __('An error occurred while loading chart data'),
+          }),
+        )
+        .finally(() => {
+          this.loading = false;
+        });
+    },
+  },
+});

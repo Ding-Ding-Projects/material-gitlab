@@ -7,16 +7,6 @@ import { FLAT_LIST_OPTIONS } from 'ee/security_orchestration/components/policy_e
 
 export default {
   ACTION_CANCEL: { text: __('Cancel') },
-  i18n: {
-    newVariableButtonText: s__('SecurityOrchestration|Add another variable'),
-    allowListTitle: s__('SecurityOrchestration|Edit allowlist'),
-    denyListTitle: s__('SecurityOrchestration|Edit denylist'),
-    denyListButton: s__('SecurityOrchestration|Save denylist'),
-    allowListButton: s__('SecurityOrchestration|Save allowlist'),
-    tableHeaderAllowList: s__('SecurityOrchestration|Variables that can be overridden:'),
-    tableHeaderDenyList: s__('SecurityOrchestration|Variables that cannot be overridden:'),
-    tableSubheader: s__('SecurityOrchestration|Key'),
-  },
   name: 'VariablesOverrideModal',
   components: {
     GlButton,
@@ -53,19 +43,19 @@ export default {
     },
     tableHeader() {
       return this.isVariablesOverrideAllowed
-        ? this.$options.i18n.tableHeaderDenyList
-        : this.$options.i18n.tableHeaderAllowList;
+        ? s__('SecurityOrchestration|Variables that cannot be overridden:')
+        : s__('SecurityOrchestration|Variables that can be overridden:');
     },
     modalTitle() {
       return this.isVariablesOverrideAllowed
-        ? this.$options.i18n.denyListTitle
-        : this.$options.i18n.allowListTitle;
+        ? s__('SecurityOrchestration|Edit denylist')
+        : s__('SecurityOrchestration|Edit allowlist');
     },
     primaryAction() {
       return {
         text: this.isVariablesOverrideAllowed
-          ? this.$options.i18n.denyListButton
-          : this.$options.i18n.allowListButton,
+          ? s__('SecurityOrchestration|Save denylist')
+          : s__('SecurityOrchestration|Save allowlist'),
         attributes: {
           variant: 'confirm',
         },
@@ -149,7 +139,7 @@ export default {
       </p>
 
       <p class="gl-mb-4 gl-border-b-1 gl-border-b-default gl-pb-2 gl-border-b-solid">
-        {{ $options.i18n.tableSubheader }}
+        {{ s__('SecurityOrchestration|Key') }}
       </p>
 
       <variables-selector
@@ -172,7 +162,7 @@ export default {
         size="small"
         @click="addVariableSelector"
       >
-        {{ $options.i18n.newVariableButtonText }}
+        {{ s__('SecurityOrchestration|Add another variable') }}
       </gl-button>
     </div>
   </gl-modal>

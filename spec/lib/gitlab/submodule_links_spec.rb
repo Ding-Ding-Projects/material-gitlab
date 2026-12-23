@@ -10,7 +10,7 @@ RSpec.describe Gitlab::SubmoduleLinks do
   describe '#for' do
     let(:ref) { 'ref' }
 
-    subject { links.for(submodule_item, ref) }
+    subject(:links_for) { links.for(submodule_item, ref) }
 
     context 'when there is no .gitmodules file' do
       before do
@@ -18,7 +18,7 @@ RSpec.describe Gitlab::SubmoduleLinks do
       end
 
       it 'returns no links' do
-        expect(subject).to be_nil
+        expect(links_for).to be_nil
       end
     end
 
@@ -28,7 +28,7 @@ RSpec.describe Gitlab::SubmoduleLinks do
       end
 
       it 'returns no links' do
-        expect(subject).to be_nil
+        expect(links_for).to be_nil
       end
     end
 
@@ -46,9 +46,9 @@ RSpec.describe Gitlab::SubmoduleLinks do
 
       it 'returns links and caches the by ref' do
         aggregate_failures do
-          expect(subject.web).to eq('https://gitlab.com/gitlab-org/gitlab-foss')
-          expect(subject.tree).to eq('https://gitlab.com/gitlab-org/gitlab-foss/-/tree/hash')
-          expect(subject.compare).to be_nil
+          expect(links_for.web).to eq('https://gitlab.com/gitlab-org/gitlab-foss')
+          expect(links_for.tree).to eq('https://gitlab.com/gitlab-org/gitlab-foss/-/tree/hash')
+          expect(links_for.compare).to be_nil
         end
 
         cache_store = links.instance_variable_get(:@cache_store)
@@ -61,9 +61,9 @@ RSpec.describe Gitlab::SubmoduleLinks do
 
         it 'returns links' do
           aggregate_failures do
-            expect(subject.web).to eq('https://gitlab.com/gitlab-org/gitlab-foss')
-            expect(subject.tree).to eq('https://gitlab.com/gitlab-org/gitlab-foss/-/tree/hash')
-            expect(subject.compare).to be_nil
+            expect(links_for.web).to eq('https://gitlab.com/gitlab-org/gitlab-foss')
+            expect(links_for.tree).to eq('https://gitlab.com/gitlab-org/gitlab-foss/-/tree/hash')
+            expect(links_for.compare).to be_nil
           end
         end
       end
@@ -72,13 +72,13 @@ RSpec.describe Gitlab::SubmoduleLinks do
         let(:old_ref) { 'other_ref' }
         let(:diff_file) { double(old_blob: double(id: 'old-hash', path: 'gitlab-foss'), old_content_sha: old_ref) }
 
-        subject { links.for(submodule_item, ref, diff_file) }
+        subject(:links_for) { links.for(submodule_item, ref, diff_file) }
 
         it 'the returned links include the compare link' do
           aggregate_failures do
-            expect(subject.web).to eq('https://gitlab.com/gitlab-org/gitlab-foss')
-            expect(subject.tree).to eq('https://gitlab.com/gitlab-org/gitlab-foss/-/tree/hash')
-            expect(subject.compare).to eq('https://gitlab.com/gitlab-org/gitlab-foss/-/compare/old-hash...hash')
+            expect(links_for.web).to eq('https://gitlab.com/gitlab-org/gitlab-foss')
+            expect(links_for.tree).to eq('https://gitlab.com/gitlab-org/gitlab-foss/-/tree/hash')
+            expect(links_for.compare).to eq('https://gitlab.com/gitlab-org/gitlab-foss/-/compare/old-hash...hash')
           end
         end
 
@@ -87,9 +87,9 @@ RSpec.describe Gitlab::SubmoduleLinks do
 
           it 'the returned links do not include the compare link' do
             aggregate_failures do
-              expect(subject.web).to eq('https://gitlab.com/gitlab-org/gitlab-foss')
-              expect(subject.tree).to eq('https://gitlab.com/gitlab-org/gitlab-foss/-/tree/hash')
-              expect(subject.compare).to be_nil
+              expect(links_for.web).to eq('https://gitlab.com/gitlab-org/gitlab-foss')
+              expect(links_for.tree).to eq('https://gitlab.com/gitlab-org/gitlab-foss/-/tree/hash')
+              expect(links_for.compare).to be_nil
             end
           end
         end

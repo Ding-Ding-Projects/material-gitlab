@@ -102,11 +102,11 @@ RSpec.describe Types::BaseField, feature_category: :api do
   context 'when considering complexity' do
     let(:resolver) do
       Class.new(Resolvers::BaseResolver) do
-        def self.resolver_complexity(args, child_complexity:)
+        def self.resolver_complexity(args, **)
           2 if args[:foo]
         end
 
-        def self.complexity_multiplier(args)
+        def self.complexity_multiplier(_args)
           0.01
         end
       end
@@ -162,6 +162,26 @@ RSpec.describe Types::BaseField, feature_category: :api do
         it 'sets complexity depending on number load limits for resolvers' do
           expect(field.complexity.call({}, { first: 1 }, 2)).to eq 2
           expect(field.complexity.call({}, { first: 1, foo: true }, 2)).to eq 4
+        end
+      end
+
+      context 'when the resolver charges for the selection' do
+        let(:lookahead) { instance_double(GraphQL::Execution::Lookahead) }
+        let(:field) { described_class.new(name: 'test', type: GraphQL::Types::String, resolver_class: selection_resolver, null: true) }
+        let(:selection_resolver) do
+          Class.new(Resolvers::BaseResolver) do
+            def self.selection_complexity(_args, lookahead)
+              lookahead.selects?(:count) ? 10 : 0
+            end
+          end
+        end
+
+        let(:free_lookahead) { instance_double(GraphQL::Execution::Lookahead, selects?: false) }
+
+        it 'adds the selection complexity for the field lookahead' do
+          allow(lookahead).to receive(:selects?).with(:count).and_return(true)
+
+          expect(field.complexity.call({}, {}, 2, lookahead)).to eq(field.complexity.call({}, {}, 2, free_lookahead) + 10)
         end
       end
 
@@ -228,6 +248,111 @@ RSpec.describe Types::BaseField, feature_category: :api do
     end
   end
 
+  describe '#feature_category' do
+    let(:resolver) do
+      Class.new(Resolvers::BaseResolver) do
+        type GraphQL::Types::String, null: true
+      end
+    end
+
+    let(:owner) do
+      Class.new(Types::BaseObject) do
+        graphql_name 'FeatureCategoryTestType'
+      end
+    end
+
+    def define_field(owner, name, **kwargs)
+      kwargs[:type] = GraphQL::Types::String unless kwargs.key?(:resolver) || kwargs.key?(:mutation)
+
+      owner.field(name, null: true, description: 'Test.', **kwargs)
+    end
+
+    it 'returns nil when nothing declares a category' do
+      expect(define_field(owner, :foo).feature_category).to be_nil
+    end
+
+    it 'falls back to the owner type' do
+      owner.feature_category :team_planning
+
+      expect(define_field(owner, :foo).feature_category).to eq('team_planning')
+    end
+
+    it 'prefers the field over the owner type' do
+      owner.feature_category :team_planning
+
+      field = define_field(owner, :bar, feature_category: :source_code_management)
+
+      expect(field.feature_category).to eq('source_code_management')
+    end
+
+    it 'prefers the resolver over the owner type' do
+      owner.feature_category :team_planning
+      resolver.feature_category :code_review_workflow
+
+      expect(define_field(owner, :baz, resolver: resolver).feature_category).to eq('code_review_workflow')
+    end
+
+    it 'prefers the field over the resolver' do
+      resolver.feature_category :code_review_workflow
+
+      field = define_field(owner, :qux, resolver: resolver, feature_category: :source_code_management)
+
+      expect(field.feature_category).to eq('source_code_management')
+    end
+
+    it 'falls back to the owner type when the resolver has no category' do
+      owner.feature_category :team_planning
+
+      expect(define_field(owner, :baz, resolver: resolver).feature_category).to eq('team_planning')
+    end
+
+    it 'uses the category of a mounted mutation' do
+      mutation = Class.new(Mutations::BaseMutation) do
+        graphql_name 'FeatureCategoryTestMutation'
+        feature_category :code_review_workflow
+      end
+
+      expect(define_field(owner, :test_mutation, mutation: mutation).feature_category).to eq('code_review_workflow')
+    end
+
+    it 'falls back to the interface that defines the field' do
+      interface = Module.new do
+        include Types::BaseInterface
+
+        graphql_name 'FeatureCategoryTestInterface'
+        feature_category :team_planning
+
+        field :foo, GraphQL::Types::String, null: true, description: 'Test.'
+      end
+
+      expect(interface.fields['foo'].feature_category).to eq('team_planning')
+    end
+  end
+
+  describe '#if_unauthorized' do
+    it 'is nil when not given' do
+      field = described_class.new(name: 'test', type: GraphQL::Types::String, null: true)
+
+      expect(field.if_unauthorized).to be_nil
+    end
+
+    where(:type, :value) do
+      [
+        [[GraphQL::Types::String], []],
+        [GraphQL::Types::Boolean, false],
+        [GraphQL::Types::String, 'Unauthorized']
+      ]
+    end
+
+    with_them do
+      it 'returns the given value' do
+        field = described_class.new(name: 'test', type: type, null: false, if_unauthorized: value)
+
+        expect(field.if_unauthorized).to eq(value)
+      end
+    end
+  end
+
   include_examples 'Gitlab-style deprecations' do
     def subject(args = {})
       base_args = { name: 'test', type: GraphQL::Types::String, null: true }
@@ -285,6 +410,245 @@ RSpec.describe Types::BaseField, feature_category: :api do
         end
 
         expect(field).to be_authorized(nil, { input: {} }, context)
+      end
+    end
+
+    describe 'parent_authorizes check' do
+      let(:object) { :object }
+      let(:args) { {} }
+      let(:token) { instance_double(PersonalAccessToken, granular?: true, subject_to_granular_authorization?: true) }
+      let(:context) { { current_user: nil, current_object: parent_type.allocate, access_token: token } }
+      let(:derived) { instance_double(::Gitlab::Graphql::Authz::GranularScopeAuthorization, ok?: allowed) }
+      let(:allowed) { true }
+
+      let(:declared_type) { declared_child('TestDeclaredChild', :read_wiki) }
+
+      let(:parent_type) do
+        Class.new(::Types::BaseObject) do
+          graphql_name 'TestParentAuthorizesParent'
+
+          authorize_granular_token permissions: :read_project, boundary: :itself, boundary_type: :project
+        end
+      end
+
+      let(:field) { described_class.new(name: 'child', type: declared_type, null: true) }
+
+      def declared_child(name, permission)
+        Class.new(::Types::BaseObject) do
+          graphql_name name
+
+          authorize_granular_token parent_authorizes: permission
+        end
+      end
+
+      def granular_directives(type)
+        type.directives.select { |d| d.is_a?(Directives::Authz::GranularScope) }
+      end
+
+      def expect_no_derived_check
+        allow(::Gitlab::Graphql::Authz::GranularScopeAuthorization).to receive(:new).and_call_original
+        expect(::Gitlab::Graphql::Authz::GranularScopeAuthorization).not_to receive(:new)
+          .with(anything, permissions: anything)
+      end
+
+      def expect_derived_check(permissions: %w[read_wiki])
+        allow(::Gitlab::Graphql::Authz::GranularScopeAuthorization).to receive(:new).and_call_original
+        expect(::Gitlab::Graphql::Authz::GranularScopeAuthorization).to receive(:new)
+          .with(granular_directives(parent_type), permissions: permissions).and_return(derived)
+      end
+
+      it "checks the declared permissions on the parent's boundary" do
+        expect_derived_check
+        expect(derived).to receive(:ok?).with(object, context, arguments: args)
+
+        expect(field).to be_authorized(object, args, context)
+      end
+
+      context 'when the check fails' do
+        let(:allowed) { false }
+
+        it 'denies the field' do
+          expect_derived_check
+
+          expect(field).not_to be_authorized(object, args, context)
+        end
+      end
+
+      context 'when the field returns a connection of the declared type' do
+        let(:field) { described_class.new(name: 'child', type: declared_type.connection_type, null: true) }
+
+        it 'checks the declared permissions' do
+          expect_derived_check
+
+          expect(field).to be_authorized(object, args, context)
+        end
+      end
+
+      context 'when the token is not subject to granular authorization' do
+        let(:token) do
+          instance_double(PersonalAccessToken, granular?: false, subject_to_granular_authorization?: false)
+        end
+
+        it 'does not check the declared permissions' do
+          expect_no_derived_check
+
+          expect(field).to be_authorized(object, args, context)
+        end
+      end
+
+      context 'when the parent object is not known' do
+        let(:context) { { current_user: nil, access_token: token } }
+
+        it 'does not check the declared permissions' do
+          expect_no_derived_check
+
+          expect(field).to be_authorized(object, args, context)
+        end
+      end
+
+      it 'builds the check once per parent type' do
+        expect_derived_check
+
+        2.times { field.authorized?(object, args, context) }
+      end
+
+      context 'when the field has its own directive' do
+        let(:field) do
+          described_class.new(name: 'child', type: declared_type, null: true,
+            directives: described_class.granular_scope_directive(
+              permissions: :read_wiki, boundary: :itself, boundary_type: :project))
+        end
+
+        it 'uses the directive of the field' do
+          expect_no_derived_check
+
+          field.authorized?(object, args, context)
+        end
+      end
+
+      context 'when the parent type skips its own check' do
+        let(:parent_type) { declared_child('TestSkippedParent', :read_project) }
+
+        it 'does not check the declared permissions' do
+          expect_no_derived_check
+
+          expect(field).to be_authorized(object, args, context)
+        end
+      end
+
+      context 'when the returned type does not declare permissions' do
+        let(:declared_type) { GraphQL::Types::String }
+
+        it 'does not check anything' do
+          expect_no_derived_check
+
+          expect(field).to be_authorized(object, args, context)
+        end
+      end
+
+      context 'when the field returns a union' do
+        let(:possible_types) { [declared_child('TestUnionA', :read_wiki), declared_child('TestUnionB', other)] }
+        let(:union) do
+          types = possible_types
+          Class.new(::Types::BaseUnion) do
+            graphql_name 'TestParentAuthorizesUnion'
+            possible_types(*types)
+          end
+        end
+
+        let(:field) { described_class.new(name: 'child', type: union, null: true) }
+
+        before do
+          schema = class_double(GraphQL::Schema, possible_types: possible_types)
+          context.define_singleton_method(:schema) { schema }
+        end
+
+        context 'when all possible types declare the same permissions' do
+          let(:other) { :read_wiki }
+
+          it 'checks the declared permissions' do
+            expect_derived_check
+
+            expect(field).to be_authorized(object, args, context)
+          end
+        end
+
+        context 'when the possible types declare different permissions' do
+          let(:other) { :read_project }
+
+          it 'does not check anything' do
+            expect_no_derived_check
+
+            expect(field).to be_authorized(object, args, context)
+          end
+        end
+      end
+
+      context 'when a query runs with a granular token' do
+        let_it_be(:project) { create(:project) }
+        let_it_be(:user) { create(:user, developer_of: project) }
+
+        let(:token_permissions) { [:read_project, :read_wiki] }
+        let(:token) do
+          create(:granular_pat, user: user, boundary: Authz::Boundary.for(project), permissions: token_permissions)
+        end
+
+        let(:child_type) do
+          Class.new(::Types::BaseObject) do
+            graphql_name 'TestParentAuthorizesChild'
+
+            authorize_granular_token parent_authorizes: :read_wiki
+
+            field :name, GraphQL::Types::String, null: true
+          end
+        end
+
+        let(:schema) do
+          child = child_type
+          project_type = Class.new(::Types::BaseObject) do
+            graphql_name 'TestParentAuthorizesProject'
+
+            authorize_granular_token permissions: :read_project, boundary: :itself, boundary_type: :project
+
+            field :child, child, null: true
+
+            def child
+              { name: 'child' }
+            end
+          end
+
+          projects = [project, project]
+          query_type = Class.new(::Types::BaseObject) do
+            graphql_name 'Query'
+
+            field :projects, [project_type], null: true
+
+            define_method(:projects) { projects }
+          end
+
+          Class.new(GraphQL::Schema) { query(query_type) }
+        end
+
+        subject(:children) do
+          result = schema.execute('{ projects { child { name } } }',
+            context: { current_user: user, access_token: token })
+
+          result.dig('data', 'projects').map { |p| p['child'] }
+        end
+
+        it 'returns the child, checking each permission once for the project' do
+          expect(::Authz::Tokens::AuthorizeGranularScopesService).to receive(:new).twice.and_call_original
+
+          expect(children).to eq([{ 'name' => 'child' }, { 'name' => 'child' }])
+        end
+
+        context 'when the token lacks the declared permission' do
+          let(:token_permissions) { [:read_project] }
+
+          it 'returns no child' do
+            expect(children).to eq([nil, nil])
+          end
+        end
       end
     end
   end

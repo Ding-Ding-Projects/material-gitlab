@@ -23,7 +23,7 @@ RSpec.describe Ci::CloneJobService, feature_category: :continuous_integration do
       create(:ci_bridge, :success, :resource_group,
         pipeline: pipeline, downstream: downstream_project,
         description: 'a trigger job', stage_id: stage.id,
-        environment: 'production')
+        environment: 'production', protected: true)
     end
 
     let(:clone_accessors) { ::Ci::Bridge.clone_accessors }
@@ -32,7 +32,7 @@ RSpec.describe Ci::CloneJobService, feature_category: :continuous_integration do
   end
 
   shared_context 'when job is a build' do
-    let_it_be(:another_pipeline) { create(:ci_empty_pipeline, project: project) }
+    let_it_be(:another_pipeline) { create(:ci_pipeline, project: project) }
 
     let_it_be_with_refind(:job) do
       create(
@@ -56,7 +56,7 @@ RSpec.describe Ci::CloneJobService, feature_category: :continuous_integration do
       %i[pipeline project ref tag name allow_failure stage_idx
         when environment coverage_regex description protected needs_attributes job_variables_attributes
         timeout timeout_source debug_trace_enabled
-        resource_group scheduling_type ci_stage partition_id id_tokens]
+        resource_group scheduling_type ci_stage id_tokens]
     end
 
     let(:reject_accessors) do
@@ -93,9 +93,9 @@ RSpec.describe Ci::CloneJobService, feature_category: :continuous_integration do
         pipeline_id report_results pending_state pages_deployments
         queuing_entry runtime_metadata trace_metadata
         dast_site_profile dast_scanner_profile stage_id dast_site_profiles_build
-        dast_scanner_profiles_build auto_canceled_by_partition_id
+        dast_scanner_profiles_build auto_canceled_by_partition_id partition_id
         job_source id_value inputs error_job_messages
-        job_definition job_definition_instance job_messages temp_job_definition interruptible].freeze
+        job_definition job_definition_instance job_messages temp_job_definition interruptible intervention].freeze
     end
 
     before_all do
@@ -382,20 +382,6 @@ RSpec.describe Ci::CloneJobService, feature_category: :continuous_integration do
       expect(new_job.association(:job_definition)).not_to be_loaded
       expect(new_job.job_definition_instance.job_definition_id)
         .to eq(job.job_definition_instance.job_definition_id)
-    end
-
-    context 'when ci_retry_shared_job_definition is disabled' do
-      before do
-        stub_feature_flags(ci_retry_shared_job_definition: false)
-      end
-
-      it 'assigns the job definition id without sharing the record' do
-        new_job = service.execute
-
-        expect(new_job.association(:job_definition)).not_to be_loaded
-        expect(new_job.job_definition_instance.job_definition_id)
-          .to eq(job.job_definition_instance.job_definition_id)
-      end
     end
   end
 end

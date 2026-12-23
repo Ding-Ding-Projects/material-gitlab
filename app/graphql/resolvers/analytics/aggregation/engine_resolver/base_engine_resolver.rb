@@ -5,28 +5,36 @@ module Resolvers
     module Aggregation
       module EngineResolver
         class BaseEngineResolver < BaseResolver # rubocop:disable Graphql/ResolverType -- type declared in subclasses
+          include ::Analytics::Aggregation::ResolvesAggregationSources
+
           class << self
             attr_accessor :engine
           end
 
-          # Ability checked against every requested group or project.
-          # Set while mounting an engine.
           class_attribute :resource_ability
+
+          MAX_DATE_RANGE_SPAN = 366.days
+          MAX_DIMENSIONS = 10
+          MAX_METRICS = 20
 
           argument :descendants_scope, ::Types::Analytics::Aggregation::ScopeInputType,
             required: false,
-            description: 'Child groups and projects to aggregate data for. Not supported at project level.'
+            description: 'Child groups and projects to aggregate data for. Not supported at project level. ' \
+              'If omitted at group level, the whole group is aggregated. If omitted at organization level, ' \
+              'organization owners and administrators on GitLab Self-Managed and GitLab Dedicated aggregate ' \
+              'the whole organization. Other users aggregate all top-level groups where they can read the ' \
+              "analytics, at most #{MAX_SOURCES} groups."
 
           def resolve(**arguments)
             authorize!(object) if self.class.authorization.any?
 
             non_metric_filters = engine_class.filters.reject(&:metric?)
-            filters = ::Gitlab::Database::Aggregation::Graphql::Adapter
+            filters = ::Gitlab::Analytics::Aggregation::Graphql::Adapter
               .arguments_to_filters(non_metric_filters, arguments)
-            request = ::Gitlab::Database::Aggregation::Request.new(filters: filters, metrics: [])
+            request = ::Gitlab::Analytics::Aggregation::Request.new(filters: filters, metrics: [])
 
             {
-              engine: engine_class.new(context: { scope: aggregation_scope(arguments) }),
+              engine: engine_class.new(context: engine_context(arguments)),
               request: request,
               validate_request: method(:validate_request!)
             }
@@ -38,91 +46,85 @@ module Resolvers
             self.class.engine
           end
 
+          # Overrides must call `super` to keep the default limits.
           def validate_request!(engine_request)
-            # no-op; can be overloaded while mounting an engine to
-            # further limit requests execution
+            return unless Feature.enabled?(:aggregation_engine_request_limits, request_limits_actor)
+
+            validate_date_range!(engine_request)
+            validate_parts_count!(engine_request)
           end
 
-          def aggregation_scope(arguments)
-            scope = arguments[:descendants_scope] || {}
-            group_paths = Array(scope[:group_full_paths])
-            project_paths = Array(scope[:project_full_paths])
+          def request_limits_actor
+            return object unless object.respond_to?(:root_ancestor)
 
-            case object
-            when ::Project
-              # Project-level analytics are always scoped to the project itself.
-              if group_paths.any? || project_paths.any?
-                raise ::Gitlab::Graphql::Errors::ArgumentError,
-                  'groupFullPaths and projectFullPaths arguments are not supported at project level'
-              end
+            object.root_ancestor || object
+          end
 
-              project_paths = [object.full_path]
-            when ::Group
-              # At group level the arguments are optional: the group itself is
-              # aggregated when no sources are requested.
-              group_paths = [object.full_path] if group_paths.empty? && project_paths.empty?
+          def validate_date_range!(engine_request)
+            date_filters = engine_class.filters.select { |filter| date_range_filter?(filter) }
+            return if date_filters.empty?
+
+            identifiers = date_filters.map(&:identifier)
+            date_ranges = engine_request.filters.select do |config|
+              identifiers.include?(config[:identifier]) && config[:values].begin
             end
 
-            if group_paths.empty? && project_paths.empty?
+            if date_ranges.empty?
+              arguments = identifiers.map { |identifier| "#{graphql_name_for(identifier)}From" }
+
               raise ::Gitlab::Graphql::Errors::ArgumentError,
-                'at least one of the groupFullPaths or projectFullPaths arguments is required'
+                "a date range start is required: set #{arguments.join(' or ')}"
             end
 
-            engine_class.prepare_base_aggregation_scope(authorized_sources!(group_paths, project_paths))
+            overlong = date_ranges.detect do |config|
+              range = config[:values]
+              (range.end || Time.current) > range.begin + MAX_DATE_RANGE_SPAN
+            end
+            return unless overlong
+
+            raise ::Gitlab::Graphql::Errors::ArgumentError,
+              "the #{graphql_name_for(overlong[:identifier])} date range may not span more than " \
+                "#{MAX_DATE_RANGE_SPAN.in_days.to_i} days"
           end
 
-          def authorized_sources!(group_paths, project_paths)
-            paths = (group_paths + project_paths).uniq(&:downcase)
-
-            sources_by_path = load_sources(group_paths, project_paths)
-
-            accessible, inaccessible = paths.partition do |path|
-              source = sources_by_path[path.downcase]
-              source && Ability.allowed?(current_user, resource_ability, source)
+          def validate_parts_count!(engine_request)
+            if engine_request.dimensions.size > MAX_DIMENSIONS
+              raise ::Gitlab::Graphql::Errors::ArgumentError,
+                "too many dimensions requested: #{engine_request.dimensions.size} of a maximum of #{MAX_DIMENSIONS}"
             end
 
-            # Missing, out-of-scope, and unauthorized sources are reported
-            # identically, so the error does not disclose whether an inaccessible
-            # source exists.
-            if inaccessible.any?
-              raise_resource_not_available_error!(
-                format(s_("AggregationEngine|The following sources are not accessible: %{source_ids}"),
-                  source_ids: inaccessible.join(', '))
-              )
-            end
+            return unless engine_request.metrics.size > MAX_METRICS
 
-            accessible.map { |path| sources_by_path[path.downcase] }
+            raise ::Gitlab::Graphql::Errors::ArgumentError,
+              "too many metrics requested: #{engine_request.metrics.size} of a maximum of #{MAX_METRICS}"
           end
 
-          def load_sources(group_paths, project_paths)
-            sources = load_records(::Group, group_paths, ::Preloaders::GroupPolicyPreloader) +
-              load_records(::Project, project_paths, ::Preloaders::ProjectPolicyPreloader)
-
-            sources.index_by { |record| record.full_path.downcase }
+          def date_range_filter?(filter)
+            filter.is_a?(::Gitlab::Analytics::Aggregation::ClickHouse::RangeFilter) &&
+              %i[date datetime].include?(filter.type.to_sym)
           end
 
-          def load_records(model_class, paths, preloader_class)
-            return [] if paths.empty?
-
-            records = source_scope(model_class).where_full_path_in(paths).to_a
-            preloader_class.new(records, current_user).execute
-
-            records
+          def graphql_name_for(identifier)
+            identifier.to_s.camelize(:lower)
           end
 
-          def source_scope(model_class)
-            case object
-            when ::Group
-              model_class == ::Group ? object.self_and_descendants : object.all_projects
-            when ::Project
-              # Only the project itself is ever loaded at project level.
-              model_class.id_in(object.id)
-            else
-              model_class.in_organization(object)
-            end
+          def base_scope_options(_arguments)
+            {}
+          end
+
+          def engine_context(arguments)
+            sources = aggregation_sources(arguments)
+
+            {
+              scope: engine_class.prepare_base_aggregation_scope(sources, **base_scope_options(arguments)),
+              current_user: current_user,
+              authorization_resources: sources
+            }
           end
         end
       end
     end
   end
 end
+
+Resolvers::Analytics::Aggregation::EngineResolver::BaseEngineResolver.prepend_mod

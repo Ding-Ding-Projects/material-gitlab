@@ -20,13 +20,17 @@ RSpec.describe Security::Attributes::CleanupScheduleWorker, feature_category: :s
   let(:old_root_namespace_id) { old_root_namespace.id }
   let(:new_root_namespace_id) { new_root_namespace.id }
   let(:cleanup_batch_worker) { Security::Attributes::CleanupBatchWorker }
-  let(:namespace_project_ids_batch) { instance_double(Gitlab::Database::NamespaceProjectIdsEachBatch) }
+
+  before_all do
+    create(:security_attribute, namespace: old_root_namespace)
+    create(:security_attribute, namespace: new_root_namespace)
+  end
 
   subject(:handle_event) { worker.handle_event(group_transfer_event) }
 
   describe '#handle_event' do
     before do
-      allow(cleanup_batch_worker).to receive(:perform_async)
+      allow(cleanup_batch_worker).to receive(:perform_in)
     end
 
     context 'when root namespace has not changed' do
@@ -37,7 +41,7 @@ RSpec.describe Security::Attributes::CleanupScheduleWorker, feature_category: :s
         it 'does not schedule the workers' do
           handle_event
 
-          expect(cleanup_batch_worker).not_to have_received(:perform_async)
+          expect(cleanup_batch_worker).not_to have_received(:perform_in)
         end
       end
 
@@ -48,8 +52,22 @@ RSpec.describe Security::Attributes::CleanupScheduleWorker, feature_category: :s
         it 'schedules workers with nil new_root_namespace_id to update traversal_ids only' do
           handle_event
 
-          expect(cleanup_batch_worker).to have_received(:perform_async).with(match_array(project_ids_same_ns), nil)
+          expect(cleanup_batch_worker).to have_received(:perform_in).with(0, match_array(project_ids_same_ns), nil)
         end
+      end
+    end
+
+    context 'when the old root namespace has no security attributes' do
+      let_it_be(:projects_without_attributes) { create_list(:project, 2, group: moved_group) }
+
+      before do
+        Security::Attribute.by_namespace([old_root_namespace, new_root_namespace]).delete_all
+      end
+
+      it 'does not schedule any workers' do
+        handle_event
+
+        expect(cleanup_batch_worker).not_to have_received(:perform_in)
       end
     end
 
@@ -59,7 +77,7 @@ RSpec.describe Security::Attributes::CleanupScheduleWorker, feature_category: :s
       it 'does not schedule any workers' do
         handle_event
 
-        expect(cleanup_batch_worker).not_to have_received(:perform_async)
+        expect(cleanup_batch_worker).not_to have_received(:perform_in)
       end
     end
 
@@ -68,7 +86,7 @@ RSpec.describe Security::Attributes::CleanupScheduleWorker, feature_category: :s
         it 'does not schedule any workers' do
           handle_event
 
-          expect(cleanup_batch_worker).not_to have_received(:perform_async)
+          expect(cleanup_batch_worker).not_to have_received(:perform_in)
         end
       end
 
@@ -79,7 +97,7 @@ RSpec.describe Security::Attributes::CleanupScheduleWorker, feature_category: :s
         it 'schedules update batch workers' do
           handle_event
 
-          expect(cleanup_batch_worker).to have_received(:perform_async).with(match_array(project_ids),
+          expect(cleanup_batch_worker).to have_received(:perform_in).with(0, match_array(project_ids),
             new_root_namespace.id)
         end
 
@@ -88,18 +106,15 @@ RSpec.describe Security::Attributes::CleanupScheduleWorker, feature_category: :s
             stub_const('Security::Attributes::CleanupScheduleWorker::PROJECTS_BATCH_SIZE', 1)
           end
 
-          it 'schedules multiple batch workers with correct batch sizes' do
+          it 'schedules one staggered batch worker per batch', :aggregate_failures do
             handle_event
 
-            project_ids.each do |project_id|
-              expect(cleanup_batch_worker).to have_received(:perform_async).with([project_id], new_root_namespace.id)
+            expect(cleanup_batch_worker).to have_received(:perform_in).exactly(project_ids.size).times
+
+            project_ids.each_with_index do |project_id, index|
+              expect(cleanup_batch_worker).to have_received(:perform_in)
+                .with(index * described_class::BATCH_DELAY, [project_id], new_root_namespace.id)
             end
-          end
-
-          it 'schedules the correct number of batch workers' do
-            handle_event
-
-            expect(cleanup_batch_worker).to have_received(:perform_async).exactly(project_ids.size).times
           end
         end
       end

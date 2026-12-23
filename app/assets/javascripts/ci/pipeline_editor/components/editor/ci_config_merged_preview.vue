@@ -1,15 +1,11 @@
 <script>
 import { GlIcon } from '@gitlab/ui';
 import { uniqueId } from 'lodash-es';
-import { s__ } from '~/locale';
 import SourceEditor from '~/vue_shared/components/source_editor.vue';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
 
 export default {
   name: 'CiConfigMergedPreview',
-  i18n: {
-    viewOnlyMessage: s__('Pipelines|Full configuration is view only'),
-  },
   components: {
     SourceEditor,
     GlIcon,
@@ -36,7 +32,7 @@ export default {
   <div>
     <div class="gl-flex gl-items-center">
       <gl-icon class="gl-mr-3" :size="16" name="lock" variant="subtle" />
-      {{ $options.i18n.viewOnlyMessage }}
+      {{ s__('Pipelines|Full configuration is view only') }}
     </div>
     <div class="gl-mt-3 gl-border-1 gl-border-solid gl-border-default">
       <source-editor

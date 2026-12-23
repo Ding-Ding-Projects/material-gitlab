@@ -16,7 +16,7 @@ module Projects
       def initialize(project, user, target_branch)
         super(project, user)
 
-        @source_project = project.fork_source
+        @source_project = Projects::Forks::Lineage.new(project).fork_source
         @target_branch = target_branch
       end
 

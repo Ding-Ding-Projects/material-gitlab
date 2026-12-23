@@ -9,7 +9,7 @@ module API
     end
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project.'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
     end
 
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
@@ -21,15 +21,15 @@ module API
           failure [
             { code: 401, message: 'Unauthorized' },
             { code: 403, message: 'Forbidden' },
-            { code: 404, message: 'Not Found' }
+            { code: 404, message: 'Project not found' }
           ]
           tags %w[projects]
           is_array true
         end
         route_setting :authorization, permissions: :read_container_registry_protection_tag_rule,
           boundary_type: :project
-        get do
-          authorize! :admin_container_image, user_project
+        get do # rubocop:disable API/ListEndpointPagination -- capped at MAX_TAG_RULES_PER_PROJECT (5)
+          authorize! :read_container_registry_protection_tag_rule, user_project
 
           present user_project.container_registry_protection_tag_rules.mutable,
             with: Entities::Projects::ContainerRegistry::Protection::TagRule
@@ -43,28 +43,27 @@ module API
             { code: 400, message: 'Bad Request' },
             { code: 401, message: 'Unauthorized' },
             { code: 403, message: 'Forbidden' },
-            { code: 404, message: 'Not Found' },
-            { code: 422, message: 'Unprocessable Entity' }
+            { code: 404, message: 'Project not found' },
+            { code: 422, message: 'Protection rule could not be created, for example because the ' \
+                           '`tag_name_pattern` is already taken' }
           ]
           tags %w[projects]
         end
         params do
           requires :tag_name_pattern, type: String,
-            desc: 'Container tag name pattern protected by the protection rule. ' \
-              'For example, `v*-release`. Wildcard character `*` allowed.'
+            desc: 'Container tag name pattern protected by the protection rule, for example `v*-release`. Wildcard ' \
+              'character `*` is allowed.'
           requires :minimum_access_level_for_push, type: String,
             values: ContainerRegistry::Protection::TagRule.minimum_access_level_for_pushes.keys,
-            desc: 'Minimum GitLab access level required to push container tags. ' \
-              'For example, Maintainer, Owner, or Admin.'
+            desc: 'Minimum GitLab access level required to push container tags.'
           requires :minimum_access_level_for_delete, type: String,
             values: ContainerRegistry::Protection::TagRule.minimum_access_level_for_deletes.keys,
-            desc: 'Minimum GitLab access level required to delete container tags. ' \
-              'For example, Maintainer, Owner, or Admin.'
+            desc: 'Minimum GitLab access level required to delete container tags.'
         end
         route_setting :authorization, permissions: :create_container_registry_protection_tag_rule,
           boundary_type: :project
         post do
-          authorize! :admin_container_image, user_project
+          authorize! :create_container_registry_protection_tag_rule, user_project
 
           response =
             ::ContainerRegistry::Protection::CreateTagRuleService
@@ -79,7 +78,7 @@ module API
 
         params do
           requires :protection_rule_id, type: Integer,
-            desc: 'The ID of the container protection tag rule.'
+            desc: 'ID of the container registry protection tag rule.'
         end
         resource ':protection_rule_id' do
           desc 'Update a container registry protection tag rule' do
@@ -90,28 +89,29 @@ module API
               { code: 400, message: 'Bad Request' },
               { code: 401, message: 'Unauthorized' },
               { code: 403, message: 'Forbidden' },
-              { code: 404, message: 'Not Found' },
-              { code: 422, message: 'Unprocessable Entity' }
+              { code: 404, message: 'Project or protection rule not found' },
+              { code: 422, message: 'Protection rule could not be updated, for example because the ' \
+                             '`tag_name_pattern` is already taken' }
             ]
             tags %w[projects]
           end
           params do
             optional :tag_name_pattern, type: String,
-              desc: 'Container tag name pattern protected by the protection rule. ' \
-                'For example, `v*-release`. Wildcard character `*` allowed.'
+              desc: 'Container tag name pattern protected by the protection rule, for example `v*-release`. Wildcard ' \
+                'character `*` is allowed.'
             optional :minimum_access_level_for_push, type: String,
               values: ContainerRegistry::Protection::TagRule.minimum_access_level_for_pushes.keys << "",
-              desc: 'Minimum GitLab access level required to push container tags. ' \
-                'For example, Maintainer, Owner, or Admin. To unset the value, use an empty string (`""`).'
+              desc: 'Minimum GitLab access level required to push container tags. To unset the value, use an empty ' \
+                'string (`""`).'
             optional :minimum_access_level_for_delete, type: String,
               values: ContainerRegistry::Protection::TagRule.minimum_access_level_for_deletes.keys << "",
-              desc: 'Minimum GitLab access level required to delete container tags. ' \
-                'For example, Maintainer, Owner, or Admin. To unset the value, use an empty string (`""`).'
+              desc: 'Minimum GitLab access level required to delete container tags. To unset the value, use an empty ' \
+                'string (`""`).'
           end
           route_setting :authorization, permissions: :update_container_registry_protection_tag_rule,
             boundary_type: :project
           patch do
-            authorize! :admin_container_image, user_project
+            authorize! :update_container_registry_protection_tag_rule, user_project
 
             protection_rule = user_project.container_registry_protection_tag_rules.find(params[:protection_rule_id])
             response = ::ContainerRegistry::Protection::UpdateTagRuleService.new(protection_rule,
@@ -128,10 +128,11 @@ module API
               'GitLab 18.9.'
             success code: 204, message: 'Delete a container protection tag rule'
             failure [
-              { code: 400, message: 'Bad Request' },
+              { code: 400, message: '`id` or `protection_rule_id` is missing or invalid, or the protection rule ' \
+                             'could not be deleted' },
               { code: 401, message: 'Unauthorized' },
               { code: 403, message: 'Forbidden' },
-              { code: 404, message: 'Not Found' }
+              { code: 404, message: 'Project or protection rule not found' }
             ]
             tags %w[projects]
           end
@@ -140,7 +141,7 @@ module API
           delete do
             protection_rule = user_project.container_registry_protection_tag_rules.find(params[:protection_rule_id])
 
-            authorize! :destroy_container_registry_protection_tag_rule, protection_rule
+            authorize! :delete_container_registry_protection_tag_rule, protection_rule
 
             destroy_conditionally!(protection_rule) do |protection_rule|
               response = ::ContainerRegistry::Protection::DeleteTagRuleService.new(protection_rule,

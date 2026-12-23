@@ -2,13 +2,15 @@
 
 require 'spec_helper'
 
-# Only Sidekiq.redis interacts with cron jobs so unrouted calls are allowed.
-RSpec.describe Gitlab::Geo::CronManager, :geo, :allow_unrouted_sidekiq_calls, feature_category: :geo_replication do
+RSpec.describe Gitlab::Geo::CronManager, :geo, feature_category: :geo_replication do
   include ::EE::GeoHelpers
 
   geo_jobs = %w[
     repository_check_worker
     geo_checksum_mismatch_reporting_worker
+    geo_ci_job_artifact_verification_summary_calculator_worker
+    geo_logical_replication_heartbeat_worker
+    geo_registry_blob_location_backfill_cron_worker
     geo_registry_sync_worker
     geo_repository_registry_sync_worker
     geo_metrics_update_worker
@@ -21,20 +23,43 @@ RSpec.describe Gitlab::Geo::CronManager, :geo, :allow_unrouted_sidekiq_calls, fe
 
   non_geo_jobs = %w[ldap_test]
 
+  def sidekiq_redis_pool
+    Gitlab::Redis::Queues.sidekiq_redis
+  end
+
   def job(name)
-    Sidekiq::Cron::Job.find(name)
+    Sidekiq::Client.via(sidekiq_redis_pool) do
+      Sidekiq::Cron::Job.find(name)
+    end
   end
 
   def init_cron_job(job_name, class_name, status: 'enabled')
-    Sidekiq::Cron::Job.new(
-      name: job_name,
-      cron: '0 * * * *',
-      class: class_name,
-      status: status
-    ).save # rubocop:disable Rails/SaveBang -- No ActiveRecord
+    Sidekiq::Client.via(sidekiq_redis_pool) do
+      Sidekiq::Cron::Job.new(
+        name: job_name,
+        cron: '0 * * * *',
+        class: class_name,
+        status: status
+      ).save # rubocop:disable Rails/SaveBang -- No ActiveRecord
+    end
   end
 
   subject(:manager) { described_class.new }
+
+  it 'lists every geo_ job from ee/config/schedule.yml in one of its job constants' do
+    known_geo_jobs = described_class::COMMON_GEO_JOBS + described_class::COMMON_GEO_AND_NON_GEO_JOBS +
+      described_class::PRIMARY_GEO_JOBS + described_class::SECONDARY_GEO_JOBS
+
+    scheduled_geo_jobs = YAML.safe_load_file(Rails.root.join('ee/config/schedule.yml')).keys
+      .select { |name| name.start_with?('geo_') }
+
+    unmanaged_jobs = scheduled_geo_jobs - known_geo_jobs
+
+    expect(unmanaged_jobs).to be_empty,
+      "#{unmanaged_jobs.join(', ')} #{unmanaged_jobs.size == 1 ? 'is' : 'are'} scheduled in " \
+        "ee/config/schedule.yml but missing from Gitlab::Geo::CronManager's job lists, so " \
+        "configure_non_geo_site would never disable it on a non-Geo site"
+  end
 
   describe '#execute' do
     let_it_be(:current_node_name, freeze: true) { Gitlab.config.geo.node_name }
@@ -42,11 +67,19 @@ RSpec.describe Gitlab::Geo::CronManager, :geo, :allow_unrouted_sidekiq_calls, fe
 
     let(:common_geo_jobs) { [job('geo_metrics_update_worker'), job('geo_verification_cron_worker')] }
     let(:ldap_test_job) { job('ldap_test') }
-    let(:primary_jobs) { [job('geo_prune_event_log_worker')] }
+    let(:primary_jobs) do
+      [
+        job('geo_ci_job_artifact_verification_summary_calculator_worker'),
+        job('geo_logical_replication_heartbeat_worker'),
+        job('geo_prune_event_log_worker')
+      ]
+    end
+
     let(:repository_check_job) { job('repository_check_worker') }
     let(:secondary_jobs) do
       [
         job('geo_checksum_mismatch_reporting_worker'),
+        job('geo_registry_blob_location_backfill_cron_worker'),
         job('geo_registry_sync_worker'),
         job('geo_repository_registry_sync_worker'),
         job('geo_secondary_usage_data_cron_worker'),
@@ -92,7 +125,7 @@ RSpec.describe Gitlab::Geo::CronManager, :geo, :allow_unrouted_sidekiq_calls, fe
         expect(ldap_test_job).not_to be_enabled
       end
 
-      context 'No connection' do
+      context 'when there is no connection' do
         it 'does not change current job configuration' do
           allow(Geo).to receive(:connected?).and_return(false)
 
@@ -128,6 +161,51 @@ RSpec.describe Gitlab::Geo::CronManager, :geo, :allow_unrouted_sidekiq_calls, fe
 
       it 'disables non-geo jobs' do
         expect(ldap_test_job).not_to be_enabled
+      end
+    end
+
+    context 'on a Geo secondary, for the partition manager jobs' do
+      let(:partition_jobs) { %w[postgres_dynamic_partitions_manager postgres_dynamic_partitions_dropper] }
+
+      before do
+        init_cron_job('postgres_dynamic_partitions_manager', 'Database::PartitionManagementWorker', status: 'disabled')
+        init_cron_job('postgres_dynamic_partitions_dropper', 'Database::DropDetachedPartitionsWorker')
+
+        allow(GeoNode).to receive(:current_node).and_return create(:geo_node)
+        allow(Gitlab::Geo::LogicalReplication).to receive(:subscriber?)
+          .with(ApplicationRecord.connection).and_return(logical_replication)
+
+        manager.execute
+      end
+
+      after do
+        Sidekiq::Client.via(sidekiq_redis_pool) do
+          partition_jobs.each { |name| Sidekiq::Cron::Job.find(name)&.destroy } # rubocop: disable Rails/SaveBang -- No ActiveRecord
+        end
+      end
+
+      context 'when it replicates with logical replication' do
+        let(:logical_replication) { true }
+
+        it 'enables the partition manager, which creates the partitions the publisher adds' do
+          expect(job('postgres_dynamic_partitions_manager')).to be_enabled
+        end
+
+        it 'keeps the dropper disabled' do
+          expect(job('postgres_dynamic_partitions_dropper')).not_to be_enabled
+        end
+
+        it 'still enables secondary-only jobs' do
+          expect(secondary_jobs).to all(be_enabled)
+        end
+      end
+
+      context 'when it replicates with streaming replication' do
+        let(:logical_replication) { false }
+
+        it 'disables both partition jobs' do
+          partition_jobs.each { |name| expect(job(name)).not_to be_enabled }
+        end
       end
     end
 
@@ -185,14 +263,14 @@ RSpec.describe Gitlab::Geo::CronManager, :geo, :allow_unrouted_sidekiq_calls, fe
       it 'does not disable non-geo jobs' do
         # The target cell is writable, so unlike a secondary, it must not
         # disable non-Geo application jobs.
-        job('ldap_test').enable!
+        Sidekiq::Client.via(sidekiq_redis_pool) { ldap_test_job.enable! }
 
         fresh_manager = described_class.new
         stub_org_migration_target_cell
 
         fresh_manager.execute
 
-        expect(job('ldap_test')).to be_enabled
+        expect(ldap_test_job).to be_enabled
       end
     end
   end

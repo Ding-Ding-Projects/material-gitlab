@@ -29,6 +29,32 @@ RSpec.describe WorkItems::Statuses::Custom::Status, feature_category: :team_plan
       end
     end
 
+    describe '.counting_towards_namespace_limit' do
+      let_it_be(:lifecycle) { create(:work_item_custom_lifecycle, namespace: group) }
+      let_it_be(:attached) { create(:work_item_custom_status, namespace: group) }
+      let_it_be(:unattached_without_mapping) { create(:work_item_custom_status, namespace: group) }
+      let_it_be(:retained) { create(:work_item_custom_status, namespace: group) }
+      let_it_be(:attached_and_mapped) { create(:work_item_custom_status, namespace: group) }
+      let_it_be(:mapping_target) { create(:work_item_custom_status, namespace: group) }
+
+      before_all do
+        create(:work_item_custom_lifecycle_status, lifecycle: lifecycle, status: attached, namespace: group)
+        create(:work_item_custom_lifecycle_status, lifecycle: lifecycle, status: attached_and_mapped, namespace: group)
+        create(:work_item_custom_lifecycle_status, lifecycle: lifecycle, status: mapping_target, namespace: group)
+
+        [retained, attached_and_mapped].each do |old_status|
+          create(:work_item_custom_status_mapping, namespace: group, old_status: old_status,
+            new_status: mapping_target)
+        end
+      end
+
+      it 'excludes unattached statuses that are only referenced as old status of a mapping' do
+        expect(described_class.in_namespace(group).counting_towards_namespace_limit)
+          .to contain_exactly(attached, unattached_without_mapping, attached_and_mapped, mapping_target,
+            *lifecycle.default_statuses)
+      end
+    end
+
     describe '.ordered_for_lifecycle' do
       let_it_be(:open_status) { create(:work_item_custom_status, :open, namespace: group) }
       let_it_be(:closed_status) { create(:work_item_custom_status, :closed, namespace: group) }
@@ -176,6 +202,103 @@ RSpec.describe WorkItems::Statuses::Custom::Status, feature_category: :team_plan
         existing_status.name = 'Updated Name'
 
         expect(existing_status).to be_valid
+      end
+    end
+
+    describe 'status per namespace limit with retained statuses' do
+      let_it_be(:namespace) { create(:group) }
+      let_it_be(:lifecycle) { create(:work_item_custom_lifecycle, namespace: namespace) }
+      let_it_be(:baseline_count) { described_class.in_namespace(namespace).count }
+
+      let!(:extra_status) { create(:work_item_custom_status, namespace: namespace) }
+      let(:new_status) { build(:work_item_custom_status, namespace: namespace) }
+
+      before do
+        stub_const('WorkItems::Statuses::Custom::Status::MAX_STATUSES_PER_NAMESPACE', baseline_count + 1)
+      end
+
+      def attach_to_lifecycle
+        create(:work_item_custom_lifecycle_status, lifecycle: lifecycle, status: extra_status, namespace: namespace)
+      end
+
+      def map_as_old_status
+        create(:work_item_custom_status_mapping, namespace: namespace, old_status: extra_status,
+          new_status: lifecycle.default_open_status)
+      end
+
+      context 'when the extra status has no lifecycle and no mapping' do
+        it 'counts it' do
+          expect(new_status).not_to be_valid
+        end
+      end
+
+      context 'when the extra status is attached to a lifecycle' do
+        before do
+          attach_to_lifecycle
+        end
+
+        it 'counts it' do
+          expect(new_status).not_to be_valid
+        end
+      end
+
+      context 'when the extra status is attached and the old status of a mapping' do
+        before do
+          attach_to_lifecycle
+          map_as_old_status
+        end
+
+        it 'counts it' do
+          expect(new_status).not_to be_valid
+        end
+      end
+
+      context 'when the extra status is only retained by a mapping' do
+        before do
+          map_as_old_status
+        end
+
+        it 'does not count it' do
+          expect(new_status).to be_valid
+        end
+
+        it 'still enforces the limit once the remaining slot is used' do
+          create(:work_item_custom_status, namespace: namespace)
+
+          expect(new_status).not_to be_valid
+        end
+
+        context 'with the total status cap' do
+          before do
+            stub_const('WorkItems::Statuses::Custom::Status::MAX_STATUSES_PER_NAMESPACE', baseline_count + 2)
+            stub_const('WorkItems::Statuses::Custom::Status::MAX_TOTAL_STATUSES_PER_NAMESPACE', total_limit)
+          end
+
+          context 'when below the total cap' do
+            let(:total_limit) { baseline_count + 2 }
+
+            it 'is valid' do
+              expect(new_status).to be_valid
+            end
+          end
+
+          context 'when the retained status fills the total cap' do
+            let(:total_limit) { baseline_count + 1 }
+
+            it 'is invalid with the total cap error' do
+              expect(new_status).not_to be_valid
+              expect(new_status.errors[:namespace]).to contain_exactly(
+                "can only have a maximum of #{total_limit} statuses, including removed statuses still in use."
+              )
+            end
+
+            it 'does not apply the limit on update' do
+              extra_status.name = 'Updated Name'
+
+              expect(extra_status).to be_valid
+            end
+          end
+        end
       end
     end
 
@@ -449,6 +572,89 @@ RSpec.describe WorkItems::Statuses::Custom::Status, feature_category: :team_plan
       end
 
       it { is_expected.to be false }
+    end
+  end
+
+  describe '#used_in_lifecycle_other_than?' do
+    let_it_be(:status) { create(:work_item_custom_status, namespace: group) }
+    let_it_be(:current_lifecycle) { create(:work_item_custom_lifecycle, namespace: group, name: 'Current') }
+
+    before_all do
+      create(:work_item_custom_lifecycle_status, lifecycle: current_lifecycle, status: status, namespace: group)
+    end
+
+    context 'when the status is only used in the excluded lifecycle' do
+      it { expect(status.used_in_lifecycle_other_than?(current_lifecycle.id)).to be(false) }
+    end
+
+    context 'when the status is not used in any lifecycle' do
+      let_it_be(:orphan_status) { create(:work_item_custom_status, namespace: group) }
+
+      it 'is false regardless of the excluded lifecycle' do
+        expect(orphan_status.used_in_lifecycle_other_than?(current_lifecycle.id)).to be(false)
+        expect(orphan_status.used_in_lifecycle_other_than?).to be(false)
+      end
+    end
+
+    context 'when the status is used in another lifecycle' do
+      let_it_be(:other_lifecycle) { create(:work_item_custom_lifecycle, namespace: group, name: 'Maintenance') }
+
+      before_all do
+        create(:work_item_custom_lifecycle_status, lifecycle: other_lifecycle, status: status, namespace: group)
+      end
+
+      it { expect(status.used_in_lifecycle_other_than?(current_lifecycle.id)).to be(true) }
+
+      it 'is true when no lifecycle is excluded' do
+        expect(status.used_in_lifecycle_other_than?).to be(true)
+      end
+    end
+  end
+
+  describe '#used_as_mapping_target?' do
+    let_it_be(:target_status) { create(:work_item_custom_status, namespace: group) }
+    let_it_be(:source_status) { create(:work_item_custom_status, namespace: group) }
+
+    context 'when the status is the target of a mapping' do
+      before_all do
+        create(:work_item_custom_status_mapping,
+          namespace: group, old_status: source_status, new_status: target_status)
+      end
+
+      it { expect(target_status.used_as_mapping_target?(group)).to be(true) }
+      it { expect(source_status.used_as_mapping_target?(group)).to be(false) }
+    end
+
+    context 'when the status is not the target of any mapping' do
+      it { expect(target_status.used_as_mapping_target?(group)).to be(false) }
+    end
+  end
+
+  describe '#shielded_by_open_mapping?' do
+    let_it_be(:source_status) { create(:work_item_custom_status, namespace: group) }
+    let_it_be(:target_status) { create(:work_item_custom_status, namespace: group) }
+
+    context 'when an open mapping originates from the status' do
+      before_all do
+        create(:work_item_custom_status_mapping,
+          namespace: group, old_status: source_status, new_status: target_status, valid_until: nil)
+      end
+
+      it { expect(source_status.shielded_by_open_mapping?(group)).to be(true) }
+    end
+
+    context 'when the mapping from the status is bounded' do
+      before_all do
+        create(:work_item_custom_status_mapping,
+          namespace: group, old_status: source_status, new_status: target_status,
+          valid_from: 2.days.ago, valid_until: 1.day.ago)
+      end
+
+      it { expect(source_status.shielded_by_open_mapping?(group)).to be(false) }
+    end
+
+    context 'when no mapping originates from the status' do
+      it { expect(source_status.shielded_by_open_mapping?(group)).to be(false) }
     end
   end
 end

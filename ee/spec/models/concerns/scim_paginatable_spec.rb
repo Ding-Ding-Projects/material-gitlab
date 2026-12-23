@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ScimPaginatable do
+RSpec.describe ScimPaginatable, feature_category: :system_access do
   let(:paginatable_class) { Identity }
 
   describe 'scim_paginate' do

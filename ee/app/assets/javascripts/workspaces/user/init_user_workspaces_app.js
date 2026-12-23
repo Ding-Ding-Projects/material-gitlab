@@ -1,4 +1,3 @@
-import { GlToast } from '@gitlab/ui';
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
@@ -10,7 +9,6 @@ import App from './pages/app.vue';
 import createRouter from './router/index';
 
 Vue.use(VueApollo);
-Vue.use(GlToast);
 
 const createApolloProvider = () => {
   const defaultClient = createDefaultClient();

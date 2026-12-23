@@ -6,7 +6,6 @@ module EE
       module CycleAnalytics
         module RequestParams
           include ::Gitlab::Utils::StrongMemoize
-          include ::Gitlab::Allowable
           extend ::Gitlab::Utils::Override
 
           override :to_data_attributes
@@ -68,12 +67,12 @@ module EE
           private
 
           def can_read_cycle_analytics?
-            licensed? && can?(current_user, :read_cycle_analytics, namespace)
+            licensed? && Ability.allowed?(current_user, :read_cycle_analytics, namespace)
           end
 
           def render_value_stream_dashboard_link?
             (licensed? && group.present?) ||
-              (licensed? && project.present? && project.group.present? && can?(current_user,
+              (licensed? && project.present? && project.group.present? && Ability.allowed?(current_user,
                 :read_group_analytics_dashboards, project.group))
           end
 

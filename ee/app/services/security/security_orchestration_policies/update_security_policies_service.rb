@@ -52,12 +52,14 @@ module Security
         created_rules.each_with_index do |rule_diff, index|
           rule_hash = rule_diff.to
           rule = policy.upsert_rule(new_index + index, rule_hash)
-          rule_diff.id = rule.id
+          rule_diff.id = rule.id if rule
         end
       end
 
       def mark_rules_for_deletion(policy, deleted_rules)
-        new_index = policy.max_rule_index || 1
+        # Start past the current maximum so we never reuse an index still held by a
+        # rule tombstoned in an earlier run.
+        new_index = policy.max_rule_index + 1
         deleted_rules.each_with_index do |rule_diff, index|
           rule_record = rule_diff.from
           rule_record.update!(rule_index: -(new_index + index))

@@ -3,7 +3,6 @@
 require 'spec_helper'
 
 RSpec.describe Admin::NamespaceLimitsController, :enable_admin_mode,
-  type: :request,
   feature_category: :consumables_cost_management do
   let_it_be(:admin) { create(:admin) }
   let_it_be(:user) { create(:user) }

@@ -6,6 +6,6 @@ RSpec.describe Types::Ai::Governance::KpiType, feature_category: :compliance_man
   specify { expect(described_class.graphql_name).to eq('AiGovernanceKpi') }
 
   it 'has the expected fields' do
-    expect(described_class).to have_graphql_fields(:count, :previous_count, :trend)
+    expect(described_class).to have_graphql_fields(:count, :previous_count, :trend, :cumulative_trend)
   end
 end

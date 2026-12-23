@@ -17,7 +17,7 @@ module Resolvers
 
         def resolve(**_args)
           project_ids = group.all_project_ids
-          return { passed: 0, failed: 0, pending: 0 } unless project_ids.any?
+          return { passed: 0, failed: 0, pending: 0, not_applicable: 0 } unless project_ids.any?
 
           stats = ::ComplianceManagement::ComplianceFramework::ProjectControlComplianceStatus
                     .control_coverage_statistics(project_ids)
@@ -25,7 +25,8 @@ module Resolvers
           {
             passed: stats.fetch('pass', 0),
             failed: stats.fetch('fail', 0),
-            pending: stats.fetch('pending', 0)
+            pending: stats.fetch('pending', 0),
+            not_applicable: stats.fetch('not_applicable', 0)
           }
         end
       end

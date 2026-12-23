@@ -8,6 +8,7 @@ module Gitlab
         # It handles both single and decomposed databases
         class Postgres
           include Enumerable
+
           attr_reader :context
 
           def initialize(context)

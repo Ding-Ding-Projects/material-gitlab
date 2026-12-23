@@ -48,6 +48,8 @@ export default {
             },
           },
         ) {
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
           if (queryResult) {
             this.mergeRequest = queryResult;
           }
@@ -139,6 +141,9 @@ export default {
         name: rule.name,
       });
     },
+    groupedPatterns(rule) {
+      return rule.name === rule.section ? rule.patterns : null;
+    },
     sectionNameLabel(rule) {
       return sprintf(s__('Approvals|Section: %{section}'), { section: rule.section });
     },
@@ -147,10 +152,6 @@ export default {
         ? DO_NOT_INCLUDE_APPROVERS
         : INCLUDE_APPROVERS;
     },
-  },
-  i18n: {
-    commentedBy: s__('MRApprovals|Commented by'),
-    approvedBy: s__('MRApprovals|Approved by'),
   },
   ruleTypeAnyApprover: RULE_TYPE_ANY_APPROVER,
 };
@@ -222,7 +223,7 @@ export default {
               />
               <span v-else>
                 <span
-                  v-if="rule.section && rule.section !== 'codeowners'"
+                  v-if="rule.section && rule.section !== 'codeowners' && rule.section !== rule.name"
                   :aria-label="sectionNameLabel(rule)"
                   class="small gl-block gl-text-subtle"
                   data-testid="rule-section"
@@ -231,11 +232,19 @@ export default {
                 </span>
                 <span
                   v-gl-tooltip.left
-                  :class="rule.nameClass"
+                  :class="groupedPatterns(rule) ? null : rule.nameClass"
                   :title="getTooltipText(rule)"
                   data-testid="approval-name"
                 >
                   {{ rule.name }}
+                </span>
+                <span
+                  v-for="pattern in groupedPatterns(rule)"
+                  :key="pattern"
+                  class="small gl-block gl-break-all gl-font-monospace gl-text-subtle"
+                  data-testid="rule-pattern"
+                >
+                  {{ pattern }}
                 </span>
               </span>
               <approval-check-rule-popover
@@ -258,13 +267,13 @@ export default {
               />
               <approvals-users-list
                 v-if="rule.commentedBy.nodes.length > 0"
-                :label="$options.i18n.commentedBy"
+                :label="s__('MRApprovals|Commented by')"
                 :users="rule.commentedBy.nodes"
                 class="gl-mb-3"
               />
               <approvals-users-list
                 v-if="rule.approvedBy.nodes.length > 0"
-                :label="$options.i18n.approvedBy"
+                :label="s__('MRApprovals|Approved by')"
                 :users="rule.approvedBy.nodes"
                 class="gl-mb-3"
               />

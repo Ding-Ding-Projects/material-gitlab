@@ -11,7 +11,7 @@ RSpec.describe Mutations::Security::Ascp::SecurityContextCreate, feature_categor
     expect(described_class.arguments.keys).to match_array(
       %w[
         projectPath componentId scanId summary authenticationModel
-        authorizationModel dataSensitivity guidelines clientMutationId
+        authorizationModel dataSensitivity securityBoundary guidelines clientMutationId
       ]
     )
   end

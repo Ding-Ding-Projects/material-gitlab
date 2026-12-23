@@ -83,7 +83,7 @@ RSpec.describe Gitlab::Issuable::NamespaceGetter, feature_category: :team_planni
     end
 
     context 'when issuable is an MergeRequest' do
-      let_it_be(:issuable) { create(:merge_request, source_project: project) }
+      let_it_be(:issuable) { create(:merge_request, :skip_diff_creation, source_project: project) }
 
       it { is_expected.to eq(project.project_namespace_id) }
 

@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Employ best practices for managing your infrastructure.
 title: Get started managing your infrastructure
 ---
@@ -53,7 +53,7 @@ Runbooks are a collection of documented procedures that explain how to carry out
 like starting, stopping, debugging, or troubleshooting a system. In GitLab, runbooks are created
 in Markdown. They can include a variety of elements, including text, code snippets, images, and links.
 
-Runbook in GitLab integrate with other GitLab features, like CI/CD pipelines and issues.
+Runbooks in GitLab integrate with other GitLab features, like CI/CD pipelines and issues.
 You can trigger runbooks automatically based on specific events or conditions, like
 when a pipeline is successful or an issue is created. In addition, users can link runbooks
 to issues, merge requests, and other GitLab objects.

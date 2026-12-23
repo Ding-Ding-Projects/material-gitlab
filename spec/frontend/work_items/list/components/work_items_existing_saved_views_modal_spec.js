@@ -178,7 +178,7 @@ describe('WorkItemsExistingSavedViewsModal', () => {
   const findLoadingIcon = () => wrapper.findComponent(GlLoadingIcon);
   const findNoPermissionAlert = () => wrapper.findByTestId('no-permission-alert');
   const findLoadMoreButton = () => wrapper.findComponentByTestId('load-more-button');
-  const findWarningMessage = () => wrapper.find('.gl-bg-orange-50');
+  const findWarningMessage = () => wrapper.find('.gl-bg-feedback-warning');
   const findWarningIcon = () => findWarningMessage().findComponent(GlIcon);
   const findLearnMoreLink = () => findWarningMessage().findComponent(GlLink);
 
@@ -202,11 +202,15 @@ describe('WorkItemsExistingSavedViewsModal', () => {
     );
   });
 
-  it('does not fetch saved views when modal is hidden', async () => {
-    savedViewsHandler.mockClear();
-    await createComponent({ props: { show: false } });
+  describe('when modal is hidden', () => {
+    beforeEach(async () => {
+      savedViewsHandler.mockClear();
+      await createComponent({ props: { show: false } });
+    });
 
-    expect(savedViewsHandler).not.toHaveBeenCalled();
+    it('does not fetch saved views', () => {
+      expect(savedViewsHandler).not.toHaveBeenCalled();
+    });
   });
 
   it('focuses the search input on showing modal', async () => {
@@ -260,7 +264,7 @@ describe('WorkItemsExistingSavedViewsModal', () => {
       });
     });
 
-    it('subscribes then navigates to view when user is not subscribed', async () => {
+    it('subscribes an unsubscribed user, then navigates to view', async () => {
       const secondView = findSavedViewItems().at(1);
 
       await secondView.trigger('click');
@@ -284,9 +288,24 @@ describe('WorkItemsExistingSavedViewsModal', () => {
       expect(savedViewsHandler).toHaveBeenCalledWith(expect.objectContaining({ search: 'team' }));
     });
 
-    it('shows "No results found" when server returns no matches for search term', async () => {
-      const noResultsHandler = jest.fn().mockImplementation(({ search }) => {
-        if (search) {
+    describe('when server returns no matches for search term', () => {
+      beforeEach(async () => {
+        const noResultsHandler = jest.fn().mockImplementation(({ search }) => {
+          if (search) {
+            return Promise.resolve({
+              data: {
+                namespace: {
+                  __typename: 'Namespace',
+                  id: 'namespace',
+                  savedViews: {
+                    __typename: 'SavedViewConnection',
+                    nodes: [],
+                    pageInfo: defaultPageInfo,
+                  },
+                },
+              },
+            });
+          }
           return Promise.resolve({
             data: {
               namespace: {
@@ -294,37 +313,23 @@ describe('WorkItemsExistingSavedViewsModal', () => {
                 id: 'namespace',
                 savedViews: {
                   __typename: 'SavedViewConnection',
-                  nodes: [],
+                  nodes: mockSavedViewsData,
                   pageInfo: defaultPageInfo,
                 },
               },
             },
           });
-        }
-        return Promise.resolve({
-          data: {
-            namespace: {
-              __typename: 'Namespace',
-              id: 'namespace',
-              savedViews: {
-                __typename: 'SavedViewConnection',
-                nodes: mockSavedViewsData,
-                pageInfo: defaultPageInfo,
-              },
-            },
-          },
         });
+        await createComponent({ mockSavedViewsHandler: noResultsHandler });
+        findSearch().vm.$emit('input', 'foo');
+        await waitForPromises();
       });
 
-      await createComponent({ mockSavedViewsHandler: noResultsHandler });
-
-      findSearch().vm.$emit('input', 'foo');
-
-      await waitForPromises();
-
-      expect(wrapper.text()).toContain('No results found');
-      expect(wrapper.text()).toContain('Edit your search and try again.');
-      expect(findSavedViewItems()).toHaveLength(0);
+      it('shows "No results found"', () => {
+        expect(wrapper.text()).toContain('No results found');
+        expect(wrapper.text()).toContain('Edit your search and try again.');
+        expect(findSavedViewItems()).toHaveLength(0);
+      });
     });
   });
 
@@ -346,18 +351,21 @@ describe('WorkItemsExistingSavedViewsModal', () => {
         expect(findLoadingIcon().exists()).toBe(true);
       });
 
-      it('calls fetchMore with the end cursor when load more button is clicked', async () => {
-        await findLoadMoreButton().vm.$emit('click');
+      describe('when load more button is clicked', () => {
+        beforeEach(async () => {
+          await findLoadMoreButton().vm.$emit('click');
+          await waitForPromises();
+        });
 
-        await waitForPromises();
-
-        expect(paginatedSavedViewsHandler).toHaveBeenCalledWith({
-          after: 'cursor-end',
-          first: 100,
-          fullPath: 'test-project-path',
-          search: undefined,
-          sort: 'NAME_ASC',
-          subscribedOnly: false,
+        it('calls fetchMore with the end cursor', () => {
+          expect(paginatedSavedViewsHandler).toHaveBeenCalledWith({
+            after: 'cursor-end',
+            first: 100,
+            fullPath: 'test-project-path',
+            search: undefined,
+            sort: 'NAME_ASC',
+            subscribedOnly: false,
+          });
         });
       });
     });
@@ -450,13 +458,17 @@ describe('WorkItemsExistingSavedViewsModal', () => {
   });
 
   describe('permissions', () => {
-    it('hides empty state button when user cannot create saved view', async () => {
-      await createComponent({
-        provide: { canCreateSavedView: false },
-        mockSavedViewsHandler: emptySavedViewsHandler,
+    describe('when user cannot create saved view', () => {
+      beforeEach(async () => {
+        await createComponent({
+          provide: { canCreateSavedView: false },
+          mockSavedViewsHandler: emptySavedViewsHandler,
+        });
       });
 
-      expect(findNewViewButton().exists()).toBe(false);
+      it('hides empty state button', () => {
+        expect(findNewViewButton().exists()).toBe(false);
+      });
     });
 
     describe('when user cannot create saved views and views exist', () => {
@@ -514,7 +526,7 @@ describe('WorkItemsExistingSavedViewsModal', () => {
     });
 
     describe('when user can create saved views', () => {
-      it('does not show no-permission alert even when views exist', () => {
+      it('does not show no-permission alert while views exist', () => {
         expect(findNoPermissionAlert().exists()).toBe(false);
       });
     });

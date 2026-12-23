@@ -43,6 +43,43 @@ RSpec.describe Sbom::Ingestion::ExecutionStrategy::Default, feature_category: :d
         ingested_ids)
     end
 
+    context 'when a report has an incomplete dependency graph' do
+      let(:reports) do
+        create_list(:ci_reports_sbom_report, 4).tap do |reports|
+          reports.first.metadata.properties = [
+            { 'name' => 'gitlab:dependency_scanning:incomplete_graph', 'value' => 'true' }
+          ]
+        end
+      end
+
+      it 'does not delete not present occurrences' do
+        strategy.execute
+
+        expect(Sbom::Ingestion::DeleteNotPresentOccurrencesService).not_to have_received(:execute)
+      end
+
+      it 'still runs the other ingestion steps', :aggregate_failures do
+        strategy.execute
+
+        expect_ingest_report_service_calls
+        expect(project).to have_received(:set_latest_ingested_sbom_pipeline_id).with(pipeline.id)
+        expect(Gitlab::EventStore).to have_received(:publish)
+      end
+
+      context 'when the skip_resolving_for_partial_scans feature flag is disabled' do
+        before do
+          stub_feature_flags(skip_resolving_for_partial_scans: false)
+        end
+
+        it 'deletes not present occurrences' do
+          strategy.execute
+
+          expect(Sbom::Ingestion::DeleteNotPresentOccurrencesService).to have_received(:execute).with(pipeline,
+            ingested_ids)
+        end
+      end
+    end
+
     context 'when reports are ingested' do
       it 'publishes the ingested SBOM event' do
         strategy.execute

@@ -4,16 +4,24 @@ import { s__ } from '~/locale';
 import UserSelect from 'ee/security_orchestration/components/shared/user_select.vue';
 
 export default {
-  i18n: {
-    userSelectorLabel: s__('ScanResultPolicy|Select user exceptions'),
-    userSelectorDescription: s__('ScanResultPolicy|Choose which users can bypass this policy'),
-  },
   name: `UsersSelector`,
   components: {
     GlFormGroup,
     UserSelect,
   },
   props: {
+    // Overridable so the dependency firewall can use the wording from its own design
+    // without a second copy of this selector.
+    label: {
+      type: String,
+      required: false,
+      default: () => s__('ScanResultPolicy|Select user exceptions'),
+    },
+    description: {
+      type: String,
+      required: false,
+      default: () => s__('ScanResultPolicy|Choose which users can bypass this policy'),
+    },
     selectedUsers: {
       type: Array,
       required: false,
@@ -43,8 +51,8 @@ export default {
       id="users-list"
       class="gl-w-full"
       label-for="users-list"
-      :label="$options.i18n.userSelectorLabel"
-      :description="$options.i18n.userSelectorDescription"
+      :label="label"
+      :description="description"
     >
       <user-select :selected="selectedUsersIds" @select-items="setUsers" />
     </gl-form-group>

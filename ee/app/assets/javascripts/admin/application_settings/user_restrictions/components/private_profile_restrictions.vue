@@ -1,20 +1,11 @@
 <script>
 import { GlFormCheckbox, GlIcon, GlPopover, GlLink, GlSprintf } from '@gitlab/ui';
-import { s__ } from '~/locale';
-import { parseBoolean } from '~/lib/utils/common_utils';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import glLicensedFeaturesMixin from '~/vue_shared/mixins/gl_licensed_features_mixin';
 import { PRIVATE_PROFILES_DISABLED_ICON, PRIVATE_PROFILES_DISABLED_HELP_LINK } from '../constants';
 
 export default {
   name: 'PrivateProfileRestrictions',
-  i18n: {
-    defaultToPrivateProfiles: s__("AdminSettings|Make new users' profiles private by default"),
-    allowPrivateProfiles: s__('AdminSettings|Allow users to make their profiles private'),
-    privateProfilesDisabledPopoverTitle: s__('AdminSettings|Setting locked'),
-    privateProfilesDisabledPopoverInfo: s__(
-      'AdminSettings|The option to make profiles private has been disabled. Profiles are required to be public in this instance, and cannot be set to private by default. %{linkStart}Learn more%{linkEnd}.',
-    ),
-  },
   components: {
     GlFormCheckbox,
     GlIcon,
@@ -68,7 +59,7 @@ export default {
         type="hidden"
         :name="allowPrivateProfiles.name"
         value="0"
-        :data-testid="`${allowPrivateProfiles.id}-hidden`"
+        data-testid="allow-private-profiles-hidden"
       />
       <gl-form-checkbox
         :id="allowPrivateProfiles.id"
@@ -77,7 +68,7 @@ export default {
         :data-testid="allowPrivateProfiles.id"
         @input="allowPrivateProfilesChanged"
       >
-        {{ $options.i18n.allowPrivateProfiles }}
+        {{ s__('AdminSettings|Allow users to make their profiles private') }}
       </gl-form-checkbox>
     </template>
 
@@ -87,7 +78,7 @@ export default {
       type="hidden"
       :name="defaultToPrivateProfiles.name"
       value="0"
-      :data-testid="`${defaultToPrivateProfiles.id}-hidden`"
+      data-testid="default-to-private-profiles-hidden"
     />
     <gl-form-checkbox
       :id="defaultToPrivateProfiles.id"
@@ -96,14 +87,20 @@ export default {
       :disabled="privateProfilesDisabled"
       :data-testid="defaultToPrivateProfiles.id"
     >
-      {{ $options.i18n.defaultToPrivateProfiles }}
+      {{ s__("AdminSettings|Make new users' profiles private by default") }}
 
       <template v-if="privateProfilesDisabled">
         <gl-icon :id="$options.PRIVATE_PROFILES_DISABLED_ICON" name="lock" />
         <gl-popover :target="$options.PRIVATE_PROFILES_DISABLED_ICON" placement="top">
-          <template #title> {{ $options.i18n.privateProfilesDisabledPopoverTitle }} </template>
+          <template #title> {{ s__('AdminSettings|Setting locked') }} </template>
           <slot>
-            <gl-sprintf :message="$options.i18n.privateProfilesDisabledPopoverInfo">
+            <gl-sprintf
+              :message="
+                s__(
+                  'AdminSettings|The option to make profiles private has been disabled. Profiles are required to be public in this instance, and cannot be set to private by default. %{linkStart}Learn more%{linkEnd}.',
+                )
+              "
+            >
               <template #link="{ content }">
                 <gl-link :href="$options.PRIVATE_PROFILES_DISABLED_HELP_LINK">{{
                   content

@@ -3,7 +3,7 @@
 // To regenerate, run: bin/rake gitlab:js:routes
 
 import { __jsr } from '~/lib/utils/path_helpers/core';
-import { hasOrganizationScopedPaths } from '~/lib/utils/path_helpers/utils';
+import { resolveOrganizationScope } from '~/lib/utils/path_helpers/utils';
 
 
 /**
@@ -15,16 +15,19 @@ import { hasOrganizationScopedPaths } from '~/lib/utils/path_helpers/utils';
  * - controller#action: `phone_verification/telesign_callbacks#notify`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const phoneVerificationTelesignCallbackPath = /*#__PURE__*/ (...args) => {
   const _organizationPhoneVerificationTelesignCallbackPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"phone_verification"],[2,[7,"/"],[2,[6,"telesign_callback"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _phoneVerificationTelesignCallbackPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"phone_verification"],[2,[7,"/"],[2,[6,"telesign_callback"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _organizationPhoneVerificationTelesignCallbackPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationPhoneVerificationTelesignCallbackPath(organizationPath, ...routeArgs);
   }
 
-  return _phoneVerificationTelesignCallbackPath(...args);
+  return _phoneVerificationTelesignCallbackPath(...routeArgs);
 };
 

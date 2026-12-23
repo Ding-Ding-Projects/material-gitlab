@@ -8,7 +8,13 @@ RSpec.describe API::ProjectApprovalRules, :aggregate_failures, feature_category:
   let_it_be(:user) { create(:user) }
   let_it_be(:user2) { create(:user) }
   let_it_be(:admin) { create(:user, :admin) }
-  let_it_be_with_reload(:project) { create(:project, :public, :repository, creator: user, namespace: user.namespace, only_allow_merge_if_pipeline_succeeds: false) }
+  let_it_be_with_reload(:project) do
+    create(
+      :project, :public, :small_repo, creator: user, namespace: user.namespace,
+      only_allow_merge_if_pipeline_succeeds: false
+    )
+  end
+
   let_it_be_with_reload(:approver) { create(:user) }
   let_it_be(:other_approver) { create(:user) }
 
@@ -19,7 +25,7 @@ RSpec.describe API::ProjectApprovalRules, :aggregate_failures, feature_category:
   describe 'GET /projects/:id/approval_rules/:approval_rule_id' do
     let_it_be(:private_project) { create(:project, :private, creator: user, namespace: user.namespace) }
 
-    let!(:approval_rule) { create(:approval_project_rule, project: private_project) }
+    let_it_be(:approval_rule) { create(:approval_project_rule, project: private_project) }
     let(:url) { "/projects/#{private_project.id}/approval_rules/#{approval_rule.id}" }
 
     context 'when the request is correct' do
@@ -77,13 +83,13 @@ RSpec.describe API::ProjectApprovalRules, :aggregate_failures, feature_category:
     let(:url) { "/projects/#{project.id}/approval_rules" }
 
     context 'when the request is correct' do
-      let!(:rule) do
+      let_it_be_with_reload(:rule) do
         rule = create(:approval_project_rule, name: 'vulnerability', project: project, approvals_required: 7)
         rule.users << approver
         rule
       end
 
-      let(:developer) do
+      let_it_be(:developer) do
         user = create(:user)
         project.add_guest(user)
         user
@@ -106,7 +112,7 @@ RSpec.describe API::ProjectApprovalRules, :aggregate_failures, feature_category:
         expect(rule['name']).to eq('vulnerability')
       end
 
-      context 'private group filtering' do
+      context 'with private group filtering' do
         let_it_be(:private_group) { create :group, :private }
 
         before do
@@ -134,7 +140,7 @@ RSpec.describe API::ProjectApprovalRules, :aggregate_failures, feature_category:
         end
       end
 
-      context 'report_approver rules' do
+      context 'with report_approver rules' do
         let!(:report_approver_rule) do
           create(:approval_project_rule, :code_coverage, project: project)
         end
@@ -145,12 +151,12 @@ RSpec.describe API::ProjectApprovalRules, :aggregate_failures, feature_category:
           json = json_response
 
           expect(json.size).to eq(2)
-          expect(json.map { |rule| rule['name'] }).to contain_exactly(rule.name, report_approver_rule.name)
-          expect(json.map { |rule| rule['report_type'] }).to contain_exactly(nil, 'code_coverage')
+          expect(json.pluck('name')).to contain_exactly(rule.name, report_approver_rule.name)
+          expect(json.pluck('report_type')).to contain_exactly(nil, 'code_coverage')
         end
       end
 
-      context 'rules from scan result policy' do
+      context 'with rules from scan result policy' do
         let_it_be(:scan_finding_rule) do
           create(:approval_project_rule, :scan_finding, project: project)
         end
@@ -161,13 +167,13 @@ RSpec.describe API::ProjectApprovalRules, :aggregate_failures, feature_category:
           json = json_response
 
           expect(json.size).to eq(1)
-          expect(json.map { |rule| rule['name'] }).not_to include(scan_finding_rule.name)
+          expect(json.pluck('name')).not_to include(scan_finding_rule.name)
         end
       end
     end
 
     context 'when project is archived' do
-      let_it_be(:archived_project) { create(:project, :archived, creator: user) }
+      let_it_be(:archived_project) { create(:project, :archived, creator: user, namespace: user.namespace) }
 
       let(:url) { "/projects/#{archived_project.id}/approval_rules" }
 
@@ -226,7 +232,7 @@ RSpec.describe API::ProjectApprovalRules, :aggregate_failures, feature_category:
   end
 
   describe 'PUT /projects/:id/approval_rules/:approval_rule_id' do
-    let!(:approval_rule) { create(:approval_project_rule, project: project) }
+    let_it_be_with_reload(:approval_rule) { create(:approval_project_rule, project: project) }
     let(:schema) { 'public_api/v4/project_approval_rule' }
     let(:url) { "/projects/#{project.id}/approval_rules/#{approval_rule.id}" }
 
@@ -301,14 +307,6 @@ RSpec.describe API::ProjectApprovalRules, :aggregate_failures, feature_category:
   describe 'coverage_minimum_threshold' do
     let(:url) { "/projects/#{project.id}/approval_rules" }
 
-    before_all do
-      project.add_maintainer(user)
-    end
-
-    before do
-      stub_feature_flags(coverage_minimum_threshold: true)
-    end
-
     context 'when creating a code_coverage rule with threshold' do
       it 'creates the rule with the threshold' do
         post api(url, user), params: {
@@ -324,7 +322,10 @@ RSpec.describe API::ProjectApprovalRules, :aggregate_failures, feature_category:
     end
 
     context 'when updating a code_coverage rule threshold' do
-      let!(:coverage_rule) { create(:approval_project_rule, :code_coverage, project: project, coverage_minimum_threshold: 70.0) }
+      let!(:coverage_rule) do
+        create(:approval_project_rule, :code_coverage, project: project, coverage_minimum_threshold: 70.0)
+      end
+
       let(:update_url) { "/projects/#{project.id}/approval_rules/#{coverage_rule.id}" }
 
       it 'updates the threshold' do

@@ -3,13 +3,20 @@ import { GlIcon, GlPopover, GlSprintf, GlTooltipDirective, GlLink } from '@gitla
 import { s__ } from '~/locale';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
-import { AI_CATALOG_TYPE_AGENT, AI_CATALOG_TYPE_FLOW } from 'ee/ai/catalog/constants';
+import {
+  AI_CATALOG_TYPE_AGENT,
+  AI_CATALOG_TYPE_FLOW,
+  AI_CATALOG_TYPE_FOUNDATIONAL_AGENT,
+} from 'ee/ai/catalog/constants';
+
+const AGENT_HELP = {
+  path: helpPagePath('user/duo_agent_platform/agents/foundational_agents/_index.md'),
+  text: s__('AICatalog|Learn more about foundational agents'),
+};
 
 const FOUNDATIONAL_ITEM_HELP_ATTRIBUTES = {
-  [AI_CATALOG_TYPE_AGENT]: {
-    path: helpPagePath('user/duo_agent_platform/agents/foundational_agents/_index.md'),
-    text: s__('AICatalog|Learn more about foundational agents'),
-  },
+  [AI_CATALOG_TYPE_AGENT]: AGENT_HELP,
+  [AI_CATALOG_TYPE_FOUNDATIONAL_AGENT]: AGENT_HELP,
   [AI_CATALOG_TYPE_FLOW]: {
     path: helpPagePath('user/duo_agent_platform/flows/foundational_flows/_index.md'),
     text: s__('AICatalog|Learn more about foundational flows'),

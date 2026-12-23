@@ -24,7 +24,6 @@ export default {
     UserCalloutDismisser,
   },
   mixins: [upstreamsFetchMixin],
-  inject: ['fullPath'],
   data() {
     return {
       registriesCount: null,

@@ -3,11 +3,11 @@
 require 'fast_spec_helper'
 
 RSpec.describe MicrosoftTeams::Activity do
-  subject { described_class.new(title: 'title', subtitle: 'subtitle', text: 'text', image: 'image') }
+  subject(:activity) { described_class.new(title: 'title', subtitle: 'subtitle', text: 'text', image: 'image') }
 
   describe '#prepare' do
     it 'returns the correct JSON object' do
-      expect(subject.prepare).to eq(
+      expect(activity.prepare).to eq(
         {
           type: "ColumnSet",
           columns: [

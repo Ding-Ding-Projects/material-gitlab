@@ -1,8 +1,9 @@
-import Vue, { watch } from 'vue';
+import { watch } from 'vue';
 import { groupBy } from 'lodash-es';
 import { n__ } from '~/locale';
 import { convertObjectPropsToCamelCase, spriteIconElement } from '~/lib/utils/common_utils';
 import { pinia } from '~/pinia/instance';
+import { initVueApp, unmountVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import { EXPANDED_LINES, MOUNTED } from '~/rapid_diffs/adapter_events';
 import { useCodeQuality } from '~/rapid_diffs/stores/code_quality';
 import { groupSastFindingsByLine } from 'ee/diffs/components/inline_findings_utils';
@@ -37,7 +38,7 @@ function buildTrigger({ codeQuality, sast }) {
   button.dataset.click = CLICK_ACTION;
   button.setAttribute(
     'aria-label',
-    n__('InlineFindings|1 finding detected', 'InlineFindings|%d findings detected', total),
+    n__('InlineFindings|%d finding detected', 'InlineFindings|%d findings detected', total),
   );
   const icon = primarySeverityIcon({ codeQuality, sast });
   if (icon) button.appendChild(icon);
@@ -51,26 +52,41 @@ function decorateSlot(slot, findings) {
   slot.appendChild(buildTrigger(findings));
 }
 
+// initVueApp cannot set a class on the root component, so this wrapper adds it.
+const InlineFindingsGutterToggle = {
+  name: 'InlineFindingsGutterToggle',
+  props: {
+    findings: { type: Object, required: true },
+  },
+  render(h) {
+    return h(InlineFindingsGutterIconDropdown, {
+      class: 'rd-inline-findings-toggle',
+      props: this.findings,
+    });
+  },
+};
+
 function mountFindings(slot, filePath, { codeQuality, sast }) {
   const placeholder = document.createElement('div');
   slot.replaceChildren(placeholder);
-  const instance = new Vue({
+  const instance = initVueApp({
     el: placeholder,
+    component: InlineFindingsGutterToggle,
     pinia,
     name: 'InlineFindingsGutterRoot',
-    render: (h) =>
-      h(InlineFindingsGutterIconDropdown, {
-        class: 'rd-inline-findings-toggle',
-        props: {
-          filePath,
-          codeQuality: codeQuality.map((finding) => convertObjectPropsToCamelCase(finding)),
-          sast,
-          startOpened: true,
-          compact: true,
-        },
-      }),
+    // The dropdown opens and focuses itself on mount; a plain move into place would drop that focus.
+    mountsNextToTarget: true,
+    props: {
+      findings: {
+        filePath,
+        codeQuality: codeQuality.map((finding) => convertObjectPropsToCamelCase(finding)),
+        sast,
+        startOpened: true,
+        compact: true,
+      },
+    },
   });
-  slot.destroyFindings = () => instance.$destroy();
+  slot.destroyFindings = () => unmountVueApp(instance);
 }
 /* eslint-enable no-param-reassign */
 

@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Mobile DevOps
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: 'チュートリアル: GitLab Mobile DevOpsでAndroidアプリをビルドする'
 ---
 
@@ -135,7 +135,7 @@ Androidのコード署名をセットアップするには、次の手順を実�
    1. **Google Play**を選択します。
    1. **インテグレーションを有効にする**で、**有効**チェックボックスをオンにします。
    1. **Package name**（パッケージ名）に、アプリのパッケージ名を入力します。たとえば`com.gitlab.app_name`などです。
-   1. **サービスアカウントキー (.json)**で、キーファイルをドラッグまたはアップロードします。
+   1. **サービスアカウントキー (.JSON)**で、キーファイルをドラッグまたはアップロードします。
    1. **変更を保存**を選択します。
 1. リリースステップをパイプラインに追加します。
 

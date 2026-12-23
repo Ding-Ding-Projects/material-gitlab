@@ -31,7 +31,7 @@ RSpec.describe Issue, feature_category: :team_planning do
     end
   end
 
-  context 'scopes' do
+  context 'with scopes' do
     describe 'health status' do
       let_it_be(:on_track) { create(:issue, health_status: :on_track) }
       let_it_be(:needs_attention) { create(:issue, health_status: :needs_attention) }
@@ -158,7 +158,7 @@ RSpec.describe Issue, feature_category: :team_planning do
       end
     end
 
-    context 'epics' do
+    context 'with epics' do
       let_it_be(:epic1) { create(:epic) }
       let_it_be(:epic2) { create(:epic) }
       let_it_be(:issue1) { create(:issue) }
@@ -228,7 +228,7 @@ RSpec.describe Issue, feature_category: :team_planning do
       end
     end
 
-    context 'iterations' do
+    context 'with iterations' do
       let_it_be(:iteration1) { create(:iteration, :with_title) }
       let_it_be(:iteration2) { create(:iteration) }
       let_it_be(:iteration1_issue) { create(:issue, iteration: iteration1) }
@@ -280,7 +280,7 @@ RSpec.describe Issue, feature_category: :team_planning do
       end
     end
 
-    context 'status page published' do
+    context 'when status page is published' do
       let_it_be(:not_published) { create(:issue) }
       let_it_be(:published)     { create(:issue, :published) }
 
@@ -297,7 +297,7 @@ RSpec.describe Issue, feature_category: :team_planning do
       end
     end
 
-    context 'sla due at' do
+    context 'with sla due at' do
       let_it_be(:project) { create(:project) }
       let_it_be(:sla_due_first) { create(:issue, project: project) }
       let_it_be(:sla_due_last)  { create(:issue, project: project) }
@@ -342,11 +342,29 @@ RSpec.describe Issue, feature_category: :team_planning do
     describe '.searchable' do
       subject(:relation) { described_class.searchable }
 
-      it 'returns only issues with project_id populated' do
-        issue_without_project_id = create(:issue, :with_synced_epic)
+      it 'excludes group level epic work items, which Epic itself tracks' do
+        group_epic = create(:issue, :with_synced_epic)
 
-        expect(described_class.all).to include(issue_without_project_id)
-        expect(relation).not_to include(issue_without_project_id)
+        expect(described_class.all).to include(group_epic)
+        expect(relation).not_to include(group_epic)
+      end
+
+      it 'includes group level work items that are not epics' do
+        group_work_item = create(:work_item, :issue, :group_level)
+
+        expect(relation).to include(group_work_item)
+      end
+
+      it 'includes user namespace level work items' do
+        user_namespace_work_item = create(:work_item, :issue, :user_namespace_level)
+
+        expect(relation).to include(user_namespace_work_item)
+      end
+
+      it 'includes project level issues' do
+        project_issue = create(:issue)
+
+        expect(relation).to include(project_issue)
       end
     end
 
@@ -369,23 +387,23 @@ RSpec.describe Issue, feature_category: :team_planning do
 
   describe 'validations' do
     describe 'weight' do
-      subject { build(:issue) }
+      subject(:issue) { build(:issue) }
 
       it 'is not valid when negative number' do
-        subject.weight = -1
+        issue.weight = -1
 
-        expect(subject).not_to be_valid
-        expect(subject.errors[:weight]).not_to be_empty
+        expect(issue).not_to be_valid
+        expect(issue.errors[:weight]).not_to be_empty
       end
 
       it 'is valid when non-negative' do
-        subject.weight = 0
+        issue.weight = 0
 
-        expect(subject).to be_valid
+        expect(issue).to be_valid
 
-        subject.weight = 1
+        issue.weight = 1
 
-        expect(subject).to be_valid
+        expect(issue).to be_valid
       end
     end
 
@@ -479,10 +497,10 @@ RSpec.describe Issue, feature_category: :team_planning do
   end
 
   it_behaves_like 'an editable mentionable with EE-specific mentions' do
-    subject { create(:issue, project: create(:project, :repository)) }
+    subject(:issue) { create(:issue, project: create(:project, :repository)) }
 
-    let(:backref_text) { "issue #{subject.to_reference}" }
-    let(:set_mentionable_text) { ->(txt) { subject.description = txt } }
+    let(:backref_text) { "issue #{issue.to_reference}" }
+    let(:set_mentionable_text) { ->(txt) { issue.description = txt } }
   end
 
   describe '#licensed_feature_available?' do
@@ -667,7 +685,7 @@ RSpec.describe Issue, feature_category: :team_planning do
   describe '#sort' do
     let_it_be(:project) { create(:project) }
 
-    context "by weight" do
+    context "when sorting by weight" do
       let_it_be(:issue)  { create(:issue, project: project) }
       let_it_be(:issue2) { create(:issue, weight: 1, project: project) }
       let_it_be(:issue3) { create(:issue, weight: 2, project: project) }
@@ -692,7 +710,7 @@ RSpec.describe Issue, feature_category: :team_planning do
       let_it_be(:issue3) { create(:issue, weight: 1, project: project) }
       let_it_be(:issue4) { create(:issue, weight: 1, project: project) }
 
-      context 'sorting by asc' do
+      context 'when sorting by asc' do
         let(:sorting_param) { 'weight_asc' }
 
         it 'arranges issues with the same weight by their ids' do
@@ -700,7 +718,7 @@ RSpec.describe Issue, feature_category: :team_planning do
         end
       end
 
-      context 'sorting by desc' do
+      context 'when sorting by desc' do
         let(:sorting_param) { 'weight_desc' }
 
         it 'arranges issues with the same weight by their ids' do
@@ -709,7 +727,7 @@ RSpec.describe Issue, feature_category: :team_planning do
       end
     end
 
-    context 'by blocking issues' do
+    context 'when sorting by blocking issues' do
       let_it_be(:issue_1) { create(:issue, blocking_issues_count: 3) }
       let_it_be(:issue_2) { create(:issue, blocking_issues_count: 1) }
 
@@ -760,7 +778,7 @@ RSpec.describe Issue, feature_category: :team_planning do
     end
   end
 
-  context 'ES related specs', :elastic do
+  context 'with ES related specs', :elastic do
     before do
       stub_ee_application_setting(elasticsearch_indexing: true)
     end
@@ -809,12 +827,19 @@ RSpec.describe Issue, feature_category: :team_planning do
       end
 
       context 'when changing upvotes' do
-        it 'calls maintain_elasticsearch_update' do
-          expect(issue).to receive(:maintain_elasticsearch_update).twice
+        it 'calls maintain_elasticsearch_update after the award emoji transaction commits' do
+          allow(issue).to receive(:maintain_elasticsearch_update)
 
-          award_emoji = create(:award_emoji, :upvote, awardable: issue)
+          award_emoji = AwardEmoji.transaction do
+            create(:award_emoji, :upvote, awardable: issue).tap do
+              expect(issue).not_to have_received(:maintain_elasticsearch_update)
+            end
+          end
 
           award_emoji.destroy!
+
+          expect(issue).to have_received(:maintain_elasticsearch_update)
+            .with(updated_attributes: ['upvotes_count']).twice
         end
       end
     end
@@ -987,10 +1012,10 @@ RSpec.describe Issue, feature_category: :team_planning do
     end
 
     where(:id, :issue_link_source_id, :issue_link_type_value, :expected) do
-      1 | 1   | 0 | 'relates_to'
-      1 | 1   | 1 | 'blocks'
-      1 | 2   | 2 | 'relates_to'
-      1 | 2   | 1 | 'is_blocked_by'
+      1 | 1 | 0 | 'relates_to'
+      1 | 1 | 1 | 'blocks'
+      1 | 2 | 2 | 'relates_to'
+      1 | 2 | 1 | 'is_blocked_by'
     end
 
     with_them do
@@ -998,9 +1023,7 @@ RSpec.describe Issue, feature_category: :team_planning do
       subject { issue.issue_link_type }
 
       before do
-        allow(issue).to receive(:id).and_return(id)
-        allow(issue).to receive(:issue_link_source_id).and_return(issue_link_source_id)
-        allow(issue).to receive(:issue_link_type_value).and_return(issue_link_type_value)
+        allow(issue).to receive_messages(id: id, issue_link_source_id: issue_link_source_id, issue_link_type_value: issue_link_type_value)
       end
 
       it { is_expected.to eq(expected) }
@@ -1097,6 +1120,94 @@ RSpec.describe Issue, feature_category: :team_planning do
         expect(blocked_issue.reload.blocking_issues_count).to eq(1)
       end
     end
+
+    context 'when the blocking issue is already closed' do
+      it 'recounts the closed blocking issue' do
+        described_class.find(blocking_issue1.id).close
+
+        expect { described_class.find(blocked_issue.id).close }
+          .to change { blocking_issue1.reload.blocking_issues_count }.from(1).to(0)
+      end
+    end
+
+    context 'when the blocked issue is reopened while the blocking issue is closed' do
+      it 'recounts the closed blocking issue' do
+        described_class.find(blocked_issue.id).close
+        described_class.find(blocking_issue1.id).close
+
+        expect { described_class.find(blocked_issue.id).reopen }
+          .to change { blocking_issue1.reload.blocking_issues_count }.from(0).to(1)
+      end
+    end
+  end
+
+  context 'when a blocked issue is deleted' do
+    let_it_be(:project) { create(:project) }
+    let_it_be_with_reload(:blocking_issue) { create(:issue, project: project) }
+    let_it_be_with_reload(:closed_blocking_issue) { create(:issue, :closed, project: project) }
+    let_it_be_with_reload(:related_issue) { create(:issue, project: project) }
+    let_it_be(:other_blocked_issue) { create(:issue, project: project) }
+    let_it_be_with_refind(:blocked_issue) { create(:issue, project: project) }
+
+    before_all do
+      create(:issue_link, source: blocking_issue, target: blocked_issue, link_type: IssueLink::TYPE_BLOCKS)
+      create(:issue_link, source: blocking_issue, target: other_blocked_issue, link_type: IssueLink::TYPE_BLOCKS)
+      create(:issue_link, source: closed_blocking_issue, target: blocked_issue, link_type: IssueLink::TYPE_BLOCKS)
+      create(:issue_link, source: related_issue, target: blocked_issue, link_type: IssueLink::TYPE_RELATES_TO)
+    end
+
+    it 'refreshes the blocking issues count of the issues that blocked it' do
+      expect { blocked_issue.destroy! }
+        .to change { blocking_issue.reload.blocking_issues_count }.from(2).to(1)
+        .and change { closed_blocking_issue.reload.blocking_issues_count }.from(1).to(0)
+    end
+
+    it 'still deletes the issue and refreshes the other blockers when a blocker cannot be saved', :aggregate_failures do
+      blocking_issue.update_column(:title, 'a' * (Issuable::TITLE_LENGTH_MAX + 1))
+
+      expect(Gitlab::ErrorTracking).to receive(:track_exception)
+        .with(an_instance_of(ActiveRecord::RecordInvalid), issue_id: blocking_issue.id)
+
+      expect { blocked_issue.destroy! }
+        .to change { closed_blocking_issue.reload.blocking_issues_count }.from(1).to(0)
+        .and not_change { blocking_issue.reload.blocking_issues_count }
+        .and change { Issue.exists?(blocked_issue.id) }.from(true).to(false)
+    end
+
+    it 'does not refresh an issue that was only related to it' do
+      related_issue.update!(blocking_issues_count: 5)
+
+      expect { blocked_issue.destroy! }.not_to change { related_issue.reload.blocking_issues_count }
+    end
+
+    it 'does not refresh the issues that blocked it when it is closed' do
+      blocked_issue.close!
+      blocking_issue.update!(blocking_issues_count: 5)
+
+      expect { blocked_issue.destroy! }.not_to change { blocking_issue.reload.blocking_issues_count }
+    end
+  end
+
+  describe '.update_blocking_issues_count_for' do
+    let_it_be(:project) { create(:project) }
+    let_it_be_with_reload(:blocking_issue) { create(:issue, project: project) }
+    let_it_be_with_reload(:other_blocking_issue) { create(:issue, project: project) }
+    let_it_be(:blocked_issue) { create(:issue, project: project) }
+
+    before_all do
+      create(:issue_link, source: blocking_issue, target: blocked_issue, link_type: IssueLink::TYPE_BLOCKS)
+      create(:issue_link, source: other_blocking_issue, target: blocked_issue, link_type: IssueLink::TYPE_BLOCKS)
+    end
+
+    it 'recounts every given issue, in batches' do
+      stub_const('EE::Issue::BLOCKING_ISSUES_COUNT_BATCH_SIZE', 1)
+      blocking_issue.update_column(:blocking_issues_count, 5)
+      other_blocking_issue.update_column(:blocking_issues_count, 5)
+
+      expect { described_class.update_blocking_issues_count_for([blocking_issue.id, other_blocking_issue.id]) }
+        .to change { blocking_issue.reload.blocking_issues_count }.from(5).to(1)
+        .and change { other_blocking_issue.reload.blocking_issues_count }.from(5).to(1)
+    end
   end
 
   describe '#can_be_promoted_to_epic?' do
@@ -1145,7 +1256,7 @@ RSpec.describe Issue, feature_category: :team_planning do
       end
 
       context 'when a user is a project member' do
-        before do
+        before_all do
           project.add_developer(user)
         end
 
@@ -1153,11 +1264,11 @@ RSpec.describe Issue, feature_category: :team_planning do
       end
 
       context 'when a user is a group member' do
-        before do
+        let(:work_item_type) { build(:work_item_system_defined_type, :incident) }
+
+        before_all do
           group.add_developer(user)
         end
-
-        let(:work_item_type) { build(:work_item_system_defined_type, :incident) }
 
         it { is_expected.to be_truthy }
 
@@ -1198,7 +1309,7 @@ RSpec.describe Issue, feature_category: :team_planning do
     let_it_be(:incident) { create(:incident) }
     let_it_be(:ticket) { create(:work_item, :ticket) }
 
-    it do
+    it 'reports epic support for issues and tickets, not test cases or incidents, and time tracking for tickets' do
       expect(issue.issue_type_supports?(:epics)).to be(true)
       expect(ticket.issue_type_supports?(:epics)).to be(true)
       expect(test_case.issue_type_supports?(:epics)).to be(false)
@@ -1252,7 +1363,7 @@ RSpec.describe Issue, feature_category: :team_planning do
         issue.save!(validate: false)
       end
 
-      it do
+      it 'matches the time tracking support of the work item type' do
         expect(issue.supports_time_tracking?).to eq(supports_time_tracking)
       end
     end
@@ -1274,7 +1385,7 @@ RSpec.describe Issue, feature_category: :team_planning do
         issue.save!(validate: false)
       end
 
-      it do
+      it 'matches the move and clone support of the work item type' do
         expect(issue.supports_move_and_clone?).to eq(supports_move_and_clone)
       end
     end
@@ -1581,7 +1692,15 @@ RSpec.describe Issue, feature_category: :team_planning do
 
     let(:item) { build_stubbed(:work_item, :test_case) }
 
-    it { is_expected.to be true }
+    it { is_expected.to be false }
+
+    context 'when the work_item_test_case_migration feature flag is disabled' do
+      before do
+        stub_feature_flags(work_item_test_case_migration: false)
+      end
+
+      it { is_expected.to be true }
+    end
   end
 
   describe '#supports_assignee?' do

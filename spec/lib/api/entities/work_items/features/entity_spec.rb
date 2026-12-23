@@ -4,14 +4,18 @@ require 'spec_helper'
 
 # Features not yet implemented in the REST API
 UNIMPLEMENTED_FEATURES = %w[
-  agent_plan ai_session crm_contacts current_user_todos
-  email_participants linked_resources notes participants test_reports vulnerabilities
+  ai_session crm_contacts current_user_todos decision_log
+  email_participants escalation_policy escalation_status linked_resources notes
+  participants requester severity test_reports vulnerabilities
 ].freeze
 
-# linked_items and custom_fields are only exposed via the EE prepend on Features::Entity. In
-# FOSS-only test runs the prepend doesn't apply, so add them to the exception list for that
+# agent_plan, linked_items and custom_fields are only exposed via the EE prepend on Features::Entity.
+# In FOSS-only test runs the prepend doesn't apply, so add them to the exception list for that
 # context only.
-FOSS_ONLY_UNIMPLEMENTED_FEATURES = Gitlab.ee? ? [] : %w[linked_items custom_fields].freeze
+FOSS_ONLY_UNIMPLEMENTED_FEATURES = Gitlab.ee? ? [] : %w[agent_plan linked_items custom_fields].freeze
+
+# GraphQL has no agentPresence in the features type; it is the WorkItem.agentPresence field.
+REST_ONLY_FEATURES = %w[agent_presence].freeze
 
 RSpec.describe API::Entities::WorkItems::Features::Entity, feature_category: :team_planning do
   let(:requested_features) { [] }
@@ -20,7 +24,8 @@ RSpec.describe API::Entities::WorkItems::Features::Entity, feature_category: :te
   it_behaves_like 'work item widget entity parity',
     described_class,
     Types::WorkItems::FeaturesType,
-    exceptions: UNIMPLEMENTED_FEATURES + FOSS_ONLY_UNIMPLEMENTED_FEATURES
+    exceptions: UNIMPLEMENTED_FEATURES + FOSS_ONLY_UNIMPLEMENTED_FEATURES,
+    rest_only: REST_ONLY_FEATURES
 
   subject(:representation) do
     described_class
@@ -64,10 +69,20 @@ RSpec.describe API::Entities::WorkItems::Features::Entity, feature_category: :te
     it_behaves_like 'omits feature payload', :description
   end
 
+  describe 'milestone feature authorization' do
+    let(:represent) do
+      ->(work_item, user) do
+        described_class.new(work_item, requested_features: [:milestone], current_user: user).as_json
+      end
+    end
+
+    it_behaves_like 'exposes the issuable milestone only when readable #security', :work_item, :project
+  end
+
   describe 'milestone feature' do
     let(:requested_features) { [:milestone] }
     let(:widget_available) { true }
-    let(:exposed_milestone) { build(:milestone) }
+    let(:exposed_milestone) { build_stubbed(:milestone, project: build_stubbed(:project, :public)) }
     let(:widget_instance) { instance_double(WorkItems::Widgets::Milestone, milestone: exposed_milestone) }
 
     before do

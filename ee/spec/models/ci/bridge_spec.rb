@@ -66,7 +66,7 @@ RSpec.describe Ci::Bridge, feature_category: :continuous_integration do
       bridge.upstream_pipeline = upstream_pipeline
     end
 
-    subject { bridge.inherit_status_from_upstream! }
+    subject(:inherit_status) { bridge.inherit_status_from_upstream! }
 
     context 'when bridge does not have upstream pipeline' do
       let(:upstream_pipeline) { nil }
@@ -86,11 +86,11 @@ RSpec.describe Ci::Bridge, feature_category: :continuous_integration do
           let(:upstream_pipeline) { build(:ci_pipeline, status: status) }
 
           it 'returns false' do
-            expect(subject).to be(false)
+            expect(inherit_status).to be(false)
           end
 
           it 'does not change the bridge status' do
-            expect { subject }.not_to change { bridge.status }.from('pending')
+            expect { inherit_status }.not_to change { bridge.status }.from('pending')
           end
         end
       end
@@ -99,10 +99,10 @@ RSpec.describe Ci::Bridge, feature_category: :continuous_integration do
     context 'when status is supported' do
       ::Ci::Pipeline.bridgeable_statuses.each do |status|
         context "when status is #{status}" do
-          let(:upstream_pipeline) { build(:ci_pipeline, status: status) }
+          let(:upstream_pipeline) { build(:ci_pipeline, project: project, status: status) }
 
           it 'inherits the upstream status' do
-            expect { subject }.to change { bridge.status }.from('pending').to(status)
+            expect { inherit_status }.to change { bridge.status }.from('pending').to(status)
           end
         end
       end

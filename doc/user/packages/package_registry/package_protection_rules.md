@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 title: Protected packages
 ---
@@ -29,6 +29,7 @@ title: Protected packages
 - Generic protected packages became [generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/537971) in GitLab 18.2. Feature flag `packages_protected_packages_generic` removed.
 - NuGet protected packages became [generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/524145) in GitLab 18.2. Feature flag `packages_protected_packages_nuget` removed.
 - Helm protected packages became [generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/538375) in GitLab 18.3. Feature flag `packages_protected_packages_helm` removed.
+- RubyGems protected packages [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/603267) in GitLab 19.6.
 
 {{< /history >}}
 
@@ -36,7 +37,7 @@ By default, any user with the Developer, Maintainer, or Owner role can create,
 edit, and delete packages. Add a package protection rule to restrict
 which users can make changes to your packages.
 
-GitLab supports package protection for npm, PyPI, Maven, and Conan packages, but [epic 5574](https://gitlab.com/groups/gitlab-org/-/epics/5574) proposes to add additional features and package formats.
+GitLab supports package protection for Cargo, Conan, Generic, Helm, Maven, npm, NuGet, PyPI, RubyGems, and Terraform module packages, but [epic 5574](https://gitlab.com/groups/gitlab-org/-/epics/5574) proposes to add additional features and package formats.
 
 When a package is protected, the default behavior enforces these restrictions on the package:
 

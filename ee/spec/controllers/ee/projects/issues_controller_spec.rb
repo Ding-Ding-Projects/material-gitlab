@@ -24,7 +24,7 @@ RSpec.describe Projects::IssuesController, feature_category: :team_planning do
       send(method, action, params: opts.merge(namespace_id: project.namespace.to_param, project_id: project.to_param))
     end
 
-    context 'licensed' do
+    context 'when licensed' do
       before do
         stub_licensed_features(issue_weights: true, epics: true)
       end
@@ -117,6 +117,10 @@ RSpec.describe Projects::IssuesController, feature_category: :team_planning do
 
             expect(vulnerability.issue_links.map(&:issue)).to eq([vulnerabilities_issue_link.issue])
           end
+
+          it 'does not create vulnerability feedback' do
+            expect { send_request }.not_to change { Vulnerabilities::Feedback.count }
+          end
         end
       end
 
@@ -164,6 +168,26 @@ RSpec.describe Projects::IssuesController, feature_category: :team_planning do
 
           it_behaves_like 'creates vulnerability issue link'
 
+          context 'when the vulnerability feedback cannot be created' do
+            render_views
+
+            before do
+              errors = ActiveModel::Errors.new(Vulnerabilities::Feedback.new)
+              errors.add(:base, 'Feedback failed')
+
+              allow_next_instance_of(VulnerabilityFeedback::CreateService) do |service|
+                allow(service).to receive(:execute).and_return({ status: :error, message: errors })
+              end
+            end
+
+            it 'keeps the issue link and shows an error message', :aggregate_failures do
+              send_request
+
+              expect(flash[:raw]).to include('id="js-unable-to-link-vulnerability"')
+              expect(project.issues.last.vulnerability_links.first.vulnerability).to eq(vulnerability)
+            end
+          end
+
           private
 
           def send_request
@@ -178,7 +202,7 @@ RSpec.describe Projects::IssuesController, feature_category: :team_planning do
       end
     end
 
-    context 'unlicensed' do
+    context 'when unlicensed' do
       before do
         stub_licensed_features(issue_weights: false, epics: false, security_dashboard: false)
       end
@@ -240,7 +264,7 @@ RSpec.describe Projects::IssuesController, feature_category: :team_planning do
 
       let_it_be(:work_item) { create(:issue, :objective, project: project) }
 
-      context 'show action' do
+      context 'for show action' do
         let(:query) { { query: 'any' } }
 
         it_behaves_like 'redirects to show work item page' do
@@ -250,25 +274,12 @@ RSpec.describe Projects::IssuesController, feature_category: :team_planning do
         end
       end
 
-      context 'edit action' do
+      context 'for edit action' do
         let(:query) { { query: 'any', edit: 'true' } }
 
         it_behaves_like 'redirects to show work item page' do
           subject(:make_request) do
             get :edit, params: { namespace_id: project.namespace, project_id: project, id: work_item.iid, query: 'any' }
-          end
-        end
-      end
-
-      context 'update action' do
-        it_behaves_like 'redirects to show work item page' do
-          subject(:make_request) do
-            put :update, params: {
-              namespace_id: project.namespace,
-              project_id: project,
-              id: work_item.iid,
-              issue: { title: 'New title' }
-            }
           end
         end
       end
@@ -279,7 +290,7 @@ RSpec.describe Projects::IssuesController, feature_category: :team_planning do
 
       let_it_be(:work_item) { create(:issue, :key_result, project: project) }
 
-      context 'show action' do
+      context 'for show action' do
         let(:query) { { query: 'any' } }
 
         it_behaves_like 'redirects to show work item page' do
@@ -289,25 +300,12 @@ RSpec.describe Projects::IssuesController, feature_category: :team_planning do
         end
       end
 
-      context 'edit action' do
+      context 'for edit action' do
         let(:query) { { query: 'any', edit: 'true' } }
 
         it_behaves_like 'redirects to show work item page' do
           subject(:make_request) do
             get :edit, params: { namespace_id: project.namespace, project_id: project, id: work_item.iid, query: 'any' }
-          end
-        end
-      end
-
-      context 'update action' do
-        it_behaves_like 'redirects to show work item page' do
-          subject(:make_request) do
-            put :update, params: {
-              namespace_id: project.namespace,
-              project_id: project,
-              id: work_item.iid,
-              issue: { title: 'New title' }
-            }
           end
         end
       end
@@ -395,10 +393,13 @@ RSpec.describe Projects::IssuesController, feature_category: :team_planning do
     end
 
     context 'when changing the assignee' do
-      let(:assignee) { create(:user) }
+      let_it_be_with_reload(:assignee) { create(:user) }
+
+      before_all do
+        project.add_developer(assignee)
+      end
 
       before do
-        project.add_developer(assignee)
         sign_in(assignee)
       end
 

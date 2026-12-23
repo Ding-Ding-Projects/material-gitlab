@@ -9,7 +9,7 @@ RSpec.describe Admin::EmailService, feature_category: :user_management do
     let(:args) { %w[all email_subject email_body] }
     let(:lease_key) { 'admin/email_service' }
 
-    subject { described_class.new(*args) }
+    subject(:service) { described_class.new(*args) }
 
     context 'when we can obtain the lease' do
       it 'schedules the worker' do
@@ -17,7 +17,7 @@ RSpec.describe Admin::EmailService, feature_category: :user_management do
 
         expect(AdminEmailsWorker).to receive(:perform_async).with(*args).once
 
-        subject.execute
+        service.execute
       end
     end
 
@@ -27,7 +27,7 @@ RSpec.describe Admin::EmailService, feature_category: :user_management do
 
         expect(AdminEmailsWorker).not_to receive(:perform_async)
 
-        subject.execute
+        service.execute
       end
     end
   end

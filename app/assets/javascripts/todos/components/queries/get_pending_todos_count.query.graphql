@@ -1,3 +1,4 @@
+# @feature_category: notifications
 query pending_todos_count(
   $projectId: [ID!]
   $groupId: [ID!]

@@ -8,7 +8,8 @@ module Mutations
         description "Creates an instance-level custom admin role LDAP link"
 
         authorize_granular_token permissions: :create_ldap_admin_role_link, boundary: :instance,
-          boundary_type: :instance
+          boundary_type: :instance,
+          assignable_when: [:admin]
 
         # TODO: change to type `AdminRole` - https://gitlab.com/gitlab-org/gitlab/-/issues/518003
         argument :admin_member_role_id,
@@ -38,7 +39,7 @@ module Mutations
         validates exactly_one_of: [:cn, :filter]
 
         def ready?(**args)
-          raise_resource_not_available_error! unless current_user.can?(:create_ldap_admin_role_link)
+          raise_resource_not_available_error! unless Ability.allowed?(current_user, :create_ldap_admin_role_link)
 
           super
         end

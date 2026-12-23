@@ -1,3 +1,4 @@
+# @feature_category: notifications
 query mergeRequestTodos($fullPath: ID!, $iid: String!) {
   namespace: project(fullPath: $fullPath) {
     id

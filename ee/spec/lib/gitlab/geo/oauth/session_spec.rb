@@ -20,7 +20,7 @@ RSpec.describe Gitlab::Geo::Oauth::Session, :geo, feature_category: :geo_replica
       expect(subject.authorize_url).to start_with(primary_node.url)
     end
 
-    context 'secondary is configured with relative URL' do
+    context 'when secondary is configured with relative URL' do
       def stub_relative_url(host, script_name)
         url_options = { host: host, protocol: "http", port: nil, script_name: script_name }
 
@@ -37,7 +37,7 @@ RSpec.describe Gitlab::Geo::Oauth::Session, :geo, feature_category: :geo_replica
       end
     end
 
-    context 'primary is configured with a different internal URL' do
+    context 'when primary is configured with a different internal URL' do
       it 'uses the external URL for the authorize redirect' do
         primary_node.update!(internal_url: 'http://internal-primary')
 
@@ -76,7 +76,7 @@ RSpec.describe Gitlab::Geo::Oauth::Session, :geo, feature_category: :geo_replica
       end
     end
 
-    context 'primary is configured with relative URL' do
+    context 'when primary is configured with relative URL' do
       it 'includes primary relative URL path' do
         api_url = 'http://localhost/relative-path/'
 
@@ -94,7 +94,7 @@ RSpec.describe Gitlab::Geo::Oauth::Session, :geo, feature_category: :geo_replica
   end
 
   describe '#get_token' do
-    context 'primary is configured with relative URL' do
+    context 'when primary is configured with relative URL' do
       it "makes the request to a primary's relative URL" do
         response = Gitlab::Json.dump({ access_token: 'fake-token' }.as_json)
         primary_node.update!(url: 'http://example.com/gitlab/')

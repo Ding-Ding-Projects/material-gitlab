@@ -14,6 +14,7 @@ import { cloneDeep } from 'lodash-es';
 import { sprintf, s__ } from '~/locale';
 import { DOCS_URL } from '~/constants';
 import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+import MalwareBadge from 'ee/vulnerability_management_domain/components/malware_badge.vue';
 import { NAMESPACE_PROJECT, DEPENDENCIES_TABLE_I18N } from '../constants';
 import DependencyLicenseLinks from './dependency_license_links.vue';
 import DependencyLocation from './dependency_location.vue';
@@ -83,6 +84,7 @@ export default {
     DependencyProjectCount,
     DependencyRefCount,
     DependencyPathDrawer,
+    MalwareBadge,
     VulnerabilitiesPopover,
     GlBadge,
     GlIcon,
@@ -348,18 +350,11 @@ export default {
 
       <template #cell(isVulnerable)="{ item, toggleDetails }">
         <div class="gl-flex gl-flex-wrap gl-gap-2">
-          <gl-badge
-            v-if="glFeatures.maliciousPackageDetection && item.malware"
-            v-gl-tooltip
-            :title="$options.i18n.malwareBadgeTooltip"
-            :aria-label="$options.i18n.malwareBadgeTooltip"
+          <malware-badge
+            v-if="item.malware"
+            :tooltip="$options.i18n.malwareBadgeTooltip"
             data-testid="malware-badge"
-            icon="bug"
-            variant="danger"
-            size="sm"
-          >
-            {{ $options.i18n.malwareBadgeText }}
-          </gl-badge>
+          />
           <gl-badge
             v-if="item.vulnerabilityCount"
             icon="warning"

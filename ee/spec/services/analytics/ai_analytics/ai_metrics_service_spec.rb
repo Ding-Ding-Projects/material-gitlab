@@ -36,10 +36,7 @@ RSpec.describe Analytics::AiAnalytics::AiMetricsService, feature_category: :valu
       allow_next_instance_of(::Analytics::AiAnalytics::CodeSuggestionUsageService, current_user,
         hash_including(expected_filters)) do |instance|
         allow(instance).to receive(:execute).and_return(ServiceResponse.success(payload: {
-          code_contributors_count: 10,
-          code_suggestions_contributors_count: 3,
-          code_suggestions_shown_count: 5,
-          code_suggestions_accepted_count: 2
+          code_contributors_count: 10
         }))
       end
 
@@ -54,9 +51,6 @@ RSpec.describe Analytics::AiAnalytics::AiMetricsService, feature_category: :valu
       expect(service_response.payload).to eq({
         duo_chat_contributors_count: 8,
         code_contributors_count: 10,
-        code_suggestions_contributors_count: 3,
-        code_suggestions_shown_count: 5,
-        code_suggestions_accepted_count: 2,
         duo_used_count: 11
       })
     end
@@ -75,10 +69,7 @@ RSpec.describe Analytics::AiAnalytics::AiMetricsService, feature_category: :valu
       allow_next_instance_of(::Analytics::AiAnalytics::CodeSuggestionUsageService, current_user,
         hash_including(expected_filters)) do |instance|
         allow(instance).to receive(:execute).and_return(ServiceResponse.success(payload: {
-          code_contributors_count: 10,
-          code_suggestions_contributors_count: 3,
-          code_suggestions_shown_count: 5,
-          code_suggestions_accepted_count: 2
+          code_contributors_count: 10
         }))
       end
 
@@ -93,9 +84,6 @@ RSpec.describe Analytics::AiAnalytics::AiMetricsService, feature_category: :valu
       expect(service_response.payload).to eq({
         duo_chat_contributors_count: 8,
         code_contributors_count: 10,
-        code_suggestions_contributors_count: 3,
-        code_suggestions_shown_count: 5,
-        code_suggestions_accepted_count: 2,
         duo_used_count: 11
       })
     end

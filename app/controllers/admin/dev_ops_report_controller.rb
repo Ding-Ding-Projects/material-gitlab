@@ -14,7 +14,7 @@ class Admin::DevOpsReportController < Admin::ApplicationController
 
   urgency :low
 
-  # rubocop: disable CodeReuse/ActiveRecord
+  # rubocop: disable CodeReuse/ActiveRecord -- DevOpsReport::Metric has no scope for its newest row, and this is the only caller, so the order is inline
   def show
     @metric = DevOpsReport::Metric.order(:created_at).last&.present
   end

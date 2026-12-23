@@ -8,7 +8,10 @@ RSpec.describe API::Entities::Snippets::RepositoryStorageMove, feature_category:
 
     let(:default_storage) { 'default' }
     let(:second_storage) { 'test_second_storage' }
-    let(:storage_move) { create(:snippet_repository_storage_move, :scheduled, destination_storage_name: second_storage) }
+    let(:storage_move) do
+      create(:snippet_repository_storage_move, :scheduled, destination_storage_name: second_storage)
+    end
+
     let(:entity) { described_class.new(storage_move) }
 
     it 'includes basic fields' do

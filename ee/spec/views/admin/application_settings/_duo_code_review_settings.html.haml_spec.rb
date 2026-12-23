@@ -32,9 +32,9 @@ RSpec.describe 'admin/application_settings/_duo_code_review_settings', feature_c
       allow(app_settings).to receive(:duo_features_enabled).and_return(true)
     end
 
-    context 'when auto_duo_code_review_settings_available? is true' do
+    context 'when automatic review is available' do
       before do
-        allow(app_settings).to receive(:auto_duo_code_review_settings_available?).and_return(true)
+        allow(::Gitlab::Duo::CodeReview).to receive(:automatic_review_available?).with(app_settings).and_return(true)
       end
 
       it 'renders the settings section' do
@@ -42,13 +42,17 @@ RSpec.describe 'admin/application_settings/_duo_code_review_settings', feature_c
       end
 
       it 'renders an enabled checkbox' do
-        expect(rendered).not_to have_css('input[name="application_setting[auto_duo_code_review_enabled]"][disabled]')
+        expect(rendered).to have_no_css('input[name="application_setting[auto_duo_code_review_enabled]"][disabled]')
+      end
+
+      it 'renders the auto_duo_code_review_on_push_enabled checkbox' do
+        expect(rendered).to have_field('application_setting[auto_duo_code_review_on_push_enabled]')
       end
     end
 
-    context 'when auto_duo_code_review_settings_available? is false' do
+    context 'when automatic review is not available' do
       before do
-        allow(app_settings).to receive(:auto_duo_code_review_settings_available?).and_return(false)
+        allow(::Gitlab::Duo::CodeReview).to receive(:automatic_review_available?).with(app_settings).and_return(false)
       end
 
       it 'renders the settings section' do
@@ -58,6 +62,90 @@ RSpec.describe 'admin/application_settings/_duo_code_review_settings', feature_c
       it 'renders a disabled checkbox with a help link', :aggregate_failures do
         expect(rendered).to have_css('input[name="application_setting[auto_duo_code_review_enabled]"][disabled]')
         expect(rendered).to have_content 'Requires the Code Review foundational flow to be enabled'
+      end
+    end
+
+    context 'when the decisions settings are available' do
+      let(:decisions_checkbox) { "input[type=checkbox][name='application_setting[duo_code_review_decisions_enabled]']" }
+
+      before do
+        allow(::Gitlab::Duo::CodeReview).to receive(:decisions_settings_available?).with(app_settings).and_return(true)
+        allow(::Gitlab::Duo::CodeReview).to receive(:automatic_review_available?).with(app_settings).and_return(true)
+      end
+
+      it 'renders an enabled duo_code_review_decisions_enabled checkbox', :aggregate_failures do
+        expect(rendered).to have_css(decisions_checkbox)
+        expect(rendered).to have_no_css("#{decisions_checkbox}[disabled]")
+      end
+
+      it 'renders a Beta badge in the decisions label' do
+        expect(rendered).to have_css('label', text: /GitLab Duo can approve and request changes\s+Beta/)
+      end
+
+      context 'when duo_code_review_decisions_enabled is true' do
+        before do
+          allow(app_settings).to receive(:duo_code_review_decisions_enabled).and_return(true)
+        end
+
+        it 'renders a checked checkbox' do
+          expect(rendered).to have_css("#{decisions_checkbox}[checked]")
+        end
+      end
+
+      context 'when duo_code_review_decisions_enabled is false' do
+        before do
+          allow(app_settings).to receive(:duo_code_review_decisions_enabled).and_return(false)
+        end
+
+        it 'renders an unchecked checkbox', :aggregate_failures do
+          expect(rendered).to have_css(decisions_checkbox)
+          expect(rendered).to have_no_css("#{decisions_checkbox}[checked]")
+        end
+      end
+
+      context 'when automatic review is not available' do
+        before do
+          allow(::Gitlab::Duo::CodeReview).to receive(:automatic_review_available?).with(app_settings).and_return(false)
+        end
+
+        it 'renders a disabled checkbox' do
+          expect(rendered).to have_css("#{decisions_checkbox}[disabled]")
+        end
+      end
+    end
+
+    context 'when the decisions settings are not available' do
+      before do
+        allow(::Gitlab::Duo::CodeReview).to receive(:decisions_settings_available?).with(app_settings).and_return(false)
+      end
+
+      it 'does not render the duo_code_review_decisions_enabled checkbox' do
+        expect(rendered).to have_no_field('application_setting[duo_code_review_decisions_enabled]', disabled: :all)
+      end
+    end
+
+    context 'when the level settings are available' do
+      before do
+        allow(::Gitlab::Duo::CodeReview).to receive(:level_settings_available?).with(app_settings).and_return(true)
+      end
+
+      it 'renders the allow standard reviews checkbox and the level radios', :aggregate_failures do
+        expect(rendered).to have_field('application_setting[duo_code_review_depth_allowed]', type: 'checkbox')
+        expect(rendered).to have_field('application_setting[duo_code_review_default_depth]', type: 'radio', count: 2)
+      end
+
+      it 'renders a Beta badge in the allow standard reviews label' do
+        expect(rendered).to have_css('label', text: /Allow Standard reviews\s+Beta/)
+      end
+    end
+
+    context 'when the level settings are not available' do
+      before do
+        allow(::Gitlab::Duo::CodeReview).to receive(:level_settings_available?).with(app_settings).and_return(false)
+      end
+
+      it 'does not render the level settings' do
+        expect(rendered).to have_no_content('Review level')
       end
     end
   end

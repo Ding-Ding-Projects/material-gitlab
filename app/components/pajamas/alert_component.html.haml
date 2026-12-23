@@ -13,6 +13,8 @@
     - if body?
       .gl-alert-body
         = body
-    - if actions?
+    - if actions_present?
       .gl-alert-actions
+        = primary_action
+        = secondary_action
         = actions

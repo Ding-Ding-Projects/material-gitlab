@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Découvrez comment exécuter vos jobs CI/CD dans des conteneurs Docker hébergés sur des serveurs de build CI/CD dédiés ou sur votre machine locale.
 title: Exécuter vos jobs CI/CD dans des conteneurs Docker
 ---

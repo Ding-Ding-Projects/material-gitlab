@@ -16,7 +16,7 @@ RSpec.describe PagesDomainSslRenewalWorker, feature_category: :pages do
 
   describe '#perform' do
     it 'delegates to ObtainLetsEncryptCertificateService' do
-      service = double(:service)
+      service = instance_double(::Pages::Domains::ObtainLetsEncryptCertificateService)
       expect(::Pages::Domains::ObtainLetsEncryptCertificateService).to receive(:new).with(domain).and_return(service)
       expect(service).to receive(:execute)
 

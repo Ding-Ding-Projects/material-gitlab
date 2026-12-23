@@ -35,12 +35,27 @@ export default {
       required: false,
       default: false,
     },
+    // There was no base pipeline to compare with, so the findings are not necessarily new.
+    sourceBranchOnly: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
   },
   computed: {
     newVulnerabilitiesMessage() {
-      return this.totalNewVulnerabilities >= MAX_NEW_VULNERABILITIES && this.showAtLeastHint
-        ? i18n.newVulnerabilitiesAtLeast
-        : i18n.newVulnerabilities;
+      const messages = this.sourceBranchOnly
+        ? {
+            count: i18n.vulnerabilitiesForSourceBranchOnly,
+            atLeast: i18n.vulnerabilitiesForSourceBranchOnlyAtLeast,
+          }
+        : { count: i18n.newVulnerabilities, atLeast: i18n.newVulnerabilitiesAtLeast };
+
+      if (this.showAtLeastHint && this.totalNewVulnerabilities >= MAX_NEW_VULNERABILITIES) {
+        return messages.atLeast;
+      }
+
+      return messages.count;
     },
   },
 };

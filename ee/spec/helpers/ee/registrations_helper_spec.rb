@@ -23,7 +23,7 @@ RSpec.describe EE::RegistrationsHelper, feature_category: :user_management do
     it 'has values that match the UserDetail registration objective values' do
       shuffled_option_values = shuffled_options.map(&:last)
 
-      expect(shuffled_option_values).to contain_exactly(*expected_values)
+      expect(shuffled_option_values).to match_array(expected_values)
     end
 
     it '"other" is always the last option' do
@@ -38,7 +38,7 @@ RSpec.describe EE::RegistrationsHelper, feature_category: :user_management do
       role_values = role_opts.map(&:last)
       expected_values = UserDetail.onboarding_status_roles.values
 
-      expect(role_values).to contain_exactly(*expected_values)
+      expect(role_values).to match_array(expected_values)
     end
 
     it 'returns translated labels' do
@@ -54,8 +54,10 @@ RSpec.describe EE::RegistrationsHelper, feature_category: :user_management do
     before do
       allow(helper).to receive(:request).and_return(request_double)
 
-      allow(::AntiAbuse::IdentityVerification::Settings).to receive(:arkose_public_api_key).and_return('api-key')
-      allow(::AntiAbuse::IdentityVerification::Settings).to receive(:arkose_labs_domain).and_return('domain')
+      allow(::AntiAbuse::IdentityVerification::Settings).to receive_messages(
+        arkose_public_api_key: 'api-key',
+        arkose_labs_domain: 'domain'
+      )
       allow_next_instance_of(Arkose::DataExchangePayload, request_double,
         a_hash_including({ use_case: Arkose::DataExchangePayload::USE_CASE_SIGN_UP })) do |builder|
         allow(builder).to receive(:build).and_return(data_exchange_payload)

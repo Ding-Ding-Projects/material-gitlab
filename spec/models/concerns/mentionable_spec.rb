@@ -19,7 +19,7 @@ RSpec.describe Mentionable, feature_category: :shared do
   end
 
   describe 'references' do
-    let(:project) { create(:project) }
+    let(:project) { build_stubbed(:project) }
     let(:mentionable) { Example.new }
 
     it 'excludes Jira references' do
@@ -105,6 +105,21 @@ RSpec.describe Issue, "Mentionable", feature_category: :team_planning do
 
       issue.create_cross_references!(author, [commit2])
     end
+
+    context 'with note_author' do
+      let_it_be(:user) { create(:user, developer_of: project) }
+      let_it_be(:note_author) { create(:user) }
+      let_it_be(:mentioned_issue) { create(:issue, :confidential, project: project) }
+
+      let(:issue) { create(:issue, project: project, description: "See #{mentioned_issue.to_reference}") }
+
+      it 'resolves references as author and authors the note as note_author' do
+        expect(SystemNoteService)
+          .to receive(:cross_reference).with(mentioned_issue, issue, user, note_author: note_author)
+
+        issue.create_cross_references!(user, note_author: note_author)
+      end
+    end
   end
 
   describe '#create_new_cross_references!' do
@@ -171,6 +186,280 @@ RSpec.describe Issue, "Mentionable", feature_category: :team_planning do
     end
   end
 
+  describe 'cross-reference limits' do
+    let_it_be(:project) { create(:project) }
+    let_it_be(:author) { create(:user, developer_of: project) }
+    let_it_be(:targets) { create_list(:work_item, 3, project: project) }
+    let_it_be(:work_item) do
+      create(:work_item, project: project, author: author, description: targets.map(&:to_reference).join(' '))
+    end
+
+    before do
+      stub_const('Mentionable::MAX_CROSS_REFERENCES_PER_SAVE', 2)
+      allow(Gitlab::AppJsonLogger).to receive(:info)
+    end
+
+    def create_cross_references(**kwargs)
+      work_item.create_cross_references!(author, [], **kwargs)
+    end
+
+    def cross_referenced_targets
+      targets.select { |target| target.notes.system.exists? }
+    end
+
+    context 'when the limits are enforced' do
+      it 'only checks and links the first references up to the cap' do
+        expect(SystemNoteService).to receive(:cross_reference_exists?).twice.and_call_original
+
+        create_cross_references
+
+        expect(cross_referenced_targets).to match_array(targets.first(2))
+      end
+
+      it 'charges the budget once for each reference it checks' do
+        expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:cross_reference_checks, scope: { user: author }, cost: 2).and_call_original
+
+        create_cross_references
+      end
+
+      it 'skips the flags and the budget when the save has no references' do
+        allow(Feature).to receive(:enabled?).and_call_original
+        expect(Feature).not_to receive(:enabled?).with(:enforce_cross_reference_limits, anything)
+        expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?).with(:cross_reference_checks, anything)
+
+        targets.first.create_cross_references!(author)
+      end
+
+      it 'logs that the cap cut the references' do
+        expect(Gitlab::AppJsonLogger).to receive(:info).with(hash_including(
+          message: 'Cross-reference limits exceeded',
+          Labkit::Fields::CLASS_NAME => 'WorkItem',
+          mentionable_id: work_item.id,
+          Labkit::Fields::GL_PROJECT_ID => project.id,
+          Labkit::Fields::GL_NAMESPACE_ID => project.project_namespace.id,
+          Labkit::Fields::GL_USER_ID => author.id,
+          references_found: 3,
+          references_kept: 2,
+          throttled: false,
+          enforced: true
+        ))
+
+        create_cross_references
+      end
+
+      it 'logs no project or namespace for a note on a personal snippet' do
+        note = create(:note_on_personal_snippet, author: author)
+        allow(note).to receive(:referenced_mentionables).and_return(WorkItem.id_in(targets).to_a)
+
+        expect(Gitlab::AppJsonLogger).to receive(:info).with(hash_including(
+          Labkit::Fields::CLASS_NAME => 'Note',
+          Labkit::Fields::GL_PROJECT_ID => nil,
+          Labkit::Fields::GL_NAMESPACE_ID => nil
+        ))
+
+        note.create_cross_references!(author)
+      end
+
+      context 'when the author is over the budget' do
+        before do
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:cross_reference_checks, anything).and_return(true)
+        end
+
+        it 'skips the checks and the notes, and logs it' do
+          expect(SystemNoteService).not_to receive(:cross_reference_exists?)
+          expect(SystemNoteService).not_to receive(:cross_reference)
+          expect(Gitlab::AppJsonLogger).to receive(:info).with(hash_including(throttled: true, enforced: true))
+
+          create_cross_references
+        end
+      end
+
+      context 'with the real rate limiter', :freeze_time, :clean_gitlab_redis_rate_limiting do
+        before do
+          stub_application_setting(cross_reference_checks_limit: 3)
+        end
+
+        it 'counts every reference checked against the setting' do
+          create_cross_references
+          Note.where(noteable: targets, system: true).delete_all
+
+          create_cross_references
+
+          expect(cross_referenced_targets).to be_empty
+        end
+
+        it 'links a save that keeps more references than the setting allows in a fresh minute' do
+          stub_application_setting(cross_reference_checks_limit: 1)
+
+          create_cross_references
+
+          expect(cross_referenced_targets).to match_array(targets.first(2))
+        end
+      end
+
+      context 'when the budget does not apply' do
+        it 'still applies the cap without charging the budget' do
+          expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?).with(:cross_reference_checks, anything)
+
+          create_cross_references(apply_budget: false)
+
+          expect(cross_referenced_targets).to match_array(targets.first(2))
+        end
+      end
+
+      context 'with references resolved up front' do
+        let(:refs) { WorkItem.id_in(targets).to_a }
+
+        before do
+          allow(work_item).to receive(:referenced_mentionables).and_return(refs)
+        end
+
+        it 'leaves out excluded references before the cap and the budget' do
+          expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:cross_reference_checks, scope: { user: author }, cost: 2).and_call_original
+
+          expected_ids = refs.drop(1).map(&:id)
+
+          work_item.create_cross_references!(author, [refs.first])
+
+          expect(cross_referenced_targets.map(&:id)).to match_array(expected_ids)
+        end
+
+        it 'still applies the cap without an author, but charges no budget' do
+          expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?).with(:cross_reference_checks, anything)
+          expect(SystemNoteService).to receive(:cross_reference).twice
+
+          work_item.create_cross_references!(nil)
+        end
+      end
+    end
+
+    context 'with each kind of author' do
+      using RSpec::Parameterized::TableSyntax
+
+      let_it_be(:support_bot) { create(:support_bot) }
+      let_it_be(:service_user) { create(:user, user_type: :service_user) }
+      let_it_be(:ai_service_account) { create(:user, :ai_service_account) }
+      let_it_be(:project_bot) { create(:user, :project_bot) }
+      let_it_be(:service_account) { create(:user, :service_account) }
+
+      where(:actor, :shared) do
+        ref(:support_bot)        | true
+        ref(:service_user)       | true
+        ref(:ai_service_account) | true
+        ref(:project_bot)        | false
+        ref(:service_account)    | false
+      end
+
+      with_them do
+        let(:scope) { shared ? { user: actor, namespace: project.project_namespace } : { user: actor } }
+
+        before do
+          allow(work_item).to receive(:referenced_mentionables).and_return(WorkItem.id_in(targets).to_a)
+        end
+
+        it 'charges the budget per user, and per namespace for shared accounts' do
+          expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:cross_reference_checks, scope: scope, cost: 2).and_call_original
+
+          work_item.create_cross_references!(actor)
+        end
+      end
+
+      context 'with a group-level work item' do
+        let_it_be(:group) { create(:group) }
+        let_it_be(:group_work_item) { create(:work_item, :group_level, namespace: group) }
+
+        it 'charges the budget for this author and group' do
+          allow(group_work_item).to receive(:referenced_mentionables).and_return(WorkItem.id_in(targets).to_a)
+
+          expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:cross_reference_checks, scope: { user: support_bot, namespace: group }, cost: 2)
+            .and_call_original
+
+          group_work_item.create_cross_references!(support_bot)
+        end
+      end
+    end
+
+    context 'in log mode', :freeze_time, :clean_gitlab_redis_rate_limiting, :request_store do
+      before do
+        stub_feature_flags(enforce_cross_reference_limits: false)
+        stub_application_setting(cross_reference_checks_limit: 3)
+      end
+
+      it 'records a save over the budget without skipping its references' do
+        create_cross_references
+        Note.where(noteable: targets, system: true).delete_all
+
+        create_cross_references
+
+        expect(cross_referenced_targets).to match_array(targets)
+        expect(Gitlab::Instrumentation::RateLimitState.payload[:rate_limit_state]).to include(
+          'applimiter_cross_reference_checks:limit_cross_reference_checks_by_user_log:log'
+        )
+      end
+    end
+
+    context 'with each state of the feature flag' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:enforce, :over_cap, :throttled, :linked, :log_lines) do
+        false | false | false | 3 | 0
+        false | true  | false | 3 | 1
+        true  | false | false | 3 | 0
+        true  | false | true  | 0 | 1
+        true  | true  | false | 2 | 1
+        true  | true  | true  | 0 | 1
+      end
+
+      with_them do
+        before do
+          stub_feature_flags(enforce_cross_reference_limits: enforce)
+          stub_const('Mentionable::MAX_CROSS_REFERENCES_PER_SAVE', over_cap ? 2 : 3)
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:cross_reference_checks, anything).and_return(throttled)
+        end
+
+        it 'links, charges and logs as expected' do
+          create_cross_references
+
+          expect(cross_referenced_targets.size).to eq(linked)
+          expect(Gitlab::ApplicationRateLimiter).to have_received(:throttled?)
+            .with(:cross_reference_checks, anything).once
+          expect(Gitlab::AppJsonLogger).to have_received(:info)
+            .with(hash_including(message: 'Cross-reference limits exceeded')).exactly(log_lines).times
+          expect(Gitlab::AppJsonLogger).to have_received(:info)
+            .with(hash_including(throttled: throttled, enforced: enforce)).exactly(log_lines).times
+        end
+      end
+    end
+
+    it 'checks the feature flags for the author' do
+      stub_feature_flags(enforce_cross_reference_limits: author)
+
+      create_cross_references
+
+      expect(cross_referenced_targets).to match_array(targets.first(2))
+    end
+
+    it 'enforces the budget for the author', :freeze_time, :clean_gitlab_redis_rate_limiting do
+      stub_feature_flags(enforce_cross_reference_limits: author)
+      stub_application_setting(cross_reference_checks_limit: 3)
+
+      create_cross_references
+      Note.where(noteable: targets, system: true).delete_all
+
+      create_cross_references
+
+      expect(cross_referenced_targets).to be_empty
+    end
+  end
+
   describe '#store_mentions!' do
     it_behaves_like 'mentions in description', :issue
     it_behaves_like 'mentions in notes', :issue do
@@ -217,7 +506,7 @@ RSpec.describe Commit, 'Mentionable', feature_category: :source_code_management 
     end
 
     it 'is true if issue referenced by url' do
-      issue = create(:issue, project: project)
+      issue = build_stubbed(:issue, project: project)
 
       allow(commit.raw).to receive(:message).and_return Gitlab::UrlBuilder.build(issue)
 

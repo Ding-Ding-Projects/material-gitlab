@@ -17,9 +17,7 @@ RSpec.describe Namespaces::Storage::NamespaceLimit::UserPreEnforcementAlertCompo
   end
 
   context 'when user namespace' do
-    before do
-      allow(user.namespace).to receive(:user_namespace?).and_return(true)
-
+    before_all do
       create(
         :namespace_root_storage_statistics,
         namespace: user.namespace,
@@ -27,11 +25,15 @@ RSpec.describe Namespaces::Storage::NamespaceLimit::UserPreEnforcementAlertCompo
       )
     end
 
+    before do
+      allow(user.namespace).to receive(:user_namespace?).and_return(true)
+    end
+
     context 'when a notification limit has not been set' do
       it 'does not include used storage in the alert text' do
         render_inline(component)
 
-        expect(page).not_to have_text storage_counter(5.gigabytes)
+        expect(page).to have_no_text storage_counter(5.gigabytes)
       end
     end
 
@@ -66,7 +68,7 @@ RSpec.describe Namespaces::Storage::NamespaceLimit::UserPreEnforcementAlertCompo
         it 'does not render the alert' do
           render_inline(component)
 
-          expect(page).not_to have_text "A namespace storage limit of 5 GiB will soon be enforced"
+          expect(page).to have_no_text "A namespace storage limit of 5 GiB will soon be enforced"
         end
       end
 

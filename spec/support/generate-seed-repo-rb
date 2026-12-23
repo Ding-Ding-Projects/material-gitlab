@@ -23,9 +23,7 @@ REPO_NAME = 'gitlab-git-test.git'
 
 def main
   Dir.mktmpdir do |dir|
-    unless system(*%W[git clone --bare #{SOURCE} #{REPO_NAME}], chdir: dir)
-      abort "git clone failed"
-    end
+    abort "git clone failed" unless system(*%W[git clone --bare #{SOURCE} #{REPO_NAME}], chdir: dir)
 
     repo = File.join(dir, REPO_NAME)
     erb = ERB.new(DATA.read)
@@ -34,7 +32,7 @@ def main
 end
 
 def capture!(cmd, dir)
-  output = IO.popen(cmd, 'r', chdir: dir) { |io| io.read }
+  output = IO.popen(cmd, 'r', chdir: dir, &:read)
   raise "command failed with #{$?}: #{cmd.join(' ')}" unless $?.success?
 
   output.chomp

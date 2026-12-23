@@ -65,7 +65,12 @@ export default {
         return data.namespace?.labels?.nodes;
       },
       error(error) {
-        setError({ error, message: this.$options.i18n.errorSearchingLabels });
+        setError({
+          error,
+          message: s__(
+            'BoardScope|An error occurred while searching for labels, please try again.',
+          ),
+        });
       },
     },
   },
@@ -81,7 +86,7 @@ export default {
     },
     selectText() {
       if (!this.selected.length) {
-        return this.$options.i18n.selectLabel;
+        return s__('BoardScope|Choose labels');
       }
       if (this.selected.length > 1) {
         return sprintf(s__('LabelSelect|%{firstLabelName} +%{remainingLabelCount} more'), {
@@ -160,23 +165,13 @@ export default {
       this.$refs.header?.focusInput();
     },
   },
-  i18n: {
-    label: s__('BoardScope|Labels'),
-    anyLabel: s__('BoardScope|Any label'),
-    selectLabel: s__('BoardScope|Choose labels'),
-    dropdownTitleText: s__('BoardScope|Select labels'),
-    errorSearchingLabels: s__(
-      'BoardScope|An error occurred while searching for labels, please try again.',
-    ),
-    edit: s__('BoardScope|Edit'),
-  },
 };
 </script>
 
 <template>
   <div class="block labels labels-select-wrapper">
     <div class="title gl-mb-3">
-      {{ $options.i18n.label }}
+      {{ s__('BoardScope|Labels') }}
       <gl-button
         v-if="canEdit"
         category="tertiary"
@@ -185,12 +180,11 @@ export default {
         data-testid="labels-edit-button"
         @click="toggleEdit"
       >
-        {{ $options.i18n.edit }}
+        {{ s__('BoardScope|Edit') }}
       </gl-button>
     </div>
     <div class="gl-mb-2 gl-text-subtle" data-testid="selected-labels">
-      <div v-if="isLabelsEmpty">{{ $options.i18n.anyLabel }}</div>
-      <!-- eslint-disable vue/v-on-event-hyphenation -- DropdownValue is a shared component that emits the camelCase `onLabelRemove` event -->
+      <div v-if="isLabelsEmpty">{{ s__('BoardScope|Any label') }}</div>
       <dropdown-value
         v-else
         :disable-labels="isLoading"
@@ -201,10 +195,8 @@ export default {
         class="gl-mb-2"
         @label-removed="onLabelRemove"
       />
-      <!-- eslint-enable vue/v-on-event-hyphenation -->
     </div>
 
-    <!-- eslint-disable vue/v-on-event-hyphenation -- the shared labels_select_widget dropdown components emit the camelCase `toggleDropdownContentsCreateView`, `closeDropdown`, and `hideCreateView` events -->
     <dropdown-widget
       v-show="isEditing"
       ref="editDropdown"
@@ -224,10 +216,10 @@ export default {
           ref="header"
           :search-key="search"
           :labels-create-title="footerCreateLabelTitle"
-          :labels-list-title="$options.i18n.dropdownTitleText"
+          :labels-list-title="s__('BoardScope|Select labels')"
           :show-dropdown-contents-create-view="showDropdownContentsCreateView"
-          @toggleDropdownContentsCreateView="toggleDropdownContent"
-          @closeDropdown="hideDropdown"
+          @toggle-dropdown-contents-create-view="toggleDropdownContent"
+          @close-dropdown="hideDropdown"
           @input="setSearch"
         />
       </template>
@@ -240,7 +232,7 @@ export default {
           :workspace-type="boardType"
           :attr-workspace-path="fullPath"
           :label-create-type="labelType"
-          @hideCreateView="toggleDropdownContent"
+          @hide-create-view="toggleDropdownContent"
         />
       </template>
       <template #footer>
@@ -248,10 +240,9 @@ export default {
           v-if="!showDropdownContentsCreateView"
           :footer-create-label-title="footerCreateLabelTitle"
           :footer-manage-label-title="footerManageLabelTitle"
-          @toggleDropdownContentsCreateView="toggleDropdownContent"
+          @toggle-dropdown-contents-create-view="toggleDropdownContent"
         />
       </template>
     </dropdown-widget>
-    <!-- eslint-enable vue/v-on-event-hyphenation -->
   </div>
 </template>

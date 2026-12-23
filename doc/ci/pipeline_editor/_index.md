@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Pipeline editor
 ---
 
@@ -13,7 +13,7 @@ title: Pipeline editor
 {{< /details >}}
 
 The pipeline editor is the primary place to edit the GitLab CI/CD configuration in
-the `.gitlab-ci.yml` file in the root of your repository. To access the editor, go to **Build** > **Pipeline editor**.
+the `.gitlab-ci.yml` file in the root of your repository. To access the editor, go to {{< ui text="Navigation|Build" >}} > {{< ui text="Pipeline editor" >}}.
 
 From the pipeline editor page you can:
 
@@ -22,7 +22,7 @@ From the pipeline editor page you can:
 - Do a deeper [validation of your configuration](#validate-cicd-configuration), that verifies it with any configuration
   added with the [`include`](../yaml/_index.md#include) keyword.
 - View a [list of the CI/CD configuration added with the `include` keyword](#view-included-cicd-configuration).
-- See a [visualization](#visualize-ci-configuration) of the current configuration.
+- See a [visualization](#visualize-cicd-configuration) of the current configuration.
 - View the [full configuration](#view-full-configuration), which displays the configuration with any configuration from `include` added.
 - [Commit](#commit-changes-to-ci-configuration) the changes to a specific branch.
 
@@ -48,16 +48,16 @@ use the pipeline editor validation tool. This tool simulates the creation of a p
 due to a Git push event, and can help troubleshoot logic issues, including incorrect
 `rules` and `needs` job dependencies:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Build** > **Pipeline editor**.
-1. Select the **Validate** tab.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Build" >}} > {{< ui text="Pipeline editor" >}}.
+1. Select the {{< ui text="Pipelines|Validate" >}} tab.
 1. Optional. Select a different branch to use for the simulated push event by using
-   the **Pipeline run source** dropdown list.
-1. Select **Validate pipeline**.
+   the {{< ui text="PipelineEditor|Pipeline run source" >}} dropdown list.
+1. Select {{< ui text="PipelineEditor|Validate pipeline" >}}.
 
-The simulated pipeline uses the existing pipeline configuration from the **Edit** tab.
+The simulated pipeline uses the existing pipeline configuration from the {{< ui text="Pipelines|Edit" >}} tab.
 
-To validate a CI/CD YAML snippet without adding it to the **Edit** tab, use the
+To validate a CI/CD YAML snippet without adding it to the {{< ui text="Pipelines|Edit" >}} tab, use the
 [CI Lint tool](../yaml/lint.md#simulate-a-pipeline) instead.
 
 ## View included CI/CD configuration
@@ -67,10 +67,10 @@ keyword in the pipeline editor. In the upper-right corner, select the file tree 
 to see a list of all included configuration files. Selected files open in a new tab
 for review.
 
-## Visualize CI configuration
+## Visualize CI/CD configuration
 
 To view a visualization of your `.gitlab-ci.yml` configuration, in your project,
-go to **Build** > **Pipeline editor**, and then select the **Visualize** tab. The
+go to {{< ui text="Navigation|Build" >}} > {{< ui text="Pipeline editor" >}}, and then select the {{< ui text="Pipelines|Visualize" >}} tab. The
 visualization shows all stages and jobs. Any [`needs`](../yaml/_index.md#needs)
 relationships are displayed as lines connecting jobs together, showing the
 hierarchy of execution.
@@ -82,10 +82,13 @@ Hover over a job to highlight its `needs` relationships:
 If the configuration does not have any `needs` relationships, then no lines are drawn because
 each job depends only on the previous stage being completed successfully.
 
+Jobs from [pipeline execution policies](../../user/application_security/policies/pipeline_execution_policies.md)
+do not display in this visualization because they are not defined in the project `.gitlab-ci.yml` configuration.
+
 ## View full configuration
 
 To view the fully expanded CI/CD configuration as one combined file, go to the
-pipeline editor's **Full configuration** tab. This tab displays an expanded configuration
+pipeline editor's {{< ui text="Pipelines|Full configuration" >}} tab. This tab displays an expanded configuration
 where:
 
 - Configuration imported with [`include`](../yaml/_index.md#include) is copied into the view.
@@ -131,7 +134,7 @@ fully expanded version are both valid:
       - !reference [.rule-02, rules]
   ```
 
-- Expanded configuration in **Full configuration** tab:
+- Expanded configuration in {{< ui text="Pipelines|Full configuration" >}} tab:
 
   ```yaml
   ".python-req":
@@ -186,6 +189,8 @@ including:
 |----------------------------------|-----------------------------------|------------------------------------------------------|---------|
 | Keyboard navigation command list | <kbd>F1</kbd>                     | <kbd>F1</kbd>                                        | A [list of commands](https://github.com/microsoft/monaco-editor/wiki/Monaco-Editor-Accessibility-Guide#keyboard-navigation) that make the editor easier to use without a mouse. |
 | Tab trapping                     | <kbd>Control</kbd>+<kbd>m</kbd> | <kbd>Control</kbd>+<kbd>Shift</kbd>+<kbd>m</kbd> | Enable [tab trapping](https://github.com/microsoft/monaco-editor/wiki/Monaco-Editor-Accessibility-Guide#tab-trapping) to go to the next focusable element on the page instead of inserting a tab character. |
+| Screen reader optimization       | <kbd>Alt</kbd>+<kbd>F1</kbd> | <kbd>Option</kbd>+<kbd>F1</kbd> | Opens accessibility help, where you can turn on screen reader optimization. This mode turns off word wrap. If you reload the page, you have to turn the mode on again. |
+| Hover information                | <kbd>Control</kbd>+<kbd>k</kbd> then <kbd>Control</kbd>+<kbd>i</kbd> | <kbd>Command</kbd>+<kbd>k</kbd> then <kbd>Command</kbd>+<kbd>i</kbd> | Displays information about the CI/CD keyword at the cursor. Focus moves to the hover text when screen reader optimization is on. |
 
 ## Troubleshooting
 
@@ -196,10 +201,9 @@ It can happen when GitLab is unable to communicate with the service that validat
 
 The information in these sections may not display properly:
 
-- The syntax status on the **Edit** tab (valid or invalid).
-- The **Visualize** tab.
-- The **Lint** tab.
-- The **Full configuration** tab.
+- The syntax status on the {{< ui text="Pipelines|Edit" >}} tab (valid or invalid).
+- The {{< ui text="Pipelines|Visualize" >}} tab.
+- The {{< ui text="Pipelines|Full configuration" >}} tab.
 
 You can still work on your CI/CD configuration and commit the changes you made without
 any issues. As soon as the service becomes available again, the syntax validation

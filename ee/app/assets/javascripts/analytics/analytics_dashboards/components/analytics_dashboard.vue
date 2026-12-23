@@ -18,14 +18,13 @@ import {
   GRID_HEIGHT_COMPACT_CELL_HEIGHT,
   GRID_HEIGHT_COMPACT_MIN_CELL_HEIGHT,
 } from '~/explore/analytics_dashboards/constants';
-import { getUniquePanelId } from '~/explore/analytics_dashboards/utils';
-import UsageOverviewBackgroundAggregationWarning from 'ee/analytics/dashboards/components/usage_overview_background_aggregation_warning.vue';
+import { assignLoadPriority, getUniquePanelId } from '~/explore/analytics_dashboards/utils';
 import UrlSync, {
   HISTORY_REPLACE_UPDATE_METHOD,
   URL_SET_PARAMS_STRATEGY,
 } from '~/vue_shared/components/url_sync.vue';
 import { setPageFullWidth, setPageDefaultWidth } from '~/lib/utils/common_utils';
-import AnalyticsDashboardPanel from '~/analytics/shared/components/analytics_dashboard_panel.vue';
+import AnalyticsDashboardPanel from '~/explore/analytics_dashboards/components/analytics_dashboard_panel.vue';
 import {
   AI_IMPACT_DASHBOARD,
   BUILT_IN_VALUE_STREAM_DASHBOARD,
@@ -37,6 +36,7 @@ import {
   DASHBOARD_REFRESH_MESSAGE,
 } from '../constants';
 import getCustomizableDashboardQuery from '../graphql/queries/get_customizable_dashboard.query.graphql';
+import UsageOverviewBackgroundAggregationWarning from './usage_overview_background_aggregation_warning.vue';
 import {
   buildDefaultDashboardFilters,
   filtersToQueryParams,
@@ -50,11 +50,9 @@ export default {
       () => import('~/explore/analytics_dashboards/components/date_range_filter.vue'),
     ),
     AnonUsersFilter: defineAsyncComponent(() => import('./filters/anon_users_filter.vue')),
-    ProjectsFilter: defineAsyncComponent(
-      () => import('~/explore/analytics_dashboards/components/projects_filter.vue'),
-    ),
+    ProjectsFilter: defineAsyncComponent(() => import('./filters/projects_filter.vue')),
     FilteredSearchFilter: defineAsyncComponent(
-      () => import('./filters/filtered_search_filter.vue'),
+      () => import('~/explore/analytics_dashboards/components/filtered_search_filter.vue'),
     ),
     AnalyticsDashboardPanel,
     GlEmptyState,
@@ -112,6 +110,9 @@ export default {
     },
     dateRangeLimit() {
       return this.dateRangeFilter.numberOfDaysLimit || 0;
+    },
+    dateRangeHistoryLimit() {
+      return this.dateRangeFilter.numberOfDaysHistoryLimit || 0;
     },
     cellHeight() {
       return this.dashboard?.gridHeight === GRID_HEIGHT_COMPACT
@@ -196,7 +197,7 @@ export default {
   mounted() {
     setPageFullWidth();
   },
-  beforeDestroy() {
+  beforeUnmount() {
     setPageDefaultWidth();
 
     this.alert?.dismiss();
@@ -256,10 +257,12 @@ export default {
     getDashboardPanels(dashboard) {
       const panels = dashboard.panels?.nodes || [];
 
-      return panels.map(({ id, ...panel }) => ({
-        ...panel,
-        id: getUniquePanelId(),
-      }));
+      return assignLoadPriority(
+        panels.map(({ id, ...panel }) => ({
+          ...panel,
+          id: getUniquePanelId(),
+        })),
+      );
     },
     showError({ error, capture, message, messageLinks, title = '', variant = VARIANT_DANGER }) {
       this.alert = createAlert({
@@ -278,11 +281,16 @@ export default {
         } = filters;
         if (!options.includes(defaultOption)) {
           this.showError({
-            title: this.$options.i18n.dateRangeFilterValidationTitle,
+            title: __('Date range filter validation'),
             variant: VARIANT_WARNING,
-            message: sprintf(this.$options.i18n.dateRangeFilterValidationMessage, {
-              defaultOption,
-            }),
+            message: sprintf(
+              s__(
+                "Analytics|Default date range '%{defaultOption}' is not included in the list of dateRange options",
+              ),
+              {
+                defaultOption,
+              },
+            ),
           });
         }
       }
@@ -322,15 +330,6 @@ export default {
     },
   },
   troubleshootingUrl: helpPagePath('user/analytics/analytics_dashboards'),
-  i18n: {
-    aiImpactDescriptionLink: s__(
-      'Analytics|Learn more about %{docsLinkStart}Duo and SDLC trends%{docsLinkEnd} and %{subscriptionLinkStart}Duo seats%{subscriptionLinkEnd}.',
-    ),
-    dateRangeFilterValidationTitle: __('Date range filter validation'),
-    dateRangeFilterValidationMessage: s__(
-      "Analytics|Default date range '%{defaultOption}' is not included in the list of dateRange options",
-    ),
-  },
   VSD_DOCUMENTATION_LINK: helpPagePath('user/analytics/value_streams_dashboard'),
   AI_IMPACT_DOCUMENTATION_LINK: helpPagePath('user/analytics/duo_and_sdlc_trends'),
   DUO_PRO_SUBSCRIPTION_ADD_ON_LINK: helpPagePath('subscriptions/subscription-add-ons'),
@@ -377,7 +376,11 @@ export default {
             <span data-testid="custom-description-link">
               <gl-sprintf
                 v-if="isAiImpactDashboard"
-                :message="$options.i18n.aiImpactDescriptionLink"
+                :message="
+                  s__(
+                    'Analytics|Learn more about %{docsLinkStart}Duo and SDLC trends%{docsLinkEnd} and %{subscriptionLinkStart}Duo seats%{subscriptionLinkEnd}.',
+                  )
+                "
               >
                 <template #docsLink="{ content }">
                   <gl-link :href="$options.AI_IMPACT_DOCUMENTATION_LINK">{{ content }}</gl-link>
@@ -423,6 +426,7 @@ export default {
             :start-date="filters.startDate"
             :end-date="filters.endDate"
             :date-range-limit="dateRangeLimit"
+            :date-range-history-limit="dateRangeHistoryLimit"
             :options="dateRangeOptions"
             @change="setDateRangeFilter"
           />
@@ -445,6 +449,7 @@ export default {
             :tooltip="panel.tooltip"
             :visualization="panel.visualization"
             :views="panel.views"
+            :load-priority="panel.loadPriority"
             :query-overrides="panel.queryOverrides || undefined"
             :filters="filters"
             :data-testid="panelTestId(panel)"

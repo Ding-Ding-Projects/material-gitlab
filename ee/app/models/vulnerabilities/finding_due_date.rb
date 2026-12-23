@@ -19,6 +19,10 @@ module Vulnerabilities
 
     scope :by_finding_ids, ->(finding_ids) { where(vulnerability_occurrence_id: finding_ids) }
 
+    def self.pluck_finding_ids
+      limit(MAX_PLUCK).pluck(:vulnerability_occurrence_id)
+    end
+
     private
 
     def project_matches_finding

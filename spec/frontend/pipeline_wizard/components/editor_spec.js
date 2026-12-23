@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils';
 import { Document } from 'yaml';
 import YamlEditor from '~/pipeline_wizard/components/editor.vue';
 import SourceEditor from '~/editor/source_editor';
+import { YamlEditorExtension } from '~/editor/extensions/source_editor_yaml_ext';
 
 describe('Pages Yaml Editor wrapper', () => {
   let wrapper;
@@ -65,13 +66,17 @@ describe('Pages Yaml Editor wrapper', () => {
       const highlight = 'foo';
 
       beforeEach(() => {
+        jest.spyOn(YamlEditorExtension.prototype, 'highlight');
         wrapper = mount(YamlEditor, defaultOptions);
       });
 
       it('calls editor.highlight(path, keep=true)', async () => {
-        const highlightSpy = jest.spyOn(wrapper.vm.yamlEditorExtension.obj, 'highlight');
         await wrapper.setProps({ highlight });
-        expect(highlightSpy).toHaveBeenCalledWith(expect.anything(), highlight, true);
+        expect(YamlEditorExtension.prototype.highlight).toHaveBeenCalledWith(
+          expect.anything(),
+          highlight,
+          true,
+        );
       });
     });
   });

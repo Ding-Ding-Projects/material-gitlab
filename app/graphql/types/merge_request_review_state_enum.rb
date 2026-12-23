@@ -17,5 +17,8 @@ module Types
       description: 'Merge request reviewer removed their approval of the changes.'
     value 'REVIEW_STARTED', value: 'review_started',
       description: 'Merge request reviewer has started a review.'
+    value 'REVIEW_FAILED', value: 'review_failed',
+      description: 'GitLab Duo Code Review failed to complete its review. ' \
+        'Only the GitLab Duo Code Review bot can have this state.'
   end
 end

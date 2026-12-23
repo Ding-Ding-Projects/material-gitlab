@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Diff::SuggestionsParser do
+RSpec.describe Gitlab::Diff::SuggestionsParser, feature_category: :code_review_workflow do
   describe '.parse' do
     let(:merge_request) { create(:merge_request) }
     let(:project) { merge_request.project }
@@ -20,7 +20,7 @@ RSpec.describe Gitlab::Diff::SuggestionsParser do
       position.diff_file(project.repository)
     end
 
-    subject do
+    subject(:suggestions) do
       described_class.parse(markdown, project: merge_request.project, position: position)
     end
 
@@ -28,7 +28,7 @@ RSpec.describe Gitlab::Diff::SuggestionsParser do
       diff_file.new_blob_lines_between(from_line, to_line).join
     end
 
-    context 'single-line suggestions' do
+    context 'with single-line suggestions' do
       let(:markdown) do
         <<-MARKDOWN.strip_heredoc
           ```suggestion
@@ -52,22 +52,22 @@ RSpec.describe Gitlab::Diff::SuggestionsParser do
       end
 
       it 'returns a list of Gitlab::Diff::Suggestion' do
-        expect(subject).to all(be_a(Gitlab::Diff::Suggestion))
-        expect(subject.size).to eq(2)
+        expect(suggestions).to all(be_a(Gitlab::Diff::Suggestion))
+        expect(suggestions.size).to eq(2)
       end
 
       it 'parsed suggestion has correct data' do
         from_line = position.new_line
         to_line = position.new_line
 
-        expect(subject.first.to_hash).to include(
+        expect(suggestions.first.to_hash).to include(
           from_content: blob_lines_data(from_line, to_line),
           to_content: "  foo\n  bar\n",
           lines_above: 0,
           lines_below: 0
         )
 
-        expect(subject.second.to_hash).to include(
+        expect(suggestions.second.to_hash).to include(
           from_content: blob_lines_data(from_line, to_line),
           to_content: "  xpto\n  baz\n",
           lines_above: 0,
@@ -76,7 +76,7 @@ RSpec.describe Gitlab::Diff::SuggestionsParser do
       end
     end
 
-    context 'multi-line suggestions' do
+    context 'with multi-line suggestions' do
       let(:markdown) do
         <<-MARKDOWN.strip_heredoc
           ```suggestion:-2+1
@@ -102,15 +102,15 @@ RSpec.describe Gitlab::Diff::SuggestionsParser do
       end
 
       it 'returns a list of Gitlab::Diff::Suggestion' do
-        expect(subject).to all(be_a(Gitlab::Diff::Suggestion))
-        expect(subject.size).to eq(3)
+        expect(suggestions).to all(be_a(Gitlab::Diff::Suggestion))
+        expect(suggestions.size).to eq(3)
       end
 
       it 'suggestion with above and below param has correct data' do
         from_line = position.new_line - 2
         to_line = position.new_line + 1
 
-        expect(subject.first.to_hash).to include(
+        expect(suggestions.first.to_hash).to include(
           from_content: blob_lines_data(from_line, to_line),
           to_content: "  # above and below\n",
           lines_above: 2,
@@ -122,7 +122,7 @@ RSpec.describe Gitlab::Diff::SuggestionsParser do
         from_line = position.new_line - 3
         to_line = position.new_line
 
-        expect(subject.second.to_hash).to eq(
+        expect(suggestions.second.to_hash).to eq(
           from_content: blob_lines_data(from_line, to_line),
           to_content: "  # only above\n",
           lines_above: 3,
@@ -134,7 +134,7 @@ RSpec.describe Gitlab::Diff::SuggestionsParser do
         from_line = position.new_line
         to_line = position.new_line + 3
 
-        expect(subject.third.to_hash).to eq(
+        expect(suggestions.third.to_hash).to eq(
           from_content: blob_lines_data(from_line, to_line),
           to_content: "  # only below\n",
           lines_above: 0,

@@ -3,15 +3,19 @@
 module BulkImports
   module FileTransfer
     class GroupConfig < BaseConfig
-      SKIPPED_RELATIONS = %w[members].freeze
+      DIRECT_TRANSFER_SKIPPED_RELATIONS = %w[members].freeze
 
       def import_export_yaml
         ::Gitlab::ImportExport.group_config_file
       end
 
       def skipped_relations
-        SKIPPED_RELATIONS
+        return [] if offline?
+
+        DIRECT_TRANSFER_SKIPPED_RELATIONS
       end
     end
   end
 end
+
+::BulkImports::FileTransfer::GroupConfig.prepend_mod_with('BulkImports::FileTransfer::GroupConfig')

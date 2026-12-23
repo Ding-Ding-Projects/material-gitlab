@@ -7,7 +7,6 @@ import {
   MEMBER_MODEL_TYPE_GROUP_MEMBER,
   MEMBER_MODEL_TYPE_PROJECT_MEMBER,
 } from '~/members/constants';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { I18N } from './constants';
 import LeaveDropdownItem from './leave_dropdown_item.vue';
 import RemoveMemberDropdownItem from './remove_member_dropdown_item.vue';
@@ -21,10 +20,6 @@ export default {
       () =>
         import('ee_component/members/components/action_dropdowns/disable_two_factor_dropdown_item.vue'),
     ),
-    LdapOverrideDropdownItem: defineAsyncComponent(
-      () =>
-        import('ee_component/members/components/action_dropdowns/ldap_override_dropdown_item.vue'),
-    ),
     LeaveDropdownItem,
     RemoveMemberDropdownItem,
     BanMemberDropdownItem: defineAsyncComponent(
@@ -34,7 +29,6 @@ export default {
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [glFeatureFlagMixin()],
   props: {
     member: {
       type: Object,
@@ -84,12 +78,7 @@ export default {
       };
     },
     showDropdown() {
-      return (
-        this.permissions.canDisableTwoFactor ||
-        this.showLeaveOrRemove ||
-        this.showLdapOverride ||
-        this.showBan
-      );
+      return this.permissions.canDisableTwoFactor || this.showLeaveOrRemove || this.showBan;
     },
     showLeaveOrRemove() {
       return this.permissions.canRemove || this.permissions.canRemoveBlockedByLastOwner;
@@ -98,13 +87,6 @@ export default {
       return this.member.type === MEMBER_MODEL_TYPE_PROJECT_MEMBER
         ? this.$options.i18n.leaveProject
         : this.$options.i18n.leaveGroup;
-    },
-    showLdapOverride() {
-      return (
-        !this.glFeatures.showRoleDetailsInDrawer &&
-        this.permissions.canOverride &&
-        !this.member.isOverridden
-      );
     },
     showBan() {
       return !this.isCurrentUser && this.permissions.canBan;
@@ -150,9 +132,6 @@ export default {
       </remove-member-dropdown-item>
     </template>
 
-    <ldap-override-dropdown-item v-else-if="showLdapOverride" :member="member">
-      {{ $options.i18n.editPermissions }}
-    </ldap-override-dropdown-item>
     <ban-member-dropdown-item v-if="showBan" :member="member">
       {{ $options.i18n.banMember }}
     </ban-member-dropdown-item>

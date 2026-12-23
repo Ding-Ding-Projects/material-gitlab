@@ -9,7 +9,7 @@ RSpec.describe Lfs::FileTransformer, feature_category: :source_code_management d
   let(:branch_name) { 'lfs' }
   let(:file_path) { 'test_file.lfs' }
 
-  subject { described_class.new(project, repository, branch_name) }
+  subject(:service) { described_class.new(project, repository, branch_name) }
 
   describe '#new_file' do
     context 'with lfs disabled' do
@@ -20,17 +20,17 @@ RSpec.describe Lfs::FileTransformer, feature_category: :source_code_management d
       it 'skips gitattributes check' do
         expect(repository.raw).not_to receive(:blob_at)
 
-        subject.new_file(file_path, file_content)
+        service.new_file(file_path, file_content)
       end
 
       it 'returns untransformed content' do
-        result = subject.new_file(file_path, file_content)
+        result = service.new_file(file_path, file_content)
 
         expect(result.content).to eq(file_content)
       end
 
       it 'returns untransformed encoding' do
-        result = subject.new_file(file_path, file_content, encoding: 'base64')
+        result = service.new_file(file_path, file_content, encoding: 'base64')
 
         expect(result.encoding).to eq('base64')
       end
@@ -44,24 +44,24 @@ RSpec.describe Lfs::FileTransformer, feature_category: :source_code_management d
       it 'reuses cached gitattributes' do
         expect(repository.raw).to receive(:blob_at).with(branch_name, '.gitattributes').once
 
-        subject.new_file(file_path, file_content)
-        subject.new_file('another_file.lfs', file_content)
+        service.new_file(file_path, file_content)
+        service.new_file('another_file.lfs', file_content)
       end
 
       it "creates an LfsObject with the file's content" do
-        subject.new_file(file_path, file_content)
+        service.new_file(file_path, file_content)
 
         expect(LfsObject.last.file.read).to eq file_content
       end
 
       it 'returns an LFS pointer' do
-        result = subject.new_file(file_path, file_content)
+        result = service.new_file(file_path, file_content)
 
         expect(result.content).to start_with(Gitlab::Git::LfsPointerFile::VERSION_LINE)
       end
 
       it 'returns LFS pointer encoding as text' do
-        result = subject.new_file(file_path, file_content, encoding: 'base64')
+        result = service.new_file(file_path, file_content, encoding: 'base64')
 
         expect(result.encoding).to eq('text')
       end
@@ -79,23 +79,23 @@ RSpec.describe Lfs::FileTransformer, feature_category: :source_code_management d
         end
 
         it "creates an LfsObject with the file's content" do
-          subject.new_file(file_path, file)
+          service.new_file(file_path, file)
 
           expect(LfsObject.last.file.read).to eq file_content
         end
 
         context 'when repository is a design repository' do
           let(:file_path) { "/#{DesignManagement.designs_directory}/test_file.lfs" }
-          let(:repository) { project.design_repository }
+          let(:repository) { DesignManagement.repository_for(project) }
 
           it "creates an LfsObject with the file's content" do
-            subject.new_file(file_path, file)
+            service.new_file(file_path, file)
 
             expect(LfsObject.last.file.read).to eq(file_content)
           end
 
           it 'saves the correct repository_type to LfsObjectsProject' do
-            subject.new_file(file_path, file)
+            service.new_file(file_path, file)
 
             expect(project.lfs_objects_projects.first.repository_type).to eq('design')
           end
@@ -118,7 +118,7 @@ RSpec.describe Lfs::FileTransformer, feature_category: :source_code_management d
                 content_type: mime_type
               })
 
-              subject.new_file(file_path, file, detect_content_type: detect_content_type)
+              service.new_file(file_path, file, detect_content_type: detect_content_type)
             end
           end
 
@@ -128,7 +128,7 @@ RSpec.describe Lfs::FileTransformer, feature_category: :source_code_management d
             it 'creates a file with default content type' do
               expect(CarrierWaveStringFile).to receive(:new).with(file_content)
 
-              subject.new_file(file_path, file, detect_content_type: detect_content_type)
+              service.new_file(file_path, file, detect_content_type: detect_content_type)
             end
           end
         end
@@ -138,7 +138,7 @@ RSpec.describe Lfs::FileTransformer, feature_category: :source_code_management d
         let(:file_path) { 'other.filetype' }
 
         it "doesn't create LFS pointers" do
-          new_content = subject.new_file(file_path, file_content).content
+          new_content = service.new_file(file_path, file_content).content
 
           expect(new_content).not_to start_with(Gitlab::Git::LfsPointerFile::VERSION_LINE)
           expect(new_content).to eq(file_content)
@@ -147,12 +147,12 @@ RSpec.describe Lfs::FileTransformer, feature_category: :source_code_management d
 
       it 'links LfsObjects to project' do
         expect do
-          subject.new_file(file_path, file_content)
+          service.new_file(file_path, file_content)
         end.to change { project.lfs_objects.count }.by(1)
       end
 
       it 'saves the repository_type to LfsObjectsProject' do
-        subject.new_file(file_path, file_content)
+        service.new_file(file_path, file_content)
 
         expect(project.lfs_objects_projects.first.repository_type).to eq('project')
       end
@@ -166,18 +166,18 @@ RSpec.describe Lfs::FileTransformer, feature_category: :source_code_management d
 
         it 'links LfsObjects to project' do
           expect do
-            subject.new_file(file_path, file_content)
+            service.new_file(file_path, file_content)
           end.to change { project.lfs_objects.count }.by(1)
         end
       end
 
       context 'when the LfsObject is already linked to project' do
         before do
-          subject.new_file(file_path, file_content)
+          service.new_file(file_path, file_content)
         end
 
         shared_examples 'a new LfsObject is not created' do
-          it do
+          it 'does not change the number of LfsObjects in the project' do
             expect do
               second_service.new_file(file_path, file_content)
             end.not_to change { project.lfs_objects.count }
@@ -200,18 +200,22 @@ RSpec.describe Lfs::FileTransformer, feature_category: :source_code_management d
           let(:second_service) { described_class.new(project, project.wiki.repository, branch_name) }
 
           before do
-            expect(second_service).to receive(:lfs_file?).and_return(true)
+            allow(second_service).to receive(:lfs_file?).and_return(true)
           end
 
           include_examples 'a new LfsObject is not created'
 
           it 'creates a new LfsObjectsProject record' do
+            expect(second_service).to receive(:lfs_file?).once.and_return(true)
+
             expect do
               second_service.new_file(file_path, file_content)
             end.to change { project.lfs_objects_projects.count }.by(1)
           end
 
           it 'sets the correct repository_type on the new LfsObjectsProject record' do
+            expect(second_service).to receive(:lfs_file?).once.and_return(true)
+
             second_service.new_file(file_path, file_content)
 
             repository_types = project.lfs_objects_projects.order(:id).pluck(:repository_type)
@@ -243,7 +247,7 @@ RSpec.describe Lfs::FileTransformer, feature_category: :source_code_management d
           let(:start_branch_name) { 'lfs' }
 
           it 'stores the file as an LFS object' do
-            subject.new_file(file_path, file_content)
+            with_start_branch_name.new_file(file_path, file_content)
             expect(LfsObject.last.file.read).to eq file_content
 
             new_file_content = 'More test file content'
@@ -268,7 +272,7 @@ RSpec.describe Lfs::FileTransformer, feature_category: :source_code_management d
     end
 
     with_them do
-      subject do
+      subject(:branch_to_base_off) do
         described_class.new(project, repository, branch_name, start_branch_name: start_branch_name).branch_to_base_off
       end
 

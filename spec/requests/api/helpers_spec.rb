@@ -28,23 +28,22 @@ RSpec.describe API::Helpers, :enable_admin_mode, feature_category: :system_acces
     }
   end
 
-  let(:header) {}
+  let(:header) { nil }
   let(:request) { Grape::Request.new(env) }
   let(:params) { request.params }
 
   before do
     allow_any_instance_of(self.class).to receive(:options).and_return({})
 
-    allow(env['rack.session']).to receive(:enabled?).and_return(true)
-    allow(env['rack.session']).to receive(:loaded?).and_return(true)
+    allow(env['rack.session']).to receive_messages(enabled?: true, loaded?: true)
   end
 
   def warden_authenticate_returns(value)
-    warden = double("warden", authenticate: value)
+    warden = instance_double(Warden::Proxy, authenticate: value)
     env['warden'] = warden
   end
 
-  def error!(message, status, header)
+  def error!(message, status, _header)
     raise StandardError, "#{status} - #{message}"
   end
 
@@ -103,7 +102,7 @@ RSpec.describe API::Helpers, :enable_admin_mode, feature_category: :system_acces
 
           context "when endpoint is not AI/DAP-related (/user)" do
             before do
-              env['api.endpoint'] = instance_double(Grape::Endpoint)
+              env['api.endpoint'] = instance_double(Grape::Endpoint, route_setting: nil)
               allow(env['api.endpoint']).to receive(:namespace).and_return("/user")
             end
 
@@ -123,7 +122,7 @@ RSpec.describe API::Helpers, :enable_admin_mode, feature_category: :system_acces
           ['/code_suggestions/direct_access', '/ai/third_party_agents/direct_access'].each do |endpoint|
             context "when endpoint is AI/DAP-related (#{endpoint})" do
               before do
-                env['api.endpoint'] = instance_double(Grape::Endpoint)
+                env['api.endpoint'] = instance_double(Grape::Endpoint, route_setting: nil)
                 allow(env['api.endpoint']).to receive(:namespace).and_return(endpoint)
               end
 
@@ -231,10 +230,22 @@ RSpec.describe API::Helpers, :enable_admin_mode, feature_category: :system_acces
     describe "when authenticating using a user's personal access tokens" do
       let(:personal_access_token) { create(:personal_access_token, user: user) }
 
-      it "returns a 401 response for an invalid token" do
+      it "raises TokenNotFoundError for an invalid token, which the API guard answers with a 401" do
         env[Gitlab::Auth::AuthFinders::PRIVATE_TOKEN_HEADER] = 'invalid token'
 
-        expect { current_user }.to raise_error(/401/)
+        expect { current_user }.to raise_error(Gitlab::Auth::TokenNotFoundError)
+      end
+
+      context 'when the api_invalid_token_for_unknown_token feature flag is disabled' do
+        before do
+          stub_feature_flags(api_invalid_token_for_unknown_token: false)
+        end
+
+        it "returns a 401 response for an invalid token" do
+          env[Gitlab::Auth::AuthFinders::PRIVATE_TOKEN_HEADER] = 'invalid token'
+
+          expect { current_user }.to raise_error(/401/)
+        end
       end
 
       it "returns a 403 response for a user without access" do
@@ -330,8 +341,9 @@ RSpec.describe API::Helpers, :enable_admin_mode, feature_category: :system_acces
         end
 
         it "returns a 401 response for a job that's not running" do
+          token = job.token
           job.update!(status: :success)
-          env[Gitlab::Auth::AuthFinders::JOB_TOKEN_HEADER] = job.token
+          env[Gitlab::Auth::AuthFinders::JOB_TOKEN_HEADER] = token
 
           expect { current_user }.to raise_error(/401/)
         end
@@ -377,17 +389,6 @@ RSpec.describe API::Helpers, :enable_admin_mode, feature_category: :system_acces
         allow(self).to receive(:route_setting)
       end
 
-      context 'when the `granular_personal_access_tokens` feature flag is disabled' do
-        before do
-          stub_feature_flags(granular_personal_access_tokens: false)
-        end
-
-        it 'raises an error stating that the feature is not yet supported' do
-          expect { current_user }.to raise_error Gitlab::Auth::GranularPermissionsError,
-            'Access denied: Fine-grained personal access tokens are not yet supported.'
-        end
-      end
-
       context 'when authorization permissions and boundary type are not defined for an endpoint' do
         it 'raises an error stating that the permissions cannot be determined' do
           expect { current_user }.to raise_error Gitlab::Auth::GranularPermissionsError,
@@ -424,7 +425,7 @@ RSpec.describe API::Helpers, :enable_admin_mode, feature_category: :system_acces
         with_them do
           context 'when the granular token scopes are insufficient' do
             let(:granular_pat) { create(:granular_pat, user: user) }
-            let(:assignable) { Authz::PermissionGroups::Assignable.for_permission(permissions).first }
+            let(:assignable) { Authz::PermissionGroups::Assignable.preferred_for_permission(permissions) }
             let(:perm_label) { "#{assignable.resource_name}: #{assignable.action.titleize}" }
             let(:message) do
               "Access denied: This operation requires a fine-grained personal access token " \
@@ -541,6 +542,14 @@ RSpec.describe API::Helpers, :enable_admin_mode, feature_category: :system_acces
 
         expect(Current.organization).to eq(header_organization)
       end
+
+      it 'stores the resolver so URL helpers can scope paths by the header' do
+        request.env["HTTP_X_GITLAB_ORGANIZATION_ID"] = header_organization.id.to_s
+
+        set_current_organization(user: user)
+
+        expect(Current.organization_resolver.from_headers).to eq(header_organization)
+      end
     end
   end
 
@@ -599,7 +608,7 @@ RSpec.describe API::Helpers, :enable_admin_mode, feature_category: :system_acces
     %w[HEAD GET].each do |method_name|
       context "method is #{method_name}" do
         before do
-          expect_any_instance_of(self.class).to receive(:route).and_return(double(request_method: method_name))
+          expect_any_instance_of(self.class).to receive(:route).and_return(instance_double(Grape::Router::Route, request_method: method_name))
         end
 
         it 'does not raise an error' do
@@ -613,7 +622,7 @@ RSpec.describe API::Helpers, :enable_admin_mode, feature_category: :system_acces
     %w[POST PUT PATCH DELETE].each do |method_name|
       context "method is #{method_name}" do
         before do
-          expect_any_instance_of(self.class).to receive(:route).and_return(double(request_method: method_name))
+          expect_any_instance_of(self.class).to receive(:route).and_return(instance_double(Grape::Router::Route, request_method: method_name))
         end
 
         it 'calls authenticate!' do
@@ -782,6 +791,19 @@ RSpec.describe API::Helpers, :enable_admin_mode, feature_category: :system_acces
       it_behaves_like 'sudo'
     end
 
+    context 'using a granular OAuth token' do
+      let(:token) { create(:oauth_access_token, :granular, resource_owner: admin) }
+
+      before do
+        env['HTTP_AUTHORIZATION'] = "Bearer #{token.plaintext_token}"
+        set_param(API::Helpers::SUDO_PARAM, user.id.to_s)
+      end
+
+      it 'is forbidden' do
+        expect { current_user }.to raise_error(/Fine-grained OAuth tokens cannot be used with sudo/)
+      end
+    end
+
     context 'using a personal access token' do
       let(:token) { create(:personal_access_token) }
 
@@ -804,8 +826,7 @@ RSpec.describe API::Helpers, :enable_admin_mode, feature_category: :system_acces
 
     context 'using warden authentication' do
       before do
-        allow(session).to receive(:enabled?).and_return(true)
-        allow(session).to receive(:loaded?).and_return(true)
+        allow(session).to receive_messages(enabled?: true, loaded?: true)
 
         warden_authenticate_returns admin
         env[API::Helpers::SUDO_HEADER] = user.username
@@ -818,8 +839,6 @@ RSpec.describe API::Helpers, :enable_admin_mode, feature_category: :system_acces
 
     context 'using a fine-grained (granular) personal access token' do
       before do
-        stub_feature_flags(granular_personal_access_tokens: true)
-
         set_param(Gitlab::Auth::AuthFinders::PRIVATE_TOKEN_PARAM, token.token)
         set_param(API::Helpers::SUDO_PARAM, user.id.to_s)
       end

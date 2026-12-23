@@ -41,7 +41,7 @@ RSpec.describe 'Canonical link', feature_category: :workspaces do
   end
 
   it_behaves_like 'shows canonical link' do
-    let(:request_url) { project_request + '/' }
+    let(:request_url) { "#{project_request}/" }
     let(:expected_url) { project_request }
   end
 

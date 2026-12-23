@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ReactiveCaching, :use_clean_rails_memory_store_caching do
+RSpec.describe ReactiveCaching, :use_clean_rails_memory_store_caching, feature_category: :redis do
   include ExclusiveLeaseHelpers
   include ReactiveCachingHelpers
 
@@ -78,6 +78,12 @@ RSpec.describe ReactiveCaching, :use_clean_rails_memory_store_caching do
     end
   end
 
+  let(:error_tracking_cache_class_test) do
+    Class.new(cache_class_test) do
+      self.reactive_cache_work_type = :error_tracking
+    end
+  end
+
   let(:calculation) { -> { 2 + 2 } }
   let(:cache_key) { "foo:666" }
   let(:instance) { cache_class_test.new(666, &calculation) }
@@ -138,6 +144,10 @@ RSpec.describe ReactiveCaching, :use_clean_rails_memory_store_caching do
         it_behaves_like 'reactive worker call', ReactiveCaching::LowUrgencyWorker do
           let(:test_class) { low_urgency_cache_class_test }
         end
+
+        it_behaves_like 'reactive worker call', Observability::ErrorTrackingReactiveCachingWorker do
+          let(:test_class) { error_tracking_cache_class_test }
+        end
       end
     end
 
@@ -154,6 +164,10 @@ RSpec.describe ReactiveCaching, :use_clean_rails_memory_store_caching do
 
       it_behaves_like 'reactive worker call', ExternalServiceReactiveCachingWorker do
         let(:test_class) { external_dependency_cache_class_test }
+      end
+
+      it_behaves_like 'reactive worker call', Observability::ErrorTrackingReactiveCachingWorker do
+        let(:test_class) { error_tracking_cache_class_test }
       end
 
       it 'updates the cache lifespan' do

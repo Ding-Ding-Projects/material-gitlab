@@ -102,39 +102,47 @@ describe('import actions cell', () => {
     },
   );
 
-  it('renders import dropdown as disabled when group is invalid', () => {
-    createComponent({ isInvalid: true, isAvailableForImport: true });
+  describe('when group is invalid', () => {
+    it('renders import dropdown as disabled', () => {
+      createComponent({ isInvalid: true, isAvailableForImport: true });
 
-    expect(findDropdown().props().disabled).toBe(true);
-  });
-
-  it('emits import-group event (with projects) when import button is clicked', () => {
-    createComponent({ isAvailableForImport: true });
-
-    findButton().vm.$emit('click');
-
-    expect(wrapper.emitted('import-group')).toHaveLength(1);
-    expect(wrapper.emitted('import-group')[0]).toStrictEqual([{ migrateProjects: true }]);
-  });
-
-  it('emits import-group event (without projects) when dropdown option is clicked', () => {
-    createComponent({ isAvailableForImport: true });
-
-    findDropdownItem().vm.$emit('action');
-
-    expect(wrapper.emitted('import-group')).toHaveLength(1);
-    expect(wrapper.emitted('import-group')[0]).toStrictEqual([{ migrateProjects: false }]);
-  });
-
-  it('emits import-group event (without projects) when isProjectCreationAllowed is false and import button is clicked', () => {
-    createComponent({
-      isProjectCreationAllowed: false,
-      isAvailableForImport: true,
+      expect(findDropdown().props().disabled).toBe(true);
     });
+  });
 
-    findButton().vm.$emit('click');
+  describe('when import button is clicked', () => {
+    it('emits import-group event (with projects)', () => {
+      createComponent({ isAvailableForImport: true });
 
-    expect(wrapper.emitted('import-group')).toHaveLength(1);
-    expect(wrapper.emitted('import-group')[0]).toStrictEqual([{ migrateProjects: false }]);
+      findButton().vm.$emit('click');
+
+      expect(wrapper.emitted('import-group')).toHaveLength(1);
+      expect(wrapper.emitted('import-group')[0]).toStrictEqual([{ migrateProjects: true }]);
+    });
+  });
+
+  describe('when dropdown option is clicked', () => {
+    it('emits import-group event (without projects)', () => {
+      createComponent({ isAvailableForImport: true });
+
+      findDropdownItem().vm.$emit('action');
+
+      expect(wrapper.emitted('import-group')).toHaveLength(1);
+      expect(wrapper.emitted('import-group')[0]).toStrictEqual([{ migrateProjects: false }]);
+    });
+  });
+
+  describe('when isProjectCreationAllowed is false and import button is clicked', () => {
+    it('emits import-group event (without projects)', () => {
+      createComponent({
+        isProjectCreationAllowed: false,
+        isAvailableForImport: true,
+      });
+
+      findButton().vm.$emit('click');
+
+      expect(wrapper.emitted('import-group')).toHaveLength(1);
+      expect(wrapper.emitted('import-group')[0]).toStrictEqual([{ migrateProjects: false }]);
+    });
   });
 });

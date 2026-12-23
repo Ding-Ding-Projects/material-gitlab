@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Observability::GroupO11ySetting, feature_category: :observability do
+  using RSpec::Parameterized::TableSyntax
+
   let_it_be(:group) { create(:group) }
 
   describe 'relations' do
@@ -61,6 +63,32 @@ RSpec.describe Observability::GroupO11ySetting, feature_category: :observability
         expect(group_o11y_setting).to be_invalid
         expect(group_o11y_setting.errors[:o11y_service_url]).to include('is too long (maximum is 255 characters)')
       end
+
+      ssrf_urls = [
+        'https://webhook.site#.gitlab-o11y.com',
+        'https://attacker.com#.gitlab-o11y.com',
+        'https://user:pass@attacker.com'
+      ]
+
+      %i[o11y_service_url o11y_otel_url o11y_mcp_url].each do |attribute|
+        ssrf_urls.each do |ssrf_url|
+          it "is invalid when #{attribute} has fragment/userinfo url #{ssrf_url}" do
+            group_o11y_setting.write_attribute(attribute, ssrf_url)
+            expect(group_o11y_setting).to be_invalid
+            expect(group_o11y_setting.errors[attribute]).to include('is invalid')
+          end
+        end
+
+        it "is invalid when #{attribute} cannot be parsed" do
+          group_o11y_setting.write_attribute(attribute, 'https://example.com')
+          allow(Addressable::URI).to receive(:parse).and_call_original
+          allow(Addressable::URI).to receive(:parse).with('https://example.com')
+                                       .and_raise(Addressable::URI::InvalidURIError)
+
+          expect(group_o11y_setting).to be_invalid
+          expect(group_o11y_setting.errors[attribute]).to include('is invalid')
+        end
+      end
     end
 
     context 'when url is valid' do
@@ -79,6 +107,37 @@ RSpec.describe Observability::GroupO11ySetting, feature_category: :observability
       end
     end
 
+    %i[o11y_otel_url o11y_mcp_url].each do |field|
+      context "for #{field}" do
+        it 'is valid when blank' do
+          group_o11y_setting[field] = nil
+          expect(group_o11y_setting).to be_valid
+
+          group_o11y_setting[field] = ''
+          expect(group_o11y_setting).to be_valid
+        end
+
+        it 'is valid with a well-formed url' do
+          group_o11y_setting[field] = 'https://override.example.com:14318'
+          expect(group_o11y_setting).to be_valid
+        end
+
+        it 'is invalid with a malformed url' do
+          group_o11y_setting[field] = 'not-a-valid-url'
+          expect(group_o11y_setting).to be_invalid
+          expect(group_o11y_setting.errors[field]).to include(
+            'is blocked: Only allowed schemes are http, https'
+          )
+        end
+
+        it 'is invalid with a url exceeding maximum length' do
+          group_o11y_setting[field] = "https://example.com/#{'a' * 256}"
+          expect(group_o11y_setting).to be_invalid
+          expect(group_o11y_setting.errors[field]).to include('is too long (maximum is 255 characters)')
+        end
+      end
+    end
+
     %i[o11y_service_password o11y_service_post_message_encryption_key].each do |field|
       context "when #{field} is too long" do
         it "is invalid with #{field} exceeding maximum length" do
@@ -91,11 +150,9 @@ RSpec.describe Observability::GroupO11ySetting, feature_category: :observability
   end
 
   describe 'encryption' do
-    let(:password_value) { 'super-secret-password' }
-    let(:secret_key_value) { 'super-secret-key' }
-    let(:setting) do
-      create(:observability_group_o11y_setting, o11y_service_password: password_value,
-        o11y_service_post_message_encryption_key: secret_key_value).tap(&:reload)
+    let_it_be_with_reload(:setting) do
+      create(:observability_group_o11y_setting, group: group, o11y_service_password: 'super-secret-password',
+        o11y_service_post_message_encryption_key: 'super-secret-key').tap(&:reload)
     end
 
     shared_examples 'encrypts field' do |field_name, field_value|
@@ -135,6 +192,44 @@ RSpec.describe Observability::GroupO11ySetting, feature_category: :observability
       include_examples 're-encrypts field when changed', :o11y_service_password, 'new-super-secret-password'
       include_examples 're-encrypts field when changed', :o11y_service_post_message_encryption_key,
         'new-super-secret-key'
+    end
+  end
+
+  describe '.hosted_service?' do
+    # EE prepends an override, so reach past it to the definition FOSS runs.
+    let(:foss_implementation) do
+      method = described_class.method(:hosted_service?)
+      method.super_method || method
+    end
+
+    it 'is false, so the service URL field is offered' do
+      expect(foss_implementation.call).to be(false)
+    end
+  end
+
+  describe '.human_attribute_name' do
+    context 'when the service is GitLab-hosted' do
+      before do
+        allow(described_class).to receive(:hosted_service?).and_return(true)
+      end
+
+      it 'names the url after the service name field shown on the form' do
+        expect(described_class.human_attribute_name(:o11y_service_url)).to eq('O11y service name')
+      end
+    end
+
+    context 'when the service is self-hosted' do
+      before do
+        allow(described_class).to receive(:hosted_service?).and_return(false)
+      end
+
+      it 'names the url after the service url field shown on the form' do
+        expect(described_class.human_attribute_name(:o11y_service_url)).to eq('O11y service URL')
+      end
+    end
+
+    it 'falls back to the default name for other attributes' do
+      expect(described_class.human_attribute_name(:o11y_service_user_email)).to eq('O11y service user email')
     end
   end
 
@@ -178,18 +273,19 @@ RSpec.describe Observability::GroupO11ySetting, feature_category: :observability
       expect(result).to be_empty
     end
 
-    it 'eager-loads the namespace association with with_namespace' do
+    it 'eager-loads the namespace and route associations with with_namespace' do
       result = described_class.with_namespace.search_by_group_id(group1.id)
       expect(result).to contain_exactly(setting1)
       expect(result.first.association(:namespace)).to be_loaded
+      expect(result.first.namespace.association(:route)).to be_loaded
     end
   end
 
   describe '#gitlab_observability_export_variable' do
-    let(:setting) { create(:observability_group_o11y_setting, group: group) }
+    let_it_be_with_refind(:setting) { create(:observability_group_o11y_setting, group: group) }
 
     context 'when the variable exists' do
-      let!(:variable) do
+      let_it_be(:variable) do
         create(:ci_group_variable, group: group, key: 'GITLAB_OBSERVABILITY_EXPORT', value: 'metrics,logs,traces')
       end
 
@@ -234,9 +330,7 @@ RSpec.describe Observability::GroupO11ySetting, feature_category: :observability
     end
 
     context 'when record is persisted' do
-      before do
-        setting.save!
-      end
+      let_it_be(:setting) { create(:observability_group_o11y_setting, group: group) }
 
       shared_examples 'returns true within window' do |time_offset|
         it "returns true at #{time_offset}" do
@@ -270,75 +364,62 @@ RSpec.describe Observability::GroupO11ySetting, feature_category: :observability
   end
 
   describe 'otel endpoints' do
-    let(:setting) { build(:observability_group_o11y_setting, group: group) }
+    let(:setting) { build(:observability_group_o11y_setting, group: group, o11y_service_url: nil) }
+
+    before do
+      allow(described_class).to receive(:hosted_service?).and_return(true)
+    end
 
     shared_examples 'otel endpoint' do |method, scheme, port|
-      context "when on GitLab.com" do
+      context "when o11y_service_name is set" do
         before do
-          allow(Gitlab).to receive(:com?).and_return(true)
+          setting.o11y_service_name = 'my-service'
         end
 
-        context "when o11y_service_name is set" do
-          before do
-            setting.o11y_service_name = 'my-service'
-          end
-
-          it "returns the correct #{method} endpoint" do
-            expect(setting.send(method)).to eq("#{scheme}://my-service.otel.gitlab-o11y.com:#{port}")
-          end
-        end
-
-        context "when o11y_service_name is nil" do
-          before do
-            setting.o11y_service_name = nil
-            allow(setting).to receive(:name_from_url).and_return('service-from-url')
-          end
-
-          it "uses name_from_url as fallback" do
-            expect(setting.send(method)).to eq("#{scheme}://service-from-url.otel.gitlab-o11y.com:#{port}")
-          end
-        end
-
-        context "when both o11y_service_name and name_from_url are nil" do
-          before do
-            setting.o11y_service_name = nil
-            allow(setting).to receive_messages(name_from_url: nil, name_from_group: 'group-path')
-          end
-
-          it "uses name_from_group as fallback" do
-            expect(setting.send(method)).to eq("#{scheme}://group-path.otel.gitlab-o11y.com:#{port}")
-          end
-        end
-
-        context "with special characters in service name" do
-          before do
-            setting.o11y_service_name = 'my-service-with-dashes'
-          end
-
-          it "handles service names with special characters" do
-            expect(setting.send(method)).to eq("#{scheme}://my-service-with-dashes.otel.gitlab-o11y.com:#{port}")
-          end
+        it "returns the correct #{method} endpoint" do
+          expect(setting.send(method)).to eq("#{scheme}://my-service.otel.gitlab-o11y.com:#{port}")
         end
       end
 
-      context "when not on GitLab.com" do
+      context "when o11y_service_name is nil" do
         before do
-          allow(Gitlab).to receive(:com?).and_return(false)
+          setting.o11y_service_name = nil
+          allow(setting).to receive(:name_from_url).and_return('service-from-url')
         end
 
-        it "returns endpoint derived from o11y_service_url" do
-          setting.o11y_service_url = 'https://my-o11y.example.com'
-          expect(setting.send(method)).to eq("#{scheme}://my-o11y.example.com:#{port}")
+        it "uses name_from_url as fallback" do
+          expect(setting.send(method)).to eq("#{scheme}://service-from-url.otel.gitlab-o11y.com:#{port}")
+        end
+      end
+
+      context "when both o11y_service_name and name_from_url are nil" do
+        before do
+          setting.o11y_service_name = nil
+          allow(setting).to receive_messages(name_from_url: nil, name_from_group: 'group-path')
         end
 
-        it "extracts only the host from o11y_service_url with a path" do
-          setting.o11y_service_url = 'https://my-o11y.example.com/api/v1'
-          expect(setting.send(method)).to eq("#{scheme}://my-o11y.example.com:#{port}")
+        it "uses name_from_group as fallback" do
+          expect(setting.send(method)).to eq("#{scheme}://group-path.otel.gitlab-o11y.com:#{port}")
+        end
+      end
+
+      context "with special characters in service name" do
+        before do
+          setting.o11y_service_name = 'my-service-with-dashes'
         end
 
-        it "raises ArgumentError when o11y_service_url is blank" do
-          setting.o11y_service_url = nil
-          expect { setting.send(method) }.to raise_error(ArgumentError, "o11y_service_url must be present")
+        it "handles service names with special characters" do
+          expect(setting.send(method)).to eq("#{scheme}://my-service-with-dashes.otel.gitlab-o11y.com:#{port}")
+        end
+      end
+
+      context "when o11y_otel_url is overridden" do
+        before do
+          setting[:o11y_otel_url] = 'https://otel.self-hosted.example.com:9999'
+        end
+
+        it "derives the host from the override" do
+          expect(setting.send(method)).to eq("#{scheme}://otel.self-hosted.example.com:#{port}")
         end
       end
     end
@@ -351,45 +432,296 @@ RSpec.describe Observability::GroupO11ySetting, feature_category: :observability
       include_examples 'otel endpoint', :otel_grpc_endpoint, 'http', 4317
     end
 
-    describe '#otel_https_endpoint' do
-      include_examples 'otel endpoint', :otel_https_endpoint, 'https', 14318
-    end
-
     describe '#otel_grpcs_endpoint' do
       include_examples 'otel endpoint', :otel_grpcs_endpoint, 'https', 14317
     end
-  end
 
-  describe 'mcp endpoint' do
-    let(:setting) { build(:observability_group_o11y_setting, group: group) }
-
-    describe '#mcp_address' do
-      it 'returns the mcp subdomain for the service name' do
+    describe '#otel_https_endpoint' do
+      it 'returns the default https endpoint with port 14318' do
         setting.o11y_service_name = 'my-service'
 
-        expect(setting.mcp_address).to eq('my-service.mcp.gitlab-o11y.com')
+        expect(setting.otel_https_endpoint).to eq('https://my-service.otel.gitlab-o11y.com:14318')
       end
 
-      it 'falls back to name_from_url when o11y_service_name is not set explicitly' do
-        setting.o11y_service_name = nil
-        allow(setting).to receive(:name_from_url).and_return('service-from-url')
+      context 'when o11y_otel_url is overridden' do
+        it 'uses the host and port from the override' do
+          setting[:o11y_otel_url] = 'https://otel.self-hosted.example.com:9999'
 
-        expect(setting.mcp_address).to eq('service-from-url.mcp.gitlab-o11y.com')
+          expect(setting.otel_https_endpoint).to eq('https://otel.self-hosted.example.com:9999')
+        end
+
+        it 'falls back to port 14318 when the override has no port' do
+          setting[:o11y_otel_url] = 'https://otel.self-hosted.example.com'
+
+          expect(setting.otel_https_endpoint).to eq('https://otel.self-hosted.example.com:14318')
+        end
+      end
+    end
+
+    context 'when the service is self-hosted' do
+      before do
+        setting.o11y_service_url = 'https://o11y.example.com'
+        setting.o11y_service_name = nil
+        allow(described_class).to receive(:hosted_service?).and_return(false)
+      end
+
+      it 'returns nil for otel endpoints when not overridden', :aggregate_failures do
+        expect(setting.otel_https_endpoint).to be_nil
+        expect(setting.otel_http_endpoint).to be_nil
+        expect(setting.otel_grpc_endpoint).to be_nil
+        expect(setting.otel_grpcs_endpoint).to be_nil
+        expect(setting.otel_address).to be_nil
+      end
+
+      it 'uses the override when o11y_otel_url is set', :aggregate_failures do
+        setting[:o11y_otel_url] = 'https://otel.example.com:14318'
+
+        expect(setting.otel_https_endpoint).to eq('https://otel.example.com:14318')
+        expect(setting.otel_http_endpoint).to eq('http://otel.example.com:4318')
+        expect(setting.otel_address).to eq('otel.example.com')
+      end
+    end
+  end
+
+  describe '#name_from_url' do
+    let(:setting) { build(:observability_group_o11y_setting, group: group) }
+
+    where(:url, :expected_name) do
+      'https://my-tenant.gitlab-o11y.com'           | 'my-tenant'
+      'https://a.b.gitlab-o11y.com'                 | 'a.b'
+      'https://my-tenant.gitlab-o11y.com:8080/path' | 'my-tenant'
+      'https://o11y.example.com'                    | nil
+      'https://gitlab-o11y.com'                     | nil
+      'https://not-gitlab-o11y.com'                 | nil
+      nil                                           | nil
+      'relative/path'                               | nil
+      'my-tenant.gitlab-o11y.com'                   | nil
+    end
+
+    with_them do
+      it 'returns the expected service name' do
+        setting.o11y_service_url = url
+
+        expect(setting.name_from_url).to eq(expected_name)
+      end
+    end
+
+    context 'when Addressable::URI raises InvalidURIError' do
+      it 'returns nil' do
+        setting.o11y_service_url = 'https://o11y.example.com'
+        allow(Addressable::URI).to receive(:parse)
+          .with('https://o11y.example.com')
+          .and_raise(Addressable::URI::InvalidURIError)
+
+        expect(setting.name_from_url).to be_nil
+      end
+    end
+  end
+
+  describe '#o11y_service_name' do
+    let(:setting) { build(:observability_group_o11y_setting, group: group) }
+
+    context 'when o11y_service_url is a self-hosted URL' do
+      before do
+        setting.o11y_service_url = 'https://o11y.example.com'
+        allow(setting).to receive(:name_from_group).and_return('my-group-name')
+      end
+
+      it 'falls through to name_from_group' do
+        expect(setting.o11y_service_name).to eq('my-group-name')
+      end
+    end
+
+    context 'with a multi-label gitlab-o11y.com host on GitLab.com' do
+      before do
+        allow(described_class).to receive(:hosted_service?).and_return(true)
+      end
+
+      it 'derives the service name from the URL' do
+        setting = build(:observability_group_o11y_setting, o11y_service_url: 'https://a.b.gitlab-o11y.com')
+
+        expect(setting.o11y_service_name).to eq('a.b')
+      end
+    end
+  end
+
+  describe '#form_o11y_service_name' do
+    let(:setting) { build(:observability_group_o11y_setting, group: group) }
+
+    it 'returns nil for a non-gitlab-o11y URL without falling back to name_from_group' do
+      setting.o11y_service_url = 'https://o11y.example.com'
+
+      expect(setting.form_o11y_service_name).to be_nil
+    end
+
+    it 'returns the derived name for a gitlab-o11y.com URL' do
+      setting.o11y_service_url = 'https://tenant-1.gitlab-o11y.com'
+
+      expect(setting.form_o11y_service_name).to eq('tenant-1')
+    end
+
+    it 'returns the explicit in-memory service name when set' do
+      setting.o11y_service_url = nil
+      setting.o11y_service_name = 'custom-name'
+
+      expect(setting.form_o11y_service_name).to eq('custom-name')
+    end
+  end
+
+  describe '#o11y_otel_url' do
+    let(:setting) { build(:observability_group_o11y_setting, group: group) }
+
+    it 'returns the stored value when set' do
+      setting[:o11y_otel_url] = 'https://otel.self-hosted.example.com:9999'
+
+      expect(setting.o11y_otel_url).to eq('https://otel.self-hosted.example.com:9999')
+    end
+
+    context 'when hosted_service? is true' do
+      before do
+        setting.o11y_service_url = nil
+        allow(described_class).to receive(:hosted_service?).and_return(true)
+      end
+
+      it 'returns the default otel url derived from the service name' do
+        setting.o11y_service_name = 'my-service'
+
+        expect(setting.o11y_otel_url).to eq('https://my-service.otel.gitlab-o11y.com:14318')
+      end
+
+      it 'returns the default when the stored value is blank' do
+        setting.o11y_service_name = 'my-service'
+        setting[:o11y_otel_url] = ''
+
+        expect(setting.o11y_otel_url).to eq('https://my-service.otel.gitlab-o11y.com:14318')
+      end
+
+      context 'with a non-gitlab-o11y service URL and no overrides' do
+        before do
+          setting.o11y_service_url = 'https://o11y.example.com'
+        end
+
+        it 'does not derive gitlab-o11y.com endpoints from the group path', :aggregate_failures do
+          expect(setting.otel_https_endpoint).to be_nil
+          expect(setting.o11y_mcp_url).to be_nil
+        end
+      end
+    end
+
+    context 'when the service URL is a gitlab-o11y.com URL' do
+      before do
+        setting.o11y_service_url = 'https://my-tenant.gitlab-o11y.com'
+        allow(described_class).to receive(:hosted_service?).and_return(false)
+      end
+
+      it 'returns the default otel url derived from the url service name' do
+        expect(setting.o11y_otel_url).to eq('https://my-tenant.otel.gitlab-o11y.com:14318')
+      end
+
+      it 'parses o11y_service_url once when deriving o11y_otel_url for otel_https_endpoint', :aggregate_failures do
+        expect(Addressable::URI).to receive(:parse).with(setting.o11y_service_url).once.and_call_original
+        expect(Addressable::URI).to receive(:parse)
+          .with('https://my-tenant.otel.gitlab-o11y.com:14318').once.and_call_original
+
+        expect(setting.otel_https_endpoint).to eq('https://my-tenant.otel.gitlab-o11y.com:14318')
+      end
+    end
+
+    context 'when the service is self-hosted' do
+      before do
+        setting.o11y_service_url = 'https://o11y.example.com'
+        allow(described_class).to receive(:hosted_service?).and_return(false)
+      end
+
+      it 'returns nil when o11y_service_name is set with a self-hosted url and no override is set' do
+        setting.o11y_service_name = 'custom-name'
+
+        expect(setting.o11y_otel_url).to be_nil
+      end
+
+      it 'returns nil when url is self-hosted without service name and no override is set' do
+        setting.o11y_service_name = nil
+
+        expect(setting.o11y_otel_url).to be_nil
+      end
+
+      it 'returns the override when set' do
+        setting[:o11y_otel_url] = 'https://otel.example.com:14318'
+
+        expect(setting.o11y_otel_url).to eq('https://otel.example.com:14318')
+      end
+    end
+  end
+
+  describe '#o11y_mcp_url' do
+    let(:setting) { build(:observability_group_o11y_setting, group: group) }
+
+    context 'when hosted_service? is true' do
+      before do
+        setting.o11y_service_url = nil
+        allow(described_class).to receive(:hosted_service?).and_return(true)
+      end
+
+      it 'returns the default mcp url derived from the service name' do
+        setting.o11y_service_name = 'my-service'
+
+        expect(setting.o11y_mcp_url).to eq('https://my-service.mcp.gitlab-o11y.com/mcp')
+      end
+
+      it 'returns the default when the stored value is blank' do
+        setting.o11y_service_name = 'my-service'
+        setting[:o11y_mcp_url] = ''
+
+        expect(setting.o11y_mcp_url).to eq('https://my-service.mcp.gitlab-o11y.com/mcp')
       end
 
       it 'falls back to name_from_group when o11y_service_name and name_from_url are nil' do
         setting.o11y_service_name = nil
         allow(setting).to receive_messages(name_from_url: nil, name_from_group: 'group-path')
 
-        expect(setting.mcp_address).to eq('group-path.mcp.gitlab-o11y.com')
+        expect(setting.o11y_mcp_url).to eq('https://group-path.mcp.gitlab-o11y.com/mcp')
       end
     end
 
-    describe '#mcp_endpoint' do
-      it 'returns the full mcp endpoint url' do
-        setting.o11y_service_name = 'my-service'
+    it 'falls back to name_from_url when o11y_service_name is not set explicitly' do
+      setting.o11y_service_name = nil
+      allow(setting).to receive(:name_from_url).and_return('service-from-url')
 
-        expect(setting.mcp_endpoint).to eq('https://my-service.mcp.gitlab-o11y.com/mcp')
+      expect(setting.o11y_mcp_url).to eq('https://service-from-url.mcp.gitlab-o11y.com/mcp')
+    end
+
+    it 'returns the stored value when set' do
+      setting[:o11y_mcp_url] = 'https://mcp.self-hosted.example.com/mcp'
+
+      expect(setting.o11y_mcp_url).to eq('https://mcp.self-hosted.example.com/mcp')
+    end
+
+    context 'when the service is self-hosted' do
+      before do
+        setting.o11y_service_url = 'https://o11y.example.com'
+        setting.o11y_service_name = nil
+        allow(described_class).to receive(:hosted_service?).and_return(false)
+      end
+
+      it 'returns nil when no override is set' do
+        expect(setting.o11y_mcp_url).to be_nil
+      end
+
+      it 'returns the override when set' do
+        setting[:o11y_mcp_url] = 'https://mcp.example.com/mcp'
+
+        expect(setting.o11y_mcp_url).to eq('https://mcp.example.com/mcp')
+      end
+    end
+
+    context 'when the service URL is a gitlab-o11y.com URL' do
+      before do
+        setting.o11y_service_url = 'https://my-tenant.gitlab-o11y.com'
+        allow(described_class).to receive(:hosted_service?).and_return(false)
+      end
+
+      it 'returns the default mcp url derived from the url service name' do
+        expect(setting.o11y_mcp_url).to eq('https://my-tenant.mcp.gitlab-o11y.com/mcp')
       end
     end
   end
@@ -401,7 +733,7 @@ RSpec.describe Observability::GroupO11ySetting, feature_category: :observability
     end
 
     it 'associates with a group' do
-      setting = create(:observability_group_o11y_setting)
+      setting = build_stubbed(:observability_group_o11y_setting)
       expect(setting.group).to be_present
     end
   end
@@ -425,10 +757,10 @@ RSpec.describe Observability::GroupO11ySetting, feature_category: :observability
     end
 
     shared_examples 'traverses parent groups' do |resource_type|
-      let(:root_group) { create(:group) }
-      let(:parent_group) { create(:group, parent: root_group) }
-      let(:child_group) { create(:group, parent: parent_group) }
-      let(:resource) { resource_type == :project ? create(:project, group: child_group) : child_group }
+      let_it_be(:root_group) { create(:group) }
+      let_it_be(:parent_group) { create(:group, parent: root_group) }
+      let_it_be(:child_group) { create(:group, parent: parent_group) }
+      let_it_be(:resource) { resource_type == :project ? create(:project, group: child_group) : child_group }
 
       it "returns setting when #{resource_type} group has setting" do
         setting = create(:observability_group_o11y_setting, group: child_group)
@@ -454,7 +786,7 @@ RSpec.describe Observability::GroupO11ySetting, feature_category: :observability
     end
 
     context 'when ancestor_ids is empty' do
-      let(:group) { create(:group) }
+      let(:group) { build_stubbed(:group) }
 
       it 'returns nil when ancestor_ids is empty' do
         allow(group).to receive(:traversal_ids).and_return([])
@@ -498,14 +830,51 @@ RSpec.describe Observability::GroupO11ySetting, feature_category: :observability
   end
 end
 
+RSpec.describe 'Observability::GroupO11ySetting.nearest_export_variable_for', feature_category: :observability do
+  let_it_be(:root_group) { create(:group) }
+  let_it_be(:parent_group) { create(:group, parent: root_group) }
+  let_it_be(:child_group) { create(:group, parent: parent_group) }
+  let_it_be(:root_setting) { create(:observability_group_o11y_setting, group: root_group) }
+
+  subject(:result) { Observability::GroupO11ySetting.nearest_export_variable_for(child_group) }
+
+  def create_export_variable(group, value)
+    create(:ci_group_variable, group: group, key: 'GITLAB_OBSERVABILITY_EXPORT', value: value)
+  end
+
+  it 'returns nil when no group in the hierarchy defines the variable' do
+    expect(result).to be_nil
+  end
+
+  it "returns the group's own variable, not inherited" do
+    create_export_variable(root_group, 'traces')
+    variable = create_export_variable(child_group, 'metrics')
+
+    expect(result).to have_attributes(variable: variable, inherited: false)
+  end
+
+  it 'returns the nearest ancestor variable, inherited, even when another ancestor owns the setting' do
+    variable = create_export_variable(parent_group, 'logs')
+
+    expect(result).to have_attributes(variable: variable, inherited: true)
+  end
+
+  it 'prefers the nearer ancestor over the root group' do
+    create_export_variable(root_group, 'traces')
+    variable = create_export_variable(parent_group, 'logs')
+
+    expect(result).to have_attributes(variable: variable, inherited: true)
+  end
+end
+
 RSpec.describe 'Observability::GroupO11ySetting#observability_export_variable_for', feature_category: :observability do
   describe '#observability_export_variable_for' do
     context 'when namespace is a group' do
       let_it_be(:group) { create(:group) }
-      let(:setting) { create(:observability_group_o11y_setting, group: group) }
+      let_it_be_with_refind(:setting) { create(:observability_group_o11y_setting, group: group) }
 
       context 'when the group variable exists' do
-        let!(:variable) do
+        let_it_be(:variable) do
           create(:ci_group_variable, group: group, key: 'GITLAB_OBSERVABILITY_EXPORT', value: 'metrics,logs,traces')
         end
 
@@ -525,10 +894,10 @@ RSpec.describe 'Observability::GroupO11ySetting#observability_export_variable_fo
     context 'when namespace is a personal (user) namespace' do
       let_it_be(:user_namespace) { create(:namespace) }
       let_it_be(:personal_project) { create(:project, namespace: user_namespace) }
-      let(:setting) { create(:observability_group_o11y_setting, group: user_namespace) }
+      let_it_be(:setting) { create(:observability_group_o11y_setting, group: user_namespace) }
 
       context 'when the project variable exists' do
-        let!(:variable) do
+        let_it_be(:variable) do
           create(:ci_variable, project: personal_project, key: 'GITLAB_OBSERVABILITY_EXPORT',
             value: 'metrics,logs,traces')
         end

@@ -1,4 +1,4 @@
-import { GlAvatarLink, GlAvatar, GlBadge } from '@gitlab/ui';
+import { GlAvatarLink, GlAvatar, GlBadge, GlLink } from '@gitlab/ui';
 import mockDeploymentFixture from 'test_fixtures/ee/graphql/deployments/graphql/queries/deployment.query.graphql.json';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
@@ -34,7 +34,8 @@ describe('ee/deployments/components/deployment_timeline.vue', () => {
     getAllApprovals().forEach(({ user }) => {
       const approvalBlock = findApproval(user.username);
       const avatarLink = approvalBlock.findComponent(GlAvatarLink);
-      expect(avatarLink.attributes('href')).toBe(user.webUrl);
+      expect(avatarLink.attributes('href')).toBe(user.webPath);
+      expect(approvalBlock.findComponent(GlLink).attributes('href')).toBe(user.webPath);
 
       const avatar = approvalBlock.findComponent(GlAvatar);
       expect(avatar.attributes()).toMatchObject({
@@ -45,7 +46,7 @@ describe('ee/deployments/components/deployment_timeline.vue', () => {
     });
   });
 
-  it('shows when the approval was made', () => {
+  it('shows the approval time', () => {
     getAllApprovals().forEach((approval) => {
       const approvalBlock = findApproval(approval.user.username);
       const timeago = approvalBlock.findComponent(TimeAgoTooltip);

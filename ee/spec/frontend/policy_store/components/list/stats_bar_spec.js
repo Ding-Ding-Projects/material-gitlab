@@ -17,19 +17,35 @@ describe('StatsBar', () => {
     expect(findItems().at(0).props()).toMatchObject({ label: 'Active policies', value: 7 });
   });
 
-  it('renders an item for the weekly evaluations count', () => {
-    createComponent({ evaluationsThisWeek: 1233 });
+  it('renders an item for the recent evaluations count', () => {
+    createComponent({ recentEvaluations: 1233, recentEvaluationsLoading: true });
 
     expect(findItems().at(1).props()).toMatchObject({
-      label: 'Evaluations this week',
+      label: 'Evaluations (last 7 days)',
       value: 1233,
+      loading: true,
+      limit: 1000,
     });
   });
 
-  it('defaults both counts to zero', () => {
+  describe('when evaluations are hidden', () => {
+    // A project's policy store records no evaluations of its own, so the stat
+    // would always read zero there.
+    beforeEach(() => {
+      createComponent({ activePolicies: 7, showRecentEvaluations: false });
+    });
+
+    it('renders only the active policies item', () => {
+      expect(findItems()).toHaveLength(1);
+      expect(findItems().at(0).props('label')).toBe('Active policies');
+    });
+  });
+
+  it('defaults the evaluations count to unknown rather than zero', () => {
     createComponent();
 
     expect(findItems().at(0).props('value')).toBe(0);
-    expect(findItems().at(1).props('value')).toBe(0);
+    expect(findItems().at(1).props('value')).toBe(null);
+    expect(findItems().at(1).props('loading')).toBe(false);
   });
 });

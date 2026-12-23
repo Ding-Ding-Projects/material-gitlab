@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe GroupMember, feature_category: :groups_and_projects do
+  include LooseForeignKeysHelper
+
   it { is_expected.to include_module(EE::GroupMember) }
 
   it_behaves_like 'member validations'
@@ -68,12 +70,7 @@ RSpec.describe GroupMember, feature_category: :groups_and_projects do
       end
 
       context 'when seat is not available' do
-        # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-        # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-        # subject, or an in-memory mutation that survives reload/refind). Do not
-        # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-        # (see gitlab-org/gitlab#602925).
-        let_it_be(:user, freeze: false) { create(:user) }
+        let_it_be_with_reload(:user) { create(:user) }
         let!(:group_member) { build(:group_member, source: group, user: user) }
 
         context 'when ignore_user_limits is falsey' do
@@ -96,12 +93,7 @@ RSpec.describe GroupMember, feature_category: :groups_and_projects do
 
     context 'when user is a security_policy_bot' do
       let_it_be(:group) { create(:group) }
-      # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-      # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-      # subject, or an in-memory mutation that survives reload/refind). Do not
-      # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-      # (see gitlab-org/gitlab#602925).
-      let_it_be(:bot_group_member, freeze: false) { build(:group_member, source: group, user: create(:user, :security_policy_bot)) }
+      let(:bot_group_member) { build(:group_member, source: group, user: create(:user, :security_policy_bot)) }
 
       it 'is invalid' do
         expect(bot_group_member).to be_invalid
@@ -197,15 +189,10 @@ RSpec.describe GroupMember, feature_category: :groups_and_projects do
   end
 
   describe '.direct_member_of_groups?' do
-    # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-    # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-    # subject, or an in-memory mutation that survives reload/refind). Do not
-    # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-    # (see gitlab-org/gitlab#602925).
-    let_it_be(:group1, freeze: false) { create(:group) }
+    let_it_be_with_reload(:group1) { create(:group) }
     let_it_be(:group2) { create(:group) }
     let_it_be(:group3) { create(:group) }
-    let_it_be(:user, freeze: false) { create(:user) }
+    let_it_be_with_reload(:user) { create(:user) }
     let_it_be(:other_user) { create(:user) }
 
     context 'when user is a direct member of the specified groups' do
@@ -312,20 +299,18 @@ RSpec.describe GroupMember, feature_category: :groups_and_projects do
     end
   end
 
-  context 'refreshing project_authorizations' do
+  context 'when refreshing project_authorizations' do
     let_it_be_with_refind(:group) { create(:group) }
     let_it_be_with_refind(:user) { create(:user) }
-    # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-    # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-    # subject, or an in-memory mutation that survives reload/refind). Do not
-    # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-    # (see gitlab-org/gitlab#602925).
-    let_it_be(:group_member, freeze: false) { create(:group_member, :guest, group: group, user: user) }
+    let_it_be_with_reload(:group_member) { create(:group_member, :guest, group: group, user: user) }
     let_it_be(:project) { create(:project, namespace: group) }
 
     context 'when the source group of the group member is destroyed' do
       it 'refreshes the authorization of user to the project in the group' do
-        expect { group.destroy! }.to change { user.can?(:read_project, project) }.from(true).to(false)
+        expect do
+          group.destroy!
+          process_loose_foreign_key_deletions(record: project)
+        end.to change { Ability.allowed?(user, :read_project, project) }.from(true).to(false)
       end
 
       it 'refreshes the authorization without calling UserProjectAccessChangedService' do
@@ -385,13 +370,13 @@ RSpec.describe GroupMember, feature_category: :groups_and_projects do
     end
   end
 
-  context 'group member webhooks', :sidekiq_inline, :saas do
+  context 'for group member webhooks', :sidekiq_inline, :saas do
     let_it_be_with_refind(:group) { create(:group_with_plan, plan: :ultimate_plan) }
     let_it_be(:group_hook) { create(:group_hook, group: group, member_events: true) }
-    let_it_be(:user, freeze: false) { create(:user) }
+    let_it_be_with_reload(:user) { create(:user) }
 
     context 'when the group member is deleted' do
-      let_it_be(:group_member, freeze: false) { create(:group_member, :developer, group: group, expires_at: 1.day.from_now) }
+      let_it_be_with_reload(:group_member) { create(:group_member, :developer, group: group, expires_at: 1.day.from_now) }
 
       it 'executes user_remove_from_group event webhook when group member is deleted' do
         WebMock.stub_request(:post, group_hook.url)
@@ -427,7 +412,7 @@ RSpec.describe GroupMember, feature_category: :groups_and_projects do
       end
     end
 
-    context 'does not execute webhook' do
+    context 'when webhook is not executed' do
       before do
         WebMock.stub_request(:post, group_hook.url)
       end
@@ -486,6 +471,77 @@ RSpec.describe GroupMember, feature_category: :groups_and_projects do
       let(:member) { invited }
 
       it { is_expected.to be(false) }
+    end
+  end
+
+  describe '#accept_invite!' do
+    let(:member) { create(:group_member, :invited) }
+    let(:user) { create(:user) }
+
+    shared_examples 'a denied invite acceptance' do
+      it 'does not accept the invite and leaves the pending row intact' do
+        expect(member).not_to receive(:after_accept_invite)
+
+        expect(member.accept_invite!(user)).to be(false)
+
+        expect(member.reload.user).to be_nil
+        expect(member.invite_accepted_at).to be_nil
+        expect(member.invite_token).not_to be_nil
+      end
+    end
+
+    shared_examples 'an accepted invite' do
+      it 'accepts the invite' do
+        expect(member.accept_invite!(user)).to be_truthy
+        expect(member.reload.user).to eq(user)
+      end
+    end
+
+    context 'when memberships are not locked' do
+      it_behaves_like 'an accepted invite'
+    end
+
+    context 'when memberships are locked to LDAP' do
+      before do
+        stub_application_setting(lock_memberships_to_ldap: true)
+      end
+
+      it_behaves_like 'a denied invite acceptance'
+
+      context 'when the invited user is a service account' do
+        let(:user) { create(:user, :service_account) }
+
+        it_behaves_like 'a denied invite acceptance'
+      end
+    end
+
+    context 'when memberships are locked to SAML' do
+      before do
+        stub_application_setting(lock_memberships_to_saml: true)
+        allow(member.source).to receive(:saml_group_sync_available?).and_return(saml_group_sync_available)
+      end
+
+      context 'when the group is SAML-capable' do
+        let(:saml_group_sync_available) { true }
+
+        it_behaves_like 'a denied invite acceptance'
+
+        context 'when the invited user is a service account' do
+          let(:user) { create(:user, :service_account) }
+
+          # Not exempt: acceptance has no acting user to authorize a service
+          # account past the lock, so the pre-lock invite stays blocked.
+          it_behaves_like 'a denied invite acceptance'
+        end
+      end
+
+      context 'when the group is not SAML-capable' do
+        let(:saml_group_sync_available) { false }
+
+        # Mirrors GroupPolicy, which only locks SAML-capable groups; a fresh
+        # member could be added here too.
+        it_behaves_like 'an accepted invite'
+      end
     end
   end
 

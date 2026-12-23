@@ -16,6 +16,8 @@
 # - `resource_type`            -- 'project' / 'group' (matches the
 #                                 concern's derivation from `resource.class.name`)
 # - `create_existing_secrets_manager` -- lambda that creates an SM tied to `resource`
+# - `enabled_event`            -- internal event tracked on a new SM
+# - `enabled_event_properties` -- its identifiers, as passed to `trigger_internal_events.with`
 RSpec.shared_examples 'a secrets manager initialize service' do
   subject(:result) { service.execute }
 
@@ -42,6 +44,11 @@ RSpec.shared_examples 'a secrets manager initialize service' do
       expect(task.action).to eq('provision')
       expect(task.retry_count).to eq(0)
       expect(task.last_processed_at).to be_within(1.second).of(Time.current)
+    end
+
+    it 'tracks the enabled event' do
+      expect { result }.to trigger_internal_events(enabled_event)
+        .with(category: described_class.name, **enabled_event_properties)
     end
 
     it 'enqueues the provision worker with the task id' do
@@ -83,8 +90,13 @@ RSpec.shared_examples 'a secrets manager initialize service' do
     it 'fails' do
       expect(result).to be_error
       expect(result.message).to eq("Secrets manager already initialized for the #{resource_type}.")
+      expect(result.reason).to eq(:already_initialized)
       expect(provision_worker_spy).not_to have_received(:perform_async)
       expect(maintenance_task_class.count).to eq(0)
+    end
+
+    it 'does not track the enabled event' do
+      expect { result }.not_to trigger_internal_events(enabled_event)
     end
   end
 end

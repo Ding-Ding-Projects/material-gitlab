@@ -1,13 +1,12 @@
 import MockAdapter from 'axios-mock-adapter';
 import { noop } from 'lodash-es';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
 import { useFakeDate } from 'helpers/fake_date';
 import testAction from 'helpers/vuex_action_helper';
 import { members, group, modalData } from 'jest/members/mock_data';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import {
   fetchMembers,
-  updateMemberRole,
   showRemoveGroupLinkModal,
   hideRemoveGroupLinkModal,
   showRemoveMemberModal,
@@ -31,9 +30,11 @@ describe('Vuex members actions', () => {
       mock.restore();
     });
 
-    it('does nothing when membersPath is not set', async () => {
-      await testAction(fetchMembers, {}, { membersPath: undefined }, []);
-      expect(mock.history.get).toHaveLength(0);
+    describe('when membersPath is not set', () => {
+      it('does nothing', async () => {
+        await testAction(fetchMembers, {}, { membersPath: undefined }, []);
+        expect(mock.history.get).toHaveLength(0);
+      });
     });
 
     describe('successful request', () => {
@@ -88,54 +89,6 @@ describe('Vuex members actions', () => {
 
     afterEach(() => {
       mock.restore();
-    });
-
-    describe('updateMemberRole', () => {
-      const memberId = members[0].id;
-      const accessLevel = 30;
-      const memberRoleId = 90;
-
-      const payload = { memberId, accessLevel, memberRoleId };
-
-      describe('successful request', () => {
-        describe('updates member role', () => {
-          const MOCK_REQUEST_RESULT = { status: 'ok' };
-          let response;
-
-          beforeEach(async () => {
-            mock.onPut().replyOnce(HTTP_STATUS_OK, MOCK_REQUEST_RESULT);
-            response = await testAction(updateMemberRole, payload, state, []);
-          });
-
-          it('will make the PUT request', () => {
-            expect(mock.history.put[0].url).toBe('/groups/foo-bar/-/group_members/238');
-            expect(mockedRequestFormatter).toHaveBeenCalledWith({
-              accessLevel,
-              memberRoleId,
-            });
-          });
-
-          it('will return the request result', () => {
-            expect(response.data).toEqual(MOCK_REQUEST_RESULT);
-          });
-        });
-      });
-
-      describe('unsuccessful request', () => {
-        it(`commits ${types.RECEIVE_MEMBER_ROLE_ERROR} mutation and throws error`, async () => {
-          const error = new Error('Network Error');
-          mock.onPut().reply(() => Promise.reject(error));
-
-          await expect(
-            testAction(updateMemberRole, payload, state, [
-              {
-                type: types.RECEIVE_MEMBER_ROLE_ERROR,
-                payload: { error },
-              },
-            ]),
-          ).rejects.toThrow(error);
-        });
-      });
     });
 
     describe('updateMemberExpiration', () => {

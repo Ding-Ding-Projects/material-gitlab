@@ -138,7 +138,7 @@ RSpec.describe Gitlab::DataBuilder::Issuable do
 
     it_behaves_like 'issuable hook data', 'merge_request', Gitlab::HookData::MergeRequestBuilder do
       let_it_be(:issuable, freeze: false) do
-        create(:merge_request, description: 'A description', source_project: reusable_project)
+        create(:merge_request, :skip_diff_creation, description: 'A description', source_project: reusable_project)
       end
 
       let(:builder) { described_class.new(issuable) }
@@ -168,6 +168,12 @@ RSpec.describe Gitlab::DataBuilder::Issuable do
       it_behaves_like 'work item of type issue hook data'
     end
 
+    context 'when issuable is a work item of type ticket' do
+      let(:work_item) { create(:work_item, :ticket, project: reusable_project, description: 'work item description') }
+
+      it_behaves_like 'work item of type issue hook data'
+    end
+
     context 'when issuable is work item of type task' do
       let(:work_item) { create(:work_item, :task, project: reusable_project, description: 'work item description') }
 
@@ -175,7 +181,10 @@ RSpec.describe Gitlab::DataBuilder::Issuable do
     end
 
     context 'when merge_request is assigned' do
-      let(:merge_request) { create(:merge_request, assignees: [user], source_project: reusable_project) }
+      let(:merge_request) do
+        create(:merge_request, :skip_diff_creation, assignees: [user], source_project: reusable_project)
+      end
+
       let(:data) { described_class.new(merge_request).build(user: user, action: 'updated') }
 
       it 'returns correct hook data' do
@@ -186,7 +195,10 @@ RSpec.describe Gitlab::DataBuilder::Issuable do
     end
 
     context 'when merge_request is assigned reviewers' do
-      let(:merge_request) { create(:merge_request, reviewers: [user], source_project: reusable_project) }
+      let(:merge_request) do
+        create(:merge_request, :skip_diff_creation, reviewers: [user], source_project: reusable_project)
+      end
+
       let(:data) { described_class.new(merge_request).build(user: user, action: 'updated') }
 
       it 'returns correct hook data' do
@@ -199,7 +211,7 @@ RSpec.describe Gitlab::DataBuilder::Issuable do
       let_it_be(:reviewer1, freeze: false) { create(:user) }
       let_it_be(:reviewer2, freeze: false) { create(:user) }
       let(:merge_request) do
-        create(:merge_request, reviewers: [reviewer1, reviewer2], source_project: reusable_project)
+        create(:merge_request, :skip_diff_creation, reviewers: [reviewer1, reviewer2], source_project: reusable_project)
       end
 
       let(:changes) do
@@ -233,7 +245,7 @@ RSpec.describe Gitlab::DataBuilder::Issuable do
     end
 
     context 'when merge_request does not have reviewers and assignees' do
-      let(:merge_request) { create(:merge_request, source_project: reusable_project) }
+      let(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: reusable_project) }
       let(:data) { described_class.new(merge_request).build(user: user, action: 'updated') }
 
       it 'returns correct hook data' do
@@ -243,7 +255,7 @@ RSpec.describe Gitlab::DataBuilder::Issuable do
     end
 
     context 'with actioned_at' do
-      let(:issuable) { create(:merge_request, source_project: reusable_project) }
+      let(:issuable) { create(:merge_request, :skip_diff_creation, source_project: reusable_project) }
       let(:builder) { described_class.new(issuable) }
 
       context 'when provided' do

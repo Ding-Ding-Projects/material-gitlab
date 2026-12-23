@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::AiGateway::Completions::ReviewMergeRequest, feature_category: :duo_code_review do
+RSpec.describe Gitlab::Llm::AiGateway::Completions::ReviewMergeRequest, feature_category: :dap_code_review do
   let(:review_prompt_class) { Gitlab::Llm::Templates::ReviewMergeRequest }
   let(:summarize_review_class) { Gitlab::Llm::AiGateway::Completions::SummarizeReview }
   let(:tracking_context) { { request_id: 'uuid', action: :review_merge_request } }
@@ -18,7 +18,7 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::ReviewMergeRequest, feature_
 
   let_it_be(:user) { create(:user, developer_of: project) }
   let_it_be(:source_branch) { 'review-merge-request-test' }
-  let_it_be(:merge_request) do
+  let_it_be_with_reload(:merge_request) do
     project.repository.create_branch(source_branch, project.default_branch)
     project.repository.update_file(
       user,
@@ -62,14 +62,16 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::ReviewMergeRequest, feature_
   let(:help_page_link) do
     ::Gitlab::Utils.append_path(Gitlab::Routing.url_helpers.root_url,
       Gitlab::Routing.url_helpers.help_page_path('user/gitlab_duo/context.md',
-        anchor: 'exclude-context-from-gitlab-duo'))
+        anchor: 'exclude-context-from-code-review'))
   end
 
   subject(:completion) { described_class.new(review_prompt_message, review_prompt_class, options) }
 
   describe '#ai_gateway_timeout' do
-    it 'returns 120 seconds' do
-      expect(completion.send(:ai_gateway_timeout)).to eq(120.seconds)
+    it 'uses the configured AI Gateway timeout' do
+      stub_application_setting(ai_gateway_timeout_seconds: 300)
+
+      expect(completion.send(:ai_gateway_timeout)).to eq(300.seconds)
     end
   end
 
@@ -100,6 +102,12 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::ReviewMergeRequest, feature_
         expect(completion.root_namespace).to eq(project.root_namespace)
       end
     end
+  end
+
+  def single_line_range(note, new_line)
+    endpoint = { 'line_code' => note.line_code, 'type' => 'new', 'old_line' => nil, 'new_line' => new_line }
+
+    { 'start' => endpoint, 'end' => endpoint }
   end
 
   describe '#execute' do
@@ -159,7 +167,7 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::ReviewMergeRequest, feature_
             inputs: prompt_inputs,
             model_metadata: received_model_metadata,
             prompt_version: prompt_version,
-            timeout: 120.seconds
+            timeout: Gitlab::AiGateway.timeout
           )
           .and_return(
             instance_double(HTTParty::Response, body: combined_review_response.to_json, success?: true)
@@ -192,7 +200,7 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::ReviewMergeRequest, feature_
               inputs: prompt_inputs,
               model_metadata: received_model_metadata,
               prompt_version: prompt_version,
-              timeout: 120.seconds
+              timeout: Gitlab::AiGateway.timeout
             )
             .and_return(
               instance_double(HTTParty::Response, body: combined_review_response.to_json, success?: true)
@@ -260,7 +268,7 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::ReviewMergeRequest, feature_
               inputs: prompt_inputs,
               model_metadata: received_model_metadata,
               prompt_version: prompt_version,
-              timeout: 120.seconds
+              timeout: Gitlab::AiGateway.timeout
             )
             .and_return(
               instance_double(HTTParty::Response, body: combined_review_response.to_json, success?: true)
@@ -298,6 +306,13 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::ReviewMergeRequest, feature_
 
         completion.execute
       end
+
+      it 'returns a ResponseModifiers::Base with empty errors so update_error_rate records success',
+        :aggregate_failures do
+        result = completion.execute
+        expect(result).to be_a(Gitlab::Llm::AiGateway::ResponseModifiers::Base)
+        expect(result.errors).to be_empty
+      end
     end
 
     context 'when the chat client returns a successful response' do
@@ -326,6 +341,13 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::ReviewMergeRequest, feature_
 
       let(:summary_answer) { 'Helpful review summary' }
 
+      it 'returns a Hash with an ai_message that has empty errors so update_error_rate records success',
+        :aggregate_failures do
+        result = completion.execute
+        expect(result).to be_a(Hash)
+        expect(result[:ai_message].errors).to be_empty
+      end
+
       it 'creates diff notes on new and updated files' do
         completion.execute
 
@@ -343,7 +365,7 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::ReviewMergeRequest, feature_
           position_type: 'text',
           old_line: nil,
           new_line: 1,
-          line_range: nil,
+          line_range: single_line_range(first_note, 1),
           ignore_whitespace_change: false
         })
 
@@ -358,7 +380,7 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::ReviewMergeRequest, feature_
           position_type: 'text',
           old_line: nil,
           new_line: 2,
-          line_range: nil,
+          line_range: single_line_range(second_note, 2),
           ignore_whitespace_change: false
         })
 
@@ -385,7 +407,7 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::ReviewMergeRequest, feature_
           position_type: 'text',
           old_line: nil,
           new_line: 2,
-          line_range: nil,
+          line_range: single_line_range(fourth_note, 2),
           ignore_whitespace_change: false
         })
       end
@@ -402,7 +424,7 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::ReviewMergeRequest, feature_
         end.to change { merge_request.notes.diff_notes.count }.by(4)
           .and not_change { merge_request.notes.non_diff_notes.count }
 
-        expect(merge_request.notes.non_diff_notes.last.note).to eq(summary_answer)
+        expect(merge_request.notes.non_diff_notes.last).to have_attributes(note: summary_answer, review: be_present)
       end
 
       context 'when draft_notes is empty after mapping DraftNote objects' do
@@ -486,6 +508,41 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::ReviewMergeRequest, feature_
           expect(merge_request.notes.non_diff_notes.last.note).to eq(
             Gitlab::Duo::CodeReview::Messages.merge_request_not_found_error
           )
+        end
+
+        it 'returns nil so update_error_rate records an error' do
+          result = described_class.new(review_prompt_message, review_prompt_class, options).execute
+          expect(result.try(:errors)&.empty?).to be_falsy
+        end
+
+        it 'marks the review as failed' do
+          expect_next_instance_of(MergeRequests::UpdateReviewerStateService) do |service|
+            expect(service).to receive(:execute).with(merge_request, 'review_failed')
+          end
+
+          described_class.new(review_prompt_message, review_prompt_class, options).execute
+        end
+      end
+
+      context 'when perform_review raises an exception' do
+        before do
+          allow_next_instance_of(described_class) do |instance|
+            allow(instance).to receive(:perform_review).and_raise(StandardError, 'unexpected failure')
+          end
+        end
+
+        it 'returns nil so update_error_rate records an error' do
+          result = completion.execute
+          expect(result.try(:errors)&.empty?).to be_falsy
+        end
+
+        it 'marks the review as failed' do
+          expect_next_instance_of(MergeRequests::UpdateReviewerStateService) do |service|
+            expect(service).to receive(:execute).with(merge_request, 'review_started')
+            expect(service).to receive(:execute).with(merge_request, 'review_failed')
+          end
+
+          completion.execute
         end
       end
 
@@ -930,7 +987,7 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::ReviewMergeRequest, feature_
             position_type: 'text',
             old_line: nil,
             new_line: 1,
-            line_range: nil,
+            line_range: single_line_range(diff_notes[0], 1),
             ignore_whitespace_change: false
           })
         end
@@ -991,7 +1048,7 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::ReviewMergeRequest, feature_
                 inputs: kind_of(Hash),
                 model_metadata: received_model_metadata,
                 prompt_version: prompt_version,
-                timeout: 120.seconds
+                timeout: Gitlab::AiGateway.timeout
               )
               .and_return(example_error_response)
 
@@ -1013,7 +1070,7 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::ReviewMergeRequest, feature_
                   inputs: kind_of(Hash),
                   model_metadata: received_model_metadata,
                   prompt_version: prompt_version,
-                  timeout: 120.seconds
+                  timeout: Gitlab::AiGateway.timeout
                 )
                 .and_return(example_retry_response)
             end
@@ -1030,6 +1087,33 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::ReviewMergeRequest, feature_
           )
 
           completion.execute
+        end
+
+        it 'returns a success-shaped Hash after retry so update_error_rate records success',
+          :aggregate_failures do
+          client_args = {
+            unit_primitive_name: :review_merge_request,
+            tracking_context: tracking_context,
+            namespace_id: nil,
+            project_id: nil,
+            governing_namespace_id: merge_request.target_project.root_ancestor.id
+          }
+
+          allow_next_instance_of(Gitlab::Llm::AiGateway::Client, user, **client_args) do |client|
+            allow(client).to receive(:complete_prompt).and_return(example_error_response)
+
+            allow_next_instance_of(Gitlab::Llm::AiGateway::Client, user, **client_args) do |retry_client|
+              allow(retry_client)
+                .to receive(:complete_prompt)
+                .and_return(
+                  instance_double(HTTParty::Response, body: combined_review_response.to_json, success?: true)
+                )
+            end
+          end
+
+          result = completion.execute
+          expect(result).to be_a(Hash)
+          expect(result[:ai_message].errors).to be_empty
         end
       end
     end
@@ -1070,6 +1154,59 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::ReviewMergeRequest, feature_
           unit_primitive: 'review_merge_request',
           merge_request_id: merge_request.id,
           errors: ['Connection timeout']
+        )
+
+        completion.execute
+      end
+    end
+
+    context 'when AI Gateway returns a rate limit error' do
+      before do
+        allow_next_instance_of(described_class) do |instance|
+          allow(instance).to receive(:request!).and_return(
+            { 'detail' => 'An unexpected error has occurred.', 'error_code' => 'rate_limited' }
+          )
+        end
+      end
+
+      it 'creates a note with the rate limit error message' do
+        completion.execute
+
+        expect(merge_request.notes.count).to eq 1
+        expect(merge_request.notes.last.note).to eq(Gitlab::Duo::CodeReview::Messages.rate_limited_error)
+      end
+
+      it 'marks the review as failed' do
+        expect_next_instance_of(MergeRequests::UpdateReviewerStateService) do |service|
+          expect(service).to receive(:execute).with(merge_request, 'review_started')
+          expect(service).to receive(:execute).with(merge_request, 'review_failed')
+        end
+
+        completion.execute
+      end
+
+      it 'creates a new todo' do
+        todo_service = instance_spy(TodoService)
+        allow(TodoService).to receive(:new).and_return(todo_service)
+
+        completion.execute
+
+        expect(todo_service).to have_received(:new_review).with(merge_request, duo_code_review_bot)
+      end
+
+      it 'skips the retry without file content' do
+        expect(Gitlab::AppLogger).not_to receive(:info).with(
+          hash_including(
+            event: "review_merge_request_retry_without_content"
+          )
+        )
+
+        expect(Gitlab::AppLogger).to receive(:info).with(
+          message: "Review merge request encountered an invalid response",
+          event: "review_merge_request_invalid_response",
+          unit_primitive: 'review_merge_request',
+          merge_request_id: merge_request.id,
+          errors: ['An unexpected error has occurred.']
         )
 
         completion.execute
@@ -1409,11 +1546,7 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::ReviewMergeRequest, feature_
 
         before do
           # Mock the diff files to simulate files in the merge request
-          diff_files = file_paths.map do |file_path|
-            instance_double(Gitlab::Diff::File, file_path: file_path)
-          end
-
-          allow(merge_request).to receive_message_chain(:diffs, :diff_files).and_return(diff_files)
+          allow(merge_request).to receive_message_chain(:diffs, :diff_file_paths).and_return(file_paths)
 
           # Mock the FileExclusionService
           exclusion_service = instance_double(::Ai::FileExclusionService)
@@ -1517,9 +1650,11 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::ReviewMergeRequest, feature_
 
             expected_full_message = "#{expected_exclusion_message}\n\n#{summary_answer}"
 
-            completion.execute
+            expect(DraftNotes::PublishService).to receive(:new)
+              .with(merge_request, anything, { summary_note: { noteable: merge_request, note: expected_full_message } })
+              .and_return(instance_double(DraftNotes::PublishService, execute: nil))
 
-            expect(merge_request.notes.non_diff_notes.last.note).to eq(expected_full_message)
+            completion.execute
           end
         end
 
@@ -1533,11 +1668,7 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::ReviewMergeRequest, feature_
           end
 
           before do
-            diff_files = file_paths.map do |file_path|
-              instance_double(Gitlab::Diff::File, file_path: file_path)
-            end
-
-            allow(merge_request).to receive_message_chain(:diffs, :diff_files).and_return(diff_files)
+            allow(merge_request).to receive_message_chain(:diffs, :diff_file_paths).and_return(file_paths)
 
             exclusion_service = instance_double(::Ai::FileExclusionService)
             allow(::Ai::FileExclusionService).to receive(:new).with(merge_request.project).and_return(exclusion_service)
@@ -1563,11 +1694,7 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::ReviewMergeRequest, feature_
           end
 
           before do
-            diff_files = file_paths.map do |file_path|
-              instance_double(Gitlab::Diff::File, file_path: file_path)
-            end
-
-            allow(merge_request).to receive_message_chain(:diffs, :diff_files).and_return(diff_files)
+            allow(merge_request).to receive_message_chain(:diffs, :diff_file_paths).and_return(file_paths)
 
             exclusion_service = instance_double(::Ai::FileExclusionService)
             allow(::Ai::FileExclusionService).to receive(:new).with(merge_request.project).and_return(exclusion_service)
@@ -1588,10 +1715,11 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::ReviewMergeRequest, feature_
 
         context 'when merge request has no diff files' do
           before do
-            allow(merge_request).to receive_message_chain(:diffs, :diff_files).and_return([])
+            allow(merge_request).to receive_message_chain(:diffs, :diff_file_paths).and_return([])
           end
 
           it 'does not call FileExclusionService' do
+            allow(completion).to receive(:update_progress_note)
             expect(::Ai::FileExclusionService).not_to receive(:new)
 
             completion.execute
@@ -1603,6 +1731,31 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::ReviewMergeRequest, feature_
             completion.execute
           end
         end
+      end
+    end
+
+    context 'with real diffs and every file excluded' do
+      let(:review_prompt_message) do
+        # A fresh record, so no earlier example has memoised the raw diffs.
+        build(:ai_message, :review_merge_request,
+          user: user, resource: MergeRequest.find(merge_request.id), request_id: 'uuid')
+      end
+
+      before do
+        exclusion_service = instance_double(::Ai::FileExclusionService)
+        allow(::Ai::FileExclusionService).to receive(:new).with(project).and_return(exclusion_service)
+        allow(exclusion_service).to receive(:execute) do |paths|
+          ServiceResponse.success(payload: paths.map { |path| { path: path, excluded: true } })
+        end
+      end
+
+      it 'loads the diff collection once, excludes by the same path and lists the excluded files' do
+        expect(Gitlab::Git::DiffCollection).to receive(:new).once.and_call_original
+        expect(completion).to receive(:update_progress_note).with(
+          a_string_including('* NEW.md', '* UPDATED.md', Gitlab::Duo::CodeReview::Messages.nothing_to_review)
+        )
+
+        completion.execute
       end
     end
   end

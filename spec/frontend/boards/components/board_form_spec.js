@@ -2,10 +2,13 @@ import { GlModal, GlForm } from '@gitlab/ui';
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import setWindowLocation from 'helpers/set_window_location_helper';
+import { makeMockUserCalloutDismisser } from 'helpers/mock_user_callout_dismisser';
+import UserCalloutDismisser from '~/vue_shared/components/user_callout_dismisser.vue';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { createControlledMockApollo } from 'helpers/mock_apollo_helper';
 
+import BoardConfigurationOptions from '~/boards/components/board_configuration_options.vue';
 import BoardForm from '~/boards/components/board_form.vue';
 import { formType } from '~/boards/constants';
 import createBoardMutation from '~/boards/graphql/board_create.mutation.graphql';
@@ -54,6 +57,9 @@ describe('BoardForm', () => {
   const findInput = () => wrapper.find('#board-new-name');
   const findInputFormWrapper = () => wrapper.findComponent(GlForm);
   const findDeleteButton = () => wrapper.findComponentByTestId('delete-board-button');
+  const findWorkItemBoardViewTip = () => wrapper.findComponentByTestId('work-item-board-view-tip');
+  const findUserCalloutDismisser = () => wrapper.findComponent(UserCalloutDismisser);
+  const findConfigurationOptions = () => wrapper.findComponent(BoardConfigurationOptions);
 
   const defaultHandlers = {
     createBoardMutationHandler: jest.fn().mockResolvedValue({
@@ -108,6 +114,110 @@ describe('BoardForm', () => {
     cacheUpdates.setError = jest.fn();
   });
 
+  describe('work item board view tip', () => {
+    const workItemBoardViewUrl = '/groups/gitlab-org/-/work_items?view_mode=board';
+    const dismiss = jest.fn();
+
+    const createWithTip = ({
+      currentPage = formType.new,
+      provide = { workItemBoardViewUrl },
+      shouldShowCallout = true,
+    } = {}) =>
+      createComponent({
+        props: { canAdminBoard: true, currentPage },
+        provide,
+        stubs: {
+          GlForm,
+          UserCalloutDismisser: makeMockUserCalloutDismisser({ dismiss, shouldShowCallout }),
+        },
+      });
+
+    describe('when creating a new board with workItemBoardViewUrl and an undismissed callout', () => {
+      beforeEach(() => {
+        createWithTip();
+      });
+
+      it('shows the tip', () => {
+        expect(findWorkItemBoardViewTip().exists()).toBe(true);
+        expect(findWorkItemBoardViewTip().props('variant')).toBe('tip');
+      });
+
+      it('uses the work_item_board_view_tip callout', () => {
+        expect(findUserCalloutDismisser().props('featureName')).toBe('work_item_board_view_tip');
+      });
+
+      it('links the button to workItemBoardViewUrl', () => {
+        expect(findWorkItemBoardViewTip().props('primaryButtonLink')).toBe(workItemBoardViewUrl);
+        expect(findWorkItemBoardViewTip().props('primaryButtonText')).toBe('Try Board view');
+      });
+
+      describe('when the alert is dismissed', () => {
+        it('calls dismiss', () => {
+          findWorkItemBoardViewTip().vm.$emit('dismiss');
+
+          expect(dismiss).toHaveBeenCalledTimes(1);
+        });
+
+        it('moves focus to the title field', () => {
+          const focusSpy = jest.spyOn(findInput().element, 'focus');
+
+          findWorkItemBoardViewTip().vm.$emit('dismiss');
+
+          expect(focusSpy).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      describe('when the modal is shown', () => {
+        it('focuses the title field instead of the tip', () => {
+          const focusSpy = jest.spyOn(findInput().element, 'focus');
+
+          findModal().vm.$emit('shown');
+
+          expect(findModal().props('noFocusOnShow')).toBe(true);
+          expect(focusSpy).toHaveBeenCalledTimes(1);
+        });
+      });
+    });
+
+    describe('when editing a board', () => {
+      it('does not show the tip', () => {
+        createWithTip({ currentPage: formType.edit });
+
+        expect(findWorkItemBoardViewTip().exists()).toBe(false);
+      });
+    });
+
+    describe('when deleting a board', () => {
+      it('does not show the tip', () => {
+        createWithTip({ currentPage: formType.delete });
+
+        expect(findWorkItemBoardViewTip().exists()).toBe(false);
+      });
+
+      it('keeps the default modal focus', () => {
+        createWithTip({ currentPage: formType.delete });
+
+        expect(findModal().props('noFocusOnShow')).toBe(false);
+      });
+    });
+
+    describe('when workItemBoardViewUrl is empty', () => {
+      it('does not show the tip', () => {
+        createWithTip({ provide: { workItemBoardViewUrl: '' } });
+
+        expect(findWorkItemBoardViewTip().exists()).toBe(false);
+      });
+    });
+
+    describe('when the callout is dismissed', () => {
+      it('does not show the tip', () => {
+        createWithTip({ shouldShowCallout: false });
+
+        expect(findWorkItemBoardViewTip().exists()).toBe(false);
+      });
+    });
+  });
+
   describe('when user can not admin the board', () => {
     beforeEach(async () => {
       await createComponent({
@@ -115,7 +225,7 @@ describe('BoardForm', () => {
       });
     });
 
-    it('hides modal footer when user is not a board admin', () => {
+    it('hides modal footer', () => {
       expect(findModal().attributes('hide-footer')).toBeDefined();
     });
 
@@ -135,7 +245,7 @@ describe('BoardForm', () => {
       });
     });
 
-    it('shows modal footer when user is a board admin', () => {
+    it('shows modal footer', () => {
       expect(findModal().attributes('hide-footer')).toBeUndefined();
     });
 
@@ -259,68 +369,91 @@ describe('BoardForm', () => {
       it('renders form wrapper', () => {
         expect(findFormWrapper().exists()).toBe(true);
       });
-      it('emits show-board-modal with delete when clicking on delete board button', async () => {
-        await createComponent({
-          props: {
-            currentPage: formType.edit,
-            showDelete: true,
-            canAdminBoard: true,
-          },
-          stubs: { GlModal },
+      describe('when clicking on delete board button', () => {
+        beforeEach(async () => {
+          await createComponent({
+            props: {
+              currentPage: formType.edit,
+              showDelete: true,
+              canAdminBoard: true,
+            },
+            stubs: { GlModal },
+          });
+          findDeleteButton().vm.$emit('click');
         });
 
-        findDeleteButton().vm.$emit('click');
-        expect(wrapper.emitted('show-board-modal')).toEqual([[formType.delete]]);
+        it('emits show-board-modal with delete', () => {
+          expect(wrapper.emitted('show-board-modal')).toEqual([[formType.delete]]);
+        });
       });
     });
 
-    it('calls GraphQL mutation with correct parameters when issues are not grouped', async () => {
-      setWindowLocation('https://test/boards/1');
+    describe('when issues are not grouped', () => {
+      beforeEach(async () => {
+        setWindowLocation('https://test/boards/1');
+        await createComponent({
+          props: { canAdminBoard: true, currentPage: formType.edit },
+        });
+        findInputFormWrapper().trigger('submit');
+        await waitForPromises();
+      });
+
+      it('calls GraphQL mutation with correct parameters', async () => {
+        expect(requestHandlers.updateBoardMutationHandler).toHaveBeenCalledWith({
+          input: expect.objectContaining({
+            id: currentBoard.id,
+          }),
+        });
+
+        await mockApollo.resolveMutation(updateBoardMutation);
+        expect(global.window.location.href).not.toContain('?group_by=epic');
+        expect(wrapper.emitted('update-board')).toHaveLength(1);
+        expect(wrapper.emitted('update-board')).toEqual([
+          [
+            {
+              id: 'gid://gitlab/Board/321',
+              webPath: 'test-path',
+            },
+          ],
+        ]);
+      });
+    });
+
+    describe('when issues are grouped by epic', () => {
+      beforeEach(async () => {
+        setWindowLocation('https://test/boards/1?group_by=epic');
+        await createComponent({
+          props: { canAdminBoard: true, currentPage: formType.edit },
+        });
+        findInputFormWrapper().trigger('submit');
+        await waitForPromises();
+      });
+
+      it('calls GraphQL mutation with correct parameters', async () => {
+        expect(requestHandlers.updateBoardMutationHandler).toHaveBeenCalledWith({
+          input: expect.objectContaining({
+            id: currentBoard.id,
+          }),
+        });
+
+        await mockApollo.resolveMutation(updateBoardMutation);
+        expect(global.window.location.href).toContain('?group_by=epic');
+      });
+    });
+
+    it('submits the list options changed in the configuration options', async () => {
       await createComponent({
         props: { canAdminBoard: true, currentPage: formType.edit },
       });
 
+      findConfigurationOptions().vm.$emit('update:hide-backlog-list', true);
+      findConfigurationOptions().vm.$emit('update:hide-closed-list', true);
       findInputFormWrapper().trigger('submit');
-
       await waitForPromises();
 
       expect(requestHandlers.updateBoardMutationHandler).toHaveBeenCalledWith({
-        input: expect.objectContaining({
-          id: currentBoard.id,
-        }),
+        input: expect.objectContaining({ hideBacklogList: true, hideClosedList: true }),
       });
-
-      await mockApollo.resolveMutation(updateBoardMutation);
-      expect(global.window.location.href).not.toContain('?group_by=epic');
-      expect(wrapper.emitted('update-board')).toHaveLength(1);
-      expect(wrapper.emitted('update-board')).toEqual([
-        [
-          {
-            id: 'gid://gitlab/Board/321',
-            webPath: 'test-path',
-          },
-        ],
-      ]);
-    });
-
-    it('calls GraphQL mutation with correct parameters when issues are grouped by epic', async () => {
-      setWindowLocation('https://test/boards/1?group_by=epic');
-      await createComponent({
-        props: { canAdminBoard: true, currentPage: formType.edit },
-      });
-
-      findInputFormWrapper().trigger('submit');
-
-      await waitForPromises();
-
-      expect(requestHandlers.updateBoardMutationHandler).toHaveBeenCalledWith({
-        input: expect.objectContaining({
-          id: currentBoard.id,
-        }),
-      });
-
-      await mockApollo.resolveMutation(updateBoardMutation);
-      expect(global.window.location.href).toContain('?group_by=epic');
     });
 
     it('sets error in state if GraphQL mutation fails', async () => {
@@ -355,21 +488,25 @@ describe('BoardForm', () => {
       expect(findDeleteConfirmation().exists()).toBe(true);
     });
 
-    it('lets user know they are deleting the last board when isLastBoard is true', async () => {
-      await createComponent({
-        props: { canAdminBoard: true, currentPage: formType.delete, isLastBoard: true },
+    describe('when isLastBoard is true', () => {
+      beforeEach(async () => {
+        await createComponent({
+          props: { canAdminBoard: true, currentPage: formType.delete, isLastBoard: true },
+        });
       });
-      expect(findDeleteLastBoardMessage().exists()).toBe(true);
+
+      it('lets user know they are deleting the last board', () => {
+        expect(findDeleteLastBoardMessage().exists()).toBe(true);
+      });
     });
 
-    it.each`
+    describe.each`
       parentType   | expected
       ${'project'} | ${'project'}
       ${'group'}   | ${'group'}
       ${null}      | ${'Because this is the only board here'}
-    `(
-      'tells the user they are deleting the last board in the $expected when the parentType is $parentType',
-      async ({ parentType, expected }) => {
+    `('when the parentType is $parentType', ({ parentType, expected }) => {
+      beforeEach(async () => {
         await createComponent({
           props: {
             canAdminBoard: true,
@@ -378,9 +515,12 @@ describe('BoardForm', () => {
             parentType,
           },
         });
+      });
+
+      it('tells the user they are deleting the last board', () => {
         expect(findDeleteLastBoardMessage().text()).toContain(expected);
-      },
-    );
+      });
+    });
 
     it('calls a correct GraphQL mutation and redirects to correct page after deleting board', async () => {
       await createComponent({
@@ -398,13 +538,11 @@ describe('BoardForm', () => {
       expect(visitUrl).toHaveBeenCalledWith('root');
     });
 
-    it('dispatches `setError` action when GraphQL mutation fails', async () => {
+    it('dispatches `setError` action after GraphQL mutation fails', async () => {
       await createComponent({
         props: { canAdminBoard: true, currentPage: formType.delete },
       });
-
       findModal().vm.$emit('primary', { preventDefault: jest.fn() });
-
       await waitForPromises();
 
       expect(requestHandlers.destroyBoardMutationHandler).toHaveBeenCalled();

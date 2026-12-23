@@ -3,9 +3,9 @@
 require 'spec_helper'
 
 RSpec.describe Integrations::ChatMessage::GroupMentionMessage, feature_category: :integrations do
-  subject { described_class.new(args) }
+  subject(:message) { described_class.new(args) }
 
-  let(:color) { '#345' }
+  let(:color) { '#334455' }
   let(:args) do
     {
       object_kind: 'group_mention',
@@ -24,6 +24,42 @@ RSpec.describe Integrations::ChatMessage::GroupMentionMessage, feature_category:
     }
   end
 
+  context 'with HTML formatting' do
+    using RSpec::Parameterized::TableSyntax
+
+    subject(:message) { described_class.new(args) }
+
+    let(:args) do
+      super().merge(
+        html: true,
+        mentioned: { name: 'Group_<example> & tools', url: 'https://gitlab.example.com/groups/example' },
+        project_name: 'Project_<example> & tools', project_url: 'https://gitlab.example.com/group/project',
+        object_attributes: {
+          object_kind: 'issue', iid: 42, title: title,
+          url: 'https://gitlab.example.com/group/project/-/issues/42'
+        }
+      )
+    end
+
+    where(:title, :escaped_title) do
+      'Fix *options* & <toolbar>' | 'Fix *options* &amp; &lt;toolbar&gt;'
+      "Fix <toolbar>\nSecond line" | 'Fix &lt;toolbar&gt;'
+      '' | ''
+      "\nSecond line" | ''
+    end
+
+    with_them do
+      it 'escapes the first title line once while retaining links and bold text' do
+        expect(message.summary).to eq(
+          'Group <a href="https://gitlab.example.com/groups/example">Group_&lt;example&gt; &amp; tools</a> ' \
+            'was mentioned in <a href="https://gitlab.example.com/group/project/-/issues/42">issue #42</a> ' \
+            'of <a href="https://gitlab.example.com/group/project">Project_&lt;example&gt; &amp; tools</a>: ' \
+            "<b>#{escaped_title}</b>"
+        )
+      end
+    end
+  end
+
   context 'for issue descriptions' do
     let(:attachments) { [{ text: "Issue\ndescription\n123", color: color }] }
 
@@ -38,13 +74,13 @@ RSpec.describe Integrations::ChatMessage::GroupMentionMessage, feature_category:
     end
 
     it 'returns the appropriate message' do
-      expect(subject.pretext).to eq(
+      expect(message.pretext).to eq(
         'Group <http://test/group|test/group> was mentioned ' \
         'in <http://issue|issue #42> ' \
         'of <http://project|Test Project>: ' \
         '*Test Issue*'
       )
-      expect(subject.attachments).to eq(attachments)
+      expect(message.attachments).to eq(attachments)
     end
 
     context 'with markdown' do
@@ -53,14 +89,14 @@ RSpec.describe Integrations::ChatMessage::GroupMentionMessage, feature_category:
       end
 
       it 'returns the appropriate message' do
-        expect(subject.pretext).to eq(
+        expect(message.pretext).to eq(
           'Group [test/group](http://test/group) was mentioned ' \
           'in [issue #42](http://issue) ' \
           'of [Test Project](http://project): ' \
           '*Test Issue*'
         )
-        expect(subject.attachments).to eq("Issue\ndescription\n123")
-        expect(subject.activity).to eq(
+        expect(message.attachments).to eq("Issue\ndescription\n123")
+        expect(message.activity).to eq(
           {
             title: 'Group [test/group](http://test/group) was mentioned in [issue #42](http://issue)',
             subtitle: 'of [Test Project](http://project)',
@@ -86,13 +122,13 @@ RSpec.describe Integrations::ChatMessage::GroupMentionMessage, feature_category:
     end
 
     it 'returns the appropriate message' do
-      expect(subject.pretext).to eq(
+      expect(message.pretext).to eq(
         'Group <http://test/group|test/group> was mentioned ' \
         'in <http://merge_request|merge request !42> ' \
         'of <http://project|Test Project>: ' \
         '*Test MR*'
       )
-      expect(subject.attachments).to eq(attachments)
+      expect(message.attachments).to eq(attachments)
     end
   end
 
@@ -117,13 +153,13 @@ RSpec.describe Integrations::ChatMessage::GroupMentionMessage, feature_category:
       end
 
       it 'returns the appropriate message' do
-        expect(subject.pretext).to eq(
+        expect(message.pretext).to eq(
           'Group <http://test/group|test/group> was mentioned ' \
           'in <http://note|commit 5f163b2b> ' \
           'of <http://project|Test Project>: ' \
           '*Test Commit*'
         )
-        expect(subject.attachments).to eq(attachments)
+        expect(message.attachments).to eq(attachments)
       end
     end
 
@@ -136,13 +172,13 @@ RSpec.describe Integrations::ChatMessage::GroupMentionMessage, feature_category:
       end
 
       it 'returns the appropriate message' do
-        expect(subject.pretext).to eq(
+        expect(message.pretext).to eq(
           'Group <http://test/group|test/group> was mentioned ' \
           'in <http://note|issue #42> ' \
           'of <http://project|Test Project>: ' \
           '*Test Issue*'
         )
-        expect(subject.attachments).to eq(attachments)
+        expect(message.attachments).to eq(attachments)
       end
     end
 
@@ -155,13 +191,13 @@ RSpec.describe Integrations::ChatMessage::GroupMentionMessage, feature_category:
       end
 
       it 'returns the appropriate message' do
-        expect(subject.pretext).to eq(
+        expect(message.pretext).to eq(
           'Group <http://test/group|test/group> was mentioned ' \
           'in <http://note|merge request !42> ' \
           'of <http://project|Test Project>: ' \
           '*Test MR*'
         )
-        expect(subject.attachments).to eq(attachments)
+        expect(message.attachments).to eq(attachments)
       end
     end
   end

@@ -1,8 +1,8 @@
 ---
 stage: Agent Foundations
 group: AI Catalog
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
-description: Discover, enable, and manage agents and flows from a central catalog.
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+description: Discover, turn on, and manage agents and flows from a central catalog.
 title: AI Catalog
 ---
 
@@ -15,7 +15,7 @@ title: AI Catalog
 
 {{< collapsible title="Model information" >}}
 
-- LLM: Anthropic [Claude Sonnet 4](https://www.anthropic.com/claude/sonnet)
+- For the models used by agents and flows, see [Agent Platform AI models](model_selection.md).
 
 {{< /collapsible >}}
 
@@ -37,7 +37,7 @@ Use the AI Catalog to:
 
 - Discover agents and flows created by the GitLab team and community members.
 - Create custom agents and flows, and share them with other users.
-- Enable agents and flows in your projects to use them across the GitLab Duo Agent Platform.
+- Turn on agents and flows in your projects to use them across the GitLab Duo Agent Platform.
 
 ## View the AI Catalog
 
@@ -52,7 +52,7 @@ Prerequisites:
 - Meet the [GitLab Duo Agent Platform prerequisites](_index.md#prerequisites).
 - Have the [Agent Platform turned on](turn_on_off.md#turn-gitlab-duo-agent-platform-on-or-off).
 - On GitLab Self-Managed, have [GitLab Duo turned on for the instance](turn_on_off.md#for-an-instance).
-- To enable agents and flows from the AI Catalog:
+- To turn on agents and flows from the AI Catalog:
   - In a group, you must have the Maintainer or Owner role.
   - In a project, you must have the Maintainer or Owner role.
 
@@ -73,6 +73,57 @@ On GitLab Self-Managed, the following agents are not displayed in the AI Catalog
 - GitLab-managed external agents that have not been [added to the instance](agents/external.md#add-gitlab-managed-agents-to-other-instances).
 
 To view available flows, select the **Flows** tab.
+
+To determine which project manages an item, select the item and see the **Managed by** field.
+
+## Location of item definitions
+
+Item definitions are stored in the AI Catalog instead of the repository.
+Each item you create has a project that manages it,
+which you select when you create the item. You cannot change the project after you create the item.
+
+Members of the managing project who have the Maintainer or Owner role can edit the item.
+The managing project also determines who can view a private or restricted item.
+A single project can manage many items.
+Items that GitLab provides, such as foundational agents and GitLab-managed external agents,
+have no managing project.
+
+To change an item, edit it in the AI Catalog. You do not need a commit or a merge request.
+For more information, see [Edit an agent](agents/custom.md#edit-an-agent) or [Edit a flow](flows/custom.md#edit-a-flow).
+
+When you save a change to the item's configuration, version pinning determines which projects and groups use the new version:
+
+- Projects that do not pin a version, such as the managing project, use the new version immediately.
+- Projects and groups pinned to an earlier version keep that version until you update the pin.
+
+A change to the item's name, description, or visibility applies to the item directly
+and does not create a version.
+For more information, see [Version pinning](#version-pinning).
+
+### Use a merge request to update the definition
+
+You can store agent and flow definitions in a repository and review changes to them
+in merge requests. The [AI Catalog CI/CD component](https://gitlab.com/explore/catalog/components/ai-catalog)
+publishes the definitions in the `agents/` and `flows/` directories to the AI Catalog.
+You can configure both directory names. The component runs in tag pipelines.
+To add the component and change the directory names, see [Quick Start](https://gitlab.com/components/ai-catalog#quick-start) and [Input Parameters](https://gitlab.com/components/ai-catalog#input-parameters) in the component README.
+
+To update an item definition, complete the following steps:
+
+1. Open a merge request with your changes to the definition file.
+1. After the merge request merges, [create a tag](../project/repository/tags/_index.md#create-a-tag) from the default branch. The tag pipeline publishes the change to the AI Catalog.
+
+When you create the tag, the component completes the following actions for each item:
+
+1. Hashes the definition file and compares it with the hash in `.ai-catalog-mapping.json`
+   from the last sync.
+1. Skips the item if the file has not changed.
+1. If the file has changed, overwrites the item's name, description, and visibility in the
+   AI Catalog, and adds a new version if the definition differs.
+
+The component compares against the repository file, not the AI Catalog, so it does not
+detect edits made in the AI Catalog editor. Those edits stay in place until the repository
+file changes. The next publish then overwrites them.
 
 ## Agent and flow versions
 
@@ -110,7 +161,7 @@ To ensure consistent behavior, versions are immutable.
 
 {{< /history >}}
 
-When you enable an AI Catalog item:
+When you turn on an AI Catalog item:
 
 - In a group, GitLab pins the latest version.
 - In a project that does not manage that item, GitLab pins the same version as the project's top-level group.
@@ -123,10 +174,10 @@ Version pinning means:
 
 This approach provides stability and predictability for your AI-powered workflows.
 
-When you enable an AI Catalog item in the project that manages the item, GitLab does not pin a version.
-Instead, the manager project always uses the latest version of the item.
+When you turn on an AI Catalog item in the project that manages the item, GitLab does not pin a version.
+Instead, that project always uses the latest version of the item.
 
-If you enabled an agent or flow in its manager project before GitLab 18.10, your configuration remains at the pinned version.
+If you turned on an agent or flow in the project that manages it before GitLab 18.10, your configuration remains at the pinned version.
 
 After you update to the latest version for the first time, GitLab automatically uses the latest version from then onwards.
 
@@ -165,6 +216,18 @@ To make your group or project use the latest version of an agent or flow:
 1. Select the agent or flow you want to update.
 1. Review the latest version carefully. To update, select **View latest version** > **Update to `<x.y.z>`**.
 
+### Maximum number of versions
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/635191) in GitLab 19.6.
+
+{{< /history >}}
+
+An AI Catalog item can have a maximum of 1,000 versions.
+When an item reaches this limit, GitLab displays an error and does not save a new version.
+To make more changes, create a new item.
+
 ## Configuration size limits
 
 {{< history >}}
@@ -188,7 +251,59 @@ of the YAML.
 If your configuration exceeds the limit, GitLab displays an error and does not save the item.
 To resolve the error, reduce the size of your configuration.
 
-## Restrict the AI Catalog to a group hierarchy
+## Item visibility
+
+{{< history >}}
+
+- Restricted visibility [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/603253) in GitLab 19.3 [with a feature flag](../../administration/feature_flags/_index.md) named `ai_catalog_internal_visibility`. Enabled by default.
+- Generally available in GitLab 19.4. Feature flag `ai_catalog_internal_visibility` removed.
+
+{{< /history >}}
+
+When you create an agent or flow, you select a project to manage it and choose whether the item is
+public, private, or restricted.
+Visibility controls who can view, turn on, and run the item.
+These rules apply to custom agents, external agents, and flows.
+They also apply when a custom flow uses an agent as a subagent.
+The agent must be at least as visible as the flow that references it.
+For more information, see [`include`](flows/custom_flows_schema.md#include).
+
+### Public items
+
+- Can be viewed by anyone and can be turned on in any project that meets the prerequisites.
+
+### Private items
+
+- Can be viewed only by members of the managing project who have the Guest, Planner, Reporter,
+  Developer, Maintainer, or Owner role.
+- Cannot be turned on in projects other than the managing project.
+
+You cannot make a public or restricted item private if the item has been turned on by a project other
+than the managing project.
+
+### Restricted items
+
+- Can be viewed and used by members of any project in the top-level group of the managing project.
+- Can be turned on in other projects in the same top-level group.
+- Cannot be viewed or turned on outside that top-level group.
+- Cannot be viewed in the AI Catalog in Explore.
+- Cannot be created from the AI Catalog in Explore.
+
+You cannot make a public item restricted if the item has been turned on by a project outside of that
+top-level group.
+
+#### Restricted items and shared projects or groups
+
+GitLab lets you [share a project or group](../project/members/sharing_projects_groups.md) into another
+project or group.
+The restricted visibility rules for turning on items consider only the actual top-level group of the managing project.
+It does not consider shared project or group relationships.
+
+A collaborator who gains access to a project or group through a share can view, turn on, and run restricted
+items only while working inside that shared container.
+The share does not extend restricted access into the collaborator's own top-level group.
+
+## Confine the AI Catalog to a group hierarchy
 
 {{< details >}}
 
@@ -202,8 +317,8 @@ To resolve the error, reduce the size of your configuration.
 
 {{< /history >}}
 
-In a top-level group, you can restrict the AI Catalog so that, for a project in that group hierarchy, users can
-see, enable, and run only:
+In a top-level group, you can confine the AI Catalog so that, for a project in that group hierarchy, users can
+see, turn on, and run only:
 
 - Foundational agents and flows maintained by GitLab.
 - Public agents and flows owned by projects in the same top-level group hierarchy.
@@ -212,8 +327,8 @@ see, enable, and run only:
 Agents and flows owned by projects outside the hierarchy are:
 
 - Hidden from the AI Catalog.
-- Blocked from being enabled.
-- Blocked from running, even if a project previously enabled them.
+- Blocked from being turned on.
+- Blocked from running, even if a project previously turned them on.
 
 You can configure this setting only on a top-level group. It applies to all projects
 in that hierarchy. Changes to this setting are recorded in the audit log.
@@ -222,13 +337,22 @@ Prerequisites:
 
 - You must have the Owner role for the top-level group.
 
-To restrict the AI Catalog to your group hierarchy:
+To confine the AI Catalog to your group hierarchy:
 
 1. In the top bar, select **Search or go to** and find your top-level group.
 1. Select **Settings** > **GitLab Duo**.
 1. Select **Change configuration**.
-1. In the **Data and privacy** section, under **AI Catalog**, select the **Restrict the AI Catalog to this group** checkbox.
+1. In the **Data and privacy** section, under **AI Catalog**, select the **Confine the AI Catalog to this group** checkbox.
 1. Select **Save changes**.
+
+## Delete an item
+
+When you delete an agent or flow, GitLab removes it from the instance.
+If a project other than the managing project has turned on the item,
+or a custom flow uses the item as a subagent, GitLab hides the item instead.
+The item is no longer listed in the AI Catalog, and no project can turn it on.
+For the steps, see
+[delete an agent](agents/custom.md#delete-an-agent) and [delete a flow](flows/custom.md#delete-a-flow).
 
 ## Related topics
 

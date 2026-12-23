@@ -55,8 +55,8 @@ RSpec.describe 'Merge request > User sees security policy rules license complian
         visit(ee_merge_request_path)
         wait_for_requests
 
-        expect(page).to have_no_content 'Merge blocked'
-        expect(page).to have_content 'Ready to merge!'
+        expect(page).to have_no_text 'Merge blocked'
+        expect(page).to have_text 'Ready to merge!'
         expect(page).to have_button('Merge', exact: true)
       end
     end
@@ -90,14 +90,13 @@ RSpec.describe 'Merge request > User sees security policy rules license complian
         end
 
         context 'when signed in as user' do
-          it 'requires approval', :aggregate_failures,
-            quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/9359' do
+          it 'requires approval', :aggregate_failures do
             visit(ee_merge_request_path)
             wait_for_requests
 
-            expect(page).to have_content "Requires 1 approval from #{policy_name}"
-            expect(page).to have_content 'merge request has policy violations and errors'
-            expect(page).to have_content 'Merge blocked'
+            expect(page).to have_text "Requires 1 approval from #{policy_name}"
+            expect(page).to have_text 'merge request has policy violations and errors'
+            expect(page).to have_text 'Merge blocked'
             expect(page).to have_no_button('Merge', exact: true)
           end
         end
@@ -111,7 +110,7 @@ RSpec.describe 'Merge request > User sees security policy rules license complian
             visit(ee_merge_request_path)
             wait_for_requests
 
-            expect(page).to have_content 'Merge blocked'
+            expect(page).to have_text 'Merge blocked'
             expect(page).to have_button('Approve', exact: true)
 
             click_button 'Approve'
@@ -138,7 +137,7 @@ RSpec.describe 'Merge request > User sees security policy rules license complian
         before do
           pipeline_report.add_license(id: license_type, name: license_type).add_dependency(name: package.name)
           allow(::Gitlab::LicenseScanning).to receive(:scanner_for_pipeline)
-            .with(project, anything).and_return(sbom_scanner)
+            .with(project, anything, any_args).and_return(sbom_scanner)
           create_policy_setup
         end
 
@@ -146,9 +145,9 @@ RSpec.describe 'Merge request > User sees security policy rules license complian
           visit(ee_merge_request_path)
           wait_for_requests
 
-          expect(page).to have_content "Requires 1 approval from #{policy_name}"
-          expect(page).to have_content 'merge request has policy violations and errors'
-          expect(page).to have_content 'Merge blocked'
+          expect(page).to have_text "Requires 1 approval from #{policy_name}"
+          expect(page).to have_text 'merge request has policy violations and errors'
+          expect(page).to have_text 'Merge blocked'
         end
       end
 

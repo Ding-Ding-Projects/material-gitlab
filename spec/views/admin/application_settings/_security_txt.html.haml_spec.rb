@@ -14,7 +14,7 @@ RSpec.describe 'admin/application_settings/_security_txt.html.haml', feature_cat
     it 'renders the form correctly' do
       render
 
-      expect(rendered).to have_selector(
+      expect(rendered).to have_css(
         'textarea',
         id: 'application_setting_security_txt_content',
         exact_text: ''
@@ -28,7 +28,7 @@ RSpec.describe 'admin/application_settings/_security_txt.html.haml', feature_cat
     it 'renders the form correctly' do
       render
 
-      expect(rendered).to have_selector(
+      expect(rendered).to have_css(
         'textarea',
         id: 'application_setting_security_txt_content',
         exact_text: 'HELLO'

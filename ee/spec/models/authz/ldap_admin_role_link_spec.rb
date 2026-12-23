@@ -11,6 +11,7 @@ RSpec.describe Authz::LdapAdminRoleLink, feature_category: :system_access do
 
   describe 'associations' do
     it { is_expected.to belong_to(:member_role) }
+    it { is_expected.to belong_to(:admin_role).optional }
     it { is_expected.to belong_to(:organization).required }
   end
 
@@ -116,6 +117,16 @@ RSpec.describe Authz::LdapAdminRoleLink, feature_category: :system_access do
         create(:ldap_admin_role_link, provider: 'ldapprovider')
 
         expect(relation.first.association(:member_role)).to be_loaded
+      end
+    end
+
+    describe '.preload_authz_admin_role' do
+      subject(:relation) { described_class.preload_authz_admin_role }
+
+      it 'loads admin role association' do
+        create(:ldap_admin_role_link, provider: 'ldapprovider')
+
+        expect(relation.first.association(:admin_role)).to be_loaded
       end
     end
   end

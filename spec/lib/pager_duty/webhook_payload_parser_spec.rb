@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe PagerDuty::WebhookPayloadParser do
+RSpec.describe PagerDuty::WebhookPayloadParser, feature_category: :incident_management do
   describe '.call' do
     let(:fixture_file) do
       File.read(File.join(File.dirname(__FILE__), '../../fixtures/pager_duty/webhook_incident_trigger.json'))

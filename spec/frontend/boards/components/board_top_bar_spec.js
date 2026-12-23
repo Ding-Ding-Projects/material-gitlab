@@ -45,7 +45,6 @@ describe('BoardTopBar', () => {
       propsData: {
         boardId: 'gid://gitlab/Board/1',
         isSwimlanesOn: false,
-        addColumnFormVisible: false,
         filters: {},
       },
       provide: {
@@ -98,20 +97,47 @@ describe('BoardTopBar', () => {
       expect(wrapper.findComponent(ToggleFocus).exists()).toBe(true);
     });
 
-    it('emits set-filters when set-filters is emitted by filtered search', () => {
-      wrapper.findComponent(IssueBoardFilteredSearch).vm.$emit('set-filters');
-      expect(wrapper.emitted('set-filters')).toHaveLength(1);
+    describe('when set-filters is emitted by filtered search', () => {
+      beforeEach(() => {
+        wrapper.findComponent(IssueBoardFilteredSearch).vm.$emit('set-filters');
+      });
+
+      it('emits set-filters', () => {
+        expect(wrapper.emitted('set-filters')).toHaveLength(1);
+      });
     });
 
-    it('emits update-board when update-board is emitted by boards selector', () => {
-      findBoardsSelector().vm.$emit('update-board');
-      expect(wrapper.emitted('update-board')).toHaveLength(1);
+    describe('when submit-filters is emitted by filtered search', () => {
+      beforeEach(() => {
+        wrapper
+          .findComponent(IssueBoardFilteredSearch)
+          .vm.$emit('submit-filters', { milestoneTitle: 'v1' });
+      });
+
+      it('emits submit-filters', () => {
+        expect(wrapper.emitted('submit-filters')).toEqual([[{ milestoneTitle: 'v1' }]]);
+      });
     });
 
-    it('passes current form to BoardsSelector when show-board-modal is emitted by config toggle', async () => {
-      wrapper.findComponent(ConfigToggle).vm.$emit('show-board-modal', formType.edit);
-      await nextTick();
-      expect(findBoardsSelector().props('boardModalForm')).toEqual(formType.edit);
+    describe('when update-board is emitted by boards selector', () => {
+      beforeEach(() => {
+        findBoardsSelector().vm.$emit('update-board');
+      });
+
+      it('emits update-board', () => {
+        expect(wrapper.emitted('update-board')).toHaveLength(1);
+      });
+    });
+
+    describe('when show-board-modal is emitted by config toggle', () => {
+      beforeEach(async () => {
+        wrapper.findComponent(ConfigToggle).vm.$emit('show-board-modal', formType.edit);
+        await nextTick();
+      });
+
+      it('passes current form to BoardsSelector', () => {
+        expect(findBoardsSelector().props('boardModalForm')).toEqual(formType.edit);
+      });
     });
   });
 
@@ -134,22 +160,27 @@ describe('BoardTopBar', () => {
     expect(notCalledHandler).not.toHaveBeenCalled();
   });
 
-  it.each`
+  describe.each`
     boardType
     ${NAMESPACE_GROUP}
     ${NAMESPACE_PROJECT}
-  `('sets error when $boardType board query fails', async ({ boardType }) => {
-    createComponent({
-      provide: {
-        boardType,
-        isProjectBoard: boardType === NAMESPACE_PROJECT,
-        isGroupBoard: boardType === NAMESPACE_GROUP,
-      },
-      groupBoardQueryHandler: boardQueryHandlerFailure,
-      projectBoardQueryHandler: boardQueryHandlerFailure,
+  `('when $boardType board query fails', ({ boardType }) => {
+    beforeEach(async () => {
+      createComponent({
+        provide: {
+          boardType,
+          isProjectBoard: boardType === NAMESPACE_PROJECT,
+          isGroupBoard: boardType === NAMESPACE_GROUP,
+        },
+        groupBoardQueryHandler: boardQueryHandlerFailure,
+        projectBoardQueryHandler: boardQueryHandlerFailure,
+      });
+
+      await waitForPromises();
     });
 
-    await waitForPromises();
-    expect(cacheUpdates.setError).toHaveBeenCalled();
+    it('sets error', () => {
+      expect(cacheUpdates.setError).toHaveBeenCalled();
+    });
   });
 });

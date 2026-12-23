@@ -8,6 +8,7 @@ module Types
         description 'Nuget dependency link metadata'
 
         authorize :read_package
+        authorize_granular_token parent_authorizes: :read_package
 
         field :id, ::Types::GlobalIDType[::Packages::Nuget::DependencyLinkMetadatum], null: false,
           description: 'ID of the metadatum.'

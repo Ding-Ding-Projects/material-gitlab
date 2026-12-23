@@ -13,7 +13,7 @@ RSpec.describe Gitlab::Ci::Trace::Archive, feature_category: :scalability do
     let(:metrics) { spy('metrics') }
 
     describe '#execute' do
-      subject { described_class.new(job, trace_metadata, metrics) }
+      subject(:archive) { described_class.new(job, trace_metadata, metrics) }
 
       context "with live_trace enabled" do
         let(:job) { create(:ci_build, :success, :trace_live) }
@@ -28,7 +28,7 @@ RSpec.describe Gitlab::Ci::Trace::Archive, feature_category: :scalability do
 
         it 'computes and assigns checksum' do
           Gitlab::Ci::Trace::ChunkedIO.new(job) do |stream|
-            expect { subject.execute!(stream) }.to change { Ci::JobArtifact.count }.by(1)
+            expect { archive.execute!(stream) }.to change { Ci::JobArtifact.count }.by(1)
           end
 
           expect(trace_metadata.checksum).to eq(src_checksum)
@@ -43,7 +43,7 @@ RSpec.describe Gitlab::Ci::Trace::Archive, feature_category: :scalability do
 
         shared_examples 'valid' do
           it 'does not count as invalid' do
-            subject.execute!(stream)
+            archive.execute!(stream)
 
             expect(metrics)
             .not_to have_received(:increment_error_counter)
@@ -51,7 +51,7 @@ RSpec.describe Gitlab::Ci::Trace::Archive, feature_category: :scalability do
           end
 
           it 'deletes trace metadata record' do
-            expect { subject.execute!(stream) }
+            expect { archive.execute!(stream) }
               .to change { Ci::BuildTraceMetadata.count }.by(-1)
 
             expect(job.reload.trace_metadata).to be_nil
@@ -60,7 +60,7 @@ RSpec.describe Gitlab::Ci::Trace::Archive, feature_category: :scalability do
 
         shared_examples 'local checksum only' do
           it 'generates only local checksum' do
-            subject.execute!(stream)
+            archive.execute!(stream)
 
             expect(trace_metadata.checksum).to eq(src_checksum)
             expect(trace_metadata.remote_checksum).to be_nil
@@ -72,12 +72,12 @@ RSpec.describe Gitlab::Ci::Trace::Archive, feature_category: :scalability do
           it_behaves_like 'local checksum only'
         end
 
-        shared_context 'with FIPS' do
+        shared_examples 'with FIPS' do
           context 'with FIPS enabled', :fips_mode do
             it_behaves_like 'valid'
 
             it 'does not generate md5 checksums' do
-              subject.execute!(stream)
+              archive.execute!(stream)
 
               expect(trace_metadata.checksum).to be_nil
               expect(trace_metadata.remote_checksum).to be_nil
@@ -91,7 +91,7 @@ RSpec.describe Gitlab::Ci::Trace::Archive, feature_category: :scalability do
           end
 
           it_behaves_like 'skips validations'
-          include_context 'with FIPS'
+          it_behaves_like 'with FIPS'
         end
 
         context 'with direct_upload enabled' do
@@ -102,7 +102,7 @@ RSpec.describe Gitlab::Ci::Trace::Archive, feature_category: :scalability do
           it_behaves_like 'valid'
 
           it 'checksums match' do
-            subject.execute!(stream)
+            archive.execute!(stream)
 
             expect(trace_metadata.checksum).to eq(src_checksum)
             expect(trace_metadata.remote_checksum).to eq(src_checksum)
@@ -119,7 +119,7 @@ RSpec.describe Gitlab::Ci::Trace::Archive, feature_category: :scalability do
             end
 
             it 'counts as invalid' do
-              subject.execute!(stream)
+              archive.execute!(stream)
 
               expect(trace_metadata.checksum).to eq(src_checksum)
               expect(trace_metadata.remote_checksum).to eq(invalid_remote_checksum)
@@ -129,16 +129,28 @@ RSpec.describe Gitlab::Ci::Trace::Archive, feature_category: :scalability do
             end
 
             it 'does not delete trace metadata record' do
-              expect { subject.execute!(stream) }
+              expect { archive.execute!(stream) }
                 .not_to change { Ci::BuildTraceMetadata.count }
 
               expect(job.reload.trace_metadata).to eq(trace_metadata)
             end
 
-            include_context 'with FIPS'
+            it_behaves_like 'with FIPS'
           end
 
-          include_context 'with FIPS'
+          context 'when S3 does not use the MD5 as the ETag' do
+            before do
+              upload = spy(:file, attributes: { etag: SecureRandom.hex, encryption: 'aws:kms' })
+
+              allow_next_found_instance_of(Ci::JobArtifact) do |artifact|
+                allow(artifact.file).to receive(:file) { upload }
+              end
+            end
+
+            it_behaves_like 'skips validations'
+          end
+
+          it_behaves_like 'with FIPS'
         end
       end
     end

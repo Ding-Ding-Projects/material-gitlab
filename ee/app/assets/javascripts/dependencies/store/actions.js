@@ -1,13 +1,8 @@
+import { HTTP_STATUS_CREATED, normalizeHeaders, parseBoolean } from '@gitlab/frontend-utils';
 import { createAlert, VARIANT_INFO } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
-import {
-  convertObjectPropsToCamelCase,
-  normalizeHeaders,
-  parseBoolean,
-  parseIntPagination,
-} from '~/lib/utils/common_utils';
+import { convertObjectPropsToCamelCase, parseIntPagination } from '~/lib/utils/common_utils';
 import { __, sprintf } from '~/locale';
-import { HTTP_STATUS_CREATED } from '~/lib/utils/http_status';
 import { getIdFromGraphQLId, convertToGraphQLId } from '~/graphql_shared/utils';
 import { TYPENAME_SBOM_OCCURRENCE } from 'ee/graphql_shared/constants';
 import { OPERATOR_NOT } from '~/vue_shared/components/filtered_search_bar/constants';
@@ -242,7 +237,9 @@ export const fetchDependenciesViaGraphQL = ({ state, dispatch, commit }, params 
     .then(({ data }) => {
       const { nodes: dependenciesData, pageInfo: responsePageInfo } = data.namespace.dependencies;
 
-      const dependencies = dependenciesData.map(mapGraphQLDependencyToStore);
+      const dependencies = dependenciesData.map((dependency) =>
+        mapGraphQLDependencyToStore(dependency),
+      );
 
       commit(types.RECEIVE_DEPENDENCIES_SUCCESS, {
         dependencies,
@@ -320,7 +317,7 @@ export const setSearchFilterParameters = ({ state, commit }, searchFilters = [])
       const getSpdxIdentifier = (licenseName) =>
         state.licenses.find(({ name }) => name === licenseName)?.spdxIdentifier || [];
 
-      filterData = filterData.flatMap(getSpdxIdentifier);
+      filterData = filterData.flatMap((licenseName) => getSpdxIdentifier(licenseName));
     }
     if (value.operator === OPERATOR_NOT) {
       type = `not[${type}]`;

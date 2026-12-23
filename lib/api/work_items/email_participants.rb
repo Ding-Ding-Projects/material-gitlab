@@ -3,13 +3,14 @@
 module API
   module WorkItems
     class EmailParticipants < ::API::Base
-      include PaginationParams
-
       before { authenticate! }
+      before { check_work_item_rest_api_feature_flag! }
 
       feature_category :service_desk
       urgency :low
 
+      helpers ::API::Helpers::WorkItems::Authorization
+      helpers ::API::Helpers::WorkItems::CursorPagination
       helpers ::API::Helpers::WorkItems::Preloads
       helpers ::API::Helpers::WorkItems::Rendering
 
@@ -26,12 +27,11 @@ module API
 
       helpers do
         def render_email_participants_for(resource_parent, work_item_iid)
-          check_work_item_rest_api_feature_flag!
+          validate_requested_keys!(available_fields: EMAIL_PARTICIPANT_FIELD_LOOKUP, available_features: nil)
 
-          work_item = find_work_item_by_iid(resource_parent, work_item_iid)
-          not_found!('Work Item') unless work_item
-
-          authorize! :read_work_item, work_item
+          work_item = work_item_for!(resource_parent, work_item_iid)
+          authorize_work_item_feature!(work_item)
+          check_pagination_param!
 
           widget = work_item.get_widget(:email_participants)
           not_found!('Email participants are not available for this work item type') unless widget
@@ -39,7 +39,7 @@ module API
           participants = widget.email_participants.with_issue_and_project_ordered
           field_keys = filter_field_keys(params)
 
-          present paginate(participants),
+          present paginate_with_offset_cursor(participants),
             with: Entities::WorkItems::EmailParticipant,
             current_user: current_user,
             fields: field_keys
@@ -53,14 +53,14 @@ module API
 
       resource :namespaces do
         params do
-          requires :id, types: [String, Integer], desc: 'The ID or URL-encoded full path of the namespace'
+          requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the namespace.'
         end
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
-          desc 'List email participants of a work item in a namespace.' do
-            detail 'Get a paginated list of email participants for a work item in a namespace. ' \
-              'Project and groups namespaces are supported.'
-            hidden true
+          desc 'List email participants of a work item.' do
+            detail 'This feature was introduced in GitLab 19.1. ' \
+              'Get a paginated list of email participants for a work item in a namespace. ' \
+              'Project and group namespaces are supported.'
             success Entities::WorkItems::EmailParticipant
             failure FAILURE_RESPONSES
             is_array true
@@ -72,17 +72,15 @@ module API
               desc: 'Comma-separated list of fields to include. ' \
                 "Defaults to #{EMAIL_PARTICIPANT_DEFAULT_FIELDS.join(', ')}. " \
                 "Supported values: #{EMAIL_PARTICIPANT_SUPPORTED_FIELDS.join(', ')}."
-            use :pagination
+            use :work_items_cursor_pagination_params
           end
-          route_setting :lifecycle, :experiment
+          route_setting :lifecycle, :beta
           route_setting :authorization,
             permissions: :read_work_item,
-            boundaries: [{ boundary_type: :group }, { boundary_type: :project }],
-            job_token_policies: :read_work_items
+            boundary: -> { namespace_path_boundary },
+            boundaries: [{ boundary_type: :group }, { boundary_type: :project }]
           get ':work_item_iid/email_participants' do
-            namespace = find_namespace_by_path!(params[:id].to_s, allow_project_namespaces: true)
-            not_found!('Namespace') if namespace.is_a?(::Namespaces::UserNamespace)
-            resource_parent = namespace.is_a?(::Namespaces::ProjectNamespace) ? namespace.project : namespace
+            resource_parent = resolve_namespace_resource_parent!(params[:id])
 
             render_email_participants_for(resource_parent, params[:work_item_iid])
           end
@@ -96,8 +94,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List email participants of a work item in a project.' do
-            detail 'Get a paginated list of email participants for a work item in a project.'
-            hidden true
+            detail 'This feature was introduced in GitLab 19.1. ' \
+              'Get a paginated list of email participants for a work item in a project.'
             success Entities::WorkItems::EmailParticipant
             failure FAILURE_RESPONSES
             is_array true
@@ -109,15 +107,15 @@ module API
               desc: 'Comma-separated list of fields to include. ' \
                 "Defaults to #{EMAIL_PARTICIPANT_DEFAULT_FIELDS.join(', ')}. " \
                 "Supported values: #{EMAIL_PARTICIPANT_SUPPORTED_FIELDS.join(', ')}."
-            use :pagination
+            use :work_items_cursor_pagination_params
           end
-          route_setting :lifecycle, :experiment
+          route_setting :lifecycle, :beta
           route_setting :authorization,
             permissions: :read_work_item,
             boundary_type: :project,
-            job_token_policies: :read_work_items
+            boundary_param: :id
           get ':work_item_iid/email_participants' do
-            project = find_project!(params[:id])
+            project = user_project
 
             render_email_participants_for(project, params[:work_item_iid])
           end
@@ -131,8 +129,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List email participants of a work item in a group.' do
-            detail 'Get a paginated list of email participants for a work item in a group.'
-            hidden true
+            detail 'This feature was introduced in GitLab 19.1. ' \
+              'Get a paginated list of email participants for a work item in a group.'
             success Entities::WorkItems::EmailParticipant
             failure FAILURE_RESPONSES
             is_array true
@@ -144,13 +142,13 @@ module API
               desc: 'Comma-separated list of fields to include. ' \
                 "Defaults to #{EMAIL_PARTICIPANT_DEFAULT_FIELDS.join(', ')}. " \
                 "Supported values: #{EMAIL_PARTICIPANT_SUPPORTED_FIELDS.join(', ')}."
-            use :pagination
+            use :work_items_cursor_pagination_params
           end
-          route_setting :lifecycle, :experiment
+          route_setting :lifecycle, :beta
           route_setting :authorization,
             permissions: :read_work_item,
             boundary_type: :group,
-            job_token_policies: :read_work_items
+            boundary_param: :id
           get ':work_item_iid/email_participants' do
             group = find_group!(params[:id])
 

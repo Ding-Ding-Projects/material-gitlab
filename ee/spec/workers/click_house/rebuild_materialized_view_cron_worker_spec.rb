@@ -23,6 +23,20 @@ RSpec.describe ClickHouse::RebuildMaterializedViewCronWorker, :clean_gitlab_redi
     before do
       stub_application_setting(use_clickhouse_for_analytics: true)
       allow(ClickHouse::Client).to receive(:database_configured?).and_return(true)
+      allow(Gitlab::ClickHouse).to receive(:siphon_enabled?).with('events').and_return(false)
+    end
+
+    context 'when Siphon is replicating events' do
+      before do
+        allow(Gitlab::ClickHouse).to receive(:siphon_enabled?).with('events').and_return(true)
+      end
+
+      it 'does not take the lease or invoke the service' do
+        expect(ClickHouse::RebuildMaterializedViewService).not_to receive(:new)
+        expect(Gitlab::Redis::SharedState).not_to receive(:with)
+
+        run_job
+      end
     end
 
     context 'when the previous run was just recently' do
@@ -62,7 +76,7 @@ RSpec.describe ClickHouse::RebuildMaterializedViewCronWorker, :clean_gitlab_redi
 
         Gitlab::Redis::SharedState.with do |redis|
           data = Gitlab::Json.parse(redis.get(described_class.redis_key))
-          expect(data['finished_at']).to eq(nil)
+          expect(data['finished_at']).to be_nil
           expect(data['next_value']).to eq(100)
         end
       end
@@ -77,7 +91,7 @@ RSpec.describe ClickHouse::RebuildMaterializedViewCronWorker, :clean_gitlab_redi
       end
 
       it 'continues from the previously persisted next_value' do
-        service = instance_double('ClickHouse::RebuildMaterializedViewService',
+        service = instance_double(ClickHouse::RebuildMaterializedViewService,
           execute: ServiceResponse.success(payload: { status: :finished }))
 
         expect(ClickHouse::RebuildMaterializedViewService).to receive(:new) do |args|

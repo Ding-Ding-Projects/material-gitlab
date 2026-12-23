@@ -4,7 +4,6 @@ module RapidDiffs
   module DiscussionActions
     # rubocop:disable Gitlab/ModuleWithInstanceVariables -- Need @project as is
     def create_discussions_for_resource
-      return render_404 unless rapid_diffs_enabled?
       return access_denied! unless can?(current_user, :create_note, noteable)
       return unless valid_discussion_params?
 
@@ -12,6 +11,14 @@ module RapidDiffs
 
       if note.errors.present?
         render json: { errors: note.errors.full_messages.to_sentence }, status: :unprocessable_entity
+        return
+      end
+
+      # A note made only of quick actions is never saved, so there is no discussion to render
+      unless note.persisted?
+        quick_actions = note.quick_actions_status
+        status = quick_actions&.error? ? :unprocessable_entity : :ok
+        render json: { quick_actions_status: quick_actions&.to_h }, status: status
         return
       end
 
@@ -30,10 +37,6 @@ module RapidDiffs
     # rubocop:enable Gitlab/ModuleWithInstanceVariables
 
     private
-
-    def rapid_diffs_enabled?
-      raise NotImplementedError, "#{self.class} must implement #rapid_diffs_enabled?"
-    end
 
     def noteable
       raise NotImplementedError, "#{self.class} must implement #noteable"

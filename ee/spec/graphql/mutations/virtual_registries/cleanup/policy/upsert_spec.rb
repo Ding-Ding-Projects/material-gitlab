@@ -18,7 +18,7 @@ RSpec.describe Mutations::VirtualRegistries::Cleanup::Policy::Upsert, feature_ca
     }
   end
 
-  specify { expect(described_class).to require_graphql_authorizations(:admin_virtual_registry) }
+  specify { expect(described_class).to require_graphql_authorizations(:update_virtual_registry_cleanup_policy) }
 
   describe '#resolve' do
     subject(:resolve) { described_class.new(object: group, context: query_context, field: nil).resolve(**params) }

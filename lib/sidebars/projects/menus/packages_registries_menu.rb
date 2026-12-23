@@ -33,9 +33,7 @@ module Sidebars
         private
 
         def packages_registry_menu_item
-          if packages_registry_disabled?
-            return ::Sidebars::NilMenuItem.new(item_id: :packages_registry)
-          end
+          return ::Sidebars::NilMenuItem.new(item_id: :packages_registry) if packages_registry_disabled?
 
           ::Sidebars::MenuItem.new(
             title: _('Package registry'),
@@ -44,15 +42,13 @@ module Sidebars
             active_routes: { controller: :packages },
             item_id: :packages_registry,
             container_html_options: { class: 'shortcuts-container-registry' },
-            description: _('Publish and share packages across your organization'),
+            description: _('Publish and share packages across teams'),
             library_icon: 'package'
           )
         end
 
         def container_registry_menu_item
-          if container_registry_unavailable?
-            return ::Sidebars::NilMenuItem.new(item_id: :container_registry)
-          end
+          return ::Sidebars::NilMenuItem.new(item_id: :container_registry) if container_registry_unavailable?
 
           ::Sidebars::MenuItem.new(
             title: _('Container registry'),
@@ -66,9 +62,7 @@ module Sidebars
         end
 
         def infrastructure_registry_menu_item
-          if packages_registry_disabled?
-            return ::Sidebars::NilMenuItem.new(item_id: :infrastructure_registry)
-          end
+          return ::Sidebars::NilMenuItem.new(item_id: :infrastructure_registry) if packages_registry_disabled?
 
           ::Sidebars::MenuItem.new(
             title: _('Terraform modules'),

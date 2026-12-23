@@ -87,21 +87,6 @@ RSpec.describe BranchRules::UpdateService, feature_category: :source_code_manage
           expect(protected_branch.merge_access_levels.first.member_role_id).to eq(member_role.id)
         end
 
-        context 'when feature flag is disabled' do
-          before do
-            stub_feature_flags(custom_roles_for_protected_branches: false)
-          end
-
-          it 'returns an error response', :aggregate_failures do
-            response = execute
-            expect(response).to be_error
-            expect(response[:message]).to include(
-              'Merge access levels member role is not licensed for the root namespace',
-              'Push access levels member role is not licensed for the root namespace'
-            )
-          end
-        end
-
         context 'when custom_roles is not licensed' do
           before do
             stub_licensed_features(custom_roles: false)

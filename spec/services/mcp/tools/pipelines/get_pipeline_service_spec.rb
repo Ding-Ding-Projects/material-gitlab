@@ -27,7 +27,9 @@ RSpec.describe Mcp::Tools::Pipelines::GetPipelineService, feature_category: :mcp
     end
 
     it 'is read-only' do
-      expect(described_class.version_metadata('0.1.0')[:annotations]).to eq({ readOnlyHint: true })
+      expect(described_class.version_metadata('0.1.0')[:annotations]).to eq(
+        { title: 'Get pipeline', readOnlyHint: true, idempotentHint: true, openWorldHint: false }
+      )
     end
   end
 
@@ -47,10 +49,10 @@ RSpec.describe Mcp::Tools::Pipelines::GetPipelineService, feature_category: :mcp
           include: {
             type: 'array',
             description: 'Facet to include alongside the pipeline, one per call: jobs, downstream_pipelines, ' \
-              'or bridge_jobs.',
+              'bridge_jobs, or artifacts.',
             items: {
               type: 'string',
-              enum: %w[jobs downstream_pipelines bridge_jobs]
+              enum: %w[jobs downstream_pipelines bridge_jobs artifacts]
             },
             maxItems: 1
           },
@@ -64,12 +66,13 @@ RSpec.describe Mcp::Tools::Pipelines::GetPipelineService, feature_category: :mcp
             type: 'integer',
             minimum: 1,
             maximum: 100,
-            description: 'Number of items to return for the selected include facet. Default is 20, max 100.'
+            description: 'Number of items for the selected include facet to return after the cursor ' \
+              '(forward pagination). Max 100.'
           },
           after: {
             type: 'string',
-            description: 'Cursor for forward pagination of the selected include facet. ' \
-              "Use the previous response's page_info.end_cursor."
+            description: 'Cursor for forward pagination of items for the selected include facet. ' \
+              'Use page_info.end_cursor from a previous response.'
           }
         },
         required: %w[id pipeline_id]
@@ -78,7 +81,7 @@ RSpec.describe Mcp::Tools::Pipelines::GetPipelineService, feature_category: :mcp
   end
 
   describe '#execute' do
-    let(:request) { instance_double(ActionDispatch::Request) }
+    let(:request) { Grape::Request.new(Rack::MockRequest.env_for('/api/v4/mcp')) }
     let(:params) { { arguments: { id: project.full_path, pipeline_id: pipeline.id } } }
 
     it 'retrieves the base pipeline metadata', :aggregate_failures do
@@ -86,13 +89,25 @@ RSpec.describe Mcp::Tools::Pipelines::GetPipelineService, feature_category: :mcp
 
       expect(result[:isError]).to be(false)
       expect(result[:structuredContent]).to include(id: pipeline.id, status: 'success')
+      expect(result[:structuredContent]).not_to have_key(:poll_after_seconds)
+    end
+
+    it 'includes poll_after_seconds when pipeline is active', :aggregate_failures do
+      running_pipeline = create(:ci_pipeline, project: project, status: :running)
+      args = { id: project.full_path, pipeline_id: running_pipeline.id }
+      result = service.execute(request: request, params: { arguments: args })
+
+      expect(result[:isError]).to be(false)
+      expect(result[:structuredContent][:poll_after_seconds]).to eq(30)
     end
 
     it 'instantiates the tool with the resolved version and arguments' do
       expect(Mcp::Tools::Pipelines::GetPipelineTool).to receive(:new).with(
         current_user: user,
         params: params[:arguments],
-        version: '0.1.0'
+        version: '0.1.0',
+        access_token: nil,
+        request: request
       ).and_call_original
 
       service.execute(request: request, params: params)
@@ -129,6 +144,14 @@ RSpec.describe Mcp::Tools::Pipelines::GetPipelineService, feature_category: :mcp
         expect(result[:isError]).to be(true)
         expect(result[:content].first[:text]).to include('current_user is not set')
       end
+    end
+  end
+
+  describe '#governed_containers' do
+    it 'governs by the project named with id' do
+      arguments = { id: project.full_path, pipeline_id: pipeline.id }.with_indifferent_access
+
+      expect(service.governed_containers(arguments).containers).to contain_exactly(project)
     end
   end
 end

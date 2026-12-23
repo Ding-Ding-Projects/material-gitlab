@@ -32,20 +32,20 @@ RSpec.describe 'Projects > Activity > User sees design comment', :js, feature_ca
   it 'shows the design comment action in the activity page' do
     visit activity_project_path(project)
 
-    expect(page).to have_content(design_activity)
+    expect(page).to have_text(design_activity)
   end
 
   it 'allows to filter out the design event with the "event_filter=issue" URL param', :aggregate_failures do
     visit activity_project_path(project, event_filter: EventFilter::ISSUE)
 
-    expect(page).not_to have_content(design_activity)
-    expect(page).to have_content(issue_activity)
+    expect(page).to have_no_text(design_activity)
+    expect(page).to have_text(issue_activity)
   end
 
   it 'allows to filter in the event with the "event_filter=comments" URL param', :aggregate_failures do
     visit activity_project_path(project, event_filter: EventFilter::COMMENTS)
 
-    expect(page).to have_content(design_activity)
-    expect(page).not_to have_content(issue_activity)
+    expect(page).to have_text(design_activity)
+    expect(page).to have_no_text(issue_activity)
   end
 end

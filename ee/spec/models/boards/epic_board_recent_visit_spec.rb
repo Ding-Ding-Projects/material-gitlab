@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Boards::EpicBoardRecentVisit do
+RSpec.describe Boards::EpicBoardRecentVisit, feature_category: :planning_views do
   let_it_be(:board_parent) { create(:group) }
   let_it_be(:board) { create(:epic_board, group: board_parent) }
 

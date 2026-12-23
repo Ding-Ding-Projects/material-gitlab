@@ -38,100 +38,130 @@ RSpec.describe Security::TokenRevocationService, '#execute', feature_category: :
   end
 
   context 'when revoking a glpat token' do
+    using RSpec::Parameterized::TableSyntax
+
     let_it_be_with_reload(:glpat_token) { create(:personal_access_token) }
     let_it_be_with_reload(:vulnerability) { create(:vulnerability, project: project) }
 
-    let(:revocable_keys) do
-      [
-        {
-          type: 'gitleaks_rule_id_gitlab_personal_access_token',
-          token: glpat_token.token,
-          location: 'https://example.com/some-repo/blob/abcdefghijklmnop/compromisedfile1.java#L21',
-          vulnerability: vulnerability
-        },
-        {
-          type: 'gitleaks_rule_id_gitlab_personal_access_token',
-          token: glpat_token.token,
-          location: 'https://example.com/some-repo/blob/abcdefghijklmnop/compromisedfile1.java#L41',
-          vulnerability: vulnerability
-        }
-      ]
+    it 'asserts every revocable key type' do
+      expect(Security::GLPAT_KEY_TYPES).to match_array(
+        %w[
+          gitleaks_rule_id_gitlab_personal_access_token
+          gitleaks_rule_id_gitlab_personal_access_token_routable
+          gitleaks_rule_id_gitlab_personal_access_token_routable_versioned
+          gitlab_secret_scanner_rule_id_gitlab_personal_access_token
+          gitlab_secret_scanner_rule_id_gitlab_personal_access_token_routable
+          gitlab_secret_scanner_rule_id_gitlab_personal_access_token_routable_versioned
+        ]
+      )
     end
 
-    it_behaves_like 'internal event tracking' do
-      let(:event) { 'revoke_leaked_token_after_vulnerability_report_is_ingested' }
-      let(:category) { described_class.name }
-      let(:additional_properties) { { label: 'gitleaks_rule_id_gitlab_personal_access_token' } }
+    # A GSS finding carries both identifier types, so one rule can arrive under either prefix. The
+    # stored token format does not matter: lookup is by digest, so only the rule id decides routing.
+    where(:identifier_type, :rule_id) do
+      'gitleaks_rule_id'              | 'gitlab_personal_access_token'
+      'gitleaks_rule_id'              | 'gitlab_personal_access_token_routable'
+      'gitleaks_rule_id'              | 'gitlab_personal_access_token_routable_versioned'
+      'gitlab_secret_scanner_rule_id' | 'gitlab_personal_access_token'
+      'gitlab_secret_scanner_rule_id' | 'gitlab_personal_access_token_routable'
+      'gitlab_secret_scanner_rule_id' | 'gitlab_personal_access_token_routable_versioned'
     end
 
-    it 'returns success' do
-      expect(PersonalAccessTokens::RevokeService).to receive(:new).once.and_call_original
+    with_them do
+      let(:glpat_key_type) { "#{identifier_type}_#{rule_id}" }
 
-      audit_context = {
-        name: 'personal_access_token_revoked',
-        author: Users::Internal.in_organization(project.organization).security_bot,
-        scope: Users::Internal.in_organization(project.organization).security_bot,
-        target: glpat_token.user,
-        message: "Revoked personal access token with id #{glpat_token.id}",
-        additional_details: {
-          revocation_source: :secret_detection
-        }
-      }
-
-      expect(::Gitlab::Audit::Auditor).to receive(:audit).with(audit_context).and_call_original
-
-      expect(SystemNoteService)
-        .to receive(:change_vulnerability_state)
-        .with(
-          vulnerability,
-          Users::Internal.in_organization(project.organization).security_bot,
-          s_("TokenRevocation|This personal access token has been automatically revoked on detection. " \
-             "Consider investigating and rotating before marking this vulnerability as resolved.")
-        )
-
-      expect(subject[:status]).to be(:success)
-    end
-
-    context 'when PersonalAccessTokens::RevokeService returns error' do
-      before do
-        allow_next_instance_of(PersonalAccessTokens::RevokeService) do |service|
-          allow(service).to receive(:execute).and_return({ status: :error, message: 'Failed to revoke token' })
-        end
-      end
-
-      it 'fires internal tracking events' do
-        expect { subject }.to trigger_internal_events(
-          'leaked_token_unable_to_be_revoked_after_vulnerability_report_is_ingested'
-        ).with(
-          project: project,
-          namespace: project.namespace,
-          additional_properties: {
-            label: 'gitleaks_rule_id_gitlab_personal_access_token',
-            property: described_class::ERROR
+      let(:revocable_keys) do
+        [
+          {
+            type: glpat_key_type,
+            token: glpat_token.token,
+            location: 'https://example.com/some-repo/blob/abcdefghijklmnop/compromisedfile1.java#L21',
+            vulnerability: vulnerability
+          },
+          {
+            type: glpat_key_type,
+            token: glpat_token.token,
+            location: 'https://example.com/some-repo/blob/abcdefghijklmnop/compromisedfile1.java#L41',
+            vulnerability: vulnerability
           }
-        ).and increment_usage_metrics(
-          'counts.count_total_leaked_tokens_unable_to_be_revoked_due_to_error'
-        )
-      end
-    end
-
-    context 'when vulnerability is missing' do
-      before do
-        revocable_keys.each do |key|
-          key.delete(:vulnerability)
-        end
-      end
-
-      it 'does not call `SystemNoteService`' do
-        expect(SystemNoteService).not_to receive(:change_vulnerability_state)
-
-        subject
+        ]
       end
 
       it_behaves_like 'internal event tracking' do
         let(:event) { 'revoke_leaked_token_after_vulnerability_report_is_ingested' }
         let(:category) { described_class.name }
-        let(:additional_properties) { { label: 'gitleaks_rule_id_gitlab_personal_access_token' } }
+        let(:additional_properties) { { label: glpat_key_type } }
+      end
+
+      it 'returns success' do
+        expect(PersonalAccessTokens::RevokeService).to receive(:new).once.and_call_original
+
+        audit_context = {
+          name: 'personal_access_token_revoked',
+          author: Users::Internal.in_organization(project.organization).security_bot,
+          scope: Users::Internal.in_organization(project.organization).security_bot,
+          target: glpat_token.user,
+          message: "Revoked personal access token with id #{glpat_token.id}",
+          additional_details: {
+            revocation_source: :secret_detection
+          }
+        }
+
+        expect(::Gitlab::Audit::Auditor).to receive(:audit).with(audit_context).and_call_original
+
+        expect(SystemNoteService)
+          .to receive(:change_vulnerability_state)
+          .with(
+            vulnerability,
+            Users::Internal.in_organization(project.organization).security_bot,
+            s_("TokenRevocation|This personal access token has been automatically revoked on detection. " \
+               "Consider investigating and rotating before marking this vulnerability as resolved.")
+          )
+
+        expect(subject[:status]).to be(:success)
+      end
+
+      context 'when PersonalAccessTokens::RevokeService returns error' do
+        before do
+          allow_next_instance_of(PersonalAccessTokens::RevokeService) do |service|
+            allow(service).to receive(:execute).and_return({ status: :error, message: 'Failed to revoke token' })
+          end
+        end
+
+        it 'fires internal tracking events' do
+          expect { subject }.to trigger_internal_events(
+            'leaked_token_unable_to_be_revoked_after_vulnerability_report_is_ingested'
+          ).with(
+            project: project,
+            namespace: project.namespace,
+            additional_properties: {
+              label: glpat_key_type,
+              property: described_class::ERROR
+            }
+          ).and increment_usage_metrics(
+            'counts.count_total_leaked_tokens_unable_to_be_revoked_due_to_error'
+          )
+        end
+      end
+
+      context 'when vulnerability is missing' do
+        before do
+          revocable_keys.each do |key|
+            key.delete(:vulnerability)
+          end
+        end
+
+        it 'does not call `SystemNoteService`' do
+          expect(SystemNoteService).not_to receive(:change_vulnerability_state)
+
+          subject
+        end
+
+        it_behaves_like 'internal event tracking' do
+          let(:event) { 'revoke_leaked_token_after_vulnerability_report_is_ingested' }
+          let(:category) { described_class.name }
+          let(:additional_properties) { { label: glpat_key_type } }
+        end
       end
     end
   end

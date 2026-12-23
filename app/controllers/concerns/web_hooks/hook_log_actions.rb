@@ -6,6 +6,8 @@ module WebHooks
     include HookExecutionNotice
 
     included do
+      before_action :authorize_read_hook_event!, only: :show
+      before_action :authorize_resend_hook_event!, only: :retry
       before_action :hook, only: [:show, :retry]
       before_action :hook_log, only: [:show, :retry]
       before_action :check_resend_rate_limit!, only: :retry
@@ -32,8 +34,16 @@ module WebHooks
 
     private
 
+    def authorize_read_hook_event!
+      render_404 unless can?(current_user, :read_webhook_event, hook_log_container)
+    end
+
+    def authorize_resend_hook_event!
+      render_404 unless can?(current_user, :resend_webhook_event, hook_log_container)
+    end
+
     def hook_log
-      @hook_log ||= hook.web_hook_logs.find(params.permit(:id)[:id])
+      @hook_log ||= hook.web_hook_logs.recent(WebHookLog::MAX_RECENT_DAYS).find(params.permit(:id)[:id])
     end
 
     def execute_hook
@@ -47,7 +57,10 @@ module WebHooks
     end
 
     def check_resend_rate_limit!
-      check_rate_limit!(:web_hook_event_resend, scope: [hook.parent, current_user])
+      check_rate_limit!(
+        :web_hook_event_resend,
+        scope: ::Gitlab::ApplicationRateLimiter.parent_scope(hook.parent).merge(user: current_user)
+      )
     end
   end
 end

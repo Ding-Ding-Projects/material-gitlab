@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Container Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: コンテナイメージの依存プロキシ
 description: アップストリームコンテナイメージからのデータ転送を削減するには、コンテナイメージにGitLab依存プロキシを設定します。
 ---
@@ -62,7 +62,7 @@ CI/CDの場合、依存プロキシはリクエストを受信し、プルスル
 
 GitLabをDockerイメージのソースとして使用できます。
 
-前提要件:
+前提条件:
 
 - イメージは[Docker Hub](https://hub.docker.com/)に保存されている必要があります。
 
@@ -256,7 +256,7 @@ Docker Hubでの認証には、次のものを使用できます:
 docker pull gitlab.example.com/groupname/dependency_proxy/containers/alpine:latest
 ```
 
-認証が成功すると、[Docker Hub使用状況ダッシュボード](https://hub.docker.com/usage/pulls)にアクティビティーが表示されます。
+認証が成功すると、[Docker Hub使用状況ダッシュボード](https://hub.docker.com/usage/pulls)にアクティビティが表示されます。
 
 ### Dockerイメージを依存プロキシキャッシュに保存する {#store-a-docker-image-in-dependency-proxy-cache}
 

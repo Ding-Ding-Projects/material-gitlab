@@ -98,7 +98,7 @@ RSpec.describe Gitlab::ImportExport::FileImporter, feature_category: :importers 
 
     context 'and the archive file is not provided' do
       it 'copies the archive to the provided temp dir' do
-        expected_destination_regex = %r{\A#{tmpdir}/[\w\-]+_export\.tar\.gz\z}
+        expected_destination_regex = %r{\A#{tmpdir}/[\w-]+_export\.tar\.gz\z}
 
         expect_next(described_class)
           .to receive(:download_or_copy_upload)
@@ -258,7 +258,7 @@ RSpec.describe Gitlab::ImportExport::FileImporter, feature_category: :importers 
     it 'returns false and sets an error on shared' do
       result = import
 
-      expect(result).to eq(false)
+      expect(result).to be(false)
       expect(shared.errors.join).to eq('foo')
     end
 
@@ -272,7 +272,7 @@ RSpec.describe Gitlab::ImportExport::FileImporter, feature_category: :importers 
       it 'returns false and sets an error on shared' do
         result = import
 
-        expect(result).to eq(false)
+        expect(result).to be(false)
         expect(shared.errors.join).to eq('File shares hard link')
       end
 
@@ -311,7 +311,7 @@ RSpec.describe Gitlab::ImportExport::FileImporter, feature_category: :importers 
     it 'returns false and sets an error on shared' do
       result = file_importer.import
 
-      expect(result).to eq(false)
+      expect(result).to be(false)
       expect(shared.errors.join).to eq('Decompressed archive size validation failed.')
     end
   end

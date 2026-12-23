@@ -7,6 +7,8 @@ module Types
     class DiffPositionType < BaseObject
       graphql_name 'DiffPosition'
 
+      authorize_granular_token parent_authorizes: :read_note
+
       field :diff_refs,
         Types::DiffRefsType,
         null: false,

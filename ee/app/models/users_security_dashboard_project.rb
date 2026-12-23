@@ -19,7 +19,7 @@ class UsersSecurityDashboardProject < ApplicationRecord
 
   def per_user_projects_limit
     if self.class.where(user: user).count >= SECURITY_DASHBOARD_PROJECTS_LIMIT
-      errors.add(:project, _('limit of %{project_limit} reached') % { project_limit: SECURITY_DASHBOARD_PROJECTS_LIMIT })
+      errors.add(:project, format(_('limit of %{project_limit} reached'), project_limit: SECURITY_DASHBOARD_PROJECTS_LIMIT))
     end
   end
 end

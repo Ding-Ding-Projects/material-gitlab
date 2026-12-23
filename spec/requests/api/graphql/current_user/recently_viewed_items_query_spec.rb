@@ -8,7 +8,7 @@ RSpec.describe 'Query current user recently viewed items', feature_category: :us
   let_it_be(:current_user) { create(:user) }
   let_it_be(:project) { create(:project, :wiki_repo, developers: current_user) }
   let_it_be(:work_item) { create(:work_item, project: project) }
-  let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+  let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
   let_it_be(:wiki_page_meta) { create(:wiki_page_meta, project: project) }
 
   # Selecting `__typename` (plus inline fragments) forces the schema to resolve each

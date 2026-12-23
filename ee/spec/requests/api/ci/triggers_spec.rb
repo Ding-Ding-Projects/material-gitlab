@@ -18,8 +18,10 @@ RSpec.describe API::Ci::Triggers, feature_category: :pipeline_composition do
       let(:other_job) { create(:ci_build, :running, user: other_user, project: other_project) }
       let(:params) { { ref: 'refs/heads/other-branch' } }
 
+      let(:job_token) { other_job.token }
+
       subject do
-        post api("/projects/#{project.id}/ref/master/trigger/pipeline?token=#{other_job.token}"), params: params
+        post api("/projects/#{project.id}/ref/master/trigger/pipeline?token=#{job_token}"), params: params
       end
 
       before do
@@ -47,10 +49,10 @@ RSpec.describe API::Ci::Triggers, feature_category: :pipeline_composition do
       end
 
       context 'for related user' do
-        let(:other_user) { create(:user) }
+        let_it_be_with_reload(:other_user) { create(:user) }
 
         context 'with reporter permissions' do
-          before do
+          before_all do
             project.add_reporter(other_user)
           end
 
@@ -63,7 +65,7 @@ RSpec.describe API::Ci::Triggers, feature_category: :pipeline_composition do
         end
 
         context 'with developer permissions' do
-          before do
+          before_all do
             project.add_developer(other_user)
           end
 
@@ -97,6 +99,8 @@ RSpec.describe API::Ci::Triggers, feature_category: :pipeline_composition do
           end
 
           context 'when build is complete' do
+            let!(:job_token) { other_job.token }
+
             before do
               other_job.success
             end

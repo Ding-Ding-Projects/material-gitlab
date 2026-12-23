@@ -10,7 +10,7 @@ import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { stubComponent } from 'helpers/stub_component';
 import ExclusionFormDrawer from 'ee/security_configuration/secret_detection/components/exclusion_form_drawer.vue';
-import { DRAWER_MODES } from 'ee/security_configuration/secret_detection//constants';
+import { DRAWER_MODES } from 'ee/security_configuration/secret_detection/constants';
 import { projectSecurityExclusions } from '../mock_data';
 
 Vue.use(VueApollo);
@@ -68,21 +68,29 @@ describe('App', () => {
     expect(wrapper.exists()).toBe(true);
   });
 
-  it('displays loading icon when data is being fetched', async () => {
-    createComponent();
-    expect(findLoadingIcon().exists()).toBe(true);
+  describe('when data is being fetched', () => {
+    it('displays loading icon', async () => {
+      createComponent();
 
-    await waitForPromises();
+      expect(findLoadingIcon().exists()).toBe(true);
 
-    expect(findLoadingIcon().exists()).toBe(false);
+      await waitForPromises();
+
+      expect(findLoadingIcon().exists()).toBe(false);
+    });
   });
 
-  it('displays empty state when there are no security exclusions', async () => {
-    createComponent({
-      resolver: jest.fn().mockResolvedValue(mockEmptyExclusionListResolver),
+  describe('when there are no security exclusions', () => {
+    beforeEach(async () => {
+      createComponent({
+        resolver: jest.fn().mockResolvedValue(mockEmptyExclusionListResolver),
+      });
+      await waitForPromises();
     });
-    await waitForPromises();
-    expect(wrapper.findComponent(EmptyState).exists()).toBe(true);
+
+    it('displays empty state', () => {
+      expect(wrapper.findComponent(EmptyState).exists()).toBe(true);
+    });
   });
 
   it('loads the exclusion drawer component', () => {

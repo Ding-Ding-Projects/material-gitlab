@@ -14,6 +14,7 @@ export class InfiniteScroller {
   #observer = null;
   #controller = null;
   #debouncedIntersectionHandler = null;
+  #failed = false;
 
   constructor({ fetchNextPage, root, limit, startingOffset = 0 }) {
     this.#fetchNextPage = fetchNextPage;
@@ -33,12 +34,21 @@ export class InfiniteScroller {
   destroy() {
     this.#debouncedIntersectionHandler.cancel();
     if (this.#controller) this.#controller.abort();
-    if (this.#observer) this.#observer.disconnect();
+    if (this.#observer) {
+      this.#observer.disconnect();
+      this.#observer = null;
+    }
   }
 
   setLoadingVisibility(visible) {
     const el = this.#root.querySelector('.js-infinite-scrolling-loading');
     el.style.visibility = visible ? '' : 'hidden';
+  }
+
+  async retry() {
+    if (!this.#failed || !this.#observer) return false;
+    this.#failed = false;
+    return this.#retryLoadNextPage();
   }
 
   #insertPage(html, isEmptyPage) {
@@ -53,15 +63,28 @@ export class InfiniteScroller {
   async #loadNextPage() {
     if (this.#controller) this.#controller.abort();
     this.setLoadingVisibility(true);
-    this.#controller = new AbortController();
-    const result = await this.#fetchNextPage(this.#offset, this.#controller.signal);
-    this.#controller = null;
-    if (!result) return false;
+    const controller = new AbortController();
+    this.#controller = controller;
+    let result;
+    let isCurrentRequest = false;
+    try {
+      result = await this.#fetchNextPage(this.#offset, controller.signal);
+    } catch {
+      if (this.#controller === controller && this.#observer) {
+        this.setLoadingVisibility(false);
+        this.#failed = true;
+      }
+      return false;
+    } finally {
+      isCurrentRequest = this.#controller === controller;
+      if (isCurrentRequest) this.#controller = null;
+    }
+    if (!isCurrentRequest || !this.#observer || !result) return false;
     const { html, count } = result;
     this.#insertPage(html, count === 0);
     if (count !== this.#limit) {
       this.setLoadingVisibility(false);
-      this.#observer.disconnect();
+      this.#observer?.disconnect();
       return false;
     }
     this.#offset += count;
@@ -72,14 +95,20 @@ export class InfiniteScroller {
     return this.#root.querySelector('.js-infinite-scrolling-page-end');
   }
 
+  async #retryLoadNextPage() {
+    const loadNext = await this.#loadNextPage();
+    if (loadNext) this.#observer?.observe(this.#getObservedElement());
+    return loadNext;
+  }
+
   async #handleIntersection([entry]) {
-    if (!entry.isIntersecting) return;
+    if (!entry.isIntersecting || this.#failed) return;
     // we need to unobserve and observe again because
     // if the inserted content didn't move the observed element outside the viewport
     // then IntersectionObserver won't be triggered
     // so we trigger this manually
     this.#observer.unobserve(this.#getObservedElement());
     const loadNext = await this.#loadNextPage();
-    if (loadNext) this.#observer.observe(this.#getObservedElement());
+    if (loadNext) this.#observer?.observe(this.#getObservedElement());
   }
 }

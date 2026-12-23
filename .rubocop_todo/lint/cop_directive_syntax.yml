@@ -1,0 +1,13 @@
+---
+# Cop supports --autocorrect.
+Lint/CopDirectiveSyntax:
+  Exclude:
+    - 'app/graphql/types/ci/inputs/field_type.rb'
+    - 'ee/app/services/merge_requests/v2_approval_rules/params_filtering_service.rb'
+    - 'lib/authn/token_field/base.rb'
+    - 'lib/authn/token_field/digest.rb'
+    - 'lib/authn/token_field/encryption_helper.rb'
+    - 'lib/click_house/errors/disabled_error.rb'
+    - 'lib/gitlab/ci/build/releaser.rb'
+    - 'lib/gitlab/usage_data.rb'
+    - 'scripts/cells/application-settings-analysis.rb'

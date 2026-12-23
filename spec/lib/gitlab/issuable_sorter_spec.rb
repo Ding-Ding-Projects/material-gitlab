@@ -85,7 +85,7 @@ RSpec.describe Gitlab::IssuableSorter do
     end
 
     it 'sorts references by project and then by a given key' do
-      expect(subject.sort(project1, unsorted)).to eq(sorted)
+      expect(described_class.sort(project1, unsorted)).to eq(sorted)
     end
   end
 end

@@ -42,10 +42,8 @@ describe('Branches Sort Dropdown', () => {
       expect(searchBox.find('input').attributes('placeholder')).toBe('Filter by branch name');
     });
 
-    it('should not have a branches dropdown when in overview mode', () => {
-      const branchesDropdown = findBranchesDropdown();
-
-      expect(branchesDropdown.exists()).toBe(false);
+    it('should not have a branches dropdown', () => {
+      expect(findBranchesDropdown().exists()).toBe(false);
     });
   });
 
@@ -145,10 +143,14 @@ describe('Branches Sort Dropdown', () => {
         wrapper = createWrapper();
       });
 
-      it('does not navigate when clear is emitted', () => {
-        findSearchBox().vm.$emit('clear');
+      describe('when clear is emitted', () => {
+        beforeEach(() => {
+          findSearchBox().vm.$emit('clear');
+        });
 
-        expect(urlUtils.visitUrl).not.toHaveBeenCalled();
+        it('does not navigate', () => {
+          expect(urlUtils.visitUrl).not.toHaveBeenCalled();
+        });
       });
     });
   });

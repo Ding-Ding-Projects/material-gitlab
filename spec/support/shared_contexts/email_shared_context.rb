@@ -22,14 +22,6 @@ def email_fixture(path)
   fixture_file(path).gsub('project_id', project.project_id.to_s)
 end
 
-def service_desk_fixture(path, slug: nil, key: 'mykey')
-  slug ||= project.full_path_slug.to_s
-  fixture_file(path)
-    .gsub('project_slug', slug)
-    .gsub('project_key', key)
-    .gsub('project_id', project.project_id.to_s)
-end
-
 RSpec.shared_examples 'reply processing shared examples' do
   context 'when the user could not be found' do
     before do
@@ -69,6 +61,41 @@ RSpec.shared_examples 'an incoming email handler that logs its execution' do
         }.merge(expected_additional_log_data.stringify_keys)
       )
     )
+  end
+end
+
+# Requires `receiver`, `project`, `noteable`, `rate_limited_author` and `rate_limited_external_author`.
+RSpec.shared_examples 'an incoming email handler that rate limits note creation' do
+  let(:rate_limiter) { instance_double(Notes::CreateRateLimiter, throttled?: throttled) }
+
+  before do
+    allow(Notes::CreateRateLimiter).to receive(:new)
+      .with(author: rate_limited_author, project: project, external_author: rate_limited_external_author)
+      .and_return(rate_limiter)
+  end
+
+  context 'when under the note creation rate limit' do
+    let(:throttled) { false }
+
+    it 'creates the note' do
+      expect { receiver.execute }.to change { noteable.notes.count }.by(1)
+    end
+  end
+
+  context 'when over the note creation rate limit' do
+    let(:throttled) { true }
+
+    it 'raises RateLimitedError without creating a note' do
+      expect { receiver.execute }
+        .to raise_error(Gitlab::Email::RateLimitedError)
+        .and not_change { noteable.notes.count }
+    end
+
+    it 'does not upload attachments' do
+      expect(Gitlab::Email::AttachmentUploader).not_to receive(:new)
+
+      expect { receiver.execute }.to raise_error(Gitlab::Email::RateLimitedError)
+    end
   end
 end
 

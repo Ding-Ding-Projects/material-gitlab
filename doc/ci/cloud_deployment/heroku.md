@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Deploy a GitLab project to Heroku by using GitLab CI/CD.
 title: Use GitLab CI/CD to deploy to Heroku
 ---
@@ -24,7 +24,7 @@ You can deploy an application to Heroku by using GitLab CI/CD.
 
 1. In Heroku:
    1. Create an application and copy the application name.
-   1. Browse to **Account Settings** and copy the API key.
+   1. Browse to {{< external-ui text="Account Settings" >}} and copy the API key.
 1. In your GitLab project, create two [variables](../variables/_index.md):
    - `HEROKU_APP_NAME` for the application name.
    - `HEROKU_PRODUCTION_KEY` for the API key

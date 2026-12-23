@@ -99,6 +99,7 @@ module QA
             include QA::Scenario::Actable
 
             WAIT_FOR_SERVICES_SECS = 120
+            TryForExceeded = Class.new(StandardError)
 
             def initialize
               @address = QA::Runtime::Scenario.geo_secondary_address
@@ -167,8 +168,6 @@ module QA
             end
 
             private
-
-            TryForExceeded = Class.new(StandardError)
 
             def try_for(secs)
               start = Time.new

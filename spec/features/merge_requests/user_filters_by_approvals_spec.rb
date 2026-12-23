@@ -20,7 +20,7 @@ RSpec.describe 'Merge Requests > User filters', :js, feature_category: :code_rev
     visit project_merge_requests_path(project)
   end
 
-  context 'by "approved by"' do
+  context 'when filtering by "approved by"' do
     let_it_be(:merge_request) { create(:merge_request, title: 'Bugfix3', source_project: project, source_branch: 'bugfix3') }
 
     let_it_be(:merge_request_with_first_user_approval) do
@@ -38,49 +38,49 @@ RSpec.describe 'Merge Requests > User filters', :js, feature_category: :code_rev
       end
     end
 
-    context 'filtering by approved by:none' do
+    context 'when filtering by approved by:none' do
       it 'applies the filter' do
         select_tokens 'Approved by', '=', 'None', submit: true
 
         expect(page).to have_issuable_counts(open: 1, closed: 0, all: 1)
 
-        expect(page).not_to have_content 'Bugfix5'
-        expect(page).not_to have_content 'Bugfix6'
+        expect(page).to have_no_content 'Bugfix5'
+        expect(page).to have_no_content 'Bugfix6'
         expect(page).to have_content 'Bugfix3'
       end
     end
 
-    context 'filtering by approved by:any' do
+    context 'when filtering by approved by:any' do
       it 'applies the filter' do
         select_tokens 'Approved by', '=', 'Any', submit: true
 
         expect(page).to have_issuable_counts(open: 2, closed: 0, all: 2)
 
         expect(page).to have_content 'Bugfix5'
-        expect(page).not_to have_content 'Bugfix3'
+        expect(page).to have_no_content 'Bugfix3'
       end
     end
 
-    context 'filtering by approved by:@username' do
+    context 'when filtering by approved by:@username' do
       it 'applies the filter' do
         select_tokens 'Approved by', '=', first_user.username, submit: true
 
         expect(page).to have_issuable_counts(open: 1, closed: 0, all: 1)
 
         expect(page).to have_content 'Bugfix5'
-        expect(page).not_to have_content 'Bugfix3'
+        expect(page).to have_no_content 'Bugfix3'
       end
     end
 
-    context 'filtering by an approver from a group' do
+    context 'when filtering by an approver from a group' do
       it 'applies the filter' do
         select_tokens 'Approved by', '=', group_user.username, submit: true
 
         expect(page).to have_issuable_counts(open: 1, closed: 0, all: 1)
 
         expect(page).to have_content 'Bugfix6'
-        expect(page).not_to have_content 'Bugfix5'
-        expect(page).not_to have_content 'Bugfix3'
+        expect(page).to have_no_content 'Bugfix5'
+        expect(page).to have_no_content 'Bugfix3'
       end
     end
   end

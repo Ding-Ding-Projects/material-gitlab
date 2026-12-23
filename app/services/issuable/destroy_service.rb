@@ -2,11 +2,16 @@
 
 module Issuable
   class DestroyService < IssuableBaseService
+    include Gitlab::HandlesRemovalOf
+
+    # Deleted by EE. Without EE the table stays empty.
+    handles_removal_of :merge_request_code_owner_rule_syncs, by: :delete_code_owner_rule_sync
+
     BATCH_SIZE = 100
 
     # TODO: this is to be removed once we get to rename the IssuableBaseService project param to container
     def initialize(container:, current_user: nil, params: {})
-      super(container: container, current_user: current_user, params: params)
+      super
     end
 
     def execute(issuable)
@@ -20,6 +25,8 @@ module Issuable
 
       before_destroy(issuable)
       destroy_ci_records(issuable)
+      # Read as late as possible to narrow the window for diffs a push creates meanwhile.
+      @external_diff_attributes = collect_external_diff_attributes(issuable)
       after_destroy(issuable) if issuable.destroy
     end
 
@@ -35,15 +42,46 @@ module Issuable
       end
     end
 
+    # @note The foreign key cascade deletes the diff rows but not their files.
+    def collect_external_diff_attributes(issuable)
+      return unless issuable.is_a?(MergeRequest)
+      return unless Feature.enabled?(:destroy_external_diffs_on_delete, issuable.target_project)
+
+      ::MergeRequestDiff.pluck_external_diff_attributes([issuable.id])
+    end
+
     def after_destroy(issuable)
       delete_associated_records(issuable)
       issuable.invalidate_project_counter_caches
+      invalidate_milestone_counter_caches(issuable)
       @assignees_before_destroy.each(&:invalidate_cache_counts)
+    end
+
+    def invalidate_milestone_counter_caches(issuable)
+      milestone = issuable.milestone
+      return unless milestone
+
+      case issuable
+      when Issue
+        ::Milestones::IssuesCountService.new(milestone).delete_cache
+        ::Milestones::ClosedIssuesCountService.new(milestone).delete_cache
+      when MergeRequest
+        ::Milestones::MergeRequestsCountService.new(milestone).delete_cache
+      end
     end
 
     def delete_associated_records(issuable)
       delete_todos(issuable)
       delete_label_links(issuable)
+      delete_external_diff_files(issuable)
+    end
+
+    def delete_external_diff_files(issuable)
+      return if @external_diff_attributes.blank?
+
+      # The block runs via `instance_eval` on the issuable, so it can't read the service's instance variables.
+      external_diff_attributes = @external_diff_attributes
+      issuable.run_after_commit_or_now { ::MergeRequests::DeleteExternalDiffFilesWorker.enqueue(external_diff_attributes) }
     end
 
     def delete_todos(issuable)

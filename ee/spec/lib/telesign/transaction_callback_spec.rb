@@ -123,7 +123,11 @@ RSpec.describe Telesign::TransactionCallback, feature_category: :instance_resili
         category: 'IdentityVerification::Phone',
         action: 'telesign_sms_delivery_success',
         user: phone_number_validation.user,
-        extra: { country_code: phone_number_validation.country, status: status }
+        extra: {
+          country_code: phone_number_validation.country,
+          international_dial_code: phone_number_validation.international_dial_code,
+          status: status
+        }
       )
     end
 
@@ -145,7 +149,11 @@ RSpec.describe Telesign::TransactionCallback, feature_category: :instance_resili
           category: 'IdentityVerification::Phone',
           action: 'telesign_sms_delivery_failed',
           user: phone_number_validation.user,
-          extra: { country_code: phone_number_validation.country, status: status }
+          extra: {
+            country_code: phone_number_validation.country,
+            international_dial_code: phone_number_validation.international_dial_code,
+            status: status
+          }
         )
       end
     end

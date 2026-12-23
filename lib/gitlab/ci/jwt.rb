@@ -5,9 +5,17 @@ module Gitlab
     class Jwt < JwtBase
       NOT_BEFORE_TIME = 5
       DEFAULT_EXPIRE_TIME = 60 * 5
+      FIRST_GROUP_PATHS_LIMIT = 200
 
       def self.for_build(build)
-        self.new(build, ttl: build.timeout_value).encoded
+        new(build, ttl: build.timeout_value).encoded
+      end
+
+      # Source project of a merge request pipeline,
+      # or else project where the pipeline is running.
+      def self.source_project_for(build)
+        pipeline = build.pipeline
+        pipeline.merge_request_from_forked_project? ? pipeline.merge_request.source_project : build.project
       end
 
       def initialize(build, ttl:)
@@ -38,7 +46,7 @@ module Gitlab
       end
 
       def predefined_claims
-        project_claims.merge(job_project_claims).merge(ci_claims)
+        project_claims.merge(job_project_claims).merge(source_project_claims).merge(ci_claims)
       end
 
       # Claims for the source project of a merge request pipeline,
@@ -58,6 +66,14 @@ module Gitlab
          .project_claims(key_prefix: 'job_')
       end
 
+      # Claims related to the source project of a merge request pipeline,
+      # or else the project where the pipeline is running.
+      def source_project_claims
+        ::JSONWebToken::UserProjectTokenClaims
+         .new(project: source_project, user: user)
+         .project_claims(key_prefix: 'source_')
+      end
+
       def ci_claims
         fields = {
           pipeline_id: pipeline.id.to_s,
@@ -71,7 +87,7 @@ module Gitlab
 
         if Feature.enabled?(:ci_jwt_groups_direct, project, type: :ops) ||
             Feature.enabled?(:ci_jwt_groups_direct, project.root_namespace, type: :ops)
-          direct_groups = user&.first_group_paths
+          direct_groups = first_group_paths if user
           fields[:groups_direct] = direct_groups if direct_groups
         end
 
@@ -87,6 +103,14 @@ module Gitlab
         fields
       end
 
+      def first_group_paths
+        first_groups = user.groups.with_route.order_id_asc.take(FIRST_GROUP_PATHS_LIMIT + 1) # rubocop:disable CodeReuse/ActiveRecord -- single-use bounded query for the groups_direct claim; avoids growing User/Group
+
+        return if first_groups.count > FIRST_GROUP_PATHS_LIMIT
+
+        first_groups.map(&:full_path).sort!
+      end
+
       def ref_type
         ::Ci::BuildRunnerPresenter.new(build).ref_type
       end
@@ -99,10 +123,8 @@ module Gitlab
         false # Overridden in EE
       end
 
-      # Source project of a merge request pipeline,
-      # or else project where the pipeline is running.
       def source_project
-        pipeline.merge_request_from_forked_project? ? pipeline.merge_request.source_project : project
+        self.class.source_project_for(build)
       end
     end
   end

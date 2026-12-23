@@ -7,10 +7,7 @@ module Oauth
     feature_category :system_access
     skip_before_action :authenticate_user!
 
-    MCP_RESOURCE_PATHS = {
-      '/api/v4/mcp' => Gitlab::Auth::MCP_SCOPE,
-      '/api/v4/orbit/mcp' => Gitlab::Auth::MCP_ORBIT_SCOPE
-    }.freeze
+    DEFAULT_MCP_RESOURCE_PATH = '/api/v4/mcp'
 
     def show
       expires_in 24.hours, public: true, must_revalidate: true, 'no-transform': true
@@ -20,20 +17,22 @@ module Oauth
     private
 
     def resource_metadata
-      MCP_RESOURCE_PATHS.each do |path, scope|
+      Gitlab::Auth::MCP_RESOURCE_SCOPES.each do |path, scope|
         return resource_metadata_for(path, scope) if request.path.end_with?(path)
       end
 
-      {
-        resource: MCP_RESOURCE_PATHS.keys.map { |path| Gitlab::Utils.append_path(Gitlab.config.gitlab.url, path) },
-        authorization_servers: [Gitlab.config.gitlab.url],
-        scopes_supported: MCP_RESOURCE_PATHS.values.map(&:to_s)
-      }
+      resource_metadata_for(
+        DEFAULT_MCP_RESOURCE_PATH,
+        Gitlab::Auth::MCP_RESOURCE_SCOPES.fetch(DEFAULT_MCP_RESOURCE_PATH)
+      )
     end
 
+    # scopes_supported and related claims are hard-coded in IAM service:
+    # https://gitlab.com/gitlab-org/auth/iam/-/blob/main/auth/oauth/server/discovery/metadata.go
+    # ensure IAM service is updated when changing these.
     def resource_metadata_for(path, scope)
       {
-        resource: [Gitlab::Utils.append_path(Gitlab.config.gitlab.url, path)],
+        resource: Gitlab::Utils.append_path(Gitlab.config.gitlab.url, path),
         authorization_servers: [Gitlab.config.gitlab.url],
         scopes_supported: [scope.to_s]
       }

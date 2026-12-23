@@ -22,7 +22,7 @@ RSpec.describe 'Projects > Files > User wants to add a .gitignore file', :js, fe
     wait_for_requests
 
     expect(page).to have_css('.gl-new-dropdown-button-text', text: 'Rails')
-    expect(find('.monaco-editor')).to have_content('/.bundle')
-    expect(find('.monaco-editor')).to have_content('config/initializers/secret_token.rb')
+    expect(find('.monaco-editor')).to have_text('/.bundle')
+    expect(find('.monaco-editor')).to have_text('config/initializers/secret_token.rb')
   end
 end

@@ -7,11 +7,11 @@ RSpec.describe Lfs::LocksFinderService, feature_category: :source_code_managemen
   let(:user)    { create(:user) }
   let(:params)  { {} }
 
-  subject { described_class.new(project, user, params) }
+  subject(:service) { described_class.new(project, user, params) }
 
   shared_examples 'no results' do
     it 'returns an empty list' do
-      result = subject.execute
+      result = service.execute
 
       expect(result[:status]).to eq(:success)
       expect(result[:locks]).to be_blank
@@ -22,14 +22,14 @@ RSpec.describe Lfs::LocksFinderService, feature_category: :source_code_managemen
     let!(:lock_1) { create(:lfs_file_lock, project: project) }
     let!(:lock_2) { create(:lfs_file_lock, project: project, path: 'README') }
 
-    context 'find by id' do
+    context 'when finding by id' do
       context 'with results' do
         let(:params) do
           { id: lock_1.id }
         end
 
         it 'returns the record' do
-          result = subject.execute
+          result = service.execute
 
           expect(result[:status]).to eq(:success)
           expect(result[:locks].size).to eq(1)
@@ -46,14 +46,14 @@ RSpec.describe Lfs::LocksFinderService, feature_category: :source_code_managemen
       end
     end
 
-    context 'find by path' do
+    context 'when finding by path' do
       context 'with results' do
         let(:params) do
           { path: lock_1.path }
         end
 
         it 'returns the record' do
-          result = subject.execute
+          result = service.execute
 
           expect(result[:status]).to eq(:success)
           expect(result[:locks].size).to eq(1)
@@ -70,10 +70,10 @@ RSpec.describe Lfs::LocksFinderService, feature_category: :source_code_managemen
       end
     end
 
-    context 'find all' do
+    context 'when finding all locks' do
       context 'with results' do
         it 'returns all the records' do
-          result = subject.execute
+          result = service.execute
 
           expect(result[:status]).to eq(:success)
           expect(result[:locks].size).to eq(2)
@@ -95,7 +95,7 @@ RSpec.describe Lfs::LocksFinderService, feature_category: :source_code_managemen
           allow(instance).to receive(:find_locks).and_raise(StandardError)
         end
 
-        result = subject.execute
+        result = service.execute
 
         expect(result[:status]).to eq(:error)
         expect(result[:locks]).to be_blank

@@ -15,9 +15,67 @@ RSpec.describe Security::SecretDetection::PartnerTokens::BaseClient, feature_cat
   end
 
   describe '#valid_format?' do
-    it 'raises NotImplementedError' do
-      expect { client.valid_format?('test-token') }
-        .to raise_error(NotImplementedError, 'Subclasses must implement valid_format?')
+    it 'accepts anything, since the registry has already routed on the rule id' do
+      expect(client.valid_format?('test-token')).to be(true)
+    end
+  end
+
+  describe '#verifiable?' do
+    using RSpec::Parameterized::TableSyntax
+
+    before do
+      allow(client).to receive(:verify_partner_token)
+    end
+
+    where(:value, :verifiable) do
+      nil       | false
+      ''        | false
+      '   '     | false
+      %("")     | false
+      'token'   | true
+      %("token") | true
+    end
+
+    with_them do
+      it 'answers without calling the vendor', :aggregate_failures do
+        expect(client.verifiable?(value)).to be(verifiable)
+        expect(client).not_to have_received(:verify_partner_token)
+      end
+    end
+
+    it 'is false when the client rejects the format' do
+      allow(client).to receive(:valid_format?).with('token').and_return(false)
+
+      expect(client.verifiable?(%("token"))).to be(false)
+    end
+  end
+
+  describe '#verify_token' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:blank_value) { [nil, '', '   '] }
+
+    with_them do
+      it 'returns unknown without reaching the vendor' do
+        expect(client).not_to receive(:verify_partner_token)
+
+        expect(client.verify_token(blank_value).unknown?).to be(true)
+      end
+    end
+
+    context 'when the rule matched the token with its surrounding quotes' do
+      where(:quoted_value) { [%("token"), %('token'), %("token')] }
+
+      with_them do
+        it 'sends the token without the quotes' do
+          allow(client).to receive(:verify_partner_token)
+            .and_return(described_class::TokenStatus.new(status: :active))
+
+          client.verify_token(quoted_value)
+
+          expect(client).to have_received(:verify_partner_token).with('token')
+        end
+      end
     end
   end
 
@@ -121,6 +179,36 @@ RSpec.describe Security::SecretDetection::PartnerTokens::BaseClient, feature_cat
 
         expect(Integrations::Clients::HTTP).to have_received(:post)
           .with(uri, body: body, headers: headers)
+      end
+    end
+
+    context 'with a request timeout' do
+      let(:client) { described_class.new(request_timeout: 5.seconds) }
+
+      before do
+        allow(Integrations::Clients::HTTP).to receive_messages(get: response, post: response)
+      end
+
+      it 'passes it to GET and POST requests in seconds, without retries', :aggregate_failures do
+        options = { timeout: an_instance_of(Float).and(eq(5.0)), max_retries: 0 }
+
+        client.send(:make_request, uri)
+        client.send(:make_request, uri, method: :post, body: '{}')
+
+        expect(Integrations::Clients::HTTP).to have_received(:get).with(uri, headers: {}, **options)
+        expect(Integrations::Clients::HTTP).to have_received(:post).with(uri, body: '{}', headers: {}, **options)
+      end
+    end
+
+    context 'without a request timeout' do
+      before do
+        allow(Integrations::Clients::HTTP).to receive(:get).and_return(response)
+      end
+
+      it 'leaves the timeout to the Gitlab::HTTP defaults' do
+        make_request
+
+        expect(Integrations::Clients::HTTP).to have_received(:get).with(uri, headers: {})
       end
     end
   end

@@ -25,7 +25,7 @@ RSpec.describe API::Internal::Base, feature_category: :system_access do
       get api("/internal/check"), headers: headers
     end
 
-    it do
+    it 'returns the API version and reports redis as available' do
       expect_any_instance_of(Redis).to receive(:ping).and_return('PONG')
 
       perform_request
@@ -78,7 +78,7 @@ RSpec.describe API::Internal::Base, feature_category: :system_access do
       end
 
       it 'returns 401 when jwt token is not provided, even if plain secret is provided' do
-        perform_request(headers: { API::Helpers::GITLAB_SHARED_SECRET_HEADER => Base64.encode64(secret_token) })
+        perform_request(headers: { 'Gitlab-Shared-Secret' => Base64.encode64(secret_token) })
 
         expect(response).to have_gitlab_http_status(:unauthorized)
       end
@@ -330,7 +330,7 @@ RSpec.describe API::Internal::Base, feature_category: :system_access do
         end
 
         it 'returns a 404 when the container does not support LFS' do
-          snippet = create(:project_snippet)
+          snippet = create(:project_snippet, project: project)
           lfs_auth_user(user.id, snippet)
 
           expect(response).to have_gitlab_http_status(:not_found)
@@ -503,11 +503,29 @@ RSpec.describe API::Internal::Base, feature_category: :system_access do
     shared_examples 'rate limited request' do
       let(:action) { 'git-upload-pack' }
       let(:actor) { key }
+      let(:actor_scope) { actor.is_a?(User) ? { user: actor } : { key: actor } }
+      let(:per_actor_scope) do
+        case actor
+        when User then { user: actor }
+        when DeployKey then { deploy_key: actor }
+        else { user: actor.user }
+        end
+      end
+
       let(:rate_limiter) { double(:rate_limiter, ip: "127.0.0.1", trusted_ip?: false) }
 
-      it 'is throttled by rate limiter' do
-        allow(::Gitlab::ApplicationRateLimiter::LabkitAdapter).to receive(:run!).and_return(false, true)
-        expect(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).with(:gitlab_shell_operation, scope: [action, project.full_path, actor]).twice.and_call_original
+      it 'is throttled by rate limiter', :aggregate_failures do
+        allow(::Gitlab::Auth::IpRateLimiter).to receive(:new).and_return(rate_limiter)
+        allow(::Gitlab::ApplicationRateLimiter::LabkitAdapter).to receive(:run!).and_return(false, false, false, false, true)
+        expect(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:gitlab_shell_operation_per_actor, scope: per_actor_scope)
+          .twice.and_call_original
+        expect(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:gitlab_shell_operation, scope: { action: action, repo_path: project.full_path, **actor_scope })
+          .twice.and_call_original
+        expect(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:gitlab_shell_operation, scope: { action: action, repo_path: project.full_path, ip: rate_limiter.ip })
+          .once.and_call_original
 
         request
 
@@ -518,6 +536,48 @@ RSpec.describe API::Internal::Base, feature_category: :system_access do
         expect(response).to have_gitlab_http_status(:too_many_requests)
 
         expect(json_response['message']['error']).to eq('This endpoint has been requested too many times. Try again later.')
+        expect(response.headers['RateLimit-Name']).to eq('gitlab_shell_operation')
+      end
+
+      it 'is throttled by the per-actor rate limiter before the per-repository checks', :aggregate_failures do
+        allow(::Gitlab::Auth::IpRateLimiter).to receive(:new).and_return(rate_limiter)
+        allow(::Gitlab::ApplicationRateLimiter::LabkitAdapter).to receive(:run!).and_return(false, false, false, true)
+        expect(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:gitlab_shell_operation_per_actor, scope: per_actor_scope)
+          .twice.and_call_original
+        expect(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:gitlab_shell_operation, scope: { action: action, repo_path: project.full_path, **actor_scope })
+          .once.and_call_original
+        expect(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:gitlab_shell_operation, scope: { action: action, repo_path: project.full_path, ip: rate_limiter.ip })
+          .once.and_call_original
+
+        request
+
+        expect(response).to have_gitlab_http_status(:ok)
+
+        request
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.headers['RateLimit-Name']).to eq('gitlab_shell_operation_per_actor')
+      end
+
+      context 'when the rate_limit_gitlab_shell_operation_per_actor feature flag is disabled' do
+        before do
+          stub_feature_flags(rate_limit_gitlab_shell_operation_per_actor: false)
+        end
+
+        it 'checks only the per-repository rate limits', :aggregate_failures do
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          expect(::Gitlab::ApplicationRateLimiter).not_to receive(:throttled?).with(:gitlab_shell_operation_per_actor, anything)
+          expect(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:gitlab_shell_operation, scope: { action: action, repo_path: project.full_path, **actor_scope })
+            .once.and_call_original
+
+          request
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
       end
 
       it 'is not throttled by rate limiter' do
@@ -692,7 +752,7 @@ RSpec.describe API::Internal::Base, feature_category: :system_access do
           expect(json_response["gl_repository"]).to eq("snippet-#{personal_snippet.id}")
           expect(json_response["gl_project_id"]).to be_nil
           expect(json_response["gl_root_namespace_id"]).to be_nil
-          expect(user.reload.last_activity_on).to eql(Date.today)
+          expect(user.reload.last_activity_on).to eql(Date.current)
         end
       end
 
@@ -730,11 +790,35 @@ RSpec.describe API::Internal::Base, feature_category: :system_access do
           expect(json_response["gl_repository"]).to eq("snippet-#{project_snippet.id}")
           expect(json_response["gl_project_id"]).to eq(project.id)
           expect(json_response["gl_root_namespace_id"]).to eq(project.root_namespace.id)
-          expect(user.reload.last_activity_on).to eql(Date.today)
+          expect(user.reload.last_activity_on).to eql(Date.current)
         end
       end
 
       context "git pull" do
+        context 'SSH-over-HTTP body framing' do
+          subject(:request) { pull(key, project) }
+
+          it 'advertises v1 framing support', :aggregate_failures do
+            request
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(json_response['ssh_over_http_body_framing']).to eq('v1')
+          end
+
+          context 'when cells_ssh_body_framing is disabled' do
+            before do
+              stub_feature_flags(cells_ssh_body_framing: false)
+            end
+
+            it 'omits framing support', :aggregate_failures do
+              request
+
+              expect(response).to have_gitlab_http_status(:ok)
+              expect(json_response).not_to have_key('ssh_over_http_body_framing')
+            end
+          end
+        end
+
         context "with a feature flag enabled globally" do
           before do
             stub_feature_flags(gitaly_mep_mep: true)
@@ -757,7 +841,17 @@ RSpec.describe API::Internal::Base, feature_category: :system_access do
             expect(json_response["gitaly"]["token"]).to eq(Gitlab::GitalyClient.token(project.repository_storage))
             expect(json_response["gitaly"]["features"]).to eq('gitaly-feature-mep-mep' => 'true')
             expect(json_response["gitaly"]["retry_config"]).to eq(Gitlab::GitalyClient.retry_policy.deep_stringify_keys)
-            expect(user.reload.last_activity_on).to eql(Date.today)
+            expect(user.reload.last_activity_on).to eql(Date.current)
+          end
+
+          it "resolves the gitaly address for the project, so gitlab-shell follows the project's gitway routing" do
+            allow(Gitlab::GitalyClient).to receive(:address).and_call_original
+            expect(Gitlab::GitalyClient).to receive(:address)
+              .with(project.repository_storage, container: project).and_call_original
+
+            pull(key, project)
+
+            expect(response).to have_gitlab_http_status(:ok)
           end
 
           it_behaves_like 'rate limited request' do
@@ -807,7 +901,7 @@ RSpec.describe API::Internal::Base, feature_category: :system_access do
           end
 
           it "has the flag set to false for other projects" do
-            other_project = create(:project, :public, :repository)
+            other_project = create(:project, :public, :small_repo)
 
             pull(key, other_project)
 
@@ -829,7 +923,7 @@ RSpec.describe API::Internal::Base, feature_category: :system_access do
 
       context "git push" do
         context 'project as namespace/project' do
-          it do
+          it 'allows the push and returns the project and Gitaly details' do
             push(key, project)
 
             expect(response).to have_gitlab_http_status(:ok)
@@ -866,7 +960,7 @@ RSpec.describe API::Internal::Base, feature_category: :system_access do
 
         context 'when receive_max_input_size has been updated' do
           before do
-            allow(Gitlab::CurrentSettings).to receive(:receive_max_input_size) { 1 }
+            allow(Gitlab::CurrentSettings).to receive(:receive_max_input_size).and_return(1)
           end
 
           it 'returns maxInputSize and partial clone git config' do
@@ -881,7 +975,7 @@ RSpec.describe API::Internal::Base, feature_category: :system_access do
 
         context 'when receive_max_input_size is empty' do
           before do
-            allow(Gitlab::CurrentSettings).to receive(:receive_max_input_size) { nil }
+            allow(Gitlab::CurrentSettings).to receive(:receive_max_input_size).and_return(nil)
           end
 
           it 'returns partial clone git config' do
@@ -925,7 +1019,7 @@ RSpec.describe API::Internal::Base, feature_category: :system_access do
       end
 
       context "git pull" do
-        it do
+        it 'denies the pull without recording user activity' do
           pull(key, project)
 
           expect(response).to have_gitlab_http_status(:unauthorized)
@@ -935,7 +1029,7 @@ RSpec.describe API::Internal::Base, feature_category: :system_access do
       end
 
       context "git push" do
-        it do
+        it 'denies the push without recording user activity' do
           push(key, project)
 
           expect(response).to have_gitlab_http_status(:unauthorized)
@@ -972,7 +1066,6 @@ RSpec.describe API::Internal::Base, feature_category: :system_access do
         {
           'action' => 'geo_proxy_to_primary',
           'data' => {
-            'api_endpoints' => %w[geo/proxy_git_ssh/info_refs_receive_pack geo/proxy_git_ssh/receive_pack],
             'gl_username' => 'testuser',
             'primary_repo' => 'http://localhost:3000/testuser/repo.git'
           }
@@ -1005,7 +1098,7 @@ RSpec.describe API::Internal::Base, feature_category: :system_access do
       end
 
       context "git push" do
-        it do
+        it 'returns the custom action payload and console messages' do
           push(key, project)
 
           expect(response).to have_gitlab_http_status(:multiple_choices)
@@ -1056,14 +1149,14 @@ RSpec.describe API::Internal::Base, feature_category: :system_access do
     end
 
     context "blocked user" do
-      let(:personal_project) { create(:project, namespace: user.namespace) }
+      let_it_be(:personal_project) { create(:project, namespace: user.namespace) }
 
       before do
         user.block
       end
 
       context "git pull" do
-        it do
+        it 'denies the pull without recording user activity' do
           pull(key, personal_project)
 
           expect(response).to have_gitlab_http_status(:unauthorized)
@@ -1073,7 +1166,7 @@ RSpec.describe API::Internal::Base, feature_category: :system_access do
       end
 
       context "git push" do
-        it do
+        it 'denies the push without recording user activity' do
           push(key, personal_project)
 
           expect(response).to have_gitlab_http_status(:unauthorized)
@@ -1117,13 +1210,16 @@ RSpec.describe API::Internal::Base, feature_category: :system_access do
     end
 
     context "archived project" do
-      before do
-        project.add_developer(user) # -- Does not work in before_all
+      before_all do
         ::Projects::UpdateService.new(project, user, archived: true).execute
       end
 
+      before do
+        project.add_developer(user) # -- Does not work in before_all
+      end
+
       context "git pull" do
-        it do
+        it 'allows the pull' do
           pull(key, project)
 
           expect(response).to have_gitlab_http_status(:ok)
@@ -1132,7 +1228,7 @@ RSpec.describe API::Internal::Base, feature_category: :system_access do
       end
 
       context "git push" do
-        it do
+        it 'denies the push' do
           push(key, project)
 
           expect(response).to have_gitlab_http_status(:unauthorized)
@@ -1142,14 +1238,14 @@ RSpec.describe API::Internal::Base, feature_category: :system_access do
     end
 
     context "deploy key" do
-      let(:key) { create(:deploy_key) }
+      let_it_be_with_reload(:key) { create(:deploy_key) }
 
       context "added to project" do
-        before do
+        before_all do
           key.projects << project
         end
 
-        it do
+        it 'allows the archive and returns the deploy key and Gitaly details' do
           archive(key, project)
 
           expect(response).to have_gitlab_http_status(:ok)
@@ -1175,7 +1271,7 @@ RSpec.describe API::Internal::Base, feature_category: :system_access do
       end
 
       context "not added to project" do
-        it do
+        it 'returns not found' do
           archive(key, project)
 
           expect(response).to have_gitlab_http_status(:not_found)
@@ -1184,8 +1280,246 @@ RSpec.describe API::Internal::Base, feature_category: :system_access do
       end
     end
 
+    context "deploy token" do
+      let_it_be(:deploy_token) { create(:deploy_token, :project, projects: [project]) }
+
+      def post_allowed_with_deploy_token
+        post(
+          api("/internal/allowed"),
+          params: {
+            identifier: "deploy-token-#{deploy_token.id}",
+            project: full_path_for(project),
+            gl_repository: gl_repository_for(project),
+            action: 'git-upload-pack',
+            protocol: 'http'
+          },
+          headers: gitlab_shell_internal_api_request_header
+        )
+      end
+
+      # A deploy token matches neither the User nor the Key characteristic, so
+      # it falls back to :ip carrying its object-unique #to_s. Pinned here so
+      # the fallback cannot silently move onto a shared characteristic, which
+      # would collapse every deploy token into one bucket.
+      it 'fills the ip characteristic with the deploy token itself' do
+        allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        expect(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).with(
+          :gitlab_shell_operation,
+          scope: {
+            action: 'git-upload-pack',
+            repo_path: project.full_path,
+            ip: a_string_starting_with('#<DeployToken')
+          }
+        ).and_call_original
+
+        post_allowed_with_deploy_token
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      it 'counts the deploy token against the per-actor rate limit' do
+        allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        expect(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:gitlab_shell_operation_per_actor, scope: { deploy_token: deploy_token })
+          .and_call_original
+
+        post_allowed_with_deploy_token
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
+    context 'with the per-actor rate limit' do
+      let_it_be(:other_project) { create(:project, :small_repo, developers: user) }
+
+      before do
+        project.add_developer(user)
+      end
+
+      context 'when gitlab_shell_operation_per_actor_limit is 0' do
+        before do
+          stub_application_setting(gitlab_shell_operation_per_actor_limit: 0)
+        end
+
+        it 'does not limit the actor', :aggregate_failures do
+          allow(::Gitlab::ApplicationRateLimiter::LabkitAdapter).to receive(:run!).and_call_original
+          expect(::Gitlab::ApplicationRateLimiter::LabkitAdapter)
+            .not_to receive(:run!).with(:gitlab_shell_operation_per_actor, any_args)
+
+          pull(key, project)
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+
+      it 'shares one bucket per user across keys and repositories', :aggregate_failures do
+        stub_application_setting(gitlab_shell_operation_per_actor_limit: 2)
+        other_key = create(:key, user: user)
+
+        pull(key, project)
+        expect(response).to have_gitlab_http_status(:ok)
+
+        pull(other_key, other_project)
+        expect(response).to have_gitlab_http_status(:ok)
+
+        pull(key, other_project)
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.headers['RateLimit-Name']).to eq('gitlab_shell_operation_per_actor')
+      end
+
+      it 'gives each actor its own bucket', :aggregate_failures do
+        stub_application_setting(gitlab_shell_operation_per_actor_limit: 1)
+        deploy_key = create(:deploy_key, user: user, readonly_access_to: project)
+        other_user = create(:user, organizations: [project.organization], developer_of: project)
+        other_user_key = create(:key, user: other_user)
+
+        pull(key, project)
+        expect(response).to have_gitlab_http_status(:ok)
+
+        pull(key, project)
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+
+        archive(deploy_key, project)
+        expect(response).to have_gitlab_http_status(:ok)
+
+        pull(other_user_key, project)
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      it 'evaluates the feature flag against the counted identity', :aggregate_failures do
+        stub_application_setting(gitlab_shell_operation_per_actor_limit: 1)
+        key_a = create(:deploy_key, user: user, readonly_access_to: project)
+        key_b = create(:deploy_key, user: user, readonly_access_to: project)
+        stub_feature_flags(rate_limit_gitlab_shell_operation_per_actor: Feature::ActorWrapper.new(DeployKey, key_a.id))
+
+        archive(key_a, project)
+        expect(response).to have_gitlab_http_status(:ok)
+
+        archive(key_a, project)
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.headers['RateLimit-Name']).to eq('gitlab_shell_operation_per_actor')
+
+        2.times do
+          archive(key_b, project)
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+
+      it 'counts Gitaly hook requests in the same bucket as gitlab-shell requests', :aggregate_failures do
+        stub_application_setting(gitlab_shell_operation_per_actor_limit: 2)
+
+        pull(key, project)
+        expect(response).to have_gitlab_http_status(:ok)
+
+        push_with_path(
+          key,
+          full_path: "#{project.repository.disk_path}.git",
+          gl_repository: gl_repository_for(project),
+          relative_path: project.repository.relative_path
+        )
+        expect(response).to have_gitlab_http_status(:ok)
+
+        pull(key, project)
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.headers['RateLimit-Name']).to eq('gitlab_shell_operation_per_actor')
+      end
+    end
+
+    context 'with the push rate limit per project' do
+      let(:any_changes) { Gitlab::GitAccess::ANY }
+
+      before do
+        project.add_developer(user)
+        stub_application_setting(git_push_per_project_limit: 1)
+      end
+
+      it 'rejects the push once the project is over the limit', :aggregate_failures do
+        push(key, project, changes: any_changes)
+        expect(response).to have_gitlab_http_status(:ok)
+
+        push(key, project, changes: any_changes)
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(json_response['message']['error']).to eq('Too many pushes to this project. Try again later.')
+        expect(response.headers['Retry-After']).to eq(60)
+        expect(response.headers['RateLimit-Name']).to eq('git_push_per_project')
+      end
+
+      it 'does not let the rejection trip the Workhorse circuit breaker', :aggregate_failures do
+        push(key, project, changes: any_changes)
+        expect(response.headers['Enable-Workhorse-Circuit-Breaker']).to eq('true')
+
+        push(key, project, changes: any_changes)
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.headers['Enable-Workhorse-Circuit-Breaker']).to be_nil
+      end
+
+      it 'does not count the pre-receive hook request', :aggregate_failures do
+        2.times do
+          push(key, project)
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+
+        push(key, project, changes: any_changes)
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      it 'does not count a push the user is not allowed to make', :aggregate_failures do
+        other_user = create(:user, organizations: [project.organization], guest_of: project)
+        other_key = create(:key, user: other_user)
+
+        push(other_key, project, changes: any_changes)
+        expect(response).to have_gitlab_http_status(:unauthorized)
+
+        push(key, project, changes: any_changes)
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      it 'does not limit pushes to the wiki', :aggregate_failures do
+        2.times do
+          push(key, project.wiki, changes: any_changes)
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+
+      context 'when the access check hands the push to another site' do
+        let(:custom_action_result) do
+          Gitlab::GitAccessResult::CustomAction.new({ 'action' => 'geo_proxy_to_primary', 'data' => {} }, [])
+        end
+
+        before do
+          allow_next_instance_of(Gitlab::GitAccess) do |access_checker|
+            allow(access_checker).to receive(:check).and_return(custom_action_result)
+          end
+        end
+
+        it 'does not count the push', :aggregate_failures do
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?).and_call_original
+          expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled_request?)
+            .with(anything, anything, :git_push_per_project, anything)
+
+          2.times do
+            push(key, project, changes: any_changes)
+            expect(response).to have_gitlab_http_status(:multiple_choices)
+          end
+        end
+      end
+
+      context 'when the feature flag is disabled' do
+        before do
+          stub_feature_flags(rate_limit_git_push_per_project: false)
+        end
+
+        it 'does not limit pushes', :aggregate_failures do
+          2.times do
+            push(key, project, changes: any_changes)
+            expect(response).to have_gitlab_http_status(:ok)
+          end
+        end
+      end
+    end
+
     context 'project does not exist' do
-      let_it_be(:destroy_project) { create(:project, :repository, :wiki_repo) }
+      let_it_be(:destroy_project) { create(:project) }
 
       context 'git pull' do
         it 'returns a 200 response with status: false' do
@@ -1295,7 +1629,7 @@ RSpec.describe API::Internal::Base, feature_category: :system_access do
     end
 
     context 'user does not exist' do
-      it do
+      it 'returns not found' do
         pull(double('key', id: 0), project)
 
         expect(response).to have_gitlab_http_status(:not_found)
@@ -1359,11 +1693,10 @@ RSpec.describe API::Internal::Base, feature_category: :system_access do
     end
 
     context 'the project path was changed' do
-      let(:project) { create(:project, :repository, :legacy_storage) }
-      let!(:repository) { project.repository }
+      let_it_be_with_reload(:project) { create(:project, :repository, :legacy_storage, developers: user) }
+      let_it_be_with_reload(:repository) { project.repository }
 
-      before do
-        project.add_developer(user) # -- Does not work in before_all
+      before_all do
         project.path = 'new_path'
         project.save!
       end
@@ -1431,7 +1764,7 @@ RSpec.describe API::Internal::Base, feature_category: :system_access do
 
       context 'application setting :admin_mode is enabled' do
         context 'with an admin user' do
-          let(:user) { create(:admin) }
+          let_it_be(:user) { create(:admin) }
 
           context 'is member of the project' do
             before do
@@ -1467,7 +1800,7 @@ RSpec.describe API::Internal::Base, feature_category: :system_access do
         end
 
         context 'with an admin user' do
-          let(:user) { create(:admin) }
+          let_it_be(:user) { create(:admin) }
 
           context 'is member of the project' do
             before do
@@ -1871,45 +2204,290 @@ RSpec.describe API::Internal::Base, feature_category: :system_access do
     end
   end
 
-  describe 'POST /internal/two_factor_manual_otp_check' do
-    let(:key_id) { key.id }
-    let(:otp) { '123456' }
+  describe 'GET /internal/authorized_certs', feature_category: :source_code_management do
+    let_it_be(:cert) { create(:instance_ssh_certificate) }
 
-    subject do
-      post api('/internal/two_factor_manual_otp_check'),
-        params: {
-          secret_token: secret_token,
-          key_id: key_id,
-          otp_attempt: otp
-        },
-        headers: gitlab_shell_internal_api_request_header
+    let(:params) { { key: cert.fingerprint, user_identifier: user.username } }
+
+    shared_examples 'a certificate not found response' do
+      it 'returns 404', :aggregate_failures do
+        get(api('/internal/authorized_certs'), params: params, headers: gitlab_shell_internal_api_request_header)
+
+        expect(response).to have_gitlab_http_status(:not_found)
+        expect(json_response['message']).to eq('Certificate Not Found')
+      end
     end
 
-    it 'is not available' do
-      subject
+    it 'finds the user and reports no namespace', :aggregate_failures do
+      get(api('/internal/authorized_certs'), params: params, headers: gitlab_shell_internal_api_request_header)
 
-      expect(json_response['success']).to be_falsey
-    end
-  end
-
-  describe 'POST /internal/two_factor_push_otp_check' do
-    let(:key_id) { key.id }
-    let(:otp) { '123456' }
-
-    subject do
-      post api('/internal/two_factor_push_otp_check'),
-        params: {
-          secret_token: secret_token,
-          key_id: key_id,
-          otp_attempt: otp
-        },
-        headers: gitlab_shell_internal_api_request_header
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(json_response['success']).to be(true)
+      expect(json_response['instance']).to be(true)
+      expect(json_response['username']).to eq(user.username)
+      expect(json_response).not_to have_key('namespace')
     end
 
-    it 'is not available' do
-      subject
+    context 'when no certificate matches the fingerprint' do
+      let(:params) { super().merge(key: 'invalid') }
 
-      expect(json_response['success']).to be_falsey
+      it_behaves_like 'a certificate not found response'
+    end
+
+    context 'when the user is not found' do
+      let(:params) { super().merge(user_identifier: 'invalid') }
+
+      it 'returns 404', :aggregate_failures do
+        get(api('/internal/authorized_certs'), params: params, headers: gitlab_shell_internal_api_request_header)
+
+        expect(response).to have_gitlab_http_status(:not_found)
+        expect(json_response['message']).to eq('User Not Found')
+      end
+    end
+
+    # No group certificate is registered here, so the group response cannot claim the
+    # fingerprint and the instance response has to explain the denial. The stub gives it a
+    # message of its own, since both responses otherwise say 'Certificate Not Found'.
+    context 'when the instance certificate lookup fails' do
+      let(:reason) { ::Gitlab::SshCertificates::Reason::USER_NOT_FOUND }
+
+      before do
+        allow_next_instance_of(::InstanceSshCertificates::FindService) do |service|
+          allow(service).to receive(:execute)
+            .and_return(ServiceResponse.error(message: 'Instance denial', reason: reason))
+        end
+      end
+
+      it 'answers with the instance response', :aggregate_failures do
+        get(api('/internal/authorized_certs'), params: params, headers: gitlab_shell_internal_api_request_header)
+
+        expect(response).to have_gitlab_http_status(:not_found)
+        expect(json_response['message']).to eq('Instance denial')
+      end
+
+      context 'when the instance reason is not a missing certificate' do
+        let(:reason) { ::Gitlab::SshCertificates::Reason::FEATURE_NOT_AVAILABLE }
+
+        it 'takes the status from that reason', :aggregate_failures do
+          get(api('/internal/authorized_certs'), params: params, headers: gitlab_shell_internal_api_request_header)
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+          expect(json_response['message']).to eq('Instance denial')
+        end
+      end
+    end
+
+    context 'when the feature flag is disabled' do
+      before do
+        stub_feature_flags(instance_ssh_certificates: false)
+      end
+
+      it_behaves_like 'a certificate not found response'
+    end
+
+    context 'on GitLab.com', :saas do
+      it_behaves_like 'a certificate not found response'
+    end
+
+    describe 'rate limiting' do
+      using RSpec::Parameterized::TableSyntax
+
+      let(:request_ip) { '127.0.0.1' }
+      let(:array_ip) { ['192.0.2.1'] }
+
+      # The default allowlist trusts 127.0.0.1, which is the request IP in these specs.
+      before do
+        stub_rack_attack_setting(ip_whitelist: [])
+      end
+
+      def resolve_certificate(check_ip)
+        request_params = check_ip.nil? ? params : params.merge(check_ip: check_ip)
+
+        get(api('/internal/authorized_certs'), params: request_params, headers: gitlab_shell_internal_api_request_header)
+      end
+
+      def request
+        resolve_certificate('192.0.2.1')
+      end
+
+      def request_with_second_scope
+        resolve_certificate('192.0.2.2')
+      end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :ssh_certificate_authentication
+
+      context 'when the certificate resolves' do
+        it 'peeks at the limit without counting the request', :aggregate_failures do
+          expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:ssh_certificate_authentication, hash_including(scope: { ip: '192.0.2.1' }, peek: true))
+            .once
+            .and_return(false)
+          expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+            .with(:ssh_certificate_authentication, scope: { ip: '192.0.2.1' })
+
+          request
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+
+      shared_examples 'a counted failure' do |status|
+        it 'peeks at the limit, then counts the failure', :aggregate_failures do
+          expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:ssh_certificate_authentication, hash_including(scope: { ip: '192.0.2.1' }, peek: true))
+            .ordered
+            .and_return(false)
+          expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:ssh_certificate_authentication, scope: { ip: '192.0.2.1' })
+            .ordered
+            .and_return(false)
+
+          request
+
+          expect(response).to have_gitlab_http_status(status)
+        end
+      end
+
+      context 'when no certificate matches the fingerprint' do
+        let(:params) { super().merge(key: 'invalid') }
+
+        it_behaves_like 'a counted failure', :not_found
+      end
+
+      context 'when the user is not found' do
+        let(:params) { super().merge(user_identifier: 'invalid') }
+
+        it_behaves_like 'a counted failure', :not_found
+      end
+
+      context 'when the certificate is denied' do
+        before do
+          allow_next_instance_of(::InstanceSshCertificates::FindService) do |service|
+            allow(service).to receive(:execute).and_return(
+              ServiceResponse.error(
+                message: 'Feature is not available',
+                reason: ::Gitlab::SshCertificates::Reason::FEATURE_NOT_AVAILABLE
+              )
+            )
+          end
+        end
+
+        it_behaves_like 'a counted failure', :forbidden
+      end
+
+      context 'when the SSH client IP is trusted' do
+        let(:params) { super().merge(key: 'invalid') }
+
+        before do
+          stub_rack_attack_setting(ip_whitelist: ['192.0.2.0/24'])
+        end
+
+        it 'neither peeks at nor counts toward the limit', :aggregate_failures do
+          expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+            .with(:ssh_certificate_authentication, any_args)
+
+          request
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
+      end
+
+      context 'when an individual IPv6 address is trusted' do
+        let(:params) { super().merge(key: 'invalid') }
+
+        before do
+          stub_rack_attack_setting(ip_whitelist: ['2001:db8::1'])
+        end
+
+        it 'exempts the original address before masking', :aggregate_failures do
+          expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+            .with(:ssh_certificate_authentication, any_args)
+
+          resolve_certificate('2001:db8::1')
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
+
+        it 'still counts failures from other addresses in the subnet', :aggregate_failures do
+          expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:ssh_certificate_authentication, hash_including(scope: { ip: '2001:db8::' }, peek: true))
+            .ordered.and_return(false)
+          expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:ssh_certificate_authentication, scope: { ip: '2001:db8::' })
+            .ordered.and_return(false)
+
+          resolve_certificate('2001:db8::2')
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
+      end
+
+      context 'when the fallback request IP is trusted' do
+        let(:params) { super().merge(key: 'invalid') }
+
+        before do
+          stub_rack_attack_setting(ip_whitelist: [request_ip])
+        end
+
+        it 'neither peeks at nor counts toward the limit', :aggregate_failures do
+          expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+            .with(:ssh_certificate_authentication, any_args)
+
+          resolve_certificate(nil)
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
+      end
+
+      where(:check_ip, :expected_scope_ip) do
+        '192.0.2.1'              | '192.0.2.1'
+        '::ffff:192.0.2.1'       | '192.0.2.1'
+        'fe80::1%eth0'           | 'fe80::'
+        '2001:0db8:0:0:0:0:0:1'  | '2001:db8::'
+        '2001:db8::2'            | '2001:db8::'
+        '2001:db8:0:1::1'        | '2001:db8:0:1::'
+        nil                     | ref(:request_ip)
+        ''                      | ref(:request_ip)
+        'not-an-ip'              | ref(:request_ip)
+        '192.0.2.0/24'           | ref(:request_ip)
+        '%eth0'                  | ref(:request_ip)
+        ref(:array_ip)           | ref(:request_ip)
+      end
+
+      with_them do
+        let(:params) { super().merge(key: 'invalid') }
+
+        it 'uses the same IP or IPv6 subnet for the peek and increment', :aggregate_failures do
+          expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:ssh_certificate_authentication, hash_including(scope: { ip: expected_scope_ip }, peek: true))
+            .ordered.and_return(false)
+          expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:ssh_certificate_authentication, scope: { ip: expected_scope_ip })
+            .ordered.and_return(false)
+
+          resolve_certificate(check_ip)
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
+      end
+
+      context 'when the ssh_certificate_authentication_rate_limit feature flag is disabled' do
+        let(:params) { super().merge(key: 'invalid') }
+
+        before do
+          stub_feature_flags(ssh_certificate_authentication_rate_limit: false)
+        end
+
+        it 'neither peeks at nor counts toward the limit', :aggregate_failures do
+          expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+            .with(:ssh_certificate_authentication, any_args)
+
+          request
+
+          expect(response).to have_gitlab_http_status(:not_found)
+          expect(json_response['message']).to eq('Certificate Not Found')
+        end
+      end
     end
   end
 

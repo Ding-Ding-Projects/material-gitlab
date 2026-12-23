@@ -36,7 +36,7 @@ export default {
           :icon="showHelp ? 'close' : 'question-o'"
           size="small"
           variant="link"
-          class="gl-ml-auto"
+          class="gl-ml-auto gl-mr-2"
           @click="toggleHelpState"
         />
       </div>
@@ -47,7 +47,9 @@ export default {
         </span>
       </div>
 
-      <escalation-policy-help-state v-if="showHelp" />
+      <transition name="help-state-toggle">
+        <escalation-policy-help-state v-if="showHelp" />
+      </transition>
     </div>
 
     <escalation-policy-collapsed-state />

@@ -1,7 +1,7 @@
 ---
 stage: AI Platform
 group: AI Model Services
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Enable logging for self-hosted models.
 title: Logs for self-hosted models
 ---
@@ -75,7 +75,7 @@ The logging setup is designed to protect sensitive information while maintaining
 
 Logging in the `application.json`, `production_json.log`, and `production.log` files, among others, capture requests to the GitLab instance:
 
-- **Filtered Requests**: We log the requests in these files but ensure that sensitive data (such as input parameters) is **filtered**. This means that while the request metadata is captured (for example, the request type, endpoint, and response status), the actual input data (for example, the query parameters, variables, and content) is not logged to prevent the exposure of sensitive information.
+- **Filtered Requests**: We log the requests in these files but ensure that sensitive data (such as input parameters) is filtered. This means that while the request metadata is captured (for example, the request type, endpoint, and response status), the actual input data (for example, the query parameters, variables, and content) is not logged to prevent the exposure of sensitive information.
 - **Example 1**: In the case of a code suggestions completion request, the logs capture the request details while filtering sensitive information:
 
   ```json
@@ -336,7 +336,7 @@ provider on how to use their logs.
 
 ## Logging behavior in GitLab and AI Gateway environments
 
-GitLab provides logging functionality for AI-related activities through the use of `llm.log`, which captures inputs, outputs, and other relevant information. However, the logging behavior differs depending on whether the GitLab instance and AI Gateway are **self-hosted** or **cloud-connected**.
+GitLab provides logging functionality for AI-related activities through the use of `llm.log`, which captures inputs, outputs, and other relevant information. However, the logging behavior differs depending on whether the GitLab instance and AI Gateway are self-hosted or cloud-connected.
 
 By default, the log does not contain LLM prompt input and response output to support [data retention policies](../../user/gitlab_duo/data_usage.md#data-retention) of AI feature data.
 
@@ -375,12 +375,12 @@ For information about how GitLab handles AI prompt and response data when using 
 
 ## Cross-referencing logs between the AI Gateway and GitLab
 
-The property `correlation_id` is assigned to every request and is carried across different components that respond to a
-request. For more information, see the [documentation on finding logs with a correlation ID](../logs/tracing_correlation_id.md).
+The `correlation_id` property is assigned to every request and is carried
+across different components that respond to a request.
+You can find the correlation ID in your AI Gateway and GitLab logs.
+It's not present in your model provider logs.
 
-The Correlation ID can be found in your AI Gateway and GitLab logs. However, it is not present in your model provider logs.
+For more information, see:
 
-### Related topics
-
-- [Parsing GitLab logs with jq](../logs/log_parsing.md)
-- [Searching your logs for the correlation ID](../logs/tracing_correlation_id.md#searching-your-logs-for-the-correlation-id)
+- [Find relevant log entries with a correlation ID](../logs/tracing_correlation_id.md)
+- [Parsing GitLab logs with `jq`](../logs/log_parsing.md)

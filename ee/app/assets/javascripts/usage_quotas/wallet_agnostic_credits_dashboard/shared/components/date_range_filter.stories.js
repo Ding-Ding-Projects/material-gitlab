@@ -4,7 +4,7 @@ import DateRangeFilter from './date_range_filter.vue';
 const DATE_RANGE_OPTIONS = [THIS_MONTH, LAST_MONTH, LAST_7_DAYS, LAST_30_DAYS, CUSTOM];
 
 const meta = {
-  title: 'ee/usage_quotas/wallet_agnostic_credits_dashboard/shared/date_range_filter',
+  title: 'ee/usage_quotas/wallet_agnostic_credits_dashboard/shared/components/date_range_filter',
   component: DateRangeFilter,
 };
 

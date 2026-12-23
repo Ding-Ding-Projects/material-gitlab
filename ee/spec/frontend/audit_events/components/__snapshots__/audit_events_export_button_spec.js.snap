@@ -2,6 +2,7 @@
 
 exports[`AuditEventsExportButton component Audit events CSV export button matches the snapshot 1`] = `
 <gl-button-stub
+  accessibledisabled="true"
   buttontextclasses=""
   category="primary"
   href="http://example.com/audit_log_reports.csv?created_after=2020-12-12"

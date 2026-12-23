@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+
 require 'spec_helper'
 
 RSpec.describe Gitlab::Database::Migrations::Instrumentation, feature_category: :database do
@@ -30,9 +31,16 @@ RSpec.describe Gitlab::Database::Migrations::Instrumentation, feature_category: 
     end
 
     context 'behavior with observers' do
-      subject { described_class.new(observer_classes: [Gitlab::Database::Migrations::Observers::MigrationObserver], result_dir: result_dir).observe(version: migration_version, name: migration_name, connection: connection) {} }
+      subject { described_class.new(observer_classes: [Gitlab::Database::Migrations::Observers::MigrationObserver], result_dir: result_dir).observe(version: migration_version, name: migration_name, connection: connection) { nil } }
 
-      let(:observer) { instance_double('Gitlab::Database::Migrations::Observers::MigrationObserver', before: nil, after: nil, record: nil) }
+      let(:observer) do
+        instance_double(
+          Gitlab::Database::Migrations::Observers::MigrationObserver,
+          before: nil,
+          after: nil,
+          record: nil
+        )
+      end
 
       before do
         allow(Gitlab::Database::Migrations::Observers::MigrationObserver).to receive(:new).and_return(observer)
@@ -81,7 +89,7 @@ RSpec.describe Gitlab::Database::Migrations::Instrumentation, feature_category: 
           name: migration_name,
           connection: connection,
           meta: migration_meta
-        ) {}
+        ) { nil }
       end
 
       it 'records a valid observation', :aggregate_failures do
@@ -92,7 +100,7 @@ RSpec.describe Gitlab::Database::Migrations::Instrumentation, feature_category: 
       end
 
       it 'transforms observation to expected json' do
-        expect(Gitlab::Json.parse(subject.to_json).keys).to contain_exactly(*expected_json_keys)
+        expect(Gitlab::Json.parse(subject.to_json).keys).to match_array(expected_json_keys)
       end
     end
 
@@ -129,7 +137,7 @@ RSpec.describe Gitlab::Database::Migrations::Instrumentation, feature_category: 
           end
 
           it 'transforms observation to expected json' do
-            expect(Gitlab::Json.parse(subject.to_json).keys).to contain_exactly(*expected_json_keys)
+            expect(Gitlab::Json.parse(subject.to_json).keys).to match_array(expected_json_keys)
           end
         end
       end
@@ -143,7 +151,7 @@ RSpec.describe Gitlab::Database::Migrations::Instrumentation, feature_category: 
       let(:migration_version_2) { '98765' }
 
       it 'records observations for all migrations' do
-        instrumentation.observe(version: migration_version, name: migration_name, connection: connection) {}
+        instrumentation.observe(version: migration_version, name: migration_name, connection: connection) { nil }
         begin
           instrumentation.observe(version: migration_version_2, name: migration_name_2, connection: connection) { raise 'something went wrong' }
         rescue StandardError

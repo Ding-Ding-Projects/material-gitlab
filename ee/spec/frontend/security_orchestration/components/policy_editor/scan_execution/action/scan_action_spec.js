@@ -147,31 +147,147 @@ describe('PolicyActionBuilder', () => {
     expect(findActionSeperator().exists()).toBe(true);
   });
 
-  it('emits the "changed" event with existing tags when an action scan type is changed', async () => {
-    factory({ propsData: { initAction: { ...DEFAULT_ACTION, tags: ['production'] } } });
-    expect(wrapper.emitted('changed')).toBe(undefined);
+  describe('when an action with tags changes scan type', () => {
+    beforeEach(() => {
+      factory({ propsData: { initAction: { ...DEFAULT_ACTION, tags: ['production'] } } });
+    });
 
-    await findDropdown().vm.$emit('select', NEW_SCANNER);
-    expect(wrapper.emitted('changed')).toStrictEqual([
-      [{ ...buildScannerAction({ scanner: NEW_SCANNER }), tags: ['production'] }],
-    ]);
+    it('emits the "changed" event with existing tags', async () => {
+      expect(wrapper.emitted('changed')).toBe(undefined);
+
+      await findDropdown().vm.$emit('select', NEW_SCANNER);
+      expect(wrapper.emitted('changed')).toStrictEqual([
+        [
+          {
+            ...buildScannerAction({ scanner: NEW_SCANNER, applySecureDefaults: true }),
+            tags: ['production'],
+          },
+        ],
+      ]);
+    });
   });
 
-  it('removes the variables when a action scan type is changed', async () => {
-    factory({ propsData: { initAction: { ...DEFAULT_ACTION, variables: { key: 'value' } } } });
-    await findDropdown().vm.$emit('select', NEW_SCANNER);
+  describe('when an action with variables changes scan type', () => {
+    beforeEach(async () => {
+      factory({ propsData: { initAction: { ...DEFAULT_ACTION, variables: { key: 'value' } } } });
+      await findDropdown().vm.$emit('select', NEW_SCANNER);
+    });
 
-    expect(wrapper.emitted('changed')).toStrictEqual([
-      [buildScannerAction({ scanner: NEW_SCANNER })],
-    ]);
+    it('removes the variables', () => {
+      expect(wrapper.emitted('changed')).toStrictEqual([
+        [buildScannerAction({ scanner: NEW_SCANNER, applySecureDefaults: true })],
+      ]);
+    });
   });
 
-  it('emits the "removed" event when an action is changed', async () => {
-    factory();
-    expect(wrapper.emitted('remove')).toBe(undefined);
+  describe('secure defaults', () => {
+    describe('when the scan type is changed while creating a new policy', () => {
+      beforeEach(async () => {
+        factory({ propsData: { isEditing: false } });
+        await findDropdown().vm.$emit('select', NEW_SCANNER);
+      });
 
-    await findRemoveButton().vm.$emit('click');
-    expect(wrapper.emitted('remove')).toStrictEqual([[]]);
+      it('applies secure defaults', () => {
+        expect(wrapper.emitted('changed')).toStrictEqual([
+          [buildScannerAction({ scanner: NEW_SCANNER, applySecureDefaults: true })],
+        ]);
+      });
+    });
+
+    describe('when the scan type is changed while editing an existing policy', () => {
+      beforeEach(async () => {
+        factory({ propsData: { isEditing: true } });
+        await findDropdown().vm.$emit('select', NEW_SCANNER);
+      });
+
+      it('does not apply secure defaults', () => {
+        expect(wrapper.emitted('changed')).toStrictEqual([
+          [buildScannerAction({ scanner: NEW_SCANNER })],
+        ]);
+      });
+    });
+
+    describe('when the action already has scan settings', () => {
+      const scanSettings = { ignore_default_before_after_script: false };
+
+      describe.each([true, false])(
+        'when the scan type is changed and isEditing is %s',
+        (isEditing) => {
+          beforeEach(async () => {
+            factory({
+              propsData: {
+                isEditing,
+                initAction: { ...DEFAULT_ACTION, scan_settings: scanSettings },
+              },
+            });
+            await findDropdown().vm.$emit('select', NEW_SCANNER);
+          });
+
+          it('keeps them', () => {
+            expect(wrapper.emitted('changed')).toStrictEqual([
+              [{ ...buildScannerAction({ scanner: NEW_SCANNER }), scan_settings: scanSettings }],
+            ]);
+          });
+        },
+      );
+    });
+
+    describe('when a DAST profile is selected', () => {
+      const dastAction = buildScannerAction({ scanner: REPORT_TYPE_DAST });
+      const profiles = { scannerProfile: 'scanner', siteProfile: 'site' };
+      const expectedAction = buildScannerAction({
+        scanner: REPORT_TYPE_DAST,
+        id: dastAction.id,
+        ...profiles,
+      });
+
+      describe.each`
+        namespaceTypeValue         | findSelector               | eventName
+        ${NAMESPACE_TYPES.PROJECT} | ${findProjectDastSelector} | ${'profiles-selected'}
+        ${NAMESPACE_TYPES.GROUP}   | ${findGroupDastSelector}   | ${'set-profile'}
+      `('in a $namespaceTypeValue', ({ namespaceTypeValue, findSelector, eventName }) => {
+        describe.each([true, false])('when isEditing is %s', (isEditing) => {
+          const scanSettings = { ignore_default_before_after_script: true };
+
+          beforeEach(async () => {
+            factory({
+              propsData: { isEditing, initAction: { ...dastAction, scan_settings: scanSettings } },
+              provide: { namespaceType: namespaceTypeValue },
+            });
+            await findSelector().vm.$emit(eventName, profiles);
+          });
+
+          it('keeps the existing scan settings', () => {
+            expect(wrapper.emitted('changed')).toStrictEqual([
+              [{ ...expectedAction, scan_settings: scanSettings }],
+            ]);
+          });
+        });
+
+        it('does not add scan settings the action does not have', async () => {
+          factory({
+            propsData: { isEditing: false, initAction: dastAction },
+            provide: { namespaceType: namespaceTypeValue },
+          });
+          await findSelector().vm.$emit(eventName, profiles);
+
+          expect(wrapper.emitted('changed')).toStrictEqual([[expectedAction]]);
+        });
+      });
+    });
+  });
+
+  describe('when the remove button is clicked', () => {
+    beforeEach(() => {
+      factory();
+    });
+
+    it('emits the "removed" event', async () => {
+      expect(wrapper.emitted('remove')).toBe(undefined);
+
+      await findRemoveButton().vm.$emit('click');
+      expect(wrapper.emitted('remove')).toStrictEqual([[]]);
+    });
   });
 
   describe('scan filters', () => {
@@ -182,27 +298,43 @@ describe('PolicyActionBuilder', () => {
         expect(findTagsFilter().exists()).toBe(true);
       });
 
-      it('emits the "changed" event when action tags are changed', async () => {
-        factory({ propsData: { initAction: { ...DEFAULT_ACTION, tags: ['staging'] } } });
-        expect(wrapper.emitted('changed')).toBe(undefined);
-
+      describe('when action tags are changed', () => {
         const NEW_TAGS = ['main', 'release'];
-        await findTagsFilter().vm.$emit('input', { tags: NEW_TAGS });
-        expect(wrapper.emitted('changed')).toStrictEqual([[{ ...DEFAULT_ACTION, tags: NEW_TAGS }]]);
+
+        beforeEach(() => {
+          factory({ propsData: { initAction: { ...DEFAULT_ACTION, tags: ['staging'] } } });
+        });
+
+        it('emits the "changed" event', async () => {
+          expect(wrapper.emitted('changed')).toBe(undefined);
+
+          await findTagsFilter().vm.$emit('input', { tags: NEW_TAGS });
+          expect(wrapper.emitted('changed')).toStrictEqual([
+            [{ ...DEFAULT_ACTION, tags: NEW_TAGS }],
+          ]);
+        });
       });
 
-      it('emits an error when filter encounters a parsing error', async () => {
-        factory({ propsData: { initAction: { ...DEFAULT_ACTION, tags: ['staging'] } } });
-        await findTagsFilter().vm.$emit('error');
+      describe('when filter encounters a parsing error', () => {
+        beforeEach(async () => {
+          factory({ propsData: { initAction: { ...DEFAULT_ACTION, tags: ['staging'] } } });
+          await findTagsFilter().vm.$emit('error');
+        });
 
-        expect(wrapper.emitted('parsing-error')).toHaveLength(1);
+        it('emits an error', () => {
+          expect(wrapper.emitted('parsing-error')).toHaveLength(1);
+        });
       });
 
-      it('removes the "tags" property when the filter emits the "remove" event', async () => {
-        factory({ propsData: { initAction: { ...DEFAULT_ACTION, tags: ['staging'] } } });
-        await findTagsFilter().vm.$emit('remove');
+      describe('when the filter emits the "remove" event', () => {
+        beforeEach(async () => {
+          factory({ propsData: { initAction: { ...DEFAULT_ACTION, tags: ['staging'] } } });
+          await findTagsFilter().vm.$emit('remove');
+        });
 
-        expect(wrapper.emitted('changed')).toStrictEqual([[DEFAULT_ACTION]]);
+        it('removes the "tags" property', () => {
+          expect(wrapper.emitted('changed')).toStrictEqual([[DEFAULT_ACTION]]);
+        });
       });
     });
 
@@ -212,32 +344,42 @@ describe('PolicyActionBuilder', () => {
         expect(findTemplateFilter().exists()).toBe(true);
       });
 
-      it('emits "changed" with the updated value when updated', () => {
-        factory({
-          propsData: {
-            initAction: {
-              ...DEFAULT_ACTION,
-              template: LATEST_TEMPLATE,
+      describe('when updated', () => {
+        beforeEach(() => {
+          factory({
+            propsData: {
+              initAction: {
+                ...DEFAULT_ACTION,
+                template: LATEST_TEMPLATE,
+              },
             },
-          },
+          });
+          findTemplateFilter().vm.$emit('input', { template: DEFAULT_TEMPLATE });
         });
-        findTemplateFilter().vm.$emit('input', { template: DEFAULT_TEMPLATE });
-        expect(wrapper.emitted('changed')).toEqual([
-          [{ ...DEFAULT_ACTION, template: DEFAULT_TEMPLATE }],
-        ]);
+
+        it('emits "changed" with the updated value', () => {
+          expect(wrapper.emitted('changed')).toEqual([
+            [{ ...DEFAULT_ACTION, template: DEFAULT_TEMPLATE }],
+          ]);
+        });
       });
 
-      it('emits "changed" with the updated value when removed', () => {
-        factory({
-          propsData: {
-            initAction: {
-              ...DEFAULT_ACTION,
-              template: LATEST_TEMPLATE,
+      describe('when removed', () => {
+        beforeEach(() => {
+          factory({
+            propsData: {
+              initAction: {
+                ...DEFAULT_ACTION,
+                template: LATEST_TEMPLATE,
+              },
             },
-          },
+          });
+          findTemplateFilter().vm.$emit('remove');
         });
-        findTemplateFilter().vm.$emit('remove');
-        expect(wrapper.emitted('changed')).toEqual([[{ ...DEFAULT_ACTION }]]);
+
+        it('emits "changed" with the updated value', () => {
+          expect(wrapper.emitted('changed')).toEqual([[{ ...DEFAULT_ACTION }]]);
+        });
       });
     });
 
@@ -247,23 +389,28 @@ describe('PolicyActionBuilder', () => {
         expect(findCiVariablesSelectors().exists()).toBe(false);
       });
 
-      it('emits "changed" with the updated variable when a variable is updated', () => {
+      describe('when a variable is updated', () => {
         const VARIABLES = { key: 'new key', value: 'new value' };
-
-        factory({
-          propsData: {
-            initAction: {
-              ...DEFAULT_ACTION,
-              variables: { [VARIABLES.key]: VARIABLES.value },
-            },
-            variables: { test: 'test_value' },
-          },
-        });
         const NEW_VARIABLES = { '': '' };
-        findCiVariablesSelectors().vm.$emit('input', { variables: NEW_VARIABLES });
-        expect(wrapper.emitted('changed')).toEqual([
-          [{ ...DEFAULT_ACTION, variables: NEW_VARIABLES }],
-        ]);
+
+        beforeEach(() => {
+          factory({
+            propsData: {
+              initAction: {
+                ...DEFAULT_ACTION,
+                variables: { [VARIABLES.key]: VARIABLES.value },
+              },
+              variables: { test: 'test_value' },
+            },
+          });
+          findCiVariablesSelectors().vm.$emit('input', { variables: NEW_VARIABLES });
+        });
+
+        it('emits "changed" with the updated variable', () => {
+          expect(wrapper.emitted('changed')).toEqual([
+            [{ ...DEFAULT_ACTION, variables: NEW_VARIABLES }],
+          ]);
+        });
       });
     });
 
@@ -277,11 +424,15 @@ describe('PolicyActionBuilder', () => {
         expect(findAddVariableButton().attributes().disabled === undefined).toBe(true);
       });
 
-      it('displays the ci variable filter when the scan filter selector selects it', async () => {
-        await findAddVariableButton().vm.$emit('click');
+      describe('when the scan filter selector selects it', () => {
+        beforeEach(async () => {
+          await findAddVariableButton().vm.$emit('click');
+        });
 
-        expect(findAddVariableButton().exists()).toBe(false);
-        expect(findCiVariablesSelectors().exists()).toBe(true);
+        it('displays the ci variable filter', () => {
+          expect(findAddVariableButton().exists()).toBe(false);
+          expect(findCiVariablesSelectors().exists()).toBe(true);
+        });
       });
 
       it('hides the ci variable filter if action has variables', () => {
@@ -296,44 +447,64 @@ describe('PolicyActionBuilder', () => {
         expect(findScanSettingsToggle().exists()).toBe(true);
       });
 
-      it('passes selected=false when scan_settings is not defined', () => {
-        factory();
-        expect(findScanSettingsToggle().props('selected')).toBe(false);
+      describe('when scan_settings is not defined', () => {
+        beforeEach(() => {
+          factory();
+        });
+
+        it('passes selected=false', () => {
+          expect(findScanSettingsToggle().props('selected')).toBe(false);
+        });
       });
 
-      it('passes selected=true when scan_settings.ignore_default_before_after_script is true', () => {
-        factory({
-          propsData: {
-            initAction: {
-              ...DEFAULT_ACTION,
-              scan_settings: { ignore_default_before_after_script: true },
+      describe('when scan_settings.ignore_default_before_after_script is true', () => {
+        beforeEach(() => {
+          factory({
+            propsData: {
+              initAction: {
+                ...DEFAULT_ACTION,
+                scan_settings: { ignore_default_before_after_script: true },
+              },
             },
-          },
+          });
         });
-        expect(findScanSettingsToggle().props('selected')).toBe(true);
+
+        it('passes selected=true', () => {
+          expect(findScanSettingsToggle().props('selected')).toBe(true);
+        });
       });
 
-      it('emits "changed" with scan_settings when toggle is enabled', () => {
-        factory();
-        findScanSettingsToggle().vm.$emit('input', {
-          scan_settings: { ignore_default_before_after_script: true },
+      describe('when toggle is enabled', () => {
+        beforeEach(() => {
+          factory();
+          findScanSettingsToggle().vm.$emit('input', {
+            scan_settings: { ignore_default_before_after_script: true },
+          });
         });
-        expect(wrapper.emitted('changed')).toEqual([
-          [{ ...DEFAULT_ACTION, scan_settings: { ignore_default_before_after_script: true } }],
-        ]);
+
+        it('emits "changed" with scan_settings', () => {
+          expect(wrapper.emitted('changed')).toEqual([
+            [{ ...DEFAULT_ACTION, scan_settings: { ignore_default_before_after_script: true } }],
+          ]);
+        });
       });
 
-      it('emits "changed" without scan_settings when toggle is disabled', () => {
-        factory({
-          propsData: {
-            initAction: {
-              ...DEFAULT_ACTION,
-              scan_settings: { ignore_default_before_after_script: true },
+      describe('when toggle is disabled', () => {
+        beforeEach(() => {
+          factory({
+            propsData: {
+              initAction: {
+                ...DEFAULT_ACTION,
+                scan_settings: { ignore_default_before_after_script: true },
+              },
             },
-          },
+          });
+          findScanSettingsToggle().vm.$emit('remove');
         });
-        findScanSettingsToggle().vm.$emit('remove');
-        expect(wrapper.emitted('changed')).toEqual([[DEFAULT_ACTION]]);
+
+        it('emits "changed" without scan_settings', () => {
+          expect(wrapper.emitted('changed')).toEqual([[DEFAULT_ACTION]]);
+        });
       });
     });
   });

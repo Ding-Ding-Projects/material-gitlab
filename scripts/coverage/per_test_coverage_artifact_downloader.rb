@@ -6,12 +6,10 @@ require 'uri'
 require 'fileutils'
 require 'tempfile'
 
-# Downloads per-test coverage shards from all matching jobs in the child
-# pipeline triggered by per-test-coverage:trigger. Sibling to
-# ChildPipelineArtifactDownloader: that one downloads from a single named job
-# (the e2e:test-on-gdk flow); this one matches every job in a parallel:N child
-# pipeline by regex against its name, since GitLab CI does not natively let an
-# upstream job reference a downstream pipeline's artifacts.
+# Downloads per-test coverage shards from every matching job in a target
+# pipeline (the triggered child by default, or target_pipeline_id's pipeline).
+# Sibling to ChildPipelineArtifactDownloader, which pulls one named job instead.
+# Matches by regex since GitLab CI can't need artifacts across pipelines.
 class PerTestCoverageArtifactDownloader
   BRIDGE_NAME = 'per-test-coverage:trigger'
 
@@ -33,9 +31,13 @@ class PerTestCoverageArtifactDownloader
   # at the project root (`.`) restores files to their original locations
   # (`tmp/per-test-coverage-rspec-XXX.ndjson`). Passing `tmp` would double-nest
   # to `tmp/tmp/per-test-coverage-rspec-XXX.ndjson`.
-  def initialize(job_name_pattern:, output_dir: '.', process_command: nil, output_glob: nil, batch_size: 1)
+  def initialize(
+    job_name_pattern:, output_dir: '.', process_command: nil, output_glob: nil, batch_size: 1,
+    target_pipeline_id: nil)
     @job_name_pattern = job_name_pattern
     @output_dir = output_dir
+    # Set to skip the bridge lookup and target a known pipeline directly.
+    @target_pipeline_id = target_pipeline_id
     # Streaming: when process_command is set, shards are downloaded in batches of
     # batch_size, the command runs on each batch, then output_glob is cleared
     # before the next batch. This bounds disk to one batch instead of holding
@@ -61,20 +63,22 @@ class PerTestCoverageArtifactDownloader
     @node_total = ENV.fetch('CI_NODE_TOTAL', '1').to_i
   end
 
-  # Returns 0 when every matching shard downloaded successfully, 1 otherwise.
-  # A missing child pipeline is treated as success-with-no-work (the empty-queue
-  # path copies skip.yml so the bridge runs a single no-op job and no shards
-  # exist).
+  # Returns 0 when every matching shard downloaded or was skipped as empty,
+  # 1 when any shard hit a real download error. A missing child pipeline is
+  # treated as success-with-no-work (the empty-queue path copies skip.yml so
+  # the bridge runs a single no-op job and no shards exist). A shard whose
+  # artifacts 404 on the API is skipped: the job ran but uploaded nothing,
+  # which is valid when a small weekday queue leaves a shard zero examples.
   def run
-    child_pipeline_id = find_child_pipeline_id
-    unless child_pipeline_id
+    target_pipeline_id = @target_pipeline_id || find_child_pipeline_id
+    unless target_pipeline_id
       puts "Per-test coverage: no child pipeline found via bridge '#{BRIDGE_NAME}'. Nothing to download."
       return 0
     end
 
-    matching = find_matching_jobs(child_pipeline_id)
+    matching = find_matching_jobs(target_pipeline_id)
     if matching.empty?
-      warn "Per-test coverage: no jobs in child pipeline #{child_pipeline_id} match " \
+      warn "Per-test coverage: no jobs in pipeline #{target_pipeline_id} match " \
         "#{@job_name_pattern.inspect}. Exiting non-zero so the export job surfaces missing artifacts."
       return 1
     end
@@ -90,19 +94,31 @@ class PerTestCoverageArtifactDownloader
 
     all_ok = true
     downloaded = 0
-    shards.each_slice(@batch_size) do |batch|
-      batch.each do |job|
-        if download_artifacts(job['id'], job['name'])
-          downloaded += 1
-        else
-          all_ok = false
+    skipped = 0
+    batch_total = shards.size.fdiv(@batch_size).ceil
+    shards.each_slice(@batch_size).with_index(1) do |batch, batch_number|
+      @batch_bytes = 0
+      @batch_unzip_seconds = 0.0
+      download_seconds = elapsed_seconds do
+        batch.each do |job|
+          case download_artifacts(job['id'], job['name'])
+          when :downloaded then downloaded += 1
+          when :skipped then skipped += 1
+          else all_ok = false
+          end
         end
       end
-      all_ok = false unless process_batch
+
+      cpu_before = children_cpu_seconds
+      process_seconds = elapsed_seconds { all_ok = false unless process_batch }
+      process_cpu_seconds = children_cpu_seconds - cpu_before
+
+      log_batch_timing(batch_number, batch_total, batch.size, download_seconds, process_seconds, process_cpu_seconds)
     end
 
     puts "Per-test coverage: node #{@node_index}/#{@node_total} downloaded artifacts from " \
-      "#{downloaded}/#{shards.size} jobs in child pipeline #{child_pipeline_id}."
+      "#{downloaded}/#{shards.size} jobs (#{skipped} skipped: no artifacts) " \
+      "in pipeline #{target_pipeline_id}."
 
     all_ok ? 0 : 1
   end
@@ -131,6 +147,30 @@ class PerTestCoverageArtifactDownloader
     ok
   end
 
+  def log_batch_timing(batch_number, batch_total, shard_count, download_seconds, process_seconds, process_cpu_seconds)
+    line = "Per-test coverage: node #{@node_index}/#{@node_total} batch #{batch_number}/#{batch_total}: " \
+      "#{shard_count} shards, #{format('%.1f', @batch_bytes / 1_000_000.0)} MB downloaded in " \
+      "#{format('%.1f', download_seconds)}s (unzip #{format('%.1f', @batch_unzip_seconds)}s)"
+
+    if @process_command
+      line += ", process command #{format('%.1f', process_seconds)}s wall, " \
+        "#{format('%.1f', process_cpu_seconds)}s CPU"
+    end
+
+    puts line
+  end
+
+  def elapsed_seconds
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    yield
+    Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+  end
+
+  def children_cpu_seconds
+    times = Process.times
+    times.cutime + times.cstime
+  end
+
   def clear_output
     return unless @output_glob
 
@@ -144,15 +184,15 @@ class PerTestCoverageArtifactDownloader
     bridge&.dig('downstream_pipeline', 'id')
   end
 
-  # Lists all jobs in the child pipeline (paginated 100 at a time) and filters
+  # Lists all jobs in the target pipeline (paginated 100 at a time) and filters
   # by @job_name_pattern. At parallel:88 across multiple test levels the list
   # can run into the hundreds, so pagination matters.
-  def find_matching_jobs(child_pipeline_id)
+  def find_matching_jobs(target_pipeline_id)
     jobs = []
     page = 1
     loop do
       response = api_get(
-        "projects/#{project_id}/pipelines/#{child_pipeline_id}/jobs?per_page=100&page=#{page}")
+        "projects/#{project_id}/pipelines/#{target_pipeline_id}/jobs?per_page=100&page=#{page}")
       batch = JSON.parse(response.body)
       # When the total is an exact multiple of 100 we make one extra request
       # that returns an empty page; cheaper than tracking the total count.
@@ -181,26 +221,39 @@ class PerTestCoverageArtifactDownloader
 
       case response
       when Net::HTTPSuccess
-        return extract(response.body, job_name, job_id)
+        return extract(response.body, job_name, job_id) ? :downloaded : :failed
       when Net::HTTPRedirection
         redirect_count += 1
         location = response['location']
         next_uri = resolve_redirect(uri, location)
         unless next_uri
           warn "Per-test coverage: malformed Location header #{location.inspect} for #{job_name} (#{job_id})"
-          return false
+          return :failed
         end
 
         uri = next_uri
+      when Net::HTTPNotFound
+        # Only the API's own 404 means the job uploaded no artifacts (an empty
+        # shard). A 404 from a redirect target (e.g. GCS) means artifacts were
+        # indexed but the blob is gone, so that stays a hard failure below.
+        if api_host_https?(uri)
+          puts "Per-test coverage: no artifacts for #{job_name} (#{job_id}); " \
+            "the shard produced no coverage output. Skipping."
+          return :skipped
+        end
+
+        warn "Per-test coverage: HTTP 404 downloading #{job_name} (#{job_id}) " \
+          "from #{uri.host}: #{response.body.to_s[0, 200]}"
+        return :failed
       else
         warn "Per-test coverage: HTTP #{response.code} downloading #{job_name} (#{job_id}): " \
           "#{response.body.to_s[0, 200]}"
-        return false
+        return :failed
       end
     end
 
     warn "Per-test coverage: too many redirects downloading #{job_name} (#{job_id})"
-    false
+    :failed
   end
 
   # Resolves a redirect target relative to the previous URI per RFC 7231 section 7.1.2.
@@ -226,8 +279,14 @@ class PerTestCoverageArtifactDownloader
       tempfile.binmode
       tempfile.write(body)
       tempfile.flush
+      @batch_bytes += body.bytesize
 
-      unless system('unzip', '-o', '-q', tempfile.path, '-d', output_dir)
+      unzipped = nil
+      @batch_unzip_seconds += elapsed_seconds do
+        unzipped = system('unzip', '-o', '-q', tempfile.path, '-d', output_dir)
+      end
+
+      unless unzipped
         # $? is the status of the last child process, so it is nil until a
         # subprocess has actually run. Safe-navigate it: when unzip is stubbed
         # in specs (or has not run yet) the status interpolates to blank instead

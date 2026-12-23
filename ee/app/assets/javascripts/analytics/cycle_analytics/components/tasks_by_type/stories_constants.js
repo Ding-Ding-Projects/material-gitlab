@@ -1,6 +1,27 @@
-import { TASKS_BY_TYPE_FILTERS } from '../../constants';
+import createMockApollo from 'helpers/mock_apollo_helper';
+import { TASKS_BY_TYPE_SUBJECT_ISSUE } from '../../constants';
+import getTasksByTypeLabels from '../../graphql/queries/get_tasks_by_type_labels.query.graphql';
 
-export const subjectFilter = TASKS_BY_TYPE_FILTERS.SUBJECT;
+export const subjectFilter = TASKS_BY_TYPE_SUBJECT_ISSUE;
+
+export const groupPath = 'gitlab-org';
+
+const labels = [
+  { title: 'bug', color: '#dd2b0e', textColor: '#FFFFFF' },
+  { title: 'feature', color: '#428bca', textColor: '#FFFFFF' },
+  { title: 'maintenance', color: '#6699cc', textColor: '#FFFFFF' },
+].map((label, index) => ({ ...label, id: `gid://gitlab/GroupLabel/${index + 1}` }));
+
+export const createLabelsApolloProvider = () =>
+  createMockApollo([
+    [
+      getTasksByTypeLabels,
+      () =>
+        Promise.resolve({
+          data: { group: { id: 'gid://gitlab/Group/1', labels: { nodes: labels } } },
+        }),
+    ],
+  ]);
 
 export const tasksByTypeData = [
   {

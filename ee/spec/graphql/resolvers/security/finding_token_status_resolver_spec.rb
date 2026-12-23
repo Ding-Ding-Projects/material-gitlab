@@ -17,7 +17,7 @@ RSpec.describe Resolvers::Security::FindingTokenStatusResolver, feature_category
         'name' => 'GitLab personal access token',
         'identifiers' => [
           {
-            'external_type' => 'gitleaks_rule_id',
+            'external_type' => ::Security::SecretDetection::RuleIdentifiers::GITLEAKS_TYPE,
             'external_id' => 'gitlab_personal_access_token',
             'name' => 'Gitleaks rule ID gitlab_personal_access_token'
           }
@@ -75,6 +75,21 @@ RSpec.describe Resolvers::Security::FindingTokenStatusResolver, feature_category
       it_behaves_like 'does not expose token status'
     end
 
+    context 'when project has no security setting' do
+      before do
+        project.security_setting.destroy!
+        project.reload
+      end
+
+      it_behaves_like 'does not expose token status'
+    end
+
+    context 'when user cannot read vulnerabilities' do
+      subject(:result) { resolve_status(security_finding, current_user: create(:user)) }
+
+      it_behaves_like 'does not expose token status'
+    end
+
     context 'when there is no token status record' do
       it 'returns nil for .value' do
         expect(result.value).to be_nil
@@ -104,7 +119,7 @@ RSpec.describe Resolvers::Security::FindingTokenStatusResolver, feature_category
             'name' => 'GitLab personal access token',
             'identifiers' => [
               {
-                'external_type' => 'gitleaks_rule_id',
+                'external_type' => ::Security::SecretDetection::RuleIdentifiers::GITLEAKS_TYPE,
                 'external_id' => 'gitlab_personal_access_token',
                 'name' => 'Gitleaks rule ID gitlab_personal_access_token'
               }
@@ -121,7 +136,7 @@ RSpec.describe Resolvers::Security::FindingTokenStatusResolver, feature_category
             'name' => 'GitLab personal access token',
             'identifiers' => [
               {
-                'external_type' => 'gitleaks_rule_id',
+                'external_type' => ::Security::SecretDetection::RuleIdentifiers::GITLEAKS_TYPE,
                 'external_id' => 'gitlab_personal_access_token',
                 'name' => 'Gitleaks rule ID gitlab_personal_access_token'
               }
@@ -163,7 +178,7 @@ RSpec.describe Resolvers::Security::FindingTokenStatusResolver, feature_category
               'name' => 'GitLab personal access token',
               'identifiers' => [
                 {
-                  'external_type' => 'gitleaks_rule_id',
+                  'external_type' => ::Security::SecretDetection::RuleIdentifiers::GITLEAKS_TYPE,
                   'external_id' => 'gitlab_personal_access_token',
                   'name' => 'Gitleaks rule ID gitlab_personal_access_token'
                 }
@@ -187,11 +202,11 @@ RSpec.describe Resolvers::Security::FindingTokenStatusResolver, feature_category
     end
   end
 
-  def resolve_status(obj = security_finding)
+  def resolve_status(obj = security_finding, current_user: user)
     resolve(
       described_class,
       obj: obj,
-      ctx: { current_user: user },
+      ctx: { current_user: current_user },
       arg_style: :internal
     )
   end

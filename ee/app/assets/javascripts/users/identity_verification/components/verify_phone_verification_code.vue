@@ -7,7 +7,7 @@ import { createAlert, VARIANT_SUCCESS } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
 import { PASSWORD_MANAGER_IGNORE_ATTRS } from '~/lib/utils/forms';
 import { validateVerificationCode } from '../validations';
-import { UNKNOWN_TELESIGN_ERROR, CONTACT_SUPPORT_URL } from '../constants';
+import { UNKNOWN_TELESIGN_ERROR, CONTACT_SUPPORT_URL, I18N_GENERIC_ERROR } from '../constants';
 
 export default {
   name: 'VerifyPhoneVerificationCode',
@@ -20,18 +20,6 @@ export default {
     GlLink,
     GlButton,
     GlCountdown,
-  },
-  i18n: {
-    verificationCode: s__('IdentityVerification|Verification code'),
-    description: s__("IdentityVerification|We've sent a verification code to +%{phoneNumber}"),
-    noCode: s__(
-      'IdentityVerification|Having trouble? %{codeLinkStart}Send a new code%{codeLinkEnd}, %{phoneLinkStart}enter a new phone number%{phoneLinkEnd}, or %{supportLinkStart}contact support%{supportLinkEnd}.',
-    ),
-    resendCodeIn: s__(
-      'IdentityVerification|Having trouble? Send a new code in %{timer}, %{phoneLinkStart}enter a new phone number%{phoneLinkEnd}, or %{supportLinkStart}contact support%{supportLinkEnd}.',
-    ),
-    resendSuccess: s__('IdentityVerification|We sent a new code to +%{phoneNumber}'),
-    verifyButton: s__('IdentityVerification|Verify phone number'),
   },
   links: { contactSupportUrl: CONTACT_SUPPORT_URL },
   passwordManagerIgnoreAttrs: PASSWORD_MANAGER_IGNORE_ATTRS,
@@ -76,9 +64,12 @@ export default {
   },
   computed: {
     labelDescription() {
-      return sprintf(this.$options.i18n.description, {
-        phoneNumber: this.internationalPhoneNumber,
-      });
+      return sprintf(
+        s__("IdentityVerification|We've sent a verification code to +%{phoneNumber}"),
+        {
+          phoneNumber: this.internationalPhoneNumber,
+        },
+      );
     },
     internationalPhoneNumber() {
       return `${this.latestPhoneNumber.internationalDialCode}${this.latestPhoneNumber.number}`;
@@ -134,7 +125,7 @@ export default {
       this.$emit('resent', data?.send_allowed_after);
 
       this.alert = createAlert({
-        message: sprintf(this.$options.i18n.resendSuccess, {
+        message: sprintf(s__('IdentityVerification|We sent a new code to +%{phoneNumber}'), {
           phoneNumber: this.internationalPhoneNumber,
         }),
         variant: VARIANT_SUCCESS,
@@ -149,7 +140,7 @@ export default {
       this.$emit('verification-attempt');
 
       this.alert = createAlert({
-        message: error.response?.data?.message || this.$options.i18n.I18N_GENERIC_ERROR,
+        message: error.response?.data?.message || I18N_GENERIC_ERROR,
         captureError: true,
         error,
       });
@@ -174,7 +165,7 @@ export default {
       {{ labelDescription }}
     </p>
     <gl-form-group
-      :label="$options.i18n.verificationCode"
+      :label="s__('IdentityVerification|Verification code')"
       label-for="verification_code"
       :state="form.fields.verificationCode.state"
       :invalid-feedback="form.fields.verificationCode.feedback"
@@ -198,7 +189,14 @@ export default {
 
     <div v-if="!disableSubmitButton" class="gl-mt-5 gl-text-sm gl-text-subtle">
       <gl-icon name="information-o" :size="16" class="gl-mt-2" variant="info" />
-      <gl-sprintf v-if="sendCodeAllowed" :message="$options.i18n.noCode">
+      <gl-sprintf
+        v-if="sendCodeAllowed"
+        :message="
+          s__(
+            'IdentityVerification|Having trouble? %{codeLinkStart}Send a new code%{codeLinkEnd}, %{phoneLinkStart}enter a new phone number%{phoneLinkEnd}, or %{supportLinkStart}contact support%{supportLinkEnd}.',
+          )
+        "
+      >
         <template #codeLink="{ content }">
           <gl-link data-testid="resend-code-link" @click="resendCode">{{ content }}</gl-link>
         </template>
@@ -214,7 +212,14 @@ export default {
           >
         </template>
       </gl-sprintf>
-      <gl-sprintf v-else :message="$options.i18n.resendCodeIn">
+      <gl-sprintf
+        v-else
+        :message="
+          s__(
+            'IdentityVerification|Having trouble? Send a new code in %{timer}, %{phoneLinkStart}enter a new phone number%{phoneLinkEnd}, or %{supportLinkStart}contact support%{supportLinkEnd}.',
+          )
+        "
+      >
         <template #timer>
           <gl-countdown :end-date-string="sendCodeAllowedAfter" @timer-expired="onTimerExpired" />
         </template>
@@ -232,7 +237,7 @@ export default {
       </gl-sprintf>
     </div>
 
-    <slot name="captcha"></slot>
+    <slot name="captcha" />
 
     <gl-button
       type="submit"
@@ -242,7 +247,7 @@ export default {
       :loading="isLoading"
       data-testid="verify-btn"
     >
-      {{ $options.i18n.verifyButton }}
+      {{ s__('IdentityVerification|Verify phone number') }}
     </gl-button>
   </gl-form>
 </template>

@@ -266,7 +266,7 @@ export default {
     </template>
     <template v-else>
       <gl-empty-state
-        :title="s__('Virtual registry|Upstream not found.')"
+        :title="s__('VirtualRegistry|Upstream not found.')"
         :svg-path="$options.emptySearchSvg"
       />
     </template>

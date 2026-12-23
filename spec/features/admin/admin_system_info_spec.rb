@@ -10,13 +10,12 @@ RSpec.describe 'Admin System information', feature_category: :shared do
   end
 
   describe 'GET /admin/system_info' do
-    let(:cpu) { double(:cpu, length: 2) }
-    let(:memory) { double(:memory, active_bytes: 4294967296, total_bytes: 17179869184) }
+    let(:cpu) { Array.new(2) { instance_double(Vmstat::Cpu) } }
+    let(:memory) { instance_double(Vmstat::Memory, active_bytes: 4294967296, total_bytes: 17179869184) }
 
     context 'when all info is available' do
       before do
-        allow(Vmstat).to receive(:cpu).and_return(cpu)
-        allow(Vmstat).to receive(:memory).and_return(memory)
+        allow(Vmstat).to receive_messages(cpu: cpu, memory: memory)
         visit admin_system_info_path
       end
 
@@ -64,14 +63,14 @@ RSpec.describe 'Admin System information', feature_category: :shared do
       end
 
       let(:mounts) do
-        [double(:mount, options: 'valid_option', mount_type: 'nsfs', name: 'nsfs', mount_point: double(:mount_point))]
+        mount = instance_double(Sys::Filesystem::Mount, options: 'valid_option', mount_type: 'nsfs',
+          name: 'nsfs', mount_point: '/mnt')
+        [mount]
       end
 
       before do
-        allow(Vmstat).to receive(:cpu).and_return(cpu)
-        allow(Vmstat).to receive(:memory).and_return(memory)
-        allow(Sys::Filesystem).to receive(:mounts).and_return(mounts)
-        allow(Sys::Filesystem).to receive(:stat).and_return(disk_stat)
+        allow(Vmstat).to receive_messages(cpu: cpu, memory: memory)
+        allow(Sys::Filesystem).to receive_messages(mounts: mounts, stat: disk_stat)
 
         visit admin_system_info_path
       end

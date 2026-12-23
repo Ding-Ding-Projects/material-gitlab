@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: How to create merge requests in GitLab.
 title: Create merge requests
 ---
@@ -47,6 +47,20 @@ You can create a merge request from the list of merge requests.
 
 Each branch can be associated with only one open merge request. If a merge request
 already exists for this branch, a link to the existing merge request is shown.
+
+## From the commits page
+
+You can create a merge request from your branch's commit history.
+
+1. In the top bar, select **Search or go to** and find your project.
+1. In the left sidebar, select **Code** > **Commits**.
+1. At the top, open the **Select Git revision** dropdown list, then select a branch other than
+   the default branch.
+1. In the upper-right corner, select **Create merge request**.
+1. Complete the fields on the **New merge request** page, then select **Create merge request**.
+
+If an open merge request already exists for the branch, the button shows **View open merge request**
+instead, and opens the existing merge request.
 
 ## From an issue
 
@@ -295,6 +309,13 @@ To create a merge request by sending an email:
 
 A merge request is created.
 
+> [!warning]
+> The email address is unique for each user and should be kept private.
+> Anyone with access to the email address can use it to create merge requests and
+> issues as if they were you.
+> If you suspect this private email address was shared or leaked,
+> [reset the token](../../../security/tokens/_index.md#reset-an-incoming-email-token) immediately.
+
 ### Add attachments when creating a merge request by email
 
 Add commits to a merge request by adding patches as attachments to the email.
@@ -314,6 +335,41 @@ Add commits to a merge request by adding patches as attachments to the email.
 - [Quick actions](../quick_actions.md)
 
 ## Troubleshooting
+
+### No option to create a merge request
+
+You might not find an option to create a merge request in your project.
+
+This issue occurs when:
+
+- Merge requests or the repository are turned off for the project.
+- You don't have at least the Developer role and you don't have a fork of the project.
+
+#### Merge requests or the repository are turned off
+
+Projects created to [run CI/CD for an external repository](../../../ci/ci_cd_for_external_repos/_index.md)
+have merge requests turned off by default.
+
+Prerequisites:
+
+- The Maintainer or Owner role for the project.
+
+To turn on merge requests for the project:
+
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="General" >}}.
+1. Expand {{< ui text="Visibility, project features, permissions" >}}.
+1. If the {{< ui text="ProjectSettings|Repository" >}} toggle is off, turn it on.
+1. Under {{< ui text="ProjectSettings|Repository" >}}, turn on the {{< ui text="ProjectSettings|Merge requests" >}} toggle.
+1. Select {{< ui text="Save changes" >}}.
+
+#### You don't have the Developer role or a fork
+
+If you are a member of the project, you must have the Developer, Maintainer, or Owner role to create a merge request. Ask a project maintainer to change your role.
+
+If you are not a member of the project, [fork the project](../repository/forking_workflow.md#create-a-fork).
+You can then create the merge request from your fork and target the parent project.
+If forking is turned off for the project, you can't fork the project or create merge requests.
 
 ### No option to create a merge request on an issue
 

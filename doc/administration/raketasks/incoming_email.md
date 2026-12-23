@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Incoming email Rake tasks
 ---
 
@@ -42,7 +42,7 @@ read about [Helm IMAP secrets](https://docs.gitlab.com/charts/installation/secre
 {{< tab title="Docker" >}}
 
 ```shell
-sudo docker exec -t <container name> gitlab:incoming_email:secret:show
+sudo docker exec -t <container name> gitlab-rake gitlab:incoming_email:secret:show
 ```
 
 {{< /tab >}}
@@ -88,7 +88,7 @@ read about [Helm IMAP secrets](https://docs.gitlab.com/charts/installation/secre
 {{< tab title="Docker" >}}
 
 ```shell
-sudo docker exec -t <container name> gitlab:incoming_email:secret:edit EDITOR=editor
+sudo docker exec -it <container name> gitlab-rake gitlab:incoming_email:secret:edit EDITOR=editor
 ```
 
 {{< /tab >}}
@@ -127,7 +127,7 @@ read about [Helm IMAP secrets](https://docs.gitlab.com/charts/installation/secre
 {{< tab title="Docker" >}}
 
 ```shell
-sudo docker exec -t <container name> /bin/bash
+sudo docker exec -it <container name> /bin/bash
 echo -e "password: 'examplepassword'" | gitlab-rake gitlab:incoming_email:secret:write
 ```
 
@@ -173,5 +173,5 @@ gcloud kms decrypt --key my-key --keyring my-test-kms --plaintext-file=- --ciphe
 It can also be used as a receiving application for secrets out of Google Cloud:
 
 ```shell
-gcloud secrets versions access latest --secret="my-test-secret" > $1 | sudo gitlab-rake gitlab:incoming_email:secret:write
+gcloud secrets versions access latest --secret="my-test-secret" | sudo gitlab-rake gitlab:incoming_email:secret:write
 ```

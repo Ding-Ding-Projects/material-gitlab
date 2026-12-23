@@ -39,10 +39,13 @@ RSpec.describe Resolvers::Vulnerabilities::ContainerImagesResolver, feature_cate
         end
 
         context 'when user have permissions to access vulnerabilities' do
+          before_all do
+            project.add_developer(user)
+            group.add_developer(user)
+          end
+
           before do
             stub_licensed_features(security_dashboard: true)
-            project.add_developer(current_user)
-            group.add_developer(current_user)
           end
 
           it 'returns related container images' do

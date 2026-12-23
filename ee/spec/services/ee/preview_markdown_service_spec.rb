@@ -7,7 +7,7 @@ RSpec.describe PreviewMarkdownService, feature_category: :team_planning do
   let_it_be(:group) { create(:group, developers: user) }
   let_it_be(:project) { create(:project, group: group) }
 
-  context 'preview epic text with quick action' do
+  context 'with preview epic text with quick action' do
     let_it_be(:epic) { create(:epic, group: group) }
     let(:params) do
       {
@@ -30,7 +30,7 @@ RSpec.describe PreviewMarkdownService, feature_category: :team_planning do
     end
   end
 
-  context 'preview iteration text with quick action' do
+  context 'with preview iteration text with quick action' do
     let_it_be(:issue) { create(:issue, project: project) }
     let_it_be(:cadence) { create(:iterations_cadence, group: group) }
     let_it_be(:iteration) { create(:iteration, :with_due_date, iterations_cadence: cadence, start_date: 2.days.ago) }

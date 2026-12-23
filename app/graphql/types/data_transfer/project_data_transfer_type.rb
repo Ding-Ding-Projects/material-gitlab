@@ -4,6 +4,9 @@ module Types
   module DataTransfer
     class ProjectDataTransferType < BaseType
       graphql_name 'ProjectDataTransfer'
+
+      authorize_granular_token parent_authorizes: :read_usage_quotas
+
       authorize
 
       field :total_egress, GraphQL::Types::BigInt,

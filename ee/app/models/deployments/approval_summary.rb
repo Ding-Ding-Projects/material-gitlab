@@ -34,8 +34,11 @@ module Deployments
       strong_memoize(:rules) do
         approvals_by_rule_id = approvals.group_by(&:approval_rule_id)
 
-        associated_approval_rules.each do |rule|
-          rule.approvals_for_summary = approvals_by_rule_id[rule.id]
+        # Rules can be shared by several deployments' summaries when their
+        # environments share protected environment instances, so each summary
+        # attaches its approvals to a shallow copy.
+        associated_approval_rules.map do |rule|
+          rule.clone.tap { |summary_rule| summary_rule.approvals_for_summary = approvals_by_rule_id[rule.id] }
         end
       end
     end

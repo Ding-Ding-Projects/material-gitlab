@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Banzai::Filter::JiraPrivateImageLinkFilter do
+RSpec.describe Banzai::Filter::JiraPrivateImageLinkFilter, feature_category: :team_planning do
   include FilterSpecHelper
 
   let_it_be(:project) { create(:project) }

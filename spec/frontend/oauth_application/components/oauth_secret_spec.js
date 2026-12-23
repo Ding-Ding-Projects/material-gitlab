@@ -1,10 +1,10 @@
 import { GlButton, GlModal } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import waitForPromises from 'helpers/wait_for_promises';
 import { createAlert, VARIANT_SUCCESS, VARIANT_WARNING } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import OAuthSecret from '~/oauth_application/components/oauth_secret.vue';
 import {
   RENEW_SECRET_FAILURE,
@@ -58,10 +58,11 @@ describe('OAuthSecret', () => {
       createComponent();
     });
 
-    it('shows an alert', () => {
+    it('shows an alert below the flash messages already on the page', () => {
       expect(createAlert).toHaveBeenCalledWith({
         message: WARNING_NO_SECRET,
         variant: VARIANT_WARNING,
+        preservePrevious: true,
       });
     });
 

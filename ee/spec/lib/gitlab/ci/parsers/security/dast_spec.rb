@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Parsers::Security::Dast do
+RSpec.describe Gitlab::Ci::Parsers::Security::Dast, feature_category: :vulnerability_management do
   using RSpec::Parameterized::TableSyntax
 
   describe '#parse!' do

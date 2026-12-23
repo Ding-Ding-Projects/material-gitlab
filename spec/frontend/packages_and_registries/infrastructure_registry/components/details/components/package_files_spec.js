@@ -53,6 +53,17 @@ describe('Package Files', () => {
     });
   });
 
+  describe('row header', () => {
+    it('renders the file name cell as a row header', () => {
+      createComponent();
+
+      const rowHeader = findFirstRow().find('th[scope="row"]');
+
+      expect(rowHeader.exists()).toBe(true);
+      expect(rowHeader.text()).toContain(npmFiles[0].file_name);
+    });
+  });
+
   describe('link', () => {
     it('exists', () => {
       createComponent();
@@ -134,9 +145,11 @@ describe('Package Files', () => {
     });
 
     describe('when only one file lacks an associated pipeline', () => {
-      it('renders the commit when it exists and not otherwise', () => {
+      beforeEach(() => {
         createComponent({ packageFiles: [npmFiles[0], mavenFiles[0]] });
+      });
 
+      it('renders the commit only for the file with a pipeline', () => {
         expect(findFirstRowCommitLink().exists()).toBe(true);
         expect(findSecondRowCommitLink().exists()).toBe(false);
       });
@@ -158,13 +171,16 @@ describe('Package Files', () => {
               expect(findActionMenuDelete().exists()).toBe(true);
             });
 
-            it('emits a delete event when clicked', () => {
-              createComponent();
+            describe('when clicked', () => {
+              beforeEach(() => {
+                createComponent();
+                findActionMenuDelete().vm.$emit('action');
+              });
 
-              findActionMenuDelete().vm.$emit('action');
-
-              const [[{ id }]] = wrapper.emitted('delete-file');
-              expect(id).toBe(npmFiles[0].id);
+              it('emits a delete event', () => {
+                const [[{ id }]] = wrapper.emitted('delete-file');
+                expect(id).toBe(npmFiles[0].id);
+              });
             });
           });
         });
@@ -190,14 +206,18 @@ describe('Package Files', () => {
         expect(findFirstToggleDetailsButton().exists()).toBe(true);
       });
 
-      it('is hidden when no details is present', () => {
-        const [{ ...noShaFile }] = npmFiles;
-        noShaFile.file_sha256 = null;
-        noShaFile.file_md5 = null;
-        noShaFile.file_sha1 = null;
-        createComponent({ packageFiles: [noShaFile] });
+      describe('when no details is present', () => {
+        beforeEach(() => {
+          const [{ ...noShaFile }] = npmFiles;
+          noShaFile.file_sha256 = null;
+          noShaFile.file_md5 = null;
+          noShaFile.file_sha1 = null;
+          createComponent({ packageFiles: [noShaFile] });
+        });
 
-        expect(findFirstToggleDetailsButton().exists()).toBe(false);
+        it('is hidden', () => {
+          expect(findFirstToggleDetailsButton().exists()).toBe(false);
+        });
       });
 
       it('toggles the details row', async () => {
@@ -241,15 +261,19 @@ describe('Package Files', () => {
         });
       });
 
-      it('does not display a row when the data is missing', async () => {
-        const [{ ...missingMd5 }] = npmFiles;
-        missingMd5.file_md5 = null;
+      describe('when the data is missing', () => {
+        beforeEach(async () => {
+          const [{ ...missingMd5 }] = npmFiles;
+          missingMd5.file_md5 = null;
 
-        createComponent({ packageFiles: [missingMd5] });
+          createComponent({ packageFiles: [missingMd5] });
 
-        await showShaFiles();
+          await showShaFiles();
+        });
 
-        expect(findFirstRowShaComponent('md5').exists()).toBe(false);
+        it('does not display a row', () => {
+          expect(findFirstRowShaComponent('md5').exists()).toBe(false);
+        });
       });
     });
   });

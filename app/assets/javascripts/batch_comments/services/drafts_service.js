@@ -16,8 +16,8 @@ export default {
   addDraftToDiscussion(endpoint, data) {
     return axios.post(endpoint, data);
   },
-  fetchDrafts(endpoint) {
-    return axios.get(endpoint);
+  fetchDrafts(endpoint, ids) {
+    return axios.get(endpoint, ids ? { params: { ids } } : undefined);
   },
   publish(endpoint, noteData) {
     return axios.post(endpoint, noteData);

@@ -6,6 +6,8 @@ module Types
       graphql_name 'GitlabTrialUsage'
       description 'Describes the usage and details of a trial subscription'
 
+      authorize_granular_token parent_authorizes: :read_subscription_usage
+
       authorize :read_subscription_usage
 
       field :active_trial, SubscriptionUsage::ActiveTrialType,

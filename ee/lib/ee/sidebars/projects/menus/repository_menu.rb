@@ -29,9 +29,9 @@ module EE
               super_sidebar_parent: ::Sidebars::Projects::SuperSidebarMenus::CodeMenu,
               active_routes: { controller: :path_locks },
               item_id: :file_locks,
-              description: _('Manage file locks to prevent conflicting changes'),
+              description: _('Lock files to prevent conflicting changes'),
               library_icon: 'doc-locked',
-              tier: :premium
+              tier: tier_for(:file_locks)
             )
           end
         end

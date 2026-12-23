@@ -41,6 +41,18 @@ RSpec.describe Ai::ModelSelection::SelfHostedModelSelection, feature_category: :
     end
   end
 
+  describe '#credit_gated?' do
+    it 'is never gated, because self-hosted models are not billed in credits' do
+      expect(model_selection.credit_gated?('any_model_ref')).to be(false)
+    end
+  end
+
+  describe '#user_selected_model_credit_gated?' do
+    it 'is never gated, because users cannot pick a self-hosted model' do
+      expect(model_selection.user_selected_model_credit_gated?('any_model_ref')).to be(false)
+    end
+  end
+
   describe '#do_not_consider_user_selected_model?' do
     it 'is true regardless of the requested model', :aggregate_failures do
       expect(model_selection.do_not_consider_user_selected_model?('mistralai/mistral-7b')).to be(true)

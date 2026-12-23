@@ -8,30 +8,101 @@ RSpec.describe Ci::JobArtifactPolicy, feature_category: :job_artifacts do
 
   subject { described_class.new(user, job_artifact) }
 
-  it { is_expected.to delegate_to(ProjectPolicy) }
-  it { expect(described_class).to override_delegates_for(:read_job_artifacts) }
+  it { is_expected.to delegate_to(Authz::JobArtifactAccessPolicy) }
 
-  describe 'read_job_artifacts memoization contract' do
-    # Ci::Build#test_report_readable_by? and Ci::Pipeline#accessible_test_report_build_ids
-    # memoize :read_job_artifacts for report artifacts keyed by
-    # (user, project, accessibility, file_type). That is only sound while those
-    # are the only subject attributes the policy reads. This canary fails when the
-    # policy's own conditions change, so the memo gets re-checked. If it fails:
-    #   1. Does the new/changed condition read a subject attribute other than
-    #      accessibility, file_type, or job.project?
-    #   2. If yes, extend the memo key in both methods (and the fallback in
-    #      #accessible_test_report_build_ids).
-    #   3. Update the list below.
-    it 'has not changed the conditions feeding read_job_artifacts without a re-check' do
-      expect(described_class.own_conditions.keys.map(&:to_s).sort).to eq(%w[
-        can_read_developer_artifacts
-        can_read_maintainer_artifacts
-        can_read_project_build
-        can_read_security_report_job_artifacts
-        maintainer_only_access
-        none_access
-        public_access
-      ])
+  # Some callers authorize Authz::JobArtifactAccess directly, so a rule here would not
+  # apply to them. Add new conditions to Authz::JobArtifactAccessPolicy, and any new
+  # attribute they read to Authz::JobArtifactAccess.
+  it 'only delegates to the access subject' do
+    expect(described_class.own_conditions).to be_empty
+    expect(described_class.own_ability_map.map).to be_empty
+    expect(described_class.own_global_actions).to be_empty
+    expect(described_class.own_delegations.size).to eq(1)
+  end
+
+  describe '.preload_for_batch_checks' do
+    let_it_be(:artifacts) do
+      create_list(:project, 2).map do |project|
+        create(:ci_job_artifact, :junit, job: create(:ci_build, project: project))
+      end
+    end
+
+    it 'loads the jobs and projects the delegated subject reads' do
+      records = Ci::JobArtifact.id_in(artifacts).to_a
+
+      described_class.preload_for_batch_checks(records, user)
+
+      expect { records.each { |artifact| [artifact.job.project, artifact.job.pipeline] } }
+        .not_to exceed_query_limit(0)
+    end
+  end
+
+  # End to end through the delegated subject, as the web download checks it
+  describe 'read_job_artifacts for duo_workflow jobs' do
+    using RSpec::Parameterized::TableSyntax
+
+    let_it_be(:public_project) { create(:project, :public) }
+    let_it_be(:duo_workflow_job) do
+      create(:ci_build, pipeline: create(:ci_pipeline, project: public_project, source: :duo_workflow))
+    end
+
+    let_it_be(:push_job) do
+      create(:ci_build, pipeline: create(:ci_pipeline, project: public_project, source: :push))
+    end
+
+    let_it_be(:duo_workflow_junit) { create(:ci_job_artifact, :junit, job: duo_workflow_job) }
+    let_it_be(:duo_workflow_sast) { create(:ci_job_artifact, :sast, job: duo_workflow_job) }
+    let_it_be(:push_junit) { create(:ci_job_artifact, :junit, job: push_job) }
+
+    let_it_be(:non_member) { create(:user) }
+    let_it_be(:guest) { create(:user, guest_of: public_project) }
+    let_it_be(:planner) { create(:user, planner_of: public_project) }
+    let_it_be(:reporter) { create(:user, reporter_of: public_project) }
+    let_it_be(:security_manager) { create(:user, security_manager_of: public_project) }
+    let_it_be(:developer) { create(:user, developer_of: public_project) }
+    let_it_be(:maintainer) { create(:user, maintainer_of: public_project) }
+    let_it_be(:owner) { create(:user, owner_of: public_project) }
+
+    where(:job_artifact, :user, :allowed) do
+      ref(:duo_workflow_junit) | nil                    | false
+      ref(:duo_workflow_junit) | ref(:non_member)       | false
+      ref(:duo_workflow_junit) | ref(:guest)            | false
+      ref(:duo_workflow_junit) | ref(:planner)          | false
+      ref(:duo_workflow_junit) | ref(:reporter)         | false
+      ref(:duo_workflow_junit) | ref(:security_manager) | false
+      ref(:duo_workflow_junit) | ref(:developer)        | true
+      ref(:duo_workflow_junit) | ref(:maintainer)       | true
+      ref(:duo_workflow_junit) | ref(:owner)            | true
+      ref(:duo_workflow_sast)  | nil                    | false
+      ref(:duo_workflow_sast)  | ref(:reporter)         | false
+      ref(:duo_workflow_sast)  | ref(:security_manager) | true
+      ref(:duo_workflow_sast)  | ref(:developer)        | true
+      ref(:push_junit)         | nil                    | true
+      ref(:push_junit)         | ref(:non_member)       | true
+      ref(:push_junit)         | ref(:guest)            | true
+      ref(:push_junit)         | ref(:planner)          | true
+      ref(:push_junit)         | ref(:reporter)         | true
+      ref(:push_junit)         | ref(:security_manager) | true
+      ref(:push_junit)         | ref(:developer)        | true
+      ref(:push_junit)         | ref(:maintainer)       | true
+      ref(:push_junit)         | ref(:owner)            | true
+    end
+
+    with_them do
+      it { allowed ? expect_allowed(:read_job_artifacts) : expect_disallowed(:read_job_artifacts) }
+    end
+
+    context 'when user is an admin' do
+      let_it_be(:user) { create(:admin) }
+      let(:job_artifact) { duo_workflow_junit }
+
+      context 'when admin mode is enabled', :enable_admin_mode do
+        it { expect_allowed(:read_job_artifacts) }
+      end
+
+      context 'when admin mode is disabled' do
+        it { expect_disallowed(:read_job_artifacts) }
+      end
     end
   end
 end

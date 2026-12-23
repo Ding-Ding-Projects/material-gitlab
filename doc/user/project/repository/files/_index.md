@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Remote Development
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Change Record
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Search for files in your GitLab repository directly from the GitLab user interface.
 title: File management
 ---
@@ -31,7 +31,7 @@ to improve readability:
 
 ### Supported markup languages
 
-If your file has one of the these file extensions, GitLab renders the contents of the file's
+If your file has one of these file extensions, GitLab renders the contents of the file's
 [markup language](https://en.wikipedia.org/wiki/Lightweight_markup_language) in the UI.
 
 | Markup language                                              | Extensions |
@@ -53,15 +53,13 @@ in the UI:
 
 | Diagram format                                  | Extensions                                                              | Availability |
 |-------------------------------------------------|-------------------------------------------------------------------------|--------------|
-| [Mermaid](https://mermaid.js.org/) <sup>1</sup> | `mermaid`                                                               | Always available. |
-| [PlantUML](https://plantuml.com/) <sup>2</sup>  | `plantuml`, `pu`, `puml`, `iuml`                                        | Requires an administrator to [enable the PlantUML integration](../../../../administration/integration/plantuml.md). |
-| [Kroki](https://kroki.io/) <sup>2</sup>         | `d2`, `dot`, `gv`, `noml`, `plantuml`, `pu`, `puml`, `iuml`, `vg`, `vl` | Requires an administrator to [enable the Kroki integration](../../../../administration/integration/kroki.md). |
+| [Mermaid](https://mermaid.js.org/)[^mermaid-diagrams-mermaid] | `mermaid`                                                               | Always available. |
+| [PlantUML](https://plantuml.com/)[^both-plantuml-kroki]  | `plantuml`, `pu`, `puml`, `iuml`                                        | Requires an administrator to [enable the PlantUML integration](../../../../administration/integration/plantuml.md). |
+| [Kroki](https://kroki.io/)[^both-plantuml-kroki]         | `d2`, `dot`, `gv`, `noml`, `plantuml`, `pu`, `puml`, `iuml`, `vg`, `vl` | Requires an administrator to [enable the Kroki integration](../../../../administration/integration/kroki.md). |
 
-**Footnotes**:
-
-1. For Mermaid diagrams, only the `mermaid` extension is rendered. The `mmd` extension is not supported.
-1. If both the PlantUML and Kroki integrations are enabled, GitLab uses PlantUML to render files with
-   the `plantuml`, `pu`, `puml`, and `iuml` extensions.
+[^mermaid-diagrams-mermaid]: For Mermaid diagrams, only the `mermaid` extension is rendered. The `mmd` extension is not supported.
+[^both-plantuml-kroki]: If both the PlantUML and Kroki integrations are enabled, GitLab uses PlantUML to render files with
+    the `plantuml`, `pu`, `puml`, and `iuml` extensions.
 
 For information about diagram syntax, see [diagrams in Markdown](../../../markdown.md#diagrams-and-flowcharts) and
 [diagrams in AsciiDoc](../../../asciidoc.md#diagrams-and-flowcharts).
@@ -80,12 +78,12 @@ supported markup language.
 
 The priority order for automatic rendering is:
 
-- Previewable files: `README.md`, `index.md`, `_index.md`, etc.
-- Plain text files: `README`, `index`, `_index`, etc.
+- Previewable files, like `README.md`, `index.md`, and `_index.md`.
+- Plain text files, like `README`, `index`, and `_index`.
 
 The first file found in each category (in alphabetical order) is selected, with
 previewable files taking precedence over plain text files. For example, if
-multiple READMEs are available GitLab renders them in the following order:
+multiple READMEs are available, GitLab renders them in the following order:
 
 1. `README.adoc`
 1. `README.md`
@@ -107,7 +105,7 @@ and the extension is `yaml`, `yml`, or `json`. These examples are all correct:
 To render an OpenAPI file:
 
 1. [Search for](#search-for-a-file) the OpenAPI file in your repository.
-1. Select **Display rendered file**.
+1. Select {{< ui text="Display rendered file" >}}.
 1. To display the `operationId` in the operations list, add `displayOperationId=true` to the query string.
 
 > [!note]
@@ -118,23 +116,19 @@ To render an OpenAPI file:
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/414692) in GitLab 19.1 [with a feature flag](../../../../administration/feature_flags/_index.md) named `blob_markdown_pdf_download`. Disabled by default.
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/414692) in GitLab 19.1.
 
 {{< /history >}}
 
-> [!flag]
-> The availability of this feature is controlled by a feature flag.
-> For more information, see the history.
-
 Print a Markdown file as a PDF to save its rendered content for sharing or archiving.
-When you view a Markdown file, the **Download** action is a dropdown list with two options:
-**Download as Markdown** and **Print as PDF**.
+When you view a Markdown file, the {{< ui text="Download" >}} action is a dropdown list with two options:
+{{< ui text="BlobViewer|Download as Markdown" >}} and {{< ui text="Print as PDF" >}}.
 
 To print a Markdown file as a PDF:
 
-1. In the top bar, select **Search or go to** and find your project.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
 1. Go to the Markdown file you want to print.
-1. In the upper right, select **Download** ({{< icon name="download" >}}) > **Print as PDF**.
+1. In the upper right, select {{< ui text="Download" >}} ({{< icon name="download" >}}) > {{< ui text="Print as PDF" >}}.
 1. In your browser's print dialog, save the file as a PDF.
 
 ## View Git records for a file
@@ -153,14 +147,17 @@ sharing and referencing code in documentation, issues, or merge requests.
 
 To create a permalink:
 
-1. In the top bar, select **Search or go to** and find your project.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
 1. Go to the file or directory you want to link to.
 1. Optional. For specific code selections:
    - **Single line**: Select the line number.
    - **Multiple lines**: Select the first line number, then hold <kbd>Shift</kbd> and select the last line number.
    - **Markdown anchor**: Hover over a heading to reveal the anchor link ({{< icon name="link" >}}), and select it.
-1. Select **Actions** ({{< icon name="ellipsis_v" >}}), then select **Copy Permalink**.
+1. Select {{< ui text="Actions" >}} ({{< icon name="ellipsis_v" >}}), then select {{< ui text="Copy permalink" >}}.
    Alternatively, press <kbd>y</kbd>. For more shortcuts, see [keyboard shortcuts](../../../shortcuts.md).
+
+When you paste a permalink to lines of a file in a comment or description, GitLab can
+[embed the code](../../../markdown.md#embed-code-from-a-repository) instead of the link.
 
 ## View open merge requests for a file
 
@@ -173,15 +170,12 @@ To create a permalink:
 
 {{< /history >}}
 
-> [!flag]
-> The availability of this feature is controlled by a feature flag. For more information, see the history.
-
 When viewing a repository file, GitLab shows a badge with the number of open merge requests that target
 the current branch and modify the file. This helps you identify files that have pending changes.
 
 To view the open merge requests for a file:
 
-1. In the top bar, select **Search or go to** and find your project.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
 1. Go to the file you want to view.
 1. In the upper right of the screen, next to the filename, look for the green badge with the number
    of {{< icon name="merge-request-open" >}} **Open** merge requests.
@@ -195,22 +189,22 @@ The file finder uses fuzzy search and highlights results as you type.
 
 To search for a file, press <kbd>t</kbd> anywhere in your project, or:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Code** > **Repository**.
-1. In the upper right, select **Find file**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Code" >}} > {{< ui text="Repository" >}}.
+1. In the upper right, select {{< ui text="Find file" >}}.
 1. On the dialog, start entering the filename:
 
    ![Find file button](img/file_finder_v17_2.png)
 
 1. Optional. To narrow the search options, press <kbd>Command</kbd>+<kbd>K</kbd> or
-   select **Commands** on the lower right corner of the dialog:
-   - For **Pages or actions**, enter <kbd>></kbd>.
-   - For **Users**, enter <kbd>@</kbd>.
-   - For **Projects**, enter <kbd>:</kbd>.
-   - For **Files**, enter <kbd>~</kbd>.
+   select {{< ui text="GlobalSearch|Filters" >}} on the lower right corner of the dialog:
+   - For {{< ui text="GlobalSearch|Pages or actions" >}}, enter <kbd>></kbd>.
+   - For {{< ui text="GlobalSearch|Users" >}}, enter <kbd>@</kbd>.
+   - For {{< ui text="GlobalSearch|Projects I'm a member of" >}}, enter <kbd>:</kbd>.
+   - For {{< ui text="GlobalSearch|Files" >}}, enter <kbd>~</kbd>.
 1. From the dropdown list, select the file to view it in your repository.
 
-To go back to the **Files** page, press <kbd>Esc</kbd>.
+To go back to the {{< ui text="GlobalSearch|Files" >}} page, press <kbd>Esc</kbd>.
 
 This feature uses the [`fuzzaldrin-plus`](https://github.com/jeancroy/fuzz-aldrin-plus) library.
 

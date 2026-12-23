@@ -225,7 +225,7 @@ describe('Tracking', () => {
       expect(localStorage.getItem(URLS_CACHE_STORAGE_KEY)).toBe(null);
     });
 
-    it('sets the page URL when provided and populates the cache', () => {
+    it('sets the provided page URL and populates the cache', () => {
       window.gl.snowplowPseudonymizedPageUrl = TEST_HOST;
 
       Tracking.setAnonymousUrls();
@@ -496,7 +496,7 @@ describe('Tracking', () => {
       Tracking.trackLoadEvents(TEST_CATEGORY);
     });
 
-    it(`sends tracking events when [data-track-action="render"] is on an element`, () => {
+    it(`sends a render event for each element with a [data-track-action="render"] attribute`, () => {
       expect(eventSpy.mock.calls).toEqual([
         [
           TEST_CATEGORY,

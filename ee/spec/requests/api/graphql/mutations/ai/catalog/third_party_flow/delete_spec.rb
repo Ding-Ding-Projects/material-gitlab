@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Mutations::Ai::Catalog::ThirdPartyFlow::Delete, feature_category: :workflow_catalog do
+RSpec.describe Mutations::Ai::Catalog::ThirdPartyFlow::Delete, feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
   include GraphqlHelpers
 
@@ -66,6 +66,13 @@ RSpec.describe Mutations::Ai::Catalog::ThirdPartyFlow::Delete, feature_category:
   end
 
   context 'when destroy service succeeds' do
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :delete_ai_catalog_third_party_flow do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:authz_mutation) { graphql_mutation(:ai_catalog_third_party_flow_delete, params, 'errors') }
+      let(:request) { post_graphql_mutation(authz_mutation, token: { personal_access_token: pat }) }
+    end
+
     it 'destroy the third_party_flow and returns a success response' do
       expect { execute }.to change { Ai::Catalog::Item.count }.by(-1)
       expect(graphql_data_at(:ai_catalog_third_party_flow_delete, :success)).to be(true)

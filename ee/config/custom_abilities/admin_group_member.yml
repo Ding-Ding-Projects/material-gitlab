@@ -13,8 +13,11 @@ group_permissions:
   - admin_group_member
   - admin_member_access_request
   - admin_service_account_member
-  - destroy_group_member
+  - create_group_member
+  - delete_group_member
   - invite_group_members
   - read_billable_member
+  - read_group_member_invite
   - read_member_access_request
+  - read_member_approval
   - update_group_member

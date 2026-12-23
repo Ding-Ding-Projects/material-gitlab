@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Security::Policies::DismissalPreserveWorker, feature_category: :security_policy_management do
   let_it_be(:project) { create(:project) }
-  let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+  let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
   let_it_be(:user) { create(:user) }
   let_it_be(:security_policy) { create(:security_policy) }
   let_it_be_with_reload(:policy_dismissal) do
@@ -12,7 +12,12 @@ RSpec.describe Security::Policies::DismissalPreserveWorker, feature_category: :s
       project: project,
       merge_request: merge_request,
       user: user,
-      security_policy: security_policy
+      security_policy: security_policy,
+      dismissal_types: [
+        Security::PolicyDismissal::DISMISSAL_TYPES[:scanner_false_positive],
+        Security::PolicyDismissal::DISMISSAL_TYPES[:emergency_hot_fix]
+      ],
+      comment: 'Test dismissal comment'
     )
   end
 
@@ -32,7 +37,15 @@ RSpec.describe Security::Policies::DismissalPreserveWorker, feature_category: :s
           author: user,
           scope: project,
           target: policy_dismissal.security_policy,
-          message: "Merge request !#{merge_request.iid} was merged with violated security policy."
+          message: "Merge request !#{merge_request.iid} was merged with violated security policy.",
+          additional_details: {
+            policy_name: security_policy.name,
+            dismissal_types: [:scanner_false_positive, :emergency_hot_fix],
+            dismissal_comment: 'Test dismissal comment',
+            merge_request_iid: merge_request.iid,
+            merge_request_title: merge_request.title,
+            project_full_path: project.full_path
+          }
         }
 
         expect(::Gitlab::Audit::Auditor).to receive(:audit).with(expected_audit_context)

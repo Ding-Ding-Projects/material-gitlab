@@ -81,7 +81,7 @@ RSpec.describe BulkImports::FinishBatchedPipelineWorker, feature_category: :impo
         )
       end
 
-      expect { subject.perform(pipeline_tracker.id) }
+      expect { worker.perform(pipeline_tracker.id) }
         .to change { pipeline_tracker.reload.finished? }
         .from(false).to(true)
     end
@@ -91,7 +91,7 @@ RSpec.describe BulkImports::FinishBatchedPipelineWorker, feature_category: :impo
         expect(pipeline).to receive(:on_finish)
       end
 
-      subject.perform(pipeline_tracker.id)
+      worker.perform(pipeline_tracker.id)
     end
 
     context 'when import is in progress' do
@@ -102,7 +102,7 @@ RSpec.describe BulkImports::FinishBatchedPipelineWorker, feature_category: :impo
           .to receive(:perform_in)
           .with(described_class::REQUEUE_DELAY, pipeline_tracker.id)
 
-        subject.perform(pipeline_tracker.id)
+        worker.perform(pipeline_tracker.id)
       end
 
       it 're-enqueues for any created batches' do
@@ -112,7 +112,7 @@ RSpec.describe BulkImports::FinishBatchedPipelineWorker, feature_category: :impo
           .to receive(:perform_in)
           .with(described_class::REQUEUE_DELAY, pipeline_tracker.id)
 
-        subject.perform(pipeline_tracker.id)
+        worker.perform(pipeline_tracker.id)
       end
 
       context 'when not all batches have been created yet' do
@@ -124,14 +124,14 @@ RSpec.describe BulkImports::FinishBatchedPipelineWorker, feature_category: :impo
             .to receive(:perform_in)
             .with(described_class::REQUEUE_DELAY, pipeline_tracker.id)
 
-          subject.perform(pipeline_tracker.id)
+          worker.perform(pipeline_tracker.id)
         end
 
         it 'finishes the tracker when all expected batches are created and done' do
           export_status = instance_double(BulkImports::ExportStatus, batches_count: 1)
           allow(BulkImports::ExportStatus).to receive(:new).and_return(export_status)
 
-          expect { subject.perform(pipeline_tracker.id) }
+          expect { worker.perform(pipeline_tracker.id) }
             .to change { pipeline_tracker.reload.finished? }
             .from(false).to(true)
         end
@@ -153,7 +153,7 @@ RSpec.describe BulkImports::FinishBatchedPipelineWorker, feature_category: :impo
           )
         end
 
-        subject.perform(pipeline_tracker.id)
+        worker.perform(pipeline_tracker.id)
 
         expect(pipeline_tracker.reload.failed?).to be(true)
         expect(pipeline_tracker.batches.first.reload.failed?).to be(true)
@@ -167,13 +167,13 @@ RSpec.describe BulkImports::FinishBatchedPipelineWorker, feature_category: :impo
         expect(instance).not_to receive(:finish!)
       end
 
-      subject.perform(pipeline_tracker.id)
+      worker.perform(pipeline_tracker.id)
     end
 
     it "does not call the pipeline's `#on_finish`" do
       expect(pipeline_class).not_to receive(:new)
 
-      subject.perform(pipeline_tracker.id)
+      worker.perform(pipeline_tracker.id)
     end
   end
 

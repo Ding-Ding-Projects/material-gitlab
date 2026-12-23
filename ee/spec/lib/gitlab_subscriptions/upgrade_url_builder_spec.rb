@@ -32,7 +32,8 @@ RSpec.describe GitlabSubscriptions::UpgradeUrlBuilder, feature_category: :subscr
 
       it 'falls back to the standard purchase URL' do
         expect(builder.build)
-          .to eq "#{subscription_portal_url}/subscriptions/new?gl_namespace_id=#{namespace.id}&plan_id=plan-id"
+          .to eq "#{subscription_portal_url}/subscriptions/new?auto_submit_sso=true&" \
+            "gl_namespace_id=#{namespace.id}&plan_id=plan-id"
       end
     end
 

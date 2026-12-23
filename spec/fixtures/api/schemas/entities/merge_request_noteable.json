@@ -2,7 +2,7 @@
   "type": "object",
   "required": ["id", "iid", "title", "description", "merge_params", "state", "source_branch", "target_branch",
     "diff_head_sha", "create_note_path", "preview_note_path", "can_receive_suggestion", "create_issue_to_resolve_discussions_path",
-    "new_blob_path", "current_user", "is_project_archived"],
+    "current_user", "is_project_archived"],
   "properties": {
     "id": { "type": "integer" },
     "iid": { "type": "integer" },
@@ -18,7 +18,6 @@
     "create_note_path": { "type": ["string", "null"] },
     "preview_note_path": { "type": ["string", "null"] },
     "create_issue_to_resolve_discussions_path": { "type": ["string", "null"] },
-    "new_blob_path": { "type": ["string", "null"] },
     "can_receive_suggestion": { "type": "boolean" },
     "current_user": {
       "type": "object",

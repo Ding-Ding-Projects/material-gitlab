@@ -3,20 +3,15 @@
 require 'spec_helper'
 
 RSpec.describe BulkImports::NdjsonPipeline, feature_category: :importers do
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
-  let_it_be(:group, freeze: false) { create(:group) }
-  let_it_be(:project, freeze: false) { create(:project) }
-  let_it_be(:user, freeze: false) { create(:user) }
-  let_it_be(:bulk_import, freeze: false) { create(:bulk_import, :with_configuration, user: user) }
-  let_it_be(:entity, freeze: false) { create(:bulk_import_entity, bulk_import: bulk_import, group: group) }
-  let_it_be(:tracker, freeze: false) { create(:bulk_import_tracker, entity: entity) }
-  let_it_be(:context, freeze: false) { BulkImports::Pipeline::Context.new(tracker, batch_number: 1) }
+  let_it_be(:group) { create(:group) }
+  let_it_be(:project) { create(:project) }
+  let_it_be(:user) { create(:user) }
+  let_it_be_with_reload(:bulk_import) { create(:bulk_import, :with_configuration, user: user) }
+  let_it_be(:entity) { create(:bulk_import_entity, bulk_import: bulk_import, group: group) }
+  let_it_be(:tracker) { create(:bulk_import_tracker, entity: entity) }
+  let(:context) { BulkImports::Pipeline::Context.new(tracker, batch_number: 1) }
 
-  let_it_be(:source_user_1, freeze: false) do
+  let_it_be(:source_user_1) do
     create(:import_source_user,
       import_type: ::Import::SOURCE_DIRECT_TRANSFER,
       namespace: group,
@@ -26,7 +21,7 @@ RSpec.describe BulkImports::NdjsonPipeline, feature_category: :importers do
     )
   end
 
-  let_it_be(:source_user_2, freeze: false) do
+  let_it_be(:source_user_2) do
     create(:import_source_user,
       import_type: ::Import::SOURCE_DIRECT_TRANSFER,
       namespace: group,
@@ -36,7 +31,7 @@ RSpec.describe BulkImports::NdjsonPipeline, feature_category: :importers do
     )
   end
 
-  let_it_be(:source_user_reassigned, freeze: false) do
+  let_it_be(:source_user_reassigned) do
     create(:import_source_user, :completed,
       import_type: ::Import::SOURCE_DIRECT_TRANSFER,
       namespace: group,
@@ -45,7 +40,7 @@ RSpec.describe BulkImports::NdjsonPipeline, feature_category: :importers do
     )
   end
 
-  let_it_be(:source_user_placeholder_user, freeze: false) do
+  let_it_be(:source_user_placeholder_user) do
     create(:import_source_user,
       import_type: ::Import::SOURCE_DIRECT_TRANSFER,
       namespace: group,
@@ -78,7 +73,7 @@ RSpec.describe BulkImports::NdjsonPipeline, feature_category: :importers do
   subject { NdjsonPipelineClass.new(group, user, context) }
 
   it 'marks pipeline as ndjson' do
-    expect(NdjsonPipelineClass.file_extraction_pipeline?).to eq(true)
+    expect(NdjsonPipelineClass.file_extraction_pipeline?).to be(true)
   end
 
   describe 'caching' do
@@ -118,10 +113,8 @@ RSpec.describe BulkImports::NdjsonPipeline, feature_category: :importers do
       expect(transformed[:relation_key]).to eq('test')
     end
 
-    context 'when importer_user_mapping is enabled' do
+    context 'when creating source users for each user reference' do
       before do
-        allow(context).to receive(:importer_user_mapping_enabled?).and_return(true)
-
         stub_const("#{described_class}::IGNORE_PLACEHOLDER_USER_CREATION", {})
       end
 
@@ -276,41 +269,13 @@ RSpec.describe BulkImports::NdjsonPipeline, feature_category: :importers do
     let(:config) { double(relation_excluded_keys: nil, top_relation_tree: []) }
 
     before do
-      allow(subject).to receive(:import_export_config).and_return(config)
-      allow(subject).to receive(:context).and_return(context)
+      allow(subject).to receive_messages(import_export_config: config, context: context)
     end
 
-    it 'calls relation factory' do
+    it 'calls relation factory with SourceUsersMapper and rewrites mentions' do
       relation_object = double
 
       expect(Gitlab::ImportExport::Group::RelationFactory)
-        .to receive(:create)
-        .with(
-          relation_index: 1,
-          relation_sym: :test,
-          relation_hash: hash,
-          importable: group,
-          members_mapper: instance_of(BulkImports::UsersMapper),
-          object_builder: Gitlab::ImportExport::Group::ObjectBuilder,
-          user: user,
-          excluded_keys: nil,
-          import_source: Import::SOURCE_DIRECT_TRANSFER,
-          original_users_map: {},
-          rewrite_mentions: false
-        )
-        .and_return(relation_object)
-      expect(relation_object).to receive(:assign_attributes).with(group: group)
-
-      subject.transform(context, data)
-    end
-
-    context 'when importer_user_mapping is enabled' do
-      before do
-        allow(context).to receive(:importer_user_mapping_enabled?).and_return(true)
-      end
-
-      it 'calls relation factory with SourceUsersMapper' do
-        expect(Gitlab::ImportExport::Group::RelationFactory)
         .to receive(:create)
         .with(
           relation_index: 1,
@@ -324,10 +289,11 @@ RSpec.describe BulkImports::NdjsonPipeline, feature_category: :importers do
           import_source: Import::SOURCE_DIRECT_TRANSFER,
           original_users_map: {},
           rewrite_mentions: true
-        ).and_return(double(assign_attributes: nil))
+        )
+        .and_return(relation_object)
+      expect(relation_object).to receive(:assign_attributes).with(group: group)
 
-        subject.transform(context, data)
-      end
+      subject.transform(context, data)
     end
 
     context 'when bulk import is an offline transfer' do
@@ -376,7 +342,7 @@ RSpec.describe BulkImports::NdjsonPipeline, feature_category: :importers do
           expect(saver).to receive(:execute)
         end
 
-        subject.load(nil, [object])
+        subject.load(nil, [object, {}])
       end
 
       context 'when object is invalid' do
@@ -389,7 +355,7 @@ RSpec.describe BulkImports::NdjsonPipeline, feature_category: :importers do
             allow(saver).to receive(:invalid_subrelations).and_return(object.priorities)
           end
 
-          subject.load(context, [object])
+          subject.load(context, [object, {}])
 
           failure = entity.failures.first
 
@@ -408,11 +374,10 @@ RSpec.describe BulkImports::NdjsonPipeline, feature_category: :importers do
 
           allow_next_instance_of(Gitlab::ImportExport::Base::RelationObjectSaver) do |saver|
             allow(saver).to receive(:execute)
-            allow(saver).to receive(:invalid_subrelations).and_return([])
-            allow(saver).to receive(:failed_subrelations).and_return([failed_record])
+            allow(saver).to receive_messages(invalid_subrelations: [], failed_subrelations: [failed_record])
           end
 
-          subject.load(context, [label])
+          subject.load(context, [label, {}])
 
           failure = entity.failures.first
 
@@ -430,7 +395,7 @@ RSpec.describe BulkImports::NdjsonPipeline, feature_category: :importers do
 
         expect(object).to receive(:save!)
 
-        subject.load(nil, [object])
+        subject.load(nil, [object, {}])
       end
 
       context 'when object is invalid' do
@@ -440,7 +405,7 @@ RSpec.describe BulkImports::NdjsonPipeline, feature_category: :importers do
           expect(object).to receive(:invalid?).and_return(true)
           expect(Gitlab::Import::Errors).to receive(:merge_nested_errors).with(object)
 
-          expect { subject.load(nil, [object]) }.to raise_error(ActiveRecord::RecordInvalid)
+          expect { subject.load(nil, [object, {}]) }.to raise_error(ActiveRecord::RecordInvalid)
         end
       end
     end
@@ -451,9 +416,8 @@ RSpec.describe BulkImports::NdjsonPipeline, feature_category: :importers do
       end
     end
 
-    context 'when importer_user_mapping is enabled' do
+    context 'when pushing placeholder references for user reference attributes' do
       before do
-        allow(context).to receive(:importer_user_mapping_enabled?).and_return(true)
         allow(subject).to receive(:relation_definition).and_return(
           { "notes" => { "events" => {}, "system_note_metadata" => {} } }
         )
@@ -597,6 +561,16 @@ RSpec.describe BulkImports::NdjsonPipeline, feature_category: :importers do
       end
 
       context 'when bulk import is an offline transfer' do
+        let_it_be(:offline_source_user) do
+          create(:import_source_user,
+            import_type: ::Import::SOURCE_OFFLINE_TRANSFER,
+            namespace: group,
+            source_user_identifier: 101,
+            source_hostname: bulk_import.configuration.url,
+            placeholder_user: create(:user, :import_user)
+          )
+        end
+
         before do
           allow(bulk_import).to receive(:import_source).and_return(Import::SOURCE_OFFLINE_TRANSFER)
         end
@@ -605,12 +579,12 @@ RSpec.describe BulkImports::NdjsonPipeline, feature_category: :importers do
           merge_request = build(:merge_request,
             source_project: project,
             target_project: project,
-            author: source_user_1.mapped_user
+            author: offline_source_user.mapped_user
           )
 
           original_users_map = {}.compare_by_identity
           original_users_map[merge_request] = {
-            'author_id' => source_user_1.source_user_identifier
+            'author_id' => offline_source_user.source_user_identifier
           }
 
           expect(Import::PlaceholderReferences::PushService).to receive(:from_record).with(
@@ -618,7 +592,7 @@ RSpec.describe BulkImports::NdjsonPipeline, feature_category: :importers do
             import_uid: context.bulk_import_id,
             record: merge_request,
             user_reference_column: :author_id,
-            source_user: source_user_1
+            source_user: offline_source_user
           ).and_call_original
 
           subject.load(nil, [merge_request, original_users_map])

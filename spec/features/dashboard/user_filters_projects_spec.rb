@@ -22,12 +22,12 @@ RSpec.describe 'Dashboard > User filters projects', :js, :with_current_organizat
     click_link 'Personal'
 
     expect(page).to have_content(project.name)
-    expect(page).not_to have_content(project2.name)
+    expect(page).to have_no_content(project2.name)
   end
 
   describe 'starred projects', :js do
     before do
-      user.toggle_star(project)
+      Projects::ToggleStarService.new(project: project, current_user: user).execute
 
       visit dashboard_projects_path
     end
@@ -38,13 +38,13 @@ RSpec.describe 'Dashboard > User filters projects', :js, :with_current_organizat
       click_link 'Starred'
 
       expect(page).to have_content(project.name)
-      expect(page).not_to have_content(project2.name)
+      expect(page).to have_no_content(project2.name)
     end
 
     it 'shows empty state when starred projects filter returns no results' do
       search('foo')
 
-      expect(page).not_to have_content("You don't have starred projects yet.")
+      expect(page).to have_no_content("You don't have starred projects yet.")
     end
   end
 
@@ -58,7 +58,7 @@ RSpec.describe 'Dashboard > User filters projects', :js, :with_current_organizat
     search(project.name)
 
     expect(page).to have_content(project.name)
-    expect(page).not_to have_content(project2.name)
+    expect(page).to have_no_content(project2.name)
   end
 
   def search(term)

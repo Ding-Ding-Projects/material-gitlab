@@ -1,0 +1,18 @@
+# @feature_category: dap_triggers
+
+query getAiFlowTriggerRunStats($projectPath: ID!) {
+  project(fullPath: $projectPath) {
+    id
+    aiFlowTriggers {
+      runStats {
+        totalRuns
+        finishedRuns
+        failedRuns
+        dailyVolume {
+          date
+          runs
+        }
+      }
+    }
+  }
+}

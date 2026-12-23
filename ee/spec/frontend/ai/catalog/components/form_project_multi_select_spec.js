@@ -18,6 +18,8 @@ describe('FormProjectMultiSelect', () => {
 
   const defaultProps = {
     id: 'gl-form-field-project',
+    projectLabelDescription: 'Select a project.',
+    projectInvalidFeedback: 'Project is required.',
   };
   const mockAiCatalogProjectsQueryHandler = jest.fn().mockResolvedValue(mockProjectsResponse);
   const mockAvailableProjectsQueryHandler = jest
@@ -74,24 +76,35 @@ describe('FormProjectMultiSelect', () => {
       createComponent();
     });
 
-    it('emits input event with array of ids when MultiSelectCheckbox emits input', async () => {
-      await waitForPromises();
+    describe('when MultiSelectCheckbox emits input', () => {
+      beforeEach(async () => {
+        await waitForPromises();
+        findMultiSelectCheckbox().vm.$emit('input', mockProjects);
+      });
 
-      findMultiSelectCheckbox().vm.$emit('input', mockProjects);
-
-      expect(wrapper.emitted('input')).toEqual([[mockProjects.map((project) => project.id)]]);
+      it('emits input event with array of ids', () => {
+        expect(wrapper.emitted('input')).toEqual([[mockProjects.map((project) => project.id)]]);
+      });
     });
 
-    it('emits input event with an empty array when MultiSelectCheckbox emits input with no items', () => {
-      findMultiSelectCheckbox().vm.$emit('input', []);
+    describe('when MultiSelectCheckbox emits input with no items', () => {
+      beforeEach(() => {
+        findMultiSelectCheckbox().vm.$emit('input', []);
+      });
 
-      expect(wrapper.emitted('input')).toEqual([[[]]]);
+      it('emits input event with an empty array', () => {
+        expect(wrapper.emitted('input')).toEqual([[[]]]);
+      });
     });
 
-    it('emits error event when MultiSelectCheckbox emits error', () => {
-      findMultiSelectCheckbox().vm.$emit('error');
+    describe('when MultiSelectCheckbox emits error', () => {
+      beforeEach(() => {
+        findMultiSelectCheckbox().vm.$emit('error');
+      });
 
-      expect(wrapper.emitted('error')).toEqual([['Failed to load projects']]);
+      it('emits error event', () => {
+        expect(wrapper.emitted('error')).toEqual([['Failed to load projects']]);
+      });
     });
   });
 

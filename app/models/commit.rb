@@ -2,7 +2,7 @@
 
 class Commit
   extend ActiveModel::Naming
-  extend Gitlab::Cache::RequestCache
+  extend Gitlab::SafeRequestStore::RequestCache
   extend Gitlab::Utils::Override
 
   include ActiveModel::Conversion
@@ -56,7 +56,7 @@ class Commit
         if commit.is_a?(Commit)
           commit
         else
-          self.new(commit, container)
+          new(commit, container)
         end
       end
     end
@@ -326,16 +326,16 @@ class Commit
 
   def parent
     strong_memoize(:parent) do
-      container.commit_by(oid: self.parent_id) if self.parent_id
+      container.commit_by(oid: parent_id) if parent_id
     end
   end
 
   def notes
-    container.notes.for_commit_id(self.id)
+    container.notes.for_commit_id(id)
   end
 
   def user_mentions
-    user_mention_class.where(commit_id: self.id)
+    user_mention_class.where(commit_id: id)
   end
 
   def discussion_notes
@@ -360,8 +360,8 @@ class Commit
 
   def diff_refs
     Gitlab::Diff::DiffRefs.new(
-      base_sha: self.parent_id || container.repository.blank_ref,
-      head_sha: self.sha
+      base_sha: parent_id || container.repository.blank_ref,
+      head_sha: sha
     )
   end
 
@@ -400,13 +400,21 @@ class Commit
 
   def signature
     strong_memoize(:signature) do
+      signed_commit&.signature
+    end
+  end
+
+  # @note Building the wrapper queues batched signature lookups without resolving
+  #   them. Call it on every commit before reading any `#signature` to batch them.
+  def signed_commit
+    strong_memoize(:signed_commit) do
       case signature_type
       when :PGP
-        gpg_commit.signature
+        gpg_commit
       when :X509
-        Gitlab::X509::Commit.new(self).signature
+        Gitlab::X509::Commit.new(self)
       when :SSH
-        Gitlab::Ssh::Commit.new(self).signature
+        Gitlab::Ssh::Commit.new(self)
       end
     end
   end
@@ -425,7 +433,11 @@ class Commit
     "revert-#{short_id}"
   end
 
-  def cherry_pick_branch_name
+  # Generates a cherry-pick branch name unique to the repository where the branch will be created.
+  #
+  # @param repository [Repository] Repository used to determine branch-name uniqueness
+  # @return [String]
+  def cherry_pick_branch_name(repository: self.repository)
     repository.next_branch("cherry-pick-#{short_id}", mild: true)
   end
 
@@ -558,6 +570,11 @@ class Commit
 
   def cache_key
     "commit:#{sha}"
+  end
+
+  # The same SHA can exist in several repositories, so include the container in the policy cache key.
+  def declarative_policy_subject_key
+    "#{self.class.name}:#{container.class.name}:#{container.try(:id)}:#{id}"
   end
 
   def readable_by?(user)

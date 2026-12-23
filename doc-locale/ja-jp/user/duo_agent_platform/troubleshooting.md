@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: Agent Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLab Duo Agent Platformの一般的なフロー、パーミッション、プッシュルールの設定に関する問題のトラブルシューティングを行います。
 title: GitLab Duo Agent Platformのトラブルシューティング
 ---
@@ -69,7 +69,7 @@ GitLab UIでは、基本フローは次の操作を行うサービスアカウ�
 
 前提条件: 
 
-- 管理者アクセス権。
+- 管理者アクセス権があること。
 
 プロジェクトのプッシュルールを設定するには:
 

@@ -17,7 +17,7 @@ jest.mock('~/sentry/sentry_browser_wrapper');
 const waitTimesPopoverDescription = 'Popover description';
 const waitTimeHistoryEmptyStateDescription = 'Empty state description';
 
-describe('RunnerActiveList', () => {
+describe('RunnerWaitTimes', () => {
   let wrapper;
 
   const findSingleStats = () => wrapper.findAllComponents(GlSingleStat);

@@ -33,22 +33,33 @@ module Geo
     def execute
       raise "No valid connection to primary registry" unless client.connected?
 
+      failures = []
+
       tags_to_sync.each do |tag|
         sync_tag(tag)
       rescue StandardError => e
         log_error "Error while syncing tag #{tag[:name]}: #{e.message}"
+        failures << failure_for(tag, e)
       end
 
-      tags_to_remove.each do |tag|
-        remove_tag(tag)
-      rescue StandardError => e
-        log_error "Error while removing tag #{tag[:name]}: #{e.message}"
+      remove_tags(tags_to_remove.map { |tag| tag.fetch(:name) })
+
+      if failures.any? && report_tag_sync_failures?
+        raise ::Geo::Errors::ContainerRepositorySyncError.new(failures, tags_to_sync.size)
       end
 
       true
     end
 
     private
+
+    def report_tag_sync_failures?
+      Feature.enabled?(:geo_container_repository_report_tag_sync_failures, :instance, type: :ops)
+    end
+
+    def failure_for(tag, error)
+      { tag: tag[:name], error_class: error.class.name }
+    end
 
     def sync_tag(tag)
       manifest = client.repository_raw_manifest(repository_path, tag[:name])
@@ -198,19 +209,116 @@ module Geo
     end
 
     def sync_blob(digest)
+      return sync_blob_with_mount(digest) if blob_mount_enabled?
+
       return if container_repository.blob_exists?(digest)
 
       blob_io, size = client.pull_blob(repository_path, digest)
       container_repository.push_blob(digest, blob_io, size)
     end
 
-    def remove_tag(tag)
-      # When tag[:digest] is nil - usually because the registry could not
-      # resolve a digest for an unresolvable manifest - fall back to
-      # deleting by tag name via the OCI tag-delete endpoint
-      # (DELETE /v2/<path>/manifests/<tag>) so the orphan can still be
-      # cleaned up. Requires GitLab Container Registry 16.4+.
-      container_repository.delete_tag(tag[:digest].presence || tag[:name])
+    def sync_blob_with_mount(digest)
+      unless container_repository.blob_exists?(digest)
+        upload_url = try_mount(digest)
+        pull_and_push_blob(digest, upload_url) unless upload_url == :mounted
+      end
+
+      record_blob_source(digest)
+    end
+
+    def pull_and_push_blob(digest, upload_url)
+      blob_io, size = client.pull_blob(repository_path, digest)
+      container_repository.push_blob(digest, blob_io, size, upload_url: upload_url)
+    rescue StandardError
+      cancel_blob_upload(digest, upload_url) if upload_url
+      raise
+    end
+
+    def cancel_blob_upload(digest, upload_url)
+      return if container_repository.cancel_blob_upload(upload_url)
+
+      log_info(
+        "Blob upload session not cancelled",
+        digest: digest, Labkit::Fields::ERROR_MESSAGE => "registry refused the DELETE"
+      )
+    rescue StandardError => e
+      log_info(
+        "Blob upload session not cancelled",
+        digest: digest, Labkit::Fields::ERROR_TYPE => e.class.name, Labkit::Fields::ERROR_MESSAGE => e.message
+      )
+    end
+
+    def blob_mount_enabled?
+      Feature.enabled?(:geo_container_registry_blob_mount, :instance, type: :beta)
+    end
+    strong_memoize_attr :blob_mount_enabled?
+
+    def try_mount(digest)
+      source_id = ::Gitlab::Geo::ContainerRepositoryBlobSource.find(digest)
+      return unless source_id && source_id != container_repository.id
+
+      source = ContainerRepository.find_by_id(source_id)
+      return unless source && source.status.nil?
+      return unless client.blob_exists?(repository_path, digest)
+
+      mount_client(source).mount_blob(repository_path, digest, from: source.path)
+    rescue StandardError => e
+      log_info(
+        "Blob mount fell back",
+        digest: digest, source_id: source_id,
+        Labkit::Fields::ERROR_TYPE => e.class.name, Labkit::Fields::ERROR_MESSAGE => e.message
+      )
+      nil
+    end
+
+    # @note A mount needs push and pull on the target and pull on the source.
+    def mount_client(source)
+      ContainerRegistry::Client.new(
+        Gitlab.config.registry.api_url,
+        token: ::Auth::ContainerRegistryAuthenticationService.access_token(
+          { repository_path => %w[pull push], source.path => %w[pull] }
+        )
+      )
+    end
+
+    def record_blob_source(digest)
+      ::Gitlab::Geo::ContainerRepositoryBlobSource.record(digest, container_repository.id)
+    rescue StandardError => e
+      log_info(
+        "Blob source not recorded",
+        digest: digest, Labkit::Fields::ERROR_TYPE => e.class.name, Labkit::Fields::ERROR_MESSAGE => e.message
+      )
+    end
+
+    # Failed removals are logged, not raised: secondary verification catches a leftover tag.
+    def remove_tags(names)
+      return if names.empty?
+
+      if container_repository.client.supports_tag_delete?
+        names.each { |name| remove_tag(name) }
+      else
+        remove_tags_with_third_party_service(names)
+      end
+    end
+
+    def remove_tag(name)
+      return if container_repository.delete_tag(name)
+
+      log_error "Error while removing tag #{name}: delete request failed"
+    rescue StandardError => e
+      log_error "Error while removing tag #{name}: #{e.message}"
+    end
+
+    # One service call for all names, so the dummy manifest is created and deleted only once.
+    def remove_tags_with_third_party_service(names)
+      result = ::Projects::ContainerRepository::ThirdParty::DeleteTagsService.new(container_repository, names).execute
+      failed = names - Array(result[:deleted])
+
+      return if failed.empty?
+
+      log_error "Error while removing tags #{failed.join(', ')}: #{result[:message].presence || 'tag not deleted'}"
+    rescue StandardError => e
+      log_error "Error while removing tags #{names.join(', ')}: #{e.message}"
     end
 
     # Lists blobs or nested manifests
@@ -236,10 +344,7 @@ module Geo
 
     def primary_tags
       strong_memoize(:primary_tags) do
-        manifest = client.repository_tags(repository_path)
-        next [] unless manifest && manifest['tags']
-
-        manifest['tags'].map do |tag|
+        client.repository_tag_names(repository_path).map do |tag|
           { name: tag, digest: client.repository_tag_digest(repository_path, tag) }
         end
       end
@@ -247,18 +352,34 @@ module Geo
 
     def secondary_tags
       strong_memoize(:secondary_tags) do
-        container_repository.tags.map do |tag|
+        secondary_registry_tags.map do |tag|
           { name: tag.name, digest: tag.digest }
         end
       end
     end
 
-    def tags_to_sync
-      primary_tags - secondary_tags
+    # ContainerRepository#tags reads a failed legacy tags/list as no tags, which would re-sync every tag.
+    def secondary_registry_tags
+      return container_repository.tags if container_repository.gitlab_api_client.supports_gitlab_api?
+
+      container_repository.client.repository_tag_names(repository_path).map do |name|
+        ContainerRegistry::Tag.new(container_repository, name)
+      end
     end
 
+    # @note The secondary is read first, so a failed secondary list costs no primary list or per-tag HEAD
+    #   request.
+    def tags_to_sync
+      secondary = secondary_tags
+
+      primary_tags - secondary
+    end
+
+    # A tag present on both sites with a different digest is overwritten by the push in sync_tag.
     def tags_to_remove
-      secondary_tags - primary_tags
+      primary_tag_names = primary_tags.to_set { |tag| tag[:name] }
+
+      secondary_tags.reject { |tag| primary_tag_names.include?(tag[:name]) }
     end
 
     # The client for primary registry

@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: 'Development Guidelines: learn about organization when developing GitLab.'
 title: Organization
 ---
@@ -9,23 +9,93 @@ title: Organization
 The [Organization initiative](../../user/organization/_index.md) focuses on reaching feature parity between
 GitLab.com and GitLab Self-Managed.
 
-## Current phase (FY27-Q1 and FY27-Q2): Feature parity
+## Guidance for feature teams
 
-The current development focus is achieving **feature parity** for organizations. This means ensuring that existing features work for groups inside organizations so users who transfer to an organization don't lose functionality.
+Use this section to understand what to consider before building a feature at the organization level.
 
-**Organizations is not yet ready for new features.** Any new features should continue to target:
+The target milestone for launching Organizations as
+[Beta](https://gitlab.com/groups/gitlab-org/-/work_items?state=opened&label_name%5B%5D=Organizations%3A%3ABeta&type%5B%5D=8)
+is 19.4 (2026-09-11).
 
-- **GitLab.com**: Top-level groups
-- **GitLab Self-Managed**: Instance level
+Previously, a feature implemented at the instance level for GitLab Self-Managed
+had to be re-implemented for top-level groups on GitLab.com.
+Organizations remove this duplication.
+The new default is to build features at the organization level, which serves both.
+For example, Artifact Central uses organizations as its
+[anchor point](https://gitlab.com/gitlab-org/ops/artifact-registry/-/blob/main/docs/adr/001_organizations_as_anchor_point.md).
 
-Guidance on building new features on organizations, or migrating existing features from top-level group to organizations, will come in the future.
-Please contact the team on Slack (`#g_organizations`) if you wish to informally discuss this.
+Not every feature needs organization-level scope, and because Organizations
+has not yet launched as Beta, there are key considerations to be aware of.
+Read the following sections for details.
 
-### Available and planned support for implementing organizations
+Contact the team on Slack (`#g_organizations`) to discuss your use case before building.
 
-The Organizations team are implementing changes which will automatically include support for:
+### Determine if your feature needs organization-level scope
 
-- Application level Organization Isolation: There will be an ActiveRecord extension that will take care of [Organization Scoping](https://gitlab.com/groups/gitlab-org/-/work_items/19414). This is provisionally planned for availability and usage in early FY27-Q2.
+Not every feature belongs at the organization level.
+
+Most features should continue to be anchored to the group, project, or user
+level. This mirrors the old paradigm where most features did not target the
+instance or TLG level.
+
+Features that span multiple groups inside an organization should be scoped at
+the group level, but with cross-group navigation. It is not a sufficient
+justification to invent an organization-level version.
+
+Only build a feature at the organization level when users have a clear need
+for organization-level governance or configuration.
+
+Consult the Organizations Charter
+(`https://docs.google.com/document/d/1ldPftCifCDkdw3_3JKOnFjdwNHGIgbHIbW8HEc92i1Y/edit`, internal access required)
+for more information.
+
+### Plan roles specific to your organization-level feature
+
+Organization-level roles are separate from group and project roles.
+When designing your feature:
+
+- Define what actions each organization role (Owner, User) can perform.
+- Do not assume group-level roles map directly to organization-level roles.
+- Consider whether your feature requires a new organization-level permission,
+  or whether an existing role is sufficient.
+
+For more information, see the [organization user documentation](../../user/organization/_index.md).
+
+### Require the top-level group to transfer to its own organization (GitLab.com)
+
+Features that depend on organization context require the TLG to be inside its own organization.
+This is because the default organization on GitLab.com currently contains TLGs where the TLG
+owners are not Organization Owners.
+
+Do not enforce this with a check such as `organization.default?`. GitLab Self-Managed and GitLab
+Dedicated legitimately run inside the default organization, so that check would also block them.
+
+Instead, enforce this through authorization, using the organization-level permissions described in
+[Plan roles specific to your organization-level feature](#plan-roles-specific-to-your-organization-level-feature).
+Gate the feature behind a permission that only an Organization Owner can grant, for example through
+the `organization_owner` and `organization_user` conditions in `Organizations::OrganizationPolicy`.
+
+### Consider organization-based billing limitations
+
+[Organization-based billing](https://gitlab.com/gitlab-org/customers-gitlab-com/-/merge_requests/15263)
+is not yet available.
+
+Do not build features that depend on billing or subscription entitlements at the organization level.
+
+This is because billing and subscription entitlements are currently scoped to the top-level
+group on GitLab.com, not to the organization.
+Most paid customers only have one paid TLG on GitLab.com, so this rarely comes up.
+If you create another TLG, that new TLG does not inherit the paid entitlements of your existing TLG.
+
+Users are
+[warned](https://handbook.gitlab.com/handbook/engineering/architecture/design-documents/organization/decisions/013_warn_on_tlg_creation/)
+of this before they attempt to create another TLG on GitLab.com.
+
+## Available and planned support for implementing organizations
+
+The Organizations team is implementing changes which will automatically include support for:
+
+- Application level Organization Isolation: an ActiveRecord extension takes care of organization scoping. For more information, see [Scoping queries to organizations](#scoping-queries-to-organizations).
 - Sidekiq: there is no need to pass `organization_id` to Sidekiq worker parameters: Sidekiq workers will inherit the Current Organization from the scheduling context
 - Events / Logging: similar to User, Project, or Namespace, Organization will be included
 - Routing: Enabling / disabling organization based URLs (`/o/<organization>` prefix) will be available.
@@ -50,10 +120,6 @@ See the [sharding guidelines](sharding/_index.md).
 Ensure that `Current.organization` is set correctly at the request layer.
 For the cases where this is not set automatically, follow the steps below.
 
-Once `Current.organization` is set, the ActiveRecord extension
-(`gitlab-database-data_isolation`) will use this
-context to conditionally scope queries to that organization.
-
 ### Where `Current.organization` is available
 
 `Current.organization` is set automatically in the following contexts:
@@ -63,7 +129,11 @@ context to conditionally scope queries to that organization.
 - Grape API: a global `before_validation` hook in `lib/api/api.rb` runs for every endpoint.
   The hook resolves the organization from the `X-GitLab-Organization-ID` header, then from the
   organization of the authenticated user, and falls back to the default organization.
-- Sidekiq: set from the organization context captured when the job is enqueued.
+  If the header is set but matches no organization, the request returns `404 Not Found`
+  instead of falling back.
+- Sidekiq: jobs get it from the organization context captured when the job is enqueued.
+  Cron workers are the exception: the Sidekiq cron scheduler enqueues them with no context, so
+  `Current.organization` is not set while they run. See [Cron workers](#cron-workers).
 
 You must set `Current.organization` yourself in these cases:
 
@@ -85,61 +155,240 @@ You must set `Current.organization` yourself in these cases:
 
 - Code that runs outside a request or Sidekiq context, such as Rake tasks and the Rails console.
 
-### Passing organization context
+### Cron workers
 
-If there is application logic that needs the `Current.organization`, it should be passed from the request layer:
+Cron workers (workers that include `CronjobQueue`) are enqueued by the Sidekiq cron scheduler with no
+application context. The job has no `organization_id`, so `Current.organization` is not set while the
+worker runs.
+
+A cron worker may read data of every organization. It may write to organization-owned tables (tables
+whose `gitlab_schema` requires a sharding key) only inside an organization context.
+
+Use `with_context(organization: organization) { ... }` (from `WorkerContext`) to set `Current.organization`
+and [`Current.data_context`](#currentdata_context) for the block. It restores the previous values afterwards.
+Jobs enqueued inside the block carry the `organization_id`, so `Current.organization` is set when they run.
+
+```ruby
+with_context(namespace: group, user: user, organization: group.organization) do
+  # ...
+end
+```
+
+For Cells compatibility requirements for cron jobs, see
+[Sidekiq Cells compatibility](../sidekiq/_index.md#cells-compatibility).
+
+### Choosing the organization for new records
+
+Take the organization from the namespace, project, or other resource the code acts on.
+Use `Current.organization` only when no owning resource exists, and contact the Organizations team when you add a new usage.
+
+`Current.organization` comes from the request, not from the resource the code acts on.
+After a top-level group moves to another organization, code that uses `Current.organization` in place of the owning resource may write the wrong `organization_id`.
+
+Resolve the organization in the request layer and pass it to application logic:
 
 ```ruby
 # In controllers
 def create
   @group = Groups::CreateService.new(
     current_user,
-    group_params.with_defaults(organization_id: Current.organization.id)
+    group_params.with_defaults(organization_id: new_group_organization_id)
   ).execute
+end
+
+def new_group_organization_id
+  parent = Group.find_by_id(group_params[:parent_id]) if group_params[:parent_id].present?
+
+  parent&.organization_id || Current.organization.id
 end
 ```
 
 ### Scoping queries to organizations
 
+Do not use `Current.organization` to scope queries.
 An ActiveRecord extension (`gitlab-database-data_isolation`) scopes queries to the
-current organization, dependent on the isolation state of the organization.
-For more information, see [Organization data isolation](query_scoping.md).
+organization that `Current.data_context` resolves to.
+Query scoping is opt-in: the extension scopes queries only in code paths that run inside
+`Gitlab::Organizations::Isolation.allow_query_scoping`.
+For more information, see [organization data isolation](query_scoping.md).
 
 ## Organization routing
 
 Organization-scoped routes use the `/o/:organization_path/` pattern (for example, `/o/my-org/projects`).
-Always use regular, unscoped Rails URL helpers like `projects_path` and GitLab automatically routes based on `Current.organization`. This ensures switching between organization-scoped routes and global routes automatically.
+Pages that read the organization from the URL are organization-scoped.
+These pages include the dashboard, explore, search, user settings, profile, help, import, uploads, snippets, `new` and `create` for groups and projects, root, invites, sign-in, and the organization admin area.
+Each of these routes is drawn twice: once globally and once under `/o/:organization_path/`.
+
+Routes for routable resources are drawn once and are not organization-scoped.
+Routable resources are groups, projects, and personal user profiles.
+Each has a row in the `routes` table.
+The following routes act on a routable resource and are also drawn once: Git over HTTP, ActivityPub, and the ID redirects such as `/-/g/:id` and `/-/p/:id`.
+A group or project created in a non-default organization stores the organization prefix in its own route path, as `o/<organization-path>/<group>` in `routes.path`.
+Its URL is therefore `/o/<organization-path>/<group>/<project>`, and `group_path` and `project_path` produce that URL without any organization context.
+This prefix is planned in [work item 632163](https://gitlab.com/gitlab-org/gitlab/-/work_items/632163).
+
+The URL helpers for organization-scoped pages exist so a feature's views and links work globally and inside an organization, without maintaining two versions.
+Use regular, unscoped Rails URL helpers like `projects_path` and `project_issues_path(@project)`.
+For organization-scoped pages, the routing layer decides at call time whether to nest the generated URL under an organization path, or return the plain global URL.
+For groups, projects, and users, the record's own route path decides the URL.
 
 ```ruby
-# Recommended: Use global route helpers
-projects_path                    # Automatically becomes /o/my-org/projects if Current.organization is set
-project_issues_path(@project)    # Automatically becomes /o/my-org/namespace/project/-/issues
+projects_path                    # /projects, or /o/my-org/projects if the request resolves to organization my-org
+project_issues_path(@project)    # /namespace/project/-/issues, or /o/my-org/namespace/project/-/issues if the project's route path carries the prefix
 ```
 
-### How it works
+Requests for a group, project, or user page in the former organization-scoped form, for example `/o/my-org/groups/my-group` or `/o/my-org/my-group/my-project`, redirect to the canonical URL: `GET` with status `302`, other methods with status `307` so that the method and body are kept.
+The redirects are drawn by `redirect_organization_scoped` in `config/routes.rb`.
 
-The organization URL helper system is implemented in [`Routing::OrganizationsHelper::MappedHelpers`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/app/helpers/routing/organizations_helper.rb). When routes are loaded, the system:
+A URL like `/o/my-org/my-group/my-project` is ambiguous.
+It is the canonical URL of a record whose own route path carries the prefix, and it is also the former organization-scoped URL of `my-group/my-project`.
+Group, project, and user routes resolve the ambiguity in their routing constraints, such as `Projects::ProjectUrlConstraint`, which look the record up and do not match when it is missing, so the request reaches the redirect.
+Git over HTTP has no such lookup of its own, because it resolves the repository container in the controller.
+`Repositories::OrganizationScopedUrlConstraint` performs the lookup for the Git routes, and only for a path that starts with `o/`, so an ordinary Git request costs no extra query.
 
-1. Scans all routes to find organization-scoped routes (those containing `/o/:organization_path`)
-1. Builds a mapping between global route names and organization route names
-1. Overrides standard Rails URL helpers (like `projects_path`, `groups_url`, etc.) to be organization-aware
-1. When `Current.organization` is present and the organization has scoped paths enabled, the helpers automatically use the organization-scoped version of the route
-1. Preserves the original `root_path` and `root_url` as `unscoped_root_path` and `unscoped_root_url`
+### Route pairing
 
-This approach preserves organization context throughout the request lifecycle. For example, `GET /o/my-org/projects` routes to `ProjectsController#index` (same as `/projects`) with the organization context available via `Current.organization`.
+The implementation lives in [`Routing::OrganizationsHelper::MappedHelpers`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/app/helpers/routing/organizations_helper.rb).
+When routes load, it:
 
-Use explicit organization helpers only when you need to generate a URL for a specific organization that differs from `Current.organization`, or when working outside the request layer (services, workers, Rake tasks) where `Current.organization` is not available:
+1. Scans the routes under `/o/:organization_path`, which no longer include groups, projects, users, and Git routes.
+1. Pairs each organization-scoped route with a global route of the same name, by stripping the `organization_` or `organizations_` prefix from the organization route's name. For example, `organization_projects_path` pairs with `projects_path`. Only names present on both sides are paired.
+1. Overrides each paired global URL helper, both the `_path` and `_url` variant, so it can nest the generated URL or fall back to the plain global route.
+1. Preserves the original `root_url`, `root_path`, `group_canonical_url`, and `group_canonical_path` helpers as `unscoped_root_url`, `unscoped_root_path`, `unscoped_group_canonical_url`, and `unscoped_group_canonical_path`.
+
+Route pairing relies on name convention alone, not on matching controller and action.
+As a result, an instance administrator whose home organization is isolated could get instance admin links incorrectly nested under their organization.
+The plan is to keep instance administrators from being members of isolated organizations, avoiding this case entirely.
+
+### `Current.data_context`
+
+`Current.data_context` identifies the data-isolation boundary for the current request: the single organization or user whose data the request is confined to, if any.
+It wraps a `Gitlab::Current::DataContext` (`lib/gitlab/current/data_context.rb`), built from the organization the request names (`Current.organization_resolver.from_request`) and the authenticated user.
+
+Sidekiq jobs run with the data context of the code that enqueued them, and check again when they run whether its organization is isolated.
+The application context carries the organization of that data context to the job,
+and `Gitlab::SidekiqMiddleware::DataContext::Server` restores `Current.data_context` from it.
+A job has no data context in the following cases:
+
+- The code that enqueued the job had no data context, for example a cron job.
+- The data context of that code did not resolve to an organization.
+
+`Current.organization` is always set, falling back to the default organization when none applies.
+`Current.data_context` only resolves to an organization when that organization is actually isolated.
+
+[Query scoping](query_scoping.md) is opt-in for each code path.
+Queries are scoped only when the code path opts in and `Current.data_context` resolves to an organization.
+
+- `DataContext#type` returns `:organization` when an isolated organization applies, `:user` when a user is present but no organization is isolated, or `:nil` otherwise.
+- A non-isolated organization is never treated as a boundary (`Organization#isolated?` must be true).
+- If the current user's home organization is isolated, that organization is always the boundary, even when the request names a different organization.
+- The request's own organization (the one it names, for example through the URL) only becomes the boundary when the user side does not already claim one: no current user exists, or the current user's home organization is not isolated.
+
+For more information, see the [organization contexts design document](https://handbook.gitlab.com/handbook/engineering/architecture/design-documents/organization/contexts/).
+
+#### Where `Current.data_context` is set
+
+The code that sets `Current.organization` also sets `Current.data_context`.
+A code path that sets only `Current.organization` runs unscoped queries.
+
+| Code path | Set by | User |
+|-----------|--------|------|
+| Controllers that inherit from `ApplicationController`, including GraphQL | `CurrentOrganization#set_current_organization` (`app/controllers/concerns/current_organization.rb`) | `current_user` |
+| Organization admin area | The `set_current_organization` override in `Admin::Organizations::ApplicationController` | `current_user` |
+| OAuth controllers with a signed-in user: `Oauth::ApplicationsController`, `Oauth::AuthorizationsController`, `Oauth::AuthorizedApplicationsController`, and `Oauth::DeviceAuthorizationsController` | `CurrentOrganization#set_current_organization` | `current_user` |
+| Git over HTTP | `set_data_context` in `Repositories::GitHttpClientController`, after authentication | The Git user |
+| OmniAuth callback of an `iam_` provider, when no user is signed in | The `set_current_organization` override in `OmniauthCallbacksController` | The user who owns the external account |
+| Grape API, through the global `before_validation` hook | `set_current_organization` in `API::Helpers` (`lib/api/helpers.rb`) | The authenticated user, or the user named by `sudo`. A deploy token does not count as a user. |
+| Internal API, when the request has a user | `set_current_organization` in `API::Helpers`, called by `API::Internal::Base` | The user of the actor, for example the owner of the SSH key |
+| `with_context(organization: organization)` in workers | `Current.with_organization` | None |
+| Sidekiq jobs | `Gitlab::SidekiqMiddleware::DataContext::Server`, from the organization of the data context of the code that enqueued the job | None |
+| Action Cable | `ApplicationCable::Connection#connect` builds it, and `Gitlab::ActionCable::DataContextCallback` sets it | The connection user |
+
+Git over HTTP sets `Current.organization` before authentication, and the data context after it.
+Git clients have no session, so no user is known when the organization is set.
+Authentication must find a Git user of any organization, so the repository lookup and the authentication are not scoped.
+After authentication, the controller sets the data context with the Git user,
+so that an isolated home organization of that user takes precedence.
+
+When no user is signed in, the OmniAuth callback of an `iam_` provider sets `Current.organization`
+and the data context from the user who owns the external account.
+The `organization_id` parameter of the callback only routes the request to a cell,
+and the controller does not use it as the organization.
+
+Action Cable does not set `Current.organization`.
+Channels read the organization from the connection.
+The connection builds the data context once, after authentication.
+A change to whether an organization is isolated applies after the client reconnects.
+`Current` is reset after each unit of work, so the callback sets the data context again
+for every channel action, timer, and broadcast.
+
+`Oauth::TokensController`, `Oauth::TokenInfoController`, and `Oauth::UserinfoController` intentionally set
+neither `Current.organization` nor `Current.data_context`.
+These endpoints have no signed-in user, and they must find a grant or token of any organization,
+so their queries are not scoped.
+
+These code paths do not set `Current.data_context` yet:
+
+- Grape API endpoints that set `Current.organization` without `set_current_organization`, for example from a runner, a job, or an agent: [work item 643518](https://gitlab.com/gitlab-org/gitlab/-/work_items/643518).
+
+When you add a code path that sets `Current.organization`:
+
+- In a controller, call `set_current_organization`. Do not assign `Current.organization` directly.
+- If the user is not known when the organization is set, set the data context after authentication.
+  See `Repositories::GitHttpClientController#set_data_context`.
+- Do not set the data context in `Current.organization=`. The setter receives neither the user nor
+  the organization the request names.
+
+### `Current.organization_resolver`
+
+`Current.organization_resolver` is a `Gitlab::Current::Organization` (`lib/gitlab/current/organization.rb`), set once per request by `CurrentOrganization#set_current_organization` (`app/controllers/concerns/current_organization.rb`).
+
+It exposes:
+
+- `from_organization_params`: the organization named by the `/o/:organization_path` segment of the current request's URL, if any.
+- `from_request`: `from_organization_params`, or the organization named by a group or project namespace in the URL parameters, or the organization named by the `X-GitLab-Organization-ID` header.
+- `organization`: `from_request`, or the organization of the current user, or the default organization.
+  If the URL names no organization and the `X-GitLab-Organization-ID` header is set but matches no
+  organization, `organization` raises `Gitlab::Current::Organization::UnknownOrganizationError`.
+  The request returns `404 Not Found`.
+
+### Deciding which organization to nest under
+
+This applies only to paired helpers.
+Group, project, and user helpers are never paired.
+
+For each paired helper call, the organization path to nest under is decided in this order, stopping at the first step that applies:
+
+1. `Current.data_context`, if it resolves to organization context (its `type` is `:organization`). Use that organization's path.
+   This step is checked, and returns, before either of the following steps run.
+   It overrides even an explicit per-call override, because a user whose home organization is isolated, or an anchor organization that is itself isolated, has no existence outside that organization.
+1. An explicit `organization_path:` keyword argument passed to the helper call, only reached when step 1 does not apply.
+   Because this checks for the key's presence rather than its truthiness, passing `organization_path: nil` forces the plain global path, even though step 3 would otherwise nest it.
+1. The organization named by the current request's own URL, checked through `Current.organization_resolver.from_organization_params`. This only applies if the request's path itself already contains an `/o/:organization_path` segment.
+
+If none of these steps applies, the plain global route is used.
+
+### Explicit organization helpers
+
+Use explicit organization helpers outside the request layer, such as in services, workers, or Rake tasks, where the automatic resolution above does not apply.
+Also use them when a caller needs an organization other than the one automatic resolution would pick:
 
 ```ruby
-# Explicit organization helpers
-organization_projects_path(organization_path: 'my-org')           # /o/my-org/projects
-organization_project_issues_path(@project, organization_path: 'my-org')  # /o/my-org/namespace/project/-/issues
+organization_projects_path(organization_path: 'my-org')                 # /o/my-org/projects
+organization_dashboard_projects_path(organization_path: 'my-org')       # /o/my-org/dashboard/projects
+projects_path(organization_path: nil)                                   # /projects, even inside an organization-scoped request
 ```
 
-### Routes not yet organization-scoped
+Group, project, and user helpers have no explicit organization variant.
+The record's own path decides the URL.
 
-Some routes are not currently available under the organization scope:
+### Routes that are not organization-scoped
 
+Some routes are not available under the organization scope:
+
+- **Routes for routable resources (groups, projects, and users), and for Git over HTTP** - These routes are drawn once. Their organization prefix lives in `routes.path` instead.
+- **Pages that take a full group or project path as a parameter** - The profile notification settings' `groups/*id` scope is drawn once for the same reason. A cloned twin would repeat the organization, as in `/o/my-org/-/profile/groups/o/my-org/my-group/notifications`.
+- **The Web IDE** - The whole `/-/ide` scope is drawn once. `BlobHelper#ide_edit_path` builds Web IDE links by joining onto `ide_path`, so a paired `/-/ide` prefixes them with the organization, and the IDE's single registered OAuth callback no longer matches the one derived from the page URL. See [work item 637683](https://gitlab.com/gitlab-org/gitlab/-/work_items/637683).
 - **Devise OmniAuth callbacks** - Devise does not support scoping OmniAuth callbacks under a dynamic segment, so these remain at the global level
 - **API routes** - API endpoints are not yet organization-scoped
 
@@ -148,7 +397,9 @@ Some routes are not currently available under the organization scope:
 Enable the following feature flags to test organizations:
 
 - `ui_for_organizations`
-- `organization_switching`
+- `org_stage_experimental`, which enables the Experimental-stage organization flags, such as `org_switcher`
+
+For more information on organization flags, see the [organizations release process](../organizations/release_process.md).
 
 When making features organization-aware, pay special attention to areas where cross-organization data leakage could occur.
 Examples include:

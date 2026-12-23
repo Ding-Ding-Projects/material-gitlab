@@ -8,7 +8,7 @@ describe('CsvImportExportButtons', () => {
   let wrapper;
   let glModalDirective;
 
-  const exportCsvPath = '/gitlab-org/gitlab-test/-/issues/export_csv';
+  const exportVariables = { fullPath: 'gitlab-org/gitlab-test', state: 'opened' };
   const issuableCount = 10;
 
   function createComponent(injectedProperties = {}, props = {}) {
@@ -26,7 +26,7 @@ describe('CsvImportExportButtons', () => {
         ...injectedProperties,
       },
       propsData: {
-        exportCsvPath,
+        exportVariables,
         issuableCount,
         ...props,
       },
@@ -50,7 +50,7 @@ describe('CsvImportExportButtons', () => {
       });
 
       it('renders the export modal', () => {
-        expect(findExportCsvModal().props()).toMatchObject({ exportCsvPath, issuableCount });
+        expect(findExportCsvModal().props()).toMatchObject({ exportVariables, issuableCount });
       });
 
       it('opens the export modal', () => {

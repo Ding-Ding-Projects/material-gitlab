@@ -3,11 +3,15 @@
 module Gitlab
   module Gpg
     class Commit < Gitlab::Repositories::BaseSignedCommit
+      include Gitlab::Repositories::ProjectScopedSignature
+
       def update_signature!(cached_signature)
         update_cached_signature!(cached_signature, gpg_signature.gpg_key)
       end
 
       def update_cached_signature!(cached_signature, gpg_key)
+        return unless gpg_signature(gpg_key: gpg_key).fingerprint
+
         cached_signature.update!(attributes(gpg_key))
         @signature = cached_signature
       end

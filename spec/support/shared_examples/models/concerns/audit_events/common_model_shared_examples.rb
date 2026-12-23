@@ -2,7 +2,7 @@
 
 RSpec.shared_examples 'includes ::AuditEvents::CommonModel concern' do
   describe 'associations' do
-    it { is_expected.to belong_to(:user).with_foreign_key(:author_id).inverse_of(:audit_events) }
+    it { is_expected.to belong_to(:user).with_foreign_key(:author_id) }
   end
 
   describe 'validations' do
@@ -53,7 +53,7 @@ RSpec.shared_examples 'includes ::AuditEvents::CommonModel concern' do
 
         context 'when values are not provided' do
           let(:audit_event) do
-            create(:audit_event, field_name => nil, details: {})
+            create(audit_event_symbol, field_name => nil, details: {})
           end
 
           it 'does not set', :aggregate_failures do
@@ -167,6 +167,31 @@ RSpec.shared_examples 'includes ::AuditEvents::CommonModel concern' do
       target_id: 678,
       custom_message: 'Arnold'
     )
+  end
+
+  describe '#assign_author' do
+    let(:event) { build(audit_event_symbol, details: { custom_message: 'kept' }) }
+    let(:author) { build_stubbed(:user) }
+
+    it 'sets the author columns and details from the given author', :aggregate_failures do
+      event.assign_author(author)
+
+      expect(event.author_id).to eq(author.id)
+      expect(event[:author_name]).to eq(author.name)
+      expect(event.details).to include(custom_message: 'kept', author_name: author.name, author_class: 'User')
+    end
+
+    context 'when the author is not a User' do
+      let(:author) { ::Gitlab::Audit::UnauthenticatedAuthor.new }
+
+      it 'takes id, name and class from the author object', :aggregate_failures do
+        event.assign_author(author)
+
+        expect(event.author_id).to eq(::Gitlab::Audit::NullAuthor::UNAUTHENTICATED_AUTHOR_ID)
+        expect(event[:author_name]).to eq(author.name)
+        expect(event.details).to include(author_class: 'Gitlab::Audit::UnauthenticatedAuthor')
+      end
+    end
   end
 
   describe '#as_json' do

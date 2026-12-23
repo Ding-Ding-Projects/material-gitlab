@@ -19,6 +19,6 @@ export default {
 
 <template>
   <gl-badge variant="neutral">
-    <template v-if="glSlots().default" #default><slot></slot></template>
+    <template v-if="glSlots().default" #default><slot /></template>
   </gl-badge>
 </template>

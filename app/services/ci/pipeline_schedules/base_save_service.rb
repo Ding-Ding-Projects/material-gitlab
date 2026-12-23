@@ -4,6 +4,7 @@ module Ci
   module PipelineSchedules
     class BaseSaveService
       include Gitlab::Utils::StrongMemoize
+      include Ci::PipelineScheduleRateLimitable
 
       # The only way that ref can be unexpanded after #expand_short_ref runs is if the ref
       # is ambiguous because both a branch and a tag with the name exist, or it is
@@ -12,10 +13,12 @@ module Ci
       INVALID_REF_MODEL_MESSAGE = 'is ambiguous'
 
       def execute
+        throttled = rate_limited_response
         schedule.assign_attributes(params)
 
         return forbidden_to_save unless allowed_to_save?
         return forbidden_to_save_variables unless allowed_to_save_variables?
+        return throttled if throttled
 
         # This validation cannot be added to the model yet due to operation hooks
         # causing incidents
@@ -46,7 +49,7 @@ module Ci
         # for the same records with different attributes. For example, we do not
         # want an unauthorized user to change an unprotected ref to a protected
         # ref.
-        user.can?(self.class::AUTHORIZE, schedule, cache: false)
+        Ability.allowed?(user, self.class::AUTHORIZE, schedule, cache: false)
       end
 
       def forbidden_to_save
@@ -60,7 +63,7 @@ module Ci
       def allowed_to_save_variables?
         return true if params[:variables_attributes].blank?
 
-        user.can?(:set_pipeline_variables, project)
+        Ability.allowed?(user, :set_pipeline_variables, project)
       end
 
       def forbidden_to_save_variables

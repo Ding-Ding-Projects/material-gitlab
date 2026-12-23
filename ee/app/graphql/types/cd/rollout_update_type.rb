@@ -6,6 +6,7 @@ module Types
     # application, and the nested types authorize themselves
     class RolloutUpdateType < ::Types::BaseObject
       graphql_name 'CdRolloutUpdate'
+      feature_category :continuous_delivery
       description 'Live rollout update pushed to the client: new deployment status, ' \
         'and a Duo session to open when one applies.'
 

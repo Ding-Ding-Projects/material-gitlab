@@ -38,7 +38,25 @@ module Pajamas
     delegate :sprite_icon, to: :helpers
 
     renders_one :body
+    renders_one :primary_action, ->(button_options: {}, **options) do
+      action_button(**options, variant: :confirm, category: :primary, button_options: button_options)
+    end
+    renders_one :secondary_action, ->(button_options: {}, **options) do
+      action_button(**options, variant: :default, category: :secondary, button_options: button_options)
+    end
     renders_one :actions
+
+    def actions_present?
+      primary_action? || secondary_action? || actions?
+    end
+
+    def action_button(button_options:, **options)
+      Pajamas::ButtonComponent.new(
+        **options,
+        size: :small,
+        button_options: format_options(options: button_options, css_classes: %w[gl-alert-action])
+      )
+    end
 
     def icon
       VARIANT_ICONS[@variant]

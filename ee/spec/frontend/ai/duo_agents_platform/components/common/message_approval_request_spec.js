@@ -7,6 +7,7 @@ import waitForPromises from 'helpers/wait_for_promises';
 import { TYPENAME_AI_DUO_WORKFLOW } from '~/graphql_shared/constants';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import getWorkflowPermissions from 'ee/ai/duo_agents_platform/graphql/queries/get_workflow_permissions.query.graphql';
+import { MESSAGE_SUB_TYPE_EXTERNAL } from 'ee/ai/duo_agents_platform/constants';
 import MessageApprovalRequest from 'ee/ai/duo_agents_platform/components/common/message_approval_request.vue';
 import AgentFlowUserApproval from 'ee/ai/duo_agents_platform/components/common/agent_flow_user_approval.vue';
 import { buildWorkflowPermissionsResponse } from './mock';
@@ -50,6 +51,7 @@ describe('MessageApprovalRequest', () => {
 
   const findInputRequestedMessage = () => wrapper.findComponent(InputRequestedMessage);
   const findAgentFlowUserApproval = () => wrapper.findComponent(AgentFlowUserApproval);
+  const findReadOnlyApprovalHint = () => wrapper.findByTestId('read-only-approval-hint');
 
   describe('InputRequestedMessage', () => {
     beforeEach(() => {
@@ -110,6 +112,35 @@ describe('MessageApprovalRequest', () => {
       });
     });
 
+    describe('when the message is read-only', () => {
+      beforeEach(async () => {
+        createComponent({
+          message: { isReadOnly: true, readOnlyApproveHint: 'Approve in the CLI' },
+        });
+        await waitForPromises();
+      });
+
+      it('does not render the approval component', () => {
+        expect(findAgentFlowUserApproval().exists()).toBe(false);
+      });
+
+      it('renders the approve hint', () => {
+        expect(findReadOnlyApprovalHint().text()).toBe('Approve in the CLI');
+      });
+    });
+
+    describe('when the message is read-only without a hint', () => {
+      beforeEach(async () => {
+        createComponent({ message: { isReadOnly: true } });
+        await waitForPromises();
+      });
+
+      it('renders neither the approval component nor a hint', () => {
+        expect(findAgentFlowUserApproval().exists()).toBe(false);
+        expect(findReadOnlyApprovalHint().exists()).toBe(false);
+      });
+    });
+
     describe('when isLastMessage is false', () => {
       beforeEach(async () => {
         createComponent({ message: { isLastMessage: false } });
@@ -145,5 +176,31 @@ describe('MessageApprovalRequest', () => {
         expect(findAgentFlowUserApproval().exists()).toBe(false);
       });
     });
+
+    describe('when the message sub type is external', () => {
+      beforeEach(async () => {
+        createComponent({ message: { message_sub_type: MESSAGE_SUB_TYPE_EXTERNAL } });
+        await waitForPromises();
+      });
+
+      it('renders InputRequestedMessage and not the approval component', () => {
+        expect(findInputRequestedMessage().exists()).toBe(true);
+        expect(findAgentFlowUserApproval().exists()).toBe(false);
+      });
+    });
+
+    describe.each([null, undefined, 'approval', 'input'])(
+      'when the message sub type is %s',
+      (messageSubType) => {
+        beforeEach(async () => {
+          createComponent({ message: { message_sub_type: messageSubType } });
+          await waitForPromises();
+        });
+
+        it('renders the approval component', () => {
+          expect(findAgentFlowUserApproval().exists()).toBe(true);
+        });
+      },
+    );
   });
 });

@@ -4,9 +4,12 @@ module API
   module Entities
     module Ci
       class Variable < Grape::Entity
-        expose :variable_type, documentation: { type: 'String', example: 'env_var' }
-        expose :key, documentation: { type: 'String', example: 'TEST_VARIABLE_1' }
-        expose :value, documentation: { type: 'String', example: 'TEST_1' } do |variable, _options|
+        expose :variable_type,
+          documentation: { type: 'String', example: 'env_var',
+                           desc: 'Type of the variable. Either `env_var` or `file`.' }
+        expose :key, documentation: { type: 'String', example: 'TEST_VARIABLE_1', desc: 'Key of the variable.' }
+        expose :value,
+          documentation: { type: 'String', example: 'TEST_1', desc: 'Value of the variable.' } do |variable, _options|
           if variable.respond_to?(:hidden)
             ::Ci::VariableValue.new(variable).evaluate
           else
@@ -20,7 +23,10 @@ module API
           documentation: { type: 'Boolean' }
         expose :masked?, as: :masked, if: ->(entity, _) { entity.respond_to?(:masked?) },
           documentation: { type: 'Boolean' }
-        expose :raw?, as: :raw, if: ->(entity, _) { entity.respond_to?(:raw?) }, documentation: { type: 'Boolean' }
+        expose :raw?, as: :raw, if: ->(entity, _) { entity.respond_to?(:raw?) },
+          documentation: { type: 'Boolean',
+                           desc: 'Whether the variable is treated as a raw string. ' \
+                             'When `false`, variable references in the value are expanded.' }
         expose :environment_scope, if: ->(entity, _) { entity.respond_to?(:environment_scope) },
           documentation: { type: 'String', example: '*' }
         expose :description, if: ->(entity, _) { entity.respond_to?(:description) },

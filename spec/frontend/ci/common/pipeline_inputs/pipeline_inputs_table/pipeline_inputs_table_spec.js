@@ -39,6 +39,8 @@ describe('PipelineInputsTable', () => {
   const findRows = () => wrapper.findAllByTestId('input-row');
   const findRequiredAsterisk = () => wrapper.findByTestId('required-asterisk');
   const findMarkdown = () => wrapper.findComponent(Markdown);
+  const findOrphanedBadge = () => wrapper.findByTestId('orphaned-input-badge');
+  const findOrphanedDescription = () => wrapper.findByTestId('orphaned-input-description');
 
   describe('on render', () => {
     beforeEach(() => {
@@ -78,21 +80,54 @@ describe('PipelineInputsTable', () => {
       expect(findRequiredAsterisk().text()).toBe('*');
       expect(findRequiredAsterisk().classes()).toContain('gl-text-danger');
     });
+
+    describe('when an input is no longer defined in the configuration', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            inputs: [{ ...defaultProps.inputs[0], isOrphaned: true }],
+          },
+        });
+      });
+
+      it('renders a badge on the input', () => {
+        expect(findOrphanedBadge().text()).toContain('Not defined');
+      });
+
+      it('renders a description for screen readers', () => {
+        expect(findOrphanedDescription().text()).toBe(
+          'This input is no longer defined in the configuration. Clear it from the selected inputs to remove it from the schedule.',
+        );
+      });
+    });
   });
 
   describe('description column', () => {
-    it('renders markdown when description exists', () => {
-      createComponent();
+    describe('when description exists', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            inputs: [
+              { ...defaultProps.inputs[0], description: 'This is a **markdown** description' },
+            ],
+          },
+        });
+      });
 
-      expect(findMarkdown().exists()).toBe(true);
-      expect(findMarkdown().props('markdown')).toBe('This is a **markdown** description');
+      it('renders markdown', () => {
+        expect(findMarkdown().exists()).toBe(true);
+        expect(findMarkdown().props('markdown')).toBe('This is a **markdown** description');
+      });
     });
 
-    it('renders a dash when description is empty', () => {
-      createComponent();
+    describe('when description is empty', () => {
+      beforeEach(() => {
+        createComponent({ props: { inputs: [{ ...defaultProps.inputs[0], description: '' }] } });
+      });
 
-      // The second input in defaultProps has an empty description
-      expect(findDescriptionCells().at(1).findComponent(GlIcon).exists()).toBe(true);
+      it('renders a dash', () => {
+        expect(findDescriptionCells().at(0).findComponent(GlIcon).exists()).toBe(true);
+      });
     });
   });
 
@@ -117,7 +152,7 @@ describe('PipelineInputsTable', () => {
               description: '',
               type: 'ARRAY',
               value: [],
-              options: [{ value: 'option1' }],
+              options: ['option1'],
               isSelected: true,
             },
           ],
@@ -153,19 +188,24 @@ describe('PipelineInputsTable', () => {
   });
 
   describe('event handling', () => {
-    it('processes change and emits update event when a DynamicValueRenderer emits an update', async () => {
-      createComponent();
+    describe('when a DynamicValueRenderer emits an update', () => {
       const updatedItem = defaultProps.inputs[0];
       const newValue = 'new value';
-      await findDynamicValueRenderer().vm.$emit('update', {
-        item: updatedItem,
-        value: newValue,
+
+      beforeEach(async () => {
+        createComponent();
+        await findDynamicValueRenderer().vm.$emit('update', {
+          item: updatedItem,
+          value: newValue,
+        });
       });
 
-      expect(wrapper.emitted().update).toHaveLength(1);
-      expect(wrapper.emitted().update[0][0]).toEqual({
-        ...updatedItem,
-        value: newValue,
+      it('processes change and emits update event', () => {
+        expect(wrapper.emitted().update).toHaveLength(1);
+        expect(wrapper.emitted().update[0][0]).toEqual({
+          ...updatedItem,
+          value: newValue,
+        });
       });
     });
   });

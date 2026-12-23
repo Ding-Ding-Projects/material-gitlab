@@ -54,4 +54,22 @@ RSpec.describe "Users", "routing", feature_category: :user_management do
       )
     end
   end
+
+  describe 'GET /users/:username/groups/member' do
+    it 'routes to users#groups' do
+      expect(get("/users/#{user.username}/groups/member")).to route_to(
+        'users#groups',
+        username: user.username
+      )
+    end
+  end
+
+  describe 'GET /users/:username/groups/inactive' do
+    it 'routes to users#groups' do
+      expect(get("/users/#{user.username}/groups/inactive")).to route_to(
+        'users#groups',
+        username: user.username
+      )
+    end
+  end
 end

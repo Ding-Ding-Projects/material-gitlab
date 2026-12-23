@@ -2,8 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::AiMessage, feature_category: :duo_chat do
-  subject { described_class.new(data) }
+RSpec.describe Gitlab::Llm::AiMessage, feature_category: :chat_engine do
+  subject(:ai_message) { described_class.new(data) }
 
   let(:content) { 'response' }
   let(:user) { build_stubbed(:user) }
@@ -88,7 +88,7 @@ RSpec.describe Gitlab::Llm::AiMessage, feature_category: :duo_chat do
 
   describe '#to_global_id' do
     it 'returns global ID' do
-      expect(subject.to_global_id.to_s).to eq('gid://gitlab/Gitlab::Llm::AiMessage/uuid')
+      expect(ai_message.to_global_id.to_s).to eq('gid://gitlab/Gitlab::Llm::AiMessage/uuid')
     end
   end
 
@@ -96,23 +96,23 @@ RSpec.describe Gitlab::Llm::AiMessage, feature_category: :duo_chat do
     it 'returns 0 if content is missing' do
       data[:content] = nil
 
-      expect(subject.size).to eq(0)
+      expect(ai_message.size).to eq(0)
     end
 
     it 'returns size of the content if present' do
-      expect(subject.size).to eq(data[:content].size)
+      expect(ai_message.size).to eq(data[:content].size)
     end
   end
 
   describe '#save!' do
     it 'raises NoMethodError' do
-      expect { subject.save! }.to raise_error(NoMethodError, "Can't save regular AiMessage.")
+      expect { ai_message.save! }.to raise_error(NoMethodError, "Can't save regular AiMessage.")
     end
   end
 
   describe '#to_h' do
     it 'returns hash with all attributes' do
-      expect(subject.to_h).to eq(data.stringify_keys)
+      expect(ai_message.to_h).to eq(data.stringify_keys)
     end
   end
 
@@ -132,7 +132,7 @@ RSpec.describe Gitlab::Llm::AiMessage, feature_category: :duo_chat do
     with_them do
       let(:content) { message }
 
-      it { expect(subject.slash_command?).to eq(is_slash_command) }
+      it { expect(ai_message.slash_command?).to eq(is_slash_command) }
     end
   end
 
@@ -152,7 +152,7 @@ RSpec.describe Gitlab::Llm::AiMessage, feature_category: :duo_chat do
     with_them do
       let(:content) { message }
 
-      it { expect(subject.slash_command_and_input).to eq(output) }
+      it { expect(ai_message.slash_command_and_input).to eq(output) }
     end
   end
 
@@ -186,15 +186,16 @@ RSpec.describe Gitlab::Llm::AiMessage, feature_category: :duo_chat do
 
   describe '#resource' do
     it 'delegates to context' do
-      expect(subject.resource).to eq(data[:context].resource)
+      expect(ai_message.resource).to eq(data[:context].resource)
     end
   end
 
   describe '#==' do
     it 'returns true if comparing to self' do
       m1 = build(:ai_message)
+      same_message = m1
 
-      expect(m1).to eq(m1)
+      expect(m1).to eq(same_message)
     end
 
     it 'compares id only' do
@@ -224,23 +225,23 @@ RSpec.describe Gitlab::Llm::AiMessage, feature_category: :duo_chat do
   end
 
   describe "#chat?" do
-    it 'returns true for chat message' do
-      expect(subject).not_to be_chat
+    it 'returns false for a regular AI message' do
+      expect(ai_message).not_to be_chat
     end
   end
 
   describe '#thread_id' do
     context 'when thread is present' do
       it 'returns the thread id' do
-        expect(subject.thread_id).to eq(thread.id)
+        expect(ai_message.thread_id).to eq(thread.id)
       end
     end
 
     context 'when thread is nil' do
       it 'returns nil' do
-        subject.thread = nil
+        ai_message.thread = nil
 
-        expect(subject.thread_id).to be_nil
+        expect(ai_message.thread_id).to be_nil
       end
     end
   end

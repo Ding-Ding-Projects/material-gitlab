@@ -51,6 +51,29 @@ RSpec.describe ::API::Entities::GeoSiteStatus, feature_category: :geo_replicatio
     end
   end
 
+  describe 'logical replication subscriber fields' do
+    let(:subscriber_fields) do
+      {
+        logical_replication_enabled: true,
+        logical_replication_subscriptions_count: 2,
+        logical_replication_subscriptions_down_count: 1,
+        logical_replication_subscriptions_disabled_count: 1,
+        logical_replication_subscription_errors_count: 4,
+        logical_replication_relations_not_ready_count: 3
+      }
+    end
+
+    it 'exposes the transport and the subscriber counts' do
+      geo_node_status.assign_attributes(subscriber_fields)
+
+      expect(entity_json).to include(subscriber_fields)
+    end
+
+    it 'exposes nil when the secondary did not report them' do
+      expect(entity_json.slice(*subscriber_fields.keys)).to eq(subscriber_fields.transform_values { nil })
+    end
+  end
+
   describe '#job_artifacts_synced_in_percentage' do
     it 'formats as percentage' do
       geo_node_status.assign_attributes(
@@ -83,6 +106,16 @@ RSpec.describe ::API::Entities::GeoSiteStatus, feature_category: :geo_replicatio
       )
 
       expect(entity_json[:replication_slots_used_in_percentage]).to eq '50.00%'
+    end
+  end
+
+  describe 'removed replicable status fields' do
+    it 'exposes nil counts and zero percentages for ai_vectorizable_file_uploads', :aggregate_failures do
+      expect(entity_json[:ai_vectorizable_file_uploads_count]).to be_nil
+      expect(entity_json[:ai_vectorizable_file_uploads_registry_count]).to be_nil
+      expect(entity_json[:ai_vectorizable_file_uploads_oldest_unsynced_time]).to be_nil
+      expect(entity_json[:ai_vectorizable_file_uploads_synced_in_percentage]).to eq '0.00%'
+      expect(entity_json[:ai_vectorizable_file_uploads_verified_in_percentage]).to eq '0.00%'
     end
   end
 

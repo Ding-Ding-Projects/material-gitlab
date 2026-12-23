@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::GithubGistsImport::ImportGistWorker, feature_category: :importers do
-  subject { described_class.new }
+  subject(:worker) { described_class.new }
 
   let_it_be(:organization) { create(:organization) }
   let_it_be(:user) { create(:user, organizations: [organization]) }
@@ -29,10 +29,10 @@ RSpec.describe Gitlab::GithubGistsImport::ImportGistWorker, feature_category: :i
     }
   end
 
-  let(:importer) { instance_double('Gitlab::GithubGistsImport::Importer::GistImporter') }
-  let(:importer_result) { instance_double('ServiceResponse', success?: true) }
+  let(:importer) { instance_double(Gitlab::GithubGistsImport::Importer::GistImporter) }
+  let(:importer_result) { instance_double(ServiceResponse, success?: true) }
   let(:gist_object) do
-    instance_double('Gitlab::GithubGistsImport::Representation::Gist',
+    instance_double(Gitlab::GithubGistsImport::Representation::Gist,
       gist_hash.merge(github_identifiers: { id: '055b70' }, truncated_title: 'random text', visibility_level: 0))
   end
 
@@ -70,12 +70,12 @@ RSpec.describe Gitlab::GithubGistsImport::ImportGistWorker, feature_category: :i
           .to receive(:info)
           .with(log_attributes.merge('message' => 'start importer'))
         expect(importer).to receive(:execute).and_return(importer_result)
-        expect(Gitlab::JobWaiter).to receive(:notify).with('some_key', subject.jid, ttl: Gitlab::Import::JOB_WAITER_TTL)
+        expect(Gitlab::JobWaiter).to receive(:notify).with('some_key', worker.jid, ttl: Gitlab::Import::JOB_WAITER_TTL)
         expect(Gitlab::GithubImport::Logger)
           .to receive(:info)
           .with(log_attributes.merge('message' => 'importer finished'))
 
-        subject.perform(user.id, gist_hash, 'some_key')
+        worker.perform(user.id, gist_hash, 'some_key')
 
         expect_snowplow_event(
           category: 'Gitlab::GithubGistsImport::ImportGistWorker',
@@ -101,12 +101,12 @@ RSpec.describe Gitlab::GithubGistsImport::ImportGistWorker, feature_category: :i
             .with(log_attributes.merge('message' => 'importer failed', 'exception.message' => '_some_error_'))
           expect(Gitlab::ErrorTracking).to receive(:track_exception)
 
-          expect { subject.perform(user.id, gist_hash, 'some_key') }.to raise_error(StandardError)
+          expect { worker.perform(user.id, gist_hash, 'some_key') }.to raise_error(StandardError)
         end
       end
 
       context 'when importer returns error' do
-        let(:importer_result) { instance_double('ServiceResponse', errors: 'error_message', success?: false) }
+        let(:importer_result) { instance_double(ServiceResponse, errors: 'error_message', success?: false) }
 
         before do
           allow(importer).to receive(:execute).and_return(importer_result)
@@ -127,7 +127,7 @@ RSpec.describe Gitlab::GithubGistsImport::ImportGistWorker, feature_category: :i
             .to receive(:notify)
             .with('some_key', anything, ttl: Gitlab::Import::JOB_WAITER_TTL)
 
-          subject.class.perform_inline(user.id, gist_hash, 'some_key') # perform_inline calls .perform
+          described_class.perform_inline(user.id, gist_hash, 'some_key')
 
           expect_snowplow_event(
             category: 'Gitlab::GithubGistsImport::ImportGistWorker',
@@ -139,7 +139,7 @@ RSpec.describe Gitlab::GithubGistsImport::ImportGistWorker, feature_category: :i
         end
 
         it 'persists failure' do
-          expect { subject.class.perform_inline(user.id, gist_hash, 'some_key') }
+          expect { described_class.perform_inline(user.id, gist_hash, 'some_key') }
             .to change { ImportFailure.where(user: user).count }.from(0).to(1)
 
           expect(ImportFailure.where(user_id: user.id).first).to have_attributes(

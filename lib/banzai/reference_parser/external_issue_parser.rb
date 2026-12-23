@@ -5,7 +5,7 @@ module Banzai
     class ExternalIssueParser < BaseParser
       self.reference_type = :external_issue
 
-      def referenced_by(nodes, options = {})
+      def referenced_by(nodes, _options = {})
         issue_ids = issue_ids_per_project(nodes)
         projects = find_projects_for_hash_keys(issue_ids)
         issues = []
@@ -25,11 +25,11 @@ module Banzai
 
       # we extract only external issue trackers references here, we don't extract cross-project references,
       # so we don't need to do anything here.
-      def can_read_reference?(user, ref_project, node)
+      def can_read_reference?(_user, _ref_project, _node)
         true
       end
 
-      def nodes_visible_to_user(user, nodes)
+      def nodes_visible_to_user(_user, nodes)
         nodes
       end
     end

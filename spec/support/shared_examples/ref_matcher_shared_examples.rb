@@ -38,9 +38,9 @@ RSpec.shared_examples 'RefMatcher#matching' do
   end
 
   context 'when refs are ref objects' do
-    let(:v_one) { instance_double('Gitlab::Git::Ref', name: 'v1.0') }
-    let(:v_one_one) { instance_double('Gitlab::Git::Ref', name: 'v1.1') }
-    let(:v_two) { instance_double('Gitlab::Git::Ref', name: 'v2.0') }
+    let(:v_one) { instance_double(Gitlab::Git::Ref, name: 'v1.0') }
+    let(:v_one_one) { instance_double(Gitlab::Git::Ref, name: 'v1.1') }
+    let(:v_two) { instance_double(Gitlab::Git::Ref, name: 'v2.0') }
     let(:refs) { [v_one, v_one_one, v_two] }
     let(:exact_ref_pattern) { 'v1.0' }
     let(:exact_matches) { [v_one] }

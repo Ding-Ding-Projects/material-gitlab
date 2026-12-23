@@ -3,7 +3,6 @@
 module Vulnerabilities
   class NamespaceHistoricalStatistic < ::SecApplicationRecord
     include ::Namespaces::Traversal::Traversable
-    include EachBatch
 
     self.table_name = 'vulnerability_namespace_historical_statistics'
 

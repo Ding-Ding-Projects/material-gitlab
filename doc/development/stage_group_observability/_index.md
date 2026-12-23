@@ -11,7 +11,7 @@ performance tuning and debugging. To run a SaaS platform at scale, a
 rich and detailed observability platform is needed.
 
 To make information available to [stage groups](https://handbook.gitlab.com/handbook/product/categories/#hierarchy),
-we are aggregating metrics by feature category and then show
+we are aggregating metrics by feature category and then showing
 this information on [dashboards](dashboards/_index.md) tailored to the groups. Only metrics
 for the features built by the group are visible on their
 dashboards.
@@ -66,7 +66,7 @@ component can have two indicators:
   [Git](https://gitlab.com/gitlab-com/runbooks/-/blob/f22f40b2c2eab37d85e23ccac45e658b2c914445/metrics-catalog/services/git.jsonnet#L216),
   and
   [Web](https://gitlab.com/gitlab-com/runbooks/-/blob/f22f40b2c2eab37d85e23ccac45e658b2c914445/metrics-catalog/services/web.jsonnet#L154)
-  services, that threshold is **5 seconds** when not opted in to the
+  services, that threshold is 5 seconds when not opted in to the
   [`rails_request` SLI](../application_slis/rails_request.md).
 
   We've made this target configurable in [this project](https://gitlab.com/groups/gitlab-com/gl-infra/-/work_items/525).
@@ -78,7 +78,7 @@ component can have two indicators:
   For Sidekiq job execution, the threshold depends on the
   [job urgency](../sidekiq/worker_attributes.md#job-urgency). It is
   [currently](https://gitlab.com/gitlab-com/runbooks/-/blob/f22f40b2c2eab37d85e23ccac45e658b2c914445/metrics-catalog/services/lib/sidekiq-helpers.libsonnet#L25-38)
-  **10 seconds** for high-urgency jobs and **5 minutes** for other jobs.
+  10 seconds for high-urgency jobs and 5 minutes for other jobs.
 
   Some stage groups might have more services. The thresholds for them are also in the metrics catalog.
 - Error rate: The rate of operations that had errors.
@@ -176,7 +176,7 @@ Questions to answer:
 1. Does the failure pattern look like a spike? Or does it persist?
 1. Does the failure look related to a particular component? (database, Redis, ...)
 1. Does the failure affect a specific endpoint? Or is it system-wide?
-1. Does the failure appear caused by infrastructure incidents?
+1. Does the failure appear to be caused by infrastructure incidents?
 
 ## GitLab instrumentation for OpenTelemetry
 

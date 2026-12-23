@@ -12,13 +12,20 @@ module API
       expose :file_sha1, documentation: { type: 'String', example: 'ebd193463d3915d7e22219f52740056dfd26cbfe' }
       expose :file_sha256, documentation: { type: 'String', example: 'a903393463d3915d7e22219f52740056dfd26cbfeff321b' }
       expose :pipelines, if: ->(package_file, opts) {
-        package_file.pipelines.present? && can_read_pipeline?(package_file, opts)
-      }, using: Package::Pipeline
+        readable_pipelines(package_file, opts).present?
+      }, using: ::API::Entities::Package::Pipeline, documentation: { is_array: true } do |package_file, opts|
+        readable_pipelines(package_file, opts)
+      end
 
       private
 
-      def can_read_pipeline?(package_file, opts)
-        Ability.allowed?(opts[:user], :read_pipeline, package_file.project)
+      def readable_pipelines(package_file, opts)
+        return [] unless Ability.allowed?(opts[:user], :read_pipeline, package_file.project)
+
+        # The pipeline can belong to another project when published with a cross-project CI_JOB_TOKEN.
+        package_file.pipelines.select do |pipeline|
+          pipeline.project_id == package_file.project_id || Ability.allowed?(opts[:user], :read_pipeline, pipeline)
+        end
       end
     end
   end

@@ -5,8 +5,8 @@ require 'spec_helper'
 RSpec.describe Integrations::Github::StatusMessage do
   include Rails.application.routes.url_helpers
 
-  let(:project) { double(:project, namespace: "me", to_s: 'example_project') }
-  let(:integration) { double(:integration, static_context?: false) }
+  let(:project) { instance_double(Project, namespace: "me", to_s: 'example_project') }
+  let(:integration) { instance_double(Integrations::Github, static_context?: false) }
 
   before do
     stub_config_setting(host: 'instance-host')
@@ -54,18 +54,18 @@ RSpec.describe Integrations::Github::StatusMessage do
     let_it_be(:project) { create(:project) }
     let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
 
-    let(:subject) { described_class.new(project, integration, id: pipeline.id) }
+    subject(:status_message) { described_class.new(project, integration, id: pipeline.id) }
 
     it 'includes context' do
-      expect(subject.status_options[:context]).to be_a String
+      expect(status_message.status_options[:context]).to be_a String
     end
 
     it 'includes target_url' do
-      expect(subject.status_options[:target_url]).to be_a String
+      expect(status_message.status_options[:target_url]).to be_a String
     end
 
     it 'includes description' do
-      expect(subject.status_options[:description]).to be_a String
+      expect(status_message.status_options[:description]).to be_a String
     end
   end
 
@@ -95,7 +95,7 @@ RSpec.describe Integrations::Github::StatusMessage do
         project: other_project)
     end
 
-    subject do
+    subject(:status_message) do
       described_class.new(project, integration, ref: 'some-ref', id: pipeline_id)
     end
 
@@ -108,14 +108,14 @@ RSpec.describe Integrations::Github::StatusMessage do
         let(:pipeline_id) { pipeline.id }
 
         it 'appends pipeline reference to the status context' do
-          expect(subject.context).to eq 'ci/gitlab/some-ref'
+          expect(status_message.context).to eq 'ci/gitlab/some-ref'
         end
 
         context 'when child pipeline is used' do
           let(:pipeline_id) { child_pipeline.id }
 
           it 'appends job name to status context' do
-            expect(subject.context).to eq 'ci/gitlab/some-ref/child'
+            expect(status_message.context).to eq 'ci/gitlab/some-ref/child'
           end
         end
       end
@@ -130,7 +130,7 @@ RSpec.describe Integrations::Github::StatusMessage do
         let(:pipeline_id) { pipeline.id }
 
         it 'appends instance hostname to the status context' do
-          expect(subject.context).to eq 'ci/gitlab/instance-host'
+          expect(status_message.context).to eq 'ci/gitlab/instance-host'
         end
       end
 
@@ -138,7 +138,7 @@ RSpec.describe Integrations::Github::StatusMessage do
         let(:pipeline_id) { child_pipeline.id }
 
         it 'appends job name to status context' do
-          expect(subject.context).to eq 'ci/gitlab/instance-host/child'
+          expect(status_message.context).to eq 'ci/gitlab/instance-host/child'
         end
       end
 
@@ -146,7 +146,7 @@ RSpec.describe Integrations::Github::StatusMessage do
         let(:pipeline_id) { grandchild_pipeline.id }
 
         it 'appends all ancestor job names to status context' do
-          expect(subject.context).to eq 'ci/gitlab/instance-host/child/grandchild'
+          expect(status_message.context).to eq 'ci/gitlab/instance-host/child/grandchild'
         end
       end
 
@@ -154,7 +154,7 @@ RSpec.describe Integrations::Github::StatusMessage do
         let(:pipeline_id) { other_pipeline.id }
 
         it 'does not append job name to the status context' do
-          expect(subject.context).to eq 'ci/gitlab/instance-host'
+          expect(status_message.context).to eq 'ci/gitlab/instance-host'
         end
       end
     end
@@ -165,44 +165,44 @@ RSpec.describe Integrations::Github::StatusMessage do
     let_it_be(:pipeline) { create(:ci_pipeline, ref: 'some-ref', project: project) }
     let(:sample_data) { Gitlab::DataBuilder::Pipeline.build(pipeline) }
 
-    subject do
+    subject(:status_message) do
       described_class.from_pipeline_data(project, integration, sample_data)
     end
 
     it 'builds an instance of Integrations::Github::StatusMessage' do
-      expect(subject).to be_a described_class
+      expect(status_message).to be_a described_class
     end
 
     describe 'builds an object with' do
       specify 'sha' do
-        expect(subject.sha).to eq pipeline.sha
+        expect(status_message.sha).to eq pipeline.sha
       end
 
       specify 'status' do
-        expect(subject.status).to eq :pending
+        expect(status_message.status).to eq :pending
       end
 
       specify 'pipeline_id' do
-        expect(subject.pipeline_id).to eq pipeline.id
+        expect(status_message.pipeline_id).to eq pipeline.id
       end
 
       specify 'target_url' do
-        expect(subject.target_url).to end_with pipeline_path(pipeline)
+        expect(status_message.target_url).to end_with pipeline_path(pipeline)
       end
 
       specify 'description' do
-        expect(subject.description).to eq "Pipeline pending on GitLab"
+        expect(status_message.description).to eq "Pipeline pending on GitLab"
       end
 
       specify 'context' do
-        expect(subject.context).to eq "ci/gitlab/some-ref"
+        expect(status_message.context).to eq "ci/gitlab/some-ref"
       end
 
       context 'when pipeline is blocked' do
         let_it_be(:pipeline) { create(:ci_pipeline, :blocked) }
 
         it 'uses human readable status which can be used in a sentence' do
-          expect(subject.description).to eq 'Pipeline waiting for manual action on GitLab'
+          expect(status_message.description).to eq 'Pipeline waiting for manual action on GitLab'
         end
       end
 
@@ -211,12 +211,8 @@ RSpec.describe Integrations::Github::StatusMessage do
           allow(integration).to receive(:static_context?).and_return(true)
         end
 
-        subject do
-          described_class.from_pipeline_data(project, integration, sample_data)
-        end
-
         it 'appends instance name to the context name' do
-          expect(subject.context).to eq "ci/gitlab/instance-host"
+          expect(status_message.context).to eq "ci/gitlab/instance-host"
         end
       end
 
@@ -225,7 +221,7 @@ RSpec.describe Integrations::Github::StatusMessage do
         let_it_be(:child_pipeline_2) { create(:ci_pipeline, ref: 'some-ref', project: project) }
         let(:child_data_1) { Gitlab::DataBuilder::Pipeline.build(child_pipeline_1) }
         let(:child_data_2) { Gitlab::DataBuilder::Pipeline.build(child_pipeline_2) }
-        let(:parent_status) { subject }
+        let(:parent_status) { status_message }
         let(:child_status_1) { described_class.from_pipeline_data(project, integration, child_data_1) }
         let(:child_status_2) { described_class.from_pipeline_data(project, integration, child_data_2) }
 

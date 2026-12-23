@@ -1,3 +1,4 @@
+# @feature_category: audit_events
 mutation AddEventTypesToInstanceDestination(
   $destinationId: AuditEventsInstanceExternalStreamingDestinationID!
   $eventTypeFilters: [String!]!

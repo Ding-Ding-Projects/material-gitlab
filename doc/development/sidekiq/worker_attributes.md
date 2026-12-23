@@ -105,7 +105,7 @@ shard_consumption = shard_rps * shard_duration_avg
 (new_queue_consumption / shard_consumption) * 100
 ```
 
-If we expect an increase of **less than 5%**, then no further action is needed.
+If we expect an increase of less than 5%, then no further action is needed.
 
 Otherwise, ping `@gitlab-com/gl-infra/data-access/durability` on the merge request and ask
 for a review.
@@ -258,7 +258,7 @@ they prefer read replicas and wait for replicas to catch up:
 | **Data consistency**  | **Description**  | **Guideline** |
 |--------------|-----------------------------|----------|
 | `:always`    | The job is required to use the primary database for all queries. | Strongly discouraged. Only needed for jobs that encounter edge cases around primary stickiness. |
-| `:sticky`    | The job prefers replicas, but switches to the primary for writes or when encountering replication lag. | This is the preferred option. It should be used for jobs that require to be executed as fast as possible. Replicas are guaranteed to be caught up to the point at which the job was enqueued in Sidekiq. |
+| `:sticky`    | The job prefers replicas, but switches to the primary for writes or when encountering replication lag. | This is the preferred option. It should be used for jobs that need to be executed as fast as possible. Replicas are guaranteed to be caught up to the point at which the job was enqueued in Sidekiq. |
 | `:delayed`   | The job prefers replicas, but switches to the primary for writes. When encountering replication lag before the job starts, the job is retried once. If the replica is still not up to date on the next retry, it switches to the primary. | It should be used for jobs where delaying execution further typically does not matter, such as cache expiration or web hooks execution. It should not be used for jobs where retry is disabled, such as cron jobs. |
 
 In all cases workers read either from a replica that is fully caught up,
@@ -307,13 +307,6 @@ The `feature_flag` property allows you to toggle a job's `data_consistency`,
 which permits you to safely toggle load balancing capabilities for a specific job.
 When `feature_flag` is disabled, the job defaults to `:always`, which means that the job always uses the primary database.
 
-The `feature_flag` property does not allow the use of
-[feature gates based on actors](../feature_flags/_index.md).
-This means that the feature flag cannot be toggled only for particular
-projects, groups, or users, but instead, you can safely use [percentage of time rollout](../feature_flags/_index.md).
-Since we check the feature flag on both Sidekiq client and server, rolling out a 10% of the time,
-likely results in 1% (`0.1` `[from client]*0.1` `[from server]`) of effective jobs using replicas.
-
 Example:
 
 ```ruby
@@ -326,7 +319,18 @@ class DelayedWorker
 end
 ```
 
-When using the `feature_flag` property with `overrides`, the jobs defaults to `always` for all database connections.
+The Sidekiq client and server middleware each check the flag with their own `Feature.current_request` actor.
+You cannot enable the flag for particular projects, groups, or users.
+To roll out gradually, use a [percentage of actors](../feature_flags/controls.md#percentage-based-actor-selection):
+
+```shell
+/chatops gitlab run feature set load_balancing_for_delayed_worker 10 --actors
+```
+
+A job uses replicas only when both checks pass.
+A 10% rollout means that about 1% of jobs use replicas (10% on the client multiplied by 10% on the server).
+
+When using the `feature_flag` property with `overrides`, the job defaults to `always` for all database connections.
 When the feature flag is enabled, the configured data consistency is then applied to each database independently.
 For the below example, when the flag is enabled, the `main` database connections will use the `:always` data consistency while
 `ci` database connections will use `:sticky` data consistency.
@@ -396,11 +400,8 @@ With the `concurrency_limit` property, you can limit the worker's concurrency. I
 a separate `LIST` and re-enqueued when it falls under the limit. `ConcurrencyLimit::ResumeWorker` is a cron
 worker that checks if any throttled jobs should be re-enqueued.
 
-> [!note]
-> The `ops` feature flag `concurrency_limit_eager_resume_processing` can be enabled to increase the jobs resumption
-> throughput of `ConcurrencyLimit::ResumeWorker`. However, this comes with a risk whereby resumed jobs could surpass
-> the concurrency limit when the Sidekiq queue is also backlogged.
-> See [issue 579350](https://gitlab.com/gitlab-org/gitlab/-/issues/579350) for more details.
+To temporarily lower a worker's limit on a running instance, administrators can use the
+[Sidekiq worker concurrency limits API](../../api/admin_sidekiq_queues.md#manage-sidekiq-worker-concurrency-limits).
 
 The first job that crosses the defined concurrency limit initiates the throttling process for all other jobs of this class.
 Until this happens, jobs are scheduled and executed as usual.
@@ -466,6 +467,142 @@ class LimitedWorker
   # ...
 end
 ```
+
+### Enqueue checks with shard-derived defaults
+
+Enqueue checks use a local shard-derived default only when the Sidekiq process serves the worker's queue.
+Web and API processes, and Sidekiq processes on other shards, have no local enqueue default.
+This includes processes promoting jobs scheduled with `perform_in`.
+Execution-time limit calculation is unchanged.
+Enable the worker-type flag `sidekiq_concurrency_limit_enqueue_<WorkerName>` to use a published
+default for enqueue checks.
+The flag is disabled by default and must be enabled as a boolean, not a percentage rollout.
+
+The Sidekiq concurrency-limit sampler publishes defaults only for queues and Redis queue shards
+served by its process, with an expiry equal to the sampler lease plus one sampling interval (330 seconds).
+Enqueue processes cache each published default, including missing values, for one second.
+Enqueue checks read defaults and effective limits only while the worker has a deferred backlog.
+Web and API processes skip backlog reads when their local limit is zero and
+`sidekiq_concurrency_limit_enqueue_<WorkerName>` is disabled.
+Each eligible enqueue checks the backlog with one Redis pipeline containing `LLEN` and `SCARD`.
+A bulk enqueue performs this check for each job, including when no local default is available.
+Redis failures during enqueue admission are reported and fail open.
+Destination-side admission remains authoritative.
+Explicit worker limits, pauses, operator overrides, and adaptive limits retain their precedence.
+Overrides and execution counts are not cached by this mechanism.
+
+If a publication is missing or expires, limit resolution falls back to the existing local default
+and any live override or adaptive limit.
+Failed publication reads are reported and cached as missing for one second.
+If the live override or adaptive-limit read fails, enqueue checks report the Redis error and use the local default.
+Execution-time Redis error handling is unchanged.
+Server-side checks remain authoritative because capacity can change after enqueue.
+This change does not reserve a slot when a job is enqueued.
+
+Disable `sidekiq_concurrency_limit_enqueue_<WorkerName>` to stop reading published defaults.
+Sidekiq enqueue checks still read live overrides and adaptive limits, without using another shard's capacity.
+Jobs already in deferred storage continue through the existing resumer.
+
+### Concurrency limit per top-level group, project, or user
+
+> [!warning]
+> The `concurrency_limit_scope` attribute is an experiment. Adopt it behind a feature flag of
+> the worker, set with `enabled:`, so you can turn it off.
+
+By default, all jobs of a worker share its concurrency limit, so one top-level group that enqueues
+a burst of jobs can delay every other group's jobs. To cap each top-level group, project, or user at a
+share of the worker's limit, define the `concurrency_limit_scope` attribute:
+
+```ruby
+class LimitedWorker
+  include ApplicationWorker
+
+  # Each top-level group can use at most 20% of the worker's concurrency limit.
+  concurrency_limit_scope(:root_namespace, max_percentage: 0.2,
+    enabled: -> { Feature.enabled?(:limited_worker_scoped_concurrency_limit, :instance) })
+
+  def perform(merge_request_id)
+    # ...
+  end
+end
+```
+
+- `enabled:` is optional. It is a lambda that turns the scope on for this worker, usually a feature
+  flag of the worker, so each worker can roll out on its own. Check the flag against `:instance`
+  only, because enqueuing, running, and resuming a job must agree on whether the worker is scoped.
+- The first argument is the scope: `:root_namespace` (the top-level group), `:project`, or `:user`.
+  For a high-volume worker, use `:root_namespace` until
+  [issue 640202](https://gitlab.com/gitlab-org/gitlab/-/work_items/640202) is resolved. The sampler
+  scans every queued scope on each pass, and `:project` can queue one scope per project.
+- Set `max_percentage:` (a share of the worker's limit), `limit:` (a lambda that returns a number of
+  jobs), or both. With both, the lower one applies. A `limit` of `0` or less is ignored, so a worker
+  with only `limit:` stays unscoped while it returns `0`.
+- The job counts against the top-level group (`meta.root_namespace`), project (`meta.project`), or
+  user (`meta.gl_user_id`) in its [application context](logging.md), with no database lookup. This
+  context comes from the code that enqueued the job, so schedule jobs with the context of the group,
+  project, or user they belong to, for example with `bulk_perform_async_with_contexts`. Groups and
+  projects are identified by their path, so jobs enqueued before a rename or transfer count
+  separately from jobs enqueued after it.
+- A job whose context has no top-level group, project, or user is bound only by the worker's limit. The
+  `sidekiq_concurrency_limit_scope_unattributed_jobs_total` metric counts these jobs, to show how
+  much of the worker's traffic the scope covers.
+- The worker's limit still applies to all scopes together.
+- Deferred jobs wait in a queue per scope, so the backlog of one scope does not delay the jobs
+  of the others.
+
+The scope applies only while all of these are true:
+
+- The `sidekiq_concurrency_limit_scope` feature flag is enabled. It is enabled by default, and can be disabled with ChatOps.
+- The `disable_sidekiq_concurrency_limit_scope_<WorkerName>` feature flag is not enabled. Enable it to
+  turn off the scope for one worker, for example during an incident, while the worker's own
+  concurrency limit stays on.
+- The worker's `enabled:` lambda, if any, returns `true`.
+
+When the scope is turned off, jobs already deferred in its queues are still resumed.
+
+In specs, a feature flag you did not stub is enabled, so the
+`disable_sidekiq_concurrency_limit_scope_<WorkerName>` flag turns the scope off. In the specs of a
+scoped worker, set `stub_feature_flags(disable_sidekiq_concurrency_limit_scope_<WorkerName>: false)`.
+
+### Run code when a job is deferred or resumed
+
+A worker with a concurrency limit can define `self.on_concurrency_limit_deferred(args)` and
+`self.on_concurrency_limit_resumed(args)`. They receive the job arguments, and run when a job is
+deferred and when it is resumed. Use them, for example, to refresh state the job depends on while it
+waits. Errors in them are tracked, not raised.
+
+- Hooks run inline, while the job is enqueued or resumed, so keep them cheap.
+- A hook can run more than once for the same job, for example when a resume is retried or a job is
+  deferred again. Make hooks idempotent.
+- Hooks do not run while a job waits. State with a TTL can expire if a job waits longer than the TTL.
+
+### Running new jobs while deferred jobs wait
+
+By default, a non-empty `LIST` defers every new job of the worker, even when the worker is far below its
+limit, so that jobs run in the order they were scheduled. A brief spike to the limit therefore starts a
+backlog that drains only as fast as `ConcurrencyLimit::ResumeWorker` resubmits jobs.
+
+For a worker whose jobs do not depend on each other's order, enable the `worker` type feature flag
+`sidekiq_concurrency_limit_use_free_slots_<WorkerName>`. It is disabled by default and has no YAML
+definition. While it is enabled:
+
+- A new job runs whenever the worker is below its limit, even if the `LIST` is not empty. It is deferred
+  only while the worker is at its limit.
+- Resumed jobs reserve their slot when `ConcurrencyLimit::ResumeWorker` picks them, so new jobs cannot
+  take the slots counted for them.
+- Once the oldest job in the `LIST` has waited 5 minutes, new jobs leave 10% of the limit (at least one
+  slot) free for resumed jobs, so the `LIST` keeps draining under sustained load.
+- When `ConcurrencyLimit::ResumeWorker` finds the worker at its limit, it reschedules itself for one second
+  later instead of waiting for its next cron run.
+  Without the flag, a run that finds the worker at its limit ends without rescheduling.
+
+The limit stays a hard bound. A new job can run before an older deferred job of the same worker, so
+confirm with the worker's owning group that its jobs are order independent before enabling the flag.
+While the worker's `concurrency_limit_scope` is on, the flag has no effect, because its jobs already wait
+only behind their own scope. With the scope turned off, the flag applies as it does to an unscoped worker.
+
+In specs, a feature flag you did not stub is enabled. To test the default ordering behavior of a
+worker, set `stub_feature_flags(sidekiq_concurrency_limit_use_free_slots_<WorkerName>: false)`.
 
 ## Skip execution of workers in Geo secondary
 

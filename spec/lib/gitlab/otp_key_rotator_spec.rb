@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::OtpKeyRotator do
+RSpec.describe Gitlab::OtpKeyRotator, feature_category: :system_access do
   let(:file) { Tempfile.new("otp-key-rotator-test") }
   let(:filename) { file.path }
   let(:old_key) { Gitlab::Application.credentials.otp_key_base }
@@ -18,7 +18,7 @@ RSpec.describe Gitlab::OtpKeyRotator do
     CSV.read(filename)
   end
 
-  def build_row(user, applied = false)
+  def build_row(user)
     [user.id.to_s, encrypt_otp(user, old_key), encrypt_otp(user, new_key)]
   end
 

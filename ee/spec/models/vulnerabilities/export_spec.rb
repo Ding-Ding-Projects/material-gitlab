@@ -47,6 +47,103 @@ RSpec.describe Vulnerabilities::Export, feature_category: :vulnerability_managem
           it { is_expected.to be_valid }
         end
       end
+
+      context 'with SVG size limits' do
+        let(:max_svg) { 'a' * 5.megabytes }
+        let(:oversized_svg) { "#{max_svg}a" }
+
+        where(:key) do
+          %i[project_vulnerabilities_history total_risk_score open_vulnerabilities_over_time vulnerabilities_by_age]
+        end
+
+        with_them do
+          it 'accepts an SVG up to the limit and rejects a larger one' do
+            expect(build(:vulnerability_export, report_data: { key => { svg: max_svg } })).to be_valid
+            expect(build(:vulnerability_export, report_data: { key => { svg: oversized_svg } })).to be_invalid
+          end
+        end
+
+        it 'limits the size of group chart SVGs' do
+          report_data = { group_vulnerabilities_over_time: { charts: [{ severity: 'critical', svg: oversized_svg }] } }
+
+          expect(build(:vulnerability_export, report_data: report_data)).to be_invalid
+        end
+
+        it 'limits the number of group charts' do
+          chart = { severity: 'critical', svg: '<svg></svg>' }
+          export_with = ->(count) do
+            build(:vulnerability_export, report_data: { group_vulnerabilities_over_time: { charts: [chart] * count } })
+          end
+
+          expect(export_with.call(10)).to be_valid
+          expect(export_with.call(11)).to be_invalid
+        end
+      end
+    end
+
+    describe 'filters JSON schema validation' do
+      context 'when filters is nil' do
+        let(:params) { { filters: nil } }
+
+        it { is_expected.to be_invalid }
+      end
+
+      context 'when filters contains keys not defined in the schema' do
+        let(:params) { { filters: { invalid_key: 'some value' } } }
+
+        it { is_expected.to be_invalid }
+      end
+
+      context 'when filters contains valid keys with invalid values' do
+        context 'when severity has invalid enum value' do
+          let(:params) { { filters: { severity: ['invalid'] } } }
+
+          it { is_expected.to be_invalid }
+        end
+
+        context 'when state has invalid enum value' do
+          let(:params) { { filters: { state: ['INVALID'] } } }
+
+          it { is_expected.to be_invalid }
+        end
+
+        context 'when report_type has invalid enum value' do
+          let(:params) { { filters: { report_type: ['invalid_type'] } } }
+
+          it { is_expected.to be_invalid }
+        end
+
+        context 'when severity has uppercase values' do
+          let(:params) { { filters: { severity: %w[CRITICAL HIGH] } } }
+
+          it { is_expected.to be_invalid }
+        end
+      end
+
+      context 'when filters contains valid keys with valid values' do
+        let(:params) do
+          {
+            filters: {
+              severity: %w[critical high],
+              state: %w[detected confirmed],
+              report_type: %w[sast dast],
+              scanner_id: %w[1 2],
+              project_id: [1, 2],
+              has_resolution: true,
+              has_issues: false,
+              has_merge_request: true
+            }
+          }
+        end
+
+        it { is_expected.to be_valid }
+      end
+
+      context 'when filters is an empty hash' do
+        let(:params) { { filters: {} } }
+
+        it { is_expected.to be_valid }
+      end
     end
 
     context 'when export is finished' do
@@ -99,7 +196,11 @@ RSpec.describe Vulnerabilities::Export, feature_category: :vulnerability_managem
     end
   end
 
-  describe '#status' do
+  describe '#status', factory_default: :keep do
+    let_it_be(:organization) { create_default(:organization) }
+    let_it_be(:project) { create_default(:project) }
+    let_it_be(:author) { create_default(:user) }
+
     subject(:vulnerability_export) { create(:vulnerability_export, :csv) }
 
     around do |example|
@@ -143,7 +244,11 @@ RSpec.describe Vulnerabilities::Export, feature_category: :vulnerability_managem
     end
   end
 
-  describe '.expired' do
+  describe '.expired', factory_default: :keep do
+    let_it_be(:organization) { create_default(:organization) }
+    let_it_be(:project) { create_default(:project) }
+    let_it_be(:author) { create_default(:user) }
+
     let!(:expired_now) { create(:vulnerability_export, expires_at: Time.zone.now) }
     let!(:expired_recently) { create(:vulnerability_export, expires_at: 1.hour.ago) }
     let!(:expiring_soon) { create(:vulnerability_export, expires_at: 1.hour.from_now) }
@@ -180,7 +285,7 @@ RSpec.describe Vulnerabilities::Export, feature_category: :vulnerability_managem
         let(:mock_security_dashboard) { instance_double(InstanceSecurityDashboard) }
 
         before do
-          allow(author).to receive(:security_dashboard).and_return(mock_security_dashboard)
+          allow(InstanceSecurityDashboard).to receive(:new).with(author).and_return(mock_security_dashboard)
         end
 
         it { is_expected.to eq(mock_security_dashboard) }
@@ -190,7 +295,7 @@ RSpec.describe Vulnerabilities::Export, feature_category: :vulnerability_managem
 
   describe '#exportable=' do
     let_it_be_with_reload(:author_namespace) { create(:namespace) }
-    let_it_be_with_reload(:author) { create(:user, namespace: author_namespace) }
+    let_it_be(:author) { create(:user, namespace: author_namespace) }
 
     let(:vulnerability_export) { build(:vulnerability_export, author: author) }
 
@@ -210,7 +315,7 @@ RSpec.describe Vulnerabilities::Export, feature_category: :vulnerability_managem
     end
 
     context 'when the exportable is a Group' do
-      let(:exportable) { create(:group) }
+      let_it_be(:exportable) { create(:group) }
 
       it 'changes the exportable of the export to given group' do
         expect { set_exportable }.to change { vulnerability_export.exportable }.to(exportable)
@@ -225,7 +330,7 @@ RSpec.describe Vulnerabilities::Export, feature_category: :vulnerability_managem
       let(:exportable) { InstanceSecurityDashboard.new(author) }
 
       before do
-        allow(author).to receive(:security_dashboard).and_return(exportable)
+        allow(InstanceSecurityDashboard).to receive(:new).with(author).and_return(exportable)
       end
 
       it 'changes the exportable of the export to security dashboard of the author' do

@@ -43,6 +43,32 @@ module Gitlab
               expect(result.builds.first[:options][:manual_confirmation]).to eq('manual confirmation message')
             end
           end
+
+          context 'when a job has a description' do
+            let(:config_content) do
+              YAML.dump(test: { stage: 'test', script: 'echo', description: 'Unit tests' })
+            end
+
+            it 'includes `description` in the options' do
+              expect(result.builds.first[:options][:description]).to eq('Unit tests')
+            end
+          end
+
+          context 'when a job has an empty description' do
+            let(:config_content) do
+              YAML.dump(test: { stage: 'test', script: 'echo', description: '' })
+            end
+
+            it 'does not include `description` in the options' do
+              expect(result.builds.first[:options]).not_to have_key(:description)
+            end
+          end
+
+          context 'when a job has no description' do
+            it 'does not include `description` in the options' do
+              expect(result.builds.first[:options]).not_to have_key(:description)
+            end
+          end
         end
 
         describe '#uses_nested_keyword?' do
@@ -361,6 +387,64 @@ module Gitlab
 
           it 'keeps stages' do
             expect { result.clear_jobs! }.not_to change { result.stages }
+          end
+        end
+
+        describe '#only_no_visible_jobs_error?' do
+          # The runtime-composed message prepends the entry location/attribute
+          # ("jobs config") to the message fragment defined on the entry.
+          let(:no_visible_jobs_error) do
+            "jobs config #{Gitlab::Ci::Config::Entry::Jobs::NO_VISIBLE_JOBS_MESSAGE}"
+          end
+
+          context 'when the config is valid' do
+            it 'returns false' do
+              expect(result.only_no_visible_jobs_error?).to be false
+            end
+          end
+
+          context 'when the only error is the no visible jobs error' do
+            let(:result) { described_class.new(errors: [no_visible_jobs_error]) }
+
+            it 'returns true' do
+              expect(result.only_no_visible_jobs_error?).to be true
+            end
+          end
+
+          context 'when there are other errors' do
+            let(:result) { described_class.new(errors: ['some other error']) }
+
+            it 'returns false' do
+              expect(result.only_no_visible_jobs_error?).to be false
+            end
+          end
+
+          context 'when the no visible jobs error appears alongside another error' do
+            let(:result) { described_class.new(errors: [no_visible_jobs_error, 'another error']) }
+
+            it 'returns false' do
+              expect(result.only_no_visible_jobs_error?).to be false
+            end
+          end
+        end
+
+        describe '#any_includes_fully_filtered_by_rules?' do
+          context 'when ci_config is nil' do
+            let(:result) { described_class.new(errors: ['boom']) }
+
+            it 'returns false' do
+              expect(result.any_includes_fully_filtered_by_rules?).to be false
+            end
+          end
+
+          context 'when ci_config reports filtered includes' do
+            before do
+              allow(ci_config).to receive(:any_includes_fully_filtered_by_rules?).and_return(true)
+            end
+
+            it 'delegates to ci_config' do
+              expect(result.any_includes_fully_filtered_by_rules?).to be true
+            end
           end
         end
       end

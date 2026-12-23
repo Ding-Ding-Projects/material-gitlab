@@ -5,14 +5,15 @@ require 'spec_helper'
 RSpec.describe MergeRequestWidgetEntity, feature_category: :code_review_workflow do
   include ProjectForksHelper
 
+  # rubocop:disable RSpec/FactoryBot/AvoidCreate -- needs persisted records and a real repository
   let_it_be_with_reload(:project) { create :project, :repository }
   let_it_be_with_reload(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
-  let_it_be_with_reload(:pipeline) { create(:ci_empty_pipeline, project: project) }
+  let_it_be_with_reload(:pipeline) { create(:ci_pipeline, project: project) }
   let_it_be(:developer_user) { create(:user, developer_of: project) }
-  let_it_be(:guest_user) { create(:user, guest_of: project) }
+  # rubocop:enable RSpec/FactoryBot/AvoidCreate
 
   let(:user) { developer_user }
-  let(:request) { double('request', current_user: user) }
+  let(:request) { EntityRequest.new(current_user: user) }
 
   before do
     stub_config_setting(relative_url_root: '/gitlab')
@@ -37,7 +38,9 @@ RSpec.describe MergeRequestWidgetEntity, feature_category: :code_review_workflow
     artifacts = %i[codequality performance browser_performance load_performance]
 
     artifacts.each do |artifact_type|
+      # rubocop:disable RSpec/FactoryBot/AvoidCreate -- N+1 check needs real build rows
       create(:ee_ci_build, artifact_type, :success, pipeline: pipeline, project: pipeline.project)
+      # rubocop:enable RSpec/FactoryBot/AvoidCreate
     end
 
     pipeline.reload
@@ -83,7 +86,9 @@ RSpec.describe MergeRequestWidgetEntity, feature_category: :code_review_workflow
 
         context "with new report artifacts" do
           before do
+            # rubocop:disable RSpec/FactoryBot/AvoidCreate -- report artifacts are read through DB associations
             create(:ee_ci_build, artifact_type, pipeline: pipeline)
+            # rubocop:enable RSpec/FactoryBot/AvoidCreate
           end
 
           it "has data entry" do
@@ -104,7 +109,9 @@ RSpec.describe MergeRequestWidgetEntity, feature_category: :code_review_workflow
   end
 
   describe 'degradation_threshold' do
-    let!(:head_pipeline) { create(:ci_empty_pipeline, project: project) }
+    # rubocop:disable RSpec/FactoryBot/AvoidCreate -- builds are attached to a persisted pipeline
+    let_it_be_with_reload(:head_pipeline) { create(:ci_pipeline, project: project) }
+    # rubocop:enable RSpec/FactoryBot/AvoidCreate
 
     before do
       stub_merge_request_pipelines(head: head_pipeline)
@@ -141,12 +148,14 @@ RSpec.describe MergeRequestWidgetEntity, feature_category: :code_review_workflow
 
     context 'with browser_performance artifact' do
       before do
+        # rubocop:disable RSpec/FactoryBot/AvoidCreate -- report artifacts are read through DB associations
         create(
           :ee_ci_build,
           :browser_performance,
           pipeline: head_pipeline,
           yaml_variables: yaml_variables
         )
+        # rubocop:enable RSpec/FactoryBot/AvoidCreate
       end
 
       include_examples 'degradation_threshold'
@@ -154,12 +163,14 @@ RSpec.describe MergeRequestWidgetEntity, feature_category: :code_review_workflow
 
     context 'with performance artifact' do
       before do
+        # rubocop:disable RSpec/FactoryBot/AvoidCreate -- report artifacts are read through DB associations
         create(
           :ee_ci_build,
           :performance,
           pipeline: head_pipeline,
           yaml_variables: yaml_variables
         )
+        # rubocop:enable RSpec/FactoryBot/AvoidCreate
       end
 
       include_examples 'degradation_threshold'
@@ -190,8 +201,10 @@ RSpec.describe MergeRequestWidgetEntity, feature_category: :code_review_workflow
       end
 
       context 'when report artifact is defined' do
-        before do
+        before_all do
+          # rubocop:disable RSpec/FactoryBot/AvoidCreate -- report artifacts are read through DB associations
           create(:ee_ci_build, :license_scanning, pipeline: pipeline)
+          # rubocop:enable RSpec/FactoryBot/AvoidCreate
         end
 
         it 'is included' do
@@ -208,17 +221,19 @@ RSpec.describe MergeRequestWidgetEntity, feature_category: :code_review_workflow
         end
 
         context "when a report artifact is produced from a forked project" do
-          let(:source_project) { fork_project(project, user, repository: true) }
+          let_it_be(:source_project) { fork_project(project, developer_user, repository: true) }
 
-          let(:merge_request) do
+          # rubocop:disable RSpec/FactoryBot/AvoidCreate -- merge request is updated and reloaded
+          let_it_be_with_reload(:merge_request) do
             create(
               :merge_request,
               source_project: source_project,
               target_project: project
             )
           end
+          # rubocop:enable RSpec/FactoryBot/AvoidCreate
 
-          let(:fork_pipeline) { create(:ci_empty_pipeline, project: source_project) }
+          let(:fork_pipeline) { build_stubbed(:ci_pipeline, project: source_project) }
 
           it "is included" do
             expect(entity_json).to include(:license_scanning)
@@ -231,7 +246,9 @@ RSpec.describe MergeRequestWidgetEntity, feature_category: :code_review_workflow
           end
 
           context "when a head pipeline runs on the target project" do
-            let(:head_pipeline) { create(:ci_empty_pipeline, project:) }
+            # rubocop:disable RSpec/FactoryBot/AvoidCreate -- passed to merge_request.update!
+            let(:head_pipeline) { create(:ci_pipeline, project:) }
+            # rubocop:enable RSpec/FactoryBot/AvoidCreate
 
             before do
               merge_request.update!(head_pipeline:)
@@ -242,6 +259,18 @@ RSpec.describe MergeRequestWidgetEntity, feature_category: :code_review_workflow
             end
 
             context "when the forked project was deleted" do
+              let(:source_project) { fork_project(project, user, repository: true) }
+
+              # rubocop:disable RSpec/FactoryBot/AvoidCreate -- source project is deleted in the example
+              let(:merge_request) do
+                create(
+                  :merge_request,
+                  source_project: source_project,
+                  target_project: project
+                )
+              end
+              # rubocop:enable RSpec/FactoryBot/AvoidCreate
+
               before do
                 # In production, Projects::DestroyService cleans up pipelines as well.
                 # Here we simulate that state manually to keep the test lightweight.
@@ -269,12 +298,6 @@ RSpec.describe MergeRequestWidgetEntity, feature_category: :code_review_workflow
     end
   end
 
-  it 'has vulnerability feedback paths' do
-    expect(entity_json).to include(:create_vulnerability_feedback_issue_path)
-    expect(entity_json).to include(:create_vulnerability_feedback_merge_request_path)
-    expect(entity_json).to include(:create_vulnerability_feedback_dismissal_path)
-  end
-
   describe '#can_read_vulnerabilities' do
     context 'when security dashboard feature is available' do
       before do
@@ -282,7 +305,7 @@ RSpec.describe MergeRequestWidgetEntity, feature_category: :code_review_workflow
       end
 
       it 'is set to true' do
-        expect(entity_json[:can_read_vulnerabilities]).to eq(true)
+        expect(entity_json[:can_read_vulnerabilities]).to be(true)
       end
     end
 
@@ -292,43 +315,9 @@ RSpec.describe MergeRequestWidgetEntity, feature_category: :code_review_workflow
       end
 
       it 'is set to false' do
-        expect(entity_json[:can_read_vulnerabilities]).to eq(false)
+        expect(entity_json[:can_read_vulnerabilities]).to be(false)
       end
     end
-  end
-
-  describe '#can_read_vulnerability_feedback' do
-    context 'when user has permissions to read vulnerability feedback' do
-      before do
-        stub_licensed_features(security_dashboard: true)
-      end
-
-      it 'is set to true' do
-        expect(entity_json[:can_read_vulnerability_feedback]).to eq(true)
-      end
-    end
-
-    context 'when user has no permissions to read vulnerability feedback' do
-      let(:user) { guest_user }
-
-      it 'is set to false' do
-        expect(entity_json[:can_read_vulnerability_feedback]).to eq(false)
-      end
-    end
-  end
-
-  it 'has can_read_vulnerability_feedback property' do
-    expect(entity_json).to include(:can_read_vulnerability_feedback)
-  end
-
-  it 'has discover project security path' do
-    expect(entity_json).to include(:discover_project_security_path)
-  end
-
-  it 'has pipeline id' do
-    stub_merge_request_pipelines
-
-    expect(entity_json).to include(:pipeline_id)
   end
 
   it 'exposes saml_approval_path', :request_store do
@@ -337,5 +326,40 @@ RSpec.describe MergeRequestWidgetEntity, feature_category: :code_review_workflow
 
   it 'exposes require_saml_auth_to_approve' do
     expect(entity_json).to include(:require_saml_auth_to_approve)
+  end
+
+  describe '#risk_classification_available' do
+    before do
+      stub_feature_flags(show_duo_mr_risk_classification_widget: flag_enabled)
+      allow(::Gitlab::Duo::RiskAssessment).to receive(:available?)
+        .with(merge_request.target_project).and_return(entitled)
+    end
+
+    context 'when the flag is enabled and the project is entitled' do
+      let(:flag_enabled) { true }
+      let(:entitled) { true }
+
+      it 'is set to true' do
+        expect(entity_json[:risk_classification_available]).to be(true)
+      end
+    end
+
+    context 'when the flag is enabled but the project is not entitled' do
+      let(:flag_enabled) { true }
+      let(:entitled) { false }
+
+      it 'is set to false' do
+        expect(entity_json[:risk_classification_available]).to be(false)
+      end
+    end
+
+    context 'when the project is entitled but the flag is disabled' do
+      let(:flag_enabled) { false }
+      let(:entitled) { true }
+
+      it 'is set to false' do
+        expect(entity_json[:risk_classification_available]).to be(false)
+      end
+    end
   end
 end

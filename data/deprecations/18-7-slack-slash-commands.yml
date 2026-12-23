@@ -24,4 +24,4 @@
 
     If you're on GitLab Self-Managed or GitLab Dedicated, to find out if you're impacted, see
     [issue 569345](https://gitlab.com/gitlab-org/gitlab/-/work_items/569345#am-i-impacted).
-  documentation_url: https://docs.gitlab.com/user/project/integrations/slack_slash_commands/
+  documentation_url: https://docs.gitlab.com/user/project/integrations/gitlab_slack_application/

@@ -12,6 +12,10 @@ RSpec.describe Ai::DuoSettings::ApplicationSettingAttributes, feature_category: 
       expect(described_class.duo_related?(:duo_custom_agents_enabled)).to be true
     end
 
+    it 'returns true for duo_scheduled_triggers_enabled' do
+      expect(described_class.duo_related?(:duo_scheduled_triggers_enabled)).to be true
+    end
+
     it 'returns false for a non-Duo setting' do
       expect(described_class.duo_related?(:default_project_visibility)).to be false
     end

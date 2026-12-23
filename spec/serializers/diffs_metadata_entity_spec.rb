@@ -3,10 +3,13 @@
 require 'spec_helper'
 
 RSpec.describe DiffsMetadataEntity, feature_category: :code_review_workflow do
-  let(:user) { create(:user) }
-  let(:project) { create(:project, :repository) }
+  let_it_be(:project) { create(:project, :repository) }
+  let_it_be_with_refind(:merge_request) do
+    create(:merge_request_with_diffs, target_project: project, source_project: project)
+  end
+
+  let(:user) { build_stubbed(:user) }
   let(:request) { EntityRequest.new(project: project, current_user: user) }
-  let(:merge_request) { create(:merge_request_with_diffs, target_project: project, source_project: project) }
   let(:merge_request_diffs) { merge_request.merge_request_diffs }
   let(:merge_request_diff) { merge_request_diffs.last }
   let(:options) { {} }

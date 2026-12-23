@@ -5,6 +5,30 @@ require 'spec_helper'
 RSpec.describe DashboardHelper, feature_category: :shared do
   let(:user) { build(:user) }
 
+  describe '#duo_home_available?', feature_category: :navigation do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:flag_enabled, :duo_accessible, :expected) do
+      true  | true  | true
+      true  | false | false
+      false | true  | false
+      false | false | false
+    end
+
+    with_them do
+      before do
+        allow(helper).to receive(:current_user).and_return(user)
+        stub_feature_flags(sdlc_duo_home: flag_enabled)
+        allow(::Ability).to receive(:allowed?).and_call_original
+        allow(::Ability).to receive(:allowed?).with(user, :access_duo_agentic_chat).and_return(duo_accessible)
+      end
+
+      it 'gates on the flag and agentic Duo Chat together' do
+        expect(helper.duo_home_available?).to be(expected)
+      end
+    end
+  end
+
   describe '.has_start_trial?', :do_not_mock_admin_mode_setting do
     using RSpec::Parameterized::TableSyntax
 
@@ -16,8 +40,8 @@ RSpec.describe DashboardHelper, feature_category: :shared do
     end
 
     with_them do
-      let(:user) { create(current_user) } # rubocop:disable Rails/SaveBang
-      let(:license) { has_license ? create(:license) : nil }
+      let(:user) { build_stubbed(current_user) }
+      let(:license) { has_license ? build_stubbed(:license) : nil }
       subject { helper.has_start_trial? }
 
       before do
@@ -42,7 +66,7 @@ RSpec.describe DashboardHelper, feature_category: :shared do
       end
 
       it 'does not have configuration link' do
-        is_expected.not_to have_link('Configure')
+        is_expected.to have_no_link('Configure')
       end
     end
   end
@@ -50,7 +74,7 @@ RSpec.describe DashboardHelper, feature_category: :shared do
   describe '.user_groups_requiring_reauth', feature_category: :system_access do
     subject(:user_groups_requiring_reauth) { helper.user_groups_requiring_reauth }
 
-    let!(:current_user) { create(:user) }
+    let_it_be_with_reload(:current_user) { create(:user) }
 
     before do
       allow(helper).to receive(:current_user).and_return(current_user)
@@ -65,9 +89,12 @@ RSpec.describe DashboardHelper, feature_category: :shared do
     context 'when the user has Group SAML identities' do
       let_it_be(:saml_provider) { create(:saml_provider, group: create(:group), enforced_sso: true) }
 
+      before_all do
+        create(:group_saml_identity, user: current_user, saml_provider: saml_provider)
+      end
+
       before do
         stub_licensed_features(group_saml: true)
-        create(:group_saml_identity, user: current_user, saml_provider: saml_provider)
       end
 
       context 'when access is not restricted' do

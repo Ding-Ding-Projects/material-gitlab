@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Mutations::IncidentManagement::EscalationPolicy::Create, feature_category: :incident_management do
   include GraphqlHelpers
   let_it_be(:current_user) { create(:user) }
-  let_it_be(:project) { create(:project) }
+  let_it_be(:project) { create(:project, maintainers: current_user) }
   let_it_be(:oncall_schedule) { create(:incident_management_oncall_schedule, project: project) }
 
   let(:args) do
@@ -28,6 +28,8 @@ RSpec.describe Mutations::IncidentManagement::EscalationPolicy::Create, feature_
     }
   end
 
+  specify { expect(described_class).to require_graphql_authorizations(:create_escalation_policy) }
+
   describe '#resolve' do
     subject(:resolve) { described_class.new(object: project, context: query_context, field: nil).resolve(project_path: project.full_path, **args) }
 
@@ -44,11 +46,7 @@ RSpec.describe Mutations::IncidentManagement::EscalationPolicy::Create, feature_
       end
     end
 
-    before do
-      project.add_maintainer(current_user)
-    end
-
-    context 'project does not have feature' do
+    context 'when project does not have feature' do
       before do
         stub_licensed_features(oncall_schedules: true)
       end
@@ -56,12 +54,12 @@ RSpec.describe Mutations::IncidentManagement::EscalationPolicy::Create, feature_
       it_behaves_like 'raises a resource not available error', 'Escalation policies are not supported for this project'
     end
 
-    context 'project has feature' do
+    context 'when project has feature' do
       before do
         stub_licensed_features(oncall_schedules: true, escalation_policies: true)
       end
 
-      context 'user has access to project' do
+      context 'when user has access to project' do
         it 'returns the escalation policy with no errors' do
           expect(resolve).to match(
             escalation_policy: ::IncidentManagement::EscalationPolicy.last!,
@@ -78,7 +76,7 @@ RSpec.describe Mutations::IncidentManagement::EscalationPolicy::Create, feature_
             ])
         end
 
-        context 'rules are missing' do
+        context 'when rules are missing' do
           before do
             args[:rules] = []
           end
@@ -86,8 +84,8 @@ RSpec.describe Mutations::IncidentManagement::EscalationPolicy::Create, feature_
           it_behaves_like 'returns a GraphQL error', 'Escalation policies must have at least one rule'
         end
 
-        context 'schedule that does not belong to the project' do
-          let!(:other_schedule) {  create(:incident_management_oncall_schedule, iid: 2) }
+        context 'with schedule that does not belong to the project' do
+          let!(:other_schedule) { create(:incident_management_oncall_schedule, iid: 2) }
 
           before do
             args[:rules][0][:oncall_schedule_iid] = other_schedule.iid
@@ -95,8 +93,8 @@ RSpec.describe Mutations::IncidentManagement::EscalationPolicy::Create, feature_
 
           it_behaves_like 'raises a resource not available error'
 
-          context 'user does not have permission for project' do
-            before do
+          context 'when user does not have permission for project' do
+            before_all do
               project.add_reporter(current_user)
             end
 
@@ -104,7 +102,7 @@ RSpec.describe Mutations::IncidentManagement::EscalationPolicy::Create, feature_
           end
         end
 
-        context 'user for rule does not exist' do
+        context 'when user for rule does not exist' do
           before do
             args[:rules][1][:username] = 'junk-username'
           end
@@ -113,8 +111,8 @@ RSpec.describe Mutations::IncidentManagement::EscalationPolicy::Create, feature_
         end
       end
 
-      context 'user does not have permission for project' do
-        before do
+      context 'when user does not have permission for project' do
+        before_all do
           project.add_reporter(current_user)
         end
 
@@ -122,7 +120,7 @@ RSpec.describe Mutations::IncidentManagement::EscalationPolicy::Create, feature_
       end
     end
 
-    context 'invalid project path' do
+    context 'with invalid project path' do
       before do
         args[:project_path] = 'something/incorrect'
       end

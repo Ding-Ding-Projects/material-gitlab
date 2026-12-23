@@ -10,7 +10,7 @@ RSpec.describe Users::BuildBotService, feature_category: :security_policy_manage
     let(:params) { { private_profile: true } }
 
     it 'allows the private_profile param', :aggregate_failures do
-      expect(execute_service.private_profile).to eq(true)
+      expect(execute_service.private_profile).to be(true)
     end
   end
 end

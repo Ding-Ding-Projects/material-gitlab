@@ -24,39 +24,9 @@ RSpec.describe Gitlab::CodeOwners::GroupsLoader, feature_category: :source_code_
   describe '#groups' do
     let(:names_kwarg) { group_names }
 
-    # Group relationship diagram:
-    #
-    # # Parent group and ancestors
-    # parent_group
-    #   |- project_group
-    #     |- project
-    #
-    #
-    # # Direct project access:
-    #
-    # project --- guest_group (Guest)
-    #          |- planner_group (Planner)
-    #          |- reporter_group (Reporter)
-    #          |- developer_group (Developer)
-    #          |- maintainer_group (Maintainer)
-    #          |- owner_group (Owner)
-    #          |- nested_group (Developer)
-    #
-    # # Groups the project group and ancestors are shared with:
-    #
-    # project_group --- project_group_shared_with_group (Developer)
-    #                |- project_group_shared_with_reporter_group (Reporter)
-    # parent_group  --- parent_group_shared_with_group (Developer)
-    #                |- parent_group_shared_with_reporter_group (Reporter)
-    #
-    # # Groups shared with the project group and ancestors
-    #
-    # group_shared_with_project_group --- project_group (Developer)
-    # group_shared_with_parent_group  --- parent_group (Developer)
-    #
-    # # No relationship to project
-    #
-    # external_group
+    # Groups are linked to the project directly, via the project group and its ancestors,
+    # or by group sharing. Direct invites at any access level, ancestors, and developer+
+    # shared-with groups should resolve; see the `let_it_be` names for each case.
 
     let_it_be(:project) { create(:project, :in_subgroup) }
     let_it_be(:guest_group) { create(:project_group_link, :guest, project: project).group }
@@ -178,7 +148,7 @@ RSpec.describe Gitlab::CodeOwners::GroupsLoader, feature_category: :source_code_
       it { is_expected.to be_empty }
     end
 
-    context 'there are no matches' do
+    context 'when there are no matches' do
       let(:names_kwarg) { ['foo/bar'] }
 
       it { is_expected.to be_empty }

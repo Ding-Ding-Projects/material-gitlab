@@ -4,9 +4,9 @@ require 'spec_helper'
 
 RSpec.describe Gitlab::Ci::Build::Cache do
   let(:cache_config) { [] }
-  let(:pipeline) { double(::Ci::Pipeline) }
-  let(:cache_seed_a) { double(Gitlab::Ci::Pipeline::Seed::Build::Cache) }
-  let(:cache_seed_b) { double(Gitlab::Ci::Pipeline::Seed::Build::Cache) }
+  let(:pipeline) { instance_double(::Ci::Pipeline) }
+  let(:cache_seed_a) { instance_double(Gitlab::Ci::Pipeline::Seed::Build::Cache) }
+  let(:cache_seed_b) { instance_double(Gitlab::Ci::Pipeline::Seed::Build::Cache) }
 
   subject(:cache) { described_class.new(cache_config, pipeline) }
 

@@ -15,13 +15,13 @@ module Security
         end
 
         def config
-          raise NotImplementedError
+          raise Gitlab::AbstractMethodError
         end
 
         private
 
         def generate_job_name_with_index(job_name)
-          :"#{job_name.to_s.dasherize}-#{@index}"
+          [job_name.to_s.dasherize, @opts[:job_name_suffix].presence, @index].compact.join('-').to_sym
         end
       end
     end

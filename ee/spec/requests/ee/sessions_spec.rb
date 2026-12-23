@@ -8,11 +8,7 @@ RSpec.describe 'Sessions', feature_category: :system_access do
   let_it_be(:user, freeze: false) { create(:user, :with_namespace) }
 
   describe '.set_marketing_user_cookies', :saas do
-    context 'when the gitlab_com_subscriptions saas feature is available' do
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
-
+    context 'when the gitlab_com_subscriptions saas feature is available', :saas_gitlab_com_subscriptions do
       context 'when user signs in' do
         it 'sets marketing cookies' do
           post user_session_path(user: { login: user.username, password: user.password })
@@ -64,11 +60,7 @@ RSpec.describe 'Sessions', feature_category: :system_access do
       sign_in(user)
     end
 
-    context 'when the gitlab_com_subscriptions saas feature is available' do
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
-
+    context 'when the gitlab_com_subscriptions saas feature is available', :saas_gitlab_com_subscriptions do
       it 'unsets marketing cookies' do
         post destroy_user_session_path
 

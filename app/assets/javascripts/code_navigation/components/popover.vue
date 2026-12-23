@@ -1,6 +1,7 @@
 <script>
-import { GlButton, GlTabs, GlTab, GlLink, GlBadge } from '@gitlab/ui';
+import { GlButton, GlTabs, GlTab, GlLink, GlBadge, GlPopover } from '@gitlab/ui';
 import Markdown from '~/vue_shared/components/markdown/non_gfm_markdown.vue';
+import { getCurrentHoverElement } from '../utils';
 import DocLine from './doc_line.vue';
 
 export default {
@@ -11,6 +12,7 @@ export default {
     GlTab,
     GlLink,
     GlBadge,
+    GlPopover,
     DocLine,
     Markdown,
   },
@@ -34,18 +36,14 @@ export default {
   },
   data() {
     return {
-      offsetLeft: 0,
+      // Resolved once: the store moves on to the next token before this popover
+      // is torn down, and its cleanup has to reach its own token.
+      target: getCurrentHoverElement(),
     };
   },
   computed: {
     isCurrentDefinition() {
       return this.data.definitionLineNumber - 1 === this.position.lineIndex;
-    },
-    positionStyles() {
-      return {
-        left: `${this.position.x - this.offsetLeft}px`,
-        top: `${this.position.y + this.position.height}px`,
-      };
     },
     definitionPath() {
       if (!this.data.definition_path) {
@@ -65,32 +63,18 @@ export default {
       return this.data.references || [];
     },
   },
-  watch: {
-    position: {
-      handler() {
-        this.$nextTick(() => this.updateOffsetLeft());
-      },
-      deep: true,
-      immediate: true,
-    },
-  },
-  methods: {
-    updateOffsetLeft() {
-      this.offsetLeft = Math.max(
-        0,
-        this.$el.offsetLeft + this.$el.offsetWidth - window.innerWidth + 20,
-      );
-    },
-  },
 };
 </script>
 
 <template>
-  <div
-    :style="positionStyles"
-    class="popover code-navigation-popover popover-font-size-normal gl-popover bs-popover-bottom show"
+  <gl-popover
+    :target="target"
+    triggers="manual"
+    show
+    placement="bottom"
+    boundary="viewport"
+    :css-classes="['code-navigation-popover']"
   >
-    <div :style="{ left: `${offsetLeft}px` }" class="arrow"></div>
     <gl-tabs content-class="gl-py-0">
       <gl-tab :title="__('Definition')">
         <div class="code-navigation-popover-container !gl-overflow-auto">
@@ -109,7 +93,7 @@ export default {
         </div>
         <div
           v-if="definitionPath || isCurrentDefinition"
-          class="popover-body !gl-border-t !gl-border-t-gray-300"
+          class="!gl-border-t !gl-border-t-gray-300 gl-px-4 gl-py-3"
         >
           <span v-if="isCurrentDefinition" class="gl-text-base gl-font-bold">
             {{ s__('CodeIntelligence|This is the definition') }}
@@ -147,5 +131,5 @@ export default {
         </p>
       </gl-tab>
     </gl-tabs>
-  </div>
+  </gl-popover>
 </template>

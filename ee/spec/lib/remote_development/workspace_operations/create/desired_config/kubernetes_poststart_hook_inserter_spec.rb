@@ -98,7 +98,7 @@ RSpec.describe RemoteDevelopment::WorkspaceOperations::Create::DesiredConfig::Ku
   private
 
   # @param [Boolean] include_scripts_resources
-  # # @param [Boolean] legacy_poststart_container_command
+  # @param [Boolean] legacy_poststart_container_command
   # @return [Hash]
   def create_deployment(include_scripts_resources:, legacy_poststart_container_command:)
     workspace_deployment(

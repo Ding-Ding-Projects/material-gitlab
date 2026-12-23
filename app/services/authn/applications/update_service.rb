@@ -3,37 +3,50 @@
 module Authn
   module Applications
     class UpdateService
-      IMMUTABLE_ATTRIBUTES = %w[redirect_uri confidential].freeze
+      IMMUTABLE_ATTRIBUTES = %i[redirect_uri confidential].freeze
 
-      attr_reader :current_user, :request, :application, :params
+      attr_reader :current_user, :application, :params
 
-      def initialize(current_user, request, application, params)
+      # The DeclareService response, nil when the update declared nothing
+      attr_reader :declaration
+
+      # Why the update failed, nil when it succeeded
+      attr_reader :error_reason
+
+      # @note A nil params[:granular_scopes] keeps the declared set; an empty array clears it
+      def initialize(current_user, application, params, access_token: nil)
         @current_user = current_user
-        @request = request
         @application = application
         @params = params
+        @access_token = access_token
       end
 
       def execute
         return error_response unless authorized?
 
-        application.update(params.except(*IMMUTABLE_ATTRIBUTES))
+        response = ::Authn::OauthApplications::UpdateService.new(
+          application, current_user: current_user, params: params.symbolize_keys.except(*IMMUTABLE_ATTRIBUTES),
+          access_token: access_token
+        ).execute
+        @declaration = response.payload[:declaration]
+        @error_reason = response.reason if response.error?
 
         application
       end
 
       private
 
+      attr_reader :access_token
+
       def authorized?
         Ability.allowed?(current_user, :update_oauth_application, application)
       end
 
       def error_response
+        @error_reason = :forbidden
         application.errors.add(:base, 'Not authorized')
         application
       end
     end
   end
 end
-
-Authn::Applications::UpdateService.prepend_mod_with('Authn::Applications::UpdateService')

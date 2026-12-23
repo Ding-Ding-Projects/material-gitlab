@@ -2,8 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::SearchContext::Builder, type: :controller do
-  controller(ApplicationController) {}
+RSpec.describe Gitlab::SearchContext::Builder, type: :controller, feature_category: :global_search do
+  controller(ApplicationController) { nil }
 
   subject(:builder) { described_class.new(controller.view_context) }
 
@@ -58,7 +58,7 @@ RSpec.describe Gitlab::SearchContext::Builder, type: :controller do
   describe '#with_project' do
     let(:project) { create(:project) }
 
-    subject { builder.with_project(project) }
+    subject(:with_project) { builder.with_project(project) }
 
     it_behaves_like "has a fluid interface"
 
@@ -87,7 +87,7 @@ RSpec.describe Gitlab::SearchContext::Builder, type: :controller do
     context 'when there is a single snippet' do
       let(:snippet) { create(:project_snippet) }
 
-      subject { builder.with_snippet(snippet) }
+      subject(:with_snippet) { builder.with_snippet(snippet) }
 
       it_behaves_like "has a fluid interface"
 
@@ -117,7 +117,7 @@ RSpec.describe Gitlab::SearchContext::Builder, type: :controller do
   describe '#with_group' do
     let(:group) { create(:group) }
 
-    subject { builder.with_group(group) }
+    subject(:with_group) { builder.with_group(group) }
 
     it_behaves_like "has a fluid interface"
 
@@ -131,19 +131,18 @@ RSpec.describe Gitlab::SearchContext::Builder, type: :controller do
         let(:action_name) { '' }
 
         before do
-          allow(controller).to receive(:controller_name).and_return('groups')
-          allow(controller).to receive(:action_name).and_return(action_name)
+          allow(controller).to receive_messages(controller_name: 'groups', action_name: action_name)
         end
 
         it 'returns nil without groups controller action' do
-          expect(subject.scope).to be_nil
+          expect(context.scope).to be_nil
         end
 
         context 'when on issues scope' do
           let(:action_name) { 'issues' }
 
           it 'search context returns issues scope' do
-            expect(subject.scope).to be('issues')
+            expect(context.scope).to be('issues')
           end
         end
 
@@ -151,7 +150,7 @@ RSpec.describe Gitlab::SearchContext::Builder, type: :controller do
           let(:action_name) { 'merge_requests' }
 
           it 'search context returns issues scope' do
-            expect(subject.scope).to be('merge_requests')
+            expect(context.scope).to be('merge_requests')
           end
         end
       end
@@ -161,7 +160,7 @@ RSpec.describe Gitlab::SearchContext::Builder, type: :controller do
   describe '#with_ref' do
     let(:ref) { Gitlab::Git::SHA1_EMPTY_TREE_ID }
 
-    subject { builder.with_ref(ref) }
+    subject(:with_ref) { builder.with_ref(ref) }
 
     it_behaves_like "has a fluid interface"
 

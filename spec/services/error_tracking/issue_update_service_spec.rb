@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ErrorTracking::IssueUpdateService, feature_category: :observability do
+RSpec.describe ErrorTracking::IssueUpdateService, feature_category: :incident_management do
   include_context 'sentry error tracking context'
 
   let(:arguments) { { issue_id: non_existing_record_id, status: 'resolved' } }
@@ -51,7 +51,7 @@ RSpec.describe ErrorTracking::IssueUpdateService, feature_category: :observabili
           let(:issue) { create(:issue, project: project) }
           let(:sentry_issue) { create(:sentry_issue, issue: issue) }
           let(:arguments) { { issue_id: sentry_issue.sentry_issue_identifier, status: 'resolved' } }
-          let(:issue_close_service) { instance_double('Issues::CloseService') }
+          let(:issue_close_service) { instance_double(Issues::CloseService) }
 
           before do
             allow_next_instance_of(SentryIssueFinder) do |finder|

@@ -15,11 +15,11 @@ module EE
           def configure_menu_items
             super
 
-            if can?(context.current_user, :read_web_hook, context.group)
+            if Ability.allowed?(context.current_user, :read_webhook, context.group)
               insert_item_after(:integrations, webhooks_menu_item)
             end
 
-            if can?(context.current_user, :admin_group, context.group)
+            if Ability.allowed?(context.current_user, :admin_group, context.group)
               add_admin_group_settings_menu_items
             else
               add_limited_settings_menu_items
@@ -34,9 +34,9 @@ module EE
             insert_item_after(:ci_cd, analytics_menu_item)
             insert_item_after(:packages_and_registries, secure_menu_item)
             insert_item_after(:usage_quotas, gitlab_duo_settings_menu_item)
-            insert_item_after(:gitlab_duo_settings, governance_menu_item)
             insert_item_after(:gitlab_duo_settings, gitlab_credits_dashboard_menu)
             insert_item_after(:gitlab_duo_settings, orbit_menu_item)
+            insert_item_after(:gitlab_duo_settings, model_governance_menu_item)
             add_item(ldap_sync_menu_item)
             add_item(saml_sso_menu_item)
             add_item(saml_group_links_menu_item)
@@ -47,19 +47,18 @@ module EE
           end
 
           def add_limited_settings_menu_items
-            add_menu_item_for_abilities(general_menu_item, [:remove_group, :manage_merge_request_settings])
-            add_menu_item_for_abilities(integrations_menu_item, :admin_integrations)
-            add_menu_item_for_abilities(access_tokens_menu_item, :read_resource_access_tokens)
+            add_menu_item_for_abilities(general_menu_item, ::GroupPolicy::EDIT_PAGE_PERMISSIONS)
+            add_menu_item_for_abilities(integrations_menu_item, :read_integration)
+            add_menu_item_for_abilities(access_tokens_menu_item, :read_resource_access_token)
             add_item(group_work_items_menu_item)
-            add_menu_item_for_abilities(repository_menu_item, [:admin_push_rules, :manage_deploy_tokens])
-            add_menu_item_for_abilities(ci_cd_menu_item, [:admin_cicd_variables,
-              :admin_protected_environments, :admin_runners])
-            add_menu_item_for_abilities(billing_menu_item, :read_billing)
+            add_menu_item_for_abilities(repository_menu_item, [:read_push_rule, :create_deploy_token])
+            add_item(ci_cd_menu_item)
+            add_menu_item_for_abilities(billing_menu_item, :read_gitlab_subscription)
             add_menu_item_for_abilities(workspaces_menu_item, :read_namespace_cluster_agent_mapping)
           end
 
           def add_menu_item_for_abilities(menu_item, abilities)
-            add_item(menu_item) if can_any?(context.current_user, Array(abilities), context.group)
+            add_item(menu_item) if Ability.any_allowed?(context.current_user, Array(abilities), context.group)
           end
 
           def roles_and_permissions_menu_item
@@ -76,7 +75,7 @@ module EE
 
           def custom_roles_enabled?
             context.group.root? &&
-              can?(context.current_user, :view_member_roles, context.group) &&
+              Ability.allowed?(context.current_user, :view_member_roles, context.group) &&
               gitlab_com_subscription?
           end
 
@@ -94,7 +93,7 @@ module EE
 
           def ldap_sync_enabled?
             ::Gitlab::Auth::Ldap::Config.group_sync_enabled? &&
-              can?(context.current_user, :admin_ldap_group_links, context.group)
+              Ability.allowed?(context.current_user, :read_ldap_group_link, context.group)
           end
 
           def saml_sso_menu_item
@@ -110,12 +109,12 @@ module EE
           end
 
           def saml_sso_enabled?
-            can?(context.current_user, :admin_group_saml, context.group)
+            Ability.allowed?(context.current_user, :read_saml_sso_setting, context.group)
           end
 
           def saml_group_links_menu_item
             return ::Sidebars::NilMenuItem.new(item_id: :saml_group_links) unless
-              can?(context.current_user, :admin_saml_group_links, context.group)
+              Ability.allowed?(context.current_user, :admin_saml_group_links, context.group)
 
             ::Sidebars::MenuItem.new(
               title: s_('GroupSAML|SAML Group Links'),
@@ -139,7 +138,8 @@ module EE
           end
 
           def domain_verification_available?
-            can?(context.current_user, :admin_group, context.group) && context.group.domain_verification_available?
+            Ability.allowed?(context.current_user, :admin_group, context.group) &&
+              context.group.domain_verification_available?
           end
 
           def webhooks_menu_item
@@ -201,7 +201,7 @@ module EE
           end
 
           def workspaces_enabled?
-            can?(context.current_user, :access_workspaces_feature)
+            Ability.allowed?(context.current_user, :access_workspaces_feature)
           end
 
           def analytics_menu_item
@@ -227,7 +227,8 @@ module EE
               title: s_('GroupSettings|Secure'),
               link: group_settings_secure_path(context.group),
               active_routes: { path: 'secure#show' },
-              item_id: :secure
+              item_id: :secure,
+              library_icon: 'settings'
             )
           end
 
@@ -251,32 +252,25 @@ module EE
             )
           end
 
-          def governance_menu_item
-            return ::Sidebars::NilMenuItem.new(item_id: :governance) unless show_governance_menu_item?
+          def model_governance_menu_item
+            unless ::Ai::ModelBoundary::LevelAccess.top_level_page?(context.current_user, context.group)
+              return ::Sidebars::NilMenuItem.new(item_id: :model_governance)
+            end
 
             ::Sidebars::MenuItem.new(
-              title: _('Governance'),
-              link: group_settings_gitlab_duo_governance_index_path(context.group),
-              active_routes: { path: 'groups/settings/gitlab_duo/governance#index' },
-              item_id: :governance,
+              title: s_('ModelBoundary|Model governance'),
+              link: group_settings_gitlab_duo_model_governance_index_path(context.group),
+              active_routes: { controller: 'groups/settings/gitlab_duo/model_governance' },
+              item_id: :model_governance,
               library_icon: 'settings'
             )
-          end
-
-          def show_governance_menu_item?
-            # Top-level groups only, matching the root-only tool-rules
-            # GraphQL surface the governance page is built on.
-            context.group.root? &&
-              context.group.licensed_ai_features_available? &&
-              ::Feature.enabled?(:gitlab_duo_governance_settings, context.group) &&
-              can?(context.current_user, :read_ai_tool_rule, context.group)
           end
 
           def orbit_menu_item
             return ::Sidebars::NilMenuItem.new(item_id: :orbit) unless show_orbit_menu_item?
 
             ::Sidebars::MenuItem.new(
-              title: s_('Orbit|Orbit'),
+              title: s_('Orbit|GitLab Orbit'),
               link: group_settings_orbit_path(context.group),
               active_routes: { controller: 'groups/settings/orbit' },
               item_id: :orbit,
@@ -285,7 +279,7 @@ module EE
           end
 
           def show_orbit_menu_item?
-            can?(context.current_user, :update_knowledge_graph_setting, context.group)
+            Ability.allowed?(context.current_user, :read_orbit_setting, context.group)
           end
 
           def gitlab_credits_dashboard_menu
@@ -295,7 +289,8 @@ module EE
 
             ::Sidebars::MenuItem.new(
               title: _('GitLab Credits'),
-              link: group_settings_gitlab_credits_dashboard_index_path(context.group),
+              link: ::GitlabSubscriptions::OrganizationCreditsDashboard.path_for(context.group, context.current_user) ||
+                group_settings_gitlab_credits_dashboard_index_path(context.group),
               active_routes: {
                 path: [
                   'groups/settings/gitlab_credits_dashboard#index',
@@ -329,8 +324,11 @@ module EE
           end
 
           def gitlab_credits_dashboard_available?
+            # A group the Organization bills may have no subscription of its own.
+            return context.group.root? if context.group.organization_billing_namespace
+
             if ::Feature.enabled?(:hide_gitlab_credits_page, context.group) &&
-                context.group.plan_name_for_upgrading == ::Plan::FREE
+                context.group.plan_name_for_upgrading == ::GitlabSubscriptions::SystemDefined::Plan::FREE
               return false
             end
 

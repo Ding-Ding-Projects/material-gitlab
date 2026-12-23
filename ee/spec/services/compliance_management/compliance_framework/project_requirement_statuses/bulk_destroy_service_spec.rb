@@ -39,22 +39,6 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ProjectRequirementStat
     )
   end
 
-  let(:project2_requirement1_status) do
-    create(:project_requirement_compliance_status,
-      project_id: project2.id,
-      compliance_requirement: requirement1,
-      compliance_framework: framework1
-    )
-  end
-
-  let(:project2_requirement2_status) do
-    create(:project_requirement_compliance_status,
-      project_id: project2.id,
-      compliance_requirement: requirement2,
-      compliance_framework: framework1
-    )
-  end
-
   subject(:service) { described_class.new(project1.id, framework1.id) }
 
   describe '#execute' do

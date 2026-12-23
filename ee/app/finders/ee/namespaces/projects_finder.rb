@@ -19,13 +19,13 @@ module EE
 
       override :filter_projects
       def filter_projects(collection)
-        collection = super(collection)
-        collection = with_vulnerabilities(collection)
-        collection = with_code_coverage(collection)
-        collection = with_compliance_framework(collection)
-        collection = by_negated_compliance_framework_filters(collection)
-        collection = with_sbom_component_version(collection)
-        by_compliance_framework_presence(collection)
+        filtered_collection = super
+        filtered_collection = with_vulnerabilities(filtered_collection)
+        filtered_collection = with_code_coverage(filtered_collection)
+        filtered_collection = with_compliance_framework(filtered_collection)
+        filtered_collection = by_negated_compliance_framework_filters(filtered_collection)
+        filtered_collection = with_sbom_component_version(filtered_collection)
+        by_compliance_framework_presence(filtered_collection)
       end
 
       def with_compliance_framework(collection)
@@ -74,7 +74,7 @@ module EE
           return items.order_by_excess_repo_storage_size_desc(namespace.actual_size_limit)
         end
 
-        super(items)
+        super
       end
 
       def with_vulnerabilities(items)

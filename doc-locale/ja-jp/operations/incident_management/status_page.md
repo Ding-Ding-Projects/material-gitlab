@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: ユーザーにインシデント情報を伝えるための、静的なステータスページのウェブサイト。
 title: ステータスページ
 ---
@@ -40,7 +40,7 @@ GitLabのステータスページを設定するには、以下が必要です:
 
 デプロイターゲットとしてサポートされているのは、AWS S3のみです。
 
-前提要件:
+前提条件:
 
 - メンテナーロール以上が必要です。
 
@@ -49,7 +49,7 @@ GitLabのステータスページを設定するには、以下が必要です:
 1. 左側のサイドバーで、**検索または移動先**を選択して、プロジェクトを見つけます。
 1. 左側のサイドバーで、**設定**を選択して、プロジェクトを見つけます。**モニタリング** > モニタリングを選択します。
 1. **ステータスページ**します。
-1. **有効**チェックボックスを選択します。
+1. **有効**チェックボックスをオンにします。
 1. **Status Page URL**ボックスに、外部ステータスページのURLを入力します。
 1. **S3バケット名**ボックスに、S3バケットの名前を入力します。詳細については、[バケット構成のドキュメント](https://docs.aws.amazon.com/AmazonS3/latest/dev/HostingWebsiteOnS3Setup.html)を参照してください。
 1. **AWSリージョン**ボックスに、バケットのリージョンを入力します。詳細については、[AWSドキュメント](https://github.com/aws/aws-sdk-ruby#configuration)を参照してください。

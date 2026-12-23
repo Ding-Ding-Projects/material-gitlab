@@ -47,7 +47,14 @@ export default {
     state() {
       return this.mergeChecksState || {};
     },
+    hasError() {
+      return !this.isLoading && !this.state.mergeabilityChecks;
+    },
     statusIcon() {
+      if (this.hasError) {
+        return 'failed';
+      }
+
       if (this.warningChecks.length) {
         return 'warning';
       }
@@ -59,6 +66,10 @@ export default {
       return this.failedChecks.length ? 'failed' : 'success';
     },
     summaryText() {
+      if (this.hasError) {
+        return __('Unable to load the merge checks. Try reloading the page.');
+      }
+
       if (this.warningChecks.length) {
         return this.state?.userPermissions?.canMerge
           ? __('%{boldStart}Merge with caution%{boldEnd}: Override added')
@@ -140,7 +151,7 @@ export default {
 </script>
 
 <template>
-  <div>
+  <div data-testid="merge-checks">
     <state-container
       :is-loading="isLoading"
       :status="statusIcon"

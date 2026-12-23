@@ -3,7 +3,7 @@
 class Admin::SpamLogsController < Admin::ApplicationController
   feature_category :instance_resiliency
 
-  # rubocop: disable CodeReuse/ActiveRecord
+  # rubocop: disable CodeReuse/ActiveRecord -- The admin listing query (preload, order, pagination) is built inline; no SpamLog finder or scope encapsulates it
   def index
     @spam_logs = SpamLog.preload(user: [:trusted_with_spam_attribute])
       .order(id: :desc)

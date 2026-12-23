@@ -18,7 +18,7 @@ RSpec.describe Types::InvitationInterface do
   end
 
   describe '.resolve_type' do
-    subject { described_class.resolve_type(object, {}) }
+    subject(:resolved_type) { described_class.resolve_type(object, {}) }
 
     context 'for project member' do
       let(:object) { build(:project_member) }
@@ -36,7 +36,7 @@ RSpec.describe Types::InvitationInterface do
       let(:object) { build(:user) }
 
       it 'raises an error' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::BaseError)
+        expect { resolved_type }.to raise_error(Gitlab::Graphql::Errors::BaseError)
       end
     end
   end

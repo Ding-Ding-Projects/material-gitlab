@@ -8,7 +8,6 @@ module Admin
       end
 
       def render?
-        return false unless ::Feature.enabled?(:bso_minimal_access_fallback, :instance)
         return false if ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
         return false unless @current_user&.can_admin_all_resources?
         return false unless ::Gitlab::CurrentSettings.seat_control_block_overages?

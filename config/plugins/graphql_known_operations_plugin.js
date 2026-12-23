@@ -1,18 +1,13 @@
 /* eslint-disable no-underscore-dangle */
-const yaml = require('js-yaml');
+const yaml = require('yaml');
 
 const { evaluateModuleFromSource } = require('../helpers/evaluate_module_from_source');
 
 const PLUGIN_NAME = 'GraphqlKnownOperationsPlugin';
 const SUPPORTED_OPS = ['query', 'mutation', 'subscription'];
-/* eslint-disable no-useless-escape */
-const GRAPHQL_PATH_REGEX = new RegExp(`(${SUPPORTED_OPS.join('|')})\.graphql$`);
 
-/**
- * Returns whether a given webpack module is a "graphql" module
- */
-const isGraphqlModule = (module) => {
-  return GRAPHQL_PATH_REGEX.test(module.resource);
+const isGraphqlFile = (module) => {
+  return typeof module.resource === 'string' && module.resource.endsWith('.graphql');
 };
 
 /**
@@ -27,43 +22,60 @@ const extractDirective = (source, directiveName) => {
 };
 
 /**
- * Returns graphql operation metadata we can parse from the given module
+ * Returns graphql operation metadata we can parse from a module's source
  *
  * Since webpack gives us the source **after** the graphql-tag/loader runs,
  * we can look for specific lines we're guaranteed to have from the
  * graphql-tag/loader.
  */
-const getOperationMetadata = (module) => {
-  const originalSource = module.originalSource();
-
-  if (!originalSource) {
-    return {};
-  }
-
-  const sourceString = originalSource.source().toString();
-
+const evaluateOperationMetadata = (sourceString) => {
   const { exports: moduleExports } = evaluateModuleFromSource(sourceString, {
     // what: stub require(...) when evaluating the graphql module
     // why: require(...) is used to fetch fragments. We only need operation metadata, so it's fine to stub these out.
     require: () => ({ definitions: [] }),
   });
 
+  const definitions = Array.isArray(moduleExports.definitions) ? moduleExports.definitions : [];
+
+  const operationDefinitions = definitions.filter((x) => SUPPORTED_OPS.includes(x.operation));
+
   const metadata = {};
 
-  moduleExports.definitions
-    .filter((x) => SUPPORTED_OPS.includes(x.operation))
-    .forEach((x) => {
-      const operationName = x.name?.value;
-      // why: It's possible for operations to not have a name. That violates our eslint rule, but either way, let's ignore those here.
-      if (operationName) {
-        metadata[operationName] = {
-          feature_category: extractDirective(sourceString, 'feature_category'),
-          urgency: extractDirective(sourceString, 'urgency') || 'default',
-        };
-      }
-    });
+  operationDefinitions.forEach((x) => {
+    const operationName = x.name?.value;
+    // why: It's possible for operations to not have a name. That violates our eslint rule, but either way, let's ignore those here.
+    if (operationName) {
+      metadata[operationName] = {
+        feature_category: extractDirective(sourceString, 'feature_category'),
+        urgency: extractDirective(sourceString, 'urgency') || 'default',
+      };
+    }
+  });
 
-  return metadata;
+  return {
+    metadata,
+    definitionsCount: definitions.length,
+  };
+};
+
+const getOperationMetadata = (module, cache) => {
+  const originalSource = module.originalSource();
+
+  if (!originalSource) {
+    return { metadata: {}, definitionsCount: null };
+  }
+
+  const sourceString = originalSource.source().toString();
+
+  // Evaluating every GraphQL module on each dev server rebuild takes about 0.4 s.
+  const cached = cache.get(module.resource);
+  if (cached?.sourceString === sourceString) {
+    return cached.result;
+  }
+
+  const result = evaluateOperationMetadata(sourceString);
+  cache.set(module.resource, { sourceString, result });
+  return result;
 };
 
 const createFileContents = (knownOperations) => {
@@ -71,7 +83,8 @@ const createFileContents = (knownOperations) => {
     [...knownOperations.entries()].sort(([a], [b]) => a.localeCompare(b)),
   );
 
-  return yaml.dump(sourceData);
+  // The backend reads this file as YAML 1.1, where unquoted `on`, `yes` or `10:30` are not strings.
+  return yaml.stringify(sourceData, { version: '1.1', singleQuote: true });
 };
 
 /**
@@ -92,18 +105,33 @@ const createWebpackRawSource = (source) => {
   };
 };
 
-const onSucceedModule = ({ module, knownOperations }) => {
-  if (!isGraphqlModule(module)) {
+const collectOperations = ({ module, knownOperations, compilation, cache }) => {
+  if (!isGraphqlFile(module)) {
     return;
   }
 
-  const metadata = getOperationMetadata(module);
+  const { metadata, definitionsCount } = getOperationMetadata(module, cache);
+
+  if (definitionsCount === 0) {
+    compilation.errors.push(
+      new Error(`[${PLUGIN_NAME}] "${module.resource}" contains no GraphQL definitions.`),
+    );
+    return;
+  }
+
   Object.entries(metadata).forEach(([name, data]) => {
     knownOperations.set(name, data);
   });
 };
 
-const onCompilerEmit = ({ compilation, knownOperations, filename }) => {
+const onCompilerEmit = ({ compilation, filename, cache }) => {
+  const knownOperations = new Map();
+
+  // why: Rspack does not run succeedModule for modules restored from its persistent cache.
+  compilation.modules.forEach((module) => {
+    collectOperations({ module, knownOperations, compilation, cache });
+  });
+
   const contents = createFileContents(knownOperations);
   const source = createWebpackRawSource(contents);
 
@@ -128,22 +156,13 @@ class GraphqlKnownOperationsPlugin {
   }
 
   apply(compiler) {
-    const knownOperations = new Map();
+    const cache = new Map();
 
     compiler.hooks.emit.tap(PLUGIN_NAME, (compilation) => {
       onCompilerEmit({
         compilation,
-        knownOperations,
         filename: this._filename,
-      });
-    });
-
-    compiler.hooks.compilation.tap(PLUGIN_NAME, (compilation) => {
-      compilation.hooks.succeedModule.tap(PLUGIN_NAME, (module) => {
-        onSucceedModule({
-          module,
-          knownOperations,
-        });
+        cache,
       });
     });
   }

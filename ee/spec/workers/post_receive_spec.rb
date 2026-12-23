@@ -7,10 +7,8 @@ RSpec.describe PostReceive, feature_category: :source_code_management do
   include ::EE::GeoHelpers
 
   let(:changes) { "123456 789012 refs/heads/tést\n654321 210987 refs/tags/tag" }
-  let(:changes_with_master) { "#{changes}\n423423 797823 refs/heads/master" }
   let(:wrongly_encoded_changes) { changes.encode("ISO-8859-1").force_encoding("UTF-8") }
   let(:base64_changes) { Base64.encode64(wrongly_encoded_changes) }
-  let(:base64_changes_with_master) { Base64.encode64(changes_with_master) }
   let(:gl_repository) { "project-#{project.id}" }
   let(:key) { create(:key, user: project.first_owner) }
   let(:key_id) { key.shell_id }
@@ -19,7 +17,7 @@ RSpec.describe PostReceive, feature_category: :source_code_management do
   let_it_be(:secondary) { create(:geo_node) }
 
   describe "#process_project_changes" do
-    context 'after project changes hooks' do
+    context 'for after project changes hooks' do
       let(:fake_hook_data) { Hash.new({ event_name: 'repository_update' }) }
 
       before do
@@ -71,7 +69,7 @@ RSpec.describe PostReceive, feature_category: :source_code_management do
       described_class.new.perform(gl_repository, key_id, base64_changes)
     end
 
-    context 'assuming calls to process_changes are successful' do
+    context 'when calls to process_changes are successful' do
       before do
         allow_next(Git::WikiPushService).to receive(:execute)
       end
@@ -202,7 +200,7 @@ RSpec.describe PostReceive, feature_category: :source_code_management do
       let(:gl_repository) { "design-#{project.design_management_repository.id}" }
 
       before do
-        project.design_repository
+        DesignManagement.repository_for(project)
       end
 
       context 'when on a Geo primary site' do

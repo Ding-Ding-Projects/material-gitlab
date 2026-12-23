@@ -104,6 +104,13 @@ RSpec.describe ExpandVariables, feature_category: :pipeline_composition do
           value: 'key$variable',
           result: 'keyvalue',
           variables: Gitlab::Ci::Variables::Collection.new([{ key: 'variable', value: 'value' }])
+        },
+        "nil value": {
+          value: nil,
+          result: nil,
+          variables: [
+            { key: 'variable', value: 'value' }
+          ]
         }
       }
     end
@@ -354,6 +361,16 @@ RSpec.describe ExpandVariables, feature_category: :pipeline_composition do
           is_expected.to eq('key')
         end
       end
+
+      context 'when the value is nil' do
+        let(:value) { nil }
+
+        it 'does not call block' do
+          expect(variables).not_to receive(:call)
+
+          is_expected.to be_nil
+        end
+      end
     end
   end
 
@@ -428,6 +445,16 @@ RSpec.describe ExpandVariables, feature_category: :pipeline_composition do
           is_expected.to eq('key')
         end
       end
+
+      context 'when the value is nil' do
+        let(:value) { nil }
+
+        it 'does not call block' do
+          expect(variables).not_to receive(:call)
+
+          is_expected.to be_nil
+        end
+      end
     end
   end
 
@@ -489,6 +516,50 @@ RSpec.describe ExpandVariables, feature_category: :pipeline_composition do
         result = described_class.expand_existing('prefix-$UNDEFINED-suffix', collection)
 
         expect(result).to eq('prefix-$UNDEFINED-suffix')
+      end
+    end
+  end
+
+  describe 'long unclosed reference' do
+    %w[% ${].each do |prefix|
+      it "leaves a long unclosed #{prefix} reference unchanged" do
+        value = prefix + ('a' * 500_000)
+
+        Timeout.timeout(5) { expect(described_class.expand(value, [])).to eq(value) }
+      end
+    end
+  end
+
+  describe 'expanded size limit' do
+    let(:variables) { [{ key: 'big', value: 'abcde' }] }
+
+    before do
+      stub_const('Gitlab::Ci::Variables::Collection::MAX_EXPANDED_SIZE', 10)
+      allow(Gitlab::Ci::Variables::Collection).to receive(:log_expanded_size_limit_exceeded)
+    end
+
+    where(:expander) { [:expand, :expand_existing] }
+
+    with_them do
+      subject(:result) { described_class.public_send(expander, value, variables) }
+
+      context 'when the expanded size exceeds the limit' do
+        let(:value) { 'x-$big$big$big' }
+
+        it 'returns the value unexpanded and logs it', :aggregate_failures do
+          is_expected.to eq('x-$big$big$big')
+          expect(Gitlab::Ci::Variables::Collection)
+            .to have_received(:log_expanded_size_limit_exceeded).with(expanded_size: 15)
+        end
+      end
+
+      context 'when the expanded size is within the limit' do
+        let(:value) { 'x-$big$big' }
+
+        it 'expands the value without logging', :aggregate_failures do
+          is_expected.to eq('x-abcdeabcde')
+          expect(Gitlab::Ci::Variables::Collection).not_to have_received(:log_expanded_size_limit_exceeded)
+        end
       end
     end
   end

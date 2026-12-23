@@ -7,7 +7,7 @@ module Resolvers
 
       def resolve
         return unless Feature.enabled?(:ai_native_deploy, current_user)
-        return unless current_user&.can?(:read_cd_environment, object)
+        return unless Ability.allowed?(current_user, :read_cd_environment, object)
 
         ::Cd::DeployDrivers::Registry.driver_refs
       end

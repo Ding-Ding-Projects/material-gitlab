@@ -1,3 +1,4 @@
+# @feature_category: notifications
 mutation markAsPending($todoId: TodoID!) {
   toggleStatus: todoRestore(input: { id: $todoId }) {
     todo {

@@ -21,11 +21,9 @@ import {
   mockGroupPermissionsQueryResponse,
   OWNER_PERMISSION_NODE,
   ROLE_PERMISSION_NODE,
-  GROUP_PERMISSION_NODE,
   USER_PERMISSION_NODE,
   GROUP_OWNER_PERMISSION_NODE,
   GROUP_ROLE_PERMISSION_NODE,
-  GROUP_SUBGROUP_PERMISSION_NODE,
   GROUP_USER_PERMISSION_NODE,
 } from '../mock_data';
 
@@ -92,9 +90,9 @@ describe('SecretsManagerPermissionsSettings', () => {
   };
 
   describe.each`
-    context           | contextQueryResponse                   | contextDeleteResponse                  | userNode                      | groupNode                         | ownerNode                      | roleNode                      | fullPath
-    ${ENTITY_PROJECT} | ${mockPermissionsQueryResponse()}      | ${mockDeletePermissionResponse()}      | ${USER_PERMISSION_NODE}       | ${GROUP_PERMISSION_NODE}          | ${OWNER_PERMISSION_NODE}       | ${ROLE_PERMISSION_NODE}       | ${'/path/to/project'}
-    ${ENTITY_GROUP}   | ${mockGroupPermissionsQueryResponse()} | ${mockDeleteGroupPermissionResponse()} | ${GROUP_USER_PERMISSION_NODE} | ${GROUP_SUBGROUP_PERMISSION_NODE} | ${GROUP_OWNER_PERMISSION_NODE} | ${GROUP_ROLE_PERMISSION_NODE} | ${'/path/to/group'}
+    context           | contextQueryResponse                   | contextDeleteResponse                  | userNode                      | ownerNode                      | roleNode                      | fullPath
+    ${ENTITY_PROJECT} | ${mockPermissionsQueryResponse()}      | ${mockDeletePermissionResponse()}      | ${USER_PERMISSION_NODE}       | ${OWNER_PERMISSION_NODE}       | ${ROLE_PERMISSION_NODE}       | ${'/path/to/project'}
+    ${ENTITY_GROUP}   | ${mockGroupPermissionsQueryResponse()} | ${mockDeleteGroupPermissionResponse()} | ${GROUP_USER_PERMISSION_NODE} | ${GROUP_OWNER_PERMISSION_NODE} | ${GROUP_ROLE_PERMISSION_NODE} | ${'/path/to/group'}
   `(
     'with $context context',
     ({
@@ -102,7 +100,6 @@ describe('SecretsManagerPermissionsSettings', () => {
       contextQueryResponse,
       contextDeleteResponse,
       userNode,
-      groupNode,
       ownerNode,
       roleNode,
       fullPath,
@@ -127,19 +124,14 @@ describe('SecretsManagerPermissionsSettings', () => {
           expect(findLoadingIcon().exists()).toBe(false);
         });
 
-        it('renders user table', () => {
-          expect(findPermissionsTable(0).props('permissionCategory')).toBe('USER');
-          expect(findPermissionsTable(0).props('items')).toStrictEqual([userNode]);
-        });
-
-        it('renders group table', () => {
-          expect(findPermissionsTable(1).props('permissionCategory')).toBe('GROUP');
-          expect(findPermissionsTable(1).props('items')).toStrictEqual([groupNode]);
-        });
-
         it('renders role table', () => {
-          expect(findPermissionsTable(2).props('permissionCategory')).toBe('ROLE');
-          expect(findPermissionsTable(2).props('items')).toStrictEqual([ownerNode, roleNode]);
+          expect(findPermissionsTable(0).props('permissionCategory')).toBe('ROLE');
+          expect(findPermissionsTable(0).props('items')).toStrictEqual([ownerNode, roleNode]);
+        });
+
+        it('renders user table', () => {
+          expect(findPermissionsTable(1).props('permissionCategory')).toBe('USER');
+          expect(findPermissionsTable(1).props('items')).toStrictEqual([userNode]);
         });
       });
 
@@ -171,22 +163,28 @@ describe('SecretsManagerPermissionsSettings', () => {
           setupMocks(contextQueryResponse, contextDeleteResponse);
         });
 
-        it('renders actions dropdown and delete button and when user has permission', async () => {
-          await createComponent({ context, fullPath });
+        describe('when user has permission', () => {
+          beforeEach(async () => {
+            await createComponent({ context, fullPath });
+          });
 
-          expect(findActionsDropdown().exists()).toBe(true);
-          expect(findPermissionsTable(0).props('canDelete')).toBe(true);
-          expect(findPermissionsTable(1).props('canDelete')).toBe(true);
-          expect(findPermissionsTable(2).props('canDelete')).toBe(true);
+          it('renders actions dropdown and delete button', () => {
+            expect(findActionsDropdown().exists()).toBe(true);
+            expect(findPermissionsTable(0).props('canDelete')).toBe(true);
+            expect(findPermissionsTable(1).props('canDelete')).toBe(true);
+          });
         });
 
-        it("does not render actions dropdown and delete button when user doesn't have permission", async () => {
-          await createComponent({ canManageSecretsManager: false, context, fullPath });
+        describe("when user doesn't have permission", () => {
+          beforeEach(async () => {
+            await createComponent({ canManageSecretsManager: false, context, fullPath });
+          });
 
-          expect(findActionsDropdown().exists()).toBe(false);
-          expect(findPermissionsTable(0).props('canDelete')).toBe(false);
-          expect(findPermissionsTable(1).props('canDelete')).toBe(false);
-          expect(findPermissionsTable(2).props('canDelete')).toBe(false);
+          it('does not render actions dropdown and delete button', () => {
+            expect(findActionsDropdown().exists()).toBe(false);
+            expect(findPermissionsTable(0).props('canDelete')).toBe(false);
+            expect(findPermissionsTable(1).props('canDelete')).toBe(false);
+          });
         });
       });
 
@@ -210,25 +208,29 @@ describe('SecretsManagerPermissionsSettings', () => {
           expect(findCreatePermissionModal().props('permissionCategory')).toBe('ROLE');
         });
 
-        it('resets permission category when modal is hidden', async () => {
-          findActionsDropdown().vm.$emit('select', 'GROUP');
-          await nextTick();
+        describe('when modal is hidden', () => {
+          it('resets permission category', async () => {
+            findActionsDropdown().vm.$emit('select', 'GROUP');
+            await nextTick();
 
-          expect(findCreatePermissionModal().props('permissionCategory')).toBe('GROUP');
+            expect(findCreatePermissionModal().props('permissionCategory')).toBe('GROUP');
 
-          findCreatePermissionModal().vm.$emit('hide');
-          await nextTick();
+            findCreatePermissionModal().vm.$emit('hide');
+            await nextTick();
 
-          expect(findCreatePermissionModal().props('permissionCategory')).toBe(null);
+            expect(findCreatePermissionModal().props('permissionCategory')).toBe(null);
+          });
         });
 
-        it('refetches permissions when refetch event is emitted', async () => {
-          expect(mockPermissionsQuery).toHaveBeenCalledTimes(1);
+        describe('when refetch event is emitted', () => {
+          it('refetches permissions', async () => {
+            expect(mockPermissionsQuery).toHaveBeenCalledTimes(1);
 
-          findCreatePermissionModal().vm.$emit('refetch');
-          await waitForPromises();
+            findCreatePermissionModal().vm.$emit('refetch');
+            await waitForPromises();
 
-          expect(mockPermissionsQuery).toHaveBeenCalledTimes(2);
+            expect(mockPermissionsQuery).toHaveBeenCalledTimes(2);
+          });
         });
       });
 
@@ -251,15 +253,6 @@ describe('SecretsManagerPermissionsSettings', () => {
           },
         };
 
-        const groupPrincipal = {
-          id: 22,
-          type: 'GROUP',
-          group: {
-            name: 'Toolbox',
-          },
-          user: null,
-        };
-
         const rolePrincipal = {
           id: 30,
           type: 'ROLE',
@@ -268,10 +261,9 @@ describe('SecretsManagerPermissionsSettings', () => {
         };
 
         describe.each`
-          permissionCategory | principal         | modalDescription   | principalParams
-          ${'User'}          | ${userPrincipal}  | ${'Ginny McGlynn'} | ${{ id: 49, type: 'USER' }}
-          ${'Group'}         | ${groupPrincipal} | ${'Toolbox'}       | ${{ id: 22, type: 'GROUP' }}
-          ${'Role'}          | ${rolePrincipal}  | ${'Developer'}     | ${{ id: 30, type: 'ROLE' }}
+          permissionCategory | principal        | modalDescription   | principalParams
+          ${'User'}          | ${userPrincipal} | ${'Ginny McGlynn'} | ${{ id: 49, type: 'USER' }}
+          ${'Role'}          | ${rolePrincipal} | ${'Developer'}     | ${{ id: 30, type: 'ROLE' }}
         `(
           'when deleting a $permissionCategory permission',
           ({ principal, modalDescription, principalParams }) => {

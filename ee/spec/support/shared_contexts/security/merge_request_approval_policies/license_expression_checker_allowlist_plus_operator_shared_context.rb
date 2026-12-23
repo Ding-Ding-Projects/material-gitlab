@@ -101,7 +101,7 @@ RSpec.shared_context 'for license_expression_checker allowlist PLUS operator' do
     # LicenseRef entries are treated as literals (no version expansion)
     # -------------------------------------------------------------------------
 
-    # `LicenseRef-Proprietary+` takes the LicenseRef branch in allowed_plus_node? and is
+    # `LicenseRef-Proprietary+` takes the LicenseRef branch in evaluate_plus and is
     # matched via matches_policy_name?. The wildcard `LicenseRef-*` still matches because
     # license_ref_identifier? does a prefix check on the downcased value, and
     # "licenseref-proprietary+" starts with "licenseref-" despite the trailing `+`.

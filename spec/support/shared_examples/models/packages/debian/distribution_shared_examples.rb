@@ -136,6 +136,7 @@ RSpec.shared_examples 'Debian Distribution for specific behavior' do |factory|
   describe '#unique_debian_suite_and_codename' do
     using RSpec::Parameterized::TableSyntax
 
+    # rubocop:disable Layout/LineLength -- keep table aligned
     where(:with_existing_suite, :suite, :codename, :errors) do
       false | nil           | :keep             | nil
       false | 'testing'     | :keep             | nil
@@ -151,6 +152,7 @@ RSpec.shared_examples 'Debian Distribution for specific behavior' do |factory|
       true  | :suite        | :keep             | ["Suite has already been taken"]
       true  | :suite        | :suite            | ["Suite has already been taken", "Codename has already been taken as Suite"]
     end
+    # rubocop:enable Layout/LineLength
 
     with_them do
       context factory do
@@ -274,7 +276,7 @@ RSpec.shared_examples 'Debian Distribution with group container' do
       subject { distribution_with_suite.package_files }
 
       it 'returns only files from public packages with same codename' do
-        expect(subject.to_a).to contain_exactly(*public_package_with_same_codename.package_files)
+        expect(subject.to_a).to match_array(public_package_with_same_codename.package_files)
       end
 
       context 'with pending destruction package files' do

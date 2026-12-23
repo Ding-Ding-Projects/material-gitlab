@@ -1,9 +1,6 @@
 import { shallowMount } from '@vue/test-utils';
-import Vue from 'vue';
 import VisualizeAndLintSection from '~/ci/pipeline_editor/components/drawer/sections/visualize_and_lint_section.vue';
 import SectionComponent from '~/ci/pipeline_editor/components/drawer/pipeline_editor_drawer_section.vue';
-
-Vue.config.ignoredElements = ['gl-emoji'];
 
 describe('Visual and Lint section', () => {
   let wrapper;
@@ -27,6 +24,8 @@ describe('Visual and Lint section', () => {
   });
 
   it('renders the content', () => {
-    expect(wrapper.text()).toContain(wrapper.vm.$options.i18n.firstParagraph);
+    expect(wrapper.text()).toContain(
+      'Use the Visualize and Lint tabs in the pipeline editor to visualize your pipeline and check for any errors or warnings before committing your changes.',
+    );
   });
 });

@@ -26,6 +26,9 @@ export default {
     iterationPeriod() {
       return this.iteration && getIterationPeriod(this.iteration);
     },
+    iterationTitle() {
+      return this.iteration?.title || this.iterationPeriod;
+    },
   },
 };
 </script>
@@ -38,11 +41,11 @@ export default {
     :data-iteration="iterationId"
     :data-namespace-path="namespacePath"
     :icon-size="12"
-    :href="iteration.webUrl"
+    :href="iteration.webPath"
     data-placement="top"
     data-reference-type="iteration"
     wrapper-component-class="!gl-text-subtle gl-bg-transparent gl-border-0 gl-p-0 focus-visible:gl-focus-inset has-popover"
   >
-    <template #title>{{ iterationPeriod }}</template>
+    <template #title>{{ iterationTitle }}</template>
   </work-item-attribute>
 </template>

@@ -10,6 +10,7 @@ module Types
 
       connection_type_class Types::CountableConnectionType
       authorize :read_merge_train_car
+      authorize_granular_token permissions: :read_merge_train, boundary: :project, boundary_type: :project
 
       expose_permissions Types::PermissionTypes::MergeTrains::Car
       alias_method :car, :object

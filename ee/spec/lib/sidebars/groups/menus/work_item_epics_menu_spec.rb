@@ -15,7 +15,7 @@ RSpec.describe Sidebars::Groups::Menus::WorkItemEpicsMenu, feature_category: :na
   let(:menu) { described_class.new(context) }
 
   describe 'Menu Items' do
-    subject { menu.renderable_items }
+    subject(:renderable_items) { menu.renderable_items }
 
     before do
       stub_licensed_features(epics: true)
@@ -23,7 +23,7 @@ RSpec.describe Sidebars::Groups::Menus::WorkItemEpicsMenu, feature_category: :na
 
     describe 'when the user has access to epics' do
       it 'has all the menus' do
-        expect(subject.map(&:item_id)).to include(:group_epic_list, :roadmap)
+        expect(renderable_items.map(&:item_id)).to include(:group_epic_list, :roadmap)
       end
     end
 
@@ -43,8 +43,9 @@ RSpec.describe Sidebars::Groups::Menus::WorkItemEpicsMenu, feature_category: :na
         has_pill: menu.has_pill?,
         link: "/groups/#{group.full_path}/-/epic_boards",
         super_sidebar_parent: Sidebars::Groups::SuperSidebarMenus::PlanMenu,
-        description: 'Visualize epic workflow and manage progress using kanban-style boards',
-        library_icon: 'work-item-epic-board'
+        description: 'Track epic progress on kanban-style boards',
+        library_icon: 'work-item-epic-board',
+        tier: :premium
       }
     end
   end
@@ -58,7 +59,7 @@ RSpec.describe Sidebars::Groups::Menus::WorkItemEpicsMenu, feature_category: :na
   describe '#sprite_icon' do
     subject { menu.sprite_icon }
 
-    it { is_expected.to eq 'epic' }
+    it { is_expected.to eq 'work-item-epic' }
   end
 
   describe 'Feature Library metadata' do

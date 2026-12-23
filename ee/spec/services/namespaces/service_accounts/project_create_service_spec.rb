@@ -55,11 +55,7 @@ RSpec.describe Namespaces::ServiceAccounts::ProjectCreateService, feature_catego
     end
   end
 
-  context 'when SaaS', :saas do
-    before do
-      stub_saas_features(gitlab_com_subscriptions: true)
-    end
-
+  context 'when SaaS', :saas, :saas_gitlab_com_subscriptions do
     context 'when current user is a group owner' do
       let_it_be(:group_with_ultimate) { create(:group) }
       let_it_be(:project_in_ultimate) { create(:project, group: group_with_ultimate) }
@@ -111,6 +107,176 @@ RSpec.describe Namespaces::ServiceAccounts::ProjectCreateService, feature_catego
 
       it_behaves_like 'service account creation success' do
         let(:username_prefix) { "service_account_project_#{project_in_trial.id}" }
+      end
+    end
+
+    describe 'email confirmation' do
+      let_it_be(:current_user) { create(:user, owner_of: group) }
+
+      let(:email) { 'service_account@test.com' }
+
+      subject(:service) do
+        described_class.new(current_user, { organization_id: organization.id, project_id: project_id, email: email })
+      end
+
+      before do
+        stub_application_setting_enum('email_confirmation_setting', 'hard')
+        create(:gitlab_subscription, :ultimate, namespace: group, seats: 10)
+        stub_ee_application_setting(allow_top_level_group_owners_to_create_service_accounts: true)
+        stub_licensed_features(domain_verification: true)
+      end
+
+      context 'when the root ancestor owns the email domain' do
+        let_it_be(:subgroup) { create(:group, parent: group) }
+        let_it_be(:subgroup_project) { create(:project, group: subgroup) }
+
+        let(:project_id) { subgroup_project.id }
+
+        before do
+          create(:pages_domain, project: create(:project, group: group), domain: 'test.com')
+        end
+
+        it 'creates the service account without requiring confirmation', :aggregate_failures do
+          response = service.execute
+
+          expect(response.status).to eq(:success)
+          expect(response.payload[:user].email).to eq(email)
+          expect(response.payload[:user].confirmed?).to be(true)
+        end
+
+        context 'when the project is directly under the top-level group' do
+          let(:project_id) { project.id }
+
+          it 'creates the service account without requiring confirmation', :aggregate_failures do
+            response = service.execute
+
+            expect(response.status).to eq(:success)
+            expect(response.payload[:user].email).to eq(email)
+            expect(response.payload[:user].confirmed?).to be(true)
+          end
+        end
+
+        context 'when the current user is a subgroup owner with no root group membership' do
+          let_it_be(:current_user) { create(:user, owner_of: subgroup) }
+
+          it 'creates the service account without requiring confirmation', :aggregate_failures do
+            response = service.execute
+
+            expect(response.status).to eq(:success)
+            expect(response.payload[:user].email).to eq(email)
+            expect(response.payload[:user].confirmed?).to be(true)
+          end
+        end
+
+        context 'when the current user is a project maintainer with no root group membership' do
+          let_it_be(:current_user) { create(:user, maintainer_of: subgroup_project) }
+
+          it 'creates the service account without requiring confirmation', :aggregate_failures do
+            response = service.execute
+
+            expect(response.status).to eq(:success)
+            expect(response.payload[:user].email).to eq(email)
+            expect(response.payload[:user].confirmed?).to be(true)
+          end
+        end
+      end
+
+      context 'when the root ancestor owns the email domain but has not verified it' do
+        before do
+          create(:pages_domain, :unverified, project: create(:project, group: group), domain: 'test.com')
+        end
+
+        it 'requires confirmation of the email', :aggregate_failures do
+          response = service.execute
+
+          expect(response.status).to eq(:success)
+          expect(response.payload[:user].email).to eq(email)
+          expect(response.payload[:user].confirmed?).to be(false)
+        end
+      end
+
+      context 'when another top-level group owns the email domain' do
+        before do
+          create(:pages_domain, project: create(:project, group: create(:group)), domain: 'test.com')
+        end
+
+        it 'requires confirmation of the email', :aggregate_failures do
+          response = service.execute
+
+          expect(response.status).to eq(:success)
+          expect(response.payload[:user].email).to eq(email)
+          expect(response.payload[:user].confirmed?).to be(false)
+        end
+      end
+
+      context 'when no group owns the email domain' do
+        it 'requires confirmation of the email', :aggregate_failures do
+          response = service.execute
+
+          expect(response.status).to eq(:success)
+          expect(response.payload[:user].email).to eq(email)
+          expect(response.payload[:user].confirmed?).to be(false)
+        end
+      end
+
+      context 'when the project is in a personal namespace' do
+        let_it_be(:personal_project) { create(:project, :in_user_namespace) }
+
+        let(:project_id) { personal_project.id }
+        let(:current_user) { personal_project.first_owner }
+
+        it 'requires confirmation of the email', :aggregate_failures do
+          response = service.execute
+
+          expect(response.status).to eq(:success)
+          expect(response.payload[:user].email).to eq(email)
+          expect(response.payload[:user].confirmed?).to be(false)
+        end
+      end
+    end
+  end
+
+  describe 'audit events' do
+    before do
+      allow(License).to receive(:current).and_return(create(:license, plan: License::ULTIMATE_PLAN))
+      # Service account creation triggers multiple audit events through the EE prepend chain
+      allow(::Gitlab::Audit::Auditor).to receive(:audit).with(hash_including(name: 'user_created')).and_call_original
+      allow(::Gitlab::Audit::Auditor).to receive(:audit).with(hash_including(name: 'email_created'))
+      allow(::Gitlab::Audit::Auditor).to receive(:audit).with(hash_including(name: 'email_confirmation_sent'))
+    end
+
+    context 'when creation succeeds', :enable_admin_mode do
+      let_it_be(:current_user) { create(:admin) }
+
+      it 'logs a service_account_created audit event' do
+        expect(::Gitlab::Audit::Auditor).to receive(:audit).with(hash_including(
+          name: 'service_account_created'
+        )).and_call_original
+
+        service.execute
+      end
+
+      it 'sets scope to the project' do
+        expect(::Gitlab::Audit::Auditor).to receive(:audit).with(hash_including(
+          name: 'service_account_created'
+        )) do |args|
+          expect(args[:scope]).to eq(project)
+          expect(args[:target_details]).to eq(args[:target].username)
+        end
+
+        service.execute
+      end
+    end
+
+    context 'when creation fails' do
+      let_it_be(:current_user) { create(:user) }
+
+      it 'does not log a service_account_created audit event' do
+        expect(::Gitlab::Audit::Auditor).not_to receive(:audit).with(hash_including(
+          name: 'service_account_created'
+        ))
+
+        service.execute
       end
     end
   end

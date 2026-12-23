@@ -12,6 +12,9 @@ module EE
         super
 
         Flipper.register(:gitlab_team_members) { |actor| ::Gitlab::Com.gitlab_com_group_member?(actor.actor) }
+        Flipper.register(:friends_of_the_slack_app) do |actor|
+          ::Gitlab::Com.friends_of_the_slack_app_member?(actor.actor)
+        end
       end
     end
 

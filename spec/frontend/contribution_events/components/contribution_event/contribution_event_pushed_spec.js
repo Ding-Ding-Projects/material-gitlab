@@ -114,6 +114,22 @@ describe('ContributionEventPushed', () => {
     expect(wrapper.findByText(event.commit.title).exists()).toBe(true);
   });
 
+  describe('when the event has no commit', () => {
+    const { commit, ...event } = eventPushedNewBranch();
+
+    beforeEach(() => {
+      createComponent({ propsData: { event } });
+    });
+
+    it('renders the message', () => {
+      expect(wrapper.text()).toContain('Pushed a new branch');
+    });
+
+    it('does not render a link to the commit', () => {
+      expect(wrapper.findByRole('link', { name: commit.truncated_sha }).exists()).toBe(false);
+    });
+  });
+
   describe('when multiple commits are pushed', () => {
     const event = eventBulkPushedBranch();
     beforeEach(() => {

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::QuickActions::UsersExtractor do
+RSpec.describe Gitlab::QuickActions::UsersExtractor, feature_category: :team_planning do
   subject(:extractor) { described_class.new(current_user, project: project, group: group, target: target, text: text) }
 
   let_it_be(:current_user) { create(:user) }

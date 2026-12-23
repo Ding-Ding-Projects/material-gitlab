@@ -32,8 +32,8 @@ module Gitlab
     # Project wikis resolve to the project boundary; group wikis to the group
     # boundary. read_wiki/create_wiki (from download_ability/push_ability)
     # support both.
-    override :granular_pat_boundaries
-    def granular_pat_boundaries
+    override :granular_token_boundaries
+    def granular_token_boundaries
       ::Authz::Boundary.for(project || container.container)
     end
 
@@ -44,7 +44,7 @@ module Gitlab
 
     override :deploy_token_can_download?
     def deploy_token_can_download?
-      super && deploy_token.can?(download_ability, container)
+      super && Ability.allowed?(deploy_token, download_ability, container)
     end
 
     override :repository_access_level

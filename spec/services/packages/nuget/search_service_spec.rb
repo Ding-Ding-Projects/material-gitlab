@@ -7,12 +7,21 @@ RSpec.describe Packages::Nuget::SearchService, feature_category: :package_regist
   let_it_be(:group) { create(:group) }
   let_it_be(:subgroup) { create(:group, parent: group) }
   let_it_be(:project) { create(:project, namespace: subgroup) }
-  let_it_be_with_refind(:package_a) { create(:nuget_package, project: project, name: 'DummyPackageA') }
-  let_it_be(:packages_b) { create_list(:nuget_package, 5, project: project, name: 'DummyPackageB') }
-  let_it_be(:packages_c) { create_list(:nuget_package, 5, project: project, name: 'DummyPackageC') }
-  let_it_be(:package_d) { create(:nuget_package, project: project, name: 'FooBarD') }
-  let_it_be(:other_package_a) { create(:nuget_package, name: 'DummyPackageA') }
-  let_it_be(:other_package_b) { create(:nuget_package, name: 'DummyPackageB') }
+  let_it_be_with_refind(:package_a) do
+    create(:nuget_package, project: project, name: 'DummyPackageA', without_package_files: true)
+  end
+
+  let_it_be(:packages_b) do
+    create_list(:nuget_package, 5, project: project, name: 'DummyPackageB', without_package_files: true)
+  end
+
+  let_it_be(:packages_c) do
+    create_list(:nuget_package, 5, project: project, name: 'DummyPackageC', without_package_files: true)
+  end
+
+  let_it_be(:package_d) { create(:nuget_package, project: project, name: 'FooBarD', without_package_files: true) }
+  let_it_be(:other_package_a) { create(:nuget_package, name: 'DummyPackageA', without_package_files: true) }
+  let_it_be(:other_package_b) { create(:nuget_package, name: 'DummyPackageB', without_package_files: true) }
 
   let(:search_term) { 'ummy' }
   let(:per_page) { 5 }
@@ -156,6 +165,14 @@ RSpec.describe Packages::Nuget::SearchService, feature_category: :package_regist
         end
 
         it_behaves_like 'handling all the conditions'
+
+        context 'when the project package registry is disabled' do
+          before do
+            Project.find(project.id).project_feature.update!(package_registry_access_level: ::ProjectFeature::DISABLED)
+          end
+
+          it { expect_search_results 0, [] }
+        end
       end
 
       context 'when user is not a group member' do

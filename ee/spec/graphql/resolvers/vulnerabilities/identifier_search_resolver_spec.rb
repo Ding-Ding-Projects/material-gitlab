@@ -129,6 +129,40 @@ RSpec.describe Resolvers::Vulnerabilities::IdentifierSearchResolver, feature_cat
       it_behaves_like 'when the current user has access'
       it_behaves_like 'when the current user does not have access'
 
+      context 'with a partial CVE identifier' do
+        let_it_be(:cve_read) do
+          create(:vulnerability_read, identifier_names: ['CVE-2025-55173'], project: project)
+        end
+
+        before do
+          Elastic::ProcessBookkeepingService.track!(cve_read)
+          ensure_elasticsearch_index!
+        end
+
+        partial_terms = %w[CVE-2025 CVE-2025-5 CVE-2025-55 CVE-2025-551 cve-2025-55 2025-55 55173]
+
+        where(:term) { partial_terms }
+
+        with_them do
+          let(:args) { { name: term } }
+
+          it 'returns the identifier' do
+            expect(search_results).to contain_exactly('CVE-2025-55173')
+          end
+        end
+
+        context 'with a project' do
+          # One example, not a table row per term: each row re-indexes records, which slows the spec.
+          it 'returns the identifier for every partial term', :aggregate_failures do
+            partial_terms.each do |term|
+              result = resolve(described_class, obj: project, args: { name: term }, ctx: { current_user: user })
+
+              expect(result).to contain_exactly('CVE-2025-55173'), "expected #{term} to match"
+            end
+          end
+        end
+      end
+
       context 'when not on self-managed with Elasticsearch' do
         let(:current_user) { user }
         let(:obj) { group }

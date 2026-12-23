@@ -36,12 +36,9 @@ module Ml
       end
 
       def add_metric!(candidate, name, value, tracked_at, step)
-        candidate.metrics.create!(
-          name: name,
-          value: value,
-          tracked_at: tracked_at,
-          step: step
-        )
+        attributes = { name: name, value: value, tracked_at: tracked_at, step: step }
+        ::Ml::CandidateMetric.new(candidate: candidate, **attributes).validate!
+        ::Ml::CandidateLatestMetric.insert_metrics(candidate, [attributes])
       end
 
       def add_param!(candidate, name, value)
@@ -55,8 +52,13 @@ module Ml
       end
 
       def add_metrics(candidate, metric_definitions)
-        extra_keys = { tracked_at: :timestamp, step: :step }
-        insert_many(candidate, metric_definitions, ::Ml::CandidateMetric, extra_keys)
+        return if candidate.blank? || metric_definitions.blank?
+
+        metrics = metric_definitions.map do |d|
+          { name: d[:key], value: d[:value], tracked_at: d[:timestamp], step: d[:step] }
+        end
+
+        ::Ml::CandidateLatestMetric.insert_metrics(candidate, metrics)
       end
 
       def add_params(candidate, param_definitions)
@@ -87,7 +89,7 @@ module Ml
         { created_at: current_time, updated_at: current_time }
       end
 
-      def insert_many(candidate, definitions, entity_class, extra_keys = {})
+      def insert_many(candidate, definitions, entity_class)
         return unless candidate.present? && definitions.present?
 
         entities = definitions.map do |d|
@@ -95,7 +97,6 @@ module Ml
             candidate_id: candidate.id,
             name: d[:key],
             value: d[:value],
-            **extra_keys.transform_values { |old_key| d[old_key] },
             **timestamps
           }
         end

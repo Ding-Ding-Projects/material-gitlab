@@ -1,7 +1,7 @@
 ---
-stage: Tenant Scale
+stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting common Geo errors
 description: Diagnose and resolve common Geo issues, covering health checks, database replication problems, site connectivity, and error resolution procedures.
 ---
@@ -118,7 +118,7 @@ health check manually to get this information and a few more details.
 
 #### Health check Rake task
 
-This Rake task can be run on a **Rails** node in the primary or secondary
+This Rake task can be run on a Rails node in the primary or secondary
 Geo sites:
 
 ```shell
@@ -202,7 +202,8 @@ sudo setfacl -m u:git:r /etc/ssh/sshd_config
 Current sync information can be found manually by running this Rake task on any
 node running Rails (Puma, Sidekiq, or Geo Log Cursor) on the Geo secondary site.
 
-GitLab does not verify objects that are stored in Object Storage. If you are using Object Storage, you will see all of the "verified" checks showing 0 successes. This is expected and not a cause for concern.
+By default, GitLab verifies objects that are stored in Object Storage by their size.
+If the `geo_object_storage_verification` feature flag is disabled, GitLab does not verify objects in Object Storage, and all of the "verified" checks show 0 successes.
 
 ```shell
 sudo gitlab-rake gitlab:geo:status
@@ -378,7 +379,7 @@ sudo gitlab-rake gitlab:geo:check
   Checking Geo ... Finished
   ```
 
-  When performing a PostgreSQL major version (9 > 10), update this is expected. Follow
+  When performing a PostgreSQL major version upgrade (9 > 10), this is expected. Follow
   the [initiate-the-replication-process](../../setup/database.md#step-3-initiate-the-replication-process).
 
 - Rails does not appear to have the configuration necessary to connect to the Geo tracking database.
@@ -435,7 +436,7 @@ Machine clock is synchronized ... Exception: getaddrinfo: Servname not supported
 
 ##### Message: `cannot execute INSERT in a read-only transaction`
 
-When this error is encountered on a secondary site, it likely affects all usages of GitLab Rails such as `gitlab-rails` or `gitlab-rake` commands, as well the Puma, Sidekiq, and Geo Log Cursor services.
+When this error is encountered on a secondary site, it likely affects all usages of GitLab Rails such as `gitlab-rails` or `gitlab-rake` commands, as well as the Puma, Sidekiq, and Geo Log Cursor services.
 
 ```plaintext
 ActiveRecord::StatementInvalid: PG::ReadOnlySqlTransaction: ERROR:  cannot execute INSERT in a read-only transaction
@@ -502,13 +503,22 @@ Geo finds the current Puma or Sidekiq node's Geo [site](../../glossary.md) name 
 `/etc/gitlab/gitlab.rb` with the following logic:
 
 1. Get the "Geo node name" (there is
-   [an issue to rename the settings to "Geo site name"](https://gitlab.com/gitlab-org/gitlab/-/issues/335944)):
+   [an issue to rename the settings to "Geo site name"](https://gitlab.com/gitlab-org/gitlab/-/work_items/335944)):
    - Linux package: get the `gitlab_rails['geo_node_name']` setting.
    - GitLab Helm charts: get the `global.geo.nodeName` setting (see [Charts with GitLab Geo](https://docs.gitlab.com/charts/advanced/geo/)).
 1. If that is not defined, then get the `external_url` setting.
 
 This name is used to look up the Geo site with the same **Name** in the **Geo Sites**
 dashboard.
+
+If the name does not match the **Name** of any Geo site, administrators see a banner
+on the affected site. The banner shows the configured name and links to this section.
+
+Up to 2 minutes after you rename a site to a **Name** that does not match, Geo no longer
+detects the current site. A primary site then no longer creates replication events.
+
+After you correct the **Name** in the dashboard, the banner can take up to 2 minutes to clear.
+If you change the configured name instead, [restart GitLab](../../../restart_gitlab.md).
 
 To check if the current machine has a site name that matches a site in the
 database, run the check task:
@@ -540,9 +550,9 @@ For more information about recommended site names in the description of the Name
 
 If at all possible, all Geo nodes across all sites should be deployed with the same method and operating system, as defined in the [requirements for running Geo](../../_index.md#requirements-for-running-geo).
 
-If different operating systems or different operating system versions are deployed across Geo sites, you **must** perform a locale data compatibility check before setting up Geo. You must also check `glibc` when using a mixture of GitLab deployment methods. The locale might be different between a Linux package install, a GitLab Docker container, a Helm chart deployment, or external database services. See the [documentation on upgrading operating systems for PostgreSQL](../../../postgresql/upgrading_os.md), including how to check `glibc` version compatibility.
+If different operating systems or different operating system versions are deployed across Geo sites, you must perform a locale data compatibility check before setting up Geo. You must also check `glibc` when using a mixture of GitLab deployment methods. The locale might be different between a Linux package install, a GitLab Docker container, a Helm chart deployment, or external database services. See the [documentation on upgrading operating systems for PostgreSQL](../../../postgresql/upgrading_os.md), including how to check `glibc` version compatibility.
 
-Geo uses PostgreSQL and Streaming Replication to replicate data across Geo sites. PostgreSQL uses locale data provided by the operating system's C library for sorting text. If the locale data in the C library is incompatible across Geo sites, it causes erroneous query results that lead to [incorrect behavior on secondary sites](https://gitlab.com/gitlab-org/gitlab/-/issues/360723).
+Geo uses PostgreSQL and Streaming Replication to replicate data across Geo sites. PostgreSQL uses locale data provided by the operating system's C library for sorting text. If the locale data in the C library is incompatible across Geo sites, it causes erroneous query results that lead to [incorrect behavior on secondary sites](https://gitlab.com/gitlab-org/gitlab/-/work_items/360723).
 
 For example, Ubuntu 18.04 (and earlier) and RHEL/CentOS 7 (and earlier) are incompatible with their later releases.
 See the [PostgreSQL wiki for more details](https://wiki.postgresql.org/wiki/Locale_data_changes).
@@ -609,7 +619,7 @@ This error message indicates that the replica database in the secondary site is 
 To restore the database and resume replication, you can do one of the following:
 
 - [Reset the Geo secondary site replication](synchronization_verification.md#resetting-geo-secondary-site-replication).
-- [Set up a new Geo secondary using the Linux package](../../setup/_index.md#using-linux-package-installations).
+- [Set up a new Geo secondary site](../../setup/_index.md#choose-your-setup-path).
 
 If you set up a new secondary from scratch, you must also [remove the old site from the Geo cluster](../remove_geo_site.md).
 
@@ -633,6 +643,21 @@ If you are using the Linux package installation, something might have failed dur
 - Run `sudo gitlab-ctl reconfigure`.
 - Manually trigger the database migration by running: `sudo gitlab-rake db:migrate:geo` as root on the secondary site.
 
+### Error `PG::UndefinedTable` when running `gitlab-rake gitlab:geo:status`
+
+You might get a `PG::UndefinedTable` error when running `sudo gitlab-rake gitlab:geo:status`.
+This issue occurs when the Geo tracking database migrations never ran, or stopped partway
+through, so a registry table is missing.
+
+The resolution is to check which migrations are pending and run them:
+
+```shell
+sudo gitlab-rake db:migrate:status:geo
+sudo gitlab-rake db:migrate:geo
+```
+
+Then rerun `sudo gitlab-rake gitlab:geo:status` to confirm the tracking database is up to date.
+
 ### GitLab indicates that more than 100% of repositories were synced
 
 This can be caused by orphaned records in the project registry. They are being cleaned
@@ -644,7 +669,7 @@ Failed checksums identified by the Geo Primary Verification information screen c
 
 For additional information about failed items, run the [integrity check Rake tasks](../../../raketasks/check.md#uploaded-files-integrity):
 
-```ruby
+```shell
 sudo gitlab-rake gitlab:artifacts:check
 sudo gitlab-rake gitlab:ci_secure_files:check
 sudo gitlab-rake gitlab:lfs:check
@@ -672,7 +697,7 @@ In this case, make sure to update the changed URL on all your sites:
 
 ### Message: `ERROR: canceling statement due to conflict with recovery` during backup
 
-Running a backup on a Geo secondary [is not supported](https://gitlab.com/gitlab-org/gitlab/-/issues/211668).
+Running a backup on a Geo secondary [is not supported](https://gitlab.com/gitlab-org/gitlab/-/work_items/211668).
 
 When running a backup on a secondary you might encounter the following error message:
 
@@ -684,7 +709,7 @@ DETAIL:  User query might have needed to see row versions that must be removed.
 pg_dump: error: The command was: COPY public.notes (id, note, [...], last_edited_at) TO stdout;
 ```
 
-To prevent a database backup being made automatically during GitLab upgrades on your Geo **secondaries**,
+To prevent a database backup being made automatically during GitLab upgrades on your Geo secondaries,
 create the following empty file:
 
 ```shell
@@ -695,12 +720,12 @@ sudo touch /etc/gitlab/skip-auto-backup
 
 From GitLab 16.11 to GitLab 17.2, a missing PostgreSQL index causes high CPU
 usage and slow artifact verification progress. Additionally, the Geo secondary
-sites might report as unhealthy. [Issue 471727](https://gitlab.com/gitlab-org/gitlab/-/issues/471727) describes the behavior in detail.
+sites might report as unhealthy. [Issue 471727](https://gitlab.com/gitlab-org/gitlab/-/work_items/471727) describes the behavior in detail.
 
 To determine if you might be experiencing this issue, follow the steps to
-[confirm if you are affected](https://gitlab.com/gitlab-org/gitlab/-/issues/471727#to-confirm-if-you-are-affected).
+[confirm if you are affected](https://gitlab.com/gitlab-org/gitlab/-/work_items/471727#to-confirm-if-you-are-affected).
 
-If you are affected, follow the steps in the [workaround](https://gitlab.com/gitlab-org/gitlab/-/issues/471727#workaround)
+If you are affected, follow the steps in the [workaround](https://gitlab.com/gitlab-org/gitlab/-/work_items/471727#workaround)
 to manually create the index. Creating the index causes PostgreSQL to
 consume slightly more resources until it finishes. Afterward, CPU usage might
 remain high while verification continues, but queries should complete
@@ -708,8 +733,8 @@ significantly faster, and secondary site status should update correctly.
 
 ### Verification failed with: `Verification timed out after (...)`
 
-Geo may create duplicate `JobArtifactRegistry` entries for the same `artifact_id`, which can lead to synchronization
-failures between primary and secondary sites. This issue may also impact `UploadRegistry` and `PackageFileRegistry` entries.
+Geo might create duplicate `JobArtifactRegistry` entries for the same `artifact_id`, which can lead to synchronization
+failures between primary and secondary sites. This issue might also impact `UploadRegistry` and `PackageFileRegistry` entries.
 
 To determine if you might be experiencing this issue and remove the duplicate entries:
 
@@ -743,7 +768,7 @@ To determine if you might be experiencing this issue and remove the duplicate en
 
 1. Wait for the background jobs to create the registry rows again and resync.
 
-Follow [issue 479852](https://gitlab.com/gitlab-org/gitlab/-/issues/479852) to get feedback on the fix.
+For more information, see [issue 479852](https://gitlab.com/gitlab-org/gitlab/-/work_items/479852).
 
 ### Error `end of file reached` when running Geo Rake check task on secondary
 
@@ -769,9 +794,20 @@ If the URL of the primary site is incorrect, double-check it in `/etc/gitlab/git
 
 ### Excessive database IO from Geo metrics collection
 
+Geo metrics collection scans large tables such as `ci_job_artifact_states` and
+`job_artifact_registry`, so its cost grows with the amount of replicated data.
+Consider these remediations in order:
+
+1. [Reduce the amount of replicated data](../tuning.md#reduce-the-amount-of-replicated-data),
+   which addresses the root cause and also reduces sync and verification load.
+1. [Use pre-calculated verification summaries](#use-pre-calculated-verification-summaries),
+   which replaces full-table scans with incremental updates.
+1. Reduce the frequency of metrics collection, which trades monitoring freshness
+   for lower database load.
+
 If you're experiencing high database load due to frequent Geo metrics collection, you can reduce the frequency of the `geo_metrics_update_worker` job. This adjustment can help alleviate database strain in large GitLab instances where metrics collection significantly impacts database performance.
 
-Increasing the interval means that your Geo metrics are updated less frequently. This results in metrics being out-of-date for longer periods of time, which may impact your ability to monitor Geo replication in real-time. If metrics are out-of-date for more than 10 minutes, the site is arbitrarily marked as "Unhealthy" in the Admin Area.
+Increasing the interval means that your Geo metrics are updated less frequently. This results in metrics being out-of-date for longer periods of time, which might impact your ability to monitor Geo replication in real-time. If metrics are out-of-date for more than 1 hour, the site is arbitrarily marked as "Unhealthy" in the **Admin** area.
 
 The following example sets the job to run every 30 minutes. Adjust the cron schedule based on your needs.
 
@@ -822,7 +858,7 @@ The following example sets the job to run every 30 minutes. Adjust the cron sche
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/590853) in GitLab 19.0 [with a feature flag](../../../feature_flags/_index.md) named `geo_job_artifact_verification_summaries`. Disabled by default.
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/590853) in GitLab 19.0 [with a feature flag](../../../feature_flags/_index.md) named `geo_job_artifact_verification_summaries`. Disabled by default.
 
 {{< /history >}}
 

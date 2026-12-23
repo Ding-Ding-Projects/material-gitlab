@@ -26,6 +26,9 @@ module Mutations
 
         authorize :update_cvs_for_container_scanning
 
+        authorize_granular_token permissions: :update_security_setting,
+          boundary_argument: :project_path, boundary_type: :project
+
         def resolve(project_path:, enable:)
           project = authorized_find!(project_path)
 

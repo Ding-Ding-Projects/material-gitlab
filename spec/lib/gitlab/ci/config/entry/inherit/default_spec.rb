@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe ::Gitlab::Ci::Config::Entry::Inherit::Default do
+RSpec.describe ::Gitlab::Ci::Config::Entry::Inherit::Default, feature_category: :pipeline_composition do
   using RSpec::Parameterized::TableSyntax
 
   subject { described_class.new(config) }
@@ -19,7 +19,7 @@ RSpec.describe ::Gitlab::Ci::Config::Entry::Inherit::Default do
     end
 
     with_them do
-      it do
+      it 'returns whether the config is valid' do
         expect(subject.valid?).to eq(valid)
       end
     end
@@ -35,7 +35,7 @@ RSpec.describe ::Gitlab::Ci::Config::Entry::Inherit::Default do
     end
 
     with_them do
-      it do
+      it 'returns whether the image key is inherited' do
         expect(subject.inherit?('image')).to eq(inherit)
       end
     end

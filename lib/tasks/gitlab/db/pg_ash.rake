@@ -1,0 +1,69 @@
+# frozen_string_literal: true
+
+namespace :gitlab do
+  namespace :db do
+    namespace :pg_ash do
+      desc "GitLab | DB | Install pg_ash on the main database"
+      task install: :environment do
+        installer = Gitlab::Database::PgAsh::Installer.new
+        previous_version = installer.installed_version
+
+        begin
+          version = installer.install
+        rescue Gitlab::Database::PgAsh::Installer::PermissionError,
+          Gitlab::Database::PgAsh::Installer::VersionMismatchError => e
+          abort(e.message)
+        end
+
+        puts(previous_version.nil? ? "pg_ash #{version} installed." : "pg_ash #{version} re-applied.")
+
+        sampling_warning = installer.sampling_warning
+        warn(sampling_warning) if sampling_warning
+      end
+
+      desc "GitLab | DB | Remove pg_ash and all of its data from the main database"
+      task uninstall: :environment do
+        if Gitlab::Database::PgAsh::Installer.new.uninstall
+          puts "pg_ash removed."
+        else
+          puts "pg_ash is not installed."
+        end
+      end
+
+      desc "GitLab | DB | Show pg_ash status on the main database"
+      task status: :environment do
+        installer = Gitlab::Database::PgAsh::Installer.new
+        status = installer.status
+
+        if status
+          status.each { |metric, value| puts format('%-28<metric>s %<value>s', metric: metric, value: value) }
+
+          sampling_error = installer.sampling_error
+          abort(sampling_error) if sampling_error
+        else
+          puts "pg_ash is not installed."
+        end
+      end
+
+      desc "GitLab | DB | Show the vendored and installed pg_ash versions on the main database"
+      task info: :environment do
+        print_line = ->(name, value) { puts format('%-28<name>s %<value>s', name: name, value: value) }
+        print_line.call('vendored_version', Gitlab::Database::PgAsh::VENDORED_VERSION)
+
+        installer = Gitlab::Database::PgAsh::Installer.new
+        print_line.call('installed_version',
+          installer.installed_version || (installer.installed? ? 'unknown' : 'not installed'))
+      end
+
+      # Exits 1 on an invalid parameter, and after printing a report that has sections it could not read.
+      desc "GitLab | DB | Report active session history on the main database (FORMAT=json for a file to share)"
+      task report: :environment do
+        complete = Gitlab::Database::PgAsh::ReportTask.new(ENV, $stdout).run
+
+        abort('Some sections of the report could not be read. See the errors in the report.') unless complete
+      rescue Gitlab::Database::PgAsh::ReportTask::InvalidParameterError => e
+        abort(e.message)
+      end
+    end
+  end
+end

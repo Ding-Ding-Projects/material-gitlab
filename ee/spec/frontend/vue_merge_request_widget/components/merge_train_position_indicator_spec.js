@@ -24,43 +24,53 @@ describe('MergeTrainPositionIndicator', () => {
     });
   };
 
-  it('should show message when position is higher than 1', () => {
-    createComponent({
-      mergeTrainCar: {
-        id: 'gid://gitlab/MergeTrains::Car/1',
-        index: 3,
-      },
-      mergeTrainsCount: 5,
+  describe('when position is higher than 1', () => {
+    beforeEach(() => {
+      createComponent({
+        mergeTrainCar: {
+          id: 'gid://gitlab/MergeTrains::Car/1',
+          index: 3,
+        },
+        mergeTrainsCount: 5,
+      });
+    });
+    it('should show message', () => {
+      expect(trimText(wrapper.text())).toBe(
+        'This merge request is #4 of 5 in queue. View merge train.',
+      );
+      expect(findLink().attributes('href')).toBe('namespace/project/-/merge_trains');
+    });
+  });
+
+  describe('when the position is 1', () => {
+    beforeEach(() => {
+      createComponent(
+        { mergeTrainCar: { id: 'gid://gitlab/MergeTrains::Car/1', index: 0 }, mergeTrainsCount: 0 },
+        true,
+      );
+    });
+    it('should show message', () => {
+      expect(trimText(wrapper.text())).toBe(
+        'A new merge train has started and this merge request is first in the queue. View merge train.',
+      );
+      expect(findLink().attributes('href')).toBe('namespace/project/-/merge_trains');
+    });
+  });
+
+  describe('when merge request is not in train', () => {
+    beforeEach(() => {
+      createComponent(
+        {
+          mergeTrainCar: null,
+          mergeTrainsCount: 1,
+        },
+        true,
+      );
     });
 
-    expect(trimText(wrapper.text())).toBe(
-      'This merge request is #4 of 5 in queue. View merge train.',
-    );
-    expect(findLink().attributes('href')).toBe('namespace/project/-/merge_trains');
-  });
-
-  it('should show message when the position is 1', () => {
-    createComponent(
-      { mergeTrainCar: { id: 'gid://gitlab/MergeTrains::Car/1', index: 0 }, mergeTrainsCount: 0 },
-      true,
-    );
-
-    expect(trimText(wrapper.text())).toBe(
-      'A new merge train has started and this merge request is first in the queue. View merge train.',
-    );
-    expect(findLink().attributes('href')).toBe('namespace/project/-/merge_trains');
-  });
-
-  it('should not render when merge request is not in train', () => {
-    createComponent(
-      {
-        mergeTrainCar: null,
-        mergeTrainsCount: 1,
-      },
-      true,
-    );
-
-    expect(wrapper.text()).toBe('');
+    it('should not render', () => {
+      expect(wrapper.text()).toBe('');
+    });
   });
 
   describe('when car status changes in the train', () => {

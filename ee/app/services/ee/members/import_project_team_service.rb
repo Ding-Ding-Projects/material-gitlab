@@ -25,7 +25,7 @@ module EE
       def check_user_permissions!
         super
 
-        return if can?(current_user, :invite_project_members, target_project)
+        return if Ability.allowed?(current_user, :invite_project_members, target_project)
 
         raise ::Members::ImportProjectTeamService::ImportProjectTeamForbiddenError, 'Forbidden'
       end
@@ -37,7 +37,7 @@ module EE
           s_('AddMember|There are not enough available seats to invite this many users.')
         ]
 
-        unless can?(current_user, :edit_billing, target_project.root_ancestor)
+        unless Ability.allowed?(current_user, :edit_billing, target_project.root_ancestor)
           messages << s_('AddMember|Ask a user with the Owner role to purchase more seats.')
         end
 

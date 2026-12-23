@@ -23,7 +23,7 @@ RSpec.describe CustomEmojiPolicy do
           group.add_developer(user)
         end
 
-        it do
+        it 'allows creating custom emoji' do
           expect_allowed(:create_custom_emoji)
         end
       end
@@ -33,7 +33,7 @@ RSpec.describe CustomEmojiPolicy do
           group.add_maintainer(user)
         end
 
-        it do
+        it 'allows creating and deleting custom emoji' do
           expect_allowed(*custom_emoji_permissions)
         end
       end
@@ -43,7 +43,7 @@ RSpec.describe CustomEmojiPolicy do
           group.add_owner(user)
         end
 
-        it do
+        it 'allows creating and deleting custom emoji' do
           expect_allowed(*custom_emoji_permissions)
         end
       end
@@ -54,7 +54,7 @@ RSpec.describe CustomEmojiPolicy do
           custom_emoji.update_attribute(:creator, user)
         end
 
-        it do
+        it 'allows creating and deleting custom emoji' do
           expect_allowed(*custom_emoji_permissions)
         end
       end
@@ -64,10 +64,14 @@ RSpec.describe CustomEmojiPolicy do
           custom_emoji.update_attribute(:creator, user)
         end
 
-        it do
+        it 'disallows creating and deleting custom emoji' do
           expect_disallowed(*custom_emoji_permissions)
         end
       end
     end
+  end
+
+  describe 'delegation' do
+    it { expect(described_class).to delegate_to(GroupPolicy) }
   end
 end

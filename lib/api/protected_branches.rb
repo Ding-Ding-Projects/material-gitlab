@@ -6,19 +6,20 @@ module API
 
     BRANCH_ENDPOINT_REQUIREMENTS = ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS.merge(name: ::API::NO_SLASH_URL_PART_REGEX)
 
-    feature_category :source_code_management
+    feature_category :repository_services
 
     helpers Helpers::ProtectedBranchesHelpers
 
     params do
       requires :id,
         types: [String, Integer],
-        desc: 'The ID or URL-encoded path of the project',
+        desc: 'ID or URL-encoded path of the project.',
         documentation: { example: 'gitlab-org/gitlab' }
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       desc 'List all protected branches' do
-        detail 'Lists all protected branches for a specified project.'
+        detail 'Lists all protected branches for a specified project. If a wildcard is set, it is returned instead ' \
+          'of the exact name of the branches that match that wildcard.'
         success code: 200, model: Entities::ProtectedBranch
         is_array true
         failure [
@@ -29,7 +30,8 @@ module API
       end
       params do
         use :pagination
-        optional :search, type: String, desc: 'Search for a protected branch by name', documentation: { example: 'mai' }
+        optional :search, type: String, desc: 'Name or part of the name of protected branches to search ' \
+                                          'for.', documentation: { example: 'mai' }
       end
       # rubocop: disable CodeReuse/ActiveRecord
       route_setting :authorization, permissions: :read_protected_branch, boundary_type: :project
@@ -42,7 +44,8 @@ module API
             .execute
             .preload(:push_access_levels, :merge_access_levels)
 
-        present paginate(protected_branches), with: Entities::ProtectedBranch, project: user_project
+        present paginate(protected_branches), with: Entities::ProtectedBranch, project: user_project,
+          current_user: current_user
       end
       # rubocop: enable CodeReuse/ActiveRecord
 
@@ -56,7 +59,7 @@ module API
         tags ['protected_branches']
       end
       params do
-        requires :name, type: String, desc: 'The name of the branch or wildcard', documentation: { example: 'main' }
+        requires :name, type: String, desc: 'Name of the branch or wildcard.', documentation: { example: 'main' }
       end
       # rubocop: disable CodeReuse/ActiveRecord
       route_setting :authorization, permissions: :read_protected_branch, boundary_type: :project
@@ -65,13 +68,21 @@ module API
 
         protected_branch = user_project.protected_branches.find_by!(name: params[:name])
 
-        present protected_branch, with: Entities::ProtectedBranch, project: user_project
+        present protected_branch, with: Entities::ProtectedBranch, project: user_project, current_user: current_user
       end
       # rubocop: enable CodeReuse/ActiveRecord
 
       desc 'Protect repository branches' do
         detail 'Protects a specified repository branch or several project repository branches using a wildcard ' \
-          'protected branch.'
+          'protected branch. By default, GitLab protects a project\'s default branch when the branch is created, ' \
+          'based on the initial default branch protection settings. To change an existing protection, update ' \
+          'the protected branch instead. ' \
+          'You can set multiple access levels for `allowed_to_push` and `allowed_to_merge`. ' \
+          'The most permissive access level determines who can perform the action. ' \
+          'Do not include `id` in the `allowed_to_push`, `allowed_to_merge`, or `allowed_to_unprotect` arrays. ' \
+          'An `id` that does not match an existing record returns `404 Not Found`. ' \
+          'Unlike the UI, the API does not clear other access levels when an element sets `access_level` ' \
+          'to `0` (No access).'
         success code: 201, model: Entities::ProtectedBranch
         failure [
           { code: 422, message: 'name is missing' },
@@ -82,18 +93,18 @@ module API
         tags ['protected_branches']
       end
       params do
-        requires :name, type: String, desc: 'The name of the protected branch', documentation: { example: 'main' }
+        requires :name, type: String, desc: 'Name of the branch or wildcard.', documentation: { example: 'main' }
         # rubocop:disable API/AccessLevelStringType -- Introduced before the cop
         optional :push_access_level, type: Integer,
           values: ProtectedBranch::PushAccessLevel.allowed_access_levels,
-          desc: 'Access levels allowed to push (defaults: `40`, maintainer access level)'
+          desc: 'Access level allowed to push. Defaults to `40` (Maintainer role).'
         optional :merge_access_level, type: Integer,
           values: ProtectedBranch::MergeAccessLevel.allowed_access_levels,
-          desc: 'Access levels allowed to merge (defaults: `40`, maintainer access level)'
+          desc: 'Access level allowed to merge. Defaults to `40` (Maintainer role).'
         # rubocop:enable API/AccessLevelStringType
         optional :allow_force_push, type: Boolean,
           default: false,
-          desc: 'Allow force push for all users with push access.'
+          desc: 'If `true`, members who can push to this branch can also force push.'
 
         use :optional_params
       end
@@ -104,16 +115,14 @@ module API
 
         protected_branch = user_project.protected_branches.find_by(name: params[:name])
 
-        if protected_branch
-          conflict!("Protected branch '#{params[:name]}' already exists")
-        end
+        conflict!("Protected branch '#{params[:name]}' already exists") if protected_branch
 
         declared_params = declared_params(include_missing: false)
         api_service = ::ProtectedBranches::ApiService.new(user_project, current_user, declared_params)
         protected_branch = api_service.create
 
         if protected_branch.persisted?
-          present protected_branch, with: Entities::ProtectedBranch, project: user_project
+          present protected_branch, with: Entities::ProtectedBranch, project: user_project, current_user: current_user
         else
           render_api_error!(protected_branch.errors.full_messages, 422)
         end
@@ -121,7 +130,14 @@ module API
       # rubocop: enable CodeReuse/ActiveRecord
 
       desc 'Update a protected branch' do
-        detail 'Updates a protected branch for a specified project.'
+        detail 'Updates a protected branch for a specified project. ' \
+          'Each element of `allowed_to_push`, `allowed_to_merge`, and `allowed_to_unprotect` takes the form ' \
+          '`{user_id: integer}`, `{group_id: integer}`, `{member_role_id: integer}`, or `{access_level: integer}`. ' \
+          '`allowed_to_push` also accepts `{deploy_key_id: integer}`. ' \
+          'To update an existing access level record, include its `id` in the hash. ' \
+          'To delete one, include its `id` and set `_destroy` to `true`. ' \
+          'A user must have access to the project, and a group must have the project shared with it. ' \
+          'A deploy key must be enabled for the project and have write access to the project repository.'
         success code: 200, model: Entities::ProtectedBranch
         failure [
           { code: 422, message: 'Push access levels access level has already been taken' },
@@ -132,9 +148,9 @@ module API
         tags ['protected_branches']
       end
       params do
-        requires :name, type: String, desc: 'The name of the branch', documentation: { example: 'main' }
+        requires :name, type: String, desc: 'Name of the branch or wildcard.', documentation: { example: 'main' }
         optional :allow_force_push, type: Boolean,
-          desc: 'Allow force push for all users with push access.',
+          desc: 'If `true`, members who can push to this branch can also force push.',
           allow_blank: false
 
         use :optional_params
@@ -151,7 +167,7 @@ module API
         protected_branch = api_service.update(protected_branch)
 
         if protected_branch.valid?
-          present protected_branch, with: Entities::ProtectedBranch, project: user_project
+          present protected_branch, with: Entities::ProtectedBranch, project: user_project, current_user: current_user
         else
           render_api_error!(protected_branch.errors.full_messages, 422)
         end
@@ -168,14 +184,14 @@ module API
         tags ['protected_branches']
       end
       params do
-        requires :name, type: String, desc: 'The name of the protected branch', documentation: { example: 'main' }
+        requires :name, type: String, desc: 'Name of the branch or wildcard.', documentation: { example: 'main' }
       end
       # rubocop: disable CodeReuse/ActiveRecord
       route_setting :authorization, permissions: :delete_protected_branch, boundary_type: :project
       delete ':id/protected_branches/:name', requirements: BRANCH_ENDPOINT_REQUIREMENTS, urgency: :low do
         protected_branch = user_project.protected_branches.find_by!(name: params[:name])
 
-        authorize_destroy_protected_branch!(protected_branch)
+        authorize_delete_protected_branch!(protected_branch)
 
         destroy_conditionally!(protected_branch) do
           destroy_service = ::ProtectedBranches::DestroyService.new(user_project, current_user)

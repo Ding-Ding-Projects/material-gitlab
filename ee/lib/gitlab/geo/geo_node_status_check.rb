@@ -184,20 +184,39 @@ module Gitlab
         end
       end
 
+      # Counted once per replicator for the whole command, since both sections need the counts.
+      def replicator_counts(replicator_class)
+        @replicator_counts ||= {}
+        @replicator_counts[replicator_class] ||=
+          if Feature.enabled?(:geo_single_pass_registry_counts, type: :ops) # rubocop:disable Gitlab/FeatureFlagWithoutActor -- instance-wide ops flag
+            replicator_class.registry_counts
+          else
+            # Lazy, so each section only runs the queries it prints.
+            Hash.new { |counts, name| counts[name] = replicator_class.public_send(name) } # rubocop:disable GitlabSecurity/PublicSend -- fixed count method names
+          end
+      end
+
       def print_replicators_status
         puts
         puts Rainbow('Replication Status'.rjust(GEO_STATUS_COLUMN_WIDTH)).yellow
         puts Rainbow('-' * GEO_STATUS_COLUMN_WIDTH).yellow
 
         Gitlab::Geo.replication_enabled_replicator_classes.each do |replicator_class|
+          counts = replicator_counts(replicator_class)
           print_counts_row(
             description: "#{replicator_class.replicable_title_plural} replicated",
-            failed: replicator_class.failed_count,
-            succeeded: replicator_class.synced_count,
-            total: replicator_class.registry_count,
+            failed: counts[:failed_count],
+            succeeded: counts[:synced_count],
+            total: counts[:registry_count],
             percentage: current_node_status.synced_in_percentage_for(replicator_class)
           )
         end
+
+        print_uploads_aggregate_row(
+          Gitlab::Geo.upload_partition_replicator_classes.select(&:replication_enabled?), 'replicated',
+          failed: current_node_status.uploads_failed_count, succeeded: current_node_status.uploads_synced_count,
+          percentage: current_node_status.uploads_synced_in_percentage
+        )
       end
 
       def print_repositories_checked_status
@@ -221,14 +240,37 @@ module Gitlab
         verifiable_replicator_classes = Gitlab::Geo.verification_enabled_replicator_classes
 
         verifiable_replicator_classes.each do |replicator_class|
+          counts = replicator_counts(replicator_class)
           print_counts_row(
             description: "#{replicator_class.replicable_title_plural} verified",
-            failed: replicator_class.verification_failed_count,
-            succeeded: replicator_class.verified_count,
-            total: replicator_class.registry_count,
+            failed: counts[:verification_failed_count],
+            succeeded: counts[:verified_count],
+            total: counts[:registry_count],
             percentage: current_node_status.verified_in_percentage_for(replicator_class)
           )
         end
+
+        print_uploads_aggregate_row(
+          Gitlab::Geo.upload_partition_replicator_classes.select(&:verification_enabled?), 'verified',
+          failed: current_node_status.uploads_verification_failed_count,
+          succeeded: current_node_status.uploads_verified_count,
+          percentage: current_node_status.uploads_verified_in_percentage
+        )
+      end
+
+      def print_uploads_aggregate_row(partitions, verb, failed:, succeeded:, percentage:)
+        return if ::Geo::UploadReplicator.replication_enabled?
+
+        partition = partitions.first
+        return unless partition
+
+        print_counts_row(
+          description: "#{partition.replicable_group_title} #{verb}",
+          failed: failed,
+          succeeded: succeeded,
+          total: current_node_status.uploads_registry_count,
+          percentage: percentage
+        )
       end
 
       def using_percentage(value)

@@ -10,14 +10,16 @@ RSpec.describe Cd::Rollouts::WorkflowKwargs, feature_category: :continuous_deliv
     <<~YAML
       environments:
         "42":
-          namespace: argocd
-          application: gitlab-runner
-          manifest_repository:
-            type: gitlab
-            host: https://gitlab.com
-            project: cam_swords/hello-cd
-            branch: main
-            manifests_path: manifests
+          services:
+            gitlab-runner:
+              namespace: argocd
+              application: gitlab-runner
+              manifest_repository:
+                type: gitlab
+                host: https://gitlab.com
+                project: cam_swords/hello-cd
+                branch: main
+                manifests_path: manifests
       steps:
         - type: com.gitlab.cd.steps.stage
           name: production
@@ -41,10 +43,14 @@ RSpec.describe Cd::Rollouts::WorkflowKwargs, feature_category: :continuous_deliv
 
   subject(:kwargs) { described_class.new(rollout).to_h }
 
-  it 'has rollout_id, organization_id, environments, flow_definition and version_set top-level keys' do
+  it 'has rollout_id, organization_id, environments, flow_definition, version_set and feature_flags top-level keys' do
     expect(kwargs.keys).to contain_exactly(
-      'rollout_id', 'organization_id', 'environments', 'flow_definition', 'version_set'
+      'rollout_id', 'organization_id', 'environments', 'flow_definition', 'version_set', 'feature_flags'
     )
+  end
+
+  it 'passes hitl: true, so the driver honors an author-declared approval step' do
+    expect(kwargs['feature_flags']).to eq('hitl' => true)
   end
 
   it 'passes the rollout id as a string' do
@@ -61,9 +67,10 @@ RSpec.describe Cd::Rollouts::WorkflowKwargs, feature_category: :continuous_deliv
 
   context 'when the rollout has rollout environments' do
     let(:environment) { create(:cd_environment, organization: organization, name: 'production') }
+    let(:cluster_agent) { create(:cluster_agent, project: create(:project, organization: organization)) }
     let(:driver_binding) do
       create(:cd_environment_driver_binding, environment: environment,
-        driver_config: { 'cluster_agent_id' => '987654' })
+        driver_config: { 'cluster_agent_id' => cluster_agent.id.to_s })
     end
 
     let!(:rollout_environment) do
@@ -73,7 +80,7 @@ RSpec.describe Cd::Rollouts::WorkflowKwargs, feature_category: :continuous_deliv
 
     it 'keys the environments kwarg by environment name with the driver cluster_agent_id' do
       expect(kwargs['environments']).to eq(
-        'production' => { 'cluster_agent_id' => '987654' }
+        'production' => { 'cluster_agent_id' => cluster_agent.id.to_s }
       )
     end
 
@@ -89,10 +96,61 @@ RSpec.describe Cd::Rollouts::WorkflowKwargs, feature_category: :continuous_deliv
         expect { kwargs }.to raise_error(described_class::InvalidConfigError, /cluster_agent_id/)
       end
     end
+
+    context 'when the referenced cluster agent no longer exists' do
+      let(:driver_binding) do
+        create(:cd_environment_driver_binding, environment: environment,
+          driver_config: { 'cluster_agent_id' => cluster_agent.id.to_s })
+          .tap { cluster_agent.destroy! }
+      end
+
+      it 'raises InvalidConfigError naming the environment' do
+        expect { kwargs }.to raise_error(
+          described_class::InvalidConfigError, /production.*#{cluster_agent.id}/
+        )
+      end
+    end
+
+    context 'when the referenced cluster agent belongs to a different organization' do
+      let(:other_agent) { create(:cluster_agent, project: create(:project)) }
+      let(:driver_binding) do
+        create(:cd_environment_driver_binding, environment: environment,
+          driver_config: { 'cluster_agent_id' => other_agent.id.to_s })
+      end
+
+      it 'raises InvalidConfigError naming the environment' do
+        expect { kwargs }.to raise_error(
+          described_class::InvalidConfigError, /production.*#{other_agent.id}/
+        )
+      end
+    end
+
+    context 'when several rollout environments are bound to different cluster agents' do
+      let(:other_environment) { create(:cd_environment, organization: organization, name: 'staging') }
+      let(:other_cluster_agent) { create(:cluster_agent, project: create(:project, organization: organization)) }
+      let(:other_driver_binding) do
+        create(:cd_environment_driver_binding, environment: other_environment,
+          driver_config: { 'cluster_agent_id' => other_cluster_agent.id.to_s })
+      end
+
+      let!(:other_rollout_environment) do
+        create(:cd_rollout_environment, rollout: rollout, environment: other_environment,
+          driver_binding: other_driver_binding, position: 2)
+      end
+
+      it 'checks every cluster agent with a single query, not one per environment' do
+        expect { kwargs }.not_to exceed_query_limit(1).for_query(/FROM "cluster_agents"/)
+      end
+    end
   end
 
   context 'when the flow definition YAML is unparseable' do
-    let(:flow_definition_yaml) { "environments:\n  \"42\": [" }
+    let(:flow_definition) do
+      create(:cd_application_flow_definition, application: application).tap do |fd|
+        fd.file.store!(CarrierWaveStringFile.new("environments:\n  \"42\": ["))
+        fd.remove_instance_variable(:@definition)
+      end
+    end
 
     it 'raises InvalidConfigError' do
       expect { kwargs }.to raise_error(described_class::InvalidConfigError, /flow definition/)

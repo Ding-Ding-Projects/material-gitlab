@@ -76,23 +76,27 @@ describe('TasksByTypeFilters', () => {
       expect(findSelectedLabelsCount().exists()).toBe(false);
     });
 
-    it('emits the `set-subject` event when a subject filter is clicked', () => {
-      expect(wrapper.emitted('set-subject')).toBeUndefined();
+    describe('when a subject filter is clicked', () => {
+      it('emits the `set-subject` event', () => {
+        expect(wrapper.emitted('set-subject')).toBeUndefined();
 
-      findSubjectFilters().vm.$emit('input', TASKS_BY_TYPE_SUBJECT_MERGE_REQUEST);
+        findSubjectFilters().vm.$emit('input', TASKS_BY_TYPE_SUBJECT_MERGE_REQUEST);
 
-      expect(wrapper.emitted('set-subject')).toHaveLength(1);
-      expect(wrapper.emitted('set-subject')[0][0]).toEqual(TASKS_BY_TYPE_SUBJECT_MERGE_REQUEST);
+        expect(wrapper.emitted('set-subject')).toHaveLength(1);
+        expect(wrapper.emitted('set-subject')[0][0]).toEqual(TASKS_BY_TYPE_SUBJECT_MERGE_REQUEST);
+      });
     });
 
-    it('emits the `toggle-label` event when a label is selected', () => {
-      expect(wrapper.emitted('toggle-label')).toBeUndefined();
+    describe('when a label is selected', () => {
+      it('emits the `toggle-label` event', () => {
+        expect(wrapper.emitted('toggle-label')).toBeUndefined();
 
-      findCollapsibleListbox().vm.$emit('select', [mockLabels[0].title]);
+        findCollapsibleListbox().vm.$emit('select', [mockLabels[0].title]);
 
-      expect(wrapper.emitted('toggle-label')).toHaveLength(1);
-      expect(wrapper.emitted('toggle-label')[0][0]).toEqual(mockLabels[0]);
-      expect(mockAlertDismiss).not.toHaveBeenCalled();
+        expect(wrapper.emitted('toggle-label')).toHaveLength(1);
+        expect(wrapper.emitted('toggle-label')[0][0]).toEqual(mockLabels[0]);
+        expect(mockAlertDismiss).not.toHaveBeenCalled();
+      });
     });
   });
 

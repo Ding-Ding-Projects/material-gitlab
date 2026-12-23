@@ -13,7 +13,6 @@ module Projects
     # `helpers.`. HTML-rendering helpers remain in the helper.
     class AppDataSerializer
       include Gitlab::Routing
-      include Gitlab::Allowable
 
       def initialize(project, current_user:, members: nil, direct_members_filter_params: {})
         @project = project
@@ -35,8 +34,8 @@ module Projects
           # rubocop:disable Gitlab/Authz/PermissionCheck -- Checks moved verbatim from
           # Projects::ProjectMembersHelper; migrating them to granular permissions is
           # out of scope for this refactor.
-          can_manage_members: can?(current_user, :admin_project_member, project),
-          can_manage_access_requests: can?(current_user, :admin_member_access_request, project),
+          can_manage_members: Ability.allowed?(current_user, :admin_project_member, project),
+          can_manage_access_requests: Ability.allowed?(current_user, :admin_member_access_request, project),
           # rubocop:enable Gitlab/Authz/PermissionCheck
           group_name: project.group&.name,
           group_path: project.group&.full_path,
@@ -85,10 +84,15 @@ module Projects
       # Kaminari's `total_count` is used (rather than a bare `count`) because it is
       # the same value `members_pagination_data` reports for the fetched list, and it
       # counts correctly when `Member.search` adds custom SELECT/ORDER expressions.
+      #
+      # Only the `max_role` filter depends on the role that applies, so the count resolves it only then.
       def direct_members_count
         MembersFinder
           .new(project, current_user, params: direct_members_filter_params)
-          .execute(include_relations: [:direct])
+          .execute(
+            include_relations: [:direct],
+            resolve_effective_access_level: direct_members_filter_params[:max_role].present?
+          )
           .non_invite
           .page(1)
           .total_count

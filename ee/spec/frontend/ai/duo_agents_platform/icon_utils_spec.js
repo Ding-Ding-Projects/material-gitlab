@@ -136,14 +136,16 @@ describe('duo_agents_platform icon_utils', () => {
       });
     });
 
-    it.each([
+    describe.each([
       [{}, "Message requires property 'message_type' but got {}"],
       [
         { messageType: null },
         'Message requires property \'message_type\' but got {"messageType":null}',
       ],
-    ])('throws error when messageType is invalid: %p', (message, expectedError) => {
-      expect(() => getMessageData(message)).toThrow(expectedError);
+    ])('when messageType is invalid: %p', (message, expectedError) => {
+      it('throws an error', () => {
+        expect(() => getMessageData(message)).toThrow(expectedError);
+      });
     });
 
     it('returns delegated-to-subagent data for delegation sub-type', () => {

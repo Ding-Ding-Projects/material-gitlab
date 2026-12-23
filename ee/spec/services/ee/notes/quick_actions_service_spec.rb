@@ -82,8 +82,8 @@ RSpec.describe Notes::QuickActionsService, feature_category: :team_planning do
       context 'on an issue' do
         context 'when user has no access to the issue' do
           before do
-            allow(user).to receive(:can?).and_call_original
-            allow(user).to receive(:can?).with(:admin_issue_relation, issue).and_return(false)
+            allow(Ability).to receive(:allowed?).and_call_original
+            allow(Ability).to receive(:allowed?).with(user, :admin_issue_relation, issue).and_return(false)
           end
 
           it 'does not assign the epic' do
@@ -113,8 +113,8 @@ RSpec.describe Notes::QuickActionsService, feature_category: :team_planning do
 
         context 'when user has no access to the work_item' do
           before do
-            allow(user).to receive(:can?).and_call_original
-            allow(user).to receive(:can?).with(:admin_issue_relation, work_item).and_return(false)
+            allow(Ability).to receive(:allowed?).and_call_original
+            allow(Ability).to receive(:allowed?).with(user, :admin_issue_relation, work_item).and_return(false)
           end
 
           it 'does not assign the epic' do
@@ -189,8 +189,8 @@ RSpec.describe Notes::QuickActionsService, feature_category: :team_planning do
 
       context 'when user have no access to the issue' do
         before do
-          allow(user).to receive(:can?).and_call_original
-          allow(user).to receive(:can?).with(:admin_issue_relation, issue).and_return(false)
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(user, :admin_issue_relation, issue).and_return(false)
         end
 
         it 'does not remove the epic' do
@@ -533,8 +533,12 @@ RSpec.describe Notes::QuickActionsService, feature_category: :team_planning do
       end
 
       before do
-        allow(merge_request).to receive(:ai_review_merge_request_allowed?).and_return(has_duo_access)
+        allow(::Gitlab::Duo::CodeReview).to receive(:allowed_for_merge_request?).and_return(has_duo_access)
         merge_request.duo_code_review_attempted = nil
+      end
+
+      def explain(text)
+        ::QuickActions::InterpretService.new(container: project, current_user: user).explain(text, merge_request)
       end
 
       context 'when user lacks Duo access' do
@@ -570,7 +574,157 @@ RSpec.describe Notes::QuickActionsService, feature_category: :team_planning do
 
           expect(message).to include("Requested a review from @#{duo_bot.username}")
           expect(update_params[:reviewer_ids]).to contain_exactly(duo_bot.id)
+          expect(update_params).not_to have_key(:duo_code_review_level)
           expect(merge_request.duo_code_review_attempted).to be_nil
+        end
+
+        context 'with a review level option' do
+          before do
+            stub_application_setting(instance_level_ai_beta_features_enabled: true)
+          end
+
+          where(:option, :level) do
+            '-lite'     | 'lite'
+            '-standard' | 'standard'
+          end
+
+          with_them do
+            let(:note_text) { "/request_review @#{duo_bot.username} #{option}" }
+
+            it 'requests a review from Duo bot with that level' do
+              _, update_params, message = service.execute(note)
+
+              expect(message).to include("Requested a #{level.capitalize} review from @#{duo_bot.username}")
+              expect(update_params[:reviewer_ids]).to contain_exactly(duo_bot.id)
+              expect(update_params[:duo_code_review_level]).to eq(level)
+            end
+
+            it 'names the level in the explanation' do
+              _, explanations = explain(note_text)
+
+              expect(explanations).to eq(["Requests a #{level.capitalize} review from @#{duo_bot.username}."])
+            end
+          end
+
+          context 'with an unknown option' do
+            where(:option) { %w[- --lite -Lite -standart] }
+
+            with_them do
+              let(:note_text) { "/request_review @#{duo_bot.username} #{option}" }
+
+              it 'fails instead of requesting a review with the default level' do
+                _, update_params, message = service.execute(note)
+
+                expect(message).to include("Failed to find users for '#{option}'")
+                expect(update_params[:reviewer_ids]).to be_nil
+              end
+            end
+          end
+
+          context 'when the reviewer is not Duo bot' do
+            let(:note_text) { "/request_review @#{reviewer.username} -standard" }
+
+            it 'explains a review without a level' do
+              _, explanations = explain(note_text)
+
+              expect(explanations).to eq(["Requests a review from @#{reviewer.username}."])
+            end
+
+            it 'confirms a review without a level' do
+              _, _, message = service.execute(note)
+
+              expect(message).to include("Requested a review from @#{reviewer.username}.")
+            end
+
+            it 'does not pass the level' do
+              _, update_params, _ = service.execute(note)
+
+              expect(update_params[:reviewer_ids]).to contain_exactly(reviewer.id)
+              expect(update_params).not_to have_key(:duo_code_review_level)
+            end
+          end
+
+          context 'when also requesting a review from a regular user' do
+            let(:note_text) { "/request_review -lite @#{reviewer.username} @#{duo_bot.username}" }
+
+            it 'names the level for Duo bot only in the explanation' do
+              _, explanations = explain(note_text)
+
+              expect(explanations).to eq(
+                ["Requests a review from @#{reviewer.username}. Requests a Lite review from @#{duo_bot.username}."]
+              )
+            end
+
+            it 'names the level for Duo bot only in the confirmation' do
+              _, _, message = service.execute(note)
+
+              expect(message).to include(
+                "Requested a review from @#{reviewer.username}. Requested a Lite review from @#{duo_bot.username}."
+              )
+            end
+
+            it 'passes the level for Duo bot' do
+              _, update_params, _ = service.execute(note)
+
+              expect(update_params[:reviewer_ids]).to contain_exactly(reviewer.id, duo_bot.id)
+              expect(update_params[:duo_code_review_level]).to eq('lite')
+            end
+          end
+
+          context 'when a later command requests Duo bot without a level' do
+            let(:note_text) { "/request_review -lite @#{reviewer.username}\n/request_review @#{duo_bot.username}" }
+
+            it 'does not pass the other command level' do
+              _, update_params, _ = service.execute(note)
+
+              expect(update_params[:reviewer_ids]).to contain_exactly(reviewer.id, duo_bot.id)
+              expect(update_params).not_to have_key(:duo_code_review_level)
+            end
+          end
+
+          context 'when Duo bot is already a reviewer' do
+            let(:note_text) { "/request_review @#{duo_bot.username} -lite" }
+
+            before do
+              merge_request.reviewers = [duo_bot]
+            end
+
+            it 're-requests the review with that level' do
+              expect_next_instance_of(::MergeRequests::RequestReviewService,
+                project: project, current_user: user, params: { duo_code_review_level: 'lite' }) do |svc|
+                expect(svc).to receive(:execute).with(merge_request, duo_bot)
+              end
+
+              service.execute(note)
+            end
+          end
+
+          context 'when the duo_code_review_standard_flow feature flag is disabled' do
+            let(:note_text) { "/request_review @#{duo_bot.username} -standard" }
+
+            before do
+              stub_feature_flags(duo_code_review_standard_flow: false)
+            end
+
+            it 'treats the option as a username' do
+              _, update_params, message = service.execute(note)
+
+              expect(message).to include("Failed to find users for '-standard'")
+              expect(update_params[:reviewer_ids]).to be_nil
+            end
+
+            context 'with -lite' do
+              let(:note_text) { "/request_review @#{duo_bot.username} -lite" }
+
+              it 'requests a review from Duo bot without a level' do
+                _, update_params, message = service.execute(note)
+
+                expect(message).to include("Requested a review from @#{duo_bot.username}.")
+                expect(update_params[:reviewer_ids]).to contain_exactly(duo_bot.id)
+                expect(update_params).not_to have_key(:duo_code_review_level)
+              end
+            end
+          end
         end
       end
     end
@@ -586,7 +740,7 @@ RSpec.describe Notes::QuickActionsService, feature_category: :team_planning do
       project.add_maintainer(user)
     end
 
-    context 'Issue assignees' do
+    context 'for Issue assignees' do
       let(:note) { create(:note_on_issue, note: note_text, project: project) }
 
       it 'adds multiple assignees from the list' do
@@ -612,7 +766,7 @@ RSpec.describe Notes::QuickActionsService, feature_category: :team_planning do
       end
     end
 
-    context 'MergeRequest' do
+    context 'for MergeRequest' do
       let(:note) { create(:note_on_merge_request, note: note_text, noteable: merge_request, project: project) }
 
       it_behaves_like 'assigning an already assigned user', false do
@@ -637,7 +791,7 @@ RSpec.describe Notes::QuickActionsService, feature_category: :team_planning do
       project.add_maintainer(user)
     end
 
-    context 'Issue assignees' do
+    context 'for Issue assignees' do
       let(:note) { create(:note_on_issue, note: note_text, project: project) }
 
       it_behaves_like 'unassigning a not assigned user', false do
@@ -650,7 +804,7 @@ RSpec.describe Notes::QuickActionsService, feature_category: :team_planning do
       end
     end
 
-    context 'MergeRequest' do
+    context 'for MergeRequest' do
       let(:note) { create(:note_on_merge_request, note: note_text, noteable: merge_request, project: project) }
 
       it_behaves_like 'unassigning a not assigned user', false do
@@ -700,7 +854,7 @@ RSpec.describe Notes::QuickActionsService, feature_category: :team_planning do
     end
   end
 
-  context '/promote' do
+  context 'with /promote' do
     let(:note_text) { "/promote" }
     let(:note) { create(:note_on_issue, noteable: issue, project: project, note: note_text) }
 
@@ -783,7 +937,7 @@ RSpec.describe Notes::QuickActionsService, feature_category: :team_planning do
     end
   end
 
-  context '/promote_to' do
+  context 'with /promote_to' do
     context 'with key result' do
       let_it_be_with_reload(:noteable) { create(:work_item, :key_result, project: project) }
       let_it_be(:note_text, freeze: false) { '/promote_to Objective' }
@@ -838,7 +992,7 @@ RSpec.describe Notes::QuickActionsService, feature_category: :team_planning do
         note.note = note_text
       end
 
-      context '/spend' do
+      context 'with /spend' do
         let(:note_text) { "/spend 1h 2021-05-26" }
 
         it 'does not change time spent' do
@@ -846,7 +1000,7 @@ RSpec.describe Notes::QuickActionsService, feature_category: :team_planning do
         end
       end
 
-      context '/estimate' do
+      context 'with /estimate' do
         let(:note_text) { "/estimate 1h" }
 
         it 'does not execute time estimate' do
@@ -893,6 +1047,18 @@ RSpec.describe Notes::QuickActionsService, feature_category: :team_planning do
           expect(noteable.reload.promoted_to_epic).to be_present
           expect(noteable.work_item_transition.reload.promoted_to_epic).to be_present
         end
+
+        context 'when project_work_item_epics feature flag is disabled' do
+          before do
+            stub_feature_flags(project_work_item_epics: false)
+          end
+
+          it 'promotes the issue to an epic via group namespace fallback' do
+            expect { service.execute(note) }.to change { Epic.count }.by(1)
+
+            expect(noteable.reload.promoted_to_epic).to be_present
+          end
+        end
       end
 
       context 'when it is not valid' do
@@ -926,9 +1092,108 @@ RSpec.describe Notes::QuickActionsService, feature_category: :team_planning do
         end
       end
     end
+
+    context 'for /type epic' do
+      let_it_be_with_reload(:noteable) { create(:work_item, :issue, project: project) }
+      let(:note_text) { '/type Epic' }
+      let(:note) { create(:note_on_issue, noteable: noteable, project: project, note: note_text) }
+
+      before_all do
+        group.add_developer(user)
+      end
+
+      before do
+        stub_licensed_features(epics: true, subepics: true)
+      end
+
+      context 'when epics feature is not licensed' do
+        before do
+          stub_licensed_features(epics: false, subepics: false)
+        end
+
+        it 'does not promote the issue and returns an error message' do
+          _content, _update_params, message, _ = service.execute(note)
+
+          expect(noteable.reload.promoted_to_epic).to be_nil
+          expect(message).to eq "Failed to convert this work item: Provided type is not supported."
+        end
+      end
+
+      context 'when it is valid' do
+        it 'promotes the issue to an epic' do
+          expect { service.execute(note) }.to change { Epic.count }.by(1)
+
+          expect(noteable.reload.promoted_to_epic).to be_present
+          expect(noteable.work_item_transition.reload.promoted_to_epic).to be_present
+        end
+
+        context 'when project_work_item_epics feature flag is disabled' do
+          before do
+            stub_feature_flags(project_work_item_epics: false)
+          end
+
+          it 'promotes the issue to an epic via group namespace fallback' do
+            allow(::WorkItems::TypesFramework::Provider).to receive(:new).and_call_original
+            expect(::WorkItems::TypesFramework::Provider).to receive(:new).with(project.group).and_call_original
+
+            expect { service.execute(note) }.to change { Epic.count }.by(1)
+
+            expect(noteable.reload.promoted_to_epic).to be_present
+          end
+        end
+      end
+
+      context 'when it is not valid' do
+        let_it_be(:parent_link, freeze: false) do
+          create(:parent_link, :with_epic_issue,
+            work_item_parent: create(:work_item, :epic_with_legacy_epic, namespace: project.group), work_item: noteable)
+        end
+
+        before do
+          epic_type = build(:work_item_system_defined_type, :epic)
+
+          allow(WorkItems::TypesFramework::SystemDefined::HierarchyRestriction).to receive(:find_by).with(
+            parent_type_id: epic_type.id,
+            child_type_id: epic_type.id
+          ).and_return(
+            instance_double(
+              WorkItems::TypesFramework::SystemDefined::HierarchyRestriction,
+              maximum_depth: 0,
+              parent_type_id: epic_type.id,
+              child_type_id: epic_type.id
+            )
+          )
+        end
+
+        it 'does not promote the issue and returns an error message' do
+          _content, _update_params, message, _ = service.execute(note)
+
+          expect(noteable.reload.promoted_to_epic).to be_nil
+          expect(noteable.work_item_transition.reload.promoted_to_epic).to be_nil
+          expect(message).to eq "Failed to promote this work item: Work item reached maximum depth."
+        end
+      end
+
+      context 'when the project has no parent group' do
+        let_it_be(:project) { create(:project) }
+        let(:noteable) { create(:work_item, :issue, project: project) }
+        let(:note) { create(:note_on_issue, noteable: noteable, project: project, note: note_text) }
+
+        before_all do
+          project.add_developer(user)
+        end
+
+        it 'does not promote the issue and returns an error message' do
+          _content, _update_params, message, _ = service.execute(note)
+
+          expect(noteable.reload.promoted_to_epic).to be_nil
+          expect(message).to eq "Failed to convert this work item: Provided type is not supported."
+        end
+      end
+    end
   end
 
-  context '/checkin_reminder' do
+  context 'with /checkin_reminder' do
     context 'with and objective' do
       let_it_be_with_reload(:noteable) { create(:work_item, :objective, project: project) }
       let_it_be(:progress, freeze: false) { create(:progress, work_item: noteable) }
@@ -997,7 +1262,7 @@ RSpec.describe Notes::QuickActionsService, feature_category: :team_planning do
     end
   end
 
-  context '/q' do
+  context 'with /q' do
     let_it_be(:user, freeze: false) { create(:user) }
     let(:amazon_q_enabled) { false }
     let(:note) { create(:note_on_issue, project: project, noteable: issue, note: note_text) }
@@ -1145,6 +1410,202 @@ RSpec.describe Notes::QuickActionsService, feature_category: :team_planning do
               'dev along with a comment about the tests you want written.'
           )
         end
+      end
+    end
+  end
+
+  describe '/decision' do
+    # refind: get_widget memoizes on the instance, and earlier examples read it without the license
+    let_it_be_with_refind(:decision_work_item) { create(:work_item, project: project) }
+    let_it_be(:thread_note, freeze: false) do
+      create(:discussion_note_on_issue, noteable: decision_work_item, project: project, note: 'Which API?')
+    end
+
+    # Matches the createNote mutation, which passes the work item itself.
+    let(:note_params) { { noteable: decision_work_item, note: note_text } }
+    let(:decision) { decision_work_item.decisions.last }
+
+    subject(:create_note) { Notes::CreateService.new(project, user, note_params).execute }
+
+    before_all do
+      project.add_reporter(user)
+    end
+
+    before do
+      stub_licensed_features(ai_workflows: true)
+    end
+
+    context 'when the reply holds only the command' do
+      let(:note_text) { '/decision We will use REST' }
+      let(:note_params) { super().merge(in_reply_to_discussion_id: thread_note.discussion_id) }
+
+      it 'records a resolved decision linked to the first note of the thread' do
+        expect { create_note }.to change { decision_work_item.decisions.count }.by(1)
+
+        expect(decision.state).to eq(:resolved)
+        expect(decision.options.map(&:content)).to eq(['We will use REST'])
+        expect(decision).to have_attributes(
+          author: user, resolved_by: user, resolving_note: thread_note, discussion_id: thread_note.discussion_id
+        )
+      end
+
+      it 'posts no comment and does not resolve the thread' do
+        expect(thread_note).to be_resolvable
+
+        expect { create_note }.not_to change { decision_work_item.notes.user.count }
+
+        expect(thread_note.reload.discussion_resolved?).to be(false)
+      end
+
+      it 'tracks the quick action', :clean_gitlab_redis_shared_state do
+        expect { create_note }
+          .to trigger_internal_events('i_quickactions_decision')
+          .with(user: user, project: project, category: 'InternalEventTracking', additional_properties: {})
+          .and increment_usage_metrics(
+            'redis_hll_counters.count_distinct_user_id_from_i_quickactions_decision_monthly',
+            'redis_hll_counters.count_distinct_user_id_from_i_quickactions_decision_weekly'
+          )
+      end
+    end
+
+    context 'when the reply holds text and the command' do
+      let(:note_text) { "Agreed.\n/decision We will use REST" }
+      let(:note_params) { super().merge(in_reply_to_discussion_id: thread_note.discussion_id) }
+
+      it 'links the decision to the reply' do
+        reply = create_note
+
+        expect(decision).to have_attributes(resolving_note: reply, discussion_id: thread_note.discussion_id)
+      end
+    end
+
+    context 'when a top-level comment holds only the command' do
+      let(:note_text) { '/decision We will use REST' }
+
+      it 'records a decision linked to no comment' do
+        expect { create_note }.to change { decision_work_item.decisions.count }.by(1)
+
+        expect(decision).to have_attributes(resolving_note: nil, discussion_id: nil)
+      end
+    end
+
+    context 'when a top-level comment holds text and the command' do
+      let(:note_text) { "We talked about it on the call.\n/decision We will use REST" }
+
+      it 'links the decision to the comment' do
+        comment = create_note
+
+        expect(decision).to have_attributes(resolving_note: comment, discussion_id: comment.discussion_id)
+      end
+    end
+
+    context 'when the decision cannot be recorded' do
+      let(:note_text) { '/decision We will use REST' }
+
+      before do
+        allow_next_instance_of(WorkItems::Decisions::CreateService) do |service|
+          allow(service).to receive(:execute).and_return(ServiceResponse.error(message: 'Operation not allowed'))
+        end
+      end
+
+      it 'logs the error' do
+        expect(Gitlab::AppLogger).to receive(:warn).with({
+          Labkit::Fields::CLASS_NAME => described_class.name,
+          Labkit::Fields::LOG_MESSAGE => 'Failed to record a decision from the /decision quick action',
+          'work_item_id' => decision_work_item.id,
+          Labkit::Fields::ERROR_MESSAGE => 'Operation not allowed'
+        })
+
+        create_note
+      end
+
+      it 'tells the user the decision was not recorded' do
+        note = nil
+
+        expect { note = create_note }.not_to change { decision_work_item.decisions.count }
+
+        expect(note.quick_actions_status.error_messages).to eq(['The decision could not be recorded.'])
+        expect(note.errors[:validation]).to eq(['The decision could not be recorded.'])
+      end
+
+      context 'when the comment also holds text' do
+        let(:note_text) { "Agreed.\n/decision We will use REST" }
+
+        it 'posts the comment and tells the user the decision was not recorded' do
+          note = nil
+
+          expect { note = create_note }.to change { decision_work_item.notes.user.count }.by(1)
+
+          expect(note).to be_persisted
+          expect(note.note).to eq('Agreed.')
+          expect(note.quick_actions_status.error_messages).to eq(['The decision could not be recorded.'])
+        end
+      end
+
+      context 'when the comment also holds another command' do
+        let(:note_text) { "/decision We will use REST\n/title Use the REST API" }
+
+        it 'applies the other command and tells the user the decision was not recorded' do
+          expect(decision_work_item.title).not_to eq('Use the REST API')
+
+          note = create_note
+
+          expect(decision_work_item.reload.title).to eq('Use the REST API')
+          expect(note.quick_actions_status.error_messages).to eq(['The decision could not be recorded.'])
+        end
+
+        context 'when the other command also fails' do
+          before do
+            allow_next_instance_of(WorkItems::UpdateService) do |service|
+              allow(service).to receive(:execute).and_return({ status: :error, message: 'Title could not be updated' })
+            end
+          end
+
+          it 'tells the user both commands failed' do
+            expect(create_note.quick_actions_status.error_messages)
+              .to eq(['Title could not be updated, The decision could not be recorded.'])
+          end
+        end
+      end
+    end
+
+    context 'when the comment also holds another command' do
+      let(:note_text) { "/decision We will use REST\n/title Use the REST API" }
+
+      it 'records the decision and applies the other command' do
+        expect { create_note }.to change { decision_work_item.decisions.count }.by(1)
+
+        expect(decision.options.map(&:content)).to eq(['We will use REST'])
+        expect(decision_work_item.reload.title).to eq('Use the REST API')
+      end
+    end
+
+    context 'when the decision text is missing' do
+      let(:note_text) { '/decision' }
+
+      it 'records no decision and explains why' do
+        expect { create_note }.not_to change { decision_work_item.decisions.count }
+
+        expect(create_note.quick_actions_status.messages).to include('Enter the decision text.')
+      end
+    end
+
+    context 'with a workplan session token', :request_store do
+      let_it_be(:workflow) do
+        create(:duo_workflows_workflow, project: project, user: user,
+          workflow_definition: ::Ai::Catalog::FoundationalFlow.workplan_v1.reference)
+      end
+
+      let(:note_text) { '/decision We will use REST' }
+
+      before do
+        ::Current.token_info = { token_scopes: [:ai_workflows, :"duo_workflow:#{workflow.id}"] }
+      end
+
+      it 'does not offer the command' do
+        expect { create_note }.not_to change { decision_work_item.decisions.count }
+
+        expect(create_note.quick_actions_status.messages).to include('Could not apply decision command.')
       end
     end
   end

@@ -64,7 +64,7 @@ RSpec.describe EpicsFinder, feature_category: :team_planning do
           expect { epics.to_a }.not_to exceed_all_query_limit(6)
         end
 
-        context 'sorting' do
+        context 'when sorting' do
           it 'sorts correctly when supported sorting param provided' do
             expect(epics(sort: :start_date_asc)).to eq([epic5, epic3, epic2, epic1])
           end
@@ -74,7 +74,7 @@ RSpec.describe EpicsFinder, feature_category: :team_planning do
           end
         end
 
-        context 'by created_at' do
+        context 'when filtering by created_at' do
           it 'returns all epics created before the given date' do
             expect(epics(created_before: 2.days.before(reference_time))).to contain_exactly(epic1, epic2)
           end
@@ -88,13 +88,13 @@ RSpec.describe EpicsFinder, feature_category: :team_planning do
           end
         end
 
-        context 'by search' do
+        context 'when filtering by search' do
           it 'returns all epics that match the search' do
             expect(epics(search: 'awesome')).to contain_exactly(epic1, epic3)
           end
         end
 
-        context 'by user reaction emoji' do
+        context 'when filtering by user reaction emoji' do
           it 'returns epics reacted to by user' do
             create(:award_emoji, name: AwardEmoji::THUMBS_UP, awardable: epic1, user: search_user)
             create(:award_emoji, name: 'star', awardable: epic3, user: search_user)
@@ -118,7 +118,7 @@ RSpec.describe EpicsFinder, feature_category: :team_planning do
           end
         end
 
-        context 'by author' do
+        context 'when filtering by author' do
           it 'returns all epics authored by the given user' do
             expect(epics(author_id: user.id)).to contain_exactly(epic2)
           end
@@ -133,14 +133,14 @@ RSpec.describe EpicsFinder, feature_category: :team_planning do
             it_behaves_like 'filterable by group handle for', :author
           end
 
-          context 'using OR' do
+          context 'when using OR' do
             it 'returns all epics authored by any of the given users' do
               expect(epics(or: { author_username: [epic2.author.username, epic3.author.username] })).to contain_exactly(epic2, epic3)
             end
           end
         end
 
-        context 'by label' do
+        context 'when filtering by label' do
           let_it_be(:label) { create(:group_label, group: group) }
           let_it_be(:labeled_epic) { create(:labeled_epic, group: group, labels: [label]) }
 
@@ -165,7 +165,7 @@ RSpec.describe EpicsFinder, feature_category: :team_planning do
           end
         end
 
-        context 'by state' do
+        context 'when filtering by state' do
           it 'returns all epics with given state' do
             expect(epics(state: :closed)).to contain_exactly(epic3)
           end
@@ -327,7 +327,7 @@ RSpec.describe EpicsFinder, feature_category: :team_planning do
           end
         end
 
-        context 'by timeframe' do
+        context 'when filtering by timeframe' do
           it 'returns epics which start in the timeframe' do
             params = {
               start_date: 2.days.before(reference_time).to_date.iso8601,
@@ -370,7 +370,7 @@ RSpec.describe EpicsFinder, feature_category: :team_planning do
           end
         end
 
-        context 'by parent' do
+        context 'when filtering by parent' do
           before do
             assign_epic_parent(epic3, epic2)
             assign_epic_parent(epic2, epic1)
@@ -453,7 +453,7 @@ RSpec.describe EpicsFinder, feature_category: :team_planning do
           end
         end
 
-        context 'by child' do
+        context 'when filtering by child' do
           before do
             assign_epic_parent(epic3, epic2)
             assign_epic_parent(epic2, epic1)
@@ -472,7 +472,7 @@ RSpec.describe EpicsFinder, feature_category: :team_planning do
           end
         end
 
-        context 'by confidential' do
+        context 'when filtering by confidential' do
           let_it_be(:confidential_epic) { create(:epic, :confidential, group: group) }
 
           it 'returns only confidential epics when confidential is true' do
@@ -488,7 +488,7 @@ RSpec.describe EpicsFinder, feature_category: :team_planning do
           end
         end
 
-        context 'by iids' do
+        context 'when filtering by iids' do
           let_it_be(:subgroup) { create(:group, :private, parent: group) }
           let_it_be(:subepic1) { create(:epic, group: subgroup, iid: epic1.iid) }
 
@@ -505,7 +505,7 @@ RSpec.describe EpicsFinder, feature_category: :team_planning do
           end
         end
 
-        context 'by milestone' do
+        context 'when filtering by milestone' do
           let_it_be(:ancestor_group) { create(:group, :public) }
           let_it_be(:ancestor_group_project) { create(:project, :public, group: ancestor_group) }
           let_it_be(:base_group) { create(:group, :public, parent: ancestor_group) }
@@ -550,6 +550,18 @@ RSpec.describe EpicsFinder, feature_category: :team_planning do
               params[:milestone_title] = 'test milestone title'
 
               expect(epics(params)).to be_empty
+            end
+
+            it 'returns each epic once when sorted by title' do
+              epic_b = create(:epic, group: base_group, title: 'B epic')
+              epic_a = create(:epic, group: base_group, title: 'a epic')
+              create_list(:issue, 2, project: base_group_project, milestone: base_group_milestone, epic: epic_b)
+              create(:issue, project: base_group_project, milestone: base_group_milestone, epic: epic_a)
+
+              params[:milestone_title] = base_group_milestone.title
+              params[:sort] = 'title_asc'
+
+              expect(epics(params)).to eq([epic_a, epic_b])
             end
           end
 
@@ -656,6 +668,115 @@ RSpec.describe EpicsFinder, feature_category: :team_planning do
                   expect(epics(params)).to be_empty
                 end
               end
+            end
+
+            context 'when filtering by an ancestor group milestone' do
+              before_all do
+                create(:issue, project: base_group_project, milestone: ancestor_group_milestone, epic: base_epic1)
+                create(:issue, project: subgroup_project, milestone: ancestor_group_milestone, epic: subgroup_epic1)
+                create(:issue, project: ancestor_group_project, milestone: ancestor_group_milestone, epic: ancestor_epic1)
+              end
+
+              before do
+                params[:milestone_title] = ancestor_group_milestone.title
+              end
+
+              it 'returns epics of the group and its descendants without ancestor epics' do
+                expect(epics(params)).to contain_exactly(base_epic1, subgroup_epic1)
+              end
+
+              it 'returns epics of the group alone when include_descendant_groups is false' do
+                params[:include_descendant_groups] = false
+
+                expect(epics(params)).to contain_exactly(base_epic1)
+              end
+
+              it 'does not match milestones of ancestor group projects' do
+                create(:issue, project: ancestor_group_project, milestone: ancestor_project_milestone, epic: base_epic1)
+
+                params[:milestone_title] = ancestor_project_milestone.title
+
+                expect(epics(params)).to be_empty
+              end
+            end
+
+            context 'when the group has no ancestors' do
+              before_all do
+                create(:issue, project: ancestor_group_project, milestone: ancestor_group_milestone, epic: ancestor_epic1)
+                create(:issue, project: subgroup_project, milestone: ancestor_group_milestone, epic: subgroup_epic1)
+              end
+
+              before do
+                params[:group_id] = ancestor_group.id
+                params[:milestone_title] = ancestor_group_milestone.title
+              end
+
+              it 'returns epics of the group and its descendants' do
+                expect(epics(params)).to contain_exactly(ancestor_epic1, subgroup_epic1)
+              end
+
+              it 'looks milestones up without an ancestor or authorization subquery' do
+                recorder = ActiveRecord::QueryRecorder.new { epics(params).to_a }
+                milestone_lookups = recorder.log.select { |query| query.include?('"milestones"') }
+
+                expect(milestone_lookups).not_to be_empty
+                expect(milestone_lookups.join).not_to include('1=0', 'authorized')
+              end
+
+              it 'does not match milestones of a descendant the user cannot read' do
+                private_subgroup = create(:group, :private, parent: ancestor_group)
+                private_subgroup_milestone = create(:milestone, group: private_subgroup)
+                create(:issue, project: create(:project, :private, group: private_subgroup),
+                  milestone: private_subgroup_milestone, epic: base_epic1)
+
+                params[:milestone_title] = private_subgroup_milestone.title
+
+                expect(epics(params)).to be_empty
+              end
+            end
+          end
+
+          context 'when the user has restricted access' do
+            let_it_be(:private_ancestor) { create(:group, :private) }
+            let_it_be(:private_ancestor_project) { create(:project, :private, group: private_ancestor) }
+            let_it_be(:private_ancestor_milestone) { create(:milestone, group: private_ancestor) }
+            let_it_be(:private_base_group) { create(:group, :private, parent: private_ancestor) }
+            let_it_be(:private_base_epic) { create(:epic, group: private_base_group) }
+            let_it_be(:base_member) { create(:user) }
+            let(:params) { { group_id: private_base_group.id, milestone_title: private_ancestor_milestone.title } }
+
+            before_all do
+              private_base_group.add_developer(base_member)
+              create(:issue, project: private_ancestor_project, milestone: private_ancestor_milestone, epic: private_base_epic)
+            end
+
+            it 'does not match milestones of an ancestor the user cannot read' do
+              expect(Ability.allowed?(base_member, :read_milestone, private_ancestor)).to be(false)
+              expect(described_class.new(base_member, params).execute).to be_empty
+            end
+
+            it 'matches milestones of an ancestor the user can read' do
+              private_ancestor.add_guest(base_member)
+
+              expect(described_class.new(base_member, params).execute).to contain_exactly(private_base_epic)
+            end
+
+            it 'does not match milestones of a subgroup the user cannot read' do
+              private_subgroup = create(:group, :private, parent: base_group)
+              private_subgroup_milestone = create(:milestone, group: private_subgroup)
+              create(:issue, project: create(:project, :private, group: private_subgroup),
+                milestone: private_subgroup_milestone, epic: base_epic1)
+
+              expect(epics(group_id: base_group.id, milestone_title: private_subgroup_milestone.title)).to be_empty
+            end
+
+            it 'does not match milestones of a project whose issues the user cannot read' do
+              project = create(:project, :public, group: base_group)
+              project.project_feature.update!(issues_access_level: ProjectFeature::PRIVATE)
+              project_milestone = create(:milestone, project: project)
+              create(:issue, project: project, milestone: project_milestone, epic: base_epic1)
+
+              expect(epics(group_id: base_group.id, milestone_title: project_milestone.title)).to be_empty
             end
           end
         end
@@ -1106,7 +1227,7 @@ RSpec.describe EpicsFinder, feature_category: :team_planning do
       end
     end
 
-    context 'filtering on a multi-select field' do
+    context 'when filtering on a multi-select field' do
       let(:params) { { group_id: group.id, custom_field: [{ custom_field_id: multi_select_field.id, selected_option_ids: [multi_select_option_1.id, multi_select_option_2.id] }] } }
 
       before_all do

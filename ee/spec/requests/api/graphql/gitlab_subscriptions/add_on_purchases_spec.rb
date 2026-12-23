@@ -30,7 +30,7 @@ RSpec.describe 'Query.addOnPurchases', feature_category: :seat_cost_management d
     it 'avoids N+1 queries' do
       control_count = ActiveRecord::QueryRecorder.new { send_query }
 
-      create(:gitlab_subscription_add_on_purchase, :product_analytics, namespace_id: namespace_id)
+      create(:gitlab_subscription_add_on_purchase, :secrets_manager, namespace_id: namespace_id)
 
       expect { send_query }.not_to exceed_query_limit(control_count)
     end
@@ -56,6 +56,30 @@ RSpec.describe 'Query.addOnPurchases', feature_category: :seat_cost_management d
     include_examples 'avoids N+1 queries'
   end
 
+  shared_examples 'a granular token reading add-on purchases' do |other_permission|
+    def post_with_token(permission)
+      pat = create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(boundary_object),
+        permissions: [::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name])
+
+      post_graphql(query, token: { personal_access_token: pat })
+    end
+
+    it 'returns the add-on purchases to a token that can read them', :aggregate_failures do
+      post_with_token(:read_add_on_purchase)
+
+      expect_graphql_errors_to_be_empty
+      expect(graphql_data_at(:add_on_purchases, :id))
+        .to match_array([add_on_purchase_1, add_on_purchase_2].map { |purchase| global_id_of(purchase).to_s })
+    end
+
+    it 'returns no add-on purchases to a token without the permission', :aggregate_failures do
+      post_with_token(other_permission)
+
+      expect_graphql_errors_to_be_empty
+      expect(graphql_data_at(:add_on_purchases)).to be_empty
+    end
+  end
+
   context 'when namespace_id is not provided as argument' do
     let(:namespace_id) { nil }
     let(:query) { graphql_query_for(:addOnPurchases, {}, fields) }
@@ -70,6 +94,12 @@ RSpec.describe 'Query.addOnPurchases', feature_category: :seat_cost_management d
       end
 
       it_behaves_like 'a successful response'
+
+      context 'with a granular token on the instance boundary', :enable_admin_mode do
+        let(:boundary_object) { :instance }
+
+        it_behaves_like 'a granular token reading add-on purchases', :read_user
+      end
     end
 
     context 'when active purchases do not exist' do
@@ -82,6 +112,16 @@ RSpec.describe 'Query.addOnPurchases', feature_category: :seat_cost_management d
 
     context 'when current_user is not an admin' do
       let(:current_user) { create(:user) }
+
+      it_behaves_like 'an empty response'
+    end
+
+    context 'when current_user is an auditor' do
+      let(:current_user) { create(:user, :auditor) }
+
+      before do
+        create(:gitlab_subscription_add_on_purchase, :duo_pro, :active, namespace_id: namespace_id)
+      end
 
       it_behaves_like 'an empty response'
     end
@@ -112,6 +152,19 @@ RSpec.describe 'Query.addOnPurchases', feature_category: :seat_cost_management d
       end
 
       it_behaves_like 'a successful response'
+
+      context 'when current_user is an auditor' do
+        let(:current_user) { create(:user, :auditor) }
+
+        it_behaves_like 'a successful response'
+      end
+
+      context 'with a granular token on the group boundary' do
+        let(:current_user) { owner }
+        let(:boundary_object) { group }
+
+        it_behaves_like 'a granular token reading add-on purchases', :read_group
+      end
     end
 
     context 'when active purchases do not exist' do

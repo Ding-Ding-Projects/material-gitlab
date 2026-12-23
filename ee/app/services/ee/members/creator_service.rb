@@ -29,7 +29,7 @@ module EE
             users: users
           )
 
-          response = GitlabSubscriptions::MemberManagement::QueueNonBillableToBillableService.new(
+          response = ::GitlabSubscriptions::MemberManagement::QueueNonBillableToBillableService.new(
             current_user: current_user,
             params: params
           ).execute
@@ -64,7 +64,18 @@ module EE
         if security_bot_and_member_of_other_project?
           member.errors.add(:base, _('security policy bot users cannot be added to other projects'))
         else
-          super
+          creating_member = member.new_record?
+          result = super
+
+          if creating_member && member.persisted? && member.errors.empty? && !member.pending? && member.user_id &&
+              ::Gitlab::Saas.feature_available?(:mcp_server_saas_only)
+            added_user_id = member.user_id
+            member.run_after_commit_or_now do
+              ::Ai::UserAuthorizer.clear_group_with_mcp_server_enabled_cache(added_user_id)
+            end
+          end
+
+          result
         end
       end
 

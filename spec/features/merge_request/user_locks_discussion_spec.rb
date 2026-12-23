@@ -28,7 +28,7 @@ RSpec.describe 'Merge request > User locks discussion', :js, feature_category: :
           click_button 'Comment'
         end
 
-        expect(find('.issuable-discussion #notes')).to have_content('Some new comment')
+        expect(find('.issuable-discussion #notes')).to have_text('Some new comment')
       end
     end
 
@@ -39,9 +39,9 @@ RSpec.describe 'Merge request > User locks discussion', :js, feature_category: :
 
       it 'the user can not create a comment' do
         page.within('.js-vue-notes-event') do
-          expect(page).not_to have_selector('js-main-target-form')
+          expect(page).to have_no_css('.js-main-target-form')
           expect(page.find('.issuable-note-warning'))
-            .to have_content('The discussion in this merge request is locked. Only project members can comment.')
+            .to have_text('The discussion in this merge request is locked. Only project members can comment.')
         end
       end
     end

@@ -1,16 +1,16 @@
 import { mount } from '@vue/test-utils';
 import Vue from 'vue';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
 import testReports from 'test_fixtures/pipelines/test_report.json';
 import SummaryTable from '~/ci/pipeline_details/test_reports/test_summary_table.vue';
-import * as getters from '~/ci/pipeline_details/stores/test_reports/getters';
+import { useTestReportsStore } from '~/ci/pipeline_details/stores/test_reports';
 
-Vue.use(Vuex);
+Vue.use(PiniaVuePlugin);
 
 describe('Test reports summary table', () => {
   let wrapper;
-  let store;
+  let pinia;
 
   const allSuitesRows = () => wrapper.findAll('.js-suite-row');
   const noSuitesToShow = () => wrapper.find('.js-no-tests-suites');
@@ -20,17 +20,8 @@ describe('Test reports summary table', () => {
   };
 
   const createComponent = (reports = null) => {
-    store = new Vuex.Store({
-      modules: {
-        testReports: {
-          namespaced: true,
-          state: {
-            testReports: reports || testReports,
-          },
-          getters,
-        },
-      },
-    });
+    pinia = createTestingPinia();
+    useTestReportsStore().testReports = reports || testReports;
 
     wrapper = mount(SummaryTable, {
       provide: {
@@ -39,7 +30,7 @@ describe('Test reports summary table', () => {
         suiteEndpoint: '/suite.json',
       },
       propsData: defaultProps,
-      store,
+      global: { plugins: [pinia] },
     });
   };
 
@@ -138,12 +129,16 @@ describe('Test reports summary table', () => {
       expect(rowNames()).toEqual(['suite-a', 'suite-c', 'suite-b']);
     });
 
-    it('switches the active column when a different header is clicked', async () => {
-      await findSortButton('error_count').trigger('click');
+    describe('when a different header is clicked', () => {
+      beforeEach(async () => {
+        await findSortButton('error_count').trigger('click');
+      });
 
-      expect(findSortIcon('failed_count').exists()).toBe(false);
-      expect(findSortIcon('error_count').props('name')).toBe('sort-highest');
-      expect(rowNames()).toEqual(['suite-a', 'suite-c', 'suite-b']);
+      it('switches the active column', () => {
+        expect(findSortIcon('failed_count').exists()).toBe(false);
+        expect(findSortIcon('error_count').props('name')).toBe('sort-highest');
+        expect(rowNames()).toEqual(['suite-a', 'suite-c', 'suite-b']);
+      });
     });
 
     it('toggles the newly active column independently of the previous one', async () => {

@@ -1,7 +1,7 @@
 ---
 stage: none
 group: Documentation Guidelines
-info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 description: Learn how to contribute to GitLab Documentation.
 title: Documentation testing
 ---
@@ -12,23 +12,19 @@ those used for code.
 
 Merge requests containing changes to Markdown (`.md`) files run these CI/CD jobs:
 
-- `docs-lint markdown`: Runs several types of tests, including:
-  - [Vale](vale.md): Checks documentation content.
-  - [markdownlint](markdownlint.md): Checks Markdown structure.
-  - [`lint-docs.sh`](#tests-in-lint-docsh) script: Miscellaneous tests
+- `docs-lint markdown`: Runs [`lint-docs.sh`](#tests-in-lint-docsh) script.
 - `docs-lint links`: Checks the validity of [relative links](links.md#run-the-relative-link-test-locally) in the documentation suite.
 - `docs-lint mermaid`: Runs [`mermaidlint`](#mermaid-chart-linting) to check for invalid Mermaid charts.
 - `rubocop-docs`: Checks links to documentation [from `.rb` files](links.md#run-rubocop-tests).
 - `eslint-docs`: Checks links to documentation [from `.js` and `.vue` files](links.md#run-eslint-tests).
 - `docs-lint redirects`: Checks for deleted or renamed documentation files without [redirects](../redirects.md).
-- `docs code_quality` and `code_quality cache`: Runs [code quality](../../../ci/testing/code_quality.md)
-  to add Vale [warnings and errors into the MR changes tab (diff view)](../../../ci/testing/code_quality.md#merge-request-changes-view).
-- `docs hugo_build`: Runs a partial build of the Hugo website using [test-specific configuration](https://gitlab.com/gitlab-org/technical-writing/docs-gitlab-com/-/blob/main/config/test/hugo.yaml?ref_type=heads) to validate [shortcodes](../styleguide/_index.md#shortcodes) and filenames.
+- `docs code_quality`: Runs Code Quality to [add Vale warnings and errors into the MR changes tab (diff view)](#vale-code-quality-report).
+- `docs hugo_build`: Runs a partial build of the Hugo website using [test-specific configuration](https://gitlab.com/gitlab-org/technical-writing/docs-gitlab-com/-/blob/main/config/test/hugo.yaml?ref_type=heads) to validate [shortcodes](../styleguide/shortcodes.md#shortcodes) and filenames.
 
 A few files are generated from scripts. A CI/CD job fails when either the source code files
 or the documentation files are updated without following the correct process:
 
-- `graphql-verify`: Fails when `doc/api/graphql/reference/_index.md` is not updated
+- `graphql-verify`: Fails when the docs files in `doc/api/graphql/reference` are not updated
   with the [update process](../../rake_tasks.md#update-graphql-documentation-and-schema-definitions).
 - `docs-lint deprecations-and-removals`: Fails when `doc/update/deprecations.md` is
   not updated with the [update process](../../deprecation_guidelines/_index.md#update-the-deprecations-and-removals-documentation).
@@ -37,10 +33,15 @@ For a full list of automated files, see [Automated pages](../site_architecture/a
 
 ## Tests in `lint-doc.sh`
 
-The tests in
-[`/scripts/lint-doc.sh`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/scripts/lint-doc.sh)
-look for page content problems that Vale and markdownlint cannot test for.
-The `docs-lint markdown` job fails if any of these `lint-doc.sh` tests fail:
+The [`/scripts/lint-doc.sh`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/scripts/lint-doc.sh)
+script runs these linters:
+
+- [Vale](vale.md): Checks documentation content.
+- [markdownlint](markdownlint.md) and `rumdl`: Check Markdown structure.
+
+The script also tests for page content problems that these linters cannot test for.
+The `docs-lint markdown` job fails if a linter reports errors or if any of these
+`lint-doc.sh` tests fail:
 
 - Curl (`curl`) commands [must use long-form options (`--header`)](../restful_api_styleguide.md#curl-commands)
   instead of short options, like `-h`.
@@ -48,11 +49,10 @@ The `docs-lint markdown` job fails if any of these `lint-doc.sh` tests fail:
   indicating ownership of the page.
 - `CHANGELOG.md` must not contain duplicate versions.
 - Files in the `doc/` directory must not be executable.
-- [Filenames and directories must](../site_architecture/folder_structure.md#work-with-directories-and-files):
+- [Filenames and directories must](../styleguide/files-and-folders.md#work-with-directories-and-files):
   - Use `_index.md` instead of `README.md`
   - Be lowercase.
-- Image filenames must [specify the version they were added in](../styleguide/_index.md#image-requirements).
-- Mermaid charts must render without errors.
+- Image filenames must [specify the version they were added in](../styleguide/images_and_diagrams.md#image-requirements).
 
 ### Mermaid chart linting
 
@@ -63,7 +63,7 @@ all merge requests that contain changes to Markdown files. The script returns an
 error if any Markdown files return a Mermaid syntax error.
 
 To help debug your Mermaid charts, use the
-[Mermaid Live Editor](https://mermaid-js.github.io/mermaid-live-editor/edit).
+[Mermaid Live Editor](https://mermaid.live/edit).
 
 ## Tests in `docs-lint links` and other jobs
 
@@ -79,6 +79,21 @@ pipelines:
   <https://gitlab.com/gitlab-org/charts/gitlab/-/jobs/7066011619>.
 
 These jobs check links, including anchor links, and report any problems. Any link that requires a network connection is skipped.
+
+## Vale Code Quality report
+
+The `docs code_quality` job runs Vale with the
+[`doc/.vale/vale-json.tmpl`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/doc/.vale/vale-json.tmpl)
+template and uploads the output as a [Code Quality](../../../ci/testing/code_quality.md) report.
+Vale warnings and errors then display in the
+[merge request changes view](../../../ci/testing/code_quality.md#merge-request-changes-view).
+
+Code Quality compares the report from the merge request with the latest report from the target branch.
+If GitLab cannot compare the reports, it might show all Vale issues as resolved. To prevent this,
+the job runs and generates a report in most pipelines, even when a merge request has no documentation changes.
+
+Vale findings do not fail this job, so it does not block merge requests.
+Vale errors still fail the `docs-lint markdown` job.
 
 ## Tests for translated documentation
 
@@ -226,14 +241,12 @@ These jobs check for broken links, including anchor links. Any link that require
 If broken links are found, they are listed in the job log, but the jobs do not fail the pipeline.
 The jobs must be started manually, except for the `docs:lint i18n markdown` job in the Runner project.
 
-### Path verification of orphaned translation files
+### Orphaned translation files
 
-The `docs-i18n-lint paths` job fails if translated files in `/doc-locale` have no corresponding English source files. The job runs when:
-
-- Files in `/doc-locale` are modified
-- The path verification script changes
-
-When orphaned translation files are detected, localization team members handle the necessary deletions. English fallback content provides coverage until new translations are available.
+Pipelines do not check whether translated files in `/doc-locale` still have a corresponding English source file.
+When an English page is moved or deleted, the localization team removes or moves the orphaned
+translated files as part of regular maintenance.
+English fallback content provides coverage until new translations are available.
 
 ## Install documentation linters
 
@@ -468,17 +481,17 @@ For the specifics of each test run in our CI/CD pipelines, see the configuration
 in the relevant projects:
 
 - <https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/docs.gitlab-ci.yml>
-- <https://gitlab.com/gitlab-org/gitlab-runner/-/blob/main/.gitlab/ci/docs.gitlab-ci.yml>
+- <https://gitlab.com/gitlab-org/gitlab-runner/-/blob/main/.gitlab/ci/qa.gitlab-ci.yml>
 - <https://gitlab.com/gitlab-org/omnibus-gitlab/-/blob/master/gitlab-ci-config/gitlab-com.yml>
-- <https://gitlab.com/gitlab-org/charts/gitlab/-/blob/master/.gitlab-ci.yml>
+- <https://gitlab.com/gitlab-org/charts/gitlab/-/blob/master/.gitlab/ci/checks.gitlab-ci.yml>
 - <https://gitlab.com/gitlab-org/cloud-native/gitlab-operator/-/blob/master/.gitlab-ci.yml>
 - <https://gitlab.com/gitlab-org/cli/-/blob/main/.gitlab-ci.yml>
-- <https://gitlab.com/gitlab-org/ops/artifact-registry/-/blob/main/.gitlab-ci.yml>
+- <https://gitlab.com/gitlab-org/ops/artifact-registry/-/blob/main/.gitlab/ci/docs.gitlab-ci.yml>
+- <https://gitlab.com/gitlab-org/release/patch-release-blogs/-/blob/main/.gitlab/ci/docs.gitlab-ci.yml>
 
 We also run some documentation tests in these projects:
 
-- GitLab Development Kit:
-  <https://gitlab.com/gitlab-org/gitlab-development-kit/-/blob/main/.gitlab/ci/test.gitlab-ci.yml>
+- GitLab Development Kit: <https://gitlab.com/gitlab-org/gitlab-development-kit/-/blob/main/.gitlab/ci/test.gitlab-ci.yml>
 - GitLab Docs website: <https://gitlab.com/gitlab-org/technical-writing/docs-gitlab-com/-/blob/main/.gitlab/ci/lint.gitlab-ci.yml>
 - Gitaly: <https://gitlab.com/gitlab-org/gitaly/-/blob/master/.gitlab-ci.yml>
 - GitLab Duo Plugin for JetBrains: <https://gitlab.com/gitlab-org/editor-extensions/gitlab-jetbrains-plugin/-/blob/main/.gitlab-ci.yml>
@@ -487,5 +500,6 @@ We also run some documentation tests in these projects:
 - GitLab Language Server: <https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/blob/main/.gitlab-ci.yml>
 - GitLab for Visual Studio extension: <https://gitlab.com/gitlab-org/editor-extensions/gitlab-visual-studio-extension/-/blob/main/.gitlab-ci.yml>
 - AI Gateway: <https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/blob/main/.gitlab/ci/lint.gitlab-ci.yml>
-- Centralized Evaluation Framework: <https://gitlab.com/gitlab-org/modelops/ai-model-validation-and-research/ai-evaluation/prompt-library/-/blob/main/.gitlab-ci.yml>
+- Centralized Evaluation Framework CLI: <https://gitlab.com/gitlab-org/modelops/ai-model-validation-and-research/ai-evaluation/cef-cli/-/blob/main/.gitlab-ci.yml>
+- Centralized Evaluation Framework Service: <https://gitlab.com/gitlab-org/modelops/ai-model-validation-and-research/ai-evaluation/cef-service/-/blob/main/.gitlab-ci.yml>
 - GitLab Container Registry: <https://gitlab.com/gitlab-org/container-registry/-/blob/master/.gitlab/ci/validate.yml>

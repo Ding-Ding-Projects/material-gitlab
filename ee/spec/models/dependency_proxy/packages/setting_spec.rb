@@ -13,6 +13,10 @@ RSpec.describe DependencyProxy::Packages::Setting, feature_category: :virtual_re
     it { is_expected.to validate_presence_of(:project) }
 
     context 'for maven registry url' do
+      missing_url_error = 'At least one field of ' \
+        '["maven_external_registry_url", "npm_external_registry_url"] must be present'
+      local_network_error = 'Maven external registry url is blocked: Requests to the local network are not allowed'
+
       # Use 172.21.11.1 (from the rarely-used 172.16.0.0/12 range)
       # to avoid matching a developer's machine IP and getting classified
       # as "localhost" instead of "local network" by the URL blocker
@@ -20,15 +24,12 @@ RSpec.describe DependencyProxy::Packages::Setting, feature_category: :virtual_re
         'http://test.maven'   | true  | nil
         'https://test.maven'  | true  | nil
         'git://test.maven'    | false | 'Maven external registry url is blocked: Only allowed schemes are http, https'
-        nil                   | false | 'At least one field of ' \
-                                        '["maven_external_registry_url", "npm_external_registry_url"] must be present'
-        ''                    | false | 'At least one field of ' \
-                                        '["maven_external_registry_url", "npm_external_registry_url"] must be present'
+        nil                   | false | missing_url_error
+        ''                    | false | missing_url_error
         "http://#{'a' * 255}" | false | 'Maven external registry url is too long (maximum is 255 characters)'
         'http://127.0.0.1'    | false | 'Maven external registry url is blocked: Requests to localhost are not allowed'
         'maven.local'         | false | 'Maven external registry url is blocked: Only allowed schemes are http, https'
-        'http://172.21.11.1'  | false | 'Maven external registry url is blocked: Requests to the local network are ' \
-                                        'not allowed'
+        'http://172.21.11.1'  | false | local_network_error
       end
 
       with_them do
@@ -73,7 +74,7 @@ RSpec.describe DependencyProxy::Packages::Setting, feature_category: :virtual_re
         if params[:valid]
           it { expect(setting.save).to be_truthy }
         else
-          it do
+          it 'fails to save with the expected error' do
             expect(setting.save).to be_falsey
             expect(setting.errors).to contain_exactly(error_message)
           end
@@ -82,6 +83,10 @@ RSpec.describe DependencyProxy::Packages::Setting, feature_category: :virtual_re
     end
 
     context 'for npm registry url' do
+      missing_url_error = 'At least one field of ' \
+        '["maven_external_registry_url", "npm_external_registry_url"] must be present'
+      local_network_error = 'Npm external registry url is blocked: Requests to the local network are not allowed'
+
       # Use 172.21.11.1 (from the rarely-used 172.16.0.0/12 range)
       # to avoid matching a developer's machine IP and getting classified
       # as "localhost" instead of "local network" by the URL blocker
@@ -89,15 +94,12 @@ RSpec.describe DependencyProxy::Packages::Setting, feature_category: :virtual_re
         'http://test.npm'     | true  | nil
         'https://test.npm'    | true  | nil
         'git://test.npm'      | false | 'Npm external registry url is blocked: Only allowed schemes are http, https'
-        nil                   | false | 'At least one field of ' \
-                                        '["maven_external_registry_url", "npm_external_registry_url"] must be present'
-        ''                    | false | 'At least one field of ' \
-                                        '["maven_external_registry_url", "npm_external_registry_url"] must be present'
+        nil                   | false | missing_url_error
+        ''                    | false | missing_url_error
         "http://#{'a' * 255}" | false | 'Npm external registry url is too long (maximum is 255 characters)'
         'http://127.0.0.1'    | false | 'Npm external registry url is blocked: Requests to localhost are not allowed'
         'maven.local'         | false | 'Npm external registry url is blocked: Only allowed schemes are http, https'
-        'http://172.21.11.1'  | false | 'Npm external registry url is blocked: Requests to the local network are ' \
-                                        'not allowed'
+        'http://172.21.11.1'  | false | local_network_error
       end
 
       with_them do
@@ -115,9 +117,10 @@ RSpec.describe DependencyProxy::Packages::Setting, feature_category: :virtual_re
     end
 
     context 'for npm credentials' do
+      both_auth_error = "Npm external registry basic auth and auth token can't be set at the same time"
+
       where(:basic_auth, :auth_token, :valid, :error_message) do
-        'auth'      | 'auth'      | false | 'Npm external registry basic auth ' \
-                                            "and auth token can't be set at the same time"
+        'auth'      | 'auth'      | false | both_auth_error
         nil         | nil         | true  | nil
         ''          | ''          | true  | nil
         {}          | {}          | true  | nil
@@ -144,7 +147,7 @@ RSpec.describe DependencyProxy::Packages::Setting, feature_category: :virtual_re
         if params[:valid]
           it { expect(setting.save).to be_truthy }
         else
-          it do
+          it 'fails to save with the expected error' do
             expect(setting.save).to be_falsey
             expect(setting.errors).to contain_exactly(error_message)
           end

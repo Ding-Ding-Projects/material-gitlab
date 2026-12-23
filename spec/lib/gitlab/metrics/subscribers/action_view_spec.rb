@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Metrics::Subscribers::ActionView do
+RSpec.describe Gitlab::Metrics::Subscribers::ActionView, feature_category: :observability do
   let(:env) { {} }
   let(:transaction) { Gitlab::Metrics::WebTransaction.new(env) }
 
@@ -11,7 +11,7 @@ RSpec.describe Gitlab::Metrics::Subscribers::ActionView do
   let(:event) do
     root = Rails.root.to_s
 
-    double(:event, duration: 2.1,
+    instance_double(ActiveSupport::Notifications::Event, duration: 2.1,
       payload: { identifier: "#{root}/app/views/x.html.haml" })
   end
 

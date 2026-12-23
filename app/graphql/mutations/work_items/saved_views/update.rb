@@ -5,10 +5,16 @@ module Mutations
     module SavedViews
       class Update < BaseMutation
         graphql_name 'WorkItemSavedViewUpdate'
+        feature_category :planning_views
 
         include Mutations::SpamProtection
 
-        authorize :update_saved_view
+        authorize :update_work_item_saved_view
+        authorize_granular_token permissions: :update_work_item_saved_view,
+          boundaries: [
+            { boundary_argument: :id, boundary: :resource_parent, boundary_type: :project },
+            { boundary_argument: :id, boundary: :resource_parent, boundary_type: :group }
+          ]
 
         description "Updates a saved view."
 

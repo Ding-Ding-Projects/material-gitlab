@@ -29,12 +29,6 @@ RSpec.describe Resolvers::Members::StandardRolesResolver, feature_category: :api
       it 'includes the Security Manager role' do
         expect(result.pluck(:access_level)).to include(::Gitlab::Access::SECURITY_MANAGER)
       end
-
-      context 'when the security manager role is disabled', :disable_security_manager do
-        it 'does not include the Security Manager role' do
-          expect(result.pluck(:access_level)).not_to include(::Gitlab::Access::SECURITY_MANAGER)
-        end
-      end
     end
 
     context 'when filtering by a single access_level' do

@@ -52,9 +52,6 @@ export default {
       thClass: 'gl-w-2/20',
     },
   ],
-  i18n: {
-    emptyTable: s__('CorpusManagement|Currently, there are no uploaded or generated corpuses.'),
-  },
   methods: {
     onDelete({ package: { id } }) {
       this.$emit('delete', id);
@@ -75,7 +72,7 @@ export default {
 <template>
   <gl-table :items="corpuses" :fields="$options.fields" show-empty>
     <template #empty>
-      {{ $options.i18n.emptyTable }}
+      {{ s__('CorpusManagement|Currently, there are no uploaded or generated corpuses.') }}
     </template>
 
     <template #cell(name)="{ item }">

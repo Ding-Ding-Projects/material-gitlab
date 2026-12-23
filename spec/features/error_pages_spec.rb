@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Error Pages', :js, :with_current_organization, feature_category: :observability do
+RSpec.describe 'Error Pages', :js, :with_current_organization, feature_category: :navigation do
   let(:user) { create(:user, organization: current_organization) }
   let(:project) { create(:project, :public) }
 

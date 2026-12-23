@@ -85,6 +85,46 @@ RSpec.describe Security::Policies::ProjectTransferWorker, :sidekiq_inline, featu
       end
     end
 
+    context 'when project has a pipeline execution schedule policy inherited from the group it was transferred from' do
+      let_it_be(:policy_config) do
+        create(:security_orchestration_policy_configuration, project: nil, namespace: old_namespace)
+      end
+
+      let_it_be(:security_policy) do
+        create(:security_policy, :pipeline_execution_schedule_policy,
+          security_orchestration_policy_configuration: policy_config, linked_projects: [project])
+      end
+
+      let_it_be(:schedule) do
+        create(:security_pipeline_execution_project_schedule, project: project, security_policy: security_policy)
+      end
+
+      it 'deletes the pipeline execution project schedule so it cannot run after the transfer' do
+        expect { perform_worker }
+          .to change { Security::PipelineExecutionProjectSchedule.for_project(project).count }.from(1).to(0)
+      end
+    end
+
+    context 'when project has a scan execution schedule policy inherited from the group it was transferred from' do
+      let_it_be(:policy_config) do
+        create(:security_orchestration_policy_configuration, project: nil, namespace: old_namespace)
+      end
+
+      let_it_be(:security_policy) do
+        create(:security_policy, :scan_execution_policy,
+          security_orchestration_policy_configuration: policy_config, linked_projects: [project])
+      end
+
+      let_it_be(:schedule) do
+        create(:security_scan_execution_project_schedule, project: project, security_policy: security_policy)
+      end
+
+      it 'deletes the scan execution project schedule so it cannot run after the transfer' do
+        expect { perform_worker }
+          .to change { Security::ScanExecutionProjectSchedule.for_project(project).count }.from(1).to(0)
+      end
+    end
+
     context 'when project has inherited security orchestration policies' do
       let_it_be_with_reload(:group) { create(:group) }
       let_it_be_with_reload(:new_namespace) { create(:group, parent: group) }
@@ -161,6 +201,77 @@ RSpec.describe Security::Policies::ProjectTransferWorker, :sidekiq_inline, featu
         end
 
         perform_worker
+      end
+
+      context 'when a deletion pass fails midway' do
+        let_it_be(:linked_approval_rule) do
+          create(:approval_project_rule, :scan_finding, :requires_approval, project: project,
+            security_orchestration_policy_configuration: sub_group_configuration,
+            scan_result_policy_read: scan_result_policy_read)
+        end
+
+        # Only the configuration owning the read fails; the other one must still be processed normally.
+        # allow_next_found_instance_of hooks ActiveRecord allocate, so it also covers records loaded via where/or.
+        def fail_pass(pass)
+          allow_next_found_instance_of(Security::OrchestrationPolicyConfiguration) do |configuration|
+            allow(configuration).to receive(pass).and_wrap_original do |original, *args|
+              raise 'boom' if configuration.id == sub_group_configuration.id
+
+              original.call(*args)
+            end
+          end
+        end
+
+        it 'keeps the approval rule while its scan_result_policy_read exists', :aggregate_failures do
+          fail_pass(:delete_scan_result_policy_reads_for_project)
+
+          expect { perform_worker }.to raise_error('boom')
+
+          expect(ApprovalProjectRule.exists?(linked_approval_rule.id)).to be(true)
+          expect(Security::ScanResultPolicyRead.exists?(scan_result_policy_read.id)).to be(true)
+        end
+
+        it 'deletes the approval rule together with its scan_result_policy_read', :aggregate_failures do
+          fail_pass(:delete_scan_finding_rules_for_project)
+
+          expect { perform_worker }.to raise_error('boom')
+
+          expect(ApprovalProjectRule.exists?(linked_approval_rule.id)).to be(false)
+          expect(Security::ScanResultPolicyRead.exists?(scan_result_policy_read.id)).to be(false)
+        end
+      end
+    end
+
+    context 'when project has approval rules from a configuration outside both namespace hierarchies' do
+      let_it_be(:unrelated_configuration) do
+        create(:security_orchestration_policy_configuration, project: nil, namespace: create(:group))
+      end
+
+      let_it_be(:scan_result_policy_read) do
+        create(:scan_result_policy_read, security_orchestration_policy_configuration: unrelated_configuration,
+          project: project)
+      end
+
+      let_it_be(:approval_rule) do
+        create(:approval_project_rule, :any_merge_request, :requires_approval, project: project,
+          security_orchestration_policy_configuration: unrelated_configuration,
+          scan_result_policy_read: scan_result_policy_read)
+      end
+
+      it 'deletes them' do
+        expect { perform_worker }
+          .to change { project.approval_rules.count }.from(1).to(0)
+          .and change { project.scan_result_policy_reads.count }.from(1).to(0)
+      end
+
+      context 'when the old namespace no longer exists' do
+        subject(:perform_worker) do
+          described_class.new.perform(project.id, current_user.id, non_existing_record_id, new_namespace.id)
+        end
+
+        it 'deletes them' do
+          expect { perform_worker }.to change { project.approval_rules.count }.from(1).to(0)
+        end
       end
     end
 

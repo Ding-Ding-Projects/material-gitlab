@@ -25,20 +25,21 @@ describe('HealthStatusDropdown component', () => {
   };
 
   describe('dropdown text', () => {
-    it.each`
+    describe.each`
       healthStatus                     | dropdownText
       ${HEALTH_STATUS_ON_TRACK}        | ${healthStatusTextMap[HEALTH_STATUS_ON_TRACK]}
       ${HEALTH_STATUS_NEEDS_ATTENTION} | ${healthStatusTextMap[HEALTH_STATUS_NEEDS_ATTENTION]}
       ${HEALTH_STATUS_AT_RISK}         | ${healthStatusTextMap[HEALTH_STATUS_AT_RISK]}
       ${null}                          | ${HEALTH_STATUS_I18N_NO_STATUS}
-    `(
-      'renders "$dropdownText" when health status = "$healthStatus"',
-      ({ healthStatus, dropdownText }) => {
+    `('when health status = "$healthStatus"', ({ healthStatus, dropdownText }) => {
+      beforeEach(() => {
         mountComponent({ healthStatus });
+      });
 
+      it(`renders "${dropdownText}"`, () => {
         expect(findDropdown().props('toggleText')).toBe(dropdownText);
-      },
-    );
+      });
+    });
   });
 
   describe('when dropdown item is clicked', () => {

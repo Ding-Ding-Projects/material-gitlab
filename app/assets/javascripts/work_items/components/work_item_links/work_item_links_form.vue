@@ -1,9 +1,9 @@
 <script>
 import { GlFormGroup, GlForm, GlButton, GlFormInput, GlFormCheckbox, GlTooltip } from '@gitlab/ui';
 import { __, s__, sprintf } from '~/locale';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import WorkItemTokenInput from '../shared/work_item_token_input.vue';
 import { addHierarchyChild, addHierarchyChildren } from '../../graphql/cache_utils';
+import { lowercaseWorkItemType } from '../../utils';
 import namespaceWorkItemTypesQuery from '../../graphql/namespace_work_item_types.query.graphql';
 import workItemHierarchyAddChildrenMutation from '../../graphql/work_item_hierarchy_add_children.mutation.graphql';
 import createWorkItemMutation from '../../graphql/create_work_item.mutation.graphql';
@@ -31,7 +31,6 @@ export default {
     WorkItemProjectsListbox,
     WorkItemGroupsListbox,
   },
-  mixins: [glFeatureFlagsMixin()],
   inject: {
     projectNamespaceFullPath: {
       default: '',
@@ -113,6 +112,7 @@ export default {
       workItemTypes: [],
       workItemsToAdd: [],
       error: null,
+      selectionError: null,
       isInputValid: true,
       search: '',
       selectedProjectFullPath: this.isGroup ? null : this.fullPath,
@@ -180,16 +180,16 @@ export default {
     addOrCreateButtonLabel() {
       if (this.isCreateForm) {
         return sprintf(s__('WorkItem|Create %{workItemType}'), {
-          workItemType: this.childrenType.name,
+          workItemType: lowercaseWorkItemType(this.childrenType.name),
         });
       }
       if (this.workItemsToAdd.length > 1) {
         return sprintf(s__('WorkItem|Add %{workItemType}s'), {
-          workItemType: this.childrenType.name,
+          workItemType: lowercaseWorkItemType(this.childrenType.name),
         });
       }
       return sprintf(s__('WorkItem|Add %{workItemType}'), {
-        workItemType: this.childrenType.name,
+        workItemType: lowercaseWorkItemType(this.childrenType.name),
       });
     },
     confidentialityCheckboxLabel() {
@@ -206,8 +206,8 @@ export default {
           'WorkItem|A non-confidential %{workItemType} cannot be assigned to a confidential parent %{parentWorkItemType}.',
         ),
         {
-          workItemType: this.childrenType.name,
-          parentWorkItemType: this.parentWorkItemType,
+          workItemType: lowercaseWorkItemType(this.childrenType.name),
+          parentWorkItemType: lowercaseWorkItemType(this.parentWorkItemType),
         },
       );
     },
@@ -275,6 +275,7 @@ export default {
   },
   watch: {
     workItemsToAdd() {
+      this.selectionError = null;
       this.unsetError();
     },
     workItemChildIsEpic: {
@@ -300,6 +301,8 @@ export default {
       if (!value) this.$refs.wiTitleInput?.$el?.focus();
     },
     addChild() {
+      const selectedItems = this.workItemsToAdd;
+      this.selectionError = null;
       this.markFormSubmitInProgress(true);
       this.$apollo
         .mutate({
@@ -307,9 +310,8 @@ export default {
           variables: {
             input: {
               id: this.issuableGid,
-              childrenIds: this.workItemsToAdd.map((wi) => wi.id),
+              childrenIds: selectedItems.map((wi) => wi.id),
             },
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
           },
           update: (
             cache,
@@ -329,15 +331,20 @@ export default {
           // Marking submitInProgress cannot be in finally block
           // as the form may get close before the event is emitted
           this.markFormSubmitInProgress(false);
-          if (data.workItemUpdate?.errors?.length) {
-            [this.error] = data.workItemUpdate.errors;
+          if (data.workItemHierarchyAddChildrenItems?.errors?.length) {
+            if (selectedItems === this.workItemsToAdd) {
+              this.unsetError();
+              [this.selectionError] = data.workItemHierarchyAddChildrenItems.errors;
+            }
           } else {
             this.unsetError();
             this.workItemsToAdd = [];
           }
         })
         .catch(() => {
-          this.error = this.$options.i18n.addChildErrorMessage;
+          this.error = s__(
+            'WorkItem|Something went wrong when trying to add a child item. Please try again.',
+          );
           this.isInputValid = false;
           this.markFormSubmitInProgress(false);
         })
@@ -355,7 +362,6 @@ export default {
           mutation: createWorkItemMutation,
           variables: {
             input: this.workItemInput,
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
           },
           update: (cache, { data }) =>
             addHierarchyChild({
@@ -376,7 +382,9 @@ export default {
           }
         })
         .catch(() => {
-          this.error = this.$options.i18n.createChildErrorMessage;
+          this.error = s__(
+            'WorkItem|Something went wrong when trying to create a child item. Please try again.',
+          );
           this.isInputValid = false;
           this.markFormSubmitInProgress(false);
         })
@@ -394,21 +402,6 @@ export default {
       return widgetDefinitions.indexOf(widgetType) !== -1;
     },
   },
-  i18n: {
-    titleInputLabel: __('Title'),
-    projectInputLabel: __('Project'),
-    groupInputLabel: __('Group'),
-    addChildErrorMessage: s__(
-      'WorkItem|Something went wrong when trying to add a child item. Please try again.',
-    ),
-    createChildErrorMessage: s__(
-      'WorkItem|Something went wrong when trying to create a child item. Please try again.',
-    ),
-    titleInputPlaceholder: s__('WorkItem|Add a title'),
-    projectInputPlaceholder: s__('WorkItem|Select a project'),
-    groupInputPlaceholder: s__('WorkItem|Select a group'),
-    titleInputValidationMessage: __('Maximum of 255 characters'),
-  },
 };
 </script>
 
@@ -418,8 +411,8 @@ export default {
       <div class="gl-flex gl-gap-x-3">
         <gl-form-group
           class="gl-w-full"
-          :label="$options.i18n.titleInputLabel"
-          :description="$options.i18n.titleInputValidationMessage"
+          :label="__('Title')"
+          :description="__('Maximum of 255 characters')"
           :invalid-feedback="error"
           :state="isInputValid"
           data-testid="work-items-create-form-group"
@@ -427,19 +420,14 @@ export default {
           <gl-form-input
             ref="wiTitleInput"
             v-model="search"
-            :placeholder="$options.i18n.titleInputPlaceholder"
+            :placeholder="s__('WorkItem|Add a title')"
             :state="isInputValid"
             maxlength="255"
             class="gl-mb-3"
             autofocus
           />
         </gl-form-group>
-        <gl-form-group
-          v-if="!workItemChildIsEpic"
-          class="gl-w-full"
-          :label="$options.i18n.projectInputLabel"
-          :description="$options.i18n.projectValidationMessage"
-        >
+        <gl-form-group v-if="!workItemChildIsEpic" class="gl-w-full" :label="__('Project')">
           <work-item-projects-listbox
             v-model="selectedProjectFullPath"
             class="gl-w-full"
@@ -449,12 +437,7 @@ export default {
             :project-namespace-full-path="projectNamespaceFullPath"
           />
         </gl-form-group>
-        <gl-form-group
-          v-else
-          class="gl-w-full"
-          :label="$options.i18n.groupInputLabel"
-          :description="$options.i18n.groupValidationMessage"
-        >
+        <gl-form-group v-else class="gl-w-full" :label="__('Group')">
           <work-item-groups-listbox
             v-model="selectedGroupFullPath"
             class="gl-w-full"
@@ -488,11 +471,12 @@ export default {
         :children-type="childrenType"
         :children-ids="childrenIds"
         :are-work-items-to-add-valid="areWorkItemsToAddValid"
+        :selection-error="selectionError"
         :full-path="fullPath"
       />
       <div
         v-if="showWorkItemsToAddInvalidMessage"
-        class="gl-text-danger"
+        class="gl-mt-3 gl-text-danger"
         data-testid="work-items-invalid"
       >
         {{ workItemsToAddInvalidMessage }}
@@ -502,7 +486,7 @@ export default {
       </div>
       <div
         v-if="!areWorkItemsToAddWithinLimit"
-        class="gl-mb-2 gl-text-danger"
+        class="gl-mb-2 gl-mt-3 gl-text-danger"
         data-testid="work-items-limit-error"
       >
         {{ s__('WorkItem|Only 10 items can be added at a time.') }}

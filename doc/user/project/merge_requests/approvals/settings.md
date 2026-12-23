@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Repository Services
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Define approval rules and limits in GitLab with merge request approval settings. Options include preventing author approval, requiring re-authentication, and removing approvals on new commits.
 title: Merge request approval settings
 ---
@@ -87,9 +87,12 @@ this setting, unless you configure one of these options:
 
 ## Prevent approvals by users who add commits
 
-By default, users who commit to a merge request (the committers) can still approve it. To prevent
-committers in your project (or your instance) from approving merge requests that are partially
-their own:
+By default, the Git author and Git committer of each commit can approve a merge request.
+With **Prevent approvals by users who add commits**, GitLab excludes both identities from approval.
+These identities usually match. When one person applies another person's work, GitLab excludes
+both people.
+
+To prevent these users in your project or instance from approving merge requests:
 
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **Settings** > **Merge requests**.
@@ -106,10 +109,8 @@ if the merge request affects files they own.
 For more information, see the [official Git documentation](https://git-scm.com/book/en/v2/Git-Basics-Viewing-the-Commit-History).
 
 > [!warning]
-> If a merge request is rebased by someone other than the user who originally committed the changes,
-> the commit history is rewritten with a new committer. This might enable users who
-> previously committed changes in a merge request to now approve changes in it, as they are
-> no longer a committer.
+> A rebase changes the Git committer but preserves the Git author.
+> GitLab excludes the original author and the user who rebases the merge request from approval.
 >
 > See also [approving after rebase](../../../../topics/git/git_rebase.md#approving-after-rebase)
 
@@ -136,6 +137,8 @@ When you change this field, it can affect all open merge requests depending on t
 
 - If users could edit approval rules previously, and you disable this behavior,
   GitLab updates all open merge requests to enforce the approval rules.
+  GitLab does not delete rules already stored on a merge request, so the API can still list rules that no longer apply.
+  For more information, see [approval rules for a merge request](../../../../api/merge_request_approvals.md#approval-rules-for-a-merge-request).
 - If users could not edit approval rules previously, and you enable approval rule
   editing, open merge requests remain unchanged. This preserves any changes already
   made to approval rules in those merge requests.
@@ -150,10 +153,6 @@ When you change this field, it can affect all open merge requests depending on t
 - Feature flag removed in GitLab 18.3
 
 {{< /history >}}
-
-> [!flag]
-> On GitLab Self-Managed, by default requiring re-authentication by using SAML authentication is available. To hide the feature, an administrator can
-> [disable the feature flag](../../../../administration/feature_flags/_index.md) named `ff_require_saml_auth_to_approve`. On GitLab.com and GitLab Dedicated, this feature is available.
 
 You can force potential approvers to first authenticate with SAML or a password.
 This permission enables an electronic signature for approvals, such as the one defined by

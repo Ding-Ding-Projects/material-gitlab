@@ -7,6 +7,7 @@ RSpec.describe HooksHelper, feature_category: :integrations do
   let(:project_hook) { build_stubbed(:project_hook, project: project) }
   let(:service_hook) { build_stubbed(:service_hook, integration: build_stubbed(:drone_ci_integration)) }
   let(:system_hook) { build_stubbed(:system_hook) }
+  let(:organization) { build_stubbed(:organization) }
 
   let(:expected_triggers) do
     triggers = project_hook.class.triggers.values.index_with do |event_type|
@@ -169,6 +170,21 @@ RSpec.describe HooksHelper, feature_category: :integrations do
         }
       ])
     end
+
+    context 'with an organization' do
+      it 'returns organization admin test items for a system hook' do
+        expect(helper.webhook_test_items(system_hook, triggers, organization: organization)).to eq([
+          {
+            href: test_organization_admin_settings_hook_path(organization, system_hook, trigger: triggers[0]),
+            text: 'Push events'
+          },
+          {
+            href: test_organization_admin_settings_hook_path(organization, system_hook, trigger: triggers[1]),
+            text: 'Comments'
+          }
+        ])
+      end
+    end
   end
 
   describe '#test_hook_path' do
@@ -182,6 +198,52 @@ RSpec.describe HooksHelper, feature_category: :integrations do
     it 'returns admin namespaced link' do
       expect(helper.test_hook_path(system_hook, trigger))
         .to eq(test_admin_hook_path(system_hook, trigger: trigger))
+    end
+
+    context 'with an organization' do
+      it 'returns organization admin namespaced link for a system hook' do
+        expect(helper.test_hook_path(system_hook, trigger, organization: organization))
+          .to eq(test_organization_admin_settings_hook_path(organization, system_hook, trigger: trigger))
+      end
+
+      it 'returns project namespaced link for a project hook' do
+        expect(helper.test_hook_path(project_hook, trigger, organization: organization))
+          .to eq(test_project_hook_path(project, project_hook, trigger: trigger))
+      end
+    end
+  end
+
+  describe '#edit_hook_path' do
+    it 'returns project namespaced link' do
+      expect(helper.edit_hook_path(project_hook)).to eq(edit_project_hook_path(project, project_hook))
+    end
+
+    it 'returns admin namespaced link' do
+      expect(helper.edit_hook_path(system_hook)).to eq(edit_admin_hook_path(system_hook))
+    end
+
+    context 'with an organization' do
+      it 'returns organization admin namespaced link for a system hook' do
+        expect(helper.edit_hook_path(system_hook, organization: organization))
+          .to eq(edit_organization_admin_settings_hook_path(organization, system_hook))
+      end
+    end
+  end
+
+  describe '#destroy_hook_path' do
+    it 'returns project namespaced link' do
+      expect(helper.destroy_hook_path(project_hook)).to eq(project_hook_path(project, project_hook))
+    end
+
+    it 'returns admin namespaced link' do
+      expect(helper.destroy_hook_path(system_hook)).to eq(admin_hook_path(system_hook))
+    end
+
+    context 'with an organization' do
+      it 'returns organization admin namespaced link for a system hook' do
+        expect(helper.destroy_hook_path(system_hook, organization: organization))
+          .to eq(organization_admin_settings_hook_path(organization, system_hook))
+      end
     end
   end
 
@@ -211,6 +273,26 @@ RSpec.describe HooksHelper, feature_category: :integrations do
         expect(helper.hook_log_path(system_hook, web_hook_log))
           .to eq(admin_hook_hook_log_path(system_hook, web_hook_log))
       end
+
+      context 'with an organization' do
+        it 'returns organization admin namespaced link' do
+          expect(helper.hook_log_path(system_hook, web_hook_log, organization: organization))
+            .to eq(organization_admin_settings_hook_hook_log_path(organization, system_hook, web_hook_log))
+        end
+      end
+    end
+  end
+
+  describe '#delivery_logging_help_path' do
+    it 'returns the webhooks documentation for a project hook' do
+      expect(helper.delivery_logging_help_path(project_hook)).to eq(
+        help_page_path('user/project/integrations/webhooks.md', anchor: 'turn-delivery-logs-on-or-off-for-a-webhook')
+      )
+    end
+
+    it 'returns the system hooks documentation for a system hook' do
+      expect(helper.delivery_logging_help_path(system_hook))
+        .to eq(help_page_path('administration/system_hooks.md', anchor: 'delivery-logging'))
     end
   end
 end

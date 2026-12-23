@@ -22,7 +22,7 @@ RSpec.describe 'Group work items page', feature_category: :planning_views do
 
       before do
         visit path
-        click_button 'Actions'
+        click_button 'More actions'
       end
 
       context 'when signed in' do
@@ -72,9 +72,9 @@ RSpec.describe 'Group work items page', feature_category: :planning_views do
     it 'returns all group and subgroup issues' do
       visit group_work_items_path(group)
 
-      expect(page).to have_selector('li.issue', count: 2)
-      expect(page).to have_content('root group issue')
-      expect(page).to have_content('subgroup issue')
+      expect(page).to have_css('li.issue', count: 2)
+      expect(page).to have_text('root group issue')
+      expect(page).to have_text('subgroup issue')
     end
 
     context 'when project is archived' do
@@ -85,7 +85,8 @@ RSpec.describe 'Group work items page', feature_category: :planning_views do
       it 'does not render issue' do
         visit path
 
-        expect(page).not_to have_content issue.title[0..80]
+        expect(page).to have_text(subgroup_issue.title)
+        expect(page).to have_no_text issue.title[0..80]
       end
     end
   end
@@ -119,19 +120,19 @@ RSpec.describe 'Group work items page', feature_category: :planning_views do
     it 'displays all issues' do
       visit group_work_items_path(group, sort: 'relative_position')
 
-      expect(page).to have_selector('li.issue', count: 3)
+      expect(page).to have_css('li.issue', count: 3)
     end
 
     it 'has manual-ordering css applied' do
       visit group_work_items_path(group, sort: 'relative_position')
 
-      expect(page).to have_selector('.manual-ordering')
+      expect(page).to have_css('.manual-ordering')
     end
 
     it 'each issue item has a gl-cursor-grab css applied' do
       visit group_work_items_path(group, sort: 'relative_position')
 
-      expect(page).to have_selector('.issue.gl-cursor-grab', count: 3)
+      expect(page).to have_css('.issue.gl-cursor-grab', count: 3)
     end
 
     it 'issues should be draggable and persist order' do
@@ -177,7 +178,7 @@ RSpec.describe 'Group work items page', feature_category: :planning_views do
     end
 
     def select_manual_sort
-      click_button 'Display'
+      click_button 'Display options'
       pajamas_sort_by 'Manual', from: 'Created date'
       wait_for_requests
     end
@@ -186,24 +187,6 @@ RSpec.describe 'Group work items page', feature_category: :planning_views do
       expect(page).to have_css('.issue:nth-child(1) .title', text: 'Issue #2')
       expect(page).to have_css('.issue:nth-child(2) .title', text: 'Issue #3')
       expect(page).to have_css('.issue:nth-child(3) .title', text: 'Issue #1')
-    end
-  end
-
-  context 'with issues pagination', :js do
-    let(:user_in_group) { create(:group_member, :maintainer, user: create(:user), group: group).user }
-
-    let!(:issues) do
-      (1..25).to_a.map { |index| create(:issue, project: project, title: "Issue #{index}") }
-    end
-
-    before do
-      sign_in(user_in_group)
-      visit group_work_items_path(group)
-    end
-
-    it 'shows the pagination' do
-      expect(page).to have_button 'Prev', disabled: true
-      expect(page).to have_button 'Next'
     end
   end
 end

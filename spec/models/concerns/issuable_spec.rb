@@ -19,7 +19,7 @@ RSpec.describe Issuable, feature_category: :team_planning do
     it { is_expected.to have_many(:todos) }
     it { is_expected.to have_many(:labels) }
 
-    context 'Notes' do
+    context 'for Notes' do
       let!(:note) { create(:note, noteable: issue, project: issue.project) }
       let(:scoped_issue) { Issue.includes(notes: :author).find(issue.id) }
 
@@ -71,7 +71,7 @@ RSpec.describe Issuable, feature_category: :team_planning do
   end
 
   describe "Validation" do
-    context 'general validations' do
+    context 'for general validations' do
       subject { build(:issue) }
 
       before do
@@ -97,7 +97,7 @@ RSpec.describe Issuable, feature_category: :team_planning do
       let_it_be(:assignee_2) { create(:user) }
       let_it_be(:assignee_3) { create(:user) }
 
-      subject { create(:merge_request) }
+      subject(:new_merge_request) { create(:merge_request) }
 
       before do
         stub_const("Issuable::MAX_NUMBER_OF_ASSIGNEES_OR_REVIEWERS", 2)
@@ -105,7 +105,7 @@ RSpec.describe Issuable, feature_category: :team_planning do
 
       it 'does not exceed the assignee limit' do
         expect do
-          subject.update!(assignees: [assignee_1, assignee_2, assignee_3])
+          new_merge_request.update!(assignees: [assignee_1, assignee_2, assignee_3])
         end.to raise_error(ActiveRecord::RecordInvalid)
       end
     end
@@ -154,7 +154,9 @@ RSpec.describe Issuable, feature_category: :team_planning do
 
   describe 'author_name' do
     it 'is delegated to author' do
-      expect(issue.author_name).to eq issue.author.name
+      stubbed_issue = build_stubbed(:issue)
+
+      expect(stubbed_issue.author_name).to eq stubbed_issue.author.name
     end
 
     it 'returns nil when author is nil' do
@@ -213,9 +215,7 @@ RSpec.describe Issuable, feature_category: :team_planning do
 
   describe '.participant_includes' do
     it 'returns participant associations' do
-      expect(issuable_class.participant_includes).to contain_exactly(
-        :assignees, :author, :award_emoji, { notes_with_possible_mentions: [:author, :award_emoji] }
-      )
+      expect(issuable_class.participant_includes).to contain_exactly(:assignees, :author, :award_emoji)
     end
   end
 
@@ -404,7 +404,7 @@ RSpec.describe Issuable, feature_category: :team_planning do
   describe "#sort_by_attribute" do
     let_it_be(:project) { create(:project) }
 
-    context "by milestone due date" do
+    context "when sorting by milestone due date" do
       # Correct order is:
       # Issues/MRs with milestones ordered by date
       # Issues/MRs with milestones without dates
@@ -443,7 +443,7 @@ RSpec.describe Issuable, feature_category: :team_planning do
       end
     end
 
-    context 'by title' do
+    context 'when sorting by title' do
       let_it_be(:project) { create(:project) }
       let_it_be(:issue1) { create(:issue, project: project, title: 'foo') }
       let_it_be(:issue2) { create(:issue, project: project, title: 'bar') }
@@ -465,44 +465,44 @@ RSpec.describe Issuable, feature_category: :team_planning do
   describe '#subscribed?' do
     let(:project) { issue.project }
 
-    context 'user is not a participant in the issue' do
+    context 'when user is not a participant in the issue' do
       before do
         allow(issue).to receive(:participants).with(user).and_return([])
       end
 
-      it 'returns false when no subcription exists' do
+      it 'returns false when no subscription exists' do
         expect(issue.subscribed?(user, project)).to be_falsey
       end
 
-      it 'returns true when a subcription exists and subscribed is true' do
+      it 'returns true when a subscription exists and subscribed is true' do
         issue.subscriptions.create!(user: user, project: project, subscribed: true)
 
         expect(issue.subscribed?(user, project)).to be_truthy
       end
 
-      it 'returns false when a subcription exists and subscribed is false' do
+      it 'returns false when a subscription exists and subscribed is false' do
         issue.subscriptions.create!(user: user, project: project, subscribed: false)
 
         expect(issue.subscribed?(user, project)).to be_falsey
       end
     end
 
-    context 'user is a participant in the issue' do
+    context 'when user is a participant in the issue' do
       before do
         allow(issue).to receive(:participant?).with(user).and_return(true)
       end
 
-      it 'returns false when no subcription exists' do
+      it 'returns false when no subscription exists' do
         expect(issue.subscribed?(user, project)).to be_truthy
       end
 
-      it 'returns true when a subcription exists and subscribed is true' do
+      it 'returns true when a subscription exists and subscribed is true' do
         issue.subscriptions.create!(user: user, project: project, subscribed: true)
 
         expect(issue.subscribed?(user, project)).to be_truthy
       end
 
-      it 'returns false when a subcription exists and subscribed is false' do
+      it 'returns false when a subscription exists and subscribed is false' do
         issue.subscriptions.create!(user: user, project: project, subscribed: false)
 
         expect(issue.subscribed?(user, project)).to be_falsey
@@ -511,6 +511,8 @@ RSpec.describe Issuable, feature_category: :team_planning do
   end
 
   describe '#time_estimate=' do
+    let(:issue) { build_stubbed(:issue) }
+
     it 'coerces the value below Gitlab::Database::MAX_INT_VALUE' do
       expect { issue.time_estimate = 100 }.to change { issue.time_estimate }.to(100)
       expect { issue.time_estimate = Gitlab::Database::MAX_INT_VALUE + 100 }.to change { issue.time_estimate }.to(Gitlab::Database::MAX_INT_VALUE)
@@ -550,7 +552,7 @@ RSpec.describe Issuable, feature_category: :team_planning do
       end
     end
 
-    context 'labels are updated' do
+    context 'when labels are updated' do
       let(:labels) { create_list(:label, 2) }
 
       before do
@@ -572,7 +574,7 @@ RSpec.describe Issuable, feature_category: :team_planning do
       end
     end
 
-    context 'total_time_spent is updated' do
+    context 'when total_time_spent is updated' do
       before do
         issue.spend_time(duration: 2, user_id: user.id, spent_at: Time.current)
         issue.save!
@@ -593,7 +595,7 @@ RSpec.describe Issuable, feature_category: :team_planning do
       end
     end
 
-    context 'issue is assigned' do
+    context 'when issue is assigned' do
       let(:user2) { create(:user) }
 
       before do
@@ -602,21 +604,20 @@ RSpec.describe Issuable, feature_category: :team_planning do
           .to receive(:new).with(issue).and_return(builder)
       end
 
-      it 'delegates to Gitlab::DataBuilder::Issuable#build',
-        quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/16826' do
+      it 'delegates to Gitlab::DataBuilder::Issuable#build' do
         expect(builder).to receive(:build).with(
           user: user,
           action: 'update',
           actioned_at: nil,
           changes: hash_including(
-            'assignees' => [[user.hook_attrs], [user.hook_attrs, user2.hook_attrs]]
+            'assignees' => match([[user.hook_attrs], contain_exactly(user.hook_attrs, user2.hook_attrs)])
           ))
 
         issue.to_hook_data(user, old_associations: { assignees: [user] }, action: 'update')
       end
     end
 
-    context 'merge_request is assigned' do
+    context 'when merge_request is assigned' do
       let(:merge_request) { create(:merge_request) }
       let(:user2) { create(:user) }
 
@@ -633,14 +634,14 @@ RSpec.describe Issuable, feature_category: :team_planning do
           action: 'update',
           actioned_at: nil,
           changes: hash_including(
-            'assignees' => [[user.hook_attrs], [user.hook_attrs, user2.hook_attrs]]
+            'assignees' => match([[user.hook_attrs], contain_exactly(user.hook_attrs, user2.hook_attrs)])
           ))
 
         merge_request.to_hook_data(user, old_associations: { assignees: [user] }, action: 'update')
       end
     end
 
-    context 'merge_request update reviewers' do
+    context 'when merge_request update reviewers' do
       let(:merge_request) { create(:merge_request) }
       let(:user2) { create(:user) }
 
@@ -670,7 +671,7 @@ RSpec.describe Issuable, feature_category: :team_planning do
       end
     end
 
-    context 'merge_request re-request reviewer' do
+    context 'when merge_request re-request reviewer' do
       let(:merge_request) { create(:merge_request) }
       let(:reviewer) { create(:user) }
 
@@ -705,7 +706,7 @@ RSpec.describe Issuable, feature_category: :team_planning do
       end
     end
 
-    context 'merge_request with reviewers updates title' do
+    context 'when merge_request with reviewers updates title' do
       let(:merge_request) { create(:merge_request, reviewers: [user]) }
 
       before do
@@ -737,7 +738,41 @@ RSpec.describe Issuable, feature_category: :team_planning do
       end
     end
 
-    context 'incident severity is updated' do
+    context 'when a merge request with reviewers has old_associations without reviewers_hook_attrs' do
+      let(:merge_request) { create(:merge_request, reviewers: [user]) }
+
+      before do
+        expect(Gitlab::DataBuilder::Issuable)
+          .to receive(:new).with(merge_request).and_return(builder)
+      end
+
+      shared_examples 'does not report a reviewer change' do
+        it 'excludes reviewers from the changes' do
+          expect(builder).to receive(:build).with(
+            user: user,
+            action: 'update',
+            actioned_at: nil,
+            changes: hash_excluding('reviewers')
+          )
+
+          merge_request.to_hook_data(user, old_associations: old_associations, action: 'update')
+        end
+      end
+
+      context 'when assignees change' do
+        let(:old_associations) { { assignees: [] } }
+
+        it_behaves_like 'does not report a reviewer change'
+      end
+
+      context 'when time is spent' do
+        let(:old_associations) { { total_time_spent: 0 } }
+
+        it_behaves_like 'does not report a reviewer change'
+      end
+    end
+
+    context 'when incident severity is updated' do
       let(:issue) { create(:incident) }
 
       before do
@@ -759,7 +794,7 @@ RSpec.describe Issuable, feature_category: :team_planning do
       end
     end
 
-    context 'escalation status is updated' do
+    context 'when escalation status is updated' do
       let(:issue) { create(:incident, :with_escalation_status) }
       let(:acknowledged) { IncidentManagement::IssuableEscalationStatus::STATUSES[:acknowledged] }
 
@@ -782,7 +817,7 @@ RSpec.describe Issuable, feature_category: :team_planning do
       end
     end
 
-    context 'merge_request saved twice' do
+    context 'when merge_request saved twice' do
       let(:merge_request) do
         create(:merge_request, :unchanged, target_branch: "initial-branch", title: "initial title")
       end
@@ -809,7 +844,7 @@ RSpec.describe Issuable, feature_category: :team_planning do
     end
 
     context 'when actioned_at is provided' do
-      let(:merge_request) { create(:merge_request) }
+      let(:merge_request) { build_stubbed(:merge_request) }
       let(:actioned_at) { Time.current }
 
       before do
@@ -1033,7 +1068,7 @@ RSpec.describe Issuable, feature_category: :team_planning do
       issue.save!
     end
 
-    context 'adding time' do
+    context 'when adding time' do
       it 'updates the total time spent' do
         spend_time(1800)
 
@@ -1055,7 +1090,7 @@ RSpec.describe Issuable, feature_category: :team_planning do
       end
     end
 
-    context 'subtracting time' do
+    context 'when subtracting time' do
       before do
         spend_time(1800)
       end
@@ -1087,7 +1122,7 @@ RSpec.describe Issuable, feature_category: :team_planning do
   end
 
   describe '#notes_with_associations' do
-    let!(:note) { create(:note, noteable: issue, project: issue.project) }
+    let(:issue) { build_stubbed(:issue) }
 
     it 'returns notes with associations' do
       expect(issue.notes_with_associations.includes_values).to contain_exactly(:author, :award_emoji)
@@ -1147,19 +1182,19 @@ RSpec.describe Issuable, feature_category: :team_planning do
   end
 
   describe '#matches_cross_reference_regex?' do
-    context "issue description with long path string" do
+    context "for issue description with long path string" do
       let(:mentionable) { build(:issue, description: "/a" * 50000) }
 
       it_behaves_like 'matches_cross_reference_regex? fails fast'
     end
 
-    context "note with long path string" do
+    context "for note with long path string" do
       let(:mentionable) { build(:note, note: "/a" * 50000) }
 
       it_behaves_like 'matches_cross_reference_regex? fails fast'
     end
 
-    context "note with long path string" do
+    context "for commit with long path string" do
       let_it_be(:project) { create(:project, :public, :small_repo) }
       let(:mentionable) { project.commit }
 
@@ -1248,6 +1283,14 @@ RSpec.describe Issuable, feature_category: :team_planning do
       subject { issuable.supports_confidentiality? }
 
       it { is_expected.to eq(supports_confidentiality) }
+    end
+  end
+
+  describe '#max_number_of_labels' do
+    it 'has no limit when the merge request limit is disabled' do
+      stub_feature_flags(limit_labels_per_merge_request: false)
+
+      expect(build_stubbed(:merge_request).max_number_of_labels).to be_nil
     end
   end
 

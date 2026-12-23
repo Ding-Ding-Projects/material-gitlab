@@ -1,7 +1,7 @@
 ---
 stage: AI Platform
 group: AI Core Infra
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLab과 대형 언어 모델 간의 게이트웨이입니다.
 title: GitLab AI Gateway 설치
 ---
@@ -463,7 +463,9 @@ kubectl wait pod \
   --timeout=300s
 ```
 
+<!-- vale gitlab_docs.Capitalization = NO -->
 Pod가 실행 중이면 IP ingress 및 DNS 레코드를 설정할 수 있습니다.
+<!-- vale gitlab_docs.Capitalization = YES -->
 
 ## 자체 서명 SSL 인증서를 사용하여 GitLab 인스턴스 또는 모델 엔드포인트에 연결 {#connect-to-a-gitlab-instance-or-model-endpoint-with-a-self-signed-ssl-certificate}
 

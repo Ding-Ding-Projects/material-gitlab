@@ -103,7 +103,7 @@ RSpec.describe Gitlab::Blame, feature_category: :source_code_management do
       end
     end
 
-    context 'renamed file' do
+    context 'for a renamed file' do
       let(:path) { 'files/plain_text/renamed' }
       let(:commit) { project.commit('blame-on-renamed') }
 

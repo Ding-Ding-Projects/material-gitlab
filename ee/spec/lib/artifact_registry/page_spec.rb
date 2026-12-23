@@ -27,7 +27,8 @@ RSpec.describe ArtifactRegistry::Page, feature_category: :artifact_registry do
       'Repository' => -> { ArtifactRegistry::Repository.new('name' => 'a-repo') },
       'MavenPackage' => -> { ArtifactRegistry::MavenPackage.new('artifact_id' => 'core') },
       'NpmPackage' => -> { ArtifactRegistry::NpmPackage.new('name' => '@acme/ui') },
-      'Image' => -> { ArtifactRegistry::Image.new('name' => 'api-gateway') }
+      'Image' => -> { ArtifactRegistry::Image.new('name' => 'api-gateway') },
+      'Manifest' => -> { ArtifactRegistry::Manifest.new('digest' => 'sha256:abc') }
     }.each do |row_class, build_row|
       it "carries a #{row_class} row without inspecting it" do
         row = build_row.call
@@ -44,6 +45,18 @@ RSpec.describe ArtifactRegistry::Page, feature_category: :artifact_registry do
       expect(page.nodes).to eq(nodes)
       expect(page.next_cursor).to be_nil
       expect(page.prev_cursor).to be_nil
+    end
+  end
+
+  describe '#permissions' do
+    it 'defaults to nil for a page whose read carries no envelope verdicts' do
+      expect(described_class.new(nodes: nodes).permissions).to be_nil
+    end
+
+    it 'exposes the envelope verdicts the client hands in' do
+      verdicts = ArtifactRegistry::Permissions::Verdicts.absent(scope: :namespace, read: :repositories, slug: 'grp')
+
+      expect(described_class.new(nodes: nodes, permissions: verdicts).permissions).to be(verdicts)
     end
   end
 

@@ -7,6 +7,22 @@ module EE
 
       private
 
+      override :before_organization_destroy
+      def before_organization_destroy
+        super
+
+        delete_workforce_records
+        delete_model_boundaries
+      end
+
+      def delete_workforce_records
+        ::Workforce::Hierarchy.delete_for_tenant(organization: organization)
+      end
+
+      def delete_model_boundaries
+        ::Ai::ModelInstanceBoundary.delete_for_organization(organization)
+      end
+
       override :log_event
       def log_event(organization_path)
         super

@@ -19,8 +19,11 @@ RSpec.describe SecretsManagement::ProjectSecretsManagers::InitializeService, :gi
     -> { create(:project_secrets_manager, project: project) }
   end
 
+  let(:enabled_event) { 'enable_ci_secrets_manager_for_project' }
+  let(:enabled_event_properties) { { project: project, namespace: project.namespace, user: user } }
+
   before do
-    stub_feature_flags(secrets_manager_paid_experience: false)
+    stub_secrets_manager_entitlement
   end
 
   describe '#execute' do

@@ -26,9 +26,13 @@ describe('incident utils', () => {
 
   describe('get event icon', () => {
     it('should display a matching event icon name', () => {
-      ['comment', 'issues', 'label', 'status'].forEach((name) => {
+      ['comment', 'label', 'status'].forEach((name) => {
         expect(getEventIcon(name)).toBe(name);
       });
+    });
+
+    it('should display the work item issue icon for issues events', () => {
+      expect(getEventIcon('issues')).toBe('work-item-issue');
     });
 
     it('should return a default icon name', () => {
@@ -55,18 +59,31 @@ describe('incident utils', () => {
   });
 
   describe('getPreviousEventTags', () => {
-    it('should return an empty array, when passed object contains no tags', () => {
-      const nodes = [];
-      const previousTags = getPreviousEventTags(nodes);
+    describe('when passed object contains no tags', () => {
+      let previousTags;
 
-      expect(previousTags).toHaveLength(0);
+      beforeEach(() => {
+        const nodes = [];
+        previousTags = getPreviousEventTags(nodes);
+      });
+
+      it('should return an empty array', () => {
+        expect(previousTags).toHaveLength(0);
+      });
     });
 
-    it('should return an array of strings, when passed object containing tags', () => {
-      const previousTags = getPreviousEventTags(mockTimelineEventTags.nodes);
-      expect(previousTags).toHaveLength(2);
-      expect(previousTags).toContain(mockTimelineEventTags.nodes[0].name);
-      expect(previousTags).toContain(mockTimelineEventTags.nodes[1].name);
+    describe('when passed object containing tags', () => {
+      let previousTags;
+
+      beforeEach(() => {
+        previousTags = getPreviousEventTags(mockTimelineEventTags.nodes);
+      });
+
+      it('should return an array of strings', () => {
+        expect(previousTags).toHaveLength(2);
+        expect(previousTags).toContain(mockTimelineEventTags.nodes[0].name);
+        expect(previousTags).toContain(mockTimelineEventTags.nodes[1].name);
+      });
     });
   });
 });

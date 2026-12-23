@@ -12,22 +12,30 @@ import { mockHttpTypeDestination } from './mock_data/consolidated_api';
 
 describe('Audit Event Utils', () => {
   describe('getTypeFromEntityType', () => {
-    it('returns the correct type when given a valid entity type', () => {
-      expect(getTypeFromEntityType('User')).toEqual('user');
+    describe('when given a valid entity type', () => {
+      it('returns the correct type', () => {
+        expect(getTypeFromEntityType('User')).toEqual('user');
+      });
     });
 
-    it('returns `undefined` when given an invalid entity type', () => {
-      expect(getTypeFromEntityType('ABCDEF')).toBeUndefined();
+    describe('when given an invalid entity type', () => {
+      it('returns `undefined`', () => {
+        expect(getTypeFromEntityType('ABCDEF')).toBeUndefined();
+      });
     });
   });
 
   describe('getEntityTypeFromType', () => {
-    it('returns the correct entity type when given a valid type', () => {
-      expect(getEntityTypeFromType('member')).toEqual('Author');
+    describe('when given a valid type', () => {
+      it('returns the correct entity type', () => {
+        expect(getEntityTypeFromType('member')).toEqual('Author');
+      });
     });
 
-    it('returns `undefined` when given an invalid type', () => {
-      expect(getTypeFromEntityType('abcdef')).toBeUndefined();
+    describe('when given an invalid type', () => {
+      it('returns `undefined`', () => {
+        expect(getEntityTypeFromType('abcdef')).toBeUndefined();
+      });
     });
   });
 
@@ -85,10 +93,12 @@ describe('Audit Event Utils', () => {
     const header2 = mockExternalDestinationHeader();
     const header3 = mockExternalDestinationHeader();
 
-    it.each([{}, { headers: {} }, { headers: { nodes: [] } }])(
-      'returns an empty array when there are no headers',
+    describe.each([{}, { headers: {} }, { headers: { nodes: [] } }])(
+      'when there are no headers',
       (item) => {
-        expect(mapItemHeadersToFormData(item)).toEqual([]);
+        it('returns an empty array', () => {
+          expect(mapItemHeadersToFormData(item)).toEqual([]);
+        });
       },
     );
 
@@ -111,23 +121,25 @@ describe('Audit Event Utils', () => {
       ]);
     });
 
-    it('applies the settings to each header when given', () => {
-      expect(mapItemHeadersToFormData({ headers: { nodes: [header1, header2] } })).toStrictEqual([
-        {
-          id: header1.id,
-          name: header1.key,
-          value: header1.value,
-          active: false,
-          validationErrors: { name: '' },
-        },
-        {
-          id: header2.id,
-          name: header2.key,
-          value: header2.value,
-          active: false,
-          validationErrors: { name: '' },
-        },
-      ]);
+    describe('when headers are given', () => {
+      it('applies the settings to each header', () => {
+        expect(mapItemHeadersToFormData({ headers: { nodes: [header1, header2] } })).toStrictEqual([
+          {
+            id: header1.id,
+            name: header1.key,
+            value: header1.value,
+            active: false,
+            validationErrors: { name: '' },
+          },
+          {
+            id: header2.id,
+            name: header2.key,
+            value: header2.value,
+            active: false,
+            validationErrors: { name: '' },
+          },
+        ]);
+      });
     });
 
     it('sorts the headers by their ID', () => {
@@ -158,29 +170,37 @@ describe('Audit Event Utils', () => {
       ]);
     });
 
-    it('returns headers when response is from the consolidated api', () => {
-      expect(mapItemHeadersToFormData(mockHttpTypeDestination[0])).toStrictEqual([
-        {
-          id: null,
-          name: 'key1',
-          value: 'test',
-          active: true,
-          validationErrors: { name: '' },
-        },
-      ]);
+    describe('when response is from the consolidated api', () => {
+      it('returns headers', () => {
+        expect(mapItemHeadersToFormData(mockHttpTypeDestination[0])).toStrictEqual([
+          {
+            id: null,
+            name: 'key1',
+            value: 'test',
+            active: true,
+            validationErrors: { name: '' },
+          },
+        ]);
+      });
     });
   });
 
   describe('mapAllMutationErrors', () => {
-    it('returns an empty array when there are no errors', async () => {
-      const mutations = [
-        Promise.resolve(destinationDeleteMutationPopulator()),
-        Promise.resolve(destinationDeleteMutationPopulator()),
-      ];
+    describe('when there are no errors', () => {
+      let mutations;
 
-      await expect(
-        mapAllMutationErrors(mutations, 'externalAuditEventDestinationDestroy'),
-      ).resolves.toStrictEqual([]);
+      beforeEach(() => {
+        mutations = [
+          Promise.resolve(destinationDeleteMutationPopulator()),
+          Promise.resolve(destinationDeleteMutationPopulator()),
+        ];
+      });
+
+      it('returns an empty array', async () => {
+        await expect(
+          mapAllMutationErrors(mutations, 'externalAuditEventDestinationDestroy'),
+        ).resolves.toStrictEqual([]);
+      });
     });
 
     it('throws any rejected errors', async () => {
@@ -222,16 +242,24 @@ describe('Audit Event Utils', () => {
       );
     });
 
-    it('returns an empty namespaceFilters array when the item has none', () => {
-      const itemWithoutNamespaceFilters = { ...mockHttpTypeDestination[0], namespaceFilters: [] };
+    describe('when the item has no namespaceFilters', () => {
+      let itemWithoutNamespaceFilters;
 
-      expect(getFormattedFormItem(itemWithoutNamespaceFilters).namespaceFilters).toEqual([]);
+      beforeEach(() => {
+        itemWithoutNamespaceFilters = { ...mockHttpTypeDestination[0], namespaceFilters: [] };
+      });
+
+      it('returns an empty namespaceFilters array', () => {
+        expect(getFormattedFormItem(itemWithoutNamespaceFilters).namespaceFilters).toEqual([]);
+      });
     });
 
-    it('returns an empty namespaceFilters array when the item omits the field entirely', () => {
-      const { namespaceFilters: _omit, ...itemWithoutKey } = mockHttpTypeDestination[0];
+    describe('when the item omits the field entirely', () => {
+      it('returns an empty namespaceFilters array', () => {
+        const { namespaceFilters: _omit, ...itemWithoutKey } = mockHttpTypeDestination[0];
 
-      expect(getFormattedFormItem(itemWithoutKey).namespaceFilters).toEqual([]);
+        expect(getFormattedFormItem(itemWithoutKey).namespaceFilters).toEqual([]);
+      });
     });
   });
 });

@@ -26,6 +26,7 @@ module Sbom
                   policy_dismissal.components(license_name).include?(component_name)
 
                 uuids_by_dismissal[policy_dismissal.id] << occurrence_map.uuid
+                mark_policy_dismissal_changed(occurrence_map, policy_dismissal)
               end
             end
           end
@@ -42,6 +43,15 @@ module Sbom
         end
 
         private
+
+        def mark_policy_dismissal_changed(occurrence_map, policy_dismissal)
+          # Only a preserved dismissal changes the indexed policy_violations value. An open one is
+          # re-indexed when it is preserved, by Sbom::TrackPolicyDismissalOccurrenceRefsWorker.
+          return unless policy_dismissal.preserved?
+          return if policy_dismissal.license_occurrence_uuids.include?(occurrence_map.uuid)
+
+          occurrence_map.policy_dismissal_changed = true
+        end
 
         def licenses_fetcher
           Sbom::Ingestion::LicensesFetcher.new(project, occurrence_maps)

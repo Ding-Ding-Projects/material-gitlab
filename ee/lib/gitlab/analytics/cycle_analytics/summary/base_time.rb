@@ -30,11 +30,11 @@ module Gitlab
           end
 
           def self.start_event_identifier
-            raise NotImplementedError, "Expected #{self.name} to implement start_event_identifier"
+            raise NotImplementedError, "Expected #{name} to implement start_event_identifier"
           end
 
           def self.end_event_identifier
-            raise NotImplementedError, "Expected #{self.name} to implement end_event_identifier"
+            raise NotImplementedError, "Expected #{name} to implement end_event_identifier"
           end
 
           private
@@ -44,13 +44,13 @@ module Gitlab
             @stage.start_event_identifier = self.class.start_event_identifier
             @stage.end_event_identifier = self.class.end_event_identifier
 
-            if @options[:use_aggregated_data_collector]
-              # Gitlab::Analytics::CycleAnalytics::DistinctStageLoader ensures that we have StageEventHash record
-              # for the subclasses (LeadTime, CycleTime) however, it is an asynchronous process. There can be a short period
-              # of time where the query below returns nil. To handle this, we're pre-setting "None" value.
-              @stage.stage_event_hash_id = ::Analytics::CycleAnalytics::StageEventHash.find_by(hash_sha256: @stage.events_hash_code)&.id
-              @value = Gitlab::CycleAnalytics::Summary::Value::None.new if @stage.stage_event_hash_id.blank?
-            end
+            return unless @options[:use_aggregated_data_collector]
+
+            # Gitlab::Analytics::CycleAnalytics::DistinctStageLoader ensures that we have StageEventHash record
+            # for the subclasses (LeadTime, CycleTime) however, it is an asynchronous process. There can be a short period
+            # of time where the query below returns nil. To handle this, we're pre-setting "None" value.
+            @stage.stage_event_hash_id = ::Analytics::CycleAnalytics::StageEventHash.find_by(organization_id: @stage.namespace.organization_id, hash_sha256: @stage.events_hash_code)&.id
+            @value = Gitlab::CycleAnalytics::Summary::Value::None.new if @stage.stage_event_hash_id.blank?
           end
           # rubocop: enable CodeReuse/ActiveRecord
 

@@ -89,10 +89,15 @@ describe('DesignSidebar', () => {
     expect(findDisclosure().exists()).toBe(true);
   });
 
-  it('renders loading state when loading', () => {
-    createComponent({ isLoading: true });
-    expect(findEmptyState().exists()).toBe(false);
-    expect(findSkeletonLoader().exists()).toBe(true);
+  describe('when loading', () => {
+    beforeEach(() => {
+      createComponent({ isLoading: true });
+    });
+
+    it('renders loading state', () => {
+      expect(findEmptyState().exists()).toBe(false);
+      expect(findSkeletonLoader().exists()).toBe(true);
+    });
   });
 
   it('renders design description', () => {
@@ -196,63 +201,73 @@ describe('DesignSidebar', () => {
       expect(findResolvedCommentsToggle().props('visible')).toBe(false);
     });
 
-    it('emits toggleResolveComments event on resolve comments button click', async () => {
+    it('emits `toggle-resolved-comments` event on resolve comments button click', async () => {
       findResolvedCommentsToggle().vm.$emit('input', true);
       await nextTick();
-      expect(wrapper.emitted('toggleResolvedComments')).toHaveLength(1);
+      expect(wrapper.emitted('toggle-resolved-comments')).toHaveLength(1);
     });
 
-    it('opens the accordion item when resolvedDiscussionsExpanded prop changes to true', async () => {
-      createComponent({ resolvedDiscussionsExpanded: true });
-      await nextTick();
-      expect(findResolvedCommentsToggle().props('visible')).toBe(true);
+    describe('when resolvedDiscussionsExpanded prop changes to true', () => {
+      beforeEach(async () => {
+        createComponent({ resolvedDiscussionsExpanded: true });
+        await nextTick();
+      });
+
+      it('opens the accordion item', () => {
+        expect(findResolvedCommentsToggle().props('visible')).toBe(true);
+      });
     });
 
-    it('emits correct event to send a mutation to set an active discussion when clicking on a discussion', async () => {
-      findFirstDiscussion().vm.$emit('update-active-discussion');
-      await nextTick();
+    describe('when clicking on a discussion', () => {
+      beforeEach(async () => {
+        findFirstDiscussion().vm.$emit('update-active-discussion');
+        await nextTick();
+      });
 
-      expect(mockUpdateActiveDiscussionMutationResolver).toHaveBeenCalledWith(
-        expect.any(Object),
-        { id: mockDesign.discussions.nodes[0].notes.nodes[0].id, source: 'discussion' },
-        expect.any(Object),
-        expect.any(Object),
-      );
+      it('emits correct event to send a mutation to set an active discussion', () => {
+        expect(mockUpdateActiveDiscussionMutationResolver).toHaveBeenCalledWith(
+          expect.any(Object),
+          { id: mockDesign.discussions.nodes[0].notes.nodes[0].id, source: 'discussion' },
+          expect.any(Object),
+          expect.any(Object),
+        );
+      });
     });
 
-    it('sends a mutation to reset an active discussion when clicking outside of discussion', async () => {
-      wrapper.find('.image-notes').trigger('click');
-      await nextTick();
+    describe('when clicking outside of discussion', () => {
+      beforeEach(async () => {
+        wrapper.find('.image-notes').trigger('click');
+        await nextTick();
+      });
 
-      expect(mockUpdateActiveDiscussionMutationResolver).toHaveBeenCalledWith(
-        expect.any(Object),
-        { id: undefined, source: 'discussion' },
-        expect.any(Object),
-        expect.any(Object),
-      );
+      it('sends a mutation to reset an active discussion', () => {
+        expect(mockUpdateActiveDiscussionMutationResolver).toHaveBeenCalledWith(
+          expect.any(Object),
+          { id: undefined, source: 'discussion' },
+          expect.any(Object),
+          expect.any(Object),
+        );
+      });
     });
 
-    it('emits correct event on discussion create note error', () => {
-      findFirstDiscussion().vm.$emit('create-note-error', 'payload');
-      expect(wrapper.emitted('onDesignDiscussionError')).toEqual([['payload']]);
-    });
+    describe('when a discussion fails to resolve', () => {
+      beforeEach(() => {
+        findFirstDiscussion().vm.$emit('resolve-discussion-error', 'payload');
+      });
 
-    it('emits correct event on discussion update note error', () => {
-      findFirstDiscussion().vm.$emit('update-note-error', 'payload');
-      expect(wrapper.emitted('updateNoteError')).toEqual([['payload']]);
-
-      findFirstDiscussion().vm.$emit('resolve-discussion-error', 'payload');
-      expect(wrapper.emitted('resolveDiscussionError')).toEqual([['payload']]);
+      it('emits `resolve-discussion-error`', () => {
+        expect(wrapper.emitted('resolve-discussion-error')).toEqual([['payload']]);
+      });
     });
 
     it('emits correct event on discussion resolve error', () => {
       findFirstDiscussion().vm.$emit('resolve-discussion-error', 'payload');
-      expect(wrapper.emitted('resolveDiscussionError')).toEqual([['payload']]);
+      expect(wrapper.emitted('resolve-discussion-error')).toEqual([['payload']]);
     });
 
     it('emits correct event on discussion delete note error', () => {
       findFirstDiscussion().vm.$emit('delete-note-error', 'payload');
-      expect(wrapper.emitted('deleteNoteError')).toEqual([['payload']]);
+      expect(wrapper.emitted('delete-note-error')).toEqual([['payload']]);
     });
 
     it('changes prop correctly on opening discussion form', async () => {

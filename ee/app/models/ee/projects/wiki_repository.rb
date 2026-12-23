@@ -22,11 +22,6 @@ module EE
           inverse_of: :project_wiki_repository,
           autosave: false
 
-        scope :with_verification_state, ->(state) {
-          joins(:wiki_repository_state)
-            .where(wiki_repository_states: { verification_state: verification_state_value(state) })
-        }
-
         scope :project_id_in, ->(ids) { where(project_id: ids) }
 
         def verification_state_object

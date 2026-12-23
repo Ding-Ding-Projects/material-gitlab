@@ -4,8 +4,13 @@ import { mountExtended } from 'helpers/vue_test_utils_helper';
 import { trimText } from 'helpers/text_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import axios from '~/lib/utils/axios_utils';
+import Widget from '~/vue_merge_request_widget/components/widget/widget.vue';
 import metricsExtension from 'ee/vue_merge_request_widget/widgets/metrics/index.vue';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '~/lib/utils/http_status';
+import {
+  HTTP_STATUS_INTERNAL_SERVER_ERROR,
+  HTTP_STATUS_NO_CONTENT,
+  HTTP_STATUS_OK,
+} from '~/lib/utils/http_status';
 import { metricsResponse, changedMetric, unchangedMetric } from './mock_data';
 
 describe('Metrics extension', () => {
@@ -13,19 +18,22 @@ describe('Metrics extension', () => {
   let mock;
 
   const endpoint = '/root/repo/-/merge_requests/4/metrics_reports.json';
+  const reportsTabPath = '/root/repo/-/merge_requests/4/reports';
 
   const mockApi = (statusCode, data) => {
     mock.onGet(endpoint).reply(statusCode, data, {});
   };
 
+  const findWidget = () => wrapper.findComponent(Widget);
   const findToggleCollapsedButton = () => wrapper.findByTestId('toggle-button');
   const findAllExtensionListItems = () => wrapper.findAllByTestId('extension-list-item');
 
-  const createComponent = () => {
+  const createComponent = ({ mrProps = {} } = {}) => {
     wrapper = mountExtended(metricsExtension, {
       propsData: {
         mr: {
           metricsReportsPath: endpoint,
+          ...mrProps,
         },
       },
     });
@@ -49,6 +57,24 @@ describe('Metrics extension', () => {
 
   afterEach(() => {
     mock.restore();
+  });
+
+  it('emits loaded event', async () => {
+    mockApi(HTTP_STATUS_OK, metricsResponse);
+    createComponent();
+
+    await waitForPromises();
+
+    expect(wrapper.emitted('loaded')).toEqual([[6, 'warning']]);
+  });
+
+  it('does not emit loaded while the report is parsing', async () => {
+    mock.onGet(endpoint).reply(HTTP_STATUS_NO_CONTENT, '', { 'poll-interval': 3000 });
+    createComponent();
+
+    await waitForPromises();
+
+    expect(wrapper.emitted('loaded')).toBeUndefined();
   });
 
   describe('summary', () => {
@@ -160,6 +186,53 @@ describe('Metrics extension', () => {
       expect(findAllExtensionListItems().at(0).text()).toContain('non-numeric_change');
       expect(findAllExtensionListItems().at(1).text()).toContain('large_change');
       expect(findAllExtensionListItems().at(2).text()).toContain('medium_change');
+    });
+  });
+
+  describe('"View report" button', () => {
+    describe('when the merge request has no reports tab', () => {
+      beforeEach(async () => {
+        mockApi(HTTP_STATUS_OK, metricsResponse);
+        createComponent();
+        await waitForPromises();
+      });
+
+      it('is not rendered', () => {
+        expect(findWidget().props('actionButtons')).toHaveLength(0);
+      });
+    });
+
+    describe('when the merge request has a reports tab', () => {
+      beforeEach(async () => {
+        mockApi(HTTP_STATUS_OK, metricsResponse);
+        createComponent({ mrProps: { reportsTabPath } });
+        await waitForPromises();
+      });
+
+      it('is not collapsible', () => {
+        expect(findWidget().props('isCollapsible')).toBe(false);
+        expect(findToggleCollapsedButton().exists()).toBe(false);
+      });
+
+      it('links to the metrics report', () => {
+        expect(findWidget().props('actionButtons')).toMatchObject([
+          { text: 'View report', href: `${reportsTabPath}/metrics` },
+        ]);
+      });
+
+      it.each([{ preventDefault: jest.fn() }, null])(
+        'navigates to the report without a page reload for event %p',
+        (event) => {
+          const pushState = jest.spyOn(window.history, 'pushState');
+          const dispatchEvent = jest.spyOn(window, 'dispatchEvent');
+          const [button] = findWidget().props('actionButtons');
+
+          button.onClick(button, event);
+
+          expect(pushState).toHaveBeenCalledWith(null, null, `${reportsTabPath}/metrics`);
+          expect(dispatchEvent).toHaveBeenCalledWith(expect.any(PopStateEvent));
+        },
+      );
     });
   });
 });

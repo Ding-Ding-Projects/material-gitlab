@@ -94,7 +94,7 @@ RSpec.describe 'User adds pages domain', :js, feature_category: :pages do
 
       fill_in 'Domain', with: 'my.test.domain.com'
 
-      find('.js-auto-ssl-toggle-container .js-project-feature-toggle button').click
+      find('.js-auto-ssl-toggle-container .js-project-feature-toggle').click_button
 
       fill_in 'Certificate (PEM)', with: certificate_pem
       fill_in 'Key (PEM)', with: certificate_key

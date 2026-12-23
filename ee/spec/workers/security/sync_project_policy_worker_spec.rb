@@ -16,6 +16,18 @@ RSpec.describe Security::SyncProjectPolicyWorker, feature_category: :security_po
 
     subject(:retry_in) { described_class.sidekiq_retry_in_block.call(0, exception, jobhash) }
 
+    def failure_count(error_class)
+      Gitlab::Metrics.client.get(:gitlab_security_policies_sync_failures_total)&.get(error_class: error_class).to_i
+    end
+
+    shared_examples_for 'counts the failure' do
+      it 'increments the failure counter by error class', :prometheus do
+        allow(described_class).to receive(:perform_async)
+
+        expect { retry_in }.to change { failure_count(exception.class.name) }.by(1)
+      end
+    end
+
     shared_examples_for 'when the exception is not an ActiveRecord::RecordInvalid' do
       let(:exception) { Timeout::Error.new }
 
@@ -28,6 +40,21 @@ RSpec.describe Security::SyncProjectPolicyWorker, feature_category: :security_po
       let(:jobhash) { { 'args' => [project_id, security_policy_id, policy_changes, params] } }
 
       shared_examples_for 'enqueues a resync job and discards the original retry' do
+        it_behaves_like 'counts the failure'
+
+        it 'logs the resync' do
+          allow(described_class).to receive(:perform_async)
+
+          expect(Gitlab::AppJsonLogger).to receive(:info).with(
+            Labkit::Fields::CLASS_NAME => described_class.name,
+            message: 'Enqueued policy resync after a failed sync',
+            Labkit::Fields::GL_PROJECT_ID => project_id,
+            security_policy_id: security_policy_id
+          )
+
+          retry_in
+        end
+
         it 'enqueues a resync job and discards the original retry' do
           expect(described_class).to receive(:perform_async).with(
             project_id, security_policy_id, {},
@@ -43,6 +70,12 @@ RSpec.describe Security::SyncProjectPolicyWorker, feature_category: :security_po
 
         it_behaves_like 'enqueues a resync job and discards the original retry'
         it_behaves_like 'when the exception is not an ActiveRecord::RecordInvalid'
+
+        context 'when the exception is an ActiveRecord::InvalidForeignKey' do
+          let(:exception) { ActiveRecord::InvalidForeignKey.new }
+
+          it_behaves_like 'enqueues a resync job and discards the original retry'
+        end
       end
 
       context 'when `params` is nil' do
@@ -67,7 +100,58 @@ RSpec.describe Security::SyncProjectPolicyWorker, feature_category: :security_po
         expect(retry_in).to eq(:discard)
       end
 
+      it 'logs the discarded resync as an error' do
+        expect(Gitlab::AppJsonLogger).to receive(:error).with(
+          Labkit::Fields::CLASS_NAME => described_class.name,
+          Labkit::Fields::LOG_MESSAGE => 'Discarded policy resync after a failed sync',
+          Labkit::Fields::GL_PROJECT_ID => project_id,
+          Labkit::Fields::ERROR_TYPE => 'ActiveRecord::RecordInvalid',
+          security_policy_id: security_policy_id
+        )
+
+        retry_in
+      end
+
+      it_behaves_like 'counts the failure'
       it_behaves_like 'when the exception is not an ActiveRecord::RecordInvalid'
+
+      context 'when the exception is not handled' do
+        let(:exception) { Timeout::Error.new }
+
+        it_behaves_like 'counts the failure'
+      end
+
+      context 'when the exception is an ActiveRecord::InvalidForeignKey' do
+        let(:exception) { ActiveRecord::InvalidForeignKey.new }
+
+        it 'keeps the default retry and does not enqueue another resync job' do
+          expect(described_class).not_to receive(:perform_async)
+
+          expect(retry_in).to be_nil
+        end
+
+        it 'does not log a discarded resync' do
+          expect(Gitlab::AppJsonLogger).not_to receive(:error)
+
+          retry_in
+        end
+
+        it_behaves_like 'counts the failure'
+      end
+    end
+  end
+
+  describe 'retries exhausted' do
+    let(:exception) { Timeout::Error.new }
+    let(:jobhash) { { 'args' => [project_id, security_policy_id, policy_changes, {}] } }
+
+    def failure_count(error_class)
+      Gitlab::Metrics.client.get(:gitlab_security_policies_sync_failures_total)&.get(error_class: error_class).to_i
+    end
+
+    it 'counts the last failed attempt by error class', :prometheus do
+      expect { described_class.sidekiq_retries_exhausted_block.call(jobhash, exception) }
+        .to change { failure_count('Timeout::Error') }.by(1)
     end
   end
 
@@ -232,6 +316,68 @@ RSpec.describe Security::SyncProjectPolicyWorker, feature_category: :security_po
 
     specify do
       expect(duplicate_job_a.send(:idempotency_key) == duplicate_job_b.send(:idempotency_key)).to be(true)
+    end
+  end
+
+  describe 'a resync job that hits a foreign key error after unlinking the policy' do
+    let_it_be(:repository_project, freeze: false) { create(:project, :repository) }
+    let_it_be_with_refind(:approval_policy) { create(:security_policy, :require_approval) }
+    let_it_be_with_refind(:approval_policy_rule) { create(:approval_policy_rule, security_policy: approval_policy) }
+    let_it_be(:protected_branch) do
+      create(:protected_branch, project: repository_project, name: repository_project.default_branch)
+    end
+
+    let_it_be(:merge_request) do
+      create(:merge_request, source_project: repository_project, target_project: repository_project,
+        source_branch: 'feature', target_branch: repository_project.default_branch)
+    end
+
+    let(:resync_args) do
+      [repository_project.id, approval_policy.id, {},
+        { 'event' => { 'event_type' => 'Security::PolicyResyncEvent',
+                       'data' => { 'security_policy_id' => approval_policy.id } } }]
+    end
+
+    def enforcement_state
+      {
+        linked: Security::PolicyProjectLink.exists?(project: repository_project, security_policy: approval_policy),
+        project_rules: repository_project.approval_rules.reload.count,
+        merge_request_rules: merge_request.approval_rules.reload.count
+      }
+    end
+
+    before do
+      stub_licensed_features(security_orchestration_policies: true)
+      approval_policy_rule.update!(content: approval_policy_rule.content.merge('branches' => []))
+    end
+
+    it 'is retried and ends with the policy linked and its approval rules in place' do
+      worker.perform(repository_project.id, approval_policy.id, { 'diff' => {}, 'rules_diff' => {} }, {})
+      expect(enforcement_state).to eq(linked: true, project_rules: 1, merge_request_rules: 1)
+
+      fail_once = true
+      allow_next_instance_of(Security::SecurityOrchestrationPolicies::SyncPolicyEventService) do |service|
+        allow(service).to receive(:link_policy).and_wrap_original do |original, *args, **kwargs|
+          raise ActiveRecord::InvalidForeignKey if fail_once.tap { fail_once = false }
+
+          original.call(*args, **kwargs)
+        end
+      end
+
+      error = begin
+        worker.perform(*resync_args)
+      rescue ActiveRecord::InvalidForeignKey => e
+        e
+      end
+
+      expect(error).to be_a(ActiveRecord::InvalidForeignKey)
+      expect(enforcement_state).to eq(linked: false, project_rules: 0, merge_request_rules: 0)
+      expect(described_class).not_to receive(:perform_async)
+      expect(described_class.sidekiq_retry_in_block.call(0, error, { 'args' => resync_args })).to be_nil
+
+      worker.perform(*resync_args)
+
+      expect(enforcement_state).to eq(linked: true, project_rules: 1, merge_request_rules: 1)
     end
   end
 end

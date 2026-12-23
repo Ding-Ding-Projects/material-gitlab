@@ -15,11 +15,11 @@ RSpec.describe GitlabSubscriptions::Members::ActivityService, :clean_gitlab_redi
     it 'returns true when lease is taken' do
       expect(Gitlab::ExclusiveLease).to receive(:get_uuid).with(lease_key).and_return(true)
 
-      expect(described_class.lease_taken?(namespace.id, user.id)).to eq(true)
+      expect(described_class.lease_taken?(namespace.id, user.id)).to be(true)
     end
 
     it 'returns false when lease is not taken' do
-      expect(described_class.lease_taken?(namespace.id, user.id)).to eq(false)
+      expect(described_class.lease_taken?(namespace.id, user.id)).to be(false)
     end
   end
 
@@ -99,7 +99,7 @@ RSpec.describe GitlabSubscriptions::Members::ActivityService, :clean_gitlab_redi
     end
 
     shared_examples 'returns an error' do
-      it do
+      it 'returns an Invalid params error' do
         response = execute
 
         expect(response).to be_error

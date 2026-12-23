@@ -34,7 +34,7 @@ module AlertManagement
     delegate :project, to: :alert
 
     def allowed?
-      user.can?(:create_issue, project)
+      Ability.allowed?(user, :create_issue, project)
     end
 
     def create_incident

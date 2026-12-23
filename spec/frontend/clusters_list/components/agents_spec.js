@@ -70,7 +70,6 @@ describe('Agents', () => {
   };
 
   const createWrapper = async ({
-    props = {},
     glFeatures = {},
     isGroup = false,
     agentQueryResponse = jest.fn().mockResolvedValue(clusterAgentsResponse),
@@ -90,9 +89,6 @@ describe('Agents', () => {
 
     wrapper = shallowMount(Agents, {
       apolloProvider,
-      propsData: {
-        ...props,
-      },
       provide: {
         ...provideData,
         isGroup,
@@ -147,6 +143,28 @@ describe('Agents', () => {
       });
 
       expect(findAgentTable().props('agents')).toMatchObject(expectedAgentsList);
+    });
+
+    describe('when the project has no repository tree and the agents arrive afterwards', () => {
+      beforeEach(async () => {
+        await createWrapper({
+          treeListQueryResponse: jest.fn().mockResolvedValue({
+            data: { project: { id: projectId, repository: null } },
+          }),
+          agentQueryResponse: jest.fn().mockImplementation(async () => {
+            await waitForPromises();
+            return clusterAgentsResponse;
+          }),
+        });
+        await waitForPromises();
+      });
+
+      it('renders the agents without config folders and does not throw', () => {
+        expect(() => jest.runAllTimers()).not.toThrow();
+        expect(findAgentTable().props('agents')).toMatchObject(
+          expectedAgentsList.map((agent) => ({ ...agent, configFolder: undefined })),
+        );
+      });
     });
 
     it('should emit agents count to the parent component', async () => {
@@ -205,48 +223,72 @@ describe('Agents', () => {
     });
 
     describe('agent tabs', () => {
-      it('should render project agents tab when the agents query has returned data', async () => {
-        await createWrapper();
-
-        expect(findTab().at(0).attributes('title')).toBe('Project agents');
-      });
-
-      it('should render project agents tab with alert when the agents query has errored', async () => {
-        await createWrapper({ agentQueryResponse: jest.fn().mockRejectedValue({}) });
-
-        expect(findTab().at(0).attributes('title')).toBe('Project agents');
-        expect(findTab().at(0).text()).toBe('An error occurred while loading your agents');
-      });
-
-      it('should not render shared agents tab when the query has not returned data', async () => {
-        await createWrapper();
-
-        expect(findTab()).toHaveLength(1);
-      });
-
-      it('should render shared agents tab when the query has returned data', async () => {
-        await createWrapper({
-          sharedAgentsQueryResponse: jest.fn().mockResolvedValue(sharedAgentsResponse),
+      describe('when the agents query has returned data', () => {
+        beforeEach(() => {
+          return createWrapper();
         });
 
-        expect(findTab()).toHaveLength(2);
-        expect(findTab().at(1).attributes('title')).toBe('Shared agents');
+        it('should render project agents tab', () => {
+          expect(findTab().at(0).attributes('title')).toBe('Project agents');
+        });
       });
 
-      it('should render shared agents tab with alert when the agents query has errored', async () => {
-        await createWrapper({ sharedAgentsQueryResponse: jest.fn().mockRejectedValue({}) });
-
-        expect(findTab().at(1).attributes('title')).toBe('Shared agents');
-        expect(findTab().at(1).text()).toBe('An error occurred while loading your agents');
-      });
-
-      it('should render configurations tab when the query has returned data', async () => {
-        await createWrapper({
-          treeListQueryResponse: jest.fn().mockResolvedValue(treeListResponseData),
+      describe('when the agents query has errored', () => {
+        beforeEach(() => {
+          return createWrapper({ agentQueryResponse: jest.fn().mockRejectedValue({}) });
         });
 
-        expect(findTab()).toHaveLength(2);
-        expect(findTab().at(1).attributes('title')).toBe('Available configurations');
+        it('should render project agents tab with alert', () => {
+          expect(findTab().at(0).attributes('title')).toBe('Project agents');
+          expect(findTab().at(0).text()).toBe('An error occurred while loading your agents');
+        });
+      });
+
+      describe('when the shared agents query has not returned data', () => {
+        beforeEach(() => {
+          return createWrapper();
+        });
+
+        it('should not render shared agents tab', () => {
+          expect(findTab()).toHaveLength(1);
+        });
+      });
+
+      describe('when the shared agents query has returned data', () => {
+        beforeEach(() => {
+          return createWrapper({
+            sharedAgentsQueryResponse: jest.fn().mockResolvedValue(sharedAgentsResponse),
+          });
+        });
+
+        it('should render shared agents tab', () => {
+          expect(findTab()).toHaveLength(2);
+          expect(findTab().at(1).attributes('title')).toBe('Shared agents');
+        });
+      });
+
+      describe('when the shared agents query has errored', () => {
+        beforeEach(() => {
+          return createWrapper({ sharedAgentsQueryResponse: jest.fn().mockRejectedValue({}) });
+        });
+
+        it('should render shared agents tab with alert', () => {
+          expect(findTab().at(1).attributes('title')).toBe('Shared agents');
+          expect(findTab().at(1).text()).toBe('An error occurred while loading your agents');
+        });
+      });
+
+      describe('when the configurations query has returned data', () => {
+        beforeEach(() => {
+          return createWrapper({
+            treeListQueryResponse: jest.fn().mockResolvedValue(treeListResponseData),
+          });
+        });
+
+        it('should render configurations tab', () => {
+          expect(findTab()).toHaveLength(2);
+          expect(findTab().at(1).attributes('title')).toBe('Available configurations');
+        });
       });
     });
   });
@@ -272,7 +314,7 @@ describe('Agents', () => {
           project: {
             id: projectId,
             fullPath: provideData.fullPath,
-            webUrl: `https://gdl.test/${provideData.fullPath}`,
+            webPath: `/${provideData.fullPath}`,
           },
         },
       };
@@ -333,13 +375,19 @@ describe('Agents', () => {
       return createWrapper({ agentQueryResponse });
     });
 
-    it('should update the agent table when query data changes', async () => {
+    it('renders the initial agents in the agent table', () => {
       expect(findAgentTable().props('agents')).toHaveLength(expectedAgentsList.length);
+    });
 
-      await wrapper.vm.$apollo.queries.agents.refetch();
-      await waitForPromises();
+    describe('when query data changes', () => {
+      beforeEach(async () => {
+        await wrapper.vm.$apollo.queries.agents.refetch();
+        await waitForPromises();
+      });
 
-      expect(findAgentTable().props('agents')).toHaveLength(expectedAgentsList.length + 1);
+      it('should update the agent table', () => {
+        expect(findAgentTable().props('agents')).toHaveLength(expectedAgentsList.length + 1);
+      });
     });
 
     it('should navigate to the project agents tab', async () => {
@@ -472,23 +520,31 @@ describe('Agents', () => {
     });
 
     describe('agent tabs', () => {
-      it('should render group agents tab when the agents query has returned data', async () => {
-        await createWrapper({
-          isGroup: true,
-          agentQueryResponse: jest.fn().mockResolvedValue(clusterAgentsGroupResponse),
+      describe('when the agents query has returned data', () => {
+        beforeEach(() => {
+          return createWrapper({
+            isGroup: true,
+            agentQueryResponse: jest.fn().mockResolvedValue(clusterAgentsGroupResponse),
+          });
         });
 
-        expect(findTab().at(0).attributes('title')).toBe('Group agents');
+        it('should render group agents tab', () => {
+          expect(findTab().at(0).attributes('title')).toBe('Group agents');
+        });
       });
 
-      it('should render group agents tab with alert when the agents query has errored', async () => {
-        await createWrapper({
-          isGroup: true,
-          agentQueryResponse: jest.fn().mockRejectedValue({}),
+      describe('when the agents query has errored', () => {
+        beforeEach(() => {
+          return createWrapper({
+            isGroup: true,
+            agentQueryResponse: jest.fn().mockRejectedValue({}),
+          });
         });
 
-        expect(findTab().at(0).attributes('title')).toBe('Group agents');
-        expect(findTab().at(0).text()).toBe('An error occurred while loading your agents');
+        it('should render group agents tab with alert', () => {
+          expect(findTab().at(0).attributes('title')).toBe('Group agents');
+          expect(findTab().at(0).text()).toBe('An error occurred while loading your agents');
+        });
       });
 
       it('should not render shared agents tab', async () => {

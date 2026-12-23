@@ -33,11 +33,47 @@ RSpec.describe DescriptionVersion, feature_category: :team_planning do
     it 'returns the previous version for the same issuable' do
       expect(current_version.previous_version).to eq(previous_version)
     end
+
+    it 'skips deleted versions' do
+      previous_version.delete!
+
+      expect(current_version.previous_version).to eq(issue.description_versions.order(:id).first)
+    end
+  end
+
+  describe '#description_diffs_available?' do
+    let_it_be(:issue) { create(:issue) }
+
+    let(:description_version) { build(:description_version, issue: issue) }
+
+    subject(:description_diffs_available) { description_version.description_diffs_available? }
+
+    context 'when description_diffs is licensed' do
+      before do
+        stub_licensed_features(description_diffs: true)
+      end
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'when description_diffs is not licensed' do
+      before do
+        stub_licensed_features(description_diffs: false)
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when the version has no issuable' do
+      let(:description_version) { build(:description_version) }
+
+      it { is_expected.to be(false) }
+    end
   end
 
   describe '#delete!' do
     let_it_be(:issue) { create(:issue) }
-    let_it_be(:merge_request) { create(:merge_request) }
+    let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation) }
     let_it_be(:epic) { create(:epic) }
 
     before_all do
@@ -75,6 +111,17 @@ RSpec.describe DescriptionVersion, feature_category: :team_planning do
       end
     end
 
+    context 'when start_id is blank' do
+      it 'only delayed deletes description_version', :aggregate_failures do
+        version = epic.description_versions.last
+
+        version.delete!(start_id: '')
+
+        expect(version.reload.deleted_at).to be_present
+        expect(deleted_count).to eq(1)
+      end
+    end
+
     context 'when start_id is present' do
       it 'delayed deletes description versions of same issuable up to start_id' do
         description_version = epic.description_versions.last.previous_version
@@ -87,6 +134,40 @@ RSpec.describe DescriptionVersion, feature_category: :team_planning do
         expect(epic.description_versions.third.deleted_at).to be_present
         expect(epic.description_versions.fourth.deleted_at).to be_nil
         expect(deleted_count).to eq(2)
+      end
+
+      context 'when a version has a higher id but an older created_at than start_id' do
+        let_it_be(:moved_issue) { create(:issue) }
+        let_it_be(:edited_at) { 2.days.ago }
+        let_it_be(:start_version) { create(:description_version, issue: moved_issue, created_at: edited_at) }
+        let_it_be(:copied_version) { create(:description_version, issue: moved_issue, created_at: 4.days.ago) }
+        let_it_be(:middle_version) do
+          create(:description_version, issue: moved_issue, created_at: edited_at + 5.minutes)
+        end
+
+        let_it_be(:end_version) do
+          create(:description_version, issue: moved_issue, created_at: edited_at + 7.minutes)
+        end
+
+        it 'deletes the versions created between start_id and the version, and keeps the older one',
+          :aggregate_failures do
+          end_version.delete!(start_id: start_version.id)
+
+          expect(start_version.reload).to be_deleted
+          expect(middle_version.reload).to be_deleted
+          expect(end_version.reload).to be_deleted
+          expect(copied_version.reload).not_to be_deleted
+        end
+      end
+
+      context 'when start_id belongs to another issuable' do
+        it 'raises an error and deletes nothing', :aggregate_failures do
+          version = epic.description_versions.last
+          other_version = issue.description_versions.first
+
+          expect { version.delete!(start_id: other_version.id) }.to raise_error(ActiveRecord::RecordNotFound)
+          expect(deleted_count).to eq(0)
+        end
       end
     end
   end

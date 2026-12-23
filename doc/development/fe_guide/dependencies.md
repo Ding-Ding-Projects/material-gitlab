@@ -5,7 +5,15 @@ info: Any user with at least the Maintainer role can merge updates to this conte
 title: Frontend dependencies
 ---
 
-We use [yarn@1](https://classic.yarnpkg.com/lang/en/) to manage frontend dependencies.
+We use [Yarn 4](https://yarnpkg.com/) to manage frontend dependencies.
+[mise](https://mise.jdx.dev/) 2026.11.6 or later installs the Yarn version set in the
+`packageManager` field of `package.json`, and checks its SHA-512 hash.
+We don't use Corepack.
+Upgrading Yarn also needs changes in the CI images, the Cloud Native GitLab images, and the Linux package,
+which install Yarn separately.
+For details, see [issue 638441](https://gitlab.com/gitlab-org/gitlab/-/work_items/638441).
+Yarn only installs a release one day after it's published.
+The `@gitlab/*` packages that GitLab publishes skip this wait (`npmPreapprovedPackages` in `.yarnrc.yml`).
 
 There are a few exceptions in the GitLab repository, stored in `vendor/assets/`.
 
@@ -13,17 +21,35 @@ There are a few exceptions in the GitLab repository, stored in `vendor/assets/`.
 
 These dependencies are defined in two groups within `package.json`, `dependencies` and `devDependencies`.
 For our purposes, we consider anything that is required to compile our production assets a "production" dependency.
-That is, anything required to run the `webpack` script with `NODE_ENV=production`.
+That is, anything required to run the `rspack-prod` script.
 Tools like `eslint`, `jest`, and various plugins and tools used in development are considered `devDependencies`.
 This distinction is used by omnibus to determine which dependencies it requires when building GitLab.
+To install only the production dependencies, run `NODE_ENV=production yarn workspaces focus --production`.
 
 Exceptions are made for some tools that we require in the
-`compile-production-assets` CI job such as `webpack-bundle-analyzer` to analyze our
-production assets post-compile.
+`compile-production-assets` CI job to analyze our production assets post-compile.
 
 ## Updating dependencies
 
 See the main [Dependencies](../dependencies.md) page for general information about dependency updates.
+
+## Dependency build scripts
+
+Yarn doesn't run the install scripts of dependencies.
+It runs only the scripts in our own `package.json`.
+If a dependency needs its install script to work, add it to `dependenciesMeta` in `package.json`:
+
+```json
+"dependenciesMeta": {
+  "vue-demi": {
+    "built": true
+  }
+}
+```
+
+To check whether a dependency needs its script, compare its files after an install with and without
+`YARN_ENABLE_SCRIPTS=true`.
+Many install scripts only print messages or download binaries that are already installed.
 
 ## Patching dependencies
 
@@ -52,7 +78,7 @@ debt. Here are some acceptable reasons for patching a dependency:
 ### Updating a patch
 
 > [!note]
-> `@vue/compat` patches require special care. See [this document](https://gitlab.com/gitlab-org/frontend/vuejs-core/-/blob/v3.5.30-gitlab-hybrid/README.md).
+> `@vue/compat` patches require special treatment. Run `scripts/frontend/update_vue_compat_patches.mjs` to guide you through it.
 
 Patches are specific to the particular version of the dependency. When that dependency is updated, any patches for it must also be updated.
 

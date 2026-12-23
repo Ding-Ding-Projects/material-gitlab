@@ -1,7 +1,7 @@
 import { GlSprintf } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import SecurityScanRuleBuilder from 'ee/security_orchestration/components/policy_editor/scan_result/rule/security_scan_rule_builder.vue';
-import { REPORT_TYPES_DEFAULT } from 'ee/security_dashboard/constants';
+import { REPORT_TYPES_DEFAULT } from 'ee/vulnerability_management_domain/constants';
 import {
   RECOMMENDED_SCANNERS_KEY,
   DEFAULT_SCANNERS,
@@ -244,28 +244,30 @@ describe('SecurityScanRuleBuilder', () => {
       expect(findCoverageFuzzingScanner().props('isDefaultConfiguration')).toBeUndefined();
     });
 
-    it('passes isDefaultConfiguration as false when scanner is modified', () => {
-      const modifiedScanners = allScannerObjects.map((s) =>
-        s.type === 'sast' ? { ...s, severity_levels: ['critical'] } : s,
-      );
-
-      createComponent({
-        initRule: { ...defaultRule, scanners: modifiedScanners },
+    describe('when scanner is modified', () => {
+      beforeEach(() => {
+        const modifiedScanners = allScannerObjects.map((s) =>
+          s.type === 'sast' ? { ...s, severity_levels: ['critical'] } : s,
+        );
+        createComponent({
+          initRule: { ...defaultRule, scanners: modifiedScanners },
+        });
       });
 
-      expect(findSastScanner().props('isDefaultConfiguration')).toBe(false);
-      expect(findDependencyScanner().props('isDefaultConfiguration')).toBe(true);
-      expect(findSecretDetectionScanner().props('isDefaultConfiguration')).toBe(true);
+      it('passes isDefaultConfiguration as false', () => {
+        expect(findSastScanner().props('isDefaultConfiguration')).toBe(false);
+        expect(findDependencyScanner().props('isDefaultConfiguration')).toBe(true);
+        expect(findSecretDetectionScanner().props('isDefaultConfiguration')).toBe(true);
+      });
     });
 
-    it.each`
+    describe.each`
       scannerName           | scannerType              | findMethod
       ${'sast'}             | ${'sast'}                | ${() => findSastScanner()}
       ${'dependency'}       | ${'dependency_scanning'} | ${() => findDependencyScanner()}
       ${'secret detection'} | ${'secret_detection'}    | ${() => findSecretDetectionScanner()}
-    `(
-      'resets $scannerName scanner to default when reset event is emitted',
-      ({ scannerType, findMethod }) => {
+    `('when reset event is emitted by $scannerName scanner', ({ scannerType, findMethod }) => {
+      beforeEach(() => {
         const modifiedScanners = allScannerObjects.map((s) =>
           s.type === scannerType ? { ...s, severity_levels: ['critical'] } : s,
         );
@@ -273,90 +275,123 @@ describe('SecurityScanRuleBuilder', () => {
         createComponent({
           initRule: { ...defaultRule, scanners: modifiedScanners },
         });
+      });
 
+      it('resets scanner to default', () => {
         findMethod().vm.$emit('reset');
 
         const emittedRule = wrapper.emitted('changed')[0][0];
         const scanner = emittedRule.scanners.find((s) => s.type === scannerType);
         expect(scanner).toEqual(buildDefaultScannerObject(scannerType));
-      },
-    );
+      });
+    });
   });
 
   describe('scanners toggle text', () => {
-    it('passes recommended toggle text when recommended scanners are selected', () => {
-      createComponent({
-        initRule: { ...defaultRule, scanners: DEFAULT_SCANNERS },
+    describe('when recommended scanners are selected', () => {
+      beforeEach(() => {
+        createComponent({
+          initRule: { ...defaultRule, scanners: DEFAULT_SCANNERS },
+        });
       });
 
-      expect(findScannersSelect().props('toggleTextOverride')).toBe('Recommended (3 scanners)');
+      it('passes recommended toggle text', () => {
+        expect(findScannersSelect().props('toggleTextOverride')).toBe('Recommended (3 scanners)');
+      });
     });
 
-    it('passes empty toggle text when non-recommended scanners are selected', () => {
-      createComponent({
-        initRule: { ...defaultRule, scanners: [buildDefaultScannerObject('sast')] },
+    describe('when non-recommended scanners are selected', () => {
+      beforeEach(() => {
+        createComponent({
+          initRule: { ...defaultRule, scanners: [buildDefaultScannerObject('sast')] },
+        });
       });
 
-      expect(findScannersSelect().props('toggleTextOverride')).toBe('');
+      it('passes empty toggle text', () => {
+        expect(findScannersSelect().props('toggleTextOverride')).toBe('');
+      });
     });
 
-    it('passes empty toggle text when all scanners are selected', () => {
-      createComponent();
+    describe('when all scanners are selected', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findScannersSelect().props('toggleTextOverride')).toBe('');
+      it('passes empty toggle text', () => {
+        expect(findScannersSelect().props('toggleTextOverride')).toBe('');
+      });
     });
   });
 
   describe('selected values', () => {
-    it('returns empty scanner keys when scanners array is empty', () => {
-      createComponent({
-        initRule: {
-          ...defaultRule,
-          scanners: [],
-        },
+    describe('when scanners array is empty', () => {
+      beforeEach(() => {
+        createComponent({
+          initRule: {
+            ...defaultRule,
+            scanners: [],
+          },
+        });
       });
 
-      expect(findScannersSelect().props('value')).toEqual([]);
+      it('returns empty scanner keys', () => {
+        expect(findScannersSelect().props('value')).toEqual([]);
+      });
     });
 
-    it('returns all scanner keys when all are selected', () => {
-      createComponent();
-
-      expect(findScannersSelect().props('value')).toEqual(allScanners);
-    });
-
-    it('includes recommended key when recommended scanners are selected', () => {
-      const recommendedScanners = DEFAULT_SCANNERS.map((s) => ({ ...s }));
-
-      createComponent({
-        initRule: {
-          ...defaultRule,
-          scanners: recommendedScanners,
-        },
+    describe('when all are selected', () => {
+      beforeEach(() => {
+        createComponent();
       });
 
-      expect(findScannersSelect().props('value')).toContain(RECOMMENDED_SCANNERS_KEY);
+      it('returns all scanner keys', () => {
+        expect(findScannersSelect().props('value')).toEqual(allScanners);
+      });
     });
 
-    it('returns selected scanner keys when provided as objects', () => {
-      const scanners = [
-        { type: 'sast', vulnerabilities_allowed: 0, severity_levels: [], vulnerability_states: [] },
-        {
-          type: 'dependency_scanning',
-          vulnerabilities_allowed: 0,
-          severity_levels: [],
-          vulnerability_states: [],
-        },
-      ];
-
-      createComponent({
-        initRule: {
-          ...defaultRule,
-          scanners,
-        },
+    describe('when recommended scanners are selected', () => {
+      beforeEach(() => {
+        const recommendedScanners = DEFAULT_SCANNERS.map((s) => ({ ...s }));
+        createComponent({
+          initRule: {
+            ...defaultRule,
+            scanners: recommendedScanners,
+          },
+        });
       });
 
-      expect(findScannersSelect().props('value')).toEqual(['sast', 'dependency_scanning']);
+      it('includes recommended key', () => {
+        expect(findScannersSelect().props('value')).toContain(RECOMMENDED_SCANNERS_KEY);
+      });
+    });
+
+    describe('when provided as objects', () => {
+      beforeEach(() => {
+        const scanners = [
+          {
+            type: 'sast',
+            vulnerabilities_allowed: 0,
+            severity_levels: [],
+            vulnerability_states: [],
+          },
+          {
+            type: 'dependency_scanning',
+            vulnerabilities_allowed: 0,
+            severity_levels: [],
+            vulnerability_states: [],
+          },
+        ];
+        createComponent({
+          initRule: {
+            ...defaultRule,
+            scanners,
+          },
+        });
+      });
+
+      it('returns selected scanner keys', () => {
+        expect(findScannersSelect().props('value')).toEqual(['sast', 'dependency_scanning']);
+      });
     });
 
     it('passes dropdown items with recommended option', () => {
@@ -385,95 +420,116 @@ describe('SecurityScanRuleBuilder', () => {
       createComponent();
     });
 
-    it('emits set-scan-type when scan type changes', () => {
-      const newRule = { type: 'license_finding' };
+    describe('when scan type changes', () => {
+      it('emits set-scan-type', () => {
+        const newRule = { type: 'license_finding' };
 
-      findScanTypeSelect().vm.$emit('select', 'license_finding');
+        findScanTypeSelect().vm.$emit('select', 'license_finding');
 
-      expect(wrapper.emitted('set-scan-type')).toHaveLength(1);
-      expect(wrapper.emitted('set-scan-type')[0][0]).toMatchObject(newRule);
+        expect(wrapper.emitted('set-scan-type')).toHaveLength(1);
+        expect(wrapper.emitted('set-scan-type')[0][0]).toMatchObject(newRule);
+      });
     });
 
-    it('sets recommended scanners when recommended is selected', () => {
-      createComponent({
-        initRule: {
-          ...defaultRule,
-          scanners: [
-            {
-              type: 'sast',
-              vulnerabilities_allowed: 0,
-              severity_levels: [],
-              vulnerability_states: [],
-            },
-          ],
-        },
+    describe('when recommended is selected', () => {
+      beforeEach(() => {
+        createComponent({
+          initRule: {
+            ...defaultRule,
+            scanners: [
+              {
+                type: 'sast',
+                vulnerabilities_allowed: 0,
+                severity_levels: [],
+                vulnerability_states: [],
+              },
+            ],
+          },
+        });
       });
 
-      findScannersSelect().vm.$emit('input', [RECOMMENDED_SCANNERS_KEY, 'sast']);
+      it('sets recommended scanners', () => {
+        findScannersSelect().vm.$emit('input', [RECOMMENDED_SCANNERS_KEY, 'sast']);
 
-      const emittedRule = wrapper.emitted('changed')[0][0];
-      expect(emittedRule.scanners).toEqual(DEFAULT_SCANNERS);
+        const emittedRule = wrapper.emitted('changed')[0][0];
+        expect(emittedRule.scanners).toEqual(DEFAULT_SCANNERS);
+      });
     });
 
-    it('selects all scanners when select all is triggered including recommended key', () => {
-      createComponent({
-        initRule: {
-          ...defaultRule,
-          scanners: [
-            {
-              type: 'sast',
-              vulnerabilities_allowed: 0,
-              severity_levels: [],
-              vulnerability_states: [],
-            },
-          ],
-        },
+    describe('when select all is triggered including recommended key', () => {
+      beforeEach(() => {
+        createComponent({
+          initRule: {
+            ...defaultRule,
+            scanners: [
+              {
+                type: 'sast',
+                vulnerabilities_allowed: 0,
+                severity_levels: [],
+                vulnerability_states: [],
+              },
+            ],
+          },
+        });
       });
 
-      const allKeysIncludingRecommended = [RECOMMENDED_SCANNERS_KEY, ...allScanners];
-      findScannersSelect().vm.$emit('input', allKeysIncludingRecommended);
+      it('selects all scanners', () => {
+        const allKeysIncludingRecommended = [RECOMMENDED_SCANNERS_KEY, ...allScanners];
+        findScannersSelect().vm.$emit('input', allKeysIncludingRecommended);
 
-      const emittedRule = wrapper.emitted('changed')[0][0];
-      expect(emittedRule.scanners).toHaveLength(allScanners.length);
-      expect(emittedRule.scanners.map((s) => s.type)).toEqual(expect.arrayContaining(allScanners));
+        const emittedRule = wrapper.emitted('changed')[0][0];
+        expect(emittedRule.scanners).toHaveLength(allScanners.length);
+        expect(emittedRule.scanners.map((s) => s.type)).toEqual(
+          expect.arrayContaining(allScanners),
+        );
+      });
     });
 
-    it('switches to recommended when recommended is selected and all scanners were active', () => {
-      createComponent();
-
-      const allKeysIncludingRecommended = [RECOMMENDED_SCANNERS_KEY, ...allScanners];
-      findScannersSelect().vm.$emit('input', allKeysIncludingRecommended);
-
-      const emittedRule = wrapper.emitted('changed')[0][0];
-      expect(emittedRule.scanners).toHaveLength(DEFAULT_SCANNERS.length);
-      expect(emittedRule.scanners.map((s) => s.type)).toEqual(
-        expect.arrayContaining(['sast', 'secret_detection', 'dependency_scanning']),
-      );
-    });
-
-    it('updates scanners when scanners selection changes', () => {
-      const scannerKeys = ['sast'];
-
-      findScannersSelect().vm.$emit('input', scannerKeys);
-
-      const emittedRule = wrapper.emitted('changed')[0][0];
-      expect(emittedRule.scanners).toEqual([expect.objectContaining({ type: 'sast' })]);
-    });
-
-    it('preserves existing scanner objects when selection changes', () => {
-      const modifiedScanners = allScannerObjects.map((s) =>
-        s.type === 'sast' ? { ...s, severity_levels: ['critical'] } : s,
-      );
-
-      createComponent({
-        initRule: { ...defaultRule, scanners: modifiedScanners },
+    describe('when recommended is selected and all scanners were active', () => {
+      beforeEach(() => {
+        createComponent();
       });
 
-      findScannersSelect().vm.$emit('input', ['sast', 'dast']);
+      it('switches to recommended', () => {
+        const allKeysIncludingRecommended = [RECOMMENDED_SCANNERS_KEY, ...allScanners];
+        findScannersSelect().vm.$emit('input', allKeysIncludingRecommended);
 
-      const emittedRule = wrapper.emitted('changed')[0][0];
-      const sastScanner = emittedRule.scanners.find((s) => s.type === 'sast');
-      expect(sastScanner.severity_levels).toEqual(['critical']);
+        const emittedRule = wrapper.emitted('changed')[0][0];
+        expect(emittedRule.scanners).toHaveLength(DEFAULT_SCANNERS.length);
+        expect(emittedRule.scanners.map((s) => s.type)).toEqual(
+          expect.arrayContaining(['sast', 'secret_detection', 'dependency_scanning']),
+        );
+      });
+    });
+
+    describe('when scanners selection changes', () => {
+      it('updates scanners', () => {
+        const scannerKeys = ['sast'];
+
+        findScannersSelect().vm.$emit('input', scannerKeys);
+
+        const emittedRule = wrapper.emitted('changed')[0][0];
+        expect(emittedRule.scanners).toEqual([expect.objectContaining({ type: 'sast' })]);
+      });
+    });
+
+    describe('when selection changes', () => {
+      beforeEach(() => {
+        const modifiedScanners = allScannerObjects.map((s) =>
+          s.type === 'sast' ? { ...s, severity_levels: ['critical'] } : s,
+        );
+        createComponent({
+          initRule: { ...defaultRule, scanners: modifiedScanners },
+        });
+      });
+
+      it('preserves existing scanner objects', () => {
+        findScannersSelect().vm.$emit('input', ['sast', 'dast']);
+
+        const emittedRule = wrapper.emitted('changed')[0][0];
+        const sastScanner = emittedRule.scanners.find((s) => s.type === 'sast');
+        expect(sastScanner.severity_levels).toEqual(['critical']);
+      });
     });
 
     it('creates default scanner object for newly added scanners', () => {
@@ -508,25 +564,31 @@ describe('SecurityScanRuleBuilder', () => {
       ]);
     });
 
-    it('updates rule when branch selection changes', () => {
-      const payload = { branches: ['main'] };
+    describe('when branch selection changes', () => {
+      it('updates rule', () => {
+        const payload = { branches: ['main'] };
 
-      findBranchSelection().vm.$emit('changed', payload);
+        findBranchSelection().vm.$emit('changed', payload);
 
-      expect(wrapper.emitted('changed')).toEqual([[{ ...defaultRule, ...payload }]]);
+        expect(wrapper.emitted('changed')).toEqual([[{ ...defaultRule, ...payload }]]);
+      });
     });
 
-    it('removes branch exceptions when remove is triggered', () => {
-      createComponent({
-        initRule: {
-          ...defaultRule,
-          branch_exceptions: ['dev'],
-        },
+    describe('when remove is triggered', () => {
+      beforeEach(() => {
+        createComponent({
+          initRule: {
+            ...defaultRule,
+            branch_exceptions: ['dev'],
+          },
+        });
       });
 
-      findBranchExceptionSelector().vm.$emit('remove');
+      it('removes branch exceptions', () => {
+        findBranchExceptionSelector().vm.$emit('remove');
 
-      expect(wrapper.emitted('changed')[0][0]).not.toHaveProperty('branch_exceptions');
+        expect(wrapper.emitted('changed')[0][0]).not.toHaveProperty('branch_exceptions');
+      });
     });
 
     it('updates global settings', () => {
@@ -540,112 +602,126 @@ describe('SecurityScanRuleBuilder', () => {
       expect(wrapper.emitted('changed')).toEqual([[updatedRule]]);
     });
 
-    it('updates rule when dependency scanner changes', () => {
-      const updatedScanner = {
-        type: 'dependency_scanning',
-        vulnerability_attributes: {
-          fix_available: true,
-        },
-      };
+    describe('when dependency scanner changes', () => {
+      it('updates rule', () => {
+        const updatedScanner = {
+          type: 'dependency_scanning',
+          vulnerability_attributes: {
+            fix_available: true,
+          },
+        };
 
-      findDependencyScanner().vm.$emit('changed', updatedScanner);
+        findDependencyScanner().vm.$emit('changed', updatedScanner);
 
-      const emittedRule = wrapper.emitted('changed')[0][0];
-      expect(emittedRule.scanners).toEqual(
-        expect.arrayContaining([expect.objectContaining(updatedScanner)]),
-      );
+        const emittedRule = wrapper.emitted('changed')[0][0];
+        expect(emittedRule.scanners).toEqual(
+          expect.arrayContaining([expect.objectContaining(updatedScanner)]),
+        );
+      });
     });
 
-    it('updates rule when sast scanner changes', () => {
-      const updatedScanner = {
-        type: 'sast',
-        severity_levels: ['critical', 'high'],
-      };
+    describe('when sast scanner changes', () => {
+      it('updates rule', () => {
+        const updatedScanner = {
+          type: 'sast',
+          severity_levels: ['critical', 'high'],
+        };
 
-      findSastScanner().vm.$emit('changed', updatedScanner);
+        findSastScanner().vm.$emit('changed', updatedScanner);
 
-      const emittedRule = wrapper.emitted('changed')[0][0];
-      expect(emittedRule.scanners).toEqual(
-        expect.arrayContaining([expect.objectContaining(updatedScanner)]),
-      );
+        const emittedRule = wrapper.emitted('changed')[0][0];
+        expect(emittedRule.scanners).toEqual(
+          expect.arrayContaining([expect.objectContaining(updatedScanner)]),
+        );
+      });
     });
 
-    it('updates rule when secret detection scanner changes', () => {
-      const updatedScanner = {
-        type: 'secret_detection',
-        severity_levels: ['critical', 'high'],
-        vulnerability_states: ['new_needs_triage'],
-      };
+    describe('when secret detection scanner changes', () => {
+      it('updates rule', () => {
+        const updatedScanner = {
+          type: 'secret_detection',
+          severity_levels: ['critical', 'high'],
+          vulnerability_states: ['new_needs_triage'],
+        };
 
-      findSecretDetectionScanner().vm.$emit('changed', updatedScanner);
+        findSecretDetectionScanner().vm.$emit('changed', updatedScanner);
 
-      const emittedRule = wrapper.emitted('changed')[0][0];
-      expect(emittedRule.scanners).toEqual(
-        expect.arrayContaining([expect.objectContaining(updatedScanner)]),
-      );
+        const emittedRule = wrapper.emitted('changed')[0][0];
+        expect(emittedRule.scanners).toEqual(
+          expect.arrayContaining([expect.objectContaining(updatedScanner)]),
+        );
+      });
     });
 
-    it('updates rule when container scanning scanner changes', () => {
-      const updatedScanner = {
-        type: 'container_scanning',
-        vulnerability_attributes: {
-          fix_available: true,
-          false_positive: false,
-        },
-      };
+    describe('when container scanning scanner changes', () => {
+      it('updates rule', () => {
+        const updatedScanner = {
+          type: 'container_scanning',
+          vulnerability_attributes: {
+            fix_available: true,
+            false_positive: false,
+          },
+        };
 
-      findContainerScanningScanner().vm.$emit('changed', updatedScanner);
+        findContainerScanningScanner().vm.$emit('changed', updatedScanner);
 
-      const emittedRule = wrapper.emitted('changed')[0][0];
-      expect(emittedRule.scanners).toEqual(
-        expect.arrayContaining([expect.objectContaining(updatedScanner)]),
-      );
+        const emittedRule = wrapper.emitted('changed')[0][0];
+        expect(emittedRule.scanners).toEqual(
+          expect.arrayContaining([expect.objectContaining(updatedScanner)]),
+        );
+      });
     });
 
-    it('updates rule when dast scanner changes', () => {
-      const updatedScanner = {
-        type: 'dast',
-        severity_levels: ['critical', 'high'],
-      };
+    describe('when dast scanner changes', () => {
+      it('updates rule', () => {
+        const updatedScanner = {
+          type: 'dast',
+          severity_levels: ['critical', 'high'],
+        };
 
-      findDastScanner().vm.$emit('changed', updatedScanner);
+        findDastScanner().vm.$emit('changed', updatedScanner);
 
-      const emittedRule = wrapper.emitted('changed')[0][0];
-      expect(emittedRule.scanners).toEqual(
-        expect.arrayContaining([expect.objectContaining(updatedScanner)]),
-      );
+        const emittedRule = wrapper.emitted('changed')[0][0];
+        expect(emittedRule.scanners).toEqual(
+          expect.arrayContaining([expect.objectContaining(updatedScanner)]),
+        );
+      });
     });
 
-    it('updates rule when api fuzzing scanner changes', () => {
-      const updatedScanner = {
-        type: 'api_fuzzing',
-        severity_levels: ['critical', 'high'],
-      };
+    describe('when api fuzzing scanner changes', () => {
+      it('updates rule', () => {
+        const updatedScanner = {
+          type: 'api_fuzzing',
+          severity_levels: ['critical', 'high'],
+        };
 
-      findApiFuzzingScanner().vm.$emit('changed', updatedScanner);
+        findApiFuzzingScanner().vm.$emit('changed', updatedScanner);
 
-      const emittedRule = wrapper.emitted('changed')[0][0];
-      expect(emittedRule.scanners).toEqual(
-        expect.arrayContaining([expect.objectContaining(updatedScanner)]),
-      );
+        const emittedRule = wrapper.emitted('changed')[0][0];
+        expect(emittedRule.scanners).toEqual(
+          expect.arrayContaining([expect.objectContaining(updatedScanner)]),
+        );
+      });
     });
 
-    it('updates rule when coverage fuzzing scanner changes', () => {
-      const updatedScanner = {
-        type: 'coverage_fuzzing',
-        severity_levels: ['critical', 'high'],
-      };
+    describe('when coverage fuzzing scanner changes', () => {
+      it('updates rule', () => {
+        const updatedScanner = {
+          type: 'coverage_fuzzing',
+          severity_levels: ['critical', 'high'],
+        };
 
-      findCoverageFuzzingScanner().vm.$emit('changed', updatedScanner);
+        findCoverageFuzzingScanner().vm.$emit('changed', updatedScanner);
 
-      const emittedRule = wrapper.emitted('changed')[0][0];
-      expect(emittedRule.scanners).toEqual(
-        expect.arrayContaining([expect.objectContaining(updatedScanner)]),
-      );
+        const emittedRule = wrapper.emitted('changed')[0][0];
+        expect(emittedRule.scanners).toEqual(
+          expect.arrayContaining([expect.objectContaining(updatedScanner)]),
+        );
+      });
     });
 
     describe('remove scanner', () => {
-      it.each`
+      describe.each`
         scannerName             | scannerType              | findMethod
         ${'dependency'}         | ${'dependency_scanning'} | ${findDependencyScanner}
         ${'sast'}               | ${'sast'}                | ${findSastScanner}
@@ -654,47 +730,53 @@ describe('SecurityScanRuleBuilder', () => {
         ${'dast'}               | ${'dast'}                | ${findDastScanner}
         ${'api fuzzing'}        | ${'api_fuzzing'}         | ${findApiFuzzingScanner}
         ${'coverage fuzzing'}   | ${'coverage_fuzzing'}    | ${findCoverageFuzzingScanner}
-      `(
-        'removes $scannerName scanner when remove event is emitted',
-        ({ scannerType, findMethod }) => {
+      `('when remove event is emitted by $scannerName scanner', ({ scannerType, findMethod }) => {
+        beforeEach(() => {
           createComponent();
+        });
 
+        it('removes scanner', () => {
           findMethod().vm.$emit('remove');
 
           const emittedRule = wrapper.emitted('changed')[0][0];
           expect(emittedRule.scanners).not.toEqual(
             expect.arrayContaining([expect.objectContaining({ type: scannerType })]),
           );
-        },
-      );
+        });
+      });
 
-      it('emits updated scanners array when a scanner is removed', () => {
-        const scanners = [
-          {
-            type: 'sast',
-            vulnerabilities_allowed: 0,
-            severity_levels: [],
-            vulnerability_states: [],
-          },
-          {
-            type: 'dast',
-            vulnerabilities_allowed: 0,
-            severity_levels: [],
-            vulnerability_states: [],
-          },
-        ];
+      describe('when a scanner is removed', () => {
+        let scanners;
 
-        createComponent({
-          initRule: {
-            ...defaultRule,
-            scanners,
-          },
+        beforeEach(() => {
+          scanners = [
+            {
+              type: 'sast',
+              vulnerabilities_allowed: 0,
+              severity_levels: [],
+              vulnerability_states: [],
+            },
+            {
+              type: 'dast',
+              vulnerabilities_allowed: 0,
+              severity_levels: [],
+              vulnerability_states: [],
+            },
+          ];
+          createComponent({
+            initRule: {
+              ...defaultRule,
+              scanners,
+            },
+          });
         });
 
-        findSastScanner().vm.$emit('remove');
+        it('emits updated scanners array', () => {
+          findSastScanner().vm.$emit('remove');
 
-        const emittedRule = wrapper.emitted('changed')[0][0];
-        expect(emittedRule.scanners).toEqual([expect.objectContaining({ type: 'dast' })]);
+          const emittedRule = wrapper.emitted('changed')[0][0];
+          expect(emittedRule.scanners).toEqual([expect.objectContaining({ type: 'dast' })]);
+        });
       });
     });
   });

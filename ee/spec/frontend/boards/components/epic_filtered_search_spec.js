@@ -7,6 +7,7 @@ import EpicFilteredSearch from 'ee/boards/components/epic_filtered_search.vue';
 import BoardFilteredSearch from 'ee/boards/components/board_filtered_search.vue';
 import issueBoardFilters from '~/boards/issue_board_filters';
 import {
+  OPERATORS_IS_NOT_OR,
   TOKEN_TITLE_AUTHOR,
   TOKEN_TITLE_LABEL,
   TOKEN_TYPE_AUTHOR,
@@ -27,6 +28,7 @@ describe('EpicFilteredSearch', () => {
     wrapper = shallowMount(EpicFilteredSearch, {
       provide: { initialFilterParams, fullPath: '', boardType: '', isGroupBoard: true },
       apolloProvider: createMockApollo([]),
+      propsData: { filters: {} },
     });
   };
 
@@ -45,9 +47,24 @@ describe('EpicFilteredSearch', () => {
       expect(findFilteredSearch().exists()).toBe(true);
     });
 
-    it('emits set-filters when set-filters is emitted', () => {
-      findFilteredSearch().vm.$emit('set-filters');
-      expect(wrapper.emitted('set-filters')).toHaveLength(1);
+    describe('when set-filters is emitted', () => {
+      beforeEach(() => {
+        findFilteredSearch().vm.$emit('set-filters');
+      });
+
+      it('emits set-filters', () => {
+        expect(wrapper.emitted('set-filters')).toHaveLength(1);
+      });
+    });
+
+    describe('when submit-filters is emitted', () => {
+      beforeEach(() => {
+        findFilteredSearch().vm.$emit('submit-filters', { labelName: ['bug'] });
+      });
+
+      it('emits submit-filters', () => {
+        expect(wrapper.emitted('submit-filters')).toEqual([[{ labelName: ['bug'] }]]);
+      });
     });
 
     it('passes tokens to BoardFilteredSearch', () => {
@@ -56,12 +73,10 @@ describe('EpicFilteredSearch', () => {
           icon: 'labels',
           title: TOKEN_TITLE_LABEL,
           type: TOKEN_TYPE_LABEL,
-          operators: [
-            { value: '=', description: 'is' },
-            { value: '!=', description: 'is not' },
-          ],
+          operators: OPERATORS_IS_NOT_OR,
           token: LabelToken,
           unique: false,
+          multiSelect: true,
           symbol: '~',
           fetchLabels,
         },
@@ -69,13 +84,11 @@ describe('EpicFilteredSearch', () => {
           icon: 'pencil',
           title: TOKEN_TITLE_AUTHOR,
           type: TOKEN_TYPE_AUTHOR,
-          operators: [
-            { value: '=', description: 'is' },
-            { value: '!=', description: 'is not' },
-          ],
+          operators: OPERATORS_IS_NOT_OR,
           symbol: '@',
           token: UserToken,
           unique: true,
+          multiSelect: true,
           preloadedUsers: [
             { id: 'gid://gitlab/User/4', name: 'Admin', username: 'root', avatarUrl: 'url' },
           ],

@@ -150,7 +150,7 @@ export default {
     this.category = this.selectedCategory || defaultCategory;
     this.originalCategory = JSON.parse(JSON.stringify(this.category));
   },
-  destroyed() {
+  unmounted() {
     if (this.recentlySavedTimeout) {
       clearTimeout(this.recentlySavedTimeout);
     }

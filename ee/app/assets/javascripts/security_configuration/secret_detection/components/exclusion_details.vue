@@ -8,16 +8,6 @@ import Detail from './exclusion_detail.vue';
 export default {
   name: 'ExclusionDetails',
   components: { GlIcon, Detail },
-  i18n: {
-    typeLabel: s__('SecurityExclusions|Type'),
-    contentLabel: s__('SecurityExclusions|Value'),
-    descriptionLabel: s__('SecurityExclusions|Description'),
-    enforcementLabel: s__('SecurityExclusions|Enforcement'),
-    statusLabel: s__('SecurityExclusions|Status'),
-    createdLabel: s__('SecurityExclusions|Created'),
-    updatedLabel: s__('SecurityExclusions|Updated'),
-    secretPushProtection: s__('SecurityExclusions|Secret push protection'),
-  },
   props: {
     exclusion: {
       type: Object,
@@ -36,7 +26,7 @@ export default {
       return this.exclusion.description || __('None');
     },
     enforcement() {
-      return this.$options.i18n.secretPushProtection;
+      return s__('SecurityExclusions|Secret push protection');
     },
     status() {
       return this.exclusion.active ? __('Enabled') : __('Disabled');
@@ -59,17 +49,17 @@ export default {
 
 <template>
   <div class="gl-flex gl-flex-col gl-gap-5">
-    <detail :label="$options.i18n.typeLabel" :value="type" />
-    <detail :label="$options.i18n.contentLabel" :value="content" />
-    <detail :label="$options.i18n.descriptionLabel" :value="description" />
-    <detail :label="$options.i18n.enforcementLabel">
+    <detail :label="s__('SecurityExclusions|Type')" :value="type" />
+    <detail :label="s__('SecurityExclusions|Value')" :value="content" />
+    <detail :label="s__('SecurityExclusions|Description')" :value="description" />
+    <detail :label="s__('SecurityExclusions|Enforcement')">
       <gl-icon name="check" variant="success" />
       {{ enforcement }}
     </detail>
-    <detail :label="$options.i18n.statusLabel">
+    <detail :label="s__('SecurityExclusions|Status')">
       <span :class="statusClass"> <gl-icon :name="iconName" /> {{ status }} </span>
     </detail>
-    <detail :label="$options.i18n.createdLabel" :value="createdAt" />
-    <detail :label="$options.i18n.updatedLabel" :value="updatedAt" />
+    <detail :label="s__('SecurityExclusions|Created')" :value="createdAt" />
+    <detail :label="s__('SecurityExclusions|Updated')" :value="updatedAt" />
   </div>
 </template>

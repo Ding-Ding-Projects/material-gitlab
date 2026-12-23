@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Mutations::Ai::Catalog::ThirdPartyFlow::Create, feature_category: :workflow_catalog do
+RSpec.describe Mutations::Ai::Catalog::ThirdPartyFlow::Create, feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
   include GraphqlHelpers
 
@@ -170,6 +170,15 @@ RSpec.describe Mutations::Ai::Catalog::ThirdPartyFlow::Create, feature_category:
     )
   end
 
+  context 'with granular token permissions' do
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :create_ai_catalog_third_party_flow do
+      let(:user) { maintainer }
+      let(:boundary_object) { project }
+      let(:authz_mutation) { graphql_mutation(:ai_catalog_third_party_flow_create, params, 'errors') }
+      let(:request) { post_graphql_mutation(authz_mutation, token: { personal_access_token: pat }) }
+    end
+  end
+
   context 'when using the legacy public argument' do
     let(:params) { super().except(:visibility).merge(public: true) }
 
@@ -183,5 +192,9 @@ RSpec.describe Mutations::Ai::Catalog::ThirdPartyFlow::Create, feature_category:
 
   it_behaves_like 'an AI catalog create mutation with a visibility argument' do
     let(:mutation_name) { :ai_catalog_third_party_flow_create }
+  end
+
+  it_behaves_like 'an AI Catalog save rate limited mutation', :ai_catalog_third_party_flow_create, :item do
+    let(:service_class) { ::Ai::Catalog::ThirdPartyFlows::CreateService }
   end
 end

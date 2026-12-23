@@ -2,6 +2,8 @@
 name: delete_user_gpg_key
 description: Grants the ability to delete user GPG keys
 deprecated: true
+replaced_by:
+  - delete_gpg_key
 boundaries:
   - user
 available_for:

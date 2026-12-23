@@ -7,7 +7,7 @@ RSpec.describe 'project', feature_category: :groups_and_projects do
   include Ai::Catalog::FlowFactoryHelpers
 
   let_it_be(:group) { create(:group) }
-  let_it_be(:project) { create(:project, :repository, :public, group: group) }
+  let_it_be(:project) { create(:project, :public, group: group) }
   let_it_be(:current_user) { create(:user, guest_of: project) }
 
   let(:params) { {} }
@@ -84,6 +84,16 @@ RSpec.describe 'project', feature_category: :groups_and_projects do
           'disabledReason' => 'Unavailable - no credits',
           'flowTriggerEvents' => %w[ASSIGN ASSIGN_REVIEWER]
         )
+      end
+
+      context 'when the flow trigger is inactive' do
+        it 'does not advertise the inactive trigger events' do
+          ::Ai::FlowTrigger.for_projects(project.id).update_all(active: false)
+
+          post_graphql(query, current_user: current_user)
+
+          expect(user_data['duoStatus']).to match a_hash_including('flowTriggerEvents' => [])
+        end
       end
     end
   end

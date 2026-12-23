@@ -57,7 +57,7 @@ module EE
 
           field :enabled_partial_security_scans,
             ::Types::Security::EnabledScansType,
-            description: 'Partial scans present in the pipeline and its descendents for each report type',
+            description: 'Differential partial scans present in the pipeline and its descendents for each report type',
             resolver: ::Resolvers::Security::EnabledPartialScansResolver,
             experiment: { milestone: '18.3' }
 
@@ -83,25 +83,41 @@ module EE
             description: 'Duo Workflow sessions associated with the pipeline.',
             resolver: ::Resolvers::Ai::DuoWorkflows::PipelineWorkflowsResolver
 
+          field :duo_workflow_links,
+            resolver: ::Resolvers::Ai::DuoWorkflows::PipelineDuoWorkflowLinksResolver,
+            description: 'GitLab Duo Agent Platform sessions linked to the pipeline.' do
+              extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
+            end
+
           field :troubleshoot_job_with_ai, GraphQL::Types::Boolean, null: false,
             description: "If the user can troubleshoot jobs of a pipeline."
 
           def troubleshoot_job_with_ai
             return false unless current_user
 
-            current_user.can?(:troubleshoot_job_with_ai, pipeline)
+            Ability.allowed?(current_user, :troubleshoot_job_with_ai, pipeline)
           end
 
           def code_quality_reports
-            pipeline.codequality_reports.sort_degradations!.values.presence
+            accessible_codequality_reports.sort_degradations!.values.presence
           end
 
           def code_quality_report_summary
-            pipeline.codequality_reports.code_quality_report_summary
+            accessible_codequality_reports.code_quality_report_summary
           end
 
           def dast_profile
             pipeline.dast_profile
+          end
+
+          private
+
+          def accessible_codequality_reports
+            pipeline.accessible_codequality_reports(current_user)
+          rescue ::Ci::JobArtifact::FileTooLargeError
+            limit = ActiveSupport::NumberHelper.number_to_human_size(::Ci::Artifactable::CODEQUALITY_MAX_BYTES)
+
+            raise_resource_not_available_error!("Code Quality report exceeds the #{limit} size limit.")
           end
         end
       end

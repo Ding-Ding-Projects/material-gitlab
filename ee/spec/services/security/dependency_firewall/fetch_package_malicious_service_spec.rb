@@ -26,7 +26,9 @@ RSpec.describe Security::DependencyFirewall::FetchPackageMaliciousService,
       end
 
       it 'returns the advisory wrapped in the { advisory: } contract shape' do
-        expect(result).to contain_exactly({ advisory: affected_package.malware_advisory })
+        expect(result).to contain_exactly(
+          { advisory: PackageMetadata::API::MalwareAdvisory.from_record(affected_package.malware_advisory) }
+        )
       end
     end
 
@@ -47,8 +49,8 @@ RSpec.describe Security::DependencyFirewall::FetchPackageMaliciousService,
 
       it 'returns one advisory-bearing element per flagging advisory' do
         expect(result).to contain_exactly(
-          { advisory: first_match.malware_advisory },
-          { advisory: second_match.malware_advisory }
+          { advisory: PackageMetadata::API::MalwareAdvisory.from_record(first_match.malware_advisory) },
+          { advisory: PackageMetadata::API::MalwareAdvisory.from_record(second_match.malware_advisory) }
         )
       end
     end
@@ -64,7 +66,9 @@ RSpec.describe Security::DependencyFirewall::FetchPackageMaliciousService,
       end
 
       it 'fails closed and returns the advisory regardless of range' do
-        expect(result).to contain_exactly({ advisory: affected_package.malware_advisory })
+        expect(result).to contain_exactly(
+          { advisory: PackageMetadata::API::MalwareAdvisory.from_record(affected_package.malware_advisory) }
+        )
       end
     end
 
@@ -79,6 +83,20 @@ RSpec.describe Security::DependencyFirewall::FetchPackageMaliciousService,
       end
 
       it 'returns an empty array' do
+        expect(result).to eq([])
+      end
+    end
+
+    context 'when the only matching advisory has been withdrawn' do
+      let_it_be(:withdrawn_package) do
+        create(:pm_malware_affected_package,
+          malware_advisory: create(:pm_malware_advisory, :withdrawn),
+          purl_type: :npm,
+          package_name: 'lodash',
+          affected_range: '>=4.0.0 <5.0.0')
+      end
+
+      it 'returns an empty array, so the firewall does not block on a retracted advisory' do
         expect(result).to eq([])
       end
     end

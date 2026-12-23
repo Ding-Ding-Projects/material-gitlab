@@ -112,6 +112,12 @@ RSpec.describe Groups::AcceptingGroupTransfersFinder, feature_category: :groups_
         )
       end
 
+      it 'excludes the groups in a different organization' do
+        group_in_other_organization = create(:group, organization: create(:organization), owners: current_user)
+
+        expect(result).not_to include(group_in_other_organization)
+      end
+
       context 'on searching with a specific term' do
         let(:params) { { search: 'great grandparent group' } }
 

@@ -5,6 +5,8 @@ export const entitlementResponse = ({
   onDemandEnabled = true,
   state = 'PAID',
   blockedReason = null,
+  betaProgramEnded = false,
+  betaWindowEligible = false,
 } = {}) => ({
   data: {
     group: {
@@ -17,6 +19,8 @@ export const entitlementResponse = ({
         creditsRemaining: 50,
         creditsTotal: 500,
         onDemandEnabled,
+        betaProgramEnded,
+        betaWindowEligible,
         __typename: 'SecretsManagerEntitlement',
       },
       __typename: 'Group',
@@ -77,25 +81,20 @@ export const secretManagerSettingsResponse = (status, errors = undefined) => {
           archived: false,
           markedForDeletion: false,
         },
+        readOnly: false,
         status,
+        userPermissions: {
+          readMetadata: true,
+          createSecrets: true,
+          updateSecrets: true,
+          deleteSecrets: true,
+          __typename: 'ProjectSecretsManagerPermissions',
+        },
+        writeDenialReason: null,
         __typename: 'ProjectSecretsManager',
       },
     },
     errors,
-  };
-};
-
-export const initializeSecretManagerSettingsResponse = (errors = undefined) => {
-  return {
-    data: {
-      projectSecretsManagerInitialize: {
-        errors,
-        projectSecretsManager: {
-          status: 'PROVISIONING',
-        },
-        __typename: 'ProjectSecretsManagerInitializePayload',
-      },
-    },
   };
 };
 
@@ -108,72 +107,22 @@ export const groupSecretManagerSettingsResponse = (status, errors = undefined) =
           archived: false,
           markedForDeletion: false,
         },
+        readOnly: false,
         status,
+        userPermissions: {
+          readMetadata: true,
+          createSecrets: true,
+          updateSecrets: true,
+          deleteSecrets: true,
+          __typename: 'GroupSecretsManagerPermissions',
+        },
+        writeDenialReason: null,
         __typename: 'GroupSecretsManager',
       },
     },
     errors,
   };
 };
-
-export const initializeGroupSecretManagerSettingsResponse = (errors = undefined) => {
-  return {
-    data: {
-      groupSecretsManagerInitialize: {
-        errors,
-        groupSecretsManager: {
-          status: 'PROVISIONING',
-        },
-        __typename: 'GroupSecretsManagerInitializePayload',
-      },
-    },
-  };
-};
-
-export const deprovisionSecretManagerSettingsResponse = (errors = undefined) => {
-  return {
-    data: {
-      projectSecretsManagerDeprovision: {
-        errors,
-        projectSecretsManager: {
-          status: 'DEPROVISIONING',
-        },
-        __typename: 'ProjectSecretsManagerDeprovisionPayload',
-      },
-    },
-  };
-};
-
-export const deprovisionGroupSecretManagerSettingsResponse = (errors = undefined) => {
-  return {
-    data: {
-      groupSecretsManagerDeprovision: {
-        errors,
-        groupSecretsManager: {
-          status: 'DEPROVISIONING',
-        },
-        __typename: 'GroupSecretsManagerDeprovisionPayload',
-      },
-    },
-  };
-};
-
-export const MOCK_GROUPS_API = [
-  {
-    id: 11,
-    value: 11,
-    avatarUrl: '/uploads/-/system/user/avatar/3/avatar.png',
-    name: 'Organization',
-    username: 'organization',
-  },
-  {
-    id: 22,
-    value: 22,
-    avatarUrl: '/uploads/-/system/user/avatar/4/avatar.png',
-    name: 'test-org',
-    username: 'test-org',
-  },
-];
 
 export const mockCreatePermissionResponse = {
   data: {
@@ -247,13 +196,13 @@ export const mockDeleteGroupPermissionResponse = (errorMessage) => ({
   },
 });
 
-export const ROOT_USER_DETAILS = {
+const ROOT_USER_DETAILS = {
   id: 'gid://gitlab/User/1',
   username: 'root',
   name: 'Administrator',
   avatarUrl:
     'https://www.gravatar.com/avatar/85366df1bc2e8979432dbdafee989bce82734d876698ec4c6cd847b9ae1fedf2?s=80&d=identicon',
-  webUrl: 'http://gdk.test:3000/root',
+  webPath: '/root',
 };
 
 export const mockProjectMembersQueryResponse = {
@@ -279,6 +228,16 @@ export const mockProjectMembersQueryResponse = {
               __typename: 'UserCore',
             },
           },
+          {
+            id: 'gid://gitlab/ProjectMember/3',
+            user: {
+              id: 'gid://gitlab/User/3',
+              name: 'Olivia Owner',
+              username: 'olivia.owner',
+              avatarUrl: '/uploads/-/system/user/avatar/3/avatar.png',
+              __typename: 'UserCore',
+            },
+          },
         ],
       },
     },
@@ -300,7 +259,7 @@ export const mockGroupMembersQueryResponse = {
             id: 'gid://gitlab/GroupMember/1',
             user: {
               ...ROOT_USER_DETAILS,
-              webPath: '/root',
+              webUrl: 'http://gdk.test:3000/root',
               __typename: 'UserCore',
               status: null,
             },
@@ -318,19 +277,23 @@ export const mockGroupMembersQueryResponse = {
               status: null,
             },
           },
+          {
+            id: 'gid://gitlab/GroupMember/3',
+            user: {
+              id: 'gid://gitlab/User/3',
+              name: 'Olivia Owner',
+              username: 'olivia.owner',
+              avatarUrl: '/uploads/-/system/user/avatar/3/avatar.png',
+              webUrl: 'http://gdk.test:3000/olivia.owner',
+              webPath: '/olivia.owner',
+              __typename: 'UserCore',
+              status: null,
+            },
+          },
         ],
       },
     },
   },
-};
-
-const SECONDARY_USER_DETAILS = {
-  id: 'gid://gitlab/User/4',
-  username: 'lonnie',
-  name: 'Lon Lonnie',
-  avatarUrl:
-    'https://www.gravatar.com/avatar/1e8e3e4b8471a36396bee959a2c31f6fd03ae08a2560bab45205fa795f79f4cf?s=80&d=identicon',
-  webUrl: 'http://gdk.test:3000/lonnie',
 };
 
 const OWNER_PRINCIPAL = {
@@ -338,7 +301,6 @@ const OWNER_PRINCIPAL = {
   type: 'ROLE',
   userRoleId: null,
   user: null,
-  group: null,
 };
 
 const ROLE_PRINCIPAL = {
@@ -346,20 +308,6 @@ const ROLE_PRINCIPAL = {
   type: 'ROLE',
   userRoleId: null,
   user: null,
-  group: null,
-};
-
-const GROUP_PRINCIPAL = {
-  id: 22,
-  type: 'GROUP',
-  userRoleId: null,
-  user: null,
-  group: {
-    id: 'gid://gitlab/Group/22',
-    name: 'Toolbox',
-    avatarUrl: null,
-    webUrl: 'http://gdk.test:3000/groups/toolbox',
-  },
 };
 
 const USER_PRINCIPAL = {
@@ -372,15 +320,14 @@ const USER_PRINCIPAL = {
     name: 'Ginny McGlynn',
     avatarUrl:
       'https://www.gravatar.com/avatar/c491e205f3fc6673ee13fe84efdcad77301b884bdaa5274deb72dafd9c03108e?s=80&d=identicon',
-    webUrl: 'http://gdk.test:3000/kristina.moen',
+    webPath: '/kristina.moen',
   },
-  group: null,
 };
 
 export const OWNER_PERMISSION_NODE = {
   expiredAt: null,
   grantedBy: null,
-  actions: ['READ', 'WRITE', 'DELETE'],
+  actions: ['WRITE', 'DELETE', 'READ'],
   principal: OWNER_PRINCIPAL,
   project: {
     id: 'gid://gitlab/Project/24',
@@ -397,20 +344,11 @@ export const ROLE_PERMISSION_NODE = {
   },
 };
 
-export const GROUP_PERMISSION_NODE = {
-  expiredAt: '2035-01-01',
-  grantedBy: SECONDARY_USER_DETAILS,
-  actions: ['READ', 'WRITE', 'DELETE'],
-  principal: GROUP_PRINCIPAL,
-  project: {
-    id: 'gid://gitlab/Project/24',
-  },
-};
-
 export const USER_PERMISSION_NODE = {
   expiredAt: null,
   grantedBy: ROOT_USER_DETAILS,
-  actions: ['READ', 'READ_VALUE', 'DELETE'],
+  // UPDATE is out of order and DESTROY is unknown, so the table spec covers sorting and filtering.
+  actions: ['CREATE', 'READ', 'READ_VALUE', 'DELETE', 'UPDATE', 'DESTROY'],
   principal: USER_PRINCIPAL,
   project: {
     id: 'gid://gitlab/Project/24',
@@ -437,16 +375,6 @@ export const GROUP_ROLE_PERMISSION_NODE = {
   },
 };
 
-export const GROUP_SUBGROUP_PERMISSION_NODE = {
-  expiredAt: '2035-01-01',
-  grantedBy: SECONDARY_USER_DETAILS,
-  actions: ['READ', 'WRITE', 'DELETE'],
-  principal: GROUP_PRINCIPAL,
-  group: {
-    id: 'gid://gitlab/Group/24',
-  },
-};
-
 export const GROUP_USER_PERMISSION_NODE = {
   expiredAt: null,
   grantedBy: ROOT_USER_DETAILS,
@@ -461,12 +389,7 @@ export const mockPermissionsQueryResponse = (errors = undefined) => ({
   data: {
     errors,
     secretsPermissions: {
-      nodes: [
-        OWNER_PERMISSION_NODE,
-        ROLE_PERMISSION_NODE,
-        GROUP_PERMISSION_NODE,
-        USER_PERMISSION_NODE,
-      ],
+      nodes: [OWNER_PERMISSION_NODE, ROLE_PERMISSION_NODE, USER_PERMISSION_NODE],
     },
   },
 });
@@ -475,12 +398,7 @@ export const mockGroupPermissionsQueryResponse = (errors = undefined) => ({
   data: {
     errors,
     secretsPermissions: {
-      nodes: [
-        GROUP_OWNER_PERMISSION_NODE,
-        GROUP_ROLE_PERMISSION_NODE,
-        GROUP_SUBGROUP_PERMISSION_NODE,
-        GROUP_USER_PERMISSION_NODE,
-      ],
+      nodes: [GROUP_OWNER_PERMISSION_NODE, GROUP_ROLE_PERMISSION_NODE, GROUP_USER_PERMISSION_NODE],
     },
   },
 });

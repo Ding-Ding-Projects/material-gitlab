@@ -120,7 +120,6 @@ describe('EditorComponent', () => {
         ...propsData,
       },
       provide: {
-        disableScanPolicyUpdate: false,
         policyEditorEmptyStateSvgPath,
         namespaceId: 1,
         namespacePath: defaultProjectPath,
@@ -227,7 +226,7 @@ describe('EditorComponent', () => {
 
     describe('when a user is not an owner of the project', () => {
       it('displays the empty state with the appropriate properties', () => {
-        factory({ provide: { disableScanPolicyUpdate: true } });
+        factory({ propsData: { disableScanPolicyUpdate: true } });
 
         const emptyState = findEmptyState();
 
@@ -323,13 +322,18 @@ describe('EditorComponent', () => {
       });
 
       describe('events', () => {
-        it('replaces policy actions with the default actions when enforcement is changed to "enforce"', async () => {
-          factoryWithExistingPolicy();
-          await findEnforcementSection().vm.$emit('change', 'warn');
-          await findEnforcementSection().vm.$emit('change', 'enforce');
-          expect(findAllActionSections()).toHaveLength(1);
-          expect(findWarnTypeAction().exists()).toBe(false);
-          expect(findBotCommentAction().exists()).toBe(true);
+        describe('when enforcement is changed to "enforce"', () => {
+          beforeEach(() => {
+            factoryWithExistingPolicy();
+          });
+
+          it('replaces policy actions with the default actions', async () => {
+            await findEnforcementSection().vm.$emit('change', 'warn');
+            await findEnforcementSection().vm.$emit('change', 'enforce');
+            expect(findAllActionSections()).toHaveLength(1);
+            expect(findWarnTypeAction().exists()).toBe(false);
+            expect(findBotCommentAction().exists()).toBe(true);
+          });
         });
 
         describe('changing enforcement to "warn"', () => {
@@ -405,14 +409,16 @@ describe('EditorComponent', () => {
         expect(findAdvancedSectionButton().props('icon')).toBe('chevron-right');
       });
 
-      it('toggles the collapse section when the button is clicked', async () => {
-        const collapseButton = findAdvancedSectionButton();
-        await collapseButton.vm.$emit('click');
-        expect(findCollapseSection().props('visible')).toBe(true);
-        expect(collapseButton.props('icon')).toBe('chevron-down');
-        await collapseButton.vm.$emit('click');
-        expect(findCollapseSection().props('visible')).toBe(false);
-        expect(collapseButton.props('icon')).toBe('chevron-right');
+      describe('when the button is clicked', () => {
+        it('toggles the collapse section', async () => {
+          const collapseButton = findAdvancedSectionButton();
+          await collapseButton.vm.$emit('click');
+          expect(findCollapseSection().props('visible')).toBe(true);
+          expect(collapseButton.props('icon')).toBe('chevron-down');
+          await collapseButton.vm.$emit('click');
+          expect(findCollapseSection().props('visible')).toBe(false);
+          expect(collapseButton.props('icon')).toBe('chevron-right');
+        });
       });
     });
   });
@@ -462,15 +468,21 @@ describe('EditorComponent', () => {
         expect(findTooltip().value.disabled).toBe(true);
       });
 
-      it('disables add button when the limit of 5 rules has been reached', () => {
+      describe('when the limit of 5 rules has been reached', () => {
         const limit = 5;
-        const { id, ...rule } = mockDefaultBranchesScanResultObject.rules[0];
-        factoryWithExistingPolicy({ policy: { rules: [rule, rule, rule, rule, rule] } });
-        expect(findAllRuleSections()).toHaveLength(limit);
-        expect(findAddRuleButton().props('disabled')).toBe(true);
-        expect(findTooltip().value).toMatchObject({
-          disabled: false,
-          title: 'You can add a maximum of 5 rules.',
+
+        beforeEach(() => {
+          const { id, ...rule } = mockDefaultBranchesScanResultObject.rules[0];
+          factoryWithExistingPolicy({ policy: { rules: [rule, rule, rule, rule, rule] } });
+        });
+
+        it('disables add button', () => {
+          expect(findAllRuleSections()).toHaveLength(limit);
+          expect(findAddRuleButton().props('disabled')).toBe(true);
+          expect(findTooltip().value).toMatchObject({
+            disabled: false,
+            title: 'You can add a maximum of 5 rules.',
+          });
         });
       });
 
@@ -544,20 +556,27 @@ describe('EditorComponent', () => {
       });
 
       describe('add', () => {
-        it('displays the rule selector with approver option, when all bot message is selected', () => {
-          factoryWithExistingPolicy({ policy: mockDefaultBranchesScanResultObject });
-          expect(findScanFilterSelector().exists()).toBe(true);
-          expect(
-            findScanFilterSelector().props('customFilterTooltip')({ value: BOT_MESSAGE_TYPE }),
-          ).toBe('Merge request approval policies allow a maximum 1 bot message action.');
-          expect(
-            findScanFilterSelector().props('shouldDisableFilter')({ value: REQUIRE_APPROVAL_TYPE }),
-          ).toBe(false);
-          expect(findScanFilterSelector().props('filters')).toEqual([
-            { text: 'Require Approvers', value: REQUIRE_APPROVAL_TYPE },
-            { text: 'Send bot message', value: BOT_MESSAGE_TYPE },
-            { text: 'Warn in merge request', value: WARN_TYPE },
-          ]);
+        describe('when all bot message is selected', () => {
+          beforeEach(() => {
+            factoryWithExistingPolicy({ policy: mockDefaultBranchesScanResultObject });
+          });
+
+          it('displays the rule selector with approver option', () => {
+            expect(findScanFilterSelector().exists()).toBe(true);
+            expect(
+              findScanFilterSelector().props('customFilterTooltip')({ value: BOT_MESSAGE_TYPE }),
+            ).toBe('Merge request approval policies allow a maximum 1 bot message action.');
+            expect(
+              findScanFilterSelector().props('shouldDisableFilter')({
+                value: REQUIRE_APPROVAL_TYPE,
+              }),
+            ).toBe(false);
+            expect(findScanFilterSelector().props('filters')).toEqual([
+              { text: 'Require Approvers', value: REQUIRE_APPROVAL_TYPE },
+              { text: 'Send bot message', value: BOT_MESSAGE_TYPE },
+              { text: 'Warn in merge request', value: WARN_TYPE },
+            ]);
+          });
         });
 
         it('shows the scan filter selector if there are action types not shown', async () => {
@@ -574,31 +593,41 @@ describe('EditorComponent', () => {
           ]);
         });
 
-        it('updates an existing bot message action to be `enabled: true` when a bot message action is added', async () => {
-          factoryWithExistingPolicy({
-            policy: {
-              ...mockDefaultBranchesScanResultObject,
-              actions: [DISABLED_BOT_MESSAGE_ACTION],
-            },
+        describe('when a bot message action is added', () => {
+          beforeEach(() => {
+            factoryWithExistingPolicy({
+              policy: {
+                ...mockDefaultBranchesScanResultObject,
+                actions: [DISABLED_BOT_MESSAGE_ACTION],
+              },
+            });
           });
-          const { id: disabledId, ...disabledAction } = DISABLED_BOT_MESSAGE_ACTION;
-          expect(findPolicyEditorLayout().props('policy').actions).toEqual([
-            expect.objectContaining(disabledAction),
-          ]);
-          await findScanFilterSelector().vm.$emit('select', BOT_MESSAGE_TYPE);
-          expect(findAllActionSections()).toHaveLength(0);
-          expect(findBotCommentActions()).toHaveLength(1);
-          const { id, ...action } = buildBotMessageAction();
-          expect(findPolicyEditorLayout().props('policy').actions).toEqual([
-            expect.objectContaining(action),
-          ]);
+
+          it('updates an existing bot message action to be `enabled: true`', async () => {
+            const { id: disabledId, ...disabledAction } = DISABLED_BOT_MESSAGE_ACTION;
+            expect(findPolicyEditorLayout().props('policy').actions).toEqual([
+              expect.objectContaining(disabledAction),
+            ]);
+            await findScanFilterSelector().vm.$emit('select', BOT_MESSAGE_TYPE);
+            expect(findAllActionSections()).toHaveLength(0);
+            expect(findBotCommentActions()).toHaveLength(1);
+            const { id, ...action } = buildBotMessageAction();
+            expect(findPolicyEditorLayout().props('policy').actions).toEqual([
+              expect.objectContaining(action),
+            ]);
+          });
         });
 
-        it('adds an action when there are no other actions in the policy', async () => {
-          factoryWithExistingPolicy({ hasActions: false });
-          expect(findAllActionSections()).toHaveLength(0);
-          await findScanFilterSelector().vm.$emit('select', REQUIRE_APPROVAL_TYPE);
-          expect(findAllActionSections()).toHaveLength(1);
+        describe('when there are no other actions in the policy', () => {
+          beforeEach(() => {
+            factoryWithExistingPolicy({ hasActions: false });
+          });
+
+          it('adds an action', async () => {
+            expect(findAllActionSections()).toHaveLength(0);
+            await findScanFilterSelector().vm.$emit('select', REQUIRE_APPROVAL_TYPE);
+            expect(findAllActionSections()).toHaveLength(1);
+          });
         });
 
         it('adds multiple approval rules', async () => {
@@ -684,19 +713,24 @@ describe('EditorComponent', () => {
           );
         });
 
-        it('removes the action approvers when the action is removed', async () => {
-          factory();
-          await findActionSection().vm.$emit(
-            'changed',
-            mockDefaultBranchesScanResultObject.actions[0],
-          );
-          await findAllActionSections().at(0).vm.$emit('remove');
-          await findScanFilterSelector().vm.$emit('select', REQUIRE_APPROVAL_TYPE);
+        describe('when the action is removed', () => {
+          beforeEach(() => {
+            factory();
+          });
 
-          expect(removeIdsFromPolicy(findPolicyEditorLayout().props('policy')).actions).toEqual([
-            { approvals_required: 1, type: REQUIRE_APPROVAL_TYPE },
-            { type: BOT_MESSAGE_TYPE, enabled: true },
-          ]);
+          it('removes the action approvers', async () => {
+            await findActionSection().vm.$emit(
+              'changed',
+              mockDefaultBranchesScanResultObject.actions[0],
+            );
+            await findAllActionSections().at(0).vm.$emit('remove');
+            await findScanFilterSelector().vm.$emit('select', REQUIRE_APPROVAL_TYPE);
+
+            expect(removeIdsFromPolicy(findPolicyEditorLayout().props('policy')).actions).toEqual([
+              { approvals_required: 1, type: REQUIRE_APPROVAL_TYPE },
+              { type: BOT_MESSAGE_TYPE, enabled: true },
+            ]);
+          });
         });
       });
 
@@ -705,20 +739,31 @@ describe('EditorComponent', () => {
           factory();
         });
 
-        it('updates policy action when edited', async () => {
+        describe('when the action section is edited', () => {
           const UPDATED_ACTION = {
             approvals_required: 1,
             group_approvers_ids: [29],
             id: 'action_0',
             type: REQUIRE_APPROVAL_TYPE,
           };
-          await findActionSection().vm.$emit('changed', UPDATED_ACTION);
-          expect(findActionSection().props('initAction')).toEqual(UPDATED_ACTION);
+
+          beforeEach(async () => {
+            await findActionSection().vm.$emit('changed', UPDATED_ACTION);
+          });
+
+          it('updates policy action', () => {
+            expect(findActionSection().props('initAction')).toEqual(UPDATED_ACTION);
+          });
         });
 
-        it('creates an error when the action section emits one', async () => {
-          await findActionSection().vm.$emit('error');
-          expect(findDisabledSection('actions').props('disabled')).toBe(true);
+        describe('when the action section emits an error', () => {
+          beforeEach(async () => {
+            await findActionSection().vm.$emit('error');
+          });
+
+          it('creates an error', () => {
+            expect(findDisabledSection('actions').props('disabled')).toBe(true);
+          });
         });
       });
     });
@@ -727,30 +772,40 @@ describe('EditorComponent', () => {
   describe('yaml mode updates', () => {
     beforeEach(factory);
 
-    it('updates the policy yaml and policy object when "update-yaml" is emitted', async () => {
-      await findPolicyEditorLayout().vm.$emit('update-yaml', mockDefaultBranchesScanResultManifest);
-      expect(findPolicyEditorLayout().props('yamlEditorValue')).toBe(
-        mockDefaultBranchesScanResultManifest,
-      );
-      expect(removeIdsFromPolicy(findPolicyEditorLayout().props('policy'))).toMatchObject(
-        removeIdsFromPolicy(mockDefaultBranchesScanResultObject),
-      );
+    describe('when "update-yaml" is emitted', () => {
+      it('updates the policy yaml and policy object', async () => {
+        await findPolicyEditorLayout().vm.$emit(
+          'update-yaml',
+          mockDefaultBranchesScanResultManifest,
+        );
+        expect(findPolicyEditorLayout().props('yamlEditorValue')).toBe(
+          mockDefaultBranchesScanResultManifest,
+        );
+        expect(removeIdsFromPolicy(findPolicyEditorLayout().props('policy'))).toMatchObject(
+          removeIdsFromPolicy(mockDefaultBranchesScanResultObject),
+        );
+      });
     });
   });
 
   describe('modifying a policy', () => {
-    it.each`
+    describe.each`
       status                           | action                            | event              | factoryFn                    | yamlEditorValue
       ${'creating a new policy'}       | ${undefined}                      | ${'save-policy'}   | ${factory}                   | ${policyBodyToYaml(fromYaml({ manifest: DEFAULT_SCAN_RESULT_POLICY, type: APPROVAL_POLICY_TYPE }))}
       ${'updating an existing policy'} | ${undefined}                      | ${'save-policy'}   | ${factoryWithExistingPolicy} | ${mockDefaultBranchesScanResultManifestNewFormat}
       ${'deleting an existing policy'} | ${SECURITY_POLICY_ACTIONS.REMOVE} | ${'remove-policy'} | ${factoryWithExistingPolicy} | ${mockDefaultBranchesScanResultManifestNewFormat}
-    `('emits "save" when $status', async ({ action, event, factoryFn, yamlEditorValue }) => {
-      factoryFn();
-      findPolicyEditorLayout().vm.$emit(event);
-      await waitForPromises();
-      expect(wrapper.emitted('save')).toEqual([
-        [{ action, isRuleMode: true, policy: yamlEditorValue }],
-      ]);
+    `('when $status', ({ action, event, factoryFn, yamlEditorValue }) => {
+      beforeEach(async () => {
+        factoryFn();
+        findPolicyEditorLayout().vm.$emit(event);
+        await waitForPromises();
+      });
+
+      it('emits "save"', () => {
+        expect(wrapper.emitted('save')).toEqual([
+          [{ action, isRuleMode: true, policy: yamlEditorValue }],
+        ]);
+      });
     });
 
     it('passes down action errors', () => {
@@ -783,30 +838,39 @@ describe('EditorComponent', () => {
   });
 
   describe('branches being validated', () => {
-    it.each`
+    describe.each`
       status                             | value       | output
       ${'invalid branches do not exist'} | ${[]}       | ${''}
       ${'invalid branches exist'}        | ${['main']} | ${'The following branches do not exist on this development project: main. Please review all protected branches to ensure the values are accurate before updating this policy.'}
-    `('triggers error event with the correct content when $status', async ({ value, output }) => {
-      const rule = { ...mockDefaultBranchesScanResultObject.rules[0], branches: ['main'] };
-      getInvalidBranches.mockReturnValue(value);
+    `('when $status', ({ value, output }) => {
+      beforeEach(async () => {
+        const rule = { ...mockDefaultBranchesScanResultObject.rules[0], branches: ['main'] };
+        getInvalidBranches.mockReturnValue(value);
 
-      factoryWithExistingPolicy({ policy: { rules: [rule] } });
+        factoryWithExistingPolicy({ policy: { rules: [rule] } });
 
-      await goToRuleMode(findPolicyEditorLayout);
-      await waitForPromises();
-      const errors = wrapper.emitted('error');
+        await goToRuleMode(findPolicyEditorLayout);
+        await waitForPromises();
+      });
 
-      expect(errors[errors.length - 1][0]).toEqual(output);
+      it('triggers error event with the correct content', () => {
+        const errors = wrapper.emitted('error');
+
+        expect(errors[errors.length - 1][0]).toEqual(output);
+      });
     });
 
-    it('does not query protected branches when namespaceType is other than project', async () => {
-      factoryWithExistingPolicy({ provide: { namespaceType: NAMESPACE_TYPES.GROUP } });
+    describe('when namespaceType is other than project', () => {
+      beforeEach(() => {
+        factoryWithExistingPolicy({ provide: { namespaceType: NAMESPACE_TYPES.GROUP } });
+      });
 
-      await goToRuleMode(findPolicyEditorLayout);
-      await waitForPromises();
+      it('does not query protected branches', async () => {
+        await goToRuleMode(findPolicyEditorLayout);
+        await waitForPromises();
 
-      expect(getInvalidBranches).not.toHaveBeenCalled();
+        expect(getInvalidBranches).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -833,33 +897,39 @@ describe('EditorComponent', () => {
         );
       });
 
-      it('updates the policy when settings change', async () => {
-        findAllRuleSections().at(0).vm.$emit('changed', { type: 'any_merge_request' });
-        await findSettingsSection().vm.$emit('changed', {
-          [PREVENT_APPROVAL_BY_AUTHOR]: false,
-        });
-        expect(findSettingsSection().props('settings')).toEqual({
-          ...buildSettingsList(),
-          [PREVENT_APPROVAL_BY_AUTHOR]: false,
+      describe('when settings change', () => {
+        it('updates the policy', async () => {
+          findAllRuleSections().at(0).vm.$emit('changed', { type: 'any_merge_request' });
+          await findSettingsSection().vm.$emit('changed', {
+            [PREVENT_APPROVAL_BY_AUTHOR]: false,
+          });
+          expect(findSettingsSection().props('settings')).toEqual({
+            ...buildSettingsList(),
+            [PREVENT_APPROVAL_BY_AUTHOR]: false,
+          });
         });
       });
 
-      it('updates the policy when a change is emitted for pushingBranchesConfiguration', async () => {
-        await findSettingsSection().vm.$emit('changed', {
-          [PREVENT_PUSHING_AND_FORCE_PUSHING]: false,
+      describe('when a change is emitted for pushingBranchesConfiguration', () => {
+        it('updates the policy', async () => {
+          await findSettingsSection().vm.$emit('changed', {
+            [PREVENT_PUSHING_AND_FORCE_PUSHING]: false,
+          });
+          expect(findPolicyEditorLayout().props('yamlEditorValue')).toContain(
+            `${PREVENT_PUSHING_AND_FORCE_PUSHING}: false`,
+          );
         });
-        expect(findPolicyEditorLayout().props('yamlEditorValue')).toContain(
-          `${PREVENT_PUSHING_AND_FORCE_PUSHING}: false`,
-        );
       });
 
-      it('updates the policy when a change is emitted for blockBranchModification', async () => {
-        await findSettingsSection().vm.$emit('changed', {
-          [BLOCK_BRANCH_MODIFICATION]: false,
+      describe('when a change is emitted for blockBranchModification', () => {
+        it('updates the policy', async () => {
+          await findSettingsSection().vm.$emit('changed', {
+            [BLOCK_BRANCH_MODIFICATION]: false,
+          });
+          expect(findPolicyEditorLayout().props('yamlEditorValue')).toContain(
+            `${BLOCK_BRANCH_MODIFICATION}: false`,
+          );
         });
-        expect(findPolicyEditorLayout().props('yamlEditorValue')).toContain(
-          `${BLOCK_BRANCH_MODIFICATION}: false`,
-        );
       });
 
       it('updates the settings containing permitted invalid settings', () => {
@@ -959,21 +1029,35 @@ describe('EditorComponent', () => {
 
     describe('linked groups', () => {
       describe('graphql request', () => {
-        it('fetches when namespace type is project', async () => {
-          const mockRequestHandler = mockLinkedSppItemsResponse();
-          factory({ handler: mockRequestHandler });
-          await waitForPromises();
-          expect(mockRequestHandler).toHaveBeenCalledTimes(1);
+        describe('when namespace type is project', () => {
+          let mockRequestHandler;
+
+          beforeEach(async () => {
+            mockRequestHandler = mockLinkedSppItemsResponse();
+            factory({ handler: mockRequestHandler });
+            await waitForPromises();
+          });
+
+          it('fetches', () => {
+            expect(mockRequestHandler).toHaveBeenCalledTimes(1);
+          });
         });
 
-        it('does not fetch when namespace type is group', async () => {
-          const mockRequestHandler = mockLinkedSppItemsResponse();
-          factory({
-            provide: { namespaceType: NAMESPACE_TYPES.GROUP },
-            handler: mockRequestHandler,
+        describe('when namespace type is group', () => {
+          let mockRequestHandler;
+
+          beforeEach(async () => {
+            mockRequestHandler = mockLinkedSppItemsResponse();
+            factory({
+              provide: { namespaceType: NAMESPACE_TYPES.GROUP },
+              handler: mockRequestHandler,
+            });
+            await waitForPromises();
           });
-          await waitForPromises();
-          expect(mockRequestHandler).not.toHaveBeenCalled();
+
+          it('does not fetch', () => {
+            expect(mockRequestHandler).not.toHaveBeenCalled();
+          });
         });
       });
 
@@ -1130,12 +1214,16 @@ describe('EditorComponent', () => {
       expect(rules[0].scanners).not.toEqual(DEFAULT_SCANNERS);
     });
 
-    it('does not error when policy has no rules', () => {
-      factoryWithExistingPolicy({
-        hasRules: false,
+    describe('when policy has no rules', () => {
+      beforeEach(() => {
+        factoryWithExistingPolicy({
+          hasRules: false,
+        });
       });
 
-      expect(findPolicyEditorLayout().exists()).toBe(true);
+      it('does not error', () => {
+        expect(findPolicyEditorLayout().exists()).toBe(true);
+      });
     });
   });
 
@@ -1148,16 +1236,17 @@ describe('EditorComponent', () => {
       expect(findPolicyEditorLayout().props('yamlEditorValue')).toBe(DEFAULT_SCAN_RESULT_POLICY);
     });
 
-    it('converts new policy format to old policy format when saved', async () => {
-      findPolicyEditorLayout().vm.$emit('save-policy');
-      await waitForPromises();
+    describe('when saved', () => {
+      it('converts new policy format to old policy format', async () => {
+        findPolicyEditorLayout().vm.$emit('save-policy');
+        await waitForPromises();
 
-      expect(wrapper.emitted('save')).toEqual([
-        [
-          {
-            action: undefined,
-            isRuleMode: true,
-            policy: `name: ''
+        expect(wrapper.emitted('save')).toEqual([
+          [
+            {
+              action: undefined,
+              isRuleMode: true,
+              policy: `name: ''
 description: ''
 enabled: true
 enforcement_type: warn
@@ -1180,9 +1269,10 @@ fallback_behavior:
   fail: closed
 type: approval_policy
 `,
-          },
-        ],
-      ]);
+            },
+          ],
+        ]);
+      });
     });
   });
 });

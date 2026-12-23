@@ -6,12 +6,7 @@ RSpec.describe EE::Gitlab::Auth::Ldap::Sync::Group, feature_category: :system_ac
   include LdapHelpers
 
   let(:adapter) { ldap_adapter }
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
-  let_it_be(:user, freeze: false) { create(:user) }
+  let_it_be_with_reload(:user) { create(:user) }
 
   before_all do
     create(:identity, user: user, extern_uid: user_dn(user.username))
@@ -47,6 +42,81 @@ RSpec.describe EE::Gitlab::Auth::Ldap::Sync::Group, feature_category: :system_ac
       expect(group).to receive(:mark_ldap_sync_as_failed)
 
       execute
+    end
+
+    context 'when the finish transition fails to persist (e.g. a synced member is invalid)' do
+      before do
+        allow(group).to receive(:finish_ldap_sync).and_return(false)
+        allow(group.errors).to receive(:full_messages)
+          .and_return(['Members and requesters is invalid'])
+      end
+
+      it 'fails the sync and persists the validation error instead of leaving it stuck', :aggregate_failures do
+        execute
+
+        expect(group.ldap_sync_status).to eq('failed')
+        expect(group.ldap_sync_error).to eq('Members and requesters is invalid')
+      end
+
+      it 'creates an audit event' do
+        execute
+
+        audit_event = AuditEventReader.last
+        expect(audit_event.entity).to eq(group)
+        expect(audit_event.details[:custom_message]).to include('LDAP group sync failed')
+      end
+    end
+
+    context 'when a synced member violates a group email domain restriction' do
+      before do
+        stub_licensed_features(group_allowed_email_domains: true)
+        create(:allowed_email_domain, group: group, domain: 'allowed-domain.example')
+      end
+
+      it 'fails the sync and persists the specific member validation error, not just the generic rollup', :aggregate_failures do
+        execute
+
+        expect(group.ldap_sync_status).to eq('failed')
+        expect(group.ldap_sync_error).to include("user '#{user.username}'")
+        expect(group.ldap_sync_error).to include(
+          "The member's email address is not allowed for this group. Check with your administrator."
+        )
+      end
+
+      it 'creates an audit event' do
+        execute
+
+        audit_event = AuditEventReader.last
+        expect(audit_event.entity).to eq(group)
+        expect(audit_event.details[:custom_message]).to include('LDAP group sync failed')
+      end
+    end
+
+    context 'when an existing member update violates a group email domain restriction' do
+      before do
+        group.add_member(user, ::Gitlab::Access::REPORTER, ldap: true)
+
+        stub_licensed_features(group_allowed_email_domains: true)
+        create(:allowed_email_domain, group: group, domain: 'allowed-domain.example')
+      end
+
+      it 'fails the sync instead of silently reporting success', :aggregate_failures do
+        execute
+
+        expect(group.ldap_sync_status).to eq('failed')
+        expect(group.ldap_sync_error).to include("user '#{user.username}'")
+        expect(group.ldap_sync_error).to include(
+          "The member's email address is not allowed for this group. Check with your administrator."
+        )
+      end
+
+      it 'creates an audit event' do
+        execute
+
+        audit_event = AuditEventReader.last
+        expect(audit_event.entity).to eq(group)
+        expect(audit_event.details[:custom_message]).to include('LDAP group sync failed')
+      end
     end
 
     context 'when the group ldap sync has already started' do
@@ -119,8 +189,8 @@ RSpec.describe EE::Gitlab::Auth::Ldap::Sync::Group, feature_category: :system_ac
     end
 
     context 'when there are pending promotions' do
-      it 'publishes MembershipModifiedByAdminEvent' do
-        expect { sync_group.update_permissions }.to publish_event(::Members::MembershipModifiedByAdminEvent).with(
+      it 'publishes MembershipModifiedByAdminCloudEvent' do
+        expect { sync_group.update_permissions }.to publish_event(::Members::MembershipModifiedByAdminCloudEvent).with(
           {
             member_user_id: user.id
           }
@@ -131,8 +201,8 @@ RSpec.describe EE::Gitlab::Auth::Ldap::Sync::Group, feature_category: :system_ac
     context 'when there are no pending promotions' do
       let!(:member_approval) { nil }
 
-      it 'does not publishes MembershipModifiedByAdminEvent' do
-        expect { sync_group.update_permissions }.not_to publish_event(::Members::MembershipModifiedByAdminEvent)
+      it 'does not publishes MembershipModifiedByAdminCloudEvent' do
+        expect { sync_group.update_permissions }.not_to publish_event(::Members::MembershipModifiedByAdminCloudEvent)
       end
     end
   end
@@ -159,6 +229,23 @@ RSpec.describe EE::Gitlab::Auth::Ldap::Sync::Group, feature_category: :system_ac
     let(:ldap_group1) { ldap_group_entry(user_dn(user.username)) }
 
     include_examples 'group state machine'
+
+    context 'when an LDAP server refuses the connection', :clean_gitlab_redis_shared_state do
+      before do
+        allow(EE::Gitlab::Auth::Ldap::Sync::Proxy).to receive(:open).and_call_original
+        allow(::Gitlab::Auth::Ldap::Adapter).to receive(:config)
+          .and_return(instance_double(::Gitlab::Auth::Ldap::Config, adapter_options: {}))
+        allow(Gitlab::ErrorTracking).to receive(:track_exception)
+        raise_ldap_open_error
+      end
+
+      it 'fails the group sync and records an audit event instead of raising', :aggregate_failures do
+        expect { execute }.not_to raise_error
+
+        expect(group.reload.ldap_sync_failed?).to be(true)
+        expect(AuditEventReader.last.details[:custom_message]).to include('LDAP group sync failed')
+      end
+    end
   end
 
   describe '.execute' do
@@ -195,7 +282,7 @@ RSpec.describe EE::Gitlab::Auth::Ldap::Sync::Group, feature_category: :system_ac
       described_class.fail_stuck_group(group)
 
       expect(group.ldap_sync_status).to eq('failed')
-      expect(group.ldap_sync_error).to eq('The sync failed because the group is an inconsistent state: Visibility level private is not allowed since this group contains projects with higher visibility.')
+      expect(group.ldap_sync_error).to eq('Visibility level private is not allowed since this group contains projects with higher visibility.')
     end
   end
 
@@ -237,6 +324,8 @@ RSpec.describe EE::Gitlab::Auth::Ldap::Sync::Group, feature_category: :system_ac
 
     let(:sync_group) { described_class.new(group, proxy(adapter)) }
 
+    let(:synced_member) { group.all_group_members.find_by(user_id: user.id) }
+
     context 'with all functionality against one LDAP group type' do
       context 'with basic add/update actions' do
         let(:ldap_group1) { ldap_group_entry(user_dn(user.username)) }
@@ -263,7 +352,7 @@ RSpec.describe EE::Gitlab::Auth::Ldap::Sync::Group, feature_category: :system_ac
 
         it 'converts an existing membership access request to a real member' do
           group.add_owner(create(:user))
-          access_requester = group.request_access(user)
+          access_requester = create(:group_member, :access_request, group: group, user: user)
           access_requester.update!(access_level: ::Gitlab::Access::MAINTAINER)
           # Validate that the user is properly created as a requester first.
           expect(group.requesters.pluck(:id)).to include(access_requester.id)
@@ -406,6 +495,81 @@ RSpec.describe EE::Gitlab::Auth::Ldap::Sync::Group, feature_category: :system_ac
 
             expect(group.all_group_members.find_by(user_id: user.id)).to be_nil
           end
+        end
+      end
+
+      context 'when a user has duplicate LDAP identities for the same provider' do
+        let!(:member) { group.add_member(user, ::Gitlab::Access::DEVELOPER, ldap: true) }
+
+        before do
+          create(:identity, :skip_validate, user: user, extern_uid: user_dn(user.username))
+        end
+
+        context 'when the user is no longer in the LDAP group' do
+          let(:ldap_group1) { ldap_group_entry(user_dn('some_user')) }
+
+          it 'removes the member without raising', :aggregate_failures do
+            expect { sync_group.update_permissions }.not_to raise_error
+            expect(synced_member).to be_nil
+          end
+        end
+
+        context 'when the user is still in the LDAP group' do
+          let(:ldap_group1) { ldap_group_entry(user_dn(user.username)) }
+
+          it 'keeps the member', :aggregate_failures do
+            sync_group.update_permissions
+
+            expect(synced_member.access_level).to eq(::Gitlab::Access::DEVELOPER)
+          end
+        end
+      end
+
+      context 'when the member already has the desired access level' do
+        let(:ldap_group1) { ldap_group_entry(user_dn(user.username)) }
+        let!(:member) { group.add_member(user, ::Gitlab::Access::DEVELOPER, ldap: true) }
+
+        it 'does not re-add the member' do
+          expect(group).not_to receive(:add_member)
+
+          sync_group.update_permissions
+        end
+      end
+
+      context 'when a concurrent sync removes the member first' do
+        let(:ldap_group1) { ldap_group_entry(user_dn('some_user')) }
+        let!(:member) { group.add_member(user, ::Gitlab::Access::DEVELOPER, ldap: true) }
+
+        it 'does not raise or enqueue role cleanup', :aggregate_failures do
+          allow(group).to receive(:last_owner?).and_wrap_original do |original, *args|
+            ::Member.where(id: member.id).delete_all
+            original.call(*args)
+          end
+
+          expect(::Authz::UserGroupMemberRoles::DestroyForGroupWorker).not_to receive(:perform_async)
+
+          expect { sync_group.update_permissions }.not_to raise_error
+          expect(synced_member).to be_nil
+        end
+      end
+
+      context 'when the member cannot be destroyed' do
+        let(:ldap_group1) { ldap_group_entry(user_dn('some_user')) }
+        let!(:member) { group.add_member(user, ::Gitlab::Access::DEVELOPER, ldap: true) }
+
+        it 'logs the failure and does not enqueue role cleanup', :aggregate_failures do
+          allow_next_found_instance_of(GroupMember) do |found|
+            allow(found).to receive(:destroy!).and_raise(ActiveRecord::RecordNotDestroyed)
+          end
+
+          expect(Gitlab::AppLogger)
+            .to receive(:warn)
+            .with(/failed to remove member #{member.id} from group #{group.id}/)
+          expect(::Authz::UserGroupMemberRoles::DestroyForGroupWorker).not_to receive(:perform_async)
+
+          sync_group.update_permissions
+
+          expect(synced_member).to be_present
         end
       end
 
@@ -900,7 +1064,6 @@ RSpec.describe EE::Gitlab::Auth::Ldap::Sync::Group, feature_category: :system_ac
 
       before do
         stub_saas_features(gitlab_com_subscriptions: false)
-        stub_feature_flags(bso_minimal_access_fallback: true)
 
         allow(License).to receive(:current).and_return(license)
         stub_licensed_features(
@@ -952,18 +1115,6 @@ RSpec.describe EE::Gitlab::Auth::Ldap::Sync::Group, feature_category: :system_ac
             end
           end
 
-          context 'with FF bso_minimal_access_fallback disabled' do
-            before do
-              stub_feature_flags(bso_minimal_access_fallback: false)
-            end
-
-            it 'allows the request access level of existing users' do
-              sync_group.update_permissions
-
-              expect(access_level).to eq(::Gitlab::Access::DEVELOPER)
-            end
-          end
-
           it 'prioritizes synchronized access level for existing billable user' do
             group.add_maintainer(user)
 
@@ -1008,8 +1159,7 @@ RSpec.describe EE::Gitlab::Auth::Ldap::Sync::Group, feature_category: :system_ac
                 group_path: group.full_path,
                 user_id: user.id,
                 requested_access_level: Gitlab::Access::DEVELOPER,
-                adjusted_access_level: Gitlab::Access::MINIMAL_ACCESS,
-                feature_flag: 'bso_minimal_access_fallback'
+                adjusted_access_level: Gitlab::Access::MINIMAL_ACCESS
               )
             )
 
@@ -1047,7 +1197,7 @@ RSpec.describe EE::Gitlab::Auth::Ldap::Sync::Group, feature_category: :system_ac
     end
   end
 
-  context 'filter' do
+  context 'with filter' do
     before do
       stub_licensed_features(ldap_group_sync_filter: true)
     end

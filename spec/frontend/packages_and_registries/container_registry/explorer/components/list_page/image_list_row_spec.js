@@ -10,9 +10,9 @@ import Component from '~/packages_and_registries/container_registry/explorer/com
 import {
   ROW_SCHEDULED_FOR_DELETION,
   LIST_DELETE_BUTTON_DISABLED,
+  LIST_DELETE_BUTTON_DISABLED_FOR_ARCHIVED,
   REMOVE_REPOSITORY_LABEL,
   IMAGE_DELETE_SCHEDULED_STATUS,
-  IMAGE_MIGRATING_STATE,
   SCHEDULED_STATUS,
   COPY_IMAGE_PATH_TITLE,
 } from '~/packages_and_registries/container_registry/explorer/constants';
@@ -37,7 +37,7 @@ describe('Image List Row', () => {
   const findPublishMessage = () => wrapper.findComponent(PublishMessage);
   const findProtectedBadge = () => wrapper.findComponent(ProtectedBadge);
 
-  const mountComponent = ({ props = {}, config = {}, provide = {} } = {}) => {
+  const mountComponent = ({ props = {}, config = {} } = {}) => {
     wrapper = shallowMountExtended(Component, {
       stubs: {
         RouterLink,
@@ -51,7 +51,6 @@ describe('Image List Row', () => {
         ...props,
       },
       provide: {
-        ...provide,
         config: {
           ...config,
         },
@@ -79,10 +78,14 @@ describe('Image List Row', () => {
       expect(findShowFullPathButton().exists()).toBe(true);
     });
 
-    it('when the image has no name lists the path', () => {
-      mountComponent({ props: { item: { ...item, name: '' } } });
+    describe('when the image has no name', () => {
+      beforeEach(() => {
+        mountComponent({ props: { item: { ...item, name: '' } } });
+      });
 
-      expect(findDetailsLink().text()).toBe('gitlab-test');
+      it('lists the path', () => {
+        expect(findDetailsLink().text()).toBe('gitlab-test');
+      });
     });
 
     it('clicking on shortened name of image hides the button & shows full path', async () => {
@@ -111,22 +114,26 @@ describe('Image List Row', () => {
     });
 
     describe('cleanup status component', () => {
-      it.each`
+      describe.each`
         expirationPolicyCleanupStatus | shown
         ${null}                       | ${false}
         ${SCHEDULED_STATUS}           | ${true}
       `(
-        'when expirationPolicyCleanupStatus is $expirationPolicyCleanupStatus it is $shown that the component exists',
+        'when expirationPolicyCleanupStatus is $expirationPolicyCleanupStatus',
         ({ expirationPolicyCleanupStatus, shown }) => {
-          mountComponent({ props: { item: { ...item, expirationPolicyCleanupStatus } } });
+          beforeEach(() => {
+            mountComponent({ props: { item: { ...item, expirationPolicyCleanupStatus } } });
+          });
 
-          expect(findCleanupStatus().exists()).toBe(shown);
+          it(`${shown ? 'shows' : 'hides'} the component`, () => {
+            expect(findCleanupStatus().exists()).toBe(shown);
 
-          if (shown) {
-            expect(findCleanupStatus().props()).toMatchObject({
-              status: expirationPolicyCleanupStatus,
-            });
-          }
+            if (shown) {
+              expect(findCleanupStatus().props()).toMatchObject({
+                status: expirationPolicyCleanupStatus,
+              });
+            }
+          });
         },
       );
     });
@@ -181,35 +188,80 @@ describe('Image List Row', () => {
       expect(wrapper.emitted('delete')).toEqual([[item]]);
     });
 
-    it.each`
+    describe.each`
       destroyContainerRepository | status                           | state
       ${false}                   | ${''}                            | ${true}
       ${false}                   | ${IMAGE_DELETE_SCHEDULED_STATUS} | ${true}
       ${true}                    | ${IMAGE_DELETE_SCHEDULED_STATUS} | ${true}
       ${true}                    | ${''}                            | ${false}
     `(
-      'disabled is $state when userPermissions.destroyContainerRepository is $destroyContainerRepository and status is $status',
+      'when userPermissions.destroyContainerRepository is $destroyContainerRepository and status is $status',
       ({ destroyContainerRepository, status, state }) => {
+        beforeEach(() => {
+          mountComponent({
+            props: {
+              item: {
+                ...item,
+                userPermissions: {
+                  destroyContainerRepository,
+                },
+                status,
+              },
+            },
+          });
+        });
+
+        it(`disabled is ${state}`, () => {
+          expect(findDeleteBtn().props('disabled')).toBe(state);
+        });
+      },
+    );
+
+    describe('when the project is archived', () => {
+      const mountArchived = (archiveProject, isSelfArchived = true) =>
         mountComponent({
           props: {
             item: {
               ...item,
-              userPermissions: {
-                destroyContainerRepository,
-              },
-              status,
+              project: { ...item.project, isSelfArchived, userPermissions: { archiveProject } },
+              userPermissions: { destroyContainerRepository: false },
             },
           },
         });
 
-        expect(findDeleteBtn().props('disabled')).toBe(state);
-      },
-    );
+      describe('when they can unarchive it', () => {
+        beforeEach(() => {
+          mountArchived(true);
+        });
 
-    it('is disabled when migrationState is importing', () => {
-      mountComponent({ props: { item: { ...item, migrationState: IMAGE_MIGRATING_STATE } } });
+        it('tells the user to unarchive the project', () => {
+          expect(findDeleteBtn().props()).toMatchObject({
+            disabled: true,
+            tooltipDisabled: false,
+            tooltipTitle: LIST_DELETE_BUTTON_DISABLED_FOR_ARCHIVED,
+          });
+        });
+      });
 
-      expect(findDeleteBtn().props('disabled')).toBe(true);
+      describe('when they cannot unarchive it', () => {
+        beforeEach(() => {
+          mountArchived(false);
+        });
+
+        it('shows the default message', () => {
+          expect(findDeleteBtn().props('tooltipTitle')).toBe(LIST_DELETE_BUTTON_DISABLED);
+        });
+      });
+
+      describe('when only a parent group is archived', () => {
+        beforeEach(() => {
+          mountArchived(true, false);
+        });
+
+        it('shows the default message', () => {
+          expect(findDeleteBtn().props('tooltipTitle')).toBe(LIST_DELETE_BUTTON_DISABLED);
+        });
+      });
     });
   });
 
@@ -224,8 +276,10 @@ describe('Image List Row', () => {
         mountComponent({ props: { metadataLoading: true } });
       });
 
-      it('shows a loader when metadataLoading is true', () => {
-        expect(findSkeletonLoader().exists()).toBe(true);
+      describe('when metadataLoading is true', () => {
+        it('shows a loader', () => {
+          expect(findSkeletonLoader().exists()).toBe(true);
+        });
       });
 
       it('hides the tags count while loading', () => {
@@ -253,7 +307,7 @@ describe('Image List Row', () => {
 
       expect(findPublishMessage().props()).toStrictEqual({
         author: '',
-        projectUrl: '',
+        projectPath: '',
         projectName: '',
         publishDate: item.createdAt,
       });
@@ -269,7 +323,7 @@ describe('Image List Row', () => {
       expect(findPublishMessage().props()).toStrictEqual({
         author: '',
         projectName: 'gitlab-test',
-        projectUrl: 'http://localhost:3000/gitlab-org/gitlab-test',
+        projectPath: '/gitlab-org/gitlab-test',
         publishDate: item.createdAt,
       });
     });

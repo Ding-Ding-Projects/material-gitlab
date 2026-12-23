@@ -1,7 +1,7 @@
 ---
 stage: GitLab Delivery
 group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: GitLab製品ドキュメントをホストする
 description: 製品ドキュメントを自分でホストします。
 ---
@@ -85,7 +85,7 @@ DockerコンテナでGitLab製品ドキュメントWebサイトを実行する�
 
 GitLab Pagesを使用して、GitLab製品ドキュメントをホストできます。
 
-前提要件: 
+前提条件: 
 
 - PagesサイトのURLがサブフォルダーを使用していないことを確認してください。サイトは事前にコンパイルされているため、CSSファイルとJavaScriptファイルは、メインドメインまたはサブドメインを基準にしています。たとえば、`https://example.com/docs/`のようなURLはサポートされていません。
 

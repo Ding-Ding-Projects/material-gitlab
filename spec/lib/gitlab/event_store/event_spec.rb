@@ -36,6 +36,26 @@ RSpec.describe Gitlab::EventStore::Event, feature_category: :service_ping do
       expect(event.data['project_id']).to eq(123)
     end
 
+    describe '#event_data' do
+      it 'returns the event payload, so subscribers can read it the same way as a CloudEvent' do
+        expect(event.event_data).to eq(event.data)
+        expect(event.event_data[:project_id]).to eq(123)
+      end
+    end
+
+    describe '#data_hash' do
+      let(:data) { { project_id: 123, details: { list: [{ key: 'value' }] } } }
+
+      it 'returns plain hashes with string keys, including nested ones' do
+        data_hash = event.data_hash
+
+        expect(data_hash).to eq('project_id' => 123, 'details' => { 'list' => [{ 'key' => 'value' }] })
+        expect(data_hash).to be_instance_of(Hash)
+        expect(data_hash['details']).to be_instance_of(Hash)
+        expect(data_hash['details']['list'].first).to be_instance_of(Hash)
+      end
+    end
+
     describe 'schema validation' do
       context 'when data matches the schema' do
         it 'initializes the event correctly' do
@@ -51,11 +71,11 @@ RSpec.describe Gitlab::EventStore::Event, feature_category: :service_ping do
         end
 
         it 'validates schema' do
-          expect(event_class.json_schema_valid).to eq(nil)
+          expect(event_class.json_schema_valid).to be_nil
 
           event
 
-          expect(event_class.json_schema_valid).to eq(true)
+          expect(event_class.json_schema_valid).to be(true)
         end
       end
 
@@ -92,11 +112,11 @@ RSpec.describe Gitlab::EventStore::Event, feature_category: :service_ping do
         end
 
         it 'raises an error' do
-          expect(event_class.json_schema_valid).to eq(nil)
+          expect(event_class.json_schema_valid).to be_nil
 
           expect { event }.to raise_error(Gitlab::EventStore::InvalidEvent, 'Schema for event TestEvent is invalid')
 
-          expect(event_class.json_schema_valid).to eq(false)
+          expect(event_class.json_schema_valid).to be(false)
         end
 
         it 'does not store JSON schema on subclass' do

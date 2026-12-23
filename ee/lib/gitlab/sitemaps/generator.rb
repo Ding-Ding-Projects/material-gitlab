@@ -9,9 +9,7 @@ module Gitlab
         GITLAB_ORG_NAMESPACE = 'gitlab-org'
 
         def execute
-          unless Gitlab.com?
-            return 'The sitemap can only be generated for Gitlab.com'
-          end
+          return 'The sitemap can only be generated for Gitlab.com' unless Gitlab.com?
 
           file = Sitemaps::SitemapFile.new
 

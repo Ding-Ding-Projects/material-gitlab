@@ -17,21 +17,22 @@ describe('WorkItemWeightConflictWarning component', () => {
   const findGlIcon = () => wrapper.findComponent(GlIcon);
   const findGlPopover = () => wrapper.findComponent(GlPopover);
 
-  it.each([
+  describe.each([
     [null, 5, false],
     [3, null, false],
     [1, 1, false],
     [5, 1, true],
     [1, 0, true],
-  ])(
-    'renders icon and popover when weight %s and rolledUpWeight %s conflict',
-    (weight, rolledUpWeight, visible) => {
+  ])('with weight %s and rolledUpWeight %s', (weight, rolledUpWeight, visible) => {
+    beforeEach(() => {
       createComponent({ weight, rolledUpWeight });
+    });
 
+    it('shows the icon and popover only if the weights conflict', () => {
       expect(findGlIcon().exists()).toBe(visible);
       expect(findGlPopover().exists()).toBe(visible);
-    },
-  );
+    });
+  });
 
   it('shows both weights in the popover', () => {
     createComponent({ weight: 5, rolledUpWeight: 9 });

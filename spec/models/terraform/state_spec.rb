@@ -24,7 +24,7 @@ RSpec.describe Terraform::State, feature_category: :infrastructure_as_code do
 
       let(:names) { %w[state_d state_b state_a state_c] }
 
-      subject { described_class.ordered_by_name }
+      subject(:ordered) { described_class.ordered_by_name }
 
       before do
         names.each do |name|
@@ -32,16 +32,51 @@ RSpec.describe Terraform::State, feature_category: :infrastructure_as_code do
         end
       end
 
-      it { expect(subject.map(&:name)).to eq(names.sort) }
+      it { expect(ordered.map(&:name)).to eq(names.sort) }
     end
 
     describe '.with_name' do
       let_it_be(:matching_name) { create(:terraform_state, name: 'matching-name') }
       let_it_be(:other_name) { create(:terraform_state, name: 'other-name') }
 
-      subject { described_class.with_name(matching_name.name) }
+      subject(:with_name) { described_class.with_name(matching_name.name) }
 
       it { is_expected.to contain_exactly(matching_name) }
+    end
+
+    describe '.ready_for_destruction' do
+      let_it_be(:not_deleted) { create(:terraform_state) }
+
+      let_it_be(:within_grace_period) do
+        create(:terraform_state, deleted_at: (described_class::GRACE_PERIOD - 1.minute).ago)
+      end
+
+      let(:exactly_at_grace_boundary) do
+        create(:terraform_state, deleted_at: described_class::GRACE_PERIOD.ago)
+      end
+
+      let_it_be(:past_grace_period) do
+        create(:terraform_state, deleted_at: (described_class::GRACE_PERIOD + 1.minute).ago)
+      end
+
+      subject(:ready_for_destruction) { described_class.ready_for_destruction }
+
+      it { is_expected.not_to include(not_deleted) }
+      it { is_expected.not_to include(within_grace_period) }
+      it('state deleted exactly at the boundary', :freeze_time) { is_expected.to include(exactly_at_grace_boundary) }
+      it { is_expected.to include(past_grace_period) }
+    end
+
+    describe '.with_project_and_route' do
+      let_it_be(:state) { create(:terraform_state) }
+
+      it 'preloads the project, its route and its namespace' do
+        loaded = described_class.with_project_and_route.find(state.id)
+
+        expect(loaded.association(:project)).to be_loaded
+        expect(loaded.project.association(:route)).to be_loaded
+        expect(loaded.project.association(:namespace)).to be_loaded
+      end
     end
   end
 
@@ -65,13 +100,15 @@ RSpec.describe Terraform::State, feature_category: :infrastructure_as_code do
     let_it_be(:version) { 3 }
     let_it_be(:data) { Hash[terraform_version: '0.12.21'].to_json }
 
-    subject { terraform_state.update_file!(CarrierWaveStringFile.new(data), version: version, build: build) }
+    subject(:update_file) do
+      terraform_state.update_file!(CarrierWaveStringFile.new(data), version: version, build: build)
+    end
 
     context 'versioning is enabled' do
       let(:terraform_state) { create(:terraform_state) }
 
       it 'creates a new version' do
-        expect { subject }.to change { Terraform::StateVersion.count }
+        expect { update_file }.to change { Terraform::StateVersion.count }
 
         expect(terraform_state.latest_version.version).to eq(version)
         expect(terraform_state.latest_version.build).to eq(build)
@@ -84,7 +121,7 @@ RSpec.describe Terraform::State, feature_category: :infrastructure_as_code do
       let!(:migrated_version) { create(:terraform_state_version, terraform_state: terraform_state, version: 0) }
 
       it 'creates a new version, corrects the migrated version number, and marks the state as versioned' do
-        expect { subject }.to change { Terraform::StateVersion.count }
+        expect { update_file }.to change { Terraform::StateVersion.count }
 
         expect(migrated_version.reload.version).to eq(1)
         expect(migrated_version.file.read).to eq(fixture_file('terraform/terraform.tfstate'))
@@ -100,7 +137,7 @@ RSpec.describe Terraform::State, feature_category: :infrastructure_as_code do
         end
 
         it 'uses version - 1 to correct the migrated version number' do
-          expect { subject }.to change { Terraform::StateVersion.count }
+          expect { update_file }.to change { Terraform::StateVersion.count }
 
           expect(migrated_version.reload.version).to eq(2)
         end
@@ -122,7 +159,7 @@ RSpec.describe Terraform::State, feature_category: :infrastructure_as_code do
           user: terraform_state.locked_by_user
         )
 
-        subject
+        update_file
       end
     end
 
@@ -141,7 +178,73 @@ RSpec.describe Terraform::State, feature_category: :infrastructure_as_code do
           user: terraform_state.locked_by_user
         )
 
-        subject
+        update_file
+      end
+    end
+  end
+
+  describe '#permanent_deletion_at' do
+    let_it_be(:project) { create(:project) }
+
+    context 'when deleted_at is nil' do
+      let_it_be(:state) { create(:terraform_state, project: project, deleted_at: nil) }
+
+      it 'returns nil' do
+        expect(state.permanent_deletion_at).to be_nil
+      end
+    end
+
+    context 'when deleted_at is set' do
+      let_it_be(:deleted_at) { 2.days.ago }
+      let_it_be(:state) { create(:terraform_state, project: project, deleted_at: deleted_at) }
+
+      it 'returns deleted_at plus GRACE_PERIOD' do
+        expect(state.permanent_deletion_at)
+          .to be_within(1.second).of(deleted_at + described_class::GRACE_PERIOD)
+      end
+    end
+  end
+
+  describe '#within_grace_period?' do
+    let_it_be(:project) { create(:project) }
+
+    context 'when deleted_at is nil' do
+      let(:state) { build(:terraform_state, project: project, deleted_at: nil) }
+
+      it 'returns false' do
+        expect(state.within_grace_period?).to be(false)
+      end
+    end
+
+    context 'around the grace period boundary', :freeze_time do
+      let(:boundary) { described_class::GRACE_PERIOD.ago }
+
+      let(:state_before) { create(:terraform_state, project: project, deleted_at: boundary - 1.second) }
+      let(:state_at) { create(:terraform_state, project: project, deleted_at: boundary) }
+      let(:state_after) { create(:terraform_state, project: project, deleted_at: boundary + 1.second) }
+
+      it 'agrees with .ready_for_destruction and never both match or both miss a state' do
+        states = [state_before, state_at, state_after]
+        ready_states = described_class.ready_for_destruction
+
+        states.each do |state|
+          in_scope = ready_states.include?(state)
+          in_predicate = state.within_grace_period?
+
+          expect(in_scope).not_to eq(in_predicate)
+        end
+      end
+
+      it 'returns false at exactly GRACE_PERIOD.ago' do
+        expect(state_at.within_grace_period?).to be(false)
+      end
+
+      it 'returns false 1 second before GRACE_PERIOD.ago' do
+        expect(state_before.within_grace_period?).to be(false)
+      end
+
+      it 'returns true 1 second after GRACE_PERIOD.ago' do
+        expect(state_after.within_grace_period?).to be(true)
       end
     end
   end

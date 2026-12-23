@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe DesignManagement::Action do
+RSpec.describe DesignManagement::Action, feature_category: :design_management do
   describe 'relations' do
     it { is_expected.to belong_to(:design) }
     it { is_expected.to belong_to(:version) }
@@ -74,7 +74,7 @@ RSpec.describe DesignManagement::Action do
       let_it_be(:middle) { create(:design_version, designs: [design_a, design_b]) }
       let_it_be(:newest) { create(:design_version, designs: [design_a, design_b]) }
 
-      subject { described_class.where(design: issue.designs).up_to_version(version) }
+      subject(:up_to_version) { described_class.where(design: issue.designs).up_to_version(version) }
 
       context 'the version is nil' do
         let(:version) { nil }
@@ -127,7 +127,7 @@ RSpec.describe DesignManagement::Action do
       context 'when given a String that is not a commit SHA' do
         let(:version) { 'foo' }
 
-        it { expect { subject }.to raise_error(ArgumentError) }
+        it { expect { up_to_version }.to raise_error(ArgumentError) }
       end
     end
   end

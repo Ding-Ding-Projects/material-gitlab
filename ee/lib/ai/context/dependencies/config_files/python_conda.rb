@@ -34,7 +34,8 @@ module Ai
             end
           rescue Psych::SyntaxError
             raise ParsingErrors::DeserializationException, 'content is not valid YAML'
-          rescue Psych::Exception => e
+          rescue Psych::Exception, ArgumentError, TypeError => e
+            # Psych raises ArgumentError and TypeError for malformed tags, such as `!float ~`.
             raise ParsingErrors::DeserializationException, "YAML exception - #{e.message}"
           end
         end

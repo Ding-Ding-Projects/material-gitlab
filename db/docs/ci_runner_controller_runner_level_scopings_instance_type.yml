@@ -9,3 +9,4 @@ description: Manages runner-level scoping for GitLab Runner controllers in insta
 introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/221277
 milestone: '18.9'
 gitlab_schema: gitlab_ci_cell_local
+table_size: small

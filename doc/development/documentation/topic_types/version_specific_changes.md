@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>
+info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>
 description: Learn how to document upgrade notes.
 title: Upgrade notes
 ---
@@ -31,9 +31,9 @@ The complete page layout, top to bottom:
 
 ```markdown
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: Review the GitLab X upgrade notes.
 title: GitLab X upgrade notes
 ---
@@ -81,6 +81,9 @@ apply only to that method. All other items apply to all installation methods.
 Before upgrading to GitLab X.Y, review the following:
 
 - [X.Y.0] - [Item title](#item-title)
+
+Also review the [GitLab X.Y release notes](../../releases/X/gitlab-X-Y-released/index.md)
+and the [deprecations and removals for GitLab X.Y](../deprecations.md#gitlab-xy).
 
 ## Upgrade notes
 
@@ -130,6 +133,8 @@ number):
 
 1. Add a link to the new page under `doc/update/versions/_index.md`.
 1. Add a [navigation entry](../site_architecture/global_nav.md#add-a-navigation-entry).
+1. Run `bin/rake gitlab:docs:compile_deprecations`.
+   The deprecations page links each GitLab X milestone to the new page.
 
 ## Version indexes
 
@@ -147,8 +152,14 @@ They contain a list of versions that link to relevant upgrade notes.
   Before upgrading to GitLab X.Y, review the following:
 
   - [X.Y.0] - [Item title](#item-title)
+
+  Also review the [GitLab X.Y release notes](../../releases/X/gitlab-X-Y-released/index.md)
+  and the [deprecations and removals for GitLab X.Y](../deprecations.md#gitlab-xy).
   ```
 
+- After the list, link to the release notes for the version.
+  If the [deprecations and removals](../../../update/deprecations.md) page has a
+  `GitLab X.Y` section, link to that section too.
 - Start each list item with the patch version in brackets and link to
   the upgrade note. List items in descending patch order so that the latest patch
   is first. For example, an administrator on 18.2.1 upgrading to
@@ -181,6 +192,17 @@ They contain a list of versions that link to relevant upgrade notes.
   relevant version index linking to the same anchor. Each list item
   uses the patch version or affected range relevant to that specific
   minor version.
+- If a minor version is a required upgrade stop, add a note directly below the
+  `### Upgrade to X.Y` heading, before the "Before upgrading to GitLab X.Y" sentence.
+  This way, administrators see the required stop in the version section they are reading.
+  For example:
+
+  ```markdown
+  > [!note]
+  > Required upgrade stop. You must upgrade to this version before upgrading to later
+  > versions. See [required upgrade stops](../upgrade_paths.md#required-upgrade-stops).
+  ```
+
 - If a specific patch release is a required upgrade stop,
   add a note in the version index. Some required stops are conditional. Include the
   condition and a way for administrators to check if they are affected.
@@ -200,9 +222,15 @@ This template shows examples for how to list version indexes.
 ```markdown
 ### Upgrade to 18.8
 
+> [!note]
+> Required upgrade stop. You must upgrade to this version before upgrading to later
+> versions. See [required upgrade stops](../upgrade_paths.md#required-upgrade-stops).
+
 Before upgrading to GitLab 18.8, review the following:
 
 - [18.8.2] - [Deploy keys for blocked users invalidated](#deploy-keys-for-blocked-users-invalidated)
+
+Also review the [GitLab 18.8 release notes](../../releases/18/gitlab-18-8-released.md).
 
 ### Upgrade to 18.7
 
@@ -210,7 +238,13 @@ Before upgrading to GitLab 18.7, review the following:
 
 - [18.7.2] - [Deploy keys for blocked users invalidated](#deploy-keys-for-blocked-users-invalidated)
 
+Also review the [GitLab 18.7 release notes](../../releases/18/gitlab-18-7-released.md).
+
 ### Upgrade to 18.2
+
+> [!note]
+> Required upgrade stop. You must upgrade to this version before upgrading to later
+> versions. See [required upgrade stops](../upgrade_paths.md#required-upgrade-stops).
 
 Before upgrading to GitLab 18.2, review the following:
 
@@ -223,6 +257,8 @@ Before upgrading to GitLab 18.2, review the following:
 - [18.2.0] - [Geo verification fix](#geo-verification-fix) (Geo)
 - [18.2.0] - [Gitaly configuration change](#gitaly-configuration-change) (Linux package)
 
+Also review the [GitLab 18.2 release notes](../../releases/18/gitlab-18-2-released.md).
+
 ### Upgrade to 18.1
 
 > [!note]
@@ -233,6 +269,9 @@ Before upgrading to GitLab 18.2, review the following:
 
 - [18.1.3] - [Long-running pipeline messages data change](#long-running-pipeline-messages-data-change)
 - [18.1.0 - 18.1.5] - [Geo replication sync failure](#geo-replication-sync-failure) (Geo)
+
+Also review the [GitLab 18.1 release notes](../../releases/18/gitlab-18-1-released.md)
+and the [deprecations and removals for GitLab 18.1](../deprecations.md#gitlab-181).
 
 ### Upgrade to 17.11
 
@@ -266,6 +305,10 @@ For each item:
 - Items that need extensive reference material (SQL queries, data
   descriptions, configuration options) can use H4 sub-headings for
   internal structure. Other upgrade notes link to them by anchor.
+- For a removal or breaking change listed on the
+  [deprecations and removals](../../../update/deprecations.md) page,
+  end the item with a link to the deprecation notice.
+  For example: `For more information, see the [deprecation notice](../deprecations.md#support-for-redis-6).`
 
 ```markdown
 ### Item with Geo tier details
@@ -299,8 +342,8 @@ Use the following SQL query to speed things up.
 - Affects: All installation methods
 - Affected versions:
 
-  | Release | Affected patch levels | Fixed patch level        |
-  |---------|-----------------------|--------------------------|
+  | Release | Affected patch levels | Fixed patch level |
+  |:--------|:----------------------|:------------------|
   | 18.8    | 18.8.2 and later      | N/A (intentional change) |
   | 18.7    | 18.7.2 and later      | N/A (intentional change) |
   | 18.6    | 18.6.4 and later      | N/A (intentional change) |

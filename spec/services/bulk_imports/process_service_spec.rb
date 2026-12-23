@@ -8,7 +8,7 @@ RSpec.describe BulkImports::ProcessService, feature_category: :importers do
   before do
     allow(BulkImports::SourceInternalUserFinder).to receive(:new)
       .and_return(source_internal_user_finder)
-    allow(source_internal_user_finder).to receive(:set_ghost_user_id)
+    allow(source_internal_user_finder).to receive(:fetch_and_cache_ghost_id_from_source_instance)
   end
 
   describe '#execute' do
@@ -68,52 +68,37 @@ RSpec.describe BulkImports::ProcessService, feature_category: :importers do
       context 'when placeholder references have not finished being loaded to the database' do
         before do
           allow_next_instance_of(Import::PlaceholderReferences::Store) do |store|
-            allow(store).to receive(:empty?).and_return(false)
-            allow(store).to receive(:count).and_return(1)
+            allow(store).to receive_messages(empty?: false, count: 1)
           end
         end
 
-        it 'marks bulk import as finished' do
+        it 'logs and re-enqueues the worker' do
+          expect(BulkImportWorker).to receive(:perform_in).with(described_class::PERFORM_DELAY, bulk_import.id)
+          expect_next_instance_of(BulkImports::Logger) do |logger|
+            expect(logger).to receive(:info).with(
+              message: 'Placeholder references not finished loading to database',
+              bulk_import_id: bulk_import.id,
+              placeholder_reference_store_count: 1
+            )
+          end
+
           subject.execute
 
-          expect(bulk_import.reload.finished?).to be(true)
+          expect(bulk_import.reload.started?).to be(true)
         end
 
-        context 'when importer_user_mapping_enabled is enabled' do
+        context 'when the import is offline' do
           before do
-            allow_next_instance_of(Import::BulkImports::EphemeralData) do |ephemeral_data|
-              allow(ephemeral_data).to receive(:importer_user_mapping_enabled?).and_return(true)
-            end
+            bulk_import.update!(source_type: :offline_export)
           end
 
-          it 'logs and re-enqueues the worker' do
-            expect(BulkImportWorker).to receive(:perform_in).with(described_class::PERFORM_DELAY, bulk_import.id)
-            expect_next_instance_of(BulkImports::Logger) do |logger|
-              expect(logger).to receive(:info).with(
-                message: 'Placeholder references not finished loading to database',
-                bulk_import_id: bulk_import.id,
-                placeholder_reference_store_count: 1
-              )
-            end
+          it 'initializes store with offline transfer import source' do
+            expect(Import::PlaceholderReferences::Store).to receive(:new).with(
+              import_source: Import::SOURCE_OFFLINE_TRANSFER,
+              import_uid: bulk_import.id
+            ).and_call_original
 
             subject.execute
-
-            expect(bulk_import.reload.started?).to be(true)
-          end
-
-          context 'when the import is offline' do
-            before do
-              bulk_import.update!(source_type: :offline_export)
-            end
-
-            it 'initializes store with offline transfer import source' do
-              expect(Import::PlaceholderReferences::Store).to receive(:new).with(
-                import_source: Import::SOURCE_OFFLINE_TRANSFER,
-                import_uid: bulk_import.id
-              ).and_call_original
-
-              subject.execute
-            end
           end
         end
       end
@@ -208,7 +193,7 @@ RSpec.describe BulkImports::ProcessService, feature_category: :importers do
 
       it 'cached source ghost user id' do
         create(:bulk_import_entity, :created, bulk_import: bulk_import)
-        expect(source_internal_user_finder).to receive(:set_ghost_user_id).once
+        expect(source_internal_user_finder).to receive(:fetch_and_cache_ghost_id_from_source_instance).once
 
         subject.execute
       end
@@ -216,7 +201,7 @@ RSpec.describe BulkImports::ProcessService, feature_category: :importers do
       it 'does not cache source ghost user id for offline imports' do
         bulk_import.update!(source_type: :offline_export)
 
-        expect(source_internal_user_finder).not_to receive(:set_ghost_user_id)
+        expect(source_internal_user_finder).not_to receive(:fetch_and_cache_ghost_id_from_source_instance)
 
         subject.execute
       end
@@ -313,6 +298,67 @@ RSpec.describe BulkImports::ProcessService, feature_category: :importers do
             stage: 1, status_name: :created, relation: BulkImports::Projects::Pipelines::RepositoryPipeline.to_s
           )
         )
+      end
+    end
+
+    context 'when importing an offline project' do
+      let!(:entity) { create(:bulk_import_entity, :project_entity, bulk_import: bulk_import) }
+      let(:snippets_tracker) do
+        entity.trackers.find_by(relation: BulkImports::Projects::Pipelines::SnippetsPipeline.to_s)
+      end
+
+      let(:snippets_repository_tracker) do
+        entity.trackers.find_by(relation: Import::Offline::Projects::Pipelines::SnippetsRepositoryPipeline.to_s)
+      end
+
+      let(:wiki_tracker) do
+        entity.trackers.find_by(relation: Import::Offline::Common::Pipelines::WikiPipeline.to_s)
+      end
+
+      before do
+        bulk_import.update!(source_type: :offline_export, source_version: source_version)
+      end
+
+      context 'when the source version is older than 19.6' do
+        let(:source_version) { '19.5.0' }
+
+        it 'skips the snippets and snippets repository pipelines' do
+          subject.execute
+
+          expect(snippets_tracker.status_name).to eq(:skipped)
+          expect(snippets_repository_tracker.status_name).to eq(:skipped)
+        end
+      end
+
+      context 'when the source version is 19.6 or later' do
+        let(:source_version) { '19.6.0' }
+
+        it 'creates the snippets and snippets repository pipelines' do
+          subject.execute
+
+          expect(snippets_tracker.status_name).to eq(:created)
+          expect(snippets_repository_tracker.status_name).to eq(:created)
+        end
+      end
+
+      context 'when the source version is older than 19.7' do
+        let(:source_version) { '19.6.0' }
+
+        it 'skips the wiki pipeline' do
+          subject.execute
+
+          expect(wiki_tracker.status_name).to eq(:skipped)
+        end
+      end
+
+      context 'when the source version is 19.7 or later' do
+        let(:source_version) { '19.7.0' }
+
+        it 'creates the wiki pipeline' do
+          subject.execute
+
+          expect(wiki_tracker.status_name).to eq(:created)
+        end
       end
     end
 
@@ -437,7 +483,7 @@ RSpec.describe BulkImports::ProcessService, feature_category: :importers do
           trackers_1 = entity_1.trackers.collect { |tracker| [tracker.status_name, tracker.relation] }
           trackers_2 = entity_2.trackers.collect { |tracker| [tracker.status_name, tracker.relation] }
 
-          expect(trackers_1).to eq(trackers_2)
+          expect(trackers_1).to match_array(trackers_2)
         end
       end
     end

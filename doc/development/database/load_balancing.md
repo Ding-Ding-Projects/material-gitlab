@@ -161,8 +161,9 @@ with the next available replica. If all replicas are offline, the read falls bac
 When a read fails due to a query conflict (serialization failure), `LoadBalancer` retries across
 all replicas up to `host_list.length * 3` times before falling back to the primary.
 
-The `load_balancer_force_release_hosts` feature flag forces connections to be released from all
-hosts rather than only the current one, which can help in certain failover scenarios.
+A web request or Sidekiq job can use connections from more than one host.
+To prevent connection leaks, `LoadBalancer` releases the connections from all hosts
+at the end of the request or job, not only from the current host.
 
 ### Write failover
 
@@ -181,7 +182,7 @@ when `disconnect_timeout` is reached for stale connections.
 ### `max_replica_pools`
 
 When `max_replica_pools` is set, the `Sampler` class limits how many replicas each GitLab process
-connects to. This only applies to service discovery - static host lists always connect to all
+connects to. This only applies to service discovery. Static host lists always connect to all
 configured hosts.
 
 The sampler selects replicas deterministically per process using a consistent seed, distributing
@@ -192,7 +193,7 @@ the sampler logs which replicas were excluded.
 
 GitLab uses one of two SQL queries to determine the current write LSN, controlled by the
 `USE_NEW_LOAD_BALANCER_QUERY` environment variable (default: `true`). The default query handles
-standbys with active replication slots correctly; the legacy query uses
+standbys with active replication slots correctly. The legacy query uses
 `pg_current_wal_insert_lsn()` unconditionally. See `LoadBalancer#query_for_location` in
 `lib/gitlab/database/load_balancing/load_balancer.rb` for the implementation.
 
@@ -215,5 +216,26 @@ if Feature.enabled?(:my_flag) && Gitlab::Runtime.sidekiq?
   new_changes
 else
   existing_changes
+end
+```
+
+## Testing with replicas
+
+To test code that reads from replicas, tag the spec with `:database_replica`.
+The tag gives each base model a load balancer with one replica host.
+After each example, the tag restores the original load balancer.
+
+To use other replica hosts, call `replace_load_balancer(model, hosts:)` in the spec.
+Do not assign `load_balancer` on a model such as `ApplicationRecord`.
+The tag cannot restore a load balancer assigned this way.
+The tag fails the example when a model keeps its own load balancer.
+
+```ruby
+RSpec.describe MyFinder, :database_replica do
+  before do
+    host = ApplicationRecord.connection_db_config.configuration_hash[:host]
+
+    replace_load_balancer(ApplicationRecord, hosts: [host, host])
+  end
 end
 ```

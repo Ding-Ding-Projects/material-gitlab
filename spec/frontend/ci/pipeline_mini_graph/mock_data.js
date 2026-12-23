@@ -219,6 +219,7 @@ export const createMockPipelineStageJobs = () => ({
             name: 'test_job',
             scheduled: false,
             scheduledAt: null,
+            hasOutdatedDeployment: false,
           },
           {
             __typename: 'CiJob',
@@ -245,6 +246,7 @@ export const createMockPipelineStageJobs = () => ({
             name: 'test_job_2',
             scheduled: false,
             scheduledAt: null,
+            hasOutdatedDeployment: false,
           },
         ],
       },

@@ -1,7 +1,6 @@
 import { GlFormGroup, GlFormInput } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import DefaultStageFields from 'ee/analytics/cycle_analytics/vsa_settings/components/default_stage_fields.vue';
-import StageFieldActions from 'ee/analytics/cycle_analytics/vsa_settings/components/stage_field_actions.vue';
 import { customStageEvents as stageEvents } from '../../mock_data';
 
 let wrapper = null;
@@ -41,7 +40,9 @@ describe('DefaultStageFields', () => {
   const findStartEvent = () => wrapper.findByTestId('stage-start-event-0');
   const findEndEvent = () => wrapper.findByTestId('stage-end-event-0');
   const findFormGroup = () => wrapper.findComponent(GlFormGroup);
-  const findFieldActions = () => wrapper.findComponent(StageFieldActions);
+  // `stage_field_move.vue` and `stage_field_actions.vue` share the component name `StageFieldActions`, so find them by stub tag.
+  const findFieldActions = () => wrapper.findComponent('stage-field-actions-stub');
+  const findFieldMove = () => wrapper.findComponent('stage-field-move-stub');
 
   beforeEach(() => {
     wrapper = createComponent();
@@ -73,19 +74,22 @@ describe('DefaultStageFields', () => {
   });
 
   describe('StageFieldActions', () => {
-    it('when the stage is hidden emits a `hide` event', () => {
-      expect(wrapper.emitted('hide')).toBeUndefined();
+    describe('when the stage is hidden', () => {
+      it('emits a `hide` event', () => {
+        expect(wrapper.emitted('hide')).toBeUndefined();
 
-      const stageMoveParams = { index: defaultStageIndex, direction: 'UP' };
-      findFieldActions().vm.$emit('move', stageMoveParams);
-      expect(wrapper.emitted('move')[0]).toEqual([stageMoveParams]);
+        findFieldActions().vm.$emit('hide', defaultStageIndex);
+        expect(wrapper.emitted('hide')[0]).toEqual([defaultStageIndex]);
+      });
     });
 
-    it('when the stage is moved emits a `move` event', () => {
-      expect(wrapper.emitted('move')).toBeUndefined();
+    describe('when the stage is moved', () => {
+      it('emits a `move` event', () => {
+        expect(wrapper.emitted('move')).toBeUndefined();
 
-      findFieldActions().vm.$emit('move', defaultStageIndex);
-      expect(wrapper.emitted('move')[0]).toEqual([defaultStageIndex]);
+        findFieldMove().vm.$emit('move', defaultStageIndex);
+        expect(wrapper.emitted('move')[0]).toEqual([defaultStageIndex]);
+      });
     });
   });
 
@@ -95,7 +99,7 @@ describe('DefaultStageFields', () => {
     });
 
     it('displays the field error', () => {
-      expect(findFormGroup().attributes('invalid-feedback')).toBe(stageNameError);
+      expect(findFormGroup().props('invalidFeedback')).toBe(stageNameError);
     });
   });
 });

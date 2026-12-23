@@ -6,10 +6,13 @@ module Gitlab
       module Tools
         class SlashCommandTool < Tool
           include Concerns::AiDependent
+          include ::Gitlab::InternalEventsTracking
           extend ::Gitlab::Utils::Override
 
           def perform
             return input_blank_message(command) if input_blank? && !allow_blank_message?
+
+            track_usage_event
 
             content = request(&streamed_request_handler(StreamedAnswer.new))
 
@@ -28,6 +31,20 @@ module Gitlab
           private
 
           attr_reader :command
+
+          # Tools opt in to Duo usage tracking by naming their internal event.
+          def usage_event_name
+            nil
+          end
+
+          # Placed after the blank-input guard so a not-executed invocation is
+          # not counted as usage, and before the request so the event records
+          # the request rather than its outcome (mirrors Llm::ChatService).
+          def track_usage_event
+            return unless usage_event_name
+
+            track_internal_event(usage_event_name, user: context.current_user, project: context.project)
+          end
 
           override :prompt_options
           def prompt_options
@@ -110,24 +127,14 @@ module Gitlab
             raise NotImplementedError
           end
 
-          def input_blank_message(command)
-            platform = if command.platform_origin == SlashCommand::VS_CODE_EXTENSION
-                         'editor'
-                       else
-                         'browser'
-                       end
+          # Full sentences per tool and platform, so translators can change the word order
+          def input_blank_message_text(_editor)
+            raise NotImplementedError
+          end
 
-            content = format(
-              s_("AI|Your request does not seem to contain code to %{action}. " \
-                "To %{human_name} select the lines of code in your %{platform} " \
-                "and then type the command %{command_name} in the chat. " \
-                "You may add additional instructions after this command. If you have no code to select, " \
-                "you can also simply add the code after the command."),
-              action: self.class::ACTION,
-              human_name: self.class::HUMAN_NAME.downcase,
-              command_name: command.name,
-              platform: platform
-            )
+          def input_blank_message(command)
+            editor = command.platform_origin == SlashCommand::VS_CODE_EXTENSION
+            content = format(input_blank_message_text(editor), command_name: command.name)
 
             Answer.new(status: :not_executed, context: context, content: content, tool: nil)
           end

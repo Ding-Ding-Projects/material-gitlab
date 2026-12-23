@@ -14,14 +14,18 @@ module Enums # rubocop:disable Gitlab/BoundedContexts -- Existing module
       secret_detection: 6,
       coverage_fuzzing: 7,
       api_fuzzing: 8,
-      cluster_image_scanning: 9
+      cluster_image_scanning: 9,
+      # 10..14 are taken by `extended_analyzer_types` and `analyzer_types_for_status` below.
+      business_logic: 15,
+      skillguard: 16
     }.freeze
 
     ANALYZER_STATUSES = {
       not_configured: 0,
       success: 1,
       failed: 2,
-      stale: 3
+      stale: 3,
+      not_run: 4
     }.freeze
 
     EDITABLE_STATES = {
@@ -49,14 +53,20 @@ module Enums # rubocop:disable Gitlab/BoundedContexts -- Existing module
       sast: 0,
       secret_detection: 1,
       container_scanning: 3,
-      dependency_scanning: 4
+      dependency_scanning: 4,
+      business_logic: 5,
+      skillguard: 6
     }.freeze
 
-    POST_PROCESSING_SCAN_PROFILE_TYPES = {
-      dependency_scanning_post_processing: 20
+    # Scan types executed as an AI flow, not as injected CI jobs.
+    FLOW_BACKED_SCAN_TYPES = %w[business_logic skillguard].freeze
+
+    REMEDIATION_SCAN_PROFILE_TYPES = {
+      dependency_scanning_post_processing: 20,
+      triage_and_remediation: 30
     }.freeze
 
-    SECURITY_PROFILE_TYPES = SCAN_PROFILES_TYPES.merge(POST_PROCESSING_SCAN_PROFILE_TYPES).freeze
+    SECURITY_PROFILE_TYPES = SCAN_PROFILES_TYPES.merge(REMEDIATION_SCAN_PROFILE_TYPES).freeze
 
     SCAN_PROFILE_STATUSES = {
       not_configured: 0,
@@ -65,12 +75,19 @@ module Enums # rubocop:disable Gitlab/BoundedContexts -- Existing module
       warning: 3
     }.freeze
 
+    REMEDIATION_SCAN_PROFILE_TRIGGER_TYPES = {
+      sast_false_positive: 10,
+      sast_vulnerability_resolution: 11,
+      secret_detection_false_positive: 12,
+      vulnerability_enrichment: 13
+    }.freeze
+
     SCAN_PROFILE_TRIGGER_TYPES = {
       default_branch_pipeline: 0,
       merge_request_pipeline: 1,
       git_push_event: 2,
       sbom_ingested: 3
-    }.freeze
+    }.merge(REMEDIATION_SCAN_PROFILE_TRIGGER_TYPES).freeze
 
     DEFAULT_CONFIGURATION_SOURCE = :sbom
 
@@ -122,8 +139,8 @@ module Enums # rubocop:disable Gitlab/BoundedContexts -- Existing module
       SCAN_PROFILES_TYPES
     end
 
-    def self.post_processing_scan_profile_types
-      POST_PROCESSING_SCAN_PROFILE_TYPES
+    def self.remediation_scan_profile_types
+      REMEDIATION_SCAN_PROFILE_TYPES
     end
 
     def self.security_profile_types
@@ -136,6 +153,10 @@ module Enums # rubocop:disable Gitlab/BoundedContexts -- Existing module
 
     def self.scan_profile_trigger_types
       SCAN_PROFILE_TRIGGER_TYPES
+    end
+
+    def self.remediation_scan_profile_trigger_types
+      REMEDIATION_SCAN_PROFILE_TRIGGER_TYPES
     end
   end
 end

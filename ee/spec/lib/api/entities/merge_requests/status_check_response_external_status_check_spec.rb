@@ -19,7 +19,8 @@ RSpec.describe API::Entities::MergeRequests::StatusCheckResponseExternalStatusCh
 
   context 'when the user can read the status check URL' do
     before do
-      allow(user).to receive(:can?).with(:read_merge_request_status_check_url, project).and_return(true)
+      allow(Ability).to receive(:allowed?).and_call_original
+      allow(Ability).to receive(:allowed?).with(user, :read_merge_request_status_check_url, project).and_return(true)
     end
 
     it 'exposes the URL without the query string' do
@@ -29,7 +30,8 @@ RSpec.describe API::Entities::MergeRequests::StatusCheckResponseExternalStatusCh
 
   context 'when the user cannot read the status check URL' do
     before do
-      allow(user).to receive(:can?).with(:read_merge_request_status_check_url, project).and_return(false)
+      allow(Ability).to receive(:allowed?).and_call_original
+      allow(Ability).to receive(:allowed?).with(user, :read_merge_request_status_check_url, project).and_return(false)
     end
 
     it 'returns an empty string' do

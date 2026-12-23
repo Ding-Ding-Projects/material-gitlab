@@ -30,7 +30,7 @@ RSpec.describe API::Helpers::GraphqlHelpers do
     end
 
     context 'when a transform function is not provided' do
-      let(:result) { double('result') }
+      let(:result) { instance_double(GraphQL::Query::Result) }
 
       before do
         allow(GitlabSchema).to receive(:execute).and_return(result)

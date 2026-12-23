@@ -39,7 +39,7 @@ describe('RunnerDetails', () => {
           RunnerMaintenanceNoteDetail,
         },
         provide: {
-          glFeatures: {
+          glLicensedFeatures: {
             runnerMaintenanceNote: true,
           },
         },

@@ -20,11 +20,21 @@ RSpec.describe Gitlab::EventStore, feature_category: :shared do
         ::Ci::Workloads::WorkloadFinishedEvent,
         ::Ai::DuoWorkflows::WorkflowStartedEvent,
         ::Ai::DuoWorkflows::WorkflowFinishedEvent,
+        ::Ai::DuoWorkflows::WorkflowFinishedCloudEvent,
+        ::Ai::DuoWorkflows::WorkflowTurnEndedEvent,
+        ::Ai::DuoWorkflows::WorkflowFailedEvent,
+        ::Ai::DuoWorkflows::WorkflowApprovalRequiredEvent,
+        ::Ai::DuoWorkflows::WorkflowInputRequiredEvent,
+        ::Ai::DuoWorkflows::WorkflowStoppedEvent,
         ::Repositories::KeepAroundRefsCreatedEvent,
         ::MergeRequests::ApprovedEvent,
         ::MergeRequests::ApprovedCloudEvent,
+        ::MergeRequests::AfterCreateCloudEvent,
         ::MergeRequests::ReadyEvent,
         ::MergeRequests::MergedEvent,
+        ::MergeRequests::MergedCloudEvent,
+        ::MergeRequests::PushedCloudEvent,
+        ::MergeRequests::RequestedChangesCloudEvent,
         ::MergeRequests::AutoMerge::TitleDescriptionUpdateEvent,
         ::MergeRequests::ApprovalsResetEvent,
         ::MergeRequests::DraftStateChangeEvent,
@@ -35,25 +45,31 @@ RSpec.describe Gitlab::EventStore, feature_category: :shared do
         ::MergeRequests::PipelineCreationCompletedEvent,
         ::MergeRequests::CodeConflictEvent,
         ::MergeRequests::ViolationsUpdatedEvent,
+        ::MergeRequests::CoverageCheckPassedCloudEvent,
         ::MergeRequests::ClosedEvent,
+        ::MergeRequests::ReopenedEvent,
         ::MergeRequests::DraftNotePublishedEvent,
         ::GitlabSubscriptions::RenewedEvent,
+        ::GitlabSubscriptions::RenewedCloudEvent,
         ::Repositories::DefaultBranchChangedEvent,
         ::Repositories::RepositoryCreatedEvent,
         ::NamespaceSettings::AiRelatedSettingsChangedEvent,
         ::Mcp::ServerSettingsChangedEvent,
-        ::Members::DestroyedEvent,
-        ::Members::MembersAddedEvent,
+        ::Members::DestroyedCloudEvent,
+        ::Members::AddedCloudEvent,
         ::Namespaces::Groups::GroupArchivedEvent,
         ::Namespaces::Groups::GroupPathChangedEvent,
         ::Organizations::ConfirmedEvent,
-        ::ProjectAuthorizations::AuthorizationsChangedEvent,
+        ::Organizations::ConfirmedCloudEvent,
+        ::Organizations::ActivatedEvent,
+        ::Organizations::GroupTransferredEvent,
+        ::Organizations::GroupTransferredCloudEvent,
+        ::Organizations::UserTransferredEvent,
         ::ProjectAuthorizations::AuthorizationsRemovedEvent,
         ::ProjectAuthorizations::AuthorizationsAddedEvent,
         ::Projects::ComplianceFrameworkChangedEvent,
         ::Projects::SecurityAttributeChangedEvent,
         ::ContainerRegistry::ImagePushedEvent,
-        ::Cd::ArtifactPublishedEvent,
         Projects::ProjectPathChangedEvent,
         Projects::ProjectTransferedEvent,
         Projects::ProjectVisibilityChangedEvent,
@@ -71,7 +87,10 @@ RSpec.describe Gitlab::EventStore, feature_category: :shared do
         WorkItems::WorkItemReopenedEvent,
         WorkItems::WorkItemUpdatedEvent,
         WorkItems::StatusChangedEvent,
+        WorkItems::DecisionResolvedEvent,
         PackageMetadata::IngestedAdvisoryEvent,
+        PackageMetadata::IngestedMalwareAdvisoryEvent,
+        PackageMetadata::MalwareAdvisoryStatusChangedEvent,
         MergeRequests::ExternalStatusCheckPassedEvent,
         Packages::PackageCreatedEvent,
         Projects::ProjectCreatedEvent,
@@ -94,19 +113,23 @@ RSpec.describe Gitlab::EventStore, feature_category: :shared do
         Search::Zoekt::RepoMarkedAsToDeleteEvent,
         Search::Zoekt::RepoToIndexEvent,
         Search::Zoekt::RepoToReindexEvent,
+        Search::Zoekt::RetryFailedReposEvent,
+        Search::Zoekt::TaskClaimExpiredEvent,
         Search::Zoekt::TaskFailedEvent,
         Search::Zoekt::UpdateIndexUsedStorageBytesEvent,
         Search::Zoekt::SaasRolloutEvent,
         Search::Zoekt::TooManyReplicasEvent,
+        Security::PolicyConfigurationAssignedEvent,
+        Security::PolicyConfigurationResyncEvent,
         Security::PolicyCreatedEvent,
         Security::PolicyUpdatedEvent,
         Security::PolicyDeletedEvent,
         Security::PolicyResyncEvent,
         Security::PolicyDismissalPreservedEvent,
         Security::ReportsIngestedEvent,
-        ::Members::MembershipModifiedByAdminEvent,
-        ::Members::UpdatedEvent,
-        ::Members::AcceptedInviteEvent,
+        ::Members::MembershipModifiedByAdminCloudEvent,
+        ::Members::UpdatedCloudEvent,
+        ::Members::AcceptedInviteCloudEvent,
         Repositories::ProtectedBranchCreatedEvent,
         Repositories::ProtectedBranchDestroyedEvent,
         Vulnerabilities::BulkDismissedEvent,
@@ -183,7 +206,14 @@ RSpec.describe Gitlab::EventStore, feature_category: :shared do
       end
 
       it 'returns true' do
-        event = Ci::PipelineFinishedEvent.new(data: { pipeline_id: ci_pipeline.id, status: 'success' })
+        event = Ci::PipelineFinishedEvent.new(
+          data: {
+            pipeline_id: ci_pipeline.id,
+            status: 'success',
+            source: 'push',
+            partition_id: ci_pipeline.partition_id
+          }
+        )
 
         expect(subscription.condition.call(event)).to be(true)
       end
@@ -191,14 +221,21 @@ RSpec.describe Gitlab::EventStore, feature_category: :shared do
 
     context 'when no test run exists for pipeline' do
       it 'returns false' do
-        event = Ci::PipelineFinishedEvent.new(data: { pipeline_id: ci_pipeline.id, status: 'success' })
+        event = Ci::PipelineFinishedEvent.new(
+          data: {
+            pipeline_id: ci_pipeline.id,
+            status: 'success',
+            source: 'push',
+            partition_id: ci_pipeline.partition_id
+          }
+        )
 
         expect(subscription.condition.call(event)).to be(false)
       end
     end
   end
 
-  describe 'ExecuteCodeConflictAiWorkflowTriggersWorker subscription', feature_category: :code_suggestions do
+  describe 'ExecuteCodeConflictAiWorkflowTriggersWorker subscription', feature_category: :dap_triggers do
     let(:subscriptions) { described_class.instance.subscriptions }
     let(:subscription) do
       subscriptions[MergeRequests::CodeConflictEvent].find do |s|
@@ -211,7 +248,7 @@ RSpec.describe Gitlab::EventStore, feature_category: :shared do
     end
   end
 
-  describe 'ExecuteMergeRequestReadyWorkflowTriggersWorker subscription', feature_category: :code_suggestions do
+  describe 'ExecuteMergeRequestReadyWorkflowTriggersWorker subscription', feature_category: :dap_triggers do
     let(:subscriptions) { described_class.instance.subscriptions }
     let(:subscription) do
       subscriptions[MergeRequests::ReadyEvent]&.find do |s|
@@ -224,7 +261,7 @@ RSpec.describe Gitlab::EventStore, feature_category: :shared do
     end
   end
 
-  describe 'ExecuteMergeRequestApprovedWorkflowTriggersWorker subscription', feature_category: :code_suggestions do
+  describe 'ExecuteMergeRequestApprovedWorkflowTriggersWorker subscription', feature_category: :dap_triggers do
     let(:subscriptions) { described_class.instance.subscriptions }
     let(:subscription) do
       subscriptions[MergeRequests::ApprovedCloudEvent]&.find do |s|
@@ -237,20 +274,71 @@ RSpec.describe Gitlab::EventStore, feature_category: :shared do
     end
   end
 
-  describe 'ExecuteMergeRequestMergedWorkflowTriggersWorker subscription', feature_category: :code_suggestions do
+  describe 'ExecuteMergeRequestMergedWorkflowTriggersWorker subscription', feature_category: :dap_triggers do
     let(:subscriptions) { described_class.instance.subscriptions }
     let(:subscription) do
-      subscriptions[MergeRequests::MergedEvent]&.find do |s|
+      subscriptions[MergeRequests::MergedCloudEvent]&.find do |s|
         s.worker == Ai::Catalog::Flows::ExecuteMergeRequestMergedWorkflowTriggersWorker
       end
     end
 
-    it 'subscribes to MergeRequests::MergedEvent' do
+    it 'subscribes to MergeRequests::MergedCloudEvent' do
       expect(subscription).to be_present
+    end
+
+    it 'has a condition that checks for flow triggers' do
+      expect(subscription.condition).to be_present
+    end
+
+    describe 'subscription condition' do
+      let_it_be(:project) { create(:project) }
+      let_it_be(:user) { create(:user) }
+      let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
+
+      let(:cloud_event) do
+        MergeRequests::MergedCloudEvent.build(merge_request: merge_request, current_user: user)
+      end
+
+      context 'when the project has a matching flow trigger' do
+        let_it_be(:service_account) { create(:service_account) }
+        let_it_be(:flow_trigger) do
+          create(:ai_flow_trigger,
+            project: project,
+            user: service_account,
+            event_types: [Ai::FlowTrigger::EVENT_TYPES[:merge_request]]
+          )
+        end
+
+        it 'returns true' do
+          expect(subscription.condition.call(cloud_event)).to be true
+        end
+      end
+
+      context 'when the only matching flow trigger is inactive' do
+        let_it_be(:service_account) { create(:service_account) }
+        let_it_be(:flow_trigger) do
+          create(:ai_flow_trigger,
+            :inactive,
+            project: project,
+            user: service_account,
+            event_types: [Ai::FlowTrigger::EVENT_TYPES[:merge_request]]
+          )
+        end
+
+        it 'returns false' do
+          expect(subscription.condition.call(cloud_event)).to be false
+        end
+      end
+
+      context 'when the project has no matching flow triggers' do
+        it 'returns false' do
+          expect(subscription.condition.call(cloud_event)).to be false
+        end
+      end
     end
   end
 
-  describe 'ExecuteWorkItemCreatedWorkflowTriggersWorker subscription', feature_category: :code_suggestions do
+  describe 'ExecuteWorkItemCreatedWorkflowTriggersWorker subscription', feature_category: :dap_triggers do
     let(:subscriptions) { described_class.instance.subscriptions }
     let(:subscription) do
       subscriptions[WorkItems::CreatedEvent]&.find do |s|
@@ -290,6 +378,22 @@ RSpec.describe Gitlab::EventStore, feature_category: :shared do
         end
       end
 
+      context 'when the only matching flow trigger is inactive' do
+        let_it_be(:service_account) { create(:service_account) }
+        let_it_be(:flow_trigger) do
+          create(:ai_flow_trigger,
+            :inactive,
+            project: project,
+            user: service_account,
+            event_types: [Ai::FlowTrigger::EVENT_TYPES[:work_item]]
+          )
+        end
+
+        it 'returns false' do
+          expect(subscription.condition.call(cloud_event)).to be false
+        end
+      end
+
       context 'when the project has no matching flow triggers' do
         it 'returns false' do
           expect(subscription.condition.call(cloud_event)).to be false
@@ -298,7 +402,7 @@ RSpec.describe Gitlab::EventStore, feature_category: :shared do
     end
   end
 
-  describe 'ExecuteWorkItemStatusChangedWorkflowTriggersWorker subscription', feature_category: :code_suggestions do
+  describe 'ExecuteWorkItemStatusChangedWorkflowTriggersWorker subscription', feature_category: :dap_triggers do
     let(:subscriptions) { described_class.instance.subscriptions }
     let(:subscription) do
       subscriptions[WorkItems::StatusChangedEvent].find do |s|

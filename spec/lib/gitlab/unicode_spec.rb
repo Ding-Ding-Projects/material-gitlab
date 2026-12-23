@@ -2,10 +2,44 @@
 
 require "spec_helper"
 
-RSpec.describe Gitlab::Unicode do
+RSpec.describe Gitlab::Unicode, feature_category: :source_code_management do
   using RSpec::Parameterized::TableSyntax
 
-  describe described_class::BIDI_REGEXP do
+  describe 'explicit Unicode character sets', feature_category: :source_code_management do
+    it 'matches the Unicode property character sets exactly', :aggregate_failures do
+      unicode_scalar_ranges = [0...0xD800, 0xE000..0x10FFFF]
+      regexps = {
+        bidi_property: /\p{Bidi Control}/,
+        explicit_bidi: described_class::BIDI_CONTROL_REGEXP,
+        space_property: /\p{Space_Separator}/,
+        explicit_space: described_class::NON_ASCII_SPACE_REGEXP
+      }
+      any_target_character = Regexp.union(regexps.values)
+      matched_codepoints = regexps.keys.index_with { [] }
+
+      unicode_scalar_ranges.each do |range|
+        range.each_slice(4096) do |codepoints|
+          scalar_chunk = codepoints.pack('U*')
+
+          scalar_chunk.scan(any_target_character) do |character|
+            regexps.each do |name, regexp|
+              matched_codepoints[name] << character.ord if regexp.match?(character)
+            end
+          end
+        end
+      end
+
+      matched_codepoints[:space_property].delete(0x20)
+
+      expect(matched_codepoints[:explicit_bidi]).to eq(matched_codepoints[:bidi_property])
+      expect(matched_codepoints[:explicit_space]).to eq(matched_codepoints[:space_property])
+      expect(described_class::NON_ASCII_SPACE_CHARACTERS.codepoints).to eq(matched_codepoints[:explicit_space])
+    end
+  end
+
+  describe described_class::BIDI_CONTROL_REGEXP do
+    subject(:bidi_regex) { Gitlab::Unicode::BIDI_CONTROL_REGEXP }
+
     where(:bidi_string, :match) do
       "\u2066"       | true # left-to-right isolate
       "\u2067"       | true # right-to-left isolate
@@ -26,12 +60,12 @@ RSpec.describe Gitlab::Unicode do
       let(:utf8_string) { bidi_string.encode("utf-8") }
 
       it "matches only the bidi characters" do
-        expect(utf8_string.match?(subject)).to eq(match)
+        expect(utf8_string.match?(bidi_regex)).to eq(match)
       end
     end
   end
 
-  describe 'DANGEROUS_CHARS regex', feature_category: :workflow_catalog do
+  describe 'DANGEROUS_CHARS regex', feature_category: :ai_catalog_curation do
     subject(:regex) { described_class::DANGEROUS_CHARS }
 
     describe 'detects dangerous characters' do
@@ -52,20 +86,20 @@ RSpec.describe Gitlab::Unicode do
         "ZWSP"                     | "\u200B"
 
         # Bidi overrides
-        "LRE"                      | "\u202A"
-        "RLE"                      | "\u202B"
-        "PDF"                      | "\u202C"
-        "LRO"                      | "\u202D"
-        "RLO"                      | "\u202E"
+        "LRE" | "\u202A"
+        "RLE" | "\u202B"
+        "PDF" | "\u202C"
+        "LRO" | "\u202D"
+        "RLO" | "\u202E"
 
         # Word joiner
-        "word joiner"              | "\u2060"
+        "word joiner" | "\u2060"
 
         # Bidi isolates
-        "LRI"                      | "\u2066"
-        "RLI"                      | "\u2067"
-        "FSI"                      | "\u2068"
-        "PDI"                      | "\u2069"
+        "LRI" | "\u2066"
+        "RLI" | "\u2067"
+        "FSI" | "\u2068"
+        "PDI" | "\u2069"
 
         # BOM
         "BOM"                      | "\uFEFF"

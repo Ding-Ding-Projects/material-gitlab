@@ -65,6 +65,13 @@ module Elastic
           end
         end
 
+        if throttled?(migration)
+          log message: "MigrationWorker: migration[#{migration.name}] throttle_delay has not elapsed, skipping batch"
+
+          # Retires the chain rather than deferring it -- only the lease holder keeps re-enqueueing.
+          break false
+        end
+
         execute_migration(migration)
 
         completed = check_and_save_completed_status(migration)
@@ -155,8 +162,30 @@ module Elastic
     def enqueue_next_batch(migration)
       return unless migration.batched? && !migration.completed?
 
+      # Taken here rather than at batch start, so the window covers the gap between chains, not the batch itself.
+      take_throttle_lease(migration)
+
       log message: "MigrationWorker: migration[#{migration.name}] kicking off next migration batch"
       Elastic::MigrationWorker.perform_in(migration.throttle_delay)
+    end
+
+    # Without this, N self-enqueued chains each run a batch per throttle_delay; losing the lease retires a chain.
+    def throttled?(migration)
+      return false unless migration.batched?
+
+      Gitlab::ExclusiveLease.get_uuid(throttle_lease_key(migration)).present?
+    end
+
+    def take_throttle_lease(migration)
+      Gitlab::ExclusiveLease.new(
+        throttle_lease_key(migration),
+        # Margin so the successor, arriving throttle_delay after this lease was taken, never races its expiry.
+        timeout: [migration.throttle_delay.to_i - 1, 1].max
+      ).try_obtain
+    end
+
+    def throttle_lease_key(migration)
+      "#{self.class.name.underscore}:throttle:#{migration.name_for_key}"
     end
 
     def check_and_save_completed_status(migration)

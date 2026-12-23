@@ -6,11 +6,6 @@ import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { TYPENAME_USER } from '~/graphql_shared/constants';
 
 export default {
-  i18n: {
-    enabledTooltip: s__('SecurityOrchestration|Users can skip pipelines'),
-    disabledTooltip: s__("SecurityOrchestration|Users can't skip pipelines"),
-    userExceptionsText: s__('SecurityOrchestration|Except for following users:'),
-  },
   name: 'SkipCiConfiguration',
   components: {
     GlIcon,
@@ -56,7 +51,9 @@ export default {
       return users.map(({ id }) => convertToGraphQLId(TYPENAME_USER, id));
     },
     label() {
-      return this.skipCi ? this.$options.i18n.enabledTooltip : this.$options.i18n.disabledTooltip;
+      return this.skipCi
+        ? s__('SecurityOrchestration|Users can skip pipelines')
+        : s__("SecurityOrchestration|Users can't skip pipelines");
     },
     variant() {
       return this.skipCi ? 'success' : 'disabled';
@@ -85,7 +82,7 @@ export default {
     <div v-if="showUserList">
       <gl-loading-icon v-if="loading" />
       <div v-else class="gl-mt-4">
-        <p class="gl-mb-2">{{ $options.i18n.userExceptionsText }}</p>
+        <p class="gl-mb-2">{{ s__('SecurityOrchestration|Except for following users:') }}</p>
         <ul data-testid="user-list">
           <li v-for="user in users" :key="user.id">
             {{ user.name }}

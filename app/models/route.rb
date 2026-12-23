@@ -3,17 +3,22 @@
 class Route < ApplicationRecord
   include CaseSensitivity
   include Gitlab::SQL::Pattern
-  include EachBatch
   include AfterCommitQueue
   include Cells::Claimable
 
+  # Root paths only, because only the first path segment selects a cell. An optional
+  # `o/<organization>/` prefix followed by exactly one segment. The condition must match the
+  # predicate of the partial index `index_routes_on_id_for_root_paths` for it to be used.
   cells_claims_scope do
-    where("strpos(path, '/') = 0")
+    where("path ~ '^(o/[^/]+/)?[^/]+$'")
   end
 
-  cells_claims_attribute :path, type: CLAIMS_BUCKET_TYPE::ROUTES,
-    feature_flag: :cells_claims_routes,
-    if: ->(record) { record.path.exclude?('/') }
+  # Prefixed roots (`o/<organization>/<group>`) claim the bare path, so until paths are unique per
+  # organization only one of the prefixed and bare forms can exist in the cluster.
+  # See https://gitlab.com/gitlab-org/gitlab/-/work_items/630141.
+  cells_claims_attribute :path, type: CLAIMS_CLAIM_TYPE::CLAIM_TYPE_ROUTE,
+    value: ->(path) { Gitlab::Routing::OrganizationsHelper.unprefixed_route_path(path) },
+    if: ->(record) { Gitlab::Routing::OrganizationsHelper.unprefixed_route_path(record.path).exclude?('/') }
 
   cells_claims_metadata subject_type: CLAIMS_SUBJECT_TYPE::NAMESPACE, subject_key: :namespace_id
 
@@ -41,6 +46,40 @@ class Route < ApplicationRecord
   scope :for_routable, ->(routable) { where(source: routable) }
   scope :for_routable_type, ->(routable_type) { where(source_type: routable_type) }
   scope :sort_by_path_length, -> { order('LENGTH(routes.path)', :path) }
+
+  def self.root_namespace_id_by_path(path)
+    by_paths([path]).joins(:namespace).pick(Arel.sql('namespaces.traversal_ids[1]'))
+  end
+
+  def self.each_batch_inside_path(path, of:)
+    last_path = nil
+
+    loop do
+      # ~<~ is the sort order of index_routes_on_path_text_pattern_ops, so each batch reads one index range.
+      # ORDER BY path can make PostgreSQL walk all of index_routes_on_path to find the first match.
+      batch = inside_path(path).order(Arel.sql('routes.path USING ~<~')).limit(of)
+      batch = batch.where('routes.path ~>~ ?', last_path) if last_path
+      routes = batch.to_a
+      break if routes.empty?
+
+      yield routes
+
+      break if routes.size < of
+
+      last_path = routes.last.path
+    end
+  end
+
+  def self.namespace_ids_matching(query, within:)
+    for_routable_type(Namespace.name).where(source_id: within).fuzzy_search(query, [:path, :name]).select(:source_id)
+  end
+
+  def self.existing_project_paths(paths)
+    unique_paths = Array(paths).map(&:downcase).uniq
+    return [] if unique_paths.empty?
+
+    for_routable_type(Project.name).by_paths(unique_paths).limit(unique_paths.size).pluck(:path).map(&:downcase)
+  end
 
   def rename_descendants
     return unless saved_change_to_path? || saved_change_to_name?

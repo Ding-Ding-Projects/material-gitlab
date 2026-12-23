@@ -12,7 +12,7 @@ import aiCatalogMcpToolsQuery from 'ee/ai/catalog/graphql/queries/ai_catalog_mcp
 import aiCatalogMcpServersQuery from 'ee/ai/catalog/graphql/queries/ai_catalog_mcp_servers.query.graphql';
 import FormProjectDropdown from 'ee/ai/catalog/components/form_project_dropdown.vue';
 import FormGroup from 'ee/ai/catalog/components/form_group.vue';
-import VisibilityLevelRadioGroup from 'ee/ai/catalog/components//visibility_level_radio_group.vue';
+import VisibilityLevelRadioGroup from 'ee/ai/catalog/components/visibility_level_radio_group.vue';
 import FormAgentType from 'ee/ai/catalog/components/form_agent_type.vue';
 import {
   VISIBILITY_LEVEL_PRIVATE,
@@ -72,7 +72,6 @@ describe('AiCatalogAgentForm', () => {
     name: 'My AI Agent',
     description: 'A helpful AI assistant',
     systemPrompt: 'You are a helpful assistant',
-    public: true,
     tools: [],
     mcpTools: [],
     mcpServers: [],
@@ -88,7 +87,6 @@ describe('AiCatalogAgentForm', () => {
     props = {},
     projectId = '1000000',
     isGlobalNamespace = false,
-    instanceBetaFeaturesEnabled = true,
     provide = {},
   } = {}) => {
     mockApollo = createMockApollo([
@@ -106,7 +104,6 @@ describe('AiCatalogAgentForm', () => {
       provide: {
         projectId,
         isGlobalNamespace,
-        instanceBetaFeaturesEnabled,
         glAbilities: {
           createAiCatalogThirdPartyFlow: true,
           ...provide.glAbilities,
@@ -132,37 +129,49 @@ describe('AiCatalogAgentForm', () => {
   };
 
   describe('Initial Rendering', () => {
-    it('renders the form with the correct initial values when props are provided', () => {
-      createWrapper({ props: { initialValues }, isGlobalNamespace: true });
+    describe('when props are provided', () => {
+      beforeEach(() => {
+        createWrapper({ props: { initialValues }, isGlobalNamespace: true });
+      });
 
-      expect(findProjectDropdown().props('value')).toBe(initialValues.projectId);
-      expect(findNameField().props('value')).toBe(initialValues.name);
-      expect(findDescriptionField().props('value')).toBe(initialValues.description);
-      expect(findSystemPromptField().props('value')).toBe(initialValues.systemPrompt);
-      expect(findVisibilityLevelRadioGroup().props('value')).toBe(VISIBILITY_LEVEL_PUBLIC);
-      expect(findAgentType().props('value')).toBe(initialValues.itemType);
+      it('renders the form with the correct initial values', () => {
+        expect(findProjectDropdown().props('value')).toBe(initialValues.projectId);
+        expect(findNameField().props('value')).toBe(initialValues.name);
+        expect(findDescriptionField().props('value')).toBe(initialValues.description);
+        expect(findSystemPromptField().props('value')).toBe(initialValues.systemPrompt);
+        expect(findVisibilityLevelRadioGroup().props('value')).toBe(VISIBILITY_LEVEL_PUBLIC);
+        expect(findAgentType().props('value')).toBe(initialValues.itemType);
+      });
     });
 
-    it('renders the form with default values when no props are provided and form is global', () => {
-      createWrapper({ isGlobalNamespace: true });
+    describe('when no props are provided and form is global', () => {
+      beforeEach(() => {
+        createWrapper({ isGlobalNamespace: true });
+      });
 
-      expect(findProjectDropdown().props('value')).toBe(null);
-      expect(findNameField().props('value')).toBe('');
-      expect(findDescriptionField().props('value')).toBe('');
-      expect(findSystemPromptField().props('value')).toBe('');
-      expect(findVisibilityLevelRadioGroup().props('value')).toBe(VISIBILITY_LEVEL_PRIVATE);
-      expect(findAgentType().props('value')).toBe('AGENT');
+      it('renders the form with default values', () => {
+        expect(findProjectDropdown().props('value')).toBe(null);
+        expect(findNameField().props('value')).toBe('');
+        expect(findDescriptionField().props('value')).toBe('');
+        expect(findSystemPromptField().props('value')).toBe('');
+        expect(findVisibilityLevelRadioGroup().props('value')).toBe(VISIBILITY_LEVEL_PRIVATE);
+        expect(findAgentType().props('value')).toBe('AGENT');
+      });
     });
 
-    it('renders the form with default values and provided project when no props are provided and form is not global', () => {
-      createWrapper({ isGlobalNamespace: false });
+    describe('when no props are provided and form is not global', () => {
+      beforeEach(() => {
+        createWrapper({ isGlobalNamespace: false });
+      });
 
-      expect(findProjectDropdown().exists()).toBe(false);
-      expect(findNameField().props('value')).toBe('');
-      expect(findDescriptionField().props('value')).toBe('');
-      expect(findSystemPromptField().props('value')).toBe('');
-      expect(findVisibilityLevelRadioGroup().props('value')).toBe(VISIBILITY_LEVEL_PRIVATE);
-      expect(findAgentType().props('value')).toBe('AGENT');
+      it('renders the form with default values and provided project', () => {
+        expect(findProjectDropdown().exists()).toBe(false);
+        expect(findNameField().props('value')).toBe('');
+        expect(findDescriptionField().props('value')).toBe('');
+        expect(findSystemPromptField().props('value')).toBe('');
+        expect(findVisibilityLevelRadioGroup().props('value')).toBe(VISIBILITY_LEVEL_PRIVATE);
+        expect(findAgentType().props('value')).toBe('AGENT');
+      });
     });
 
     describe('when in edit mode', () => {
@@ -332,55 +341,71 @@ describe('AiCatalogAgentForm', () => {
           ]);
         });
 
-        it('marks MCP tools as disabled when instanceBetaFeaturesEnabled is false', async () => {
-          createWrapper({ instanceBetaFeaturesEnabled: false });
+        it('does not mark available MCP tools as disabled', async () => {
+          createWrapper();
           await waitForPromises();
 
           const mcpTools = findToolsField()
             .props('dropdownItems')
             .filter((t) => t.source === 'mcp');
           expect(mcpTools.length).toBeGreaterThan(0);
-          expect(mcpTools.every((t) => t.disabled)).toBe(true);
+          expect(mcpTools.some((t) => t.disabled)).toBe(false);
         });
 
-        it('preserves disabled MCP tools when input is emitted', async () => {
-          createWrapper({ instanceBetaFeaturesEnabled: false });
-          await waitForPromises();
-
-          const disabledMcpTool = findToolsField()
-            .props('dropdownItems')
-            .find((t) => t.source === 'mcp');
-          findToolsField().vm.$emit('input', [disabledMcpTool]);
-          await nextTick();
-
-          expect(wrapper.vm.formValues.mcpTools).toEqual([disabledMcpTool.mcpName]);
-        });
-
-        it('preserves disabled MCP tools when removing an unrelated built-in tool', async () => {
+        it('renders saved MCP tools that are no longer available as disabled tokens', async () => {
           createWrapper({
-            instanceBetaFeaturesEnabled: false,
             props: {
               initialValues: {
                 ...initialValues,
-                tools: mockToolsIds,
-                mcpTools: ['search'],
+                mcpTools: ['no_longer_available'],
               },
             },
           });
           await waitForPromises();
 
-          const selectedTokens = findToolsField().props('selectedTokens');
-          const disabledMcp = selectedTokens.find((t) => t.source === 'mcp');
-          expect(disabledMcp.disabled).toBe(true);
+          const placeholder = findToolsField()
+            .props('selectedTokens')
+            .find((t) => t.mcpName === 'no_longer_available');
+          expect(placeholder.disabled).toBe(true);
 
-          // Simulate removing a built-in tool while keeping the disabled MCP tool
-          const removedToolId = mockToolsIds[0];
-          const remainingTokens = selectedTokens.filter((t) => t.id !== removedToolId);
-          findToolsField().vm.$emit('input', remainingTokens);
+          findToolsField().vm.$emit('input', [placeholder]);
           await nextTick();
 
-          expect(wrapper.vm.formValues.mcpTools).toEqual(['search']);
-          expect(wrapper.vm.formValues.tools).not.toContain(removedToolId);
+          expect(wrapper.vm.formValues.mcpTools).toEqual(['no_longer_available']);
+        });
+
+        describe('when removing an unrelated built-in tool', () => {
+          let disabledMcp;
+          let removedToolId;
+
+          beforeEach(async () => {
+            createWrapper({
+              props: {
+                initialValues: {
+                  ...initialValues,
+                  tools: mockToolsIds,
+                  mcpTools: ['no_longer_available'],
+                },
+              },
+            });
+            await waitForPromises();
+            const selectedTokens = findToolsField().props('selectedTokens');
+            disabledMcp = selectedTokens.find((t) => t.source === 'mcp');
+
+            // Simulate removing a built-in tool while keeping the disabled MCP tool
+            [removedToolId] = mockToolsIds;
+            findToolsField().vm.$emit(
+              'input',
+              selectedTokens.filter((t) => t.id !== removedToolId),
+            );
+            await nextTick();
+          });
+
+          it('preserves unavailable MCP tools', () => {
+            expect(disabledMcp.disabled).toBe(true);
+            expect(wrapper.vm.formValues.mcpTools).toEqual(['no_longer_available']);
+            expect(wrapper.vm.formValues.tools).not.toContain(removedToolId);
+          });
         });
 
         describe('deduplication, icons, and tint', () => {
@@ -408,33 +433,43 @@ describe('AiCatalogAgentForm', () => {
               .props('dropdownItems')
               .filter((t) => t.name === 'Semantic Code Search');
 
-          it('keeps both DAP and MCP entries when duoAgenticChatPreferMcpTools is off', async () => {
-            mockToolsQueryHandler.mockResolvedValueOnce(builtInWithMcpDuplicate);
-            createWrapper();
-            await waitForPromises();
-
-            expect(
-              findSemanticTools()
-                .map((t) => t.source)
-                .sort(),
-            ).toEqual(['builtin', 'mcp']);
-          });
-
-          it('drops the DAP duplicate in favor of MCP when duoAgenticChatPreferMcpTools is on', async () => {
-            mockToolsQueryHandler.mockResolvedValueOnce(builtInWithMcpDuplicate);
-            createWrapper({
-              provide: {
-                glFeatures: { duoAgenticChatPreferMcpTools: true },
-              },
+          describe('when duoAgenticChatPreferMcpTools is off', () => {
+            beforeEach(async () => {
+              mockToolsQueryHandler.mockResolvedValueOnce(builtInWithMcpDuplicate);
+              createWrapper();
+              await waitForPromises();
             });
-            await waitForPromises();
 
-            const semantic = findSemanticTools();
-            expect(semantic).toHaveLength(1);
-            expect(semantic[0].source).toBe('mcp');
+            it('keeps both DAP and MCP entries', () => {
+              expect(
+                findSemanticTools()
+                  .map((t) => t.source)
+                  .sort(),
+              ).toEqual(['builtin', 'mcp']);
+            });
           });
 
-          it('keeps a selected DAP tool even when an MCP duplicate exists', async () => {
+          describe('when duoAgenticChatPreferMcpTools is on', () => {
+            let semantic;
+
+            beforeEach(async () => {
+              mockToolsQueryHandler.mockResolvedValueOnce(builtInWithMcpDuplicate);
+              createWrapper({
+                provide: {
+                  glFeatures: { duoAgenticChatPreferMcpTools: true },
+                },
+              });
+              await waitForPromises();
+              semantic = findSemanticTools();
+            });
+
+            it('drops the DAP duplicate in favor of MCP', () => {
+              expect(semantic).toHaveLength(1);
+              expect(semantic[0].source).toBe('mcp');
+            });
+          });
+
+          it('keeps a selected DAP tool despite an MCP duplicate', async () => {
             mockToolsQueryHandler.mockResolvedValueOnce(builtInWithMcpDuplicate);
             createWrapper({
               provide: {
@@ -632,31 +667,40 @@ describe('AiCatalogAgentForm', () => {
   });
 
   describe('Loading Prop', () => {
-    it('shows button with loading icon when the loading property is true', () => {
-      createWrapper({ props: { isLoading: true } });
+    describe('when the loading property is true', () => {
+      beforeEach(() => {
+        createWrapper({ props: { isLoading: true } });
+      });
 
-      expect(findSubmitButton().props('loading')).toBe(true);
+      it('shows button with loading icon', () => {
+        expect(findSubmitButton().props('loading')).toBe(true);
+      });
     });
 
-    it('does not show the button with loading icon when the loading property is false', () => {
-      createWrapper({ props: { isLoading: false } });
+    describe('when the loading property is false', () => {
+      beforeEach(() => {
+        createWrapper({ props: { isLoading: false } });
+      });
 
-      expect(findSubmitButton().props('loading')).toBe(false);
+      it('does not show the button with loading icon', () => {
+        expect(findSubmitButton().props('loading')).toBe(false);
+      });
     });
   });
 
   describe('Form Submission', () => {
-    it('emits form values when user clicks submit', async () => {
-      createWrapper({ props: { initialValues } });
-      await waitForPromises();
-
-      await findForm().vm.$emit('submit', {
-        preventDefault: jest.fn(),
+    describe('when user clicks submit', () => {
+      beforeEach(async () => {
+        createWrapper({ props: { initialValues } });
+        await waitForPromises();
+        await findForm().vm.$emit('submit', {
+          preventDefault: jest.fn(),
+        });
       });
 
-      // With the feature flag off, the form emits the `public` boolean and not `visibility`.
-      const { visibility: unusedVisibility, ...expectedValues } = initialValues;
-      expect(wrapper.emitted('submit')).toEqual([[expectedValues]]);
+      it('emits form values', () => {
+        expect(wrapper.emitted('submit')).toEqual([[initialValues]]);
+      });
     });
 
     it('trims the form values before emitting them', async () => {
@@ -676,27 +720,7 @@ describe('AiCatalogAgentForm', () => {
         preventDefault: jest.fn(),
       });
 
-      const { visibility: unusedVisibility, ...expectedValues } = initialValues;
-      expect(wrapper.emitted('submit')).toEqual([[expectedValues]]);
-    });
-
-    describe('when aiCatalogInternalVisibility is enabled', () => {
-      it('emits the visibility level instead of the public flag', async () => {
-        createWrapper({
-          props: { initialValues },
-          provide: { glFeatures: { aiCatalogInternalVisibility: true } },
-        });
-        await waitForPromises();
-
-        await findForm().vm.$emit('submit', {
-          preventDefault: jest.fn(),
-        });
-
-        const { public: unusedPublic, ...expectedValuesWithoutPublic } = initialValues;
-        expect(wrapper.emitted('submit')).toEqual([
-          [{ ...expectedValuesWithoutPublic, visibility: VISIBILITY_LEVEL_PUBLIC }],
-        ]);
-      });
+      expect(wrapper.emitted('submit')).toEqual([[initialValues]]);
     });
   });
 
@@ -731,26 +755,32 @@ describe('AiCatalogAgentForm', () => {
       createWrapper({ isGlobalNamespace: true });
     });
 
-    it('shows validation error when form is submitted and project is not selected', async () => {
-      await findForm().vm.$emit('submit', {
-        preventDefault: jest.fn(),
+    describe('when form is submitted and project is not selected', () => {
+      beforeEach(async () => {
+        await findForm().vm.$emit('submit', {
+          preventDefault: jest.fn(),
+        });
       });
 
-      expect(findProjectFormGroup().attributes('state')).toBeUndefined();
+      it('shows validation error', () => {
+        expect(findProjectFormGroup().attributes('state')).toBeUndefined();
+      });
     });
 
-    it('clears validation error when project is selected', async () => {
-      await findForm().vm.$emit('submit', {
-        preventDefault: jest.fn(),
+    describe('when project is selected', () => {
+      beforeEach(async () => {
+        await findForm().vm.$emit('submit', {
+          preventDefault: jest.fn(),
+        });
+        findProjectDropdown().vm.$emit('input', 'gid://gitlab/Project/123');
+        await nextTick(); // formValues.projectId value updates, triggering watcher
+        await nextTick(); // formValues.projectId watcher executes
+        await nextTick(); // $nextTick callback executes, revalidating project field
       });
 
-      findProjectDropdown().vm.$emit('input', 'gid://gitlab/Project/123');
-
-      await nextTick(); // formValues.projectId value updates, triggering watcher
-      await nextTick(); // formValues.projectId watcher executes
-      await nextTick(); // $nextTick callback executes, revalidating project field
-
-      expect(findProjectFormGroup().attributes('state')).toBe('true');
+      it('clears validation error', () => {
+        expect(findProjectFormGroup().attributes('state')).toBe('true');
+      });
     });
   });
 
@@ -767,8 +797,10 @@ describe('AiCatalogAgentForm', () => {
       await waitForPromises();
     });
 
-    it('renders MCP servers field when user has permission', () => {
-      expect(findMcpServersField().exists()).toBe(true);
+    describe('when user has permission', () => {
+      it('renders MCP servers field', () => {
+        expect(findMcpServersField().exists()).toBe(true);
+      });
     });
 
     it('loads available MCP servers', () => {
@@ -835,7 +867,6 @@ describe('AiCatalogAgentForm', () => {
           props: {
             initialValues: {
               ...initialValues,
-              public: false,
               visibility: VISIBILITY_LEVEL_PRIVATE,
             },
           },
@@ -854,7 +885,6 @@ describe('AiCatalogAgentForm', () => {
           props: {
             initialValues: {
               ...initialValues,
-              public: false,
               visibility: VISIBILITY_LEVEL_RESTRICTED,
             },
           },
@@ -895,36 +925,39 @@ describe('AiCatalogAgentForm', () => {
     });
 
     describe('when visibility level changes', () => {
-      it('shows alert when visibility level changes from private to public', async () => {
-        createWrapper({
-          props: {
-            initialValues: {
-              ...initialValues,
-              public: false,
-              visibility: VISIBILITY_LEVEL_PRIVATE,
+      describe('from private to public', () => {
+        beforeEach(async () => {
+          createWrapper({
+            props: {
+              initialValues: {
+                ...initialValues,
+                visibility: VISIBILITY_LEVEL_PRIVATE,
+              },
             },
-          },
+          });
+          await waitForPromises();
+
+          findVisibilityLevelRadioGroup().vm.$emit('input', VISIBILITY_LEVEL_PUBLIC);
+          await nextTick();
         });
-        await waitForPromises();
 
-        expect(findPublicVisibilityAlert().exists()).toBe(false);
-
-        findVisibilityLevelRadioGroup().vm.$emit('input', VISIBILITY_LEVEL_PUBLIC);
-        await nextTick();
-
-        expect(findPublicVisibilityAlert().exists()).toBe(true);
+        it('shows alert', () => {
+          expect(findPublicVisibilityAlert().exists()).toBe(true);
+        });
       });
 
-      it('hides alert when visibility level changes from public to private', async () => {
-        createWrapper({ props: { initialValues } });
-        await waitForPromises();
+      describe('from public to private', () => {
+        beforeEach(async () => {
+          createWrapper({ props: { initialValues } });
+          await waitForPromises();
 
-        expect(findPublicVisibilityAlert().exists()).toBe(true);
+          findVisibilityLevelRadioGroup().vm.$emit('input', VISIBILITY_LEVEL_PRIVATE);
+          await nextTick();
+        });
 
-        findVisibilityLevelRadioGroup().vm.$emit('input', VISIBILITY_LEVEL_PRIVATE);
-        await nextTick();
-
-        expect(findPublicVisibilityAlert().exists()).toBe(false);
+        it('hides alert', () => {
+          expect(findPublicVisibilityAlert().exists()).toBe(false);
+        });
       });
     });
   });

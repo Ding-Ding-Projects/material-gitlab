@@ -54,23 +54,41 @@ describe('DuoPromptCacheForm', () => {
       expect(wrapper.find('h5').text()).toBe('Prompt cache');
     });
 
+    describe('when sectioned', () => {
+      beforeEach(() => {
+        wrapper = createComponent({ sectioned: true, sectionedHeadingTag: 'h2' });
+      });
+
+      it('renders the section title as a heading at sectionedHeadingTag', () => {
+        expect(wrapper.find('h5').exists()).toBe(false);
+        expect(wrapper.find('h2').text()).toBe('Prompt cache');
+        expect(wrapper.find('h2').classes()).toContain('gl-heading-4');
+      });
+    });
+
     it('renders the checkbox with correct label', () => {
       expect(findFormCheckbox().exists()).toBe(true);
       expect(findFormCheckbox().text()).toContain('Turn on prompt caching');
     });
 
-    it('sets initial checkbox state based on promptCacheEnabled prop when unselected', () => {
-      expect(findFormCheckbox().props('checked')).toBe(false);
+    describe('when unselected', () => {
+      it('sets initial checkbox state based on promptCacheEnabled prop', () => {
+        expect(findFormCheckbox().props('checked')).toBe(false);
+      });
     });
 
-    it('emits change event when checkbox is clicked', async () => {
-      await findFormCheckbox().vm.$emit('change', false);
-      // Fix: The component is emitting false instead of true
-      expect(wrapper.emitted('change')[0]).toEqual([false]);
+    describe('when checkbox is clicked', () => {
+      it('emits change event', async () => {
+        await findFormCheckbox().vm.$emit('change', false);
+        // Fix: The component is emitting false instead of true
+        expect(wrapper.emitted('change')[0]).toEqual([false]);
+      });
     });
 
-    it('does not show popover when disabledCheckbox prop is false', () => {
-      expect(findPopover().exists()).toBe(false);
+    describe('when disabledCheckbox prop is false', () => {
+      it('does not show popover', () => {
+        expect(findPopover().exists()).toBe(false);
+      });
     });
 
     it('renders correct links', () => {

@@ -6,13 +6,12 @@ RSpec.describe ::AutocompleteController, '(JavaScript fixtures)', type: :control
   include JavaScriptFixturesHelpers
 
   let_it_be(:user, freeze: false) { create(:user) }
-  let_it_be(:group, freeze: false) { create(:group, name: 'frontend-fixtures') }
+  let_it_be(:group, freeze: false) { create(:group, name: 'frontend-fixtures', owners: user) }
 
   let(:project) { create(:project, namespace: group, path: 'autocomplete-project') }
   let(:merge_request) { create(:merge_request, source_project: project, author: user) }
 
   before do
-    group.add_owner(user)
     sign_in(user)
   end
 

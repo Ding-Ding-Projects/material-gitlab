@@ -155,6 +155,19 @@ describe('SppSelector Component', () => {
       expect(findListbox().props('headerText')).toBe('Test header');
     });
 
+    describe('with a linked project the user cannot read', () => {
+      beforeEach(() => {
+        createWrapper({
+          propsData: { selectedProject: { linkedButUnreadable: true } },
+          queryResolver: { project: querySpy },
+        });
+      });
+
+      it('says a project is linked instead of asking to choose one', () => {
+        expect(findListbox().props('toggleText')).toBe('Linked project (no access)');
+      });
+    });
+
     it('renders project name with full path as subtext', async () => {
       const listboxStub = {
         props: ['items'],
@@ -181,42 +194,56 @@ describe('SppSelector Component', () => {
       createWrapper({ queryResolver: { project: querySpy } });
     });
 
-    it('does not query when the search query is less than three characters', async () => {
-      findListbox().vm.$emit('searched', '');
-      await waitForPromises();
-      expect(querySpy).not.toHaveBeenCalled();
-    });
+    describe('when the search query is less than three characters', () => {
+      beforeEach(async () => {
+        findListbox().vm.$emit('search', 'ab');
 
-    it('displays results when the search query is more than three characters', async () => {
-      findListbox().vm.$emit('search', 'abc');
-      await waitForPromises();
-      expect(querySpy).toHaveBeenCalledTimes(1);
-      expect(querySpy).toHaveBeenCalledWith(defaultQueryVariables);
-      expect(findListbox().props('items')).toHaveLength(1);
-      expect(findListbox().props('items')[0].text).toBe('Pages Test Again');
-    });
-
-    it('loads more results when the bottom is reached', async () => {
-      expect(querySpy).toHaveBeenCalledTimes(0);
-      await findListbox().vm.$emit('search', 'abc');
-      expect(findListbox().props('searching')).toBe(true);
-      await waitForPromises();
-      expect(querySpy).toHaveBeenCalledTimes(1);
-      expect(findListbox().props('items')).toHaveLength(1);
-
-      querySpy.mockResolvedValue(mockGetProjectSpp().repeat);
-      await findListbox().vm.$emit('bottom-reached');
-      expect(findListbox().props('infiniteScrollLoading')).toBe(true);
-      await waitForPromises();
-
-      expect(findListbox().props('infiniteScrollLoading')).toBe(false);
-      expect(findListbox().props('searching')).toBe(false);
-      expect(querySpy).toHaveBeenCalledTimes(2);
-      expect(querySpy).toHaveBeenNthCalledWith(2, {
-        ...defaultQueryVariables,
-        after: 'z',
+        await waitForPromises();
       });
-      expect(findListbox().props('items')).toHaveLength(2);
+
+      it('does not query', () => {
+        expect(querySpy).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when the search query is more than three characters', () => {
+      beforeEach(async () => {
+        findListbox().vm.$emit('search', 'abc');
+
+        await waitForPromises();
+      });
+
+      it('displays results', () => {
+        expect(querySpy).toHaveBeenCalledTimes(1);
+        expect(querySpy).toHaveBeenCalledWith(defaultQueryVariables);
+        expect(findListbox().props('items')).toHaveLength(1);
+        expect(findListbox().props('items')[0].text).toBe('Pages Test Again');
+      });
+    });
+
+    describe('when the bottom is reached', () => {
+      it('loads more results', async () => {
+        expect(querySpy).toHaveBeenCalledTimes(0);
+        await findListbox().vm.$emit('search', 'abc');
+        expect(findListbox().props('searching')).toBe(true);
+        await waitForPromises();
+        expect(querySpy).toHaveBeenCalledTimes(1);
+        expect(findListbox().props('items')).toHaveLength(1);
+
+        querySpy.mockResolvedValue(mockGetProjectSpp().repeat);
+        await findListbox().vm.$emit('bottom-reached');
+        expect(findListbox().props('infiniteScrollLoading')).toBe(true);
+        await waitForPromises();
+
+        expect(findListbox().props('infiniteScrollLoading')).toBe(false);
+        expect(findListbox().props('searching')).toBe(false);
+        expect(querySpy).toHaveBeenCalledTimes(2);
+        expect(querySpy).toHaveBeenNthCalledWith(2, {
+          ...defaultQueryVariables,
+          after: 'z',
+        });
+        expect(findListbox().props('items')).toHaveLength(2);
+      });
     });
 
     it('emits on "project-clicked"', async () => {
@@ -243,13 +270,19 @@ describe('SppSelector Component', () => {
       });
     });
 
-    it('displays results when the search query is more than three characters', async () => {
-      findListbox().vm.$emit('search', 'abc');
-      await waitForPromises();
-      expect(querySpy).toHaveBeenCalledTimes(1);
-      expect(querySpy).toHaveBeenCalledWith(defaultQueryVariables);
-      expect(findListbox().props('items')).toHaveLength(1);
-      expect(findListbox().props('items')[0].text).toBe('Pages Test Again');
+    describe('when the search query is more than three characters', () => {
+      beforeEach(async () => {
+        findListbox().vm.$emit('search', 'abc');
+
+        await waitForPromises();
+      });
+
+      it('displays results', () => {
+        expect(querySpy).toHaveBeenCalledTimes(1);
+        expect(querySpy).toHaveBeenCalledWith(defaultQueryVariables);
+        expect(findListbox().props('items')).toHaveLength(1);
+        expect(findListbox().props('items')[0].text).toBe('Pages Test Again');
+      });
     });
 
     it('emits on "project-clicked"', async () => {

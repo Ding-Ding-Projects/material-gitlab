@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: サービス
 ---
 
@@ -224,7 +224,7 @@ test:
 | ------------- | ------------------------------------ | -------------- | ----------- |
 | `name`        | はい（他のオプションと組み合わせて使用​​する場合） | 9.4            | 使用するイメージのフルネーム。イメージのフルネームにレジストリホスト名が含まれる場合は、`alias`オプションを使用して、短いサービスアクセス名を定義します。詳細については、[サービスにアクセスする](#accessing-the-services)を参照してください。 |
 | `entrypoint`  | いいえ                                   | 9.4            | コンテナのエントリポイントとして実行するコマンドまたはスクリプト。コンテナの作成中に、Dockerの`--entrypoint`オプションに変換されます。構文は[Dockerfileの`ENTRYPOINT`](https://docs.docker.com/reference/dockerfile/#entrypoint)ディレクティブと同様で、各Shellトークンは配列内の個別の文字列です。 |
-| `command`     | いいえ                                   | 9.4            | コンテナのコマンドとして使用されるコマンドまたはスクリプト。イメージ名の後に続く引数として解釈され、Dockerに渡されます。構文は[Dockerfileの`CMD`](https://docs.docker.com/reference/dockerfile/#cmd)ディレクティブと同様で、各Shellトークンは配列内の個別の文字列です。 |
+| `command`     | いいえ                                   | 9.4            | コンテナのコマンドとして使用するコマンドまたはスクリプト。この値は、Dockerのコマンドでイメージ名の後に指定する引数として渡されます。構文は[Dockerfileの`CMD`](https://docs.docker.com/reference/dockerfile/#cmd)ディレクティブと同様で、各Shellトークンは配列内の個別の文字列です。 |
 | `alias`       | いいえ                                   | 9.4            | ジョブのコンテナからサービスにアクセスするための追加エイリアス。複数のエイリアスは、スペースまたはカンマで区切って指定できます。詳細については、[サービスにアクセスする](#accessing-the-services)を参照してください。Kubernetes executorのコンテナ名としてエイリアスを使用する機能は、GitLab Runner 17.9で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/421131)されました。詳細については、[Kubernetes executorを使用してサービスコンテナ名を設定する](#using-aliases-as-service-container-names-for-the-kubernetes-executor)を参照してください。 |
 | `variables`   | いいえ                                   | 14.5           | サービスのみに渡される追加の環境変数。構文は[ジョブ変数](../variables/_index.md)と同じです。サービス変数はそれ自体を参照できません。 |
 | `pull_policy` | いいえ                                   | 15.1           | ジョブの実行時にRunnerがDockerイメージをどのようにプルするかを指定します。有効な値は`always`、`if-not-present`、`never`です。デフォルトは`always`です。詳細については、[`services:pull_policy`](../yaml/_index.md#servicespull_policy)を参照してください。 |

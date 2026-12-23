@@ -34,6 +34,7 @@ RSpec.describe Dependencies::CreateExportService, feature_category: :dependency_
 
       expect(export).to be_a(Dependencies::DependencyListExport)
       expect(export.send_email).to be(false)
+      expect(export.separate_component_group_and_name).to be(false)
       expect(export.export_type).to eq('dependency_list')
     end
 
@@ -44,6 +45,16 @@ RSpec.describe Dependencies::CreateExportService, feature_category: :dependency_
         expect(result).to be_success
 
         expect(result.payload[:dependency_list_export].send_email).to be(true)
+      end
+    end
+
+    context 'when separate_component_group_and_name is true' do
+      let(:params) { { separate_component_group_and_name: true } }
+
+      it 'sets column on model' do
+        expect(result).to be_success
+
+        expect(result.payload[:dependency_list_export].separate_component_group_and_name).to be(true)
       end
     end
 

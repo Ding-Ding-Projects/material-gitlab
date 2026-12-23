@@ -21,11 +21,11 @@ module VirtualRegistries
     private
 
     def registry_upstream_class
-      raise NotImplementedError, "#{self} does not implement #{__method__}"
+      raise ::Gitlab::AbstractMethodError, "#{self} does not implement #{__method__}"
     end
 
     def available?
-      raise NotImplementedError, "#{self} does not implement #{__method__}"
+      raise ::Gitlab::AbstractMethodError, "#{self} does not implement #{__method__}"
     end
   end
 end

@@ -1,5 +1,5 @@
 import Vue from 'vue';
-import { parseBoolean } from '~/lib/utils/common_utils';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import DismissibleAlert from '~/vue_shared/components/dismissible_alert.vue';
 
 const mountVueAlert = (el) => {
@@ -23,4 +23,4 @@ const mountVueAlert = (el) => {
   });
 };
 
-export default () => [...document.querySelectorAll('.js-vue-alert')].map(mountVueAlert);
+export default () => [...document.querySelectorAll('.js-vue-alert')].map((el) => mountVueAlert(el));

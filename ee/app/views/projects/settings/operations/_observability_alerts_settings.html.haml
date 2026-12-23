@@ -1,3 +1,5 @@
+- return unless can?(current_user, :update_observability_alert_setting, @project)
+
 = gitlab_ui_form_for @project, url: project_settings_operations_path(@project), html: { class: 'fieldset-form' } do |f|
   = form_errors(@project.project_setting)
   %fieldset.gl-mt-5.form-group.gl-form-group

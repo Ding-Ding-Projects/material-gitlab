@@ -1,18 +1,14 @@
 # frozen_string_literal: true
 
 module FileStoreMounter
-  ALLOWED_FILE_FIELDS = %i[
-    file
-    signed_file
-    predicate_file
-  ].freeze
+  FILE_FIELD_PATTERN = /\A(\w+_)?file\z/
 
   extend ActiveSupport::Concern
 
   class_methods do
     # When `skip_store_file: true` is used, the model MUST explicitly call `store_#{file_field}_now!`
     def mount_file_store_uploader(uploader, skip_store_file: false, file_field: :file)
-      raise ArgumentError, "file_field not allowed: #{file_field}" unless ALLOWED_FILE_FIELDS.include?(file_field)
+      raise ArgumentError, "file_field not allowed: #{file_field}" unless FILE_FIELD_PATTERN.match?(file_field)
 
       mount_uploader(file_field, uploader)
 

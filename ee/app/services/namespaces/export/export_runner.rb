@@ -21,7 +21,7 @@ module Namespaces
       private
 
       def authorize_can_export!
-        return if current_user.can?(:export_group_memberships, group)
+        return if Ability.allowed?(current_user, :export_group_memberships, group)
 
         raise Gitlab::Access::AccessDeniedError, 'User unauthorized to export group members.'
       end

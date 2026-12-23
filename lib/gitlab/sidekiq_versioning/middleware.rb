@@ -3,7 +3,7 @@
 module Gitlab
   module SidekiqVersioning
     class Middleware
-      def call(worker, job, queue)
+      def call(worker, job, _queue)
         worker.job_version = job['version'] if worker.is_a?(ApplicationWorker)
 
         yield

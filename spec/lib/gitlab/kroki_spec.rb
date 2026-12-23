@@ -11,7 +11,7 @@ RSpec.describe Gitlab::Kroki do
         structurizr svgbob symbolator umlet vega vegalite wavedrom wireviz].freeze
     end
 
-    subject { described_class.formats(Gitlab::CurrentSettings) }
+    subject(:formats) { described_class.formats(Gitlab::CurrentSettings) }
 
     where(:enabled_formats, :expected_formats) do
       ''           | default_formats
@@ -34,7 +34,7 @@ RSpec.describe Gitlab::Kroki do
       end
 
       it 'returns the expected formats' do
-        expect(subject).to match_array(expected_formats)
+        expect(formats).to match_array(expected_formats)
       end
     end
   end

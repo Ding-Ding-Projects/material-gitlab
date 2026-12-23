@@ -41,7 +41,7 @@ RSpec.describe Gitlab::GithubImport::Client, feature_category: :importers do
 
       it 'returns nil' do
         expect(client).to receive(:with_rate_limit).and_yield
-        expect(user).to eq(nil)
+        expect(user).to be_nil
       end
     end
   end
@@ -106,6 +106,114 @@ RSpec.describe Gitlab::GithubImport::Client, feature_category: :importers do
       expect(client).to receive(:with_rate_limit).and_yield
 
       client.pull_request('foo/bar', 999)
+    end
+  end
+
+  describe '#issue_comment' do
+    it 'returns the details of an issue comment' do
+      expect(client.octokit).to receive(:issue_comment).with('foo/bar', 999)
+      expect(client).to receive(:with_rate_limit).and_yield
+
+      client.issue_comment('foo/bar', 999)
+    end
+  end
+
+  describe '#release' do
+    it 'returns the details of a release' do
+      expect(client.octokit).to receive(:release).with('repos/foo/bar/releases/999').and_return({ id: 999 })
+      expect(client).to receive(:with_rate_limit).and_yield
+
+      expect(client.release('foo/bar', 999)).to eq(id: 999)
+    end
+  end
+
+  describe '#milestone' do
+    it 'returns the details of a milestone' do
+      expect(client.octokit).to receive(:milestone).with('foo/bar', 999).and_return({ number: 999 })
+      expect(client).to receive(:with_rate_limit).and_yield
+
+      expect(client.milestone('foo/bar', 999)).to eq(number: 999)
+    end
+  end
+
+  describe '#each_hook_delivery_page' do
+    before do
+      allow(client).to receive(:with_rate_limit).and_yield
+      stub_request(:get, 'https://api.github.com/repositories/1/hooks/2/deliveries?per_page=100')
+        .to_return(
+          status: 200,
+          body: [{ id: 3 }].to_json,
+          headers: {
+            'Content-Type' => 'application/json',
+            link: '<https://api.github.com/repositories/1/hooks/2/deliveries?cursor=a&per_page=100>; rel="next"'
+          }
+        )
+      stub_request(:get, 'https://api.github.com/repositories/1/hooks/2/deliveries?cursor=a&per_page=100')
+        .to_return(status: 200, body: [{ id: 4 }].to_json, headers: { 'Content-Type' => 'application/json' })
+    end
+
+    it 'yields every page of the webhook deliveries' do
+      ids = []
+
+      client.each_hook_delivery_page(1, 2) { |page| ids.concat(page.objects.map { |delivery| delivery.to_h[:id] }) }
+
+      expect(ids).to eq([3, 4])
+    end
+  end
+
+  describe '#hook_delivery' do
+    it 'returns the details of a webhook delivery' do
+      stub_request(:get, 'https://api.github.com/repositories/1/hooks/2/deliveries/3')
+        .to_return(
+          status: 200,
+          body: { id: 3, request: { payload: { comment: { id: 4 } } } }.to_json,
+          headers: { 'Content-Type' => 'application/json' }
+        )
+      expect(client).to receive(:with_rate_limit).and_yield
+
+      expect(client.hook_delivery(1, 2, 3)).to eq({ id: 3, request: { payload: { comment: { id: 4 } } } })
+    end
+  end
+
+  describe '#create_hook' do
+    let(:config) { { url: 'https://gitlab.example.com/hook', content_type: 'json', secret: 'secret' } }
+    let(:options) { { events: %w[push pull_request], active: true } }
+
+    it 'creates a web hook on the repository' do
+      expect(client.octokit).to receive(:create_hook).with(123, 'web', config, options)
+      expect(client).to receive(:with_rate_limit).and_yield
+
+      client.create_hook(123, config, options)
+    end
+
+    it 'returns the hook data as a hash' do
+      stub_request(:get, 'https://api.github.com/rate_limit')
+        .to_return(status: 200, headers: { 'X-RateLimit-Limit' => 5000, 'X-RateLimit-Remaining' => 5000 })
+
+      stub_request(:post, 'https://api.github.com/repositories/123/hooks')
+        .to_return(status: 201, body: { id: 42 }.to_json, headers: { 'Content-Type' => 'application/json' })
+
+      expect(client.create_hook(123, config, options)).to eq({ id: 42 })
+    end
+  end
+
+  describe '#delete_hook' do
+    it 'removes the hook from the repository' do
+      expect(client.octokit).to receive(:remove_hook).with(123, 42)
+      expect(client).to receive(:with_rate_limit).and_yield
+
+      client.delete_hook(123, 42)
+    end
+
+    it 'sends a DELETE request for the hook' do
+      stub_request(:get, 'https://api.github.com/rate_limit')
+        .to_return(status: 200, headers: { 'X-RateLimit-Limit' => 5000, 'X-RateLimit-Remaining' => 5000 })
+
+      delete_request = stub_request(:delete, 'https://api.github.com/repositories/123/hooks/42')
+        .to_return(status: 204)
+
+      expect(client.delete_hook(123, 42)).to be(true)
+      expect(delete_request).to have_been_requested
     end
   end
 
@@ -242,7 +350,7 @@ RSpec.describe Gitlab::GithubImport::Client, feature_category: :importers do
         expect(page3).to be_an_instance_of(described_class::Page)
 
         expect(page1.objects.map(&:to_h)).to eq([{ title: 'Issue 1' }])
-        expect(page1.url).to eq(nil)
+        expect(page1.url).to be_nil
 
         expect(page2.objects.map(&:to_h)).to eq([{ title: 'Issue 2' }])
         expect(page2.url).to eq('https://api.github.com/repositories/1/issues?page=2&per_page=100')
@@ -265,7 +373,7 @@ RSpec.describe Gitlab::GithubImport::Client, feature_category: :importers do
         expect(pages[2]).to be_an_instance_of(described_class::Page)
 
         expect(pages[0].objects.map(&:to_h)).to eq([{ title: 'Issue 1' }])
-        expect(pages[0].url).to eq(nil)
+        expect(pages[0].url).to be_nil
 
         expect(pages[1].objects.map(&:to_h)).to eq([{ title: 'Issue 2' }])
         expect(pages[1].url).to eq('https://api.github.com/repositories/1/issues?page=2&per_page=100')
@@ -273,6 +381,18 @@ RSpec.describe Gitlab::GithubImport::Client, feature_category: :importers do
         expect(pages[2].objects.map(&:to_h)).to eq([{ title: 'Issue 3' }])
         expect(pages[2].url).to eq('https://api.github.com/repositories/1/issues?page=3&per_page=100')
       end
+    end
+
+    it 'exposes the next page URL on every page, nil on the last one' do
+      pages = []
+
+      client.each_page(:issues, resume_url, 'foo/bar') { |page| pages << page }
+
+      expect(pages.map(&:next_url)).to eq([
+        'https://api.github.com/repositories/1/issues?page=2&per_page=100',
+        'https://api.github.com/repositories/1/issues?page=3&per_page=100',
+        nil
+      ])
     end
 
     context 'when a resume URL is passed' do
@@ -308,6 +428,22 @@ RSpec.describe Gitlab::GithubImport::Client, feature_category: :importers do
       end
     end
 
+    context 'when the next URL is malformed' do
+      it 'yields the page without a next_url and raises InvalidURLError when followed' do
+        stub_request(:get, 'https://api.github.com/repos/foo/bar/issues?per_page=100')
+          .to_return(
+            status: 200,
+            body: [{ title: 'Issue 1' }].to_json,
+            headers: { 'Content-Type' => 'application/json', link: '<https://api.github.com/a b>; rel="next"' }
+          )
+
+        enum = client.each_page(:issues, nil, 'foo/bar')
+
+        expect(enum.next.next_url).to be_nil
+        expect { enum.next }.to raise_error(Gitlab::GithubImport::Exceptions::InvalidURLError)
+      end
+    end
+
     context 'when next URL host does not match API URL host' do
       it 'raises InvalidURLError' do
         stub_request(:get, 'https://api.github.com/repos/foo/bar/issues?per_page=100')
@@ -322,9 +458,36 @@ RSpec.describe Gitlab::GithubImport::Client, feature_category: :importers do
 
         enum = client.each_page(:issues, nil, 'foo/bar')
 
-        enum.next
+        expect(enum.next.next_url).to be_nil
 
         expect { enum.next }.to raise_error(Gitlab::GithubImport::Exceptions::InvalidURLError, 'Invalid pagination URL')
+      end
+    end
+
+    context 'when the token expires after the first page' do
+      subject(:client) { described_class.new('foo', token_refresher: -> { 'refreshed-token' }) }
+
+      before do
+        allow(client).to receive(:with_rate_limit).and_call_original
+        allow(client).to receive(:requests_remaining?).and_return(true)
+
+        stub_request(:get, 'https://api.github.com/repositories/1/issues?page=2&per_page=100')
+          .with(headers: { 'Authorization' => 'token foo' })
+          .to_return(status: 401, body: { message: 'Bad credentials' }.to_json,
+            headers: { 'Content-Type' => 'application/json' })
+      end
+
+      it 'retries the page with the refreshed token' do
+        pages = []
+
+        client.each_page(:issues, nil, 'foo/bar') { |page| pages << page }
+
+        expect(pages.flat_map { |page| page.objects.map(&:to_h) })
+          .to eq([{ title: 'Issue 1' }, { title: 'Issue 2' }, { title: 'Issue 3' }])
+        expect(
+          a_request(:get, 'https://api.github.com/repositories/1/issues?page=2&per_page=100')
+            .with(headers: { 'Authorization' => 'token refreshed-token' })
+        ).to have_been_made.once
       end
     end
   end
@@ -454,43 +617,85 @@ RSpec.describe Gitlab::GithubImport::Client, feature_category: :importers do
         end
       end
     end
-  end
 
-  describe '#requests_remaining?' do
-    context 'when default requests limit is set' do
-      before do
-        allow(client).to receive(:requests_limit).and_return(5000)
-      end
+    context 'without a token refresher' do
+      it 'propagates an unauthorized response unchanged' do
+        allow(client).to receive(:requests_remaining?).and_return(true)
 
-      it 'returns true if enough requests remain' do
-        expect(client).to receive(:remaining_requests).and_return(9000)
-
-        expect(client.requests_remaining?).to eq(true)
-      end
-
-      it 'returns false if not enough requests remain' do
-        expect(client).to receive(:remaining_requests).and_return(1)
-
-        expect(client.requests_remaining?).to eq(false)
+        expect { client.with_rate_limit { raise Octokit::Unauthorized } }
+          .to raise_error(Octokit::Unauthorized)
       end
     end
 
-    context 'when search requests limit is set' do
+    context 'with a token refresher' do
+      subject(:client) { described_class.new('foo', token_refresher: token_refresher) }
+
+      let(:token_refresher) { -> { 'refreshed-token' } }
+
       before do
-        allow(client).to receive(:requests_limit).and_return(described_class::SEARCH_MAX_REQUESTS_PER_MINUTE)
+        allow(client).to receive(:requests_remaining?).and_return(true)
       end
 
-      it 'returns true if enough requests remain' do
-        expect(client).to receive(:remaining_requests).and_return(described_class::SEARCH_RATE_LIMIT_THRESHOLD + 1)
+      it 'mints a fresh credential and retries once after an unauthorized response' do
+        attempts = 0
 
-        expect(client.requests_remaining?).to eq(true)
+        result = client.with_rate_limit do
+          attempts += 1
+          raise Octokit::Unauthorized if attempts == 1
+
+          'success'
+        end
+
+        expect(result).to eq('success')
+        expect(attempts).to eq(2)
+        expect(client.octokit.access_token).to eq('refreshed-token')
       end
 
-      it 'returns false if not enough requests remain' do
-        expect(client).to receive(:remaining_requests).and_return(described_class::SEARCH_RATE_LIMIT_THRESHOLD - 1)
-
-        expect(client.requests_remaining?).to eq(false)
+      it 'does not retry a second unauthorized response from the same attempt' do
+        expect { client.with_rate_limit { raise Octokit::Unauthorized } }
+          .to raise_error(Octokit::Unauthorized)
       end
+
+      it 'raises when the refresher returns no credential' do
+        client = described_class.new('foo', token_refresher: -> { nil })
+        allow(client).to receive(:requests_remaining?).and_return(true)
+
+        expect { client.with_rate_limit { raise Octokit::Unauthorized } }
+          .to raise_error(ArgumentError, 'GitHub installation token refresh returned no credential')
+      end
+    end
+  end
+
+  describe '#requests_remaining?' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:requests_limit, :remaining_requests, :result) do
+      5000 | (described_class::RATE_LIMIT_THRESHOLD_MAX + 1) | true
+      5000 | described_class::RATE_LIMIT_THRESHOLD_MAX | false
+      5000 | (described_class::RATE_LIMIT_THRESHOLD_MAX - 1) | false
+      969  | described_class::RATE_LIMIT_THRESHOLD_MAX | true
+      959  | (described_class::RATE_LIMIT_THRESHOLD_MAX - 1) | false
+      500  | 27   | true
+      500  | 26   | false
+      30   | 4    | true
+      30   | 3    | false
+      10   | 3    | true
+      10   | 2    | false
+      5    | 2    | true
+      5    | 1    | false
+      1    | 1    | true
+      1    | 0    | false
+    end
+
+    with_them do
+      before do
+        allow(client).to receive_messages(
+          requests_limit: requests_limit,
+          remaining_requests: remaining_requests
+        )
+      end
+
+      it { expect(client.requests_remaining?).to be(result) }
     end
   end
 
@@ -653,6 +858,16 @@ RSpec.describe Gitlab::GithubImport::Client, feature_category: :importers do
       end
     end
 
+    context 'with the github.com API endpoint' do
+      it 'returns the github.com web endpoint' do
+        expect(client)
+          .to receive(:custom_api_endpoint).twice
+          .and_return('https://api.github.com')
+
+        expect(client.custom_web_endpoint).to eq('https://github.com')
+      end
+    end
+
     context 'without custom API endpoint' do
       it 'returns nil' do
         expect(client)
@@ -703,13 +918,13 @@ RSpec.describe Gitlab::GithubImport::Client, feature_category: :importers do
           .to receive(:github_omniauth_provider)
           .and_return({})
 
-        expect(client.verify_ssl).to eq(true)
+        expect(client.verify_ssl).to be(true)
       end
     end
 
     context 'with a custom configuration' do
       it 'returns the configured value' do
-        expect(client.verify_ssl).to eq(false)
+        expect(client.verify_ssl).to be(false)
       end
     end
   end
@@ -737,15 +952,51 @@ RSpec.describe Gitlab::GithubImport::Client, feature_category: :importers do
 
   describe '#rate_limiting_enabled?' do
     it 'returns true when using GitHub.com' do
-      expect(client.rate_limiting_enabled?).to eq(true)
+      expect(client.octokit).not_to receive(:rate_limit)
+
+      expect(client.rate_limiting_enabled?).to be(true)
     end
 
-    it 'returns false for GitHub enterprise installations' do
-      expect(client)
-        .to receive(:api_endpoint)
-        .and_return('https://github.kittens.com/')
+    context 'for GitHub enterprise installations' do
+      before do
+        allow(client)
+          .to receive(:api_endpoint)
+          .and_return('https://github.kittens.com/')
+      end
 
-      expect(client.rate_limiting_enabled?).to eq(false)
+      it 'returns true when the rate limit endpoint exists' do
+        stub_request(:get, 'https://api.github.com/rate_limit')
+          .to_return(status: 200, headers: { 'X-RateLimit-Limit' => 5000, 'X-RateLimit-Remaining' => 5000 })
+
+        expect(client.rate_limiting_enabled?).to be(true)
+      end
+
+      it 'returns false when the rate limit endpoint does not exist' do
+        stub_request(:get, 'https://api.github.com/rate_limit')
+          .to_return(status: 404)
+
+        expect(client.rate_limiting_enabled?).to be(false)
+      end
+
+      it 'memoizes the result and only checks the rate limit endpoint once' do
+        stub_request(:get, 'https://api.github.com/rate_limit')
+          .to_return(status: 404)
+
+        2.times { expect(client.rate_limiting_enabled?).to be(false) }
+
+        expect(a_request(:get, 'https://api.github.com/rate_limit')).to have_been_made.once
+      end
+
+      it 'retries on connection error and succeeds' do
+        allow_retry(:rate_limit)
+
+        expect(Gitlab::GithubImport::Logger)
+          .to receive(:info)
+          .with(hash_including('error.class': described_class::CLIENT_CONNECTION_ERROR))
+          .once
+
+        expect(client.rate_limiting_enabled?).to be(true)
+      end
     end
   end
 

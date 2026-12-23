@@ -14,11 +14,13 @@ RSpec.describe 'Merge request > User creates image diff notes', :js, feature_cat
 
     # Stub helper to return any blob file as an image from the public app folder, since we
     # don't display repo images in capybara.
+    # rubocop:disable RSpec/AnyInstanceOf -- DiffHelper is a module, not instantiated via `.new`
     allow_any_instance_of(DiffHelper).to receive(:diff_file_blob_raw_url).and_return('/apple-touch-icon.png')
     allow_any_instance_of(DiffHelper).to receive(:diff_file_old_blob_raw_url).and_return('/favicon.png')
+    # rubocop:enable RSpec/AnyInstanceOf
   end
 
-  context 'commit image diff notes' do
+  context 'for commit image diff notes' do
     let(:path) { "files/images/6049019_460s.jpg" }
     let(:commit) { project.commit('2f63565e7aac07bcdadb654e253078b727143ec4') }
 
@@ -42,8 +44,8 @@ RSpec.describe 'Merge request > User creates image diff notes', :js, feature_cat
     # below; here we stub the notes and assert the Rapid Diffs image viewer renders them.
     it 'renders the image diff notes', :aggregate_failures do
       expect(page).to have_testid('noteable-note-container', count: 2)
-      expect(page).to have_content('my note 1')
-      expect(page).to have_content('my note 2')
+      expect(page).to have_text('my note 1')
+      expect(page).to have_text('my note 2')
     end
   end
 
@@ -52,19 +54,15 @@ RSpec.describe 'Merge request > User creates image diff notes', :js, feature_cat
       create(:merge_request_with_diffs, :with_image_diffs, source_project: project, author: user)
     end
 
-    before do
-      set_cookie('rapid_diffs_enabled', 'true')
-    end
-
     it 'creates an image diff note' do
       visit diffs_project_merge_request_path(project, merge_request)
 
       click_button 'Add image comment', match: :first
       find_by_testid('reply-field').set('image diff test comment')
-      click_button 'Comment'
+      click_button 'Add comment now'
 
       expect(page).to have_testid('image-comment-badge')
-      expect(page).to have_content('image diff test comment')
+      expect(page).to have_text('image diff test comment')
     end
 
     context 'with an existing image diff note' do
@@ -84,7 +82,7 @@ RSpec.describe 'Merge request > User creates image diff notes', :js, feature_cat
 
       it 'renders the discussion badge and note' do
         expect(page).to have_testid('image-comment-badge')
-        expect(page).to have_content('existing image comment')
+        expect(page).to have_text('existing image comment')
       end
 
       it 'edits the note' do
@@ -92,23 +90,25 @@ RSpec.describe 'Merge request > User creates image diff notes', :js, feature_cat
         find_by_testid('reply-field').set('edited image comment')
         click_button 'Save comment'
 
-        expect(page).to have_content('edited image comment')
-        expect(page).not_to have_content('existing image comment')
+        expect(page).to have_text('edited image comment')
+        expect(page).to have_no_text('existing image comment')
       end
 
       it 'deletes the note' do
         accept_gl_confirm(button_text: 'Delete comment') do
-          find('[title="More actions"] button', match: :first).click
-          click_button 'Delete comment'
+          within_testid('noteable-note-container') do
+            find('[title="More actions"]').click_button
+            click_button 'Delete comment'
+          end
         end
 
-        expect(page).not_to have_content('existing image comment')
+        expect(page).to have_no_text('existing image comment')
         expect(page).not_to have_testid('image-comment-badge')
       end
     end
   end
 
-  describe 'discussion tab polling' do
+  describe 'discussion tab' do
     let(:merge_request) { create(:merge_request_with_diffs, :with_image_diffs, source_project: project, author: user) }
     let(:path)          { "files/images/ee_repo_logo.png" }
 
@@ -116,17 +116,17 @@ RSpec.describe 'Merge request > User creates image diff notes', :js, feature_cat
       build(:image_diff_position, file: path, diff_refs: merge_request.diff_refs)
     end
 
+    let!(:diff_note) do
+      create(:diff_note_on_merge_request, project: project, noteable: merge_request, position: position)
+    end
+
     before do
       visit project_merge_request_path(project, merge_request)
     end
 
     it 'render diff indicators within the image frame' do
-      diff_note = create(:diff_note_on_merge_request, project: project, noteable: merge_request, position: position)
-
-      wait_for_requests
-
-      expect(page).to have_selector('.image-comment-badge')
-      expect(page).to have_content(diff_note.note)
+      expect(page).to have_css('.image-comment-badge')
+      expect(page).to have_text(diff_note.note)
     end
   end
 
@@ -147,7 +147,7 @@ RSpec.describe 'Merge request > User creates image diff notes', :js, feature_cat
   end
 
   shared_examples 'onion skin' do
-    it 'resets opacity when toggling between view modes', quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/9342' do
+    it 'resets opacity when toggling between view modes' do
       # Simulate dragging onion-skin slider
       drag_and_drop_by(find('.dragger'), -30, 0)
 
@@ -165,7 +165,7 @@ RSpec.describe 'Merge request > User creates image diff notes', :js, feature_cat
 
     before do
       visit diffs_project_merge_request_path(project, merge_request)
-      click_link "Changes"
+      wait_for_requests
     end
 
     def set_image_diff_sources
@@ -177,20 +177,25 @@ RSpec.describe 'Merge request > User creates image diff notes', :js, feature_cat
 
       expect(find('.frame.added img', visible: false)['src']).to match('/apple-touch-icon.png')
       expect(find('.frame.deleted img', visible: false)['src']).to match('/favicon.png')
+
+      wait_for('image diff sources to decode') do
+        page.evaluate_script(<<~JS)
+          Array.from(document.querySelectorAll('.frame.added img, .frame.deleted img'))
+            .every((img) => img.complete && img.naturalWidth > 0)
+        JS
+      end
     end
 
     def switch_to_swipe_view
-      # it isn't given the .swipe class in the merge request diff
-      find('.view-modes-menu li:nth-child(2)').click
-      expect(find('.view-modes-menu li.active')).to have_content('Swipe')
+      click_button 'Swipe'
+      expect(page).to have_css('button[aria-pressed="true"]', text: 'Swipe')
 
       set_image_diff_sources
     end
 
     def switch_to_onion_skin
-      # it isn't given the .onion-skin class in the merge request diff
-      find('.view-modes-menu li:nth-child(3)').click
-      expect(find('.view-modes-menu li.active')).to have_content('Onion skin')
+      click_button 'Onion skin'
+      expect(page).to have_css('button[aria-pressed="true"]', text: 'Onion skin')
 
       set_image_diff_sources
     end
@@ -203,7 +208,7 @@ RSpec.describe 'Merge request > User creates image diff notes', :js, feature_cat
       it_behaves_like 'onion skin'
     end
 
-    describe 'swipe view', quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/9345' do
+    describe 'swipe view' do
       before do
         switch_to_swipe_view
       end
@@ -213,6 +218,7 @@ RSpec.describe 'Merge request > User creates image diff notes', :js, feature_cat
   end
 
   def drag_and_drop_by(element, right_by, down_by)
+    page.execute_script("arguments[0].scrollIntoView({ block: 'center' })", element.native)
     page.driver.browser.action.drag_and_drop_by(element.native, right_by, down_by).perform
   end
 

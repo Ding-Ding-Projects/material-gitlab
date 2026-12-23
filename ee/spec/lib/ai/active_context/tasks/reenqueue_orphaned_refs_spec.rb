@@ -3,7 +3,7 @@
 require 'spec_helper'
 require_relative 'shared_examples'
 
-RSpec.describe Ai::ActiveContext::Tasks::ReenqueueOrphanedRefs, feature_category: :code_suggestions do
+RSpec.describe Ai::ActiveContext::Tasks::ReenqueueOrphanedRefs, feature_category: :semantic_code_search do
   let_it_be(:params_queue_shards) { [4, 5, 6] }
   let_it_be(:params) do
     {
@@ -49,7 +49,7 @@ RSpec.describe Ai::ActiveContext::Tasks::ReenqueueOrphanedRefs, feature_category
 
         allow(collection_class).to receive(:track!).and_call_original
 
-        collection.update_options!(queue_shard_count: current_queue_shard_count)
+        allow(collection_class.queue).to receive(:number_of_shards).and_return(current_queue_shard_count)
 
         re_populate_queue(redis, collection_class, references_by_shard)
       end
@@ -90,8 +90,8 @@ RSpec.describe Ai::ActiveContext::Tasks::ReenqueueOrphanedRefs, feature_category
           expect(collection_class).to receive(:track!).with([
             { id: 'ref41', routing: 1 },
             { id: 'ref42', routing: 2 }
-          ])
-          expect(collection_class).to receive(:track!).with([{ id: 'ref51', routing: 1 }])
+          ], queue: queue_class)
+          expect(collection_class).to receive(:track!).with([{ id: 'ref51', routing: 1 }], queue: queue_class)
 
           expect(logger).to receive(:info).with({
             "class_name" => 'Ai::ActiveContext::Tasks::ReenqueueOrphanedRefs',
@@ -128,7 +128,7 @@ RSpec.describe Ai::ActiveContext::Tasks::ReenqueueOrphanedRefs, feature_category
         let(:current_queue_shard_count) { 5 }
 
         it 're-enqueues refs from orphaned shards only' do
-          expect(collection_class).to receive(:track!).with([{ id: 'ref51', routing: 1 }])
+          expect(collection_class).to receive(:track!).with([{ id: 'ref51', routing: 1 }], queue: queue_class)
 
           expect(logger).to receive(:info).with({
             "class_name" => 'Ai::ActiveContext::Tasks::ReenqueueOrphanedRefs',
@@ -170,6 +170,54 @@ RSpec.describe Ai::ActiveContext::Tasks::ReenqueueOrphanedRefs, feature_category
           expect(queue_class.queue_size(shards: (0..9).to_a)).to eq(3)
           expect(all_refs_in_active_shards(collection_class)).to match_array(all_references)
         end
+      end
+    end
+
+    context 'when the task is for the code_retry queue' do
+      let_it_be_with_reload(:collection) do
+        create(:ai_active_context_collection, :code_collection, connection: connection)
+      end
+
+      let(:task_record) do
+        create(
+          :ai_active_context_task,
+          connection: connection,
+          name: described_class.to_s,
+          params: params.merge('queue' => 'code_retry')
+        )
+      end
+
+      let(:retry_queue_class) { collection_class.retry_queue }
+      let(:redis) { ::Gitlab::Redis::Cache.redis }
+
+      let(:references_by_shard) do
+        {
+          4 => [
+            { key: 'ref41', routing: 1, score: 1.0 },
+            { key: 'ref42', routing: 2, score: 2.0 }
+          ],
+          5 => [
+            { key: 'ref51', routing: 1, score: 1.0 }
+          ]
+        }
+      end
+
+      before do
+        allow(::ActiveContext::Config).to receive(:logger).and_return(instance_double(::Gitlab::ActiveContext::Logger,
+          info: nil))
+        allow(::ActiveContext::Redis).to receive(:with_redis).and_yield(redis)
+        allow(retry_queue_class).to receive(:number_of_shards).and_return(4)
+
+        queue_class.clear_tracking!
+        re_populate_queue(redis, collection_class, references_by_shard, retry_queue_class)
+      end
+
+      it 're-enqueues the refs of the orphaned code_retry shards to the active code_retry shards' do
+        task.execute!
+
+        expect(retry_queue_class.queue_size(shards: params_queue_shards, include_orphaned: true)).to eq(0)
+        expect(all_refs_in_active_shards(collection_class, retry_queue_class)).to match_array(%w[ref41 ref42 ref51])
+        expect(all_refs_in_active_shards(collection_class)).to be_empty
       end
     end
   end
@@ -252,15 +300,40 @@ RSpec.describe Ai::ActiveContext::Tasks::ReenqueueOrphanedRefs, feature_category
 
         context 'when there are no orphaned queue shards' do
           before do
-            collection.update_options!(queue_shard_count: 10)
+            allow(collection_class.queue).to receive(:number_of_shards).and_return(10)
           end
 
           it { is_expected.to be(true) }
         end
 
+        context 'when the task is for the code_retry queue' do
+          let_it_be(:task_record) do
+            task_created_at = Time.current - (::ActiveContext::CollectionCache::TTL + 1.second)
+            create(
+              :ai_active_context_task,
+              connection: connection,
+              name: described_class.to_s,
+              params: params.merge('queue' => 'code_retry'),
+              created_at: task_created_at
+            )
+          end
+
+          before do
+            allow(collection_class.queue).to receive(:number_of_shards).and_return(10)
+            allow(collection_class.retry_queue).to receive(:number_of_shards).and_return(4)
+          end
+
+          it 'is not completed while the orphaned code_retry shards have items' do
+            allow(collection_class.retry_queue).to receive(:queue_size)
+              .with(shards: [4, 5, 6], include_orphaned: true).and_return(1)
+
+            expect(completed).to be(false)
+          end
+        end
+
         context 'when the given `queue_shards` are orphaned' do
           before do
-            collection.update_options!(queue_shard_count: 4)
+            allow(collection_class.queue).to receive(:number_of_shards).and_return(4)
           end
 
           it_behaves_like 'checks the queue size for the orphaned shards' do
@@ -270,7 +343,7 @@ RSpec.describe Ai::ActiveContext::Tasks::ReenqueueOrphanedRefs, feature_category
 
         context 'when only some of the given `queue_shards` are orphaned' do
           before do
-            collection.update_options!(queue_shard_count: 5)
+            allow(collection_class.queue).to receive(:number_of_shards).and_return(5)
           end
 
           it_behaves_like 'checks the queue size for the orphaned shards' do
@@ -281,8 +354,8 @@ RSpec.describe Ai::ActiveContext::Tasks::ReenqueueOrphanedRefs, feature_category
     end
   end
 
-  def all_refs_in_active_shards(collection_class)
-    collection_class.queue.queued_items.values.flatten(1).map do |scored_ref|
+  def all_refs_in_active_shards(collection_class, queue_class = collection_class.queue)
+    queue_class.queued_items.values.flatten(1).map do |scored_ref|
       _collection_id,
       _routing,
       ref_key = collection_class.reference_klass.deserialize_string(scored_ref.first)
@@ -291,8 +364,8 @@ RSpec.describe Ai::ActiveContext::Tasks::ReenqueueOrphanedRefs, feature_category
     end
   end
 
-  def re_populate_queue(redis, collection_class, references_by_shard)
-    collection_class.queue.clear_tracking!
+  def re_populate_queue(redis, collection_class, references_by_shard, queue_class = collection_class.queue)
+    queue_class.clear_tracking!
 
     references_by_shard.each do |shard_number, refs_with_score|
       elements_to_add = refs_with_score.map do |r|
@@ -303,7 +376,7 @@ RSpec.describe Ai::ActiveContext::Tasks::ReenqueueOrphanedRefs, feature_category
       end
 
       redis.zadd(
-        collection_class.queue.redis_set_key(shard_number),
+        queue_class.redis_set_key(shard_number),
         elements_to_add
       )
     end

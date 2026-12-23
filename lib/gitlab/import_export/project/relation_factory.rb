@@ -97,6 +97,7 @@ module Gitlab
 
           @object.work_item_type = @work_item_type if @object && @work_item_type
           attach_missing_work_item_type_label
+          build_issue_dates_source
           @object
         end
 
@@ -127,6 +128,7 @@ module Gitlab
           when :approvals then setup_approval
           when :events then setup_event
           when :'DesignManagement::Version' then setup_design_management_version
+          when :award_emoji then setup_award_emoji
           end
 
           update_project_references
@@ -173,6 +175,10 @@ module Gitlab
           @relation_hash['group_id'] = @importable.namespace_id
         end
 
+        def award_emoji_destination_group
+          @importable.namespace if @importable.namespace.is_a?(::Group)
+        end
+
         def setup_build
           @relation_hash.delete('trace') # old export files have trace
           @relation_hash.delete('token')
@@ -197,6 +203,9 @@ module Gitlab
 
         def setup_pipeline
           @relation_hash['status'] = transform_status(@relation_hash['status'])
+
+          # Jobs copy the partition_id from the pipeline when they are assigned to it.
+          imported_object&.partition_id ||= ::Ci::Pipeline.current_partition_value
 
           @relation_hash.fetch('stages', []).each do |stage|
             stage.status = transform_status(stage.status)
@@ -249,6 +258,28 @@ module Gitlab
           provider.find_by_base_type(base_type) if base_type
         end
 
+        def build_issue_dates_source
+          return unless @relation_name == :issues
+
+          start_date = @object[:start_date]
+          due_date = @object[:due_date]
+          dates = [start_date, due_date].compact
+          return if dates.empty?
+
+          # Preserve legacy dates on issues that DatesSource cannot validate.
+          date_range = ::WorkItems::DatesSource::MIN_DATE_LIMIT..::WorkItems::DatesSource::MAX_DATE_LIMIT
+          return unless dates.all? { |date| date_range.cover?(date) }
+
+          type = @object.work_item_type_with_default
+          return unless type.widget_classes(@object.resource_parent).include?(::WorkItems::Widgets::StartAndDueDate)
+
+          @object.build_dates_source(
+            start_date: start_date, due_date: due_date,
+            start_date_fixed: start_date, due_date_fixed: due_date,
+            start_date_is_fixed: true, due_date_is_fixed: true
+          )
+        end
+
         def attach_missing_work_item_type_label
           return unless @object && @missing_work_item_type_name
 
@@ -278,8 +309,11 @@ module Gitlab
           # A merge request is always restored as a child of the project being
           # imported (its target). A malformed export can omit target_project_id;
           # without this, the target stays nil through validation and raises in
-          # Project#in_fork_network_of?. project_id is already the importable id.
+          # Projects::Forks::Lineage#same_network_as?. project_id is already the importable id.
           @relation_hash['target_project_id'] ||= @relation_hash['project_id']
+
+          # Only MergeRequestParser uses diff_head_sha, and MergeRequest has no attribute for it.
+          @relation_hash.delete('diff_head_sha') unless @relation_name == :merge_requests
         end
 
         def setup_approval

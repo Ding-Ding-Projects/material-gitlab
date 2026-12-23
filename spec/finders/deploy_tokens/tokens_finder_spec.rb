@@ -65,6 +65,16 @@ RSpec.describe DeployTokens::TokensFinder do
           expect { subject }.to raise_error(Gitlab::Access::AccessDeniedError)
         end
       end
+
+      context 'when the user cannot read_deploy_token on the instance' do
+        before do
+          stub_ability(admin, :global, read_deploy_token: false)
+        end
+
+        it 'raises Gitlab::Access::AccessDeniedError' do
+          expect { subject }.to raise_error(Gitlab::Access::AccessDeniedError)
+        end
+      end
     end
 
     context 'when scope is a Project' do
@@ -88,7 +98,7 @@ RSpec.describe DeployTokens::TokensFinder do
       end
 
       context 'but user is not a member' do
-        subject { described_class.new(other_user, :all, params).execute }
+        subject { described_class.new(other_user, project, params).execute }
 
         it 'raises Gitlab::Access::AccessDeniedError' do
           expect { subject }.to raise_error(Gitlab::Access::AccessDeniedError)
@@ -117,7 +127,7 @@ RSpec.describe DeployTokens::TokensFinder do
       end
 
       context 'but user is not a member' do
-        subject { described_class.new(other_user, :all, params).execute }
+        subject { described_class.new(other_user, group, params).execute }
 
         it 'raises Gitlab::Access::AccessDeniedError' do
           expect { subject }.to raise_error(Gitlab::Access::AccessDeniedError)

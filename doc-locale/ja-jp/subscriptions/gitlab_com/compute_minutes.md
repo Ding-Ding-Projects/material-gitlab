@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: GitLab.comのグループおよび個人のネームスペースで、月次ロールオーバーとトラブルシューティングを含む、追加のコンピューティング時間を購入します。
 title: 追加のコンピューティング時間を購入
 ---
@@ -28,7 +28,7 @@ title: 追加のコンピューティング時間を購入
 
 グループの追加のコンピューティング時間を購入できます。購入したコンピューティング時間をグループ間で譲渡することはできないため、正しいグループを選択してください。
 
-前提要件: 
+前提条件: 
 
 - グループのオーナーロールを持っているか、課金アカウントマネージャーである必要があります。
 - 課金アカウントは、グループのネームスペースのサブスクリプションにリンクされている必要があります。

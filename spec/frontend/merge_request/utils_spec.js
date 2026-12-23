@@ -9,7 +9,7 @@ import {
 
 describe('Merge request utils', () => {
   describe('toLineType', () => {
-    it('returns undefined when lineChange is falsy', () => {
+    it('returns undefined if lineChange is falsy', () => {
       expect(toLineType(undefined)).toBeUndefined();
       expect(toLineType(null)).toBeUndefined();
     });
@@ -22,7 +22,7 @@ describe('Merge request utils', () => {
       expect(toLineType({ change: 'removed', position: 'new' })).toBe('old');
     });
 
-    it('falls back to position when no change type', () => {
+    it('falls back to position if there is no change type', () => {
       expect(toLineType({ change: undefined, position: 'new' })).toBe('new');
       expect(toLineType({ change: undefined, position: 'old' })).toBe('old');
     });
@@ -138,16 +138,22 @@ describe('Merge request utils', () => {
       });
     });
 
-    it('passes commitId from discussion when provided', () => {
-      const result = buildLineDiscussionData({
-        discussion: { ...discussion, commitId: 'abc123' },
-        noteBody: 'test comment',
-        noteableData,
-        viewConfig,
-        sourceHeadSha: 'source999',
+    describe('when the discussion has a commitId', () => {
+      let result;
+
+      beforeEach(() => {
+        result = buildLineDiscussionData({
+          discussion: { ...discussion, commitId: 'abc123' },
+          noteBody: 'test comment',
+          noteableData,
+          viewConfig,
+          sourceHeadSha: 'source999',
+        });
       });
 
-      expect(result.data.note.commit_id).toBe('abc123');
+      it('passes commitId from discussion', () => {
+        expect(result.data.note.commit_id).toBe('abc123');
+      });
     });
 
     it('builds the position refs from the discussion position', () => {
@@ -164,29 +170,43 @@ describe('Merge request utils', () => {
       expect(position.head_sha).toBe('head222');
     });
 
-    it('sets ignore_whitespace_change to true when whitespace is hidden', () => {
-      const result = buildLineDiscussionData({
-        discussion,
-        noteBody: 'test comment',
-        noteableData,
-        viewConfig: { ...viewConfig, showWhitespace: false },
-        sourceHeadSha: 'source999',
+    describe('when whitespace is hidden', () => {
+      let position;
+
+      beforeEach(() => {
+        const result = buildLineDiscussionData({
+          discussion,
+          noteBody: 'test comment',
+          noteableData,
+          viewConfig: { ...viewConfig, showWhitespace: false },
+          sourceHeadSha: 'source999',
+        });
+        position = JSON.parse(result.data.note.position);
       });
-      const position = JSON.parse(result.data.note.position);
-      expect(position.ignore_whitespace_change).toBe(true);
+
+      it('sets ignore_whitespace_change to true', () => {
+        expect(position.ignore_whitespace_change).toBe(true);
+      });
     });
 
-    it('forces ignore_whitespace_change to false when showWhitespace override is true', () => {
-      const result = buildLineDiscussionData({
-        discussion,
-        noteBody: 'test comment',
-        noteableData,
-        viewConfig: { ...viewConfig, showWhitespace: false },
-        sourceHeadSha: 'source999',
-        showWhitespace: true,
+    describe('when showWhitespace override is true', () => {
+      let position;
+
+      beforeEach(() => {
+        const result = buildLineDiscussionData({
+          discussion,
+          noteBody: 'test comment',
+          noteableData,
+          viewConfig: { ...viewConfig, showWhitespace: false },
+          sourceHeadSha: 'source999',
+          showWhitespace: true,
+        });
+        position = JSON.parse(result.data.note.position);
       });
-      const position = JSON.parse(result.data.note.position);
-      expect(position.ignore_whitespace_change).toBe(false);
+
+      it('forces ignore_whitespace_change to false', () => {
+        expect(position.ignore_whitespace_change).toBe(false);
+      });
     });
   });
 
@@ -227,56 +247,91 @@ describe('Merge request utils', () => {
       });
     });
 
-    it('passes commitId from discussion when provided', () => {
-      const result = buildDraftLineDiscussionData({
-        discussion: { ...discussion, commitId: 'abc123' },
-        noteBody: 'draft comment',
-        viewConfig,
+    describe('when the discussion has a commitId', () => {
+      let result;
+
+      beforeEach(() => {
+        result = buildDraftLineDiscussionData({
+          discussion: { ...discussion, commitId: 'abc123' },
+          noteBody: 'draft comment',
+          viewConfig,
+        });
       });
-      expect(result.note.commit_id).toBe('abc123');
+
+      it('passes commitId from discussion', () => {
+        expect(result.note.commit_id).toBe('abc123');
+      });
     });
 
-    it('sets ignore_whitespace_change to true when whitespace is hidden', () => {
-      const result = buildDraftLineDiscussionData({
-        discussion,
-        noteBody: 'draft comment',
-        viewConfig: { ...viewConfig, showWhitespace: false },
+    describe('when whitespace is hidden', () => {
+      let position;
+
+      beforeEach(() => {
+        const result = buildDraftLineDiscussionData({
+          discussion,
+          noteBody: 'draft comment',
+          viewConfig: { ...viewConfig, showWhitespace: false },
+        });
+        position = JSON.parse(result.note.position);
       });
-      const position = JSON.parse(result.note.position);
-      expect(position.ignore_whitespace_change).toBe(true);
+
+      it('sets ignore_whitespace_change to true', () => {
+        expect(position.ignore_whitespace_change).toBe(true);
+      });
     });
 
-    it('forces ignore_whitespace_change to false when showWhitespace override is true', () => {
-      const result = buildDraftLineDiscussionData({
-        discussion,
-        noteBody: 'draft comment',
-        viewConfig: { ...viewConfig, showWhitespace: false },
-        showWhitespace: true,
+    describe('when showWhitespace override is true', () => {
+      let position;
+
+      beforeEach(() => {
+        const result = buildDraftLineDiscussionData({
+          discussion,
+          noteBody: 'draft comment',
+          viewConfig: { ...viewConfig, showWhitespace: false },
+          showWhitespace: true,
+        });
+        position = JSON.parse(result.note.position);
       });
-      const position = JSON.parse(result.note.position);
-      expect(position.ignore_whitespace_change).toBe(false);
+
+      it('forces ignore_whitespace_change to false', () => {
+        expect(position.ignore_whitespace_change).toBe(false);
+      });
     });
 
-    it('uses explicit position_type when provided', () => {
-      const result = buildDraftLineDiscussionData({
-        discussion: {
-          ...discussion,
-          position: { ...discussion.position, position_type: 'image' },
-        },
-        noteBody: 'draft comment',
-        viewConfig,
+    describe('when position_type is provided', () => {
+      let position;
+
+      beforeEach(() => {
+        const result = buildDraftLineDiscussionData({
+          discussion: {
+            ...discussion,
+            position: { ...discussion.position, position_type: 'image' },
+          },
+          noteBody: 'draft comment',
+          viewConfig,
+        });
+        position = JSON.parse(result.note.position);
       });
-      const position = JSON.parse(result.note.position);
-      expect(position.position_type).toBe('image');
+
+      it('uses the explicit position_type', () => {
+        expect(position.position_type).toBe('image');
+      });
     });
 
-    it('sets line_code to null when not provided', () => {
-      const result = buildDraftLineDiscussionData({
-        discussion: { position: discussion.position },
-        noteBody: 'draft comment',
-        viewConfig,
+    describe('when line_code is not provided', () => {
+      let result;
+
+      beforeEach(() => {
+        result = buildDraftLineDiscussionData({
+          discussion: { position: discussion.position },
+          noteBody: 'draft comment',
+          viewConfig,
+        });
       });
-      expect(result.note.line_code).toBeNull();
+
+      it('sets line_code to null', () => {
+        expect(result.note.line_code).toBeNull();
+      });
     });
 
     it('builds the position refs from the discussion position', () => {
@@ -293,26 +348,29 @@ describe('Merge request utils', () => {
   });
 
   describe('buildDraftReplyData', () => {
-    it.each`
+    describe.each`
       resolveDiscussion | expectedResolve
       ${undefined}      | ${false}
       ${true}           | ${true}
-    `(
-      'sets resolve_discussion=$expectedResolve when resolveDiscussion=$resolveDiscussion',
-      ({ resolveDiscussion, expectedResolve }) => {
-        const result = buildDraftReplyData({
+    `('when resolveDiscussion=$resolveDiscussion', ({ resolveDiscussion, expectedResolve }) => {
+      let result;
+
+      beforeEach(() => {
+        result = buildDraftReplyData({
           discussion: { reply_id: 'reply-1' },
           noteText: 'draft reply',
           sourceHeadSha: 'source999',
           resolveDiscussion,
         });
+      });
 
+      it(`sets resolve_discussion=${expectedResolve}`, () => {
         expect(result).toEqual({
           in_reply_to_discussion_id: 'reply-1',
           draft_note: { note: 'draft reply', resolve_discussion: expectedResolve },
           merge_request_diff_head_sha: 'source999',
         });
-      },
-    );
+      });
+    });
   });
 });

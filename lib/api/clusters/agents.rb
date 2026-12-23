@@ -11,13 +11,20 @@ module API
       urgency :low
 
       params do
-        requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+        requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
       end
       resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
         desc 'List all agents' do
           detail 'Lists all agents registered for the project. You must have the Developer, Maintainer, or Owner ' \
             'role to use this endpoint.'
           success Entities::Clusters::Agent
+          is_array true
+          failure [
+            { code: 400, message: 'Bad request' },
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' }
+          ]
           tags %w[cluster_agents]
         end
         params do
@@ -25,7 +32,7 @@ module API
         end
         route_setting :authorization, permissions: :read_cluster_agent, boundary_type: :project
         get ':id/cluster_agents' do
-          not_found!('ClusterAgents') unless can?(current_user, :read_cluster_agent, user_project)
+          not_found!('ClusterAgents') unless Ability.allowed?(current_user, :read_cluster_agent, user_project)
 
           agents = ::Clusters::AgentsFinder.new(user_project, current_user).execute
 
@@ -36,10 +43,16 @@ module API
           detail 'Retrieves details on a specified agent. You must have the Developer, Maintainer, or Owner role to ' \
             'use this endpoint.'
           success Entities::Clusters::Agent
+          failure [
+            { code: 400, message: 'Bad request' },
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' }
+          ]
           tags %w[cluster_agents]
         end
         params do
-          requires :agent_id, type: Integer, desc: 'The ID of an agent'
+          requires :agent_id, type: Integer, desc: 'ID of the agent.'
         end
         route_setting :authorization, permissions: :read_cluster_agent, boundary_type: :project
         get ':id/cluster_agents/:agent_id' do
@@ -51,10 +64,16 @@ module API
         desc 'Create an agent' do
           detail 'Creates an agent for the project. You must have the Maintainer or Owner role to use this endpoint.'
           success Entities::Clusters::Agent
+          failure [
+            { code: 400, message: 'Bad request' },
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' }
+          ]
           tags %w[cluster_agents]
         end
         params do
-          requires :name, type: String, desc: 'The name of the agent'
+          requires :name, type: String, desc: 'Name of the agent.'
         end
         route_setting :authorization, permissions: :create_cluster_agent, boundary_type: :project
         post ':id/cluster_agents' do
@@ -73,10 +92,17 @@ module API
           detail 'Deletes an existing agent registration. You must have the Maintainer or Owner role to use this ' \
             'endpoint.'
           success code: 204, message: 'Resource deleted'
+          failure [
+            { code: 400, message: 'Bad request' },
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' },
+            { code: 412, message: 'Precondition failed' }
+          ]
           tags %w[cluster_agents]
         end
         params do
-          requires :agent_id, type: Integer, desc: 'The ID of an agent'
+          requires :agent_id, type: Integer, desc: 'ID of the agent.'
         end
         route_setting :authorization, permissions: :delete_cluster_agent, boundary_type: :project
         delete ':id/cluster_agents/:agent_id' do

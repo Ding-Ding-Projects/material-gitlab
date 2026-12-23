@@ -6,10 +6,11 @@ module API
       include ::API::Helpers::RelatedResourcesHelpers
       include ActionView::Helpers::NumberHelper
 
-      expose :geo_node_id
+      expose :geo_node_id, documentation: { type: 'Integer', format: 'int64' }
 
+      # GeoNodeStatus#convert_status_value allows only these two kinds of field names, and returns nil for nil.
       ::GeoNodeStatus::RESOURCE_STATUS_FIELDS.each do |field|
-        expose field
+        expose field, documentation: { type: field.end_with?('_enabled') ? 'Boolean' : 'Integer', nullable: true }
       end
 
       ::GeoNodeStatus.percentage_methods.each do |method_name|
@@ -18,34 +19,46 @@ module API
         end
       end
 
+      include ::API::Entities::Geo::DeprecatedReplicableStatusFields
+
       # Aliased from :project_count
-      expose :repositories_count
+      expose :repositories_count, documentation: { type: 'Integer', nullable: true }
 
-      expose :replication_slots_count
-      expose :replication_slots_used_count
+      expose :replication_slots_count, documentation: { type: 'Integer', nullable: true }
+      expose :replication_slots_used_count, documentation: { type: 'Integer', nullable: true }
 
-      expose :healthy?, as: :healthy
+      expose :healthy?, as: :healthy, documentation: { type: 'Boolean' }
       expose :health do |site|
         site.healthy? ? 'Healthy' : site.health
       end
       expose :health_status
-      expose :missing_oauth_application
+      expose :missing_oauth_application, documentation: { type: 'Boolean' }
 
-      expose :db_replication_lag_seconds
+      expose :db_replication_lag_seconds, documentation: { type: 'Integer', nullable: true }
 
-      expose :container_repositories_replication_enabled
+      # Listed explicitly so that a field added to GeoNodeStatus::SUBSCRIBER_STATUS_FIELDS does not become
+      # public API by accident.
+      expose :logical_replication_enabled, documentation: { type: 'Boolean', nullable: true }
+      expose :logical_replication_subscriptions_count, documentation: { type: 'Integer', nullable: true }
+      expose :logical_replication_subscriptions_down_count, documentation: { type: 'Integer', nullable: true }
+      expose :logical_replication_subscriptions_disabled_count, documentation: { type: 'Integer', nullable: true }
+      expose :logical_replication_subscription_errors_count, documentation: { type: 'Integer', nullable: true }
+      expose :logical_replication_relations_not_ready_count, documentation: { type: 'Integer', nullable: true }
 
-      expose :replication_slots_max_retained_wal_bytes
+      expose :container_repositories_replication_enabled, documentation: { type: 'Boolean', nullable: true }
 
-      expose :repositories_checked_count
-      expose :repositories_checked_failed_count
+      expose :replication_slots_max_retained_wal_bytes,
+        documentation: { type: 'Integer', format: 'int64', nullable: true }
 
-      expose :last_event_id
-      expose :last_event_timestamp
-      expose :cursor_last_event_id
-      expose :cursor_last_event_timestamp
+      expose :repositories_checked_count, documentation: { type: 'Integer', nullable: true }
+      expose :repositories_checked_failed_count, documentation: { type: 'Integer', nullable: true }
 
-      expose :last_successful_status_check_timestamp
+      expose :last_event_id, documentation: { type: 'Integer', format: 'int64', nullable: true }
+      expose :last_event_timestamp, documentation: { type: 'Integer' }
+      expose :cursor_last_event_id, documentation: { type: 'Integer', format: 'int64', nullable: true }
+      expose :cursor_last_event_timestamp, documentation: { type: 'Integer' }
+
+      expose :last_successful_status_check_timestamp, documentation: { type: 'Integer' }
 
       expose :version
       expose :revision
@@ -53,7 +66,11 @@ module API
       expose :selective_sync_type
 
       # Deprecated: remove in API v5. We use selective_sync_type instead now.
-      expose :namespaces, using: ::API::Entities::NamespaceBasic
+      expose :namespaces, using: ::API::Entities::NamespaceBasic, documentation: {
+        type: 'API::Entities::NamespaceBasic',
+        is_array: true,
+        desc: 'Namespaces selected for selective synchronization. Deprecated. Use `selective_sync_type` instead.'
+      }
 
       expose :updated_at
 
@@ -64,11 +81,11 @@ module API
       #
       # We don't yet cached the state of the shard information in the database, so if
       # we don't have this information omit from the serialization entirely.
-      expose :storage_shards, using: StorageShardEntity, if: ->(status, _options) do
+      expose :storage_shards, using: StorageShardEntity, documentation: { is_array: true }, if: ->(status, _options) do
         status.storage_shards.present?
       end
 
-      expose :storage_shards_match?, as: :storage_shards_match
+      expose :storage_shards_match?, as: :storage_shards_match, documentation: { type: 'Boolean' }
 
       expose :_links do
         expose :self do |geo_site_status|

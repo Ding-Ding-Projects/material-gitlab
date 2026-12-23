@@ -71,21 +71,44 @@ module Gitlab
             ::License.feature_available?(:custom_roles)
           end
 
+          def extract_admin_roles?
+            Feature.enabled?(:extract_admin_roles_from_member_roles, :instance)
+          end
+          strong_memoize_attr :extract_admin_roles?
+
           def ldap_admin_role_links
-            ::Authz::LdapAdminRoleLink.with_provider(provider).preload_admin_role
+            links = ::Authz::LdapAdminRoleLink.with_provider(provider)
+
+            extract_admin_roles? ? links.preload_authz_admin_role : links.preload_admin_role
           end
           strong_memoize_attr :ldap_admin_role_links
 
           def select_and_preload_user_member_roles
-            ::Users::UserMemberRole.with_identity_provider(provider).preload_user
+            if extract_admin_roles?
+              ::Authz::UserAdminRole.with_identity_provider(provider).preload_user
+            else
+              ::Users::UserMemberRole.with_identity_provider(provider).preload_user
+            end
           end
 
           def compute_admin_roles!(computed_admin_roles, admin_role_link)
+            admin_role = extract_admin_roles? ? admin_role_link.admin_role : admin_role_link.member_role
+
+            # Only possible before the admin_roles backfill. Its users lose the role until the copy exists.
+            unless admin_role
+              logger.warn(
+                message: 'Skipping LDAP admin role link without an admin role',
+                provider: provider,
+                ldap_admin_role_link_id: admin_role_link.id
+              )
+              return
+            end
+
             ldap_users = get_member_dns(admin_role_link)
 
             ldap_users.each do |user_dn|
               # if the user_dn doesn't already exist in computed_admin_roles, only then add
-              computed_admin_roles[user_dn] = admin_role_link.member_role unless computed_admin_roles.has_key?(user_dn)
+              computed_admin_roles[user_dn] = admin_role unless computed_admin_roles.has_key?(user_dn)
             end
 
             logger.debug(message: 'Computed admin roles', provider: provider)
@@ -124,7 +147,7 @@ module Gitlab
                 computed_admin_roles.delete(user_dn)
 
                 # Don't do anything if the user already has the desired admin role
-                next if user_member_role.member_role_id == desired_admin_role.id
+                next if assigned_role_id(user_member_role) == desired_admin_role.id
 
                 assign_or_update_admin_role(user, desired_admin_role)
               else
@@ -163,12 +186,16 @@ module Gitlab
             end
           end
 
+          def assigned_role_id(assignment)
+            extract_admin_roles? ? assignment.admin_role_id : assignment.member_role_id
+          end
+
           def assign_or_update_admin_role(user, admin_role)
-            record = ::Users::UserMemberRole.create_or_update(
-              user: user,
-              member_role: admin_role,
-              ldap: true
-            )
+            record = if extract_admin_roles?
+                       ::Authz::UserAdminRole.create_or_update(user: user, admin_role: admin_role, ldap: true)
+                     else
+                       ::Users::UserMemberRole.create_or_update(user: user, member_role: admin_role, ldap: true)
+                     end
 
             if record.valid?
               logger.debug(

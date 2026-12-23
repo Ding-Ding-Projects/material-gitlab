@@ -4,8 +4,8 @@
 # eslint-disable-next-line @graphql-eslint/require-selections
 fragment MergeRequestApprovalFragment on MergeRequest {
   approved
-  approvalsRequired
-  approvalsLeft
+  approvalsRequired: groupedApprovalsRequired
+  approvalsLeft: groupedApprovalsLeft
   approvedBy {
     nodes {
       id

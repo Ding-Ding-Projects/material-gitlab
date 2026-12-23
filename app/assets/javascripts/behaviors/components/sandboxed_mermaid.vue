@@ -1,6 +1,9 @@
 <script>
 import {
   getSandboxFrameSrc,
+  getIframeHeightFromMessage,
+  getNaturalWidthFromMessage,
+  openLinkFromMessage,
   BUFFER_IFRAME_HEIGHT,
   SANDBOX_ATTRIBUTES,
 } from '../markdown/render_sandboxed_mermaid';
@@ -18,7 +21,17 @@ export default {
   data() {
     return {
       iframeHeight: BUFFER_IFRAME_HEIGHT,
+      naturalWidth: null,
     };
+  },
+
+  computed: {
+    iframeStyle() {
+      // `--mermaid-natural-width` is read in framework/typography.scss
+      return this.naturalWidth === null
+        ? null
+        : { '--mermaid-natural-width': `${this.naturalWidth}px` };
+    },
   },
 
   watch: {
@@ -31,7 +44,7 @@ export default {
     window.addEventListener('message', this.onPostMessage, false);
   },
 
-  destroyed() {
+  unmounted() {
     window.removeEventListener('message', this.onPostMessage);
   },
 
@@ -39,9 +52,21 @@ export default {
     onPostMessage(event) {
       const container = this.$refs.diagramContainer;
 
-      if (event.source === container?.contentWindow) {
-        this.iframeHeight = Number(event.data.h) + BUFFER_IFRAME_HEIGHT;
+      if (event.origin !== 'null' || event.source !== container?.contentWindow) {
+        return;
       }
+
+      if (openLinkFromMessage(event.data)) {
+        return;
+      }
+
+      const height = getIframeHeightFromMessage(event.data);
+      if (height === null) {
+        return;
+      }
+
+      this.iframeHeight = height;
+      this.naturalWidth = getNaturalWidthFromMessage(event.data);
     },
 
     updateDiagram() {
@@ -50,9 +75,6 @@ export default {
       // Potential risk associated with '*' discussed in below thread
       // https://gitlab.com/gitlab-org/gitlab/-/merge_requests/74414#note_735183398
       container.contentWindow?.postMessage({ source: this.source, proxiedUrls: null }, '*');
-      container.addEventListener('load', () => {
-        container.contentWindow?.postMessage({ source: this.source, proxiedUrls: null }, '*');
-      });
     },
   },
 
@@ -69,6 +91,8 @@ export default {
     scrolling="no"
     width="100%"
     :height="iframeHeight"
+    :style="iframeStyle"
+    @load="updateDiagram"
   >
   </iframe>
 </template>

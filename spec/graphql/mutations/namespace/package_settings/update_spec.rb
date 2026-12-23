@@ -43,6 +43,8 @@ RSpec.describe Mutations::Namespace::PackageSettings::Update, feature_category: 
           rubygems_package_requests_forwarding: nil,
           lock_rubygems_package_requests_forwarding: false,
           nuget_symbol_server_enabled: false,
+          rubygems_duplicates_allowed: false,
+          rubygems_duplicate_exception_regex: 'foo',
           terraform_module_duplicates_allowed: false,
           terraform_module_duplicate_exception_regex: 'foo'
         }, to: {
@@ -61,6 +63,8 @@ RSpec.describe Mutations::Namespace::PackageSettings::Update, feature_category: 
           rubygems_package_requests_forwarding: true,
           lock_rubygems_package_requests_forwarding: true,
           nuget_symbol_server_enabled: true,
+          rubygems_duplicates_allowed: true,
+          rubygems_duplicate_exception_regex: 'bar',
           terraform_module_duplicates_allowed: true,
           terraform_module_duplicate_exception_regex: 'bar'
         }
@@ -112,6 +116,8 @@ RSpec.describe Mutations::Namespace::PackageSettings::Update, feature_category: 
           rubygems_package_requests_forwarding: true,
           lock_rubygems_package_requests_forwarding: true,
           nuget_symbol_server_enabled: true,
+          rubygems_duplicates_allowed: true,
+          rubygems_duplicate_exception_regex: 'bar',
           terraform_module_duplicates_allowed: true,
           terraform_module_duplicate_exception_regex: 'bar'
         }

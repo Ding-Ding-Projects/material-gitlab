@@ -15,7 +15,7 @@ module EE
 
         scoped_label_wildcards, label_names = extract_scoped_label_wildcards(label_names)
 
-        find_wildcard_label_ids(scoped_label_wildcards) + super(label_names)
+        find_wildcard_label_ids(scoped_label_wildcards) + super
       end
 
       def extract_scoped_label_wildcards(label_names)

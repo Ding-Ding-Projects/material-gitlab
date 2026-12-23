@@ -27,7 +27,7 @@ RSpec.describe Repositories::GitHttpController, feature_category: :source_code_m
     end
   end
 
-  context 'git audit streaming event' do
+  context 'with git audit streaming event' do
     it_behaves_like 'sends git audit streaming event' do
       subject do
         post :git_upload_pack, params: { repository_path: "#{project.full_path}.git" }
@@ -35,7 +35,7 @@ RSpec.describe Repositories::GitHttpController, feature_category: :source_code_m
     end
   end
 
-  context 'group IP restriction' do
+  context 'with group IP restriction' do
     let_it_be(:group) { create(:group, :public) }
     let_it_be(:project) { create(:project, :public, :small_repo, group: group) }
 
@@ -202,7 +202,7 @@ RSpec.describe Repositories::GitHttpController, feature_category: :source_code_m
     end
   end
 
-  context 'track Geo secondary git operations' do
+  context 'when tracking Geo secondary git operations' do
     include_context 'with public deploy keys and Geo proxied request'
 
     let(:geo_node_id) { ::Gitlab::Geo.current_node.id + 1 }
@@ -216,7 +216,7 @@ RSpec.describe Repositories::GitHttpController, feature_category: :source_code_m
       allow_deploy_key_to_push_to_project
     end
 
-    context 'GET #git_upload_pack' do
+    context 'for GET #git_upload_pack' do
       subject do
         get :info_refs,
           params: { repository_path: repository_path, service: 'git-upload-pack', geo_node_id: geo_node_id }
@@ -225,7 +225,7 @@ RSpec.describe Repositories::GitHttpController, feature_category: :source_code_m
       it_behaves_like 'tracks Git operation from a Geo secondary'
     end
 
-    context 'POST #git_upload_pack' do
+    context 'for POST #git_upload_pack' do
       subject do
         post :git_upload_pack, params: { repository_path: repository_path, geo_node_id: geo_node_id }
       end
@@ -233,7 +233,7 @@ RSpec.describe Repositories::GitHttpController, feature_category: :source_code_m
       it_behaves_like 'tracks Git operation from a Geo secondary'
     end
 
-    context 'GET #git_receive_pack' do
+    context 'for GET #git_receive_pack' do
       subject do
         get :git_receive_pack, params: { repository_path: repository_path, geo_node_id: geo_node_id }
       end
@@ -241,7 +241,7 @@ RSpec.describe Repositories::GitHttpController, feature_category: :source_code_m
       it_behaves_like 'tracks Git operation from a Geo secondary'
     end
 
-    context 'POST #git_receive_pack' do
+    context 'for POST #git_receive_pack' do
       subject { post_git_receive_pack }
 
       it_behaves_like 'tracks Git operation from a Geo secondary'
@@ -278,7 +278,7 @@ RSpec.describe Repositories::GitHttpController, feature_category: :source_code_m
     end
   end
 
-  context 'GET #git_upload_pack' do
+  context 'for GET #git_upload_pack' do
     subject do
       get :info_refs, params: { repository_path: repository_path, service: 'git-upload-pack' }
     end
@@ -286,7 +286,7 @@ RSpec.describe Repositories::GitHttpController, feature_category: :source_code_m
     it_behaves_like 'a request without write access needed'
   end
 
-  context 'POST #git_upload_pack' do
+  context 'for POST #git_upload_pack' do
     subject do
       post :git_upload_pack, params: { repository_path: repository_path }
     end
@@ -294,7 +294,7 @@ RSpec.describe Repositories::GitHttpController, feature_category: :source_code_m
     it_behaves_like 'a request without write access needed'
   end
 
-  context 'GET #git_receive_pack' do
+  context 'for GET #git_receive_pack' do
     subject do
       get :git_receive_pack, params: { repository_path: repository_path }
     end
@@ -302,7 +302,7 @@ RSpec.describe Repositories::GitHttpController, feature_category: :source_code_m
     it_behaves_like 'a request with write access needed'
   end
 
-  context 'POST #git_receive_pack' do
+  context 'for POST #git_receive_pack' do
     subject do
       post :git_receive_pack, params: { repository_path: repository_path }
     end

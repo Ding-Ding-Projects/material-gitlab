@@ -7,22 +7,22 @@ RSpec.describe ActivityPub::UserEntity, feature_category: :user_profile do
   let(:entity) { described_class.new(user) }
 
   context 'as json' do
-    subject { entity.as_json }
+    subject(:json) { entity.as_json }
 
     it 'has releases page as id' do
-      expect(subject[:id]).to match(%r{/alice$})
+      expect(json[:id]).to match(%r{/alice$})
     end
 
     it 'is a Person actor' do
-      expect(subject[:type]).to eq 'Person'
+      expect(json[:type]).to eq 'Person'
     end
 
     it 'provides project name' do
-      expect(subject[:name]).to eq 'Alice'
+      expect(json[:name]).to eq 'Alice'
     end
 
     it 'provides an url for web content' do
-      expect(subject[:url]).to match(%r{/alice$})
+      expect(json[:url]).to match(%r{/alice$})
     end
   end
 end

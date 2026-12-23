@@ -23,7 +23,7 @@ RSpec.describe Groups::Crm::ContactsController, feature_category: :team_planning
   end
 
   shared_examples 'ok response with index template if authorized' do
-    context 'private group' do
+    context 'for a private group' do
       let(:group) { create(:group, :private) }
 
       context 'with authorized user' do
@@ -67,7 +67,7 @@ RSpec.describe Groups::Crm::ContactsController, feature_category: :team_planning
       end
     end
 
-    context 'public group' do
+    context 'for a public group' do
       let(:group) { create(:group, :public) }
 
       context 'with anonymous user' do

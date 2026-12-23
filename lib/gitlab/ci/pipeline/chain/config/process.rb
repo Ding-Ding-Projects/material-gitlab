@@ -17,10 +17,14 @@ module Gitlab
               end
 
               add_warnings_to_pipeline(result.warnings)
+              @command.yaml_processor_result = result
 
-              if result.valid?
-                @command.yaml_processor_result = result
-              else
+              if empty_because_includes_filtered?(result)
+                # include:rules: removed every include, leaving no jobs. That is a
+                # filtering outcome, not a config error, so we must not persist a
+                # failed pipeline for it.
+                error(::Ci::Pipeline.rules_failure_message, failure_reason: :filtered_by_rules)
+              elsif !result.valid?
                 error(result.errors.first, failure_reason: :config_error)
               end
 
@@ -32,8 +36,15 @@ module Gitlab
                 sha: @pipeline.sha
               )
 
-              error("Undefined error (#{Labkit::Correlation::CorrelationId.current_id})",
-                failure_reason: :config_error)
+              correlation_id = Labkit::Correlation::CorrelationId.current_id
+
+              if ::Gitlab::Git.transient_error?(ex)
+                error('Could not read the CI/CD configuration from the repository because Gitaly was ' \
+                  "unavailable, overloaded, or timed out. Try again. (#{correlation_id})",
+                  failure_reason: :gitaly_unavailable)
+              else
+                error("Undefined error (#{correlation_id})", failure_reason: :config_error)
+              end
             end
 
             def break?
@@ -41,6 +52,10 @@ module Gitlab
             end
 
             private
+
+            def empty_because_includes_filtered?(result)
+              result.only_no_visible_jobs_error? && result.any_includes_fully_filtered_by_rules?
+            end
 
             def yaml_processor_opts
               {

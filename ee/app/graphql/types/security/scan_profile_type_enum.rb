@@ -6,7 +6,7 @@ module Types
       graphql_name 'SecurityScanProfileType'
       description 'Scan profile type'
 
-      Enums::Security.scan_profile_types.each_key do |name|
+      Enums::Security.scan_profile_types.except(:business_logic, :skillguard).each_key do |name|
         value(
           name.to_s.upcase,
           value: name.to_s,
@@ -14,7 +14,7 @@ module Types
         )
       end
 
-      Enums::Security.post_processing_scan_profile_types.each_key do |name|
+      Enums::Security.remediation_scan_profile_types.except(:triage_and_remediation).each_key do |name|
         value(
           name.to_s.upcase,
           value: name.to_s,
@@ -22,6 +22,24 @@ module Types
           experiment: { milestone: '19.2' }
         )
       end
+
+      value 'TRIAGE_AND_REMEDIATION',
+        value: 'triage_and_remediation',
+        description: 'Triage and remediation.',
+        experiment: { milestone: '19.4' }
+
+      value 'BUSINESS_LOGIC',
+        value: 'business_logic',
+        description: 'Business logic. Available only when the Experiment and beta features setting ' \
+          'and the `bl_security_analyzer` feature flag are enabled for the top-level group. ' \
+          'On GitLab Self-Managed and GitLab Dedicated, the instance-level setting ' \
+          'applies instead of the group setting. ' \
+          'Otherwise, scan profiles are hidden and cannot be created or updated.'
+
+      value 'SKILL_ANALYZER',
+        value: 'skillguard',
+        description: 'Skill Analyzer.',
+        experiment: { milestone: '19.6' }
     end
   end
 end

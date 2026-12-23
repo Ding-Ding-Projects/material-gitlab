@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: タイムアウトの設定、機密情報の保護、タグと変数による動作の制御、およびGitLab Runnerのアーティファクトとキャッシュの設定を行います。
 title: Runnerの設定
 ---
@@ -25,13 +25,13 @@ Runnerの最大タイムアウトを設定するには、REST APIエンドポイ
 
 ### インスタンスRunnerの場合 {#for-an-instance-runner}
 
-前提要件: 
+前提条件: 
 
 - 管理者である必要があります。
 
 GitLab Self-ManagedのインスタンスRunnerのジョブタイムアウトは、オーバーライドできます。
 
-GitLab.comでは、GitLabでホストされるインスタンスRunnerのジョブタイムアウトをオーバーライドできません。代わりに、[プロジェクトで定義されたタイムアウト](../pipelines/settings.md#set-a-limit-for-how-long-jobs-can-run)を使用する必要があります。
+GitLab.comでは、GitLabホストインスタンスRunnerのジョブタイムアウトをオーバーライドできません。代わりに、[プロジェクトで定義されたタイムアウト](../pipelines/settings.md#set-a-limit-for-how-long-jobs-can-run)を使用する必要があります。
 
 ジョブの最大タイムアウトを設定するには、次の手順に従います:
 
@@ -43,7 +43,7 @@ GitLab.comでは、GitLabでホストされるインスタンスRunnerのジョ�
 
 ### グループRunnerの場合 {#for-a-group-runner}
 
-前提要件: 
+前提条件: 
 
 - グループのオーナーロールが必要です。
 
@@ -57,7 +57,7 @@ GitLab.comでは、GitLabでホストされるインスタンスRunnerのジョ�
 
 ### プロジェクトRunnerの場合 {#for-a-project-runner}
 
-前提要件: 
+前提条件: 
 
 - プロジェクトのオーナーロールが必要です。
 
@@ -238,7 +238,7 @@ Runner設定認証トークンをリセットするために、[Runners API](../
 
 Runner認証トークンをローテーションする間隔を指定できます。Runner認証トークンを定期的にローテーションすることで、不正なトークンを介してGitLabインスタンスに不正アクセスされるリスクを最小限に抑えることができます。
 
-前提要件: 
+前提条件: 
 
 - Runnerは、[GitLab Runner 15.3以降](https://docs.gitlab.com/runner/#gitlab-runner-versions)を使用する必要があります。
 - 管理者である必要があります。
@@ -261,7 +261,7 @@ Runnerが機密情報を公開しないようにするには、[保護ブラン�
 
 ### インスタンスRunnerの場合 {#for-an-instance-runner-1}
 
-前提要件: 
+前提条件: 
 
 - 管理者である必要があります。
 
@@ -273,7 +273,7 @@ Runnerが機密情報を公開しないようにするには、[保護ブラン�
 
 ### グループRunnerの場合 {#for-a-group-runner-1}
 
-前提要件: 
+前提条件: 
 
 - グループのオーナーロールが必要です。
 
@@ -285,7 +285,7 @@ Runnerが機密情報を公開しないようにするには、[保護ブラン�
 
 ### プロジェクトRunnerの場合 {#for-a-project-runner-1}
 
-前提要件: 
+前提条件: 
 
 - プロジェクトのオーナーロールが必要です。
 
@@ -304,7 +304,7 @@ GitLab CI/CDタグはGitタグとは異なります。GitLab CI/CDタグはRunne
 
 ### インスタンスRunnerの場合 {#for-an-instance-runner-2}
 
-前提要件: 
+前提条件: 
 
 - 管理者である必要があります。
 
@@ -320,7 +320,7 @@ GitLab CI/CDタグはGitタグとは異なります。GitLab CI/CDタグはRunne
 
 ### グループRunnerの場合 {#for-a-group-runner-2}
 
-前提要件: 
+前提条件: 
 
 - グループのオーナーロールが必要です。
 
@@ -336,7 +336,7 @@ GitLab CI/CDタグはGitタグとは異なります。GitLab CI/CDタグはRunne
 
 ### プロジェクトRunnerの場合 {#for-a-project-runner-2}
 
-前提要件: 
+前提条件: 
 
 - プロジェクトのオーナーロールが必要です。
 

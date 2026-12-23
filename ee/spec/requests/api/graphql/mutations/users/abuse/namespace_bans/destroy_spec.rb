@@ -61,6 +61,32 @@ RSpec.describe 'Removing a namespace ban', feature_category: :user_profile do
     let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
   end
 
+  context 'when a granular token with the delete_namespace_ban permission removes the ban' do
+    let(:pat) do
+      create(:granular_pat,
+        user: user,
+        boundary: ::Authz::Boundary.for(namespace),
+        permissions: ::Authz::PermissionGroups::Assignable.preferred_for_permission(:delete_namespace_ban).name)
+    end
+
+    it 'returns the removed ban', :aggregate_failures do
+      post_graphql_mutation(
+        graphql_mutation(
+          :namespace_ban_destroy,
+          { id: GitlabSchema.id_from_object(namespace_ban).to_s },
+          'errors namespaceBan { id }'
+        ),
+        token: { personal_access_token: pat }
+      )
+
+      expect_graphql_errors_to_be_empty
+      expect(mutation_response).to eq(
+        'errors' => [],
+        'namespaceBan' => { 'id' => GitlabSchema.id_from_object(namespace_ban).to_s }
+      )
+    end
+  end
+
   context 'when resource is not accessible to the user' do
     before_all do
       namespace.add_maintainer(user)

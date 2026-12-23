@@ -6,11 +6,30 @@ RSpec.describe Gitlab::Geo, :geo, :request_store, feature_category: :geo_replica
   using RSpec::Parameterized::TableSyntax
   include ::EE::GeoHelpers
 
-  # freeze: true catches accidental mutation causing state leakage across tests.
   # primary_node uses with_refind instead because tests below intentionally
   # mutate verification_max_capacity. See https://gitlab.com/gitlab-org/gitlab/-/issues/590041
   let_it_be_with_refind(:primary_node) { create(:geo_node, :primary) }
-  let_it_be(:secondary_node, freeze: true) { create(:geo_node) }
+  let_it_be(:secondary_node) { create(:geo_node) }
+  let_it_be(:organization) { create(:organization) }
+  let_it_be(:namespace) { create(:namespace, organization: organization) }
+  let_it_be(:project) { create(:project, namespace: namespace, organization: organization) }
+
+  let_it_be(:other_organization) { create(:organization) }
+  let_it_be(:other_namespace) { create(:namespace, organization: other_organization) }
+  let_it_be(:other_project) do
+    create(:project, namespace: other_namespace, organization: other_organization)
+  end
+
+  shared_context 'with an org migration target node syncing the organization' do
+    before do
+      allow(secondary_node).to receive_messages(
+        selective_sync_by_organizations?: true,
+        organizations: [organization]
+      )
+
+      stub_org_migration_target_cell(secondary_node)
+    end
+  end
 
   shared_examples 'a Geo cached value' do |method, key, expected_l1_expiry: 1.minute, expected_l2_expiry: 2.minutes|
     it 'includes GitLab version and Rails.version in the cache key' do
@@ -34,6 +53,26 @@ RSpec.describe Gitlab::Geo, :geo, :request_store, feature_category: :geo_replica
       expect(GeoNode).to receive(:current_node).and_return(primary_node)
 
       expect(described_class.current_node).to eq(primary_node)
+    end
+
+    it 'memoizes the value within the expiry', :freeze_time do
+      expect(GeoNode).to receive(:current_node).once.and_return(primary_node)
+
+      described_class.current_node
+
+      travel(described_class::NODE_MEMOIZATION_EXPIRY - 1.second)
+
+      described_class.current_node
+    end
+
+    it 'reloads the value after the expiry', :freeze_time do
+      expect(GeoNode).to receive(:current_node).and_return(primary_node, secondary_node)
+
+      expect(described_class.current_node).to eq(primary_node)
+
+      travel(described_class::NODE_MEMOIZATION_EXPIRY + 1.second)
+
+      expect(described_class.current_node).to eq(secondary_node)
     end
   end
 
@@ -74,13 +113,27 @@ RSpec.describe Gitlab::Geo, :geo, :request_store, feature_category: :geo_replica
   end
 
   describe '.secondary_nodes' do
+    before do
+      described_class.clear_memoization(:secondary_nodes)
+    end
+
     it 'returns a list of Geo secondary nodes' do
       expect(described_class.secondary_nodes).to match_array(secondary_node)
+    end
+
+    it 'reloads the value after the expiry', :freeze_time do
+      expect(GeoNode).to receive(:secondary_nodes).and_return([secondary_node], [])
+
+      expect(described_class.secondary_nodes).to eq([secondary_node])
+
+      travel(described_class::NODE_MEMOIZATION_EXPIRY + 1.second)
+
+      expect(described_class.secondary_nodes).to eq([])
     end
   end
 
   describe '.secondary_node?' do
-    let_it_be(:another_secondary_node, freeze: true) { create(:geo_node) }
+    let_it_be(:another_secondary_node) { create(:geo_node) }
 
     before do
       described_class.clear_memoization(:secondary_nodes)
@@ -132,11 +185,13 @@ RSpec.describe Gitlab::Geo, :geo, :request_store, feature_category: :geo_replica
 
   describe '.proxy_extra_data' do
     before do
-      expect(described_class).to receive(:uncached_proxy_extra_data).and_return('proxy extra data')
+      allow(described_class).to receive(:uncached_proxy_extra_data).and_return('proxy extra data')
     end
 
-    it 'caches the result of .uncached_proxy_extra_data' do
+    it 'caches the result of .uncached_proxy_extra_data', :aggregate_failures do
       expect(described_class.proxy_extra_data).to be('proxy extra data')
+      expect(described_class.proxy_extra_data).to eq('proxy extra data')
+      expect(described_class).to have_received(:uncached_proxy_extra_data).once
     end
 
     it_behaves_like 'a Geo cached value',
@@ -180,7 +235,7 @@ RSpec.describe Gitlab::Geo, :geo, :request_store, feature_category: :geo_replica
       with_them do
         before do
           expect_next_instance_of(Gitlab::Geo::SignedData) do |instance|
-            expect(instance).to receive(:sign_and_encode_data).and_raise(error)
+            allow(instance).to receive(:sign_and_encode_data).and_raise(error)
           end
         end
 
@@ -275,7 +330,7 @@ RSpec.describe Gitlab::Geo, :geo, :request_store, feature_category: :geo_replica
 
       context 'when current node is an org migration target' do
         before do
-          stub_org_migration_target_cell
+          stub_org_migration_target_cell(secondary_node)
         end
 
         it { is_expected.to be_falsey }
@@ -311,10 +366,8 @@ RSpec.describe Gitlab::Geo, :geo, :request_store, feature_category: :geo_replica
       end
 
       context 'when Geo is enabled and current node exists' do
-        let(:org_migration_target_node) { create(:geo_node) }
-
         before do
-          stub_current_geo_node(org_migration_target_node)
+          stub_current_geo_node(secondary_node)
         end
 
         it 'returns true' do
@@ -373,7 +426,7 @@ RSpec.describe Gitlab::Geo, :geo, :request_store, feature_category: :geo_replica
 
     context 'when Geo is enabled and current node is an org migration target' do
       before do
-        stub_org_migration_target_cell
+        stub_org_migration_target_cell(secondary_node)
       end
 
       it 'returns true' do
@@ -420,8 +473,6 @@ RSpec.describe Gitlab::Geo, :geo, :request_store, feature_category: :geo_replica
   end
 
   describe '.replica_org?' do
-    let_it_be(:organization, freeze: true) { create(:organization) }
-
     context 'when Geo is disabled' do
       before do
         allow(described_class).to receive(:enabled?).and_return(false)
@@ -453,10 +504,8 @@ RSpec.describe Gitlab::Geo, :geo, :request_store, feature_category: :geo_replica
     end
 
     context 'when current node is an org migration target' do
-      let(:org_migration_target_node) { create(:geo_node) }
-
       before do
-        stub_org_migration_target_cell(org_migration_target_node)
+        stub_org_migration_target_cell(secondary_node)
       end
 
       context 'when organization is nil' do
@@ -466,23 +515,26 @@ RSpec.describe Gitlab::Geo, :geo, :request_store, feature_category: :geo_replica
       end
 
       context 'when selective sync by organizations is configured' do
-        before do
-          org_migration_target_node.update!(selective_sync_type: 'organizations')
-        end
+        include_context 'with an org migration target node syncing the organization'
 
         context 'when organization is in selective sync' do
-          before do
-            org_migration_target_node.organizations << organization
+          it 'returns true' do
+            expect(described_class.replica_org?(organization)).to be_truthy
           end
 
-          it 'returns true' do
+          it 'returns true with real selective_sync_type and organizations, not stubs' do
+            node = create(:geo_node)
+            node.update!(selective_sync_type: 'organizations')
+            node.organizations << organization
+            stub_org_migration_target_cell(node)
+
             expect(described_class.replica_org?(organization)).to be_truthy
           end
         end
 
         context 'when organization is not in selective sync' do
           it 'returns false' do
-            expect(described_class.replica_org?(organization)).to be_falsey
+            expect(described_class.replica_org?(other_organization)).to be_falsey
           end
         end
       end
@@ -496,7 +548,7 @@ RSpec.describe Gitlab::Geo, :geo, :request_store, feature_category: :geo_replica
 
     context 'when current node is an org migration target without selective sync configured' do
       before do
-        stub_org_migration_target_cell
+        stub_org_migration_target_cell(secondary_node)
       end
 
       it 'returns false' do
@@ -506,9 +558,6 @@ RSpec.describe Gitlab::Geo, :geo, :request_store, feature_category: :geo_replica
   end
 
   describe '.replica_namespace?' do
-    let_it_be(:organization, freeze: true) { create(:organization) }
-    let_it_be(:namespace, freeze: true) { create(:namespace, organization: organization) }
-
     context 'when namespace is nil' do
       it 'raises ArgumentError' do
         expect { described_class.replica_namespace?(nil) }.to raise_error(ArgumentError, /Namespace cannot be nil/)
@@ -526,30 +575,19 @@ RSpec.describe Gitlab::Geo, :geo, :request_store, feature_category: :geo_replica
     end
 
     context 'when current node is an org migration target' do
-      let(:org_migration_target_node) { create(:geo_node) }
-
-      before do
-        stub_org_migration_target_cell(org_migration_target_node)
-        org_migration_target_node.update!(selective_sync_type: 'organizations')
-        org_migration_target_node.organizations << organization
-      end
+      include_context 'with an org migration target node syncing the organization'
 
       it 'returns true for namespace in synced organization' do
         expect(described_class.replica_namespace?(namespace)).to be_truthy
       end
 
       it 'returns false for namespace not in synced organization' do
-        other_namespace = create(:namespace)
-
         expect(described_class.replica_namespace?(other_namespace)).to be_falsey
       end
     end
   end
 
   describe '.replica_project?' do
-    let_it_be(:organization, freeze: true) { create(:organization) }
-    let_it_be(:project, freeze: true) { create(:project, organization: organization) }
-
     context 'when project is nil' do
       it 'raises ArgumentError' do
         expect { described_class.replica_project?(nil) }.to raise_error(ArgumentError, /Project cannot be nil/)
@@ -567,29 +605,19 @@ RSpec.describe Gitlab::Geo, :geo, :request_store, feature_category: :geo_replica
     end
 
     context 'when current node is an org migration target' do
-      let(:org_migration_target_node) { create(:geo_node) }
-
-      before do
-        stub_org_migration_target_cell(org_migration_target_node)
-        org_migration_target_node.update!(selective_sync_type: 'organizations')
-        org_migration_target_node.organizations << organization
-      end
+      include_context 'with an org migration target node syncing the organization'
 
       it 'returns true for project in synced organization' do
         expect(described_class.replica_project?(project)).to be_truthy
       end
 
       it 'returns false for project not in synced organization' do
-        other_project = create(:project)
-
         expect(described_class.replica_project?(other_project)).to be_falsey
       end
     end
   end
 
   describe '.replica_organization_id?' do
-    let_it_be(:organization, freeze: true) { create(:organization) }
-
     context 'when organization_id is nil' do
       it 'raises ArgumentError' do
         expect { described_class.replica_organization_id?(nil) }.to raise_error(ArgumentError)
@@ -607,28 +635,20 @@ RSpec.describe Gitlab::Geo, :geo, :request_store, feature_category: :geo_replica
     end
 
     context 'when current node is an org migration target' do
-      let(:org_migration_target_node) { create(:geo_node) }
-
-      before do
-        stub_org_migration_target_cell(org_migration_target_node)
-        org_migration_target_node.update!(selective_sync_type: 'organizations')
-        org_migration_target_node.organizations << organization
-      end
+      include_context 'with an org migration target node syncing the organization'
 
       it 'returns true for organization in selective sync' do
         expect(described_class.replica_organization_id?(organization.id)).to be_truthy
       end
 
       it 'returns false for organization not in selective sync' do
-        other_organization = create(:organization)
-
         expect(described_class.replica_organization_id?(other_organization.id)).to be_falsey
       end
     end
 
     context 'when current node is an org migration target without selective sync configured' do
       before do
-        stub_org_migration_target_cell
+        stub_org_migration_target_cell(secondary_node)
       end
 
       it 'returns false' do
@@ -638,9 +658,6 @@ RSpec.describe Gitlab::Geo, :geo, :request_store, feature_category: :geo_replica
   end
 
   describe '.replica_namespace_id?' do
-    let_it_be(:organization, freeze: true) { create(:organization) }
-    let_it_be(:namespace, freeze: true) { create(:namespace, organization: organization) }
-
     context 'when namespace_id is nil' do
       it 'raises ArgumentError' do
         expect { described_class.replica_namespace_id?(nil) }.to raise_error(ArgumentError)
@@ -658,28 +675,20 @@ RSpec.describe Gitlab::Geo, :geo, :request_store, feature_category: :geo_replica
     end
 
     context 'when current node is an org migration target' do
-      let(:org_migration_target_node) { create(:geo_node) }
-
-      before do
-        stub_org_migration_target_cell(org_migration_target_node)
-        org_migration_target_node.update!(selective_sync_type: 'organizations')
-        org_migration_target_node.organizations << organization
-      end
+      include_context 'with an org migration target node syncing the organization'
 
       it 'returns true for namespace in synced organization' do
         expect(described_class.replica_namespace_id?(namespace.id)).to be_truthy
       end
 
       it 'returns false for namespace not in synced organization' do
-        other_namespace = create(:namespace)
-
         expect(described_class.replica_namespace_id?(other_namespace.id)).to be_falsey
       end
     end
 
     context 'when current node is an org migration target without selective sync configured' do
       before do
-        stub_org_migration_target_cell
+        stub_org_migration_target_cell(secondary_node)
       end
 
       it 'returns false' do
@@ -689,9 +698,6 @@ RSpec.describe Gitlab::Geo, :geo, :request_store, feature_category: :geo_replica
   end
 
   describe '.replica_project_id?' do
-    let_it_be(:organization, freeze: true) { create(:organization) }
-    let_it_be(:project, freeze: true) { create(:project, organization: organization) }
-
     context 'when project_id is nil' do
       it 'raises ArgumentError' do
         expect { described_class.replica_project_id?(nil) }.to raise_error(ArgumentError)
@@ -709,28 +715,20 @@ RSpec.describe Gitlab::Geo, :geo, :request_store, feature_category: :geo_replica
     end
 
     context 'when current node is an org migration target' do
-      let(:org_migration_target_node) { create(:geo_node) }
-
-      before do
-        stub_org_migration_target_cell(org_migration_target_node)
-        org_migration_target_node.update!(selective_sync_type: 'organizations')
-        org_migration_target_node.organizations << organization
-      end
+      include_context 'with an org migration target node syncing the organization'
 
       it 'returns true for project in synced organization' do
         expect(described_class.replica_project_id?(project.id)).to be_truthy
       end
 
       it 'returns false for project not in synced organization' do
-        other_project = create(:project)
-
         expect(described_class.replica_project_id?(other_project.id)).to be_falsey
       end
     end
 
     context 'when current node is an org migration target without selective sync configured' do
       before do
-        stub_org_migration_target_cell
+        stub_org_migration_target_cell(secondary_node)
       end
 
       it 'returns false' do
@@ -740,10 +738,6 @@ RSpec.describe Gitlab::Geo, :geo, :request_store, feature_category: :geo_replica
   end
 
   describe '.replica_sharding_object?' do
-    let_it_be(:organization, freeze: true) { create(:organization) }
-    let_it_be(:namespace, freeze: true) { create(:namespace, organization: organization) }
-    let_it_be(:project, freeze: true) { create(:project, organization: organization) }
-
     context 'when current node is a secondary' do
       before do
         stub_current_geo_node(secondary_node)
@@ -796,8 +790,6 @@ RSpec.describe Gitlab::Geo, :geo, :request_store, feature_category: :geo_replica
   end
 
   describe '.skip_writes_if_replica' do
-    let(:project) { build_stubbed(:project) }
-
     context 'when the sharding object is a replica' do
       before do
         allow(described_class).to receive(:replica_sharding_object?).with(project).and_return(true)
@@ -963,7 +955,7 @@ RSpec.describe Gitlab::Geo, :geo, :request_store, feature_category: :geo_replica
 
       context 'when the secondary node has unified URL' do
         before do
-          stub_current_geo_node(create(:geo_node, url: primary_node.url))
+          allow(secondary_node).to receive(:url).and_return(primary_node.url)
         end
 
         it 'returns true' do
@@ -993,11 +985,7 @@ RSpec.describe Gitlab::Geo, :geo, :request_store, feature_category: :geo_replica
       described_class.clear_memoization(:proxied_site)
     end
 
-    context 'for a non-proxied request' do
-      it { is_expected.to be_nil }
-    end
-
-    context 'without Geo enabled' do
+    context 'for a non-proxied request without Geo enabled' do
       it { is_expected.to be_nil }
     end
 
@@ -1131,6 +1119,24 @@ RSpec.describe Gitlab::Geo, :geo, :request_store, feature_category: :geo_replica
         expect(described_class.cache_value(key) { nil }).to be_nil
       end
     end
+
+    it 'clears the memoized current_node and secondary_nodes' do
+      described_class.clear_memoization(:current_node)
+      described_class.clear_memoization(:secondary_nodes)
+
+      expect(GeoNode).to receive(:current_node).twice.and_return(primary_node)
+      expect(GeoNode).to receive(:secondary_nodes).twice.and_return([secondary_node])
+
+      2.times do
+        described_class.current_node
+        described_class.secondary_nodes
+      end
+
+      described_class.expire_cache!
+
+      described_class.current_node
+      described_class.secondary_nodes
+    end
   end
 
   describe '.expire_cache_keys!' do
@@ -1144,9 +1150,23 @@ RSpec.describe Gitlab::Geo, :geo, :request_store, feature_category: :geo_replica
 
       described_class.expire_cache_keys!(cache_data.keys)
 
-      cache_data.keys.each do |key|
+      cache_data.each_key do |key|
         expect(described_class.cache_value(key) { nil }).to be_nil
       end
+    end
+  end
+
+  describe '.repository_scope' do
+    it 'strips a leading slash and a .git suffix' do
+      expect(described_class.repository_scope('/group/project.git')).to eq('group/project')
+    end
+
+    it 'accepts a path without a leading slash' do
+      expect(described_class.repository_scope('group/project.git')).to eq('group/project')
+    end
+
+    it 'leaves a path without .git unchanged' do
+      expect(described_class.repository_scope('group/project')).to eq('group/project')
     end
   end
 
@@ -1287,6 +1307,26 @@ RSpec.describe Gitlab::Geo, :geo, :request_store, feature_category: :geo_replica
     end
   end
 
+  describe '.upload_partition_replicator_classes' do
+    it 'returns the upload partition replicator classes' do
+      result = described_class.upload_partition_replicator_classes
+
+      expect(result).to include(Geo::ProjectUploadReplicator, Geo::UserUploadReplicator)
+    end
+
+    it 'does not return the legacy or non-upload replicator classes' do
+      result = described_class.upload_partition_replicator_classes
+
+      expect(result).not_to include(Geo::UploadReplicator, Geo::LfsObjectReplicator)
+    end
+
+    it 'includes partitions whose replication is disabled' do
+      allow(Geo::ProjectUploadReplicator).to receive(:replication_enabled?).and_return(false)
+
+      expect(described_class.upload_partition_replicator_classes).to include(Geo::ProjectUploadReplicator)
+    end
+  end
+
   describe '.repository_replicator_classes' do
     context 'when replication is enabled' do
       before do
@@ -1407,7 +1447,7 @@ RSpec.describe Gitlab::Geo, :geo, :request_store, feature_category: :geo_replica
 
         context 'when force primary checksumming feature flag is disabled' do
           it 'returns the replicator class' do
-            stub_feature_flags(geo_package_file_force_primary_checksumming: true)
+            stub_feature_flags(geo_package_file_force_primary_checksumming: false)
 
             expect(described_class.verification_enabled_replicator_classes).to include(Geo::PackageFileReplicator)
           end
@@ -1421,7 +1461,7 @@ RSpec.describe Gitlab::Geo, :geo, :request_store, feature_category: :geo_replica
 
         context 'when force primary checksumming feature flag is enabled' do
           it 'does not return the replicator class' do
-            stub_feature_flags(geo_package_file_force_primary_checksumming: false)
+            stub_feature_flags(geo_package_file_force_primary_checksumming: true)
 
             expect(described_class.verification_enabled_replicator_classes).not_to include(Geo::PackageFileReplicator)
           end
@@ -1475,13 +1515,29 @@ RSpec.describe Gitlab::Geo, :geo, :request_store, feature_category: :geo_replica
       let(:initial_verification_max_capacity) { 10 }
       let(:updated_verification_max_capacity) { 20 }
 
-      it 'hot-reloads updates to verification_max_capacity' do
+      it 'reflects updates to verification_max_capacity when the node is saved' do
         allow(Gitlab.config.geo).to receive(:node_name).and_return(primary_node.name)
+        described_class.clear_memoization(:current_node)
 
-        # Read the default value - warms the cache
         expect(described_class.verification_concurrency_limit).to eq(initial_verification_max_capacity)
 
         primary_node.update!(verification_max_capacity: updated_verification_max_capacity)
+
+        expect(described_class.verification_concurrency_limit).to eq(updated_verification_max_capacity)
+      end
+
+      it 'reflects updates to verification_max_capacity after the memoization expires', :freeze_time do
+        allow(Gitlab.config.geo).to receive(:node_name).and_return(primary_node.name)
+        described_class.clear_memoization(:current_node)
+
+        expect(described_class.verification_concurrency_limit).to eq(initial_verification_max_capacity)
+
+        # Skips callbacks, so expire_cache! does not run, like a change saved by another process
+        primary_node.update_column(:verification_max_capacity, updated_verification_max_capacity)
+
+        expect(described_class.verification_concurrency_limit).to eq(initial_verification_max_capacity)
+
+        travel(described_class::NODE_MEMOIZATION_EXPIRY + 1.second)
 
         expect(described_class.verification_concurrency_limit).to eq(updated_verification_max_capacity)
       end
@@ -1558,6 +1614,18 @@ RSpec.describe Gitlab::Geo, :geo, :request_store, feature_category: :geo_replica
       stub_feature_flags(geo_postgresql_replication_agnostic: false)
 
       expect(described_class.postgresql_replication_agnostic_enabled?).to be_falsey
+    end
+  end
+
+  describe '.replica_checksum_comparison_enabled?' do
+    it 'returns true when the feature flag is enabled' do
+      expect(described_class.replica_checksum_comparison_enabled?).to be(true)
+    end
+
+    it 'returns false when the feature flag is disabled' do
+      stub_feature_flags(geo_replica_checksum_comparison: false)
+
+      expect(described_class.replica_checksum_comparison_enabled?).to be(false)
     end
   end
 end

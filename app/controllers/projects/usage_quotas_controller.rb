@@ -6,7 +6,7 @@ module Projects
 
     layout "project_settings"
 
-    feature_category :consumables_cost_management
+    feature_category :usage_visibility
     urgency :low
 
     def index

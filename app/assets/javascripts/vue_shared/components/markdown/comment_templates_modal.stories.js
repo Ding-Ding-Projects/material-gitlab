@@ -22,7 +22,7 @@ const MOCK_SAVED_REPLIES = [
 
 export default {
   component: CommentTemplatesModal,
-  title: 'vue_shared/markdown/comment_templates_modal',
+  title: 'vue_shared/components/markdown/comment_templates_modal',
 };
 
 const Template = (args, { argTypes }) => ({

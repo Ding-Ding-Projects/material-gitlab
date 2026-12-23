@@ -22,7 +22,7 @@ class AccessTokenValidationService
     elsif token.revoked?
       REVOKED
 
-    elsif !token.try(:granular?) && !self.include_any_scope?(scopes)
+    elsif !token.try(:granular?) && !include_any_scope?(scopes)
       INSUFFICIENT_SCOPE
 
     elsif token.respond_to?(:impersonation) &&
@@ -52,6 +52,15 @@ class AccessTokenValidationService
         scope = API::Scope.new(scope) unless scope.is_a?(API::Scope)
         scope.sufficient?(token_scopes, request)
       end
+    end
+  end
+
+  # The passed scopes whose `if` condition holds for the request: the scopes
+  # that `include_any_scope?` would accept from a token for this request.
+  def applicable_scopes(required_scopes)
+    required_scopes.select do |scope|
+      scope = API::Scope.new(scope) unless scope.is_a?(API::Scope)
+      scope.applies_to?(request)
     end
   end
 end

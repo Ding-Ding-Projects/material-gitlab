@@ -1,7 +1,7 @@
 ---
-stage: Application Security Testing
+stage: Security Factory
 group: Secret Detection
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Customize pipeline secret detection
 ---
 
@@ -42,7 +42,7 @@ To search for other types of secrets in your repositories, you can [customize an
 
 You can propose new detection rules for all pipeline secret detection users in two ways:
 
-- Request a new rule: Create an issue using the [Secret Detection Pattern Change issue template](https://gitlab.com/gitlab-org/gitlab/-/issues/new?description_template=Secret_Detection_Pattern_Change). The GitLab team will review the request, and get in touch with you to decide how and when the new rule will be implemented.
+- Request a new rule: Create an issue using the [Secret Detection Pattern Change issue template](https://gitlab.com/gitlab-org/gitlab/-/work_items/new?description_template=Secret_Detection_Pattern_Change). The GitLab team will review the request, and get in touch with you to decide how and when the new rule will be implemented.
 - Contribute a new rule: If you want to contribute the rule yourself, follow the [contribution guidelines](https://gitlab.com/gitlab-org/security-products/secret-detection/secret-detection-rules/-/blob/main/README.md#adding-new-rules) in the Secret Detection Rules repository.
 
 If you operate a cloud or SaaS product and you're interested in partnering with GitLab to better protect your users, see GitLab [partner program for leaked credential notifications](../automatic_response.md#partner-program-for-leaked-credential-notifications).
@@ -93,7 +93,7 @@ In the following example extract of a `.gitlab-ci.yml` file:
 - The `Jobs/Secret-Detection` CI/CD template is [included](../../../../ci/yaml/_index.md#include).
 - In the `secret_detection` job, the CI/CD variable `SECRET_DETECTION_HISTORIC_SCAN` is set to
   `true`. Because the template is evaluated before the pipeline configuration, the last mention of
-  the variable takes precedence, so an historic scan is performed.
+  the variable takes precedence, so a historic scan is performed.
 
 ```yaml
 include:
@@ -113,7 +113,53 @@ Change the behavior of pipeline secret detection by defining available CI/CD var
 | `SECRET_DETECTION_EXCLUDED_PATHS` | ""            | Exclude vulnerabilities from output based on the paths. The paths are a comma-separated list of patterns. Patterns can be globs (see [`doublestar.Match`](https://pkg.go.dev/github.com/bmatcuk/doublestar/v4@v4.0.2#Match) for supported patterns), or file or folder paths (for example, `doc,spec` ). Parent directories also match patterns. Detected secrets previously added to the vulnerability report are not removed. |
 | `SECRET_DETECTION_HISTORIC_SCAN`  | false         | Flag to enable a historic Gitleaks scan. |
 | `SECRET_DETECTION_IMAGE_SUFFIX`   | "" | Suffix added to the image name. If set to `-fips`, `FIPS-enabled` images are used for scan. See [Use FIPS-enabled images](_index.md#fips-enabled-images) for more details. |
-| `SECRET_DETECTION_LOG_OPTIONS`  | ""        | Flag to specify a commit range to scan. Gitleaks uses [`git log`](https://git-scm.com/docs/git-log) to determine the commit range. When defined, pipeline secret detection attempts to fetch all commits in the branch. If the analyzer can't access every commit, it continues with the already checked out repository. |
+| `SECRET_DETECTION_LOG_OPTIONS`  | ""        | Flag to specify a commit range to scan. Gitleaks uses [`git log`](https://git-scm.com/docs/git-log) to determine the commit range. For syntax and examples, see [scan a commit range](#scan-a-commit-range). If the analyzer can't access every commit, it continues with the already checked out repository. For more information, see [how the analyzer fetches commits](_index.md#how-the-analyzer-fetches-commits).|
+
+### Scan a commit range
+
+To limit the scan to specific commits, use the `SECRET_DETECTION_LOG_OPTIONS` variable.
+The value uses `git log` syntax.
+
+In a range written as `<older>..<newer>`, the scan includes the commits after `<older>`,
+up to and including `<newer>`.
+The `<older>` commit is not scanned.
+
+For example, to scan the commits after `126ca16b`, up to and including `295e57e8`:
+
+```yaml
+secret_detection:
+  variables:
+    SECRET_DETECTION_LOG_OPTIONS: "126ca16b..295e57e8"
+```
+
+You can also use references like `HEAD`, combined with modifiers like `~` to count back from a commit.
+For example, to scan `HEAD` and the three commits before it:
+
+```yaml
+secret_detection:
+  variables:
+    SECRET_DETECTION_LOG_OPTIONS: "HEAD~4..HEAD"
+```
+
+Scan execution policies that run scheduled scans set this variable to the range between the
+last run and the current commit.
+For more information, see [scan execution policies](../../policies/scan_execution_policies.md).
+
+#### Older secrets reported as new findings
+
+The analyzer might fetch only part of the repository history.
+If a commit in your range has a parent that was not fetched, Git treats the commit as the start
+of the history.
+The scan then checks the full repository snapshot at that commit, and reports secrets that were
+already in the repository as new findings.
+
+For example, a parent might not be fetched in merge request pipelines when a commit in the range
+has a parent with a committer date earlier than the date of the range's base commit.
+For more information, see [issue 604889](https://gitlab.com/gitlab-org/gitlab/-/work_items/604889).
+
+As a workaround, [enable a historic scan](#enable-historic-scan).
+A historic scan covers the full history, so it reports every secret in the repository, not only
+the secrets in your range.
 
 ## Customize analyzer rulesets
 
@@ -316,7 +362,7 @@ For more information on the passthrough syntax to use, see [Schema](custom_rules
 You can replace the default ruleset with configuration defined in a remote Git repository or a file stored somewhere online using the `git` and `url` passthroughs.
 
 A remote ruleset can be used across multiple projects. For example, you might want to apply the same
-ruleset to multiple projects in one of your namespaces, in such case, you can use either type of
+ruleset to multiple projects in one of your namespaces, in such a case, you can use either type of
 passthrough to load up that remote ruleset and have it used by multiple projects. It also enables
 centralized management of a ruleset, with only authorized people able to edit.
 
@@ -629,7 +675,7 @@ For example, this rule modifies the [`generic-api-key` rule](https://github.com/
 
 This regular expression matches:
 
-1. A case-insensitive identifier that starts with `pwd`, or `passwd` or `password`. You can adjust this with other variations like `secret` or `key`.
+1. A case-insensitive identifier that starts with `pwd`, `passwd`, or `password`. You can adjust this with other variations like `secret` or `key`.
 1. A suffix that follows the identifier. The suffix is a combination of digits, letters, and symbols, and is between zero and 23 characters long.
 1. Commonly used assignment operators, like `=`, `:=`, `:`, or `=>`.
 1. A secret prefix, often used as a boundary to help with detecting the secret.
@@ -738,7 +784,7 @@ However, if no network connectivity is available, you must change the default Gi
 `pull_policy` variable.
 
 Configure the GitLab Runner CI/CD variable `pull_policy` to
-[`if-not-present`](https://docs.gitlab.com/runner/executors/docker/#using-the-if-not-present-pull-policy).
+[`if-not-present`](https://docs.gitlab.com/runner/executors/docker/#set-the-if-not-present-pull-policy).
 
 ### Use local pipeline secret detection analyzer image
 
@@ -758,8 +804,14 @@ Prerequisites:
    registry.gitlab.com/security-products/secrets:7
    ```
 
-   The pipeline secret detection analyzer's image is [periodically updated](../../detect/vulnerability_scanner_maintenance.md)
-   so you should periodically update the local copy.
+   If you use [GitLab Secret Scanning](../gitlab_secret_scanner/_index.md), also import its image:
+
+   ```plaintext
+   registry.gitlab.com/security-products/gitlab-secret-scanning:1
+   ```
+
+   The pipeline secret detection analyzer images are [periodically updated](../../detect/vulnerability_scanner_maintenance.md)
+   so you should periodically update the local copies.
 
 1. Set the CI/CD variable `SECURE_ANALYZERS_PREFIX` to the local Docker container registry.
 

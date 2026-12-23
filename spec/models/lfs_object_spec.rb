@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe LfsObject, feature_category: :source_code_management do
-  context 'scopes' do
+  context 'for scopes' do
     describe '.not_existing_in_project' do
       let_it_be(:project) { create(:project) }
       let_it_be(:lfs_objects_project) { create(:lfs_objects_project, project: project) }
@@ -45,16 +45,18 @@ RSpec.describe LfsObject, feature_category: :source_code_management do
   end
 
   describe '#local_store?' do
-    it 'returns true when file_store is equal to LfsObjectUploader::Store::LOCAL' do
-      subject.file_store = LfsObjectUploader::Store::LOCAL
+    subject(:lfs_object) { described_class.new }
 
-      expect(subject.local_store?).to be true
+    it 'returns true when file_store is equal to LfsObjectUploader::Store::LOCAL' do
+      lfs_object.file_store = LfsObjectUploader::Store::LOCAL
+
+      expect(lfs_object.local_store?).to be true
     end
 
     it 'returns false when file_store is equal to LfsObjectUploader::Store::REMOTE' do
-      subject.file_store = LfsObjectUploader::Store::REMOTE
+      lfs_object.file_store = LfsObjectUploader::Store::REMOTE
 
-      expect(subject.local_store?).to be false
+      expect(lfs_object.local_store?).to be false
     end
   end
 

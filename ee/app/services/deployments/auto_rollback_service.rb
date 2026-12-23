@@ -21,15 +21,11 @@ module Deployments
     private
 
     def validate(environment)
-      unless environment.auto_rollback_enabled?
-        return error('Auto Rollback is not enabled on the project.')
-      end
+      return error('Auto Rollback is not enabled on the project.') unless environment.auto_rollback_enabled?
 
-      if environment.has_running_deployments?
-        return error('There are running deployments on the environment.')
-      end
+      return error('There are running deployments on the environment.') if environment.has_running_deployments?
 
-      if ::Gitlab::ApplicationRateLimiter.throttled?(:auto_rollback_deployment, scope: [environment])
+      if ::Gitlab::ApplicationRateLimiter.throttled?(:auto_rollback_deployment, scope: { environment: environment })
         return error('Auto Rollback was recentlly trigged for the environment. It will be re-activated after a minute.')
       end
 
@@ -53,7 +49,8 @@ module Deployments
     end
 
     def rollback_to(deployment)
-      Ci::RetryJobService.new(deployment.deployable.project, deployment.deployed_by).execute(deployment.deployable)
+      Ci::RetryJobService.new(deployment.deployable.project, deployment.deployed_by, rate_limit: false)
+        .execute(deployment.deployable)
     end
   end
 end

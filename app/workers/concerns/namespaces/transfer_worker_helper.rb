@@ -4,15 +4,25 @@ module Namespaces
   module TransferWorkerHelper
     extend ActiveSupport::Concern
 
+    include Namespaces::TransferLogging
+
     private
+
+    def cancel_transfer_if_in_progress(namespace, transfer_error: nil)
+      return unless namespace.transfer_in_progress?
+
+      namespace.cancel_transfer!(transfer_error: transfer_error)
+    end
 
     def cancel_stale_transfer_state(namespace, **log_params)
       return unless namespace.transfer_in_progress?
 
       Gitlab::AppLogger.warn(
-        message: 'Cancelling stale transfer state',
-        state: namespace.state,
-        **log_params
+        build_transfer_log_payload(
+          message: 'Cancelling stale transfer state',
+          namespace: namespace,
+          **log_params
+        )
       )
       namespace.cancel_transfer!
     end

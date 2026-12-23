@@ -64,11 +64,12 @@ module Ci
     alias_method :job, :object
 
     def cancelable?
-      job.cancelable? && can?(request.current_user, :cancel_build, job)
+      job.cancelable? && Ability.allowed?(request.current_user, :cancel_build, job)
     end
 
     def authorized_to_force_cancel?
-      can?(request.current_user, :cancel_build, job) && can?(request.current_user, :force_cancel_build, job)
+      Ability.allowed?(request.current_user, :cancel_build, job) &&
+        Ability.allowed?(request.current_user, :force_cancel_build, job)
     end
 
     def force_cancelable?
@@ -76,11 +77,11 @@ module Ci
     end
 
     def retryable?
-      job.retryable? && can?(request.current_user, :retry_job, job)
+      job.retryable? && Ability.allowed?(request.current_user, :retry_job, job)
     end
 
     def playable?
-      job.playable? && can?(request.current_user, :play_job, job)
+      job.playable? && Ability.allowed?(request.current_user, :play_job, job)
     end
 
     def scheduled?

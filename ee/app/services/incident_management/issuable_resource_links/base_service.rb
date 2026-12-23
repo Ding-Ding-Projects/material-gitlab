@@ -6,7 +6,7 @@ module IncidentManagement
       include Gitlab::Utils::UsageData
 
       def allowed?
-        user&.can?(:admin_issuable_resource_link, incident)
+        Ability.allowed?(user, :admin_issuable_resource_link, incident)
       end
 
       def success(issuable_resource_link)

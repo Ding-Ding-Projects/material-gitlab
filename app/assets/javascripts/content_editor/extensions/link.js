@@ -1,6 +1,7 @@
 import { markInputRule } from '@tiptap/core';
 import { Link } from '@tiptap/extension-link';
 import { sanitize } from '~/lib/dompurify';
+import { parseCanonicalSrc } from '../services/utils';
 
 const extractHrefFromMatch = (match) => {
   return { href: match.groups.href };
@@ -61,8 +62,13 @@ export default Link.extend({
       },
       title: {
         title: null,
+        // A reference renders its own text, so its title is not the author's and is
+        // dropped. `gfm` alone does not mean reference: RepositoryLinkFilter adds the
+        // class to plain links into the repository, whose title the author did type.
         parseHTML: (element) =>
-          element.classList.contains('gfm') ? null : element.getAttribute('title'),
+          element.classList.contains('gfm') && element.dataset.referenceType
+            ? null
+            : element.getAttribute('title'),
       },
       // only for gollum links (wikis)
       isGollumLink: {
@@ -77,7 +83,7 @@ export default Link.extend({
       },
       canonicalSrc: {
         default: null,
-        parseHTML: (element) => element.dataset.canonicalSrc,
+        parseHTML: parseCanonicalSrc,
         renderHTML: () => '',
       },
       isReference: {

@@ -123,34 +123,36 @@ describe('ProjectStorageDetail', () => {
         createComponent({ storageTypes: [STORAGE_TYPE_WITH_DETAILS] });
       });
 
-      it('toggles the details component when the button is clicked', async () => {
-        expect(findRowDetails().exists()).toBe(false);
-        await toggleDetailsSection();
-        expect(findRowDetails().exists()).toBe(true);
-        await toggleDetailsSection();
-        expect(findRowDetails().exists()).toBe(false);
-      });
+      describe('when the button is clicked', () => {
+        it('toggles the details component', async () => {
+          expect(findRowDetails().exists()).toBe(false);
+          await toggleDetailsSection();
+          expect(findRowDetails().exists()).toBe(true);
+          await toggleDetailsSection();
+          expect(findRowDetails().exists()).toBe(false);
+        });
 
-      it('toggles the chevron direction when the button is clicked', async () => {
-        expect(findShowDetailsButton(STORAGE_TYPE_WITH_DETAILS.id).props('icon')).toBe(
-          'chevron-right',
-        );
-        await toggleDetailsSection();
-        expect(findShowDetailsButton(STORAGE_TYPE_WITH_DETAILS.id).props('icon')).toBe(
-          'chevron-down',
-        );
-        await toggleDetailsSection();
-        expect(findShowDetailsButton(STORAGE_TYPE_WITH_DETAILS.id).props('icon')).toBe(
-          'chevron-right',
-        );
-      });
+        it('toggles the chevron direction', async () => {
+          expect(findShowDetailsButton(STORAGE_TYPE_WITH_DETAILS.id).props('icon')).toBe(
+            'chevron-right',
+          );
+          await toggleDetailsSection();
+          expect(findShowDetailsButton(STORAGE_TYPE_WITH_DETAILS.id).props('icon')).toBe(
+            'chevron-down',
+          );
+          await toggleDetailsSection();
+          expect(findShowDetailsButton(STORAGE_TYPE_WITH_DETAILS.id).props('icon')).toBe(
+            'chevron-right',
+          );
+        });
 
-      it('toggles the row bottom border when the button is clicked', async () => {
-        expect(findRowData().classes('!gl-border-b-0')).toBe(false);
-        await toggleDetailsSection();
-        expect(findRowData().classes('!gl-border-b-0')).toBe(true);
-        await toggleDetailsSection();
-        expect(findRowData().classes('!gl-border-b-0')).toBe(false);
+        it('toggles the row bottom border', async () => {
+          expect(findRowData().classes('!gl-border-b-0')).toBe(false);
+          await toggleDetailsSection();
+          expect(findRowData().classes('!gl-border-b-0')).toBe(true);
+          await toggleDetailsSection();
+          expect(findRowData().classes('!gl-border-b-0')).toBe(false);
+        });
       });
     });
   });

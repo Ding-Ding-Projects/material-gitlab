@@ -62,17 +62,6 @@ RSpec.describe SecretsManagement::Entitlement::DenialTelemetry, feature_category
       end
     end
 
-    context 'when the secrets_manager_denial_telemetry flag is disabled' do
-      before do
-        stub_feature_flags(secrets_manager_denial_telemetry: false)
-      end
-
-      it 'does not emit anything' do
-        expect(Gitlab::AppJsonLogger).not_to receive(:info)
-        expect { track }.not_to trigger_internal_events('secrets_manager_access_denied')
-      end
-    end
-
     context 'with an unknown surface' do
       it 'raises ArgumentError' do
         expect do

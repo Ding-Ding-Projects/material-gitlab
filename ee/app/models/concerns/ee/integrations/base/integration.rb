@@ -25,6 +25,11 @@ module EE
           amazon_q
         ].freeze
 
+        # On the tenant only: the top-level group on GitLab.com, the instance elsewhere.
+        EE_TENANT_LEVEL_ONLY_INTEGRATION_NAMES = %w[
+          workday
+        ].freeze
+
         GOOGLE_CLOUD_PLATFORM_INTEGRATION_NAMES = %w[
           google_cloud_platform_artifact_registry
           google_cloud_platform_workload_identity_federation
@@ -57,13 +62,24 @@ module EE
 
           override :instance_specific_integration_names
           def instance_specific_integration_names
-            EE_INSTANCE_LEVEL_ONLY_INTEGRATION_NAMES + super
+            names = EE_INSTANCE_LEVEL_ONLY_INTEGRATION_NAMES + super
+            return names if ::Gitlab::Saas.feature_available?(:workday_group_integration)
+
+            names + EE_TENANT_LEVEL_ONLY_INTEGRATION_NAMES
+          end
+
+          override :group_specific_integration_names
+          def group_specific_integration_names
+            return super unless ::Gitlab::Saas.feature_available?(:workday_group_integration)
+
+            super + EE_TENANT_LEVEL_ONLY_INTEGRATION_NAMES
           end
 
           override :disabled_integration_names
           def disabled_integration_names
             disabled = super
             disabled += ['amazon_q'] unless ::Ai::AmazonQ.feature_available?
+            disabled += EE_TENANT_LEVEL_ONLY_INTEGRATION_NAMES unless workday_licensed?
             disabled
           end
 
@@ -116,6 +132,12 @@ module EE
 
           private
 
+          # @note On GitLab.com the plan of each top-level group decides, in Integrations::Workday.available_for_group?.
+          def workday_licensed?
+            ::Gitlab::Saas.feature_available?(:workday_group_integration) ||
+              ::License.feature_available?(:workforce_hierarchies)
+          end
+
           def instance_allows_all_integrations?
             ::Gitlab::CurrentSettings.allow_all_integrations? || !::License.feature_available?(:integrations_allow_list)
           end
@@ -131,6 +153,10 @@ module EE
         def testable?
           super && !blocked_by_settings?
         end
+
+        # @note Overridden by integrations that own a workforce hierarchy. Callers delete it
+        #   before they destroy the integration.
+        def delete_workforce_hierarchy; end
       end
     end
   end

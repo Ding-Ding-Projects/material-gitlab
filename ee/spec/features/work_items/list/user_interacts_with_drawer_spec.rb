@@ -26,7 +26,7 @@ RSpec.describe 'Work Items List Drawer', :js, feature_category: :planning_views 
       within_testid('work-item-detail-panel') do
         within_testid 'work-item-weight' do
           click_button 'Edit'
-          send_keys(3, :enter)
+          find_field('weight-widget-input').native.send_keys(3, :enter)
 
           wait_for_requests
         end
@@ -65,7 +65,7 @@ RSpec.describe 'Work Items List Drawer', :js, feature_category: :planning_views 
         close_drawer
       end
 
-      expect(find_by_testid('iteration-attribute')).to have_content(iteration_period(iteration,
+      expect(find_by_testid('iteration-attribute')).to have_text(iteration_period(iteration,
         use_thin_space: false))
     end
   end
@@ -110,10 +110,6 @@ RSpec.describe 'Work Items List Drawer', :js, feature_category: :planning_views 
 
       it_behaves_like 'work item drawer on the list page'
 
-      context 'with quarantine', quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/570546' do
-        include_examples 'updates weight of a work item on the list'
-      end
-
       include_examples 'updates health status of a work item on the list'
       include_examples 'updates iteration of a work item on the list'
     end
@@ -131,7 +127,8 @@ RSpec.describe 'Work Items List Drawer', :js, feature_category: :planning_views 
         wait_for_requests
       end
 
-      it_behaves_like 'work item drawer on the list page' do
+      # This page redirects to the group list, so only cover what differs for epics: group labels and milestones.
+      it_behaves_like 'updates label and milestone of a work item on the list' do
         let(:issue) { epic }
         let(:label) { label_group }
         let(:milestone) { milestone_group }

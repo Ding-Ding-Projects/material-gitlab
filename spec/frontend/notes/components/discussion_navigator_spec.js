@@ -41,9 +41,9 @@ describe('notes/components/discussion_navigator', () => {
       vm = new Vue(DiscussionNavigator);
     });
 
-    it('listens for jumpToFirstUnresolvedDiscussion events', () => {
+    it('listens for `jump-to-first-unresolved-discussion` events', () => {
       expect(onSpy).toHaveBeenCalledWith(
-        'jumpToFirstUnresolvedDiscussion',
+        'jump-to-first-unresolved-discussion',
         vm.jumpToFirstUnresolvedDiscussion,
       );
     });
@@ -54,16 +54,20 @@ describe('notes/components/discussion_navigator', () => {
       createComponent();
     });
 
-    it('calls jumpToNextDiscussion when pressing `n`', () => {
-      Mousetrap.trigger(keysFor(MR_NEXT_UNRESOLVED_DISCUSSION));
+    describe('when pressing `n`', () => {
+      it('calls jumpToNextDiscussion', () => {
+        Mousetrap.trigger(keysFor(MR_NEXT_UNRESOLVED_DISCUSSION));
 
-      expect(jumpToNextDiscussion).toHaveBeenCalled();
+        expect(jumpToNextDiscussion).toHaveBeenCalled();
+      });
     });
 
-    it('calls jumpToPreviousDiscussion when pressing `p`', () => {
-      Mousetrap.trigger(keysFor(MR_PREVIOUS_UNRESOLVED_DISCUSSION));
+    describe('when pressing `p`', () => {
+      it('calls jumpToPreviousDiscussion', () => {
+        Mousetrap.trigger(keysFor(MR_PREVIOUS_UNRESOLVED_DISCUSSION));
 
-      expect(jumpToPreviousDiscussion).toHaveBeenCalled();
+        expect(jumpToPreviousDiscussion).toHaveBeenCalled();
+      });
     });
   });
 
@@ -87,19 +91,23 @@ describe('notes/components/discussion_navigator', () => {
     });
 
     it('unbinds event hub listeners', () => {
-      expect(eventHub.$off).toHaveBeenCalledWith('jumpToFirstUnresolvedDiscussion', jumpFn);
+      expect(eventHub.$off).toHaveBeenCalledWith('jump-to-first-unresolved-discussion', jumpFn);
     });
 
-    it('does not call jumpToNextDiscussion when pressing `n`', () => {
-      Mousetrap.trigger('n');
+    describe('when pressing `n`', () => {
+      it('does not call jumpToNextDiscussion', () => {
+        Mousetrap.trigger('n');
 
-      expect(jumpToNextDiscussion).not.toHaveBeenCalled();
+        expect(jumpToNextDiscussion).not.toHaveBeenCalled();
+      });
     });
 
-    it('does not call jumpToNextDiscussion when pressing `p`', () => {
-      Mousetrap.trigger('p');
+    describe('when pressing `p`', () => {
+      it('does not call jumpToPreviousDiscussion', () => {
+        Mousetrap.trigger('p');
 
-      expect(jumpToPreviousDiscussion).not.toHaveBeenCalled();
+        expect(jumpToPreviousDiscussion).not.toHaveBeenCalled();
+      });
     });
   });
 });

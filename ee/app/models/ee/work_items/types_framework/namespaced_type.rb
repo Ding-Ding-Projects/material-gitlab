@@ -7,12 +7,45 @@ module EE
         extend ActiveSupport::Concern
         extend ::Gitlab::Utils::Override
 
+        override :can_user_create_items?
+        def can_user_create_items?
+          if test_case? && ::Feature.enabled?(:work_item_test_case_migration, namespace.try(:root_ancestor))
+            return enabled?
+          end
+
+          super
+        end
+
         override :enabled_by_default_for_new_namespaces?
         def enabled_by_default_for_new_namespaces?
           defaults_map.fetch(persistable_id, true)
         end
 
+        override :filterable_list_view?
+        def filterable_list_view?
+          return false if legacy_test_case_in_namespace?
+
+          super
+        end
+
+        override :filterable_board_view?
+        def filterable_board_view?
+          return false if legacy_test_case_in_namespace?
+
+          super
+        end
+
+        def can_be_conversion_target?
+          return false if legacy_test_case_in_namespace?
+
+          delegation_source.can_be_conversion_target?
+        end
+
         private
+
+        def legacy_test_case_in_namespace?
+          delegation_source.legacy_test_case?(namespace)
+        end
 
         def defaults_map
           return {} unless namespace

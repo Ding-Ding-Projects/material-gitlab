@@ -2,7 +2,6 @@
 
 module Vulnerabilities
   class Remediation < ::SecApplicationRecord
-    include EachBatch
     include FileStoreMounter
     include ShaAttribute
 

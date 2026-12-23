@@ -8,7 +8,7 @@ module Mutations
           graphql_name 'ValueStreamDestroy'
           description "Destroy a value stream."
 
-          authorize :admin_value_stream
+          authorize :delete_value_stream
           authorize_granular_token permissions: :delete_value_stream,
             boundaries: [
               { boundary_argument: :id, boundary: :namespace, boundary_type: :group },

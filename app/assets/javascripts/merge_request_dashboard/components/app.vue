@@ -1,8 +1,10 @@
 <script>
-import { GlButton, GlAlert, GlTabs, GlTab, GlLink } from '@gitlab/ui';
+import { defineAsyncComponent } from 'vue';
+import { GlBadge, GlButton, GlAlert, GlTabs, GlTab } from '@gitlab/ui';
 import Visibility from 'visibilityjs';
 import { TYPENAME_USER } from '~/graphql_shared/constants';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
+import { formatNumber } from '~/locale';
 import IndexLayout from '~/vue_shared/components/index_layout.vue';
 import NewResourceDropdown from '~/vue_shared/components/new_resource_dropdown/new_resource_dropdown.vue';
 import { RESOURCE_TYPE_MERGE_REQUEST } from '~/vue_shared/components/new_resource_dropdown/constants';
@@ -15,6 +17,8 @@ import MergeRequestsQuery from './merge_requests_query.vue';
 import CollapsibleSection from './collapsible_section.vue';
 import MergeRequest from './merge_request.vue';
 import DraftsCount from './drafts_count.vue';
+
+const SEARCH_TAB_KEY = 'search';
 
 export default {
   name: 'MergeRequestDashboardRoot',
@@ -31,16 +35,18 @@ export default {
           };
         },
         result({ data: { userMergeRequestUpdated: mergeRequest } }) {
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
           if (!mergeRequest) return;
 
           const isAssignee = mergeRequest.assignees.nodes.some((u) => u.id === this.currentUserId);
           const isAuthor = mergeRequest.author.id === this.currentUserId;
           const isReviewer = mergeRequest.reviewers.nodes.some((u) => u.id === this.currentUserId);
 
-          if (isAssignee) eventHub.$emit('refetch.mergeRequests', 'assignedMergeRequests');
+          if (isAssignee) eventHub.$emit('refetch-merge-requests', 'assignedMergeRequests');
           if (isAssignee || isAuthor)
-            eventHub.$emit('refetch.mergeRequests', 'authorOrAssigneeMergeRequests');
-          if (isReviewer) eventHub.$emit('refetch.mergeRequests', 'reviewRequestedMergeRequests');
+            eventHub.$emit('refetch-merge-requests', 'authorOrAssigneeMergeRequests');
+          if (isReviewer) eventHub.$emit('refetch-merge-requests', 'reviewRequestedMergeRequests');
         },
       },
     },
@@ -49,18 +55,18 @@ export default {
     IndexLayout,
     NewResourceDropdown,
     ConfigDropdown,
+    GlBadge,
     GlButton,
     GlAlert,
     GlTabs,
     GlTab,
-    GlLink,
     TabTitle,
     MergeRequestsQuery,
     CollapsibleSection,
     MergeRequest,
     DraftsCount,
+    SearchList: defineAsyncComponent(() => import('./search_list.vue')),
   },
-  inject: ['mergeRequestsSearchDashboardPath'],
   props: {
     tabs: {
       type: Array,
@@ -73,6 +79,7 @@ export default {
     return {
       currentTab,
       isVisible: !Visibility.hidden(),
+      searchCount: null,
       visitedTabs: new Set([currentTab]),
     };
   },
@@ -80,11 +87,24 @@ export default {
     currentUserId() {
       return convertToGraphQLId(TYPENAME_USER, gon.current_user_id);
     },
+    isSearchTab() {
+      return this.currentTab === SEARCH_TAB_KEY;
+    },
+    searchTabAttributes() {
+      return { href: this.$router.resolve(this.searchRoute).href };
+    },
+    searchRoute() {
+      return { path: SEARCH_TAB_KEY, query: { assignee_username: gon.current_username } };
+    },
+    hasSearchCount() {
+      return Number.isInteger(this.searchCount);
+    },
   },
   mounted() {
     Visibility.change(() => this.onVisibilityChange());
   },
   methods: {
+    formatNumber,
     onVisibilityChange() {
       this.isVisible = !Visibility.hidden();
     },
@@ -100,6 +120,13 @@ export default {
       this.visitedTabs.add(key);
 
       this.$router.push({ path: key || '/' });
+    },
+    clickSearchTab() {
+      if (this.isSearchTab) return;
+
+      this.currentTab = SEARCH_TAB_KEY;
+
+      this.$router.push(this.searchRoute);
     },
     queriesForTab(tab) {
       return tab.lists
@@ -192,26 +219,20 @@ export default {
                     class="gl-border-b gl-col-span-full gl-grid gl-grid-cols-subgrid gl-px-5 gl-pb-3"
                     role="row"
                   >
-                    <div class="gl-text-sm gl-font-[700] gl-text-subtle" role="columnheader">
+                    <div class="gl-text-sm gl-font-bold gl-text-subtle" role="columnheader">
                       {{ __('Status') }}
                     </div>
-                    <div class="gl-text-sm gl-font-[700] gl-text-subtle" role="columnheader">
+                    <div class="gl-text-sm gl-font-bold gl-text-subtle" role="columnheader">
                       {{ __('Title') }}
                     </div>
-                    <div
-                      class="gl-text-center gl-text-sm gl-font-[700] gl-text-subtle"
-                      role="columnheader"
-                    >
+                    <div class="gl-text-sm gl-font-bold gl-text-subtle" role="columnheader">
                       {{ __('Assignee') }}
                     </div>
-                    <div
-                      class="gl-text-center gl-text-sm gl-font-[700] gl-text-subtle"
-                      role="columnheader"
-                    >
+                    <div class="gl-text-sm gl-font-bold gl-text-subtle" role="columnheader">
                       {{ __('Reviewers') }}
                     </div>
                     <div
-                      class="gl-text-right gl-text-sm gl-font-[700] gl-text-subtle"
+                      class="gl-text-right gl-text-sm gl-font-bold gl-text-subtle"
                       role="columnheader"
                     >
                       {{ __('Checks') }}
@@ -235,12 +256,14 @@ export default {
                     :class="{ 'gl-py-6 gl-text-center': !error }"
                     role="row"
                   >
-                    <template v-if="loading">
-                      {{ __('Loading…') }}
-                    </template>
-                    <gl-alert v-else-if="error" variant="danger" :dismissible="false">
-                      {{ __('There was an error fetching merge requests. Please try again.') }}
-                    </gl-alert>
+                    <div role="cell">
+                      <template v-if="loading">
+                        {{ __('Loading…') }}
+                      </template>
+                      <gl-alert v-else-if="error" variant="danger" :dismissible="false">
+                        {{ __('There was an error fetching merge requests. Please try again.') }}
+                      </gl-alert>
+                    </div>
                   </div>
                 </div>
                 <template #drafts>
@@ -262,17 +285,24 @@ export default {
           </merge-requests-query>
         </div>
       </gl-tab>
-      <template #tabs-end>
-        <li role="presentation" class="nav-item">
-          <gl-link
-            role="tab"
-            :href="mergeRequestsSearchDashboardPath"
-            class="nav-link gl-tab-nav-item !gl-no-underline"
+      <gl-tab
+        :active="isSearchTab"
+        lazy
+        :title-link-attributes="searchTabAttributes"
+        data-testid="merge-request-dashboard-search-tab"
+        @click="clickSearchTab"
+      >
+        <template #title>
+          {{ __('Search') }}
+          <gl-badge
+            v-if="hasSearchCount"
+            class="gl-tab-counter-badge"
+            data-testid="search-tab-count"
+            >{{ formatNumber(searchCount) }}</gl-badge
           >
-            {{ __('Search') }}
-          </gl-link>
-        </li>
-      </template>
+        </template>
+        <search-list @count-change="searchCount = $event" />
+      </gl-tab>
     </gl-tabs>
   </index-layout>
 </template>

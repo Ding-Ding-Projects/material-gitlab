@@ -21,7 +21,7 @@ RSpec.describe GitlabSchema.types['Issue'], feature_category: :team_planning do
   it { expect(described_class).to have_graphql_field(:issuable_resource_links) }
   it { expect(described_class).to have_graphql_field(:status) }
 
-  context 'N+1 queries' do
+  context 'when checking for N+1 queries' do
     let_it_be(:user) { create(:user) }
     let_it_be(:group) { create(:group) }
     let_it_be(:project) { create(:project, :public, group: group) }
@@ -52,7 +52,7 @@ RSpec.describe GitlabSchema.types['Issue'], feature_category: :team_planning do
       end
     end
 
-    context 'group issues' do
+    context 'with group issues' do
       let(:query) do
         %(
           query{
@@ -71,7 +71,7 @@ RSpec.describe GitlabSchema.types['Issue'], feature_category: :team_planning do
       it_behaves_like 'avoids N+1 queries on blocked'
     end
 
-    context 'project issues' do
+    context 'with project issues' do
       let(:query) do
         %(
           query{

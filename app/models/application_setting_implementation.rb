@@ -50,9 +50,13 @@ module ApplicationSettingImplementation
         asset_proxy_enabled: false,
         authn_data_retention_cleanup_enabled: false,
         authorized_keys_enabled: true, # TODO default to false if the instance is configured to use AuthorizedKeysCommand
+        auto_accept_awarded_achievements: false,
         autocomplete_users_limit: 300,
         autocomplete_users_unauthenticated_limit: 100,
         ci_job_live_trace_enabled: false,
+        ci_job_trace_update_interval: ApplicationSetting::CI_JOB_TRACE_UPDATE_INTERVAL_DEFAULT,
+        ci_job_trace_update_interval_when_being_watched:
+          ApplicationSetting::CI_JOB_TRACE_UPDATE_INTERVAL_WHEN_BEING_WATCHED_DEFAULT,
         ci_max_total_yaml_size_bytes: 314572800, # max_yaml_size_bytes * ci_max_includes = 2.megabyte * 150
         ci_delete_pipelines_in_seconds_limit_human_readable: '1 year',
         ci_partitions_in_seconds_limit_human_readable: '1 month',
@@ -74,6 +78,7 @@ module ApplicationSettingImplementation
         default_project_creation: Settings.gitlab['default_project_creation'],
         default_project_visibility: Settings.gitlab.default_projects_features['visibility_level'],
         default_projects_limit: Settings.gitlab['default_projects_limit'],
+        default_remove_source_branch_after_merge: true,
         default_snippet_visibility: Settings.gitlab.default_projects_features['visibility_level'],
         default_syntax_highlighting_theme: 1,
         default_dark_syntax_highlighting_theme: 2,
@@ -92,6 +97,7 @@ module ApplicationSettingImplementation
         ecdsa_sk_key_restriction: default_min_key_size(:ecdsa_sk),
         ed25519_key_restriction: default_min_key_size(:ed25519),
         ed25519_sk_key_restriction: default_min_key_size(:ed25519_sk),
+        mldsa44_ed25519_key_restriction: nil,
         require_admin_two_factor_authentication: false,
         require_email_verification_on_account_locked: false,
         eks_access_key_id: nil,
@@ -163,6 +169,7 @@ module ApplicationSettingImplementation
         max_yaml_depth: 100,
         minimum_password_length: DEFAULT_MINIMUM_PASSWORD_LENGTH,
         mirror_available: true,
+        ml_experiment_tracking_run_retention_days: 0,
         notes_create_limit: 300,
         notes_create_limit_allowlist: [],
         members_delete_limit: 60,
@@ -235,6 +242,14 @@ module ApplicationSettingImplementation
           ApplicationSetting::DEFAULT_AUTHENTICATED_GIT_HTTP_LIMIT,
         throttle_authenticated_git_http_period_in_seconds:
           ApplicationSetting::DEFAULT_AUTHENTICATED_GIT_HTTP_PERIOD,
+        throttle_authenticated_dependency_proxy_enabled: false,
+        throttle_authenticated_dependency_proxy_requests_per_period:
+          ApplicationSetting::DEFAULT_AUTHENTICATED_DEPENDENCY_PROXY_LIMIT,
+        throttle_authenticated_dependency_proxy_period_in_seconds:
+          ApplicationSetting::DEFAULT_AUTHENTICATED_DEPENDENCY_PROXY_PERIOD,
+        throttle_authenticated_mcp_enabled: false,
+        throttle_authenticated_mcp_requests_per_period: 600,
+        throttle_authenticated_mcp_period_in_seconds: 60,
         throttle_authenticated_git_lfs_enabled: false,
         throttle_authenticated_git_lfs_period_in_seconds: 60,
         throttle_authenticated_git_lfs_requests_per_period: 1000,
@@ -317,8 +332,18 @@ module ApplicationSettingImplementation
         gitlab_environment_toolkit_instance: false,
         ci_max_includes: 150,
         ci_max_caches_per_job: 4,
+        ci_max_job_candidates_per_pipeline: 0,
+        ci_max_runner_managers_per_runner: 100_000,
+        ci_runner_manager_cap_deletions_per_run: 1_000,
+        ci_runner_manager_cap_cleanup_backlog_limit: 10_000,
+        ci_runner_manager_creation_ceiling: 0,
+        release_evidence_max_size_bytes: 2.megabytes,
+        ci_stale_runner_managers_cleanup_deletions_per_run: 500,
+        ci_stale_runner_managers_cleanup_backlog_limit: 5_000,
         allow_account_deletion: true,
+        git_push_per_project_limit: 600,
         gitlab_shell_operation_limit: 600,
+        gitlab_shell_operation_per_actor_limit: 6000,
         project_jobs_api_rate_limit: 600,
         security_txt_content: nil,
         allow_project_creation_for_guest_and_below: true,
@@ -337,10 +362,12 @@ module ApplicationSettingImplementation
         create_organization_api_limit: 10,
         project_api_limit: 400,
         project_invited_groups_api_limit: 60,
+        project_repository_commits_api_limit: 5000,
         projects_api_limit: 2000,
         runner_jobs_request_api_limit: 2000,
         runner_jobs_patch_trace_api_limit: 200,
         runner_jobs_endpoints_api_limit: 200,
+        runner_manager_creation_limit: 1000,
         user_contributed_projects_api_limit: 100,
         user_projects_api_limit: 300,
         user_starred_projects_api_limit: 100,
@@ -351,8 +378,23 @@ module ApplicationSettingImplementation
         users_api_limit_ssh_key: 120,
         users_api_limit_gpg_keys: 120,
         users_api_limit_gpg_key: 120,
+        group_hooks_create_limit: 10,
+        discussions_resolve_limit: 0,
+        merge_requests_create_limit: 0,
+        merge_requests_merge_ref_limit: 0,
+        merge_requests_rebase_limit: 0,
+        draft_notes_create_limit: 0,
+        notes_update_limit: 0,
+        pages_domain_create_limit: 50,
+        pages_domain_verify_limit: 5,
+        project_hooks_create_limit: 5,
+        system_hooks_create_limit: 5,
         web_hook_event_resend_limit: 5,
         web_hook_test_limit: 5,
+        github_gists_import_limit: 6,
+        bitbucket_server_import_limit: 6,
+        gitea_import_limit: 6,
+        ipv6_rate_limit_prefix_length: Gitlab::RateLimit::IpBucket::DEFAULT_IPV6_PREFIX_LENGTH,
         nuget_skip_metadata_url_validation: false,
         helm_max_packages_count: 1000,
         ai_action_api_rate_limit: 160,
@@ -371,7 +413,10 @@ module ApplicationSettingImplementation
         reindexing_minimum_index_size: 1.gigabyte,
         reindexing_minimum_relative_bloat_size: 0.2,
         git_push_pipeline_limit: 4,
+        max_refs_per_push: 0,
         disable_invite_members: false,
+        group_deletion_jobs_concurrency_limit: 0,
+        project_deletion_jobs_concurrency_limit: 0,
         enforce_pipl_compliance: false,
         model_prompt_cache_enabled: true,
         lock_model_prompt_cache_enabled: false,
@@ -384,6 +429,8 @@ module ApplicationSettingImplementation
         pipeline_limit_per_user: 0,
         ci_lint_limit_per_user: 0,
         background_operations_max_jobs: 10,
+        pg_ash_sampling_enabled: false,
+        pg_ash_sample_interval_seconds: 1,
         oauth_access_token_expires_in: ApplicationSetting::DEFAULT_OAUTH_ACCESS_TOKEN_EXPIRES_IN,
         logging_field_schema_version: 0,
         logging_field_dual_emit_target: nil
@@ -415,7 +462,15 @@ module ApplicationSettingImplementation
     end
 
     def create_from_defaults
-      build_from_defaults.tap(&:save)
+      build_from_defaults.tap do |setting|
+        # Checking whether a new row's Markdown cache is stale reads a feature flag via Redis during a cache
+        # rollout, which isn't available yet while Rails boots. A new row needs its cache rendered anyway.
+        setting.refresh_markdown_cache
+        setting.skip_markdown_cache_validation = true
+        setting.save
+      ensure
+        setting.skip_markdown_cache_validation = false
+      end
     end
 
     def human_attribute_name(attr, _options = {})
@@ -437,7 +492,7 @@ module ApplicationSettingImplementation
 
   def disabled_oauth_sign_in_sources=(sources)
     sources = (sources || []).map(&:to_s) & Devise.omniauth_providers.map(&:to_s)
-    super(sources)
+    super
   end
 
   def domain_allowlist_raw
@@ -470,28 +525,27 @@ module ApplicationSettingImplementation
     self.outbound_local_requests_whitelist = strings_to_array(values)
   end
 
-  def add_to_outbound_local_requests_whitelist(values_array)
+  def add_to_outbound_local_requests_allowlist(values_array)
     clear_memoization(:outbound_local_requests_allowlist_arrays)
 
     self.outbound_local_requests_whitelist ||= []
     self.outbound_local_requests_whitelist += values_array
 
-    self.outbound_local_requests_whitelist.uniq!
+    outbound_local_requests_whitelist.uniq!
   end
 
   # This method separates out the strings stored in the
-  # application_setting.outbound_local_requests_whitelist array into 2 arrays;
+  # outbound local requests allowlist array into 2 arrays;
   # an array of IPAddr objects (`[IPAddr.new('127.0.0.1')]`), and an array of
   # domain strings (`['www.example.com']`).
   def outbound_local_requests_allowlist_arrays
-    strong_memoize(:outbound_local_requests_allowlist_arrays) do
-      next [[], []] unless self.outbound_local_requests_whitelist
+    return [[], []] unless outbound_local_requests_whitelist
 
-      ip_allowlist, domain_allowlist = separate_allowlists(self.outbound_local_requests_whitelist)
+    ip_allowlist, domain_allowlist = separate_allowlists(outbound_local_requests_whitelist)
 
-      [ip_allowlist, domain_allowlist]
-    end
+    [ip_allowlist, domain_allowlist]
   end
+  strong_memoize_attr :outbound_local_requests_allowlist_arrays
 
   def protected_paths_raw
     array_to_string(protected_paths)
@@ -533,22 +587,30 @@ module ApplicationSettingImplementation
     self.search_rate_limit_allowlist = strings_to_array(values).map(&:downcase)
   end
 
-  def coerce_iframe_rendering_allowlist
-    self.iframe_rendering_allowlist = iframe_rendering_allowlist.map do |entry|
-      # We mandate https://, and always add a trailing slash; we expect the configured
-      # list has neither present, so we remove them if present.
-      entry
-        .sub(%r{\Ahttps?://}i, '')
-        .sub(%r{/+\z}, '')
-    end.sort
-  end
-
   def iframe_rendering_allowlist_raw
     array_to_string(iframe_rendering_allowlist)
   end
 
   def iframe_rendering_allowlist_raw=(values)
     self.iframe_rendering_allowlist = strings_to_array(values)
+  end
+
+  def jira_connect_domain_allowlist_raw
+    array_to_string(jira_connect_domain_allowlist)
+  end
+
+  def jira_connect_domain_allowlist_raw=(values)
+    self.jira_connect_domain_allowlist = strings_to_array(values)
+  end
+
+  def coerce_jira_connect_domain_allowlist
+    self.jira_connect_domain_allowlist = jira_connect_domain_allowlist.map do |entry|
+      entry
+        .sub(%r{\Ahttps?://}i, '')
+        .sub(%r{/+\z}, '')
+        .sub(%r{:\d+\z}, '')
+        .downcase
+    end.sort
   end
 
   def asset_proxy_whitelist=(values)
@@ -603,17 +665,16 @@ module ApplicationSettingImplementation
   end
 
   def normalized_repository_storage_weights
-    strong_memoize(:normalized_repository_storage_weights) do
-      repository_storages_weights = repository_storages_weighted.slice(*Gitlab.config.repositories.storages.keys)
-      weights_total = repository_storages_weights.values.sum
+    repository_storages_weights = repository_storages_weighted.slice(*Gitlab.config.repositories.storages.keys)
+    weights_total = repository_storages_weights.values.sum
 
-      repository_storages_weights.transform_values do |w|
-        next w if weights_total == 0
+    repository_storages_weights.transform_values do |w|
+      next w if weights_total == 0
 
-        w.to_f / weights_total
-      end
+      w.to_f / weights_total
     end
   end
+  strong_memoize_attr :normalized_repository_storage_weights
 
   # Choose one of the available repository storage options based on a normalized weighted probability.
   def pick_repository_storage
@@ -668,6 +729,20 @@ module ApplicationSettingImplementation
     end
   end
 
+  # @note NULL means the admin never chose, so the default can follow FIPS support for this key type.
+  def mldsa44_ed25519_key_restriction
+    value = super
+    value.nil? ? self.class.default_min_key_size(:mldsa44_ed25519) : value
+  end
+
+  # @note The admin form submits the computed default on every save. Keep an unset value NULL so it follows FIPS support.
+  def mldsa44_ed25519_key_restriction=(value)
+    unset = read_attribute(:mldsa44_ed25519_key_restriction).nil?
+    return if unset && value.to_s == self.class.default_min_key_size(:mldsa44_ed25519).to_s
+
+    super
+  end
+
   def key_restriction_for(type)
     attr_name = "#{type}_key_restriction"
 
@@ -692,10 +767,9 @@ module ApplicationSettingImplementation
 
   delegate :terms, to: :latest_terms, allow_nil: true
   def latest_terms
-    strong_memoize(:latest_terms) do
-      ApplicationSetting::Term.latest
-    end
+    ApplicationSetting::Term.latest
   end
+  strong_memoize_attr :latest_terms
 
   def reset_memoized_terms
     clear_memoization(:latest_terms)
@@ -709,15 +783,6 @@ module ApplicationSettingImplementation
     static_objects_external_storage_url.present?
   end
 
-  def ensure_key_restrictions!
-    return if Gitlab::Database.read_only?
-    return unless Gitlab::FIPS.enabled?
-
-    Gitlab::SSHPublicKey.supported_types.each do |key_type|
-      set_max_key_restriction!(key_type)
-    end
-  end
-
   def repository_storages_with_default_weight
     # config file config/gitlab.yml becomes SSOT for this API
     # see https://gitlab.com/gitlab-org/gitlab/-/issues/426091#note_1675160909
@@ -729,24 +794,6 @@ module ApplicationSettingImplementation
   end
 
   private
-
-  def set_max_key_restriction!(key_type)
-    attr_name = "#{key_type}_key_restriction"
-    current = attributes[attr_name].to_i
-
-    return if current == KeyRestrictionValidator::FORBIDDEN
-
-    min_size = self.class.default_min_key_size(key_type)
-
-    new_value =
-      if min_size == KeyRestrictionValidator::FORBIDDEN
-        min_size
-      else
-        [min_size, current].max
-      end
-
-    assign_attributes({ attr_name => new_value })
-  end
 
   def separate_allowlists(string_array)
     string_array.reduce([[], []]) do |(ip_allowlist, domain_allowlist), string|

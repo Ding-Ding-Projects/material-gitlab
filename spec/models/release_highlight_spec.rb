@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe ReleaseHighlight, :clean_gitlab_redis_cache, feature_category: :release_orchestration do
-  let(:fixture_dir_glob) { Dir.glob(File.join(Rails.root, 'spec', 'fixtures', 'whats_new', '*.yml')).grep(/\d*_(\d*_\d*)\.yml$/) }
+  let(:fixture_dir_glob) { Dir.glob(Rails.root.join("spec/fixtures/whats_new/*.yml").to_s).grep(/\d*_(\d*_\d*)\.yml$/) }
 
   before do
     allow(Dir).to receive(:glob).and_call_original
@@ -17,14 +17,14 @@ RSpec.describe ReleaseHighlight, :clean_gitlab_redis_cache, feature_category: :r
 
   describe '.paginated_query' do
     context 'with page param' do
-      subject { described_class.paginated_query(page: page) }
+      subject(:query_result) { described_class.paginated_query(page: page) }
 
       context 'when there is another page of results' do
         let(:page) { 3 }
 
         it 'responds with paginated query results' do
-          expect(subject[:items].first['name']).to eq('bright')
-          expect(subject[:next_page]).to eq(4)
+          expect(query_result[:items].first['name']).to eq('bright')
+          expect(query_result[:next_page]).to eq(4)
         end
       end
 
@@ -32,8 +32,8 @@ RSpec.describe ReleaseHighlight, :clean_gitlab_redis_cache, feature_category: :r
         let(:page) { 4 }
 
         it 'responds with paginated query results and no next_page' do
-          expect(subject[:items].first['name']).to eq("It's gonna be a bright")
-          expect(subject[:next_page]).to be_nil
+          expect(query_result[:items].first['name']).to eq("It's gonna be a bright")
+          expect(query_result[:next_page]).to be_nil
         end
       end
 
@@ -41,7 +41,7 @@ RSpec.describe ReleaseHighlight, :clean_gitlab_redis_cache, feature_category: :r
         let(:page) { 84 }
 
         it 'returns nil' do
-          expect(subject).to be_nil
+          expect(query_result).to be_nil
         end
       end
     end
@@ -49,25 +49,25 @@ RSpec.describe ReleaseHighlight, :clean_gitlab_redis_cache, feature_category: :r
 
   describe '.paginated' do
     context 'with no page param' do
-      subject { described_class.paginated }
+      subject(:paginated) { described_class.paginated }
 
       it 'uses multiple levels of cache' do
         expect(Rails.cache).to receive(:fetch).with("release_highlight:all_tiers:items:page-1:#{Gitlab.revision}", { expires_in: described_class::CACHE_DURATION }).and_call_original
         expect(Rails.cache).to receive(:fetch).with("release_highlight:all_tiers:file_paths:#{Gitlab.revision}", { expires_in: described_class::CACHE_DURATION }).and_call_original
 
-        subject
+        paginated
       end
 
       it 'returns platform specific items' do
-        expect(subject[:items].count).to eq(1)
-        expect(subject[:items].first['name']).to eq("bright and sunshinin' day")
-        expect(subject[:next_page]).to eq(2)
+        expect(paginated[:items].count).to eq(1)
+        expect(paginated[:items].first['name']).to eq("bright and sunshinin' day")
+        expect(paginated[:next_page]).to eq(2)
       end
 
       it 'parses the description as markdown and returns html, and links are target="_blank"' do
         stub_commonmark_sourcepos_disabled
 
-        expect(subject[:items].first['description']).to eq('<p dir="auto">bright and sunshinin\' <a href="https://en.wikipedia.org/wiki/Day" rel="nofollow noreferrer noopener" target="_blank">day</a></p>')
+        expect(paginated[:items].first['description']).to eq('<p dir="auto">bright and sunshinin\' <a href="https://en.wikipedia.org/wiki/Day" rel="nofollow noreferrer noopener" target="_blank">day</a></p>')
       end
 
       it 'logs an error if theres an error parsing markdown for an item, and skips it' do
@@ -76,13 +76,13 @@ RSpec.describe ReleaseHighlight, :clean_gitlab_redis_cache, feature_category: :r
         allow(Banzai).to receive(:render).and_raise
 
         expect(Gitlab::ErrorTracking).to receive(:track_exception).exactly(whats_new_items_count).times
-        expect(subject[:items]).to be_empty
+        expect(paginated[:items]).to be_empty
       end
 
       context 'when Gitlab.com', :saas do
         it 'responds with a different set of data' do
-          expect(subject[:items].count).to eq(1)
-          expect(subject[:items].first['name']).to eq("I think I can make it now the pain is gone")
+          expect(paginated[:items].count).to eq(1)
+          expect(paginated[:items].first['name']).to eq("I think I can make it now the pain is gone")
         end
       end
 
@@ -93,26 +93,27 @@ RSpec.describe ReleaseHighlight, :clean_gitlab_redis_cache, feature_category: :r
           allow(YAML).to receive(:safe_load).and_raise(Psych::Exception)
 
           expect(Gitlab::ErrorTracking).to receive(:track_exception).exactly(whats_new_files_count).times
-          expect(subject[:items]).to be_empty
+          expect(paginated[:items]).to be_empty
         end
       end
     end
   end
 
   describe '.most_recent_item_count' do
-    subject { described_class.most_recent_item_count }
+    subject(:most_recent_item_count) { described_class.most_recent_item_count }
 
     it 'uses process memory cache' do
       expect(Gitlab::ProcessMemoryCache.cache_backend).to receive(:fetch).with("release_highlight:all_tiers:recent_item_count:#{Gitlab.revision}", expires_in: described_class::CACHE_DURATION)
 
-      subject
+      most_recent_item_count
     end
 
     context 'when recent release items exist' do
       it 'returns the count from the most recent file' do
-        allow(described_class).to receive(:paginated).and_return(double(:paginated, items: [double(:item)]))
+        result = ReleaseHighlight::QueryResult.new(items: [:item], next_page: nil)
+        allow(described_class).to receive(:paginated).and_return(result)
 
-        expect(subject).to eq(1)
+        expect(most_recent_item_count).to eq(1)
       end
     end
 
@@ -120,24 +121,24 @@ RSpec.describe ReleaseHighlight, :clean_gitlab_redis_cache, feature_category: :r
       it 'returns nil' do
         allow(described_class).to receive(:paginated).and_return(nil)
 
-        expect(subject).to be_nil
+        expect(most_recent_item_count).to be_nil
       end
     end
   end
 
   describe '.most_recent_version_digest' do
-    subject { described_class.most_recent_version_digest }
+    subject(:most_recent_version_digest) { described_class.most_recent_version_digest }
 
     it 'uses process memory cache' do
       expect(Gitlab::ProcessMemoryCache.cache_backend).to receive(:fetch).with("release_highlight:all_tiers:most_recent_version_digest:#{Gitlab.revision}", expires_in: described_class::CACHE_DURATION)
 
-      subject
+      most_recent_version_digest
     end
 
     context 'when recent release items exist' do
       it 'returns a digest from the release of the first item of the most recent file' do
         # this value is coming from fixture data
-        expect(subject).to eq(Digest::SHA256.hexdigest('01.05'))
+        expect(most_recent_version_digest).to eq(Digest::SHA256.hexdigest('01.05'))
       end
     end
 
@@ -145,7 +146,7 @@ RSpec.describe ReleaseHighlight, :clean_gitlab_redis_cache, feature_category: :r
       it 'returns nil' do
         allow(described_class).to receive(:paginated).and_return(nil)
 
-        expect(subject).to be_nil
+        expect(most_recent_version_digest).to be_nil
       end
     end
   end
@@ -190,20 +191,20 @@ RSpec.describe ReleaseHighlight, :clean_gitlab_redis_cache, feature_category: :r
   end
 
   describe 'QueryResult' do
-    subject { ReleaseHighlight::QueryResult.new(items: items, next_page: 2) }
+    subject(:query_result) { ReleaseHighlight::QueryResult.new(items: items, next_page: 2) }
 
     let(:items) { [:item] }
 
     it 'responds to map' do
-      expect(subject.map(&:to_s)).to eq(items.map(&:to_s))
+      expect(query_result.map(&:to_s)).to eq(items.map(&:to_s))
     end
   end
 
   describe '.current_package' do
-    subject { described_class.current_package }
+    subject(:current_package) { described_class.current_package }
 
     it 'returns Free' do
-      expect(subject).to eq('Free')
+      expect(current_package).to eq('Free')
     end
   end
 
@@ -211,7 +212,7 @@ RSpec.describe ReleaseHighlight, :clean_gitlab_redis_cache, feature_category: :r
     it 'joins relative file paths with the root path to avoid caching the root url' do
       allow(described_class).to receive(:relative_file_paths).and_return([+'/a.yml'])
 
-      expect(described_class.file_paths.first).to eq("#{Rails.root}/a.yml")
+      expect(described_class.file_paths.first).to eq(Rails.root.join('a.yml').to_s)
     end
   end
 

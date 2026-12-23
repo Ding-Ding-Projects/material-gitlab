@@ -24,7 +24,7 @@ module Gitlab
         return unless refs_to_preload.key?(project.id)
 
         refs_to_preload[project.id].each do |ref_name|
-          project.repository.lazy_ref_exists?(ref_name)
+          project.repository.lazy_ref(ref_name)
         end
       end
 

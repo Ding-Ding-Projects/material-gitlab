@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
-group: Static Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Code Scanning
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: SAST rules
 ---
 
@@ -30,7 +30,7 @@ SAST is designed to be used in its default configuration, but you can [configure
 
 ## Source of rules
 
-The vulnerability detection rules used by SAST depends on the analyzer used, either GitLab Advanced
+The vulnerability detection rules used by SAST depend on the analyzer used, either GitLab Advanced
 SAST or the Semgrep-based analyzer.
 
 ### GitLab Advanced SAST
@@ -55,8 +55,8 @@ GitLab creates, maintains, and supports the rules that are used in the Semgrep-b
 This analyzer scans [many languages](_index.md#supported-languages-and-frameworks) in a single CI/CD pipeline job.
 It combines:
 
-- the Semgrep open-source engine.
-- a GitLab-managed detection ruleset, which is managed in [the GitLab-managed open source `sast-rules` project](https://gitlab.com/gitlab-org/security-products/sast-rules).
+- The Semgrep open-source engine.
+- A GitLab-managed detection ruleset, which is managed in [the GitLab-managed open source `sast-rules` project](https://gitlab.com/gitlab-org/security-products/sast-rules).
 - GitLab proprietary technology for [vulnerability tracking](_index.md#advanced-vulnerability-tracking).
 
 ### Other analyzers
@@ -69,6 +69,9 @@ The rules for these scans are defined in the upstream projects for each scanner.
 GitLab updates rules regularly based on customer feedback and internal research.
 Rules are released as part of the container image for each analyzer.
 You automatically receive updated analyzers and rules unless you [manually pin analyzers to a specific version](_index.md#pin-analyzer-image-version).
+
+To identify the rules version bundled with a Semgrep analyzer image, see
+[Identify the bundled Semgrep rules version](analyzers.md#identify-the-bundled-semgrep-rules-version).
 
 Analyzers and their rules are updated [at least monthly](../detect/vulnerability_scanner_maintenance.md) if relevant updates are available.
 

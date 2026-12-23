@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: グループWebhook API
 description: "グループのWebhookをREST APIで設定し、管理します。"
 ---
@@ -27,7 +27,7 @@ description: "グループのWebhookをREST APIで設定し、管理します。
 GET /groups/:id/hooks
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型            | 必須 | 説明 |
 | --------- | --------------- | -------- | ----------- |
@@ -105,7 +105,7 @@ curl --request GET \
 GET /groups/:id/hooks/:hook_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型           | 必須 | 説明 |
 | --------- | -------------- | -------- | ----------- |
@@ -180,7 +180,7 @@ curl --request GET \
 GET /groups/:id/hooks/:hook_id/events
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性  | 型                 | 必須 | 説明 |
 |----------- |--------------------- |--------- |------------ |
@@ -464,7 +464,7 @@ curl --request GET \
 POST /groups/:id/hooks/:hook_id/events/:hook_event_id/resend
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性       | 型              | 必須 | 説明 |
 |---------------- |------------------ |--------- |------------ |
@@ -504,7 +504,7 @@ curl --request POST \
 POST /groups/:id/hooks
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性                      | 型              | 必須 | 説明 |
 |------------------------------- |------------------ |--------- |------------ |
@@ -605,7 +605,7 @@ curl --request POST \
 PUT /groups/:id/hooks/:hook_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性                                   | 型              | 必須 | 説明 |
 |-------------------------------------------- |------------------ |--------- |------------ |
@@ -705,7 +705,7 @@ curl --request POST \
 DELETE /groups/:id/hooks/:hook_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 | --------- | ----------------- | -------- | ----------- |
@@ -773,7 +773,7 @@ curl --request POST \
 PUT /groups/:id/hooks/:hook_id/custom_headers/:key
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 |---------- |------------------ |--------- |------------ |
@@ -806,7 +806,7 @@ curl --request PUT \
 DELETE /groups/:id/hooks/:hook_id/custom_headers/:key
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 |---------- |------------------ |--------- |------------ |
@@ -838,7 +838,7 @@ curl --request DELETE \
 PUT /groups/:id/hooks/:hook_id/url_variables/:key
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 |---------- |------------------ |--------- |------------ |
@@ -865,7 +865,7 @@ curl --request PUT \
 DELETE /groups/:id/hooks/:hook_id/url_variables/:key
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 |---------- |------------------ |--------- |------------ |

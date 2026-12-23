@@ -25,7 +25,7 @@ module Gitlab
       # so we trust the env and skip the local enforcement.
       def match_ci_env!(task_name)
         if %w[true 1].include?(ENV['FOSS_ONLY'].to_s)
-          abort "#{task_name} cannot run with FOSS_ONLY=#{ENV['FOSS_ONLY']}; EE routes would be missing."
+          abort "#{task_name} cannot run with FOSS_ONLY=#{ENV['FOSS_ONLY']}; EE routes would be missing." # rubocop:disable Rails/Exit -- used only in rake tasks
         end
 
         return if ENV['CI']
@@ -142,7 +142,7 @@ module Gitlab
           source_location = route_source_location(global_route)
           next false if source_location.nil?
 
-          source_location.delete_prefix(Rails.root.to_s).start_with?('/ee/config/routes')
+          source_location.delete_prefix(Rails.root.to_s).match?(%r{\A/(?:domains/[^/]+/)?ee/config/routes})
         end
       end
 
@@ -166,59 +166,48 @@ module Gitlab
       end
 
       def generate_path_helper(global_route, organization_route)
-        return generate_path_helper_without_organization_scoping(global_route) if organization_route.nil?
-
         # To support short hand project helpers defined in
         # https://gitlab.com/gitlab-org/gitlab/-/blob/4202e37329fb343ae674db79593ce04427ebab6b/config/routes.rb#L368
-        if global_route.name.include?('namespace_project')
-          return generate_project_path_helper(global_route, organization_route)
+        #
+        # Only a route whose first two parts are the project path qualifies;
+        # `/admin/projects/*namespace_id/:id` is an admin page and takes the
+        # standard treatment below.
+        if global_route.name.include?('namespace_project') &&
+            global_route.path.spec.to_s.start_with?('/*namespace_id/')
+          return generate_project_path_helper(global_route)
         end
+
+        return generate_path_helper_without_organization_scoping(global_route) if organization_route.nil?
 
         generate_standard_path_helper(global_route, organization_route)
       end
 
-      # To support short hand project helpers defined in
-      # https://gitlab.com/gitlab-org/gitlab/-/blob/4202e37329fb343ae674db79593ce04427ebab6b/config/routes.rb#L368
-      def generate_project_path_helper(global_route, organization_route)
-        # `config/routes.rb` registers a shorthand `direct` URL helper for every
-        # `namespace_project_*` route by substituting the prefix (e.g.
-        # `namespace_project_jobs` -> `project_jobs`). The shorthand is what views
-        # and Ruby code use, so it's what we document in the JSDoc and use for the JS export.
+      # Project routes are not cloned under /o/:organization_path: a project in a
+      # non-default organization already carries `o/<org>/` in its full path.
+      def generate_project_path_helper(global_route)
         shorthand_route_name = global_route.name.sub('namespace_project', 'project')
 
-        global_jsdoc, global_path_helper_name, global_path_helper =
+        global_jsdoc, _, global_path_helper =
           generate_global_path_helper(global_route, rails_route_name: shorthand_route_name)
-        organization_path_helper_name, organization_path_helper = generate_organization_path_helper(
-          organization_route
-        )
 
-        private_global_path_helper_name = private_path_helper_name(global_path_helper_name)
-        private_organization_path_helper_name = private_path_helper_name(organization_path_helper_name)
+        jsdoc = project_full_path_jsdoc(global_jsdoc)
+        project_path_helper_name = "#{shorthand_route_name}_path".camelize(:lower)
 
-        # Adjust arguments in JSDoc to show projectPath as the argument
-        jsdoc = global_jsdoc
+        <<~JS
+          #{jsdoc}export const #{project_path_helper_name} = /*#__PURE__*/ withProjectFullPath(
+            () => #{global_path_helper}
+          );
+        JS
+      end
+
+      # Adjust arguments in JSDoc to show projectFullPath as the argument
+      def project_full_path_jsdoc(jsdoc)
+        jsdoc
           .sub(%r{\*namespace_id/:(?:project_)?id}, ':project_full_path')
           .sub(
             / \* @param {any} namespaceId\n \* @param {any} (?:project)?[Ii]d/,
             ' * @param {string} projectFullPath'
           )
-
-        project_path_helper_name = "#{shorthand_route_name}_path".camelize(:lower)
-
-        <<~JS
-            #{jsdoc}export const #{project_path_helper_name} = /*#__PURE__*/ (projectFullPath, ...args) => {
-              const #{private_organization_path_helper_name} = #{organization_path_helper};
-              const #{private_global_path_helper_name} = #{global_path_helper};
-
-              const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
-
-              if (hasOrganizationScopedPaths()) {
-                return #{private_organization_path_helper_name}(gon.current_organization.path, namespacePath, projectPath, ...args);
-              }
-
-              return #{private_global_path_helper_name}(namespacePath, projectPath, ...args);
-            };
-        JS
       end
 
       def generate_standard_path_helper(global_route, organization_route)
@@ -231,15 +220,17 @@ module Gitlab
         private_organization_path_helper_name = private_path_helper_name(organization_path_helper_name)
 
         <<~JS
-          #{global_jsdoc}export const #{global_path_helper_name} = /*#__PURE__*/ (...args) => {
+          #{annotate_jsdoc_with_organization_path_option(global_jsdoc)}export const #{global_path_helper_name} = /*#__PURE__*/ (...args) => {
             const #{private_organization_path_helper_name} = #{organization_path_helper};
             const #{private_global_path_helper_name} = #{global_path_helper};
 
-            if (hasOrganizationScopedPaths()) {
-              return #{private_organization_path_helper_name}(gon.current_organization.path, ...args);
+            const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+            if (organizationPath) {
+              return #{private_organization_path_helper_name}(organizationPath, ...routeArgs);
             }
 
-            return #{private_global_path_helper_name}(...args);
+            return #{private_global_path_helper_name}(...routeArgs);
           };
         JS
       end
@@ -286,6 +277,16 @@ module Gitlab
         end
       end
 
+      # Only helpers with an organization scoped counterpart run `resolveOrganizationScope`, so
+      # only those document `organizationPath`. Anywhere else it would be serialized into the
+      # query string rather than switching the scope.
+      def annotate_jsdoc_with_organization_path_option(jsdoc)
+        jsdoc.sub(/^ \* @param \{object \| undefined\} options\n/) do |options_param|
+          "#{options_param} * @param {string | null | undefined} options.organizationPath Path of organization to " \
+            "nest under. Pass `null` to remove path from URL params when outside of an organization data context.\n"
+        end
+      end
+
       def route_controller_action(global_route)
         controller = global_route.requirements[:controller]
         action = global_route.requirements[:action]
@@ -310,7 +311,7 @@ module Gitlab
       end
 
       def utils_import_statement(path_helpers)
-        imports = %w[hasOrganizationScopedPaths splitProjectFullPath].select do |name|
+        imports = %w[resolveOrganizationScope withProjectFullPath].select do |name|
           path_helpers.include?(name)
         end
 
@@ -324,12 +325,44 @@ module Gitlab
       def javascript_utils
         <<~JS
           #{GENERATED_FILE_HEADER}
-          // Check if the current organization has a scoped path.
-          // Calls https://gitlab.com/gitlab-org/gitlab/-/blob/4202e37329fb343ae674db79593ce04427ebab6b/app/models/organizations/organization.rb#L127
-          // Used to support automatic swapping of organization scoped routes similar to what we do in
-          // https://gitlab.com/gitlab-org/gitlab/-/blob/4202e37329fb343ae674db79593ce04427ebab6b/app/helpers/routing/organizations_helper.rb#L92
-          export const hasOrganizationScopedPaths = () =>
-            gon?.current_organization?.has_scoped_paths ?? false;
+          // js-routes reads the trailing argument as a route parameter rather than an options
+          // hash when it carries `id`, `to_param` or `toParam`. Mirrors `looks_like_serialized_model`
+          // in `core.js`, which is where `extract_options` makes the same call.
+          const isOptionsObject = (value) =>
+            Object.prototype.toString.call(value) === '[object Object]' &&
+            ('_options' in value || !('id' in value || 'to_param' in value || 'toParam' in value));
+
+          // Mirror `::Current.data_context` and `::Current.organization_resolver&.from_organization_params&.path` in
+          // `Routing::OrganizationsHelper::MappedHelpers#scoped_path_for`.
+          const dataContextOrganizationPath = () => gon?.data_context_organization_path;
+          const requestOrganizationPath = () => gon?.organization_path;
+
+          // Strip `organizationPath` so js-routes does not turn it into a query parameter.
+          const withoutOrganizationPathOption = (args) => {
+            const { organizationPath, ...routeOptions } = args[args.length - 1];
+
+            return [...args.slice(0, -1), routeOptions];
+          };
+
+          // Mirrors `Routing::OrganizationsHelper::MappedHelpers#scoped_path_for`.
+          export const resolveOrganizationScope = (args) => {
+            const options = args[args.length - 1];
+            const hasOrganizationPathOption = isOptionsObject(options) && 'organizationPath' in options;
+            const routeArgs = hasOrganizationPathOption ? withoutOrganizationPathOption(args) : args;
+            const dataContextPath = dataContextOrganizationPath();
+
+            if (dataContextPath) {
+              return { organizationPath: dataContextPath, routeArgs };
+            }
+
+            // `null` opts out of organization scoping, `undefined` reads as "not specified"
+            // so that an unresolved value does not silently drop the request's own scope.
+            if (hasOrganizationPathOption && options.organizationPath !== undefined) {
+              return { organizationPath: options.organizationPath, routeArgs };
+            }
+
+            return { organizationPath: requestOrganizationPath(), routeArgs };
+          };
 
           // The private `namespaceProject` helpers expect separate `namespacePath`
           // and `projectPath` arguments. Typically we only have `project.fullPath`
@@ -346,9 +379,19 @@ module Gitlab
 
             const splitProjectFullPath = projectFullPath.split("/");
             const namespacePath = splitProjectFullPath.slice(0, -1).join("/");
-            const projectPath = splitProjectFullPath.at(-1);
+            const projectPath = splitProjectFullPath[splitProjectFullPath.length - 1];
 
             return { namespacePath, projectPath };
+          };
+
+          // Splits `projectFullPath` for the private `namespaceProject` helper that
+          // `buildPath` returns. The helper is created on each call.
+          export const withProjectFullPath = (buildPath) => (projectFullPath, ...args) => {
+            const { namespacePath, projectPath } = splitProjectFullPath(projectFullPath);
+
+            const namespaceProjectPath = buildPath();
+
+            return namespaceProjectPath(namespacePath, projectPath, ...args);
           };
         JS
       end

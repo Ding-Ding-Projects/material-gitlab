@@ -1,6 +1,6 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import * as actions from 'ee/analytics/productivity_analytics/store/modules/table/actions';
 import * as types from 'ee/analytics/productivity_analytics/store/modules/table/mutation_types';
 import getInitialState from 'ee/analytics/productivity_analytics/store/modules/table/state';
@@ -31,12 +31,12 @@ describe('Productivity analytics table actions', () => {
   };
 
   const headers = {
-    'X-Next-Page': pageInfo.nextPage,
-    'X-Page': pageInfo.page,
-    'X-Per-Page': pageInfo.perPage,
-    'X-Prev-Page': pageInfo.previousPage,
-    'X-Total': pageInfo.total,
-    'X-Total-Pages': pageInfo.totalPages,
+    'X-Next-Page': String(pageInfo.nextPage),
+    'X-Page': String(pageInfo.page),
+    'X-Per-Page': String(pageInfo.perPage),
+    'X-Prev-Page': String(pageInfo.previousPage),
+    'X-Total': String(pageInfo.total),
+    'X-Total-Pages': String(pageInfo.totalPages),
   };
 
   beforeEach(() => {
@@ -115,7 +115,7 @@ describe('Productivity analytics table actions', () => {
             { type: 'requestMergeRequests' },
             {
               type: 'receiveMergeRequestsSuccess',
-              payload: { data: mockMergeRequests, headers },
+              payload: { data: mockMergeRequests, headers: expect.objectContaining(headers) },
             },
           ],
         ));
@@ -195,14 +195,16 @@ describe('Productivity analytics table actions', () => {
         ],
       ));
 
-    it('should not dispatch setColumnMetric when metric is "days_to_merge"', () =>
-      testAction(
-        actions.setSortField,
-        'days_to_merge',
-        mockedContext.state,
-        [{ type: types.SET_SORT_FIELD, payload: 'days_to_merge' }],
-        [{ type: 'fetchMergeRequests' }],
-      ));
+    describe('when metric is "days_to_merge"', () => {
+      it('should not dispatch setColumnMetric', () =>
+        testAction(
+          actions.setSortField,
+          'days_to_merge',
+          mockedContext.state,
+          [{ type: types.SET_SORT_FIELD, payload: 'days_to_merge' }],
+          [{ type: 'fetchMergeRequests' }],
+        ));
+    });
   });
 
   describe('toggleSortOrder', () => {

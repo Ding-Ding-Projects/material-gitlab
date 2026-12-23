@@ -31,11 +31,17 @@ RSpec.describe Geo::ContainerRepositoryRegistry, :geo, feature_category: :geo_re
     end
 
     with_them do
-      it do
+      it 'makes the matching state predicate return true' do
         registry.update_attribute(:state, state)
 
         expect(registry.public_send(state_method)).to be_truthy
       end
+    end
+
+    it 'returns an unrecognized value unchanged' do
+      registry.update_attribute(:state, 'unknown')
+
+      expect(registry.state).to eq('unknown')
     end
   end
 
@@ -59,7 +65,7 @@ RSpec.describe Geo::ContainerRepositoryRegistry, :geo, feature_category: :geo_re
       stub_container_registry_config(enabled: true)
     end
 
-    context 'untracked IDs' do
+    context 'with untracked IDs' do
       before do
         create(:geo_container_repository_registry, container_repository_id: container_repository_1.id)
         create(:geo_container_repository_registry, :failed, container_repository_id: container_repository_3.id)
@@ -105,7 +111,7 @@ RSpec.describe Geo::ContainerRepositoryRegistry, :geo, feature_category: :geo_re
       end
     end
 
-    context 'unused tracked IDs' do
+    context 'with unused tracked IDs' do
       context 'with an orphaned registry' do
         let!(:orphaned) { create(:geo_container_repository_registry, container_repository_id: container_repository_1.id) }
 
@@ -134,7 +140,7 @@ RSpec.describe Geo::ContainerRepositoryRegistry, :geo, feature_category: :geo_re
         let(:secondary) { create(:geo_node, selective_sync_type: 'namespaces', namespaces: [synced_group]) }
 
         context 'with a tracked container_registry' do
-          context 'excluded from selective sync' do
+          context 'when excluded from selective sync' do
             let!(:registry_entry) { create(:geo_container_repository_registry, container_repository_id: container_repository_3.id) }
 
             it 'includes tracked container_registry IDs that exist but are not in a selectively synced project' do
@@ -146,7 +152,7 @@ RSpec.describe Geo::ContainerRepositoryRegistry, :geo, feature_category: :geo_re
             end
           end
 
-          context 'included in selective sync' do
+          context 'when included in selective sync' do
             let!(:registry_entry) { create(:geo_container_repository_registry, container_repository_id: container_repository_1.id) }
 
             it 'excludes tracked container_registry IDs that are in selectively synced projects' do
@@ -166,7 +172,7 @@ RSpec.describe Geo::ContainerRepositoryRegistry, :geo, feature_category: :geo_re
         context 'with a tracked container_registry' do
           let!(:registry_entry) { create(:geo_container_repository_registry, container_repository_id: container_repository_1.id) }
 
-          context 'excluded from selective sync' do
+          context 'when excluded from selective sync' do
             it 'includes tracked container_registry IDs that exist but are not in a selectively synced project' do
               range = container_repository_1.id..container_repository_1.id
 
@@ -176,7 +182,7 @@ RSpec.describe Geo::ContainerRepositoryRegistry, :geo, feature_category: :geo_re
             end
           end
 
-          context 'included in selective sync' do
+          context 'when included in selective sync' do
             let!(:registry_entry) { create(:geo_container_repository_registry, container_repository_id: container_repository_5.id) }
 
             it 'excludes tracked container_registry IDs that are in selectively synced projects' do
@@ -188,6 +194,106 @@ RSpec.describe Geo::ContainerRepositoryRegistry, :geo, feature_category: :geo_re
             end
           end
         end
+      end
+    end
+  end
+
+  describe '.raw_state_values' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:state, :raw_values) do
+      :pending | %w[0 pending]
+      :started | %w[1 started]
+      :synced  | %w[2 synced]
+      :failed  | %w[3 failed]
+    end
+
+    with_them do
+      it 'returns the legacy and current raw state column values' do
+        expect(described_class.raw_state_values(state)).to eq(raw_values)
+      end
+    end
+  end
+
+  describe 'Geo::ContainerRepositoryReplicator.registry_counts' do
+    before do
+      stub_batch_counter_transaction_open_check
+      allow(Geo::ContainerRepositoryReplicator).to receive(:verification_enabled?).and_return(true)
+
+      # Legacy rows hold string states, or nil, in the state column.
+      [['synced', 2], ['2', 2], ['failed', 3], ['3', 3], [nil, 3]].each do |raw_state, verification_state|
+        registry = create(:geo_container_repository_registry)
+        registry.update_columns(state: raw_state, verification_state: verification_state)
+      end
+    end
+
+    it 'counts legacy string states as synced and failed' do
+      expect(Geo::ContainerRepositoryReplicator.registry_counts).to eq(
+        registry_count: 5,
+        synced_count: 2,
+        failed_count: 2,
+        verified_count: 2,
+        verification_failed_count: 0,
+        verification_total_count: 2
+      )
+    end
+  end
+
+  describe '#mark_failed_atomically' do
+    let(:error) { StandardError.new('connection refused') }
+
+    context 'when the registry is started' do
+      let(:registry) { create(:geo_container_repository_registry, :started) }
+
+      it 'marks the registry as failed with the failure fields' do
+        freeze_time do
+          allow(registry).to receive(:next_retry_time).with(1, nil).and_return(1.minute.from_now)
+
+          expect(registry.mark_failed_atomically(message: 'Sync failed', error: error)).to be(true)
+
+          expect(registry.reload).to have_attributes(
+            failed?: true,
+            last_sync_failure: 'Sync failed: connection refused',
+            retry_count: 1,
+            retry_at: 1.minute.from_now
+          )
+        end
+      end
+
+      it 'logs the state transition' do
+        expect(registry).to receive(:log_warning).with(
+          "Sync state transition",
+          { registry_id: registry.id, model_record_id: registry.container_repository_id, from: 'started', to: 'failed' }
+        )
+
+        registry.mark_failed_atomically(message: 'Sync failed', error: error)
+      end
+
+      it 'does not update other started registries' do
+        other_registry = create(:geo_container_repository_registry, :started)
+
+        registry.mark_failed_atomically(message: 'Sync failed', error: error)
+
+        expect(other_registry.reload.started?).to be(true)
+      end
+
+      it 'truncates the failure message to 255 characters' do
+        registry.mark_failed_atomically(message: 'a' * 300)
+
+        expect(registry.reload.last_sync_failure.length).to eq(255)
+      end
+    end
+
+    context 'when the registry was set to pending during the sync' do
+      let(:registry) { create(:geo_container_repository_registry, :started) }
+
+      it 'leaves the registry pending' do
+        described_class.find(registry.id).pending!
+
+        expect(registry).not_to receive(:log_warning)
+        expect(registry.mark_failed_atomically(message: 'Sync failed', error: error)).to be(false)
+
+        expect(registry.reload).to have_attributes(pending?: true, last_sync_failure: nil, retry_count: 0)
       end
     end
   end
@@ -205,15 +311,15 @@ RSpec.describe Geo::ContainerRepositoryRegistry, :geo, feature_category: :geo_re
       expect(described_class.replication_enabled?).to be_falsey
     end
   end
-end
 
-RSpec.describe Geo::ContainerRepositoryRegistry, :geo, type: :model, feature_category: :geo_replication do
-  let_it_be(:registry, freeze: true) { build(:geo_container_repository_registry) }
+  context 'with the Geo framework' do
+    let_it_be(:registry, freeze: true) { build(:geo_container_repository_registry) }
 
-  specify 'factory is valid' do
-    expect(registry).to be_valid
+    specify 'factory is valid' do
+      expect(registry).to be_valid
+    end
+
+    include_examples 'a Geo framework registry'
+    include_examples 'a Geo searchable registry'
   end
-
-  include_examples 'a Geo framework registry'
-  include_examples 'a Geo searchable registry'
 end

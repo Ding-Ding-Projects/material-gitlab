@@ -204,19 +204,20 @@ describe('MergeTrainsApp', () => {
       });
     });
 
-    it.each`
+    describe.each`
       branchValue     | expectedBranch
       ${'dev-branch'} | ${'dev-branch'}
       ${null}         | ${'master'}
-    `(
-      'expects $expectedBranch when branch query param is $branchValue',
-      async ({ branchValue, expectedBranch }) => {
+    `('when the branch query param is $branchValue', ({ branchValue, expectedBranch }) => {
+      beforeEach(async () => {
         jest.spyOn(urlUtils, 'getParameterByName').mockReturnValue(branchValue);
 
         createComponent();
 
         await waitForPromises();
+      });
 
+      it(`queries the ${expectedBranch} branch`, () => {
         const expectedVariables = {
           fullPath: 'namespace/project',
           targetBranch: expectedBranch,
@@ -234,8 +235,8 @@ describe('MergeTrainsApp', () => {
           activityStatus: 'COMPLETED',
           ...expectedVariables,
         });
-      },
-    );
+      });
+    });
   });
 
   describe('query errors', () => {

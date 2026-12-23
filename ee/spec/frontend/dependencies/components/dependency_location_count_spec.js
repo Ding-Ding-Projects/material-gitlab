@@ -4,9 +4,12 @@ import { GlIcon, GlCollapsibleListbox, GlLink } from '@gitlab/ui';
 import { shallowMountExtended, mountExtended } from 'helpers/vue_test_utils_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
+import { createAlert } from '~/alert';
 import DependencyLocationCount from 'ee/dependencies/components/dependency_location_count.vue';
 import getDependencyLocations from 'ee/dependencies/graphql/dependency_locations.query.graphql';
 import { SEARCH_MIN_THRESHOLD } from 'ee/dependencies/components/constants';
+
+jest.mock('~/alert');
 
 Vue.use(VueApollo);
 
@@ -32,7 +35,8 @@ describe('Dependency Location Count component', () => {
     },
   });
 
-  const createLocationNode = ({ location = {}, project = {}, ...overrides } = {}) => ({
+  const createLocationNode = ({ location = {}, ...overrides } = {}) => ({
+    __typename: 'DependencyLocation',
     occurrenceId: 'gid://gitlab/Sbom::Occurrence/1',
     hasDependencyPaths: false,
     ...overrides,
@@ -41,7 +45,6 @@ describe('Dependency Location Count component', () => {
       id: 'gid://gitlab/Project/1',
       name: projectName,
       fullPath: projectFullPath,
-      ...project,
     },
   });
 
@@ -97,22 +100,23 @@ describe('Dependency Location Count component', () => {
     expect(findToggleText().html()).toMatchSnapshot();
   });
 
-  it.each`
+  describe.each`
     locationCount | headerText
     ${1}          | ${'1 location'}
     ${2}          | ${'2 locations'}
-  `(
-    'renders correct location text when `locationCount` is $locationCount',
-    ({ locationCount, headerText }) => {
+  `('when `locationCount` is $locationCount', ({ locationCount, headerText }) => {
+    beforeEach(() => {
       createComponent({
         propsData: {
           locationCount,
         },
       });
+    });
 
+    it('renders correct location text', () => {
       expect(findLocationList().props('headerText')).toBe(headerText);
-    },
-  );
+    });
+  });
 
   it('renders the listbox', () => {
     createComponent();
@@ -123,6 +127,29 @@ describe('Dependency Location Count component', () => {
       items: [],
       loading: false,
       searching: true,
+    });
+  });
+
+  describe('when the query fails', () => {
+    beforeEach(() => {
+      apolloResolver = jest.fn().mockRejectedValue(new Error('GraphQL error'));
+      createComponent();
+    });
+
+    it('shows an alert', async () => {
+      await clickLocationList();
+
+      expect(createAlert).toHaveBeenCalledWith({
+        message: 'There was a problem fetching the locations for this dependency.',
+        captureError: true,
+        error: expect.any(Error),
+      });
+    });
+
+    it('stops loading', async () => {
+      await clickLocationList();
+
+      expect(findLocationList().props('searching')).toBe(false);
     });
   });
 
@@ -145,14 +172,18 @@ describe('Dependency Location Count component', () => {
       expect(findLocationList().props('searching')).toBe(false);
     });
 
-    it('sets searching when search term is updated', async () => {
-      await findLocationList().vm.$emit('search', 'a');
+    describe('when search term is updated', () => {
+      beforeEach(async () => {
+        await findLocationList().vm.$emit('search', 'a');
+      });
 
-      expect(findLocationList().props('searching')).toBe(true);
+      it('sets searching', async () => {
+        expect(findLocationList().props('searching')).toBe(true);
 
-      await waitForPromises();
+        await waitForPromises();
 
-      expect(findLocationList().props('searching')).toBe(false);
+        expect(findLocationList().props('searching')).toBe(false);
+      });
     });
 
     it('renders location information', async () => {
@@ -164,15 +195,19 @@ describe('Dependency Location Count component', () => {
       expect(wrapper.text()).not.toContain(topLevelText);
     });
 
-    it('renders no locations without throwing when dependencyLocations is null', async () => {
-      apolloResolver = jest.fn().mockResolvedValue({
-        data: { group: { id: 'gid://gitlab/Group/1', dependencyLocations: null } },
+    describe('when dependencyLocations is null', () => {
+      beforeEach(async () => {
+        apolloResolver = jest.fn().mockResolvedValue({
+          data: { group: { id: 'gid://gitlab/Group/1', dependencyLocations: null } },
+        });
+        createComponent({ mountFn: mountExtended });
+
+        await clickLocationList();
       });
-      createComponent({ mountFn: mountExtended });
 
-      await clickLocationList();
-
-      expect(findLocationList().props('items')).toEqual([]);
+      it('renders no locations without throwing', () => {
+        expect(findLocationList().props('items')).toEqual([]);
+      });
     });
 
     describe('when top level is set to true', () => {
@@ -267,15 +302,16 @@ describe('Dependency Location Count component', () => {
 
         const emittedData = wrapper.emitted('click-dependency-path')[0][0];
 
-        expect(emittedData).toEqual(
-          expect.arrayContaining([
-            expect.objectContaining({
-              location: dependencyPathNode.location,
-              project: dependencyPathNode.project,
-              value: 0,
-            }),
-          ]),
-        );
+        expect(emittedData).toEqual([
+          {
+            location: dependencyPathNode.location,
+            project: dependencyPathNode.project,
+            occurrenceId: 1,
+            hasDependencyPaths: true,
+            value: 0,
+            text: null,
+          },
+        ]);
       });
 
       it('does not show the dependency path button', async () => {

@@ -87,11 +87,11 @@ export default {
   computed: {
     itemLabels() {
       const { labels } = this.item;
-      return Object.entries(labels).map(this.getLabelBadgeText);
+      return Object.entries(labels).map((entry) => this.getLabelBadgeText(entry));
     },
     itemAnnotations() {
       const { annotations } = this.item;
-      return Object.entries(annotations).map(this.getAnnotationsText);
+      return Object.entries(annotations).map((entry) => this.getAnnotationsText(entry));
     },
     specYaml() {
       return this.getYamlStringFromJSON(this.item.spec);
@@ -136,16 +136,7 @@ export default {
     },
   },
   i18n: {
-    name: s__('KubernetesDashboard|Name'),
-    actions: s__('KubernetesDashboard|Actions'),
-    kind: s__('KubernetesDashboard|Kind'),
-    labels: s__('KubernetesDashboard|Labels'),
     status: s__('KubernetesDashboard|Status'),
-    annotations: s__('KubernetesDashboard|Annotations'),
-    spec: s__('KubernetesDashboard|Spec'),
-    containers: s__('KubernetesDashboard|Containers'),
-    events: s__('KubernetesDashboard|Events'),
-    eventsEmptyText: s__('KubernetesDashboard|No events available'),
   },
   WORKLOAD_STATUS_BADGE_VARIANTS,
   STATUS_LABELS,
@@ -154,10 +145,10 @@ export default {
 
 <template>
   <ul class="gl-list-none">
-    <workload-details-item :label="$options.i18n.name">
+    <workload-details-item :label="s__('KubernetesDashboard|Name')">
       <span class="gl-break-anywhere"> {{ item.name }}</span>
     </workload-details-item>
-    <workload-details-item v-if="hasActions" :label="$options.i18n.actions">
+    <workload-details-item v-if="hasActions" :label="s__('KubernetesDashboard|Actions')">
       <span v-for="action of item.actions" :key="action.name">
         <gl-button
           v-gl-tooltip
@@ -171,10 +162,10 @@ export default {
         />
       </span>
     </workload-details-item>
-    <workload-details-item :label="$options.i18n.kind">
+    <workload-details-item :label="s__('KubernetesDashboard|Kind')">
       {{ item.kind }}
     </workload-details-item>
-    <workload-details-item v-if="itemLabels.length" :label="$options.i18n.labels">
+    <workload-details-item v-if="itemLabels.length" :label="s__('KubernetesDashboard|Labels')">
       <div class="gl-flex gl-flex-wrap gl-gap-2">
         <gl-badge v-for="label of itemLabels" :key="label" class="gl-w-auto gl-max-w-full">
           <gl-truncate :text="label" with-tooltip />
@@ -202,15 +193,15 @@ export default {
     </workload-details-item>
     <workload-details-item
       v-if="itemAnnotations.length"
-      :label="$options.i18n.annotations"
+      :label="s__('KubernetesDashboard|Annotations')"
       collapsible
     >
       <pre>{{ annotationsYaml }}</pre>
     </workload-details-item>
-    <workload-details-item v-if="item.spec" :label="$options.i18n.spec" collapsible>
+    <workload-details-item v-if="item.spec" :label="s__('KubernetesDashboard|Spec')" collapsible>
       <pre>{{ specYaml }}</pre>
     </workload-details-item>
-    <workload-details-item v-if="hasContainers" :label="$options.i18n.containers">
+    <workload-details-item v-if="hasContainers" :label="s__('KubernetesDashboard|Containers')">
       <div
         v-for="(container, index) of item.containers"
         :key="index"
@@ -227,7 +218,7 @@ export default {
         />
       </div>
     </workload-details-item>
-    <workload-details-item :label="$options.i18n.events" collapsible>
+    <workload-details-item :label="s__('KubernetesDashboard|Events')" collapsible>
       <gl-loading-icon v-if="eventsLoading" inline />
       <gl-alert v-else-if="eventsError" variant="danger" :dismissible="false">
         {{ eventsError }}
@@ -237,7 +228,9 @@ export default {
           <k8s-event-item v-for="(event, index) in k8sEvents" :key="index" :event="event" />
         </ul>
       </div>
-      <span v-else class="gl-text-subtle">{{ $options.i18n.eventsEmptyText }}</span>
+      <span v-else class="gl-text-subtle">{{
+        s__('KubernetesDashboard|No events available')
+      }}</span>
     </workload-details-item>
   </ul>
 </template>

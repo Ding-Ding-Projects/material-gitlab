@@ -4,102 +4,22 @@ require 'spec_helper'
 
 # noinspection RubyArgCount -- Rubymine detecting wrong types, it thinks some #create are from Minitest, not FactoryBot
 RSpec.describe Clusters::AgentPolicy, feature_category: :workspaces do
-  include AdminModeHelper
   using RSpec::Parameterized::TableSyntax
 
   let_it_be_with_reload(:agent) { create(:ee_cluster_agent) }
   let_it_be_with_reload(:project) { agent.project }
-  let_it_be(:admin_in_non_admin_mode) { create(:admin) }
-  let_it_be(:admin_in_admin_mode) { create(:admin) }
-  let_it_be(:owner) { create(:user, owner_of: [project]) }
-  let_it_be(:maintainer) { create(:user, maintainer_of: [project]) }
-  let_it_be(:developer) { create(:user, developer_of: [project]) }
-  let_it_be(:reporter) { create(:user, reporter_of: [project]) }
-  let_it_be(:guest) { create(:user, guest_of: [project]) }
 
-  describe ':admin_namespace_cluster_agent_mapping' do
-    let(:ability) { :admin_namespace_cluster_agent_mapping }
-
-    where(:user, :result) do
-      ref(:guest)                   | false
-      ref(:reporter)                | false
-      ref(:developer)               | false
-      ref(:maintainer)              | false
-      ref(:owner)                   | true
-      ref(:admin_in_non_admin_mode) | false
-      ref(:admin_in_admin_mode)     | true
-    end
-
-    with_them do
-      subject(:policy_instance) { Clusters::AgentPolicy.new(user, agent) }
-
-      before do
-        enable_admin_mode!(admin_in_admin_mode) if user == admin_in_admin_mode
-
-        debug = false # Set to true to enable debugging of policies, but change back to false before committing
-        # noinspection RubyMismatchedArgumentType -- RubyMine not properly detecting that this is a Class type
-        debug_policies(user, agent, Clusters::AgentPolicy, ability) if debug
-      end
-
-      it { expect(policy_instance.allowed?(ability)).to eq(result) }
-    end
+  it 'delegates to ProjectPolicy' do
+    expect(described_class.new(nil, agent)).to delegate_to(ProjectPolicy)
   end
 
-  describe ':admin_organization_cluster_agent_mapping' do
-    let(:ability) { :admin_organization_cluster_agent_mapping }
+  describe 'organization cluster agent mapping permissions' do
     let_it_be(:organization_owner) { create(:user, owner_of: project.organization) }
 
-    where(:user, :result) do
-      ref(:guest)                   | false
-      ref(:reporter)                | false
-      ref(:developer)               | false
-      ref(:maintainer)              | false
-      ref(:owner)                   | true
-      ref(:admin_in_non_admin_mode) | false
-      ref(:admin_in_admin_mode)     | true
-      ref(:organization_owner)      | true
-    end
+    subject(:policy_instance) { described_class.new(organization_owner, agent) }
 
-    with_them do
-      subject(:policy_instance) { Clusters::AgentPolicy.new(user, agent) }
-
-      before do
-        enable_admin_mode!(admin_in_admin_mode) if user == admin_in_admin_mode
-
-        debug = false # Set to true to enable debugging of policies, but change back to false before committing
-        # noinspection RubyMismatchedArgumentType -- RubyMine not properly detecting that this is a Class type
-        debug_policies(user, agent, Clusters::AgentPolicy, ability) if debug
-      end
-
-      it { expect(policy_instance.allowed?(ability)).to eq(result) }
-    end
-  end
-
-  describe ':read_namespace_cluster_agent_mapping' do
-    let(:ability) { :read_namespace_cluster_agent_mapping }
-
-    where(:user, :result) do
-      ref(:guest)                   | false
-      ref(:reporter)                | false
-      ref(:developer)               | false
-      ref(:maintainer)              | true
-      ref(:owner)                   | true
-      ref(:admin_in_non_admin_mode) | false
-      ref(:admin_in_admin_mode)     | true
-    end
-
-    with_them do
-      subject(:policy_instance) { Clusters::AgentPolicy.new(user, agent) }
-
-      before do
-        enable_admin_mode!(admin_in_admin_mode) if user == admin_in_admin_mode
-
-        debug = false # Set to true to enable debugging of policies, but change back to false before committing
-        # noinspection RubyMismatchedArgumentType -- RubyMine not properly detecting that this is a Class type
-        debug_policies(user, agent, Clusters::AgentPolicy, ability) if debug
-      end
-
-      it { expect(policy_instance.allowed?(ability)).to eq(result) }
+    it "allows the organization owner to manage mappings on the agent" do
+      expect_allowed(:create_cluster_agent_mapping, :delete_cluster_agent_mapping)
     end
   end
 
@@ -171,7 +91,6 @@ RSpec.describe Clusters::AgentPolicy, feature_category: :workspaces do
 
   # NOTE: Leaving this method here for future use. You can also set GITLAB_DEBUG_POLICIES=1. For more details, see:
   #       https://docs.gitlab.com/ee/development/permissions/custom_roles.html#refactoring-abilities
-  # This may be generalized in the future for use across all policy specs
   # Issue: https://gitlab.com/gitlab-org/gitlab/-/issues/463453
   #
   # @param [User] user

@@ -40,88 +40,132 @@ describe('ScannerHeader', () => {
       expect(findRemoveButton().exists()).toBe(false);
     });
 
-    it('renders remove button when showRemoveButton is true', () => {
-      createComponent({ showRemoveButton: true });
+    describe('when showRemoveButton is true', () => {
+      beforeEach(() => {
+        createComponent({ showRemoveButton: true });
+      });
 
-      expect(findRemoveButton().exists()).toBe(true);
-      expect(findRemoveButton().props('icon')).toBe('remove');
-      expect(findRemoveButton().props('category')).toBe('tertiary');
+      it('renders remove button', () => {
+        expect(findRemoveButton().exists()).toBe(true);
+        expect(findRemoveButton().props('icon')).toBe('remove');
+        expect(findRemoveButton().props('category')).toBe('tertiary');
+      });
     });
   });
 
   describe('collapse icon', () => {
-    it('shows chevron-up icon when visible is true', () => {
-      createComponent({ visible: true });
+    describe('when visible is true', () => {
+      beforeEach(() => {
+        createComponent({ visible: true });
+      });
 
-      expect(findCollapseButton().props('icon')).toBe('chevron-up');
+      it('shows chevron-up icon', () => {
+        expect(findCollapseButton().props('icon')).toBe('chevron-up');
+      });
     });
 
-    it('shows chevron-down icon when visible is false', () => {
-      createComponent({ visible: false });
+    describe('when visible is false', () => {
+      beforeEach(() => {
+        createComponent({ visible: false });
+      });
 
-      expect(findCollapseButton().props('icon')).toBe('chevron-down');
+      it('shows chevron-down icon', () => {
+        expect(findCollapseButton().props('icon')).toBe('chevron-down');
+      });
     });
   });
 
   describe('margin class', () => {
-    it('adds bottom margin when visible is true', () => {
-      createComponent({ visible: true });
+    describe('when visible is true', () => {
+      beforeEach(() => {
+        createComponent({ visible: true });
+      });
 
-      expect(wrapper.find('div').classes()).toContain('gl-mb-3');
+      it('adds bottom margin', () => {
+        expect(wrapper.find('div').classes()).toContain('gl-mb-3');
+      });
     });
 
-    it('does not add bottom margin when visible is false', () => {
-      createComponent({ visible: false });
+    describe('when visible is false', () => {
+      beforeEach(() => {
+        createComponent({ visible: false });
+      });
 
-      expect(wrapper.find('div').classes()).not.toContain('gl-mb-3');
+      it('does not add bottom margin', () => {
+        expect(wrapper.find('div').classes()).not.toContain('gl-mb-3');
+      });
     });
   });
 
   describe('events', () => {
-    it('emits toggle event when collapse button is clicked', () => {
-      createComponent();
+    describe('when collapse button is clicked', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      findCollapseButton().vm.$emit('click');
+      it('emits toggle event', () => {
+        findCollapseButton().vm.$emit('click');
 
-      expect(wrapper.emitted('toggle')).toHaveLength(1);
+        expect(wrapper.emitted('toggle')).toHaveLength(1);
+      });
     });
 
-    it('emits remove event when remove button is clicked', () => {
-      createComponent({ showRemoveButton: true });
+    describe('when remove button is clicked', () => {
+      beforeEach(() => {
+        createComponent({ showRemoveButton: true });
+      });
 
-      findRemoveButton().vm.$emit('click');
+      it('emits remove event', () => {
+        findRemoveButton().vm.$emit('click');
 
-      expect(wrapper.emitted('remove')).toHaveLength(1);
+        expect(wrapper.emitted('remove')).toHaveLength(1);
+      });
     });
   });
 
   describe('default rule badge', () => {
-    it('does not render when showDefaultRuleBadge is false', () => {
-      createComponent();
+    describe('when showDefaultRuleBadge is false', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findDefaultRuleBadge().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findDefaultRuleBadge().exists()).toBe(false);
+      });
     });
 
-    it('renders when showDefaultRuleBadge is true and isDefaultConfiguration is true', () => {
-      createComponent({ showDefaultRuleBadge: true, isDefaultConfiguration: true });
+    describe('when showDefaultRuleBadge is true and isDefaultConfiguration is true', () => {
+      beforeEach(() => {
+        createComponent({ showDefaultRuleBadge: true, isDefaultConfiguration: true });
+      });
 
-      expect(findDefaultRuleBadge().exists()).toBe(true);
-      expect(findDefaultRuleBadge().props('isDefaultConfiguration')).toBe(true);
+      it('renders', () => {
+        expect(findDefaultRuleBadge().exists()).toBe(true);
+        expect(findDefaultRuleBadge().props('isDefaultConfiguration')).toBe(true);
+      });
     });
 
-    it('renders when showDefaultRuleBadge is true and isDefaultConfiguration is false', () => {
-      createComponent({ showDefaultRuleBadge: true, isDefaultConfiguration: false });
+    describe('when showDefaultRuleBadge is true and isDefaultConfiguration is false', () => {
+      beforeEach(() => {
+        createComponent({ showDefaultRuleBadge: true, isDefaultConfiguration: false });
+      });
 
-      expect(findDefaultRuleBadge().exists()).toBe(true);
-      expect(findDefaultRuleBadge().props('isDefaultConfiguration')).toBe(false);
+      it('renders', () => {
+        expect(findDefaultRuleBadge().exists()).toBe(true);
+        expect(findDefaultRuleBadge().props('isDefaultConfiguration')).toBe(false);
+      });
     });
 
-    it('emits reset event when badge emits reset', () => {
-      createComponent({ showDefaultRuleBadge: true, isDefaultConfiguration: false });
+    describe('when badge emits reset', () => {
+      beforeEach(() => {
+        createComponent({ showDefaultRuleBadge: true, isDefaultConfiguration: false });
+      });
 
-      findDefaultRuleBadge().vm.$emit('reset');
+      it('emits reset event', () => {
+        findDefaultRuleBadge().vm.$emit('reset');
 
-      expect(wrapper.emitted('reset')).toHaveLength(1);
+        expect(wrapper.emitted('reset')).toHaveLength(1);
+      });
     });
   });
 });

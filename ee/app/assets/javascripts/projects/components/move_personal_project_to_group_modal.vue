@@ -18,13 +18,13 @@ export default {
   },
   computed: {
     modalTitle() {
-      return sprintf(this.$options.i18n.modalTitle, {
+      return sprintf(s__('PersonalProject|Your project %{projectName} is not in a group'), {
         projectName: this.projectName,
       });
     },
     actionPrimary() {
       return {
-        text: this.$options.i18n.buttonLabel,
+        text: s__('PersonalProject|Learn to move a project to a group'),
         attributes: {
           target: '_blank',
           category: 'primary',
@@ -34,10 +34,6 @@ export default {
         },
       };
     },
-  },
-  i18n: {
-    modalTitle: s__('PersonalProject|Your project %{projectName} is not in a group'),
-    buttonLabel: s__('PersonalProject|Learn to move a project to a group'),
   },
   moveProjectDocsPath: helpPagePath('tutorials/move_personal_project_to_group/_index.md'),
   modalId: MOVE_PERSONAL_PROJECT_TO_GROUP_MODAL,

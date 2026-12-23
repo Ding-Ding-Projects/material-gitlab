@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: Google Cloud Compute EngineでRunnerをプロビジョニングする
 ---
 
@@ -25,7 +25,7 @@ Runnerを作成すると、Runner認証トークンがRunnerに割り当てら�
 
 プロビジョニング後、オートスケールRunnerフリートは、Google CloudでCI/CDジョブを実行する準備ができています。Runnerマネージャーは、一時的なRunnerを自動的に作成します。
 
-前提要件: 
+前提条件: 
 
 - グループRunnerの場合: グループのオーナーロール。
 - プロジェクトRunnerの場合: プロジェクトのメンテナーロール。

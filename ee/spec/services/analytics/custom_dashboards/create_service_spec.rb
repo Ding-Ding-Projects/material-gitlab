@@ -16,20 +16,14 @@ RSpec.describe Analytics::CustomDashboards::CreateService, feature_category: :cu
       panels: [
         {
           title: "Total Revenue",
-          visualization: "number",
+          visualization: { type: 'SingleStat', data: { type: 'glql', query: { glql: 'type = Issue' } }, options: {} },
           gridAttributes: { width: 4, height: 2 }
         }
       ]
     }
   end
 
-  let(:params) do
-    {
-      name: "Revenue Dashboard",
-      description: "Tracks KPIs",
-      config: valid_config
-    }
-  end
+  let(:params) { { config: valid_config } }
 
   subject(:execute) do
     described_class.new(current_user: current_user, organization: organization, params: params).execute
@@ -54,7 +48,7 @@ RSpec.describe Analytics::CustomDashboards::CreateService, feature_category: :cu
 
           dashboard = execute.payload[:dashboard]
           expect(dashboard.name).to eq("Revenue Dashboard")
-          expect(dashboard.description).to eq("Tracks KPIs")
+          expect(dashboard.description).to eq("Tracks revenue KPIs")
           expect(dashboard.config).to eq(valid_config.deep_stringify_keys)
           expect(dashboard.organization).to eq(organization)
           expect(dashboard.created_by_id).to eq(user.id)
@@ -62,9 +56,73 @@ RSpec.describe Analytics::CustomDashboards::CreateService, feature_category: :cu
         end
       end
 
+      context 'when the namespace already holds the maximum number of dashboards' do
+        let_it_be(:namespace) { create(:group, organization: organization) }
+
+        let(:params) { super().merge(namespace_id: namespace.id) }
+
+        before do
+          stub_const("#{described_class}::MAX_DASHBOARDS_PER_NAMESPACE", 2)
+          create_list(:dashboard, 2, organization: organization, namespace: namespace, created_by: user)
+        end
+
+        it 'does not create a dashboard and returns an error response' do
+          expect { execute }.not_to change { Analytics::CustomDashboards::Dashboard.count }
+
+          expect(execute).to be_error
+          expect(execute.message)
+            .to eq('The limit of 2 custom dashboards for this organization or namespace has been reached')
+        end
+
+        it 'still creates a dashboard scoped to the organization' do
+          response = described_class.new(
+            current_user: current_user, organization: organization, params: params.except(:namespace_id)
+          ).execute
+
+          expect(response).to be_success
+          expect(response.payload[:dashboard].namespace).to be_nil
+        end
+
+        context 'when the custom_dashboard_write_limits feature flag is disabled' do
+          before do
+            stub_feature_flags(custom_dashboard_write_limits: false)
+          end
+
+          it 'creates the dashboard' do
+            expect { execute }.to change { Analytics::CustomDashboards::Dashboard.count }.by(1)
+          end
+        end
+      end
+
+      context 'when the organization already holds the maximum number of unscoped dashboards' do
+        before do
+          stub_const("#{described_class}::MAX_DASHBOARDS_PER_NAMESPACE", 2)
+          create_list(:dashboard, 2, :organization_scoped, organization: organization, created_by: user)
+        end
+
+        it 'does not create a dashboard and returns an error response' do
+          expect { execute }.not_to change { Analytics::CustomDashboards::Dashboard.count }
+
+          expect(execute).to be_error
+          expect(execute.message)
+            .to eq('The limit of 2 custom dashboards for this organization or namespace has been reached')
+        end
+      end
+
+      context 'when name and description params disagree with the config' do
+        let(:params) { super().merge(name: "Stale Name", description: "Stale Description") }
+
+        it 'takes the name and description from the config' do
+          expect(execute.payload[:dashboard]).to have_attributes(
+            name: "Revenue Dashboard",
+            description: "Tracks revenue KPIs"
+          )
+        end
+      end
+
       context 'with invalid params' do
-        context 'when name is missing' do
-          let(:params) { super().merge(name: nil) }
+        context 'when the config has no title' do
+          let(:params) { { config: valid_config.except(:title) } }
 
           it 'does not create a dashboard and returns an error response' do
             expect { execute }.not_to change { Analytics::CustomDashboards::Dashboard.count }

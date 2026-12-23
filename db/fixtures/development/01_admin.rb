@@ -8,11 +8,10 @@ Gitlab::Seeder.quiet do
 
   organization = Gitlab::DatabaseImporters::AdminOrganizationImporter.organization_for_admin
 
-  password_via_env = ENV['GITLAB_ROOT_PASSWORD'].presence
-  password = password_via_env || '5iveL!fe'
+  password = Gitlab::Seeder.admin_password
   # When password is set via environment variable, don't force reset on first login.
   # Otherwise, expire password immediately to require reset.
-  password_expires_at = DateTime.now unless password_via_env
+  password_expires_at = DateTime.now unless Gitlab::Seeder.admin_password_from_env
 
   admin = User.create!(
     name: 'Administrator',
@@ -22,12 +21,13 @@ Gitlab::Seeder.quiet do
     password: password,
     admin: true,
     confirmed_at: DateTime.now,
-    password_expires_at: password_expires_at
+    password_expires_at: password_expires_at,
+    organization: organization
   ) do |user|
     user.assign_personal_namespace(organization)
   end
 
-  organization.add_owner(admin)
+  ::Organizations::OrganizationUser.create_owner(organization, admin)
 
   print '.'
 end

@@ -1,4 +1,4 @@
-import { GlAlert, GlLoadingIcon, GlTable, GlKeysetPagination, GlToast } from '@gitlab/ui';
+import { GlAlert, GlLoadingIcon, GlTable, GlKeysetPagination } from '@gitlab/ui';
 import { mount, shallowMount } from '@vue/test-utils';
 import VueApollo from 'vue-apollo';
 import Vue, { nextTick } from 'vue';
@@ -15,9 +15,9 @@ import complianceRequirementControlsQuery from 'ee/compliance_dashboard/graphql/
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
+import { localeDateFormat } from '~/lib/utils/datetime/locale_dateformat';
 
 Vue.use(VueApollo);
-Vue.use(GlToast);
 
 jest.mock('~/graphql_shared/utils', () => ({
   getIdFromGraphQLId: jest.fn(),
@@ -59,6 +59,7 @@ describe('ComplianceViolationsReportV2 component', () => {
                   },
                 },
               },
+              aiAuditEventId: null,
               auditEvent: {
                 id: 'gid://gitlab/AuditEvent/1',
                 createdAt: '2025-06-08T09:30:00Z',
@@ -77,6 +78,7 @@ describe('ComplianceViolationsReportV2 component', () => {
                 eventName: 'merge_request_approval_operation',
                 entityPath: 'foo/bar',
                 entityType: 'Project',
+                targetId: '1',
                 targetDetails: 'Merge request #123',
                 targetType: 'MergeRequest',
                 author: {
@@ -130,6 +132,7 @@ describe('ComplianceViolationsReportV2 component', () => {
                   },
                 },
               },
+              aiAuditEventId: null,
               auditEvent: null,
             },
             {
@@ -157,6 +160,7 @@ describe('ComplianceViolationsReportV2 component', () => {
                   },
                 },
               },
+              aiAuditEventId: null,
               auditEvent: null,
             },
           ],
@@ -243,7 +247,6 @@ describe('ComplianceViolationsReportV2 component', () => {
 
   const createComponent = ({
     mountFn = shallowMount,
-    props = {},
     resolverMock = mockGraphQlLoading,
     mutationMock = mockUpdateMutationSuccess,
   } = {}) => {
@@ -252,7 +255,6 @@ describe('ComplianceViolationsReportV2 component', () => {
         apolloProvider: createMockApolloProvider(resolverMock, mutationMock),
         propsData: {
           groupPath,
-          ...props,
         },
         stubs: {
           GlTable: false,
@@ -348,6 +350,15 @@ describe('ComplianceViolationsReportV2 component', () => {
       expect(frameworkBadge.exists()).toBe(true);
       expect(firstRow.text()).toContain('SOX Framework');
     });
+
+    it('renders the date detected in the locale-aware format', () => {
+      const dateCell = tableRows().at(0).findAll('td').at(4).text();
+
+      expect(dateCell).toBe(
+        localeDateFormat.asDateTimeWithTimezone.format(new Date('2025-06-08T10:00:00Z')),
+      );
+      expect(dateCell).not.toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/);
+    });
   });
 
   describe('when there are no violations', () => {
@@ -398,6 +409,7 @@ describe('ComplianceViolationsReportV2 component', () => {
                     fullPath: 'foo/bar',
                   },
                   complianceControl: null, // Misconfigured control
+                  aiAuditEventId: null,
                   auditEvent: {
                     id: 'gid://gitlab/AuditEvent/1',
                     createdAt: '2025-06-08T09:30:00Z',
@@ -405,6 +417,7 @@ describe('ComplianceViolationsReportV2 component', () => {
                     eventName: 'test_event',
                     entityPath: 'foo/bar',
                     entityType: 'Project',
+                    targetId: '1',
                     targetDetails: 'Test target',
                     targetType: 'Test',
                     author: {
@@ -428,6 +441,7 @@ describe('ComplianceViolationsReportV2 component', () => {
                     name: null, // Misconfigured control name
                     complianceRequirement: null,
                   },
+                  aiAuditEventId: null,
                   auditEvent: {
                     id: 'gid://gitlab/AuditEvent/2',
                     createdAt: '2025-06-08T09:30:00Z',
@@ -435,6 +449,7 @@ describe('ComplianceViolationsReportV2 component', () => {
                     eventName: 'test_event_2',
                     entityPath: 'foo/baz',
                     entityType: 'Project',
+                    targetId: '1',
                     targetDetails: 'Test target 2',
                     targetType: 'Test',
                     author: {
@@ -460,16 +475,30 @@ describe('ComplianceViolationsReportV2 component', () => {
       await waitForPromises();
     });
 
-    it('displays "Invalid control" when complianceControl is null', () => {
-      const firstRow = tableRows().at(0);
-      const complianceControlCell = firstRow.findAll('td').at(1);
-      expect(complianceControlCell.text()).toContain('Invalid control');
+    describe('when complianceControl is null', () => {
+      let complianceControlCell;
+
+      beforeEach(() => {
+        const firstRow = tableRows().at(0);
+        complianceControlCell = firstRow.findAll('td').at(1);
+      });
+
+      it('displays "Invalid control"', () => {
+        expect(complianceControlCell.text()).toContain('Invalid control');
+      });
     });
 
-    it('displays "Invalid control" when complianceControl.name is null', () => {
-      const secondRow = tableRows().at(1);
-      const complianceControlCell = secondRow.findAll('td').at(1);
-      expect(complianceControlCell.text()).toContain('Invalid control');
+    describe('when complianceControl.name is null', () => {
+      let complianceControlCell;
+
+      beforeEach(() => {
+        const secondRow = tableRows().at(1);
+        complianceControlCell = secondRow.findAll('td').at(1);
+      });
+
+      it('displays "Invalid control"', () => {
+        expect(complianceControlCell.text()).toContain('Invalid control');
+      });
     });
 
     it('renders the correct number of violations with invalid controls', () => {
@@ -487,16 +516,20 @@ describe('ComplianceViolationsReportV2 component', () => {
       await waitForPromises();
     });
 
-    it('calls mutation when status is changed', async () => {
-      const statusDropdown = findStatusDropdown();
-      statusDropdown.vm.$emit('change', 'resolved');
-      await waitForPromises();
+    describe('when status is changed', () => {
+      beforeEach(async () => {
+        const statusDropdown = findStatusDropdown();
+        statusDropdown.vm.$emit('change', 'resolved');
+        await waitForPromises();
+      });
 
-      expect(mockUpdateMutationSuccess).toHaveBeenCalledWith({
-        input: {
-          id: 'gid://gitlab/ComplianceViolation/1',
-          status: 'RESOLVED',
-        },
+      it('calls mutation', () => {
+        expect(mockUpdateMutationSuccess).toHaveBeenCalledWith({
+          input: {
+            id: 'gid://gitlab/ComplianceViolation/1',
+            status: 'RESOLVED',
+          },
+        });
       });
     });
 
@@ -512,79 +545,86 @@ describe('ComplianceViolationsReportV2 component', () => {
       expect(statusDropdown.props('loading')).toBe(false);
     });
 
-    it('shows success toast when mutation succeeds', async () => {
-      const showSpy = jest.spyOn(wrapper.vm.$toast, 'show');
+    describe('when mutation succeeds', () => {
+      let showSpy;
 
-      const statusDropdown = findStatusDropdown();
-      statusDropdown.vm.$emit('change', 'resolved');
-      await waitForPromises();
+      beforeEach(async () => {
+        showSpy = jest.spyOn(wrapper.vm.$toast, 'show');
+        const statusDropdown = findStatusDropdown();
+        statusDropdown.vm.$emit('change', 'resolved');
+        await waitForPromises();
+      });
 
-      expect(showSpy).toHaveBeenCalledWith('Violation status updated successfully.', {
-        variant: 'success',
+      it('shows success toast', () => {
+        expect(showSpy).toHaveBeenCalledWith('Violation status updated successfully.', {
+          variant: 'success',
+        });
       });
     });
 
-    it('shows error toast when mutation fails', async () => {
-      wrapper = createComponent({
-        mountFn: mount,
-        resolverMock: mockGraphQlSuccess,
-        mutationMock: mockUpdateMutationError,
+    describe('when mutation fails', () => {
+      let showSpy;
+
+      beforeEach(async () => {
+        wrapper = createComponent({
+          mountFn: mount,
+          resolverMock: mockGraphQlSuccess,
+          mutationMock: mockUpdateMutationError,
+        });
+        await waitForPromises();
+        showSpy = jest.spyOn(wrapper.vm.$toast, 'show');
+        const statusDropdown = findStatusDropdown();
+        statusDropdown.vm.$emit('change', 'resolved');
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      const showSpy = jest.spyOn(wrapper.vm.$toast, 'show');
-
-      const statusDropdown = findStatusDropdown();
-      statusDropdown.vm.$emit('change', 'resolved');
-      await waitForPromises();
-
-      expect(showSpy).toHaveBeenCalledWith('Failed to update violation status. Please try again.', {
-        variant: 'danger',
-      });
-    });
-
-    it('shows error toast when mutation returns errors', async () => {
-      const mockMutationWithErrors = jest.fn().mockResolvedValue({
-        data: {
-          updateProjectComplianceViolation: {
-            clientMutationId: 'test-id',
-            errors: ['Validation failed'],
-            complianceViolation: null,
+      it('shows error toast', () => {
+        expect(showSpy).toHaveBeenCalledWith(
+          'Failed to update violation status. Please try again.',
+          {
+            variant: 'danger',
           },
-        },
+        );
       });
 
-      wrapper = createComponent({
-        mountFn: mount,
-        resolverMock: mockGraphQlSuccess,
-        mutationMock: mockMutationWithErrors,
-      });
-      await waitForPromises();
-
-      const showSpy = jest.spyOn(wrapper.vm.$toast, 'show');
-
-      const statusDropdown = findStatusDropdown();
-      statusDropdown.vm.$emit('change', 'resolved');
-      await waitForPromises();
-
-      expect(showSpy).toHaveBeenCalledWith('Failed to update violation status. Please try again.', {
-        variant: 'danger',
+      it('resets loading state', () => {
+        expect(wrapper.vm.isStatusUpdating).toBe(false);
       });
     });
 
-    it('resets loading state even when mutation fails', async () => {
-      wrapper = createComponent({
-        mountFn: mount,
-        resolverMock: mockGraphQlSuccess,
-        mutationMock: mockUpdateMutationError,
+    describe('when mutation returns errors', () => {
+      let showSpy;
+
+      beforeEach(async () => {
+        const mockMutationWithErrors = jest.fn().mockResolvedValue({
+          data: {
+            updateProjectComplianceViolation: {
+              clientMutationId: 'test-id',
+              errors: ['Validation failed'],
+              complianceViolation: null,
+            },
+          },
+        });
+        wrapper = createComponent({
+          mountFn: mount,
+          resolverMock: mockGraphQlSuccess,
+          mutationMock: mockMutationWithErrors,
+        });
+        await waitForPromises();
+        showSpy = jest.spyOn(wrapper.vm.$toast, 'show');
+        const statusDropdown = findStatusDropdown();
+        statusDropdown.vm.$emit('change', 'resolved');
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      const statusDropdown = findStatusDropdown();
-      statusDropdown.vm.$emit('change', 'resolved');
-      await waitForPromises();
-
-      expect(wrapper.vm.isStatusUpdating).toBe(false);
+      it('shows error toast', () => {
+        expect(showSpy).toHaveBeenCalledWith(
+          'Failed to update violation status. Please try again.',
+          {
+            variant: 'danger',
+          },
+        );
+      });
     });
   });
 
@@ -682,82 +722,118 @@ describe('ComplianceViolationsReportV2 component', () => {
       expect(result).toBe('/group/another-project/-/security/compliance_violations/456');
     });
 
-    it('prefers fullPath over path_with_namespace when both exist', () => {
-      const violation = {
-        id: 'gid://gitlab/ComplianceViolation/789',
-        project: {
-          fullPath: 'group/preferred-project',
-          path_with_namespace: 'group/fallback-project',
-        },
-      };
+    describe('when both fullPath and path_with_namespace exist', () => {
+      let result;
 
-      const result = wrapper.vm.getViolationDetailsPath(violation);
-      expect(result).toBe('/group/preferred-project/-/security/compliance_violations/789');
-    });
-
-    it('returns # when violation is null or undefined', () => {
-      expect(wrapper.vm.getViolationDetailsPath(null)).toBe('#');
-      expect(wrapper.vm.getViolationDetailsPath(undefined)).toBe('#');
-    });
-
-    it('returns # when violation.id is missing', () => {
-      const violation = {
-        project: {
-          fullPath: 'group/project',
-        },
-      };
-
-      const result = wrapper.vm.getViolationDetailsPath(violation);
-      expect(result).toBe('#');
-    });
-
-    it('returns # when violation.project is missing', () => {
-      const violation = {
-        id: 'gid://gitlab/ComplianceViolation/123',
-      };
-
-      const result = wrapper.vm.getViolationDetailsPath(violation);
-      expect(result).toBe('#');
-    });
-
-    it('returns # when both fullPath and path_with_namespace are missing', () => {
-      const violation = {
-        id: 'gid://gitlab/ComplianceViolation/123',
-        project: {},
-      };
-
-      const result = wrapper.vm.getViolationDetailsPath(violation);
-      expect(result).toBe('#');
-    });
-
-    it('returns # when getIdFromGraphQLId throws an error', () => {
-      getIdFromGraphQLId.mockImplementation(() => {
-        throw new Error('Invalid GraphQL ID');
+      beforeEach(() => {
+        const violation = {
+          id: 'gid://gitlab/ComplianceViolation/789',
+          project: {
+            fullPath: 'group/preferred-project',
+            path_with_namespace: 'group/fallback-project',
+          },
+        };
+        result = wrapper.vm.getViolationDetailsPath(violation);
       });
 
-      const violation = {
-        id: 'invalid-graphql-id',
-        project: {
-          fullPath: 'group/project',
-        },
-      };
-
-      const result = wrapper.vm.getViolationDetailsPath(violation);
-      expect(result).toBe('#');
+      it('prefers fullPath over path_with_namespace', () => {
+        expect(result).toBe('/group/preferred-project/-/security/compliance_violations/789');
+      });
     });
 
-    it('returns # when getIdFromGraphQLId returns null or empty', () => {
-      getIdFromGraphQLId.mockReturnValue(null);
+    describe('when violation is null or undefined', () => {
+      it('returns #', () => {
+        expect(wrapper.vm.getViolationDetailsPath(null)).toBe('#');
+        expect(wrapper.vm.getViolationDetailsPath(undefined)).toBe('#');
+      });
+    });
 
-      const violation = {
-        id: 'gid://gitlab/ComplianceViolation/123',
-        project: {
-          fullPath: 'group/project',
-        },
-      };
+    describe('when violation.id is missing', () => {
+      let result;
 
-      const result = wrapper.vm.getViolationDetailsPath(violation);
-      expect(result).toBe('#');
+      beforeEach(() => {
+        const violation = {
+          project: {
+            fullPath: 'group/project',
+          },
+        };
+        result = wrapper.vm.getViolationDetailsPath(violation);
+      });
+
+      it('returns #', () => {
+        expect(result).toBe('#');
+      });
+    });
+
+    describe('when violation.project is missing', () => {
+      let result;
+
+      beforeEach(() => {
+        const violation = {
+          id: 'gid://gitlab/ComplianceViolation/123',
+        };
+        result = wrapper.vm.getViolationDetailsPath(violation);
+      });
+
+      it('returns #', () => {
+        expect(result).toBe('#');
+      });
+    });
+
+    describe('when both fullPath and path_with_namespace are missing', () => {
+      let result;
+
+      beforeEach(() => {
+        const violation = {
+          id: 'gid://gitlab/ComplianceViolation/123',
+          project: {},
+        };
+        result = wrapper.vm.getViolationDetailsPath(violation);
+      });
+
+      it('returns #', () => {
+        expect(result).toBe('#');
+      });
+    });
+
+    describe('when getIdFromGraphQLId throws an error', () => {
+      let result;
+
+      beforeEach(() => {
+        getIdFromGraphQLId.mockImplementation(() => {
+          throw new Error('Invalid GraphQL ID');
+        });
+        const violation = {
+          id: 'invalid-graphql-id',
+          project: {
+            fullPath: 'group/project',
+          },
+        };
+        result = wrapper.vm.getViolationDetailsPath(violation);
+      });
+
+      it('returns #', () => {
+        expect(result).toBe('#');
+      });
+    });
+
+    describe('when getIdFromGraphQLId returns null or empty', () => {
+      let result;
+
+      beforeEach(() => {
+        getIdFromGraphQLId.mockReturnValue(null);
+        const violation = {
+          id: 'gid://gitlab/ComplianceViolation/123',
+          project: {
+            fullPath: 'group/project',
+          },
+        };
+        result = wrapper.vm.getViolationDetailsPath(violation);
+      });
+
+      it('returns #', () => {
+        expect(result).toBe('#');
+      });
     });
   });
 
@@ -784,26 +860,41 @@ describe('ComplianceViolationsReportV2 component', () => {
       expect(result).toBe('/group/another-project');
     });
 
-    it('prefers fullPath over path_with_namespace when both exist', () => {
-      const project = {
-        fullPath: 'group/preferred-project',
-        path_with_namespace: 'group/fallback-project',
-      };
+    describe('when both fullPath and path_with_namespace exist', () => {
+      let project;
+      let result;
 
-      const result = wrapper.vm.getProjectPath(project);
-      expect(result).toBe('/group/preferred-project');
+      beforeEach(() => {
+        project = {
+          fullPath: 'group/preferred-project',
+          path_with_namespace: 'group/fallback-project',
+        };
+        result = wrapper.vm.getProjectPath(project);
+      });
+
+      it('prefers fullPath over path_with_namespace', () => {
+        expect(result).toBe('/group/preferred-project');
+      });
     });
 
-    it('returns # when project is null or undefined', () => {
-      expect(wrapper.vm.getProjectPath(null)).toBe('#');
-      expect(wrapper.vm.getProjectPath(undefined)).toBe('#');
+    describe('when project is null or undefined', () => {
+      it('returns #', () => {
+        expect(wrapper.vm.getProjectPath(null)).toBe('#');
+        expect(wrapper.vm.getProjectPath(undefined)).toBe('#');
+      });
     });
 
-    it('returns # when both fullPath and path_with_namespace are missing', () => {
-      const project = {};
+    describe('when both fullPath and path_with_namespace are missing', () => {
+      let result;
 
-      const result = wrapper.vm.getProjectPath(project);
-      expect(result).toBe('#');
+      beforeEach(() => {
+        const project = {};
+        result = wrapper.vm.getProjectPath(project);
+      });
+
+      it('returns #', () => {
+        expect(result).toBe('#');
+      });
     });
   });
 
@@ -812,13 +903,19 @@ describe('ComplianceViolationsReportV2 component', () => {
       wrapper = createComponent();
     });
 
-    it('returns linkTitle from statusesInfo when control name matches', () => {
-      const control = {
-        name: 'scanner_sast_running',
-      };
+    describe('when control name matches', () => {
+      let result;
 
-      const result = wrapper.vm.getComplianceControlTitle(control);
-      expect(result).toBe(statusesInfo.scanner_sast_running.title || 'scanner_sast_running');
+      beforeEach(() => {
+        const control = {
+          name: 'scanner_sast_running',
+        };
+        result = wrapper.vm.getComplianceControlTitle(control);
+      });
+
+      it('returns linkTitle from statusesInfo', () => {
+        expect(result).toBe(statusesInfo.scanner_sast_running.title || 'scanner_sast_running');
+      });
     });
 
     it('returns linkTitle for known control names', () => {
@@ -832,52 +929,89 @@ describe('ComplianceViolationsReportV2 component', () => {
       );
     });
 
-    it('returns formatted name when control name not found in statusesInfo', () => {
-      const control = {
-        name: 'unknown_control_name',
-      };
+    describe('when control name not found in statusesInfo', () => {
+      let control;
+      let result;
 
-      const result = wrapper.vm.getComplianceControlTitle(control);
-      expect(result).toBe('Unknown control name');
+      beforeEach(() => {
+        control = {
+          name: 'unknown_control_name',
+        };
+        result = wrapper.vm.getComplianceControlTitle(control);
+      });
+
+      it('returns formatted name', () => {
+        expect(result).toBe('Unknown control name');
+      });
     });
 
-    it('returns "Invalid control" when control is null or undefined', () => {
-      expect(wrapper.vm.getComplianceControlTitle(null)).toBe('Invalid control');
-      expect(wrapper.vm.getComplianceControlTitle(undefined)).toBe('Invalid control');
+    describe('when control is null or undefined', () => {
+      it('returns "Invalid control"', () => {
+        expect(wrapper.vm.getComplianceControlTitle(null)).toBe('Invalid control');
+        expect(wrapper.vm.getComplianceControlTitle(undefined)).toBe('Invalid control');
+      });
     });
 
-    it('returns "Invalid control" when control.name is missing', () => {
-      const control = {};
+    describe('when control.name is missing', () => {
+      let control;
+      let result;
 
-      const result = wrapper.vm.getComplianceControlTitle(control);
-      expect(result).toBe('Invalid control');
+      beforeEach(() => {
+        control = {};
+        result = wrapper.vm.getComplianceControlTitle(control);
+      });
+
+      it('returns "Invalid control"', () => {
+        expect(result).toBe('Invalid control');
+      });
     });
 
-    it('returns "Invalid control" when control.name is null', () => {
-      const control = {
-        name: null,
-      };
+    describe('when control.name is null', () => {
+      let control;
+      let result;
 
-      const result = wrapper.vm.getComplianceControlTitle(control);
-      expect(result).toBe('Invalid control');
+      beforeEach(() => {
+        control = {
+          name: null,
+        };
+        result = wrapper.vm.getComplianceControlTitle(control);
+      });
+
+      it('returns "Invalid control"', () => {
+        expect(result).toBe('Invalid control');
+      });
     });
 
-    it('returns "Invalid control" when control.name is undefined', () => {
-      const control = {
-        name: undefined,
-      };
+    describe('when control.name is undefined', () => {
+      let control;
+      let result;
 
-      const result = wrapper.vm.getComplianceControlTitle(control);
-      expect(result).toBe('Invalid control');
+      beforeEach(() => {
+        control = {
+          name: undefined,
+        };
+        result = wrapper.vm.getComplianceControlTitle(control);
+      });
+
+      it('returns "Invalid control"', () => {
+        expect(result).toBe('Invalid control');
+      });
     });
 
-    it('returns "Invalid control" when control.name is an empty string', () => {
-      const control = {
-        name: '',
-      };
+    describe('when control.name is an empty string', () => {
+      let control;
+      let result;
 
-      const result = wrapper.vm.getComplianceControlTitle(control);
-      expect(result).toBe('Invalid control');
+      beforeEach(() => {
+        control = {
+          name: '',
+        };
+        result = wrapper.vm.getComplianceControlTitle(control);
+      });
+
+      it('returns "Invalid control"', () => {
+        expect(result).toBe('Invalid control');
+      });
     });
 
     it('handles edge cases in statusesInfo structure', () => {
@@ -956,48 +1090,73 @@ describe('ComplianceViolationsReportV2 component', () => {
       wrapper = createComponent();
     });
 
-    it('returns with custom message when available', () => {
-      const auditEvent = {
-        eventName: 'some_event',
-        targetType: 'control',
-        targetDetails: 'MergeRequest',
-        details: JSON.stringify({
-          target_details: 'Control',
-          custom_message: 'Thing happened',
-        }),
-      };
+    describe('when custom message is available', () => {
+      let result;
 
-      const result = wrapper.vm.getAuditEventTitle(auditEvent);
-      expect(result).toBe('MergeRequest : Thing happened');
+      beforeEach(() => {
+        const auditEvent = {
+          eventName: 'some_event',
+          targetType: 'control',
+          targetDetails: 'MergeRequest',
+          details: JSON.stringify({
+            target_details: 'Control',
+            custom_message: 'Thing happened',
+          }),
+        };
+        result = wrapper.vm.getAuditEventTitle(auditEvent);
+      });
+
+      it('returns with custom message', () => {
+        expect(result).toBe('MergeRequest : Thing happened');
+      });
     });
 
-    it('returns with event name when custom message not available', () => {
-      const auditEvent = {
-        eventName: 'some_event',
-        targetType: 'control',
-        targetDetails: 'MergeRequest',
-        details: JSON.stringify({
-          target_details: 'Control',
-          entity_path: '/group1/project1',
-        }),
-      };
+    describe('when custom message not available', () => {
+      let result;
 
-      const result = wrapper.vm.getAuditEventTitle(auditEvent);
-      expect(result).toBe('MergeRequest : some_event');
+      beforeEach(() => {
+        const auditEvent = {
+          eventName: 'some_event',
+          targetType: 'control',
+          targetDetails: 'MergeRequest',
+          details: JSON.stringify({
+            target_details: 'Control',
+            entity_path: '/group1/project1',
+          }),
+        };
+        result = wrapper.vm.getAuditEventTitle(auditEvent);
+      });
+
+      it('returns with event name', () => {
+        expect(result).toBe('MergeRequest : some_event');
+      });
     });
 
-    it('returns generic audit event when no specific details are available', () => {
-      const auditEvent = {
-        details: JSON.stringify({}),
-      };
+    describe('when no specific details are available', () => {
+      let result;
 
-      const result = wrapper.vm.getAuditEventTitle(auditEvent);
-      expect(result).toBe('Generic Audit event');
+      beforeEach(() => {
+        const auditEvent = {
+          details: JSON.stringify({}),
+        };
+        result = wrapper.vm.getAuditEventTitle(auditEvent);
+      });
+
+      it('returns generic audit event', () => {
+        expect(result).toBe('Generic Audit event');
+      });
     });
 
-    it('returns empty string when audit event is null', () => {
-      const result = wrapper.vm.getAuditEventTitle(null);
-      expect(result).toBe('');
+    describe('when audit event is null', () => {
+      let result;
+
+      beforeEach(() => {
+        result = wrapper.vm.getAuditEventTitle(null);
+      });
+
+      it('returns empty string', () => {
+        expect(result).toBe('');
+      });
     });
   });
 
@@ -1006,34 +1165,57 @@ describe('ComplianceViolationsReportV2 component', () => {
       wrapper = createComponent();
     });
 
-    it('returns author name from author object when available', () => {
-      const auditEvent = {
-        author: { name: 'Jane Smith', username: 'foobar' },
-      };
+    describe('when author name is available', () => {
+      let result;
 
-      const result = wrapper.vm.getAuditEventAuthor(auditEvent);
-      expect(result).toBe('By Jane Smith');
+      beforeEach(() => {
+        result = wrapper.vm.getAuditEventAuthor({
+          author: { name: 'Jane Smith', username: 'foobar' },
+        });
+      });
+
+      it('returns author name from author object', () => {
+        expect(result).toBe('By Jane Smith');
+      });
     });
 
-    it('returns author username from author object when available', () => {
-      const auditEvent = {
-        author: { name: null, username: 'foobar' },
-      };
+    describe('when author name is null', () => {
+      let result;
 
-      const result = wrapper.vm.getAuditEventAuthor(auditEvent);
-      expect(result).toBe('By foobar');
+      beforeEach(() => {
+        result = wrapper.vm.getAuditEventAuthor({
+          author: { name: null, username: 'foobar' },
+        });
+      });
+
+      it('returns author username from author object', () => {
+        expect(result).toBe('By foobar');
+      });
     });
 
-    it('returns unknown author when no author information is available', () => {
-      const auditEvent = {};
+    describe('when no author information is available', () => {
+      let result;
 
-      const result = wrapper.vm.getAuditEventAuthor(auditEvent);
-      expect(result).toBe('Unknown author');
+      beforeEach(() => {
+        const auditEvent = {};
+        result = wrapper.vm.getAuditEventAuthor(auditEvent);
+      });
+
+      it('returns unknown author', () => {
+        expect(result).toBe('Unknown author');
+      });
     });
 
-    it('returns empty string when audit event is null', () => {
-      const result = wrapper.vm.getAuditEventAuthor(null);
-      expect(result).toBe('');
+    describe('when audit event is null', () => {
+      let result;
+
+      beforeEach(() => {
+        result = wrapper.vm.getAuditEventAuthor(null);
+      });
+
+      it('returns empty string', () => {
+        expect(result).toBe('');
+      });
     });
   });
 
@@ -1070,6 +1252,7 @@ describe('ComplianceViolationsReportV2 component', () => {
                       },
                     },
                   },
+                  aiAuditEventId: null,
                   auditEvent: null,
                 },
               ],
@@ -1094,6 +1277,106 @@ describe('ComplianceViolationsReportV2 component', () => {
 
       const firstRow = tableRows().at(0);
       expect(firstRow.text()).toContain('No audit event available');
+    });
+  });
+
+  describe('when the violation was raised from an AI audit event', () => {
+    const mountWithAuditEvent = (auditEvent) => {
+      const responseWithAiAuditEvent = {
+        data: {
+          group: {
+            id: 'gid://gitlab/Group/1',
+            name: 'Test Group',
+            projectComplianceViolations: {
+              nodes: [
+                {
+                  id: 'gid://gitlab/ComplianceViolation/1',
+                  createdAt: '2025-06-08T10:00:00Z',
+                  status: 'detected',
+                  project: {
+                    id: 'gid://gitlab/Project/1',
+                    name: 'Frontend Project',
+                    fullPath: 'foo/bar',
+                  },
+                  complianceControl: {
+                    id: 'gid://gitlab/ComplianceControl/1',
+                    name: 'delete_tools_require_approval',
+                    complianceRequirement: {
+                      id: 'gid://gitlab/ComplianceRequirement/1',
+                      name: 'Agent oversight',
+                      framework: {
+                        id: 'gid://gitlab/ComplianceFramework/1',
+                        name: 'EU AI Act',
+                        color: '#1f75cb',
+                        default: false,
+                        description: 'EU AI Act framework',
+                      },
+                    },
+                  },
+                  aiAuditEventId: '71632fbb-5429-4345-9a2f-28c4e156f635',
+                  auditEvent: {
+                    id: 'gid://gitlab/AuditEvents::AiAuditEvent/71632fbb-5429-4345-9a2f-28c4e156f635',
+                    createdAt: '2025-06-08T10:00:00Z',
+                    details: null,
+                    eventName: null,
+                    entityType: 'Project',
+                    author: null,
+                    ...auditEvent,
+                  },
+                },
+              ],
+              pageInfo: {
+                hasNextPage: false,
+                hasPreviousPage: false,
+                startCursor: 'cursor1',
+                endCursor: 'cursor1',
+              },
+            },
+          },
+        },
+      };
+
+      const mockResolver = jest.fn().mockResolvedValue(responseWithAiAuditEvent);
+      wrapper = createComponent({ mountFn: mount, resolverMock: mockResolver });
+    };
+
+    const findAiAuditEventCell = () =>
+      tableRows().at(0).find('[data-testid="ai-audit-event-cell"]');
+
+    describe('from a GitLab Duo session', () => {
+      beforeEach(() => {
+        mountWithAuditEvent({
+          targetId: '762',
+          targetDetails: 'Agent session 762',
+          targetType: 'Ai::DuoWorkflows::Workflow',
+        });
+      });
+
+      it('names the AI audit event and its agent session, not an author', async () => {
+        await waitForPromises();
+
+        expect(findAiAuditEventCell().text()).toContain('AI audit event');
+        expect(findAiAuditEventCell().text()).toContain('Agent session 762');
+        expect(tableRows().at(0).text()).not.toContain('Unknown author');
+        expect(tableRows().at(0).text()).not.toContain('null');
+      });
+    });
+
+    describe('from an external agent session', () => {
+      beforeEach(() => {
+        mountWithAuditEvent({
+          targetId: '57',
+          targetDetails: 'External agent session',
+          targetType: 'Ai::Governance::Session',
+        });
+      });
+
+      it('names the kind of session, whose own ID the violation does not record', async () => {
+        await waitForPromises();
+
+        expect(findAiAuditEventCell().text()).toContain('External agent session');
+        expect(findAiAuditEventCell().text()).not.toContain('Agent session 57');
+      });
     });
   });
 });

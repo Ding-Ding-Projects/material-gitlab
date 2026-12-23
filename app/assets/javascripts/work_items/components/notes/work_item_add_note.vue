@@ -5,16 +5,18 @@ import { visitUrl } from '~/lib/utils/url_utility';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import Tracking from '~/tracking';
 import { __ } from '~/locale';
-import { clearDraft } from '~/lib/utils/autosave';
+import { clearDraft, getDraft, updateDraft } from '~/lib/utils/autosave';
 import { suppressShortcutsUntilInputFocus } from '~/lib/mousetrap';
 import DiscussionReplyPlaceholder from '~/notes/components/discussion_reply_placeholder.vue';
 import ResolveDiscussionButton from '~/notes/components/resolve_discussion_button.vue';
+import ResolveWithDecisionButton from 'ee_else_ce/work_items/components/notes/resolve_with_decision_button.vue';
 import { ASC, DESC } from '~/notes/constants';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+import { refetchDecisionLogIfQuickActionApplied } from 'ee_else_ce/work_items/utils/decision_log';
 import { updateCacheAfterCreatingNote } from '../../graphql/cache_utils';
 import createNoteMutation from '../../graphql/notes/create_work_item_note.mutation.graphql';
 import workItemNotesByIidQuery from '../../graphql/notes/work_item_notes_by_iid.query.graphql';
 import workItemByIidQuery from '../../graphql/work_item_by_iid.query.graphql';
+import getWorkItemTreeQuery from '../../graphql/work_item_tree.query.graphql';
 import { TRACKING_CATEGORY_SHOW, VIEW_CONTEXT, i18n } from '../../constants';
 import { findEmailParticipantsWidget } from '../../utils';
 import WorkItemNoteSignedOut from './work_item_note_signed_out.vue';
@@ -33,8 +35,9 @@ export default {
     WorkItemCommentLocked,
     WorkItemCommentForm,
     ResolveDiscussionButton,
+    ResolveWithDecisionButton,
   },
-  mixins: [Tracking.mixin(), glFeatureFlagsMixin()],
+  mixins: [Tracking.mixin()],
   inject: {
     viewContext: { default: VIEW_CONTEXT.fullScreen },
   },
@@ -84,6 +87,16 @@ export default {
       required: false,
       default: () => ({}),
     },
+    threadParticipants: {
+      type: Array,
+      required: false,
+      default: () => [],
+    },
+    threadUrl: {
+      type: String,
+      required: false,
+      default: '',
+    },
     isDiscussionLocked: {
       type: Boolean,
       required: false,
@@ -114,12 +127,12 @@ export default {
       required: false,
       default: false,
     },
-    isResolving: {
+    isDuoQuestionThread: {
       type: Boolean,
       required: false,
       default: false,
     },
-    hasReplies: {
+    isResolving: {
       type: Boolean,
       required: false,
       default: false,
@@ -155,7 +168,7 @@ export default {
     'start-editing',
     'start-replying',
     'stop-editing',
-    'updateCount',
+    'update-count',
   ],
   data() {
     return {
@@ -165,6 +178,8 @@ export default {
       workItem: {},
       isEditing: this.isNewDiscussion,
       isSubmitting: false,
+      restoredCommentText: '',
+      restoreFocusOnToggle: false,
     };
   },
   apollo: {
@@ -174,7 +189,6 @@ export default {
         return {
           fullPath: this.fullPath,
           iid: this.workItemIid,
-          useWorkItemFeatures: Boolean(this.glFeatures.workItemFeaturesField),
         };
       },
       update(data) {
@@ -183,6 +197,9 @@ export default {
       skip() {
         return !this.workItemIid;
       },
+      // Merge refetch results so `WorkItem.features` keeps the notes and other fields that
+      // other queries store under it. See the `workItem` query in work_item_detail.vue.
+      refetchWritePolicy: 'merge',
       error() {
         this.$emit('error', i18n.fetchError);
       },
@@ -253,6 +270,16 @@ export default {
     resolveDiscussionTitle() {
       return this.isDiscussionResolved ? __('Reopen thread') : __('Resolve thread');
     },
+    showDiscussionActions() {
+      return !this.isNewDiscussion && !this.isEditing && this.isDiscussionResolvable;
+    },
+    showResolveWithDecisionButton() {
+      return (
+        !this.isDiscussionResolved &&
+        !this.isDuoQuestionThread &&
+        Boolean(this.workItem.features?.decisionLog)
+      );
+    },
     hasEmailParticipantsWidget() {
       return Boolean(findEmailParticipantsWidget(this.workItem));
     },
@@ -269,8 +296,20 @@ export default {
         }
       },
     },
+    async isResolving(resolving) {
+      if (resolving || !this.restoreFocusOnToggle) return;
+
+      this.restoreFocusOnToggle = false;
+      // Resolving or reopening swaps the focused button for another, so focus follows it.
+      await this.$nextTick();
+      this.$refs.resolveDiscussionButton?.$el.focus();
+    },
   },
   methods: {
+    toggleResolveAndKeepFocus() {
+      this.restoreFocusOnToggle = true;
+      this.$emit('resolve');
+    },
     generateUniqueId() {
       // used to rerender work-item-comment-form so the text in the textarea is cleared
       return uniqueId(`work-item-add-note-${this.workItemId}-`);
@@ -281,9 +320,28 @@ export default {
     appendText(text) {
       this.$refs.commentForm.$refs.markdownEditor.append(text);
     },
+    clearCommentForm() {
+      clearDraft(this.autosaveKey);
+      clearDraft(this.autosaveKeyInternalNote);
+      this.restoredCommentText = '';
+      this.addNoteKey = this.generateUniqueId();
+    },
+    restoreCommentForm(text, isNoteInternal) {
+      const typedSince = getDraft(this.autosaveKey);
+      clearDraft(this.autosaveKey);
+      this.restoredCommentText = typedSince ? `${text}\n\n${typedSince}` : text;
+      updateDraft(this.autosaveKeyInternalNote, isNoteInternal);
+      this.addNoteKey = this.generateUniqueId();
+    },
     async updateWorkItem({ commentText, isNoteInternal = false }) {
+      if (this.isSubmitting) return;
+
       this.isSubmitting = true;
-      this.$emit('replying', commentText);
+      // Pass the internal flag so the pending note can use the same style.
+      this.$emit('replying', commentText, isNoteInternal);
+      // Clear the editor so the pending note is not shown twice, matching
+      // merge request comments.
+      this.clearCommentForm();
       try {
         this.track('add_work_item_comment');
 
@@ -299,21 +357,47 @@ export default {
           },
           update: this.onNoteUpdate,
         });
-        const { errorMessages, messages } = data.createNote.quickActionsStatus;
+        const { errorMessages, messages } = data.createNote.quickActionsStatus ?? {};
 
         this.errorMessages = errorMessages?.join(' ');
-        this.messages = messages?.join(' ');
-        this.$emit('replied');
-        clearDraft(this.autosaveKey);
-        clearDraft(this.autosaveKeyInternalNote);
-        this.cancelEditing();
-        this.doFullPageReloadIfUnsupportedTypeChange(commentText);
+        // The server builds `messages` while parsing the note, before commands apply,
+        // so it can claim work that a failed apply rolled back. Show only the errors.
+        this.messages = this.errorMessages ? '' : messages?.join(' ');
+        this.$emit('replied', data.createNote.note);
+        // The form was already cleared on submit, so keep anything typed since.
+        // A new discussion form is remounted again unless the draft holds text
+        // typed after submit, so a leftover editor value cannot survive the save.
+        const draft = getDraft(this.autosaveKey);
+        if (this.isNewDiscussion) {
+          if (!draft || draft === commentText) {
+            this.clearCommentForm();
+          }
+        } else if (!draft) {
+          clearDraft(this.autosaveKeyInternalNote);
+          this.cancelEditing();
+        }
+        this.doFullPageReloadIfUnsupportedTypeChangeApplied(commentText, {
+          errorMessages,
+          messages,
+        });
         this.refetchTimeTrackingIfQuickActionApplied(commentText, {
           errorMessages,
           messages,
         });
+        this.refetchHierarchyIfChildQuickActionApplied(commentText, {
+          errorMessages,
+          messages,
+        });
+        if (this.quickActionRanSuccessfully({ errorMessages, messages })) {
+          refetchDecisionLogIfQuickActionApplied({
+            apolloClient: this.$apollo.getClient(),
+            commentText,
+          });
+        }
       } catch (error) {
-        this.$emit('error', error.message);
+        this.errorMessages = error.message;
+        this.$emit('replied');
+        this.restoreCommentForm(commentText, isNoteInternal);
         Sentry.captureException(error);
       } finally {
         this.isSubmitting = false;
@@ -322,13 +406,17 @@ export default {
     // The time tracking widget is loaded via its own dedicated query and isn't part of
     // the main work item query. When a time-tracking-related quick action runs successfully,
     // refetch the dedicated query so the widget reflects the latest values.
+    quickActionRanSuccessfully({ errorMessages, messages }) {
+      return (!errorMessages || errorMessages.length === 0) && messages?.length > 0;
+    },
     refetchTimeTrackingIfQuickActionApplied(commentText, { errorMessages, messages }) {
       const timeTrackingQuickActionRegex =
         /\/(spend|spent|estimate|remove_estimate|remove_time_spent)(?!\S)/im;
-      const quickActionRanSuccessfully =
-        (!errorMessages || errorMessages.length === 0) && messages?.length > 0;
 
-      if (!quickActionRanSuccessfully || !timeTrackingQuickActionRegex.test(commentText)) {
+      if (
+        !this.quickActionRanSuccessfully({ errorMessages, messages }) ||
+        !timeTrackingQuickActionRegex.test(commentText)
+      ) {
         return;
       }
 
@@ -339,21 +427,41 @@ export default {
         })
         .catch((error) => Sentry.captureException(error));
     },
+    // Children come from workItemTreeQuery, which is not part of the main work item
+    // query, so /add_child and /remove_child leave the list stale. Refetch on success.
+    // See https://gitlab.com/gitlab-org/gitlab/-/work_items/498118
+    refetchHierarchyIfChildQuickActionApplied(commentText, { errorMessages, messages }) {
+      if (
+        !this.quickActionRanSuccessfully({ errorMessages, messages }) ||
+        !/\/(add_child|remove_child)(?!\S)/im.test(commentText)
+      ) {
+        return;
+      }
+
+      this.$apollo
+        .getClient()
+        .refetchQueries({ include: [getWorkItemTreeQuery] })
+        .catch((error) => Sentry.captureException(error));
+    },
     // Until incidents and Service Desk issues are fully migrated to work items
     // we need to browse to the detail page again
     // so the legacy detail view is rendered.
     // https://gitlab.com/gitlab-org/gitlab/-/issues/502823
-    doFullPageReloadIfUnsupportedTypeChange(commentText) {
+    doFullPageReloadIfUnsupportedTypeChangeApplied(commentText, { errorMessages, messages }) {
       // Matches quick actions /promote_to incident /promote_to_incident /type incident and /convert_to_ticket case insensitive
       const unsupportedTypeChangeRegex =
         /\/(promote_to(?:_incident|\s{1,3}incident)|type\s{1,3}incident|convert_to_ticket)(?!\S)/im;
 
-      if (unsupportedTypeChangeRegex.test(commentText)) {
-        visitUrl(this.workItem.webUrl);
+      if (
+        this.quickActionRanSuccessfully({ errorMessages, messages }) &&
+        unsupportedTypeChangeRegex.test(commentText)
+      ) {
+        visitUrl(this.workItem.webPath);
       }
     },
     cancelEditing() {
       this.isEditing = this.isNewDiscussion;
+      this.restoredCommentText = '';
       this.addNoteKey = this.generateUniqueId();
       this.$emit('cancel-editing');
     },
@@ -368,7 +476,6 @@ export default {
         variables: {
           fullPath: this.fullPath,
           iid: this.workItemIid,
-          useWorkItemFeatures: Boolean(this.glFeatures.workItemFeaturesField),
         },
       };
       const sourceData = cache.readQuery(queryArgs);
@@ -384,7 +491,7 @@ export default {
     },
     onNoteUpdate(cache, { data }) {
       this.addDiscussionToCache(cache, data.createNote.note);
-      this.$emit('updateCount', 1);
+      this.$emit('update-count', 1);
       const numErrors = data?.createNote?.errors?.length;
 
       if (numErrors) {
@@ -409,6 +516,12 @@ export default {
           errors[0].includes('Commands only') &&
           errors[1].includes('Command names')
         ) {
+          return;
+        }
+
+        // Quick action errors render in the alert next to the editor;
+        // only errors without an inline message bubble up as a page-level error.
+        if (data.createNote.quickActionsStatus?.errorMessages?.length) {
           return;
         }
 
@@ -449,11 +562,13 @@ export default {
             ref="commentForm"
             :work-item-type="workItemType"
             :aria-label="__('Add a reply')"
+            :initial-value="restoredCommentText"
             :is-submitting="isSubmitting"
             :autosave-key="autosaveKey"
             :autosave-key-internal-note="autosaveKeyInternalNote"
             :is-new-discussion="isNewDiscussion"
             :autocomplete-data-sources="autocompleteDataSources"
+            :thread-participants="threadParticipants"
             :markdown-preview-path="markdownPreviewPath"
             :new-comment-template-paths="newCommentTemplatePaths"
             :work-item-state="workItemState"
@@ -466,7 +581,7 @@ export default {
             :is-discussion-resolved="isDiscussionResolved"
             :is-discussion-resolvable="isDiscussionResolvable"
             :full-path="fullPath"
-            :has-replies="hasReplies"
+            is-reply-form
             :work-item-iid="workItemIid"
             :has-email-participants-widget="hasEmailParticipantsWidget"
             :parent-id="parentId"
@@ -474,7 +589,7 @@ export default {
             :uploads-path="uploadsPath"
             @focus="$emit('focus')"
             @blur="$emit('blur')"
-            @toggle-resolve-discussion="$emit('resolve')"
+            @toggle-resolve-discussion="$emit('resolve', { withReply: true })"
             @submit-form="updateWorkItem"
             @cancel-editing="cancelEditing"
             @error="$emit('error', $event)"
@@ -487,13 +602,35 @@ export default {
             @focus="showReplyForm"
           />
 
-          <div v-if="!isNewDiscussion && !isEditing" class="discussion-actions">
+          <div
+            v-if="showDiscussionActions"
+            class="discussion-actions @sm/panel:gl-whitespace-nowrap"
+          >
+            <resolve-with-decision-button
+              v-if="showResolveWithDecisionButton"
+              :work-item-id="workItemId"
+              :full-path="fullPath"
+              :work-item-iid="workItemIid"
+              :discussion-id="discussionId"
+              :thread-url="threadUrl"
+              @resolve="toggleResolveAndKeepFocus"
+            >
+              <resolve-discussion-button
+                ref="resolveDiscussionButton"
+                data-testid="resolve-discussion-button"
+                class="!gl-m-0 !gl-w-auto gl-grow"
+                :is-resolving="isResolving"
+                :button-title="resolveDiscussionTitle"
+                @on-click="toggleResolveAndKeepFocus"
+              />
+            </resolve-with-decision-button>
             <resolve-discussion-button
-              v-if="isDiscussionResolvable"
+              v-else
+              ref="resolveDiscussionButton"
               data-testid="resolve-discussion-button"
               :is-resolving="isResolving"
               :button-title="resolveDiscussionTitle"
-              @on-click="$emit('resolve')"
+              @on-click="toggleResolveAndKeepFocus"
             />
           </div>
         </div>

@@ -15,20 +15,6 @@ import {
 import { INCLUDING, EXCLUDING, SUPPORTED_SECURITY_CATEGORY_KEYS } from './constants';
 
 export default {
-  i18n: {
-    categoryHeader: s__('SecurityOrchestration|Select category'),
-    categoryPlaceholder: s__('SecurityOrchestration|Select a category'),
-    errorMessage: s__('SecurityOrchestration|Failed to load security categories'),
-    noCategoriesText: s__('SecurityOrchestration|No security categories'),
-    sentence: s__(
-      'SecurityOrchestration|%{categorySelector} matched %{includingSelector} with %{exceptionSelector}',
-    ),
-    sentenceWithExceptions: s__(
-      'SecurityOrchestration|%{categorySelector} matched %{includingSelector} with %{exceptionSelector} %{excludingSelector}',
-    ),
-    noExceptions: s__('SecurityOrchestration|no exceptions'),
-    exceptions: s__('SecurityOrchestration|exceptions'),
-  },
   EXCEPTION_ITEMS: [
     { value: INCLUDING, text: s__('SecurityOrchestration|no exceptions') },
     { value: EXCLUDING, text: s__('SecurityOrchestration|exceptions') },
@@ -80,7 +66,7 @@ export default {
         this.$emit('categories-loaded', result.data?.group?.securityCategories?.length ?? 0);
       },
       error() {
-        this.$emit('error', this.$options.i18n.errorMessage);
+        this.$emit('error', s__('SecurityOrchestration|Failed to load security categories'));
       },
     },
   },
@@ -116,7 +102,7 @@ export default {
       return this.securityCategories.find((c) => categoryToYamlKey(c) === this.selectedCategoryKey);
     },
     selectedCategoryToggleText() {
-      return this.selectedCategory?.name || this.$options.i18n.categoryPlaceholder;
+      return this.selectedCategory?.name || s__('SecurityOrchestration|Select a category');
     },
     attributeDropdownItems() {
       if (!this.selectedCategory) return [];
@@ -141,13 +127,17 @@ export default {
     },
     sentenceMessage() {
       return this.isExceptionsMode
-        ? this.$options.i18n.sentenceWithExceptions
-        : this.$options.i18n.sentence;
+        ? s__(
+            'SecurityOrchestration|%{categorySelector} matched %{includingSelector} with %{exceptionSelector} %{excludingSelector}',
+          )
+        : s__(
+            'SecurityOrchestration|%{categorySelector} matched %{includingSelector} with %{exceptionSelector}',
+          );
     },
     exceptionToggleText() {
       return this.isExceptionsMode
-        ? this.$options.i18n.exceptions
-        : this.$options.i18n.noExceptions;
+        ? s__('SecurityOrchestration|exceptions')
+        : s__('SecurityOrchestration|no exceptions');
     },
   },
   methods: {
@@ -192,8 +182,8 @@ export default {
             :disabled="disabled"
             :loading="isLoading"
             :items="categoryDropdownItems"
-            :header-text="$options.i18n.categoryHeader"
-            :no-results-text="$options.i18n.noCategoriesText"
+            :header-text="s__('SecurityOrchestration|Select category')"
+            :no-results-text="s__('SecurityOrchestration|No security categories')"
             :selected="selectedCategoryKey"
             :toggle-text="selectedCategoryToggleText"
             @select="selectCategory"

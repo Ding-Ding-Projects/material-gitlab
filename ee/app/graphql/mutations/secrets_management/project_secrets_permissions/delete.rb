@@ -15,6 +15,8 @@ module Mutations
         enforces_write_entitlement_for :secrets_permission, find_by: :project_path
 
         authorize :admin_project_secrets_manager
+        authorize_granular_token permissions: :delete_secrets_permission,
+          boundary_argument: :project_path, boundary_type: :project
 
         argument :project_path, GraphQL::Types::ID,
           required: true,
@@ -22,7 +24,7 @@ module Mutations
 
         argument :principal, Types::SecretsManagement::Permissions::PrincipalInputType,
           required: true,
-          description: 'User/MemberRole/Role/Group whose access is being removed.'
+          description: 'User/MemberRole/Role whose access is being removed.'
 
         field :secrets_permission, Types::SecretsManagement::ProjectSecretsPermissionType,
           null: true,

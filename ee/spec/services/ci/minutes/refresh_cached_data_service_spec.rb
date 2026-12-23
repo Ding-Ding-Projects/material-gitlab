@@ -15,13 +15,13 @@ RSpec.describe Ci::Minutes::RefreshCachedDataService, feature_category: :hosted_
   let_it_be(:pending_build_2) { create(:ci_pending_build, build: build_2, project: build_2.project, minutes_exceeded: true) }
 
   describe '#execute' do
-    subject { described_class.new(root_namespace).execute }
+    subject(:execute) { described_class.new(root_namespace).execute }
 
     context 'when root_namespace is nil' do
       let(:root_namespace) { nil }
 
       it 'does nothing' do
-        expect { subject }.not_to raise_error
+        expect { execute }.not_to raise_error
 
         expect_next(::Gitlab::Ci::Minutes::CachedQuota).not_to receive(:expire!)
 
@@ -38,7 +38,7 @@ RSpec.describe Ci::Minutes::RefreshCachedDataService, feature_category: :hosted_
       end
 
       it 'updates relevant pending builds' do
-        subject
+        execute
 
         expect(pending_build_1.reload.minutes_exceeded).to be_falsey
         expect(pending_build_2.reload.minutes_exceeded).to be_truthy
@@ -50,7 +50,7 @@ RSpec.describe Ci::Minutes::RefreshCachedDataService, feature_category: :hosted_
         end
 
         it 'runs 2 SQL update queries' do
-          sql_queries = ActiveRecord::QueryRecorder.new { subject }.log
+          sql_queries = ActiveRecord::QueryRecorder.new { execute }.log
           update_queries_number = sql_queries.inject(0) do |result, query|
             result += 1 if query.start_with?("UPDATE")
             result
@@ -65,7 +65,33 @@ RSpec.describe Ci::Minutes::RefreshCachedDataService, feature_category: :hosted_
       it 'expires the CachedQuota' do
         expect_next(::Gitlab::Ci::Minutes::CachedQuota).to receive(:expire!)
 
-        subject
+        execute
+      end
+    end
+
+    context 'when the minutes are used up and the last batch is not full' do
+      # A fresh record, so ci_minutes_usage isn't memoized from another example.
+      let(:root_namespace) { Group.find(group.id) }
+
+      before do
+        stub_const("#{described_class}::BATCH_SIZE", 3)
+        ::Ci::PendingBuild.id_in(pending_build_1.id).update_all(minutes_exceeded: false)
+
+        allow_next_instance_of(::Ci::Minutes::Usage) do |instance|
+          allow(instance).to receive(:minutes_used_up?).and_return(true)
+        end
+      end
+
+      it 'only queries the namespace IDs, without padding the batch' do
+        expect(::Ci::PendingBuild).to receive(:where).once.and_wrap_original do |original, *args|
+          expect(args.first[:namespace]).to contain_exactly(group.id, subgroup.id)
+
+          original.call(*args)
+        end
+
+        execute
+
+        expect(pending_build_1.reload.minutes_exceeded).to be_truthy
       end
     end
   end

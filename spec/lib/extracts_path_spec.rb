@@ -7,15 +7,14 @@ RSpec.describe ExtractsPath, feature_category: :source_code_management do
   include RepoHelpers
   include Gitlab::Routing
 
-  # Make url_for work
   def default_url_options
-    { controller: 'projects/blob', action: 'show', namespace_id: @project.namespace.path, project_id: @project.path }
+    { controller: 'projects/blob', action: 'show', namespace_id: container.namespace.path, project_id: container.path }
   end
 
   let_it_be(:owner) { create(:user) }
   let_it_be(:container) { create(:project, :repository, creator: owner) }
 
-  let(:request) { double('request') }
+  let(:request) { instance_double(ActionDispatch::Request) }
   let(:flash) { {} }
   let(:redirect_renamed_default_branch?) { true }
 
@@ -27,6 +26,7 @@ RSpec.describe ExtractsPath, feature_category: :source_code_management do
     allow(request).to receive(:format=)
     allow(request).to receive(:get?)
     allow(request).to receive(:head?)
+    allow(request).to receive(:query_parameters).and_return({})
   end
 
   describe '#assign_ref_vars' do
@@ -37,7 +37,7 @@ RSpec.describe ExtractsPath, feature_category: :source_code_management do
     it_behaves_like 'assigns ref vars'
 
     describe 'ref_type detection' do
-      subject { assign_ref_vars.then { @ref_type } }
+      subject { assign_ref_vars.then { instance_variable_get(:@ref_type) } }
 
       context 'when ref is a branch' do
         let(:ref) { container.default_branch }
@@ -67,6 +67,31 @@ RSpec.describe ExtractsPath, feature_category: :source_code_management do
         end
 
         it { is_expected.to be_nil }
+
+        context 'when ref_type is only in the request body' do
+          let(:params) { ActionController::Parameters.new(path: path, ref: ref, ref_type: 'heads') }
+
+          before do
+            allow(request).to receive(:query_parameters).and_return({})
+          end
+
+          it 'ignores the body-supplied ref_type' do
+            is_expected.to be_nil
+          end
+        end
+
+        context 'when ref_type is in the query string' do
+          let(:params) { ActionController::Parameters.new(path: path, ref: ref) }
+
+          before do
+            allow(request).to receive(:query_parameters)
+              .and_return(ActiveSupport::HashWithIndifferentAccess.new(ref_type: 'heads'))
+          end
+
+          it 'honors the query-string ref_type' do
+            is_expected.to eq 'heads'
+          end
+        end
       end
     end
 
@@ -80,8 +105,11 @@ RSpec.describe ExtractsPath, feature_category: :source_code_management do
       end
     end
 
-    context 'when a ref_type parameter is provided' do
-      let(:params) { ActionController::Parameters.new(path: path, ref: ref, ref_type: 'tags') }
+    context 'when a ref_type query parameter is provided' do
+      before do
+        allow(request).to receive(:query_parameters)
+          .and_return(ActiveSupport::HashWithIndifferentAccess.new(ref_type: 'tags'))
+      end
 
       it 'sets a fully_qualified_ref variable' do
         fully_qualified_ref = "refs/tags/#{ref}"
@@ -89,17 +117,18 @@ RSpec.describe ExtractsPath, feature_category: :source_code_management do
         expect(self).to receive(:render_404)
 
         assign_ref_vars
-        expect(@fully_qualified_ref).to eq(fully_qualified_ref)
+        expect(instance_variable_get(:@fully_qualified_ref)).to eq(fully_qualified_ref)
       end
     end
 
     it 'log tree path has no escape sequences' do
       assign_ref_vars
 
-      expect(@logs_path).to eq("/#{@project.full_path}/-/refs/#{ref}/logs_tree/files/ruby/popen.rb")
+      expect(instance_variable_get(:@logs_path))
+        .to eq("/#{container.full_path}/-/refs/#{ref}/logs_tree/files/ruby/popen.rb")
     end
 
-    context 'ref contains space in the middle' do
+    context 'when ref contains space in the middle' do
       let(:ref) { 'master plan ' }
 
       it 'returns 404' do
@@ -109,7 +138,7 @@ RSpec.describe ExtractsPath, feature_category: :source_code_management do
       end
     end
 
-    context 'ref only exists without .json suffix' do
+    context 'when ref only exists without .json suffix' do
       context 'with a path' do
         let(:ref) { 'v1.0.0.json' }
         let(:path) { 'README.md' }
@@ -130,7 +159,7 @@ RSpec.describe ExtractsPath, feature_category: :source_code_management do
         end
 
         it 'sets the un-suffixed version as @ref' do
-          expect(@ref).to eq('v1.0.0')
+          expect(instance_variable_get(:@ref)).to eq('v1.0.0')
         end
 
         it 'sets the request format to JSON' do
@@ -139,9 +168,9 @@ RSpec.describe ExtractsPath, feature_category: :source_code_management do
       end
     end
 
-    context 'ref exists with .json suffix' do
+    context 'when ref exists with .json suffix' do
       before do
-        repository = @project.repository
+        repository = container.repository
         allow(repository).to receive(:commit).and_call_original
         allow(repository).to receive(:commit).with('master.json').and_return(repository.commit('master'))
       end
@@ -155,7 +184,7 @@ RSpec.describe ExtractsPath, feature_category: :source_code_management do
         end
 
         it 'sets the suffixed version as @ref' do
-          expect(@ref).to eq('master.json')
+          expect(instance_variable_get(:@ref)).to eq('master.json')
         end
 
         it 'does not change the request format' do
@@ -172,7 +201,7 @@ RSpec.describe ExtractsPath, feature_category: :source_code_management do
         end
 
         it 'sets the suffixed version as @ref' do
-          expect(@ref).to eq('master.json')
+          expect(instance_variable_get(:@ref)).to eq('master.json')
         end
 
         it 'does not change the request format' do
@@ -181,7 +210,7 @@ RSpec.describe ExtractsPath, feature_category: :source_code_management do
       end
     end
 
-    context 'ref only exists without .atom suffix' do
+    context 'when ref only exists without .atom suffix' do
       context 'with a path' do
         let(:ref) { 'v1.0.0.atom' }
         let(:path) { 'README.md' }
@@ -202,7 +231,7 @@ RSpec.describe ExtractsPath, feature_category: :source_code_management do
         end
 
         it 'sets the un-suffixed version as @ref' do
-          expect(@ref).to eq('v1.0.0')
+          expect(instance_variable_get(:@ref)).to eq('v1.0.0')
         end
 
         it 'sets the request format to Atom' do
@@ -211,9 +240,9 @@ RSpec.describe ExtractsPath, feature_category: :source_code_management do
       end
     end
 
-    context 'ref exists with .atom suffix' do
+    context 'when ref exists with .atom suffix' do
       before do
-        repository = @project.repository
+        repository = container.repository
         allow(repository).to receive(:commit).and_call_original
         allow(repository).to receive(:commit).with('master.atom').and_return(repository.commit('master'))
       end
@@ -227,7 +256,7 @@ RSpec.describe ExtractsPath, feature_category: :source_code_management do
         end
 
         it 'sets the suffixed version as @ref' do
-          expect(@ref).to eq('master.atom')
+          expect(instance_variable_get(:@ref)).to eq('master.atom')
         end
 
         it 'does not change the request format' do
@@ -244,7 +273,7 @@ RSpec.describe ExtractsPath, feature_category: :source_code_management do
         end
 
         it 'sets the suffixed version as @ref' do
-          expect(@ref).to eq('master.atom')
+          expect(instance_variable_get(:@ref)).to eq('master.atom')
         end
 
         it 'does not change the request format' do
@@ -253,7 +282,7 @@ RSpec.describe ExtractsPath, feature_category: :source_code_management do
       end
     end
 
-    context 'ref and path are nil' do
+    context 'when ref and path are nil' do
       let(:path) { nil }
       let(:ref) { nil }
 
@@ -263,40 +292,40 @@ RSpec.describe ExtractsPath, feature_category: :source_code_management do
 
         assign_ref_vars
 
-        expect(@commit).to be_nil
+        expect(instance_variable_get(:@commit)).to be_nil
       end
     end
 
-    context 'ref points to a previous default branch' do
+    context 'when ref points to a previous default branch' do
       let(:ref) { 'develop' }
 
       before do
-        @project.update!(previous_default_branch: ref)
+        container.update!(previous_default_branch: ref)
 
-        allow(@project).to receive(:default_branch).and_return('foo')
+        allow(container).to receive(:default_branch).and_return('foo')
       end
 
       it 'redirects to the new default branch for a GET request' do
         allow(request).to receive(:get?).and_return(true)
 
-        expect(self).to receive(:redirect_to).with("http://localhost/#{@project.full_path}/-/blob/foo/#{path}")
+        expect(self).to receive(:redirect_to).with("http://localhost/#{container.full_path}/-/blob/foo/#{path}")
         expect(self).not_to receive(:render_404)
 
         assign_ref_vars
 
-        expect(@commit).to be_nil
+        expect(instance_variable_get(:@commit)).to be_nil
         expect(flash[:notice]).to match(/default branch/)
       end
 
       it 'redirects to the new default branch for a HEAD request' do
         allow(request).to receive(:head?).and_return(true)
 
-        expect(self).to receive(:redirect_to).with("http://localhost/#{@project.full_path}/-/blob/foo/#{path}")
+        expect(self).to receive(:redirect_to).with("http://localhost/#{container.full_path}/-/blob/foo/#{path}")
         expect(self).not_to receive(:render_404)
 
         assign_ref_vars
 
-        expect(@commit).to be_nil
+        expect(instance_variable_get(:@commit)).to be_nil
         expect(flash[:notice]).to match(/default branch/)
       end
 
@@ -306,11 +335,11 @@ RSpec.describe ExtractsPath, feature_category: :source_code_management do
 
         assign_ref_vars
 
-        expect(@commit).to be_nil
+        expect(instance_variable_get(:@commit)).to be_nil
         expect(flash).to be_empty
       end
 
-      context 'redirect behaviour is disabled' do
+      context 'when redirect behaviour is disabled' do
         let(:redirect_renamed_default_branch?) { false }
 
         it 'returns 404 for a GET request' do
@@ -321,7 +350,7 @@ RSpec.describe ExtractsPath, feature_category: :source_code_management do
 
           assign_ref_vars
 
-          expect(@commit).to be_nil
+          expect(instance_variable_get(:@commit)).to be_nil
           expect(flash).to be_empty
         end
       end
@@ -331,7 +360,12 @@ RSpec.describe ExtractsPath, feature_category: :source_code_management do
   describe '#ref_type' do
     subject { ref_type }
 
-    let(:params) { ActionController::Parameters.new(ref_type: ref_type_input) }
+    let(:params) { ActionController::Parameters.new }
+
+    before do
+      allow(request).to receive(:query_parameters)
+        .and_return(ActiveSupport::HashWithIndifferentAccess.new(ref_type: ref_type_input))
+    end
 
     where(:ref_type_input, :ref_type_output) do
       [
@@ -347,7 +381,7 @@ RSpec.describe ExtractsPath, feature_category: :source_code_management do
     with_them do
       it "returns and assigns expected value" do
         is_expected.to eq(ref_type_output)
-        expect(@ref_type).to eq(ref_type_output)
+        expect(instance_variable_get(:@ref_type)).to eq(ref_type_output)
       end
     end
   end

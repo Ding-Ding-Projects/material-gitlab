@@ -11,6 +11,11 @@
 #   - `primary` should be the primary GeoNode
 #   - `secondary` should be a secondary GeoNode
 #
+# Optional let variables:
+#
+#   - `preexisting_replicables_count` is the number of replicables that the spec creates before the examples
+#     run (for example with `let_it_be`) and that `.primary_total_count` should also count. Defaults to 0.
+#
 RSpec.shared_examples 'a replicator' do
   include EE::GeoHelpers
 
@@ -18,6 +23,10 @@ RSpec.shared_examples 'a replicator' do
     context 'on a primary site' do
       let_it_be(:model_class_factory, freeze: false) { model_class_factory_name(described_class.registry_class) }
       let_it_be(:replicables, freeze: false) { create_list(model_class_factory, 2) }
+
+      let(:expected_primary_total_count) do
+        replicables.size + (respond_to?(:preexisting_replicables_count) ? preexisting_replicables_count : 0)
+      end
 
       describe '.primary_total_count' do
         before do
@@ -27,7 +36,7 @@ RSpec.shared_examples 'a replicator' do
         end
 
         it 'returns the number of available replicables on primary' do
-          expect(described_class.primary_total_count).to eq(2)
+          expect(described_class.primary_total_count).to eq(expected_primary_total_count)
         end
       end
     end
@@ -35,7 +44,7 @@ RSpec.shared_examples 'a replicator' do
     context 'on a secondary site' do
       let_it_be(:registry_factory, freeze: false) { registry_factory_name(described_class.registry_class) }
 
-      before do
+      before_all do
         create(registry_factory, :synced)
         create(registry_factory) # rubocop: disable Rails/SaveBang
         create(registry_factory, :failed)
@@ -74,6 +83,84 @@ RSpec.shared_examples 'a replicator' do
 
         it 'returns the number of failed items on secondary' do
           expect(described_class.failed_count).to eq(1)
+        end
+      end
+
+      describe '.registry_counts' do
+        let(:verification_states) { ::Geo::VerificationState::VERIFICATION_STATE_VALUES }
+
+        before do
+          stub_batch_counter_transaction_open_check
+
+          # Synced registries: 1 verified, 1 verification failed, 1 verification disabled, plus the one above
+          [:verification_succeeded, :verification_failed, :verification_disabled].each do |verification_state|
+            registry = create(registry_factory, :synced)
+            registry.update_column(:verification_state, verification_states[verification_state])
+          end
+
+          # A failed registry must not count towards verification, whatever its verification state
+          failed = create(registry_factory, :failed)
+          failed.update_column(:verification_state, verification_states[:verification_succeeded])
+        end
+
+        context 'when verification is enabled' do
+          before do
+            allow(described_class).to receive(:verification_enabled?).and_return(true)
+          end
+
+          it 'returns all counts from one grouped pass' do
+            expect(described_class.registry_counts).to eq(
+              registry_count: 7,
+              synced_count: 4,
+              failed_count: 2,
+              verified_count: 1,
+              verification_failed_count: 1,
+              verification_total_count: 3
+            )
+          end
+
+          it 'runs a single grouped count whose end bound has no WHERE clause' do
+            queries = ActiveRecord::QueryRecorder.new { described_class.registry_counts }.log
+
+            expect(queries.grep(/GROUP BY/).size).to eq(1)
+            expect(queries.grep(/SELECT MAX\(/).first).not_to include('WHERE')
+          end
+
+          it 'returns -1 for every count when the batch counter gives up' do
+            allow(described_class).to receive(:batch_count).and_return(-1)
+
+            expect(described_class.registry_counts.values).to all(eq(-1))
+          end
+        end
+
+        context 'when verification is disabled' do
+          before do
+            allow(described_class).to receive(:verification_enabled?).and_return(false)
+          end
+
+          it 'returns nil verification counts' do
+            expect(described_class.registry_counts).to eq(
+              registry_count: 7,
+              synced_count: 4,
+              failed_count: 2,
+              verified_count: nil,
+              verification_failed_count: nil,
+              verification_total_count: nil
+            )
+          end
+
+          it 'keeps verification counts nil when the batch counter gives up' do
+            allow(described_class).to receive(:batch_count).and_return(-1)
+
+            expect(described_class.registry_counts).to eq(
+              registry_count: -1,
+              synced_count: -1,
+              failed_count: -1,
+              verified_count: nil,
+              verification_failed_count: nil,
+              verification_total_count: nil
+            )
+          end
         end
       end
     end

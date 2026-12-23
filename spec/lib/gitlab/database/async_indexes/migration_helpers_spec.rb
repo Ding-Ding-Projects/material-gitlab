@@ -285,6 +285,14 @@ RSpec.describe Gitlab::Database::AsyncIndexes::MigrationHelpers, feature_categor
       connection.add_index(table_name, 'id', name: index_name)
     end
 
+    it 'requires ddl mode' do
+      allow(Gitlab::Database::QueryAnalyzers::RestrictAllowedSchemas).to receive(:require_ddl_mode!).and_call_original
+
+      migration.prepare_async_index_removal(table_name, 'id', name: index_name)
+
+      expect(Gitlab::Database::QueryAnalyzers::RestrictAllowedSchemas).to have_received(:require_ddl_mode!)
+    end
+
     it 'creates the record for the async index removal' do
       expect do
         migration.prepare_async_index_removal(table_name, 'id', name: index_name)

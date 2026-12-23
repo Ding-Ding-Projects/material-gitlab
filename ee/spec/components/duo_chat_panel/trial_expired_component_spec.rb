@@ -17,11 +17,11 @@ RSpec.describe DuoChatPanel::TrialExpiredComponent, :aggregate_failures, feature
     end
 
     it 'renders the #duo-chat-panel element' do
-      is_expected.to have_selector('#duo-chat-panel')
+      is_expected.to have_css('#duo-chat-panel')
     end
 
     it 'has the duo-chat-panel class' do
-      is_expected.to have_selector('.duo-chat-panel')
+      is_expected.to have_css('.duo-chat-panel')
     end
 
     it 'renders the is_trial_expired data attribute on the element' do
@@ -61,7 +61,7 @@ RSpec.describe DuoChatPanel::TrialExpiredComponent, :aggregate_failures, feature
       end
 
       it 'does not include buy_addon_path' do
-        is_expected.not_to have_css('#duo-chat-panel[data-buy-addon-path]')
+        is_expected.to have_no_css('#duo-chat-panel[data-buy-addon-path]')
       end
     end
 
@@ -77,7 +77,7 @@ RSpec.describe DuoChatPanel::TrialExpiredComponent, :aggregate_failures, feature
       it 'returns purchase URL for Premium plan' do
         expected_url = ::Gitlab::Utils.add_url_parameters(
           ::Gitlab::Routing.url_helpers.subscription_portal_new_subscription_url,
-          { plan_id: premium_plan.id, gl_namespace_id: group.id }
+          { auto_submit_sso: 'true', plan_id: premium_plan.id, gl_namespace_id: group.id }
         )
         is_expected.to have_css(
           "#duo-chat-panel[data-buy-addon-path=\"#{expected_url}\"]"
@@ -95,7 +95,7 @@ RSpec.describe DuoChatPanel::TrialExpiredComponent, :aggregate_failures, feature
       end
 
       it 'does not include buy_addon_path' do
-        is_expected.not_to have_css('#duo-chat-panel[data-buy-addon-path]')
+        is_expected.to have_no_css('#duo-chat-panel[data-buy-addon-path]')
       end
     end
 
@@ -111,7 +111,7 @@ RSpec.describe DuoChatPanel::TrialExpiredComponent, :aggregate_failures, feature
       it 'uses the root ancestor for permissions' do
         expected_url = ::Gitlab::Utils.add_url_parameters(
           ::Gitlab::Routing.url_helpers.subscription_portal_new_subscription_url,
-          { plan_id: premium_plan.id, gl_namespace_id: group.id }
+          { auto_submit_sso: 'true', plan_id: premium_plan.id, gl_namespace_id: group.id }
         )
         is_expected.to have_css('#duo-chat-panel[data-can-buy-addon="true"]')
         is_expected.to have_css(
@@ -166,7 +166,7 @@ RSpec.describe DuoChatPanel::TrialExpiredComponent, :aggregate_failures, feature
       end
 
       it 'does not include buy_addon_path' do
-        is_expected.not_to have_css('#duo-chat-panel[data-buy-addon-path]')
+        is_expected.to have_no_css('#duo-chat-panel[data-buy-addon-path]')
       end
     end
 
@@ -183,4 +183,6 @@ RSpec.describe DuoChatPanel::TrialExpiredComponent, :aggregate_failures, feature
       end
     end
   end
+
+  it_behaves_like 'a Duo Chat panel blocked state rendered from the MFE'
 end

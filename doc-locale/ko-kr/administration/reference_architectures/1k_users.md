@@ -1,7 +1,7 @@
 ---
 stage: GitLab Delivery
 group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "단일 노드 설치 및 권장 크기 조정으로 최대 1,000명의 사용자 또는 20 RPS를 지원하는 GitLab Self-Managed 인스턴스를 배포합니다."
 title: '참조 아키텍처: 최대 20 RPS 또는 1,000명 사용자'
 ---

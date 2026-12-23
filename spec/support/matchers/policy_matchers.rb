@@ -45,16 +45,36 @@ RSpec::Matchers.define :override_delegates_for do |*abilities|
   end
 end
 
+# Accepts a policy instance, or a policy class whose subject is built from the
+# model's default factory with a nil user.
 RSpec::Matchers.define :delegate_to do |expected|
+  def build_policy(policy_class)
+    model = policy_class.name.delete_suffix('Policy').safe_constantize
+    raise ArgumentError, "no model for #{policy_class}, pass a policy instance instead" unless model
+
+    # Prefer the factory named after the model, so a variant such as :incident is never picked
+    name = model.model_name.singular.to_sym
+    factory = FactoryBot.factories.find(name) if FactoryBot.factories.registered?(name)
+    factory ||= FactoryBot.factories.detect do |f|
+      f.build_class == model
+    rescue NameError # skip factories whose class doesn't exist
+      false
+    end
+    raise ArgumentError, "no factory for #{model}, pass a policy instance instead" unless factory
+
+    policy_class.new(nil, FactoryBot.build_stubbed(factory.name))
+  end
+
   match do |actual|
-    actual.delegated_policies.values.any?(expected)
+    @policy = actual.is_a?(Class) ? build_policy(actual) : actual
+    @policy.delegated_policies.values.any?(expected)
   end
 
-  failure_message do |actual|
-    "expected #{actual.class.name} to delegate to #{expected.name}, but it does not"
+  failure_message do
+    "expected #{@policy.class.name} to delegate to #{expected.name}, but it does not"
   end
 
-  failure_message_when_negated do |actual|
-    "expected #{actual.class.name} not to delegate to #{expected.name}, but it does"
+  failure_message_when_negated do
+    "expected #{@policy.class.name} not to delegate to #{expected.name}, but it does"
   end
 end

@@ -25,11 +25,11 @@ module VirtualRegistries
             validates :relative_path, format: { without: /\s/, message: 'must not contain spaces' }
             validates :relative_path, uniqueness: { scope: [:upstream_id, :group_id] }, on: %i[create update]
 
-            delegate :file, :file_sha1, :file_md5, to: :package_file, allow_nil: true
-            delegate :content_type, to: :file, allow_nil: true
+            delegate :file, :file_name, :file_sha1, :file_md5, to: :package_file, allow_nil: true
 
             scope :for_group, ->(group) { where(group:) }
             scope :for_upstream, ->(upstream) { where(upstream:) }
+            scope :for_relative_path, ->(relative_path) { where(relative_path:) }
             scope :preload_package_file, -> { preload(:package_file) }
 
             def self.declarative_policy_class
@@ -48,6 +48,11 @@ module VirtualRegistries
               return false if validity_hours == 0
 
               (upstream_checked_at + validity_hours.hours).past?
+            end
+
+            # Derive from the name: the uploader's content_type sends a HEAD request to object storage.
+            def content_type
+              ::Gitlab::Utils::MimeType.from_filename(file_name)
             end
           end
         end

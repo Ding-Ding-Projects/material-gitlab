@@ -12,22 +12,6 @@ export const DIFF_FILE_HEADER = {
   fileReviewLabel: __('Viewed'),
 };
 
-export const DIFF_FILE = {
-  tooLarge: s__('MRDiffFile|Changes are too large to be shown.'),
-  blobView: s__('MRDiffFile|View file @ %{commitSha}'),
-  editInFork: __(
-    "You're not allowed to %{tag_start}edit%{tag_end} files in this project directly. Please fork this project, make your changes there, and submit a merge request.",
-  ),
-  fork: __('Fork'),
-  cancel: __('Cancel'),
-  autoCollapsed: __('Files with large changes are collapsed by default.'),
-  autoCollapsedGenerated: __(
-    'Generated files are collapsed by default. To change this behavior, edit the %{tagStart}.gitattributes%{tagEnd} file. %{linkStart}Learn more.%{linkEnd}',
-  ),
-  expand: __('Expand file'),
-};
-export const START_THREAD = __('Start another thread');
-
 export const SETTINGS_DROPDOWN = {
   whitespace: __('Show whitespace changes'),
   fileByFile: __('Show one file at a time'),
@@ -55,8 +39,6 @@ export const CONFLICT_TEXT = {
     'Conflict: This file was added both in the source and target branches, but with different contents.',
   ),
 };
-
-export const HIDE_COMMENTS = __('Hide comments');
 
 export const NEW_CODE_QUALITY_FINDINGS = __('New code quality findings');
 export const NEW_SAST_FINDINGS = __('New Security findings');

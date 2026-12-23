@@ -130,6 +130,18 @@ RSpec.describe Vulnerabilities::StatisticsUpdateService, feature_category: :vuln
         end
       end
 
+      context 'when vulnerability is not present on the default branch' do
+        let_it_be(:vulnerability) { create(:vulnerability, project: project, present_on_default_branch: false) }
+
+        it 'returns early without calling any services' do
+          expect(Vulnerabilities::Statistics::UpdateService).not_to receive(:update_for)
+          expect(Vulnerabilities::NamespaceStatistics::UpdateService).not_to receive(:execute)
+          expect(Security::InventoryFilters::VulnerabilityStatisticsUpdateService).not_to receive(:execute)
+
+          execute
+        end
+      end
+
       context 'when vulnerability belongs to a non-default tracked context' do
         let_it_be(:repo_project) { create(:project, :repository, namespace: namespace) }
         let_it_be(:repo_vulnerability) { create(:vulnerability, project: repo_project) }

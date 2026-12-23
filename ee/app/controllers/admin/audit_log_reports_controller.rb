@@ -2,6 +2,7 @@
 
 class Admin::AuditLogReportsController < Admin::ApplicationController
   include AuditEvents::EnforcesValidDateParams
+  include AuditEvents::AuditEventsParams
   include AuditEvents::DateRange
 
   before_action :validate_audit_event_reports_available!
@@ -9,7 +10,7 @@ class Admin::AuditLogReportsController < Admin::ApplicationController
   feature_category :audit_events
 
   def index
-    csv_data = AuditEvents::ExportCsvService.new(audit_event_reports_params.to_h).csv_data
+    csv_data = AuditEvents::ExportCsvService.new(audit_events_params.to_h).csv_data
 
     respond_to do |format|
       format.csv do
@@ -28,9 +29,5 @@ class Admin::AuditLogReportsController < Admin::ApplicationController
 
   def csv_filename
     "audit-events-#{Time.current.to_i}.csv"
-  end
-
-  def audit_event_reports_params
-    params.permit(:entity_type, :entity_id, :created_before, :created_after, :author_id)
   end
 end

@@ -18,7 +18,14 @@ module Security
 
         schedule = Security::PipelineExecutionProjectSchedule.find_by_id(schedule_id) || return
 
-        return unless Feature.enabled?(:scheduled_pipeline_execution_policies, schedule.project.namespace)
+        # Guards against a schedule outliving its project link, e.g. a race with the transfer cleanup.
+        return unless schedule.security_policy&.linked_to_project?(schedule.project)
+
+        unless schedule.policy_still_valid?
+          log_revoked_schedule(schedule)
+
+          return
+        end
 
         if schedule.snoozed?
           ::Gitlab::InternalEvents.track_event('scheduled_pipeline_execution_policy_snoozed', project: schedule.project)
@@ -65,6 +72,17 @@ module Security
           additional_properties: {
             label: result.status.to_s
           }
+        )
+      end
+
+      def log_revoked_schedule(schedule)
+        Gitlab::AppJsonLogger.warn(
+          event: 'scheduled_pipeline_execution_policy_revoked',
+          message: 'Scheduled PEP job skipped: policy is no longer valid for this project',
+          Labkit::Fields::GL_PROJECT_ID => schedule.project_id,
+          schedule_id: schedule.id,
+          policy_id: schedule.security_policy_id,
+          configuration_id: schedule.security_policy.security_orchestration_policy_configuration_id
         )
       end
     end

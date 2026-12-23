@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe 'Group Built-in project templates settings', feature_category: :source_code_management do
-  let_it_be(:group) { create(:group) }
+  let_it_be_with_reload(:group) { create(:group) }
   let_it_be(:user) { create(:user) }
 
   before_all do
@@ -23,7 +23,7 @@ RSpec.describe 'Group Built-in project templates settings', feature_category: :s
 
     it 'renders the built-in project templates section' do
       within_testid('built-in-project-templates-settings') do
-        expect(page).to have_content 'Built-in project templates'
+        expect(page).to have_text 'Built-in project templates'
       end
     end
 
@@ -33,7 +33,7 @@ RSpec.describe 'Group Built-in project templates settings', feature_category: :s
         click_button 'Save changes'
       end
 
-      expect(page).to have_content 'successfully updated.'
+      expect(page).to have_text 'successfully updated.'
       expect(group.reload.namespace_settings.built_in_project_templates_enabled).to be(false)
     end
 
@@ -46,7 +46,7 @@ RSpec.describe 'Group Built-in project templates settings', feature_category: :s
         click_button 'Save changes'
       end
 
-      expect(page).to have_content 'successfully updated.'
+      expect(page).to have_text 'successfully updated.'
       expect(group.reload.namespace_settings.built_in_project_templates_enabled).to be(true)
     end
 

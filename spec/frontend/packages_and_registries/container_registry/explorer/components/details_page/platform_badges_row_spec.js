@@ -168,20 +168,28 @@ describe('platform badges row', () => {
     ]);
   });
 
-  it('renders no badges when tagDetails has no manifests', async () => {
-    const emptyHandler = jest.fn().mockResolvedValue(graphQLTagDetailsMock({ manifests: [] }));
-    mountComponent({ tag }, { tagDetailsHandler: emptyHandler });
-    await waitForPromises();
+  describe('when tagDetails has no manifests', () => {
+    beforeEach(async () => {
+      const emptyHandler = jest.fn().mockResolvedValue(graphQLTagDetailsMock({ manifests: [] }));
+      mountComponent({ tag }, { tagDetailsHandler: emptyHandler });
+      await waitForPromises();
+    });
 
-    expect(findPlatformBadges()).toHaveLength(0);
-    expect(findNoPlatformsMessage().text()).toBe(NO_PLATFORMS_AVAILABLE_TEXT);
+    it('renders no badges', () => {
+      expect(findPlatformBadges()).toHaveLength(0);
+      expect(findNoPlatformsMessage().text()).toBe(NO_PLATFORMS_AVAILABLE_TEXT);
+    });
   });
 
-  it('renders no badges when the query errors', async () => {
-    const errorHandler = jest.fn().mockRejectedValue(new Error('GraphQL error'));
-    mountComponent({ tag }, { tagDetailsHandler: errorHandler });
-    await waitForPromises();
+  describe('when the query errors', () => {
+    beforeEach(async () => {
+      const errorHandler = jest.fn().mockRejectedValue(new Error('GraphQL error'));
+      mountComponent({ tag }, { tagDetailsHandler: errorHandler });
+      await waitForPromises();
+    });
 
-    expect(findPlatformBadges()).toHaveLength(0);
+    it('renders no badges', () => {
+      expect(findPlatformBadges()).toHaveLength(0);
+    });
   });
 });

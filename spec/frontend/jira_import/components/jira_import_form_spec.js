@@ -353,17 +353,21 @@ describe('JiraImportForm', () => {
         expect(getContinueButton().text()).toBe('Continue');
       });
 
-      it('is in loading state when the form is submitting', async () => {
-        await mountComponent({
-          // Never resolves, so the form stays in the submitting state
-          initiateImportHandler: jest.fn().mockReturnValue(new Promise(() => {})),
+      describe('when the form is submitting', () => {
+        beforeEach(async () => {
+          await mountComponent({
+            // Never resolves, so the form stays in the submitting state
+            initiateImportHandler: jest.fn().mockReturnValue(new Promise(() => {})),
+          });
+          await selectProject('MTG');
+
+          wrapper.find('form').trigger('submit');
+          await nextTick();
         });
-        await selectProject('MTG');
 
-        wrapper.find('form').trigger('submit');
-        await nextTick();
-
-        expect(getContinueButton().props('loading')).toBe(true);
+        it('is in loading state', () => {
+          expect(getContinueButton().props('loading')).toBe(true);
+        });
       });
     });
 

@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 RSpec.describe QA::Specs::Runner do
+  include QA::Support::Helpers::StubEnv
+
   shared_examples 'excludes default skipped, and geo' do
     it 'excludes the default skipped and geo tags, and includes default args' do
       expect_rspec_runner_arguments(DEFAULT_SKIPPED_TAGS + [
@@ -83,7 +85,7 @@ RSpec.describe QA::Specs::Runner do
     end
 
     context 'when test_metadata_only is set as an option' do
-      let(:rspec_config) { instance_double('RSpec::Core::Configuration') }
+      let(:rspec_config) { instance_double(RSpec::Core::Configuration) }
       let(:output_file) { Pathname.new('/root/tmp/test-metadata.json') }
 
       before do
@@ -200,6 +202,55 @@ RSpec.describe QA::Specs::Runner do
       end
     end
 
+    context 'when running against a Dedicated tenant' do
+      before do
+        stub_env('QA_RUNNING_ON_DEDICATED', 'true')
+      end
+
+      it 'includes default args and excludes the skip_dedicated tag' do
+        expect_rspec_runner_arguments(DEFAULT_SKIPPED_TAGS + ['--tag', '~geo', '--tag', '~skip_dedicated',
+          '--format', 'documentation', '--format', 'QA::Support::JsonFormatter',
+          '--out', "tmp/rspec-#{ENV['CI_JOB_ID'] || 'local'}-retried-false.json",
+          '--format', 'RspecJunitFormatter', '--out', "tmp/rspec-#{ENV['CI_JOB_ID'] || 'local'}-retried-false.xml",
+          '--', *described_class::DEFAULT_TEST_PATH_ARGS])
+
+        subject.perform
+      end
+    end
+
+    context 'when running against a Cell with QA_RUNNING_ON_CELL' do
+      before do
+        stub_env('QA_RUNNING_ON_CELL', 'true')
+        stub_env('QA_COOKIES', 'gitlab_canary=false')
+      end
+
+      it 'includes default args and excludes the skip_cells tag' do
+        expect_rspec_runner_arguments(DEFAULT_SKIPPED_TAGS + ['--tag', '~geo', '--tag', '~skip_cells',
+          '--format', 'documentation', '--format', 'QA::Support::JsonFormatter',
+          '--out', "tmp/rspec-#{ENV['CI_JOB_ID'] || 'local'}-retried-false.json",
+          '--format', 'RspecJunitFormatter', '--out', "tmp/rspec-#{ENV['CI_JOB_ID'] || 'local'}-retried-false.xml",
+          '--', *described_class::DEFAULT_TEST_PATH_ARGS])
+
+        subject.perform
+      end
+    end
+
+    context 'when running against a Cell with the cell routing cookie' do
+      before do
+        stub_env('QA_COOKIES', '_gitlab_session=cell-9-abc123')
+      end
+
+      it 'includes default args and excludes the skip_cells tag' do
+        expect_rspec_runner_arguments(DEFAULT_SKIPPED_TAGS + ['--tag', '~geo', '--tag', '~skip_cells',
+          '--format', 'documentation', '--format', 'QA::Support::JsonFormatter',
+          '--out', "tmp/rspec-#{ENV['CI_JOB_ID'] || 'local'}-retried-false.json",
+          '--format', 'RspecJunitFormatter', '--out', "tmp/rspec-#{ENV['CI_JOB_ID'] || 'local'}-retried-false.xml",
+          '--', *described_class::DEFAULT_TEST_PATH_ARGS])
+
+        subject.perform
+      end
+    end
+
     context 'when running against a Geo environment' do
       before do
         QA::Runtime::Scenario.define(:geo_secondary_address, "https://geo.staging.gitlab.com")
@@ -224,7 +275,7 @@ RSpec.describe QA::Specs::Runner do
     context 'testable features' do
       shared_examples 'one supported feature' do |feature|
         before do
-          QA::Runtime::Env.supported_features.each do |tag, _|
+          QA::Runtime::Env.supported_features.each_key do |tag|
             allow(QA::Runtime::Env).to receive(:can_test?).with(tag).and_return(false)
           end
 

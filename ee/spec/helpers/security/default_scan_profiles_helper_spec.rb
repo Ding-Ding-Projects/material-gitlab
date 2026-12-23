@@ -15,7 +15,10 @@ RSpec.describe Security::DefaultScanProfilesHelper, feature_category: :security_
       profiles = described_class.default_scan_profiles
 
       expect(profiles.map(&:scan_type)).to match_array(
-        %w[secret_detection sast dependency_scanning dependency_scanning_post_processing]
+        %w[
+          secret_detection sast dependency_scanning dependency_scanning_post_processing business_logic
+          business_logic skillguard triage_and_remediation triage_and_remediation triage_and_remediation
+        ]
       )
     end
   end
@@ -88,5 +91,113 @@ RSpec.describe Security::DefaultScanProfilesHelper, feature_category: :security_
         "This profile opens merge requests that upgrade affected dependencies to secure versions whenever new " \
         "vulnerabilities are detected, so fixes are proposed for you without manual triage.",
       trigger_types: %w[sbom_ingested]
+  end
+
+  describe '.build_triage_and_remediation_profiles' do
+    subject(:profiles) { described_class.build_triage_and_remediation_profiles }
+
+    let(:trigger_types) do
+      %w[
+        vulnerability_enrichment sast_vulnerability_resolution sast_false_positive
+        secret_detection_false_positive sbom_ingested
+      ]
+    end
+
+    def configurations_by_trigger(profile)
+      profile.scan_profile_triggers.to_h { |trigger| [trigger.trigger_type, trigger.configuration&.configuration] }
+    end
+
+    it 'builds one recommended profile per preset, each with every trigger', :aggregate_failures do
+      expect(profiles.map(&:preset_key)).to eq(%w[
+        triage_and_remediation_conservative
+        triage_and_remediation_standard
+        triage_and_remediation_proactive
+      ])
+      expect(profiles.map(&:name)).to eq([
+        'Triage and Remediation (Conservative)',
+        'Triage and Remediation (Standard)',
+        'Triage and Remediation (Proactive)'
+      ])
+      expect(profiles).to all(have_attributes(scan_type: 'triage_and_remediation', gitlab_recommended: true))
+      expect(profiles.map(&:description)).to all(be_present)
+      expect(profiles.map { |profile| profile.scan_profile_triggers.map(&:trigger_type) })
+        .to all(match_array(trigger_types))
+    end
+
+    it 'attaches configurations carrying only the values that differ from the defaults', :aggregate_failures do
+      conservative, standard, proactive = profiles
+
+      expect(configurations_by_trigger(conservative)).to eq(
+        'vulnerability_enrichment' => { 'severity_level' => 'high' },
+        'sast_vulnerability_resolution' => {
+          'severity_level' => 'high', 'run_mode' => 'manual', 'open_merge_requests_limit' => 5
+        },
+        'sast_false_positive' => { 'severity_level' => 'high', 'run_mode' => 'manual' },
+        'secret_detection_false_positive' => { 'severity_level' => 'high', 'run_mode' => 'manual' },
+        'sbom_ingested' => { 'auto_remediation' => { 'open_merge_requests_limit' => 5 } }
+      )
+      expect(configurations_by_trigger(standard)).to eq(
+        'vulnerability_enrichment' => nil,
+        'sast_vulnerability_resolution' => nil,
+        'sast_false_positive' => nil,
+        'secret_detection_false_positive' => nil,
+        'sbom_ingested' => nil
+      )
+      expect(configurations_by_trigger(proactive)).to eq(
+        'vulnerability_enrichment' => { 'severity_level' => 'info' },
+        'sast_vulnerability_resolution' => {
+          'severity_level' => 'info', 'open_merge_requests_limit' => nil
+        },
+        'sast_false_positive' => { 'severity_level' => 'info' },
+        'secret_detection_false_positive' => { 'severity_level' => 'info' },
+        'sbom_ingested' => {
+          'auto_remediation' => { 'severity_level' => 'info', 'upgrade_policy' => 'major' }
+        }
+      )
+    end
+  end
+
+  describe '.build_business_logic_scan_profile' do
+    subject(:profile) { described_class.build_business_logic_scan_profile }
+
+    it_behaves_like 'a default scan profile',
+      scan_type: 'business_logic',
+      name: 'Business Logic (default)',
+      description: "Use an AI agent to find business logic vulnerabilities in your source code, like missing " \
+        "authorization, broken object-level access, and mass assignment. This profile scans the files a " \
+        "merge request adds or modifies, after the merge request's head pipeline succeeds. If the project " \
+        "has no CI/CD pipelines, no merge request scans run. " \
+        "For merge requests with more than 400 added or modified files, a diff that cannot be read, or a " \
+        "file path with spaces, commas, or semicolons, the scan runs on the whole repository and is " \
+        "billed at the whole-repository rate.",
+      trigger_types: %w[merge_request_pipeline]
+  end
+
+  describe '.build_business_logic_security_review_scan_profile' do
+    subject(:profile) { described_class.build_business_logic_security_review_scan_profile }
+
+    it 'builds a recommended Business Logic profile that posts review threads', :aggregate_failures do
+      expect(profile).to have_attributes(
+        scan_type: 'business_logic',
+        name: 'Security Review',
+        preset_key: 'business_logic_security_review',
+        gitlab_recommended: true
+      )
+      expect(profile.description).to be_present
+      expect(profile.scan_profile_triggers.map(&:trigger_type)).to eq(%w[merge_request_pipeline])
+      expect(profile.scan_profile_triggers.first.configuration.configuration)
+        .to eq('post_review_threads' => true)
+    end
+  end
+
+  describe '.build_skillguard_scan_profile' do
+    subject(:profile) { described_class.build_skillguard_scan_profile }
+
+    it_behaves_like 'a default scan profile',
+      scan_type: 'skillguard',
+      name: 'Skill Analyzer (default)',
+      description: "Use an AI scanner to find security risks in the AI agent skill files in your repository, " \
+        "such as prompt injection, credential exfiltration, and unsafe command execution.",
+      trigger_types: %w[default_branch_pipeline]
   end
 end

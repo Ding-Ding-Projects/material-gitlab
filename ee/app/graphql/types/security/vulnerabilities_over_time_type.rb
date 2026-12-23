@@ -7,6 +7,9 @@ module Types
       graphql_name 'VulnerabilitiesOverTime'
       description 'Represents vulnerability metrics over time with filtering and grouping capabilities'
 
+      # Only SecurityMetrics.vulnerabilitiesOverTime returns it.
+      authorize_granular_token skip_reason: :parent_authorizes
+
       field :date, GraphQL::Types::ISO8601Date, null: false, description: 'Date for the metrics.'
 
       field :count, GraphQL::Types::Int, null: false, description: 'Total number of vulnerabilities for the date.'

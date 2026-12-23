@@ -32,6 +32,8 @@ RSpec.describe 'dev rake tasks' do
       expect(connections).to all(receive(:execute).with('SET statement_timeout TO 0'))
       expect(connections).to all(receive(:execute).with('ANALYZE'))
       expect(connections).to all(receive(:execute).with('RESET statement_timeout'))
+      expect(Gitlab::Database::TransactionTimeout).to receive(:disable).exactly(connections.size).times
+      expect(Gitlab::Database::TransactionTimeout).to receive(:reset).exactly(connections.size).times
 
       expect(Rake::Task['gitlab:shell:setup']).to receive(:invoke)
 
@@ -139,7 +141,10 @@ RSpec.describe 'dev rake tasks' do
     end
 
     context 'with a valid database' do
-      described_class = Gitlab::Database.all_database_connections.select { |_, db| db.fallback_database }.keys
+      # dev:copy_db tasks exist only for databases configured in config/database.yml
+      described_class = Gitlab::Database.all_database_connections
+        .select { |name, db| db.fallback_database && Gitlab::Database.has_config?(name) }
+        .keys
 
       described_class.each do |db_name|
         describe "copy_db:#{db_name}" do

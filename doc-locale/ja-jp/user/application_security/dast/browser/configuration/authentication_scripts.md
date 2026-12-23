@@ -2,7 +2,7 @@
 type: reference, howto
 stage: Application Security Testing
 group: Dynamic Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: 認証スクリプト
 ---
 
@@ -138,7 +138,7 @@ if (currentUrl.includes("/login")) {
 
 ブラウザを指定されたURLにナビゲートします。
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 - `url`（文字列）: 移動先のターゲットURL。
 
@@ -163,7 +163,7 @@ doc.navigateURL("https://tenant1.example.com/login")
 
 テキストボックス、パスワードフィールド、メールフィールド、テキストエリアなどのフォーム入力フィールドにテキストを入力します。
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 - `path`（文字列）: DASTセレクター構文を使用した要素セレクターパス。
 - `value`（文字列）: フィールドに入力するテキスト値。
@@ -196,7 +196,7 @@ doc.actionFormInput("css:input[type='search']", "product name")
 
 ドロップダウンリストからオプションを選択します。
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 - `optionPath`（文字列）: 選択するオプションを指す要素セレクターパス。
 
@@ -227,7 +227,7 @@ doc.actionFormSelectOption("xpath://select[@id='language']//option[@value='en']"
 
 ラジオボタンのグループからラジオボタンを選択します。
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 - `buttonPath`（文字列）: 選択するラジオボタンを指す要素セレクターパス。
 
@@ -256,7 +256,7 @@ doc.actionFormRadioButton("css:input[type='radio'][data-question='pet-name']")
 
 チェックボックスを選択またはクリアします。
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 - `checkboxPath`（文字列）: 切り替えるチェックボックスを指す要素セレクターパス。
 
@@ -288,7 +288,7 @@ doc.actionFormCheckbox("id:privacy-analytics-opt-out")
 
 フォーム要素を直接ターゲットにして、フォームを送信します。
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 - `formPath`（文字列）: 送信するフォームを指す要素セレクターパス。
 
@@ -321,7 +321,7 @@ doc.actionFormSubmit("css:form[action='/authenticate']")
 
 クリック可能な要素に対して左マウスクリックを実行します。
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 - `onPath`（文字列）: クリックする要素を指す要素セレクターパス。
 
@@ -370,7 +370,7 @@ doc.actionLeftClick("css:.modal button[data-dismiss='modal']")
 
 指定された要素が現在のページに存在する場合、認証が成功したとマークします。
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 - `path`（文字列）: 成功した認証後に存在するはずの要素セレクターパス。
 
@@ -408,7 +408,7 @@ auth.successIfElementFound("css:.dashboard-welcome")
 
 ブラウザが指定されたURLにある場合、認証が失敗したとマークします。
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 - `url`（文字列）: 認証の失敗を示すURL。
 
@@ -442,7 +442,7 @@ doc.actionLeftClick("css:button[type='submit']")
 
 指定された要素が現在のページに存在する場合、認証が失敗したとマークします。
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 - `path`（文字列）: 認証の失敗を示す要素セレクターパス。
 
@@ -485,7 +485,7 @@ auth.failedIfAtURL("https://app.example.com/login?error=1")
 
 構成されたシークレットを使用して、時間ベースのワンタイムパスワード（TOTP）を生成します。
 
-前提要件: 
+前提条件: 
 
 - TOTPシークレットは、base32でエンコードされ、`DAST_AUTH_OTP_KEY`を使用して利用できるようにする必要があります。
 - アプリケーションは、標準のTOTPコード（通常、30秒ごとに更新される6桁のコード）を受け入れる必要があります。
@@ -548,7 +548,7 @@ auth.successIfElementFound("css:.employee-portal")
 
 スクリプトの実行に関する一般的な情報を提供する情報メッセージを記録します。
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 - `msg`（文字列）: ログに記録するメッセージ。
 
@@ -577,7 +577,7 @@ log.info("Authentication completed successfully")
 
 スクリプトのイシューのトラブルシューティングに役立つ詳細なデバッグ情報を記録します。
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 - `msg`（文字列）: ログに記録するデバッグメッセージ。
 
@@ -614,7 +614,7 @@ log.debug("Login form submitted")
 
 実行を妨げない可能性のある問題のある状態の警告メッセージを記録します。
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 - `msg`（文字列）: ログに記録する警告メッセージ。
 
@@ -653,7 +653,7 @@ if (!currentUrl.includes("expected-domain.com")) {
 
 詳細なデバッグのための非常に詳細なトレース情報を記録します。
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 - `msg`（文字列）: ログに記録するトレースメッセージ。
 
@@ -694,7 +694,7 @@ log.trace("Authentication flow finished")
 
 認証が失敗する可能性のある重大なイシューのエラーメッセージを記録します。
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 - `msg`（文字列）: ログに記録するエラーメッセージ。
 
@@ -736,7 +736,7 @@ auth.successIfAtURL("https://app.example.com/dashboard")
 
 包括的なエラーレポートのために、例外の詳細とともにエラーメッセージを記録します。
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 - `ex`（例外）: エラーの詳細を含む例外オブジェクト。
 - `msg`（文字列）: エラーに関する追加のコンテキストメッセージ。

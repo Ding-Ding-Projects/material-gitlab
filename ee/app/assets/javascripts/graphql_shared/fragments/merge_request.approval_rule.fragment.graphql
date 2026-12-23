@@ -14,6 +14,7 @@ fragment MergeRequestApprovalRule on MergeRequest {
       invalid
       allowMergeWhenInvalid
       name
+      patterns
       section
       approvedBy {
         nodes {

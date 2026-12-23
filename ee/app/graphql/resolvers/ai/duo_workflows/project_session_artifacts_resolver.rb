@@ -11,13 +11,10 @@ module Resolvers
 
         private
 
-        def unsupported_pg_args
-          %i[workflow_definition workflow_created_after workflow_created_before triggered_by_user_id not]
-        end
-
         def finder_params(args)
           {
             workflow_definition: args[:workflow_definition],
+            agent_type_filter: agent_type_filter(args[:agent_class]),
             workflow_created_after: args[:workflow_created_after],
             workflow_created_before: args[:workflow_created_before],
             workflow_id: args[:workflow_id],

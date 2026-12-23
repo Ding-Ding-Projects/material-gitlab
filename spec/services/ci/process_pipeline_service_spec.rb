@@ -6,7 +6,7 @@ RSpec.describe Ci::ProcessPipelineService, feature_category: :continuous_integra
   let_it_be(:project) { create(:project) }
 
   let(:pipeline) do
-    create(:ci_empty_pipeline, ref: 'master', project: project)
+    create(:ci_pipeline, ref: 'master', project: project)
   end
 
   let(:pipeline_processing_events_counter) { double(increment: true) }
@@ -15,20 +15,20 @@ RSpec.describe Ci::ProcessPipelineService, feature_category: :continuous_integra
     double(pipeline_processing_events_counter: pipeline_processing_events_counter)
   end
 
-  subject { described_class.new(pipeline) }
+  subject(:service) { described_class.new(pipeline) }
 
   before do
     stub_ci_pipeline_to_return_yaml_file
     stub_not_protect_default_branch
 
-    allow(subject).to receive(:metrics).and_return(metrics)
+    allow(service).to receive(:metrics).and_return(metrics)
   end
 
   describe 'processing events counter' do
     it 'increments processing events counter' do
       expect(pipeline_processing_events_counter).to receive(:increment)
 
-      subject.execute
+      service.execute
     end
   end
 end

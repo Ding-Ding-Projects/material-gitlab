@@ -30,7 +30,9 @@ module QA
           jira.setup_service_with(url: Vendor::Jira::JiraAPI.perform(&:base_url))
         end
 
-        expect(page).not_to have_text("Requests to the local network are not allowed") # rubocop:disable RSpec/ExpectInHook
+        # rubocop:disable RSpec/ExpectInHook -- stop setup early if the Jira URL is rejected as local
+        expect(page).to have_no_text("Requests to the local network are not allowed")
+        # rubocop:enable RSpec/ExpectInHook
       end
 
       it 'closes an issue via pushing a commit' do

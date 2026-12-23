@@ -10,7 +10,7 @@ module EE
         include EachBatch
 
         scope :with_namespace_associations, -> do
-          preload(namespace: [:namespace_limit, { gitlab_subscription: :hosted_plan }])
+          preload(namespace: [:namespace_limit, :gitlab_subscription])
         end
       end
 

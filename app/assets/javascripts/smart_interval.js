@@ -60,7 +60,7 @@ export default class SmartInterval {
     this.state = {
       intervalId: null,
       currentInterval: this.cfg.startingInterval,
-      pagevisibile: true,
+      pageVisible: true,
     };
 
     this.initInterval();
@@ -146,12 +146,12 @@ export default class SmartInterval {
   }
 
   onWindowVisibilityChange(e) {
-    this.state.pagevisibile = e.type === 'focus';
+    this.state.pageVisible = e.type === 'focus';
     this.handleVisibilityChange();
   }
 
   onVisibilityChange(e) {
-    this.state.pagevisibile = e.target.visibilityState === 'visible';
+    this.state.pageVisible = e.target.visibilityState === 'visible';
     this.handleVisibilityChange();
   }
 
@@ -199,7 +199,7 @@ export default class SmartInterval {
   }
 
   isPageVisible() {
-    return this.state.pagevisibile;
+    return this.state.pageVisible;
   }
 
   stopTimer() {

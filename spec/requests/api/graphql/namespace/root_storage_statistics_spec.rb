@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'rendering namespace statistics', feature_category: :observability do
+RSpec.describe 'rendering namespace statistics', feature_category: :usage_visibility do
   include GraphqlHelpers
 
   let(:namespace) { user.namespace }
@@ -47,6 +47,12 @@ RSpec.describe 'rendering namespace statistics', feature_category: :observabilit
 
   it_behaves_like 'a working namespace with storage statistics query'
 
+  it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type', :read_namespace do
+    let(:boundary_object) { :user }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    let(:skipped_data_path) { %i[namespace root_storage_statistics] }
+  end
+
   context 'when the namespace is a group' do
     let(:group) { create(:group) }
     let(:namespace) { group }
@@ -56,6 +62,17 @@ RSpec.describe 'rendering namespace statistics', feature_category: :observabilit
     end
 
     it_behaves_like 'a working namespace with storage statistics query'
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_group, :read_namespace] do
+      let(:boundary_object) { group }
+      let(:query) do
+        graphql_query_for('group', { 'fullPath' => group.full_path }, 'rootStorageStatistics { storageSize }')
+      end
+
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+      let(:skipped_data_path) { %i[group root_storage_statistics] }
+    end
 
     context 'when the namespace is public' do
       let(:group) { create(:group, :public) }

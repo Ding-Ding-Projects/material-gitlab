@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require 'tmpdir'
 
 RSpec.describe Gitlab::DuoWorkflow::GlabSetup, feature_category: :duo_agent_platform do
   let_it_be(:user) { create(:user, username: 'glab-user') }
@@ -12,7 +13,14 @@ RSpec.describe Gitlab::DuoWorkflow::GlabSetup, feature_category: :duo_agent_plat
 
     # The config command wraps a heredoc whose marker is quoted (`<<'GLAB_CONFIG'`).
     def find_config(cmds)
-      cmds.find { |c| c.include?('GLAB_CONFIG') && c.start_with?('cat >') }
+      cmds.find { |c| c.include?(%(cat > "$GLAB_CONFIG_DIR/config.yml" <<'GLAB_CONFIG')) }
+    end
+
+    # Runs the given commands in bash with the given environment.
+    def run_commands(cmds, env)
+      output = IO.popen(env, ['bash', '-ec', cmds.join("\n")], err: [:child, :out], &:read)
+
+      [output, Process.last_status]
     end
 
     # Parses the config hash from the heredoc body written to config.yml.
@@ -79,14 +87,45 @@ RSpec.describe Gitlab::DuoWorkflow::GlabSetup, feature_category: :duo_agent_plat
       end
 
       it 'creates the config directory and locks down config file permissions' do
-        expect(commands).to include('mkdir -p ~/.config/glab-cli')
-        expect(commands).to include('chmod 600 ~/.config/glab-cli/config.yml')
+        expect(commands).to include('mkdir -p "$GLAB_CONFIG_DIR"')
+        expect(commands).to include('chmod 600 "$GLAB_CONFIG_DIR/config.yml"')
+      end
+
+      it 'writes the config outside an unusable home directory', :aggregate_failures do
+        Dir.mktmpdir('glab-setup') do |dir|
+          home = File.join(dir, 'home')
+          File.write(home, '')
+          config_dir = File.join(dir, 'glab config')
+          script = commands.grep(/GLAB_CONFIG_DIR/)
+
+          output, status = run_commands(script, { 'HOME' => home, 'GLAB_CONFIG_DIR' => config_dir })
+
+          expect(status).to be_success, output
+          config_path = File.join(config_dir, 'config.yml')
+          expect(YAML.safe_load_file(config_path).dig('hosts', 'gitlab.example.com', 'user')).to eq('glab-user')
+          expect(File.stat(config_path).mode & 0o777).to eq(0o600)
+        end
+      end
+
+      it 'creates the config file owner-only before the chmod runs', :aggregate_failures do
+        Dir.mktmpdir('glab-setup') do |dir|
+          config_dir = File.join(dir, 'glab-cli')
+          write_commands = [commands.find { |c| c.start_with?('mkdir -p') }, find_config(commands)]
+          script = ['umask 022', *write_commands, 'umask']
+
+          output, status = run_commands(script, { 'GLAB_CONFIG_DIR' => config_dir })
+
+          expect(status).to be_success, output
+          expect(File.stat(File.join(config_dir, 'config.yml')).mode & 0o777).to eq(0o600)
+          # The umask stays scoped to the config write.
+          expect(output.lines.last.chomp).to eq('0022')
+        end
       end
 
       it 'orders install steps before configuration steps before skills install' do
         install_idx = commands.index { |c| c.include?("Installing glab@") }
-        config_dir_idx = commands.index('mkdir -p ~/.config/glab-cli')
-        chmod_idx = commands.index('chmod 600 ~/.config/glab-cli/config.yml')
+        config_dir_idx = commands.index('mkdir -p "$GLAB_CONFIG_DIR"')
+        chmod_idx = commands.index('chmod 600 "$GLAB_CONFIG_DIR/config.yml"')
         skills_idx = commands.index { |c| c.include?('glab skills install') }
 
         expect(install_idx).to be < config_dir_idx
@@ -100,6 +139,12 @@ RSpec.describe Gitlab::DuoWorkflow::GlabSetup, feature_category: :duo_agent_plat
         expected = 'glab skills install --global || echo "Warning: glab skills install failed; ' \
           'continuing without glab skills"'
         expect(skills_cmd).to eq(expected)
+      end
+
+      it 'leaves the orbit skill to OrbitSetup, even when remote Orbit is available' do
+        allow(::Ai::Orbit::Settings).to receive(:foundational_enabled?).and_return(true)
+
+        expect(commands).not_to include(a_string_including('orbit'))
       end
     end
 
@@ -165,9 +210,10 @@ RSpec.describe Gitlab::DuoWorkflow::GlabSetup, feature_category: :duo_agent_plat
 
     it 'downloads the pinned version to a file so it can be verified' do
       expect(install).to include(
-        %(curl --silent --show-error --fail --location --output #{described_class::GLAB_ARCHIVE} ) +
-          %("https://gitlab.com/gitlab-org/cli/-/releases/v#{described_class::VERSION}/downloads/) +
-          %(glab_#{described_class::VERSION}_${GLAB_OS}_${GLAB_ARCH}.tar.gz")
+        "curl --silent --show-error --fail --location --connect-timeout 10 --max-time 60 " \
+          "--output #{described_class::GLAB_ARCHIVE} " \
+          "\"https://gitlab.com/gitlab-org/cli/-/releases/v#{described_class::VERSION}/downloads/" \
+          "glab_#{described_class::VERSION}_${GLAB_OS}_${GLAB_ARCH}.tar.gz\""
       )
     end
 

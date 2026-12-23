@@ -5,7 +5,8 @@ module Mutations
     module Rollouts
       class ResolveGate < ::Mutations::BaseMutation
         graphql_name 'CdRolloutGateResolve'
-        description 'Resolves an approval gate on a paused continuous deployment rollout by ' \
+        feature_category :continuous_delivery
+        description 'Resolves an open approval gate on a continuous deployment rollout by ' \
           'recording the decision in the rollout transition journal.'
 
         authorize :resolve_cd_rollout_gate
@@ -21,7 +22,7 @@ module Mutations
           required: true,
           description: 'Decision to record for the approval gate.'
 
-        argument :reason, GraphQL::Types::String,
+        argument :resolution_reason, GraphQL::Types::String,
           required: false,
           description: 'Reason for the decision.'
 
@@ -39,7 +40,8 @@ module Mutations
           rollout = authorized_find!(id: args[:id])
 
           response = ::Cd::Rollouts::ResolveGateService
-            .new(rollout, current_user: current_user, status: args[:status], reason: args[:reason])
+            .new(rollout, current_user: current_user, status: args[:status],
+              resolution_reason: args[:resolution_reason])
             .execute
 
           {

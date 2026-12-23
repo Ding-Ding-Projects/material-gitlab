@@ -33,6 +33,7 @@ export default {
   },
   data() {
     return {
+      isDropdownVisible: false,
       projectDetailsLoaded: false,
       supportsWorkspaces: false,
     };
@@ -41,11 +42,20 @@ export default {
     isWorkspacesDropdownGroupAvailable() {
       return this.glLicensedFeatures.remoteDevelopment;
     },
+    shouldRenderWorkspacesDropdownGroup() {
+      return this.isWorkspacesDropdownGroupAvailable && this.isDropdownVisible;
+    },
     projectIdAsInt() {
       return parseInt(this.projectId, 10);
     },
   },
   methods: {
+    onDropdownShown() {
+      this.isDropdownVisible = true;
+    },
+    onDropdownHidden() {
+      this.isDropdownVisible = false;
+    },
     onProjectDetailsResult({ clusterAgents }) {
       this.projectDetailsLoaded = true;
       this.supportsWorkspaces = clusterAgents.length > 0;
@@ -74,9 +84,12 @@ export default {
     :show-web-ide-button="showWebIdeButton"
     :is-gitpod-enabled-for-user="isGitpodEnabledForUser"
     :is-gitpod-enabled-for-instance="isGitpodEnabledForInstance"
+    :custom-clients="customClients"
+    @shown="onDropdownShown"
+    @hidden="onDropdownHidden"
   >
     <template #gl-ee-compact-code-dropdown>
-      <div v-if="isWorkspacesDropdownGroupAvailable" class="gl-w-full">
+      <div v-if="shouldRenderWorkspacesDropdownGroup" class="gl-w-full">
         <get-project-details-query
           :project-full-path="projectPath"
           @result="onProjectDetailsResult"

@@ -66,15 +66,14 @@ module Gitlab
       false
     end
 
-    # Remove key by ID from the authorized_keys file
-    #
-    # @param [String] id identifier of the key to be removed prefixed by `key-`
-    # @return [Boolean]
     def remove_key(id)
       lock do
         logger.info("Removing key (#{id})")
         open_authorized_keys_file('r+') do |f|
-          while line = f.gets
+          loop do
+            line = f.gets
+            break unless line
+
             next unless line.start_with?("command=\"#{command(id)}\"")
 
             f.seek(-line.length, IO::SEEK_CUR)
@@ -145,17 +144,13 @@ module Gitlab
     def key_line(id, key)
       key = key.chomp
 
-      if key.include?("\n") || key.include?("\t")
-        raise KeyError, "Invalid public_key: #{key.inspect}"
-      end
+      raise KeyError, "Invalid public_key: #{key.inspect}" if key.include?("\n") || key.include?("\t")
 
       %(command="#{command(id)}",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty #{strip(key)})
     end
 
     def command(id)
-      unless /\A[a-z0-9-]+\z/.match?(id)
-        raise KeyError, "Invalid ID: #{id.inspect}"
-      end
+      raise KeyError, "Invalid ID: #{id.inspect}" unless /\A[a-z0-9-]+\z/.match?(id)
 
       "#{File.join(Gitlab.config.gitlab_shell.path, 'bin', 'gitlab-shell')} #{id}"
     end

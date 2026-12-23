@@ -23,13 +23,14 @@ RSpec.describe Security::StoreGroupedSbomScansService, feature_category: :depend
     subject(:execute) { described_class.execute(artifacts, pipeline, report_type) }
 
     before do
-      allow(described_class).to receive(:new).with(artifacts, pipeline, report_type).and_return(mock_service_object)
+      allow(described_class).to receive(:new)
+        .with(artifacts, pipeline, report_type, lease_owner: nil).and_return(mock_service_object)
     end
 
     it 'delegates the call to an instance of `Security::StoreGroupedScansService`' do
       execute
 
-      expect(described_class).to have_received(:new).with(artifacts, pipeline, report_type)
+      expect(described_class).to have_received(:new).with(artifacts, pipeline, report_type, lease_owner: nil)
       expect(mock_service_object).to have_received(:execute)
     end
   end
@@ -75,5 +76,47 @@ RSpec.describe Security::StoreGroupedSbomScansService, feature_category: :depend
       expect(artifact_3).to have_received(:clear_security_report)
       expect(artifact_1).to have_received(:clear_security_report)
     end
+
+    it 'releases the reports only after it stores all artifacts' do
+      events = []
+      artifacts.each do |artifact|
+        allow(artifact).to receive(:clear_security_report) { events << :clear }
+      end
+      allow(Security::StoreSbomScanService).to receive(:execute) { events << :store }
+
+      store_scan_group
+
+      expect(events).to eq(Array.new(artifacts.size, :store) + Array.new(artifacts.size, :clear))
+    end
+
+    context 'when the reports have scans' do
+      let(:error_rate) { Gitlab::Metrics::SecurityScanSlis.error_rate }
+      let(:labels) do
+        {
+          scan_type: 'dependency_scanning',
+          feature_category: Enums::Vulnerability.report_type_feature_category('dependency_scanning')
+        }
+      end
+
+      before do
+        allow(artifact_1).to receive(:security_reports).and_return([report_with_scan('failure')])
+        allow(artifact_2).to receive(:security_reports).and_return([report_with_scan('success')])
+        allow(artifact_3).to receive(:security_reports).and_return([report_with_scan('success')])
+        allow(error_rate).to receive(:increment)
+      end
+
+      it 'emits the error rate of each scan', :aggregate_failures do
+        store_scan_group
+
+        expect(error_rate).to have_received(:increment).with(error: false, labels: labels).twice
+        expect(error_rate).to have_received(:increment).with(error: true, labels: labels).once
+      end
+    end
+  end
+
+  def report_with_scan(status)
+    scan = ::Gitlab::Ci::Reports::Security::Scan.new('type' => 'dependency_scanning', 'status' => status)
+
+    instance_double(::Gitlab::Ci::Reports::Security::Report, scan: scan)
   end
 end

@@ -11,11 +11,14 @@ module Graphql
             subscription_channel.mock_broadcasted_messages.first
           end
 
-          def security_policy_project_created_subscription(container, current_user)
+          def security_policy_project_created_subscription(container, current_user, access_token: nil)
             mock_channel = Graphql::Subscriptions::ActionCable::MockActionCable.get_mock_channel
             query = security_policy_project_created_subscription_query(container)
 
-            GitlabSchema.execute(query, context: { current_user: current_user, channel: mock_channel })
+            context = { current_user: current_user, channel: mock_channel }
+            context[:access_token] = access_token if access_token
+
+            GitlabSchema.execute(query, context: context)
 
             mock_channel
           end

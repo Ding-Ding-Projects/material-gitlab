@@ -13,7 +13,6 @@ module QA
             base.class_eval do
               view 'ee/app/views/projects/_project_templates.html.haml' do
                 element 'group-templates-tab'
-                element 'group-template-tab-badge-content'
                 element 'instance-templates-tab'
                 element 'instance-template-tab_badge-content'
               end
@@ -45,10 +44,6 @@ module QA
               click_element('instance-templates-tab')
               find_element('instance-templates-tab')['aria-selected'] == 'true'
             end
-          end
-
-          def group_template_tab_badge_text
-            find_element('group-template-tab-badge-content').text
           end
 
           def instance_template_tab_badge_text

@@ -15,12 +15,13 @@ module Gitlab
           pipelines.each(&:commit)
 
           pipelines.each do |pipeline|
-            self.new(pipeline).tap do |preloader|
+            new(pipeline).tap do |preloader|
               preloader.preload_commit_authors
               preloader.preload_ref_commits
               preloader.preload_pipeline_warnings
               preloader.preload_stages_warnings
               preloader.preload_persisted_environments
+              preloader.preload_limited_failed_builds_count
             end
           end
         end
@@ -53,14 +54,19 @@ module Gitlab
         # that Ci::Stage#has_warnings? doesn't execute any additional
         # queries.
         def preload_stages_warnings
-          @pipeline.stages.each { |stage| stage.number_of_warnings }
+          @pipeline.stages.each(&:number_of_warnings)
         end
 
         # This batch loads the associated environments of multiple actions (builds)
         # that can't use `preload` due to the indirect relationship.
         def preload_persisted_environments
-          @pipeline.scheduled_actions.each { |action| action.persisted_environment }
-          @pipeline.manual_actions.each { |action| action.persisted_environment }
+          @pipeline.scheduled_actions.each(&:persisted_environment)
+          @pipeline.manual_actions.each(&:persisted_environment)
+        end
+
+        # @note The count is lazy, so nothing is queried when the caller does not read it.
+        def preload_limited_failed_builds_count
+          ::Ci::Pipelines::LimitedFailedBuildsCount.new(@pipeline).value
         end
       end
     end

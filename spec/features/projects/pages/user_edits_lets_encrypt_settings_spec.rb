@@ -22,7 +22,7 @@ RSpec.describe "Pages with Let's Encrypt", :https_pages_enabled, feature_categor
     sign_in(user)
     project.namespace.update!(owner: user)
     allow_next_instance_of(Project) do |instance|
-      allow(instance).to receive(:pages_deployed?) { true }
+      allow(instance).to receive(:pages_deployed?).and_return(true)
     end
   end
 
@@ -47,14 +47,14 @@ RSpec.describe "Pages with Let's Encrypt", :https_pages_enabled, feature_categor
       visit project_pages_domain_path(project, domain)
 
       expect(find("#pages_domain_auto_ssl_enabled", visible: false).value).to eq 'false'
-      expect(page).to have_selector '[data-testid="crud-title"]', text: 'Certificate'
+      expect(page).to have_css '[data-testid="crud-title"]', text: 'Certificate'
       expect(page).to have_text domain.subject
 
-      find('.js-auto-ssl-toggle-container .js-project-feature-toggle button').click
+      within('.js-auto-ssl-toggle-container .js-project-feature-toggle') { click_button }
 
       expect(find("#pages_domain_auto_ssl_enabled", visible: false).value).to eq 'true'
-      expect(page).not_to have_selector '[data-testid="crud-title"]', text: 'Certificate'
-      expect(page).not_to have_text domain.subject
+      expect(page).to have_no_css '[data-testid="crud-title"]', text: 'Certificate'
+      expect(page).to have_no_text domain.subject
 
       click_on 'Save changes'
 
@@ -75,10 +75,10 @@ RSpec.describe "Pages with Let's Encrypt", :https_pages_enabled, feature_categor
       visit project_pages_domain_path(project, domain)
 
       expect(find("#pages_domain_auto_ssl_enabled", visible: false).value).to eq 'true'
-      expect(page).not_to have_field 'Certificate (PEM)', type: 'textarea'
-      expect(page).not_to have_field 'Key (PEM)', type: 'textarea'
+      expect(page).to have_no_field 'Certificate (PEM)', type: 'textarea'
+      expect(page).to have_no_field 'Key (PEM)', type: 'textarea'
 
-      find('.js-auto-ssl-toggle-container .js-project-feature-toggle button').click
+      within('.js-auto-ssl-toggle-container .js-project-feature-toggle') { click_button }
 
       expect(find("#pages_domain_auto_ssl_enabled", visible: false).value).to eq 'false'
       expect(page).to have_field 'Certificate (PEM)', type: 'textarea'
@@ -115,8 +115,8 @@ RSpec.describe "Pages with Let's Encrypt", :https_pages_enabled, feature_categor
       it 'user do not see private key' do
         visit project_pages_domain_path(project, domain)
 
-        expect(page).not_to have_selector '[data-testid="crud-title"]', text: 'Certificate'
-        expect(page).not_to have_text domain.subject
+        expect(page).to have_no_css '[data-testid="crud-title"]', text: 'Certificate'
+        expect(page).to have_no_text domain.subject
       end
     end
 
@@ -135,21 +135,21 @@ RSpec.describe "Pages with Let's Encrypt", :https_pages_enabled, feature_categor
     context 'when certificate is provided by user' do
       let(:domain) { create(:pages_domain, project: project, auto_ssl_enabled: false) }
 
-      it 'user sees certificate subject',
-        quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/work_items/43890' do
+      it 'shows the certificate subject for a user-provided certificate' do
         visit project_pages_domain_path(project, domain)
 
-        expect(page).to have_selector '[data-testid="crud-title"]', text: 'Certificate'
+        expect(page).to have_css '[data-testid="crud-title"]', text: 'Certificate'
         expect(page).to have_text domain.subject
       end
 
-      it 'user can delete the certificate', :js,
-        quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/work_items/43890' do
+      it 'clears the PEM fields after the certificate is removed', :js do
         visit project_pages_domain_path(project, domain)
 
-        expect(page).to have_selector '[data-testid="crud-title"]', text: 'Certificate'
+        expect(page).to have_css '[data-testid="crud-title"]', text: 'Certificate'
         expect(page).to have_text domain.subject
-        within_testid('crud-body') { find_by_testid('remove-certificate').click }
+
+        within_testid('crud-body') { click_link 'Remove certificate' }
+
         accept_gl_confirm(button_text: 'Remove certificate')
         expect(page).to have_field 'Certificate (PEM)', with: ''
         expect(page).to have_field 'Key (PEM)', with: ''
@@ -171,7 +171,7 @@ RSpec.describe "Pages with Let's Encrypt", :https_pages_enabled, feature_categor
     it "does not render the Let's Encrypt field", :js do
       visit project_pages_domain_path(project, domain)
 
-      expect(page).not_to have_selector '.js-auto-ssl-toggle-container'
+      expect(page).to have_no_css '.js-auto-ssl-toggle-container'
     end
 
     include_examples 'user sees private keys only for user provided certificate'

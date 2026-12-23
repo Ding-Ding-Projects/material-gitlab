@@ -1,7 +1,7 @@
 ---
 key_path: counts.count_projects_with_sast_scan_profiles
 description: Count of projects with SAST scan profiles.
-product_group: security_platform_management
+product_group: security_controls
 product_categories:
 - security_testing_configuration
 performance_indicator_type: []

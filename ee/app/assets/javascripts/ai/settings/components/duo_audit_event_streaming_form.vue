@@ -1,15 +1,8 @@
 <script>
 import { GlFormCheckbox } from '@gitlab/ui';
-import { s__ } from '~/locale';
 
 export default {
   name: 'DuoAuditEventStreamingForm',
-  i18n: {
-    sectionTitle: s__('AiPowered|Enable AI audit event streaming'),
-    checkboxLabel: s__(
-      'AiPowered|Stream AI audit events to configured external audit event streaming destinations. AI audit events are still saved to the database when this setting is off.',
-    ),
-  },
   components: {
     GlFormCheckbox,
   },
@@ -37,14 +30,18 @@ export default {
 
 <template>
   <div>
-    <h5>{{ $options.i18n.sectionTitle }}</h5>
+    <h5>{{ s__('AiPowered|Enable AI audit event streaming') }}</h5>
     <gl-form-checkbox
       v-model="streamingEnabled"
       data-testid="ai-audit-event-streaming-checkbox"
       :disabled="disabledCheckbox"
       @change="checkboxChanged"
     >
-      <span>{{ $options.i18n.checkboxLabel }}</span>
+      <span>{{
+        s__(
+          'AiPowered|Stream AI audit events to configured external audit event streaming destinations. A separate group or project setting controls whether GitLab stores AI audit events.',
+        )
+      }}</span>
     </gl-form-checkbox>
   </div>
 </template>

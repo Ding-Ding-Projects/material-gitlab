@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Pipeline Security
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: シークレットマネージャーAPI
 description: GitLab Secrets Manager用の短期アクセストークンを発行するREST API。
 ---
@@ -36,7 +36,7 @@ description: GitLab Secrets Manager用の短期アクセストークンを発行
 POST /projects/:id/secrets_manager/access_token
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | タイプ              | 必須 | 説明 |
 |-----------|-------------------|----------|-------------|
@@ -96,7 +96,7 @@ curl --request POST \
 POST /groups/:id/secrets_manager/access_token
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | タイプ              | 必須 | 説明 |
 |-----------|-------------------|----------|-------------|

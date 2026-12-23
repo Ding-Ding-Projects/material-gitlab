@@ -1,0 +1,10 @@
+---
+name: artifact_registry_group_import
+description: Import a group's members into Artifact Central roles, with a preview before the grant
+feature_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/638710
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/277603
+rollout_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/645108
+milestone: '19.7'
+group: group::container registry
+type: wip
+default_enabled: false

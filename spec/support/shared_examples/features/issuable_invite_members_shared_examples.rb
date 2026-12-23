@@ -24,7 +24,7 @@ RSpec.shared_examples 'issuable invite members' do
 
       open_assignees_dropdown
 
-      expect(page).not_to have_link('Invite members')
+      expect(page).to have_no_link('Invite members')
     end
   end
 end

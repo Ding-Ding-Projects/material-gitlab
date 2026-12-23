@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authorization
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: カスタムロール
 description: 特定の組織のニーズを満たすように調整された権限を持つカスタムロールを作成します。
 ---
@@ -51,7 +51,7 @@ description: 特定の組織のニーズを満たすように調整された権�
 - GitLab.comでは、カスタムロールが作成されたトップレベルグループの配下。
 - GitLab Self-ManagedおよびGitLab Dedicatedでは、インスタンス全体。
 
-前提要件:
+前提条件:
 
 - GitLab.comの場合、グループのオーナーロールが必要です。
 - GitLab Self-ManagedおよびGitLab Dedicatedの場合、インスタンスへの管理者アクセス権が必要です。
@@ -82,7 +82,7 @@ description: 特定の組織のニーズを満たすように調整された権�
 
 カスタム管理者ロールを作成するには、通常は管理者に限定されているアクションを許可する[権限](abilities.md)を追加します。各カスタム管理者ロールは、1つ以上の権限を持つことができます。
 
-前提要件:
+前提条件:
 
 - インスタンスへの管理者アクセス権が必要です。
 - カスタムロールが10個未満である必要があります。
@@ -109,7 +109,7 @@ description: 特定の組織のニーズを満たすように調整された権�
 
 カスタムロールの名前、説明、および権限は編集できますが、基本ロールを編集することはできません。基本ロールを変更する必要がある場合は、新しいカスタムロールを作成する必要があります。
 
-前提要件:
+前提条件:
 
 - GitLab.comの場合、グループのオーナーロールが必要です。
 - GitLab Self-ManagedおよびGitLab Dedicatedの場合、インスタンスへの管理者アクセス権が必要です。
@@ -132,7 +132,7 @@ APIを使用して、[カスタムメンバーロール](../../api/graphql/refer
 
 また、ロールID、基本ロール、特定の権限など、カスタムロールに関する詳細情報を表示することもできます。
 
-前提要件:
+前提条件:
 
 - GitLab.comの場合、グループのオーナーロールが必要です。
 - GitLab Self-ManagedおよびGitLab Dedicatedの場合、インスタンスへの管理者アクセス権が必要です。
@@ -149,7 +149,7 @@ APIを使用して、[カスタムメンバーロール](../../api/graphql/refer
 
 ユーザーにまだ割り当てられているカスタムロールは削除できません。[ユーザーにカスタムロールを割り当てる](#assign-a-custom-member-role)を参照してください。
 
-前提要件:
+前提条件:
 
 - GitLab.comの場合、グループのオーナーロールが必要です。
 - GitLab Self-ManagedおよびGitLab Dedicatedの場合、インスタンスへの管理者アクセス権が必要です。
@@ -169,7 +169,7 @@ APIを使用して、[カスタムメンバーロール](../../api/graphql/refer
 
 グループおよびプロジェクトのメンバーのロールを割り当てたり、変更したりすることができます。この操作は、既存のユーザーに対して、またはユーザーを[グループ](../group/_index.md#add-users-to-a-group) 、[プロジェクト](../project/members/_index.md#add-users-to-a-project) 、または[インスタンス](../profile/account/create_accounts.md)に追加するときに行うことができます。
 
-前提要件:
+前提条件:
 
 - グループの場合、グループのオーナーロールが必要です。
 - プロジェクトの場合、プロジェクトのメンテナーロール以上が必要です。
@@ -194,7 +194,7 @@ APIを使用して、[カスタムメンバーロール](../../api/graphql/refer
 
 インスタンス内のユーザーに管理者ロールを割り当てたり、変更したりすることができます。この操作は、既存のユーザーに対して、またはユーザーを[インスタンス](../profile/account/create_accounts.md)に追加するときに行うことができます。
 
-前提要件:
+前提条件:
 
 - GitLabインスタンスの管理者である必要があります。
 

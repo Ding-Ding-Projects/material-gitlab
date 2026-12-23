@@ -64,8 +64,8 @@ RSpec.describe Gitlab::SidekiqSharding::Router, feature_category: :scalability d
     end
 
     context 'when shard name is valid' do
-      let(:main_instance) { class_double("Gitlab::Redis::Queues") }
-      let(:shard_instance) { class_double("Gitlab::Redis::Queues") }
+      let(:main_instance) { class_double(Gitlab::Redis::Queues) }
+      let(:shard_instance) { class_double(Gitlab::Redis::Queues) }
       let(:main_sidekiq_redis) { 'main_dummy' }
       let(:shard_sidekiq_redis) { 'shard_dummy' }
 

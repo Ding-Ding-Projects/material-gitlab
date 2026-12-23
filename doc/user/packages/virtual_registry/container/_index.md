@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Container Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Container virtual registry
 description: Use the container virtual registry to cache container images from upstream registries.
 ---
@@ -35,7 +35,7 @@ to reduce bandwidth usage and improve build performance.
 Before you can use the container virtual registry:
 
 - Review the [prerequisites](../_index.md#prerequisites) to use the virtual registry.
-- Configure authentication to the virtual registry. For more information, see [Authenticate to the virtual registry](../_index.md#authenticate-to-the-virtual-registry).
+- Configure authentication to the virtual registry. For more information, see [Authenticate with the container virtual registry](#authenticate-with-the-container-virtual-registry).
 
 When using the container virtual registry, remember the following restrictions:
 
@@ -127,13 +127,15 @@ with your top-level group.
 To access container images, you must authenticate
 with your group's container virtual registry.
 
+Prerequisites:
+
+- Your token must have the [required scopes for container images](../_index.md#authenticate-to-the-virtual-registry).
+
 To authenticate manually, run the following command:
 
 ```shell
 echo "$CONTAINER_REGISTRY_PASSWORD" | docker login gitlab.example.com/virtual_registries/container/1 --username <your_username> --password-stdin
 ```
-
-Or, configure authentication with any of the methods described in [Authenticate to the virtual registry](../_index.md#authenticate-to-the-virtual-registry).
 
 The container virtual registry follows the [Docker v2 token authentication flow](https://distribution.github.io/distribution/spec/auth/token/):
 
@@ -175,8 +177,15 @@ For example:
 - Pull an image in a `.gitlab-ci.yml` file:
 
   ```yaml
-  image: gitlab.example.com/virtual_registries/container/1/library/alpine:latest
+  image: ${CI_DEPENDENCY_PROXY_SERVER}/virtual_registries/container/1/library/alpine:latest
   ```
+
+  For GitLab Runner to authenticate with the CI/CD job token, the image path must include
+  the GitLab server port.
+  The `CI_DEPENDENCY_PROXY_SERVER` [predefined variable](../../../../ci/variables/predefined_variables.md)
+  includes the port.
+  You can also include the port explicitly, for example
+  `gitlab.example.com:443/virtual_registries/container/1/library/alpine:latest`.
 
 When you pull an image, the virtual registry:
 
@@ -242,6 +251,34 @@ Authenticating with credentials from job payload (GitLab Registry)
 ```
 
 Make sure you are using the expected authentication mechanism.
+
+### Error: `denied: access forbidden` when pulling an image in CI/CD
+
+When you use a virtual registry image in `image:`, the job might fail with an error like:
+
+```plaintext
+ERROR: Job failed: failed to pull image "gitlab.example.com/virtual_registries/container/1/library/alpine:latest" with specified policies [always]:
+Error response from daemon: Head "https://gitlab.example.com/v2/virtual_registries/container/1/library/alpine/manifests/latest": denied: access forbidden
+```
+
+This error occurs when the image path does not include the GitLab server port.
+GitLab Runner uses the CI/CD job token only for images on the same `host:port` as the job token
+credentials, and these credentials include the port.
+Without the port, the runner pulls the image without authentication,
+and the job log does not contain an `Authenticating with credentials from` line.
+
+To resolve this error, include the port in the image path.
+Use the `CI_DEPENDENCY_PROXY_SERVER` predefined variable:
+
+```yaml
+image: ${CI_DEPENDENCY_PROXY_SERVER}/virtual_registries/container/1/library/alpine:latest
+```
+
+Or add the port explicitly:
+
+```yaml
+image: gitlab.example.com:443/virtual_registries/container/1/library/alpine:latest
+```
 
 ### `Not Found` or `404` error when pulling image
 

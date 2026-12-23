@@ -144,6 +144,28 @@ describe('ChecksumInfo', () => {
     });
   });
 
+  describe('when checksum state is disabled', () => {
+    beforeEach(() => {
+      createComponent({
+        props: {
+          details: {
+            ...model.checksumInformation,
+            checksumState: 'disabled',
+            checksumFailure: 'Verification is disabled for this record',
+          },
+        },
+      });
+    });
+
+    it('renders checksum failure message', () => {
+      expect(findChecksumFailure().text()).toBe('Error: Verification is disabled for this record');
+    });
+
+    it('does not render retry information', () => {
+      expect(findChecksumRetry().exists()).toBe(false);
+    });
+  });
+
   describe('when lastChecksum is defined', () => {
     it('renders last checksum time', () => {
       createComponent({

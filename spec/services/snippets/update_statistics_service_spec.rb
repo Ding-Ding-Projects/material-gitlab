@@ -4,17 +4,17 @@ require 'spec_helper'
 
 RSpec.describe Snippets::UpdateStatisticsService, feature_category: :source_code_management do
   describe '#execute' do
-    subject { described_class.new(snippet).execute }
+    subject(:update_statistics) { described_class.new(snippet).execute }
 
     shared_examples 'updates statistics' do
       it 'returns a successful response' do
-        expect(subject).to be_success
+        expect(update_statistics).to be_success
       end
 
       it 'expires statistics cache' do
         expect(snippet.repository).to receive(:expire_statistics_caches)
 
-        subject
+        update_statistics
       end
 
       context 'when snippet statistics does not exist' do
@@ -23,7 +23,7 @@ RSpec.describe Snippets::UpdateStatisticsService, feature_category: :source_code
           snippet.reload
 
           expect do
-            subject
+            update_statistics
           end.to change { SnippetStatistics.count }.by(1)
 
           expect(snippet.statistics.commit_count).not_to be_zero
@@ -38,7 +38,7 @@ RSpec.describe Snippets::UpdateStatisticsService, feature_category: :source_code
           expect(snippet.statistics.file_count).to be_zero
           expect(snippet.statistics.repository_size).to be_zero
 
-          subject
+          update_statistics
 
           expect(snippet.statistics.commit_count).not_to be_zero
           expect(snippet.statistics.file_count).not_to be_zero
@@ -50,16 +50,16 @@ RSpec.describe Snippets::UpdateStatisticsService, feature_category: :source_code
         it 'returns an error response' do
           expect(snippet).to receive(:repository_exists?).and_return(false)
 
-          expect(subject.reason).to eq(Snippets::UpdateStatisticsService::REPOSITORY_NOT_FOUND)
-          expect(subject).to be_error
+          expect(update_statistics.reason).to eq(Snippets::UpdateStatisticsService::REPOSITORY_NOT_FOUND)
+          expect(update_statistics).to be_error
         end
       end
 
       it 'schedules a namespace storage statistics update' do
         expect(Namespaces::ScheduleAggregationWorker)
-            .to receive(:perform_async).once
+            .to receive(:schedule_for).once
 
-        subject
+        update_statistics
       end
     end
 
@@ -78,7 +78,7 @@ RSpec.describe Snippets::UpdateStatisticsService, feature_category: :source_code
       it 'updates projects statistics "snippets_size"' do
         expect(project_statistics.snippets_size).to be_zero
 
-        subject
+        update_statistics
 
         expect(snippet.reload.statistics.repository_size).to eq project_statistics.reload.snippets_size
       end

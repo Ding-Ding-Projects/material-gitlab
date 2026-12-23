@@ -48,10 +48,10 @@ module EE
         if template_project_id.present?
           project.errors.add(
             :template_project_id,
-            _("%{template_project_id} is unknown or invalid") % { template_project_id: template_project_id }
+            format(_("%{template_project_id} is unknown or invalid"), template_project_id: template_project_id)
           )
         else
-          project.errors.add(:template_name, _("'%{template_name}' is unknown or invalid") % { template_name: template_name })
+          project.errors.add(:template_name, format(_("'%{template_name}' is unknown or invalid"), template_name: template_name))
         end
 
         false
@@ -67,7 +67,7 @@ module EE
       def built_in_template_allowed?
         case target_namespace
         when ::Group
-          return true if target_namespace.allow_built_in_project_templates?
+          return true if ::Projects::GroupTemplateAvailability.new(target_namespace).allow_built_in_project_templates?
 
           project.errors.add(:group, _("has disabled the use of built-in project templates"))
           false
@@ -100,7 +100,7 @@ module EE
               templates.find_by(name: template_name) || templates.first
             end
 
-          can?(current_user, :read_code, template) ? template : nil
+          Ability.allowed?(current_user, :read_code, template) ? template : nil
         end
       end
       # rubocop: enable CodeReuse/ActiveRecord

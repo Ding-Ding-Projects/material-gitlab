@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Incremental rollouts with GitLab CI/CD
 description: Kubernetes, CI/CD, risk mitigation, and deployment.
 ---
@@ -69,7 +69,7 @@ rollout 10%:
     ROLLOUT_PERCENTAGE: 10
 ```
 
-After the jobs are built, select **Run** ({{< icon name="play" >}}) next to the job's name
+After the jobs are built, select {{< ui text="Run" >}} ({{< icon name="play" >}}) next to the job's name
 to release each stage of pods. You can also roll back by running a lower percentage job. After 100%
 is reached, you cannot roll back using this method. To roll back a deployment, see [retry or roll back a deployment](deployments.md#retry-or-roll-back-a-deployment).
 

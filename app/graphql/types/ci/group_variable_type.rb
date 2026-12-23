@@ -9,5 +9,8 @@ module Types
 
       connection_type_class Types::Ci::GroupVariableConnectionType
     end
+    # rubocop: enable Graphql/AuthorizeTypes
   end
 end
+
+Types::Ci::GroupVariableType.prepend_mod

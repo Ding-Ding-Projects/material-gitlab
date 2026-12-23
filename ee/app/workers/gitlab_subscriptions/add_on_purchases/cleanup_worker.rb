@@ -17,7 +17,7 @@ module GitlabSubscriptions
           .for_seat_assignable_duo_add_ons
           .has_assigned_users
           .ready_for_cleanup
-          .includes(:add_on, :assigned_users, :namespace) # rubocop:disable CodeReuse/ActiveRecord -- Avoid N+1 queries
+          .includes(:assigned_users, :namespace) # rubocop:disable CodeReuse/ActiveRecord -- Avoid N+1 queries
           .each_batch do |add_on_purchases|
             add_on_purchases.each do |add_on_purchase|
               assigned_users = add_on_purchase.assigned_users
@@ -55,7 +55,7 @@ module GitlabSubscriptions
 
       def shared_log_attributes(add_on_purchase)
         {
-          add_on: add_on_purchase.add_on.name,
+          add_on: GitlabSubscriptions::SystemDefined::AddOn.name_for_uid(add_on_purchase.subscription_add_on_uid),
           add_on_purchase: add_on_purchase.id,
           namespace: add_on_purchase.namespace&.path
         }

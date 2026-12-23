@@ -31,10 +31,11 @@ RSpec.describe 'Create a continuous deployment rollout', feature_category: :cont
         - type: com.gitlab.cd.steps.stage
           name: canary
           steps:
-            - type: com.gitlab.cd.argo.rolling.deploy
+            - type: com.gitlab.cd.argo.canary.deploy
               environment: "production"
               services:
                 - name: web
+                  weight: 100
     YAML
   end
 

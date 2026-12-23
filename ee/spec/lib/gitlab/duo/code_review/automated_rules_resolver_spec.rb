@@ -2,142 +2,96 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Duo::CodeReview::AutomatedRulesResolver, feature_category: :duo_code_review do
+RSpec.describe Gitlab::Duo::CodeReview::AutomatedRulesResolver, feature_category: :dap_code_review do
   using RSpec::Parameterized::TableSyntax
 
-  let_it_be(:user) { build_stubbed(:user) }
-  let(:group) { build_stubbed(:group) }
-  let(:subgroup) { build_stubbed(:group, parent: group) }
-  let(:project) do
-    build_stubbed(:project, :with_code_review_automated_rules, group: subgroup, automated_rules: project_rules)
-  end
-
-  let(:resolver) { described_class.new(project, user) }
-  let(:ancestor_duo_template_projects) { [] }
-
+  let(:user) { build_stubbed(:user) }
+  let(:project) { build_stubbed(:project) }
   let(:target_branch) { 'master' }
   let(:source_branch) { 'feature' }
-  let(:author_username) { 'alice' }
-  let(:author) { instance_double(User, username: author_username) }
-  let(:project_rules) { nil }
-
+  let(:author) { instance_double(User, username: 'alice') }
   let(:merge_request) do
-    instance_double(
-      MergeRequest,
-      target_branch: target_branch,
-      source_branch: source_branch,
-      author: author
-    )
+    instance_double(MergeRequest, target_branch: target_branch, source_branch: source_branch, author: author)
   end
+
+  let(:patterns) { {} }
+  let(:rules) { Gitlab::Duo::CodeReview::AutomatedRules.new(layer: nil, patterns: patterns) }
+  let(:files) { [] }
+  let(:template_project_resolver) { instance_double(Gitlab::Duo::TemplateProjectResolver) }
 
   before do
-    allow(resolver).to receive(:ancestor_duo_template_projects).and_return(ancestor_duo_template_projects)
-    allow(::Gitlab::Saas).to receive(:feature_available?).with(:gitlab_com_subscriptions).and_return(false)
-    allow(::Gitlab::CurrentSettings.current_application_settings)
-      .to receive(:duo_template_project).and_return(nil)
-  end
-
-  def rules_yaml(**filters)
-    { 'exclude' => filters.transform_keys(&:to_s).transform_values { |patterns| Array(patterns) } }.to_yaml
-  end
-
-  def template_project(rules, group: nil)
-    build_stubbed(:project, :with_code_review_automated_rules, group: group, automated_rules: rules)
+    allow(Gitlab::Duo::TemplateProjectResolver).to receive(:new).with(project).and_return(template_project_resolver)
+    allow(template_project_resolver).to receive(:resolve)
+      .with(an_instance_of(Gitlab::Duo::CodeReview::AutomatedRulesParser))
+      .and_return(Gitlab::Duo::TemplateProjectResolver::Resolution.new(files: files, items: [rules]))
   end
 
   describe '#excluded?' do
-    subject(:excluded) { resolver.excluded?(merge_request) }
+    subject(:excluded) { described_class.new(project, user).excluded?(merge_request) }
 
-    context 'when there are no rules to match against' do
-      where(:rules_content) do
+    context 'without rules' do
+      it { is_expected.to be(false) }
+    end
+
+    context 'when the rules apply to the merge request' do
+      let(:patterns) { { 'target_branches' => ['master'] } }
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'when the rules do not apply to the merge request' do
+      let(:patterns) { { 'target_branches' => ['develop'] } }
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'with an invalid rules file' do
+      let(:template_project) { build_stubbed(:project) }
+      let(:files) do
         [
-          nil,
-          "foo: bar\n",
-          '',
-          "exclude:\n  target_branches:\n",
-          "exclude: []\n",
-          "exclude: true\n",
-          "exclude:\n  target_branches:\n    foo: bar\n"
+          Gitlab::Duo::TemplateProjectResolver::SourceFile.new(
+            layer: :group, project: template_project, ref: 'main', content: '', error: 'Invalid configuration format'
+          ),
+          Gitlab::Duo::TemplateProjectResolver::SourceFile.new(layer: :project, project: project, ref: 'main')
         ]
       end
 
-      with_them do
-        let(:project_rules) { rules_content }
+      before do
+        allow(Gitlab::AppJsonLogger).to receive(:warn)
+      end
 
-        it { is_expected.to be(false) }
+      it 'logs the invalid file' do
+        excluded
+
+        expect(Gitlab::AppJsonLogger).to have_received(:warn).once.with(
+          a_hash_including(
+            Labkit::Fields::CLASS_NAME => Gitlab::Duo::CodeReview::AutomatedRulesParser.name,
+            'message' => 'Skipping invalid Duo Code Review exclusion rules file',
+            Labkit::Fields::GL_PROJECT_ID => project.id,
+            Labkit::Fields::ERROR_MESSAGE => 'Invalid configuration format',
+            'file_project_id' => template_project.id,
+            'layer' => :group
+          )
+        )
       end
     end
 
-    context 'when normalizing rule patterns' do
-      context 'when a rule value is a string' do
-        let(:project_rules) { "exclude:\n  authors: alice\n" }
-
-        it { is_expected.to be(true) }
-      end
-
-      context 'when a rule value is a numeric scalar' do
-        let(:author_username) { '123' }
-        let(:project_rules) { "exclude:\n  authors: 123\n" }
-
-        it { is_expected.to be(true) }
-      end
-
-      context 'when a rule value contains strings and invalid values' do
-        let(:project_rules) do
-          <<~YAML
-            exclude:
-              authors:
-                - foo:
-                    bar: baz
-                - alice
-          YAML
-        end
-
-        it 'ignores invalid values and matches valid strings' do
-          expect(excluded).to be(true)
-        end
-      end
-    end
-
-    context 'when matching a project rule against the merge request' do
-      where(:filter, :pattern, :value, :expected) do
-        :target_branches | 'master'     | 'master'              | true
-        :target_branches | 'master'     | 'develop'             | false
-        :source_branches | 'feature'    | 'feature'             | true
-        :source_branches | 'renovate/*' | 'renovate/lodash-4.x' | true
-        :source_branches | 'renovate/*' | 'renovate/npm/lodash' | true
-        :source_branches | 'renovate/*' | 'feature/foo'         | false
-        :authors         | 'alice'      | 'alice'               | true
-        :authors         | 'alice'      | 'bob'                 | false
-      end
-
-      with_them do
-        let(:project_rules) { rules_yaml(filter => pattern) }
-        let(:target_branch) { filter == :target_branches ? value : 'unmatched' }
-        let(:source_branch) { filter == :source_branches ? value : 'unmatched' }
-        let(:author_username) { filter == :authors ? value : 'unmatched' }
-
-        it { is_expected.to be(expected) }
-      end
-    end
-
-    context 'with rules defined at multiple scopes (project > group > instance)' do
-      let(:project_rules) { rules_yaml(target_branches: 'project-branch', authors: 'alice') }
-      let(:ancestor_duo_template_projects) do
-        [template_project(rules_yaml(target_branches: 'group-branch'), group: group)]
+    context 'with a rules file in the project repository' do
+      let_it_be(:project) do
+        create(:project, :custom_repo, files: { '.gitlab/duo/mr-review-automated-rules.yaml' => <<~YAML })
+          exclude:
+            source_branches:
+              - "renovate/*"
+        YAML
       end
 
       before do
-        allow(::Gitlab::CurrentSettings.current_application_settings)
-          .to receive(:duo_template_project)
-          .and_return(template_project(rules_yaml(target_branches: 'instance-branch')))
+        allow(Gitlab::Duo::TemplateProjectResolver).to receive(:new).and_call_original
       end
 
-      where(:target_branch, :author_username, :expected) do
-        'instance-branch' | 'nobody' | false
-        'group-branch'    | 'nobody' | false
-        'project-branch'  | 'nobody' | true
-        'unmatched'       | 'alice'  | true
+      where(:source_branch, :expected) do
+        'renovate/lodash' | true
+        'feature'         | false
       end
 
       with_them do
@@ -145,134 +99,62 @@ RSpec.describe Gitlab::Duo::CodeReview::AutomatedRulesResolver, feature_category
       end
     end
 
-    context 'when the project overrides a group' do
-      let(:project_rules) { rules_yaml(target_branches: 'project-branch') }
-      let(:ancestor_duo_template_projects) do
-        [template_project(rules_yaml(target_branches: 'group-branch'), group: group)]
-      end
+    context 'when a template project is in more than one layer' do
+      let_it_be(:group) { create(:group) }
+      let_it_be(:subgroup) { create(:group, parent: group) }
+      let_it_be(:release_template) { rules_project(group, 'release/*') }
 
-      where(:target_branch, :expected) do
-        'project-branch' | true
-        'group-branch'   | false
-      end
-
-      with_them do
-        it { is_expected.to be(expected) }
-      end
-    end
-
-    context 'when a group overrides the instance' do
-      let(:ancestor_duo_template_projects) do
-        [template_project(rules_yaml(target_branches: 'group-branch'), group: group)]
+      def rules_project(namespace, target_branch)
+        create(:project, :custom_repo, group: namespace, files: {
+          '.gitlab/duo/mr-review-automated-rules.yaml' => "exclude:\n  target_branches:\n    - \"#{target_branch}\"\n"
+        })
       end
 
       before do
-        allow(::Gitlab::CurrentSettings.current_application_settings)
-          .to receive(:duo_template_project)
-          .and_return(template_project(rules_yaml(target_branches: 'instance-branch')))
+        allow(Gitlab::Duo::TemplateProjectResolver).to receive(:new).and_call_original
       end
 
-      where(:target_branch, :expected) do
-        'instance-branch' | false
-        'group-branch'    | true
-      end
+      context 'when the instance and a group use the same template project' do
+        let_it_be(:project) { create(:project, :empty_repo, group: subgroup) }
 
-      with_them do
-        it { is_expected.to be(expected) }
-      end
-    end
+        before_all do
+          create(:namespace_template_setting, namespace: group, duo_template_project: release_template)
+          create(:namespace_template_setting, namespace: subgroup,
+            duo_template_project: rules_project(subgroup, 'hotfix/*'))
+        end
 
-    context 'when multiple ancestor groups define rules' do
-      let(:ancestor_duo_template_projects) do
-        [
-          template_project(rules_yaml(target_branches: 'staging'), group: group),
-          template_project(rules_yaml(target_branches: 'release', authors: 'renovate'), group: subgroup)
-        ]
-      end
+        before do
+          stub_application_setting(duo_template_project: release_template)
+        end
 
-      where(:target_branch, :author_username, :expected) do
-        'staging'   | 'nobody'   | true
-        'release'   | 'nobody'   | true
-        'unmatched' | 'renovate' | true
-        'unmatched' | 'nobody'   | false
-      end
+        where(:target_branch, :expected) do
+          'release/1.2' | true
+          'hotfix/fix'  | true
+        end
 
-      with_them do
-        it { is_expected.to be(expected) }
-      end
-    end
-
-    context 'with instance-level rules' do
-      let(:author_username) { 'renovate' }
-      let(:instance_template) { template_project(rules_yaml(authors: 'renovate')) }
-
-      before do
-        allow(::Gitlab::CurrentSettings.current_application_settings)
-          .to receive(:duo_template_project).and_return(instance_template)
-        allow(::Gitlab::Saas).to receive(:feature_available?).with(:gitlab_com_subscriptions).and_return(is_saas)
-      end
-
-      context 'when self-managed' do
-        let(:is_saas) { false }
-
-        it { is_expected.to be(true) }
-
-        context 'when the instance has no template project' do
-          let(:instance_template) { nil }
-
-          it { is_expected.to be(false) }
+        with_them do
+          it { is_expected.to be(expected) }
         end
       end
 
-      context 'when on SaaS' do
-        let(:is_saas) { true }
+      context 'when the project is the instance template project' do
+        let(:project) { release_template }
 
-        it 'skips instance rules' do
-          is_expected.to be(false)
+        before_all do
+          create(:namespace_template_setting, namespace: group, duo_template_project: rules_project(group, 'hotfix/*'))
         end
-      end
-    end
 
-    context 'when the project has no group' do
-      let(:project) { build_stubbed(:project, :with_code_review_automated_rules, automated_rules: project_rules) }
-      let(:project_rules) { rules_yaml(authors: 'alice') }
-
-      before do
-        allow(resolver).to receive(:ancestor_duo_template_projects).and_call_original
-      end
-
-      it 'does not raise and still applies project rules' do
-        expect(excluded).to be(true)
-      end
-    end
-
-    context 'with malformed rules' do
-      context 'when at the project level' do
-        let(:project_rules) { 'invalid YAML format' }
-
-        it { is_expected.to be(false) }
-
-        it 'tracks the error against the project' do
-          expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
-            ::Gitlab::Config::Loader::Yaml::NotHashError, project_id: project.id, type: :project, ref: 'main'
-          ).once
-
-          excluded
+        before do
+          stub_application_setting(duo_template_project: project)
         end
-      end
 
-      context 'when at the group level' do
-        let(:group_template) { template_project('invalid YAML format', group: group) }
-        let(:ancestor_duo_template_projects) { [group_template] }
+        where(:target_branch, :expected) do
+          'release/1.2' | true
+          'hotfix/fix'  | false
+        end
 
-        it { is_expected.to be(false) }
-
-        it 'tracks the error against the template project' do
-          expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
-            ::Gitlab::Config::Loader::Yaml::NotHashError, project_id: group_template.id, type: :group, ref: 'main'
-          ).once
-
-          excluded
+        with_them do
+          it { is_expected.to be(expected) }
         end
       end
     end

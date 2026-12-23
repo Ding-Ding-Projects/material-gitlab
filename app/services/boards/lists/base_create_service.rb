@@ -15,7 +15,9 @@ module Boards
                  target = target(board)
                  position = params[:position] || next_position(board)
 
-                 return ServiceResponse.error(message: _('%{board_target} not found') % { board_target: type.to_s.capitalize }) if target.blank?
+                 if target.blank?
+                   return ServiceResponse.error(message: format(_('%{board_target} not found'), board_target: type.to_s.capitalize))
+                 end
 
                  reorder_subsequent_lists!(board, position)
                  create_list(board, type, target, position)
@@ -38,7 +40,7 @@ module Boards
         end
       end
 
-      def target(board)
+      def target(_board)
         strong_memoize(:target) do
           available_labels.find_by(id: params[:label_id]) # rubocop: disable CodeReuse/ActiveRecord
         end

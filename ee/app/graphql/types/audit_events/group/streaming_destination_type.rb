@@ -6,7 +6,9 @@ module Types
       class StreamingDestinationType < ::Types::BaseObject
         graphql_name 'GroupAuditEventStreamingDestination'
         description 'Represents an external destination to stream group level audit events.'
-        authorize :admin_external_audit_events
+        authorize :read_audit_event_streaming_destination
+        authorize_granular_token permissions: :read_audit_event_streaming_destination,
+          boundary: :group, boundary_type: :group
 
         implements AuditEventStreamingDestinationInterface
 

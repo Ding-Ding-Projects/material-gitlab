@@ -19,7 +19,10 @@ module Ai
           return error('You have insufficient permissions') unless allowed?
           return error('MCP server does not belong to this organization') unless same_organization?
 
-          blocked ? block! : unblock!
+          # Both writes are idempotent, so audit only a real state change: re-blocking or allowing
+          # twice would otherwise leave phantom entries in the compliance log.
+          state_changed = blocked ? create_block : remove_block
+          send_audit_event if state_changed
 
           ServiceResponse.success(payload: { mcp_server: mcp_server })
         end
@@ -42,14 +45,28 @@ module Ai
           container.is_a?(::Project) ? container.project_namespace : container
         end
 
-        def block!
+        def create_block
           ::Ai::Catalog::McpServerBlock.block!(
             namespace: block_namespace, mcp_server: mcp_server, created_by: current_user
-          )
+          ).previously_new_record?
         end
 
-        def unblock!
-          ::Ai::Catalog::McpServerBlock.unblock!(namespace: block_namespace, mcp_server: mcp_server)
+        def remove_block
+          ::Ai::Catalog::McpServerBlock.unblock!(namespace: block_namespace, mcp_server: mcp_server) > 0
+        end
+
+        def send_audit_event
+          event_name, verb =
+            blocked ? %w[block_ai_catalog_mcp_server Blocked] : %w[unblock_ai_catalog_mcp_server Allowed]
+
+          ::Gitlab::Audit::Auditor.audit(
+            name: event_name,
+            author: current_user,
+            scope: container,
+            target: mcp_server,
+            target_details: "#{mcp_server.name} (ID: #{mcp_server.id})",
+            message: "#{verb} MCP server (URL: #{mcp_server.url})"
+          )
         end
 
         def error(message)

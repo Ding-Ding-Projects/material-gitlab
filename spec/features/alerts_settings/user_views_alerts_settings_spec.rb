@@ -40,8 +40,8 @@ RSpec.describe 'Alert integrations settings form', :js, feature_category: :incid
     end
 
     it 'does not have rights to access the setting form' do
-      expect(page).not_to have_selector('.incident-management-list')
-      expect(page).not_to have_selector('#js-alert-management-settings')
+      expect(page).to have_no_css('.incident-management-list')
+      expect(page).to have_no_css('#js-alert-management-settings')
     end
   end
 end

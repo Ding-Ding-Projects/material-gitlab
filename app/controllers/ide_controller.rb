@@ -13,7 +13,7 @@ class IdeController < ApplicationController
 
   before_action do
     push_frontend_feature_flag(:build_service_proxy)
-    push_frontend_feature_flag(:reject_unsigned_commits_by_gitlab)
+    push_frontend_feature_flag(:web_ide_project_wide_text_search, current_user)
   end
 
   feature_category :web_ide
@@ -23,7 +23,7 @@ class IdeController < ApplicationController
   track_internal_event :index, name: 'web_ide_viewed'
 
   def index
-    @fork_info = fork_info(project, params[:branch])
+    @fork_info = fork_info(project, permitted_params[:branch])
 
     @workbench_secret = generate_workbench_secret
 
@@ -41,10 +41,14 @@ class IdeController < ApplicationController
 
   private
 
+  def permitted_params
+    params.permit(:branch, :project_id)
+  end
+
   def authorize_read_project!
     return @project if @project
 
-    path = params[:project_id]
+    path = permitted_params[:project_id]
 
     @project = find_routable!(Project, path, request.fullpath, extra_authorization_proc: auth_proc)
   end
@@ -65,7 +69,7 @@ class IdeController < ApplicationController
   def fork_info(project, branch)
     return if can?(current_user, :push_code, project)
 
-    existing_fork = current_user.fork_of(project)
+    existing_fork = current_user.namespace.find_fork_of(project)
 
     if existing_fork
       path = helpers.ide_edit_path(existing_fork, branch, '')
@@ -82,9 +86,10 @@ class IdeController < ApplicationController
   end
 
   def project
-    return unless params[:project_id].present?
+    project_id = permitted_params[:project_id]
+    return unless project_id.present?
 
-    Project.find_by_full_path(params[:project_id])
+    Project.find_by_full_path(project_id)
   end
   strong_memoize_attr :project
 

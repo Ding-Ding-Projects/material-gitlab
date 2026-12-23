@@ -35,8 +35,13 @@ module EE
       def lazy_user_flow_trigger_events(user)
         BatchLoader.for(user.id).batch(default_value: []) do |user_ids, loader|
           user_ids.each_slice(100) do |sliced_user_ids|
-            triggers = ::Ai::FlowTrigger.by_service_accounts(sliced_user_ids)
-              .for_projects(participation_object_project_ids).include_parent_item_consumer
+            triggers = ::Ai::FlowTrigger
+              .applicable_to_container(
+                participation_object,
+                by_service_accounts: sliced_user_ids,
+                project_ids: participation_object_project_ids
+              )
+              .include_parent_item_consumer
 
             triggers.group_by(&:service_account_id).each do |service_account_id, user_triggers|
               event_types = user_triggers.flat_map(&:event_types).uniq.compact.map do |event_type_id|
@@ -50,12 +55,7 @@ module EE
       end
 
       def participation_object_project_ids
-        case participation_object
-        when ::Project
-          [participation_object.id]
-        when ::Namespace
-          participation_object.project_ids
-        end
+        participation_object.project_ids if participation_object.is_a?(::Namespace)
       end
       strong_memoize_attr :participation_object_project_ids
 

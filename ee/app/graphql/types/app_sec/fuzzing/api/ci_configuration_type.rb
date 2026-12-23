@@ -9,6 +9,8 @@ module Types
           graphql_name 'ApiFuzzingCiConfiguration'
           description 'Data associated with configuring API fuzzing scans in GitLab CI'
 
+          authorize_granular_token parent_authorizes: :read_security_configuration
+
           field :scan_modes, [ScanModeEnum],
             null: true, description: 'All available scan modes.'
 

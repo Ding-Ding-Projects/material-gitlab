@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Auto DevOps
 description: Automated DevOps, language detection, deployment, and customization.
 ---
@@ -41,7 +41,7 @@ Auto DevOps supports development during each of the [DevOps stages](stages.md).
 | Build  | [Auto dependency scanning](stages.md#auto-dependency-scanning) |
 | Test   | [Auto test](stages.md#auto-test) |
 | Test   | [Auto browser performance testing](stages.md#auto-browser-performance-testing) |
-| Test   | [Auto code intelligence](stages.md#auto-code-intelligence) |
+| Test   | [Auto code intelligence](stages.md#auto-code-intelligence-deprecated) |
 | Test   | [Auto code quality](stages.md#auto-code-quality) |
 | Test   | [Auto container scanning](stages.md#auto-container-scanning) |
 | Deploy | [Auto review apps](stages.md#auto-review-apps) |
@@ -111,6 +111,21 @@ To enable Auto DevOps for a project:
 1. Select **Save changes**.
 
 GitLab triggers the Auto DevOps pipeline on the default branch.
+
+To verify that Auto DevOps is working:
+
+1. In the left sidebar, select **Build** > **Pipelines**.
+1. Find the pipeline triggered on the default branch.
+   It should be running or recently completed.
+1. Select the pipeline to view its jobs and stages.
+
+The pipeline includes jobs for the Auto DevOps stages like `build`, `test`, `code_quality`, and `sast`
+configured for your project.
+
+If the pipeline does not run or is missing these jobs:
+
+- Ensure your project meets the [Auto DevOps requirements](requirements.md).
+- Ensure **Default to Auto DevOps pipeline** is selected in **Settings** > **CI/CD** > **Auto DevOps**.
 
 To disable it, follow the same process and clear the
 **Default to Auto DevOps pipeline** checkbox.

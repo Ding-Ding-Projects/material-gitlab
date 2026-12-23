@@ -1,7 +1,7 @@
 <script>
-import { GlButton, GlFormInput, GlModal, GlSprintf, GlAlert } from '@gitlab/ui';
+import { GlButton, GlFormGroup, GlFormInput, GlModal, GlSprintf } from '@gitlab/ui';
 import csrf from '~/lib/utils/csrf';
-import { sprintf, s__ } from '~/locale';
+import { s__ } from '~/locale';
 import eventHub from '../event_hub';
 
 export default {
@@ -10,9 +10,9 @@ export default {
   components: {
     GlModal,
     GlButton,
+    GlFormGroup,
     GlFormInput,
     GlSprintf,
-    GlAlert,
   },
   data() {
     return {
@@ -27,31 +27,23 @@ export default {
   },
   computed: {
     title() {
-      const modalTitle = this.isProtectedBranch
-        ? this.$options.i18n.modalTitleProtectedBranch
-        : this.$options.i18n.modalTitle;
-
-      return sprintf(modalTitle, { branchName: this.branchName });
+      return this.isProtectedBranch
+        ? s__('Branches|Delete protected branch?')
+        : s__('Branches|Delete branch?');
     },
     modalMessage() {
       return this.isProtectedBranch
-        ? this.$options.i18n.modalMessageProtectedBranch
-        : this.$options.i18n.modalMessage;
-    },
-    undoneWarning() {
-      return sprintf(this.$options.i18n.undoneWarning, {
-        buttonText: this.buttonText,
-      });
-    },
-    confirmationText() {
-      return sprintf(this.$options.i18n.confirmationText, {
-        branchName: this.branchName,
-      });
+        ? s__(
+            "Branches|You're about to permanently delete the protected branch %{branchName}. This cannot be undone.",
+          )
+        : s__(
+            "Branches|You're about to permanently delete the branch %{branchName}. This cannot be undone.",
+          );
     },
     buttonText() {
       return this.isProtectedBranch
-        ? this.$options.i18n.deleteButtonTextProtectedBranch
-        : this.$options.i18n.deleteButtonText;
+        ? s__('Branches|Delete protected branch')
+        : s__('Branches|Delete branch');
     },
     branchNameConfirmed() {
       return this.enteredBranchName === this.branchName;
@@ -63,7 +55,7 @@ export default {
   mounted() {
     eventHub.$on('open-modal', this.openModal);
   },
-  destroyed() {
+  unmounted() {
     eventHub.$off('open-modal', this.openModal);
   },
   methods: {
@@ -73,6 +65,7 @@ export default {
       this.defaultBranchName = defaultBranchName;
       this.deletePath = deletePath;
       this.merged = merged;
+      this.enteredBranchName = '';
 
       this.$refs.modal.show();
     },
@@ -85,34 +78,13 @@ export default {
       this.$refs.modal.hide();
     },
   },
-  i18n: {
-    modalTitle: s__('Branches|Delete branch. Are you ABSOLUTELY SURE?'),
-    modalTitleProtectedBranch: s__('Branches|Delete protected branch. Are you ABSOLUTELY SURE?'),
-    modalMessage: s__("Branches|You're about to permanently delete the branch %{branchName}."),
-    modalMessageProtectedBranch: s__(
-      "Branches|You're about to permanently delete the protected branch %{branchName}.",
-    ),
-    unmergedWarning: s__(
-      "Branches|This branch hasn't been merged into %{defaultBranchName}. To avoid data loss, consider merging this branch before deleting it.",
-    ),
-    undoneWarning: s__(
-      'Branches|After you confirm and select %{strongStart}%{buttonText},%{strongEnd} you cannot recover this branch.',
-    ),
-    cancelButtonText: s__('Branches|Cancel, keep branch'),
-    confirmationText: s__(
-      'Branches|Deleting the %{strongStart}%{branchName}%{strongEnd} branch cannot be undone. Are you sure?',
-    ),
-    confirmationTextProtectedBranch: s__('Branches|Please type the following to confirm:'),
-    deleteButtonText: s__('Branches|Yes, delete branch'),
-    deleteButtonTextProtectedBranch: s__('Branches|Yes, delete protected branch'),
-  },
 };
 </script>
 
 <template>
   <gl-modal ref="modal" size="sm" :modal-id="modalId" :title="title">
-    <gl-alert class="gl-mb-5" variant="danger" :dismissible="false">
-      <div data-testid="modal-message">
+    <div data-testid="modal-message">
+      <p>
         <gl-sprintf :message="modalMessage">
           <template #branchName>
             <strong>
@@ -120,53 +92,39 @@ export default {
             </strong>
           </template>
         </gl-sprintf>
-        <p v-if="!merged" class="gl-mb-0 gl-mt-4">
-          <gl-sprintf :message="$options.i18n.unmergedWarning">
-            <template #defaultBranchName>
-              <code class="gl-whitespace-pre-wrap">{{ defaultBranchName }}</code>
-            </template>
-          </gl-sprintf>
-        </p>
-      </div>
-    </gl-alert>
+      </p>
+      <p v-if="!merged" class="gl-text-danger">
+        <gl-sprintf
+          :message="
+            s__(
+              `Branches|This branch hasn't been merged into %{defaultBranchName}. To avoid data loss, consider merging this branch before deleting it.`,
+            )
+          "
+        >
+          <template #defaultBranchName>
+            <code class="gl-whitespace-pre-wrap">{{ defaultBranchName }}</code>
+          </template>
+        </gl-sprintf>
+      </p>
+    </div>
 
     <form ref="form" :action="deletePath" method="post" @submit.prevent="submitForm">
-      <div v-if="isProtectedBranch" class="gl-mt-4">
-        <p>
-          <gl-sprintf :message="undoneWarning">
-            <template #strong="{ content }">
-              <strong> {{ content }} </strong>
+      <gl-form-group v-if="isProtectedBranch" label-for="delete-branch-input">
+        <template #label>
+          <gl-sprintf :message="__('Enter the following to confirm: %{phrase}')">
+            <template #phrase>
+              <code class="gl-whitespace-pre-wrap">{{ branchName }}</code>
             </template>
           </gl-sprintf>
-        </p>
-        <p>
-          <gl-sprintf :message="$options.i18n.confirmationTextProtectedBranch">
-            <template #strong="{ content }">
-              {{ content }}
-            </template>
-          </gl-sprintf>
-          <code class="gl-whitespace-pre-wrap">{{ branchName }}</code>
-          <gl-form-input
-            v-model="enteredBranchName"
-            name="delete_branch_input"
-            type="text"
-            class="gl-mt-4"
-            aria-labelledby="input-label"
-            autocomplete="off"
-          />
-        </p>
-      </div>
-      <div v-else>
-        <p class="gl-mt-4">
-          <gl-sprintf :message="confirmationText">
-            <template #strong="{ content }">
-              <strong>
-                {{ content }}
-              </strong>
-            </template>
-          </gl-sprintf>
-        </p>
-      </div>
+        </template>
+        <gl-form-input
+          id="delete-branch-input"
+          v-model="enteredBranchName"
+          name="delete_branch_input"
+          type="text"
+          autocomplete="off"
+        />
+      </gl-form-group>
 
       <input ref="method" type="hidden" name="_method" value="delete" />
       <input :value="$options.csrf.token" type="hidden" name="authenticity_token" />
@@ -175,7 +133,7 @@ export default {
     <template #modal-footer>
       <div class="gl-m-0 gl-flex gl-flex-row gl-flex-wrap gl-justify-end">
         <gl-button data-testid="delete-branch-cancel-button" @click="closeModal">
-          {{ $options.i18n.cancelButtonText }}
+          {{ __('Cancel') }}
         </gl-button>
         <div class="gl-mr-3"></div>
         <gl-button

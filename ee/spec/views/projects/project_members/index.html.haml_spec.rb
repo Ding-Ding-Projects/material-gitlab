@@ -9,8 +9,7 @@ RSpec.describe 'projects/project_members/index', :aggregate_failures, feature_ca
   end
 
   before do
-    allow(view).to receive(:project_members_app_data_json).and_return({})
-    allow(view).to receive(:current_user).and_return(user)
+    allow(view).to receive_messages(project_members_app_data_json: {}, current_user: user)
     assign(:project, project)
   end
 
@@ -32,7 +31,7 @@ RSpec.describe 'projects/project_members/index', :aggregate_failures, feature_ca
 
       before do
         allow(view).to receive(:can?).with(user, :invite_group_members, project.root_ancestor).and_return(true)
-        allow(view).to receive(:can?).with(user, :admin_group_member, project.root_ancestor).and_return(true)
+        stub_ability(user, project.root_ancestor, admin_group_member: true)
         allow_next_instance_of(::Namespaces::FreeUserCap::Enforcement, project.root_ancestor) do |instance|
           allow(instance).to receive(:enforce_cap?).and_return(true)
         end
@@ -63,7 +62,7 @@ RSpec.describe 'projects/project_members/index', :aggregate_failures, feature_ca
       it 'renders as expected' do
         render
 
-        expect(rendered).not_to have_content('Members can be added by project')
+        expect(rendered).to have_no_content('Members can be added by project')
       end
     end
   end

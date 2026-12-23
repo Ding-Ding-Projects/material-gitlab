@@ -89,7 +89,7 @@ module Banzai
           # We'll handle here the references that follow the `reference_pattern`.
           # Other patterns (for example, the link pattern) are handled by the
           # default implementation.
-          return super(text, pattern) if pattern != Milestone.reference_pattern
+          return super if pattern != Milestone.reference_pattern
 
           replace_references_in_text_with_html(text.gsub(pattern)) do |match_data|
             ident = identifier(match_data)
@@ -121,7 +121,7 @@ module Banzai
           end
         end
 
-        def url_for_object(milestone, project)
+        def url_for_object(milestone, _project)
           Gitlab::Routing
             .url_helpers
             .milestone_url(milestone, only_path: context[:only_path])
@@ -138,7 +138,7 @@ module Banzai
           html
         end
 
-        def object_link_title(object, matches)
+        def object_link_title(_object, _matches)
           nil
         end
 

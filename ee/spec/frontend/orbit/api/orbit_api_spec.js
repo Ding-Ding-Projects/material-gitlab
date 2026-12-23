@@ -1,20 +1,21 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK, HTTP_STATUS_INTERNAL_SERVER_ERROR } from '@gitlab/frontend-utils';
 import {
   executeOrbitNamedQuery,
   executeOrbitQuery,
-  fetchGraphStatus,
   fetchOrbitSchema,
-  fetchOrbitStatus,
   fetchOrbitTemplates,
-  fetchOrbitTools,
 } from 'ee/orbit/api/orbit_api';
+import orbitQueryTemplatesQuery from 'ee/orbit/graphql/queries/orbit_query_templates.query.graphql';
+import orbitSchemaQuery from 'ee/orbit/graphql/queries/orbit_schema.query.graphql';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK, HTTP_STATUS_INTERNAL_SERVER_ERROR } from '~/lib/utils/http_status';
-
-const GRAPH_STATUS_TIMEOUT_MS = 15000;
 
 describe('orbit_api', () => {
   let mock;
+
+  const apolloReturning = (orbit) => ({
+    query: jest.fn().mockResolvedValue({ data: { orbit } }),
+  });
 
   beforeEach(() => {
     mock = new MockAdapter(axios);
@@ -113,147 +114,161 @@ describe('orbit_api', () => {
   });
 
   describe('fetchOrbitTemplates', () => {
-    const templatesUrl = '/api/v4/orbit/query/templates';
+    const templates = [
+      {
+        name: 'my_neighbors',
+        description: 'Immediate graph neighborhood of the current user.',
+        query: 'MATCH (u:User) RETURN u.username',
+      },
+    ];
 
-    it('sends a GET request', async () => {
-      const templatesData = [
-        {
-          name: 'my_neighbors',
-          description: 'Immediate graph neighborhood of the current user.',
-          raw_query: { query_type: 'neighbors', limit: 100 },
-        },
-      ];
+    it('returns the templates from the Orbit query', async () => {
+      const apollo = apolloReturning({ queryTemplates: templates });
 
-      mock.onGet(templatesUrl).reply(HTTP_STATUS_OK, templatesData);
-
-      const { data } = await fetchOrbitTemplates();
-
-      expect(data).toEqual(templatesData);
+      await expect(fetchOrbitTemplates(apollo)).resolves.toEqual(templates);
+      expect(apollo.query).toHaveBeenCalledWith({ query: orbitQueryTemplatesQuery });
     });
 
-    it('rejects on server error', async () => {
-      mock.onGet(templatesUrl).reply(HTTP_STATUS_INTERNAL_SERVER_ERROR);
+    describe.each`
+      case                              | orbit
+      ${'the user cannot use Orbit'}    | ${{ queryTemplates: null }}
+      ${'the user has no Orbit object'} | ${null}
+    `('when $case', ({ orbit }) => {
+      let apollo;
 
-      await expect(fetchOrbitTemplates()).rejects.toThrow();
+      beforeEach(() => {
+        apollo = apolloReturning(orbit);
+      });
+
+      it('returns null', async () => {
+        await expect(fetchOrbitTemplates(apollo)).resolves.toBeNull();
+      });
+    });
+
+    describe('when the query fails', () => {
+      const error = new Error('GraphQL error');
+
+      it('rejects with the error', async () => {
+        await expect(
+          fetchOrbitTemplates({ query: jest.fn().mockRejectedValue(error) }),
+        ).rejects.toBe(error);
+      });
     });
   });
 
   describe('fetchOrbitSchema', () => {
-    const schemaUrl = '/api/v4/orbit/schema';
+    const graphqlSchema = {
+      nodes: {
+        nodes: [
+          {
+            name: 'MergeRequest',
+            description: 'A merge request.',
+            domain: { name: 'code_review' },
+            primaryKey: 'id',
+            labelProperty: 'title',
+            properties: {
+              nodes: [{ name: 'state', dataType: 'enum', nullable: false, enumValues: ['opened'] }],
+            },
+            display: { color: '#F59E0B', size: 28 },
+          },
+          {
+            name: 'User',
+            description: 'A user.',
+            domain: { name: 'core' },
+            primaryKey: 'id',
+            labelProperty: 'username',
+            properties: { nodes: [] },
+            display: null,
+          },
+        ],
+      },
+      edges: {
+        nodes: [
+          {
+            name: 'AUTHORED',
+            description: 'Authorship.',
+            endpoints: { nodes: [{ source: { name: 'User' }, target: { name: 'MergeRequest' } }] },
+          },
+        ],
+      },
+    };
 
-    it('sends a GET with default params', async () => {
-      const schemaData = { nodes: [], edges: [] };
+    it('queries the schema and returns it in the shape the dashboard reads', async () => {
+      const apollo = apolloReturning({ schema: graphqlSchema });
 
-      mock.onGet(schemaUrl).reply(HTTP_STATUS_OK, schemaData);
-
-      const { data } = await fetchOrbitSchema();
-
-      expect(data).toEqual(schemaData);
-      expect(mock.history.get[0].params).toEqual({ response_format: 'raw' });
+      await expect(fetchOrbitSchema(apollo)).resolves.toEqual({
+        nodes: [
+          {
+            name: 'MergeRequest',
+            domain: 'code_review',
+            description: 'A merge request.',
+            primary_key: 'id',
+            label_field: 'title',
+            properties: [
+              { name: 'state', data_type: 'enum', nullable: false, enum_values: ['opened'] },
+            ],
+            style: { color: '#F59E0B', size: 28 },
+          },
+          {
+            name: 'User',
+            domain: 'core',
+            description: 'A user.',
+            primary_key: 'id',
+            label_field: 'username',
+            properties: [],
+            style: null,
+          },
+        ],
+        edges: [
+          {
+            name: 'AUTHORED',
+            description: 'Authorship.',
+            variants: [{ source_type: 'User', target_type: 'MergeRequest' }],
+          },
+        ],
+      });
+      expect(apollo.query).toHaveBeenCalledWith({ query: orbitSchemaQuery });
     });
 
-    it('includes expand param when provided', async () => {
-      mock.onGet(schemaUrl).reply(HTTP_STATUS_OK, {});
+    it('passes the fetch policy to Apollo', async () => {
+      const apollo = apolloReturning({ schema: graphqlSchema });
 
-      await fetchOrbitSchema({ expand: 'properties' });
+      await fetchOrbitSchema(apollo, { fetchPolicy: 'network-only' });
 
-      expect(mock.history.get[0].params).toEqual({
-        response_format: 'raw',
-        expand: 'properties',
+      expect(apollo.query).toHaveBeenCalledWith({
+        query: orbitSchemaQuery,
+        fetchPolicy: 'network-only',
       });
     });
 
-    it('forwards custom responseFormat', async () => {
-      mock.onGet(schemaUrl).reply(HTTP_STATUS_OK, {});
+    describe.each`
+      case                                        | orbit
+      ${'the user cannot use Orbit'}              | ${{ schema: null }}
+      ${'the server does not have the field yet'} | ${{}}
+      ${'the user has no Orbit object'}           | ${null}
+    `('when $case', ({ orbit }) => {
+      let apollo;
 
-      await fetchOrbitSchema({ responseFormat: 'graph' });
-
-      expect(mock.history.get[0].params).toEqual({ response_format: 'graph' });
-    });
-
-    it('rejects on server error', async () => {
-      mock.onGet(schemaUrl).reply(HTTP_STATUS_INTERNAL_SERVER_ERROR);
-
-      await expect(fetchOrbitSchema()).rejects.toThrow();
-    });
-  });
-
-  describe('fetchOrbitStatus', () => {
-    const statusUrl = '/api/v4/orbit/status';
-
-    it('sends a GET with raw response_format', async () => {
-      const statusData = { status: 'ok' };
-
-      mock.onGet(statusUrl).reply(HTTP_STATUS_OK, statusData);
-
-      const { data } = await fetchOrbitStatus();
-
-      expect(data).toEqual(statusData);
-      expect(mock.history.get[0].params).toEqual({ response_format: 'raw' });
-    });
-
-    it('rejects on server error', async () => {
-      mock.onGet(statusUrl).reply(HTTP_STATUS_INTERNAL_SERVER_ERROR);
-
-      await expect(fetchOrbitStatus()).rejects.toThrow();
-    });
-  });
-
-  describe('fetchOrbitTools', () => {
-    const toolsUrl = '/api/v4/orbit/tools';
-
-    it('sends a GET request', async () => {
-      const toolsData = [{ name: 'tool1' }];
-
-      mock.onGet(toolsUrl).reply(HTTP_STATUS_OK, toolsData);
-
-      const { data } = await fetchOrbitTools();
-
-      expect(data).toEqual(toolsData);
-    });
-
-    it('rejects on server error', async () => {
-      mock.onGet(toolsUrl).reply(HTTP_STATUS_INTERNAL_SERVER_ERROR);
-
-      await expect(fetchOrbitTools()).rejects.toThrow();
-    });
-  });
-
-  describe('fetchGraphStatus', () => {
-    const graphStatusUrl = '/api/v4/orbit/graph_status';
-
-    it('sends a GET request with the selected namespace full path', async () => {
-      const graphStatusData = {
-        projects: { indexed: 2, total_known: 3 },
-        domains: [],
-        indexing: { state: 'indexed' },
-      };
-
-      mock.onGet(graphStatusUrl).reply(HTTP_STATUS_OK, graphStatusData);
-
-      const { data } = await fetchGraphStatus('gitlab-org/gitlab');
-
-      expect(data).toEqual(graphStatusData);
-      expect(mock.history.get[0].params).toEqual({
-        full_path: 'gitlab-org/gitlab',
-        response_format: 'raw',
+      beforeEach(() => {
+        apollo = apolloReturning(orbit);
       });
-      expect(mock.history.get[0].timeout).toBe(GRAPH_STATUS_TIMEOUT_MS);
+
+      it('returns null', async () => {
+        await expect(fetchOrbitSchema(apollo)).resolves.toBeNull();
+      });
     });
 
-    it('forwards the abort signal to axios', async () => {
-      const controller = new AbortController();
-      mock.onGet(graphStatusUrl).reply(HTTP_STATUS_OK, {});
+    describe('when the query fails', () => {
+      const error = new Error('GraphQL error');
+      let apollo;
 
-      await fetchGraphStatus('gitlab-org/gitlab', { signal: controller.signal });
+      beforeEach(() => {
+        apollo = { query: jest.fn().mockRejectedValue(error) };
+      });
 
-      expect(mock.history.get[0].signal).toBe(controller.signal);
-    });
-
-    it('rejects on server error', async () => {
-      mock.onGet(graphStatusUrl).reply(HTTP_STATUS_INTERNAL_SERVER_ERROR);
-
-      await expect(fetchGraphStatus('gitlab-org')).rejects.toThrow();
+      it('rejects', async () => {
+        await expect(fetchOrbitSchema(apollo)).rejects.toBe(error);
+      });
     });
   });
 });

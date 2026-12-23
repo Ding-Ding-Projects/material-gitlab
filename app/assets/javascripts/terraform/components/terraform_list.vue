@@ -9,7 +9,6 @@ import StatesTable from './states_table.vue';
 export default {
   name: 'TerraformList',
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     states: {
       query: getStatesQuery,
       variables() {
@@ -38,14 +37,10 @@ export default {
       required: true,
       type: String,
     },
-    terraformAdmin: {
-      required: false,
-      type: Boolean,
-      default: false,
-    },
   },
   data() {
     return {
+      states: undefined,
       cursor: {
         first: MAX_LIST_COUNT,
         after: null,
@@ -103,7 +98,7 @@ export default {
       <gl-loading-icon v-if="isLoading" size="md" />
       <div v-else-if="statesList">
         <div v-if="statesCount">
-          <states-table :states="statesList" :terraform-admin="terraformAdmin" />
+          <states-table :states="statesList" />
         </div>
         <empty-state v-else :image="emptyStateImage" />
       </div>

@@ -4,6 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Sbom::PossiblyAffectedOccurrencesFinder, feature_category: :software_composition_analysis do
   let_it_be(:project) { create(:project) }
+  let_it_be(:archived_project) { create(:project, :archived) }
   let_it_be(:matching_component) { create(:sbom_component, name: 'matching-package', purl_type: 'npm') }
   let_it_be(:non_matching_component) { create(:sbom_component, name: 'non-matching-package', purl_type: 'golang') }
   let_it_be(:matching_source_package) { create(:sbom_source_package, purl_type: 'deb', name: 'perl') }
@@ -78,6 +79,12 @@ RSpec.describe Sbom::PossiblyAffectedOccurrencesFinder, feature_category: :softw
           expect(possibly_affected_occurrences).not_to include(sbom_occurrence_without_component_version)
         end
       end
+
+      context 'and an sbom occurrence belongs to an archived project' do
+        it 'does not return the archived sbom occurrence' do
+          expect(possibly_affected_occurrences).not_to include(archived_occurrence)
+        end
+      end
     end
   end
 
@@ -99,6 +106,10 @@ RSpec.describe Sbom::PossiblyAffectedOccurrencesFinder, feature_category: :softw
 
     let_it_be(:non_matching_occurrences) do
       create_list(:sbom_occurrence, 3, component: non_matching_component, project: project)
+    end
+
+    let_it_be(:archived_occurrence) do
+      create(:sbom_occurrence, component: matching_component, project: archived_project)
     end
 
     let_it_be(:package_name) { matching_component.name }
@@ -133,6 +144,10 @@ RSpec.describe Sbom::PossiblyAffectedOccurrencesFinder, feature_category: :softw
 
     let_it_be(:non_matching_occurrences) do
       create_list(:sbom_occurrence, 3, source_package: non_matching_source_package, project: project)
+    end
+
+    let_it_be(:archived_occurrence) do
+      create(:sbom_occurrence, source_package: matching_source_package, project: archived_project)
     end
 
     let_it_be(:package_name) { matching_source_package.name }

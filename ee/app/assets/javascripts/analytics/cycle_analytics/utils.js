@@ -1,4 +1,9 @@
 import { uniqBy } from 'lodash-es';
+import {
+  HTTP_STATUS_FORBIDDEN,
+  HTTP_STATUS_INTERNAL_SERVER_ERROR,
+  HTTP_STATUS_OK,
+} from '@gitlab/frontend-utils';
 import dateFormat from '~/lib/dateformat';
 import { s__, n__, sprintf } from '~/locale';
 import { dateFormats } from '~/analytics/shared/constants';
@@ -15,11 +20,6 @@ import {
   newDate,
 } from '~/lib/utils/datetime_utility';
 import { isNumeric } from '~/lib/utils/number_utils';
-import {
-  HTTP_STATUS_FORBIDDEN,
-  HTTP_STATUS_INTERNAL_SERVER_ERROR,
-  HTTP_STATUS_OK,
-} from '~/lib/utils/http_status';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 
 const EVENT_TYPE_LABEL = 'label';

@@ -226,7 +226,7 @@ RSpec.describe API::Terraform::State, :snowplow, feature_category: :infrastructu
             request
 
             expect(response).to have_gitlab_http_status(:ok)
-            expect(response.headers.to_h).to include('Gitlab-Workhorse-Send-Data' => /send-url:/)
+            expect(response.headers).to include('Gitlab-Workhorse-Send-Data' => /send-url:/)
             expect(response.body).to be_empty
           end
         end
@@ -372,6 +372,18 @@ RSpec.describe API::Terraform::State, :snowplow, feature_category: :infrastructu
         params: params,
         headers: auth_header,
         send_rewritten_field: true)
+    end
+
+    context 'when create_terraform_state is denied' do
+      before do
+        stub_ability(maintainer, project, create_terraform_state: false)
+      end
+
+      it 'returns forbidden' do
+        request
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
     end
 
     it_behaves_like 'enforcing terraform state protection rules'
@@ -597,10 +609,45 @@ RSpec.describe API::Terraform::State, :snowplow, feature_category: :infrastructu
         end
       end
     end
+
+    context 'when Workhorse did not rewrite the file param (route-matching bypass)' do
+      let(:leaked_file) { Tempfile.new('leaked-terraform-state') }
+
+      subject(:request) do
+        post api(state_path), params: { file: '', 'file.path' => leaked_file.path }, headers: auth_header
+      end
+
+      before do
+        leaked_file.write({ serial: 999, secret: 'leaked' }.to_json)
+        leaked_file.close
+      end
+
+      after do
+        leaked_file.unlink
+      end
+
+      it 'does not read the attacker-supplied file.path param', :aggregate_failures do
+        expect { request }.not_to change { state.reload.versions.count }
+
+        expect(response).to have_gitlab_http_status(:unprocessable_entity)
+      end
+    end
   end
 
   describe 'DELETE /projects/:id/terraform/state/:name' do
     subject(:request) { delete api(state_path), headers: auth_header }
+
+    context 'when delete_terraform_state is denied' do
+      before do
+        stub_ability(maintainer, project, delete_terraform_state: false)
+      end
+
+      it 'returns forbidden' do
+        request
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+    end
 
     it_behaves_like 'enforcing terraform state protection rules'
 
@@ -623,7 +670,7 @@ RSpec.describe API::Terraform::State, :snowplow, feature_category: :infrastructu
     shared_examples 'schedules the state for deletion' do
       it 'returns empty body' do
         expect(Terraform::States::TriggerDestroyService).to receive(:new).and_return(deletion_service)
-        expect(deletion_service).to receive(:execute).once
+        expect(deletion_service).to receive(:execute).once.and_return(ServiceResponse.success)
 
         request
 
@@ -650,6 +697,34 @@ RSpec.describe API::Terraform::State, :snowplow, feature_category: :infrastructu
           request
 
           expect(response).to have_gitlab_http_status(:not_found)
+        end
+      end
+
+      context 'when the state is locked' do
+        where(:lock_holder) { [ref(:maintainer), ref(:developer)] }
+
+        with_them do
+          before do
+            state.update!(lock_xid: 'locked', locked_by_user: lock_holder)
+          end
+
+          it 'returns conflict and does not delete the state', :aggregate_failures do
+            request
+
+            expect(response).to have_gitlab_http_status(:conflict)
+            expect(json_response['message']).to eq(s_('Terraform|Cannot remove a locked state'))
+            expect(state.reload.deleted_at).to be_nil
+          end
+        end
+      end
+
+      context 'when the state is not locked' do
+        it 'marks the state as deleted', :aggregate_failures do
+          request
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(Gitlab::Json.parse(response.body)).to be_empty
+          expect(state.reload.deleted_at).to be_present
         end
       end
 
@@ -681,6 +756,18 @@ RSpec.describe API::Terraform::State, :snowplow, feature_category: :infrastructu
     end
 
     subject(:request) { post api("#{state_path}/lock"), headers: auth_header, params: params }
+
+    context 'when lock_terraform_state is denied' do
+      before do
+        stub_ability(maintainer, project, lock_terraform_state: false)
+      end
+
+      it 'returns forbidden' do
+        request
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+    end
 
     it_behaves_like 'enforcing terraform state protection rules'
 
@@ -790,6 +877,20 @@ RSpec.describe API::Terraform::State, :snowplow, feature_category: :infrastructu
     end
 
     subject(:request) { delete api("#{state_path}/lock"), headers: auth_header, params: params }
+
+    context 'when unlock_terraform_state is denied' do
+      let(:lock_id) { '123.456' }
+
+      before do
+        stub_ability(maintainer, project, unlock_terraform_state: false)
+      end
+
+      it 'returns forbidden' do
+        request
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+    end
 
     it_behaves_like 'enforcing terraform state protection rules' do
       let(:lock_id) { '123.456' }

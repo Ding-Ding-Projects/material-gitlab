@@ -3,7 +3,10 @@
 module Groups
   module Settings
     class SlacksController < Groups::ApplicationController
-      before_action :authorize_admin_group!
+      # rubocop:disable Rails/LexicallyScopedActionFilter -- destroy is defined in Integrations::SlackControllerSettings
+      before_action :authorize_update_integration!, except: :destroy
+      before_action :authorize_delete_integration!, only: :destroy
+      # rubocop:enable Rails/LexicallyScopedActionFilter
 
       include ::Integrations::SlackControllerSettings
 
@@ -21,9 +24,17 @@ module Groups
         )
       end
 
+      def installation_params
+        params.permit(:code)
+      end
+
       def installation_service
-        Integrations::SlackInstallation::GroupService.new(group, current_user: current_user, params: params)
+        Integrations::SlackInstallation::GroupService.new(
+          group, current_user: current_user, params: installation_params
+        )
       end
     end
   end
 end
+
+Groups::Settings::SlacksController.prepend_mod

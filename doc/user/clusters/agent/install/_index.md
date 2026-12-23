@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Installing the agent for Kubernetes
 ---
 
@@ -25,14 +25,14 @@ Before you can install the agent in your cluster, you need:
   - [Google Kubernetes Engine (GKE)](https://docs.cloud.google.com/kubernetes-engine/docs/deploy-app-cluster)
   - You should use [Infrastructure as Code techniques](../../../infrastructure/iac/_index.md) for managing infrastructure resources at scale.
 - Access to an agent server:
-  - On GitLab.com, the agent server is available at `wss://kas.gitlab.com`.
+  - On GitLab.com, the agent server is available at `grpcs://kas.gitlab.com`. The WebSocket address `wss://kas.gitlab.com` is also available.
   - On GitLab Self-Managed, a GitLab administrator must set up the [agent server](../../../../administration/clusters/kas.md).
-    Then it is available by default at `wss://gitlab.example.com/-/kubernetes-agent/`.
+    Then it is available by default at `grpcs://gitlab.example.com`, or at `wss://gitlab.example.com/-/kubernetes-agent/` on instances without HTTPS or with a relative URL root.
   - On GitLab Dedicated, the agent server is available at `wss://kas.<instance-domain>`, for example `wss://kas.example.gitlab-dedicated.com`. If you use a [custom domain](../../../../administration/dedicated/configure_instance/network_security.md#custom-domains) for your GitLab Dedicated instance, you can also use a custom domain for the KAS service.
 
 ## Bootstrap the agent with Flux support (recommended)
 
-You can install the agent by bootstrapping it with the [GitLab CLI (`glab`)](../../../../editor_extensions/gitlab_cli/_index.md) and Flux.
+You can install the agent by bootstrapping it with the [GitLab CLI (`glab`)](https://docs.gitlab.com/cli/) and Flux.
 
 Prerequisites:
 
@@ -93,7 +93,7 @@ For configuration settings, the agent uses a YAML file in the GitLab project. Ad
 To create an agent configuration file:
 
 1. Choose a name for your agent. The agent name follows the
-   [DNS label standard from RFC 1123](https://www.rfc-editor.org/rfc/rfc1123). The name must:
+   [DNS label standard from RFC 1123](https://www.rfc-editor.org/info/rfc1123/). The name must:
 
    - Be unique in the project.
    - Contain at most 63 characters.
@@ -168,6 +168,10 @@ cannot establish a network connection to the GitLab instance, but can be connect
    GitLab can authenticate to the agent in your cluster using:
    - A JWT token. Available in both `grpc://` and `grpcs://` configurations. You don't need to generate client certificates with this method.
 1. Add a URL configuration to the agent with the [cluster agents API](../../../../api/cluster_agents.md#create-a-url-configuration). If you delete the URL configuration, the receptive agent becomes an ordinary agent. You can associate a receptive agent with only one URL configuration at a time.
+
+   The URL must not point to `localhost` or to the local network. If your agent is only reachable
+   on the local network, ask an administrator to
+   [allow receptive agents in the local network](../../../../administration/clusters/kas.md#allow-receptive-agents-in-the-local-network).
 1. Install the agent into the cluster. Use the command you copied when you registered the agent, but remove the `--set config.kasAddress=...` parameter.
 
    JWT token authentication example. Note the added `config.receptive.enabled=true` and `config.api.jwt` settings:
@@ -218,6 +222,30 @@ To install the agent on your cluster using Helm:
 
 1. Optional. [Customize the Helm installation](#customize-the-helm-installation).
    If you install the agent on a production system, you should customize the Helm installation to restrict the permissions of the service account. Related customization options are described below.
+
+##### Install the agent from an OCI registry
+
+Install the agent directly from an OCI registry instead of adding the `https://charts.gitlab.io` Helm
+repository.
+
+Prerequisites:
+
+- Chart 2.32.0 or later.
+- Helm 3.8 or later.
+
+To install the agent directly from an OCI registry:
+
+```shell
+helm upgrade --install test oci://registry.gitlab.com/charts/charts.gitlab.io/release/gitlab-agent \
+  --version <chart_version> \
+  --namespace gitlab-agent-test \
+  --create-namespace \
+  --set image.tag=<current agentk version> \
+  --set config.token=<your_token> \
+  --set config.kasAddress=<address_to_GitLab_KAS_instance>
+```
+
+You must specify `--version` because Helm does not resolve the latest chart version when you pull directly from an OCI registry. To update the agent later, run the same command with the new chart version.
 
 ##### Customize the Helm installation
 

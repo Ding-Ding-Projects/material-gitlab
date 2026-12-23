@@ -18,29 +18,32 @@ RSpec.shared_context 'with claiming tools' do
 
   def claims_records_for(instance, only: {})
     instance.class.cells_claims_attributes.filter_map do |attribute, config|
-      value = only[attribute]
-      next unless only.empty? || value
+      next unless only.empty? || only[attribute] || only[config[:with]]
       next unless instance.__send__(:cells_claims_attribute_claimable?, attribute, config)
 
-      claims_records_attribute_for(instance, attribute, config, value)
+      claims_records_attribute_for(instance, attribute, config, only)
     end
   end
 
   def destroy_claims_records_for(instance, only: {})
     instance.class.cells_claims_attributes.filter_map do |attribute, config|
-      value = only[attribute]
-      next unless only.empty? || value
+      next unless only.empty? || only[attribute] || only[config[:with]]
       next unless instance.__send__(:cells_claims_attribute_claimable?, attribute, config)
 
-      claims_records_attribute_for(instance, attribute, config, value)
+      claims_records_attribute_for(instance, attribute, config, only, builder: :cells_claims_destroy_metadata_for)
     end
   end
 
-  def claims_records_attribute_for(instance, attribute, config, value)
-    instance.__send__(
-      :cells_claims_metadata_for,
-      config[:type],
-      value || instance.public_send(attribute))
+  def claims_records_attribute_for(instance, attribute, config, only, builder: :cells_claims_metadata_for)
+    value = only[attribute] || instance.public_send(attribute)
+    second_column = config[:with]
+
+    if second_column
+      second_value = only[second_column] || instance.public_send(second_column)
+      value = { second_column => second_value, attribute => value }
+    end
+
+    instance.__send__(builder, config[:type], value)
   end
 
   def sanitize_records_for_grpc(records)
@@ -49,6 +52,8 @@ RSpec.shared_context 'with claiming tools' do
 
   before do
     stub_config_cell(enabled: true)
+    # Current memoizes this, and let_it_be's before(:all) runs while the cell is
+    # still disabled, so the cached false has to be overridden explicitly.
     allow(Current).to receive(:cells_claims_leases?).and_return(true)
     allow(GRPC::Core::TimeConsts).to receive(:from_relative_time).and_return(deadline)
   end

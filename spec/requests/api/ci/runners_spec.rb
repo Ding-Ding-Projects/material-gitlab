@@ -109,6 +109,14 @@ RSpec.describe API::Ci::Runners, :aggregate_failures, factory_default: :keep, fe
         )
       end
 
+      it 'returns the uuid of each runner' do
+        perform_request
+
+        expect(json_response.pluck('uuid')).to contain_exactly(
+          project_runner.uuid, two_projects_runner.uuid, group_runner_a.uuid, group_runner_b.uuid
+        )
+      end
+
       context 'with request authorized with access token' do
         include_context 'access token setup'
 
@@ -259,6 +267,10 @@ RSpec.describe API::Ci::Runners, :aggregate_failures, factory_default: :keep, fe
 
         context 'N+1 query performance' do
           it 'does not trigger N+1 query for job_execution_status', :use_sql_query_cache do
+            # The control request has to serialize a runner with a creator too, otherwise the
+            # runners created below add a `users` preload that the control never performs.
+            create(:ci_runner, :project, projects: [project], creator: users.first)
+
             control = ActiveRecord::QueryRecorder.new(skip_cached: false) { get api(path, current_user) }
             create_list(:ci_runner, 5, :project, projects: [project], creator: users.first)
 
@@ -365,7 +377,7 @@ RSpec.describe API::Ci::Runners, :aggregate_failures, factory_default: :keep, fe
           context 'N+1 query performance' do
             it 'does not trigger N+1 query for job_execution_status', :use_sql_query_cache do
               control = ActiveRecord::QueryRecorder.new(skip_cached: false) { get api(path, current_user) }
-              create_list(:ci_runner_machine, 5, runner: runner)
+              create_list(:ci_runner_manager, 5, runner: runner)
 
               expect do
                 perform_request
@@ -373,6 +385,38 @@ RSpec.describe API::Ci::Runners, :aggregate_failures, factory_default: :keep, fe
                 expect(json_response).to all(include('job_execution_status'))
               end.not_to exceed_query_limit(control).allow_skip_cache_inconsistency
             end
+          end
+        end
+
+        context 'with cached attributes', :clean_gitlab_redis_cache do
+          let(:managers) { runner.runner_managers.to_a }
+
+          before do
+            create(:ci_runner_manager, runner: runner)
+
+            managers.each do |manager|
+              manager.cache_attributes(version: '17.1.0', contacted_at: Time.current, creation_state: 'finished')
+            end
+          end
+
+          # The recorder sees only commands that are sent one by one, not pipelined commands.
+          def perform_request_recording_cache_reads
+            RedisCommands::Recorder.new(pattern: 'cache:Ci::RunnerManager:') { perform_request }
+          end
+
+          it 'reads the cached attributes of all managers with one batched read' do
+            expect(RedisCacheable::CachedAttributesReader).to receive(:preload).once.and_wrap_original do |original, readers|
+              expect(readers.size).to eq(managers.size)
+
+              original.call(readers)
+            end
+
+            recorder = perform_request_recording_cache_reads
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(json_response.size).to eq(managers.size)
+            expect(json_response).to all(include('version' => '17.1.0', 'status' => 'online'))
+            expect(recorder.by_command('get')).to be_empty
           end
         end
       end
@@ -386,6 +430,80 @@ RSpec.describe API::Ci::Runners, :aggregate_failures, factory_default: :keep, fe
           expect(response).to have_gitlab_http_status(:ok)
 
           expect(json_response).to be_empty
+        end
+      end
+
+      context 'with a per-user limit on managers listed', :clean_gitlab_redis_rate_limiting do
+        let_it_be(:runner) { create(:ci_runner, :instance) }
+        let_it_be(:managers) { create_list(:ci_runner_manager, 2, runner: runner) }
+
+        before do
+          stub_application_setting(runner_manager_list_limit_per_user: 3)
+        end
+
+        def list_managers
+          get api(path, current_user)
+        end
+
+        it 'rate limits lists past the limit', :aggregate_failures do
+          list_managers
+
+          expect(response).to have_gitlab_http_status(:ok)
+
+          list_managers
+
+          # 4 managers in 2 requests: over a limit of 3 managers, but not a request limit
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+          expect(response.headers['RateLimit-Name']).to eq('runner_manager_list')
+        end
+
+        context 'when the runner has more managers than the limit' do
+          before do
+            stub_application_setting(runner_manager_list_limit_per_user: 1)
+          end
+
+          it 'refuses the list without reading the managers', :aggregate_failures do
+            recorder = ActiveRecord::QueryRecorder.new { list_managers }
+
+            expect(response).to have_gitlab_http_status(:too_many_requests)
+            expect(recorder.log).to include(a_string_matching(/SELECT COUNT.*"ci_runner_machines".*LIMIT 2/))
+            expect(recorder.log).not_to include(a_string_matching(/SELECT "ci_runner_machines"\.\*/))
+          end
+
+          it 'refuses later lists without counting the managers', :aggregate_failures do
+            list_managers
+
+            recorder = ActiveRecord::QueryRecorder.new { list_managers }
+
+            # Refused requests count too, so the first request left the user over the limit
+            expect(response).to have_gitlab_http_status(:too_many_requests)
+            expect(recorder.log).not_to include(a_string_matching(/SELECT COUNT.*"ci_runner_machines"/))
+          end
+        end
+
+        context 'when ci_rate_limit_rest_runner_manager_list is disabled' do
+          before do
+            stub_feature_flags(ci_rate_limit_rest_runner_manager_list: false)
+          end
+
+          it 'does not rate limit' do
+            2.times { list_managers }
+
+            expect(response).to have_gitlab_http_status(:ok)
+          end
+        end
+
+        context 'when the limit is 0' do
+          before do
+            stub_application_setting(runner_manager_list_limit_per_user: 0)
+          end
+
+          it 'does not count the managers or rate limit', :aggregate_failures do
+            recorder = ActiveRecord::QueryRecorder.new { 2.times { list_managers } }
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(recorder.log).not_to include(a_string_matching(/SELECT COUNT.*"ci_runner_machines"/))
+          end
         end
       end
     end
@@ -439,6 +557,15 @@ RSpec.describe API::Ci::Runners, :aggregate_failures, factory_default: :keep, fe
             a_hash_including('description' => 'Group runner A', 'is_shared' => false, 'runner_type' => 'group_type'),
             a_hash_including('description' => 'Group runner B', 'is_shared' => false, 'runner_type' => 'group_type'),
             a_hash_including('description' => 'Shared runner', 'is_shared' => true, 'runner_type' => 'instance_type')
+          )
+        end
+
+        it 'returns the uuid of each runner' do
+          perform_request
+
+          expect(json_response.pluck('uuid')).to contain_exactly(
+            project_runner.uuid, two_projects_runner.uuid, group_runner_a.uuid, group_runner_b.uuid,
+            shared_runner.uuid
           )
         end
 
@@ -615,8 +742,8 @@ RSpec.describe API::Ci::Runners, :aggregate_failures, factory_default: :keep, fe
           before_all do
             version_ci_runner = create(:ci_runner, description: 'Runner with machine')
             version_16_ci_runner = create(:ci_runner, description: 'Runner with machine version 16')
-            create(:ci_runner_machine, runner: version_ci_runner, version: '15.0.3')
-            create(:ci_runner_machine, runner: version_16_ci_runner, version: '16.0.1')
+            create(:ci_runner_manager, runner: version_ci_runner, version: '15.0.3')
+            create(:ci_runner_manager, runner: version_16_ci_runner, version: '16.0.1')
           end
 
           context 'when filtering by version_prefix' do
@@ -730,11 +857,36 @@ RSpec.describe API::Ci::Runners, :aggregate_failures, factory_default: :keep, fe
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(json_response['description']).to eq(shared_runner.description)
+          expect(json_response['uuid']).to eq(shared_runner.uuid)
           expect(json_response['maximum_timeout']).to be_nil
           expect(json_response['status']).to eq('never_contacted')
           expect(json_response['active']).to be(true)
           expect(json_response['paused']).to be(false)
           expect(json_response['maintenance_note']).to be_nil
+        end
+
+        context 'when runner has a token expiry' do
+          let(:token_expires_at) { 15.days.from_now.change(usec: 0) }
+
+          before do
+            shared_runner.update!(token_expires_at: token_expires_at)
+          end
+
+          it 'does not expose token_expires_at' do
+            perform_request
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(json_response).not_to have_key('token_expires_at')
+          end
+
+          context 'with admin mode enabled', :enable_admin_mode do
+            it 'exposes token_expires_at' do
+              perform_request
+
+              expect(response).to have_gitlab_http_status(:ok)
+              expect(json_response['token_expires_at']).to eq(token_expires_at.iso8601(3))
+            end
+          end
         end
 
         context 'with admin mode enabled', :enable_admin_mode do
@@ -828,6 +980,27 @@ RSpec.describe API::Ci::Runners, :aggregate_failures, factory_default: :keep, fe
             expect(json_response['description']).to eq(runner.description)
             expect(json_response['maintenance_note']).not_to be_nil
             expect(json_response['maintenance_note']).to eq(runner.maintenance_note)
+          end
+
+          context 'when runner has no token expiry' do
+            it 'returns nil for token_expires_at' do
+              perform_request
+
+              expect(response).to have_gitlab_http_status(:ok)
+              expect(json_response).to include('token_expires_at' => nil)
+            end
+          end
+
+          context 'when runner has a token expiry' do
+            let(:token_expires_at) { 14.days.from_now.change(usec: 0) }
+            let(:runner) { create(:ci_runner, :project, token_expires_at: token_expires_at, projects: [project]) }
+
+            it 'returns token_expires_at' do
+              perform_request
+
+              expect(response).to have_gitlab_http_status(:ok)
+              expect(json_response['token_expires_at']).to eq(token_expires_at.iso8601(3))
+            end
           end
 
           context 'with include_projects=false' do
@@ -967,6 +1140,17 @@ RSpec.describe API::Ci::Runners, :aggregate_failures, factory_default: :keep, fe
           end
         end
 
+        context 'when trying to change uuid' do
+          let(:params) { { description: "#{runner.description}_updated", uuid: '01966aa0-f383-7a6b-b694-cd4f2f96cca1' } }
+
+          it 'does not change the runner uuid' do
+            expect { perform_request }.not_to change { runner.reload.uuid }
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(json_response['uuid']).to eq(runner.uuid)
+          end
+        end
+
         context 'when changing active state' do
           let(:params) { { active: !runner.active } }
 
@@ -993,7 +1177,7 @@ RSpec.describe API::Ci::Runners, :aggregate_failures, factory_default: :keep, fe
           context 'when changing unrelated runner attribute on an existing runner with too many tags' do
             let(:params) { { active: !runner.active } }
             let(:runner) do
-              build(:ci_runner, :instance, tag_list: (1..::Ci::Runner::TAG_LIST_MAX_LENGTH + 1).map { |i| "tag#{i}" })
+              build(:ci_runner, :instance, tag_list: (1..(::Ci::Runner::TAG_LIST_MAX_LENGTH + 1)).map { |i| "tag#{i}" })
                 .tap { |runner| runner.save!(validate: false) }
             end
 
@@ -1600,6 +1784,16 @@ RSpec.describe API::Ci::Runners, :aggregate_failures, factory_default: :keep, fe
             expect(json_response.first['id']).to eq(project.id)
           end
 
+          it 'returns project topics when project_topics_require_authentication is enabled' do
+            stub_application_setting(project_topics_require_authentication: true)
+            create(:project_topic, project: project, topic: create(:topic, name: 'topic1', organization: project.organization))
+
+            perform_request
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(json_response.first['topics']).to eq(['topic1'])
+          end
+
           it 'supports pagination' do
             get api("/runners/#{runner.id}/projects?#{query_path}", current_user), params: { page: 1, per_page: 1 }
 
@@ -2015,28 +2209,28 @@ RSpec.describe API::Ci::Runners, :aggregate_failures, factory_default: :keep, fe
   end
 
   describe 'GET /runners/:id/jobs' do
-    it_behaves_like 'authorizing granular token permissions', :read_runner do
+    it_behaves_like 'authorizing granular token permissions', :read_runner_job do
       let(:boundary_object) { :instance }
       let(:user) { admin }
       let(:request) { get api("/runners/#{shared_runner.id}/jobs", personal_access_token: pat) }
     end
 
-    it_behaves_like 'authorizing granular token permissions', :read_runner do
+    it_behaves_like 'authorizing granular token permissions', :read_runner_job do
       let(:boundary_object) { project }
       let(:user) { users.first }
       let(:request) { get api("/runners/#{project_runner.id}/jobs", personal_access_token: pat) }
     end
 
-    it_behaves_like 'authorizing granular token permissions', :read_runner do
+    it_behaves_like 'authorizing granular token permissions', :read_runner_job do
       let(:boundary_object) { group }
       let(:user) { users.first }
       let(:request) { get api("/runners/#{group_runner_a.id}/jobs", personal_access_token: pat) }
     end
 
-    let_it_be(:shared_runner_manager1) { create(:ci_runner_machine, runner: shared_runner, system_xid: 'id2') }
+    let_it_be(:shared_runner_manager1) { create(:ci_runner_manager, runner: shared_runner, system_xid: 'id2') }
     let_it_be(:jobs) do
-      project_runner_manager1 = create(:ci_runner_machine, runner: project_runner, system_xid: 'id1')
-      project_runner_manager2 = create(:ci_runner_machine, runner: two_projects_runner, system_xid: 'id1')
+      project_runner_manager1 = create(:ci_runner_manager, runner: project_runner, system_xid: 'id1')
+      project_runner_manager2 = create(:ci_runner_manager, runner: two_projects_runner, system_xid: 'id1')
       pipeline_args = { pipeline: create(:ci_pipeline, project: project) }
       pipeline2_args = { pipeline: create(:ci_pipeline, project: project2) }
 
@@ -2079,10 +2273,48 @@ RSpec.describe API::Ci::Runners, :aggregate_failures, factory_default: :keep, fe
             ])
           end
 
-          it_behaves_like 'an endpoint with keyset pagination', invalid_order: nil do
-            let(:first_record) { jobs[2] }
-            let(:second_record) { jobs[1] }
+          it 'counts the jobs with the runner jobs counter' do
+            expect_next_instance_of(::Ci::RunnerJobsCounter) do |counter|
+              expect(counter).to receive(:call).and_call_original
+            end
+
+            perform_request
+
+            expect(response.headers['X-Total']).to eq('2')
+          end
+
+          it 'returns the requested page in the effective order' do
+            additional_jobs = create_list(
+              :ci_build,
+              3,
+              runner_manager: shared_runner_manager1,
+              pipeline: create(:ci_pipeline, project: project)
+            )
+            expected_ids = (jobs[1, 2] + additional_jobs).sort_by(&:id).reverse.slice(2, 2).map(&:id)
+
+            get api(path, current_user), params: { page: 2, per_page: 2, order_by: 'id', sort: 'desc' }
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(response.headers['X-Total']).to eq('5')
+            expect(json_response.pluck('id')).to eq(expected_ids)
+          end
+
+          it_behaves_like 'an endpoint with keyset pagination', invalid_order: nil, invalid_sort: nil do
+            let!(:first_record) do
+              create(:ci_build, :failed, runner_manager: shared_runner_manager1,
+                pipeline: create(:ci_pipeline, project: project))
+            end
+
+            let(:second_record) { jobs[2] }
             let(:api_call) { api(path, current_user) }
+            let(:additional_params) { { status: 'failed' } }
+          end
+
+          it_behaves_like 'an endpoint with keyset pagination', invalid_order: nil, invalid_sort: nil do
+            let(:first_record) { jobs[1] }
+            let(:second_record) { jobs[2] }
+            let(:api_call) { api(path, current_user) }
+            let(:additional_params) { { order_by: 'id', sort: 'asc' } }
           end
 
           context 'with request authorized with access token' do
@@ -2162,6 +2394,35 @@ RSpec.describe API::Ci::Runners, :aggregate_failures, factory_default: :keep, fe
               expect(response).to have_gitlab_http_status(:ok)
               expect(response).to include_pagination_headers
               expect(json_response).to match([a_hash_including('id' => jobs[6].id)])
+            end
+
+            context 'with lateral authorization' do
+              it 'returns only authorized jobs with keyset pagination' do
+                get api(path, current_user), params: { pagination: 'keyset', per_page: 1, order_by: 'id', sort: 'asc' }
+
+                expect(response).to have_gitlab_http_status(:ok)
+                expect(json_response.pluck('id')).to eq([jobs[6].id])
+              end
+
+              it 'keeps project isolation and exact totals' do
+                expect_next_instance_of(::Ci::RunnerJobsFinder) do |finder|
+                  expect(finder).to receive(:execute).and_call_original
+                end
+
+                perform_request
+
+                expect(response).to have_gitlab_http_status(:ok)
+                expect(response.headers['X-Total']).to eq('1')
+                expect(json_response.pluck('id')).to eq([jobs[6].id])
+              end
+
+              it 'filters by status before paginating' do
+                get api(path, current_user), params: { status: 'failed' }
+
+                expect(response).to have_gitlab_http_status(:ok)
+                expect(response.headers['X-Total']).to eq('0')
+                expect(json_response).to be_empty
+              end
             end
 
             context 'with request authorized with access token' do
@@ -2284,7 +2545,7 @@ RSpec.describe API::Ci::Runners, :aggregate_failures, factory_default: :keep, fe
 
         it 'batches loading of commits' do
           project_with_repo = create(:project, :small_repo)
-          shared_runner_manager1 = create(:ci_runner_machine, runner: shared_runner, system_xid: 'id1')
+          shared_runner_manager1 = create(:ci_runner_manager, runner: shared_runner, system_xid: 'id1')
 
           pipeline = create(:ci_pipeline, project: project_with_repo, sha: 'ddd0f15ae83993f5cb66a927a28673882e99100b')
           create(:ci_build, :running, runner_manager: shared_runner_manager1, project: project_with_repo, pipeline: pipeline)
@@ -2371,6 +2632,141 @@ RSpec.describe API::Ci::Runners, :aggregate_failures, factory_default: :keep, fe
               expect(response).to have_gitlab_http_status(:bad_request)
             end
           end
+
+          context 'with a status a runner job cannot have' do
+            let(:query) { { status: :pending } }
+
+            it 'returns no jobs' do
+              perform_request
+
+              expect(response).to have_gitlab_http_status(:ok)
+              expect(json_response).to be_empty
+            end
+
+            context 'with keyset pagination' do
+              let(:query) { { status: :pending, pagination: 'keyset', order_by: 'id', sort: 'asc' } }
+
+              it 'returns no jobs' do
+                perform_request
+
+                expect(response).to have_gitlab_http_status(:ok)
+                expect(json_response).to be_empty
+              end
+            end
+          end
+
+          context 'with the status param', :clean_gitlab_redis_rate_limiting do
+            let(:query) { { status: :failed } }
+
+            before do
+              stub_application_setting(runner_job_list_completed_statuses_limit_per_user: 1)
+            end
+
+            it 'rate limits each user once a completed status is requested past the limit', :aggregate_failures do
+              get api(path, current_user)
+
+              expect(response).to have_gitlab_http_status(:ok)
+
+              get api(path, current_user)
+
+              expect(response).to have_gitlab_http_status(:too_many_requests)
+              # GraphQL CiRunner.jobs checks the same key, so a user has one budget across both APIs
+              expect(response.headers['RateLimit-Name']).to eq('runner_job_list_completed_statuses')
+
+              get api(path, admin, admin_mode: true)
+
+              expect(response).to have_gitlab_http_status(:ok)
+            end
+
+            it 'does not rate limit requests without a completed status' do
+              2.times { get api("/runners/#{runner_id}/jobs?status=running", current_user) }
+
+              expect(response).to have_gitlab_http_status(:ok)
+            end
+
+            context 'when ci_rate_limit_rest_runner_job_list_completed_statuses is disabled' do
+              before do
+                stub_feature_flags(ci_rate_limit_rest_runner_job_list_completed_statuses: false)
+              end
+
+              it 'does not rate limit' do
+                2.times { get api(path, current_user) }
+
+                expect(response).to have_gitlab_http_status(:ok)
+              end
+            end
+
+            context 'when ci_enforce_runner_job_list_completed_statuses_limit is disabled' do
+              before do
+                stub_feature_flags(ci_enforce_runner_job_list_completed_statuses_limit: false)
+              end
+
+              it 'does not rate limit' do
+                2.times { get api(path, current_user) }
+
+                expect(response).to have_gitlab_http_status(:ok)
+              end
+            end
+
+            context 'when the limit is 0' do
+              before do
+                stub_application_setting(runner_job_list_completed_statuses_limit_per_user: 0)
+              end
+
+              it 'does not rate limit' do
+                2.times { get api(path, current_user) }
+
+                expect(response).to have_gitlab_http_status(:ok)
+              end
+            end
+          end
+
+          context 'with a list filtered to the user projects', :clean_gitlab_redis_rate_limiting do
+            before do
+              stub_application_setting(runner_job_list_project_filtered_limit_per_user: 1)
+            end
+
+            it 'rate limits requests past the limit', :aggregate_failures do
+              get api(path, current_user)
+
+              expect(response).to have_gitlab_http_status(:ok)
+
+              get api(path, current_user)
+
+              expect(response).to have_gitlab_http_status(:too_many_requests)
+              expect(response.headers['RateLimit-Name']).to eq('runner_job_list_project_filtered')
+            end
+
+            it 'does not rate limit users who can read all jobs' do
+              2.times { get api(path, admin, admin_mode: true) }
+
+              expect(response).to have_gitlab_http_status(:ok)
+            end
+
+            context 'when ci_rate_limit_rest_runner_job_list_project_filtered is disabled' do
+              before do
+                stub_feature_flags(ci_rate_limit_rest_runner_job_list_project_filtered: false)
+              end
+
+              it 'does not rate limit' do
+                2.times { get api(path, current_user) }
+
+                expect(response).to have_gitlab_http_status(:ok)
+              end
+            end
+
+            context 'when the limit is 0' do
+              before do
+                stub_application_setting(runner_job_list_project_filtered_limit_per_user: 0)
+              end
+
+              it 'does not rate limit' do
+                2.times { get api(path, current_user) }
+
+                expect(response).to have_gitlab_http_status(:ok)
+              end
+            end
+          end
         end
       end
 
@@ -2415,6 +2811,10 @@ RSpec.describe API::Ci::Runners, :aggregate_failures, factory_default: :keep, fe
         let(:runner) { project_runner }
 
         it 'returns jobs from the runner manager' do
+          expect_next_instance_of(::Ci::RunnerJobsFinder) do |finder|
+            expect(finder).to receive(:execute).and_call_original
+          end
+
           perform_request
 
           expect(response).to have_gitlab_http_status(:ok)
@@ -2462,7 +2862,7 @@ RSpec.describe API::Ci::Runners, :aggregate_failures, factory_default: :keep, fe
     context 'when builds are disabled' do # rubocop:disable RSpec/MultipleMemoizedHelpers -- Need helpers for scenarios
       let_it_be(:project_with_disabled_builds) { create(:project, :builds_disabled, maintainers: users.first) }
       let_it_be(:runner_with_disabled_builds_jobs) { create(:ci_runner, :project, projects: [project_with_disabled_builds]) }
-      let_it_be(:disabled_builds_manager) { create(:ci_runner_machine, runner: runner_with_disabled_builds_jobs) }
+      let_it_be(:disabled_builds_manager) { create(:ci_runner_manager, runner: runner_with_disabled_builds_jobs) }
       let_it_be(:disabled_builds_jobs) do
         create_list(:ci_build, 2, runner_manager: disabled_builds_manager, project: project_with_disabled_builds)
       end
@@ -2528,6 +2928,19 @@ RSpec.describe API::Ci::Runners, :aggregate_failures, factory_default: :keep, fe
           a_hash_including('description' => 'Two projects runner', 'active' => true, 'paused' => false),
           a_hash_including('description' => 'Shared runner', 'active' => true, 'paused' => false)
         ]
+      end
+
+      it_behaves_like 'a REST list endpoint without N+1 queries' do
+        let(:api_request) { -> { get api("/projects/#{project.id}/runners", current_user) } }
+        let(:add_record) { -> { create(:ci_runner, :project, projects: [project], creator: create(:user)) } }
+      end
+
+      it 'returns the uuid of each runner' do
+        perform_request
+
+        expect(json_response.pluck('uuid')).to contain_exactly(
+          project_runner.uuid, two_projects_runner.uuid, shared_runner.uuid
+        )
       end
 
       context 'when filtering by scope' do
@@ -2710,6 +3123,12 @@ RSpec.describe API::Ci::Runners, :aggregate_failures, factory_default: :keep, fe
           ])
       end
 
+      it 'returns the uuid of each runner' do
+        perform_request
+
+        expect(json_response.pluck('uuid')).to contain_exactly(group_runner_a.uuid, shared_runner.uuid)
+      end
+
       context 'filter by type' do
         let(:query) { { type: type } }
 
@@ -2880,6 +3299,7 @@ RSpec.describe API::Ci::Runners, :aggregate_failures, factory_default: :keep, fe
         expect { perform_request }.to change { project.runners.count }.by(+1)
 
         expect(response).to have_gitlab_http_status(:created)
+        expect(json_response['uuid']).to eq(project_runner2.uuid)
       end
 
       context 'when assigning already assigned runner' do

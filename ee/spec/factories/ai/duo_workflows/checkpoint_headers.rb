@@ -8,6 +8,10 @@ FactoryBot.define do
     current_thread { 0 }
     checkpoint { { 'v' => 1, 'channel_versions' => {}, 'versions_seen' => {} } }
     metadata { { 'source' => 'loop' } }
+    # The default checkpoint carries no channel_values, so this derives []: a header
+    # that declares no live channels, and folds that reconstruct from it return {}.
+    # Pass the live channels explicitly, or nil for a header written before the column.
+    channel_keys { (checkpoint.with_indifferent_access[:channel_values] || {}).keys }
     project { workflow.project }
     # Mirror the write path: the partition key is the workflow's created_at.
     # Fallback for the build strategy, where the workflow is not persisted and

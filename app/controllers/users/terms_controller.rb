@@ -10,13 +10,9 @@ module Users
     skip_before_action :check_password_expiration
     skip_before_action :check_two_factor_requirement
     skip_before_action :require_email
-    # enforce_read_only_organization runs before enforce_terms!, so without this
-    # a user in a read-only org cannot accept the terms they are forced to accept
-    # before reading anything, wedging them out entirely.
-    # See https://gitlab.com/gitlab-org/gitlab/-/work_items/602813
-    skip_before_action :enforce_read_only_organization, only: [:accept, :decline]
 
     before_action :terms
+    before_action :ensure_latest_term, only: [:accept, :decline]
 
     layout 'terms'
 
@@ -31,7 +27,7 @@ module Users
     end
 
     def accept
-      agreement = Users::RespondToTermsService.new(current_user, viewed_term)
+      agreement = Users::RespondToTermsService.new(current_user, @term)
                     .execute(accepted: true)
 
       if agreement.persisted?
@@ -43,7 +39,7 @@ module Users
     end
 
     def decline
-      agreement = Users::RespondToTermsService.new(current_user, viewed_term)
+      agreement = Users::RespondToTermsService.new(current_user, @term)
                     .execute(accepted: false)
 
       if agreement.persisted?
@@ -57,12 +53,16 @@ module Users
 
     private
 
-    def viewed_term
-      @viewed_term ||= ApplicationSetting::Term.find(safe_params[:id])
+    def ensure_latest_term
+      return if safe_params[:id] == @term.to_param
+
+      flash[:alert] = _('The Terms of Service have changed. Review the latest version.')
+      redirect_to terms_path(redirect: redirect_path)
     end
 
     def terms
-      redirect_to redirect_path unless @term = Gitlab::CurrentSettings.current_application_settings.latest_terms
+      @term = Gitlab::CurrentSettings.current_application_settings.latest_terms
+      redirect_to redirect_path unless @term
     end
 
     def redirect_path

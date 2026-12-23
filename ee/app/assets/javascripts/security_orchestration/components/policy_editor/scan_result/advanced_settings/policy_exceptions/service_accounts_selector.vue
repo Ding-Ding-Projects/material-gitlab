@@ -1,6 +1,5 @@
 <script>
 import { GlAlert, GlButton } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import Api from '~/api';
 import ServiceAccountsItem from 'ee/security_orchestration/components/policy_editor/scan_result/advanced_settings/policy_exceptions/service_accounts_item.vue';
 import { createServiceAccountObject } from 'ee/security_orchestration/components/policy_editor/scan_result/advanced_settings/utils';
@@ -8,11 +7,6 @@ import { createServiceAccountObject } from 'ee/security_orchestration/components
 export default {
   FORM_ID: 'accounts-list',
   RECENTLY_USED_ACCOUNTS_MAX: 3,
-  i18n: {
-    title: s__('ScanResultPolicy|Select service accounts'),
-    serviceAccountTypeName: s__('ScanResultPolicy|service account'),
-    accountsHeader: s__('ScanResultPolicy|Service accounts'),
-  },
   name: 'ServiceAccountsSelector',
   components: {
     GlAlert,

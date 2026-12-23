@@ -20,6 +20,9 @@ fragment ComplianceFrameworksProjectFragment on Project {
       description
       color
       namespaceId
+      namespace @gl_introduced(version: "19.7.0") {
+        id
+      }
     }
   }
 }

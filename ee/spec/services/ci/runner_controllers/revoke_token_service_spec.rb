@@ -49,7 +49,7 @@ RSpec.describe Ci::RunnerControllers::RevokeTokenService, :aggregate_failures, f
 
       context 'when it fails' do
         before do
-          allow(runner_controller_token).to receive(:revoke!).and_return(false)
+          allow(runner_controller_token).to receive(:revoke).and_return(false)
           allow(runner_controller_token).to receive_message_chain(:errors, :full_messages, :to_sentence)
             .and_return('Some error')
         end

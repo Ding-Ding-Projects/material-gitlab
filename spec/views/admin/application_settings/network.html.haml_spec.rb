@@ -29,6 +29,25 @@ RSpec.describe 'admin/application_settings/network.html.haml', feature_category:
     end
   end
 
+  context 'for Dependency Proxy rate limits' do
+    it 'renders the `dependency_proxy_rate_limit_authenticated` field' do
+      render
+
+      expect(rendered).to have_field('application_setting_throttle_authenticated_dependency_proxy_enabled')
+      expect(rendered).to have_field('application_setting_throttle_authenticated_dependency_proxy_requests_per_period')
+      expect(rendered).to have_field('application_setting_throttle_authenticated_dependency_proxy_period_in_seconds')
+    end
+  end
+
+  context 'for Pages domain rate limits' do
+    it 'renders the create and verify limit fields' do
+      render
+
+      expect(rendered).to have_field('application_setting_pages_domain_create_limit')
+      expect(rendered).to have_field('application_setting_pages_domain_verify_limit')
+    end
+  end
+
   context 'for Users API rate limits' do
     it 'renders the reset disclaimer' do
       render
@@ -75,6 +94,17 @@ RSpec.describe 'admin/application_settings/network.html.haml', feature_category:
     end
   end
 
+  context 'for import and export rate limits' do
+    it 'renders the project export per root namespace limit field' do
+      render
+
+      expect(rendered).to have_field(
+        'Maximum project export requests per 10 minutes per top-level group or personal namespace',
+        with: 0
+      )
+    end
+  end
+
   context 'for Organizations API rate limits' do
     it 'renders the organization rate limit fields' do
       render
@@ -88,6 +118,32 @@ RSpec.describe 'admin/application_settings/network.html.haml', feature_category:
       render
 
       expect(rendered).to have_field('application_setting_members_delete_limit')
+    end
+  end
+
+  context 'for Environments API rate limits' do
+    it 'renders the `environment_delete_rows_limit_per_user` field' do
+      render
+
+      expect(rendered).to have_field('application_setting_environment_delete_rows_limit_per_user')
+    end
+  end
+
+  context 'for Feature flag user lists API rate limits' do
+    it 'renders the `feature_flag_user_list_write_bytes_limit_per_user` field' do
+      render
+
+      expect(rendered).to have_field('application_setting_feature_flag_user_list_write_bytes_limit_per_user')
+    end
+  end
+
+  context 'for Releases API rate limits' do
+    it 'renders the release limit fields', :aggregate_failures do
+      render
+
+      expect(rendered).to have_field('application_setting_release_writes_limit_per_user')
+      expect(rendered).to have_field('application_setting_release_writes_limit_per_project')
+      expect(rendered).to have_field('application_setting_release_evidence_collections_limit_per_user')
     end
   end
 end

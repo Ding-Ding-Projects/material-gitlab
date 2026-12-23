@@ -94,12 +94,15 @@ describe('WorkItemByEmail', () => {
       expect(findDisclosureDropdownItem().text()).toBe('Email work item to this project');
     });
 
-    it('opens the modal when the user clicks the button', () => {
-      createComponent();
+    describe('when the user clicks the button', () => {
+      beforeEach(() => {
+        createComponent();
+        findDisclosureDropdownItem().vm.$emit('click');
+      });
 
-      findDisclosureDropdownItem().vm.$emit('click');
-
-      expect(glModalDirective).toHaveBeenCalled();
+      it('opens the modal', () => {
+        expect(glModalDirective).toHaveBeenCalled();
+      });
     });
   });
 
@@ -131,45 +134,53 @@ describe('WorkItemByEmail', () => {
         });
       });
 
-      it('should update the email when the request succeeds', async () => {
-        const newEmail = 'incoming+project-123-newtoken-issue@example.com';
-        mutationHandler.mockResolvedValue({
-          data: {
-            namespacesRegenerateNewWorkItemEmailAddress: {
-              errors: [],
-              namespace: {
-                id: '123',
-                linkPaths: {
-                  newWorkItemEmailAddress: newEmail,
+      describe('when the request succeeds', () => {
+        let newEmail;
+
+        beforeEach(async () => {
+          newEmail = 'incoming+project-123-newtoken-issue@example.com';
+          mutationHandler.mockResolvedValue({
+            data: {
+              namespacesRegenerateNewWorkItemEmailAddress: {
+                errors: [],
+                namespace: {
+                  id: '123',
+                  linkPaths: {
+                    newWorkItemEmailAddress: newEmail,
+                  },
                 },
               },
             },
-          },
+          });
+          createComponent();
+          await clickResetEmail();
         });
 
-        createComponent();
-        await clickResetEmail();
-        expect(findFormInputGroup().props('value')).toBe(newEmail);
+        it('should update the email', () => {
+          expect(findFormInputGroup().props('value')).toBe(newEmail);
+        });
       });
 
-      it('should show a toast message when the request fails', async () => {
-        mutationHandler.mockResolvedValue({
-          data: {
-            namespacesRegenerateNewWorkItemEmailAddress: {
-              errors: ['Failed to regenerate token'],
-              namespace: null,
+      describe('when the request fails', () => {
+        beforeEach(async () => {
+          mutationHandler.mockResolvedValue({
+            data: {
+              namespacesRegenerateNewWorkItemEmailAddress: {
+                errors: ['Failed to regenerate token'],
+                namespace: null,
+              },
             },
-          },
+          });
+          createComponent();
+          await clickResetEmail();
         });
 
-        createComponent();
-
-        await clickResetEmail();
-
-        expect(mockToastShow).toHaveBeenCalledWith(
-          'There was an error when resetting email token.',
-        );
-        expect(findFormInputGroup().props('value')).toBe(initialEmail);
+        it('should show a toast message', () => {
+          expect(mockToastShow).toHaveBeenCalledWith(
+            'There was an error when resetting email token.',
+          );
+          expect(findFormInputGroup().props('value')).toBe(initialEmail);
+        });
       });
     });
   });

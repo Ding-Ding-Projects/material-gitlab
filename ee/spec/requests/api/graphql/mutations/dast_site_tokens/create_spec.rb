@@ -26,6 +26,12 @@ RSpec.describe 'Creating a DAST Site Token', feature_category: :dynamic_applicat
   it_behaves_like 'an on-demand scan mutation when user cannot run an on-demand scan'
 
   it_behaves_like 'an on-demand scan mutation when user can run an on-demand scan' do
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :create_dast_site_token do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+
     it 'returns the dast_site_token id' do
       subject
 
@@ -36,6 +42,18 @@ RSpec.describe 'Creating a DAST Site Token', feature_category: :dynamic_applicat
 
     it 'creates a new dast_site_token' do
       expect { subject }.to change { DastSiteToken.count }.by(1)
+    end
+
+    context 'when target_url is omitted' do
+      let(:mutation) do
+        graphql_mutation(mutation_name, full_path: full_path)
+      end
+
+      it 'returns a validation error' do
+        subject
+
+        expect(mutation_response['errors']).to include('Target URL is required')
+      end
     end
   end
 end

@@ -1,27 +1,13 @@
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import {
+  AI_CATALOG_CONSUMER_KIND_INHERITANCE,
+  AI_CATALOG_TYPE_FLOW,
+  AI_CATALOG_TYPE_FOUNDATIONAL_AGENT,
   AI_CATALOG_TYPE_THIRD_PARTY_FLOW,
-  VISIBILITY_LEVEL_PRIVATE,
   VISIBILITY_LEVEL_PUBLIC,
   VISIBILITY_LEVEL_RESTRICTED,
+  VISIBILITY_LEVEL_PRIVATE,
 } from './constants';
-
-/**
- * Returns whether an AI Catalog item has restricted visibility and the
- * `ai_catalog_internal_visibility` feature flag is enabled.
- *
- * Defined first because it is used by other helpers in this module.
- *
- * @param {Object} item - The AI Catalog item
- * @param {Object} glFeatures - The feature flags object from glFeatureFlagsMixin
- * @returns {Boolean}
- */
-export const isAiCatalogItemRestricted = (item, glFeatures = {}) => {
-  return (
-    Boolean(glFeatures.aiCatalogInternalVisibility) &&
-    item.visibility === VISIBILITY_LEVEL_RESTRICTED
-  );
-};
 
 /**
  * Checks whether an AI Catalog item is enabled at the group level.
@@ -31,6 +17,17 @@ export const isAiCatalogItemRestricted = (item, glFeatures = {}) => {
  */
 export const isAiCatalogItemEnabledInGroup = (item) => {
   return Boolean(item?.configurationForGroup?.enabled);
+};
+
+/**
+ * Checks whether an AI Catalog item is enabled for all projects of the group,
+ * through an inheritance configuration.
+ *
+ * @param {Object} consumerForItem - The AI Catalog item consumer
+ * @returns {Boolean}
+ */
+export const isAiCatalogItemInheritedInGroup = (consumerForItem) => {
+  return consumerForItem?.consumerKind === AI_CATALOG_CONSUMER_KIND_INHERITANCE;
 };
 
 /**
@@ -63,25 +60,24 @@ export const isAiCatalogItemEnabledInManagedByProject = (item) => {
  *
  * For private items, "enabled" is determined by the single owning project via
  * `isEnabledInManagedByProject`, since a private item can only ever be enabled
- * in that one project. This works in any namespace context (Explore, project,
- * group) without needing a `projectId` query variable.
+ * in that one project. This applies outside a project namespace (Explore,
+ * group), where there is no `projectId` query variable.
  *
- * For restricted items (when the flag is enabled), enabled state is scoped to
- * the current namespace just like public items, since a restricted item can be
- * enabled across any project within the same top-level group.
+ * For restricted items, enabled state is scoped to the current namespace just
+ * like public items, since a restricted item can be enabled across any project
+ * within the same top-level group.
  *
  * For public items, falls back to the namespace-scoped configuration field.
  *
  * @param {Object} item - The AI Catalog item
  * @param {Object} options
  * @param {Boolean} options.isProjectNamespace - Whether viewing from a project page
- * @param {Object} options.glFeatures - Feature flags object (from glFeatureFlagsMixin)
  * @returns {Boolean}
  */
 export const isAiCatalogItemEnabled = (item, options = {}) => {
-  const { isProjectNamespace = false, glFeatures = {} } = options;
+  const { isProjectNamespace = false } = options;
 
-  if (item && item.public === false && !isAiCatalogItemRestricted(item, glFeatures)) {
+  if (!isProjectNamespace && item && item.visibility === VISIBILITY_LEVEL_PRIVATE) {
     return isAiCatalogItemEnabledInManagedByProject(item);
   }
 
@@ -110,6 +106,42 @@ export const showEnableFromGlobalAction = (item, options = {}) => {
     (!item?.foundational || item?.itemType === AI_CATALOG_TYPE_THIRD_PARTY_FLOW)
   );
 };
+
+/**
+ * Checks whether an AI Catalog item can be disabled from the catalog pages.
+ * The list page and the item page both use this check, so they always agree.
+ *
+ * - Foundational agents are only controlled from the GitLab Duo settings.
+ * - Foundational flows can only be disabled in a project. The group's
+ *   GitLab Duo settings control them for the whole group.
+ * - Foundational external agents can be disabled like custom items, because
+ *   the catalog pages are their only per-item control.
+ *
+ * @param {Object} item - The AI Catalog item
+ * @param {Object} options
+ * @param {Boolean} options.isGroupNamespace - Whether viewing from a group
+ * @returns {Boolean}
+ */
+export const canDisableAiCatalogItem = (item, options = {}) => {
+  const { isGroupNamespace = false } = options;
+  if (item?.itemType === AI_CATALOG_TYPE_FOUNDATIONAL_AGENT) return false;
+  if (!item?.foundational || item.itemType === AI_CATALOG_TYPE_THIRD_PARTY_FLOW) return true;
+  if (item.itemType === AI_CATALOG_TYPE_FLOW) return !isGroupNamespace;
+  return false;
+};
+
+/**
+ * Checks whether the Disable action should be shown for an AI Catalog item
+ * on the list page.
+ *
+ * @param {Object} item - The AI Catalog item
+ * @param {Boolean} canAdminConsumer - Whether the user can admin the consumer
+ * @param {Object} options
+ * @param {Boolean} options.isGroupNamespace - Whether viewing from a group
+ * @returns {Boolean}
+ */
+export const showDisableActionItem = (item, canAdminConsumer, { isGroupNamespace } = {}) =>
+  Boolean(canAdminConsumer) && canDisableAiCatalogItem(item, { isGroupNamespace });
 
 /**
  * Returns the numeric ID of an AI Catalog item's owning project.
@@ -144,38 +176,17 @@ export const getAiCatalogItemOwningProjectName = (item) => {
  * @param {Object} options
  * @param {Boolean} options.isProjectNamespace - Viewing from a project page
  * @param {String|Number} options.projectId - Current project id (numeric)
- * @param {Object} options.glFeatures - Feature flags object (from glFeatureFlagsMixin)
  * @returns {Boolean}
  */
 export const isAiCatalogItemOutsideOwningProject = (item, options = {}) => {
-  const { isProjectNamespace = false, projectId = null, glFeatures = {} } = options;
+  const { isProjectNamespace = false, projectId = null } = options;
 
-  if (item?.public) return false;
-  if (item && isAiCatalogItemRestricted(item, glFeatures)) return false;
+  if (item?.visibility === VISIBILITY_LEVEL_PUBLIC) return false;
+  if (item?.visibility === VISIBILITY_LEVEL_RESTRICTED) return false;
   if (!isProjectNamespace) return false;
 
   const owningProjectId = getAiCatalogItemOwningProjectId(item);
   if (!owningProjectId) return false;
 
   return Number(projectId) !== Number(owningProjectId);
-};
-
-/**
- * Returns the effective visibility level string for an AI Catalog item,
- * respecting the `ai_catalog_internal_visibility` feature flag.
- *
- * When the flag is enabled, the `visibility` field from the backend is used
- * directly. When the flag is disabled, visibility is derived from the legacy
- * `public` boolean: `true` → `PUBLIC`, `false` → `PRIVATE`.
- *
- * @param {Object} item - The AI Catalog item
- * @param {Object} glFeatures - The feature flags object from glFeatureFlagsMixin
- * @returns {String} One of VISIBILITY_LEVEL_PUBLIC, VISIBILITY_LEVEL_RESTRICTED,
- *   or VISIBILITY_LEVEL_PRIVATE
- */
-export const getAiCatalogItemVisibilityLevel = (item, glFeatures = {}) => {
-  if (glFeatures.aiCatalogInternalVisibility && item?.visibility) {
-    return item.visibility;
-  }
-  return item.public ? VISIBILITY_LEVEL_PUBLIC : VISIBILITY_LEVEL_PRIVATE;
 };

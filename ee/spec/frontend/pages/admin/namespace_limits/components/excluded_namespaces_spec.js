@@ -1,6 +1,7 @@
 import { shallowMount, mount } from '@vue/test-utils';
 import { GlAlert, GlTable, GlButton, GlModal } from '@gitlab/ui';
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK, HTTP_STATUS_BAD_REQUEST } from '@gitlab/frontend-utils';
 import waitForPromises from 'helpers/wait_for_promises';
 import { stubComponent } from 'helpers/stub_component';
 import ExcludedNamespacesForm from 'ee/pages/admin/namespace_limits/components/excluded_namespaces_form.vue';
@@ -11,7 +12,6 @@ import {
 } from 'ee/pages/admin/namespace_limits/constants';
 import ExcludedNamespaces from 'ee/pages/admin/namespace_limits/components/excluded_namespaces.vue';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK, HTTP_STATUS_BAD_REQUEST } from '~/lib/utils/http_status';
 import { mockData } from '../mock_data';
 
 describe('ExcludedNamespaces', () => {
@@ -61,10 +61,18 @@ describe('ExcludedNamespaces', () => {
       expect(findForm().exists()).toBe(true);
     });
 
-    it('marks the table as busy when loading is true', async () => {
+    it('does not mark the table as busy', () => {
       expect(findTable().attributes('busy')).toBeUndefined();
-      await findForm().vm.$emit('added');
-      expect(findTable().attributes('busy')).toBe('true');
+    });
+
+    describe('when the form emits added', () => {
+      beforeEach(async () => {
+        await findForm().vm.$emit('added');
+      });
+
+      it('marks the table as busy', () => {
+        expect(findTable().attributes('busy')).toBe('true');
+      });
     });
   });
 
@@ -111,7 +119,7 @@ describe('ExcludedNamespaces', () => {
       wrapper.findComponent(GlTable).findComponent(GlButton).trigger('click');
     });
 
-    it('opens confirmation modal when delete button is clicked', () => {
+    it('opens confirmation modal after a click on the delete button', () => {
       expect(showMock).toHaveBeenCalled();
       expect(findModal().props()).toMatchObject({
         title: 'Deletion confirmation',
@@ -119,10 +127,15 @@ describe('ExcludedNamespaces', () => {
       });
     });
 
-    it('sends deletion request to the backend when deletion modal is confirmed', async () => {
-      findModal().vm.$emit('primary');
-      await waitForPromises();
-      expect(axiosMock.history.delete).toHaveLength(1);
+    describe('when deletion modal is confirmed', () => {
+      beforeEach(async () => {
+        findModal().vm.$emit('primary');
+        await waitForPromises();
+      });
+
+      it('sends deletion request to the backend', () => {
+        expect(axiosMock.history.delete).toHaveLength(1);
+      });
     });
   });
 });

@@ -1,6 +1,7 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import VueRouter from 'vue-router';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 
 import { fullEpicBoardId } from 'ee_component/boards/boards_util';
@@ -10,7 +11,6 @@ import BoardApp from '~/boards/components/board_app.vue';
 import {
   navigationType,
   isLoggedIn,
-  parseBoolean,
   convertObjectPropsToCamelCase,
 } from '~/lib/utils/common_utils';
 import { defaultClient } from '~/graphql_shared/issuable_client';
@@ -63,7 +63,7 @@ function mountBoardApp(el) {
     rootPath,
     wiReportAbusePath,
     wiGroupPath,
-    wiCanAdminLabel,
+    wiCanCreateLabel,
     wiIssuesListPath,
   } = el.dataset;
 
@@ -75,7 +75,7 @@ function mountBoardApp(el) {
 
   const boardType = el.dataset.parent;
 
-  initVueApp({
+  return initVueApp({
     el,
     name: 'BoardRoot',
     apolloProvider,
@@ -87,6 +87,7 @@ function mountBoardApp(el) {
       fullPath,
       initialFilterParams,
       boardBaseUrl: el.dataset.boardBaseUrl,
+      workItemBoardViewUrl: el.dataset.workItemBoardViewUrl,
       boardType,
       isGroupBoard: boardType === NAMESPACE_GROUP,
       isProjectBoard: boardType === NAMESPACE_PROJECT,
@@ -112,6 +113,7 @@ function mountBoardApp(el) {
       weightFeatureAvailable: parseBoolean(el.dataset.weightFeatureAvailable),
       healthStatusFeatureAvailable: parseBoolean(el.dataset.healthStatusFeatureAvailable),
       scopedLabelsAvailable: parseBoolean(el.dataset.scopedLabels),
+      hasScopedLabelsFeature: parseBoolean(el.dataset.scopedLabels),
       allowSubEpics: parseBoolean(el.dataset.subEpicsFeatureAvailable),
       milestoneListsAvailable: false,
       assigneeListsAvailable: false,
@@ -123,9 +125,10 @@ function mountBoardApp(el) {
       groupPath: wiGroupPath,
       hasSubepicsFeature: parseBoolean(el.dataset.subEpicsFeatureAvailable),
       isGroup: true,
-      canAdminLabel: parseBoolean(wiCanAdminLabel),
+      canCreateLabel: parseBoolean(wiCanCreateLabel),
       issuesListPath: wiIssuesListPath,
       hasLinkedItemsEpicsFeature: parseBoolean(el.dataset.hasLinkedItemsEpicsFeature),
+      hasCustomFieldsFeature: false,
     },
     component: BoardApp,
   });
@@ -144,5 +147,5 @@ export default () => {
     }
   });
 
-  mountBoardApp($boardApp);
+  return mountBoardApp($boardApp);
 };

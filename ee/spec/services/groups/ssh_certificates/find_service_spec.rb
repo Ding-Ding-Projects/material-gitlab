@@ -31,7 +31,7 @@ RSpec.describe Groups::SshCertificates::FindService, feature_category: :source_c
 
         expect(response).to be_error
         expect(response.message).to eq('Certificate Not Found')
-        expect(response.reason).to eq(:not_found)
+        expect(response.reason).to eq(:certificate_not_found)
       end
     end
 
@@ -43,7 +43,7 @@ RSpec.describe Groups::SshCertificates::FindService, feature_category: :source_c
 
         expect(response).to be_error
         expect(response.message).to eq('Feature is not available')
-        expect(response.reason).to eq(:forbidden)
+        expect(response.reason).to eq(:feature_not_available)
       end
     end
 
@@ -55,7 +55,7 @@ RSpec.describe Groups::SshCertificates::FindService, feature_category: :source_c
 
         expect(response).to be_error
         expect(response.message).to eq('User Not Found')
-        expect(response.reason).to eq(:not_found)
+        expect(response.reason).to eq(:user_not_found)
       end
     end
 
@@ -67,7 +67,7 @@ RSpec.describe Groups::SshCertificates::FindService, feature_category: :source_c
 
         expect(response).to be_error
         expect(response.message).to eq('User Not Found')
-        expect(response.reason).to eq(:not_found)
+        expect(response.reason).to eq(:user_not_found)
       end
     end
 
@@ -81,7 +81,7 @@ RSpec.describe Groups::SshCertificates::FindService, feature_category: :source_c
 
         expect(response).to be_error
         expect(response.message).to eq('Not an Enterprise User of the group')
-        expect(response.reason).to eq(:forbidden)
+        expect(response.reason).to eq(:not_enterprise_user)
       end
     end
 
@@ -94,7 +94,7 @@ RSpec.describe Groups::SshCertificates::FindService, feature_category: :source_c
 
         expect(response).to be_error
         expect(response.message).to eq('User Not Found')
-        expect(response.reason).to eq(:not_found)
+        expect(response.reason).to eq(:user_not_found)
       end
     end
 
@@ -139,7 +139,7 @@ RSpec.describe Groups::SshCertificates::FindService, feature_category: :source_c
 
           expect(response).to be_error
           expect(response.message).to eq('Certificate Not Found')
-          expect(response.reason).to eq(:not_found)
+          expect(response.reason).to eq(:certificate_not_found)
         end
       end
     end

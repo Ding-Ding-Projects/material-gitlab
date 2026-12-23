@@ -269,6 +269,21 @@ module QA
         QA::Runtime::Logger.info("Chrome policy creation failed: #{e.message}")
       end
 
+      ##
+      # Visit a page that belongs to a GitLab instance under given address.
+      #
+      # Example:
+      #
+      # visit(:gitlab, Page::Main::Login)
+      # visit('http://gitlab.example/users/sign_in')
+      #
+      # In case of an address that is a symbol we will try to guess address
+      # based on `Runtime::Scenario#something_address`.
+      #
+      def visit(address, page_class, &)
+        Browser::Session.new(address, page_class).perform(&)
+      end
+
       # Stagger browser startup across parallel workers to avoid a burst of connections
       # to the http-router when all workers start their first browser session at the
       # same time. Controlled by QA_PARALLEL_BROWSER_STAGGER_SECONDS (seconds per worker index)
@@ -288,21 +303,6 @@ module QA
         sleep(sleep_time)
       end
       private_class_method :stagger_browser_startup!
-
-      ##
-      # Visit a page that belongs to a GitLab instance under given address.
-      #
-      # Example:
-      #
-      # visit(:gitlab, Page::Main::Login)
-      # visit('http://gitlab.example/users/sign_in')
-      #
-      # In case of an address that is a symbol we will try to guess address
-      # based on `Runtime::Scenario#something_address`.
-      #
-      def visit(address, page_class, &)
-        Browser::Session.new(address, page_class).perform(&)
-      end
 
       class Session
         include Capybara::DSL
@@ -412,8 +412,10 @@ module QA
             name, value = cookie.split("=", 2)
             value ||= ""
 
-            # Skip only if it's a _gitlab_session that's already valid
-            if name == '_gitlab_session'
+            # With the cell routing cookie, keep a valid _gitlab_session issued by the cell instead of
+            # overwriting it. Remove once no pipeline sets the cookie:
+            # https://gitlab.com/gitlab-com/gl-infra/tenant-scale/cells-infrastructure/team/-/work_items/978
+            if name == '_gitlab_session' && QA::Runtime::Env.cell_routing_cookie?
               existing_session = existing_cookies.find { |c| c[:name] == '_gitlab_session' }
               if existing_session
                 existing_value = existing_session[:value]

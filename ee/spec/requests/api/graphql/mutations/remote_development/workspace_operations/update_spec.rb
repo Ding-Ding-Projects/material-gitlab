@@ -11,7 +11,7 @@ RSpec.describe 'Updating a workspace', feature_category: :workspaces do
   let_it_be(:user) { create(:user) }
   let_it_be(:current_user) { user } # NOTE: Some graphql spec helper methods rely on current_user to be set
   let_it_be(:project) do
-    create(:project, :public, :in_group, :repository, developers: user)
+    create(:project, :public, :in_group, developers: user)
   end
 
   let_it_be(:agent) do
@@ -75,6 +75,41 @@ RSpec.describe 'Updating a workspace', feature_category: :workspaces do
       let(:boundary_object) { project }
       let(:mutation) { graphql_mutation(:workspace_update, all_mutation_args, 'errors') }
       let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+
+    context 'when the mutation returns the workspace' do
+      let(:mutation) { graphql_mutation(:workspace_update, all_mutation_args, 'workspace { id } errors') }
+      let(:token_assignables) do
+        token_permissions.map { |p| ::Authz::PermissionGroups::Assignable.preferred_for_permission(p).name }
+      end
+
+      let(:pat) do
+        create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project),
+          permissions: token_assignables)
+      end
+
+      context 'when the token can update and read workspaces' do
+        let(:token_permissions) { %i[update_workspace read_workspace] }
+
+        it 'returns the workspace', :aggregate_failures do
+          post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+          expect_graphql_errors_to_be_empty
+          expect(mutation_response.dig('workspace', 'id')).to eq(workspace.to_global_id.to_s)
+        end
+      end
+
+      context 'when the token can only update workspaces' do
+        let(:token_permissions) { %i[update_workspace] }
+
+        it 'updates the workspace without returning it', :aggregate_failures do
+          post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+          expect_graphql_errors_to_be_empty
+          expect(mutation_response['errors']).to be_empty
+          expect(mutation_response['workspace']).to be_nil
+        end
+      end
     end
   end
 

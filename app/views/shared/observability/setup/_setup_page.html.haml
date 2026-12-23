@@ -1,6 +1,6 @@
 -# Shared setup page partial for both group and project observability setup.
 -# Required locals:
--#   namespace                       - the Group or personal Namespace
+-#   setting                         - the GroupO11ySetting covering the namespace (possibly an ancestor's), or nil
 -#   access_requests_path            - path for the Enable Observability button POST
 -#   enable_scope_label              - "this group" or "this project" for the admin message
 -#   endpoint_configuration_partial  - partial path for the context-specific endpoint configuration
@@ -8,7 +8,7 @@
 -# Optional locals:
 -#   scope_note - string, renders a note above the Enable button (e.g. personal namespace copy)
 
-- setting = namespace.observability_group_o11y_setting
+- setting = local_assigns.fetch(:setting)
 - endpoint_partial = local_assigns.fetch(:endpoint_configuration_partial)
 - endpoint_locals = local_assigns.fetch(:endpoint_configuration_locals, {})
 - scope_note = local_assigns[:scope_note]
@@ -198,9 +198,9 @@
                     = sprite_icon('work-item-test-case', css_class: 'observability-important-information-icon')
                     .gl-flex.gl-flex-col.gl-items-center
                       %strong.gl-text-sm
-                        = s_('Observability|Experimental')
+                        = s_('Observability|Beta')
                       %span.gl-text-sm.gl-text-subtle
-                        = s_('Observability|Experimental functionality')
+                        = s_('Observability|Beta functionality')
 
                   .gl-flex-1.gl-flex.gl-flex-col.gl-items-center.gl-gap-3
                     = sprite_icon('check', css_class: 'observability-important-information-icon')
@@ -208,12 +208,12 @@
                       %strong.gl-text-sm
                         = s_('Observability|No cost')
                       %span.gl-text-sm.gl-text-subtle
-                        = s_('Observability|Free during the experimental phase')
+                        = s_('Observability|Free during the beta')
 
                 .gl-mt-6.gl-pt-6.gl-border-t.gl-border-subtle.gl-text-center
                   %span.gl-text-sm
                     = sprite_icon('book', css_class: 'observability-important-information-icon gl-mr-2')
-                    - help_page_link = link_to('', help_page_path('operations/observability.md'), target: '_blank', rel: 'noopener noreferrer', class: 'gl-text-link gl-font-medium')
+                    - help_page_link = link_to('', help_page_path('operations/observability/observability.md'), target: '_blank', rel: 'noopener noreferrer', class: 'gl-text-link gl-font-medium')
                     = safe_format(s_('Observability|View the %{help_page_link_start}Observability documentation%{help_page_link_end} for:'), tag_pair(help_page_link, :help_page_link_start, :help_page_link_end))
                     %ul.gl-text-sm.gl-mt-2.gl-list-none.gl-p-0
                       %li= s_('Observability|Feature overview and capabilities')

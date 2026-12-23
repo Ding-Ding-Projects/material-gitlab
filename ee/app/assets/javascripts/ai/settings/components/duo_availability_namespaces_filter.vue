@@ -94,16 +94,13 @@ export default {
       options: DUO_AVAILABILITY_OPTIONS,
     },
   ],
-  i18n: {
-    placeholder: s__('AiPowered|Search or filter groups'),
-  },
 };
 </script>
 
 <template>
   <gl-filtered-search
     :value="filterValue"
-    :placeholder="$options.i18n.placeholder"
+    :placeholder="s__('AiPowered|Search or filter groups')"
     :available-tokens="$options.availableTokens"
     :clear-button-title="__('Clear')"
     :close-button-title="__('Close')"

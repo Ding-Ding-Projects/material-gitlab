@@ -9,7 +9,9 @@ module EE
 
         prepended do
           params :mirror_branches_setting_ee do
-            optional :mirror_branch_regex, type: String, desc: 'Determines if only matched branches are mirrored'
+            optional :mirror_branch_regex, type: String,
+              desc: 'Regular expression for branch names to mirror. Only branches with names matching the regex ' \
+                'are mirrored. Premium and Ultimate only.'
             mutually_exclusive :only_protected_branches, :mirror_branch_regex
           end
         end

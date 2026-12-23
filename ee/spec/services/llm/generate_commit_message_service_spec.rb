@@ -6,11 +6,11 @@ RSpec.describe Llm::GenerateCommitMessageService, :saas, feature_category: :code
   let_it_be_with_refind(:group) { create(:group_with_plan, :public, plan: :ultimate_plan) }
   let_it_be(:user, freeze: false) { create(:user) }
   let_it_be_with_refind(:project) { create(:project, :public, group: group) }
-  let_it_be(:resource, freeze: false) { create(:merge_request, source_project: project) }
+  let_it_be(:resource, freeze: false) { create(:merge_request, :skip_diff_creation, source_project: project) }
 
   let(:options) { {} }
 
-  subject { described_class.new(user, resource, options) }
+  subject(:service) { described_class.new(user, resource, options) }
 
   before_all do
     group.namespace_settings.update!(experiment_features_enabled: true)
@@ -20,10 +20,7 @@ RSpec.describe Llm::GenerateCommitMessageService, :saas, feature_category: :code
     stub_ee_application_setting(should_check_namespace_plan: true)
     stub_licensed_features(generate_commit_message: true, ai_features: true, experimental_features: true)
 
-    allow(user).to receive(:can?).and_call_original
-    allow(user).to receive(:can?).with("read_merge_request", resource).and_call_original
-    allow(user).to receive(:can?).with(:access_duo_features, resource.project).and_call_original
-    allow(user).to receive(:can?).with(:admin_all_resources).and_call_original
+    allow(Ability).to receive(:allowed?).and_call_original
   end
 
   describe '#execute' do
@@ -32,14 +29,18 @@ RSpec.describe Llm::GenerateCommitMessageService, :saas, feature_category: :code
     end
 
     context 'when the user is permitted to view the merge request' do
-      before do
+      before_all do
         group.add_developer(user)
+      end
 
-        allow(user)
-          .to receive(:can?)
-          .with(:access_generate_commit_message, resource)
+      before do
+        allow(Ability)
+          .to receive(:allowed?)
+          .with(user, :access_generate_commit_message, resource)
           .and_return(true)
-        allow(user).to receive(:allowed_to_use?).with(:generate_commit_message).and_return(true)
+        allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+          allow(authorizer).to receive(:allowed_to_use?).with(:generate_commit_message).and_return(true)
+        end
       end
 
       it_behaves_like 'schedules completion worker' do
@@ -62,13 +63,13 @@ RSpec.describe Llm::GenerateCommitMessageService, :saas, feature_category: :code
       end
 
       it 'returns an error' do
-        expect(subject.execute).to be_error
+        expect(service.execute).to be_error
 
         expect(Llm::CompletionWorker).not_to have_received(:perform_for)
       end
 
       it 'does not track the generate_merge_commit_message internal event' do
-        expect { subject.execute }.not_to trigger_internal_events('generate_merge_commit_message')
+        expect { service.execute }.not_to trigger_internal_events('generate_merge_commit_message')
       end
     end
   end
@@ -82,19 +83,21 @@ RSpec.describe Llm::GenerateCommitMessageService, :saas, feature_category: :code
     end
 
     with_them do
-      subject { described_class.new(user, resource, options) }
-
-      before do
+      before_all do
         group.add_maintainer(user)
-
-        allow(user)
-          .to receive(:can?)
-          .with(:access_generate_commit_message, resource)
-          .and_return(access_generate_commit_message)
-        allow(user).to receive(:allowed_to_use?).with(:generate_commit_message).and_return(true)
       end
 
-      it { expect(subject.valid?).to eq(result) }
+      before do
+        allow(Ability)
+          .to receive(:allowed?)
+          .with(user, :access_generate_commit_message, resource)
+          .and_return(access_generate_commit_message)
+        allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+          allow(authorizer).to receive(:allowed_to_use?).with(:generate_commit_message).and_return(true)
+        end
+      end
+
+      it { expect(service.valid?).to eq(result) }
     end
   end
 end

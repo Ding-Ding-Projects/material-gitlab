@@ -17,13 +17,13 @@ RSpec.describe BlobViewer::Gemspec do
 
   let(:blob) { fake_blob(path: 'activerecord.gemspec', data: data) }
 
-  subject { described_class.new(blob) }
+  subject(:viewer) { described_class.new(blob) }
 
   describe '#package_name' do
     it 'returns the package name' do
-      expect(subject).to receive(:prepare!)
+      expect(viewer).to receive(:prepare!)
 
-      expect(subject.package_name).to eq('activerecord')
+      expect(viewer.package_name).to eq('activerecord')
     end
   end
 end

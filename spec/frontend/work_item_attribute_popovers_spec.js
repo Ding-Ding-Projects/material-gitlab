@@ -47,25 +47,35 @@ describe('Work Item Attribute Popovers', () => {
     );
   });
 
-  it('mounts popover when hovering over a child element', () => {
-    const parentTarget = document.querySelector('.js-with-popover');
-    const childTarget = document.querySelector('.child-text');
-    triggerMouseover(childTarget);
+  describe('when hovering over a child element', () => {
+    let parentTarget;
 
-    expect(handleIssuablePopoverMount).toHaveBeenCalledWith(
-      expect.objectContaining({
-        target: parentTarget,
-        referenceType: 'milestone',
-        milestone: '2',
-      }),
-    );
+    beforeEach(() => {
+      parentTarget = document.querySelector('.js-with-popover');
+      const childTarget = document.querySelector('.child-text');
+      triggerMouseover(childTarget);
+    });
+
+    it('mounts popover', () => {
+      expect(handleIssuablePopoverMount).toHaveBeenCalledWith(
+        expect.objectContaining({
+          target: parentTarget,
+          referenceType: 'milestone',
+          milestone: '2',
+        }),
+      );
+    });
   });
 
-  it('does not call handleIssuablePopoverMount when target is missing required attributes for popover', () => {
-    const mockTarget = document.querySelector('.js-without-popover');
-    triggerMouseover(mockTarget);
+  describe('when target is missing required attributes for popover', () => {
+    beforeEach(() => {
+      const mockTarget = document.querySelector('.js-without-popover');
+      triggerMouseover(mockTarget);
+    });
 
-    expect(handleIssuablePopoverMount).not.toHaveBeenCalled();
+    it('does not call handleIssuablePopoverMount', () => {
+      expect(handleIssuablePopoverMount).not.toHaveBeenCalled();
+    });
   });
 
   it('calls handleIssuablePopoverMount with iteration data attribute for iteration popover', () => {

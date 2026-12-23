@@ -402,18 +402,6 @@ RSpec.describe Types::BaseObject, feature_category: :api do
             is_expected.to be(false)
           end
         end
-
-        context 'when the `granular_personal_access_tokens` feature flag is disabled' do
-          let(:access_token) { granular_token }
-
-          before do
-            stub_feature_flags(granular_personal_access_tokens: false)
-          end
-
-          it 'denies access' do
-            is_expected.to be(false)
-          end
-        end
       end
 
       context 'with a legacy token' do

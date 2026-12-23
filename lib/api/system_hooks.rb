@@ -7,37 +7,53 @@ module API
     system_hooks_tags = %w[hooks]
     feature_category :webhooks
 
-    before do
-      authenticate!
-      ability = route.request_method == 'GET' ? :read_web_hook : :admin_web_hook
-      authorize! ability
-      set_current_organization
-    end
+    before { authenticate! }
 
     helpers ::API::Helpers::WebHooksHelpers
 
     helpers do
       def hook_scope
-        SystemHook
+        Current.organization.system_hooks
+      end
+
+      # System hooks are authorized against the instance, not the organization.
+      def hook_authorization_subject
+        :global
       end
 
       params :hook_parameters do
-        optional :name, type: String, desc: 'Name of the hook'
-        optional :description, type: String, desc: 'Description of the hook'
+        optional :name, type: String, desc: 'Name of the hook. ' \
+                                        '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/460887) in ' \
+                                        'GitLab 17.1.'
+        optional :description, type: String,
+          desc: 'Description of the hook. ' \
+            '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/460887) in GitLab 17.1.'
         optional :token, type: String,
-          desc: "Secret token to validate received payloads; this isn't returned in the response"
+          desc: 'Secret token used to validate received payloads. Not returned in the response, and changing the ' \
+            'hook URL resets it.'
         optional :signing_token, type: String,
-          desc: "HMAC signing token used to compute the webhook-signature header. " \
-            "Must be in whsec_<base64> format encoding a 32-byte key. Not returned in the response"
-        optional :push_events, type: Boolean, desc: 'When true, the hook fires on push events'
-        optional :tag_push_events, type: Boolean, desc: 'When true, the hook fires on new tags being pushed'
-        optional :merge_requests_events, type: Boolean, desc: 'Trigger hook on merge requests events'
-        optional :repository_update_events, type: Boolean, desc: 'Trigger hook on repository update events'
-        optional :enable_ssl_verification, type: Boolean, desc: 'Do SSL verification when triggering the hook'
-        optional :push_events_branch_filter, type: String, desc: "Trigger hook on specified branch only"
+          desc: 'HMAC signing token used to compute the `webhook-signature` header. Must be in `whsec_<base64>` ' \
+            'format encoding a 32-byte key, and is not returned in the response. ' \
+            '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/231325) in GitLab 19.0.'
+        optional :push_events, type: Boolean, desc: 'If `true`, triggers the system hook on push events.'
+        optional :tag_push_events, type: Boolean, desc: 'If `true`, triggers the system hook on tag push events.'
+        optional :merge_requests_events, type: Boolean, desc: 'If `true`, triggers the system hook on merge request ' \
+                                                          'events.'
+        optional :repository_update_events, type: Boolean, desc: 'If `true`, triggers the system hook on repository ' \
+                                                             'update events.'
+        optional :enable_ssl_verification, type: Boolean, desc: 'If `true`, verifies the SSL certificate when the ' \
+                                                            'hook is triggered.'
+        optional :log_successful_deliveries, type: Boolean, allow_blank: false,
+          desc: "If `true`, records successful deliveries in the hook's recent events. " \
+            "Defaults to `false` for new hooks. " \
+            "[Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/643569) in GitLab 19.7."
+        optional :log_failed_deliveries, type: Boolean, allow_blank: false,
+          desc: "If `true`, records failed deliveries in the hook's recent events. Defaults to `true`. " \
+            "[Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/643569) in GitLab 19.7."
+        optional :push_events_branch_filter, type: String, desc: 'Filter push events by branch name.'
         optional :branch_filter_strategy, type: String, values: WebHook.branch_filter_strategies.keys,
-          desc: "Filter push events by branch. Possible values are `wildcard` (default), `regex`, and `all_branches`"
-        optional :custom_webhook_template, type: String, desc: "Custom template for the request payload"
+          desc: 'Filter push events by branch. Defaults to `wildcard`.'
+        optional :custom_webhook_template, type: String, desc: 'Custom template for the system hook request payload.'
         use :url_variables
         use :custom_headers
       end
@@ -49,41 +65,48 @@ module API
 
       desc 'List all system hooks' do
         detail 'Lists all system hooks for the instance.'
-        success Entities::Hook
+        success Entities::SystemHook
         is_array true
         tags system_hooks_tags
       end
       params do
         use :pagination
       end
-      route_setting :authorization, permissions: :read_webhook, boundary_type: :instance
+      route_setting :authorization, permissions: :read_webhook, boundary_type: :instance, assignable_when: [:admin]
       get do
-        present paginate(SystemHook.all), with: Entities::Hook
+        authorize! :read_webhook, :global
+
+        present paginate(hook_scope), with: Entities::SystemHook
       end
 
       desc 'Retrieve a system hook' do
         detail 'Retrieves a specified system hook.'
-        success Entities::Hook
+        success Entities::SystemHook
         failure [
           { code: 404, message: 'Not found' }
         ]
         tags system_hooks_tags
       end
       params do
-        requires :hook_id, type: Integer, desc: 'The ID of the system hook'
+        requires :hook_id, type: Integer, desc: 'ID of the system hook.'
       end
-      route_setting :authorization, permissions: :read_webhook, boundary_type: :instance
+      route_setting :authorization, permissions: :read_webhook, boundary_type: :instance, assignable_when: [:admin]
       get ":hook_id" do
-        present find_hook, with: Entities::Hook
+        authorize! :read_webhook, :global
+
+        present find_hook, with: Entities::SystemHook
       end
 
       desc 'Create a system hook' do
-        detail 'Creates a system hook.'
-        success Entities::Hook
+        detail 'Creates a system hook. This endpoint has a rate limit of five requests per minute for each ' \
+          'authenticated user. On GitLab Self-Managed and GitLab Dedicated, an administrator can change this ' \
+          'limit in the application settings.'
+        success Entities::SystemHook
         failure [
           { code: 400, message: 'Validation error' },
           { code: 404, message: 'Not found' },
-          { code: 422, message: 'Unprocessable entity' }
+          { code: 422, message: 'Unprocessable entity' },
+          { code: 429, message: 'Too many requests' }
         ]
         tags system_hooks_tags
       end
@@ -91,14 +114,18 @@ module API
         use :requires_url
         use :hook_parameters
       end
-      route_setting :authorization, permissions: :create_webhook, boundary_type: :instance
+      route_setting :authorization, permissions: :create_webhook, boundary_type: :instance, assignable_when: [:admin]
       post do
+        authorize! :create_webhook, :global
+
+        check_rate_limit!(:system_hooks_create, scope: { user: current_user })
+
         hook_params = create_hook_params
 
         result = WebHooks::CreateService.new(current_user).execute(hook_params, hook_scope, Current.organization)
 
         if result[:status] == :success
-          present result[:hook], with: Entities::Hook
+          present result[:hook], with: Entities::SystemHook
         else
           error!(result.message, result.http_status || 422)
         end
@@ -106,7 +133,7 @@ module API
 
       desc 'Update a system hook' do
         detail 'Updates a specified system hook.'
-        success Entities::Hook
+        success Entities::SystemHook
         failure [
           { code: 400, message: 'Validation error' },
           { code: 404, message: 'Not found' },
@@ -114,14 +141,16 @@ module API
         ]
         tags system_hooks_tags
       end
-      route_setting :authorization, permissions: :update_webhook, boundary_type: :instance
+      route_setting :authorization, permissions: :update_webhook, boundary_type: :instance, assignable_when: [:admin]
       params do
-        requires :hook_id, type: Integer, desc: 'The ID of the system hook'
+        requires :hook_id, type: Integer, desc: 'ID of the system hook.'
         use :optional_url
         use :hook_parameters
       end
       put ":hook_id" do
-        update_hook(entity: Entities::Hook)
+        authorize! :update_webhook, :global
+
+        update_hook(entity: Entities::SystemHook)
       end
 
       mount ::API::Hooks::Test, with: {
@@ -138,17 +167,19 @@ module API
 
       desc 'Delete a system hook' do
         detail 'Deletes a specified system hook. Administrators only.'
-        success Entities::Hook
+        success code: 204, message: 'System hook was deleted'
         failure [
           { code: 404, message: 'Not found' }
         ]
         tags system_hooks_tags
       end
       params do
-        requires :hook_id, type: Integer, desc: 'The ID of the system hook'
+        requires :hook_id, type: Integer, desc: 'ID of the system hook.'
       end
-      route_setting :authorization, permissions: :delete_webhook, boundary_type: :instance
+      route_setting :authorization, permissions: :delete_webhook, boundary_type: :instance, assignable_when: [:admin]
       delete ":hook_id" do
+        authorize! :delete_webhook, :global
+
         hook = find_hook
 
         destroy_conditionally!(hook) do

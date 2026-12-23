@@ -36,7 +36,7 @@ module API
     end
 
     params do
-      requires :id, type: String, desc: 'The ID of a vulnerability'
+      requires :id, type: String, desc: 'ID of the vulnerability.'
     end
     resource :vulnerabilities do
       before do
@@ -47,6 +47,12 @@ module API
         detail 'Retrieves a specified vulnerability.'
         success ::API::Entities::Vulnerability
         tags ['vulnerabilities']
+        failure [
+          { code: 400, message: 'Bad request' },
+          { code: 401, message: 'Unauthorized' },
+          { code: 403, message: 'Forbidden' },
+          { code: 404, message: 'Not found' }
+        ]
       end
       route_setting :tier, :ultimate
       route_setting :authorization, permissions: :read_vulnerability,
@@ -62,12 +68,19 @@ module API
           'vulnerability status.'
         success ::API::Entities::Vulnerability
         tags ['vulnerabilities']
+        failure [
+          { code: 400, message: 'Bad request' },
+          { code: 401, message: 'Unauthorized' },
+          { code: 403, message: 'Forbidden' },
+          { code: 404, message: 'Not found' }
+        ]
       end
       params do
         optional :comment,
           type: String,
           desc: 'Comment why vulnerability was reverted to detected (maximum 50,000 characters).'
       end
+      route_setting :tier, :ultimate
       route_setting :authorization, permissions: :resolve_vulnerability,
         boundary: -> { vulnerability.project },
         boundary_type: :project
@@ -84,7 +97,14 @@ module API
           'vulnerability status.'
         success ::API::Entities::Vulnerability
         tags ['vulnerabilities']
+        failure [
+          { code: 400, message: 'Bad request' },
+          { code: 401, message: 'Unauthorized' },
+          { code: 403, message: 'Forbidden' },
+          { code: 404, message: 'Not found' }
+        ]
       end
+      route_setting :tier, :ultimate
       route_setting :authorization, permissions: :dismiss_vulnerability,
         boundary: -> { vulnerability.project },
         boundary_type: :project
@@ -101,10 +121,17 @@ module API
           'does not have permission to change the vulnerability status.'
         success ::API::Entities::Vulnerability
         tags ['vulnerabilities']
+        failure [
+          { code: 400, message: 'Bad request' },
+          { code: 401, message: 'Unauthorized' },
+          { code: 403, message: 'Forbidden' },
+          { code: 404, message: 'Not found' }
+        ]
       end
       params do
-        optional :comment, type: String, desc: 'Comment related to the vulnerability'
+        optional :comment, type: String, desc: 'Comment related to the vulnerability.'
       end
+      route_setting :tier, :ultimate
       route_setting :authorization, permissions: :confirm_vulnerability,
         boundary: -> { vulnerability.project },
         boundary_type: :project
@@ -121,10 +148,17 @@ module API
           'permission to change vulnerability status.'
         success ::API::Entities::Vulnerability
         tags ['vulnerabilities']
+        failure [
+          { code: 400, message: 'Bad request' },
+          { code: 401, message: 'Unauthorized' },
+          { code: 403, message: 'Forbidden' },
+          { code: 404, message: 'Not found' }
+        ]
       end
       params do
-        optional :comment, type: String, desc: 'Comment related to the vulnerability'
+        optional :comment, type: String, desc: 'Comment related to the vulnerability.'
       end
+      route_setting :tier, :ultimate
       route_setting :authorization, permissions: :revert_vulnerability,
         boundary: -> { vulnerability.project },
         boundary_type: :project
@@ -138,17 +172,26 @@ module API
     end
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+      requires :id, types: [String, Integer],
+        desc: 'ID or URL-encoded path of the project. The authenticated user must be a member of the project.'
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       desc 'List all project vulnerabilities' do
         detail 'Lists all vulnerabilities for a specified project.'
         success ::API::Entities::Vulnerability
+        is_array true
         tags ['vulnerabilities']
+        failure [
+          { code: 400, message: 'Bad request' },
+          { code: 401, message: 'Unauthorized' },
+          { code: 403, message: 'Forbidden' },
+          { code: 404, message: 'Not found' }
+        ]
       end
       params do
         use :pagination
       end
+      route_setting :tier, :ultimate
       route_setting :authorization, permissions: :read_vulnerability, boundary_type: :project
       get ':id/vulnerabilities' do
         authorize! :read_security_resource, user_project
@@ -168,13 +211,23 @@ module API
       end
 
       desc 'Create a new vulnerability' do
-        detail 'Creates a new vulnerability from a confirmed finding.'
+        detail 'Creates a new vulnerability from a confirmed finding. The new vulnerability takes its `title` from ' \
+          'the `name` of the finding, and its `severity` from the finding. Its author is the authenticated user. ' \
+          'Returns status code `403` if the authenticated user does not have permission to create a vulnerability. ' \
+          'Returns status code `400` if the finding is not found or is already attached to a vulnerability.'
         success ::API::Entities::Vulnerability
         tags ['vulnerabilities']
+        failure [
+          { code: 400, message: 'Bad request' },
+          { code: 401, message: 'Unauthorized' },
+          { code: 403, message: 'Forbidden' },
+          { code: 404, message: 'Not found' }
+        ]
       end
       params do
-        requires :finding_id, type: Integer, desc: 'The id of confirmed vulnerability finding'
+        requires :finding_id, type: Integer, desc: 'ID of the vulnerability finding to create the vulnerability from.'
       end
+      route_setting :tier, :ultimate
       route_setting :authorization, permissions: :create_vulnerability, boundary_type: :project
       post ':id/vulnerabilities' do
         authorize! :admin_vulnerability, user_project

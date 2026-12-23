@@ -1,7 +1,7 @@
 ---
 stage: Fulfillment
 group: Provision
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "사용자를 차단, 비활성화, 계정정지하거나 신뢰할 수 있는 사용자로 설정하여 인스턴스 액세스 및 활동을 제어합니다."
 gitlab_dedicated: yes
 title: 사용자 조정
@@ -23,7 +23,7 @@ title: 사용자 조정
 
 인스턴스의 모든 사용자를 보려면:
 
-1. 오른쪽 위 모서리에서 **Admin**을 선택합니다.
+1. 오른쪽 위 모서리에서 **관리자**를 선택합니다.
 1. 왼쪽 사이드바에서 **개요** > **사용자**를 선택합니다.
 
 사용자를 선택하여 계정 정보를 봅니다.
@@ -40,7 +40,7 @@ title: 사용자 조정
 
 사용자를 유형별로 보려면:
 
-1. 오른쪽 위 모서리에서 **Admin**을 선택합니다.
+1. 오른쪽 위 모서리에서 **관리자**를 선택합니다.
 1. 왼쪽 사이드바에서 **개요** > **사용자**를 선택합니다.
 1. 검색 상자에 필터를 입력합니다.
    - 인간 사용자를 표시하려면 **Type=Humans**를 입력합니다.
@@ -88,11 +88,11 @@ GitLab 인스턴스의 일일 및 과거 청구 대상 사용자를 수동으로
 
 ## 승인 대기중 사용자 {#users-pending-approval}
 
-승인 대기중 상태의 사용자는 관리자의 조치가 필요합니다. 관리자가 다음 옵션 중 하나를 활성화했기 때문에 사용자 가입이 승인 대기중 상태가 될 수 있습니다:
+승인 대기중 상태의 사용자는 관리자의 조치가 필요합니다. 새 사용자 계정이 승인 대기 상태에 있을 수 있는 이유는 관리자가 다음 옵션 중 하나를 활성화했기 때문입니다:
 
 - [새로운 사용자 계정 생성을 위해 관리자 승인 필요](settings/sign_up_restrictions.md#require-administrator-approval-for-new-user-accounts) 설정.
-- [사용자 제한](settings/sign_up_restrictions.md#user-cap).
-- [제한된 액세스](settings/sign_up_restrictions.md#restricted-access) (사용 가능한 라이선스 좌석이 없을 때), [휴면 사용자](settings/sign_up_restrictions.md#dormant-user-reactivation)가 다시 로그인하려고 시도할 때.
+- [사용자 상한선](../subscriptions/manage_seats.md#user-cap).
+- [제한된 액세스](../subscriptions/manage_seats.md#restricted-access) \- 사용 가능한 라이센스 사용자가 없을 때 [휴면 사용자](../subscriptions/manage_seats.md#dormant-user-reactivation)가 다시 로그인하려고 시도하는 경우입니다.
 - [자동 생성된 사용자 차단(OmniAuth)](../integration/omniauth.md#configure-common-settings)
 - [자동 생성된 사용자 차단(LDAP)](auth/ldap/_index.md#basic-configuration-settings)
 
@@ -109,9 +109,9 @@ GitLab 인스턴스의 일일 및 과거 청구 대상 사용자를 수동으로
 - GitLab에서 어떤 알림도 받지 않습니다.
 - [사용자](../subscriptions/manage_seats.md#billable-users)를 소비하지 않습니다.
 
-관리자는 [가입을 승인](#approve-or-reject-a-new-user-account)해야 로그인할 수 있습니다.
+관리자는 사용자가 로그인할 수 있도록 [새 사용자 계정을 승인](#approve-or-reject-a-new-user-account)해야 합니다.
 
-### 승인 대기중 사용자 가입 보기 {#view-user-sign-ups-pending-approval}
+### 승인 대기 중인 새 사용자 계정 보기 {#view-new-user-accounts-pending-approval}
 
 {{< history >}}
 
@@ -119,9 +119,9 @@ GitLab 인스턴스의 일일 및 과거 청구 대상 사용자를 수동으로
 
 {{< /history >}}
 
-승인 대기중 사용자 가입을 보려면:
+승인 대기 중인 새 사용자 계정을 보려면:
 
-1. 오른쪽 위 모서리에서 **Admin**을 선택합니다.
+1. 오른쪽 위 모서리에서 **관리자**를 선택합니다.
 1. 왼쪽 사이드바에서 **개요** > **사용자**를 선택합니다.
 1. 검색 상자에서 **State=Pending approval**으로 필터링하고 <kbd>Enter</kbd> 키를 누릅니다.
 
@@ -133,14 +133,14 @@ GitLab 인스턴스의 일일 및 과거 청구 대상 사용자를 수동으로
 
 {{< /history >}}
 
-승인 대기중 사용자 가입은 **운영자** 영역에서 승인하거나 거부할 수 있습니다.
+승인 대기 중인 새 사용자 계정은 **운영자** 영역에서 승인하거나 거부할 수 있습니다.
 
-사용자 가입을 승인하거나 거부하려면:
+새 사용자 계정을 승인하거나 거부하려면:
 
-1. 오른쪽 위 모서리에서 **Admin**을 선택합니다.
+1. 오른쪽 위 모서리에서 **관리자**를 선택합니다.
 1. 왼쪽 사이드바에서 **개요** > **사용자**를 선택합니다.
 1. 검색 상자에서 **State=Pending approval**으로 필터링하고 <kbd>Enter</kbd> 키를 누릅니다.
-1. 승인 또는 거부하려는 사용자 가입에 대해 세로 줄임표({{< icon name="ellipsis_v" >}})를 선택한 다음 **승인** 또는 **거부**를 선택합니다.
+1. 승인하거나 거부할 새 사용자 계정에 대해 세로 줄임표({{< icon name="ellipsis_v" >}})를 선택한 다음 **승인** 또는 **거부**를 선택합니다.
 
 사용자 승인:
 
@@ -159,7 +159,7 @@ GitLab 인스턴스의 일일 및 과거 청구 대상 사용자를 수동으로
 
 역할 승격 대기중 사용자를 보려면:
 
-1. 오른쪽 위 모서리에서 **Admin**을 선택합니다.
+1. 오른쪽 위 모서리에서 **관리자**를 선택합니다.
 1. 왼쪽 사이드바에서 **개요** > **사용자**를 선택합니다.
 1. **역할 승격**을 선택합니다.
 
@@ -186,9 +186,9 @@ GitLab 관리자는 사용자를 차단하고 차단을 해제할 수 있습니�
 
 사용자를 차단하려면:
 
-1. 오른쪽 위 모서리에서 **Admin**을 선택합니다.
+1. 오른쪽 위 모서리에서 **관리자**를 선택합니다.
 1. 왼쪽 사이드바에서 **개요** > **사용자**를 선택합니다.
-1. 차단하려는 사용자에 대해 세로 줄임표({{< icon name="ellipsis_v" >}})를 선택한 다음 **차단**을 선택합니다.
+1. 차단할 사용자에 대해 세로 줄임표({{< icon name="ellipsis_v" >}})를 선택한 다음 **차단**을 선택합니다.
 
 다른 사용자로부터의 남용을 신고하려면 [남용 신고](../user/report_abuse.md)를 참조하세요. **운영자** 영역의 남용 보고서에 대한 자세한 정보는 [남용 보고서 해결](review_abuse_reports.md#resolving-abuse-reports)을 참조하세요.
 
@@ -204,24 +204,51 @@ GitLab 관리자는 사용자를 차단하고 차단을 해제할 수 있습니�
 
 사용자의 차단을 해제하려면:
 
-1. 오른쪽 위 모서리에서 **Admin**을 선택합니다.
+1. 오른쪽 위 모서리에서 **관리자**를 선택합니다.
 1. 왼쪽 사이드바에서 **개요** > **사용자**를 선택합니다.
 1. 검색 상자에서 **State=Blocked**로 필터링하고 <kbd>Enter</kbd> 키를 누릅니다.
-1. 차단 해제하려는 사용자에 대해 세로 줄임표({{< icon name="ellipsis_v" >}})를 선택한 다음 **차단 해제**를 선택합니다.
+1. 차단을 해제할 사용자에 대해 세로 줄임표({{< icon name="ellipsis_v" >}})를 선택한 다음 **차단 해제**를 선택합니다.
 
 사용자의 상태가 활성으로 설정되고 [사용자](../subscriptions/manage_seats.md#billable-users)를 소비합니다.
 
 > [!note]
 > 사용자는 [GitLab API](../api/user_moderation.md#unblock-access-to-a-user)를 사용하여 차단을 해제할 수도 있습니다.
 
-LDAP 사용자의 경우 차단 해제 옵션을 사용할 수 없을 수 있습니다. 차단 해제 옵션을 활성화하려면 먼저 LDAP ID를 삭제해야 합니다:
+LDAP에서 차단된 사용자의 경우 차단 해제 옵션을 사용할 수 없습니다. 사용자를 LDAP과 다시 동기화하고 확인에 통과한 경우에만 차단 해제하려면 [LDAP에서 차단된 사용자 다시 동기화](#resync-a-user-blocked-by-ldap)를 참조하세요.
 
-1. 오른쪽 위 모서리에서 **Admin**을 선택합니다.
+LDAP의 설정에 관계없이 사용자의 차단을 해제하려면 LDAP 자격을 삭제합니다:
+
+1. 오른쪽 위 모서리에서 **관리자**를 선택합니다.
 1. 왼쪽 사이드바에서 **개요** > **사용자**를 선택합니다.
 1. 검색 상자에서 **State=Blocked**로 필터링하고 <kbd>Enter</kbd> 키를 누릅니다.
 1. 사용자를 선택합니다.
 1. **ID** 탭을 선택합니다.
 1. LDAP 공급자를 찾아 **삭제**를 선택합니다.
+
+### LDAP에서 차단된 사용자 다시 동기화 {#resync-a-user-blocked-by-ldap}
+
+{{< history >}}
+
+- LDAP에서 차단된 사용자 다시 동기화 기능이 GitLab 19.5에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/work_items/210576)되었습니다.
+
+{{< /history >}}
+
+전제 조건:
+
+- 인스턴스의 관리자여야 합니다.
+- LDAP은 인스턴스에 대해 구성되어야 합니다.
+
+사용자가 로그인하거나 다음 예약된 LDAP 사용자 동기화를 기다리지 않고도 LDAP에서 차단된 단일 사용자를 다시 동기화할 수 있습니다.
+
+LDAP에서 차단된 사용자를 다시 동기화하려면:
+
+1. 오른쪽 위 모서리에서 **관리자**를 선택합니다.
+1. 왼쪽 사이드바에서 **개요** > **사용자**를 선택합니다.
+1. 검색 상자에서 **State=Blocked**로 필터링하고 <kbd>Enter</kbd> 키를 누릅니다.
+1. 다시 동기화할 사용자에 대해 세로 줄임표({{< icon name="ellipsis_v" >}})를 선택한 다음 **LDAP과 동기화**를 선택합니다.
+1. 확인 대화상자에서 **LDAP과 동기화**를 선택합니다.
+
+확인에 통과하면 GitLab이 사용자의 차단을 해제합니다. 확인에 실패하면 사용자는 차단된 상태로 유지됩니다.
 
 ## 사용자 비활성화 및 재활성화 {#deactivate-and-reactivate-users}
 
@@ -252,9 +279,9 @@ GitLab은 `last_active_at` 타임스탬프를 기준으로 사용자의 최근 �
 
 사용자를 비활성화하려면:
 
-1. 오른쪽 위 모서리에서 **Admin**을 선택합니다.
+1. 오른쪽 위 모서리에서 **관리자**를 선택합니다.
 1. 왼쪽 사이드바에서 **개요** > **사용자**를 선택합니다.
-1. 비활성화하려는 사용자에 대해 세로 줄임표({{< icon name="ellipsis_v" >}}) 다음 **비활성화**를 선택합니다.
+1. 비활성화할 사용자에 대해 세로 줄임표({{< icon name="ellipsis_v" >}})를 선택한 다음 **비활성화**를 선택합니다.
 1. 대화 상자에서 **비활성화**를 선택합니다.
 
 사용자는 자신의 계정이 비활성화되었다는 이메일 알림을 받습니다. 이 이메일 이후 더 이상 알림을 받지 않습니다. 자세한 정보는 [사용자 비활성화 이메일](settings/email.md#user-deactivation-emails)을 참조하세요.
@@ -265,13 +292,6 @@ GitLab.com 구독에서 사용자를 제거하려면 [구독에서 사용자 제
 
 ### 휴면 사용자 자동 비활성화 {#automatically-deactivate-dormant-users}
 
-{{< history >}}
-
-- 사용자 정의 가능한 시간 기간이 [GitLab 15.4에 도입되었습니다](https://gitlab.com/gitlab-org/gitlab/-/issues/336747)
-- 비활동 기간의 하한이 90일로 설정됨 [GitLab 15.5에 도입됨](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/100793)
-
-{{< /history >}}
-
 관리자는 다음 중 하나에 해당하는 사용자의 자동 비활성화를 활성화할 수 있습니다:
 
 - 1주일 이상 전에 생성되었고 로그인하지 않았습니다.
@@ -279,7 +299,7 @@ GitLab.com 구독에서 사용자를 제거하려면 [구독에서 사용자 제
 
 휴면 멤버를 자동으로 비활성화하려면:
 
-1. 오른쪽 위 모서리에서 **Admin**을 선택합니다.
+1. 오른쪽 위 모서리에서 **관리자**를 선택합니다.
 1. 왼쪽 사이드바에서 **Settings** > **General**을 선택합니다.
 1. **계정과 제한** 섹션을 확장합니다.
 1. **휴면 사용자** 아래에서 **비활동 기간 후 휴면 사용자 비활성화**를 확인합니다.
@@ -304,13 +324,6 @@ GitLab.com 구독에서 사용자를 제거하려면 [구독에서 사용자 제
 
 {{< /details >}}
 
-{{< history >}}
-
-- [GitLab 16.1에서 도입되었습니다](https://gitlab.com/gitlab-org/gitlab/-/issues/352514) [플래그](feature_flags/_index.md) 이름 `delete_unconfirmed_users_setting`. 기본적으로 비활성화됨.
-- [GitLab 16.2에서 기본적으로 활성화됨](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/124982).
-
-{{< /history >}}
-
 전제 조건:
 
 - 관리자(administrator) 권한이 있어야 합니다.
@@ -333,6 +346,8 @@ GitLab.com 구독에서 사용자를 제거하려면 [구독에서 사용자 제
 
 하루에 최대 240,000명의 사용자를 삭제할 수 있습니다.
 
+이 작업은 SAML 또는 SCIM을 통해 프로비저닝된 확인되지 않은 이메일 주소를 가진 사용자도 삭제합니다.
+
 ### 사용자 재활성화 {#reactivate-a-user}
 
 {{< history >}}
@@ -343,25 +358,23 @@ GitLab.com 구독에서 사용자를 제거하려면 [구독에서 사용자 제
 
 사용자를 재활성화하려면:
 
-1. 오른쪽 위 모서리에서 **Admin**을 선택합니다.
+1. 오른쪽 위 모서리에서 **관리자**를 선택합니다.
 1. 왼쪽 사이드바에서 **개요** > **사용자**를 선택합니다.
 1. 검색 상자에서 **State=Deactivated**로 필터링하고 <kbd>Enter</kbd> 키를 누릅니다.
-1. 재활성화하려는 사용자에 대해 세로 줄임표({{< icon name="ellipsis_v" >}}) 다음 **활성화**를 선택합니다.
+1. 다시 활성화할 사용자에 대해 세로 줄임표({{< icon name="ellipsis_v" >}})를 선택한 다음 **활성화**를 선택합니다.
 
 사용자의 상태가 활성으로 설정되고 [사용자](../subscriptions/manage_seats.md#billable-users)를 소비합니다.
 
 > [!note]
 > 비활성화된 사용자는 UI를 통해 다시 로그인하여 자신의 계정을 재활성화할 수도 있습니다. 사용자는 [GitLab API](../api/user_moderation.md#reactivate-a-user)를 사용하여 재활성화할 수도 있습니다.
 >
-> [제한된 액세스](settings/sign_up_restrictions.md#restricted-access)가 활성화되어 있고 사용 가능한 라이선스 좌석이 없을 때, 다시 로그인하려는 휴면 사용자는 재활성화되지 않고 승인 대기중으로 설정됩니다.
+> 제한된 액세스가 활성 상태이고 사용 가능한 라이센스 사용자가 없으면 다시 로그인하려는 휴면 사용자는 재활성화되지 않고 승인 대기 상태로 설정됩니다.
 
 ## 사용자 계정정지 및 계정정지 해제 {#ban-and-unban-users}
 
 {{< history >}}
 
-- 계정정지된 사용자의 머지 리퀘스트 숨김 기능이 [GitLab 15.8에 도입되었습니다](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/107836) [플래그](feature_flags/_index.md) 이름 `hide_merge_requests_from_banned_users`. 기본적으로 비활성화됨.
-- 계정정지된 사용자의 댓글 숨김 기능이 [GitLab 15.11에 도입되었습니다](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/112973) [플래그](feature_flags/_index.md) 이름 `hidden_notes`. 기본적으로 비활성화됨.
-- 계정정지된 사용자의 프로젝트 숨김 기능이 [GitLab 16.2에 도입되었습니다](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/121488) [플래그](feature_flags/_index.md) 이름 `hide_projects_of_banned_users`. 기본적으로 비활성화됨.
+- 차단된 사용자의 머지 리퀘스트를 숨기는 기능이 GitLab 15.8에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/107836)되었으며 [기능 플래그](feature_flags/_index.md) `hide_merge_requests_from_banned_users`로 명명되었습니다. 기본적으로 비활성화됨.
 - 계정정지된 사용자의 머지 리퀘스트 숨김 기능이 [GitLab 18.0에서 일반적으로 사용 가능](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/188770)합니다. 기능 플래그 `hide_merge_requests_from_banned_users` 제거됨.
 
 {{< /history >}}
@@ -381,9 +394,9 @@ GitLab 관리자는 사용자를 계정정지하고 계정정지를 해제할 �
 
 사용자를 계정정지하려면:
 
-1. 오른쪽 위 모서리에서 **Admin**을 선택합니다.
+1. 오른쪽 위 모서리에서 **관리자**를 선택합니다.
 1. 왼쪽 사이드바에서 **개요** > **사용자**를 선택합니다.
-1. 계정정지하려는 멤버 옆에서 세로 줄임표({{< icon name="ellipsis_v" >}})를 선택합니다.
+1. 차단할 멤버 옆에서 세로 줄임표({{< icon name="ellipsis_v" >}})를 선택합니다.
 1. 드롭다운 목록에서 **멤버 계정정지**를 선택합니다.
 
 ### 사용자 계정정지 해제 {#unban-a-user}
@@ -396,10 +409,10 @@ GitLab 관리자는 사용자를 계정정지하고 계정정지를 해제할 �
 
 사용자 계정정지를 해제하려면:
 
-1. 오른쪽 위 모서리에서 **Admin**을 선택합니다.
+1. 오른쪽 위 모서리에서 **관리자**를 선택합니다.
 1. 왼쪽 사이드바에서 **개요** > **사용자**를 선택합니다.
 1. 검색 상자에서 **State=Banned**로 필터링하고 <kbd>Enter</kbd> 키를 누릅니다.
-1. 계정정지하려는 멤버 옆에서 세로 줄임표({{< icon name="ellipsis_v" >}})를 선택합니다.
+1. 차단할 멤버 옆에서 세로 줄임표({{< icon name="ellipsis_v" >}})를 선택합니다.
 1. 드롭다운 목록에서 **Unban member**를 선택합니다.
 
 사용자의 상태가 활성으로 설정되고 [사용자](../subscriptions/manage_seats.md#billable-users)를 소비합니다.
@@ -408,9 +421,9 @@ GitLab 관리자는 사용자를 계정정지하고 계정정지를 해제할 �
 
 사용자를 삭제하려면:
 
-1. 오른쪽 위 모서리에서 **Admin**을 선택합니다.
+1. 오른쪽 위 모서리에서 **관리자**를 선택합니다.
 1. 왼쪽 사이드바에서 **개요** > **사용자**를 선택합니다.
-1. 삭제하려는 사용자에 대해 세로 줄임표({{< icon name="ellipsis_v" >}})를 선택한 다음 **사용자 삭제**를 선택합니다.
+1. 삭제할 사용자에 대해 세로 줄임표({{< icon name="ellipsis_v" >}})를 선택한 다음 **사용자 삭제**를 선택합니다.
 1. 사용자 이름을 입력합니다.
 1. 다음 중 하나를 선택합니다:
    - **사용자 삭제**는 사용자만 삭제합니다.
@@ -423,7 +436,6 @@ GitLab 관리자는 사용자를 계정정지하고 계정정지를 해제할 �
 
 {{< history >}}
 
-- [GitLab 16.5에서 도입되었습니다](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/132402).
 - 사용자를 상태별로 필터링하는 기능이 [GitLab 17.0에 도입되었습니다](https://gitlab.com/gitlab-org/gitlab/-/issues/238183).
 
 {{< /history >}}
@@ -434,7 +446,7 @@ GitLab 관리자는 사용자를 계정정지하고 계정정지를 해제할 �
 
 사용자를 신뢰하려면:
 
-1. 오른쪽 위 모서리에서 **Admin**을 선택합니다.
+1. 오른쪽 위 모서리에서 **관리자**를 선택합니다.
 1. 왼쪽 사이드바에서 **개요** > **사용자**를 선택합니다.
 1. 사용자를 선택합니다.
 1. **사용자 관리** 드롭다운 목록에서 **신뢰할 수 있는 사용자**를 선택합니다.
@@ -444,7 +456,7 @@ GitLab 관리자는 사용자를 계정정지하고 계정정지를 해제할 �
 
 사용자를 신뢰하지 않으려면:
 
-1. 오른쪽 위 모서리에서 **Admin**을 선택합니다.
+1. 오른쪽 위 모서리에서 **관리자**를 선택합니다.
 1. 왼쪽 사이드바에서 **개요** > **사용자**를 선택합니다.
 1. 검색 상자에서 **State=Trusted**로 필터링하고 <kbd>Enter</kbd> 키를 누릅니다.
 1. 사용자를 선택합니다.

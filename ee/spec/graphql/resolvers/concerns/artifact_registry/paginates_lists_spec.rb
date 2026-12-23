@@ -13,8 +13,8 @@ RSpec.describe ArtifactRegistry::PaginatesLists, feature_category: :artifact_reg
         artifact_registry_pagination(**args)
       end
 
-      def connection(page)
-        artifact_registry_connection(page)
+      def connection(page, **args)
+        artifact_registry_connection(page, **args)
       end
     end
   end
@@ -70,6 +70,52 @@ RSpec.describe ArtifactRegistry::PaginatesLists, feature_category: :artifact_reg
 
       expect(connection.has_next_page).to be(false)
       expect(connection.has_previous_page).to be(false)
+    end
+
+    it 'uses an explicit nodes override for the elements while keeping the page cursors',
+      :aggregate_failures do
+      wrapped = [instance_double(ArtifactRegistry::Repository), instance_double(ArtifactRegistry::Repository)]
+      page = ArtifactRegistry::Page.new(nodes: repositories, next_cursor: 'NEXT', prev_cursor: 'PREV')
+
+      connection = adapter.connection(page, nodes: wrapped)
+
+      expect(connection.to_a).to eq(wrapped)
+      expect(connection.start_cursor).to eq('PREV')
+      expect(connection.end_cursor).to eq('NEXT')
+    end
+
+    it 'builds a plain array without a permissions reader when not asked for permissions', :aggregate_failures do
+      connection = adapter.connection(ArtifactRegistry::Page.new(nodes: repositories))
+
+      expect(connection).to be_an_instance_of(Gitlab::Graphql::ExternallyPaginatedArray)
+      expect(connection).not_to respond_to(:permissions)
+    end
+
+    context 'when asked for the permissions of the page' do
+      let(:permissions) do
+        ArtifactRegistry::Permissions::Verdicts.new(
+          { 'read_repository' => true }, scope: :namespace, read: :repositories, slug: 'resolved-handle'
+        )
+      end
+
+      it 'builds a repositories page carrying them alongside the cursors', :aggregate_failures do
+        page = ArtifactRegistry::Page.new(nodes: repositories, next_cursor: 'NEXT', permissions: permissions)
+
+        connection = adapter.connection(page, with_permissions: true)
+
+        expect(connection).to be_a(Gitlab::Graphql::ArtifactRegistry::RepositoriesPage)
+        expect(connection.permissions).to be(permissions)
+        expect(connection.to_a).to eq(repositories)
+        expect(connection.end_cursor).to eq('NEXT')
+        expect(connection.has_next_page).to be(true)
+      end
+
+      it 'keeps a nil the page carries, so the block can report the read that did not ask' do
+        connection = adapter.connection(ArtifactRegistry::Page.new(nodes: repositories), with_permissions: true)
+
+        expect(connection).to be_a(Gitlab::Graphql::ArtifactRegistry::RepositoriesPage)
+        expect(connection.permissions).to be_nil
+      end
     end
   end
 end

@@ -40,10 +40,18 @@ module EE
         return format(s_('Geo|The database is currently %{db_lag} behind the primary site.'), db_lag: time_ago_in_words(db_lag.seconds.ago)).html_safe
       end
 
-      if unprocessed_too_old?
-        minutes_behind = time_ago_in_words(next_unprocessed_event.created_at)
-        format(s_('Geo|The site is currently %{minutes_behind} behind the primary site.'), minutes_behind: minutes_behind).html_safe
-      end
+      return unless unprocessed_too_old?
+
+      minutes_behind = time_ago_in_words(next_unprocessed_event.created_at)
+      format(s_('Geo|The site is currently %{minutes_behind} behind the primary site.'), minutes_behind: minutes_behind).html_safe
+    end
+
+    def show_geo_misconfigured_banner?
+      current_user&.can_admin_all_resources? && ::Gitlab::Geo.current_node_misconfigured?
+    end
+
+    def geo_configured_node_name
+      ::GeoNode.current_node_name
     end
 
     def render_ce(partial, locals = {})
@@ -65,8 +73,10 @@ module EE
 
     def ce_lookup_context
       @ce_lookup_context ||= begin
+        ee_path_regex = %r{\A#{Regexp.escape(Rails.root.to_s)}/(?:domains/[^/]+/)?ee/}
+
         ce_view_paths = lookup_context.view_paths.paths.reject do |resolver|
-          resolver.to_path.start_with?("#{Rails.root}/ee")
+          resolver.to_path.match?(ee_path_regex)
         end
 
         ActionView::LookupContext.new(ce_view_paths)
@@ -114,6 +124,9 @@ module EE
     def page_class
       class_names = super
       class_names << 'with-bloom' if show_ai_bloom?
+      # Reserve the AI navigation rail width server-side to avoid a layout
+      # shift when the Vue-rendered panel mounts.
+      class_names << 'page-with-ai-panel' if show_ai_panel?
       class_names
     end
 
@@ -122,8 +135,16 @@ module EE
     # Gates the bloom background so it only renders on pages that surface
     # AI features.
     def show_ai_bloom?
-      return false unless ::Feature.enabled?(:aura_tinted_themes, current_user)
+      ai_panel_renders?
+    end
+    strong_memoize_attr :show_ai_bloom?
 
+    def show_ai_panel?
+      ai_panel_renders?
+    end
+    strong_memoize_attr :show_ai_panel?
+
+    def ai_panel_renders?
       ::DuoChatPanel::Component.new(
         user: current_user,
         project: @project,
@@ -131,11 +152,9 @@ module EE
         controller_name: controller_name
       ).render?
     end
-    strong_memoize_attr :show_ai_bloom?
+    strong_memoize_attr :ai_panel_renders?
 
     def db_lag
-      return unless ::Gitlab::Geo::HealthCheck.new.replication_enabled?
-
       @db_lag ||= Rails.cache.fetch('geo:db_lag', expires_in: 20.seconds) do
         ::Gitlab::Geo::HealthCheck.new.db_replication_lag_seconds
       end

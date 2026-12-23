@@ -14,7 +14,7 @@ import { GROUP_APPROVAL_SETTINGS_LABELS_I18N } from 'ee/approvals/constants';
 import { mergeRequestApprovalSettingsMappers } from 'ee/approvals/mappers';
 import { createStoreOptions } from 'ee/approvals/stores';
 import approvalSettingsModule from 'ee/approvals/stores/modules/approval_settings';
-import groupSecurityPoliciesQuery from 'ee/security_orchestration/graphql/queries/group_security_policies.query.graphql';
+import namespaceSecurityPoliciesQuery from 'ee/security_orchestration/graphql/queries/security_policies.query.graphql';
 import { extendedWrapper } from 'helpers/vue_test_utils_helper';
 import SettingsBlock from '~/vue_shared/components/settings/settings_block.vue';
 
@@ -52,7 +52,7 @@ describe('EE Approvals Group Settings App', () => {
 
   const createMockApolloProvider = () => {
     return createMockApollo([
-      [groupSecurityPoliciesQuery, jest.fn().mockResolvedValue(mockSecurityPoliciesResponse)],
+      [namespaceSecurityPoliciesQuery, jest.fn().mockResolvedValue(mockSecurityPoliciesResponse)],
     ]);
   };
 
@@ -106,7 +106,7 @@ describe('EE Approvals Group Settings App', () => {
 
   it.each`
     findComponent          | text                      | href
-    ${findDescriptionLink} | ${'separation of duties'} | ${'/help/user/compliance/compliance_center/compliance_violations_report#separation-of-duties'}
+    ${findDescriptionLink} | ${'separation of duties'} | ${'/help/user/project/merge_requests/approvals/settings'}
     ${findLearnMoreLink}   | ${'Learn more'}           | ${'/help/user/project/merge_requests/approvals/_index.md'}
   `('has the correct link for $text', ({ findComponent, text, href }) => {
     createWrapper();

@@ -34,24 +34,32 @@ describe('ActionsCell', () => {
   });
 
   describe('profile actions', () => {
-    it('when no profile is applied, renders "Enable profile-based scanning" action that emits apply-profile', () => {
-      createComponent({ hasProfile: false });
+    describe('when no profile is applied', () => {
+      beforeEach(() => {
+        createComponent({ hasProfile: false });
+      });
 
-      expect(findProfileActionItem().props('item').text).toBe('Enable profile-based scanning');
+      it('renders "Enable profile-based scanning" action that emits apply-profile', () => {
+        expect(findProfileActionItem().props('item').text).toBe('Enable profile-based scanning');
 
-      findProfileActionItem().props('item').action();
+        findProfileActionItem().props('item').action();
 
-      expect(wrapper.emitted('apply-profile')).toStrictEqual([[]]);
+        expect(wrapper.emitted('apply-profile')).toStrictEqual([[]]);
+      });
     });
 
-    it('when a profile is applied, renders "Disable profile-based scanning" action that emits disable-profile', () => {
-      createComponent({ hasProfile: true });
+    describe('when a profile is applied', () => {
+      beforeEach(() => {
+        createComponent({ hasProfile: true });
+      });
 
-      expect(findProfileActionItem().props('item').text).toBe('Disable profile-based scanning');
+      it('renders "Disable profile-based scanning" action that emits disable-profile', () => {
+        expect(findProfileActionItem().props('item').text).toBe('Disable profile-based scanning');
 
-      findProfileActionItem().props('item').action();
+        findProfileActionItem().props('item').action();
 
-      expect(wrapper.emitted('disable-profile')).toStrictEqual([[]]);
+        expect(wrapper.emitted('disable-profile')).toStrictEqual([[]]);
+      });
     });
   });
 
@@ -67,31 +75,51 @@ describe('ActionsCell', () => {
   });
 
   describe('troubleshoot failure action', () => {
-    it.each(['active', 'stale', 'unconfigured', 'pending', undefined])(
-      'does not render when item.scanStatus.rawStatus is %s',
+    describe.each(['active', 'stale', 'unconfigured', 'pending', undefined])(
+      'when item.scanStatus.rawStatus is %s',
       (rawStatus) => {
-        createComponent({ item: itemWithStatus(rawStatus) }, mountExtended);
-        expect(findTroubleshootItem().exists()).toBe(false);
+        beforeEach(() => {
+          createComponent({ item: itemWithStatus(rawStatus) }, mountExtended);
+        });
+
+        it('does not render', () => {
+          expect(findTroubleshootItem().exists()).toBe(false);
+        });
       },
     );
 
-    it.each(['failed', 'warning'])('renders when item.scanStatus.rawStatus is %s', (rawStatus) => {
-      createComponent({ item: itemWithStatus(rawStatus) }, mountExtended);
-      expect(findTroubleshootItem().exists()).toBe(true);
-      expect(findTroubleshootItem().text()).toContain('Troubleshoot failure');
+    describe.each(['failed', 'warning'])('when item.scanStatus.rawStatus is %s', (rawStatus) => {
+      beforeEach(() => {
+        createComponent({ item: itemWithStatus(rawStatus) }, mountExtended);
+      });
+
+      it('renders', () => {
+        expect(findTroubleshootItem().exists()).toBe(true);
+        expect(findTroubleshootItem().text()).toContain('Troubleshoot failure');
+      });
     });
 
-    it('emits troubleshoot-failure when activated', () => {
-      createComponent({ item: itemWithStatus('failed') }, mountExtended);
-      findTroubleshootItem().findComponent(GlDisclosureDropdownItem).vm.$emit('action');
-      expect(wrapper.emitted('troubleshoot-failure')).toStrictEqual([[]]);
+    describe('when activated', () => {
+      beforeEach(() => {
+        createComponent({ item: itemWithStatus('failed') }, mountExtended);
+      });
+
+      it('emits troubleshoot-failure', () => {
+        findTroubleshootItem().findComponent(GlDisclosureDropdownItem).vm.$emit('action');
+        expect(wrapper.emitted('troubleshoot-failure')).toStrictEqual([[]]);
+      });
     });
 
-    it.each(['failed', 'warning'])(
-      'does not render for %s status when buildId is missing (analyzer-only row)',
+    describe.each(['failed', 'warning'])(
+      'when the status is %s and buildId is missing (analyzer-only row)',
       (rawStatus) => {
-        createComponent({ item: itemWithStatus(rawStatus, null) }, mountExtended);
-        expect(findTroubleshootItem().exists()).toBe(false);
+        beforeEach(() => {
+          createComponent({ item: itemWithStatus(rawStatus, null) }, mountExtended);
+        });
+
+        it('does not render', () => {
+          expect(findTroubleshootItem().exists()).toBe(false);
+        });
       },
     );
   });

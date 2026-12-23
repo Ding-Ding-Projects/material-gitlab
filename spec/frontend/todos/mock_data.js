@@ -8,11 +8,12 @@ export const MR_REVIEW_REQUEST_TODO = {
   targetType: 'MERGEREQUEST',
   targetUrl: 'http://gdk.test:3000/gitlab-org/gitlab-test/-/merge_requests/8',
   transferFailedRetryUrl: null,
+  transferFailureReason: null,
   memberAccessType: 'mergerequest',
   author: {
     id: 'gid://gitlab/User/1',
     name: 'Administrator',
-    webUrl: 'http://gdk.test:3000/root',
+    webPath: '/root',
     avatarUrl: '/uploads/-/system/user/avatar/1/avatar.png',
     __typename: 'UserCore',
   },
@@ -43,11 +44,12 @@ export const MR_BUILD_FAILED_TODO = {
   targetType: 'MERGEREQUEST',
   targetUrl: 'http://gdk.test:3000/flightjs/Flight/-/merge_requests/17/pipelines',
   transferFailedRetryUrl: null,
+  transferFailureReason: null,
   memberAccessType: 'mergerequest',
   author: {
     id: 'gid://gitlab/User/1',
     name: 'Administrator',
-    webUrl: 'http://gdk.test:3000/root',
+    webPath: '/root',
     avatarUrl: '/uploads/-/system/user/avatar/1/avatar.png',
     __typename: 'UserCore',
   },
@@ -78,11 +80,12 @@ export const DESIGN_TODO = {
   targetUrl:
     'http://gdk.test:3000/flightjs/Flight/-/issues/35/designs/Screenshot_2024-11-22_at_16.11.25.png#note_1760',
   transferFailedRetryUrl: null,
+  transferFailureReason: null,
   memberAccessType: 'designmanagement::design',
   author: {
     id: 'gid://gitlab/User/1',
     name: 'Administrator',
-    webUrl: 'http://gdk.test:3000/root',
+    webPath: '/root',
     avatarUrl: '/uploads/-/system/user/avatar/1/avatar.png',
     __typename: 'UserCore',
   },
@@ -90,6 +93,7 @@ export const DESIGN_TODO = {
     id: 'gid://gitlab/DiffNote/1760',
     bodyFirstLineHtml:
       '<p><a href="/root" data-reference-type="user" data-user="1" class="gfm gfm-project_member js-user-link current-user" title="Administrator">@root</a> What is this?</p>',
+    systemNoteMetadata: null,
     __typename: 'Note',
   },
   group: null,
@@ -276,39 +280,3 @@ export const todosAuthorsResponse = [
     path: '/delorse',
   },
 ];
-
-export const todosMarkAllAsDoneResponse = {
-  data: {
-    markAllAsDone: {
-      todos: todosResponse.data.currentUser.todos.nodes,
-      errors: [],
-    },
-  },
-};
-
-export const todosMarkAllAsDoneErrorResponse = {
-  data: {
-    markAllAsDone: {
-      todos: null,
-      errors: ['Boom'],
-    },
-  },
-};
-
-export const todosUndoMarkAllAsDoneResponse = {
-  data: {
-    undoMarkAllAsDone: {
-      todos: todosResponse.data.currentUser.todos.nodes,
-      errors: [],
-    },
-  },
-};
-
-export const todosUndoMarkAllAsDoneErrorResponse = {
-  data: {
-    undoMarkAllAsDone: {
-      todos: null,
-      errors: ['Boom'],
-    },
-  },
-};

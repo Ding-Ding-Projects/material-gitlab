@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Update Google Cloud logging configuration', feature_category: :audit_events do
+RSpec.describe 'Update Google Cloud logging configuration', :clean_gitlab_redis_rate_limiting, feature_category: :audit_events do
   include GraphqlHelpers
 
   let_it_be_with_reload(:config) { create(:google_cloud_logging_configuration) }
@@ -45,10 +45,15 @@ RSpec.describe 'Update Google Cloud logging configuration', feature_category: :a
     end
 
     context 'when current user is a group owner' do
-      before do
+      before_all do
         group.add_owner(owner)
+      end
+
+      before do
         allow(Gitlab::Audit::Auditor).to receive(:audit)
       end
+
+      it_behaves_like 'a rate limited audit streaming destination mutation', model: AuditEvents::GoogleCloudLoggingConfiguration
 
       it_behaves_like 'entity owner updating google cloud logging configuration' do
         let(:audit_scope) { group }
@@ -61,10 +66,8 @@ RSpec.describe 'Update Google Cloud logging configuration', feature_category: :a
             allow(mutation).to receive(:authorized_find!).with(config_gid).and_return(config)
           end
 
-          allow(config).to receive(:update).and_return(false)
-
           errors = ActiveModel::Errors.new(config).tap { |e| e.add(:base, 'error message') }
-          allow(config).to receive(:errors).and_return(errors)
+          allow(config).to receive_messages(update: false, errors: errors)
         end
 
         it 'does not update the configuration and returns the error' do
@@ -107,7 +110,7 @@ RSpec.describe 'Update Google Cloud logging configuration', feature_category: :a
     end
 
     context 'when current user is a group maintainer' do
-      before do
+      before_all do
         group.add_maintainer(owner)
       end
 
@@ -116,7 +119,7 @@ RSpec.describe 'Update Google Cloud logging configuration', feature_category: :a
     end
 
     context 'when current user is a group developer' do
-      before do
+      before_all do
         group.add_developer(owner)
       end
 
@@ -125,7 +128,7 @@ RSpec.describe 'Update Google Cloud logging configuration', feature_category: :a
     end
 
     context 'when current user is a group guest' do
-      before do
+      before_all do
         group.add_guest(owner)
       end
 

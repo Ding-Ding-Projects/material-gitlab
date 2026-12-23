@@ -6,7 +6,7 @@ module MergeRequestHelpers
   end
 
   def first_merge_request
-    page.all('ul.issuable-list > li').first.text
+    page.first('ul.issuable-list > li').text
   end
 
   def last_merge_request
@@ -18,7 +18,7 @@ module MergeRequestHelpers
 
     expect(page).to have_issuable_counts(open: open_count, closed: closed_count, all: all_count)
     page.within '.issuable-list' do
-      expect(page).to have_selector('.merge-request', count: open_count)
+      expect(page).to have_css('.merge-request', count: open_count)
     end
   end
 end

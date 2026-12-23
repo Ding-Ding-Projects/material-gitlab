@@ -3,7 +3,9 @@
 require 'spec_helper'
 
 RSpec.describe ::AppSec::Fuzzing::API::CiConfigurationCreateService do
-  let(:service) { described_class.new(container: double(Project), current_user: double(User), params: params) }
+  let(:service) do
+    described_class.new(container: instance_double(Project), current_user: instance_double(User), params: params)
+  end
 
   describe '#create' do
     subject { service.create[:yaml] } # rubocop: disable Rails/SaveBang

@@ -6,7 +6,7 @@ RSpec.describe Projects::BatchOpenIssuesCountService, feature_category: :groups_
   let!(:project_1) { create(:project) }
   let!(:project_2) { create(:project) }
 
-  let(:subject) { described_class.new([project_1, project_2]) }
+  subject(:service) { described_class.new([project_1, project_2]) }
 
   describe '#refresh_cache_and_retrieve_data', :use_clean_rails_memory_store_caching do
     before do
@@ -19,25 +19,25 @@ RSpec.describe Projects::BatchOpenIssuesCountService, feature_category: :groups_
 
     context 'when cache is clean' do
       it 'refreshes cache keys correctly' do
-        subject.refresh_cache_and_retrieve_data
+        service.refresh_cache_and_retrieve_data
 
         # It does not update total issues cache
-        expect(Rails.cache.read(get_cache_key(subject, project_1))).to be_nil
-        expect(Rails.cache.read(get_cache_key(subject, project_2))).to be_nil
+        expect(Rails.cache.read(get_cache_key(service, project_1))).to be_nil
+        expect(Rails.cache.read(get_cache_key(service, project_2))).to be_nil
 
-        expect(Rails.cache.read(get_cache_key(subject, project_1, true))).to eq(1)
-        expect(Rails.cache.read(get_cache_key(subject, project_1, true))).to eq(1)
+        expect(Rails.cache.read(get_cache_key(service, project_1, true))).to eq(1)
+        expect(Rails.cache.read(get_cache_key(service, project_2, true))).to eq(1)
       end
     end
   end
 
-  def get_cache_key(subject, project, public_key = false)
-    service = subject.count_service.new(project)
+  def get_cache_key(batch_service, project, public_key = false)
+    count_service = batch_service.count_service.new(project)
 
     if public_key
-      service.cache_key(service.class::PUBLIC_COUNT_KEY)
+      count_service.cache_key(count_service.class::PUBLIC_COUNT_KEY)
     else
-      service.cache_key(service.class::TOTAL_COUNT_KEY)
+      count_service.cache_key(count_service.class::TOTAL_COUNT_KEY)
     end
   end
 end

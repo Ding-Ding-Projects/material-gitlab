@@ -45,6 +45,16 @@ RSpec.describe Ai::Catalog::DeleteServiceAccountMembersFromHierarchyWorker, feat
     it 'is idempotent' do
       expect(described_class.idempotent?).to be(true)
     end
+
+    it 'has a concurrency limit' do
+      expect(described_class.get_concurrency_limit).to eq(20)
+    end
+
+    it 'defers on the health of the tables it writes to' do
+      expect(described_class.database_health_check_attrs).to include(
+        gitlab_schema: :gitlab_main, tables: %i[members project_authorizations]
+      )
+    end
   end
 
   describe '#perform' do
@@ -100,12 +110,31 @@ RSpec.describe Ai::Catalog::DeleteServiceAccountMembersFromHierarchyWorker, feat
       end
     end
 
-    context 'when triggering_user does not exist' do
+    shared_examples 'removes memberships as the system' do
       subject(:perform) do
-        described_class.new.perform(non_existing_record_id, service_account.id, group.id)
+        described_class.new.perform(triggering_user_id, service_account.id, group.id, { 'skip_authorization' => true })
       end
 
-      it_behaves_like 'does not remove memberships or call destroy service'
+      it 'removes the project memberships without a current user', :aggregate_failures do
+        expect(Members::DestroyService).to receive(:new)
+          .with(an_instance_of(ProjectMember), hash_including(current_user: nil)).twice.and_call_original
+
+        expect { perform }
+          .to change { project.members.with_user(service_account).count }.from(1).to(0)
+          .and change { subgroup_project.members.with_user(service_account).count }.from(1).to(0)
+      end
+    end
+
+    context 'when triggering_user_id is nil' do
+      let(:triggering_user_id) { nil }
+
+      it_behaves_like 'removes memberships as the system'
+    end
+
+    context 'when triggering_user does not exist' do
+      let(:triggering_user_id) { non_existing_record_id }
+
+      it_behaves_like 'removes memberships as the system'
     end
 
     context 'when service account does not exist' do
@@ -122,6 +151,30 @@ RSpec.describe Ai::Catalog::DeleteServiceAccountMembersFromHierarchyWorker, feat
       end
 
       it_behaves_like 'does not remove memberships or call destroy service'
+    end
+
+    context 'when a group consumer reuses the service account' do
+      let_it_be(:flow) { create(:ai_catalog_item, :flow) }
+
+      let_it_be(:group_flow_consumer) do
+        create(:ai_catalog_item_consumer, item: flow, service_account: service_account, group: group)
+      end
+
+      let_it_be(:project_flow_consumer) do
+        create(
+          :ai_catalog_item_consumer,
+          item: flow,
+          service_account: nil,
+          parent_item_consumer: group_flow_consumer,
+          project: subgroup_project
+        )
+      end
+
+      it 'removes the membership of a project with no consumer and keeps the one still needed' do
+        expect { perform }
+          .to change { project.members.with_user(service_account).count }.from(1).to(0)
+          .and not_change { subgroup_project.members.with_user(service_account).count }
+      end
     end
 
     context 'when service account has no memberships in the hierarchy' do
@@ -190,7 +243,8 @@ RSpec.describe Ai::Catalog::DeleteServiceAccountMembersFromHierarchyWorker, feat
       end
 
       it 'tracks and reports the error' do
-        error = described_class::MemberDeletionError.new("Could not delete member: Deletion failed")
+        error = Ai::Catalog::ServiceAccountProjectMemberRemoveService::MemberDeletionError
+          .new("Could not delete member: Deletion failed")
         expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception).with(
           error, { project_id: project.id, service_account_id: service_account.id }
         )
@@ -223,6 +277,26 @@ RSpec.describe Ai::Catalog::DeleteServiceAccountMembersFromHierarchyWorker, feat
       end
     end
 
+    context 'when an inheritance consumer on the group holds the service account' do
+      before_all do
+        create(:ai_catalog_item_consumer, :inheritance, group: group, service_account: service_account)
+      end
+
+      it_behaves_like 'does not remove memberships or call destroy service'
+    end
+
+    context 'when given a subgroup' do
+      subject(:perform) do
+        described_class.new.perform(triggering_user.id, service_account.id, subgroup.id)
+      end
+
+      it 'only removes project memberships under that subgroup' do
+        expect { perform }
+          .to change { subgroup_project.members.with_user(service_account).count }.from(1).to(0)
+          .and not_change { project.members.with_user(service_account).count }
+      end
+    end
+
     context 'with string keys in members_destroy_service_options' do
       let(:members_destroy_service_options) { { 'unassign_issuables' => true } }
 
@@ -243,8 +317,8 @@ RSpec.describe Ai::Catalog::DeleteServiceAccountMembersFromHierarchyWorker, feat
       let(:subgroup_project_member) { ProjectMember.find_by(project: subgroup_project, user: service_account) }
 
       before do
-        allow(::ProjectMember).to receive_message_chain(:in_hierarchy, :with_user, :find_each) do |&block|
-          block.call(project_member)
+        allow(ProjectMember).to receive_message_chain(:in_projects, :with_user, :preload, :find_in_batches) do |&block|
+          block.call(ProjectMember.id_in(project_member.id).to_a)
 
           group_flow_consumer =
             create(:ai_catalog_item_consumer, item: flow, service_account: service_account, group: group)
@@ -257,7 +331,7 @@ RSpec.describe Ai::Catalog::DeleteServiceAccountMembersFromHierarchyWorker, feat
             project: subgroup_project
           )
 
-          block.call(subgroup_project_member)
+          block.call(ProjectMember.id_in(subgroup_project_member.id).to_a)
         end
       end
 

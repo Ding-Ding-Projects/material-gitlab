@@ -5,6 +5,10 @@ module EE
     extend ActiveSupport::Concern
     extend ::Gitlab::Utils::Override
 
+    # Run after the role checks: these conditions call CustomersDot, and with a
+    # lower score DeclarativePolicy evaluates them even for non-members.
+    SECRETS_MANAGER_ENTITLEMENT_SCORE = 64
+
     prepended do
       include ReadonlyAbilities
       include ::Gitlab::Utils::StrongMemoize
@@ -18,6 +22,14 @@ module EE
       desc "User is a security policy bot on the project"
       condition(:security_policy_bot) { user&.security_policy_bot? && team_member? }
 
+      desc "User is a security policy bot accessing via job token (cross-project)"
+      condition(:security_policy_bot_via_job_token) do
+        user&.security_policy_bot? &&
+          user.from_ci_job_token? &&
+          project.ci_inbound_job_token_scope_enabled? &&
+          project_allowed_for_job_token_by_scope?
+      end
+
       desc "User is the dependency management service account on the project"
       condition(:dependency_management_service_account) do
         user.is_a?(User) &&
@@ -28,6 +40,8 @@ module EE
 
       with_scope :subject
       condition(:repository_mirrors_enabled) { @subject.feature_available?(:repository_mirrors) }
+
+      condition(:pull_mirror_available, scope: :subject) { @subject.pull_mirror_available? }
 
       with_scope :subject
       condition(:iterations_available) { @subject.group&.licensed_feature_available?(:iterations) }
@@ -56,15 +70,7 @@ module EE
 
       with_scope :subject
       condition(:project_epics_available) do
-        @subject.project_epics_enabled? && @subject.licensed_feature_available?(:epics)
-      end
-
-      with_scope :global
-      condition(:is_development) { Rails.env.development? }
-
-      with_scope :global
-      condition(:ai_available) do
-        ::Feature.enabled?(:ai_global_switch, type: :ops)
+        ::WorkItems::ProjectEpics.enabled_for?(@subject) && @subject.licensed_feature_available?(:epics)
       end
 
       with_scope :subject
@@ -127,8 +133,14 @@ module EE
       end
 
       condition(:security_orchestration_policies_enabled, scope: :subject) do
-        @subject.feature_available?(:security_orchestration_policies)
+        ::Security::PolicyAvailability.any_available?(@subject)
       end
+
+      condition(:policy_store_experiment_active, scope: :subject) do
+        @subject.policy_store_experiment_active?
+      end
+
+      rule { ~policy_store_experiment_active }.prevent :read_govern_policy
 
       condition(:security_dashboard_enabled, scope: :subject) do
         @subject.feature_available?(:security_dashboard)
@@ -143,15 +155,12 @@ module EE
         @subject.licensed_feature_available?(:security_scan_profiles)
       end
 
-      condition(:sec_ai_workflow_settings_permission_available, scope: :subject) do
-        ::Feature.enabled?(:update_sast_vr_setting_permission, @subject) ||
-          ::Feature.enabled?(:update_false_positive_detection_setting_permission, @subject)
-      end
-
-      rule { ~sec_ai_workflow_settings_permission_available }.prevent :update_sec_ai_workflow_settings
-
       condition(:security_attributes_available, scope: :subject) do
         @subject.licensed_feature_available?(:security_attributes)
+      end
+
+      condition(:security_inventory_available, scope: :subject) do
+        @subject.licensed_feature_available?(:security_inventory)
       end
 
       condition(:coverage_fuzzing_enabled, scope: :subject) do
@@ -278,12 +287,15 @@ module EE
         @subject.group&.saml_group_sync_available?
       end
 
-      condition(:saml_group_links_exists, scope: :subject) do
-        @subject.group&.root_ancestor&.saml_group_links_exists?
-      end
-
-      rule { memberships_locked_to_saml & saml_group_sync_available & saml_group_links_exists & ~admin }.policy do
+      rule { memberships_locked_to_saml & saml_group_sync_available & ~admin }.policy do
         prevent :admin_project_member
+        prevent :create_project_member
+        prevent :update_project_member
+        prevent :delete_project_member
+        prevent :read_project_member_invite
+        prevent :read_member_access_request
+        prevent :read_member_approval
+        prevent :admin_member_access_request
       end
 
       condition(:custom_roles_allowed, scope: :subject) do
@@ -303,16 +315,11 @@ module EE
         end
       end
 
-      MemberRole.all_customizable_admin_permission_keys.each do |ability|
+      ::Gitlab::CustomRoles::Definition.admin.each_key do |ability|
         desc "Admin custom role that enables #{ability.to_s.tr('_', ' ')}"
         condition(:"admin_custom_role_enables_#{ability}", scope: :user) do
           ::Authz::CustomAbility.new(@user).allowed?(ability)
         end
-      end
-
-      with_scope :subject
-      condition(:suggested_reviewers_available) do
-        @subject.can_suggest_reviewers?
       end
 
       condition(:summarize_new_merge_request_enabled) do
@@ -377,12 +384,15 @@ module EE
       # Prevent in case parent group belongs to trial subscription
       rule { ~admin & ~trial_and_identity_verified }.policy do
         prevent :admin_service_accounts
+        prevent :update_service_account
+        prevent :create_service_account_personal_access_token
+        prevent :read_service_account_personal_access_token
+        prevent :revoke_service_account_personal_access_token
+        prevent :rotate_service_account_personal_access_token
         prevent :admin_service_account_member
         prevent :create_service_account
         prevent :delete_service_account
       end
-
-      rule { can?(:admin_runners) }.enable :read_runners
 
       rule { admin_custom_role_enables_read_admin_projects }.policy do
         enable :read_project_metadata
@@ -417,26 +427,43 @@ module EE
       condition(:classic_chat_available_for_user) do
         next false unless @user
 
-        @user.allowed_to_use?(:chat, unit_primitive_name: :duo_classic_chat, root_namespace: @subject.root_ancestor)
+        ::Ai::UserAuthorizer.for(@user).allowed_to_use?(
+          :chat, unit_primitive_name: :duo_classic_chat, root_namespace: @subject.root_ancestor
+        )
       end
 
       condition(:agentic_chat_available_for_user) do
         next false unless @user
 
-        @user.allowed_to_use_for_resource?(:agentic_chat, unit_primitive_name: :duo_chat, resource: @subject)
+        ::Ai::UserAuthorizer.for(@user).allowed_to_use_for_resource?(
+          :agentic_chat, unit_primitive_name: :duo_chat, root_namespace: @subject.root_ancestor, resource: @subject
+        )
       end
 
       condition(:duo_features_enabled, scope: :subject) { @subject.duo_features_enabled }
 
-      condition(:duo_governance_enabled, scope: :subject) do
-        ::Feature.enabled?(:gitlab_duo_governance_settings, @subject)
+      # @note The flag takes a user, so the MCP tool list can check it without a project.
+      #   A composite identity resolves to the human it acts for, so both Ability passes agree.
+      condition(:project_memory_available, scope: :user) do
+        ::Feature.enabled?(:project_memory, @user&.authorization_user)
       end
 
-      # The external MCP server kill-switch is a Duo governance-edit action, gated the same way as
-      # tool rules: maintainers/owners hold it via their role, but it is withheld when Duo features
-      # or governance are unavailable. The `enable` comes from the role definitions
-      # (config/authz/roles/{owner,maintainer}.yml); this block only withholds it.
-      rule { ~(duo_features_enabled & duo_governance_enabled) }.policy do
+      condition(:project_memory_beta_available, scope: :subject) do
+        ::Gitlab::Llm::StageCheck.available?(@subject, :project_memory)
+      end
+
+      condition(:duo_project_memory_enabled, scope: :subject) do
+        if ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
+          @subject.root_ancestor.ai_settings.duo_project_memory_enabled
+        else
+          ::Ai::Setting.for_organization_read_only(@subject.organization).duo_project_memory_enabled
+        end
+      end
+
+      # Grants live in the role YAMLs (config/authz/roles/), not here; this block only withholds.
+      # The MCP block is scoped tighter than the tool rules on purpose: a group block cascades and
+      # cannot be undone at project level, while a tool rule stays correctable by the group Owner.
+      rule { ~duo_features_enabled }.policy do
         prevent :read_ai_tool_rule
         prevent :update_ai_tool_rule
         prevent :block_ai_catalog_mcp_server
@@ -451,7 +478,7 @@ module EE
       end
 
       # A group owner can delete the personal projects of their enterprise users
-      # when destroying the enterprise user account. Delegates to :destroy_user so
+      # when destroying the enterprise user account. Delegates to :delete_user so
       # all enterprise checks (including managed_by_group?) stay in EE::UserPolicy
       # and cannot drift.
       desc "User can destroy the owner of this personal project"
@@ -462,7 +489,7 @@ module EE
         project_owner = @subject.owner
         next false unless project_owner
 
-        can?(:destroy_user, project_owner)
+        can?(:delete_user, project_owner)
       end
 
       rule { can_destroy_personal_project_owner }.enable :remove_project
@@ -472,11 +499,13 @@ module EE
       end
 
       rule { license_block }.policy do
-        prevent :admin_tag
         prevent :create_issue
-        prevent :create_merge_request_in
         prevent :create_merge_request_from
+        prevent :create_merge_request_in
+        prevent :create_repository_tag
+        prevent :delete_repository_tag
         prevent :push_code
+        prevent :update_repository_tag
       end
 
       rule { analytics_disabled }.policy do
@@ -496,14 +525,18 @@ module EE
       end
 
       rule { feature_flags_related_issues_disabled | repository_disabled }.policy do
-        prevent :admin_feature_flags_issue_links
+        prevent :read_feature_flag_issue_link
+        prevent :create_feature_flag_issue_link
+        prevent :delete_feature_flag_issue_link
       end
 
       rule { monitor_disabled }.policy do
         prevent :read_incident_management_oncall_schedule
         prevent :admin_incident_management_oncall_schedule
         prevent :read_incident_management_escalation_policy
-        prevent :admin_incident_management_escalation_policy
+        prevent :create_escalation_policy
+        prevent :update_escalation_policy
+        prevent :delete_escalation_policy
       end
 
       rule { ~oncall_schedules_available }.policy do
@@ -523,7 +556,8 @@ module EE
 
       rule { ~iterations_available }.policy do
         prevent :create_iteration
-        prevent :admin_iteration
+        prevent :update_iteration
+        prevent :delete_iteration
         prevent :read_iteration
       end
 
@@ -563,19 +597,30 @@ module EE
         prevent :admin_vulnerability_external_issue_link
         prevent :admin_vulnerability_issue_link
         prevent :admin_vulnerability_merge_request_link
-        prevent :read_project_security_dashboard
-        prevent :read_security_project_tracked_ref
         prevent :read_security_resource
         prevent :read_vulnerability
+        prevent :read_vulnerability_duo_workflow
+        prevent :read_vulnerability_feedback
+        prevent :read_vulnerability_issue_link
         prevent :admin_vulnerability
+        prevent :confirm_vulnerability
+        prevent :dismiss_vulnerability
+        prevent :_create_dismissal_vulnerability_feedback
+        prevent :resolve_vulnerability
+        prevent :revert_vulnerability
+        prevent :_destroy_dismissal_vulnerability_feedback
+        prevent :update_vulnerability_severity
+        prevent :update_vulnerability_label
         prevent :read_ascp_component
         prevent :create_ascp_component
         prevent :read_ascp_scan
         prevent :create_ascp_scan
         prevent :update_vulnerability_flag
+        prevent :create_security_ai_flow_feedback
         prevent :read_ascp_security_context
         prevent :create_ascp_security_context
         prevent :execute_vulnerability_duo_workflow
+        prevent :update_finding_custom_risk_score
       end
 
       rule { ~security_scans_api_enabled }.policy do
@@ -583,9 +628,11 @@ module EE
       end
 
       rule { ~coverage_fuzzing_enabled }.policy do
-        prevent :read_coverage_fuzzing
+        prevent :read_coverage_fuzzing_corpus
         prevent :create_coverage_fuzzing_corpus
       end
+
+      rule { ~security_inventory_available }.prevent :read_security_inventory
 
       rule { ~on_demand_scans_enabled }.policy do
         prevent :read_on_demand_dast_scan
@@ -611,24 +658,30 @@ module EE
         except(*::Authz::Role.get(:security_policy_bot).direct_permissions(:project))
       end
 
+      # Allow security policy bot to pull container images from cross-project registries
+      # when the project is in the job token scope. This enables scan execution policies
+      # to pull scanner images from a different project's container registry.
+      # See: https://gitlab.com/gitlab-org/gitlab/-/issues/630692
+      rule { security_policy_bot_via_job_token }.enable :build_read_container_image
+
       rule { ~security_dashboard_enabled }.prevent :admin_security_testing
 
       rule { security_dashboard_enabled & can?(:admin_security_testing) }.policy do
         enable :access_security_and_compliance
         enable :admin_vulnerability_merge_request_link
         enable :read_security_configuration
-        enable :read_project_security_dashboard
         enable :read_security_resource
-        enable :read_vulnerability
         enable :configure_security_scanner
       end
 
       rule { can?(:configure_security_scanner) }.policy do
-        enable :admin_tag
-        enable :push_code
-        enable :download_code
-        enable :read_merge_request
         enable :create_merge_request_from
+        enable :create_repository_tag
+        enable :delete_repository_tag
+        enable :download_code
+        enable :push_code
+        enable :read_merge_request
+        enable :update_repository_tag
       end
 
       rule { secret_push_protection_available & can?(:admin_security_testing) }.policy do
@@ -645,18 +698,26 @@ module EE
         prevent :delete_security_scan_profiles
       end
 
-      rule { ~security_attributes_available }.prevent :admin_security_attributes
+      rule { ~security_attributes_available }.policy do
+        prevent :admin_security_attributes
+        prevent :read_security_attribute
+        prevent :update_security_attribute
+      end
 
       rule { ~validity_checks_available }.policy do
         prevent :update_secret_detection_validity_check
+        prevent :verify_secret_detection_raw_token
       end
+
+      # Raw-token lookups are instance-wide, so a namespace on free Ultimate must not get them.
+      rule { ~paid_plan_excluding_trials }.prevent :verify_secret_detection_raw_token
 
       rule { ~refresh_validity_checks_available }.policy do
         prevent :update_secret_detection_validity_check_status
       end
 
       rule { coverage_fuzzing_enabled & can?(:admin_security_testing) }.policy do
-        enable :read_coverage_fuzzing
+        enable :read_coverage_fuzzing_corpus
         enable :create_coverage_fuzzing_corpus
       end
 
@@ -678,27 +739,23 @@ module EE
         enable :read_cycle_analytics
       end
 
-      rule { ~licensed_cycle_analytics_available }.prevent :admin_value_stream
+      rule { ~licensed_cycle_analytics_available }.policy do
+        prevent :create_value_stream
+        prevent :update_value_stream
+        prevent :delete_value_stream
+      end
 
       rule { can?(:read_merge_request) & can?(:read_pipeline) }.enable :read_merge_train
 
       rule { can?(:admin_vulnerability) }.policy do
-        enable :read_vulnerability
         enable :create_vulnerability_feedback
-        enable :destroy_vulnerability_feedback
+        enable :delete_vulnerability_feedback
         enable :update_vulnerability_feedback
         enable :create_vulnerability_state_transition
         enable :create_security_project_tracked_ref
         enable :delete_security_project_tracked_ref
         enable :update_vulnerability_flag
         enable :execute_vulnerability_duo_workflow
-      end
-
-      rule { can?(:read_vulnerability) }.policy do
-        enable :read_vulnerability_feedback
-        enable :read_vulnerability_scanner
-        enable :read_vulnerability_representation_information
-        enable :read_vulnerability_statistics
       end
 
       condition(:resolve_vulnerability_allowed) do
@@ -716,11 +773,13 @@ module EE
       end
 
       rule { security_bot }.policy do
-        enable :admin_tag
-        enable :push_code
-        enable :create_merge_request_from
-        enable :create_vulnerability_feedback
         enable :admin_merge_request
+        enable :create_merge_request_from
+        enable :create_repository_tag
+        enable :create_vulnerability_feedback
+        enable :delete_repository_tag
+        enable :push_code
+        enable :update_repository_tag
       end
 
       rule { merge_requests_disabled }.policy do
@@ -731,8 +790,7 @@ module EE
         prevent :read_iteration
         prevent :create_iteration
         prevent :update_iteration
-        prevent :admin_iteration
-        prevent :destroy_iteration
+        prevent :delete_iteration
       end
 
       rule { ~dependency_scanning_enabled }.prevent :read_dependency, :read_advanced_dependency_management
@@ -744,18 +802,38 @@ module EE
 
       rule { repository_mirrors_enabled & ((mirror_available & can?(:admin_project)) | admin) }.enable :admin_mirror
 
+      rule { ~repository_mirrors_enabled }.prevent :create_pull_mirror
+
+      rule { ~pull_mirror_available & ~admin }.prevent :create_pull_mirror
+
+      rule { ~repository_mirrors_enabled }.prevent :read_pull_mirror
+
+      rule { ~pull_mirror_available & ~admin }.prevent :read_pull_mirror
+
+      rule { ~repository_mirrors_enabled }.prevent :update_pull_mirror
+
+      # Matches admin_remote_mirror, which Repositories::PullMirrors::UpdateService checks
+      rule { ~mirror_available & ~admin }.prevent :update_pull_mirror
+
       rule { ~runner_performance_insights_available }.prevent :read_runner_usage
 
       rule { ~clickhouse_main_database_available }.prevent :read_runner_usage
 
       rule { ~license_scanning_enabled }.prevent :admin_software_license_policy
 
-      rule { ~escalation_policies_available }.prevent :admin_incident_management_escalation_policy
+      rule { ~escalation_policies_available }.policy do
+        prevent :create_escalation_policy
+        prevent :update_escalation_policy
+        prevent :delete_escalation_policy
+      end
 
       rule { ~can?(:push_code) }.prevent :push_code_to_protected_branches
 
       rule { ~push_rules_available }.policy do
-        prevent :change_push_rules
+        prevent :read_push_rule
+        prevent :create_push_rule
+        prevent :update_push_rule
+        prevent :delete_push_rule
       end
 
       rule { ~commit_committer_check_available }.policy do
@@ -861,7 +939,7 @@ module EE
         prevent :export_requirements
       end
 
-      rule { ~requirements_available }.prevent :destroy_requirement
+      rule { ~requirements_available }.prevent :delete_requirement
 
       rule { ~quality_management_available }.prevent :create_test_case
 
@@ -895,6 +973,7 @@ module EE
       rule { ~status_page_available }.policy do
         prevent :mark_issue_for_publication
         prevent :publish_status_page
+        prevent :update_status_page_setting
       end
 
       rule { ~google_cloud_support_available }.policy do
@@ -902,7 +981,6 @@ module EE
         prevent :read_runner_gke_provisioning_info
         prevent :provision_cloud_runner
         prevent :provision_gke_runner
-        prevent :admin_google_cloud_artifact_registry
         prevent :read_google_cloud_artifact_registry
       end
 
@@ -910,6 +988,7 @@ module EE
         prevent :read_code
         prevent :download_code
         prevent :build_download_code
+        prevent :read_protectable_branch
       end
 
       rule { read_only }.policy do
@@ -918,13 +997,15 @@ module EE
         readonly_features.each do |feature|
           prevent :"create_#{feature}"
           prevent :"update_#{feature}"
-          prevent :"admin_#{feature}"
         end
 
         prevent(*all_job_write_abilities)
       end
 
-      rule { ~group_merge_request_approval_settings_enabled }.prevent :admin_merge_request_approval_settings
+      rule { ~group_merge_request_approval_settings_enabled }.policy do
+        prevent :read_merge_request_approval_setting
+        prevent :update_merge_request_approval_setting
+      end
 
       rule { ~compliance_framework_available }.policy do
         prevent :admin_compliance_framework
@@ -949,7 +1030,7 @@ module EE
         enable :create_key_result
       end
 
-      rule { can?(:manage_merge_request_settings) & target_branch_rules_available }.policy do
+      rule { can?(:update_merge_request_setting) & target_branch_rules_available }.policy do
         enable :admin_target_branch_rule
       end
 
@@ -982,6 +1063,7 @@ module EE
       rule { ~observability_enabled }.policy do
         prevent :read_observability
         prevent :write_observability
+        prevent :update_observability_alert_setting
       end
 
       rule { ci_cancellation_maintainers_only & ~can?(:_cancel_restricted_ci) }.policy do
@@ -997,7 +1079,15 @@ module EE
       rule { ai_features_banned }.policy do
         prevent :access_duo_classic_chat
         prevent :access_duo_agentic_chat
+        prevent :access_code_suggestions
       end
+
+      rule { can?(:read_project) & code_suggestions_enabled_for_user }.enable :access_code_suggestions
+
+      rule { ~code_suggestions_licensed }.prevent :access_code_suggestions
+      rule { ~duo_features_enabled }.prevent :access_code_suggestions
+      rule { ~duo_code_suggestions_enabled }.prevent :access_code_suggestions
+      rule { code_suggestions_turned_off_by_governing_namespace }.prevent :access_code_suggestions
 
       rule { can?(:read_project) & classic_chat_allowed_for_parent_group & classic_chat_available_for_user & duo_features_enabled }.policy do
         enable :access_duo_classic_chat
@@ -1011,12 +1101,24 @@ module EE
           agentic_chat_allowed_for_parent_group
       end.enable :access_duo_agentic_chat
 
+      rule { ~can?(:access_duo_agentic_chat) | ~project_memory_available | ~project_memory_beta_available | ~duo_project_memory_enabled }.policy do
+        prevent :read_ai_project_memory
+        prevent :create_ai_project_memory
+        prevent :delete_ai_project_memory
+      end
+
       rule { amazon_q_enabled }.policy { prevent :access_duo_agentic_chat }
 
       rule { ~amazon_q_enabled & ~duo_workflow_available }.policy do
-        prevent :manage_ai_flow_triggers
-        prevent :read_ai_flow_triggers
+        prevent :read_ai_flow_trigger
+        prevent :create_ai_flow_trigger
+        prevent :update_ai_flow_trigger
+        prevent :delete_ai_flow_trigger
+        prevent :create_ai_flow_schedule
+        prevent :update_ai_flow_schedule
+        prevent :delete_ai_flow_schedule
         prevent :trigger_ai_flow
+        prevent :read_ai_catalog_software_factory
       end
 
       rule { ~can?(:create_pipeline) }.prevent :trigger_ai_flow
@@ -1025,6 +1127,9 @@ module EE
         check_customizable_ai_settings &
           below_minimum_access_level_execute
       end.prevent :access_duo_agentic_chat
+
+      # A session that runs as the user, such as GitLab Duo in Slack, is available only where Agentic Chat is.
+      rule { ~can?(:access_duo_agentic_chat) }.prevent :create_duo_workflow
 
       condition(:check_customizable_ai_settings) do
         customizable_permissions_enabled? &&
@@ -1051,16 +1156,42 @@ module EE
 
       rule { can?(:read_project) & duo_features_enabled }.enable :access_duo_features
 
+      desc "Code Navigation rollout flag is enabled for the user"
+      condition(:code_navigation_flag_enabled, scope: :user, score: 0) do
+        ::Feature.enabled?(:orbit_code_intelligence, @user)
+      end
+
+      desc "Knowledge Graph is configured on this instance and enabled for the user"
+      condition(:knowledge_graph_available, scope: :user) do
+        ::Analytics::KnowledgeGraph.enabled_for?(@user)
+      end
+
+      desc "Orbit is licensed for this project"
+      condition(:orbit_licensed, scope: :subject) do
+        ::Analytics::KnowledgeGraph::OrbitLicense.entitled?(@subject)
+      end
+
+      desc "The project's root namespace is enrolled in Orbit indexing"
+      condition(:knowledge_graph_indexing_enabled, scope: :subject) do
+        @subject.knowledge_graph_indexing_enabled?
+      end
+
+      rule { ~code_navigation_flag_enabled }.prevent :read_code_navigation
+      rule { ~knowledge_graph_available }.prevent :read_code_navigation
+      rule { ~orbit_licensed }.prevent :read_code_navigation
+      rule { ~knowledge_graph_indexing_enabled }.prevent :read_code_navigation
+      rule { ~can?(:read_code) }.prevent :read_code_navigation
+
       desc "Project has saved replies support"
       condition(:supports_saved_replies, scope: :subject) do
         @subject.supports_saved_replies?
       end
 
       rule { ~supports_saved_replies }.policy do
-        prevent :read_saved_replies
-        prevent :create_saved_replies
-        prevent :destroy_saved_replies
-        prevent :update_saved_replies
+        prevent :read_saved_reply
+        prevent :create_saved_reply
+        prevent :delete_saved_reply
+        prevent :update_saved_reply
       end
 
       condition(:secret_push_protection_available, scope: :subject) do
@@ -1075,6 +1206,14 @@ module EE
 
       condition(:refresh_validity_checks_available, scope: :subject) do
         @subject.licensed_feature_available?(:secret_detection_validity_checks)
+      end
+
+      # On GitLab.com, excludes both free trials and the Open Source Program, which grant Ultimate
+      # for free. A paying customer trialling Ultimate (ultimate_trial_paid_customer) passes.
+      condition(:paid_plan_excluding_trials, scope: :subject) do
+        next true unless ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
+
+        @subject.root_namespace.actual_plan.paid_excluding_trials?(exclude_oss: true)
       end
 
       condition(:container_scanning_for_registry_available, scope: :subject) do
@@ -1112,9 +1251,19 @@ module EE
       rule { ~duo_agent_platform_enabled | ~duo_workflow_available }.policy do
         prevent :duo_workflow
         prevent :create_duo_workflow_for_ci
+        prevent :publish_ai_catalog_software_factory
+        prevent :create_ai_catalog_software_factory_item_consumer
+      end
+
+      # Not tied to duo_workflow_available: IDE sessions need only Agentic Chat, and a 403 fails every tool call.
+      rule { ~duo_agent_platform_enabled | ~duo_features_enabled }.policy do
+        prevent :create_ai_agent_tool_call_evaluation
+        prevent :create_security_ai_flow_feedback
       end
 
       rule { ai_settings_prevent_execute_async }.prevent :create_duo_workflow_for_ci
+
+      rule { ~can?(:create_duo_workflow_for_ci) }.prevent :generate_work_item_agent_plan
 
       with_scope :subject
       condition(:duo_otel_workflow_available) do
@@ -1154,64 +1303,89 @@ module EE
       rule { ~secrets_manager_enabled }.policy do
         prevent :admin_project_secrets_manager
         prevent :create_project_secrets
+        prevent :create_secret
         prevent :create_secrets_manager_api_jwt
         prevent :delete_project_secrets
+        prevent :provision_secrets_manager
         prevent :read_project_secrets
         prevent :read_project_secrets_manager
         prevent :read_project_secrets_manager_status
         prevent :update_project_secrets
       end
 
-      condition(:secrets_manager_entitlement_aware, scope: :subject) do
-        ::Feature.enabled?(:secrets_manager_paid_experience, @subject.root_ancestor)
+      # Matches ProjectSecretsManagers::InitializeService, which never provisions a project in a user namespace.
+      condition(:personal_project, scope: :subject) { @subject.personal? }
+
+      rule { personal_project }.prevent :provision_secrets_manager
+
+      # Granular tokens read secrets permissions with read_secrets_permission, as on groups.
+      # On a project, it follows the ability that lists them.
+      rule { can?(:read_project_secrets_manager) }.enable :read_secrets_permission
+
+      # Granular tokens read the metadata of secrets with read_secret, as on groups.
+      # On a project, it follows the ability that reads them.
+      rule { can?(:read_project_secrets) }.enable :read_secret
+
+      condition(:secrets_manager_active, scope: :subject) do
+        @subject.secrets_manager&.active?
       end
 
-      condition(:secrets_manager_entitlement_denies_access) do
-        secrets_manager_enabled? && secrets_manager_entitlement_aware? &&
+      rule { ~secrets_manager_active }.prevent :read_secrets_manager_settings
+
+      condition(:secrets_manager_entitlement_denies_access, score: SECRETS_MANAGER_ENTITLEMENT_SCORE) do
+        secrets_manager_enabled? &&
           !secrets_manager_entitlement.permits_read?
       end
 
       # Narrower than `secrets_manager_entitlement_denies_access`: gates the
       # non-CI/CD REST access-token endpoint, which hands the client a JWT to
       # read straight from OpenBao (the same direct-access pattern CI uses).
-      condition(:secrets_manager_entitlement_denies_direct_read) do
-        secrets_manager_enabled? && secrets_manager_entitlement_aware? &&
+      condition(:secrets_manager_entitlement_denies_direct_read, score: SECRETS_MANAGER_ENTITLEMENT_SCORE) do
+        secrets_manager_enabled? &&
           !secrets_manager_entitlement.permits_direct_read?
       end
 
-      condition(:secrets_manager_entitlement_denies_writes) do
-        secrets_manager_enabled? && secrets_manager_entitlement_aware? &&
+      condition(:secrets_manager_entitlement_denies_writes, score: SECRETS_MANAGER_ENTITLEMENT_SCORE) do
+        secrets_manager_enabled? &&
           !secrets_manager_entitlement.permits_writes?
       end
 
       # Projects stay hidden until the top-level group's entitlement
-      # transitions past `trial_eligible`
-      condition(:secrets_manager_entitlement_trial_eligible_on_project) do
-        secrets_manager_enabled? && secrets_manager_entitlement_aware? &&
-          secrets_manager_entitlement.state == :trial_eligible
+      # transitions past `trial_eligible`, except for the free-beta cohort,
+      # which keeps visibility of the secrets it created during the beta.
+      condition(:secrets_manager_entitlement_trial_eligible_on_project, score: SECRETS_MANAGER_ENTITLEMENT_SCORE) do
+        secrets_manager_enabled? && secrets_manager_entitlement.pre_trial?
       end
 
       rule { secrets_manager_entitlement_denies_access }.policy do
         prevent :read_project_secrets
         prevent :admin_project_secrets_manager
+        prevent :provision_secrets_manager
         prevent :create_project_secrets
+        prevent :create_secret
         prevent :update_project_secrets
         prevent :delete_project_secrets
       end
 
       rule { secrets_manager_entitlement_denies_direct_read }.prevent :create_secrets_manager_api_jwt
 
+      # Delete is not here on purpose: the billing entitlement only blocks deletes
+      # when it blocks reads (`secrets_manager_entitlement_denies_access`). Role
+      # and OpenBao ACL checks for delete are unaffected.
       rule { secrets_manager_entitlement_denies_writes }.policy do
         prevent :admin_project_secrets_manager
+        prevent :provision_secrets_manager
         prevent :create_project_secrets
+        prevent :create_secret
         prevent :update_project_secrets
-        prevent :delete_project_secrets
       end
 
       rule { secrets_manager_entitlement_trial_eligible_on_project }.policy do
         prevent :read_project_secrets
+        prevent :delete_project_secrets
         prevent :read_project_secrets_manager
         prevent :read_project_secrets_manager_status
+        prevent :create_secrets_manager_api_jwt
       end
 
       condition(:ai_review_mr_enabled, scope: :subject) do
@@ -1219,7 +1393,9 @@ module EE
       end
 
       condition(:user_allowed_to_use_ai_review_mr) do
-        @user&.allowed_to_use?(
+        next false unless @user
+
+        ::Ai::UserAuthorizer.for(@user).allowed_to_use?(
           :review_merge_request,
           licensed_feature: :review_merge_request,
           root_namespace: @subject.root_ancestor
@@ -1234,24 +1410,33 @@ module EE
       rule { duo_workflow_token & ~duo_features_enabled }.prevent_all
 
       condition(:ai_catalog_available, scope: :subject) do
-        @subject.ai_catalog_available?
+        ::Ai::Catalog.available_for_project?(@subject)
       end
 
       condition(:ai_catalog_available_for_user) do
         # This checks only applies to when user is not anonymous
-        @user.nil? || @user.allowed_to_use_through_namespace?(:ai_catalog, @subject.root_ancestor)
+        @user.nil? ||
+          ::Ai::UserAuthorizer.for(@user).allowed_to_use_through_namespace?(:ai_catalog, @subject.root_ancestor)
       end
 
       condition(:provision_ai_catalog_allowed, scope: :subject) do
-        @subject.duo_features_enabled || !@subject.project_setting&.duo_features_enabled_locked?
+        ::Ai::Catalog.provisioning_available?(@subject)
       end
 
       condition(:foundational_flows_available, scope: :subject) do
-        @subject.foundational_flows_available?
+        ::Ai::Catalog::FoundationalFlows::ContainerFlows.new(@subject).available?
       end
 
       condition(:flows_available, scope: :subject) do
         ::Gitlab::Llm::StageCheck.available?(@subject, :ai_catalog_flows)
+      end
+
+      condition(:ai_catalog_skills_enabled, scope: :subject) do
+        ::Feature.enabled?(:ai_catalog_skills, @subject)
+      end
+
+      condition(:ai_catalog_dap_factories_enabled, scope: :subject) do
+        ::Feature.enabled?(:ai_catalog_dap_factories, @subject)
       end
 
       condition(:third_party_flows_enabled, scope: :user) do
@@ -1282,11 +1467,17 @@ module EE
         prevent :execute_ai_catalog_item
         prevent :admin_ai_catalog_item
         prevent :admin_ai_catalog_item_consumer
+        prevent :read_ai_catalog_item_consumer_variable
+        prevent :update_ai_catalog_item_consumer_variable
         prevent :create_ai_catalog_flow_item_consumer
         prevent :create_ai_catalog_third_party_flow_item_consumer
         prevent :read_ai_catalog_item_consumer
         prevent :create_ai_catalog_agent
         prevent :create_ai_catalog_agent_item_consumer
+        prevent :create_ai_catalog_skill_item_consumer
+        prevent :publish_ai_catalog_software_factory
+        prevent :read_ai_catalog_software_factory
+        prevent :create_ai_catalog_software_factory_item_consumer
       end
 
       rule { ~provision_ai_catalog_allowed }.policy do
@@ -1297,6 +1488,7 @@ module EE
       rule { ~flows_available }.policy do
         prevent :create_ai_catalog_flow
         prevent :read_ai_catalog_flow
+        prevent :read_ai_catalog_software_factory
         prevent :create_ai_catalog_flow_item_consumer
       end
 
@@ -1308,6 +1500,13 @@ module EE
       rule { ~duo_custom_agents_enabled }.policy do
         prevent :create_ai_catalog_agent
         prevent :create_ai_catalog_agent_item_consumer
+      end
+
+      rule { ~ai_catalog_skills_enabled }.prevent :create_ai_catalog_skill_item_consumer
+
+      rule { ~ai_catalog_dap_factories_enabled }.policy do
+        prevent :publish_ai_catalog_software_factory
+        prevent :create_ai_catalog_software_factory_item_consumer
       end
 
       rule { ~foundational_flows_available | ~ai_catalog_available_for_user }.policy do
@@ -1332,10 +1531,48 @@ module EE
       rule { ~duo_external_agents_enabled }.policy do
         prevent :create_ai_catalog_third_party_flow
         prevent :create_ai_catalog_third_party_flow_item_consumer
+      end
+
+      condition(:ai_governance_session_gate, scope: :subject) do
+        ::Feature.enabled?(:ai_governance_session_gate, @subject.root_ancestor)
+      end
+
+      condition(:ai_governance_enabled, scope: :subject) do
+        ::Ai::Governance::AgentGovernance.enabled_for?(@subject)
+      end
+
+      rule { ~ai_governance_session_gate & ~duo_external_agents_enabled }.policy do
         prevent :create_ai_agent_identity
         prevent :create_ai_agent_session
+        prevent :create_ai_agent_audit_event
         prevent :update_ai_agent_session
         prevent :read_ai_agent_session
+        prevent :read_ai_agent_identity
+        prevent :revoke_ai_agent_identity
+      end
+
+      rule { ai_governance_session_gate & ~ai_governance_enabled }.policy do
+        prevent :create_ai_agent_identity
+        prevent :create_ai_agent_session
+        prevent :create_ai_agent_audit_event
+        prevent :update_ai_agent_session
+        prevent :read_ai_agent_session
+        prevent :read_ai_agent_identity
+        prevent :revoke_ai_agent_identity
+      end
+
+      condition(:ai_governance_external_agents_captured, scope: :subject) do
+        ::AuditEvents::AiAuditEvents::Settings.captured?(@subject, source: :claude_code_glab)
+      end
+
+      rule { ai_governance_session_gate & ~ai_governance_external_agents_captured }.policy do
+        prevent :create_ai_agent_identity
+        prevent :create_ai_agent_session
+        prevent :create_ai_agent_audit_event
+        prevent :update_ai_agent_session
+        prevent :read_ai_agent_session
+        prevent :read_ai_agent_identity
+        prevent :revoke_ai_agent_identity
       end
 
       rule { container_registry_disabled }.policy do
@@ -1347,6 +1584,61 @@ module EE
       end
 
       rule { ~contribution_analytics_available }.prevent :read_contribution_analytics
+
+      desc "Project content is read-only while GitHub updates are on"
+      condition(:import_sync_read_only, scope: :subject) do
+        ::Import::Sync::Projects::WritePolicy.read_only?(project)
+      end
+
+      rule { import_sync_read_only }.policy do
+        prevent :admin_issue
+        prevent :admin_issue_link
+        prevent :admin_label
+        prevent :admin_merge_request
+        prevent :admin_note
+        prevent :admin_remote_mirror
+        prevent :admin_upload
+        prevent :approve_merge_request
+        prevent :create_incident
+        prevent :create_issue
+        prevent :create_issue_link
+        prevent :create_label
+        prevent :create_merge_request
+        prevent :create_merge_request_from
+        prevent :create_merge_request_in
+        prevent :create_merge_request_review
+        prevent :create_milestone
+        prevent :create_note
+        prevent :create_release
+        prevent :create_repository_tag
+        prevent :create_test_case
+        prevent :delete_label
+        prevent :delete_milestone
+        prevent :delete_note
+        prevent :delete_repository_tag
+        prevent :delete_issue
+        prevent :delete_merge_request
+        prevent :delete_release
+        prevent :delete_upload
+        prevent :generate_work_item_agent_plan
+        prevent :promote_milestone
+        prevent :push_code
+        prevent :push_code_to_protected_branches
+        prevent :push_to_delete_protected_branch
+        prevent :reopen_issue
+        prevent :reopen_merge_request
+        prevent :resolve_note
+        prevent :rewrite_repository_history
+        prevent :update_issue
+        prevent :update_issue_link
+        prevent :update_label
+        prevent :update_merge_request
+        prevent :update_milestone
+        prevent :update_note
+        prevent :update_release
+        prevent :update_repository_tag
+        prevent :upload_file
+      end
     end
 
     override :lookup_access_level!
@@ -1366,6 +1658,27 @@ module EE
 
       namespace = project.namespace
       namespace.licensed_feature_available?(:resource_access_token)
+    end
+
+    override :container_registry_access_allowed?
+    def container_registry_access_allowed?
+      return true if super
+      return false unless project.project_feature&.private?(:container_registry)
+      return false unless project_allowed_for_job_token_by_scope?
+
+      custom_role_enables_pull_container_image?
+    end
+
+    override :container_registry_protection_rules_access_allowed?
+    def container_registry_protection_rules_access_allowed?
+      super || custom_role_reads_private_container_registry_protection_rules?
+    end
+
+    def custom_role_reads_private_container_registry_protection_rules?
+      return false unless project.project_feature&.private?(:container_registry)
+      return false unless project_allowed_for_job_token_by_scope?
+
+      custom_role_enables_read_container_registry_protection_rule?
     end
 
     override :resource_access_token_feature_available?

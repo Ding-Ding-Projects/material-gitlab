@@ -22,7 +22,7 @@ RSpec.describe ApprovalMergeRequestRule, factory_default: :keep, feature_categor
     it { is_expected.to have_many(:approval_merge_request_rules_users) }
     it { is_expected.to belong_to(:project) }
 
-    it do
+    it 'has many scan_result_policy_violations through scan_result_policy_read' do
       is_expected.to have_many(:scan_result_policy_violations)
         .through(:scan_result_policy_read)
         .source(:violations)
@@ -76,7 +76,7 @@ RSpec.describe ApprovalMergeRequestRule, factory_default: :keep, feature_categor
       end
     end
 
-    context 'name uniqueness' do
+    context 'with name uniqueness' do
       context 'when not from scan result policy' do
         it 'validates uniqueness of name scoped to merge_request_id and rule_type' do
           create(:approval_merge_request_rule, merge_request: merge_request, name: 'Test Rule')
@@ -177,7 +177,7 @@ RSpec.describe ApprovalMergeRequestRule, factory_default: :keep, feature_categor
       end
     end
 
-    context 'approval_project_rule is set' do
+    context 'when approval_project_rule is set' do
       let(:approval_project_rule) { build(:approval_project_rule, project: build(:project)) }
       let(:merge_request_rule) do
         build(:approval_merge_request_rule, merge_request: merge_request, approval_project_rule: approval_project_rule)
@@ -198,7 +198,7 @@ RSpec.describe ApprovalMergeRequestRule, factory_default: :keep, feature_categor
       end
     end
 
-    context 'code owner rules' do
+    context 'with code owner rules' do
       it 'is valid' do
         expect(build(:code_owner_rule)).to be_valid
       end
@@ -222,7 +222,7 @@ RSpec.describe ApprovalMergeRequestRule, factory_default: :keep, feature_categor
       end
     end
 
-    context 'any_approver rules' do
+    context 'with any_approver rules' do
       let(:rule) do
         build(:approval_merge_request_rule, merge_request: merge_request, rule_type: :any_approver,
           applicable_post_merge: true)
@@ -245,7 +245,7 @@ RSpec.describe ApprovalMergeRequestRule, factory_default: :keep, feature_categor
     end
 
     context 'when role_approvers' do
-      context 'rule_type is :code_owner' do
+      context 'when rule_type is :code_owner' do
         it 'is not valid when not access value' do
           rule = build(:approval_merge_request_rule, rule_type: :code_owner, role_approvers: [1])
 
@@ -271,6 +271,21 @@ RSpec.describe ApprovalMergeRequestRule, factory_default: :keep, feature_categor
           expect(rule).not_to be_valid
           expect(rule.errors.messages).to eq(role_approvers: ["can only be added to codeowner type rules"])
         end
+      end
+    end
+
+    describe 'approvals_required' do
+      subject(:approval_rule) { build(:approval_merge_request_rule, merge_request: merge_request) }
+
+      it 'is a natural number' do
+        approval_rule.assign_attributes(approvals_required: 2)
+        expect(approval_rule).to be_valid
+
+        approval_rule.assign_attributes(approvals_required: 0)
+        expect(approval_rule).to be_valid
+
+        approval_rule.assign_attributes(approvals_required: -1)
+        expect(approval_rule).to be_invalid
       end
     end
   end
@@ -303,7 +318,7 @@ RSpec.describe ApprovalMergeRequestRule, factory_default: :keep, feature_categor
     end
   end
 
-  context 'scopes' do
+  context 'for scopes' do
     let_it_be(:rb_rule) { create(:code_owner_rule, name: '*.rb') }
     let_it_be(:js_rule) { create(:code_owner_rule, name: '*.js') }
     let_it_be(:css_rule) { create(:code_owner_rule, name: '*.css') }
@@ -400,6 +415,46 @@ RSpec.describe ApprovalMergeRequestRule, factory_default: :keep, feature_categor
     end
   end
 
+  describe '.with_approvals_required' do
+    it 'returns only the rules that require approvals' do
+      create(:approval_merge_request_rule, merge_request: merge_request, approvals_required: 0)
+      rule = create(:approval_merge_request_rule, merge_request: merge_request, approvals_required: 2)
+
+      expect(described_class.with_approvals_required).to contain_exactly(rule)
+    end
+  end
+
+  describe '.remove_required_approved' do
+    let_it_be_with_reload(:rule_requiring_approvals) do
+      create(:approval_merge_request_rule, merge_request: merge_request, approvals_required: 2)
+    end
+
+    let_it_be_with_reload(:rule_requiring_none) do
+      create(:approval_merge_request_rule, merge_request: merge_request, approvals_required: 0)
+    end
+
+    subject(:remove_required_approved) do
+      described_class.remove_required_approved([rule_requiring_approvals, rule_requiring_none], project: project)
+    end
+
+    it 'updates only the rules that still require approvals', :aggregate_failures do
+      expect(remove_required_approved).to eq(1)
+      expect(rule_requiring_approvals.reload.approvals_required).to eq(0)
+      expect(rule_requiring_none.reload.approvals_required).to eq(0)
+    end
+
+    context 'when approval_policy_sync_skip_unchanged_writes is disabled' do
+      before do
+        stub_feature_flags(approval_policy_sync_skip_unchanged_writes: false)
+      end
+
+      it 'updates every given rule', :aggregate_failures do
+        expect(remove_required_approved).to eq(2)
+        expect(rule_requiring_approvals.reload.approvals_required).to eq(0)
+      end
+    end
+  end
+
   describe '.applicable_post_merge' do
     it 'returns only the rules applicable_post_merge true or nil' do
       create(:approval_merge_request_rule, merge_request: merge_request, applicable_post_merge: false)
@@ -484,51 +539,51 @@ RSpec.describe ApprovalMergeRequestRule, factory_default: :keep, feature_categor
       let(:entry) { Gitlab::CodeOwners::Entry.new("*.js", "@user", section: "Test Section") }
 
       it "creates a new rule and saves section when present" do
-        expect(subject.section).to eq(entry.section)
+        expect(rule.section).to eq(entry.section)
       end
     end
   end
 
   describe '#project' do
     it 'returns project of MergeRequest' do
-      expect(subject.project).to be_present
-      expect(subject.project).to eq(merge_request.project)
+      expect(rule.project).to be_present
+      expect(rule.project).to eq(merge_request.project)
     end
   end
 
   describe '#regular' do
     it 'returns true for regular records' do
-      subject = create(:approval_merge_request_rule, merge_request: merge_request)
+      regular_rule = create(:approval_merge_request_rule, merge_request: merge_request)
 
-      expect(subject.regular).to be(true)
-      expect(subject.regular?).to be(true)
+      expect(regular_rule.regular).to be(true)
+      expect(regular_rule.regular?).to be(true)
     end
 
     it 'returns false for code owner records' do
-      subject = create(:code_owner_rule, merge_request: merge_request)
+      code_owner_rule = create(:code_owner_rule, merge_request: merge_request)
 
-      expect(subject.regular).to be(false)
-      expect(subject.regular?).to be(false)
+      expect(code_owner_rule.regular).to be(false)
+      expect(code_owner_rule.regular?).to be(false)
     end
 
     it 'returns false for any approver records' do
-      subject = create(:approval_merge_request_rule, merge_request: merge_request, rule_type: :any_approver)
+      any_approver_rule = create(:approval_merge_request_rule, merge_request: merge_request, rule_type: :any_approver)
 
-      expect(subject.regular).to be(false)
-      expect(subject.regular?).to be(false)
+      expect(any_approver_rule.regular).to be(false)
+      expect(any_approver_rule.regular?).to be(false)
     end
   end
 
   describe '#code_owner?' do
     let(:code_owner_rule) { build(:code_owner_rule) }
 
-    context "rule_type is :code_owner" do
+    context "when rule_type is :code_owner" do
       it "returns true" do
         expect(code_owner_rule.code_owner?).to be true
       end
     end
 
-    context "rule_type is :regular" do
+    context "when rule_type is :regular" do
       before do
         code_owner_rule.rule_type = :regular
       end
@@ -656,15 +711,15 @@ RSpec.describe ApprovalMergeRequestRule, factory_default: :keep, feature_categor
     let!(:any_approver_rule) { create(:any_approver_rule, merge_request: merge_request) }
 
     before do
-      subject.users = [member1, member2]
+      rule.users = [member1, member2]
     end
 
     context 'when not merged' do
       it 'does nothing' do
-        subject.sync_approved_approvers
+        rule.sync_approved_approvers
         any_approver_rule.sync_approved_approvers
 
-        expect(subject.approved_approvers.reload).to be_empty
+        expect(rule.approved_approvers.reload).to be_empty
         expect(any_approver_rule.approved_approvers).to be_empty
       end
     end
@@ -678,13 +733,13 @@ RSpec.describe ApprovalMergeRequestRule, factory_default: :keep, feature_categor
 
       context 'when merge request finalizing_rules is true' do
         before do
-          subject.merge_request.finalizing_rules = true
+          rule.merge_request.finalizing_rules = true
         end
 
         it 'records approved approvers as approved_approvers association' do
-          subject.sync_approved_approvers
+          rule.sync_approved_approvers
 
-          expect(subject.reload.approved_approvers).to contain_exactly(member1, member2)
+          expect(rule.reload.approved_approvers).to contain_exactly(member1, member2)
         end
 
         it 'stores all the approvals for any-approver rule' do
@@ -696,33 +751,16 @@ RSpec.describe ApprovalMergeRequestRule, factory_default: :keep, feature_categor
 
       context 'when finalizing_rules is false' do
         before do
-          subject.merge_request.finalizing_rules = false
+          rule.merge_request.finalizing_rules = false
         end
 
         it 'does nothing' do
-          subject.sync_approved_approvers
+          rule.sync_approved_approvers
           any_approver_rule.sync_approved_approvers
 
-          expect(subject.approved_approvers.reload).to be_empty
+          expect(rule.approved_approvers.reload).to be_empty
           expect(any_approver_rule.approved_approvers).to be_empty
         end
-      end
-    end
-  end
-
-  describe 'validations' do
-    describe 'approvals_required' do
-      subject { build(:approval_merge_request_rule, merge_request: merge_request) }
-
-      it 'is a natural number' do
-        subject.assign_attributes(approvals_required: 2)
-        expect(subject).to be_valid
-
-        subject.assign_attributes(approvals_required: 0)
-        expect(subject).to be_valid
-
-        subject.assign_attributes(approvals_required: -1)
-        expect(subject).to be_invalid
       end
     end
   end
@@ -734,7 +772,7 @@ RSpec.describe ApprovalMergeRequestRule, factory_default: :keep, feature_categor
         merge_request: merge_request)
     end
 
-    subject { approval_rule.vulnerability_states_for_branch }
+    subject(:vulnerability_states_for_branch) { approval_rule.vulnerability_states_for_branch }
 
     context 'with target branch equal to project default branch' do
       before do
@@ -742,20 +780,20 @@ RSpec.describe ApprovalMergeRequestRule, factory_default: :keep, feature_categor
       end
 
       it 'returns all vulnerability states' do
-        expect(subject).to contain_exactly('detected', 'new_needs_triage')
+        expect(vulnerability_states_for_branch).to contain_exactly('detected', 'new_needs_triage')
       end
     end
 
     context 'with target branch different from project default branch' do
       it 'returns only newly detected' do
-        expect(subject).to contain_exactly('new_needs_triage')
+        expect(vulnerability_states_for_branch).to contain_exactly('new_needs_triage')
       end
 
       context 'when vulnerabilty_states is empty' do
         let(:vulnerability_states) { [] }
 
         it 'returns only default states' do
-          expect(subject).to contain_exactly('new_needs_triage', 'new_dismissed')
+          expect(vulnerability_states_for_branch).to contain_exactly('new_needs_triage', 'new_dismissed')
         end
       end
 
@@ -763,7 +801,7 @@ RSpec.describe ApprovalMergeRequestRule, factory_default: :keep, feature_categor
         let(:vulnerability_states) { [:detected, :confirmed] }
 
         it 'returns empty array' do
-          expect(subject).to be_blank
+          expect(vulnerability_states_for_branch).to be_blank
         end
       end
     end
@@ -804,7 +842,7 @@ RSpec.describe ApprovalMergeRequestRule, factory_default: :keep, feature_categor
     let_it_be(:rule) { create(:approval_merge_request_rule, merge_request: merge_request) }
     let(:branch) { 'stable' }
 
-    subject { rule.applicable_to_branch?(branch) }
+    subject(:applicable_to_branch) { rule.applicable_to_branch?(branch) }
 
     shared_examples_for 'with applicable rules to specified branch' do
       it { is_expected.to be_truthy }
@@ -864,19 +902,19 @@ RSpec.describe ApprovalMergeRequestRule, factory_default: :keep, feature_categor
           end
         end
 
-        context 'with matching branch specification' do
+        context 'with exact matching branch specification' do
           let(:branches) { ["release/staging"] }
 
           it { is_expected.to be(true) }
         end
 
-        context 'with matching branch specification' do
+        context 'with multiple branch specifications including a match' do
           let(:branches) { ["master", "release/staging"] }
 
           it { is_expected.to be(true) }
         end
 
-        context 'with matching branch specification' do
+        context 'with wildcard matching branch specification' do
           let(:branches) { ["release/*"] }
 
           it { is_expected.to be(true) }
@@ -1005,7 +1043,7 @@ RSpec.describe ApprovalMergeRequestRule, factory_default: :keep, feature_categor
           end
 
           it 'does not find applicable rules' do
-            expect(subject).to be_falsey
+            expect(applicable_to_branch).to be_falsey
           end
         end
       end

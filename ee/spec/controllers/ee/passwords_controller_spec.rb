@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe PasswordsController, feature_category: :system_access do
   describe '#create' do
     before do
-      @request.env["devise.mapping"] = Devise.mappings[:user]
+      request.env["devise.mapping"] = Devise.mappings[:user]
       stub_licensed_features(extended_audit_events: true)
     end
 

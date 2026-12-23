@@ -1,43 +1,50 @@
 import { GlModal, GlSprintf } from '@gitlab/ui';
 import MockAdapter from 'axios-mock-adapter';
-import { nextTick } from 'vue';
+import Vue, { nextTick } from 'vue';
+import VueApollo from 'vue-apollo';
+import { HTTP_STATUS_CREATED } from '@gitlab/frontend-utils';
+import { createMockClient } from 'helpers/mock_apollo_helper';
 import { markLocalStorageForQueuedAlert } from '~/invite_members/utils/trigger_successful_invite_alert';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
-import Api from '~/api';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_CREATED } from '~/lib/utils/http_status';
 import InviteMembersModal from '~/invite_members/components/invite_members_modal.vue';
 import EEInviteModalBase from 'ee/invite_members/components/invite_modal_base.vue';
 import CEInviteModalBase from '~/invite_members/components/invite_modal_base.vue';
 import MembersTokenSelect from '~/invite_members/components/members_token_select.vue';
-import { LEARN_GITLAB } from 'ee/invite_members/constants';
-import eventHub from '~/invite_members/event_hub';
 import ContentTransition from '~/invite_members/components/content_transition.vue';
+import SeatAssignmentHint from 'ee/invite_members/components/seat_assignment_hint.vue';
 
-import {
-  propsData,
-  postData,
-  newProjectPath,
-  user2,
-  user3,
-} from 'jest/invite_members/mock_data/member_modal';
+import { propsData, newProjectPath, user3 } from 'jest/invite_members/mock_data/member_modal';
 
 import { GROUPS_INVITATIONS_PATH, invitationsApiResponse } from '../mock_data';
 
 jest.mock('~/invite_members/utils/trigger_successful_invite_alert');
 
+Vue.use(VueApollo);
+
 describe('EEInviteMembersModal', () => {
   let wrapper;
   let mock;
 
-  const createComponent = (props = {}) => {
+  const createComponent = (props = {}, provide = {}) => {
+    const mockClient = createMockClient();
+    const apolloProvider = new VueApollo({
+      defaultClient: mockClient,
+      clients: {
+        customersDotClient: mockClient,
+        gitlabClient: mockClient,
+      },
+    });
+
     wrapper = shallowMountExtended(InviteMembersModal, {
+      apolloProvider,
       provide: {
         newProjectPath,
         name: propsData.name,
         overageMembersModalAvailable: true,
         rootGroupPath: 'root-group',
+        ...provide,
       },
       propsData: {
         usersLimitDataset: {},
@@ -58,6 +65,7 @@ describe('EEInviteMembersModal', () => {
 
   const findBase = () => wrapper.findComponent(EEInviteModalBase);
   const findMembersSelect = () => wrapper.findComponent(MembersTokenSelect);
+  const findSeatAssignmentHint = () => wrapper.findComponent(SeatAssignmentHint);
   const findActionButton = () => wrapper.findComponentByTestId('invite-modal-submit');
   const findMemberErrorAlert = () => wrapper.findByTestId('alert-member-error');
 
@@ -65,10 +73,6 @@ describe('EEInviteMembersModal', () => {
     findButton().vm.$emit('click', { preventDefault: jest.fn() });
 
   const clickInviteButton = emitClickFromModal(findActionButton);
-
-  const triggerOpenModal = ({ mode = 'default', source } = {}) => {
-    eventHub.$emit('open-modal', { mode, source });
-  };
 
   const triggerMembersTokenSelect = async (val) => {
     findMembersSelect().vm.$emit('input', val);
@@ -117,11 +121,15 @@ describe('EEInviteMembersModal', () => {
         expect(findMemberErrorAlert().exists()).toBe(true);
       });
 
-      it('clears error alert when member select is cleared', async () => {
-        findMembersSelect().vm.$emit('clear');
-        await nextTick();
+      describe('when member select is cleared', () => {
+        beforeEach(async () => {
+          findMembersSelect().vm.$emit('clear');
+          await nextTick();
+        });
 
-        expect(findMemberErrorAlert().exists()).toBe(false);
+        it('clears error alert', () => {
+          expect(findMemberErrorAlert().exists()).toBe(false);
+        });
       });
 
       it('does not mark local storage for queued requests alert', () => {
@@ -139,46 +147,54 @@ describe('EEInviteMembersModal', () => {
     });
 
     describe('hasErrorDuringInvite prop', () => {
-      it('passes hasErrorDuringInvite as true when there are invalid members', async () => {
-        createComponent();
-        wrapper.vm.invalidMembers = { foo: 'error message' };
-        await nextTick();
+      describe('when there are invalid members', () => {
+        beforeEach(async () => {
+          createComponent();
+          wrapper.vm.invalidMembers = { foo: 'error message' };
+          await nextTick();
+        });
 
-        expect(findBase().props('hasErrorDuringInvite')).toBe(true);
+        it('passes hasErrorDuringInvite as true', () => {
+          expect(findBase().props('hasErrorDuringInvite')).toBe(true);
+        });
       });
 
-      it('passes hasErrorDuringInvite as false when there are no invalid members', async () => {
-        createComponent();
-        wrapper.vm.invalidMembers = {};
-        await nextTick();
+      describe('when there are no invalid members', () => {
+        beforeEach(async () => {
+          createComponent();
+          wrapper.vm.invalidMembers = {};
+          await nextTick();
+        });
 
-        expect(findBase().props('hasErrorDuringInvite')).toBe(false);
+        it('passes hasErrorDuringInvite as false', () => {
+          expect(findBase().props('hasErrorDuringInvite')).toBe(false);
+        });
       });
     });
   });
 
-  describe('when on the Learn GitLab page', () => {
-    describe('when member is added successfully', () => {
-      beforeEach(async () => {
-        createComponent();
+  describe('describedById passed to MembersTokenSelect', () => {
+    describe('when the hint is shown', () => {
+      let describedById;
 
-        await triggerMembersTokenSelect([user2, user3]);
-
-        jest.spyOn(Api, 'inviteGroupMembers').mockResolvedValue({ data: postData });
-
-        clickInviteButton();
+      beforeEach(() => {
+        createComponent({}, { seatAssignmentModelEnabled: true });
+        describedById = findMembersSelect().props('describedById');
       });
 
-      it('emits the `showSuccessfulInvitationsAlert` event', async () => {
-        await triggerOpenModal({ source: LEARN_GITLAB });
+      it('is the seat assignment hint id', () => {
+        expect(describedById).toMatch(/_intro_text_suffix$/);
+        expect(findSeatAssignmentHint().attributes('id')).toBe(describedById);
+      });
+    });
 
-        jest.spyOn(eventHub, '$emit').mockImplementation();
+    describe('when the hint is not shown', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-        clickInviteButton();
-
-        await waitForPromises();
-
-        expect(eventHub.$emit).toHaveBeenCalledWith('showSuccessfulInvitationsAlert');
+      it('is empty', () => {
+        expect(findMembersSelect().props('describedById')).toBe('');
       });
     });
   });

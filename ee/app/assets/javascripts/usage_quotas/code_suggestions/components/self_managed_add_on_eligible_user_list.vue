@@ -3,7 +3,6 @@ import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { __ } from '~/locale';
 import { DEFAULT_PER_PAGE } from '~/api';
 import { fetchPolicies } from '~/lib/graphql';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import getAddOnEligibleUsers from 'ee/usage_quotas/add_on/graphql/self_managed_add_on_eligible_users.query.graphql';
 import {
   ADD_ON_ELIGIBLE_USERS_FETCH_ERROR_CODE,
@@ -28,7 +27,6 @@ export default {
     ErrorAlert,
     AddOnEligibleUserList,
   },
-  mixins: [glFeatureFlagMixin()],
   props: {
     addOnPurchaseId: {
       type: String,

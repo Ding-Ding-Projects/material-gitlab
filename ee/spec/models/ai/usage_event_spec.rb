@@ -25,6 +25,14 @@ RSpec.describe Ai::UsageEvent, feature_category: :value_stream_management do
       is_expected.not_to allow_value(5.months.ago).for(:timestamp).with_message(_('must be 3 months old at the most'))
     end
 
+    it 'allows timestamps up to 1 day in the future', :freeze_time do
+      is_expected.to allow_value(1.day.from_now).for(:timestamp)
+      is_expected.not_to allow_value(1.day.from_now + 1.second).for(:timestamp)
+        .with_message(_('must be 1 day in the future at the most'))
+      is_expected.not_to allow_value(2.years.from_now).for(:timestamp)
+        .with_message(_('must be 1 day in the future at the most'))
+    end
+
     it 'does not allow new deprecated events' do
       is_expected.not_to allow_value('code_suggestions_requested').for(:event).with_message(_('is read-only'))
     end
@@ -169,6 +177,12 @@ RSpec.describe Ai::UsageEvent, feature_category: :value_stream_management do
 
         event.store_to_pg
       end
+
+      it 'returns true when the buffer drops the row at its cap' do
+        allow(described_class.write_buffer).to receive(:add).and_return(nil)
+
+        expect(event.store_to_pg).to be(true)
+      end
     end
   end
 
@@ -193,10 +207,22 @@ RSpec.describe Ai::UsageEvent, feature_category: :value_stream_management do
                                                timestamp: 1.day.ago.to_f,
                                                user_id: user.id,
                                                namespace_path: namespace.traversal_path(with_organization: false),
+                                               traversal_path: namespace.traversal_path(with_organization: true),
                                                extras: { foo: 'bar' }.to_json
                                              })
 
         event.store_to_clickhouse
+      end
+
+      context 'without a namespace' do
+        let(:attributes) { super().merge(namespace: nil) }
+
+        it 'binds traversal_path to the organization' do
+          expect(ClickHouse::WriteBuffer).to receive(:add)
+            .with('ai_usage_events', hash_including(namespace_path: nil, traversal_path: "#{user.organization_id}/"))
+
+          event.store_to_clickhouse
+        end
       end
     end
   end

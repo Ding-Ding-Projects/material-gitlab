@@ -180,7 +180,7 @@ RSpec.describe Gitlab::UsageData, :aggregate_failures, feature_category: :servic
   end
 
   describe 'usage_activity_by_stage_manage' do
-    let_it_be(:error_rate) { Gitlab::Database::PostgresHll::BatchDistinctCounter::ERROR_RATE }
+    let_it_be(:error_rate) { 4.9 }
     let(:omniauth_providers) do
       [
         double('provider', name: 'google_oauth2'),
@@ -400,8 +400,8 @@ RSpec.describe Gitlab::UsageData, :aggregate_failures, feature_category: :servic
       for_defined_days_back do
         user = create(:user)
         create(:ci_build, user: user)
-        create(:ci_empty_pipeline, source: :external, user: user)
-        create(:ci_empty_pipeline, user: user)
+        create(:ci_pipeline, source: :external, user: user)
+        create(:ci_pipeline, user: user)
         create(:ci_pipeline, :auto_devops_source, user: user)
         create(:ci_pipeline, :repository_source, user: user)
         create(:ci_pipeline_schedule, owner: user)
@@ -431,7 +431,7 @@ RSpec.describe Gitlab::UsageData, :aggregate_failures, feature_category: :servic
     end
   end
 
-  describe '.data' do
+  describe '.data with a built usage data record' do
     let!(:ud) { build(:usage_data) }
 
     subject { described_class.data }

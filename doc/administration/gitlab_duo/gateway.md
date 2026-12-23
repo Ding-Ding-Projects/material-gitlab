@@ -1,8 +1,9 @@
 ---
 stage: AI Platform
 group: AI Core Infra
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
-title: AI Gateway
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+description: The default GitLab-managed AI Gateway with vendor language models.
+title: GitLab-managed AI Gateway
 ---
 
 The AI Gateway is a standalone service that gives access to AI-native GitLab Duo features.
@@ -10,8 +11,8 @@ The AI Gateway is a standalone service that gives access to AI-native GitLab Duo
 GitLab operates an instance of the AI Gateway, based in the cloud.
 This instance is used by GitLab.com, [GitLab Self-Managed](configure/_index.md), and GitLab Dedicated.
 
-You can also use a self-hosted AI Gateway instance on GitLab Self-Managed
-through [GitLab Duo Self-Hosted](../gitlab_duo_self_hosted/_index.md).
+To use your own AI Gateway on GitLab Self-Managed,
+see [self-hosted AI Gateway](../../install/install_ai_gateway.md).
 
 ## Region support
 

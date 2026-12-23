@@ -72,6 +72,25 @@ RSpec.describe 'ciLint', feature_category: :pipeline_composition do
     post_graphql_mutation(mutation, current_user: user)
   end
 
+  shared_examples 'returning the config to a granular token with validate_ci_config' do
+    let(:pat) do
+      create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project), permissions: :validate_ci_config)
+    end
+
+    it 'returns the config the session of its user gets', :aggregate_failures do
+      post_mutation
+      session_config = graphql_mutation_response(:ci_lint)['config']
+
+      post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+      expect(session_config).to include('status' => 'VALID')
+      expect(graphql_errors).to be_nil
+      expect(graphql_mutation_response(:ci_lint)['config']).to eq(session_config)
+    end
+  end
+
+  it_behaves_like 'returning the config to a granular token with validate_ci_config'
+
   it_behaves_like 'a working graphql query' do
     before do
       post_mutation
@@ -89,6 +108,16 @@ RSpec.describe 'ciLint', feature_category: :pipeline_composition do
     end
 
     let(:request) { post_graphql_mutation(mutation_without_config, token: { personal_access_token: pat }) }
+  end
+
+  it 'passes the GraphQL mutation surface to the linter' do
+    expect(Gitlab::Ci::Lint).to receive(:new)
+      .with(project: project, current_user: user, surface: :graphql_ci_lint)
+      .and_call_original
+
+    post_mutation
+
+    expect(graphql_errors).to be_nil
   end
 
   it 'returns the correct structure' do
@@ -222,28 +251,14 @@ RSpec.describe 'ciLint', feature_category: :pipeline_composition do
       # Detection lives in Gitlab::Ci::Lint, which the mutation routes through.
       allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
       allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-        .with(:ci_lint, scope: [user]).and_return(true)
+        .with(:ci_lint, scope: { user: user }).and_return(true)
     end
 
-    context 'when ci_enforce_ci_lint_rate_limit is enabled' do
-      it 'returns a top-level error and does not lint the config' do
-        post_mutation
+    it 'returns a top-level error and does not lint the config' do
+      post_mutation
 
-        expect(graphql_errors).to be_present
-        expect(graphql_mutation_response(:ci_lint)).to be_nil
-      end
-    end
-
-    context 'when ci_enforce_ci_lint_rate_limit is disabled (log-only mode)' do
-      before do
-        stub_feature_flags(ci_enforce_ci_lint_rate_limit: false)
-      end
-
-      it 'does not block the request and lints the config' do
-        post_mutation
-
-        expect(graphql_mutation_response(:ci_lint)['config']).to include('status' => 'VALID')
-      end
+      expect(graphql_errors).to be_present
+      expect(graphql_mutation_response(:ci_lint)).to be_nil
     end
   end
 
@@ -277,6 +292,7 @@ RSpec.describe 'ciLint', feature_category: :pipeline_composition do
     end
 
     it_behaves_like 'a working graphql query'
+    it_behaves_like 'returning the config to a granular token with validate_ci_config'
 
     it 'returns the correct structure with included files' do
       expect(graphql_mutation_response(:ci_lint)['config']).to eq(

@@ -21,7 +21,7 @@ module Resolvers
     argument :name, GraphQL::Types::String,
       required: false,
       experiment: { milestone: '17.11' },
-      description: 'Filter jobs by name.'
+      description: 'Filter jobs by name. Only applies to build jobs.'
 
     argument :sources, [::Types::Ci::JobSourceEnum],
       required: false,
@@ -38,9 +38,18 @@ module Resolvers
 
     alias_method :project, :object
 
+    def ready?(**args)
+      if args[:name].to_s.present? && args[:kind] == ::Ci::Bridge
+        raise Gitlab::Graphql::Errors::ArgumentError, 'Filtering by name is not supported for trigger jobs.'
+      end
+
+      super
+    end
+
     def resolve_with_lookahead(**args)
       @kind = args[:kind]
       @with_artifacts = args[:with_artifacts]
+      @extra_preloads = Feature.enabled?(:ci_project_jobs_resolver_extra_preloads, project)
 
       filter_by_name = args[:name].to_s.present?
       filter_by_sources = args[:sources].present?
@@ -78,16 +87,37 @@ module Resolvers
       @with_artifacts || @kind == ::Ci::Build
     end
 
+    def builds?
+      @kind.nil? || @kind == ::Ci::Build
+    end
+
     def preloads
-      base_preloads = {
-        previous_stage_jobs_or_needs: [:needs, :pipeline],
-        pipeline: [:user],
-        job_source: [:source]
-      }
+      base_preloads = @extra_preloads ? extra_preloads : legacy_preloads
 
       base_preloads[:artifacts] = [:job_artifacts] if should_preload_artifacts?
 
       base_preloads
+    end
+
+    def legacy_preloads
+      {
+        previous_stage_jobs_or_needs: [:needs, :pipeline],
+        pipeline: [:user],
+        job_source: [:source],
+        job_description: [:job_definition],
+        [:user_permissions, :read_job_artifacts] => [:pipeline]
+      }
+    end
+
+    def extra_preloads
+      {
+        previous_stage_jobs_or_needs: [:needs, :pipeline],
+        pipeline: [:user],
+        source: [:job_source],
+        tags: [:job_definition],
+        job_description: [:job_definition],
+        [:user_permissions, :read_job_artifacts] => builds? ? [:pipeline, :job_artifacts_archive] : [:pipeline]
+      }
     end
   end
 end

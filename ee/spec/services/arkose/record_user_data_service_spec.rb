@@ -66,6 +66,18 @@ RSpec.describe Arkose::RecordUserDataService, feature_category: :instance_resili
       end
     end
 
+    context 'when response is a fallback' do
+      let(:response) { AntiAbuse::IdentityVerification::ArkoseFallbackResponse.new('Arkose is down') }
+
+      it 'records the fallback for the user', :aggregate_failures do
+        expect(user).to receive(:assume_arkose_fallback_risk!).with(reason: 'Arkose is down')
+        expect(Users::ArkoseSession).not_to receive(:create_for_user_from_verify_response)
+        expect(UserCustomAttribute).not_to receive(:upsert_custom_attributes)
+
+        expect(service.execute).to be_success
+      end
+    end
+
     context 'when user is nil' do
       let(:user) { nil }
 

@@ -4,11 +4,12 @@ require 'spec_helper'
 
 RSpec.describe LdapGroupSyncWorker, feature_category: :system_access do
   include LdapHelpers
-  let(:subject) { described_class.new }
+  subject { described_class.new }
+
   let(:group) { create(:group) }
 
   def expect_fake_proxy(provider)
-    fake = double
+    fake = instance_double(EE::Gitlab::Auth::Ldap::Sync::Proxy)
     expect(EE::Gitlab::Auth::Ldap::Sync::Proxy)
       .to receive(:open).with(provider).and_yield(fake)
     fake
@@ -56,7 +57,7 @@ RSpec.describe LdapGroupSyncWorker, feature_category: :system_access do
     end
 
     it 'syncs with an existing proxy when one was given' do
-      fake_proxy = double('proxy')
+      fake_proxy = instance_double(EE::Gitlab::Auth::Ldap::Sync::Proxy)
       expect(subject).to receive(:sync_group).with(group, proxy: fake_proxy)
 
       subject.sync_groups([group], proxy: fake_proxy)

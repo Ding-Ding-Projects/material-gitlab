@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Groups > Usage quotas > Pipelines tab', :js, :saas, feature_category: :consumables_cost_management do
+RSpec.describe 'Groups > Usage quotas > Pipelines tab', :js, :saas, feature_category: :usage_visibility do
   include UsageQuotasHelpers
 
   let_it_be(:user) do
@@ -84,7 +84,7 @@ RSpec.describe 'Groups > Usage quotas > Pipelines tab', :js, :saas, feature_cate
       let(:gitlab_dot_com) { false }
 
       it "does not show 'Buy additional compute minutes' button" do
-        expect(page).not_to have_content('Buy additional compute minutes')
+        expect(page).to have_no_content('Buy additional compute minutes')
       end
     end
 
@@ -95,7 +95,7 @@ RSpec.describe 'Groups > Usage quotas > Pipelines tab', :js, :saas, feature_cate
 
       within_testid('pipelines-quota-tab-project-table') do
         expect(page).to have_content(project.full_name)
-        expect(page).not_to have_content(other_project.full_name)
+        expect(page).to have_no_content(other_project.full_name)
       end
 
       link = page.find('a', text: 'Buy additional compute minutes')
@@ -116,8 +116,8 @@ RSpec.describe 'Groups > Usage quotas > Pipelines tab', :js, :saas, feature_cate
       it 'does not show projects with 0 compute minutes used' do
         within_testid('pipelines-quota-tab-project-table') do
           expect(page).to have_content(project.full_name)
-          expect(page).not_to have_content(other_project.full_name)
-          expect(page).not_to have_content(no_minutes_project.full_name)
+          expect(page).to have_no_content(other_project.full_name)
+          expect(page).to have_no_content(no_minutes_project.full_name)
         end
       end
 
@@ -141,7 +141,7 @@ RSpec.describe 'Groups > Usage quotas > Pipelines tab', :js, :saas, feature_cate
   describe 'Purchase additional compute minutes' do
     include_context 'when user is allowed to see usage quotas'
 
-    it 'points to GitLab compute purchase flow' do
+    it 'points to the compute minutes purchase flow' do
       expect(page).to have_link('Buy additional compute minutes',
         href: "#{buy_minutes_subscriptions_link(group)}&ref_source=group_usage_quotas_page")
     end
@@ -219,7 +219,7 @@ RSpec.describe 'Groups > Usage quotas > Pipelines tab', :js, :saas, feature_cate
     end
 
     it 'displays info alert for table' do
-      expect(page).to have_selector '[data-testid="project-usage-info-alert"]'
+      expect(page).to have_css '[data-testid="project-usage-info-alert"]'
     end
   end
 
@@ -250,7 +250,7 @@ RSpec.describe 'Groups > Usage quotas > Pipelines tab', :js, :saas, feature_cate
     end
 
     it 'shows no compute quota info' do
-      expect(page).not_to have_selector('[data-testid="pipelines-tab-app"]')
+      expect(page).to have_no_css('[data-testid="pipelines-tab-app"]')
     end
   end
 
@@ -271,7 +271,7 @@ RSpec.describe 'Groups > Usage quotas > Pipelines tab', :js, :saas, feature_cate
 
     context 'when user is not allowed to add minutes' do
       it 'opens limited access modal' do
-        expect(page).to have_selector('[data-testid="limited-access-modal-id"]')
+        expect(page).to have_css('[data-testid="limited-access-modal-id"]')
         expect(page).to have_content('Changes to subscriptions from GitLab partners require assistance')
       end
     end

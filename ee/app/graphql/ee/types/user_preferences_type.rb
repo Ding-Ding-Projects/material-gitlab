@@ -19,6 +19,17 @@ module EE
           method: :knowledge_graph_governing_namespace_with_fallback,
           description: 'Governing and billing namespace for Orbit.',
           skip_type_authorization: [:read_namespace]
+
+        field :policy_advanced_editor,
+          GraphQL::Types::Boolean,
+          null: false,
+          description: 'Whether the user uses the advanced editor for security policies.',
+          experiment: { milestone: '19.8' },
+          feature_category: :security_policy_management
+      end
+
+      def orbit_settings
+        object.effective_orbit_settings
       end
     end
   end

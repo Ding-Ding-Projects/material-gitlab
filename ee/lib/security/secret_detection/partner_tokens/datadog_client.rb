@@ -9,15 +9,8 @@ module Security
       class DatadogClient < BaseClient
         API_ENDPOINT = 'https://api.datadoghq.com/api/v1/validate'
         ACCEPT_HEADER = 'application/json'
-        TOKEN_PATTERN = /\A[a-f0-9]{32}\z/
 
         private
-
-        def valid_format?(token_value)
-          return false unless token_value
-
-          token_value.match?(TOKEN_PATTERN)
-        end
 
         def verify_partner_token(token_value)
           response = make_request(

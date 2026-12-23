@@ -8,7 +8,7 @@ fragment MergeRequestDashboardFragment on MergeRequest {
   id
   reference(full: true)
   title
-  webUrl
+  webPath
   draft
   state
   author {

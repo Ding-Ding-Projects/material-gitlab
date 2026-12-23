@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Llm::AiGateway::Completions::ReviewMergeRequest::ResponseBodyParser, feature_category: :duo_code_review do
+RSpec.describe Gitlab::Llm::AiGateway::Completions::ReviewMergeRequest::ResponseBodyParser, feature_category: :dap_code_review do
   subject(:parser) { described_class.new(body) }
 
   let(:body) { nil }
@@ -35,6 +35,22 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::ReviewMergeRequest::Response
 
           Third line of comment
           NOTE_CONTENT
+        end
+      end
+
+      context 'with category and confidence attributes' do
+        let(:body) do
+          <<~RESPONSE
+            <review>
+            <comment file="example.rb" new_line="2" severity="major" category="bug" confidence="8">
+            Example comment
+            </comment>
+            </review>
+          RESPONSE
+        end
+
+        it 'returns the classification' do
+          expect(parser.comments.sole).to have_attributes(severity: 'major', category: 'bug', confidence: 8)
         end
       end
 

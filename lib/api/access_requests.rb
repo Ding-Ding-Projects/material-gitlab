@@ -11,14 +11,27 @@ module API
     feature_category :system_access
 
     %w[group project].each do |source_type|
+      minimal_access_note = ''
+      if source_type == 'group'
+        minimal_access_note = ' On Premium and Ultimate, `5` (Minimal access) is also valid when `id` is a ' \
+          'top-level group.'
+      end
+
       params do
         requires :id, type: String,
-          desc: "The ID or URL-encoded path of the #{source_type} owned by the authenticated user"
+          desc: "ID or URL-encoded path of the #{source_type}."
       end
       resource source_type.pluralize, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
         desc "List all access requests for a #{source_type}" do
           detail "Lists all access requests for a specified #{source_type} that are viewable by the authenticated user."
           success Entities::AccessRequester
+          is_array true
+          failure [
+            { code: 400, message: 'Bad request' },
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' }
+          ]
           tags %w[access_requests]
         end
         params do
@@ -45,11 +58,20 @@ module API
             "state" => "active",
             "requested_at" => "2012-10-22T14:13:35Z"
           }
+          failure [
+            { code: 400, message: 'Bad request' },
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' }
+          ]
           tags %w[access_requests]
         end
         route_setting :authorization, permissions: :create_access_request, boundary_type: :user
         post ":id/access_requests" do
           source = find_source(source_type, params[:id])
+
+          check_member_notification_email_rate_limit!(source)
+
           access_requester = source.request_access(current_user)
 
           if access_requester.persisted?
@@ -69,12 +91,21 @@ module API
             "created_at" => "2012-10-22T14:13:35Z",
             "access_level" => "20"
           }
+          failure [
+            { code: 400, message: 'Bad request' },
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' }
+          ]
           tags %w[access_requests]
         end
         params do
-          requires :user_id, type: Integer, desc: 'The user ID of the access requester'
+          requires :user_id, type: Integer, desc: 'ID of the user requesting access.'
           # rubocop:disable API/AccessLevelStringType -- Introduced before the cop
-          optional :access_level, type: Integer, desc: 'A valid access level (defaults: `30`, the Developer role)',
+          optional :access_level, type: Integer,
+            desc: 'Access level to grant to the approved user. Possible values: `10` (Guest), `15` (Planner), ' \
+              '`20` (Reporter), `25` (Security Manager), `30` (Developer), `40` (Maintainer), or `50` (Owner). ' \
+              "For more information, see [roles](https://docs.gitlab.com/user/permissions/#default-roles).#{minimal_access_note}",
             default: 30
           # rubocop:enable API/AccessLevelStringType
         end
@@ -84,6 +115,9 @@ module API
           source = find_source(source_type, params[:id])
 
           access_requester = source.requesters.find_by!(user_id: params[:user_id])
+
+          check_member_add_update_rate_limit!(source)
+
           result = ::Members::ApproveAccessRequestService
             .new(current_user, declared_params)
             .execute(access_requester)
@@ -96,10 +130,17 @@ module API
         desc 'Deny an access request' do
           detail "Denies an access request for a specified user in a #{source_type}."
           success code: 204, message: 'Resource deleted'
+          failure [
+            { code: 400, message: 'Bad request' },
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' },
+            { code: 412, message: 'Precondition failed' }
+          ]
           tags %w[access_requests]
         end
         params do
-          requires :user_id, type: Integer, desc: 'The user ID of the access requester'
+          requires :user_id, type: Integer, desc: 'ID of the user requesting access.'
         end
         # rubocop: disable CodeReuse/ActiveRecord
         route_setting :authorization, permissions: :delete_access_request,

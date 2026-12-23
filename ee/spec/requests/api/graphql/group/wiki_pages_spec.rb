@@ -47,6 +47,44 @@ RSpec.describe 'getting group wiki pages', feature_category: :wiki do
       end
     end
 
+    describe 'N+1 queries' do
+      let_it_be(:n_plus_one_group, freeze: false) { create(:group, developers: current_user) }
+      let_it_be(:n_plus_one_wiki, freeze: false) { create(:wiki, container: n_plus_one_group, user: current_user) }
+
+      let(:n_plus_one_query) do
+        <<~QUERY
+          query($path: ID!) {
+            group(fullPath: $path) {
+              wikiPages {
+                nodes { id title slug }
+              }
+            }
+          }
+        QUERY
+      end
+
+      def post_n_plus_one_query
+        post_graphql(n_plus_one_query, current_user: current_user, variables: { path: n_plus_one_group.full_path })
+      end
+
+      it 'does not run a query per wiki page' do
+        create(:wiki_page, wiki: n_plus_one_wiki, title: 'apple')
+        post_n_plus_one_query
+
+        control = ActiveRecord::QueryRecorder.new(skip_cached: false) { post_n_plus_one_query }
+
+        %w[banana cherry date].each { |title| create(:wiki_page, wiki: n_plus_one_wiki, title: title) }
+        post_n_plus_one_query
+
+        expect { post_n_plus_one_query }.not_to exceed_all_query_limit(control)
+        expect(wiki_pages_slugs).to eq(%w[apple banana cherry date])
+      end
+
+      def wiki_pages_slugs
+        graphql_data_at(:group, :wiki_pages, :nodes, :slug)
+      end
+    end
+
     context 'with pagination' do
       let_it_be(:paginated_group, freeze: false) { create(:group, developers: current_user) }
       let_it_be(:paginated_wiki, freeze: false) { create(:wiki, container: paginated_group, user: current_user) }

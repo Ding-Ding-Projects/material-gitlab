@@ -139,11 +139,17 @@ describe('Jobs Store Utils', () => {
       });
     });
 
-    it('parses a closed section as open when hash is present', () => {
-      const result = logLinesParser(mockContentSectionClosed, {}, '#L1');
+    describe('when hash is present', () => {
+      let result;
 
-      expect(result.sections['mock-closed-section']).toMatchObject({
-        isClosed: false,
+      beforeEach(() => {
+        result = logLinesParser(mockContentSectionClosed, {}, '#L1');
+      });
+
+      it('parses a closed section as open', () => {
+        expect(result.sections['mock-closed-section']).toMatchObject({
+          isClosed: false,
+        });
       });
     });
 
@@ -303,6 +309,13 @@ describe('Jobs Store Utils', () => {
           },
         },
       });
+    });
+
+    it('returns frozen lines so Vue does not make them reactive', () => {
+      const { lines } = logLinesParser(mockContentSection);
+
+      expect(lines.length).toBeGreaterThan(0);
+      expect(lines.every((line) => Object.isFrozen(line))).toBe(true);
     });
 
     it('parses an interrupted job', () => {

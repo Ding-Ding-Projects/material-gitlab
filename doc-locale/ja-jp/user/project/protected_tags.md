@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: Gitでタグを作成できるユーザーを制御し、誤ったタグの更新や削除を防ぐために、保護タグを使用します。
 title: 保護タグ
 ---
@@ -33,7 +33,7 @@ title: 保護タグ
 
 ## 保護タグの設定 {#configuring-protected-tags}
 
-前提要件: 
+前提条件: 
 
 - プロジェクトのメンテナーロール以上が必要です。
 
@@ -154,7 +154,7 @@ graph LR
 
 [デプロイキー](deploy_keys/_index.md)に保護タグの作成を許可できます。
 
-前提要件: 
+前提条件: 
 
 - デプロイキーがプロジェクトに対して有効である必要があります。プロジェクトのデプロイキーは、作成時にデフォルトで有効になっています。ただし、パブリックデプロイキーにプロジェクトへのアクセス権が[付与](deploy_keys/_index.md#grant-project-access-to-a-public-deploy-key)されている必要があります。
 - デプロイキーには、プロジェクトリポジトリへの[書き込みアクセス](deploy_keys/_index.md#permissions)権が必要です。
@@ -183,7 +183,7 @@ graph LR
 
 GitLab APIまたはGitLabユーザーインターフェースを使用して、保護タグを手動で削除できます。
 
-前提要件: 
+前提条件: 
 
 - **Allowed to create or delete**（作成または削除が許可されている）リストに登録されている必要があります。
 

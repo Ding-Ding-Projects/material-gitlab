@@ -29,21 +29,41 @@ RSpec.shared_examples 'write access for a read-only GitLab (EE) instance in main
     end
   end
 
+  shared_examples_for 'an allowed maintenance mode authentication request' do
+    it 'allows the request' do
+      response = request.post(File.join(relative_url_root, path))
+
+      expect(response).not_to be_redirect
+      expect(subject).not_to have_maintenance_mode_message
+    end
+
+    it 'allows the request with a trailing slash' do
+      response = request.post("#{File.join(relative_url_root, path)}/")
+
+      expect(response).not_to be_redirect
+      expect(subject).not_to have_maintenance_mode_message
+    end
+  end
+
   shared_examples_for 'sign in/out and OAuth are allowed' do
     include LdapHelpers
     include LoginHelpers
 
-    before do
-      stub_ldap_setting({ enabled: true })
-      Rails.application.reload_routes!
+    before_all do
+      RSpec::Mocks.with_temporary_scope do
+        stub_ldap_setting({ enabled: true })
+        Rails.application.reload_routes!
+      end
 
-      # SAML draws a custom route, LDAP doesn't, so the reload needs to happen before this
-      # to prevent overwriting the SAML route.
-      stub_omniauth_saml_config(enabled: true, auto_link_saml_user: true, allow_single_sign_on: ['saml'])
+      prepare_provider_route('saml')
     end
 
     after(:all) do
-      Rails.application.reload_routes!
+      restore_provider_routes
+    end
+
+    before do
+      stub_config_setting(relative_url_root:)
     end
 
     where(:description, :path) do
@@ -56,18 +76,16 @@ RSpec.shared_examples 'write access for a read-only GitLab (EE) instance in main
     end
 
     with_them do
-      it "expects a POST to #{description} URL to be allowed" do
-        response = request.post(path)
+      context 'without a relative URL' do
+        let(:relative_url_root) { '' }
 
-        expect(response).not_to be_redirect
-        expect(subject).not_to have_maintenance_mode_message
+        it_behaves_like 'an allowed maintenance mode authentication request'
       end
 
-      it "expects a POST to #{description} URL with trailing slash to be allowed" do
-        response = request.post("#{path}/")
+      context 'with a relative URL' do
+        let(:relative_url_root) { '/gitlab' }
 
-        expect(response).not_to be_redirect
-        expect(subject).not_to have_maintenance_mode_message
+        it_behaves_like 'an allowed maintenance mode authentication request'
       end
     end
   end
@@ -79,9 +97,18 @@ RSpec.shared_examples 'write access for a read-only GitLab (EE) instance in main
   end
 
   context 'normal requests to a read-only GitLab instance' do
-    let(:fake_app) { ->(env) { [200, { 'Content-Type' => 'text/plain' }, ['OK']] } }
+    let(:fake_app) { ->(_env) { [200, { 'Content-Type' => 'text/plain' }, ['OK']] } }
 
     it_behaves_like 'allowlisted /admin/geo requests'
+
+    it 'does not recognize unrelated POST routes' do
+      expect(Rails.application.routes).not_to receive(:recognize_path)
+
+      response = request.post('/test_request')
+
+      expect(response).to be_redirect
+      expect(subject).to have_maintenance_mode_message
+    end
 
     it "expects a PUT request to /api/v4/application/settings to be allowed" do
       response = request.send(:put, "/api/v4/application/settings")
@@ -100,6 +127,30 @@ RSpec.shared_examples 'write access for a read-only GitLab (EE) instance in main
     context 'without Geo enabled' do
       it_behaves_like 'LFS changes are disallowed'
       it_behaves_like 'sign in/out and OAuth are allowed'
+    end
+
+    context 'when a relative URL root is configured' do
+      let(:relative_url_root) { '/gitlab' }
+
+      before do
+        stub_config_setting(relative_url_root:)
+      end
+
+      where(:request_method, :path) do
+        :put   | 'api/v4/application/settings'
+        :post  | 'admin/application_settings/general'
+        :patch | 'admin/geo/sites/1'
+        :post  | 'jwt/auth'
+      end
+
+      with_them do
+        it 'allows the request' do
+          response = request.send(request_method, File.join(relative_url_root, path))
+
+          expect(response).not_to be_redirect
+          expect(subject).not_to have_maintenance_mode_message
+        end
+      end
     end
 
     context 'on Geo primary' do
@@ -140,6 +191,21 @@ RSpec.shared_examples 'write access for a read-only GitLab (EE) instance in main
 
         it "expects a POST #{description} URL with trailing slash to be allowed" do
           response = request.post("#{path}/")
+
+          expect(response).not_to be_redirect
+          expect(subject).not_to have_maintenance_mode_message
+        end
+      end
+
+      context 'when a relative URL root is configured' do
+        let(:relative_url_root) { '/gitlab' }
+
+        before do
+          stub_config_setting(relative_url_root:)
+        end
+
+        it 'allows Geo sign out' do
+          response = request.post(File.join(relative_url_root, 'users/auth/geo/sign_out'))
 
           expect(response).not_to be_redirect
           expect(subject).not_to have_maintenance_mode_message

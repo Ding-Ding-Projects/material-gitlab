@@ -5,10 +5,8 @@ require 'spec_helper'
 RSpec.describe Resolvers::PaginatedTreeResolver, feature_category: :source_code_management do
   include GraphqlHelpers
 
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
+  # `freeze: false` is required: some `let_it_be` subjects can't be frozen by default.
+  # Don't drop these opt-outs or use `let_it_be_with_reload`/`refind`
   # (see gitlab-org/gitlab#602925).
   let_it_be(:project, freeze: false) { create(:project, :repository) }
   let_it_be(:repository, freeze: false) { project.repository }
@@ -18,7 +16,7 @@ RSpec.describe Resolvers::PaginatedTreeResolver, feature_category: :source_code_
   end
 
   describe '#resolve', :aggregate_failures do
-    subject { resolve_repository(args, opts) }
+    subject(:resolved_tree) { resolve_repository(args, opts) }
 
     let(:args) { { ref: 'master' } }
     let(:opts) { {} }
@@ -81,23 +79,20 @@ RSpec.describe Resolvers::PaginatedTreeResolver, feature_category: :source_code_
         let(:args) { super().merge(after: 'invalid') }
 
         it 'generates an error' do
-          expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::BaseError) { subject }
-          expect(subject.extensions.keys).to match_array([:code, :gitaly_code, :service])
+          expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::BaseError) { resolved_tree }
+          expect(resolved_tree.extensions.keys).to match_array([:code, :gitaly_code, :service])
         end
       end
 
       context 'when the page token is stale' do
         before do
-          allow(repository).to receive(:tree)
-            .and_raise(Gitlab::Git::InvalidPageToken, 'Invalid page token: invalid')
+          grpc_err = GRPC::InvalidArgument.new('could not find starting OID: invalid')
+          allow(repository).to receive(:tree).and_raise(Gitlab::Git::InvalidPageToken, grpc_err)
         end
 
-        it 'generates an error with the same extensions' do
-          expect_graphql_error_to_be_created(
-            Gitlab::Graphql::Errors::BaseError, 'Invalid page token: invalid'
-          ) { subject }
-
-          expect(subject.extensions).to eq(code: 'invalid_argument', gitaly_code: 3, service: 'git')
+        it 'generates an error carrying the gRPC details' do
+          expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::BaseError) { resolved_tree }
+          expect(resolved_tree.extensions).to eq(code: 'invalid_argument', gitaly_code: 3, service: 'git')
         end
       end
 
@@ -122,6 +117,27 @@ RSpec.describe Resolvers::PaginatedTreeResolver, feature_category: :source_code_
       end
     end
 
+    context 'with the repository read rate limit' do
+      around do |example|
+        Gitlab::IpAddressState.with('198.51.100.1') { example.run }
+      end
+
+      it 'rejects a throttled request before any Gitaly call', :aggregate_failures do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:repository_read_unauthenticated, scope: { ip: '198.51.100.1' })
+          .and_return(true)
+        expect(Gitlab::GitalyClient).not_to receive(:call)
+
+        expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ResourceNotAvailable) { resolved_tree }
+      end
+
+      it 'resolves when not throttled' do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(false)
+
+        expect(items.first).to be_an_instance_of(Tree)
+      end
+    end
+
     describe 'Custom error handling' do
       before do
         grpc_err = GRPC::Unavailable.new
@@ -129,11 +145,9 @@ RSpec.describe Resolvers::PaginatedTreeResolver, feature_category: :source_code_
       end
 
       context 'when gitaly is not available' do
-        let(:request) { get :index, format: :html, params: { namespace_id: project.namespace, project_id: project } }
-
         it 'generates an unavailable error' do
-          expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::BaseError) { subject }
-          expect(subject.extensions).to eq(code: 'unavailable', gitaly_code: 14, service: 'git')
+          expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::BaseError) { resolved_tree }
+          expect(resolved_tree.extensions).to eq(code: 'unavailable', gitaly_code: 14, service: 'git')
         end
       end
     end

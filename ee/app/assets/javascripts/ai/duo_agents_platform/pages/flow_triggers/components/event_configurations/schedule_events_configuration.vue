@@ -1,13 +1,12 @@
 <script>
-import { GlCard, GlCollapsibleListbox, GlFormGroup, GlFormInput } from '@gitlab/ui';
+import { GlCollapsibleListbox, GlFormGroup, GlFormInput } from '@gitlab/ui';
 import { uniqueId } from 'lodash-es';
-import { getWeekdayNames } from '~/lib/utils/datetime_utility';
-import { s__ } from '~/locale';
+import { formatTimezone, getWeekdayNames } from '~/lib/utils/datetime_utility';
+import { __, s__ } from '~/locale';
 import TimezoneDropdown from '~/vue_shared/components/timezone_dropdown/timezone_dropdown.vue';
 import {
   FLOW_TRIGGER_TYPE_SCHEDULE,
   SCHEDULE_DAY_OF_MONTH_MAX,
-  SCHEDULE_DEFAULT_TIMEZONE,
   SCHEDULE_FIELD_DAY_OF_MONTH,
   SCHEDULE_FIELD_DAY_OF_WEEK,
   SCHEDULE_FIELD_HOUR,
@@ -19,17 +18,24 @@ import {
   SCHEDULE_HOUR_MIN,
   SCHEDULE_MINUTE_VALUES,
 } from 'ee/ai/duo_agents_platform/constants';
-import { parseScheduleConfig, randomizeScheduleDefaults } from 'ee/ai/duo_agents_platform/utils';
+import {
+  defaultScheduleTimezone,
+  parseScheduleConfig,
+  randomizeScheduleDefaults,
+} from 'ee/ai/duo_agents_platform/utils';
+import ScheduledTriggersDisabledAlert from 'ee/ai/duo_agents_platform/components/common/scheduled_triggers_disabled_alert.vue';
+import ScheduleAccessNote from './schedule_access_note.vue';
 
 const SCHEDULE_SCOPE = FLOW_TRIGGER_TYPE_SCHEDULE.value;
 
 export default {
   name: 'ScheduleEventsConfiguration',
   components: {
-    GlCard,
     GlCollapsibleListbox,
     GlFormGroup,
     GlFormInput,
+    ScheduleAccessNote,
+    ScheduledTriggersDisabledAlert,
     TimezoneDropdown,
   },
   inject: {
@@ -51,14 +57,35 @@ export default {
       required: false,
       default: null,
     },
+    serviceAccountRole: {
+      type: String,
+      required: false,
+      default: null,
+    },
+    // The automation modal shows its own safe use notice.
+    compact: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
   },
   emits: ['input'],
   data() {
     return {
+      frequencyLabelId: uniqueId('schedule-frequency-label-'),
+      dayLabelId: uniqueId('schedule-day-label-'),
+      hourLabelId: uniqueId('schedule-hour-label-'),
       minuteLabelId: uniqueId('schedule-minute-label-'),
+      timezoneLabelId: uniqueId('schedule-timezone-label-'),
+      timezoneSearchTerm: '',
     };
   },
   computed: {
+    runAtDescription() {
+      return s__(
+        'DuoAgentsPlatform|Automations might run a few minutes after the scheduled time to distribute load across the system.',
+      );
+    },
     schedule() {
       return parseScheduleConfig(this.value) ?? {};
     },
@@ -86,9 +113,6 @@ export default {
     showRunAt() {
       return this.showHour || this.showMinute;
     },
-    hasContextualFields() {
-      return this.activeFields.length > 0;
-    },
     frequencyToggleText() {
       return (
         SCHEDULE_FREQUENCIES.find((option) => option.value === this.frequency)?.text ??
@@ -110,33 +134,43 @@ export default {
     dayOfMonthToggleText() {
       return this.schedule.dayOfMonth != null ? String(this.schedule.dayOfMonth) : '';
     },
-    hour() {
-      return this.schedule.hour ?? 0;
+    hourItems() {
+      return Array.from({ length: SCHEDULE_HOUR_MAX - SCHEDULE_HOUR_MIN + 1 }, (_, index) => {
+        const value = SCHEDULE_HOUR_MIN + index;
+        return { value, text: String(value).padStart(2, '0') };
+      });
+    },
+    hourToggleText() {
+      return String(this.schedule.hour ?? 0).padStart(2, '0');
     },
     minuteItems() {
       return SCHEDULE_MINUTE_VALUES.map((value) => ({
         value,
-        text: String(value).padStart(2, '0'),
+        text: this.formatMinute(value),
       }));
     },
     minuteToggleText() {
-      return String(this.schedule.minute ?? 0).padStart(2, '0');
+      return this.formatMinute(this.schedule.minute ?? 0);
+    },
+    timezoneItems() {
+      const term = this.timezoneSearchTerm.toLowerCase();
+
+      return this.timezoneData
+        .map((timezone) => ({ value: timezone.identifier, text: formatTimezone(timezone) }))
+        .filter(({ text }) => text.toLowerCase().includes(term));
+    },
+    timezoneText() {
+      const timezone = this.timezoneData.find((tz) => tz.identifier === this.schedule.timezone);
+      return timezone ? formatTimezone(timezone) : this.schedule.timezone || __('Select timezone');
     },
     defaultTimezone() {
-      // Only default to a zone the dropdown can actually display — storing an identifier absent
-      // from `timezoneData` (e.g. a deprecated profile zone) would pass validation yet show blank.
-      const isSelectable = (identifier) =>
-        this.timezoneData.some((tz) => tz.identifier === identifier);
-
-      if (this.userTimezone && isSelectable(this.userTimezone)) return this.userTimezone;
-
-      const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      if (isSelectable(browserTimezone)) return browserTimezone;
-
-      return isSelectable(SCHEDULE_DEFAULT_TIMEZONE) ? SCHEDULE_DEFAULT_TIMEZONE : '';
+      return defaultScheduleTimezone(this.timezoneData, this.userTimezone);
     },
   },
   methods: {
+    formatMinute(value) {
+      return this.showHour ? String(value).padStart(2, '0') : String(value);
+    },
     emitSchedule(nextSchedule) {
       this.$emit('input', { ...this.value, [SCHEDULE_SCOPE]: nextSchedule });
     },
@@ -146,14 +180,13 @@ export default {
     onSelectFrequency(frequency) {
       this.emitSchedule(randomizeScheduleDefaults(frequency, { timezone: this.defaultTimezone }));
     },
-    onHourInput(value) {
-      const parsed = Number.parseInt(value, 10);
-      if (Number.isNaN(parsed)) {
-        return;
-      }
-      this.patchSchedule({
-        hour: Math.min(Math.max(parsed, SCHEDULE_HOUR_MIN), SCHEDULE_HOUR_MAX),
-      });
+    onSelectHour(hour) {
+      this.patchSchedule({ hour });
+    },
+    // An empty or fractional entry clears the hour, so the existing validation reports it.
+    onInputHour(value) {
+      const hour = value === '' ? null : Number(value);
+      this.patchSchedule({ hour: Number.isInteger(hour) ? hour : null });
     },
     onSelectMinute(minute) {
       this.patchSchedule({ minute });
@@ -168,9 +201,6 @@ export default {
       this.patchSchedule({ timezone: timezone.identifier });
     },
   },
-  runAtDescription: s__(
-    'DuoAgentsPlatform|Triggers might run a few minutes after the scheduled time to distribute load across the system.',
-  ),
   SCHEDULE_FREQUENCIES,
   SCHEDULE_HOUR_MIN,
   SCHEDULE_HOUR_MAX,
@@ -178,37 +208,56 @@ export default {
 </script>
 
 <template>
-  <gl-card>
-    <template #header>
-      <h4 class="gl-m-0 gl-text-base gl-font-semibold">
-        {{ __('Schedule') }}
-      </h4>
-    </template>
+  <div
+    class="gl-flex"
+    :class="compact ? 'gl-flex-wrap gl-items-center gl-gap-x-4 gl-gap-y-3' : 'gl-flex-col gl-gap-4'"
+  >
+    <scheduled-triggers-disabled-alert :scheduled="true" class="gl-w-full" />
+
+    <p
+      v-if="!compact"
+      class="gl-border gl-mb-0 gl-rounded-lg gl-border-subtle gl-bg-subtle gl-px-4 gl-py-3 gl-text-subtle"
+      data-testid="schedule-safe-use-notice"
+    >
+      <schedule-access-note :service-account-role="serviceAccountRole" />
+    </p>
 
     <gl-form-group
-      :label="s__('DuoAgentsPlatform|Frequency')"
+      :label="compact ? null : s__('DuoAgentsPlatform|Frequency')"
       :state="!invalidFeedback"
       :invalid-feedback="invalidFeedback"
-      :class="{ 'gl-mb-0': !hasContextualFields }"
+      class="!gl-mb-0"
     >
+      <span v-if="compact" :id="frequencyLabelId" class="gl-sr-only">{{
+        s__('DuoAgentsPlatform|Frequency')
+      }}</span>
       <gl-collapsible-listbox
         :items="$options.SCHEDULE_FREQUENCIES"
         :selected="frequency"
         :toggle-text="frequencyToggleText"
         :header-text="s__('DuoAgentsPlatform|Select frequency')"
+        :toggle-aria-labelled-by="compact ? frequencyLabelId : null"
         data-testid="frequency-listbox"
-        block
+        :block="!compact"
         @select="onSelectFrequency"
       />
     </gl-form-group>
 
-    <gl-form-group v-if="showDayOfWeek" :label="s__('DuoAgentsPlatform|Run on')" class="gl-mb-5">
+    <gl-form-group
+      v-if="showDayOfWeek"
+      :label="compact ? null : s__('DuoAgentsPlatform|Run on')"
+      class="!gl-mb-0"
+    >
       <div class="gl-flex gl-items-center gl-gap-3">
+        <span v-if="compact" :id="dayLabelId" class="gl-sr-only">{{
+          s__('DuoAgentsPlatform|Run on')
+        }}</span>
         <gl-collapsible-listbox
           :items="dayOfWeekItems"
           :selected="schedule.dayOfWeek"
           :toggle-text="dayOfWeekToggleText"
           :header-text="s__('DuoAgentsPlatform|Select day of the week')"
+          :toggle-aria-labelled-by="compact ? dayLabelId : null"
           data-testid="day-of-week-listbox"
           @select="onSelectDayOfWeek"
         />
@@ -216,13 +265,21 @@ export default {
       </div>
     </gl-form-group>
 
-    <gl-form-group v-if="showDayOfMonth" :label="s__('DuoAgentsPlatform|Run on')" class="gl-mb-5">
+    <gl-form-group
+      v-if="showDayOfMonth"
+      :label="compact ? null : s__('DuoAgentsPlatform|Run on')"
+      class="!gl-mb-0"
+    >
       <div class="gl-flex gl-items-center gl-gap-3">
+        <span v-if="compact" :id="dayLabelId" class="gl-sr-only">{{
+          s__('DuoAgentsPlatform|Run on')
+        }}</span>
         <gl-collapsible-listbox
           :items="dayOfMonthItems"
           :selected="schedule.dayOfMonth"
           :toggle-text="dayOfMonthToggleText"
           :header-text="s__('DuoAgentsPlatform|Select day of the month')"
+          :toggle-aria-labelled-by="compact ? dayLabelId : null"
           data-testid="day-of-month-listbox"
           @select="onSelectDayOfMonth"
         />
@@ -232,23 +289,38 @@ export default {
 
     <gl-form-group
       v-if="showRunAt"
-      :label="s__('DuoAgentsPlatform|Run at')"
-      :description="$options.runAtDescription"
-      class="gl-mb-5"
+      :label="compact ? null : s__('DuoAgentsPlatform|Run at')"
+      :description="compact ? null : runAtDescription"
+      class="!gl-mb-0"
     >
       <div class="gl-flex gl-items-center gl-gap-2">
-        <gl-form-input
-          v-if="showHour"
-          :value="hour"
-          :aria-label="s__('DuoAgentsPlatform|Hour (24-hour)')"
-          type="number"
-          :min="$options.SCHEDULE_HOUR_MIN"
-          :max="$options.SCHEDULE_HOUR_MAX"
-          width="xs"
-          data-testid="hour-input"
-          @input="onHourInput"
-        />
-        <span v-if="showHour" aria-hidden="true">:</span>
+        <template v-if="showHour">
+          <gl-form-input
+            v-if="compact"
+            :value="schedule.hour"
+            :aria-label="s__('DuoAgentsPlatform|Hour (24-hour)')"
+            type="number"
+            :min="$options.SCHEDULE_HOUR_MIN"
+            :max="$options.SCHEDULE_HOUR_MAX"
+            width="xs"
+            data-testid="hour-input"
+            @input="onInputHour"
+          />
+          <span v-else :id="hourLabelId" class="gl-sr-only">{{
+            s__('DuoAgentsPlatform|Hour (24-hour)')
+          }}</span>
+          <gl-collapsible-listbox
+            v-if="!compact"
+            :items="hourItems"
+            :selected="schedule.hour"
+            :toggle-text="hourToggleText"
+            :toggle-aria-labelled-by="hourLabelId"
+            :header-text="s__('DuoAgentsPlatform|Select hour')"
+            data-testid="hour-listbox"
+            @select="onSelectHour"
+          />
+          <span aria-hidden="true">:</span>
+        </template>
         <span :id="minuteLabelId" class="gl-sr-only">{{ __('Minute') }}</span>
         <gl-collapsible-listbox
           :items="minuteItems"
@@ -265,7 +337,29 @@ export default {
       </div>
     </gl-form-group>
 
-    <gl-form-group v-if="showTimezone" :label="__('Time zone')" class="gl-mb-0">
+    <div v-if="compact && showTimezone" class="gl-flex gl-w-full gl-items-center gl-gap-2">
+      <span class="gl-text-subtle" data-testid="schedule-timezone-text">{{ timezoneText }}</span>
+      <span aria-hidden="true" class="gl-text-subtle">&middot;</span>
+      <span :id="timezoneLabelId" class="gl-sr-only">{{
+        s__('DuoAgentsPlatform|Change time zone')
+      }}</span>
+      <gl-collapsible-listbox
+        :items="timezoneItems"
+        :selected="schedule.timezone"
+        :toggle-text="s__('DuoAgentsPlatform|Change')"
+        :toggle-aria-labelled-by="timezoneLabelId"
+        :header-text="__('Select timezone')"
+        category="tertiary"
+        variant="link"
+        no-caret
+        searchable
+        fluid-width
+        data-testid="timezone-listbox"
+        @search="timezoneSearchTerm = $event.trim()"
+        @select="patchSchedule({ timezone: $event })"
+      />
+    </div>
+    <gl-form-group v-else-if="showTimezone" :label="__('Time zone')" class="!gl-mb-0">
       <timezone-dropdown
         :value="schedule.timezone || ''"
         :timezone-data="timezoneData"
@@ -273,5 +367,5 @@ export default {
         @input="onSelectTimezone"
       />
     </gl-form-group>
-  </gl-card>
+  </div>
 </template>

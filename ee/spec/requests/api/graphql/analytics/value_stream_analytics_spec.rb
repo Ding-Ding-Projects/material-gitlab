@@ -23,7 +23,7 @@ RSpec.describe '(Project|Group).value_stream_analytics', :freeze_time, feature_c
     QUERY
   end
 
-  shared_examples 'value stream analytics query' do
+  shared_examples 'value stream analytics query' do |parent_permission|
     def run_query
       post_graphql(query, current_user: current_user, variables: { fullPath: resource.full_path })
     end
@@ -76,6 +76,29 @@ RSpec.describe '(Project|Group).value_stream_analytics', :freeze_time, feature_c
               'estimatedNextUpdateAt' => aggregation.estimated_next_run_at.iso8601
             })
           end
+
+          describe 'granular token authorization' do
+            let(:user) { current_user }
+            let(:boundary_object) { resource }
+            let(:request) do
+              post_graphql(query, token: { personal_access_token: pat }, variables: { fullPath: resource.full_path })
+            end
+
+            it_behaves_like 'authorizing granular token permissions for GraphQL',
+              [:read_cycle_analytics, parent_permission]
+
+            it_behaves_like 'denying a granular token that only authorizes the parent of a field', parent_permission do
+              let(:parent_data_path) { [resource_type] }
+              let(:field_data_path) { [resource_type, :value_stream_analytics] }
+            end
+
+            it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+              [:read_cycle_analytics, parent_permission] do
+              let(:skipped_data_path) do
+                [resource_type, :value_stream_analytics, :aggregation_status, :estimated_next_update_at]
+              end
+            end
+          end
         end
       end
 
@@ -94,7 +117,7 @@ RSpec.describe '(Project|Group).value_stream_analytics', :freeze_time, feature_c
 
     let_it_be(:resource) { create(:project, group: create(:group)) }
 
-    it_behaves_like 'value stream analytics query'
+    it_behaves_like 'value stream analytics query', :read_project
   end
 
   context 'for groups' do
@@ -102,6 +125,6 @@ RSpec.describe '(Project|Group).value_stream_analytics', :freeze_time, feature_c
 
     let_it_be(:resource) { create(:group) }
 
-    it_behaves_like 'value stream analytics query'
+    it_behaves_like 'value stream analytics query', :read_group
   end
 end

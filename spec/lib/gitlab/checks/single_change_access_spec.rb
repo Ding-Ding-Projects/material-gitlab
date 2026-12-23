@@ -6,11 +6,11 @@ RSpec.describe Gitlab::Checks::SingleChangeAccess, feature_category: :source_cod
   describe '#validate!' do
     include_context 'change access checks context'
 
-    subject { change_access }
+    subject(:single_change_access) { change_access }
 
     context 'without failed checks' do
       it "doesn't raise an error" do
-        expect { subject.validate! }.not_to raise_error
+        expect { single_change_access.validate! }.not_to raise_error
       end
 
       it 'calls pushes checks' do
@@ -18,7 +18,7 @@ RSpec.describe Gitlab::Checks::SingleChangeAccess, feature_category: :source_cod
           expect(instance).to receive(:validate!)
         end
 
-        subject.validate!
+        single_change_access.validate!
       end
 
       it 'calls branches checks' do
@@ -26,7 +26,7 @@ RSpec.describe Gitlab::Checks::SingleChangeAccess, feature_category: :source_cod
           expect(instance).to receive(:validate!)
         end
 
-        subject.validate!
+        single_change_access.validate!
       end
 
       it 'calls tags checks' do
@@ -34,7 +34,7 @@ RSpec.describe Gitlab::Checks::SingleChangeAccess, feature_category: :source_cod
           expect(instance).to receive(:validate!)
         end
 
-        subject.validate!
+        single_change_access.validate!
       end
 
       it 'calls diff checks' do
@@ -42,7 +42,7 @@ RSpec.describe Gitlab::Checks::SingleChangeAccess, feature_category: :source_cod
           expect(instance).to receive(:validate!)
         end
 
-        subject.validate!
+        single_change_access.validate!
       end
     end
 
@@ -95,11 +95,15 @@ RSpec.describe Gitlab::Checks::SingleChangeAccess, feature_category: :source_cod
       shared_examples '#commits' do
         it 'returns expected commits' do
           expect(access.commits).to eq(expected_commits)
+
+          verify_new_commits_calls
         end
 
         it 'returns expected commits on repeated calls' do
           expect(access.commits).to eq(expected_commits)
           expect(access.commits).to eq(expected_commits)
+
+          verify_new_commits_calls
         end
       end
 
@@ -107,7 +111,11 @@ RSpec.describe Gitlab::Checks::SingleChangeAccess, feature_category: :source_cod
         let(:provided_commits) { expected_commits }
 
         before do
-          expect(project.repository).not_to receive(:new_commits)
+          allow(project.repository).to receive(:new_commits)
+        end
+
+        def verify_new_commits_calls
+          expect(project.repository).not_to have_received(:new_commits)
         end
 
         it_behaves_like '#commits'
@@ -117,11 +125,14 @@ RSpec.describe Gitlab::Checks::SingleChangeAccess, feature_category: :source_cod
         let(:provided_commits) { nil }
 
         before do
-          expect(project.repository)
+          allow(project.repository)
             .to receive(:new_commits)
             .with(newrev)
-            .once
             .and_return(expected_commits)
+        end
+
+        def verify_new_commits_calls
+          expect(project.repository).to have_received(:new_commits).with(newrev).once
         end
 
         it_behaves_like '#commits'

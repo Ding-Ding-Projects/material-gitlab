@@ -1,12 +1,12 @@
 import MockAdapter from 'axios-mock-adapter';
 import { mount } from '@vue/test-utils';
-import waitForPromises from 'helpers/wait_for_promises';
-import axios from '~/lib/utils/axios_utils';
 import {
   HTTP_STATUS_OK,
   HTTP_STATUS_BAD_REQUEST,
   HTTP_STATUS_INTERNAL_SERVER_ERROR,
-} from '~/lib/utils/http_status';
+} from '@gitlab/frontend-utils';
+import waitForPromises from 'helpers/wait_for_promises';
+import axios from '~/lib/utils/axios_utils';
 import Poll from '~/lib/utils/poll';
 import CodeQualityProvider from '~/merge_requests/reports/code_quality/code_quality_provider.vue';
 import {
@@ -91,15 +91,19 @@ describe('CodeQualityProvider', () => {
   });
 
   describe('data fetching', () => {
-    it('does not fetch when code quality endpoint is missing', async () => {
-      createComponent({ mr: {} });
-      await waitForPromises();
+    describe('when code quality endpoint is missing', () => {
+      beforeEach(async () => {
+        createComponent({ mr: {} });
+        await waitForPromises();
+      });
 
-      expect(mock.history.get).toHaveLength(0);
-      expect(findStatusMessage()).toBe('Code quality results are not available');
-      expect(findErrorMessage()).toBe('');
-      expect(findStatusIconName()).toBe('warning');
-      expect(findIsLoading()).toBe('false');
+      it('does not fetch', () => {
+        expect(mock.history.get).toHaveLength(0);
+        expect(findStatusMessage()).toBe('Code quality results are not available');
+        expect(findErrorMessage()).toBe('');
+        expect(findStatusIconName()).toBe('warning');
+        expect(findIsLoading()).toBe('false');
+      });
     });
 
     describe('loading', () => {
@@ -116,12 +120,16 @@ describe('CodeQualityProvider', () => {
         expect(findIsLoading()).toBe('false');
       });
 
-      it('is false when the request fails', async () => {
-        mockApi(HTTP_STATUS_INTERNAL_SERVER_ERROR);
-        createComponent();
-        await waitForPromises();
+      describe('when the request fails', () => {
+        beforeEach(async () => {
+          mockApi(HTTP_STATUS_INTERNAL_SERVER_ERROR);
+          createComponent();
+          await waitForPromises();
+        });
 
-        expect(findIsLoading()).toBe('false');
+        it('is false', () => {
+          expect(findIsLoading()).toBe('false');
+        });
       });
     });
 
@@ -133,12 +141,16 @@ describe('CodeQualityProvider', () => {
         expect(findNewErrorsCount()).toBe(String(responseNewFindings.new_errors.length));
       });
 
-      it('provides zero count when no new errors', async () => {
-        mockApi(HTTP_STATUS_OK, responseNoFindings);
-        createComponent();
-        await waitForPromises();
+      describe('when no new errors', () => {
+        beforeEach(async () => {
+          mockApi(HTTP_STATUS_OK, responseNoFindings);
+          createComponent();
+          await waitForPromises();
+        });
 
-        expect(findNewErrorsCount()).toBe('0');
+        it('provides zero count', () => {
+          expect(findNewErrorsCount()).toBe('0');
+        });
       });
 
       it('provides resolved errors count from response', async () => {
@@ -151,34 +163,47 @@ describe('CodeQualityProvider', () => {
         );
       });
 
-      it('provides zero resolved count when no resolved errors', async () => {
-        mockApi(HTTP_STATUS_OK, responseNoFindings);
-        createComponent();
-        await waitForPromises();
+      describe('when no resolved errors', () => {
+        beforeEach(async () => {
+          mockApi(HTTP_STATUS_OK, responseNoFindings);
+          createComponent();
+          await waitForPromises();
+        });
 
-        expect(findResolvedErrorsCount()).toBe('0');
+        it('provides zero resolved count', () => {
+          expect(findResolvedErrorsCount()).toBe('0');
+        });
       });
     });
 
     describe('error handling', () => {
-      it('sets error message when fetch fails without status_reason', async () => {
-        mockApi(HTTP_STATUS_INTERNAL_SERVER_ERROR);
-        createComponent();
-        await waitForPromises();
+      describe('when fetch fails without status_reason', () => {
+        beforeEach(async () => {
+          mockApi(HTTP_STATUS_INTERNAL_SERVER_ERROR);
+          createComponent();
+          await waitForPromises();
+        });
 
-        expect(findErrorMessage()).toBe('Code quality failed loading results');
-        expect(findStatusMessage()).toBe('');
+        it('sets error message', () => {
+          expect(findErrorMessage()).toBe('Code quality failed loading results');
+          expect(findStatusMessage()).toBe('');
+        });
       });
 
-      it('sets status message when fetch fails with status_reason', async () => {
-        const statusReason = 'This merge request does not have codequality reports';
+      describe('when fetch fails with status_reason', () => {
+        let statusReason;
 
-        mockApi(HTTP_STATUS_BAD_REQUEST, { status_reason: statusReason });
-        createComponent();
-        await waitForPromises();
+        beforeEach(async () => {
+          statusReason = 'This merge request does not have codequality reports';
+          mockApi(HTTP_STATUS_BAD_REQUEST, { status_reason: statusReason });
+          createComponent();
+          await waitForPromises();
+        });
 
-        expect(findStatusMessage()).toBe(statusReason);
-        expect(findErrorMessage()).toBe('');
+        it('sets status message', () => {
+          expect(findStatusMessage()).toBe(statusReason);
+          expect(findErrorMessage()).toBe('');
+        });
       });
 
       it('has no error or status message on success', async () => {
@@ -191,35 +216,51 @@ describe('CodeQualityProvider', () => {
     });
 
     describe('statusIconName', () => {
-      it('returns error when fetch fails without status_reason', async () => {
-        mockApi(HTTP_STATUS_INTERNAL_SERVER_ERROR);
-        createComponent();
-        await waitForPromises();
+      describe('when fetch fails without status_reason', () => {
+        beforeEach(async () => {
+          mockApi(HTTP_STATUS_INTERNAL_SERVER_ERROR);
+          createComponent();
+          await waitForPromises();
+        });
 
-        expect(findStatusIconName()).toBe('error');
+        it('returns error', () => {
+          expect(findStatusIconName()).toBe('error');
+        });
       });
 
-      it('returns warning when fetch fails with status_reason', async () => {
-        mockApi(HTTP_STATUS_BAD_REQUEST, { status_reason: 'Some status reason' });
-        createComponent();
-        await waitForPromises();
+      describe('when fetch fails with status_reason', () => {
+        beforeEach(async () => {
+          mockApi(HTTP_STATUS_BAD_REQUEST, { status_reason: 'Some status reason' });
+          createComponent();
+          await waitForPromises();
+        });
 
-        expect(findStatusIconName()).toBe('warning');
+        it('returns warning', () => {
+          expect(findStatusIconName()).toBe('warning');
+        });
       });
 
-      it('returns warning when new errors exist', async () => {
-        createComponent();
-        await waitForPromises();
+      describe('when new errors exist', () => {
+        beforeEach(async () => {
+          createComponent();
+          await waitForPromises();
+        });
 
-        expect(findStatusIconName()).toBe('warning');
+        it('returns warning', () => {
+          expect(findStatusIconName()).toBe('warning');
+        });
       });
 
-      it('returns success when no new errors', async () => {
-        mockApi(HTTP_STATUS_OK, responseNoFindings);
-        createComponent();
-        await waitForPromises();
+      describe('when no new errors', () => {
+        beforeEach(async () => {
+          mockApi(HTTP_STATUS_OK, responseNoFindings);
+          createComponent();
+          await waitForPromises();
+        });
 
-        expect(findStatusIconName()).toBe('success');
+        it('returns success', () => {
+          expect(findStatusIconName()).toBe('success');
+        });
       });
     });
 
@@ -275,31 +316,44 @@ describe('CodeQualityProvider', () => {
         ).toBe('Fixed');
       });
 
-      it('provides empty sections when no findings', async () => {
-        mockApi(HTTP_STATUS_OK, responseNoFindings);
-        createComponent();
-        await waitForPromises();
+      describe('when no findings', () => {
+        beforeEach(async () => {
+          mockApi(HTTP_STATUS_OK, responseNoFindings);
+          createComponent();
+          await waitForPromises();
+        });
 
-        expect(findSections()).toEqual([]);
+        it('provides empty sections', () => {
+          expect(findSections()).toEqual([]);
+        });
       });
 
-      it('provides empty sections when fetch fails', async () => {
-        mockApi(HTTP_STATUS_INTERNAL_SERVER_ERROR);
-        createComponent();
-        await waitForPromises();
+      describe('when fetch fails', () => {
+        beforeEach(async () => {
+          mockApi(HTTP_STATUS_INTERNAL_SERVER_ERROR);
+          createComponent();
+          await waitForPromises();
+        });
 
-        expect(findSections()).toEqual([]);
+        it('provides empty sections', () => {
+          expect(findSections()).toEqual([]);
+        });
       });
     });
 
     describe('polling', () => {
-      it('stops the poll when data is resolved', async () => {
-        const stopSpy = jest.spyOn(Poll.prototype, 'stop');
+      describe('when data is resolved', () => {
+        let stopSpy;
 
-        createComponent();
-        await waitForPromises();
+        beforeEach(async () => {
+          stopSpy = jest.spyOn(Poll.prototype, 'stop');
+          createComponent();
+          await waitForPromises();
+        });
 
-        expect(stopSpy).toHaveBeenCalled();
+        it('stops the poll', () => {
+          expect(stopSpy).toHaveBeenCalled();
+        });
       });
     });
   });

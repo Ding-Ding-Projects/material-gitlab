@@ -15,18 +15,18 @@
     = render ::Layouts::CrudComponent.new(_('Mirrored repositories'),
       icon: 'earth',
       count: mirrored_repositories_count,
-      toggle_text: _('Add new'),
+      toggle_text: (_('Add new') if mirror_settings_enabled),
       toggle_options: { data: { testid: 'add-new-mirror' } }) do |c|
       - c.with_body do
         - unless mirror_settings_enabled
           = render Pajamas::AlertComponent.new(dismissible: false) do |c|
             - c.with_body do
-              = _('Mirror settings are only available to GitLab administrators.')
+              = mirror_settings_unavailable_message
 
         = render 'projects/mirrors/mirror_repos_list'
 
-      - c.with_form do
-        - if mirror_settings_enabled
+      - if mirror_settings_enabled
+        - c.with_form do
           %h4.gl-mt-0
             = s_('Profiles|Add new mirror repository')
           = gitlab_ui_form_for @project, url: project_mirror_path(@project), html: { class: 'gl-show-field-errors js-mirror-form', autocomplete: 'new-password', data: mirrors_form_data_attributes } do |f|

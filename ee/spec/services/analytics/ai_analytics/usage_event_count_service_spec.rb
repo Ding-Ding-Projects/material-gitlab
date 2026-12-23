@@ -86,23 +86,23 @@ RSpec.describe Analytics::AiAnalytics::UsageEventCountService, feature_category:
         before do
           clickhouse_fixture(:ai_usage_events, [
             # Troubleshoot job - event 7
-            { user_id: user1.id, namespace_path: group.traversal_path(with_organization: false), event: 7,
+            { user_id: user1.id, traversal_path: group.traversal_path(with_organization: true), event: 7,
               timestamp: to - 2.days },
-            { user_id: user1.id, namespace_path: subgroup.traversal_path(with_organization: false), event: 7,
+            { user_id: user1.id, traversal_path: subgroup.traversal_path(with_organization: true), event: 7,
               timestamp: to - 2.days },
-            { user_id: user2.id, namespace_path: project_namespace.traversal_path(with_organization: false), event: 7,
+            { user_id: user2.id, traversal_path: project_namespace.traversal_path(with_organization: true), event: 7,
               timestamp: to - 3.days },
-            { user_id: user2.id, namespace_path: project_namespace.traversal_path(with_organization: false), event: 7,
+            { user_id: user2.id, traversal_path: project_namespace.traversal_path(with_organization: true), event: 7,
               timestamp: to - 2.days },
             # Request duo chat response - event 6
-            { user_id: user1.id, namespace_path: group.traversal_path(with_organization: false), event: 6,
+            { user_id: user1.id, traversal_path: group.traversal_path(with_organization: true), event: 6,
               timestamp: to - 2.days },
-            { user_id: user2.id, namespace_path: project_namespace.traversal_path(with_organization: false), event: 6,
+            { user_id: user2.id, traversal_path: project_namespace.traversal_path(with_organization: true), event: 6,
               timestamp: to - 2.days },
-            { user_id: user2.id, namespace_path: project_namespace.traversal_path(with_organization: false), event: 6,
+            { user_id: user2.id, traversal_path: project_namespace.traversal_path(with_organization: true), event: 6,
               timestamp: to - 2.days },
             # Request duo chat response - Outside of timeframe
-            { user_id: user2.id, namespace_path: project_namespace.traversal_path(with_organization: false), event: 6,
+            { user_id: user2.id, traversal_path: project_namespace.traversal_path(with_organization: true), event: 6,
               timestamp: to - 6.days }
           ])
         end

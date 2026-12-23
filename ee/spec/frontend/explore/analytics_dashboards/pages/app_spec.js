@@ -12,6 +12,7 @@ describe('EE ExploreAnalyticsDashboards', () => {
   let router;
 
   beforeEach(() => {
+    gon.features = { customDashboardStorage: true };
     breadcrumbState = observable(BREADCRUMB_STATE_KEY, { name: '', slug: '' });
     router = createRouter(basePath, breadcrumbState);
   });
@@ -25,7 +26,6 @@ describe('EE ExploreAnalyticsDashboards', () => {
   const createWrapper = () => {
     shallowMountExtended(App, {
       router,
-      propsData: { currentUserId: 'gid://gitlab/User/1' },
     });
   };
 

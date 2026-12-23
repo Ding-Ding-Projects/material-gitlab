@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 gitlab_dedicated: no
 description: 多数のユーザーがいるGitLabインスタンス向けに、より高速なSSH認証方法を設定します。
 title: SSHキーの高速ルックアップ
@@ -60,7 +60,7 @@ GitLab Shellは、GitLabデータベースへの高速なインデックス付�
 
 ### OpenSSHの場合 {#with-openssh}
 
-前提要件: 
+前提条件: 
 
 - `AuthorizedKeysCommand`がフィンガープリントを受け入れる必要があるため、OpenSSH 6.9以降が必要です。バージョンを確認するには、`sshd -V`を実行します。
 

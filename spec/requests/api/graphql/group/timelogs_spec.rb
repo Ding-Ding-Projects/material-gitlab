@@ -23,11 +23,11 @@ RSpec.describe 'Timelogs through GroupQuery', feature_category: :team_planning d
       let_it_be_with_reload(:issue2)    { create(:issue, project: project2) }
       let_it_be_with_reload(:timelog3)  { create(:timelog, issue: issue2, spent_at: '2019-08-13 14:00:00') }
 
-      subject { post_graphql(query(full_path: group2.full_path), current_user: user) }
+      subject(:post_timelogs_query) { post_graphql(query(full_path: group2.full_path), current_user: user) }
 
       context 'when the user is not a member of the project' do
         it 'returns no timelogs' do
-          subject
+          post_timelogs_query
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(graphql_errors).to be_nil
@@ -36,12 +36,12 @@ RSpec.describe 'Timelogs through GroupQuery', feature_category: :team_planning d
       end
 
       context 'when the user is a member of the project' do
-        before do
+        before_all do
           project2.add_developer(user)
         end
 
         it 'returns timelogs' do
-          subject
+          post_timelogs_query
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(graphql_errors).to be_nil

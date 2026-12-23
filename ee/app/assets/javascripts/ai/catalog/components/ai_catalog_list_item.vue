@@ -7,8 +7,8 @@ import {
   GlIcon,
   GlTooltipDirective,
 } from '@gitlab/ui';
-import SafeHtml from '~/vue_shared/directives/safe_html';
 import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+import SafeHtml from '~/vue_shared/directives/safe_html';
 import { __, s__, sprintf, n__ } from '~/locale';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { InternalEvents } from '~/tracking';
@@ -16,17 +16,13 @@ import AiCatalogItemUserAttribution from 'ee/ai/catalog/components/ai_catalog_it
 import FoundationalIcon from 'ee/ai/components/foundational_icon.vue';
 import { resolveVersion, isGitLabMaintainedItem } from '../utils';
 import {
-  isAiCatalogItemEnabledInGroup,
-  isAiCatalogItemEnabledInProject,
-  getAiCatalogItemVisibilityLevel,
-} from '../capabilities';
-import {
   AI_CATALOG_TYPE_THIRD_PARTY_FLOW,
   AI_CATALOG_TYPE_FOUNDATIONAL_AGENT,
-  AI_CATALOG_ITEM_LABELS,
   AI_CATALOG_CONSUMER_TYPE_PROJECT,
   AI_CATALOG_CONSUMER_TYPE_GROUP,
   AI_CATALOG_CONSUMER_LABELS,
+  AI_CATALOG_CONSUMER_KIND_DIRECT,
+  AI_CATALOG_CONSUMER_KIND_INHERITANCE,
   TRACK_EVENT_DISABLE_AI_CATALOG_ITEM,
   TRACK_EVENT_ITEM_TYPES,
   TRACK_EVENT_ORIGIN_PROJECT,
@@ -65,13 +61,17 @@ export default {
     },
     itemTypeConfig: {
       type: Object,
-      required: true,
+      required: false,
+      default: () => ({}),
     },
   },
   emits: ['disable'],
   computed: {
+    itemRegistry() {
+      return getRegistryItem(this.item.itemType);
+    },
     itemTypeLabel() {
-      return AI_CATALOG_ITEM_LABELS[this.item.itemType];
+      return this.itemRegistry.label;
     },
     targetType() {
       return this.isProjectNamespace
@@ -91,7 +91,13 @@ export default {
       return this.itemTypeConfig.actionItems?.(this.item) || [];
     },
     showDisableAction() {
-      return this.itemTypeConfig.disableActionItem?.showActionItem?.(this.item);
+      const canDisable = this.itemTypeConfig.disableActionItem?.showActionItem?.(this.item);
+      if (!canDisable || !this.glFeatures.aiCatalogGroupInheritedConsumers) return canDisable;
+
+      return (
+        (canDisable && this.isProjectNamespace && this.isProjectEnabled) ||
+        (this.isGroupNamespace && this.isGroupEnabled)
+      );
     },
     hasActionItems() {
       return this.actionItems.length > 0;
@@ -106,26 +112,22 @@ export default {
       return this.item.itemType === AI_CATALOG_TYPE_FOUNDATIONAL_AGENT;
     },
     showItemRoute() {
-      const { routes } = getRegistryItem(this.item.itemType);
+      const { routes } = this.itemRegistry;
 
       return this.isFoundationalAgent
         ? { name: routes.show, params: { reference: this.item.reference } }
         : { name: routes.show, params: { id: this.formattedItemId } };
     },
     disableActionItem() {
-      return this.itemTypeConfig.disableActionItem.text || __('Disable');
+      return { text: this.itemTypeConfig.disableActionItem?.text || __('Disable') };
     },
-    visibilityLevel() {
-      return getAiCatalogItemVisibilityLevel(this.item, this.glFeatures);
-    },
-    visibilityIconName() {
-      return VISIBILITY_TYPE_ICON[this.visibilityLevel];
-    },
-    visibilityTooltip() {
-      return this.itemTypeConfig.visibilityTooltip?.[this.visibilityLevel];
-    },
-    visibilityLevelLabel() {
-      return VISIBILITY_LEVEL_LABELS[this.visibilityLevel];
+    visibilityProps() {
+      const { visibility } = this.item;
+      return {
+        iconName: VISIBILITY_TYPE_ICON[visibility],
+        tooltip: this.itemRegistry.visibilityDescriptions?.[visibility],
+        label: VISIBILITY_LEVEL_LABELS[visibility],
+      };
     },
     isSourceProjectNull() {
       return !this.item.project?.nameWithNamespace;
@@ -146,35 +148,6 @@ export default {
     isThirdPartyFlow() {
       return this.item.itemType === AI_CATALOG_TYPE_THIRD_PARTY_FLOW;
     },
-    statusBadge() {
-      if (!this.itemTypeConfig.showStatusBadge || isAiCatalogItemEnabledInProject(this.item)) {
-        return null;
-      }
-      const isEnabledInGroup = isAiCatalogItemEnabledInGroup(this.item);
-      return {
-        title: isEnabledInGroup
-          ? s__('AICatalog|Ready to enable')
-          : s__('AICatalog|Pending approval'),
-        variant: isEnabledInGroup ? 'success' : 'warning',
-        tooltipText: isEnabledInGroup
-          ? sprintf(
-              s__(
-                'AICatalog|To use this %{itemType}, a user with at least the Maintainer role must enable it in this project.',
-              ),
-              {
-                itemType: this.itemTypeLabel,
-              },
-            )
-          : sprintf(
-              s__(
-                'AICatalog|To use this %{itemType}, a user with the Owner role must enable it in the top-level group.',
-              ),
-              {
-                itemType: this.itemTypeLabel,
-              },
-            ),
-      };
-    },
     softDeletedTooltipText() {
       return sprintf(
         s__(
@@ -191,6 +164,41 @@ export default {
     },
     usageCountAriaLabel() {
       return n__('%d project', '%d projects', this.item.last30DayUsageCount);
+    },
+    isProjectEnabled() {
+      return (
+        // hasDirectProjectConfigurationsInGroup is only fetched by the group query
+        (!this.isGroupNamespace || this.item.hasDirectProjectConfigurationsInGroup) &&
+        this.item.itemConsumer?.consumerKind === AI_CATALOG_CONSUMER_KIND_DIRECT
+      );
+    },
+    isGroupEnabled() {
+      return this.item.itemConsumer?.consumerKind === AI_CATALOG_CONSUMER_KIND_INHERITANCE;
+    },
+    enabledBadgeText() {
+      if (this.isGlobalNamespace || !this.glFeatures.aiCatalogGroupInheritedConsumers) return null;
+      if (this.isProjectEnabled) {
+        return this.isProjectNamespace ? __('Enabled') : s__('AICatalog|Enabled in projects');
+      }
+      if (this.isGroupEnabled) {
+        const groupName = this.item.itemConsumer?.group?.fullName;
+        return this.isProjectNamespace
+          ? sprintf(s__('AICatalog|Enabled by %{groupName}'), { groupName })
+          : s__('AICatalog|Enabled for all projects');
+      }
+      return null;
+    },
+    enabledBadgeIcon() {
+      if (this.isProjectEnabled) {
+        return 'check';
+      }
+      if (this.isGroupEnabled) {
+        return 'group';
+      }
+      return null;
+    },
+    enabledBadgeVariant() {
+      return this.isGroupNamespace && this.isProjectEnabled ? 'neutral' : 'success';
     },
   },
   methods: {
@@ -209,7 +217,7 @@ export default {
 <template>
   <li
     data-testid="ai-catalog-item"
-    class="gl-border-b gl-relative gl-flex gl-grow gl-cursor-pointer gl-items-start gl-justify-between gl-p-4 gl-pt-5 gl-transition-background hover:gl-bg-subtle"
+    class="gl-border-b gl-relative gl-flex gl-grow gl-cursor-pointer gl-items-start gl-justify-between gl-gap-3 gl-p-4 gl-pt-5 gl-transition-background hover:gl-bg-subtle"
   >
     <div class="gl-flex gl-min-w-0 gl-flex-col gl-gap-3">
       <h2 class="gl-heading-5 gl-m-0 gl-line-clamp-2 gl-text-ellipsis gl-p-0 @sm:gl-line-clamp-1">
@@ -239,7 +247,9 @@ export default {
       >
         {{ item.description }}
       </p>
-      <div class="gl-z-1 gl-flex gl-min-w-0 gl-flex-wrap gl-items-center gl-gap-x-4 gl-gap-y-2">
+      <div
+        class="gl-z-1 gl-flex gl-min-w-0 gl-flex-wrap gl-items-center gl-gap-x-4 gl-gap-y-2 gl-text-sm"
+      >
         <div
           v-if="!isGitLabMaintained"
           v-gl-tooltip
@@ -253,15 +263,15 @@ export default {
           </span>
         </div>
         <div
-          v-if="visibilityTooltip"
+          v-if="visibilityProps.tooltip"
           v-gl-tooltip
-          :title="visibilityTooltip"
+          :title="visibilityProps.tooltip"
           data-testid="ai-catalog-item-visibility"
           class="gl-flex gl-items-center gl-gap-2 gl-whitespace-nowrap"
         >
-          <gl-icon :name="visibilityIconName" variant="subtle" :size="14" />
+          <gl-icon :name="visibilityProps.iconName" variant="subtle" :size="14" />
           <span class="gl-pt-px gl-text-subtle">{{
-            sprintf(s__('AICatalog|Visibility: %{label}'), { label: visibilityLevelLabel })
+            sprintf(s__('AICatalog|Visibility: %{label}'), { label: visibilityProps.label })
           }}</span>
         </div>
         <ai-catalog-item-user-attribution
@@ -295,15 +305,6 @@ export default {
           </router-link>
         </div>
         <div
-          v-if="statusBadge"
-          v-gl-tooltip
-          :title="statusBadge.tooltipText"
-          data-testid="ai-catalog-item-status-badge"
-          class="gl-shrink-0 gl-whitespace-nowrap"
-        >
-          <gl-badge :variant="statusBadge.variant">{{ statusBadge.title }}</gl-badge>
-        </div>
-        <div
           v-if="item.softDeleted"
           v-gl-tooltip
           :title="softDeletedTooltipText"
@@ -315,7 +316,17 @@ export default {
       </div>
     </div>
     <div class="gl-z-1 gl-flex gl-shrink-0 gl-items-center gl-gap-3">
+      <gl-badge
+        v-if="enabledBadgeText"
+        :variant="enabledBadgeVariant"
+        :icon="enabledBadgeIcon"
+        :aria-label="enabledBadgeText"
+        data-testid="ai-catalog-item-enabled-badge"
+      >
+        {{ enabledBadgeText }}
+      </gl-badge>
       <span
+        v-if="!itemRegistry.hideUsageCount"
         v-gl-tooltip
         :title="
           s__('AICatalog|The number of projects that have used this item in the last 30 days.')
@@ -349,29 +360,15 @@ export default {
             v-for="(actionItem, index) in actionItems"
             :key="index"
             :item="actionItem"
-          >
-            <template #list-item>
-              <span>
-                <gl-icon
-                  :name="actionItem.icon"
-                  class="gl-mr-2"
-                  variant="subtle"
-                  aria-hidden="true"
-                />
-                {{ actionItem.text }}
-              </span>
-            </template>
-          </gl-disclosure-dropdown-item>
+          />
         </gl-disclosure-dropdown-group>
         <gl-disclosure-dropdown-group v-if="showDisableAction" :bordered="hasActionItems">
-          <gl-disclosure-dropdown-item data-testid="disable-button" @action="onClickDisable">
-            <template #list-item>
-              <span>
-                <gl-icon name="cancel" class="gl-mr-2" variant="current" aria-hidden="true" />
-                {{ disableActionItem }}
-              </span>
-            </template>
-          </gl-disclosure-dropdown-item>
+          <gl-disclosure-dropdown-item
+            :item="disableActionItem"
+            icon="cancel"
+            data-testid="disable-button"
+            @action="onClickDisable"
+          />
         </gl-disclosure-dropdown-group>
       </gl-disclosure-dropdown>
     </div>

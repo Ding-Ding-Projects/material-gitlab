@@ -53,7 +53,7 @@ export default {
 </script>
 <template>
   <div class="file-header-content gl-flex gl-items-center gl-leading-1">
-    <slot name="filepath-prepend"></slot>
+    <slot name="filepath-prepend" />
 
     <template v-if="fileName">
       <file-icon :file-name="fileName" :size="16" aria-hidden="true" css-classes="gl-mr-3" />
@@ -67,7 +67,7 @@ export default {
       >
     </template>
 
-    <small v-if="showBlobSize" class="gl-mx-3 gl-text-subtle">{{ blobSize }}</small>
+    <small v-if="showBlobSize" class="gl-mx-3 gl-pt-2 gl-text-subtle">{{ blobSize }}</small>
 
     <gl-badge v-if="showLfsBadge">{{ __('LFS') }}</gl-badge>
   </div>

@@ -9,17 +9,8 @@ import {
   GlToastMixin,
 } from '@gitlab/ui';
 import axios from '~/lib/utils/axios_utils';
-import {
-  FEEDBACK_ISSUE_URL,
-  I18N_LOADING_LABEL,
-  I18N_CARD_TITLE,
-  I18N_GENERIC_ERROR,
-  I18N_FEEDBACK_PARAGRAPH,
-  I18N_TOAST_SAVED,
-  I18N_TOAST_DELETED,
-  I18N_TOAST_ENABLED,
-  I18N_TOAST_DISABLED,
-} from '../custom_email_constants';
+import { s__, __ } from '~/locale';
+import { FEEDBACK_ISSUE_URL } from '../custom_email_constants';
 import CustomEmailConfirmModal from './custom_email_confirm_modal.vue';
 import CustomEmailForm from './custom_email_form.vue';
 import CustomEmail from './custom_email.vue';
@@ -39,11 +30,6 @@ export default {
   },
   mixins: [GlToastMixin],
   FEEDBACK_ISSUE_URL,
-  I18N_LOADING_LABEL,
-  I18N_CARD_TITLE,
-  I18N_FEEDBACK_PARAGRAPH,
-  I18N_TOAST_SAVED,
-  I18N_TOAST_DELETED,
   props: {
     incomingEmail: {
       type: String,
@@ -72,7 +58,9 @@ export default {
       return !this.isEnabled && this.verificationState === null && this.customEmail === null;
     },
     toastToggleText() {
-      return this.isEnabled ? I18N_TOAST_ENABLED : I18N_TOAST_DISABLED;
+      return this.isEnabled
+        ? s__('ServiceDesk|Custom email enabled.')
+        : s__('ServiceDesk|Custom email disabled.');
     },
   },
   mounted() {
@@ -86,6 +74,7 @@ export default {
       axios
         .get(this.customEmailEndpoint)
         .then(({ data }) => {
+          this.dismissAlert();
           this.updateData(data);
         })
         .catch(this.handleRequestError)
@@ -104,7 +93,7 @@ export default {
       this.getCustomEmailDetails();
     },
     handleRequestError() {
-      this.alertMessage = I18N_GENERIC_ERROR;
+      this.alertMessage = __('An error occurred. Please try again.');
     },
     updateData(data) {
       this.customEmail = data.custom_email;
@@ -121,7 +110,7 @@ export default {
         .post(this.customEmailEndpoint, requestData)
         .then(({ data }) => {
           this.updateData(data);
-          this.$toast.show(this.$options.I18N_TOAST_SAVED);
+          this.$toast.show(s__('ServiceDesk|Saved custom email address and started verification.'));
           this.enqueueReFetchVerification();
         })
         .catch(this.handleRequestError)
@@ -142,11 +131,13 @@ export default {
       this.deleteCustomEmail();
     },
     deleteCustomEmail() {
+      this.dismissAlert();
+
       axios
         .delete(this.customEmailEndpoint)
         .then(({ data }) => {
           this.updateData(data);
-          this.$toast.show(I18N_TOAST_DELETED);
+          this.$toast.show(s__('ServiceDesk|Reset custom email address.'));
         })
         .catch(this.handleRequestError)
         .finally(() => {
@@ -154,6 +145,7 @@ export default {
         });
     },
     onToggleCustomEmail(isChecked) {
+      this.dismissAlert();
       this.isEnabled = isChecked;
       this.isSubmitting = true;
 
@@ -182,20 +174,15 @@ export default {
       <gl-card>
         <template #header>
           <div class="gl-flex gl-items-center !gl-justify-between">
-            <h5 class="gl-my-0">{{ $options.I18N_CARD_TITLE }}</h5>
+            <h5 class="gl-my-0">{{ s__('ServiceDesk|Configure a custom email address') }}</h5>
             <gl-experiment-badge type="beta" />
           </div>
         </template>
 
         <template #default>
           <div v-if="isLoading" class="gl-p-3 gl-text-center">
-            <gl-loading-icon
-              :label="$options.I18N_LOADING_LABEL"
-              size="md"
-              color="dark"
-              variant="spinner"
-            />
-            {{ $options.I18N_LOADING_LABEL }}
+            <gl-loading-icon :label="__('Loading')" size="md" color="dark" variant="spinner" />
+            {{ __('Loading') }}
           </div>
 
           <custom-email-confirm-modal
@@ -238,7 +225,13 @@ export default {
         </template>
 
         <template #footer>
-          <gl-sprintf :message="$options.I18N_FEEDBACK_PARAGRAPH">
+          <gl-sprintf
+            :message="
+              s__(
+                'ServiceDesk|Please share your feedback on this feature in the %{linkStart}feedback issue%{linkEnd}',
+              )
+            "
+          >
             <template #link="{ content }">
               <gl-link
                 :href="$options.FEEDBACK_ISSUE_URL"

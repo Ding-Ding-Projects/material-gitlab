@@ -8,8 +8,6 @@ module API
           include ::API::Helpers::Packages::BasicAuthHelpers
           extend ::Gitlab::Utils::Override
 
-          # override so that we can receive the job token either by headers or
-          # basic auth.
           override :find_user_from_job_token
           def find_user_from_job_token
             super || find_user_from_job_token_basic_auth

@@ -29,9 +29,7 @@ RSpec.describe Gitlab::Database::Migrations::PreparedAsyncDmlOperationsTesting::
     shared_examples 'handling an error' do
       it 'logs the error and destroys the record' do
         allow(connection).to receive(:transaction).and_yield
-        allow(connection).to receive(:execute).with("SET statement_timeout TO '30s'")
         allow(connection).to receive(:execute).with(async_index.definition).and_raise(error)
-        allow(connection).to receive(:execute).with('RESET statement_timeout')
 
         expect(Gitlab::AppLogger).to receive(:info).with(message: error, index: async_index.name)
 
@@ -44,9 +42,10 @@ RSpec.describe Gitlab::Database::Migrations::PreparedAsyncDmlOperationsTesting::
     context 'when index creation succeeds' do
       it 'executes the index definition within a transaction' do
         allow(connection).to receive(:execute).and_call_original
-        expect(connection).to receive(:execute).with("SET statement_timeout TO '30s'").ordered.and_call_original
+        allow(connection).to receive(:exec_query).and_call_original
+        expect(connection).to receive(:exec_query)
+          .with("SET LOCAL statement_timeout = '30s'").ordered.and_call_original
         expect(connection).to receive(:execute).with(async_index.definition).ordered.and_call_original
-        expect(connection).to receive(:execute).with('RESET statement_timeout').ordered.and_call_original
         expect(connection).to receive(:execute).with(delete_statement)
 
         expect { index_creator.perform }.to change { Gitlab::Database::AsyncIndexes::PostgresAsyncIndex.count }.by(-1)
@@ -83,9 +82,7 @@ RSpec.describe Gitlab::Database::Migrations::PreparedAsyncDmlOperationsTesting::
       it 'logs the error and destroys the record' do
         allow(connection).to receive(:execute).and_call_original
         allow(connection).to receive(:transaction).and_yield
-        allow(connection).to receive(:execute).with("SET statement_timeout TO '30s'")
         allow(connection).to receive(:execute).with(async_index.definition).and_call_original
-        allow(connection).to receive(:execute).with('RESET statement_timeout')
 
         expect(connection).to receive(:execute).with(delete_statement)
 

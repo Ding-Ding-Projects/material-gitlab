@@ -55,7 +55,7 @@ module ClickHouse
       end
 
       def enabled?
-        super && Gitlab::ClickHouse.globally_enabled_for_analytics?
+        super && Gitlab::ClickHouse.globally_enabled_for_analytics? && !Gitlab::ClickHouse.siphon_enabled?('events')
       end
     end
   end

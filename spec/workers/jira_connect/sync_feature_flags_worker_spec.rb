@@ -13,14 +13,14 @@ RSpec.describe ::JiraConnect::SyncFeatureFlagsWorker, feature_category: :integra
     let(:sequence_id) { Random.random_number(1..10_000) }
     let(:feature_flag_id) { feature_flag.id }
 
-    subject { described_class.new.perform(feature_flag_id, sequence_id) }
+    subject(:perform_worker) { described_class.new.perform(feature_flag_id, sequence_id) }
 
     context 'when object exists' do
       it 'calls the Jira sync service' do
         expect_next(::JiraConnect::SyncService, feature_flag.project)
           .to receive(:execute).with(feature_flags: contain_exactly(feature_flag), update_sequence_id: sequence_id)
 
-        subject
+        perform_worker
       end
     end
 
@@ -30,7 +30,7 @@ RSpec.describe ::JiraConnect::SyncFeatureFlagsWorker, feature_category: :integra
       it 'does not call the sync service' do
         expect_next(::JiraConnect::SyncService).not_to receive(:execute)
 
-        subject
+        perform_worker
       end
     end
   end

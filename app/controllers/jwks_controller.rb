@@ -21,8 +21,19 @@ class JwksController < Doorkeeper::OpenidConnect::DiscoveryController
     render json: { keys: payload }
   end
 
+  # @note IAM Auth fetches each cell's keys here, because /oauth/discovery/keys can be routed to
+  #   IAM Auth itself. The short cache keeps a rotated key's lag short.
+  # @see https://gitlab.com/gitlab-org/gitlab/-/work_items/635763
+  def iam_keys
+    # IAM Auth's cell routing cookie would otherwise start a session and add Set-Cookie to a public response.
+    request.session_options[:skip] = true
+    expires_in 5.minutes, public: true, must_revalidate: true, 'no-transform': true
+
+    render json: { keys: payload }
+  end
+
   def provider
-    if request.path_info.in?(OAUTH_PATHS)
+    if oauth_metadata_path?
       expires_in 24.hours, public: true, must_revalidate: true, 'no-transform': true
       response_hash = provider_response
 
@@ -30,6 +41,10 @@ class JwksController < Doorkeeper::OpenidConnect::DiscoveryController
         response_hash[:registration_endpoint] = Gitlab::Utils.append_path(
           Gitlab.config.gitlab.url, DYNAMIC_REGISTRATION_PATH
         )
+      end
+
+      if Feature.enabled?(:oauth_client_id_metadata_documents, :instance)
+        response_hash[:client_id_metadata_document_supported] = true
       end
 
       render json: response_hash
@@ -41,6 +56,10 @@ class JwksController < Doorkeeper::OpenidConnect::DiscoveryController
   end
 
   private
+
+  def oauth_metadata_path?
+    request.path_info.in?(OAUTH_PATHS) || request.path_parameters.key?(:issuer_path)
+  end
 
   def payload
     load_keys.flatten.compact.uniq.map { |key_data| pem_to_jwk(key_data) }
@@ -62,9 +81,13 @@ class JwksController < Doorkeeper::OpenidConnect::DiscoveryController
         .merge(use: 'sig', alg: 'RS256')
   end
 
+  # scopes_supported and related claims are hard-coded in IAM service:
+  # https://gitlab.com/gitlab-org/auth/iam/-/blob/main/auth/oauth/server/discovery/metadata.go
+  # ensure IAM service is updated when changing these.
   def provider_response
     response = super
     response[:claims_supported] += %w[project_path ci_config_ref_uri ref_path sha environment jti]
+    response[:scopes_supported] = Array(response[:scopes_supported]).map(&:to_s) - [Gitlab::Auth::GRANULAR_SCOPE.to_s]
 
     # Filter scopes for MCP-specific discovery endpoints
     if request.path_info.end_with?('/api/v4/mcp')

@@ -2,10 +2,10 @@
 
 require "spec_helper"
 
-RSpec.describe Projects::UpdatePagesService, feature_category: :pages do
-  let_it_be_with_refind(:project) { create(:project, :repository) }
+RSpec.describe Projects::UpdatePagesService, factory_default: :keep, feature_category: :pages do
+  let_it_be(:namespace) { create_default(:namespace).freeze }
+  let_it_be_with_refind(:project) { create(:project, :small_repo) }
 
-  let_it_be(:old_pipeline) { create(:ci_pipeline, project: project, sha: project.commit('HEAD').sha) }
   let_it_be(:pipeline) { create(:ci_pipeline, project: project, sha: project.commit('HEAD').sha) }
 
   let(:options) { {} }
@@ -39,8 +39,7 @@ RSpec.describe Projects::UpdatePagesService, feature_category: :pages do
   RSpec.shared_examples 'pages size limit is' do |size_limit|
     context "when size is below the limit" do
       before do
-        allow(metadata).to receive(:total_size).and_return(size_limit - 1.megabyte)
-        allow(metadata).to receive(:entries).and_return([])
+        allow(metadata).to receive_messages(total_size: size_limit - 1.megabyte, entries: [])
       end
 
       it 'updates pages correctly' do
@@ -56,8 +55,7 @@ RSpec.describe Projects::UpdatePagesService, feature_category: :pages do
 
     context "when size is above the limit" do
       before do
-        allow(metadata).to receive(:total_size).and_return(size_limit + 1.megabyte)
-        allow(metadata).to receive(:entries).and_return([])
+        allow(metadata).to receive_messages(total_size: size_limit + 1.megabyte, entries: [])
       end
 
       it 'limits the maximum size of gitlab pages' do
@@ -124,6 +122,41 @@ RSpec.describe Projects::UpdatePagesService, feature_category: :pages do
         expect { expect(service.execute[:status]).to eq(:success) }
           .to change { project.pages_deployed? }
           .from(false).to(true)
+      end
+
+      context 'when pages is disabled for the project' do
+        before do
+          project.project_feature.update!(pages_access_level: ProjectFeature::DISABLED)
+        end
+
+        it 'fails the pages:deploy status without deploying' do
+          expect { expect(service.execute[:status]).to eq(:error) }
+            .to not_change { project.pages_deployments.count }
+
+          deploy_status = GenericCommitStatus.last
+
+          expect(deploy_status.name).to eq('pages:deploy')
+          expect(deploy_status).to be_script_failure
+          expect(deploy_status.description).to eq(_('GitLab Pages is disabled for this project'))
+          expect(project.pages_deployed?).to be(false)
+        end
+
+        context 'when the feature flag is disabled' do
+          before do
+            stub_feature_flags(fail_pages_deploy_when_pages_disabled: false)
+          end
+
+          it 'succeeds and creates a Pages deployment' do
+            expect { expect(service.execute[:status]).to eq(:success) }
+              .to change { project.pages_deployments.count }.by(1)
+          end
+        end
+      end
+
+      it 'reads artifacts metadata only twice' do
+        expect(build).to receive(:artifacts_metadata_entry).twice.and_call_original
+
+        expect(service.execute[:status]).to eq(:success)
       end
 
       it 'creates pages_deployment' do
@@ -383,7 +416,7 @@ RSpec.describe Projects::UpdatePagesService, feature_category: :pages do
   end
 
   describe 'maximum pages artifacts size' do
-    let(:metadata) { spy('metadata') }
+    let(:metadata) { instance_spy(Gitlab::Ci::Build::Artifacts::Metadata::Entry) }
 
     before do
       file = fixture_file_upload('spec/fixtures/pages.zip')
@@ -430,6 +463,45 @@ RSpec.describe Projects::UpdatePagesService, feature_category: :pages do
       create(:ci_job_artifact, :correct_checksum, file: file, job: build)
       create(:ci_job_artifact, file_type: :metadata, file_format: :gzip, file: metadata, job: build)
       build.reload
+    end
+
+    context 'when an earlier attempt of the build failed to upload' do
+      let!(:incomplete_deployment) do
+        create(:pages_deployment, project: project, ci_build: build).tap { |d| d.update_column(:upload_ready, false) }
+      end
+
+      let!(:other_build_deployment) do
+        create(:pages_deployment, project: project, ci_build: create(:ci_build, pipeline: pipeline)).tap do |d|
+          d.update_column(:upload_ready, false)
+        end
+      end
+
+      it 'destroys the incomplete deployment of the build only', :aggregate_failures do
+        expect(service.execute[:status]).to eq(:success)
+
+        expect(PagesDeployment.exists?(incomplete_deployment.id)).to be(false)
+        expect(PagesDeployment.exists?(other_build_deployment.id)).to be(true)
+        expect(project.pages_deployments.active.last.ci_build).to eq(build)
+      end
+
+      it 'keeps the new deployment when its upload is not marked ready', :aggregate_failures do
+        allow_next_instance_of(PagesDeployment) do |deployment|
+          allow(deployment).to receive(:mark_upload_as_finished!)
+        end
+
+        expect(service.execute[:status]).to eq(:success)
+
+        expect(PagesDeployment.exists?(incomplete_deployment.id)).to be(true)
+        expect(project.pages_deployments.where(ci_build: build).count).to eq(2)
+      end
+
+      it 'still succeeds when the clean-up fails' do
+        error = StandardError.new('object storage error')
+        allow(PagesDeployment).to receive(:destroy_incomplete_for_build).with(build.id).and_raise(error)
+        expect(Gitlab::ErrorTracking).to receive(:track_exception).with(error, build_id: build.id)
+
+        expect(service.execute[:status]).to eq(:success)
+      end
     end
 
     it 'marks older pages:deploy jobs retried' do

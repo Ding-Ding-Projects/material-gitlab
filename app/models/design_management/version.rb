@@ -6,7 +6,6 @@ module DesignManagement
     include ShaAttribute
     include AfterCommitQueue
     include Gitlab::Utils::StrongMemoize
-    include EachBatch
     extend Gitlab::ExclusiveLeaseHelpers
 
     NotSameIssue = Class.new(StandardError)
@@ -142,7 +141,7 @@ module DesignManagement
     end
 
     def commit
-      strong_memoize(:commit) { issue.project.design_repository.commit(sha) }
+      strong_memoize(:commit) { DesignManagement.repository_for(issue.project).commit(sha) }
     end
   end
 end

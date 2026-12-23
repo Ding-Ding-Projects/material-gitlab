@@ -1,6 +1,90 @@
-import { getAbsolutePermalinkPath } from '~/repository/components/header_area/utils';
+import {
+  getAbsolutePermalinkPath,
+  isBlobRoute,
+  withContinueTo,
+  withGitpodTarget,
+} from '~/repository/components/header_area/utils';
 import * as urlUtility from '~/lib/utils/url_utility';
-import * as blobUtils from '~/blob/utils';
+
+describe('isBlobRoute', () => {
+  it.each`
+    route                          | expected
+    ${{ name: 'blobPathDecoded' }} | ${true}
+    ${{ name: 'treePathDecoded' }} | ${false}
+    ${{}}                          | ${false}
+    ${undefined}                   | ${false}
+  `('returns $expected for $route', ({ route, expected }) => {
+    expect(isBlobRoute(route)).toBe(expected);
+  });
+});
+
+describe('withContinueTo', () => {
+  // Shape of TreeHelper#breadcrumb_data_attributes fork paths, encoded by Rails `to_query`
+  const forkPath =
+    '/group/project/-/forks?continue%5Bnotice%5D=You+forked+it.+Try+again.&continue%5Bnotice_now%5D=Forking+now&continue%5Bto%5D=%2Fgroup%2Fproject%2F-%2Ftree%2Fmain%2Fold&namespace_key=42';
+
+  const paramsOf = (url) => urlUtility.queryToObject(url.split('?')[1]);
+
+  it.each(['', null, undefined])('returns %p unchanged', (path) => {
+    expect(withContinueTo(path, '/group/project/-/tree/main/new')).toBe(path);
+  });
+
+  it('replaces only `continue[to]`', () => {
+    expect(paramsOf(withContinueTo(forkPath, '/group/project/-/tree/main/new'))).toEqual({
+      'continue[notice]': 'You forked it. Try again.',
+      'continue[notice_now]': 'Forking now',
+      'continue[to]': '/group/project/-/tree/main/new',
+      namespace_key: '42',
+    });
+  });
+
+  it('keeps the path and fragment', () => {
+    const result = withContinueTo(`${forkPath}#fragment`, '/new');
+
+    expect(result.startsWith('/group/project/-/forks?')).toBe(true);
+    expect(result.endsWith('#fragment')).toBe(true);
+  });
+
+  describe.each`
+    description        | to
+    ${'spaces'}        | ${'/group/project/-/tree/main/dir%20with%20spaces'}
+    ${'a hash'}        | ${'/group/project/-/tree/main/a%23b'}
+    ${'non-ASCII'}     | ${'/group/project/-/tree/main/%C3%BCber'}
+    ${'a query param'} | ${'/group/project/-/tree/main/dir?ref_type=heads'}
+  `('with a destination containing $description', ({ to }) => {
+    it('round-trips the destination', () => {
+      expect(paramsOf(withContinueTo(forkPath, to))['continue[to]']).toBe(to);
+    });
+  });
+});
+
+describe('withGitpodTarget', () => {
+  const target = 'https://gitlab.com/group/project/-/tree/main/new';
+
+  describe.each(['', null, undefined])('when the Gitpod URL is %p', (url) => {
+    it('returns an empty string', () => {
+      expect(withGitpodTarget(url, target)).toBe('');
+    });
+  });
+
+  it.each`
+    description                                 | gitpodUrl                                                                     | expected
+    ${'replaces the target'}                    | ${'https://gitpod.io/#https://gitlab.com/group/project/-/tree/main/old'}      | ${`https://gitpod.io/#${target}`}
+    ${'splits at the last #'}                   | ${'https://gitpod.io/#/app#https://gitlab.com/group/project/-/tree/main/old'} | ${`https://gitpod.io/#/app#${target}`}
+    ${'ignores an encoded # in the old target'} | ${'https://gitpod.io/#https://gitlab.com/group/project/-/tree/main/a%23b'}    | ${`https://gitpod.io/#${target}`}
+    ${'appends a target when none exists'}      | ${'https://gitpod.io/'}                                                       | ${`https://gitpod.io/#${target}`}
+  `('$description', ({ gitpodUrl, expected }) => {
+    expect(withGitpodTarget(gitpodUrl, target)).toBe(expected);
+  });
+
+  it('sets a target that contains an encoded #, spaces and non-ASCII characters', () => {
+    const encodedTarget = 'https://gitlab.com/group/project/-/tree/main/a%23b/c%20d/%C3%BCber';
+
+    expect(withGitpodTarget('https://gitpod.io/#https://gitlab.com/old', encodedTarget)).toBe(
+      `https://gitpod.io/#${encodedTarget}`,
+    );
+  });
+});
 
 describe('getAbsolutePermalinkPath', () => {
   const permalinkPath = '/project/repo/-/blob/main/file.js';
@@ -10,17 +94,17 @@ describe('getAbsolutePermalinkPath', () => {
   beforeEach(() => {
     jest.spyOn(urlUtility, 'getBaseURL').mockReturnValue(baseUrl);
     jest.spyOn(urlUtility, 'relativePathToAbsolute').mockReturnValue(absolutePath);
-    jest.spyOn(blobUtils, 'getPageParamValue').mockReturnValue(null);
-    jest.spyOn(blobUtils, 'getPageSearchString').mockReturnValue('');
   });
 
   describe('when hash is not provided', () => {
-    it.each([
+    describe.each([
       ['null', null],
       ['empty string', ''],
       ['undefined', undefined],
-    ])('returns absolute path when hash is %s', (_, hash) => {
-      expect(getAbsolutePermalinkPath(permalinkPath, hash)).toBe(absolutePath);
+    ])('with hash %s', (_, hash) => {
+      it('returns absolute path', () => {
+        expect(getAbsolutePermalinkPath(permalinkPath, hash)).toBe(absolutePath);
+      });
     });
   });
 
@@ -39,7 +123,7 @@ describe('getAbsolutePermalinkPath', () => {
   });
 
   describe('when hash normalization is needed', () => {
-    it.each([
+    describe.each([
       ['line number', 'L6', '#L6'],
       ['line number range', 'L10-19', '#L10-19'],
       [
@@ -47,27 +131,12 @@ describe('getAbsolutePermalinkPath', () => {
         'developer-certificate-of-origin--license',
         '#developer-certificate-of-origin--license',
       ],
-    ])('normalizes %s hash by adding # prefix when missing', (_, hash, expectedHash) => {
-      expect(getAbsolutePermalinkPath(permalinkPath, hash)).toBe(`${absolutePath}${expectedHash}`);
-    });
-  });
-
-  describe('when page parameters are present', () => {
-    beforeEach(() => {
-      blobUtils.getPageParamValue.mockReturnValue('2');
-      blobUtils.getPageSearchString.mockReturnValue('?page=2');
-    });
-
-    it.each([
-      ['with # prefix', '#L6', '#L6'],
-      ['without # prefix', 'L20', '#L20'],
-      ['with empty hash', '', ''],
-      ['with null hash', null, ''],
-      ['with undefined hash', undefined, ''],
-    ])('includes search string when hash is %s', (_, hash, expectedHash) => {
-      expect(getAbsolutePermalinkPath(permalinkPath, hash)).toBe(
-        `${absolutePath}?page=2${expectedHash}`,
-      );
+    ])('with a %s hash missing the # prefix', (_, hash, expectedHash) => {
+      it('adds the # prefix', () => {
+        expect(getAbsolutePermalinkPath(permalinkPath, hash)).toBe(
+          `${absolutePath}${expectedHash}`,
+        );
+      });
     });
   });
 
@@ -78,23 +147,22 @@ describe('getAbsolutePermalinkPath', () => {
       );
     });
 
-    it('includes blame=1 alongside page parameter', () => {
-      blobUtils.getPageParamValue.mockReturnValue('2');
-      blobUtils.getPageSearchString.mockReturnValue('?page=2');
-
-      expect(getAbsolutePermalinkPath(permalinkPath, '#L50', { blame: '1' })).toBe(
-        `${absolutePath}?blame=1&page=2#L50`,
-      );
-    });
-
     it('ignores empty or null query param values', () => {
       expect(getAbsolutePermalinkPath(permalinkPath, '#L6', { blame: '' })).toBe(
         `${absolutePath}#L6`,
       );
     });
 
-    it('does not include blame when queryParams is empty', () => {
-      expect(getAbsolutePermalinkPath(permalinkPath, '#L6', {})).toBe(`${absolutePath}#L6`);
+    describe('when queryParams is empty', () => {
+      let result;
+
+      beforeEach(() => {
+        result = getAbsolutePermalinkPath(permalinkPath, '#L6', {});
+      });
+
+      it('does not include blame', () => {
+        expect(result).toBe(`${absolutePath}#L6`);
+      });
     });
   });
 });

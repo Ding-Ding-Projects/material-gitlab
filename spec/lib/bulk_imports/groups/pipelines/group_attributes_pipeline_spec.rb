@@ -61,10 +61,10 @@ RSpec.describe BulkImports::Groups::Pipelines::GroupAttributesPipeline, feature_
     context 'when there is no data to transform' do
       let(:group_attributes) { nil }
 
-      it do
+      it 'returns nil' do
         transformed_data = pipeline.transform(context, group_attributes)
 
-        expect(transformed_data).to eq(nil)
+        expect(transformed_data).to be_nil
       end
     end
   end

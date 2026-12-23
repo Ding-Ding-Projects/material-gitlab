@@ -5,7 +5,7 @@ require 'email_spec'
 
 RSpec.describe DeviseMailer do
   describe "#confirmation_instructions", feature_category: :user_management do
-    let_it_be(:unsaved_user) { create(:user, name: 'Jane Doe', email: 'jdoe@example.com') }
+    let(:unsaved_user) { build_stubbed(:user, name: 'Jane Doe', email: 'jdoe@example.com') }
 
     subject(:mail) { described_class.confirmation_instructions(unsaved_user, 'faketoken', {}) }
 

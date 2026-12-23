@@ -1,11 +1,11 @@
 <script>
 import { GlTable, GlLink, GlButton } from '@gitlab/ui';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
-import { s__ } from '~/locale';
 import FrameworkBadge from '../../../shared/framework_badge.vue';
 import RequirementStatusWithTooltip from './requirement_status_with_tooltip.vue';
 
 export default {
+  name: 'TablePart',
   components: {
     GlTable,
     GlButton,
@@ -31,9 +31,6 @@ export default {
     },
   },
   emits: ['row-selected'],
-  i18n: {
-    viewDetails: s__('ComplianceStandardsAdherence|View details'),
-  },
 };
 </script>
 
@@ -59,14 +56,14 @@ export default {
       <framework-badge popover-mode="details" :framework="framework" />
     </template>
     <template #cell(project)="{ value: project }">
-      <gl-link :href="project.webUrl">{{ project.name }}</gl-link>
+      <gl-link :href="project.webPath">{{ project.name }}</gl-link>
     </template>
     <template #cell(lastScanned)="{ item: { updatedAt } }">
       <time-ago-tooltip :time="updatedAt" />
     </template>
     <template #cell(fixSuggestions)="{ item }">
       <gl-button variant="link" @click="$emit('row-selected', item)">
-        {{ $options.i18n.viewDetails }}
+        {{ s__('ComplianceStandardsAdherence|View details') }}
       </gl-button>
     </template>
   </gl-table>

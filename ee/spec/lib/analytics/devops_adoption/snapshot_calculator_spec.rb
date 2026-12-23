@@ -37,10 +37,14 @@ RSpec.describe Analytics::DevopsAdoption::SnapshotCalculator, feature_category: 
   describe 'merge_request_opened' do
     subject { data[:merge_request_opened] }
 
-    let_it_be(:old_merge_request) { create(:merge_request, source_project: subproject, created_at: 1.year.ago(range_end)) }
+    let_it_be(:old_merge_request) do
+      create(:merge_request, :skip_diff_creation, source_project: subproject, created_at: 1.year.ago(range_end))
+    end
 
     context 'with a merge request opened within month' do
-      let_it_be(:fresh_merge_request) { create(:merge_request, source_project: project, created_at: 3.weeks.ago(range_end)) }
+      let_it_be(:fresh_merge_request) do
+        create(:merge_request, :skip_diff_creation, source_project: project, created_at: 3.weeks.ago(range_end))
+      end
 
       it { is_expected.to be true }
     end
@@ -51,7 +55,10 @@ RSpec.describe Analytics::DevopsAdoption::SnapshotCalculator, feature_category: 
   describe 'merge_request_approved' do
     subject { data[:merge_request_approved] }
 
-    let_it_be(:old_merge_request) { create(:merge_request, source_project: subproject, created_at: 1.year.ago(range_end)) }
+    let_it_be(:old_merge_request) do
+      create(:merge_request, :skip_diff_creation, source_project: subproject, created_at: 1.year.ago(range_end))
+    end
+
     let_it_be(:old_approval) { create(:approval, merge_request: old_merge_request, created_at: 6.months.ago(range_end)) }
 
     context 'with a merge request approved within month' do
@@ -121,7 +128,7 @@ RSpec.describe Analytics::DevopsAdoption::SnapshotCalculator, feature_category: 
   end
 
   describe 'code_owners_used_count' do
-    subject { data[:code_owners_used_count] }
+    subject(:code_owners_count) { data[:code_owners_used_count] }
 
     it 'returns 1 for code_owners_used_count' do
       allow(subproject).to receive(:default_branch).and_return('with-codeowners')
@@ -136,7 +143,7 @@ RSpec.describe Analytics::DevopsAdoption::SnapshotCalculator, feature_category: 
       end
 
       it 'returns 0 count' do
-        expect(subject).to eq 0
+        expect(code_owners_count).to eq 0
       end
     end
   end
@@ -179,7 +186,7 @@ RSpec.describe Analytics::DevopsAdoption::SnapshotCalculator, feature_category: 
   end
 
   describe 'vulnerability_management_used_count' do
-    subject { data[:vulnerability_management_used_count] }
+    subject(:vulnerability_management_count) { data[:vulnerability_management_used_count] }
 
     it 'returns number of projects with at least 1 vulnerability acted upon' do
       create :vulnerability, :resolved, project: project, created_at: 1.week.before(range_end)
@@ -187,7 +194,7 @@ RSpec.describe Analytics::DevopsAdoption::SnapshotCalculator, feature_category: 
       create :vulnerability, :detected, project: subproject, created_at: 1.week.before(range_end)
       create :vulnerability, :resolved, created_at: 1.week.before(range_end)
 
-      expect(subject).to eq 1
+      expect(vulnerability_management_count).to eq 1
     end
   end
 
@@ -197,7 +204,9 @@ RSpec.describe Analytics::DevopsAdoption::SnapshotCalculator, feature_category: 
     let_it_be(:snapshot) { create :devops_adoption_snapshot, namespace: enabled_namespace.namespace, issue_opened: true, merge_request_opened: false, total_projects_count: 1 }
 
     context 'for boolean metrics' do
-      let_it_be(:fresh_merge_request) { create(:merge_request, source_project: project, created_at: 3.weeks.ago(range_end)) }
+      let_it_be(:fresh_merge_request) do
+        create(:merge_request, :skip_diff_creation, source_project: project, created_at: 3.weeks.ago(range_end))
+      end
 
       it 'calculates metrics which are not true yet' do
         expect(data[:merge_request_opened]).to be true

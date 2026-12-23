@@ -1,3 +1,4 @@
+import { setLanguage } from 'helpers/locale_helper';
 import {
   humanizeRules,
   mapApproversToArray,
@@ -329,6 +330,8 @@ describe('humanizeRules', () => {
   });
 
   describe('security scanner rules', () => {
+    afterEach(() => setLanguage(null));
+
     it('returns a single rule as a human-readable string for user approvers only', () => {
       expect(humanizeRules([singleValuedSecurityScannerRule.rule])).toStrictEqual([
         singleValuedSecurityScannerRule.humanized,
@@ -355,6 +358,24 @@ describe('humanizeRules', () => {
       expect(humanizeRules([allValuedSecurityScannerRule.rule])).toStrictEqual([
         allValuedSecurityScannerRule.humanized,
       ]);
+    });
+
+    it('formats the branch list using the GitLab language', () => {
+      setLanguage('de');
+
+      const [result] = humanizeRules([
+        { ...singleValuedSecurityScannerRule.rule, branches: ['main', 'staging', 'production'] },
+      ]);
+
+      expect(result.summary).toContain('main, staging oder production');
+    });
+
+    it('formats numeric branch names from policy YAML', () => {
+      const [result] = humanizeRules([
+        { ...singleValuedSecurityScannerRule.rule, branches: ['main', 2024] },
+      ]);
+
+      expect(result.summary).toContain('the main or 2024 branches');
     });
 
     it.each([PROJECT_DEFAULT_BRANCH.value, ALL_PROTECTED_BRANCHES.value])(
@@ -677,24 +698,77 @@ describe('humanizeRules', () => {
       ]);
     });
 
-    it('uses "the following scanners" summary and omits scanner list when using object-format scanners', () => {
-      const rule = {
-        type: 'scan_finding',
-        branch_type: PROJECT_DEFAULT_BRANCH.value,
-        vulnerabilities_allowed: 0,
-        scanners: [
-          { type: 'sast', severity_levels: ['critical'], vulnerability_states: [] },
-          { type: 'dast', severity_levels: ['high'], vulnerability_states: [] },
-        ],
-      };
+    describe('when using object-format scanners', () => {
+      let result;
 
-      const result = humanizeRules([rule]);
+      beforeEach(() => {
+        const rule = {
+          type: 'scan_finding',
+          branch_type: PROJECT_DEFAULT_BRANCH.value,
+          vulnerabilities_allowed: 0,
+          scanners: [
+            { type: 'sast', severity_levels: ['critical'], vulnerability_states: [] },
+            { type: 'dast', severity_levels: ['high'], vulnerability_states: [] },
+          ],
+        };
 
-      expect(result[0].summary).toBe(
-        'When the following scanners find any vulnerabilities in an open merge request targeting the default branch:',
-      );
-      expect(result[0].summary).not.toContain('SAST');
-      expect(result[0].summary).not.toContain('DAST');
+        result = humanizeRules([rule]);
+      });
+
+      it('uses "the following scanners" summary and omits scanner list', () => {
+        expect(result[0].summary).toBe(
+          'When the following scanners find any vulnerabilities in an open merge request targeting the default branch:',
+        );
+        expect(result[0].summary).not.toContain('SAST');
+        expect(result[0].summary).not.toContain('DAST');
+      });
+    });
+  });
+
+  describe('EPSS score rounding', () => {
+    const flatRule = (epssScore) => ({
+      type: 'scan_finding',
+      branch_type: PROJECT_DEFAULT_BRANCH.value,
+      vulnerabilities_allowed: 0,
+      scanners: ['dependency_scanning'],
+      severity_levels: [],
+      vulnerability_states: [],
+      vulnerability_attributes: { epss_score: epssScore },
+    });
+
+    it.each`
+      operator          | value    | expected
+      ${'greater_than'} | ${0.123} | ${'Vulnerabilities have EPSS score greater than 12%.'}
+      ${'less_than'}    | ${0.456} | ${'Vulnerabilities have EPSS score less than 46%.'}
+    `('rounds $value in the $operator flat-rule sentence', ({ operator, value, expected }) => {
+      const [result] = humanizeRules([flatRule({ operator, value })]);
+
+      expect(result.criteriaList).toContain(expected);
+    });
+
+    it.each`
+      value    | expected
+      ${0.29}  | ${'EPSS score is greater than 29%'}
+      ${0.07}  | ${'EPSS score is greater than 7%'}
+      ${0.995} | ${'EPSS score is greater than 100%'}
+    `('rounds $value in the scanner sentence', ({ value, expected }) => {
+      const [result] = humanizeRules([
+        {
+          type: 'scan_finding',
+          branch_type: PROJECT_DEFAULT_BRANCH.value,
+          vulnerabilities_allowed: 0,
+          scanners: [
+            {
+              type: 'dependency_scanning',
+              severity_levels: [],
+              vulnerability_states: [],
+              vulnerability_attributes: { epss_score: { operator: 'greater_than', value } },
+            },
+          ],
+        },
+      ]);
+
+      expect(result.scannerDetails[0].criteriaList).toEqual([expected]);
     });
   });
 
@@ -703,7 +777,7 @@ describe('humanizeRules', () => {
     const group = { id: 1, name: 'group-1' };
     const customRole = { id: 'gid://gitlab/MemberRole/1', name: 'Custom (Gitlab Org - 24)' };
 
-    it.each`
+    describe.each`
       approvers                                                       | expectedResult
       ${undefined}                                                    | ${[]}
       ${{}}                                                           | ${[]}
@@ -711,11 +785,10 @@ describe('humanizeRules', () => {
       ${{ roles: ['invalid-role'] }}                                  | ${[]}
       ${{ roles: ['MAINTAINER'], users: [user] }}                     | ${['Maintainer', user]}
       ${{ roles: undefined, users: undefined, allGroups: undefined }} | ${[]}
-    `(
-      'returns flat array of approvers when the approvers are $approvers',
-      ({ approvers, expectedResult }) => {
+    `('when the approvers are $approvers', ({ approvers, expectedResult }) => {
+      it('returns flat array of approvers', () => {
         expect(mapApproversToArray(approvers)).toEqual(expectedResult);
-      },
-    );
+      });
+    });
   });
 });

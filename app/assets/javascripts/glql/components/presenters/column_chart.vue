@@ -26,6 +26,14 @@ export default {
       type: Boolean,
       default: false,
     },
+    /**
+     * How many first-dimension values each page shows, from the block's `limit`. Null shows all.
+     */
+    pageSize: {
+      required: false,
+      type: Number,
+      default: null,
+    },
     displayConfig: {
       required: false,
       type: Object,
@@ -34,8 +42,9 @@ export default {
   },
   emits: { error: null },
   computed: {
-    stacked() {
-      return this.displayConfig?.stacked === true;
+    maxSeries() {
+      const maxSeries = Number(this.displayConfig.maxSeries);
+      return Number.isInteger(maxSeries) && maxSeries > 0 ? maxSeries : null;
     },
   },
 };
@@ -44,24 +53,30 @@ export default {
 <template>
   <dimension-routed-chart
     display-type="columnChart"
+    :data="data"
     :fields="fields"
     :loading="loading"
+    :display-config="displayConfig"
+    :page-size="pageSize"
     @error="$emit('error', $event)"
   >
-    <template #one-dimension="{ dimension, metrics }">
+    <template #one-dimension="{ dimension, metrics, stacked, pageData }">
       <single-dimension-column-chart
-        :data="data"
+        :data="pageData"
         :dimension="dimension"
         :metrics="metrics"
         :stacked="stacked"
       />
     </template>
-    <template #two-dimensions="{ dimensions, metric }">
+    <template #two-dimensions="{ dimensions, metric, page }">
       <two-dimensions-column-chart
         :data="data"
         :primary-dimension="dimensions[0]"
         :secondary-dimension="dimensions[1]"
         :metric="metric"
+        :max-series="maxSeries"
+        :page="page"
+        :page-size="pageSize"
       />
     </template>
   </dimension-routed-chart>

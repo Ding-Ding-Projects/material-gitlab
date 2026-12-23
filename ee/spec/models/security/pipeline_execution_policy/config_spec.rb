@@ -263,6 +263,30 @@ RSpec.describe Security::PipelineExecutionPolicy::Config, feature_category: :sec
     end
   end
 
+  describe '#enforce_on_child_pipelines?' do
+    let(:policy) { build(:pipeline_execution_policy, enforce_on_child_pipelines: enforce_on_child_pipelines) }
+    let(:security_orchestration_policy_configuration) do
+      build_stubbed(:security_orchestration_policy_configuration, security_policy_management_project_id: 123,
+        experiments: { enforce_pipeline_policy_on_child_pipelines: { enabled: experiment_enabled } })
+    end
+
+    subject { config.enforce_on_child_pipelines? }
+
+    where(:enforce_on_child_pipelines, :experiment_enabled, :expected) do
+      [
+        [true, false, true],
+        [false, false, false],
+        [nil, false, false],
+        [false, true, true],
+        [nil, true, true]
+      ]
+    end
+
+    with_them do
+      it { is_expected.to be(expected) }
+    end
+  end
+
   describe '#policy_sha' do
     subject { config.policy_sha }
 

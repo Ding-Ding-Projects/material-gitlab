@@ -35,14 +35,18 @@ describe('StatisticsCard', () => {
   it('passes cssClass to container div', () => {
     const cssClass = 'awesome-css-class';
     createComponent({ cssClass });
-    expect(wrapper.find('[data-testid="container"]').classes()).toContain(cssClass);
+    expect(wrapper.findByTestId('container').classes()).toContain(cssClass);
   });
 
   describe('denominator block', () => {
-    it('renders denominator block with all elements when all props are passed', () => {
-      createComponent(defaultProps);
+    describe('when all props are passed', () => {
+      beforeEach(() => {
+        createComponent(defaultProps);
+      });
 
-      expect(findDenominatorBlock().html()).toMatchSnapshot();
+      it('renders denominator block with all elements', () => {
+        expect(findDenominatorBlock().html()).toMatchSnapshot();
+      });
     });
 
     it('hides denominator block if usageValue is not passed', () => {

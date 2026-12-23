@@ -5,8 +5,9 @@ require 'spec_helper'
 RSpec.describe 'Create project subscription', feature_category: :continuous_integration do
   include GraphqlHelpers
 
-  let_it_be_with_reload(:project) { create(:project, :repository, :public) }
-  let_it_be(:upstream_project) { create(:project, :repository, :public) }
+  let_it_be(:group) { create(:group, :public) }
+  let_it_be_with_reload(:project) { create(:project, :public, group: group) }
+  let_it_be(:upstream_project) { create(:project, :public, group: group) }
   let_it_be(:current_user) { create(:user) }
 
   let(:mutation) do
@@ -40,6 +41,40 @@ RSpec.describe 'Create project subscription', feature_category: :continuous_inte
     before_all do
       project.add_maintainer(current_user)
       upstream_project.add_developer(current_user)
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :create_pipeline_subscription do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+
+    it 'returns the subscription to a token that can also read pipeline subscriptions' do
+      token = create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project),
+        permissions: %w[create_pipeline_subscription read_pipeline_subscription])
+
+      post_graphql_mutation(mutation, token: { personal_access_token: token })
+
+      expect(graphql_errors).to be_nil
+      expect(mutation_response['subscription']['id']).to be_present
+    end
+
+    context 'when a granular token is scoped only to the upstream project' do
+      let(:pat) do
+        create(:granular_pat, user: current_user,
+          boundary: ::Authz::Boundary.for(upstream_project), permissions: 'create_pipeline_subscription')
+      end
+
+      it 'denies access and does not create a subscription' do
+        expect do
+          post_graphql_mutation(mutation, token: { personal_access_token: pat })
+        end.not_to change { ::Ci::Subscriptions::Project.count }
+
+        expect(graphql_errors).to include(
+          a_hash_including('message' => include('fine-grained personal access token'))
+        )
+      end
     end
 
     context 'when a successful result is yielded' do

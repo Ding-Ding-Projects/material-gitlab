@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Editor Extensions
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: GitLabリモートURLの形式
 ---
 
@@ -37,7 +37,7 @@ gitlab-remote://gitlab.com/<label>?project=278964&ref=master
 
 GitLabワークフローは、`Git: Clone`コマンドパレットコマンドを拡張します。GitLabプロジェクトの場合、HTTPSまたはGit URLのいずれかを使用したクローンをサポートしています。
 
-前提要件: 
+前提条件: 
 
 - GitLabインスタンスから検索結果を返すには、そのGitLabインスタンスに[アクセストークンを追加](setup.md#authenticate-with-gitlab)する必要があります。
 - 検索結果として返すには、プロジェクトのメンバーである必要があります。
@@ -60,7 +60,7 @@ GitLabプロジェクトを検索してからクローンするには:
 
 この拡張機能を使用すると、クローンを作成せずに、読み取り専用モードでGitLabリポジトリを参照できます。
 
-前提要件: 
+前提条件: 
 
 - そのGitLabインスタンスの[アクセストークンを登録](setup.md#authenticate-with-gitlab)しました。
 

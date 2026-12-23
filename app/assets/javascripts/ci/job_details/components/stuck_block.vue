@@ -32,14 +32,14 @@ export default {
     hasNoRunnersWithCorrespondingTags() {
       return this.tags.length > 0;
     },
-    protectedBranchSettingsDocsLink() {
-      return `${DOCS_URL}/runner/security/index.html#reduce-the-security-risk-of-using-privileged-containers`;
+    protectedRunnersDocsLink() {
+      return `${DOCS_URL}/ci/runners/configure_runners/#prevent-runners-from-revealing-sensitive-information`;
     },
     stuckData() {
       if (this.hasNoRunnersWithCorrespondingTags) {
         return {
           text: s__(
-            `Job|This job is stuck because of one of the following problems. There are no active runners online, no runners for the %{linkStart}protected branch%{linkEnd}, or no runners that match all of the job's tags:`,
+            `Job|This job is stuck because no runner can pick it up. A runner must be online and not paused. %{linkStart}Protected runners%{linkEnd} only pick up jobs for protected branches and tags. The runner must also have all of the job's tags:`,
           ),
           dataTestId: 'job-stuck-with-tags',
           showTags: true,
@@ -69,7 +69,7 @@ export default {
     <p class="gl-mb-0" :data-testid="stuckData.dataTestId">
       <gl-sprintf :message="stuckData.text">
         <template #link="{ content }">
-          <a class="gl-inline-block" :href="protectedBranchSettingsDocsLink" target="_blank">
+          <a class="gl-inline-block" :href="protectedRunnersDocsLink" target="_blank">
             {{ content }}
           </a>
         </template>

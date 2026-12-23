@@ -3,7 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe SecretsManagement::ProjectSecretsManagers::InitiateDeprovisionService, feature_category: :secrets_management do
-  let_it_be_with_reload(:project) { create(:project) }
+  let_it_be(:namespace) { create(:namespace) }
+  let_it_be_with_reload(:project) { create(:project, namespace: namespace) }
   let_it_be(:user) { create(:user) }
 
   let(:service) { described_class.new(project&.secrets_manager, user, project_id: project.id) }
@@ -20,7 +21,8 @@ RSpec.describe SecretsManagement::ProjectSecretsManagers::InitiateDeprovisionSer
 
       subject(:result) { service.execute }
 
-      it 'destroys the SM, leaving the trigger to insert the deprovision task', :aggregate_failures do
+      it 'destroys the SM, leaves a fully-populated deprovision task, and enqueues the worker',
+        :aggregate_failures do
         expect { result }
           .to change { SecretsManagement::ProjectSecretsManager.where(project_id: project.id).count }.from(1).to(0)
           .and change {
@@ -29,10 +31,6 @@ RSpec.describe SecretsManagement::ProjectSecretsManagers::InitiateDeprovisionSer
 
         expect(result).to be_success
         expect(result.payload[:project_secrets_manager]).to be_destroyed
-      end
-
-      it 'carries snapshot ids on the trigger-created task and leaves user_id / last_processed_at NULL' do
-        result
 
         task = SecretsManagement::ProjectSecretsManagerMaintenanceTask.find_by(project_id: project.id)
         expect(task.action).to eq('deprovision')
@@ -41,12 +39,6 @@ RSpec.describe SecretsManagement::ProjectSecretsManagers::InitiateDeprovisionSer
         expect(task.last_processed_at).to be_nil
         expect(task.organization_id).to eq(project.organization_id)
         expect(task.root_namespace_id).to eq(project.root_ancestor.id)
-      end
-
-      it 'enqueues the deprovision worker by default' do
-        result
-
-        task = SecretsManagement::ProjectSecretsManagerMaintenanceTask.find_by(project_id: project.id)
         expect(deprovision_worker_spy).to have_received(:perform_async).with(task.id)
       end
 
@@ -94,6 +86,20 @@ RSpec.describe SecretsManagement::ProjectSecretsManagers::InitiateDeprovisionSer
       end
     end
 
+    context 'when secrets manager was read from a replica that has not replayed the activation' do
+      let!(:secrets_manager) { create(:project_secrets_manager, :active, project: project) }
+
+      subject(:result) { service.execute }
+
+      include_context 'with a secrets manager read from a replica that has not replayed the activation'
+
+      it 'destroys the SM and enqueues the worker', :aggregate_failures do
+        expect { result }.to change { SecretsManagement::ProjectSecretsManager.count }.by(-1)
+        expect(result).to be_success
+        expect(deprovision_worker_spy).to have_received(:perform_async)
+      end
+    end
+
     context 'when secrets manager is not active' do
       let!(:secrets_manager) { create(:project_secrets_manager, :deprovisioning, project: project) }
 
@@ -126,7 +132,7 @@ RSpec.describe SecretsManagement::ProjectSecretsManagers::InitiateDeprovisionSer
   end
 
   describe '.bulk_initiate_for_projects' do
-    let_it_be(:projects) { create_list(:project, 3) }
+    let_it_be(:projects) { create_list(:project, 3, namespace: namespace) }
     let(:deprovision_worker_spy) { class_spy(SecretsManagement::DeprovisionProjectSecretsManagerWorker) }
 
     before do
@@ -154,7 +160,8 @@ RSpec.describe SecretsManagement::ProjectSecretsManagers::InitiateDeprovisionSer
       # Inactive SM stays untouched because the bulk scope filters on :active.
       let_it_be_with_reload(:sm_provisioning) { create(:project_secrets_manager, project: projects[2]) }
 
-      it 'destroys only the active SMs and lets the trigger insert one task per row', :aggregate_failures do
+      it 'destroys only the active SMs, leaves fully-populated deprovision tasks, ' \
+        'and does not enqueue any worker', :aggregate_failures do
         active_count = -> { SecretsManagement::ProjectSecretsManager.where(status: ::SecretsManagement::BaseSecretsManager::STATUSES[:active]).count }
         provisioning_count = -> { SecretsManagement::ProjectSecretsManager.where(status: ::SecretsManagement::BaseSecretsManager::STATUSES[:provisioning]).count }
 
@@ -162,19 +169,11 @@ RSpec.describe SecretsManagement::ProjectSecretsManagers::InitiateDeprovisionSer
           .to change { active_count.call }.from(2).to(0)
           .and not_change { provisioning_count.call }.from(1)
           .and change { SecretsManagement::ProjectSecretsManagerMaintenanceTask.count }.by(2)
-      end
-
-      it 'leaves tasks with NULL last_processed_at so cron picks them up via :unprocessed' do
-        bulk_call
 
         tasks = SecretsManagement::ProjectSecretsManagerMaintenanceTask.where(project_id: projects[0..1].map(&:id))
         expect(tasks.pluck(:last_processed_at)).to all(be_nil)
         expect(tasks.pluck(:user_id)).to all(be_nil)
         expect(tasks.pluck(:action)).to all(eq('deprovision'))
-      end
-
-      it 'does not enqueue any worker; cron is the driver here' do
-        bulk_call
 
         expect(deprovision_worker_spy).not_to have_received(:perform_async)
         expect(deprovision_worker_spy).not_to have_received(:bulk_perform_async)

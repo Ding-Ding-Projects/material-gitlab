@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Groups::Settings::RolesAndPermissionsController, feature_category: :user_management do
+RSpec.describe Groups::Settings::RolesAndPermissionsController, :saas_gitlab_com_subscriptions, feature_category: :user_management do
   include AdminModeHelper
   using RSpec::Parameterized::TableSyntax
 
@@ -11,10 +11,6 @@ RSpec.describe Groups::Settings::RolesAndPermissionsController, feature_category
   let_it_be_with_reload(:group) { create(:group) }
   let_it_be(:member_role) { create(:member_role, namespace: group) }
   let_it_be(:role_id) { member_role.id }
-
-  before do
-    stub_saas_features(gitlab_com_subscriptions: true)
-  end
 
   shared_examples 'page is not found' do
     it 'has correct status' do
@@ -156,6 +152,29 @@ RSpec.describe Groups::Settings::RolesAndPermissionsController, feature_category
 
     it_behaves_like 'access control', [:custom_roles]
     it_behaves_like 'role existence check'
+
+    context 'when extract_admin_roles_from_member_roles is enabled' do
+      before do
+        stub_feature_flags(extract_admin_roles_from_member_roles: true)
+        stub_licensed_features(custom_roles: true)
+        group.add_member(user, :owner)
+        sign_in(user)
+      end
+
+      it 'loads the group custom role for a user who cannot read admin roles' do
+        get_method
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response.body).to include(member_role.name)
+      end
+
+      context 'when the ID is for an admin role' do
+        # The sync trigger copies the admin member role into admin_roles with the same id.
+        let_it_be(:role_id) { create(:member_role, :admin).id }
+
+        it_behaves_like 'page is not found'
+      end
+    end
   end
 
   describe 'GET #show for default_roles_assignees license', :saas do

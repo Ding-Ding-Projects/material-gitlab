@@ -16,9 +16,9 @@ RSpec.describe 'User manages subscription', :js, feature_category: :code_review_
 
   it 'toggles subscription' do
     find_by_testid('subscribe-button').click
-    expect(page).to have_selector('svg.gl-animated-icon-on')
+    expect(page).to have_css('svg.gl-animated-icon-on')
 
     find_by_testid('subscribe-button').click
-    expect(page).to have_selector('svg.gl-animated-icon-off')
+    expect(page).to have_css('svg.gl-animated-icon-off')
   end
 end

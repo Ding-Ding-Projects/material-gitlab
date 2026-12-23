@@ -6,12 +6,6 @@ import { capitalizeFirstCharacter } from '~/lib/utils/text_utility';
 import dastProfilesDrawerMixin from './dast_profiles_drawer_mixin';
 
 export default {
-  i18n: {
-    scanDrawerHeader: s__('OnDemandScans|%{profileType} profile library'),
-    scanCreateDrawerHeader: s__('OnDemandScans|New %{profileType} profile'),
-    scanEditDrawerHeader: s__('OnDemandScans|Edit %{profileType} profile'),
-    scanDrawerHeaderButton: s__('OnDemandScans|New profile'),
-  },
   name: 'DastProfilesDrawerHeader',
   components: {
     GlButton,
@@ -32,14 +26,14 @@ export default {
   emits: ['click'],
   computed: {
     drawerHeader() {
-      return sprintf(this.$options.i18n.scanDrawerHeader, {
+      return sprintf(s__('OnDemandScans|%{profileType} profile library'), {
         profileType: capitalizeFirstCharacter(this.profileType),
       });
     },
     editingModeHeader() {
       const header = !isEmpty(this.profile)
-        ? this.$options.i18n.scanEditDrawerHeader
-        : this.$options.i18n.scanCreateDrawerHeader;
+        ? s__('OnDemandScans|Edit %{profileType} profile')
+        : s__('OnDemandScans|New %{profileType} profile');
 
       return sprintf(header, { profileType: this.profileType });
     },
@@ -49,14 +43,14 @@ export default {
 
 <template>
   <div class="gl-flex gl-w-full gl-items-center gl-justify-between">
-    <h4 data-testid="drawer-header" class="gl-my-0 gl-mr-3 gl-text-size-h2">
+    <h2 data-testid="drawer-header" class="gl-heading-scale-500 gl-my-0 gl-mr-3">
       <template v-if="!isEditingMode">
         {{ drawerHeader }}
       </template>
       <template v-else>
         {{ editingModeHeader }}
       </template>
-    </h4>
+    </h2>
     <gl-button
       v-if="showNewProfileButton"
       class="gl-mr-4"
@@ -66,7 +60,7 @@ export default {
       data-testid="new-profile-button"
       @click="$emit('click')"
     >
-      {{ $options.i18n.scanDrawerHeaderButton }}
+      {{ s__('OnDemandScans|New profile') }}
     </gl-button>
   </div>
 </template>

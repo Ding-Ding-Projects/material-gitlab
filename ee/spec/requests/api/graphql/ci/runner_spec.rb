@@ -60,11 +60,11 @@ RSpec.describe 'Query.runner(id)', feature_category: :fleet_visibility do
 
     context 'with runner with 2 runner managers' do
       let_it_be(:runner_manager2) do
-        create(:ci_runner_machine, runner: runner, version: '14.0.0', revision: 'a')
+        create(:ci_runner_manager, runner: runner, version: '14.0.0', revision: 'a')
       end
 
       let_it_be(:runner_manager1) do
-        create(:ci_runner_machine, runner: runner, version: '14.1.0', revision: 'b')
+        create(:ci_runner_manager, runner: runner, version: '14.1.0', revision: 'b')
       end
 
       let!(:manager1_version) do
@@ -435,7 +435,10 @@ RSpec.describe 'Query.runner(id)', feature_category: :fleet_visibility do
             token: { personal_access_token: create(:personal_access_token, user: current_user) } }
         end
 
-        let(:one_group_runner_query) { group_runners_query(runner) }
+        let(:group_visibility) { :public }
+        let(:one_group_runner_query) do
+          group_runners_query(create(:ci_runner, :group, groups: [create(:group, group_visibility)]))
+        end
 
         let(:runner_fragment) do
           <<~QUERY
@@ -447,18 +450,34 @@ RSpec.describe 'Query.runner(id)', feature_category: :fleet_visibility do
           QUERY
         end
 
-        it 'avoids N+1 queries', :use_sql_query_cache do
-          control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
-            post_graphql(one_group_runner_query, **args)
+        shared_examples 'avoids N+1 queries' do |threshold: 0|
+          it 'avoids N+1 queries', :use_sql_query_cache do
+            control_query = one_group_runner_query
+
+            control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+              post_graphql(control_query, **args)
+            end
+
+            additional_runners = setup_additional_runners
+
+            expect do
+              post_graphql(group_runners_query(additional_runners), **args)
+
+              raise StandardError, flattened_errors if graphql_errors
+            end.to issue_same_number_of_queries_as(control).with_threshold(threshold)
           end
+        end
 
-          additional_runners = setup_additional_runners
+        context 'with public groups' do
+          it_behaves_like 'avoids N+1 queries'
+        end
 
-          expect do
-            post_graphql(group_runners_query(additional_runners), **args)
+        context 'with private groups' do
+          let(:group_visibility) { :private }
 
-            raise StandardError, flattened_errors if graphql_errors # Ensure any error in query causes test to fail
-          end.not_to exceed_query_limit(control).allow_skip_cache_inconsistency
+          # GroupPolicy's has_projects check runs once per private group: 3 in the measured request, 1 in the control.
+          # https://gitlab.com/gitlab-org/gitlab/-/work_items/648380
+          it_behaves_like 'avoids N+1 queries', threshold: 2
         end
 
         def group_runners_query(runners)
@@ -478,9 +497,9 @@ RSpec.describe 'Query.runner(id)', feature_category: :fleet_visibility do
         end
 
         def setup_additional_runners
-          runner2 = create(:ci_runner, :group, groups: [create(:group)])
-          runner3 = create(:ci_runner, :group, groups: [create(:group)])
-          runner4 = create(:ci_runner, :group, groups: [create(:group)])
+          runner2 = create(:ci_runner, :group, groups: [create(:group, group_visibility)])
+          runner3 = create(:ci_runner, :group, groups: [create(:group, group_visibility)])
+          runner4 = create(:ci_runner, :group, groups: [create(:group, group_visibility)])
 
           [runner2, runner3, runner4]
         end

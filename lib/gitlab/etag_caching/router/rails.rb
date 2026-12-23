@@ -16,7 +16,7 @@ module Gitlab
           new environments].freeze
         RESERVED_WORDS = Gitlab::PathRegex::ILLEGAL_PROJECT_PATH_WORDS - USED_IN_ROUTES
         RESERVED_WORDS_REGEX = Regexp.union(*RESERVED_WORDS.map { |word| Regexp.escape(word) })
-        RESERVED_WORDS_PREFIX = %(^(?!.*\/(#{RESERVED_WORDS_REGEX})\/).*)
+        RESERVED_WORDS_PREFIX = %(^(?!.*\/(#{RESERVED_WORDS_REGEX})\/).*).freeze
 
         ROUTES = [
           [
@@ -42,12 +42,6 @@ module Gitlab
             'merge_request_pipelines',
             ::Projects::MergeRequestsController,
             :pipelines
-          ],
-          [
-            %r{#{RESERVED_WORDS_PREFIX}/pipelines\.json\z},
-            'project_pipelines',
-            ::Projects::PipelinesController,
-            :index
           ],
           [
             %r{#{RESERVED_WORDS_PREFIX}/pipelines/\d+\.json\z},

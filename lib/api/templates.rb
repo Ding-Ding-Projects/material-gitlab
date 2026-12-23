@@ -32,10 +32,11 @@ module API
     desc 'List all license templates' do
       detail 'Lists all available license templates.'
       success ::API::Entities::License
+      is_array true
       tags ['templates']
     end
     params do
-      optional :popular, type: Boolean, desc: 'If passed, returns only popular licenses'
+      optional :popular, type: Boolean, desc: "If `true`, returns only popular licenses. If `false`, returns only licenses that aren't popular."
       use :pagination
     end
 
@@ -50,18 +51,20 @@ module API
     end
 
     desc 'Retrieve a license template' do
-      detail 'Retrieves a specified license template. You can pass parameters to replace the license placeholder.'
+      detail 'Retrieves a specified license template. You can pass parameters to replace the license placeholder. ' \
+        'If `fullname` is omitted and the request is authenticated, the name of the authenticated user replaces ' \
+        'the copyright holder placeholder.'
       success ::API::Entities::License
       tags ['templates']
     end
     params do
-      requires :name, type: String, desc: 'The name of the license template'
-      optional :project, type: String, desc: 'The copyrighted project name'
-      optional :fullname, type: String, desc: 'The full-name of the copyright holder'
+      requires :name, type: String, desc: 'Name of the license template.'
+      optional :project, type: String, desc: 'Name of the copyrighted project.'
+      optional :fullname, type: String, desc: 'Full name of the copyright holder.'
     end
 
     route_setting :authorization, skip_granular_token_authorization: :public_endpoint
-    get "templates/licenses/:name", requirements: { name: /[\w\.-]+/ }, feature_category: :source_code_management do
+    get "templates/licenses/:name", requirements: { name: /[\w.-]+/ }, feature_category: :source_code_management do
       template = TemplateFinder.build(:licenses, nil, name: params[:name]).execute
 
       not_found!('License') unless template.present?
@@ -80,6 +83,7 @@ module API
       desc "List all #{file_type} templates" do
         detail "Lists all #{file_type} templates."
         success Entities::TemplatesList
+        is_array true
         tags ['templates']
       end
       params do
@@ -102,7 +106,7 @@ module API
       end
 
       route_setting :authorization, skip_granular_token_authorization: :public_endpoint
-      get "templates/#{template_type}/:name", requirements: { name: /[\w\.-]+/ }, feature_category: properties[:feature_category] do
+      get "templates/#{template_type}/:name", requirements: { name: /[\w.-]+/ }, feature_category: properties[:feature_category] do
         finder = TemplateFinder.build(template_type, nil, name: declared(params)[:name])
         new_template = finder.execute
 

@@ -12,7 +12,7 @@ RSpec.describe 'Query.mergeRequest mentioned-relation parity', feature_category:
   let_it_be(:mentioned_issue) { create(:issue, project: project) }
 
   let_it_be(:merge_request) do
-    create(:merge_request,
+    create(:merge_request, :skip_diff_creation,
       source_project: project,
       source_branch: 'feature',
       target_branch: project.default_branch,

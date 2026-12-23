@@ -1,4 +1,4 @@
-import { GlCard, GlCollapsibleListbox, GlLink, GlIcon, GlToast } from '@gitlab/ui';
+import { GlCard, GlCollapsibleListbox, GlLink, GlIcon } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import VueApollo from 'vue-apollo';
 import Vue from 'vue';
@@ -11,7 +11,6 @@ import waitForPromises from 'helpers/wait_for_promises';
 import { LICENSE_INFORMATION_SOURCE } from '~/security_configuration/constants';
 
 Vue.use(VueApollo);
-Vue.use(GlToast);
 
 const setMockResponse = {
   data: {
@@ -155,8 +154,10 @@ describe('LicenseInformationSourceFeatureCard component', () => {
         });
       });
 
-      it('renders the should disable listbox when feature is not configured', () => {
-        expect(wrapper.text()).toContain('Not enabled');
+      describe('when feature is not configured', () => {
+        it('shows the not enabled status', () => {
+          expect(wrapper.text()).toContain('Not enabled');
+        });
       });
 
       it('does not render lock icon', () => {

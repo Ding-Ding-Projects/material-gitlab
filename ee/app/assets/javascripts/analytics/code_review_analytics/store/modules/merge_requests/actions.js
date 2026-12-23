@@ -1,6 +1,7 @@
+import { normalizeHeaders } from '@gitlab/frontend-utils';
 import API from 'ee/api';
 import { createAlert } from '~/alert';
-import { normalizeHeaders, parseIntPagination } from '~/lib/utils/common_utils';
+import { parseIntPagination } from '~/lib/utils/common_utils';
 import { __ } from '~/locale';
 import { filterToQueryObject } from '~/vue_shared/components/filtered_search_bar/filtered_search_utils';
 import * as types from './mutation_types';

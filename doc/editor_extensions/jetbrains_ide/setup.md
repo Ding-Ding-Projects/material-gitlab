@@ -1,7 +1,7 @@
 ---
 stage: AI Clients
 group: Developer Clients
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Connect and use GitLab Duo in JetBrains IDEs.
 title: Install and set up the GitLab Duo plugin for JetBrains IDEs
 ---
@@ -16,19 +16,19 @@ Prerequisites:
 
 If you use an older version of a JetBrains IDE, download a version of the plugin compatible with your IDE:
 
-1. On the GitLab Duo [plugin page](https://plugins.jetbrains.com/plugin/22325-gitlab-duo), select **Versions**.
-1. Select **Compatibility**, then select your JetBrains IDE.
-1. Select a **Channel** to filter for stable releases or alpha releases.
-1. In the compatibility table, find your IDE version and select **Download**.
+1. On the GitLab Duo [plugin page](https://plugins.jetbrains.com/plugin/22325-gitlab-duo), select {{< external-ui text="Versions" >}}.
+1. Select {{< external-ui text="Compatibility" >}}, then select your JetBrains IDE.
+1. Select a {{< external-ui text="Channel" >}} to filter for stable releases or alpha releases.
+1. In the compatibility table, find your IDE version and select {{< external-ui text="Download" >}}.
 
 ## Enable the plugin
 
 To enable the plugin:
 
-1. In your IDE, in the top bar, select your IDE's name, then select **Settings**.
-1. In the left sidebar, select **Plugins**.
-1. Select the **GitLab Duo** plugin, and select **Install**.
-1. Select **OK** or **Save**.
+1. In your IDE, in the top bar, select your IDE's name, then select {{< external-ui text="Settings" >}}.
+1. In the left sidebar, select {{< external-ui text="Plugins" >}}.
+1. Select the {{< external-ui text="GitLab Duo" >}} plugin, and select {{< external-ui text="Install" >}}.
+1. Select {{< external-ui text="OK" >}} or {{< external-ui text="Save" >}}.
 
 ## Connect to GitLab
 
@@ -48,18 +48,18 @@ Prerequisites:
 
 After you configure the plugin in your IDE, connect it to your GitLab account:
 
-1. In your IDE, in the top bar, select your IDE's name, then select **Settings**.
-1. In the left sidebar, expand **Tools**, then select **GitLab Duo**.
+1. In your IDE, in the top bar, select your IDE's name, then select {{< external-ui text="Settings" >}}.
+1. In the left sidebar, expand {{< external-ui text="Tools" >}}, then select {{< external-ui text="GitLab Duo" >}}.
    If you don't see the plugin listed, restart your IDE.
-1. Provide the **URL to GitLab instance**. For GitLab.com, use `https://gitlab.com`.
-1. Select an authentication method, **OAuth**, **PAT**, or **1Password CLI**.
+1. Provide the {{< external-ui text="URL to GitLab instance" >}}. For GitLab.com, use `https://gitlab.com`.
+1. Select an authentication method, {{< external-ui text="OAuth" >}}, {{< external-ui text="PAT" >}}, or {{< external-ui text="1Password CLI" >}}.
    - For OAuth, follow the prompts to sign in and authenticate.
    - For PAT, enter your personal access token.
      The token value is not displayed or accessible to others.
-   - For 1Password, select **Integrate with 1Password CLI**, select your account, and, optionally,
+   - For 1Password, select {{< external-ui text="Integrate with 1Password CLI" >}}, select your account, and, optionally,
      enter the secret reference.
-1. Select **Verify setup**.
-1. Select **OK** or **Save**.
+1. Select {{< external-ui text="Verify Setup" >}}.
+1. Select {{< external-ui text="OK" >}} or {{< external-ui text="Save" >}}.
 
 ## Configure GitLab Duo
 
@@ -69,22 +69,69 @@ Prerequisites:
 - You have GitLab Duo [turned on](../../user/gitlab_duo/turn_on_off.md).
 - For flows, you have [foundational flows turned on](../../user/duo_agent_platform/flows/foundational_flows/_index.md#turn-foundational-flows-on-or-off).
 - For agents, you have [foundational agents turned on](../../user/duo_agent_platform/agents/foundational_agents/_index.md#turn-foundational-agents-on-or-off)
-  and [custom agents enabled](../../user/duo_agent_platform/agents/custom.md#enable-an-agent), as
+  and [custom agents turned on](../../user/duo_agent_platform/agents/custom.md#turn-on-an-agent), as
   needed.
+- For Code Suggestions, you meet the [additional prerequisites](../../user/project/repository/code_suggestions/set_up.md#prerequisites).
 - Your project is in a [group namespace](../../user/namespace/_index.md).
 - You have a [default GitLab Duo namespace](../../user/profile/preferences.md#namespace-resolution-in-your-local-environment)
   set or have a project open that has GitLab Duo access.
 
-To enable GitLab Duo features:
+To turn GitLab Duo features on or off:
 
-1. In your JetBrains IDE, go to **Settings** > **Tools** > **GitLab Duo**.
-1. Find the feature you want to enable and select the checkbox.
+1. In your JetBrains IDE, go to {{< external-ui text="Settings" >}} > {{< external-ui text="Tools" >}} > {{< external-ui text="GitLab Duo" >}}.
+1. Find the feature you want to modify and select or clear the checkbox.
+1. Select {{< external-ui text="OK" >}} or {{< external-ui text="Save" >}}.
 1. Restart your IDE, if prompted.
 
-For GitLab Duo Code Suggestions, [review the additional prerequisites and setup steps](../../user/project/repository/code_suggestions/set_up.md#prerequisites).
+When Code Suggestions is on, you can also
+[turn it off for specific languages](../../user/project/repository/code_suggestions/supported_extensions.md#jetbrains-ides).
 
 To approve Agentic Chat tools once per session instead of individually,
 see [tool approvals](../../user/gitlab_duo_chat/agentic_chat.md#tool-approvals).
+
+### Add a custom certificate for Code Suggestions
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/editor-extensions/gitlab-jetbrains-plugin/-/releases/v2.10.0) in GitLab Duo plugin for JetBrains IDEs 2.10.0 during the GitLab 17.2 release.
+
+{{< /history >}}
+
+GitLab Duo attempts to detect [trusted root certificates](https://www.jetbrains.com/help/idea/ssl-certificates.html)
+without configuration on your part. If needed, configure your JetBrains IDE to allow the GitLab Duo plugin
+to use a custom SSL certificate when connecting to your GitLab instance.
+
+To use a custom SSL certificate with GitLab Duo:
+
+1. In your JetBrains IDE, go to {{< external-ui text="Settings" >}} > {{< external-ui text="Tools" >}} > {{< external-ui text="GitLab Duo" >}}.
+1. Under {{< external-ui text="Connection" >}}, enter the {{< external-ui text="URL to GitLab instance" >}}.
+1. To verify your connection, select {{< external-ui text="Verify Setup" >}}.
+1. Select {{< external-ui text="OK" >}} or {{< external-ui text="Save" >}}.
+
+The GitLab Duo plugin displays a message if your IDE detects a non-trusted SSL certificate.
+Review the SSL certificate details and confirm the certificate details match the certificate
+that displays when you connect to GitLab in your browser.
+
+To review certificates you've already accepted:
+
+1. In your JetBrains IDE, go to {{< external-ui text="Settings" >}} > {{< external-ui text="Appearance & Behavior" >}} > {{< external-ui text="System Settings" >}} > {{< external-ui text="Server Certificates" >}}.
+1. Select a certificate to view it.
+
+### Connect GitLab Duo directly
+
+By default, traffic for GitLab Duo and other GitLab features handled by the GitLab Language Server
+uses the proxy settings from your JetBrains IDE or system environment.
+If your proxy blocks this traffic, you can configure your editor extension to bypass the proxy
+for those requests.
+
+To connect GitLab Duo directly:
+
+1. In your JetBrains IDE, go to {{< external-ui text="Settings" >}} > {{< external-ui text="Tools" >}} > {{< external-ui text="GitLab Duo" >}}.
+1. Under {{< external-ui text="Advanced" >}} > {{< external-ui text="GitLab Language Server" >}}, select {{< external-ui text="Connect GitLab Duo directly from the Language Server" >}}.
+1. Select {{< external-ui text="OK" >}} or {{< external-ui text="Apply" >}}.
+
+This setting only affects traffic handled by the GitLab Language Server.
+Other editor extension network requests continue to use the proxy configuration for the editor.
 
 ## Install alpha versions of the plugin
 

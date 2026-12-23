@@ -14,7 +14,7 @@ RSpec.describe Resolvers::Boards::EpicListResolver, feature_category: :planning_
   let_it_be(:label_list)    { create(:epic_list, epic_board: board, label: group_label) }
 
   describe '#resolve' do
-    subject { resolve_epic_board_list(args: { id: global_id_of(label_list) }, current_user: current_user) }
+    subject(:result) { resolve_epic_board_list(args: { id: global_id_of(label_list) }, current_user: current_user) }
 
     before do
       stub_licensed_features(epics: true)
@@ -24,7 +24,7 @@ RSpec.describe Resolvers::Boards::EpicListResolver, feature_category: :planning_
       let(:current_user) { unauth_user }
 
       it 'raises unauthorized error' do
-        expect { subject }.to raise_error(GraphQL::UnauthorizedError)
+        expect { result }.to raise_error(GraphQL::UnauthorizedError)
       end
     end
 

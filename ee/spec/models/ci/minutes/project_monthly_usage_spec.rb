@@ -6,7 +6,7 @@ RSpec.describe Ci::Minutes::ProjectMonthlyUsage, feature_category: :hosted_runne
   let_it_be(:project) { create(:project) }
 
   describe 'unique index' do
-    before do
+    before_all do
       create(:ci_project_monthly_usage, project: project)
     end
 
@@ -22,16 +22,16 @@ RSpec.describe Ci::Minutes::ProjectMonthlyUsage, feature_category: :hosted_runne
   end
 
   describe '.find_or_create_current' do
-    subject { described_class.find_or_create_current(project_id: project.id) }
+    subject(:current_usage) { described_class.find_or_create_current(project_id: project.id) }
 
     shared_examples 'creates usage record' do
       it 'creates new record and resets minutes consumption', :freeze_time do
-        expect { subject }.to change { described_class.count }.by(1)
+        expect { current_usage }.to change { described_class.count }.by(1)
 
-        expect(subject.amount_used).to eq(0)
-        expect(subject.project).to eq(project)
-        expect(subject.date).to eq(described_class.beginning_of_month)
-        expect(subject.created_at).to eq(Time.current)
+        expect(current_usage.amount_used).to eq(0)
+        expect(current_usage.project).to eq(project)
+        expect(current_usage.date).to eq(described_class.beginning_of_month)
+        expect(current_usage.created_at).to eq(Time.current)
       end
     end
 
@@ -51,7 +51,7 @@ RSpec.describe Ci::Minutes::ProjectMonthlyUsage, feature_category: :hosted_runne
       it 'returns the existing usage', :freeze_time do
         usage = create(:ci_project_monthly_usage, project: project)
 
-        expect(subject).to eq(usage)
+        expect(current_usage).to eq(usage)
       end
     end
 
@@ -136,9 +136,9 @@ RSpec.describe Ci::Minutes::ProjectMonthlyUsage, feature_category: :hosted_runne
   end
 
   describe '.for_namespace_monthly_usage' do
-    let(:date_for_usage) { Date.new(2021, 5, 1) }
-    let(:namespace_usage) { create(:ci_namespace_monthly_usage, namespace: project.namespace, amount_used: 50, date: date_for_usage) }
-    let(:other_project) { create(:project, namespace: project.namespace) }
+    let_it_be(:date_for_usage) { Date.new(2021, 5, 1) }
+    let_it_be(:namespace_usage) { create(:ci_namespace_monthly_usage, namespace: project.namespace, amount_used: 50, date: date_for_usage) }
+    let_it_be(:other_project) { create(:project, namespace: project.namespace) }
 
     let(:top_group) { create(:group) }
     let(:subgroup) { create(:group, parent: top_group) }
@@ -193,7 +193,7 @@ RSpec.describe Ci::Minutes::ProjectMonthlyUsage, feature_category: :hosted_runne
     end
   end
 
-  context 'loose foreign key on ci_project_monthly_usages.project_id' do
+  context 'with loose foreign key on ci_project_monthly_usages.project_id' do
     it_behaves_like 'cleanup by a loose foreign key' do
       let!(:parent) { create(:project) }
       let!(:model) { create(:ci_project_monthly_usage, project: parent) }

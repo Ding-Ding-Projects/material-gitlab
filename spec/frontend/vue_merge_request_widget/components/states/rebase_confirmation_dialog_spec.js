@@ -49,30 +49,46 @@ describe('RebaseConfirmationDialog', () => {
     );
   });
 
-  it('emits rebaseConfirmed when rebase button is clicked', () => {
-    findRebaseBtn().vm.$emit('click');
+  describe('when rebase button is clicked', () => {
+    beforeEach(() => {
+      findRebaseBtn().vm.$emit('click');
+    });
 
-    expect(wrapper.emitted('rebase-confirmed')).toHaveLength(1);
+    it('emits rebaseConfirmed', () => {
+      expect(wrapper.emitted('rebase-confirmed')).toHaveLength(1);
+    });
   });
 
-  it('when the cancel button is clicked should emit cancel and call hide', () => {
-    findCancelBtn().vm.$emit('click');
+  describe('when the cancel button is clicked', () => {
+    beforeEach(() => {
+      findCancelBtn().vm.$emit('click');
+    });
 
-    expect(wrapper.emitted('cancel')).toHaveLength(1);
-    expect(mockModalHide).toHaveBeenCalled();
+    it('should emit cancel and call hide', () => {
+      expect(wrapper.emitted('cancel')).toHaveLength(1);
+      expect(mockModalHide).toHaveBeenCalled();
+    });
   });
 
-  it('should emit cancel when the hide event is emitted', () => {
-    findModal().vm.$emit('hide');
+  describe('when the hide event is emitted', () => {
+    beforeEach(() => {
+      findModal().vm.$emit('hide');
+    });
 
-    expect(wrapper.emitted('cancel')).toHaveLength(1);
+    it('should emit cancel', () => {
+      expect(wrapper.emitted('cancel')).toHaveLength(1);
+    });
   });
 
-  it('when modal is shown it will focus the cancel button', () => {
-    jest.spyOn(findCancelBtn().element, 'focus');
+  describe('when modal is shown', () => {
+    beforeEach(() => {
+      jest.spyOn(findCancelBtn().element, 'focus');
 
-    findModal().vm.$emit('shown');
+      findModal().vm.$emit('shown');
+    });
 
-    expect(findCancelBtn().element.focus).toHaveBeenCalled();
+    it('will focus the cancel button', () => {
+      expect(findCancelBtn().element.focus).toHaveBeenCalled();
+    });
   });
 });

@@ -66,10 +66,8 @@ describe('ComplianceFrameworksReport component', () => {
     complianceFrameworksGroupResolverMock = mockGraphQlLoading,
     complianceFrameworksProjectResolverMock = mockGraphQlLoading,
     deleteFrameworkResolverMock = mockDeleteFrameworkSuccess,
-    queryParams = {},
-    provide = {},
   } = {}) {
-    const currentQueryParams = { ...queryParams };
+    const currentQueryParams = {};
     $router = {
       push: jest.fn().mockImplementation(({ query }) => {
         Object.assign(currentQueryParams, query);
@@ -92,10 +90,7 @@ describe('ComplianceFrameworksReport component', () => {
           },
           ...props,
         },
-        provide: {
-          ...defaultInjects,
-          ...provide,
-        },
+        provide: defaultInjects,
         mocks: {
           $router,
           $route: {
@@ -182,7 +177,7 @@ describe('ComplianceFrameworksReport component', () => {
     });
   });
 
-  it('loads data when search criteria changes', async () => {
+  it('loads data on search criteria change', async () => {
     createComponent({ mountFn: mount });
 
     findFrameworksTable().vm.$emit('search', 'test');
@@ -261,25 +256,26 @@ describe('ComplianceFrameworksReport component', () => {
       );
     });
 
-    it.each`
+    describe.each`
       sortBy         | sortDesc | sort
       ${'name'}      | ${false} | ${'NAME_ASC'}
       ${'name'}      | ${true}  | ${'NAME_DESC'}
       ${'updatedAt'} | ${false} | ${'UPDATED_AT_ASC'}
       ${'updatedAt'} | ${true}  | ${'UPDATED_AT_DESC'}
-    `(
-      'fetches the frameworks list with new sorting when sorting is $sortBy and desc is $sortDesc',
-      async ({ sortBy, sortDesc, sort }) => {
+    `('when sorting is $sortBy and desc is $sortDesc', ({ sortBy, sortDesc, sort }) => {
+      beforeEach(async () => {
         findFrameworksTable().vm.$emit('sort-changed', { sortBy, sortDesc });
         await nextTick();
+      });
 
+      it('fetches the frameworks list with new sorting', () => {
         expect(mockFrameworksGraphQlSuccess).toHaveBeenCalledWith({
           ...defaultPaginationAndLimits,
           sort,
           fullPath,
         });
-      },
-    );
+      });
+    });
   });
 
   describe('when the frameworks query fails', () => {
@@ -371,40 +367,52 @@ describe('ComplianceFrameworksReport component', () => {
   });
 
   describe('graphql query selction', () => {
-    it('uses group query with groupPath when groupPath is provided in props', () => {
-      const complianceFrameworksGroupResolverMock = jest.fn();
-      const complianceFrameworksProjectResolverMock = jest.fn();
-      createComponent({
-        mountFn: mount,
-        props: { groupPath: 'groupPath' },
-        complianceFrameworksGroupResolverMock,
-        complianceFrameworksProjectResolverMock,
-      });
+    let complianceFrameworksGroupResolverMock;
+    let complianceFrameworksProjectResolverMock;
 
-      expect(complianceFrameworksGroupResolverMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          fullPath: 'groupPath',
-        }),
-      );
-      expect(complianceFrameworksProjectResolverMock).not.toHaveBeenCalled();
+    beforeEach(() => {
+      complianceFrameworksGroupResolverMock = jest.fn();
+      complianceFrameworksProjectResolverMock = jest.fn();
     });
 
-    it('uses project query with projectPath when projectPath is provided in props', () => {
-      const complianceFrameworksGroupResolverMock = jest.fn();
-      const complianceFrameworksProjectResolverMock = jest.fn();
-      createComponent({
-        mountFn: mount,
-        props: { groupPath: 'groupPath', projectPath: 'projectPath' },
-        complianceFrameworksGroupResolverMock,
-        complianceFrameworksProjectResolverMock,
+    describe('when groupPath is provided in props', () => {
+      beforeEach(() => {
+        createComponent({
+          mountFn: mount,
+          props: { groupPath: 'groupPath' },
+          complianceFrameworksGroupResolverMock,
+          complianceFrameworksProjectResolverMock,
+        });
       });
 
-      expect(complianceFrameworksProjectResolverMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          fullPath: 'projectPath',
-        }),
-      );
-      expect(complianceFrameworksGroupResolverMock).not.toHaveBeenCalled();
+      it('uses group query with groupPath', () => {
+        expect(complianceFrameworksGroupResolverMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            fullPath: 'groupPath',
+          }),
+        );
+        expect(complianceFrameworksProjectResolverMock).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when projectPath is provided in props', () => {
+      beforeEach(() => {
+        createComponent({
+          mountFn: mount,
+          props: { groupPath: 'groupPath', projectPath: 'projectPath' },
+          complianceFrameworksGroupResolverMock,
+          complianceFrameworksProjectResolverMock,
+        });
+      });
+
+      it('uses project query with projectPath', () => {
+        expect(complianceFrameworksProjectResolverMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            fullPath: 'projectPath',
+          }),
+        );
+        expect(complianceFrameworksGroupResolverMock).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -413,26 +421,37 @@ describe('ComplianceFrameworksReport component', () => {
       createComponent({ mountFn: mount });
     });
 
-    it('refetches frameworks data when successful', async () => {
-      const refetchSpy = jest.spyOn(wrapper.vm.$apollo.queries.frameworks, 'refetch');
+    describe('when refetch succeeds', () => {
+      let refetchSpy;
 
-      findFrameworksTable().vm.$emit('update-frameworks');
-      await nextTick();
+      beforeEach(() => {
+        refetchSpy = jest.spyOn(wrapper.vm.$apollo.queries.frameworks, 'refetch');
+      });
 
-      expect(refetchSpy).toHaveBeenCalled();
+      it('refetches frameworks data', async () => {
+        findFrameworksTable().vm.$emit('update-frameworks');
+        await nextTick();
+
+        expect(refetchSpy).toHaveBeenCalled();
+      });
     });
 
-    it('shows error alert when refetch fails', async () => {
+    describe('when refetch fails', () => {
       const error = new Error('Network error');
-      jest.spyOn(wrapper.vm.$apollo.queries.frameworks, 'refetch').mockRejectedValue(error);
 
-      findFrameworksTable().vm.$emit('update-frameworks');
-      await waitForPromises();
+      beforeEach(() => {
+        jest.spyOn(wrapper.vm.$apollo.queries.frameworks, 'refetch').mockRejectedValue(error);
+      });
 
-      expect(createAlert).toHaveBeenCalledWith({
-        message: error,
-        captureError: true,
-        error,
+      it('shows error alert', async () => {
+        findFrameworksTable().vm.$emit('update-frameworks');
+        await waitForPromises();
+
+        expect(createAlert).toHaveBeenCalledWith({
+          message: error,
+          captureError: true,
+          error,
+        });
       });
     });
   });

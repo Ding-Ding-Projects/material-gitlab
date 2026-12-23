@@ -73,9 +73,24 @@ module Geo
     end
 
     # Called by Gitlab::Geo::Replicator#consume
-    def consume_event_updated(**params)
+    def consume_event_updated(**_params)
       with_record_not_found_handling do
         next unless in_replicables_for_current_secondary?
+
+        # Race condition mitigation.
+        #
+        # Within an updated event, we know that the source repo has changed. If a
+        # sync is currently running, then *this* sync will be deduplicated (exit
+        # early due to not being able to take the exclusive lease). In that case,
+        # moving the registry to "pending" will block the currently running sync
+        # from moving it to "synced". The running sync will then reschedule
+        # itself to ensure a sync begins *after* the last known change to the
+        # source repo. See `ReplicableRegistry#mark_synced_atomically`.
+        #
+        # We avoid saving when unpersisted since this should only occur if a
+        # resource was just created but not yet replicated. And all saves after
+        # the first one will raise the error `ActiveRecord::RecordNotUnique` anyway.
+        registry.pending! if registry.persisted?
 
         sync
       end
@@ -121,8 +136,8 @@ module Geo
     # Schedules a verification job after a model record is created/updated
     #
     # Called by Gitlab::Geo::Replicator#geo_handle_after_(create|update)
-    def after_verifiable_update
-      verify_async if should_primary_verify_after_save?
+    def after_verifiable_update(created: false)
+      verify_async(created: created) if should_primary_verify_after_save?
     end
 
     # Returns a checksum of the tag list

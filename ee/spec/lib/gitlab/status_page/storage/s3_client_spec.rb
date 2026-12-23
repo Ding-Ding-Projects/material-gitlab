@@ -100,7 +100,7 @@ RSpec.describe Gitlab::StatusPage::Storage::S3Client, :aws_s3 do
       end
     end
 
-    context 'list_object exeeds upload limit' do
+    context 'when list_object exceeds the upload limit' do
       include_context 'oversized list_objects_v2 result'
 
       it 'respects upload limit' do

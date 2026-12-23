@@ -4,7 +4,7 @@ module MergeRequests
   class StreamApprovalAuditEventWorker
     include Gitlab::EventStore::Subscriber
 
-    data_consistency :always
+    data_consistency :sticky
     feature_category :code_review_workflow
     urgency :low
     idempotent!

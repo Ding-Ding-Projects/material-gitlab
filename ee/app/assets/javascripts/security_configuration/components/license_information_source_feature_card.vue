@@ -8,7 +8,7 @@ import {
   GlTooltipDirective,
   GlToastMixin,
 } from '@gitlab/ui';
-import { __, s__ } from '~/locale';
+import { s__ } from '~/locale';
 import SetLicenseConfigurationSource from '~/security_configuration/graphql/set_license_configuration_source.graphql';
 import FeatureCardBadge from '~/security_configuration/components/feature_card_badge.vue';
 import { FEATURE_DISABLED_TOOLTIP } from '~/security_configuration/constants';
@@ -122,12 +122,6 @@ export default {
       }
     },
   },
-  i18n: {
-    enabled: s__('SecurityConfiguration|Enabled'),
-    notEnabled: s__('SecurityConfiguration|Not enabled'),
-    availableWith: s__('SecurityConfiguration|Available with Ultimate'),
-    learnMore: __('Learn more'),
-  },
   sourceItems,
 };
 </script>
@@ -153,16 +147,16 @@ export default {
           <template v-if="enabled">
             <span>
               <gl-icon name="check-circle-filled" />
-              <span class="gl-text-success">{{ $options.i18n.enabled }}</span>
+              <span class="gl-text-success">{{ s__('SecurityConfiguration|Enabled') }}</span>
             </span>
           </template>
 
           <template v-else-if="available">
-            {{ $options.i18n.notEnabled }}
+            {{ s__('SecurityConfiguration|Not enabled') }}
           </template>
 
           <template v-else>
-            {{ $options.i18n.availableWith }}
+            {{ s__('SecurityConfiguration|Available with Ultimate') }}
           </template>
         </div>
       </div>
@@ -170,7 +164,7 @@ export default {
 
     <p class="gl-mb-0" :class="{ 'gl-text-subtle': !available }">
       {{ feature.description }}
-      <gl-link :href="feature.helpPath">{{ $options.i18n.learnMore }}.</gl-link>
+      <gl-link :href="feature.helpPath">{{ __('Learn more') }}.</gl-link>
     </p>
 
     <template v-if="available">

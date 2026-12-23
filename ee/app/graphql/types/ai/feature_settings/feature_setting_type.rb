@@ -8,6 +8,8 @@ module Types
         graphql_name 'AiFeatureSetting'
         description 'Duo Chat feature setting'
 
+        authorize_granular_token permissions: :read_ai_feature_setting, boundary: :instance, boundary_type: :instance
+
         field :feature, String, null: false, description: 'Identifier for the AI feature.'
 
         field :provider, String, null: false, description: 'Humanized name for the AI feature, e.g "Code Completion".'
@@ -29,6 +31,13 @@ module Types
           Types::Ai::ModelSelection::OfferedModelType,
           null: true,
           description: 'GitLab model selected for use with the AI feature.'
+
+        field :pinned_gitlab_model,
+          Types::Ai::ModelSelection::OfferedModelType,
+          null: true,
+          experiment: { milestone: '19.7' },
+          description: 'GitLab-managed model pinned for the AI feature, as stored in the settings. ' \
+            'Returns the pinned model even when it is no longer available for the feature.'
 
         field :default_gitlab_model,
           Types::Ai::ModelSelection::OfferedModelType,

@@ -10,6 +10,12 @@ module Mutations
 
       authorize :update_security_orchestration_policy_project
 
+      authorize_granular_token permissions: :update_security_policy,
+        boundaries: [
+          { boundary_argument: :full_path, boundary_type: :project },
+          { boundary_argument: :full_path, boundary_type: :group }
+        ]
+
       argument :full_path, GraphQL::Types::String,
         required: false,
         description: 'Full path of the project or group.'

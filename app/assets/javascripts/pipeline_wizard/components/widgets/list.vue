@@ -76,7 +76,9 @@ export default {
   data() {
     return {
       touched: false,
-      value: this.default ? this.default.map(this.getAsValueEntry) : [this.getAsValueEntry(null)],
+      value: this.default
+        ? this.default.map((value) => this.getAsValueEntry(value))
+        : [this.getAsValueEntry(null)],
     };
   },
   computed: {
@@ -88,7 +90,7 @@ export default {
       return this.required && !this.value.some(({ value }) => Boolean(value));
     },
     inputFieldStates() {
-      return this.value.map(this.getValidationStateForValue);
+      return this.value.map((value, index) => this.getValidationStateForValue(value, index));
     },
     inputGroupState() {
       return this.showValidationState

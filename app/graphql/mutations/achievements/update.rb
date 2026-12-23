@@ -28,7 +28,12 @@ module Mutations
         required: false,
         description: 'Description of or notes for the achievement.'
 
-      authorize :admin_achievement
+      authorize :update_achievement
+
+      authorize_granular_token permissions: :update_achievement,
+        boundary_argument: :achievement_id,
+        boundary: :namespace,
+        boundary_type: :group
 
       def resolve(args)
         achievement = authorized_find!(id: args[:achievement_id])

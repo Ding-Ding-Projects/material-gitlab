@@ -2,6 +2,8 @@
 name: delete_user_ssh_key
 description: Grants the ability to delete user SSH keys
 deprecated: true
+replaced_by:
+  - delete_ssh_key
 boundaries:
   - user
 available_for:

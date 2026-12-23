@@ -83,15 +83,17 @@ describe('Container expiration policy project settings', () => {
     );
   });
 
-  it('when loading does not render alert components', () => {
-    mountComponentWithApollo({
-      resolver: jest.fn().mockResolvedValue(),
-    });
+  describe('when loading', () => {
+    it('does not render alert components', () => {
+      mountComponentWithApollo({
+        resolver: jest.fn().mockResolvedValue(),
+      });
 
-    expect(findCrud().exists()).toBe(true);
-    expect(findCrud().props('isLoading')).toBe(true);
-    expect(findAlert().exists()).toBe(false);
-    expect(findButton().exists()).toBe(false);
+      expect(findCrud().exists()).toBe(true);
+      expect(findCrud().props('isLoading')).toBe(true);
+      expect(findAlert().exists()).toBe(false);
+      expect(findButton().exists()).toBe(false);
+    });
   });
 
   describe('when API returns `null`', () => {

@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-RSpec.shared_examples 'preventing request because of ongoing project stats refresh' do |entrypoint|
+RSpec.shared_examples 'preventing request because of ongoing project stats refresh' do |_entrypoint|
   before do
     create(:project_build_artifacts_size_refresh, :pending, project: project)
   end

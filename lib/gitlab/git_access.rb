@@ -31,7 +31,6 @@ module Gitlab
       read_only: 'The repository is temporarily read-only. Please try again later.',
       archived: "You can't push code to an archived project.",
       cannot_push_to_read_only: "You can't push code to a read-only GitLab instance.",
-      organization_read_only: 'Git push is not allowed because this organization is currently in read-only mode.',
       push_code: 'You are not allowed to push code to this project.'
     }.freeze
 
@@ -48,11 +47,12 @@ module Gitlab
 
     attr_reader :actor, :protocol, :authentication_abilities,
       :repository_path, :redirected_path, :auth_result_type,
-      :cmd, :changes, :push_options, :gitaly_context, :personal_access_token
+      :cmd, :changes, :push_options, :gitaly_context, :personal_access_token, :oauth_access_token,
+      :supports_pending_repository_creation
     attr_accessor :container
 
     def self.error_message(key)
-      self.ancestors.each do |cls|
+      ancestors.each do |cls|
         return cls.const_get(:ERROR_MESSAGES, false).fetch(key)
       rescue NameError, KeyError
         next
@@ -61,7 +61,7 @@ module Gitlab
       raise ArgumentError, "No error message defined for #{key}"
     end
 
-    def initialize(actor, container, protocol, authentication_abilities:, repository_path: nil, redirected_path: nil, auth_result_type: nil, push_options: nil, gitaly_context: nil, personal_access_token: nil) # rubocop:disable Metrics/ParameterLists -- it needs a refactoring to resolve
+    def initialize(actor, container, protocol, authentication_abilities:, repository_path: nil, redirected_path: nil, auth_result_type: nil, push_options: nil, gitaly_context: nil, personal_access_token: nil, oauth_access_token: nil, supports_pending_repository_creation: false) # rubocop:disable Metrics/ParameterLists -- it needs a refactoring to resolve
       @actor     = actor
       @container = container
       @protocol  = protocol
@@ -72,6 +72,8 @@ module Gitlab
       @push_options = Gitlab::PushOptions.new(push_options)
       @gitaly_context = gitaly_context
       @personal_access_token = personal_access_token
+      @oauth_access_token = oauth_access_token
+      @supports_pending_repository_creation = supports_pending_repository_creation
     end
 
     def check(cmd, changes)
@@ -97,6 +99,8 @@ module Gitlab
       when *PUSH_COMMANDS
         check_push_access!
       end
+
+      check_organization_maintenance!
       check_additional_conditions!
 
       success_result
@@ -115,6 +119,11 @@ module Gitlab
         deploy_key? &&
         deploy_key.has_access_to?(container) &&
         project? && repository_access_level != ::Featurable::DISABLED
+    end
+
+    # @return [Boolean] whether the repository must be created during git-receive-pack
+    def pending_repository_creation?
+      false
     end
 
     # @return [Symbol] the name of a Declarative Policy ability to check
@@ -214,9 +223,7 @@ module Gitlab
     def check_protocol!
       return if request_from_ci_build?
 
-      unless protocol_allowed?
-        raise ForbiddenError, "Git access over #{protocol.upcase} is not allowed"
-      end
+      raise ForbiddenError, "Git access over #{protocol.upcase} is not allowed" unless protocol_allowed?
     end
 
     def check_active_user!
@@ -229,8 +236,8 @@ module Gitlab
     end
 
     def check_authentication_abilities!
-      check_granular_pat_permissions! if personal_access_token
-      check_legacy_authentication_abilities! unless personal_access_token&.granular?
+      check_granular_token_permissions! if access_token
+      check_legacy_authentication_abilities! unless access_token.try(:granular?)
     end
 
     def check_legacy_authentication_abilities!
@@ -246,11 +253,12 @@ module Gitlab
       end
     end
 
-    def check_granular_pat_permissions!
+    def check_granular_token_permissions!
       result = ::Authz::Tokens::AuthorizeGranularScopesService.new(
-        boundaries: granular_pat_boundaries,
+        boundaries: granular_token_boundaries,
         permissions: permission_for_command,
-        token: personal_access_token
+        token: access_token,
+        allow_public_access: granular_public_access_allowed?
       ).execute
 
       return unless result.error?
@@ -259,8 +267,19 @@ module Gitlab
       raise ForbiddenError, result.message
     end
 
-    def granular_pat_boundaries
+    # A download returns the same refs and objects to every reader, so a token that only the
+    # public access rule admits may download what an anonymous user may download. Asked of the
+    # container, not the boundary: a snippet can be narrower than its project.
+    def granular_public_access_allowed?
+      DOWNLOAD_COMMANDS.include?(cmd) && guest_can_download?
+    end
+
+    def granular_token_boundaries
       ::Authz::Boundary.for(project)
+    end
+
+    def access_token
+      personal_access_token || oauth_access_token
     end
 
     # The granular permission required for the command. Each access type's
@@ -275,10 +294,10 @@ module Gitlab
       end
     end
 
-    # For granular PATs, permissions are validated earlier via check_granular_pat_permissions!
+    # For granular tokens, permissions are validated earlier via check_granular_token_permissions!
     # so we can skip the authentication_abilities check.
     def has_authentication_ability?(ability)
-      personal_access_token&.granular? || authentication_abilities.include?(ability)
+      access_token.try(:granular?) || authentication_abilities.include?(ability)
     end
 
     def check_project_accessibility!
@@ -324,41 +343,33 @@ module Gitlab
     end
 
     def check_upload_pack_disabled!
-      if http? && upload_pack_disabled_over_http?
-        raise ForbiddenError, error_message(:upload_pack_disabled_over_http)
-      end
+      raise ForbiddenError, error_message(:upload_pack_disabled_over_http) if http? && upload_pack_disabled_over_http?
     end
 
     def check_receive_pack_disabled!
-      if http? && receive_pack_disabled_over_http?
-        raise ForbiddenError, error_message(:receive_pack_disabled_over_http)
-      end
+      raise ForbiddenError, error_message(:receive_pack_disabled_over_http) if http? && receive_pack_disabled_over_http?
     end
 
     def check_command_existence!
-      unless ALL_COMMANDS.include?(cmd)
-        raise ForbiddenError, error_message(:command_not_allowed)
-      end
+      raise ForbiddenError, error_message(:command_not_allowed) unless ALL_COMMANDS.include?(cmd)
     end
 
     def check_db_accessibility!
       return unless receive_pack?
 
-      if Gitlab::Database.read_only?
-        raise ForbiddenError, push_to_read_only_message
-      end
-
-      check_organization_read_only!
+      raise ForbiddenError, push_to_read_only_message if Gitlab::Database.read_only?
     end
 
-    def check_organization_read_only!
+    def check_organization_maintenance!
       return unless container.respond_to?(:organization)
 
-      organization = container.organization
-      return unless organization&.read_only?
-      return unless Feature.enabled?(:organization_read_only_enforcement, organization)
+      enforce_organization_maintenance!(container.organization)
+    end
 
-      raise ForbiddenError, error_message(:organization_read_only)
+    def enforce_organization_maintenance!(organization)
+      return unless organization&.under_maintenance?
+
+      raise ForbiddenError, organization.maintenance_message
     end
 
     def check_repository_existence!
@@ -390,18 +401,12 @@ module Gitlab
     end
 
     def check_push_access!
-      if project&.repository_read_only?
-        raise ForbiddenError, error_message(:read_only)
-      end
+      check_read_only_push!
 
-      if project&.self_or_ancestors_archived?
-        raise ForbiddenError, error_message(:archived)
-      end
+      raise ForbiddenError, error_message(:archived) if project&.self_or_ancestors_archived?
 
       if deploy_key?
-        unless deploy_key.can_push_to?(project)
-          raise ForbiddenError, error_message(:deploy_key_upload)
-        end
+        raise ForbiddenError, error_message(:deploy_key_upload) unless deploy_key.can_push_to?(project)
       elsif user
         # User access is verified in check_change_access!
       else
@@ -409,6 +414,11 @@ module Gitlab
       end
 
       check_change_access!
+    end
+
+    # overridden in EE
+    def check_read_only_push!
+      raise ForbiddenError, error_message(:read_only) if project&.repository_read_only?
     end
 
     def user_can_download?
@@ -426,9 +436,7 @@ module Gitlab
           user_can_push? ||
           project&.any_branch_allows_collaboration?(user_access.user)
 
-        unless can_push
-          raise ForbiddenError, error_message(:push_code)
-        end
+        raise ForbiddenError, error_message(:push_code) unless can_push
       else
         check_access!
       end
@@ -479,7 +487,7 @@ module Gitlab
       elsif deploy_token?
         deploy_token.has_access_to?(project)
       elsif user
-        user.can?(:read_project, project)
+        Ability.allowed?(user, :read_project, project)
       elsif ci?
         false
       end || ::Users::Anonymous.can?(:read_project, project)
@@ -557,9 +565,7 @@ module Gitlab
     end
 
     def check_size_before_push!
-      if check_size_limit? && size_checker.above_size_limit?
-        raise ForbiddenError, size_checker.error_message.push_error
-      end
+      raise ForbiddenError, size_checker.error_message.push_error if check_size_limit? && size_checker.above_size_limit?
     end
 
     def check_push_size!

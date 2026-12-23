@@ -52,6 +52,7 @@ describe('WikiTemplate', () => {
   const defaultProps = {
     templates,
     format: 'markdown',
+    disabled: false,
   };
 
   const createComponent = (props = {}, mountFn = shallowMount) => {
@@ -112,6 +113,24 @@ describe('WikiTemplate', () => {
       expect(wrapper.vm.selectedTemplatePath).toBeNull();
       expect(axios.get).not.toHaveBeenCalled();
       expect(wrapper.emitted('input')).toBe(undefined);
+    });
+  });
+
+  describe('disabled prop', () => {
+    it('leaves the listbox enabled by default', () => {
+      createComponent();
+
+      expect(findListbox().props('disabled')).toBe(false);
+    });
+
+    describe('when disabled is true', () => {
+      beforeEach(() => {
+        createComponent({ disabled: true });
+      });
+
+      it('disables the listbox', () => {
+        expect(findListbox().props('disabled')).toBe(true);
+      });
     });
   });
 

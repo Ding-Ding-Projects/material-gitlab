@@ -14,7 +14,7 @@ RSpec.describe Issues::RelatedBranchesService, feature_category: :team_planning 
   describe '#execute' do
     let(:branch_info) { subject.execute(issue) }
 
-    context 'branches are available' do
+    context 'when branches are available' do
       let_it_be(:pipeline) { create(:ci_pipeline, :success, project: project, ref: issue.to_branch_name) }
       let_it_be(:branch_compare_path) do
         Gitlab::Routing.url_helpers.project_compare_path(
@@ -37,6 +37,7 @@ RSpec.describe Issues::RelatedBranchesService, feature_category: :team_planning 
           expect(branch_info).to contain_exactly(
             {
               name: issue.to_branch_name,
+              target: pipeline.sha,
               pipeline_status: an_instance_of(Gitlab::Ci::Status::Success),
               compare_path: branch_compare_path
             }
@@ -49,7 +50,24 @@ RSpec.describe Issues::RelatedBranchesService, feature_category: :team_planning 
 
         it 'returns branches without pipeline status' do
           expect(branch_info).to contain_exactly(
-            { name: issue.to_branch_name, pipeline_status: nil, compare_path: branch_compare_path }
+            {
+              name: issue.to_branch_name,
+              target: pipeline.sha,
+              pipeline_status: nil,
+              compare_path: branch_compare_path
+            }
+          )
+        end
+      end
+
+      context 'without the pipeline status' do
+        let(:branch_info) { subject.execute(issue, with_pipeline_status: false) }
+
+        it 'returns each branch without its pipeline status, and looks up no pipeline', :aggregate_failures do
+          expect(project).not_to receive(:latest_pipeline)
+
+          expect(branch_info).to contain_exactly(
+            { name: issue.to_branch_name, target: pipeline.sha, compare_path: branch_compare_path }
           )
         end
       end
@@ -98,7 +116,7 @@ RSpec.describe Issues::RelatedBranchesService, feature_category: :team_planning 
       end
     end
 
-    context 'no branches are available' do
+    context 'when no branches are available' do
       let(:project) { create(:project, :empty_repo) }
 
       it 'returns an empty array' do

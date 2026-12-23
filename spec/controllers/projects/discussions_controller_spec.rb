@@ -127,6 +127,21 @@ RSpec.describe Projects::DiscussionsController, feature_category: :team_planning
           expect(note.reload.discussion.resolved_by).to eq(user)
         end
 
+        context "when the user is throttled" do
+          before do
+            allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+            allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+              .with(:discussions_resolve, hash_including(scope: { user: user })).and_return(true)
+          end
+
+          it "returns status 429", :aggregate_failures do
+            post :resolve, params: request_params
+
+            expect(response).to have_gitlab_http_status(:too_many_requests)
+            expect(Note.find(note.id).discussion.resolved?).to be false
+          end
+        end
+
         it "sends notifications if all discussions are resolved" do
           expect_next_instance_of(MergeRequests::ResolvedDiscussionNotificationService) do |instance|
             expect(instance).to receive(:execute).with(merge_request)
@@ -167,7 +182,7 @@ RSpec.describe Projects::DiscussionsController, feature_category: :team_planning
           end
         end
 
-        context 'diff discussion' do
+        context 'with diff discussion' do
           let(:note) { create(:diff_note_on_merge_request, noteable: merge_request, project: project) }
 
           it "returns truncated diff lines" do
@@ -250,6 +265,21 @@ RSpec.describe Projects::DiscussionsController, feature_category: :team_planning
 
           # discussion is memoized and reload doesn't clear the memoization
           expect(Note.find(note.id).discussion.resolved?).to be false
+        end
+
+        context "when the user is throttled" do
+          before do
+            allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+            allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+              .with(:discussions_resolve, hash_including(scope: { user: user })).and_return(true)
+          end
+
+          it "returns status 429", :aggregate_failures do
+            delete :unresolve, params: request_params
+
+            expect(response).to have_gitlab_http_status(:too_many_requests)
+            expect(Note.find(note.id).discussion.resolved?).to be true
+          end
         end
 
         it "tracks thread unresolve usage data" do

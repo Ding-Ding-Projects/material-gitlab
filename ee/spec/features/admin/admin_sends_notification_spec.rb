@@ -11,10 +11,12 @@ RSpec.describe "Admin sends notification", :js, :sidekiq_might_not_need_inline, 
 
   let(:notification_text) { 'Your project has been moved.' }
 
-  before do
+  before_all do
     group.add_developer(user)
     group.add_developer(user2)
+  end
 
+  before do
     sign_in(admin)
     enable_admin_mode!(admin)
 
@@ -31,16 +33,16 @@ RSpec.describe "Admin sends notification", :js, :sidekiq_might_not_need_inline, 
       click_button(_('Select group or project'))
 
       within_testid('base-dropdown-menu') do
-        expect(page).to have_content(_('All groups and projects'))
-        expect(page).to have_content(group.name)
-        expect(page).to have_content(project.name)
+        expect(page).to have_text(_('All groups and projects'))
+        expect(page).to have_text(group.name)
+        expect(page).to have_text(project.name)
 
         page.find('li[role="option"]', text: group.name).click
       end
 
       click_button("Send message")
 
-      expect(page).to have_content('Email sent')
+      expect(page).to have_text('Email sent')
     end
 
     emails = ActionMailer::Base.deliveries

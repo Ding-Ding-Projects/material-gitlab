@@ -168,15 +168,64 @@ RSpec.describe 'Query.vulnerabilities.details', feature_category: :vulnerability
     )
   end
 
-  subject { graphql_data.dig('vulnerabilities', 'nodes') }
+  subject(:vulnerability_nodes) { graphql_data.dig('vulnerabilities', 'nodes') }
 
   before do
     stub_licensed_features(security_dashboard: true)
-
-    post_graphql(query, current_user: user)
   end
 
   it 'returns a vulnerability details' do
-    expect(subject.first['details']).to eq(expected_details)
+    post_graphql(query, current_user: user)
+
+    expect(vulnerability_nodes.first['details']).to eq(expected_details)
+  end
+
+  describe 'granular PAT authorization' do
+    let(:vulnerability_query) { graphql_query_for('vulnerability', { id: global_id_of(vulnerability) }, fields) }
+    let(:request) { post_graphql(vulnerability_query, current_user: user, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      :read_vulnerability do
+      let(:boundary_object) { project }
+      let(:skipped_data_path) { %i[vulnerability details] }
+    end
+
+    context 'when the token can read the vulnerability' do
+      let(:pat) do
+        create(:granular_pat,
+          user: user,
+          boundary: ::Authz::Boundary.for(project),
+          permissions: ::Authz::PermissionGroups::Assignable.preferred_for_permission(:read_vulnerability).name)
+      end
+
+      it 'returns every detail type' do
+        request
+
+        expect(graphql_errors).to be_nil
+        expect(graphql_data_at(:vulnerability, :details)).to eq(expected_details)
+      end
+
+      context 'when a detail resolves to VulnerabilityDetailBase' do
+        let_it_be(:vulnerability_with_value) do
+          create(:vulnerability, project: project, report_type: :container_scanning).tap do |vuln|
+            create(:vulnerabilities_finding, vulnerability: vuln,
+              details: { 'score' => { 'type' => 'value', 'name' => 'Score', 'value' => 1.5 } })
+          end
+        end
+
+        let(:vulnerability_query) do
+          graphql_query_for('vulnerability', { id: global_id_of(vulnerability_with_value) },
+            'details { __typename ... on VulnerabilityDetailBase { fieldName name } }')
+        end
+
+        it 'returns the detail' do
+          request
+
+          expect(graphql_errors).to be_nil
+          expect(graphql_data_at(:vulnerability, :details))
+            .to eq([{ '__typename' => 'VulnerabilityDetailBase', 'fieldName' => 'score', 'name' => 'Score' }])
+        end
+      end
+    end
   end
 end

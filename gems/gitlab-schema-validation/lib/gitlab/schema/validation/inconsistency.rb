@@ -14,7 +14,9 @@ module Gitlab
         end
 
         def error_message
-          format(validator_class::ERROR_MESSAGE, object_name)
+          message = format(validator_class::ERROR_MESSAGE, object_name)
+
+          details[:hint] ? "#{message}. #{details[:hint]}" : message
         end
 
         def type

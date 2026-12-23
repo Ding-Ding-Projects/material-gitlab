@@ -128,15 +128,22 @@ describe('GfmAutoCompleteEE', () => {
       ).toBe('<li><small>foo&amp;42</small> Another Epic</li>');
     });
 
-    it('should include the epic svg image when iconName is provided', () => {
-      const expectedHtml = `<li><svg class="gl-fill-icon-subtle s16 gl-mr-2"><use xlink:href="/icons.svg#work-item-epic" /></svg><small>5</small> Some Work Item Epic</li>`;
-      expect(
-        GfmAutoComplete.Issues.templateFunction({
+    describe('when iconName is provided', () => {
+      let html;
+
+      beforeEach(() => {
+        html = GfmAutoComplete.Issues.templateFunction({
           id: 5,
           title: 'Some Work Item Epic',
           iconName: ISSUABLE_EPIC,
-        }),
-      ).toBe(expectedHtml);
+        });
+      });
+
+      it('should include the epic svg image', () => {
+        expect(html).toBe(
+          `<li><svg class="gl-fill-icon-subtle s16 gl-mr-2"><use xlink:href="/icons.svg#work-item-epic" /></svg><small>5</small> Some Work Item Epic</li>`,
+        );
+      });
     });
   });
 
@@ -176,17 +183,21 @@ describe('GfmAutoCompleteEE', () => {
       autocomplete.setup($textarea, { iterations: true });
     });
 
-    it("should list iterations when '/iteration *iteration:' is typed", () => {
-      autocomplete.cachedData['*iteration:'] = [...mockIterations];
+    describe("when '/iteration *iteration:' is typed", () => {
+      let expectedDropdownItems;
 
-      const { id, title } = mockIterations[0];
-      const expectedDropdownItems = [`*iteration:${id} ${title}`];
+      beforeEach(() => {
+        autocomplete.cachedData['*iteration:'] = [...mockIterations];
+        const { id, title } = mockIterations[0];
+        expectedDropdownItems = [`*iteration:${id} ${title}`];
+        triggerDropdown($textarea, '/iteration *iteration:');
+      });
 
-      triggerDropdown($textarea, '/iteration *iteration:');
-
-      expect(getDropdownItems('at-view-iterations').map((x) => x.textContent.trim())).toEqual(
-        expectedDropdownItems,
-      );
+      it('should list iterations', () => {
+        expect(getDropdownItems('at-view-iterations').map((x) => x.textContent.trim())).toEqual(
+          expectedDropdownItems,
+        );
+      });
     });
 
     describe('templateFunction', () => {
@@ -270,6 +281,103 @@ describe('GfmAutoCompleteEE', () => {
     );
   });
 
+  describe('Duo Code Review level options', () => {
+    const LITE = { name: 'Lite', description: 'Fast review for routine changes' };
+    const STANDARD = {
+      name: 'Standard',
+      description: 'Thorough review for complex changes, including more of the codebase',
+    };
+
+    const setupAutocomplete = async ({ availableCommand = 'request_review' } = {}) => {
+      jest
+        .spyOn(AjaxCache, 'retrieve')
+        .mockReturnValue(Promise.resolve([{ name: availableCommand }]));
+      setHTMLFixture('<textarea data-supports-quick-actions="true"></textarea>');
+      autocomplete = new GfmAutoCompleteEE({
+        commands: `${TEST_HOST}/autocomplete_sources/commands`,
+      });
+      $textarea = $('textarea');
+      autocomplete.setup($textarea, {});
+
+      triggerDropdown($textarea, '/');
+      await waitForPromises();
+      $textarea.val('');
+    };
+
+    const getLevelOptions = () =>
+      getDropdownSubcommands('at-view-duocodereviewlevels').map(({ name, description }) => ({
+        name: name.trim(),
+        description,
+      }));
+
+    describe('when the duo_code_review_standard_flow feature flag is enabled', () => {
+      beforeEach(() => {
+        window.gon.features = { duoCodeReviewStandardFlow: true };
+      });
+
+      it.each([
+        '/request_review @GitLabDuo -',
+        '/assign_reviewer @GitLabDuo -',
+        '/reviewer @alice @GitLabDuo -',
+      ])('lists the level options after "%s"', async (text) => {
+        await setupAutocomplete();
+
+        triggerDropdown($textarea, text);
+
+        expect(getLevelOptions()).toEqual([LITE, STANDARD]);
+      });
+
+      it('filters the level options by what is typed', async () => {
+        await setupAutocomplete();
+
+        triggerDropdown($textarea, '/request_review @GitLabDuo -st');
+
+        expect(getLevelOptions()).toEqual([STANDARD]);
+      });
+
+      it('inserts the selected level option', async () => {
+        await setupAutocomplete();
+
+        triggerDropdown($textarea, '/request_review @GitLabDuo -st');
+        $textarea.trigger($.Event('keydown', { keyCode: 13, which: 13 }));
+
+        expect($textarea.val()).toBe('/request_review @GitLabDuo -standard ');
+      });
+
+      it.each(['- a list item', 'Some text -', '/assign @GitLabDuo -', '/request_review @alice -'])(
+        'does not list the level options after "%s"',
+        async (text) => {
+          await setupAutocomplete();
+
+          triggerDropdown($textarea, text);
+
+          expect(getLevelOptions()).toEqual([]);
+        },
+      );
+
+      describe('when /request_review is unavailable', () => {
+        beforeEach(async () => {
+          await setupAutocomplete({ availableCommand: 'assign' });
+          triggerDropdown($textarea, '/request_review @GitLabDuo -');
+        });
+
+        it('does not list the level options', () => {
+          expect(getLevelOptions()).toEqual([]);
+        });
+      });
+    });
+
+    describe('when the duo_code_review_standard_flow feature flag is disabled', () => {
+      it('does not list the level options', async () => {
+        await setupAutocomplete();
+
+        triggerDropdown($textarea, '/request_review @GitLabDuo -');
+
+        expect(getLevelOptions()).toEqual([]);
+      });
+    });
+  });
+
   describe('Statuses', () => {
     const mockWorkItemFullPath = 'gitlab-org/gitlab-test';
     const mockWorkItemTypeId = 'gid://gitlab/WorkItems::Type/1';
@@ -290,26 +398,34 @@ describe('GfmAutoCompleteEE', () => {
       autocomplete.setup($textarea, { statuses: true });
     });
 
-    it('should list all statuses when `/status "` is typed', () => {
-      const expectedDropdownItems = ['To do', 'In progress', 'Done', "Won't do"];
+    describe('when `/status "` is typed', () => {
+      beforeEach(() => {
+        triggerDropdown($textarea, '/status "');
+      });
 
-      triggerDropdown($textarea, '/status "');
+      it('should list all statuses', () => {
+        const expectedDropdownItems = ['To do', 'In progress', 'Done', "Won't do"];
 
-      expect(availableStatuses).toHaveBeenCalled();
-      expect(
-        getDropdownItems('at-view-quotedCompletions').map((x) => x.textContent.trim()),
-      ).toEqual(expectedDropdownItems);
+        expect(availableStatuses).toHaveBeenCalled();
+        expect(
+          getDropdownItems('at-view-quotedCompletions').map((x) => x.textContent.trim()),
+        ).toEqual(expectedDropdownItems);
+      });
     });
 
-    it('should list only matching statuses when `/status "do` is typed', () => {
-      const expectedDropdownItems = ['To do', "Won't do", 'Done'];
+    describe('when `/status "do` is typed', () => {
+      beforeEach(() => {
+        triggerDropdown($textarea, '/status "do');
+      });
 
-      triggerDropdown($textarea, '/status "do');
+      it('should list only matching statuses', () => {
+        const expectedDropdownItems = ['To do', "Won't do", 'Done'];
 
-      expect(availableStatuses).toHaveBeenCalled();
-      expect(
-        getDropdownItems('at-view-quotedCompletions').map((x) => x.textContent.trim()),
-      ).toEqual(expectedDropdownItems);
+        expect(availableStatuses).toHaveBeenCalled();
+        expect(
+          getDropdownItems('at-view-quotedCompletions').map((x) => x.textContent.trim()),
+        ).toEqual(expectedDropdownItems);
+      });
     });
 
     describe('templateFunction', () => {

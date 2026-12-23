@@ -6,13 +6,19 @@ module Gitlab
       module ModelSelection
         class FeatureSetting < SimpleDelegator
           class << self
-            def decorate(feature_settings, model_definitions: nil, current_user: nil)
+            def decorate(feature_settings, model_definitions: nil, current_user: nil, credit_gate: nil)
               return [] unless feature_settings.present?
 
+              credit_gates = credit_gate ? { credit_gate.namespace => credit_gate } : {}
+
               feature_settings.filter_map do |feature_setting|
+                namespace = feature_setting.try(:namespace)
+                credit_gates[namespace] ||= ::Ai::ModelSelection::CreditGate.new(namespace)
+
                 decorator = new(feature_setting,
                   model_definitions: model_definitions,
-                  current_user: current_user
+                  current_user: current_user,
+                  credit_gate: credit_gates[namespace]
                 )
 
                 next if decorator.feature_data.nil?
@@ -33,10 +39,11 @@ module Gitlab
           attr_accessor :feature_setting, :default_model, :selectable_models, :allow_list, :model_definitions
           attr_reader :current_user
 
-          def initialize(feature_setting, model_definitions: nil, current_user: nil)
+          def initialize(feature_setting, credit_gate:, model_definitions: nil, current_user: nil)
             @feature_setting = feature_setting
             @model_definitions = model_definitions || feature_setting.try(:model_definitions)
             @current_user = current_user
+            @credit_gate = credit_gate
             super(feature_setting)
           end
 
@@ -57,7 +64,11 @@ module Gitlab
               feature_setting.feature,
               include_dev: use_dev_overrides?
             )
-            @selectable_models = model_refs.map { |model_ref| find_single_model_data(model_ref) }
+            @selectable_models = model_refs.filter_map do |model_ref|
+              next unless namespace_eligible_for?(model_ref)
+
+              find_single_model_data(model_ref)
+            end
           end
 
           def decorate_allow_list
@@ -73,6 +84,14 @@ module Gitlab
 
           private
 
+          attr_reader :credit_gate
+
+          def namespace_eligible_for?(model_ref)
+            ::Gitlab::Ai::ModelSelection::RestrictedNamespaceModels.namespace_eligible?(
+              feature_setting.try(:namespace), model_ref
+            )
+          end
+
           def use_dev_overrides?
             return false unless Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
             return false unless current_user&.gitlab_team_member?
@@ -81,7 +100,8 @@ module Gitlab
           end
 
           def find_single_model_data(model_ref)
-            model_definition_parser.model_with_ref!(model_ref).symbolize_keys
+            model_definition_parser.model_with_ref!(model_ref)
+              .merge(requires_paid_credits: credit_gate.gated?(model_ref) { model_definition_parser })
           end
 
           def model_definition_parser

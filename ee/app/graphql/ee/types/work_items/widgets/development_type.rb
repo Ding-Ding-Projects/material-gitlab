@@ -6,7 +6,6 @@ module EE
       module Widgets
         module DevelopmentType
           extend ActiveSupport::Concern
-          include ::Gitlab::Utils::StrongMemoize
 
           prepended do
             field :feature_flags, ::Types::FeatureFlagType.connection_type, null: true,

@@ -6,9 +6,16 @@ RSpec.describe 'Merge request > User sees discussions navigation', :js, feature_
   let_it_be(:user) { project.creator }
   let_it_be(:merge_request, freeze: false) { create(:merge_request, source_project: project) }
 
-  before do
+  before_all do
     project.add_maintainer(user)
+  end
+
+  before do
     sign_in(user)
+  end
+
+  def discussion_content_selector(discussion)
+    "[data-testid='discussion-content'][data-discussion-id='#{discussion.id}']"
   end
 
   describe 'Code discussions' do
@@ -48,27 +55,27 @@ RSpec.describe 'Merge request > User sees discussions navigation', :js, feature_
       ).to_discussion
     end
 
-    let(:first_discussion_selector) { ".discussion[data-discussion-id='#{first_discussion.id}']" }
-    let(:second_discussion_selector) { ".discussion[data-discussion-id='#{second_discussion.id}']" }
+    let(:first_discussion_selector) { discussion_content_selector(first_discussion) }
+    let(:second_discussion_selector) { discussion_content_selector(second_discussion) }
 
     shared_examples 'a page with a thread navigation' do
       context 'with active threads' do
         it 'navigates and cycles back to the first thread' do
           goto_next_thread
-          expect(page).to have_selector(first_discussion_selector, obscured: false)
+          expect(page).to have_css(first_discussion_selector, obscured: false)
           goto_next_thread
-          expect(page).to have_selector(second_discussion_selector, obscured: false)
+          expect(page).to have_css(second_discussion_selector, obscured: false)
           goto_next_thread
-          expect(page).to have_selector(first_discussion_selector, obscured: false)
+          expect(page).to have_css(first_discussion_selector, obscured: false)
         end
 
         it 'navigates and cycles back to the last thread' do
           goto_previous_thread
-          expect(page).to have_selector(second_discussion_selector, obscured: false)
+          expect(page).to have_css(second_discussion_selector, obscured: false)
           goto_previous_thread
-          expect(page).to have_selector(first_discussion_selector, obscured: false)
+          expect(page).to have_css(first_discussion_selector, obscured: false)
           goto_previous_thread
-          expect(page).to have_selector(second_discussion_selector, obscured: false)
+          expect(page).to have_css(second_discussion_selector, obscured: false)
         end
       end
     end
@@ -76,6 +83,10 @@ RSpec.describe 'Merge request > User sees discussions navigation', :js, feature_
     describe "Overview page discussions navigation" do
       before do
         visit project_merge_request_path(project, merge_request)
+
+        # Wait for discussions to be rendered before attempting navigation
+        find(first_discussion_selector)
+        find(second_discussion_selector)
       end
 
       it_behaves_like 'a page with a thread navigation'
@@ -89,7 +100,7 @@ RSpec.describe 'Merge request > User sees discussions navigation', :js, feature_
 
         it 'expands threads during navigation' do
           goto_next_thread
-          expect(page).to have_selector "#note_#{first_discussion.first_note.id}"
+          expect(page).to have_css "#note_#{first_discussion.first_note.id}"
         end
       end
     end
@@ -115,19 +126,19 @@ RSpec.describe 'Merge request > User sees discussions navigation', :js, feature_
       create(:discussion_note_on_merge_request, noteable: merge_request, project: project).to_discussion
     end
 
-    let(:first_discussion_selector) { ".discussion[data-discussion-id='#{first_discussion.id}']" }
-    let(:second_discussion_selector) { ".discussion[data-discussion-id='#{second_discussion.id}']" }
+    let(:first_discussion_selector) { discussion_content_selector(first_discussion) }
+    let(:second_discussion_selector) { discussion_content_selector(second_discussion) }
 
     shared_examples 'a page with no code discussions' do
       describe "Changes page discussions navigation" do
         it 'navigates to the first discussion on the Overview page' do
           goto_next_thread
-          expect(page).to have_selector(first_discussion_selector, obscured: false)
+          expect(page).to have_css(first_discussion_selector, obscured: false)
         end
 
         it 'navigates to the last discussion on the Overview page' do
           goto_previous_thread
-          expect(page).to have_selector(second_discussion_selector, obscured: false)
+          expect(page).to have_css(second_discussion_selector, obscured: false)
         end
       end
     end
@@ -166,9 +177,27 @@ RSpec.describe 'Merge request > User sees discussions navigation', :js, feature_
 
   def goto_next_thread
     click_button 'Next open thread', obscured: false
+    wait_for_thread_scroll
   end
 
   def goto_previous_thread
     click_button 'Previous open thread', obscured: false
+    wait_for_thread_scroll
+  end
+
+  # Thread navigation scrolls the page asynchronously, so `obscured?` can sample a
+  # position the page is still moving away from. The merge request page scrolls
+  # inside the panel, not the window.
+  def wait_for_thread_scroll
+    previous = nil
+
+    wait_for('thread navigation scroll to settle') do
+      current = page.evaluate_script(
+        "document.querySelector('.js-static-panel-inner')?.scrollTop ?? window.scrollY"
+      )
+      settled = !previous.nil? && current == previous
+      previous = current
+      settled
+    end
   end
 end

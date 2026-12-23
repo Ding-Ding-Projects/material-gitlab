@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "GitLab에서 경고를 이해하고 관리합니다. 경고 목록 보기, 상태 변경, 경고 할당, 작업 트리거, 온콜 알림에 응답하는 방법을 포함합니다."
 title: 경고
 ---

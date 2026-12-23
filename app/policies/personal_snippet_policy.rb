@@ -16,7 +16,7 @@ class PersonalSnippetPolicy < BasePolicy
   rule { is_author | admin }.policy do
     enable :read_snippet
     enable :update_snippet
-    enable :admin_snippet
+    enable :delete_snippet
     enable :read_note
     enable :create_note
   end
@@ -34,7 +34,7 @@ class PersonalSnippetPolicy < BasePolicy
   rule { hidden & ~can?(:read_all_resources) }.policy do
     prevent :read_snippet
     prevent :update_snippet
-    prevent :admin_snippet
+    prevent :delete_snippet
     prevent :read_note
     prevent :create_note
   end

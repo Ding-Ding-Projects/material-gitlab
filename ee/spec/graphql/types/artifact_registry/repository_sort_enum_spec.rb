@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSchema.types['ArtifactRegistryRepositorySort'], feature_category: :artifact_registry do
+RSpec.describe GitlabSchema.types['ArtifactCentralRepositorySort'], feature_category: :artifact_registry do
   it 'maps an ascending and a descending name to each column the list renders, and offers no others' do
     expect(described_class.values.transform_values(&:value)).to eq(
       'NAME_ASC' => { sort: 'name', order: 'asc' },

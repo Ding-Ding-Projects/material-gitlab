@@ -1,5 +1,6 @@
 import Vue, { nextTick } from 'vue';
-import { GlToast, GlLink } from '@gitlab/ui';
+import { cloneDeep } from 'lodash-es';
+import { GlLink } from '@gitlab/ui';
 import VueApollo from 'vue-apollo';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import setWindowLocation from 'helpers/set_window_location_helper';
@@ -23,6 +24,7 @@ import RunnerList from '~/ci/runner/components/runner_list.vue';
 import RunnerListEmptyState from '~/ci/runner/components/runner_list_empty_state.vue';
 import RunnerStats from '~/ci/runner/components/stat/runner_stats.vue';
 import RunnerActionsCell from '~/ci/runner/components/cells/runner_actions_cell.vue';
+import RunnerPauseButton from '~/ci/runner/components/runner_pause_button.vue';
 import RegistrationDropdown from '~/ci/runner/components/registration/registration_dropdown.vue';
 import RunnerPagination from '~/ci/runner/components/runner_pagination.vue';
 import RunnerJobStatusBadge from '~/ci/runner/components/runner_job_status_badge.vue';
@@ -53,6 +55,7 @@ import {
 import allRunnersQuery from 'ee_else_ce/ci/runner/graphql/list/all_runners.query.graphql';
 import allRunnersCountQuery from 'ee_else_ce/ci/runner/graphql/list/all_runners_count.query.graphql';
 import runnerJobCountQuery from '~/ci/runner/graphql/list/runner_job_count.query.graphql';
+import runnerTogglePausedMutation from '~/ci/runner/graphql/shared/runner_toggle_paused.mutation.graphql';
 import usersSearchAllQuery from '~/graphql_shared/queries/users_search_all.query.graphql';
 
 import { captureException } from '~/sentry/sentry_browser_wrapper';
@@ -76,6 +79,7 @@ const mockRunnersHandler = jest.fn();
 const mockRunnersCountHandler = jest.fn();
 const mockRunnerJobCountHandler = jest.fn();
 const mockUsersSearchAllHandler = jest.fn();
+const mockRunnerTogglePausedHandler = jest.fn();
 jest.mock('~/alert');
 jest.mock('~/sentry/sentry_browser_wrapper');
 jest.mock('~/lib/utils/url_utility', () => ({
@@ -84,7 +88,6 @@ jest.mock('~/lib/utils/url_utility', () => ({
 }));
 
 Vue.use(VueApollo);
-Vue.use(GlToast);
 
 const STATUS_COUNT_QUERIES = 3;
 const TAB_COUNT_QUERIES = 4;
@@ -126,6 +129,7 @@ describe('AdminRunnersApp', () => {
       [allRunnersCountQuery, mockRunnersCountHandler],
       [runnerJobCountQuery, mockRunnerJobCountHandler],
       [usersSearchAllQuery, mockUsersSearchAllHandler],
+      [runnerTogglePausedMutation, mockRunnerTogglePausedHandler],
     ];
 
     wrapper = mountFn(AdminRunnersApp, {
@@ -159,6 +163,17 @@ describe('AdminRunnersApp', () => {
     mockRunnersCountHandler.mockResolvedValue(runnersCountData);
     mockRunnerJobCountHandler.mockResolvedValue(runnerJobCountData);
     mockUsersSearchAllHandler.mockResolvedValue(usersData);
+    mockRunnerTogglePausedHandler.mockImplementation(({ input }) =>
+      Promise.resolve({
+        data: {
+          runnerUpdate: {
+            __typename: 'RunnerUpdatePayload',
+            errors: [],
+            runner: { __typename: 'CiRunner', id: input.id, paused: input.paused },
+          },
+        },
+      }),
+    );
   });
 
   afterEach(() => {
@@ -166,6 +181,7 @@ describe('AdminRunnersApp', () => {
     mockRunnersCountHandler.mockReset();
     mockRunnerJobCountHandler.mockReset();
     mockUsersSearchAllHandler.mockReset();
+    mockRunnerTogglePausedHandler.mockReset();
     showToast.mockReset();
   });
 
@@ -528,20 +544,78 @@ describe('AdminRunnersApp', () => {
       expect(badge.props('jobStatus')).toBe(mockRunners[0].jobExecutionStatus);
     });
 
-    it('When runner is paused or unpaused, some data is refetched', () => {
+    it('fetches count data on load', () => {
       expect(mockRunnersCountHandler).toHaveBeenCalledTimes(COUNT_QUERIES);
-
-      findRunnerActionsCell().vm.$emit('toggled-paused');
-
-      expect(mockRunnersCountHandler).toHaveBeenCalledTimes(COUNT_QUERIES * 2);
-      expect(showToast).toHaveBeenCalledTimes(0);
     });
 
-    it('When runner is deleted, data is refetched and a toast message is shown', () => {
-      findRunnerActionsCell().vm.$emit('deleted', { message: 'Runner deleted' });
+    describe('when runner is paused or unpaused', () => {
+      beforeEach(() => {
+        findRunnerActionsCell().vm.$emit('toggled-paused');
+      });
 
-      expect(showToast).toHaveBeenCalledTimes(1);
-      expect(showToast).toHaveBeenCalledWith('Runner deleted');
+      it('refetches some data', () => {
+        expect(mockRunnersCountHandler).toHaveBeenCalledTimes(COUNT_QUERIES * 2);
+        expect(showToast).toHaveBeenCalledTimes(0);
+      });
+    });
+
+    describe('when runner is deleted', () => {
+      beforeEach(() => {
+        findRunnerActionsCell().vm.$emit('deleted', { message: 'Runner deleted' });
+      });
+
+      it('shows a toast message', () => {
+        expect(showToast).toHaveBeenCalledTimes(1);
+        expect(showToast).toHaveBeenCalledWith('Runner deleted');
+      });
+    });
+  });
+
+  describe('when a runner is paused and quickly resumed', () => {
+    const allRunnersDataWithPaused = (paused) => {
+      const data = cloneDeep(allRunnersData);
+      data.data.runners.nodes[0].paused = paused;
+      return data;
+    };
+
+    const findPauseButton = () => wrapper.findComponent(RunnerPauseButton).find('button');
+
+    const togglePausedAndTriggerRefetch = async () => {
+      await findPauseButton().trigger('click');
+      await waitForPromises();
+
+      // The cache broadcast that triggers the list refetch fires via setTimeout,
+      // so fake timers must be advanced for it to run.
+      jest.runOnlyPendingTimers();
+      await waitForPromises();
+    };
+
+    beforeEach(async () => {
+      await createComponent({ mountFn: mountExtended });
+    });
+
+    it('ignores a stale list response that is overtaken by a newer mutation', async () => {
+      const pendingListQueries = [];
+      mockRunnersHandler.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            pendingListQueries.push(resolve);
+          }),
+      );
+
+      await togglePausedAndTriggerRefetch();
+      await togglePausedAndTriggerRefetch();
+
+      expect(pendingListQueries).toHaveLength(2);
+
+      // The fresh response (paused: false) overtakes the stale one (paused: true)
+      const [resolveStaleQuery, resolveFreshQuery] = pendingListQueries;
+      resolveFreshQuery(allRunnersDataWithPaused(false));
+      await waitForPromises();
+      resolveStaleQuery(allRunnersDataWithPaused(true));
+      await waitForPromises();
+
+      expect(findRunnerList().props('runners')[0].paused).toBe(false);
     });
   });
 
@@ -624,7 +698,113 @@ describe('AdminRunnersApp', () => {
     });
   });
 
-  it('when runners have not loaded, shows a loading state', () => {
+  describe('when the user navigates back or forward in the browser history', () => {
+    const navigateInHistory = async (query) => {
+      setWindowLocation(query);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      await waitForPromises();
+    };
+
+    beforeEach(async () => {
+      setWindowLocation('/admin/runners');
+      await createComponent({
+        mountFn: mountExtended,
+        provide: { glFeatures: { filterRunnersByProjectAndGroup: true } },
+      });
+      await navigateInHistory(`?status[]=${STATUS_ONLINE}&runner_type[]=${INSTANCE_TYPE}`);
+    });
+
+    it('sets the filters from the url in the search bar', () => {
+      expect(findRunnerFilteredSearchBar().props('value')).toEqual({
+        runnerType: INSTANCE_TYPE,
+        membership: DEFAULT_MEMBERSHIP,
+        filters: [{ type: PARAM_KEY_STATUS, value: { data: STATUS_ONLINE, operator: '=' } }],
+        sort: DEFAULT_SORT,
+        pagination: {},
+      });
+    });
+
+    it('requests the runners with the filters from the url', () => {
+      expect(mockRunnersHandler).toHaveBeenLastCalledWith({
+        status: STATUS_ONLINE,
+        type: INSTANCE_TYPE,
+        membership: DEFAULT_MEMBERSHIP,
+        sort: DEFAULT_SORT,
+        first: RUNNER_PAGE_SIZE,
+      });
+    });
+
+    it('does not add a browser history entry', () => {
+      expect(updateHistory).not.toHaveBeenCalled();
+    });
+
+    describe('when the url spells out a default value', () => {
+      beforeEach(async () => {
+        await navigateInHistory(`?runner_type[]=${INSTANCE_TYPE}&sort=${DEFAULT_SORT}`);
+      });
+
+      it('does not add a browser history entry', () => {
+        expect(updateHistory).not.toHaveBeenCalled();
+      });
+    });
+
+    it('adds a browser history entry for the next change by the user', async () => {
+      findRunnerFilteredSearchBar().vm.$emit('input', {
+        runnerType: null,
+        membership: DEFAULT_MEMBERSHIP,
+        filters: [],
+        sort: CREATED_ASC,
+      });
+      await nextTick();
+
+      expect(updateHistory).toHaveBeenCalledTimes(1);
+      expect(updateHistory).toHaveBeenLastCalledWith({
+        title: expect.any(String),
+        url: expect.stringContaining('sort=CREATED_ASC'),
+      });
+    });
+
+    const getGroupToken = () =>
+      findRunnerFilteredSearchBar()
+        .props('tokens')
+        .find((t) => t?.type === PARAM_KEY_GROUP);
+
+    it('does not disable the group filter', () => {
+      expect(getGroupToken().disabled).toBe(false);
+    });
+
+    describe('when the url has a project filter', () => {
+      beforeEach(async () => {
+        await navigateInHistory(`?${PARAM_KEY_PROJECT}[]=toolBox`);
+      });
+
+      it('disables the group filter', () => {
+        expect(getGroupToken().disabled).toBe(true);
+      });
+    });
+  });
+
+  describe('when destroyed', () => {
+    let removeEventListenerSpy;
+    let onPopState;
+
+    beforeEach(async () => {
+      const addEventListenerSpy = jest.spyOn(window, 'addEventListener');
+      removeEventListenerSpy = jest.spyOn(window, 'removeEventListener');
+
+      await createComponent();
+
+      [, onPopState] = addEventListenerSpy.mock.calls.find(([type]) => type === 'popstate');
+
+      wrapper.destroy();
+    });
+
+    it('removes the popstate listener', () => {
+      expect(removeEventListenerSpy).toHaveBeenCalledWith('popstate', onPopState);
+    });
+  });
+
+  it('shows a loading state before the runners have loaded', () => {
     createComponent();
     expect(findRunnerList().props('loading')).toBe(true);
     expect(findRunnerPagination().attributes('disabled')).toBeDefined();
@@ -711,11 +891,10 @@ describe('AdminRunnersApp', () => {
       expect(findRunnerListEmptyState().props()).toEqual({
         newRunnerPath,
         isSearchFiltered: false,
-        registrationToken: null,
       });
     });
 
-    it('shows an empty state with a legacy registration token', async () => {
+    it('passes the expected props to the empty state', async () => {
       await createComponent({
         props: { registrationToken: mockRegistrationToken },
       });
@@ -723,7 +902,6 @@ describe('AdminRunnersApp', () => {
       expect(findRunnerListEmptyState().props()).toEqual({
         newRunnerPath,
         isSearchFiltered: false,
-        registrationToken: mockRegistrationToken,
       });
     });
 

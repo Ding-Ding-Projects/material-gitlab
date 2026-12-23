@@ -33,6 +33,14 @@ RSpec.describe 'Disassociates a upstream from a Maven virtual registry', feature
     stub_licensed_features(packages_virtual_registry: true)
   end
 
+  it_behaves_like 'authorizing granular token permissions for GraphQL',
+    :disassociate_maven_virtual_registry_upstream do
+    let(:user) { current_user }
+    let(:boundary_object) { group }
+    let(:mutation) { maven_virtual_registry_upstream_mutation }
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+  end
+
   shared_examples 'returning error message' do
     let(:mutation) { maven_virtual_registry_upstream_mutation }
     let(:error_msg) do

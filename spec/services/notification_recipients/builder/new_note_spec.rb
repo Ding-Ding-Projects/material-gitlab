@@ -28,7 +28,7 @@ RSpec.describe NotificationRecipients::Builder::NewNote, feature_category: :team
       ]
     end
 
-    subject { described_class.new(note) }
+    subject(:builder) { described_class.new(note) }
 
     before_all do
       project.add_developer(participant)
@@ -46,7 +46,7 @@ RSpec.describe NotificationRecipients::Builder::NewNote, feature_category: :team
       let_it_be(:note) { create(:note, noteable: issue, project: project) }
 
       it 'adds all participants, watchers and subscribers' do
-        expect(subject.notification_recipients.map(&:user)).to contain_exactly(
+        expect(builder.notification_recipients.map(&:user)).to contain_exactly(
           participant, non_member_participant, project_watcher, group_watcher, guest_project_watcher, subscriber, non_member_subscriber
         )
       end
@@ -56,7 +56,7 @@ RSpec.describe NotificationRecipients::Builder::NewNote, feature_category: :team
       let_it_be(:note) { create(:note, :confidential, noteable: issue, project: project) }
 
       it 'adds all participants, watchers and subscribers that are project memebrs' do
-        expect(subject.notification_recipients.map(&:user)).to contain_exactly(
+        expect(builder.notification_recipients.map(&:user)).to contain_exactly(
           participant, project_watcher, group_watcher, subscriber
         )
       end

@@ -48,7 +48,7 @@ RSpec.describe Groups::EnterpriseUsers::AssociateService, :saas, feature_categor
       it 'returns a successful response', :aggregate_failures do
         response = service.execute
 
-        expect(response.success?).to eq(true)
+        expect(response.success?).to be(true)
         expect(response.payload[:group]).to eq(group)
         expect(response.payload[:user]).to eq(user)
       end
@@ -188,7 +188,7 @@ RSpec.describe Groups::EnterpriseUsers::AssociateService, :saas, feature_categor
       it 'returns a failed response', :aggregate_failures do
         response = service.execute
 
-        expect(response.error?).to eq(true)
+        expect(response.error?).to be(true)
         expect(response.message).to eq(error_message)
         expect(response.reason).to eq(reason)
         expect(response.payload[:group]).to eq(group)

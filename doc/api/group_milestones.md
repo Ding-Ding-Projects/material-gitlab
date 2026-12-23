@@ -1,7 +1,8 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+description: REST API to create, manage, and delete group milestones.
 title: Group milestones API
 ---
 
@@ -34,6 +35,7 @@ GET /groups/:id/milestones?updated_before=2013-10-02T09%3A24%3A18Z
 GET /groups/:id/milestones?updated_after=2013-10-02T09%3A24%3A18Z
 GET /groups/:id/milestones?containing_date=2013-10-02T09%3A24%3A18Z
 GET /groups/:id/milestones?start_date=2013-10-02T09%3A24%3A18Z&end_date=2013-11-02T09%3A24%3A18Z
+GET /groups/:id/milestones?sort=due_date_desc
 ```
 
 Parameters:
@@ -45,8 +47,8 @@ Parameters:
 | `state`                     | string | no | Return only `active` or `closed` milestones. |
 | `title`                     | string | no | Return only the milestones having the given `title` (case-sensitive). |
 | `search`                    | string | no | Return only milestones with a title or description matching the provided string (case-insensitive). |
-| `search_title`              | string | no | Return only milestones with a title matching the provided string (case-insensitive). Multiple terms can be provided, separated by an escaped space, either `+` or `%20`, and will be ANDed together. Example: `17.4+17.5` will match substrings `17.4` and `17.5` (in any order). |
-| `include_parent_milestones` | boolean | no | [Deprecated](https://gitlab.com/gitlab-org/gitlab/-/issues/433298) in GitLab 16.7. Use `include_ancestors` instead. |
+| `search_title`              | string | no | Return only milestones with a title matching the provided string (case-insensitive). To search for multiple terms, separate them with an escaped space, either `+` or `%20`. Results must match all terms. For example, `17.4+17.5` matches the substrings `17.4` and `17.5` in any order. |
+| `include_parent_milestones` | boolean | no | [Deprecated](https://gitlab.com/gitlab-org/gitlab/-/issues/433298). Use `include_ancestors` instead. |
 | `include_ancestors`         | boolean | no | Include milestones for all parent groups. |
 | `include_descendants`       | boolean | no | Include milestones for the group and its descendants. |
 | `updated_before`            | datetime | no | Return only milestones updated before the given datetime. Expected in ISO 8601 format (`2019-03-15T08:00:00Z`). |
@@ -54,6 +56,8 @@ Parameters:
 | `containing_date`           | datetime | no | Return only milestones where `start_date <= containing_date <= due_date`. Expected in ISO 8601 format (`2019-03-15T08:00:00Z`). |
 | `start_date`                | datetime | no | Return only milestones where `due_date >=` the provided `start_date`. Expected in ISO 8601 format (`2019-03-15T08:00:00Z`). Note: only valid if `end_date` is also provided. |
 | `end_date`                  | datetime | no | Return only milestones where `start_date <=` the provided `end_date`. Expected in ISO 8601 format (`2019-03-15T08:00:00Z`). Note: only valid if `start_date` is also provided. |
+| `sort`                      | string | no | Return milestones sorted in the given order. Possible values: `due_date_asc`, `due_date_desc`, `start_date_asc`, `start_date_desc`, `name_asc`, `name_desc`, `created_asc`, `created_desc`, `updated_asc`, `updated_desc`. Default is `due_date_asc`. |
+{.sortable}
 
 ```shell
 curl --request GET \
@@ -114,6 +118,7 @@ Parameters:
 | `description` | string | no | The description of the milestone |
 | `due_date` | date | no | The due date of the milestone, in ISO 8601 format (`YYYY-MM-DD`) |
 | `start_date` | date | no | The start date of the milestone, in ISO 8601 format (`YYYY-MM-DD`) |
+{.sortable}
 
 ## Edit milestone
 
@@ -134,6 +139,7 @@ Parameters:
 | `due_date` | date | no | The due date of the milestone, in ISO 8601 format (`YYYY-MM-DD`) |
 | `start_date` | date | no | The start date of the milestone, in ISO 8601 format (`YYYY-MM-DD`) |
 | `state_event` | string | no | The state event of the milestone _(`close` or `activate`)_ |
+{.sortable}
 
 ## Delete group milestone
 
@@ -165,7 +171,7 @@ Parameters:
 | `id` | integer or string | yes | The ID or [URL-encoded path](rest/_index.md#namespaced-paths) of the group |
 | `milestone_id` | integer | yes | The ID of a group milestone |
 
-Currently, this API endpoint doesn't return issues from any subgroups.
+This API endpoint doesn't return issues from any subgroups.
 If you want to get all the milestones' issues, you can instead use the
 [List issues API](issues.md#list-all-issues) and filter for a
 particular milestone (for example, `GET /issues?milestone=1.0.0&state=opened`).

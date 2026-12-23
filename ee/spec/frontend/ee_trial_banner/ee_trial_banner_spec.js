@@ -1,4 +1,5 @@
-import Cookies from '~/lib/utils/cookies';
+// eslint-disable-next-line no-restricted-imports -- the package's cookie helpers call js-cookie directly
+import Cookies from 'js-cookie';
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import initEETrialBanner from 'ee/ee_trial_banner';
 
@@ -21,7 +22,7 @@ describe('EE gitlab license banner dismiss', () => {
   const isHidden = () =>
     document.querySelector('.js-gitlab-ee-license-banner').classList.contains('hidden');
 
-  beforeEach(() => {
+  beforeEach(async () => {
     setHTMLFixture(`
     <div class="js-gitlab-ee-license-banner">
       <button class="js-close"><span class="child-element">X</span></button>
@@ -29,7 +30,7 @@ describe('EE gitlab license banner dismiss', () => {
     </div>
     `);
 
-    initEETrialBanner();
+    await initEETrialBanner();
   });
 
   afterEach(() => {
@@ -38,36 +39,45 @@ describe('EE gitlab license banner dismiss', () => {
     resetHTMLFixture();
   });
 
-  it('should remove the license banner when a close button is clicked', () => {
-    expect(isHidden()).toBe(false);
+  describe('when the banner is shown', () => {
+    it('should remove the license banner after the close button is clicked', () => {
+      expect(isHidden()).toBe(false);
 
-    dismiss();
+      dismiss();
 
-    expect(isHidden()).toBe(true);
-  });
+      expect(isHidden()).toBe(true);
+    });
 
-  it('should remove the license banner when an element inside close button is clicked', () => {
-    expect(isHidden()).toBe(false);
+    it('calls Cookies.set for `show_ee_trial_banner` after the close button is clicked', () => {
+      jest.spyOn(Cookies, 'set');
+      dismiss();
 
-    dismissOnChildElement();
-
-    expect(isHidden()).toBe(true);
-  });
-
-  it('calls Cookies.set for `show_ee_trial_banner` when a close button is clicked', () => {
-    jest.spyOn(Cookies, 'set');
-    dismiss();
-
-    expect(Cookies.set).toHaveBeenCalledWith('show_ee_trial_banner', 'false', {
-      expires: 365,
-      secure: false,
+      expect(Cookies.set).toHaveBeenCalledWith('show_ee_trial_banner', 'false', {
+        path: '/',
+        expires: 365,
+        secure: false,
+      });
     });
   });
 
-  it('should not call Cookies.set for `show_ee_trial_banner` when a non close button is clicked', () => {
-    jest.spyOn(Cookies, 'set');
-    renew();
+  describe('when the banner has a close button with a child element', () => {
+    it('should remove the license banner after the child element is clicked', () => {
+      expect(isHidden()).toBe(false);
 
-    expect(Cookies.set).not.toHaveBeenCalled();
+      dismissOnChildElement();
+
+      expect(isHidden()).toBe(true);
+    });
+  });
+
+  describe('when a non close button is clicked', () => {
+    beforeEach(() => {
+      jest.spyOn(Cookies, 'set');
+      renew();
+    });
+
+    it('should not call Cookies.set for `show_ee_trial_banner`', () => {
+      expect(Cookies.set).not.toHaveBeenCalled();
+    });
   });
 });

@@ -134,6 +134,12 @@ RSpec.describe Sidebars::Projects::Menus::IssuesMenu do
         it 'includes requirements menu item' do
           is_expected.to be_truthy
         end
+
+        it 'tags the item as an Ultimate feature' do
+          item = described_class.new(context).renderable_items.find { |e| e.item_id == :requirements }
+
+          expect(item.serialize_for_super_sidebar[:tier]).to eq(:ultimate)
+        end
       end
 
       context 'when user cannot read requirements' do
@@ -152,14 +158,14 @@ RSpec.describe Sidebars::Projects::Menus::IssuesMenu do
     let(:context) { Sidebars::Projects::Context.new(current_user: user, container: project, jira_issues_integration: jira_issues_integration) }
     let(:jira_issues_integration) { false }
 
-    subject { described_class.new(context) }
+    subject(:menu) { described_class.new(context) }
 
     context 'when issue tracker is not Jira' do
       it 'does not include Jira issues menu items' do
         create(:custom_issue_tracker_integration, active: true, project: project, project_url: 'http://test.com')
 
-        expect(subject.show_jira_menu_items?).to be(false)
-        expect(subject.renderable_items.any? { |e| e.item_id == :jira_issue_list }).to be(false)
+        expect(menu.show_jira_menu_items?).to be(false)
+        expect(menu.renderable_items.any? { |e| e.item_id == :jira_issue_list }).to be(false)
       end
     end
 
@@ -168,8 +174,8 @@ RSpec.describe Sidebars::Projects::Menus::IssuesMenu do
 
       context 'when issues integration is disabled' do
         it 'does not include Jira issues menu items' do
-          expect(subject.show_jira_menu_items?).to be(false)
-          expect(subject.renderable_items.any? { |e| e.item_id == :jira_issue_list }).to be(false)
+          expect(menu.show_jira_menu_items?).to be(false)
+          expect(menu.renderable_items.any? { |e| e.item_id == :jira_issue_list }).to be(false)
         end
       end
 
@@ -177,9 +183,16 @@ RSpec.describe Sidebars::Projects::Menus::IssuesMenu do
         let(:jira_issues_integration) { true }
 
         it 'includes Jira issues menu items' do
-          expect(subject.show_jira_menu_items?).to be(true)
-          expect(subject.renderable_items.any? { |e| e.item_id == :jira_issue_list }).to be(true)
-          expect(subject.renderable_items.any? { |e| e.item_id == :jira_external_link }).to be(true)
+          expect(menu.show_jira_menu_items?).to be(true)
+          expect(menu.renderable_items.any? { |e| e.item_id == :jira_issue_list }).to be(true)
+          expect(menu.renderable_items.any? { |e| e.item_id == :jira_external_link }).to be(true)
+        end
+
+        it 'carries Feature Library metadata on the Jira issue list item', :aggregate_failures do
+          serialized = menu.renderable_items.find { |e| e.item_id == :jira_issue_list }.serialize_for_super_sidebar
+
+          expect(serialized[:description]).to eq(_('Manage Jira issues'))
+          expect(serialized[:library_icon]).to eq('work-items')
         end
       end
     end
@@ -190,7 +203,7 @@ RSpec.describe Sidebars::Projects::Menus::IssuesMenu do
     let(:context) { Sidebars::Projects::Context.new(current_user: user, container: project) }
     let(:zentao_integration) { create(:zentao_integration, project: project) }
 
-    subject { described_class.new(context) }
+    subject(:menu) { described_class.new(context) }
 
     context 'when Zentao integration is enabled' do
       before do
@@ -204,8 +217,8 @@ RSpec.describe Sidebars::Projects::Menus::IssuesMenu do
         end
 
         it 'includes Zentao issues menu items' do
-          expect(subject.show_zentao_menu_items?).to be(true)
-          expect(subject.renderable_items.any? { |e| e.item_id == :zentao_issue_list }).to be(true)
+          expect(menu.show_zentao_menu_items?).to be(true)
+          expect(menu.renderable_items.any? { |e| e.item_id == :zentao_issue_list }).to be(true)
         end
       end
 
@@ -215,8 +228,8 @@ RSpec.describe Sidebars::Projects::Menus::IssuesMenu do
         end
 
         it 'includes Zentao issues menu items' do
-          expect(subject.show_zentao_menu_items?).to be(true)
-          expect(subject.renderable_items.any? { |e| e.item_id == :zentao_issue_list }).to be(true)
+          expect(menu.show_zentao_menu_items?).to be(true)
+          expect(menu.renderable_items.any? { |e| e.item_id == :zentao_issue_list }).to be(true)
         end
       end
     end
@@ -232,8 +245,8 @@ RSpec.describe Sidebars::Projects::Menus::IssuesMenu do
         end
 
         it 'does not include Zentao issues menu items' do
-          expect(subject.show_zentao_menu_items?).to be(false)
-          expect(subject.renderable_items.any? { |e| e.item_id == :zentao_issue_list }).to be(false)
+          expect(menu.show_zentao_menu_items?).to be(false)
+          expect(menu.renderable_items.any? { |e| e.item_id == :zentao_issue_list }).to be(false)
         end
       end
     end

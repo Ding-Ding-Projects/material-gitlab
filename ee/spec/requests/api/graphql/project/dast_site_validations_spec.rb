@@ -85,6 +85,9 @@ RSpec.describe 'Query.project(fullPath).dastSiteValidations', feature_category: 
     end
 
     it 'avoids N+1 queries', :aggregate_failures do
+      # Warm up so one-off queries do not inflate the control and mask an N+1
+      post_graphql(query, current_user: current_user)
+
       control = ActiveRecord::QueryRecorder.new do
         post_graphql(query, current_user: current_user)
       end
@@ -95,9 +98,57 @@ RSpec.describe 'Query.project(fullPath).dastSiteValidations', feature_category: 
         create(:dast_site_validation, dast_site_token: dast_site_token)
       end
 
-      # + 1 https://gitlab.com/gitlab-org/gitlab/-/merge_requests/181669
-      expect { subject }.not_to exceed_query_limit(control).with_threshold(1)
+      expect { subject }.not_to exceed_query_limit(control)
       expect(graphql_data_at(:project, :dast_site_validations, :nodes).size).to eq(9)
+    end
+  end
+
+  context 'when authenticated with a granular personal access token' do
+    let(:user) { current_user }
+    let(:boundary_object) { project }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    before_all do
+      project.add_developer(current_user)
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_project, :read_on_demand_dast_scan]
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+      let(:parent_data_path) { %i[project] }
+      let(:field_data_path) { %i[project dast_site_validations] }
+    end
+
+    context 'with read_project and read_on_demand_dast_scan' do
+      let(:pat) do
+        create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project),
+          permissions: [:read_project, :read_on_demand_dast_scan].map do |permission|
+            ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+          end)
+      end
+
+      it 'returns the dast_site_validations of the project', :aggregate_failures do
+        request
+
+        expect_graphql_errors_to_be_empty
+        expect(graphql_data_at(:project, :dast_site_validations, :nodes, :id)).to match_array(
+          [dast_site_validation1, dast_site_validation2, dast_site_validation3, dast_site_validation4]
+            .map { |validation| global_id_of(validation).to_s }
+        )
+      end
+
+      it 'avoids N+1 queries' do
+        pat
+
+        # Warm up so one-off queries do not inflate the control and mask an N+1
+        post_graphql(query, token: { personal_access_token: pat })
+
+        control = ActiveRecord::QueryRecorder.new { request }
+
+        create(:dast_site_validation, dast_site_token: create(:dast_site_token, project: project))
+
+        expect { post_graphql(query, token: { personal_access_token: pat }) }.not_to exceed_query_limit(control)
+      end
     end
   end
 

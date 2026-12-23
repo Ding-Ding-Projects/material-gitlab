@@ -11,7 +11,7 @@ RSpec.describe Gitlab::CodeOwners::File, feature_category: :source_code_manageme
   let(:blob) { fake_blob(path: 'CODEOWNERS', data: file_content) }
 
   let(:file_content) do
-    File.read(Rails.root.join('ee', 'spec', 'fixtures', 'codeowners_example'))
+    File.read(Rails.root.join('ee/spec/fixtures/codeowners_example'))
   end
 
   subject(:file) { described_class.new(blob) }
@@ -62,7 +62,7 @@ RSpec.describe Gitlab::CodeOwners::File, feature_category: :source_code_manageme
         ]
 
         expect(file.parsed_data["codeowners"].keys)
-          .to contain_exactly(*expected_patterns)
+          .to match_array(expected_patterns)
       end
 
       it 'allows usernames and emails' do
@@ -114,14 +114,14 @@ RSpec.describe Gitlab::CodeOwners::File, feature_category: :source_code_manageme
 
         with_them do
           it "assigns the correct paths to each section" do
-            expect(file.parsed_data[section].keys).to contain_exactly(*patterns)
+            expect(file.parsed_data[section].keys).to match_array(patterns)
             expect(file.parsed_data[section].values.detect { |entry| entry.section != section }).to be_nil
           end
 
           it "assigns the correct owners for each entry" do
             extracted_owners = file.parsed_data[section].values.collect(&:owner_line).uniq
 
-            expect(extracted_owners).to contain_exactly(*owners)
+            expect(extracted_owners).to match_array(owners)
           end
         end
       end
@@ -157,7 +157,7 @@ RSpec.describe Gitlab::CodeOwners::File, feature_category: :source_code_manageme
 
       context "when CODEOWNERS file contains multiple sections" do
         let(:file_content) do
-          File.read(Rails.root.join("ee", "spec", "fixtures", "sectional_codeowners_example"))
+          File.read(Rails.root.join("ee/spec/fixtures/sectional_codeowners_example"))
         end
 
         it_behaves_like "creates expected parsed sectional results"
@@ -165,7 +165,7 @@ RSpec.describe Gitlab::CodeOwners::File, feature_category: :source_code_manageme
 
       context "when CODEOWNERS file contains multiple sections with mixed-case names" do
         let(:file_content) do
-          File.read(Rails.root.join("ee", "spec", "fixtures", "mixed_case_sectional_codeowners_example"))
+          File.read(Rails.root.join("ee/spec/fixtures/mixed_case_sectional_codeowners_example"))
         end
 
         it_behaves_like "creates expected parsed sectional results"
@@ -250,7 +250,7 @@ RSpec.describe Gitlab::CodeOwners::File, feature_category: :source_code_manageme
   describe "#path" do
     context "when the blob exists" do
       it "returns the path to the file" do
-        expect(subject.path).to eq(blob.path)
+        expect(file.path).to eq(blob.path)
       end
     end
 
@@ -258,7 +258,7 @@ RSpec.describe Gitlab::CodeOwners::File, feature_category: :source_code_manageme
       let(:blob) { nil }
 
       it "returns nil" do
-        expect(subject.path).to be_nil
+        expect(file.path).to be_nil
       end
     end
   end
@@ -427,7 +427,7 @@ RSpec.describe Gitlab::CodeOwners::File, feature_category: :source_code_manageme
           expect(entry.owner_line).to eq('@space-owner')
         end
 
-        context 'paths with whitespaces and username lookalikes' do
+        context 'with paths containing whitespaces and username lookalikes' do
           let(:file_content) do
             'a/weird\ path\ with/\ @username\ /\ and-email@lookalikes.com\ / @user-1 email@gitlab.org @user-2'
           end
@@ -440,7 +440,7 @@ RSpec.describe Gitlab::CodeOwners::File, feature_category: :source_code_manageme
           end
         end
 
-        context 'a glob on the root directory' do
+        context 'with a glob on the root directory' do
           let(:file_content) do
             '/* @user-1 @user-2'
           end
@@ -457,7 +457,7 @@ RSpec.describe Gitlab::CodeOwners::File, feature_category: :source_code_manageme
             expect(entry).to be_nil
           end
 
-          context 'partial matches' do
+          context 'with partial matches' do
             let(:file_content) do
               'foo/* @user-1 @user-2'
             end
@@ -472,6 +472,18 @@ RSpec.describe Gitlab::CodeOwners::File, feature_category: :source_code_manageme
               expect(file.entries_for_path('baz/foo/bar').first.owner_line).to include('user-1', 'user-2')
               expect(file.entries_for_path('/foo/bar').first.owner_line).to include('user-1', 'user-2')
             end
+          end
+        end
+
+        context 'with a directory path without a trailing slash' do
+          let(:file_content) do
+            '/docs/api @api-owner'
+          end
+
+          # Unlike .gitignore, the pattern does not match files inside the directory.
+          it 'matches only a file at that exact path', :aggregate_failures do
+            expect(file.entries_for_path('docs/api').first.owner_line).to eq('@api-owner')
+            expect(file.entries_for_path('docs/api/index.md')).to be_empty
           end
         end
       end
@@ -570,24 +582,14 @@ RSpec.describe Gitlab::CodeOwners::File, feature_category: :source_code_manageme
 
       context "when CODEOWNERS file contains multiple sections" do
         let(:file_content) do
-          File.read(Rails.root.join("ee", "spec", "fixtures", "sectional_codeowners_example"))
+          File.read(Rails.root.join("ee/spec/fixtures/sectional_codeowners_example"))
         end
 
         it_behaves_like "returns expected matches"
       end
     end
 
-    context 'with optimized pattern matching disabled' do
-      before do
-        stub_feature_flags(optimized_codeowners_pattern_matching: false)
-      end
-
-      it_behaves_like 'entries_for_path behavior'
-    end
-
-    context 'with optimized pattern matching enabled' do
-      it_behaves_like 'entries_for_path behavior'
-    end
+    it_behaves_like 'entries_for_path behavior'
   end
 
   describe '#valid?' do

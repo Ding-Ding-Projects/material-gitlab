@@ -8,10 +8,6 @@ import StatusChecksForm from './status_checks_form.vue';
 export default {
   DRAWER_Z_INDEX,
   name: 'StatusChecksDrawer',
-  i18n: {
-    addStatusCheck: s__('BranchRules|Add status check'),
-    editStatusCheck: s__('BranchRules|Edit status check'),
-  },
   components: {
     GlDrawer,
     StatusChecksForm,
@@ -45,8 +41,8 @@ export default {
     },
     drawerTitle() {
       return this.selectedStatusCheck
-        ? this.$options.i18n.editStatusCheck
-        : this.$options.i18n.addStatusCheck;
+        ? s__('BranchRules|Edit status check')
+        : s__('BranchRules|Add status check');
     },
   },
   methods: {
@@ -69,7 +65,7 @@ export default {
     @close="$emit('close-status-check-drawer')"
   >
     <template #title>
-      <h2 class="gl-my-0 gl-text-size-h2">
+      <h2 class="gl-heading-scale-500 gl-my-0">
         {{ drawerTitle }}
       </h2>
     </template>

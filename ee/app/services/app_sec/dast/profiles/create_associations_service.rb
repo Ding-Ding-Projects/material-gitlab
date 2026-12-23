@@ -7,7 +7,9 @@ module AppSec
         include ::Gitlab::Ci::Pipeline::Chain::Helpers
 
         def execute
-          return ServiceResponse.error(message: _('Insufficient permissions for dast_configuration keyword')) unless allowed?
+          unless allowed?
+            return ServiceResponse.error(message: _('Insufficient permissions for dast_configuration keyword'))
+          end
 
           dast_site_profiles = find_dast_site_profiles
           dast_scanner_profiles = find_dast_scanner_profiles
@@ -24,11 +26,11 @@ module AppSec
         private
 
         def allowed?
-          can?(current_user, :create_on_demand_dast_scan, project)
+          Ability.allowed?(current_user, :create_on_demand_dast_scan, project)
         end
 
         def has_permission?(profile, name)
-          if can?(current_user, :read_on_demand_dast_scan, profile)
+          if Ability.allowed?(current_user, :read_on_demand_dast_scan, profile)
             true
           else
             errors.push(format(_('DAST profile not found: %{name}'), name: name))
@@ -54,7 +56,9 @@ module AppSec
             if (site_profile_name = build.options.dig(:dast_configuration, :site_profile))
               dast_site_profile = dast_site_profiles.find { |dsp| dsp.name == site_profile_name }
 
-              dast_site_profiles_builds.append({ ci_build_id: build.id, dast_site_profile_id: dast_site_profile.id }) if has_permission?(dast_site_profile, site_profile_name)
+              if has_permission?(dast_site_profile, site_profile_name)
+                dast_site_profiles_builds.append({ ci_build_id: build.id, dast_site_profile_id: dast_site_profile.id })
+              end
             end
 
             scanner_profile_name = build.options.dig(:dast_configuration, :scanner_profile)
@@ -62,7 +66,9 @@ module AppSec
 
             dast_scanner_profile = dast_scanner_profiles.find { |dsp| dsp.name == scanner_profile_name }
 
-            dast_scanner_profiles_builds.append({ ci_build_id: build.id, dast_scanner_profile_id: dast_scanner_profile.id }) if has_permission?(dast_scanner_profile, scanner_profile_name)
+            if has_permission?(dast_scanner_profile, scanner_profile_name)
+              dast_scanner_profiles_builds.append({ ci_build_id: build.id, dast_scanner_profile_id: dast_scanner_profile.id })
+            end
           end
 
           [dast_site_profiles_builds, dast_scanner_profiles_builds]
@@ -83,8 +89,13 @@ module AppSec
         end
 
         def insert_builds(dast_site_profiles_builds, dast_scanner_profiles_builds)
-          ::Dast::SiteProfilesBuild.insert_all(dast_site_profiles_builds, unique_by: 'ci_build_id') unless dast_site_profiles_builds.empty?
-          ::Dast::ScannerProfilesBuild.insert_all(dast_scanner_profiles_builds, unique_by: 'ci_build_id') unless dast_scanner_profiles_builds.empty?
+          unless dast_site_profiles_builds.empty?
+            ::Dast::SiteProfilesBuild.insert_all(dast_site_profiles_builds, unique_by: 'ci_build_id')
+          end
+
+          return if dast_scanner_profiles_builds.empty?
+
+          ::Dast::ScannerProfilesBuild.insert_all(dast_scanner_profiles_builds, unique_by: 'ci_build_id')
         end
       end
     end

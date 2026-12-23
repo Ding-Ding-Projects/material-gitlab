@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Groups::Settings::GitlabDuo::ConfigurationController, type: :request, feature_category: :ai_abstraction_layer do
+RSpec.describe Groups::Settings::GitlabDuo::ConfigurationController, feature_category: :ai_abstraction_layer do
   let_it_be(:user) { create(:user) }
   let_it_be(:group) { create(:group) }
 
@@ -29,9 +29,8 @@ RSpec.describe Groups::Settings::GitlabDuo::ConfigurationController, type: :requ
         group.add_owner(user)
       end
 
-      context 'when show_gitlab_duo_settings_menu_item? returns true', :saas do
+      context 'when show_gitlab_duo_settings_menu_item? returns true', :saas, :saas_gitlab_com_subscriptions do
         before do
-          stub_saas_features(gitlab_com_subscriptions: true)
           allow(controller).to receive(:show_gitlab_duo_settings_menu_item?).and_return(true)
         end
 
@@ -40,6 +39,80 @@ RSpec.describe Groups::Settings::GitlabDuo::ConfigurationController, type: :requ
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(response).to render_template(:index)
+        end
+
+        it 'pushes the duo_developer_model_routing feature flag' do
+          get_index
+
+          expect(response.body).to have_pushed_frontend_feature_flags(duoDeveloperModelRouting: true)
+        end
+
+        it 'pushes the duo_auto_mode_classifier feature flag' do
+          get_index
+
+          expect(response.body).to have_pushed_frontend_feature_flags(duoAutoModeClassifier: true)
+        end
+
+        context 'when the duo_auto_mode_classifier feature flag is disabled' do
+          before do
+            stub_feature_flags(duo_auto_mode_classifier: false)
+          end
+
+          it 'pushes duo_auto_mode_classifier as disabled' do
+            get_index
+
+            expect(response.body).to have_pushed_frontend_feature_flags(duoAutoModeClassifier: false)
+          end
+        end
+
+        context 'when the duo_auto_mode_classifier feature flag is enabled only for another user' do
+          before do
+            stub_feature_flags(duo_auto_mode_classifier: create(:user))
+          end
+
+          it 'pushes duo_auto_mode_classifier as disabled' do
+            get_index
+
+            expect(response.body).to have_pushed_frontend_feature_flags(duoAutoModeClassifier: false)
+          end
+        end
+
+        it 'pushes the duo_auto_mode feature flag' do
+          get_index
+
+          expect(response.body).to have_pushed_frontend_feature_flags(duoAutoMode: true)
+        end
+
+        context 'when the duo_auto_mode feature flag is disabled' do
+          before do
+            stub_feature_flags(duo_auto_mode: false)
+          end
+
+          it 'pushes duo_auto_mode as disabled' do
+            get_index
+
+            expect(response.body).to have_pushed_frontend_feature_flags(duoAutoMode: false)
+          end
+        end
+
+        it 'pushes the ai_catalog_flow_variables feature flag when enabled for the group' do
+          stub_feature_flags(ai_catalog_flow_variables: group)
+
+          get_index
+
+          expect(response.body).to have_pushed_frontend_feature_flags(aiCatalogFlowVariables: true)
+        end
+
+        context 'when the ai_catalog_flow_variables feature flag is enabled only for another group' do
+          before do
+            stub_feature_flags(ai_catalog_flow_variables: create(:group))
+          end
+
+          it 'pushes ai_catalog_flow_variables as disabled for this group' do
+            get_index
+
+            expect(response.body).to have_pushed_frontend_feature_flags(aiCatalogFlowVariables: false)
+          end
         end
       end
 
@@ -77,11 +150,7 @@ RSpec.describe Groups::Settings::GitlabDuo::ConfigurationController, type: :requ
       it_behaves_like 'renders not found error'
     end
 
-    context 'when user is not a member of the group', :saas do
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
-
+    context 'when user is not a member of the group', :saas, :saas_gitlab_com_subscriptions do
       it_behaves_like 'renders not found error'
     end
   end

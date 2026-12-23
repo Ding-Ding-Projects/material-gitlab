@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Use the merge request homepage to find your work, and work you need to review.
 title: Merge request homepage
 ---
@@ -46,13 +46,11 @@ The **Role** view sorts your merge requests by your role in the merge request.
 - Merge request homepage [introduced](https://gitlab.com/groups/gitlab-org/-/work_items/13448) in GitLab 17.9 [with a feature flag](../../../administration/feature_flags/_index.md) named `merge_request_dashboard`. Disabled by default.
 - Feature flag `merge_request_dashboard` [enabled](https://gitlab.com/gitlab-org/gitlab/-/issues/480854) on GitLab.com in GitLab 17.9.
 - Feature flag `mr_dashboard_list_type_toggle` [enabled](https://gitlab.com/gitlab-org/gitlab/-/issues/535244) for GitLab.com in GitLab 18.1.
-- Feature flag `merge_request_dashboard` [enabled by default](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/194999) in GitLab 18.2.
+- Feature flag `mr_dashboard_list_type_toggle` [removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/546383) in GitLab 18.1.
+- Feature flag `merge_request_dashboard` [enabled by default](https://gitlab.com/gitlab-org/gitlab/-/work_items/480854) in GitLab 18.2.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/553223) in GitLab 18.5. Feature flag `merge_request_dashboard` removed.
 
 {{< /history >}}
-
-> [!flag]
-> The availability of this feature is controlled by a feature flag.
-> For more information, see the history.
 
 GitLab shows the total number of **Active** merge requests in the upper-right corner on all pages.
 For example, this user has:
@@ -84,7 +82,7 @@ into three tabs:
 ![The 'Returned to you' section of the Active tab, showing a table with information about three merge requests.](img/homepage_rows_v17_9.png)
 
 - **Status**: The current status of the merge request.
-- **Title**: Important metadata about the issue, including:
+- **Title**: Important metadata about the merge request, including:
   - The merge request title.
   - The assignee's avatar.
   - The number of files and lines added and removed (`+` / `-`).

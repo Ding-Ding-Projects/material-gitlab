@@ -117,6 +117,18 @@ RSpec.describe ApprovalRules::UpdateService, feature_category: :code_review_work
           expect(rule.groups).to contain_exactly(new_group)
         end
       end
+
+      context 'when an inaccessible group is permitted and passed in again' do
+        it 'keeps the group without adding it twice' do
+          result = described_class.new(approval_rule, user, {
+            permit_inaccessible_groups: true,
+            group_ids: [private_inaccessible_group.id, new_group.id]
+          }).execute
+
+          expect(result[:status]).to eq(:success)
+          expect(result[:rule].groups).to contain_exactly(private_inaccessible_group, new_group)
+        end
+      end
     end
 
     context 'when validation fails' do
@@ -184,10 +196,88 @@ RSpec.describe ApprovalRules::UpdateService, feature_category: :code_review_work
 
     it_behaves_like "invokes compliance standards adherence workers"
 
+    context 'when a concurrent update inserts a group after the groups association was loaded' do
+      let_it_be(:group) { create(:group, :private, guests: user) }
+
+      before do
+        approval_rule.groups.load
+        ApprovalRules::ApprovalProjectRulesGroup.create!(approval_project_rule: approval_rule, group: group)
+      end
+
+      it 'keeps the existing group instead of raising a duplicate key error' do
+        result = described_class.new(approval_rule, user, group_ids: [group.id]).execute
+
+        expect(result[:status]).to eq(:success)
+        expect(approval_rule.reload.groups).to contain_exactly(group)
+      end
+
+      it 'retries only once when the update keeps failing' do
+        allow(approval_rule).to receive(:update).and_raise(ActiveRecord::RecordNotUnique)
+
+        expect { described_class.new(approval_rule, user, group_ids: [group.id]).execute }
+          .to raise_error(ActiveRecord::RecordNotUnique)
+        expect(approval_rule).to have_received(:update).twice
+      end
+
+      it 'raises the original error when the rule itself was deleted concurrently' do
+        allow(approval_rule).to receive(:update) do
+          approval_rule.class.where(id: approval_rule.id).delete_all
+          raise ActiveRecord::InvalidForeignKey
+        end
+
+        expect { described_class.new(approval_rule, user, group_ids: [group.id]).execute }
+          .to raise_error(ActiveRecord::InvalidForeignKey)
+        expect(approval_rule).to have_received(:update).once
+      end
+    end
+
+    context 'when params go stale between resolving them and the update' do
+      let_it_be(:group) { create(:group, :private, guests: user) }
+
+      def stub_concurrent_write_before_first_update
+        written = false
+
+        allow(approval_rule).to receive(:update).and_wrap_original do |original, params|
+          unless written
+            written = true
+            yield
+          end
+
+          original.call(params)
+        end
+      end
+
+      it 'keeps a hidden group added concurrently' do
+        hidden_group = create(:group, :private)
+        approval_rule.groups.load
+        stub_concurrent_write_before_first_update do
+          [group, hidden_group].each do |added_group|
+            ApprovalRules::ApprovalProjectRulesGroup.create!(approval_project_rule: approval_rule, group: added_group)
+          end
+        end
+
+        result = described_class.new(approval_rule, user, group_ids: [group.id]).execute
+
+        expect(result[:status]).to eq(:success)
+        expect(approval_rule.reload.groups).to contain_exactly(group, hidden_group)
+      end
+
+      it 'drops a group deleted concurrently and keeps the rest' do
+        deleted_group = create(:group, :private, guests: user)
+        stub_concurrent_write_before_first_update { Group.id_in(deleted_group.id).delete_all }
+
+        result = described_class.new(approval_rule, user, group_ids: [group.id, deleted_group.id]).execute
+
+        expect(result[:status]).to eq(:success)
+        expect(approval_rule.reload.groups).to contain_exactly(group)
+        expect(approval_rule).to have_received(:update).twice
+      end
+    end
+
     context 'when protected_branch_ids param is present' do
       let(:protected_branch) { create(:protected_branch, project: target) }
 
-      subject do
+      subject(:result) do
         described_class.new(
           approval_rule,
           user,
@@ -201,8 +291,40 @@ RSpec.describe ApprovalRules::UpdateService, feature_category: :code_review_work
         end
 
         it 'associates the approval rule to the protected branch' do
-          expect(subject[:status]).to eq(:success)
-          expect(subject[:rule].protected_branches).to eq([protected_branch])
+          expect(result[:status]).to eq(:success)
+          expect(result[:rule].protected_branches).to eq([protected_branch])
+        end
+
+        context 'when the protected branch is deleted after it was loaded' do
+          let(:other_branch) { create(:protected_branch, project: target) }
+
+          before do
+            deleted = false
+
+            allow(approval_rule).to receive(:update).and_wrap_original do |original, params|
+              unless deleted
+                deleted = true
+                params[:protected_branches].to_a
+                protected_branch.delete
+              end
+
+              original.call(params)
+            end
+          end
+
+          it 'raises instead of widening the rule to all branches when it was the only branch' do
+            expect { result }.to raise_error(ActiveRecord::InvalidForeignKey)
+            expect(approval_rule).to have_received(:update).once
+          end
+
+          it 'skips the deleted branch and keeps the others' do
+            response = described_class.new(
+              approval_rule, user, protected_branch_ids: [protected_branch.id, other_branch.id]
+            ).execute
+
+            expect(response[:status]).to eq(:success)
+            expect(response[:rule].protected_branches).to contain_exactly(other_branch)
+          end
         end
 
         context 'but user cannot administer project' do
@@ -212,8 +334,8 @@ RSpec.describe ApprovalRules::UpdateService, feature_category: :code_review_work
           end
 
           it 'does not associate the approval rule to the protected branch' do
-            expect(subject[:status]).to eq(:success)
-            expect(subject[:rule].protected_branches).to be_empty
+            expect(result[:status]).to eq(:success)
+            expect(result[:rule].protected_branches).to be_empty
           end
         end
 
@@ -222,16 +344,16 @@ RSpec.describe ApprovalRules::UpdateService, feature_category: :code_review_work
           let_it_be(:protected_branch, freeze: false) { create(:protected_branch, project: another_project) }
 
           it 'does not associate the approval rule to the protected branch' do
-            expect(subject[:status]).to eq(:success)
-            expect(subject[:rule].protected_branches).to be_empty
+            expect(result[:status]).to eq(:success)
+            expect(result[:rule].protected_branches).to be_empty
           end
         end
       end
 
       context 'and multiple approval rules is disabled' do
         it 'does not associate the approval rule to the protected branch' do
-          expect(subject[:status]).to eq(:success)
-          expect(subject[:rule].protected_branches).to be_empty
+          expect(result[:status]).to eq(:success)
+          expect(result[:rule].protected_branches).to be_empty
         end
       end
     end
@@ -274,6 +396,7 @@ RSpec.describe ApprovalRules::UpdateService, feature_category: :code_review_work
 
           it_behaves_like 'sends correct event type in audit event stream' do
             let_it_be(:event_type) { 'update_approval_rules' }
+
             subject { described_class.new(approval_rule, user, approvals_required: 1).execute }
           end
 
@@ -299,6 +422,16 @@ RSpec.describe ApprovalRules::UpdateService, feature_category: :code_review_work
             expect(AuditEventReader.last.details[:custom_message]).to eq(
               "Removed Group Justice League from approval group on Gotham rule"
             )
+          end
+
+          it 'audits a group removal once when a stale group association forces a retry' do
+            approval_rule.groups.load
+            ApprovalRules::ApprovalProjectRulesGroup.create!(approval_project_rule: approval_rule, group: new_group)
+
+            described_class.new(approval_rule, user, group_ids: [new_group.id]).execute
+
+            messages = AuditEventReader.all.map { |event| event.details[:custom_message] }
+            expect(messages.count("Removed Group Justice League from approval group on Gotham rule")).to eq(1)
           end
 
           it 'audits the user addition to approval group' do
@@ -506,6 +639,19 @@ RSpec.describe ApprovalRules::UpdateService, feature_category: :code_review_work
 
     it_behaves_like "editable"
     it_behaves_like "invokes compliance standards adherence workers"
+
+    context 'when the rule is saved' do
+      let(:merge_request) { target }
+
+      it 'invalidates the approval check cache, then triggers the merge request subscriptions' do
+        expect(MergeRequests::Mergeability::CheckApprovedService)
+          .to receive(:new).with(merge_request: merge_request, params: {}).ordered.and_call_original
+        expect(GraphqlTriggers).to receive(:merge_request_approval_state_updated).with(merge_request).ordered
+        expect(GraphqlTriggers).to receive(:merge_request_merge_status_updated).with(merge_request).ordered
+
+        described_class.new(approval_rule, user, approvals_required: 1).execute
+      end
+    end
   end
 
   describe 'cross-organization group isolation' do

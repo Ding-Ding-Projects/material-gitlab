@@ -8,7 +8,7 @@ module Mutations
           graphql_name 'DeleteContainerProtectionRepositoryRule'
           description 'Deletes a container repository protection rule.'
 
-          authorize :admin_container_image
+          authorize :delete_container_repository_protection_rule
           authorize_granular_token permissions: :delete_container_repository_protection_rule,
             boundary_argument: :id, boundary: :project, boundary_type: :project
 

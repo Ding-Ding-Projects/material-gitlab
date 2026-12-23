@@ -1,5 +1,4 @@
 
-
 ## Replicate Cool Widgets - Blob
 
 This issue is for implementing Geo replication and verification of Cool Widgets.
@@ -14,6 +13,7 @@ There are three main sections below. It is a good idea to structure your merge r
 1. Release Geo support of Cool Widgets
 
 You can look into the following examples of MRs for implementing replication/verification for a new blob type:
+
 - [Add db changes](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/60935) and [add verification for MR diffs using SSF](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/63309)
 - [Verify Terraform state versions](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/58800)
 - [Verify LFS objects](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/63981)
@@ -51,6 +51,7 @@ The `geo:blob_replicator` Rails generator automates the creation of all boilerpl
   ```
 
   **Options:**
+
   | Option | Description |
   |---|---|
   | `NAME` | Snake_case replicable name, passed as the positional argument (e.g. `cool_widget`) |
@@ -61,8 +62,8 @@ The `geo:blob_replicator` Rails generator automates the creation of all boilerpl
   | `--model-class` | Ruby model class name (required unless `--upload-partition`; then defaults to the CamelCase of `NAME`) |
   | `--parent-factory` | Parent model factory in upload-partition mode (defaults to `NAME` minus `_upload`) |
   | `--pretend` | Preview without writing |
-  | `--skip-post-generate` | Skip the post-generation rake tasks and RuboCop autocorrect |
-  | `--only-post-generate` | Post-rebase: skip new-file creation, but re-apply the (idempotent) framework patches and re-run the derived-doc regeneration rake tasks (and RuboCop autocorrect) |
+  | `--skip-post-generate` | Skip the post-generation Rake tasks and RuboCop autocorrect |
+  | `--only-post-generate` | Post-rebase: skip new-file creation, but re-apply the (idempotent) framework patches and re-run the derived-doc regeneration Rake tasks (and RuboCop autocorrect) |
 
   After writing the files and applying the patches, the generator regenerates the derived docs/metrics (gettext, SSF metrics, DB dictionary, GraphQL and OpenAPI docs) and runs `rubocop --autocorrect` over the generated and patched Ruby.
 
@@ -90,7 +91,6 @@ The generator handles most of the boilerplate, but some steps still require manu
   - Include `::Geo::ReplicableModel` in the `CoolWidget` class, and specify the Replicator class `with_replicator Geo::CoolWidgetReplicator`.
   - Include the `::Geo::VerifiableModel` concern.
   - Delegate verification related methods to the `cool_widget_state` model.
-  - For verification, override some scopes to use the `cool_widget_states` table instead of the model table.
   - Implement the `verification_state_object` method to return the object that holds the verification details.
   - Implement `selective_sync_scope` (see below).
   - Override some methods to use the `cool_widget_states` table in verification-related queries.
@@ -112,11 +112,6 @@ The generator handles most of the boilerplate, but some steps still require manu
     mount_uploader :file, CoolWidgetUploader
 
     has_one :cool_widget_state, autosave: false, inverse_of: :cool_widget, class_name: 'Geo::CoolWidgetState'
-
-    scope :with_verification_state, ->(state) {
-      joins(:cool_widget_state)
-        .where(cool_widget_states: { verification_state: verification_state_value(state) })
-    }
 
     # Add this scope if your replicable belongs to a project
     scope :project_id_in, ->(ids) { where(project_id: ids) }
@@ -212,8 +207,7 @@ The generator handles most of the boilerplate, but some steps still require manu
 
 - [ ] Run: `tooling/bin/gettext_extractor locale/gitlab.pot`
 - [ ] Run: `bundle exec rake gitlab:geo:dev:ssf_metrics`
-- [ ] Run: `bundle exec rake gitlab:graphql:compile_docs`
-- [ ] Run: `bundle exec rake gitlab:graphql:generate_all_introspection_schemas`
+- [ ] Run: `bundle exec rake gitlab:graphql:update_all`
 - [ ] Run: `bundle exec rake gitlab:openapi:v3:generate`
 
 #### Step 5. Handle batch destroy
@@ -267,7 +261,7 @@ When requesting review from database reviewers:
   - [ ] Add a step to `Ping the Geo PM and EM to coordinate testing`. For example, you might add steps to generate Cool Widgets, and then a Geo engineer may take it from there.
 - [ ] In the generated feature flag YAML file, set `default_enabled: true`
 - [ ] In `ee/app/graphql/types/geo/geo_node_type.rb`, remove the `experiment` option for the released type.
-- [ ] Run `bundle exec rake gitlab:graphql:compile_docs` after the step above to regenerate the GraphQL docs.
+- [ ] Run `bundle exec rake gitlab:graphql:update_all` after the step above to regenerate the GraphQL docs.
 - [ ] Add a row for Cool Widgets to the `Data types` table in [Geo data types support](https://gitlab.com/gitlab-org/gitlab/blob/master/doc/administration/geo/replication/datatypes.md#data-types)
 - [ ] Add a row for Cool Widgets to the `Limitations on replication/verification` table in [Geo data types support](https://gitlab.com/gitlab-org/gitlab/blob/master/doc/administration/geo/replication/datatypes.md#limitations-on-replicationverification). If the row already exists, then update it to show that Replication and Verification is released in the current version.
 - [ ] Add the `cool_widget` model name to the list of allowed models in the [Data Management API documentation](https://gitlab.com/gitlab-org/gitlab/-/blob/master/doc/api/admin/data_management.md#retrieve-model-information)

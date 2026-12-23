@@ -31,12 +31,12 @@ RSpec.describe 'Topic show page', :with_current_organization, feature_category: 
       visit topic_explore_projects_path(topic_name: topic.name)
 
       expect(page).to have_content(topic.title)
-      expect(page).not_to have_content(topic.name)
-      expect(page).to have_selector('.gl-avatar.gl-avatar-s48')
-      expect(find('.md')).to have_selector('p > strong')
-      expect(find('.md')).to have_selector('p > a[rel]')
-      expect(find('.md')).to have_selector('p > gl-emoji')
-      expect(find('.md')).to have_selector('p > code')
+      expect(page).to have_no_content(topic.name)
+      expect(page).to have_css('.gl-avatar.gl-avatar-s48')
+      expect(find('.md')).to have_css('p > strong')
+      expect(find('.md')).to have_css('p > a[rel]')
+      expect(find('.md')).to have_css('p > gl-emoji')
+      expect(find('.md')).to have_css('p > code')
     end
 
     context 'with associated projects' do

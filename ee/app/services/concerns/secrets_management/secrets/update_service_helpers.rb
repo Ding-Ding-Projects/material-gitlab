@@ -3,18 +3,16 @@
 module SecretsManagement
   module Secrets
     module UpdateServiceHelpers
+      include ValueSizeHelpers
+
       def execute_secret_update(secret:, custom_metadata:, value:, metadata_cas:)
-        return secrets_manager_inactive_response unless secrets_manager&.active?
+        return secrets_manager_inactive_response unless secrets_manager&.usable_after_refresh?
 
         update_secret(secret, value, custom_metadata, metadata_cas)
       end
 
       def update_secret(secret, value, custom_metadata, metadata_cas)
         return error_response(secret) unless secret.valid_for_update?
-
-        # Refresh policies BEFORE updating metadata (for group secrets)
-        # or AFTER (for project secrets) - handled by subclass
-        refresh_policies_before_update(secret) if respond_to?(:refresh_policies_before_update, true)
 
         update_started_at = Time.current.utc.iso8601
         secret.update_started_at = update_started_at
@@ -47,7 +45,7 @@ module SecretsManagement
           )
         end
 
-        # Refresh policies AFTER updating metadata (for project secrets)
+        # Must run after the user client writes so a denied update leaves CI policies untouched
         refresh_policies_after_update(secret) if respond_to?(:refresh_policies_after_update, true)
 
         secret.metadata_version = metadata_cas ? metadata_cas + 1 : nil
@@ -97,7 +95,8 @@ module SecretsManagement
           description: secret.description,
           update_started_at: update_started_at,
           update_completed_at: update_completed_at,
-          create_completed_at: secret.create_completed_at
+          create_completed_at: secret.create_completed_at,
+          migrated_from_variable_id: secret.migrated_from_variable_id
         }.merge(custom_metadata).compact
       end
 

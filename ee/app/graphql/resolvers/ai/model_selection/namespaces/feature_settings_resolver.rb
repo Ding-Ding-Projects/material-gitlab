@@ -7,7 +7,9 @@ module Resolvers
         class FeatureSettingsResolver < BaseResolver
           include Gitlab::Graphql::Authorize::AuthorizeResource
 
-          authorize :admin_group_model_selection
+          authorize :read_model_selection
+          authorize_granular_token permissions: :read_model_selection,
+            boundary_argument: :group_id, boundary_type: :group
 
           type ::Types::Ai::ModelSelection::Namespaces::FeatureSettingType.connection_type, null: false
 

@@ -35,6 +35,8 @@ RSpec.shared_examples 'a blob replicator with a read-only replicable model' do
 
   it_behaves_like 'a verifiable replicator'
 
+  it_behaves_like 'a blob replicator that records its blob location'
+
   # -- Tests from 'a replicable model' adapted for read-only models --
 
   describe '#replicator' do
@@ -190,8 +192,8 @@ RSpec.shared_examples 'a blob replicator with a read-only replicable model' do
         )
       end
 
-      it 'calls #after_verifiable_update' do
-        expect(replicator).to receive(:after_verifiable_update)
+      it 'calls #after_verifiable_update for a created record' do
+        expect(replicator).to receive(:after_verifiable_update).with(created: true)
 
         replicator.geo_handle_after_create
       end
@@ -306,6 +308,8 @@ RSpec.shared_examples 'a blob replicator with a read-only replicable model' do
     before do
       stub_current_geo_node(secondary)
     end
+
+    it_behaves_like 'a blob replicator that removes its blob using the stored location'
 
     context 'when model_record was deleted from the DB and the replicator only has its ID' do
       before do

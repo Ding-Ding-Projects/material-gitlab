@@ -1,7 +1,7 @@
 ---
-stage: Create
+stage: GitLab Dedicated
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Group and project migration by direct transfer API
 description: "Start and view group and project migrations with the REST API."
 ---
@@ -22,7 +22,7 @@ Prerequisites:
 ## Start a group or project migration
 
 Starts a new group or project migration.
-To migrate a project, specify `entities[project_entity]`.
+To migrate a project, set `entities[source_type]` to `project_entity`.
 
 ```plaintext
 POST /bulk_imports
@@ -414,10 +414,14 @@ curl --request GET \
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/438281) in GitLab 17.1.
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/work_items/630670) in GitLab 19.6 to leave migrations that already ended unchanged.
 
 {{< /history >}}
 
-Cancels a direct transfer migration.
+Cancels a direct transfer or offline transfer migration.
+
+If the migration has already finished, failed, timed out, or was canceled, its status doesn't change
+and the response shows its current status. Any of its entities that are still running are canceled.
 
 ```plaintext
 POST /bulk_imports/:id/cancel
@@ -442,10 +446,10 @@ curl --request POST \
 
 Possible response status codes:
 
-| Status | Description                     |
-|--------|---------------------------------|
-| 200    | Migration successfully canceled |
-| 401    | Unauthorized                    |
-| 403    | Forbidden                       |
-| 404    | Migration not found             |
-| 503    | Service unavailable             |
+| Status | Description                                                 |
+|--------|-------------------------------------------------------------|
+| 200    | Migration canceled, or already ended and returned unchanged |
+| 401    | Unauthorized                                                |
+| 403    | Forbidden                                                   |
+| 404    | Migration not found                                         |
+| 503    | Service unavailable                                         |

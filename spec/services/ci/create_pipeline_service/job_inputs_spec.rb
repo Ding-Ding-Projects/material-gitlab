@@ -4,7 +4,7 @@ require 'spec_helper'
 
 module Ci
   RSpec.describe CreatePipelineService, feature_category: :pipeline_composition do
-    let_it_be(:project) { create(:project, :repository) }
+    let_it_be(:project) { create(:project, :small_repo) }
     let_it_be(:user) { project.first_owner }
 
     let(:pipeline) { service.execute(:push).payload }
@@ -56,6 +56,29 @@ module Ci
           default: %w[item1 item2]
         }
       )
+    end
+
+    context 'when inputs are declared out of length order' do
+      let(:config) do
+        <<~YAML
+          rspec:
+            script: echo
+            inputs:
+              environment_name:
+                default: staging
+              a:
+                default: one
+              region_identifier_long:
+                default: us-east-1
+        YAML
+      end
+
+      it 'stores the declared order in the build options' do
+        expect(pipeline).to be_created_successfully
+
+        rspec_job = pipeline.processables.find_by(name: 'rspec')
+        expect(rspec_job.options[:inputs_order]).to eq(%w[environment_name a region_identifier_long])
+      end
     end
 
     context 'with invalid inputs' do

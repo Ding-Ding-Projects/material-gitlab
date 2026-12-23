@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe GoogleApi::AuthorizationsController do
+RSpec.describe GoogleApi::AuthorizationsController, feature_category: :deployment_management do
   describe 'GET|POST #callback' do
     let(:user) { create(:user) }
     let(:token) { 'token' }

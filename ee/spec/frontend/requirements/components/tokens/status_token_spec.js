@@ -57,20 +57,21 @@ describe('StatusToken', () => {
       expect(token.props('config')).toMatchObject(mockStatusToken);
     });
 
-    it.each`
+    describe.each`
       value          | text           | icon
       ${'satisfied'} | ${'Satisfied'} | ${'status-success'}
       ${'failed'}    | ${'Failed'}    | ${'status-failed'}
       ${'missing'}   | ${'Missing'}   | ${'status-waiting'}
-    `(
-      'renders token icon and text representing status "$text" when `value.data` is set to "$value"',
-      ({ value, text, icon }) => {
+    `('when `value.data` is set to "$value"', ({ value, text, icon }) => {
+      beforeEach(() => {
         wrapper = createComponent({ value: { data: value } });
+      });
 
+      it(`renders token icon and text representing status "${text}"`, () => {
         expect(wrapper.findComponent(GlToken).text()).toContain(text);
         expect(wrapper.findComponent(GlIcon).props('name')).toBe(icon);
-      },
-    );
+      });
+    });
 
     it('renders provided statuses as suggestions', () => {
       const suggestions = wrapper.findAllComponents(GlFilteredSearchSuggestion);

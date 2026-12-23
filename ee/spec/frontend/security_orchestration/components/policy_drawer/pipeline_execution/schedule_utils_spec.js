@@ -21,8 +21,10 @@ import {
 } from 'ee/security_orchestration/components/policy_editor/constants';
 
 describe('getBranchInfo', () => {
-  it.each([undefined, null, ''])('returns empty string when branch type is $input', (input) => {
-    expect(getBranchInfo(input)).toContain(PROJECT_DEFAULT_BRANCH.text);
+  describe.each([undefined, null, ''])('when branch type is %s', (input) => {
+    it('returns the default branch text', () => {
+      expect(getBranchInfo(input)).toContain(PROJECT_DEFAULT_BRANCH.text);
+    });
   });
 
   it.each`
@@ -37,8 +39,10 @@ describe('getBranchInfo', () => {
 });
 
 describe('getTimeInfo', () => {
-  it.each([undefined, null, ''])('returns empty string when time is $input', (input) => {
-    expect(getTimeInfo(input)).toBe('');
+  describe.each([undefined, null, ''])('when time is %s', (input) => {
+    it('returns empty string', () => {
+      expect(getTimeInfo(input)).toBe('');
+    });
   });
 
   it.each`
@@ -67,12 +71,14 @@ describe('getTimezoneInfo', () => {
 });
 
 describe('getWeeklyScheduleInfo', () => {
-  it.each`
+  describe.each`
     input           | output
     ${{}}           | ${'weekly'}
     ${{ days: [] }} | ${'weekly'}
-  `('returns weekly text when days are $input', ({ input, output }) => {
-    expect(getWeeklyScheduleInfo(input)).toBe(output);
+  `('when days are $input', ({ input, output }) => {
+    it('returns weekly text', () => {
+      expect(getWeeklyScheduleInfo(input)).toBe(output);
+    });
   });
 
   it.each`
@@ -87,8 +93,10 @@ describe('getWeeklyScheduleInfo', () => {
 });
 
 describe('getMonthlyScheduleInfo', () => {
-  it.each([{}, [], undefined])('returns monthly text when days are $input', (input) => {
-    expect(getMonthlyScheduleInfo(input)).toBe('monthly');
+  describe.each([{}, [], undefined])('when days are %j', (input) => {
+    it('returns monthly text', () => {
+      expect(getMonthlyScheduleInfo(input)).toBe('monthly');
+    });
   });
 
   it.each`
@@ -136,8 +144,10 @@ describe('getScheduleTypeInfo', () => {
 });
 
 describe('getSnoozeInfo', () => {
-  it.each([undefined, null])('returns empty string when snooze info is %s', (snooze) => {
-    expect(getSnoozeInfo({ snooze })).toBe('');
+  describe.each([undefined, null])('when snooze info is %s', (snooze) => {
+    it('returns empty string', () => {
+      expect(getSnoozeInfo({ snooze })).toBe('');
+    });
   });
 
   it.each`

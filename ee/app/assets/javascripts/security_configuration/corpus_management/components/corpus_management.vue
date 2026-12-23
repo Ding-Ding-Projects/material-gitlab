@@ -5,7 +5,6 @@ import EmptyState from 'ee/security_configuration/corpus_management/components/e
 import CorpusTable from 'ee/security_configuration/corpus_management/components/corpus_table.vue';
 import CorpusUpload from 'ee/security_configuration/corpus_management/components/corpus_upload.vue';
 import CorpusUploadButton from 'ee/security_configuration/corpus_management/components/corpus_upload_button.vue';
-import { s__, __ } from '~/locale';
 import getCorpusesQuery from '../graphql/queries/get_corpuses.query.graphql';
 import deleteCorpusMutation from '../graphql/mutations/delete_corpus.mutation.graphql';
 
@@ -21,7 +20,6 @@ export default {
     CorpusUploadButton,
   },
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     states: {
       query: getCorpusesQuery,
       variables() {
@@ -42,6 +40,7 @@ export default {
   inject: ['projectFullPath', 'corpusHelpPath'],
   data() {
     return {
+      states: undefined,
       pagination: {
         firstPageSize: this.$options.pageSize,
         lastPageSize: null,
@@ -49,13 +48,6 @@ export default {
     };
   },
   pageSize: 10,
-  i18n: {
-    header: s__('CorpusManagement|Fuzz testing corpus management'),
-    subHeader: s__(
-      'CorpusManagement|Corpus files are used in coverage-guided fuzz testing as seed inputs to improve testing.',
-    ),
-    learnMore: __('Learn More'),
-  },
   computed: {
     corpuses() {
       return this.states?.project.corpuses.nodes || [];
@@ -150,11 +142,15 @@ export default {
     <div v-else>
       <header>
         <h4 class="gl-my-5">
-          {{ $options.i18n.header }}
+          {{ s__('CorpusManagement|Fuzz testing corpus management') }}
         </h4>
         <p>
-          {{ $options.i18n.subHeader }}
-          <gl-link :href="corpusHelpPath">{{ $options.i18n.learnMore }}</gl-link>
+          {{
+            s__(
+              'CorpusManagement|Corpus files are used in coverage-guided fuzz testing as seed inputs to improve testing.',
+            )
+          }}
+          <gl-link :href="corpusHelpPath">{{ __('Learn More') }}</gl-link>
         </p>
       </header>
 

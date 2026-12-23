@@ -241,7 +241,7 @@ export default {
     },
     dateRangeLabel(daysSelected) {
       if (typeof daysSelected === 'number' && daysSelected > 0) {
-        return n__('Runner|1 day selected', 'Runner|%d days selected', daysSelected);
+        return n__('Runner|%d day selected', 'Runner|%d days selected', daysSelected);
       }
       return '';
     },
@@ -300,7 +300,7 @@ export default {
               :size="16"
               :entity-name="value.name"
             />
-            <gl-link :href="value.webUrl" class="!gl-text-default">
+            <gl-link :href="value.webPath" class="!gl-text-default">
               {{ value.nameWithNamespace }}
             </gl-link>
           </div>

@@ -42,7 +42,7 @@ module Resolvers
         list_id: extract_list_id(id)
       )
 
-      service.execute(board, create_default_lists: false)
+      service.execute(board)
     end
 
     def load_preferences?

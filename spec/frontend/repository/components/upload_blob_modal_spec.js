@@ -1,10 +1,9 @@
 import { shallowMount } from '@vue/test-utils';
 import MockAdapter from 'axios-mock-adapter';
 import { nextTick } from 'vue';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
 import FileIcon from '~/vue_shared/components/file_icon.vue';
-import { createAlert } from '~/alert';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import * as urlUtility from '~/lib/utils/url_utility';
 import UploadBlobModal from '~/repository/components/upload_blob_modal.vue';
 import UploadDropzone from '~/vue_shared/components/upload_dropzone/upload_dropzone.vue';
@@ -12,7 +11,6 @@ import CommitChangesModal from '~/repository/components/commit_changes_modal.vue
 import { logError } from '~/lib/logger';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 
-jest.mock('~/alert');
 jest.mock('~/lib/logger');
 
 const NEW_PATH = '/new-upload';
@@ -28,10 +26,6 @@ const initialProps = {
   canPushCode: true,
   canPushToBranch: true,
   path: NEW_PATH,
-};
-
-const $toast = {
-  show: jest.fn(),
 };
 
 describe('UploadBlobModal', () => {
@@ -54,13 +48,12 @@ describe('UploadBlobModal', () => {
             path: '',
           },
         },
-        $toast,
       },
     });
   };
 
   beforeEach(() => {
-    visitUrlSpy = jest.spyOn(urlUtility, 'visitUrl');
+    visitUrlSpy = jest.spyOn(urlUtility, 'visitUrl').mockImplementation(() => {});
     mock = new MockAdapter(axios);
 
     mock.onPut(REPLACE_PATH).replyOnce(HTTP_STATUS_OK, { filePath: '/replace_file' });
@@ -133,18 +126,26 @@ describe('UploadBlobModal', () => {
       jest.restoreAllMocks();
     });
 
-    it('displays error message when user attempts to drag and drop a directory', async () => {
-      const directoryFile = new File([''], 'test-folder', { type: '' });
-      findUploadDropzone().vm.$emit('change', directoryFile);
-      mockFileReader.onerror({ target: { error: new Error() } });
+    describe('when user attempts to drag and drop a directory', () => {
+      beforeEach(async () => {
+        const directoryFile = new File([''], 'test-folder', { type: '' });
 
-      await nextTick();
+        findUploadDropzone().vm.$emit('change', directoryFile);
 
-      expect(wrapper.text()).toContain(
-        'Directories cannot be uploaded. Please upload a single file instead.',
-      );
-      expect(findUploadDropzone().exists()).toBe(true);
-      expect(wrapper.text()).not.toContain('test-folder');
+        mockFileReader.onerror({ target: { error: new Error() } });
+
+        await nextTick();
+      });
+
+      it('displays error message', () => {
+        expect(wrapper.text()).toContain(
+          'Directories cannot be uploaded. Please upload a single file instead.',
+        );
+
+        expect(findUploadDropzone().exists()).toBe(true);
+
+        expect(wrapper.text()).not.toContain('test-folder');
+      });
     });
 
     it('allows uploading valid files', async () => {
@@ -158,23 +159,34 @@ describe('UploadBlobModal', () => {
       expect(wrapper.text()).toContain('test.txt');
     });
 
-    it('clears error state when valid file is loaded', async () => {
-      wrapper.vm.hasDirectoryUploadError = true;
+    describe('when valid file is loaded', () => {
+      beforeEach(async () => {
+        wrapper.vm.hasDirectoryUploadError = true;
 
-      findUploadDropzone().vm.$emit('change', new File(['content'], 'file.txt'));
-      mockFileReader.onload({ target: { result: 'data:text/plain;base64,' } });
+        findUploadDropzone().vm.$emit('change', new File(['content'], 'file.txt'));
 
-      await nextTick();
+        mockFileReader.onload({ target: { result: 'data:text/plain;base64,' } });
 
-      expect(wrapper.text()).not.toContain('Directories cannot be uploaded');
+        await nextTick();
+      });
+
+      it('clears error state', () => {
+        expect(wrapper.text()).not.toContain('Directories cannot be uploaded');
+      });
     });
 
-    it('clears error state when modal is closed', async () => {
-      wrapper.vm.hasDirectoryUploadError = true;
-      findCommitChangesModal().vm.$emit('close-commit-changes-modal');
-      await nextTick();
+    describe('when modal is closed', () => {
+      beforeEach(async () => {
+        wrapper.vm.hasDirectoryUploadError = true;
 
-      expect(wrapper.text()).not.toContain('Directories cannot be uploaded');
+        findCommitChangesModal().vm.$emit('close-commit-changes-modal');
+
+        await nextTick();
+      });
+
+      it('clears error state', () => {
+        expect(wrapper.text()).not.toContain('Directories cannot be uploaded');
+      });
     });
 
     describe('with tracking', () => {
@@ -212,6 +224,77 @@ describe('UploadBlobModal', () => {
     });
   });
 
+  describe('file size validation', () => {
+    const MAX_FILE_SIZE_MIB = 50;
+
+    let mockFileReader;
+
+    const createFileOfSizeMiB = (sizeMiB, name = 'large.bin') => {
+      const file = new File(['content'], name, { type: 'application/octet-stream' });
+      Object.defineProperty(file, 'size', { value: sizeMiB * 1024 * 1024 });
+
+      return file;
+    };
+
+    beforeEach(() => {
+      gon.max_file_size = MAX_FILE_SIZE_MIB;
+      createComponent();
+
+      mockFileReader = {
+        readAsDataURL: jest.fn(),
+        onload: null,
+        onerror: null,
+      };
+      jest.spyOn(window, 'FileReader').mockImplementation(() => mockFileReader);
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('rejects a file larger than the maximum attachment size', async () => {
+      findUploadDropzone().vm.$emit('change', createFileOfSizeMiB(53));
+
+      await nextTick();
+
+      expect(findCommitChangesModal().props('error')).toBe(
+        'File is too big (53.00MiB). Max filesize: 50MiB.',
+      );
+      expect(findCommitChangesModal().props('valid')).toBe(false);
+      expect(mockFileReader.readAsDataURL).not.toHaveBeenCalled();
+      expect(wrapper.text()).not.toContain('large.bin');
+    });
+
+    it('accepts a file at the maximum attachment size', async () => {
+      findUploadDropzone().vm.$emit('change', createFileOfSizeMiB(50, 'exact.bin'));
+      mockFileReader.onload({ target: { result: 'data:application/octet-stream;base64,' } });
+
+      await nextTick();
+
+      expect(findCommitChangesModal().props('error')).toBeNull();
+      expect(findCommitChangesModal().props('valid')).toBe(true);
+      expect(wrapper.text()).toContain('exact.bin');
+    });
+
+    describe('when gon.max_file_size is unset', () => {
+      beforeEach(async () => {
+        gon.max_file_size = undefined;
+
+        findUploadDropzone().vm.$emit('change', createFileOfSizeMiB(500, 'huge.bin'));
+
+        mockFileReader.onload({ target: { result: 'data:application/octet-stream;base64,' } });
+
+        await nextTick();
+      });
+
+      it('does not enforce a limit', () => {
+        expect(findCommitChangesModal().props('error')).toBeNull();
+
+        expect(wrapper.text()).toContain('huge.bin');
+      });
+    });
+  });
+
   describe('uploadPath prop functionality', () => {
     const CUSTOM_UPLOAD_PATH = '/custom/upload/path';
 
@@ -219,41 +302,128 @@ describe('UploadBlobModal', () => {
       mock.onPost(CUSTOM_UPLOAD_PATH).replyOnce(HTTP_STATUS_OK, { filePath: '/custom_file' });
     });
 
-    it('uses uploadPath prop when provided instead of constructing from route', async () => {
-      createComponent({ uploadPath: CUSTOM_UPLOAD_PATH });
+    describe('when uploadPath is provided', () => {
+      beforeEach(async () => {
+        createComponent({ uploadPath: CUSTOM_UPLOAD_PATH });
 
-      findUploadDropzone().vm.$emit('change', new File(['content'], 'test.txt'));
+        findUploadDropzone().vm.$emit('change', new File(['content'], 'test.txt'));
 
-      await submitForm();
+        await submitForm();
+      });
 
-      expect(mock.history.post).toHaveLength(1);
-      expect(mock.history.post[0].url).toBe(CUSTOM_UPLOAD_PATH);
-      expect(visitUrlSpy).toHaveBeenCalledWith('/custom_file');
+      it('uses uploadPath prop', () => {
+        expect(mock.history.post).toHaveLength(1);
+
+        expect(mock.history.post[0].url).toBe(CUSTOM_UPLOAD_PATH);
+
+        expect(visitUrlSpy).toHaveBeenCalledWith('/custom_file');
+      });
     });
 
-    it('falls back to route-based path construction when uploadPath is not provided', async () => {
-      setupUploadMock();
+    describe('when uploadPath is not provided', () => {
+      beforeEach(async () => {
+        setupUploadMock();
+
+        createComponent();
+
+        findUploadDropzone().vm.$emit('change', new File(['content'], 'test.txt'));
+
+        await submitForm();
+      });
+
+      it('falls back to route-based path construction', () => {
+        expect(mock.history.post).toHaveLength(1);
+
+        expect(mock.history.post[0].url).toBe(NEW_PATH);
+
+        expect(visitUrlSpy).toHaveBeenCalledWith('/new_file');
+      });
+    });
+
+    describe('when uploadPath is provided and route params exist', () => {
+      beforeEach(async () => {
+        createComponent({ uploadPath: CUSTOM_UPLOAD_PATH });
+        wrapper.vm.$route.params.path = 'some/route/path';
+
+        findUploadDropzone().vm.$emit('change', new File(['content'], 'test.txt'));
+
+        await submitForm();
+      });
+
+      it('uses uploadPath prop', () => {
+        expect(mock.history.post).toHaveLength(1);
+        expect(mock.history.post[0].url).toBe(CUSTOM_UPLOAD_PATH);
+      });
+    });
+  });
+
+  describe('error from the API response', () => {
+    const setupErrorResponseMock = (data) => {
+      mock.onPost(NEW_PATH).replyOnce(422, data);
+    };
+
+    beforeEach(() => {
       createComponent();
-
-      findUploadDropzone().vm.$emit('change', new File(['content'], 'test.txt'));
-
-      await submitForm();
-
-      expect(mock.history.post).toHaveLength(1);
-      expect(mock.history.post[0].url).toBe(NEW_PATH);
-      expect(visitUrlSpy).toHaveBeenCalledWith('/new_file');
     });
 
-    it('uses uploadPath prop even when route params exist', async () => {
-      createComponent({ uploadPath: CUSTOM_UPLOAD_PATH });
-      wrapper.vm.$route.params.path = 'some/route/path';
-
-      findUploadDropzone().vm.$emit('change', new File(['content'], 'test.txt'));
-
+    it('shows data.message', async () => {
+      setupErrorResponseMock({ message: 'File already exists' });
       await submitForm();
 
-      expect(mock.history.post).toHaveLength(1);
-      expect(mock.history.post[0].url).toBe(CUSTOM_UPLOAD_PATH);
+      expect(findCommitChangesModal().props('error')).toBe('File already exists');
+    });
+
+    describe('when data.message is absent', () => {
+      beforeEach(async () => {
+        setupErrorResponseMock({ error: 'Push rule violation' });
+
+        await submitForm();
+      });
+
+      it('shows data.error', () => {
+        expect(findCommitChangesModal().props('error')).toBe('Push rule violation');
+      });
+    });
+
+    describe('when the modal is closed', () => {
+      beforeEach(async () => {
+        setupErrorResponseMock({ message: 'Some error' });
+
+        await submitForm();
+
+        findCommitChangesModal().vm.$emit('close-commit-changes-modal');
+
+        await nextTick();
+      });
+
+      it('clears the error', () => {
+        expect(findCommitChangesModal().props('error')).toBeNull();
+      });
+    });
+
+    it('clears the error on a new submit', async () => {
+      setupErrorResponseMock({ message: 'Some error' });
+      await submitForm();
+
+      setupUploadMock();
+      findCommitChangesModal().vm.$emit('submit-form', new FormData());
+      await nextTick();
+
+      expect(findCommitChangesModal().props('error')).toBeNull();
+
+      await axios.waitForAll();
+    });
+
+    it('clears the error on selecting a new file', async () => {
+      setupErrorResponseMock({ message: 'Some error' });
+      await submitForm();
+
+      expect(findCommitChangesModal().props('error')).toBe('Some error');
+
+      findUploadDropzone().vm.$emit('change', new File(['content'], 'other.txt'));
+      await nextTick();
+
+      expect(findCommitChangesModal().props('error')).toBeNull();
     });
   });
 
@@ -278,7 +448,7 @@ describe('UploadBlobModal', () => {
           );
         });
 
-        it('enables the upload button when the form is completed', () => {
+        it('enables the upload button', () => {
           expect(findCommitChangesModal().props('valid')).toBe(true);
         });
 
@@ -292,31 +462,38 @@ describe('UploadBlobModal', () => {
           expect(visitUrlSpy).toHaveBeenCalledWith(expectedVisitUrl);
         });
 
-        it('on error, creates an alert error', async () => {
+        it('on error, shows the fallback message and logs the error', async () => {
+          mock.reset();
           setupMockAsError();
           await submitForm();
 
           const mockError = new Error('timeout of 0ms exceeded');
 
-          expect(createAlert).toHaveBeenCalledWith({
-            message: 'Error uploading file. Please try again.',
-          });
+          expect(findCommitChangesModal().props('error')).toBe(
+            'Error uploading file. Please try again.',
+          );
           expect(logError).toHaveBeenCalledWith(expectedError, mockError);
         });
 
         describe('with tracking', () => {
           const { bindInternalEventDocument } = useMockInternalEventsTracking();
 
-          it('should call trackEvent method when file was uploaded successfully', async () => {
-            const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+          describe('when file was uploaded successfully', () => {
+            let trackEventSpy;
 
-            await submitForm();
+            beforeEach(async () => {
+              ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
 
-            expect(trackEventSpy).toHaveBeenCalledWith(
-              'file_upload_successful_in_upload_blob_modal',
-              {},
-              undefined,
-            );
+              await submitForm();
+            });
+
+            it('should call trackEvent method', () => {
+              expect(trackEventSpy).toHaveBeenCalledWith(
+                'file_upload_successful_in_upload_blob_modal',
+                {},
+                undefined,
+              );
+            });
           });
 
           it('on error, it does not track', async () => {

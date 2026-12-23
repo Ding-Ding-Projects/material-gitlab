@@ -10,6 +10,7 @@ RSpec.describe ProjectCacheWorker, feature_category: :source_code_management do
   let(:worker) { described_class.new }
   let(:lease_key) { ["project_cache_worker", project.id, *statistics.sort].join(":") }
   let(:lease_timeout) { ProjectCacheWorker::LEASE_TIMEOUT }
+  let(:margin) { ProjectCacheWorker::TRAILING_UPDATE_MARGIN }
   let(:statistics) { [] }
 
   describe '#perform' do
@@ -23,10 +24,11 @@ RSpec.describe ProjectCacheWorker, feature_category: :source_code_management do
 
     context 'with an existing project without a repository' do
       it 'updates statistics but does not refresh the method cashes' do
-        allow_any_instance_of(Repository).to receive(:exists?).and_return(false)
+        allow(Project).to receive(:find_by_id).with(project.id).and_return(project)
+        allow(project.repository).to receive(:exists?).and_return(false)
 
         expect(worker).to receive(:update_statistics)
-        expect_any_instance_of(Repository).not_to receive(:refresh_method_caches)
+        expect(project.repository).not_to receive(:refresh_method_caches)
 
         worker.perform(project.id)
       end
@@ -34,7 +36,8 @@ RSpec.describe ProjectCacheWorker, feature_category: :source_code_management do
 
     context 'with an existing project' do
       it 'refreshes the method caches' do
-        expect_any_instance_of(Repository).to receive(:refresh_method_caches)
+        allow(Project).to receive(:find_by_id).with(project.id).and_return(project)
+        expect(project.repository).to receive(:refresh_method_caches)
           .with(%i[readme])
           .and_call_original
 
@@ -65,12 +68,12 @@ RSpec.describe ProjectCacheWorker, feature_category: :source_code_management do
 
       context 'with plain readme' do
         it 'refreshes the method caches' do
-          allow(Gitlab::MarkupHelper).to receive(:gitlab_markdown?).and_return(false)
-          allow(Gitlab::MarkupHelper).to receive(:plain?).and_return(true)
+          allow(Gitlab::MarkupHelper).to receive_messages(gitlab_markdown?: false, plain?: true)
 
-          expect_any_instance_of(Repository).to receive(:refresh_method_caches)
-                                                  .with(%i[readme])
-                                                  .and_call_original
+          allow(Project).to receive(:find_by_id).with(project.id).and_return(project)
+          expect(project.repository).to receive(:refresh_method_caches)
+                                          .with(%i[readme])
+                                          .and_call_original
           worker.perform(project.id, %w[readme])
         end
       end
@@ -81,23 +84,35 @@ RSpec.describe ProjectCacheWorker, feature_category: :source_code_management do
     let(:statistics) { %w[repository_size] }
 
     context 'when a lease could not be obtained' do
-      it 'does not update the project statistics' do
+      it 'schedules an update for when the lease expires', :clean_gitlab_redis_shared_state do
         stub_exclusive_lease_taken(lease_key, timeout: lease_timeout)
 
         expect(Projects::UpdateStatisticsService).not_to receive(:new)
 
-        expect(UpdateProjectStatisticsWorker).not_to receive(:perform_in)
+        expect(UpdateProjectStatisticsWorker).to receive(:perform_in)
+          .with(lease_timeout + margin, lease_key, project.id, statistics)
 
         expect(Namespaces::ScheduleAggregationWorker)
-          .not_to receive(:perform_async)
-          .with(project.namespace_id)
+          .not_to receive(:schedule_for)
+          .with(project.namespace)
+
+        worker.update_statistics(project, statistics)
+      end
+
+      it 'schedules the update directly when the lease expired in the meantime' do
+        lease = stub_exclusive_lease_taken(lease_key, timeout: lease_timeout)
+        allow(lease).to receive(:ttl).and_return(nil)
+
+        expect(Gitlab::ExclusiveLease).not_to receive(:new).with("#{lease_key}:trailing", anything)
+        expect(UpdateProjectStatisticsWorker).to receive(:perform_in)
+          .with(margin, lease_key, project.id, statistics)
 
         worker.update_statistics(project, statistics)
       end
     end
 
     context 'when a lease could be obtained' do
-      it 'updates the project statistics twice', :sidekiq_might_not_need_inline do
+      it 'updates the project statistics twice', :clean_gitlab_redis_shared_state, :sidekiq_might_not_need_inline do
         stub_exclusive_lease(lease_key, timeout: lease_timeout)
 
         expect(Projects::UpdateStatisticsService).to receive(:new)
@@ -106,13 +121,59 @@ RSpec.describe ProjectCacheWorker, feature_category: :source_code_management do
           .twice
 
         expect(UpdateProjectStatisticsWorker).to receive(:perform_in)
-          .with(lease_timeout, lease_key, project.id, statistics)
+          .with(lease_timeout + margin, lease_key, project.id, statistics)
           .and_call_original
 
         expect(Namespaces::ScheduleAggregationWorker)
-          .to receive(:perform_async)
-          .with(project.namespace_id)
+          .to receive(:schedule_for)
+          .with(project.namespace)
           .twice
+
+        worker.update_statistics(project, statistics)
+      end
+    end
+
+    context 'when an earlier update holds the lease', :clean_gitlab_redis_shared_state do
+      let(:statistics) { %w[lfs_objects_size] }
+
+      # Redis TTLs do not follow travel_to, so expire the lease period by hand
+      def expire_lease
+        [lease_key, "#{lease_key}:trailing"].each do |key|
+          Gitlab::ExclusiveLease.cancel(key, Gitlab::ExclusiveLease.get_uuid(key))
+        end
+      end
+
+      it 'refreshes the statistics once the lease expires' do
+        worker.update_statistics(project, statistics)
+        expire_lease
+        UpdateProjectStatisticsWorker.drain
+
+        lfs_object = create(:lfs_objects_project, project: project).lfs_object
+        worker.update_statistics(project, statistics)
+        expect(project.statistics.reload.lfs_objects_size).to eq(0)
+
+        expire_lease
+        UpdateProjectStatisticsWorker.drain
+
+        expect(project.statistics.reload.lfs_objects_size).to eq(lfs_object.size)
+      end
+
+      it 'schedules a single trailing refresh per lease period' do
+        Gitlab::ExclusiveLease.new(lease_key, timeout: lease_timeout).try_obtain
+
+        expect(UpdateProjectStatisticsWorker).to receive(:perform_in)
+          .with(a_value_within(2).of(lease_timeout + margin), lease_key, project.id, statistics)
+          .once
+
+        2.times { worker.update_statistics(project, statistics) }
+      end
+
+      it 'sizes the trailing key to expire before the lease although Redis rounds the TTL up' do
+        lease = stub_exclusive_lease_taken(lease_key, timeout: lease_timeout)
+        allow(lease).to receive(:ttl).and_return(3)
+
+        expect(Gitlab::ExclusiveLease).to receive(:new)
+          .with("#{lease_key}:trailing", timeout: 1).and_call_original
 
         worker.update_statistics(project, statistics)
       end
@@ -126,7 +187,7 @@ RSpec.describe ProjectCacheWorker, feature_category: :source_code_management do
       expect(Projects::UpdateStatisticsService).to receive(:new).once.and_return(double(execute: true))
       expect(UpdateProjectStatisticsWorker).to receive(:perform_in).once
 
-      subject
+      perform_idempotent_work
     end
   end
 end

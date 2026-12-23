@@ -4,7 +4,6 @@ require 'spec_helper'
 
 RSpec.describe VirtualRegistries::Container::HandleFileRequestService, :aggregate_failures, :clean_gitlab_redis_shared_state, feature_category: :virtual_registry do
   let_it_be(:group) { create(:group) }
-  let_it_be(:project) { create(:project, namespace: group) }
   let_it_be(:user) { create(:user, owner_of: group) }
 
   let_it_be_with_reload(:upstream) { create(:virtual_registries_container_upstream, group: group) }
@@ -18,14 +17,15 @@ RSpec.describe VirtualRegistries::Container::HandleFileRequestService, :aggregat
   describe '#execute' do
     subject(:execute) { service.execute }
 
-    shared_examples 'returning a service response success response' do |action:|
+    shared_examples 'returning a service response success response' do |action:, overwrite: false|
       before do
         stub_external_registry_request(etag: etag_returned_by_upstream)
       end
 
       it 'returns a success service response' do
         event_data = event_data_from(action)
-        expect(service).to receive(:can?).and_call_original
+        allow(Ability).to receive(:allowed?).and_call_original
+        expect(Ability).to receive(:allowed?).with(user, :read_virtual_registry, registry).and_call_original
 
         if action == :download_file
           expect_next_found_instance_of(::VirtualRegistries::Container::Cache::Remote::Entry) do |expected_cache_entry|
@@ -44,14 +44,17 @@ RSpec.describe VirtualRegistries::Container::HandleFileRequestService, :aggregat
         when :workhorse_upload_url
           expect(execute[:action_params]).to eq(
             url: upstream_resource_url,
-            upstream: upstream
+            upstream: upstream,
+            overwrite: overwrite
           )
         when :download_file
           expect(execute[:action_params]).to include(
             file: an_instance_of(VirtualRegistries::Cache::EntryUploader),
             content_type: an_instance_of(String),
-            file_sha1: an_instance_of(String)
+            file_sha1: an_instance_of(String),
+            size: an_instance_of(Integer)
           )
+          expect(execute[:action_params]).to have_key(:digest)
         end
       end
 
@@ -117,6 +120,41 @@ RSpec.describe VirtualRegistries::Container::HandleFileRequestService, :aggregat
         end
 
         expect(execute).to be_success.and have_attributes(payload: a_hash_including(action: :download_file))
+      end
+    end
+
+    context 'with a digest request that finds a stale tag entry' do
+      let_it_be(:digest) { "sha256:#{'c' * 64}" }
+      let(:path) { "my/image/manifests/#{digest}" }
+      let(:upstream_resource_url) { upstream.url_for(path) }
+
+      let!(:tag_entry) do
+        create(:virtual_registries_container_cache_remote_entry,
+          upstream: upstream,
+          relative_path: '/my/image/manifests/latest',
+          upstream_etag: digest,
+          digest: digest,
+          upstream_checked_at: 1.year.ago
+        )
+      end
+
+      it 'serves the entry without marking the tag as checked' do
+        stub_external_registry_request(etag: "\"#{digest}\"")
+
+        expect { execute }.not_to change { tag_entry.reload.upstream_checked_at }
+        expect(execute).to be_success.and have_attributes(payload: a_hash_including(action: :download_file))
+      end
+
+      context 'when container_virtual_registry_cache_revalidation_fixes is disabled' do
+        before do
+          stub_feature_flags(container_virtual_registry_cache_revalidation_fixes: false)
+        end
+
+        it 'marks the tag as checked, as before', :freeze_time do
+          stub_external_registry_request(etag: digest)
+
+          expect { execute }.to change { tag_entry.reload.upstream_checked_at }.to(Time.zone.now)
+        end
       end
     end
 
@@ -234,10 +272,70 @@ RSpec.describe VirtualRegistries::Container::HandleFileRequestService, :aggregat
               end
             end
 
+            context 'with the same etag as upstream, quoted' do
+              let(:etag_returned_by_upstream) { "\"#{cache_entry.upstream_etag}\"" }
+
+              it_behaves_like 'returning a service response success response', action: :download_file
+
+              it 'bumps the statistics', :freeze_time do
+                stub_external_registry_request(etag: etag_returned_by_upstream)
+
+                expect { execute }.to change { cache_entry.reload.upstream_checked_at }.to(Time.zone.now)
+              end
+
+              context 'when container_virtual_registry_cache_revalidation_fixes is disabled' do
+                before do
+                  stub_feature_flags(container_virtual_registry_cache_revalidation_fixes: false)
+                end
+
+                it_behaves_like 'returning a service response success response',
+                  action: :workhorse_upload_url, overwrite: true
+              end
+            end
+
             context 'with a different etag as upstream' do
               let(:etag_returned_by_upstream) { "#{cache_entry.upstream_etag}_test" }
 
-              it_behaves_like 'returning a service response success response', action: :workhorse_upload_url
+              it_behaves_like 'returning a service response success response',
+                action: :workhorse_upload_url, overwrite: true
+
+              context 'when container_virtual_registry_refetch_overwrite is disabled' do
+                before do
+                  stub_feature_flags(container_virtual_registry_refetch_overwrite: false)
+                end
+
+                it_behaves_like 'returning a service response success response',
+                  action: :workhorse_upload_url, overwrite: false
+              end
+
+              context 'when the file moved to a lower-priority upstream' do
+                let_it_be_with_refind(:other_upstream) do
+                  create(:virtual_registries_container_upstream, group: group, registries: [registry])
+                end
+
+                before do
+                  stub_external_registry_request(status: 404)
+                  stub_request(:head, other_upstream.url_for(path)).to_return(status: 200, body: '')
+                end
+
+                it 'does not overwrite when that upstream has no entry' do
+                  expect(execute.payload[:action_params]).to include(upstream: other_upstream, overwrite: false)
+                end
+
+                context 'when that upstream has its own entry' do
+                  before do
+                    create(:virtual_registries_container_cache_remote_entry,
+                      :upstream_checked,
+                      upstream: other_upstream,
+                      relative_path: expected_relative_path
+                    )
+                  end
+
+                  it 'overwrites that entry' do
+                    expect(execute.payload[:action_params]).to include(upstream: other_upstream, overwrite: true)
+                  end
+                end
+              end
             end
 
             context 'with a stored blank etag' do
@@ -245,7 +343,8 @@ RSpec.describe VirtualRegistries::Container::HandleFileRequestService, :aggregat
                 cache_entry.update!(upstream_etag: nil)
               end
 
-              it_behaves_like 'returning a service response success response', action: :workhorse_upload_url
+              it_behaves_like 'returning a service response success response',
+                action: :workhorse_upload_url, overwrite: true
             end
 
             context 'when the revalidation head hits a redirect loop' do
@@ -390,6 +489,13 @@ RSpec.describe VirtualRegistries::Container::HandleFileRequestService, :aggregat
 
     context 'with no user' do
       let(:user) { nil }
+      let(:path) { 'my/image/manifests/latest' }
+
+      it { is_expected.to eq(described_class::ERRORS[:unauthorized]) }
+    end
+
+    context 'with a user without access to the registry' do
+      let(:user) { create(:user) }
       let(:path) { 'my/image/manifests/latest' }
 
       it { is_expected.to eq(described_class::ERRORS[:unauthorized]) }

@@ -2,15 +2,11 @@ import ProjectSelect from './project_select.vue';
 
 export default {
   component: ProjectSelect,
-  title: 'vue_shared/entity_select/project_select',
+  title: 'vue_shared/components/entity_select/project_select',
 };
 
 const Template = (args, { argTypes }) => ({
   components: { ProjectSelect },
-  provide: {
-    groupId: 'groupId',
-    fullPath: 'gitlab-org',
-  },
   props: Object.keys(argTypes),
   template: '<ProjectSelect v-bind="$props" />',
 });

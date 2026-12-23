@@ -55,7 +55,7 @@ RSpec.describe API::Iterations, feature_category: :team_planning do
         expect(json_response.map { |i| i['sequence'] }).to contain_exactly(current_iteration.sequence, closed_iteration.sequence, ancestor_iteration.sequence)
       end
 
-      context 'filter by iteration state' do
+      context 'when filtering by iteration state' do
         it 'returns `closed` state iterations' do
           get api(api_path, user), params: { state: 'closed' }
 
@@ -84,7 +84,7 @@ RSpec.describe API::Iterations, feature_category: :team_planning do
         end
       end
 
-      context 'filter by updated_at' do
+      context 'when filtering by updated_at' do
         it 'returns iterations filtered only by updated_before' do
           get api(api_path, user), params: { updated_before: 3.days.ago.iso8601 }
 

@@ -1,9 +1,10 @@
+# @feature_category: portfolio_management
 mutation projectIssueUpdateParent($input: WorkItemUpdateInput!) {
   issuableSetAttribute: workItemUpdate(input: $input) {
     workItem {
       id
-      widgets {
-        ... on WorkItemWidgetHierarchy {
+      features {
+        hierarchy {
           type
           parent {
             id

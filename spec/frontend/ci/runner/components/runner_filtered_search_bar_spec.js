@@ -27,7 +27,7 @@ const mockSearch = {
   sort: DEFAULT_SORT,
 };
 
-describe('RunnerList', () => {
+describe('RunnerFilteredSearchBar', () => {
   let wrapper;
 
   const findFilteredSearchBar = () => wrapper.findComponent(FilteredSearchBar);
@@ -52,7 +52,7 @@ describe('RunnerList', () => {
 
   const defaultProps = { namespace: 'runners', tokens: [], value: mockSearch };
 
-  const createComponent = ({ props = {}, options = {} } = {}) => {
+  const createComponent = ({ props = {} } = {}) => {
     wrapper = shallowMountExtended(RunnerFilteredSearchBar, {
       propsData: {
         ...defaultProps,
@@ -62,7 +62,6 @@ describe('RunnerList', () => {
         FilteredSearchBar,
         GlFilteredSearch,
       },
-      ...options,
     });
   };
 
@@ -114,7 +113,6 @@ describe('RunnerList', () => {
   });
 
   it('fails validation for v-model with the wrong shape', () => {
-    const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
     const consoleWarnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
 
     createComponent({
@@ -124,15 +122,9 @@ describe('RunnerList', () => {
       },
     });
 
-    const includesValidatorError = (spy) =>
-      spy.mock.calls[0]?.[0].includes(
-        '[Vue warn]: Invalid prop: custom validator check failed for prop "value".',
-      );
-
-    const failsInVue2 = includesValidatorError(consoleErrorSpy);
-    const failsInVue3 = includesValidatorError(consoleWarnSpy);
-
-    expect(failsInVue2 || failsInVue3).toBe(true);
+    expect(consoleWarnSpy.mock.calls[0]?.[0]).toContain(
+      '[Vue warn]: Invalid prop: custom validator check failed for prop "value".',
+    );
 
     expect(() => {
       assertProps(RunnerFilteredSearchBar, { ...defaultProps, value: { sort: 'sort' } });
@@ -180,46 +172,74 @@ describe('RunnerList', () => {
       expect(getSelectedSortOption()).toBe('Last contact');
     });
 
-    it('when the user sets a filter, the "search" preserves the other filters', async () => {
+    describe('when the user sets a filter', () => {
+      beforeEach(async () => {
+        findGlFilteredSearch().vm.$emit('input', mockFilters);
+        findGlFilteredSearch().vm.$emit('submit');
+
+        await nextTick();
+      });
+
+      it('the "search" preserves the other filters', () => {
+        expectToHaveLastEmittedInput({
+          runnerType: INSTANCE_TYPE,
+          membership: DEFAULT_MEMBERSHIP,
+          filters: mockFilters,
+          sort: mockOtherSort,
+          pagination: {},
+        });
+      });
+    });
+  });
+
+  describe('when the search changes outside the search bar', () => {
+    beforeEach(async () => {
+      await wrapper.setProps({
+        value: { ...mockSearch, filters: mockFilters, sort: mockOtherSort },
+      });
+    });
+
+    it('shows the new filter values', () => {
+      expect(findGlFilteredSearch().props('value')).toMatchObject(mockFilters);
+    });
+
+    it('selects the new sort option', () => {
+      expect(getSelectedSortOption()).toBe('Last contact');
+    });
+  });
+
+  describe('when the user sets a filter', () => {
+    beforeEach(async () => {
       findGlFilteredSearch().vm.$emit('input', mockFilters);
       findGlFilteredSearch().vm.$emit('submit');
 
       await nextTick();
+    });
 
+    it('the "search" is emitted with filters', () => {
       expectToHaveLastEmittedInput({
-        runnerType: INSTANCE_TYPE,
+        runnerType: null,
         membership: DEFAULT_MEMBERSHIP,
         filters: mockFilters,
-        sort: mockOtherSort,
+        sort: DEFAULT_SORT,
         pagination: {},
       });
     });
   });
 
-  it('when the user sets a filter, the "search" is emitted with filters', async () => {
-    findGlFilteredSearch().vm.$emit('input', mockFilters);
-    findGlFilteredSearch().vm.$emit('submit');
-
-    await nextTick();
-
-    expectToHaveLastEmittedInput({
-      runnerType: null,
-      membership: DEFAULT_MEMBERSHIP,
-      filters: mockFilters,
-      sort: DEFAULT_SORT,
-      pagination: {},
+  describe('when the user sets a sorting method', () => {
+    beforeEach(() => {
+      findGlSorting().vm.$emit('sort-by-change', 2);
     });
-  });
 
-  it('when the user sets a sorting method, the "search" is emitted with the sort', () => {
-    findGlSorting().vm.$emit('sortByChange', 2);
-
-    expectToHaveLastEmittedInput({
-      runnerType: null,
-      membership: DEFAULT_MEMBERSHIP,
-      filters: [],
-      sort: mockOtherSort,
-      pagination: {},
+    it('the "search" is emitted with the sort', () => {
+      expectToHaveLastEmittedInput({
+        runnerType: null,
+        membership: DEFAULT_MEMBERSHIP,
+        filters: [],
+        sort: mockOtherSort,
+        pagination: {},
+      });
     });
   });
 });

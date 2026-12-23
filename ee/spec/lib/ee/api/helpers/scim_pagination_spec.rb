@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ::EE::API::Helpers::ScimPagination do
+RSpec.describe ::EE::API::Helpers::ScimPagination, feature_category: :system_access do
   let(:query) { {} }
   let(:pagination_class) { Struct.new(:params).include(described_class) }
 
@@ -22,7 +22,7 @@ RSpec.describe ::EE::API::Helpers::ScimPagination do
     end
 
     with_them do
-      it { expect(subject.per_page(count)).to eq(per_page) }
+      it { expect(paginatable.per_page(count)).to eq(per_page) }
     end
   end
 
@@ -35,7 +35,7 @@ RSpec.describe ::EE::API::Helpers::ScimPagination do
 
     describe 'without pagination params' do
       it 'returns all results' do
-        expect(subject.scim_paginate(resource).count).to eq resource.count
+        expect(paginatable.scim_paginate(resource).count).to eq resource.count
       end
     end
 
@@ -44,7 +44,7 @@ RSpec.describe ::EE::API::Helpers::ScimPagination do
       let(:query) { { count: count } }
 
       it 'limits results to count' do
-        expect(subject.scim_paginate(resource).count).to eq count
+        expect(paginatable.scim_paginate(resource).count).to eq count
       end
     end
 

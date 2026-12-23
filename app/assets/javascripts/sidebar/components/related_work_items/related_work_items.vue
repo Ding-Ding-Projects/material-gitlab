@@ -12,12 +12,10 @@ import {
 } from '@gitlab/ui';
 import { createAlert } from '~/alert';
 import { __, n__, s__ } from '~/locale';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import WorkItemDetailPanel from '~/work_items/components/work_item_detail_panel.vue';
 import { convertToGraphQLId, getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { TYPENAME_MERGE_REQUEST } from '~/graphql_shared/constants';
 import mergeRequestRelatedWorkItemsQuery from '~/sidebar/queries/merge_request_related_work_items.query.graphql';
-import createMergeRequestWorkItemRelationMutation from '~/sidebar/queries/create_merge_request_work_item_relation.mutation.graphql';
 import destroyMergeRequestWorkItemRelationMutation from '~/sidebar/queries/destroy_merge_request_work_item_relation.mutation.graphql';
 import { DETAIL_VIEW_QUERY_PARAM_NAME, VIEW_CONTEXT } from '~/work_items/constants';
 import { getParameterByName, removeParams, updateHistory } from '~/lib/utils/url_utility';
@@ -40,13 +38,13 @@ export default {
   viewContext: VIEW_CONTEXT.drawerMergeRequest,
   i18n: {
     fromDescriptionTooltip: s__(
-      'WorkItem|This link comes from the merge request description. Edit the description to remove it.',
+      'WorkItem|This link comes from the merge request title, description, or a commit message. To remove the link, edit the text that references it.',
     ),
   },
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [glFeatureFlagsMixin(), GlToastMixin],
+  mixins: [GlToastMixin],
   inject: ['fullPath', 'id'],
   data() {
     return {
@@ -59,11 +57,13 @@ export default {
   },
   apollo: {
     mergeRequest: {
+      context: {
+        batchKey: 'MRSidebarData',
+      },
       query: mergeRequestRelatedWorkItemsQuery,
       variables() {
         return {
           id: convertToGraphQLId(TYPENAME_MERGE_REQUEST, this.id),
-          explicitMrWorkItemRelations: Boolean(this.glFeatures.explicitMrWorkItemRelations),
         };
       },
       update(data) {
@@ -87,10 +87,7 @@ export default {
       return convertToGraphQLId(TYPENAME_MERGE_REQUEST, this.id);
     },
     allItems() {
-      const relations = this.glFeatures.explicitMrWorkItemRelations
-        ? this.mergeRequest?.workItemRelations?.nodes
-        : this.mergeRequest?.linkedWorkItems;
-      return (relations || []).filter((i) => i.workItem);
+      return (this.mergeRequest?.workItemRelations?.nodes || []).filter((i) => i.workItem);
     },
     canAdminMergeRequest() {
       return this.mergeRequest?.userPermissions?.adminMergeRequest || false;
@@ -114,8 +111,8 @@ export default {
      */
     relationSections() {
       return [
-        { key: 'closing', title: __('Closing'), relations: this.closingRelations },
-        { key: 'related', title: __('Related'), relations: this.relatedRelations },
+        { key: 'closing', title: s__('WorkItem|Closing'), relations: this.closingRelations },
+        { key: 'related', title: s__('WorkItem|Related'), relations: this.relatedRelations },
         { key: 'mentioned', title: __('Mentioned'), relations: this.mentionedRelations },
       ].filter((section) => section.relations.length > 0);
     },
@@ -123,9 +120,6 @@ export default {
       return this.relationSections
         .map((section) => `${section.title} ${section.relations.length}`)
         .join(', ');
-    },
-    canRemoveRelations() {
-      return this.canAdminMergeRequest && Boolean(this.glFeatures.explicitMrWorkItemRelations);
     },
   },
   watch: {
@@ -145,50 +139,18 @@ export default {
   created() {
     window.addEventListener('popstate', this.checkDetailPanelParams);
   },
-  beforeDestroy() {
+  beforeUnmount() {
     window.removeEventListener('popstate', this.checkDetailPanelParams);
   },
   methods: {
     getIdFromGraphQLId,
-    async handleLink({ workItems = [], linkType } = {}) {
-      if (!workItems.length) {
-        this.isAddModalVisible = false;
-        return;
-      }
-
-      try {
-        const { data } = await this.$apollo.mutate({
-          mutation: createMergeRequestWorkItemRelationMutation,
-          variables: {
-            projectPath: this.fullPath,
-            iid: this.mergeRequest.iid,
-            workItemIds: workItems.map((item) => item.id),
-            linkType,
-          },
-          update: (cache, { data: result }) => this.updateLinkedWorkItemsCache(cache, result),
-        });
-
-        const errors = data?.mergeRequestCreateWorkItemRelations?.errors || [];
-        if (errors.length) {
-          createAlert({ message: errors.join(' ') });
-          return;
-        }
-
-        /**
-         * Close the modal only after a successful response so a failed link
-         * keeps the modal open and the user can retry without reopening it.
-         */
-        this.isAddModalVisible = false;
-        this.$toast.show(
-          n__('WorkItem|Linked item added', 'WorkItem|Linked items added', workItems.length),
-        );
-      } catch (error) {
-        createAlert({
-          message: __('Something went wrong while linking the work item.'),
-          error,
-          captureError: true,
-        });
-      }
+    /**
+     * The add form links the items itself and keeps the modal open to show its
+     * own error, so it only reports the successful links back here.
+     */
+    handleLinked({ count = 1 } = {}) {
+      this.isAddModalVisible = false;
+      this.$toast.show(n__('WorkItem|Linked item added', 'WorkItem|Linked items added', count));
     },
     async handleCreated() {
       this.isAddModalVisible = false;
@@ -206,68 +168,8 @@ export default {
        */
       this.$toast.show(s__('WorkItem|Linked item added'));
     },
-    updateLinkedWorkItemsCache(cache, result) {
-      const created = result?.mergeRequestCreateWorkItemRelations?.workItemRelations || [];
-      if (!created.length) {
-        return;
-      }
-
-      const variables = {
-        id: this.mergeRequestGid,
-        explicitMrWorkItemRelations: Boolean(this.glFeatures.explicitMrWorkItemRelations),
-      };
-
-      const existing = cache.readQuery({ query: mergeRequestRelatedWorkItemsQuery, variables });
-      if (!existing?.mergeRequest) {
-        return;
-      }
-
-      if (this.glFeatures.explicitMrWorkItemRelations) {
-        const existingNodes = existing.mergeRequest.workItemRelations?.nodes || [];
-        const existingIds = new Set(existingNodes.map((node) => node.workItem?.id));
-        const newNodes = created.filter(
-          (relation) => relation.workItem && !existingIds.has(relation.workItem.id),
-        );
-
-        cache.writeQuery({
-          query: mergeRequestRelatedWorkItemsQuery,
-          variables,
-          data: {
-            mergeRequest: {
-              ...existing.mergeRequest,
-              workItemRelations: {
-                __typename: 'MergeRequestWorkItemRelationConnection',
-                nodes: [...existingNodes, ...newNodes],
-              },
-            },
-          },
-        });
-        return;
-      }
-
-      const existingLinks = existing.mergeRequest.linkedWorkItems || [];
-      const existingIds = new Set(existingLinks.map((link) => link.workItem?.id));
-      const newLinks = created
-        .filter((relation) => relation.workItem && !existingIds.has(relation.workItem.id))
-        .map((relation) => ({
-          __typename: 'LinkedWorkItem',
-          linkType: relation.linkType,
-          workItem: relation.workItem,
-        }));
-
-      cache.writeQuery({
-        query: mergeRequestRelatedWorkItemsQuery,
-        variables,
-        data: {
-          mergeRequest: {
-            ...existing.mergeRequest,
-            linkedWorkItems: [...existingLinks, ...newLinks],
-          },
-        },
-      });
-    },
     canRemoveRelation(relation) {
-      return this.canRemoveRelations && Boolean(relation.id) && !relation.fromMrDescription;
+      return this.canAdminMergeRequest && Boolean(relation.id) && !relation.fromMrDescription;
     },
     /**
      * Relations generated from the description cannot be removed here, so we
@@ -276,7 +178,7 @@ export default {
      * otherwise point at an action they never have.
      */
     showFromDescriptionIndicator(relation) {
-      return this.canRemoveRelations && Boolean(relation.fromMrDescription);
+      return this.canAdminMergeRequest && Boolean(relation.fromMrDescription);
     },
     async handleRemove(relation) {
       try {
@@ -311,10 +213,7 @@ export default {
         return;
       }
 
-      const variables = {
-        id: this.mergeRequestGid,
-        explicitMrWorkItemRelations: Boolean(this.glFeatures.explicitMrWorkItemRelations),
-      };
+      const variables = { id: this.mergeRequestGid };
 
       const existing = cache.readQuery({ query: mergeRequestRelatedWorkItemsQuery, variables });
       if (!existing?.mergeRequest) {
@@ -414,7 +313,7 @@ export default {
       </div>
       <gl-collapse :visible="!showCollapsedState || !isCollapsed" class="hide-collapsed">
         <div v-for="section in relationSections" :key="section.key" class="gl-mt-3 first:gl-mt-2">
-          <span class="gl-text-sm gl-font-bold gl-text-subtle">{{ section.title }}</span>
+          <span class="gl-text-sm gl-font-semibold gl-text-subtle">{{ section.title }}</span>
           <ul class="gl-m-0 gl-list-none gl-p-0">
             <li
               v-for="relation in section.relations"
@@ -442,7 +341,7 @@ export default {
                 and focus-within brings it back for keyboard users.
               -->
               <span
-                v-if="canRemoveRelations"
+                v-if="canAdminMergeRequest"
                 class="gl-flex gl-w-5 gl-shrink-0 gl-justify-center gl-opacity-0 gl-transition-opacity focus-within:gl-opacity-10 group-hover:gl-opacity-10"
                 data-testid="relation-action-slot"
               >
@@ -510,11 +409,12 @@ export default {
       v-if="canAdminMergeRequest"
       :full-path="fullPath"
       :merge-request-id="mergeRequestGid"
+      :merge-request-iid="mergeRequest.iid"
       :merge-request-title="mergeRequest.title"
       :merge-request-reference="mergeRequest.reference"
       :visible="isAddModalVisible"
       @hide="isAddModalVisible = false"
-      @link="handleLink"
+      @linked="handleLinked"
       @created="handleCreated"
     />
   </div>

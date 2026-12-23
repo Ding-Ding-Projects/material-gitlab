@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Duo::Chat::Request, :saas, feature_category: :duo_chat do
+RSpec.describe Gitlab::Duo::Chat::Request, :saas, feature_category: :chat_engine do
   let_it_be(:organization) { create(:organization) }
   let_it_be(:current_user) { create(:user, organization: organization) }
   let_it_be(:group) { create(:group_with_plan, plan: :ultimate_plan) }
@@ -23,11 +23,10 @@ RSpec.describe Gitlab::Duo::Chat::Request, :saas, feature_category: :duo_chat do
   end
 
   before do
-    allow(response).to receive(:ai_response).and_return(answer)
     allow(answer).to receive(:context).and_return(context)
     allow(context).to receive(:tools_used).and_return(tools_used)
     allow(completions).to receive(:execute).and_return(response)
-    allow(response).to receive(:response_body).and_return(response_body)
+    allow(response).to receive_messages(ai_response: answer, response_body: response_body)
   end
 
   context 'when the question is about an issue' do
@@ -39,7 +38,6 @@ RSpec.describe Gitlab::Duo::Chat::Request, :saas, feature_category: :duo_chat do
       context 'when the question does not need formatting' do
         it 'finds issue' do
           expect(::Gitlab::Duo::Chat::Completions).to receive(:new).with(current_user,
-            organization: organization,
             resource: resource_record).and_return(completions)
           expect(request).to include(ref: 'ref', query: query, response: response_body, tools_used: tools_used)
         end
@@ -52,7 +50,6 @@ RSpec.describe Gitlab::Duo::Chat::Request, :saas, feature_category: :duo_chat do
           url = ::Gitlab::UrlBuilder.build(issue, only_path: false)
 
           expect(::Gitlab::Duo::Chat::Completions).to receive(:new).with(current_user,
-            organization: organization,
             resource: resource_record).and_return(completions)
           expect(request).to include(query: "Please summarize the current status of the issue #{url}.")
         end
@@ -64,7 +61,6 @@ RSpec.describe Gitlab::Duo::Chat::Request, :saas, feature_category: :duo_chat do
         it 'returns nil for tools_used' do
           allow(response).to receive(:ai_response).and_return(nil)
           expect(::Gitlab::Duo::Chat::Completions).to receive(:new).with(current_user,
-            organization: organization,
             resource: resource_record).and_return(completions)
           expect(request).to include(ref: 'ref', query: query, response: response_body, tools_used: nil)
         end
@@ -74,7 +70,6 @@ RSpec.describe Gitlab::Duo::Chat::Request, :saas, feature_category: :duo_chat do
         it 'returns nil for tools_used' do
           allow(answer).to receive(:context).and_return(nil)
           expect(::Gitlab::Duo::Chat::Completions).to receive(:new).with(current_user,
-            organization: organization,
             resource: resource_record).and_return(completions)
           expect(request).to include(ref: 'ref', query: query, response: response_body, tools_used: nil)
         end
@@ -84,7 +79,6 @@ RSpec.describe Gitlab::Duo::Chat::Request, :saas, feature_category: :duo_chat do
         it 'returns nil for tools_used' do
           allow(context).to receive(:tools_used).and_return(nil)
           expect(::Gitlab::Duo::Chat::Completions).to receive(:new).with(current_user,
-            organization: organization,
             resource: resource_record).and_return(completions)
           expect(request).to include(ref: 'ref', query: query, response: response_body, tools_used: nil)
         end
@@ -101,7 +95,6 @@ RSpec.describe Gitlab::Duo::Chat::Request, :saas, feature_category: :duo_chat do
       context 'when the question does not need formatting' do
         it 'finds epic' do
           expect(::Gitlab::Duo::Chat::Completions).to receive(:new).with(current_user,
-            organization: organization,
             resource: resource_record).and_return(completions)
           expect(request).to include(ref: 'ref', query: query, response: response_body, tools_used: tools_used)
         end
@@ -114,7 +107,6 @@ RSpec.describe Gitlab::Duo::Chat::Request, :saas, feature_category: :duo_chat do
           url = ::Gitlab::UrlBuilder.build(epic, only_path: false)
 
           expect(::Gitlab::Duo::Chat::Completions).to receive(:new).with(current_user,
-            organization: organization,
             resource: resource_record).and_return(completions)
           expect(request).to include(query: "Please summarize the current status of the epic #{url}.")
         end
@@ -126,7 +118,6 @@ RSpec.describe Gitlab::Duo::Chat::Request, :saas, feature_category: :duo_chat do
         it 'returns nil for tools_used' do
           allow(response).to receive(:ai_response).and_return(nil)
           expect(::Gitlab::Duo::Chat::Completions).to receive(:new).with(current_user,
-            organization: organization,
             resource: resource_record).and_return(completions)
           expect(request).to include(ref: 'ref', query: query, response: response_body, tools_used: nil)
         end
@@ -136,7 +127,6 @@ RSpec.describe Gitlab::Duo::Chat::Request, :saas, feature_category: :duo_chat do
         it 'returns nil for tools_used' do
           allow(answer).to receive(:context).and_return(nil)
           expect(::Gitlab::Duo::Chat::Completions).to receive(:new).with(current_user,
-            organization: organization,
             resource: resource_record).and_return(completions)
           expect(request).to include(ref: 'ref', query: query, response: response_body, tools_used: nil)
         end
@@ -146,7 +136,6 @@ RSpec.describe Gitlab::Duo::Chat::Request, :saas, feature_category: :duo_chat do
         it 'returns nil for tools_used' do
           allow(context).to receive(:tools_used).and_return(nil)
           expect(::Gitlab::Duo::Chat::Completions).to receive(:new).with(current_user,
-            organization: organization,
             resource: resource_record).and_return(completions)
           expect(request).to include(ref: 'ref', query: query, response: response_body, tools_used: nil)
         end

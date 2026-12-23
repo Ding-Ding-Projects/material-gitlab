@@ -58,6 +58,31 @@ RSpec.describe Geo::NodeStatusRequestService, :geo, feature_category: :geo_repli
       expect(described_class.new(args).execute).to be_truthy
     end
 
+    it 'sends the logical replication subscriber fields in the status' do
+      args = GeoNodeStatus.new(
+        geo_node_id: secondary.id,
+        logical_replication_subscriptions_count: 2,
+        logical_replication_subscriptions_down_count: 1,
+        logical_replication_subscription_errors_count: 4,
+        logical_replication_relations_not_ready_count: 3
+      )
+
+      expect(Gitlab::HTTP).to receive(:perform_request)
+                                .with(
+                                  Net::HTTP::Post,
+                                  primary.status_url,
+                                  hash_including(
+                                    body: hash_including(
+                                      'status' => hash_including(
+                                        'logical_replication_subscriptions_count' => 2,
+                                        'logical_replication_subscriptions_down_count' => 1,
+                                        'logical_replication_subscription_errors_count' => 4,
+                                        'logical_replication_relations_not_ready_count' => 3))))
+                                .and_return(double(success?: true, parsed_response: { 'message' => 'Test' }))
+
+      expect(described_class.new(args).execute).to be_truthy
+    end
+
     it 'sends all of the data in the status JSONB field in the request' do
       args = create(:geo_node_status, :healthy)
 

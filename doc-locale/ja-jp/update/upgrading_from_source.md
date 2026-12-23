@@ -1,7 +1,7 @@
 ---
 stage: GitLab Delivery
 group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: 自己コンパイルインスタンスのアップグレード
 description: 自己コンパイルインスタンスをアップグレードします。
 ---
@@ -42,7 +42,7 @@ description: 自己コンパイルインスタンスをアップグレードし�
 
 ## バックアップを作成します {#create-a-backup}
 
-前提要件:
+前提条件:
 
 - `rsync`がインストールされていることを確認してください。
 

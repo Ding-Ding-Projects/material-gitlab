@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Duo::Chat::DatasetReader, feature_category: :duo_chat do
+RSpec.describe Gitlab::Duo::Chat::DatasetReader, feature_category: :chat_engine do
   let(:dataset_dir) { Rails.root.join('ee/spec/fixtures/duo_chat_fixtures') }
 
   describe '.new' do

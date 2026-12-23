@@ -21,9 +21,9 @@ export const getTransferTabMetadata = ({ vueComponent, includeEl = false } = {})
     title: __('Transfer'),
     hash: '#transfer-quota-tab',
     testid: 'transfer-tab',
-    featureCategory: 'consumables_cost_management',
+    featureCategory: 'usage_visibility',
     component: {
-      name: 'TransferTab',
+      name: 'TransferUsageTab',
       apolloProvider,
       provide: parseProvideData(el),
       render(createElement) {

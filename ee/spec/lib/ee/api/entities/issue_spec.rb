@@ -30,19 +30,19 @@ RSpec.describe ::API::Entities::Issue, feature_category: :team_planning do
   context 'with project issue' do
     let(:issue) { project_issue }
 
-    it { is_expected.to contain_exactly(*expected_attributes) }
+    it { is_expected.to match_array(expected_attributes) }
   end
 
   context 'with group issue' do
     let(:issue) { group_issue }
 
-    it { is_expected.to contain_exactly(*expected_attributes) }
+    it { is_expected.to match_array(expected_attributes) }
   end
 
   context 'with user namespace issue' do
     let(:issue) { user_namespace_issue }
 
-    it { is_expected.to contain_exactly(*expected_attributes - [:iteration]) }
+    it { is_expected.to match_array(expected_attributes - [:iteration]) }
   end
 
   context 'with licensed feature checks' do

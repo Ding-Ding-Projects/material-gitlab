@@ -65,18 +65,26 @@ describe('CatalogGroup', () => {
     ).toEqual([false, false]);
   });
 
-  it('emits select with the item id when an option is clicked', () => {
-    createComponent();
+  describe('when an option is clicked', () => {
+    beforeEach(() => {
+      createComponent();
 
-    findOption('Soak Time').vm.$emit('click');
+      findOption('Soak Time').vm.$emit('click');
+    });
 
-    expect(wrapper.emitted('select')).toEqual([['soak_time']]);
+    it('emits select with the item id', () => {
+      expect(wrapper.emitted('select')).toEqual([['soak_time']]);
+    });
   });
 
-  it('shows a check on a selected item when it is not hovered', () => {
-    createComponent({ selectedIds: ['environment_state'] });
+  describe('when a selected item is not hovered', () => {
+    beforeEach(() => {
+      createComponent({ selectedIds: ['environment_state'] });
+    });
 
-    expect(findStateIcon('Environment State').props('name')).toBe('check-circle-filled');
+    it('shows a check on a selected item', () => {
+      expect(findStateIcon('Environment State').props('name')).toBe('check-circle-filled');
+    });
   });
 
   it('puts the description tooltip on the button, where hover and focus can reach it', () => {
@@ -87,6 +95,73 @@ describe('CatalogGroup', () => {
       'When an environment is not in the required state',
     );
     expect(findOption('Soak Time').attributes('title')).toBeUndefined();
+  });
+
+  describe('a disabled item', () => {
+    const disabledItems = { soak_time: 'Not available with Project created' };
+
+    it('stays visible, carrying the reason as its tooltip', () => {
+      createComponent({ disabledItems });
+
+      expect(findOption('Soak Time').attributes('title')).toBe(
+        'Not available with Project created',
+      );
+      expect(findOption('Environment State').attributes('title')).toBe(
+        'When an environment is not in the required state',
+      );
+    });
+
+    // aria-disabled rather than disabled, so the button still takes the hover and focus
+    // the tooltip carrying the reason needs.
+    it('is marked aria-disabled rather than disabled', () => {
+      createComponent({ disabledItems });
+
+      expect(findOption('Soak Time').attributes('aria-disabled')).toBe('true');
+      expect(findOption('Soak Time').props('disabled')).toBe(false);
+      expect(findOption('Environment State').attributes('aria-disabled')).toBeUndefined();
+    });
+
+    describe('when clicked', () => {
+      beforeEach(() => {
+        createComponent({ disabledItems });
+
+        findOption('Soak Time').vm.$emit('click');
+      });
+
+      it('emits no select', () => {
+        expect(wrapper.emitted('select')).toBeUndefined();
+      });
+    });
+
+    // A loaded policy can arrive already holding a pairing the rule refuses, and
+    // deselecting it in the picker is the way out of it.
+    it('can still be deselected while it is selected', () => {
+      createComponent({ disabledItems, selectedIds: ['soak_time'] });
+
+      findOption('Soak Time').vm.$emit('click');
+
+      expect(wrapper.emitted('select')).toEqual([['soak_time']]);
+    });
+
+    // Since that click is the way out of the pairing, announcing the item as disabled would
+    // tell a screen-reader user the one control that still works is unavailable.
+    it('is not marked aria-disabled while it is selected', () => {
+      createComponent({ disabledItems, selectedIds: ['soak_time'] });
+
+      expect(findOption('Soak Time').attributes('aria-disabled')).toBeUndefined();
+      expect(findOption('Soak Time').classes()).not.toContain('gl-cursor-not-allowed');
+    });
+
+    // The reason says the item cannot be picked, which would contradict the only control
+    // that still works, so a selected item goes back to carrying its own description.
+    it('drops the reason from its tooltip while it is selected', () => {
+      createComponent({ disabledItems, selectedIds: ['soak_time', 'environment_state'] });
+
+      expect(findOption('Soak Time').attributes('title')).toBeUndefined();
+      expect(findOption('Environment State').attributes('title')).toBe(
+        'When an environment is not in the required state',
+      );
+    });
   });
 
   it.each(['mouseenter', 'focusin'])(
@@ -112,11 +187,15 @@ describe('CatalogGroup', () => {
     expect(findStateIcon('Environment State').props('name')).toBe('check-circle-filled');
   });
 
-  it('shows no info cue when the highlighted item has no description', async () => {
-    createComponent();
+  describe('when the highlighted item has no description', () => {
+    beforeEach(async () => {
+      createComponent();
 
-    await findOption('Soak Time').vm.$emit('focusin');
+      await findOption('Soak Time').vm.$emit('focusin');
+    });
 
-    expect(findStateIcon('Soak Time')).toBeUndefined();
+    it('shows no info cue', () => {
+      expect(findStateIcon('Soak Time')).toBeUndefined();
+    });
   });
 });

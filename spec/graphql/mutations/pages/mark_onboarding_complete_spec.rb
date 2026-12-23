@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Mutations::Pages::MarkOnboardingComplete, feature_category: :pages do
   include GraphqlHelpers
 
-  let_it_be(:project) { create(:project, :public, :repository) }
+  let_it_be(:project) { create(:project, :public) }
   let_it_be(:developer) { create(:user, developer_of: project) }
   let_it_be(:owner) { create(:user, owner_of: project) }
 
@@ -44,7 +44,7 @@ RSpec.describe Mutations::Pages::MarkOnboardingComplete, feature_category: :page
       let(:current_user) { developer }
 
       it 'raises an error' do
-        expect { subject }.to raise_error(
+        expect { resolve }.to raise_error(
           Gitlab::Graphql::Errors::ResourceNotAvailable,
           Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR
         )

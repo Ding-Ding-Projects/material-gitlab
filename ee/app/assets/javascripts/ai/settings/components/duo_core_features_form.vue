@@ -1,35 +1,11 @@
 <script>
 import { GlFormCheckbox, GlFormGroup, GlLink, GlSprintf, GlTooltipDirective } from '@gitlab/ui';
-import { s__, __ } from '~/locale';
+import { s__ } from '~/locale';
 import { DOCS_URL } from '~/constants';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import PromoPageLink from '~/vue_shared/components/promo_page_link/promo_page_link.vue';
 
 export default {
   name: 'DuoCoreFeaturesForm',
-  i18n: {
-    sectionTitle: __('GitLab Duo Core'),
-    subtitle: s__(
-      'AiPowered|Allow users without a GitLab Duo Pro or Enterprise seat to access GitLab Duo Agent Platform features. %{linkStart}Which features are included%{linkEnd}?',
-    ),
-    subtitleOld: s__(
-      'AiPowered|When this setting is turned on, users can access features included in the GitLab Duo Core add-on. %{linkStart}Which features are included%{linkEnd}?',
-    ),
-    checkboxLabel: s__('AiPowered|Turn on GitLab Duo Agent Platform access'),
-    checkboxLabelOld: s__('AiPowered|Turn on features for GitLab Duo Core'),
-    checkboxHelpTextSaaS: s__(
-      'AiPowered|This setting applies to the top-level group. By turning on these features, you accept the %{termsLinkStart}GitLab Duo AI Terms%{termsLinkEnd} unless your organization has a separate agreement with GitLab that governs AI usage. %{prerequisitesLinkStart}What are the prerequisites for the GitLab Duo Agent Platform%{prerequisitesLinkEnd}?',
-    ),
-    checkboxHelpTextSaaSOld: s__(
-      'AiPowered|This setting applies to the top-level group. By turning on these features, you accept the %{termsLinkStart}GitLab Duo AI Terms%{termsLinkEnd} unless your organization has a separate agreement with GitLab that governs AI usage.',
-    ),
-    checkboxHelpTextSelfManaged: s__(
-      'AiPowered|This setting applies to the entire instance. By turning on these features, you accept the %{termsLinkStart}GitLab Duo AI Terms%{termsLinkEnd} unless your organization has a separate agreement with GitLab that governs AI usage. %{prerequisitesLinkStart}What are the prerequisites for the GitLab Duo Agent Platform%{prerequisitesLinkEnd}?',
-    ),
-    checkboxHelpTextSelfManagedOld: s__(
-      'AiPowered|This setting applies to the entire instance. By turning on these features, you accept the %{termsLinkStart}GitLab Duo AI Terms%{termsLinkEnd} unless your organization has a separate agreement with GitLab that governs AI usage.',
-    ),
-  },
   components: {
     GlFormCheckbox,
     GlFormGroup,
@@ -40,7 +16,6 @@ export default {
   directives: {
     tooltip: GlTooltipDirective,
   },
-  mixins: [glFeatureFlagMixin()],
   inject: ['isSaaS'],
   props: {
     disabledCheckbox: {
@@ -68,24 +43,22 @@ export default {
       return this.disabledCheckbox || this.disabledByDap;
     },
     subtitle() {
-      return this.glFeatures.noDuoClassicForDuoCoreUsers
-        ? this.$options.i18n.subtitle
-        : this.$options.i18n.subtitleOld;
+      return s__(
+        'AiPowered|Allow users without a GitLab Duo Pro or Enterprise seat to access GitLab Duo Agent Platform features. %{linkStart}Which features are included%{linkEnd}?',
+      );
     },
     checkboxLabel() {
-      return this.glFeatures.noDuoClassicForDuoCoreUsers
-        ? this.$options.i18n.checkboxLabel
-        : this.$options.i18n.checkboxLabelOld;
+      return s__('AiPowered|Turn on GitLab Duo Agent Platform access');
     },
     description() {
       if (this.isSaaS) {
-        return this.glFeatures.noDuoClassicForDuoCoreUsers
-          ? this.$options.i18n.checkboxHelpTextSaaS
-          : this.$options.i18n.checkboxHelpTextSaaSOld;
+        return s__(
+          'AiPowered|This setting applies to the top-level group. By turning on these features, you accept the %{termsLinkStart}GitLab Duo AI Terms%{termsLinkEnd} unless your organization has a separate agreement with GitLab that governs AI usage. %{prerequisitesLinkStart}What are the prerequisites for the GitLab Duo Agent Platform%{prerequisitesLinkEnd}?',
+        );
       }
-      return this.glFeatures.noDuoClassicForDuoCoreUsers
-        ? this.$options.i18n.checkboxHelpTextSelfManaged
-        : this.$options.i18n.checkboxHelpTextSelfManagedOld;
+      return s__(
+        'AiPowered|This setting applies to the entire instance. By turning on these features, you accept the %{termsLinkStart}GitLab Duo AI Terms%{termsLinkEnd} unless your organization has a separate agreement with GitLab that governs AI usage. %{prerequisitesLinkStart}What are the prerequisites for the GitLab Duo Agent Platform%{prerequisitesLinkEnd}?',
+      );
     },
   },
   methods: {
@@ -101,7 +74,7 @@ export default {
 </script>
 <template>
   <div>
-    <gl-form-group :label="$options.i18n.sectionTitle" class="gl-my-4">
+    <gl-form-group :label="__('GitLab Duo Core')" class="gl-my-4">
       <template #label-description>
         <gl-sprintf :message="subtitle">
           <template #link="{ content }">
@@ -138,10 +111,7 @@ export default {
                 content
               }}</promo-page-link>
             </template>
-            <template
-              v-if="glFeatures.noDuoClassicForDuoCoreUsers"
-              #prerequisitesLink="{ content }"
-            >
+            <template #prerequisitesLink="{ content }">
               <gl-link :href="$options.duoCorePrerequisitesPath" target="_blank">{{
                 content
               }}</gl-link>

@@ -28,9 +28,9 @@ module Gitlab
         attr_reader :labels
 
         def validate!
-          unless labels.any?
-            raise InvalidLabelsError, "Invalid value for `labels`: `#{labels}`. It must be a non-empty array!"
-          end
+          return if labels.any?
+
+          raise InvalidLabelsError, "Invalid value for `labels`: `#{labels}`. It must be a non-empty array!"
         end
 
         def count_per_label
@@ -42,7 +42,7 @@ module Gitlab
         end
 
         def initial_labels_count_hash
-          (labels + [Gitlab::Insights::UNCATEGORIZED]).index_with do |label|
+          (labels + [Gitlab::Insights::UNCATEGORIZED]).index_with do |_label|
             0
           end
         end

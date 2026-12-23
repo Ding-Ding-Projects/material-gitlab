@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Graphql::Aggregations::Issues::LazyLinksAggregate do
+RSpec.describe Gitlab::Graphql::Aggregations::Issues::LazyLinksAggregate, feature_category: :portfolio_management do
   it_behaves_like 'issuable lazy links aggregate' do
     let(:issuable_id) { 37 }
 

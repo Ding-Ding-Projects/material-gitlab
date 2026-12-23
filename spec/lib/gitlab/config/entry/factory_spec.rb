@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Config::Entry::Factory do
+RSpec.describe Gitlab::Config::Entry::Factory, feature_category: :pipeline_composition do
   describe '#create!' do
     before do
       stub_const('Commands', Class.new(Gitlab::Config::Entry::Node))
@@ -54,7 +54,7 @@ RSpec.describe Gitlab::Config::Entry::Factory do
         end
 
         it 'makes object inheritable' do
-          expect(factory.inheritable?).to eq true
+          expect(factory.inheritable?).to be true
         end
       end
 
@@ -103,7 +103,7 @@ RSpec.describe Gitlab::Config::Entry::Factory do
     end
 
     context 'when passing metadata' do
-      let(:entry) { spy('entry') }
+      let(:entry) { class_double(Gitlab::Config::Entry::Node, default: nil, new: nil) }
 
       it 'passes metadata as a parameter' do
         factory

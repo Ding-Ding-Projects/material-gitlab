@@ -10,4 +10,11 @@ RSpec.describe GitlabSchema.types['AccessLevelDeployKey'], feature_category: :so
   it { is_expected.to require_graphql_authorizations(:read_deploy_key) }
 
   it { is_expected.to have_graphql_fields(fields).at_least }
+
+  it 'skips granular token authorization because the parent authorizes' do
+    directive = described_class.directives.find { |d| d.is_a?(::Directives::Authz::GranularScope) }
+
+    expect(directive.arguments[:skip_reason]).to eq('parent_authorizes')
+    expect(directive.arguments[:parent_authorizes]).to eq(%w[read_deploy_key])
+  end
 end

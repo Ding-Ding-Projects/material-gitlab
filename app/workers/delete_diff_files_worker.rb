@@ -9,19 +9,12 @@ class DeleteDiffFilesWorker # rubocop:disable Scalability/IdempotentWorker
 
   feature_category :code_review_workflow
 
-  # rubocop: disable CodeReuse/ActiveRecord
   def perform(merge_request_diff_id)
-    merge_request_diff = MergeRequestDiff.find(merge_request_diff_id)
+    merge_request_diff = MergeRequestDiff.find_by_id(merge_request_diff_id)
 
-    return if merge_request_diff.without_files?
+    return unless merge_request_diff
+    return if merge_request_diff.without_files? && !merge_request_diff.stored_externally?
 
-    MergeRequestDiff.transaction do
-      MergeRequestDiffFile
-        .where(merge_request_diff_id: merge_request_diff.id)
-        .delete_all
-
-      merge_request_diff.clean!
-    end
+    merge_request_diff.clean_files!
   end
-  # rubocop: enable CodeReuse/ActiveRecord
 end

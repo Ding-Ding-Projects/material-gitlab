@@ -23,8 +23,18 @@ RSpec.describe Projects::OpenWorkItemsCountService, :use_clean_rails_memory_stor
     let_it_be(:test_case)   { create(:work_item, :test_case, :opened, project: project) }
     let_it_be(:requirement) { create(:work_item, :requirement, :opened, project: project) }
 
-    it 'excludes test_case and requirement work items, counting only filterable types' do
-      expect(service.count).to eq(1) # only the issue-type work_item
+    it 'excludes requirement work items, counting only filterable types' do
+      expect(service.count).to eq(2)
+    end
+
+    context 'when work_item_test_case_migration is disabled' do
+      before do
+        stub_feature_flags(work_item_test_case_migration: false)
+      end
+
+      it 'excludes test_case and requirement work items' do
+        expect(service.count).to eq(1)
+      end
     end
 
     context 'when a custom work item type is disabled via type visibility' do
@@ -47,7 +57,7 @@ RSpec.describe Projects::OpenWorkItemsCountService, :use_clean_rails_memory_stor
       end
 
       it 'counts all filterable items excluding the disabled custom type' do
-        expect(service.count).to eq(1)
+        expect(service.count).to eq(2)
       end
     end
   end

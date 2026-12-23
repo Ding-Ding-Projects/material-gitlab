@@ -41,7 +41,6 @@ describe('DeleteRotationModal', () => {
 
   function createComponentWithApollo({
     destroyHandler = jest.fn().mockResolvedValue(destroyRotationResponse),
-    props = {},
   } = {}) {
     Vue.use(VueApollo);
     destroyRotationHandler = destroyHandler;
@@ -67,7 +66,6 @@ describe('DeleteRotationModal', () => {
         rotation,
         modalId: deleteRotationModalId,
         schedule,
-        ...props,
       },
       provide: {
         projectPath,

@@ -38,7 +38,7 @@ RSpec.describe 'Projects > Settings > Repository > Branch rules > Branch rules l
 
         click_button 'Add branch rule'
 
-        expect(page).not_to have_content 'All protected branches'
+        expect(page).to have_no_text 'All protected branches'
       end
     end
   end
@@ -56,7 +56,7 @@ RSpec.describe 'Projects > Settings > Repository > Branch rules > Branch rules l
 
         click_button 'Add branch rule'
 
-        expect(page).to have_content 'All protected branches'
+        expect(page).to have_text 'All protected branches'
       end
     end
   end

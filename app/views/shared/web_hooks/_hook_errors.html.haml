@@ -2,12 +2,15 @@
   strong_end: '</strong>'.html_safe }
 - help_link = link_to('', help_page_path('user/project/integrations/webhooks.md', anchor: 'auto-disabled-webhooks'), target: '_blank', rel: 'noopener noreferrer')
 - if hook.rate_limited?
-  - placeholders = { limit: number_with_delimiter(hook.rate_limit),
-    root_namespace: hook.parent.root_namespace.path }
   = render Pajamas::AlertComponent.new(title: s_('Webhooks|Webhook rate limit has been reached'),
     variant: :danger) do |c|
     - c.with_body do
-      = s_("Webhooks|Webhooks for %{root_namespace} are now disabled because they've been triggered more than %{limit} times per minute. These webhooks are re-enabled automatically in the next minute.").html_safe % placeholders
+      - if hook.is_a?(SystemHook)
+        = safe_format(s_("Webhooks|System hooks for %{organization} are now disabled because they've been triggered more than %{limit} times per minute. These system hooks are re-enabled automatically in the next minute."), organization: hook.organization.name, limit: number_with_delimiter(hook.rate_limit))
+      - else
+        - placeholders = { limit: number_with_delimiter(hook.rate_limit),
+          root_namespace: hook.parent.root_namespace.path }
+        = s_("Webhooks|Webhooks for %{root_namespace} are now disabled because they've been triggered more than %{limit} times per minute. These webhooks are re-enabled automatically in the next minute.").html_safe % placeholders
 - elsif hook.permanently_disabled?
   - failure_count = { failure_count: hook.recent_failures }
   = render Pajamas::AlertComponent.new(title: s_('Webhooks|Webhook disabled'),

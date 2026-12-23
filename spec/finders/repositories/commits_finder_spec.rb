@@ -20,6 +20,23 @@ RSpec.describe Repositories::CommitsFinder, feature_category: :source_code_manag
     end
   end
 
+  describe '#per_page' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:per_page, :expected) do
+      nil | 20
+      0   | 20
+      5   | 5
+      150 | 100
+    end
+
+    with_them do
+      let(:params) { { per_page: per_page } }
+
+      it { expect(finder.per_page).to eq(expected) }
+    end
+  end
+
   describe '#execute' do
     context 'with offset pagination (gitaly_pagination: false)' do
       subject(:commits) { finder.execute(gitaly_pagination: false) }
@@ -137,6 +154,18 @@ RSpec.describe Repositories::CommitsFinder, feature_category: :source_code_manag
     context 'with gitaly pagination (gitaly_pagination: true)' do
       subject(:commits) { finder.execute(gitaly_pagination: true) }
 
+      shared_examples 'keyset matches offset for filter' do |filter|
+        it 'matches offset pagination for the same filter' do
+          offset_commits = described_class.new(project, filter.merge(per_page: 100))
+            .execute(gitaly_pagination: false)
+
+          keyset_commits = described_class.new(project, filter.merge(per_page: 100))
+            .execute(gitaly_pagination: true)
+
+          expect(keyset_commits.map(&:id)).to eq(offset_commits.map(&:id))
+        end
+      end
+
       context 'when no params are given' do
         it 'returns commits from the default branch' do
           expect(commits).to be_present
@@ -229,15 +258,7 @@ RSpec.describe Repositories::CommitsFinder, feature_category: :source_code_manag
           expect(first_parent_only.map(&:id).size).to be < full.map(&:id).size
         end
 
-        it 'matches offset pagination for the same first_parent filter' do
-          offset_commits = described_class.new(project, { first_parent: true, per_page: 100 })
-            .execute(gitaly_pagination: false)
-
-          keyset_commits = described_class.new(project, { first_parent: true, per_page: 100 })
-            .execute(gitaly_pagination: true)
-
-          expect(keyset_commits.map(&:id)).to eq(offset_commits.map(&:id))
-        end
+        it_behaves_like 'keyset matches offset for filter', { first_parent: true }
       end
 
       context 'when order is topo' do
@@ -255,15 +276,7 @@ RSpec.describe Repositories::CommitsFinder, feature_category: :source_code_manag
           expect(commits).to be_present
         end
 
-        it 'matches offset pagination for the same order filter' do
-          offset_commits = described_class.new(project, { order: 'topo', per_page: 100 })
-            .execute(gitaly_pagination: false)
-
-          keyset_commits = described_class.new(project, { order: 'topo', per_page: 100 })
-            .execute(gitaly_pagination: true)
-
-          expect(keyset_commits.map(&:id)).to eq(offset_commits.map(&:id))
-        end
+        it_behaves_like 'keyset matches offset for filter', { order: 'topo' }
       end
 
       context 'when order is default' do
@@ -321,10 +334,9 @@ RSpec.describe Repositories::CommitsFinder, feature_category: :source_code_manag
         end
 
         context 'when the path contains a glob metacharacter' do
-          # Commit a file whose name literally contains a glob metacharacter to
-          # an isolated branch, so the tests compare against real, non-empty data
-          # instead of an empty result. The branch keeps the shared fixture repo's
-          # default branch pristine for sibling examples.
+          # Commit a file whose name contains a glob metacharacter to an isolated branch,
+          # so tests compare against real data while the shared default branch stays
+          # pristine for sibling examples.
           let_it_be(:user) { project.first_owner }
           let_it_be(:literal_path) { 'files/ruby/star*.rb' }
           let_it_be(:glob_branch) do
@@ -361,6 +373,42 @@ RSpec.describe Repositories::CommitsFinder, feature_category: :source_code_manag
             expect(keyset_commits.map(&:id)).to eq(offset_commits.map(&:id))
           end
         end
+
+        context 'when the path was renamed in its history and follow is not given' do
+          let(:params) { { ref_name: 'blame-on-renamed', path: 'files/plain_text/renamed' } }
+
+          it 'returns literal-path history rather than following the rename', :aggregate_failures do
+            followed_commits = described_class.new(project, params.merge(follow: true))
+              .execute(gitaly_pagination: false)
+            literal_commits = described_class.new(project, params.merge(follow: false))
+              .execute(gitaly_pagination: false)
+
+            expect(literal_commits).to be_present
+            expect(commits.map(&:id)).to match_array(literal_commits.map(&:id))
+            expect(commits.map(&:id)).not_to match_array(followed_commits.map(&:id))
+          end
+        end
+      end
+
+      context 'with a commit that carries trailers' do
+        # The tip of this ref carries a Signed-off-by trailer in its message.
+        let(:ref_name) { '6d394385cf567f80a8fd85055db1ab4c5295806f' }
+        let(:signed_off_by) { 'Dmitriy Zaporozhets <dmitriy.zaporozhets@gmail.com>' }
+        let(:params) { { ref_name: ref_name, per_page: 1 } }
+
+        context 'when trailers is requested' do
+          let(:params) { super().merge(trailers: true) }
+
+          it 'parses the commit trailers' do
+            expect(commits.first.trailers).to eq('Signed-off-by' => signed_off_by)
+          end
+        end
+
+        context 'when trailers is not requested' do
+          it 'returns no trailers' do
+            expect(commits.first.trailers).to eq({})
+          end
+        end
       end
 
       context 'when per_page is specified' do
@@ -388,31 +436,12 @@ RSpec.describe Repositories::CommitsFinder, feature_category: :source_code_manag
       it_behaves_like 'returns empty when repository does not exist'
 
       context 'with parameter validation' do
-        using RSpec::Parameterized::TableSyntax
+        context 'when follow is given' do
+          let(:params) { { follow: true } }
 
-        where(:param_name, :param_value) do
-          'trailers'     | true
-          'follow'       | true
-        end
-
-        with_them do
-          let(:params) { { param_name.to_sym => param_value } }
-
-          it "raises UnsupportedKeysetParamError for unsupported param" do
+          it 'raises UnsupportedKeysetParamError' do
             expect { commits }.to raise_error(described_class::UnsupportedKeysetParamError) do |error|
               expect(error).to be_a(ArgumentError)
-              expect(error.message).to include("'#{param_name}'")
-              expect(error.message).to include(described_class::KEYSET_PARAM_ERROR_SUFFIX)
-            end
-          end
-        end
-
-        context 'when multiple unsupported params are given' do
-          let(:params) { { trailers: true, follow: true } }
-
-          it 'raises UnsupportedKeysetParamError listing all unsupported params' do
-            expect { commits }.to raise_error(described_class::UnsupportedKeysetParamError) do |error|
-              expect(error.message).to include("'trailers'")
               expect(error.message).to include("'follow'")
               expect(error.message).to include(described_class::KEYSET_PARAM_ERROR_SUFFIX)
             end
@@ -421,6 +450,14 @@ RSpec.describe Repositories::CommitsFinder, feature_category: :source_code_manag
 
         context 'when first_parent is given' do
           let(:params) { { first_parent: true } }
+
+          it 'does not raise an error' do
+            expect { commits }.not_to raise_error
+          end
+        end
+
+        context 'when trailers is given' do
+          let(:params) { { trailers: true } }
 
           it 'does not raise an error' do
             expect { commits }.not_to raise_error

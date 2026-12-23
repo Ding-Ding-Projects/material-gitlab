@@ -5,10 +5,10 @@ require 'spec_helper'
 RSpec.describe 'groups/billings/index', :with_trial_types, :saas, :aggregate_failures, feature_category: :subscription_management do
   include RenderedHtml
 
-  let_it_be(:user) { create(:user) }
   let_it_be(:group) { create(:group_with_plan, plan: :free_plan) }
-  let_it_be(:project) { create(:project, namespace: group) }
   let_it_be(:plans_data) { billing_plans_data.map { |plan| Hashie::Mash.new(plan) } }
+
+  let(:user) { build_stubbed(:user) }
 
   before do
     stub_signing_key
@@ -47,15 +47,7 @@ RSpec.describe 'groups/billings/index', :with_trial_types, :saas, :aggregate_fai
       it 'does not render the component' do
         render
 
-        expect(rendered).not_to have_css('[data-testid="duo-enterprise-trial-alert"]')
-      end
-    end
-
-    shared_examples 'with duo enterprise trial alert' do
-      it 'renders the component' do
-        render
-
-        expect(rendered).to have_css('[data-testid="duo-enterprise-trial-alert"]')
+        expect(rendered).to have_no_css('[data-testid="duo-enterprise-trial-alert"]')
       end
     end
 
@@ -63,7 +55,7 @@ RSpec.describe 'groups/billings/index', :with_trial_types, :saas, :aggregate_fai
       it 'renders the dap monthly credit billing page' do
         render
 
-        expect(rendered).to have_selector('#js-free-trial-plan-billing-with-dap-monthly-commit')
+        expect(rendered).to have_css('#js-free-trial-plan-billing-with-dap-monthly-commit')
       end
 
       it 'renders the trusted by section with company logos' do
@@ -80,6 +72,12 @@ RSpec.describe 'groups/billings/index', :with_trial_types, :saas, :aggregate_fai
         expect(rendered).to have_css('img[alt="UBS"][title="UBS"]')
       end
 
+      it 'renders the expert contact section above the trusted by section' do
+        render
+
+        expect(rendered.index('Have a question?')).to be < rendered.index('Trusted by')
+      end
+
       it 'applies correct CSS classes for dark mode support' do
         render
 
@@ -88,13 +86,29 @@ RSpec.describe 'groups/billings/index', :with_trial_types, :saas, :aggregate_fai
         end
 
         expect(rendered).to have_css('img[alt="Carfax"]')
-        expect(rendered).not_to have_css('img[alt="Carfax"].dark\\:gl-invert')
+        expect(rendered).to have_no_css('img[alt="Carfax"].dark\\:gl-invert')
       end
 
       it 'has tracking items set as expected' do
         render
 
         expect(rendered).to have_tracking(action: 'render', label: 'free')
+      end
+
+      context 'with a GitLab Credits subscription that expires within 30 days' do
+        let_it_be(:owner) { create(:user, owner_of: group) }
+        let(:user) { owner }
+
+        before_all do
+          create(:gitlab_subscription_add_on_purchase, :gitlab_credits, namespace: group,
+            expires_on: 10.days.from_now.to_date)
+        end
+
+        it 'renders the GitLab Credits expiry alert' do
+          render
+
+          expect(rendered).to have_text('Your GitLab Credits subscription expires on')
+        end
       end
     end
 
@@ -119,7 +133,7 @@ RSpec.describe 'groups/billings/index', :with_trial_types, :saas, :aggregate_fai
 
         expect(rendered).to render_template('_top_level_billing_plan_header')
         expect(rendered).to render_template('shared/billings/_billing_plans')
-        expect(rendered).to have_selector('#js-billing-plans')
+        expect(rendered).to have_css('#js-billing-plans')
       end
 
       it 'has tracking items set as expected' do
@@ -128,13 +142,12 @@ RSpec.describe 'groups/billings/index', :with_trial_types, :saas, :aggregate_fai
         expect(rendered).to have_tracking(action: 'render', label: 'paid')
       end
 
-      it_behaves_like 'with duo enterprise trial alert'
+      it_behaves_like 'without duo enterprise trial alert'
     end
 
     context 'when purchasing a plan' do
       before do
-        allow(view).to receive(:params).and_return(purchased_quantity: quantity)
-        allow(view).to receive(:plan_title).and_return('Bronze')
+        allow(view).to receive_messages(params: { purchased_quantity: quantity }, plan_title: 'Bronze')
       end
 
       let(:quantity) { '1' }

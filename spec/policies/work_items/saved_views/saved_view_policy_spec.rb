@@ -9,15 +9,29 @@ RSpec.describe WorkItems::SavedViews::SavedViewPolicy, feature_category: :planni
 
   subject(:policy) { described_class.new(user, saved_view) }
 
+  describe 'delegation' do
+    context 'when namespace is a group' do
+      let(:saved_view) { build_stubbed(:saved_view, namespace: build_stubbed(:group)) }
+
+      it { is_expected.to delegate_to(GroupPolicy) }
+    end
+
+    context 'when namespace is a project namespace' do
+      let(:saved_view) { build_stubbed(:saved_view, namespace: build_stubbed(:project).project_namespace) }
+
+      it { is_expected.to delegate_to(ProjectPolicy) }
+    end
+  end
+
   describe 'is_author condition' do
     context 'when user is the author' do
-      let(:saved_view) { create(:saved_view, created_by_id: user.id) }
+      let_it_be(:saved_view) { create(:saved_view, created_by_id: user.id) }
 
       it { expect_allowed(:read_saved_view) }
     end
 
     context 'when user is not the author and saved view is private' do
-      let(:saved_view) { create(:saved_view, created_by_id: other_user.id, namespace: group, private: true) }
+      let_it_be(:saved_view) { create(:saved_view, created_by_id: other_user.id, namespace: group, private: true) }
 
       before_all do
         group.add_developer(user)
@@ -31,7 +45,7 @@ RSpec.describe WorkItems::SavedViews::SavedViewPolicy, feature_category: :planni
     context 'when user is nil' do
       subject(:policy) { described_class.new(nil, saved_view) }
 
-      let(:saved_view) { create(:saved_view) }
+      let_it_be(:saved_view) { create(:saved_view) }
 
       it { expect_disallowed(:read_saved_view) }
       it { expect_disallowed(:update_saved_view) }
@@ -41,10 +55,10 @@ RSpec.describe WorkItems::SavedViews::SavedViewPolicy, feature_category: :planni
 
   describe 'update and delete shared saved views' do
     context 'when namespace is a group' do
-      let(:saved_view) { create(:saved_view, namespace: group, private: false) }
+      let_it_be(:saved_view) { create(:saved_view, namespace: group, private: false) }
 
       context 'when user has the planner role that grants update and delete shared saved view permissions' do
-        before do
+        before_all do
           group.add_planner(user)
         end
 
@@ -69,12 +83,11 @@ RSpec.describe WorkItems::SavedViews::SavedViewPolicy, feature_category: :planni
         end
 
         it 'allows reading public saved views' do
-          expect(policy).to be_allowed(:read_saved_view)
+          expect_allowed(:read_saved_view)
         end
 
         it 'disallows updating and deleting' do
-          expect(policy).to be_disallowed(:update_saved_view)
-          expect(policy).to be_disallowed(:delete_saved_view)
+          expect_disallowed(:update_saved_view, :delete_saved_view)
         end
       end
     end
@@ -109,12 +122,11 @@ RSpec.describe WorkItems::SavedViews::SavedViewPolicy, feature_category: :planni
         end
 
         it 'allows reading public saved views' do
-          expect(policy).to be_allowed(:read_saved_view)
+          expect_allowed(:read_saved_view)
         end
 
         it 'disallows updating and deleting' do
-          expect(policy).to be_disallowed(:update_saved_view)
-          expect(policy).to be_disallowed(:delete_saved_view)
+          expect_disallowed(:update_saved_view, :delete_saved_view)
         end
       end
     end
@@ -130,6 +142,8 @@ RSpec.describe WorkItems::SavedViews::SavedViewPolicy, feature_category: :planni
         end
 
         it { expect_allowed(:read_saved_view) }
+
+        it { expect_allowed(:read_work_item_saved_view) }
       end
 
       context 'when user cannot read namespace' do
@@ -137,20 +151,38 @@ RSpec.describe WorkItems::SavedViews::SavedViewPolicy, feature_category: :planni
         let_it_be(:saved_view) { create(:saved_view, namespace: private_group, private: false) }
 
         it { expect_disallowed(:read_saved_view) }
+
+        it { expect_disallowed(:read_work_item_saved_view) }
       end
     end
 
     context 'with private saved view' do
       let_it_be(:saved_view) { create(:saved_view, namespace: group, private: true, created_by_id: other_user.id) }
 
-      context 'when user is the author' do
-        let(:saved_view) { create(:saved_view, namespace: group, private: true, created_by_id: user.id) }
+      context 'when user is the author with the planner role' do
+        let_it_be(:saved_view) { create(:saved_view, namespace: group, private: true, created_by_id: user.id) }
+
+        before_all do
+          group.add_planner(user)
+        end
+
+        it { expect_allowed(:read_saved_view) }
+
+        it { expect_allowed(:read_work_item_saved_view) }
+      end
+
+      context 'when user is the author but has been downgraded below planner' do
+        let_it_be(:saved_view) { create(:saved_view, namespace: group, private: true, created_by_id: user.id) }
 
         before_all do
           group.add_guest(user)
         end
 
         it { expect_allowed(:read_saved_view) }
+        it { expect_allowed(:read_work_item_saved_view) }
+        it { expect_allowed(:subscribe_saved_view) }
+        it { expect_allowed(:unsubscribe_saved_view) }
+        it { expect_allowed(:reorder_saved_view) }
       end
 
       context 'when user is not the author' do
@@ -159,6 +191,8 @@ RSpec.describe WorkItems::SavedViews::SavedViewPolicy, feature_category: :planni
         end
 
         it { expect_disallowed(:read_saved_view) }
+
+        it { expect_disallowed(:read_work_item_saved_view) }
       end
     end
   end
@@ -173,8 +207,11 @@ RSpec.describe WorkItems::SavedViews::SavedViewPolicy, feature_category: :planni
         end
 
         it { expect_allowed(:subscribe_saved_view) }
+        it { expect_allowed(:subscribe_work_item_saved_view) }
         it { expect_allowed(:unsubscribe_saved_view) }
+        it { expect_allowed(:unsubscribe_work_item_saved_view) }
         it { expect_allowed(:reorder_saved_view) }
+        it { expect_allowed(:reorder_work_item_saved_view) }
       end
 
       context 'when user cannot read the namespace' do
@@ -182,8 +219,11 @@ RSpec.describe WorkItems::SavedViews::SavedViewPolicy, feature_category: :planni
         let_it_be(:saved_view) { create(:saved_view, namespace: private_group, private: false) }
 
         it { expect_disallowed(:subscribe_saved_view) }
+        it { expect_disallowed(:subscribe_work_item_saved_view) }
         it { expect_disallowed(:unsubscribe_saved_view) }
+        it { expect_disallowed(:unsubscribe_work_item_saved_view) }
         it { expect_disallowed(:reorder_saved_view) }
+        it { expect_disallowed(:reorder_work_item_saved_view) }
       end
     end
 
@@ -195,8 +235,11 @@ RSpec.describe WorkItems::SavedViews::SavedViewPolicy, feature_category: :planni
       end
 
       it { expect_disallowed(:subscribe_saved_view) }
+      it { expect_disallowed(:subscribe_work_item_saved_view) }
       it { expect_disallowed(:unsubscribe_saved_view) }
+      it { expect_disallowed(:unsubscribe_work_item_saved_view) }
       it { expect_disallowed(:reorder_saved_view) }
+      it { expect_disallowed(:reorder_work_item_saved_view) }
     end
 
     context 'when user is nil' do
@@ -205,8 +248,11 @@ RSpec.describe WorkItems::SavedViews::SavedViewPolicy, feature_category: :planni
       let_it_be(:saved_view) { create(:saved_view, private: false) }
 
       it { expect_disallowed(:subscribe_saved_view) }
+      it { expect_disallowed(:subscribe_work_item_saved_view) }
       it { expect_disallowed(:unsubscribe_saved_view) }
+      it { expect_disallowed(:unsubscribe_work_item_saved_view) }
       it { expect_disallowed(:reorder_saved_view) }
+      it { expect_disallowed(:reorder_work_item_saved_view) }
     end
   end
 
@@ -220,6 +266,7 @@ RSpec.describe WorkItems::SavedViews::SavedViewPolicy, feature_category: :planni
         end
 
         it { expect_allowed(:update_saved_view) }
+        it { expect_allowed(:update_work_item_saved_view) }
       end
 
       context 'when user lacks shared saved view permissions' do
@@ -228,20 +275,44 @@ RSpec.describe WorkItems::SavedViews::SavedViewPolicy, feature_category: :planni
         end
 
         it { expect_disallowed(:update_saved_view) }
+        it { expect_disallowed(:update_work_item_saved_view) }
+      end
+
+      context 'when user is the author but has been downgraded below planner' do
+        let_it_be(:saved_view) { create(:saved_view, namespace: group, private: false, created_by_id: user.id) }
+
+        before_all do
+          group.add_guest(user)
+        end
+
+        it { expect_disallowed(:update_saved_view) }
+        it { expect_disallowed(:update_work_item_saved_view) }
       end
     end
 
     context 'with private saved view' do
       let_it_be(:saved_view) { create(:saved_view, namespace: group, private: true, created_by_id: other_user.id) }
 
-      context 'when user is the author' do
-        let(:saved_view) { create(:saved_view, namespace: group, private: true, created_by_id: user.id) }
+      context 'when user is the author with the planner role' do
+        let_it_be(:saved_view) { create(:saved_view, namespace: group, private: true, created_by_id: user.id) }
+
+        before_all do
+          group.add_planner(user)
+        end
+
+        it { expect_allowed(:update_saved_view) }
+        it { expect_allowed(:update_work_item_saved_view) }
+      end
+
+      context 'when user is the author but has been downgraded below planner' do
+        let_it_be(:saved_view) { create(:saved_view, namespace: group, private: true, created_by_id: user.id) }
 
         before_all do
           group.add_guest(user)
         end
 
-        it { expect_allowed(:update_saved_view) }
+        it { expect_disallowed(:update_saved_view) }
+        it { expect_disallowed(:update_work_item_saved_view) }
       end
 
       context 'when user is not the author but has shared saved view permissions' do
@@ -250,6 +321,7 @@ RSpec.describe WorkItems::SavedViews::SavedViewPolicy, feature_category: :planni
         end
 
         it { expect_disallowed(:update_saved_view) }
+        it { expect_disallowed(:update_work_item_saved_view) }
       end
     end
   end
@@ -264,6 +336,7 @@ RSpec.describe WorkItems::SavedViews::SavedViewPolicy, feature_category: :planni
         end
 
         it { expect_allowed(:delete_saved_view) }
+        it { expect_allowed(:delete_work_item_saved_view) }
       end
 
       context 'when user lacks shared saved view permissions' do
@@ -272,20 +345,44 @@ RSpec.describe WorkItems::SavedViews::SavedViewPolicy, feature_category: :planni
         end
 
         it { expect_disallowed(:delete_saved_view) }
+        it { expect_disallowed(:delete_work_item_saved_view) }
+      end
+
+      context 'when user is the author but has been downgraded below planner' do
+        let_it_be(:saved_view) { create(:saved_view, namespace: group, private: false, created_by_id: user.id) }
+
+        before_all do
+          group.add_guest(user)
+        end
+
+        it { expect_disallowed(:delete_saved_view) }
+        it { expect_disallowed(:delete_work_item_saved_view) }
       end
     end
 
     context 'with private saved view' do
       let_it_be(:saved_view) { create(:saved_view, namespace: group, private: true, created_by_id: other_user.id) }
 
-      context 'when user is the author' do
-        let(:saved_view) { create(:saved_view, namespace: group, private: true, created_by_id: user.id) }
+      context 'when user is the author with the planner role' do
+        let_it_be(:saved_view) { create(:saved_view, namespace: group, private: true, created_by_id: user.id) }
+
+        before_all do
+          group.add_planner(user)
+        end
+
+        it { expect_allowed(:delete_saved_view) }
+        it { expect_allowed(:delete_work_item_saved_view) }
+      end
+
+      context 'when user is the author but has been downgraded below planner' do
+        let_it_be(:saved_view) { create(:saved_view, namespace: group, private: true, created_by_id: user.id) }
 
         before_all do
           group.add_guest(user)
         end
 
         it { expect_allowed(:delete_saved_view) }
+        it { expect_allowed(:delete_work_item_saved_view) }
       end
 
       context 'when user is not the author but has shared saved view permissions' do
@@ -294,6 +391,7 @@ RSpec.describe WorkItems::SavedViews::SavedViewPolicy, feature_category: :planni
         end
 
         it { expect_disallowed(:delete_saved_view) }
+        it { expect_disallowed(:delete_work_item_saved_view) }
       end
     end
   end
@@ -317,17 +415,48 @@ RSpec.describe WorkItems::SavedViews::SavedViewPolicy, feature_category: :planni
 
         it { expect_disallowed(:update_saved_view_visibility) }
       end
-    end
 
-    context 'with private saved view' do
-      context 'when user is the author' do
-        let(:saved_view) { create(:saved_view, namespace: group, private: true, created_by_id: user.id) }
+      context 'when user is the author with the planner role' do
+        let_it_be(:saved_view) { create(:saved_view, namespace: group, private: false, created_by_id: user.id) }
+
+        before_all do
+          group.add_planner(user)
+        end
+
+        it { expect_allowed(:update_saved_view_visibility) }
+      end
+
+      context 'when user is the author but has been downgraded below planner' do
+        let_it_be(:saved_view) { create(:saved_view, namespace: group, private: false, created_by_id: user.id) }
 
         before_all do
           group.add_guest(user)
         end
 
+        it { expect_allowed(:read_saved_view) }
+        it { expect_disallowed(:update_saved_view_visibility) }
+      end
+    end
+
+    context 'with private saved view' do
+      context 'when user is the author with the planner role' do
+        let_it_be(:saved_view) { create(:saved_view, namespace: group, private: true, created_by_id: user.id) }
+
+        before_all do
+          group.add_planner(user)
+        end
+
         it { expect_allowed(:update_saved_view_visibility) }
+      end
+
+      context 'when user is the author but has been downgraded below planner' do
+        let_it_be(:saved_view) { create(:saved_view, namespace: group, private: true, created_by_id: user.id) }
+
+        before_all do
+          group.add_guest(user)
+        end
+
+        it { expect_disallowed(:update_saved_view_visibility) }
       end
 
       context 'when user is not the author but has shared saved view permissions' do

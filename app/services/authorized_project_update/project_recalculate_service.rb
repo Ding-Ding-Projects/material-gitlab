@@ -3,16 +3,14 @@
 module AuthorizedProjectUpdate
   class ProjectRecalculateService
     # Service for refreshing all the authorizations to a particular project.
-    include Gitlab::Utils::StrongMemoize
-
-    BATCH_SIZE = 1000
-
     def initialize(project)
       @project = project
     end
 
     def execute
-      refresh_authorizations if needs_refresh?
+      # The shared path refuses to run inside a transaction, which some synchronous callers hold.
+      ActiveRecord.after_all_transactions_commit { write_logging_lock_timeout }
+
       ServiceResponse.success
     end
 
@@ -20,63 +18,56 @@ module AuthorizedProjectUpdate
 
     attr_reader :project
 
-    def needs_refresh?
-      user_ids_to_remove.any? ||
-        authorizations_to_create.any?
+    # @return [void]
+    # @note The change's database trigger queued its refresh with it, so the refresh queue writes the rows even if
+    #   this write times out, and raising would only fail a caller whose work is already committed.
+    def write_logging_lock_timeout
+      write_through_shared_path
+    rescue ActiveRecord::LockWaitTimeout => e
+      Gitlab::AppJsonLogger.warn(
+        event: 'project_authorizations_refresh_lock_timeout',
+        Labkit::Fields::GL_PROJECT_ID.to_sym => project.id,
+        Labkit::Fields::GL_USER_ID.to_sym => logged_user_id,
+        'project_refresh.service': self.class.name,
+        Labkit::Fields::ERROR_MESSAGE.to_sym => e.message
+      )
     end
 
-    def current_authorizations
-      strong_memoize(:current_authorizations) do
-        apply_scopes(project.project_authorizations)
-          .pluck(:user_id, :access_level) # rubocop: disable CodeReuse/ActiveRecord
-      end
+    def write_through_shared_path
+      payload = Authz::ProjectAuthorizations::RecalculateProjectService.new(project.id).execute.payload
+
+      log_refresh(payload[:requested], payload[:written])
     end
 
-    def fresh_authorizations
-      strong_memoize(:fresh_authorizations) do
-        result = []
+    # Compared with the requested counts, the written ones show when a write differed from what the refresh found.
+    # A per-user refresh has no separate comparison, so it logs only what it wrote.
+    def log_refresh(requested, written)
+      counts = [written.rows_added, written.rows_deleted]
+      counts += [requested.rows_added, requested.rows_deleted] if requested
+      return if counts.all?(&:zero?)
 
-        effective_access_levels
-          .each_batch(of: BATCH_SIZE, column: :user_id) do |member_batch|
-            result += member_batch.pluck(:user_id, 'MAX(access_level)') # rubocop: disable CodeReuse/ActiveRecord
-          end
+      requested_counts = if requested
+                           {
+                             'project_refresh.requested_add_count': requested.rows_added,
+                             'project_refresh.requested_remove_count': requested.rows_deleted
+                           }
+                         else
+                           {}
+                         end
 
-        result
-      end
+      Gitlab::AppJsonLogger.info(
+        event: 'project_authorizations_project_refresh',
+        Labkit::Fields::GL_PROJECT_ID.to_sym => project.id,
+        Labkit::Fields::GL_USER_ID.to_sym => logged_user_id,
+        'project_refresh.service': self.class.name,
+        **requested_counts,
+        'project_refresh.rows_added_count': written.rows_added,
+        'project_refresh.rows_deleted_count': written.rows_deleted
+      )
     end
 
-    def user_ids_to_remove
-      strong_memoize(:user_ids_to_remove) do
-        (current_authorizations - fresh_authorizations)
-          .map { |user_id, _| user_id }
-      end
-    end
-
-    def authorizations_to_create
-      strong_memoize(:authorizations_to_create) do
-        (fresh_authorizations - current_authorizations).map do |user_id, access_level|
-          {
-            user_id: user_id,
-            access_level: access_level,
-            project_id: project.id
-          }
-        end
-      end
-    end
-
-    def refresh_authorizations
-      ProjectAuthorizations::Changes.new do |changes|
-        changes.add(authorizations_to_create)
-        changes.remove_users_in_project(project, user_ids_to_remove)
-      end.apply!
-    end
-
-    def apply_scopes(project_authorizations)
-      project_authorizations
-    end
-
-    def effective_access_levels
-      Projects::Members::EffectiveAccessLevelFinder.new(project).execute
+    def logged_user_id
+      nil
     end
   end
 end

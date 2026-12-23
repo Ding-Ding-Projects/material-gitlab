@@ -7,11 +7,15 @@ module Security
     #
     # Returns the ingested vulnerability IDs.
     class IngestReportSliceService < IngestSliceBaseService
+      # IncreaseCountersTask, IngestVulnerabilityStatistics and IngestVulnerabilityNamespaceStatistics
+      # run last: each holds a row lock until its transaction commits, and the namespace one expands
+      # traversal_ids so every project under a group contends on its root row. Running last shortens
+      # that hold. The namespace one commits in its own transaction instead
+      # (see IngestSliceBaseService::OWN_TRANSACTION_TASKS).
       SEC_DB_TASKS = %i[
         IngestIdentifiers
         IngestFindings
         IngestVulnerabilities
-        IncreaseCountersTask
         AttachFindingsToVulnerabilities
         UpdateFindingEnrichmentVulnerabilities
         IngestFindingIdentifiers
@@ -20,10 +24,11 @@ module Security
         IngestFindingEvidence
         IngestVulnerabilityFlags
         IngestVulnerabilityReads
-        IngestVulnerabilityStatistics
-        IngestVulnerabilityNamespaceStatistics
         IngestRemediations
         IngestFindingRiskScores
+        IncreaseCountersTask
+        IngestVulnerabilityStatistics
+        IngestVulnerabilityNamespaceStatistics
         HooksExecution
         MatchAscpComponents
       ].freeze
@@ -36,17 +41,11 @@ module Security
       def execute
         # This will halt execution of this slice but we will keep calling this service
         # for the rest of the finding maps.
-        return [] unless quota.validate!
+        return [] unless ::Vulnerabilities::Quota.new(pipeline.project.reset).validate!
 
         Security::Ingestion::Tasks::UpdateVulnerabilityUuids.execute(@pipeline, @finding_maps)
 
         super
-      end
-
-      private
-
-      def quota
-        pipeline.project.reset.vulnerability_quota
       end
     end
   end

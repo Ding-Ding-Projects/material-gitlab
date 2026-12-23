@@ -21,7 +21,7 @@ RSpec.describe Mutations::Boards::Create, feature_category: :planning_views do
 
   let(:mutation) { graphql_mutation(:create_board, params) }
 
-  subject { post_graphql_mutation(mutation, current_user: current_user) }
+  subject(:create_board) { post_graphql_mutation(mutation, current_user: current_user) }
 
   def mutation_response
     graphql_mutation_response(:create_board)
@@ -35,7 +35,7 @@ RSpec.describe Mutations::Boards::Create, feature_category: :planning_views do
     end
 
     it 'sets cadence_id on creation' do
-      expect { subject }.to change { ::Board.count }.by(1)
+      expect { create_board }.to change { ::Board.count }.by(1)
 
       created_board = ::Board.last
 

@@ -19,11 +19,20 @@ RSpec.describe Security::ScanExecutionPolicies::RuleScheduleWorker, feature_cate
   let(:schedule_id) { schedule.id }
 
   shared_examples_for 'does not call RuleScheduleService' do
-    it do
+    it 'does not instantiate RuleScheduleService' do
       expect(Security::SecurityOrchestrationPolicies::RuleScheduleService).not_to receive(:new)
 
       subject
     end
+  end
+
+  it 'deduplicates scheduled jobs until executing' do
+    expect(described_class.get_deduplicate_strategy).to eq(:until_executing)
+    expect(described_class.get_deduplication_options).to include(including_scheduled: true)
+  end
+
+  it_behaves_like 'an idempotent worker' do
+    let(:job_args) { [project_id, user_id, schedule_id] }
   end
 
   describe '#perform' do

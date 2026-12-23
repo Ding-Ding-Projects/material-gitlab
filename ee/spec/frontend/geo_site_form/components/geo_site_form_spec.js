@@ -128,9 +128,14 @@ describe('GeoSiteForm', () => {
         createComponent();
       });
 
-      it('calls saveGeoSite when save is clicked', () => {
-        findGeoSiteSaveButton().vm.$emit('click');
-        expect(saveGeoSiteSpy).toHaveBeenCalledWith(expect.anything(), MOCK_SITE);
+      describe('when save is clicked', () => {
+        beforeEach(() => {
+          findGeoSiteSaveButton().vm.$emit('click');
+        });
+
+        it('calls saveGeoSite', () => {
+          expect(saveGeoSiteSpy).toHaveBeenCalledWith(expect.anything(), MOCK_SITE);
+        });
       });
     });
 
@@ -139,9 +144,14 @@ describe('GeoSiteForm', () => {
         createComponent();
       });
 
-      it('calls visitUrl when cancel is clicked', () => {
-        findGeoSiteCancelButton().vm.$emit('click');
-        expect(visitUrl).toHaveBeenCalledWith(MOCK_SITES_PATH);
+      describe('when cancel is clicked', () => {
+        beforeEach(() => {
+          findGeoSiteCancelButton().vm.$emit('click');
+        });
+
+        it('calls visitUrl', () => {
+          expect(visitUrl).toHaveBeenCalledWith(MOCK_SITES_PATH);
+        });
       });
     });
 
@@ -168,6 +178,22 @@ describe('GeoSiteForm', () => {
   });
 
   describe('created', () => {
+    it('defaults a new site to an eight-hour blob download timeout', () => {
+      createComponent({ site: null });
+
+      expect(findGeoSiteFormCapacitiesField().props('siteData').blobDownloadTimeout).toBe(28800);
+    });
+
+    describe('when editing a site', () => {
+      beforeEach(() => {
+        createComponent({ site: { ...MOCK_SITE, blobDownloadTimeout: 43200 } });
+      });
+
+      it('preserves the blob download timeout', () => {
+        expect(findGeoSiteFormCapacitiesField().props('siteData').blobDownloadTimeout).toBe(43200);
+      });
+    });
+
     describe('when site prop exists', () => {
       beforeEach(() => {
         createComponent();

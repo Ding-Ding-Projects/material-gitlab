@@ -6,7 +6,7 @@ module Mutations
       module Entry
         # rubocop:disable GraphQL/GraphqlName -- Base class needs no name.
         class Destroy < BaseMutation
-          authorize :destroy_virtual_registry
+          authorize :delete_virtual_registry
 
           argument :id, GraphQL::Types::String,
             required: true,
@@ -14,6 +14,7 @@ module Mutations
 
           def resolve(id:)
             entry = authorized_find!(id: id)
+            authorize_granular_token_targets!([entry.group])
 
             raise_resource_not_available_error! unless available?(entry)
 
@@ -38,11 +39,11 @@ module Mutations
           end
 
           def cache_entry_model
-            raise NotImplementedError, "#{self} does not implement #{__method__}"
+            raise ::Gitlab::AbstractMethodError, "#{self} does not implement #{__method__}"
           end
 
           def available?(_entry)
-            raise NotImplementedError, "#{self} does not implement #{__method__}"
+            raise ::Gitlab::AbstractMethodError, "#{self} does not implement #{__method__}"
           end
         end
         # rubocop:enable GraphQL/GraphqlName

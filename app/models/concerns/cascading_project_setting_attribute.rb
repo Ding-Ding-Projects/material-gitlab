@@ -5,6 +5,18 @@ module CascadingProjectSettingAttribute
   include Gitlab::Utils::StrongMemoize
 
   class_methods do
+    def locked_namespace_settings(attribute, namespace_ids)
+      lock_column = "lock_#{attribute}"
+
+      NamespaceSetting
+        .select(:namespace_id, lock_column, attribute)
+        .where(namespace_id: namespace_ids, lock_column => true)
+    end
+
+    def pick_locked_ancestor(_attribute, locked_settings, _ancestor_ids)
+      locked_settings.min_by(&:namespace_id)
+    end
+
     private
 
     # logic based on the cascading setting logic
@@ -49,7 +61,7 @@ module CascadingProjectSettingAttribute
 
     def define_attr_writer(attribute)
       define_method("#{attribute}=") do |value|
-        return value if read_attribute(attribute).nil? && to_bool(value) == cascaded_ancestor_value(attribute)
+        return value if assigning_inherited_value?(attribute, value)
 
         clear_memoization(attribute)
         super(value)
@@ -99,7 +111,27 @@ module CascadingProjectSettingAttribute
     end
   end
 
+  # Lets a batch preloader supply this setting's locked ancestor, so `locked_ancestor` skips its query.
+  def preload_locked_ancestor(attribute, namespace_setting)
+    strong_memoize(locked_ancestor_memo_key(attribute)) { namespace_setting }
+  end
+
+  def preload_cascaded_ancestor_value(attribute, value)
+    preloaded_cascaded_ancestor_values[attribute.to_sym] = value
+  end
+
   private
+
+  def assigning_inherited_value?(attribute, value)
+    return false unless read_attribute(attribute).nil?
+
+    attribute_type = self.class.type_for_attribute(attribute)
+    cast_value = attribute_type.cast(value)
+    # Leave non-boolean input that needs casting on the normal validation path.
+    return false unless attribute_type.type == :boolean || value.eql?(cast_value)
+
+    cast_value == cascaded_ancestor_value(attribute)
+  end
 
   def locked_value(attribute)
     return application_setting_value(attribute) if locked_by_application_setting?(attribute)
@@ -111,13 +143,13 @@ module CascadingProjectSettingAttribute
   def locked_ancestor(attribute)
     return unless direct_ancestor_present?
 
-    strong_memoize(:"#{attribute}_locked_ancestor") do
-      NamespaceSetting
-        .select(:namespace_id, "lock_#{attribute}", attribute)
-        .where(namespace_id: namespace_ancestor_ids)
-        .where(NamespaceSetting.arel_table["lock_#{attribute}"].eq(true))
-        .limit(1).load.first
+    strong_memoize(locked_ancestor_memo_key(attribute)) do
+      self.class.locked_namespace_settings(attribute, namespace_ancestor_ids).limit(1).load.first
     end
+  end
+
+  def locked_ancestor_memo_key(attribute)
+    :"#{attribute}_locked_ancestor"
   end
 
   def locked_by_ancestor?(attribute)
@@ -139,6 +171,8 @@ module CascadingProjectSettingAttribute
   def cascaded_ancestor_value(attribute)
     return unless direct_ancestor_present?
 
+    return preloaded_cascaded_ancestor_values[attribute] if preloaded_cascaded_ancestor_values.key?(attribute)
+
     NamespaceSetting
       .select(attribute)
       .joins(
@@ -149,6 +183,11 @@ module CascadingProjectSettingAttribute
       .order('t.ord')
       .limit(1).first&.read_attribute(attribute)
   end
+
+  def preloaded_cascaded_ancestor_values
+    {}
+  end
+  strong_memoize_attr :preloaded_cascaded_ancestor_values
 
   def application_setting_value(attribute)
     Gitlab::CurrentSettings.public_send(attribute) # rubocop:disable GitlabSecurity/PublicSend -- model attribute, not user input
@@ -166,8 +205,4 @@ module CascadingProjectSettingAttribute
     project.project_namespace.ancestor_ids(hierarchy_order: :asc)
   end
   strong_memoize_attr :namespace_ancestor_ids
-
-  def to_bool(value)
-    ActiveModel::Type::Boolean.new.cast(value)
-  end
 end

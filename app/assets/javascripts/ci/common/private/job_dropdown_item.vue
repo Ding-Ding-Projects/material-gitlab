@@ -1,6 +1,6 @@
 <script>
 import { GlDisclosureDropdownItem, GlTooltipDirective } from '@gitlab/ui';
-import { sprintf, __ } from '~/locale';
+import { sprintf, __, s__ } from '~/locale';
 import { capitalizeFirstCharacter } from '~/lib/utils/text_utility';
 import delayedJobMixin from '~/ci/mixins/delayed_job_mixin';
 import JobActionButton from './job_action_button.vue';
@@ -58,7 +58,9 @@ export default {
         "manual play action (not allowed)" or "manual stop action (not allowed)"
       */
       return {
-        title: __('You are not authorized to run this manual job'),
+        title: this.job.hasOutdatedDeployment
+          ? s__('Job|A newer deployment has already run.')
+          : __('You are not authorized to run this manual job'),
         icon: this.status?.label?.split(' ')[1],
         confirmationMessage: null,
       };
@@ -76,7 +78,7 @@ export default {
     <template #list-item>
       <div class="-gl-my-2 gl-flex gl-items-center gl-justify-between">
         <job-name-component
-          v-gl-tooltip.viewport.left
+          v-gl-tooltip.left
           :title="tooltipText"
           :name="job.name"
           :status="status"

@@ -5,27 +5,11 @@ RSpec.shared_examples 'a query formatted for size' do
     expect(subject.keys).not_to include(:size)
   end
 
-  context 'when count_only is true in options' do
-    let(:options) { base_options.merge(count_only: true) }
-
-    it 'applies size' do
-      expect(subject).to include(size: 0)
-    end
-  end
-
   context 'when per_page is set in options' do
     let(:options) { base_options.merge(per_page: 100) }
 
     it 'applies size' do
       expect(subject).to include(size: 100)
-    end
-  end
-
-  context 'when both count_only and size are set in options' do
-    let(:options) { base_options.merge(count_only: true, size: 100) }
-
-    it 'applies a size of 0' do
-      expect(subject).to include(size: 0)
     end
   end
 end

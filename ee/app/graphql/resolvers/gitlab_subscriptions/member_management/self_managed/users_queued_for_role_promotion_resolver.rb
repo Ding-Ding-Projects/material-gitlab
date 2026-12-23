@@ -20,7 +20,7 @@ module Resolvers
 
           def authorize!
             raise_resource_not_available_error! unless member_promotion_management_enabled? &&
-              current_user.can_admin_all_resources?
+              Ability.allowed?(current_user, :read_member_approval)
           end
         end
       end

@@ -8,7 +8,7 @@ module Search
       prepend ::Geo::SkipSecondary
 
       idempotent!
-      defer_on_database_health_signal :gitlab_main, [:zoekt_indices, :zoekt_repositories], 10.minutes
+      defer_on_database_health_signal :gitlab_main, [:zoekt_indices], 10.minutes
 
       BATCH_SIZE = 1000
 

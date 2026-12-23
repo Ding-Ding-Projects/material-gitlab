@@ -55,6 +55,7 @@ class Blob < SimpleDelegator
     BlobViewer::Readme,
     BlobViewer::License,
     BlobViewer::Contributing,
+    BlobViewer::Citation,
     BlobViewer::Changelog,
 
     BlobViewer::CargoToml,
@@ -130,6 +131,20 @@ class Blob < SimpleDelegator
     # Endpoint needed: https://gitlab.com/gitlab-org/gitaly/issues/756
     Gitlab::GitalyClient.allow_n_plus_1_calls do
       super(repository) if container
+    end
+  end
+
+  # Returns the SHA256 of the full {#data}. A truncated blob is hashed while
+  # streaming it from Gitaly, falling back to loading it whole only when
+  # {#data} converts its content.
+  #
+  # @return [String] hex digest
+  def content_sha256
+    sha = Gitlab::GitalyClient.allow_n_plus_1_calls { streamed_sha256(repository) } if container && truncated?
+
+    sha || begin
+      load_all_data!
+      Digest::SHA256.hexdigest(data)
     end
   end
 

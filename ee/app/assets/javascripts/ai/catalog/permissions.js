@@ -1,11 +1,13 @@
 import { isLoggedIn } from '~/lib/utils/common_utils';
-import { isAiCatalogItemOutsideOwningProject, isAiCatalogItemRestricted } from './capabilities';
+import { isAiCatalogItemOutsideOwningProject } from './capabilities';
 import { isGitLabMaintainedItem } from './utils';
 import {
   AI_CATALOG_TYPE_AGENT,
   AI_CATALOG_TYPE_FLOW,
   AI_CATALOG_TYPE_THIRD_PARTY_FLOW,
   AI_CATALOG_TYPE_FOUNDATIONAL_AGENT,
+  AI_CATALOG_TYPE_SKILL,
+  VISIBILITY_LEVEL_PRIVATE,
 } from './constants';
 
 /**
@@ -169,6 +171,10 @@ export const canCreateAiCatalogFlow = (options = {}) => {
  * @returns {Boolean}
  */
 export const canDuplicateAiCatalogItem = (item, options = {}) => {
+  if (item?.itemType === AI_CATALOG_TYPE_SKILL) {
+    return false;
+  }
+
   const {
     isGlobalNamespace = false,
     isGroupNamespace = false,
@@ -226,6 +232,10 @@ export const canEditAiCatalogItem = (item) => {
  * @returns {Boolean}
  */
 export const canAdminAiCatalogItem = (item, options = {}) => {
+  if (item?.itemType === AI_CATALOG_TYPE_SKILL) {
+    return false;
+  }
+
   const { isGroupNamespace = false } = options;
   return canAdminItem(item) && !isGroupNamespace;
 };
@@ -236,17 +246,21 @@ export const canAdminAiCatalogItem = (item, options = {}) => {
  * @param {Object} options
  * @param {Array}   options.projectsIsUserMaintainer - Projects where the user is a maintainer
  * @param {Boolean} options.canAdminConsumer - Whether user can admin the item consumer
+ * @param {Boolean} options.canAdminOwningProjectConsumer - Whether user can enable in the item's owning project
  * @param {Boolean} options.isGlobalNamespace - Whether viewing from the explore page
  * @param {Boolean} options.isOutsideOwningProject - Whether a private item is being
  *   viewed from outside its managing project
+ * @param {Boolean} options.isPrivateNonRestrictedItem - Whether the item is private and not restricted
  * @returns {Boolean}
  */
 export const canEnableAiCatalogItem = (options = {}) => {
   const {
     projectsIsUserMaintainer = [],
     canAdminConsumer = false,
+    canAdminOwningProjectConsumer = false,
     isGlobalNamespace = false,
     isOutsideOwningProject = false,
+    isPrivateNonRestrictedItem = false,
   } = options;
 
   if (isOutsideOwningProject) {
@@ -254,6 +268,11 @@ export const canEnableAiCatalogItem = (options = {}) => {
   }
 
   if (isGlobalNamespace) {
+    // A private item can only be enabled in its owning project, so broad
+    // maintainership elsewhere is not sufficient.
+    if (isPrivateNonRestrictedItem) {
+      return canAdminOwningProjectConsumer;
+    }
     return projectsIsUserMaintainer.length > 0;
   }
 
@@ -273,7 +292,6 @@ export const canEnableAiCatalogItem = (options = {}) => {
  * @param {Boolean} options.isEnabled - Whether the item is already enabled in the current namespace
  * @param {Boolean} options.readAiCatalog - Whether the user has the read_ai_catalog ability
  * @param {String|Number} options.projectId - The current project id (numeric string)
- * @param {Object} options.glFeatures - Feature flags object (from glFeatureFlagsMixin)
  * @returns {Boolean}
  */
 export const canEnableAiCatalogItemInCurrentContext = (item, options = {}) => {
@@ -283,34 +301,57 @@ export const canEnableAiCatalogItemInCurrentContext = (item, options = {}) => {
     isEnabled = false,
     readAiCatalog = false,
     projectId = null,
-    glFeatures = {},
   } = options;
 
   if (!isLoggedIn()) return false;
   if (!readAiCatalog && isGlobalNamespace) return false;
   if (isProjectNamespace && isEnabled) return false;
   // For private items, `isEnabled` reflects the owning project's state via
-  // `isEnabledInManagedByProject`, so we can gate the button in any namespace
-  // (including Explore) once we know the only valid target is already enabled.
+  // `isEnabledInManagedByProject`, so we can gate the button outside a project
+  // namespace (Explore, group) once we know the only valid target is already enabled.
   // Restricted items are excluded: their `isEnabled` reflects the current namespace
   // and they can be enabled in multiple projects within the same top-level group.
-  if (item && item.public === false && !isAiCatalogItemRestricted(item, glFeatures) && isEnabled) {
+  if (item && item.visibility === VISIBILITY_LEVEL_PRIVATE && isEnabled) {
     return false;
   }
 
-  return !isAiCatalogItemOutsideOwningProject(item, { isProjectNamespace, projectId, glFeatures });
+  return !isAiCatalogItemOutsideOwningProject(item, { isProjectNamespace, projectId });
 };
 
 /**
- * Checks if user can manage AI flow triggers.
+ * Checks if user can create AI flow triggers.
  *
  * @param {Object} options
  * @param {Object} options.glAbilities - GitLab abilities object
  * @returns {Boolean}
  */
-export const canManageAiFlowTriggers = (options = {}) => {
+export const canCreateAiFlowTriggers = (options = {}) => {
   const { glAbilities = {} } = options;
-  return Boolean(glAbilities.manageAiFlowTriggers);
+  return Boolean(glAbilities.createAiFlowTrigger);
+};
+
+/**
+ * Checks if user can update AI flow triggers.
+ *
+ * @param {Object} options
+ * @param {Object} options.glAbilities - GitLab abilities object
+ * @returns {Boolean}
+ */
+export const canUpdateAiFlowTriggers = (options = {}) => {
+  const { glAbilities = {} } = options;
+  return Boolean(glAbilities.updateAiFlowTrigger);
+};
+
+/**
+ * Checks if user can delete AI flow triggers.
+ *
+ * @param {Object} options
+ * @param {Object} options.glAbilities - GitLab abilities object
+ * @returns {Boolean}
+ */
+export const canDeleteAiFlowTriggers = (options = {}) => {
+  const { glAbilities = {} } = options;
+  return Boolean(glAbilities.deleteAiFlowTrigger);
 };
 
 /**
@@ -327,6 +368,7 @@ export const isItemTypeEnabledInDuoSettings = ({ duoSettings = {}, itemType }) =
     [AI_CATALOG_TYPE_FLOW]: duoCustomFlowsEnabled,
     [AI_CATALOG_TYPE_THIRD_PARTY_FLOW]: duoExternalAgentsEnabled,
     [AI_CATALOG_TYPE_FOUNDATIONAL_AGENT]: true,
+    [AI_CATALOG_TYPE_SKILL]: true,
   };
 
   return Boolean(enabledByType[itemType]);

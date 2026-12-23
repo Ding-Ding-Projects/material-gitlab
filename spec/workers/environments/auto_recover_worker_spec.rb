@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Environments::AutoRecoverWorker, feature_category: :continuous_delivery do
   include CreateEnvironmentsHelpers
 
-  subject { worker.perform(environment_id) }
+  subject(:perform_worker) { worker.perform(environment_id) }
 
   let_it_be(:project) { create(:project, :repository) }
   let_it_be(:developer) { create(:user, developer_of: project) }
@@ -25,44 +25,44 @@ RSpec.describe Environments::AutoRecoverWorker, feature_category: :continuous_de
   end
 
   context 'when environment has been updated recently' do
-    it 'recovers the environment' do
+    it 'does not recover the environment' do
       environment.stop!
       environment.update!(updated_at: (Environment::LONG_STOP - 1.day).ago)
 
-      expect { subject }
+      expect { perform_worker }
         .not_to change { environment.reload.state }
         .from('stopping')
-    end
-  end
-
-  context 'when all stop actions are not complete' do
-    it 'does not recover the environment' do
-      environment.stop!
-      environment.stop_actions.map(&:drop)
-      environment.update!(updated_at: (Environment::LONG_STOP + 1.day).ago)
-
-      expect { subject }
-        .to change { environment.reload.state }
-        .from('stopping').to('available')
     end
   end
 
   context 'when all stop actions are complete' do
     it 'recovers the environment' do
       environment.stop!
+      environment.stop_actions.map(&:drop)
       environment.update!(updated_at: (Environment::LONG_STOP + 1.day).ago)
 
-      expect { subject }
+      expect { perform_worker }
+        .to change { environment.reload.state }
+        .from('stopping').to('available')
+    end
+  end
+
+  context 'when not all stop actions are complete' do
+    it 'does not recover the environment' do
+      environment.stop!
+      environment.update!(updated_at: (Environment::LONG_STOP + 1.day).ago)
+
+      expect { perform_worker }
         .not_to change { environment.reload.state }
         .from('stopping')
     end
   end
 
   context 'when there are no corresponding environment record' do
-    let!(:environment) { instance_double('Environment', id: non_existing_record_id) }
+    let!(:environment) { instance_double(Environment, id: non_existing_record_id) }
 
     it 'ignores the invalid record' do
-      expect { subject }.not_to raise_error
+      expect { perform_worker }.not_to raise_error
     end
   end
 end

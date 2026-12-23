@@ -1,7 +1,7 @@
 <script>
 import { GlModal, GlAlert } from '@gitlab/ui';
 import { cloneDeep, set } from 'lodash-es';
-import { LENGTH_ENUM } from 'ee/oncall_schedules/constants';
+import { LENGTH_ENUM, MAX_ROTATION_LENGTH } from 'ee/oncall_schedules/constants';
 import createOncallScheduleRotationMutation from 'ee/oncall_schedules/graphql/mutations/create_oncall_schedule_rotation.mutation.graphql';
 import updateOncallScheduleRotationMutation from 'ee/oncall_schedules/graphql/mutations/update_oncall_schedule_rotation.mutation.graphql';
 import getOncallSchedulesWithRotationsQuery from 'ee/oncall_schedules/graphql/queries/get_oncall_schedules.query.graphql';
@@ -18,7 +18,7 @@ import { s__, __ } from '~/locale';
 import AddEditRotationForm from './add_edit_rotation_form.vue';
 
 export const i18n = {
-  rotationCreated: s__('OnCallSchedules|Successfully created a new rotation'),
+  rotationCreated: s__('OnCallSchedules|Successfully created a new rotation.'),
   editedRotation: s__('OnCallSchedules|Successfully edited your rotation'),
   addRotation: s__('OnCallSchedules|Add rotation'),
   editRotation: s__('OnCallSchedules|Edit rotation'),
@@ -225,7 +225,7 @@ export default {
             }
             this.loading = false;
             this.$refs.addEditScheduleRotationModal.hide();
-            this.$emit('rotation-updated', i18n.rotationCreated);
+            this.$emit('rotation-updated', i18n.rotationCreated, { created: true });
           },
         )
         .catch((error) => {
@@ -288,8 +288,9 @@ export default {
         this.validationState.name = isNameFieldValid(this.form.name);
       } else if (key === 'participants') {
         this.validationState.participants = this.form.participants.length > 0;
-      } else if (key === 'rotationLength.length') {
-        this.validationState.rotationLength = this.form.rotationLength.length > 0;
+      } else if (key === 'rotationLength.length' || key === 'rotationLength.unit') {
+        const { length, unit } = this.form.rotationLength;
+        this.validationState.rotationLength = length > 0 && length <= MAX_ROTATION_LENGTH[unit];
       } else if (key === 'startsAt.date' || key === 'startsAt.time') {
         this.validationState.startsAt = Boolean(this.form.startsAt.date);
         this.validationState.endsAt = this.isEndDateValid;
@@ -314,6 +315,7 @@ export default {
     parseRotation() {
       const scheduleTimezone = this.schedule.timezone;
 
+      this.validationState = cloneDeep(validiationInitialState);
       this.form.name = this.rotation.name;
 
       const participants = this.rotation?.participants?.nodes.map(({ user }) => user) ?? [];

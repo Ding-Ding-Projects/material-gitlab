@@ -1,6 +1,8 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import createDefaultClient from '~/lib/graphql';
+import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
+import SpaRouterView from '~/vue_shared/spa/components/router_view.vue';
 import createRouter from './router';
 
 Vue.use(VueApollo);
@@ -18,36 +20,50 @@ export function initInstanceModelSelection() {
 
   const {
     basePath,
+    instanceId,
     modelOptions,
     betaModelsEnabled,
     duoConfigurationSettingsPath,
-    canManageInstanceModelSelection,
-    canManageSelfHostedModels,
+    canReadModelSelection,
+    canUpdateModelSelection,
+    canReadSelfHostedModels,
+    canCreateSelfHostedModels,
+    canUpdateSelfHostedModels,
+    canDeleteSelfHostedModels,
+    canUpdateSelfHostedModelSettings,
     isDedicatedInstance,
     canManageDapSelfHostedModels,
     modelSelectionAllowlistAvailable,
+    purchaseCreditsPath,
+    autoRoutingEnabled,
   } = JSON.parse(el.dataset.viewModel);
 
   const router = createRouter(basePath);
 
-  return new Vue({
+  return initVueApp({
     el,
     name: 'InstanceModelSelectionRootApp',
     apolloProvider,
     router,
     provide: {
       basePath,
+      instanceId,
       modelOptions,
       betaModelsEnabled,
       duoConfigurationSettingsPath,
-      canManageInstanceModelSelection,
-      canManageSelfHostedModels,
+      canReadModelSelection,
+      canUpdateModelSelection,
+      canReadSelfHostedModels,
+      canCreateSelfHostedModels,
+      canUpdateSelfHostedModels,
+      canDeleteSelfHostedModels,
+      canUpdateSelfHostedModelSettings,
       isDedicatedInstance,
       canManageDapSelfHostedModels,
       modelSelectionAllowlistAvailable,
+      purchaseCreditsPath,
+      autoRoutingEnabled,
     },
-    render(createElement) {
-      return createElement('router-view');
-    },
+    component: SpaRouterView,
   });
 }

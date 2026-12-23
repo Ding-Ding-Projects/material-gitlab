@@ -7,10 +7,10 @@ RSpec.describe Gitlab::GithubImport::Importer::LabelLinksImporter, feature_categ
   let_it_be(:persisted_issue) { create(:issue, project: project) }
   let_it_be(:persisted_label) { create(:label, project: project) }
   let(:deleted_label) { create(:label, project: project) }
-  let(:client) { double(:client) }
+  let(:client) { instance_double(Gitlab::GithubImport::Client) }
   let(:issue) do
-    double(
-      :issue,
+    instance_double(
+      Gitlab::GithubImport::Representation::Issue,
       iid: 4,
       label_names: %w[bug non_existent_label],
       issuable_type: Issue,

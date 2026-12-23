@@ -36,13 +36,13 @@ RSpec.describe BulkImports::Common::Pipelines::BoardsPipeline, feature_category:
   let(:tracker) { create(:bulk_import_tracker, entity: entity) }
   let(:context) { BulkImports::Pipeline::Context.new(tracker) }
 
-  subject { described_class.new(context) }
+  subject(:pipeline) { described_class.new(context) }
 
   before do
     allow_next_instance_of(BulkImports::Common::Extractors::NdjsonExtractor) do |extractor|
       allow(extractor).to receive(:extract).and_return(BulkImports::Pipeline::ExtractedData.new(data: board_data))
     end
-    allow(subject).to receive(:set_source_objects_counter)
+    allow(pipeline).to receive(:set_source_objects_counter)
   end
 
   context 'when issue board belongs to a project' do
@@ -60,7 +60,7 @@ RSpec.describe BulkImports::Common::Pipelines::BoardsPipeline, feature_category:
 
     describe '#run' do
       it 'imports issue boards into destination project' do
-        expect { subject.run }.to change { ::Board.count }.by(1)
+        expect { pipeline.run }.to change { ::Board.count }.by(1)
         board = project.boards.find_by(name: board_data["name"])
         expect(board).to be_present
         expect(board.project.id).to eq(project.id)
@@ -85,7 +85,7 @@ RSpec.describe BulkImports::Common::Pipelines::BoardsPipeline, feature_category:
 
     describe '#run' do
       it 'imports issue boards into destination group' do
-        expect { subject.run }.to change { ::Board.count }.by(1)
+        expect { pipeline.run }.to change { ::Board.count }.by(1)
         board = group.boards.find_by(name: board_data["name"])
         expect(board).to be_present
         expect(board.group.id).to eq(group.id)

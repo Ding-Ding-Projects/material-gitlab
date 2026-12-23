@@ -1,5 +1,5 @@
 import { GlFormCheckbox } from '@gitlab/ui';
-import { shallowMount } from '@vue/test-utils';
+import { mount, shallowMount } from '@vue/test-utils';
 import MultipleChoiceSelectorItem from '~/vue_shared/components/multiple_choice_selector_item.vue';
 
 describe('MultipleChoiceSelectorItem', () => {
@@ -37,5 +37,19 @@ describe('MultipleChoiceSelectorItem', () => {
     createComponent({ propsData: { disabledMessage: 'Option disabled message', disabled: true } });
 
     expect(wrapper.text()).toContain('Option disabled message');
+  });
+
+  describe('when focused', () => {
+    beforeEach(() => {
+      wrapper = mount(MultipleChoiceSelectorItem, {
+        attachTo: document.body,
+        propsData: { title: 'Option title' },
+      });
+      wrapper.vm.focus();
+    });
+
+    it('focuses the checkbox', () => {
+      expect(document.activeElement).toBe(wrapper.find('input[type="checkbox"]').element);
+    });
   });
 });

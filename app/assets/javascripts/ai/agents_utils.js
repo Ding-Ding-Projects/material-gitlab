@@ -1,4 +1,5 @@
 import { s__ } from '~/locale';
+import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
 
 const extractDisabled = (user) => {
   return Boolean(user?.duoStatus?.disabled ?? user?.disabled);
@@ -43,7 +44,7 @@ export const userDisabledReason = (user, eventType) => {
   }
 
   if (!hasFlowTriggers) {
-    return s__('Agents|No triggers for this event');
+    return s__('Agents|No automations for this event');
   }
 
   return null;
@@ -65,5 +66,38 @@ export const userDisabledAttributes = (user, eventType) => {
 
   return {
     isDisabled: false,
+  };
+};
+
+export const parseAgentPresence = (presence) => {
+  if (!presence) return null;
+
+  const parsed = convertObjectPropsToCamelCase(presence, { deep: true });
+  return parsed.agentName && parsed.sessionId ? parsed : null;
+};
+
+const AGENT_SESSION_ACTIONS = ['started', 'completed', 'failed', 'stopped'];
+
+export const isAgentSessionAction = (action) => AGENT_SESSION_ACTIONS.includes(action);
+
+export const noteAgentSession = ({ presence, action, failureReason }) => {
+  const agentPresence = parseAgentPresence(presence);
+  if (!agentPresence) return null;
+
+  const normalizedAction = action?.toLowerCase();
+  const sessionAction = isAgentSessionAction(normalizedAction) ? normalizedAction : '';
+
+  return {
+    sessionAction,
+    actorLineProps: {
+      agentName: agentPresence.agentName,
+      agentCatalogPath: agentPresence.agentCatalogWebPath,
+      sessionId: agentPresence.sessionId,
+      user: agentPresence.user,
+      triggerSource: agentPresence.triggerSource,
+      canViewSession: Boolean(agentPresence.userPermissions?.readDuoWorkflow),
+      sessionAction,
+      sessionFailureReason: failureReason,
+    },
   };
 };

@@ -1,12 +1,1 @@
-export const useFakeRequestAnimationFrame = () => {
-  let orig;
-
-  beforeEach(() => {
-    orig = global.requestAnimationFrame;
-    global.requestAnimationFrame = (cb) => cb();
-  });
-
-  afterEach(() => {
-    global.requestAnimationFrame = orig;
-  });
-};
+export { useFakeRequestAnimationFrame } from '@gitlab/frontend-tests/utils';

@@ -20,7 +20,7 @@ RSpec.describe CiEnsureApplicationSettingsHaveDefinitionFile, feature_category: 
       let(:definition_files) { [definition_file.path] }
       let(:attribute) do
         instance_double(
-          'ApplicationSettingsAnalysis::ApplicationSetting',
+          ApplicationSettingsAnalysis::ApplicationSetting,
           definition_file_exist?: true,
           definition_file_path: definition_file.path
         )

@@ -3,6 +3,9 @@
 require 'spec_helper'
 
 RSpec.describe 'Groups::ProductivityAnalytics', feature_category: :value_stream_management do
+  include FilteredSearchHelpers
+  include ListboxHelpers
+
   let_it_be(:merged_after_date) { '2024-07-08' }
   let_it_be(:merged_before_date) { '2024-07-09' }
 
@@ -61,6 +64,26 @@ RSpec.describe 'Groups::ProductivityAnalytics', feature_category: :value_stream_
         expect(page.find(".js-daterange-picker-to input").value).to eq(merged_before_date)
         expect(find_by_testid('daterange-picker-indicator')).to have_text _('1 day selected')
       end
+    end
+  end
+
+  context 'when the user selects a project', :js do
+    let!(:project_label) { create(:label, project: project, title: 'selected-project-label') }
+    let!(:other_project_label) do
+      create(:label, project: create(:project, group: group), title: 'other-project-label')
+    end
+
+    before do
+      visit group_analytics_productivity_analytics_path(group)
+    end
+
+    it 'suggests only the labels of that project in the filter bar', :aggregate_failures do
+      click_button 'Select a project'
+      select_listbox_item(project.name)
+      input_filtered_search('label:=', submit: false)
+
+      expect(page).to have_button(project_label.title)
+      expect(page).to have_no_button(other_project_label.title)
     end
   end
 

@@ -13,13 +13,13 @@ Here are the related spec folders for the fields (in alphabetical order by resol
 
 - GraphQL Field: `Query.workspaces`
     - Spec folder: `ee/spec/requests/api/graphql/remote_development/workspaces`
-    - API docs: https://docs.gitlab.com/ee/api/graphql/reference/#queryworkspaces
+    - API docs: https://docs.gitlab.com/ee/api/graphql/reference/queries/#workspaces
     - Resolver source file for `tests.yml` and `verify-tff-mapping`: `ee/app/graphql/resolvers/remote_development/workspaces_admin_resolver.rb`
     - Notes: Only admins may use this field.
 
 - Field: `Query.project.clusterAgent.workspaces`
     - Spec folder: `ee/spec/requests/api/graphql/remote_development/cluster_agent/workspaces`
-    - API docs: https://docs.gitlab.com/ee/api/graphql/reference/#clusteragentworkspaces
+    - API docs: https://docs.gitlab.com/ee/api/graphql/reference/objects/#clusteragent
     - Resolver source file for `tests.yml` and `verify-tff-mapping`: `ee/app/graphql/resolvers/remote_development/cluster_agent/workspaces.rb`
 
 - GraphQL Field: `Query.project.clusterAgent.workspacesAgentConfig`
@@ -29,31 +29,31 @@ Here are the related spec folders for the fields (in alphabetical order by resol
 
 - GraphQL Field: `Query.namespace.remote_development_cluster_agents`
   - Spec folder: `ee/spec/requests/api/graphql/remote_development/namespace/remote_development_cluster_agents`
-  - API docs: https://docs.gitlab.com/ee/api/graphql/reference/#namespaceremotedevelopmentclusteragents
+  - API docs: https://docs.gitlab.com/ee/api/graphql/reference/objects/#namespace
   - Resolver source file for `tests.yml` and `verify-tff-mapping`: `ee/app/graphql/resolvers/remote_development/namespace/cluster_agents_resolver.rb` 
   - Notes: This is the same resolver used by `Query.currentUser.namespace.workspaces_cluster_agents`. THIS FIELD IS DEPRECATED AND WILL BE REMOVED IN THE 18.0 RELEASE.
 
 - GraphQL Field: `Query.namespace.namespace.workspaces_cluster_agents`
   - Spec folder: `ee/spec/requests/api/graphql/remote_development/namespace/workspaces_cluster_agents`
-  - API docs: https://docs.gitlab.com/ee/api/graphql/reference/#namespaceworkspacesclusteragents
+  - API docs: https://docs.gitlab.com/ee/api/graphql/reference/objects/#namespace
   - Resolver source file for `tests.yml` and `verify-tff-mapping`: `ee/app/graphql/resolvers/remote_development/namespace/cluster_agents_resolver.rb`
   - Notes: This is the same resolver used by `Query.currentUser.namespace.remote_development_cluster_agents`.
 
 - GraphQL Field: `Query.workspace`
   - Spec folder: `ee/spec/requests/api/graphql/remote_development/workspace`
-  - API docs: https://docs.gitlab.com/ee/api/graphql/reference/#queryworkspace
+  - API docs: https://docs.gitlab.com/ee/api/graphql/reference/queries/#workspace
   - Resolver source file for `tests.yml` and `verify-tff-mapping`: `ee/app/graphql/resolvers/remote_development/namespace/workspaces_resolver.rb`
   - Notes: This is the same resolver used by `Query.currentUser.workspaces`
 
 - GraphQL Field: `Query.workspace.workspaceVariables`
     - Spec folder: `ee/spec/requests/api/graphql/remote_development/workspace_variables`
-    - API docs:  https://docs.gitlab.com/ee/api/graphql/reference/##workspacevariableconnection
+    - API docs:  https://docs.gitlab.com/ee/api/graphql/reference/objects/#workspacevariableconnection
     - Resolver source file for `tests.yml` and `verify-tff-mapping`: `ee/app/graphql/resolvers/remote_development/namespace/workspaces_resolver.rb`
     - Notes: This is the same resolver used by `Query.currentUser.workspaces`
 
 - GraphQL Field: `Query.currentUser.workspaces`
     - Spec folder: `ee/spec/requests/api/graphql/remote_development/current_user/workspaces`
-    - API docs: https://docs.gitlab.com/ee/api/graphql/reference/#currentuserworkspaces
+    - API docs: https://docs.gitlab.com/ee/api/graphql/reference/objects/#currentuser
     - Resolver source file for `tests.yml` and `verify-tff-mapping`: `ee/app/graphql/resolvers/remote_development/workspaces_resolver.rb`
     - Notes: This is the same resolver used by `Query.currentUser.workspace`
 

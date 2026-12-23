@@ -134,7 +134,7 @@ Terraform deployments across multiple environments, and any workflow requiring p
 - Tier: Ultimate
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
 - Add-ons: Duo Core, Duo Pro, Duo Enterprise
-- Links: [Documentation](../../user/duo_agent_platform/agents/foundational_agents/security_analyst_agent.md) | [Related epic](https://gitlab.com/groups/gitlab-org/-/epics/19659)
+- Links: [Documentation](../../user/application_security/security_analyst_agent.md) | [Related epic](https://gitlab.com/groups/gitlab-org/-/epics/19659)
 
 {{< /details >}}
 
@@ -191,7 +191,7 @@ The new security dashboards released in 18.6 are currently available on GitLab.c
 - Tier: Premium, Ultimate
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
 - Add-ons: Duo Core, Duo Pro, Duo Enterprise
-- Links: [Documentation](../../user/gitlab_duo/model_context_protocol/mcp_server.md)
+- Links: [Documentation](../../user/model_context_protocol/mcp_server.md)
 
 {{< /details >}}
 
@@ -240,7 +240,7 @@ You can now use the Gemini 2.5 Flash model on GitLab Duo Agent Platform with Git
 
 - Tier: Free, Premium, Ultimate
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated, GitLab Dedicated for Government
-- Links: [Documentation](../../administration/settings/rate_limit_on_projects_api.md#configure-rate-limits-on-listing-project-members) | [Related issue](https://gitlab.com/gitlab-org/gitlab/-/issues/580116)
+- Links: [Documentation](../../rate_limits/api/projects.md#configure-rate-limits-on-listing-project-members) | [Related issue](https://gitlab.com/gitlab-org/gitlab/-/issues/580116)
 
 {{< /details >}}
 

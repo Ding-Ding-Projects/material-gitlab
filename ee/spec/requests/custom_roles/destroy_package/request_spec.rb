@@ -3,9 +3,9 @@
 require 'spec_helper'
 
 RSpec.describe 'User with destroy_package custom role', feature_category: :package_registry do
-  let_it_be(:project, freeze: false) { create(:project, :in_group) }
+  let_it_be(:project) { create(:project, :in_group) }
   let_it_be(:group) { project.group }
-  let_it_be(:user, freeze: false) { create(:user) }
+  let_it_be(:user) { create(:user) }
   let_it_be(:role) { create(:member_role, :developer, namespace: group, destroy_package: true) }
 
   let(:package) { create(:generic_package, project: project) }

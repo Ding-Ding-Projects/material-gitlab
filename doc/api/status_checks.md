@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
 group: Security Policies
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Documentation for the REST API for external status checks in GitLab.
 title: External Status Checks API
 ---
@@ -53,15 +53,15 @@ GET /projects/:id/external_status_checks
 
 ## Create external status check service
 
-Creates a new external status check service for a project using the following endpoint:
-
-```plaintext
-POST /projects/:id/external_status_checks
-```
+Creates a new external status check service for a project.
 
 > [!warning]
 > External status checks send information about all applicable merge requests to the
 > defined external service. This includes confidential merge requests.
+
+```plaintext
+POST /projects/:id/external_status_checks
+```
 
 | Attribute              | Type             | Required | Description                                    |
 |------------------------|------------------|----------|------------------------------------------------|
@@ -152,7 +152,7 @@ POST /projects/:id/merge_requests/:merge_request_iid/status_check_responses
 | `merge_request_iid`        | integer | yes      | IID of a merge request                                                                            |
 | `sha`                      | string  | yes      | SHA at `HEAD` of the source branch                                                                |
 | `external_status_check_id` | integer | yes      | ID of an external status check                                                                    |
-| `status`                   | string  | no       | Set to `pending` to mark the check as pending, `passed` to pass the check, or `failed` to fail it |
+| `status`                   | string  | yes      | Set to `pending` to mark the check as pending, `passed` to pass the check, or `failed` to fail it |
 
 > [!note]
 > `sha` must be the SHA at the `HEAD` of the merge request's source branch.

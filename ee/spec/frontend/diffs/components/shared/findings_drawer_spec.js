@@ -1,7 +1,5 @@
-import Vue, { nextTick } from 'vue';
+import { nextTick } from 'vue';
 import { GlDrawer, GlTab, GlTabs } from '@gitlab/ui';
-import { PiniaVuePlugin } from 'pinia';
-import { createTestingPinia } from '@pinia/testing';
 import FindingsDrawer from 'ee/diffs/components/shared/findings_drawer.vue';
 import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import FindingsDrawerDetails from 'ee/diffs/components/shared/findings_drawer_details.vue';
@@ -13,14 +11,9 @@ import {
   mockFindingsMultiple,
   mockFindingDetails,
 } from 'jest/diffs/mock_data/findings_drawer';
-import { globalAccessorPlugin } from '~/pinia/plugins';
-import { useLegacyDiffs } from '~/diffs/stores/legacy_diffs';
-
-Vue.use(PiniaVuePlugin);
 
 describe('FindingsDrawer', () => {
   let wrapper;
-  let pinia;
 
   const findingDrawerProps = {
     drawer: { findings: [mockFindingDetected], index: 0 },
@@ -36,7 +29,6 @@ describe('FindingsDrawer', () => {
 
     wrapper = mountFn(FindingsDrawer, {
       propsData,
-      pinia,
     });
   };
 
@@ -49,11 +41,6 @@ describe('FindingsDrawer', () => {
   const findAllTabs = () => wrapper.findAllComponents(GlTab);
   const findTabAtIndex = (index) => findAllTabs().at(index);
 
-  beforeEach(() => {
-    pinia = createTestingPinia({ plugins: [globalAccessorPlugin] });
-    useLegacyDiffs();
-  });
-
   describe('General Rendering', () => {
     beforeEach(() => {
       createWrapper();
@@ -62,9 +49,11 @@ describe('FindingsDrawer', () => {
       expect(wrapper.exists()).toBe(true);
     });
 
-    it('emits close event when gl-drawer emits close event', () => {
-      wrapper.findComponent(GlDrawer).vm.$emit('close');
-      expect(wrapper.emitted('close')).toHaveLength(1);
+    describe('when gl-drawer emits close event', () => {
+      it('emits close event', () => {
+        wrapper.findComponent(GlDrawer).vm.$emit('close');
+        expect(wrapper.emitted('close')).toHaveLength(1);
+      });
     });
 
     it('matches the snapshot with dismissed badge', () => {
@@ -77,20 +66,30 @@ describe('FindingsDrawer', () => {
   });
 
   describe('Prev/Next Buttons with Multiple Items', () => {
-    it('renders prev/next buttons when there are multiple items', () => {
-      createWrapper({
-        findingDrawerOverrides: { drawer: { findings: mockFindingsMultiple, index: 0 } },
+    describe('when there are multiple items', () => {
+      beforeEach(() => {
+        createWrapper({
+          findingDrawerOverrides: { drawer: { findings: mockFindingsMultiple, index: 0 } },
+        });
       });
-      expect(findPreviousButton().exists()).toBe(true);
-      expect(findNextButton().exists()).toBe(true);
+
+      it('renders prev/next buttons', () => {
+        expect(findPreviousButton().exists()).toBe(true);
+        expect(findNextButton().exists()).toBe(true);
+      });
     });
 
-    it('does not render prev/next buttons when there is only one item', () => {
-      createWrapper({
-        findingDrawerOverrides: { drawer: { findings: [mockFindingDismissed], index: 0 } },
+    describe('when there is only one item', () => {
+      beforeEach(() => {
+        createWrapper({
+          findingDrawerOverrides: { drawer: { findings: [mockFindingDismissed], index: 0 } },
+        });
       });
-      expect(findPreviousButton().exists()).toBe(false);
-      expect(findNextButton().exists()).toBe(false);
+
+      it('does not render prev/next buttons', () => {
+        expect(findPreviousButton().exists()).toBe(false);
+        expect(findNextButton().exists()).toBe(false);
+      });
     });
 
     it('calls prev method on prev button click and loops correct drawerIndex', async () => {
@@ -163,6 +162,23 @@ describe('FindingsDrawer', () => {
       it(`renders ${title} component`, () => {
         expect(finderFn().exists()).toBe(true);
       });
+    });
+  });
+
+  describe('code flow branch ref', () => {
+    it('passes the branchRef prop to the code flow component', () => {
+      createWrapper({
+        findingDrawerOverrides: {
+          drawer: {
+            findings: [{ ...mockFindingDismissed, details: mockFindingDetails }],
+            index: 0,
+          },
+          branchRef: 'abc123',
+        },
+        mountFn: shallowMountExtended,
+      });
+
+      expect(findVulnerabilityCodeFlow().props('branchRef')).toBe('abc123');
     });
   });
 

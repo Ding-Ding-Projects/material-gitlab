@@ -90,7 +90,6 @@ describe('EditCommentForm', () => {
 
   const createComponent = ({
     props = {},
-    provide = {},
     updateNoteMutationHandler = jest.fn().mockResolvedValue(mockUpdateNoteSuccess),
   } = {}) => {
     mockApollo = createMockApollo([[updateNoteMutation, updateNoteMutationHandler]]);
@@ -106,10 +105,7 @@ describe('EditCommentForm', () => {
         ...defaultProps,
         ...props,
       },
-      provide: {
-        ...defaultProvide,
-        ...provide,
-      },
+      provide: defaultProvide,
       apolloProvider: mockApollo,
     });
   };
@@ -203,24 +199,25 @@ describe('EditCommentForm', () => {
   });
 
   describe('cache updates', () => {
-    it('updates Apollo cache when note is updated', async () => {
-      const updateNoteMutationHandler = jest.fn().mockResolvedValue(mockUpdateNoteSuccess);
-      createComponent({ updateNoteMutationHandler });
-
-      const baseForm = findBaseCommentForm();
-      await baseForm.vm.$emit('submit', 'Update comment');
-      await waitForPromises();
-
-      expect(mockApollo.defaultClient.cache.readQuery).toHaveBeenCalledWith({
-        query: complianceViolationQuery,
-        variables: { id: 'gid://gitlab/ComplianceViolation/123' },
+    describe('when note is updated', () => {
+      beforeEach(async () => {
+        const updateNoteMutationHandler = jest.fn().mockResolvedValue(mockUpdateNoteSuccess);
+        createComponent({ updateNoteMutationHandler });
+        const baseForm = findBaseCommentForm();
+        await baseForm.vm.$emit('submit', 'Update comment');
+        await waitForPromises();
       });
 
-      expect(mockApollo.defaultClient.cache.writeQuery).toHaveBeenCalled();
-
-      const writeQueryCall = mockApollo.defaultClient.cache.writeQuery.mock.calls[0][0];
-      expect(writeQueryCall.query).toBe(complianceViolationQuery);
-      expect(writeQueryCall.variables).toEqual({ id: 'gid://gitlab/ComplianceViolation/123' });
+      it('updates Apollo cache', () => {
+        expect(mockApollo.defaultClient.cache.readQuery).toHaveBeenCalledWith({
+          query: complianceViolationQuery,
+          variables: { id: 'gid://gitlab/ComplianceViolation/123' },
+        });
+        expect(mockApollo.defaultClient.cache.writeQuery).toHaveBeenCalled();
+        const writeQueryCall = mockApollo.defaultClient.cache.writeQuery.mock.calls[0][0];
+        expect(writeQueryCall.query).toBe(complianceViolationQuery);
+        expect(writeQueryCall.variables).toEqual({ id: 'gid://gitlab/ComplianceViolation/123' });
+      });
     });
 
     it('handles missing cache data gracefully', async () => {

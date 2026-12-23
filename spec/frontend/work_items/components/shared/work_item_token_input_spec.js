@@ -21,8 +21,8 @@ const WORK_ITEM_CHILD_ID = 'gid://gitlab/WorkItem/3';
 const workItemAncestorsQueryResponse = {
   data: {
     workItem: {
-      widgets: [
-        {
+      features: {
+        hierarchy: {
           ancestors: {
             nodes: [
               {
@@ -31,7 +31,7 @@ const workItemAncestorsQueryResponse = {
             ],
           },
         },
-      ],
+      },
     },
   },
 };
@@ -47,8 +47,9 @@ describe('WorkItemTokenInput', () => {
           iid: '2',
           title: 'Task 1',
           titleHtml: 'Task 1',
+          state: 'OPEN',
           confidential: false,
-          webUrl: 'http://127.0.0.1:3000/gitlab-org/gitlab-test/-/work_item/1',
+          webPath: '/gitlab-org/gitlab-test/-/work_item/1',
           namespace: {
             id: 'gid://gitlab/Group/1',
             fullPath: 'test-project-path',
@@ -67,8 +68,9 @@ describe('WorkItemTokenInput', () => {
           iid: '3',
           title: 'Task 2',
           titleHtml: 'Task 2',
+          state: 'OPEN',
           confidential: false,
-          webUrl: 'http://127.0.0.1:3000/gitlab-org/gitlab-test/-/work_item/2',
+          webPath: '/gitlab-org/gitlab-test/-/work_item/2',
           namespace: {
             id: 'gid://gitlab/Group/1',
             fullPath: 'test-project-path',
@@ -87,8 +89,9 @@ describe('WorkItemTokenInput', () => {
           iid: '4',
           title: 'Task 3',
           titleHtml: 'Task 3',
+          state: 'OPEN',
           confidential: false,
-          webUrl: 'http://127.0.0.1:3000/gitlab-org/gitlab-test/-/work_item/3',
+          webPath: '/gitlab-org/gitlab-test/-/work_item/3',
           namespace: {
             id: 'gid://gitlab/Group/1',
             fullPath: 'test-project-path',
@@ -114,6 +117,7 @@ describe('WorkItemTokenInput', () => {
           iid: '2',
           title: 'Task 1',
           titleHtml: 'Task 1',
+          state: 'OPEN',
           confidential: false,
           __typename: 'WorkItem',
         },
@@ -122,6 +126,7 @@ describe('WorkItemTokenInput', () => {
           iid: '3',
           title: 'Task 2',
           titleHtml: 'Task 2',
+          state: 'OPEN',
           confidential: false,
           __typename: 'WorkItem',
         },
@@ -130,6 +135,7 @@ describe('WorkItemTokenInput', () => {
           iid: '4',
           title: 'Task 3',
           titleHtml: 'Task 3',
+          state: 'OPEN',
           confidential: false,
           __typename: 'WorkItem',
         },
@@ -145,6 +151,7 @@ describe('WorkItemTokenInput', () => {
           iid: '2',
           title: 'Task 1',
           titleHtml: 'Task 1',
+          state: 'OPEN',
           confidential: false,
           __typename: 'WorkItem',
         },
@@ -153,6 +160,7 @@ describe('WorkItemTokenInput', () => {
           iid: '3',
           title: 'Task 2',
           titleHtml: 'Task 2',
+          state: 'OPEN',
           confidential: false,
           __typename: 'WorkItem',
         },
@@ -161,6 +169,7 @@ describe('WorkItemTokenInput', () => {
           iid: '4',
           title: 'Task 3',
           titleHtml: 'Task 3',
+          state: 'OPEN',
           confidential: false,
           __typename: 'WorkItem',
         },
@@ -176,6 +185,7 @@ describe('WorkItemTokenInput', () => {
           iid: '2',
           title: 'Task 1',
           titleHtml: 'Task 1',
+          state: 'OPEN',
           confidential: false,
           __typename: 'WorkItem',
         },
@@ -184,6 +194,7 @@ describe('WorkItemTokenInput', () => {
           iid: '3',
           title: 'Task 2',
           titleHtml: 'Task 2',
+          state: 'OPEN',
           confidential: false,
           __typename: 'WorkItem',
         },
@@ -192,6 +203,7 @@ describe('WorkItemTokenInput', () => {
           iid: '4',
           title: 'Task 3',
           titleHtml: 'Task 3',
+          state: 'OPEN',
           confidential: false,
           __typename: 'WorkItem',
         },
@@ -204,8 +216,9 @@ describe('WorkItemTokenInput', () => {
     iid: '3',
     title: 'Task 2',
     titleHtml: 'Task 2',
+    state: 'OPEN',
     confidential: false,
-    webUrl: 'http://127.0.0.1:3000/gitlab-org/gitlab-test/-/work_item/2',
+    webPath: '/gitlab-org/gitlab-test/-/work_item/2',
     namespace: {
       id: 'gid://gitlab/Group/1',
       fullPath: 'test-project-path',
@@ -225,8 +238,9 @@ describe('WorkItemTokenInput', () => {
     iid: 'Task 2 <svg><use href=#/></svg>',
     title: 'Task 2 <svg><use href=#/></svg>',
     titleHtml: 'Task 2 &lt;svg&gt;&lt;use href=#/&gt;&lt;/svg&gt;',
+    state: 'OPEN',
     confidential: false,
-    webUrl: 'http://127.0.0.1:3000/gitlab-org/gitlab-test/-/work_item/2',
+    webPath: '/gitlab-org/gitlab-test/-/work_item/2',
     namespace: {
       id: 'gid://gitlab/Group/1',
       fullPath: 'test-project-path',
@@ -334,12 +348,42 @@ describe('WorkItemTokenInput', () => {
     );
   });
 
-  it('renders red border around token selector input when work item is not valid', () => {
-    createComponent({
-      areWorkItemsToAddValid: false,
+  describe('when the selection is not valid', () => {
+    beforeEach(() => {
+      createComponent({
+        areWorkItemsToAddValid: false,
+      });
     });
 
-    expect(findTokenSelector().props('containerClass')).toBe('!gl-shadow-inner-1-red-500');
+    it('sets the token selector to its invalid state', () => {
+      expect(findTokenSelector().props('state')).toBe(false);
+    });
+  });
+
+  it('announces a selection error and describes it on the text input until cleared', async () => {
+    await createComponent({ mountFn: mountExtended });
+
+    const feedback = wrapper.findByTestId('work-item-selection-error');
+    const input = findTokenSelector().find('input');
+    const errorMessage = '#4 cannot be added';
+
+    expect(feedback.attributes('role')).toBe('alert');
+    expect(feedback.text()).toBe('');
+    expect(input.attributes('aria-describedby')).toBeUndefined();
+
+    await wrapper.setProps({ selectionError: errorMessage });
+
+    expect(feedback.text()).toBe(errorMessage);
+    expect(findTokenSelector().props('state')).toBe(false);
+    expect(input.attributes('aria-invalid')).toBe('true');
+    expect(input.attributes('aria-describedby')).toBe(feedback.attributes('id'));
+
+    await wrapper.setProps({ selectionError: null });
+
+    expect(feedback.text()).toBe('');
+    expect(findTokenSelector().props('state')).toBeNull();
+    expect(input.attributes('aria-invalid')).toBeUndefined();
+    expect(input.attributes('aria-describedby')).toBeUndefined();
   });
 
   it('renders the escaped dropdown items', async () => {
@@ -371,8 +415,9 @@ describe('WorkItemTokenInput', () => {
       iid: '101',
       title: 'Task 3',
       titleHtml: 'Task 3',
+      state: 'OPEN',
       confidential: false,
-      webUrl: 'http://127.0.0.1:3000/gitlab-org/gitlab-test/-/work_item/3',
+      webPath: '/gitlab-org/gitlab-test/-/work_item/3',
       namespace: {
         id: 'gid://gitlab/Group/1',
         fullPath: 'test-project-path',
@@ -391,8 +436,9 @@ describe('WorkItemTokenInput', () => {
       iid: '3',
       title: 'Task 123',
       titleHtml: 'Task 123',
+      state: 'OPEN',
       confidential: false,
-      webUrl: 'http://127.0.0.1:3000/gitlab-org/gitlab-test/-/work_item/4',
+      webPath: '/gitlab-org/gitlab-test/-/work_item/4',
       namespace: {
         id: 'gid://gitlab/Group/1',
         fullPath: 'test-project-path',
@@ -411,8 +457,9 @@ describe('WorkItemTokenInput', () => {
       iid: '123',
       title: 'Task 2',
       titleHtml: 'Task 2',
+      state: 'OPEN',
       confidential: false,
-      webUrl: 'http://127.0.0.1:3000/gitlab-org/gitlab-test/-/work_item/5',
+      webPath: '/gitlab-org/gitlab-test/-/work_item/5',
       namespace: {
         id: 'gid://gitlab/Group/1',
         fullPath: 'test-project-path',
@@ -451,47 +498,52 @@ describe('WorkItemTokenInput', () => {
     const validWorkItemReference = 'gitlab-org/test-project-path#111';
     const invalidWorkItemUrl = 'invalid-url/gitlab-org/test-project-path/-/work_items/101';
 
-    it.each`
+    describe.each`
       inputType         | input              | resolver                         | searchTerm         | iid                | searchByText | searchByIid | length
       ${'iid'}          | ${validIid}        | ${searchWorkItemIidResolver}     | ${validIid}        | ${validIid}        | ${true}      | ${true}     | ${1}
       ${'text'}         | ${searchedText}    | ${searchWorkItemTextResolver}    | ${searchedText}    | ${null}            | ${true}      | ${false}    | ${1}
       ${'iid and text'} | ${searchedIidText} | ${searchWorkItemTextIidResolver} | ${searchedIidText} | ${searchedIidText} | ${true}      | ${true}     | ${2}
     `(
-      'lists work items when $inputType is valid',
-      async ({ input, resolver, searchTerm, iid, searchByIid, searchByText, length }) => {
-        createComponent({ workItemsResolver: resolver });
+      'when $inputType is valid',
+      ({ input, resolver, searchTerm, iid, searchByIid, searchByText, length }) => {
+        beforeEach(async () => {
+          createComponent({ workItemsResolver: resolver });
 
-        fillWorkItemInput(input);
+          fillWorkItemInput(input);
 
-        await waitForPromises();
-
-        expect(resolver).toHaveBeenCalledWith({
-          fullPath: 'test-project-path',
-          searchTerm,
-          in: 'TITLE',
-          iid,
-          searchByIid,
-          searchByText,
-          workItemTypeIds: ['gid://gitlab/WorkItems::Type/5'],
+          await waitForPromises();
         });
-        expect(findTokenSelector().props('dropdownItems')).toHaveLength(length);
+
+        it('lists work items', () => {
+          expect(resolver).toHaveBeenCalledWith({
+            fullPath: 'test-project-path',
+            searchTerm,
+            in: 'TITLE',
+            iid,
+            searchByIid,
+            searchByText,
+            workItemTypeIds: ['gid://gitlab/WorkItems::Type/5'],
+          });
+          expect(findTokenSelector().props('dropdownItems')).toHaveLength(length);
+        });
       },
     );
 
-    it.each`
+    describe.each`
       inputType | input                  | searchTerm             | iid               | searchByText | searchByIid
       ${'iid'}  | ${nonExistentIid}      | ${nonExistentIid}      | ${nonExistentIid} | ${true}      | ${true}
       ${'text'} | ${nonExistentWorkItem} | ${nonExistentWorkItem} | ${null}           | ${true}      | ${false}
       ${'url'}  | ${invalidWorkItemUrl}  | ${invalidWorkItemUrl}  | ${null}           | ${true}      | ${false}
-    `(
-      'list is empty when $inputType is invalid',
-      async ({ input, searchTerm, iid, searchByIid, searchByText }) => {
+    `('when $inputType is invalid', ({ input, searchTerm, iid, searchByIid, searchByText }) => {
+      beforeEach(async () => {
         createComponent({ workItemsResolver: emptyWorkItemResolver });
 
         fillWorkItemInput(input);
 
         await waitForPromises();
+      });
 
+      it('list is empty', () => {
         expect(emptyWorkItemResolver).toHaveBeenCalledWith({
           fullPath: 'test-project-path',
           searchTerm,
@@ -502,26 +554,30 @@ describe('WorkItemTokenInput', () => {
           workItemTypeIds: ['gid://gitlab/WorkItems::Type/5'],
         });
         expect(findTokenSelector().props('dropdownItems')).toHaveLength(0);
-      },
-    );
+      });
+    });
 
-    it.each`
+    describe.each`
       inputType              | input                     | refs                        | length
       ${'iid with wildcard'} | ${validWildCardIid}       | ${[validWildCardIid]}       | ${1}
       ${'url'}               | ${validWorkItemUrl}       | ${[validWorkItemUrl]}       | ${1}
       ${'reference'}         | ${validWorkItemReference} | ${[validWorkItemReference]} | ${1}
-    `('lists work items when valid $inputType is pasted', async ({ input, refs, length }) => {
-      createComponent({ workItemsResolver: workItemReferencesQueryResolver });
+    `('when valid $inputType is pasted', ({ input, refs, length }) => {
+      beforeEach(async () => {
+        createComponent({ workItemsResolver: workItemReferencesQueryResolver });
 
-      fillWorkItemInput(input);
+        fillWorkItemInput(input);
 
-      await waitForPromises();
-
-      expect(workItemReferencesQueryResolver).toHaveBeenCalledWith({
-        contextNamespacePath: 'test-project-path',
-        refs,
+        await waitForPromises();
       });
-      expect(findTokenSelector().props('dropdownItems')).toHaveLength(length);
+
+      it('lists work items', () => {
+        expect(workItemReferencesQueryResolver).toHaveBeenCalledWith({
+          contextNamespacePath: 'test-project-path',
+          refs,
+        });
+        expect(findTokenSelector().props('dropdownItems')).toHaveLength(length);
+      });
     });
 
     it('shows proper message if provided with cross project URL', async () => {

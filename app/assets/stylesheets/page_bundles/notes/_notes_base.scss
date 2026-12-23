@@ -220,6 +220,7 @@
       padding: 0 $gl-padding-8 $gl-padding-8;
 
       .note-text {
+        @apply gl-clearfix;
         word-wrap: break-word;
       }
 
@@ -402,6 +403,14 @@
 
   @container note-container (max-width: #{$breakpoint-sm}) {
     .note-hidden-xs {
+      @apply gl-hidden;
+    }
+  }
+
+  // Complement of .note-hidden-xs. Hides rather than sets display, so the
+  // element keeps its own display value.
+  @container note-container (width > #{$breakpoint-sm}) {
+    .note-only-xs {
       @apply gl-hidden;
     }
   }

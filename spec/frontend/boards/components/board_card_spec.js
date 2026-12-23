@@ -11,7 +11,8 @@ import BoardCardInner from '~/boards/components/board_card_inner.vue';
 import activeBoardItemQuery from '~/boards/graphql/client/active_board_item.query.graphql';
 import isShowingLabelsQuery from '~/graphql_shared/client/is_showing_labels.query.graphql';
 import workItemTypesConfigurationQuery from '~/work_items/graphql/work_item_types_configuration.query.graphql';
-import { mockLabelList, mockIssue, DEFAULT_COLOR } from '../mock_data';
+import { DEFAULT_EPIC_COLORS } from '~/work_items/constants';
+import { mockLabelList, mockIssue, mockEpic } from '../mock_data';
 
 jest.mock('~/lib/utils/url_utility');
 
@@ -36,11 +37,10 @@ describe('Board card', () => {
 
   // this particular mount component needs to be used after the root beforeEach because it depends on list being initialized
   const mountComponent = ({
-    propsData = {},
-    provide = {},
     stubs = { BoardCardInner },
     item = mockIssue,
     activeBoardItem = {},
+    isEpicBoard = false,
     mountOptions = {},
   } = {}) => {
     mockApollo.clients.defaultClient.cache.writeQuery({
@@ -66,20 +66,18 @@ describe('Board card', () => {
         list: mockLabelList,
         item,
         index: 0,
-        ...propsData,
       },
       provide: {
         groupId: null,
         fullPath: 'full-path',
         rootPath: '/',
         scopedLabelsAvailable: false,
-        isIssueBoard: true,
-        isEpicBoard: false,
-        issuableType: 'issue',
+        isIssueBoard: !isEpicBoard,
+        isEpicBoard,
+        issuableType: isEpicBoard ? 'epic' : 'issue',
         isGroupBoard: true,
         disabled: false,
         allowSubEpics: false,
-        ...provide,
       },
       ...mountOptions,
     });
@@ -116,11 +114,15 @@ describe('Board card', () => {
     expect(wrapper.classes()).not.toContain('is-active');
   });
 
-  it('should highlight the card with a correct style when selected', async () => {
-    mountComponent({ activeBoardItem: { ...mockIssue, listId: 'gid://gitlab/List/1' } });
-    await waitForPromises();
+  describe('when selected', () => {
+    beforeEach(async () => {
+      mountComponent({ activeBoardItem: { ...mockIssue, listId: 'gid://gitlab/List/1' } });
+      await waitForPromises();
+    });
 
-    expect(wrapper.classes()).toContain('is-active');
+    it('should highlight the card with a correct style', () => {
+      expect(wrapper.classes()).toContain('is-active');
+    });
   });
 
   it('render card with unique id', () => {
@@ -136,21 +138,25 @@ describe('Board card', () => {
       mountComponent({ mountOptions: { attachTo: document.body } });
     });
 
-    it('set active board item on client when clicking on card', async () => {
-      await selectCard();
-      await waitForPromises();
+    describe('when clicking on card', () => {
+      beforeEach(async () => {
+        await selectCard();
+        await waitForPromises();
+      });
 
-      expect(mockSetActiveBoardItemResolver).toHaveBeenCalledWith(
-        {},
-        {
-          boardItem: mockIssue,
-          listId: 'gid://gitlab/List/2',
-        },
-        expect.anything(),
-        expect.anything(),
-      );
+      it('set active board item on client', () => {
+        expect(mockSetActiveBoardItemResolver).toHaveBeenCalledWith(
+          {},
+          {
+            boardItem: mockIssue,
+            listId: 'gid://gitlab/List/2',
+          },
+          expect.anything(),
+          expect.anything(),
+        );
 
-      expect(document.activeElement).toEqual(findBoardCardButton().element);
+        expect(document.activeElement).toEqual(findBoardCardButton().element);
+      });
     });
   });
 
@@ -173,23 +179,22 @@ describe('Board card', () => {
   });
 
   describe('epic colors', () => {
-    it('applies the correct color and border', () => {
-      mountComponent({
-        item: {
-          ...mockIssue,
-          color: DEFAULT_COLOR,
-        },
-      });
+    const borderClasses = ['gl-pl-4', 'gl-border-l-solid', 'gl-border-l-4'];
 
-      expect(findBoardCardButton().classes()).toEqual(
-        expect.arrayContaining(['gl-pl-4', 'gl-border-l-solid', 'gl-border-l-4']),
+    it.each`
+      description                                  | color             | expectedColor
+      ${'uses the epic color'}                     | ${mockEpic.color} | ${mockEpic.color}
+      ${'uses the default color when none is set'} | ${null}           | ${DEFAULT_EPIC_COLORS}
+    `('$description', ({ color, expectedColor }) => {
+      mountComponent({ item: { ...mockEpic, color }, isEpicBoard: true });
+
+      expect(findBoardCardButton().attributes('style')).toBe(
+        `border-left-color: ${expectedColor};`,
       );
-      expect(findBoardCardButton().attributes('style')).toContain(
-        `border-left-color: ${DEFAULT_COLOR}`,
-      );
+      expect(findBoardCardButton().classes()).toEqual(expect.arrayContaining(borderClasses));
     });
 
-    it('does not render border if color is not present', () => {
+    it('does not render border if color is not present on issue board', () => {
       mountComponent({
         item: {
           ...mockIssue,
@@ -197,36 +202,42 @@ describe('Board card', () => {
         },
       });
 
-      expect(wrapper.classes()).not.toEqual(
-        expect.arrayContaining(['gl-pl-4', 'gl-border-l-solid', 'gl-border-l-4']),
-      );
-      expect(wrapper.attributes('style')).toBe(undefined);
+      expect(findBoardCardButton().classes()).not.toEqual(expect.arrayContaining(borderClasses));
+      expect(findBoardCardButton().attributes('style')).toBe('');
     });
   });
 
-  it('should redirect to the incident page on card click when item is incident', async () => {
-    mountComponent({
-      item: {
-        ...mockIssue,
-        workItemType: { id: 'gid://gitlab/WorkItems::Type/2', name: 'Incident' },
-      },
+  describe('when item is incident', () => {
+    beforeEach(async () => {
+      mountComponent({
+        item: {
+          ...mockIssue,
+          workItemType: { id: 'gid://gitlab/WorkItems::Type/2', name: 'Incident' },
+        },
+      });
+      await resolveQuery(workItemTypesConfigurationQuery);
+      await selectCard();
     });
-    await resolveQuery(workItemTypesConfigurationQuery);
-    await selectCard();
 
-    expect(visitUrl).toHaveBeenCalledWith(mockIssue.webPath);
+    it('should redirect to the incident page on card click', () => {
+      expect(visitUrl).toHaveBeenCalledWith(mockIssue.webPath);
+    });
   });
 
-  it('should redirect to the legacy issue page on card click when item is ticket', async () => {
-    mountComponent({
-      item: {
-        ...mockIssue,
-        workItemType: { id: 'gid://gitlab/WorkItems::Type/9', name: 'Ticket' },
-      },
+  describe('when item is ticket', () => {
+    beforeEach(async () => {
+      mountComponent({
+        item: {
+          ...mockIssue,
+          workItemType: { id: 'gid://gitlab/WorkItems::Type/9', name: 'Ticket' },
+        },
+      });
+      await resolveQuery(workItemTypesConfigurationQuery);
+      await selectCard();
     });
-    await resolveQuery(workItemTypesConfigurationQuery);
-    await selectCard();
 
-    expect(visitUrl).toHaveBeenCalledWith(mockIssue.webPath);
+    it('should redirect to the legacy issue page on card click', () => {
+      expect(visitUrl).toHaveBeenCalledWith(mockIssue.webPath);
+    });
   });
 });

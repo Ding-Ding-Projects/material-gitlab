@@ -5,16 +5,12 @@ require 'spec_helper'
 RSpec.describe Ci::CreatePipelineService, feature_category: :pipeline_composition do
   let_it_be(:group)          { create(:group, :private) }
   let_it_be(:group_variable) { create(:ci_group_variable, group: group, key: 'RUNNER_TAG', value: 'group') }
-  let_it_be(:project)        { create(:project, :repository, group: group) }
-  let_it_be(:user)           { create(:user) }
+  let_it_be(:project)        { create(:project, :small_repo, group: group) }
+  let_it_be(:user)           { create(:user, developer_of: project) }
 
   let(:service)  { described_class.new(project, user, ref: 'master') }
   let(:pipeline) { service.execute(:push).payload }
   let(:job)      { pipeline.builds.find_by(name: 'job') }
-
-  before_all do
-    project.add_developer(user)
-  end
 
   before do
     stub_ci_pipeline_yaml_file config

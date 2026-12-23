@@ -1,13 +1,16 @@
 import { GlEmptyState, GlLoadingIcon, GlTable } from '@gitlab/ui';
 import { mount, shallowMount } from '@vue/test-utils';
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
+import { createAlert } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import ImportErrorDetails from '~/pages/import/history/components/import_error_details.vue';
 import ImportHistoryApp from '~/pages/import/history/components/import_history_app.vue';
 import PaginationBar from '~/vue_shared/components/pagination_bar/pagination_bar.vue';
 import { extendedWrapper } from 'helpers/vue_test_utils_helper';
 import { stubComponent } from 'helpers/stub_component';
+
+jest.mock('~/alert');
 
 describe('ImportHistoryApp', () => {
   const API_URL = '/api/v4/projects.json';
@@ -69,38 +72,73 @@ describe('ImportHistoryApp', () => {
   });
 
   describe('general behavior', () => {
-    it('renders loading state when loading', () => {
-      createComponent();
-      expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(true);
+    describe('when loading', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('renders loading state', () => {
+        expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(true);
+      });
     });
 
-    it('renders empty state when no data is available', async () => {
-      mock.onGet(API_URL).reply(HTTP_STATUS_OK, [], DEFAULT_HEADERS);
-      createComponent();
-      await axios.waitForAll();
+    describe('when no data is available', () => {
+      beforeEach(async () => {
+        mock.onGet(API_URL).reply(HTTP_STATUS_OK, [], DEFAULT_HEADERS);
+        createComponent();
+        await axios.waitForAll();
+      });
 
-      expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(false);
-      expect(wrapper.findComponent(GlEmptyState).exists()).toBe(true);
+      it('renders empty state', () => {
+        expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(false);
+        expect(wrapper.findComponent(GlEmptyState).exists()).toBe(true);
+      });
     });
 
-    it('renders table with data when history is available', async () => {
-      mock.onGet(API_URL).reply(HTTP_STATUS_OK, DUMMY_RESPONSE, DEFAULT_HEADERS);
-      createComponent();
-      await axios.waitForAll();
+    describe('when history is available', () => {
+      beforeEach(async () => {
+        mock.onGet(API_URL).reply(HTTP_STATUS_OK, DUMMY_RESPONSE, DEFAULT_HEADERS);
+        createComponent();
+        await axios.waitForAll();
+      });
 
-      const table = wrapper.findComponent(GlTable);
-      expect(table.exists()).toBe(true);
-      expect(table.props().items).toStrictEqual(DUMMY_RESPONSE);
+      it('renders table with data', () => {
+        const table = wrapper.findComponent(GlTable);
+        expect(table.exists()).toBe(true);
+        expect(table.props().items).toStrictEqual(DUMMY_RESPONSE);
+      });
+
+      it('does not show an alert', () => {
+        expect(createAlert).not.toHaveBeenCalled();
+      });
     });
 
-    it('changes page when requested by pagination bar', async () => {
+    describe('when history fails to load', () => {
+      beforeEach(async () => {
+        mock.onGet(API_URL).reply(HTTP_STATUS_INTERNAL_SERVER_ERROR);
+        createComponent();
+        await axios.waitForAll();
+      });
+
+      it('shows an alert', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'Something went wrong on our end.',
+          captureError: true,
+          error: expect.objectContaining({ message: 'Request failed with status code 500' }),
+        });
+      });
+
+      it('hides the loading icon', () => {
+        expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(false);
+      });
+
+      it('renders the empty state', () => {
+        expect(wrapper.findComponent(GlEmptyState).exists()).toBe(true);
+      });
+    });
+
+    describe('when a page change is requested by pagination bar', () => {
       const NEW_PAGE = 4;
-
-      mock.onGet(API_URL).reply(HTTP_STATUS_OK, DUMMY_RESPONSE, DEFAULT_HEADERS);
-      createComponent();
-      await axios.waitForAll();
-      mock.resetHistory();
-
       const FAKE_NEXT_PAGE_REPLY = [
         {
           id: 4,
@@ -112,51 +150,70 @@ describe('ImportHistoryApp', () => {
         },
       ];
 
-      mock.onGet(API_URL).reply(HTTP_STATUS_OK, FAKE_NEXT_PAGE_REPLY, DEFAULT_HEADERS);
+      beforeEach(async () => {
+        mock.onGet(API_URL).reply(HTTP_STATUS_OK, DUMMY_RESPONSE, DEFAULT_HEADERS);
+        createComponent();
+        await axios.waitForAll();
+        mock.resetHistory();
 
-      wrapper.findComponent(PaginationBar).vm.$emit('set-page', NEW_PAGE);
-      await axios.waitForAll();
+        mock.onGet(API_URL).reply(HTTP_STATUS_OK, FAKE_NEXT_PAGE_REPLY, DEFAULT_HEADERS);
 
-      expect(mock.history.get).toHaveLength(1);
-      expect(mock.history.get[0].params).toStrictEqual(expect.objectContaining({ page: NEW_PAGE }));
-      expect(wrapper.findComponent(GlTable).props().items).toStrictEqual(FAKE_NEXT_PAGE_REPLY);
+        wrapper.findComponent(PaginationBar).vm.$emit('set-page', NEW_PAGE);
+        await axios.waitForAll();
+      });
+
+      it('changes page', () => {
+        expect(mock.history.get).toHaveLength(1);
+        expect(mock.history.get[0].params).toStrictEqual(
+          expect.objectContaining({ page: NEW_PAGE }),
+        );
+        expect(wrapper.findComponent(GlTable).props().items).toStrictEqual(FAKE_NEXT_PAGE_REPLY);
+      });
     });
   });
 
-  it('changes page size when requested by pagination bar', async () => {
+  describe('when a page size change is requested by pagination bar', () => {
     const NEW_PAGE_SIZE = 4;
 
-    mock.onGet(API_URL).reply(HTTP_STATUS_OK, DUMMY_RESPONSE, DEFAULT_HEADERS);
-    createComponent();
-    await axios.waitForAll();
-    mock.resetHistory();
+    beforeEach(async () => {
+      mock.onGet(API_URL).reply(HTTP_STATUS_OK, DUMMY_RESPONSE, DEFAULT_HEADERS);
+      createComponent();
+      await axios.waitForAll();
+      mock.resetHistory();
 
-    wrapper.findComponent(PaginationBar).vm.$emit('set-page-size', NEW_PAGE_SIZE);
-    await axios.waitForAll();
+      wrapper.findComponent(PaginationBar).vm.$emit('set-page-size', NEW_PAGE_SIZE);
+      await axios.waitForAll();
+    });
 
-    expect(mock.history.get).toHaveLength(1);
-    expect(mock.history.get[0].params).toStrictEqual(
-      expect.objectContaining({ per_page: NEW_PAGE_SIZE }),
-    );
+    it('changes page size', () => {
+      expect(mock.history.get).toHaveLength(1);
+      expect(mock.history.get[0].params).toStrictEqual(
+        expect.objectContaining({ per_page: NEW_PAGE_SIZE }),
+      );
+    });
   });
 
-  it('resets page to 1 when page size is changed', async () => {
+  describe('when page size is changed', () => {
     const NEW_PAGE_SIZE = 4;
 
-    mock.onGet(API_URL).reply(HTTP_STATUS_OK, DUMMY_RESPONSE, DEFAULT_HEADERS);
-    createComponent();
-    await axios.waitForAll();
-    wrapper.findComponent(PaginationBar).vm.$emit('set-page', 2);
-    await axios.waitForAll();
-    mock.resetHistory();
+    beforeEach(async () => {
+      mock.onGet(API_URL).reply(HTTP_STATUS_OK, DUMMY_RESPONSE, DEFAULT_HEADERS);
+      createComponent();
+      await axios.waitForAll();
+      wrapper.findComponent(PaginationBar).vm.$emit('set-page', 2);
+      await axios.waitForAll();
+      mock.resetHistory();
 
-    wrapper.findComponent(PaginationBar).vm.$emit('set-page-size', NEW_PAGE_SIZE);
-    await axios.waitForAll();
+      wrapper.findComponent(PaginationBar).vm.$emit('set-page-size', NEW_PAGE_SIZE);
+      await axios.waitForAll();
+    });
 
-    expect(mock.history.get).toHaveLength(1);
-    expect(mock.history.get[0].params).toStrictEqual(
-      expect.objectContaining({ per_page: NEW_PAGE_SIZE, page: 1 }),
-    );
+    it('resets page to 1', () => {
+      expect(mock.history.get).toHaveLength(1);
+      expect(mock.history.get[0].params).toStrictEqual(
+        expect.objectContaining({ per_page: NEW_PAGE_SIZE, page: 1 }),
+      );
+    });
   });
 
   describe('details button', () => {
@@ -178,20 +235,25 @@ describe('ImportHistoryApp', () => {
       ).toBe(false);
     });
 
-    it('expands details when details button is clicked', async () => {
+    describe('when details button is clicked', () => {
       const ORIGINAL_ROW_INDEX = 1;
-      await extendedWrapper(wrapper.find('tbody').findAll('tr').at(ORIGINAL_ROW_INDEX))
-        .findByText('Details')
-        .trigger('click');
 
-      const detailsRowContent = wrapper
-        .find('tbody')
-        .findAll('tr')
-        .at(ORIGINAL_ROW_INDEX + 1)
-        .findComponent(ImportErrorDetails);
+      beforeEach(async () => {
+        await extendedWrapper(wrapper.find('tbody').findAll('tr').at(ORIGINAL_ROW_INDEX))
+          .findByText('Details')
+          .trigger('click');
+      });
 
-      expect(detailsRowContent.exists()).toBe(true);
-      expect(detailsRowContent.props().id).toBe(DUMMY_RESPONSE[1].id);
+      it('expands details', () => {
+        const detailsRowContent = wrapper
+          .find('tbody')
+          .findAll('tr')
+          .at(ORIGINAL_ROW_INDEX + 1)
+          .findComponent(ImportErrorDetails);
+
+        expect(detailsRowContent.exists()).toBe(true);
+        expect(detailsRowContent.props().id).toBe(DUMMY_RESPONSE[1].id);
+      });
     });
   });
 });

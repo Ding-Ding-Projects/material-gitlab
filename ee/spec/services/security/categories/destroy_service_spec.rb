@@ -107,6 +107,7 @@ RSpec.describe Security::Categories::DestroyService, feature_category: :security
 
           expect(audit_event.details).to include(
             event_name: 'security_category_deleted',
+            organization_id: category.namespace.organization_id,
             author_name: user.name,
             custom_message: "Deleted security category #{category.name}",
             category_name: category.name,

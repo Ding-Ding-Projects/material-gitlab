@@ -35,46 +35,32 @@ RSpec.describe 'User browses repository files', :js, :saas, feature_category: :s
     )
   end
 
-  include_context 'with duo features enabled and agentic chat available for group on SaaS'
-
   before do
     sign_in(user)
     visit namespace_project_tree_path(project.namespace, project.path, 'main')
-  end
-
-  it_behaves_like 'user can use explain code' do
-    subject { project_blob_path(project, File.join('main', 'file-a')) }
-  end
-
-  it_behaves_like 'user can use agentic chat' do
-    subject { project_blob_path(project, File.join('main', 'file-a')) }
-  end
-
-  it_behaves_like 'user can navigate AI panel using navigation rail' do
-    subject { project_blob_path(project, File.join('main', 'file-a')) }
   end
 
   describe 'blob filename' do
     shared_examples 'shows the correct filename' do
       it 'shows the correct filename' do
         within_testid('file-tree-table') { click_link(first_file) }
-        expect(page).to have_content(first_file_tittle)
-        expect(page).to have_content(first_file_content)
-        expect(page).not_to have_content(second_file_tittle)
+        expect(page).to have_text(first_file_tittle)
+        expect(page).to have_text(first_file_content)
+        expect(page).to have_no_text(second_file_tittle)
 
         page.go_back
 
         within_testid('file-tree-table') { click_link(second_file) }
-        expect(page).to have_content(second_file_tittle)
-        expect(page).to have_content(second_file_content)
-        expect(page).not_to have_content(first_file_tittle)
+        expect(page).to have_text(second_file_tittle)
+        expect(page).to have_text(second_file_content)
+        expect(page).to have_no_text(first_file_tittle)
 
         page.go_back
 
         within_testid('file-tree-table') { click_link(first_file) }
-        expect(page).to have_content(first_file_tittle)
-        expect(page).to have_content(first_file_content)
-        expect(page).not_to have_content(second_file_tittle)
+        expect(page).to have_text(first_file_tittle)
+        expect(page).to have_text(first_file_content)
+        expect(page).to have_no_text(second_file_tittle)
       end
     end
 

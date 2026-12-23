@@ -44,6 +44,7 @@ module Security
         project
           .security_policies
           .type_approval_policy
+          .enabled
           .preload_approval_policy_rules
           .select { |policy| policy_applicable?(policy) }
       end

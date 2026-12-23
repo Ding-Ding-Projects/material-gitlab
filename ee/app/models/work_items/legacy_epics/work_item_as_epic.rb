@@ -241,8 +241,7 @@ module WorkItems
       def child_issues
         return ::WorkItem.none unless work_item.epic_work_item?
 
-        work_item.work_item_children
-          .where(work_item_type_id: ::WorkItems::TypesFramework::Provider.new.find_by_base_type(:issue).id)
+        work_item.work_item_children.with_feature(:epics)
       end
 
       def epic_issue_order

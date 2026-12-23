@@ -18,8 +18,9 @@ module ApprovalRules
 
       # Append hidden groups unless removal is explicitly stated,
       # as hidden group ids are never passed to/back from clients for security reasons.
+      # Union: a permitted hidden group may already be in params, and a duplicate re-inserts its join row.
       if params[:groups] && keep_existing_hidden_groups
-        params[:groups] += GroupFinder.new(rule, current_user).hidden_groups
+        params[:groups] |= GroupFinder.new(rule, current_user).hidden_groups
       end
     end
 
@@ -41,7 +42,7 @@ module ApprovalRules
     private
 
     def authorized?
-      can?(current_user, :update_approval_rule, rule)
+      Ability.allowed?(current_user, :update_approval_rule, rule)
     end
   end
 end

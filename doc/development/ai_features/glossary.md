@@ -1,7 +1,7 @@
 ---
 stage: none
 group: none
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Duo Glossary
 ---
 
@@ -55,7 +55,7 @@ Automated mechanism for determining the helpfulness and accuracy of GitLab Duo C
 
 ### Cloud Connector
 
-Cloud Connector is a way to access services common to multiple GitLab deployments, instances, and cells. We use it as an umbrella term to refer to the set of technical solutions and APIs used to make such services available to all GitLab customers. For more information, see the [Cloud Connector architecture](../cloud_connector/architecture.md).
+Cloud Connector is a way to access services common to multiple GitLab deployments, instances, and cells. We use it as an umbrella term to refer to the set of technical solutions and APIs used to make such services available to all GitLab customers. For more information, see the [Cloud Connector architecture](https://handbook.gitlab.com/handbook/engineering/architecture/design-documents/cloud_connector/authentication/architecture/).
 
 ### Closed source model
 
@@ -181,7 +181,7 @@ sufficient or if an additional tool must be used to answer the question.
 ### Flow
 
 A predefined, structured sequence of steps that orchestrates a team of agents to execute actions
-(either agentic or deterministic) to complete a task. Flows are initiated by triggers or manually.
+(either agentic or deterministic) to complete a task. Flows are initiated by automations or manually.
 Inputs can be natural language or predefined key-values (for example, project name, feature flag to
 remove).
 
@@ -240,7 +240,7 @@ system in the GitLab ecosystem
 
 Custom and foundational agents can be executed in the GitLab Duo Chat interface.
 
-External agents can be configured with triggers.
+External agents can be configured with automations.
 
 #### When to use agents
 
@@ -274,11 +274,11 @@ or other protocols.
 Tools expose data or side-effects; they themselves perform **no reasoning**.
 <!-- vale gitlab_base.OxfordComma = YES -->
 
-### Trigger
+### Automation
 
-An event that starts a Flow or activates an External Agent. Triggers are created
-for each External Agent or Flow on a per-project basis. To run a flow,
-there must be a trigger configured for that External Agent or Flow in that project.
+A configuration that starts a Flow or activates an External Agent when an event occurs.
+Automations are created for each External Agent or Flow on a per-project basis. To run a flow,
+there must be an automation configured for that External Agent or Flow in that project.
 
 Events include:
 
@@ -286,8 +286,8 @@ Events include:
 - User prompts or actions (for example, `@` mention on an issue, issue assignment)
 - Time-based (for example, daily at 18:00, every Monday) (planned)
 
-Many Triggers can be created to start Flows, however, there are only two available
-Triggers (`@` mention and issue assignment) for External Agents.
+Many automations can be created to start Flows, however, there are only two available
+events (`@` mention and issue assignment) for External Agents.
 
 ### Supporting terminology
 
@@ -405,7 +405,7 @@ However, GitLab Duo Core is an exception as it's assigned at the namespace level
 
 ### License
 
-Specifically refers to the license file used for **Self-Managed GitLab instances**. The license file is uploaded to activate paid-tier features (Premium or Ultimate) on self-managed installations. Self-managed customers have both a subscription (what they pay for) and a license file (what they upload to activate features).
+Specifically refers to the license file used for **GitLab Self-Managed instances**. The license file is uploaded to activate paid-tier features (Premium or Ultimate) on GitLab Self-Managed installations. GitLab Self-Managed customers have both a subscription (what they pay for) and a license file (what they upload to activate features).
 
 ### Subscription
 
@@ -418,5 +418,5 @@ Refers to the tier level a customer is using, which determines available feature
 The implementation differs by deployment type:
 
 - **SaaS (GitLab.com)**: Only requires a subscription - no license file needed since GitLab manages everything
-- **Self-managed**: Requires both a subscription (billing) and a license file (feature activation)
+- **GitLab Self-Managed**: Requires both a subscription (billing) and a license file (feature activation)
 - **Community/Education**: Special free subscriptions for qualifying organizations (schools, open source projects) that provide paid-tier features at no cost

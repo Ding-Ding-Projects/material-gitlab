@@ -5,7 +5,6 @@ require 'spec_helper'
 RSpec.describe Gitlab::Ci::Pipeline::Chain::SetBuildSources, feature_category: :security_policy_management do
   include RepoHelpers
 
-  let(:opts) { {} }
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, :small_repo, group: group) }
   let_it_be(:user) { create(:user, developer_of: [project]) }

@@ -21,21 +21,22 @@ RSpec.describe 'Merge request > User assigns themselves as a reviewer', feature_
           click_button 'assign yourself'
         end
 
-        expect(find('.reviewer')).to have_content(user.name)
+        expect(find('.reviewer')).to have_text(user.name)
         wait_for_all_requests
       end.to change { merge_request.reload.updated_at }
     end
+  end
 
-    context 'when logged in as a non-member of the project' do
-      before do
-        sign_in(create(:user))
-        visit project_merge_request_path(project, merge_request)
-      end
+  context 'when logged in as a non-member of the project' do
+    before do
+      sign_in(create(:user))
+      visit project_merge_request_path(project, merge_request)
+    end
 
-      it 'does not show link to assign self as Reviewer' do
-        page.within('.reviewer') do
-          expect(page).not_to have_content 'Assign yourself'
-        end
+    it 'does not show link to assign self as Reviewer', :js do
+      page.within('.reviewer') do
+        expect(page).to have_text 'None'
+        expect(page).to have_no_button 'assign yourself'
       end
     end
   end

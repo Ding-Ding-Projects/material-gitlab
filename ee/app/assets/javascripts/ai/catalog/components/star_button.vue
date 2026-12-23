@@ -1,6 +1,6 @@
 <script>
 import { GlButton, GlTooltipDirective, GlToastMixin } from '@gitlab/ui';
-import { s__ } from '~/locale';
+import { n__, s__, sprintf } from '~/locale';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import aiCatalogItemStarMutation from '../graphql/mutations/ai_catalog_item_star.mutation.graphql';
 
@@ -35,8 +35,11 @@ export default {
     starIcon() {
       return this.isStarred ? 'star' : 'star-o';
     },
-    starLabel() {
-      return this.isStarred ? s__('AICatalog|Unstar') : s__('AICatalog|Star');
+    ariaLabel() {
+      const message = this.isStarred
+        ? n__('AICatalog|Unstar. %{count} star', 'AICatalog|Unstar. %{count} stars', this.count)
+        : n__('AICatalog|Star. %{count} star', 'AICatalog|Star. %{count} stars', this.count);
+      return sprintf(message, { count: this.count });
     },
     isButtonDisabled() {
       return this.disabled || this.isLoading;
@@ -94,13 +97,14 @@ export default {
   <span v-gl-tooltip :title="tooltip" class="gl-inline-block" data-testid="star-button-wrapper">
     <gl-button
       :icon="starIcon"
-      :count="count"
       :loading="isLoading"
       :disabled="isButtonDisabled"
-      variant="default"
+      :aria-label="ariaLabel"
+      category="tertiary"
+      size="small"
       data-testid="star-button"
       @click="toggleStar"
-      >{{ starLabel }}</gl-button
+      >{{ count }}</gl-button
     >
   </span>
 </template>

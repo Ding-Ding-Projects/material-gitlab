@@ -29,7 +29,10 @@ module Gitlab
             super
 
             raise ArgumentError, "License options attribute are required" unless license_attribute.present?
-            raise ArgumentError, "Attribute: #{license_attribute} it not allowed" unless license_attribute.in?(ALLOWED_ATTRIBUTES)
+
+            return if license_attribute.in?(ALLOWED_ATTRIBUTES)
+
+            raise ArgumentError, "Attribute: #{license_attribute} it not allowed"
           end
 
           def value

@@ -19,6 +19,13 @@ module Security
 
       feature_category :vulnerability_management
 
+      # Called from the subscription's `if:` lambda before the job is queued, so the
+      # defer_on_database_health_signal above does not apply to this query. Checks the relation
+      # handle_event walks, because project_settings.has_vulnerabilities can be false while rows exist.
+      def self.dispatch?(event)
+        ::Vulnerabilities::Read.by_projects(event.data[:container_id]).exists?
+      end
+
       def handle_event(event)
         project = Project.find_by_id(event.data[:container_id])
         return unless project

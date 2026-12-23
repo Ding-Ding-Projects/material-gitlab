@@ -4,20 +4,21 @@ require 'spec_helper'
 
 RSpec.describe 'getting list of branch rules for a project', feature_category: :source_code_management do
   include GraphqlHelpers
+  using RSpec::Parameterized::TableSyntax
 
   let_it_be(:project, freeze: false) { create(:project, :repository, :public, :in_group) }
   let_it_be(:project_maintainer) { create(:user, maintainer_of: project) }
   let_it_be(:group_maintainer) { create(:user, maintainer_of: [project, project.group]) }
 
   let(:branch_rules_data) { graphql_data_at('project', 'branchRules', 'nodes') }
-  let(:variables) { { path: project.full_path, buildMissing: build_missing } }
+  let(:variables) { { full_path: project.full_path, build_missing: build_missing } }
   let(:build_missing) { false }
   let(:fields) { all_graphql_fields_for('BranchRule') }
   let(:query) do
     <<~GQL
-    query($path: ID!, $n: Int, $cursor: String, $buildMissing: Boolean) {
-      project(fullPath: $path) {
-        branchRules(first: $n, after: $cursor, buildMissing: $buildMissing) {
+    query($fullPath: ID!, $first: Int, $after: String, $buildMissing: Boolean) {
+      project(fullPath: $fullPath) {
+        branchRules(first: $first, after: $after, buildMissing: $buildMissing) {
           nodes {
             #{fields}
           }
@@ -27,7 +28,11 @@ RSpec.describe 'getting list of branch rules for a project', feature_category: :
     GQL
   end
 
-  context 'when the user does have read_protected_branch abilities for the project' do
+  before do
+    stub_licensed_features(group_protected_branches: true)
+  end
+
+  context 'when the user does have read_branch_rule abilities for the project' do
     let(:current_user) { project_maintainer }
 
     describe 'queries' do
@@ -35,8 +40,8 @@ RSpec.describe 'getting list of branch rules for a project', feature_category: :
 
       let(:query) do
         <<~GQL
-        query($path: ID!) {
-          project(fullPath: $path) {
+        query($fullPath: ID!) {
+          project(fullPath: $fullPath) {
             branchRules {
               nodes {
                 matchingBranchesCount
@@ -230,38 +235,56 @@ RSpec.describe 'getting list of branch rules for a project', feature_category: :
             branch_rules_data.find { |rule| rule['id'] == group_branch_rule.to_global_id.to_s }
           end
 
-          it 'returns the group branch rule without its protection details', :aggregate_failures do
-            expect(group_branch_rules_data).to include(
-              'id' => group_branch_rule.to_global_id.to_s,
-              'name' => group_branch_rule.name,
-              'isGroupLevel' => true,
-              'branchProtection' => nil
-            )
-          end
-
-          context 'when the user does have read_protected_branch abilities for the group' do
-            let(:current_user) { group_maintainer }
-
-            it 'includes all fields', :use_sql_query_cache, :aggregate_failures do
+          context 'when the group_protected_branches feature is licensed' do
+            it 'returns the group branch rule without its protection details', :aggregate_failures do
               expect(group_branch_rules_data).to include(
                 'id' => group_branch_rule.to_global_id.to_s,
                 'name' => group_branch_rule.name,
                 'isGroupLevel' => true,
-                'isDefault' => group_branch_rule.default_branch?,
-                'isProtected' => group_branch_rule.protected?,
-                'matchingBranchesCount' => group_branch_rule.matching_branches_count,
-                'branchProtection' => hash_including(
-                  "allowForcePush" => false,
-                  "codeOwnerApprovalRequired" => false,
-                  "modificationBlockedByPolicy" => false,
-                  "protectedFromPushBySecurityPolicy" => false,
-                  "isGroupLevel" => true
-                ),
-                'createdAt' => group_branch_rule.created_at.iso8601,
-                'updatedAt' => group_branch_rule.updated_at.iso8601,
-                'approvalRules' => be_kind_of(Hash),
-                'externalStatusChecks' => be_kind_of(Hash)
+                'branchProtection' => nil
               )
+            end
+
+            context 'when the user does have read_protected_branch abilities for the group' do
+              let(:current_user) { group_maintainer }
+
+              it 'includes all fields', :use_sql_query_cache, :aggregate_failures do
+                expect(group_branch_rules_data).to include(
+                  'id' => group_branch_rule.to_global_id.to_s,
+                  'name' => group_branch_rule.name,
+                  'isGroupLevel' => true,
+                  'isDefault' => group_branch_rule.default_branch?,
+                  'isProtected' => group_branch_rule.protected?,
+                  'matchingBranchesCount' => group_branch_rule.matching_branches_count,
+                  'branchProtection' => hash_including(
+                    "allowForcePush" => false,
+                    "codeOwnerApprovalRequired" => false,
+                    "modificationBlockedByPolicy" => false,
+                    "protectedFromPushBySecurityPolicy" => false,
+                    "isGroupLevel" => true
+                  ),
+                  'createdAt' => group_branch_rule.created_at.iso8601,
+                  'updatedAt' => group_branch_rule.updated_at.iso8601,
+                  'approvalRules' => be_kind_of(Hash),
+                  'externalStatusChecks' => be_kind_of(Hash)
+                )
+              end
+            end
+          end
+
+          context 'when the group_protected_branches feature is unlicensed' do
+            let_it_be(:project_protected_branch) { create(:protected_branch, project: project) }
+
+            let(:project_branch_rule) { Projects::BranchRule.new(project, project_protected_branch) }
+
+            before do
+              stub_licensed_features(group_protected_branches: false)
+              post_graphql(query, current_user: current_user, variables: variables)
+            end
+
+            it 'returns the project branch rule but not the group branch rule', :aggregate_failures do
+              expect(group_branch_rules_data).to be_nil
+              expect(branch_rules_data.pluck('id')).to include(project_branch_rule.to_global_id.to_s)
             end
           end
         end
@@ -312,6 +335,108 @@ RSpec.describe 'getting list of branch rules for a project', feature_category: :
             expect(branch_rules_data).not_to include(a_hash_including(name: 'All protected branches'))
           end
         end
+      end
+    end
+  end
+
+  context 'when the user has a custom role' do
+    let_it_be(:custom_role_group, freeze: false) { create(:group) }
+    let_it_be(:custom_role_project, freeze: false) { create(:project, :repository, group: custom_role_group) }
+    let_it_be(:custom_role_protected_branch, freeze: false) do
+      create(:protected_branch, project: custom_role_project, name: 'custom-role-branch')
+    end
+
+    let_it_be(:custom_role_user) { create(:user) }
+    let_it_be(:custom_role_project_member, freeze: false) do
+      create(:project_member, :guest, user: custom_role_user, project: custom_role_project)
+    end
+
+    let_it_be(:external_status_check) do
+      create(:external_status_check, project: custom_role_project)
+    end
+
+    let_it_be(:approval_rule) do
+      create(:approval_project_rule, project: custom_role_project)
+    end
+
+    let(:current_user) { custom_role_user }
+    let(:project) { custom_role_project }
+    let(:build_missing) { true }
+    let(:persisted) { false }
+
+    let(:branch_rule) { Projects::BranchRule.new(custom_role_project, custom_role_protected_branch) }
+    let(:branch_rule_data) do
+      branch_rules_data.find { |rule| rule['id'] == branch_rule.to_global_id.to_s }
+    end
+
+    before do
+      stub_licensed_features(custom_roles: true)
+      create(:member_role, :guest, custom_ability, namespace: custom_role_group,
+        members: [custom_role_project_member])
+
+      # Persists the "All protected branches" rule
+      create(:approval_project_rule, project: custom_role_project, applies_to_all_protected_branches: true) if persisted
+
+      post_graphql(query, current_user: current_user, variables: variables)
+    end
+
+    context 'with admin_protected_branch' do
+      let(:custom_ability) { :admin_protected_branch }
+
+      where(:persisted, :build_missing) do
+        true  | true
+        true  | false
+        false | true
+        false | false
+      end
+
+      with_them do
+        it_behaves_like 'a working graphql query'
+
+        it 'returns only the protected branch rule' do
+          expect(branch_rules_data.pluck('name')).to contain_exactly('custom-role-branch')
+        end
+
+        context 'when limiting the page size' do
+          let(:variables) { { full_path: project.full_path, build_missing: build_missing, first: 1 } }
+
+          it 'fills the page with readable branch rules' do
+            expect(branch_rules_data.pluck('name')).to contain_exactly('custom-role-branch')
+          end
+        end
+      end
+
+      it 'does not return approval rules or external status checks', :aggregate_failures do
+        expect(branch_rule_data['approvalRules']).to be_nil
+        expect(branch_rule_data['externalStatusChecks']).to be_nil
+      end
+    end
+
+    context 'with manage_merge_request_settings' do
+      let(:custom_ability) { :manage_merge_request_settings }
+
+      where(:persisted, :build_missing, :expected_names) do
+        true  | true  | ['All branches', 'All protected branches', 'custom-role-branch']
+        true  | false | ['All branches', 'All protected branches', 'custom-role-branch']
+        false | true  | ['All branches', 'All protected branches', 'custom-role-branch']
+        false | false | ['All branches', 'custom-role-branch']
+      end
+
+      with_them do
+        it_behaves_like 'a working graphql query'
+
+        it 'returns the readable branch rules' do
+          expect(branch_rules_data.pluck('name')).to match_array(expected_names)
+        end
+      end
+
+      it 'returns approval rules and external status checks', :aggregate_failures do
+        all_branches_rule_data = branch_rules_data.find { |rule| rule['name'] == 'All branches' }
+
+        expect(all_branches_rule_data['approvalRules']['nodes'].pluck('id'))
+          .to contain_exactly(approval_rule.to_global_id.to_s)
+        expect(all_branches_rule_data['externalStatusChecks']['nodes'].pluck('id'))
+          .to contain_exactly(external_status_check.to_global_id.to_s)
       end
     end
   end

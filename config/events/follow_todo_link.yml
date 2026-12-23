@@ -8,7 +8,7 @@ additional_properties:
   label:
     description: Type of the todo interacted with (e.g. Merge Request, Issue, etc.)
   property:
-    description: Type of todo action (e.g. ssh_key_expired, review_submitted, etc.)
+    description: Type of todo action (e.g. ssh_key_expired, review_submitted, review_approved, review_changes_requested, etc.)
   source:
     description: The location from which the link was followed (e.g. personal_homepage)
 product_group: engagement

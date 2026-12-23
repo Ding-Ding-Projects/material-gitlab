@@ -103,6 +103,22 @@ RSpec.describe AppSec::Dast::SiteProfiles::DestroyService, feature_category: :dy
         end
       end
 
+      context 'when the dast_site_profile fails to delete' do
+        before do
+          allow_next_found_instance_of(DastSiteProfile) do |profile|
+            allow(profile).to receive(:destroy).and_return(false)
+          end
+        end
+
+        it 'returns an error status' do
+          expect(status).to eq(:error)
+        end
+
+        it 'populates message' do
+          expect(message).to eq('Site profile failed to delete')
+        end
+      end
+
       context 'when on demand scan licensed feature is not available' do
         before do
           stub_licensed_features(security_on_demand_scans: false)

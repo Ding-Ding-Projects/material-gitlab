@@ -10,7 +10,7 @@ module Mutations
       include Mutations::ResolvesGroup
       include ResolvesProject
 
-      authorize :admin_iteration
+      authorize :update_iteration
       authorize_granular_token permissions: :update_iteration, boundary_argument: :group_path, boundary_type: :group
 
       field :iteration,
@@ -89,7 +89,9 @@ module Mutations
       end
 
       def validate_arguments!(args)
-        raise Gitlab::Graphql::Errors::ArgumentError, 'The list of iteration attributes is empty' if args.except(:group_path, :id).empty?
+        return unless args.except(:group_path, :id).empty?
+
+        raise Gitlab::Graphql::Errors::ArgumentError, 'The list of iteration attributes is empty'
       end
 
       # Originally accepted a raw model id. Now accept a gid, but allow a raw id

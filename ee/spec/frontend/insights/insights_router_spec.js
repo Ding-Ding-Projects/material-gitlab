@@ -1,21 +1,28 @@
 import createRouter from 'ee/insights/insights_router';
-import store from 'ee/insights/stores';
+import { useInsightsStore } from 'ee/insights/stores';
+import { pinia } from '~/pinia/instance';
 
 describe('insights router', () => {
   let router;
+  let store;
 
   beforeEach(async () => {
-    router = createRouter('base');
+    store = useInsightsStore(pinia);
+    jest.spyOn(store, 'setActiveTab').mockImplementation(() => {});
+
+    router = createRouter();
     await router.push('/initial');
   });
 
-  it(`sets the activeTab when route changed`, async () => {
+  describe('when route changed', () => {
     const route = 'route';
 
-    jest.spyOn(store, 'dispatch').mockImplementation(() => {});
+    beforeEach(async () => {
+      await router.push(`/${route}`);
+    });
 
-    await router.push(`/${route}`);
-
-    expect(store.dispatch).toHaveBeenCalledWith('insights/setActiveTab', route);
+    it('sets the activeTab', () => {
+      expect(store.setActiveTab).toHaveBeenCalledWith(route);
+    });
   });
 });

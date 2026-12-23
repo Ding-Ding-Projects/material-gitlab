@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Pipeline Security
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: 사용 중단된 ‘CI_JOB_JWT’ 변수에서 ID 토큰으로 변환하는 방법을 알아봅니다
 title: '튜토리얼: ID 토큰을 사용하도록 HashiCorp Vault 구성 업데이트'
 ---

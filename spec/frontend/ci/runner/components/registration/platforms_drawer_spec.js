@@ -14,7 +14,7 @@ jest.mock('~/lib/utils/dom_utils', () => ({
   getContentWrapperHeight: () => MOCK_WRAPPER_HEIGHT,
 }));
 
-describe('RegistrationInstructions', () => {
+describe('PlatformsDrawer', () => {
   let wrapper;
 
   const findDrawer = () => wrapper.findComponent(GlDrawer);

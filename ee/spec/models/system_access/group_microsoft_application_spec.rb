@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe SystemAccess::GroupMicrosoftApplication, type: :model, feature_category: :system_access do
+RSpec.describe SystemAccess::GroupMicrosoftApplication, feature_category: :system_access do
   describe 'associations' do
     it { is_expected.to belong_to(:group) }
 

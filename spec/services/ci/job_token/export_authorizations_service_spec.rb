@@ -3,16 +3,12 @@
 require 'spec_helper'
 
 RSpec.describe Ci::JobToken::ExportAuthorizationsService, feature_category: :secrets_management do
-  let_it_be_with_refind(:user) { create(:user) }
   let_it_be_with_refind(:project) { create(:project) }
+  let_it_be_with_refind(:user) { create(:user, maintainer_of: project) }
   let_it_be(:origin_project) { create(:project) }
 
   let(:accessed_project) { project }
   let(:service) { described_class.new(current_user: user, accessed_project: accessed_project) }
-
-  before_all do
-    project.add_maintainer(user)
-  end
 
   describe '#execute' do
     context 'when user has admin access to the project' do

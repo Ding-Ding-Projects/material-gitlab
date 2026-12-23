@@ -2,7 +2,7 @@
 
 RSpec.shared_examples 'cannot search settings' do
   it 'does note have search settings field' do
-    expect(page).not_to have_field(placeholder: SearchHelpers::INPUT_PLACEHOLDER)
+    expect(page).to have_no_field(placeholder: SearchHelpers::INPUT_PLACEHOLDER)
   end
 end
 
@@ -15,7 +15,22 @@ RSpec.shared_examples 'can search settings' do |search_term, non_match_section|
     fill_in SearchHelpers::INPUT_PLACEHOLDER, with: search_term
 
     expect(page).to have_content(search_term)
-    expect(page).not_to have_content(non_match_section)
+    expect(page).to have_no_content(non_match_section)
+  end
+end
+
+RSpec.shared_examples 'can search and expand collapsed settings' do |search_term, non_match_section|
+  it_behaves_like 'can search settings', search_term, non_match_section
+
+  it 'expands a collapsed section that matches the search term' do
+    within('.settings', text: search_term) do
+      find('.js-settings-toggle:not(.js-settings-toggle-trigger-only)').click
+    end
+    expect(page).to have_no_css('.settings.expanded', text: search_term)
+
+    fill_in SearchHelpers::INPUT_PLACEHOLDER, with: search_term
+
+    expect(page).to have_css('.settings.expanded', text: search_term)
   end
 end
 
@@ -25,7 +40,7 @@ RSpec.shared_examples 'can highlight results' do |search_term|
   end
 
   it 'highlights the search terms' do
-    selector = '.gl-bg-orange-100'
+    selector = '.gl-bg-status-warning'
     fill_in SearchHelpers::INPUT_PLACEHOLDER, with: search_term
 
     expect(page).to have_css(selector)

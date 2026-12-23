@@ -402,6 +402,157 @@ RSpec.describe ::Search::Elastic::Filters, :elastic_helpers, feature_category: :
     end
   end
 
+  describe '.by_snippet_access' do
+    subject(:by_snippet_access) { described_class.by_snippet_access(query_hash: query_hash, options: options) }
+
+    let_it_be(:project) { create(:project) }
+    let(:options) { { current_user: user } }
+    let(:backfilled) { true }
+
+    let(:personal_condition) do
+      {
+        bool: {
+          _name: 'filters:snippet:authorized:personal',
+          filter: [{ terms: { visibility_level: ::Gitlab::VisibilityLevel.levels_for_user(options[:current_user]) } }],
+          must_not: { exists: { field: 'project_id' } }
+        }
+      }
+    end
+
+    let(:authored_condition) do
+      {
+        bool: {
+          _name: 'filters:snippet:authorized:authored',
+          filter: [{ term: { author_id: { _name: 'filters:snippet:authorized:as_author', value: user.id } } }],
+          must_not: { exists: { field: 'project_id' } }
+        }
+      }
+    end
+
+    let(:membership_condition) do
+      {
+        bool: {
+          _name: 'filters:snippet:authorized:membership:id',
+          must: [{ terms: { project_id: [project.id] } }]
+        }
+      }
+    end
+
+    let(:visible_project_condition) do
+      levels = ::Gitlab::VisibilityLevel.levels_for_user(options[:current_user])
+
+      {
+        bool: {
+          _name: 'filters:snippet:authorized:visible_project',
+          filter: [
+            { terms: { project_visibility_level: levels } },
+            { terms: { visibility_level: levels } },
+            { term: { snippets_access_level: ::ProjectFeature::ENABLED } }
+          ]
+        }
+      }
+    end
+
+    let(:expected_filter) do
+      [{ bool: { _name: 'filters:snippet:authorized', should: expected_conditions } }]
+    end
+
+    before_all do
+      project.add_guest(user)
+    end
+
+    before do
+      allow(::Elastic::DataMigrationService).to receive(:migration_has_finished?).and_call_original
+      allow(::Elastic::DataMigrationService).to receive(:migration_has_finished?)
+        .with(:backfill_project_access_on_snippets).and_return(backfilled)
+    end
+
+    context 'when the user is a project member' do
+      let(:expected_conditions) do
+        [personal_condition, authored_condition, membership_condition, visible_project_condition]
+      end
+
+      it_behaves_like 'adds filter to query_hash'
+
+      context 'when the project access backfill has not finished' do
+        let(:backfilled) { false }
+        let(:expected_conditions) { [personal_condition, authored_condition, membership_condition] }
+
+        it_behaves_like 'adds filter to query_hash'
+      end
+
+      context 'when the project has snippets disabled' do
+        let(:membership_condition) do
+          {
+            bool: {
+              _name: 'filters:snippet:authorized:membership:id',
+              must: [{ terms: { project_id: [] } }]
+            }
+          }
+        end
+
+        before do
+          ::ProjectFeature.find_by!(project_id: project.id).update!(snippets_access_level: ::ProjectFeature::DISABLED)
+        end
+
+        it_behaves_like 'adds filter to query_hash'
+      end
+    end
+
+    context 'when the user cannot read cross project' do
+      let(:expected_conditions) { [personal_condition, authored_condition] }
+
+      before do
+        stub_ability(user, :global, read_cross_project: false)
+      end
+
+      it_behaves_like 'adds filter to query_hash'
+    end
+
+    context 'when there is no user' do
+      let(:options) { {} }
+      let(:expected_conditions) { [personal_condition, visible_project_condition] }
+
+      it_behaves_like 'adds filter to query_hash'
+    end
+
+    context 'when the user is an admin' do
+      let_it_be(:admin) { create(:admin) }
+      let(:options) { { current_user: admin } }
+
+      context 'when admin mode is enabled', :enable_admin_mode do
+        it_behaves_like 'does not modify the query_hash'
+      end
+
+      context 'when admin mode is disabled' do
+        let(:authored_condition) do
+          {
+            bool: {
+              _name: 'filters:snippet:authorized:authored',
+              filter: [{ term: { author_id: { _name: 'filters:snippet:authorized:as_author', value: admin.id } } }],
+              must_not: { exists: { field: 'project_id' } }
+            }
+          }
+        end
+
+        let(:membership_condition) do
+          {
+            bool: {
+              _name: 'filters:snippet:authorized:membership:id',
+              must: [{ terms: { project_id: [] } }]
+            }
+          }
+        end
+
+        let(:expected_conditions) do
+          [personal_condition, authored_condition, membership_condition, visible_project_condition]
+        end
+
+        it_behaves_like 'adds filter to query_hash'
+      end
+    end
+  end
+
   describe '.by_forbidden_states' do
     subject(:by_forbidden_states) { described_class.by_forbidden_states(query_hash: query_hash, options: options) }
 
@@ -463,6 +614,54 @@ RSpec.describe ::Search::Elastic::Filters, :elastic_helpers, feature_category: :
       end
 
       it_behaves_like 'adds filter to query_hash'
+    end
+
+    context 'when options[:state_aggregation] is set' do
+      let(:options) { { state: 'opened', state_aggregation: true } }
+
+      it_behaves_like 'does not modify the query_hash'
+    end
+  end
+
+  describe '.by_repository_languages' do
+    subject(:by_repository_languages) do
+      described_class.by_repository_languages(query_hash: query_hash, options: options)
+    end
+
+    context 'when options[:repository_languages] is empty' do
+      let(:options) { {} }
+
+      it 'does not add a filter' do
+        expect(by_repository_languages).to eq(query_hash)
+      end
+    end
+
+    context 'when only blank values are given' do
+      let(:options) { { repository_languages: ['', nil] } }
+
+      it 'does not add a filter, rather than matching nothing' do
+        expect(by_repository_languages).to eq(query_hash)
+      end
+    end
+
+    context 'when a single language is given' do
+      let(:options) { { repository_languages: 'Ruby' } }
+
+      it 'wraps it into a terms filter' do
+        expect(by_repository_languages.dig(:query, :bool, :filter)).to include(
+          { terms: { _name: 'filters:repository_languages', repository_languages: ['Ruby'] } }
+        )
+      end
+    end
+
+    context 'when several languages are given' do
+      let(:options) { { repository_languages: %w[Ruby Go] } }
+
+      it 'matches any of them' do
+        expect(by_repository_languages.dig(:query, :bool, :filter)).to include(
+          { terms: { _name: 'filters:repository_languages', repository_languages: %w[Ruby Go] } }
+        )
+      end
     end
   end
 
@@ -534,12 +733,11 @@ RSpec.describe ::Search::Elastic::Filters, :elastic_helpers, feature_category: :
     context 'when options[:label_name] is provided' do
       let(:label_name) { [label_title] }
       let(:aggregation) { false }
-      let(:count_only) { false }
       let(:group_ids) { nil }
       let(:project_ids) { nil }
       let(:options) do
         {
-          label_name: label_name, search_level: search_level, count_only: count_only, aggregation: aggregation,
+          label_name: label_name, search_level: search_level, aggregation: aggregation,
           group_ids: group_ids, project_ids: project_ids
         }
       end
@@ -568,21 +766,23 @@ RSpec.describe ::Search::Elastic::Filters, :elastic_helpers, feature_category: :
 
           it 'adds the label_ids filter to query_hash' do
             expected_filter = [
-              bool: {
-                must: contain_exactly(
-                  {
-                    terms: {
-                      _name: 'filters:label_ids',
-                      label_ids: contain_exactly(group_label.id, project_label.id, project_label_2.id)
+              {
+                bool: {
+                  must: contain_exactly(
+                    {
+                      terms: {
+                        _name: 'filters:label_ids',
+                        label_ids: contain_exactly(group_label.id, project_label.id, project_label_2.id)
+                      }
+                    },
+                    {
+                      terms: {
+                        _name: 'filters:label_ids',
+                        label_ids: contain_exactly(another_label.id)
+                      }
                     }
-                  },
-                  {
-                    terms: {
-                      _name: 'filters:label_ids',
-                      label_ids: contain_exactly(another_label.id)
-                    }
-                  }
-                )
+                  )
+                }
               }
             ]
 
@@ -598,13 +798,15 @@ RSpec.describe ::Search::Elastic::Filters, :elastic_helpers, feature_category: :
 
           it 'adds the label_ids filter to query_hash with no group filtering' do
             expected_filter = [
-              bool: {
-                must: [{
-                  terms: {
-                    _name: 'filters:label_ids',
-                    label_ids: contain_exactly(group_label.id, project_label.id, project_label_2.id)
-                  }
-                }]
+              {
+                bool: {
+                  must: [{
+                    terms: {
+                      _name: 'filters:label_ids',
+                      label_ids: contain_exactly(group_label.id, project_label.id, project_label_2.id)
+                    }
+                  }]
+                }
               }
             ]
 
@@ -619,13 +821,15 @@ RSpec.describe ::Search::Elastic::Filters, :elastic_helpers, feature_category: :
 
             it 'adds the label_ids filter to query_hash' do
               expected_filter = [
-                bool: {
-                  must: [{
-                    terms: {
-                      _name: 'filters:label_ids',
-                      label_ids: contain_exactly(group_label.id, project_label.id, project_label_2.id)
-                    }
-                  }]
+                {
+                  bool: {
+                    must: [{
+                      terms: {
+                        _name: 'filters:label_ids',
+                        label_ids: contain_exactly(group_label.id, project_label.id, project_label_2.id)
+                      }
+                    }]
+                  }
                 }
               ]
 
@@ -649,13 +853,15 @@ RSpec.describe ::Search::Elastic::Filters, :elastic_helpers, feature_category: :
           with_them do
             it 'adds the label_ids filter to query_hash with no project filtering' do
               expected_filter = [
-                bool: {
-                  must: [{
-                    terms: {
-                      _name: 'filters:label_ids',
-                      label_ids: contain_exactly(group_label.id, project_label.id, project_label_2.id)
-                    }
-                  }]
+                {
+                  bool: {
+                    must: [{
+                      terms: {
+                        _name: 'filters:label_ids',
+                        label_ids: contain_exactly(group_label.id, project_label.id, project_label_2.id)
+                      }
+                    }]
+                  }
                 }
               ]
 
@@ -667,24 +873,20 @@ RSpec.describe ::Search::Elastic::Filters, :elastic_helpers, feature_category: :
           end
         end
 
-        context 'when options[:count_only] is true' do
-          let(:count_only) { true }
-
-          it_behaves_like 'does not modify the query_hash'
-        end
-
         context 'when options[:aggregation] is true' do
           let(:aggregation) { true }
 
           it 'applies the label filter even during aggregation queries' do
             expected_filter = [
-              bool: {
-                must: [{
-                  terms: {
-                    _name: 'filters:label_ids',
-                    label_ids: contain_exactly(group_label.id, project_label.id, project_label_2.id)
-                  }
-                }]
+              {
+                bool: {
+                  must: [{
+                    terms: {
+                      _name: 'filters:label_ids',
+                      label_ids: contain_exactly(group_label.id, project_label.id, project_label_2.id)
+                    }
+                  }]
+                }
               }
             ]
 
@@ -697,13 +899,15 @@ RSpec.describe ::Search::Elastic::Filters, :elastic_helpers, feature_category: :
 
         it 'adds the label_ids filter to query_hash' do
           expected_filter = [
-            bool: {
-              must: [{
-                terms: {
-                  _name: 'filters:label_ids',
-                  label_ids: contain_exactly(group_label.id, project_label.id, project_label_2.id)
-                }
-              }]
+            {
+              bool: {
+                must: [{
+                  terms: {
+                    _name: 'filters:label_ids',
+                    label_ids: contain_exactly(group_label.id, project_label.id, project_label_2.id)
+                  }
+                }]
+              }
             }
           ]
 
@@ -724,21 +928,23 @@ RSpec.describe ::Search::Elastic::Filters, :elastic_helpers, feature_category: :
 
           it 'adds the label_ids filter to query_hash' do
             expected_filter = [
-              bool: {
-                must: contain_exactly(
-                  {
-                    terms: {
-                      _name: 'filters:label_ids',
-                      label_ids: contain_exactly(group_label.id, project_label.id)
+              {
+                bool: {
+                  must: contain_exactly(
+                    {
+                      terms: {
+                        _name: 'filters:label_ids',
+                        label_ids: contain_exactly(group_label.id, project_label.id)
+                      }
+                    },
+                    {
+                      terms: {
+                        _name: 'filters:label_ids',
+                        label_ids: contain_exactly(another_label.id)
+                      }
                     }
-                  },
-                  {
-                    terms: {
-                      _name: 'filters:label_ids',
-                      label_ids: contain_exactly(another_label.id)
-                    }
-                  }
-                )
+                  )
+                }
               }
             ]
 
@@ -749,24 +955,20 @@ RSpec.describe ::Search::Elastic::Filters, :elastic_helpers, feature_category: :
           end
         end
 
-        context 'when options[:count_only] is true' do
-          let(:count_only) { true }
-
-          it_behaves_like 'does not modify the query_hash'
-        end
-
         context 'when options[:aggregation] is true' do
           let(:aggregation) { true }
 
           it 'applies the label filter even during aggregation queries' do
             expected_filter = [
-              bool: {
-                must: [{
-                  terms: {
-                    _name: 'filters:label_ids',
-                    label_ids: contain_exactly(group_label.id, project_label.id)
-                  }
-                }]
+              {
+                bool: {
+                  must: [{
+                    terms: {
+                      _name: 'filters:label_ids',
+                      label_ids: contain_exactly(group_label.id, project_label.id)
+                    }
+                  }]
+                }
               }
             ]
 
@@ -782,13 +984,15 @@ RSpec.describe ::Search::Elastic::Filters, :elastic_helpers, feature_category: :
 
           it 'adds the label_ids filter to query_hash' do
             expected_filter = [
-              bool: {
-                must: [{
-                  terms: {
-                    _name: 'filters:label_ids',
-                    label_ids: contain_exactly(group_label.id, project_label.id, project_label_2.id)
-                  }
-                }]
+              {
+                bool: {
+                  must: [{
+                    terms: {
+                      _name: 'filters:label_ids',
+                      label_ids: contain_exactly(group_label.id, project_label.id, project_label_2.id)
+                    }
+                  }]
+                }
               }
             ]
 
@@ -802,13 +1006,15 @@ RSpec.describe ::Search::Elastic::Filters, :elastic_helpers, feature_category: :
         context 'when subgroup is searched' do
           it 'adds the label_ids filter to query_hash' do
             expected_filter = [
-              bool: {
-                must: [{
-                  terms: {
-                    _name: 'filters:label_ids',
-                    label_ids: contain_exactly(group_label.id, project_label.id)
-                  }
-                }]
+              {
+                bool: {
+                  must: [{
+                    terms: {
+                      _name: 'filters:label_ids',
+                      label_ids: contain_exactly(group_label.id, project_label.id)
+                    }
+                  }]
+                }
               }
             ]
 
@@ -830,21 +1036,23 @@ RSpec.describe ::Search::Elastic::Filters, :elastic_helpers, feature_category: :
 
           it 'adds the label_ids filter to query_hash' do
             expected_filter = [
-              bool: {
-                must: contain_exactly(
-                  {
-                    terms: {
-                      _name: 'filters:label_ids',
-                      label_ids: contain_exactly(group_label.id, project_label.id)
+              {
+                bool: {
+                  must: contain_exactly(
+                    {
+                      terms: {
+                        _name: 'filters:label_ids',
+                        label_ids: contain_exactly(group_label.id, project_label.id)
+                      }
+                    },
+                    {
+                      terms: {
+                        _name: 'filters:label_ids',
+                        label_ids: contain_exactly(another_label.id)
+                      }
                     }
-                  },
-                  {
-                    terms: {
-                      _name: 'filters:label_ids',
-                      label_ids: contain_exactly(another_label.id)
-                    }
-                  }
-                )
+                  )
+                }
               }
             ]
 
@@ -860,13 +1068,15 @@ RSpec.describe ::Search::Elastic::Filters, :elastic_helpers, feature_category: :
 
           it 'adds the label_ids filter to query_hash with no group filtering' do
             expected_filter = [
-              bool: {
-                must: [{
-                  terms: {
-                    _name: 'filters:label_ids',
-                    label_ids: contain_exactly(group_label.id, project_label.id)
-                  }
-                }]
+              {
+                bool: {
+                  must: [{
+                    terms: {
+                      _name: 'filters:label_ids',
+                      label_ids: contain_exactly(group_label.id, project_label.id)
+                    }
+                  }]
+                }
               }
             ]
 
@@ -877,24 +1087,20 @@ RSpec.describe ::Search::Elastic::Filters, :elastic_helpers, feature_category: :
           end
         end
 
-        context 'when options[:count_only] is true' do
-          let(:count_only) { true }
-
-          it_behaves_like 'does not modify the query_hash'
-        end
-
         context 'when options[:aggregation] is true' do
           let(:aggregation) { true }
 
           it 'applies the label filter even during aggregation queries' do
             expected_filter = [
-              bool: {
-                must: [{
-                  terms: {
-                    _name: 'filters:label_ids',
-                    label_ids: contain_exactly(group_label.id, project_label.id)
-                  }
-                }]
+              {
+                bool: {
+                  must: [{
+                    terms: {
+                      _name: 'filters:label_ids',
+                      label_ids: contain_exactly(group_label.id, project_label.id)
+                    }
+                  }]
+                }
               }
             ]
 
@@ -907,13 +1113,15 @@ RSpec.describe ::Search::Elastic::Filters, :elastic_helpers, feature_category: :
 
         it 'adds the label_ids filter to query_hash' do
           expected_filter = [
-            bool: {
-              must: [{
-                terms: {
-                  _name: 'filters:label_ids',
-                  label_ids: contain_exactly(group_label.id, project_label.id)
-                }
-              }]
+            {
+              bool: {
+                must: [{
+                  terms: {
+                    _name: 'filters:label_ids',
+                    label_ids: contain_exactly(group_label.id, project_label.id)
+                  }
+                }]
+              }
             }
           ]
 
@@ -930,13 +1138,15 @@ RSpec.describe ::Search::Elastic::Filters, :elastic_helpers, feature_category: :
 
       it 'uses label_name option and adds the label_ids filter to query_hash' do
         expected_filter = [
-          bool: {
-            must: [{
-              terms: {
-                _name: 'filters:label_ids',
-                label_ids: contain_exactly(group_label.id, project_label.id, project_label_2.id)
-              }
-            }]
+          {
+            bool: {
+              must: [{
+                terms: {
+                  _name: 'filters:label_ids',
+                  label_ids: contain_exactly(group_label.id, project_label.id, project_label_2.id)
+                }
+              }]
+            }
           }
         ]
 
@@ -946,24 +1156,20 @@ RSpec.describe ::Search::Elastic::Filters, :elastic_helpers, feature_category: :
         expect(by_label_ids.dig(:query, :bool, :should)).to be_empty
       end
 
-      context 'when options[:count_only] is true' do
-        let(:options) { { label_name: [label_title], count_only: true } }
-
-        it_behaves_like 'does not modify the query_hash'
-      end
-
       context 'when options[:aggregation] is true' do
         let(:options) { { label_name: [label_title], aggregation: true, search_level: :global } }
 
         it 'applies the label filter even during aggregation queries' do
           expected_filter = [
-            bool: {
-              must: [{
-                terms: {
-                  _name: 'filters:label_ids',
-                  label_ids: contain_exactly(group_label.id, project_label.id, project_label_2.id)
-                }
-              }]
+            {
+              bool: {
+                must: [{
+                  terms: {
+                    _name: 'filters:label_ids',
+                    label_ids: contain_exactly(group_label.id, project_label.id, project_label_2.id)
+                  }
+                }]
+              }
             }
           ]
 
@@ -1484,6 +1690,180 @@ RSpec.describe ::Search::Elastic::Filters, :elastic_helpers, feature_category: :
         end
       end
     end
+
+    # Only an index whose documents are themselves groups can stand in for an ancestor,
+    # so the extra clauses are opt-in through `ancestor_id_field`.
+    context 'when ancestor_id_field is set' do
+      let_it_be(:subgroup) { create(:group, :private, parent: group) }
+      let(:options) { base_options.merge(ancestor_id_field: :id) }
+
+      before_all do
+        subgroup.add_guest(user)
+      end
+
+      it 'also matches the private ancestors of the authorized groups' do
+        private_filter = by_search_level_and_group_membership
+          .dig(:query, :bool, :filter, 0, :bool, :should, 1)
+
+        expect(private_filter[:bool][:should]).to include(
+          { terms: { _name: 'filters:permissions:global:group:ancestors',
+                     id: subgroup.traversal_ids } }
+        )
+      end
+
+      # `namespace_id` is not in the groups index mapping, so a terms query on it would
+      # match nothing and quietly drop this route into the hierarchy.
+      context 'with access derived from a project membership' do
+        let_it_be(:project_parent) { create(:group, :private) }
+        let_it_be(:project_child) { create(:group, :private, parent: project_parent) }
+        let_it_be(:project) { create(:project, :private, group: project_child) }
+
+        before_all do
+          project.add_developer(user)
+        end
+
+        it 'matches the group ancestry on id rather than the unmapped namespace_id' do
+          project_filter = by_search_level_and_group_membership
+            .dig(:query, :bool, :filter, 0, :bool, :should).last
+
+          expect(project_filter.dig(:bool, :must).last)
+            .to eq({ terms: { _name: 'filters:permissions:global:project:membership',
+                              id: project_child.traversal_ids } })
+        end
+      end
+    end
+
+    context 'for group search with ancestor groups' do
+      let_it_be(:parent_group) { create(:group) }
+      let_it_be(:searched_group) { create(:group, parent: parent_group) }
+      let(:options) { base_options.merge(search_level: 'group', group_ids: [searched_group.id]) }
+
+      let(:level_filter) { by_search_level_and_group_membership.dig(:query, :bool, :filter, 0) }
+
+      it 'does not match ancestor groups by default' do
+        expect(level_filter.dig(:bool, :should)).to contain_exactly(
+          { prefix: { traversal_ids: { _name: 'filters:level:group:ancestry_filter:descendants',
+                                       value: searched_group.elastic_namespace_ancestry } } }
+        )
+      end
+
+      context 'when include_ancestor_groups is set' do
+        let(:options) { super().merge(include_ancestor_groups: true) }
+
+        it 'also matches the exact traversal_ids of each ancestor group' do
+          expect(level_filter.dig(:bool, :should)).to contain_exactly(
+            { prefix: { traversal_ids: { _name: 'filters:level:group:ancestry_filter:descendants',
+                                         value: searched_group.elastic_namespace_ancestry } } },
+            { terms: { _name: 'filters:level:group:ancestors',
+                       traversal_ids: [parent_group.elastic_namespace_ancestry] } }
+          )
+        end
+
+        context 'when the searched group is a top-level group' do
+          let(:options) { super().merge(group_ids: [parent_group.id]) }
+
+          it 'adds no ancestor clause' do
+            expect(level_filter.dig(:bool, :should)).to contain_exactly(
+              { prefix: { traversal_ids: { _name: 'filters:level:group:ancestry_filter:descendants',
+                                           value: parent_group.elastic_namespace_ancestry } } }
+            )
+          end
+        end
+      end
+
+      context 'when the user is a member of only a private ancestor' do
+        let_it_be(:ancestor_member) { create(:user) }
+        let_it_be(:private_parent) { create(:group, :private, guests: ancestor_member) }
+        let_it_be(:private_child) { create(:group, :private, parent: private_parent) }
+        let(:options) { { current_user: ancestor_member, search_level: 'group', group_ids: [private_child.id] } }
+        let(:permission_prefixes) { prefix_values(by_search_level_and_group_membership.dig(:query, :bool, :filter, 1)) }
+
+        def prefix_values(node)
+          case node
+          when Hash
+            node.flat_map { |key, value| key == :prefix ? value.values.pluck(:value) : prefix_values(value) }
+          when Array then node.flat_map { |value| prefix_values(value) }
+          else []
+          end
+        end
+
+        it 'does not authorize the ancestor by default' do
+          expect(permission_prefixes).not_to include(private_parent.elastic_namespace_ancestry)
+        end
+
+        context 'when include_ancestor_groups is set' do
+          let(:options) { super().merge(include_ancestor_groups: true) }
+
+          it 'authorizes the ancestor through the private group membership' do
+            expect(permission_prefixes).to include(private_parent.elastic_namespace_ancestry)
+          end
+        end
+      end
+    end
+
+    context 'for project search with ancestor groups' do
+      let_it_be(:parent_group) { create(:group) }
+      let_it_be(:project_group) { create(:group, parent: parent_group) }
+      let_it_be(:project) { create(:project, group: project_group) }
+      let(:options) { base_options.merge(search_level: 'project', project_ids: [project.id]) }
+
+      let(:level_filter) { by_search_level_and_group_membership.dig(:query, :bool, :filter, 0) }
+
+      it 'matches the project id by default' do
+        expect(level_filter).to eq({ terms: { _name: 'filters:level:project', project_id: [project.id] } })
+      end
+
+      context 'when include_ancestor_groups is set' do
+        let(:options) { super().merge(include_ancestor_groups: true) }
+
+        it "matches the exact traversal_ids of the project's group and its ancestors" do
+          expect(level_filter).to eq(
+            { terms: { _name: 'filters:level:project:ancestors',
+                       traversal_ids: [project_group.elastic_namespace_ancestry,
+                         parent_group.elastic_namespace_ancestry] } }
+          )
+        end
+      end
+    end
+
+    context 'when the user is a member of subgroups below a private group' do
+      let_it_be(:subgroup_member) { create(:user) }
+      let_it_be(:private_parent) { create(:group, :private) }
+      let(:options) { { current_user: subgroup_member, search_level: 'global' } }
+
+      def add_subgroup_with_project
+        create(:group, :private, parent: private_parent).tap do |subgroup|
+          create(:project, :private, group: subgroup)
+          subgroup.add_guest(subgroup_member)
+        end
+      end
+
+      it 'checks all subgroups for projects without a query per subgroup' do
+        add_subgroup_with_project
+        control = ActiveRecord::QueryRecorder.new do
+          described_class.by_search_level_and_group_membership(query_hash: query_hash, options: options)
+        end
+
+        add_subgroup_with_project
+        add_subgroup_with_project
+
+        expect do
+          described_class.by_search_level_and_group_membership(query_hash: query_hash, options: options)
+        end.not_to exceed_query_limit(control)
+      end
+
+      it 'authorizes the private parent when the subgroups are checked in batches' do
+        stub_const("#{Search::Elastic::Concerns::AuthorizationUtils}::GROUPS_WITH_PROJECTS_BATCH_SIZE", 1)
+        create_list(:group, 2, :private, parent: private_parent).each { |subgroup| subgroup.add_guest(subgroup_member) }
+        add_subgroup_with_project
+
+        query = described_class.by_search_level_and_group_membership(query_hash: query_hash, options: options)
+
+        expect(query.to_json).to include(
+          %("_name":"filters:permissions:global:project:membership","namespace_id":[#{private_parent.id}])
+        )
+      end
+    end
   end
 
   describe '.by_work_item_type_ids' do
@@ -1544,6 +1924,200 @@ RSpec.describe ::Search::Elastic::Filters, :elastic_helpers, feature_category: :
       let(:options) { { aggregation: true, work_item_type_ids: [1], not_work_item_type_ids: [2] } }
 
       it_behaves_like 'does not modify the query_hash'
+    end
+  end
+
+  describe '.by_authorized_groups_only' do
+    let(:options) { { authorized_groups_only: false, current_user: nil } }
+
+    subject(:by_authorized_groups_only) do
+      described_class.by_authorized_groups_only(query_hash: query_hash, options: options)
+    end
+
+    it 'does not filter when not requested' do
+      expect(by_authorized_groups_only.dig(:query, :bool, :filter)).to be_empty
+    end
+
+    context 'when requested for an anonymous user' do
+      let(:options) { { authorized_groups_only: true, current_user: nil } }
+
+      it 'does not filter' do
+        expect(by_authorized_groups_only.dig(:query, :bool, :filter)).to be_empty
+      end
+    end
+
+    context 'when the user is authorized on nothing' do
+      let_it_be(:stranger) { create(:user) }
+
+      let(:options) { { authorized_groups_only: true, current_user: stranger, search_level: :global } }
+
+      it 'matches nothing rather than skipping the filter' do
+        expect(by_authorized_groups_only.dig(:query, :bool, :filter))
+          .to eq([{ match_none: {} }])
+      end
+    end
+
+    context 'when the user is a member of a group' do
+      let_it_be(:user) { create(:user) }
+      let_it_be(:group) { create(:group, :private) }
+      let_it_be(:membership) { group.add_developer(user) }
+
+      let(:options) do
+        { authorized_groups_only: true, current_user: user, search_level: :global, ancestor_id_field: :id }
+      end
+
+      it 'narrows to descendants and ancestors of the authorized groups' do
+        clauses = by_authorized_groups_only.dig(:query, :bool, :filter).first.dig(:bool, :should)
+
+        expect(clauses).to be_present
+        expect(clauses.first).to have_key(:prefix)
+        expect(clauses.flat_map { |clause| clause[:terms]&.keys }.compact).to include(:id)
+      end
+    end
+  end
+
+  describe '.by_active' do
+    let(:options) { { active: true } }
+
+    subject(:by_active) { described_class.by_active(query_hash: query_hash, options: options) }
+
+    it 'matches active documents' do
+      expect(by_active.dig(:query, :bool, :filter))
+        .to match_array([{ term: { active: { _name: 'filters:active', value: true } } }])
+    end
+
+    context 'when false' do
+      let(:options) { { active: false } }
+
+      it 'matches inactive documents' do
+        expect(by_active.dig(:query, :bool, :filter))
+          .to match_array([{ term: { active: { _name: 'filters:active', value: false } } }])
+      end
+    end
+
+    context 'when not requested' do
+      let(:options) { {} }
+
+      it 'does not filter' do
+        expect(by_active.dig(:query, :bool, :filter)).to be_empty
+      end
+    end
+  end
+
+  describe '.by_top_level' do
+    let(:options) { { top_level_only: true } }
+
+    subject(:by_top_level) { described_class.by_top_level(query_hash: query_hash, options: options) }
+
+    it 'matches documents with no parent_id' do
+      expect(by_top_level.dig(:query, :bool, :filter))
+        .to match_array([{ bool: { _name: 'filters:top_level', must_not: { exists: { field: 'parent_id' } } } }])
+    end
+
+    context 'when not requested' do
+      let(:options) { {} }
+
+      it 'does not filter' do
+        expect(by_top_level.dig(:query, :bool, :filter)).to be_empty
+      end
+    end
+
+    context 'when explicitly false' do
+      let(:options) { { top_level_only: false } }
+
+      it 'does not filter' do
+        expect(by_top_level.dig(:query, :bool, :filter)).to be_empty
+      end
+    end
+  end
+
+  describe '.by_ids' do
+    let(:options) { { ids: [1, 2] } }
+
+    subject(:by_ids) { described_class.by_ids(query_hash: query_hash, options: options) }
+
+    it 'adds a terms filter on id' do
+      expect(by_ids.dig(:query, :bool, :filter))
+        .to eq([{ terms: { _name: 'filters:ids', id: [1, 2] } }])
+    end
+
+    context 'when no ids are requested' do
+      let(:options) { {} }
+
+      it 'does not filter' do
+        expect(by_ids.dig(:query, :bool, :filter)).to be_empty
+      end
+    end
+
+    context 'when the requested ids are empty' do
+      let(:options) { { ids: [] } }
+
+      it 'filters everything out rather than skipping the filter' do
+        expect(by_ids.dig(:query, :bool, :filter).first[:terms][:id]).to eq([])
+      end
+    end
+  end
+
+  describe '.by_visibility_level' do
+    let(:options) { { visibility_levels: [Gitlab::VisibilityLevel::PUBLIC] } }
+
+    subject(:by_visibility_level) { described_class.by_visibility_level(query_hash: query_hash, options: options) }
+
+    it 'adds a terms filter on the default visibility field' do
+      expected_filter = [
+        {
+          terms: {
+            _name: 'filters:namespace_visibility_level',
+            namespace_visibility_level: [Gitlab::VisibilityLevel::PUBLIC]
+          }
+        }
+      ]
+
+      expect(by_visibility_level.dig(:query, :bool, :filter)).to eq(expected_filter)
+      expect(by_visibility_level.dig(:query, :bool, :must_not)).to be_empty
+    end
+
+    context 'with several levels' do
+      let(:options) do
+        { visibility_levels: [Gitlab::VisibilityLevel::INTERNAL, Gitlab::VisibilityLevel::PRIVATE] }
+      end
+
+      it 'matches any of them' do
+        expect(by_visibility_level.dig(:query, :bool, :filter).first[:terms][:namespace_visibility_level])
+          .to eq([Gitlab::VisibilityLevel::INTERNAL, Gitlab::VisibilityLevel::PRIVATE])
+      end
+    end
+
+    # The groups index stores the level as `visibility_level`, so GroupQueryBuilder
+    # overrides the field through extra_options.
+    context 'when a different visibility field is configured' do
+      let(:options) do
+        { visibility_levels: [Gitlab::VisibilityLevel::PUBLIC], namespace_visibility_field: :visibility_level }
+      end
+
+      it 'filters on that field' do
+        expect(by_visibility_level.dig(:query, :bool, :filter).first[:terms])
+          .to include(visibility_level: [Gitlab::VisibilityLevel::PUBLIC])
+      end
+    end
+
+    context 'when no levels are requested' do
+      let(:options) { {} }
+
+      it 'does not filter' do
+        expect(by_visibility_level.dig(:query, :bool, :filter)).to be_empty
+      end
+    end
+
+    # An empty array means the requested levels were intersected away by the caller's
+    # authorization check, so nothing should match. Skipping the filter here would widen
+    # the result set instead.
+    context 'when the requested levels are empty' do
+      let(:options) { { visibility_levels: [] } }
+
+      it 'filters everything out rather than skipping the filter' do
+        expect(by_visibility_level.dig(:query, :bool, :filter).first[:terms][:namespace_visibility_level]).to eq([])
+      end
     end
   end
 
@@ -1749,6 +2323,78 @@ RSpec.describe ::Search::Elastic::Filters, :elastic_helpers, feature_category: :
           end
         end
 
+        context 'when the repository feature access is relaxed to the planner role' do
+          let(:options) do
+            {
+              current_user: user,
+              project_ids: [],
+              group_ids: [],
+              search_level: search_level,
+              features: :repository,
+              relaxed_feature_access: {
+                repository: {
+                  min_access_level: ::Gitlab::Access::PLANNER,
+                  feature_access_levels: described_class::PROJECT_FEATURE_ENABLED_OR_PRIVATE
+                }
+              }
+            }
+          end
+
+          let(:project_id) { project.id.to_s }
+          let(:fixture_file) { 'global_search_user_access_to_project_as_reporter.json' }
+
+          context 'with reporter role in a private project' do
+            before_all do
+              project.add_reporter(user)
+            end
+
+            it { is_expected.to eq(expected_query) }
+          end
+
+          context 'with planner role in a private project' do
+            before_all do
+              project.add_planner(user)
+            end
+
+            it { is_expected.to eq(expected_query) }
+          end
+
+          context 'with guest role in a private project' do
+            before_all do
+              project.add_guest(user)
+            end
+
+            let(:fixture_file) { 'global_search_user_access_to_project_as_guest.json' }
+
+            it { is_expected.to eq(expected_query) }
+          end
+
+          # Guest in one public project and Reporter in another makes the base and relaxed id lists differ,
+          # which is what would put the relaxed rule in a should clause of its own.
+          context 'with guest and reporter roles in different public projects' do
+            let_it_be(:other_public_project) { create(:project, :public, group: public_group) }
+
+            before_all do
+              public_project.add_guest(user)
+              other_public_project.add_reporter(user)
+            end
+
+            it 'builds the same query as without the relaxed rule' do
+              without_relaxed_rule = described_class.by_search_level_and_membership(
+                query_hash: query_hash.deep_dup,
+                options: options.except(:relaxed_feature_access)
+              )
+
+              with_relaxed_rule = described_class.by_search_level_and_membership(
+                query_hash: query_hash.deep_dup,
+                options: options
+              )
+
+              expect(with_relaxed_rule).to eq(without_relaxed_rule)
+            end
+          end
+        end
+
         context 'in private group as guest with read_code custom role' do
           before do
             stub_licensed_features(custom_roles: true)
@@ -1862,6 +2508,182 @@ RSpec.describe ::Search::Elastic::Filters, :elastic_helpers, feature_category: :
           end
 
           it { is_expected.to eq(expected_query) }
+        end
+
+        context 'when the user is also a member of a group above the project' do
+          let_it_be(:user) { create(:user) }
+
+          before_all do
+            subgroup.add_developer(user)
+            project.add_developer(user)
+            public_project.add_developer(user)
+          end
+
+          it 'leaves out the ids of projects that the group filter already matches' do
+            should = by_search_level_and_membership.dig(:query, :bool, :filter, 0, :bool, :should)
+
+            expect(should).to contain_exactly(
+              { prefix: { traversal_ids: { _name: 'filters:permissions:global:ancestry_filter:descendants',
+                                           value: subgroup.elastic_namespace_ancestry } } },
+              { terms: { _name: 'filters:permissions:global:project:member', project_id: [public_project.id] } }
+            )
+          end
+        end
+
+        context 'when every project of the user is under one of their groups' do
+          let_it_be(:user) { create(:user) }
+
+          before_all do
+            subgroup.add_developer(user)
+            project.add_developer(user)
+          end
+
+          it 'adds no project member filter' do
+            should = by_search_level_and_membership.dig(:query, :bool, :filter, 0, :bool, :should)
+
+            expect(should).to contain_exactly(
+              { prefix: { traversal_ids: { _name: 'filters:permissions:global:ancestry_filter:descendants',
+                                           value: subgroup.elastic_namespace_ancestry } } }
+            )
+          end
+        end
+
+        context 'when the user is a member of projects but no groups' do
+          let_it_be(:user) { create(:user) }
+
+          before_all do
+            project.add_developer(user)
+          end
+
+          it 'plucks project ids without joining routes or reading namespace traversal_ids', :aggregate_failures do
+            recorder = ActiveRecord::QueryRecorder.new { by_search_level_and_membership }
+
+            expect(recorder.log).to include(a_string_matching(/SELECT "projects"."id" FROM "projects"/))
+            expect(recorder.log).not_to include(a_string_matching(/FROM "projects" LEFT OUTER JOIN "routes"/))
+            expect(recorder.log)
+              .not_to include(a_string_matching(/\ASELECT "namespaces"."id", "namespaces"."traversal_ids" FROM/))
+          end
+        end
+
+        context 'for project documents in autocomplete' do
+          let_it_be(:user) { create(:user) }
+          let(:options) do
+            {
+              current_user: user,
+              project_ids: [],
+              group_ids: [],
+              search_level: search_level,
+              restrict_to_membership: true,
+              autocomplete: true,
+              doc_type: 'project',
+              project_id_field: :id
+            }
+          end
+
+          let(:should_clauses) { by_search_level_and_membership.dig(:query, :bool, :filter, 0, :bool, :should) }
+          let(:subgroup_prefix) do
+            { prefix: { traversal_ids: { _name: 'filters:permissions:global:ancestry_filter:descendants',
+                                         value: subgroup.elastic_namespace_ancestry } } }
+          end
+
+          let(:member_terms) do
+            { terms: { _name: 'filters:permissions:global:project:member', id: [public_project.id] } }
+          end
+
+          before_all do
+            subgroup.add_developer(user)
+            public_project.add_developer(user)
+          end
+
+          before do
+            stub_const('Search::Elastic::Concerns::AuthorizationUtils::EXACT_NAMESPACES_MIN_TRIE_ROOTS', 1)
+          end
+
+          it 'matches the projects under the user\'s groups by id' do
+            expect(should_clauses).to contain_exactly(
+              { terms: { _name: 'filters:permissions:global:project:under_group', id: [project.id] } },
+              member_terms
+            )
+          end
+
+          it 'matches the projects in a group shared with the user\'s group by id' do
+            shared_group = create(:group, :private)
+            shared_project = create(:project, :private, group: shared_group)
+            create(:group_group_link, shared_group: shared_group, shared_with_group: subgroup)
+
+            expect(should_clauses).to contain_exactly(
+              { terms: { _name: 'filters:permissions:global:project:under_group',
+                         id: contain_exactly(project.id, shared_project.id) } },
+              member_terms
+            )
+          end
+
+          it 'shares the namespace queries with the users lookup in the same request',
+            :request_store, :aggregate_failures do
+            users_options = { search_level: :global, current_user: user, autocomplete: true }
+
+            recorder = ActiveRecord::QueryRecorder.new do
+              by_search_level_and_membership
+              described_class.by_user_accessible_namespaces(query_hash: query_hash, options: users_options)
+            end
+
+            expect(recorder.log.grep(/\) roots INNER JOIN namespaces/).size).to eq(1)
+            expect(recorder.log.grep(/FROM "projects" WHERE "projects"."namespace_id"/).size).to eq(1)
+          end
+
+          context 'when search_autocomplete_exact_namespaces is disabled' do
+            before do
+              stub_feature_flags(search_autocomplete_exact_namespaces: false)
+            end
+
+            it { expect(should_clauses).to contain_exactly(subgroup_prefix, member_terms) }
+          end
+
+          context 'when the user has fewer trie roots than the minimum' do
+            before do
+              stub_const('Search::Elastic::Concerns::AuthorizationUtils::EXACT_NAMESPACES_MIN_TRIE_ROOTS', 2)
+            end
+
+            it 'keeps the group prefix and does not look up the groups below them', :aggregate_failures do
+              recorder = ActiveRecord::QueryRecorder.new { by_search_level_and_membership }
+
+              expect(should_clauses).to contain_exactly(subgroup_prefix, member_terms)
+              expect(recorder.log).not_to include(a_string_matching(/\) roots INNER JOIN namespaces/))
+            end
+          end
+
+          context 'when the user\'s groups have more groups below them than the limit' do
+            let_it_be(:child_group) { create(:group, :private, parent: subgroup) }
+
+            before do
+              stub_const('Search::Elastic::Concerns::AuthorizationUtils::EXACT_NAMESPACES_LIMIT', 1)
+            end
+
+            it { expect(should_clauses).to contain_exactly(subgroup_prefix, member_terms) }
+          end
+
+          context 'when the user\'s groups have more projects below them than the limit' do
+            let_it_be(:other_project) { create(:project, :private, group: subgroup) }
+
+            before do
+              stub_const('Search::Elastic::Concerns::AuthorizationUtils::EXACT_NAMESPACES_LIMIT', 1)
+            end
+
+            it { expect(should_clauses).to contain_exactly(subgroup_prefix, member_terms) }
+          end
+
+          context 'when the user\'s groups have no projects and the user has no other projects' do
+            let_it_be(:user) { create(:user) }
+            let_it_be(:empty_group) { create(:group) }
+
+            before_all do
+              empty_group.add_developer(user)
+            end
+
+            it 'matches nothing' do
+              expect(by_search_level_and_membership.dig(:query, :bool, :filter)).to include({ match_none: {} })
+            end
+          end
         end
 
         context 'when the user has no memberships' do
@@ -2430,6 +3252,42 @@ RSpec.describe ::Search::Elastic::Filters, :elastic_helpers, feature_category: :
       end
 
       it_behaves_like 'adds filter to query_hash'
+    end
+
+    context 'when options[:assignee_id_field] overrides the document field' do
+      context 'and options[:assignee_ids] is provided' do
+        let(:options) { { assignee_ids: [user1.id], assignee_id_field: :assignee_ids } }
+        let(:expected_filter) do
+          [{
+            bool: {
+              _name: 'filters:assignee_ids',
+              must: [
+                { term: { assignee_ids: user1.id } }
+              ]
+            }
+          }]
+        end
+
+        it_behaves_like 'adds filter to query_hash'
+      end
+
+      context 'and options[:not_assignee_ids] is provided' do
+        let(:options) { { not_assignee_ids: [user1.id], assignee_id_field: :assignee_ids } }
+        let(:expected_filter) do
+          [{
+            bool: {
+              must_not: {
+                terms: {
+                  _name: 'filters:not_assignee_ids',
+                  assignee_ids: [user1.id]
+                }
+              }
+            }
+          }]
+        end
+
+        it_behaves_like 'adds filter to query_hash'
+      end
     end
   end
 
@@ -3167,6 +4025,52 @@ RSpec.describe ::Search::Elastic::Filters, :elastic_helpers, feature_category: :
           filters:permissions:global:namespace_visibility_level:public_and_internal
         ])
       end
+
+      it 'does not exclude project documents from the group branch' do
+        assert_names_in_query(by_combined_search_level_and_membership, without: %w[filters:group_documents_only])
+      end
+
+      context 'when project_document_field is provided' do
+        let(:options) { super().merge(project_document_field: :project_id) }
+
+        it 'excludes documents with that field from the group branch only' do
+          project_branch, group_branch = by_combined_search_level_and_membership
+            .dig(:query, :bool, :filter, 0, :bool, :should)
+
+          expect(group_branch.dig(:bool, :must_not)).to contain_exactly(
+            { exists: { _name: 'filters:group_documents_only', field: :project_id } }
+          )
+          expect(project_branch[:bool]).not_to have_key(:must_not)
+        end
+      end
+    end
+
+    context 'when the user cannot read cross project' do
+      let(:options) { super().merge(use_project_authorization: true, use_group_authorization: true) }
+
+      before do
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :read_cross_project).and_return(false)
+      end
+
+      it 'matches nothing' do
+        expect(by_combined_search_level_and_membership.dig(:query, :bool, :filter)).to eq([{ match_none: {} }])
+      end
+    end
+
+    context 'when restrict_to_membership is true and the user has no memberships' do
+      let(:options) do
+        super().merge(use_project_authorization: true, use_group_authorization: true, restrict_to_membership: true)
+      end
+
+      it 'matches no projects but keeps the group filter', :aggregate_failures do
+        project_clause, group_clause = by_combined_search_level_and_membership
+          .dig(:query, :bool, :filter, 0, :bool, :should)
+
+        expect(project_clause.dig(:bool, :filter)).to include({ match_none: {} })
+        assert_names_in_query(group_clause,
+          with: %w[filters:permissions:global:namespace_visibility_level:public_and_internal])
+      end
     end
   end
 
@@ -3353,6 +4257,10 @@ RSpec.describe ::Search::Elastic::Filters, :elastic_helpers, feature_category: :
         group.add_developer(user)
       end
 
+      before do
+        stub_feature_flags(search_autocomplete_exact_namespaces: false)
+      end
+
       let(:options) { { search_level: :global, current_user: user, autocomplete: true } }
 
       let(:expected_filter) do
@@ -3400,6 +4308,180 @@ RSpec.describe ::Search::Elastic::Filters, :elastic_helpers, feature_category: :
       end
 
       it_behaves_like 'adds filter to query_hash'
+    end
+
+    context 'for global search with authorized projects inside and outside authorized groups' do
+      let_it_be(:other_project) { create(:project) }
+      let(:options) { { search_level: :global, current_user: user, autocomplete: true } }
+
+      let(:expected_filter) do
+        [{
+          bool: {
+            should: [
+              {
+                prefix: {
+                  namespace_ancestry_ids: {
+                    _name: 'namespace:ancestry_filter:descendants',
+                    value: group.elastic_namespace_ancestry
+                  }
+                }
+              },
+              {
+                terms: {
+                  namespace_ancestry_ids: contain_exactly(other_project.elastic_namespace_ancestry),
+                  _name: 'namespace:ancestry_filter:ancestors'
+                }
+              }
+            ],
+            minimum_should_match: 1
+          }
+        }]
+      end
+
+      before do
+        stub_feature_flags(search_autocomplete_exact_namespaces: false)
+      end
+
+      before_all do
+        group.add_developer(user)
+        project.add_developer(user)
+        other_project.add_developer(user)
+      end
+
+      it_behaves_like 'adds filter to query_hash'
+    end
+
+    context 'when listing namespaces exactly for global autocomplete' do
+      let_it_be(:other_project) { create(:project) }
+      let_it_be(:group_created_after_users_groups) { create(:group) }
+      let_it_be(:sub_group_of_group_created_after) { create(:group, parent: group_created_after_users_groups) }
+      let(:options) { { search_level: :global, current_user: user, autocomplete: true } }
+      let(:expected_filter) do
+        [{
+          bool: {
+            should: [
+              {
+                terms: {
+                  namespace_ancestry_ids: contain_exactly(
+                    group.elastic_namespace_ancestry,
+                    sub_group.elastic_namespace_ancestry,
+                    sub_sub_group.elastic_namespace_ancestry,
+                    project.elastic_namespace_ancestry,
+                    other_project.elastic_namespace_ancestry
+                  ),
+                  _name: 'namespace:ancestry_filter:ancestors'
+                }
+              }
+            ],
+            minimum_should_match: 1
+          }
+        }]
+      end
+
+      before_all do
+        group.add_developer(user)
+        project.add_developer(user)
+        other_project.add_developer(user)
+      end
+
+      before do
+        stub_const('Search::Elastic::Concerns::AuthorizationUtils::EXACT_NAMESPACES_MIN_TRIE_ROOTS', 1)
+      end
+
+      it_behaves_like 'adds filter to query_hash'
+
+      context 'when search_autocomplete_exact_namespaces is disabled' do
+        before do
+          stub_feature_flags(search_autocomplete_exact_namespaces: false)
+        end
+
+        it 'keeps the group prefix and does not look up the groups below them', :aggregate_failures do
+          recorder = ActiveRecord::QueryRecorder.new { by_user_accessible_namespaces }
+
+          expect(query_hash.dig(:query, :bool, :filter, 0, :bool, :should, 0, :prefix, :namespace_ancestry_ids))
+            .to eq(_name: 'namespace:ancestry_filter:descendants', value: group.elastic_namespace_ancestry)
+          expect(recorder.log).not_to include(a_string_matching(/\) roots INNER JOIN namespaces/))
+        end
+      end
+
+      context 'when the user has fewer trie roots than the minimum' do
+        before do
+          stub_const('Search::Elastic::Concerns::AuthorizationUtils::EXACT_NAMESPACES_MIN_TRIE_ROOTS', 2)
+        end
+
+        it 'keeps the group prefix and does not look up the groups below them', :aggregate_failures do
+          recorder = ActiveRecord::QueryRecorder.new { by_user_accessible_namespaces }
+
+          expect(query_hash.dig(:query, :bool, :filter, 0, :bool, :should, 0, :prefix, :namespace_ancestry_ids))
+            .to eq(_name: 'namespace:ancestry_filter:descendants', value: group.elastic_namespace_ancestry)
+          expect(recorder.log).not_to include(a_string_matching(/\) roots INNER JOIN namespaces/))
+        end
+      end
+
+      context 'when project namespaces below the user\'s groups would exceed the limit' do
+        before do
+          stub_const('Search::Elastic::Concerns::AuthorizationUtils::EXACT_NAMESPACES_LIMIT', 3)
+        end
+
+        it_behaves_like 'adds filter to query_hash'
+
+        context 'when they have more projects below them than the limit' do
+          let_it_be(:more_projects) { create_list(:project, 3, group: sub_group) }
+
+          it 'falls back to the group prefix' do
+            by_user_accessible_namespaces
+
+            expect(query_hash.dig(:query, :bool, :filter, 0, :bool, :should, 0, :prefix, :namespace_ancestry_ids))
+              .to eq(_name: 'namespace:ancestry_filter:descendants', value: group.elastic_namespace_ancestry)
+          end
+        end
+      end
+
+      context 'when the user\'s groups have more groups below them than the limit' do
+        before do
+          stub_const('Search::Elastic::Concerns::AuthorizationUtils::EXACT_NAMESPACES_LIMIT', 2)
+        end
+
+        let(:expected_filter) do
+          [{
+            bool: {
+              should: [
+                {
+                  prefix: {
+                    namespace_ancestry_ids: {
+                      _name: 'namespace:ancestry_filter:descendants',
+                      value: group.elastic_namespace_ancestry
+                    }
+                  }
+                },
+                {
+                  terms: {
+                    namespace_ancestry_ids: contain_exactly(other_project.elastic_namespace_ancestry),
+                    _name: 'namespace:ancestry_filter:ancestors'
+                  }
+                }
+              ],
+              minimum_should_match: 1
+            }
+          }]
+        end
+
+        it_behaves_like 'adds filter to query_hash'
+
+        context 'when the user has more root groups than the limit' do
+          before do
+            stub_const('Search::Elastic::Concerns::AuthorizationUtils::EXACT_NAMESPACES_LIMIT', 0)
+          end
+
+          it_behaves_like 'adds filter to query_hash'
+
+          it 'does not look up the groups below them' do
+            recorder = ActiveRecord::QueryRecorder.new { by_user_accessible_namespaces }
+
+            expect(recorder.log).not_to include(a_string_matching(/\) roots INNER JOIN namespaces/))
+          end
+        end
+      end
     end
 
     context 'for group search in top-level group' do

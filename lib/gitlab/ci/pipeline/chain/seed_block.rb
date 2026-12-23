@@ -6,7 +6,6 @@ module Gitlab
       module Chain
         class SeedBlock < Chain::Base
           include Chain::Helpers
-          include Gitlab::Utils::StrongMemoize
 
           def perform!
             ##

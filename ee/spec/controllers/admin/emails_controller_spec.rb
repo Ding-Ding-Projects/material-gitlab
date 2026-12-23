@@ -11,7 +11,7 @@ RSpec.describe Admin::EmailsController, :clean_gitlab_redis_shared_state, featur
   describe 'GET #show' do
     subject(:get_show) { get :show }
 
-    context 'admin user' do
+    context 'as admin user' do
       before do
         sign_in(admin)
       end
@@ -65,7 +65,7 @@ RSpec.describe Admin::EmailsController, :clean_gitlab_redis_shared_state, featur
       end
     end
 
-    context 'non-admin user' do
+    context 'as non-admin user' do
       before do
         sign_in(user)
       end
@@ -91,7 +91,7 @@ RSpec.describe Admin::EmailsController, :clean_gitlab_redis_shared_state, featur
       }
     end
 
-    context 'admin user' do
+    context 'as admin user' do
       before do
         sign_in(admin)
       end
@@ -210,7 +210,7 @@ RSpec.describe Admin::EmailsController, :clean_gitlab_redis_shared_state, featur
       end
     end
 
-    context 'non-admin user' do
+    context 'as non-admin user' do
       before do
         sign_in(user)
       end

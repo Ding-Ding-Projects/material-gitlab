@@ -19,7 +19,7 @@ RSpec.describe PackageMetadata::Ingestion::CompressedPackage::PackageIngestionTa
       ]
     end
 
-    let(:license_map) do
+    let(:identifier_map) do
       {
         'MIT' => 1,
         'Apache' => 2,
@@ -30,11 +30,13 @@ RSpec.describe PackageMetadata::Ingestion::CompressedPackage::PackageIngestionTa
       }
     end
 
+    let(:expression_map) { {} }
+
     let!(:existing_package) do
       create(:pm_package, purl_type: 'gem', name: 'rails', licenses: [[1], '0.0.0', '100.1.2.3', []])
     end
 
-    subject(:execute) { described_class.execute(import_data, license_map) }
+    subject(:execute) { described_class.execute(import_data, identifier_map, expression_map) }
 
     context 'when valid packages' do
       it 'adds all packages in import data' do
@@ -80,7 +82,10 @@ RSpec.describe PackageMetadata::Ingestion::CompressedPackage::PackageIngestionTa
 
     context 'when invalid packages' do
       let(:valid_package) { build(:pm_compressed_data_object) }
-      let(:invalid_package) { build(:pm_compressed_data_object, default_licenses: []) }
+      let(:invalid_package) do
+        build(:pm_compressed_data_object, other_licenses: [{ 'licenses' => ['MIT'], 'versions' => [] }])
+      end
+
       let(:import_data) { [valid_package, invalid_package] }
 
       it "creates only valid packages" do

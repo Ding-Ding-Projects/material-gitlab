@@ -4,7 +4,8 @@ module Ai
   class ClickHouseUsageEventsFinder < BaseUsageEventsFinder
     # rubocop:disable CodeReuse/ActiveRecord -- Not ActiveRecord but Clickhouse query builder
 
-    GROUPING_COLUMNS = %i[namespace_path event timestamp user_id].freeze
+    # Groups by the table's sort key for query-time deduplication.
+    GROUPING_COLUMNS = %i[traversal_path event timestamp user_id].freeze
 
     def execute
       query = build_base_query
@@ -30,7 +31,6 @@ module Ai
 
     def extras_projection(builder)
       node = Arel::Nodes::NamedFunction.new('argMax', [builder[:extras], builder[:timestamp]])
-      node = builder.table.cast(node, 'JSON')
       node.as('extras')
     end
 
@@ -63,8 +63,8 @@ module Ai
     def filter_by_namespace(query)
       query.where(
         Arel::Nodes::NamedFunction.new('startsWith', [
-          query.table[:namespace_path],
-          Arel::Nodes.build_quoted(namespace.traversal_path(with_organization: false).to_s)
+          query.table[:traversal_path],
+          Arel::Nodes.build_quoted(namespace.traversal_path(with_organization: true).to_s)
         ])
       )
     end

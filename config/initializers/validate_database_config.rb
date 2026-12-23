@@ -1,10 +1,10 @@
 # frozen_string_literal: true
 
-if Gitlab::Utils.to_boolean(ENV['SKIP_DATABASE_CONFIG_VALIDATION'], default: false)
-  return
-end
+return if Gitlab::Utils.to_boolean(ENV['SKIP_DATABASE_CONFIG_VALIDATION'], default: false)
 
-if configurations = ActiveRecord::Base.configurations.configurations
+configurations = ActiveRecord::Base.configurations.configurations
+
+if configurations
   if configurations.first.name != Gitlab::Database::MAIN_DATABASE_NAME
     raise "ERROR: This installation of GitLab uses unsupported 'config/database.yml'. " \
       "The `main:` database needs to be defined as a first configuration item instead of `#{configurations.first.name}`."

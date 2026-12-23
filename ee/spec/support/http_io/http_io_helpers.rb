@@ -33,9 +33,7 @@ module HttpIOHelpers
   def remote_trace_response_headers(responce_status, from, to)
     headers = { 'Content-Type' => 'text/plain' }
 
-    if responce_status == 206
-      headers.merge('Content-Range' => "bytes #{from}-#{to}/#{remote_trace_size}")
-    end
+    headers.merge('Content-Range' => "bytes #{from}-#{to}/#{remote_trace_size}") if responce_status == 206
 
     headers
   end

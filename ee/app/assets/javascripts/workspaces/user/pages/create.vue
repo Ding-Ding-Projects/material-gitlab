@@ -6,7 +6,6 @@ import {
   GlFormGroup,
   GlFormSelect,
   GlPopover,
-  GlTooltipDirective,
   GlLink,
   GlSprintf,
 } from '@gitlab/ui';
@@ -91,9 +90,6 @@ export default {
     WorkspaceVariables,
     DevfileListbox,
     DevfileHelpDrawer,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   data() {
     return {

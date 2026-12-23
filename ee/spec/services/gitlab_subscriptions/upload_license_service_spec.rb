@@ -20,6 +20,19 @@ RSpec.describe GitlabSubscriptions::UploadLicenseService, feature_category: :pla
     end
   end
 
+  shared_examples 'provisions only the Orbit promo add-on' do
+    let(:provision_services) { ::GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServices }
+
+    it 'calls the Orbit promo provision service only' do
+      expect(provision_services::AddOns).not_to receive(:new)
+      expect_next_instance_of(provision_services::OrbitPromo) do |service|
+        expect(service).to receive(:execute).once.and_call_original
+      end
+
+      execute_service
+    end
+  end
+
   shared_examples 'unsuccessful license upload scenarios' do
     context 'with an invalid license key' do
       let(:params) { { data: 'invalid_license_key' } }
@@ -123,20 +136,12 @@ RSpec.describe GitlabSubscriptions::UploadLicenseService, feature_category: :pla
       include_examples 'unsuccessful license upload scenarios'
       include_examples 'successful license upload scenarios'
 
-      it 'does not call the service to process add-on purchases' do
-        expect(::GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServices::AddOns).not_to receive(:new)
-
-        execute_service
-      end
+      it_behaves_like 'provisions only the Orbit promo add-on'
     end
 
     include_examples 'unsuccessful license upload scenarios'
     include_examples 'successful license upload scenarios'
 
-    it 'does not call the service to process add-on purchases' do
-      expect(::GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServices::AddOns).not_to receive(:new)
-
-      execute_service
-    end
+    it_behaves_like 'provisions only the Orbit promo add-on'
   end
 end

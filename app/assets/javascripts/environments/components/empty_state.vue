@@ -1,7 +1,6 @@
 <script>
 import emptyEnvironmentsSvgPath from '@gitlab/svgs/dist/illustrations/empty-state/empty-environment-md.svg';
 import { GlButton, GlEmptyState, GlLink, GlSprintf } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import EmptyResult from '~/vue_shared/components/empty_result.vue';
 
 export default {
@@ -13,7 +12,7 @@ export default {
     GlSprintf,
     EmptyResult,
   },
-  inject: ['newEnvironmentPath'],
+  inject: ['newEnvironmentPath', 'canCreateEnvironment'],
   props: {
     helpPath: {
       type: String,
@@ -24,16 +23,13 @@ export default {
       required: false,
       default: false,
     },
+    canSetupReviewApp: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
   },
   emits: ['enable-review'],
-  i18n: {
-    title: s__('Environments|Get started with environments'),
-    content: s__(
-      'Environments|Environments are places where code gets deployed, such as staging or production. You can create an environment in the UI or in your .gitlab-ci.yml file. You can also enable review apps, which assist with providing an environment to showcase product changes. %{linkStart}Learn more%{linkEnd} about environments.',
-    ),
-    newEnvironmentButtonLabel: s__('Environments|Create an environment'),
-    enablingReviewButtonLabel: s__('Environments|Enable review apps'),
-  },
   emptyEnvironmentsSvgPath,
 };
 </script>
@@ -42,11 +38,17 @@ export default {
   <gl-empty-state
     v-else
     class="gl-mx-auto gl-max-w-limited"
-    :title="$options.i18n.title"
+    :title="s__('Environments|Get started with environments')"
     :svg-path="$options.emptyEnvironmentsSvgPath"
   >
     <template #description>
-      <gl-sprintf :message="$options.i18n.content">
+      <gl-sprintf
+        :message="
+          s__(
+            'Environments|Environments are places where code gets deployed, such as staging or production. You can create an environment in the UI or in your .gitlab-ci.yml file. You can also enable review apps, which assist with providing an environment to showcase product changes. %{linkStart}Learn more%{linkEnd} about environments.',
+          )
+        "
+      >
         <template #link="{ content: contentToDisplay }">
           <gl-link :href="helpPath">{{ contentToDisplay }}</gl-link>
         </template>
@@ -54,19 +56,21 @@ export default {
     </template>
     <template v-if="!hasTerm" #actions>
       <gl-button
+        v-if="canCreateEnvironment"
         class="gl-mx-2 gl-mb-3"
         :href="newEnvironmentPath"
         variant="confirm"
         data-testid="new-environment-button"
       >
-        {{ $options.i18n.newEnvironmentButtonLabel }}
+        {{ s__('Environments|Create an environment') }}
       </gl-button>
       <gl-button
+        v-if="canSetupReviewApp"
         class="gl-mx-2 gl-mb-3"
         data-testid="enable-review-button"
         @click="$emit('enable-review')"
       >
-        {{ $options.i18n.enablingReviewButtonLabel }}
+        {{ s__('Environments|Enable review apps') }}
       </gl-button>
     </template>
   </gl-empty-state>

@@ -17,8 +17,21 @@ module Ai
         workflow.human_status_name
       end
 
+      def web_url
+        workflow.web_url
+      end
+
       def mcp_enabled
         workflow.mcp_enabled?
+      end
+
+      def flow_trigger
+        return unless workflow.trigger_flow_trigger_id
+
+        preloads = [{ project: :project_namespace }, :group, { ai_catalog_item_consumer: [:project, :group, :item] }]
+
+        ::Gitlab::Graphql::Loaders::BatchModelLoader.new(::Ai::FlowTrigger, workflow.trigger_flow_trigger_id, preloads)
+          .find
       end
 
       def agent_privileges_names
@@ -33,18 +46,37 @@ module Ai
         end
       end
 
+      # rubocop:disable Gitlab/Ai/AvoidDirectCheckpointTableRead -- legacy branches of the read gate
+      # The three readers below serve checkpoint_headers once the session
+      # reconstructs from blobs: incremental workflows write no full `checkpoints`
+      # row (https://gitlab.com/gitlab-org/gitlab/-/work_items/612580).
+
+      # Newest first, for the `duoWorkflowEvents` field. Not named `checkpoints`,
+      # which would shadow the association and return CheckpointHeader rows.
+      def checkpoint_events
+        return workflow.checkpoint_headers.in_reverse_checkpoint_order if read_checkpoints_from_blobs?
+
+        workflow.checkpoints.order_by_created_at_desc
+      end
+      # rubocop:enable Gitlab/Ai/AvoidDirectCheckpointTableRead
+
       def first_checkpoint(checkpoint_ns: nil)
-        workflow.checkpoints.earliest(checkpoint_ns: checkpoint_ns)
+        return workflow.earliest_checkpoint_header(checkpoint_ns: checkpoint_ns) if read_checkpoints_from_blobs?
+
+        workflow.earliest_legacy_checkpoint(checkpoint_ns: checkpoint_ns)
       end
 
       def latest_checkpoint(checkpoint_ns: nil)
-        workflow.checkpoints.latest(checkpoint_ns: checkpoint_ns)
+        return workflow.latest_checkpoint_header(checkpoint_ns: checkpoint_ns) if read_checkpoints_from_blobs?
+
+        workflow.latest_legacy_checkpoint(checkpoint_ns: checkpoint_ns)
       end
 
       def agent_name
         return workflow.ai_catalog_item_version.item.name if workflow.ai_catalog_item_version_id.present?
 
-        ::Ai::FoundationalChatAgent.with_workflow_definition(workflow.workflow_definition)&.name
+        ::Ai::FoundationalChatAgent.with_workflow_definition(workflow.workflow_definition)&.name ||
+          foundational_flow_name
       end
 
       def model_metadata_name
@@ -68,6 +100,19 @@ module Ai
       end
 
       private
+
+      # @note gitlab_duo/v1 runs without a catalog item but still needs a name for the session bar. Only this flow,
+      #   so other sessions without a catalog item, like Code Review's, keep how they are shown.
+      def foundational_flow_name
+        flow = ::Ai::Catalog::FoundationalFlow.gitlab_duo_v1
+        return unless workflow.workflow_definition == flow.foundational_flow_reference
+
+        flow.translated_display_name
+      end
+
+      def read_checkpoints_from_blobs?
+        workflow.incremental_blob_gate.read?
+      end
 
       def parsed_model_metadata
         return {} if workflow.model_metadata_json.blank?

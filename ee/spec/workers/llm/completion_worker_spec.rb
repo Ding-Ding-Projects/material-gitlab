@@ -23,7 +23,7 @@ RSpec.describe Llm::CompletionWorker, feature_category: :ai_abstraction_layer do
   it_behaves_like 'worker with data consistency', described_class, data_consistency: :sticky
 
   describe '#perform' do
-    subject { worker.perform(described_class.serialize_message(prompt_message), options) }
+    subject(:perform) { worker.perform(described_class.serialize_message(prompt_message), options) }
 
     let(:worker) { described_class.new }
     let(:session) { ActionController::TestSession.new }
@@ -48,7 +48,7 @@ RSpec.describe Llm::CompletionWorker, feature_category: :ai_abstraction_layer do
       expect_completion_service_call
       expect(worker).to receive(:log_extra_metadata_on_done).with(:ai_action, ai_action_name.to_s)
 
-      subject
+      perform
 
       expect_snowplow_event(
         category: described_class.to_s,
@@ -65,7 +65,7 @@ RSpec.describe Llm::CompletionWorker, feature_category: :ai_abstraction_layer do
       expect(worker).to receive(:log_extra_metadata_on_done).with(:ai_action, ai_action_name.to_s)
       expect(Gitlab::Tracking::AiTracking).to receive(:track_user_activity).with(user)
 
-      subject
+      perform
     end
 
     context 'when warden.user.user.key is nil' do
@@ -74,7 +74,7 @@ RSpec.describe Llm::CompletionWorker, feature_category: :ai_abstraction_layer do
         expect(worker).to receive(:log_extra_metadata_on_done).with(:ai_action, ai_action_name.to_s)
 
         Gitlab::Session.with_session(session) do
-          subject
+          perform
 
           expect(Gitlab::Session.current['warden.user.user.key']).to match_array([[user.id], instance_of(String)])
         end
@@ -85,10 +85,55 @@ RSpec.describe Llm::CompletionWorker, feature_category: :ai_abstraction_layer do
           expect_completion_service_call
           expect(worker).to receive(:log_extra_metadata_on_done).with(:ai_action, ai_action_name.to_s)
 
-          subject
+          perform
 
-          expect(Gitlab::Session.current).to eq(nil)
+          expect(Gitlab::Session.current).to be_nil
         end
+      end
+    end
+
+    context 'when the thread no longer exists' do
+      subject(:perform) do
+        worker.perform(
+          described_class.serialize_message(prompt_message).merge('thread_id' => non_existing_record_id),
+          options
+        )
+      end
+
+      it 'returns early without calling the completion service' do
+        expect(Llm::Internal::CompletionService).not_to receive(:new)
+        expect(worker).to receive(:log_extra_metadata_on_done).with(:skipped, 'user_or_thread_not_found')
+
+        expect { perform }.not_to raise_error
+      end
+    end
+
+    context 'when the user no longer exists' do
+      subject(:perform) do
+        worker.perform(
+          described_class.serialize_message(prompt_message)
+                         .merge('user' => "gid://gitlab/User/#{non_existing_record_id}"),
+          options
+        )
+      end
+
+      it 'returns early without calling the completion service' do
+        expect(Llm::Internal::CompletionService).not_to receive(:new)
+        expect(worker).to receive(:log_extra_metadata_on_done).with(:skipped, 'user_or_thread_not_found')
+
+        expect { perform }.not_to raise_error
+      end
+    end
+
+    context 'when deserializing the message raises' do
+      subject(:perform) do
+        worker.perform(described_class.serialize_message(prompt_message).merge('user' => 'not-a-gid'), options)
+      end
+
+      it 'raises without logging a skip reason' do
+        expect(worker).not_to receive(:log_extra_metadata_on_done).with(:skipped, anything)
+
+        expect { perform }.to raise_error(Gitlab::Graphql::Errors::ArgumentError)
       end
     end
   end
@@ -114,6 +159,26 @@ RSpec.describe Llm::CompletionWorker, feature_category: :ai_abstraction_layer do
       expect(deserialized_message.resource).to eq(prompt_message.resource)
       expect(deserialized_message.thread).to eq(prompt_message.thread)
       expect(deserialized_message.ai_action).to eq(prompt_message.ai_action.to_s)
+    end
+  end
+
+  describe '.deserialize_message' do
+    context 'when the thread no longer exists' do
+      it 'returns nil' do
+        serialized_message = described_class.serialize_message(prompt_message)
+                                            .merge('thread_id' => non_existing_record_id)
+
+        expect(described_class.deserialize_message(serialized_message, options)).to be_nil
+      end
+    end
+
+    context 'when the user no longer exists' do
+      it 'returns nil' do
+        serialized_message = described_class.serialize_message(prompt_message)
+                                            .merge('user' => "gid://gitlab/User/#{non_existing_record_id}")
+
+        expect(described_class.deserialize_message(serialized_message, options)).to be_nil
+      end
     end
   end
 
@@ -157,7 +222,7 @@ RSpec.describe Llm::CompletionWorker, feature_category: :ai_abstraction_layer do
   end
 
   describe '.resource' do
-    subject { described_class.resource(message_hash) }
+    subject(:resource_result) { described_class.resource(message_hash) }
 
     let(:message_hash) do
       {
@@ -168,7 +233,15 @@ RSpec.describe Llm::CompletionWorker, feature_category: :ai_abstraction_layer do
     end
 
     it 'returns the resource' do
-      expect(subject).to eq(resource)
+      expect(resource_result).to eq(resource)
+    end
+
+    context 'when the resource no longer exists' do
+      let(:message_hash) { { 'context' => { 'resource' => "gid://gitlab/Issue/#{non_existing_record_id}" } } }
+
+      it 'returns nil' do
+        is_expected.to be_nil
+      end
     end
 
     context 'when the resource is a commit' do
@@ -185,7 +258,32 @@ RSpec.describe Llm::CompletionWorker, feature_category: :ai_abstraction_layer do
       end
 
       it 'returns the project commit' do
-        expect(subject).to eq(commit)
+        expect(resource_result).to eq(commit)
+      end
+
+      context 'when the commit no longer exists' do
+        let(:message_hash) do
+          { 'context' => { 'resource' => "gid://gitlab/Commit/#{'a' * 40}", 'project' => project.to_gid.to_s } }
+        end
+
+        it 'returns nil' do
+          is_expected.to be_nil
+        end
+      end
+
+      context 'when the project no longer exists' do
+        let(:message_hash) do
+          {
+            'context' => {
+              'resource' => commit.to_gid.to_s,
+              'project' => "gid://gitlab/Project/#{non_existing_record_id}"
+            }
+          }
+        end
+
+        it 'returns nil' do
+          is_expected.to be_nil
+        end
       end
     end
   end

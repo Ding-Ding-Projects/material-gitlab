@@ -170,13 +170,13 @@ describe('workspaces/agent_mapping/components/agents_table', () => {
       });
     });
 
-    describe('when displayAgentStatus is false', () => {
+    describe('when displayMappingStatus is false', () => {
       it('does not display agent status using label', () => {
         buildWrapper(
           {
             propsData: {
               isLoading: false,
-              mappingStatus: false,
+              displayMappingStatus: false,
               agents,
             },
           },
@@ -187,7 +187,7 @@ describe('workspaces/agent_mapping/components/agents_table', () => {
       });
     });
 
-    describe('when canAdminClusterAgentMapping is true', () => {
+    describe('when the user can create and delete cluster agent mappings', () => {
       beforeEach(() => {
         buildWrapper(
           {
@@ -196,7 +196,8 @@ describe('workspaces/agent_mapping/components/agents_table', () => {
               agents,
             },
             provide: {
-              canAdminClusterAgentMapping: true,
+              canCreateClusterAgentMapping: true,
+              canDeleteClusterAgentMapping: true,
             },
           },
           mountExtended,
@@ -228,22 +229,34 @@ describe('workspaces/agent_mapping/components/agents_table', () => {
     });
   });
 
-  describe('when canAdminClusterAgentMapping is false', () => {
-    it('does not display actions column', () => {
-      buildWrapper(
-        {
-          propsData: {
-            isLoading: false,
-            agents,
+  describe.each`
+    canCreateClusterAgentMapping | canDeleteClusterAgentMapping
+    ${false}                     | ${false}
+    ${true}                      | ${false}
+    ${false}                     | ${true}
+  `(
+    'when canCreateClusterAgentMapping is $canCreateClusterAgentMapping and canDeleteClusterAgentMapping is $canDeleteClusterAgentMapping',
+    ({ canCreateClusterAgentMapping, canDeleteClusterAgentMapping }) => {
+      beforeEach(() => {
+        buildWrapper(
+          {
+            propsData: {
+              isLoading: false,
+              agents,
+            },
+            provide: {
+              canCreateClusterAgentMapping,
+              canDeleteClusterAgentMapping,
+            },
           },
-          provide: {
-            canAdminClusterAgentMapping: false,
-          },
-        },
-        mountExtended,
-      );
-      expect(findAgentsTable().text()).not.toContain('Actions');
-      expect(findAgentsTable().findAllComponents(AgentMappingStatusToggle)).toHaveLength(0);
-    });
-  });
+          mountExtended,
+        );
+      });
+
+      it('does not display actions column', () => {
+        expect(findAgentsTable().text()).not.toContain('Action');
+        expect(findAgentsTable().findAllComponents(AgentMappingStatusToggle)).toHaveLength(0);
+      });
+    },
+  );
 });

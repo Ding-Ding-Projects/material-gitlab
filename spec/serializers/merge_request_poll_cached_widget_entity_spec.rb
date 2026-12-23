@@ -9,7 +9,7 @@ RSpec.describe MergeRequestPollCachedWidgetEntity, feature_category: :code_revie
   let_it_be_with_refind(:resource) { create(:merge_request, source_project: project, target_project: project) }
   let_it_be(:user) { create(:user) }
 
-  let(:pipeline) { create(:ci_empty_pipeline, project: project) }
+  let(:pipeline) { build_stubbed(:ci_pipeline, project: project) }
 
   let(:request) { double('request', current_user: user, project: project) }
 
@@ -76,12 +76,12 @@ RSpec.describe MergeRequestPollCachedWidgetEntity, feature_category: :code_revie
 
   describe 'diff_head_sha' do
     before do
-      allow(resource).to receive(:diff_head_sha) { 'sha' }
+      allow(resource).to receive(:diff_head_sha).and_return('sha')
     end
 
     context 'when diff head commit is empty' do
       it 'returns nil' do
-        allow(resource).to receive(:diff_head_sha) { '' }
+        allow(resource).to receive(:diff_head_sha).and_return('')
 
         expect(subject[:diff_head_sha]).to be_nil
       end
@@ -112,6 +112,34 @@ RSpec.describe MergeRequestPollCachedWidgetEntity, feature_category: :code_revie
       end
     end
 
+    context 'when a project access token bot merged the merge request' do
+      let_it_be(:bot) { create(:user, :project_bot) }
+
+      before_all do
+        project.update!(visibility_level: Gitlab::VisibilityLevel::PRIVATE)
+        project.add_maintainer(bot)
+      end
+
+      before do
+        resource.mark_as_merged!
+        resource.metrics.update!(merged_by: bot)
+      end
+
+      context 'when the viewer can read the project' do
+        before_all do
+          project.add_developer(user)
+        end
+
+        it 'shows the bot name' do
+          expect(subject.dig(:metrics, :merged_by, :name)).to eq(bot.name)
+        end
+      end
+
+      it 'redacts the bot name for a viewer who cannot read the project' do
+        expect(subject.dig(:metrics, :merged_by, :name)).to eq('****')
+      end
+    end
+
     context 'when metrics record exists with closed data' do
       before do
         resource.close!
@@ -137,8 +165,8 @@ RSpec.describe MergeRequestPollCachedWidgetEntity, feature_category: :code_revie
       end
 
       context 'when events exists' do
-        let!(:closed_event) { create(:event, :closed, project: project, target: resource) }
-        let!(:merge_event) { create(:event, :merged, project: project, target: resource) }
+        let_it_be(:closed_event) { create(:event, :closed, project: project, target: resource) }
+        let_it_be(:merge_event) { create(:event, :merged, project: project, target: resource) }
 
         it 'matches merge request metrics schema' do
           expect(subject[:metrics].with_indifferent_access)
@@ -180,11 +208,11 @@ RSpec.describe MergeRequestPollCachedWidgetEntity, feature_category: :code_revie
   end
 
   describe 'squash defaults for projects' do
-    where(:squash_option, :value, :default, :readonly) do
-      'always'      | true  | true  | true
-      'never'       | false | false | true
-      'default_on'  | false | true  | false
-      'default_off' | false | false | false
+    where(:squash_option, :value, :readonly) do
+      'always'      | true  | true
+      'never'       | false | true
+      'default_on'  | false | false
+      'default_off' | false | false
     end
 
     with_them do
@@ -194,7 +222,6 @@ RSpec.describe MergeRequestPollCachedWidgetEntity, feature_category: :code_revie
 
       it 'the key reflects the correct value' do
         expect(subject[:squash_on_merge]).to eq(value)
-        expect(subject[:squash_enabled_by_default]).to eq(default)
         expect(subject[:squash_readonly]).to eq(readonly)
       end
     end
@@ -215,11 +242,10 @@ RSpec.describe MergeRequestPollCachedWidgetEntity, feature_category: :code_revie
   end
 
   describe 'pipeline' do
-    let_it_be_with_reload(:pipeline) { create(:ci_empty_pipeline, project: project, ref: resource.source_branch, sha: resource.source_branch_sha, head_pipeline_of: resource) }
+    let_it_be_with_reload(:pipeline) { create(:ci_pipeline, project: project, ref: resource.source_branch, sha: resource.source_branch_sha, head_pipeline_of: resource) }
 
     before do
-      allow_any_instance_of(MergeRequestPresenter).to receive(:can?).and_call_original
-      allow_any_instance_of(MergeRequestPresenter).to receive(:can?).with(user, :read_pipeline, anything).and_return(can_access)
+      stub_ability(user, pipeline, read_pipeline: can_access)
     end
 
     context 'when user has access to pipelines' do
@@ -264,8 +290,7 @@ RSpec.describe MergeRequestPollCachedWidgetEntity, feature_category: :code_revie
 
     context 'when is merged', :sidekiq_inline do
       let(:resource) { create(:merged_merge_request, source_project: project, merge_commit_sha: project.commit.id) }
-      let(:pipeline) { create(:ci_empty_pipeline, project: project, ref: resource.target_branch, sha: resource.merge_commit_sha) }
-      let(:scheduled_pipeline) { create(:ci_pipeline, project: project, ref: resource.target_branch, sha: resource.merge_commit_sha, source: :schedule) }
+      let(:pipeline) { create(:ci_pipeline, project: project, ref: resource.target_branch, sha: resource.merge_commit_sha) }
 
       before_all do
         project.add_maintainer(user)
@@ -290,6 +315,14 @@ RSpec.describe MergeRequestPollCachedWidgetEntity, feature_category: :code_revie
           expect(subject[:merge_pipeline]).to be_nil
         end
       end
+    end
+  end
+
+  describe 'pipeline_coverage_delta' do
+    it 'returns the formatted coverage delta' do
+      allow(resource).to receive(:pipeline_coverage_delta).and_return(35.0)
+
+      expect(subject[:pipeline_coverage_delta]).to eq('35.00')
     end
   end
 
@@ -339,10 +372,28 @@ RSpec.describe MergeRequestPollCachedWidgetEntity, feature_category: :code_revie
       end
 
       context 'with pipeline' do
-        let_it_be_with_reload(:pipeline) { create(:ci_empty_pipeline, project: project, ref: resource.source_branch, sha: resource.source_branch_sha, head_pipeline_of: resource) }
+        let_it_be_with_reload(:pipeline) { create(:ci_pipeline, project: project, ref: resource.source_branch, sha: resource.source_branch_sha, head_pipeline_of: resource) }
 
         it 'returns merged favicon overlay' do
           expect(subject[:favicon_overlay_path]).to match_asset_path('/assets/mr_favicons/favicon_status_merged.png')
+        end
+      end
+    end
+
+    context 'when closed' do
+      before do
+        resource.close!
+      end
+
+      it 'returns closed favicon overlay' do
+        expect(subject[:favicon_overlay_path]).to match_asset_path('/assets/mr_favicons/favicon_status_closed.png')
+      end
+
+      context 'with pipeline' do
+        let_it_be_with_reload(:pipeline) { create(:ci_pipeline, project: project, ref: resource.source_branch, sha: resource.source_branch_sha, head_pipeline_of: resource) }
+
+        it 'returns closed favicon overlay' do
+          expect(subject[:favicon_overlay_path]).to match_asset_path('/assets/mr_favicons/favicon_status_closed.png')
         end
       end
     end
@@ -353,7 +404,7 @@ RSpec.describe MergeRequestPollCachedWidgetEntity, feature_category: :code_revie
       end
 
       context 'with pipeline' do
-        let_it_be_with_reload(:pipeline) { create(:ci_empty_pipeline, project: project, ref: resource.source_branch, sha: resource.source_branch_sha, head_pipeline_of: resource) }
+        let_it_be_with_reload(:pipeline) { create(:ci_pipeline, project: project, ref: resource.source_branch, sha: resource.source_branch_sha, head_pipeline_of: resource) }
 
         it 'returns pipeline favicon overlay' do
           expect(subject[:favicon_overlay_path]).to match_asset_path('/assets/ci_favicons/favicon_status_pending.png')

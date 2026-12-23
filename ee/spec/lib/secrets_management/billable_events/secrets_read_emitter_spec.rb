@@ -16,7 +16,7 @@ RSpec.describe SecretsManagement::BillableEvents::SecretsReadEmitter, feature_ca
   let(:entitlement) { SecretsManagement::Entitlement.new(state: :trial) }
 
   before do
-    stub_feature_flags(secrets_manager_emit_secret_read_events: true)
+    stub_licensed_features(native_secrets_management: true)
     allow(::Gitlab::BillingEvents::Client).to receive(:track_billing_event)
     allow(SecretsManagement::Entitlement).to receive(:for!).and_return(entitlement)
   end
@@ -39,6 +39,7 @@ RSpec.describe SecretsManagement::BillableEvents::SecretsReadEmitter, feature_ca
           idempotency_key: "secrets_read:#{openbao_request_id}",
           timestamp: expected_timestamp,
           metadata: hash_including(
+            feature_qualified_name: 'secrets_read',
             mount_type: 'kv',
             audit_request_id: openbao_request_id,
             openbao_entity_id: openbao_entity_id,
@@ -98,13 +99,29 @@ RSpec.describe SecretsManagement::BillableEvents::SecretsReadEmitter, feature_ca
         )
       end
 
-      it 'logs the resolution failure without raising' do
-        expect(::Gitlab::ErrorTracking).to receive(:log_exception).with(
+      it 'reports the resolution failure to Sentry without raising' do
+        expect(::Gitlab::ErrorTracking).to receive(:track_exception).with(
           an_instance_of(::Gitlab::SubscriptionPortal::SecretsManagerTrialResponse::Error),
           hash_including(:audit_log_event_type)
         )
 
         expect { described_class.emit!(audit_log) }.not_to raise_error
+      end
+
+      context 'with a real cache store', :use_clean_rails_memory_store_caching do
+        it 'reports to Sentry once per throttle window, logging the reads it suppresses',
+          :aggregate_failures do
+          expect(::Gitlab::ErrorTracking).to receive(:track_exception).once.with(
+            an_instance_of(::Gitlab::SubscriptionPortal::SecretsManagerTrialResponse::Error),
+            hash_including(:audit_log_event_type)
+          )
+          expect(::Gitlab::ErrorTracking).to receive(:log_exception).twice.with(
+            an_instance_of(::Gitlab::SubscriptionPortal::SecretsManagerTrialResponse::Error),
+            hash_including(:audit_log_event_type)
+          )
+
+          3.times { described_class.emit!(audit_log) }
+        end
       end
     end
 
@@ -125,6 +142,7 @@ RSpec.describe SecretsManagement::BillableEvents::SecretsReadEmitter, feature_ca
           idempotency_key: "secrets_read:#{openbao_request_id}",
           timestamp: expected_timestamp,
           metadata: hash_including(
+            feature_qualified_name: 'secrets_read',
             mount_type: 'kv',
             audit_request_id: openbao_request_id,
             openbao_entity_id: openbao_entity_id,
@@ -141,6 +159,33 @@ RSpec.describe SecretsManagement::BillableEvents::SecretsReadEmitter, feature_ca
       end
     end
 
+    context 'when the audit log has no request id' do
+      let(:payload_json) do
+        json = Gitlab::Json.safe_parse(kv_data_read_success_payload)
+        json['request'].delete('id')
+        json.to_json
+      end
+
+      it 'tracks the billing event without an idempotency key' do
+        described_class.emit!(audit_log)
+
+        expect(::Gitlab::BillingEvents::Client).to have_received(:track_billing_event).with(
+          hash_including(idempotency_key: nil)
+        )
+      end
+
+      it 'logs a warning and tracks no billing event', :aggregate_failures do
+        allow(::Gitlab::BillingEvents::Client).to receive(:track_billing_event).and_call_original
+
+        expect(::Gitlab::AppLogger).to receive(:warn).with(
+          hash_including(message: 'BillingEvents: invalid event_id, skipping event')
+        )
+        expect(::Gitlab::Tracking).not_to receive(:billing_event)
+
+        described_class.emit!(audit_log)
+      end
+    end
+
     context 'with a permission-denied read' do
       let(:payload_json) { kv_read_permission_denied_payload }
 
@@ -151,14 +196,86 @@ RSpec.describe SecretsManagement::BillableEvents::SecretsReadEmitter, feature_ca
       end
     end
 
-    context 'when the feature flag is disabled' do
+    context 'when Secrets Manager is not licensed' do
+      before do
+        stub_licensed_features(native_secrets_management: false)
+      end
+
+      context 'with a project secret read' do
+        let(:payload_json) { kv_data_read_success_payload }
+
+        it 'does not track a billing event' do
+          described_class.emit!(audit_log)
+
+          expect(::Gitlab::BillingEvents::Client).not_to have_received(:track_billing_event)
+        end
+      end
+
+      context 'with a group secret read' do
+        let(:payload_json) { kv_data_read_group_secret_success_payload }
+
+        it 'does not track a billing event' do
+          described_class.emit!(audit_log)
+
+          expect(::Gitlab::BillingEvents::Client).not_to have_received(:track_billing_event)
+        end
+      end
+    end
+
+    context 'with the GitLab.com access override', :saas_gitlab_com_subscriptions do
+      let_it_be(:other_group) { create(:group) }
+      let(:payload_json) { kv_data_read_group_secret_success_payload }
+
+      it 'does not track a billing event when the flag is on for the root namespace' do
+        stub_feature_flags(secrets_manager_gitlab_com_access_override: group)
+
+        described_class.emit!(audit_log)
+
+        expect(::Gitlab::BillingEvents::Client).not_to have_received(:track_billing_event)
+      end
+
+      it 'tracks a billing event when the flag is on for another group' do
+        stub_feature_flags(secrets_manager_gitlab_com_access_override: other_group)
+
+        described_class.emit!(audit_log)
+
+        expect(::Gitlab::BillingEvents::Client).to have_received(:track_billing_event)
+      end
+
+      context 'with a project secret read in a subgroup of the root namespace' do
+        let_it_be(:project) { create(:project, group: create(:group, parent: group)) }
+        let(:payload_json) { kv_data_read_success_payload }
+
+        it 'does not track a billing event when the flag is on for the root namespace' do
+          stub_feature_flags(secrets_manager_gitlab_com_access_override: group)
+
+          described_class.emit!(audit_log)
+
+          expect(::Gitlab::BillingEvents::Client).not_to have_received(:track_billing_event)
+        end
+
+        it 'tracks a billing event when the flag is on for another group' do
+          stub_feature_flags(secrets_manager_gitlab_com_access_override: other_group)
+
+          described_class.emit!(audit_log)
+
+          expect(::Gitlab::BillingEvents::Client).to have_received(:track_billing_event)
+        end
+      end
+    end
+
+    context 'on SaaS with a public open source project in a Free group', :saas, :saas_gitlab_com_subscriptions do
+      let_it_be(:oss_group) { create(:group, :public) }
+      let_it_be(:project) { create(:project, :public, group: oss_group) }
       let(:payload_json) { kv_data_read_success_payload }
 
       before do
-        stub_feature_flags(secrets_manager_emit_secret_read_events: false)
+        enable_namespace_license_check!
+        create(:gitlab_subscription, :free, namespace: oss_group)
+        project.project_setting.update!(legacy_open_source_license_available: true)
       end
 
-      it 'does not track a billing event' do
+      it 'does not track a billing event, because the namespace is not licensed' do
         described_class.emit!(audit_log)
 
         expect(::Gitlab::BillingEvents::Client).not_to have_received(:track_billing_event)
@@ -219,6 +336,41 @@ RSpec.describe SecretsManagement::BillableEvents::SecretsReadEmitter, feature_ca
           instance_of(StandardError),
           hash_including(:audit_log_event_type)
         )
+
+        expect { described_class.emit!(audit_log) }.not_to raise_error
+      end
+
+      context 'with a real cache store', :use_clean_rails_memory_store_caching do
+        it 'reports to Sentry once per throttle window, logging the reads it suppresses',
+          :aggregate_failures do
+          expect(::Gitlab::ErrorTracking).to receive(:track_exception).once.with(
+            instance_of(StandardError),
+            hash_including(:audit_log_event_type)
+          )
+          expect(::Gitlab::ErrorTracking).to receive(:log_exception).twice.with(
+            instance_of(StandardError),
+            hash_including(:audit_log_event_type)
+          )
+
+          3.times { described_class.emit!(audit_log) }
+        end
+      end
+    end
+
+    context 'when entitlement resolution and billing tracking both raise the same error class',
+      :use_clean_rails_memory_store_caching do
+      let(:payload_json) { kv_data_read_success_payload }
+
+      before do
+        allow(SecretsManagement::Entitlement).to receive(:for!).and_raise(StandardError, 'cdot')
+        allow(::Gitlab::BillingEvents::Client).to receive(:track_billing_event).and_raise(StandardError, 'snowplow')
+      end
+
+      # Both rescues live in this class, so a shared throttle key would let the
+      # first one swallow the second for the rest of the window.
+      it 'reports both, because the two rescues throttle on separate keys', :aggregate_failures do
+        expect(::Gitlab::ErrorTracking).to receive(:track_exception).twice
+        expect(::Gitlab::ErrorTracking).not_to receive(:log_exception)
 
         expect { described_class.emit!(audit_log) }.not_to raise_error
       end

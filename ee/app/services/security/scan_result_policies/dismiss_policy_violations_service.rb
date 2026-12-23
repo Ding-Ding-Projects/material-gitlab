@@ -37,8 +37,7 @@ module Security
       def group_violations_by_policy
         merge_request
           .scan_result_policy_violations
-          .for_security_policies(warn_mode_policies)
-          .group_by_security_policy_id
+          .group_by_security_policy_id(warn_mode_policies)
       end
 
       def build_dismissal_attributes(violations_by_policy)

@@ -41,7 +41,7 @@ RSpec.describe 'OpenID Connect requests', feature_category: :system_access do
       'email_verified' => true,
       'website' => 'https://example.com',
       'profile' => 'http://localhost/alice',
-      'picture' => "http://localhost/uploads/-/system/user/avatar/#{user.id}/dk.png",
+      'picture' => start_with("http://localhost/uploads/-/system/user/avatar/#{user.id}/dk.png"),
       'groups' => kind_of(Array),
       'https://gitlab.org/claims/groups/owner' => kind_of(Array),
       'https://gitlab.org/claims/groups/maintainer' => kind_of(Array),
@@ -118,6 +118,21 @@ RSpec.describe 'OpenID Connect requests', feature_category: :system_access do
       expect(json_response).to include 'id_token'
     end
 
+    it 'records the resource owner on the OpenID request' do
+      login_as user
+
+      post '/oauth/authorize', params: {
+        client_id: application.uid,
+        response_type: 'code',
+        redirect_uri: application.redirect_uri,
+        scope: 'openid',
+        nonce: 'nonce'
+      }
+      code = Addressable::URI.parse(response.location).query_values['code']
+
+      expect(OauthAccessGrant.by_token(code).openid_request.resource_owner_id).to eq(user.id)
+    end
+
     context 'UserInfo payload' do
       let_it_be(:group1) { create :group }
       let_it_be(:group2) { create :group }
@@ -145,7 +160,7 @@ RSpec.describe 'OpenID Connect requests', feature_category: :system_access do
       end
 
       it 'does not include any unknown claims' do
-        expect(json_response.keys).to eq %w[sub sub_legacy] + user_info_claims.keys
+        expect(json_response.keys).to match_array %w[sub sub_legacy] + user_info_claims.keys
       end
 
       it 'includes email and email_verified claims' do
@@ -196,8 +211,8 @@ RSpec.describe 'OpenID Connect requests', feature_category: :system_access do
       end
 
       it 'does not include any unknown properties' do
-        expect(@payload.keys).to eq %w[iss sub aud exp iat auth_time sub_legacy name nickname preferred_username given_name
-          family_name email email_verified website profile picture groups_direct]
+        expect(@payload.keys).to match_array %w[iss sub aud exp iat auth_time sub_legacy name nickname
+          preferred_username given_name family_name email email_verified website profile picture groups_direct]
       end
 
       it 'does include groups' do
@@ -311,7 +326,7 @@ RSpec.describe 'OpenID Connect requests', feature_category: :system_access do
 
       expect(response).to have_gitlab_http_status(:ok)
       expect(json_response['issuer']).to eq('http://localhost')
-      expect(json_response['jwks_uri']).to eq('http://www.example.com/oauth/discovery/keys')
+      expect(json_response['jwks_uri']).to eq('http://localhost/oauth/discovery/keys')
       expect(json_response['scopes_supported']).to match_array expected_scopes
     end
 
@@ -321,7 +336,7 @@ RSpec.describe 'OpenID Connect requests', feature_category: :system_access do
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(json_response['issuer']).to eq('http://localhost')
-        expect(json_response['jwks_uri']).to eq('http://www.example.com/oauth/discovery/keys')
+        expect(json_response['jwks_uri']).to eq('http://localhost/oauth/discovery/keys')
         expect(json_response['scopes_supported']).to match_array expected_scopes
       end
 

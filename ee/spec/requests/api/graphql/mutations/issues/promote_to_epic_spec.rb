@@ -15,7 +15,9 @@ RSpec.describe 'Setting the epic of an issue', feature_category: :team_planning 
 
   # TODO: restore threshold after epic-work item sync
   # issue: https://gitlab.com/gitlab-org/gitlab/-/issues/438295
-  let(:queries_count_threshold) { 140 }
+  # 140 -> 150: the work_item_positions read-cutover adds a position read on the issue update
+  # (MR !254713); CI measured 141-146, so leave headroom for the non-deterministic count.
+  let(:queries_count_threshold) { 150 }
   let(:input) { { group_path: new_epic_group&.full_path } }
 
   let(:mutation) do
@@ -54,8 +56,8 @@ RSpec.describe 'Setting the epic of an issue', feature_category: :team_planning 
   end
 
   it 'returns an error if the user is not allowed to update the issue' do
-    error = "The resource that you are attempting to access does not exist or you "\
-            "don't have permission to perform this action"
+    error = "The resource that you are attempting to access does not exist or you " \
+      "don't have permission to perform this action"
 
     post_graphql_mutation(mutation, current_user: create(:user))
 
@@ -80,6 +82,13 @@ RSpec.describe 'Setting the epic of an issue', feature_category: :team_planning 
     expect(issue.reload.promoted_to_epic_id.to_s).to eq(GlobalID.parse(mutation_response['epic']['id']).model_id)
   end
 
+  it_behaves_like 'authorizing granular token permissions for GraphQL', :update_issue do
+    let(:queries_count_threshold) { 150 }
+    let(:user) { current_user }
+    let(:boundary_object) { project }
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+  end
+
   context 'when epic has to be in a different group' do
     let(:new_epic_group) { create(:group) }
 
@@ -96,10 +105,13 @@ RSpec.describe 'Setting the epic of an issue', feature_category: :team_planning 
     context 'when user can create epic in new group' do
       # TODO: restore threshold after epic-work item sync
       # issue: https://gitlab.com/gitlab-org/gitlab/-/issues/438295
-      # The query count during promotion is non-deterministic (142-147 observed in CI,
-      # depending on cold vs. warm per-process caches), so the threshold keeps margin
-      # above the observed maximum to avoid flaky failures.
-      let(:queries_count_threshold) { 150 }
+      # Non-deterministic with cold vs. warm per-process caches. Was 150; the
+      # request IP is now set before rate limiting resolves the user, so the
+      # token's last-used IP is recorded. CI measures 151 in a batch and 156
+      # when it reruns the example on its own.
+      # See https://gitlab.com/gitlab-com/gl-infra/production-engineering/-/work_items/29728
+      # 156 -> 161: resolving project access looks up memberships and shares (!263762, !263759).
+      let(:queries_count_threshold) { 161 }
 
       before do
         new_epic_group.add_developer(current_user)

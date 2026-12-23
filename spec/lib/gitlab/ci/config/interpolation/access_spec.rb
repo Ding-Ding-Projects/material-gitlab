@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe Gitlab::Ci::Config::Interpolation::Access, feature_category: :pipeline_composition do
   subject { described_class.new(access, ctx) }
@@ -79,6 +79,16 @@ RSpec.describe Gitlab::Ci::Config::Interpolation::Access, feature_category: :pip
       it 'returns the second element' do
         expect(subject.value).to eq 'second'
       end
+    end
+  end
+
+  context 'when accessing array by index with a hyphenated key' do
+    let(:ctx) { { inputs: { 'supported-versions': %w[2.0 1.0] } } }
+    let(:access) { 'inputs.supported-versions[0]' }
+
+    it 'returns the first element' do
+      expect(subject).to be_valid
+      expect(subject.value).to eq '2.0'
     end
   end
 

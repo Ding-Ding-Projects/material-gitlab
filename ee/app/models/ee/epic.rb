@@ -129,7 +129,13 @@ module EE
 
       scope :inc_group, -> { includes(:group) }
       scope :in_selected_groups, ->(groups) { where(group_id: groups) }
-      scope :in_milestone, ->(milestone_id) { joins(:issues).where(issues: { milestone_id: milestone_id }).distinct }
+      scope :in_milestone, ->(milestone_id) do
+        where_exists(
+          ::EpicIssue.joins(:issue)
+            .where(issues: { milestone_id: milestone_id })
+            .where(::EpicIssue.arel_table[:epic_id].eq(arel_table[:id]))
+        )
+      end
       scope :in_issues, ->(issues) { joins(:epic_issues).where(epic_issues: { issue_id: issues }).distinct }
       scope :has_parent, -> { where.not(parent_id: nil) }
       scope :iid_starts_with, ->(query) { where("CAST(iid AS VARCHAR) LIKE ?", "#{sanitize_sql_like(query)}%") }
@@ -206,11 +212,11 @@ module EE
         joins(epic_positions.join_sources)
       end
 
-      scope :order_relative_position_on_board, ->(board_id) do
+      scope :order_relative_position_on_board, ->(_board_id) do
         reorder(::Boards::EpicBoardPosition.arel_table[:relative_position].asc.nulls_last, 'epics.id DESC')
       end
 
-      scope :without_board_position, ->(board_id) do
+      scope :without_board_position, ->(_board_id) do
         where(boards_epic_board_positions: { relative_position: nil })
       end
 
@@ -225,7 +231,7 @@ module EE
         public_only.or(where(confidential: true, group_id: groups))
       end
 
-      scope :with_group_route, -> { preload([group: :route]) }
+      scope :with_group_route, -> { preload([{ group: :route }]) }
 
       scope :order_by_hierarchy_order, ->(child, hierarchy_order: nil) do
         ancestor_ids = if hierarchy_order.present?
@@ -323,11 +329,11 @@ module EE
         %r{
           (?<url>
             #{Regexp.escape(::Gitlab.config.gitlab.url)}
-            \/groups\/(?<group>#{::Gitlab::PathRegex::FULL_NAMESPACE_FORMAT_REGEX})
-            \/-\/epics
-            \/#{::Gitlab::Regex.epic}
+            /groups/(?<group>#{::Gitlab::PathRegex::FULL_NAMESPACE_FORMAT_REGEX})
+            /-/epics
+            /#{::Gitlab::Regex.epic}
             (?<path>
-              (\/[a-z0-9_=-]+)*\/*
+              (/[a-z0-9_=-]+)*/*
             )?
             (?<query>
               \?[a-z0-9_=-]+
@@ -388,21 +394,6 @@ module EE
         ::Group
       end
 
-      # Return the deepest relation level for an epic.
-      # Example 1:
-      # epic1 - parent: nil
-      # epic2 - parent: epic1
-      # epic3 - parent: epic 2
-      # Returns: 3
-      # ------------
-      # Example 2:
-      # epic1 - parent: nil
-      # epic2 - parent: epic1
-      # Returns: 2
-      def deepest_relationship_level
-        ::Gitlab::ObjectHierarchy.new(self.where(parent_id: nil)).max_descendants_depth
-      end
-
       def related_issues(ids: nil, preload: nil)
         items = ::Issue.preload(preload).sorted_by_epic_position
 
@@ -416,7 +407,7 @@ module EE
       end
 
       def ids_for_base_and_descendants_legacy(epic_ids)
-        ::Gitlab::ObjectHierarchy.new(self.id_in(epic_ids)).base_and_descendants.pluck(:id)
+        ::Gitlab::ObjectHierarchy.new(id_in(epic_ids)).base_and_descendants.pluck(:id)
       end
 
       # Compatibility aliases - kept for backward compatibility
@@ -485,7 +476,7 @@ module EE
 
       def in_work_item_parents(work_item_id)
         ids = ::WorkItem.with_work_item_parent_ids(work_item_id).select(:id)
-        self.where(issue_id: ids)
+        where(issue_id: ids)
       end
     end
 
@@ -639,12 +630,6 @@ module EE
     override :elastic_reference
     def elastic_reference
       ::Search::Elastic::References::WorkItem.new(issue_id, es_parent).serialize
-    end
-
-    def issues_readable_by(current_user, preload: nil)
-      related_issues = self.class.related_issues(ids: id, preload: preload)
-
-      Ability.issues_readable_by_user(related_issues, current_user)
     end
 
     def mentionable_params

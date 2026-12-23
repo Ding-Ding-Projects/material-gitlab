@@ -1,7 +1,7 @@
 ---
 stage: Secure
 group: Static Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: 'アプリケーションセキュリティテストの展開'
 ---
 
@@ -9,7 +9,7 @@ title: 'アプリケーションセキュリティテストの展開'
 
 このガイドでは、GitLabのアプリケーションセキュリティテストを組織全体に段階的に実装する方法について説明します。パイロットグループから開始し、カバレッジを徐々にスケールすることで、セキュリティ上のメリットを最大限に高めながら、中断を最小限に抑えることができます。段階的なアプローチにより、チームはすべてのプロジェクトにスケールする前に、アプリケーションセキュリティテストツールとワークフローに慣れることができます。
 
-前提要件: 
+前提条件: 
 
 - GitLab Ultimate
 - GitLab CI/CDパイプラインに関する知識次のGitLabのセルフペースコースは、良い入門編となります:
@@ -126,7 +126,7 @@ title: 'アプリケーションセキュリティテストの展開'
 
 ### パイロットプロジェクトのテストをセットアップする {#set-up-testing-of-pilot-projects}
 
-前提要件: 
+前提条件: 
 
 - アプリケーションセキュリティテストを有効にするプロジェクトのメンテナーロールを持っている必要があります。
 
@@ -293,7 +293,7 @@ GitLabイシューを使用して、脆弱性に必要な修正作業を追跡�
 
 スキャン実行ポリシーを使用して、複数のプロジェクトで一貫したアプリケーションセキュリティテストを実装します。
 
-前提要件: 
+前提条件: 
 
 - アプリケーションセキュリティテストを有効にするグループのオーナーロール、または`manage_security_policy_link`権限を持つカスタムロールを持っている必要があります。
 

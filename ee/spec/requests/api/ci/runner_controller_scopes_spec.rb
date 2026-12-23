@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe API::Ci::RunnerControllerScopes, :aggregate_failures, feature_category: :continuous_integration do
+RSpec.describe API::Ci::RunnerControllerScopes, :aggregate_failures, feature_category: :runner_core do
   let_it_be(:admin) { create(:admin) }
   let_it_be(:non_admin_user) { create(:user) }
   let_it_be_with_refind(:controller) { create(:ci_runner_controller) }

@@ -1,48 +1,31 @@
 import Vue from 'vue';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
 import { GlFormFields, GlLoadingIcon } from '@gitlab/ui';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import BadgeForm from '~/badges/components/badge_form.vue';
 import Badge from '~/badges/components/badge.vue';
-import createState from '~/badges/store/state';
-import mutations from '~/badges/store/mutations';
-import actions from '~/badges/store/actions';
+import { useBadgeSettings } from '~/badges/store';
 import { createAlert } from '~/alert';
 
 jest.mock('~/alert');
 
-Vue.use(Vuex);
+Vue.use(PiniaVuePlugin);
 
 describe('BadgeForm', () => {
   let wrapper;
+  let pinia;
+  let store;
 
   const defaultPropsData = {
     isEditing: false,
   };
 
-  const defaultMockedActions = {
-    renderBadge: jest.fn(),
-    saveBadge: jest.fn().mockResolvedValue({}),
-    addBadge: jest.fn().mockResolvedValue({}),
-  };
-
-  const createComponent = ({ propsData = {}, mockedActions = {}, state = {} } = {}) => {
-    const store = new Vuex.Store({
-      state: {
-        ...createState(),
-        ...state,
-      },
-      mutations,
-      actions: {
-        ...actions,
-        ...defaultMockedActions,
-        ...mockedActions,
-      },
-    });
+  const createComponent = ({ propsData = {}, state = {} } = {}) => {
+    store.$patch(state);
 
     wrapper = mountExtended(BadgeForm, {
-      store,
+      global: { plugins: [pinia] },
       attachTo: document.body,
       propsData: {
         ...defaultPropsData,
@@ -50,6 +33,16 @@ describe('BadgeForm', () => {
       },
     });
   };
+
+  beforeEach(() => {
+    // The form fields are bound to the store state through `updateBadgeInForm`,
+    // so it keeps its real implementation while the actions that hit the API are mocked.
+    pinia = createTestingPinia({ stubActions: false });
+    store = useBadgeSettings();
+    jest.spyOn(store, 'renderBadge').mockResolvedValue();
+    jest.spyOn(store, 'saveBadge').mockResolvedValue({});
+    jest.spyOn(store, 'addBadge').mockResolvedValue({});
+  });
 
   const findNameField = () => wrapper.findByLabelText('Name');
   const findLinkField = () => wrapper.findByLabelText('Link', { exact: false });
@@ -135,7 +128,7 @@ describe('BadgeForm', () => {
     });
 
     it('calls `renderBadge` action', () => {
-      expect(defaultMockedActions.renderBadge).toHaveBeenCalled();
+      expect(store.renderBadge).toHaveBeenCalled();
     });
   });
 
@@ -146,7 +139,7 @@ describe('BadgeForm', () => {
     });
 
     it('calls `renderBadge` action', () => {
-      expect(defaultMockedActions.renderBadge).toHaveBeenCalled();
+      expect(store.renderBadge).toHaveBeenCalled();
     });
   });
 
@@ -164,14 +157,13 @@ describe('BadgeForm', () => {
         await fillFieldsWithValidValues();
         await submitForm();
 
-        expect(defaultMockedActions.addBadge).toHaveBeenCalled();
+        expect(store.addBadge).toHaveBeenCalled();
       });
 
       describe('when `addBadge` action promise is rejected', () => {
-        const mockedActions = { addBadge: jest.fn().mockRejectedValue() };
-
         beforeEach(async () => {
-          createComponent({ mockedActions });
+          createComponent();
+          store.addBadge.mockRejectedValue();
           await fillFieldsWithValidValues();
           await submitForm();
         });
@@ -203,14 +195,13 @@ describe('BadgeForm', () => {
         // This is because form is in a modal so we use the modal buttons to submit the form
         submitFormWithEmit();
 
-        expect(defaultMockedActions.saveBadge).toHaveBeenCalled();
+        expect(store.saveBadge).toHaveBeenCalled();
       });
 
       describe('when `saveBadge` action promise is rejected', () => {
-        const mockedActions = { saveBadge: jest.fn().mockRejectedValue() };
-
         beforeEach(async () => {
-          createComponent({ propsData, mockedActions });
+          createComponent({ propsData });
+          store.saveBadge.mockRejectedValue();
           await fillFieldsWithValidValues();
           // Submit form like this because submit button is not rendered when editing
           // This is because form is in a modal so we use the modal buttons to submit the form

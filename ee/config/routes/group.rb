@@ -22,12 +22,22 @@ constraints(::Namespaces::GroupUrlConstraint.new) do
       resource :analytics, only: [:show, :update]
       resource :gitlab_duo, only: [:show], controller: 'gitlab_duo'
       resource :orbit, only: [:show], controller: 'orbit'
-      resource :secure, only: [:show, :update], controller: 'secure'
+      resource :slack, only: [] do
+        get :duo_group, action: :duo_workspaces
+        put :duo_group
+      end
+      resource :secure, only: [:show, :update], controller: 'secure' do
+        patch :ai_governance
+      end
       namespace :gitlab_duo do
         resources :seat_utilization, only: [:index]
         resources :configuration, only: [:index]
         resources :model_selection, only: [:index]
-        resources :governance, only: [:index]
+        resources :model_governance, only: [:index]
+        get 'governance', as: nil, to: redirect { |params, request|
+          path = "groups/#{params[:group_id]}/-/automate/governance"
+          request.query_string.present? ? "#{path}?#{request.query_string}" : path
+        }
       end
 
       resources :gitlab_credits_dashboard, only: [:index]
@@ -35,6 +45,8 @@ constraints(::Namespaces::GroupUrlConstraint.new) do
         resources :users, only: [:show], controller: 'gitlab_credits_dashboard/users', param: :username,
           as: :gitlab_credits_dashboard_users, format: false,
           constraints: { username: Gitlab::PathRegex.root_namespace_route_regex }
+        resources :credit_caps, only: [:index], controller: 'gitlab_credits_dashboard/credit_caps',
+          as: :gitlab_credits_dashboard_credit_caps
       end
 
       get '/gitlab_duo_usage', to: redirect('groups/%{group_id}/-/settings/gitlab_duo/seat_utilization')
@@ -168,7 +180,7 @@ constraints(::Namespaces::GroupUrlConstraint.new) do
       member do
         get '/descriptions/:version_id/diff', action: :description_diff, as: :description_diff
         delete '/descriptions/:version_id', action: :delete_description_version, as: :delete_description_version
-        get :discussions, format: :json
+        get :discussions
         get :realtime_changes
         post :toggle_subscription
       end
@@ -213,6 +225,7 @@ constraints(::Namespaces::GroupUrlConstraint.new) do
       resources :agent_artifacts, only: [], constraints: { id: /\d+/ } do
         member do
           get :download
+          get :download_session
         end
       end
       resources :compliance_frameworks do
@@ -246,26 +259,20 @@ constraints(::Namespaces::GroupUrlConstraint.new) do
         end
       end
 
-      resources :policy_store, only: [:index]
+      resources :policy_store, only: [:index, :new, :show, :edit], constraints: { id: /\d+/ }
 
       resource :dependency_firewall, only: [:show], controller: :dependency_firewall
 
       resources :merge_commit_reports, only: [:index], constraints: { format: :csv }
       resources :compliance_project_framework_reports, only: [:index], constraints: { format: :csv }
-      resources :compliance_violation_reports, only: [:index], constraints: { format: :csv }
       resources :compliance_standards_adherence_reports, only: [:index], constraints: { format: :csv }
       resources :compliance_framework_reports, only: [:index], constraints: { format: :csv }
     end
 
-    namespace :add_ons do
-      resource :discover_duo_pro, only: [:show], controller: :discover_duo_pro
-      resource :discover_duo_enterprise, only: [:show], controller: :discover_duo_enterprise
-    end
-
     resources :dependencies, only: [:index] do
       collection do
-        get :licenses, format: :json
-        get :locations, format: :json
+        get :licenses
+        get :locations
       end
     end
 
@@ -274,12 +281,10 @@ constraints(::Namespaces::GroupUrlConstraint.new) do
     resources :protected_branches, only: [:create, :update, :destroy]
 
     resource :saml_providers, path: 'saml', only: [:show, :create, :update] do
-      unless @organization_scoped_routes
-        callback_methods = Rails.env.test? ? [:get, :post] : [:post]
-        match :callback, to: 'omniauth_callbacks#group_saml', via: callback_methods
-        get :sso, to: 'sso#saml'
-        post :sso, to: 'sso#saml'
-      end
+      callback_methods = Rails.env.test? ? [:get, :post] : [:post]
+      match :callback, to: 'omniauth_callbacks#group_saml', via: callback_methods
+      get :sso, to: 'sso#saml'
+      post :sso, to: 'sso#saml'
 
       delete :unlink, to: 'sso#unlink'
       put :update_microsoft_application
@@ -305,7 +310,18 @@ constraints(::Namespaces::GroupUrlConstraint.new) do
     end
 
     scope :automate do
+      # Must stay above the catch-all, which would otherwise route governance to duo_agents_platform#show.
+      get 'governance', to: 'automate/governance#index', as: :automate_governance, format: false
+      get 'integrations', to: 'automate/integrations#index', as: :automate_integrations, format: false
+      get 'integrations/anthropic-compliance', to: 'automate/integrations#anthropic_compliance',
+        as: :automate_integrations_anthropic_compliance, format: false
+      get 'integrations/claude', to: 'automate/integrations#claude', as: :automate_integrations_claude, format: false
+      get 'integrations/claude/setup', to: 'automate/integrations#claude_setup',
+        as: :automate_integrations_claude_setup, format: false
+      get 'integrations/claude/edit', to: 'automate/integrations#claude_edit',
+        as: :automate_integrations_claude_edit, format: false
       get '/(*vueroute)' => 'duo_agents_platform#show', as: :automate, format: false
+      get 'agent-sessions/:id', to: 'duo_agents_platform#show', as: :automate_agent_session, format: false
       get 'agents', to: 'duo_agents_platform#show', as: :automate_agents, format: false
       get 'agents/:id', to: 'duo_agents_platform#show', as: :automate_agent, format: false
       get 'flows', to: 'duo_agents_platform#show', as: :automate_flows, format: false

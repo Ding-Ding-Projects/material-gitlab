@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe DependencyProxy::ImageTtlGroupPolicyWorker, type: :worker, feature_category: :virtual_registry do
+RSpec.describe DependencyProxy::ImageTtlGroupPolicyWorker, feature_category: :virtual_registry do
   let(:worker) { described_class.new }
 
   it_behaves_like 'worker with data consistency', described_class, data_consistency: :sticky
@@ -15,7 +15,7 @@ RSpec.describe DependencyProxy::ImageTtlGroupPolicyWorker, type: :worker, featur
     let_it_be(:policy) { create(:image_ttl_group_policy) }
     let_it_be(:group) { policy.group }
 
-    subject { worker.perform }
+    subject(:perform) { worker.perform }
 
     context 'when there are images to expire' do
       let_it_be_with_reload(:old_blob) { create(:dependency_proxy_blob, group: group, read_at: 1.year.ago) }
@@ -24,7 +24,7 @@ RSpec.describe DependencyProxy::ImageTtlGroupPolicyWorker, type: :worker, featur
       let_it_be_with_reload(:new_manifest) { create(:dependency_proxy_manifest, group: group) }
 
       it 'updates the old images to pending_destruction' do
-        expect { subject }
+        expect { perform }
           .to change { old_blob.reload.status }.from('default').to('pending_destruction')
           .and change { old_manifest.reload.status }.from('default').to('pending_destruction')
           .and not_change { new_blob.reload.status }
@@ -49,7 +49,7 @@ RSpec.describe DependencyProxy::ImageTtlGroupPolicyWorker, type: :worker, featur
         expect(worker).to receive(:log_extra_metadata_on_done).with(:error_dependency_proxy_blob_count, 1)
         expect(worker).to receive(:log_extra_metadata_on_done).with(:error_dependency_proxy_manifest_count, 1)
 
-        subject
+        perform
       end
     end
   end

@@ -18,7 +18,7 @@ module EE
 
           override :http_integration_params
           def http_integration_params(project, args)
-            base_args = super(project, args)
+            base_args = super
 
             return base_args unless ::Gitlab::AlertManagement.custom_mapping_available?(project)
 

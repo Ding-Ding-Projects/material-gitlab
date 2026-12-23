@@ -4,15 +4,15 @@ module Search
   module Zoekt
     class Node < ApplicationRecord
       self.table_name = 'zoekt_nodes'
-      include EachBatch
       include FromUnion
 
       DEFAULT_CONCURRENCY_LIMIT = 20
       MAX_CONCURRENCY_LIMIT = 200
-      ONLINE_DURATION_THRESHOLD = 30.seconds
+      ONLINE_DURATION_THRESHOLD = 1.minute
       WATERMARK_LIMIT_LOW = 0.6
       WATERMARK_LIMIT_HIGH = Rails.env.development? ? 0.98 : 0.75
       WATERMARK_LIMIT_CRITICAL = Rails.env.development? ? 0.99 : 0.85
+      WATERMARK_LIMIT_DELETE_FIRST = Rails.env.development? ? 0.995 : 0.90
       TASK_PULL_FREQUENCY_DEFAULT = '5s'
       TASK_PULL_FREQUENCY_INCREASED = '500ms'
       DEBOUNCE_DELAY = 5.seconds
@@ -65,10 +65,18 @@ module Search
       }
       scope :online, -> { where(last_seen_at: ONLINE_DURATION_THRESHOLD.ago..) }
       scope :offline, -> { where(last_seen_at: ...ONLINE_DURATION_THRESHOLD.ago) }
-      scope :searchable_for_project, ->(project) do
-        searchable.joins(:zoekt_repositories)
+      scope :searchable_for_project, ->(project, root_namespace_id: nil) do
+        nodes = searchable.joins(:zoekt_repositories)
                   .merge(Repository.searchable)
                   .where(zoekt_repositories: { project: project })
+
+        if root_namespace_id
+          nodes.where(zoekt_indices: { namespace_id: root_namespace_id })
+            .where.not(zoekt_indices: { zoekt_enabled_namespace_id: nil })
+            .order(Arel::Nodes::Case.new(Index.arel_table[:state]).when(Index.states[:ready]).then(0).else(1))
+        else
+          nodes
+        end
       end
       scope :with_pending_indices, -> do
         where_exists(::Search::Zoekt::Index.pending.where('zoekt_indices.zoekt_node_id = zoekt_nodes.id'))
@@ -96,6 +104,14 @@ module Search
       end
       scope :with_service, ->(service) { where("? = ANY(services)", SERVICES.fetch(service)) }
       scope :for_search, -> { with_service(:zoekt) }
+      scope :with_watermark_exceeded_high, -> do
+        where('total_bytes > 0 AND used_bytes >= total_bytes * ?', WATERMARK_LIMIT_HIGH)
+      end
+      # A node with room can take namespaces even if it holds another index of a retiring replica.
+      scope :without_overfull_nodes_being_moved_off, -> do
+        overfull_node_ids = unscoped.with_watermark_exceeded_high.select(:id)
+        where.not(id: Index.with_retiring_replica.where(zoekt_node_id: overfull_node_ids).select(:zoekt_node_id))
+      end
 
       scope :available_for_search_indexing, -> do
         for_search.online.order_by_unclaimed_space_desc
@@ -214,12 +230,12 @@ module Search
       end
       private_class_method :all_at_least_version_uncached?
 
-      # @return [Array<Zoekt::Node>] nodes where at least one repository is indexable
+      # @return [Array<Zoekt::Node>] nodes where at least one repository is ready
       # and has a schema_version less than the node's schema_version.
       def self.needs_reindex(limit = nil)
         nodes = []
         online.each do |node|
-          nodes << node if node.zoekt_repositories.indexable.schema_version_less_than(node.schema_version).exists?
+          nodes << node if node.zoekt_repositories.ready.schema_version_less_than(node.schema_version).exists?
           return nodes if limit.present? && nodes.count >= limit
         end
         nodes
@@ -272,6 +288,10 @@ module Search
 
       def watermark_exceeded_critical?
         storage_percent_used >= WATERMARK_LIMIT_CRITICAL
+      end
+
+      def delete_first_on_eviction?
+        storage_percent_used >= WATERMARK_LIMIT_DELETE_FIRST
       end
 
       def watermark_exceeded_high?

@@ -33,7 +33,7 @@ RSpec.describe 'Namespaces (JavaScript fixtures)', feature_category: :groups_and
 
   let_it_be(:user, freeze: false) { project_boilerplate.owner }
 
-  describe 'Storage', feature_category: :consumables_cost_management do
+  describe 'Storage', feature_category: :usage_visibility do
     describe GraphQL::Query, type: :request do
       include GraphqlHelpers
       base_input_path = 'usage_quotas/storage/namespace/queries/'

@@ -116,30 +116,70 @@ describe('GroupSelector', () => {
   });
 
   describe('group search', () => {
-    it('fetches groups when dropdown is shown', async () => {
-      createComponent();
-      await triggerDropdown();
+    describe('when the dropdown is shown', () => {
+      beforeEach(async () => {
+        createComponent();
+        await triggerDropdown();
+      });
 
-      expect(searchGroupsSuccessHandler).toHaveBeenCalledWith({
-        search: '',
-        parentPath: null,
-        topLevelOnly: true,
+      it('fetches top-level groups only', () => {
+        expect(searchGroupsSuccessHandler).toHaveBeenCalledWith({
+          search: '',
+          parentPath: null,
+          topLevelOnly: true,
+        });
       });
     });
 
-    it('displays no results text when no groups are found', async () => {
-      const emptyHandler = jest.fn().mockResolvedValue({
-        data: {
-          groups: {
-            nodes: [],
-          },
-        },
+    describe('when the duoAdminAccessRulesSubgroups feature flag is enabled', () => {
+      beforeEach(async () => {
+        createComponent({ provide: { glFeatures: { duoAdminAccessRulesSubgroups: true } } });
+        await triggerDropdown();
       });
 
-      createComponent({ searchGroupsHandler: emptyHandler });
-      await triggerDropdown();
+      it('fetches groups at every level', () => {
+        expect(searchGroupsSuccessHandler).toHaveBeenCalledWith({
+          search: '',
+          parentPath: null,
+          topLevelOnly: null,
+        });
+      });
+    });
 
-      expect(findListbox().props('noResultsText')).toBe('No groups found');
+    describe('when a group is selected', () => {
+      beforeEach(async () => {
+        createComponent();
+        await triggerDropdown();
+        await waitForPromises();
+
+        findListbox().vm.$emit('select', mockGroup1.id);
+        await nextTick();
+      });
+
+      it('shows the group name with its full path as the toggle text', () => {
+        expect(findListbox().props('toggleText')).toBe('Group A (group-a)');
+      });
+    });
+
+    describe('when no groups are found', () => {
+      let emptyHandler;
+
+      beforeEach(() => {
+        emptyHandler = jest.fn().mockResolvedValue({
+          data: {
+            groups: {
+              nodes: [],
+            },
+          },
+        });
+        createComponent({ searchGroupsHandler: emptyHandler });
+      });
+
+      it('displays no results text', async () => {
+        await triggerDropdown();
+
+        expect(findListbox().props('noResultsText')).toBe('No groups found');
+      });
     });
   });
 
@@ -273,18 +313,22 @@ describe('GroupSelector', () => {
       await nextTick();
     });
 
-    it('emits groupSelected event with selected group when add button is clicked', async () => {
-      findListbox().vm.$emit('select', mockGroup1.id);
-      await nextTick();
+    describe('when add button is clicked', () => {
+      it('emits groupSelected event with selected group', async () => {
+        findListbox().vm.$emit('select', mockGroup1.id);
+        await nextTick();
 
-      findModal().vm.$emit('primary');
-      await nextTick();
+        findModal().vm.$emit('primary');
+        await nextTick();
 
-      expect(wrapper.emitted('group-selected')).toEqual([[mockGroup1]]);
+        expect(wrapper.emitted('group-selected')).toEqual([[mockGroup1]]);
+      });
     });
 
-    it('disables add button when no group is selected', () => {
-      expect(findModal().props('actionPrimary').attributes.disabled).toBe(true);
+    describe('when no group is selected', () => {
+      it('disables add button', () => {
+        expect(findModal().props('actionPrimary').attributes.disabled).toBe(true);
+      });
     });
   });
 
@@ -299,15 +343,20 @@ describe('GroupSelector', () => {
   });
 
   describe('error handling', () => {
-    it('displays error message when groups query fails', async () => {
-      const errorHandler = jest.fn().mockRejectedValue(new Error('Failed to fetch groups'));
+    describe('when groups query fails', () => {
+      let errorHandler;
 
-      createComponent({ searchGroupsHandler: errorHandler });
+      beforeEach(() => {
+        errorHandler = jest.fn().mockRejectedValue(new Error('Failed to fetch groups'));
+        createComponent({ searchGroupsHandler: errorHandler });
+      });
 
-      await triggerDropdown();
-      await waitForPromises();
+      it('displays error message', async () => {
+        await triggerDropdown();
+        await waitForPromises();
 
-      expect(findListbox().props('noResultsText')).toBe('Failed to load groups');
+        expect(findListbox().props('noResultsText')).toBe('Failed to load groups');
+      });
     });
   });
 

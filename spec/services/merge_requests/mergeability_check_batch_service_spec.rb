@@ -4,21 +4,21 @@ require 'spec_helper'
 
 RSpec.describe MergeRequests::MergeabilityCheckBatchService, feature_category: :code_review_workflow do
   describe '#execute' do
-    subject { described_class.new(merge_requests, user).execute }
+    subject(:execute_service) { described_class.new(merge_requests, user).execute }
 
     let(:merge_requests) { [] }
     let_it_be(:user) { create(:user) }
 
     context 'when merge_requests are not empty' do
-      let_it_be(:merge_request_1) { create(:merge_request) }
-      let_it_be(:merge_request_2) { create(:merge_request) }
+      let_it_be(:merge_request_1) { create(:merge_request, :skip_diff_creation) }
+      let_it_be(:merge_request_2) { create(:merge_request, :skip_diff_creation) }
       let_it_be(:merge_requests) { [merge_request_1, merge_request_2] }
 
       it 'triggers batch mergeability checks' do
         expect(MergeRequests::MergeabilityCheckBatchWorker).to receive(:perform_async)
           .with([merge_request_1.id, merge_request_2.id], user.id)
 
-        subject
+        execute_service
       end
 
       context 'when user is nil' do
@@ -28,7 +28,7 @@ RSpec.describe MergeRequests::MergeabilityCheckBatchService, feature_category: :
           expect(MergeRequests::MergeabilityCheckBatchWorker).to receive(:perform_async)
             .with([merge_request_1.id, merge_request_2.id], nil)
 
-          subject
+          execute_service
         end
       end
     end
@@ -39,7 +39,7 @@ RSpec.describe MergeRequests::MergeabilityCheckBatchService, feature_category: :
       it 'does not trigger mergeability checks' do
         expect(MergeRequests::MergeabilityCheckBatchWorker).not_to receive(:perform_async)
 
-        subject
+        execute_service
       end
     end
   end

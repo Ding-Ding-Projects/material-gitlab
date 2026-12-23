@@ -24,11 +24,17 @@ RSpec.describe Gitlab::EtagCaching::Router::Rails do
     expect(result.name).to eq 'issue_title'
   end
 
-  it 'matches project pipelines endpoint' do
-    result = match_route('/my-group/my-project/-/pipelines.json')
+  it 'matches an issue title endpoint whose project path carries an organization prefix' do
+    result = match_route('/o/my-org/my-group/my-project/-/issues/123/realtime_changes')
 
     expect(result).to be_present
-    expect(result.name).to eq 'project_pipelines'
+    expect(result.name).to eq 'issue_title'
+  end
+
+  it 'does not match project pipelines endpoint' do
+    result = match_route('/my-group/my-project/-/pipelines.json')
+
+    expect(result).to be_blank
   end
 
   it 'matches commit pipelines endpoint' do
@@ -130,6 +136,16 @@ RSpec.describe Gitlab::EtagCaching::Router::Rails do
 
     it 'uses request path as cache key' do
       is_expected.to eq '/my-group/my-project/builds/234.json'
+    end
+
+    context 'when the project path carries an organization prefix' do
+      subject do
+        described_class.cache_key(double(path: '/o/my-org/my-group/my-project/builds/234.json'))
+      end
+
+      it 'keeps the prefix, which addresses a different project' do
+        is_expected.to eq '/o/my-org/my-group/my-project/builds/234.json'
+      end
     end
   end
 end

@@ -24,12 +24,11 @@ import {
   SEARCH_DESCRIBED_BY_DEFAULT,
   SEARCH_DESCRIBED_BY_UPDATED,
   SEARCH_RESULTS_LOADING,
-  COMMAND_PALETTE_TIP,
   EVENT_OPEN_GLOBAL_SEARCH,
 } from '~/vue_shared/global_search/constants';
 import modalKeyboardNavigationMixin from '~/vue_shared/mixins/modal_keyboard_navigation_mixin';
 import { darkModeEnabled } from '~/lib/utils/color_utils';
-import ScrollScrim from '~/super_sidebar/components/scroll_scrim.vue';
+import ScrollScrim from '~/vue_shared/components/scroll_scrim/scroll_scrim.vue';
 import { injectRegexSearch } from '~/search/store/utils';
 import {
   EVENT_PRESS_ENTER_TO_ADVANCED_SEARCH,
@@ -85,8 +84,6 @@ export default {
     SEARCH_OR_COMMAND_MODE_PLACEHOLDER: s__('GlobalSearch|Type to search…'),
     SEARCH_RESULTS_LOADING,
     MIN_SEARCH_TERM,
-    COMMAND_PALETTE_TIP,
-    COMMON_HANDLES,
   },
   components: {
     GlSearchBoxByType,
@@ -175,7 +172,7 @@ export default {
   mounted() {
     document.addEventListener(EVENT_OPEN_GLOBAL_SEARCH, this.showModal);
   },
-  beforeDestroy() {
+  beforeUnmount() {
     document.removeEventListener(EVENT_OPEN_GLOBAL_SEARCH, this.showModal);
   },
   methods: {
@@ -371,7 +368,7 @@ export default {
       visitUrl(injectRegexSearch(this.searchQuery));
     },
     runFirstCommand() {
-      this.getFocusableOptions()[0]?.firstChild?.click();
+      this.getFocusableOptions()[0]?.firstElementChild?.click();
     },
     onSearchModalShown() {
       this.$emit('shown');
@@ -403,7 +400,7 @@ export default {
     },
     highlightFirstCommand() {
       if (this.isCommandMode) {
-        const activeCommand = this.getFocusableOptions()[0]?.firstChild;
+        const activeCommand = this.getFocusableOptions()[0]?.firstElementChild;
         activeCommand?.classList.toggle(
           this.commandHighlightClass,
           Boolean(!this.nextFocusedItemIndex),

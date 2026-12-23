@@ -100,8 +100,60 @@ RSpec.describe Gitlab::PrinciplesDistiller::Sync::DuoInstructions do
       expect(regenerated).not_to include('oldsum11')
     end
 
-    it 'preserves the hand-authored name and fileFilters' do
-      expect(regenerated).to include("  - name: Documentation\n    fileFilters:\n      - \"doc/**/*.md\"")
+    it 'prefixes the existing name and preserves the fileFilters' do
+      expect(regenerated).to include(
+        "  - name: \"AI Distilled Principles: Documentation\"\n    fileFilters:\n      - \"doc/**/*.md\""
+      )
+    end
+
+    it 'parses the generated name exactly and leaves the handwritten groups unchanged', :aggregate_failures do
+      groups = YAML.safe_load(regenerated).fetch('instructions')
+      original = YAML.safe_load(fixture).fetch('instructions')
+
+      expect(groups.map { |g| g['name'] })
+        .to eq(['Hand authored', 'AI Distilled Principles: Documentation', 'Trailing group'])
+      expect(groups.values_at(0, 2)).to eq(original.values_at(0, 2))
+      expect(groups[1]['fileFilters']).to eq(['doc/**/*.md'])
+    end
+
+    context 'when the existing name has YAML-significant characters' do
+      let(:yaml) { fixture.sub('- name: Documentation', '- name: "API: Docs & \\"Guides\\" #1"') }
+
+      it 'keeps the punctuation and parses back to the prefixed name' do
+        names = YAML.safe_load(regenerated).fetch('instructions').map { |g| g['name'] }
+
+        expect(names).to include('AI Distilled Principles: API: Docs & "Guides" #1')
+      end
+    end
+
+    context 'when the existing name is already prefixed' do
+      let(:yaml) { fixture.sub('- name: Documentation', '- name: "AI Distilled Principles: Documentation"') }
+
+      it 'does not prefix it twice' do
+        expect(regenerated.scan('AI Distilled Principles:').size).to eq(1)
+      end
+    end
+
+    context 'when the region has no existing name block (seeding)' do
+      let(:yaml) do
+        fixture.sub(/^  - name: Documentation.*?(?=^  # <<< end)/m, '')
+      end
+
+      it 'creates the prefixed name from the manifest-derived name' do
+        names = YAML.safe_load(regenerated).fetch('instructions').map { |g| g['name'] }
+
+        expect(names).to include('AI Distilled Principles: Documentation')
+      end
+
+      context 'when the manifest-derived name is missing' do
+        let(:regenerate_fences) do
+          fences.transform_values { |data| data.merge(name: nil) }
+        end
+
+        it 'raises an error that tells the author to set `group:`' do
+          expect { regenerated }.to raise_error(ArgumentError, /set `group:` in the manifest entry/)
+        end
+      end
     end
 
     it 'replaces the body with the distilled checklist sections' do
@@ -204,7 +256,21 @@ RSpec.describe Gitlab::PrinciplesDistiller::Sync::DuoInstructions do
       end
     end
 
+    context 'when the recorded directives match but the name lacks the prefix' do
+      let(:check_fences) do
+        fences.transform_values do |data|
+          data.merge(distilled_at_sha: 'oldsha111', source_checksum: 'oldsum11')
+        end
+      end
+
+      it 'flags the principle as stale' do
+        expect(checked.stale).to eq(['documentation'])
+        expect(checked.failing).to eq(['documentation'])
+      end
+    end
+
     context 'when the recorded directives match' do
+      let(:yaml) { fixture.sub('- name: Documentation', '- name: "AI Distilled Principles: Documentation"') }
       let(:check_fences) do
         fences.transform_values do |data|
           data.merge(distilled_at_sha: 'oldsha111', source_checksum: 'oldsum11')

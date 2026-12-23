@@ -97,22 +97,28 @@ RSpec.describe Tooling::Danger::ModelValidations, feature_category: :tooling do
         ee/app/models/ee/user.rb
         ee/app/models/sca/license_policy.rb
         app/models/concerns/presentable.rb
+        domains/cd/app/models/foo.rb
+        domains/cd/ee/app/models/ee/foo.rb
+        domains/cd/app/models/concerns/bar.rb
       ]
     end
 
     before do
-      added_files = %w[app/models/user_preferences.rb app/models/concerns/presentable.rb]
+      added_files = %w[
+        app/models/user_preferences.rb app/models/concerns/presentable.rb domains/cd/app/models/concerns/bar.rb
+      ]
       modified_files = %w[
         app/models/user.rb
         app/models/users/user_follow_user.rb
         ee/app/models/ee/user.rb
         ee/app/models/sca/license_policy.rb
+        domains/cd/app/models/foo.rb
+        domains/cd/ee/app/models/ee/foo.rb
         config/metrics/count_7d/new_metric.yml
         app/assets/index.js
       ]
 
-      allow(model_validations.helper).to receive(:added_files).and_return(added_files)
-      allow(model_validations.helper).to receive(:modified_files).and_return(modified_files)
+      allow(model_validations.helper).to receive_messages(added_files: added_files, modified_files: modified_files)
     end
 
     it 'returns added and modified files' do

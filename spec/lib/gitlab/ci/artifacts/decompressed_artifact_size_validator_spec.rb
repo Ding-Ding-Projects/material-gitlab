@@ -10,7 +10,9 @@ RSpec.describe Gitlab::Ci::Artifacts::DecompressedArtifactSizeValidator, feature
   let(:file_format) { :gzip }
   let(:max_bytes) { 20 }
   let(:gzip_valid?) { true }
-  let(:validator) { instance_double(::Gitlab::Ci::DecompressedGzipSizeValidator, valid?: gzip_valid?) }
+  let(:validator) do
+    instance_double(::Gitlab::Ci::DecompressedGzipSizeValidator, valid?: gzip_valid?, decompressed_size: 12)
+  end
 
   before_all do
     Zlib::GzipWriter.open(file_path) do |gz|
@@ -28,13 +30,17 @@ RSpec.describe Gitlab::Ci::Artifacts::DecompressedArtifactSizeValidator, feature
       .and_return(validator)
   end
 
-  subject { described_class.new(file: file, file_format: file_format, max_bytes: max_bytes) }
+  subject(:validator_instance) { described_class.new(file: file, file_format: file_format, max_bytes: max_bytes) }
 
   shared_examples 'when file does not exceed allowed compressed size' do
     let(:gzip_valid?) { true }
 
     it 'passes validation' do
-      expect { subject.validate! }.not_to raise_error
+      expect { validator_instance.validate! }.not_to raise_error
+    end
+
+    it 'returns the decompressed size' do
+      expect(validator_instance.validate!).to eq(12)
     end
   end
 
@@ -42,7 +48,7 @@ RSpec.describe Gitlab::Ci::Artifacts::DecompressedArtifactSizeValidator, feature
     let(:gzip_valid?) { false }
 
     it 'raises an exception' do
-      expect { subject.validate! }
+      expect { validator_instance.validate! }
         .to raise_error(Gitlab::Ci::Artifacts::DecompressedArtifactSizeValidator::FileDecompressionError)
     end
   end
@@ -57,14 +63,14 @@ RSpec.describe Gitlab::Ci::Artifacts::DecompressedArtifactSizeValidator, feature
     let(:file) { nil }
 
     it 'passes validation' do
-      expect { subject.validate! }.not_to raise_error
+      expect { validator_instance.validate! }.not_to raise_error
     end
   end
 
   context 'when local_archive_path is provided' do
     let(:file) { instance_double(JobArtifactUploader, path: 'some/remote/path') }
 
-    subject do
+    subject(:validator_instance) do
       described_class.new(
         file: file, file_format: file_format, max_bytes: max_bytes, local_archive_path: file_path
       )
@@ -76,7 +82,7 @@ RSpec.describe Gitlab::Ci::Artifacts::DecompressedArtifactSizeValidator, feature
         .with(archive_path: file_path, max_bytes: max_bytes)
         .and_return(validator)
 
-      subject.validate!
+      validator_instance.validate!
     end
 
     it_behaves_like 'when file does not exceed allowed compressed size'
@@ -88,7 +94,7 @@ RSpec.describe Gitlab::Ci::Artifacts::DecompressedArtifactSizeValidator, feature
     let_it_be(:file_format) { 'rar' }
 
     it 'passes validation' do
-      expect { subject.validate! }.not_to raise_error
+      expect { validator_instance.validate! }.not_to raise_error
     end
   end
 end

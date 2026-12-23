@@ -39,6 +39,11 @@ export default {
       'definitionPathPrefix',
       'data',
     ]),
+    popoverKey() {
+      // A new popover for each token, so it's positioned next to that token.
+      const { lineIndex, charIndex } = this.currentDefinitionPosition || {};
+      return `${this.currentBlobPath}:${lineIndex}:${charIndex}`;
+    },
   },
   mounted() {
     if (this.codeNavigationPath && this.blobPath && this.pathPrefix) {
@@ -52,13 +57,13 @@ export default {
 
     this.body = document.body;
 
-    eventHub.$on('showBlobInteractionZones', this.showCodeNavigation);
+    eventHub.$on('show-blob-interaction-zones', this.showCodeNavigation);
 
     this.addGlobalEventListeners();
     this.fetchData();
   },
-  beforeDestroy() {
-    eventHub.$off('showBlobInteractionZones', this.showCodeNavigation);
+  beforeUnmount() {
+    eventHub.$off('show-blob-interaction-zones', this.showCodeNavigation);
     this.removeGlobalEventListeners();
   },
   methods: {
@@ -91,6 +96,7 @@ export default {
 <template>
   <popover
     v-if="currentDefinition"
+    :key="popoverKey"
     :position="currentDefinitionPosition"
     :data="currentDefinition"
     :definition-path-prefix="definitionPathPrefix"

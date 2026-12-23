@@ -34,10 +34,6 @@ class EpicPolicy < BasePolicy
 
   condition(:locked, scope: :subject, score: 0) { @subject.work_item.discussion_locked? }
 
-  condition(:user_allowed_to_measure_comment_temperature) do
-    can?(:measure_comment_temperature, @subject.work_item)
-  end
-
   rule { can?(:read_epic) }.policy do
     enable :read_epic_iid
     enable :read_note
@@ -61,7 +57,7 @@ class EpicPolicy < BasePolicy
     prevent :create_epic
     prevent :update_epic
     prevent :admin_epic
-    prevent :destroy_epic
+    prevent :delete_epic
     prevent :create_note
     prevent :award_emoji
     prevent :read_note
@@ -75,13 +71,14 @@ class EpicPolicy < BasePolicy
 
   # Used to check permissions of subepics (child-parent relation)
   rule { can?(:admin_epic_relation) & subepics_available }.policy do
-    enable :admin_epic_tree_relation
+    enable :update_epic_link
     enable :create_epic_tree_relation
   end
 
   # Used to check permissions of related epic links (related/blocked/blocking relation)
   rule { can?(:admin_epic_relation) & related_epics_available }.policy do
-    enable :admin_epic_link_relation
+    enable :create_related_epic_link
+    enable :delete_related_epic_link
   end
 
   # Special case to not prevent support bot
@@ -100,7 +97,7 @@ class EpicPolicy < BasePolicy
     enable :create_todo
   end
 
-  rule { can?(:admin_epic) }.policy do
+  rule { can?(:update_epic) }.policy do
     enable :set_epic_metadata
     enable :set_confidentiality
   end
@@ -112,10 +109,8 @@ class EpicPolicy < BasePolicy
   rule { locked & ~is_group_member }.policy do
     prevent :create_note
     prevent :admin_note
+    prevent :update_note
+    prevent :delete_note
     prevent :award_emoji
-  end
-
-  rule { user_allowed_to_measure_comment_temperature }.policy do
-    enable :measure_comment_temperature
   end
 end

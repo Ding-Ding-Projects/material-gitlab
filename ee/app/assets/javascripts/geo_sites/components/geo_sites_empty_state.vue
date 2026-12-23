@@ -7,9 +7,6 @@ export default {
   name: 'GeoSitesEmptyState',
   i18n: {
     learnMoreButtonText: __('Learn more'),
-    manageSubscriptionButtonText: s__('Geo|Manage your subscription'),
-    premiumBadgeText: __('Premium'),
-    availableOnPremiumOnly: __('Available only on GitLab Premium.'),
   },
   components: {
     GlEmptyState,
@@ -57,7 +54,7 @@ export default {
         return '';
       }
       return this.showLicenseUpgradeCta
-        ? this.$options.i18n.manageSubscriptionButtonText
+        ? s__('Geo|Manage your subscription')
         : this.$options.i18n.learnMoreButtonText;
     },
     secondaryButtonLink() {
@@ -68,7 +65,7 @@ export default {
     },
     displayDescription() {
       if (this.showLicenseUpgradeCta) {
-        return `${this.description} ${this.$options.i18n.availableOnPremiumOnly}`;
+        return `${this.description} ${__('Available only on GitLab Premium.')}`;
       }
       return this.description;
     },
@@ -97,7 +94,7 @@ export default {
           :href="$options.GITLAB_PRICING_URL"
           target="_blank"
         >
-          {{ $options.i18n.premiumBadgeText }}
+          {{ __('Premium') }}
         </gl-badge>
       </h1>
     </template>

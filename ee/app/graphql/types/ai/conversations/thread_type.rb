@@ -3,10 +3,12 @@
 module Types
   module Ai
     module Conversations
-      # rubocop:disable Graphql/AuthorizeTypes -- Threads are user-specific resources
       class ThreadType < Types::BaseObject
         graphql_name 'AiConversationsThread'
         description "Conversation thread of the AI feature"
+
+        authorize :read_duo_conversation
+        authorize_granular_token permissions: :read_duo_conversation, boundary: :user, boundary_type: :user
 
         field :id,
           GraphQL::Types::ID,
@@ -34,7 +36,6 @@ module Types
           null: true,
           description: 'Title of the thread.'
       end
-      # rubocop:enable Graphql/AuthorizeTypes
     end
   end
 end

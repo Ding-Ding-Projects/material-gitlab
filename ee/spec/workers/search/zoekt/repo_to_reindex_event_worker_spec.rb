@@ -57,6 +57,25 @@ RSpec.describe Search::Zoekt::RepoToReindexEventWorker, :zoekt_settings_enabled,
         end
       end
 
+      context 'with repositories that were never indexed and a ready repository' do
+        let_it_be(:test_node) { create(:zoekt_node, schema_version: 2) }
+        let_it_be(:test_index) { create(:zoekt_index, node: test_node) }
+        let(:test_event) { Search::Zoekt::RepoToReindexEvent.new(data: { zoekt_node_id: test_node.id }) }
+
+        let_it_be(:ready_repository) { create(:zoekt_repository, :ready, zoekt_index: test_index, schema_version: 1) }
+
+        before do
+          create(:zoekt_repository, zoekt_index: test_index)
+          create(:zoekt_repository, :initializing, zoekt_index: test_index)
+        end
+
+        it 'creates force_index_repo tasks only for ready repositories' do
+          expect do
+            consume_event(subscriber: described_class, event: test_event)
+          end.to change { Search::Zoekt::Task.force_index_repo.pluck(:zoekt_repository_id) }.to([ready_repository.id])
+        end
+      end
+
       context 'with more repositories than batch size needing reindexing' do
         let_it_be(:test_node) { create(:zoekt_node, schema_version: 2) }
         let_it_be(:test_index) { create(:zoekt_index, node: test_node) }
@@ -125,6 +144,73 @@ RSpec.describe Search::Zoekt::RepoToReindexEventWorker, :zoekt_settings_enabled,
             expect do
               consume_event(subscriber: described_class, event: test_event)
             end.not_to change { Search::Zoekt::Task.count }
+          end
+        end
+      end
+
+      context 'when the node already has a full queue of pending reindex tasks' do
+        let_it_be(:test_node) { create(:zoekt_node, schema_version: 2) }
+        let_it_be(:test_index) { create(:zoekt_index, node: test_node) }
+        let(:test_event) { Search::Zoekt::RepoToReindexEvent.new(data: { zoekt_node_id: test_node.id }) }
+
+        before do
+          stub_const("#{described_class}::LIMIT", 2)
+          stub_const("#{described_class}::PENDING_REINDEX_TASKS_THRESHOLD", 2)
+          create_list(:zoekt_repository, 3, :ready, zoekt_index: test_index, schema_version: 1)
+          create_list(:zoekt_task, 2, :pending, :force_index_repo, node: test_node)
+        end
+
+        it 'does not queue more reindexing until the node works through it' do
+          expect do
+            consume_event(subscriber: described_class, event: test_event)
+          end.not_to change { Search::Zoekt::Task.force_index_repo.count }
+        end
+
+        it 'logs that reindexing is held' do
+          expect_next_instance_of(described_class) do |worker|
+            expect(worker).to receive(:log_extra_metadata_on_done).with(:reindex_held, true)
+          end
+
+          consume_event(subscriber: described_class, event: test_event)
+        end
+
+        context 'when the node has no repositories to reindex' do
+          before do
+            test_node.zoekt_repositories.update_all(schema_version: 2)
+          end
+
+          it 'does not log that reindexing is held' do
+            expect_next_instance_of(described_class) do |worker|
+              expect(worker).not_to receive(:log_extra_metadata_on_done).with(:reindex_held, anything)
+            end
+
+            consume_event(subscriber: described_class, event: test_event)
+          end
+        end
+
+        context 'when the node has fewer pending reindex tasks than the threshold' do
+          before do
+            Search::Zoekt::Task.where(zoekt_node_id: test_node.id).limit(1).delete_all
+          end
+
+          it 'queues reindexing' do
+            expect do
+              consume_event(subscriber: described_class, event: test_event)
+            end.to change { Search::Zoekt::Task.force_index_repo.count }.by(2)
+          end
+        end
+
+        context 'when the full queue holds other task types' do
+          before do
+            Search::Zoekt::Task.where(zoekt_node_id: test_node.id).delete_all
+            create(:zoekt_task, :pending, node: test_node, task_type: :index_repo)
+            create(:zoekt_task, :pending, node: test_node, task_type: :delete_repo)
+          end
+
+          it 'queues reindexing' do
+            expect do
+              consume_event(subscriber: described_class, event: test_event)
+            end.to change { Search::Zoekt::Task.force_index_repo.count }.by(2)
           end
         end
       end

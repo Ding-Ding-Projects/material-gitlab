@@ -8,7 +8,8 @@
 
 #js-crm-organizations-app{ data: {
   base_path: group_crm_organizations_path(@group),
-  can_admin_crm_organization: can?(current_user, :admin_crm_organization, @group).to_s,
+  can_create_crm_organization: can?(current_user, :create_crm_organization, @group).to_s,
+  can_update_crm_organization: can?(current_user, :update_crm_organization, @group).to_s,
   can_read_crm_contact: can?(current_user, :read_crm_contact, @group).to_s,
   group_contacts_path: group_crm_contacts_path(@group),
   group_full_path: @group.full_path,

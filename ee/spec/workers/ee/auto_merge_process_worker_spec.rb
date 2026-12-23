@@ -86,7 +86,9 @@ RSpec.describe AutoMergeProcessWorker, feature_category: :continuous_delivery do
         it 'executes the auto merge service for limited auto merge MRs' do
           expect(AutoMergeService).to receive(:new).once.and_return(merge_service)
 
-          expect(merge_service).to receive(:process).with(mwcp_merge_request_1)
+          # The worker applies the limit without an order, so either merge request can be selected.
+          expect(merge_service).to receive(:process).once
+            .with(eq(mwcp_merge_request_1).or(eq(mwcp_merge_request_2)))
 
           perform
         end

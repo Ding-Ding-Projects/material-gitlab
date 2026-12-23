@@ -21,15 +21,15 @@ module VirtualRegistries
     end
 
     def unavailable_message
-      raise NotImplementedError, "Subclasses must implement #unavailable_message"
+      raise ::Gitlab::AbstractMethodError, "Subclasses must implement #unavailable_message"
     end
 
     def registry_class
-      raise NotImplementedError, "Subclasses must implement #registry_class"
+      raise ::Gitlab::AbstractMethodError, "Subclasses must implement #registry_class"
     end
 
     def availability_class
-      raise NotImplementedError, "Subclasses must implement #availability_class"
+      raise ::Gitlab::AbstractMethodError, "Subclasses must implement #availability_class"
     end
   end
 end

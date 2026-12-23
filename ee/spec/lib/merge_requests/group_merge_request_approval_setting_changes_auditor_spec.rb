@@ -37,7 +37,7 @@ RSpec.describe MergeRequests::GroupMergeRequestApprovalSettingChangesAuditor, fe
   end
 
   context 'when group_merge_request_approval_setting is updated' do
-    let_it_be(:approval_setting, freeze: false) do
+    let_it_be_with_reload(:approval_setting) do
       create(
         :group_merge_request_approval_setting,
         group: group,
@@ -50,10 +50,10 @@ RSpec.describe MergeRequests::GroupMergeRequestApprovalSettingChangesAuditor, fe
       )
     end
 
-    let_it_be(:auditor) { described_class.new(user, approval_setting, {}) }
+    let(:auditor) { described_class.new(user, approval_setting, {}) }
 
     ::GroupMergeRequestApprovalSetting::AUDIT_LOG_ALLOWLIST.each do |column, desc|
-      it "creates an audit event for #{column}", quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/467630' do
+      it "creates an audit event for #{column}" do
         approval_setting.update_attribute(column, true)
 
         if column == :require_password_to_approve || column == :require_reauthentication_to_approve

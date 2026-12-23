@@ -41,10 +41,9 @@ RSpec.describe RemoteDevelopment::WorkspaceOperations::Create::DesiredConfig::Co
     }
   end
 
-  # SHA256 of max_resources_per_workspace after it is deep-sorted and serialized with Gitlab::Json.dump,
-  # matching ConfigValuesExtractor. Pinned as a literal (rather than recomputed from the same serialization
-  # the extractor uses) so an unintended change to the digest -- e.g. the Ruby 3.4 Hash#to_s change that
-  # motivated this MR -- is caught here instead of silently passing.
+  # SHA256 of the deep-sorted max_resources_per_workspace, serialized with Gitlab::Json.dump like the extractor.
+  # Pinned as a literal, not recomputed, so an unintended digest change (e.g. the Ruby 3.4 Hash#to_s change)
+  # is caught.
   let(:max_resources_per_workspace_sha256) do
     "fe6a43903cfde78dd0d3822e45d279714cfc782f3d14d0499f1ff65c837fee7d"
   end
@@ -83,9 +82,9 @@ RSpec.describe RemoteDevelopment::WorkspaceOperations::Create::DesiredConfig::Co
     # Stub the methods separately since they are custom attribute readers on the model.
     allow(record).to receive_messages(
       gitlab_workspaces_proxy_http_enabled:
-        gitlab_workspaces_proxy_http_enabled.nil? ? true : gitlab_workspaces_proxy_http_enabled,
+        gitlab_workspaces_proxy_http_enabled.nil? || gitlab_workspaces_proxy_http_enabled,
       gitlab_workspaces_proxy_ssh_enabled:
-        gitlab_workspaces_proxy_ssh_enabled.nil? ? true : gitlab_workspaces_proxy_ssh_enabled
+        gitlab_workspaces_proxy_ssh_enabled.nil? || gitlab_workspaces_proxy_ssh_enabled
     )
 
     record

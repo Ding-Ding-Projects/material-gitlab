@@ -249,7 +249,7 @@ RSpec.describe API::Admin::Search::Zoekt, :zoekt_settings_enabled, feature_categ
 
   describe 'GET /admin/zoekt/shards' do
     let(:path) { '/admin/zoekt/shards' }
-    let!(:another_node) do
+    let_it_be(:another_node) do
       create(:zoekt_node, index_base_url: 'http://111.111.111.111/', search_base_url: 'http://111.111.111.112/')
     end
 
@@ -285,25 +285,25 @@ RSpec.describe API::Admin::Search::Zoekt, :zoekt_settings_enabled, feature_categ
   describe 'GET /admin/zoekt/shards/:node_id/indexed_namespaces' do
     let(:path) { "/admin/zoekt/shards/#{node_id}/indexed_namespaces" }
 
-    let!(:enabled_namespace) do
+    let_it_be(:enabled_namespace) do
       enabled_namespace = create(:zoekt_enabled_namespace, namespace: namespace)
       create(:zoekt_index, node: node, zoekt_enabled_namespace: enabled_namespace)
 
       enabled_namespace
     end
 
-    let!(:another_node) do
+    let_it_be(:another_node) do
       create(:zoekt_node, index_base_url: 'http://111.111.111.198/', search_base_url: 'http://111.111.111.199/')
     end
 
-    let!(:enabled_namespace_for_another_node) do
+    let_it_be(:enabled_namespace_for_another_node) do
       enabled_namespace_2 = create(:zoekt_enabled_namespace, namespace: create(:namespace))
       create(:zoekt_index, node: another_node, zoekt_enabled_namespace: enabled_namespace_2)
 
       enabled_namespace_2
     end
 
-    let!(:another_enabled_namespace) do
+    let_it_be(:another_enabled_namespace) do
       enabled_namespace_3 = create(:zoekt_enabled_namespace, namespace: create(:namespace))
       create(:zoekt_index, node: node, zoekt_enabled_namespace: enabled_namespace_3)
 
@@ -341,7 +341,7 @@ RSpec.describe API::Admin::Search::Zoekt, :zoekt_settings_enabled, feature_categ
     end
 
     it 'returns at most MAX_RESULTS most recent rows' do
-      stub_const("#{described_class}::MAX_RESULTS", 1)
+      stub_const("#{described_class.name}::MAX_RESULTS", 1)
 
       get api(path, admin, admin_mode: true)
 
@@ -482,7 +482,7 @@ RSpec.describe API::Admin::Search::Zoekt, :zoekt_settings_enabled, feature_categ
     let(:path) { "/admin/zoekt/shards/#{node_id}/indexed_namespaces/#{namespace_id}" }
     let_it_be(:enabled_namespace) { create(:zoekt_enabled_namespace, namespace: namespace) }
 
-    before do
+    before_all do
       create(:zoekt_index, node: node, zoekt_enabled_namespace: enabled_namespace, namespace_id: namespace.id)
     end
 

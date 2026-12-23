@@ -17,7 +17,9 @@ module Gitlab
           # on completion, so this subscription would be redundant.
           store.subscribe ::MergeRequests::ProcessAutoMergeFromEventWorker,
             to: ::MergeRequests::PipelineCreationCompletedEvent,
-            if: ->(event) { event.data[:pipeline_id].nil? }
+            if: ->(event) {
+              event.data[:pipeline_id].nil? && ::MergeRequests::ProcessAutoMergeFromEventWorker.dispatch?(event)
+            }
           store.subscribe ::MergeRequests::CreateApprovalEventWorker, to: ::MergeRequests::ApprovedEvent
           store.subscribe ::MergeRequests::CreateApprovalNoteWorker, to: ::MergeRequests::ApprovedEvent
           store.subscribe ::MergeRequests::ResolveTodosAfterApprovalWorker, to: ::MergeRequests::ApprovedEvent

@@ -1,7 +1,7 @@
 ---
-stage: Application Security Testing
+stage: Security Factory
 group: Secret Detection
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Pipeline secret detection
 ---
 
@@ -25,7 +25,7 @@ With GitLab Ultimate, pipeline secret detection results are also processed so yo
 - [Automatically respond](../automatic_response.md) to leaks in public repositories.
 - Enforce consistent secret detection rules across projects by using [security policies](../../policies/_index.md).
 
-<i class="fa-youtube-play" aria-hidden="true"></i> For an interactive reading and how-to demo of this pipeline secret detection documentation see:
+<i class="fa-youtube-play" aria-hidden="true"></i> For an interactive reading and how-to demo of this pipeline secret detection documentation, see:
 
 - [How to enable secret detection in GitLab Application Security Part 1/2](https://youtu.be/dbMxeO6nJCE?feature=shared)
 - [How to enable secret detection in GitLab Application Security Part 2/2](https://youtu.be/VL-_hdiTazo?feature=shared)
@@ -56,7 +56,7 @@ Prerequisites:
 - You have a Linux-based runner with the [`docker`](https://docs.gitlab.com/runner/executors/docker/) or
   [`kubernetes`](https://docs.gitlab.com/runner/install/kubernetes/) executor.
   If you use hosted runners for GitLab.com, this is enabled by default.
-  - Windows Runners are not supported.
+  - Windows runners are not supported.
   - CPU architectures other than amd64 are not supported.
 - You have a `.gitlab-ci.yml` file that includes the `test` stage.
 
@@ -76,12 +76,32 @@ This method requires you to manually edit an existing `.gitlab-ci.yml` file.
 
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **Build** > **Pipeline editor**.
-1. Copy and paste the following to the bottom of the `.gitlab-ci.yml` file:
+1. At the bottom of the `.gitlab-ci.yml` file, add either the pipeline secret detection CI/CD template
+   or CI/CD component.
+
+   To use the template, add the following lines:
 
    ```yaml
    include:
      - template: Jobs/Secret-Detection.gitlab-ci.yml
    ```
+
+   To use the [secret detection CI/CD component](https://gitlab.com/explore/catalog/components/secret-detection),
+   add the following lines, where `<version>` is a [released version](https://gitlab.com/components/secret-detection/-/releases)
+   of the component:
+
+   ```yaml
+   include:
+     - component: $CI_SERVER_FQDN/components/secret-detection/secret-detection@<version>
+   ```
+
+   If you use the component:
+
+   - The component's job runs in the `test` stage. To use a different stage, set
+     the `stage` input.
+   - For the full list of inputs, see the component's page in the CI/CD Catalog.
+   - Before you use the component on GitLab Self-Managed, review the
+     [limitations](../../../../ci/components/_index.md#use-a-gitlabcom-component-on-gitlab-self-managed).
 
 1. Select the **Validate** tab, then select **Validate pipeline**.
    The message **Simulation completed successfully** indicates the file is valid.
@@ -110,10 +130,17 @@ Pipelines now include a pipeline secret detection job.
 
 ## Coverage
 
+{{< history >}}
+
+- [Changed](https://gitlab.com/gitlab-org/security-products/analyzers/secrets/-/merge_requests/490) to scan the commits in each push to the default branch in secret detection analyzer version `v7.38.1`, released with GitLab 19.3.
+
+{{< /history >}}
+
 Pipeline secret detection is optimized to balance coverage and run time.
-Only the current state of the repository and future commits are scanned for secrets.
-To identify secrets already present in the repository's history, run a historic scan once
-after enabling pipeline secret detection. Scan results are available only after the pipeline is completed.
+On the default branch, pipeline secret detection scans the commits in each push.
+It does not scan commits that were pushed before you enabled pipeline secret detection.
+To identify secrets in those commits, run a historic scan once after enabling pipeline secret detection.
+Scan results are available only after the pipeline is completed.
 
 Exactly what is scanned for secrets depends on the type of pipeline,
 and whether any additional configuration is set.
@@ -126,7 +153,7 @@ By default, when you run a pipeline:
     - If no valid prior commit is available (for example, the first commit pushed to a new repository), the contents of Git working tree is scanned.
   - On a **feature branch**:
     - In analyzer version `v7.35.0` and later, the content of all commits from the merge
-      base to the latest commit (all commits unique to the branch after it diverged) are scanned.
+      base to the latest commit (all commits unique to the branch after it diverged) is scanned.
       This behavior applies to all feature branch pipelines when the merge base is available.
     - GitLab 19.1 and later exposes the merge base SHA through the [predefined CI variable](../../../../ci/variables/predefined_variables.md) `CI_COMMIT_DEFAULT_BRANCH_BASE_SHA`.
     - On GitLab versions earlier than 19.1, or when the merge base is unavailable, the analyzer
@@ -150,6 +177,14 @@ When additional commits are needed beyond this initial clone, the analyzer autom
 
 - For merge requests, the analyzer retrieves only changes committed after the merge base, which minimizes data transfer.
 - If log options are specified, like `--since` or `--max-count`, the analyzer fetches only the required commits.
+- For a commit range, the analyzer fetches the commits made after the base commit of the range. For example:
+  - The commits that a branch adds after it diverges from the default branch.
+  - The commits of a push to the default branch.
+  - A range between two commit SHAs in `SECRET_DETECTION_LOG_OPTIONS`.
+
+  In analyzer version `v7.41.0` and later, a merge commit in the range can bring in commits that are older than
+  the base commit. To include them, the analyzer fetches up to 1023 older commits from the project repository.
+  In analyzer version `v7.41.1` and later, the analyzer stops fetching older commits after 1 minute.
 - During a historic scan, the analyzer fetches the complete repository history. If the repository was shallowly cloned, the analyzer uses the `--unshallow` option.
 
 If the analyzer cannot fetch the required commits, it falls back to scanning available data:
@@ -157,20 +192,27 @@ If the analyzer cannot fetch the required commits, it falls back to scanning ava
 - After a force push, the analyzer scans only the current state of the repository.
 - If there are network failures, the analyzer scans commits available after the initial clone.
 - If there are timeouts, the analyzer continues the scan with a partial commit history.
+- If a commit range still has missing commits after the analyzer fetches 1023 older commits from the project
+  repository, the analyzer scans only the latest commit. It does the same when it reaches the time limit.
+  If the latest commit is a merge commit, the scan also includes the commits of the merged branch that the analyzer fetched.
+  For a range between two commit SHAs in `SECRET_DETECTION_LOG_OPTIONS`, the analyzer instead
+  [scans only the first-parent history](#warning-gaps-remain-in-commit-range) of the range.
 
-These fallbacks ensure your pipeline completes successfully, even in restricted environments.
+Except where noted in the troubleshooting section, these fallbacks ensure your pipeline completes successfully,
+even in restricted environments.
 
 ### Initial repository clone depth
 
-The runner's [`GIT_DEPTH`](../../../../ci/runners/configure_runners.md#shallow-cloning) controls how many commits are initially cloned. Pipeline secret detection automatically fetches additional commits when needed, so you typically don't need to adjust this setting.
+The runner's [`GIT_DEPTH`](../../../../ci/runners/configure_runners.md#shallow-cloning) controls the depth of the initial clone. Pipeline secret detection automatically fetches additional commits when needed, so you typically don't need to adjust this setting.
 
 If you experience persistent issues with missing commits in restricted network environments, see the troubleshooting for workarounds.
 
 ### Run a historic scan
 
-By default, pipeline secret detection scans only the current state of the Git repository. Any secrets
-contained in the repository's history are not detected. Run a historic scan to check for secrets from
-all commits and branches in the Git repository.
+By default, pipeline secret detection scans the commits in each push to the default branch.
+If no prior commit is available, it scans the Git working tree.
+Run a historic scan to check for secrets from all commits and branches in the Git repository,
+including secrets that are no longer present in the working tree.
 
 You should run a historic scan only once, after enabling pipeline secret detection. Historic scans
 can take a long time, especially for larger repositories with lengthy Git histories. After
@@ -190,6 +232,39 @@ To run a historic scan:
    1. In the **Input variable key** box, enter `SECRET_DETECTION_HISTORIC_SCAN`.
    1. In the **Input variable value** box, enter `true`.
 1. Select **New pipeline**.
+
+### Secrets removed from the code
+
+{{< details >}}
+
+- Tier: Ultimate
+- Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
+
+{{< /details >}}
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/240112) in GitLab 19.2.
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/258552) to mark secrets as removed from the code only after full scans in GitLab 19.5.
+
+{{< /history >}}
+
+When a full scan no longer detects a secret, GitLab hides the secret's location and file
+contents in:
+
+- The [vulnerability details page](../../vulnerabilities/_index.md).
+- The [REST API](../../../../api/vulnerabilities.md).
+- The [GraphQL API](../../../../api/graphql/reference/_index.md).
+- [CSV exports](../../vulnerability_report/_index.md#exporting).
+
+A full scan is either a [historic scan](#run-a-historic-scan) or a scan of the default branch's
+Git working tree, which runs in scheduled pipelines, manually run pipelines, and the pipeline for
+the first commit.
+
+A scan that covers only some commits, like a default branch pipeline that scans only new
+commits, does not hide secrets, because the secret might still be in the code. To show a secret
+that is still in the code, [run a pipeline manually](../../../../ci/pipelines/_index.md#run-a-pipeline-manually)
+on the default branch, or wait for a [scheduled pipeline](../../../../ci/pipelines/schedules.md).
 
 ### Duplicate vulnerability tracking
 
@@ -246,7 +321,7 @@ which secrets are detected by pipeline secret detection, see
 secret detection only looks for passwords or other unstructured secrets in specific contexts like
 URLs.
 
-When a secret is detected a vulnerability is created for it. The vulnerability remains as "Still
+When a secret is detected, a vulnerability is created for it. The vulnerability remains as "Still
 detected" even if the secret is removed from the scanned file and pipeline secret detection has been
 run again. This is because the leaked secret continues to be a security risk until it has been revoked.
 Removed secrets also persist in the Git history. To remove a secret from the Git repository's history, see
@@ -339,9 +414,22 @@ automatically revoked, you must do so manually.
 
 [Purging a secret from the repository's history](../../../project/repository/repository_size.md#purge-files-from-repository-history)
 does not fully address the leak. The original secret remains in any existing forks or
-clones of the repository.
+clones of the repository. Purging is optional and does not change the status of the vulnerability.
 
-For instructions on how to respond to a leaked secret, select the vulnerability in the vulnerability report.
+To remediate a leaked secret:
+
+1. Revoke or rotate the secret. For instructions on how to respond to a leaked secret, select the
+   vulnerability in the vulnerability report.
+1. Remove the secret from the code.
+1. [Change the status of the vulnerability](../../vulnerabilities/_index.md#change-the-status-of-a-vulnerability)
+   to {{< ui text="VulnerabilityStatusTypes|Resolved" >}}.
+
+Removing the secret from the code does not change the status of the vulnerability. A removed secret
+is still exposed, so GitLab does not treat the vulnerability as fixed. The vulnerability does not
+appear when you filter the vulnerability report by the
+{{< ui text="SecurityReports|No longer detected" >}} activity, and a
+[vulnerability management policy](../../policies/vulnerability_management_policy.md#restrictions)
+does not automatically resolve it. You must resolve it manually.
 
 ## Optimization
 
@@ -441,7 +529,7 @@ To resolve this issue:
   ```yaml
   secret_detection:
     variables:
-      GIT_DEPTH: 100  # or 0 to clone everything
+      GIT_DEPTH: "100"  # or 0 to clone everything
   ```
 
 - For large repositories, limit the scan scope:
@@ -454,7 +542,7 @@ To resolve this issue:
 
 #### Error: `ERR fatal: ambiguous argument`
 
-Pipeline secret detection can fail with the message `ERR fatal: ambiguous argument` error if your
+Pipeline secret detection can fail with the message `ERR fatal: ambiguous argument` if your
 repository's default branch is unrelated to the branch the job was triggered for. See issue
 [!352014](https://gitlab.com/gitlab-org/gitlab/-/issues/352014) for more details.
 
@@ -521,16 +609,17 @@ secret_detection:
     SECRET_DETECTION_LOG_OPTIONS: "--since=2.weeks"
 ```
 
-To scan only commits from `HEAD~10` to `HEAD`:
+To scan the 10 most recent commits using a range:
 
 ```yaml
 secret_detection:
   variables:
-    # Scan commits from HEAD~10 to HEAD
+    # Scan the 10 commits after HEAD~10, up to and including HEAD
     SECRET_DETECTION_LOG_OPTIONS: "HEAD~10..HEAD"
 ```
 
 For a full list of options, see the [Git log options](https://git-scm.com/docs/git-log) documentation.
+For range syntax, see [scan a commit range](configure.md#scan-a-commit-range).
 
 #### Force push detection
 
@@ -542,6 +631,33 @@ Failed to retrieve all the commits from the last Git push event due to a force p
 
 This is expected behavior. The scan continues using the current repository state.
 
+#### Warning: `Gaps remain in commit range`
+
+In analyzer version `v7.41.0` and later, you might see:
+
+```plaintext
+Gaps remain in commit range <base>..<head>, scanning its first-parent history only
+```
+
+This message appears when `SECRET_DETECTION_LOG_OPTIONS` is a range between two commit SHAs. A merge commit in the
+range brings in commits that are older than the base commit, and the analyzer can't fetch all of them. This usually
+happens when you merge a branch that is far behind, or merge the default branch into it.
+
+The analyzer then scans only the first-parent history of the range. Each merge commit in that history includes all
+the changes it brings in. However, a secret that was added and later removed on the merged branch is not detected.
+To scan every commit, [run a historic scan](#run-a-historic-scan).
+
+#### Error: `could not fetch enough history of commit range`
+
+In analyzer version `v7.41.0` and later, the `secret_detection` job can fail with this error. It fails when
+`SECRET_DETECTION_LOG_OPTIONS` is a range between two commit SHAs and the
+[first-parent history](#warning-gaps-remain-in-commit-range) of the range also has missing commits.
+This can happen when the first-parent history includes commits that are older than the base commit, for example,
+after a `git pull` that merges local commits.
+
+To work around this issue, [run a historic scan](#run-a-historic-scan), or set `SECRET_DETECTION_LOG_OPTIONS`
+to a range that starts at an older base commit.
+
 #### Repository trust configuration
 
 You might see the message:
@@ -551,3 +667,26 @@ Added project directory to Git safe.directory configuration
 ```
 
 This indicates typical security configuration in containerized environments. No action is required.
+
+#### Vulnerability stays open after the secret is removed
+
+A secret detection vulnerability keeps its status, like
+{{< ui text="VulnerabilityStatusTypes|Needs triage" >}}, after you remove the secret from the code,
+even when the latest pipeline no longer detects it.
+This is expected behavior. The secret is still exposed until you revoke or rotate it, so GitLab does
+not treat the vulnerability as fixed. The vulnerability does not appear when you filter the
+vulnerability report by the {{< ui text="SecurityReports|No longer detected" >}} activity, and a
+vulnerability management policy does not resolve it.
+
+To close the vulnerability:
+
+1. Revoke or rotate the secret.
+1. [Change the status of the vulnerability](../../vulnerabilities/_index.md#change-the-status-of-a-vulnerability)
+   to {{< ui text="VulnerabilityStatusTypes|Resolved" >}}.
+
+Until you resolve the vulnerability, a
+[merge request approval policy](../../policies/merge_request_approval_policies.md#accepting-risk-and-ignoring-vulnerabilities-in-future-merge-requests)
+that includes previously detected findings requires approval when a pipeline still reports the
+secret, for example, in a historic scan. If a later default branch pipeline reports the secret
+again, the vulnerability changes back to {{< ui text="VulnerabilityStatusTypes|Needs triage" >}}
+and the policy requires approval again.

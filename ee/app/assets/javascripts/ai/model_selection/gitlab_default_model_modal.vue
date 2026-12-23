@@ -1,5 +1,6 @@
 <script>
 import { GlButton, GlFormCheckbox, GlModal, GlSprintf } from '@gitlab/ui';
+import { s__ } from '~/locale';
 import { GITLAB_DEFAULT_MODEL, SUPPRESS_DEFAULT_MODEL_MODAL_KEY } from './constants';
 
 export default {
@@ -10,11 +11,37 @@ export default {
     GlModal,
     GlSprintf,
   },
+  props: {
+    isAutoOption: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+  },
   emits: ['confirm-submit'],
   data() {
     return {
       suppressModal: false,
     };
+  },
+  computed: {
+    modalTitle() {
+      return this.isAutoOption
+        ? s__('ModelSelection|GitLab automatic routing')
+        : s__('ModelSelection|GitLab default model');
+    },
+    primaryMessage() {
+      return this.isAutoOption
+        ? s__(
+            'ModelSelection|When you select %{boldStart}Auto%{boldEnd}, GitLab routes each request to the most suitable model based on the task at hand.',
+          )
+        : s__(
+            'ModelSelection|When you select the GitLab default model, GitLab uses the current default model for this feature. This model is updated automatically.',
+          );
+    },
+    secondaryMessage() {
+      return s__('ModelSelection|Alternatively, you can select a specific model to use.');
+    },
   },
   methods: {
     // eslint-disable-next-line vue/no-unused-properties -- Invoked by parent component
@@ -39,32 +66,16 @@ export default {
 };
 </script>
 <template>
-  <gl-modal
-    ref="modal"
-    modal-id="default-model-modal"
-    :title="s__('ModelSelection|GitLab default model')"
-  >
+  <gl-modal ref="modal" modal-id="default-model-modal" :title="modalTitle">
     <template #default>
       <p>
-        <gl-sprintf
-          :message="
-            s__(
-              'ModelSelection|When you select the %{boldStart}GitLab default model%{boldEnd}, this feature will use the current GitLab managed default model for this feature and automatically updates when GitLab changes this default.',
-            )
-          "
-        >
+        <gl-sprintf :message="primaryMessage">
           <template #bold="{ content }">
             <span class="gl-font-bold">{{ content }}</span>
           </template>
         </gl-sprintf>
       </p>
-      <p>
-        {{
-          s__(
-            'ModelSelection|If you select a specific model, this feature will continue to use your selection regardless of any changes to GitLab default models.',
-          )
-        }}
-      </p>
+      <p>{{ secondaryMessage }}</p>
     </template>
     <template #modal-footer>
       <div class="gl-flex gl-items-baseline">

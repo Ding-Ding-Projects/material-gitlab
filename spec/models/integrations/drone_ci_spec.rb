@@ -118,7 +118,7 @@ RSpec.describe Integrations::DroneCi, :use_clean_rails_memory_store_caching, fea
   end
 
   describe '#attribution_notice' do
-    it do
+    it 'returns the Harness Inc. CC NC-ND 4.0 license notice for the Drone CI logo' do
       expect(subject.attribution_notice)
       .to eq('Drone CI icon and logo by Harness Inc. are licensed under CC NC-ND 4.0.')
     end
@@ -223,6 +223,33 @@ RSpec.describe Integrations::DroneCi, :use_clean_rails_memory_store_caching, fea
       expect(drone).not_to receive(:execute_web_hook!)
 
       drone.execute(push_sample_data)
+    end
+
+    context 'when merge_request' do
+      let(:merge_request_data) do
+        {
+          object_kind: 'merge_request',
+          object_attributes: {
+            state: 'opened',
+            source_branch: branch,
+            action: 'open'
+          }
+        }
+      end
+
+      it 'triggers on action open' do
+        expect(drone).to receive(:execute_web_hook!).with(merge_request_data)
+
+        drone.execute(merge_request_data)
+      end
+
+      it 'does not trigger on action update without oldrev (label/title/assignee change)' do
+        merge_request_data[:object_attributes][:action] = 'update'
+
+        expect(drone).not_to receive(:execute_web_hook!)
+
+        drone.execute(merge_request_data)
+      end
     end
   end
 end

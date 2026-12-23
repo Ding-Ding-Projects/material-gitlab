@@ -154,7 +154,7 @@ describe('OnDemandScansForm', () => {
             },
             mocks: defaultMocks,
             provide: {
-              canEditRunnerTags: true,
+              canReadRunners: true,
               projectPath,
               onDemandScansPath,
               scannerProfilesLibraryPath,
@@ -270,10 +270,14 @@ describe('OnDemandScansForm', () => {
       expect(submitButton.props('disabled')).toBe(true);
     });
 
-    it('becomes enabled when form is valid', async () => {
-      await setValidFormData();
+    describe('when form is valid', () => {
+      beforeEach(async () => {
+        await setValidFormData();
+      });
 
-      expect(submitButton.props('disabled')).toBe(false);
+      it('becomes enabled', () => {
+        expect(submitButton.props('disabled')).toBe(false);
+      });
     });
   });
 
@@ -522,31 +526,35 @@ describe('OnDemandScansForm', () => {
       });
     });
 
-    it('should close toggle sidebars when one sidebar opens', async () => {
-      findPreScanVerificationConfigurator().vm.$emit('open-drawer');
-      await nextTick();
+    describe('when one sidebar opens', () => {
+      beforeEach(async () => {
+        findPreScanVerificationConfigurator().vm.$emit('open-drawer');
+        await nextTick();
+      });
 
-      expect(findDastProfilesConfigurator().props('open')).toBe(false);
-      expect(findPreScanVerificationConfigurator().props('open')).toBe(true);
+      it('should close toggle sidebars', async () => {
+        expect(findDastProfilesConfigurator().props('open')).toBe(false);
+        expect(findPreScanVerificationConfigurator().props('open')).toBe(true);
 
-      findDastProfilesConfigurator().vm.$emit('open-drawer');
-      await nextTick();
+        findDastProfilesConfigurator().vm.$emit('open-drawer');
+        await nextTick();
 
-      expect(findDastProfilesConfigurator().props('open')).toBe(true);
-      expect(findPreScanVerificationConfigurator().props('open')).toBe(false);
+        expect(findDastProfilesConfigurator().props('open')).toBe(true);
+        expect(findPreScanVerificationConfigurator().props('open')).toBe(false);
+      });
     });
   });
 
   describe('runner tags', () => {
-    const RESTRICTED_MESSAGE = 'Only project owners and maintainers can select runner tags';
+    const RESTRICTED_MESSAGE = 'Only users who can view project runners can select runner tags';
 
     it.each`
-      description                           | canEditRunnerTags | shouldShowTags | shouldShowMessage
-      ${'when user has edit permissions'}   | ${true}           | ${true}        | ${false}
-      ${'when user lacks edit permissions'} | ${false}          | ${false}       | ${true}
-    `('$description', ({ canEditRunnerTags, shouldShowTags, shouldShowMessage }) => {
+      description                        | canReadRunners | shouldShowTags | shouldShowMessage
+      ${'when user can read runners'}    | ${true}        | ${true}        | ${false}
+      ${'when user cannot read runners'} | ${false}       | ${false}       | ${true}
+    `('$description', ({ canReadRunners, shouldShowTags, shouldShowMessage }) => {
       createComponent({
-        provide: { canEditRunnerTags },
+        provide: { canReadRunners },
       });
 
       expect(findRunnerTags().exists()).toBe(shouldShowTags);

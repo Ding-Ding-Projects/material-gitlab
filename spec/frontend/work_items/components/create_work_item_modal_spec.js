@@ -47,13 +47,13 @@ describe('CreateWorkItemModal', () => {
     hideButton = false,
     preselectedWorkItemType = WORK_ITEM_TYPE_NAME_EPIC,
     relatedItem = null,
-    alwaysShowWorkItemTypeSelect = false,
-    namespaceFullName = 'GitLab.org / GitLab',
+    hideNamespaceSelector = false,
+    hideTypeSelector = false,
     mergeRequestLinkType = null,
     mergeRequestTitle = '',
     mergeRequestReference = '',
-    allowAnyNamespace = false,
     suppressCreatedToast = false,
+    buttonSize,
   } = {}) => {
     wrapper = shallowMount(CreateWorkItemModal, {
       propsData: {
@@ -63,13 +63,13 @@ describe('CreateWorkItemModal', () => {
         asDropdownItem,
         hideButton,
         relatedItem,
-        alwaysShowWorkItemTypeSelect,
-        namespaceFullName,
+        hideNamespaceSelector,
+        hideTypeSelector,
         mergeRequestLinkType,
         mergeRequestTitle,
         mergeRequestReference,
-        allowAnyNamespace,
         suppressCreatedToast,
+        buttonSize,
       },
       mocks: {
         $toast: {
@@ -91,31 +91,77 @@ describe('CreateWorkItemModal', () => {
     localStorage.clear();
   });
 
+  it.each`
+    buttonSize   | expected
+    ${undefined} | ${'medium'}
+    ${'small'}   | ${'small'}
+  `('renders the trigger button with size $expected', ({ buttonSize, expected }) => {
+    createComponent({ buttonSize });
+
+    expect(findTrigger().props('size')).toBe(expected);
+  });
+
+  it('leaves the initial focus to the form', () => {
+    createComponent();
+
+    expect(findCreateModal().props('noFocusOnShow')).toBe(true);
+  });
+
   describe('namespace selection', () => {
-    it('limits the form to the current namespace by default', () => {
+    it('shows the namespace selector in the form by default', () => {
       createComponent();
 
-      expect(findForm().props('allowAnyNamespace')).toBe(false);
+      expect(findForm().props('hideNamespaceSelector')).toBe(false);
     });
 
-    it('lets the form select any namespace when allowAnyNamespace is set', () => {
-      createComponent({ allowAnyNamespace: true });
+    describe('when hideNamespaceSelector is set', () => {
+      beforeEach(() => {
+        createComponent({ hideNamespaceSelector: true });
+      });
 
-      expect(findForm().props('allowAnyNamespace')).toBe(true);
+      it('hides the namespace selector in the form', () => {
+        expect(findForm().props('hideNamespaceSelector')).toBe(true);
+      });
+    });
+  });
+
+  describe('type selection', () => {
+    it('shows the type selector in the form by default', () => {
+      createComponent();
+
+      expect(findForm().props('hideTypeSelector')).toBe(false);
+    });
+
+    describe('when hideTypeSelector is set', () => {
+      beforeEach(() => {
+        createComponent({ hideTypeSelector: true });
+      });
+
+      it('hides the type selector in the form', () => {
+        expect(findForm().props('hideTypeSelector')).toBe(true);
+      });
     });
   });
 
   describe('merge request relationship note', () => {
-    it('does not render the note when no merge request link type is set', () => {
-      createComponent({ mergeRequestTitle: 'Fix the bug' });
+    describe('when no merge request link type is set', () => {
+      beforeEach(() => {
+        createComponent({ mergeRequestTitle: 'Fix the bug' });
+      });
 
-      expect(findRelationshipNote().exists()).toBe(false);
+      it('does not render the note', () => {
+        expect(findRelationshipNote().exists()).toBe(false);
+      });
     });
 
-    it('does not render the note when no merge request title is set', () => {
-      createComponent({ mergeRequestLinkType: 'CLOSES' });
+    describe('when no merge request title is set', () => {
+      beforeEach(() => {
+        createComponent({ mergeRequestLinkType: 'CLOSES' });
+      });
 
-      expect(findRelationshipNote().exists()).toBe(false);
+      it('does not render the note', () => {
+        expect(findRelationshipNote().exists()).toBe(false);
+      });
     });
 
     it('renders the closing relationship with the merge request title and reference', () => {
@@ -151,7 +197,7 @@ describe('CreateWorkItemModal', () => {
       JSON.stringify({ TYPE: { name: WORK_ITEM_TYPE_NAME_ISSUE } }),
     );
 
-    createComponent();
+    createComponent({ preselectedWorkItemType: null });
 
     await waitForPromises();
 
@@ -165,6 +211,7 @@ describe('CreateWorkItemModal', () => {
     );
 
     createComponent({
+      preselectedWorkItemType: null,
       relatedItem: {
         id: 'gid://gitlab/WorkItem/22',
         type: 'Issue',
@@ -176,6 +223,19 @@ describe('CreateWorkItemModal', () => {
     await waitForPromises();
 
     expect(findForm().props('preselectedWorkItemType')).toBe(WORK_ITEM_TYPE_NAME_ISSUE);
+  });
+
+  it('renders create-work-item component with preselectedWorkItemType prop set from the prop over the localStorage draft', async () => {
+    localStorage.setItem(
+      'autosave/new-full-path-list-route-widgets-draft',
+      JSON.stringify({ TYPE: { name: WORK_ITEM_TYPE_NAME_ISSUE } }),
+    );
+
+    createComponent({ preselectedWorkItemType: WORK_ITEM_TYPE_NAME_EPIC });
+
+    await waitForPromises();
+
+    expect(findForm().props('preselectedWorkItemType')).toBe(WORK_ITEM_TYPE_NAME_EPIC);
   });
 
   it('shows toast on work-item-created', async () => {
@@ -201,18 +261,22 @@ describe('CreateWorkItemModal', () => {
     );
   });
 
-  it('does not show a toast on work-item-created when suppressCreatedToast is true', async () => {
-    createComponent({ suppressCreatedToast: true });
+  describe('when suppressCreatedToast is true', () => {
+    beforeEach(async () => {
+      createComponent({ suppressCreatedToast: true });
 
-    await waitForPromises();
-    findForm().vm.$emit('work-item-created', {
-      webUrl: '/',
-      workItem: { webUrl: '/full-path/-/issues/22' },
-      workItemType: { name: 'Epic' },
+      await waitForPromises();
+      findForm().vm.$emit('work-item-created', {
+        webUrl: '/',
+        workItem: { webUrl: '/full-path/-/issues/22' },
+        workItemType: { name: 'Epic' },
+      });
     });
 
-    expect(showToast).not.toHaveBeenCalled();
-    expect(wrapper.emitted('work-item-created')).toHaveLength(1);
+    it('does not show a toast on work-item-created', () => {
+      expect(showToast).not.toHaveBeenCalled();
+      expect(wrapper.emitted('work-item-created')).toHaveLength(1);
+    });
   });
 
   describe('default trigger', () => {
@@ -227,7 +291,6 @@ describe('CreateWorkItemModal', () => {
       await nextTick();
 
       expect(findCreateModal().props('visible')).toBe(true);
-      expect(findForm().props('namespaceFullName')).toBe('GitLab.org / GitLab');
       expect(mockEvent.preventDefault).toHaveBeenCalled();
     });
 
@@ -245,27 +308,37 @@ describe('CreateWorkItemModal', () => {
       expect(mockEvent.preventDefault).not.toHaveBeenCalled();
     });
 
-    it('does not open modal or prevent link default when user is signed out', async () => {
-      window.gon = { current_user_id: undefined };
-      createComponent();
-      await waitForPromises();
+    describe('when user is signed out', () => {
+      let mockEvent;
 
-      const mockEvent = { preventDefault: jest.fn(), ctrlKey: true };
-      findTrigger().vm.$emit('click', mockEvent);
-      await nextTick();
+      beforeEach(async () => {
+        window.gon = { current_user_id: undefined };
+        createComponent();
+        await waitForPromises();
 
-      expect(findCreateModal().props('visible')).toBe(false);
-      expect(mockEvent.preventDefault).not.toHaveBeenCalled();
+        mockEvent = { preventDefault: jest.fn(), ctrlKey: true };
+        findTrigger().vm.$emit('click', mockEvent);
+        await nextTick();
+      });
+
+      it('does not open modal or prevent link default', () => {
+        expect(findCreateModal().props('visible')).toBe(false);
+        expect(mockEvent.preventDefault).not.toHaveBeenCalled();
+      });
     });
 
-    it('does not render when hideButton=true', () => {
-      createComponent({ hideButton: true });
+    describe('when hideButton=true', () => {
+      beforeEach(() => {
+        createComponent({ hideButton: true });
+      });
 
-      expect(findTrigger().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findTrigger().exists()).toBe(false);
+      });
     });
 
-    it('has text of "New item" when the `alwaysShowWorkItemTypeSelect` prop is `true` and we also have a `preselectedWorkItemType`', () => {
-      createComponent({ alwaysShowWorkItemTypeSelect: true, preselectedWorkItemType: 'ISSUE' });
+    it('has text of "New item" regardless of preselectedWorkItemType', () => {
+      createComponent({ preselectedWorkItemType: 'ISSUE' });
 
       expect(findTrigger().text()).toBe('New item');
     });
@@ -279,7 +352,7 @@ describe('CreateWorkItemModal', () => {
     });
   });
 
-  it('opens modal when visible prop updates to true', async () => {
+  it('opens modal after visible prop updates to true', async () => {
     createComponent();
 
     expect(findCreateModal().props('visible')).toBe(false);
@@ -331,18 +404,18 @@ describe('CreateWorkItemModal', () => {
     });
   });
 
-  describe('when "changeType" event is emitted', () => {
+  describe('when `change-type` event is emitted', () => {
     it('updates the selected type', async () => {
       createComponent();
 
-      expect(wrapper.find('h2').text()).toBe('New Epic');
+      expect(wrapper.find('h2').text()).toBe('New epic');
 
-      findForm().vm.$emit('changeType', WORK_ITEM_TYPE_NAME_KEY_RESULT);
+      findForm().vm.$emit('change-type', WORK_ITEM_TYPE_NAME_KEY_RESULT);
       await nextTick();
       findForm().vm.$emit('work-item-created', { webUrl: '/', workItem: {} });
 
-      expect(wrapper.find('h2').text()).toBe('New Key Result');
-      expect(findTrigger().text()).toBe('New Key Result');
+      expect(wrapper.find('h2').text()).toBe('New key result');
+      expect(findTrigger().text()).toBe('New item');
       expect(showToast).toHaveBeenCalledWith('Key Result created.', expect.any(Object));
     });
   });
@@ -355,31 +428,31 @@ describe('CreateWorkItemModal', () => {
       expect(findCancelConfirmationModal().props('isVisible')).toBe(false);
     });
 
-    it('confirmation modal is displayed over create modal when user clicks cancel on the form', async () => {
+    it('displays confirmation modal over create modal after user clicks cancel on the form', async () => {
       createComponent();
 
       await wrapper.setProps({ visible: true });
       expect(findCreateModal().props('visible')).toBe(true);
 
-      findForm().vm.$emit('confirmCancel');
+      findForm().vm.$emit('confirm-cancel');
       await nextTick();
 
       expect(findCancelConfirmationModal().props('isVisible')).toBe(true);
       expect(findCreateModal().props('visible')).toBe(true);
     });
 
-    it('confirmation modal closes when user clicks "Continue Editing" and create modal continues visible', async () => {
+    it('closes confirmation modal and keeps create modal visible after user clicks "Continue Editing"', async () => {
       createComponent();
 
       await wrapper.setProps({ visible: true });
       expect(findCreateModal().props('visible')).toBe(true);
 
-      findForm().vm.$emit('confirmCancel');
+      findForm().vm.$emit('confirm-cancel');
       await nextTick();
 
       expect(findCancelConfirmationModal().props('isVisible')).toBe(true);
 
-      findCancelConfirmationModal().vm.$emit('continueEditing');
+      findCancelConfirmationModal().vm.$emit('continue-editing');
       await nextTick();
 
       expect(findCancelConfirmationModal().props('isVisible')).toBe(false);

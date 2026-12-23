@@ -5,9 +5,9 @@ require 'spec_helper'
 RSpec.describe Boards::Lists::MoveService, feature_category: :planning_views do
   describe '#execute' do
     context 'when board parent is a project' do
-      let(:project) { create(:project) }
-      let(:board)   { create(:board, project: project) }
-      let(:user)    { create(:user) }
+      let_it_be(:project) { create(:project) }
+      let_it_be(:board)   { create(:board, project: project) }
+      let_it_be(:user)    { create(:user) }
 
       let(:parent) { project }
 
@@ -15,9 +15,9 @@ RSpec.describe Boards::Lists::MoveService, feature_category: :planning_views do
     end
 
     context 'when board parent is a group' do
-      let(:group) { create(:group) }
-      let(:board)   { create(:board, group: group) }
-      let(:user)    { create(:user) }
+      let_it_be(:group) { create(:group) }
+      let_it_be(:board)   { create(:board, group: group) }
+      let_it_be(:user)    { create(:user) }
 
       let(:parent) { group }
 

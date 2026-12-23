@@ -13,7 +13,7 @@ RSpec.describe SearchController, '(JavaScript fixtures)', type: :controller, fea
     sign_in(user)
   end
 
-  context 'search within a project', :sidekiq_inline do
+  context 'when searching within a project', :sidekiq_inline do
     let(:namespace) { create(:namespace, name: 'frontend-fixtures') }
     let(:project) { create(:project, :public, :repository, namespace: namespace, path: 'search-project') }
     let(:blobs) do

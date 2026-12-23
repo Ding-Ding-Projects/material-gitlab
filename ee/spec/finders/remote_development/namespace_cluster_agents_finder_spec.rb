@@ -34,10 +34,8 @@ RSpec.describe RemoteDevelopment::NamespaceClusterAgentsFinder, feature_category
 
   let_it_be_with_reload(:root_namespace) do
     create(:group,
-      # this project has 3 agents:
-      #   1 has remote dev enabled and is mapped to the root namespace
-      #   1 has remote dev disabled and is mapped to the root namespace
-      #   1 has remote dev disabled and is not mapped to the root namespace
+      # this project has 3 agents: one mapped with remote dev enabled, one mapped with it disabled,
+      # and one unmapped with it enabled
       projects: [root_agent.project],
       children: [
         create(:group,

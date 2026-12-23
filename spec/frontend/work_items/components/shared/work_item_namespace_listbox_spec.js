@@ -103,6 +103,59 @@ describe('WorkItemNamespaceListbox', () => {
     expect(findDropdownToggle().text()).toContain(namespaceGroupsList.data.group.name);
   });
 
+  describe('auto-selecting a project', () => {
+    describe('when in a group context with the group path still selected and projectsOnly is true', () => {
+      beforeEach(async () => {
+        await createComponent({ selectedNamespacePath: 'group-a', projectsOnly: true });
+      });
+
+      it('selects the first project', () => {
+        expect(wrapper.emitted('select-namespace')[0]).toEqual([
+          namespaceProjectsData[0].fullPath,
+          expect.objectContaining({ fullPath: namespaceProjectsData[0].fullPath }),
+        ]);
+      });
+    });
+
+    describe('when selectedNamespacePath has already moved away from the group path', () => {
+      beforeEach(async () => {
+        await createComponent({
+          selectedNamespacePath: namespaceProjectsData[1].fullPath,
+          projectsOnly: true,
+        });
+      });
+
+      it('does not select a project', () => {
+        expect(wrapper.emitted('select-namespace')).toBeUndefined();
+      });
+    });
+
+    describe('when projectsOnly is false, even if selectedNamespacePath matches the group path', () => {
+      beforeEach(async () => {
+        await createComponent({ selectedNamespacePath: 'group-a', projectsOnly: false });
+      });
+
+      it('does not select a project', () => {
+        expect(wrapper.emitted('select-namespace')).toBeUndefined();
+      });
+    });
+
+    describe('when not in a group context, even if selectedNamespacePath matches fullPath', () => {
+      beforeEach(async () => {
+        await createComponent({
+          isGroup: false,
+          fullPath: 'group-a/project-a',
+          selectedNamespacePath: 'group-a/project-a',
+          projectsOnly: true,
+        });
+      });
+
+      it('does not select a project', () => {
+        expect(wrapper.emitted('select-namespace')).toBeUndefined();
+      });
+    });
+  });
+
   it('renders both projects and groups options regardless of the current namespace', () => {
     expect(findDropdown().text()).not.toContain('Recently used');
 
@@ -123,7 +176,7 @@ describe('WorkItemNamespaceListbox', () => {
     await findDropdownItemFor(namespaceProjectsData[0].fullPath).trigger('click');
     await nextTick();
 
-    const emitted = wrapper.emitted('selectNamespace');
+    const emitted = wrapper.emitted('select-namespace');
 
     expect(emitted[0][0]).toBe(namespaceProjectsData[0].fullPath);
     expect(emitted[0][1]).toEqual(
@@ -154,7 +207,7 @@ describe('WorkItemNamespaceListbox', () => {
     await findRecentDropdownItemAt(1).trigger('click');
     await nextTick();
 
-    const emitted = wrapper.emitted('selectNamespace');
+    const emitted = wrapper.emitted('select-namespace');
     expect(emitted[0][0]).toBe(namespaceProjectsData[0].fullPath);
   });
 
@@ -185,15 +238,19 @@ describe('WorkItemNamespaceListbox', () => {
     expect(findAllDropdownItemsFor(namespaceProjectsData[2].fullPath)).toHaveLength(1);
   });
 
-  it('does not remove toggle text when searching', async () => {
-    await createComponent();
-    findDropdown().vm.$emit('shown');
-    await nextTick();
-    findDropdown().vm.$emit('search', 'Group B');
+  describe('when searching', () => {
+    beforeEach(async () => {
+      await createComponent();
+      findDropdown().vm.$emit('shown');
+      await nextTick();
+      findDropdown().vm.$emit('search', 'Group B');
+    });
 
-    // group A is the auto-selected namespace so it will still be displayed
-    // in the toggle. Search results are displayed in the dropdown item list
-    expect(findDropdown().props('toggleText')).toBe('Group A');
+    it('does not remove toggle text', () => {
+      // group A is the auto-selected namespace so it will still be displayed
+      // in the toggle. Search results are displayed in the dropdown item list
+      expect(findDropdown().props('toggleText')).toBe('Group A');
+    });
   });
 
   describe('when projectsOnly is true', () => {
@@ -248,31 +305,37 @@ describe('WorkItemNamespaceListbox', () => {
       expect(findDropdownItemFor('group-a').exists()).toBe(false);
     });
 
-    it('asks the user to select a project when there is no namespace to default to', async () => {
-      await createComponent({ fullPath: '', projectsOnly: true });
+    describe('when there is no namespace to default to', () => {
+      beforeEach(async () => {
+        await createComponent({ fullPath: '', projectsOnly: true });
+      });
 
-      expect(findDropdown().props('toggleText')).toBe('Select a project');
+      it('asks the user to select a project', () => {
+        expect(findDropdown().props('toggleText')).toBe('Select a project');
+      });
     });
   });
 
-  it('renders without error when the group query returns null (e.g. personal namespace)', async () => {
-    const nullGroupResolver = jest.fn().mockResolvedValue({ data: { group: null } });
-
-    wrapper = mountExtended(WorkItemNamespaceListbox, {
-      apolloProvider: createMockApollo([
-        [namespaceProjectsForLinksWidgetQuery, namespaceProjectsFormLinksWidgetResolver],
-        [namespaceGroupsForLinksWidgetQuery, nullGroupResolver],
-      ]),
-      propsData: {
-        fullPath: 'group-a',
-        isGroup: true,
-        selectedNamespacePath: null,
-      },
+  describe('when the group query returns null (e.g. personal namespace)', () => {
+    beforeEach(async () => {
+      const nullGroupResolver = jest.fn().mockResolvedValue({ data: { group: null } });
+      wrapper = mountExtended(WorkItemNamespaceListbox, {
+        apolloProvider: createMockApollo([
+          [namespaceProjectsForLinksWidgetQuery, namespaceProjectsFormLinksWidgetResolver],
+          [namespaceGroupsForLinksWidgetQuery, nullGroupResolver],
+        ]),
+        propsData: {
+          fullPath: 'group-a',
+          isGroup: true,
+          selectedNamespacePath: null,
+        },
+      });
+      await waitForPromises();
     });
 
-    await waitForPromises();
-
-    expect(findDropdown().exists()).toBe(true);
-    expect(findDropdown().props('items')).not.toBeUndefined();
+    it('renders without error', () => {
+      expect(findDropdown().exists()).toBe(true);
+      expect(findDropdown().props('items')).not.toBeUndefined();
+    });
   });
 });

@@ -228,7 +228,7 @@ describe('JobAnalyticsTable', () => {
         expect(findEmptyState().exists()).toBe(false);
       });
 
-      it('disables pagination when loading', () => {
+      it('disables pagination while loading', () => {
         expect(findPagination().attributes('disabled')).toBeDefined();
       });
     });
@@ -337,7 +337,7 @@ describe('JobAnalyticsTable', () => {
         await waitForPromises();
       });
 
-      it('shows empty state when no data', () => {
+      it('shows empty state for an empty result', () => {
         expect(findEmptyState().exists()).toBe(true);
         expect(findTable().exists()).toBe(false);
         expect(findLoadingIcon().exists()).toBe(false);
@@ -378,7 +378,7 @@ describe('JobAnalyticsTable', () => {
       });
     });
 
-    it('includes jobName in query when provided', async () => {
+    it('includes a given jobName in the query', async () => {
       const variables = { ...mockVariables, jobName: 'test-job' };
       createComponent({ variables });
       await waitForPromises();
@@ -398,25 +398,29 @@ describe('JobAnalyticsTable', () => {
       await waitForPromises();
     });
 
-    it('emits input event when search is submitted', async () => {
-      findSearchBox().vm.$emit('submit', 'new-job-name');
-      await waitForPromises();
-
-      expect(wrapper.emitted('filters-input')).toHaveLength(1);
-      expect(wrapper.emitted('filters-input')[0][0]).toEqual({
-        ...mockVariables,
-        jobName: 'new-job-name',
+    describe('when search is submitted', () => {
+      beforeEach(async () => {
+        findSearchBox().vm.$emit('submit', 'new-job-name');
+        await waitForPromises();
       });
 
-      expect(mockJobAnalyticsHandler).toHaveBeenCalledTimes(1);
+      it('emits filters-input with the new job name', async () => {
+        expect(wrapper.emitted('filters-input')).toHaveLength(1);
+        expect(wrapper.emitted('filters-input')[0][0]).toEqual({
+          ...mockVariables,
+          jobName: 'new-job-name',
+        });
 
-      findSearchBox().vm.$emit('submit', 'new-job-name');
-      await waitForPromises();
+        expect(mockJobAnalyticsHandler).toHaveBeenCalledTimes(1);
 
-      expect(mockJobAnalyticsHandler).toHaveBeenCalledTimes(2);
+        findSearchBox().vm.$emit('submit', 'new-job-name');
+        await waitForPromises();
+
+        expect(mockJobAnalyticsHandler).toHaveBeenCalledTimes(2);
+      });
     });
 
-    it('resets pagination when search is submitted', async () => {
+    it('resets pagination after a search is submitted', async () => {
       mockJobAnalyticsHandler.mockResolvedValueOnce(mockJobAnalyticsDataPage2);
 
       findSearchBox().vm.$emit('submit', 'new-job-name');
@@ -441,14 +445,18 @@ describe('JobAnalyticsTable', () => {
       await waitForPromises();
     });
 
-    it('emits input event when search is cleared', async () => {
-      findSearchBox().vm.$emit('clear');
-      await waitForPromises();
+    describe('when search is cleared', () => {
+      beforeEach(async () => {
+        findSearchBox().vm.$emit('clear');
+        await waitForPromises();
+      });
 
-      expect(wrapper.emitted('filters-input')).toHaveLength(1);
-      expect(wrapper.emitted('filters-input')[0][0]).toEqual({
-        ...mockVariables,
-        jobName: '',
+      it('emits filters-input with an empty job name', () => {
+        expect(wrapper.emitted('filters-input')).toHaveLength(1);
+        expect(wrapper.emitted('filters-input')[0][0]).toEqual({
+          ...mockVariables,
+          jobName: '',
+        });
       });
     });
   });
@@ -459,7 +467,7 @@ describe('JobAnalyticsTable', () => {
       await waitForPromises();
     });
 
-    it.each`
+    describe.each`
       sortBy            | sortDesc | expectedSort
       ${'name'}         | ${true}  | ${'NAME_DESC'}
       ${'name'}         | ${false} | ${'NAME_ASC'}
@@ -472,41 +480,45 @@ describe('JobAnalyticsTable', () => {
       ${'successRate'}  | ${false} | ${'SUCCESS_RATE_ASC'}
       ${'stageName'}    | ${true}  | ${'STAGE_NAME_DESC'}
       ${'stageName'}    | ${false} | ${'STAGE_NAME_ASC'}
-    `(
-      'queries with $expectedSort when sorting by $sortBy with desc=$sortDesc',
-      async ({ sortBy, sortDesc, expectedSort }) => {
+    `('when sorting by $sortBy with desc=$sortDesc', ({ sortBy, sortDesc, expectedSort }) => {
+      beforeEach(async () => {
         mockJobAnalyticsHandler.mockClear();
 
         findTable().vm.$emit('sort-changed', { sortBy, sortDesc });
         await waitForPromises();
+      });
 
+      it(`queries with ${expectedSort}`, () => {
         expect(mockJobAnalyticsHandler).toHaveBeenLastCalledWith(
           expect.objectContaining({
             sort: expectedSort,
           }),
         );
-      },
-    );
+      });
+    });
 
-    it('resets pagination when sort changes', async () => {
-      findPagination().vm.$emit('input', { after: 'some-cursor' });
-      await waitForPromises();
-
-      expect(mockJobAnalyticsHandler).toHaveBeenLastCalledWith({
-        ...mockVariables,
-        first: 5,
-        sort: 'MEAN_DURATION_DESC',
-        after: 'some-cursor',
+    describe('when the pagination input is emitted with a cursor', () => {
+      beforeEach(async () => {
+        findPagination().vm.$emit('input', { after: 'some-cursor' });
+        await waitForPromises();
       });
 
-      findTable().vm.$emit('sort-changed', { sortBy: 'failedRate', sortDesc: false });
-      await waitForPromises();
+      it('resets pagination after the sort changes', async () => {
+        expect(mockJobAnalyticsHandler).toHaveBeenLastCalledWith({
+          ...mockVariables,
+          first: 5,
+          sort: 'MEAN_DURATION_DESC',
+          after: 'some-cursor',
+        });
 
-      expect(mockJobAnalyticsHandler).toHaveBeenLastCalledWith({
-        ...mockVariables,
-        first: 5,
-        sort: 'FAILED_RATE_ASC',
-        // no after cursor is present!
+        findTable().vm.$emit('sort-changed', { sortBy: 'failedRate', sortDesc: false });
+        await waitForPromises();
+
+        expect(mockJobAnalyticsHandler).toHaveBeenLastCalledWith({
+          ...mockVariables,
+          first: 5,
+          sort: 'FAILED_RATE_ASC',
+        });
       });
     });
   });
@@ -517,15 +529,19 @@ describe('JobAnalyticsTable', () => {
       await waitForPromises();
     });
 
-    it('updates pagination state when pagination input is emitted', async () => {
-      mockJobAnalyticsHandler.mockResolvedValueOnce(mockJobAnalyticsDataPage2);
+    describe('when pagination input is emitted', () => {
+      beforeEach(async () => {
+        mockJobAnalyticsHandler.mockResolvedValueOnce(mockJobAnalyticsDataPage2);
 
-      findPagination().vm.$emit('input', { after: 'my-new-cursor' });
-      await waitForPromises();
+        findPagination().vm.$emit('input', { after: 'my-new-cursor' });
+        await waitForPromises();
+      });
 
-      expect(findPagination().props('pageInfo')).toEqual(
-        mockJobAnalyticsDataPage2.data.project.jobAnalytics.pageInfo,
-      );
+      it('updates the page info', () => {
+        expect(findPagination().props('pageInfo')).toEqual(
+          mockJobAnalyticsDataPage2.data.project.jobAnalytics.pageInfo,
+        );
+      });
     });
 
     it('queries with pagination variables', async () => {
@@ -596,7 +612,7 @@ describe('JobAnalyticsTable', () => {
       expect(findSearchBox().props('value')).toBe('initial-job');
     });
 
-    it('defaults to empty string when jobName is not provided', () => {
+    it('defaults the search box to an empty string without a jobName', () => {
       createComponent();
 
       expect(findSearchBox().props('value')).toBe('');

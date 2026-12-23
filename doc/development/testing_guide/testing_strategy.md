@@ -9,7 +9,7 @@ title: GitLab Testing Strategy
 ## Core Principles
 
 **Fast Feedback**
-Prioritize speed by running the most relevant tests first—fail fast, fix fast.
+Prioritize speed by running the most relevant tests first - fail fast, fix fast.
 
 **Progressive Testing**
 Start narrow, expand wide. Build confidence through incremental coverage.
@@ -74,7 +74,7 @@ Scan existing tests before writing new ones. Don't test the same thing twice.
 Match your test to the correct suite and stage. Follow established patterns.
 
 **Default to Blocking**
-New tests _block by default_. Non-blocking tests are the exception, not the rule.
+New tests block by default. Non-blocking tests are the exception, not the rule.
 
 ### Modifying Test Execution in Pipeline
 

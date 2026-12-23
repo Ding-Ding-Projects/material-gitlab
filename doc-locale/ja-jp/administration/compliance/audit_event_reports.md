@@ -1,9 +1,9 @@
 ---
 stage: Software Supply Chain Security
 group: Compliance
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 監査イベントの管理
-description: GitLabインスタンスの監査イベントを表示、エクスポートする、および管理します。CSVエンコードとユーザー代理を含みます。
+description: CSVエンコードやユーザーの代理を含む、GitLabインスタンスの監査イベントを表示、エクスポート、管理します。
 ---
 
 [監査イベント](../../user/compliance/audit_events.md)に加えて、管理者は追加機能にアクセスできます。
@@ -17,19 +17,19 @@ description: GitLabインスタンスの監査イベントを表示、エクス�
 
 {{< /details >}}
 
-GitLabインスタンス全体でのユーザーアクションからの監査イベントを表示できます。インスタンス監査イベントを表示するには:
+GitLabインスタンス全体にわたるユーザーアクションに関する監査イベントを表示できます。インスタンスの監査イベントを表示するには:
 
 1. 右上隅で、**管理者**を選択します。
 1. 左側のサイドバーで、**モニタリング** > **監査イベント**を選択します。
-1. 以下でフィルターします:
+1. 次の条件でフィルタリングします:
    - アクションを実行したプロジェクトのメンバー（ユーザー）
    - グループ
    - プロジェクト
    - 日付範囲
 
-インスタンス監査イベントは、[インスタンス監査イベントAPI](../../api/audit_events.md#instance-audit-events)を使用してもアクセスできます。
+インスタンスの監査イベントには、[インスタンス監査イベントAPI](../../api/audit_events.md#instance-audit-events)を使用してアクセスすることもできます。
 
-## 監査イベントのエクスポート {#exporting-audit-events}
+## 監査イベントをエクスポートする {#exporting-audit-events}
 
 {{< details >}}
 
@@ -44,41 +44,41 @@ GitLabインスタンス全体でのユーザーアクションからの監査�
 
 {{< /history >}}
 
-インスタンス監査イベントの現在のビュー（フィルターを含む）をCSV（カンマ区切り値）ファイルとしてエクスポートすることができます。インスタンス監査イベントをCSVにエクスポートするには:
+インスタンス監査イベントの現在の表示内容（フィルターを含む）を、CSV（カンマ区切り値）ファイルとしてエクスポートできます。インスタンス監査イベントをCSVにエクスポートするには:
 
 1. 右上隅で、**管理者**を選択します。
 1. 左側のサイドバーで、**モニタリング** > **監査イベント**を選択します。
-1. 利用可能な検索フィルターを選択します。
+1. 使用する検索フィルターを選択します。
 1. **CSVとしてエクスポート**を選択します。
 
-その後、CSVファイルをダウンロードするための確認ダイアログが表示されます。エクスポートされたCSVは最大100000イベントに制限されます。この制限に達すると、残りのレコードは切り捨てられます。
+CSVファイルをダウンロードするための確認ダイアログが表示されます。エクスポートできるCSVは最大100,000件のイベントに制限されています。この制限に達すると、残りのレコードは切り捨てられます。
 
-### 監査イベントCSVエンコード {#audit-event-csv-encoding}
+### 監査イベントCSVのエンコード {#audit-event-csv-encoding}
 
 エクスポートされたCSVファイルは次のようにエンコードされます:
 
-- `,`は列区切り文字として使用されます。
-- 必要に応じて、`"`はフィールドを引用符で囲むために使用されます。
+- `,`を列区切り文字として使用します
+- 必要に応じて、`"`でフィールドを囲みます
 - `\n`は行を区切るために使用されます。
 
-最初の行には、ヘッダーが含まれており、次の表に値の説明とともにリストされています:
+最初の行にはヘッダーが含まれます。ヘッダーと各項目とその値の説明を次の表に示します:
 
 | 列                | 説明                                                                        |
 | --------------------- | ---------------------------------------------------------------------------------- |
-| **ID**                | 監査イベント`id`。                                                                  |
-| **作成者ID**         | 作成者のID。                                                                  |
+| **ID**                | 監査イベントの`id`。                                                                  |
+| **Author ID**         | 作成者のID。                                                                  |
 | **Author Name**       | 作成者のフルネーム。                                                           |
-| **エンティティID**         | スコープのID。                                                                   |
+| **Entity ID**         | スコープのID。                                                                   |
 | **Entity Type**       | スコープのタイプ（`Project`、`Group`、`User`、または`Gitlab::Audit::InstanceScope`）。 |
 | **Entity Path**       | スコープのパス。                                                                 |
-| **ターゲットID**         | ターゲットのID。                                                                  |
-| **ターゲットタイプ**       | ターゲットのタイプ。                                                                |
+| **Target ID**         | ターゲットのID。                                                                  |
+| **Target Type**       | ターゲットのタイプ。                                                                |
 | **Target Details**    | ターゲットの詳細。                                                             |
-| **アクション**            | アクションの説明。                                                         |
-| **IPアドレス**        | アクションを実行した作成者のIPアドレス。                                 |
+| **Action**            | アクションの説明。                                                         |
+| **IP Address**        | アクションを実行した作成者のIPアドレス。                                 |
 | **Created At (UTC)**  | `YYYY-MM-DD HH:MM:SS`の形式で表示されます。                                                |
 
-すべての項目は、`created_at`で昇順にソートされます。
+すべての項目は、`created_at`の昇順で並べ替えられます。
 
 ## ユーザーの代理 {#user-impersonation}
 
@@ -89,10 +89,10 @@ GitLabインスタンス全体でのユーザーアクションからの監査�
 
 {{< /details >}}
 
-ユーザーが[代理される](../admin_area.md#user-impersonation)と、そのアクションは次の追加詳細とともに監査イベントとして記録されます:
+ユーザーの[代理](../admin_area.md#user-impersonation)として操作が行われると、そのアクションは次の追加情報とともに監査イベントとして記録されます:
 
-- 監査イベントには、代理する管理者に関する情報が含まれます。
-- 管理者の代理セッションの開始と終了について、追加の監査イベントが記録されます。
+- 監査イベントには、代理操作を行った管理者の情報が含まれます。
+- 管理者による代理セッションの開始時と終了時に、追加の監査イベントが記録されます。
 
 ![ユーザーが代理された監査イベント。](img/impersonated_audit_events_v15_7.png)
 
@@ -102,4 +102,4 @@ GitLabインスタンス全体でのユーザーアクションからの監査�
 
 ## 監査イベントにコントリビュートする {#contribute-to-audit-events}
 
-監査イベントへのコントリビュートに関する情報については、[監査イベントにコントリビュートする](../../user/compliance/audit_events.md#contribute-to-audit-events)を参照してください。
+監査イベントへのコントリビュートについては、[監査イベントにコントリビュートする](../../user/compliance/audit_events.md#contribute-to-audit-events)を参照してください。

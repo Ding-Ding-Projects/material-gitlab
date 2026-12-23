@@ -136,14 +136,22 @@ RSpec.describe SearchController, :with_current_organization, feature_category: :
       end
 
       context 'for merge_request scope' do
+        # Each project sits in its own nested group so that a regression in
+        # route or namespace preloading surfaces as an N+1 instead of being
+        # absorbed by a shared namespace.
+        let(:projects) do
+          Array.new(3) do
+            create(:project, :public, :repository, :wiki_repo, group: create(:group, parent: create(:group)))
+          end
+        end
+
         let(:creation_traits) { [:unique_branches] }
         let(:labels) { create_list(:label, 3, project: project) }
         let(:object) { :merge_request }
         let(:creation_args) { { source_project: project, title: 'foo', labels: labels } }
         let(:params) { { search: 'foo', scope: 'merge_requests' } }
-        # some N+1 queries still exist
-        # each merge request runs an extra query for project routes
-        let(:threshold) { 4 }
+        # 1 batched query preloading the parent namespaces of the result projects
+        let(:threshold) { 1 }
 
         it_behaves_like 'an efficient database result'
       end

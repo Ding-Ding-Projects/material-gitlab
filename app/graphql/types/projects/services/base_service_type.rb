@@ -9,7 +9,9 @@ module Types
 
         implements Types::Projects::ServiceType
 
-        authorize :admin_project
+        authorize :read_integration
+
+        authorize_granular_token permissions: :read_integration, boundary: :project, boundary_type: :project
       end
     end
   end

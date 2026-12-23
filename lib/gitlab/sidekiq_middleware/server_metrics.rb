@@ -127,13 +127,9 @@ module Gitlab
 
         @metrics[:sidekiq_running_jobs].increment(labels, 1)
 
-        if job['retry_count'].present?
-          @metrics[:sidekiq_jobs_retried_total].increment(labels, 1)
-        end
+        @metrics[:sidekiq_jobs_retried_total].increment(labels, 1) if job['retry_count'].present?
 
-        if job['interrupted_count'].present?
-          @metrics[:sidekiq_jobs_interrupted_total].increment(labels, 1)
-        end
+        @metrics[:sidekiq_jobs_interrupted_total].increment(labels, 1) if job['interrupted_count'].present?
 
         @job_succeeded = false
         monotonic_time_start = Gitlab::Metrics::System.monotonic_time
@@ -196,7 +192,7 @@ module Gitlab
           @metrics[:sidekiq_jobs_completion_seconds_sum].increment(labels, monotonic_time)
           @metrics[:sidekiq_jobs_completion_count].increment(labels, 1)
           @metrics[:sidekiq_jobs_cpu_seconds_sum].increment(labels, job_thread_cputime)
-          @metrics[:sidekiq_jobs_db_seconds_sum].increment(labels, ActiveRecord::RuntimeRegistry.sql_runtime / 1000)
+          @metrics[:sidekiq_jobs_db_seconds_sum].increment(labels, Gitlab::Database::SqlRuntime.total_ms / 1000)
           @metrics[:sidekiq_jobs_gitaly_seconds_sum].increment(labels, get_gitaly_time(instrumentation))
           @metrics[:sidekiq_redis_requests_duration_seconds_sum].increment(labels, get_redis_time(instrumentation))
           @metrics[:sidekiq_elasticsearch_requests_duration_seconds_sum].increment(labels, get_elasticsearch_time(instrumentation))
@@ -209,7 +205,7 @@ module Gitlab
 
         @metrics[:sidekiq_jobs_completion_seconds]&.observe(labels, monotonic_time)
 
-        @metrics[:sidekiq_jobs_db_seconds]&.observe(labels, ActiveRecord::RuntimeRegistry.sql_runtime / 1000)
+        @metrics[:sidekiq_jobs_db_seconds]&.observe(labels, Gitlab::Database::SqlRuntime.total_ms / 1000)
         @metrics[:sidekiq_jobs_gitaly_seconds]&.observe(labels, get_gitaly_time(instrumentation))
         @metrics[:sidekiq_redis_requests_duration_seconds]&.observe(labels, get_redis_time(instrumentation))
         @metrics[:sidekiq_elasticsearch_requests_duration_seconds]&.observe(labels, get_elasticsearch_time(instrumentation))
@@ -237,8 +233,7 @@ module Gitlab
         @metrics[:sidekiq_gvl_measurement_enabled].set(labels, gvl_tools_enabled? ? 1 : 0)
 
         gvl_thread_wait = get_gvl_thread_wait_time(instrumentation)
-        gvl_process_wait = get_gvl_process_wait_time(instrumentation)
-        return unless gvl_thread_wait && gvl_process_wait
+        return unless gvl_thread_wait
 
         unless @metrics[:sidekiq_gvl_thread_wait_seconds]
           @metrics[:sidekiq_gvl_thread_wait_seconds] = ::Gitlab::Metrics.histogram(
@@ -248,16 +243,7 @@ module Gitlab
             SIDEKIQ_LATENCY_BUCKETS)
         end
 
-        unless @metrics[:sidekiq_gvl_process_wait_seconds]
-          @metrics[:sidekiq_gvl_process_wait_seconds] = ::Gitlab::Metrics.gauge(
-            :sidekiq_gvl_process_wait_seconds,
-            'Seconds of this process waiting for GVL',
-            {},
-            :all)
-        end
-
         @metrics[:sidekiq_gvl_thread_wait_seconds].observe(labels, gvl_thread_wait)
-        @metrics[:sidekiq_gvl_process_wait_seconds].increment(labels, gvl_process_wait)
       end
 
       def with_load_balancing_settings(job)
@@ -305,10 +291,6 @@ module Gitlab
 
       def get_gvl_thread_wait_time(payload)
         payload[:gvl_thread_wait_s]
-      end
-
-      def get_gvl_process_wait_time(payload)
-        payload[:gvl_process_wait_s]
       end
 
       def gvl_tools_enabled?

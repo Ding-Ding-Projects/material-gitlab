@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: Google CloudワークロードアイデンティティフェデレーションとIAMポリシー
 ---
 
@@ -73,7 +73,7 @@ GitLab UIを使用してワークロードアイデンティティフェデレ�
 
 ### Google Cloud CLIを使用する {#with-the-google-cloud-cli}
 
-前提要件: 
+前提条件: 
 
 - Google Cloud CLIは、Google Cloudで[インストールおよび認証されている](https://cloud.google.com/sdk/docs/install)必要があります。
 - Google Cloudでワークロードアイデンティティフェデレーションを管理するには、[権限](https://cloud.google.com/iam/docs/manage-workload-identity-pools-providers#required-roles)が必要です。

@@ -63,9 +63,6 @@ export default {
     },
   },
   modalId: REMOVE_BILLABLE_MEMBER_MODAL_ID,
-  i18n: {
-    inputLabel: s__('Billing|Type %{username} to confirm'),
-  },
 };
 </script>
 
@@ -90,7 +87,7 @@ export default {
     </p>
 
     <label id="input-label">
-      <gl-sprintf :message="$options.i18n.inputLabel">
+      <gl-sprintf :message="s__('Billing|Type %{username} to confirm')">
         <template #username>
           <gl-badge variant="danger">{{ billableMemberToRemove.username }}</gl-badge>
         </template>

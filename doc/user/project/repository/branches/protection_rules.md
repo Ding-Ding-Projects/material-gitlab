@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Repository Services
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: How protection rules work with protected branches in GitLab, especially in complex scenarios.
 title: Protection rules and permissions
 ---
@@ -46,7 +46,7 @@ When a branch is protected, the default behavior enforces these restrictions:
 
 1. Users with the Developer role can create a project in a group, but might not be allowed to
    initially push to the [default branch](default.md).
-1. No one can delete a protected branch using Git commands, however, users with at least Maintainer
+1. No one can delete a protected branch using Git commands. However, users with at least Maintainer
    role can [delete a protected branch](protected.md#delete-protected-branches) from the UI or API.
 
 When you configure these permissions, selecting a role grants access to users with that role and all

@@ -2,7 +2,8 @@ import { GlCollapse, GlLoadingIcon, GlAnimatedChevronRightDownIcon } from '@gitl
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 
-import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { parseBoolean } from '@gitlab/frontend-utils';
+import { mountExtended } from 'helpers/vue_test_utils_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import HealthCheckList from 'ee/usage_quotas/code_suggestions/components/health_check_list.vue';
@@ -10,7 +11,6 @@ import HealthCheckListCategory from 'ee/usage_quotas/code_suggestions/components
 import HealthCheckListLoader from 'ee/usage_quotas/code_suggestions/components/health_check_list_loader.vue';
 import getCloudConnectorHealthStatus from 'ee/usage_quotas/add_on/graphql/cloud_connector_health_check.query.graphql';
 import { probesByCategory } from 'ee/usage_quotas/code_suggestions/utils';
-import { parseBoolean } from '~/lib/utils/common_utils';
 
 import {
   MOCK_NETWORK_PROBES,
@@ -69,13 +69,13 @@ describe('HealthCheckList', () => {
   let healthStatusReq;
 
   const findGlCollapse = () => wrapper.findComponent(GlCollapse);
-  const findHealthCheckIcon = () => wrapper.findComponentByTestId('health-check-icon');
-  const findHealthCheckTitle = () => wrapper.findByTestId('health-check-title');
+  const findHealthCheckIcon = () => wrapper.findComponentByTestId('health-check-card-icon');
+  const findHealthCheckTitle = () => wrapper.findByTestId('health-check-card-title');
   const findRunHealthCheckButton = () => wrapper.findComponentByTestId('run-health-check-button');
   const findHealthCheckExpandButton = () =>
-    wrapper.findComponentByTestId('health-check-expand-button');
+    wrapper.findComponentByTestId('health-check-card-expand-button');
   const findHealthCheckExpandIcon = () => wrapper.findComponent(GlAnimatedChevronRightDownIcon);
-  const findHealthCheckExpandText = () => wrapper.findByTestId('health-check-expand-text');
+  const findHealthCheckExpandText = () => wrapper.findByTestId('health-check-card-expand-text');
   const findHealthCheckFooterLoader = () => wrapper.findComponent(GlLoadingIcon);
   const findHealthCheckFooterText = () => wrapper.findByTestId('health-check-footer-text');
   const findHealthCheckListLoader = () => wrapper.findComponent(HealthCheckListLoader);
@@ -87,7 +87,7 @@ describe('HealthCheckList', () => {
     healthStatusReq = jest.fn().mockResolvedValue(response);
     mockApollo = createMockApollo([[getCloudConnectorHealthStatus, healthStatusReq]]);
 
-    wrapper = shallowMountExtended(HealthCheckList, {
+    wrapper = mountExtended(HealthCheckList, {
       apolloProvider: mockApollo,
     });
   };
@@ -131,7 +131,7 @@ describe('HealthCheckList', () => {
       });
 
       it('disables run health check button', () => {
-        expect(findRunHealthCheckButton().attributes().disabled).toBe('true');
+        expect(findRunHealthCheckButton().attributes('aria-disabled')).toBe('true');
         expect(findRunHealthCheckButton().props('loading')).toBe(true);
       });
 
@@ -206,7 +206,7 @@ describe('HealthCheckList', () => {
       });
 
       it('disables run health check button', () => {
-        expect(findRunHealthCheckButton().attributes().disabled).toBe('true');
+        expect(findRunHealthCheckButton().attributes('aria-disabled')).toBe('true');
         expect(findRunHealthCheckButton().props('loading')).toBe(true);
       });
 
@@ -360,15 +360,17 @@ describe('HealthCheckList', () => {
       healthStatusReq.mockClear();
     });
 
-    it('when button clicked, API is called and loading state is set', async () => {
-      expect(findHealthCheckTitle().text()).toBe('No health problems detected');
-      expect(healthStatusReq).not.toHaveBeenCalled();
+    describe('when button clicked', () => {
+      it('API is called and loading state is set', async () => {
+        expect(findHealthCheckTitle().text()).toBe('No health problems detected');
+        expect(healthStatusReq).not.toHaveBeenCalled();
 
-      findRunHealthCheckButton().vm.$emit('click');
-      await nextTick();
+        findRunHealthCheckButton().vm.$emit('click');
+        await nextTick();
 
-      expect(findHealthCheckTitle().text()).toBe('Updating…');
-      expect(healthStatusReq).toHaveBeenCalledTimes(1);
+        expect(findHealthCheckTitle().text()).toBe('Updating…');
+        expect(healthStatusReq).toHaveBeenCalledTimes(1);
+      });
     });
   });
 
@@ -378,22 +380,32 @@ describe('HealthCheckList', () => {
       return waitForPromises();
     });
 
-    it('renders the download button and is enabled when not loading', () => {
-      const button = wrapper.findByTestId('download-report-button');
+    describe('when not loading', () => {
+      let button;
 
-      expect(button.exists()).toBe(true); // Check if the button is present
-      expect(button.attributes().disabled).toBeUndefined(); // Button should be enabled
+      beforeEach(() => {
+        button = wrapper.findByTestId('download-report-button');
+      });
+
+      it('renders the download button and is enabled', () => {
+        expect(button.exists()).toBe(true);
+        expect(button.attributes().disabled).toBeUndefined();
+      });
     });
 
-    it('disables the download button when loading', async () => {
-      // Simulate running the health check, which should set isLoading to true
-      findRunHealthCheckButton().vm.$emit('click');
-      await nextTick(); // Ensure reactivity updates the DOM
+    describe('when loading', () => {
+      let button;
 
-      const button = wrapper.findByTestId('download-report-button');
+      beforeEach(async () => {
+        findRunHealthCheckButton().vm.$emit('click');
+        await nextTick();
+        button = wrapper.findByTestId('download-report-button');
+      });
 
-      expect(button.exists()).toBe(true); // Check if the button is present
-      expect(button.attributes().disabled).toBe('true'); // Button should be disabled with value "true"
+      it('disables the download button', () => {
+        expect(button.exists()).toBe(true);
+        expect(button.attributes('aria-disabled')).toBe('true');
+      });
     });
   });
 });

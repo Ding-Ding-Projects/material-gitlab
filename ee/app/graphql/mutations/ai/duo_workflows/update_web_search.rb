@@ -6,6 +6,8 @@ module Mutations
       class UpdateWebSearch < BaseMutation # rubocop:disable Search/NamespacedClass -- not search infrastructure, web_search is a Duo Chat feature toggle
         graphql_name 'UpdateDuoWorkflowWebSearch'
 
+        include ::Mutations::Ai::DuoWorkflows::RequiresIdentityVerification
+
         authorize :update_duo_workflow
         authorize_granular_token permissions: :update_duo_workflow, boundary: :user, boundary_type: :user
 
@@ -30,9 +32,10 @@ module Mutations
           description: 'Errors encountered during update.'
 
         def resolve(workflow_id:, web_search_enabled:)
-          raise_resource_not_available_error! unless Feature.enabled?(:dap_web_search, current_user)
+          workflow = ::Gitlab::Graphql::Lazy.force(find_object(id: workflow_id))
 
-          workflow = authorized_find!(id: workflow_id)
+          raise_if_identity_verification_required!(workflow&.resource_parent)
+          authorize!(workflow)
 
           result = ::Ai::DuoWorkflows::UpdateWebSearchService.new(
             workflow: workflow,

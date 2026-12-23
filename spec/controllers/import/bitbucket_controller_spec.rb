@@ -7,7 +7,6 @@ RSpec.describe Import::BitbucketController, feature_category: :importers do
 
   let(:user) { create(:user) }
   let(:token) { "asdasd12345" }
-  let(:secret) { "sekrettt" }
   let(:refresh_token) { SecureRandom.hex(15) }
   let(:access_params) { { token: token, expires_at: nil, expires_in: nil, refresh_token: nil } }
   let(:code) { SecureRandom.hex(8) }
@@ -58,9 +57,9 @@ RSpec.describe Import::BitbucketController, feature_category: :importers do
       let(:expires_at) { Time.current + 1.day }
       let(:expires_in) { 1.day }
       let(:access_token) do
-        double(
+        instance_double(
+          OAuth2::AccessToken,
           token: token,
-          secret: secret,
           expires_at: expires_at,
           expires_in: expires_in,
           refresh_token: refresh_token
@@ -106,16 +105,41 @@ RSpec.describe Import::BitbucketController, feature_category: :importers do
   end
 
   describe "GET status" do
-    before do
-      @repo = double(name: 'vim', slug: 'vim', owner: 'asd', full_name: 'asd/vim', clone_url: 'http://test.host/demo/url.git', 'valid?' => true)
-      @invalid_repo = double(name: 'mercurialrepo', slug: 'mercurialrepo', owner: 'asd', full_name: 'asd/mercurialrepo', clone_url: 'http://test.host/demo/mercurialrepo.git', 'valid?' => false)
+    let(:repo) do
+      instance_double(
+        Bitbucket::Representation::Repo,
+        name: 'vim',
+        slug: 'vim',
+        owner: 'asd',
+        full_name: 'asd/vim',
+        clone_url: 'http://test.host/demo/url.git',
+        valid?: true
+      )
+    end
+
+    let(:invalid_repo) do
+      instance_double(
+        Bitbucket::Representation::Repo,
+        name: 'mercurialrepo',
+        slug: 'mercurialrepo',
+        owner: 'asd',
+        full_name: 'asd/mercurialrepo',
+        clone_url: 'http://test.host/demo/mercurialrepo.git',
+        valid?: false
+      )
     end
 
     context "when token does not exist" do
-      let(:random_key) { "pure_random"  }
-      let(:external_bitbucket_auth_url) { "http://fake.bitbucket.host/url" }
+      it 'returns a redirect URL the import UI can reload, so authorization starts on the HTML request' do
+        get :status, format: :json
 
-      it 'redirects to authorize url with state included' do
+        expect(response).to have_gitlab_http_status(:not_found)
+        expect(json_response['error']['redirect']).to eq(status_import_bitbucket_url)
+      end
+
+      it 'redirects the HTML status page to the Bitbucket authorize URL' do
+        random_key = "pure_random"
+        external_bitbucket_auth_url = "http://fake.bitbucket.host/url"
         allow(SecureRandom).to receive(:base64).and_return(random_key)
         allow_next_instance_of(OAuth2::Client) do |client|
           allow(client).to receive_message_chain(:auth_code, :authorize_url)
@@ -123,9 +147,55 @@ RSpec.describe Import::BitbucketController, feature_category: :importers do
             .and_return(external_bitbucket_auth_url)
         end
 
-        get :status, format: :json
+        get :status
 
         expect(controller).to redirect_to(external_bitbucket_auth_url)
+      end
+    end
+
+    context "when the access token has expired" do
+      before do
+        session[:bitbucket_token] = token
+        session[:bitbucket_refresh_token] = refresh_token
+        session[:bitbucket_expires_at] = 1.hour.ago.to_i
+        session[:bitbucket_expires_in] = 7200
+      end
+
+      it 'clears the session and returns a redirect URL for JSON requests', :aggregate_failures do
+        expect(Bitbucket::Client).not_to receive(:new)
+
+        get :status, format: :json
+
+        expect(response).to have_gitlab_http_status(:not_found)
+        expect(json_response['error']['redirect']).to eq(status_import_bitbucket_url)
+        expect(session[:bitbucket_token]).to be_nil
+        expect(session[:bitbucket_refresh_token]).to be_nil
+        expect(session[:bitbucket_expires_at]).to be_nil
+      end
+
+      it 'keeps namespace_id on the JSON redirect URL', :aggregate_failures do
+        expect(Bitbucket::Client).not_to receive(:new)
+
+        get :status, params: { namespace_id: 42 }, format: :json
+
+        expect(response).to have_gitlab_http_status(:not_found)
+        expect(json_response['error']['redirect']).to eq(status_import_bitbucket_url(namespace_id: 42))
+        expect(session[:bitbucket_token]).to be_nil
+      end
+
+      it 'clears the session and redirects the HTML status page to Bitbucket', :aggregate_failures do
+        allow_next_instance_of(OAuth2::Client) do |client|
+          allow(client).to receive_message_chain(:auth_code, :authorize_url)
+            .and_return('http://fake.bitbucket.host/url')
+        end
+
+        expect(Bitbucket::Client).not_to receive(:new)
+
+        get :status
+
+        expect(controller).to redirect_to('http://fake.bitbucket.host/url')
+        expect(session[:bitbucket_token]).to be_nil
+        expect(session[:bitbucket_refresh_token]).to be_nil
       end
     end
 
@@ -142,23 +212,41 @@ RSpec.describe Import::BitbucketController, feature_category: :importers do
       end
 
       it_behaves_like 'import controller status' do
-        let(:repo) { @repo }
-        let(:repo_id) { @repo.full_name }
-        let(:import_source) { @repo.full_name }
+        let(:repo_id) { repo.full_name }
+        let(:import_source) { repo.full_name }
         let(:provider_name) { 'bitbucket' }
         let(:client_repos_field) { :multi_workspace_repos }
       end
 
+      context 'when rendering the HTML status page with a namespace_id', :aggregate_failures do
+        render_views
+
+        let(:user) { create(:user, :with_namespace) }
+        let(:group) { create(:group).tap { |g| g.add_owner(user) } }
+
+        it 'includes namespace_id on the JSON endpoint data attributes' do
+          get :status, params: { namespace_id: group.id }
+
+          expect(response).to have_gitlab_http_status(:ok)
+
+          element = Nokogiri::HTML(response.body).at_css('#import-projects-mount-element')
+
+          expect(element['data-repos-path']).to include("namespace_id=#{group.id}")
+          expect(element['data-jobs-path']).to include("namespace_id=#{group.id}")
+          expect(element['data-import-path']).to include("namespace_id=#{group.id}")
+        end
+      end
+
       it 'returns invalid repos' do
-        allow_any_instance_of(Bitbucket::Client).to receive(:multi_workspace_repos).and_return([@repo, @invalid_repo])
+        allow_any_instance_of(Bitbucket::Client).to receive(:multi_workspace_repos).and_return([repo, invalid_repo])
 
         get :status, format: :json
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(json_response['incompatible_repos'].length).to eq(1)
-        expect(json_response.dig("incompatible_repos", 0, "id")).to eq(@invalid_repo.full_name)
+        expect(json_response.dig("incompatible_repos", 0, "id")).to eq(invalid_repo.full_name)
         expect(json_response['provider_repos'].length).to eq(1)
-        expect(json_response.dig("provider_repos", 0, "id")).to eq(@repo.full_name)
+        expect(json_response.dig("provider_repos", 0, "id")).to eq(repo.full_name)
       end
 
       context 'when filtering' do
@@ -173,7 +261,7 @@ RSpec.describe Import::BitbucketController, feature_category: :importers do
               filter: expected_filter,
               limit: Import::BitbucketController::PAGE_LENGTH,
               workspace_paging_info: []
-            ).and_return([@repo])
+            ).and_return([repo])
           end
 
           subject
@@ -192,7 +280,7 @@ RSpec.describe Import::BitbucketController, feature_category: :importers do
         end
 
         before do
-          allow(collection).to receive(:partition).and_return([[@repo], []])
+          allow(collection).to receive(:partition).and_return([[repo], []])
         end
 
         it 'fetches multi workspace repos and includes workspace_paging_info in response' do
@@ -298,17 +386,13 @@ RSpec.describe Import::BitbucketController, feature_category: :importers do
   end
 
   describe "POST create" do
+    let_it_be(:project) { create(:project) }
+
     let(:bitbucket_username) { user.username }
-
-    let(:bitbucket_user) do
-      double(username: bitbucket_username)
-    end
-
+    let(:bitbucket_user) { instance_double(Bitbucket::Representation::User, username: bitbucket_username) }
     let(:bitbucket_repo) do
-      double(slug: "vim", owner: bitbucket_username, name: 'vim')
+      instance_double(Bitbucket::Representation::Repo, slug: "vim", owner: bitbucket_username, name: 'vim')
     end
-
-    let(:project) { create(:project) }
 
     before do
       allow_any_instance_of(Bitbucket::Client).to receive(:repo).and_return(bitbucket_repo)
@@ -319,7 +403,7 @@ RSpec.describe Import::BitbucketController, feature_category: :importers do
     it 'returns 200 response when the project is imported successfully' do
       allow(Gitlab::BitbucketImport::ProjectCreator)
         .to receive(:new).with(bitbucket_repo, bitbucket_repo.name, user.namespace, user, access_params)
-        .and_return(double(execute: project))
+        .and_return(instance_double(Gitlab::BitbucketImport::ProjectCreator, execute: project))
 
       post :create, format: :json
 
@@ -334,10 +418,61 @@ RSpec.describe Import::BitbucketController, feature_category: :importers do
       expect(response).to have_gitlab_http_status(:ok)
     end
 
+    context 'when the access token has expired' do
+      before do
+        session[:bitbucket_expires_at] = 1.hour.ago.to_i
+        session[:bitbucket_refresh_token] = refresh_token
+        session[:bitbucket_expires_in] = 7200
+      end
+
+      it 'clears the session and returns a redirect URL instead of refreshing', :aggregate_failures do
+        expect(Bitbucket::Client).not_to receive(:new)
+        expect(Gitlab::BitbucketImport::ProjectCreator).not_to receive(:new)
+
+        post :create, format: :json
+
+        expect(response).to have_gitlab_http_status(:not_found)
+        expect(json_response['error']['redirect']).to eq(status_import_bitbucket_url)
+        expect(session[:bitbucket_token]).to be_nil
+        expect(session[:bitbucket_refresh_token]).to be_nil
+      end
+    end
+
+    it 'passes the client connection credentials, which may have been refreshed in memory' do
+      refreshed = {
+        token: 'rotated-token',
+        expires_at: 2.hours.from_now.to_i,
+        expires_in: 7200,
+        refresh_token: 'rotated-refresh'
+      }
+      allow_next_instance_of(Bitbucket::Client) do |client|
+        allow(client).to receive(:connection)
+          .and_return(instance_double(Bitbucket::OauthConnection, **refreshed))
+      end
+
+      expect(Gitlab::BitbucketImport::ProjectCreator)
+        .to receive(:new).with(bitbucket_repo, bitbucket_repo.name, user.namespace, user, refreshed)
+        .and_return(instance_double(Gitlab::BitbucketImport::ProjectCreator, execute: project))
+
+      post :create, format: :json
+
+      expect(response).to have_gitlab_http_status(:ok)
+    end
+
+    it 'stashes request_channel: :ui for the created import state', :request_store do
+      allow(Gitlab::BitbucketImport::ProjectCreator)
+        .to receive(:new).with(bitbucket_repo, bitbucket_repo.name, user.namespace, user, access_params)
+        .and_return(instance_double(Gitlab::BitbucketImport::ProjectCreator, execute: project))
+
+      post :create, format: :json
+
+      expect(Gitlab::Import::RequestChannel.stashed).to eq(:ui)
+    end
+
     it 'returns 422 response when the project could not be imported' do
       allow(Gitlab::BitbucketImport::ProjectCreator)
         .to receive(:new).with(bitbucket_repo, bitbucket_repo.name, user.namespace, user, access_params)
-        .and_return(double(execute: build(:project)))
+        .and_return(instance_double(Gitlab::BitbucketImport::ProjectCreator, execute: build(:project)))
 
       post :create, format: :json
 
@@ -351,7 +486,7 @@ RSpec.describe Import::BitbucketController, feature_category: :importers do
         it "takes the current user's namespace" do
           expect(Gitlab::BitbucketImport::ProjectCreator)
             .to receive(:new).with(bitbucket_repo, bitbucket_repo.name, user.namespace, user, access_params)
-            .and_return(double(execute: project))
+            .and_return(instance_double(Gitlab::BitbucketImport::ProjectCreator, execute: project))
 
           post :create, format: :json
         end
@@ -363,7 +498,7 @@ RSpec.describe Import::BitbucketController, feature_category: :importers do
         it "takes the current user's namespace" do
           expect(Gitlab::BitbucketImport::ProjectCreator)
             .to receive(:new).with(bitbucket_repo, bitbucket_repo.name, user.namespace, user, access_params)
-            .and_return(double(execute: project))
+            .and_return(instance_double(Gitlab::BitbucketImport::ProjectCreator, execute: project))
 
           post :create, format: :json
         end
@@ -374,7 +509,8 @@ RSpec.describe Import::BitbucketController, feature_category: :importers do
 
         it 'returns unauthorized' do
           allow(controller).to receive(:current_user).and_return(user)
-          allow(user).to receive(:can?).and_return(false)
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(user, :import_projects, anything).and_return(false)
 
           post :create, format: :json
         end
@@ -399,7 +535,7 @@ RSpec.describe Import::BitbucketController, feature_category: :importers do
           it "takes the existing namespace" do
             expect(Gitlab::BitbucketImport::ProjectCreator)
               .to receive(:new).with(bitbucket_repo, bitbucket_repo.name, existing_namespace, user, access_params)
-              .and_return(double(execute: project))
+              .and_return(instance_double(Gitlab::BitbucketImport::ProjectCreator, execute: project))
 
             post :create, format: :json
           end
@@ -419,7 +555,7 @@ RSpec.describe Import::BitbucketController, feature_category: :importers do
         context "when current user can create namespaces" do
           it "creates the namespace" do
             expect(Gitlab::BitbucketImport::ProjectCreator)
-              .to receive(:new).and_return(double(execute: project))
+              .to receive(:new).and_return(instance_double(Gitlab::BitbucketImport::ProjectCreator, execute: project))
 
             expect { post :create, format: :json }.to change { Namespace.count }.by(1)
           end
@@ -427,7 +563,7 @@ RSpec.describe Import::BitbucketController, feature_category: :importers do
           it "takes the new namespace" do
             expect(Gitlab::BitbucketImport::ProjectCreator)
               .to receive(:new).with(bitbucket_repo, bitbucket_repo.name, an_instance_of(Group), user, access_params)
-              .and_return(double(execute: project))
+              .and_return(instance_double(Gitlab::BitbucketImport::ProjectCreator, execute: project))
 
             post :create, format: :json
           end
@@ -440,7 +576,7 @@ RSpec.describe Import::BitbucketController, feature_category: :importers do
 
           it "doesn't create the namespace" do
             expect(Gitlab::BitbucketImport::ProjectCreator)
-              .to receive(:new).and_return(double(execute: project))
+              .to receive(:new).and_return(instance_double(Gitlab::BitbucketImport::ProjectCreator, execute: project))
 
             expect { post :create, format: :json }.not_to change { Namespace.count }
 
@@ -456,7 +592,7 @@ RSpec.describe Import::BitbucketController, feature_category: :importers do
           it "takes the current user's namespace" do
             expect(Gitlab::BitbucketImport::ProjectCreator)
               .to receive(:new).with(bitbucket_repo, bitbucket_repo.name, user.namespace, user, access_params)
-              .and_return(double(execute: project))
+              .and_return(instance_double(Gitlab::BitbucketImport::ProjectCreator, execute: project))
 
             post :create, format: :json
           end
@@ -471,10 +607,28 @@ RSpec.describe Import::BitbucketController, feature_category: :importers do
 
             post :create, format: :json
           end
+
+          it "clears session credentials and returns a redirect URL the import UI can reload", :aggregate_failures do
+            session[:bitbucket_refresh_token] = refresh_token
+            session[:bitbucket_expires_at] = 1.hour.from_now.to_i
+            session[:bitbucket_expires_in] = 7200
+
+            expect(Bitbucket::Client).to receive(:new).and_raise(error)
+            allow(controller).to receive(:log_exception)
+
+            post :create, format: :json
+
+            expect(response).to have_gitlab_http_status(:not_found)
+            expect(json_response['error']['redirect']).to eq(status_import_bitbucket_url)
+            expect(session[:bitbucket_token]).to be_nil
+            expect(session[:bitbucket_refresh_token]).to be_nil
+            expect(session[:bitbucket_expires_at]).to be_nil
+            expect(session[:bitbucket_expires_in]).to be_nil
+          end
         end
 
         context "for OAuth2 errors" do
-          let(:fake_response) { double('Faraday::Response', headers: {}, body: '', status: 403) }
+          let(:fake_response) { instance_double(Faraday::Response, headers: {}, body: '', status: 403) }
           let(:error) { OAuth2::Error.new(OAuth2::Response.new(fake_response)) }
 
           it_behaves_like "handles exceptions"
@@ -501,7 +655,7 @@ RSpec.describe Import::BitbucketController, feature_category: :importers do
       it 'takes the selected namespace and name' do
         expect(Gitlab::BitbucketImport::ProjectCreator)
           .to receive(:new).with(bitbucket_repo, test_name, nested_namespace, user, access_params)
-            .and_return(double(execute: project))
+            .and_return(instance_double(Gitlab::BitbucketImport::ProjectCreator, execute: project))
 
         post :create, params: { target_namespace: nested_namespace.full_path, new_name: test_name }, format: :json
       end
@@ -513,7 +667,7 @@ RSpec.describe Import::BitbucketController, feature_category: :importers do
       it 'takes the selected namespace and name' do
         expect(Gitlab::BitbucketImport::ProjectCreator)
           .to receive(:new).with(bitbucket_repo, test_name, kind_of(Namespace), user, access_params)
-            .and_return(double(execute: project))
+            .and_return(instance_double(Gitlab::BitbucketImport::ProjectCreator, execute: project))
 
         post :create, params: { target_namespace: 'foo/bar', new_name: test_name }, format: :json
       end
@@ -521,7 +675,7 @@ RSpec.describe Import::BitbucketController, feature_category: :importers do
       it 'creates the namespaces' do
         allow(Gitlab::BitbucketImport::ProjectCreator)
           .to receive(:new).with(bitbucket_repo, test_name, kind_of(Namespace), user, access_params)
-            .and_return(double(execute: project))
+            .and_return(instance_double(Gitlab::BitbucketImport::ProjectCreator, execute: project))
 
         expect { post :create, params: { target_namespace: 'foo/bar', new_name: test_name }, format: :json }
           .to change { Namespace.count }.by(2)
@@ -530,7 +684,7 @@ RSpec.describe Import::BitbucketController, feature_category: :importers do
       it 'new namespace has the right parent' do
         allow(Gitlab::BitbucketImport::ProjectCreator)
           .to receive(:new).with(bitbucket_repo, test_name, kind_of(Namespace), user, access_params)
-            .and_return(double(execute: project))
+            .and_return(instance_double(Gitlab::BitbucketImport::ProjectCreator, execute: project))
 
         post :create, params: { target_namespace: 'foo/bar', new_name: test_name }, format: :json
 
@@ -549,7 +703,7 @@ RSpec.describe Import::BitbucketController, feature_category: :importers do
       it 'takes the selected namespace and name' do
         expect(Gitlab::BitbucketImport::ProjectCreator)
           .to receive(:new).with(bitbucket_repo, test_name, kind_of(Namespace), user, access_params)
-            .and_return(double(execute: project))
+            .and_return(instance_double(Gitlab::BitbucketImport::ProjectCreator, execute: project))
 
         post :create, params: { target_namespace: 'foo/foobar/bar', new_name: test_name }, format: :json
       end
@@ -557,7 +711,7 @@ RSpec.describe Import::BitbucketController, feature_category: :importers do
       it 'creates the namespaces' do
         allow(Gitlab::BitbucketImport::ProjectCreator)
           .to receive(:new).with(bitbucket_repo, test_name, kind_of(Namespace), user, access_params)
-            .and_return(double(execute: project))
+            .and_return(instance_double(Gitlab::BitbucketImport::ProjectCreator, execute: project))
 
         expect { post :create, params: { target_namespace: 'foo/foobar/bar', new_name: test_name }, format: :json }
           .to change { Namespace.count }.by(2)
@@ -591,6 +745,32 @@ RSpec.describe Import::BitbucketController, feature_category: :importers do
         expect(response).to have_gitlab_http_status(:unprocessable_entity)
         expect(response.parsed_body['errors']).to eq(s_('BitbucketImport|You are not allowed to import projects in this namespace.'))
       end
+    end
+  end
+
+  describe 'GET realtime_changes' do
+    it 'returns import status when the access token is present but expired', :aggregate_failures do
+      assign_session_tokens
+      session[:bitbucket_refresh_token] = refresh_token
+      session[:bitbucket_expires_at] = 1.hour.ago.to_i
+      session[:bitbucket_expires_in] = 7200
+
+      expect(Bitbucket::Client).not_to receive(:new)
+
+      get :realtime_changes, format: :json
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(response.parsed_body).to be_an(Array)
+      expect(session[:bitbucket_token]).to eq(token)
+      expect(session[:bitbucket_refresh_token]).to eq(refresh_token)
+      expect(session[:bitbucket_expires_at]).to be_present
+    end
+
+    it 'returns a redirect URL when the access token is missing' do
+      get :realtime_changes, format: :json
+
+      expect(response).to have_gitlab_http_status(:not_found)
+      expect(json_response['error']['redirect']).to eq(status_import_bitbucket_url)
     end
   end
 end

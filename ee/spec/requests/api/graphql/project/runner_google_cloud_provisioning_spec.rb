@@ -126,13 +126,12 @@ RSpec.describe 'runnerGoogleCloudProvisioning', feature_category: :runner_core d
       context 'with nil runner token' do
         let(:runner_token) { nil }
 
-        it 'is successful and generates a unique deployment id',
-          quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/448408' do
+        it 'is successful and generates a unique deployment id' do
           request
           expect_graphql_errors_to_be_empty
 
           expect(options_response).to match([
-            a_hash_including('instructions' => /name = "grit-[A-Za-z0-9_\-]{1,8}"/),
+            a_hash_including('instructions' => /name = "grit-[A-Za-z0-9_-]{1,8}"/),
             an_instance_of(Hash)
           ])
         end
@@ -188,6 +187,97 @@ RSpec.describe 'runnerGoogleCloudProvisioning', feature_category: :runner_core d
       end
 
       it { is_expected.to be_nil }
+    end
+  end
+
+  shared_examples 'a granular token reading the provisioning information' do |parent_permission|
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    let(:user) { current_user }
+    let(:boundary_object) { container }
+    let(:inner_fragment) do
+      <<~QUERY
+        projectSetupShellScript
+        provisioningSteps(
+          region: "us-central1", zone: "us-central1-a", ephemeralMachineType: "n2d-standard-2",
+          runnerToken: "#{runner.token}"
+        ) { title }
+      QUERY
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL',
+      [parent_permission, :read_runner_cloud_provisioning_info, :provision_cloud_runner]
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [parent_permission, :read_runner_cloud_provisioning_info] do
+      let(:skipped_data_path) { [parent_field, :runner_cloud_provisioning, :project_setup_shell_script] }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [parent_permission, :provision_cloud_runner] do
+      let(:skipped_data_path) { [parent_field, :runner_cloud_provisioning, :provisioning_steps, :title] }
+    end
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', parent_permission do
+      let(:parent_data_path) { [parent_field] }
+      let(:field_data_path) { [parent_field, :runner_cloud_provisioning] }
+    end
+
+    context 'when runnerToken is omitted' do
+      let(:permissions) { [parent_permission, :read_runner_cloud_provisioning] }
+      let(:pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(container), permissions: permissions)
+      end
+
+      let(:path) { [parent_field, :runner_cloud_provisioning] }
+      let(:inner_fragment) do
+        <<~QUERY
+          projectSetupShellScript
+          provisioningSteps(
+            region: "us-central1", zone: "us-central1-a", ephemeralMachineType: "n2d-standard-2"
+          ) { title }
+        QUERY
+      end
+
+      context 'when the PAT lacks create_runner' do
+        it 'returns the setup script but denies the provisioning steps', :aggregate_failures do
+          request
+
+          expect(graphql_data_at(*path, :project_setup_shell_script)).to be_present
+          expect(graphql_data_at(*path, :provisioning_steps)).to be_nil
+          expect_graphql_errors_to_include(/permissions: \[Runner: Create\]\./)
+        end
+      end
+
+      context 'when the PAT has create_runner' do
+        let(:permissions) { [parent_permission, :read_runner_cloud_provisioning, :create_runner] }
+
+        it 'returns the provisioning steps', :aggregate_failures do
+          request
+
+          expect_graphql_errors_to_be_empty
+          expect(graphql_data_at(*path, :provisioning_steps)).to be_present
+        end
+      end
+    end
+  end
+
+  context 'with a granular token' do
+    let_it_be(:runner) { create(:ci_runner, :project, projects: [project]) }
+
+    context 'on a group' do
+      let(:parent_field) { :group }
+      let(:container) { group }
+      let(:current_user) { group_owner }
+
+      it_behaves_like 'a granular token reading the provisioning information', :read_group
+    end
+
+    context 'on a project' do
+      let(:parent_field) { :project }
+      let(:container) { project }
+      let(:current_user) { project_maintainer }
+
+      it_behaves_like 'a granular token reading the provisioning information', :read_project
     end
   end
 end

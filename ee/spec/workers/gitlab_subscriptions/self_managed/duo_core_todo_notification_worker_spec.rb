@@ -22,20 +22,16 @@ RSpec.describe GitlabSubscriptions::SelfManaged::DuoCoreTodoNotificationWorker, 
         expect(Todo.all.pluck(:user_id)).to match_array(users.map(&:id))
       end
 
-      context 'when the job was enqueued without an organization ID' do
-        subject(:perform) { described_class.new.perform }
+      context 'when the organization does not exist' do
+        subject(:perform) { described_class.new.perform(non_existing_record_id) }
 
-        before do
-          allow(::Organizations::Organization).to receive(:default_organization).and_return(organization)
-        end
-
-        it 'creates todos using the default organization settings' do
-          expect { perform }.to change { Todo.count }.by(3)
+        it 'does not create todos' do
+          expect { perform }.not_to change { Todo.count }
         end
       end
 
-      context 'when the organization does not exist' do
-        subject(:perform) { described_class.new.perform(non_existing_record_id) }
+      context 'when the job was enqueued without an organization ID' do
+        subject(:perform) { described_class.new.perform }
 
         it 'does not create todos' do
           expect { perform }.not_to change { Todo.count }

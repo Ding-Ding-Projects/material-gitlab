@@ -3,11 +3,8 @@
 module API
   class API < ::API::Base
     include APIGuard
-    include Helpers::OpenApi
 
-    use ::Gitlab::Middleware::IpAddress
-
-    LOG_FILENAME = Rails.root.join("log", "api_json.log")
+    LOG_FILENAME = Rails.root.join("log/api_json.log")
 
     # Origin of the catch-all `route :any, '*path'` that handles requests mapping to no real
     # endpoint (unknown paths and unmatched API versions).
@@ -21,7 +18,11 @@ module API
     # nothing in production. Returning self from #clone keeps LOGGER the single emitting object, so specs
     # can stub LOGGER directly.
     LOGGER = Logger.new(LOG_FILENAME, level: ::Gitlab::Utils.to_rails_log_level(ENV["GITLAB_LOG_LEVEL"], :info))
-      .tap { |logger| def logger.clone = self }
+      .tap do |logger|
+        def logger.clone
+          self
+        end
+      end
 
     class MovedPermanentlyError < StandardError
       MSG_PREFIX = 'This resource has been moved permanently to'
@@ -36,7 +37,7 @@ module API
     end
 
     insert_before Grape::Middleware::Error,
-      GrapeLogging::Middleware::RequestLogger,
+      Gitlab::GrapeLogging::Middleware::RequestLogger,
       logger: LOGGER,
       formatter: LOG_FORMATTER,
       include: [
@@ -56,6 +57,8 @@ module API
         Gitlab::GrapeLogging::Loggers::UrgencyLogger.new,
         Gitlab::GrapeLogging::Loggers::FeatureFlagStatesLogger.new
       ]
+
+    insert_before Grape::Middleware::Formatter, Gitlab::PerformanceBar::SaveProfile
 
     allow_access_with_scope :api
     allow_access_with_scope :read_api, if: ->(request) { request.get? || request.head? }
@@ -110,29 +113,15 @@ module API
     end
 
     before_validation do
-      next if ::Current.organization_assigned
-
       endpoint_class = request.env[Grape::Env::API_ENDPOINT]&.options&.dig(:for)
       next if endpoint_class.respond_to?(:skip_global_organization_setup?) &&
         endpoint_class.skip_global_organization_setup?
 
-      begin
-        ::Current.organization = Gitlab::Current::Organization.new(
-          params: {},
-          user: -> { safe_find_organization_actor_from_sources },
-          rack_env: request.env
-        ).organization
-      rescue ::Current::OrganizationAlreadyAssignedError
-        # The earlier check is the canonical guard, but some tests stub
-        # Current.organization_assigned to return false while the underlying
-        # attribute is in fact set. Treat the resulting double-assignment as
-        # a no-op rather than letting it abort the request.
-      end
-
-      # Mirror what set_current_organization in lib/api/helpers.rb does after
-      # assigning, so write requests to a read-only organization are rejected
-      # even when this hook short-circuits the per-endpoint helper.
-      check_organization_read_only!
+      # safe_find_organization_actor_from_sources is passed instead of the helper's
+      # current_user default because current_user raises on invalid tokens and
+      # has side effects (load-balancer sticking, auditing) that must not run
+      # for every request this early.
+      set_current_organization(user: -> { safe_find_organization_actor_from_sources })
     end
 
     before do
@@ -199,8 +188,11 @@ module API
       error!(e.message, e.status, e.headers || {})
     end
 
+    # Grape's error middleware accepts only a Rack::Response or an error hash here, and it reformats
+    # the hash: `error!` would wrap the body in JSON and add a JSON content type, while `redirect`
+    # returns a String it rejects. This keeps the bare-string body the original `rack_response` built.
     rescue_from MovedPermanentlyError do |e|
-      rack_response(e.message, 301, { 'Location' => e.location_url })
+      Rack::Response.new([e.message], 301, { 'Location' => e.location_url })
     end
 
     rescue_from Gitlab::Auth::TooManyIps do
@@ -247,191 +239,198 @@ module API
         ::Users::ActivityService.new(author: @current_user, project: @project, namespace: @group).execute
       end
 
-      # Mount endpoints to include in the OpenAPI V2 documentation here
-      namespace do
-        # Keep in alphabetical order
-        mount ::API::AccessRequests
-        mount ::API::Admin::BatchedBackgroundMigrations
-        mount ::API::Admin::BatchedBackgroundOperations
-        mount ::API::Admin::BroadcastMessages
-        mount ::API::Admin::Ci::Variables
-        mount ::API::Admin::Dictionary
-        mount ::API::Admin::InstanceClusters
-        mount ::API::Admin::Migrations
-        mount ::API::Admin::PlanLimits
-        mount ::API::Admin::Token
-        mount ::API::AlertManagementAlerts
-        mount ::API::Appearance
-        mount ::API::Applications
-        mount ::API::Avatar
-        mount ::API::AwardEmoji
-        mount ::API::Badges
-        mount ::API::Branches
-        mount ::API::BulkImports
-        mount ::API::Ci::Catalog
-        mount ::API::Ci::JobArtifacts
-        mount ::API::Groups
-        mount ::API::Ci::Jobs
-        mount ::API::Ci::ResourceGroups
-        mount ::API::Ci::Runner
-        mount ::API::Ci::Runners
-        mount ::API::Ci::SecureFiles
-        mount ::API::Ci::Pipelines
-        mount ::API::Ci::PipelineSchedules
-        mount ::API::Ci::Triggers
-        mount ::API::Ci::Variables
-        mount ::API::ClusterDiscovery
-        mount ::API::Clusters::AgentTokens
-        mount ::API::Clusters::Agents
-        mount ::API::CargoProjectPackages
-        mount ::API::Commits
-        mount ::API::CommitStatuses
-        mount ::API::ComposerPackages
-        mount ::API::Conan::V1::InstancePackages
-        mount ::API::Conan::V1::ProjectPackages
-        mount ::API::Conan::V2::ProjectPackages
-        mount ::API::ContainerRegistryEvent
-        mount ::API::ContainerRepositories
-        mount ::API::Databases
-        mount ::API::DebianGroupPackages
-        mount ::API::DebianProjectPackages
-        mount ::API::DependencyProxy
-        mount ::API::DeployKeys
-        mount ::API::DeployTokens
-        mount ::API::Deployments
-        mount ::API::DraftNotes
-        mount ::API::Environments
-        mount ::API::ErrorTracking::ClientKeys
-        mount ::API::ErrorTracking::ProjectSettings
-        mount ::API::Events
-        mount ::API::FeatureFlags
-        mount ::API::FeatureFlagsUserLists
-        mount ::API::Features
-        mount ::API::Files
-        mount ::API::FreezePeriods
-        mount ::API::GenericPackages
-        mount ::API::Geo
-        mount ::API::GoProxy
-        mount ::API::GroupAvatar
-        mount ::API::GroupClusters
-        mount ::API::GroupContainerRepositories
-        mount ::API::GroupDebianDistributions
-        mount ::API::GroupExport
-        mount ::API::GroupImport
-        mount ::API::GroupPackages
-        mount ::API::GroupPlaceholderReassignments
-        mount ::API::GroupVariables
-        mount ::API::Glql
-        mount ::API::HelmPackages
-        mount ::API::ImportBitbucket
-        mount ::API::ImportBitbucketServer
-        mount ::API::ImportGithub
-        mount ::API::Integrations
-        mount ::API::Integrations::Slack::Events
-        mount ::API::Integrations::Slack::Interactions
-        mount ::API::Integrations::Slack::Options
-        mount ::API::Integrations::JiraConnect::Subscriptions
-        mount ::API::Integrations::JiraForge::Installations
-        mount ::API::Integrations::JiraForge::Subscriptions
-        mount ::API::Invitations
-        mount ::API::IssueLinks
-        mount ::API::Issues
-        mount ::API::Keys
-        mount ::API::Lint
-        mount ::API::Markdown
-        mount ::API::MarkdownUploads
-        mount ::API::MavenPackages
-        mount ::API::Members
-        mount ::API::MergeRequests
-        mount ::API::MergeRequestApprovals
-        mount ::API::MergeRequestDiffs
-        mount ::API::Metadata
-        mount ::API::MlModelPackages
-        mount ::API::MobilePushSubscriptions
-        mount ::API::Namespaces
-        mount ::API::NpmGroupPackages
-        mount ::API::NpmInstancePackages
-        mount ::API::NpmProjectPackages
-        mount ::API::NugetGroupPackages
-        mount ::API::NugetProjectPackages
-        mount ::API::OfflineTransfers
-        mount ::API::Organizations
-        mount ::API::PackageFiles
-        mount ::API::Pages
-        mount ::API::PagesDomains
-        mount ::API::PersonalAccessTokens::SelfInformation
-        mount ::API::PersonalAccessTokens::SelfRotation
-        mount ::API::PersonalAccessTokens
-        mount ::API::ProjectAvatar
-        mount ::API::ProjectClusters
-        mount ::API::ProjectContainerRepositories
-        mount ::API::ProjectContainerRegistryProtectionRules
-        mount ::API::ProjectContainerRegistryProtectionTagRules
-        mount ::API::ProjectDebianDistributions
-        mount ::API::ProjectEvents
-        mount ::API::ProjectExport
-        mount ::API::ProjectHooks
-        mount ::API::ProjectImport
-        mount ::API::ProjectJobTokenScope
-        mount ::API::ProjectPackages
-        mount ::API::ProjectPackagesProtectionRules
-        mount ::API::ProjectSnapshots
-        mount ::API::ProjectSnippets
-        mount ::API::ProjectStatistics
-        mount ::API::ProjectTemplates
-        mount ::API::Projects
-        mount ::API::ProtectedBranches
-        mount ::API::ProtectedTags
-        mount ::API::PypiPackages
-        mount ::API::Releases
-        mount ::API::Release::Links
-        mount ::API::RemoteMirrors
-        mount ::API::Repositories
-        mount ::API::ResourceAccessTokens::SelfRotation
-        mount ::API::ResourceMilestoneEvents
-        mount ::API::RpmProjectPackages
-        mount ::API::RubygemPackages
-        mount ::API::Search
-        mount ::API::Snippets
-        mount ::API::Statistics
-        mount ::API::Submodules
-        mount ::API::Suggestions
-        mount ::API::SupplyChain::Attestations
-        mount ::API::SystemHooks
-        mount ::API::Tags
-        mount ::API::Terraform::Modules::V1::NamespacePackages
-        mount ::API::Terraform::Modules::V1::ProjectPackages
-        mount ::API::Terraform::State
-        mount ::API::Terraform::StateProtectionRules
-        mount ::API::Terraform::StateVersion
-        mount ::API::Topics
-        mount ::API::Unleash
-        mount ::API::UsageData
-        mount ::API::UsageDataServicePing
-        mount ::API::UsageDataTrack
-        mount ::API::UsageDataNonSqlMetrics
-        mount ::API::UsageDataQueries
-        mount ::API::UserCounts
-        mount ::API::UserRunners
-        mount ::API::WebCommits
-        mount ::API::WorkItems::Delete
-        mount ::API::WorkItems::Create
-        mount ::API::WorkItems::Update
-        mount ::API::WorkItems::List
-        mount ::API::WorkItems::Show
-        mount ::API::WorkItems::Children
-        mount ::API::WorkItems::LinkedItems
-        mount ::API::WorkItems::LinkedResources
-        mount ::API::WorkItems::AwardEmoji
-        mount ::API::WorkItems::ClosingMergeRequests
-        mount ::API::WorkItems::CurrentUserTodos
-        mount ::API::WorkItems::Notes
-        mount ::API::WorkItems::Discussions
-        mount ::API::WorkItems::EmailParticipants
-        mount ::API::Wikis
-
-        add_open_api_documentation!
-      end
+      # Keep in alphabetical order
+      mount ::API::AccessRequests
+      mount ::API::Admin::BatchedBackgroundMigrations
+      mount ::API::Admin::BatchedBackgroundOperations
+      mount ::API::Admin::BroadcastMessages
+      mount ::API::Admin::Ci::Variables
+      mount ::API::Admin::Dictionary
+      mount ::API::Admin::EncryptionKeyRotations
+      mount ::API::Admin::InstanceClusters
+      mount ::API::Admin::Migrations
+      mount ::API::Admin::PlanLimits
+      mount ::API::Admin::SshCertificates
+      mount ::API::Admin::Token
+      mount ::API::AlertManagementAlerts
+      mount ::API::Appearance
+      mount ::API::Applications
+      mount ::API::Authn::Userinfo
+      mount ::API::Avatar
+      mount ::API::AwardEmoji
+      mount ::API::Badges
+      mount ::API::Branches
+      mount ::API::BulkImports
+      mount ::API::Ci::Catalog
+      mount ::API::Ci::JobArtifacts
+      mount ::API::Groups
+      mount ::API::Ci::Jobs
+      mount ::API::Ci::ResourceGroups
+      mount ::API::Ci::Runner
+      mount ::API::Ci::Runners
+      mount ::API::Ci::SecureFiles
+      mount ::API::Ci::Pipelines
+      mount ::API::Ci::PipelineSchedules
+      mount ::API::Ci::UserPipelines
+      mount ::API::Ci::Triggers
+      mount ::API::Ci::Variables
+      mount ::API::ClusterDiscovery
+      mount ::API::Clusters::AgentTokens
+      mount ::API::Clusters::Agents
+      mount ::API::CargoProjectPackages
+      mount ::API::Commits
+      mount ::API::CommitStatuses
+      mount ::API::ComposerPackages
+      mount ::API::Conan::V1::InstancePackages
+      mount ::API::Conan::V1::ProjectPackages
+      mount ::API::Conan::V2::ProjectPackages
+      mount ::API::ContainerRegistryEvent
+      mount ::API::ContainerRepositories
+      mount ::API::Databases
+      mount ::API::DebianGroupPackages
+      mount ::API::DebianProjectPackages
+      mount ::API::DependencyProxy
+      mount ::API::DeployKeys
+      mount ::API::DeployTokens
+      mount ::API::Deployments
+      mount ::API::DraftNotes
+      mount ::API::Environments
+      mount ::API::ErrorTracking::ClientKeys
+      mount ::API::ErrorTracking::ProjectSettings
+      mount ::API::Events
+      mount ::API::FeatureFlags
+      mount ::API::FeatureFlagsUserLists
+      mount ::API::Features
+      mount ::API::Files
+      mount ::API::FreezePeriods
+      mount ::API::GenericPackages
+      mount ::API::Geo
+      mount ::API::GoProxy
+      mount ::API::GroupApplications
+      mount ::API::GroupAvatar
+      mount ::API::GroupClusters
+      mount ::API::GroupContainerRepositories
+      mount ::API::GroupDebianDistributions
+      mount ::API::GroupExport
+      mount ::API::GroupImport
+      mount ::API::GroupPackages
+      mount ::API::GroupPlaceholderReassignments
+      mount ::API::GroupVariables
+      mount ::API::Glql
+      mount ::API::HelmPackages
+      mount ::API::ImportBitbucket
+      mount ::API::ImportBitbucketServer
+      mount ::API::ImportGithub
+      mount ::API::ImportGithubOauthWebhooks
+      mount ::API::Integrations
+      mount ::API::Integrations::Slack::Events
+      mount ::API::Integrations::Slack::Interactions
+      mount ::API::Integrations::Slack::Options
+      mount ::API::Integrations::JiraConnect::Subscriptions
+      mount ::API::Integrations::JiraForge::Installations
+      mount ::API::Integrations::JiraForge::Subscriptions
+      mount ::API::Invitations
+      mount ::API::IssueLinks
+      mount ::API::Issues
+      mount ::API::Keys
+      mount ::API::Lint
+      mount ::API::Markdown
+      mount ::API::MarkdownUploads
+      mount ::API::MavenPackages
+      mount ::API::Members
+      mount ::API::MergeRequests
+      mount ::API::MergeRequestApprovals
+      mount ::API::MergeRequestDiffs
+      mount ::API::Metadata
+      mount ::API::MlModelPackages
+      mount ::API::MobilePushSubscriptions
+      mount ::API::Namespaces
+      mount ::API::NpmGroupPackages
+      mount ::API::NpmInstancePackages
+      mount ::API::NpmProjectPackages
+      mount ::API::NugetGroupPackages
+      mount ::API::NugetProjectPackages
+      mount ::API::OfflineTransfers
+      mount ::API::Organizations
+      mount ::API::PackageFiles
+      mount ::API::Pages
+      mount ::API::PagesDomains
+      mount ::API::PersonalAccessTokens::SelfInformation
+      mount ::API::PersonalAccessTokens::SelfRotation
+      mount ::API::PersonalAccessTokens
+      mount ::API::ProjectAvatar
+      mount ::API::ProjectClusters
+      mount ::API::ProjectContainerRepositories
+      mount ::API::ProjectContainerRegistryProtectionRules
+      mount ::API::ProjectContainerRegistryProtectionTagRules
+      mount ::API::ProjectDebianDistributions
+      mount ::API::ProjectEvents
+      mount ::API::ProjectExport
+      mount ::API::ProjectHooks
+      mount ::API::ProjectImport
+      mount ::API::ProjectJobTokenScope
+      mount ::API::ProjectPackages
+      mount ::API::ProjectPackagesProtectionRules
+      mount ::API::ProjectSnapshots
+      mount ::API::ProjectSnippets
+      mount ::API::ProjectStatistics
+      mount ::API::ProjectTemplates
+      mount ::API::Projects
+      mount ::API::ProtectedBranches
+      mount ::API::ProtectedTags
+      mount ::API::PypiPackages
+      mount ::API::Releases
+      mount ::API::Release::Links
+      mount ::API::RemoteMirrors
+      mount ::API::Repositories
+      mount ::API::ResourceAccessTokens::SelfRotation
+      mount ::API::ResourceMilestoneEvents
+      mount ::API::RpmProjectPackages
+      mount ::API::RubygemPackages
+      mount ::API::Search
+      mount ::API::Snippets
+      mount ::API::Statistics
+      mount ::API::Submodules
+      mount ::API::Suggestions
+      mount ::API::SupplyChain::Attestations
+      mount ::API::SwiftProjectPackages
+      mount ::API::SystemHooks
+      mount ::API::Tags
+      mount ::API::Terraform::Modules::V1::NamespacePackages
+      mount ::API::Terraform::Modules::V1::ProjectPackages
+      mount ::API::Terraform::State
+      mount ::API::Terraform::StateProtectionRules
+      mount ::API::Terraform::StateVersion
+      mount ::API::Topics
+      mount ::API::Unleash
+      mount ::API::UsageData
+      mount ::API::UsageDataServicePing
+      mount ::API::UsageDataTrack
+      mount ::API::UsageDataNonSqlMetrics
+      mount ::API::UsageDataQueries
+      mount ::API::UserCounts
+      mount ::API::UserRunners
+      mount ::API::WebCommits
+      mount ::API::WorkItems::Delete
+      mount ::API::WorkItems::Create
+      mount ::API::WorkItems::Update
+      mount ::API::WorkItems::List
+      mount ::API::WorkItems::Show
+      mount ::API::WorkItems::Children
+      mount ::API::WorkItems::LinkedItems
+      mount ::API::WorkItems::LinkedResources
+      mount ::API::WorkItems::AwardEmoji
+      mount ::API::WorkItems::ResourceLabelEvents
+      mount ::API::WorkItems::ClosingMergeRequests
+      mount ::API::WorkItems::RelatedBranches
+      mount ::API::WorkItems::RelatedMergeRequests
+      mount ::API::WorkItems::CurrentUserTodos
+      mount ::API::WorkItems::Notes
+      mount ::API::WorkItems::Discussions
+      mount ::API::WorkItems::DiscussionNotes
+      mount ::API::WorkItems::EmailParticipants
+      mount ::API::Wikis
+      mount ::ClickHouse::MigrationSupport::API::Migrations
 
       # Keep in alphabetical order
       mount ::API::Admin::Sidekiq
@@ -439,13 +438,14 @@ module API
       mount ::API::Ci::Pipelines
       mount ::API::Ci::PipelineSchedules
       mount ::API::Ci::SecureFiles
+      mount ::API::Ci::UserPipelines
       mount ::API::Discussions
       mount ::API::GroupBoards
       mount ::API::GroupLabels
       mount ::API::GroupMilestones
       mount ::API::GroupServiceAccounts
       mount ::API::Labels
-      mount ::API::Mcp::Base # MCP uses JSON-RPC for base protocol, omit from OpenAPI V2 documentation for REST API
+      mount ::API::Mcp::Base
       mount ::API::Notes
       mount ::API::NotificationSettings
       mount ::API::ProjectEvents
@@ -486,6 +486,9 @@ module API
     mount ::API::Internal::Workhorse
     mount ::API::Internal::Shellhorse
     mount ::API::Internal::Gitaly
+    mount ::API::Internal::Gitway
+    mount ::API::Internal::OrgMover
+    mount ::API::Internal::ServicePing
 
     route_setting :authorization, skip_granular_token_authorization: :catch_all
     route :any, '*path', feature_category: :not_owned do
@@ -494,5 +497,5 @@ module API
   end
 end
 
-API::API.use API::TrackAPIRequestFromPersonalAccessToken
+API::API.use ::API::TrackAPIRequestFromPersonalAccessToken
 API::API.prepend_mod

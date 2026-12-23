@@ -9,6 +9,9 @@ module Mutations
             class Destroy < ::Mutations::VirtualRegistries::Packages::Maven::Cache::Destroy
               graphql_name 'MavenUpstreamCacheDelete'
 
+              authorize_granular_token permissions: :purge_maven_virtual_registry_upstream_cache,
+                boundary_argument: :id, boundary: :group, boundary_type: :group
+
               argument :id, ::Types::GlobalIDType[::VirtualRegistries::Packages::Maven::Upstream],
                 required: true,
                 description: 'ID of the Maven virtual registry upstream.'

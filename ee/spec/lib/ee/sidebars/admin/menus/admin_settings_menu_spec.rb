@@ -32,7 +32,7 @@ RSpec.describe Sidebars::Admin::Menus::AdminSettingsMenu, feature_category: :nav
     describe 'Usage quotas' do
       let(:item_id) { :admin_usage_quotas }
 
-      context 'when the instance is a Dedicated instance' do
+      context 'when the instance is a Dedicated instance', :dedicated do
         before do
           stub_application_setting(gitlab_dedicated_instance: true)
         end
@@ -74,13 +74,60 @@ RSpec.describe Sidebars::Admin::Menus::AdminSettingsMenu, feature_category: :nav
       it { is_expected.to be_present }
     end
 
+    describe 'Security and compliance menu' do
+      using RSpec::Parameterized::TableSyntax
+
+      let(:item_id) { :admin_security_and_compliance }
+
+      where(:license_scanning, :ai_governance_flag, :dependency_firewall, :present) do
+        true  | true  | true  | true
+        true  | false | false | true
+        false | true  | false | true
+        false | false | true  | true
+        false | false | false | false
+      end
+
+      with_them do
+        before do
+          stub_licensed_features(license_scanning: license_scanning, dependency_firewall: dependency_firewall)
+          stub_feature_flags(ai_governance_settings_page: ai_governance_flag)
+        end
+
+        it { expect(items.present?).to eq(present) }
+      end
+
+      context 'when only the dependency firewall is licensed and its access flag is disabled' do
+        before do
+          stub_licensed_features(license_scanning: false, dependency_firewall: true)
+          stub_feature_flags(ai_governance_settings_page: false, dependency_firewall_access: false)
+        end
+
+        it { is_expected.not_to be_present }
+      end
+    end
+
     describe 'Work items menu', feature_category: :team_planning do
       let(:item_id) { :work_item_settings }
 
-      it { is_expected.to be_present }
+      context 'when configurable_work_item_types is licensed' do
+        before do
+          stub_licensed_features(configurable_work_item_types: true)
+        end
+
+        it { is_expected.to be_present }
+      end
+
+      context 'when configurable_work_item_types is not licensed' do
+        before do
+          stub_licensed_features(configurable_work_item_types: false)
+        end
+
+        it { is_expected.not_to be_present }
+      end
 
       context 'when on SaaS' do
         before do
+          stub_licensed_features(configurable_work_item_types: true)
           stub_saas_features(namespace_scoped_work_item_types: true)
         end
 

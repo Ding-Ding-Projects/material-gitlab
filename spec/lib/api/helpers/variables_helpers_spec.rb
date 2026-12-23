@@ -2,17 +2,17 @@
 
 require 'spec_helper'
 
-RSpec.describe API::Helpers::VariablesHelpers do
+RSpec.describe API::Helpers::VariablesHelpers, feature_category: :pipeline_composition do
   let(:helper) { Class.new.include(described_class).new }
 
   describe '#filter_variable_parameters' do
     let(:project) { double }
     let(:params) { double }
 
-    subject { helper.filter_variable_parameters(project, params) }
+    subject(:filtered_params) { helper.filter_variable_parameters(project, params) }
 
     it 'returns unmodified params (overridden in EE)' do
-      expect(subject).to eq(params)
+      expect(filtered_params).to eq(params)
     end
   end
 
@@ -21,7 +21,7 @@ RSpec.describe API::Helpers::VariablesHelpers do
     let(:params) { double }
     let(:variables) { [double] }
 
-    subject { helper.find_variable(owner, params) }
+    subject(:variable) { helper.find_variable(owner, params) }
 
     before do
       expect(Ci::VariablesFinder).to receive(:new).with(owner, params)
@@ -36,7 +36,7 @@ RSpec.describe API::Helpers::VariablesHelpers do
       it 'raises a conflict!' do
         expect(helper).to receive(:conflict!).with(/There are multiple variables with provided parameters/)
 
-        subject
+        variable
       end
     end
   end

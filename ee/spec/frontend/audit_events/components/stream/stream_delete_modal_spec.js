@@ -102,11 +102,15 @@ describe('StreamDeleteModal', () => {
       [itemProvide] = mockHttpTypeDestination;
     });
 
-    it('emits "deleting" event when busy deleting', () => {
-      createComponent(deleteStreamingSuccess);
-      clickDeleteFramework();
+    describe('when busy deleting', () => {
+      beforeEach(() => {
+        createComponent(deleteStreamingSuccess);
+        clickDeleteFramework();
+      });
 
-      expect(wrapper.emitted('deleting')).toHaveLength(1);
+      it('emits "deleting" event', () => {
+        expect(wrapper.emitted('deleting')).toHaveLength(1);
+      });
     });
 
     it('calls the delete mutation with the destination ID', async () => {
@@ -121,31 +125,43 @@ describe('StreamDeleteModal', () => {
       });
     });
 
-    it('emits "delete" event when the destination is successfully deleted', async () => {
-      createComponent(deleteStreamingSuccess);
-      clickDeleteFramework();
+    describe('when the destination is successfully deleted', () => {
+      beforeEach(async () => {
+        createComponent(deleteStreamingSuccess);
+        clickDeleteFramework();
 
-      await waitForPromises();
+        await waitForPromises();
+      });
 
-      expect(wrapper.emitted('delete')).toHaveLength(1);
+      it('emits "delete" event', () => {
+        expect(wrapper.emitted('delete')).toHaveLength(1);
+      });
     });
 
-    it('emits "error" event when there is a network error', async () => {
-      createComponent(deleteStreamingNetworkError);
-      clickDeleteFramework();
+    describe('when there is a network error', () => {
+      beforeEach(async () => {
+        createComponent(deleteStreamingNetworkError);
+        clickDeleteFramework();
 
-      await waitForPromises();
+        await waitForPromises();
+      });
 
-      expect(wrapper.emitted('error')).toHaveLength(1);
+      it('emits "error" event', () => {
+        expect(wrapper.emitted('error')).toHaveLength(1);
+      });
     });
 
-    it('emits "error" event when there is a graphql error', async () => {
-      createComponent(deleteStreamingError);
-      clickDeleteFramework();
+    describe('when there is a graphql error', () => {
+      beforeEach(async () => {
+        createComponent(deleteStreamingError);
+        clickDeleteFramework();
 
-      await waitForPromises();
+        await waitForPromises();
+      });
 
-      expect(wrapper.emitted('error')).toHaveLength(1);
+      it('emits "error" event', () => {
+        expect(wrapper.emitted('error')).toHaveLength(1);
+      });
     });
   });
 
@@ -156,11 +172,15 @@ describe('StreamDeleteModal', () => {
       [itemProvide] = mockHttpTypeDestination;
     });
 
-    it('emits "deleting" event when busy deleting', () => {
-      createComponent(deleteInstanceStreamingSuccess);
-      clickDeleteFramework();
+    describe('when busy deleting', () => {
+      beforeEach(() => {
+        createComponent(deleteInstanceStreamingSuccess);
+        clickDeleteFramework();
+      });
 
-      expect(wrapper.emitted('deleting')).toHaveLength(1);
+      it('emits "deleting" event', () => {
+        expect(wrapper.emitted('deleting')).toHaveLength(1);
+      });
     });
 
     it('calls the delete mutation with the destination ID', async () => {
@@ -175,31 +195,43 @@ describe('StreamDeleteModal', () => {
       });
     });
 
-    it('emits "delete" event when the destination is successfully deleted', async () => {
-      createComponent(deleteInstanceStreamingSuccess);
-      clickDeleteFramework();
+    describe('when the destination is successfully deleted', () => {
+      beforeEach(async () => {
+        createComponent(deleteInstanceStreamingSuccess);
+        clickDeleteFramework();
 
-      await waitForPromises();
+        await waitForPromises();
+      });
 
-      expect(wrapper.emitted('delete')).toHaveLength(1);
+      it('emits "delete" event', () => {
+        expect(wrapper.emitted('delete')).toHaveLength(1);
+      });
     });
 
-    it('emits "error" event when there is a network error', async () => {
-      createComponent(deleteInstanceStreamingNetworkError);
-      clickDeleteFramework();
+    describe('when there is a network error', () => {
+      beforeEach(async () => {
+        createComponent(deleteInstanceStreamingNetworkError);
+        clickDeleteFramework();
 
-      await waitForPromises();
+        await waitForPromises();
+      });
 
-      expect(wrapper.emitted('error')).toHaveLength(1);
+      it('emits "error" event', () => {
+        expect(wrapper.emitted('error')).toHaveLength(1);
+      });
     });
 
-    it('emits "error" event when there is a graphql error', async () => {
-      createComponent(deleteInstanceStreamingError);
-      clickDeleteFramework();
+    describe('when there is a graphql error', () => {
+      beforeEach(async () => {
+        createComponent(deleteInstanceStreamingError);
+        clickDeleteFramework();
 
-      await waitForPromises();
+        await waitForPromises();
+      });
 
-      expect(wrapper.emitted('error')).toHaveLength(1);
+      it('emits "error" event', () => {
+        expect(wrapper.emitted('error')).toHaveLength(1);
+      });
     });
   });
 });

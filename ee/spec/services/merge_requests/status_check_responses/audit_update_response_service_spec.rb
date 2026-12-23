@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe MergeRequests::StatusCheckResponses::AuditUpdateResponseService, feature_category: :compliance_management do
   let_it_be(:user) { create(:user) }
-  let_it_be(:project) { create(:project, :repository) }
+  let_it_be(:project) { create(:project, :small_repo) }
   let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
   let_it_be(:external_status_check) { create(:external_status_check, project: project) }
   let_it_be(:status_check_response) do

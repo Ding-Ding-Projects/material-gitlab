@@ -70,6 +70,46 @@ RSpec.describe Subscriptions::Cd::RolloutUpdated, feature_category: :continuous_
           'thread' => { 'id' => thread.to_global_id.to_s }
         )
       end
+
+      context 'when authenticated with a granular personal access token' do
+        let(:subscribe) { cd_rollout_updated_subscription(application, current_user, access_token: access_token) }
+        let(:rollout_assignable) do
+          ::Authz::PermissionGroups::Assignable.preferred_for_permission(:read_cd_rollout).name
+        end
+
+        let(:thread_assignable) do
+          ::Authz::PermissionGroups::Assignable.preferred_for_permission(:read_duo_conversation).name
+        end
+
+        context 'with read_cd_rollout and read_duo_conversation' do
+          let(:access_token) do
+            create(:granular_pat, user: authorized_user, boundary: ::Authz::Boundary.for(:instance),
+              permissions: rollout_assignable,
+              additional_scopes: [{ boundary: ::Authz::Boundary.for(:user), permissions: thread_assignable }])
+          end
+
+          it 'receives the rollout and the thread' do
+            expect(subscription_data).to include(
+              'rollout' => { 'id' => rollout.to_global_id.to_s },
+              'thread' => { 'id' => thread.to_global_id.to_s }
+            )
+          end
+        end
+
+        context 'with only read_cd_rollout' do
+          let(:access_token) do
+            create(:granular_pat, user: authorized_user, boundary: ::Authz::Boundary.for(:instance),
+              permissions: rollout_assignable)
+          end
+
+          it 'receives the rollout without the thread' do
+            expect(subscription_data).to include(
+              'rollout' => { 'id' => rollout.to_global_id.to_s },
+              'thread' => nil
+            )
+          end
+        end
+      end
     end
 
     context 'when update is for a different application id' do

@@ -1,6 +1,7 @@
 import { GlTable, GlLink, GlPagination, GlAlert } from '@gitlab/ui';
 import { shallowMount, mount } from '@vue/test-utils';
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { DEFAULT_PER_PAGE } from '~/api';
@@ -8,7 +9,6 @@ import IntegrationOverrides from '~/integrations/overrides/components/integratio
 import IntegrationTabs from '~/integrations/overrides/components/integration_tabs.vue';
 
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import ProjectAvatar from '~/vue_shared/components/project_avatar.vue';
 import UrlSync from '~/vue_shared/components/url_sync.vue';
 
@@ -133,7 +133,7 @@ describe('IntegrationOverrides', () => {
     it('displays error alert', () => {
       const alert = findAlert();
       expect(alert.exists()).toBe(true);
-      expect(alert.text()).toBe(IntegrationOverrides.i18n.defaultErrorMessage);
+      expect(alert.text()).toBe('An error occurred while loading projects using custom settings.');
     });
 
     it('hides overrides table', () => {

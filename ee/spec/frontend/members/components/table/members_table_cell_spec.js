@@ -76,101 +76,145 @@ describe('MemberTableCell', () => {
 
   describe('permissions', () => {
     describe('canDisableTwoFactor', () => {
-      it('returns `true` when `canDisableTwoFactor` is `true`', () => {
-        createComponent({
-          member: { ...directMember, canDisableTwoFactor: true },
+      describe('when `canDisableTwoFactor` is `true`', () => {
+        beforeEach(() => {
+          createComponent({
+            member: { ...directMember, canDisableTwoFactor: true },
+          });
         });
 
-        expect(findWrappedComponent().props('permissions').canDisableTwoFactor).toBe(true);
+        it('returns `true`', () => {
+          expect(findWrappedComponent().props('permissions').canDisableTwoFactor).toBe(true);
+        });
       });
 
-      it('returns `false` when `canDisableTwoFactor` is `false`', () => {
-        createComponent({
-          member: { ...directMember, canDisableTwoFactor: false },
+      describe('when `canDisableTwoFactor` is `false`', () => {
+        beforeEach(() => {
+          createComponent({
+            member: { ...directMember, canDisableTwoFactor: false },
+          });
         });
 
-        expect(findWrappedComponent().props('permissions').canDisableTwoFactor).toBe(false);
+        it('returns `false`', () => {
+          expect(findWrappedComponent().props('permissions').canDisableTwoFactor).toBe(false);
+        });
       });
     });
 
     describe('canOverride', () => {
-      it('returns `true` when `canOverride` is `true`', () => {
-        createComponent({
-          member: { ...directMember, canOverride: true },
+      describe('when `canOverride` is `true`', () => {
+        beforeEach(() => {
+          createComponent({
+            member: { ...directMember, canOverride: true },
+          });
         });
 
-        expect(findWrappedComponent().props('permissions').canOverride).toBe(true);
+        it('returns `true`', () => {
+          expect(findWrappedComponent().props('permissions').canOverride).toBe(true);
+        });
       });
 
-      it('returns `false` when `canOverride` is `false`', () => {
-        createComponent({
-          member: { ...directMember, canOverride: false },
+      describe('when `canOverride` is `false`', () => {
+        beforeEach(() => {
+          createComponent({
+            member: { ...directMember, canOverride: false },
+          });
         });
 
-        expect(findWrappedComponent().props('permissions').canOverride).toBe(false);
+        it('returns `false`', () => {
+          expect(findWrappedComponent().props('permissions').canOverride).toBe(false);
+        });
       });
     });
 
     describe('canUnban', () => {
-      it('returns `true` when member is banned and `canUnban` is `true`', () => {
-        createComponent({
-          member: { ...bannedMember, canUnban: true },
+      describe('when member is banned and `canUnban` is `true`', () => {
+        beforeEach(() => {
+          createComponent({
+            member: { ...bannedMember, canUnban: true },
+          });
         });
 
-        expect(findWrappedComponent().props('permissions').canUnban).toBe(true);
+        it('returns `true`', () => {
+          expect(findWrappedComponent().props('permissions').canUnban).toBe(true);
+        });
       });
 
-      it('returns `false` when member is not banned', () => {
-        createComponent({
-          member: { ...directMember, canUnban: true },
+      describe('when member is not banned', () => {
+        beforeEach(() => {
+          createComponent({
+            member: { ...directMember, canUnban: true },
+          });
         });
 
-        expect(findWrappedComponent().props('permissions').canUnban).toBe(false);
+        it('returns `false`', () => {
+          expect(findWrappedComponent().props('permissions').canUnban).toBe(false);
+        });
       });
 
-      it('returns `false` when `canUnban` is false', () => {
-        createComponent({
-          member: { ...bannedMember, canUnban: false },
+      describe('when `canUnban` is false', () => {
+        beforeEach(() => {
+          createComponent({
+            member: { ...bannedMember, canUnban: false },
+          });
         });
 
-        expect(findWrappedComponent().props('permissions').canUnban).toBe(false);
+        it('returns `false`', () => {
+          expect(findWrappedComponent().props('permissions').canUnban).toBe(false);
+        });
       });
     });
 
     describe('canBan', () => {
-      it.each`
+      describe.each`
         banned   | canBan   | result
         ${true}  | ${true}  | ${false}
         ${true}  | ${false} | ${false}
         ${false} | ${true}  | ${true}
         ${false} | ${false} | ${false}
-      `('is $result when banned=$banned and canBan=$canBan', ({ banned, canBan, result }) => {
-        createComponent({
-          member: { ...memberMock, banned, canBan },
+      `('when banned=$banned and canBan=$canBan', ({ banned, canBan, result }) => {
+        beforeEach(() => {
+          createComponent({
+            member: { ...memberMock, banned, canBan },
+          });
         });
 
-        expect(findWrappedComponent().props('permissions').canBan).toBe(result);
+        it('has the expected `canBan` permission', () => {
+          expect(findWrappedComponent().props('permissions').canBan).toBe(result);
+        });
       });
     });
   });
 
   describe('memberType', () => {
-    it('has memberType value from CE when user is not banned', () => {
-      createComponent({ member: directMember }, { namespace: MEMBERS_TAB_TYPES.banned });
+    describe('when user is not banned', () => {
+      beforeEach(() => {
+        createComponent({ member: directMember }, { namespace: MEMBERS_TAB_TYPES.banned });
+      });
 
-      expect(findWrappedComponent().props('memberType')).not.toEqual(MEMBERS_TAB_TYPES.banned);
+      it('has memberType value from CE', () => {
+        expect(findWrappedComponent().props('memberType')).not.toEqual(MEMBERS_TAB_TYPES.banned);
+      });
     });
 
-    it('has memberType value from CE when namespace is not banned', () => {
-      createComponent({ member: directMember });
+    describe('when namespace is not banned', () => {
+      beforeEach(() => {
+        createComponent({ member: directMember });
+      });
 
-      expect(findWrappedComponent().props('memberType')).not.toEqual(MEMBERS_TAB_TYPES.banned);
+      it('has memberType value from CE', () => {
+        expect(findWrappedComponent().props('memberType')).not.toEqual(MEMBERS_TAB_TYPES.banned);
+      });
     });
 
-    it('is `MEMBERS_TAB_TYPES.banned` when namespace is `MEMBERS_TAB_TYPES.banned` and user is banned', () => {
-      createComponent({ member: bannedMember }, { namespace: MEMBERS_TAB_TYPES.banned });
+    describe('when namespace is `MEMBERS_TAB_TYPES.banned` and user is banned', () => {
+      beforeEach(() => {
+        createComponent({ member: bannedMember }, { namespace: MEMBERS_TAB_TYPES.banned });
+      });
 
-      expect(findWrappedComponent().props('memberType')).toEqual(MEMBERS_TAB_TYPES.banned);
+      it('is `MEMBERS_TAB_TYPES.banned`', () => {
+        expect(findWrappedComponent().props('memberType')).toEqual(MEMBERS_TAB_TYPES.banned);
+      });
     });
   });
 });

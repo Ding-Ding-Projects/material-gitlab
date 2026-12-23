@@ -212,8 +212,9 @@ The current department labels are:
 
 ## Team labels
 
-**Important**: Most of the historical team labels (like Manage or Plan) are
-now deprecated in favor of [Group labels](#group-labels) and [Stage labels](#stage-labels).
+> [!warning]
+> Most of the historical team labels (like Manage or Plan) are
+> now deprecated in favor of [Group labels](#group-labels) and [Stage labels](#stage-labels).
 
 Team labels specify what team is responsible for this issue.
 Assigning a team label makes sure issues get the attention of the appropriate
@@ -356,7 +357,7 @@ label, if you do not have permissions to do it by yourself. Additional labels
 can be combined with these labels, to make it easier to schedule
 the improvements for a release.
 
-Issues tagged with these labels have the same priority like issues
+Issues tagged with these labels have the same priority as issues
 that describe a new feature to be introduced in GitLab, and should be scheduled
 for a release by the appropriate person.
 

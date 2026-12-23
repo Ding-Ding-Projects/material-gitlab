@@ -41,7 +41,9 @@ RSpec.describe Analytics::CustomDashboards::DashboardVersion, feature_category: 
           panels: [
             {
               title: "Test Panel",
-              visualization: "number",
+              visualization: {
+                type: 'SingleStat', data: { type: 'glql', query: { glql: 'type = Issue' } }, options: {}
+              },
               gridAttributes: { width: 4, height: 2 }
             }
           ]
@@ -71,7 +73,7 @@ RSpec.describe Analytics::CustomDashboards::DashboardVersion, feature_category: 
         panels: [
           {
             title: "Panel",
-            visualization: "number",
+            visualization: { type: 'SingleStat', data: { type: 'glql', query: { glql: 'type = Issue' } }, options: {} },
             gridAttributes: { width: 4, height: 2 }
           }
         ]

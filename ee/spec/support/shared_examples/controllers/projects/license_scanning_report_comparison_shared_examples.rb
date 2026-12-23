@@ -76,9 +76,9 @@ RSpec.shared_examples 'license scanning report comparison' do |with_report_trait
       create(:ee_merge_request, with_report_trait, source_project: project, author: author)
     end
 
-    let(:viewer) { create(:user) }
+    let_it_be_with_reload(:viewer) { create(:user) }
 
-    before do
+    before_all do
       project.add_reporter(viewer)
     end
 

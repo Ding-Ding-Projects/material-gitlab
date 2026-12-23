@@ -2,12 +2,14 @@
 
 require 'spec_helper'
 
-RSpec.describe Llm::MergeRequests::SummarizeReviewService, :saas, feature_category: :duo_code_review do
+RSpec.describe Llm::MergeRequests::SummarizeReviewService, :saas, feature_category: :dap_code_review do
   let_it_be(:user) { create(:user) }
   let_it_be(:user_2) { create(:user) }
   let_it_be_with_reload(:group) { create(:group_with_plan, :public, plan: :ultimate_plan, developers: user) }
   let_it_be(:project) { create(:project, :public, group: group) }
-  let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project, author: user) }
+  let_it_be(:merge_request) do
+    create(:merge_request, :skip_diff_creation, source_project: project, target_project: project, author: user)
+  end
 
   let_it_be(:merge_request_note) { create(:note, noteable: merge_request, project: project, author: user) }
   let_it_be(:draft_note_by_current_user) { create(:draft_note, merge_request: merge_request, author: user) }
@@ -21,15 +23,14 @@ RSpec.describe Llm::MergeRequests::SummarizeReviewService, :saas, feature_catego
 
     before do
       stub_ee_application_setting(should_check_namespace_plan: true)
-      allow(user).to receive(:allowed_to_use?).with(:summarize_review).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).with(:summarize_review).and_return(true)
+      end
 
-      # Multiple base permissions are checked before executing this service (read_issue, read_merge_request etc)
-      # so we stub all permission checks to return true to avoid having to stub each one individually
-      allow(user).to receive(:can?).and_return(true)
-
-      allow(user)
-        .to receive(:can?)
-        .with(:access_summarize_review, merge_request)
+      allow(Ability).to receive(:allowed?).and_call_original
+      allow(Ability)
+        .to receive(:allowed?)
+        .with(user, :access_summarize_review, merge_request)
         .and_return(true)
     end
 
@@ -71,7 +72,7 @@ RSpec.describe Llm::MergeRequests::SummarizeReviewService, :saas, feature_catego
 
     context 'when the user cannot access summarize_review' do
       before do
-        allow(user).to receive(:can?).with(:access_summarize_review, merge_request).and_return(false)
+        allow(Ability).to receive(:allowed?).with(user, :access_summarize_review, merge_request).and_return(false)
       end
 
       it 'does not track the summarize_review internal event' do

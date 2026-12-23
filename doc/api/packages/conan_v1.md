@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Conan v1 API
 ---
 
@@ -109,7 +109,7 @@ Example response:
     "Hello/0.2@foo+conan_test_prod/beta",
     "Hello/0.3@foo+conan_test_prod/beta",
     "Hello/0.1@foo+conan-reference-test/stable",
-    "HelloWorld/0.1@baz+conan-reference-test/beta"
+    "HelloWorld/0.1@baz+conan-reference-test/beta",
     "hello-world/0.4@buz+conan-test/alpha"
   ]
 }

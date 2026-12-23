@@ -34,6 +34,7 @@ RSpec.describe API::Boards, :with_license, feature_category: :planning_views do
   let_it_be_with_reload(:board) { create(:board, project: board_parent, lists: [dev_list, test_list]) }
 
   it_behaves_like 'group and project boards', "/projects/:id/boards"
+  it_behaves_like 'group and project boards granular token permissions', "/projects/:id/boards"
 
   describe "POST /projects/:id/boards" do
     let(:url) { "/projects/#{board_parent.id}/boards" }
@@ -52,9 +53,84 @@ RSpec.describe API::Boards, :with_license, feature_category: :planning_views do
       expect(json_response['error']).to eq('name is missing')
     end
 
+    context 'when the name is not valid' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:board_name, :name_error) do
+        ('a' * 256) | 'is too long (maximum is 255 characters)'
+        ''          | "can't be blank"
+      end
+
+      with_them do
+        it 'returns the validation errors and creates nothing', :aggregate_failures do
+          expect { post api(url, user), params: { name: board_name } }.not_to change { board_parent.boards.count }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['message']['name']).to contain_exactly(name_error)
+        end
+      end
+    end
+
+    it 'returns a 400 when the service fails without validation errors', :aggregate_failures do
+      allow_next_instance_of(Boards::CreateService) do |service|
+        allow(service).to receive(:execute).and_return(
+          ServiceResponse.error(
+            message: 'There was an error when creating a board.',
+            payload: { board: build(:board, project: board_parent, name: 'Test Board') }
+          )
+        )
+      end
+
+      post api(url, user), params: { name: 'Test Board' }
+
+      expect(response).to have_gitlab_http_status(:bad_request)
+      expect(json_response['message']).to eq('400 Bad request - There was an error when creating a board.')
+    end
+
     it_behaves_like 'authorizing granular token permissions', :create_issue_board do
       let(:boundary_object) { board_parent }
       let(:request) { post api(url, personal_access_token: pat), params: { name: 'Test Board' } }
+    end
+  end
+
+  context 'when project_topics_require_authentication is enabled' do
+    let(:url) { "/projects/#{board_parent.id}/boards" }
+
+    before_all do
+      topic = create(:topic, name: 'topic1', organization: board_parent.organization)
+      create(:project_topic, project: board_parent, topic: topic)
+    end
+
+    before do
+      stub_application_setting(project_topics_require_authentication: true)
+    end
+
+    it 'returns project topics when listing boards' do
+      get api(url, user)
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(json_response.first.dig('project', 'topics')).to eq(['topic1'])
+    end
+
+    it 'returns project topics when showing a board' do
+      get api("#{url}/#{board.id}", user)
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(json_response.dig('project', 'topics')).to eq(['topic1'])
+    end
+
+    it 'returns project topics when creating a board' do
+      post api(url, user), params: { name: 'foo' }
+
+      expect(response).to have_gitlab_http_status(:created)
+      expect(json_response.dig('project', 'topics')).to eq(['topic1'])
+    end
+
+    it 'returns project topics when updating a board' do
+      put api("#{url}/#{board.id}", user), params: { name: 'bar' }
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(json_response.dig('project', 'topics')).to eq(['topic1'])
     end
   end
 

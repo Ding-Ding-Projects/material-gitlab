@@ -9,7 +9,7 @@ RSpec.describe Gitlab::TreeSummary, feature_category: :source_code_management do
 
   let(:commit) { project.repository.head_commit }
 
-  subject { described_class.new(commit, project, user).summarize }
+  subject(:entries) { described_class.new(commit, project, user).summarize }
 
   describe '#summarize (entries)' do
     it 'includes path locks in entries' do
@@ -25,7 +25,7 @@ RSpec.describe Gitlab::TreeSummary, feature_category: :source_code_management do
     end
 
     it 'does not fill lock labels' do
-      expect(subject.first.keys).not_to include(:lock_label)
+      expect(entries.first.keys).not_to include(:lock_label)
     end
   end
 end

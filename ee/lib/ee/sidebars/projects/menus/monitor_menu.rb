@@ -23,7 +23,7 @@ module EE
           private
 
           def on_call_schedules_menu_item
-            unless can?(context.current_user, :read_incident_management_oncall_schedule, context.project)
+            unless Ability.allowed?(context.current_user, :read_incident_management_oncall_schedule, context.project)
               return ::Sidebars::NilMenuItem.new(item_id: :on_call_schedules)
             end
 
@@ -33,14 +33,14 @@ module EE
               super_sidebar_parent: ::Sidebars::Projects::SuperSidebarMenus::MonitorMenu,
               active_routes: { controller: :oncall_schedules },
               item_id: :on_call_schedules,
-              description: _('Define on-call rotations to ensure the right people are alerted'),
+              description: _('Schedule on-call rotations for your team'),
               library_icon: 'on-call-schedules',
-              tier: :premium
+              tier: tier_for(:oncall_schedules)
             )
           end
 
           def escalation_policies_menu_item
-            unless can?(context.current_user, :read_incident_management_escalation_policy, context.project)
+            unless Ability.allowed?(context.current_user, :read_incident_management_escalation_policy, context.project)
               return ::Sidebars::NilMenuItem.new(item_id: :escalation_policies)
             end
 
@@ -50,14 +50,14 @@ module EE
               super_sidebar_parent: ::Sidebars::Projects::SuperSidebarMenus::MonitorMenu,
               active_routes: { controller: :escalation_policies },
               item_id: :escalation_policies,
-              description: _('Set escalation rules to ensure alerts reach the right responders'),
+              description: _('Escalate alerts to the right responders'),
               library_icon: 'escalation-policy',
-              tier: :premium
+              tier: tier_for(:escalation_policies)
             )
           end
 
           def tracing_menu_item
-            unless can?(context.current_user, :read_observability, context.project)
+            unless Ability.allowed?(context.current_user, :read_observability, context.project)
               return ::Sidebars::NilMenuItem.new(item_id: :tracing)
             end
 
@@ -67,13 +67,13 @@ module EE
               super_sidebar_parent: ::Sidebars::Projects::SuperSidebarMenus::MonitorMenu,
               active_routes: { controller: :tracing },
               item_id: :tracing,
-              description: _('Trace requests across services to diagnose performance issues'),
+              description: _('Trace requests to find performance issues'),
               library_icon: 'tracing'
             )
           end
 
           def metrics_menu_item
-            unless can?(context.current_user, :read_observability, context.project)
+            unless Ability.allowed?(context.current_user, :read_observability, context.project)
               return ::Sidebars::NilMenuItem.new(item_id: :metrics)
             end
 
@@ -83,13 +83,13 @@ module EE
               super_sidebar_parent: ::Sidebars::Projects::SuperSidebarMenus::MonitorMenu,
               active_routes: { controller: :metrics },
               item_id: :metrics,
-              description: _('Visualize and monitor application and infrastructure metrics'),
+              description: _('Chart application and infrastructure metrics'),
               library_icon: 'metrics'
             )
           end
 
           def logs_menu_item
-            unless can?(context.current_user, :read_observability, context.project)
+            unless Ability.allowed?(context.current_user, :read_observability, context.project)
               return ::Sidebars::NilMenuItem.new(item_id: :logs)
             end
 

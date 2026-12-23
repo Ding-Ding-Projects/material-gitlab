@@ -21,7 +21,7 @@ module Gitlab
             s_("ScheduledJob|delayed manual action (%{remainingTime})")
           end
 
-          def self.matches?(build, user)
+          def self.matches?(build, _user)
             build.scheduled? && build.scheduled_at
           end
         end

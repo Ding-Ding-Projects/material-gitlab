@@ -25,7 +25,7 @@ module Gitlab
         old_issue = find_by_iid(match[:iid])
         target_project = Project.find_by_full_path(match[:project_path])
 
-        unless current_user.can?(:read_project, target_project) && old_issue
+        unless Ability.allowed?(current_user, :read_project, target_project) && old_issue
           return Gitlab::SlashCommands::Presenters::Access.new.not_found
         end
 
@@ -39,6 +39,8 @@ module Gitlab
         new_issue = response[:work_item]
 
         presenter(new_issue).present(old_issue)
+      rescue ::RateLimitedService::RateLimitedError => e
+        presenter(old_issue).display_move_error(e.message)
       end
 
       private

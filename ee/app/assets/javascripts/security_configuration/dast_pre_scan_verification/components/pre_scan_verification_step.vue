@@ -1,13 +1,9 @@
 <script>
 import { GlButton, GlTooltipDirective as GlTooltip } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import { PRE_SCAN_VERIFICATION_STATUS } from '../constants';
 import PreScanVerificationIcon from './pre_scan_verification_icon.vue';
 
 export default {
-  i18n: {
-    downloadButtonText: s__('PreScanVerification|Download results'),
-  },
   name: 'PreScanVerificationStep',
   directives: {
     GlTooltip,
@@ -80,7 +76,7 @@ export default {
         class="gl-border-0"
         category="tertiary"
         icon="download"
-        :title="$options.i18n.downloadButtonText"
+        :title="s__('PreScanVerification|Download results')"
       />
     </div>
   </div>

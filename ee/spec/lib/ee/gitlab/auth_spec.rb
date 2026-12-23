@@ -68,6 +68,39 @@ RSpec.describe Gitlab::Auth, :use_clean_rails_memory_store_caching, feature_cate
         end
       end
 
+      context 'when the token belongs to a Duo automation service account' do
+        include_context 'with scheduled triggers available'
+
+        let_it_be(:trigger_project) { create(:project, :in_group) }
+        let_it_be(:service_account) do
+          create(:service_account, composite_identity_enforced: false, developer_of: trigger_project)
+        end
+
+        let_it_be(:personal_access_token) do
+          create(:personal_access_token, user: service_account, scopes: ['api'])
+        end
+
+        let(:project) { trigger_project }
+
+        include_examples 'successfully authenticates'
+
+        context 'when the account backs an automation' do
+          before do
+            create(:ai_flow_trigger, :autonomous, project: trigger_project, autonomous_service_account: service_account)
+          end
+
+          include_examples 'fails to authenticate'
+
+          context 'with an impersonation token' do
+            let_it_be(:personal_access_token) do
+              create(:personal_access_token, :impersonation, user: service_account, scopes: ['api'])
+            end
+
+            include_examples 'fails to authenticate'
+          end
+        end
+      end
+
       context 'when personal access tokens are disabled on instance level' do
         before do
           stub_licensed_features(disable_personal_access_tokens: true)
@@ -156,6 +189,262 @@ RSpec.describe Gitlab::Auth, :use_clean_rails_memory_store_caching, feature_cate
           let(:project) { nil }
 
           include_examples 'successfully authenticates'
+        end
+      end
+    end
+
+    context 'when using a StatelessAccessToken JWT as password', :saas_duo_stateless_access_tokens do
+      let_it_be(:cloud_connector_key) { create(:cloud_connector_keys) }
+      let_it_be(:organization) { create(:organization) }
+      let_it_be(:duo_user) { create(:user, organizations: [organization]) }
+      let(:jwt) do
+        ::Authn::Tokens::StatelessAccessToken.issue(
+          user: duo_user, organization: organization, ttl: 1.hour.to_i, scopes: ['ai_workflows']
+        ).plaintext_token
+      end
+
+      subject(:auth_result) do
+        gl_auth.find_for_git_client(duo_user.username, jwt, project: project, request: request)
+      end
+
+      before do
+        stub_feature_flags(duo_workflow_use_token_issuer: duo_user)
+        allow(::CloudConnector::CachingKeyLoader).to receive(:private_jwk).and_return(cloud_connector_key.to_jwk)
+        allow(::CloudConnector::Keys).to receive(:valid).and_return([cloud_connector_key])
+      end
+
+      it 'authenticates the user carried in the JWT' do
+        expect(auth_result).to have_attributes(
+          actor: duo_user, type: :stateless_access_token, authentication_abilities: %i[push_code download_code]
+        )
+      end
+
+      context 'when the feature flag is turned off after the token is issued' do
+        before do
+          jwt
+          stub_feature_flags(duo_workflow_use_token_issuer: false)
+        end
+
+        it 'still authenticates, so runs in progress keep working' do
+          expect(auth_result).to have_attributes(actor: duo_user, type: :stateless_access_token)
+        end
+      end
+
+      context 'when the duo_workflow_stateless_access_tokens ops flag is turned off' do
+        before do
+          jwt
+          stub_feature_flags(duo_workflow_stateless_access_tokens: false)
+        end
+
+        it 'does not authenticate' do
+          expect(auth_result).to have_attributes(auth_failure)
+        end
+      end
+
+      context 'when not on GitLab.com' do
+        before do
+          jwt
+          stub_saas_features(duo_stateless_access_tokens: false)
+        end
+
+        it 'does not authenticate' do
+          expect(auth_result).to have_attributes(auth_failure)
+        end
+      end
+
+      context 'when the token was issued under an instance prefix that is no longer configured' do
+        let(:jwt) do
+          stub_application_setting(instance_token_prefix: 'acme')
+          ::Authn::Tokens::StatelessAccessToken.issue(
+            user: duo_user, organization: organization, ttl: 1.hour.to_i, scopes: ['ai_workflows']
+          ).plaintext_token.tap do
+            stub_application_setting(instance_token_prefix: 'beta')
+          end
+        end
+
+        it 'treats the token as a password, as for any password that is not a token' do
+          expect(jwt).to start_with("acme-#{::Authn::Tokens::StatelessAccessToken::TOKEN_PREFIX}")
+          expect(gl_auth).to receive(:user_with_password_for_git).and_call_original
+
+          expect(auth_result).to have_attributes(auth_failure)
+        end
+      end
+
+      context 'when the token has been revoked', :clean_gitlab_redis_shared_state do
+        before do
+          token = ::Authn::Tokens::StatelessAccessToken.from_jwt(jwt)
+          ::Authn::Tokens::StatelessAccessToken::Denylist.deny!(token)
+        end
+
+        it 'does not authenticate' do
+          expect(auth_result).to have_attributes(auth_failure)
+        end
+
+        it 'stops the auth chain instead of trying the JWT as a database/LDAP password' do
+          expect(gl_auth).not_to receive(:user_with_password_for_git)
+
+          auth_result
+        end
+      end
+
+      context 'when the token has expired' do
+        let(:jwt) do
+          ::Authn::Tokens::StatelessAccessToken.issue(
+            user: duo_user, organization: organization, ttl: -1, scopes: ['ai_workflows']
+          ).plaintext_token
+        end
+
+        it 'does not authenticate' do
+          expect(auth_result).to have_attributes(auth_failure)
+        end
+
+        it 'stops the auth chain instead of trying the JWT as a database/LDAP password' do
+          expect(gl_auth).not_to receive(:user_with_password_for_git)
+
+          auth_result
+        end
+      end
+
+      context 'when the user is blocked' do
+        let_it_be(:duo_user) { create(:user, :blocked, organizations: [organization]) }
+
+        it 'does not authenticate' do
+          expect(auth_result).to have_attributes(auth_failure)
+        end
+      end
+
+      context 'when the user fails both eligibility checks' do
+        # An expired password fails can_log_in_with_non_expired_password?
+        # while leaving the user active (accessible? unaffected), so this
+        # reaches the eligibility check rather than being rejected earlier.
+        let_it_be(:duo_user) { create(:user, organizations: [organization], password_expires_at: 2.minutes.ago) }
+
+        it 'does not authenticate' do
+          expect(auth_result).to have_attributes(auth_failure)
+        end
+      end
+
+      context 'when the token is scoped to read_security_policies instead of a Duo scope' do
+        let(:jwt) do
+          ::Authn::Tokens::StatelessAccessToken.issue(
+            user: duo_user, organization: organization, ttl: 1.hour.to_i, scopes: ['read_security_policies']
+          ).plaintext_token
+        end
+
+        before do
+          stub_feature_flags(security_policy_store_stateless_access_token_auth: duo_user)
+        end
+
+        it 'does not authenticate over git, even though the flag is enabled' do
+          expect(auth_result).to have_attributes(auth_failure)
+        end
+
+        it 'stops the auth chain instead of trying the JWT as a database/LDAP password' do
+          expect(gl_auth).not_to receive(:user_with_password_for_git)
+
+          auth_result
+        end
+      end
+
+      context 'with a composite identity StatelessAccessToken JWT', :request_store do
+        let_it_be(:service_account) { create(:user, :service_account, composite_identity_enforced: true) }
+        let(:jwt) do
+          ::Authn::Tokens::StatelessAccessToken.issue(
+            user: service_account, organization: organization, ttl: 1.hour.to_i, scopes: ['ai_workflows'],
+            identities: [{ kind: 'user', local_id: duo_user.id }]
+          ).plaintext_token
+        end
+
+        before do
+          stub_feature_flags(duo_workflow_use_token_issuer: [duo_user, service_account])
+        end
+
+        it 'authenticates via valid_composite_identity?, since a service account fails the password check' do
+          expect(auth_result).to have_attributes(actor: service_account, type: :stateless_access_token)
+        end
+
+        context 'when the identities claim is missing, so the identity link is never established' do
+          let(:jwt) do
+            ::Authn::Tokens::StatelessAccessToken.issue(
+              user: service_account, organization: organization, ttl: 1.hour.to_i, scopes: ['ai_workflows']
+            ).plaintext_token
+          end
+
+          it 'does not authenticate' do
+            expect(auth_result).to have_attributes(auth_failure)
+          end
+        end
+      end
+
+      context 'with a StatelessAccessToken JWT of a service account without composite identity' do
+        let_it_be_with_reload(:service_account) { create(:user, :service_account, organizations: [organization]) }
+        let(:jwt) do
+          ::Authn::Tokens::StatelessAccessToken.issue(
+            user: service_account, organization: organization, ttl: 1.hour.to_i, scopes: ['ai_workflows']
+          ).plaintext_token
+        end
+
+        subject(:auth_result) do
+          gl_auth.find_for_git_client(service_account.username, jwt, project: project, request: request)
+        end
+
+        before do
+          stub_feature_flags(duo_workflow_use_token_issuer: service_account)
+        end
+
+        context 'when the service account can read the project' do
+          before_all do
+            project.add_developer(service_account)
+          end
+
+          it 'authenticates with the abilities of the token scopes' do
+            expect(auth_result).to have_attributes(
+              actor: service_account, type: :stateless_access_token,
+              authentication_abilities: %i[push_code download_code]
+            )
+          end
+
+          context 'when the service account is blocked' do
+            before do
+              service_account.block!
+            end
+
+            it 'does not authenticate' do
+              expect(auth_result).to have_attributes(auth_failure)
+            end
+          end
+        end
+
+        context 'when the service account cannot read the project' do
+          it 'does not authenticate' do
+            expect(auth_result).to have_attributes(auth_failure)
+          end
+        end
+
+        context 'when project is nil' do
+          let(:project) { nil }
+
+          it 'authenticates, as for personal access tokens' do
+            expect(auth_result).to have_attributes(actor: service_account, type: :stateless_access_token)
+          end
+        end
+
+        context 'when the service account is a personal agent linked to its owner', :request_store do
+          let_it_be_with_reload(:service_account) { create(:user, :personal_agent, organizations: [organization]) }
+          let(:jwt) do
+            ::Authn::Tokens::StatelessAccessToken.issue(
+              user: service_account, organization: organization, ttl: 1.hour.to_i, scopes: ['ai_workflows'],
+              identities: [{ kind: 'user', local_id: service_account.provisioned_by_user_id }]
+            ).plaintext_token
+          end
+
+          before_all do
+            project.add_developer(service_account)
+          end
+
+          it 'does not authenticate' do
+            expect(auth_result).to have_attributes(auth_failure)
+          end
         end
       end
     end

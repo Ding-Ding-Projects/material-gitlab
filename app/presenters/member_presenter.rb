@@ -25,15 +25,15 @@ class MemberPresenter < Gitlab::View::Presenter::Delegated
 
   def can_resend_invite?
     invite? &&
-      can?(current_user, admin_member_permission, source)
+      Ability.allowed?(current_user, resend_invite_permission, source)
   end
 
   def can_update?
-    can?(current_user, update_member_permission, member)
+    Ability.allowed?(current_user, update_member_permission, member)
   end
 
   def can_remove?
-    can?(current_user, destroy_member_permission, member)
+    Ability.allowed?(current_user, destroy_member_permission, member)
   end
 
   def can_approve?
@@ -55,7 +55,7 @@ class MemberPresenter < Gitlab::View::Presenter::Delegated
 
   private
 
-  def admin_member_permission
+  def resend_invite_permission
     raise NotImplementedError
   end
 

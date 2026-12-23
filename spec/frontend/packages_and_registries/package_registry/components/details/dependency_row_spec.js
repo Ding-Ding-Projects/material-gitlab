@@ -28,38 +28,54 @@ describe('DependencyRow', () => {
   });
 
   describe('version', () => {
-    it('does not render any version information when not supplied', () => {
-      createComponent({
-        ...fullDependencyLink,
-        dependency: { ...dependency, versionPattern: undefined },
+    describe('when not supplied', () => {
+      beforeEach(() => {
+        createComponent({
+          ...fullDependencyLink,
+          dependency: { ...dependency, versionPattern: undefined },
+        });
       });
 
-      expect(dependencyVersion().exists()).toBe(false);
+      it('does not render any version information', () => {
+        expect(dependencyVersion().exists()).toBe(false);
+      });
     });
 
-    it('does render version info when it exists', () => {
-      createComponent();
+    describe('when it exists', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(dependencyVersion().exists()).toBe(true);
-      expect(dependencyVersion().text()).toBe(dependency.versionPattern);
+      it('does render version info', () => {
+        expect(dependencyVersion().exists()).toBe(true);
+        expect(dependencyVersion().text()).toBe(dependency.versionPattern);
+      });
     });
   });
 
   describe('target framework', () => {
-    it('does not render any framework information when not supplied', () => {
-      createComponent({
-        ...fullDependencyLink,
-        metadata: { ...metadata, targetFramework: undefined },
+    describe('when not supplied', () => {
+      beforeEach(() => {
+        createComponent({
+          ...fullDependencyLink,
+          metadata: { ...metadata, targetFramework: undefined },
+        });
       });
 
-      expect(dependencyFramework().exists()).toBe(false);
+      it('does not render any framework information', () => {
+        expect(dependencyFramework().exists()).toBe(false);
+      });
     });
 
-    it('does render framework info when it exists', () => {
-      createComponent();
+    describe('when it exists', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(dependencyFramework().exists()).toBe(true);
-      expect(dependencyFramework().text()).toBe(`(${metadata.targetFramework})`);
+      it('does render framework info', () => {
+        expect(dependencyFramework().exists()).toBe(true);
+        expect(dependencyFramework().text()).toBe(`(${metadata.targetFramework})`);
+      });
     });
   });
 });

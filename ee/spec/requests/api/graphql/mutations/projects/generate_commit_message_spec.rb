@@ -9,7 +9,7 @@ RSpec.describe 'AiAction for Generate Commit Message', :saas, feature_category: 
   let_it_be_with_reload(:group) { create(:group_with_plan, :public, plan: :ultimate_plan) }
   let_it_be(:project) { create(:project, :public, group: group) }
   let_it_be(:current_user) { create(:user, developer_of: [project, group]) }
-  let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+  let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
   let_it_be(:add_on_purchase) do
     create(:gitlab_subscription_add_on_purchase, :duo_enterprise, namespace: group)
   end
@@ -36,9 +36,6 @@ RSpec.describe 'AiAction for Generate Commit Message', :saas, feature_category: 
     stub_ee_application_setting(should_check_namespace_plan: true)
     stub_licensed_features(generate_commit_message: true, ai_features: true, experimental_features: true)
     group.namespace_settings.update!(experiment_features_enabled: true)
-
-    allow(current_user).to receive(:allowed_to_use?)
-      .with(:generate_commit_message, licensed_feature: :generate_commit_message).and_return(true)
   end
 
   it 'successfully performs an generate commit message request' do

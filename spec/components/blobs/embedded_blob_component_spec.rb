@@ -27,7 +27,7 @@ RSpec.describe Blobs::EmbeddedBlobComponent, feature_category: :markdown do
 
   it 'renders the highlighted window with no line IDs' do
     expect(page).to have_css('.blob-content code span.line', count: 4)
-    expect(page).not_to have_css('.blob-content code span.line[id]')
+    expect(page).to have_no_css('.blob-content code span.line[id]')
   end
 
   it 'links the title and each gutter line to the permalink' do

@@ -3,11 +3,11 @@
 require 'spec_helper'
 
 RSpec.describe Ci::PipelineSchedules::UpdateService, feature_category: :continuous_integration do
-  let_it_be_with_reload(:user) { create(:user) }
   let_it_be_with_reload(:project) { create(:project, :public, :small_repo) }
+  let_it_be_with_reload(:user) { create(:user, maintainer_of: project) }
   let_it_be_with_reload(:pipeline_schedule) { create(:ci_pipeline_schedule, project: project, owner: user) }
-  let_it_be(:reporter) { create(:user) }
-  let_it_be(:project_owner) { create(:user) }
+  let_it_be(:reporter) { create(:user, reporter_of: project) }
+  let_it_be(:project_owner) { create(:user, owner_of: project) }
 
   let_it_be(:pipeline_schedule_variable) do
     create(:ci_pipeline_schedule_variable,
@@ -18,9 +18,6 @@ RSpec.describe Ci::PipelineSchedules::UpdateService, feature_category: :continuo
 
   before_all do
     project.update!(ci_pipeline_variables_minimum_override_role: :developer)
-    project.add_maintainer(user)
-    project.add_owner(project_owner)
-    project.add_reporter(reporter)
     repository.add_branch(project.creator, 'patch-x', 'master')
     repository.add_branch(project.creator, 'ambiguous', 'master')
     repository.add_branch(project.creator, '1/nested/branch-name', 'master')
@@ -233,11 +230,9 @@ RSpec.describe Ci::PipelineSchedules::UpdateService, feature_category: :continuo
         subject(:service) { described_class.new(pipeline_schedule, user, {}) }
 
         before do
-          allow(pipeline_schedule).to receive(:save).and_return(false)
-
           errors = ActiveModel::Errors.new(pipeline_schedule)
           errors.add(:base, 'An error occurred')
-          allow(pipeline_schedule).to receive(:errors).and_return(errors)
+          allow(pipeline_schedule).to receive_messages(save: false, errors: errors)
         end
 
         it 'returns ServiceResponse.error' do
@@ -252,6 +247,37 @@ RSpec.describe Ci::PipelineSchedules::UpdateService, feature_category: :continuo
 
     it_behaves_like 'pipeline schedules checking variables permission' do
       subject(:service) { described_class.new(pipeline_schedule, user, params) }
+    end
+
+    context 'with rate limiting', :clean_gitlab_redis_rate_limiting, :freeze_time do
+      let(:unauthorized_user) { reporter }
+
+      def grant_access(member)
+        project.add_maintainer(member)
+      end
+
+      def execute_service(actor = user, target_project = project)
+        schedule = create(:ci_pipeline_schedule, project: target_project, owner: actor)
+
+        described_class.new(schedule, actor, { description: 'updated' }).execute
+      end
+
+      it_behaves_like 'a rate limited pipeline schedule management action'
+
+      context 'when the rate limit is reached' do
+        let(:schedule) { create(:ci_pipeline_schedule, project: project, owner: user, description: 'original') }
+
+        before do
+          stub_application_setting(pipeline_schedule_management_limit_per_user: 1)
+          execute_service
+        end
+
+        it 'leaves the schedule unchanged' do
+          described_class.new(schedule, user, { description: 'updated' }).execute
+
+          expect(schedule.reload.description).to eq('original')
+        end
+      end
     end
   end
 end

@@ -7,6 +7,7 @@ import WorkItemDates from 'ee_else_ce/work_items/components/work_item_dates.vue'
 import WorkItemLabels from '~/work_items/components/work_item_labels.vue';
 import WorkItemMilestone from '~/work_items/components/work_item_milestone.vue';
 import WorkItemParent from '~/work_items/components/work_item_parent.vue';
+import WorkItemRequester from '~/work_items/components/work_item_requester.vue';
 import WorkItemTimeTracking from '~/work_items/components/work_item_time_tracking.vue';
 import WorkItemCrmContacts from '~/work_items/components/work_item_crm_contacts.vue';
 import waitForPromises from 'helpers/wait_for_promises';
@@ -31,7 +32,6 @@ describe('WorkItemAttributesWrapper component', () => {
     canUpdate: true,
     canDelete: true,
     participantsWidgetPresent: false,
-    showPlanUpgradePromotion: true,
   });
   const workItemParticipantsQueryResponse = {
     data: {
@@ -40,7 +40,10 @@ describe('WorkItemAttributesWrapper component', () => {
         id: workItemQueryResponse.data.workItem.namespace.id,
         workItem: {
           id: workItemQueryResponse.data.workItem.id,
-          widgets: [...workItemQueryResponse.data.workItem.widgets, mockParticipantWidget],
+          features: {
+            __typename: 'WorkItemFeatures',
+            participants: mockParticipantWidget,
+          },
         },
       },
     },
@@ -60,6 +63,7 @@ describe('WorkItemAttributesWrapper component', () => {
   const findWorkItemLabels = () => wrapper.findComponent(WorkItemLabels);
   const findWorkItemMilestone = () => wrapper.findComponent(WorkItemMilestone);
   const findWorkItemParent = () => wrapper.findComponent(WorkItemParent);
+  const findWorkItemRequester = () => wrapper.findComponent(WorkItemRequester);
   const findWorkItemTimeTracking = () => wrapper.findComponent(WorkItemTimeTracking);
   const findWorkItemParticipants = () => wrapper.findComponent(Participants);
   const findWorkItemCrmContacts = () => wrapper.findComponent(WorkItemCrmContacts);
@@ -98,18 +102,26 @@ describe('WorkItemAttributesWrapper component', () => {
   };
 
   describe('assignees widget', () => {
-    it('renders assignees component when widget is returned from the API', () => {
-      createComponent();
-
-      expect(findWorkItemAssignees().exists()).toBe(true);
-    });
-
-    it('does not render assignees component when widget is not returned from the API', () => {
-      createComponent({
-        workItem: workItemResponseFactory({ assigneesWidgetPresent: false }).data.workItem,
+    describe('when widget is returned from the API', () => {
+      beforeEach(() => {
+        createComponent();
       });
 
-      expect(findWorkItemAssignees().exists()).toBe(false);
+      it('renders assignees component', () => {
+        expect(findWorkItemAssignees().exists()).toBe(true);
+      });
+    });
+
+    describe('when widget is not returned from the API', () => {
+      beforeEach(() => {
+        createComponent({
+          workItem: workItemResponseFactory({ assigneesWidgetPresent: false }).data.workItem,
+        });
+      });
+
+      it('does not render assignees component', () => {
+        expect(findWorkItemAssignees().exists()).toBe(false);
+      });
     });
 
     describe('when features.assignees is present', () => {
@@ -157,20 +169,24 @@ describe('WorkItemAttributesWrapper component', () => {
       expect(findWorkItemLabels().exists()).toBe(true);
     });
 
-    it('renders when features.labels is present', () => {
-      createComponent({
-        workItem: {
-          ...workItemResponseFactory({ labelsWidgetPresent: false }).data.workItem,
-          features: {
-            labels: {
-              allowsScopedLabels: false,
-              labels: { nodes: [] },
+    describe('when features.labels is present', () => {
+      beforeEach(() => {
+        createComponent({
+          workItem: {
+            ...workItemResponseFactory({ labelsWidgetPresent: false }).data.workItem,
+            features: {
+              labels: {
+                allowsScopedLabels: false,
+                labels: { nodes: [] },
+              },
             },
           },
-        },
+        });
       });
 
-      expect(findWorkItemLabels().exists()).toBe(true);
+      it('renders', () => {
+        expect(findWorkItemLabels().exists()).toBe(true);
+      });
     });
   });
 
@@ -196,20 +212,24 @@ describe('WorkItemAttributesWrapper component', () => {
       expect(findWorkItemDates().exists()).toBe(true);
     });
 
-    it('renders when features.startAndDueDate is present', () => {
-      createComponent({
-        workItem: {
-          ...workItemResponseFactory({ datesWidgetPresent: false }).data.workItem,
-          features: {
-            startAndDueDate: {
-              startDate: '2024-01-01',
-              dueDate: '2024-01-31',
+    describe('when features.startAndDueDate is present', () => {
+      beforeEach(() => {
+        createComponent({
+          workItem: {
+            ...workItemResponseFactory({ datesWidgetPresent: false }).data.workItem,
+            features: {
+              startAndDueDate: {
+                startDate: '2024-01-01',
+                dueDate: '2024-01-31',
+              },
             },
           },
-        },
+        });
       });
 
-      expect(findWorkItemDates().exists()).toBe(true);
+      it('renders', () => {
+        expect(findWorkItemDates().exists()).toBe(true);
+      });
     });
   });
 
@@ -273,15 +293,18 @@ describe('WorkItemAttributesWrapper component', () => {
       expect(wrapper.emitted('error')).toEqual([[updateError]]);
     });
 
-    it('allows update when user has adminWorkItemLink permission even without setWorkItemMetadata', async () => {
-      const response = workItemResponseFactory({
-        userPermissions: { setWorkItemMetadata: false, adminWorkItemLink: true },
+    describe('when user has adminWorkItemLink permission even without setWorkItemMetadata', () => {
+      beforeEach(async () => {
+        const response = workItemResponseFactory({
+          userPermissions: { setWorkItemMetadata: false, adminWorkItemLink: true },
+        });
+        createComponent({ workItem: response.data.workItem });
+        await waitForPromises();
       });
-      createComponent({ workItem: response.data.workItem });
 
-      await waitForPromises();
-
-      expect(findWorkItemParent().props('canUpdate')).toBe(true);
+      it('allows update', () => {
+        expect(findWorkItemParent().props('canUpdate')).toBe(true);
+      });
     });
   });
 
@@ -297,22 +320,26 @@ describe('WorkItemAttributesWrapper component', () => {
       expect(findWorkItemTimeTracking().exists()).toBe(exists);
     });
 
-    it('renders when features.timeTracking is present', () => {
-      createComponent({
-        workItem: {
-          ...workItemResponseFactory({ timeTrackingWidgetPresent: false }).data.workItem,
-          features: {
-            timeTracking: {
-              timeEstimate: 0,
-              humanReadableAttributes: { timeEstimate: '' },
-              timelogs: { nodes: [] },
-              totalTimeSpent: 0,
+    describe('when features.timeTracking is present', () => {
+      beforeEach(() => {
+        createComponent({
+          workItem: {
+            ...workItemResponseFactory({ timeTrackingWidgetPresent: false }).data.workItem,
+            features: {
+              timeTracking: {
+                timeEstimate: 0,
+                humanReadableAttributes: { timeEstimate: '' },
+                timelogs: { nodes: [] },
+                totalTimeSpent: 0,
+              },
             },
           },
-        },
+        });
       });
 
-      expect(findWorkItemTimeTracking().exists()).toBe(true);
+      it('renders', () => {
+        expect(findWorkItemTimeTracking().exists()).toBe(true);
+      });
     });
   });
 
@@ -328,20 +355,59 @@ describe('WorkItemAttributesWrapper component', () => {
       expect(findWorkItemCrmContacts().exists()).toBe(exists);
     });
 
-    it('renders when features.crmContacts is present', () => {
-      createComponent({
-        workItem: {
-          ...workItemResponseFactory({ crmContactsWidgetPresent: false }).data.workItem,
-          features: {
-            crmContacts: {
-              contactsAvailable: true,
-              contacts: { nodes: [] },
+    describe('when features.crmContacts is present', () => {
+      beforeEach(() => {
+        createComponent({
+          workItem: {
+            ...workItemResponseFactory({ crmContactsWidgetPresent: false }).data.workItem,
+            features: {
+              crmContacts: {
+                contactsAvailable: true,
+                contacts: { nodes: [] },
+              },
             },
           },
-        },
+        });
       });
 
-      expect(findWorkItemCrmContacts().exists()).toBe(true);
+      it('renders', () => {
+        expect(findWorkItemCrmContacts().exists()).toBe(true);
+      });
+    });
+  });
+
+  describe('requester widget', () => {
+    describe('when features.requester is present', () => {
+      beforeEach(() => {
+        createComponent({
+          workItem: {
+            ...workItemResponseFactory().data.workItem,
+            features: {
+              requester: {
+                type: 'REQUESTER',
+                email: 'ticket-requester@example.com',
+              },
+            },
+          },
+        });
+      });
+
+      it('renders', () => {
+        expect(findWorkItemRequester().props()).toMatchObject({
+          fullPath: 'group/project',
+          workItemIid: '1',
+        });
+      });
+    });
+
+    describe('when features.requester is not present', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('does not render', () => {
+        expect(findWorkItemRequester().exists()).toBe(false);
+      });
     });
   });
 
@@ -368,52 +434,6 @@ describe('WorkItemAttributesWrapper component', () => {
 
       expect(findWorkItemParticipants().exists()).toBe(true);
       expect(findWorkItemParticipants().props('participantCount')).toBe(20);
-    });
-
-    describe('when workItemFeaturesField feature flag is enabled', () => {
-      const workItemParticipantsFeaturesResponse = {
-        data: {
-          namespace: {
-            __typename: 'Namespace',
-            id: workItemQueryResponse.data.workItem.namespace.id,
-            workItem: {
-              id: workItemQueryResponse.data.workItem.id,
-              features: {
-                participants: {
-                  type: 'PARTICIPANTS',
-                  participants: mockParticipantWidget.participants,
-                },
-              },
-            },
-          },
-        },
-      };
-      let workItemParticipantsFeaturesHandler;
-
-      beforeEach(async () => {
-        mockParticipantWidget.participants.count = 15;
-        workItemParticipantsFeaturesHandler = jest
-          .fn()
-          .mockResolvedValue(workItemParticipantsFeaturesResponse);
-
-        createComponent({
-          glFeatures: { workItemFeaturesField: true },
-          workItemParticipantsQueryHandler: workItemParticipantsFeaturesHandler,
-        });
-
-        await waitForPromises();
-      });
-
-      it('requests participants via the features field', () => {
-        expect(workItemParticipantsFeaturesHandler).toHaveBeenCalledWith(
-          expect.objectContaining({ useWorkItemFeatures: true }),
-        );
-      });
-
-      it('renders participants from the features field', () => {
-        expect(findWorkItemParticipants().exists()).toBe(true);
-        expect(findWorkItemParticipants().props('participantCount')).toBe(15);
-      });
     });
   });
 });

@@ -14,15 +14,6 @@ RSpec.describe 'Merge request > User sees approval widget', :js, :saas, feature_
     sign_in(user)
   end
 
-  include_context 'with duo features enabled and agentic chat available for group on SaaS'
-
-  it_behaves_like 'user can use agentic chat' do
-    subject { project_merge_request_path(project, merge_request) }
-
-    let(:container) { project }
-    let(:entity) { merge_request }
-  end
-
   context 'when merge when threads resolved is active' do
     let(:project) do
       create(:project, :repository,
@@ -34,15 +25,14 @@ RSpec.describe 'Merge request > User sees approval widget', :js, :saas, feature_
       visit project_merge_request_path(project, merge_request)
     end
 
-    # TODO: https://gitlab.com/gitlab-org/gitlab/issues/9430
-    xit 'does not show checking ability text' do
-      expect(find('.js-mr-approvals')).not_to have_text('Checking if merge request can be merged')
-      expect(find('.js-mr-approvals')).to have_selector('.approvals-body')
+    it 'does not show checking ability text', skip: 'https://gitlab.com/gitlab-org/gitlab/issues/9430' do
+      expect(find('.js-mr-approvals')).to have_no_text('Checking if merge request can be merged')
+      expect(find('.js-mr-approvals')).to have_css('.approvals-body')
     end
   end
 
   context 'when rules are enabled' do
-    context 'merge request approvers enabled' do
+    context 'when merge request approvers are enabled' do
       let(:project) { create(:project, :public, :repository, approvals_before_merge: 3) }
 
       before do
@@ -54,11 +44,11 @@ RSpec.describe 'Merge request > User sees approval widget', :js, :saas, feature_
       it 'the renders the number of required approvals' do
         wait_for_requests
 
-        expect(page).to have_content('Requires 3 approvals from eligible users.')
+        expect(page).to have_text('Requires 3 approvals from eligible users.')
       end
     end
 
-    context 'multiple approval rules enabled' do
+    context 'when multiple approval rules are enabled' do
       let(:members) { create_list(:user, 2) }
 
       let!(:rule) do
@@ -80,14 +70,14 @@ RSpec.describe 'Merge request > User sees approval widget', :js, :saas, feature_
         visit project_merge_request_path(project, merge_request)
 
         wait_for_requests
-        expect(page).to have_content("Requires 1 approval from #{rule.name}")
+        expect(page).to have_text("Requires 1 approval from #{rule.name}")
 
         click_button 'Expand eligible approvers'
 
         wait_for_requests
 
         within('.mr-section-container table') do
-          expect(page).to have_content(rule.name)
+          expect(page).to have_text(rule.name)
         end
       end
 
@@ -111,7 +101,7 @@ RSpec.describe 'Merge request > User sees approval widget', :js, :saas, feature_
           visit project_merge_request_path(project, merge_request)
 
           wait_for_requests
-          expect(page).to have_content("Requires 1 approval from #{rule.name}.")
+          expect(page).to have_text("Requires 1 approval from #{rule.name}.")
 
           click_button 'Expand eligible approvers'
 
@@ -120,7 +110,7 @@ RSpec.describe 'Merge request > User sees approval widget', :js, :saas, feature_
           within('.mr-section-container table .gl-font-monospace') do
             code_owner_row = find(:xpath, "//tr[td[contains(.,'#{code_owner_rule.name}')]]")
 
-            expect(code_owner_row).to have_content('Optional')
+            expect(code_owner_row).to have_text('Optional')
           end
         end
 
@@ -136,7 +126,7 @@ RSpec.describe 'Merge request > User sees approval widget', :js, :saas, feature_
             visit project_merge_request_path(project, merge_request)
             wait_for_requests
 
-            expect(page).to have_content("Requires 2 approvals from #{rule.name} and Code Owners")
+            expect(page).to have_text("Requires 2 approvals from #{rule.name} and Code Owners")
 
             click_button 'Expand eligible approvers'
 
@@ -145,7 +135,7 @@ RSpec.describe 'Merge request > User sees approval widget', :js, :saas, feature_
             within('.mr-section-container table .gl-font-monospace') do
               code_owner_row = find(:xpath, "//tr[td[contains(.,'#{code_owner_rule.name}')]]")
 
-              expect(code_owner_row).to have_content('0 of 1')
+              expect(code_owner_row).to have_text('0 of 1')
             end
           end
         end

@@ -11,14 +11,6 @@ class ExportCsvWorker # rubocop:disable Scalability/IdempotentWorker
   worker_resource_boundary :cpu
   loggable_arguments 2
 
-  def perform(current_user_id, project_id, params)
-    @current_user = User.find(current_user_id)
-    @project = Project.find(project_id)
-
-    params.symbolize_keys!
-    params[:project_id] = project_id
-    params.delete(:sort)
-
-    IssuableExportCsvWorker.perform_async(:issue, @current_user.id, @project.id, params)
-  end
+  # No-op, kept so already queued jobs can drain before the class is removed.
+  def perform(current_user_id, project_id, params); end
 end

@@ -12,7 +12,7 @@ module Integrations
       end
 
       def execute
-        return ServiceResponse.success(payload: []) unless current_user.can?(:read_label, project)
+        return ServiceResponse.success(payload: []) unless Ability.allowed?(current_user, :read_label, project)
 
         labels = LabelsFinder.new(
           current_user,

@@ -35,7 +35,7 @@ module Observability
     end
 
     def observability_issue_params
-      return {} unless can?(current_user, :read_observability, container)
+      return {} unless Ability.allowed?(current_user, :read_observability, container)
 
       links_params = parsed_link_params(params[:observability_links])
 

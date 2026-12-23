@@ -6,17 +6,11 @@ module Security
       include ApplicationWorker
       include Gitlab::ExclusiveLeaseHelpers
 
-      # The worker uses a read-then-write counter pattern (consecutive_failure_count + 1),
-      # so the new value depends on the previous run's commit being visible. :sticky cannot
-      # guarantee this because the dedup scope (pipeline_id) differs from the lease scope
-      # (project_id), meaning the enqueue LSN for a subsequent worker may be recorded before
-      # the previous worker commits its update. :always ensures reads always hit the primary.
-      # See: https://gitlab.com/gitlab-org/gitlab/-/issues/598530 for the follow-up to move
-      # the arithmetic into SQL so we can drop back to :sticky.
-      data_consistency :always # rubocop:disable SidekiqLoadBalancing/WorkerDataConsistency -- see comment above
+      data_consistency :sticky
       feature_category :security_testing_configuration
       idempotent!
-      deduplicate :until_executed
+      deduplicate :until_executed, if_deduplicated: :reschedule_once
+      concurrency_limit -> { 200 }
       urgency :low
       defer_on_database_health_signal :gitlab_sec, [:security_scan_profile_project_statuses]
 
@@ -27,7 +21,10 @@ module Security
 
       def perform(pipeline_id)
         pipeline = Ci::Pipeline.find_by_id(pipeline_id)
-        return unless pipeline&.default_branch?
+        return unless pipeline
+        # A flow-backed scan runs on a synthetic ref, so default_branch? is false for it, and a
+        # business logic scan of a merge request still reports its profile's status.
+        return unless pipeline.default_branch? || ::Security::AgenticAnalyzer.scan_profile_type_for(pipeline)
 
         perform_with_lock(pipeline)
       end

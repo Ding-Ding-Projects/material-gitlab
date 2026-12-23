@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: 認証プロバイダーとしてOpenID Connectを使用する
 ---
 
@@ -170,7 +170,7 @@ OpenID Connect OmniAuthプロバイダーを有効にするには、OpenID Conne
        - `jwks_uri`: トークン署名者がキーを公開するエンドポイントのURL。
 
 1. 設定ファイルを保存します。
-1. 変更を有効にするには、次の手順に従います:
+1. 変更を反映するには、次の手順に従います:
 
    - Linuxパッケージを使用してGitLabをインストールした場合は、[GitLabを再設定](../restart_gitlab.md#reconfigure-a-linux-package-installation)します。
    - GitLabインストールを自分でコンパイルした場合は、[GitLabを再起動](../restart_gitlab.md#self-compiled-installations)します。
@@ -1387,7 +1387,7 @@ OIDC標準には、認証コンテキストクラス参照（`ACR`）が含ま�
          }
    ```
 
-1. 設定ファイルを保存してGitLabを再起動し、変更を有効にします。
+1. 設定ファイルを保存し、設定の変更を反映するためにGitLabを再起動します。
 
 {{< alert type="note" >}}
 
@@ -1442,7 +1442,7 @@ Keycloakで管理者モードのステップアップ認証を要求するには
          }
    ```
 
-1. 設定ファイルを保存してGitLabを再起動し、変更を有効にします。
+1. 設定ファイルを保存し、設定の変更を反映するためにGitLabを再起動します。
 
 ### Microsoft Entra IDでステップアップ認証を要求する {#require-step-up-authentication-with-microsoft-entra-id}
 
@@ -1501,7 +1501,7 @@ Microsoft Entra IDで管理者モードのステップアップ認証を要求�
        }
    ```
 
-1. 設定ファイルを保存してGitLabを再起動し、変更を有効にします。
+1. 設定ファイルを保存し、設定の変更を反映するためにGitLabを再起動します。
 
 ### グループのステップアップ認証プロバイダーを追加する {#add-a-step-up-authentication-provider-for-groups}
 
@@ -1573,13 +1573,13 @@ Microsoft Entra IDで管理者モードのステップアップ認証を要求�
          }
    ```
 
-1. 設定ファイルを保存してGitLabを再起動し、変更を有効にします。
+1. 設定ファイルを保存し、設定の変更を反映するためにGitLabを再起動します。
 
 ### グループのステップアップ認証を強制する {#force-step-up-authentication-for-a-group}
 
 ユーザーがグループにアクセスする前に、ステップアップ認証を完了するように強制できます。この設定はグループごとに個別に管理されますが、インスタンス全体に対して以前に追加されたステップアップ認証プロバイダーが要件となります。
 
-前提要件:
+前提条件:
 
 - [インスタンス内のグループのステップアップ認証プロバイダー](#add-a-step-up-authentication-provider-for-groups)。
 - オーナーロールを持っている必要があります。
@@ -1616,7 +1616,7 @@ Microsoft Entra IDで管理者モードのステップアップ認証を要求�
          }
    ```
 
-1. 設定ファイルを保存してGitLabを再起動し、変更を有効にします。
+1. 設定ファイルを保存し、設定の変更を反映するためにGitLabを再起動します。
 
 ユーザーがステップアップ認証に失敗すると、失敗したプロバイダーに対応する関連ドキュメントへのリンク付きのエラーメッセージが表示されます。リンクは実際にステップアップ認証に失敗したプロバイダーにのみ表示されるため、より適切で実用的なガイダンスを提供できます。
 

@@ -8,7 +8,6 @@ RSpec.describe SecretsManagement::EmitSecretsStoredBillableEventCronWorker, feat
 
   before do
     stub_const('SecretsManagement::EmitSecretsStoredBillableEventWorker', emit_worker_spy)
-    stub_feature_flags(secrets_manager_emit_secret_stored_events: true)
   end
 
   describe '#perform' do
@@ -61,18 +60,6 @@ RSpec.describe SecretsManagement::EmitSecretsStoredBillableEventCronWorker, feat
     context 'when no namespace secret counts exist' do
       before do
         SecretsManagement::NamespaceSecretCount.delete_all
-      end
-
-      it 'does not enqueue any workers' do
-        run_worker
-
-        expect(emit_worker_spy).not_to have_received(:bulk_perform_async_with_contexts)
-      end
-    end
-
-    context 'when the feature flag is disabled' do
-      before do
-        stub_feature_flags(secrets_manager_emit_secret_stored_events: false)
       end
 
       it 'does not enqueue any workers' do

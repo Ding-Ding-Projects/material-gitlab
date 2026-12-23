@@ -16,25 +16,25 @@ module Security
         @current_user = current_user
         @excluded_projects_ids = excluded_projects_ids || []
         @filtered_out_projects_ids = []
+        @updated_project_ids = []
       end
 
       def execute
         return unless valid_request?
 
-        updated_project_ids = []
         project_ids = subject_project_ids
         in_lock(lease_key, ttl: LEASE_TTL, sleep_sec: LEASE_TRY_AFTER) do
           project_ids.each_slice(PROJECTS_BATCH_SIZE) do |project_ids_batch|
             batch_updated_ids = update_security_setting(project_ids_batch)
-            updated_project_ids.concat(batch_updated_ids)
+            @updated_project_ids.concat(batch_updated_ids)
           end
         end
 
-        post_update(updated_project_ids)
+        post_update(@updated_project_ids)
 
         @enable
       ensure
-        audit if updated_project_ids.present?
+        audit if audit?
       end
 
       protected
@@ -50,23 +50,41 @@ module Security
 
       def update_security_setting(project_ids)
         # rubocop:disable CodeReuse/ActiveRecord -- Specific use-case for this service
-        settings_to_update = ProjectSecuritySetting.for_projects(project_ids).where(setting_key => !@enable)
-        updated_project_ids = settings_to_update.limit(PROJECTS_BATCH_SIZE).pluck(:project_id)
+        changing_project_ids = ProjectSecuritySetting.for_projects(project_ids)
+          .where(setting_key => !@enable).limit(PROJECTS_BATCH_SIZE).pluck(:project_id)
+        missing_setting_ids = Project.id_in(project_ids).without_security_setting
+          .limit(PROJECTS_BATCH_SIZE).pluck(:id)
+
+        # A project without a row effectively has the column default (false),
+        # so only enabling changes its value and needs the gate.
+        gated_ids = @enable ? changing_project_ids + missing_setting_ids : changing_project_ids
+        withheld_ids = withheld_project_ids(gated_ids)
+
+        permitted_project_ids = changing_project_ids - withheld_ids
+
+        if permitted_project_ids.any?
+          ProjectSecuritySetting.for_projects(permitted_project_ids).where(setting_key => !@enable)
+            .update_all(setting_key => @enable, updated_at: Time.current)
+        end
         # rubocop:enable CodeReuse/ActiveRecord
 
-        settings_to_update.update_all(setting_key => @enable, updated_at: Time.current) if updated_project_ids.any?
+        permitted_project_ids + create_missing_security_setting(missing_setting_ids - withheld_ids)
+      end
 
-        updated_project_ids + create_missing_security_setting(project_ids)
+      # @note The batch holds only projects whose value this write would
+      #   change; the returned ids keep their stored value.
+      def withheld_project_ids(_changing_project_ids)
+        []
+      end
+
+      def audit?
+        @updated_project_ids.present?
       end
 
       def create_missing_security_setting(project_ids)
-        projects_without_security_setting = Project.id_in(project_ids).without_security_setting
-        return [] unless projects_without_security_setting.any?
+        return [] if project_ids.empty?
 
-        project_ids_to_create = []
-        security_setting_attributes = projects_without_security_setting.map do |project|
-          project_id = project.id
-          project_ids_to_create << project_id
+        security_setting_attributes = project_ids.map do |project_id|
           {
             project_id: project_id,
             setting_key => @enable,
@@ -75,7 +93,7 @@ module Security
         end
 
         ProjectSecuritySetting.upsert_all(security_setting_attributes)
-        project_ids_to_create
+        project_ids
       end
 
       def build_audit_context(name:, message:)

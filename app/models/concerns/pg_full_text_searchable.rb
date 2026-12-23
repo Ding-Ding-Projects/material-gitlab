@@ -42,7 +42,7 @@ module PgFullTextSearchable
     Gitlab::AppJsonLogger.error(
       message: 'Error updating search data: string is too long for tsvector',
       class: self.class.name,
-      model_id: self.id
+      model_id: id
     )
   end
 
@@ -149,15 +149,21 @@ module PgFullTextSearchable
         when /\A\d+\z/ # Handles https://gitlab.com/gitlab-org/gitlab/-/issues/375337
           "(#{search_term + prefix_search_suffix} | -#{search_term + prefix_search_suffix})"
         when /\s/
-          search_term.split.map { |t| "#{Arel::Nodes.build_quoted(t).to_sql}:#{weights}" }.join(' <-> ')
+          search_term.split.map { |t| "#{quote_tsquery_term(t)}:#{weights}" }.join(' <-> ')
         else
-          Arel::Nodes.build_quoted(search_term).to_sql + prefix_search_suffix
+          quote_tsquery_term(search_term) + prefix_search_suffix
         end
       end
 
       tsquery_terms = tsquery_terms.uniq
       tsquery = tsquery_terms.join(' & ')
       Arel::Nodes.build_quoted(tsquery)
+    end
+
+    # tsquery treats a backslash inside a quoted lexeme as an escape, so a trailing one
+    # would escape the closing quote and make to_tsquery raise a syntax error.
+    def quote_tsquery_term(term)
+      Arel::Nodes.build_quoted(term.gsub('\\') { '\\\\' }).to_sql
     end
   end
 end

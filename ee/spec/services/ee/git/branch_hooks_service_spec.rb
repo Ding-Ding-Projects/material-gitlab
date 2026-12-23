@@ -24,6 +24,7 @@ RSpec.describe Git::BranchHooksService, feature_category: :duo_agent_platform do
   describe '#enqueue_daily_foundational_flow' do
     before do
       create(:ai_catalog_enabled_foundational_flow, :for_namespace, namespace: group)
+      project.project_setting.update!(duo_vulnerability_context_analysis_enabled: true)
     end
 
     context 'when not the default branch' do
@@ -75,6 +76,45 @@ RSpec.describe Git::BranchHooksService, feature_category: :duo_agent_platform do
         expect(::Ai::DailyFlowOnPushWorker).not_to receive(:perform_async)
 
         service.send(:enqueue_daily_foundational_flow)
+      end
+    end
+
+    context 'when no foundational flow is enabled for the namespace' do
+      before do
+        ::Ai::Catalog::EnabledFoundationalFlow.delete_all
+      end
+
+      it 'does not look up the profile or enqueue DailyFlowOnPushWorker' do
+        expect(::Vulnerabilities::AiTriage::Eligibility).not_to receive(:vulnerability_context_auto_run?)
+        expect(::Ai::DailyFlowOnPushWorker).not_to receive(:perform_async)
+
+        service.send(:enqueue_daily_foundational_flow)
+      end
+    end
+
+    context 'when duo_vulnerability_context_analysis_enabled is false' do
+      before do
+        project.project_setting.update!(duo_vulnerability_context_analysis_enabled: false)
+      end
+
+      it 'does not enqueue the worker' do
+        expect(Ai::DailyFlowOnPushWorker).not_to receive(:perform_async)
+        service.execute
+      end
+
+      context 'when a triage and remediation profile runs vulnerability context automatically' do
+        before do
+          allow(::Vulnerabilities::AiTriage::Eligibility).to receive(:enabled?)
+            .with(project, :vulnerability_enrichment).and_return(true)
+          allow(::Vulnerabilities::AiTriage::Eligibility).to receive(:project_auto_run?)
+            .with(project, :vulnerability_enrichment).and_return(true)
+        end
+
+        it 'enqueues DailyFlowOnPushWorker' do
+          expect(::Ai::DailyFlowOnPushWorker).to receive(:perform_async).with(project.id, user.id)
+
+          service.send(:enqueue_daily_foundational_flow)
+        end
       end
     end
 

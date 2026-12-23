@@ -90,7 +90,7 @@ export default {
       return titles[this.status] || '';
     },
   },
-  beforeDestroy() {
+  beforeUnmount() {
     clearTimeout(this.popoverCloseTimeout);
   },
   methods: {

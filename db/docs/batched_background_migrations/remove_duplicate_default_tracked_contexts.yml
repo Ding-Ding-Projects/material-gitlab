@@ -1,6 +1,7 @@
 ---
 migration_job_name: RemoveDuplicateDefaultTrackedContexts
-description: Deletes any duplicate default tracked contexts for projects
+description: Deletes any duplicate default tracked contexts for projects. Stopped and removed in 19.6,
+  superseded by MarkDuplicateDefaultTrackedContextsAsNonDefault
 feature_category: vulnerability_management
 introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/221673
 milestone: '19.2'

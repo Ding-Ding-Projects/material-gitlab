@@ -120,7 +120,7 @@ RSpec.describe ::Iterations::Cadence, :freeze_time, feature_category: :team_plan
   describe 'callbacks' do
     let_it_be(:group) { create(:group) }
 
-    context 'before_validation :reset_automation_params' do
+    context 'on before_validation :reset_automation_params' do
       let(:cadence) { create(:iterations_cadence, group: group, iterations_in_advance: 1, duration_in_weeks: 1, roll_over: true) }
 
       context 'when converted to manual' do
@@ -134,9 +134,9 @@ RSpec.describe ::Iterations::Cadence, :freeze_time, feature_category: :team_plan
       end
     end
 
-    context 'after_commit' do
-      context 'ensure_iterations_in_advance' do
-        let(:cadence) { create(:iterations_cadence, group: group) }
+    context 'on after_commit' do
+      context 'for ensure_iterations_in_advance' do
+        let_it_be_with_reload(:cadence) { create(:iterations_cadence, group: group) }
 
         it 'does not call CreateIterationsWorker when non-automation field is updated' do
           cadence
@@ -185,6 +185,7 @@ RSpec.describe ::Iterations::Cadence, :freeze_time, feature_category: :team_plan
         with_them do
           subject(:create_iteration) do
             create(:iterations_cadence,
+              group: group,
               start_date: Date.tomorrow, iterations_in_advance: iterations_in_advance,
               automatic: automatic, active: active, duration_in_weeks: duration_in_weeks)
           end
@@ -205,8 +206,9 @@ RSpec.describe ::Iterations::Cadence, :freeze_time, feature_category: :team_plan
 
   describe 'scopes' do
     describe 'by_title' do
-      let_it_be(:cadence) { create(:iterations_cadence, title: 'cadence') }
-      let_it_be(:another_cadence) { create(:iterations_cadence, title: 'another_cadence') }
+      let_it_be(:group) { create(:group) }
+      let_it_be(:cadence) { create(:iterations_cadence, group: group, title: 'cadence') }
+      let_it_be(:another_cadence) { create(:iterations_cadence, group: group, title: 'another_cadence') }
 
       it 'returns iteration cadences that match the given title' do
         expect(described_class.by_title(cadence.title)).to match_array([cadence])
@@ -310,7 +312,7 @@ RSpec.describe ::Iterations::Cadence, :freeze_time, feature_category: :team_plan
 
     let(:cadence_start_date) { Date.new(2022, 4, 1) }
     let(:cadence_start_day) { Date::DAYS_INTO_WEEK.key(cadence_start_date.wday) }
-    let(:cadence) { build(:iterations_cadence, group: group, start_date: cadence_start_date, iterations_in_advance: 1, duration_in_weeks: 1).tap { |cadence| cadence.save!(validate: false) } }
+    let_it_be(:cadence) { build(:iterations_cadence, group: group, start_date: Date.new(2022, 4, 1), iterations_in_advance: 1, duration_in_weeks: 1).tap { |cadence| cadence.save!(validate: false) } }
     let(:schedule_start_date) { cadence.next_schedule_date_and_count[0] }
     let(:schedule_count) { cadence.next_schedule_date_and_count[1] }
 
@@ -406,6 +408,8 @@ RSpec.describe ::Iterations::Cadence, :freeze_time, feature_category: :team_plan
     end
 
     context 'when past iteration exists' do
+      let_it_be(:cadence) { build(:iterations_cadence, group: group, start_date: Date.new(2022, 3, 1), iterations_in_advance: 1, duration_in_weeks: 1).tap { |cadence| cadence.save!(validate: false) } }
+
       let!(:past_iteration) { create(:iteration, iterations_cadence: cadence, start_date: cadence_start_date, due_date: today - 7.days) }
 
       context 'when past iteration is the cadence start day from the previous week' do
@@ -453,7 +457,7 @@ RSpec.describe ::Iterations::Cadence, :freeze_time, feature_category: :team_plan
     let(:expected_sequence) { (1..iterations_cadence.iterations.size).to_a }
     let(:ordered_iterations) { iterations_cadence.iterations.order(:start_date) }
 
-    context 'an iteration is created or updated' do
+    context 'when an iteration is created or updated' do
       where(:start_date, :expected_ordered_title) do
         1.week.ago       | lazy { %w[iteration a b] }
         Date.current     | lazy { %w[iteration a b] }

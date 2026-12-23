@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: KubernetesクラスターをGitLabに接続する手順
 ---
 
@@ -114,7 +114,7 @@ Fluxインストールをブートストラップするには:
 
 デフォルトでは、コマンドは以下の動作を行います。
 
-1. `testing`を名前としてエージェントを登録します。
+1. `testing`という名前でエージェントを登録します。
 1. エージェントを設定します。
 1. `testing`と呼ばれる環境を、エージェント用のダッシュボードと共に設定します。
 1. エージェントトークンを作成します。
@@ -175,7 +175,7 @@ Fluxインストールをブートストラップするには:
 
 インストール後、Fluxおよび`agentk`をアップグレードする必要がある場合があります。
 
-これを行うには、次の手順を実行します:
+これを行うには:
 
 - `flux bootstrap gitlab`および`glab cluster agent bootstrap`コマンドを再実行します。
 

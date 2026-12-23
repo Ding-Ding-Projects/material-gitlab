@@ -13,7 +13,7 @@ module Gitlab
             s_('CiStatusLabel|waiting for delayed job')
           end
 
-          def self.matches?(pipeline, user)
+          def self.matches?(pipeline, _user)
             pipeline.scheduled?
           end
         end

@@ -1,10 +1,8 @@
 <script>
-import Vue from 'vue';
 import {
   GlLoadingIcon,
   GlSearchBoxByClick,
   GlTable,
-  GlToast,
   GlLink,
   GlSprintf,
   GlButton,
@@ -13,7 +11,7 @@ import {
   GlTooltipDirective,
   GlToastMixin,
 } from '@gitlab/ui';
-import { __, s__ } from '~/locale';
+import { __, s__, sprintf } from '~/locale';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { copyToClipboard } from '~/lib/utils/copy_to_clipboard';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
@@ -24,12 +22,10 @@ import {
   ROUTE_EXPORT_FRAMEWORK,
   CREATE_FRAMEWORKS_DOCS_URL,
 } from '../../constants';
-import { isTopLevelGroup, convertFrameworkIdToGraphQl } from '../../utils';
+import { isTopLevelGroup, convertFrameworkIdToGraphQl, isInheritedFramework } from '../../utils';
 import updateComplianceFrameworkMutation from '../../graphql/mutations/update_compliance_framework.mutation.graphql';
 import FrameworkInfoDrawer from './framework_info_drawer.vue';
 import DeleteModal from './wizard/components/delete_modal.vue';
-
-Vue.use(GlToast);
 
 export default {
   name: 'FrameworksTable',
@@ -119,6 +115,9 @@ export default {
   },
   methods: {
     getIdFromGraphQLId,
+    getActionsToggleText(item) {
+      return sprintf(__('Actions for %{title}'), { title: item.name }, false);
+    },
     async toggleDrawer(item) {
       this.closeDrawer();
 
@@ -129,7 +128,7 @@ export default {
     },
     async copyFrameworkId(id) {
       await copyToClipboard(String(getIdFromGraphQLId(id)));
-      this.$toast.show(this.$options.i18n.copyIdToastText);
+      this.$toast.show(s__('ComplianceFrameworksReport|Framework ID copied to clipboard.'));
       this.$refs[`framework-dropdown-${id}`].closeAndFocus();
     },
     showDeleteModal(framework) {
@@ -177,14 +176,14 @@ export default {
 
         this.$toast.show(
           isDefault
-            ? this.$options.i18n.setAsDefaultFrameworkSuccess
-            : this.$options.i18n.removeAsDefaultFrameworkSuccess,
+            ? s__('ComplianceFrameworksReport|Default framework set successfully')
+            : s__('ComplianceFrameworksReport|Default framework removed successfully'),
         );
       } catch (error) {
         this.$toast.show(
           isDefault
-            ? this.$options.i18n.setAsDefaultFrameworkError
-            : this.$options.i18n.removeAsDefaultFrameworkError,
+            ? s__('ComplianceFrameworksReport|Failed to set default framework')
+            : s__('ComplianceFrameworksReport|Failed to remove default framework'),
         );
         Sentry.captureException(error, {
           tags: {
@@ -215,24 +214,24 @@ export default {
     },
     getSetAsDefaultActionTooltipTitle(framework) {
       if (framework.default) {
-        return this.$options.i18n.removeAsDefaultFrameworkTooltip;
+        return s__('ComplianceFrameworksReport|Remove as default framework');
       }
-      return this.$options.i18n.setAsDefaultFrameworkTooltip;
+      return s__('ComplianceFrameworksReport|Set as default framework');
     },
     shouldDisableDeleteAction(framework) {
-      const isInherited =
-        this.getIdFromGraphQLId(framework.namespaceId) !==
-        this.getIdFromGraphQLId(this.namespaceId);
-      const hasPolicies =
-        framework.securityPolicies.nodes.length > 0 ||
+      const isInherited = this.isFrameworkInherited(framework);
+      const hasActivePolicies =
+        framework.securityPolicies.nodes.some((p) => p.hasActiveProjects) ||
         Boolean(framework.securityPolicies.pageInfo?.hasNextPage);
-      return framework.default || hasPolicies || isInherited;
+      return framework.default || hasActivePolicies || isInherited;
     },
     getDeleteActionTooltipTitle(framework) {
       if (this.shouldDisableDeleteAction(framework)) {
         return framework.default
-          ? this.$options.i18n.deleteButtonDefaultFrameworkDisabledTooltip
-          : this.$options.i18n.deleteButtonLinkedPoliciesDisabledTooltip;
+          ? s__("ComplianceFrameworks|The default framework can't be deleted")
+          : s__(
+              "ComplianceFrameworks|Compliance frameworks that are linked to an active policy can't be deleted",
+            );
       }
       return '';
     },
@@ -246,12 +245,7 @@ export default {
       return Math.min(requirements.length, this.policyDisplayLimit) - 1;
     },
     isFrameworkInherited(framework) {
-      if (!framework.namespaceId || !this.namespaceId) {
-        return false;
-      }
-      return (
-        this.getIdFromGraphQLId(framework.namespaceId) !== this.getIdFromGraphQLId(this.namespaceId)
-      );
+      return isInheritedFramework(framework, this.namespaceId);
     },
   },
   fields: [
@@ -307,46 +301,11 @@ export default {
     },
   ],
   i18n: {
-    dropdownTitle: __('Manage framework'),
-    noFrameworksFound: s__('ComplianceReport|No frameworks found'),
-    editTitle: s__('ComplianceFrameworks|Edit compliance framework'),
-    noFrameworksText: s__(
-      'ComplianceFrameworks|No frameworks found. Create a framework in top-level group',
-    ),
-    learnMore: __('Learn more'),
-    copyIdToastText: s__('ComplianceFrameworksReport|Framework ID copied to clipboard.'),
     actionCopyId: s__('ComplianceFrameworksReport|Copy ID'),
     copyIdExplanation: s__(
       'ComplianceFrameworksReport|Use the compliance framework ID in configuration or API requests.',
     ),
-    actionEdit: __('Edit'),
-    actionExport: __('Export as a JSON file'),
-    actionDelete: __('Delete'),
-    actionSetAsDefault: __('Set as default'),
-    actionRemoveAsDefault: __('Remove as default'),
-    toggleText: __('Actions for'),
-    deleteButtonLinkedPoliciesDisabledTooltip: s__(
-      "ComplianceFrameworks|Compliance frameworks that are linked to an active policy can't be deleted",
-    ),
-    deleteButtonDefaultFrameworkDisabledTooltip: s__(
-      "ComplianceFrameworks|The default framework can't be deleted",
-    ),
     andMore: s__('ComplianceReport|and %{count} more'),
-    policiesAndMore: s__('ComplianceReport|, and more'),
-    setAsDefaultFrameworkSuccess: s__(
-      'ComplianceFrameworksReport|Default framework set successfully',
-    ),
-    setAsDefaultFrameworkError: s__('ComplianceFrameworksReport|Failed to set default framework'),
-    setAsDefaultFrameworkTooltip: s__('ComplianceFrameworksReport|Set as default framework'),
-    removeAsDefaultFrameworkSuccess: s__(
-      'ComplianceFrameworksReport|Default framework removed successfully',
-    ),
-    removeAsDefaultFrameworkError: s__(
-      'ComplianceFrameworksReport|Failed to remove default framework',
-    ),
-    removeAsDefaultFrameworkTooltip: s__('ComplianceFrameworksReport|Remove as default framework'),
-    sourceThisGroupText: __('This group'),
-    sourceCspGroupText: __('CSP group'),
   },
   CREATE_FRAMEWORKS_DOCS_URL,
 };
@@ -367,12 +326,10 @@ export default {
       :dismissible="false"
     >
       <div>
-        {{ $options.i18n.noFrameworksText }}
+        {{ s__('ComplianceFrameworks|No frameworks found. Create a framework in top-level group') }}
         <gl-link :href="rootAncestor.complianceCenterPath"> {{ rootAncestor.name }}</gl-link
         >.
-        <gl-link :href="$options.CREATE_FRAMEWORKS_DOCS_URL"
-          >{{ $options.i18n.learnMore }}.</gl-link
-        >
+        <gl-link :href="$options.CREATE_FRAMEWORKS_DOCS_URL">{{ __('Learn more') }}.</gl-link>
       </div>
     </gl-alert>
     <gl-table
@@ -395,10 +352,15 @@ export default {
       </template>
       <template #cell(source)="{ item }">
         <span v-if="!isFrameworkInherited(item)">
-          {{ $options.i18n.sourceThisGroupText }}
+          {{ __('This group') }}
+        </span>
+        <span v-else-if="item.namespace?.name">
+          <gl-sprintf :message="__('CSP group (%{groupName})')">
+            <template #groupName>{{ item.namespace.name }}</template>
+          </gl-sprintf>
         </span>
         <span v-else>
-          {{ $options.i18n.sourceCspGroupText }}
+          {{ __('CSP group') }}
         </span>
       </template>
       <template #cell(requirements)="{ item: { complianceRequirements: requirements } }">
@@ -423,7 +385,7 @@ export default {
           :key="associatedProject.id"
           class="gl-inline-block"
         >
-          <gl-link :href="associatedProject.webUrl">{{ associatedProject.name }}</gl-link
+          <gl-link :href="associatedProject.webPath">{{ associatedProject.name }}</gl-link
           ><span v-if="!isLastItem(index, projects.nodes)">,&nbsp;</span>
         </div>
         <template v-if="projects.pageInfo.hasNextPage">
@@ -441,7 +403,7 @@ export default {
           }}<template v-if="showPolicySeparator(index, securityPolicies)">, </template></span
         >
         <span v-if="securityPolicies.pageInfo?.hasNextPage">{{
-          $options.i18n.policiesAndMore
+          s__('ComplianceReport|, and more')
         }}</span>
       </template>
       <template #cell(updatedAt)="{ item }">
@@ -454,7 +416,7 @@ export default {
         <gl-disclosure-dropdown
           :ref="`framework-dropdown-${item.id}`"
           icon="ellipsis_v"
-          :toggle-text="`${$options.i18n.toggleText} ${item.name}`"
+          :toggle-text="getActionsToggleText(item)"
           text-sr-only
           category="tertiary"
           placement="bottom-end"
@@ -463,14 +425,14 @@ export default {
           <template #header>
             <div class="gl-border-b gl-border-b-dropdown gl-p-4 gl-text-left">
               <span class="gl-font-bold">
-                {{ $options.i18n.dropdownTitle }}
+                {{ __('Manage framework') }}
               </span>
             </div>
           </template>
           <template v-if="!isTopLevelGroup">
             <div class="gl-mx-2">
               <gl-button
-                v-gl-tooltip.left.viewport
+                v-gl-tooltip.left
                 data-testid="action-copy-id"
                 :title="$options.i18n.copyIdExplanation"
                 class="!gl-justify-start"
@@ -492,12 +454,12 @@ export default {
                 :block="true"
                 @click="editFramework({ id: item.id })"
               >
-                {{ $options.i18n.actionEdit }}
+                {{ __('Edit') }}
               </gl-button>
             </div>
             <div
               v-if="isTopLevelGroup"
-              v-gl-tooltip.left.viewport
+              v-gl-tooltip.left
               class="gl-mx-2"
               data-testid="set-as-default-tooltip"
               :title="getSetAsDefaultActionTooltipTitle(item)"
@@ -510,16 +472,12 @@ export default {
                 :disabled="isFrameworkInherited(item)"
                 @click="updateDefaultFramework({ framework: item, isDefault: !item.default })"
               >
-                {{
-                  item.default
-                    ? $options.i18n.actionRemoveAsDefault
-                    : $options.i18n.actionSetAsDefault
-                }}
+                {{ item.default ? __('Remove as default') : __('Set as default') }}
               </gl-button>
             </div>
             <div class="gl-mx-2">
               <gl-button
-                v-gl-tooltip.left.viewport
+                v-gl-tooltip.left
                 data-testid="action-copy-id"
                 :title="$options.i18n.copyIdExplanation"
                 class="!gl-justify-start"
@@ -538,12 +496,12 @@ export default {
                 :block="true"
                 @click="exportFramework(item)"
               >
-                {{ $options.i18n.actionExport }}
+                {{ __('Export as a JSON file') }}
               </gl-button>
             </div>
             <div
               v-if="isTopLevelGroup"
-              v-gl-tooltip.left.viewport
+              v-gl-tooltip.left
               class="gl-mx-2"
               data-testid="delete-tooltip"
               :title="getDeleteActionTooltipTitle(item)"
@@ -556,7 +514,7 @@ export default {
                 :disabled="shouldDisableDeleteAction(item)"
                 @click="showDeleteModal(item)"
               >
-                {{ $options.i18n.actionDelete }}
+                {{ __('Delete') }}
               </gl-button>
             </div>
           </template>
@@ -564,7 +522,7 @@ export default {
       </template>
       <template #empty>
         <div class="gl-my-5 gl-text-center">
-          {{ $options.i18n.noFrameworksFound }}
+          {{ s__('ComplianceReport|No frameworks found') }}
         </div>
       </template>
     </gl-table>

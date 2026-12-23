@@ -1,10 +1,12 @@
 <script>
-import { GlTooltipDirective, GlIcon } from '@gitlab/ui';
+import { GlIcon } from '@gitlab/ui';
 import { mapActions, mapState } from 'pinia';
 import DraftNote from '~/batch_comments/components/draft_note.vue';
 import { createAlert } from '~/alert';
 import { clearDraft, getDraft, getAutoSaveKeyFromDiscussion } from '~/lib/utils/autosave';
 import { isLoggedIn } from '~/lib/utils/common_utils';
+import { projectBlobPath } from '~/lib/utils/path_helpers/repository';
+import { joinPaths } from '~/lib/utils/url_utility';
 import { confirmAction } from '~/lib/utils/confirm_via_gl_modal/confirm_via_gl_modal';
 import { ignoreWhilePending } from '~/lib/utils/ignore_while_pending';
 import { suppressShortcutsUntilInputFocus } from '~/lib/mousetrap';
@@ -18,6 +20,7 @@ import { useNotes } from '~/notes/store/legacy_notes';
 import { useLegacyDiffs } from '~/diffs/stores/legacy_diffs';
 import { CopyAsGFM } from '~/behaviors/markdown/copy_as_gfm';
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
+import { threadParticipantUsernames } from '~/lib/utils/autocomplete_mentions';
 import eventHub from '../event_hub';
 import noteable from '../mixins/noteable';
 import resolvable from '../mixins/resolvable';
@@ -41,9 +44,6 @@ export default {
     TimelineEntryItem,
     DiscussionNotes,
     DiscussionActions,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   mixins: [noteable, resolvable, diffLineNoteFormMixin, glSlotsMixin],
   props: {
@@ -91,21 +91,25 @@ export default {
     };
   },
   computed: {
+    threadParticipants() {
+      return threadParticipantUsernames(this.discussion.notes.map((note) => note.author));
+    },
     ...mapState(useNotes, [
       'convertedDisscussionIds',
       'getNoteableData',
       'userCanReply',
       'showJumpToNextDiscussion',
     ]),
+    ...mapState(useLegacyDiffs, ['projectPath']),
     diffFile() {
       const diffFile = this.discussion.diff_file;
       if (!diffFile) return null;
 
       return {
         ...diffFile,
-        view_path: window.location.href.replace(
-          /\/-\/merge_requests.*/,
-          `/-/blob/${diffFile.content_sha}/${diffFile.new_path}`,
+        view_path: projectBlobPath(
+          this.projectPath,
+          joinPaths(diffFile.content_sha, diffFile.new_path),
         ),
       };
     },
@@ -210,7 +214,7 @@ export default {
       this.showReplyForm();
     }
   },
-  beforeDestroy() {
+  beforeUnmount() {
     eventHub.$off('start-replying', this.onStartReplying);
   },
   methods: {
@@ -261,7 +265,8 @@ export default {
       this.isReplying = false;
       clearDraft(this.autosaveKey);
     }),
-    async saveReply(noteText, form, callback) {
+    // eslint-disable-next-line max-params
+    async saveReply(noteText, form, callback, resolveDiscussion) {
       if (!noteText) {
         this.cancelReplyForm();
         callback();
@@ -289,6 +294,11 @@ export default {
         postData.return_discussion = true;
       }
 
+      if (resolveDiscussion !== this.discussionResolved) {
+        postData.resolve_discussion = resolveDiscussion;
+        postData.return_discussion = true;
+      }
+
       if (this.discussion.for_commit) {
         postData.note_project_id = this.discussion.project_id;
       }
@@ -300,11 +310,13 @@ export default {
       };
 
       this.saveNote(replyData)
-        .then(() => {
+        .then((data) => {
           this.isReplying = false;
           clearDraft(this.autosaveKey);
 
-          callback();
+          callback(undefined, {
+            resolvedStateSaved: data?.discussion?.resolved === resolveDiscussion,
+          });
         })
         .catch((err) => {
           this.handleSaveError(err); // The 'err' parameter is being used in JH, don't remove it
@@ -342,8 +354,8 @@ export default {
     <div class="timeline-content">
       <div
         :data-discussion-id="discussion.id"
-        :data-discussion-resolvable="discussion.resolvable"
-        :data-discussion-resolved="discussion.resolved"
+        :data-discussion-resolvable="String(Boolean(discussion.resolvable))"
+        :data-discussion-resolved="String(Boolean(discussion.resolved))"
         class="discussion js-discussion-container"
         data-testid="discussion-content"
         @quoteReply="onQuoteReply"
@@ -366,7 +378,7 @@ export default {
               @start-replying="showReplyForm"
             >
               <template v-if="glSlots()['avatar-badge']" #avatar-badge>
-                <slot name="avatar-badge"></slot>
+                <slot name="avatar-badge" />
               </template>
               <template #footer="{ showReplies }">
                 <draft-note
@@ -401,14 +413,15 @@ export default {
                     v-if="isReplying"
                     ref="noteForm"
                     :discussion="discussion"
+                    :thread-participants="threadParticipants"
                     :diff-file="diffFile"
                     :line="diffLine"
                     :lines="commentLines"
                     :save-button-title="saveButtonTitle"
                     :autofocus="!hasDraft"
                     :autosave-key="autosaveKey"
-                    @handleFormUpdateAddToReview="addReplyToReview"
-                    @handleFormUpdate="saveReply"
+                    @handle-form-update-add-to-review="addReplyToReview"
+                    @handle-form-update="saveReply"
                     @cancel-form="cancelReplyForm"
                   />
                   <note-signed-out-widget v-if="!isLoggedIn" />

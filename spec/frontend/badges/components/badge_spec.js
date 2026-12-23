@@ -40,13 +40,15 @@ describe('Badge component', () => {
     expect(wrapper.find('.btn-group').isVisible()).toBe(false);
   });
 
-  it('shows a loading icon when loading', () => {
-    const { badgeImage, loadingIcon, reloadButton } = findElements();
+  describe('when loading', () => {
+    it('shows a loading icon', () => {
+      const { badgeImage, loadingIcon, reloadButton } = findElements();
 
-    expect(badgeImage.isVisible()).toBe(false);
-    expect(loadingIcon.isVisible()).toBe(true);
-    expect(reloadButton.isVisible()).toBe(false);
-    expect(wrapper.find('.btn-group').isVisible()).toBe(false);
+      expect(badgeImage.isVisible()).toBe(false);
+      expect(loadingIcon.isVisible()).toBe(true);
+      expect(reloadButton.isVisible()).toBe(false);
+      expect(wrapper.find('.btn-group').isVisible()).toBe(false);
+    });
   });
 
   it('shows an error and reload button if loading failed', async () => {
@@ -62,13 +64,19 @@ describe('Badge component', () => {
     expect(wrapper.text()).toBe('No badge image');
   });
 
-  it('retries an image when loading failed and reload button is clicked', async () => {
-    const { badgeImage, reloadButton } = findElements();
-    badgeImage.element.dispatchEvent(new Event('error'));
-    await nextTick();
+  describe('when loading failed and reload button is clicked', () => {
+    let badgeImage;
+    let reloadButton;
 
-    await reloadButton.trigger('click');
+    beforeEach(async () => {
+      ({ badgeImage, reloadButton } = findElements());
+      badgeImage.element.dispatchEvent(new Event('error'));
+      await nextTick();
+      await reloadButton.trigger('click');
+    });
 
-    expect(badgeImage.element.src).toBe(`${dummyProps.imageUrl}#retries=1`);
+    it('retries an image', () => {
+      expect(badgeImage.element.src).toBe(`${dummyProps.imageUrl}#retries=1`);
+    });
   });
 });

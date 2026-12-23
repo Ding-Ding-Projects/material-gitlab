@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authorization
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Report abuse
 ---
 
@@ -109,7 +109,7 @@ To report abuse from a user's comment:
 
 ## Report abuse from a merge request
 
-1. On the merge request, in the upper-right corner, select **Merge request actions** ({{< icon name="ellipsis_v" >}}).
+1. On the merge request, in the upper-right corner, select **More actions** ({{< icon name="ellipsis_v" >}}).
 1. Select **Report abuse**.
 1. Select a reason for reporting this user.
 1. Complete an abuse report.

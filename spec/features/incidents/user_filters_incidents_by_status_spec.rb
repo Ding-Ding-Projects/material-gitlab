@@ -23,7 +23,7 @@ RSpec.describe 'User filters Incident Management table by status', :js, feature_
 
   context 'when a developer displays the incident list they can filter the table by an incident status' do
     def the_page_shows_the_nav_text_with_correct_count
-      expect(page).to have_selector('.gl-table')
+      expect(page).to have_css('.gl-table')
       expect(page).to have_content('All 3')
       expect(page).to have_content('Open 2')
       expect(page).to have_content('Closed 1')

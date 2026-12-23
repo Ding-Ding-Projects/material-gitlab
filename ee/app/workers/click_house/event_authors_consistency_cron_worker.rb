@@ -18,9 +18,14 @@ module ClickHouse
 
     private
 
+    def enabled?
+      super && !::Gitlab::ClickHouse.siphon_enabled?('events')
+    end
+
     def collect_values(ids)
       missing_user_ids_from_batch = missing_user_ids(ids)
-      context[:last_processed_id] = missing_user_ids_from_batch.last
+      context[:last_processed_id] = ids.last
+      missing_user_ids_from_batch = cap_to_remaining_deletions(missing_user_ids_from_batch) if strict_caps?
       context[:author_records_to_delete].concat(missing_user_ids_from_batch)
 
       to_be_deleted_size = context[:author_records_to_delete].size
@@ -36,19 +41,31 @@ module ClickHouse
 
     def process_collected_values
       ids = context[:author_records_to_delete]
+      return if strict_caps? && ids.empty?
+
       query = ClickHouse::Client::Query.new(
         raw_query: 'ALTER TABLE events DELETE WHERE author_id IN ({author_ids:Array(UInt64)})',
         placeholders: { author_ids: ids.to_json }
       )
 
-      connection.execute(query)
+      execute_mutation(query)
 
       query = ClickHouse::Client::Query.new(
         raw_query: 'ALTER TABLE event_authors DELETE WHERE author_id IN ({author_ids:Array(UInt64)})',
         placeholders: { author_ids: ids.to_json }
       )
 
-      connection.execute(query)
+      execute_mutation(query)
+    end
+
+    def cap_to_remaining_deletions(missing_ids)
+      remaining = MAX_AUTHOR_DELETIONS - context[:author_records_to_delete].size
+      return missing_ids if missing_ids.size <= remaining
+
+      kept = missing_ids.sort.first(remaining)
+      # The cursor stops at the highest kept id so the ids above it are retried on the next run.
+      context[:last_processed_id] = kept.last
+      kept
     end
 
     def init_context

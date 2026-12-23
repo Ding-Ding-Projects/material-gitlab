@@ -7,6 +7,7 @@ module Mutations
 
       include CommonMutationArguments
       include ValidateTimeEstimate
+      include ::Mutations::Issuables::LockVersionArgument
 
       authorize_granular_token permissions: :update_issue,
         boundary_argument: :project_path, boundary_type: :project
@@ -49,16 +50,29 @@ module Mutations
 
         args = parse_arguments(args)
 
-        ::Issues::UpdateService.new(
-          container: project,
-          current_user: current_user,
-          params: args,
-          perform_spam_check: true
-        ).execute(issue)
+        begin
+          ::Issues::UpdateService.new(
+            container: project,
+            current_user: current_user,
+            params: args,
+            perform_spam_check: true
+          ).execute(issue)
+        rescue ::Issuable::Callbacks::Base::Error => e
+          issue.errors.add(:base, e.message)
+        rescue ActiveRecord::StaleObjectError
+          # A stale `lockVersion`, or a concurrent edit during the request. Both are fixed by re-reading.
+          return {
+            issue: issue.reset,
+            errors: [_('Someone edited this issue at the same time you did. Read it again and reapply your changes.')]
+          }
+        end
+
+        errors = errors_on_object(issue)
+        issue.reset if errors.any?
 
         {
           issue: issue,
-          errors: errors_on_object(issue)
+          errors: errors
         }
       end
 

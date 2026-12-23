@@ -81,20 +81,26 @@ describe('Merge request dashboard config dropdown component', () => {
     });
   }
 
-  it('sends tracking event when dropdown is shown', async () => {
-    createComponent();
+  describe('when dropdown is shown', () => {
+    let trackEventSpy;
 
-    const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+    beforeEach(async () => {
+      createComponent();
 
-    findDropdown().vm.$emit('shown');
+      ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
 
-    await waitForPromises();
+      findDropdown().vm.$emit('shown');
 
-    expect(trackEventSpy).toHaveBeenCalledWith(
-      'open_display_preferences_dropdown_on_merge_request_homepage',
-      {},
-      undefined,
-    );
+      await waitForPromises();
+    });
+
+    it('sends tracking event', () => {
+      expect(trackEventSpy).toHaveBeenCalledWith(
+        'open_display_preferences_dropdown_on_merge_request_homepage',
+        {},
+        undefined,
+      );
+    });
   });
 
   it('mutates apollo cache on LocalStorageSync input event', async () => {
@@ -114,65 +120,62 @@ describe('Merge request dashboard config dropdown component', () => {
     );
   });
 
-  it.each`
-    isShowingLabels | property
-    ${false}        | ${'on'}
-    ${true}         | ${'off'}
+  describe.each`
+    isShowingLabels | property | mutationValue
+    ${false}        | ${'on'}  | ${true}
+    ${true}         | ${'off'} | ${false}
   `(
-    'should call trackEvent method with property as `$property` when GlDisclosureDropdownItem action event is triggered with isShowingLabels value as `$isShowingLabels`',
-    async ({ isShowingLabels, property }) => {
-      const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+    'when GlDisclosureDropdownItem action event is triggered with isShowingLabels value as `$isShowingLabels`',
+    ({ isShowingLabels, property, mutationValue }) => {
+      let trackEventSpy;
 
-      createComponent({ isShowingLabels });
+      beforeEach(async () => {
+        createComponent({ isShowingLabels });
 
-      wrapper.findComponentByTestId('show-labels-toggle').vm.$emit('change');
+        ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
 
-      await waitForPromises();
+        wrapper.findComponentByTestId('show-labels-toggle').vm.$emit('change');
 
-      expect(trackEventSpy).toHaveBeenCalledWith(
-        'click_toggle_labels_on_merge_request_dashboard',
-        {
-          label: 'show_labels',
-          property,
-        },
-        undefined,
-      );
+        await waitForPromises();
+      });
+
+      it(`should call trackEvent method with property as \`${property}\``, () => {
+        expect(trackEventSpy).toHaveBeenCalledWith(
+          'click_toggle_labels_on_merge_request_dashboard',
+          {
+            label: 'show_labels',
+            property,
+          },
+          undefined,
+        );
+      });
+
+      it(`mutates apollo cache with isShowingLabels value as ${mutationValue}`, () => {
+        expect(setIsShowingLabelsMutationMock).toHaveBeenCalledWith(
+          {},
+          {
+            isShowingLabels: mutationValue,
+          },
+          expect.anything(),
+          expect.anything(),
+        );
+      });
     },
   );
 
-  it.each`
-    isShowingLabels | mutationValue
-    ${false}        | ${true}
-    ${true}         | ${false}
-  `(
-    'mutates apollo cache on GlDisclosureDropdownItem action event with isShowingLabels value as $mutationValue',
-    async ({ isShowingLabels, mutationValue }) => {
-      createComponent({ isShowingLabels });
+  describe('when toggling show drafts toggle', () => {
+    beforeEach(async () => {
+      createComponent();
 
-      wrapper.findComponentByTestId('show-labels-toggle').vm.$emit('change');
+      findDraftsToggle().vm.$emit('change', false);
 
       await nextTick();
+    });
 
-      expect(setIsShowingLabelsMutationMock).toHaveBeenCalledWith(
-        {},
-        {
-          isShowingLabels: mutationValue,
-        },
-        expect.anything(),
-        expect.anything(),
-      );
-    },
-  );
-
-  it('triggers mutation when toggling show drafts toggle', async () => {
-    createComponent();
-
-    findDraftsToggle().vm.$emit('change', false);
-
-    await nextTick();
-
-    expect(updatePreferencesMutationMock).toHaveBeenCalledWith({
-      mergeRequestDashboardShowDrafts: false,
+    it('triggers mutation', () => {
+      expect(updatePreferencesMutationMock).toHaveBeenCalledWith({
+        mergeRequestDashboardShowDrafts: false,
+      });
     });
   });
 
@@ -186,67 +189,72 @@ describe('Merge request dashboard config dropdown component', () => {
     expect(findDraftsToggle().props('isLoading')).toBe(true);
   });
 
-  it.each`
+  describe.each`
     mergeRequestDashboardListType
     ${'role_based'}
     ${'list_baed'}
   `(
-    'sends mutation query when select event is triggered on dropdown',
-    async ({ mergeRequestDashboardListType }) => {
-      createComponent();
+    'when select event is triggered on dropdown with $mergeRequestDashboardListType',
+    ({ mergeRequestDashboardListType }) => {
+      let trackEventSpy;
 
-      findDropdown().vm.$emit('select', mergeRequestDashboardListType);
+      beforeEach(async () => {
+        createComponent();
 
-      await waitForPromises();
+        ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
 
-      expect(updatePreferencesMutationMock).toHaveBeenCalledWith({
-        mergeRequestDashboardListType: mergeRequestDashboardListType.toUpperCase(),
+        findDropdown().vm.$emit('select', mergeRequestDashboardListType);
+
+        await waitForPromises();
+      });
+
+      it('sends mutation query', () => {
+        expect(updatePreferencesMutationMock).toHaveBeenCalledWith({
+          mergeRequestDashboardListType: mergeRequestDashboardListType.toUpperCase(),
+        });
+      });
+
+      it('sends tracking event', () => {
+        expect(trackEventSpy).toHaveBeenCalledWith(
+          'toggle_list_type_on_merge_request_homepage',
+          {
+            property: mergeRequestDashboardListType,
+          },
+          undefined,
+        );
       });
     },
   );
 
-  it.each`
-    mergeRequestDashboardListType
-    ${'role_based'}
-    ${'list_baed'}
-  `(
-    'sends tracking event when select event is triggered on dropdown',
-    async ({ mergeRequestDashboardListType }) => {
-      createComponent();
+  describe('when shouldShowCallout is true', () => {
+    beforeEach(() => {
+      createComponent({ shouldShowCallout: true });
+    });
 
-      const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
-
-      findDropdown().vm.$emit('select', mergeRequestDashboardListType);
-
-      await waitForPromises();
-
-      expect(trackEventSpy).toHaveBeenCalledWith(
-        'toggle_list_type_on_merge_request_homepage',
-        {
-          property: mergeRequestDashboardListType,
-        },
-        undefined,
-      );
-    },
-  );
-
-  it('displays explanation popover when shouldShowCallout is true', () => {
-    createComponent({ shouldShowCallout: true });
-
-    expect(findPopover().exists()).toBe(true);
+    it('displays explanation popover', () => {
+      expect(findPopover().exists()).toBe(true);
+    });
   });
 
-  it('does not display explanation popover when shouldShowCallout is false', () => {
-    createComponent({ shouldShowCallout: false });
+  describe('when shouldShowCallout is false', () => {
+    beforeEach(() => {
+      createComponent({ shouldShowCallout: false });
+    });
 
-    expect(findPopover().exists()).toBe(false);
+    it('does not display explanation popover', () => {
+      expect(findPopover().exists()).toBe(false);
+    });
   });
 
-  it('calls dismiss method when hiding popover', () => {
-    createComponent({ shouldShowCallout: true });
+  describe('when hiding popover', () => {
+    beforeEach(() => {
+      createComponent({ shouldShowCallout: true });
 
-    findPopover().vm.$emit('hidden');
+      findPopover().vm.$emit('hidden');
+    });
 
-    expect(userCalloutDismissSpy).toHaveBeenCalled();
+    it('calls dismiss method', () => {
+      expect(userCalloutDismissSpy).toHaveBeenCalled();
+    });
   });
 });

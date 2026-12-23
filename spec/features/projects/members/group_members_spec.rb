@@ -27,7 +27,7 @@ RSpec.describe 'Projects members', :js, feature_category: :groups_and_projects d
     end
 
     it 'does not appear in the project members page' do
-      expect(members_table).not_to have_content('test2@abc.com')
+      expect(members_table).to have_no_content('test2@abc.com')
     end
   end
 
@@ -44,14 +44,14 @@ RSpec.describe 'Projects members', :js, feature_category: :groups_and_projects d
       visit project_project_members_path(project, with_inherited_permissions: 'exclude')
 
       expect(members_table).to have_content(developer.name)
-      expect(members_table).not_to have_content(user.name)
-      expect(members_table).not_to have_content(group.name)
+      expect(members_table).to have_no_content(user.name)
+      expect(members_table).to have_no_content(group.name)
     end
 
     it 'shows group members only if requested' do
       visit project_project_members_path(project, with_inherited_permissions: 'only')
 
-      expect(members_table).not_to have_content(developer.name)
+      expect(members_table).to have_no_content(developer.name)
       expect(members_table).to have_content(user.name)
       expect(members_table).to have_content(group.name)
     end
@@ -79,14 +79,14 @@ RSpec.describe 'Projects members', :js, feature_category: :groups_and_projects d
       click_link 'Pending invitations'
 
       expect(members_table).to have_content('test1@abc.com')
-      expect(members_table).not_to have_content('test2@abc.com')
+      expect(members_table).to have_no_content('test2@abc.com')
     end
 
     it 'shows the project requester' do
       click_link 'Access requests'
 
       expect(members_table).to have_content(project_requester.name)
-      expect(members_table).not_to have_content(group_requester.name)
+      expect(members_table).to have_no_content(group_requester.name)
     end
   end
 
@@ -97,8 +97,8 @@ RSpec.describe 'Projects members', :js, feature_category: :groups_and_projects d
     end
 
     it 'does not appear in the project members page' do
-      expect(page).not_to have_link('Access requests')
-      expect(members_table).not_to have_content(group_requester.name)
+      expect(page).to have_no_link('Access requests')
+      expect(members_table).to have_no_content(group_requester.name)
     end
   end
 
@@ -108,7 +108,7 @@ RSpec.describe 'Projects members', :js, feature_category: :groups_and_projects d
 
       visit project_project_members_path(project)
 
-      expect(first_row).to have_selector('gl-emoji[data-name="smirk"]')
+      expect(first_row).to have_css('gl-emoji[data-name="smirk"]')
     end
   end
 end

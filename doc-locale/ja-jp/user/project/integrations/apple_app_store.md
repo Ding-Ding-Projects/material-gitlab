@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: Apple App Store Connect
 ---
 
@@ -31,7 +31,7 @@ Apple App Store Connectインテグレーションは、[fastlane](https://fastl
 
 ## GitLabでインテグレーションを有効にする {#enable-the-integration-in-gitlab}
 
-前提要件: 
+前提条件: 
 
 - [Apple Developer Program](https://developer.apple.com/programs/enroll/)に登録されているApple IDが必要です。
 - Apple App Store Connectポータルで、プロジェクトの[新しいプライベートキーを生成](https://developer.apple.com/documentation/appstoreconnectapi/creating_api_keys_for_app_store_connect_api)する必要があります。

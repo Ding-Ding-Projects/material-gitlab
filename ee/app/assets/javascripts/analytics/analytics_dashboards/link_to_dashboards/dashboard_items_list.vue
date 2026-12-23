@@ -1,16 +1,12 @@
 <script>
 import { GlDisclosureDropdownGroup, GlDisclosureDropdownItem } from '@gitlab/ui';
 import { generateAnalyticsDashboardLink } from '~/analytics/shared/utils';
-import { OVERLAY_GOTO } from '~/super_sidebar/components/global_search/command_palette/constants';
 import FrequentItem from '~/super_sidebar/components/global_search/components/frequent_item.vue';
 import FrequentItemSkeleton from '~/super_sidebar/components/global_search/components/frequent_item_skeleton.vue';
 import { TRACKING_ACTION_CLICK_DASHBOARD_ITEM } from './tracking';
 
 export default {
   name: 'DashboardItemsList',
-  i18n: {
-    OVERLAY_GOTO,
-  },
   components: {
     GlDisclosureDropdownGroup,
     GlDisclosureDropdownItem,

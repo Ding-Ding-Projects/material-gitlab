@@ -55,7 +55,7 @@ class AbuseReportsController < ApplicationController
       links_to_spam: [])
   end
 
-  # rubocop: disable CodeReuse/ActiveRecord
+  # rubocop: disable CodeReuse/ActiveRecord -- Single primary-key lookup of the reported user, with no query logic worth moving into a finder
   def set_user
     @user = User.find_by(id: params.permit(:user_id)[:user_id])
 

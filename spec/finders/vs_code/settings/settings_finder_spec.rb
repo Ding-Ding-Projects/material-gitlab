@@ -9,11 +9,11 @@ RSpec.describe VsCode::Settings::SettingsFinder, feature_category: :web_ide do
     context 'when nil is passed in as the list of settings' do
       let(:finder) { described_class.new(current_user: user, setting_types: nil) }
 
-      subject { finder.execute }
+      subject(:settings) { finder.execute }
 
       context 'when user has no settings' do
         it 'returns an empty array' do
-          expect(subject).to eq([])
+          expect(settings).to eq([])
         end
       end
 
@@ -23,9 +23,9 @@ RSpec.describe VsCode::Settings::SettingsFinder, feature_category: :web_ide do
         end
 
         it 'returns an array of settings' do
-          expect(subject.length).to eq(1)
-          expect(subject[0].user_id).to eq(user.id)
-          expect(subject[0].setting_type).to eq('settings')
+          expect(settings.length).to eq(1)
+          expect(settings[0].user_id).to eq(user.id)
+          expect(settings[0].setting_type).to eq('settings')
         end
       end
     end

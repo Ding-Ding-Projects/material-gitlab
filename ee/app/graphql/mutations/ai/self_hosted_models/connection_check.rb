@@ -15,8 +15,13 @@ module Mutations
 
         arguments_for_model_attributes
 
+        authorize_granular_token permissions: :check_ai_self_hosted_model_connection,
+          boundary: :instance, boundary_type: :instance
+
         def resolve(**args)
-          check_feature_access!
+          unless Ability.allowed?(current_user, :check_ai_self_hosted_model_connection)
+            raise_resource_not_available_error!
+          end
 
           model = build_model(args)
           result = execute_probe(model)

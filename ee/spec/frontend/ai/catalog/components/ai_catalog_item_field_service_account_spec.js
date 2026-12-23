@@ -1,16 +1,17 @@
-import { shallowMount } from '@vue/test-utils';
-import { GlLink, GlSprintf, GlButton } from '@gitlab/ui';
+import { nextTick } from 'vue';
+import { GlAvatarLabeled, GlLink, GlSprintf, GlButton } from '@gitlab/ui';
+import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import AiCatalogItemField from 'ee/ai/catalog/components/ai_catalog_item_field.vue';
 import AiCatalogItemFieldServiceAccount from 'ee/ai/catalog/components/ai_catalog_item_field_service_account.vue';
-import ServiceAccountAvatar from 'ee/ai/catalog/components/service_account_avatar.vue';
 import ServiceAccountProjectMemberships from 'ee/ai/catalog/components/service_account_project_memberships.vue';
+import ClipboardButton from '~/vue_shared/components/clipboard_button.vue';
 import { mockServiceAccount } from '../mock_data';
 
 describe('AiCatalogItemFieldServiceAccount', () => {
   let wrapper;
 
-  const createComponent = (props = {}) => {
-    wrapper = shallowMount(AiCatalogItemFieldServiceAccount, {
+  const createComponent = ({ props = {}, attachTo } = {}) => {
+    wrapper = shallowMountExtended(AiCatalogItemFieldServiceAccount, {
       propsData: {
         serviceAccount: mockServiceAccount,
         itemType: 'FLOW',
@@ -18,13 +19,17 @@ describe('AiCatalogItemFieldServiceAccount', () => {
       },
       stubs: {
         GlSprintf,
+        GlButton,
       },
+      attachTo,
     });
   };
 
   const findServiceAccountField = () => wrapper.findComponent(AiCatalogItemField);
-  const findServiceAccountAvatar = () => wrapper.findComponent(ServiceAccountAvatar);
-  const findViewPermissionsButton = () => wrapper.findComponent(GlButton);
+  const findAvatarLabeled = () => wrapper.findComponent(GlAvatarLabeled);
+  const findCopyUsernameButton = () => wrapper.findComponent(ClipboardButton);
+  const findViewPermissionsButton = () =>
+    wrapper.findByRole('button', { name: 'View projects and permissions' });
   const findServiceAccountProjectMemberships = () =>
     wrapper.findComponent(ServiceAccountProjectMemberships);
 
@@ -32,16 +37,22 @@ describe('AiCatalogItemFieldServiceAccount', () => {
     createComponent();
   });
 
+  it('renders the field title', () => {
+    expect(findServiceAccountField().props('title')).toBe('Service account');
+  });
+
   it('renders help text with full phrase', () => {
-    const helpText = findServiceAccountField().text();
-    expect(helpText).toContain(
-      'Service accounts represent non-human entities. This is the account that you mention or assign to trigger the flow.',
-    );
+    expect(findServiceAccountField().text()).toContain('This service account runs the flow.');
+  });
+
+  it('renders service account docs link in help text', () => {
+    const link = findServiceAccountField().findComponent(GlLink);
+    expect(link.attributes('href')).toBe('/help/user/profile/service_accounts');
   });
 
   describe('when item is the Code Review foundational flow', () => {
     beforeEach(() => {
-      createComponent({ foundationalFlowReference: 'code_review/v1' });
+      createComponent({ props: { foundationalFlowReference: 'code_review/v1' } });
     });
 
     it('renders Code Review specific guidance', () => {
@@ -53,43 +64,79 @@ describe('AiCatalogItemFieldServiceAccount', () => {
       expect(helpText).toContain('do not assign or mention this account');
     });
 
+    it('renders service account docs link in help text', () => {
+      const link = findServiceAccountField().findComponent(GlLink);
+      expect(link.attributes('href')).toBe('/help/user/profile/service_accounts');
+    });
+
     it('does not render the generic trigger message', () => {
-      const helpText = findServiceAccountField().text();
-      expect(helpText).not.toContain(
-        'This is the account that you mention or assign to trigger the flow.',
-      );
+      expect(findServiceAccountField().text()).not.toContain('This service account runs the flow.');
     });
   });
 
-  it('renders service account docs link in help text', () => {
-    const link = findServiceAccountField().findComponent(GlLink);
-    expect(link.attributes('href')).toBe('/help/user/profile/service_accounts');
+  it('renders the service account name and username linked to the user profile', () => {
+    expect(findAvatarLabeled().props()).toMatchObject({
+      label: 'Fix pipeline/v1',
+      subLabel: '@ai-fix-pipeline-v1-group-1',
+      labelLink: '/ai-fix-pipeline-v1-group-1',
+      subLabelLink: '/ai-fix-pipeline-v1-group-1',
+    });
+    expect(findAvatarLabeled().attributes('src')).toBe('https://example.com/avatar.png');
   });
 
-  it('renders service account avatar component', () => {
-    expect(findServiceAccountAvatar().props('serviceAccount')).toEqual(mockServiceAccount);
+  it('adds user popover attributes to the name link', () => {
+    expect(findAvatarLabeled().props('labelLinkAttrs')).toEqual({
+      class: 'js-user-link',
+      'data-user-id': 100,
+      'data-username': 'ai-fix-pipeline-v1-group-1',
+    });
   });
 
-  it('renders button to view projects and permissions', () => {
-    expect(findViewPermissionsButton().text()).toBe(
-      'View projects and permissions of this service account',
-    );
+  it('renders a button that copies the username', () => {
+    expect(findCopyUsernameButton().props()).toMatchObject({
+      text: '@ai-fix-pipeline-v1-group-1',
+      title: 'Copy username',
+      category: 'tertiary',
+      size: 'small',
+    });
   });
 
-  it('opens drawer when button is clicked', async () => {
+  it('renders a small button to view projects and permissions', () => {
+    const button = wrapper.findComponent(GlButton);
+
+    expect(button.text()).toBe('View projects and permissions');
+    expect(button.props('size')).toBe('small');
+  });
+
+  it('does not open the drawer by default', () => {
     expect(findServiceAccountProjectMemberships().props('isOpen')).toBe(false);
-
-    await findViewPermissionsButton().vm.$emit('click');
-
-    expect(findServiceAccountProjectMemberships().props('isOpen')).toBe(true);
   });
 
-  it('closes drawer when close event is emitted', async () => {
-    await findViewPermissionsButton().vm.$emit('click');
-    expect(findServiceAccountProjectMemberships().props('isOpen')).toBe(true);
+  describe('when button is clicked', () => {
+    beforeEach(async () => {
+      await findViewPermissionsButton().trigger('click');
+    });
 
-    await findServiceAccountProjectMemberships().vm.$emit('close');
+    it('opens drawer', () => {
+      expect(findServiceAccountProjectMemberships().props('isOpen')).toBe(true);
+    });
+  });
 
-    expect(findServiceAccountProjectMemberships().props('isOpen')).toBe(false);
+  describe('when the drawer is closed', () => {
+    beforeEach(async () => {
+      createComponent({ attachTo: document.body });
+
+      await findViewPermissionsButton().trigger('click');
+      findServiceAccountProjectMemberships().vm.$emit('close');
+      await nextTick();
+    });
+
+    it('closes the drawer', () => {
+      expect(findServiceAccountProjectMemberships().props('isOpen')).toBe(false);
+    });
+
+    it('returns focus to the view projects and permissions button', () => {
+      expect(document.activeElement).toBe(findViewPermissionsButton().element);
+    });
   });
 });

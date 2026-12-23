@@ -263,6 +263,65 @@ RSpec.describe Members::UpdateService, feature_category: :groups_and_projects do
       expect(member.reload.access_level).to eq(Gitlab::Access::GUEST)
     end
 
+    context 'when on a premium plan' do
+      let(:license) { create(:license, plan: License::PREMIUM_PLAN) }
+
+      before do
+        stub_licensed_features(minimal_access_role: true)
+        allow(License).to receive(:current).and_return(license)
+        allow(license).to receive(:seats).and_return(available_seats)
+      end
+
+      it 'treats minimal access as non billable' do
+        member = create(:group_member, :minimal_access, source: group, user: create(:user))
+        params = { access_level: Gitlab::Access::MINIMAL_ACCESS, source: group }
+
+        result = described_class.new(owner, params).execute(member)
+
+        expect(result[:status]).to eq(:success)
+      end
+
+      it 'treats guest as billable' do
+        member = create(:group_member, :minimal_access, source: group, user: create(:user))
+        params = { access_level: Gitlab::Access::GUEST, source: group }
+
+        result = described_class.new(owner, params).execute(member)
+
+        expect(result[:status]).to eq(:error)
+        expect(result[:message]).to eq("Could not update role because there are no available seats in this group")
+        expect(member.reload.access_level).to eq(Gitlab::Access::MINIMAL_ACCESS)
+      end
+    end
+
+    context 'when the member is not an active user' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(user_state: [:deactivated, :blocked, :ldap_blocked, :banned])
+
+      with_them do
+        it 'allows the role change when no seats are available' do
+          member = group.add_developer(create(:user, user_state))
+          params = { access_level: Gitlab::Access::MAINTAINER, source: group }
+
+          result = described_class.new(owner, params).execute(member)
+
+          expect(result[:status]).to eq(:success)
+          expect(member.reload.access_level).to eq(Gitlab::Access::MAINTAINER)
+        end
+      end
+
+      it 'still rejects promoting an active non-billable member in the same update' do
+        inactive_member = group.add_developer(create(:user, :deactivated))
+        active_member = group.add_guest(create(:user))
+        params = { access_level: Gitlab::Access::DEVELOPER, source: group }
+
+        result = described_class.new(owner, params).execute([inactive_member, active_member])
+
+        expect(result[:status]).to eq(:error)
+        expect(active_member.reload.access_level).to eq(Gitlab::Access::GUEST)
+      end
+    end
+
     context 'with custom roles' do
       it 'rejects promoting to a billable custom role when there are no seats available' do
         member = group.add_guest(create(:user))
@@ -473,6 +532,34 @@ RSpec.describe Members::UpdateService, feature_category: :groups_and_projects do
           let(:target_member_role) { nil }
 
           it_behaves_like 'correct member role assignment'
+        end
+
+        describe 'authorized projects refresh' do
+          before do
+            member.update!(member_role: member_role_guest)
+          end
+
+          context 'when the member role has a different base access level' do
+            let(:target_member_role) { member_role_reporter }
+
+            it 'refreshes authorized projects' do
+              expect(member).to receive(:refresh_member_authorized_projects)
+
+              update_member
+            end
+          end
+
+          context 'when the member role has the same base access level' do
+            let_it_be(:other_guest_role) { create(:member_role, :guest, :read_vulnerability, namespace: group) }
+
+            let(:target_member_role) { other_guest_role }
+
+            it 'does not refresh authorized projects' do
+              expect(member).not_to receive(:refresh_member_authorized_projects)
+
+              update_member
+            end
+          end
         end
 
         describe 'Authz::UserGroupMemberRole records of the member' do

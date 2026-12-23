@@ -100,11 +100,16 @@ module Gitlab
             Self-hosted models created successfully
 
             Use `rake gitlab:duo:list_self_hosted_models` to see the created models
-            Refer to https://docs.gitlab.com/development/ai_features/developing_ai_features_for_duo_self_hosted/
+            Refer to #{self_hosted_docs_url}
             for information on bedrock and fireworks authorization and AI Gateway configuration
           MSG
 
           list_models
+        end
+
+        def self.self_hosted_docs_url
+          Rails.application.routes.url_helpers.help_page_url(
+            'development/ai_features/developing_ai_features_for_duo_self_hosted.md')
         end
 
         def self.list_models

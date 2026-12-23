@@ -3,9 +3,9 @@
 require 'spec_helper'
 
 RSpec.describe ProjectMemberPresenter, feature_category: :groups_and_projects do
-  let(:user) { double(:user) }
-  let(:project) { double(:project) }
-  let(:project_member) { double(:project_member, source: project, user: user) }
+  let(:user) { build_stubbed(:user) }
+  let(:project) { build_stubbed(:project) }
+  let(:project_member) { build_stubbed(:project_member, source: project, user: user) }
   let(:presenter) { described_class.new(project_member, current_user: user) }
 
   describe '#group_sso?' do
@@ -54,12 +54,12 @@ RSpec.describe ProjectMemberPresenter, feature_category: :groups_and_projects do
     context 'when user cannot update project_member' do
       before do
         allow(project_member).to receive(:owner?).and_return(false)
-        allow(presenter).to receive(:can?).with(user, :update_project_member, presenter).and_return(false)
+        stub_ability(user, project_member, update_project_member: false)
       end
 
       context 'when user can override_project_member' do
         before do
-          allow(presenter).to receive(:can?).with(user, :override_project_member, presenter).and_return(true)
+          stub_ability(user, project_member, override_project_member: true)
         end
 
         it { expect(presenter.can_update?).to be(true) }
@@ -67,7 +67,7 @@ RSpec.describe ProjectMemberPresenter, feature_category: :groups_and_projects do
 
       context 'when user cannot override_project_member' do
         before do
-          allow(presenter).to receive(:can?).with(user, :override_project_member, presenter).and_return(false)
+          stub_ability(user, project_member, override_project_member: false)
         end
 
         it { expect(presenter.can_update?).to be(false) }

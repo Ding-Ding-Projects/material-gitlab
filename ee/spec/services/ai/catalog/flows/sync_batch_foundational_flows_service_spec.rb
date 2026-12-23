@@ -90,6 +90,29 @@ RSpec.describe Ai::Catalog::Flows::SyncBatchFoundationalFlowsService, feature_ca
         it 'skips existing consumers' do
           expect { service.execute }.to change { Ai::Catalog::ItemConsumer.count }.by(1)
         end
+
+        it 'adds the membership the configured project is missing' do
+          expect { service.execute }.to change { ProjectMember.where(user_id: service_account.id).count }.by(2)
+        end
+
+        context 'when the flow has been deleted' do
+          let(:deleted_item) { Ai::Catalog::Item.find(catalog_item.id) }
+          let(:catalog_items) { { catalog_item.id => deleted_item } }
+
+          before do
+            deleted_item.soft_delete
+          end
+
+          it 'creates no consumer for the unconfigured project' do
+            expect { service.execute }.not_to change { Ai::Catalog::ItemConsumer.count }
+          end
+
+          it 'adds the membership only to the configured project' do
+            service.execute
+
+            expect(ProjectMember.where(user_id: service_account.id).pluck(:source_id)).to contain_exactly(project1.id)
+          end
+        end
       end
 
       context 'when members already exist' do
@@ -99,6 +122,146 @@ RSpec.describe Ai::Catalog::Flows::SyncBatchFoundationalFlowsService, feature_ca
 
         it 'skips existing members' do
           expect { service.execute }.to change { ProjectMember.where(user_id: service_account.id).count }.by(1)
+        end
+      end
+
+      context 'when every project is configured and has its membership' do
+        before do
+          [project1, project2].each do |project|
+            create(:ai_catalog_item_consumer,
+              project: project, item: catalog_item, parent_item_consumer: parent_consumer)
+            project.add_developer(service_account)
+          end
+        end
+
+        it 'takes no lock' do
+          expect_next_instance_of(Ai::ServiceAccountProjectMemberBulkAddService) do |bulk_add|
+            expect(bulk_add).not_to receive(:in_lock)
+          end
+
+          service.execute
+        end
+
+        it 'checks the existing memberships on the primary' do
+          expect(::Gitlab::Database::LoadBalancing::SessionMap.current(ProjectMember.load_balancer))
+            .to receive(:use_primary).once.and_call_original
+
+          service.execute
+        end
+      end
+
+      context 'when a removal job deletes the old memberships while the batch syncs' do
+        before do
+          [project1, project2].each { |project| project.add_developer(service_account) }
+
+          # The removal runs just before the configurations are saved, so it sees none and deletes the memberships.
+          removed = false
+          allow(Ai::Catalog::ItemConsumer).to receive(:insert_all).and_wrap_original do |original, *args, **kwargs|
+            unless removed
+              removed = true
+              Ai::Catalog::ServiceAccountProjectMemberRemoveService.new(
+                ProjectMember.in_projects([project1.id, project2.id]).with_user(service_account),
+                current_user: nil, skip_authorization: true
+              ).execute
+            end
+
+            original.call(*args, **kwargs)
+          end
+        end
+
+        it 'leaves every configured project with its membership and access', :aggregate_failures do
+          service.execute
+
+          [project1, project2].each do |project|
+            expect(Ai::Catalog::ItemConsumer.for_projects(project).count).to eq(1)
+            expect(project.member(service_account)).to be_present
+            expect(ProjectAuthorization.exists?(project: project, user: service_account)).to be(true)
+          end
+        end
+      end
+
+      context 'when the flow has no service account' do
+        let(:parent_consumers) do
+          consumer = build_stubbed(:ai_catalog_item_consumer, group: group, item: catalog_item, service_account: nil)
+
+          { catalog_item.id => consumer }
+        end
+
+        it 'reads and adds no memberships', :aggregate_failures do
+          expect(::Gitlab::Database::LoadBalancing::SessionMap.current(ProjectMember.load_balancer))
+            .not_to receive(:use_primary)
+
+          expect { service.execute }.not_to change { ProjectMember.count }
+        end
+      end
+
+      context 'when adding the memberships fails' do
+        before do
+          allow_next_instance_of(Ai::ServiceAccountProjectMemberBulkAddService) do |bulk_add|
+            allow(bulk_add).to receive(:execute).and_raise(Gitlab::ExclusiveLeaseHelpers::FailedToObtainLockError)
+          end
+        end
+
+        it 'adds the memberships when it runs again', :aggregate_failures do
+          expect { service.execute }.to raise_error(Gitlab::ExclusiveLeaseHelpers::FailedToObtainLockError)
+          expect(Ai::Catalog::ItemConsumer.where(parent_item_consumer: parent_consumer).count).to eq(2)
+
+          allow_next_instance_of(Ai::ServiceAccountProjectMemberBulkAddService) do |bulk_add|
+            allow(bulk_add).to receive(:execute).and_call_original
+          end
+
+          expect { service.execute }.to change { ProjectMember.where(user_id: service_account.id).count }.by(2)
+        end
+      end
+
+      context 'when a project opted out of the flow' do
+        before do
+          create(:ai_catalog_foundational_flow_opt_out, project: project1, catalog_item: catalog_item)
+        end
+
+        it 'configures only the project that did not opt out', :aggregate_failures do
+          expect { service.execute }.to change { Ai::Catalog::ItemConsumer.count }.by(1)
+
+          expect(Ai::Catalog::ItemConsumer.for_projects(project1)).to be_empty
+          expect(Ai::Catalog::ItemConsumer.for_projects(project2).pluck(:ai_catalog_item_id))
+            .to contain_exactly(catalog_item.id)
+          expect(project1.member(service_account)).to be_nil
+        end
+
+        it 'loads the opt-outs once for the batch' do
+          expect(Ai::Catalog::FoundationalFlowOptOut).to receive(:project_catalog_item_pairs)
+            .once.with([project1.id, project2.id]).and_call_original
+
+          service.execute
+        end
+      end
+
+      context 'with two flows and one opted out' do
+        let_it_be(:other_item) do
+          create(:ai_catalog_item, :flow, :with_foundational_flow_reference, organization: organization)
+        end
+
+        let_it_be(:other_parent_consumer) do
+          create(:ai_catalog_item_consumer, group: group, item: other_item, pinned_version_prefix: '1.0.0',
+            service_account: create(:user, :service_account, provisioned_by_group: group))
+        end
+
+        let(:parent_consumers) { { catalog_item.id => parent_consumer, other_item.id => other_parent_consumer } }
+        let(:catalog_items) { { catalog_item.id => catalog_item, other_item.id => other_item } }
+
+        before do
+          allow(project1).to receive(:enabled_flow_catalog_item_ids).and_return([catalog_item.id, other_item.id])
+          allow(project2).to receive(:enabled_flow_catalog_item_ids).and_return([catalog_item.id, other_item.id])
+          create(:ai_catalog_foundational_flow_opt_out, project: project1, catalog_item: catalog_item)
+        end
+
+        it 'keeps the other flow for the opted-out project', :aggregate_failures do
+          service.execute
+
+          expect(Ai::Catalog::ItemConsumer.for_projects(project1).pluck(:ai_catalog_item_id))
+            .to contain_exactly(other_item.id)
+          expect(Ai::Catalog::ItemConsumer.for_projects(project2).pluck(:ai_catalog_item_id))
+            .to contain_exactly(catalog_item.id, other_item.id)
         end
       end
     end
@@ -111,8 +274,31 @@ RSpec.describe Ai::Catalog::Flows::SyncBatchFoundationalFlowsService, feature_ca
         allow(project2).to receive(:enabled_flow_catalog_item_ids).and_return([])
       end
 
+      context 'when a configured project with a trigger lost its membership' do
+        before do
+          consumer = create(:ai_catalog_item_consumer,
+            project: project1, item: catalog_item, parent_item_consumer: parent_consumer)
+          # Saved like the sync's own insert, which skips validations.
+          build(:ai_flow_trigger, :for_catalog_consumer, project: project1, ai_catalog_item_consumer: consumer,
+            event_types: [1]).save!(validate: false)
+        end
+
+        it 'adds the membership back without another trigger', :aggregate_failures do
+          expect { service.execute }.not_to change { Ai::FlowTrigger.where(project: project1).count }
+          expect(project1.member(service_account)).to be_present
+        end
+      end
+
       it 'creates flow triggers' do
         expect { service.execute }.to change { Ai::FlowTrigger.count }.by(1)
+      end
+
+      it 'saves the configurations and triggers before adding memberships' do
+        expect(Ai::Catalog::ItemConsumer).to receive(:insert_all).ordered.and_call_original
+        expect(Ai::FlowTrigger).to receive(:insert_all).ordered.and_call_original
+        expect(Ai::ServiceAccountProjectMemberBulkAddService).to receive(:new).ordered.and_call_original
+
+        service.execute
       end
 
       it 'sets correct attributes on flow trigger' do
@@ -125,6 +311,48 @@ RSpec.describe Ai::Catalog::Flows::SyncBatchFoundationalFlowsService, feature_ca
           event_types: [1],
           description: "Foundational flow trigger for #{catalog_item.name}"
         )
+      end
+
+      it 'copies the flow definition default_trigger_filter onto the trigger' do
+        flow_def = Ai::Catalog::FoundationalFlow.bl_security_experimental
+        allow(catalog_item).to receive(:foundational_flow).and_return(flow_def)
+
+        service.execute
+
+        expect(Ai::FlowTrigger.find_by(project: project1).filter).to eq(flow_def.default_trigger_filter)
+      end
+
+      it 'falls back to an empty filter when the item has no flow definition' do
+        allow(catalog_item).to receive(:foundational_flow).and_return(nil)
+
+        service.execute
+
+        expect(Ai::FlowTrigger.find_by(project: project1).filter).to eq({})
+      end
+
+      context 'when the flow has no event types' do
+        let(:flow_triggers_by_item) { { catalog_item.id => [] } }
+
+        it 'creates the consumer but no trigger' do
+          expect { service.execute }
+            .to change { Ai::Catalog::ItemConsumer.count }.by(1)
+            .and not_change { Ai::FlowTrigger.count }
+        end
+      end
+
+      context 'when a consumer insert returns no row' do
+        before do
+          allow(project2).to receive(:enabled_flow_catalog_item_ids).and_return([catalog_item.id])
+          # insert_all skips conflicting rows, e.g. a consumer created concurrently.
+          allow(Ai::Catalog::ItemConsumer).to receive(:insert_all).and_wrap_original do |method, *args, **kwargs|
+            method.call(*args, **kwargs).reject { |row| row['project_id'] == project2.id }
+          end
+        end
+
+        it 'creates a trigger only for the returned consumer' do
+          expect { service.execute }.to change { Ai::FlowTrigger.count }.by(1)
+          expect(Ai::FlowTrigger.where(project: project2)).to be_empty
+        end
       end
 
       it 'emits a flow_trigger_created audit event for each inserted trigger' do

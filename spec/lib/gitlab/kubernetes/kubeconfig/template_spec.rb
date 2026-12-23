@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Kubernetes::Kubeconfig::Template do
+RSpec.describe Gitlab::Kubernetes::Kubeconfig::Template, feature_category: :deployment_management do
   let(:template) { described_class.new }
 
   describe '#valid?' do
@@ -22,7 +22,7 @@ RSpec.describe Gitlab::Kubernetes::Kubeconfig::Template do
   describe '#to_h' do
     subject { described_class.new.to_h }
 
-    it do
+    it 'returns an empty v1 Config with no clusters, users, or contexts' do
       is_expected.to eq(
         apiVersion: 'v1',
         kind: 'Config',

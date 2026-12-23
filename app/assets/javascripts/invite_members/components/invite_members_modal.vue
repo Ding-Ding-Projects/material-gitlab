@@ -19,7 +19,7 @@ import { BV_SHOW_MODAL, BV_HIDE_MODAL } from '~/lib/utils/constants';
 import { n__, sprintf } from '~/locale';
 import {
   memberName,
-  triggerExternalAlert,
+  groupErrorsByMessage,
   baseBindingAttributes,
 } from 'ee_else_ce/invite_members/utils/member_utils';
 import { responseFromSuccess } from 'ee_else_ce/invite_members/utils/response_message_parser';
@@ -41,6 +41,7 @@ import {
   MAX_INVITES,
 } from '../constants';
 import eventHub from '../event_hub';
+import { memberInviteSuccessMessage } from '../utils/member_invite_message';
 import {
   displaySuccessfulInvitationAlert,
   reloadOnMemberInvitationSuccess,
@@ -218,7 +219,7 @@ export default {
       return n__(
         "InviteMembersModal|The following member couldn't be invited",
         "InviteMembersModal|The following %d members couldn't be invited",
-        this.errorList.length,
+        Object.keys(this.invalidMembers).length,
       );
     },
     showUserLimitNotification() {
@@ -231,9 +232,7 @@ export default {
       return this.usersLimitDataset.alertVariant;
     },
     errorList() {
-      return Object.entries(this.invalidMembers).map(([member, error]) => {
-        return { member, displayedMemberName: this.tokenName(member), message: error };
-      });
+      return groupErrorsByMessage(this.invalidMembers, (member) => this.tokenName(member));
     },
     errorsLimited() {
       return this.errorList.slice(0, this.errorsLimit);
@@ -405,19 +404,27 @@ export default {
       this.inviteToRootGroup = false;
       this.hasReachedInviteCap = false;
     },
+    successMessage() {
+      const [emails, userIds] = this.partitionNewUsersToInvite();
+
+      return memberInviteSuccessMessage({
+        addedCount: userIds ? userIds.split(',').length : 0,
+        invitedCount: emails ? emails.split(',').length : 0,
+      });
+    },
     onInviteSuccess() {
       this.track('invite_successful', { label: this.source });
 
+      const message = this.successMessage();
+
       if (this.reloadPageOnSubmit) {
-        reloadOnMemberInvitationSuccess();
+        reloadOnMemberInvitationSuccess(message);
       } else {
-        this.showSuccessMessage();
+        this.showSuccessMessage(message);
       }
     },
-    showSuccessMessage() {
-      if (!triggerExternalAlert(this.source)) {
-        this.$toast.show(this.$options.labels.toastMessageSuccessful);
-      }
+    showSuccessMessage(message) {
+      this.$toast.show(message);
 
       this.closeModal();
     },
@@ -481,12 +488,8 @@ export default {
         >
           {{ $options.labels.memberErrorListText }}
           <ul class="gl-mb-0 gl-pl-5">
-            <li
-              v-for="error in errorsLimited"
-              :key="error.member"
-              data-testid="errors-limited-item"
-            >
-              <strong>{{ error.displayedMemberName }}:</strong>
+            <li v-for="error in errorsLimited" :key="error.id" data-testid="errors-limited-item">
+              <strong>{{ error.displayedMemberNames }}:</strong>
               <span v-safe-html="error.message"></span>
             </li>
           </ul>
@@ -495,10 +498,10 @@ export default {
               <ul class="gl-mb-0 gl-pl-5">
                 <li
                   v-for="error in errorsExpanded"
-                  :key="error.member"
+                  :key="error.id"
                   data-testid="errors-expanded-item"
                 >
-                  <strong>{{ error.displayedMemberName }}:</strong>
+                  <strong>{{ error.displayedMemberNames }}:</strong>
                   <span v-safe-html="error.message"></span>
                 </li>
               </ul>
@@ -548,11 +551,12 @@ export default {
       </gl-form-group>
     </template>
 
-    <template #select="{ exceptionState, inputId }">
+    <template #select="{ exceptionState, inputId, describedById }">
       <members-token-select
         v-model="newUsersToInvite"
         class="gl-mb-2"
         :input-id="inputId"
+        :described-by-id="describedById"
         :exception-state="exceptionState"
         :users-with-warning="usersWithWarning"
         :invalid-members="invalidMembers"

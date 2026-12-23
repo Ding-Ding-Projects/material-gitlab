@@ -19,17 +19,13 @@ module Types
     field :web_url,
       type: GraphQL::Types::String,
       null: false,
+      scopes: [:api, :read_api, :ai_workflows],
       description: 'Web URL of the group.'
 
     field :web_path,
       GraphQL::Types::String,
       null: false,
       description: 'Web path of the group.'
-
-    field :organization_edit_path, GraphQL::Types::String,
-      null: true,
-      description: 'Path for editing group at the organization level.',
-      experiment: { milestone: '17.1' }
 
     field :edit_path, GraphQL::Types::String,
       null: false,
@@ -123,7 +119,8 @@ module Types
     field :parent,
       type: GroupType,
       null: true,
-      description: 'Parent group.'
+      description: 'Parent group.',
+      extras: [:lookahead]
 
     field :issues,
       Types::IssueType.connection_type,
@@ -139,6 +136,7 @@ module Types
 
     field :environment_scopes,
       Types::Ci::GroupEnvironmentScopeType.connection_type,
+      feature_category: :pipeline_composition,
       description: 'Environment scopes of the group.',
       null: true,
       authorize: :admin_cicd_variables,
@@ -154,19 +152,22 @@ module Types
       null: true,
       description: 'Boards of the group.',
       max_page_size: 2000,
-      resolver: Resolvers::BoardsResolver
+      resolver: Resolvers::BoardsResolver,
+      feature_category: :planning_views
 
     field :recent_issue_boards,
       Types::BoardType.connection_type,
       null: true,
       description: 'List of recently visited boards of the group. Maximum size is 4.',
-      resolver: Resolvers::RecentBoardsResolver
+      resolver: Resolvers::RecentBoardsResolver,
+      feature_category: :planning_views
 
     field :board,
       Types::BoardType,
       null: true,
       description: 'A single board of the group.',
-      resolver: Resolvers::BoardResolver
+      resolver: Resolvers::BoardResolver,
+      feature_category: :planning_views
 
     field :label,
       Types::LabelType,
@@ -201,7 +202,9 @@ module Types
     field :dependency_proxy_setting,
       Types::DependencyProxy::GroupSettingType,
       null: true,
-      description: 'Dependency Proxy settings for the group.'
+      description: 'Dependency Proxy settings for the group.',
+      directives: granular_scope_directive(
+        permissions: :read_dependency_proxy_setting, boundary: :itself, boundary_type: :group)
 
     field :dependency_proxy_manifests,
       Types::DependencyProxy::ManifestType.connection_type,
@@ -247,12 +250,15 @@ module Types
     field :dependency_proxy_image_ttl_policy,
       Types::DependencyProxy::ImageTtlGroupPolicyType,
       null: true,
-      description: 'Dependency proxy TTL policy for the group.'
+      description: 'Dependency proxy TTL policy for the group.',
+      directives: granular_scope_directive(
+        permissions: :read_dependency_proxy_setting, boundary: :itself, boundary_type: :group)
 
     field :labels,
       Types::LabelType.connection_type,
       null: true,
       description: 'Labels available on this group.',
+      scopes: [:api, :read_api, :ai_workflows],
       resolver: Resolvers::GroupLabelsResolver
 
     field :timelogs, ::Types::TimelogType.connection_type, null: false,
@@ -285,7 +291,22 @@ module Types
     field :group_members_count,
       GraphQL::Types::Int,
       null: false,
-      description: 'Count of direct members of the group.'
+      description: 'Count of direct members of the group.' do
+      argument :exclude_invites,
+        type: GraphQL::Types::Boolean,
+        required: false,
+        default_value: false,
+        validates: { allow_null: false },
+        description: 'Exclude pending invitations from the count.'
+      argument :limit,
+        type: GraphQL::Types::Int,
+        required: false,
+        validates: {
+          numericality: { greater_than: 0, less_than_or_equal_to: Types::LimitedCountableConnectionType::COUNT_LIMIT }
+        },
+        description: 'Count up to this limit. If the count is greater than the limit, returns `limit + 1`. ' \
+          "Maximum is #{Types::LimitedCountableConnectionType::COUNT_LIMIT}. Without a limit, returns the exact count."
+    end
 
     field :projects_count,
       GraphQL::Types::Int,
@@ -302,7 +323,8 @@ module Types
       null: true,
       description: "List of the group's CI/CD variables.",
       authorize: :admin_cicd_variables,
-      resolver: Resolvers::Ci::VariablesResolver
+      resolver: Resolvers::Ci::VariablesResolver,
+      directives: granular_scope_directive(permissions: :read_variable, boundary: :itself, boundary_type: :group)
 
     field :runners, Types::Ci::RunnerType.connection_type,
       null: true,
@@ -333,12 +355,17 @@ module Types
 
     field :work_item_types, Types::WorkItems::TypeType.connection_type,
       resolver: Resolvers::WorkItems::TypesResolver,
-      description: 'Work item types available to the group.'
+      description: 'Work item types available to the group.',
+      directives: granular_scope_directive(
+        permissions: :read_work_item_type, boundary: :itself, boundary_type: :group)
 
     field :releases,
       Types::ReleaseType.connection_type,
+      feature_category: :release_orchestration,
       null: true,
-      description: 'Releases belonging to projects in the group.',
+      description: 'Releases belonging to projects in the group. Without a `limit`, `count` returns 10,001 for ' \
+        'more than 10,000 releases. When the `group_releases_graphql_bounded_counts` feature flag is disabled, ' \
+        '`count` without a `limit` returns the exact count.',
       resolver: Resolvers::GroupReleasesResolver
 
     field :data_transfer, Types::DataTransfer::GroupDataTransferType,
@@ -387,6 +414,7 @@ module Types
 
     field :cluster_agents,
       ::Types::Clusters::AgentType.connection_type,
+      feature_category: :deployment_management,
       extras: [:lookahead],
       null: true,
       description: 'Cluster agents associated with projects in the group and its subgroups.',
@@ -402,8 +430,9 @@ module Types
 
     field :marked_for_deletion, GraphQL::Types::Boolean,
       null: false,
-      description: 'Indicates if group or any ancestor is scheduled to be deleted.',
-      method: :scheduled_for_deletion_in_hierarchy_chain?,
+      description: 'Indicates if group or any ancestor is scheduled to be deleted, ' \
+        'or if group deletion is in progress.',
+      method: :deletion_in_progress_or_scheduled_in_hierarchy_chain?,
       experiment: { milestone: '18.2' }
 
     field :marked_for_deletion_on, ::Types::TimeType,
@@ -440,7 +469,7 @@ module Types
     field :project_statistics, Types::Namespaces::ProjectStatisticsType,
       method: :itself,
       null: true,
-      description: 'Statistics of the projects in the group. Only available from [Query.groups](#querygroups).',
+      description: 'Statistics of the projects in the group. Only available from `Query.groups`.',
       experiment: { milestone: '18.2' }
 
     def label(title:)
@@ -456,8 +485,12 @@ module Types
       object.avatar_url(only_path: false)
     end
 
-    def parent
-      Gitlab::Graphql::Loaders::BatchModelLoader.new(Group, object.parent_id).find
+    def parent(lookahead:)
+      preloads = []
+      preloads << :route if %i[full_path full_name web_url web_path].any? { |field| lookahead.selects?(field) }
+      preloads << :namespace_details if %i[description description_html].any? { |field| lookahead.selects?(field) }
+
+      Gitlab::Graphql::Loaders::BatchModelLoader.new(Group, object.parent_id, preloads).find
     end
 
     def container_repositories_count
@@ -496,7 +529,7 @@ module Types
 
     def descendant_groups_count
       BatchLoader::GraphQL.for(object.id).batch do |group_ids, loader|
-        descendants_counts = Group.id_in(group_ids).descendant_groups_counts
+        descendants_counts = ::Namespaces::Groups::CountsFinder.new(Group.id_in(group_ids)).descendant_groups_counts
         descendants_counts.each { |group_id, count| loader.call(group_id, count) }
       end
     end
@@ -507,14 +540,16 @@ module Types
 
     def projects_count
       BatchLoader::GraphQL.for(object.id).batch do |group_ids, loader|
-        projects_counts = Group.id_in(group_ids).projects_counts
+        projects_counts = ::Namespaces::Groups::CountsFinder.new(Group.id_in(group_ids)).projects_counts
         projects_counts.each { |group_id, count| loader.call(group_id, count) }
       end
     end
 
-    def group_members_count
-      BatchLoader::GraphQL.for(object.id).batch do |group_ids, loader|
-        members_counts = Group.id_in(group_ids).group_members_counts
+    def group_members_count(exclude_invites:, limit: nil)
+      BatchLoader::GraphQL.for(object.id).batch(key: [exclude_invites, limit]) do |group_ids, loader, args|
+        exclude_invites, limit = args[:key]
+        finder = ::Namespaces::Groups::CountsFinder.new(Group.id_in(group_ids))
+        members_counts = finder.group_members_counts(exclude_invites: exclude_invites, limit: limit)
         members_counts.each { |group_id, count| loader.call(group_id, count) }
       end
     end
@@ -527,15 +562,6 @@ module Types
           loader.call(group_id, max_access_level)
         end
       end
-    end
-
-    def organization_edit_path
-      return if group.organization.nil?
-
-      ::Gitlab::Routing.url_helpers.edit_groups_organization_path(
-        group.organization,
-        id: group.to_param
-      )
     end
 
     def marked_for_deletion_on

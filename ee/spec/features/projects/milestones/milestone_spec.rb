@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe 'Milestones on EE', feature_category: :team_planning do
   let(:user) { create(:user) }
   let(:project) { create(:project, name: 'test', namespace: user.namespace) }
-  let(:milestone) { create(:milestone, project: project, start_date: Date.today, due_date: 7.days.from_now) }
+  let(:milestone) { create(:milestone, project: project, start_date: Date.current, due_date: 7.days.from_now) }
 
   before do
     sign_in(user)
@@ -15,7 +15,7 @@ RSpec.describe 'Milestones on EE', feature_category: :team_planning do
     visit project_milestone_path(project, milestone)
   end
 
-  context 'burndown charts' do
+  context 'with burndown charts' do
     let(:milestone) do
       create(:milestone, project: project, start_date: Date.yesterday, due_date: Date.tomorrow)
     end
@@ -24,7 +24,13 @@ RSpec.describe 'Milestones on EE', feature_category: :team_planning do
       it 'shows a mention to add issues' do
         visit_milestone
 
-        expect(page).to have_content 'Assign some issues to this milestone.'
+        expect(page).to have_text 'No work items in this milestone'
+      end
+
+      it 'shows the empty state in the layout content when there is no description' do
+        visit_milestone
+
+        expect(find('.gl-detail-layout-content')).to have_css('[data-testid="no-issues-empty-state"]')
       end
     end
 
@@ -37,14 +43,14 @@ RSpec.describe 'Milestones on EE', feature_category: :team_planning do
       it 'does not show a mention to add issues' do
         visit_milestone
 
-        expect(page).not_to have_content 'Assign some issues to this milestone.'
+        expect(page).to have_no_text 'No work items in this milestone'
       end
 
       it 'shows a burndown chart' do
         visit_milestone
 
         within('#content-body') do
-          expect(page).to have_selector('.burndown-chart')
+          expect(page).to have_css('.burndown-chart')
         end
       end
 
@@ -54,7 +60,7 @@ RSpec.describe 'Milestones on EE', feature_category: :team_planning do
         it 'shows a mention to fill in dates' do
           visit project_milestone_path(project, milestone_without_dates)
 
-          expect(find_by_testid('no-issues-and-dates-alert')).to have_content('Add a start date and due date')
+          expect(find_by_testid('no-dates-empty-state')).to have_text('Add a start date and due date')
         end
       end
     end
@@ -70,7 +76,7 @@ RSpec.describe 'Milestones on EE', feature_category: :team_planning do
         visit_milestone
 
         within('#content-body') do
-          expect(page).not_to have_selector('.burndown-chart')
+          expect(page).to have_no_css('.burndown-chart')
         end
       end
 
@@ -81,7 +87,7 @@ RSpec.describe 'Milestones on EE', feature_category: :team_planning do
         visit_milestone
 
         within('#content-body') do
-          expect(page).not_to have_selector('.burndown-chart')
+          expect(page).to have_no_css('.burndown-chart')
         end
       end
     end
@@ -103,7 +109,7 @@ RSpec.describe 'Milestones on EE', feature_category: :team_planning do
     end
   end
 
-  context 'milestone summary' do
+  context 'with the milestone summary' do
     it 'shows the total weight when sum is greater than zero' do
       create(:issue, project: project, milestone: milestone, weight: 3)
       create(:issue, project: project, milestone: milestone, weight: 1)
@@ -111,7 +117,7 @@ RSpec.describe 'Milestones on EE', feature_category: :team_planning do
       visit_milestone
 
       within '.milestone-sidebar' do
-        expect(page).to have_content 'Total weight 4'
+        expect(page).to have_text 'Total weight 4'
       end
     end
 
@@ -122,7 +128,7 @@ RSpec.describe 'Milestones on EE', feature_category: :team_planning do
       visit_milestone
 
       within '.milestone-sidebar' do
-        expect(page).to have_content 'Total weight None'
+        expect(page).to have_text 'Total weight None'
       end
     end
   end

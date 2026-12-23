@@ -7,15 +7,20 @@ module Gitlab
     ##
     # Class that rewrites markdown links for uploads
     #
-    # Using a pattern defined in `FileUploader` it copies files to a new
-    # project and rewrites all links to uploads in a given text.
+    # It copies files to a new project and rewrites the destination of
+    # every link to an upload in a given text.
     class UploadsRewriter
       include Gitlab::Utils::StrongMemoize
+
+      # Matches only the destination, so the link text and any leading "!" stay as written
+      DESTINATION_PATTERN = Gitlab::UntrustedRegexp.new(
+        '\]\(/uploads/(?P<secret>[0-9a-f]{32})/(?P<file>.*?)\)'
+      )
 
       def initialize(text, _text_html, source_container, _current_user)
         @text = text
         @source_container = source_container
-        @pattern = FileUploader::MARKDOWN_PATTERN
+        @pattern = DESTINATION_PATTERN
       end
 
       def rewrite(target_container)
@@ -23,7 +28,7 @@ module Gitlab
 
         @target_container = target_container
 
-        rewritten_text = Gitlab::StringRegexMarker.new(@text).mark(@pattern) do |markdown, left:, right:, mode:|
+        rewritten_text = Gitlab::StringRegexMarker.new(@text).mark(@pattern) do |markdown, **|
           transform_markdown(markdown)
         end
 
@@ -39,10 +44,6 @@ module Gitlab
 
       private
 
-      def was_embedded?(markdown)
-        markdown.starts_with?("!")
-      end
-
       def find_file(secret, file_name)
         UploaderFinder.new(@source_container, secret, file_name).execute
       end
@@ -55,14 +56,8 @@ module Gitlab
         return markdown unless file.try(:exists?)
 
         moved = uploader_class.copy_to(file, @target_container)
-        moved_markdown = moved.markdown_link
 
-        # Prevents rewrite of plain links as embedded
-        if was_embedded?(markdown)
-          moved_markdown
-        else
-          moved_markdown.delete_prefix('!')
-        end
+        "](#{moved.to_h[:url]})"
       end
 
       def uploader_class

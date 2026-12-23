@@ -10,8 +10,8 @@ import TimelineEntryItem from '~/rapid_diffs/app/discussions/timeline_entry_item
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
 import { confirmAction } from '~/lib/utils/confirm_via_gl_modal/confirm_via_gl_modal';
 import { createAlert } from '~/alert';
+import { COMMIT_NOTEABLE_TYPE, MERGE_REQUEST_NOTEABLE_TYPE } from '~/notes/constants';
 
-import { UPDATE_COMMENT_FORM } from '~/notes/i18n';
 import { detectAndConfirmSensitiveTokens } from '~/lib/utils/secret_detection';
 import waitForPromises from 'helpers/wait_for_promises';
 
@@ -63,13 +63,32 @@ describe('NoteableNote', () => {
     );
   };
 
-  const createComponent = (props = {}, provide = defaultProvisions) => {
+  const createComponent = (props = {}, provide = defaultProvisions, { slots, stubs } = {}) => {
     wrapper = shallowMount(NoteableNote, {
       propsData: merge(defaultProps, props),
       provide: { store, ...provide },
+      slots,
       stubs: {
+        ...stubs,
         GlSprintf: {
           template: '<span><slot name="timeago" /><slot name="author" /></span>',
+        },
+        NoteSessionBar: {
+          name: 'NoteSessionBar',
+          props: ['sessionId', 'status', 'failureCause'],
+          template: '<div />',
+        },
+        DuoCodeReviewFindingRow: {
+          name: 'DuoCodeReviewFindingRow',
+          props: ['finding'],
+          template: '<div />',
+        },
+        NoteAgentActorLine: {
+          name: 'NoteAgentActorLine',
+          props: {
+            presence: { type: Object, required: true },
+          },
+          template: '<div />',
         },
       },
     });
@@ -98,6 +117,11 @@ describe('NoteableNote', () => {
   const findNoteActions = () => wrapper.findComponent(NoteActions);
   const findNoteBody = () => wrapper.findComponent(NoteBody);
   const findTimelineEntryItem = () => wrapper.findComponent(TimelineEntryItem);
+  const findNoteSessionBar = () => wrapper.findComponent({ name: 'NoteSessionBar' });
+  const findDuoCodeReviewFindingRow = () =>
+    wrapper.findComponent({ name: 'DuoCodeReviewFindingRow' });
+  const findNoteHeader = () => wrapper.findComponent(NoteHeader);
+  const findAgentActorLine = () => wrapper.findComponent({ name: 'NoteAgentActorLine' });
 
   it('shows note header with correct props', () => {
     createComponent();
@@ -108,6 +132,15 @@ describe('NoteableNote', () => {
       isInternalNote: defaultProps.note.internal,
       isImported: defaultProps.note.imported,
     });
+  });
+
+  it('passes the badge slot to the note header', () => {
+    createComponent({}, defaultProvisions, {
+      slots: { badge: '<span data-testid="badge">Badge</span>' },
+      stubs: { NoteHeader: { template: '<div><slot name="badge" /></div>' } },
+    });
+
+    expect(wrapper.find('[data-testid="badge"]').exists()).toBe(true);
   });
 
   it('shows note actions with correct props', () => {
@@ -126,6 +159,20 @@ describe('NoteableNote', () => {
       canDelete: defaultProps.note.current_user.can_edit,
       canReportAsAbuse: true,
     });
+  });
+
+  describe('when the note is linked to a Duo Agent Platform session', () => {
+    it('passes the session id to the note actions', () => {
+      createComponent({ note: createNote({ duo_session_id: 42 }) });
+
+      expect(findNoteActions().props('duoSessionId')).toBe(42);
+    });
+  });
+
+  it('passes the posting user id to the note actions', () => {
+    createComponent({ note: createNote({ posting_user_id: 99 }) });
+
+    expect(findNoteActions().props('reportedUserId')).toBe(99);
   });
 
   it('shows note body with correct props', () => {
@@ -147,65 +194,81 @@ describe('NoteableNote', () => {
   });
 
   describe('TimelineEntryItem', () => {
-    it.each`
+    describe.each`
       prop                  | value        | expected
       ${'timelineLayout'}   | ${true}      | ${true}
       ${'isLastDiscussion'} | ${true}      | ${true}
       ${'timelineLayout'}   | ${undefined} | ${false}
       ${'isLastDiscussion'} | ${undefined} | ${false}
-    `('passes $prop as $expected when set to $value', ({ prop, value, expected }) => {
-      createComponent(value !== undefined ? { [prop]: value } : {});
-      expect(findTimelineEntryItem().props(prop)).toBe(expected);
+    `('when $prop is set to $value', ({ prop, value, expected }) => {
+      beforeEach(() => {
+        createComponent(value !== undefined ? { [prop]: value } : {});
+      });
+
+      it(`passes ${prop} as ${expected}`, () => {
+        expect(findTimelineEntryItem().props(prop)).toBe(expected);
+      });
     });
   });
 
   describe('note deletion', () => {
-    it('confirms deletion and calls store.destroyNote on success', async () => {
-      const note = createNote();
-      createComponent({ note });
+    const triggerDelete = () => {
+      createComponent({ note: createNote() });
       findNoteActions().vm.$emit('delete');
+    };
 
+    it('shows confirmation modal', () => {
+      triggerDelete();
       expect(confirmAction).toHaveBeenCalledWith(
         'Are you sure you want to delete this comment?',
         expect.objectContaining({ primaryBtnText: 'Delete comment' }),
       );
-
-      await waitForPromises();
-
-      expect(store.destroyNote).toHaveBeenCalledWith(note);
     });
 
-    it('does not call destroyNote if confirmation is cancelled', async () => {
-      confirmAction.mockResolvedValueOnce(false);
+    describe('when confirmed', () => {
+      beforeEach(triggerDelete);
 
-      createComponent();
-      findNoteActions().vm.$emit('delete');
-
-      await waitForPromises();
-
-      expect(store.destroyNote).not.toHaveBeenCalled();
+      it('calls store.destroyNote', async () => {
+        await waitForPromises();
+        expect(store.destroyNote).toHaveBeenCalledWith(defaultProps.note);
+      });
     });
 
-    it('creates alert on deletion failure', async () => {
-      store.destroyNote.mockRejectedValue(new Error('fail'));
+    describe('when confirmation is cancelled', () => {
+      beforeEach(() => {
+        confirmAction.mockResolvedValueOnce(false);
+        triggerDelete();
+      });
 
-      createComponent();
-      findNoteActions().vm.$emit('delete');
+      it('does not call destroyNote', async () => {
+        await waitForPromises();
+        expect(store.destroyNote).not.toHaveBeenCalled();
+      });
+    });
 
-      await waitForPromises();
+    describe('when deletion fails', () => {
+      beforeEach(() => {
+        store.destroyNote.mockRejectedValue(new Error('fail'));
+        triggerDelete();
+      });
 
-      expect(createAlert).toHaveBeenCalled();
+      it('creates alert', async () => {
+        await waitForPromises();
+        expect(createAlert).toHaveBeenCalled();
+      });
     });
   });
 
   describe('note editing/saving via NoteBody', () => {
     const noteText = 'updated note content';
 
-    it('scrolls element into view when editing', async () => {
-      const spy = jest.spyOn(Element.prototype, 'scrollIntoView');
-      createComponent({ note: createNote({ isEditing: true }) });
-      await nextTick();
-      expect(spy).toHaveBeenCalledWith({ block: 'nearest' });
+    describe('when editing', () => {
+      it('scrolls element into view', async () => {
+        const spy = jest.spyOn(Element.prototype, 'scrollIntoView');
+        createComponent({ note: createNote({ isEditing: true }) });
+        await nextTick();
+        expect(spy).toHaveBeenCalledWith({ block: 'nearest' });
+      });
     });
 
     it('calls store.saveNote and emits cancel-editing on success', async () => {
@@ -218,55 +281,67 @@ describe('NoteableNote', () => {
       expect(wrapper.emitted('cancel-editing')).toStrictEqual([[]]);
     });
 
-    it('shows alert on API failure', async () => {
+    it('propagates API failure to the form', async () => {
       store.saveNote.mockRejectedValue(new Error('fail'));
 
       createComponent({ note: createNote({ isEditing: true }) });
-      await findNoteBody().props('saveNote')(noteText);
 
-      expect(createAlert).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: UPDATE_COMMENT_FORM.defaultError,
-        }),
-      );
+      await expect(findNoteBody().props('saveNote')(noteText)).rejects.toThrow('fail');
+      expect(wrapper.emitted('cancel-editing')).toBe(undefined);
     });
   });
 
   describe('cancel editing via NoteBody', () => {
-    it('emits cancel-editing when confirmation is not needed', async () => {
+    const setupEditing = () => {
       createComponent({ note: createNote({ isEditing: true }) });
-      findNoteBody().vm.$emit('cancel-editing', false);
+    };
 
-      await nextTick();
+    describe('when confirmation is not needed', () => {
+      beforeEach(async () => {
+        setupEditing();
+        findNoteBody().vm.$emit('cancel-editing', false);
+        await nextTick();
+      });
 
-      expect(wrapper.emitted('cancel-editing')).toStrictEqual([[]]);
+      it('emits cancel-editing', () => {
+        expect(wrapper.emitted('cancel-editing')).toStrictEqual([[]]);
+      });
     });
 
-    it('shows confirmation modal when needed and confirms, then emits cancel-editing', async () => {
-      confirmAction.mockResolvedValueOnce(true);
+    describe('when confirmation is needed', () => {
+      it('shows confirmation modal', () => {
+        setupEditing();
+        findNoteBody().vm.$emit('cancel-editing', true);
+        expect(confirmAction).toHaveBeenCalledWith(
+          'Are you sure you want to cancel editing this comment?',
+          expect.objectContaining({ primaryBtnText: 'Cancel editing' }),
+        );
+      });
 
-      createComponent({ note: createNote({ isEditing: true }) });
-      findNoteBody().vm.$emit('cancel-editing', true);
+      describe('when confirmed', () => {
+        beforeEach(() => {
+          setupEditing();
+          findNoteBody().vm.$emit('cancel-editing', true);
+        });
 
-      expect(confirmAction).toHaveBeenCalledWith(
-        'Are you sure you want to cancel editing this comment?',
-        expect.objectContaining({ primaryBtnText: 'Cancel editing' }),
-      );
+        it('emits cancel-editing', async () => {
+          await waitForPromises();
+          expect(wrapper.emitted('cancel-editing')).toStrictEqual([[]]);
+        });
+      });
 
-      await waitForPromises();
+      describe('when denied', () => {
+        beforeEach(() => {
+          confirmAction.mockResolvedValueOnce(false);
+          setupEditing();
+          findNoteBody().vm.$emit('cancel-editing', true);
+        });
 
-      expect(wrapper.emitted('cancel-editing')).toStrictEqual([[]]);
-    });
-
-    it('does not emit cancel-editing if confirmation is denied', async () => {
-      confirmAction.mockResolvedValueOnce(false);
-
-      createComponent({ note: createNote({ isEditing: true }) });
-      findNoteBody().vm.$emit('cancel-editing', true);
-
-      await waitForPromises();
-
-      expect(wrapper.emitted('cancel-editing')).toBeUndefined();
+        it('does not emit cancel-editing', async () => {
+          await waitForPromises();
+          expect(wrapper.emitted('cancel-editing')).toBeUndefined();
+        });
+      });
     });
   });
 
@@ -299,54 +374,291 @@ describe('NoteableNote', () => {
     const createResolvedNote = (overrides = {}) =>
       createNote({ resolved_at: resolvedAt, resolved_by: resolvedBy, ...overrides });
 
-    it('does not show resolved section when isResolved is false', () => {
-      createComponent({ note: createResolvedNote(), isResolved: false });
-      expect(wrapper.findComponent(GlSprintf).exists()).toBe(false);
+    describe('when isResolved is false', () => {
+      beforeEach(() => {
+        createComponent({ note: createResolvedNote(), isResolved: false });
+      });
+
+      it('does not show resolved section', () => {
+        expect(wrapper.findComponent(GlSprintf).exists()).toBe(false);
+      });
     });
 
-    it('shows resolved section when isResolved is true', () => {
-      createComponent({ note: createResolvedNote(), isResolved: true });
-      expect(wrapper.findComponent(GlSprintf).exists()).toBe(true);
+    describe('when isResolved is true', () => {
+      beforeEach(() => {
+        createComponent({ note: createResolvedNote(), isResolved: true });
+      });
+
+      it('shows resolved section', () => {
+        expect(wrapper.findComponent(GlSprintf).exists()).toBe(true);
+      });
+
+      it('passes resolved_at to TimeAgoTooltip', () => {
+        expect(wrapper.findComponent(TimeAgoTooltip).props('time')).toBe(resolvedAt);
+      });
+
+      it('links to the resolver via GlLink', () => {
+        const link = wrapper.findComponent(GlLink);
+        expect(link.attributes('href')).toBe(resolvedBy.path);
+        expect(link.text()).toBe(resolvedBy.name);
+      });
     });
 
-    it('uses "Resolved" text when not resolved by push', () => {
-      createComponent({ note: createResolvedNote({ resolved_by_push: false }), isResolved: true });
-      expect(wrapper.findComponent(GlSprintf).attributes('message')).toBe(
-        'Resolved %{timeago} by %{author}',
-      );
+    describe('when not resolved by push', () => {
+      beforeEach(() => {
+        createComponent({
+          note: createResolvedNote({ resolved_by_push: false }),
+          isResolved: true,
+        });
+      });
+
+      it('uses "Resolved" text', () => {
+        expect(wrapper.findComponent(GlSprintf).attributes('message')).toBe(
+          'Resolved %{timeago} by %{author}',
+        );
+      });
     });
 
-    it('uses "Automatically resolved" text when resolved by push', () => {
-      createComponent({ note: createResolvedNote({ resolved_by_push: true }), isResolved: true });
-      expect(wrapper.findComponent(GlSprintf).attributes('message')).toBe(
-        'Automatically resolved %{timeago} by %{author}',
-      );
-    });
+    describe('when resolved by push', () => {
+      beforeEach(() => {
+        createComponent({ note: createResolvedNote({ resolved_by_push: true }), isResolved: true });
+      });
 
-    it('passes resolved_at to TimeAgoTooltip', () => {
-      createComponent({ note: createResolvedNote(), isResolved: true });
-      expect(wrapper.findComponent(TimeAgoTooltip).props('time')).toBe(resolvedAt);
-    });
-
-    it('links to the resolver via GlLink', () => {
-      createComponent({ note: createResolvedNote(), isResolved: true });
-      const link = wrapper.findComponent(GlLink);
-      expect(link.attributes('href')).toBe(resolvedBy.path);
-      expect(link.text()).toBe(resolvedBy.name);
+      it('uses "Automatically resolved" text', () => {
+        expect(wrapper.findComponent(GlSprintf).attributes('message')).toBe(
+          'Automatically resolved %{timeago} by %{author}',
+        );
+      });
     });
   });
 
   describe('draft notes', () => {
-    const createDraftNote = (overrides = {}) => createNote({ isDraft: true, ...overrides });
+    beforeEach(() => {
+      createComponent({ note: createNote({ isDraft: true }) });
+    });
 
-    it('disables award emoji for draft notes', () => {
-      createComponent({ note: createDraftNote() });
+    it('disables award emoji', () => {
       expect(findNoteActions().props('canAwardEmoji')).toBe(false);
     });
 
-    it('disables report as abuse for draft notes', () => {
-      createComponent({ note: createDraftNote() });
+    it('disables report as abuse', () => {
       expect(findNoteActions().props('canReportAsAbuse')).toBe(false);
+    });
+  });
+
+  describe('DuoCodeReviewFindingRow', () => {
+    it('renders the stored finding', () => {
+      const finding = { severity: 'major', category: 'logic-error', depth: 'standard' };
+      createComponent({ note: createNote({ duo_code_review_finding: finding }) });
+
+      expect(findDuoCodeReviewFindingRow().props('finding')).toEqual(finding);
+    });
+
+    it('does not render without a stored finding', () => {
+      createComponent();
+
+      expect(findDuoCodeReviewFindingRow().exists()).toBe(false);
+    });
+  });
+
+  describe('NoteSessionBar', () => {
+    const SESSION_ID = 42;
+    const AGENT_NAME = 'Duo';
+
+    const sessionNote = createNote({
+      duo_session_id_triggered: SESSION_ID,
+      duo_session_agent_name: AGENT_NAME,
+      duo_session_status: 'running',
+    });
+
+    const createSessionComponent = (props = {}) => createComponent({ note: sessionNote, ...props });
+
+    describe('when duo_session_id_triggered is absent', () => {
+      beforeEach(() => {
+        createSessionComponent({ note: { ...sessionNote, duo_session_id_triggered: null } });
+      });
+
+      it('does not render', () => {
+        expect(findNoteSessionBar().exists()).toBe(false);
+      });
+    });
+
+    describe('when duo_session_agent_name is absent', () => {
+      beforeEach(() => {
+        createSessionComponent({ note: { ...sessionNote, duo_session_agent_name: null } });
+      });
+
+      it('does not render', () => {
+        expect(findNoteSessionBar().exists()).toBe(false);
+      });
+    });
+
+    describe('when session fields are present', () => {
+      beforeEach(() => {
+        createSessionComponent();
+      });
+
+      it('renders', () => {
+        expect(findNoteSessionBar().exists()).toBe(true);
+      });
+
+      it('passes correct props', () => {
+        expect(findNoteSessionBar().props()).toMatchObject({
+          sessionId: SESSION_ID,
+          status: 'running',
+        });
+      });
+    });
+
+    describe('when the session failed with a cause', () => {
+      beforeEach(() => {
+        createSessionComponent({
+          note: {
+            ...sessionNote,
+            duo_session_status: 'failed',
+            duo_session_failure_cause: 'Rate limit reached',
+          },
+        });
+      });
+
+      it('passes the failure cause', () => {
+        expect(findNoteSessionBar().props('failureCause')).toBe('Rate limit reached');
+      });
+    });
+
+    describe('when status is finished', () => {
+      beforeEach(() => {
+        createSessionComponent({ note: { ...sessionNote, duo_session_status: 'finished' } });
+      });
+
+      it('renders (NoteSessionBar handles its own visibility)', () => {
+        expect(findNoteSessionBar().exists()).toBe(true);
+      });
+    });
+
+    describe('when isFirstNote is true', () => {
+      beforeEach(() => {
+        createSessionComponent({ isFirstNote: true });
+      });
+
+      it('adds the first-note spacing', () => {
+        expect(findNoteSessionBar().classes()).toEqual(['gl-mb-3', 'gl-mt-1']);
+      });
+    });
+
+    describe('when isFirstNote is false', () => {
+      beforeEach(() => {
+        createSessionComponent({ isFirstNote: false });
+      });
+
+      it('adds the reply spacing', () => {
+        expect(findNoteSessionBar().classes()).toEqual(['gl-mb-3', 'gl-mt-2']);
+      });
+    });
+  });
+
+  describe('AgentActorLine', () => {
+    const agentPresence = {
+      session_id: 'gid://gitlab/Ai::DuoWorkflows::Workflow/42',
+      agent_name: 'Developer Agent',
+      agent_catalog_web_path: '/-/ai/catalog/agents/3',
+      trigger_source: 'HUMAN',
+      user: { id: 'gid://gitlab/User/7', username: 'nokafor', web_path: '/nokafor' },
+      user_permissions: { read_duo_workflow: true },
+    };
+
+    const createWithPresence = ({ noteOptions = { agent_presence: agentPresence } } = {}) =>
+      createComponent({
+        note: createNote({
+          duo_session_id: 42,
+          noteable_type: MERGE_REQUEST_NOTEABLE_TYPE,
+          ...noteOptions,
+        }),
+      });
+
+    describe.each`
+      description                       | noteOptions
+      ${'has no agent presence'}        | ${{}}
+      ${'has a null agent presence'}    | ${{ agent_presence: null }}
+      ${'has no resolvable agent name'} | ${{ agent_presence: { ...agentPresence, agent_name: null } }}
+      ${'has no session to open'}       | ${{ agent_presence: { ...agentPresence, session_id: null } }}
+      ${'is on a commit'}               | ${{ agent_presence: agentPresence, noteable_type: COMMIT_NOTEABLE_TYPE }}
+    `('when the note $description', ({ noteOptions }) => {
+      beforeEach(() => createWithPresence({ noteOptions }));
+
+      it('does not render the actor line', () => {
+        expect(findAgentActorLine().exists()).toBe(false);
+      });
+
+      it('keeps the standalone session button', () => {
+        expect(findNoteActions().props('duoSessionId')).toBe(42);
+      });
+    });
+
+    describe('when the note has agent presence', () => {
+      beforeEach(() => createWithPresence());
+
+      it('renders the actor line for the agent and its session', () => {
+        expect(findAgentActorLine().props('presence')).toEqual({
+          sessionId: 'gid://gitlab/Ai::DuoWorkflows::Workflow/42',
+          agentName: 'Developer Agent',
+          agentCatalogWebPath: '/-/ai/catalog/agents/3',
+          triggerSource: 'HUMAN',
+          user: { id: 'gid://gitlab/User/7', username: 'nokafor', webPath: '/nokafor' },
+          userPermissions: { readDuoWorkflow: true },
+        });
+      });
+
+      it('hides the raw service account username, which the actor line replaces', () => {
+        expect(findNoteHeader().props('hideUsername')).toBe(true);
+      });
+
+      it('keeps the header on one row', () => {
+        expect(findNoteHeader().props('singleLine')).toBe(true);
+      });
+
+      it('drops the standalone session button, which would duplicate the session link', () => {
+        expect(findNoteActions().props('duoSessionId')).toBe(null);
+      });
+
+      describe('when the actor line reports it no longer fits', () => {
+        beforeEach(async () => {
+          findAgentActorLine().vm.$emit('overflow', true);
+          await nextTick();
+        });
+
+        it('lets the header wrap', () => {
+          expect(findNoteHeader().props('singleLine')).toBe(false);
+        });
+      });
+    });
+
+    describe('when the current user cannot read the session', () => {
+      beforeEach(() =>
+        createWithPresence({
+          noteOptions: {
+            agent_presence: { ...agentPresence, user_permissions: { read_duo_workflow: false } },
+          },
+        }),
+      );
+
+      it('tells the actor line the session cannot be opened', () => {
+        expect(findAgentActorLine().props('presence').userPermissions).toEqual({
+          readDuoWorkflow: false,
+        });
+      });
+    });
+
+    describe('when the agent has no catalog profile', () => {
+      beforeEach(() =>
+        createWithPresence({
+          noteOptions: { agent_presence: { ...agentPresence, agent_catalog_web_path: null } },
+        }),
+      );
+
+      it('passes no catalog path', () => {
+        expect(findAgentActorLine().props('presence').agentCatalogWebPath).toBe(null);
+      });
     });
   });
 });

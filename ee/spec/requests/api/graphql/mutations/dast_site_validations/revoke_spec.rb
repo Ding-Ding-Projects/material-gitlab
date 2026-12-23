@@ -23,6 +23,12 @@ RSpec.describe 'Creating a DAST Site Token', feature_category: :dynamic_applicat
   it_behaves_like 'an on-demand scan mutation when user cannot run an on-demand scan'
 
   it_behaves_like 'an on-demand scan mutation when user can run an on-demand scan' do
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :revoke_dast_site_validation do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+
     it 'deletes dast_site_validations where state=passed' do
       expect { subject }.to change { DastSiteValidation.count }.from(1).to(0)
     end

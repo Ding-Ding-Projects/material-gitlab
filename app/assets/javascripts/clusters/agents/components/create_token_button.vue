@@ -1,6 +1,5 @@
 <script>
 import { GlButton, GlModalDirective, GlTooltip } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import { CREATE_TOKEN_MODAL } from '../constants';
 
 export default {
@@ -14,12 +13,6 @@ export default {
   },
   inject: ['canAdminCluster'],
   modalId: CREATE_TOKEN_MODAL,
-  i18n: {
-    createTokenButton: s__('ClusterAgents|Create token'),
-    dropdownDisabledHint: s__(
-      'ClusterAgents|Requires a Maintainer or greater role to perform these actions',
-    ),
-  },
 };
 </script>
 
@@ -31,13 +24,13 @@ export default {
         :disabled="!canAdminCluster"
         category="primary"
         variant="confirm"
-        >{{ $options.i18n.createTokenButton }}
+        >{{ s__('ClusterAgents|Create token') }}
       </gl-button>
 
       <gl-tooltip
         v-if="!canAdminCluster"
         :target="() => $refs.addToken"
-        :title="$options.i18n.dropdownDisabledHint"
+        :title="s__('ClusterAgents|Requires a Maintainer or greater role to perform these actions')"
       />
     </div>
   </div>

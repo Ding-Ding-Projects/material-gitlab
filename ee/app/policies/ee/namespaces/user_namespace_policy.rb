@@ -15,7 +15,8 @@ module EE
 
         rule { owner | admin }.policy do
           enable :read_billable_member
-          enable :admin_ci_minutes
+          enable :read_compute_minutes
+          enable :read_gitlab_subscription
           enable :admin_compliance_framework
         end
 

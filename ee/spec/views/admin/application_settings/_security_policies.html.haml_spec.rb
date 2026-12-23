@@ -13,7 +13,7 @@ RSpec.describe 'admin/application_settings/_security_policies.html.haml', featur
     it 'renders the Policy Store experiment toggle' do
       render
 
-      expect(rendered).to have_content('Allow Policy Store experiment for groups')
+      expect(rendered).to have_text('Enable the Policy Store experiment')
     end
   end
 
@@ -22,10 +22,10 @@ RSpec.describe 'admin/application_settings/_security_policies.html.haml', featur
       stub_feature_flags(security_policies_v2: false)
     end
 
-    it 'does not render the Policy Store experiment toggle' do
+    it 'still renders the toggle, since the flag is now checked per organization, not instance-wide' do
       render
 
-      expect(rendered).not_to have_content('Allow Policy Store experiment for groups')
+      expect(rendered).to have_text('Enable the Policy Store experiment')
     end
   end
 end

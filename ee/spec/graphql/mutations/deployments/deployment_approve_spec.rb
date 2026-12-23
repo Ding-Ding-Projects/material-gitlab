@@ -23,13 +23,15 @@ RSpec.describe Mutations::Deployments::DeploymentApprove, feature_category: :env
   end
 
   describe '#resolve' do
-    subject { mutation.resolve(id: deployment.to_global_id, status: ::Deployments::Approval.statuses.keys[0]) }
+    subject(:mutation_result) do
+      mutation.resolve(id: deployment.to_global_id, status: ::Deployments::Approval.statuses.keys[0])
+    end
 
     context 'when deployment is not accessible to the user' do
       let(:current_user) { non_member }
 
       it 'raises an error' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { mutation_result }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
 
@@ -38,8 +40,8 @@ RSpec.describe Mutations::Deployments::DeploymentApprove, feature_category: :env
 
       context 'when the user cannot approve or reject the deployment' do
         it 'returns a nil deployment approval and errors array' do
-          expect(subject[:deployment_approval]).to be_nil
-          expect(subject[:errors]).to contain_exactly(
+          expect(mutation_result[:deployment_approval]).to be_nil
+          expect(mutation_result[:errors]).to contain_exactly(
             "You cannot approve your own deployment. " \
             "This configuration can be adjusted in the protected environment settings."
           )
@@ -50,8 +52,8 @@ RSpec.describe Mutations::Deployments::DeploymentApprove, feature_category: :env
         let(:current_user) { maintainer }
 
         it 'returns the deployment approval and an empty errors array' do
-          expect(subject[:deployment_approval]).to eq(deployment.approvals.last)
-          expect(subject[:errors]).to be_empty
+          expect(mutation_result[:deployment_approval]).to eq(deployment.approvals.last)
+          expect(mutation_result[:errors]).to be_empty
         end
       end
     end

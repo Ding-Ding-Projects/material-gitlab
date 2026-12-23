@@ -34,9 +34,11 @@ RSpec.describe Gitlab::Ci::Parsers::Security::Common, feature_category: :vulnera
 
       before do
         allow_next_instance_of(described_class) do |parser|
-          allow(parser).to receive(:create_location).and_return(location)
-          allow(parser).to receive(:tracking_data).and_return(tracking_data)
-          allow(parser).to receive(:create_flags).and_return(vulnerability_flags_data)
+          allow(parser).to receive_messages(
+            create_location: location,
+            tracking_data: tracking_data,
+            create_flags: vulnerability_flags_data
+          )
         end
       end
 
@@ -91,9 +93,7 @@ RSpec.describe Gitlab::Ci::Parsers::Security::Common, feature_category: :vulnera
 
           before do
             allow_next_instance_of(validator_class) do |instance|
-              allow(instance).to receive(:valid?).and_return(valid?)
-              allow(instance).to receive(:errors).and_return(errors)
-              allow(instance).to receive(:warnings).and_return(warnings)
+              allow(instance).to receive_messages(valid?: valid?, errors: errors, warnings: warnings)
             end
 
             allow(parser).to receive_messages(create_scanner: true, create_scan: true)
@@ -167,6 +167,167 @@ RSpec.describe Gitlab::Ci::Parsers::Security::Common, feature_category: :vulnera
               expect(parser).to have_received(:create_scanner)
               expect(parser).to have_received(:create_scan)
             end
+          end
+
+          it 'validates the vulnerabilities one at a time' do
+            expect_next_instance_of(validator_class) do |validator|
+              expect(validator).to receive(:extend)
+                .with(Gitlab::Ci::Parsers::Security::Validators::PerVulnerabilityValidation).and_call_original
+            end
+
+            parse_report
+          end
+
+          context 'when the security_report_per_vulnerability_schema_validation feature flag is disabled' do
+            before do
+              stub_feature_flags(security_report_per_vulnerability_schema_validation: false)
+            end
+
+            it 'validates the whole report at once' do
+              expect_next_instance_of(validator_class) do |validator|
+                expect(validator).not_to receive(:extend)
+              end
+
+              parse_report
+            end
+          end
+        end
+      end
+
+      describe 'handling strings with invalid encoding' do
+        let(:vulnerabilities) do
+          [
+            { 'id' => '1', 'description' => 'ok', 'identifiers' => [{ 'type' => 'cve', 'name' => 'CVE-1', 'value' => 'CVE-1' }] },
+            { 'id' => '2', 'description' => 'PLACEHOLDER', 'identifiers' => [{ 'type' => 'cve', 'name' => 'CVE-2', 'value' => 'CVE-2' }] }
+          ]
+        end
+
+        let(:json_data) { { 'vulnerabilities' => vulnerabilities }.merge(scanner_data.deep_stringify_keys).to_json.b }
+
+        subject(:parse_report) { described_class.parse!(json_data, report, signatures_enabled: signatures_enabled) }
+
+        context 'when a string contains raw invalid UTF-8 bytes' do
+          let(:json_data) { super().sub('PLACEHOLDER'.b, "bad \xED\xA0\xBD".b) }
+
+          it 'scrubs the string, adds a warning naming the field and creates the findings', :aggregate_failures do
+            parse_report
+
+            expect(report).not_to be_errored
+            expect(report.warnings).to contain_exactly(
+              {
+                type: 'Parsing',
+                message: 'Report artifact contained strings with invalid UTF-8 encoding which were replaced during the ingestion at: vulnerabilities/1/description'
+              }
+            )
+            expect(report.findings.size).to eq(2)
+            expect(Gitlab::Json.parse(report.findings.second.raw_metadata)['description']).to eq("bad \u{FFFD}\u{FFFD}\u{FFFD}")
+          end
+        end
+
+        context 'when a hash key contains invalid UTF-8 bytes' do
+          let(:vulnerabilities) do
+            [{ 'id' => '1', 'details' => { 'PLACEHOLDER' => { 'type' => 'text', 'value' => 'ok' } } }]
+          end
+
+          let(:json_data) { super().sub('PLACEHOLDER'.b, "bad \xED\xA0\xBD".b) }
+
+          it 'adds a parsing error with the invalid bytes scrubbed from the path' do
+            parse_report
+
+            expect(report.errors).to contain_exactly(
+              {
+                type: 'Parsing',
+                message: "Report artifact contains a field name with invalid UTF-8 encoding at: vulnerabilities/0/details/bad \u{FFFD}\u{FFFD}\u{FFFD}"
+              }
+            )
+          end
+        end
+
+        context 'when more than the maximum number of strings are invalid' do
+          let(:vulnerabilities) do
+            Array.new(3) do |index|
+              { 'id' => index.to_s, 'description' => 'PLACEHOLDER', 'identifiers' => [{ 'type' => 'cve', 'name' => "CVE-#{index}", 'value' => "CVE-#{index}" }] }
+            end
+          end
+
+          let(:json_data) { super().gsub('PLACEHOLDER'.b, "bad \xED\xA0\xBD".b) }
+
+          before do
+            stub_const("#{described_class}::MAX_INVALID_ENCODING_PATHS", 2)
+          end
+
+          it 'lists only the first paths and the number of remaining ones', :aggregate_failures do
+            parse_report
+
+            expect(report.warnings.first[:message]).to end_with(
+              'vulnerabilities/0/description, vulnerabilities/1/description and 1 more'
+            )
+            expect(report.findings.size).to eq(3)
+          end
+        end
+
+        context 'when an emoji is present as raw UTF-8 and as a JSON unicode escape' do
+          let(:vulnerabilities) do
+            [
+              { 'id' => '1', 'description' => "raw \u{1F647}", 'identifiers' => [{ 'type' => 'cve', 'name' => 'CVE-1', 'value' => 'CVE-1' }] },
+              { 'id' => '2', 'description' => 'PLACEHOLDER', 'identifiers' => [{ 'type' => 'cve', 'name' => 'CVE-2', 'value' => 'CVE-2' }] }
+            ]
+          end
+
+          let(:json_data) { super().sub('PLACEHOLDER'.b) { 'escaped \ud83d\ude47'.b } }
+
+          it 'parses both without errors and creates the findings', :aggregate_failures do
+            parse_report
+
+            expect(report).not_to be_errored
+            expect(report.warnings).to be_empty
+            expect(report.findings.size).to eq(2)
+            expect(report.findings.map { |finding| Gitlab::Json.parse(finding.raw_metadata)['description'] })
+              .to match_array(["raw \u{1F647}", "escaped \u{1F647}"])
+          end
+        end
+
+        context 'when a string contains a lone surrogate escape' do
+          let(:json_data) { super().sub('PLACEHOLDER'.b) { 'truncated \ud83d'.b } }
+
+          it 'scrubs the string, adds a warning naming the field and creates the findings', :aggregate_failures do
+            parse_report
+
+            expect(report).not_to be_errored
+            expect(report.warnings).to contain_exactly(
+              {
+                type: 'Parsing',
+                message: 'Report artifact contained strings with invalid UTF-8 encoding which were replaced during the ingestion at: vulnerabilities/1/description'
+              }
+            )
+            expect(report.findings.size).to eq(2)
+            expect(Gitlab::Json.parse(report.findings.second.raw_metadata)['description']).to eq("truncated \u{FFFD}\u{FFFD}\u{FFFD}")
+          end
+        end
+
+        context 'when the top-level version contains raw invalid UTF-8 bytes' do
+          let(:vulnerabilities) do
+            [{ 'id' => '1', 'description' => 'ok', 'identifiers' => [{ 'type' => 'cve', 'name' => 'CVE-1', 'value' => 'CVE-1' }] }]
+          end
+
+          let(:json_data) do
+            { 'version' => 'VERSION_PLACEHOLDER', 'vulnerabilities' => vulnerabilities }
+              .merge(scanner_data.deep_stringify_keys).to_json.b
+              .sub('VERSION_PLACEHOLDER'.b, "15.0.0 \xED\xA0\xBD".b)
+          end
+
+          it 'scrubs the version before it is read into the report and findings', :aggregate_failures do
+            parse_report
+
+            expect(report).not_to be_errored
+            expect(report.warnings).to contain_exactly(
+              {
+                type: 'Parsing',
+                message: 'Report artifact contained strings with invalid UTF-8 encoding which were replaced during the ingestion at: version'
+              }
+            )
+            expect(report.version).to eq("15.0.0 \u{FFFD}\u{FFFD}\u{FFFD}")
+            expect(report.findings.map(&:metadata_version)).to all(eq("15.0.0 \u{FFFD}\u{FFFD}\u{FFFD}"))
           end
         end
       end
@@ -430,11 +591,13 @@ RSpec.describe Gitlab::Ci::Parsers::Security::Common, feature_category: :vulnera
               {
                 'type' => 'source',
                 'items' => [
-                  'signatures' => [
-                    { 'algorithm' => 'hash', 'value' => 'hash_value' },
-                    { 'algorithm' => 'location', 'value' => 'location_value' },
-                    { 'algorithm' => 'INVALID', 'value' => 'scope_offset_value' }
-                  ]
+                  {
+                    'signatures' => [
+                      { 'algorithm' => 'hash', 'value' => 'hash_value' },
+                      { 'algorithm' => 'location', 'value' => 'location_value' },
+                      { 'algorithm' => 'INVALID', 'value' => 'scope_offset_value' }
+                    ]
+                  }
                 ]
               }
             end
@@ -450,11 +613,13 @@ RSpec.describe Gitlab::Ci::Parsers::Security::Common, feature_category: :vulnera
               {
                 'type' => 'source',
                 'items' => [
-                  'signatures' => [
-                    { 'algorithm' => 'hash', 'value' => 'hash_value' },
-                    { 'algorithm' => 'location', 'value' => 'location_value' },
-                    { 'algorithm' => 'scope_offset', 'value' => 'scope_offset_value' }
-                  ]
+                  {
+                    'signatures' => [
+                      { 'algorithm' => 'hash', 'value' => 'hash_value' },
+                      { 'algorithm' => 'location', 'value' => 'location_value' },
+                      { 'algorithm' => 'scope_offset', 'value' => 'scope_offset_value' }
+                    ]
+                  }
                 ]
               }
             end

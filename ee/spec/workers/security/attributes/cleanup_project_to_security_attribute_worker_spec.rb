@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Security::Attributes::CleanupProjectToSecurityAttributeWorker, feature_category: :security_policy_management do
+RSpec.describe Security::Attributes::CleanupProjectToSecurityAttributeWorker, feature_category: :security_asset_inventories do
   let_it_be(:namespace) { create(:group) }
 
   let_it_be(:security_category) { create(:security_category, namespace: namespace) }
@@ -25,97 +25,84 @@ RSpec.describe Security::Attributes::CleanupProjectToSecurityAttributeWorker, fe
     context 'with single attribute' do
       let(:attribute_ids) { attribute1.id }
 
-      let!(:associations) do
-        Array.new(5) do
-          project = create(:project, namespace: namespace)
+      let_it_be(:associations) do
+        create_list(:project, 2, namespace: namespace).map do |project|
           create(:project_to_security_attribute, security_attribute: attribute1,
             project: project, traversal_ids: namespace.traversal_ids)
         end
       end
 
-      let!(:other_associations) do
-        Array.new(3) do
-          project = create(:project, namespace: namespace)
+      let_it_be(:other_associations) do
+        create_list(:project, 2, namespace: namespace).map do |project|
           create(:project_to_security_attribute, security_attribute: attribute2,
             project: project, traversal_ids: namespace.traversal_ids)
         end
       end
 
-      it 'deletes all associations for the given attribute' do
-        # Soft delete attribute first
-        attribute1.update!(deleted_at: Time.current)
+      before_all { attribute1.update!(deleted_at: Time.current) }
 
+      it 'deletes all associations for the given attribute' do
         expect { worker.perform(attribute_ids) }
-          .to change { Security::ProjectToSecurityAttribute.count }.by(-5)
+          .to change { Security::ProjectToSecurityAttribute.count }.by(-2)
       end
 
       it 'hard deletes the soft-deleted attribute after cleanup' do
-        # Soft delete attribute first
-        attribute1.update!(deleted_at: Time.current)
-
         expect { worker.perform(attribute_ids) }
           .to change { Security::Attribute.unscoped.count }.by(-1)
       end
 
       it 'does not delete associations for other attributes' do
-        attribute1.update!(deleted_at: Time.current)
         worker.perform(attribute_ids)
 
-        expect(Security::ProjectToSecurityAttribute.where(security_attribute: attribute2).count).to eq(3)
+        expect(Security::ProjectToSecurityAttribute.where(security_attribute: attribute2).count).to eq(2)
       end
 
       it 'returns success result' do
-        attribute1.update!(deleted_at: Time.current)
         result = worker.perform(attribute_ids)
 
         expect(result.success?).to be true
-        expect(result.payload[:deleted_count]).to eq(5)
+        expect(result.payload[:deleted_count]).to eq(2)
       end
     end
 
     context 'with multiple attributes' do
       let(:attribute_ids) { [attribute1.id, attribute2.id] }
 
-      let!(:associations1) do
-        Array.new(3) do
-          project = create(:project, namespace: namespace)
+      let_it_be(:associations1) do
+        create_list(:project, 2, namespace: namespace).map do |project|
           create(:project_to_security_attribute, security_attribute: attribute1,
             project: project, traversal_ids: namespace.traversal_ids)
         end
       end
 
-      let!(:associations2) do
-        Array.new(4) do
-          project = create(:project, namespace: namespace)
+      let_it_be(:associations2) do
+        create_list(:project, 2, namespace: namespace).map do |project|
           create(:project_to_security_attribute, security_attribute: attribute2,
             project: project, traversal_ids: namespace.traversal_ids)
         end
       end
 
-      let!(:associations3) do
-        Array.new(2) do
-          project = create(:project, namespace: namespace)
-          create(:project_to_security_attribute, security_attribute: attribute3,
-            project: project, traversal_ids: namespace.traversal_ids)
-        end
+      let_it_be(:associations3) do
+        create(:project_to_security_attribute, security_attribute: attribute3,
+          project: create(:project, namespace: namespace), traversal_ids: namespace.traversal_ids)
       end
 
       it 'deletes associations for all given attributes' do
         expect { worker.perform(attribute_ids) }
-          .to change { Security::ProjectToSecurityAttribute.count }.by(-7)
+          .to change { Security::ProjectToSecurityAttribute.count }.by(-4)
       end
 
       it 'does not delete associations for attributes not in the list' do
         worker.perform(attribute_ids)
 
-        expect(Security::ProjectToSecurityAttribute.where(security_attribute: attribute3).count).to eq(2)
+        expect(Security::ProjectToSecurityAttribute.where(security_attribute: attribute3).count).to eq(1)
       end
 
       it 'returns success result with total deletion count' do
         result = worker.perform(attribute_ids)
 
         expect(result.success?).to be true
-        expect(result.payload[:deleted_count]).to eq(7)
+        expect(result.payload[:deleted_count]).to eq(4)
       end
     end
 
@@ -132,12 +119,9 @@ RSpec.describe Security::Attributes::CleanupProjectToSecurityAttributeWorker, fe
     context 'with empty attribute_ids array' do
       let(:attribute_ids) { [] }
 
-      let!(:associations) do
-        Array.new(3) do
-          project = create(:project, namespace: namespace)
-          create(:project_to_security_attribute, security_attribute: attribute1,
-            project: project, traversal_ids: namespace.traversal_ids)
-        end
+      let_it_be(:associations) do
+        create(:project_to_security_attribute, security_attribute: attribute1,
+          project: create(:project, namespace: namespace), traversal_ids: namespace.traversal_ids)
       end
 
       it 'does not delete any associations' do
@@ -165,53 +149,46 @@ RSpec.describe Security::Attributes::CleanupProjectToSecurityAttributeWorker, fe
           ))
       end
 
-      it 'tracks the exception' do
-        expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
+      it 'tracks and raises so the job is retried, without hard deleting', :aggregate_failures do
+        expect(Gitlab::ErrorTracking).to receive(:track_and_raise_exception).with(
           an_instance_of(StandardError),
           hash_including(
             attribute_ids: attribute_ids,
             worker: 'Security::Attributes::CleanupProjectToSecurityAttributeWorker'
           )
-        )
+        ).and_call_original
 
-        worker.perform(attribute_ids)
-      end
-
-      it 'returns the error result' do
-        result = worker.perform(attribute_ids)
-
-        expect(result.success?).to be false
-        expect(result.message).to eq(error_message)
+        expect { worker.perform(attribute_ids) }.to raise_error(StandardError, error_message)
+        expect(Security::Attribute.unscoped.find_by(id: attribute1.id)).to be_present
       end
     end
 
     context 'when batch processing is needed' do
       let(:attribute_ids) { attribute1.id }
 
-      before do
-        stub_const('Security::Attributes::ProjectToSecurityAttributeDestroyService::BATCH_SIZE', 1)
-
-        # Create more than batch size to test batching
-        5.times do
-          project = create(:project, namespace: namespace)
+      let_it_be(:batch_associations) do
+        create_list(:project, 2, namespace: namespace).map do |project|
           create(:project_to_security_attribute, security_attribute: attribute1,
             project: project, traversal_ids: namespace.traversal_ids)
         end
       end
 
-      it 'deletes all associations in batches' do
-        attribute1.update!(deleted_at: Time.current)
+      before_all { attribute1.update!(deleted_at: Time.current) }
 
+      before do
+        stub_const('Security::Attributes::ProjectToSecurityAttributeDestroyService::BATCH_SIZE', 1)
+      end
+
+      it 'deletes all associations in batches' do
         expect { worker.perform(attribute_ids) }
-          .to change { Security::ProjectToSecurityAttribute.count }.by(-5)
+          .to change { Security::ProjectToSecurityAttribute.count }.by(-2)
       end
 
       it 'returns success result with correct count' do
-        attribute1.update!(deleted_at: Time.current)
         result = worker.perform(attribute_ids)
 
         expect(result.success?).to be true
-        expect(result.payload[:deleted_count]).to eq(5)
+        expect(result.payload[:deleted_count]).to eq(2)
       end
     end
 

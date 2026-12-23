@@ -20,7 +20,7 @@ RSpec.describe 'groups/virtual_registries/maven/registries_and_upstreams/index',
   it 'renders the page heading' do
     render
 
-    expect(rendered).to have_selector('h1', text: 'Maven virtual registries')
+    expect(rendered).to have_css('h1', text: 'Maven virtual registries')
   end
 
   it 'renders description about registry limits' do
@@ -35,7 +35,7 @@ RSpec.describe 'groups/virtual_registries/maven/registries_and_upstreams/index',
 
     render
 
-    expect(rendered).to have_selector("#js-vue-maven-virtual-registries-and-upstreams[data-provide='#{expected_data}']")
+    expect(rendered).to have_css("#js-vue-maven-virtual-registries-and-upstreams[data-provide='#{expected_data}']")
   end
 
   context 'when user can create virtual registry' do
@@ -66,7 +66,7 @@ RSpec.describe 'groups/virtual_registries/maven/registries_and_upstreams/index',
       it 'does not render create registry button' do
         render
 
-        expect(rendered).not_to have_link('Create registry')
+        expect(rendered).to have_no_link('Create registry')
       end
 
       it 'renders maximum registries reached message' do
@@ -81,7 +81,7 @@ RSpec.describe 'groups/virtual_registries/maven/registries_and_upstreams/index',
     it 'does not render create registry button' do
       render
 
-      expect(rendered).not_to have_link('Create registry')
+      expect(rendered).to have_no_link('Create registry')
     end
   end
 end

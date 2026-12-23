@@ -7,7 +7,7 @@ RSpec.describe AuditEvents::Streaming::EventTypeFilter, feature_category: :audit
 
   describe 'Associations' do
     it 'belongs to a external audit event destination' do
-      expect(subject.external_audit_event_destination).not_to be_nil
+      expect(event_type_filter.external_audit_event_destination).not_to be_nil
     end
   end
 

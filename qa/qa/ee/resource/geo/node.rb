@@ -5,8 +5,7 @@ module QA
     module Resource
       module Geo
         class Node < QA::Resource::Base
-          attr_accessor :name
-          attr_accessor :address
+          attr_accessor :name, :address
 
           def fabricate!
             QA::Page::Main::Login.perform(&:sign_in_using_credentials)

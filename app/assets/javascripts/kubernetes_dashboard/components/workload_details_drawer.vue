@@ -84,7 +84,7 @@ export default {
     @close="close"
   >
     <template #title>
-      <h2 class="gl-m-0 gl-font-bold gl-break-anywhere">
+      <h2 class="gl-heading-scale-500 gl-m-0 gl-break-anywhere">
         {{ selectedItem.name }}
       </h2>
     </template>

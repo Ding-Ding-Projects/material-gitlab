@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Compliance
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Compliance status report
 ---
 
@@ -19,8 +19,7 @@ title: Compliance status report
 
 {{< /history >}}
 
-The compliance status report displays the most recent instances where projects do not adhere to [compliance framework requirements](../compliance_frameworks/_index.md#requirements). It is part of the
-compliance center, and helps you quickly identify and remediate gaps in control implementation across your projects.
+The compliance status report is part of the compliance center. It helps you monitor compliance across your groups.
 
 ## Scan timing and triggers
 
@@ -48,8 +47,11 @@ To view the compliance status report:
 
 ## Report details
 
-The compliance status report shows the latest instance where a project is adhering or not adhering to a framework control. Each row provides details
+The compliance status report shows the latest status of framework controls for each project. Each row provides details
 about the current status of a control in a specific project, helping you monitor compliance across your group.
+
+A requirement displays as **Not applicable** when all its controls have the `not_applicable` status.
+These controls don't count as passed or failed.
 
 You can:
 

@@ -176,7 +176,7 @@ RSpec.shared_examples "chat integration" do |integration_name, supports_deployme
         service.hook_data(issue, "open")
       end
 
-      before do
+      before_all do
         project.add_developer(user)
       end
 
@@ -199,7 +199,7 @@ RSpec.shared_examples "chat integration" do |integration_name, supports_deployme
         service.hook_data(merge_request, "open")
       end
 
-      before do
+      before_all do
         project.add_developer(user)
       end
 
@@ -396,8 +396,7 @@ end
 
 RSpec.shared_examples 'supports group mentions' do |integration_factory|
   it 'does not support group mentions for instance integrations' do
-    allow(subject).to receive(:instance?).and_return(true)
-    allow(subject).to receive(:webhook).and_return('http://example.com')
+    allow(subject).to receive_messages(instance?: true, webhook: 'http://example.com')
 
     expect(subject).not_to receive(:notify)
 
@@ -409,9 +408,7 @@ RSpec.shared_examples 'supports group mentions' do |integration_factory|
   end
 
   it 'supports group mentions for non-instance integrations' do
-    allow(subject).to receive(:instance?).and_return(false)
-    allow(subject).to receive(:webhook).and_return('http://example.com')
-    allow(subject).to receive(:group_level?).and_return(true)
+    allow(subject).to receive_messages(instance?: false, webhook: 'http://example.com', group_level?: true)
 
     expect(subject).to receive(:notify).with(an_instance_of(Integrations::ChatMessage::GroupMentionMessage), {})
 

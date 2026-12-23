@@ -15,7 +15,7 @@ end
 RSpec.shared_examples 'provision service have empty success response' do
   it 'returns a success' do
     expect(result[:status]).to eq(:success)
-    expect(result[:add_on_purchase]).to eq(nil)
+    expect(result[:add_on_purchase]).to be_nil
   end
 end
 

@@ -27,11 +27,15 @@ describe('Track user dropdown open', () => {
     unmockTracking();
   });
 
-  it('sends a tracking event when the dropdown is opened and contains Invite Members link', () => {
-    $(dropdownElement).trigger('shown.bs.dropdown');
+  describe('when the dropdown is opened and contains Invite Members link', () => {
+    beforeEach(() => {
+      $(dropdownElement).trigger('shown.bs.dropdown');
+    });
 
-    expect(trackingSpy).toHaveBeenCalledWith(undefined, '_track_event_', {
-      label: '_track_label_',
+    it('sends a tracking event', () => {
+      expect(trackingSpy).toHaveBeenCalledWith(undefined, '_track_event_', {
+        label: '_track_label_',
+      });
     });
   });
 });

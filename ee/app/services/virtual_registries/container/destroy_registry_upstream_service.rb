@@ -7,7 +7,7 @@ module VirtualRegistries
 
       def available?
         ::VirtualRegistries::Container.virtual_registry_available?(
-          registry_upstream.group, current_user, :destroy_virtual_registry
+          registry_upstream.group, current_user, :delete_virtual_registry
         )
       end
     end

@@ -35,6 +35,33 @@ RSpec.describe GitlabSchema do
     expect(described_class.validate_timeout).to eq(0.5.seconds)
   end
 
+  it 'handles return type conflicts itself instead of logging a deprecation warning',
+    feature_category: :api do
+    expect(described_class.allow_legacy_invalid_return_type_conflicts).to be(true)
+  end
+
+  describe '.legacy_invalid_return_type_conflicts', :prometheus, feature_category: :api do
+    let(:query) { GraphQL::Query.new(described_class, '{ currentUser { id } }') }
+    let(:node) { GraphQL::Language::Nodes::Field.new(name: 'value') }
+
+    subject(:handle_conflict) do
+      described_class.legacy_invalid_return_type_conflicts(
+        query, GraphQL::Types::Float, GraphQL::Types::String, node, node
+      )
+    end
+
+    it 'lets the query run' do
+      expect(handle_conflict).to be_nil
+    end
+
+    it 'counts the conflict' do
+      expect(described_class.return_type_conflicts_counter)
+        .to receive(:increment).with(types: 'Float vs String', field: 'value', operation: 'unknown')
+
+      handle_conflict
+    end
+  end
+
   describe '.execute' do
     describe 'setting query `max_complexity` and `max_depth`' do
       subject(:result) { described_class.execute('query', **kwargs).query }
@@ -316,6 +343,72 @@ RSpec.describe GitlabSchema do
 
         expect(described_class.resolve_type(object_type, project, {})).to eq([nil, project])
       end
+    end
+  end
+
+  describe 'deprecated arguments', feature_category: :api do
+    # graphql-ruby's FieldUsage analyzer reads `Argument#path` for every deprecated or
+    # experiment argument in a query, and an owner without a `graphql_name` raises there.
+    # https://gitlab.com/gitlab-org/gitlab/-/issues/630513
+    it 'can compute a path for every deprecated argument in the schema' do
+      deprecated_arguments = described_class.types.values.flat_map do |type|
+        if type.respond_to?(:fields)
+          type.fields.values.flat_map(&:all_argument_definitions)
+        elsif type.respond_to?(:all_argument_definitions)
+          type.all_argument_definitions
+        else
+          []
+        end
+      end.select(&:deprecation_reason)
+
+      expect(deprecated_arguments).not_to be_empty
+
+      # `Argument#path` raises on an anonymous owner, so name the offenders before asserting on paths.
+      unnamed_owners = deprecated_arguments.filter_map do |argument|
+        argument.owner.path
+        nil
+      rescue GraphQL::RequiredImplementationMissingError
+        "#{argument.owner.inspect} (argument `#{argument.name}`)"
+      end
+
+      expect(unnamed_owners).to be_empty
+      expect(deprecated_arguments.map(&:path)).to all(be_present)
+    end
+  end
+
+  describe '.unauthorized_field', feature_category: :api do
+    def unauthorized_field_for(field)
+      error = GraphQL::UnauthorizedFieldError.new(object: nil, type: Types::QueryType, context: nil, field: field)
+
+      described_class.unauthorized_field(error)
+    end
+
+    where(:type, :value) do
+      [
+        [[GraphQL::Types::String], []],
+        [GraphQL::Types::Boolean, false],
+        [GraphQL::Types::String, 'Unauthorized']
+      ]
+    end
+
+    with_them do
+      it 'returns the value the field declares' do
+        field = Types::BaseField.new(name: 'test', type: type, null: false, if_unauthorized: value)
+
+        expect(unauthorized_field_for(field)).to eq(value)
+      end
+    end
+
+    it 'returns nil when the field declares no value' do
+      field = Types::BaseField.new(name: 'test', type: GraphQL::Types::String, null: true)
+
+      expect(unauthorized_field_for(field)).to be_nil
+    end
+
+    it 'returns nil for a field that does not support a value' do
+      field = GraphQL::Schema::Field.new(name: 'test', type: GraphQL::Types::String, null: true)
+
+      expect(unauthorized_field_for(field)).to be_nil
     end
   end
 

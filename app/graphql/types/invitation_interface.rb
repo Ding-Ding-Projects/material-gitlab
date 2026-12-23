@@ -26,7 +26,7 @@ module Types
       description: 'User that is associated with the member object.'
 
     definition_methods do
-      def resolve_type(object, context)
+      def resolve_type(object, _context)
         case object
         when GroupMember
           Types::GroupInvitationType

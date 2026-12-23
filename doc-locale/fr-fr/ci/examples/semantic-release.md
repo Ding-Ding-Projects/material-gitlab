@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: "Publier des paquets npm dans le registre de paquets GitLab à l'aide de semantic-release"
 ---
 
@@ -96,9 +96,9 @@ Dans le cadre de la publication d'un paquet, semantic-release incrémente le num
 1. Sélectionnez **Paramètres** > **Jetons d'accès**.
 1. Dans votre projet, sélectionnez **Ajouter un jeton**.
 1. Dans le champ **Nom du jeton**, saisissez un nom de jeton.
-   <!-- markdownlint-disable MD044 -->
+   <!-- vale gitlab_docs.Capitalization = NO -->
 1. Sous **Sélectionner les portées**, cochez la case **api**.
-   <!-- markdownlint-enable MD044 -->
+   <!-- vale gitlab_docs.Capitalization = YES -->
 1. Sélectionnez **Créer un jeton d'accès au projet**.
 1. Copiez la valeur du jeton.
 1. Dans la barre latérale gauche, sélectionnez **Paramètres** > **CI/CD**.

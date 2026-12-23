@@ -35,9 +35,5 @@ class GroupPushRule < ApplicationRecord
   def available?(feature_sym, **)
     group.licensed_feature_available?(feature_sym)
   end
-
-  def global?
-    false
-  end
 end
 # rubocop:enable Gitlab/BoundedContexts, Gitlab/NamespacedClass -- Will be decided on after https://gitlab.com/groups/gitlab-org/-/epics/16894 is finalized

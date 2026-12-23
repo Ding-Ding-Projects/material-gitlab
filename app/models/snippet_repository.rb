@@ -1,8 +1,13 @@
 # frozen_string_literal: true
 
 class SnippetRepository < ApplicationRecord
-  include EachBatch
   include Shardable
+  include ::Repositories::HasUuid
+
+  ignore_columns %i[
+    verification_state verification_started_at verification_retry_at verified_at
+    verification_retry_count verification_checksum verification_failure
+  ], remove_with: '19.9', remove_after: '2027-01-21'
 
   DEFAULT_EMPTY_FILE_NAME = 'snippetfile'
   EMPTY_FILE_PATTERN = /^#{DEFAULT_EMPTY_FILE_NAME}(\d+)\.txt$/
@@ -10,6 +15,7 @@ class SnippetRepository < ApplicationRecord
   CommitError = Class.new(StandardError)
   InvalidPathError = Class.new(CommitError)
   InvalidSignatureError = Class.new(CommitError)
+  PreReceiveError = Class.new(CommitError)
 
   belongs_to :snippet, inverse_of: :snippet_repository
 
@@ -44,7 +50,8 @@ class SnippetRepository < ApplicationRecord
     lease_key = "multi_files_action:#{snippet_id}"
 
     lease = Gitlab::ExclusiveLease.new(lease_key, timeout: 120)
-    raise CommitError, 'Snippet is already being updated' unless uuid = lease.try_obtain
+    uuid = lease.try_obtain
+    raise CommitError, 'Snippet is already being updated' unless uuid
 
     options[:actions] = transform_file_entries(files)
 
@@ -88,7 +95,7 @@ class SnippetRepository < ApplicationRecord
   def transform_file_entries(files)
     next_index = get_last_empty_file_index + 1
 
-    files.map do |file_entry|
+    files.filter_map do |file_entry|
       file_entry[:file_path] = file_path_for(file_entry, next_index) { next_index += 1 }
       file_entry[:action] = infer_action(file_entry) unless file_entry[:action]
       file_entry[:action] = file_entry[:action].to_sym
@@ -102,7 +109,7 @@ class SnippetRepository < ApplicationRecord
       end
 
       file_entry
-    end.compact
+    end
   end
 
   def file_path_for(file_entry, next_index)
@@ -143,6 +150,8 @@ class SnippetRepository < ApplicationRecord
       InvalidPathError.new('Invalid file name') # To avoid returning the message with the path included
     elsif invalid_signature_error?(err)
       InvalidSignatureError.new(err.message)
+    elsif err.is_a?(Gitlab::Git::PreReceiveError) && err.message.present?
+      PreReceiveError.new(err.message) # Sanitized; #raw_message may contain unsafe hook output.
     else
       CommitError.new(err.message)
     end

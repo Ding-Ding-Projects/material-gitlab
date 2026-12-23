@@ -27,7 +27,7 @@ describe('dom_utils', () => {
       expect(pageLayout.classList.contains('ai-panel-maximized')).toBe(shouldHaveClass);
     });
 
-    it('does not throw when page layout element does not exist', () => {
+    it('does not throw without a page layout element', () => {
       pageLayout.remove();
       expect(() => {
         toggleAiPanelMaximizedClass(true);

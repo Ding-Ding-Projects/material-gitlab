@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Place GitLab into a read-only state
 description: Place GitLab into a read-only state.
 ---
@@ -23,7 +23,7 @@ The configuration for doing so depends on your desired outcome.
 ## Make the repositories read-only
 
 The first thing you want to accomplish is to ensure that no changes can be
-made to your repositories. There's two ways you can accomplish that:
+made to your repositories. You can accomplish that in two ways:
 
 - Either stop Puma to make the internal API unreachable:
 

@@ -11,7 +11,7 @@ RSpec.describe 'Merge request > User edits MR with multiple reviewers', feature_
 
   it_behaves_like 'multiple reviewers merge request', 'updates', 'Save changes'
 
-  context 'user approval rules', :js do
+  context 'with user approval rules', :js do
     let(:rule_name) { 'some-custom-rule' }
     let!(:mr_rule) { create(:approval_merge_request_rule, merge_request: merge_request, users: [user], name: rule_name, approvals_required: 1) }
 
@@ -20,7 +20,7 @@ RSpec.describe 'Merge request > User edits MR with multiple reviewers', feature_
       wait_for_requests
 
       page.within '.dropdown-menu-assignee' do
-        expect(page).not_to have_content(rule_name)
+        expect(page).to have_no_text(rule_name)
       end
     end
 
@@ -29,7 +29,7 @@ RSpec.describe 'Merge request > User edits MR with multiple reviewers', feature_
       wait_for_requests
 
       page.within '.dropdown-menu-reviewer' do
-        expect(page).to have_content(rule_name)
+        expect(page).to have_text(rule_name)
       end
     end
 
@@ -41,13 +41,13 @@ RSpec.describe 'Merge request > User edits MR with multiple reviewers', feature_
         wait_for_requests
 
         page.within '.dropdown-menu-reviewer' do
-          expect(page).to have_content(rule_name)
+          expect(page).to have_text(rule_name)
         end
       end
     end
   end
 
-  context 'code owner approval rules', :js do
+  context 'with code owner approval rules', :js do
     let(:code_owner_pattern) { '*' }
     let!(:code_owner_rule) { create(:code_owner_rule, name: code_owner_pattern, merge_request: merge_request, users: [user]) }
     let!(:mr_rule) { create(:approval_merge_request_rule, merge_request: merge_request) }
@@ -57,13 +57,13 @@ RSpec.describe 'Merge request > User edits MR with multiple reviewers', feature_
       wait_for_requests
 
       page.within '.dropdown-menu-reviewer' do
-        expect(page).to have_content('Code Owner')
-        expect(page).not_to have_content(code_owner_pattern)
+        expect(page).to have_text('Code Owner')
+        expect(page).to have_no_text(code_owner_pattern)
       end
     end
   end
 
-  context 'suggested reviewers', :js, :saas do
+  context 'with suggested reviewers', :js, :saas do
     let_it_be(:suggested_user) { create(:user) }
 
     before do
@@ -84,10 +84,10 @@ RSpec.describe 'Merge request > User edits MR with multiple reviewers', feature_
       help_page_path = help_page_path('user/project/merge_requests/reviews/_index.md', anchor: 'request-a-review')
 
       page.within '.dropdown-menu-reviewer' do
-        expect(page).to have_content('Suggestion(s)')
+        expect(page).to have_text('Suggestion(s)')
         expect(page).to have_link(title: 'Learn about suggested reviewers', href: %r{#{help_page_path}})
-        expect(page).to have_content(suggested_user.name)
-        expect(page).to have_content(suggested_user.username)
+        expect(page).to have_text(suggested_user.name)
+        expect(page).to have_text(suggested_user.username)
         expect(page).to have_css("[data-user-suggested='true']")
       end
     end
@@ -98,7 +98,7 @@ RSpec.describe 'Merge request > User edits MR with multiple reviewers', feature_
 
       page.within '.dropdown-menu-reviewer' do
         click_on suggested_user.name
-        expect(page).not_to have_content('Suggestion(s)')
+        expect(page).to have_no_text('Suggestion(s)')
       end
     end
   end

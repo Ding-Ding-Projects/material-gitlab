@@ -11,10 +11,8 @@ class Admin::GroupsController < Admin::ApplicationController
 
   # rubocop: disable CodeReuse/ActiveRecord
   def show
-    # Group.with_statistics doesn't behave nicely when including other relations.
-    # Group.find_by_full_path includes the routes relation to avoid a common N+1
-    # (at the expense of this action: there are two queries here to find and retrieve
-    # the Group with statistics).
+    # Group.with_statistics breaks when other relations are included, and
+    # Group.find_by_full_path includes routes to avoid an N+1, so this takes two queries.
     @group = Group.with_statistics.find(group&.id)
     @members = present_members(
       group_members.order("access_level DESC").page(safe_params[:members_page]))

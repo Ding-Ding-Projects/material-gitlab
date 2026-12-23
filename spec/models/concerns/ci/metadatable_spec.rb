@@ -209,7 +209,7 @@ RSpec.describe Ci::Metadatable, feature_category: :continuous_integration do
 
       context 'when job is degenerated' do
         before do
-          processable.degenerate!
+          processable.job_definition_instance.destroy!
           processable.reload
         end
 

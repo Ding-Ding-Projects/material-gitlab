@@ -26,8 +26,10 @@ setLocalSettingsInCache(apolloProvider, {
 
 describe('MilestoneItemComponent', () => {
   let wrapper;
+  let roadmap;
 
   const findMilestoneItemWrapper = () => wrapper.findByTestId('milestone-item-wrapper');
+  const findHoverLine = () => wrapper.findByTestId('milestone-hover-line');
 
   const createComponent = ({ milestone = mockMilestone2 } = {}) => {
     wrapper = shallowMountExtended(MilestoneItemComponent, {
@@ -36,6 +38,7 @@ describe('MilestoneItemComponent', () => {
         timeframeItem: mockTimeframeMonths[16], // timeframe item where milestone begins,
       },
       apolloProvider,
+      attachTo: roadmap?.appendChild(document.createElement('div')),
     });
   };
 
@@ -56,6 +59,108 @@ describe('MilestoneItemComponent', () => {
       createComponent({ milestone: { ...mockMilestone2, endDateUndefined: true } });
 
       expect(findMilestoneItemWrapper().classes('end-date-undefined')).toBe(true);
+    });
+  });
+
+  describe('hover line height', () => {
+    const originalInnerHeight = window.innerHeight;
+    let contentHeight;
+    let lineTop;
+
+    beforeEach(() => {
+      window.innerHeight = 800;
+      contentHeight = 600;
+      lineTop = 550;
+      roadmap = document.createElement('div');
+      roadmap.className = 'js-roadmap-shell';
+      document.body.appendChild(roadmap);
+      jest.spyOn(roadmap, 'getBoundingClientRect').mockReturnValue({ top: 100 });
+
+      createComponent();
+
+      jest.spyOn(wrapper.element, 'getBoundingClientRect').mockReturnValue({ y: 100 });
+      jest.spyOn(findHoverLine().element, 'getBoundingClientRect').mockImplementation(() => ({
+        top: lineTop,
+      }));
+      Object.defineProperty(roadmap, 'scrollHeight', {
+        get: () =>
+          Math.round(
+            Math.max(
+              contentHeight,
+              lineTop -
+                100 +
+                roadmap.scrollTop +
+                Number.parseFloat(findHoverLine().element.style.height || 0),
+            ),
+          ),
+      });
+    });
+
+    afterEach(() => {
+      window.innerHeight = originalInnerHeight;
+      roadmap.remove();
+      roadmap = null;
+    });
+
+    it('ends the line at the bottom of short roadmap content', async () => {
+      await findMilestoneItemWrapper().trigger('mouseenter');
+
+      expect(findHoverLine().element.style.height).toBe('150px');
+    });
+
+    it('keeps the existing viewport limit on long roadmaps', async () => {
+      contentHeight = 2000;
+
+      await findMilestoneItemWrapper().trigger('mouseenter');
+
+      expect(findHoverLine().element.style.height).toBe('684px');
+    });
+
+    it('accounts for the roadmap scroll position', async () => {
+      roadmap.scrollTop = 200;
+      lineTop = 350;
+
+      await findMilestoneItemWrapper().trigger('mouseenter');
+
+      expect(findHoverLine().element.style.height).toBe('150px');
+    });
+
+    describe('when more epics load after the first hover', () => {
+      beforeEach(async () => {
+        await findMilestoneItemWrapper().trigger('mouseenter');
+        await findMilestoneItemWrapper().trigger('mouseleave');
+        contentHeight = 900;
+        await findMilestoneItemWrapper().trigger('mouseenter');
+      });
+
+      it('recalculates', () => {
+        expect(findHoverLine().element.style.height).toBe('450px');
+      });
+    });
+
+    describe('when content shrinks', () => {
+      beforeEach(async () => {
+        await findMilestoneItemWrapper().trigger('mouseenter');
+        await findMilestoneItemWrapper().trigger('mouseleave');
+        contentHeight = 500;
+        await findMilestoneItemWrapper().trigger('mouseenter');
+      });
+
+      it('excludes the previous hover line', () => {
+        expect(findHoverLine().element.style.height).toBe('50px');
+      });
+    });
+
+    describe('when rounding puts its top below the content', () => {
+      beforeEach(async () => {
+        contentHeight = 400;
+        lineTop = 550.4;
+        await findMilestoneItemWrapper().trigger('mouseenter');
+      });
+
+      it('clamps the line height to zero', () => {
+        expect(findHoverLine().element.style.height).toBe('0px');
+      });
     });
   });
 });

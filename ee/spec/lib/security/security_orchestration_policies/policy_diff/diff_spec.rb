@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Security::SecurityOrchestrationPolicies::PolicyDiff::Diff, feature_category: :security_policy_management do
+  using RSpec::Parameterized::TableSyntax
+
   let(:diff) { described_class.new }
 
   describe '#to_h' do
@@ -190,6 +192,85 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyDiff::Diff, featur
       diff.add_policy_field(:field1, 'old', 'new')
 
       expect(diff.needs_rules_refresh?).to be false
+    end
+  end
+
+  describe '#needs_project_sync_besides_bypass_settings?' do
+    where(:field, :approval_policy, :needs_sync) do
+      :enabled           | true  | true
+      :policy_scope      | true  | true
+      :schedules         | false | true
+      :actions           | true  | true
+      :fallback_behavior | true  | true
+      :policy_index      | true  | true
+      :policy_index      | false | false
+      :bypass_settings   | true  | false
+      :description       | true  | false
+    end
+
+    with_them do
+      it 'returns whether the change needs a project sync' do
+        diff.add_policy_field(field, 'old', 'new')
+
+        expect(diff.needs_project_sync_besides_bypass_settings?(approval_policy: approval_policy)).to be(needs_sync)
+      end
+    end
+
+    it 'returns true when a rule is created' do
+      diff.add_created_rule({})
+
+      expect(diff.needs_project_sync_besides_bypass_settings?(approval_policy: true)).to be(true)
+    end
+  end
+
+  describe '#bypass_settings_changed?' do
+    it 'returns true when bypass_settings is changed' do
+      diff.add_policy_field(:bypass_settings, { service_accounts: [{ id: 1 }] }, { service_accounts: [{ id: 2 }] })
+
+      expect(diff.bypass_settings_changed?).to be true
+    end
+
+    it 'returns false when bypass_settings is not changed' do
+      diff.add_policy_field(:name, 'old', 'new')
+
+      expect(diff.bypass_settings_changed?).to be false
+    end
+  end
+
+  describe '#bot_bypass_settings_changed?' do
+    where(:from, :to, :changed) do
+      { service_accounts: [{ id: 1 }] }       | { service_accounts: [{ id: 2 }] }                        | true
+      nil                                     | { access_tokens: [{ id: 1 }] }                           | true
+      { users: [{ id: 1 }] }                  | { users: [{ id: 2 }], groups: [{ id: 1 }] }              | false
+      { 'service_accounts' => [{ 'id' => 1 }] } | { service_accounts: [{ id: 1 }], roles: ['maintainer'] } | false
+    end
+
+    with_them do
+      it 'returns whether the service accounts or access tokens changed' do
+        diff.add_policy_field(:bypass_settings, from, to)
+
+        expect(diff.bot_bypass_settings_changed?).to be(changed)
+      end
+    end
+
+    it 'returns false when bypass_settings is not changed' do
+      diff.add_policy_field(:name, 'old', 'new')
+
+      expect(diff.bot_bypass_settings_changed?).to be false
+    end
+  end
+
+  describe '#policy_index_changed?' do
+    it 'returns true when policy_index is changed' do
+      diff.add_policy_field(:policy_index, 0, 1)
+
+      expect(diff.policy_index_changed?).to be true
+    end
+
+    it 'returns false when policy_index is not changed' do
+      diff.add_policy_field(:field1, 'old', 'new')
+
+      expect(diff.policy_index_changed?).to be false
     end
   end
 

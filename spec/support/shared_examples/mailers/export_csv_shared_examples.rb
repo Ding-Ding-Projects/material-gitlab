@@ -20,7 +20,7 @@ RSpec.shared_examples 'export csv email' do |collection_type|
   end
 
   it "doesn't need to mention truncation by default" do
-    expect(subject).not_to have_content 'truncated'
+    expect(subject).to have_no_content 'truncated'
   end
 
   context 'when truncated' do

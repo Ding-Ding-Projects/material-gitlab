@@ -229,7 +229,7 @@ module Gitlab
           end
 
           def first_url_needs_ending_backtick?(text, link, starting_index, ending_index)
-            text = text[starting_index...ending_index + 1]
+            text = text[starting_index...(ending_index + 1)]
             needs_ending_backtick?(text, link)
           end
 
@@ -263,11 +263,11 @@ module Gitlab
 
           def regex_already_backtick_escaped?(text, regex, starting_index, ending_index)
             text = if starting_index == 0
-                     text[0...ending_index + 1]
+                     text[0...(ending_index + 1)]
                    else
                      # Protect against possible negative starting index
                      start_index = [starting_index - 1, 0].max
-                     text[start_index...ending_index + 1]
+                     text[start_index...(ending_index + 1)]
                    end
 
             return false unless text

@@ -4,7 +4,8 @@ require 'spec_helper'
 
 RSpec.describe Security::SyncPolicyViolationCommentWorker, feature_category: :security_policy_management do
   describe '#perform' do
-    let_it_be_with_reload(:project) { create(:project) }
+    let_it_be_with_reload(:root_group) { create(:group) }
+    let_it_be_with_reload(:project) { create(:project, group: root_group) }
     let_it_be(:merge_request) { create(:merge_request, source_project: project) }
     let(:merge_request_id) { merge_request.id }
     let(:licensed_feature) { true }
@@ -101,6 +102,20 @@ RSpec.describe Security::SyncPolicyViolationCommentWorker, feature_category: :se
       let(:licensed_feature) { false }
 
       it_behaves_like 'does not enqueue the policy bot comment worker'
+
+      context 'when the dependency firewall is enforced' do
+        before do
+          stub_saas_features(dependency_firewall: true)
+          stub_licensed_features(security_orchestration_policies: false, dependency_firewall: true)
+          root_group.namespace_settings.update!(dependency_firewall_enabled: true)
+        end
+
+        it 'enqueues Security::GeneratePolicyViolationCommentWorker' do
+          expect(Security::GeneratePolicyViolationCommentWorker).to receive(:perform_async).with(merge_request.id)
+
+          perform
+        end
+      end
     end
   end
 end

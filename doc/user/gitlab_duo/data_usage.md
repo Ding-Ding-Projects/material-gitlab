@@ -1,7 +1,7 @@
 ---
 stage: AI Platform
 group: AI Core Infra
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: AI-native features and functionality.
 title: GitLab Duo data usage
 ---
@@ -10,7 +10,7 @@ GitLab Duo uses generative AI to help increase your velocity and make you more p
 
 GitLab uses the right large language models (LLMs) for specific tasks.
 These LLMs are [Anthropic Claude](https://claude.com/product/overview),
-[Fireworks AI-hosted Codestral](https://mistral.ai/news/codestral),
+[Fireworks AI-hosted Codestral](https://mistral.ai/news/codestral/),
 [Gemini Enterprise Agent Platform models](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/beginners-guide),
 and [OpenAI models](https://platform.openai.com/docs/models).
 
@@ -77,7 +77,7 @@ GitLab Duo collects aggregated or de-identified first-party usage data through a
 - Prompt and suffix lengths
 - Model used
 - Status code responses
-- API responses times
+- API response times
 - Code Suggestions also collects:
   - Language the suggestion was in (for example, Python)
   - Editor being used (for example, VS Code)
@@ -86,8 +86,8 @@ GitLab Duo collects aggregated or de-identified first-party usage data through a
 
 ## GitLab Model Context Protocol server
 
-The following information applies to [GitLab Model Context Protocol (MCP) server](../model_context_protocol/mcp_server.md) usage in GitLab
-Self-Managed instances.
+The following information applies to [GitLab Model Context Protocol (MCP) server](../model_context_protocol/mcp_server.md) usage in
+GitLab Self-Managed instances.
 
 GitLab does not transmit, store, retain, or process any data when the GitLab MCP server is used. All
 communication occurs directly between the MCP client and the GitLab MCP server in your environment.
@@ -103,7 +103,7 @@ Generative AI may produce unexpected results that may be:
 - Low-quality
 - Incoherent
 - Incomplete
-- Produce failed pipelines
+- Failed pipelines
 - Insecure code
 - Offensive or insensitive
 - Out of date information
@@ -201,10 +201,10 @@ The cached data is never logged to any persistent storage.
 For both Agent Platform features that use the prompt registry and Code Suggestions,
 token caching is automatically turned on for supported models.
 
-### Turn off prompt caching
+### Turn prompt caching on or off
 
+You can turn prompt caching on or off for a top-level group or an instance.
 By default, prompt caching is turned on.
-You can turn prompt caching off for a top-level group or an instance.
 
 {{< tabs >}}
 
@@ -217,7 +217,8 @@ Prerequisites:
 1. In the top bar, select **Search or go to** and find your group.
 1. In the left sidebar, select **Settings** > **GitLab Duo**.
 1. Select **Change configuration**.
-1. In the **Data and privacy** section, under **Prompt cache**, clear the **Turn on prompt caching** checkbox.
+1. In the **Data and privacy** section, under **Prompt cache**,
+   select or clear the **Turn on prompt caching** checkbox.
 1. Select **Save changes**.
 
 {{< /tab >}}
@@ -231,7 +232,8 @@ Prerequisites:
 1. In the upper-right corner, select **Admin**.
 1. In the left sidebar, select **GitLab Duo**.
 1. Select **Change configuration**.
-1. In the **Data and privacy** section, under **Prompt cache**, clear the **Turn on prompt caching** checkbox.
+1. In the **Data and privacy** section, under **Prompt cache**,
+   select or clear the **Turn on prompt caching** checkbox.
 1. Select **Save changes**.
 
 {{< /tab >}}

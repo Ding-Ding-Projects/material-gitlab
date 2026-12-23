@@ -12,7 +12,7 @@ RSpec.describe EnvironmentEntity, feature_category: :environment_management do
   end
 
   describe '#as_json' do
-    subject { entity.as_json }
+    subject(:json) { entity.as_json }
 
     context 'with alert' do
       let_it_be(:alert) { create(:alert_management_alert, :triggered, :prometheus, project: project, environment: environment) }
@@ -24,14 +24,14 @@ RSpec.describe EnvironmentEntity, feature_category: :environment_management do
       it 'exposes active alert flag' do
         project.add_maintainer(user)
 
-        expect(subject[:has_opened_alert]).to eq(true)
+        expect(json[:has_opened_alert]).to be(true)
       end
 
       context 'when user does not have permission to read alert' do
         it 'does not expose active alert flag' do
           project.add_reporter(user)
 
-          expect(subject[:has_opened_alert]).to be_nil
+          expect(json[:has_opened_alert]).to be_nil
         end
       end
 
@@ -43,23 +43,25 @@ RSpec.describe EnvironmentEntity, feature_category: :environment_management do
         it 'does not expose active alert flag' do
           project.add_maintainer(user)
 
-          expect(subject[:has_opened_alert]).to be_nil
+          expect(json[:has_opened_alert]).to be_nil
         end
       end
     end
 
     context 'when environment has a review app' do
       let_it_be(:group) { create(:group) }
-      let_it_be(:project) { create(:project, :repository, group: group) }
+      let_it_be(:project) do
+        create(:project, :repository, group: group).tap do |repo_project|
+          repo_project.repository.add_branch(user, 'development', repo_project.commit.id)
+        end
+      end
 
-      let(:environment) { create(:environment, :with_review_app, ref: 'development', project: project) }
-
-      before do
-        project.repository.add_branch(user, 'development', project.commit.id)
+      let_it_be_with_refind(:environment) do
+        create(:environment, :with_review_app, ref: 'development', project: project)
       end
 
       describe '#can_stop' do
-        subject { entity.as_json[:can_stop] }
+        subject(:can_stop) { entity.as_json[:can_stop] }
 
         it_behaves_like 'protected environments access'
       end
@@ -69,7 +71,7 @@ RSpec.describe EnvironmentEntity, feature_category: :environment_management do
           allow(environment).to receive(:has_terminals?).and_return(true)
         end
 
-        subject { entity.as_json.include?(:terminal_path) }
+        subject(:terminal_path_included) { entity.as_json.include?(:terminal_path) }
 
         it_behaves_like 'protected environments access', developer_access: false
       end
@@ -98,7 +100,7 @@ RSpec.describe EnvironmentEntity, feature_category: :environment_management do
       end
 
       it 'exposes required_approval_count' do
-        expect(subject[:required_approval_count]).to eq(2)
+        expect(json[:required_approval_count]).to eq(2)
       end
     end
   end

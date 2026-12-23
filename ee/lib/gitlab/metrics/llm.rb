@@ -12,7 +12,8 @@ module Gitlab
           'Gitlab::Llm::AiGateway::Client' => :ai_gateway,
           'Gitlab::Llm::VertexAi::Client' => :vertex_ai,
           'Gitlab::Llm::Anthropic::Client' => :anthropic,
-          'Gitlab::Llm::ResolveVulnerability::Client' => :anthropic
+          'Gitlab::Llm::ResolveVulnerability::Client' => :anthropic,
+          'Gitlab::Llm::Embeddings::Client' => :embeddings
         }.freeze
 
         def initialize_slis!

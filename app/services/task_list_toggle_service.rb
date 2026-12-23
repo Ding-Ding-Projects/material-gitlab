@@ -43,7 +43,7 @@ class TaskListToggleService
     line  = lines[sourcepos[:start][:line]]
 
     # The source in the DB could be using either \n or \r\n line endings
-    return unless line.chomp == line_source
+    return unless line && line.chomp == line_source
 
     # Attempt precise sourcepos replacement, falling back to imprecise on failure
     # (replace first task item-looking thing on the line).
@@ -72,12 +72,12 @@ class TaskListToggleService
     # Sourcepos is byte-based, so we must juggle bytes and Unicode "characters" (in the Ruby sense)
     # with care. Take the bytes up until (but not including any of) the start column, and then count
     # the characters in it for subsequent string operations.
-    chars_before = line.byteslice(0...sourcepos[:start][:column] - 1).length
+    chars_before = line.byteslice(0...(sourcepos[:start][:column] - 1)).length
 
     line_before = line[0...chars_before]
     # We explicitly want to take three *characters* for line_item.
-    line_item   = line[chars_before...chars_before + 3]
-    line_after  = line[chars_before + 3..]
+    line_item   = line[chars_before...(chars_before + 3)]
+    line_after  = line[(chars_before + 3)..]
 
     return unless line_item
 

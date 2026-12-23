@@ -1,14 +1,14 @@
 <script>
 import { GlIcon, GlLink, GlTooltipDirective } from '@gitlab/ui';
+import { getIdFromGraphQLId } from '~/graphql_shared/utils';
+import { projectCommitsPath } from '~/lib/utils/path_helpers/repository';
+import { encodeUrlHash } from '~/lib/utils/url_utility';
 import { __ } from '~/locale';
 import Tracking from '~/tracking';
-import { getIdFromGraphQLId } from '~/graphql_shared/utils';
-import TooltipOnTruncate from '~/vue_shared/components/tooltip_on_truncate/tooltip_on_truncate.vue';
 import TooltipOnTruncateDirective from '~/vue_shared/directives/tooltip_on_truncate';
 import UserAvatarLink from '~/vue_shared/components/user_avatar/user_avatar_link.vue';
 import { ICONS, PIPELINE_ID_KEY, PIPELINE_IID_KEY, TRACKING_CATEGORIES } from '~/ci/constants';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
-import CommitPopover from '~/vue_shared/components/source_viewer/components/commit_popover.vue';
+import CommitPopover from '~/vue_shared/components/commit_popover.vue';
 import PipelineLabels from './pipeline_labels.vue';
 
 export default {
@@ -18,14 +18,13 @@ export default {
     GlIcon,
     GlLink,
     PipelineLabels,
-    TooltipOnTruncate,
     UserAvatarLink,
   },
   directives: {
     GlTooltip: GlTooltipDirective,
     TooltipOnTruncate: TooltipOnTruncateDirective,
   },
-  mixins: [Tracking.mixin(), glFeatureFlagMixin()],
+  mixins: [Tracking.mixin()],
   props: {
     pipeline: {
       type: Object,
@@ -42,63 +41,50 @@ export default {
   },
   computed: {
     mergeRequestRef() {
-      return this.pipeline?.merge_request || this.pipeline?.mergeRequest;
-    },
-    commitRef() {
-      return this.pipeline?.ref;
+      return this.pipeline?.mergeRequest;
     },
     commitTag() {
-      return this.commitRef?.tag || this.pipeline?.type === 'tag';
+      return this.pipeline?.type === 'tag';
     },
     commitUrl() {
-      return this.pipeline?.commit?.commit_path || this.pipeline?.commit?.webPath;
+      return this.pipeline?.commit?.webPath || this.pipeline?.commitPath;
     },
     commitShortSha() {
-      return this.pipeline?.commit?.short_id || this.pipeline?.commit?.shortId;
+      return this.pipeline?.commit?.shortId;
     },
     popoverTargetId() {
       return `pipeline-commit-popover-${this.commitShortSha}`;
     },
     refUrl() {
-      return this.commitRef?.ref_url || this.commitRef?.path || `commits/${this.pipeline?.ref}`;
-    },
-    tooltipTitle() {
-      return this.mergeRequestRef?.title || this.commitRef?.name || this.pipeline?.ref;
+      const ref = this.pipeline?.ref;
+      const projectPath = this.pipeline?.project?.fullPath;
+
+      if (ref && projectPath) {
+        return encodeUrlHash(projectCommitsPath(projectPath, ref));
+      }
+
+      return `commits/${ref}`;
     },
     commitAuthor() {
-      let commitAuthorInformation;
-      const pipelineCommit = this.pipeline?.commit;
-      const pipelineCommitAuthor = pipelineCommit?.author;
+      const pipelineCommitAuthor = this.pipeline?.commit?.author;
 
-      if (!pipelineCommit) {
+      // The author is a GitLab user
+      if (pipelineCommitAuthor) {
+        return pipelineCommitAuthor.avatarUrl ? pipelineCommitAuthor : null;
+      }
+
+      // The author is not a GitLab user, or `commit` is not readable: use the commit's author fields
+      const name = this.pipeline?.commitAuthorName;
+
+      if (!name) {
         return null;
       }
 
-      // 1. person who is an author of a commit might be a GitLab user
-      if (pipelineCommitAuthor) {
-        // 2. if person who is an author of a commit is a GitLab user
-        // they can have a GitLab avatar
-
-        if (pipelineCommitAuthor?.avatar_url || pipelineCommitAuthor?.avatarUrl) {
-          commitAuthorInformation = pipelineCommitAuthor;
-
-          // 3. If GitLab user does not have avatar, they might have a Gravatar
-        } else if (pipelineCommit?.author_gravatar_url || pipelineCommitAuthor?.avatarUrl) {
-          commitAuthorInformation = {
-            ...pipelineCommitAuthor,
-            avatar_url: pipelineCommit?.author_gravatar_url || pipelineCommitAuthor?.avatarUrl,
-          };
-        }
-        // 4. If committer is not a GitLab User, they can have a Gravatar
-      } else {
-        commitAuthorInformation = {
-          avatar_url: pipelineCommit?.author_gravatar_url || pipelineCommitAuthor?.avatarUrl,
-          path: `mailto:${pipelineCommit?.author_email || pipelineCommitAuthor?.publicEmail}`,
-          username: pipelineCommit?.author_name || pipelineCommitAuthor?.name,
-        };
-      }
-
-      return commitAuthorInformation;
+      return {
+        avatarUrl: this.pipeline?.commitAuthorGravatar,
+        username: name,
+        name,
+      };
     },
     commitIcon() {
       let name = '';
@@ -130,18 +116,20 @@ export default {
       return this.pipeline?.name || '';
     },
     pipelineSecondaryLink() {
-      const pipelineSchedule = this.pipeline?.pipelineSchedule || this.pipeline?.pipeline_schedule;
+      const pipelineSchedule = this.pipeline?.pipelineSchedule;
 
       if (pipelineSchedule) {
         return {
           text: pipelineSchedule.description,
-          href: pipelineSchedule.editPath || pipelineSchedule.path,
+          href: pipelineSchedule.editPath,
         };
       }
 
-      if (this.pipeline?.commit) {
+      const commitTitle = this.pipeline?.commit?.title || this.pipeline?.commitTitle;
+
+      if (commitTitle) {
         return {
-          text: this.pipeline?.commit?.title,
+          text: commitTitle,
           href: this.commitUrl,
           trackingAction: 'click_commit_title',
         };
@@ -191,33 +179,31 @@ export default {
       </div>
 
       <!--Commit row-->
-      <div class="gl-inline-flex gl-rounded-base gl-bg-strong gl-px-2">
-        <tooltip-on-truncate :title="tooltipTitle" truncate-target="child" placement="top">
-          <gl-icon
-            v-gl-tooltip
-            :name="commitIcon"
-            :title="commitIconTooltipTitle"
-            :size="12"
-            data-testid="commit-icon-type"
-            variant="subtle"
-          />
-          <gl-link
-            v-if="mergeRequestRef"
-            :href="mergeRequestRef.path || mergeRequestRef.webPath"
-            class="gl-font-monospace gl-text-sm gl-text-subtle hover:gl-text-subtle"
-            data-testid="merge-request-ref"
-            @click="trackClick('click_mr_ref')"
-            >{{ mergeRequestRef.iid }}</gl-link
-          >
-          <gl-link
-            v-else
-            :href="refUrl"
-            class="gl-font-monospace gl-text-sm gl-text-subtle hover:gl-text-subtle"
-            data-testid="commit-ref-name"
-            @click="trackClick('click_commit_name')"
-            >{{ commitRef.name || pipeline.ref }}</gl-link
-          >
-        </tooltip-on-truncate>
+      <div class="gl-inline-block gl-rounded-base gl-bg-strong gl-px-2">
+        <gl-icon
+          v-gl-tooltip
+          :name="commitIcon"
+          :title="commitIconTooltipTitle"
+          :size="12"
+          data-testid="commit-icon-type"
+          variant="subtle"
+        />
+        <gl-link
+          v-if="mergeRequestRef"
+          :href="mergeRequestRef.webPath"
+          class="gl-font-monospace gl-text-sm gl-text-subtle hover:gl-text-subtle"
+          data-testid="merge-request-ref"
+          @click="trackClick('click_mr_ref')"
+          >{{ mergeRequestRef.iid }}</gl-link
+        >
+        <gl-link
+          v-else
+          :href="refUrl"
+          class="gl-font-monospace gl-text-sm gl-text-subtle hover:gl-text-subtle"
+          data-testid="commit-ref-name"
+          @click="trackClick('click_commit_name')"
+          >{{ pipeline.ref }}</gl-link
+        >
       </div>
 
       <div class="gl-inline-block gl-rounded-base gl-bg-strong gl-px-2 gl-text-sm">
@@ -248,8 +234,8 @@ export default {
 
       <user-avatar-link
         v-if="commitAuthor"
-        :link-href="commitAuthor.path || commitAuthor.webPath"
-        :img-src="commitAuthor.avatar_url || commitAuthor.avatarUrl"
+        :link-href="commitAuthor.webPath"
+        :img-src="commitAuthor.avatarUrl"
         :img-size="16"
         :img-alt="commitAuthor.name"
         :tooltip-text="commitAuthor.name"

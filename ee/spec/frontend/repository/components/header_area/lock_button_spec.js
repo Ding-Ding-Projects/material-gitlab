@@ -8,9 +8,12 @@ import waitForPromises from 'helpers/wait_for_promises';
 import projectInfoQuery from 'ee_else_ce/repository/queries/project_info.query.graphql';
 import lockPathMutation from '~/repository/mutations/lock_path.mutation.graphql';
 import UsersCache from '~/lib/utils/users_cache';
+import { localeDateFormat } from '~/lib/utils/datetime/locale_dateformat';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
 import { projectMock, lockPathMutationMock } from 'ee_jest/repository/mock_data';
 import LockButton from 'ee_component/repository/components/header_area/lock_button.vue';
+import eventHub from '~/repository/event_hub';
+import { LOCK_UPDATED_EVENT } from '~/repository/constants';
 import { createAlert } from '~/alert';
 
 Vue.use(VueApollo);
@@ -42,7 +45,6 @@ describe('LockButton component', () => {
 
   const createComponent = ({
     props = {},
-    provided = {},
     mutationResolver = lockPathMutationResolver,
     slots = {},
   } = {}) => {
@@ -53,12 +55,6 @@ describe('LockButton component', () => {
 
     wrapper = mountExtended(LockButton, {
       apolloProvider: fakeApollo,
-      provide: {
-        glFeatures: {
-          repositoryLockInformation: true,
-        },
-        ...provided,
-      },
       propsData: {
         isLocked: false,
         projectPath: 'some/project',
@@ -95,23 +91,12 @@ describe('LockButton component', () => {
       job_title: 'Senior Product Designer - Source Code',
       organization: 'GitLab',
       location: 'Sydney, Australia',
-      local_time: '2:23 PM',
+      local_time_iso8601: '2026-11-28T15:30:00',
     });
   });
 
   afterEach(() => {
     fakeApollo = null;
-  });
-
-  describe('when repositoryLockInformation feature flag is off', () => {
-    it('renders nothing', () => {
-      createComponent({
-        props: { isLocked: true, lockUser: mockLockUser, canCreateLock: true },
-        provided: { glFeatures: { repositoryLockInformation: false } },
-      });
-
-      expect(wrapper.find('*').exists()).toBe(false);
-    });
   });
 
   describe('when the file is not locked', () => {
@@ -130,19 +115,23 @@ describe('LockButton component', () => {
         createComponent({ props: { canCreateLock: true } });
       });
 
-      it('renders a Lock button with lock icon and no disclosure', () => {
+      it('renders a Lock button without an icon and no disclosure', () => {
         expect(findLockButton().text()).toBe('Lock');
-        expect(findLockButton().props('icon')).toBe('lock');
+        expect(findLockButton().props('icon')).toBe('');
         expect(findDisclosure().exists()).toBe(false);
       });
 
-      it('opens the confirm modal when clicked', async () => {
-        await findLockButton().trigger('click');
+      describe('when clicked', () => {
+        beforeEach(async () => {
+          await findLockButton().trigger('click');
+        });
 
-        expect(findModal().props('visible')).toBe(true);
-        expect(findModal().props('title')).toBe('Lock file?');
-        expect(findModal().text()).toBe('Are you sure you want to lock file.js?');
-        expect(findModal().props('actionPrimary')).toMatchObject({ text: 'Lock' });
+        it('opens the confirm modal', () => {
+          expect(findModal().props('visible')).toBe(true);
+          expect(findModal().props('title')).toBe('Lock file?');
+          expect(findModal().text()).toBe('Are you sure you want to lock the "file.js" file?');
+          expect(findModal().props('actionPrimary')).toMatchObject({ text: 'Lock' });
+        });
       });
 
       it('executes the lock mutation, refetches project info, and shows a toast', async () => {
@@ -155,14 +144,83 @@ describe('LockButton component', () => {
           projectPath: 'some/project',
           lock: true,
         });
-        expect(projectInfoResolver).toHaveBeenCalledWith({ projectPath: 'some/project' });
+        expect(projectInfoResolver).toHaveBeenCalledWith({
+          projectPath: 'some/project',
+          path: 'some/file.js',
+        });
         expect(mockToastShow).toHaveBeenCalledWith('The file is locked.');
       });
 
-      it('does not execute the mutation when not confirmed', async () => {
-        await findLockButton().trigger('click');
+      it('clears the cached path locks of other paths', async () => {
+        const otherPathVariables = { projectPath: 'some/project', path: 'some/other.js' };
+        fakeApollo.defaultClient.cache.writeQuery({
+          query: projectInfoQuery,
+          variables: otherPathVariables,
+          data: { project: projectMock },
+        });
 
-        expect(lockPathMutationResolver).not.toHaveBeenCalled();
+        await findLockButton().trigger('click');
+        clickSubmit();
+        await waitForPromises();
+
+        expect(
+          fakeApollo.defaultClient.cache.readQuery({
+            query: projectInfoQuery,
+            variables: otherPathVariables,
+          }),
+        ).toBeNull();
+      });
+
+      it('emits a lock updated event on the repository event hub after locking', async () => {
+        const eventHubSpy = jest.spyOn(eventHub, '$emit');
+
+        await findLockButton().trigger('click');
+        clickSubmit();
+        await waitForPromises();
+
+        expect(eventHubSpy).toHaveBeenCalledWith(LOCK_UPDATED_EVENT, {
+          path: 'some/file.js',
+          isLocked: true,
+        });
+      });
+
+      describe('when not confirmed', () => {
+        beforeEach(async () => {
+          await findLockButton().trigger('click');
+        });
+
+        it('does not execute the mutation', () => {
+          expect(lockPathMutationResolver).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('when the isLocked prop changes', () => {
+        beforeEach(async () => {
+          await wrapper.setProps({ isLocked: true });
+        });
+
+        it('syncs the lock state', () => {
+          expect(findLockButton().exists()).toBe(false);
+          expect(findDisclosure().exists()).toBe(true);
+        });
+      });
+
+      describe('when the mutation fails', () => {
+        beforeEach(() => {
+          createComponent({
+            props: { canCreateLock: true },
+            mutationResolver: jest.fn().mockRejectedValue(new Error('GraphQL error')),
+          });
+        });
+
+        it('keeps the unlocked state', async () => {
+          await findLockButton().trigger('click');
+          clickSubmit();
+          await waitForPromises();
+
+          expect(findLockButton().exists()).toBe(true);
+          expect(findDisclosure().exists()).toBe(false);
+        });
       });
     });
   });
@@ -194,8 +252,15 @@ describe('LockButton component', () => {
 
     describe('when the disclosure is opened', () => {
       beforeEach(async () => {
+        window.gon.time_display_format = 1;
+        localeDateFormat.reset();
         openDisclosure();
         await waitForPromises();
+      });
+
+      afterEach(() => {
+        delete window.gon.time_display_format;
+        localeDateFormat.reset();
       });
 
       it('fetches and renders additional user details', () => {
@@ -203,7 +268,20 @@ describe('LockButton component', () => {
         expect(findLockUserCard().text()).toContain('Senior Product Designer - Source Code');
         expect(findLockUserCard().text()).toContain('GitLab');
         expect(findLockUserCard().text()).toContain('Sydney, Australia');
-        expect(findLockUserCard().text()).toContain('2:23 PM');
+        expect(findLockUserCard().text()).toContain('3:30 PM');
+      });
+    });
+
+    describe('when the API only returns local_time', () => {
+      beforeEach(async () => {
+        UsersCache.retrieveById.mockResolvedValue({ local_time: '3:30 PM' });
+
+        openDisclosure();
+        await waitForPromises();
+      });
+
+      it('shows the local time', () => {
+        expect(findLockUserCard().text()).toContain('3:30 PM');
       });
     });
 
@@ -213,7 +291,7 @@ describe('LockButton component', () => {
           job_title: 'Senior Product Designer - Source Code',
           organization: null,
           location: '',
-          local_time: undefined,
+          local_time_iso8601: undefined,
         });
         openDisclosure();
         await waitForPromises();
@@ -252,7 +330,7 @@ describe('LockButton component', () => {
 
         expect(findModal().props('visible')).toBe(true);
         expect(findModal().props('title')).toBe('Unlock file?');
-        expect(findModal().text()).toBe('Are you sure you want to unlock file.js?');
+        expect(findModal().text()).toBe('Are you sure you want to unlock the "file.js" file?');
       });
 
       it('executes the unlock mutation, refetches project info, and shows a toast', async () => {
@@ -265,7 +343,10 @@ describe('LockButton component', () => {
           projectPath: 'some/project',
           lock: false,
         });
-        expect(projectInfoResolver).toHaveBeenCalledWith({ projectPath: 'some/project' });
+        expect(projectInfoResolver).toHaveBeenCalledWith({
+          projectPath: 'some/project',
+          path: 'some/file.js',
+        });
         expect(mockToastShow).toHaveBeenCalledWith('The file is unlocked.');
       });
     });
@@ -384,7 +465,7 @@ describe('LockButton component', () => {
       await findLockButton().trigger('click');
 
       expect(findModal().props('title')).toBe('Lock directory?');
-      expect(findModal().text()).toBe('Are you sure you want to lock directory?');
+      expect(findModal().text()).toBe('Are you sure you want to lock the "directory" directory?');
 
       clickSubmit();
       await waitForPromises();

@@ -6,7 +6,7 @@ module Mutations
       class Test < BaseMutation # rubocop:disable GraphQL/GraphqlName -- Base class needs no name.
         include Mutations::ResolvesGroup
 
-        authorize :create_virtual_registry
+        authorize :update_virtual_registry
 
         argument :group_path, ::GraphQL::Types::ID,
           required: false,
@@ -33,10 +33,23 @@ module Mutations
           description: 'Whether the upstream connectivity test was successful.'
 
         def ready?(id: nil, group_path: nil, url: nil, **args)
-          unless id || (group_path && url)
+          group_path_and_url = group_path && url
+          unless id || group_path_and_url
             raise Gitlab::Graphql::Errors::ArgumentError,
               'Either id or groupPath and url are required'
           end
+
+          super
+        end
+
+        # `find_upstream` resolves the upstream from `id` and ignores
+        # `group_path` when both arguments are given. Granular token boundaries
+        # are ORed, so drop `group_path` here to keep the boundary directives
+        # (see the `boundaries:` declaration in subclasses) aligned with that
+        # resolution order. Otherwise a token scoped to the `group_path` group
+        # could act on an upstream that belongs to a different group.
+        def authorized?(**args)
+          args = args.except(:group_path) if args[:id]
 
           super
         end
@@ -79,11 +92,11 @@ module Mutations
         end
 
         def available?(_)
-          raise NotImplementedError, "#{self} does not implement #{__method__}"
+          raise ::Gitlab::AbstractMethodError, "#{self} does not implement #{__method__}"
         end
 
         def upstream_class
-          raise NotImplementedError, "#{self} does not implement #{__method__}"
+          raise ::Gitlab::AbstractMethodError, "#{self} does not implement #{__method__}"
         end
 
         def find_object(group_path: nil, id: nil)

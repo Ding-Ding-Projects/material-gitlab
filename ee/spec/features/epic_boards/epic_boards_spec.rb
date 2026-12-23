@@ -4,6 +4,7 @@ require 'spec_helper'
 
 RSpec.describe 'epic boards', :sidekiq_inline, :js, :saas, feature_category: :planning_views do
   include MobileHelpers
+  include FilteredSearchHelpers
 
   let_it_be(:user) { create(:user) }
   let_it_be(:group) { create(:group_with_plan, :public, plan: :premium_plan) }
@@ -26,70 +27,49 @@ RSpec.describe 'epic boards', :sidekiq_inline, :js, :saas, feature_category: :pl
   let(:edit_board) { find_by_testid('boards-config-button') }
   let(:view_scope) { find_by_testid('boards-config-button') }
 
-  context 'display epics in board' do
+  context 'when displaying epics in board' do
+    before_all do
+      group.add_maintainer(user)
+    end
+
     before do
       stub_licensed_features(epics: true)
-      group.add_maintainer(user)
       sign_in(user)
     end
 
-    context 'with agentic chat enabled',
-      quarantine: 'https://gitlab.com/gitlab-org/quality/analytics/ci-health-incidents/-/work_items/859' do
-      include_context 'with duo features enabled and agentic chat available for group on SaaS'
-
-      before do
-        stub_licensed_features(epics: true, agentic_chat: true)
-      end
-
-      it_behaves_like 'user can use agentic chat' do
-        subject { group_epic_boards_path(group) }
-
-        let(:container) { group }
-        let(:entity) { epic1 }
-      end
-
-      it_behaves_like 'user can navigate AI panel using navigation rail' do
-        subject { group_epic_boards_path(group) }
-      end
-    end
-
-    context 'default' do
+    context 'with default settings' do
       before do
         visit_epic_boards_page
       end
 
-      it 'displays default lists and a label list' do
+      it 'displays default lists, two epics in Open list and one epic in Label list', :aggregate_failures do
         lists = %w[Open Label1 Closed]
 
-        expect(page).to have_selector('.board-header', count: 3)
+        expect(page).to have_css('.board-header', count: 3)
 
         page.all('.board-header').each_with_index do |list, i|
-          expect(list.find('.board-title')).to have_content(lists[i])
+          expect(list.find('.board-title')).to have_text(lists[i])
         end
-      end
 
-      it 'displays two epics in Open list' do
-        expect(list_header(backlog_list)).to have_content('2')
+        expect(list_header(backlog_list)).to have_text('2')
 
         page.within("[data-board-type='backlog']") do
-          expect(page).to have_selector('.board-card', count: 2)
+          expect(page).to have_css('.board-card', count: 2)
           page.within(first('.board-card')) do
-            expect(page).to have_content('Epic3')
+            expect(page).to have_text('Epic3')
           end
 
           page.within('.board-card:nth-child(2)') do
-            expect(page).to have_content('Epic2')
+            expect(page).to have_text('Epic2')
           end
         end
-      end
 
-      it 'displays one epic in Label list' do
-        expect(list_header(label_list)).to have_content('1')
+        expect(list_header(label_list)).to have_text('1')
 
         page.within("[data-board-type='label']") do
-          expect(page).to have_selector('.board-card', count: 1)
+          expect(page).to have_css('.board-card', count: 1)
           page.within(first('.board-card')) do
-            expect(page).to have_content('Epic1')
+            expect(page).to have_text('Epic1')
           end
         end
       end
@@ -106,77 +86,67 @@ RSpec.describe 'epic boards', :sidekiq_inline, :js, :saas, feature_category: :pl
 
         click_button 'Add to board'
 
-        expect(page).to have_selector('.board', text: label2.title)
-        expect(find('[data-testid="board-list"]:nth-child(3) .board-card')).to have_content(epic3.title)
+        expect(page).to have_css('.board', text: label2.title)
+        expect(find('[data-testid="board-list"]:nth-child(3) .board-card')).to have_text(epic3.title)
       end
 
       it 'moves to the bottom of another list' do
-        expect(find_board_list(1)).to have_content(epic3.title)
+        expect(find_board_list(1)).to have_text(epic3.title)
 
         drag(list_from_index: 0, list_to_index: 1, to_index: 1)
 
-        expect(find_board_list(1)).not_to have_content(epic3.title)
+        expect(find_board_list(1)).to have_no_text(epic3.title)
         page.within(find_board_list(2)) do
           expect(page).to have_css('.board-card:nth-child(2)', text: epic3.title)
         end
       end
-
-      it 'moves to the top of another list' do
-        expect(find_board_list(1)).to have_content(epic3.title)
-
-        drag(list_from_index: 0, list_to_index: 1, to_index: 0)
-
-        expect(find_board_list(1)).not_to have_content(epic3.title)
-
-        page.within(find_board_list(2)) do
-          expect(page).to have_css('.board-card:first-child', text: epic3.title)
-        end
-      end
     end
 
-    context 'Moving epics' do
+    context 'when moving epics' do
       before do
         visit_epic_boards_page
       end
 
       it 'moving updates epics count and weight of both lists', :aggregate_failures do
-        expect(find_board_list(1)).to have_content(epic3.title)
+        expect(find_board_list(1)).to have_text(epic3.title)
 
         page.within(find_board_list(1)) do
           within_testid('board-list-header') do
-            expect(find_by_testid('item-count')).to have_content('2')
-            expect(find_by_testid('weight')).to have_content(issue_with_weight.weight)
+            expect(find_by_testid('item-count')).to have_text('2')
+            expect(find_by_testid('weight')).to have_text(issue_with_weight.weight)
           end
         end
 
         page.within(find_board_list(2)) do
           within_testid('board-list-header') do
-            expect(find_by_testid('item-count')).to have_content('1')
-            expect(find_by_testid('weight')).to have_content('0')
+            expect(find_by_testid('item-count')).to have_text('1')
+            expect(find_by_testid('weight')).to have_text('0')
           end
         end
 
         drag(list_from_index: 0, list_to_index: 1, to_index: 0)
 
-        expect(find_board_list(1)).not_to have_content(epic3.title)
+        expect(find_board_list(1)).to have_no_text(epic3.title)
 
         page.within(find_board_list(2)) do
+          expect(page).to have_css('.board-card:first-child', text: epic3.title)
+
           within_testid('board-list-header') do
-            expect(find_by_testid('item-count')).to have_content('2')
-            expect(find_by_testid('weight')).to have_content(issue_with_weight.weight)
+            expect(find_by_testid('item-count')).to have_text('2')
+            expect(find_by_testid('weight')).to have_text(issue_with_weight.weight)
           end
         end
 
         page.within(find_board_list(1)) do
           within_testid('board-list-header') do
-            expect(find_by_testid('item-count')).to have_content('1')
-            expect(find_by_testid('weight')).to have_content('0')
+            expect(find_by_testid('item-count')).to have_text('1')
+            expect(find_by_testid('weight')).to have_text('0')
           end
         end
       end
     end
 
-    context 'ordering in list using move to position' do
+    context 'when ordering in list using move to position' do
       let_it_be(:epic4) { create(:epic, group: group, title: 'Epic4') }
       let(:move_to_position) { find_by_testid('board-move-to-position') }
 
@@ -213,7 +183,7 @@ RSpec.describe 'epic boards', :sidekiq_inline, :js, :saas, feature_category: :pl
       end
     end
 
-    context 'lists' do
+    context 'with lists' do
       let_it_be(:label_list2) { create(:epic_list, epic_board: epic_board, label: label2, position: 1) }
 
       before do
@@ -221,22 +191,20 @@ RSpec.describe 'epic boards', :sidekiq_inline, :js, :saas, feature_category: :pl
       end
 
       it 'changes position of list' do
-        expect(find_board_list(2)).to have_content(label.title)
-        expect(find_board_list(3)).to have_content(label2.title)
+        expect(find_board_list(2)).to have_text(label.title)
+        expect(find_board_list(3)).to have_text(label2.title)
 
         headers = all('.board-header')
-        from_item = headers.at(2)
-        to_item = headers.at(1)
-        from_item.drag_to(to_item)
+        drag_list_onto(headers.at(2), headers.at(1))
 
-        expect(find_board_list(2)).to have_content(label2.title)
-        expect(find_board_list(3)).to have_content(label.title)
+        expect(find_board_list(2)).to have_text(label2.title)
+        expect(find_board_list(3)).to have_text(label.title)
 
         # Make sure list positions are preserved after a reload
         visit_epic_boards_page
 
-        expect(find_board_list(2)).to have_content(label2.title)
-        expect(find_board_list(3)).to have_content(label.title)
+        expect(find_board_list(2)).to have_text(label2.title)
+        expect(find_board_list(3)).to have_text(label.title)
       end
 
       it 'dragging does not duplicate list' do
@@ -271,68 +239,70 @@ RSpec.describe 'epic boards', :sidekiq_inline, :js, :saas, feature_category: :pl
           click_button('Remove list')
         end
 
-        expect(page).not_to have_selector(selector, text: label.title)
+        expect(page).to have_no_selector(selector, text: label.title)
       end
     end
   end
 
   context 'when user can admin epic boards' do
+    before_all do
+      group.add_maintainer(user)
+    end
+
     before do
       stub_licensed_features(epics: true)
-      group.add_maintainer(user)
       sign_in(user)
       visit_epic_boards_page
     end
 
-    it "shows 'Create list' button" do
-      expect(page).to have_selector('[data-testid="boards-create-list"]')
-    end
+    it 'shows Create list button and creates board filtering by one label', :aggregate_failures do
+      expect(page).to have_css('[data-testid="boards-create-list"]')
 
-    it 'creates board filtering by one label' do
       create_board_label(label.title)
 
-      expect(page).to have_selector('.board-card', count: 1)
+      expect(page).to have_css('.board-card', count: 1)
     end
 
     it 'adds label to board scope and filters epics' do
-      expect(page).to have_content(epic_board.name)
+      expect(page).to have_text(epic_board.name)
 
       label_title = label.title
 
       update_board_label(label_title)
 
       aggregate_failures do
-        expect(page).to have_selector('.board-card', count: 1)
-        expect(page).to have_content('Epic1')
-        expect(page).not_to have_content('Epic2')
-        expect(page).not_to have_content('Epic3')
+        expect(page).to have_css('.board-card', count: 1)
+        expect(page).to have_text('Epic1')
+        expect(page).to have_no_text('Epic2')
+        expect(page).to have_no_text('Epic3')
       end
     end
   end
 
   context 'when user cannot admin epic boards' do
+    before_all do
+      group.add_guest(user)
+    end
+
     before do
       stub_licensed_features(epics: true)
-      group.add_guest(user)
       sign_in(user)
       visit_epic_boards_page
     end
 
-    it "does not show 'Create list'" do
-      expect(page).not_to have_selector('[data-testid="boards-create-list"]')
-    end
+    it 'does not show Create list and can view board scope', :aggregate_failures do
+      expect(page).to have_no_css('[data-testid="boards-create-list"]')
 
-    it 'can view board scope' do
       view_scope.click
 
       page.within('.modal') do
         aggregate_failures do
-          expect(find('.modal-header')).to have_content('Board configuration')
-          expect(page).not_to have_content('Board name')
-          expect(page).not_to have_link('Edit')
-          expect(page).not_to have_button('Edit')
-          expect(page).not_to have_button('Save')
-          expect(page).not_to have_button('Cancel')
+          expect(find('.modal-header')).to have_text('Board configuration')
+          expect(page).to have_no_text('Board name')
+          expect(page).to have_no_link('Edit')
+          expect(page).to have_no_button('Edit')
+          expect(page).to have_no_button('Save')
+          expect(page).to have_no_button('Cancel')
         end
       end
     end
@@ -342,15 +312,18 @@ RSpec.describe 'epic boards', :sidekiq_inline, :js, :saas, feature_category: :pl
         click_button 'Edit list settings'
       end
 
-      expect(page).not_to have_button('Remove list')
+      expect(page).to have_no_button('Remove list')
     end
   end
 
-  context 'filtered search' do
+  context 'with filtered search' do
+    before_all do
+      group.add_guest(user)
+    end
+
     before do
       stub_licensed_features(epics: true)
 
-      group.add_guest(user)
       sign_in(user)
       visit_epic_boards_page
       page.has_content?(epic_board.name)
@@ -360,80 +333,59 @@ RSpec.describe 'epic boards', :sidekiq_inline, :js, :saas, feature_category: :pl
     end
 
     it 'can select a Label in order to filter the board by not equals' do
-      within_testid('epic-filtered-search') do
-        click_button 'Label'
-        click_button '!='
-        click_button label.title
+      select_tokens('Label', '!=', label.title, submit: true)
 
-        find('input').native.send_keys(:return)
-      end
-
-      expect(list_header(label_list)).to have_content('0')
-      expect(page).to have_content('Epic2')
-      expect(page).to have_content('Epic3')
-      expect(page).not_to have_content('Epic1')
+      expect(list_header(label_list)).to have_text('0')
+      expect(page).to have_text('Epic2')
+      expect(page).to have_text('Epic3')
+      expect(page).to have_no_text('Epic1')
     end
 
     it 'can select a Label in order to filter the board by equals' do
-      within_testid('epic-filtered-search') do
-        click_button 'Label'
-        click_token_equals
-        click_button label.title
+      select_tokens('Label', '=', label.title, submit: true)
 
-        find('input').native.send_keys(:return)
-      end
-
-      expect(list_header(label_list)).to have_content('1')
-      expect(page).to have_content('Epic1')
-      expect(page).not_to have_content('Epic2')
-      expect(page).not_to have_content('Epic3')
+      expect(list_header(label_list)).to have_text('1')
+      expect(page).to have_text('Epic1')
+      expect(page).to have_no_text('Epic2')
+      expect(page).to have_no_text('Epic3')
     end
 
     it 'can select an Author in order to filter the board by equals' do
-      within_testid('epic-filtered-search') do
-        click_button 'Author'
-        click_token_equals
-        click_button user.name
+      select_tokens('Author', '=', user.name, submit: true)
 
-        find('input').native.send_keys(:return)
-      end
-
-      expect(list_header(label_list)).to have_content('1')
-      expect(page).to have_content('Epic1')
-      expect(page).not_to have_content('Epic2')
-      expect(page).not_to have_content('Epic3')
+      expect(list_header(label_list)).to have_text('1')
+      expect(page).to have_text('Epic1')
+      expect(page).to have_no_text('Epic2')
+      expect(page).to have_no_text('Epic3')
     end
 
     it 'can select an Author in order to filter the board by not equals' do
-      within_testid('epic-filtered-search') do
-        click_button 'Author'
-        click_button '!='
-        click_button user.name
+      select_tokens('Author', '!=', user.name, submit: true)
 
-        find('input').native.send_keys(:return)
-      end
-
-      expect(list_header(label_list)).to have_content('0')
-      expect(page).to have_content('Epic2')
-      expect(page).to have_content('Epic3')
-      expect(page).not_to have_content('Epic1')
+      expect(list_header(label_list)).to have_text('0')
+      expect(page).to have_text('Epic2')
+      expect(page).to have_text('Epic3')
+      expect(page).to have_no_text('Epic1')
     end
 
     it 'can search for an epic in the search bar' do
       fill_in 'Search', with: 'Epic 1'
       send_keys :enter, :enter
 
-      expect(list_header(label_list)).to have_content('1')
-      expect(page).to have_content('Epic1')
-      expect(page).not_to have_content('Epic2')
-      expect(page).not_to have_content('Epic3')
+      expect(list_header(label_list)).to have_text('1')
+      expect(page).to have_text('Epic1')
+      expect(page).to have_no_text('Epic2')
+      expect(page).to have_no_text('Epic3')
     end
   end
 
   context "when user is navigating via keyboard" do
+    before_all do
+      group.add_guest(user)
+    end
+
     before do
       stub_licensed_features(epics: true)
-      group.add_guest(user)
       sign_in(user)
       visit_epic_boards_page
     end
@@ -445,17 +397,17 @@ RSpec.describe 'epic boards', :sidekiq_inline, :js, :saas, feature_category: :pl
       send_keys :escape
       send_keys :right
 
-      expect(page).to have_selector('.board-card-button[data-col-index="1"]', focused: true)
+      expect(page).to have_css('.board-card-button[data-col-index="1"]', focused: true)
 
       send_keys :left
 
-      expect(page).to have_selector('.board-card-button[data-col-index="0"]', focused: true)
+      expect(page).to have_css('.board-card-button[data-col-index="0"]', focused: true)
     end
   end
 
   def visit_epic_boards_page
     visit group_epic_boards_path(group)
-    expect(page).to have_selector('.board-header')
+    expect(page).to have_css('.board-header')
   end
 
   def list_header(list)
@@ -482,7 +434,8 @@ RSpec.describe 'epic boards', :sidekiq_inline, :js, :saas, feature_category: :pl
     page.within(".#{filter}") do
       click_button 'Edit'
 
-      if value.is_a?(Array)
+      case value
+      when Array
         value.each { |value| click_link value }
       else
         click_on value
@@ -515,7 +468,7 @@ RSpec.describe 'epic boards', :sidekiq_inline, :js, :saas, feature_category: :pl
 
     click_button 'Create board'
 
-    expect(page).to have_selector('.board-header')
+    expect(page).to have_css('.board-header')
   end
 
   def update_board_scope(filter, value)
@@ -527,20 +480,44 @@ RSpec.describe 'epic boards', :sidekiq_inline, :js, :saas, feature_category: :pl
 
     click_button 'Save changes'
 
-    expect(page).not_to have_button('Save changes')
+    expect(page).to have_no_button('Save changes')
   end
 
   def update_board_label(label_title)
     update_board_scope('labels', label_title)
   end
 
-  # This isnt the "best" matcher but because we have opts
-  # != and = the find function returns both links when finding by =
-  def click_token_equals
-    first('button', text: '=').click
-  end
-
   def find_board_list(board_number)
     find("[data-testid='board-list']:nth-child(#{board_number})")
+  end
+
+  # Capybara's `drag_to` sends a second `dragover` to the target after it has moved. If that lands
+  # after Sortable's 200ms swap animation, Sortable swaps the lists back, so send only one.
+  def drag_list_onto(source, target)
+    page.driver.browser.action.click_and_hold(source.native).perform
+
+    page.evaluate_async_script(<<~JS, source, target)
+      const [source, target, done] = arguments;
+      const dataTransfer = new DataTransfer();
+      const draggable = source.closest('[draggable="true"]');
+      const fire = (el, type, coords = {}) =>
+        el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer, ...coords }));
+
+      fire(draggable, 'dragstart');
+
+      // Sortable starts the drag on the tick after dragstart and ignores a drop before then.
+      setTimeout(() => {
+        const rect = target.getBoundingClientRect();
+        const coords = { clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 };
+
+        fire(target, 'dragenter', coords);
+        fire(target, 'dragover', coords);
+        fire(target, 'drop', coords);
+        fire(draggable, 'dragend', coords);
+        done();
+      }, 50);
+    JS
+
+    page.driver.browser.action.release.perform
   end
 end

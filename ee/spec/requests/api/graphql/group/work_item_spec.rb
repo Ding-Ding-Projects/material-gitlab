@@ -72,4 +72,23 @@ RSpec.describe 'getting a single work item associated with a group', feature_cat
       end
     end
   end
+
+  context 'when external authorization is enabled and the work item is a synced epic' do
+    include ExternalAuthorizationServiceHelpers
+
+    let_it_be(:epic) { create(:epic, :with_synced_work_item, group: group) }
+
+    let(:query_work_item) { epic.work_item }
+    let(:current_user) { reporter }
+
+    before do
+      enable_external_authorization_service_check
+    end
+
+    it 'does not return the work item' do
+      post_graphql(query, current_user: current_user)
+
+      expect(work_item_data).to be_nil
+    end
+  end
 end

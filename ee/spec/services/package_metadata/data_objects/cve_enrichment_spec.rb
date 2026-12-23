@@ -16,7 +16,7 @@ RSpec.describe PackageMetadata::DataObjects::CveEnrichment, feature_category: :s
 
     it { is_expected.to be_kind_of(described_class) }
 
-    it do
+    it 'sets cve_id, epss_score and is_known_exploit from the data' do
       is_expected.to match(have_attributes(
         cve_id: "CVE-2023-12345",
         epss_score: 0.5,
@@ -24,20 +24,25 @@ RSpec.describe PackageMetadata::DataObjects::CveEnrichment, feature_category: :s
       ))
     end
 
+    context 'when the record carries a field this version does not know' do
+      subject(:create!) { described_class.create(data.merge('unknown_field' => 'x'), nil) }
+
+      it 'ignores it and still builds the object' do
+        expect(create!).to have_attributes(cve_id: 'CVE-2023-12345')
+      end
+    end
+
     context 'when an attribute is missing' do
       using RSpec::Parameterized::TableSyntax
 
       subject(:create!) { described_class.create(data.except(attribute.to_s), nil) }
 
-      where(:attribute, :required) do
-        :cve_id      | true
-        :epss_score  | true
+      where(:attribute) do
+        [[:cve_id], [:epss_score]]
       end
 
       with_them do
-        specify do
-          required ? expect { create! }.to(raise_error(ArgumentError)) : expect { create! }.not_to(raise_error)
-        end
+        specify { expect { create! }.to raise_error(ArgumentError) }
       end
     end
   end

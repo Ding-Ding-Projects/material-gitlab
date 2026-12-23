@@ -1,15 +1,12 @@
 ---
-description: User double-clicks a node in the Orbit SDLC map to expand its neighbors
+description: User double-clicks a node on the Orbit Overview globe to expand its neighbors
 internal_events: true
 action: click_orbit_expand_map_node
 identifiers:
 - user
 - namespace
 - project
-additional_properties:
-  label:
-    description: The map projection the node was expanded in. One of "2d" or "3d".
-product_group: knowledge_graph
+product_group: context_systems
 product_categories:
 - knowledge_graph
 milestone: '19.1'

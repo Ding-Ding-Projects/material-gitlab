@@ -28,11 +28,12 @@ module Types
     field :merge_request_interaction, Types::UserMergeRequestInteractionType,
       null: true,
       description: 'Find a merge request.' do
-      argument :id, ::Types::GlobalIDType[::MergeRequest], required: true, description: 'Global ID of the merge request.'
+      argument :id, ::Types::GlobalIDType[::MergeRequest], required: true,
+        description: 'Global ID of the merge request.'
     end
 
     definition_methods do
-      def resolve_type(object, context)
+      def resolve_type(object, _context)
         case object
         when GroupMember
           Types::GroupMemberType
@@ -45,7 +46,9 @@ module Types
     end
 
     def merge_request_interaction(id: nil)
-      Gitlab::Graphql::Lazy.with_value(GitlabSchema.object_from_id(id, expected_class: ::MergeRequest)) do |merge_request|
+      lazy_merge_request = GitlabSchema.object_from_id(id, expected_class: ::MergeRequest)
+
+      Gitlab::Graphql::Lazy.with_value(lazy_merge_request) do |merge_request|
         ::Users::MergeRequestInteraction.new(user: object.user, merge_request: merge_request) if merge_request
       end
     end

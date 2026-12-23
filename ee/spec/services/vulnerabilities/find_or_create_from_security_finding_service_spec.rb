@@ -26,11 +26,13 @@ RSpec.describe Vulnerabilities::FindOrCreateFromSecurityFindingService, '#execut
       current_user: user,
       params: params,
       state: state,
-      present_on_default_branch: present_on_default_branch
+      present_on_default_branch: present_on_default_branch,
+      defer_existing_state_update: defer_existing_state_update
     )
   end
 
   let(:present_on_default_branch) { false }
+  let(:defer_existing_state_update) { false }
 
   subject { service.execute }
 
@@ -56,6 +58,7 @@ RSpec.describe Vulnerabilities::FindOrCreateFromSecurityFindingService, '#execut
         it 'returns the existing Vulnerability' do
           expect(subject).to be_success
           expect(subject.payload[:vulnerability].id).to eq(vulnerability.id)
+          expect(subject.payload[:created]).to be(false)
         end
 
         it 'does not modify the present_on_default_branch value on the existing vulnerability' do
@@ -131,6 +134,26 @@ RSpec.describe Vulnerabilities::FindOrCreateFromSecurityFindingService, '#execut
             expect(note.noteable).to eq(project.vulnerabilities.last)
             expect(note.author).to eq(user)
           end
+
+          context 'when defer_existing_state_update is true' do
+            let(:defer_existing_state_update) { true }
+
+            it 'does not change the vulnerability' do
+              expect { subject }
+                .to not_change { vulnerability.reload.state }
+                .and not_change { Vulnerabilities::StateTransition.count }
+                .and not_change { Note.count }
+            end
+
+            it 'updates the state when update_existing_state is called', :aggregate_failures do
+              found_vulnerability = subject.payload[:vulnerability]
+
+              expect { service.update_existing_state(found_vulnerability) }
+                .to change { vulnerability.reload.state }.from('detected').to('dismissed')
+                .and change { Vulnerabilities::StateTransition.count }.by(1)
+                .and change { Note.count }.by(1)
+            end
+          end
         end
 
         context 'when the vulnerability state is same with the requested one' do
@@ -177,6 +200,19 @@ RSpec.describe Vulnerabilities::FindOrCreateFromSecurityFindingService, '#execut
               end.to change { state_transition.comment }.from(nil).to(comment)
                 .and change { state_transition.dismissal_reason }.from('used_in_tests').to(dismissal_reason)
                 .and change { vulnerability_read.dismissal_reason }.from(nil).to(dismissal_reason)
+            end
+
+            context 'when defer_existing_state_update is true' do
+              let(:defer_existing_state_update) { true }
+
+              it 'updates the state transition only when update_existing_state is called', :aggregate_failures do
+                found_vulnerability = subject.payload[:vulnerability]
+
+                expect(state_transition.reload.comment).to be_nil
+
+                expect { service.update_existing_state(found_vulnerability) }
+                  .to change { state_transition.reload.comment }.from(nil).to(comment)
+              end
             end
           end
 
@@ -252,8 +288,9 @@ RSpec.describe Vulnerabilities::FindOrCreateFromSecurityFindingService, '#execut
       let_it_be(:security_finding) { security_findings.last }
       let_it_be(:security_finding_uuid) { security_finding.uuid }
 
-      it 'creates a new Vulnerability' do
+      it 'creates a new Vulnerability', :aggregate_failures do
         expect { subject }.to change { Vulnerability.count }.by(1)
+        expect(subject.payload[:created]).to be(true)
       end
 
       it 'returns a vulnerability with exepected attributes' do
@@ -302,6 +339,83 @@ RSpec.describe Vulnerabilities::FindOrCreateFromSecurityFindingService, '#execut
     end
   end
 
+  describe 'mirroring the finding into the merge request target branch' do
+    let_it_be_with_reload(:project) { create(:project, :repository) }
+    let_it_be_with_reload(:user) { create(:user, developer_of: project) }
+    let_it_be_with_reload(:merge_request) do
+      create(:merge_request, source_project: project, target_project: project,
+        source_branch: 'feature-branch', target_branch: project.default_branch)
+    end
+
+    let_it_be_with_reload(:pipeline) do
+      create(:ci_pipeline, :success, project: project, ref: 'feature-branch', merge_request: merge_request)
+    end
+
+    let_it_be_with_reload(:build) { create(:ci_build, :success, name: 'dast', pipeline: pipeline) }
+    let_it_be_with_reload(:artifact) { create(:ee_ci_job_artifact, :dast, job: build) }
+    let_it_be_with_reload(:report) { create(:ci_reports_security_report, pipeline: pipeline, type: :dast) }
+    let_it_be_with_reload(:scan) { create(:security_scan, :latest_successful, scan_type: :dast, build: artifact.job) }
+    let_it_be_with_reload(:security_findings) { insert_security_findings }
+
+    let(:security_finding_uuid) { security_findings.first.uuid }
+    let(:report_finding) { report.findings.find { |finding| finding.uuid == security_finding_uuid } }
+
+    # A v2 default context is what every new project gets, with or without VAC.
+    let!(:target_context) do
+      create(:security_project_tracked_context, :tracked, :default,
+        project: project, context_name: project.default_branch,
+        uuid_version: Security::ProjectTrackedContext::CONTEXT_AWARE_UUID_VERSION)
+    end
+
+    let(:target_context_uuid) do
+      Security::VulnerabilityUUID.generate(
+        report_type: report_finding.report_type,
+        primary_identifier_fingerprint: report_finding.primary_identifier_fingerprint,
+        location_fingerprint: report_finding.location_fingerprint,
+        project_id: project.id,
+        tracked_context: target_context
+      )
+    end
+
+    where(vac_enabled: [true, false])
+
+    with_them do
+      before do
+        stub_feature_flags(vulnerabilities_across_contexts: vac_enabled)
+      end
+
+      it 'links the mirrored finding to the dismissed vulnerability' do
+        expect(subject).to be_success
+
+        vulnerability = subject.payload[:vulnerability]
+
+        expect(vulnerability).to be_dismissed
+        expect(vulnerability.present_on_default_branch).to be(false)
+        # This is the lookup `IngestFindings` performs on the target branch: it upserts on
+        # `uuid` and reads `vulnerability_id` off the row it conflicts with.
+        expect(Vulnerabilities::Finding.by_uuid(target_context_uuid).pick(:vulnerability_id))
+          .to eq(vulnerability.id)
+      end
+
+      it 'lets target branch ingestion promote the dismissal rather than duplicate it' do
+        vulnerability = subject.payload[:vulnerability]
+        mirrored_finding = Vulnerabilities::Finding.by_uuid(target_context_uuid).first
+
+        target_pipeline = create(:ci_pipeline, project: project, ref: project.default_branch, user: user)
+        # Stands in for the state `IngestFindings` leaves behind after matching on UUID.
+        finding_map = create(:finding_map, pipeline: target_pipeline, tracked_context: target_context,
+          finding: mirrored_finding, vulnerability: vulnerability)
+
+        expect { Security::Ingestion::Tasks::IngestVulnerabilities.new(target_pipeline, [finding_map]).execute }
+          .to change { vulnerability.reload.present_on_default_branch }.from(false).to(true)
+          .and change { vulnerability.reload.finding_id }.to(mirrored_finding.id)
+          .and not_change { Vulnerability.count }
+
+        expect(vulnerability).to be_dismissed
+      end
+    end
+  end
+
   def insert_security_findings
     dast_content = File.read(artifact.file.path)
     Gitlab::Ci::Parsers::Security::Dast.parse!(dast_content, report)
@@ -314,6 +428,7 @@ RSpec.describe Vulnerabilities::FindOrCreateFromSecurityFindingService, '#execut
         solution: finding.solution,
         severity: finding.severity,
         uuid: finding.uuid,
+        context_unaware_uuid: finding.context_unaware_uuid,
         scan: scan
       )
     end

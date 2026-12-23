@@ -15,6 +15,48 @@ namespace :gettext do
     abort Rainbow('Error: Unable to convert gettext files to js.').red unless Kernel.system(*command)
   end
 
+  desc 'Dump parsed po files to public/assets/translations for faster loading, see GITLAB_TRANSLATIONS_CACHE_ENABLED'
+  task :compile_cache do
+    require_relative '../gitlab/i18n'
+    require_relative '../gitlab/i18n/translation_cache'
+    require_relative '../gitlab/i18n/cached_po_repository'
+
+    root = Rails.root
+
+    # set_locale only switches to available locales, so other dumps would never be read.
+    locale_dirs = [root.join('locale'), root.join('jh/locale')]
+    po_files = locale_dirs.product(Gitlab::I18n.available_locales).map do |locale_dir, locale|
+      File.join(locale_dir.to_s, locale, 'gitlab.po')
+    end
+
+    written = skipped = 0
+
+    po_files.select { |po_path| File.file?(po_path) }.sort.each do |po_path|
+      if Gitlab::I18n::TranslationCache.fresh?(po_path, root: root)
+        skipped += 1
+        next
+      end
+
+      label = Pathname.new(po_path).dirname.relative_path_from(root).to_s
+      # Hash the po file before parsing it, so a change during the parse leaves a stale dump
+      header = Gitlab::I18n::TranslationCache.header_for(po_path)
+      state = Gitlab::I18n::CachedPoRepository.parse_state(po_path)
+      Gitlab::I18n::TranslationCache.dump(po_path, state, root: root, header: header)
+
+      loaded, reason = Gitlab::I18n::TranslationCache.fetch(po_path, root: root)
+      unless loaded == state
+        # fresh? reads only the header, so the next run would trust this dump
+        FileUtils.rm_f(Gitlab::I18n::TranslationCache.cache_path_for(po_path, root: root))
+        abort Rainbow("Error: the translation cache for #{label} doesn't match its po file (#{reason}).").red
+      end
+
+      puts "#{label}: verified identical"
+      written += 1
+    end
+
+    puts "Translation cache: #{written} written and verified, #{skipped} up to date"
+  end
+
   desc 'Regenerate gitlab.pot file'
   task :regenerate do
     require_relative "../../tooling/lib/tooling/gettext_extractor"
@@ -38,22 +80,24 @@ namespace :gettext do
     MSG
   end
 
-  desc 'Lint all po files in `locale/'
-  task lint: :environment do
+  desc 'Lint all po files in `locale/`, or only the given ones: gettext:lint[locale/gitlab.pot,locale/de/gitlab.po]'
+  task :lint, [:paths] => :environment do |_task, args|
     require 'simple_po_parser'
     require 'gitlab/utils/all'
     require 'parallel'
 
     FastGettext.silence_errors
-    files = Dir.glob(Rails.root.join('locale/*/gitlab.po'))
+
+    paths = args.to_a.map { |path| File.expand_path(path, Rails.root) }
+    files = paths.presence || [pot_file_path, *Dir.glob(Rails.root.join('locale/*/gitlab.po'))]
 
     linters = files.map do |file|
-      locale = File.basename(File.dirname(file))
-
-      Gitlab::I18n::PoLinter.new(po_path: file, locale: locale)
+      if File.extname(file) == '.pot'
+        Gitlab::I18n::PoLinter.new(po_path: file)
+      else
+        Gitlab::I18n::PoLinter.new(po_path: file, locale: File.basename(File.dirname(file)))
+      end
     end
-
-    linters.unshift(Gitlab::I18n::PoLinter.new(po_path: pot_file_path))
 
     failed_linters = Parallel
       .map(linters, progress: 'Linting po files') { |linter| linter if linter.errors.any? }

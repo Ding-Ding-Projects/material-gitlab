@@ -6,7 +6,8 @@ module Types
       graphql_name 'AlertManagementPayloadAlertMappingField'
       description 'Parsed field (with its name) from an alert used for custom mappings'
 
-      authorize :read_alert_management_alert
+      authorize :read_alert
+      authorize_granular_token parent_authorizes: :read_http_integration
 
       field :field_name,
         ::Types::AlertManagement::PayloadAlertFieldNameEnum,

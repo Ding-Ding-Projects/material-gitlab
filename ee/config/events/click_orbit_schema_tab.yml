@@ -6,7 +6,7 @@ identifiers:
 - user
 - namespace
 - project
-product_group: knowledge_graph
+product_group: context_systems
 product_categories:
 - knowledge_graph
 milestone: '19.1'

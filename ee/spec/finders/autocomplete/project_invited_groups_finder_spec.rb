@@ -38,6 +38,8 @@ RSpec.describe Autocomplete::ProjectInvitedGroupsFinder, feature_category: :grou
     end
 
     context 'when the user is not authorized to see the project' do
+      # `user` is a member of a group invited to the private project, which gives them access.
+      let(:current_user) { create(:user) }
       let(:params) { { project_id: private_project.id } }
 
       it 'raises ActiveRecord::RecordNotFound' do

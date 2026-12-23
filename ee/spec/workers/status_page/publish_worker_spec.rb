@@ -23,7 +23,7 @@ RSpec.describe StatusPage::PublishWorker, feature_category: :incident_management
   end
 
   describe '#perform' do
-    subject { worker.perform(user.id, project.id, issue.id) }
+    subject(:perform) { worker.perform(user.id, project.id, issue.id) }
 
     it_behaves_like 'an idempotent worker' do
       let(:job_args) { [user.id, project.id, issue.id] }
@@ -32,7 +32,7 @@ RSpec.describe StatusPage::PublishWorker, feature_category: :incident_management
         it 'execute the service' do
           expect(service).to receive(:execute)
 
-          subject
+          perform_idempotent_work
         end
       end
 
@@ -42,7 +42,7 @@ RSpec.describe StatusPage::PublishWorker, feature_category: :incident_management
         it 'does not execute the service' do
           expect(StatusPage::PublishService).not_to receive(:execute)
 
-          subject
+          perform_idempotent_work
         end
       end
 
@@ -56,7 +56,7 @@ RSpec.describe StatusPage::PublishWorker, feature_category: :incident_management
             .with(a_hash_including('message' => error_message))
             .exactly(worker_exec_times).times
 
-          subject
+          perform_idempotent_work
         end
       end
     end
@@ -68,7 +68,7 @@ RSpec.describe StatusPage::PublishWorker, feature_category: :incident_management
       it 're-raises exception' do
         allow(service).to receive(:execute).and_raise(exception)
 
-        expect { subject }.to raise_error(exception)
+        expect { perform }.to raise_error(exception)
       end
     end
   end

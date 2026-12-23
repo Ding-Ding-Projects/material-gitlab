@@ -5,7 +5,6 @@ require 'spec_helper'
 RSpec.describe 'Dashboard Group', :with_current_organization, :js, feature_category: :groups_and_projects do
   let(:user) { create(:user) }
   let(:group) { create(:group) }
-  let(:page_path) { dashboard_groups_path }
 
   context 'when user has no groups' do
     before do
@@ -23,7 +22,7 @@ RSpec.describe 'Dashboard Group', :with_current_organization, :js, feature_categ
 
       it 'does not render New Group button' do
         visit dashboard_groups_path
-        expect(page).not_to have_css '[data-testid="new-group-button"]'
+        expect(page).to have_no_css '[data-testid="new-group-button"]'
       end
     end
 

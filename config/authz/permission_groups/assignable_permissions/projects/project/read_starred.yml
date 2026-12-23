@@ -2,6 +2,8 @@
 name: read_starred_project
 description: Grants the ability to view projects user starred
 deprecated: true
+replaced_by:
+  - read_project
 boundaries:
   - user
 available_for:

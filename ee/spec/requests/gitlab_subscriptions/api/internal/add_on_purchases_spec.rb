@@ -12,6 +12,79 @@ RSpec.describe GitlabSubscriptions::API::Internal::AddOnPurchases, :aggregate_fa
   let(:add_on_name) { :duo_pro }
   let(:namespace_id) { namespace.id }
 
+  describe 'Current.organization resolution' do
+    let(:organization) { create(:organization) }
+    let(:organization_namespace) { create(:group, organization: organization) }
+
+    before do
+      stub_internal_api_authentication
+    end
+
+    it 'assigns the organization of the namespace' do
+      add_on_purchase = create(
+        :gitlab_subscription_add_on_purchase,
+        namespace: organization_namespace,
+        add_on: add_on
+      )
+
+      expect(::API::API::LOG_FORMATTER).to receive(:call) do |_severity, _datetime, _, data|
+        expect(data.stringify_keys).to include('meta.organization_id' => organization.id)
+      end
+
+      get internal_api(
+        "namespaces/#{organization_namespace.id}/subscription_add_on_purchases/#{add_on.name}"
+      ), headers: internal_api_headers
+
+      expect(response).to have_gitlab_http_status(:success)
+      expect(json_response['namespace_id']).to eq(add_on_purchase.namespace_id)
+    end
+
+    context 'when the namespace organization cannot be found' do
+      it 'returns not found' do
+        allow(::Organizations::Organization).to receive(:find_by_id_with_isolation_record)
+          .with(organization_namespace.organization_id).and_return(nil)
+
+        get internal_api(
+          "namespaces/#{organization_namespace.id}/subscription_add_on_purchases/#{add_on.name}"
+        ), headers: internal_api_headers
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    context 'when an organization is already assigned' do
+      let(:other_organization) { create(:organization) }
+
+      it 'does not overwrite the assigned organization' do
+        add_on_purchase = create(
+          :gitlab_subscription_add_on_purchase,
+          namespace: organization_namespace,
+          add_on: add_on
+        )
+
+        allow(::Current).to receive_messages(organization_assigned: true, organization: other_organization)
+        expect(::Current).not_to receive(:organization=)
+
+        get internal_api(
+          "namespaces/#{organization_namespace.id}/subscription_add_on_purchases/#{add_on.name}"
+        ), headers: internal_api_headers
+
+        expect(response).to have_gitlab_http_status(:success)
+        expect(json_response['namespace_id']).to eq(add_on_purchase.namespace_id)
+      end
+    end
+
+    context 'when the namespace organization is in maintenance mode' do
+      def request
+        get internal_api(
+          "namespaces/#{organization_namespace.id}/subscription_add_on_purchases/#{add_on.name}"
+        ), headers: internal_api_headers
+      end
+
+      it_behaves_like 'an API request enforcing organization maintenance mode'
+    end
+  end
+
   describe 'POST /internal/gitlab_subscriptions/namespaces/:id/subscription_add_on_purchases' do
     let(:add_on_purchases_path) do
       internal_api("namespaces/#{namespace_id}/subscription_add_on_purchases")
@@ -208,10 +281,21 @@ RSpec.describe GitlabSubscriptions::API::Internal::AddOnPurchases, :aggregate_fa
         it_behaves_like 'successful request'
       end
 
-      context 'with Product Analytics' do
-        let(:add_on_name) { :product_analytics }
+      context 'with an undeclared add-on key' do
+        let(:params) do
+          {
+            add_on_purchases: {
+              product_analytics: [add_on_product]
+            }
+          }
+        end
 
-        it_behaves_like 'successful request'
+        it 'silently ignores the key and creates no purchase' do
+          expect { result }.not_to change { GitlabSubscriptions::AddOnPurchase.count }
+
+          expect(result).to have_gitlab_http_status(:success)
+          expect(json_response).to eq([])
+        end
       end
     end
 

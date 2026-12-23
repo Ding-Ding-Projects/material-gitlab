@@ -7,12 +7,12 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::CreateCrossDatabaseAssociations do
   let_it_be(:user) { create(:user, developer_of: project) }
   let_it_be(:outsider) { create(:user) }
 
-  let!(:pipeline) { create(:ci_pipeline, project: project, user: user) }
+  let_it_be_with_refind(:pipeline) { create(:ci_pipeline, project: project, user: user) }
   let!(:stage) { create(:ci_stage, project: project, pipeline: pipeline, name: :dast) }
 
   let(:command) { Gitlab::Ci::Pipeline::Chain::Command.new(project: project, current_user: user) }
 
-  subject { described_class.new(pipeline, command) }
+  subject(:step) { described_class.new(pipeline, command) }
 
   describe '#perform!' do
     let(:default_scan_profile_context) do
@@ -25,25 +25,17 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::CreateCrossDatabaseAssociations do
 
     shared_examples 'it failed' do
       it 'breaks the chain' do
-        expect(subject.break?).to be(true)
+        expect(step.break?).to be(true)
       end
 
       it 'attaches errors to the pipeline' do
-        expect(pipeline.errors.full_messages).to contain_exactly(*errors)
+        expect(pipeline.errors.full_messages).to match_array(errors)
       end
     end
 
-    context 'security scan profile mappings', :clean_gitlab_redis_shared_state do
+    context 'with security scan profile mappings', :clean_gitlab_redis_shared_state do
       let(:scan_profile_context) do
         instance_double(::Gitlab::Ci::Pipeline::SecurityScanProfiles::PipelineContext)
-      end
-
-      let!(:profile_build) do
-        create(:ci_build, project: project, user: user, pipeline: pipeline, name: 'sast-0')
-      end
-
-      let!(:regular_build) do
-        create(:ci_build, project: project, user: user, pipeline: pipeline, name: 'rspec')
       end
 
       before do
@@ -55,7 +47,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::CreateCrossDatabaseAssociations do
           allow(scan_profile_context).to receive(:injected_jobs?).and_return(true)
           allow(scan_profile_context).to receive(:each_injected_job_with_profile_id)
             .and_yield('sast-0', 42)
-          subject.perform!
+          step.perform!
         end
 
         it 'writes profile_id mappings to Redis keyed by job name' do
@@ -76,7 +68,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::CreateCrossDatabaseAssociations do
       context 'when no profile-triggered builds exist' do
         before do
           allow(scan_profile_context).to receive(:injected_jobs?).and_return(false)
-          subject.perform!
+          step.perform!
         end
 
         it 'does not write to Redis' do
@@ -91,7 +83,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::CreateCrossDatabaseAssociations do
         before do
           allow(scan_profile_context).to receive(:injected_jobs?).and_return(true)
           allow(scan_profile_context).to receive(:each_injected_job_with_profile_id)
-          subject.perform!
+          step.perform!
         end
 
         it 'does not write to Redis' do
@@ -103,7 +95,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::CreateCrossDatabaseAssociations do
       end
     end
 
-    context 'dast' do
+    context 'with dast' do
       let_it_be(:dast_site_profile) { create(:dast_site_profile, project: project) }
       let_it_be(:dast_scanner_profile) { create(:dast_scanner_profile, project: project) }
 
@@ -126,7 +118,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::CreateCrossDatabaseAssociations do
 
       context 'when the feature is not licensed' do
         before do
-          subject.perform!
+          step.perform!
         end
 
         it_behaves_like 'it failed' do
@@ -137,7 +129,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::CreateCrossDatabaseAssociations do
       context 'when the feature is licensed' do
         before do
           stub_licensed_features(security_on_demand_scans: true)
-          subject.perform!
+          step.perform!
         end
 
         shared_examples 'it attempts to associate the profile' do |dast_profile_name_key|
@@ -177,13 +169,13 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::CreateCrossDatabaseAssociations do
           end
         end
 
-        context 'dast_site_profile' do
+        context 'with dast_site_profile' do
           let(:profile) { dast_site_profile }
 
           it_behaves_like 'it attempts to associate the profile', :dast_site_profile_name
         end
 
-        context 'dast_scanner_profile' do
+        context 'with dast_scanner_profile' do
           let(:profile) { dast_scanner_profile }
 
           it_behaves_like 'it attempts to associate the profile', :dast_scanner_profile_name

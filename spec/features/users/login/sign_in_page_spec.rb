@@ -66,7 +66,7 @@ RSpec.describe 'Login', :with_current_organization, :clean_gitlab_redis_sessions
       it 'does not render link to sign up path' do
         visit new_user_session_path
 
-        expect(page.body).not_to have_link('Register now', href: new_user_registration_path)
+        expect(page.body).to have_no_link('Register now', href: new_user_registration_path)
       end
     end
 
@@ -109,9 +109,9 @@ RSpec.describe 'Login', :with_current_organization, :clean_gitlab_redis_sessions
         visit new_user_session_path(anchor: '65')
 
         within '.js-non-oauth-login' do
-          expect(page).to have_selector('#ldapmain form[action$="#65"]')
-          expect(page).to have_selector('#login-pane form[action$="#65"]', visible: :hidden)
-          expect(page).to have_selector('form[data-testid="passkey-form"][action$="#65"]', visible: :hidden)
+          expect(page).to have_css('#ldapmain form[action$="#65"]')
+          expect(page).to have_css('#login-pane form[action$="#65"]', visible: :hidden)
+          expect(page).to have_css('form[data-testid="passkey-form"][action$="#65"]', visible: :hidden)
         end
       end
 

@@ -1,12 +1,11 @@
 import { GlPopover, GlButton, GlSkeletonLoader } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import BoardCardSessionBadgePopover from 'ee/boards/components/board_card_session_badge_popover.vue';
-import AgentStatusIcon from 'ee/ai/shared/widgets/agent_status_icon.vue';
+import BoardCardSessionBadgeRow from 'ee/boards/components/board_card_session_badge_row.vue';
 import {
   buildSession,
   FINISHED_SESSION,
   RUNNING_SESSION,
-  SESSION_WITHOUT_PROJECT,
 } from './board_card_session_badge_mock_data';
 
 describe('BoardCardSessionBadgePopover', () => {
@@ -23,16 +22,14 @@ describe('BoardCardSessionBadgePopover', () => {
 
   const createComponent = (props = {}) => {
     wrapper = shallowMountExtended(BoardCardSessionBadgePopover, {
+      attachTo: document.body,
       propsData: { ...defaultProps, ...props },
     });
   };
 
   const findPopover = () => wrapper.findComponent(GlPopover);
-  const findSessionRows = () => wrapper.findAllByTestId('popover-session-row');
-  const findSessionLinks = () => wrapper.findAllComponentsByTestId('popover-session-link');
-  const findSessionDefinitions = () => wrapper.findAllByTestId('popover-session-definition');
-  const findSessionStatuses = () => wrapper.findAllByTestId('popover-session-status');
-  const findAgentStatusIcons = () => wrapper.findAllComponents(AgentStatusIcon);
+  const findPopoverBody = () => wrapper.findByTestId('popover-body');
+  const findSessionRows = () => wrapper.findAllComponents(BoardCardSessionBadgeRow);
   const findViewAllLink = () => wrapper.findComponentByTestId('popover-view-all-link');
 
   describe('popover wiring', () => {
@@ -51,47 +48,34 @@ describe('BoardCardSessionBadgePopover', () => {
       createComponent();
     });
 
-    it('renders a row per session with correct details', () => {
+    it('renders a row per session', () => {
       expect(findSessionRows()).toHaveLength(2);
-
-      expect(findSessionLinks().at(0).text()).toBe('#1');
-      expect(findSessionLinks().at(1).text()).toBe('#2');
-
-      expect(findSessionDefinitions().at(0).text()).toBe('Planner');
-      expect(findSessionDefinitions().at(1).text()).toBe('Developer');
-
-      expect(findSessionStatuses().at(0).text()).toBe('Completed');
-      expect(findSessionStatuses().at(1).text()).toBe('Running');
-
-      expect(findAgentStatusIcons().at(0).props('status')).toBe('FINISHED');
-      expect(findAgentStatusIcons().at(1).props('status')).toBe('RUNNING');
+      expect(findSessionRows().at(0).props('session')).toEqual(FINISHED_SESSION);
+      expect(findSessionRows().at(1).props('session')).toEqual(RUNNING_SESSION);
     });
 
-    it('emits show-session with the session object on link click', () => {
-      findSessionLinks().at(0).vm.$emit('click', { preventDefault: jest.fn() });
+    it('re-emits show-session from a row', () => {
+      findSessionRows().at(1).vm.$emit('show-session', RUNNING_SESSION);
 
-      expect(wrapper.emitted('show-session')[0]).toEqual([FINISHED_SESSION]);
+      expect(wrapper.emitted('show-session')).toEqual([[RUNNING_SESSION]]);
     });
 
-    it('emits view-all on "View all sessions" click', () => {
-      findViewAllLink().vm.$emit('click', { preventDefault: jest.fn() });
+    describe('when "View all sessions" is clicked', () => {
+      let event;
 
-      expect(wrapper.emitted('view-all')).toHaveLength(1);
+      beforeEach(() => {
+        event = { preventDefault: jest.fn() };
+        findViewAllLink().vm.$emit('click', event);
+      });
+
+      it('emits view-all', () => {
+        expect(event.preventDefault).toHaveBeenCalled();
+        expect(wrapper.emitted('view-all')).toHaveLength(1);
+      });
     });
 
     it('renders the "View all sessions" footer link', () => {
       expect(findViewAllLink().text()).toBe('View all sessions');
-    });
-  });
-
-  describe('with a session without a project', () => {
-    beforeEach(() => {
-      createComponent({ sessions: [SESSION_WITHOUT_PROJECT], displayCount: '1' });
-    });
-
-    it('still renders the session ID as a clickable link', () => {
-      expect(findSessionLinks()).toHaveLength(1);
-      expect(findSessionLinks().at(0).text()).toBe('#6');
     });
   });
 
@@ -151,6 +135,84 @@ describe('BoardCardSessionBadgePopover', () => {
       await retryButton.vm.$emit('click');
 
       expect(wrapper.emitted('retry')).toHaveLength(1);
+    });
+  });
+
+  describe('keyboard handling', () => {
+    let tip;
+
+    const buildTip = ({ show = true, html = '' } = {}) => {
+      tip = document.createElement('div');
+      tip.className = show ? 'popover show' : 'popover';
+      tip.innerHTML = html;
+      document.body.appendChild(tip);
+      return tip;
+    };
+
+    afterEach(() => {
+      tip?.remove();
+    });
+
+    const emitShown = (event) => findPopover().vm.$emit('shown', event);
+
+    beforeEach(() => {
+      createComponent();
+    });
+
+    describe('when Escape is pressed inside the popover body', () => {
+      beforeEach(async () => {
+        await findPopoverBody().trigger('keydown.esc');
+      });
+
+      it('emits close', () => {
+        expect(wrapper.emitted('close')).toHaveLength(1);
+      });
+    });
+
+    describe('when the popover is shown', () => {
+      describe('with a focusable element in the tip', () => {
+        beforeEach(() => {
+          buildTip({
+            html: '<a id="first" href="/one">One</a><a id="second" href="/two">Two</a>',
+          });
+          emitShown({ relatedTarget: tip });
+        });
+
+        it('moves focus to the first link', () => {
+          expect(document.activeElement).toBe(tip.querySelector('#first'));
+        });
+      });
+
+      describe('with nothing focusable in the tip', () => {
+        beforeEach(() => {
+          buildTip();
+          emitShown({ relatedTarget: tip });
+        });
+
+        it('focuses the popover body', () => {
+          expect(document.activeElement).toBe(findPopoverBody().element);
+        });
+      });
+
+      describe('when the tip is no longer shown', () => {
+        let previous;
+
+        beforeEach(() => {
+          buildTip({ show: false, html: '<a id="first" href="/one">One</a>' });
+          previous = document.activeElement;
+          emitShown({ relatedTarget: tip });
+        });
+
+        it('does not move focus', () => {
+          expect(document.activeElement).toBe(previous);
+        });
+      });
+
+      describe('without a tip', () => {
+        it('does not throw', () => {
+          expect(() => emitShown({})).not.toThrow();
+        });
+      });
     });
   });
 });

@@ -10,6 +10,7 @@ module Mutations
           authorize_granular_token permissions: :create_audit_event_streaming_destination,
             boundary_argument: :group_path, boundary_type: :group
           include ::AuditEvents::StreamDestinationSyncHelper
+          include ::Mutations::AuditEvents::DestinationRateLimitable
 
           argument :config, GraphQL::Types::JSON, # rubocop:disable Graphql/JSONType -- Different type of destinations will have different configs
             required: true,
@@ -37,6 +38,7 @@ module Mutations
 
           def resolve(group_path:, secret_token: nil, name: nil, category: nil, config: nil)
             group = authorized_find!(group_path)
+            return destination_rate_limited_response if destination_rate_limited?
 
             unless validate_secret_token(category, secret_token)
               return {

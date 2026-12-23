@@ -1,11 +1,12 @@
 <script>
-import { GlModal, GlSprintf } from '@gitlab/ui';
+import { GlFormInput, GlModal, GlSprintf } from '@gitlab/ui';
 import csrf from '~/lib/utils/csrf';
 import { __, s__ } from '~/locale';
 
 export default {
   name: 'DeleteAccountModal',
   components: {
+    GlFormInput,
     GlModal,
     GlSprintf,
   },
@@ -66,8 +67,12 @@ export default {
     },
     deleteMessage() {
       return this.delayUserAccountSelfDeletion
-        ? this.$options.i18n.textdelay
-        : this.$options.i18n.text;
+        ? s__(`Profiles|
+You are about to permanently delete %{strongStart}your account%{strongEnd}, and all of the issues, merge requests, and groups linked to your account.
+Once you confirm %{strongStart}Delete account%{strongEnd}, your account cannot be recovered. It might take up to seven days before you can create a new account with the same username or email.`)
+        : s__(`Profiles|
+You are about to permanently delete %{strongStart}your account%{strongEnd}, and all of the issues, merge requests, and groups linked to your account.
+Once you confirm %{strongStart}Delete account%{strongEnd}, your account cannot be recovered.`);
     },
   },
   methods: {
@@ -77,14 +82,6 @@ export default {
       }
       this.$refs.form.submit();
     },
-  },
-  i18n: {
-    textdelay: s__(`Profiles|
-You are about to permanently delete %{strongStart}your account%{strongEnd}, and all of the issues, merge requests, and groups linked to your account.
-Once you confirm %{strongStart}Delete account%{strongEnd}, your account cannot be recovered. It might take up to seven days before you can create a new account with the same username or email.`),
-    text: s__(`Profiles|
-You are about to permanently delete %{strongStart}your account%{strongEnd}, and all of the issues, merge requests, and groups linked to your account.
-Once you confirm %{strongStart}Delete account%{strongEnd}, your account cannot be recovered.`),
   },
 };
 </script>
@@ -117,20 +114,20 @@ Once you confirm %{strongStart}Delete account%{strongEnd}, your account cannot b
         </gl-sprintf>
       </p>
 
-      <input
+      <gl-form-input
         v-if="confirmWithPassword"
         v-model="enteredPassword"
         name="password"
-        class="form-control"
+        class="gl-w-full"
         type="password"
         data-testid="password-confirmation-field"
         aria-labelledby="input-label"
       />
-      <input
+      <gl-form-input
         v-else
         v-model="enteredUsername"
         name="username"
-        class="form-control"
+        class="gl-w-full"
         type="text"
         data-testid="username-confirmation-field"
         aria-labelledby="input-label"

@@ -2,7 +2,6 @@
 import { GlButton, GlFormGroup, GlFormInput, GlTooltipDirective } from '@gitlab/ui';
 import { isPositiveInteger } from '~/lib/utils/number_utils';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import Tracking from '~/tracking';
 import {
   I18N_WORK_ITEM_ERROR_UPDATING,
@@ -27,7 +26,7 @@ export default {
     WorkItemSidebarWidget,
     WorkItemWeightConflictWarning,
   },
-  mixins: [Tracking.mixin(), glFeatureFlagsMixin()],
+  mixins: [Tracking.mixin()],
   inject: {
     viewContext: { default: VIEW_CONTEXT.fullScreen },
   },
@@ -127,7 +126,6 @@ export default {
                 weight: newWeight,
               },
             },
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
           },
         })
         .then(({ data }) => {
@@ -158,7 +156,7 @@ export default {
     :can-update="canUpdate"
     :is-updating="isUpdating"
     data-testid="work-item-weight"
-    @stopEditing="updateWeight"
+    @stop-editing="updateWeight"
   >
     <template #title>
       {{ __('Weight') }}

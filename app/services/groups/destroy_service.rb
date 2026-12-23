@@ -2,7 +2,18 @@
 
 module Groups
   class DestroyService < Groups::BaseService
+    include Namespaces::DeletionFailureTracking
+    include Gitlab::HandlesRemovalOf
+
     DestroyError = Class.new(StandardError)
+
+    # Deleted by EE. Without EE the tables stay empty.
+    handles_removal_of :workforce_hierarchies, :workforce_people, :workforce_units, :workforce_unit_memberships,
+      :workforce_hierarchy_sync_defects, by: :delete_workforce_records
+    handles_removal_of :ai_catalog_item_consumer_variables, by: :destroy_ai_catalog_item_consumer_variables
+    handles_removal_of :ai_model_boundaries, by: :delete_model_boundaries
+    handles_removal_of :organization_linked_groups, by: :unlink_from_organization
+    handles_removal_of :ai_catalog_external_mcp_server_tools, by: :delete_ai_catalog_external_mcp_server_tools
 
     def async_execute
       return UnauthorizedError unless authorize_group_deletion
@@ -10,7 +21,12 @@ module Groups
       mark_deletion_in_progress
 
       job_id = GroupDestroyWorker.perform_async(group.id, current_user.id)
-      Gitlab::AppLogger.info("User #{current_user.id} scheduled a deletion of group ID #{group.id} with job ID #{job_id}")
+      Gitlab::AppLogger.info(
+        message: "User scheduled a deletion of group ID with job ID",
+        Labkit::Fields::GL_USER_ID => current_user.id,
+        group_id: group.id,
+        jid: job_id
+      )
     end
 
     # rubocop: disable CodeReuse/ActiveRecord
@@ -47,35 +63,41 @@ module Groups
 
       destroy_associated_users
       ::Import::BulkImports::RemoveExportUploadsService.new(group).execute
+      unlink_from_organization
+      before_group_destroy
 
-      group.destroy
+      # Not dead code: closes a silent-failure path where a before_destroy
+      # callback aborts without raising. Errors can be blank (some abort
+      # via throw(:abort) without adding one), so fall back to a message.
+      unless group.destroy
+        raise DestroyError, group.errors.full_messages.to_sentence.presence || "Group #{group.id} can't be deleted"
+      end
 
       refresh_authorizations&.call
       publish_event
 
       group
     rescue Exception => e # rubocop:disable Lint/RescueException -- Namespace.transaction can raise Exception
-      log_payload = {
-        group_id: group.id,
-        current_user: current_user&.id,
-        error_class: e.class,
-        error_message: e.message,
-        error_backtrace: e.backtrace
-      }
-
-      reschedule_deletion
-      Gitlab::AppLogger.error(log_payload.merge(message: "Rescheduling group deletion"))
-
-      raise e
+      handle_destroy_failure(e)
     end
     # rubocop: enable CodeReuse/ActiveRecord
 
     private
 
+    # A deleted group stops granting its members access to the Organization that linked it.
+    def unlink_from_organization
+      return unless group.root?
+
+      ::Organizations::LinkedGroup.delete_for_root_group(group)
+    end
+
+    # Overridden in EE
+    def before_group_destroy; end
+
     def authorize_group_deletion
       raise DestroyError, "You can't delete this group because you're blocked." if current_user.blocked?
 
-      can?(current_user, :remove_group, group)
+      Ability.allowed?(current_user, :remove_group, group)
     end
 
     def mark_deletion_in_progress
@@ -84,13 +106,48 @@ module Groups
       end
     end
 
-    def reschedule_deletion
+    def handle_destroy_failure(error)
+      log_payload = {
+        group_id: group.id,
+        current_user: current_user&.id,
+        error_class: error.class,
+        error_message: error.message,
+        error_backtrace: error.backtrace
+      }
+
+      begin
+        # Capture before reschedule_deletion! overwrites it with the current time.
+        previous_failed_at = group.deletion_last_failed_at
+        reschedule_deletion(error_message: error.message)
+        track_destroy_failure(group, error, previous_failed_at, group_id: group.id)
+        Gitlab::AppLogger.error(log_payload.merge(
+          message: "Rescheduling group deletion",
+          deletion_attempt_count: group.deletion_attempt_count.to_i
+        ))
+      rescue StandardError => reschedule_error
+        Gitlab::AppLogger.error(log_payload.merge(
+          message: "Rescheduling group deletion failed",
+          reschedule_error_class: reschedule_error.class,
+          reschedule_error_message: reschedule_error.message
+        ))
+        Gitlab::ErrorTracking.track_exception(reschedule_error, group_id: group.id)
+      end
+
+      raise error
+    end
+
+    def reschedule_deletion(error_message: nil)
       Group.transaction do
-        group.reschedule_deletion!(transition_user: current_user)
+        group.reschedule_deletion!(transition_user: current_user, deletion_error: error_message)
       end
     end
 
+    # The share delete triggers queue refreshes for both kinds of share, so this is only needed while either
+    # group's Sidekiq producers are on.
     def prepare_authorization_refresh
+      return if Authz::ProjectAuthorizations::RefreshEvent.replaces_sidekiq?(:projects) &&
+        Authz::ProjectAuthorizations::RefreshEvent.replaces_sidekiq?(:memberships)
+
       project_ids = obtain_project_ids_for_authorization_refresh
       return if project_ids.blank?
 

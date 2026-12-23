@@ -1,11 +1,7 @@
-import Vue from 'vue';
-import { GlToast } from '@gitlab/ui';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import apolloProvider from 'ee/usage_quotas/shared/provider';
 import GitlabDuoHome from 'ee/ai/settings/pages/gitlab_duo_home.vue';
-
-Vue.use(GlToast);
 
 export function initGitLabDuoHomeAdmin() {
   const el = document.getElementById('js-gitlab-duo-admin-page');
@@ -15,6 +11,7 @@ export function initGitLabDuoHomeAdmin() {
   }
 
   const {
+    agenticChatVerificationCheckEnabled,
     addDuoProSeatsUrl,
     exposeDuoAgentPlatformServiceUrl,
     duoSeatUtilizationPath,
@@ -36,8 +33,8 @@ export function initGitLabDuoHomeAdmin() {
     amazonQReady,
     amazonQAutoReviewEnabled,
     amazonQConfigurationPath,
-    canManageSelfHostedModels,
-    canManageInstanceModelSelection,
+    canReadSelfHostedModels,
+    canReadModelSelection,
     duoRemoteFlowsAvailability,
     duoFoundationalFlowsAvailability,
     isSaas,
@@ -53,6 +50,7 @@ export function initGitLabDuoHomeAdmin() {
     name: 'GitlabDuoHome',
     apolloProvider,
     provide: {
+      agenticChatVerificationCheckEnabled: parseBoolean(agenticChatVerificationCheckEnabled),
       exposeDuoAgentPlatformServiceUrl: parseBoolean(exposeDuoAgentPlatformServiceUrl),
       isSaaS: parseBoolean(isSaas),
       isAdminInstanceDuoHome: true,
@@ -79,8 +77,8 @@ export function initGitLabDuoHomeAdmin() {
       amazonQReady: parseBoolean(amazonQReady),
       amazonQAutoReviewEnabled: parseBoolean(amazonQAutoReviewEnabled),
       amazonQConfigurationPath,
-      canManageSelfHostedModels: parseBoolean(canManageSelfHostedModels),
-      canManageInstanceModelSelection: parseBoolean(canManageInstanceModelSelection),
+      canReadSelfHostedModels: parseBoolean(canReadSelfHostedModels),
+      canReadModelSelection: parseBoolean(canReadModelSelection),
       initialDuoRemoteFlowsAvailability: parseBoolean(duoRemoteFlowsAvailability),
       initialDuoFoundationalFlowsAvailability: parseBoolean(duoFoundationalFlowsAvailability),
       redirectPath,

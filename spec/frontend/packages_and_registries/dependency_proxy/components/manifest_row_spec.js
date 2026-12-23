@@ -103,24 +103,30 @@ describe('Manifest Row', () => {
     });
 
     it('passes the correct title prop', () => {
-      expect(findClipboardButton().attributes('title')).toBe(Component.i18n.copyImagePathTitle);
+      expect(findClipboardButton().attributes('title')).toBe('Copy image path');
     });
 
-    it('has the correct copy text when image name contains tag name', () => {
-      expect(findClipboardButton().attributes('text')).toBe(
-        'gdk.test:3000/private-group/dependency_proxy/containers/alpine:latest',
-      );
+    describe('when image name contains tag name', () => {
+      it('has the correct copy text', () => {
+        expect(findClipboardButton().attributes('text')).toBe(
+          'gdk.test:3000/private-group/dependency_proxy/containers/alpine:latest',
+        );
+      });
     });
 
-    it('has the correct copy text when image name contains digest', () => {
-      createComponent({
-        ...defaultProps,
-        manifest: proxyManifests()[1],
+    describe('when image name contains digest', () => {
+      beforeEach(() => {
+        createComponent({
+          ...defaultProps,
+          manifest: proxyManifests()[1],
+        });
       });
 
-      expect(findClipboardButton().attributes('text')).toBe(
-        'gdk.test:3000/private-group/dependency_proxy/containers/alpine@sha256:e95efde2e81b21d1ea7066aa77a59298a62a9e9fbb4b77f36c189774ec9b1089',
-      );
+      it('has the correct copy text', () => {
+        expect(findClipboardButton().attributes('text')).toBe(
+          'gdk.test:3000/private-group/dependency_proxy/containers/alpine@sha256:e95efde2e81b21d1ea7066aa77a59298a62a9e9fbb4b77f36c189774ec9b1089',
+        );
+      });
     });
   });
 });

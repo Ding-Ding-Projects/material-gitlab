@@ -49,7 +49,7 @@ module Registrations
           lastName: params[:last_name].presence || user.last_name || '',
           showNameFields: user.last_name.blank?,
           companyName: params[:company_name] || user.company,
-          country: params[:country] || '',
+          country: default_country,
           state: params[:state] || '',
           groupName: params[:group_name] || '',
           projectName: params[:project_name] || '',
@@ -57,6 +57,12 @@ module Registrations
           setupForCompany: params[:onboarding_status_setup_for_company] || '',
           registrationObjective: params[:onboarding_status_registration_objective] || ''
         }
+      end
+
+      def default_country
+        return params[:country] if params[:country].present?
+
+        ::Onboarding::DefaultCountry.new(request).code || ''
       end
 
       # step is threaded back so a resubmit re-enters at the same stage.

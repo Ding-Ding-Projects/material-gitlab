@@ -35,7 +35,7 @@ describe('ExternalIssueAlert', () => {
           `This issue is synchronized with ${issueTrackerName}`,
         );
         expect(findGlAlert().text()).toContain(
-          `Not all data may be displayed here. To view more details or make changes to this issue, go to ${issueTrackerName}`,
+          `This page might not show all data. To view more details or make changes to this issue, go to ${issueTrackerName}`,
         );
       });
     });
@@ -54,7 +54,7 @@ describe('ExternalIssueAlert', () => {
 
         expect(findGlLink().exists()).toBe(false);
         expect(findGlAlert().text()).toContain(
-          'Not all data may be displayed here. To view more details or make changes to this issue, go to Jira',
+          'This page might not show all data. To view more details or make changes to this issue, go to Jira',
         );
       });
     });

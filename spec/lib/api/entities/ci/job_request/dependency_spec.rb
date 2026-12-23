@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe API::Entities::Ci::JobRequest::Dependency do
+RSpec.describe API::Entities::Ci::JobRequest::Dependency, feature_category: :continuous_integration do
   let(:running_job) { create(:ci_build, :artifacts) }
   let(:job) { create(:ci_build, :artifacts) }
   let(:entity) { described_class.new(job, { running_job: running_job }) }

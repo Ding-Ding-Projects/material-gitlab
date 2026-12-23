@@ -95,24 +95,34 @@ module API
       end
 
       params do
-        requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+        requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
       end
 
       resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
         namespace ':id/analytics' do
           desc 'List deployment frequencies for the project' do
+            detail 'Retrieves deployment frequency analytics data for a specific project.'
             is_array true
             success ::API::Entities::Analytics::DeploymentFrequency
             tags %w[analytics]
+            failure [
+              { code: 400, message: 'Bad request' },
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' }
+            ]
           end
           params do
-            requires :environment, type: String, desc: 'Name of the environment to filter by'
-            requires :from, type: DateTime, desc: 'Datetime to start from, inclusive'
-            optional :to, type: DateTime, desc: 'Datetime to end at, exclusive'
-            optional :interval, type: String, desc: 'Interval to roll-up data by', values: VALID_INTERVALS
+            requires :environment, type: String, desc: 'Name of the environment to filter by.'
+            requires :from, type: DateTime, desc: 'Datetime to start from, inclusive.'
+            optional :to, type: DateTime, desc: 'Datetime to end at, exclusive. If omitted, defaults to the current ' \
+                                            'time.'
+            optional :interval, type: String, desc: 'Interval to roll up data by. If omitted, defaults to ' \
+                                                '`all`.', values: VALID_INTERVALS
           end
+          route_setting :tier, :ultimate
           route_setting :authorization, permissions: :read_dora_metric, boundary_type: :project
-          get 'deployment_frequency' do
+          get 'deployment_frequency' do # rubocop:disable API/ListEndpointPagination -- at most one row per day, range capped at QUARTER_DAYS
             bad_request!("Parameter `to` is before the `from` date") if start_date > end_date
             bad_request!("Date range is greater than #{QUARTER_DAYS} days") if days_between > QUARTER_DAYS
             authorize! :read_dora4_analytics, user_project

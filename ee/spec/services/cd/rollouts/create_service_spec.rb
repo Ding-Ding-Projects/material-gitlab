@@ -49,9 +49,9 @@ RSpec.describe Cd::Rollouts::CreateService, feature_category: :continuous_delive
         'name' => "stage-#{index}",
         'steps' => [
           {
-            'type' => 'com.gitlab.cd.argo.rolling.deploy',
+            'type' => 'com.gitlab.cd.argo.canary.deploy',
             'environment' => name,
-            'services' => [{ 'name' => 'web' }]
+            'services' => [{ 'name' => 'web', 'weight' => 100 }]
           }
         ]
       }
@@ -88,13 +88,13 @@ RSpec.describe Cd::Rollouts::CreateService, feature_category: :continuous_delive
       rollout_environment = rollout.rollout_environments.sole
 
       expect(rollout.rollout_steps.map(&:step_type)).to contain_exactly(
-        'com.gitlab.cd.steps.stage', 'com.gitlab.cd.argo.rolling.deploy'
+        'com.gitlab.cd.steps.stage', 'com.gitlab.cd.argo.canary.deploy'
       )
       expect(rollout.rollout_steps).to all(be_pending)
 
-      deploy_step = rollout.rollout_steps.find_by(step_type: 'com.gitlab.cd.argo.rolling.deploy')
+      deploy_step = rollout.rollout_steps.find_by(step_type: 'com.gitlab.cd.argo.canary.deploy')
       expect(deploy_step.rollout_environment).to eq(rollout_environment)
-      expect(deploy_step.params).to eq('services' => [{ 'name' => 'web' }])
+      expect(deploy_step.params).to eq('services' => [{ 'name' => 'web', 'weight' => 100 }])
 
       stage_step = rollout.rollout_steps.find_by(step_type: 'com.gitlab.cd.steps.stage')
       expect(stage_step.rollout_environment).to be_nil
@@ -193,7 +193,7 @@ RSpec.describe Cd::Rollouts::CreateService, feature_category: :continuous_delive
       let_it_be(:web_service) { create(:cd_service, application: application) }
       let_it_be(:worker_service) { create(:cd_service, application: application) }
 
-      let(:version_set) do
+      let_it_be(:version_set) do
         create(:cd_version_set, application: application).tap do |set|
           [web_service, worker_service].each do |service|
             artifact_source = create(:cd_artifact_source, service: service)
@@ -312,8 +312,11 @@ RSpec.describe Cd::Rollouts::CreateService, feature_category: :continuous_delive
             - type: com.gitlab.cd.steps.stage
               name: canary
               steps:
-                - type: com.gitlab.cd.argo.rolling.deploy
+                - type: com.gitlab.cd.argo.canary.deploy
                   environment: "nonexistent-environment"
+                  services:
+                    - name: web
+                      weight: 100
         YAML
       end
 
@@ -327,7 +330,9 @@ RSpec.describe Cd::Rollouts::CreateService, feature_category: :continuous_delive
 
     context 'when the flow definition is unparseable' do
       let!(:flow_definition) do
-        create(:cd_application_flow_definition, application: application, definition: 'steps: [')
+        create(:cd_application_flow_definition, application: application).tap do |fd|
+          fd.file.store!(CarrierWaveStringFile.new('steps: ['))
+        end
       end
 
       it 'does not create a rollout and returns an error' do
@@ -340,7 +345,9 @@ RSpec.describe Cd::Rollouts::CreateService, feature_category: :continuous_delive
 
     context 'when the flow definition does not parse to a mapping' do
       let!(:flow_definition) do
-        create(:cd_application_flow_definition, application: application, definition: "- production\n- staging\n")
+        create(:cd_application_flow_definition, application: application).tap do |fd|
+          fd.file.store!(CarrierWaveStringFile.new("- production\n- staging\n"))
+        end
       end
 
       it 'does not create a rollout and returns an error' do

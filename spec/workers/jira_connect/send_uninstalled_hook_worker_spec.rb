@@ -22,7 +22,7 @@ RSpec.describe JiraConnect::SendUninstalledHookWorker, feature_category: :integr
           instance_url
         ).twice
 
-        subject
+        perform_idempotent_work
       end
     end
   end

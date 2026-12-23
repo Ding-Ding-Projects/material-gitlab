@@ -6,7 +6,7 @@ module Gitlab
       module Build
         class Retryable < Status::Extended
           def has_action?
-            can?(user, :retry_job, subject)
+            Ability.allowed?(user, :retry_job, subject)
           end
 
           def action_icon
@@ -33,7 +33,7 @@ module Gitlab
             subject.manual_confirmation_message
           end
 
-          def self.matches?(build, user)
+          def self.matches?(build, _user)
             build.retryable?
           end
         end

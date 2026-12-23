@@ -61,13 +61,6 @@ module Support
     class RSpecFormatter < RSpec::Core::Formatters::BaseFormatter
       RSpec::Core::Formatters.register self, :example_group_started
 
-      # See https://github.com/rspec/rspec-core/blob/v3.11.0/lib/rspec/core/formatters/documentation_formatter.rb#L24-L29
-      def example_group_started(notification)
-        order = notification.group.metadata[:order]
-
-        output.puts "  # order #{order}" if order
-      end
-
       # Print order information only with `--format documentation`.
       def self.add_formatter_to(config)
         documentation_formatter = config.formatters
@@ -75,13 +68,32 @@ module Support
         return unless documentation_formatter
 
         config.add_formatter self, documentation_formatter.output
+        config.formatters.find { |formatter| formatter.is_a?(self) }
+      end
+
+      # RSpec prints the seed at the start only when the top-level order is
+      # random. We randomize per example group, so print it here as well.
+      # Otherwise the seed is lost when the job times out.
+      def print_seed
+        output.puts "Randomized with seed #{RSpec.configuration.seed}" unless RSpec.configuration.seed_used?
+      end
+
+      # See https://github.com/rspec/rspec-core/blob/v3.11.0/lib/rspec/core/formatters/documentation_formatter.rb#L24-L29
+      def example_group_started(notification)
+        order = notification.group.metadata[:order]
+
+        output.puts "  # order #{order}" if order
       end
     end
   end
 end
 
 RSpec.configure do |config|
-  Support::RspecOrder::RSpecFormatter.add_formatter_to(config)
+  # Not in `RSpec.configure` directly: CI loads `spec_helper` with `-r`,
+  # which RSpec processes before `--format`, so no formatters exist yet.
+  config.before(:suite) do
+    Support::RspecOrder::RSpecFormatter.add_formatter_to(config)&.print_seed
+  end
 
   # Useful to find order-dependent specs.
   config.register_ordering(:reverse, &:reverse)

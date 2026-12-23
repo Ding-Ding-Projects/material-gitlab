@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe WorkItems::Lifecycles::DeleteService, feature_category: :team_planning do
+  include I18nHelper
+
   using RSpec::Parameterized::TableSyntax
 
   let_it_be(:group) { create(:group) }
@@ -159,6 +161,19 @@ RSpec.describe WorkItems::Lifecycles::DeleteService, feature_category: :team_pla
       let_it_be(:lifecycle) { create(:work_item_custom_lifecycle, namespace: other_group) }
 
       let(:expected_error_message) { "You don't have permission to delete this lifecycle." }
+
+      it 'translates the permission error in the active locale' do
+        translated = 'translated permission error'
+
+        response = with_stubbed_translations('de', {
+          "WorkItem|You don't have permission to delete this lifecycle." => translated
+        }) do
+          described_class.new(container: group, current_user: user, params: params).execute
+        end
+
+        expect(response).to be_error
+        expect(response.message).to eq(translated)
+      end
 
       it 'does not delete lifecycle and its statuses' do
         expect do

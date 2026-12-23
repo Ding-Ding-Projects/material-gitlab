@@ -18,6 +18,6 @@ RSpec.describe 'explore/projects/index.html.haml', feature_category: :groups_and
   it 'renders Vue app' do
     render
 
-    expect(rendered).to have_selector('#js-explore-projects')
+    expect(rendered).to have_css('#js-explore-projects')
   end
 end

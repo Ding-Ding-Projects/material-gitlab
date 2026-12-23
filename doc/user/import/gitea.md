@@ -1,7 +1,7 @@
 ---
-stage: Create
+stage: GitLab Dedicated
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Migrate from Gitea
 description: "Migrate from Gitea to GitLab."
 ---
@@ -16,7 +16,7 @@ description: "Migrate from Gitea to GitLab."
 {{< history >}}
 
 - Ability to import projects with a `.` in their path [added](https://gitlab.com/gitlab-org/gitlab/-/issues/434175) in GitLab 16.11.
-- An **Imported** badge on some imported items [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/461208) in GitLab 17.2.
+- An {{< ui text="Imported" >}} badge on some imported items [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/461208) in GitLab 17.2.
 - [Changed on GitLab.com](https://gitlab.com/groups/gitlab-org/-/work_items/14667) to [post-migration user contribution and membership mapping](mapping/post_migration_mapping.md) in GitLab 17.8.
 - Post-migration user and contribution membership mapping [enabled on GitLab.com and GitLab Self-Managed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/176675) in GitLab 17.8.
 
@@ -44,7 +44,7 @@ importer also supports an [alternative method](#alternative-method-of-mapping) o
 When importing:
 
 - Repository public access is retained. If a repository is private in Gitea, it's created as private in GitLab as well.
-- Imported issues, merge requests, and comments have an **Imported** badge in GitLab.
+- Imported issues, merge requests, and comments have an {{< ui text="Imported" >}} badge in GitLab.
 - Because Gitea is not an OAuth provider, the author or assignee cannot be mapped to users on
   your GitLab instance. The project creator (usually the user who started the import process)
   is then set as the author. For issues, you can still see the original Gitea author.
@@ -56,32 +56,35 @@ When importing:
 - Gitea version 1.0.0 or later.
 - You must enable the [Gitea import source](../../administration/settings/import_and_export_settings.md#configure-allowed-import-sources)
   or ask your GitLab administrator to enable it. Enabled by default on GitLab.com.
-- the Maintainer or Owner role on the destination group to import to.
+- The Maintainer or Owner role on the destination group to import to.
 
 ## Import your Gitea repositories
 
 During the import, you create a personal access token and perform a one-off authorization with Gitea
-to grant GitLab access your repositories.
+to grant GitLab access to your repositories.
 
 To import your Gitea repositories:
 
-1. In the upper-right corner, select **Create new** ({{< icon name="plus" >}}) and **New project/repository**.
+1. In the upper-right corner, select {{< ui text="Create new" >}} ({{< icon name="plus" >}}) and {{< ui text="New project/repository" >}}.
+1. Select {{< ui text="ProjectsNew|Import project" >}}.
 1. To start the import authorization process, select **Gitea**.
 1. Go to `https://your-gitea-instance/user/settings/applications`. Replace `your-gitea-instance` with the host of your
    Gitea instance.
-1. Select **Generate New Token**.
+1. Select {{< external-ui text="Generate New Token" >}}.
 1. Enter a token description.
-1. Select **Generate Token**.
+1. Select {{< external-ui text="Generate Token" >}}.
 1. Copy the token hash.
 1. Go back to GitLab and provide the token to the Gitea importer.
-1. Select **List your Gitea repositories** and wait while GitLab reads your repositories' information. When complete,
+1. Select {{< ui text="List your Gitea repositories" >}} and wait while GitLab reads your repositories' information. When complete,
    GitLab displays the importer page to select the repositories to import. From there, you can view the import statuses
    of your Gitea repositories:
 
    - Those that are being imported show a started status.
    - Those already successfully imported are green with a done status.
-   - Those that aren't yet imported have **Import** on the right side of the table.
-   - Those that are already imported have **Re-import** on the right side of the table.
+   - Those that aren't yet imported have {{< ui text="Import" >}} on the right side of the table.
+   - Those that are already imported have {{< ui text="View project" >}} on the right side of the table.
+     To import one again, select {{< ui text="More actions" >}} ({{< icon name="ellipsis_v" >}}) > {{< ui text="Re-import" >}}.
+     Specify a new name and select {{< ui text="Re-import" >}} again.
 
 1. To finish importing Gitea repositories, you can:
 

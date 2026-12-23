@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::DuoWorkflows::CodeReview::Mention::CodeReviewHandler, feature_category: :duo_code_review do
+RSpec.describe Ai::DuoWorkflows::CodeReview::Mention::CodeReviewHandler, feature_category: :dap_code_review do
   let_it_be(:project) { create(:project, :repository) }
   let_it_be_with_reload(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
   let_it_be(:author) { create(:user) }

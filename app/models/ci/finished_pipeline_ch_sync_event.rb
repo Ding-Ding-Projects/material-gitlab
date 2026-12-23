@@ -2,7 +2,6 @@
 
 module Ci
   class FinishedPipelineChSyncEvent < Ci::ApplicationRecord
-    include EachBatch
     include FromUnion
     include PartitionedTable
 

@@ -1,6 +1,6 @@
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import { setHTMLFixture } from 'helpers/fixtures';
 import waitForPromises from 'helpers/wait_for_promises';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 
 beforeAll(async () => {
   // @rails/ujs expects jQuery.ajaxPrefilter to exist if jQuery exists at

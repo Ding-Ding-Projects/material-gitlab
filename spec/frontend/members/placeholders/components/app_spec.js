@@ -21,6 +21,8 @@ import setWindowLocation from 'helpers/set_window_location_helper';
 
 import {
   PLACEHOLDER_STATUS_FAILED,
+  PLACEHOLDER_STATUS_REVOKED,
+  PLACEHOLDER_STATUS_COMPLETED,
   PLACEHOLDER_STATUS_REASSIGNING,
   PLACEHOLDER_USER_STATUS,
   PLACEHOLDER_SORT_STATUS_ASC,
@@ -81,7 +83,7 @@ describe('PlaceholdersTabApp', () => {
         GlTabs: stubComponent(GlTabs, {
           template: RENDER_ALL_SLOTS_TEMPLATE,
         }),
-        GlTab,
+        GlTab: stubComponent(GlTab, { template: '<div><slot name="title" /><slot /></div>' }),
         GlModal: stubComponent(GlModal, {
           template: RENDER_ALL_SLOTS_TEMPLATE,
         }),
@@ -125,7 +127,7 @@ describe('PlaceholdersTabApp', () => {
       });
 
       it('updates URL on filter by status', async () => {
-        findFilteredSearchBar().vm.$emit('onFilter', [filterByFailedStatusToken]);
+        findFilteredSearchBar().vm.$emit('on-filter', [filterByFailedStatusToken]);
         await nextTick();
 
         expect(findUnassignedTable().props('queryStatuses')).toEqual([PLACEHOLDER_STATUS_FAILED]);
@@ -133,7 +135,7 @@ describe('PlaceholdersTabApp', () => {
       });
 
       it('updates URL on search', async () => {
-        findFilteredSearchBar().vm.$emit('onFilter', searchTokens);
+        findFilteredSearchBar().vm.$emit('on-filter', searchTokens);
         await nextTick();
 
         expect(findUnassignedTable().props('querySearch')).toBe(searchTerm);
@@ -177,7 +179,7 @@ describe('PlaceholdersTabApp', () => {
       });
 
       it('updates URL on new filter and search', async () => {
-        findFilteredSearchBar().vm.$emit('onFilter', [
+        findFilteredSearchBar().vm.$emit('on-filter', [
           filterByReassigningStatusToken,
           ...searchTokens,
         ]);
@@ -192,15 +194,17 @@ describe('PlaceholdersTabApp', () => {
         );
       });
 
-      it('updates URL when a new sort is passed', async () => {
-        findFilteredSearchBar().vm.$emit('onSort', 'CREATED_AT_DESC');
-        await nextTick();
+      describe('when a new sort is passed', () => {
+        it('updates URL', async () => {
+          findFilteredSearchBar().vm.$emit('on-sort', 'CREATED_AT_DESC');
+          await nextTick();
 
-        expect(findUnassignedTable().props('querySort')).toBe(PLACEHOLDER_SORT_ID_DESC);
-        expect(window.location.search).toBe(
-          `?tab=placeholders&subtab=awaiting&status=failed&search=foo&sort=CREATED_AT_DESC`,
-        );
-        expect(findFilteredSearchBar().props('initialSortBy')).toBe('CREATED_AT_DESC');
+          expect(findUnassignedTable().props('querySort')).toBe(PLACEHOLDER_SORT_ID_DESC);
+          expect(window.location.search).toBe(
+            `?tab=placeholders&subtab=awaiting&status=failed&search=foo&sort=CREATED_AT_DESC`,
+          );
+          expect(findFilteredSearchBar().props('initialSortBy')).toBe('CREATED_AT_DESC');
+        });
       });
     });
 
@@ -299,22 +303,26 @@ describe('PlaceholdersTabApp', () => {
   });
 
   describe('passes the correct queryStatuses to PlaceholdersTable', () => {
-    it('awaiting Reassignment - when the url includes the query param failed', () => {
-      setWindowLocation(`?status=failed`);
-      createComponent();
+    describe('when the url includes the query param failed', () => {
+      it('awaiting Reassignment -', () => {
+        setWindowLocation(`?status=failed`);
+        createComponent();
 
-      const placeholdersTable = findUnassignedTable();
-      expect(placeholdersTable.props()).toMatchObject({
-        queryStatuses: [PLACEHOLDER_STATUS_FAILED],
+        const placeholdersTable = findUnassignedTable();
+        expect(placeholdersTable.props()).toMatchObject({
+          queryStatuses: [PLACEHOLDER_STATUS_FAILED],
+        });
       });
     });
 
-    it('awaiting Reassignment - when the url does not include query param', () => {
-      createComponent();
+    describe('when the url does not include query param', () => {
+      it('awaiting Reassignment -', () => {
+        createComponent();
 
-      const placeholdersTable = findUnassignedTable();
-      expect(placeholdersTable.props()).toMatchObject({
-        queryStatuses: PLACEHOLDER_USER_STATUS.UNASSIGNED,
+        const placeholdersTable = findUnassignedTable();
+        expect(placeholdersTable.props()).toMatchObject({
+          queryStatuses: PLACEHOLDER_USER_STATUS.UNASSIGNED,
+        });
       });
     });
 
@@ -325,7 +333,11 @@ describe('PlaceholdersTabApp', () => {
       const placeholdersTable = findReassignedTable();
       expect(placeholdersTable.props()).toMatchObject({
         reassigned: true,
-        queryStatuses: PLACEHOLDER_USER_STATUS.REASSIGNED,
+        queryStatuses: [
+          PLACEHOLDER_STATUS_COMPLETED,
+          PLACEHOLDER_STATUS_KEPT_AS_PLACEHOLDER,
+          PLACEHOLDER_STATUS_REVOKED,
+        ],
       });
     });
   });
@@ -340,12 +352,14 @@ describe('PlaceholdersTabApp', () => {
       expect(findCsvModal().exists()).toBe(true);
     });
 
-    it('shows modal when button is clicked', async () => {
-      findReassignCsvButton().trigger('click');
+    describe('when button is clicked', () => {
+      it('shows modal', async () => {
+        findReassignCsvButton().trigger('click');
 
-      await nextTick();
+        await nextTick();
 
-      expect(findCsvModal().findComponent(GlModal).isVisible()).toBe(true);
+        expect(findCsvModal().findComponent(GlModal).isVisible()).toBe(true);
+      });
     });
   });
 
@@ -359,12 +373,14 @@ describe('PlaceholdersTabApp', () => {
       expect(findKeepAllAsPlaceholderModal().exists()).toBe(true);
     });
 
-    it('shows the modal when the button is clicked', async () => {
-      findKeepAllAsPlaceholderButton().trigger('click');
+    describe('when the button is clicked', () => {
+      it('shows the modal', async () => {
+        findKeepAllAsPlaceholderButton().trigger('click');
 
-      await nextTick();
+        await nextTick();
 
-      expect(findKeepAllAsPlaceholderModal().findComponent(GlModal).isVisible()).toBe(true);
+        expect(findKeepAllAsPlaceholderModal().findComponent(GlModal).isVisible()).toBe(true);
+      });
     });
   });
 
@@ -381,13 +397,13 @@ describe('PlaceholdersTabApp', () => {
 
     it('updates tab counts', () => {
       expect(findTabAt(0).text()).toBe(
-        `Awaiting reassignment ${pagination.awaitingReassignmentItems - 7}`,
+        `Awaiting reassignment ${pagination.awaitingReassignmentItems - 8}`,
       );
-      expect(findTabAt(1).text()).toBe(`Reassigned ${pagination.reassignedItems + 7}`);
+      expect(findTabAt(1).text()).toBe(`Reassigned ${pagination.reassignedItems + 8}`);
     });
 
     it('shows toast', () => {
-      expect($toast.show).toHaveBeenCalledWith('7 placeholder users were kept as placeholders.');
+      expect($toast.show).toHaveBeenCalledWith('8 placeholder users were kept as placeholders.');
     });
   });
 });

@@ -91,30 +91,45 @@ describe('EE Approvals MRRules', () => {
       targetBranchInputElement.parentNode.removeChild(targetBranchInputElement);
     });
 
-    it('updates the target branch data when the target branch dropdown is changed', () => {
-      factory();
-      callTargetBranchHandler(global.MutationObserver);
-      expect(store.modules.approvals.actions.setTargetBranch).toHaveBeenCalled();
+    describe('when the target branch dropdown is changed', () => {
+      beforeEach(() => {
+        factory();
+        callTargetBranchHandler(global.MutationObserver);
+      });
+
+      it('updates the target branch data', () => {
+        expect(store.modules.approvals.actions.setTargetBranch).toHaveBeenCalled();
+      });
     });
 
-    it('re-fetches rules when target branch has changed', async () => {
-      factory();
+    describe('when target branch has changed', () => {
+      beforeEach(async () => {
+        factory();
+        vuexStore.commit('SET_TARGET_BRANCH', 'main123');
+        await nextTick();
+      });
 
-      vuexStore.commit('SET_TARGET_BRANCH', 'main123');
-      await nextTick();
-
-      expect(store.modules.approvals.actions.fetchRules).toHaveBeenCalled();
+      it('re-fetches rules', () => {
+        expect(store.modules.approvals.actions.fetchRules).toHaveBeenCalled();
+      });
     });
 
-    it('disconnects MutationObserver when component gets destroyed', () => {
-      const mockDisconnect = jest.fn();
-      global.MutationObserver.mockImplementation(() => ({
-        disconnect: mockDisconnect,
-        observe: jest.fn(),
-      }));
-      factory();
-      wrapper.destroy();
-      expect(mockDisconnect).toHaveBeenCalled();
+    describe('when component gets destroyed', () => {
+      let mockDisconnect;
+
+      beforeEach(() => {
+        mockDisconnect = jest.fn();
+        global.MutationObserver.mockImplementation(() => ({
+          disconnect: mockDisconnect,
+          observe: jest.fn(),
+        }));
+        factory();
+        wrapper.destroy();
+      });
+
+      it('disconnects MutationObserver', () => {
+        expect(mockDisconnect).toHaveBeenCalled();
+      });
     });
 
     describe('rule indicator', () => {
@@ -165,27 +180,35 @@ describe('EE Approvals MRRules', () => {
       expect(anyApproverCount).toHaveLength(1);
     });
 
-    it('renders headers when there are multiple rules', () => {
-      store.modules.approvals.state.rules = [createEmptyRule(), createMRRule()];
-      factory();
+    describe('when there are multiple rules', () => {
+      beforeEach(() => {
+        store.modules.approvals.state.rules = [createEmptyRule(), createMRRule()];
+        factory();
+      });
 
-      expect(findHeaders()).toEqual([
-        TABLE_HEADERS.name,
-        TABLE_HEADERS.members,
-        TABLE_HEADERS.approvalsRequired,
-        TABLE_HEADERS.actions,
-      ]);
+      it('renders headers', () => {
+        expect(findHeaders()).toEqual([
+          TABLE_HEADERS.name,
+          TABLE_HEADERS.members,
+          TABLE_HEADERS.approvalsRequired,
+          TABLE_HEADERS.actions,
+        ]);
+      });
     });
 
-    it('renders headers when there is a single any rule', () => {
-      store.modules.approvals.state.rules = [createEmptyRule()];
-      factory();
+    describe('when there is a single any rule', () => {
+      beforeEach(() => {
+        store.modules.approvals.state.rules = [createEmptyRule()];
+        factory();
+      });
 
-      expect(findHeaders()).toEqual([
-        TABLE_HEADERS.members,
-        TABLE_HEADERS.approvalsRequired,
-        TABLE_HEADERS.actions,
-      ]);
+      it('renders headers', () => {
+        expect(findHeaders()).toEqual([
+          TABLE_HEADERS.members,
+          TABLE_HEADERS.approvalsRequired,
+          TABLE_HEADERS.actions,
+        ]);
+      });
     });
 
     it('shows message if no approvers are visible', () => {
@@ -195,16 +218,20 @@ describe('EE Approvals MRRules', () => {
       expect(findAvatarList().props('emptyText')).toBe('Approvers from private group(s) not shown');
     });
 
-    it('renders headers when there is a single named rule', () => {
-      store.modules.approvals.state.rules = [createMRRule()];
-      factory();
+    describe('when there is a single named rule', () => {
+      beforeEach(() => {
+        store.modules.approvals.state.rules = [createMRRule()];
+        factory();
+      });
 
-      expect(findHeaders()).toEqual([
-        TABLE_HEADERS.name,
-        TABLE_HEADERS.members,
-        TABLE_HEADERS.approvalsRequired,
-        TABLE_HEADERS.actions,
-      ]);
+      it('renders headers', () => {
+        expect(findHeaders()).toEqual([
+          TABLE_HEADERS.name,
+          TABLE_HEADERS.members,
+          TABLE_HEADERS.approvalsRequired,
+          TABLE_HEADERS.actions,
+        ]);
+      });
     });
 
     describe('with sourced MR rule', () => {

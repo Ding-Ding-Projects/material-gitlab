@@ -5,7 +5,7 @@ module Resolvers
     class SentryErrorCollectionResolver < BaseResolver
       type Types::ErrorTracking::SentryErrorCollectionType, null: true
 
-      def resolve(**args)
+      def resolve(**_args)
         project = object
 
         service = ::ErrorTracking::ListIssuesService.new(

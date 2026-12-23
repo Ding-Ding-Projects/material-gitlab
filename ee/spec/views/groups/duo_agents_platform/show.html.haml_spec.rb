@@ -19,7 +19,7 @@ RSpec.describe 'groups/duo_agents_platform/show', feature_category: :duo_agent_p
       render
 
       expect(rendered).to have_css('.js-duo-agents-platform-verification-alert')
-      expect(rendered).not_to have_css('#js-duo-agents-platform-page')
+      expect(rendered).to have_no_css('#js-duo-agents-platform-page')
     end
 
     it 'passes the identity verification data to the alert' do
@@ -37,7 +37,7 @@ RSpec.describe 'groups/duo_agents_platform/show', feature_category: :duo_agent_p
       render
 
       expect(rendered).to have_css('#js-duo-agents-platform-page')
-      expect(rendered).not_to have_css('.js-duo-agents-platform-verification-alert')
+      expect(rendered).to have_no_css('.js-duo-agents-platform-verification-alert')
     end
 
     it 'passes the group data to the page container' do

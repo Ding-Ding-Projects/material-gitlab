@@ -222,6 +222,73 @@ RSpec.describe ComplianceManagement::ProjectComplianceEvaluatorWorker, feature_c
       it_behaves_like 'refreshes the requirement status'
     end
 
+    context 'when control evaluation returns not_applicable' do
+      before do
+        allow(evaluator).to receive(:evaluate).and_return(:not_applicable)
+      end
+
+      it 'updates the status with "not_applicable"', :aggregate_failures do
+        expect(ComplianceManagement::ComplianceFramework::ComplianceRequirementsControls::UpdateStatusService)
+          .to receive(:new)
+                .with(
+                  current_user: an_instance_of(Gitlab::Audit::UnauthenticatedAuthor),
+                  control: control,
+                  project: project,
+                  status_value: 'not_applicable'
+                )
+                .once
+
+        expect(ComplianceManagement::ComplianceFramework::ComplianceRequirementsControls::UpdateStatusService)
+          .to receive(:new)
+                .with(
+                  current_user: an_instance_of(Gitlab::Audit::UnauthenticatedAuthor),
+                  control: control,
+                  project: project2,
+                  status_value: 'not_applicable'
+                )
+                .once
+
+        expect(status_service).to receive(:execute).twice
+
+        perform
+      end
+
+      it_behaves_like 'refreshes the requirement status'
+    end
+
+    context 'when control evaluation returns nil' do
+      before do
+        allow(evaluator).to receive(:evaluate).and_return(nil)
+      end
+
+      it 'updates the status with "fail"', :aggregate_failures do
+        expect(ComplianceManagement::ComplianceFramework::ComplianceRequirementsControls::UpdateStatusService)
+          .to receive(:new)
+                .with(
+                  current_user: an_instance_of(Gitlab::Audit::UnauthenticatedAuthor),
+                  control: control,
+                  project: project,
+                  status_value: 'fail'
+                )
+                .once
+
+        expect(ComplianceManagement::ComplianceFramework::ComplianceRequirementsControls::UpdateStatusService)
+          .to receive(:new)
+                .with(
+                  current_user: an_instance_of(Gitlab::Audit::UnauthenticatedAuthor),
+                  control: control,
+                  project: project2,
+                  status_value: 'fail'
+                )
+                .once
+        expect(status_service).to receive(:execute).twice
+
+        perform
+      end
+
+      it_behaves_like 'refreshes the requirement status'
+    end
+
     context 'with ping_enabled filtering for external controls' do
       let_it_be(:ping_enabled_external_control) do
         create(:compliance_requirements_control, :external, compliance_requirement: requirement,
@@ -416,6 +483,49 @@ RSpec.describe ComplianceManagement::ProjectComplianceEvaluatorWorker, feature_c
       it_behaves_like 'refreshes the requirement status'
     end
 
+    context 'when the runtime limiter is over time mid-loop' do
+      before do
+        allow_next_instance_of(Gitlab::Metrics::RuntimeLimiter) do |limiter|
+          allow(limiter).to receive(:over_time?).and_return(true)
+        end
+      end
+
+      it 'stops after the project being evaluated and re-enqueues the remaining project ids' do
+        expect(described_class).to receive(:schedule_compliance_evaluation)
+          .with(framework.id, [project2.id]).once
+
+        expect(evaluator).to receive(:evaluate).once
+        expect(external_control_service).to receive(:execute).once
+        expect(requirement_status_service).to receive(:execute).once
+
+        perform
+      end
+
+      it 'logs the number of re-enqueued projects' do
+        expect(worker).to receive(:log_extra_metadata_on_done).with(:rescheduled_project_count, 1)
+
+        perform
+      end
+
+      context 'when the last project is the one that runs over time' do
+        it 'does not re-enqueue or log a re-schedule' do
+          expect(described_class).not_to receive(:schedule_compliance_evaluation)
+          expect(worker).not_to receive(:log_extra_metadata_on_done)
+
+          worker.perform(framework.id, [project.id])
+        end
+      end
+    end
+
+    context 'when all projects are evaluated' do
+      it 'does not re-enqueue' do
+        expect(described_class).not_to receive(:schedule_compliance_evaluation)
+        expect(worker).not_to receive(:log_extra_metadata_on_done)
+
+        perform
+      end
+    end
+
     context 'when some evaluations succeed and some fail' do
       let(:evaluation_error) { StandardError.new("Evaluation error") }
 
@@ -481,6 +591,12 @@ RSpec.describe ComplianceManagement::ProjectComplianceEvaluatorWorker, feature_c
     end
   end
 
+  describe '.get_concurrency_limit' do
+    it 'caps concurrent executions' do
+      expect(described_class.get_concurrency_limit).to eq(30)
+    end
+  end
+
   # Guardrail: the worker's DB query count must not scale per-project on the preload path.
   # Issue: https://gitlab.com/gitlab-org/gitlab/-/work_items/571915
   describe '#perform query counts', :request_store do
@@ -524,6 +640,64 @@ RSpec.describe ComplianceManagement::ProjectComplianceEvaluatorWorker, feature_c
         # Measured: ~21 at the time of introduction. Future phases (bulk approval-settings lookup, status-record
         # preloading, ProjectFields memoization) will reduce this further - tighten this number when they land.
         expect(delta_per_project).to be <= 25
+      end
+    end
+
+    context 'when the status records already exist' do
+      # The example above creates fresh projects for every measurement, so it only ever exercises the
+      # path where the status rows are built with their associations already assigned. The scheduler
+      # runs every 12 hours against projects whose rows exist, so the steady-state path below is what
+      # production actually pays for. It also uses several controls, because the cost that matters
+      # compounds per control evaluation rather than per project.
+      let_it_be(:second_requirement) do
+        create(:compliance_requirement, framework: qc_framework, name: 'second-requirement')
+      end
+
+      let_it_be(:more_controls) do
+        [
+          create(:compliance_requirements_control, :minimum_approvals_required_1,
+            compliance_requirement: qc_requirement),
+          create(:compliance_requirements_control, :default_branch_protected,
+            compliance_requirement: qc_requirement),
+          create(:compliance_requirements_control, :project_visibility_not_internal,
+            compliance_requirement: second_requirement),
+          create(:compliance_requirements_control, :minimum_approvals_required_2,
+            compliance_requirement: second_requirement)
+        ]
+      end
+
+      # FrameworkEvaluationSchedulerWorker enqueues this worker every 12 hours, batched at
+      # PROJECT_BATCH_SIZE (100) projects per job, so anything this worker does per project is
+      # multiplied by 100 in production. That is how it came to spend more than 60 seconds of
+      # database time per run - see https://gitlab.com/gitlab-org/gitlab/-/work_items/571915.
+      # Measured per project: 61 on master, 21 with this fix. The budget leaves headroom for
+      # incidental variation while still failing loudly on a regression of that size.
+      let(:per_project_query_budget) { 26 }
+
+      before do
+        # The file-level before block replaces RefreshStatusService with a double. The requirement
+        # refresh is part of the per-project cost being measured here, so run the real service.
+        allow(ComplianceManagement::ComplianceFramework::ComplianceRequirements::RefreshStatusService)
+          .to receive(:new).and_call_original
+      end
+
+      # Runs the worker once so the control and requirement status rows exist, then hands back the ids
+      # so the measured run reads them back instead of creating them.
+      def prepare_warm_projects(project_count)
+        prepare_projects(project_count).tap { |ids| described_class.new.perform(qc_framework.id, ids) }
+      end
+
+      # A cost guardrail, not a behavioural assertion: it catches any new per-project query wherever
+      # it comes from, but cannot say which one appeared. The specific no-reload guarantees live in
+      # the two status model specs.
+      it 'keeps the per-project query count bounded' do
+        baseline = measure(prepare_warm_projects(2))
+        scaled = measure(prepare_warm_projects(5))
+        delta_per_project = (scaled.count - baseline.count) / 3.0
+
+        aggregate_failures("baseline=#{baseline.count} scaled=#{scaled.count} delta/proj=#{delta_per_project}") do
+          expect(delta_per_project).to be <= per_project_query_budget
+        end
       end
     end
   end

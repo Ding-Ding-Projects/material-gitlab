@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: CI/CDインプット
 ---
 
@@ -313,7 +313,7 @@ spec:
 - `options`: このルールが一致した場合のインプットに対して許可される値のリスト。
 - `default`: このルールが一致した場合に使用するデフォルト値。
 
-ルールは順番に評価されます。一致する`if`条件を持つ最初のルールが使用されます。`if`条件のない最後のルールは、他のルールが一致しない場合のフォールバックとして機能します。
+ルールは順番に評価されます。`if`条件に最初に一致したルールが使用されます。`if`条件のない最後のルールは、他のルールが一致しない場合のフォールバックとして機能します。
 
 たとえば、クラウドプロバイダーと環境に基づいて変化するインスタンスタイプを定義するには、次のようにします:
 

@@ -13,10 +13,11 @@ RSpec.describe Clusters::EnvironmentEntity, feature_category: :environment_manag
   end
 
   describe '#as_json' do
-    let(:environment) { create(:environment, project: project) }
+    let_it_be(:environment) { create(:environment, project: project) }
+
     let(:request) { double('request', current_user: user, cluster: cluster) }
 
-    subject { described_class.new(environment, request: request).as_json }
+    subject(:json) { described_class.new(environment, request: request).as_json }
 
     context 'with maintainer access' do
       before_all do
@@ -29,11 +30,11 @@ RSpec.describe Clusters::EnvironmentEntity, feature_category: :environment_manag
         end
 
         it 'matches expected schema' do
-          expect(subject.to_json).to match_schema('clusters/environment', dir: 'ee')
+          expect(json.to_json).to match_schema('clusters/environment', dir: 'ee')
         end
 
         it 'exposes rollout_status' do
-          expect(subject).to include(:rollout_status)
+          expect(json).to include(:rollout_status)
         end
       end
 
@@ -43,11 +44,11 @@ RSpec.describe Clusters::EnvironmentEntity, feature_category: :environment_manag
         end
 
         it 'matches expected schema' do
-          expect(subject.to_json).to match_schema('clusters/environment', dir: 'ee')
+          expect(json.to_json).to match_schema('clusters/environment', dir: 'ee')
         end
 
         it 'does not expose rollout_status' do
-          expect(subject).not_to include(:rollout_status)
+          expect(json).not_to include(:rollout_status)
         end
       end
     end

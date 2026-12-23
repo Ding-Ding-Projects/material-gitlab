@@ -61,6 +61,7 @@ module VirtualRegistries
             end
             scope :for_group, ->(group) { where(group:) }
             scope :for_upstream, ->(upstream) { where(upstream:) }
+            scope :for_relative_path, ->(relative_path) { where(relative_path:) }
             scope :order_created_desc, -> { reorder(created_at: :desc) }
             scope :order_iid_desc, -> { reorder(iid: :desc) }
             scope :requiring_cleanup, ->(n_days_to_keep) {

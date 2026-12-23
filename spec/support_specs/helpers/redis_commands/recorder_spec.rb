@@ -7,6 +7,8 @@ RSpec.describe RedisCommands::Recorder, :use_clean_rails_redis_caching do
 
   let(:cache) { Rails.cache }
   let(:pattern) { nil }
+  # Rails 8.1 deletes cache entries with UNLINK instead of DEL
+  let(:delete_command) { Gitlab.next_rails? ? 'unlink' : 'del' }
 
   describe '#initialize' do
     context 'with a block' do
@@ -38,7 +40,7 @@ RSpec.describe RedisCommands::Recorder, :use_clean_rails_redis_caching do
       expect(recorder.log).to include(['set', 'cache:gitlab:key1', anything, anything, anything])
       expect(recorder.log).to include(['get', 'cache:gitlab:key1'])
       expect(recorder.log).to include(['get', 'cache:gitlab:key2'])
-      expect(recorder.log).to include(['del', 'cache:gitlab:key1'])
+      expect(recorder.log).to include([delete_command, 'cache:gitlab:key1'])
     end
 
     it 'does not record commands before the call' do
@@ -94,7 +96,7 @@ RSpec.describe RedisCommands::Recorder, :use_clean_rails_redis_caching do
       expect(recorder.log).to include(['set', 'cache:gitlab:key1', anything, anything, anything])
       expect(recorder.log).to include(['get', 'cache:gitlab:key1'])
       expect(recorder.log).not_to include(['get', 'cache:gitlab:key2'])
-      expect(recorder.log).not_to include(['del', 'cache:gitlab:key2'])
+      expect(recorder.log).not_to include([delete_command, 'cache:gitlab:key2'])
     end
   end
 
@@ -107,7 +109,7 @@ RSpec.describe RedisCommands::Recorder, :use_clean_rails_redis_caching do
         cache.delete('key2')
       end
 
-      expect(recorder.by_command('del')).to match_array([['del', 'cache:gitlab:key2']])
+      expect(recorder.by_command(delete_command)).to match_array([[delete_command, 'cache:gitlab:key2']])
     end
   end
 

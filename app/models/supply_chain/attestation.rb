@@ -12,6 +12,7 @@ module SupplyChain
 
     belongs_to :project
     belongs_to :build, class_name: 'Ci::Build', optional: true
+    belongs_to :signing_certificate, class_name: 'SupplyChain::SigningCertificate', optional: true
 
     has_internal_id :iid, scope: :project
 
@@ -43,6 +44,11 @@ module SupplyChain
       provenance: 0,
       sbom: 1
     }
+
+    enum :signing_method, {
+      sigstore: 0,
+      local_ca: 1
+    }, prefix: true
 
     def self.find_provenance(project:, subject_digest:)
       for_project(project).with_predicate_kind("provenance").with_digest(subject_digest).take

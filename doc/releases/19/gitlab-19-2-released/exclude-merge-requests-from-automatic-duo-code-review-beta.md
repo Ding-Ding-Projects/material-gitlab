@@ -1,5 +1,5 @@
 ---
-title: "Exclude merge requests from automatic code reviews (Beta)"
+title: "Exclude merge requests from automatic code reviews (beta)"
 offering: [ gitlab_com, self_managed, gitlab_dedicated ]
 tier: [ Free, Premium, Ultimate ]
 stage: ai_coding
@@ -17,4 +17,4 @@ Rules support glob patterns like `dependabot/*` or `*-bot`.
 
 You can still request a review manually for any excluded merge request.
 
-This feature is in beta and is gated behind the `duo_code_review_automated_rules` feature flag, enabled by default.
+This feature is gated behind the `duo_code_review_automated_rules` feature flag, enabled by default.

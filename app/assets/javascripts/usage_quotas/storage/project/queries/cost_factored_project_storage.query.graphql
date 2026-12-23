@@ -1,3 +1,4 @@
+# @feature_category: usage_visibility
 query getCostFactoredProjectStorageStatistics($fullPath: ID!) {
   project(fullPath: $fullPath) {
     id

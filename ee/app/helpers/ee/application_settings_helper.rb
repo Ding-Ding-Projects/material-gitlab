@@ -67,9 +67,6 @@ module EE
         :model_prompt_cache_enabled,
         :receptive_cluster_agents_enabled,
         :repository_size_limit,
-        :search_max_shard_size_gb,
-        :search_max_docs_denominator,
-        :search_min_docs_before_rollover,
         :secret_detection_token_revocation_enabled,
         :secret_detection_token_revocation_url,
         :secret_detection_token_revocation_token,
@@ -91,12 +88,19 @@ module EE
         :duo_availability,
         :duo_agent_platform_enabled,
         :duo_cli_enabled,
+        :duo_project_memory_enabled,
         :ai_audit_events_streaming_enabled,
+        :duo_token_usage_tracking_enabled,
+        :duo_workflow_file_attachments_enabled,
         :duo_namespace_access_rules,
         :duo_remote_flows_enabled,
         :duo_remote_flows_availability,
         :duo_foundational_flows_enabled,
         :duo_foundational_flows_availability,
+        :duo_scheduled_automations_enabled,
+        :duo_scheduled_automations_availability,
+        :duo_code_suggestions_enabled,
+        :duo_code_suggestions_availability,
         :duo_custom_agents_enabled,
         :duo_custom_agents_availability,
         :duo_custom_flows_enabled,
@@ -105,11 +109,56 @@ module EE
         :duo_external_agents_availability,
         :tool_approval_for_session_enabled,
         :tool_approval_for_session_availability,
+        :duo_auto_mode_enabled,
+        :duo_auto_mode_availability,
         :enabled_expanded_logging,
         :foundational_agents_default_enabled,
         :foundational_agents_statuses,
         # Add all Zoekt settings automatically
         *::Search::Zoekt::Settings.all_settings.keys,
+        *::Analytics::KnowledgeGraph::Settings.all_settings.keys,
+        :epic_move_list_limit,
+        :preview_billable_user_change_limit,
+        :insights_query_limit,
+        :issues_analytics_limit,
+        :dast_configuration_show_limit,
+        :dependency_firewall_cache_evaluation_limit,
+        :dependency_firewall_evaluation_limit,
+        :scanned_resources_artifacts_count_limit,
+        :scanned_resources_artifacts_size_limit_megabytes,
+        :scanned_resources_csv_download_limit,
+        :scanned_resources_pipelines_query_limit,
+        :vulnerability_bulk_dismiss_per_minute_limit,
+        :vulnerability_bulk_dismiss_per_hour_limit,
+        :merge_train_removal_limit_per_user,
+        :vulnerability_severity_override_per_minute_limit,
+        :vulnerability_severity_override_per_hour_limit,
+        :orbit_query_limit,
+        :orbit_indexing_status_limit,
+        :orbit_item_counts_limit,
+        :orbit_rate_limit_allowlist_raw,
+        :subscription_usage_per_minute_limit,
+        :subscription_usage_per_hour_limit,
+        :subscription_usage_per_day_limit,
+        :budget_cap_update_per_minute_limit,
+        :budget_cap_update_per_hour_limit,
+        :budget_cap_update_per_day_limit,
+        :subscriptions_payment_form_per_hour_limit,
+        :subscriptions_validate_payment_method_per_hour_limit,
+        :credits_usage_per_minute_limit,
+        :credits_usage_per_hour_limit,
+        :credits_usage_per_day_limit,
+        :ci_minutes_usage_projects_per_minute_limit,
+        :ci_minutes_usage_projects_per_hour_limit,
+        :trial_create_limit,
+        :hand_raise_lead_create_limit,
+        :user_add_on_assignment_bulk_create_limit,
+        :billed_users_scan_per_minute_limit,
+        :billed_users_scan_per_hour_limit,
+        :billed_users_scan_per_day_limit,
+        :seat_usage_export_limit,
+        :third_party_agents_direct_access_limit,
+        :duo_agent_platform_concurrent_sessions_limit,
         :duo_workflow_oauth_application_id,
         :scan_execution_policies_action_limit,
         :scan_execution_policies_schedule_limit,
@@ -138,6 +187,25 @@ module EE
         settings.concat(identity_verification_attributes)
         settings.concat(enable_promotion_management_attributes)
       end
+    end
+
+    # @return [Hash]
+    def admin_ai_governance_settings_data
+      {
+        ai_governance_enabled: @application_setting.ai_governance_enabled.to_s,
+        lock_ai_governance_enabled: @application_setting.lock_ai_governance_enabled.to_s,
+        ai_audit_events_storage_enabled: @application_setting.ai_audit_events_storage_enabled.to_s,
+        lock_ai_audit_events_storage_enabled: @application_setting.lock_ai_audit_events_storage_enabled.to_s,
+        ai_audit_events_streaming_enabled: @application_setting.ai_audit_events_streaming_enabled.to_s,
+        param_key: 'application_setting',
+        lock_label: s_('AdminSettings|Enforce for all groups'),
+        lock_help_text: s_('AdminSettings|Groups cannot change this setting.'),
+        update_path: security_and_compliance_admin_application_settings_path
+      }.merge(
+        ::Ai::Governance::SubSettings::SETTINGS_WITH_LOCKS.index_with do |attribute|
+          @application_setting.public_send(attribute).to_s # rubocop:disable GitlabSecurity/PublicSend -- attribute names from a frozen constant
+        end
+      )
     end
 
     def elasticsearch_objects_options(objects)
@@ -179,6 +247,9 @@ module EE
         git_abuse_rate_limit_attributes +
         delete_unconfirmed_users_attributes +
         %i[
+          audit_events_api_limit
+          project_audit_events_api_limit
+          group_audit_events_api_limit
           email_additional_text
           file_template_project_id
           git_two_factor_session_expiry
@@ -204,8 +275,16 @@ module EE
           dependency_scanning_sbom_scan_api_download_limit
           disable_invite_members
           auto_duo_code_review_enabled
+          auto_duo_code_review_on_push_enabled
+          duo_code_review_decisions_enabled
+          duo_code_review_level_allowed
+          duo_code_review_default_level
           duo_remote_flows_enabled
           lock_duo_remote_flows_enabled
+          duo_scheduled_automations_enabled
+          lock_duo_scheduled_automations_enabled
+          duo_code_suggestions_enabled
+          lock_duo_code_suggestions_enabled
           ci_job_telemetry_sampling_rate
           duo_custom_agents_enabled
           lock_duo_custom_agents_enabled
@@ -217,7 +296,11 @@ module EE
           built_in_project_templates_enabled
           lock_built_in_project_templates_enabled
           duo_template_project_id
-        ]
+          ai_governance_enabled
+          lock_ai_governance_enabled
+          ai_audit_events_storage_enabled
+          lock_ai_audit_events_storage_enabled
+        ] + ::Ai::Governance::SubSettings::SETTINGS_WITH_LOCKS
     end
 
     def self.merge_request_appovers_rules_attributes
@@ -410,6 +493,25 @@ module EE
       License.feature_available?(:custom_roles)
     end
 
+    def sms_cost_restricted_dial_code_countries
+      countries_by_dial_code = World.countries_for_select
+        .group_by { |*, dial_code| dial_code.to_i }
+        .transform_values { |countries| countries.map { |name, alpha2| [name, alpha2] } }
+      unmatched_codes = Array(@application_setting.sms_cost_restricted_dial_codes) - countries_by_dial_code.keys
+
+      countries_by_dial_code.merge(unmatched_codes.index_with { [] })
+    end
+
+    def slack_mcp_server_configurable?
+      ::Ai::Catalog::McpServers::SlackHelper.server_configurable_by?(current_user)
+    end
+
+    def dap_session_limit_configurable?
+      return false unless ::Feature.enabled?(:duo_agent_platform_concurrent_sessions_limit, :instance)
+
+      ::License.feature_available?(:ai_workflows) || ::GitlabSubscriptions::Duo.active_self_managed_gitlab_credits?
+    end
+
     private
 
     def policy_setting
@@ -430,6 +532,7 @@ module EE
         ci_requires_identity_verification_on_free_plan
         credit_card_verification_enabled
         phone_verification_enabled
+        sms_cost_restricted_dial_codes_raw
         telesign_api_key
         telesign_customer_xid
       ]
@@ -442,7 +545,7 @@ module EE
     end
 
     def bso_provisioning_warning?(user_provisioning_config)
-      ::Feature.enabled?(:bso_minimal_access_fallback, :instance) && user_provisioning_config.enabled?
+      user_provisioning_config.enabled?
     end
   end
 end

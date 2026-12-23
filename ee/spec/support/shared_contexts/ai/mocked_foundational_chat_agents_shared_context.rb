@@ -44,6 +44,22 @@ RSpec.shared_context 'with mocked Foundational Chat Agents' do
     foundational_chat_agent_2[:reference]
   end
 
+  let(:foundational_chat_agent_with_questions) do
+    {
+      id: 4,
+      reference: 'agent_with_questions',
+      version: 'v1',
+      name: 'Agent With Questions',
+      description: 'An agent that customises the chat empty state',
+      suggested_questions: [
+        'What can you help me with?',
+        'How do I get started?',
+        'Show me an example',
+        'What are your limits?'
+      ]
+    }
+  end
+
   let(:foundational_hidden_chat_agent) do
     {
       id: 99,

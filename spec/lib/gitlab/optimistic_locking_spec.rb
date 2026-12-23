@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Gitlab::OptimisticLocking do
   let!(:pipeline) { create(:ci_pipeline) }
   let!(:pipeline2) { Ci::Pipeline.find(pipeline.id) }
-  let(:histogram) { spy('prometheus metric') }
+  let(:histogram) { instance_double(Prometheus::Client::Histogram, observe: nil) }
 
   before do
     allow(described_class)
@@ -17,7 +17,7 @@ RSpec.describe Gitlab::OptimisticLocking do
     let(:name) { 'optimistic_locking_spec' }
 
     context 'when state changed successfully without retries' do
-      subject do
+      subject(:execute) do
         described_class.retry_lock(pipeline, name: name) do |lock_subject|
           lock_subject.update_column(:status, 'failed')
         end
@@ -26,27 +26,25 @@ RSpec.describe Gitlab::OptimisticLocking do
       it 'does not reload object' do
         expect(pipeline).not_to receive(:reset)
 
-        subject
+        execute
       end
 
       it 'does not create log record' do
         expect(described_class.retry_lock_logger).not_to receive(:info)
 
-        subject
+        execute
       end
 
       it 'adds number of retries to histogram' do
-        subject
+        execute
 
         expect(histogram).to have_received(:observe).with({}, 0).once
       end
     end
 
     context 'when at least one retry happened, the change succeeded' do
-      subject do
-        described_class.retry_lock(pipeline2, name: 'optimistic_locking_spec') do |lock_subject|
-          lock_subject.drop
-        end
+      subject(:execute) do
+        described_class.retry_lock(pipeline2, name: 'optimistic_locking_spec', &:drop)
       end
 
       before do
@@ -57,7 +55,7 @@ RSpec.describe Gitlab::OptimisticLocking do
         expect(pipeline2).to receive(:reset).and_call_original
         expect(pipeline2).to receive(:drop).twice.and_call_original
 
-        subject
+        execute
       end
 
       it 'creates a single log record' do
@@ -66,18 +64,18 @@ RSpec.describe Gitlab::OptimisticLocking do
           .once
           .with(hash_including(:time_s, name: name, retries: 1))
 
-        subject
+        execute
       end
 
       it 'adds number of retries to histogram' do
-        subject
+        execute
 
         expect(histogram).to have_received(:observe).with({}, 1)
       end
     end
 
     context 'when MAX_RETRIES attempts exceeded' do
-      subject do
+      subject(:execute) do
         described_class.retry_lock(pipeline, max_retries, name: name) do |lock_subject|
           lock_subject.lock_version = 100
           lock_subject.drop
@@ -89,7 +87,7 @@ RSpec.describe Gitlab::OptimisticLocking do
       it 'raises an exception' do
         expect(pipeline).to receive(:drop).exactly(max_retries + 1).times.and_call_original
 
-        expect { subject }.to raise_error(ActiveRecord::StaleObjectError)
+        expect { execute }.to raise_error(ActiveRecord::StaleObjectError)
       end
 
       it 'creates a single log record' do
@@ -98,11 +96,11 @@ RSpec.describe Gitlab::OptimisticLocking do
           .once
           .with(hash_including(:time_s, name: name, retries: max_retries))
 
-        expect { subject }.to raise_error(ActiveRecord::StaleObjectError)
+        expect { execute }.to raise_error(ActiveRecord::StaleObjectError)
       end
 
       it 'adds number of retries to histogram' do
-        expect { subject }.to raise_error(ActiveRecord::StaleObjectError)
+        expect { execute }.to raise_error(ActiveRecord::StaleObjectError)
 
         expect(histogram).to have_received(:observe).with({}, max_retries)
       end

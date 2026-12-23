@@ -4,19 +4,14 @@ require 'spec_helper'
 
 RSpec.describe Achievements::DestroyUserAchievementService, feature_category: :user_profile do
   describe '#execute' do
-    let_it_be(:maintainer) { create(:user) }
-    let_it_be(:owner) { create(:user) }
     let_it_be(:group) { create(:group) }
+    let_it_be(:maintainer) { create(:user, maintainer_of: group) }
+    let_it_be(:owner) { create(:user, owner_of: group) }
 
     let_it_be(:achievement) { create(:achievement, namespace: group) }
     let_it_be(:user_achievement) { create(:user_achievement, achievement: achievement) }
 
     subject(:response) { described_class.new(current_user, user_achievement).execute }
-
-    before_all do
-      group.add_maintainer(maintainer)
-      group.add_owner(owner)
-    end
 
     context 'when user does not have permission' do
       let(:current_user) { maintainer }
@@ -34,6 +29,13 @@ RSpec.describe Achievements::DestroyUserAchievementService, feature_category: :u
       it 'deletes the achievement' do
         expect(response).to be_success
         expect(Achievements::UserAchievement.find_by(id: user_achievement.id)).to be_nil
+      end
+
+      it 'returns an error without delete_user_achievement' do
+        stub_ability(owner, user_achievement, delete_user_achievement: false)
+
+        expect(response).to be_error
+        expect(Achievements::UserAchievement.find_by(id: user_achievement.id)).to be_present
       end
     end
   end

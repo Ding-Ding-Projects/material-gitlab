@@ -5,15 +5,14 @@ require 'spec_helper'
 RSpec.describe 'projects/pages/show' do
   include LetsEncryptHelpers
 
-  let(:project) { create(:project, :repository) }
-  let(:user) { create(:user) }
-  let(:domain) { create(:pages_domain, project: project) }
+  let_it_be(:user) { create(:user) }
+  let_it_be(:project) { create(:project, maintainers: user) }
+  let(:domain) { build_stubbed(:pages_domain, project: project) }
 
   before do
     allow(project).to receive(:pages_deployed?).and_return(true)
     stub_pages_setting(external_https: true)
     stub_lets_encrypt_settings
-    project.add_maintainer(user)
 
     assign(:project, project)
     allow(view).to receive(:current_user).and_return(user)
@@ -29,13 +28,11 @@ RSpec.describe 'projects/pages/show' do
     it "doesn't show auto ssl error warning" do
       render
 
-      expect(rendered).not_to have_content(warning_message)
+      expect(rendered).to have_no_content(warning_message)
     end
 
     context "when domain is not verified" do
-      before do
-        domain.update!(verified_at: nil)
-      end
+      let(:domain) { build_stubbed(:pages_domain, :unverified, project: project) }
 
       it 'shows auto ssl error warning' do
         render
@@ -54,13 +51,11 @@ RSpec.describe 'projects/pages/show' do
     it "doesn't show auto ssl error warning" do
       render
 
-      expect(rendered).not_to have_content(error_message)
+      expect(rendered).to have_no_content(error_message)
     end
 
     context "when we failed to obtain Let's Encrypt's certificate" do
-      before do
-        domain.update!(auto_ssl_failed: true)
-      end
+      let(:domain) { build_stubbed(:pages_domain, project: project, auto_ssl_failed: true) }
 
       it 'shows auto ssl error warning' do
         render

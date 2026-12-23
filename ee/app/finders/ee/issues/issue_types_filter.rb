@@ -43,7 +43,7 @@ module EE
 
       def epic_type_allowed?
         return false unless parent&.licensed_feature_available?(:epics)
-        return false if parent.is_a?(Project) && !parent.project_epics_enabled?
+        return false if parent.is_a?(Project) && !::WorkItems::ProjectEpics.enabled_for?(parent)
 
         true
       end
@@ -51,7 +51,7 @@ module EE
       def epic_type_allowed_in_group_projects?
         return true unless parent.is_a?(Group)
 
-        parent.project_epics_enabled?
+        ::WorkItems::ProjectEpics.enabled_for?(parent)
       end
 
       def without_epic_type_in_projects(issues)

@@ -4,6 +4,8 @@ module Resolvers
   module Analytics
     module CustomDashboards
       class DashboardResolver < BaseResolver
+        include ::Analytics::CustomDashboards::ScopedToCurrentOrganization
+
         type ::Types::Analytics::CustomDashboards::DashboardType, null: true
 
         argument :id,
@@ -12,14 +14,11 @@ module Resolvers
           description: 'Dashboard ID.'
 
         def resolve(id:)
-          dashboard = GitlabSchema.object_from_id(id, expected_type: ::Analytics::CustomDashboards::Dashboard)
+          dashboard = find_current_organization_dashboard(id)
+          return unless dashboard
+          return unless Ability.allowed?(current_user, :read_custom_dashboard, dashboard)
 
-          ::Gitlab::Graphql::Lazy.with_value(dashboard) do |resolved_dashboard|
-            next unless resolved_dashboard
-            next unless Ability.allowed?(current_user, :read_custom_dashboard, resolved_dashboard)
-
-            resolved_dashboard
-          end
+          dashboard
         end
       end
     end

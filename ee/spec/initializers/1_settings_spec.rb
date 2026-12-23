@@ -16,38 +16,70 @@ RSpec.describe '1_settings', feature_category: :settings do
         ai_active_context_migration_worker
         ai_active_context_task_worker
         ai_catalog_items_aggregate_last30_day_usage_worker
+        ai_compliance_anthropic_schedule_ingestion_worker
         ai_conversation_cleanup_cron_worker
+        ai_dump_token_daily_usage_write_buffer_cron_worker
+        ai_duo_workflows_cleanup_session_capsules_worker
+        ai_duo_workflows_cleanup_session_files_worker
         ai_duo_workflows_fail_stuck_workflows_worker
+        ai_duo_workflows_sync_session_credits_cron_worker
+        ai_flow_schedule_worker
         analytics_cycle_analytics_consistency_worker
         analytics_cycle_analytics_incremental_worker
         analytics_cycle_analytics_reaggregation_worker
         analytics_cycle_analytics_stage_aggregation_worker
         analytics_devops_adoption_create_all_snapshots_worker
         analytics_dump_ai_user_metrics_database_write_buffer_cron_worker
-        analytics_refresh_ai_events_counts_cron_worker
+        analytics_knowledge_graph_auto_index_worker
+        analytics_orbit_schedule_disable_ended_trials_worker
         analytics_usage_trends_count_job_trigger_worker
         analytics_value_stream_dashboard_count_worker
         app_sec_dast_profile_schedule_worker
         arkose_blocked_users_report_worker
+        artifact_registry_air_gapped_usage_cron_worker
+        artifact_registry_billing_state_run_worker
+        artifact_registry_connected_usage_cron_worker
+        artifact_registry_usage_limit_lift_sweep_worker
+        audit_events_streaming_nats_consumer_worker
         authn_data_retention_authentication_event_archive_worker
+        authn_data_retention_iam_outbox_cleanup_worker
         authn_data_retention_oauth_access_grant_archive_worker
         authn_data_retention_oauth_access_token_archive_worker
+        authn_iam_replication_reconciliation_oauth_access_tokens
+        authn_iam_replication_reconciliation_oauth_applications
         authorized_project_update_periodic_recalculate_worker
+        authz_project_authorizations_refresh_worker
+        authz_reverify_project_authorizations_cron_worker
         background_operations_worker_main_database
         background_operations_worker_ci_database
         background_operations_worker_sec_database
+        background_operations_worker_pm_database
         background_operations_worker_cell_local_main_database
         background_operations_worker_cell_local_ci_database
         background_operations_worker_cell_local_sec_database
+        background_operations_worker_cell_local_pm_database
         batched_background_migrations_worker
         batched_background_migration_worker_ci_database
         batched_background_migration_worker_sec_database
+        batched_background_migration_worker_pm_database
         batched_git_ref_updates_cleanup_scheduler_worker
+        background_operation_ci_running_builds_delete_stale
+        background_operation_delete_expired_ml_runs
+        background_operation_dependency_firewall_prevented_packages_delete_expired
         background_operation_environments_auto_delete
+        background_operation_merge_request_cleanup_schedules_delete_completed
+        background_operation_merge_requests_clear_old_merged_cached_html
+        background_operation_merge_requests_clear_stale_cached_html
+        background_operation_notes_clear_old_cached_html
+        background_operation_notes_clear_stale_cached_html
+        background_operation_todos_delete_old_done
+        background_operation_work_item_agent_plan_versions_delete_expired
         bbo_users_delete_unconfirmed_secondary
         bulk_imports_stale_import_worker
+        cd_rollouts_prune_incoming_events_worker
         cells_schedule_claims_verification_worker
         ci_archive_traces_cron_worker
+        ci_catalog_bundled_resources_sync_worker
         ci_catalog_resources_aggregate_last30_day_usage_worker
         ci_catalog_resources_cleanup_last_usages_worker
         ci_catalog_resources_process_sync_events_worker
@@ -58,6 +90,7 @@ RSpec.describe '1_settings', feature_category: :settings do
         ci_pipelines_expire_artifacts_worker
         ci_project_mirrors_consistency_check_worker
         ci_runners_stale_group_runners_prune_worker_cron
+        ci_runners_runner_manager_cap_worker
         ci_runners_stale_machines_cleanup_worker
         ci_runner_versions_reconciliation_worker
         ci_schedule_bulk_delete_job_artifact_cron_worker
@@ -71,20 +104,24 @@ RSpec.describe '1_settings', feature_category: :settings do
         cleanup_package_registry_worker
         click_house_ci_finished_builds_sync_worker
         click_house_dump_all_write_buffers_cron_worker
+        click_house_duo_workflows_model_aliases_sync_cron_worker
         click_house_event_authors_consistency_cron_worker
         click_house_event_namespace_paths_consistency_cron_worker
         click_house_events_sync_worker
+        click_house_namespace_organizations_sync_cron_worker
         click_house_rebuild_materialized_view_cron_worker
-        compliance_violations_consistency_worker
         concurrency_limit_resume_worker
         container_expiration_policy_worker
+        database_db_key_base_reencryption_cron_worker
         database_monitor_locked_tables_cron_worker
         deactivated_pages_deployments_delete_cron_worker
         deactivate_expired_deployments_cron_worker
         delete_expired_dependency_exports_worker
         delete_expired_trigger_token_worker
         delete_expired_vulnerability_exports_worker
+        dependency_management_prune_remediations_worker
         deploy_tokens_expiring_worker
+        search_elastic_change_trigger_cron_worker
         search_elastic_cluster_reindexing_cron_worker
         search_elastic_index_bulk_cron_worker
         search_elastic_index_initial_bulk_cron_worker
@@ -95,8 +132,10 @@ RSpec.describe '1_settings', feature_category: :settings do
         framework_evaluation_scheduler_worker
         geo_checksum_mismatch_reporting_worker
         geo_ci_job_artifact_verification_summary_calculator_worker
+        geo_logical_replication_heartbeat_worker
         geo_metrics_update_worker
         geo_prune_event_log_worker
+        geo_registry_blob_location_backfill_cron_worker
         geo_registry_sync_worker
         geo_repository_registry_sync_worker
         geo_secondary_registry_consistency_worker
@@ -109,14 +148,17 @@ RSpec.describe '1_settings', feature_category: :settings do
         gitlab_subscriptions_add_on_purchases_cleanup_worker
         gitlab_subscriptions_add_on_purchases_schedule_bulk_refresh_user_assignments_worker
         gitlab_subscriptions_offline_cloud_license_provision_worker
+        govern_policy_engine_settings_drift_check_worker
         group_secret_rotation_reminder_batch_worker
         group_secrets_manager_maintenance_tasks_cron_worker
         group_secrets_manager_reap_orphan_tasks_cron_worker
         historical_data_worker
         image_ttl_group_policy_worker
         import_export_project_cleanup_worker
+        import_offline_stale_export_worker
         import_placeholder_user_cleanup_worker
         import_stuck_project_import_jobs
+        import_sync_repositories_schedule_repairs_cron_worker
         inactive_projects_deletion_cron_worker
         incident_management_persist_oncall_rotation_worker
         incident_management_schedule_escalation_check_worker
@@ -132,21 +174,26 @@ RSpec.describe '1_settings', feature_category: :settings do
         ldap_sync_worker
         licenses_reset_submit_license_usage_data_banner
         loose_foreign_keys_ci_pipelines_builds_cleanup_worker
+        loose_foreign_keys_ci_runners_cleanup_worker
         loose_foreign_keys_cleanup_worker
         loose_foreign_keys_merge_request_diff_commit_cleanup_worker
         lost_transaction_recovery_worker
         topology_service_stale_requests_cleanup_worker
         manage_evidence_worker
+        mcp_audit_close_idle_sessions_worker
         member_invitation_reminder_emails_worker
         members_expiring_worker
         members_schedule_prune_deletions_worker
         merge_requests_process_scheduled_merge
         merge_trains_unstick_stuck_merges_cron_worker
         minimal_access_provisioning_notification_worker
+        ml_schedule_experiment_deletion_cron_worker
         mobile_push_prune_stale_subscriptions_worker
+        mobile_push_working_hours_resume_worker
         namespaces_enable_descendants_cache_cron_worker
         namespaces_process_outdated_namespace_descendants_cron_worker
         namespaces_prune_aggregation_schedules_worker
+        namespaces_state_propagation_cron_worker
         namespaces_stuck_transfers_cancel_cron_worker
         object_storage_delete_stale_direct_uploads_worker
         observability_alert_query_worker
@@ -155,6 +202,7 @@ RSpec.describe '1_settings', feature_category: :settings do
         package_metadata_cve_enrichment_sync_worker
         package_metadata_licenses_sync_worker
         package_metadata_malware_advisories_sync_worker
+        package_metadata_package_versions_sync_worker
         packages_cleanup_delete_orphaned_dependencies_worker
         pages_domain_removal_cron_worker
         pages_domain_ssl_renewal_cron_worker
@@ -163,7 +211,12 @@ RSpec.describe '1_settings', feature_category: :settings do
         performance_bar_stats
         personal_access_tokens_expired_notification_worker
         personal_access_tokens_expiring_worker
+        pg_ash_rollup_cleanup_worker
+        pg_ash_rollup_hour_worker
+        pg_ash_rollup_minute_worker
+        pg_ash_rotate_worker
         pipeline_schedule_worker
+        postgres_dynamic_partitions_detach_finalizer
         postgres_dynamic_partitions_dropper
         postgres_dynamic_partitions_manager
         projects_schedule_refresh_build_artifacts_size_statistics_worker
@@ -173,6 +226,7 @@ RSpec.describe '1_settings', feature_category: :settings do
         prune_old_events_worker
         publish_release_worker
         reconcile_namespace_secret_counts_cron_worker
+        refresh_billable_usage_daily_totals_cron_worker
         remove_expired_group_links_worker
         remove_expired_members_worker
         remove_unaccepted_member_invites_worker
@@ -188,14 +242,20 @@ RSpec.describe '1_settings', feature_category: :settings do
         search_zoekt_metrics_update_cron_worker
         search_zoekt_rollout_worker
         search_zoekt_scheduling_worker
+        sec_namespace_mirrors_consistency_check_worker
+        sec_project_mirrors_consistency_check_worker
         security_analyzer_namespace_statuses_schedule_worker
         security_create_orchestration_policy_worker
         security_dependency_firewall_flush_activity_stats_write_buffer_cron_worker
+        security_dependency_firewall_flush_prevented_packages_write_buffer_cron_worker
+        security_dependency_firewall_schedule_daily_group_prevented_stats_refresh_cron_worker
+        security_dependency_firewall_schedule_daily_namespace_monitor_stats_refresh_cron_worker
         security_destroy_expired_sbom_scans_worker
         security_orchestration_policy_rule_schedule_worker
         security_pipeline_execution_policies_schedule_worker
         security_pipeline_execution_schedule_policies_cleanup_stale_test_runs_worker
         security_scan_execution_policies_schedule_worker
+        security_scan_result_policies_sweep_stale_running_violations_worker
         security_scans_purge_worker
         security_finding_enrichments_purge_worker
         security_unassign_policy_configurations_for_expired_licenses_worker
@@ -207,6 +267,7 @@ RSpec.describe '1_settings', feature_category: :settings do
         stuck_merge_jobs_worker
         sync_seat_link_worker
         sync_service_token_worker
+        terraform_state_destroy_cron_worker
         timeout_pending_status_check_responses_worker
         update_container_registry_info_worker
         update_locked_unknown_artifacts_worker
@@ -228,6 +289,7 @@ RSpec.describe '1_settings', feature_category: :settings do
         vulnerability_statistics_schedule_worker
         virtual_registries_cleanup_enqueue_policy_worker
         work_items_traversal_ids_healing_cron_worker
+        workforce_schedule_hierarchy_syncs_worker
         x509_issuer_crl_check_worker
         drop_timed_out_worker
       ]
@@ -235,11 +297,13 @@ RSpec.describe '1_settings', feature_category: :settings do
 
     let(:expected_saas_jobs) do
       %w[
+        analytics_orbit_disable_beta_enrollments_worker
         block_pipl_users_worker
         cleanup_build_name_worker
         delete_pipl_users_worker
         disable_legacy_open_source_license_for_inactive_projects
         gitlab_subscriptions_schedule_refresh_seats_worker
+        gitlab_subscriptions_trials_schedule_usage_capture_worker
         namespaces_schedule_dormant_member_removal_worker
         notify_seats_exceeded_batch_worker
         send_recurring_notifications_worker
@@ -345,7 +409,7 @@ RSpec.describe '1_settings', feature_category: :settings do
   end
 
   describe '`secure` attribute for Duo Workflow' do
-    context 'secure setting' do
+    context 'with secure setting' do
       before do
         Settings.duo_workflow = {}
       end

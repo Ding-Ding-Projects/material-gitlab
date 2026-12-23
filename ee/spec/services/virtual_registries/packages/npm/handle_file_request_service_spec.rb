@@ -27,7 +27,8 @@ RSpec.describe VirtualRegistries::Packages::Npm::HandleFileRequestService, :aggr
 
       it 'returns a success service response' do
         event_data = event_data_from(action)
-        expect(service).to receive(:can?).and_call_original
+        allow(Ability).to receive(:allowed?).and_call_original
+        expect(Ability).to receive(:allowed?).with(user, :read_virtual_registry, registry).and_call_original
 
         if action == :download_file
           expect_next_found_instance_of(::VirtualRegistries::Packages::Npm::Cache::Remote::Entry) do |entry|
@@ -279,6 +280,12 @@ RSpec.describe VirtualRegistries::Packages::Npm::HandleFileRequestService, :aggr
       it { is_expected.to eq(described_class::ERRORS[:unauthorized]) }
     end
 
+    context 'with a user without access to the registry' do
+      let(:user) { create(:user) }
+
+      it { is_expected.to eq(described_class::ERRORS[:unauthorized]) }
+    end
+
     context 'with registry with no upstreams' do
       let_it_be(:registry_without_upstreams) do
         create(:virtual_registries_packages_npm_registry, group: registry.group)
@@ -308,10 +315,7 @@ RSpec.describe VirtualRegistries::Packages::Npm::HandleFileRequestService, :aggr
         .with(headers: headers.compact)
         .to_return(response)
 
-      # When if_none_match is set, register a more specific stub that also
-      # requires the If-None-Match header. WebMock checks stubs in reverse
-      # order, so this (registered last) is checked first for head_upstream
-      # requests that include the header.
+      # Register the conditional HEAD stub last because WebMock checks newer stubs first.
       return unless if_none_match.present?
 
       stub_request(:head, upstream_resource_url)

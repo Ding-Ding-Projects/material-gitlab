@@ -30,6 +30,6 @@ class Admin::UserPermissionExportsController < Admin::ApplicationController
   end
 
   def check_user_permission_export_availability!
-    render_404 unless current_user.can?(:export_user_permissions)
+    render_404 unless Ability.allowed?(current_user, :export_user_permissions)
   end
 end

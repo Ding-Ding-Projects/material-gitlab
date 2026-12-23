@@ -1,7 +1,7 @@
 ---
 stage: ModelOps
 group: MLOps
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Model registry
 ---
 
@@ -16,7 +16,7 @@ title: Model registry
 
 - [Introduced](https://gitlab.com/groups/gitlab-org/-/work_items/9423) in GitLab 16.8 as an [experiment](../../../../policy/development_stages_support.md#experiment) release [with a feature flag](../../../../administration/feature_flags/_index.md) named `model_registry`. Disabled by default. To enable the feature, an administrator can [enable the feature flag](../../../../administration/feature_flags/_index.md) named `model_registry`.
 - [Changed](https://gitlab.com/groups/gitlab-org/-/work_items/9423) to beta in GitLab 17.1.
-- [Changed](https://gitlab.com/groups/gitlab-org/-/epics/14998) to general availability in GitLab 17.6.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/498403) in GitLab 17.6. Feature flag `model_registry` removed.
 
 {{< /history >}}
 
@@ -62,7 +62,7 @@ To create a new machine learning model by using the GitLab UI:
    - Select **Create model** if you have no models yet.
    - In the upper-right corner, select **Create/Import model** then select **Create new model** in the dropdown list.
 1. Complete the fields:
-   - Enter a unique name for your model name.
+   - Enter a unique name for your model.
    - Optional. Provide a description for the model.
 1. Select **Create**.
 
@@ -87,9 +87,9 @@ To delete a model and all its associated versions:
 
 1. In the left sidebar, select **Deploy** > **Model registry**.
 1. Find the model you want to delete.
-1. In the most right column, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}) and **Delete model**.
+1. In the rightmost column, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}) and **Delete model**.
 
-Alternatively you can delete models from the model details page:
+Alternatively, you can delete models from the model details page:
 
 1. In the left sidebar, select **Deploy** > **Model registry**.
 1. Find the model you want to delete.
@@ -105,10 +105,10 @@ To delete a model version:
 1. Find the model with a version you want to delete.
 1. Select the model name to view its details.
 1. Select the **Versions** tab.
-1. Find the model version you want to delete
-1. In the most right column, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}) and **Delete version**.
+1. Find the model version you want to delete.
+1. In the rightmost column, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}) and **Delete version**.
 
-Alternatively you can delete models from the model version details page:
+Alternatively, you can delete models from the model version details page:
 
 1. In the left sidebar, select **Deploy** > **Model registry**.
 1. Find the model with a version you want to delete.
@@ -134,7 +134,9 @@ To add artifacts to a model version:
 
 Alternatively, you can drag and drop files in the drop area. The artifacts are automatically uploaded.
 
-Because each file has a size limit of 5 GB, you must partition larger models.
+If you upload a file with the same path and name as an existing artifact, the new file replaces the existing artifact.
+
+By default, each file can be up to 10 GiB. To upload a larger model, split it into multiple files.
 
 ### Delete artifacts from a model version
 
@@ -164,7 +166,7 @@ Files can either be uploaded to a model version using:
 - The package registry, where a model version is associated to a package of name `<model_name>/<model_version>`.
 - The MLflow client compatibility. [View details](../experiment_tracking/mlflow_client.md#logging-artifacts-to-a-model-version).
 
-Users can log metrics and a parameters of a model version through the MLflow client compatibility, [see details](../experiment_tracking/mlflow_client.md#logging-metrics-and-parameters-to-a-model-version)
+Users can log metrics and parameters of a model version through the MLflow client compatibility. [See details](../experiment_tracking/mlflow_client.md#logging-metrics-and-parameters-to-a-model-version).
 
 ## Link a model version to a CI/CD job
 
@@ -175,8 +177,8 @@ This can be done through the MLflow client compatibility. [View details](../expe
 ## Model versions and semantic versioning
 
 The version of a model version in GitLab must follow [Semantic Version specification](https://semver.org/).
-Using semantic versioning facilitates model deployment, by communicating which
-if a new version can be deployed without changes to the application:
+Using semantic versioning facilitates model deployment, by communicating whether
+a new version can be deployed without changes to the application:
 
 - **Major (integer)**: A change in the major component signifies a breaking change in the model, and that the application
   that consumes the model must be updated to properly use this new version.

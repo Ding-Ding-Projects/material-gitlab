@@ -46,17 +46,17 @@ module GroupTree
     paginate(query)
   end
 
+  # group_tree_finder already pushed the filter into the finder on the advanced path,
+  # so searching the relation again here would be redundant.
   def filtered_groups(groups)
+    return paginate(groups) if advanced_group_tree_finder?
+
     paginate(groups.search(safe_params[:filter]))
   end
 
   def groups_with_ancestors(group_ids)
-    # We find the ancestors by ID of the search results here.
-    # Otherwise the ancestors would also have filters applied,
-    # which would cause them not to be preloaded.
-    #
-    # Pagination needs to be applied before loading the ancestors to
-    # make sure ancestors are not cut off by pagination.
+    # Find ancestors by ID so the search filters do not apply to them and they get preloaded.
+    # Paginate before this so pagination does not cut off ancestors.
     ancestors = Group.where(id: group_ids).self_and_ancestors
     ancestors = ancestors.self_or_ancestors_inactive if inactive?
     ancestors.with_selects_for_list
@@ -85,11 +85,35 @@ module GroupTree
     safe_params[:filter].present? || inactive?
   end
 
+  # With the flag off the legacy finder is called with exactly the params it got before,
+  # so the flag-off path stays the old behaviour. search_include_parents: false keeps
+  # matching a group's own path and name rather than widening to full paths.
+  def group_tree_finder(finder_params)
+    return ::GroupsFinder.new(current_user, finder_params) unless advanced_group_tree_finder?
+
+    ::Namespaces::GroupsFinder.new(
+      current_user,
+      finder_params.merge(search: safe_params[:filter], search_include_parents: false)
+    )
+  end
+
+  # namespaces_advanced_groups_finder is already fully enabled, so it cannot roll this
+  # out gradually. group_children_advanced_finder is what makes that possible.
+  def advanced_group_tree_finder?
+    ::Feature.enabled?(:namespaces_advanced_groups_finder, current_user) &&
+      ::Feature.enabled?(:group_children_advanced_finder, current_user)
+  end
+
   def safe_params
-    params.merge(
-      active: Gitlab::Utils.to_boolean(params[:active]),
-      archived: Gitlab::Utils.to_boolean(params[:archived], default: params[:archived])
-    ).permit(:sort, :filter, :parent_id, :page, :archived, :active, :cursor, :pagination)
+    filters = group_tree_filters
+    filters.merge(
+      active: Gitlab::Utils.to_boolean(filters[:active]),
+      archived: Gitlab::Utils.to_boolean(filters[:archived], default: filters[:archived])
+    )
   end
   strong_memoize_attr :safe_params
+
+  def group_tree_filters
+    params.permit(:sort, :filter, :parent_id, :page, :archived, :active, :cursor, :pagination)
+  end
 end

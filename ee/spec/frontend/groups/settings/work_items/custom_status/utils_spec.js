@@ -74,7 +74,7 @@ describe('Utils Functions', () => {
       expect(result).toEqual(currentStatus);
     });
 
-    it('returns status from same category when exact match is not found', () => {
+    it('returns status from same category if exact match is not found', () => {
       const newStatusOptions = [
         { id: 'different-1', name: 'Different To Do', category: 'to_do' },
         { id: 'done-1', name: 'Done Status', category: 'done' },
@@ -86,7 +86,7 @@ describe('Utils Functions', () => {
       expect(result.category).toBe(currentStatus.category);
     });
 
-    it('returns first status when no same category status exists', () => {
+    it('returns first status if no same category status exists', () => {
       const newStatusOptions = [
         { id: 'done-1', name: 'Done Status', category: 'done' },
         { id: 'progress-1', name: 'In Progress', category: 'in_progress' },
@@ -97,7 +97,7 @@ describe('Utils Functions', () => {
       expect(result).toEqual(newStatusOptions[0]);
     });
 
-    it('returns undefined when new status options array is empty', () => {
+    it('returns undefined for an empty new status options array', () => {
       const result = getSelectedStatus(currentStatus, []);
 
       expect(result).toBeUndefined();
@@ -178,7 +178,7 @@ describe('Utils Functions', () => {
       expect(result).toHaveLength(2);
     });
 
-    it('returns empty array when no matching states found', () => {
+    it('returns empty array if no matching states are found', () => {
       const customStatus = {
         id: 'custom-1',
         name: 'Custom Status',
@@ -190,7 +190,7 @@ describe('Utils Functions', () => {
       expect(result).toEqual([]);
     });
 
-    it('returns all statuses when current status category is not in STATUS_CATEGORIES_MAP', () => {
+    it('returns no statuses for a current status category missing from STATUS_CATEGORIES_MAP', () => {
       const unmappedStatus = {
         id: 'unmapped-1',
         name: 'Unmapped Status',

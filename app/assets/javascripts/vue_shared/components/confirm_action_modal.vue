@@ -154,7 +154,7 @@ export default {
     @hide="checkModalClose"
     @hidden="$emit('close')"
   >
-    <slot></slot>
+    <slot />
 
     <slot v-if="errorMessage" name="error" :message="errorMessage">
       <gl-alert variant="danger" :dismissible="false" class="gl-mt-4">

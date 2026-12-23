@@ -47,11 +47,15 @@ describe('UserCounts component', () => {
       expect(issuesCounter.attributes('class')).toContain('dashboard-shortcuts-issues');
     });
 
-    it('updates issues counter when userCounts changes externally', async () => {
-      expect(findIssuesCounter().props('count')).toBe(userCounts.assigned_issues);
-      userCounts.assigned_issues = 123;
-      await nextTick();
-      expect(findIssuesCounter().props('count')).toBe(123);
+    describe('when userCounts changes externally', () => {
+      beforeEach(async () => {
+        userCounts.assigned_issues = 123;
+        await nextTick();
+      });
+
+      it('updates issues counter', () => {
+        expect(findIssuesCounter().props('count')).toBe(123);
+      });
     });
 
     it('renders merge requests counter', () => {
@@ -76,20 +80,30 @@ describe('UserCounts component', () => {
         expect(todosCounter.attributes('class')).toContain('shortcuts-todos');
       });
 
-      it('should update todo counter when event with count is emitted', async () => {
-        createWrapper();
-        const count = 100;
-        document.dispatchEvent(new CustomEvent('todo:toggle', { detail: { count } }));
-        await nextTick();
-        expect(findTodosCounter().props('count')).toBe(count);
+      describe('when event with count is emitted', () => {
+        let count;
+        beforeEach(async () => {
+          createWrapper();
+          count = 100;
+          document.dispatchEvent(new CustomEvent('todo:toggle', { detail: { count } }));
+          await nextTick();
+        });
+
+        it('should update todo counter', () => {
+          expect(findTodosCounter().props('count')).toBe(count);
+        });
       });
 
-      it('should update todo counter when event with diff is emitted', async () => {
-        createWrapper();
-        expect(findTodosCounter().props('count')).toBe(3);
-        document.dispatchEvent(new CustomEvent('todo:toggle', { detail: { delta: -2 } }));
-        await nextTick();
-        expect(findTodosCounter().props('count')).toBe(1);
+      describe('when event with diff is emitted', () => {
+        beforeEach(async () => {
+          createWrapper();
+          document.dispatchEvent(new CustomEvent('todo:toggle', { detail: { delta: -2 } }));
+          await nextTick();
+        });
+
+        it('should update todo counter', () => {
+          expect(findTodosCounter().props('count')).toBe(1);
+        });
       });
     });
   });

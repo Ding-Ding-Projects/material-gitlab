@@ -349,10 +349,6 @@ class CheckCiPartitionPruning
         If you have any questions, please ask in `#g_ci-platform`.
 
         _#{CAVEATS}_
-
-        ----
-
-        <small>Something doesn't look right? Share your feedback: `gitlab.com/gitlab-org/gitlab/-/work_items/607056`</small>
       BODY
     end
 

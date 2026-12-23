@@ -5,6 +5,14 @@ require 'spec_helper'
 RSpec.describe GitlabSchema.types['Release'] do
   it { expect(described_class).to require_graphql_authorizations(:read_release) }
 
+  it 'requires read_release on the project from a granular token', :aggregate_failures do
+    directive = described_class.directives.find { |d| d.is_a?(::Directives::Authz::GranularScope) }
+
+    expect(directive.arguments[:permissions]).to eq(%w[read_release])
+    expect(directive.arguments[:boundary]).to eq('project')
+    expect(directive.arguments[:boundary_type]).to eq('project')
+  end
+
   it 'has the expected fields' do
     expected_fields = %w[
       tag_name tag_path

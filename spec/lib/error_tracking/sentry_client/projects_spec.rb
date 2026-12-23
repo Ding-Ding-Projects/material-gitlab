@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ErrorTracking::SentryClient::Projects, feature_category: :observability do
+RSpec.describe ErrorTracking::SentryClient::Projects, feature_category: :incident_management do
   include SentryClientHelpers
 
   let(:sentry_url) { 'https://sentrytest.gitlab.com/api/0/projects/sentry-org/sentry-project' }
@@ -78,7 +78,7 @@ RSpec.describe ErrorTracking::SentryClient::Projects, feature_category: :observa
       end
 
       with_them do
-        it do
+        it 'sets the project attribute from the matching sentry response field' do
           expect(subject[0].public_send(sentry_project_object)).to(
             eq(sentry_api_response[0].dig(*sentry_response))
           )

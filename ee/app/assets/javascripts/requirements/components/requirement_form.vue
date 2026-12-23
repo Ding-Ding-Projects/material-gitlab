@@ -1,6 +1,5 @@
 <script>
-import { GlDrawer, GlButton, GlFormCheckbox, GlTooltipDirective, GlSprintf } from '@gitlab/ui';
-import $ from 'jquery';
+import { GlDrawer, GlButton, GlFormCheckbox, GlSprintf } from '@gitlab/ui';
 import { isEmpty } from 'lodash-es';
 import IssuableBody from '~/vue_shared/issuable/show/components/issuable_body.vue';
 import { TAB_KEY_CODE } from '~/lib/utils/keycodes';
@@ -39,9 +38,6 @@ export default {
     IssuableBody,
     GlSprintf,
   },
-  directives: {
-    GlTooltip: GlTooltipDirective,
-  },
   mixins: [RequirementMeta],
   inject: ['descriptionPreviewPath', 'descriptionHelpPath'],
   props: {
@@ -62,6 +58,11 @@ export default {
     requirementRequestActive: {
       type: Boolean,
       required: true,
+    },
+    saveDisabled: {
+      type: Boolean,
+      required: false,
+      default: false,
     },
   },
   emits: ['save', 'drawer-close', 'disable-edit', 'enable-edit'],
@@ -118,20 +119,21 @@ export default {
     this.handleDocumentKeydown = this.handleDrawerKeydown.bind(this);
     this.zenMode = new ZenMode();
     renderGFM(this.$refs.gfmContainer);
-    $(document).on('zen_mode:enter', () => {
-      this.zenModeEnabled = true;
-    });
-    $(document).on('zen_mode:leave', () => {
-      this.zenModeEnabled = false;
-    });
+    document.addEventListener('zen_mode:enter', this.handleZenModeEnter);
+    document.addEventListener('zen_mode:leave', this.handleZenModeLeave);
   },
-  beforeDestroy() {
-    // eslint-disable-next-line @gitlab/no-global-event-off
-    $(document).off('zen_mode:enter');
-    // eslint-disable-next-line @gitlab/no-global-event-off
-    $(document).off('zen_mode:leave');
+  beforeUnmount() {
+    document.removeEventListener('zen_mode:enter', this.handleZenModeEnter);
+    document.removeEventListener('zen_mode:leave', this.handleZenModeLeave);
+    this.zenMode.destroy();
   },
   methods: {
+    handleZenModeEnter() {
+      this.zenModeEnabled = true;
+    },
+    handleZenModeLeave() {
+      this.zenModeEnabled = false;
+    },
     getDrawerHeaderHeight() {
       const wrapperEl = document.querySelector('.js-requirements-container-wrapper');
 
@@ -244,9 +246,9 @@ export default {
     @close="handleDrawerClose"
   >
     <template #title>
-      <h4 v-if="isCreate" class="gl-m-0" data-testid="new-requirement-title">
+      <h2 v-if="isCreate" class="gl-heading-scale-500 gl-m-0" data-testid="new-requirement-title">
         {{ __('New requirement') }}
-      </h4>
+      </h2>
       <div v-else class="gl-flex gl-items-center">
         <strong class="gl-text-subtle">{{ reference }}</strong>
         <requirement-status-badge
@@ -280,6 +282,7 @@ export default {
           <gl-button
             :disabled="
               requirementRequestActive ||
+              saveDisabled ||
               issuableMeta.issuableTitle.length > $options.maxTitleLength ||
               !issuableMeta.issuableTitle.length
             "

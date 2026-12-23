@@ -43,13 +43,13 @@ RSpec.describe 'User comments on a commit', :js, feature_category: :code_review_
     visit project_merge_request_path(project, merge_request)
 
     within('.notes .discussion') do
-      expect(page).to have_content("#{user.name} #{user.to_reference} started a thread")
-      expect(page).to have_content(commit_diff_file.new_path)
-      expect(page).to have_content('Line is wrong')
+      expect(page).to have_text("#{user.name} #{user.to_reference} started a thread")
+      expect(page).to have_text(commit_diff_file.new_path)
+      expect(page).to have_text('Line is wrong')
     end
 
     within('.notes-tab .badge') do
-      expect(page).to have_content('1')
+      expect(page).to have_text('1')
     end
   end
 end

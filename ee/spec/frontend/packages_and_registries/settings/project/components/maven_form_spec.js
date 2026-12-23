@@ -56,7 +56,7 @@ describe('maven form', () => {
     });
 
     it('renders', () => {
-      expect(formGroup.attributes()).toMatchObject({
+      expect(formGroup.props()).toMatchObject({
         label,
         description,
       });
@@ -83,7 +83,7 @@ describe('maven form', () => {
     });
 
     it('renders', () => {
-      expect(formGroup.attributes('label')).toBe('URL');
+      expect(formGroup.props('label')).toBe('URL');
       expect(formInput.attributes('value')).toBe(mavenExternalRegistryUrl);
       expect(findURLFieldDescription().text()).toBe(
         'Base URL of the external registry. Must begin with http or https',

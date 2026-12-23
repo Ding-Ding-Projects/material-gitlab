@@ -1,15 +1,9 @@
 <script>
 import { GlTooltipDirective } from '@gitlab/ui';
-import { s__, __ } from '~/locale';
 import AttributeFilter from './attribute_filter.vue';
 import { VULNERABILITY_ATTRIBUTES } from './constants';
 
 export default {
-  i18n: {
-    andOperator: __('and'),
-    label: s__('ScanResultPolicy|Attribute:'),
-    labelTooltip: s__('ScanResultPolicy|Attributes are automatically applied by the scanners'),
-  },
   name: 'AttributeFilters',
   directives: {
     GlTooltip: GlTooltipDirective,
@@ -62,10 +56,14 @@ export default {
       @remove="removeFilter"
     >
       <template #label>
-        <label v-if="idx === 0" v-gl-tooltip class="gl-mb-0" :title="$options.i18n.labelTooltip">{{
-          $options.i18n.label
-        }}</label>
-        <label v-else class="gl-mb-0 gl-w-11 gl-font-normal">{{ $options.i18n.andOperator }}</label>
+        <label
+          v-if="idx === 0"
+          v-gl-tooltip
+          class="gl-mb-0"
+          :title="s__('ScanResultPolicy|Attributes are automatically applied by the scanners')"
+          >{{ s__('ScanResultPolicy|Attribute:') }}</label
+        >
+        <label v-else class="gl-mb-0 gl-w-11 gl-font-normal">{{ __('and') }}</label>
       </template>
     </attribute-filter>
   </div>

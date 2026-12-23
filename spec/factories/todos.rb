@@ -2,10 +2,10 @@
 
 FactoryBot.define do
   factory :todo do
-    project
+    project { @overrides[:issue]&.project || association(:project) }
     author { project&.creator || user }
     user { project&.creator || user }
-    target factory: :issue
+    target { @overrides[:issue] || (project ? association(:issue, project: project) : association(:issue)) }
     action { Todo::ASSIGNED }
 
     # Add a transient attribute to control the behavior
@@ -42,7 +42,7 @@ FactoryBot.define do
 
     trait :build_failed do
       action { Todo::BUILD_FAILED }
-      target factory: :merge_request
+      target { project ? association(:merge_request, source_project: project) : association(:merge_request) }
     end
 
     trait :marked do
@@ -63,6 +63,14 @@ FactoryBot.define do
 
     trait :review_submitted do
       action { Todo::REVIEW_SUBMITTED }
+    end
+
+    trait :review_approved do
+      action { Todo::REVIEW_APPROVED }
+    end
+
+    trait :review_changes_requested do
+      action { Todo::REVIEW_CHANGES_REQUESTED }
     end
 
     trait :pending do

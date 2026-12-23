@@ -3,13 +3,12 @@
 require 'spec_helper'
 
 RSpec.describe MergeRequests::Mergeability::CheckMergeRequestTitleRegexService, feature_category: :code_review_workflow do
+  using RSpec::Parameterized::TableSyntax
+
   subject(:check_title_regex) { described_class.new(merge_request: merge_request, params: params) }
 
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
+  # `freeze: false`: these `let_it_be` subjects can't be deep-frozen, and
+  # `let_it_be_with_reload`/`refind` doesn't help (see gitlab-org/gitlab#602925).
   let_it_be(:merge_request, freeze: false) { build(:merge_request) }
 
   let(:params) { { skip_merge_request_title_check: skip_check } }
@@ -74,6 +73,34 @@ RSpec.describe MergeRequests::Mergeability::CheckMergeRequestTitleRegexService, 
           it 'returns a check result with status success' do
             expect(result.status).to eq Gitlab::MergeRequests::Mergeability::CheckResult::SUCCESS_STATUS
             expect(result.payload[:identifier]).to eq(:title_regex)
+          end
+        end
+
+        context 'when the title has a draft prefix' do
+          # Anchored so the prefix has to actually be stripped for the match to
+          # succeed; an unanchored regex would match anywhere in the title.
+          let(:regex) { '\Atest1' }
+
+          where(:title, :expected_status) do
+            # `Draft:`, `[Draft]` and `(Draft)` are stripped
+            'Draft: test1'  | Gitlab::MergeRequests::Mergeability::CheckResult::SUCCESS_STATUS
+            '[Draft] test1' | Gitlab::MergeRequests::Mergeability::CheckResult::SUCCESS_STATUS
+            '(Draft) test1' | Gitlab::MergeRequests::Mergeability::CheckResult::SUCCESS_STATUS
+            # `test2` does not match the defined regex even though `Draft:` is stripped
+            'Draft: test2'  | Gitlab::MergeRequests::Mergeability::CheckResult::FAILED_STATUS
+            # `WIP:` is not a draft prefix, so it is not stripped.
+            'WIP: test1'    | Gitlab::MergeRequests::Mergeability::CheckResult::FAILED_STATUS
+          end
+
+          with_them do
+            before do
+              merge_request.title = title
+            end
+
+            it 'returns the expected check result status' do
+              expect(result.status).to eq expected_status
+              expect(result.payload[:identifier]).to eq(:title_regex)
+            end
           end
         end
       end

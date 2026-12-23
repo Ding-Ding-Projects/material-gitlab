@@ -71,6 +71,8 @@ describe('EpicToken', () => {
     mock.restore();
   });
 
+  const getTokenValueEl = () => wrapper.findAllComponents(GlFilteredSearchTokenSegment).at(2);
+
   describe('methods', () => {
     describe('fetchEpicsBySearchTerm', () => {
       describe('when request is successful', () => {
@@ -94,7 +96,7 @@ describe('EpicToken', () => {
           expect(findBaseToken().props('suggestions')).toEqual(mockEpicsData);
         });
 
-        it('sets `loading` to false when request completes', () => {
+        it('sets `loading` to false', () => {
           expect(findBaseToken().props('suggestionsLoading')).toBe(false);
         });
       });
@@ -112,7 +114,7 @@ describe('EpicToken', () => {
           });
         });
 
-        it('sets `loading` to false when request completes', () => {
+        it('sets `loading` to false', () => {
           expect(findBaseToken().props('suggestionsLoading')).toBe(false);
         });
       });
@@ -120,8 +122,6 @@ describe('EpicToken', () => {
   });
 
   describe('template', () => {
-    const getTokenValueEl = () => wrapper.findAllComponents(GlFilteredSearchTokenSegment).at(2);
-
     beforeEach(async () => {
       wrapper = createComponent({
         value: { data: `${mockEpics[0].title}::&${mockEpics[0].iid}` },
@@ -135,24 +135,28 @@ describe('EpicToken', () => {
       expect(findBaseToken().exists()).toBe(true);
     });
 
-    it('renders token item when value is selected', () => {
+    it('renders token item for the selected value', () => {
       const tokenSegments = wrapper.findAllComponents(GlFilteredSearchTokenSegment);
 
       expect(tokenSegments).toHaveLength(3);
       expect(tokenSegments.at(2).text()).toBe(`${mockEpics[0].title}::&${mockEpics[0].iid}`);
     });
+  });
 
-    it.each`
-      value                                            | valueType   | tokenValueString
-      ${`${mockEpics[0].title}::&${mockEpics[0].iid}`} | ${'string'} | ${`${mockEpics[0].title}::&${mockEpics[0].iid}`}
-      ${`${mockEpics[1].title}::&${mockEpics[1].iid}`} | ${'number'} | ${`${mockEpics[1].title}::&${mockEpics[1].iid}`}
-    `('renders token item when selection is a $valueType', async ({ value, tokenValueString }) => {
+  describe.each`
+    value                                            | valueType   | tokenValueString
+    ${`${mockEpics[0].title}::&${mockEpics[0].iid}`} | ${'string'} | ${`${mockEpics[0].title}::&${mockEpics[0].iid}`}
+    ${`${mockEpics[1].title}::&${mockEpics[1].iid}`} | ${'number'} | ${`${mockEpics[1].title}::&${mockEpics[1].iid}`}
+  `('when selection is a $valueType', ({ value, tokenValueString }) => {
+    beforeEach(async () => {
       wrapper = createComponent({
         value: { data: value },
       });
 
       await nextTick();
+    });
 
+    it('renders token item', () => {
       expect(getTokenValueEl().text()).toBe(tokenValueString);
     });
   });

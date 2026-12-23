@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Update Amazon S3 configuration', feature_category: :audit_events do
+RSpec.describe 'Update Amazon S3 configuration', :clean_gitlab_redis_rate_limiting, feature_category: :audit_events do
   include GraphqlHelpers
 
   let_it_be_with_reload(:config) { create(:amazon_s3_configuration) }
@@ -59,6 +59,8 @@ RSpec.describe 'Update Amazon S3 configuration', feature_category: :audit_events
         group.add_owner(current_user)
         config.deactivate!
       end
+
+      it_behaves_like 'a rate limited audit streaming destination mutation', model: AuditEvents::AmazonS3Configuration
 
       it 'updates the configuration' do
         mutate
@@ -127,10 +129,8 @@ RSpec.describe 'Update Amazon S3 configuration', feature_category: :audit_events
             allow(mutation).to receive(:authorized_find!).with(id: config_gid).and_return(config)
           end
 
-          allow(config).to receive(:update).and_return(false)
-
           errors = ActiveModel::Errors.new(config).tap { |e| e.add(:base, 'error message') }
-          allow(config).to receive(:errors).and_return(errors)
+          allow(config).to receive_messages(update: false, errors: errors)
         end
 
         it 'does not update the configuration and returns the error' do

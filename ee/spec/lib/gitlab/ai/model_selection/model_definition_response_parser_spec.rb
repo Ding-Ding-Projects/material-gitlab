@@ -9,18 +9,72 @@ RSpec.describe ::Gitlab::Ai::ModelSelection::ModelDefinitionResponseParser, feat
 
   subject(:parser) { described_class.new(model_definitions_response) }
 
+  describe '#model_requires_paid_credits?' do
+    let(:model_definitions_response) do
+      {
+        'models' => [
+          { 'identifier' => 'claude_fable_5', 'requires_paid_credits' => true },
+          { 'identifier' => 'claude_sonnet_5', 'requires_paid_credits' => false },
+          { 'identifier' => 'legacy_model' }
+        ]
+      }
+    end
+
+    it 'is true for a model the AI Gateway flags' do
+      expect(parser.model_requires_paid_credits?('claude_fable_5')).to be(true)
+    end
+
+    it 'is false for a model the AI Gateway leaves unflagged' do
+      expect(parser.model_requires_paid_credits?('claude_sonnet_5')).to be(false)
+    end
+
+    it 'is false when the AI Gateway omits the attribute' do
+      expect(parser.model_requires_paid_credits?('legacy_model')).to be(false)
+    end
+
+    it 'is false for an unknown ref' do
+      expect(parser.model_requires_paid_credits?('non-existent-model')).to be(false)
+    end
+
+    context 'if definitions is nil' do
+      let(:model_definitions_response) { nil }
+
+      it 'is false' do
+        expect(parser.model_requires_paid_credits?('claude_fable_5')).to be(false)
+      end
+    end
+  end
+
   describe '#model_with_ref' do
     context 'when the ref exists' do
       it 'returns the model with the given ref' do
         expect(parser.model_with_ref('claude-sonnet')).to eq(
           {
-            'name' => 'Claude Sonnet',
-            'ref' => 'claude-sonnet',
-            'model_provider' => 'Anthropic',
-            'model_description' => 'Fast, cost-effective responses.',
-            'cost_indicator' => '$$$'
+            name: 'Claude Sonnet',
+            ref: 'claude-sonnet',
+            model_provider: 'Anthropic',
+            model_description: 'Fast, cost-effective responses.',
+            cost_indicator: '$$$',
+            effort_levels: %w[low medium high]
           }
         )
+      end
+
+      context 'when the AI Gateway omits effort_levels' do
+        let(:model_definitions_response) do
+          { 'models' => [{ 'identifier' => 'gpt-4', 'name' => 'GPT 4' }] }
+        end
+
+        it 'returns an empty list' do
+          expect(parser.model_with_ref('gpt-4')[:effort_levels]).to eq([])
+        end
+      end
+
+      it 'returns a symbol-keyed hash' do
+        model = parser.model_with_ref('claude-sonnet')
+
+        expect(model.keys).to all(be_a(Symbol))
+        expect(model['name']).to be_nil
       end
     end
 
@@ -44,11 +98,12 @@ RSpec.describe ::Gitlab::Ai::ModelSelection::ModelDefinitionResponseParser, feat
       it 'returns the model with the given ref' do
         expect(parser.model_with_ref!('claude-sonnet')).to eq(
           {
-            'name' => 'Claude Sonnet',
-            'ref' => 'claude-sonnet',
-            'model_provider' => 'Anthropic',
-            'model_description' => 'Fast, cost-effective responses.',
-            'cost_indicator' => '$$$'
+            name: 'Claude Sonnet',
+            ref: 'claude-sonnet',
+            model_provider: 'Anthropic',
+            model_description: 'Fast, cost-effective responses.',
+            cost_indicator: '$$$',
+            effort_levels: %w[low medium high]
           }
         )
       end
@@ -132,6 +187,38 @@ RSpec.describe ::Gitlab::Ai::ModelSelection::ModelDefinitionResponseParser, feat
     end
   end
 
+  describe '#default_model_refs_for_feature' do
+    context 'when the feature lists default models' do
+      let(:model_definitions_response) do
+        fetch_model_definitions_example.deep_dup.tap do |definitions|
+          definitions['unit_primitives'].first['default_models'] = %w[claude-sonnet gpt-4]
+        end
+      end
+
+      it 'returns every model the default balances across' do
+        expect(parser.default_model_refs_for_feature(:duo_chat)).to eq(%w[claude-sonnet gpt-4])
+      end
+    end
+
+    context 'when the feature does not exist' do
+      it 'returns an empty array' do
+        expect(parser.default_model_refs_for_feature(:non_existent_feature)).to eq([])
+      end
+    end
+
+    context 'when the feature definition has no default models' do
+      let(:model_definitions_response) do
+        fetch_model_definitions_example.deep_dup.tap do |definitions|
+          definitions['unit_primitives'].first.delete('default_models')
+        end
+      end
+
+      it 'returns an empty array' do
+        expect(parser.default_model_refs_for_feature(:duo_chat)).to eq([])
+      end
+    end
+  end
+
   describe '#selectable_model_refs_for_feature' do
     it 'returns selectable model refs for the given feature' do
       expect(parser.selectable_model_refs_for_feature(:duo_chat)).to eq(%w[claude-sonnet gpt-4])
@@ -191,6 +278,38 @@ RSpec.describe ::Gitlab::Ai::ModelSelection::ModelDefinitionResponseParser, feat
     end
   end
 
+  describe '#listed_model_refs_for_feature' do
+    let(:model_definitions_response) do
+      fetch_model_definitions_example.deep_dup.tap do |definitions|
+        definitions['unit_primitives'].first.merge!(
+          'default_models' => ['claude-sonnet'],
+          'selectable_models' => ['claude-sonnet', 'gpt-4', ''],
+          'beta_models' => ['claude-beta', nil],
+          'dev' => { 'selectable_models' => %w[claude-dev gpt-4] }
+        )
+      end
+    end
+
+    it 'returns the default, selectable, beta and dev model refs once each' do
+      expect(parser.listed_model_refs_for_feature(:duo_chat))
+        .to match_array(%w[claude-sonnet gpt-4 claude-beta claude-dev])
+    end
+
+    context 'when the feature does not exist' do
+      it 'returns an empty array' do
+        expect(parser.listed_model_refs_for_feature(:non_existent_feature)).to eq([])
+      end
+    end
+
+    context 'when definitions is nil' do
+      let(:model_definitions_response) { nil }
+
+      it 'returns an empty array' do
+        expect(parser.listed_model_refs_for_feature(:duo_chat)).to eq([])
+      end
+    end
+  end
+
   describe '#definitions_with_dev_selectable_models' do
     context 'when definitions are nil' do
       let(:model_definitions_response) { nil }
@@ -230,28 +349,67 @@ RSpec.describe ::Gitlab::Ai::ModelSelection::ModelDefinitionResponseParser, feat
       expect(parser.gitlab_models_by_ref).to eq(
         {
           'claude-sonnet' => {
-            'name' => 'Claude Sonnet',
-            'ref' => 'claude-sonnet',
-            'model_provider' => 'Anthropic',
-            'model_description' => 'Fast, cost-effective responses.',
-            'cost_indicator' => '$$$'
+            name: 'Claude Sonnet',
+            ref: 'claude-sonnet',
+            model_provider: 'Anthropic',
+            model_description: 'Fast, cost-effective responses.',
+            cost_indicator: '$$$',
+            effort_levels: %w[low medium high]
           },
           'gpt-4' => {
-            'name' => 'GPT-4',
-            'ref' => 'gpt-4',
-            'model_provider' => 'OpenAI',
-            'model_description' => 'For high-volume coding, reasoning, and routine workflows.',
-            'cost_indicator' => '$'
+            name: 'GPT-4',
+            ref: 'gpt-4',
+            model_provider: 'OpenAI',
+            model_description: 'For high-volume coding, reasoning, and routine workflows.',
+            cost_indicator: '$',
+            effort_levels: []
           },
           'claude-sonnet-3-7' => {
-            'name' => 'Claude Sonnet 3.7',
-            'ref' => 'claude-sonnet-3-7',
-            'model_provider' => 'Anthropic',
-            'model_description' => 'Fast, cost-effective responses.',
-            'cost_indicator' => '$$'
+            name: 'Claude Sonnet 3.7',
+            ref: 'claude-sonnet-3-7',
+            model_provider: 'Anthropic',
+            model_description: 'Fast, cost-effective responses.',
+            cost_indicator: '$$',
+            effort_levels: []
           }
         }
       )
+    end
+
+    context 'when AI Gateway describes where a model comes from' do
+      let(:model_definitions_response) do
+        {
+          'models' => [
+            {
+              'identifier' => 'claude_opus_5_vertex',
+              'name' => 'Claude Opus 5 - Vertex',
+              'base_model' => 'claude_opus_5',
+              'family' => 'Claude',
+              'provenance' => { 'developer' => 'Anthropic', 'developer_country' => 'US' }
+            }
+          ]
+        }
+      end
+
+      it 'keeps the base model, family, developer and developer country' do
+        expect(parser.gitlab_models_by_ref['claude_opus_5_vertex']).to include(
+          base_model: 'claude_opus_5',
+          family: 'Claude',
+          developer: 'Anthropic',
+          developer_country: 'US'
+        )
+      end
+    end
+
+    context 'when AI Gateway does not describe where a model comes from' do
+      let(:model_definitions_response) do
+        { 'models' => [{ 'identifier' => 'codestral', 'name' => 'Codestral', 'provenance' => nil }] }
+      end
+
+      it 'leaves the origin keys out' do
+        expect(parser.gitlab_models_by_ref['codestral'].keys)
+          .to contain_exactly(:name, :ref, :model_provider, :model_description, :cost_indicator, :effort_levels)
+      end
     end
 
     context 'if definitions is nil' do

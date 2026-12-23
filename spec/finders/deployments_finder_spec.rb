@@ -2,15 +2,15 @@
 
 require 'spec_helper'
 
-RSpec.describe DeploymentsFinder, feature_category: :deployment_management, factory_default: :keep do
-  subject { described_class.new(params).execute }
+RSpec.describe DeploymentsFinder, :with_current_organization, feature_category: :deployment_management, factory_default: :keep do
+  subject(:execute) { described_class.new(params).execute }
 
   describe "validation" do
     context 'when both updated_at and finished_at filters are specified' do
       let(:params) { { updated_before: 1.day.ago, finished_before: 1.day.ago } }
 
       it 'raises an error' do
-        expect { subject }.to raise_error(
+        expect { execute }.to raise_error(
           described_class::InefficientQueryError,
           'Both `updated_at` filter and `finished_at` filter can not be specified')
       end
@@ -20,7 +20,7 @@ RSpec.describe DeploymentsFinder, feature_category: :deployment_management, fact
       let(:params) { { finished_before: 1.day.ago, order_by: :id } }
 
       it 'raises an error' do
-        expect { subject }.to raise_error(
+        expect { execute }.to raise_error(
           described_class::InefficientQueryError,
           '`finished_at` filter requires `finished_at` sort.')
       end
@@ -30,7 +30,7 @@ RSpec.describe DeploymentsFinder, feature_category: :deployment_management, fact
       let(:params) { { status: :running, order_by: :finished_at } }
 
       it 'raises an error' do
-        expect { subject }.to raise_error(
+        expect { execute }.to raise_error(
           described_class::InefficientQueryError,
           '`finished_at` sort requires `finished_at` filter or a filter with at least one of the finished statuses.')
       end
@@ -40,7 +40,7 @@ RSpec.describe DeploymentsFinder, feature_category: :deployment_management, fact
       let(:params) { { finished_before: 1.day.ago, order_by: :finished_at, status: :failed } }
 
       it 'raises an error' do
-        expect { subject }.to raise_error(
+        expect { execute }.to raise_error(
           described_class::InefficientQueryError,
           '`finished_at` filter must be combined with `success` status filter.')
       end
@@ -50,7 +50,7 @@ RSpec.describe DeploymentsFinder, feature_category: :deployment_management, fact
       let(:params) { { environment: 'production' } }
 
       it 'raises an error' do
-        expect { subject }.to raise_error(
+        expect { execute }.to raise_error(
           described_class::InefficientQueryError,
           '`environment` name filter must be combined with `project` scope.')
       end
@@ -60,7 +60,7 @@ RSpec.describe DeploymentsFinder, feature_category: :deployment_management, fact
       let(:params) { { status: [:success, :running] } }
 
       it 'raises an error' do
-        expect { subject }.to raise_error(
+        expect { execute }.to raise_error(
           described_class::InefficientQueryError,
           'finished statuses and upcoming statuses must be separately queried.')
       end
@@ -77,7 +77,7 @@ RSpec.describe DeploymentsFinder, feature_category: :deployment_management, fact
     end
 
     context 'at project scope' do
-      let_it_be(:project) { create_default(:project, :public, :test_repo) }
+      let_it_be(:project) { create_default(:project, :public, :test_repo, organization: current_organization) }
       let_it_be(:environment) { create_default(:environment, project: project) }
 
       let(:base_params) { { project: project } }
@@ -146,7 +146,7 @@ RSpec.describe DeploymentsFinder, feature_category: :deployment_management, fact
           let(:params) { { **base_params, status: 'kittens' } }
 
           it 'raises ArgumentError' do
-            expect { subject }.to raise_error(ArgumentError)
+            expect { execute }.to raise_error(ArgumentError)
           end
         end
       end
@@ -180,9 +180,9 @@ RSpec.describe DeploymentsFinder, feature_category: :deployment_management, fact
         with_them do
           it 'returns the deployments ordered' do
             if ordered_deployments == described_class::InefficientQueryError
-              expect { subject }.to raise_error(described_class::InefficientQueryError)
+              expect { execute }.to raise_error(described_class::InefficientQueryError)
             else
-              expect(subject).to eq(ordered_deployments.map { |name| public_send(name) })
+              expect(execute).to eq(ordered_deployments.map { |name| public_send(name) })
             end
           end
         end
@@ -192,11 +192,11 @@ RSpec.describe DeploymentsFinder, feature_category: :deployment_management, fact
         let(:params) { { **base_params, order_by: 'created_at', sort: 'asc' } }
 
         it 'sorts by only one column' do
-          expect(subject.order_values.size).to eq(1)
+          expect(execute.order_values.size).to eq(1)
         end
 
         it 'sorts by `id`' do
-          expect(subject.order_values.first.to_sql).to eq(Deployment.arel_table[:id].asc.to_sql)
+          expect(execute.order_values.first.to_sql).to eq(Deployment.arel_table[:id].asc.to_sql)
         end
       end
 
@@ -204,11 +204,11 @@ RSpec.describe DeploymentsFinder, feature_category: :deployment_management, fact
         let(:params) { { **base_params, order_by: 'iid', sort: 'asc' } }
 
         it 'sorts by only one column' do
-          expect(subject.order_values.size).to eq(1)
+          expect(execute.order_values.size).to eq(1)
         end
 
         it 'sorts by `id`' do
-          expect(subject.order_values.first.to_sql).to eq(Deployment.arel_table[:id].asc.to_sql)
+          expect(execute.order_values.first.to_sql).to eq(Deployment.arel_table[:id].asc.to_sql)
         end
       end
 
@@ -216,11 +216,11 @@ RSpec.describe DeploymentsFinder, feature_category: :deployment_management, fact
         let(:params) { { **base_params, updated_after: 1.day.ago, order_by: 'updated_at', sort: 'asc' } }
 
         it 'sorts by two columns' do
-          expect(subject.order_values.size).to eq(2)
+          expect(execute.order_values.size).to eq(2)
         end
 
         it 'adds `id` sorting as the second order column' do
-          order_value = subject.order_values[1]
+          order_value = execute.order_values[1]
 
           expect(order_value.to_sql).to eq(Deployment.arel_table[:id].asc.to_sql)
         end
@@ -232,7 +232,7 @@ RSpec.describe DeploymentsFinder, feature_category: :deployment_management, fact
           deployment_2 = create(:deployment, :success, project: project, updated_at: updated_at)
           deployment_3 = create(:deployment, :success, project: project, updated_at: updated_at)
 
-          expect(subject).to eq([deployment_1, deployment_2, deployment_3])
+          expect(execute).to eq([deployment_1, deployment_2, deployment_3])
         end
 
         context 'when sort direction is desc' do
@@ -245,7 +245,7 @@ RSpec.describe DeploymentsFinder, feature_category: :deployment_management, fact
             deployment_2 = create(:deployment, :success, project: project, updated_at: updated_at)
             deployment_3 = create(:deployment, :success, project: project, updated_at: updated_at)
 
-            expect(subject).to eq([deployment_3, deployment_2, deployment_1])
+            expect(execute).to eq([deployment_3, deployment_2, deployment_1])
           end
         end
       end
@@ -254,7 +254,7 @@ RSpec.describe DeploymentsFinder, feature_category: :deployment_management, fact
         let(:params) { { **base_params, updated_before: 1.day.ago, order_by: 'id', sort: 'asc' } }
 
         it 'raises an error' do
-          expect { subject }.to raise_error(DeploymentsFinder::InefficientQueryError)
+          expect { execute }.to raise_error(DeploymentsFinder::InefficientQueryError)
         end
       end
 
@@ -303,9 +303,9 @@ RSpec.describe DeploymentsFinder, feature_category: :deployment_management, fact
       let_it_be(:group) { create(:group) }
       let_it_be(:subgroup) { create(:group, parent: group) }
 
-      let_it_be(:group_project_1) { create(:project, :public, :test_repo, group: group) }
-      let_it_be(:group_project_2) { create(:project, :public, :test_repo, group: group) }
-      let_it_be(:subgroup_project_1) { create(:project, :public, :test_repo, group: subgroup) }
+      let_it_be(:group_project_1) { create(:project, :public, :test_repo, group: group, organization: current_organization) }
+      let_it_be(:group_project_2) { create(:project, :public, :test_repo, group: group, organization: current_organization) }
+      let_it_be(:subgroup_project_1) { create(:project, :public, :test_repo, group: subgroup, organization: current_organization) }
 
       let_it_be(:group_project_1_environment) { create(:environment, project: group_project_1) }
       let_it_be(:group_project_2_environment) { create(:environment, project: group_project_2) }
@@ -337,7 +337,7 @@ RSpec.describe DeploymentsFinder, feature_category: :deployment_management, fact
 
         with_them do
           it 'returns the deployments unordered' do
-            expect(subject.to_a).to contain_exactly(
+            expect(execute.to_a).to contain_exactly(
               group_project_1_deployment,
               group_project_2_deployment,
               subgroup_project_1_deployment
@@ -350,7 +350,7 @@ RSpec.describe DeploymentsFinder, feature_category: :deployment_management, fact
         execute_queries = -> { described_class.new({ group: group }).execute.first }
         control = ActiveRecord::QueryRecorder.new { execute_queries }
 
-        new_project = create(:project, :repository, group: group)
+        new_project = create(:project, :repository, group: group, organization: current_organization)
         new_env = create(:environment, project: new_project, name: "production")
         create_list(:deployment, 2, status: :success, project: new_project, environment: new_env)
         group.reload

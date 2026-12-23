@@ -9,15 +9,14 @@ RSpec.describe 'On-demand DAST scans (GraphQL fixtures)', feature_category: :dyn
     include JavaScriptFixturesHelpers
 
     let_it_be(:current_user, freeze: false) { create(:user) }
-    let_it_be(:project, freeze: false) { create(:project, :repository, :public) }
+    let_it_be(:project, freeze: false) { create(:project, :repository, :public, developers: current_user) }
     let_it_be(:dast_profile, freeze: false) { create(:dast_profile, project: project, branch_name: project.default_branch) }
 
     before do
       stub_licensed_features(security_on_demand_scans: true)
-      project.add_developer(current_user)
     end
 
-    context 'project on demand scans count' do
+    context 'with project on demand scans count' do
       path = 'on_demand_scans/graphql/on_demand_scan_counts.query.graphql'
 
       let_it_be(:pipelines, freeze: false) do
@@ -45,7 +44,7 @@ RSpec.describe 'On-demand DAST scans (GraphQL fixtures)', feature_category: :dyn
       end
     end
 
-    context 'pipelines list' do
+    context 'with pipelines list' do
       path = 'on_demand_scans/graphql/on_demand_scans.query.graphql'
 
       context 'with pipelines' do

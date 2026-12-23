@@ -1,7 +1,7 @@
 ---
 key_path: usage_activity_by_stage.secure.user_sast_scans
 description: Number of users who have run a SAST scan
-product_group: static_analysis
+product_group: code_scanning
 product_categories:
 - static_application_security_testing
 value_type: number

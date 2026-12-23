@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>.
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>.
 title: Migrate from Jira
 description: Options for migrating from Jira
 ---
@@ -62,23 +62,23 @@ Importing large projects can take several minutes depending on the size of the i
 
 To import Jira issues to a GitLab project:
 
-1. On the {{< icon name="work-items" >}} **Work items** page, select **Actions** ({{< icon name="ellipsis_v" >}}) > **Import from Jira**.
-1. Select the **Import from** dropdown list and select the Jira project that you wish to import issues from.
+1. On the {{< icon name="work-items" >}} {{< ui text="WorkItem|Work items" >}} page, select {{< ui text="More actions" >}} ({{< icon name="ellipsis_h" >}}) > {{< ui text="WorkItem|Import from Jira" >}}.
+1. Select the {{< ui text="Import from" >}} dropdown list and select the Jira project that you wish to import issues from.
 
-   In the **Jira-GitLab user mapping template** section, the table shows to which GitLab users your Jira
+   In the {{< ui text="Jira-GitLab user mapping template" >}} section, the table shows to which GitLab users your Jira
    users are mapped.
    When the form appears, the dropdown list defaults to the user conducting the import.
 
-1. To change any of the mappings, select the dropdown list in the **GitLab username** column and
+1. To change any of the mappings, select the dropdown list in the {{< ui text="GitLab username" >}} column and
    select the user you want to map to each Jira user.
 
    The dropdown list may not show all the users, so use the search bar to find a specific
    user in this GitLab project.
 
-1. Select **Continue**. You're presented with a confirmation that the import has started.
+1. Select {{< ui text="Continue" >}}. You're presented with a confirmation that the import has started.
 
    While the import is running in the background, you can go
-   to the **Work items** page to see the new issues (work items of type Issue) appearing in the list.
+   to the {{< ui text="WorkItem|Work items" >}} page to see the new issues (work items of type Issue) appearing in the list.
 
 1. To check the status of your import, go to the Jira import page again.
 
@@ -87,7 +87,7 @@ To import Jira issues to a GitLab project:
 To import your Jira issue data from a CSV file into your GitLab project:
 
 1. Export your Jira data:
-   1. Log in to your Jira instance and go to the project you want to migrate.
+   1. Sign in to your Jira instance and go to the project you want to migrate.
    1. Export the project data as a CSV file.
    1. Edit your CSV file to match the [column names required for the GitLab CSV importer](../../project/issues/csv_import.md).
       - Only `title`, `description`, `due_date`, and `milestone` are imported.
@@ -96,8 +96,8 @@ To import your Jira issue data from a CSV file into your GitLab project:
    1. Sign in to your GitLab account and [create a group](../../group/_index.md#create-a-group) to host your migrated projects.
    1. In the new group, [create a new project](../../project/_index.md#create-a-blank-project) to hold the migrated Jira issues.
 1. Import the Jira data into GitLab:
-   1. In your new GitLab project, in the left sidebar, select **Plan** > **Work items**.
-   1. Select **Actions** ({{< icon name="ellipsis_v" >}}) > **Import from Jira**.
+   1. In your new GitLab project, in the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="WorkItem|Work items" >}}.
+   1. Select {{< ui text="More actions" >}} ({{< icon name="ellipsis_h" >}}) > {{< ui text="WorkItem|Import from Jira" >}}.
    1. Follow the on-screen instructions to complete the import process.
 1. Verify the migration:
    1. Review the imported issues to ensure the project migrated to GitLab successfully.
@@ -153,7 +153,7 @@ Banzai.render(text, pipeline: :adf_commonmark, project: project)
 
 ## Related topics
 
-- [Import and export settings](../../../administration/settings/import_and_export_settings.md).
-- [Sidekiq configuration for imports](../../../administration/sidekiq/configuration_for_imports.md).
-- [Running multiple Sidekiq processes](../../../administration/sidekiq/extra_sidekiq_processes.md).
-- [Processing specific job classes](../../../administration/sidekiq/processing_specific_job_classes.md).
+- [Import and export settings](../../../administration/settings/import_and_export_settings.md)
+- [Sidekiq configuration for imports](../../../administration/sidekiq/configuration_for_imports.md)
+- [Running multiple Sidekiq processes](../../../administration/sidekiq/extra_sidekiq_processes.md)
+- [Processing specific job classes](../../../administration/sidekiq/processing_specific_job_classes.md)

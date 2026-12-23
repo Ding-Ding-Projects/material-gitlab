@@ -18,7 +18,7 @@ module Banzai
       def records_for_nodes(nodes)
         @issues_for_nodes ||= grouped_objects_for_nodes(
           nodes,
-          Issue.all.includes(node_includes),
+          reference_resolver.records(Issue).includes(node_includes),
           self.class.data_attribute
         )
       end
@@ -37,7 +37,10 @@ module Banzai
             project: [:namespace, :project_feature, :route]
           }
         ]
-        includes << :milestone if context.options[:extended_preload]
+        # The milestone's parent is loaded for the read_milestone check in IssuableReferenceExpansionFilter
+        if context.options[:extended_preload]
+          includes << { milestone: [:group, { project: [:namespace, :project_feature] }] }
+        end
 
         includes
       end

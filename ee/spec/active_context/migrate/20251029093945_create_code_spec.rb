@@ -3,7 +3,7 @@
 require 'spec_helper'
 require File.expand_path('ee/active_context/migrate/20251029093945_create_code.rb')
 
-RSpec.describe CreateCode, feature_category: :code_suggestions do
+RSpec.describe CreateCode, feature_category: :semantic_code_search do
   let(:version) { 20251029093945 }
   let(:migration) { ::ActiveContext::Migration::Dictionary.instance.find_by_version(version) }
   let(:executor) { instance_double(ActiveContext::Databases::Elasticsearch::Executor, create_collection: true) }

@@ -45,7 +45,7 @@ module LoginHelpers
       end
 
     submit_sign_in_form_for(user, **kwargs)
-    expect(page).not_to have_current_path(new_user_session_path)
+    expect(page).to have_no_current_path(new_user_session_path)
 
     @current_user = user
   end
@@ -90,7 +90,7 @@ module LoginHelpers
     return unless two_factor_auth
 
     fill_in "user_otp_attempt", with: user.reload.current_otp
-    click_button "Verify code"
+    click_button s_('TwoFactorAuth|Verify code')
   end
 
   private
@@ -234,6 +234,9 @@ module LoginHelpers
   #   2. Reloads routes
   #   3. Re-aliases missing provider actions on OmniauthCallbacksController
   #
+  # Outside an example (for example in before_all), nothing is tagged, so the
+  # caller must call restore_provider_routes itself, for example in after(:all).
+  #
   # Do NOT manipulate routes.disable_clear_and_finalize or draw provider
   # routes directly - the cleanup won't run and state will leak.
   def prepare_provider_route(provider_name)
@@ -246,27 +249,30 @@ module LoginHelpers
 
     # Ensure the controller has an action for this provider (it may not if the
     # provider was not configured at class-load time, e.g. iam_* providers).
-    unless OmniauthCallbacksController.method_defined?(provider_name.to_sym)
-      OmniauthCallbacksController.alias_method provider_name.to_sym, :handle_omniauth
-    end
+    OmniauthCallbacksController.alias_provider_action(provider_name.to_sym)
 
     # Tag the example so the after hook in spec/support/omniauth.rb
     # calls cleanup_provider_routes after the test.
-    RSpec.current_example.metadata[:provider_routes_modified] = true
+    RSpec.current_example&.metadata&.store(:provider_routes_modified, true)
   end
 
   # Reverses the global side effects of prepare_provider_route.
   # Called from the after hook in spec/support/omniauth.rb.
-  #
+  def cleanup_provider_routes
+    return restore_provider_routes unless RSpec.current_example.metadata[:type] == :feature
+
+    # The page can still send requests here. Keep them blocked until the routes
+    # are redrawn, or one that arrives mid-reload fails with a RoutingError.
+    block_and_wait_for_requests_complete { restore_provider_routes }
+  end
+
   # Must restore:
   # 1. The route set flag so subsequent draws clear/finalize properly.
   # 2. The full route table via reload_routes!.
   # 3. Any provider actions on OmniauthCallbacksController that were lost
   #    when the controller was autoloaded while Provider.providers was
   #    stubbed to a subset (e.g. only [:saml]).
-  def cleanup_provider_routes
-    block_and_wait_for_requests_complete if RSpec.current_example.metadata[:type] == :feature
-
+  def restore_provider_routes
     Rails.application.routes.disable_clear_and_finalize = false
     Rails.application.reload_routes!
 
@@ -275,11 +281,7 @@ module LoginHelpers
     # exclude LDAP providers (handled by Ldap::OmniauthCallbacksController)
     # and :group_saml (EE group-level provider, handled by Groups::OmniauthCallbacksController).
     providers = Devise.omniauth_providers.reject { |p| p.to_s.start_with?('ldap') || p == :group_saml }
-    providers.each do |provider|
-      next if OmniauthCallbacksController.method_defined?(provider)
-
-      OmniauthCallbacksController.alias_method provider, :handle_omniauth
-    end
+    providers.each { |provider| OmniauthCallbacksController.alias_provider_action(provider) }
   end
 
   def stub_omniauth_provider(provider, context: Rails.application)

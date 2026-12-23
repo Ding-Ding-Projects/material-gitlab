@@ -1,10 +1,11 @@
 <script>
 import { GlLink, GlLoadingIcon, GlPagination, GlTable, GlAlert } from '@gitlab/ui';
+import { normalizeHeaders } from '@gitlab/frontend-utils';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 
 import { DEFAULT_PER_PAGE } from '~/api';
 import { fetchOverrides } from '~/integrations/overrides/api';
-import { parseIntPagination, normalizeHeaders } from '~/lib/utils/common_utils';
+import { parseIntPagination } from '~/lib/utils/common_utils';
 import { truncateNamespace } from '~/lib/utils/text_utility';
 import { getParameterByName } from '~/lib/utils/url_utility';
 import { __, s__ } from '~/locale';
@@ -84,7 +85,9 @@ export default {
           this.overrides = data;
         })
         .catch((error) => {
-          this.errorMessage = this.$options.i18n.defaultErrorMessage;
+          this.errorMessage = s__(
+            'Integrations|An error occurred while loading projects using custom settings.',
+          );
 
           Sentry.captureException(error);
         })
@@ -95,12 +98,6 @@ export default {
     truncateNamespace,
   },
   DEFAULT_PER_PAGE,
-  i18n: {
-    defaultErrorMessage: s__(
-      'Integrations|An error occurred while loading projects using custom settings.',
-    ),
-    tableEmptyText: s__('Integrations|There are no projects using custom settings'),
-  },
 };
 </script>
 
@@ -116,7 +113,7 @@ export default {
       :fields="$options.fields"
       :busy="isLoading"
       show-empty
-      :empty-text="$options.i18n.tableEmptyText"
+      :empty-text="s__('Integrations|There are no projects using custom settings')"
     >
       <template #cell(name)="{ item }">
         <gl-link

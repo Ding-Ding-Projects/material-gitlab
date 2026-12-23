@@ -8,7 +8,7 @@ RSpec.describe Mcp::Tools::WorkItems::GetWorkItemTypesTool, feature_category: :m
   let_it_be(:project) { create(:project, :public, group: group) }
 
   let(:params) { { project_id: project.id.to_s } }
-  let(:tool) { described_class.new(current_user: user, params: params) }
+  let(:tool) { described_class.new(current_user: user, params: params, access_token: nil) }
 
   before_all do
     project.add_developer(user)
@@ -16,12 +16,8 @@ RSpec.describe Mcp::Tools::WorkItems::GetWorkItemTypesTool, feature_category: :m
   end
 
   describe 'versioning' do
-    it 'registers version using VERSIONS constant' do
-      expect(tool.version).to eq(Mcp::Tools::Concerns::Constants::VERSIONS[:v0_1_0])
-    end
-
-    it 'has correct operation name for version 0.1.0' do
-      expect(tool.operation_name).to eq('namespace')
+    it 'registers version 0.1.0' do
+      expect(tool.version).to eq('0.1.0')
     end
 
     it 'has correct GraphQL operation for version 0.1.0' do
@@ -68,8 +64,8 @@ RSpec.describe Mcp::Tools::WorkItems::GetWorkItemTypesTool, feature_category: :m
       let_it_be(:private_project) { create(:project, :private) }
       let(:params) { { project_id: private_project.id.to_s } }
 
-      it 'raises ArgumentError' do
-        expect { tool.build_variables }.to raise_error(ArgumentError, /Access denied to project/)
+      it 'raises a uniform not-found error indistinguishable from a missing project' do
+        expect { tool.build_variables }.to raise_error(StandardError, /not found or inaccessible/)
       end
     end
   end
@@ -114,19 +110,18 @@ RSpec.describe Mcp::Tools::WorkItems::GetWorkItemTypesTool, feature_category: :m
       end
     end
 
-    context 'when work item types are not present in the structured content' do
-      it 'returns a "not found or inaccessible" error' do
-        # Simulate a response where the namespace resolves but workItemTypes is missing
-        # (for example, when visibility settings disable all types for the requester).
-        empty_namespace_result = {
+    context 'when the resolved payload carries no workItemTypes key' do
+      it 'reports the failure without a category' do
+        namespace_without_types = {
           'data' => { 'namespace' => { 'id' => 'gid://gitlab/Group/1' } }
         }
 
-        allow(GitlabSchema).to receive(:execute).and_return(empty_namespace_result)
+        allow(GitlabSchema).to receive(:execute).and_return(namespace_without_types)
 
         result = tool.execute
 
         expect(result[:isError]).to be(true)
+        expect(Mcp::Tools::Base::Response.error_reason(result)).to eq(:error)
         expect(result[:content].first[:text]).to eq('Work item types not found or inaccessible')
       end
     end

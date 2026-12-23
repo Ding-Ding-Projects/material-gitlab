@@ -25,7 +25,18 @@ RSpec.describe Types::Ci::Catalog::Resources::VersionType, feature_category: :pi
     expect(described_class).to have_graphql_fields(*expected_fields)
   end
 
-  describe '#readme' do
+  describe 'readmeHtml field' do
+    subject(:field) { described_class.fields['readmeHtml'] }
+
+    it 'limits field call count' do
+      extension = field.extensions.find { |e| e.is_a?(::Gitlab::Graphql::Limit::FieldCallCount) }
+
+      expect(extension).to be_present
+      expect(extension.options).to eq(limit: 1)
+    end
+  end
+
+  describe 'readme fields' do
     let_it_be(:project, freeze: false) { create(:project, :public, :custom_repo, files: { 'README.md' => '**Test**' }) }
     let_it_be(:resource, freeze: false) { create(:ci_catalog_resource, :published, project: project) }
     let_it_be(:version, freeze: false) { create(:ci_catalog_resource_version, catalog_resource: resource) }
@@ -35,15 +46,21 @@ RSpec.describe Types::Ci::Catalog::Resources::VersionType, feature_category: :pi
       allow(version).to receive(:readme).and_return('# Test README')
     end
 
-    context 'when user has read_code permission' do
+    context 'when user has read_catalog_resource permission' do
       it 'resolves the readme field' do
         result = resolve_field(:readme, version, current_user: user)
 
         expect(result).to eq('# Test README')
       end
+
+      it 'resolves the readme_html field' do
+        result = resolve_field(:readme_html, version, current_user: user)
+
+        expect(result).to include('Test README')
+      end
     end
 
-    context 'when user does not have read_code permission' do
+    context 'when user does not have read_catalog_resource permission' do
       before do
         project.project_feature.update!(
           repository_access_level: ProjectFeature::DISABLED,
@@ -52,8 +69,14 @@ RSpec.describe Types::Ci::Catalog::Resources::VersionType, feature_category: :pi
         )
       end
 
-      it 'returns nil' do
+      it 'returns nil for the readme field' do
         result = resolve_field(:readme, version, current_user: user)
+
+        expect(result).to be_nil
+      end
+
+      it 'returns nil for the readme_html field' do
+        result = resolve_field(:readme_html, version, current_user: user)
 
         expect(result).to be_nil
       end

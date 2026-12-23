@@ -1,8 +1,9 @@
 <script>
 import { GlButton, GlEmptyState, GlIcon, GlLink, GlLoadingIcon, GlTable } from '@gitlab/ui';
+import { normalizeHeaders } from '@gitlab/frontend-utils';
 import { s__, __ } from '~/locale';
 import { createAlert } from '~/alert';
-import { parseIntPagination, normalizeHeaders } from '~/lib/utils/common_utils';
+import { parseIntPagination } from '~/lib/utils/common_utils';
 import { getProjects } from '~/rest_api';
 import ImportStatus from '~/import_entities/components/import_status.vue';
 import PaginationBar from '~/vue_shared/components/pagination_bar/pagination_bar.vue';
@@ -166,14 +167,16 @@ export default {
           <time-ago :time="value" />
         </template>
         <template #cell(status)="{ item, toggleDetails, detailsShowing }">
-          <import-status :status="item.import_status" class="gl-inline-block gl-w-13" />
-          <gl-button
-            v-if="item.import_status === 'failed'"
-            class="gl-ml-3"
-            :selected="detailsShowing"
-            @click="toggleDetails"
-            >{{ __('Details') }}</gl-button
-          >
+          <div class="gl-inline-flex gl-items-center gl-whitespace-nowrap">
+            <import-status :status="item.import_status" class="gl-inline-block gl-w-13" />
+            <gl-button
+              v-if="item.import_status === 'failed'"
+              class="gl-ml-3"
+              :selected="detailsShowing"
+              @click="toggleDetails"
+              >{{ __('Details') }}</gl-button
+            >
+          </div>
         </template>
         <template #row-details="{ item }">
           <import-error-details :id="item.id" />

@@ -62,6 +62,18 @@ RSpec.shared_examples 'it schedules background operation workers' do |worker_fac
       end
     end
 
+    context 'with schedule_background_operations disabled' do
+      before do
+        stub_feature_flags(schedule_background_operations: false)
+      end
+
+      it 'skips scheduling' do
+        expect(worker).not_to receive(:queue_workers_for_execution)
+
+        schedule_workers
+      end
+    end
+
     context 'with feature flags enabled' do
       it 'schedules executable workers for execution' do
         expect(worker).to receive(:queue_workers_for_execution).with(

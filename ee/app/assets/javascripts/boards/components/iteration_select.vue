@@ -10,7 +10,7 @@ import { isEmpty } from 'lodash-es';
 
 import searchIterationQuery from 'ee/work_items/list/graphql/search_iterations.query.graphql';
 import { getIterationPeriod } from 'ee/iterations/utils';
-import { n__, s__, __, sprintf } from '~/locale';
+import { n__, s__, sprintf } from '~/locale';
 import { TYPENAME_ITERATION } from '~/graphql_shared/constants';
 import { setError } from '~/boards/graphql/cache_updates';
 import { convertToGraphQLId, getIdFromGraphQLId } from '~/graphql_shared/utils';
@@ -82,7 +82,10 @@ export default {
         return data[this.boardType]?.iterations?.nodes || [];
       },
       error(error) {
-        setError({ error, message: this.$options.i18n.errorSearchingIterations });
+        setError({
+          error,
+          message: s__('BoardScope|An error occurred while getting iterations. Please try again.'),
+        });
       },
     },
   },
@@ -197,22 +200,13 @@ export default {
         : isIterationSelected;
     },
   },
-  i18n: {
-    label: s__('BoardScope|Iteration'),
-    errorSearchingIterations: s__(
-      'BoardScope|An error occurred while getting iterations. Please try again.',
-    ),
-    searchIterations: s__('BoardScope|Search iterations'),
-    selectIteration: s__('BoardScope|Select iteration'),
-    edit: __('Edit'),
-  },
 };
 </script>
 
 <template>
   <div class="block iteration">
     <div class="title gl-mb-3">
-      {{ $options.i18n.label }}
+      {{ s__('BoardScope|Iteration') }}
       <gl-button
         v-if="canEdit"
         category="tertiary"
@@ -220,7 +214,7 @@ export default {
         class="edit-link gl-float-right"
         @click="toggleEdit"
       >
-        {{ $options.i18n.edit }}
+        {{ __('Edit') }}
       </gl-button>
     </div>
     <div v-if="!isEditing" :class="iterationTitleClass" data-testid="selected-iteration">
@@ -230,8 +224,8 @@ export default {
     <dropdown-widget
       v-show="isEditing"
       ref="editDropdown"
-      :select-text="$options.i18n.selectIteration"
-      :search-text="$options.i18n.searchIterations"
+      :select-text="s__('BoardScope|Select iteration')"
+      :search-text="s__('BoardScope|Search iterations')"
       :preset-options="$options.IterationsPreset"
       :is-loading="isLoading"
       :selected="selected"

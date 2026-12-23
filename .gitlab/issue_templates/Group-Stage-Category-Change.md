@@ -5,7 +5,7 @@ If a task is not relevant, consider crossing it out (`[~]`) instead of removing 
 
 If there are any references in the GitLab (product-related) projects, they need to be updated. While primarily `gitlab-org/gitlab`, this also applies to other projects directly tied to the product, such as `gitlab-org/gitlab-runner`. However, this issue template does not include `triage-ops`, which has its own issue template.
 
-1. [ ] Notify the [relevant Technical Writer (TW)](https://handbook.gitlab.com/handbook/product/ux/technical-writing/#designated-technical-writers) if you haven't already. For reference, [docs metadata](https://docs.gitlab.com/development/documentation/metadata/).
+1. [ ] Notify the [relevant Technical Writer (TW)](https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#designated-technical-writers) if you haven't already. For reference, [docs metadata](https://docs.gitlab.com/development/documentation/metadata/).
 1. [ ] Merge changes to `stages.yml` in `www-gitlab-com`. Make sure to mention the `www-gitlab-com` MR in the MRs to be created.
    - Otherwise, CI will fail when validating changes. When we update `feature_categories.yml` in `gitlab-org/gitlab` CI will validate that it represents the latest changes from `stages.yml` in `www-gitlab-com`.
 1. [ ] Update categories. For applicability, see [categories changes](#categories-changes) below.

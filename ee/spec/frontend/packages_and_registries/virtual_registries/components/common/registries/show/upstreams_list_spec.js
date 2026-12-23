@@ -79,7 +79,7 @@ describe('MavenRegistryDetailsUpstreamsList', () => {
         upstream: {
           id: 7,
           description: '',
-          ...registryUpstream.upstream,
+          ...registryUpstream.targetUpstream,
         },
         errors: [],
       },
@@ -141,7 +141,6 @@ describe('MavenRegistryDetailsUpstreamsList', () => {
     createRegistryUpstreamHandler = mockCreateRegistryUpstream,
     deleteRegistryUpstreamHandler = mockDeleteRegistryUpstream,
     updateRegistryUpstreamHandler = mockUpdateRegistryUpstream,
-    stubs = {},
   } = {}) => {
     const handlers = [
       [getMavenUpstreamsCountQuery, getUpstreamsCountHandler],
@@ -169,7 +168,6 @@ describe('MavenRegistryDetailsUpstreamsList', () => {
       },
       stubs: {
         CrudComponent,
-        ...stubs,
       },
       mocks: {
         $toast: {
@@ -203,7 +201,7 @@ describe('MavenRegistryDetailsUpstreamsList', () => {
     });
 
     it('renders upstreams count badge with correct text', () => {
-      expect(findUpstreamsCountBadge().text()).toBe('4 of 20');
+      expect(findUpstreamsCountBadge().text()).toBe('5 of 20');
     });
 
     it('renders `Clear all caches` button', () => {
@@ -214,7 +212,7 @@ describe('MavenRegistryDetailsUpstreamsList', () => {
       expect(findAddUpstream().props('canLink')).toBe(false);
     });
 
-    it('does not show max upstreams message when limit not reached', () => {
+    it('does not show max upstreams message below the limit', () => {
       expect(findMaxUpstreamsMessage().exists()).toBe(false);
     });
 
@@ -238,7 +236,7 @@ describe('MavenRegistryDetailsUpstreamsList', () => {
         expect(findAddUpstream().props('disabled')).toBe(true);
       });
 
-      it('hides create form when form emits cancel event', async () => {
+      it('hides create form on form cancel event', async () => {
         await findCreateUpstreamForm().vm.$emit('cancel');
 
         expect(findCreateUpstreamForm().exists()).toBe(false);
@@ -316,7 +314,7 @@ describe('MavenRegistryDetailsUpstreamsList', () => {
         expect(findAddUpstream().props('disabled')).toBe(true);
       });
 
-      it('hides create form when form emits cancel event', async () => {
+      it('hides link form on form cancel event', async () => {
         await findLinkUpstreamForm().vm.$emit('cancel');
 
         expect(findLinkUpstreamForm().exists()).toBe(false);
@@ -339,12 +337,15 @@ describe('MavenRegistryDetailsUpstreamsList', () => {
       expect(findAddUpstream().props('canLink')).toBe(true);
     });
 
-    it('when link form is shown, sets the upstream options correctly', async () => {
+    it('sets the upstream options of the link form correctly', async () => {
       await findAddUpstream().vm.$emit('link');
 
-      expect(findLinkUpstreamForm().props('linkedUpstreamIds')).toStrictEqual(
-        registryUpstreams.map(({ upstream }) => upstream.id),
-      );
+      expect(findLinkUpstreamForm().props('linkedUpstreamIds')).toStrictEqual([
+        registryUpstreams[0].targetUpstream.id,
+        registryUpstreams[2].targetUpstream.id,
+        registryUpstreams[3].targetUpstream.id,
+        registryUpstreams[4].targetUpstream.id,
+      ]);
     });
   });
 
@@ -564,7 +565,7 @@ describe('MavenRegistryDetailsUpstreamsList', () => {
           createComponent();
         });
 
-        it('when direction is `down` calculates the right position', () => {
+        it('calculates the right position for the `down` direction', () => {
           const upstreamItems = findUpstreamItems();
 
           upstreamItems.at(0).vm.$emit('reorder-upstream', 'down', registryUpstream);
@@ -575,7 +576,7 @@ describe('MavenRegistryDetailsUpstreamsList', () => {
           });
         });
 
-        it('when direction is `up`, calculates the right position', () => {
+        it('calculates the right position for the `up` direction', () => {
           const upstreamItems = findUpstreamItems();
 
           upstreamItems.at(1).vm.$emit('reorder-upstream', 'up', registryUpstreams[1]);
@@ -586,7 +587,7 @@ describe('MavenRegistryDetailsUpstreamsList', () => {
           });
         });
 
-        it('emits `update` event when successful', async () => {
+        it('emits `update` event', async () => {
           const upstreamItems = findUpstreamItems();
 
           upstreamItems.at(1).vm.$emit('reorder-upstream', 'up', registryUpstreams[1]);
@@ -647,7 +648,7 @@ describe('MavenRegistryDetailsUpstreamsList', () => {
           });
         });
 
-        it('when direction is `down` calls the mutation with the right arguments', () => {
+        it('calls the mutation with the right arguments for the `down` direction', () => {
           const upstreamItems = findUpstreamItems();
 
           upstreamItems.at(0).vm.$emit('reorder-upstream', 'down', registryUpstream);
@@ -658,7 +659,7 @@ describe('MavenRegistryDetailsUpstreamsList', () => {
           });
         });
 
-        it('when direction is `up` calls the mutation with the right arguments', () => {
+        it('calls the mutation with the right arguments for the `up` direction', () => {
           const upstreamItems = findUpstreamItems();
 
           upstreamItems.at(1).vm.$emit('reorder-upstream', 'up', registryUpstreams[1]);
@@ -677,7 +678,7 @@ describe('MavenRegistryDetailsUpstreamsList', () => {
           expect(updateMavenRegistryUpstreamPosition).not.toHaveBeenCalled();
         });
 
-        it('emits `update` event when successful', async () => {
+        it('emits `update` event', async () => {
           const upstreamItems = findUpstreamItems();
 
           upstreamItems.at(1).vm.$emit('reorder-upstream', 'up', registryUpstreams[1]);
@@ -868,7 +869,7 @@ describe('MavenRegistryDetailsUpstreamsList', () => {
       expect(findClearRegistryCacheModal().props('visible')).toBe(true);
       expect(findClearRegistryCacheModal().props('title')).toBe('Clear all caches?');
       expect(findClearRegistryCacheModal().text()).toBe(
-        'This will delete all cached packages for exclusive upstream registries in this virtual registry. If any upstream is unavailable or misconfigured after clearing, jobs that rely on those packages might fail. Are you sure you want to continue?',
+        'This clears cached packages for exclusive remote upstreams in this virtual registry. Local upstream caches are not affected. If any upstream is unavailable or misconfigured after clearing, jobs that rely on those packages might fail. Are you sure you want to continue?',
       );
     });
 
@@ -1004,7 +1005,7 @@ describe('MavenRegistryDetailsUpstreamsList', () => {
       createComponent();
 
       const upstreamItems = findUpstreamItems();
-      await upstreamItems.at(0).vm.$emit('clear-cache', registryUpstream.upstream);
+      await upstreamItems.at(0).vm.$emit('clear-cache', registryUpstream.targetUpstream);
 
       expect(findUpstreamClearCacheModal().props()).toStrictEqual({
         visible: true,
@@ -1016,7 +1017,7 @@ describe('MavenRegistryDetailsUpstreamsList', () => {
       createComponent();
 
       const upstreamItems = findUpstreamItems();
-      upstreamItems.at(0).vm.$emit('clear-cache', registryUpstream.upstream);
+      upstreamItems.at(0).vm.$emit('clear-cache', registryUpstream.targetUpstream);
 
       findUpstreamClearCacheModal().vm.$emit('canceled');
 
@@ -1029,17 +1030,17 @@ describe('MavenRegistryDetailsUpstreamsList', () => {
         createComponent();
         const upstreamItems = findUpstreamItems();
 
-        upstreamItems.at(0).vm.$emit('clear-cache', registryUpstream.upstream);
+        upstreamItems.at(0).vm.$emit('clear-cache', registryUpstream.targetUpstream);
         findUpstreamClearCacheModal().vm.$emit('primary');
       });
 
       it('calls the right arguments', () => {
         expect(deleteMavenUpstreamCache).toHaveBeenCalledWith({
-          id: getIdFromGraphQLId(registryUpstream.upstream.id),
+          id: getIdFromGraphQLId(registryUpstream.targetUpstream.id),
         });
       });
 
-      it('shows success toast when successful', async () => {
+      it('shows success toast', async () => {
         await waitForPromises();
 
         expect(showToastSpy).toHaveBeenCalledWith('Upstream cache cleared successfully.');
@@ -1055,7 +1056,7 @@ describe('MavenRegistryDetailsUpstreamsList', () => {
 
         const upstreamItems = findUpstreamItems();
 
-        upstreamItems.at(0).vm.$emit('clear-cache', registryUpstream.upstream);
+        upstreamItems.at(0).vm.$emit('clear-cache', registryUpstream.targetUpstream);
         findUpstreamClearCacheModal().vm.$emit('primary');
 
         await waitForPromises();
@@ -1077,17 +1078,17 @@ describe('MavenRegistryDetailsUpstreamsList', () => {
         });
         const upstreamItems = findUpstreamItems();
 
-        upstreamItems.at(0).vm.$emit('clear-cache', registryUpstream.upstream);
+        upstreamItems.at(0).vm.$emit('clear-cache', registryUpstream.targetUpstream);
         findUpstreamClearCacheModal().vm.$emit('primary');
       });
 
       it('calls the right arguments', () => {
         expect(mockDeleteUpstreamCache).toHaveBeenCalledWith({
-          id: registryUpstream.upstream.id,
+          id: registryUpstream.targetUpstream.id,
         });
       });
 
-      it('shows success toast when successful', async () => {
+      it('shows success toast', async () => {
         await waitForPromises();
 
         expect(showToastSpy).toHaveBeenCalledWith('Upstream cache cleared successfully.');
@@ -1108,7 +1109,7 @@ describe('MavenRegistryDetailsUpstreamsList', () => {
 
         const upstreamItems = findUpstreamItems();
 
-        upstreamItems.at(0).vm.$emit('clear-cache', registryUpstream.upstream);
+        upstreamItems.at(0).vm.$emit('clear-cache', registryUpstream.targetUpstream);
         findUpstreamClearCacheModal().vm.$emit('primary');
 
         await waitForPromises();
@@ -1130,7 +1131,7 @@ describe('MavenRegistryDetailsUpstreamsList', () => {
 
         const upstreamItems = findUpstreamItems();
 
-        upstreamItems.at(0).vm.$emit('clear-cache', registryUpstream.upstream);
+        upstreamItems.at(0).vm.$emit('clear-cache', registryUpstream.targetUpstream);
         findUpstreamClearCacheModal().vm.$emit('primary');
 
         await waitForPromises();
@@ -1148,7 +1149,11 @@ describe('MavenRegistryDetailsUpstreamsList', () => {
     const maxUpstreams = Array.from({ length: 20 }, (_, i) => ({
       id: `registry-upstream-${i}`,
       position: i + 1,
-      upstream: [{ ...registryUpstream.upstream, id: `upstream-${i}`, name: `Upstream ${i}` }],
+      targetUpstream: {
+        ...registryUpstream.targetUpstream,
+        id: `upstream-${i}`,
+        name: `Upstream ${i}`,
+      },
     }));
 
     beforeEach(() => {
@@ -1188,6 +1193,113 @@ describe('MavenRegistryDetailsUpstreamsList', () => {
       });
 
       expect(findUpstreamsCountBadge().text()).toBe('0 of 20');
+    });
+  });
+
+  describe('with a local upstream in the list', () => {
+    const remoteRows = Array.from({ length: 4 }, (_, index) => ({
+      id: `gid://gitlab/VirtualRegistries::Packages::Maven::RegistryUpstream/${index + 1}`,
+      position: index + 1,
+      targetUpstream: {
+        __typename: 'MavenUpstream',
+        id: `gid://gitlab/VirtualRegistries::Packages::Maven::Upstream/${index + 1}`,
+      },
+    }));
+    const localRow = {
+      id: 'gid://gitlab/VirtualRegistries::Packages::Maven::RegistryUpstream/5',
+      position: 5,
+      targetUpstream: {
+        __typename: 'MavenLocalUpstream',
+        id: 'gid://gitlab/VirtualRegistries::Packages::Maven::Local::Upstream/1',
+      },
+    };
+
+    describe('alongside remote upstreams', () => {
+      beforeEach(async () => {
+        createComponent({ props: { registryUpstreams: [...remoteRows, localRow] } });
+        await waitForPromises();
+      });
+
+      it('still offers Link, since only the local row makes the counts equal', () => {
+        expect(findAddUpstream().props('canLink')).toBe(true);
+      });
+
+      it('treats only the remote rows as already linked', async () => {
+        await findAddUpstream().vm.$emit('link');
+
+        expect(findLinkUpstreamForm().props('linkedUpstreamIds')).toStrictEqual([
+          'gid://gitlab/VirtualRegistries::Packages::Maven::Upstream/1',
+          'gid://gitlab/VirtualRegistries::Packages::Maven::Upstream/2',
+          'gid://gitlab/VirtualRegistries::Packages::Maven::Upstream/3',
+          'gid://gitlab/VirtualRegistries::Packages::Maven::Upstream/4',
+        ]);
+      });
+
+      it('keeps `Clear all caches`, since the remote caches are still purgeable', () => {
+        expect(findClearRegistryCacheButton().exists()).toBe(true);
+      });
+    });
+
+    describe('when the remote rows already match the group total', () => {
+      const fifthRemoteRow = {
+        id: 'gid://gitlab/VirtualRegistries::Packages::Maven::RegistryUpstream/6',
+        position: 6,
+        targetUpstream: {
+          __typename: 'MavenUpstream',
+          id: 'gid://gitlab/VirtualRegistries::Packages::Maven::Upstream/5',
+        },
+      };
+
+      beforeEach(async () => {
+        createComponent({
+          props: { registryUpstreams: [...remoteRows, fifthRemoteRow, localRow] },
+        });
+        await waitForPromises();
+      });
+
+      it('does not offer Link', () => {
+        expect(findAddUpstream().props('canLink')).toBe(false);
+      });
+    });
+
+    describe('when every row is local', () => {
+      beforeEach(async () => {
+        createComponent({ props: { registryUpstreams: [localRow] } });
+        await waitForPromises();
+      });
+
+      it('hides `Clear all caches`', () => {
+        expect(findClearRegistryCacheButton().exists()).toBe(false);
+      });
+    });
+  });
+
+  describe('with container registry rows, which only have upstream', () => {
+    const containerRow = {
+      id: 'gid://gitlab/VirtualRegistries::Container::RegistryUpstream/1',
+      position: 1,
+      upstream: { id: 'gid://gitlab/VirtualRegistries::Container::Upstream/1' },
+    };
+
+    beforeEach(async () => {
+      createComponent({ props: { registryUpstreams: [containerRow] } });
+      await waitForPromises();
+    });
+
+    it('treats the row as already linked', async () => {
+      await findAddUpstream().vm.$emit('link');
+
+      expect(findLinkUpstreamForm().props('linkedUpstreamIds')).toStrictEqual([
+        'gid://gitlab/VirtualRegistries::Container::Upstream/1',
+      ]);
+    });
+
+    it('does not mention local upstreams in the `Clear all caches` confirmation', async () => {
+      await findClearRegistryCacheButton().vm.$emit('click');
+
+      expect(findClearRegistryCacheModal().text()).toBe(
+        'This clears cached packages for exclusive remote upstreams in this virtual registry. If any upstream is unavailable or misconfigured after clearing, jobs that rely on those packages might fail. Are you sure you want to continue?',
+      );
     });
   });
 });

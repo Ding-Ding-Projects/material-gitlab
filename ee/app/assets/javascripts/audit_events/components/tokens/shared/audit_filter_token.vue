@@ -6,8 +6,8 @@ import {
   GlAvatar,
 } from '@gitlab/ui';
 import { debounce } from 'lodash-es';
+import { HTTP_STATUS_NOT_FOUND } from '@gitlab/frontend-utils';
 import { createAlert } from '~/alert';
-import { HTTP_STATUS_NOT_FOUND } from '~/lib/utils/http_status';
 import { sprintf, s__, __ } from '~/locale';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
 
@@ -190,7 +190,7 @@ export default {
               :alt="getAvatarString(item.name)"
             />
             <div>
-              <slot name="suggestion" :item="item"></slot>
+              <slot name="suggestion" :item="item" />
             </div>
           </div>
         </gl-filtered-search-suggestion>

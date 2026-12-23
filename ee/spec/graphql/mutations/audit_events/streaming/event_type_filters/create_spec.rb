@@ -17,7 +17,7 @@ RSpec.describe Mutations::AuditEvents::Streaming::EventTypeFilters::Create, feat
     }
   end
 
-  subject { mutation.resolve(**params) }
+  subject(:resolve_mutation) { mutation.resolve(**params) }
 
   describe '#resolve' do
     context 'when feature is unlicensed' do
@@ -26,7 +26,7 @@ RSpec.describe Mutations::AuditEvents::Streaming::EventTypeFilters::Create, feat
       end
 
       it 'returns useful error messages' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { resolve_mutation }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
 
@@ -37,7 +37,7 @@ RSpec.describe Mutations::AuditEvents::Streaming::EventTypeFilters::Create, feat
 
       context 'when current_user is not group owner' do
         it 'returns useful error messages' do
-          expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+          expect { resolve_mutation }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
         end
       end
 
@@ -57,7 +57,7 @@ RSpec.describe Mutations::AuditEvents::Streaming::EventTypeFilters::Create, feat
             end
 
             it 'returns event type filters' do
-              expect(subject).to eq({ event_type_filters: destination.event_type_filters, errors: [] })
+              expect(resolve_mutation).to eq({ event_type_filters: destination.event_type_filters, errors: [] })
             end
           end
 
@@ -71,7 +71,7 @@ RSpec.describe Mutations::AuditEvents::Streaming::EventTypeFilters::Create, feat
             end
 
             it 'returns error message' do
-              expect(subject).to eq({ event_type_filters: destination.event_type_filters,
+              expect(resolve_mutation).to eq({ event_type_filters: destination.event_type_filters,
                                       errors: ['Something went wrong'] })
             end
           end

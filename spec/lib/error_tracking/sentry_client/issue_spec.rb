@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ErrorTracking::SentryClient::Issue, feature_category: :observability do
+RSpec.describe ErrorTracking::SentryClient::Issue, feature_category: :incident_management do
   include SentryClientHelpers
 
   let(:token) { 'test-token' }
@@ -30,6 +30,7 @@ RSpec.describe ErrorTracking::SentryClient::Issue, feature_category: :observabil
     let(:default_httparty_options) do
       {
         follow_redirects: false,
+        max_bytes: 1.megabyte,
         headers: { 'Content-Type' => 'application/json', 'Authorization' => "Bearer test-token" }
       }
     end
@@ -113,6 +114,24 @@ RSpec.describe ErrorTracking::SentryClient::Issue, feature_category: :observabil
       end
 
       it_behaves_like 'has correct external_url'
+    end
+
+    context 'when stats.24h contains malicious non-numeric values' do
+      let(:sentry_api_response) do
+        issues_sample_response.first(1).each do |issue|
+          issue[:stats]['24h'] = [
+            { time: 1546437600, count: { value: 10, tooltip: { trigger: 'item', formatter: '<img src=x>' } } },
+            { time: { malicious: 'object' }, count: 3 },
+            'malformed-non-collection-point',
+            { time: '2026-10-04T00:00:00Z', count: 5 },
+            [1546441200, 7]
+          ]
+        end
+      end
+
+      it 'drops object counts, bad times, and malformed points, keeping valid pairs' do
+        expect(subject[:issues][0].frequency).to eq([['2026-10-04T00:00:00Z', 5], [1546441200, 7]])
+      end
     end
 
     context 'with redirects' do
@@ -256,7 +275,7 @@ RSpec.describe ErrorTracking::SentryClient::Issue, feature_category: :observabil
       end
 
       with_them do
-        it do
+        it 'sets the error attribute from the matching Sentry response field' do
           expect(subject.public_send(error_object)).to eq(issue_sample_response.dig(*sentry_response))
         end
       end

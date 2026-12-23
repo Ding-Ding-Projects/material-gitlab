@@ -43,11 +43,6 @@ module Geo
       inverse_of: :user_upload,
       class_name: 'Geo::UserUploadState'
 
-    scope :with_verification_state, ->(state) {
-      joins(:user_upload_state)
-        .where(user_upload_states: { verification_state: verification_state_value(state) })
-    }
-
     scope :organization_id_in, ->(ids) { where(organization_id: ids) }
 
     def verification_state_object

@@ -18,6 +18,8 @@ RSpec.describe GitlabSchema.types['GitlabSubscriptionBudgetCapUserOverride'],
       :user,
       :cap,
       :cap_enabled,
+      :daily_cap,
+      :daily_cap_enabled,
       :created_at,
       :updated_at
     ])
@@ -57,6 +59,26 @@ RSpec.describe GitlabSchema.types['GitlabSubscriptionBudgetCapUserOverride'],
         result = batch_sync { override_type.user }
 
         expect(result).to be_nil
+      end
+    end
+  end
+
+  describe '#cap' do
+    let(:override_type) { described_class.send(:new, object, {}) }
+
+    context 'when the override has a monthly amount' do
+      let(:object) { override_struct.new(cap: 100.0, cap_enabled: true) }
+
+      it 'returns it' do
+        expect(override_type.cap).to eq(100.0)
+      end
+    end
+
+    context 'when the override only sets a daily cap' do
+      let(:object) { override_struct.new(cap: nil, cap_enabled: false, daily_cap: 5.0, daily_cap_enabled: true) }
+
+      it 'returns 0' do
+        expect(override_type.cap).to eq(0)
       end
     end
   end

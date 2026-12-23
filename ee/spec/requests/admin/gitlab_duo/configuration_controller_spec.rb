@@ -66,6 +66,36 @@ RSpec.describe Admin::GitlabDuo::ConfigurationController, :cloud_licenses, featu
 
       it_behaves_like 'renders duo settings form'
 
+      it 'pushes the subgroup access rules feature flag to the frontend' do
+        get_index
+
+        expect(response.body).to have_pushed_frontend_feature_flags(duoAdminAccessRulesSubgroups: true)
+      end
+
+      it 'pushes the duo_developer_model_routing feature flag' do
+        get_index
+
+        expect(response.body).to have_pushed_frontend_feature_flags(duoDeveloperModelRouting: true)
+      end
+
+      it 'pushes the duo_auto_mode feature flag' do
+        get_index
+
+        expect(response.body).to have_pushed_frontend_feature_flags(duoAutoMode: true)
+      end
+
+      context 'when the duo_auto_mode feature flag is disabled' do
+        before do
+          stub_feature_flags(duo_auto_mode: false)
+        end
+
+        it 'pushes duo_auto_mode as disabled' do
+          get_index
+
+          expect(response.body).to have_pushed_frontend_feature_flags(duoAutoMode: false)
+        end
+      end
+
       context 'when the instance has a self-hosted DAP add-on' do
         let!(:add_on_purchase) do
           create(:gitlab_subscription_add_on_purchase, :self_hosted_dap, :self_managed, :active)

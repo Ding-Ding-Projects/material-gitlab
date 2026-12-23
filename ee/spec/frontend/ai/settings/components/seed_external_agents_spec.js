@@ -1,7 +1,7 @@
 import { nextTick } from 'vue';
+import { HTTP_STATUS_CREATED } from '@gitlab/frontend-utils';
 import SeedExternalAgents from 'ee/ai/settings/components/seed_external_agents.vue';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_CREATED } from '~/lib/utils/http_status';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import {

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'cadences routing' do
+RSpec.describe 'cadences routing', feature_category: :team_planning do
   let_it_be(:group_path) { 'group.abc123' }
   let_it_be(:group) { create(:group, path: group_path) }
 

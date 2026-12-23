@@ -17,15 +17,21 @@
 # (the value is still coerced and validated after routing), so only route matching
 # changes.
 #
+# Grape has moved this seam before (from the private `Pattern#build_pattern` into
+# `Pattern#initialize` in 3.1). Prepending a method nothing calls is legal Ruby and
+# silently does nothing, so a Grape that moves it again raises rather than leaving
+# the contract unenforced.
+#
 # Behaviour is pinned by spec/initializers/grape_router_pattern_patch_spec.rb.
 module GrapeRouterPatternPatch
-  private
-
-  # Pinned to the positional signature of Grape::Router::Pattern's private
-  # #build_pattern. A Grape upgrade that changes its arity raises here; one that
-  # renames or removes it is caught by the spec above.
-  def build_pattern(path, _params, format, version, requirements)
-    super(path, {}, format, version, requirements)
+  # Required or optional keyword both work.
+  if Grape::Router::Pattern.instance_method(:initialize).parameters.intersect?([[:keyreq, :params], [:key, :params]])
+    def initialize(**options)
+      super(**options.merge(params: {}))
+    end
+  else
+    raise 'Grape::Router::Pattern#initialize no longer takes a `params:` keyword. Re-check ' \
+      'how declared param types reach Mustermann before upgrading Grape'
   end
 end
 

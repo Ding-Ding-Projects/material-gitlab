@@ -6,11 +6,13 @@ module Search
       include Gitlab::EventStore::Subscriber
       include Search::Zoekt::EventWorker
       prepend ::Geo::SkipSecondary
+      include Search::Zoekt::SkipWalHealthIndicator
 
       idempotent!
       sidekiq_options retry: true
       data_consistency :delayed
-      defer_on_database_health_signal :gitlab_main, [:zoekt_repositories], 10.minutes
+      defer_on_database_health_signal :gitlab_main, [:zoekt_repositories, :zoekt_tasks], 10.minutes
+      skip_wal_health_indicator :indexing
 
       def handle_event(event)
         return unless ::Search::Zoekt.licensed_and_indexing_enabled?

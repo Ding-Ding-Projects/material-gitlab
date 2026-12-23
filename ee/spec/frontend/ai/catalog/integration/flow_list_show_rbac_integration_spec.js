@@ -1,5 +1,4 @@
 import waitForPromises from 'helpers/wait_for_promises';
-import { SkipReason, itSkipVue3 } from 'helpers/vue3_conditional';
 import * as commonUtils from '~/lib/utils/common_utils';
 import { AI_CATALOG_TYPE_FLOW } from 'ee/ai/catalog/constants';
 import AiCatalogItemsIndex from 'ee/ai/catalog/pages/ai_catalog_items_index.vue';
@@ -44,7 +43,7 @@ describe('Flow — list, show, and RBAC integration', () => {
     };
 
     it('renders flow items from query response', async () => {
-      const { wrapper } = mountList();
+      const { wrapper } = await mountList();
       await waitForPromises();
 
       const items = wrapper.findAllByTestId('ai-catalog-item');
@@ -70,7 +69,7 @@ describe('Flow — list, show, and RBAC integration', () => {
         },
       };
 
-      const { wrapper } = mountList({
+      const { wrapper } = await mountList({
         queryHandler: jest.fn().mockResolvedValue(emptyResponse),
       });
       await waitForPromises();
@@ -82,7 +81,7 @@ describe('Flow — list, show, and RBAC integration', () => {
 
     it('passes search term from route to GraphQL query variables', async () => {
       const handler = jest.fn().mockResolvedValue(mockCatalogFlowsResponse);
-      mountList({ queryHandler: handler, searchTerm: 'Flow 1' });
+      await mountList({ queryHandler: handler, searchTerm: 'Flow 1' });
       await waitForPromises();
 
       expect(handler).toHaveBeenCalledWith(expect.objectContaining({ search: 'Flow 1' }));
@@ -90,10 +89,10 @@ describe('Flow — list, show, and RBAC integration', () => {
   });
 
   describe('Show page — renders details', () => {
-    const mountShow = ({ flow, provide = {}, apolloHandlers = [] } = {}) => {
+    const mountShow = ({ flow, apolloHandlers = [] } = {}) => {
       const defaultFlow = flow || createFlowWithPermissions();
       return createIntegrationWrapper(AiCatalogItemShow, {
-        provide: { ...PROJECT_PROVIDE, ...provide },
+        provide: { ...PROJECT_PROVIDE },
         props: {
           aiCatalogItem: defaultFlow,
           version: mockVersionProp,
@@ -105,11 +104,11 @@ describe('Flow — list, show, and RBAC integration', () => {
     };
 
     it('displays flow name, description, YAML definition, visibility, and version metadata', async () => {
-      const { wrapper } = mountShow();
+      const { wrapper } = await mountShow();
       await waitForPromises();
 
       const heading = wrapper.findByTestId('page-heading');
-      const description = wrapper.findByTestId('page-heading-description');
+      const description = wrapper.findByTestId('item-description');
       expect(heading.text()).toContain('Test AI Flow 1');
       expect(description.text()).toContain('A helpful AI flow for testing purposes');
       expect(wrapper.findByTestId('configuration-field').find('textarea').element.value).toBe(
@@ -145,7 +144,7 @@ describe('Flow — list, show, and RBAC integration', () => {
       const flow = createFlowWithPermissions({
         adminAiCatalogItem: false,
       });
-      const { wrapper } = mountExplore({
+      const { wrapper } = await mountExplore({
         flow,
         permissionOverrides: { reportAiCatalogItem: true },
       });
@@ -166,7 +165,7 @@ describe('Flow — list, show, and RBAC integration', () => {
         adminAiCatalogItem: false,
         foundational: true,
       });
-      const { wrapper } = mountExplore({
+      const { wrapper } = await mountExplore({
         flow,
         permissionOverrides: { reportAiCatalogItem: true },
       });
@@ -188,7 +187,7 @@ describe('Flow — list, show, and RBAC integration', () => {
       const flow = createFlowWithPermissions({
         adminAiCatalogItem: false,
       });
-      const { wrapper } = mountExplore({
+      const { wrapper } = await mountExplore({
         flow,
         permissionOverrides: { reportAiCatalogItem: false },
       });
@@ -216,7 +215,7 @@ describe('Flow — list, show, and RBAC integration', () => {
         // button would be disabled with an "already enabled" tooltip.
         projectConfigEnabled: false,
       });
-      const { wrapper } = mountExplore({
+      const { wrapper } = await mountExplore({
         flow,
         permissionOverrides: { reportAiCatalogItem: true },
       });
@@ -242,7 +241,7 @@ describe('Flow — list, show, and RBAC integration', () => {
         // Owning project also not yet enabled — same reason as above.
         projectConfigEnabled: false,
       });
-      const { wrapper } = mountExplore({
+      const { wrapper } = await mountExplore({
         flow,
         permissionOverrides: { reportAiCatalogItem: true },
       });
@@ -273,13 +272,13 @@ describe('Flow — list, show, and RBAC integration', () => {
       });
     };
 
-    it('consumer admin sees Disable and Report when enabled but not Edit/Delete/Duplicate', async () => {
+    it('consumer admin sees Report when directly enabled but not Disable/Edit/Delete/Duplicate', async () => {
       const flow = createFlowWithPermissions({
         adminAiCatalogItem: false,
         withProjectConfig: false,
         groupConfigEnabled: true,
       });
-      const { wrapper } = mountGroup({
+      const { wrapper } = await mountGroup({
         flow,
         permissionOverrides: { adminAiCatalogItemConsumer: true, reportAiCatalogItem: true },
       });
@@ -287,7 +286,7 @@ describe('Flow — list, show, and RBAC integration', () => {
       await openActionsDropdown(wrapper);
 
       await expectActions(wrapper, {
-        'disable-dropdown-item': ACTION_STATE.VISIBLE,
+        'disable-button': ACTION_STATE.HIDDEN,
         'edit-button': ACTION_STATE.HIDDEN,
         'delete-button': ACTION_STATE.HIDDEN,
         'duplicate-button': ACTION_STATE.HIDDEN,
@@ -301,7 +300,10 @@ describe('Flow — list, show, and RBAC integration', () => {
         adminAiCatalogItem: false,
         withProjectConfig: false,
       });
-      const { wrapper } = mountGroup({ flow, permissionOverrides: { reportAiCatalogItem: true } });
+      const { wrapper } = await mountGroup({
+        flow,
+        permissionOverrides: { reportAiCatalogItem: true },
+      });
       await waitForPromises();
       await openActionsDropdown(wrapper);
 
@@ -316,7 +318,10 @@ describe('Flow — list, show, and RBAC integration', () => {
         foundational: true,
         withProjectConfig: false,
       });
-      const { wrapper } = mountGroup({ flow, permissionOverrides: { reportAiCatalogItem: true } });
+      const { wrapper } = await mountGroup({
+        flow,
+        permissionOverrides: { reportAiCatalogItem: true },
+      });
       await waitForPromises();
 
       await expectActions(wrapper, {
@@ -344,7 +349,7 @@ describe('Flow — list, show, and RBAC integration', () => {
         projectConfigEnabled: true,
         isPublic: true,
       });
-      const { wrapper } = mountProject({
+      const { wrapper } = await mountProject({
         flow,
         permissionOverrides: { adminAiCatalogItemConsumer: true, reportAiCatalogItem: true },
       });
@@ -367,7 +372,7 @@ describe('Flow — list, show, and RBAC integration', () => {
         projectConfigEnabled: false,
         isPublic: false,
       });
-      const { wrapper } = mountProject({
+      const { wrapper } = await mountProject({
         flow,
         permissionOverrides: { adminAiCatalogItemConsumer: true, reportAiCatalogItem: true },
       });
@@ -388,7 +393,7 @@ describe('Flow — list, show, and RBAC integration', () => {
         adminAiCatalogItem: false,
         projectConfigEnabled: true,
       });
-      const { wrapper } = mountProject({
+      const { wrapper } = await mountProject({
         flow,
         permissionOverrides: { adminAiCatalogItemConsumer: true, reportAiCatalogItem: true },
       });
@@ -409,7 +414,7 @@ describe('Flow — list, show, and RBAC integration', () => {
       const flow = createFlowWithPermissions({
         adminAiCatalogItem: false,
       });
-      const { wrapper } = mountProject({
+      const { wrapper } = await mountProject({
         flow,
         permissionOverrides: { adminAiCatalogItemConsumer: false, reportAiCatalogItem: false },
       });
@@ -428,7 +433,7 @@ describe('Flow — list, show, and RBAC integration', () => {
 
     it('instance admin sees hard Delete option', async () => {
       const flow = createFlowWithPermissions();
-      const { wrapper } = mountProject({
+      const { wrapper } = await mountProject({
         flow,
         permissionOverrides: {
           adminAiCatalogItemConsumer: true,
@@ -453,7 +458,7 @@ describe('Flow — list, show, and RBAC integration', () => {
 
   describe('Protected page redirects — unauthorized users', () => {
     it('user without item admin permission is redirected away from create page', async () => {
-      const { router } = createIntegrationWrapper(AiCatalogItemNew, {
+      const { router } = await createIntegrationWrapper(AiCatalogItemNew, {
         provide: {
           ...PROJECT_PROVIDE,
           glAbilities: { adminAiCatalogItem: false },
@@ -470,55 +475,39 @@ describe('Flow — list, show, and RBAC integration', () => {
       expect(router.currentRoute.name).toBe('ai-catalog-flows');
     });
 
-    itSkipVue3(
-      new SkipReason({
-        name: 'user without item admin permission is redirected away from edit page',
-        reason: '$route.params.id unavailable in created() with Vue Router 4',
-        issue: 'https://gitlab.com/gitlab-org/gitlab/-/issues/593908',
-      }),
-      async () => {
-        const flow = createFlowWithPermissions({ adminAiCatalogItem: false });
-        const { router } = createIntegrationWrapper(AiCatalogItemEdit, {
-          provide: PROJECT_PROVIDE,
-          props: {
-            aiCatalogItem: flow,
-            version: mockVersionProp,
-          },
-          apolloHandlers: [],
-          route: ROUTE_PRESETS.flowEdit,
-          stubs: { SourceEditor: SourceEditorStub },
-        });
-        await waitForPromises();
+    it('user without item admin permission is redirected away from edit page', async () => {
+      const flow = createFlowWithPermissions({ adminAiCatalogItem: false });
+      const { router } = await createIntegrationWrapper(AiCatalogItemEdit, {
+        provide: PROJECT_PROVIDE,
+        props: {
+          aiCatalogItem: flow,
+          version: mockVersionProp,
+        },
+        apolloHandlers: [],
+        route: ROUTE_PRESETS.flowEdit,
+        stubs: { SourceEditor: SourceEditorStub },
+      });
+      await waitForPromises();
 
-        // eslint-disable-next-line jest/no-standalone-expect
-        expect(router.currentRoute.name).toBe('ai-catalog-flows-show');
-      },
-    );
+      expect(router.currentRoute.name).toBe('ai-catalog-flows-show');
+    });
 
-    itSkipVue3(
-      new SkipReason({
-        name: 'user without item admin permission is redirected away from duplicate page',
-        reason: '$route.params.id unavailable in created() with Vue Router 4',
-        issue: 'https://gitlab.com/gitlab-org/gitlab/-/issues/593908',
-      }),
-      async () => {
-        const flow = createFlowWithPermissions({ adminAiCatalogItem: false });
-        const { router } = createIntegrationWrapper(AiCatalogItemDuplicate, {
-          provide: {
-            ...PROJECT_PROVIDE,
-            glAbilities: { adminAiCatalogItem: false },
-            glFeatures: {},
-          },
-          props: { aiCatalogItem: flow },
-          apolloHandlers: [],
-          route: ROUTE_PRESETS.flowDuplicate,
-          stubs: { SourceEditor: SourceEditorStub },
-        });
-        await waitForPromises();
+    it('user without item admin permission is redirected away from duplicate page', async () => {
+      const flow = createFlowWithPermissions({ adminAiCatalogItem: false });
+      const { router } = await createIntegrationWrapper(AiCatalogItemDuplicate, {
+        provide: {
+          ...PROJECT_PROVIDE,
+          glAbilities: { adminAiCatalogItem: false },
+          glFeatures: {},
+        },
+        props: { aiCatalogItem: flow },
+        apolloHandlers: [],
+        route: ROUTE_PRESETS.flowDuplicate,
+        stubs: { SourceEditor: SourceEditorStub },
+      });
+      await waitForPromises();
 
-        // eslint-disable-next-line jest/no-standalone-expect
-        expect(router.currentRoute.name).toBe('ai-catalog-flows-show');
-      },
-    );
+      expect(router.currentRoute.name).toBe('ai-catalog-flows-show');
+    });
   });
 });

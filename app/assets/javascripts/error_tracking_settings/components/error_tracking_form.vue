@@ -77,7 +77,7 @@ export default {
           <gl-icon
             v-show="connectSuccessful"
             class="js-error-tracking-connect-success gl-ml-2 !gl-align-middle gl-text-success"
-            :aria-label="__('Projects Successfully Retrieved')"
+            :aria-label="__('Projects successfully retrieved')"
             name="check"
           />
         </div>

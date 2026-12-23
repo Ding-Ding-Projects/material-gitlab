@@ -1,8 +1,8 @@
 import { marked } from 'marked';
 import markedBidi from 'marked-bidi';
+import { HTTP_STATUS_UNPROCESSABLE_ENTITY } from '@gitlab/frontend-utils';
 import { sanitize } from '~/lib/dompurify';
 import { markdownConfig } from '~/lib/utils/text_utility';
-import { HTTP_STATUS_UNPROCESSABLE_ENTITY } from '~/lib/utils/http_status';
 import { sprintf } from '~/locale';
 import { UPDATE_COMMENT_FORM, COMMENT_FORM } from './i18n';
 
@@ -32,7 +32,7 @@ export const getNoteFormErrorMessages = (response, messages) => {
 
     const errors = response.data?.errors;
     if (errorMessage && errors) {
-      return [sprintf(errorMessage, { reason: errors.toLowerCase() }, false)];
+      return [sprintf(errorMessage, { reason: errors }, false)];
     }
   }
 
@@ -43,12 +43,13 @@ export const updateNoteErrorMessage = (e) => {
   const errors = e?.response?.data?.errors;
 
   if (errors) {
-    return sprintf(UPDATE_COMMENT_FORM.error, { reason: errors.toLowerCase() }, false);
+    return sprintf(UPDATE_COMMENT_FORM.error, { reason: errors }, false);
   }
 
   return UPDATE_COMMENT_FORM.defaultError;
 };
 
+const DUO_SYSTEM_NOTE_ICON_EXCLUSIONS = ['comment-dots', 'check', 'error'];
 /**
  * Whether a system note should render with the styled GitLab Duo treatment
  * (avatar + progress spinner) rather than as a plain system note.
@@ -62,15 +63,14 @@ export const updateNoteErrorMessage = (e) => {
  *   `duo_code_review_bot` is the dedicated internal GitLab Duo user (see
  *   Users::Internal); it is the author's account type, not a per-note flag.
  *
- * The bot also authors `cross_reference` notes ("mentioned in ...") from its
- * review summary, which must stay plain, so the author branch excludes the
- * `comment-dots` icon that only `cross_reference` produces.
+ * The bot also authors `cross_reference` notes, can approve and request changes
+ * so the author branch excludes the icons from `DUO_SYSTEM_NOTE_ICON_EXCLUSIONS`.
  */
 export const shouldRenderAsDuoSystemNote = (note) =>
   Boolean(note?.system) &&
   (note.duo_session_status !== undefined ||
     (note.author?.user_type === 'duo_code_review_bot' &&
-      note.system_note_icon_name !== 'comment-dots'));
+      !DUO_SYSTEM_NOTE_ICON_EXCLUSIONS.includes(note.system_note_icon_name)));
 
 const matchesAuthor = (candidate, authorId) =>
   shouldRenderAsDuoSystemNote(candidate) && candidate.author?.id === authorId;
@@ -107,12 +107,4 @@ export const findStartedNoteForReply = (incomingNotes, discussions) => {
   }
 
   return null;
-};
-
-export const isSlashCommand = (message) => {
-  const trimmedMessage = message
-    ?.split('\n')
-    .filter((line) => line.trim() !== '')
-    .join('\n');
-  return trimmedMessage?.startsWith('/') || false;
 };

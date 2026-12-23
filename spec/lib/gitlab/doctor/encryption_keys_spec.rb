@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Doctor::EncryptionKeys, feature_category: :shared do
+RSpec.describe Gitlab::Doctor::EncryptionKeys, feature_category: :system_access do
   let(:logger) { instance_double(Logger).as_null_object }
 
   subject(:doctor_encryption_secrets) { described_class.new(logger).run! }

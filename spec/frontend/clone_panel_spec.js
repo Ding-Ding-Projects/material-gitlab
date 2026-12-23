@@ -60,9 +60,14 @@ describe('initClonePanel', () => {
     resetHTMLFixture();
   });
 
-  it('does nothing when there is no clone-options dropdown', () => {
-    setHTMLFixture('<div></div>');
-    expect(() => initClonePanel()).not.toThrow();
+  describe('when there is no clone-options dropdown', () => {
+    beforeEach(() => {
+      setHTMLFixture('<div></div>');
+    });
+
+    it('does nothing', () => {
+      expect(() => initClonePanel()).not.toThrow();
+    });
   });
 
   it('marks the anchor matching the current label as active on init', () => {
@@ -92,51 +97,53 @@ describe('initClonePanel', () => {
     expect(document.querySelector('.js-git-empty .js-clone').textContent).toBe(cloneUrlSsh);
   });
 
-  it('updates both desktop and mobile labels when present', () => {
-    setupFixture({ initialLabel: 'HTTPS', withMobile: true });
-    initClonePanel();
+  describe('when a mobile clone field exists', () => {
+    let labels;
 
-    document.querySelector('.js-git-clone-holder a[data-clone-type="ssh"]').click();
+    beforeEach(() => {
+      setupFixture({ initialLabel: 'HTTPS', withMobile: true });
+      initClonePanel();
+      document.querySelector('.js-git-clone-holder a[data-clone-type="ssh"]').click();
+      labels = document.querySelectorAll('.js-clone-dropdown-label');
+    });
 
-    const labels = document.querySelectorAll('.js-clone-dropdown-label');
-    labels.forEach((label) => {
-      expect(label.textContent).toBe('SSH');
+    it('updates both desktop and mobile labels', () => {
+      labels.forEach((label) => {
+        expect(label.textContent).toBe('SSH');
+      });
+    });
+
+    it('writes clone URL to mobile clipboard-text, not to #clone_url', () => {
+      const mobileLabel = document.querySelector('.js-mobile-git-clone .js-clone-dropdown-label');
+      expect(mobileLabel.dataset.clipboardText).toBe(cloneUrlSsh);
+      expect(document.getElementById('clone_url').value).toBe(cloneUrlHttp);
     });
   });
 
-  it('writes clone URL to mobile clipboard-text when mobile field exists, not to #clone_url', () => {
-    setupFixture({ initialLabel: 'HTTPS', withMobile: true });
-    initClonePanel();
+  describe('when link is an editor protocol (vscode/xcode/jetbrains)', () => {
+    it('does not preventDefault', () => {
+      setupFixture({ initialLabel: 'HTTPS' });
+      initClonePanel();
 
-    document.querySelector('.js-git-clone-holder a[data-clone-type="ssh"]').click();
+      // Capture the handler's preventDefault state in a doc-level bubble
+      // listener, then preventDefault ourselves so jsdom skips its activation
+      // behavior. Without this, jsdom logs "Not implemented: navigation" for
+      // vscode:// asynchronously, which leaks into adjacent specs in the shard.
+      let preventedByHandler;
+      document.addEventListener(
+        'click',
+        (event) => {
+          preventedByHandler = event.defaultPrevented;
+          event.preventDefault();
+        },
+        { once: true },
+      );
 
-    const mobileLabel = document.querySelector('.js-mobile-git-clone .js-clone-dropdown-label');
-    expect(mobileLabel.dataset.clipboardText).toBe(cloneUrlSsh);
-    expect(document.getElementById('clone_url').value).toBe(cloneUrlHttp);
-  });
+      document.querySelector('a[data-clone-type="vscode"]').click();
 
-  it('does not preventDefault when link is an editor protocol (vscode/xcode/jetbrains)', () => {
-    setupFixture({ initialLabel: 'HTTPS' });
-    initClonePanel();
-
-    // Capture the handler's preventDefault state in a doc-level bubble
-    // listener, then preventDefault ourselves so jsdom skips its activation
-    // behavior. Without this, jsdom logs "Not implemented: navigation" for
-    // vscode:// asynchronously, which leaks into adjacent specs in the shard.
-    let preventedByHandler;
-    document.addEventListener(
-      'click',
-      (event) => {
-        preventedByHandler = event.defaultPrevented;
-        event.preventDefault();
-      },
-      { once: true },
-    );
-
-    document.querySelector('a[data-clone-type="vscode"]').click();
-
-    expect(preventedByHandler).toBe(false);
-    expect(document.getElementById('clone_url').value).toBe(cloneUrlHttp);
+      expect(preventedByHandler).toBe(false);
+      expect(document.getElementById('clone_url').value).toBe(cloneUrlHttp);
+    });
   });
 
   it('preventsDefault for regular http/ssh clone links', () => {

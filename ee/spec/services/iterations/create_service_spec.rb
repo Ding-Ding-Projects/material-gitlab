@@ -10,7 +10,7 @@ RSpec.describe Iterations::CreateService, feature_category: :team_planning do
       parent.add_reporter(user)
     end
 
-    context 'iterations feature enabled' do
+    context 'when iterations feature is enabled' do
       before do
         stub_licensed_features(iterations: true)
       end
@@ -29,7 +29,7 @@ RSpec.describe Iterations::CreateService, feature_category: :team_planning do
         let(:iteration) { response.payload[:iteration] }
         let(:errors) { response.payload[:errors] }
 
-        context 'valid params' do
+        context 'with valid params' do
           it 'creates an iteration' do
             allow_next_instance_of(Iteration) do |iteration|
               allow(iteration).to receive(:skip_project_validation).and_return(true)
@@ -41,7 +41,7 @@ RSpec.describe Iterations::CreateService, feature_category: :team_planning do
           end
         end
 
-        context 'invalid params' do
+        context 'with invalid params' do
           let(:params) do
             {
               description: 'Patch release to fix security issue'
@@ -71,7 +71,7 @@ RSpec.describe Iterations::CreateService, feature_category: :team_planning do
           end
         end
 
-        context 'no permissions' do
+        context 'without permissions' do
           before do
             parent.add_guest(user)
           end
@@ -84,7 +84,7 @@ RSpec.describe Iterations::CreateService, feature_category: :team_planning do
       end
     end
 
-    context 'iterations feature disabled' do
+    context 'when iterations feature is disabled' do
       before do
         stub_licensed_features(iterations: false)
       end
@@ -104,20 +104,20 @@ RSpec.describe Iterations::CreateService, feature_category: :team_planning do
   context 'for groups' do
     let_it_be(:group) { create(:group) }
 
-    context 'group without cadences' do
+    context 'for group without cadences' do
       let_it_be_with_refind(:parent) { group }
 
       it_behaves_like 'iterations create service'
     end
 
-    context 'group with a cadence' do
+    context 'for group with a cadence' do
       let_it_be(:cadence) { create(:iterations_cadence, group: group) }
       let_it_be_with_refind(:parent) { group }
 
       it_behaves_like 'iterations create service'
     end
 
-    context 'group with multiple cadences', :aggregate_failures do
+    context 'for group with multiple cadences', :aggregate_failures do
       let_it_be_with_refind(:parent) { group }
 
       let(:base_params) do

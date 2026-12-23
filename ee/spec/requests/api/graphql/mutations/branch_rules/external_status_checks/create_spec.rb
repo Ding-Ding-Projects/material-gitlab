@@ -31,6 +31,38 @@ RSpec.describe 'Create an external status check', feature_category: :source_code
     end
   end
 
+  describe 'granular PAT authorization of the returned external status check' do
+    let(:user) { create(:user, maintainer_of: project) }
+    let(:pat) { create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project), permissions: permissions) }
+    let(:request) do
+      post_graphql_mutation(
+        graphql_mutation(:branch_rule_external_status_check_create, params, 'externalStatusCheck { name } errors'),
+        token: { personal_access_token: pat })
+    end
+
+    context 'when the token can create and read external status checks' do
+      let(:permissions) { %w[create_external_status_check read_external_status_check] }
+
+      it 'returns the created external status check', :aggregate_failures do
+        expect { request }.to change { MergeRequests::ExternalStatusCheck.count }.by(1)
+
+        expect(graphql_errors).to be_nil
+        expect(mutation_response['externalStatusCheck']).to eq('name' => status_check_name)
+      end
+    end
+
+    context 'when the token can only create external status checks' do
+      let(:permissions) { %w[create_external_status_check] }
+
+      it 'creates the external status check without returning it', :aggregate_failures do
+        expect { request }.to change { MergeRequests::ExternalStatusCheck.count }.by(1)
+
+        expect(graphql_errors).to be_nil
+        expect(mutation_response['externalStatusCheck']).to be_nil
+      end
+    end
+  end
+
   shared_examples 'it expects value not to be null' do
     it 'returns error' do
       expect { mutation_request }.to not_change { MergeRequests::ExternalStatusCheck.count }
@@ -156,7 +188,9 @@ RSpec.describe 'Create an external status check', feature_category: :source_code
         it 'returns an error' do
           expect { mutation_request }.to not_change { MergeRequests::ExternalStatusCheck.count }
 
-          expect(mutation_response['errors']).to include('All protected branches not allowed')
+          expect(mutation_response['errors']).to include(
+            _('Cannot configure external status checks with this rule type.')
+          )
           expect(graphql_errors).to be_nil
         end
       end

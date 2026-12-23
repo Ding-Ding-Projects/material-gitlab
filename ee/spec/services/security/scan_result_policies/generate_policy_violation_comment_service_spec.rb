@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Security::ScanResultPolicies::GeneratePolicyViolationCommentService, feature_category: :security_policy_management do
   let_it_be(:project) { create(:project) }
-  let_it_be_with_reload(:merge_request) { create(:merge_request, source_project: project) }
+  let_it_be_with_reload(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
   let(:report_type) { 'scan_finding' }
   let(:requires_approval) { true }
 
@@ -24,7 +24,7 @@ RSpec.describe Security::ScanResultPolicies::GeneratePolicyViolationCommentServi
         result = execute
 
         expect(result).to be_kind_of(ServiceResponse)
-        expect(result.success?).to eq(true)
+        expect(result.success?).to be(true)
       end
     end
 
@@ -46,15 +46,14 @@ RSpec.describe Security::ScanResultPolicies::GeneratePolicyViolationCommentServi
       before do
         errors_double = instance_double(ActiveModel::Errors, empty?: false, full_messages: ['error message'])
         allow_next_instance_of(::Note) do |note|
-          allow(note).to receive(:save).and_return(false)
-          allow(note).to receive(:errors).and_return(errors_double)
+          allow(note).to receive_messages(save: false, errors: errors_double)
         end
       end
 
       it 'returns error details in the result' do
         result = execute
 
-        expect(result.success?).to eq(false)
+        expect(result.success?).to be(false)
         expect(result.message).to contain_exactly('error message')
       end
     end
@@ -69,7 +68,7 @@ RSpec.describe Security::ScanResultPolicies::GeneratePolicyViolationCommentServi
       it 'returns error details in the result' do
         result = execute
 
-        expect(result.success?).to eq(false)
+        expect(result.success?).to be(false)
         expect(result.message).to contain_exactly('Failed to obtain an exclusive lock')
       end
     end
@@ -93,6 +92,31 @@ RSpec.describe Security::ScanResultPolicies::GeneratePolicyViolationCommentServi
           merge_request.update!(updated_at: 1.day.ago)
 
           expect { execute }.not_to change { merge_request.reload.updated_at }
+        end
+
+        it 'creates a public (non-confidential) comment' do
+          execute
+
+          expect(last_note.confidential).to be(false)
+        end
+      end
+
+      context 'when the violated policy has internal bot message visibility' do
+        let(:violated_policy) { true }
+        let_it_be(:internal_bot_message_approval_rule) do
+          create(:approval_policy_rule, :scan_finding,
+            security_policy: create(:security_policy, :with_internal_bot_message))
+        end
+
+        let_it_be(:policy) do
+          create(:scan_result_policy_read, :with_approval_policy_rule, project: project,
+            approval_policy_rule: internal_bot_message_approval_rule)
+        end
+
+        it 'creates an internal (confidential) comment' do
+          execute
+
+          expect(last_note.confidential).to be(true)
         end
       end
 
@@ -153,19 +177,6 @@ RSpec.describe Security::ScanResultPolicies::GeneratePolicyViolationCommentServi
         end
 
         it_behaves_like 'bot message disabled policy behavior'
-
-        context 'when deprecate_scan_result_policies is disabled' do
-          before do
-            stub_feature_flags(deprecate_scan_result_policies: false)
-          end
-
-          let_it_be(:bot_message_disabled_policy) do
-            create(:scan_result_policy_read, :with_approval_policy_rule, :with_send_bot_message,
-              project: project, bot_message_enabled: false)
-          end
-
-          it_behaves_like 'bot message disabled policy behavior'
-        end
       end
 
       context 'when policy has been violated with optional approvals' do
@@ -294,6 +305,63 @@ RSpec.describe Security::ScanResultPolicies::GeneratePolicyViolationCommentServi
 
         it 'does not touch merge request' do
           expect { execute }.not_to change { merge_request.reload.updated_at }
+        end
+      end
+
+      describe 'visibility' do
+        let(:violated_policy) { true }
+        let(:last_note) { merge_request.notes.reload.last }
+
+        context 'when the existing comment is public and the violated policy requires internal visibility' do
+          let_it_be(:internal_bot_message_approval_rule) do
+            create(:approval_policy_rule, :scan_finding,
+              security_policy: create(:security_policy, :with_internal_bot_message))
+          end
+
+          let_it_be(:policy) do
+            create(:scan_result_policy_read, :with_approval_policy_rule, project: project,
+              approval_policy_rule: internal_bot_message_approval_rule)
+          end
+
+          it 'deletes the existing comment and creates a new internal one' do
+            execute
+
+            expect(Note.exists?(bot_comment.id)).to be(false)
+            expect(last_note.confidential).to be(true)
+            expect(last_note.note).to include(expected_violation_note)
+          end
+        end
+
+        context 'when the existing comment is already internal' do
+          let!(:bot_comment) do
+            create_policy_bot_comment(merge_request, violated_reports: violated_reports, confidential: true)
+          end
+
+          let_it_be(:internal_bot_message_approval_rule) do
+            create(:approval_policy_rule, :scan_finding,
+              security_policy: create(:security_policy, :with_internal_bot_message))
+          end
+
+          let_it_be(:policy) do
+            create(:scan_result_policy_read, :with_approval_policy_rule, project: project,
+              approval_policy_rule: internal_bot_message_approval_rule)
+          end
+
+          it 'updates the existing comment in place' do
+            expect { execute }.not_to change { merge_request.notes.count }
+            expect(bot_comment.reload.confidential).to be(true)
+          end
+        end
+
+        context 'when the existing comment is internal and the violated policy is public' do
+          let!(:bot_comment) do
+            create_policy_bot_comment(merge_request, violated_reports: violated_reports, confidential: true)
+          end
+
+          it 'keeps the existing comment internal' do
+            expect { execute }.not_to change { merge_request.notes.count }
+            expect(bot_comment.reload.confidential).to be(true)
+          end
         end
       end
     end

@@ -13,29 +13,49 @@ RSpec.describe BranchesHelper, feature_category: :source_code_management do
     end
 
     context 'when access levels are provided' do
-      let(:group) { create(:group) }
-      let!(:project) { create(:project) }
-      let!(:protected_branch) { create(:protected_branch, :developers_can_merge, :maintainers_can_push, project: project) }
-      let!(:user) { create(:user, maintainer_of: project) }
-      let!(:deploy_key) { create(:deploy_key, write_access_to: project, user: user) }
+      let(:group) { build_stubbed(:group) }
+      let(:project) { build_stubbed(:project) }
+      let(:protected_branch) { build_stubbed(:protected_branch, project: project) }
+      let(:user) { build_stubbed(:user) }
+      let(:deploy_key) { build_stubbed(:deploy_key, user: user) }
 
-      let(:merge_level) { protected_branch.merge_access_levels.first }
-      let(:push_level) { protected_branch.push_access_levels.first }
-      let(:deploy_key_push_level) { create(:protected_branch_push_access_level, protected_branch: protected_branch, deploy_key: deploy_key) }
-      let(:user_push_level) { create(:protected_branch_push_access_level, protected_branch: protected_branch, user: user) }
-      let(:group_push_level) { create(:protected_branch_push_access_level, protected_branch: protected_branch, group: group) }
-      let(:access_levels) { [merge_level, push_level, deploy_key_push_level, user_push_level, group_push_level] }
-
-      before do
-        create(:project_group_link, group: group, project: project)
+      let(:merge_level) do
+        build_stubbed(:protected_branch_merge_access_level, protected_branch: protected_branch,
+          access_level: Gitlab::Access::DEVELOPER)
       end
+
+      let(:push_level) do
+        build_stubbed(:protected_branch_push_access_level, protected_branch: protected_branch,
+          access_level: Gitlab::Access::MAINTAINER)
+      end
+
+      let(:deploy_key_push_level) do
+        build_stubbed(:protected_branch_push_access_level, protected_branch: protected_branch, deploy_key: deploy_key)
+      end
+
+      let(:user_push_level) do
+        build_stubbed(:protected_branch_push_access_level, protected_branch: protected_branch, user: user)
+      end
+
+      let(:group_push_level) do
+        build_stubbed(:protected_branch_push_access_level, protected_branch: protected_branch, group: group)
+      end
+
+      let(:access_levels) { [merge_level, push_level, deploy_key_push_level, user_push_level, group_push_level] }
 
       it 'returns the correct array' do
         expected_array = [
           { id: merge_level.id, type: :role, access_level: Gitlab::Access::DEVELOPER },
           { id: push_level.id, type: :role, access_level: Gitlab::Access::MAINTAINER },
           { id: deploy_key_push_level.id, type: :deploy_key, deploy_key_id: deploy_key.id },
-          { id: user_push_level.id, type: :user, user_id: user.id, username: user.username, name: user.name, avatar_url: user.avatar_url },
+          {
+            id: user_push_level.id,
+            type: :user,
+            user_id: user.id,
+            username: user.username,
+            name: user.name,
+            avatar_url: user.avatar_url
+          },
           { id: group_push_level.id, type: :group, group_id: group.id }
         ]
 
@@ -43,15 +63,12 @@ RSpec.describe BranchesHelper, feature_category: :source_code_management do
       end
 
       context 'with a member_role access level' do
-        let_it_be(:root_group) { create(:group) }
-        let_it_be_with_reload(:project_with_group) { create(:project, group: root_group) }
-        let(:protected_branch_with_group) do
-          create(:protected_branch, :developers_can_merge, project: project_with_group, default_access_level: false)
-        end
-
-        let(:member_role) { create(:member_role, namespace: root_group) }
+        let(:root_group) { build_stubbed(:group) }
+        let(:project_with_group) { build_stubbed(:project, group: root_group) }
+        let(:protected_branch_with_group) { build_stubbed(:protected_branch, project: project_with_group) }
+        let(:member_role) { build_stubbed(:member_role, namespace: root_group) }
         let(:member_role_push_level) do
-          create(:protected_branch_push_access_level, protected_branch: protected_branch_with_group,
+          build_stubbed(:protected_branch_push_access_level, protected_branch: protected_branch_with_group,
             member_role: member_role)
         end
 

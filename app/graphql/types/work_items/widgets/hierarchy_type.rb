@@ -10,7 +10,7 @@ module Types
         graphql_name 'WorkItemWidgetHierarchy'
         description 'Represents a hierarchy widget'
 
-        authorize_granular_token skip_reason: :parent_authorizes
+        authorize_granular_token parent_authorizes: :read_work_item
 
         implements ::Types::WorkItems::WidgetInterface
 
@@ -25,23 +25,21 @@ module Types
         field :children, ::Types::WorkItemType.connection_type,
           null: true, complexity: 5, scopes: [:api, :read_api, :ai_workflows],
           description: 'Child work items.',
-          resolver: Resolvers::WorkItems::ChildrenResolver,
-          skip_type_authorization: [:read_work_item]
+          resolver: Resolvers::WorkItems::ChildrenResolver
 
         field :ancestors, ::Types::WorkItemType.connection_type,
           null: true, complexity: 5, scopes: [:api, :read_api, :ai_workflows],
           description: 'Ancestors (parents) of the work item.',
           extras: [:lookahead],
-          resolver: Resolvers::WorkItems::AncestorsResolver,
-          skip_type_authorization: [:read_work_item]
+          resolver: Resolvers::WorkItems::AncestorsResolver
 
         field :has_children, GraphQL::Types::Boolean,
-          null: false,
+          null: false, complexity: 1,
           scopes: [:api, :read_api, :ai_workflows],
           description: 'Indicates if the work item has children.'
 
         field :has_parent, GraphQL::Types::Boolean,
-          null: false, method: :has_parent?,
+          null: false, complexity: 1, method: :has_parent?,
           scopes: [:api, :read_api, :ai_workflows],
           description: 'Indicates if the work item has a parent.'
 
@@ -53,20 +51,23 @@ module Types
           null: false, description: 'Depth limit reached by allowed work item type.',
           experiment: { milestone: '17.4' }
 
-        # rubocop: disable CodeReuse/ActiveRecord
         def has_children?
           BatchLoader::GraphQL.for(object.work_item.id).batch(default_value: false) do |ids, loader|
-            links_for_parents = ::WorkItems::ParentLink.for_parents(ids)
-                                           .select(:work_item_parent_id)
-                                           .group(:work_item_parent_id)
-                                           .without_order
-
-            links_for_parents.each { |link| loader.call(link.work_item_parent_id, true) }
+            ::WorkItems::ParentLink.parent_ids_with_children(ids).each { |id| loader.call(id, true) }
           end
         end
-        # rubocop: enable CodeReuse/ActiveRecord
 
         alias_method :has_children, :has_children?
+
+        def rolled_up_counts_by_type
+          lazy_counts = BatchLoader::GraphQL.for(object.work_item.id).batch(default_value: {}) do |ids, loader|
+            ::WorkItems::ParentLink.descendant_counts_by_type_and_state(ids).each do |id, counts|
+              loader.call(id, counts)
+            end
+          end
+
+          Gitlab::Graphql::Lazy.with_value(lazy_counts) { |counts| object.rolled_up_counts_by_type(counts) }
+        end
       end
       # rubocop:enable Graphql/AuthorizeTypes
     end

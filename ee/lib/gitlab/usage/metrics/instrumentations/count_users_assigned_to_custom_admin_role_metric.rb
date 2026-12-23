@@ -8,7 +8,7 @@ module Gitlab
           operation :distinct_count, column: :user_id
 
           relation do
-            Users::UserMemberRole
+            ::Authz::UserAdminRole
           end
         end
       end

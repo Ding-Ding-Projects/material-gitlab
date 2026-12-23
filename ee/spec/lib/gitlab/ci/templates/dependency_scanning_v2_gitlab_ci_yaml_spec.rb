@@ -365,7 +365,43 @@ RSpec.describe 'Dependency-Scanning.v2.gitlab-ci.yml', feature_category: :softwa
 
         expect(service[:name]).to eq('$DS_ANALYZER_IMAGE')
         expect(service[:alias]).to eq('ds-analyzer')
-        expect(service[:command]).to eq(['/analyzer', 'dependency-resolution-service', '--project-types', project_type])
+        expect(service[:command]).to eq(
+          [
+            '/analyzer',
+            'dependency-resolution-service',
+            '--project-types',
+            project_type,
+            '--checkout-timeout=60'
+          ]
+        )
+      end
+
+      context 'when resolution_jobs_checkout_timeout is specified' do
+        let(:inputs) { { resolution_jobs_checkout_timeout: 120 } }
+
+        it 'uses the custom timeout in the service command' do
+          service = resolution_job.options[:services].first
+
+          expect(service[:command]).to eq(
+            [
+              '/analyzer',
+              'dependency-resolution-service',
+              '--project-types',
+              project_type,
+              '--checkout-timeout=120'
+            ]
+          )
+        end
+      end
+
+      context 'when resolution_jobs_script_timeout is specified' do
+        let(:inputs) { { resolution_jobs_script_timeout: 120 } }
+
+        it 'uses the custom timeout in the wait loop' do
+          script = resolution_job.options[:script].join("\n")
+
+          expect(script).to include('TIMEOUT=120')
+        end
       end
 
       context 'when resolution job stage is specified' do

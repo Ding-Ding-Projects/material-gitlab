@@ -18,6 +18,12 @@ RSpec.describe GitlabSchema.types['PackagesCleanupPolicy'], feature_category: :p
     it { is_expected.to have_non_null_graphql_type(Types::Packages::Cleanup::KeepDuplicatedPackageFilesEnum) }
   end
 
+  describe 'delete_generic_packages_not_downloaded_in_days' do
+    subject { described_class.fields['deleteGenericPackagesNotDownloadedInDays'] }
+
+    it { is_expected.to have_nullable_graphql_type(GraphQL::Types::Int) }
+  end
+
   describe 'next_run_at' do
     subject { described_class.fields['nextRunAt'] }
 

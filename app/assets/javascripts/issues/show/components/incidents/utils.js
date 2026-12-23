@@ -10,7 +10,7 @@ export const displayAndLogError = (error) =>
 
 const EVENT_ICONS = {
   comment: 'comment',
-  issues: 'issues',
+  issues: 'work-item-issue',
   label: 'label',
   status: 'status',
   default: 'comment',

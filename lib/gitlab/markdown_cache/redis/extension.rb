@@ -10,6 +10,10 @@ module Gitlab
 
         class_methods do
           def cache_markdown_field(markdown_field, context = {})
+            if context.key?(:invalidated_by)
+              raise ArgumentError, "invalidated_by is only supported on ActiveRecord models"
+            end
+
             super
 
             # define the `[field]_html` accessor
@@ -34,6 +38,10 @@ module Gitlab
           end
         end
 
+        def refresh_stale_markdown_cache
+          refresh_markdown_cache!
+        end
+
         def write_markdown_field(field_name, value)
           # The value read from redis is a string, so we're converting it back
           # to an int.
@@ -43,6 +51,10 @@ module Gitlab
         end
 
         private
+
+        def markdown_cache_persistable?
+          true
+        end
 
         def save_markdown(updates)
           markdown_store.save(updates)

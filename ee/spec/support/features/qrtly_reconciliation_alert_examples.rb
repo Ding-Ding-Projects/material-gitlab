@@ -3,7 +3,7 @@
 RSpec.shared_examples 'a visible dismissible qrtly reconciliation alert' do
   shared_examples 'a visible alert' do
     it 'displays an alert' do
-      expect(page).to have_selector('[data-testid="qrtly-reconciliation-alert"]')
+      expect(page).to have_testid('qrtly-reconciliation-alert')
     end
   end
 
@@ -28,6 +28,6 @@ end
 
 RSpec.shared_examples 'a hidden qrtly reconciliation alert' do
   it 'does not display an alert' do
-    expect(page).not_to have_selector('[data-testid="qrtly-reconciliation-alert"]')
+    expect(page).to have_no_testid('qrtly-reconciliation-alert')
   end
 end

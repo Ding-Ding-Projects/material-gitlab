@@ -53,13 +53,13 @@ export default {
           this.errorMessages = errors;
           return;
         }
-        this.$toast.show(s__('DuoAgentsPlatform|Trigger created successfully.'));
+        this.$toast.show(s__('DuoAgentsPlatform|Automation created successfully.'));
         this.$router.push({
           name: FLOW_TRIGGERS_INDEX_ROUTE,
         });
       } catch (error) {
         this.errorMessages = [
-          error.message || s__('DuoAgentsPlatform|The trigger could not be created. Try again.'),
+          error.message || s__('DuoAgentsPlatform|The automation could not be created. Try again.'),
         ];
       } finally {
         this.isLoading = false;
@@ -74,11 +74,11 @@ export default {
 
 <template>
   <div class="gl-mx-auto @lg/panel:gl-w-2/3">
-    <page-heading :heading="s__('DuoAgentsPlatform|New trigger')">
+    <page-heading :heading="s__('DuoAgentsPlatform|New automation')">
       <template #description>
         {{
           s__(
-            'DuoAgentsPlatform|Create a trigger to run a flow or external agent based on project events.',
+            'DuoAgentsPlatform|Create an automation to run a flow or external agent on project events or a schedule.',
           )
         }}
       </template>

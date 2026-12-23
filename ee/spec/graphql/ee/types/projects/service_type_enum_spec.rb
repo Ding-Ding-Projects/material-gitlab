@@ -18,12 +18,25 @@ RSpec.describe GitlabSchema.types['ServiceType'], feature_category: :system_acce
     expect(types).to include('Integrations::Asana')
   end
 
+  it 'does not include group-level-only integrations' do
+    allow(Integration).to receive(:group_specific_integration_names).and_return(%w[group_only])
+
+    expect(described_class.send(:integration_names)).not_to include('group_only')
+  end
+
   it 'includes all SaaS-only integrations in SASS_ONLY_INTEGRATION_NAMES' do
-    non_sass_integrations = Integration.all_integration_names
+    # ServiceType lists project integrations, so group-only integrations are left out.
+    project_integration_names = -> do
+      Integration.available_integration_names(
+        include_group_specific: false, include_disabled: true, include_blocked_by_settings: true
+      )
+    end
+
+    non_sass_integrations = project_integration_names.call
 
     allow(Gitlab).to receive(:com?).and_return(true)
 
-    sass_only_integrations = Integration.all_integration_names - non_sass_integrations
+    sass_only_integrations = project_integration_names.call - non_sass_integrations
 
     expect(sass_only_integrations).not_to be_empty
     expect(sass_only_integrations).to match_array(described_class::SAAS_ONLY_INTEGRATION_NAMES)

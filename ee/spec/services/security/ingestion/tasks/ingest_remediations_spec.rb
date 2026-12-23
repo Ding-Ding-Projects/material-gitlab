@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Security::Ingestion::Tasks::IngestRemediations, feature_category: :vulnerability_management do
+  it_behaves_like 'bulk insertable task'
+
   describe '#execute' do
     let(:pipeline) { create(:ci_pipeline) }
     let(:existing_diff) { 'foo' }
@@ -10,7 +12,7 @@ RSpec.describe Security::Ingestion::Tasks::IngestRemediations, feature_category:
     let(:project) { pipeline.project }
 
     let(:existing_checksum) { Digest::SHA256.hexdigest(existing_diff) }
-    let(:existing_remediation_1) { create(:vulnerabilities_remediation, project: project, checksum: existing_checksum, file: Tempfile.new.tap { _1.write(existing_diff) }, summary: 'Foo Summary') }
+    let(:existing_remediation_1) { create(:vulnerabilities_remediation, project: project, checksum: existing_checksum, file: Tempfile.new.tap { |file| file.write(existing_diff) }, summary: 'Foo Summary') }
     let(:existing_remediation_2) { create(:vulnerabilities_remediation, project: project) }
 
     let(:vulnerability_1) { create(:vulnerability, project: project) }
@@ -38,8 +40,6 @@ RSpec.describe Security::Ingestion::Tasks::IngestRemediations, feature_category:
         service_object.execute
       end
     end
-
-    it_behaves_like 'bulk insertable task'
 
     it 'creates remediations and updates the associations' do
       expect { ingest_finding_remediations }.to change { Vulnerabilities::Remediation.count }.by(1)

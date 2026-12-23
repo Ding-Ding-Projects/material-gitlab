@@ -10,7 +10,7 @@ module Types
 
       implements Types::AlertManagement::IntegrationType
 
-      authorize :admin_operations
+      authorize :read_http_integration
     end
   end
 end

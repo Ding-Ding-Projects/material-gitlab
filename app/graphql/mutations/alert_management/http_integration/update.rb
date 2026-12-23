@@ -6,6 +6,8 @@ module Mutations
       class Update < HttpIntegrationBase
         graphql_name 'HttpIntegrationUpdate'
 
+        authorize :update_http_integration
+
         authorize_granular_token permissions: :update_http_integration,
           boundary_argument: :id, boundary: :project, boundary_type: :project
 

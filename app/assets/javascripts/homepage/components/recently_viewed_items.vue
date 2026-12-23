@@ -5,6 +5,9 @@ import { InternalEvents } from '~/tracking';
 import TooltipOnTruncate from '~/vue_shared/components/tooltip_on_truncate/tooltip_on_truncate.vue';
 import RecentlyViewedItemsQuery from 'ee_else_ce/homepage/graphql/queries/recently_viewed_items.query.graphql';
 import { WIKI_ICON } from '~/wikis/constants';
+import { HOMEPAGE_MARK_QUICK_ACCESS_LOADED } from '~/performance/constants';
+import { LIGHTWEIGHT_QUERIES_BATCH_KEY } from '../constants';
+import { markHomepageWidgetLoaded } from '../utils/performance';
 import {
   EVENT_USER_FOLLOWS_LINK_ON_HOMEPAGE,
   TRACKING_LABEL_RECENTLY_VIEWED,
@@ -35,8 +38,13 @@ export default {
   apollo: {
     items: {
       query: RecentlyViewedItemsQuery,
-      update({ currentUser: { recentlyViewedItems = [] } = {} }) {
-        return recentlyViewedItems
+      context: {
+        batchKey: LIGHTWEIGHT_QUERIES_BATCH_KEY,
+      },
+      update({ currentUser }) {
+        markHomepageWidgetLoaded(HOMEPAGE_MARK_QUICK_ACCESS_LOADED);
+
+        return (currentUser?.recentlyViewedItems ?? [])
           .map((entry) => {
             // eslint-disable-next-line no-underscore-dangle
             const typename = entry.item.__typename;
@@ -58,6 +66,7 @@ export default {
       error(error) {
         Sentry.captureException(error);
         this.error = error;
+        markHomepageWidgetLoaded(HOMEPAGE_MARK_QUICK_ACCESS_LOADED);
       },
     },
   },

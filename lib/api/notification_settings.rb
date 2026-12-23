@@ -10,6 +10,30 @@ module API
 
     helpers ::API::Helpers::MembersHelpers
 
+    EVENT_DESCRIPTIONS = {
+      approver: "Turn on notifications when a merge request you're eligible to approve is created.",
+      change_reviewer_merge_request: "Turn on notifications when a merge request's reviewer is changed.",
+      close_issue: 'Turn on notifications when an issue is closed.',
+      close_merge_request: 'Turn on notifications when a merge request is closed.',
+      failed_pipeline: 'Turn on notifications when a pipeline fails.',
+      fixed_pipeline: 'Turn on notifications when a previously failed pipeline is fixed.',
+      issue_due: 'Turn on notifications when an issue is due tomorrow.',
+      merge_merge_request: 'Turn on notifications when a merge request is merged.',
+      merge_when_pipeline_succeeds: 'Turn on notifications when a merge request is set to auto-merge.',
+      moved_project: 'Turn on notifications when a project is moved.',
+      new_epic: 'Turn on notifications when a new epic is created. Premium and Ultimate only.',
+      new_issue: 'Turn on notifications when a new issue is created.',
+      new_merge_request: 'Turn on notifications when a new merge request is created.',
+      new_note: 'Turn on notifications when a new comment is added.',
+      new_release: 'Turn on notifications when a new release is published.',
+      push_to_merge_request: 'Turn on notifications when someone pushes to a merge request.',
+      reassign_issue: 'Turn on notifications when an issue is reassigned.',
+      reassign_merge_request: 'Turn on notifications when a merge request is reassigned.',
+      reopen_issue: 'Turn on notifications when an issue is reopened.',
+      reopen_merge_request: 'Turn on notifications when a merge request is reopened.',
+      success_pipeline: 'Turn on notifications when a pipeline completes successfully.'
+    }.freeze
+
     resource :notification_settings do
       desc 'Retrieve global notification settings' do
         detail 'Retrieves the global notification level and email address.'
@@ -36,10 +60,10 @@ module API
         tags ['notification_settings']
       end
       params do
-        optional :level, type: String, desc: 'The global notification level'
-        optional :notification_email, type: String, desc: 'The email address to send notifications'
+        optional :level, type: String, desc: 'Global notification level.'
+        optional :notification_email, type: String, desc: 'Email address where notifications are sent.'
         NotificationSetting.email_events.each do |event|
-          optional event, type: Boolean, desc: 'Enable/disable this notification'
+          optional event, type: Boolean, desc: EVENT_DESCRIPTIONS.fetch(event, 'Enable/disable this notification')
         end
       end
       route_setting :authorization, permissions: :update_notification_setting, boundary_type: :user
@@ -74,11 +98,14 @@ module API
       source_type = source_class.name.underscore
 
       params do
-        requires :id, type: String, desc: "The #{source_type} ID"
+        requires :id, type: String, desc: "ID or URL-encoded path of the #{source_type}."
       end
       resource source_type.pluralize, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
         desc "Retrieve notification settings for a #{source_type}" do
-          detail "Retrieves the notification level for a specified #{source_type}."
+          detail "Retrieves the notification level for a specified #{source_type}. " \
+            'For the `custom` level, the response also includes an `events` object with the setting of each ' \
+            'notification event: `true` if the notification is turned on, `false` if it is turned off, ' \
+            'and `null` if it uses the default setting.'
           success Entities::NotificationSetting
           failure [
             { code: 401, message: 'Unauthorized' }
@@ -95,7 +122,10 @@ module API
         end
 
         desc "Update notification settings for a #{source_type}" do
-          detail "Updates the notification settings for a specified #{source_type}."
+          detail "Updates the notification settings for a specified #{source_type}. " \
+            'The response includes the notification `level`. For the `custom` level, the response also ' \
+            'includes an `events` object with the setting of each notification event: `true` if the ' \
+            'notification is turned on, `false` if it is turned off, and `null` if it uses the default setting.'
           success Entities::NotificationSetting
           failure [
             { code: 400, message: 'Bad request' },
@@ -106,7 +136,7 @@ module API
         params do
           optional :level, type: String, desc: "The #{source_type} notification level"
           NotificationSetting.email_events(source_class).each do |event|
-            optional event, type: Boolean, desc: 'Enable/disable this notification'
+            optional event, type: Boolean, desc: EVENT_DESCRIPTIONS.fetch(event, 'Enable/disable this notification')
           end
         end
         route_setting :authorization, permissions: :update_notification_setting, boundary_type: :user

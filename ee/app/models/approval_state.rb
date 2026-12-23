@@ -45,6 +45,14 @@ class ApprovalState
     end
   end
 
+  def grouped_approval_rules
+    strong_memoize(:grouped_approval_rules) do
+      code_owners, other_rules = wrapped_approval_rules.partition(&:code_owner?)
+
+      other_rules + group_code_owner_rules(code_owners)
+    end
+  end
+
   # Determines which set of rules to use (MR or project)
   def approval_rules_overwritten?
     project.can_override_approvers? && user_defined_merge_request_rules.any?
@@ -82,21 +90,30 @@ class ApprovalState
     Gitlab::Redis::SharedState.with do |redis|
       redis.set(temporarily_unapproved_cache_key, true, ex: ttl)
     end
+    clear_memoization(:legacy_temporarily_unapproved)
 
     merge_request.delete_approval_mergeability_cache
   end
 
-  def temporarily_unapproved?
+  def temporarily_unapproved?(memoize: false)
     unless Feature.enabled?(:deterministic_approval_rules_sync, merge_request.project)
-      return legacy_temporarily_unapproved?
+      return legacy_temporarily_unapproved?(memoize: memoize)
     end
 
-    legacy_temporarily_unapproved? || approval_rules_sync_coordinator.any_sync_in_progress?
+    legacy_temporarily_unapproved?(memoize: memoize) || approval_rules_sync_coordinator.any_sync_in_progress?
   end
 
   def approvals_required
     strong_memoize(:approvals_required) do
-      [regular_rules_required + code_owner_rules_required + report_approver_rules_required, any_approver_rules_required].max
+      total_required(code_owner_rules_required)
+    end
+  end
+
+  def grouped_approvals_required
+    strong_memoize(:grouped_approvals_required) do
+      next total_required(grouped_code_owner_rules.sum(&:approvals_required)) unless group_overlapping_approval_rules?
+
+      [same_approvers_rules_total(&:approvals_required), any_approver_rules_required].max
     end
   end
 
@@ -108,7 +125,8 @@ class ApprovalState
 
   def report_approver_rules_required
     strong_memoize(:report_approver_rules_required) do
-      report_approver_rules.sum(&:approvals_required)
+      # Invalid fail-open rules need no approvals, so they must not count toward the total
+      report_approver_rules.reject(&:invalid_fail_open?).sum(&:approvals_required)
     end
   end
 
@@ -128,7 +146,15 @@ class ApprovalState
   # considered approved.
   def approvals_left
     strong_memoize(:approvals_left) do
-      [regular_rules_left + code_owner_rules_left + report_approver_rules_left, any_approver_rules_left].max
+      total_left(code_owner_rules_left)
+    end
+  end
+
+  def grouped_approvals_left
+    strong_memoize(:grouped_approvals_left) do
+      next total_left(grouped_code_owner_rules.sum(&:approvals_left)) unless group_overlapping_approval_rules?
+
+      [same_approvers_rules_total(&:approvals_left), any_approver_rules_left].max
     end
   end
 
@@ -169,6 +195,15 @@ class ApprovalState
   def approvers
     strong_memoize(:approvers) { filtered_approvers(target: :approvers) }
   end
+
+  def overall_approver_ids
+    if approvals.loaded?
+      approvals.map(&:user_id).to_set
+    else
+      approvals.distinct.pluck(:user_id).to_set # rubocop:disable Database/AvoidUsingPluckWithoutLimit -- all approver IDs are required to evaluate approval rules
+    end
+  end
+  strong_memoize_attr :overall_approver_ids
 
   # @param code_owner [Boolean]
   # @param target [:approvers, :users]
@@ -211,7 +246,7 @@ class ApprovalState
 
   def eligible_for_approval_by?(user)
     return false unless user
-    return false unless user.can?(:approve_merge_request, merge_request)
+    return false unless Ability.allowed?(user, :approve_merge_request, merge_request)
 
     return true if unactioned_approvers.include?(user)
     # Users can only approve once.
@@ -284,15 +319,31 @@ class ApprovalState
 
   attr_reader :target_branch
 
+  def total_required(code_owner_required)
+    [regular_rules_required + code_owner_required + report_approver_rules_required, any_approver_rules_required].max
+  end
+
+  def total_left(code_owner_left)
+    [regular_rules_left + code_owner_left + report_approver_rules_left, any_approver_rules_left].max
+  end
+
   def temporarily_unapproved_cache_key
     "mr_#{merge_request.id}_cannot_merge"
   end
 
-  def legacy_temporarily_unapproved?
+  # Once a caller memoizes, later calls on this object reuse that read until the key is set or deleted
+  def legacy_temporarily_unapproved?(memoize: false)
+    return legacy_temporarily_unapproved_key_exists? unless memoize || strong_memoized?(:legacy_temporarily_unapproved)
+
+    strong_memoize(:legacy_temporarily_unapproved) { legacy_temporarily_unapproved_key_exists? }
+  end
+
+  def legacy_temporarily_unapproved_key_exists?
     Gitlab::Redis::SharedState.with { |redis| redis.exists?(temporarily_unapproved_cache_key) }
   end
 
   def delete_legacy_temporarily_unapproved_key!
+    clear_memoization(:legacy_temporarily_unapproved)
     Gitlab::Redis::SharedState.with { |redis| redis.del(temporarily_unapproved_cache_key) }
   end
 
@@ -422,6 +473,32 @@ class ApprovalState
         Approvals::WrappedRuleSet.wrap(merge_request, merge_request_rules, report_type).wrapped_rules
       end
     end
+  end
+
+  def grouped_code_owner_rules
+    strong_memoize(:grouped_code_owner_rules) do
+      group_code_owner_rules(code_owner_rules.select { |rule| rule.approvals_required > 0 })
+    end
+  end
+
+  def group_overlapping_approval_rules?
+    Feature.enabled?(:group_overlapping_approval_rules, project)
+  end
+
+  # One approval counts for every rule that lists the approver, so rules with the
+  # same approvers need only the largest count. Rules with no approvers stay apart.
+  def same_approvers_rules_total(&count)
+    rules = regular_approval_rules + grouped_code_owner_rules + report_approver_rules.reject(&:invalid_fail_open?)
+
+    rules.group_by { |rule| rule.approvers.map(&:id).sort.presence || rule.object_id }
+      .sum { |_approver_ids, same_approvers_rules| same_approvers_rules.map(&count).max }
+  end
+
+  def group_code_owner_rules(rules)
+    sectioned, unsectioned = rules.partition(&:section)
+
+    unsectioned + sectioned.group_by { |rule| [rule.section, rule.approvers.map(&:id).sort] }
+      .map { |_key, section_rules| ::MergeRequests::ApprovalGroupedCodeOwnerRule.new(merge_request, section_rules) }
   end
 
   def preload_approver_associations(rules)

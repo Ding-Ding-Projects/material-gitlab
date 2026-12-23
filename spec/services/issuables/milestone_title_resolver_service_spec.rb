@@ -17,6 +17,13 @@ RSpec.describe Issuables::MilestoneTitleResolverService, feature_category: :team
     context 'when container is a project' do
       let(:container) { project }
 
+      context 'when the title matches a closed project milestone' do
+        let_it_be(:closed_milestone) { create(:milestone, :closed, project: project, title: '16.0') }
+        let(:title) { '16.0' }
+
+        it { is_expected.to eq(closed_milestone) }
+      end
+
       context 'when the title matches a project milestone' do
         let(:title) { '17.0' }
 

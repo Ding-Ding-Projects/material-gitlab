@@ -20,7 +20,8 @@ RSpec.describe StatusPage::PublishService, feature_category: :incident_managemen
     before do
       stub_licensed_features(status_page: true)
 
-      allow(user).to receive(:can?).with(:publish_status_page, project)
+      allow(Ability).to receive(:allowed?).and_call_original
+      allow(Ability).to receive(:allowed?).with(user, :publish_status_page, project)
         .and_return(user_can_publish)
     end
 

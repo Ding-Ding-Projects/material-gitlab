@@ -51,6 +51,24 @@ RSpec.describe 'Deleting a BranchRule', feature_category: :source_code_managemen
       expect(mutation_response['branchRule']).to be_nil
     end
 
+    # BranchRules::DestroyService reports failures as a ServiceResponse, so the raised rate
+    # limit error only reaches the client through GraphqlController's error map.
+    context 'when the protected branch write limit is used up', :clean_gitlab_redis_rate_limiting do
+      before do
+        stub_application_setting(protected_branch_write_limit: 1)
+
+        Gitlab::ApplicationRateLimiter.throttled?(
+          :protected_branch_write, scope: { user: current_user, namespace: project.root_ancestor }
+        )
+      end
+
+      it 'responds with 429 and keeps the BranchRule', :aggregate_failures do
+        expect { mutation_request }.not_to change { ProtectedBranch.count }
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+    end
+
     context 'when an invalid global id is given' do
       let(:global_id) { project.to_gid.to_s }
       let(:error_message) { %("#{global_id}" does not represent an instance of Projects::BranchRule) }

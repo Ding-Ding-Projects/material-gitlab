@@ -1,15 +1,12 @@
 <script>
 import fuzzaldrinPlus from 'fuzzaldrin-plus';
-import { GlDropdown, GlDropdownSectionHeader, GlDropdownItem, GlSearchBoxByType } from '@gitlab/ui';
+import { GlCollapsibleListbox } from '@gitlab/ui';
 import { __ } from '~/locale';
 
 export default {
   name: 'ServiceDeskTemplateDropdown',
   components: {
-    GlDropdown,
-    GlDropdownSectionHeader,
-    GlDropdownItem,
-    GlSearchBoxByType,
+    GlCollapsibleListbox,
   },
   props: {
     selectedTemplate: {
@@ -34,45 +31,65 @@ export default {
     };
   },
   computed: {
-    templateOptions() {
-      if (this.searchTerm) {
-        const filteredTemplates = [];
-        for (let i = 0; i < this.templates.length; i += 2) {
-          const sectionName = this.templates[i];
-          const availableTemplates = this.templates[i + 1];
-
-          const matchedTemplates = fuzzaldrinPlus.filter(availableTemplates, this.searchTerm, {
-            key: 'name',
-          });
-
-          if (matchedTemplates.length > 0) {
-            filteredTemplates.push(sectionName, matchedTemplates);
-          }
-        }
-
-        return filteredTemplates;
+    templateGroups() {
+      const groups = [];
+      for (let i = 0; i < this.templates.length; i += 2) {
+        groups.push({ text: this.templates[i], templates: this.templates[i + 1] });
       }
+      return groups;
+    },
+    items() {
+      return this.templateGroups
+        .map(({ text, templates }) => {
+          const matchedTemplates = this.searchTerm
+            ? fuzzaldrinPlus.filter(templates, this.searchTerm, { key: 'name' })
+            : templates;
 
-      return this.templates;
+          return {
+            text,
+            options: matchedTemplates.map((template) => ({
+              value: this.templateValue(text, template),
+              text: template.name,
+            })),
+          };
+        })
+        .filter(({ options }) => options.length > 0);
+    },
+    selectedValue() {
+      for (const { text, templates } of this.templateGroups) {
+        const match = templates.find(
+          (template) =>
+            template.name === this.selectedTemplate &&
+            (this.selectedFileTemplateProjectId === null ||
+              template.project_id === this.selectedFileTemplateProjectId),
+        );
+        if (match) return this.templateValue(text, match);
+      }
+      return null;
     },
   },
   methods: {
-    templateClick(template) {
-      // Clicking on the same template should unselect it
-      if (
-        template.name === this.selectedTemplate &&
-        template.project_id === this.selectedFileTemplateProjectId
-      ) {
-        this.$emit('change', {
-          selectedFileTemplateProjectId: null,
-          selectedTemplate: null,
-        });
-        return;
-      }
+    templateValue(groupText, template) {
+      return JSON.stringify([groupText, template.project_id, template.key]);
+    },
+    onSearch(searchTerm) {
+      this.searchTerm = searchTerm.trim();
+    },
+    onSelect(value) {
+      const { template } = this.templateGroups
+        .flatMap(({ text, templates }) => templates.map((item) => ({ text, template: item })))
+        .find(({ text, template: item }) => this.templateValue(text, item) === value);
 
       this.$emit('change', {
         selectedFileTemplateProjectId: template.project_id,
         selectedTemplate: template.key,
+      });
+    },
+    onReset() {
+      this.$refs.listbox.closeAndFocus();
+      this.$emit('change', {
+        selectedFileTemplateProjectId: null,
+        selectedTemplate: null,
       });
     },
   },
@@ -82,35 +99,20 @@ export default {
 };
 </script>
 <template>
-  <gl-dropdown
+  <gl-collapsible-listbox
     id="service-desk-template-select"
-    :text="selectedTemplate || $options.i18n.defaultDropdownText"
+    ref="listbox"
+    :items="items"
+    :selected="selectedValue"
+    :toggle-text="selectedTemplate || $options.i18n.defaultDropdownText"
     :header-text="$options.i18n.defaultDropdownText"
-    :block="true"
+    :reset-button-label="__('Clear')"
+    searchable
+    block
     class="service-desk-template-select"
     toggle-class="gl-m-0"
-  >
-    <template #header>
-      <gl-search-box-by-type v-model.trim="searchTerm" />
-    </template>
-    <template v-for="item in templateOptions">
-      <gl-dropdown-section-header v-if="!Array.isArray(item)" :key="item">
-        {{ item }}
-      </gl-dropdown-section-header>
-      <template v-else>
-        <gl-dropdown-item
-          v-for="template in item"
-          :key="template.key"
-          is-check-item
-          :is-checked="
-            template.project_id === selectedFileTemplateProjectId &&
-            template.name === selectedTemplate
-          "
-          @click="() => templateClick(template)"
-        >
-          {{ template.name }}
-        </gl-dropdown-item>
-      </template>
-    </template>
-  </gl-dropdown>
+    @search="onSearch"
+    @select="onSelect"
+    @reset="onReset"
+  />
 </template>

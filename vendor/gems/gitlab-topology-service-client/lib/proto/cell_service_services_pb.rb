@@ -17,6 +17,8 @@ module Gitlab
           self.service_name = 'gitlab.cells.topology_service.CellService'
 
           rpc :GetCell, ::Gitlab::Cells::TopologyService::GetCellRequest, ::Gitlab::Cells::TopologyService::GetCellResponse
+          rpc :RegisterCell, ::Gitlab::Cells::TopologyService::RegisterCellRequest, ::Gitlab::Cells::TopologyService::RegisterCellResponse
+          rpc :ClaimSequenceRange, ::Gitlab::Cells::TopologyService::ClaimSequenceRangeRequest, ::Gitlab::Cells::TopologyService::ClaimSequenceRangeResponse
         end
 
         Stub = Service.rpc_stub_class

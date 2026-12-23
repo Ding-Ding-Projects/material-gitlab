@@ -15,17 +15,17 @@ describe('ProjectSelect component', () => {
   let mockApollo;
   let resolveQuery;
 
-  const findLabel = () => wrapper.find("[data-testid='header-label']");
+  const findLabel = () => wrapper.findByTestId('header-label');
   const findGlCollapsibleListBox = () => wrapper.findComponent(GlCollapsibleListbox);
   const findGlDropdownLoadingIcon = () =>
     findGlCollapsibleListBox()
       .find("[data-testid='base-dropdown-toggle'")
       .findComponent(GlLoadingIcon);
-  const findGlListboxSearchInput = () => wrapper.find("[data-testid='listbox-search-input']");
+  const findGlListboxSearchInput = () => wrapper.findByTestId('listbox-search-input');
   const findGlListboxItem = () => wrapper.findAllComponents(GlListboxItem);
   const findFirstGlDropdownItem = () => findGlListboxItem().at(0);
-  const findInMenuLoadingIcon = () => wrapper.find("[data-testid='listbox-search-loader']");
-  const findEmptySearchMessage = () => wrapper.find("[data-testid='listbox-no-results-text']");
+  const findInMenuLoadingIcon = () => wrapper.findByTestId('listbox-search-loader');
+  const findEmptySearchMessage = () => wrapper.findByTestId('listbox-no-results-text');
 
   const projectsQueryHandler = jest.fn().mockResolvedValue(mockGroupProjectsResponse());
   const emptyProjectsQueryHandler = () => mockGroupProjectsResponse([]);
@@ -104,10 +104,14 @@ describe('ProjectSelect component', () => {
         expect(findEmptySearchMessage().exists()).toBe(false);
       });
 
-      it('emits `select-project` with the chosen project when an item is selected', () => {
-        findGlCollapsibleListBox().vm.$emit('select', mockProjects[0].id);
+      describe('when an item is selected', () => {
+        beforeEach(() => {
+          findGlCollapsibleListBox().vm.$emit('select', mockProjects[0].id);
+        });
 
-        expect(wrapper.emitted('select-project')).toEqual([[mockProjects[0]]]);
+        it('emits `select-project` with the chosen project', () => {
+          expect(wrapper.emitted('select-project')).toEqual([[mockProjects[0]]]);
+        });
       });
     });
 

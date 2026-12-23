@@ -59,7 +59,7 @@ RSpec.shared_examples 'WikiPages::DestroyService#execute' do |container_type|
 
   # This test fails, because deleting a page seems to orphan WikiPage::Meta and WikiPage::Slug records,
   # but it's included for completeness for now.
-  pending 'deletes a WikiPage::Meta record' do
+  it 'deletes a WikiPage::Meta record', pending: 'Deleting a page orphans WikiPage::Meta records' do
     expect { service.execute(page) }.to change { WikiPage::Meta.count }.by(-1)
   end
 

@@ -58,33 +58,49 @@ describe('RefTrackingSelectionSummary component', () => {
   });
 
   describe('max limit warning', () => {
-    it('hides the warning when the limit is not reached', () => {
-      createComponent({ availableSpots: 10 });
+    describe('when the limit is not reached', () => {
+      beforeEach(() => {
+        createComponent({ availableSpots: 10 });
+      });
 
-      expect(isExpanded(findMaxLimitWarningContainer())).toBe(false);
+      it('hides the warning', () => {
+        expect(isExpanded(findMaxLimitWarningContainer())).toBe(false);
+      });
     });
 
-    it('shows the warning when the max limit is reached', () => {
-      createComponent({ availableSpots: 0 });
+    describe('when the max limit is reached', () => {
+      beforeEach(() => {
+        createComponent({ availableSpots: 0 });
+      });
 
-      expect(isExpanded(findMaxLimitWarningContainer())).toBe(true);
-      expect(findMaxLimitWarning().text()).toBe(
-        'You can remove tracked refs in the Configuration page.',
-      );
+      it('shows the warning', () => {
+        expect(isExpanded(findMaxLimitWarningContainer())).toBe(true);
+        expect(findMaxLimitWarning().text()).toBe(
+          'You can remove tracked refs in the Configuration page.',
+        );
+      });
     });
   });
 
   describe('chips display', () => {
-    it('hides the chips container when no refs are selected', () => {
-      createComponent({ selectedRefs: [] });
+    describe('when no refs are selected', () => {
+      beforeEach(() => {
+        createComponent({ selectedRefs: [] });
+      });
 
-      expect(isExpanded(findChipsContainer())).toBe(false);
+      it('hides the chips container', () => {
+        expect(isExpanded(findChipsContainer())).toBe(false);
+      });
     });
 
-    it('shows the chips container when refs are selected', () => {
-      createComponent({ selectedRefs: [mockRefs[0]] });
+    describe('when refs are selected', () => {
+      beforeEach(() => {
+        createComponent({ selectedRefs: [mockRefs[0]] });
+      });
 
-      expect(isExpanded(findChipsContainer())).toBe(true);
+      it('shows the chips container', () => {
+        expect(isExpanded(findChipsContainer())).toBe(true);
+      });
     });
 
     it('displays the correct number of chips', () => {
@@ -142,14 +158,17 @@ describe('RefTrackingSelectionSummary component', () => {
       expect(button.attributes('aria-label')).toBe('Remove main');
     });
 
-    it('emits remove event with correct ref when the remove button is clicked', () => {
-      const chip = findAllChips().at(0);
-      const button = findChipRemoveButton(chip);
+    describe('when the remove button is clicked', () => {
+      beforeEach(() => {
+        const chip = findAllChips().at(0);
+        const button = findChipRemoveButton(chip);
+        button.vm.$emit('click');
+      });
 
-      button.vm.$emit('click');
-
-      expect(wrapper.emitted('remove')).toHaveLength(1);
-      expect(wrapper.emitted('remove')[0]).toEqual([mockRefs[0]]);
+      it('emits remove event with correct ref', () => {
+        expect(wrapper.emitted('remove')).toHaveLength(1);
+        expect(wrapper.emitted('remove')[0]).toEqual([mockRefs[0]]);
+      });
     });
   });
 });

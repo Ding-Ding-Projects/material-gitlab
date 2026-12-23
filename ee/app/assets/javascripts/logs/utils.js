@@ -1,12 +1,18 @@
+import {
+  GL_COLOR_NEUTRAL_300,
+  GL_COLOR_BLUE_400,
+  GL_COLOR_ORANGE_200,
+  GL_COLOR_RED_500,
+} from '@gitlab/ui/src/tokens/build/js/tokens';
 import { createIssueUrlWithDetails } from '~/observability/utils';
 
 const COLORS_MAP = {
-  trace: '#a4a3a8',
-  debug: '#a4a3a8',
-  info: '#428fdc',
-  warn: '#e9be74',
-  error: '#dd2b0e',
-  fatal: '#dd2b0e',
+  trace: GL_COLOR_NEUTRAL_300,
+  debug: GL_COLOR_NEUTRAL_300,
+  info: GL_COLOR_BLUE_400,
+  warn: GL_COLOR_ORANGE_200,
+  error: GL_COLOR_RED_500,
+  fatal: GL_COLOR_RED_500,
 };
 
 // See OTEL spec: https://opentelemetry.io/docs/specs/otel/logs/data-model/#displaying-severity

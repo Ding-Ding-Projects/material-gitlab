@@ -58,7 +58,7 @@ RSpec.describe Elastic::IndexSetting do
 
   describe '.number_of_replicas' do
     it 'returns default number of replicas' do
-      allow(described_class).to receive(:default).and_return(double(described_class, number_of_replicas: 2))
+      allow(described_class).to receive(:default).and_return(instance_double(described_class, number_of_replicas: 2))
 
       expect(described_class.number_of_replicas).to eq(2)
     end
@@ -66,7 +66,7 @@ RSpec.describe Elastic::IndexSetting do
 
   describe '.number_of_shards' do
     it 'returns default number of shards' do
-      allow(described_class).to receive(:default).and_return(double(described_class, number_of_shards: 8))
+      allow(described_class).to receive(:default).and_return(instance_double(described_class, number_of_shards: 8))
 
       expect(described_class.number_of_shards).to eq(8)
     end

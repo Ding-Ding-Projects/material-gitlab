@@ -2,8 +2,6 @@
 
 module GitlabSubscriptions
   class UserAddOnAssignment < ApplicationRecord
-    include EachBatch
-
     has_paper_trail(
       versions: {
         class_name: 'GitlabSubscriptions::UserAddOnAssignmentVersion'

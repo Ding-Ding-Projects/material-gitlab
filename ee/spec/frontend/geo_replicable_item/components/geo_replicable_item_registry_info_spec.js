@@ -36,6 +36,8 @@ describe('GeoReplicableItemRegistryInfo', () => {
     wrapper.findAllByTestId('copyable-registry-information');
   const findRegistryInformationCreatedAt = () => wrapper.findComponent(TimeAgo);
   const findModelRecord = () => wrapper.findByTestId('model-record');
+  const findRegistryLinks = () => wrapper.findByTestId('registry-links');
+  const findAllRegistryLinks = () => findRegistryLinks().findAllComponents(GlLink);
 
   describe('card header', () => {
     beforeEach(() => {
@@ -122,6 +124,105 @@ describe('GeoReplicableItemRegistryInfo', () => {
         expect(findModelRecord().findComponent(ClipboardButton).props('text')).toBe(
           `${MOCK_REPLICABLE_CLASS.modelClassName}/${MOCK_REPLICABLE_WITH_VERIFICATION.modelRecordId}`,
         );
+      });
+    });
+  });
+
+  describe('links', () => {
+    describe('with all link types', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('renders the links in order with href, text, target and rel', () => {
+        const links = findAllRegistryLinks();
+
+        expect(links).toHaveLength(MOCK_REPLICABLE_WITH_VERIFICATION.links.length);
+        MOCK_REPLICABLE_WITH_VERIFICATION.links.forEach(({ text, path }, index) => {
+          const link = links.at(index);
+
+          expect(link.props('href')).toBe(path);
+          expect(link.text()).toBe(text);
+          expect(link.attributes('target')).toBe('_blank');
+          expect(link.attributes('rel')).toBe('noopener noreferrer');
+        });
+      });
+    });
+
+    describe('with a subset of link types', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            replicableItem: {
+              ...MOCK_REPLICABLE_WITH_VERIFICATION,
+              links: MOCK_REPLICABLE_WITH_VERIFICATION.links.filter(
+                ({ type }) => type !== 'VIEW_MODEL',
+              ),
+            },
+          },
+        });
+      });
+
+      it('renders only the given links', () => {
+        expect(findAllRegistryLinks().wrappers.map((link) => link.text())).toEqual([
+          'Projects documentation',
+          'View troubleshooting docs',
+        ]);
+      });
+    });
+
+    describe('with two links of the same type', () => {
+      const extraLink = {
+        type: 'TROUBLESHOOTING',
+        text: 'View more troubleshooting docs',
+        path: '/help/administration/geo/replication/troubleshooting/_index.md',
+      };
+      const links = [...MOCK_REPLICABLE_WITH_VERIFICATION.links, extraLink];
+
+      beforeEach(() => {
+        createComponent({
+          props: { replicableItem: { ...MOCK_REPLICABLE_WITH_VERIFICATION, links } },
+        });
+      });
+
+      it('renders every link in order', () => {
+        const renderedLinks = findAllRegistryLinks().wrappers;
+
+        expect(renderedLinks).toHaveLength(4);
+        expect(renderedLinks.map((link) => link.props('href'))).toEqual(
+          links.map(({ path }) => path),
+        );
+        expect(renderedLinks.map((link) => link.text())).toEqual(links.map(({ text }) => text));
+      });
+
+      it('renders every link in order after the links change', async () => {
+        const reversedLinks = [...links].reverse();
+
+        await wrapper.setProps({
+          replicableItem: { ...MOCK_REPLICABLE_WITH_VERIFICATION, links: reversedLinks },
+        });
+
+        const renderedLinks = findAllRegistryLinks().wrappers;
+
+        expect(renderedLinks).toHaveLength(4);
+        expect(renderedLinks.map((link) => link.props('href'))).toEqual(
+          reversedLinks.map(({ path }) => path),
+        );
+        expect(renderedLinks.map((link) => link.text())).toEqual(
+          reversedLinks.map(({ text }) => text),
+        );
+      });
+    });
+
+    describe.each([null, []])('with links set to %j', (links) => {
+      beforeEach(() => {
+        createComponent({
+          props: { replicableItem: { ...MOCK_REPLICABLE_WITH_VERIFICATION, links } },
+        });
+      });
+
+      it('does not render the links', () => {
+        expect(findRegistryLinks().exists()).toBe(false);
       });
     });
   });

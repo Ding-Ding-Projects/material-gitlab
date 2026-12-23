@@ -23,6 +23,24 @@ RSpec.describe 'Trial Widget in Sidebar', :saas, :js, feature_category: :acquisi
     sign_in(user)
   end
 
+  context 'when a pending trial marker is active (optimistic trial display)',
+    :with_trial_types, :use_clean_rails_memory_store_caching do
+    let_it_be(:group_without_trial) { create(:group, owners: user) }
+
+    before do
+      GitlabSubscriptions::Trials::PendingTrialMarker.set(group_without_trial.id)
+    end
+
+    it 'shows the trial widget before real trial data arrives' do
+      freeze_time do
+        visit group_path(group_without_trial)
+
+        expect_widget_title_to_be('GitLab Ultimate Trial')
+        expect_widget_to_have_content('30 days left in trial')
+      end
+    end
+  end
+
   it 'shows the correct days remaining on the first day of trial' do
     freeze_time do
       visit group_path(group)

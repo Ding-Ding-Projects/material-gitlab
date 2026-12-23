@@ -15,14 +15,14 @@ RSpec.describe 'projects/settings/merge_requests/_merge_request_approvals_settin
   end
 
   it 'renders the settings title' do
-    expect(rendered).to have_content 'Merge request approvals'
+    expect(rendered).to have_text 'Merge request approvals'
   end
 
   it 'renders the settings app element', :aggregate_failures do
-    expect(rendered).to have_selector '#js-mr-approvals-settings'
+    expect(rendered).to have_css '#js-mr-approvals-settings'
   end
 
   it 'renders the loading spinner' do
-    expect(rendered).to have_selector '.gl-spinner'
+    expect(rendered).to have_css '.gl-spinner'
   end
 end

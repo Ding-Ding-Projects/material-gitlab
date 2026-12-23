@@ -19,7 +19,7 @@ RSpec.describe Notes::PostProcessService, feature_category: :team_planning do
       @note = Notes::CreateService.new(project, user, note_opts).execute
     end
 
-    it do
+    it 'executes project hooks, integrations, and the group mention service' do
       expect(project).to receive(:execute_hooks)
       expect(project).to receive(:execute_integrations)
       expect_next_instance_of(Integrations::GroupMentionService) do |group_mention_service|
@@ -51,7 +51,7 @@ RSpec.describe Notes::PostProcessService, feature_category: :team_planning do
       let_it_be(:noteable) { create(:design, :with_file) }
       let_it_be(:discussion_note) { create_note }
 
-      subject { described_class.new(note).execute }
+      subject(:post_process) { described_class.new(note).execute }
 
       def create_note(in_reply_to: nil)
         create(:diff_note_on_design, noteable: noteable, in_reply_to: in_reply_to)
@@ -61,7 +61,7 @@ RSpec.describe Notes::PostProcessService, feature_category: :team_planning do
         let(:note) { discussion_note }
 
         it 'creates a new system note' do
-          expect { subject }.to change { Note.system.count }.by(1)
+          expect { post_process }.to change { Note.system.count }.by(1)
         end
       end
 
@@ -69,7 +69,7 @@ RSpec.describe Notes::PostProcessService, feature_category: :team_planning do
         let_it_be(:note) { create_note(in_reply_to: discussion_note) }
 
         it 'does not create a new system note' do
-          expect { subject }.not_to change { Note.system.count }
+          expect { post_process }.not_to change { Note.system.count }
         end
       end
     end

@@ -125,11 +125,22 @@ describe('ListActions', () => {
 
     expect(findDropdown().props()).toMatchObject({
       icon: 'ellipsis_v',
+      size: 'medium',
       noCaret: true,
       toggleText: 'Actions',
       textSrOnly: true,
       placement: 'bottom-end',
       category: 'tertiary',
+    });
+  });
+
+  describe('when icon and size props are passed', () => {
+    beforeEach(() => {
+      createComponent({ propsData: { icon: 'ellipsis_h', size: 'small' } });
+    });
+
+    it('renders `GlDisclosureDropdown` with the passed icon and size', () => {
+      expect(findDropdown().props()).toMatchObject({ icon: 'ellipsis_h', size: 'small' });
     });
   });
 });

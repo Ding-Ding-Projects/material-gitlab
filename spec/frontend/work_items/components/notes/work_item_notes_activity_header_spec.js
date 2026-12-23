@@ -35,11 +35,15 @@ describe('WorkItemNotesActivityHeader component', () => {
     expect(findActivityLabelH2Heading().exists()).toBe(false);
   });
 
-  it('renders an h2 heading when useH2=true', () => {
-    createComponent({ useH2: true });
+  describe('when useH2=true', () => {
+    beforeEach(() => {
+      createComponent({ useH2: true });
+    });
 
-    expect(findActivityLabelH2Heading().exists()).toBe(true);
-    expect(findActivityLabelH3Heading().exists()).toBe(false);
+    it('renders an h2 heading', () => {
+      expect(findActivityLabelH2Heading().exists()).toBe(true);
+      expect(findActivityLabelH3Heading().exists()).toBe(false);
+    });
   });
 
   it('Should have Activity filtering dropdown', () => {
@@ -55,22 +59,30 @@ describe('WorkItemNotesActivityHeader component', () => {
   });
 
   describe('Activity Filter', () => {
-    it('emits `change-filter` when filtering discussions', () => {
-      createComponent();
+    describe('when filtering discussions', () => {
+      beforeEach(() => {
+        createComponent();
 
-      findActivityFilterDropdown().vm.$emit('select', WORK_ITEM_NOTES_FILTER_ONLY_HISTORY);
+        findActivityFilterDropdown().vm.$emit('select', WORK_ITEM_NOTES_FILTER_ONLY_HISTORY);
+      });
 
-      expect(wrapper.emitted('change-filter')).toEqual([[WORK_ITEM_NOTES_FILTER_ONLY_HISTORY]]);
+      it('emits `change-filter`', () => {
+        expect(wrapper.emitted('change-filter')).toEqual([[WORK_ITEM_NOTES_FILTER_ONLY_HISTORY]]);
+      });
     });
   });
 
   describe('Activity Sorting', () => {
-    it('emits `change-sort` when sorting discussions/activity', () => {
-      createComponent();
+    describe('when sorting discussions/activity', () => {
+      beforeEach(() => {
+        createComponent();
 
-      findActivitySortDropdown().vm.$emit('select', ASC);
+        findActivitySortDropdown().vm.$emit('select', ASC);
+      });
 
-      expect(wrapper.emitted('change-sort')).toEqual([[ASC]]);
+      it('emits `change-sort`', () => {
+        expect(wrapper.emitted('change-sort')).toEqual([[ASC]]);
+      });
     });
   });
 });

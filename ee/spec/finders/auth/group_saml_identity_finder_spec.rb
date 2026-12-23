@@ -8,11 +8,11 @@ RSpec.describe Auth::GroupSamlIdentityFinder, feature_category: :system_access d
   let(:saml_provider) { identity.saml_provider }
   let(:auth_hash) { OmniAuth::AuthHash.new(uid: uid) }
 
-  subject { described_class.new(saml_provider, auth_hash) }
+  subject(:finder) { described_class.new(saml_provider, auth_hash) }
 
   describe '#first' do
     it 'looks up identity by saml_provider and uid' do
-      expect(subject.first).to eq identity
+      expect(finder.first).to eq identity
     end
   end
 end

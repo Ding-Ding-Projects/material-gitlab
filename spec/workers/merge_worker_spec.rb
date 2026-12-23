@@ -7,7 +7,6 @@ RSpec.describe MergeWorker, feature_category: :code_review_workflow do
   describe "remove source branch" do
     let!(:merge_request) { create(:merge_request, source_branch: "markdown") }
     let!(:source_project) { merge_request.source_project }
-    let!(:project) { merge_request.project }
     let!(:author) { merge_request.author }
 
     before do
@@ -42,7 +41,7 @@ RSpec.describe MergeWorker, feature_category: :code_review_workflow do
       end
 
       it 'the merge request is still shown as merged' do
-        subject
+        perform_idempotent_work
 
         merge_request.reload
         expect(merge_request).to be_merged
@@ -56,14 +55,14 @@ RSpec.describe MergeWorker, feature_category: :code_review_workflow do
     let(:merge_request_id) { -1 }
     let(:params) { {} }
 
-    subject { described_class.new.perform(merge_request_id, user_id, params) }
+    subject(:perform) { described_class.new.perform(merge_request_id, user_id, params) }
 
     context 'when user exists' do
       let!(:user) { create(:user) }
       let(:user_id) { user.id }
 
       context 'and merge request exists' do
-        let!(:merge_request) { create(:merge_request, source_project: create(:project, :empty_repo)) }
+        let_it_be(:merge_request) { create(:merge_request, source_project: create(:project, :empty_repo)) }
         let(:merge_request_id) { merge_request.id }
         let(:user) { merge_request.author }
         let(:merge_service_double) { instance_double(MergeRequests::MergeService) }
@@ -76,7 +75,7 @@ RSpec.describe MergeWorker, feature_category: :code_review_workflow do
           ).and_return(merge_service_double)
 
           expect(merge_service_double).to receive(:execute)
-          subject
+          perform
         end
 
         context 'and check_mergeability_retry_lease is specified' do
@@ -90,28 +89,28 @@ RSpec.describe MergeWorker, feature_category: :code_review_workflow do
             ).and_return(merge_service_double)
 
             expect(merge_service_double).to receive(:execute)
-            subject
+            perform
           end
         end
       end
 
       it 'does not call MergeRequests::MergeService' do
         expect(MergeRequests::MergeService).not_to receive(:new)
-        subject
+        perform
       end
     end
 
     it 'does not call MergeRequests::MergeService' do
       expect(MergeRequests::MergeService).not_to receive(:new)
-      subject
+      perform
     end
   end
 
   describe 'immediate_web_merge UX SLI' do
     let_it_be_with_reload(:merge_request) { create(:merge_request, source_branch: 'markdown') }
-    let(:user) { merge_request.author }
+    let_it_be(:user) { merge_request.author }
 
-    before do
+    before_all do
       merge_request.source_project.add_maintainer(user)
     end
 

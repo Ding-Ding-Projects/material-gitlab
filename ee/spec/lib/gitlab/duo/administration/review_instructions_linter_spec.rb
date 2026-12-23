@@ -4,7 +4,7 @@ require 'fast_spec_helper'
 
 require_relative '../../../../../lib/gitlab/duo/administration/review_instructions_linter'
 
-RSpec.describe Gitlab::Duo::Administration::ReviewInstructionsLinter, feature_category: :duo_code_review do
+RSpec.describe Gitlab::Duo::Administration::ReviewInstructionsLinter, feature_category: :dap_code_review do
   let(:path) { '/fake/mr-review-instructions.yaml' }
   let(:content) { '' }
   let(:linter) { described_class.new(path).run }
@@ -58,6 +58,19 @@ RSpec.describe Gitlab::Duo::Administration::ReviewInstructionsLinter, feature_ca
 
       it 'reports E003' do
         expect(linter.errors.map(&:code)).to contain_exactly('E003')
+      end
+    end
+
+    context 'with a malformed YAML tag' do
+      # The `!str` tag raises TypeError and `!float x` raises ArgumentError.
+      where(:content) do
+        ['instructions: !str {str: [1], x: 1}', 'instructions: !float x']
+      end
+
+      with_them do
+        it 'reports E003' do
+          expect(linter.errors.map(&:code)).to contain_exactly('E003')
+        end
       end
     end
 

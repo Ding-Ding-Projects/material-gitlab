@@ -10,6 +10,9 @@ module Analytics
     end
 
     def perform
+      pending_rows = model.write_buffer.pending
+      pending_gauge.set({ table: model.table_name }, pending_rows)
+
       total_inserted_rows = 0
 
       status = loop_with_runtime_limit(self.class::MAX_RUNTIME) do
@@ -19,6 +22,7 @@ module Analytics
         total_inserted_rows += inserted_rows
       end
 
+      log_extra_metadata_on_done(:pending_rows, pending_rows)
       log_extra_metadata_on_done(:result, {
         status: status,
         inserted_rows: total_inserted_rows
@@ -26,6 +30,15 @@ module Analytics
     end
 
     private
+
+    def pending_gauge
+      Gitlab::Metrics.gauge(
+        :gitlab_database_write_buffer_pending,
+        'Number of rows pending in a PostgreSQL write buffer',
+        {},
+        :max
+      )
+    end
 
     def process_next_batch
       batch = next_batch
@@ -41,7 +54,7 @@ module Analytics
         res ? res.rows.size : 0
       end
     rescue StandardError => e
-      model.write_buffer.add(batch)
+      model.write_buffer.requeue(batch)
       raise e
     end
 
@@ -54,10 +67,16 @@ module Analytics
     end
 
     def prepare_batch_objects(batch)
-      batch.map do |attrs|
+      objects = batch.map do |attrs|
         model.new(compatible_attributes(attrs.slice(*model.attribute_names)))
-      end.select(&:valid?)
+      end
+
+      preload_batch_associations(objects)
+
+      objects.select(&:valid?)
     end
+
+    def preload_batch_associations(_objects); end
 
     def compatible_attributes(buffered_attributes)
       buffered_attributes

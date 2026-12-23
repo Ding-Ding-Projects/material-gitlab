@@ -12,7 +12,11 @@ RSpec.describe GitlabSchema.types['GitlabSubscriptionBudgetCaps'], feature_categ
       :subscription_cap_enabled,
       :flat_user_cap,
       :flat_user_cap_enabled,
-      :user_overrides
+      :daily_cap,
+      :daily_cap_enabled,
+      :user_overrides,
+      :spend_profiles,
+      :spend_profile
     ])
   end
 
@@ -20,6 +24,12 @@ RSpec.describe GitlabSchema.types['GitlabSubscriptionBudgetCaps'], feature_categ
     it 'has user_ids argument' do
       expect(described_class.fields['userOverrides'].arguments['userIds'].type.to_type_signature)
         .to eq('[UserID!]')
+    end
+  end
+
+  describe 'spend_profile field arguments' do
+    it 'requires the spend profile ID' do
+      expect(described_class.fields['spendProfile'].arguments['id'].type.to_type_signature).to eq('String!')
     end
   end
 end

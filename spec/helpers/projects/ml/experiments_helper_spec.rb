@@ -6,19 +6,14 @@ require 'spec_helper'
 require 'mime/types'
 
 RSpec.describe Projects::Ml::ExperimentsHelper, feature_category: :mlops do
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
-  let_it_be(:project, freeze: false) { create(:project, :private) }
-  let_it_be(:experiment, freeze: false) do
+  let_it_be_with_reload(:project) { create(:project, :private) }
+  let_it_be_with_reload(:experiment) do
     create(:ml_experiments, :with_model, user: project.creator, project: project)
   end
 
-  let_it_be(:pipeline, freeze: false) { create(:ci_pipeline, project: project) }
-  let_it_be(:build, freeze: false) { create(:ci_build, user: project.creator, pipeline: pipeline) }
-  let_it_be(:candidate0, freeze: false) do
+  let_it_be_with_reload(:pipeline) { create(:ci_pipeline, project: project) }
+  let_it_be_with_reload(:build) { create(:ci_build, user: project.creator, pipeline: pipeline) }
+  let_it_be_with_reload(:candidate0) do
     create(:ml_candidates,
       :with_artifact,
       experiment: experiment,
@@ -26,17 +21,17 @@ RSpec.describe Projects::Ml::ExperimentsHelper, feature_category: :mlops do
       project: project,
       ci_build: build
     ).tap do |c|
-      c.params.build([{ name: 'param1', value: 'p1' }, { name: 'param2', value: 'p2' }])
+      c.params.create!([{ name: 'param1', value: 'p1' }, { name: 'param2', value: 'p2' }])
       c.metrics.create!(
         [{ name: 'metric1', value: 0.1 }, { name: 'metric2', value: 0.2 }, { name: 'metric3', value: 0.3 }]
       )
     end
   end
 
-  let_it_be(:candidate1, freeze: false) do
+  let_it_be_with_reload(:candidate1) do
     create(:ml_candidates, experiment: experiment, user: project.creator, name: 'candidate1',
       project: project).tap do |c|
-      c.params.build([{ name: 'param2', value: 'p3' }, { name: 'param3', value: 'p4' }])
+      c.params.create!([{ name: 'param2', value: 'p3' }, { name: 'param3', value: 'p4' }])
       c.metrics.create!(name: 'metric3', value: 0.4)
     end
   end
@@ -44,7 +39,7 @@ RSpec.describe Projects::Ml::ExperimentsHelper, feature_category: :mlops do
   let(:candidates) { [candidate0, candidate1] }
 
   describe '#candidates_table_items' do
-    subject { Gitlab::Json.parse(helper.candidates_table_items(candidates, project.creator)) }
+    subject(:table_items) { Gitlab::Json.parse(helper.candidates_table_items(candidates, project.creator)) }
 
     it 'creates the correct model for the table', :aggregate_failures do
       expected_values = [
@@ -63,10 +58,10 @@ RSpec.describe Projects::Ml::ExperimentsHelper, feature_category: :mlops do
           'user' => { 'username' => candidate1.user.username, 'path' => "/#{candidate1.user.username}" } }
       ]
 
-      subject.sort_by! { |s| s[:name] }
+      table_items.sort_by! { |s| s[:name] }
 
-      expect(subject[0]).to eq(expected_values[0])
-      expect(subject[1]).to eq(expected_values[1])
+      expect(table_items[0]).to eq(expected_values[0])
+      expect(table_items[1]).to eq(expected_values[1])
     end
 
     context 'when candidate does not have user' do
@@ -78,42 +73,40 @@ RSpec.describe Projects::Ml::ExperimentsHelper, feature_category: :mlops do
       end
 
       it 'has the user property, but is nil' do
-        expect(subject[0]['user']).to be_nil
+        expect(table_items[0]['user']).to be_nil
       end
     end
 
     context 'when user is not allowed to read the project' do
       before do
-        allow(Ability).to receive(:allowed?)
-                            .with(project.creator, :read_build, build)
-                            .and_return(false)
+        stub_ability(project.creator, build, read_build: false)
       end
 
-      it 'does not include ci info and user for candidate created through CI' do
-        expect(subject[0]['ci_job']).to be_nil
-        expect(subject[0]['user']).to be_nil
+      it 'does not include ci info and user for candidate created through CI', :aggregate_failures do
+        expect(table_items[0]['ci_job']).to be_nil
+        expect(table_items[0]['user']).to be_nil
       end
     end
   end
 
   describe '#unique_logged_names' do
     context 'when for params' do
-      subject { Gitlab::Json.parse(helper.unique_logged_names(candidates, &:params)) }
+      subject(:logged_names) { Gitlab::Json.parse(helper.unique_logged_names(candidates, &:params)) }
 
       it { is_expected.to match_array(%w[param1 param2 param3]) }
     end
 
     context 'when latest_metrics is passed' do
-      subject { Gitlab::Json.parse(helper.unique_logged_names(candidates, &:latest_metrics)) }
+      subject(:logged_names) { Gitlab::Json.parse(helper.unique_logged_names(candidates, &:latest_metrics)) }
 
       it { is_expected.to match_array(%w[metric1 metric2 metric3]) }
     end
   end
 
   describe '#experiment_as_data' do
-    subject { Gitlab::Json.parse(helper.experiment_as_data(project, experiment)) }
+    subject(:experiment_data) { Gitlab::Json.parse(helper.experiment_as_data(project, experiment)) }
 
-    it do
+    it 'returns the experiment attributes with its model id and creator' do
       is_expected.to eq({
         'id' => experiment.id,
         'name' => experiment.name,
@@ -131,11 +124,11 @@ RSpec.describe Projects::Ml::ExperimentsHelper, feature_category: :mlops do
   end
 
   describe '#experiment_as_data when experiment does not have a model' do
-    subject { Gitlab::Json.parse(helper.experiment_as_data(project, experiment)) }
+    subject(:experiment_data) { Gitlab::Json.parse(helper.experiment_as_data(project, experiment)) }
 
-    let(:experiment) { create(:ml_experiments, user: project.creator, project: project) }
+    let(:experiment) { build_stubbed(:ml_experiments, user: project.creator, project: project) }
 
-    it do
+    it 'returns the experiment attributes with a nil model_id' do
       is_expected.to include({
         'id' => experiment.id,
         'name' => experiment.name,
@@ -157,16 +150,10 @@ RSpec.describe Projects::Ml::ExperimentsHelper, feature_category: :mlops do
       experiment.candidates.keyset_paginate(cursor: cursor, per_page: 1)
     end
 
-    # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-    # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-    # subject, or an in-memory mutation that survives reload/refind). Do not
-    # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-    # (see gitlab-org/gitlab#602925).
-    subject { helper.page_info(page) }
+    subject(:page_info) { helper.page_info(page) }
 
-    let_it_be(:first_page, freeze: false) { paginator }
-    let_it_be(:second_page, freeze: false) { paginator(first_page.cursor_for_next_page) }
-
+    let(:first_page) { paginator }
+    let(:second_page) { paginator(first_page.cursor_for_next_page) }
     let(:page) { nil }
 
     context 'when is first page' do

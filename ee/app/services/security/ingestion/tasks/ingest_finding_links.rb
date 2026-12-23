@@ -11,7 +11,21 @@ module Security
 
         private
 
+        # Important Note:
+        #   This task sets no `unique_by`, so `Gitlab::Ingestion::BulkInsertableTask`
+        #   inserts these rows in the order `attributes` returns them. Sort them here
+        #   by the unique index (vulnerability_occurrence_id, name, url) so concurrent
+        #   ingestion transactions lock them in a consistent order. The id sorts
+        #   numerically, as the index does; the text columns are compared as strings
+        #   because `name` is nullable.
+        #   See gitlab-org/gitlab#603322 for more details.
         def attributes
+          link_attributes.sort_by do |values|
+            [values[:vulnerability_occurrence_id], values[:name].to_s, values[:url].to_s]
+          end
+        end
+
+        def link_attributes
           finding_maps.flat_map do |finding_map|
             new_links_for(finding_map).map do |link|
               {

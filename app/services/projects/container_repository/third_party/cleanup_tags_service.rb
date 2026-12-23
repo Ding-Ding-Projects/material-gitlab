@@ -81,10 +81,9 @@ module Projects
         end
 
         def cache
-          strong_memoize(:cache) do
-            ::Gitlab::ContainerRepository::Tags::Cache.new(container_repository)
-          end
+          ::Gitlab::ContainerRepository::Tags::Cache.new(container_repository)
         end
+        strong_memoize_attr :cache
 
         def caching_enabled?
           result = current_application_settings.container_registry_expiration_policies_caching &&

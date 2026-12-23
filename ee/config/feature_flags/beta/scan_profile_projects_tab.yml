@@ -1,0 +1,10 @@
+---
+name: scan_profile_projects_tab
+description: Show Projects tab in Security Configuration Automated Triage and Remediation profile details drawer
+feature_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/639948
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/273394
+rollout_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/645089
+milestone: '19.7'
+group: group::security controls
+type: beta
+default_enabled: false

@@ -15,11 +15,11 @@ RSpec.describe Projects::MergeRequests::CreationsController, feature_category: :
   describe 'GET #new' do
     render_views
 
-    context 'default templates' do
+    context 'for default templates' do
       let(:selected_field) { 'data-default="Default"' }
       let(:files) { { '.gitlab/merge_request_templates/Default.md' => '' } }
 
-      subject do
+      subject(:get_new) do
         get :new, params: {
           namespace_id: project.namespace,
           project_id: project,
@@ -40,7 +40,7 @@ RSpec.describe Projects::MergeRequests::CreationsController, feature_category: :
         let(:project) { create(:project, :custom_repo, merge_requests_template: 'Content', files: files) }
 
         it 'does not select a default template' do
-          subject
+          get_new
 
           expect(response.body).not_to include(selected_field)
         end
@@ -50,7 +50,7 @@ RSpec.describe Projects::MergeRequests::CreationsController, feature_category: :
         let(:project) { create(:project, :custom_repo, files: files) }
 
         it 'selects a default template' do
-          subject
+          get_new
 
           expect(response.body).to include(selected_field)
         end
@@ -76,7 +76,7 @@ RSpec.describe Projects::MergeRequests::CreationsController, feature_category: :
       post :create, params: params
     end
 
-    context 'the approvals_before_merge param' do
+    context 'for the approvals_before_merge param' do
       before do
         project.update!(approvals_before_merge: 2)
       end
@@ -165,7 +165,7 @@ RSpec.describe Projects::MergeRequests::CreationsController, feature_category: :
       end
     end
 
-    context 'creating v2 approval rules' do
+    context 'when creating v2 approval rules' do
       let(:new_approver) { create(:user).tap { |user| project.add_developer(user) } }
       let(:approval_rules_attributes) do
         { approval_rules_attributes: [
@@ -215,7 +215,7 @@ RSpec.describe Projects::MergeRequests::CreationsController, feature_category: :
       end
     end
 
-    context 'overriding approvers per MR' do
+    context 'when overriding approvers per MR' do
       let(:new_approver) { create(:user) }
 
       before do
@@ -233,7 +233,7 @@ RSpec.describe Projects::MergeRequests::CreationsController, feature_category: :
         )
       end
 
-      context 'enabled' do
+      context 'when enabled' do
         let(:disable_overriding_approvers_per_merge_request) { false }
 
         it 'does create approval rules' do
@@ -246,7 +246,7 @@ RSpec.describe Projects::MergeRequests::CreationsController, feature_category: :
         end
       end
 
-      context 'disabled' do
+      context 'when disabled' do
         let(:disable_overriding_approvers_per_merge_request) { true }
 
         it 'does not create approval rules' do

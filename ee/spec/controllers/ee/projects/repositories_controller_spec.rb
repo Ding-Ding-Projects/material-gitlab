@@ -69,6 +69,47 @@ RSpec.describe Projects::RepositoriesController, feature_category: :source_code_
         end
       end
 
+      it 'does not log the audit event when rate limited' do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(true)
+
+        expect { get_archive }.not_to change { AuditEventReader.count }
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+
+      it 'returns 403 when download is banned' do
+        allow_next_instance_of(Users::Abuse::ProjectsDownloadBanCheckService) do |service|
+          allow(service).to receive(:execute).and_return(ServiceResponse.error(message: 'banned'))
+        end
+
+        get_archive
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+
+      it 'returns 403 for HEAD requests when download is banned' do
+        allow_next_instance_of(Users::Abuse::ProjectsDownloadBanCheckService) do |service|
+          allow(service).to receive(:execute).and_return(ServiceResponse.error(message: 'banned'))
+        end
+
+        head :archive, params: { namespace_id: project.namespace, project_id: project, id: "master" }, format: "zip"
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+
+      it 'returns 403 for conditional requests when download is banned' do
+        get_archive
+        etag = response.headers['ETag']
+
+        allow_next_instance_of(Users::Abuse::ProjectsDownloadBanCheckService) do |service|
+          allow(service).to receive(:execute).and_return(ServiceResponse.error(message: 'banned'))
+        end
+
+        request.headers['If-None-Match'] = etag
+        get :archive, params: { namespace_id: project.namespace, project_id: project, id: "master" }, format: "zip"
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+
       context 'when group sets event destination' do
         before do
           set_group_destination

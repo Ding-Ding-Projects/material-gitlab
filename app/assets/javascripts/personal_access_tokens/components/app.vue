@@ -3,7 +3,7 @@ import { GlFilteredSearch, GlKeysetPagination, GlSorting } from '@gitlab/ui';
 import { s__ } from '~/locale';
 import { createAlert, VARIANT_DANGER } from '~/alert';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
-import PageHeading from '~/vue_shared/components/page_heading.vue';
+import IndexLayout from '~/vue_shared/components/index_layout.vue';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
 import { TYPENAME_USER } from '~/graphql_shared/constants';
 import { fetchPolicies } from '~/lib/graphql';
@@ -28,7 +28,7 @@ import RotatedPersonalAccessToken from './rotated_personal_access_token.vue';
 export default {
   name: 'PersonalAccessTokensApp',
   components: {
-    PageHeading,
+    IndexLayout,
     GlFilteredSearch,
     GlSorting,
     GlKeysetPagination,
@@ -89,7 +89,7 @@ export default {
       },
       error() {
         createAlert({
-          message: this.$options.i18n.fetchError,
+          message: s__('AccessTokens|An error occurred while fetching the tokens.'),
           variant: VARIANT_DANGER,
         });
       },
@@ -206,11 +206,6 @@ export default {
   },
   i18n: {
     pageTitle: s__('AccessTokens|Personal access tokens'),
-    pageDescription: s__(
-      'AccessTokens|You can generate a personal access token for each application you use that needs access to the GitLab API. You can also use personal access tokens to authenticate against Git over HTTP. They are the only accepted password when you have Two-Factor Authentication (2FA) enabled.',
-    ),
-    searchPlaceholder: s__('AccessTokens|Search or filter access tokens…'),
-    fetchError: s__('AccessTokens|An error occurred while fetching the tokens.'),
   },
   FILTER_OPTIONS,
   SORT_OPTIONS,
@@ -219,13 +214,15 @@ export default {
 </script>
 
 <template>
-  <div class="gl-mb-5">
-    <page-heading :heading="$options.i18n.pageTitle">
-      <template #description>
-        {{ $options.i18n.pageDescription }}
-      </template>
-    </page-heading>
-
+  <index-layout
+    :heading="$options.i18n.pageTitle"
+    :description="
+      s__(
+        'AccessTokens|You can generate a personal access token for each application you use that needs access to the GitLab API. You can also use personal access tokens to authenticate against Git over HTTP. They are the only accepted password when you have Two-Factor Authentication (2FA) enabled.',
+      )
+    "
+    class="gl-mb-5"
+  >
     <personal-access-token-statistics @filter="handleStatisticsFilter" />
 
     <rotated-personal-access-token v-if="rotatedToken" v-model="rotatedToken" />
@@ -234,23 +231,21 @@ export default {
       <gl-filtered-search
         v-model="filter"
         class="gl-min-w-0 gl-grow"
-        :placeholder="$options.i18n.searchPlaceholder"
+        :placeholder="s__('AccessTokens|Search or filter access tokens…')"
         :available-tokens="$options.FILTER_OPTIONS"
         terms-as-tokens
         @submit="handleFilter"
         @clear="handleFilterClear"
       />
-      <!-- eslint-disable vue/v-on-event-hyphenation -->
       <gl-sorting
         block
         dropdown-class="gl-w-full !gl-flex"
         :is-ascending="sort.isAsc"
         :sort-by="sort.value"
         :sort-options="$options.SORT_OPTIONS"
-        @sortByChange="handleSortChange"
-        @sortDirectionChange="handleSortDirectionChange"
+        @sort-by-change="handleSortChange"
+        @sort-direction-change="handleSortDirectionChange"
       />
-      <!-- eslint-enable vue/v-on-event-hyphenation -->
     </div>
 
     <crud-component :title="$options.i18n.pageTitle">
@@ -298,5 +293,5 @@ export default {
       :token="selectedDuplicateToken"
       @cancel="clearDuplicateToken"
     />
-  </div>
+  </index-layout>
 </template>

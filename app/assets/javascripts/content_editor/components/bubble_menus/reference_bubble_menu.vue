@@ -5,6 +5,7 @@ import {
   GlButtonGroup,
   GlCollapsibleListbox,
 } from '@gitlab/ui';
+import { copyToClipboard } from '~/lib/utils/copy_to_clipboard';
 import { __ } from '~/locale';
 import Reference from '../../extensions/reference';
 import ReferenceLabel from '../../extensions/reference_label';
@@ -79,21 +80,21 @@ export default {
       return [
         {
           value: '',
-          text: this.$options.i18n.referenceId,
+          text: __('ID'),
           matcher: (text) => !text.endsWith('+') && !text.endsWith('+s'),
           getText: () => this.text,
           shouldShow: true,
         },
         {
           value: '+',
-          text: this.$options.i18n.referenceTitle,
+          text: __('Title'),
           matcher: (text) => text.endsWith('+'),
           getText: () => this.expandedText,
           shouldShow: true,
         },
         {
           value: '+s',
-          text: this.$options.i18n.referenceSummary,
+          text: __('Summary'),
           matcher: (text) => text.endsWith('+s'),
           getText: () => this.fullyExpandedText,
           shouldShow: this.showSummary,
@@ -137,8 +138,7 @@ export default {
       this.tiptapEditor.chain().focus().deleteSelection().run();
     },
     copyReferenceURL() {
-      // eslint-disable-next-line no-restricted-properties
-      navigator.clipboard.writeText(this.href);
+      copyToClipboard(this.href);
     },
     applyFormat(value) {
       const format = this.textFormats.find((v) => v.value === value);
@@ -159,9 +159,6 @@ export default {
     placement: 'bottom',
   },
   i18n: {
-    referenceId: __('ID'),
-    referenceTitle: __('Title'),
-    referenceSummary: __('Summary'),
     copyURLLabel: __('Copy URL'),
     removeLabel: __('Remove reference'),
   },

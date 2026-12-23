@@ -466,3 +466,40 @@ func TestResolveAssetAuthorizationDoubleSlash(t *testing.T) {
 		})
 	}
 }
+
+func TestServeExistingOrMissing(t *testing.T) {
+	testhelper.ConfigureSecret()
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "assets", "a-dir.js"), 0755))
+
+	ts := testRailsServer(t, http.StatusUnauthorized, map[string]string{})
+	defer ts.Close()
+	backend := helper.URLMustParse(ts.URL)
+	apiClient := api.NewAPI(backend, "123", roundtripper.NewTestBackendRoundTripper(backend))
+
+	testCases := []struct {
+		desc     string
+		path     string
+		expected string
+	}{
+		{"file missing on disk", "/assets/missing.js", "missing"},
+		{"directory on disk", "/assets/a-dir.js", "not found"},
+		{"dot segments are cleaned to a path inside the root", "/../../../assets/missing.js", "missing"},
+		{"asset authorization denied for a missing file", "/assets/webpack/gitlab-web-ide-vscode-workbench/missing.js", "not found"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.desc, func(t *testing.T) {
+			var got string
+			notFound := http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) { got = "not found" })
+			missing := http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) { got = "missing" })
+
+			httpRequest, err := http.NewRequest("GET", tc.path, nil)
+			require.NoError(t, err)
+			st := &Static{DocumentRoot: dir, API: apiClient}
+			st.ServeExistingOrMissing("/", CacheDisabled, notFound, missing).ServeHTTP(httptest.NewRecorder(), httpRequest)
+
+			require.Equal(t, tc.expected, got)
+		})
+	}
+}

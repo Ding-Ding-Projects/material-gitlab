@@ -26,9 +26,11 @@ module Import
         # Inject auth credentials first so that validate_url_security!
         # validates the final URL that will be sent to Gitaly.
         ensure_auth_credentials!
-        validate_url_security!
+        resolved_address = validate_url_security!
 
-        return ServiceResponse.success if Gitlab::GitalyClient::RemoteService.exists?(uri.to_s) # rubocop: disable CodeReuse/ActiveRecord -- false positive
+        if Gitlab::GitalyClient::RemoteService.exists?(uri.to_s, resolved_address: resolved_address) # rubocop: disable CodeReuse/ActiveRecord -- false positive
+          return ServiceResponse.success
+        end
       end
 
       failure_response
@@ -54,7 +56,7 @@ module Import
     end
 
     def validate_url_security!
-      Gitlab::HTTP_V2::UrlBlocker.validate!(
+      validated_url, resolved_host = Gitlab::HTTP_V2::UrlBlocker.validate!(
         uri.to_s,
         **Import::Framework::UrlBlockerParams.new.to_h.merge(
           schemes: Project::VALID_IMPORT_PROTOCOLS,
@@ -62,6 +64,10 @@ module Import
           dns_rebind_protection: dns_rebind_protection?
         )
       )
+
+      return '' if resolved_host.nil? || !validated_url.scheme.in?(%w[http https git])
+
+      validated_url.hostname.to_s
     end
 
     def dns_rebind_protection?

@@ -76,7 +76,6 @@ jest.mock('ee/orbit/utils/three_nodes', () => ({
     originalNodeSizes: [],
   })),
   highlightSubgraph: jest.fn(),
-  highlightByTypes: jest.fn(),
   resetHighlighting: jest.fn(),
   NODE_LABEL_OFFSET: 0.1,
 }));
@@ -200,30 +199,6 @@ describe('ThreeGraph3D', () => {
     });
   });
 
-  describe('searchNodes', () => {
-    beforeEach(() => {
-      graph = new ThreeGraph3D(container);
-      graph.init();
-      graph.setData(
-        [
-          { id: 'User_1', label: 'Administrator', type: 'user' },
-          { id: 'User_2', label: 'Developer', type: 'user' },
-          { id: 'Group_1', label: 'gitlab-org', type: 'group' },
-        ],
-        [],
-      );
-    });
-
-    it('returns an empty list when the query is empty or too short', () => {
-      expect(graph.searchNodes('a')).toEqual([]);
-    });
-
-    it('matches against label/id/type case-insensitively', () => {
-      expect(graph.searchNodes('user')).toHaveLength(2);
-      expect(graph.searchNodes('GITLAB-ORG')).toHaveLength(1);
-    });
-  });
-
   describe('selectNode / deselectNode', () => {
     beforeEach(() => {
       graph = new ThreeGraph3D(container);
@@ -273,16 +248,20 @@ describe('ThreeGraph3D', () => {
       graph.originalNodeSizes = new Float32Array([10, 20]);
     });
 
-    it('creates a ripple when a node enters the loading state', () => {
-      graph.setNodeLoading(1, true);
+    describe('when a node enters the loading state', () => {
+      beforeEach(() => {
+        graph.setNodeLoading(1, true);
+      });
 
-      expect(graph.ripples.has(1)).toBe(true);
-      expect(ripples.createRipple).toHaveBeenCalledWith(
-        expect.objectContaining({
-          color: [0, 1, 0],
-          baseSize: 20,
-        }),
-      );
+      it('creates a ripple', () => {
+        expect(graph.ripples.has(1)).toBe(true);
+        expect(ripples.createRipple).toHaveBeenCalledWith(
+          expect.objectContaining({
+            color: [0, 1, 0],
+            baseSize: 20,
+          }),
+        );
+      });
     });
 
     it('does not create a duplicate ripple for the same node', () => {
@@ -292,12 +271,16 @@ describe('ThreeGraph3D', () => {
       expect(ripples.createRipple).toHaveBeenCalledTimes(1);
     });
 
-    it('disposes the ripple when loading clears', () => {
-      graph.setNodeLoading(1, true);
-      graph.setNodeLoading(1, false);
+    describe('when loading clears', () => {
+      beforeEach(() => {
+        graph.setNodeLoading(1, true);
+        graph.setNodeLoading(1, false);
+      });
 
-      expect(graph.ripples.has(1)).toBe(false);
-      expect(ripples.disposeRipple).toHaveBeenCalledTimes(1);
+      it('disposes the ripple', () => {
+        expect(graph.ripples.has(1)).toBe(false);
+        expect(ripples.disposeRipple).toHaveBeenCalledTimes(1);
+      });
     });
 
     it('advances every active ripple per frame', () => {

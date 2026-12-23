@@ -6,11 +6,6 @@ module Onboarding
 
     data_consistency :delayed
 
-    # this worker calls `Onboarding::CreateIterableTriggerWorker`,
-    # which calls `Onboarding::CreateIterableTriggerService`, which in turn makes
-    # a HTTP POST request to ::Gitlab::SubscriptionPortal::SUBSCRIPTIONS_URL
-    worker_has_external_dependencies!
-
     feature_category :onboarding
 
     # step 1 in adding another parameter:

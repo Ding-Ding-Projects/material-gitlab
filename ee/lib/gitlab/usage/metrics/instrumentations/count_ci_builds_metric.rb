@@ -17,7 +17,10 @@ module Gitlab
             super
 
             raise ArgumentError, "secure_type options attribute is required" unless secure_type.present?
-            raise ArgumentError, "Attribute: #{secure_type} is not allowed" unless SECURE_PRODUCT_TYPES.include?(secure_type.to_sym)
+
+            return if SECURE_PRODUCT_TYPES.include?(secure_type.to_sym)
+
+            raise ArgumentError, "Attribute: #{secure_type} is not allowed"
           end
 
           private

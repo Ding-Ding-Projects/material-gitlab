@@ -79,7 +79,7 @@ RSpec.describe Gitlab::Utils::StrongMemoize, feature_category: :shared do
 
   subject(:object) { klass.new(value) }
 
-  shared_examples 'caching the value' do
+  shared_examples 'caching the value' do |expiring: false|
     let(:member_name) { described_class.normalize_key(method_name) }
 
     it 'only calls the block once' do
@@ -94,6 +94,12 @@ RSpec.describe Gitlab::Utils::StrongMemoize, feature_category: :shared do
     it 'returns and defines the instance variable for the exact value' do
       returned_value = object.public_send(method_name)
       memoized_value = object.instance_variable_get(:"@#{member_name}")
+
+      if expiring
+        expect(memoized_value).to be_frozen
+        expect(memoized_value.expires_at).to be_future
+        memoized_value = memoized_value.value
+      end
 
       expect(returned_value).to eql(value)
       expect(memoized_value).to eql(value)
@@ -152,7 +158,7 @@ RSpec.describe Gitlab::Utils::StrongMemoize, feature_category: :shared do
         let(:value) { value }
         let(:method_name) { :method_name_with_expiration }
 
-        it_behaves_like 'caching the value'
+        it_behaves_like 'caching the value', expiring: true
 
         it 'raises exception for invalid type as key' do
           expect { object.strong_memoize_with_expiration(10, 1) { 20 } }.to raise_error(/Invalid type of '10'/)
@@ -161,6 +167,34 @@ RSpec.describe Gitlab::Utils::StrongMemoize, feature_category: :shared do
         it 'raises exception for invalid characters in key' do
           expect { object.strong_memoize_with_expiration(:enabled?, 1) { 20 } }
             .to raise_error(/is not allowed as an instance variable name/)
+        end
+      end
+    end
+
+    context "with memory allocation", type: :benchmark do
+      let(:value) { 'aaa' }
+
+      before do
+        object.strong_memoize_with_expiration(:method_name, 60) { 10 } # warmup
+      end
+
+      [:method_name, "method_name"].each do |argument|
+        context "when argument is a #{argument.class}" do
+          it 'allocates the ivar name and one Time when fetching value' do
+            object.strong_memoize_with_expiration(argument, 60) { 10 }
+
+            expect do
+              object.strong_memoize_with_expiration(argument, 60) { 10 }
+            end.to perform_allocation(2)
+          end
+
+          it 'allocates the ivar name, two Time objects and the entry when storing value' do
+            object.clear_memoization(:method_name) # clear to force set
+
+            expect do
+              object.strong_memoize_with_expiration(argument, 60) { 10 }
+            end.to perform_allocation(4)
+          end
         end
       end
     end
@@ -179,6 +213,140 @@ RSpec.describe Gitlab::Utils::StrongMemoize, feature_category: :shared do
 
           expect(object.trace.count).to eq(2)
         end
+      end
+
+      it 'keeps the previous value readable while an expired value is refreshed' do
+        object.strong_memoize_with_expiration(:some_name, 1) { 'old' }
+
+        travel_to(Time.current + 2.seconds) do
+          memoized_during_refresh = nil
+
+          result = object.strong_memoize_with_expiration(:some_name, 1) do
+            memoized_during_refresh = object.strong_memoized?(:some_name)
+            'new'
+          end
+
+          expect(memoized_during_refresh).to be(true)
+          expect(result).to eq('new')
+        end
+      end
+
+      context 'with concurrent threads' do
+        let(:entry_key) { :@some_name }
+        let(:thread_timeout) { 5 }
+        let(:threads) { [] }
+
+        after do
+          threads.each { |thread| thread.kill if thread.alive? }
+        end
+
+        def start_thread(&block)
+          Thread.new(&block).tap { |thread| threads << thread }
+        end
+
+        def join_thread(thread)
+          expect(thread.join(thread_timeout)).to be_truthy
+        end
+
+        def wait_for(queue)
+          expect(queue.pop(timeout: thread_timeout)).not_to be_nil
+        end
+
+        it 'keeps one consistent entry when refreshes overlap' do
+          entered = Queue.new
+          releases = [Queue.new, Queue.new]
+
+          %w[a b].each_with_index do |result, index|
+            start_thread do
+              object.strong_memoize_with_expiration(:some_name, 60) do
+                entered << index
+                wait_for(releases[index])
+                result
+              end
+            end
+          end
+
+          2.times { wait_for(entered) }
+          releases[0] << true
+          join_thread(threads[0])
+          releases[1] << true
+          join_thread(threads[1])
+
+          calls = 0
+
+          expect(object.strong_memoize_with_expiration(:some_name, 60) { calls += 1 }).to eq('b')
+          expect(calls).to eq(0)
+          expect(object.strong_memoized?(:some_name)).to be(true)
+          expect(object.instance_variables.grep(/some_name/)).to contain_exactly(entry_key)
+        end
+
+        it 'still stores the value of a refresh that was running when the memo was cleared' do
+          object.strong_memoize_with_expiration(:some_name, 1) { 'old' }
+          started = Queue.new
+          release = Queue.new
+
+          travel_to(Time.current + 2.seconds) do
+            thread = start_thread do
+              object.strong_memoize_with_expiration(:some_name, 60) do
+                started << true
+                wait_for(release)
+                'refreshed'
+              end
+            end
+
+            wait_for(started)
+            object.clear_memoization(:some_name)
+            release << true
+            join_thread(thread)
+
+            calls = 0
+
+            expect(object.strong_memoized?(:some_name)).to be(true)
+            expect(object.strong_memoize_with_expiration(:some_name, 60) { calls += 1 }).to eq('refreshed')
+            expect(calls).to eq(0)
+          end
+        end
+
+        it 'does not change an entry read before a refresh' do
+          object.strong_memoize_with_expiration(:some_name, 1) { 'old' }
+          held_entry = object.instance_variable_get(entry_key)
+
+          travel_to(Time.current + 2.seconds) do
+            join_thread(start_thread { object.strong_memoize_with_expiration(:some_name, 1) { 'new' } })
+          end
+
+          expect(held_entry).to be_frozen
+          expect(held_entry.value).to eq('old')
+          expect(object.instance_variable_get(entry_key).value).to eq('new')
+        end
+      end
+
+      context 'with names that overlap other memos' do
+        it 'keeps an expiring memo and an ordinary memo of a similar name apart' do
+          object.strong_memoize(:node_memo_entry) { 42 }
+
+          expect(object.strong_memoize_with_expiration(:node, 60) { 'expiring' }).to eq('expiring')
+          expect(object.strong_memoize(:node_memo_entry) { 0 }).to eq(42)
+          expect(object.strong_memoize_with_expiration(:node, 60) { 0 }).to eq('expiring')
+        end
+
+        it 'recomputes when the plain ivar holds a value from another helper' do
+          object.strong_memoize(:node) { 42 }
+
+          expect { object.strong_memoize_with_expiration(:node, 60) { 'expiring' } }.not_to raise_error
+          expect(object.strong_memoize_with_expiration(:node, 60) { 0 }).to eq('expiring')
+        end
+      end
+
+      it 'recomputes before expiry after clear_memoization' do
+        calls = 0
+
+        2.times do
+          object.strong_memoize_with_expiration(:some_name, 60) { calls += 1 }
+          object.clear_memoization(:some_name)
+        end
+
+        expect(calls).to eq(2)
       end
     end
   end
@@ -234,6 +402,23 @@ RSpec.describe Gitlab::Utils::StrongMemoize, feature_category: :shared do
 
     it_behaves_like 'memoization check', :method_name
     it_behaves_like 'memoization check', :enabled?
+
+    context 'with an expiring memo' do
+      let(:value) { 'value' }
+
+      it 'returns true after strong_memoize_with_expiration' do
+        object.strong_memoize_with_expiration(:some_name, 60) { 'value' }
+
+        expect(object.strong_memoized?(:some_name)).to be(true)
+      end
+
+      it 'returns false after clear_memoization' do
+        object.strong_memoize_with_expiration(:some_name, 60) { 'value' }
+        object.clear_memoization(:some_name)
+
+        expect(object.strong_memoized?(:some_name)).to be(false)
+      end
+    end
   end
 
   describe '#clear_memoization' do
@@ -252,6 +437,39 @@ RSpec.describe Gitlab::Utils::StrongMemoize, feature_category: :shared do
 
     it_behaves_like 'clearing memoization', :method_name
     it_behaves_like 'clearing memoization', :enabled?
+
+    context 'when another thread removes the instance variable first' do
+      let(:value) { 'value' }
+
+      it 'does not raise' do
+        allow(object).to receive(:instance_variable_defined?).and_return(true)
+
+        expect { object.clear_memoization(:some_name) }.not_to raise_error
+      end
+    end
+
+    context 'with an expiring memo' do
+      let(:value) { 'value' }
+
+      it 'clears an expiring memo' do
+        object.strong_memoize_with_expiration(:some_name, 60) { 'value' }
+
+        object.clear_memoization(:some_name)
+
+        expect(object.strong_memoized?(:some_name)).to be(false)
+        expect(object.instance_variables.grep(/some_name/)).to be_empty
+      end
+
+      it 'leaves an ordinary memo of a similar name in place' do
+        object.strong_memoize(:node_memo_entry) { 42 }
+        object.strong_memoize_with_expiration(:node, 60) { 'value' }
+
+        object.clear_memoization(:node)
+
+        expect(object.strong_memoized?(:node_memo_entry)).to be(true)
+        expect(object.strong_memoize(:node_memo_entry) { 0 }).to eq(42)
+      end
+    end
   end
 
   describe '.strong_memoize_attr' do
@@ -272,6 +490,16 @@ RSpec.describe Gitlab::Utils::StrongMemoize, feature_category: :shared do
             expect(klass.instance_method(method_name).arity).to eq(0)
           end
         end
+      end
+    end
+
+    context 'with memory allocation', type: :benchmark do
+      let(:value) { 'aaa' }
+
+      it 'does not allocate when fetching the value' do
+        object.method_name_attr
+
+        expect { object.method_name_attr }.to perform_allocation(0)
       end
     end
 
@@ -304,10 +532,10 @@ RSpec.describe Gitlab::Utils::StrongMemoize, feature_category: :shared do
         end
       end
 
-      subject { klass.strong_memoize_attr(:nonexistent_method) }
+      subject(:memoize_attr) { klass.strong_memoize_attr(:nonexistent_method) }
 
       it 'fails when strong-memoizing a nonexistent method' do
-        expect { subject }.to raise_error(NameError, /undefined method ['`]nonexistent_method['`] for class/)
+        expect { memoize_attr }.to raise_error(NameError, /undefined method ['`]nonexistent_method['`] for class/)
       end
     end
 

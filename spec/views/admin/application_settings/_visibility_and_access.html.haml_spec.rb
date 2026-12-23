@@ -11,6 +11,28 @@ RSpec.describe 'admin/application_settings/_visibility_and_access.html.haml', fe
     allow(view).to receive(:current_user).and_return(admin)
   end
 
+  describe 'project topics authentication checkbox' do
+    let(:checkbox_selector) do
+      'input[name="application_setting[project_topics_require_authentication]"][type="checkbox"]'
+    end
+
+    it 'renders the checkbox' do
+      render
+
+      expect(rendered).to have_field('Require authentication to view project topics', type: 'checkbox')
+    end
+
+    context 'when project_topics_require_authentication is true' do
+      let(:application_setting) { build(:application_setting, project_topics_require_authentication: true) }
+
+      it 'renders the checkbox as checked' do
+        render
+
+        expect(rendered).to have_css("#{checkbox_selector}[checked]")
+      end
+    end
+  end
+
   describe 'MCP client access checkbox' do
     let(:checkbox_selector) { 'input[name="application_setting[mcp_server_enabled]"][type="checkbox"]' }
 
@@ -42,7 +64,7 @@ RSpec.describe 'admin/application_settings/_visibility_and_access.html.haml', fe
         it 'renders the checkbox as unchecked' do
           render
 
-          expect(rendered).not_to have_css("#{checkbox_selector}[checked]")
+          expect(rendered).to have_no_css("#{checkbox_selector}[checked]")
         end
       end
     end
@@ -55,8 +77,8 @@ RSpec.describe 'admin/application_settings/_visibility_and_access.html.haml', fe
       it 'does not render the MCP client access section' do
         render
 
-        expect(rendered).not_to have_content('MCP client access')
-        expect(rendered).not_to have_css(checkbox_selector)
+        expect(rendered).to have_no_content('MCP client access')
+        expect(rendered).to have_no_css(checkbox_selector)
       end
     end
   end

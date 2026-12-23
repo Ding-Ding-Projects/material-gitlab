@@ -23,6 +23,10 @@ RSpec.describe 'Cd read policies', feature_category: :continuous_delivery do
   let_it_be(:application_link) { create(:cd_application_link, application: application) }
   let_it_be(:rollout) { create(:cd_rollout, version_set: version_set, application: application) }
   let_it_be(:rollout_transition) { create(:cd_rollout_transition, rollout: rollout) }
+  let_it_be(:rollout_gate) do
+    Cd::RolloutGate.new(request_transition: create(:cd_rollout_transition, rollout: rollout, event: 'request_approval'))
+  end
+
   let_it_be(:rollout_environment) { create(:cd_rollout_environment, rollout: rollout) }
   let_it_be(:deployment) { create(:cd_deployment, service: service, rollout_environment: rollout_environment) }
   let_it_be(:deployment_transition) { create(:cd_deployment_transition, deployment: deployment) }
@@ -43,6 +47,7 @@ RSpec.describe 'Cd read policies', feature_category: :continuous_delivery do
     Cd::ApplicationLinkPolicy            | ref(:application_link)            | :read_cd_application_link
     Cd::RolloutPolicy                    | ref(:rollout)                     | :read_cd_rollout
     Cd::RolloutTransitionPolicy          | ref(:rollout_transition)          | :read_cd_rollout
+    Cd::RolloutGatePolicy                | ref(:rollout_gate)                | :read_cd_rollout
     Cd::RolloutEnvironmentPolicy         | ref(:rollout_environment)         | :read_cd_rollout
     Cd::DeploymentPolicy                 | ref(:deployment)                  | :read_cd_rollout
     Cd::DeploymentTransitionPolicy       | ref(:deployment_transition)       | :read_cd_rollout

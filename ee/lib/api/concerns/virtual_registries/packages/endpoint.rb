@@ -16,6 +16,7 @@ module API
           ALLOWED_RESPONSE_HEADERS = %w[
             Content-Length
             Content-Type
+            Last-Modified
             X-Checksum-Md5
             X-Checksum-Sha1
           ].freeze
@@ -32,6 +33,8 @@ module API
           MAX_FILE_SIZE = 5.gigabytes
 
           included do
+            helpers ::API::Helpers::Packages::FinalStorePathRateLimit
+
             helpers do
               def require_non_web_browser!
                 browser = ::Browser.new(request.user_agent)
@@ -42,7 +45,7 @@ module API
                 action, action_params = service_response.to_h.values_at(:action, :action_params)
                 case action
                 when :workhorse_upload_url
-                  workhorse_upload_url(**action_params.slice(:url, :upstream))
+                  workhorse_upload_url(**action_params.slice(:url, :upstream, :overwrite))
                 when :workhorse_send_url
                   workhorse_send_url(**action_params.slice(:url))
                 when :download_file
@@ -79,7 +82,9 @@ module API
                 end
               end
 
-              def workhorse_upload_url(url:, upstream:)
+              def workhorse_upload_url(url:, upstream:, overwrite: false)
+                check_final_store_path_authorize_rate_limit!
+
                 send_workhorse_headers(
                   Gitlab::Workhorse.send_dependency(
                     upstream.headers,
@@ -90,7 +95,7 @@ module API
                     ssrf_filter: true,
                     upload_config: {
                       headers: { UPSTREAM_GID_HEADER => upstream.to_global_id.to_s },
-                      authorized_upload_response: authorized_upload_response(upstream)
+                      authorized_upload_response: authorized_upload_response(upstream, overwrite:)
                     },
                     restrict_forwarded_response_headers: {
                       enabled: true,
@@ -120,18 +125,26 @@ module API
                 )
               end
 
-              def authorized_upload_response(upstream)
-                ::VirtualRegistries::Cache::EntryUploader.workhorse_authorize(
-                  has_length: true,
-                  maximum_size: MAX_FILE_SIZE,
-                  use_final_store_path: true,
-                  final_store_path_config: {
-                    override_path: upstream.object_storage_key
-                  }
-                )
+              # @note object_storage_key is read-only, so a refetch uploads to a temp path.
+              #   The cache entry service then copies it onto the entry's existing key.
+              def authorized_upload_response(upstream, overwrite:)
+                options = { has_length: true, maximum_size: MAX_FILE_SIZE }
+
+                unless overwrite
+                  options[:use_final_store_path] = true
+                  options[:final_store_path_config] = { override_path: upstream.object_storage_key }
+                end
+
+                ::VirtualRegistries::Cache::EntryUploader.workhorse_authorize(**options)
               end
 
               def send_workhorse_headers(headers)
+                # Canonical chokepoint for this concern's Gitlab-Workhorse-Send-Data
+                # emits (workhorse_send_url / workhorse_upload_url, whose payloads carry
+                # upstream registry Basic-auth credentials). Verify the Workhorse JWT
+                # here so any route including this concern is covered, not just the one
+                # that happens to also guard at the route level.
+                verify_workhorse_api!
                 header(*headers)
                 env['api.format'] = :binary
                 content_type 'application/octet-stream'
@@ -158,7 +171,7 @@ module API
 
             after_validation do
               require_non_web_browser!
-              check_rate_limit!(:virtual_registries_endpoints_api_limit, scope: [ip_address, target_group])
+              check_rate_limit!(:virtual_registries_endpoints_api_limit, scope: { ip: ip_address, group: target_group })
             end
           end
         end

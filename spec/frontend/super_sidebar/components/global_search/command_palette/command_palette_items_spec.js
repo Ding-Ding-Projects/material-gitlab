@@ -2,6 +2,7 @@ import fuzzaldrinPlus from 'fuzzaldrin-plus';
 import { GlDisclosureDropdownGroup, GlDisclosureDropdownItem, GlLoadingIcon } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import CommandPaletteItems from '~/super_sidebar/components/global_search/command_palette/command_palette_items.vue';
 import {
   COMMAND_HANDLE,
@@ -21,7 +22,6 @@ import {
 } from '~/super_sidebar/components/global_search/command_palette/utils';
 import { getFormattedItem } from '~/super_sidebar/components/global_search/utils';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { mockTracking } from 'helpers/tracking_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import SearchItem from '~/super_sidebar/components/global_search/command_palette/search_item.vue';
@@ -102,12 +102,16 @@ describe('CommandPaletteItems', () => {
         );
       });
 
-      it('should display no results message when no command matched the search query', async () => {
-        jest.spyOn(fuzzaldrinPlus, 'filter').mockReturnValue([]);
-        createComponent({ searchQuery: 'mr' });
-        const searchQuery = 'todo';
-        await wrapper.setProps({ searchQuery });
-        expect(wrapper.text()).toBe('No results found');
+      describe('when no command matched the search query', () => {
+        beforeEach(async () => {
+          jest.spyOn(fuzzaldrinPlus, 'filter').mockReturnValue([]);
+          createComponent({ searchQuery: 'mr' });
+          await wrapper.setProps({ searchQuery: 'todo' });
+        });
+
+        it('should display no results message', () => {
+          expect(wrapper.text()).toBe('No results found');
+        });
       });
     });
   });
@@ -148,12 +152,16 @@ describe('CommandPaletteItems', () => {
       });
     });
 
-    it('should display no results message when no users matched the search query', async () => {
-      mockAxios.onGet().replyOnce(HTTP_STATUS_OK, []);
-      const searchQuery = 'user';
-      createComponent({ handle: USER_HANDLE, searchQuery });
-      await waitForPromises();
-      expect(wrapper.text()).toBe('No results found');
+    describe('when no users matched the search query', () => {
+      beforeEach(async () => {
+        mockAxios.onGet().replyOnce(HTTP_STATUS_OK, []);
+        createComponent({ handle: USER_HANDLE, searchQuery: 'user' });
+        await waitForPromises();
+      });
+
+      it('should display no results message', () => {
+        expect(wrapper.text()).toBe('No results found');
+      });
     });
   });
 
@@ -167,48 +175,64 @@ describe('CommandPaletteItems', () => {
       expect(findLoader().exists()).toBe(true);
     });
 
-    it(`should render all items when returned number of items is less than ${MAX_ROWS}`, async () => {
+    describe(`when returned number of items is less than ${MAX_ROWS}`, () => {
       const numberOfItems = MAX_ROWS - 1;
-      const items = FILES.slice(0, numberOfItems).map(fileMapper.bind(null, projectBlobPath));
-      mockAxios.onGet().replyOnce(HTTP_STATUS_OK, FILES.slice(0, numberOfItems));
-      jest.spyOn(fuzzaldrinPlus, 'filter').mockReturnValue(items);
+      let items;
 
-      const searchQuery = 'gitlab-ci.yml';
-      createComponent({ handle: PATH_HANDLE, searchQuery });
+      beforeEach(async () => {
+        items = FILES.slice(0, numberOfItems).map(fileMapper.bind(null, projectBlobPath));
+        mockAxios.onGet().replyOnce(HTTP_STATUS_OK, FILES.slice(0, numberOfItems));
+        jest.spyOn(fuzzaldrinPlus, 'filter').mockReturnValue(items);
 
-      await waitForPromises();
+        const searchQuery = 'gitlab-ci.yml';
+        createComponent({ handle: PATH_HANDLE, searchQuery });
 
-      expect(findGroups().at(0).props('group')).toMatchObject({
-        name: PATH_GROUP_TITLE,
-        items: items.slice(0, MAX_ROWS),
+        await waitForPromises();
       });
 
-      expect(findItems()).toHaveLength(numberOfItems);
-    });
+      it('should render all items', () => {
+        expect(findGroups().at(0).props('group')).toMatchObject({
+          name: PATH_GROUP_TITLE,
+          items: items.slice(0, MAX_ROWS),
+        });
 
-    it(`should render first ${MAX_ROWS} returned items when number of returned items exceeds ${MAX_ROWS}`, async () => {
-      const items = FILES.map(fileMapper.bind(null, projectBlobPath));
-      mockAxios.onGet().replyOnce(HTTP_STATUS_OK, FILES);
-      jest.spyOn(fuzzaldrinPlus, 'filter').mockReturnValue(items);
-
-      const searchQuery = 'gitlab-ci.yml';
-      createComponent({ handle: PATH_HANDLE, searchQuery });
-
-      await waitForPromises();
-
-      expect(findItems()).toHaveLength(MAX_ROWS);
-      expect(findGroups().at(0).props('group')).toMatchObject({
-        name: PATH_GROUP_TITLE,
-        items: items.slice(0, MAX_ROWS),
+        expect(findItems()).toHaveLength(numberOfItems);
       });
     });
 
-    it('should display no results message when no files matched the search query', async () => {
-      mockAxios.onGet().replyOnce(HTTP_STATUS_OK, []);
-      const searchQuery = 'gitlab-ci.yml';
-      createComponent({ handle: PATH_HANDLE, searchQuery });
-      await waitForPromises();
-      expect(wrapper.text()).toBe('No results found');
+    describe(`when number of returned items exceeds ${MAX_ROWS}`, () => {
+      let items;
+
+      beforeEach(async () => {
+        items = FILES.map(fileMapper.bind(null, projectBlobPath));
+        mockAxios.onGet().replyOnce(HTTP_STATUS_OK, FILES);
+        jest.spyOn(fuzzaldrinPlus, 'filter').mockReturnValue(items);
+
+        const searchQuery = 'gitlab-ci.yml';
+        createComponent({ handle: PATH_HANDLE, searchQuery });
+
+        await waitForPromises();
+      });
+
+      it(`should render first ${MAX_ROWS} returned items`, () => {
+        expect(findItems()).toHaveLength(MAX_ROWS);
+        expect(findGroups().at(0).props('group')).toMatchObject({
+          name: PATH_GROUP_TITLE,
+          items: items.slice(0, MAX_ROWS),
+        });
+      });
+    });
+
+    describe('when no files matched the search query', () => {
+      beforeEach(async () => {
+        mockAxios.onGet().replyOnce(HTTP_STATUS_OK, []);
+        createComponent({ handle: PATH_HANDLE, searchQuery: 'gitlab-ci.yml' });
+        await waitForPromises();
+      });
+
+      it('should display no results message', () => {
+        expect(wrapper.text()).toBe('No results found');
+      });
     });
 
     it('should not make additional server call on the search query change', async () => {
@@ -243,66 +267,84 @@ describe('CommandPaletteItems', () => {
 
   describe('Settings search', () => {
     describe('when in a project', () => {
-      it('fetches project settings when entering command mode', async () => {
-        jest.spyOn(axios, 'get');
+      describe('when entering command mode', () => {
+        beforeEach(async () => {
+          jest.spyOn(axios, 'get');
+          createComponent({ handle: COMMAND_HANDLE });
+          await waitForPromises();
+        });
 
-        createComponent({ handle: COMMAND_HANDLE });
-        await waitForPromises();
-
-        expect(axios.get).toHaveBeenCalledTimes(1);
-        expect(axios.get).toHaveBeenCalledWith(`${settingsPath}?project_id=1`);
+        it('fetches project settings', () => {
+          expect(axios.get).toHaveBeenCalledTimes(1);
+          expect(axios.get).toHaveBeenCalledWith(`${settingsPath}?project_id=1`);
+        });
       });
 
-      it('returns settings in group when search changes', async () => {
-        createComponent({ handle: COMMAND_HANDLE });
-        await waitForPromises();
+      describe('when search changes', () => {
+        let groups;
+        beforeEach(async () => {
+          createComponent({ handle: COMMAND_HANDLE });
+          await waitForPromises();
+          wrapper.setProps({ searchQuery: 'ava' });
+          await waitForPromises();
+          groups = findGroups().wrappers.map((x) => x.props('group'));
+        });
 
-        wrapper.setProps({ searchQuery: 'ava' });
-        await waitForPromises();
-
-        const groups = findGroups().wrappers.map((x) => x.props('group'));
-
-        expect(groups).toEqual([
-          {
-            name: SETTINGS_GROUP_TITLE,
-            items: SETTINGS,
-          },
-        ]);
+        it('returns settings in group', () => {
+          expect(groups).toEqual([
+            {
+              name: SETTINGS_GROUP_TITLE,
+              items: SETTINGS,
+            },
+          ]);
+        });
       });
 
-      it('does not fetch settings when in another mode', () => {
-        jest.spyOn(axios, 'get');
-        createComponent({ handle: USER_HANDLE });
-        expect(axios.get).not.toHaveBeenCalled();
+      describe('when in another mode', () => {
+        beforeEach(() => {
+          jest.spyOn(axios, 'get');
+          createComponent({ handle: USER_HANDLE });
+        });
+
+        it('does not fetch settings', () => {
+          expect(axios.get).not.toHaveBeenCalled();
+        });
       });
     });
 
     describe('when in a group', () => {
-      it('fetches group settings when entering command mode', async () => {
-        jest.spyOn(axios, 'get');
+      describe('when entering command mode', () => {
+        beforeEach(async () => {
+          jest.spyOn(axios, 'get');
+          createComponent(
+            { handle: COMMAND_HANDLE },
+            {},
+            { searchContext: { project: { id: null }, group: { id: 2 } } },
+          );
+          await waitForPromises();
+        });
 
-        createComponent(
-          { handle: COMMAND_HANDLE },
-          {},
-          { searchContext: { project: { id: null }, group: { id: 2 } } },
-        );
-        await waitForPromises();
-
-        expect(axios.get).toHaveBeenCalledTimes(1);
-        expect(axios.get).toHaveBeenCalledWith(`${settingsPath}?group_id=2`);
+        it('fetches group settings', () => {
+          expect(axios.get).toHaveBeenCalledTimes(1);
+          expect(axios.get).toHaveBeenCalledWith(`${settingsPath}?group_id=2`);
+        });
       });
     });
 
     describe('when not in a project or group', () => {
-      it('does not fetch settings when entering command mode', () => {
-        jest.spyOn(axios, 'get');
+      describe('when entering command mode', () => {
+        beforeEach(() => {
+          jest.spyOn(axios, 'get');
+          createComponent(
+            { handle: COMMAND_HANDLE },
+            {},
+            { searchContext: { project: { id: null }, group: { id: null } } },
+          );
+        });
 
-        createComponent(
-          { handle: COMMAND_HANDLE },
-          {},
-          { searchContext: { project: { id: null }, group: { id: null } } },
-        );
-        expect(axios.get).not.toHaveBeenCalled();
+        it('does not fetch settings', () => {
+          expect(axios.get).not.toHaveBeenCalled();
+        });
       });
     });
   });

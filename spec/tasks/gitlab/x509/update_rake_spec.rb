@@ -9,7 +9,7 @@ RSpec.describe 'gitlab:x509 namespace rake task', :silence_stdout, feature_categ
   end
 
   describe 'update_signatures' do
-    subject { run_rake_task('gitlab:x509:update_signatures') }
+    subject(:run_task) { run_rake_task('gitlab:x509:update_signatures') }
 
     context 'with commit signatures' do
       let_it_be(:user) { create(:user, email: X509Helpers::User1.certificate_email) }
@@ -35,7 +35,7 @@ RSpec.describe 'gitlab:x509 namespace rake task', :silence_stdout, feature_categ
       it 'changes from unverified to verified if the certificate store contains the root certificate' do
         expect(x509_commit).to receive(:update_signature!).and_call_original
 
-        expect { subject }.to change {
+        expect { run_task }.to change {
           x509_commit_signature.reload.verification_status
         }.from('unverified').to('verified')
       end
@@ -50,7 +50,7 @@ RSpec.describe 'gitlab:x509 namespace rake task', :silence_stdout, feature_categ
           expect(x509_commit).to receive(:update_signature!).and_raise(grpc_deadline_error)
           expect(x509_commit).to receive(:update_signature!).and_call_original
 
-          expect { subject }.to change {
+          expect { run_task }.to change {
             x509_commit_signature.reload.verification_status
           }.from('unverified').to('verified')
         end
@@ -58,7 +58,7 @@ RSpec.describe 'gitlab:x509 namespace rake task', :silence_stdout, feature_categ
         it 'raises GRPC::DeadlineExceeded error if the retry limit is reached (by default 5 times)' do
           expect(x509_commit).to(receive(:update_signature!).exactly(5).times.and_raise(grpc_deadline_error))
 
-          expect { subject }.to raise_error(GRPC::DeadlineExceeded)
+          expect { run_task }.to raise_error(GRPC::DeadlineExceeded)
         end
 
         context 'when GRPC_DEADLINE_EXCEEDED_RETRY_LIMIT is set' do
@@ -69,14 +69,14 @@ RSpec.describe 'gitlab:x509 namespace rake task', :silence_stdout, feature_categ
           it 'raises GRPC::DeadlineExceeded error if the set retry limit is reached' do
             expect(x509_commit).to(receive(:update_signature!).twice.and_raise(grpc_deadline_error))
 
-            expect { subject }.to raise_error(GRPC::DeadlineExceeded)
+            expect { run_task }.to raise_error(GRPC::DeadlineExceeded)
           end
         end
 
         it 'raises errors by default' do
           expect(x509_commit).to(receive(:update_signature!).and_raise(StandardError, 'Some error'))
 
-          expect { subject }.to raise_error(StandardError)
+          expect { run_task }.to raise_error(StandardError)
         end
       end
 
@@ -91,16 +91,16 @@ RSpec.describe 'gitlab:x509 namespace rake task', :silence_stdout, feature_categ
           expect(block.call).to start_with('Start to update x509 commit signature')
         end
 
-        expect { subject }.to change { x509_commit_signature.reload.verification_status }
+        expect { run_task }.to change { x509_commit_signature.reload.verification_status }
           .from('unverified').to('verified')
       end
     end
 
     context 'without commit signatures' do
       it 'returns if no signature is available' do
-        expect_any_instance_of(Gitlab::X509::Commit).not_to receive(:update_signature!)
+        expect(Gitlab::X509::Commit).not_to receive(:new)
 
-        subject
+        run_task
       end
     end
   end

@@ -38,7 +38,7 @@ RSpec.describe 'Destroying a package', feature_category: :package_registry do
     end
 
     context 'when npm package' do
-      let_it_be_with_reload(:package) { create(:npm_package) }
+      let_it_be_with_reload(:package) { create(:npm_package, without_package_files: true) }
 
       it 'enqueues the worker to sync a metadata cache' do
         expect(Packages::Npm::CreateMetadataCacheWorker)

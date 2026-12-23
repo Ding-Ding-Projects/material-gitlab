@@ -46,6 +46,8 @@ module VirtualRegistries
 
       scope :search_by_name, ->(query) { fuzzy_search(query, [:name], use_minimum_char_limit: false) }
 
+      before_validation :restore_password!, if: -> { username? && !password? && !username_changed? },
+        on: :update
       before_save :reset_auth_url, if: -> { will_save_change_to_url? }
 
       def self.declarative_policy_class

@@ -6,6 +6,7 @@ inherits_from: []
 project:
   permissions: []
   raw_permissions:
+  - _delete_authored_path_lock
   - _delete_authored_timelog
   - _read_assigned_work_item
   - _read_authored_work_item
@@ -22,19 +23,31 @@ project:
   - admin_issue_link
   - admin_issue_relation
   - award_emoji
+  - create_ai_agent_tool_call_evaluation
+  - create_ai_project_memory
+  - create_duo_workflow
   - create_issue
+  - create_merge_request_review
   - create_note
   - create_task
   - create_work_item
+  - create_work_item_link
+  - delete_ai_project_memory
   - delete_saved_view
+  - delete_work_item_link
   - export_work_items
   - read_ai_catalog_item
   - read_ai_catalog_item_consumer
+  - read_ai_project_memory
   - read_analytics
   - read_approval_rule
+  - read_boundary
   - read_contribution_analytics
   - read_cycle_analytics
+  - read_duo_chat_availability
+  - read_feature_catalog_explore_page
   - read_insights
+  - read_issuable_metric_image
   - read_issue
   - read_issue_board
   - read_issue_board_list
@@ -53,7 +66,7 @@ project:
   - read_project_for_iids
   - read_project_member
   - read_release
-  - read_saved_replies
+  - read_saved_reply
   - read_saved_view
   - read_snippet
   - read_upload
@@ -68,6 +81,7 @@ project:
 group:
   permissions: []
   raw_permissions:
+  - _delete_authored_timelog
   - _read_assigned_work_item
   - _read_authored_work_item
   - _reopen_assigned_work_item
@@ -78,11 +92,16 @@ group:
   - admin_issue_link
   - admin_issue_relation
   - award_emoji
+  - create_duo_workflow
+  - create_work_item_link
   - delete_saved_view
+  - delete_work_item_link
   - read_ai_catalog_item_consumer
-  - read_approval_rule
+  - read_boundary
+  - read_duo_chat_availability
   - read_epic_link_relation
   - read_epic_relation
+  - read_feature_catalog_explore_page
   - read_group
   - read_group_release_stats
   - read_issue
@@ -93,7 +112,7 @@ group:
   - read_note
   - read_package_within_public_registries
   - read_release
-  - read_saved_replies
+  - read_saved_reply
   - read_saved_view
   - read_subgroup_epic
   - read_virtual_registry

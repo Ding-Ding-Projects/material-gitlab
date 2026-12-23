@@ -7,6 +7,7 @@ RSpec.describe AuditEvents::Instance::ExternalStreamingDestination, feature_cate
 
   describe 'Associations' do
     it { is_expected.to have_many(:event_type_filters).class_name('AuditEvents::Instance::EventTypeFilter') }
+    it { is_expected.to have_many(:event_type_denylist_filters).class_name('AuditEvents::Instance::EventTypeFilter') }
     it { is_expected.to have_many(:namespace_filters).class_name('AuditEvents::Instance::NamespaceFilter') }
   end
 
@@ -29,19 +30,23 @@ RSpec.describe AuditEvents::Instance::ExternalStreamingDestination, feature_cate
       expect(aws_destination).to be_valid
     end
 
-    describe '#no_more_than_5_namespace_filters?' do
-      it 'can have 5 namespace filters' do
-        create_list(:audit_events_streaming_instance_namespace_filters, 5, external_streaming_destination: destination)
+    context 'when the destination already has more namespace filters than the limit' do
+      let_it_be(:over_limit_destination, refind: true) { create(:audit_events_instance_external_streaming_destination) }
 
-        expect(destination).to be_valid
+      before_all do
+        create_list(:audit_events_streaming_instance_namespace_filters, 5,
+          external_streaming_destination: over_limit_destination)
+
+        # Simulates a row persisted before the limit was enforced at filter create.
+        build(:audit_events_streaming_instance_namespace_filters,
+          external_streaming_destination: over_limit_destination).save!(validate: false)
       end
 
-      it 'cannot have more than 5 namespace filters' do
-        create_list(:audit_events_streaming_instance_namespace_filters, 6, external_streaming_destination: destination)
+      it 'stays saveable so the destination is not bricked' do
+        over_limit_destination.name = 'Renamed destination'
 
-        expect(destination).not_to be_valid
-        expect(destination.errors.full_messages)
-          .to contain_exactly(_('Namespace filters are limited to 5 per destination'))
+        expect(over_limit_destination).to be_valid
+        expect(over_limit_destination.save).to be true
       end
     end
   end
@@ -62,6 +67,42 @@ RSpec.describe AuditEvents::Instance::ExternalStreamingDestination, feature_cate
 
   it_behaves_like 'includes Activatable concern' do
     let(:model_factory_name) { :audit_events_instance_external_streaming_destination }
+  end
+
+  describe 'denylist event type filtering' do
+    let_it_be(:destination) { create(:audit_events_instance_external_streaming_destination) }
+    let_it_be(:audit_event) { create(:audit_events_instance_audit_event) }
+
+    before_all do
+      create(:audit_events_instance_event_type_filters,
+        external_streaming_destination: destination,
+        audit_event_type: 'event_type_filters_deleted',
+        kind: :deny)
+    end
+
+    it 'separates allowlist and denylist filters' do
+      expect(destination.event_type_filters).to be_empty
+      expect(destination.event_type_denylist_filters.map(&:audit_event_type))
+        .to contain_exactly('event_type_filters_deleted')
+    end
+
+    it 'blocks the denylisted event' do
+      expect(destination.allowed_to_stream?('event_type_filters_deleted', audit_event)).to be false
+    end
+
+    it 'streams events that are not denylisted' do
+      expect(destination.allowed_to_stream?('event_type_filters_created', audit_event)).to be true
+    end
+
+    context 'when filters are preloaded' do
+      let(:preloaded_destination) { described_class.preload_filters.find(destination.id) }
+
+      it 'blocks the denylisted event from the preloaded filters' do
+        expect(preloaded_destination.event_type_filters).to be_loaded
+        expect(preloaded_destination.event_type_denylist_filters).to be_loaded
+        expect(preloaded_destination.allowed_to_stream?('event_type_filters_deleted', audit_event)).to be false
+      end
+    end
   end
 
   describe ".configs_of_parent" do

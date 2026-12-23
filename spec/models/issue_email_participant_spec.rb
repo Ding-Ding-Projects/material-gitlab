@@ -15,7 +15,7 @@ RSpec.describe IssueEmailParticipant, feature_category: :service_desk do
   end
 
   describe 'Validations' do
-    subject { build(:issue_email_participant) }
+    subject(:participant) { build(:issue_email_participant) }
 
     it { is_expected.to validate_presence_of(:issue) }
     it { is_expected.to validate_uniqueness_of(:email).scoped_to([:issue_id]).ignoring_case_sensitivity }
@@ -23,9 +23,24 @@ RSpec.describe IssueEmailParticipant, feature_category: :service_desk do
     it_behaves_like 'an object with RFC3696 compliant email-formatted attributes', :email
 
     it 'is invalid if the email is nil' do
-      subject.email = nil
+      participant.email = nil
 
-      expect(subject).to be_invalid
+      expect(participant).to be_invalid
+    end
+  end
+
+  describe '.valid_email?' do
+    it 'accepts a well-formed email' do
+      expect(described_class.valid_email?('user@example.com')).to be(true)
+    end
+
+    it 'rejects a malformed or missing email', :aggregate_failures do
+      expect(described_class.valid_email?('not-an-email')).to be(false)
+      expect(described_class.valid_email?(nil)).to be(false)
+    end
+
+    it 'does not query the database' do
+      expect { described_class.valid_email?('user@example.com') }.not_to exceed_query_limit(0)
     end
   end
 

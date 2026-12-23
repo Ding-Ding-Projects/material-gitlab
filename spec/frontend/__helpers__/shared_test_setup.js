@@ -34,6 +34,8 @@ setGlobalDateToFakeDate();
 
 Vue.config.devtools = false;
 Vue.config.productionTip = false;
+// Same as `commons/vue.js`.
+Vue.config.ignoredElements = ['gl-emoji'];
 
 Vue.use(Translate);
 
@@ -71,7 +73,6 @@ Object.assign(global, {
 beforeEach(() => {
   // make sure that each test actually tests something
   // see https://jestjs.io/docs/en/expect#expecthasassertions
-  // eslint-disable-next-line jest/no-standalone-expect
   expect.hasAssertions();
 
   // Reset globals: This ensures tests don't interfere with

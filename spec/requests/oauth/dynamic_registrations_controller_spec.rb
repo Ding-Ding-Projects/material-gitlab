@@ -47,6 +47,41 @@ RSpec.describe Oauth::DynamicRegistrationsController, :with_current_organization
       post oauth_registration_path, params: request_body.to_json, headers: headers
     end
 
+    describe 'internal event tracking' do
+      let(:headers) { { 'Content-Type' => 'application/json', 'User-Agent' => 'Cursor/1.2.3 (darwin)' } }
+      let(:request_body) { valid_request_body }
+
+      def expect_registration_event(**additional_properties)
+        expect { create_registration }
+          .to trigger_internal_events('register_oauth_dynamic_application')
+          .with(additional_properties: {
+            mcp_client_name: 'Cursor', mcp_client_version: '1.2.3', **additional_properties
+          })
+      end
+
+      it 'tracks a successful registration with the created application' do
+        expect_registration_event(response_status: 201, oauth_application_id: an_instance_of(Integer))
+      end
+
+      context 'with invalid client metadata' do
+        let(:request_body) { valid_request_body.merge(client_name: '') }
+
+        it 'tracks the failure' do
+          expect_registration_event(response_status: 400)
+        end
+      end
+
+      context 'without a User-Agent' do
+        let(:headers) { { 'Content-Type' => 'application/json', 'User-Agent' => '' } }
+
+        it 'tracks the event without client fields' do
+          expect { create_registration }
+            .to trigger_internal_events('register_oauth_dynamic_application')
+            .with(additional_properties: { response_status: 201, oauth_application_id: an_instance_of(Integer) })
+        end
+      end
+    end
+
     context 'when dynamic client registration setting is disabled' do
       let(:request_body) { valid_request_body }
 
@@ -54,12 +89,19 @@ RSpec.describe Oauth::DynamicRegistrationsController, :with_current_organization
         stub_application_setting(dynamic_client_registration_enabled: false)
       end
 
-      it 'returns forbidden with access_denied and does not create an application', :aggregate_failures do
+      it 'returns an actionable access_denied error and creates no application', :aggregate_failures do
         expect { create_registration }.not_to change { Authn::OauthApplication.count }
 
         expect(response).to have_gitlab_http_status(:forbidden)
         expect(response.parsed_body).to include('error' => 'access_denied')
-        expect(response.parsed_body['error_description']).to be_present
+        expect(response.parsed_body['error_description']).to include('disabled on this instance')
+        expect(response.parsed_body['error_description']).to include('reuse-a-single-oauth-application')
+      end
+
+      it 'tracks the rejection' do
+        expect { create_registration }
+          .to trigger_internal_events('register_oauth_dynamic_application')
+          .with(additional_properties: { response_status: 403 })
       end
     end
 
@@ -78,6 +120,21 @@ RSpec.describe Oauth::DynamicRegistrationsController, :with_current_organization
         end
 
         it_behaves_like 'creates application successfully'
+
+        context 'when the uid claim fails on both attempts' do
+          include_context 'with claiming tools'
+
+          before do
+            allow(claim_service).to receive(:begin_update).and_raise(GRPC::DeadlineExceeded)
+          end
+
+          it 'returns the claim error', :aggregate_failures do
+            expect { create_registration }.not_to change { Authn::OauthApplication.count }
+
+            expect(response).to have_gitlab_http_status(:bad_request)
+            expect(response.parsed_body['error_description']).to eq('Request timed out. Please try again.')
+          end
+        end
 
         it 'returns correct JSON response structure' do
           create_registration
@@ -219,6 +276,116 @@ RSpec.describe Oauth::DynamicRegistrationsController, :with_current_organization
 
           it_behaves_like 'creates application successfully'
         end
+
+        context 'with redirect URI size limits' do
+          let(:max_uris) { described_class::MAX_REDIRECT_URIS }
+          let(:max_length) { described_class::MAX_REDIRECT_URI_LENGTH }
+          let(:long_uri) { "https://example.com/#{'a' * (max_length - 20)}" }
+
+          context 'with the maximum number of redirect URIs' do
+            let(:request_body) do
+              valid_request_body.merge(redirect_uris: Array.new(max_uris) { |i| "https://example.com/callback#{i}" })
+            end
+
+            it_behaves_like 'creates application successfully'
+          end
+
+          context 'with too many redirect URIs' do
+            let(:request_body) do
+              valid_request_body.merge(
+                redirect_uris: Array.new(max_uris + 1) { |i| "https://example.com/callback#{i}" }
+              )
+            end
+
+            it_behaves_like 'rejects request with bad_request'
+
+            it 'returns an invalid_client_metadata error' do
+              create_registration
+
+              expect(json_response).to eq(
+                'error' => 'invalid_client_metadata',
+                'error_description' => "redirect_uris must contain at most #{max_uris} URIs"
+              )
+            end
+
+            context 'when oauth_dynamic_registration_redirect_uri_limits is disabled' do
+              before do
+                stub_feature_flags(oauth_dynamic_registration_redirect_uri_limits: false)
+              end
+
+              it_behaves_like 'creates application successfully'
+            end
+          end
+
+          context 'with too many redirect URIs joined by whitespace in one string' do
+            let(:request_body) do
+              valid_request_body.merge(
+                redirect_uris: [Array.new(max_uris + 1) { |i| "https://example.com/callback#{i}" }.join(' ')]
+              )
+            end
+
+            it_behaves_like 'rejects request with bad_request'
+
+            it 'returns an invalid_client_metadata error' do
+              create_registration
+
+              expect(json_response['error_description']).to eq("redirect_uris must contain at most #{max_uris} URIs")
+            end
+          end
+
+          context 'with a hash of redirect URIs' do
+            let(:request_body) { valid_request_body.merge(redirect_uris: { uri: 'https://example.com/callback' }) }
+
+            it_behaves_like 'rejects request with bad_request'
+          end
+
+          context 'with a non-string redirect URI' do
+            let(:request_body) { valid_request_body.merge(redirect_uris: [['https://example.com/callback']]) }
+
+            it_behaves_like 'rejects request with bad_request'
+
+            it 'returns an invalid_client_metadata error' do
+              create_registration
+
+              expect(json_response['error_description']).to eq('redirect_uris must be an array of strings')
+            end
+          end
+
+          context 'with a redirect URI at the maximum length' do
+            let(:request_body) { valid_request_body.merge(redirect_uris: [long_uri]) }
+
+            it_behaves_like 'creates application successfully'
+          end
+
+          context 'with a redirect URI over the maximum length' do
+            let(:request_body) { valid_request_body.merge(redirect_uris: ["#{long_uri}a"]) }
+
+            it_behaves_like 'rejects request with bad_request'
+
+            it 'returns an invalid_client_metadata error' do
+              create_registration
+
+              expect(json_response).to eq(
+                'error' => 'invalid_client_metadata',
+                'error_description' => "each redirect URI must be at most #{max_length} characters"
+              )
+            end
+
+            context 'when given as a string' do
+              let(:request_body) { valid_request_body.merge(redirect_uris: "#{long_uri}a") }
+
+              it_behaves_like 'rejects request with bad_request'
+            end
+
+            context 'when oauth_dynamic_registration_redirect_uri_limits is disabled' do
+              before do
+                stub_feature_flags(oauth_dynamic_registration_redirect_uri_limits: false)
+              end
+
+              it_behaves_like 'creates application successfully'
+            end
+          end
+        end
       end
 
       context 'with scope variations' do
@@ -329,12 +496,55 @@ RSpec.describe Oauth::DynamicRegistrationsController, :with_current_organization
             create_registration
           end
 
-          it 'uses the first recognized scope' do
+          it 'uses the recognized MCP scope' do
             expect(created_application.scopes.to_s).to eq('mcp_orbit')
           end
         end
 
-        context 'with space-delimited scopes where first is not recognized' do
+        context 'with both MCP scopes and nothing else' do
+          let(:request_body) { valid_request_body.merge(scope: 'mcp mcp_orbit') }
+          let(:created_application) { Authn::OauthApplication.last }
+
+          before do
+            create_registration
+          end
+
+          it 'registers the narrower mcp_orbit scope', :aggregate_failures do
+            expect(created_application.scopes.to_s).to eq('mcp_orbit')
+            expect(response.parsed_body['scope']).to eq('mcp_orbit')
+          end
+        end
+
+        context 'with both MCP scopes in the opposite order' do
+          let(:request_body) { valid_request_body.merge(scope: 'mcp_orbit mcp') }
+          let(:created_application) { Authn::OauthApplication.last }
+
+          before do
+            create_registration
+          end
+
+          it 'registers the narrower mcp_orbit scope regardless of order' do
+            expect(created_application.scopes.to_s).to eq('mcp_orbit')
+          end
+        end
+
+        context 'when the client echoes the full authorization server scope list' do
+          let(:request_body) do
+            valid_request_body.merge(scope: Doorkeeper.config.scopes.to_s)
+          end
+
+          let(:created_application) { Authn::OauthApplication.last }
+
+          before do
+            create_registration
+          end
+
+          it 'registers the mcp scope' do
+            expect(created_application.scopes.to_s).to eq('mcp')
+          end
+        end
+
+        context 'with space-delimited scopes where the MCP scope is not first' do
           let(:request_body) { valid_request_body.merge(scope: 'openid mcp_orbit') }
           let(:created_application) { Authn::OauthApplication.last }
 
@@ -342,8 +552,8 @@ RSpec.describe Oauth::DynamicRegistrationsController, :with_current_organization
             create_registration
           end
 
-          it 'falls back to default mcp scope' do
-            expect(created_application.scopes.to_s).to eq('mcp')
+          it 'uses the recognized MCP scope' do
+            expect(created_application.scopes.to_s).to eq('mcp_orbit')
           end
         end
 
@@ -530,6 +740,23 @@ RSpec.describe Oauth::DynamicRegistrationsController, :with_current_organization
           it_behaves_like 'rejects request with bad_request'
         end
 
+        context 'with a JSON body that is not an object' do
+          let(:request_body) { [] }
+
+          it_behaves_like 'rejects request with bad_request'
+
+          it 'returns an invalid_client_metadata error and tracks the failure', :aggregate_failures do
+            expect { create_registration }
+              .to trigger_internal_events('register_oauth_dynamic_application')
+              .with(additional_properties: { response_status: 400 })
+
+            expect(response.parsed_body).to eq(
+              'error' => 'invalid_client_metadata',
+              'error_description' => 'client metadata must be a JSON object'
+            )
+          end
+        end
+
         context 'when content type is not JSON and an invalid JSON body is provided' do
           let(:headers) { { 'Content-Type' => 'multipart/form-data' } }
           let(:request_body) { '{ invalid json' }
@@ -545,9 +772,8 @@ RSpec.describe Oauth::DynamicRegistrationsController, :with_current_organization
         let(:request_body) { valid_request_body }
 
         before do
-          # #check_rate_limit skips the check entirely in test/development, so
-          # the rate-limit branch needs Rails.env stubbed to actually exercise it.
-          allow(Rails.env).to receive(:test?).and_return(false)
+          # skip_rate_limit? is true in test and development, so stub it to exercise the limit.
+          allow(described_class).to receive(:skip_rate_limit?).and_return(false)
           allow(Gitlab::ApplicationRateLimiter)
             .to receive(:throttled_request?)
             .with(anything, anything, :oauth_dynamic_registration, scope: anything)
@@ -570,18 +796,8 @@ RSpec.describe Oauth::DynamicRegistrationsController, :with_current_organization
           expect { create_registration }.not_to change { Authn::OauthApplication.count }
         end
 
-        context 'when oauth_dynamic_registration_json_rate_limit_error is disabled' do
-          before do
-            stub_feature_flags(oauth_dynamic_registration_json_rate_limit_error: false)
-          end
-
-          it 'returns 429 with the plain-text throttled response', :aggregate_failures do
-            create_registration
-
-            expect(response).to have_gitlab_http_status(:too_many_requests)
-            expect(response.content_type).to include('text/plain')
-            expect(response.body).to eq('This endpoint has been requested too many times. Try again later.')
-          end
+        it 'does not track the request' do
+          expect { create_registration }.not_to trigger_internal_events('register_oauth_dynamic_application')
         end
       end
 
@@ -608,11 +824,7 @@ RSpec.describe Oauth::DynamicRegistrationsController, :with_current_organization
             valid_request_body.merge(redirect_uris: ["http://example.com/callback#{'a' * 10000}"])
           end
 
-          it 'handles long redirect URIs appropriately' do
-            create_registration
-
-            expect(response).to have_gitlab_http_status(:created).or have_gitlab_http_status(:bad_request)
-          end
+          it_behaves_like 'rejects request with bad_request'
         end
       end
 

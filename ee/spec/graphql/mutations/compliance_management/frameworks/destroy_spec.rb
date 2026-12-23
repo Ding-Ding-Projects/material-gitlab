@@ -8,12 +8,12 @@ RSpec.describe Mutations::ComplianceManagement::Frameworks::Destroy, feature_cat
   let_it_be(:namespace) { create(:group) }
   let_it_be(:framework) { create(:compliance_framework, namespace: namespace) }
 
-  let(:current_user) { create(:user) }
+  let_it_be_with_reload(:current_user) { create(:user) }
   let(:mutation) { described_class.new(object: nil, context: query_context, field: nil) }
 
   subject { mutation.resolve(id: global_id_of(framework)) }
 
-  before do
+  before_all do
     namespace.add_owner(current_user)
   end
 
@@ -33,7 +33,7 @@ RSpec.describe Mutations::ComplianceManagement::Frameworks::Destroy, feature_cat
     end
   end
 
-  context 'feature is unlicensed' do
+  context 'when feature is unlicensed' do
     before do
       stub_licensed_features(custom_compliance_frameworks: false)
     end
@@ -41,23 +41,19 @@ RSpec.describe Mutations::ComplianceManagement::Frameworks::Destroy, feature_cat
     it_behaves_like 'a compliance framework that cannot be found'
   end
 
-  context 'feature is licensed' do
+  context 'when feature is licensed' do
     before do
       stub_licensed_features(custom_compliance_frameworks: true)
     end
 
-    context 'current_user is namespace owner' do
+    context 'when current_user is namespace owner' do
       it_behaves_like 'one compliance framework was destroyed'
     end
 
-    context 'current_user is group owner' do
-      let_it_be(:group) { create(:group) }
+    context 'when current_user is group owner' do
       let_it_be(:current_user) { create(:user) }
+      let_it_be(:group) { create(:group, owners: current_user) }
       let_it_be(:framework) { create(:compliance_framework, namespace: group) }
-
-      before do
-        group.add_owner(current_user)
-      end
 
       it_behaves_like 'one compliance framework was destroyed'
     end

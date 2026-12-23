@@ -55,8 +55,11 @@ RSpec.describe 'group data transfers', feature_category: :source_code_management
   end
 
   context 'with authorized user but without enough permissions' do
-    before do
+    before_all do
       group.add_developer(current_user)
+    end
+
+    before do
       subject
     end
 
@@ -69,8 +72,11 @@ RSpec.describe 'group data transfers', feature_category: :source_code_management
   end
 
   context 'when user has enough permissions' do
-    before do
+    before_all do
       group.add_owner(current_user)
+    end
+
+    before do
       subject
     end
 
@@ -87,5 +93,25 @@ RSpec.describe 'group data transfers', feature_category: :source_code_management
     end
 
     it_behaves_like 'a working graphql query'
+  end
+
+  describe 'fine-grained token permissions' do
+    let(:user) { current_user }
+    let(:boundary_object) { group }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    before_all do
+      group.add_owner(current_user)
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_group, :read_usage_quotas] do
+      let(:skipped_data_path) { [:group, :data_transfer, :egress_nodes, :nodes, 0, :repository_egress] }
+    end
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_group do
+      let(:parent_data_path) { [:group] }
+      let(:field_data_path) { [:group, :data_transfer] }
+    end
   end
 end

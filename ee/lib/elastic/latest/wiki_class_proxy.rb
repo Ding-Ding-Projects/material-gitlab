@@ -19,13 +19,9 @@ module Elastic
         per: Gitlab::SearchResults::DEFAULT_PER_PAGE, options: {}
       )
         query_hash = search_query(query, options)
-        query_hash[:size] = if options[:count_only]
-                              0
-                            else
-                              query_hash[:from] = per * (page - 1)
-                              query_hash[:sort] = [:_score]
-                              per
-                            end
+        query_hash[:from] = per * (page - 1)
+        query_hash[:sort] = [:_score]
+        query_hash[:size] = per
 
         res = search(query_hash, options)
         { type.pluralize.to_sym => { results: res.results, total_count: res.size } }
@@ -46,7 +42,7 @@ module Elastic
         return match_none if search_level == 'group' && options[:group_ids].blank?
 
         query = build_search_query(query)
-        query_hash = build_base_query_hash(query, options)
+        query_hash = build_base_query_hash(query)
         query_hash = ::Search::Elastic::Filters.by_search_level_and_membership(query_hash: query_hash,
           options: options.merge({ features: 'wiki' }))
         query_hash = archived_filter(query_hash) if archived_filter_applicable_on_wiki?(options)
@@ -66,15 +62,14 @@ module Elastic
         end
       end
 
-      def build_base_query_hash(query, options)
+      def build_base_query_hash(query)
         bool_expr = { filter: [], must: [], must_not: [] }
         query_hash = { query: { bool: bool_expr } }
         bool_expr = apply_simple_query_string(
           name: context.name(:wiki_blob, :match, :search_terms, :separate_index),
           query: query.term,
           fields: %w[content file_name path],
-          bool_expr: bool_expr,
-          count_only: options[:count_only]
+          bool_expr: bool_expr
         )
 
         query_filter_context = query.elasticsearch_filter_context(nil)

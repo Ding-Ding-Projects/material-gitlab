@@ -36,6 +36,11 @@ module EE
               definition.action if definition.duo_event?
             end.to_set + super
           end
+
+          override :send_frontend_events?
+          def send_frontend_events?
+            super || internal_duo_events.any?
+          end
         end
 
         override :eligible?

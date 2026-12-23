@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Utilisez des sous-modules Git pour inclure du code provenant d'autres dépôts dans des pipelines CI/CD avec des URL relatives, des URL absolues et des variables CI/CD."
 title: Utilisation des sous-modules Git avec GitLab CI/CD
 ---

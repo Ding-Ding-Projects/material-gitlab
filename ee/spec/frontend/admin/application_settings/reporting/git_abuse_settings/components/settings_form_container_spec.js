@@ -15,14 +15,13 @@ jest.mock('~/alert');
 describe('SettingsFormContainer', () => {
   let wrapper;
 
-  const createComponent = ({ props = {} } = {}) => {
+  const createComponent = () => {
     wrapper = shallowMountExtended(SettingsFormContainer, {
       propsData: {
         timePeriod: 1,
         allowlist: ['user1'],
         alertlist: [1],
         autoBanUsers: true,
-        ...props,
       },
     });
   };

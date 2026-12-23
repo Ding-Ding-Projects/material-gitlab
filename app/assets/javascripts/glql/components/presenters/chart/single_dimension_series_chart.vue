@@ -1,5 +1,10 @@
 <script>
 import { GlAreaChart, GlLineChart } from '@gitlab/ui/src/charts';
+import { merge } from 'lodash-es';
+import {
+  CHART_STYLE_CLASSIC,
+  CHART_STYLER_INJECT,
+} from '~/explore/analytics_dashboards/components/visualizations/chart_styles';
 import {
   buildSeries,
   dimensionLabelFormatter,
@@ -14,6 +19,7 @@ import {
   yAxisTitleFor,
 } from '../../../utils/value_format';
 import FormattedTooltipContent from './formatted_tooltip_content.vue';
+import StyledTooltipContent from './styled_tooltip_content.vue';
 
 const CHART_BY_VARIANT = {
   line: 'gl-line-chart',
@@ -30,6 +36,11 @@ export default {
     GlAreaChart,
     GlLineChart,
     FormattedTooltipContent,
+    StyledTooltipContent,
+  },
+  inject: {
+    getVisualizationTitle: { default: () => () => '' },
+    styler: CHART_STYLER_INJECT,
   },
   props: {
     variant: {
@@ -56,12 +67,26 @@ export default {
     },
   },
   computed: {
+    visualizationTitle() {
+      return this.getVisualizationTitle();
+    },
     chartComponent() {
       return CHART_BY_VARIANT[this.variant];
     },
+    styled() {
+      return this.variant === 'line' && this.styler.name !== CHART_STYLE_CLASSIC;
+    },
     chartData() {
       const series = this.metrics.flatMap((m) => buildSeries(this.data.nodes, this.dimension, m));
+      if (this.styled) return this.styler.lineSeries(series);
       return this.stacked ? series.map((s) => ({ ...s, stack: STACK_ID })) : series;
+    },
+    // GlChart keeps a series the new options drop, so a styled chart remounts when its series
+    // change, and on a switch to or from unstyled. Unstyled charts keep one key: each remount
+    // leaves an ECharts instance behind.
+    chartKey() {
+      if (!this.styled) return CHART_STYLE_CLASSIC;
+      return this.styler.chartKey(this.chartData.map(({ name }) => name));
     },
     formatterByLabel() {
       return buildFormatterByLabel(this.metrics);
@@ -93,7 +118,7 @@ export default {
       if (Object.keys(yAxis).length > 0) {
         options.yAxis = yAxis;
       }
-      return options;
+      return this.styled ? merge({}, this.styler.chartOption('line'), options) : options;
     },
   },
   methods: {
@@ -114,13 +139,22 @@ export default {
 <template>
   <component
     :is="chartComponent"
+    :key="chartKey"
     :data="chartData"
     :option="chartOptions"
+    :accessible-title="visualizationTitle"
     :include-legend-avg-max="false"
   >
     <template #tooltip-title="{ params }">{{ tooltipTitle(params) }}</template>
     <template #tooltip-content="{ params }">
+      <styled-tooltip-content
+        v-if="styled"
+        :params="params"
+        :styler="styler"
+        :format-value="formatValueByLabel"
+      />
       <formatted-tooltip-content
+        v-else
         :content="contentFromParams(params)"
         :format-value="formatValueByLabel"
       />

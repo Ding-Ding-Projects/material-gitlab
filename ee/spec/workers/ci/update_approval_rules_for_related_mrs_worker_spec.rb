@@ -77,6 +77,16 @@ RSpec.describe ::Ci::UpdateApprovalRulesForRelatedMrsWorker, feature_category: :
 
           described_class.new.perform(base_pipeline_id)
         end
+
+        context 'when another project has an approval rule' do
+          let_it_be(:other_project_rule) { create(:approval_merge_request_rule) }
+
+          it 'does not call SyncReportsToApprovalRulesService' do
+            expect(::Ci::SyncReportsToApprovalRulesService).not_to receive(:new)
+
+            described_class.new.perform(base_pipeline_id)
+          end
+        end
       end
     end
   end

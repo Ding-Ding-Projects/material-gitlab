@@ -48,7 +48,9 @@ module Security
         end
 
         def redetected_findings_with_stale_transition
-          ::Vulnerabilities::Finding.by_vulnerability_with_stale_detection_transition(vulnerability_ids_not_resolved)
+          ::Vulnerabilities::Finding
+            .by_vulnerability_with_stale_detection_transition(vulnerability_ids_not_resolved)
+            .select_detection_transition_columns
         end
 
         def vulnerability_ids_not_resolved

@@ -27,10 +27,10 @@ RSpec.describe Gitlab::ErrorTracking::Processor::SanitizeErrorMessageProcessor, 
     end
 
     context 'with invalid event' do
-      let(:event) { instance_double('Sentry::Event', to_hash: { invalid: true }) }
+      let(:event) { instance_double(Sentry::Event, to_hash: { invalid: true }) }
 
       it 'does nothing' do
-        extracted_exception = instance_double('Sentry::SingleExceptionInterface', value: nil)
+        extracted_exception = instance_double(Sentry::SingleExceptionInterface, value: nil)
         allow(described_class).to receive(:extract_exceptions_from).and_return([extracted_exception])
 
         expect(Gitlab::Sanitizers::ExceptionMessage).not_to receive(:clean)

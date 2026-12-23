@@ -28,7 +28,7 @@ RSpec.describe SecretsManagement::ProjectApiJwt, feature_category: :secrets_mana
 
     it 'keeps the user claims needed for policy resolution' do
       expect(payload[:role_id]).to eq(user.max_member_access_for_project(project.id).to_s)
-      expect(payload[:groups]).to be_an(Array)
+      expect(payload).not_to have_key(:groups)
     end
 
     it 'honors a custom ttl' do

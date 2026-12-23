@@ -140,14 +140,14 @@ module Search
 
       def update_settings(settings)
         ApplicationSettings::UpdateService.new(
-          Gitlab::CurrentSettings.current_application_settings,
+          Gitlab::CurrentSettings.reload_current_application_settings,
           nil,
           settings
         ).execute
       end
 
       def log_update_failure
-        app_setting = Gitlab::CurrentSettings.current_application_settings
+        app_setting = Gitlab::CurrentSettings.writable_application_settings
         logger.error(Rainbow('Failed to update Zoekt settings.').red)
 
         # Trigger validation to populate errors

@@ -13,6 +13,7 @@
     is_last_page: @is_last_page.to_json,
     filter_token_options: project_audit_event_tokens(@project.full_path).to_json,
     filter_token_values: filter_view_only_own_events_token_values(view_only).to_json,
+    view_only_own_events: (!can?(current_user, :read_any_audit_event, @project)).to_s,
     filter_view_only: view_only.to_s } }
       = gl_loading_icon(size: 'lg', css_class: 'gl-my-7')
 

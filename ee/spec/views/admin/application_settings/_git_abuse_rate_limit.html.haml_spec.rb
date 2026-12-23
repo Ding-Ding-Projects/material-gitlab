@@ -2,8 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe 'admin/application_settings/_git_abuse_rate_limit' do
-  let_it_be(:admin) { create(:admin) }
+RSpec.describe 'admin/application_settings/_git_abuse_rate_limit', feature_category: :insider_threat do
+  let(:admin) { build_stubbed(:admin) }
 
   before do
     assign(:application_setting, application_setting)
@@ -22,12 +22,12 @@ RSpec.describe 'admin/application_settings/_git_abuse_rate_limit' do
       it 'renders the settings app root' do
         render
 
-        expect(rendered).to have_selector('#js-git-abuse-rate-limit-settings-form')
+        expect(rendered).to have_css('#js-git-abuse-rate-limit-settings-form')
 
-        expect(rendered).to have_selector('[data-max-number-of-repository-downloads="0"]')
-        expect(rendered).to have_selector('[data-max-number-of-repository-downloads-within-time-period="0"]')
-        expect(rendered).to have_selector('[data-git-rate-limit-users-allowlist="[]"]')
-        expect(rendered).to have_selector('[data-auto-ban-user-on-excessive-projects-download="false"]')
+        expect(rendered).to have_css('[data-max-number-of-repository-downloads="0"]')
+        expect(rendered).to have_css('[data-max-number-of-repository-downloads-within-time-period="0"]')
+        expect(rendered).to have_css('[data-git-rate-limit-users-allowlist="[]"]')
+        expect(rendered).to have_css('[data-auto-ban-user-on-excessive-projects-download="false"]')
       end
     end
 
@@ -48,12 +48,12 @@ RSpec.describe 'admin/application_settings/_git_abuse_rate_limit' do
       it 'renders the settings app root with pre-saved data' do
         render
 
-        expect(rendered).to have_selector('#js-git-abuse-rate-limit-settings-form')
+        expect(rendered).to have_css('#js-git-abuse-rate-limit-settings-form')
 
-        expect(rendered).to have_selector('[data-max-number-of-repository-downloads="10"]')
-        expect(rendered).to have_selector('[data-max-number-of-repository-downloads-within-time-period="100"]')
-        expect(rendered).to have_selector("[data-git-rate-limit-users-allowlist='#{allowlist}']")
-        expect(rendered).to have_selector('[data-auto-ban-user-on-excessive-projects-download="true"]')
+        expect(rendered).to have_css('[data-max-number-of-repository-downloads="10"]')
+        expect(rendered).to have_css('[data-max-number-of-repository-downloads-within-time-period="100"]')
+        expect(rendered).to have_css("[data-git-rate-limit-users-allowlist='#{allowlist}']")
+        expect(rendered).to have_css('[data-auto-ban-user-on-excessive-projects-download="true"]')
       end
     end
   end

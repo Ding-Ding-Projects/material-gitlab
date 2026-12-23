@@ -7,6 +7,7 @@ RSpec.describe Ci::ExternalPullRequests::ProcessGithubEventService, feature_cate
   let_it_be(:user) { create(:user) }
 
   let(:action) { 'opened' }
+  let(:source_repository) { 'the-repo' }
   let(:params) do
     {
       pull_request: {
@@ -14,7 +15,7 @@ RSpec.describe Ci::ExternalPullRequests::ProcessGithubEventService, feature_cate
         head: {
           ref: source_branch,
           sha: source_sha,
-          repo: { full_name: 'the-repo' }
+          repo: { full_name: source_repository }
         },
         base: {
           ref: 'the-target-branch',
@@ -64,6 +65,25 @@ RSpec.describe Ci::ExternalPullRequests::ProcessGithubEventService, feature_cate
             expect(args[0]).to eq(project.id)
             expect(args[1]).to eq(user.id)
             expect(args[2]).to eq(pull_request.id)
+          end
+        end
+
+        context 'when the pull request is from a fork' do
+          let(:branch) { project.repository.branches.first }
+          let(:source_branch) { branch.name }
+          let(:source_sha) { branch.target }
+          let(:source_repository) { 'the-fork' }
+
+          it 'does not create an external pull request pipeline', :aggregate_failures do
+            expect(Ci::ExternalPullRequests::CreatePipelineService).not_to receive(:new)
+
+            pull_request = nil
+
+            expect { pull_request = service.execute(params) }
+              .not_to change { ::Ci::ExternalPullRequest.count }
+
+            expect(pull_request).not_to be_persisted
+            expect(pull_request.errors.full_messages).to include('Pull requests from fork are not supported')
           end
         end
 

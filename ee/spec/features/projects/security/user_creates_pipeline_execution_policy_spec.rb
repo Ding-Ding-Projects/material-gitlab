@@ -3,15 +3,12 @@
 require 'spec_helper'
 
 RSpec.describe "User creates pipeline execution policy", :js, feature_category: :security_policy_management do
-  include Features::SourceEditorSpecHelpers
   include ListboxHelpers
 
   let_it_be(:owner) { create(:user, :with_namespace) }
   let_it_be(:group) { create(:group, owners: owner) }
   let_it_be_with_reload(:project) { create(:project, :repository, namespace: group, name: 'Project 1') }
   let_it_be(:path_to_policy_editor) { new_project_security_policy_path(project) }
-  let_it_be(:path_to_specific_policy_editor) { "#{path_to_policy_editor}?type=pipeline_execution_policy" }
-  let_it_be_with_reload(:protected_branch) { create(:protected_branch, name: 'spooky-stuff', project: project) }
   let_it_be(:policy_management_project) { create(:project, :repository, namespace: group) }
   let_it_be(:policy_configuration) do
     create(
@@ -31,6 +28,8 @@ RSpec.describe "User creates pipeline execution policy", :js, feature_category: 
     find_by_testid('policy-name-text')
   end
 
+  # Client-side half: ee/spec/frontend/integration/security_policies/editor/pipeline_execution_create_spec.js.
+  # Kept here for the half that cannot move: the backend accepting a cross-project file reference.
   it "creates an merge request for a valid policy" do
     fill_in _('Name'), with: 'Run custom pipeline jobs'
     within_testid('disabled-action') do
@@ -40,13 +39,5 @@ RSpec.describe "User creates pipeline execution policy", :js, feature_category: 
     click_button _('Configure with a merge request')
 
     expect(page).to have_current_path(project_merge_request_path(policy_management_project, 1))
-  end
-
-  it "fails validation for an invalid policy and stays on the page",
-    quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/7036' do
-    fill_in _('Name'), with: 'Run custom pipeline jobs'
-    click_button _('Configure with a merge request')
-    expect(page).to have_current_path(path_to_specific_policy_editor)
-    expect(page).to have_text(_('Invalid policy YAML'))
   end
 end

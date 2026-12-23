@@ -6,17 +6,22 @@ require_relative '../../../scripts/database/migration_timestamp_checker'
 RSpec.describe MigrationTimestampChecker, feature_category: :database do
   subject(:checker) { described_class.new }
 
-  let(:new_migrations) { [] }
+  let(:db_migration_path) { 'spec/fixtures/migrations/db/post_migrate' }
 
   before do
     stub_const('MigrationTimestampChecker::MIGRATION_DIRS', [db_migration_path])
-    allow(checker).to receive(:new_migrations).and_return(new_migrations)
+    # CI sets the real target branch, which skips the age check on stable branch merge requests.
+    stub_env('CI_MERGE_REQUEST_TARGET_BRANCH_NAME', nil)
   end
 
   describe "#check" do
-    let(:db_migration_path) { 'spec/fixtures/migrations/db/post_migrate' }
+    let(:new_migrations) { [] }
 
     subject(:check) { checker.check }
+
+    before do
+      allow(checker).to receive(:new_migrations).and_return(new_migrations)
+    end
 
     context "when migrations are valid" do
       it { expect(check).to be_nil }
@@ -87,6 +92,49 @@ RSpec.describe MigrationTimestampChecker, feature_category: :database do
           expect(check).to be_nil
         end
       end
+
+      context 'and the merge request targets a branch' do
+        using RSpec::Parameterized::TableSyntax
+
+        let(:new_migrations) { [file_path] }
+
+        before do
+          stub_env('CI_MERGE_REQUEST_TARGET_BRANCH_NAME', target_branch)
+        end
+
+        where(:target_branch, :flagged) do
+          '19-5-stable-ee'          | false
+          '19-5-stable'             | false
+          '19-5-stable-jh'          | false
+          'master'                  | true
+          'my-19-5-stable-ee-patch' | true
+          '19-5-stable-jh-patch-4'  | true
+        end
+
+        with_them do
+          it 'only skips the age limit for stable branches' do
+            expect(check.present?).to eq(flagged)
+          end
+        end
+      end
+    end
+
+    context 'when a migration is in the future and the merge request targets a stable branch' do
+      let(:future_timestamp) { 1.day.from_now.strftime('%Y%m%d%H%M%S') }
+      let(:file_path) { "spec/fixtures/migrations/db/post_migrate/#{future_timestamp}_future_migration.rb" }
+
+      before do
+        stub_env('CI_MERGE_REQUEST_TARGET_BRANCH_NAME', '19-5-stable-ee')
+        File.write(file_path, "This is a future migration file", mode: 'w')
+      end
+
+      after do
+        File.delete(file_path)
+      end
+
+      it 'still flags the future timestamp' do
+        expect(check.error_message).to include(file_path, 'has a future timestamp')
+      end
     end
 
     context 'when a newly added migration has a recent timestamp' do
@@ -103,6 +151,80 @@ RSpec.describe MigrationTimestampChecker, feature_category: :database do
       end
 
       it { expect(check).to be_nil }
+    end
+  end
+
+  describe 'listing the new migrations' do
+    let(:old_timestamp) { 4.weeks.ago.strftime('%Y%m%d%H%M%S') }
+    let(:file_path) { "#{db_migration_path}/#{old_timestamp}_old_migration.rb" }
+    let(:git_command) do
+      ['git', 'diff', '--name-only', '--diff-filter=A', 'target-sha', 'HEAD', '--', db_migration_path]
+    end
+
+    subject(:check) { checker.check }
+
+    before do
+      stub_env('CI_MERGE_REQUEST_TARGET_BRANCH_NAME', 'target-sha')
+      File.write(file_path, "This is an old migration file", mode: 'w')
+    end
+
+    after do
+      File.delete(file_path)
+    end
+
+    it 'flags an old migration that the diff against the target lists as added' do
+      allow(Open3).to receive(:capture3).with(*git_command)
+        .and_return(["#{file_path}\n", '', instance_double(Process::Status, success?: true)])
+
+      expect(check.error_message).to include(file_path, 'has a timestamp older than three weeks')
+    end
+
+    it 'raises when git cannot diff against the target' do
+      allow(Open3).to receive(:capture3).with(*git_command)
+        .and_return(['', "fatal: bad revision 'target-sha'", instance_double(Process::Status, success?: false)])
+
+      expect { check }.to raise_error(RuntimeError, /set TARGET.*fatal: bad revision 'target-sha'/m)
+    end
+
+    context 'without a CI target branch' do
+      using RSpec::Parameterized::TableSyntax
+
+      let(:git_command) do
+        ['git', 'diff', '--name-only', '--diff-filter=A', expected_target, 'HEAD', '--', db_migration_path]
+      end
+
+      before do
+        stub_env('CI_MERGE_REQUEST_TARGET_BRANCH_NAME', nil)
+        stub_env('CI_DEFAULT_BRANCH', ci_default_branch)
+        stub_env('TARGET', target)
+        allow(Open3).to receive(:capture3).with(*git_command)
+          .and_return(["#{file_path}\n", '', instance_double(Process::Status, success?: true)])
+      end
+
+      where(:target, :ci_default_branch, :expected_target) do
+        nil        | nil    | 'origin/master'
+        'some-sha' | nil    | 'some-sha'
+        nil        | 'main' | 'main'
+        'some-sha' | 'main' | 'some-sha'
+      end
+
+      with_them do
+        it 'compares against TARGET, then CI_DEFAULT_BRANCH, then origin/master' do
+          expect(check.error_message).to include(file_path)
+        end
+      end
+    end
+
+    context 'when both the CI target branch and TARGET are set' do
+      before do
+        stub_env('TARGET', 'some-sha')
+        allow(Open3).to receive(:capture3).with(*git_command)
+          .and_return(["#{file_path}\n", '', instance_double(Process::Status, success?: true)])
+      end
+
+      it 'prefers the CI target branch' do
+        expect(check.error_message).to include(file_path)
+      end
     end
   end
 end

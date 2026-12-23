@@ -43,7 +43,7 @@ module ConstructSecurityPoliciesSharedAttributes
     content_include = policy.dig(:content, :include, 0)
     return unless content_include && content_include[:project]
 
-    Project.find_by_full_path(content_include[:project])
+    container.organization.projects.find_by_full_path(content_include[:project])
   end
 
   def policy_specific_attributes(type, policy_attributes, with_policy_attributes)

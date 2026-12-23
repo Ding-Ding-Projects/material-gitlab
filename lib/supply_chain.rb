@@ -17,8 +17,7 @@ module SupplyChain
       return false unless build
       return false unless Feature.enabled?(:slsa_provenance_statement, build.project)
 
-      local_ca = attest_method(build) == "LOCAL_CA"
-      public_requirement_met = build.project.public? || local_ca
+      public_requirement_met = attest_method_allowed?(build)
 
       has_correct_stage_name = build.stage_name == ATTEST_BUILD_STAGE_NAME
       requires_artifact_provenance = publish_artifact_provenance?(build)
@@ -36,6 +35,11 @@ module SupplyChain
       end
 
       should_publish_provenance
+    end
+
+    # SIGSTORE writes to the public Rekor log, so only public projects may use it.
+    def attest_method_allowed?(build)
+      build.project.public? || attest_method(build) == DEFAULT_METHOD_PRIVATE
     end
 
     # This value defaults to SIGSTORE for public projects in GitLab.com, and LOCAL_CA for private repositories, GitLab

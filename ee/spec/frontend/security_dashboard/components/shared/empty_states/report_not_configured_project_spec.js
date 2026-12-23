@@ -1,6 +1,6 @@
 import { GlButton, GlEmptyState } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
-import ReportNotConfiguredProject from 'ee/security_dashboard/components/project/report_not_configured_project.vue';
+import ReportNotConfiguredProject from 'ee/security_dashboard/components/shared/empty_states/report_not_configured_project.vue';
 import { DOC_PATH_SECURITY_CONFIGURATION } from 'ee/security_dashboard/constants';
 
 describe('Project report not configured component', () => {
@@ -27,13 +27,14 @@ describe('Project report not configured component', () => {
     createComponent();
 
     expect(wrapper.findComponent(GlEmptyState).props()).toMatchObject({
-      title: ReportNotConfiguredProject.i18n.title,
+      title: 'Monitor vulnerabilities in your project',
       svgPath: emptyStateSvgPath,
-      primaryButtonText: ReportNotConfiguredProject.i18n.primaryButtonText,
+      primaryButtonText: 'Configure security testing',
       primaryButtonLink: securityConfigurationPath,
-      secondaryButtonText: ReportNotConfiguredProject.i18n.secondaryButtonText,
+      secondaryButtonText: 'Learn more',
       secondaryButtonLink: DOC_PATH_SECURITY_CONFIGURATION,
-      description: ReportNotConfiguredProject.i18n.description,
+      description:
+        'Manage and track vulnerabilities identified in your project. Vulnerabilities are shown here when security testing is configured and a pipeline has been run on the default branch.',
     });
   });
 

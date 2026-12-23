@@ -9,7 +9,7 @@ RSpec.describe Import::PlaceholderMemberships::CreateService, feature_category: 
     let_it_be(:project) { nil }
 
     let(:access_level) { Gitlab::Access::GUEST }
-    let(:expires_at) { Date.today.next_month }
+    let(:expires_at) { Date.current.next_month }
     let(:ignore_duplicate_errors) { false }
 
     subject(:result) do

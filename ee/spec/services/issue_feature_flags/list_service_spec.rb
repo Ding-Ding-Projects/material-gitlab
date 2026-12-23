@@ -9,7 +9,7 @@ RSpec.describe IssueFeatureFlags::ListService, feature_category: :team_planning 
   let(:feature_flag) { create(:operations_feature_flag, project: project) }
 
   describe '#execute' do
-    subject { described_class.new(issue, user).execute }
+    subject(:feature_flags) { described_class.new(issue, user).execute }
 
     let(:feature_flag_b) { create(:operations_feature_flag, project: project) }
     let(:feature_flag_c) { create(:operations_feature_flag, project: project) }
@@ -28,27 +28,28 @@ RSpec.describe IssueFeatureFlags::ListService, feature_category: :team_planning 
         project.add_developer(user)
       end
 
-      it 'ensures no N+1 queries are made' do
+      it 'ensures no N+1 queries are made', :request_store do
         control = ActiveRecord::QueryRecorder.new { described_class.new(issue, user).execute }
 
         create(:feature_flag_issue, feature_flag: feature_flag_e, issue: issue)
 
-        expect { described_class.new(issue, user).execute }.not_to exceed_query_limit(control)
+        # +1: resolving project access checks memberships and shares (!263759).
+        expect { described_class.new(issue, user).execute }.not_to exceed_query_limit(control).with_threshold(1)
       end
 
       it 'returns related feature flags' do
-        expect(subject.size).to eq(4)
+        expect(feature_flags.size).to eq(4)
 
-        expect(subject).to include(include(id: feature_flag.id,
+        expect(feature_flags).to include(include(id: feature_flag.id,
           name: feature_flag.name,
           path: "/#{project.full_path}/-/feature_flags/#{feature_flag.iid}/edit"))
-        expect(subject).to include(include(id: feature_flag_b.id,
+        expect(feature_flags).to include(include(id: feature_flag_b.id,
           name: feature_flag_b.name,
           path: "/#{project.full_path}/-/feature_flags/#{feature_flag_b.iid}/edit"))
-        expect(subject).to include(include(id: feature_flag_c.id,
+        expect(feature_flags).to include(include(id: feature_flag_c.id,
           name: feature_flag_c.name,
           path: "/#{project.full_path}/-/feature_flags/#{feature_flag_c.iid}/edit"))
-        expect(subject).to include(include(id: feature_flag_d.id,
+        expect(feature_flags).to include(include(id: feature_flag_d.id,
           name: feature_flag_d.name,
           path: "/#{project.full_path}/-/feature_flags/#{feature_flag_d.iid}/edit"))
       end
@@ -56,7 +57,7 @@ RSpec.describe IssueFeatureFlags::ListService, feature_category: :team_planning 
 
     context 'when user can not see feature flags' do
       it 'returns nothing' do
-        expect(subject.size).to eq(0)
+        expect(feature_flags.size).to eq(0)
       end
     end
   end

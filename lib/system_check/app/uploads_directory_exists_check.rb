@@ -11,7 +11,7 @@ module SystemCheck
 
       def show_error
         try_fixing_it(
-          "sudo -u #{gitlab_user} mkdir #{Rails.root}/public/uploads"
+          "sudo -u #{gitlab_user} mkdir #{Rails.root.join('public/uploads')}"
         )
         for_more_information(
           see_installation_guide_section('9. GitLab')

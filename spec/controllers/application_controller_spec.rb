@@ -87,13 +87,45 @@ RSpec.describe ApplicationController, feature_category: :shared do
       end
     end
 
-    context 'when set_data_context also runs on the same request' do
+    context 'when X-GitLab-Organization-ID header names no organization' do
+      it 'returns 404 instead of falling back to the user organization' do
+        request.headers['X-GitLab-Organization-ID'] = non_existing_record_id.to_s
+
+        get :index, format: :html
+
+        expect(response).to have_gitlab_http_status(:not_found)
+        expect(Current.organization_assigned).to be_falsey
+      end
+
+      it 'does not send the error to error tracking' do
+        request.headers['X-GitLab-Organization-ID'] = non_existing_record_id.to_s
+
+        expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+        get :index, format: :html
+      end
+    end
+
+    context 'when the request names an organization' do
       let_it_be(:header_organization) { create(:organization) }
+
+      it 'sets the data context with the anchor organization and the user' do
+        request.headers['X-GitLab-Organization-ID'] = header_organization.id.to_s
+
+        expect(Gitlab::Current::DataContext).to receive(:new)
+          .with(organization: header_organization, user: user).and_call_original
+
+        get :index, format: :html
+
+        expect(Current.data_context.context).to eq(user)
+      end
 
       it 'resolves the request organization anchor only once' do
         request.headers['X-GitLab-Organization-ID'] = header_organization.id.to_s
 
-        expect(::Organizations::Organization).to receive(:find_by_id_with_isolation_record).once.and_call_original
+        allow(::Organizations::Organization).to receive(:find_by_id_with_isolation_record).and_call_original
+        expect(::Organizations::Organization).to receive(:find_by_id_with_isolation_record)
+          .with(header_organization.id.to_s).once.and_call_original
 
         get :index, format: :html
       end
@@ -102,6 +134,13 @@ RSpec.describe ApplicationController, feature_category: :shared do
     context 'when multiple calls in one example are done' do
       it 'does not update the organization' do
         expect(Current).to receive(:organization=).once.and_call_original
+
+        get :index, format: :html
+        get :index, format: :html
+      end
+
+      it 'still sets the data context' do
+        expect(Current).to receive(:data_context=).twice.and_call_original
 
         get :index, format: :html
         get :index, format: :html
@@ -250,8 +289,7 @@ RSpec.describe ApplicationController, feature_category: :shared do
 
       it 'does not redirect if user has temporary oauth email' do
         oauth_user = create(:user, email: 'temp-email-for-oauth@email.com')
-        allow(controller).to receive(:two_factor_authentication_required?).and_return(true)
-        allow(controller).to receive(:current_user).and_return(oauth_user)
+        allow(controller).to receive_messages(two_factor_authentication_required?: true, current_user: oauth_user)
 
         expect(controller).not_to receive(:redirect_to)
 
@@ -259,8 +297,7 @@ RSpec.describe ApplicationController, feature_category: :shared do
       end
 
       it 'does not redirect if 2FA is not required' do
-        allow(controller).to receive(:two_factor_authentication_required?).and_return(false)
-        allow(controller).to receive(:current_user).and_return(create(:user))
+        allow(controller).to receive_messages(two_factor_authentication_required?: false, current_user: create(:user))
 
         expect(controller).not_to receive(:redirect_to)
 
@@ -268,8 +305,7 @@ RSpec.describe ApplicationController, feature_category: :shared do
       end
 
       it 'does not redirect if user is not logged in' do
-        allow(controller).to receive(:two_factor_authentication_required?).and_return(true)
-        allow(controller).to receive(:current_user).and_return(nil)
+        allow(controller).to receive_messages(two_factor_authentication_required?: true, current_user: nil)
 
         expect(controller).not_to receive(:redirect_to)
 
@@ -287,10 +323,9 @@ RSpec.describe ApplicationController, feature_category: :shared do
       end
 
       it 'does not redirect if 2FA setup can be skipped' do
-        allow(controller).to receive(:two_factor_authentication_required?).and_return(true)
         allow(controller).to receive(:current_user).thrice.and_return(user)
         allow(user).to receive(:two_factor_enabled?).and_return(false)
-        allow(controller).to receive(:skip_two_factor?).and_return(true)
+        allow(controller).to receive_messages(two_factor_authentication_required?: true, skip_two_factor?: true)
 
         expect(controller).not_to receive(:redirect_to)
 
@@ -298,10 +333,9 @@ RSpec.describe ApplicationController, feature_category: :shared do
       end
 
       it 'redirects to 2FA setup otherwise' do
-        allow(controller).to receive(:two_factor_authentication_required?).and_return(true)
         allow(controller).to receive(:current_user).thrice.and_return(user)
         allow(user).to receive(:two_factor_enabled?).and_return(false)
-        allow(controller).to receive(:skip_two_factor?).and_return(false)
+        allow(controller).to receive_messages(two_factor_authentication_required?: true, skip_two_factor?: false)
         allow(controller).to receive(:profile_two_factor_auth_path)
 
         expect(controller).to receive(:redirect_to)
@@ -464,17 +498,15 @@ RSpec.describe ApplicationController, feature_category: :shared do
       end
 
       it 'returns false if the 2FA grace period has expired' do
-        allow(controller).to receive(:two_factor_authentication_required?).and_return(true)
         allow(user).to receive(:two_factor_enabled?).and_return(false)
-        allow(controller).to receive(:two_factor_grace_period_expired?).and_return(true)
+        allow(controller).to receive_messages(two_factor_authentication_required?: true, two_factor_grace_period_expired?: true)
 
         expect(subject).to be_falsey
       end
 
       it 'returns true otherwise' do
-        allow(controller).to receive(:two_factor_authentication_required?).and_return(true)
         allow(user).to receive(:two_factor_enabled?).and_return(false)
-        allow(controller).to receive(:two_factor_grace_period_expired?).and_return(false)
+        allow(controller).to receive_messages(two_factor_authentication_required?: true, two_factor_grace_period_expired?: false)
 
         expect(subject).to be_truthy
       end
@@ -528,6 +560,29 @@ RSpec.describe ApplicationController, feature_category: :shared do
     end
   end
 
+  context 'when usage stats consent is required', :request_store do
+    controller(described_class) do
+      def index
+        render html: 'authenticated'
+      end
+    end
+
+    before do
+      stub_env('IN_MEMORY_APPLICATION_SETTINGS', 'false')
+      allow_next_found_instance_of(User) do |found_user|
+        allow(found_user).to receive(:requires_usage_stats_consent?).and_return(true)
+      end
+      sign_in user
+      Gitlab::CurrentSettings.current_application_settings.update!(usage_ping_enabled: false)
+      ApplicationSetting.current_without_cache.update!(usage_ping_enabled: true)
+    end
+
+    it 'disables usage ping over the newer saved value' do
+      expect { get :index }
+        .to change { ApplicationSetting.current_without_cache.usage_ping_enabled }.from(true).to(false)
+    end
+  end
+
   context 'terms' do
     controller(described_class) do
       def index
@@ -565,6 +620,48 @@ RSpec.describe ApplicationController, feature_category: :shared do
         get :index
 
         expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+  end
+
+  describe '#set_usage_stats_consent_flag' do
+    controller(described_class) do
+      def index
+        render html: 'authenticated'
+      end
+    end
+
+    let_it_be(:setting) { create(:application_setting, usage_ping_enabled: true, version_check_enabled: true) }
+
+    before do
+      stub_env('IN_MEMORY_APPLICATION_SETTINGS', 'false')
+      sign_in user
+      allow(controller).to receive(:current_user).and_return(user)
+    end
+
+    context 'when the user requires usage stats consent' do
+      before do
+        allow(user).to receive(:requires_usage_stats_consent?).and_return(true)
+      end
+
+      it 'disables usage stats in the application settings' do
+        get :index
+
+        expect(session[:ask_for_usage_stats_consent]).to be(true)
+        expect(setting.reload).to have_attributes(usage_ping_enabled: false, version_check_enabled: false)
+      end
+    end
+
+    context 'when the user does not require usage stats consent' do
+      before do
+        allow(user).to receive(:requires_usage_stats_consent?).and_return(false)
+      end
+
+      it 'does not change the application settings' do
+        get :index
+
+        expect(session[:ask_for_usage_stats_consent]).to be(false)
+        expect(setting.reload).to have_attributes(usage_ping_enabled: true, version_check_enabled: true)
       end
     end
   end
@@ -1031,7 +1128,7 @@ RSpec.describe ApplicationController, feature_category: :shared do
   end
 
   describe '.endpoint_id_for_action' do
-    controller(described_class) {}
+    controller(described_class) { nil }
 
     it 'returns an expected endpoint id' do
       expect(controller.class.endpoint_id_for_action('hello')).to eq('AnonymousController#hello')
@@ -1203,7 +1300,11 @@ RSpec.describe ApplicationController, feature_category: :shared do
           expect(metrics).to increment(:user_csrf_token_invalid_counter)
         end
 
-        expect { described_class.new.handle_unverified_request }
+        # Rails 8.2 reads the request to build the warning message
+        controller = described_class.new
+        controller.set_request!(ActionDispatch::TestRequest.create)
+
+        expect { controller.handle_unverified_request }
           .to raise_error(ActionController::InvalidAuthenticityToken)
       end
     end
@@ -1315,6 +1416,137 @@ RSpec.describe ApplicationController, feature_category: :shared do
 
       controller.request.env['REMOTE_ADDR'] = ip
       get :index
+    end
+  end
+
+  describe '#prevent_session_extension_for_background_request' do
+    controller(described_class) do
+      def index
+        head :ok
+      end
+    end
+
+    def skip_flag_after(verb, format)
+      public_send(verb, :index, format: format)
+      request.session_options[:skip]
+    end
+
+    def tag_as_background
+      request.headers[described_class::BACKGROUND_REQUEST_HEADER] = '1'
+    end
+
+    context 'when signed in' do
+      before do
+        sign_in user
+      end
+
+      context 'when the request is tagged as background' do
+        before do
+          tag_as_background
+        end
+
+        it 'skips the session commit for a non-HTML GET' do
+          expect(skip_flag_after(:get, :json)).to be(true)
+        end
+
+        it 'skips the session commit for a non-HTML HEAD' do
+          expect(skip_flag_after(:head, :json)).to be(true)
+        end
+
+        it 'extends the session for an HTML GET (navigation)' do
+          expect(skip_flag_after(:get, :html)).to be_nil
+        end
+
+        it 'extends the session for a write (POST)' do
+          routes.draw { post 'index' => 'anonymous#index' }
+
+          expect(skip_flag_after(:post, :json)).to be_nil
+        end
+
+        context 'when the browser sends Sec-Fetch-Mode' do
+          it 'extends the session for a navigation, whatever the format' do
+            request.headers['Sec-Fetch-Mode'] = 'navigate'
+
+            expect(skip_flag_after(:get, :json)).to be_nil
+          end
+
+          it 'skips the session commit for a fetch that asks for HTML' do
+            request.headers['Sec-Fetch-Mode'] = 'cors'
+
+            expect(skip_flag_after(:get, :html)).to be(true)
+          end
+        end
+
+        context 'when a valid remember me cookie is present' do
+          before do
+            user.update!(remember_created_at: 1.minute.ago)
+            user.remember_me!
+            cookies.signed['remember_user_token'] = User.serialize_into_cookie(user)
+          end
+
+          it 'extends the session' do
+            expect(skip_flag_after(:get, :json)).to be_nil
+          end
+
+          context 'when remember me is disabled' do
+            before do
+              stub_application_setting(remember_me_enabled: false)
+            end
+
+            it 'skips the session commit' do
+              expect(skip_flag_after(:get, :json)).to be(true)
+            end
+          end
+
+          context 'when the remember me tokens were revoked' do
+            before do
+              user.invalidate_all_remember_tokens!
+            end
+
+            it 'skips the session commit' do
+              expect(skip_flag_after(:get, :json)).to be(true)
+            end
+          end
+        end
+
+        context 'when a remember me cookie for another user is present' do
+          let(:other_user) { create(:user, remember_created_at: 1.minute.ago) }
+
+          before do
+            user.update!(remember_created_at: 1.minute.ago)
+            other_user.remember_me!
+            cookies.signed['remember_user_token'] = User.serialize_into_cookie(other_user)
+          end
+
+          it 'skips the session commit' do
+            expect(skip_flag_after(:get, :json)).to be(true)
+          end
+        end
+
+        context 'when skip_session_extension_for_background_requests is disabled' do
+          before do
+            stub_feature_flags(skip_session_extension_for_background_requests: false)
+          end
+
+          it 'does not touch the session' do
+            expect(skip_flag_after(:get, :json)).to be_nil
+          end
+        end
+      end
+
+      context 'when the request is not tagged as background' do
+        it 'extends the session for a non-HTML GET' do
+          expect(skip_flag_after(:get, :json)).to be_nil
+        end
+      end
+    end
+
+    context 'when not signed in' do
+      it 'does not skip the session commit' do
+        tag_as_background
+
+        expect(skip_flag_after(:get, :json)).to be_nil
+      end
     end
   end
 end

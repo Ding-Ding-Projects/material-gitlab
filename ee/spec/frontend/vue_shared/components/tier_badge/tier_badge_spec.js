@@ -32,12 +32,21 @@ describe('TierBadge', () => {
       expect(trackingSpy).toHaveBeenCalledWith(undefined, 'render_badge', { label: 'tier_badge' });
     });
 
-    it('tracks when popover shown', () => {
-      const trackingSpy = mockTracking(undefined, undefined, jest.spyOn);
-      createComponent();
+    describe('when the popover is shown', () => {
+      let trackingSpy;
 
-      findBadge().trigger('mouseover');
-      expect(trackingSpy).toHaveBeenCalledWith(undefined, 'render_flyout', { label: 'tier_badge' });
+      beforeEach(() => {
+        trackingSpy = mockTracking(undefined, undefined, jest.spyOn);
+        createComponent();
+
+        findBadge().trigger('mouseover');
+      });
+
+      it('tracks the flyout render', () => {
+        expect(trackingSpy).toHaveBeenCalledWith(undefined, 'render_flyout', {
+          label: 'tier_badge',
+        });
+      });
     });
   });
 
@@ -50,9 +59,11 @@ describe('TierBadge', () => {
   });
 
   describe('when tier is passed in', () => {
-    it('renders the passed in tier', () => {
+    beforeEach(() => {
       createComponent({ props: { tier: 'Ultimate' } });
+    });
 
+    it('renders the passed in tier', () => {
       expect(wrapper.text()).toBe('Ultimate');
     });
   });

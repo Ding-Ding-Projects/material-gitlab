@@ -16,11 +16,10 @@ describe('VisualizationFilters', () => {
 
   const findRunnerFilterDropdown = () => wrapper.findComponent(GlCollapsibleListbox);
 
-  const createComponent = ({ props = {} } = {}) => {
+  const createComponent = () => {
     wrapper = shallowMountExtended(VisualizationFilters, {
       propsData: {
         ...defaultProps,
-        ...props,
       },
     });
   };

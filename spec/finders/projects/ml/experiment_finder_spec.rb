@@ -13,6 +13,7 @@ RSpec.describe Projects::Ml::ExperimentFinder, feature_category: :mlops do
   let_it_be(:model_experiment) { create(:ml_models, project: project) }
   let_it_be(:experiment4) { model_experiment.default_experiment }
   let_it_be(:other_experiment) { create(:ml_experiments) }
+  let_it_be(:deleted_experiment) { create(:ml_experiments, project: project, deleted_on: Time.current) }
   let_it_be(:project_experiments) { [experiment1, experiment2, experiment3, experiment4] }
 
   let(:params) { {} }
@@ -39,14 +40,25 @@ RSpec.describe Projects::Ml::ExperimentFinder, feature_category: :mlops do
     it 'does not return an experiment that belongs to a model' do
       is_expected.not_to include(model_experiment)
     end
+
+    it 'does not return experiments marked for deletion' do
+      is_expected.not_to include(deleted_experiment)
+    end
   end
 
   describe 'params with_candidate_count' do
     context 'when with_candidate_count is true' do
       let(:params) { { with_candidate_count: true } }
+      let(:sql) { described_class.new(project, params).execute.to_sql }
 
-      it 'does computes candidate_count' do
-        expect(experiments[0].candidate_count).to eq(0)
+      before_all do
+        create_list(:ml_candidates, 2, experiment: experiment3, project: project)
+      end
+
+      it 'computes candidate_count in a subquery', :aggregate_failures do
+        expect(experiments.map(&:candidate_count)).to eq([0, 2, 0, 0])
+        expect(sql).to include('(SELECT COUNT(*) FROM "ml_candidates"')
+        expect(sql).not_to include('GROUP BY')
       end
     end
 

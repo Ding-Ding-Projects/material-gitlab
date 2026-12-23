@@ -5,7 +5,6 @@ require 'spec_helper'
 RSpec.describe Search::GroupService, '#visibility', feature_category: :global_search do
   include SearchResultHelpers
   include ProjectHelpers
-  include UserHelpers
 
   before do
     stub_ee_application_setting(elasticsearch_search: true, elasticsearch_indexing: true)
@@ -21,10 +20,6 @@ RSpec.describe Search::GroupService, '#visibility', feature_category: :global_se
     let_it_be_with_reload(:project) { create(:project, group: group) }
     let_it_be_with_reload(:project2) { create(:project) }
 
-    let(:user) { create_user_from_membership(project, membership) }
-    let(:user_in_group) { create_user_from_membership(group, membership) }
-    let(:user_in_shared_group) { create_user_from_membership(shared_with_group, membership) }
-
     let(:projects) { [project, project2] }
     let(:search_level) { group }
 
@@ -34,8 +29,10 @@ RSpec.describe Search::GroupService, '#visibility', feature_category: :global_se
       create(:work_item, :group_level, :epic_with_legacy_epic, namespace: group, title: 'epic work item title')
     end
 
-    where(:project_level, :membership, :admin_mode, :expected_count) do
-      permission_table_for_epics_access
+    include_context 'with search visibility users'
+
+    where(:project_level, :access_cases) do
+      access_cases_by_setting(permission_table_for_epics_access)
     end
 
     with_them do

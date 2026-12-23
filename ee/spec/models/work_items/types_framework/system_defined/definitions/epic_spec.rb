@@ -22,6 +22,7 @@ RSpec.describe WorkItems::TypesFramework::SystemDefined::Definitions::Epic, feat
         notifications
         participants
         start_and_due_date
+        status
         verification_status
         time_tracking
         weight
@@ -71,7 +72,7 @@ RSpec.describe WorkItems::TypesFramework::SystemDefined::Definitions::Epic, feat
 
   describe '.licenses_for_child' do
     it 'returns the correct licenses for child types' do
-      expected_licenses = { 'epic' => :subepics, 'issue' => :epics }
+      expected_licenses = { "epic" => :subepics, "issue" => :epics, "test_case" => :epics, "ticket" => :epics }
 
       expect(described_class.licenses_for_child).to eq(expected_licenses)
     end

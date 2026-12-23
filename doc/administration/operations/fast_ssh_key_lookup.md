@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Repository Services
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: no
 description: Configure a faster SSH authorization method for GitLab instances with many users.
 title: Fast lookup of SSH keys
@@ -107,24 +107,35 @@ To set up fast lookup with OpenSSH:
 1. Reload OpenSSH:
 
    ```shell
-   # Debian or Ubuntu installations
-   sudo service ssh reload
+   # Debian or Ubuntu
+   sudo systemctl reload ssh
 
-   # CentOS installations
-   sudo service sshd reload
+   # AlmaLinux, RHEL, Oracle Linux, Amazon Linux 2023, or SUSE
+   sudo systemctl reload sshd
    ```
 
-1. Confirm that SSH is working:
+1. Verify fast lookup with a temporary SSH key:
 
-   1. Comment out your user's key in the `authorized_keys` file. To do this, start the line with `#`.
-   1. From your local machine, attempt to pull a repository or run:
+   1. Generate an SSH key pair and add the public key to your GitLab account for authentication.
+      Save the private key under a new filename, for example, `~/.ssh/gitlab_test`.
+      For instructions, see [SSH keys](../../user/ssh.md).
+   1. Skip this step on a Geo secondary site or if writes to `authorized_keys` are disabled.
+      Otherwise, wait for the temporary public key to appear in the `git` user's
+      `authorized_keys` file on the server.
+      Comment out the line for the temporary key by adding `#` at the start of the line.
+   1. From your local machine, connect with only the temporary key.
+      Use the path to your temporary private key and the hostname of your GitLab instance.
+      If OpenSSH uses a custom port, add `-p <port>` before the hostname.
 
       ```shell
-      ssh -T git@gitlab.example.com
+      ssh -T -F /dev/null -o IdentitiesOnly=yes -o IdentityFile=~/.ssh/gitlab_test git@gitlab.example.com
       ```
 
-      A successful pull or [welcome message](../../user/ssh.md#verify-your-ssh-connection)
-      means that GitLab found the key in the database because the key is not present in the file.
+      A welcome message with your username confirms that fast lookup works.
+   1. If you commented out the line for the temporary key, uncomment it.
+   1. Delete the temporary key from your GitLab account.
+      If the key was in the `authorized_keys` file, wait for GitLab to remove it from the file.
+   1. Delete the temporary key pair from your local machine.
 
 If there are lookup failures, the `authorized_keys` file is still scanned.
 Git SSH performance might still be slow for many users, as long as the large file exists.
@@ -139,18 +150,25 @@ To resolve this, you can disable writes to the `authorized_keys` file:
    1. Expand **Performance optimization**.
    1. Clear the **Use `authorized_keys` file to authenticate SSH keys** checkbox.
    1. Select **Save changes**.
+   1. Wait for the application settings cache to expire (60 seconds by default).
 
-1. Verify the change:
+1. Verify that GitLab no longer writes to the `authorized_keys` file:
 
-   1. Remove your SSH key in the UI.
-   1. Add a new key.
-   1. Try to pull a repository.
+   1. Generate a new temporary SSH key pair and add the public key to your GitLab account
+      for authentication.
+      Save the private key as `~/.ssh/gitlab_test`.
+   1. On the server, confirm that the new public key is absent from the `git` user's
+      `authorized_keys` file.
+   1. Run the previous `ssh` command with the new private key.
+      Confirm that the welcome message includes your username.
+   1. Delete the temporary key from your GitLab account.
+      Delete the temporary key pair from your local machine.
 
 1. Back up and delete your `authorized_keys` file.
    The current users' keys are already present in the database, so there is no need for migration
    or for users to re-add their keys.
 
-### How to go back to using the `authorized_keys` file
+### Go back to the `authorized_keys` file
 
 This overview is brief. Refer to the previous instructions for more context.
 
@@ -162,7 +180,15 @@ This overview is brief. Refer to the previous instructions for more context.
 1. [Rebuild the `authorized_keys` file](../raketasks/maintenance.md#rebuild-authorized_keys-file).
 1. Remove the `AuthorizedKeysCommand` lines from `/etc/ssh/sshd_config` or from `/assets/sshd_config` if you are using Docker
    from a Linux package installation.
-1. Reload `sshd`: `sudo service sshd reload`.
+1. Reload OpenSSH:
+
+   ```shell
+   # Debian or Ubuntu
+   sudo systemctl reload ssh
+
+   # AlmaLinux, RHEL, Oracle Linux, Amazon Linux 2023, or SUSE
+   sudo systemctl reload sshd
+   ```
 
 ## SELinux support
 
@@ -191,15 +217,47 @@ If this file is very large, GitLab SSH fast lookup can cause the bottleneck to b
 thus decreasing performance even further. Consider disabling
 [`UsePAM` in your `sshd_config`](https://linux.die.net/man/5/sshd_config) to avoid reading `/var/log/btmp` altogether.
 
-Running `strace` and `lsof` on a running `sshd: git` process returns debugging information.
-To get an `strace` on an in-progress Git over SSH connection for IP `x.x.x.x`, run:
+Running `strace` and `lsof` on the `git@notty` SSH process of a connection returns debugging information.
+To debug an in-progress Git over SSH connection from IP address `<client_ip_address>`:
 
-```plaintext
-sudo strace -s 10000 -p $(sudo netstat -tp | grep x.x.x.x | egrep 'ssh.*: git' | sed -e 's/.*ESTABLISHED *//' -e 's#/.*##')
-```
+1. Find the process IDs for the connection:
 
-Or get an `lsof` for a running Git over SSH process:
+   ```shell
+   sudo ss -tpn dst <client_ip_address>
+   ```
 
-```plaintext
-sudo lsof -p $(sudo netstat -tp | egrep 'ssh.*: git' | head -1 | sed -e 's/.*ESTABLISHED *//' -e 's#/.*##')
-```
+   The `Process` column lists two process IDs, for example
+   `users:(("sshd",pid=2828,fd=4),("sshd",pid=2809,fd=4))`.
+
+   In OpenSSH 9.8 and later, the process name is `sshd-session` instead of `sshd`.
+
+1. Find the process ID of the `git` user's session:
+
+   ```shell
+   ps -o pid,user,args -p <pid>,<pid>
+   ```
+
+   Use the process with `git@notty` in the `COMMAND` column, for example `sshd: git@notty` or
+   `sshd-session: git@notty`.
+
+   The other process is the `[priv]` process, owned by `root`.
+
+1. If the `strace` command is not installed, install it:
+
+   ```shell
+   # Debian or Ubuntu
+   sudo apt-get install strace
+
+   # AlmaLinux, RHEL, Oracle Linux, or Amazon Linux 2023
+   sudo dnf install strace
+
+   # SUSE
+   sudo zypper install strace
+   ```
+
+1. Run `strace` or `lsof` on that process ID:
+
+   ```shell
+   sudo strace -s 10000 -p <pid>
+   sudo lsof -p <pid>
+   ```

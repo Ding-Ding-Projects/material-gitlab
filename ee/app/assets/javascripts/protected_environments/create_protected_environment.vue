@@ -19,6 +19,7 @@ import AddApprovers from './add_approvers.vue';
 import { ACCESS_LEVELS } from './constants';
 
 export default {
+  name: 'CreateProtectedEnvironment',
   ACCESS_LEVELS,
   components: {
     GlAlert,
@@ -57,7 +58,7 @@ export default {
       return !this.deployers.length || !this.hasSelectedEnvironment;
     },
     environmentText() {
-      return this.environment || this.$options.i18n.environmentText;
+      return this.environment || s__('ProtectedEnvironment|Select an environment');
     },
     hasSelectedEnvironment() {
       return Boolean(this.environment) || Boolean(this.environmentTier);
@@ -66,7 +67,7 @@ export default {
       return this.entityType === 'projects';
     },
     environmentTierText() {
-      return this.environmentTier || this.$options.i18n.environmentTierText;
+      return this.environmentTier || s__('ProtectedEnvironment|Select environment tier');
     },
     environmentTiers() {
       return this.tiers.map((tier) => ({ text: tier, value: tier }));
@@ -158,17 +159,10 @@ export default {
     },
   },
   i18n: {
-    header: s__('ProtectedEnvironment|Protect an environment'),
     addText: {
       projects: s__('ProtectedEnvironment|Add new protected environment'),
       groups: s__('ProtectedEnvironment|Protect environment tier'),
     },
-    environmentLabel: s__('ProtectedEnvironment|Select environment'),
-    environmentText: s__('ProtectedEnvironment|Select an environment'),
-    environmentTierLabel: s__('ProtectedEnvironment|Select environment tier'),
-    environmentTierText: s__('ProtectedEnvironment|Select environment tier'),
-    approvalLabel: s__('ProtectedEnvironment|Required approvals'),
-    deployerLabel: s__('ProtectedEnvironments|Allowed to deploy'),
     deployerHelp: {
       projects: s__(
         'ProtectedEnvironments|Set which groups, access levels, or users can deploy to this environment. Groups and users must be members of the project.',
@@ -177,8 +171,6 @@ export default {
         'ProtectedEnvironments|Set which groups, access levels, or users can deploy in this environment tier.',
       ),
     },
-    buttonText: s__('ProtectedEnvironment|Protect'),
-    buttonTextCancel: __('Cancel'),
     accessDropdownLabel: s__('ProtectedEnvironments|Select users'),
   },
 };
@@ -196,7 +188,7 @@ export default {
         v-if="isProjectType"
         label-for="environment"
         data-testid="create-environment"
-        :label="$options.i18n.environmentLabel"
+        :label="s__('ProtectedEnvironment|Select environment')"
       >
         <gl-collapsible-listbox
           id="create-environment"
@@ -213,7 +205,7 @@ export default {
         v-else
         label-for="environment-tier"
         data-testid="create-environment"
-        :label="$options.i18n.environmentTierLabel"
+        :label="s__('ProtectedEnvironment|Select environment tier')"
       >
         <gl-collapsible-listbox
           id="create-environment"
@@ -227,7 +219,7 @@ export default {
         <gl-form-group
           data-testid="create-deployer-dropdown"
           label-for="create-deployer-dropdown"
-          :label="$options.i18n.deployerLabel"
+          :label="s__('ProtectedEnvironments|Allowed to deploy')"
         >
           <template #label-description>
             {{ deployerHelpText }}
@@ -271,7 +263,7 @@ export default {
           :disabled="isFormInvalid"
           class="js-no-auto-disable gl-mr-3"
         >
-          {{ $options.i18n.buttonText }}
+          {{ s__('ProtectedEnvironment|Protect') }}
         </gl-button>
         <gl-button
           type="button"
@@ -280,7 +272,7 @@ export default {
           data-testid="cancel-button"
           @click="$emit('cancel')"
         >
-          {{ $options.i18n.buttonTextCancel }}
+          {{ __('Cancel') }}
         </gl-button>
       </div>
     </div>

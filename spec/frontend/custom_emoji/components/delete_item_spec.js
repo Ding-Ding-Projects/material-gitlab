@@ -49,13 +49,16 @@ const findDeleteButton = () => wrapper.findByTestId('delete-button');
 const findModal = () => wrapper.findComponent(GlModal);
 
 describe('Custom emoji delete item component', () => {
-  it('opens modal when clicking button', async () => {
-    createSuccessSpy();
-    createComponent();
+  describe('when clicking button', () => {
+    beforeEach(async () => {
+      createSuccessSpy();
+      createComponent();
+      await findDeleteButton().trigger('click');
+    });
 
-    await findDeleteButton().trigger('click');
-
-    expect(document.querySelector('.gl-modal')).not.toBe(null);
+    it('opens modal', () => {
+      expect(document.querySelector('.gl-modal')).not.toBe(null);
+    });
   });
 
   it('calls GraphQL mutation on modals primary action', () => {
@@ -67,23 +70,20 @@ describe('Custom emoji delete item component', () => {
     expect(deleteMutationSpy).toHaveBeenCalledWith({ id: CUSTOM_EMOJI[0].id });
   });
 
-  it('creates alert when mutation fails', async () => {
-    createErrorSpy();
-    createComponent();
+  describe('when mutation fails', () => {
+    beforeEach(async () => {
+      createErrorSpy();
+      createComponent();
+      findModal().vm.$emit('primary');
+      await waitForPromises();
+    });
 
-    findModal().vm.$emit('primary');
-    await waitForPromises();
+    it('creates alert', () => {
+      expect(createAlert).toHaveBeenCalledWith('Failed to delete custom emoji. Please try again.');
+    });
 
-    expect(createAlert).toHaveBeenCalledWith('Failed to delete custom emoji. Please try again.');
-  });
-
-  it('calls sentry when mutation fails', async () => {
-    createErrorSpy();
-    createComponent();
-
-    findModal().vm.$emit('primary');
-    await waitForPromises();
-
-    expect(Sentry.captureException).toHaveBeenCalled();
+    it('calls sentry', () => {
+      expect(Sentry.captureException).toHaveBeenCalled();
+    });
   });
 });

@@ -13,7 +13,7 @@ module Ai
         def validate_item
           return error('ThirdPartyFlow not found') unless item && item.third_party_flow?
 
-          yaml_syntax_error('ThirdPartyFlow') unless valid_yaml_definition?
+          yaml_definition_error('ThirdPartyFlow')
         end
 
         override :build_version_params

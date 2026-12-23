@@ -19,9 +19,6 @@ export default {
       text: s__('SecurityOrchestration|license scan'),
     },
   ],
-  i18n: {
-    scanRuleTypeToggleText: s__('SecurityOrchestration|select scan type'),
-  },
   name: 'ScanTypeSelect',
   components: {
     GlCollapsibleListbox,
@@ -54,7 +51,7 @@ export default {
       });
     },
     scanRuleTypeToggleText() {
-      return this.scanType ? '' : this.$options.i18n.scanRuleTypeToggleText;
+      return this.scanType ? '' : s__('SecurityOrchestration|select scan type');
     },
   },
   methods: {

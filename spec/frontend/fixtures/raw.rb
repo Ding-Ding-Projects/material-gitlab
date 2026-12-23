@@ -7,10 +7,11 @@ RSpec.describe 'Raw files', '(JavaScript fixtures)', feature_category: :source_c
 
   let(:namespace) { create(:namespace, name: 'frontend-fixtures') }
   let(:project) { create(:project, :repository, namespace: namespace, path: 'raw-project') }
-  let(:response) { @response }
+  let(:blob_data) { {} }
+  let(:response) { blob_data[:content] }
 
   def blob_at(commit, path)
-    @response = project.repository.blob_at(commit, path).data.force_encoding('UTF-8')
+    blob_data[:content] = project.repository.blob_at(commit, path).data.force_encoding('UTF-8')
   end
 
   after do

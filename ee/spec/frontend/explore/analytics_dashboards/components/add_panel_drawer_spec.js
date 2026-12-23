@@ -75,22 +75,30 @@ describe('AddPanelDrawer', () => {
       expect(findCancelButton().text()).toBe('Cancel');
     });
 
-    it('emits close when the cancel button is clicked', () => {
-      findCancelButton().vm.$emit('click');
+    describe('when the cancel button is clicked', () => {
+      beforeEach(() => {
+        findCancelButton().vm.$emit('click');
+      });
 
-      expect(wrapper.emitted('close')).toHaveLength(1);
+      it('emits close', () => {
+        expect(wrapper.emitted('close')).toHaveLength(1);
+      });
     });
   });
 
   describe('when the query is valid and has been run', () => {
     beforeEach(() => enterValidQuery());
 
-    it('adds the panel directly without confirmation when "Add to dashboard" is clicked', () => {
-      findAddToDashboardButton().vm.$emit('click');
+    describe('when "Add to dashboard" is clicked', () => {
+      beforeEach(() => {
+        findAddToDashboardButton().vm.$emit('click');
+      });
 
-      expect(findEmptyQueryModal().props('visible')).toBe(false);
-      expect(findPendingChangesModal().props('visible')).toBe(false);
-      expect(wrapper.emitted('add-panel')).toHaveLength(1);
+      it('adds the panel directly without confirmation', () => {
+        expect(findEmptyQueryModal().props('visible')).toBe(false);
+        expect(findPendingChangesModal().props('visible')).toBe(false);
+        expect(wrapper.emitted('add-panel')).toHaveLength(1);
+      });
     });
 
     it('emits add-panel with the title and the query wrapped in a visualization', async () => {
@@ -153,11 +161,15 @@ describe('AddPanelDrawer', () => {
       expect(findEmptyQueryModal().props('actionPrimary')).toBeNull();
     });
 
-    it('hides the modal when it is closed', async () => {
-      findEmptyQueryModal().vm.$emit('hidden');
-      await nextTick();
+    describe('when it is closed', () => {
+      beforeEach(async () => {
+        findEmptyQueryModal().vm.$emit('hidden');
+        await nextTick();
+      });
 
-      expect(findEmptyQueryModal().props('visible')).toBe(false);
+      it('hides the modal', () => {
+        expect(findEmptyQueryModal().props('visible')).toBe(false);
+      });
     });
   });
 
@@ -221,27 +233,29 @@ describe('AddPanelDrawer', () => {
     });
   });
 
-  it('closes the empty query modal and emits close when the drawer is closed', async () => {
-    findAddToDashboardButton().vm.$emit('click');
-    await nextTick();
-    expect(findEmptyQueryModal().props('visible')).toBe(true);
+  describe('when the drawer is closed', () => {
+    it('closes the empty query modal and emits close', async () => {
+      findAddToDashboardButton().vm.$emit('click');
+      await nextTick();
+      expect(findEmptyQueryModal().props('visible')).toBe(true);
 
-    findDrawer().vm.$emit('close');
-    await nextTick();
-    expect(findEmptyQueryModal().props('visible')).toBe(false);
-    expect(wrapper.emitted('close')).toHaveLength(1);
-  });
+      findDrawer().vm.$emit('close');
+      await nextTick();
+      expect(findEmptyQueryModal().props('visible')).toBe(false);
+      expect(wrapper.emitted('close')).toHaveLength(1);
+    });
 
-  it('closes the pending changes modal and emits close when the drawer is closed', async () => {
-    inputQuery('type = Issue');
-    await nextTick();
-    findAddToDashboardButton().vm.$emit('click');
-    await nextTick();
-    expect(findPendingChangesModal().props('visible')).toBe(true);
+    it('closes the pending changes modal and emits close', async () => {
+      inputQuery('type = Issue');
+      await nextTick();
+      findAddToDashboardButton().vm.$emit('click');
+      await nextTick();
+      expect(findPendingChangesModal().props('visible')).toBe(true);
 
-    findDrawer().vm.$emit('close');
-    await nextTick();
-    expect(findPendingChangesModal().props('visible')).toBe(false);
-    expect(wrapper.emitted('close')).toHaveLength(1);
+      findDrawer().vm.$emit('close');
+      await nextTick();
+      expect(findPendingChangesModal().props('visible')).toBe(false);
+      expect(wrapper.emitted('close')).toHaveLength(1);
+    });
   });
 });

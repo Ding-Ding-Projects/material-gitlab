@@ -84,6 +84,47 @@ RSpec.describe Search::Zoekt::Repository, feature_category: :global_search do
       end
     end
 
+    describe '.for_root_namespace_id' do
+      it 'returns repositories in indices of the given root namespace' do
+        zoekt_index = create(:zoekt_index)
+        repository = create(:zoekt_repository, zoekt_index: zoekt_index)
+        create(:zoekt_repository)
+
+        expect(described_class.for_root_namespace_id(zoekt_index.namespace_id)).to contain_exactly(repository)
+      end
+
+      it 'leaves out repositories in indices no longer linked to an enabled namespace' do
+        zoekt_index = create(:zoekt_index)
+        create(:zoekt_repository, zoekt_index: zoekt_index)
+        zoekt_index.update!(zoekt_enabled_namespace: nil)
+
+        expect(described_class.for_root_namespace_id(zoekt_index.namespace_id)).to be_empty
+      end
+    end
+
+    describe '.not_on_nodes' do
+      let_it_be(:node) { create(:zoekt_node) }
+      let_it_be(:other_node) { create(:zoekt_node) }
+      let_it_be(:repo_on_node) { create(:zoekt_repository, zoekt_index: create(:zoekt_index, node: node)) }
+      let_it_be(:repo_on_other_node) { create(:zoekt_repository, zoekt_index: create(:zoekt_index, node: other_node)) }
+
+      it 'excludes repositories whose index is on the given nodes' do
+        expect(described_class.not_on_nodes([node.id])).to include(repo_on_other_node)
+        expect(described_class.not_on_nodes([node.id])).not_to include(repo_on_node)
+      end
+
+      it 'accepts a subquery of node IDs' do
+        repositories = described_class.not_on_nodes(Search::Zoekt::Node.id_in(node).select(:id))
+
+        expect(repositories).to include(repo_on_other_node)
+        expect(repositories).not_to include(repo_on_node)
+      end
+
+      it 'excludes nothing when no node is given' do
+        expect(described_class.not_on_nodes([])).to include(repo_on_node, repo_on_other_node)
+      end
+    end
+
     describe '.indexable' do
       let_it_be(:ready) { create(:zoekt_repository, state: :ready) }
       let_it_be(:pending) { create(:zoekt_repository, state: :pending) }
@@ -133,9 +174,9 @@ RSpec.describe Search::Zoekt::Repository, feature_category: :global_search do
     end
 
     describe '.should_be_reindexed' do
-      it 'returns indexable repositories with schema version less than maximum node schema version' do
+      it 'returns ready repositories with schema version less than maximum node schema version' do
         allow(Search::Zoekt::Node).to receive(:maximum_zoekt_schema_version).and_return(1212)
-        expect(described_class).to receive_message_chain(:indexable, :schema_version_less_than).with(1212)
+        expect(described_class).to receive_message_chain(:ready, :schema_version_less_than).with(1212)
 
         described_class.should_be_reindexed
       end
@@ -251,6 +292,19 @@ RSpec.describe Search::Zoekt::Repository, feature_category: :global_search do
         expect(zoekt_repo_with_processing_tasks).to be_initializing
         expect(zoekt_repo_with_pending_tasks).to be_pending
       end
+    end
+
+    it 'returns the number of tasks created' do
+      tasks_count = Search::Zoekt::Task.count
+
+      created_count = described_class.create_bulk_tasks(task_type: :delete_repo)
+
+      expect(created_count).to be_positive
+      expect(created_count).to eq(Search::Zoekt::Task.count - tasks_count)
+    end
+
+    it 'returns 0 when every repository already has a pending task of the type' do
+      expect(described_class.id_in(zoekt_repo_with_pending_tasks).create_bulk_tasks(task_type: :delete_repo)).to eq(0)
     end
 
     context 'when bulk_insert! raises an exception' do

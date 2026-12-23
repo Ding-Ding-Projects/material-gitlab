@@ -76,6 +76,25 @@ RSpec.describe 'Query.project.mergeRequest.policiesOverridingApprovalSettings', 
               }.deep_stringify_keys
             ])
           end
+
+          context 'with a fine-grained token' do
+            let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+            let(:boundary_object) { project }
+            let(:field_data_path) { [:project, :merge_request, :policies_overriding_approval_settings] }
+
+            it_behaves_like 'authorizing granular token permissions for GraphQL',
+              [:read_project, :read_merge_request, :read_security_policy]
+
+            it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+              [:read_project, :read_merge_request, :read_security_policy] do
+              let(:skipped_data_path) { field_data_path + [0, :settings] }
+            end
+
+            it_behaves_like 'denying a granular token that only authorizes the parent of a field',
+              [:read_project, :read_merge_request] do
+              let(:parent_data_path) { [:project, :merge_request] }
+            end
+          end
         end
 
         context 'when approval_policy_rule is populated for the violations' do

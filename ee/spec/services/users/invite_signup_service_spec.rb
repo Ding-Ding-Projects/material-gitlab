@@ -60,7 +60,6 @@ RSpec.describe Users::InviteSignupService, feature_category: :acquisition do
         }
       end
 
-      let(:extra_iterable_params) { {} }
       let(:iterable_params) do
         {
           comment: '_jobs_to_be_done_other_',

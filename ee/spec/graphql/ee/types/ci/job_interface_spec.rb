@@ -20,9 +20,7 @@ RSpec.describe Types::Ci::JobInterface, feature_category: :continuous_integratio
       subject { described_class.resolve_type(build, { current_user: user }) }
 
       before do
-        allow(user).to receive(:can?).and_call_original
-        allow(user).to receive(:can?).with(:read_build, build).and_return(read_build)
-        allow(user).to receive(:can?).with(:read_build_metadata, build).and_return(read_build_metadata)
+        stub_ability(user, build, read_build: read_build, read_build_metadata: read_build_metadata)
       end
 
       it { is_expected.to eq resolved_type }

@@ -20,7 +20,7 @@ module Security
       optional: true
 
     belongs_to :cve_enrichment,
-      class_name: 'PackageMetadata::CveEnrichment',
+      class_name: 'PackageMetadata::CveEnrichment', # rubocop:todo Gitlab/PackageMetadataBoundary -- Association across the PMDB boundary, removed in https://gitlab.com/gitlab-org/gitlab/-/work_items/642137
       inverse_of: :finding_enrichments,
       optional: true
 
@@ -30,7 +30,7 @@ module Security
       optional: true
 
     validates :finding_uuid, uniqueness: { scope: :cve }
-    validates :cve, presence: true, format: { with: PackageMetadata::CveEnrichment::CVE_REGEX }
+    validates :cve, presence: true, format: { with: PackageMetadata::API::CveEnrichment::CVE_REGEX } # rubocop:disable Gitlab/PackageMetadataBoundary -- Reviewed PMDB reader, through PackageMetadata::API
 
     scope :with_known_exploited, ->(known_exploited) { where(is_known_exploit: known_exploited) }
 

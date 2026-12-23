@@ -49,11 +49,30 @@ RSpec.describe Resolvers::BlobsResolver, feature_category: :source_code_manageme
         project.add_developer(user)
       end
 
-      context 'using no filter' do
+      context 'with the repository read rate limit' do
+        let(:paths) { ['README.md'] }
+
+        it 'rejects a throttled request before any Gitaly call', :aggregate_failures do
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:repository_read, scope: { user: user })
+            .and_return(true)
+          expect(Gitlab::GitalyClient).not_to receive(:call)
+
+          expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ResourceNotAvailable) { resolve_blobs }
+        end
+
+        it 'resolves when not throttled' do
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(false)
+
+          expect(resolve_blobs).to match_array([have_attributes(path: 'README.md')])
+        end
+      end
+
+      context 'when using no filter' do
         it_behaves_like 'returns nothing'
       end
 
-      context 'using paths filter' do
+      context 'when using paths filter' do
         let(:paths) { ['files/pdf/test.pdf', 'README.md'] }
 
         context 'with valid path' do
@@ -68,7 +87,7 @@ RSpec.describe Resolvers::BlobsResolver, feature_category: :source_code_manageme
           it_behaves_like 'returns all requested blobs'
         end
 
-        context 'specifying a non-existent blob' do
+        context 'when specifying a non-existent blob' do
           let(:paths) { ['non-existent'] }
 
           it_behaves_like 'returns nothing'
@@ -190,7 +209,7 @@ RSpec.describe Resolvers::BlobsResolver, feature_category: :source_code_manageme
             let(:paths) { ['README.md', 'CHANGELOG'] }
 
             context 'when data fields are requested' do
-              context 'via nodes connection field' do
+              context 'when querying via nodes connection field' do
                 before do
                   allow(lookahead).to receive(:selection).with(:nodes).and_return(nodes_lookahead)
                   # Ensure that requesting non-data fields in the `edges.node`
@@ -206,7 +225,7 @@ RSpec.describe Resolvers::BlobsResolver, feature_category: :source_code_manageme
                 end
               end
 
-              context 'via edges.node connection field' do
+              context 'when querying via edges.node connection field' do
                 before do
                   allow(lookahead).to receive(:selection).with(:edges).and_return(edges_lookahead)
                   allow(edges_lookahead).to receive(:selection).with(:node).and_return(nodes_lookahead)

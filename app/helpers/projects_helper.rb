@@ -95,8 +95,7 @@ module ProjectsHelper
         author_html,
         user_path(author),
         class: inject_classes,
-        title: title,
-        data: { container: 'body' }
+        title: title
       ).html_safe
     end
   end
@@ -106,21 +105,13 @@ module ProjectsHelper
       push_group_breadcrumbs(project.group)
     else
       owner = project.namespace.owner
-      name = sanitize(owner.name, tags: [])
+      name = owner.name
       url = user_path(owner)
 
       push_to_schema_breadcrumb(name, url)
     end
 
-    push_to_schema_breadcrumb(simple_sanitize(project.name), project_path(project), project.try(:avatar_url))
-  end
-
-  def remove_project_message
-    format(
-      _("Deleting a project places it into a read-only state until %{date}, " \
-        "at which point the project will be permanently deleted. Are you ABSOLUTELY sure?"),
-      date: permanent_deletion_date_formatted(Date.current)
-    )
+    push_to_schema_breadcrumb(project.name, project_path(project), project.try(:avatar_url))
   end
 
   def link_to_namespace_change_doc
@@ -209,7 +200,8 @@ module ProjectsHelper
   end
 
   def visible_fork_source(project)
-    project.fork_source if project.fork_source && can?(current_user, :read_project, project.fork_source)
+    source = Projects::Forks::Lineage.new(project).fork_source
+    source if source && can?(current_user, :read_project, source)
   end
 
   def can_change_visibility_level?(project, current_user)
@@ -220,6 +212,22 @@ module ProjectsHelper
     return false if project.group&.emails_disabled?
 
     can?(current_user, :set_emails_disabled, project)
+  end
+
+  def emails_locked_by_ancestor(project, current_user)
+    return unless project.group&.emails_disabled?
+    return unless can?(current_user, :set_emails_disabled, project)
+
+    ancestor = project.group.namespace_settings.highest_ancestor_with_emails_disabled
+    return unless ancestor
+
+    path = if can?(current_user, :set_emails_disabled, ancestor)
+             edit_group_path(ancestor, anchor: 'js-permissions-settings')
+           else
+             group_path(ancestor)
+           end
+
+    { fullName: ancestor.full_name, path: path }
   end
 
   def can_set_diff_preview_in_email?(project, current_user)
@@ -270,7 +278,7 @@ module ProjectsHelper
     project.last_pipeline
   end
 
-  def show_no_ssh_key_message?(project)
+  def show_no_ssh_key_message?(_project)
     Gitlab::CurrentSettings.user_show_add_ssh_key_message? &&
       cookies[:hide_no_ssh_message].blank? &&
       current_user &&
@@ -387,6 +395,35 @@ module ProjectsHelper
     ) % { default_label: default_label }
   end
 
+  # Data for the Vue-rendered project general settings form (naming,
+  # description, topics, avatar). EE adds the licensed repository-size-limit
+  # fields via an override.
+  def project_general_settings_data(project)
+    service_ping_settings_path =
+      if current_user&.can_admin_all_resources?
+        metrics_and_profiling_admin_application_settings_path(anchor: 'js-usage-settings')
+      else
+        ''
+      end
+
+    {
+      project_id: project.id,
+      project_name: project.name,
+      project_description: project.description,
+      project_avatar_url: project.avatar_url,
+      project_avatar_removable: project.avatar?.to_s,
+      project_topics: project.topic_list.to_json,
+      max_description_length: Project::MAX_DESCRIPTION_LENGTH,
+      form_action: project_path(project),
+      organization_id: project.organization.id,
+      show_repository_size_limit_cta: registration_features_can_be_prompted?.to_s,
+      service_ping_settings_path: service_ping_settings_path,
+      external_authorization_enabled: ::Gitlab::ExternalAuthorization.enabled?.to_s,
+      external_authorization_classification_label: project.external_authorization_classification_label,
+      external_authorization_help_text: external_classification_label_help_message
+    }
+  end
+
   def project_can_be_shared?
     !membership_locked? || @project.allowed_to_share_with_group?
   end
@@ -427,6 +464,7 @@ module ProjectsHelper
       canSetDiffPreviewInEmail: can_set_diff_preview_in_email?(project, current_user),
       canChangeVisibilityLevel: can_change_visibility_level?(project, current_user),
       canDisableEmails: can_disable_emails?(project, current_user),
+      emailsLockedByAncestor: emails_locked_by_ancestor(project, current_user),
       allowedVisibilityOptions: project_allowed_visibility_levels(project),
       visibilityHelpPath: help_page_path('user/public_access.md'),
       registryAvailable: Gitlab.config.registry.enabled,
@@ -445,8 +483,7 @@ module ProjectsHelper
       environmentsHelpPath: help_page_path('ci/environments/_index.md'),
       featureFlagsHelpPath: help_page_path('operations/feature_flags.md'),
       releasesHelpPath: help_page_path('user/project/releases/_index.md'),
-      infrastructureHelpPath: help_page_path('user/infrastructure/_index.md'),
-      groupPathRegex: JsRegex.new(Gitlab::PathRegex::FULL_NAMESPACE_FORMAT_REGEX).source
+      infrastructureHelpPath: help_page_path('user/infrastructure/_index.md')
     }
   end
 
@@ -477,18 +514,24 @@ module ProjectsHelper
     project.forking_enabled? && can?(user, :read_code, project)
   end
 
+  def project_forks_count(project)
+    Projects::Forks::Counter.new(project).count
+  end
+
   def fork_button_data_attributes(project)
     return unless current_user
     return if project.empty_repo?
 
-    if current_user.already_forked?(project) && !current_user.has_groups_allowing_project_creation?
-      user_fork_url = namespace_project_path(current_user, current_user.fork_of(project))
+    user_fork = current_user.namespace.find_fork_of(project)
+
+    if user_fork && !current_user.has_groups_allowing_project_creation?
+      user_fork_url = namespace_project_path(current_user, user_fork)
     end
 
     {
       can_fork_project: can?(current_user, :fork_project, project).to_s,
       can_read_code: can?(current_user, :read_code, project).to_s,
-      forks_count: project.forks_count,
+      forks_count: project_forks_count(project),
       new_fork_url: new_project_fork_path(project),
       project_forks_url: project_forks_path(project),
       user_fork_url: user_fork_url
@@ -496,7 +539,7 @@ module ProjectsHelper
   end
 
   def star_count_data_attributes(project)
-    starred = current_user ? current_user.starred?(project) : false
+    starred = current_user ? ::Projects::Stars.new(current_user).starred?(project) : false
 
     {
       project_id: project.id,
@@ -529,18 +572,12 @@ module ProjectsHelper
     notification_attributes = notification_data_attributes(project) || {}
     star_count_attributes = star_count_data_attributes(project)
     admin_path = admin_project_path(project) if current_user&.can_admin_all_resources?
-    cicd_catalog_path = explore_catalog_path(project.catalog_resource) if project.catalog_resource
 
     {
       admin_path: admin_path,
       can_read_project: can?(current_user, :read_project, project).to_s,
-      cicd_catalog_path: cicd_catalog_path,
       is_project_empty: project.empty_repo?.to_s,
-      is_project_marked_for_deletion: project.self_deletion_scheduled?.to_s,
-      project_avatar: project.avatar_url,
-      project_name: project.name,
       project_id: project.id,
-      project_visibility_level: Gitlab::VisibilityLevel.string_level(project.visibility_level),
       project_full_path: project.full_path
     }.merge(
       dropdown_attributes,
@@ -560,11 +597,22 @@ module ProjectsHelper
     project.persisted? && can?(current_user, :archive_project, project)
   end
 
+  # For people who can't push to the default branch of an empty repository
+  def empty_repository_first_files_description(project)
+    return _('Files cannot be added while this project is read-only.') if empty_repository_read_only?(project)
+
+    link = link_to(_('Who can add the first files?'),
+      help_page_path('user/project/repository/branches/default.md', anchor: 'protect-initial-default-branches'),
+      target: '_blank', rel: 'noopener noreferrer', class: 'gl-link-inline')
+
+    safe_join([empty_repository_first_files_message(project), link], ' ')
+  end
+
   def show_dormant_project_deletion_banner?(project)
     return false unless project
     return false unless delete_dormant_projects?
 
-    project.persisted? && project.dormant?
+    project.persisted? && ::Projects::Dormancy.new(project).dormant?
   end
 
   def dormant_project_deletion_date(project)
@@ -632,7 +680,7 @@ module ProjectsHelper
   end
 
   def can_push_code?
-    current_user&.can?(:push_code, @project)
+    Ability.allowed?(current_user, :push_code, @project)
   end
 
   def can_admin_associated_clusters?(project)
@@ -649,7 +697,7 @@ module ProjectsHelper
       'has-tooltip gl-border-0 gl-bg-transparent gl-p-0 gl-leading-0 gl-text-inherit',
       css_class
     ].compact.join(' ')
-    data = { container: 'body', placement: 'top' }
+    data = { placement: 'top' }
 
     content_tag(
       :button,
@@ -699,7 +747,7 @@ module ProjectsHelper
       resource_type: 'project',
       resource_id: project.id,
       resource_path: project_path(project),
-      marked_for_deletion: project.scheduled_for_deletion_in_hierarchy_chain?.to_s,
+      marked_for_deletion: project.deletion_in_progress_or_scheduled_in_hierarchy_chain?.to_s,
       help_path: help_page_path('user/project/working_with_projects.md', anchor: 'archive-a-project')
     }
   end
@@ -718,9 +766,39 @@ module ProjectsHelper
     project.self_or_ancestors_archived?
   end
 
+  def show_no_code_access_info?(project)
+    return false unless current_user
+    return false if project.repository_access_level == ProjectFeature::DISABLED
+    return false if project.empty_repo?
+
+    !can?(current_user, :read_code, project)
+  end
+
+  def show_no_wiki_access_info?(project)
+    return false unless current_user
+    return false if project.wiki_access_level == ProjectFeature::DISABLED
+    return false if can?(current_user, :read_wiki, project)
+
+    project.wiki_repository_exists?
+  end
+
   private
 
-  def issues_help_page_path(project)
+  def empty_repository_read_only?(project)
+    show_archived_banner?(project) || deletion_in_progress_or_scheduled_in_hierarchy_chain?(project)
+  end
+
+  def empty_repository_first_files_message(project)
+    protection = Gitlab::Access::DefaultBranchProtection.new(project.namespace.default_branch_protection_settings)
+
+    if protection.can_initial_push?(Gitlab::Access::DEVELOPER)
+      _('Files appear here after someone with the Developer, Maintainer, or Owner role adds them.')
+    else
+      _('Files appear here after someone with the Maintainer or Owner role adds them.')
+    end
+  end
+
+  def issues_help_page_path(_project)
     help_page_path('user/work_items/_index.md')
   end
 
@@ -754,12 +832,6 @@ module ProjectsHelper
     namespace.can_push_initial_commit?(current_user)
   end
 
-  # This function is here to solve rubocop error of line too long.
-  # Need to remove in the cleanup of the security manager feature flag.
-  def localized_security_manager_role_name
-    (::Gitlab::Security::SecurityManagerConfig.enabled? ? _('Security Manager') : nil)
-  end
-
   def localized_access_names
     {
       Gitlab::Access::NO_ACCESS => _('No access'),
@@ -767,11 +839,11 @@ module ProjectsHelper
       Gitlab::Access::GUEST => _('Guest'),
       Gitlab::Access::PLANNER => _('Planner'),
       Gitlab::Access::REPORTER => _('Reporter'),
-      Gitlab::Access::SECURITY_MANAGER => localized_security_manager_role_name,
+      Gitlab::Access::SECURITY_MANAGER => _('Security Manager'),
       Gitlab::Access::DEVELOPER => _('Developer'),
       Gitlab::Access::MAINTAINER => _('Maintainer'),
       Gitlab::Access::OWNER => _('Owner')
-    }.compact
+    }
   end
 
   def configure_oauth_import_message(provider, help_url)
@@ -950,7 +1022,7 @@ module ProjectsHelper
   end
 
   def show_visibility_confirm_modal?(project)
-    project.visibility_level > Gitlab::VisibilityLevel::PRIVATE && project.forks_count > 0
+    project.visibility_level > Gitlab::VisibilityLevel::PRIVATE && project_forks_count(project) > 0
   end
 
   def confirm_reduce_visibility_message(project)
@@ -988,27 +1060,37 @@ module ProjectsHelper
 
   def gitlab_duo_settings_data(project)
     {
-      duo_availability_cascading_settings: project_cascading_namespace_settings_tooltip_data(
+      duo_availability_cascading_settings: project_cascading_namespace_settings_popover_data(
         :duo_features_enabled,
         project,
         method(:edit_group_path)
       ),
-      duo_remote_flows_cascading_settings: project_cascading_namespace_settings_tooltip_data(
+      duo_remote_flows_cascading_settings: project_cascading_namespace_settings_popover_data(
         :duo_remote_flows_enabled,
         project,
         method(:edit_group_path)
       ),
-      duo_foundational_flows_cascading_settings: project_cascading_namespace_settings_tooltip_data(
+      duo_foundational_flows_cascading_settings: project_cascading_namespace_settings_popover_data(
         :duo_foundational_flows_enabled,
         project,
         method(:edit_group_path)
       ),
-      tool_approval_for_session_cascading_settings: project_cascading_namespace_settings_tooltip_data(
+      duo_scheduled_triggers_cascading_settings: project_cascading_namespace_settings_popover_data(
+        :duo_scheduled_triggers_enabled,
+        project,
+        method(:edit_group_path)
+      ),
+      tool_approval_for_session_cascading_settings: project_cascading_namespace_settings_popover_data(
         :tool_approval_for_session_enabled,
         project,
         method(:edit_group_path)
       ),
-      ai_audit_events_storage_cascading_settings: project_cascading_namespace_settings_tooltip_data(
+      duo_auto_mode_cascading_settings: project_cascading_namespace_settings_popover_data(
+        :duo_auto_mode_enabled,
+        project,
+        method(:edit_group_path)
+      ),
+      ai_audit_events_storage_cascading_settings: project_cascading_namespace_settings_popover_data(
         :ai_audit_events_storage_enabled,
         project,
         method(:edit_group_path)

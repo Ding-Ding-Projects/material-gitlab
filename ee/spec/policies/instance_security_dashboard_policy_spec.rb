@@ -2,110 +2,80 @@
 
 require 'spec_helper'
 
-RSpec.describe InstanceSecurityDashboardPolicy do
-  let(:current_user) { create(:user) }
-  let(:user) { create(:user) }
+RSpec.describe InstanceSecurityDashboardPolicy, feature_category: :vulnerability_management do
+  let_it_be(:user) { create(:user) }
+
+  let(:current_user) { user }
+
+  subject { described_class.new(current_user, InstanceSecurityDashboard.new(current_user)) }
 
   before do
     stub_licensed_features(security_dashboard: true)
   end
 
-  subject { described_class.new(current_user, [user]) }
+  describe 'read_instance_security_dashboard and read_security_resource' do
+    let(:permissions) { %i[read_instance_security_dashboard read_security_resource] }
 
-  describe 'read_instance_security_dashboard' do
-    let(:abilities) { %i[read_instance_security_dashboard read_security_resource] }
+    it { expect_allowed(*permissions) }
 
     context 'when the user is not logged in' do
       let(:current_user) { nil }
 
-      it { is_expected.not_to be_allowed(*abilities) }
-    end
-
-    context 'when the user is logged in' do
-      it { is_expected.to be_allowed(*abilities) }
+      it { expect_disallowed(*permissions) }
     end
   end
 
-  describe 'create_vulnerability_export' do
+  describe 'create_vulnerability_export, read_cluster and read_cluster_agent' do
+    let(:permissions) { %i[create_vulnerability_export read_cluster read_cluster_agent] }
+
+    it { expect_allowed(*permissions) }
+
+    context 'when the security dashboard is not licensed' do
+      before do
+        stub_licensed_features(security_dashboard: false)
+      end
+
+      it { expect_disallowed(*permissions) }
+    end
+
     context 'when the user is not logged in' do
       let(:current_user) { nil }
 
-      it { is_expected.not_to be_allowed(:create_vulnerability_export) }
-    end
-
-    context 'when the user is logged in' do
-      it { is_expected.to be_allowed(:create_vulnerability_export) }
-    end
-  end
-
-  describe 'read_cluster' do
-    context 'when the user is not logged in' do
-      let(:current_user) { nil }
-
-      it { is_expected.not_to be_allowed(:read_cluster) }
-    end
-
-    context 'when the user is logged in' do
-      it { is_expected.to be_allowed(:read_cluster) }
+      it { expect_disallowed(*permissions) }
     end
   end
 
   describe 'resolve_vulnerability_with_ai' do
-    using RSpec::Parameterized::TableSyntax
-
-    subject { described_class.new(current_user, InstanceSecurityDashboard.new(current_user)) }
-
-    let_it_be_with_reload(:project) do
-      create(:project, :with_duo_features_disabled, namespace: create(:group))
-    end
-
-    let_it_be(:guest) { create(:user, guest_of: project) }
+    let_it_be_with_reload(:project) { create(:project, namespace: create(:group)) }
     let_it_be(:developer) { create(:user, developer_of: project) }
 
+    let(:current_user) { developer }
+    let(:duo_features_enabled) { true }
+
     before do
-      stub_licensed_features(
-        security_dashboard: true,
-        ai_features: true
-      )
+      stub_licensed_features(security_dashboard: true, ai_features: true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+      end
 
-      allow(developer).to receive(:allowed_to_use?).and_return(true)
-      allow(guest).to receive(:allowed_to_use?).and_return(true)
+      project.project_setting.update!(duo_features_enabled: duo_features_enabled)
+      developer.security_dashboard_projects << project
     end
 
-    context 'when user cannot :read_security_resource' do
-      let(:current_user) { guest }
+    it { expect_allowed(:resolve_vulnerability_with_ai) }
 
-      where(:duo_features_enabled, :cs_matcher) do
-        true  | be_disallowed(:resolve_vulnerability_with_ai)
-        false | be_disallowed(:resolve_vulnerability_with_ai)
-      end
+    context 'when Duo features are disabled for the project' do
+      let(:duo_features_enabled) { false }
 
-      with_them do
-        before do
-          project.project_setting.update!(duo_features_enabled: duo_features_enabled)
-          current_user.security_dashboard_projects << project
-        end
-
-        it { is_expected.to cs_matcher }
-      end
+      it { expect_disallowed(:resolve_vulnerability_with_ai) }
     end
 
-    context 'when user can?(:read_security_resource)' do
-      let(:current_user) { developer }
-
-      where(:duo_features_enabled, :cs_matcher) do
-        true  | be_allowed(:resolve_vulnerability_with_ai)
-        false | be_disallowed(:resolve_vulnerability_with_ai)
+    context 'when the user cannot read security resources' do
+      before do
+        stub_permissions(read_security_resource: false)
       end
 
-      with_them do
-        before do
-          project.project_setting.update!(duo_features_enabled: duo_features_enabled)
-          current_user.security_dashboard_projects << project
-        end
-
-        it { is_expected.to cs_matcher }
-      end
+      it { expect_disallowed(:resolve_vulnerability_with_ai) }
     end
   end
 end

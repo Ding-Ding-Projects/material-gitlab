@@ -34,7 +34,28 @@ RSpec.shared_examples Integrations::Base::Confluence do
       let(:active) { false }
 
       it { is_expected.not_to validate_presence_of(:confluence_url) }
-      it { is_expected.to allow_value('foo').for(:confluence_url) }
+
+      # The URL is persisted while the integration is inactive and is rendered as
+      # a link as soon as it is activated, so the Cloud check cannot be deferred
+      # to activation.
+      it { is_expected.not_to allow_value('https://example.com').for(:confluence_url) }
+      it { is_expected.not_to allow_value('example.com').for(:confluence_url) }
+      it { is_expected.not_to allow_value('foo').for(:confluence_url) }
+      it { is_expected.not_to allow_value('javascript:alert(1)').for(:confluence_url) }
+      it { is_expected.not_to allow_value('ftp://example.atlassian.net/wiki').for(:confluence_url) }
+      it { is_expected.not_to allow_value('https://example.atlassian.net').for(:confluence_url) }
+      it { is_expected.not_to allow_value('https://.atlassian.net/wiki').for(:confluence_url) }
+      it { is_expected.not_to allow_value('https://example.atlassian.net/wikifoo').for(:confluence_url) }
+      it { is_expected.not_to allow_value('😊').for(:confluence_url) }
+
+      it { is_expected.to allow_value('https://example.atlassian.net/wiki').for(:confluence_url) }
+      it { is_expected.to allow_value('http://example.atlassian.net/wiki').for(:confluence_url) }
+      it { is_expected.to allow_value('https://example.atlassian.net/wiki/foo').for(:confluence_url) }
+
+      # An inactive integration with no URL is the default state of every
+      # integration record, so a blank URL must stay valid while inactive.
+      it { is_expected.to allow_value(nil).for(:confluence_url) }
+      it { is_expected.to allow_value('').for(:confluence_url) }
     end
   end
 

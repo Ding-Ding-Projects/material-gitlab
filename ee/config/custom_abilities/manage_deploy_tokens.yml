@@ -12,12 +12,10 @@ project_ability: true
 enabled_for_project_access_levels: [40, 50]
 requirements: []
 group_permissions:
-  - manage_deploy_tokens
   - read_deploy_token
   - create_deploy_token
-  - destroy_deploy_token
+  - delete_deploy_token
 project_permissions:
-  - manage_deploy_tokens
   - read_deploy_token
   - create_deploy_token
-  - destroy_deploy_token
+  - delete_deploy_token

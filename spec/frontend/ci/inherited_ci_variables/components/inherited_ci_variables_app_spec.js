@@ -5,6 +5,7 @@ import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { createAlert } from '~/alert';
 import CiVariableTable from '~/ci/ci_variable_list/components/ci_variable_table.vue';
+import { SORT_DIRECTIONS } from '~/ci/ci_variable_list/constants';
 import InheritedCiVariablesApp, {
   i18n,
   FETCH_LIMIT,
@@ -70,7 +71,7 @@ describe('Inherited CI Variables Component', () => {
       expect(mockVariables).toHaveBeenCalledTimes(FETCH_LIMIT);
     });
 
-    it('shows alert message when calls have exceeded FETCH_LIMIT', () => {
+    it('shows alert message once the calls have exceeded FETCH_LIMIT', () => {
       expect(createAlert).toHaveBeenCalledWith({ message: i18n.tooManyCallsError });
     });
   });
@@ -86,6 +87,7 @@ describe('Inherited CI Variables Component', () => {
       expect(mockVariables).toHaveBeenCalledWith({
         first: VARIABLES_PER_FETCH,
         fullPath: defaultProvide.projectPath,
+        sort: SORT_DIRECTIONS.ASC,
       });
     });
 

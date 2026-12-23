@@ -2,7 +2,7 @@
 
 require "spec_helper"
 
-RSpec.describe Pajamas::CheckboxComponent, :aggregate_failures, type: :component do
+RSpec.describe Pajamas::CheckboxComponent, :aggregate_failures, feature_category: :design_system do
   include FormBuilderHelpers
 
   let_it_be(:method) { :view_diffs_file_by_file }
@@ -62,11 +62,11 @@ RSpec.describe Pajamas::CheckboxComponent, :aggregate_failures, type: :component
     end
 
     it 'adds CSS class to label' do
-      expect(page).to have_selector('label.label-foo-bar')
+      expect(page).to have_css('label.label-foo-bar')
     end
 
     it 'adds CSS class to wrapper' do
-      expect(page).to have_selector('.gl-form-checkbox.wrapper-foo-bar')
+      expect(page).to have_css('.gl-form-checkbox.wrapper-foo-bar')
     end
 
     it 'renders hidden input with value of `no`' do

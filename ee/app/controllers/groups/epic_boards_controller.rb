@@ -31,9 +31,13 @@ class Groups::EpicBoardsController < Groups::ApplicationController
     Boards::EpicBoards::Visits::CreateService
   end
 
+  def board_params
+    params.permit(:id)
+  end
+
   def board_finder
     strong_memoize :board_finder do
-      ::Boards::EpicBoardsFinder.new(parent, id: params[:id])
+      ::Boards::EpicBoardsFinder.new(parent, id: board_params[:id])
     end
   end
 

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe DesignManagement::Version do
+RSpec.describe DesignManagement::Version, feature_category: :design_management do
   let_it_be(:issue) { create(:issue) }
 
   describe 'relations' do
@@ -165,7 +165,7 @@ RSpec.describe DesignManagement::Version do
 
       version = described_class.create_for_designs(actions, 'abc', author)
 
-      expect(version.designs).to contain_exactly(*designs)
+      expect(version.designs).to match_array(designs)
       expect(designs.map { |design| current_version_id(design) }).to all(eq version.id)
     end
 
@@ -295,7 +295,7 @@ RSpec.describe DesignManagement::Version do
       version = create(:design_version, :committed, author: author)
       author.destroy!
       version.reload
-      commit = version.issue.project.design_repository.commit(version.sha)
+      commit = DesignManagement.repository_for(version.issue.project).commit(version.sha)
       commit_user = create(:user, email: commit.author_email, name: commit.author_name)
 
       expect(version.author_id).to be_nil
@@ -307,13 +307,13 @@ RSpec.describe DesignManagement::Version do
     let(:project) { issue.project }
 
     before do
-      expect(project.design_repository).to receive(:commit)
+      expect(DesignManagement.repository_for(project)).to receive(:commit)
         .once
         .with(sha)
         .and_return(commit)
     end
 
-    subject { create(:design_version, issue: issue, sha: sha) }
+    subject(:version) { create(:design_version, issue: issue, sha: sha) }
 
     context 'there is a commit in the repo by the SHA' do
       let(:commit) { build(:commit) }
@@ -322,7 +322,9 @@ RSpec.describe DesignManagement::Version do
       it { is_expected.to have_attributes(diff_refs: commit.diff_refs) }
 
       it 'memoizes calls to #diff_refs' do
-        expect(subject.diff_refs).to eq(subject.diff_refs)
+        diff_refs = version.diff_refs
+
+        expect(version.diff_refs).to be(diff_refs)
       end
     end
 
@@ -335,18 +337,18 @@ RSpec.describe DesignManagement::Version do
   end
 
   describe '#reset' do
-    subject { create(:design_version, issue: issue) }
+    subject(:version) { create(:design_version, issue: issue) }
 
     it 'removes memoized values' do
-      expect(subject).to receive(:commit).twice.and_return(nil)
+      expect(version).to receive(:commit).twice.and_return(nil)
 
-      subject.diff_refs
-      subject.diff_refs
+      version.diff_refs
+      version.diff_refs
 
-      subject.reset
+      version.reset
 
-      subject.diff_refs
-      subject.diff_refs
+      version.diff_refs
+      version.diff_refs
     end
   end
 end

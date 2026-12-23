@@ -14,9 +14,11 @@ module Types
 
         argument :children_ids, [::Types::GlobalIDType[::WorkItem]], # rubocop:disable Graphql/ForbiddenLoadsArgument -- pre-existing code; removing `loads:` would be a breaking change
           required: false,
-          description: 'Global IDs of children work items.',
+          description: ::Types::WorkItems::Widgets::HierarchyChildrenLimit::CHILDREN_IDS_DESCRIPTION,
+          validates: { length: { maximum: ::Types::BaseArgument::MAX_ARRAY_SIZE } },
           loads: ::Types::WorkItemType,
-          as: :children
+          as: :children,
+          prepare: ::Types::WorkItems::Widgets::HierarchyChildrenLimit::CHILDREN_IDS_PREPARE
 
         argument :parent_id, ::Types::GlobalIDType[::WorkItem], # rubocop:disable Graphql/ForbiddenLoadsArgument -- pre-existing code; removing `loads:` would be a breaking change
           required: false,

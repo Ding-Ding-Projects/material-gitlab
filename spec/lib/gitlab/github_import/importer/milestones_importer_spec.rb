@@ -6,9 +6,9 @@ RSpec.describe Gitlab::GithubImport::Importer::MilestonesImporter, :clean_gitlab
   let(:project) { create(:project, import_source: 'foo/bar') }
   let(:client) { instance_double(Gitlab::GithubImport::Client, web_endpoint: 'https://github.com') }
   let(:importer) { described_class.new(project, client) }
-  let(:due_on) { Time.new(2017, 2, 1, 12, 00) }
-  let(:created_at) { Time.new(2017, 1, 1, 12, 00) }
-  let(:updated_at) { Time.new(2017, 1, 1, 12, 15) }
+  let(:due_on) { Time.zone.local(2017, 2, 1, 12, 0) }
+  let(:created_at) { Time.zone.local(2017, 1, 1, 12, 0) }
+  let(:updated_at) { Time.zone.local(2017, 1, 1, 12, 15) }
 
   let(:milestone) do
     {
@@ -84,8 +84,8 @@ RSpec.describe Gitlab::GithubImport::Importer::MilestonesImporter, :clean_gitlab
           project_id: project.id,
           Labkit::Fields::GL_ORGANIZATION_ID => project.organization_id,
           importer: described_class.name,
-          message: ["Title can't be blank"],
-          external_identifiers: { iid: 2, object_type: :milestone, title: nil }
+          message: ['title: blank'],
+          external_identifiers: { iid: 2, object_type: :milestone }
         )
 
       rows, errors = importer.build_milestones

@@ -6,7 +6,7 @@ require_relative '../../feature_flags'
 module RuboCop
   module Cop
     module Gitlab
-      # This cop tracks the usage of feature flags among the codebase.
+      # Tracks the usage of feature flags among the codebase.
       #
       # The files set in `tmp/feature_flags/*.used` can then be used for verification purpose.
       #
@@ -44,10 +44,6 @@ module RuboCop
           FeatureFlags.dynamic_feature_flag_names(node).each do |feature_flag_name|
             save_used_feature_flag(feature_flag_name)
           end
-        end
-
-        def external_dependency_checksum
-          FeatureFlags.all_config_checksum
         end
 
         private

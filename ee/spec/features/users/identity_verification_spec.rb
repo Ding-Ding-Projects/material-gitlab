@@ -13,7 +13,7 @@ RSpec.describe 'Identity Verification', :js, feature_category: :instance_resilie
   before do
     allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
     allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-      .with(:phone_verification_send_code, scope: user).and_return(false)
+      .with(:phone_verification_send_code, scope: { user: user }).and_return(false)
 
     stub_saas_features(identity_verification: true)
     stub_application_setting(
@@ -37,7 +37,7 @@ RSpec.describe 'Identity Verification', :js, feature_category: :instance_resilie
 
     wait_for_requests
 
-    expect_to_see_dashboard_page
+    expect_to_see_homepage
   end
 
   context 'when the user was created before the feature release date' do
@@ -46,7 +46,7 @@ RSpec.describe 'Identity Verification', :js, feature_category: :instance_resilie
     end
 
     it 'does not verify the user' do
-      expect_to_see_dashboard_page
+      expect_to_see_homepage
     end
   end
 
@@ -64,7 +64,7 @@ RSpec.describe 'Identity Verification', :js, feature_category: :instance_resilie
       # the page. This causes an automatic redirect to the root_path because the
       # user is already identity verified
 
-      expect_to_see_dashboard_page
+      expect_to_see_homepage
     end
   end
 
@@ -72,7 +72,7 @@ RSpec.describe 'Identity Verification', :js, feature_category: :instance_resilie
     it 'inserts credit card verification requirement before phone number' do
       expect_to_see_identity_verification_page
 
-      expect(page).to have_content('Phone Number Verification')
+      expect(page).to have_content('Send code')
 
       send_phone_number_verification_code(
         solve_arkose_challenge: true,
@@ -89,7 +89,7 @@ RSpec.describe 'Identity Verification', :js, feature_category: :instance_resilie
 
       wait_for_requests
 
-      expect_to_see_dashboard_page
+      expect_to_see_homepage
     end
   end
 end

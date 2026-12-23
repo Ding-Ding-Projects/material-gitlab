@@ -22,85 +22,85 @@ RSpec.describe Resolvers::UserNotesCountResolver do
       let_it_be(:private_notes) { create_list(:note, 3, noteable: private_issue, project: private_project) }
 
       context 'when counting notes from a public issue' do
-        subject { batch_sync { resolve_user_notes_count(issue) } }
+        subject(:count) { batch_sync { resolve_user_notes_count(issue) } }
 
         it 'returns the number of non-system notes for the issue' do
-          expect(subject).to eq(2)
+          expect(count).to eq(2)
         end
 
         context 'when not logged in' do
           let(:user) { nil }
 
           it 'returns the number of non-system notes for the issue' do
-            expect(subject).to eq(2)
+            expect(count).to eq(2)
           end
         end
       end
 
       context 'when a user has permission to view notes' do
-        before do
+        before_all do
           private_project.add_developer(user)
         end
 
-        subject { batch_sync { resolve_user_notes_count(private_issue) } }
+        subject(:count) { batch_sync { resolve_user_notes_count(private_issue) } }
 
         it 'returns the number of notes for the issue' do
-          expect(subject).to eq(3)
+          expect(count).to eq(3)
         end
       end
 
       context 'when a user does not have permission to view notes' do
-        subject { batch_sync { resolve_user_notes_count(private_issue) } }
+        subject(:count) { batch_sync { resolve_user_notes_count(private_issue) } }
 
         it 'generates an error' do
           expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ResourceNotAvailable) do
-            subject
+            count
           end
         end
       end
     end
 
     context 'when counting notes from a merge request' do
-      let_it_be(:merge_request) { create(:merge_request, source_project: project) }
-      let_it_be(:private_merge_request) { create(:merge_request, source_project: private_project) }
+      let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
+      let_it_be(:private_merge_request) { create(:merge_request, :skip_diff_creation, source_project: private_project) }
       let_it_be(:public_notes) { create_list(:note, 2, noteable: merge_request, project: project) }
       let_it_be(:system_note) { create(:note, system: true, noteable: merge_request, project: project) }
       let_it_be(:private_notes) { create_list(:note, 3, noteable: private_merge_request, project: private_project) }
 
       context 'when counting notes from a public merge request' do
-        subject { batch_sync { resolve_user_notes_count(merge_request) } }
+        subject(:count) { batch_sync { resolve_user_notes_count(merge_request) } }
 
         it 'returns the number of non-system notes for the merge request' do
-          expect(subject).to eq(2)
+          expect(count).to eq(2)
         end
 
         context 'when not logged in' do
           let(:user) { nil }
 
           it 'returns the number of non-system notes for the merge request' do
-            expect(subject).to eq(2)
+            expect(count).to eq(2)
           end
         end
       end
 
       context 'when a user has permission to view notes' do
-        before do
+        before_all do
           private_project.add_developer(user)
         end
 
-        subject { batch_sync { resolve_user_notes_count(private_merge_request) } }
+        subject(:count) { batch_sync { resolve_user_notes_count(private_merge_request) } }
 
         it 'returns the number of notes for the merge request' do
-          expect(subject).to eq(3)
+          expect(count).to eq(3)
         end
       end
 
       context 'when a user does not have permission to view notes' do
-        subject { batch_sync { resolve_user_notes_count(private_merge_request) } }
+        subject(:count) { batch_sync { resolve_user_notes_count(private_merge_request) } }
 
         it 'generates an error' do
           expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ResourceNotAvailable) do
-            subject
+            count
           end
         end
       end

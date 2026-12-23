@@ -6,7 +6,7 @@ RSpec.describe Gitlab::Middleware::CompressedJson, feature_category: :shared do
   let_it_be(:decompressed_input) { '{"foo": "bar"}' }
   let_it_be(:input) { ActiveSupport::Gzip.compress(decompressed_input) }
 
-  let(:app) { double(:app) }
+  let(:app) { instance_double(Proc) }
   let(:middleware) { described_class.new(app) }
   let(:content_type) { 'application/json' }
   let(:relative_url_root) { '/gitlab' }

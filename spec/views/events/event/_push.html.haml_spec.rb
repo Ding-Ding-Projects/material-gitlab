@@ -22,16 +22,18 @@ RSpec.describe 'events/event/_push.html.haml', feature_category: :source_code_ma
       expect(rendered).to have_link(event.ref_name, href: link)
     end
 
-    context 'that has been deleted' do
-      it 'does not link to the branch',
-        quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/17063' do
+    context 'when it has been deleted' do
+      it 'does not link to the branch', :aggregate_failures do
+        allow(event.project.repository).to receive(:branch_exists?).with(event.ref_name).and_return(false)
+
         render partial: 'events/event/push', locals: { event: event_presenter }
 
-        expect(rendered).not_to have_link(event.ref_name)
+        expect(rendered).to have_no_link(event.ref_name)
+        expect(rendered).to have_text(event.ref_name)
       end
     end
 
-    context 'ref_count is more than 1' do
+    context 'when ref_count is more than 1' do
       let(:payload) do
         build_stubbed(
           :push_event_payload,
@@ -65,15 +67,18 @@ RSpec.describe 'events/event/_push.html.haml', feature_category: :source_code_ma
       expect(rendered).to have_link(event.ref_name, href: link)
     end
 
-    context 'that has been deleted' do
-      it 'does not link to the tag' do
+    context 'when it has been deleted' do
+      it 'does not link to the tag', :aggregate_failures do
+        allow(event.project.repository).to receive(:tag_exists?).with(event.ref_name).and_return(false)
+
         render partial: 'events/event/push', locals: { event: event_presenter }
 
-        expect(rendered).not_to have_link(event.ref_name)
+        expect(rendered).to have_no_link(event.ref_name)
+        expect(rendered).to have_text(event.ref_name)
       end
     end
 
-    context 'ref_count is more than 1' do
+    context 'when ref_count is more than 1' do
       let(:payload) do
         build_stubbed(
           :push_event_payload,

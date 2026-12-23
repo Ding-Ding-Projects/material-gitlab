@@ -92,6 +92,25 @@ RSpec.describe Geo::ContainerRepositorySyncService, :geo, feature_category: :geo
       described_class.new(registry.container_repository).execute
     end
 
+    it 'fails the registry record with the aggregated per-tag failures' do
+      sync = instance_double(Geo::ContainerRepositorySync)
+      failures = [{ tag: 'v1.0', error_class: 'StandardError' }]
+      error = ::Geo::Errors::ContainerRepositorySyncError.new(failures, 3)
+
+      allow(Geo::ContainerRepositorySync).to receive(:new).and_return(sync)
+      allow(sync).to receive(:execute).and_raise(error)
+
+      expect(::Geo::ContainerRepositorySyncWorker).not_to receive(:perform_async)
+
+      described_class.new(registry.container_repository).execute
+
+      expect(registry.reload).to have_attributes(
+        failed?: true,
+        retry_count: 1,
+        last_sync_failure: 'Container repository sync failed: 1 of 3 tags failed to sync: v1.0'
+      )
+    end
+
     it 'finishes registry record if there was no exception' do
       expect_any_instance_of(Geo::ContainerRepositorySync)
         .to receive(:execute)
@@ -110,6 +129,31 @@ RSpec.describe Geo::ContainerRepositorySyncService, :geo, feature_category: :geo
       registry = Geo::ContainerRepositoryRegistry.find_by(container_repository_id: container_repository.id)
 
       expect(registry.synced?).to be_truthy
+    end
+
+    context 'when a failing sync is retried' do
+      let(:sync) { instance_double(Geo::ContainerRepositorySync) }
+
+      before do
+        allow(Geo::ContainerRepositorySync).to receive(:new).and_return(sync)
+        allow(sync).to receive(:execute).and_raise('Sync Error')
+      end
+
+      it 'widens the retry backoff across attempts instead of pinning it' do
+        # Two failures leave retry_count at 2 and retry_at in the delay(2) window, not
+        # retry_count 1 in delay(1). Asserting the count also shows execute no longer
+        # routes through pending, which resets it. Assert the window, never the delay.
+        freeze_time do
+          described_class.new(container_repository).execute
+          described_class.new(container_repository).execute
+
+          registry.reload
+          seconds_until_retry = (registry.retry_at - Time.current).round
+
+          expect(registry.retry_count).to eq(2)
+          expect(seconds_until_retry).to be_between(31, 118)
+        end
+      end
     end
   end
 
@@ -130,6 +174,48 @@ RSpec.describe Geo::ContainerRepositorySyncService, :geo, feature_category: :geo
           registry.pending!
 
           subject.send(:mark_sync_as_successful)
+        end
+      end
+    end
+
+    describe '#fail_registry_sync!' do
+      context 'when UpdatedEvent was processed during a failing sync' do
+        it 'leaves the registry pending and reschedules the sync' do
+          sync = instance_double(Geo::ContainerRepositorySync)
+
+          allow(Geo::ContainerRepositorySync).to receive(:new).and_return(sync)
+          allow(sync).to receive(:execute) do
+            Geo::ContainerRepositoryRegistry.find(registry.id).pending!
+
+            raise 'Sync Error'
+          end
+
+          expect(::Geo::ContainerRepositorySyncWorker)
+            .to receive(:perform_async)
+            .with(container_repository.id)
+            .once
+
+          subject.execute
+
+          expect(registry.reload.pending?).to be_truthy
+        end
+      end
+
+      context 'when the registry fails to start' do
+        it 'fails the registry with a retry time and does not reschedule', :aggregate_failures do
+          allow(subject).to receive(:registry).and_return(registry)
+          allow(registry).to receive(:start!).and_raise(StandardError, 'Start Error')
+
+          expect(::Geo::ContainerRepositorySyncWorker).not_to receive(:perform_async)
+
+          subject.sync_repository
+
+          expect(registry.reload).to have_attributes(
+            failed?: true,
+            retry_count: 1,
+            retry_at: be_present,
+            last_sync_failure: 'Container repository sync failed: Start Error'
+          )
         end
       end
     end

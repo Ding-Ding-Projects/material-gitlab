@@ -1,5 +1,4 @@
 import Ajv from 'ajv';
-import AjvFormats from 'ajv-formats';
 import CiSchema from '~/editor/schema/ci.json';
 
 // JSON POSITIVE TESTS (LEGACY)
@@ -15,6 +14,7 @@ import VariablesJson from './json_tests/positive_tests/variables.json';
 
 // JSON NEGATIVE TESTS (LEGACY)
 import DefaultNoAdditionalPropertiesJson from './json_tests/negative_tests/default_no_additional_properties.json';
+import EnvironmentUrlInvalidVariableJson from './json_tests/negative_tests/environment_url_invalid_variable.json';
 import InheritDefaultNoAdditionalPropertiesJson from './json_tests/negative_tests/inherit_default_no_additional_properties.json';
 import JobVariablesMustNotContainObjectsJson from './json_tests/negative_tests/job_variables_must_not_contain_objects.json';
 import ReleaseAssetsLinksJson from './json_tests/negative_tests/release_assets_links.json';
@@ -22,10 +22,12 @@ import RetryUnknownWhenJson from './json_tests/negative_tests/retry_unknown_when
 
 // YAML POSITIVE TEST
 import ArtifactsYaml from './yaml_tests/positive_tests/artifacts.yml';
+import DastConfigurationYaml from './yaml_tests/positive_tests/dast_configuration.yml';
 import ImageYaml from './yaml_tests/positive_tests/image.yml';
 import CacheYaml from './yaml_tests/positive_tests/cache.yml';
 import CacheFilesCommitsYaml from './yaml_tests/positive_tests/cache_files_commits.yml';
 import MultipleCachesYaml from './yaml_tests/positive_tests/cache_multiple.yml';
+import CacheReferenceYaml from './yaml_tests/positive_tests/cache_reference.yml';
 import FilterYaml from './yaml_tests/positive_tests/filter.yml';
 import IncludeYaml from './yaml_tests/positive_tests/include.yml';
 import RulesYaml from './yaml_tests/positive_tests/rules.yml';
@@ -37,10 +39,12 @@ import VariablesYaml from './yaml_tests/positive_tests/variables.yml';
 import JobWhenYaml from './yaml_tests/positive_tests/job_when.yml';
 import IdTokensYaml from './yaml_tests/positive_tests/id_tokens.yml';
 import HooksYaml from './yaml_tests/positive_tests/hooks.yml';
+import JobDescriptionYaml from './yaml_tests/positive_tests/job_description.yml';
 import JobInputsYaml from './yaml_tests/positive_tests/job_inputs.yml';
 import SecretsYaml from './yaml_tests/positive_tests/secrets.yml';
 import ServicesYaml from './yaml_tests/positive_tests/services.yml';
 import NeedsParallelMatrixYaml from './yaml_tests/positive_tests/needs_parallel_matrix.yml';
+import NeedsPipelineOptionalYaml from './yaml_tests/positive_tests/needs_pipeline_optional.yml';
 import ScriptYaml from './yaml_tests/positive_tests/script.yml';
 import WorkflowAutoCancelOnJobFailureYaml from './yaml_tests/positive_tests/workflow/auto_cancel/on_job_failure.yml';
 import WorkflowAutoCancelOnNewCommitYaml from './yaml_tests/positive_tests/workflow/auto_cancel/on_new_commit.yml';
@@ -50,13 +54,16 @@ import StagesYaml from './yaml_tests/positive_tests/stages.yml';
 import RetryYaml from './yaml_tests/positive_tests/retry.yml';
 import ParallelYaml from './yaml_tests/positive_tests/parallel.yml';
 import TriggerYaml from './yaml_tests/positive_tests/trigger.yml';
+import TagsYaml from './yaml_tests/positive_tests/tags.yml';
 
 // YAML NEGATIVE TEST
 import ArtifactsNegativeYaml from './yaml_tests/negative_tests/artifacts.yml';
+import DastConfigurationNegativeYaml from './yaml_tests/negative_tests/dast_configuration.yml';
 import ImageNegativeYaml from './yaml_tests/negative_tests/image.yml';
 import CacheKeyNeative from './yaml_tests/negative_tests/cache.yml';
 import MultipleCachesYamlNegative from './yaml_tests/negative_tests/cache_multiple.yml';
 import IncludeNegativeYaml from './yaml_tests/negative_tests/include.yml';
+import IncludeCacheNegativeYaml from './yaml_tests/negative_tests/include_cache.yml';
 import JobWhenNegativeYaml from './yaml_tests/negative_tests/job_when.yml';
 import ProjectPathIncludeEmptyYaml from './yaml_tests/negative_tests/project_path/include/empty.yml';
 import ProjectPathIncludeInvalidVariableYaml from './yaml_tests/negative_tests/project_path/include/invalid_variable.yml';
@@ -67,12 +74,22 @@ import RulesNegativeYaml from './yaml_tests/negative_tests/rules.yml';
 import RulesNeedsNegativeYaml from './yaml_tests/negative_tests/rules_needs.yml';
 import RunNegativeYaml from './yaml_tests/negative_tests/run.yml';
 import SpecInputsNegativeYaml from './yaml_tests/negative_tests/spec_inputs.yml';
+import SpecComponentInvalidValueYaml from './yaml_tests/negative_tests/spec/component_invalid_value.yml';
+import SpecDescriptionTooLongYaml from './yaml_tests/negative_tests/spec/description_too_long.yml';
+import SpecIncludeTemplateYaml from './yaml_tests/negative_tests/spec/include_template.yml';
+import SpecIncludeWithInputsYaml from './yaml_tests/negative_tests/spec/include_with_inputs.yml';
+import SpecInputsRulesUnknownKeyYaml from './yaml_tests/negative_tests/spec/inputs_rules_unknown_key.yml';
+import SpecInputsRulesWithDefaultYaml from './yaml_tests/negative_tests/spec/inputs_rules_with_default.yml';
+import SpecInputsRulesWithOptionsYaml from './yaml_tests/negative_tests/spec/inputs_rules_with_options.yml';
+import SpecInputsRulesWithoutDefaultYaml from './yaml_tests/negative_tests/spec/inputs_rules_without_default.yml';
+import SpecUnknownKeywordYaml from './yaml_tests/negative_tests/spec/unknown_keyword.yml';
 import TriggerNegativeYaml from './yaml_tests/negative_tests/trigger.yml';
 import VariablesInvalidOptionsYaml from './yaml_tests/negative_tests/variables/invalid_options.yml';
 import VariablesInvalidSyntaxDescYaml from './yaml_tests/negative_tests/variables/invalid_syntax_desc.yml';
 import VariablesWrongSyntaxUsageExpand from './yaml_tests/negative_tests/variables/wrong_syntax_usage_expand.yml';
 import IdTokensNegativeYaml from './yaml_tests/negative_tests/id_tokens.yml';
 import HooksNegative from './yaml_tests/negative_tests/hooks.yml';
+import JobDescriptionNegativeYaml from './yaml_tests/negative_tests/job_description.yml';
 import JobInputsNegativeYaml from './yaml_tests/negative_tests/job_inputs.yml';
 import SecretsNegativeYaml from './yaml_tests/negative_tests/secrets.yml';
 import ServicesNegativeYaml from './yaml_tests/negative_tests/services.yml';
@@ -87,15 +104,18 @@ import WorkflowRulesAutoCancelOnNewCommitNegativeYaml from './yaml_tests/negativ
 import StagesNegativeYaml from './yaml_tests/negative_tests/stages.yml';
 import RetryNegativeYaml from './yaml_tests/negative_tests/retry.yml';
 import ParallelNegativeYaml from './yaml_tests/negative_tests/parallel.yml';
+import TagsNegativeYaml from './yaml_tests/negative_tests/tags.yml';
 
 const ajv = new Ajv({
   strictTypes: false,
   strictTuples: false,
   allowMatchingProperties: true,
+  // Declares the formats ci.json uses, without checking their values. Strict mode
+  // still throws on a misspelled or new format name.
+  formats: { uri: true, 'uri-reference': true, 'date-time': true, regex: true },
 });
 ajv.addKeyword('markdownDescription');
 
-AjvFormats(ajv);
 const ajvSchema = ajv.compile(CiSchema);
 
 describe('positive tests', () => {
@@ -118,13 +138,17 @@ describe('positive tests', () => {
       CacheYaml,
       CacheFilesCommitsYaml,
       MultipleCachesYaml,
+      CacheReferenceYaml,
+      DastConfigurationYaml,
       FilterYaml,
       HooksYaml,
       IdTokensYaml,
       IncludeYaml,
+      JobDescriptionYaml,
       JobInputsYaml,
       JobWhenYaml,
       NeedsParallelMatrixYaml,
+      NeedsPipelineOptionalYaml,
       ParallelYaml,
       ProjectPathYaml,
       RetryYaml,
@@ -136,6 +160,7 @@ describe('positive tests', () => {
       ServicesYaml,
       SpecInputsYaml,
       StagesYaml,
+      TagsYaml,
       TriggerYaml,
       VariablesYaml,
       WorkflowRulesAutoCancelOnJobFailureYaml,
@@ -178,6 +203,7 @@ describe('negative tests', () => {
     Object.entries({
       // JSON
       DefaultNoAdditionalPropertiesJson,
+      EnvironmentUrlInvalidVariableJson,
       InheritDefaultNoAdditionalPropertiesJson,
       JobVariablesMustNotContainObjectsJson,
       ReleaseAssetsLinksJson,
@@ -186,10 +212,13 @@ describe('negative tests', () => {
       // YAML
       ArtifactsNegativeYaml,
       CacheKeyNeative,
+      DastConfigurationNegativeYaml,
       HooksNegative,
       IdTokensNegativeYaml,
       ImageNegativeYaml,
+      IncludeCacheNegativeYaml,
       IncludeNegativeYaml,
+      JobDescriptionNegativeYaml,
       JobInputsNegativeYaml,
       JobWhenNegativeYaml,
       MultipleCachesYamlNegative,
@@ -209,8 +238,18 @@ describe('negative tests', () => {
       ScriptNegativeYaml,
       SecretsNegativeYaml,
       ServicesNegativeYaml,
+      SpecComponentInvalidValueYaml,
+      SpecDescriptionTooLongYaml,
+      SpecIncludeTemplateYaml,
+      SpecIncludeWithInputsYaml,
       SpecInputsNegativeYaml,
+      SpecInputsRulesUnknownKeyYaml,
+      SpecInputsRulesWithDefaultYaml,
+      SpecInputsRulesWithOptionsYaml,
+      SpecInputsRulesWithoutDefaultYaml,
+      SpecUnknownKeywordYaml,
       StagesNegativeYaml,
+      TagsNegativeYaml,
       TriggerNegativeYaml,
       VariablesInvalidOptionsYaml,
       VariablesInvalidSyntaxDescYaml,

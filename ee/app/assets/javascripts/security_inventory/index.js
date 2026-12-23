@@ -1,5 +1,5 @@
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import apolloProvider from './graphql/provider';
 import App from './components/app.vue';
 
@@ -12,11 +12,20 @@ export default () => {
   const {
     groupFullPath,
     groupId,
+    rootGroupName,
     canManageAttributes,
     canReadAttributes,
     canApplyProfiles,
+    canReadScanProfiles,
+    showNewLabels,
+    canAdminRootGroup,
+    duoSettingsPath,
+    groupOwnersPath,
     groupManageAttributesPath,
     newProjectPath,
+    showBlsaSpotlight,
+    blsaModelSelectionPath,
+    rootGroupId,
   } = el.dataset;
 
   return initVueApp({
@@ -25,11 +34,20 @@ export default () => {
     provide: {
       groupFullPath,
       groupId,
+      rootGroupName,
       canManageAttributes: parseBoolean(canManageAttributes),
       canReadAttributes: parseBoolean(canReadAttributes),
       canApplyProfiles: parseBoolean(canApplyProfiles),
+      canReadScanProfiles: parseBoolean(canReadScanProfiles),
+      showNewLabels: parseBoolean(showNewLabels),
+      canAdminRootGroup: parseBoolean(canAdminRootGroup),
+      duoSettingsPath,
+      groupOwnersPath,
       groupManageAttributesPath,
       newProjectPath,
+      showBlsaSpotlight: parseBoolean(showBlsaSpotlight),
+      blsaModelSelectionPath,
+      rootGroupId,
     },
     component: App,
   });

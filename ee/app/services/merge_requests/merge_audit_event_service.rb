@@ -17,13 +17,52 @@ module MergeRequests
         scope: merge_request.project,
         target: merge_request,
         message: 'Merge request merged',
-        additional_details: audit_details
+        additional_details: audit_details,
+        organization: merge_request.project.organization
       }
 
       ::Gitlab::Audit::Auditor.audit(audit_context)
+      audit_merge_source
     end
 
     private
+
+    def audit_merge_source
+      merge_source = merge_request.merge_source
+      return unless merge_source
+
+      ::Gitlab::Audit::Auditor.audit({
+        author: merged_by,
+        scope: merge_request.project,
+        target: merge_request,
+        organization: merge_request.project.organization
+      }.merge(merge_source_details(merge_source)))
+    # A raise would retry the worker and audit merge_request_merged a second time
+    rescue StandardError => e
+      Gitlab::ErrorTracking.track_exception(e, merge_request_id: merge_request.id)
+    end
+
+    def merge_source_details(merge_source)
+      if merge_source.source_commit
+        {
+          name: 'merge_request_merged_by_push',
+          message: "Merge request merged by a push of commit #{Commit.truncate_sha(merge_source.source_commit)}",
+          additional_details: { source_commit_sha: merge_source.source_commit }
+        }
+      else
+        source_merge_request = merge_source.source_merge_request
+
+        {
+          name: 'merge_request_merged_through_merge_request',
+          message: "Merge request merged through merge request #{source_merge_request.to_reference(full: true)}",
+          additional_details: {
+            source_merge_request_id: source_merge_request.id,
+            source_merge_request_iid: source_merge_request.iid,
+            source_project_id: source_merge_request.project_id
+          }
+        }
+      end
+    end
 
     def audit_details
       {
@@ -54,9 +93,9 @@ module MergeRequests
     end
 
     def committers
-      @committers ||= merge_request
-        .committers(with_merge_commits: true, lazy: true, include_author_when_signed: true)
-        .map(&:username)
+      # Use the approval filter's identity set so instance-signed web commits
+      # report their Git author, which persisted diff commits cannot detect by signature.
+      @committers ||= merge_request.committers_to_filter_from_approvers.map(&:username)
     end
 
     def author

@@ -5,7 +5,8 @@ module Analytics
     class ConsistencyWorker
       include ApplicationWorker
       include LoopWithRuntimeLimit
-      include CronjobQueue # rubocop:disable Scalability/CronWorkerContext -- worker does not perform work scoped to a context
+      include Analytics::CycleAnalytics::RuntimeBudget
+      include CronjobQueue
 
       idempotent!
 
@@ -18,15 +19,20 @@ module Analytics
         current_time = Time.current
         over_time = false
 
-        loop_with_runtime_limit(MAX_RUNTIME) do |runtime_limiter|
-          batch = Analytics::CycleAnalytics::Aggregation.load_batch(current_time, :last_consistency_check_updated_at)
+        loop_with_runtime_limit(max_runtime) do |runtime_limiter|
+          batch = Analytics::CycleAnalytics::Aggregation
+            .load_batch(current_time, :last_consistency_check_updated_at)
+            .with_namespace_organization
           break if batch.empty?
 
           batch.each do |aggregation|
-            response = run_consistency_check_services(aggregation.namespace, runtime_limiter, cursor_data(aggregation))
-            save_cursor_attrs!(aggregation, response, current_time)
+            with_context(organization: aggregation.namespace.organization) do
+              run_consistency_check_services(aggregation.namespace, aggregation_runtime_limiter(runtime_limiter),
+                cursor_data(aggregation))
+                .tap { |service_response| save_cursor_attrs!(aggregation, service_response, current_time) }
+            end
 
-            if limit_reached?(response) || runtime_limiter.over_time?
+            if runtime_limiter.over_time?
               over_time = true
               break
             end

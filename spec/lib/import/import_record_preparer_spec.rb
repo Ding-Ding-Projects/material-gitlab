@@ -53,7 +53,7 @@ RSpec.describe Import::ImportRecordPreparer, feature_category: :importers do
           recover_invalid_record
 
           # Ensure the context is correct
-          expect(record.errors[:base]).to include(DiffNote::DIFF_FILE_NOT_FOUND_MESSAGE)
+          expect(record.errors[:base]).to include("#{DiffNote::DIFF_FILE_NOT_FOUND_MESSAGE} (MR: #{merge_request.iid})")
           expect(record.errors[:base]).not_to include(/Failed to find diff line for.*/)
 
           expect(returned_record).to be_a(DiscussionNote)
@@ -61,7 +61,7 @@ RSpec.describe Import::ImportRecordPreparer, feature_category: :importers do
           expect(returned_record.discussion_id).to eq(discussion_id)
           expect(returned_record.author_id).to eq(author.id)
           expect(returned_record.project_id).to eq(project.id)
-          expect(returned_record.resolved_at).to be(resolved_at)
+          expect(returned_record.resolved_at).to be_like_time(resolved_at)
 
           expect(returned_record.importing).to be(true)
 
@@ -130,7 +130,7 @@ RSpec.describe Import::ImportRecordPreparer, feature_category: :importers do
 
           # Ensure the context is correct
           expect(record.errors[:base]).to include(/Failed to find diff line for.*/)
-          expect(record.errors[:base]).not_to include(DiffNote::DIFF_FILE_NOT_FOUND_MESSAGE)
+          expect(record.errors[:base]).not_to include(a_string_starting_with(DiffNote::DIFF_FILE_NOT_FOUND_MESSAGE))
 
           expect(returned_record).not_to eq(record)
           expect(returned_record).to be_a(DiscussionNote)

@@ -4,7 +4,11 @@ import { mapActions, mapState, mapGetters } from 'vuex';
 import { GlEmptyState, GlLoadingIcon } from '@gitlab/ui';
 import glLicensedFeaturesMixin from '~/vue_shared/mixins/gl_licensed_features_mixin';
 import { refreshCurrentPage } from '~/lib/utils/url_utility';
-import { VSA_METRICS_GROUPS, FLOW_METRICS_QUERY_TYPE } from '~/analytics/shared/constants';
+import {
+  VSA_METRICS_GROUPS,
+  FLOW_METRICS_QUERY_TYPE,
+  DATE_RANGE_MIN_DATE,
+} from '~/analytics/shared/constants';
 import {
   generateValueStreamsDashboardLink,
   overviewMetricsRequestParams,
@@ -203,6 +207,7 @@ export default {
     },
   },
   VSA_METRICS_GROUPS,
+  minDate: DATE_RANGE_MIN_DATE,
   aggregationPopoverOptions: {
     triggers: 'hover',
     placement: 'left',
@@ -239,6 +244,7 @@ export default {
         :end-date="createdBefore"
         :has-project-filter="enableProjectsFilter"
         :predefined-date-range="predefinedDateRange"
+        :min-date="$options.minDate"
         @select-project="onProjectsSelect"
         @set-date-range="onSetDateRange"
         @set-predefined-date-range="setPredefinedDateRange"

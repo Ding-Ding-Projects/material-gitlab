@@ -4,7 +4,7 @@ import BlameHeader from '~/blob/components/blame_header.vue';
 import DefaultActions from '~/blob/components/blob_header_default_actions.vue';
 import BlobFilepath from '~/blob/components/blob_header_filepath.vue';
 import ViewerSwitcher from '~/blob/components/blob_header_viewer_switcher.vue';
-import { SIMPLE_BLOB_VIEWER } from '~/blob/components/constants';
+import { RICH_BLOB_VIEWER, SIMPLE_BLOB_VIEWER } from '~/blob/components/constants';
 import TableContents from '~/blob/components/table_contents.vue';
 import waitForPromises from 'helpers/wait_for_promises';
 import WebIdeLink from 'ee_else_ce/vue_shared/components/web_ide_link.vue';
@@ -93,10 +93,14 @@ describe('Blob Header Default Actions', () => {
         expect(findDefaultActions().props('hasRenderError')).toBe(true);
       });
 
-      it('passes the correct isBinary value to default actions when viewing a binary file', () => {
-        createComponent({ propsData: { isBinary: true } });
+      describe('when viewing a binary file', () => {
+        beforeEach(() => {
+          createComponent({ propsData: { isBinary: true } });
+        });
 
-        expect(findDefaultActions().props('isBinary')).toBe(true);
+        it('passes the correct isBinary value to default actions', () => {
+          expect(findDefaultActions().props('isBinary')).toBe(true);
+        });
       });
     });
 
@@ -158,10 +162,14 @@ describe('Blob Header Default Actions', () => {
         expect(findBlameHeader().exists()).toBe(false);
       });
 
-      it('renders BlameHeader when showBlameInfo is true', () => {
-        createComponent({ propsData: { showBlameInfo: true } });
+      describe('when showBlameInfo is true', () => {
+        beforeEach(() => {
+          createComponent({ propsData: { showBlameInfo: true } });
+        });
 
-        expect(findBlameHeader().exists()).toBe(true);
+        it('renders BlameHeader', () => {
+          expect(findBlameHeader().exists()).toBe(true);
+        });
       });
     });
   });
@@ -191,12 +199,79 @@ describe('Blob Header Default Actions', () => {
       expect(findViewSwitcher().exists()).toBe(false);
     });
 
-    it('watches the changes in viewer data and emits event when the change is registered', async () => {
-      factory();
+    describe('when the rich viewer button is clicked', () => {
+      beforeEach(async () => {
+        factory();
+        await findRichTextEditorBtn().trigger('click');
+      });
 
-      await findRichTextEditorBtn().trigger('click');
+      it('watches the changes in viewer data and emits event', () => {
+        expect(wrapper.emitted('viewer-changed')).toBeDefined();
+      });
+    });
 
-      expect(wrapper.emitted('viewer-changed')).toBeDefined();
+    describe('when the viewer changes without using the switcher', () => {
+      beforeEach(async () => {
+        factory();
+        await wrapper.setProps({ activeViewerType: RICH_BLOB_VIEWER });
+      });
+
+      it('selects the new viewer', () => {
+        expect(findRichTextEditorBtn().props('selected')).toBe(true);
+        expect(findSimpleTextEditorBtn().props('selected')).toBe(false);
+      });
+
+      it('passes the new viewer to default actions', () => {
+        expect(findDefaultActions().props('activeViewer')).toBe(RICH_BLOB_VIEWER);
+      });
+    });
+
+    describe('when the viewer changes while blame is turned on', () => {
+      const findBlameBtn = () => wrapper.findComponentByTestId('blame-button');
+
+      beforeEach(async () => {
+        await createComponent({
+          propsData: { activeViewerType: SIMPLE_BLOB_VIEWER, showBlameToggle: true },
+          options: { stubs: { WebIdeLink, BlameHeader: true, UserCalloutDismisser: true } },
+          mountFn: mountExtended,
+        });
+        await wrapper.setProps({ showBlameInfo: true });
+        await wrapper.setProps({ activeViewerType: RICH_BLOB_VIEWER });
+      });
+
+      it('keeps blame selected', () => {
+        expect(findBlameBtn().props('selected')).toBe(true);
+      });
+
+      it('does not emit viewer-changed', () => {
+        expect(wrapper.emitted('viewer-changed')).toBeUndefined();
+      });
+    });
+
+    describe('when blame is turned on without using the switcher', () => {
+      const findBlameBtn = () => wrapper.findComponentByTestId('blame-button');
+
+      beforeEach(async () => {
+        await createComponent({
+          propsData: {
+            activeViewerType: SIMPLE_BLOB_VIEWER,
+            showBlameToggle: true,
+            showBlameInfo: false,
+          },
+          options: { stubs: { WebIdeLink, BlameHeader: true, UserCalloutDismisser: true } },
+          mountFn: mountExtended,
+        });
+        await wrapper.setProps({ showBlameInfo: true });
+      });
+
+      it('selects the blame toggle', () => {
+        expect(findBlameBtn().props('selected')).toBe(true);
+        expect(findSimpleTextEditorBtn().props('selected')).toBe(false);
+      });
+
+      it('does not emit viewer-changed', () => {
+        expect(wrapper.emitted('viewer-changed')).toBeUndefined();
+      });
     });
   });
 });

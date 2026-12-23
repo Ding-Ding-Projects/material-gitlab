@@ -33,13 +33,16 @@ function createComponent(options = {}) {
 }
 
 describe('Comment templates index page component', () => {
-  it('does not render any list items when response is empty', async () => {
-    const mockApollo = createMockApolloProvider(noSavedRepliesResponse);
-    wrapper = createComponent({ mockApollo });
+  describe('when response is empty', () => {
+    beforeEach(async () => {
+      const mockApollo = createMockApolloProvider(noSavedRepliesResponse);
+      wrapper = createComponent({ mockApollo });
+      await waitForPromises();
+    });
 
-    await waitForPromises();
-
-    expect(wrapper.findAllComponents(ListItem)).toHaveLength(0);
+    it('does not render any list items', () => {
+      expect(wrapper.findAllComponents(ListItem)).toHaveLength(0);
+    });
   });
 
   it('renders list of comment templates', async () => {

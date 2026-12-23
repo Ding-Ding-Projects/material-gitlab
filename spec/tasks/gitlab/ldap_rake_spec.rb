@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'gitlab:ldap:rename_provider rake task', :silence_stdout do
+RSpec.describe 'gitlab:ldap:rename_provider rake task', :silence_stdout, feature_category: :system_access do
   it 'completes without error' do
     Rake.application.rake_require 'tasks/gitlab/ldap'
     stub_warn_user_is_not_gitlab
@@ -14,7 +14,7 @@ RSpec.describe 'gitlab:ldap:rename_provider rake task', :silence_stdout do
   end
 end
 
-RSpec.describe 'gitlab:ldap:secret rake tasks' do
+RSpec.describe 'gitlab:ldap:secret rake tasks', feature_category: :system_access do
   let(:ldap_secret_file) { 'tmp/tests/ldapenc/ldap_secret.yaml.enc' }
 
   before do
@@ -118,8 +118,7 @@ RSpec.describe 'gitlab:ldap:secret rake tasks' do
 
   describe 'write' do
     before do
-      allow($stdin).to receive(:tty?).and_return(false)
-      allow($stdin).to receive(:read).and_return('testvalue')
+      allow($stdin).to receive_messages(tty?: false, read: 'testvalue')
     end
 
     it 'creates encrypted file from stdin' do

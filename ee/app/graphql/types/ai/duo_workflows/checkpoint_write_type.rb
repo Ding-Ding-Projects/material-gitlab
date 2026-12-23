@@ -8,7 +8,7 @@ module Types
         graphql_name 'DuoWorkflowCheckpointWrite'
         description 'A pending write associated with a Duo Workflow checkpoint.'
 
-        authorize_granular_token skip_reason: :parent_authorizes
+        authorize_granular_token parent_authorizes: :read_duo_workflow
 
         def self.authorization_scopes
           [:api, :read_api, :ai_features, :ai_workflows]

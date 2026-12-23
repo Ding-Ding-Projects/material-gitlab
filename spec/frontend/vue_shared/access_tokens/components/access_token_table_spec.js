@@ -1,4 +1,4 @@
-import { GlBadge, GlDisclosureDropdown, GlIcon, GlModal, GlTable } from '@gitlab/ui';
+import { GlBadge, GlDisclosureDropdown, GlIcon, GlModal } from '@gitlab/ui';
 import { createTestingPinia } from '@pinia/testing';
 import Vue from 'vue';
 import { PiniaVuePlugin } from 'pinia';
@@ -22,14 +22,15 @@ describe('AccessTokenTable', () => {
     createdAt: '2020-01-01',
   };
 
-  const createComponent = (props = {}) => {
+  const createComponent = (props = {}, provide = {}) => {
     wrapper = mountExtended(AccessTokenTable, {
-      pinia,
+      global: { plugins: [pinia] },
       propsData: {
         busy: false,
         tokens: [defaultToken],
         ...props,
       },
+      provide,
       stubs: {
         GlModal: stubComponent(GlModal, { template: RENDER_ALL_SLOTS_TEMPLATE }),
       },
@@ -41,8 +42,8 @@ describe('AccessTokenTable', () => {
   const findDisclosureButton = (index) =>
     findDisclosure().findAll('button.gl-new-dropdown-item-content').at(index);
   const findModal = () => wrapper.findComponent(GlModal);
+  const findDatepicker = () => wrapper.findComponentByTestId('rotation-expiry-date-field');
   const findIcon = (component) => component.findComponent(GlIcon);
-  const findTable = () => wrapper.findComponent(GlTable);
 
   describe('table headers', () => {
     it('usage header should contain a link and an assistive message', () => {
@@ -55,6 +56,12 @@ describe('AccessTokenTable', () => {
         '/help/user/profile/personal_access_tokens.md#view-token-usage-information',
       );
       expect(assistiveElement.text()).toBe('View token usage information');
+    });
+
+    it('labels the options column header', () => {
+      createComponent();
+
+      expect(wrapper.findByTestId('header-options').text()).toBe('Actions');
     });
   });
 
@@ -255,6 +262,16 @@ describe('AccessTokenTable', () => {
 
           expect(findDisclosure().exists()).toBe(true);
         });
+
+        it('gives the dropdown toggle an accessible name with the token name', () => {
+          createComponent();
+
+          expect(findDisclosure().props()).toMatchObject({
+            toggleText: 'Actions for My name <super token>',
+            textSrOnly: true,
+          });
+          expect(findDisclosure().find('button').text()).toBe('Actions for My name <super token>');
+        });
       });
 
       describe('when token is inactive', () => {
@@ -263,15 +280,6 @@ describe('AccessTokenTable', () => {
           createComponent({ tokens });
 
           expect(findDisclosure().exists()).toBe(false);
-        });
-      });
-
-      describe('when token is granular', () => {
-        it('does not render the token', () => {
-          const tokens = [{ ...defaultToken, granular: true }];
-          createComponent({ tokens });
-
-          expect(findTable().props('items')).toHaveLength(0);
         });
       });
     });
@@ -284,6 +292,7 @@ describe('AccessTokenTable', () => {
       expect(modal.props('visible')).toBe(false);
       await findDisclosureButton(1).trigger('click');
 
+      expect(findDatepicker().exists()).toBe(false);
       expect(modal.props()).toMatchObject({
         visible: true,
         actionPrimary: {
@@ -332,18 +341,80 @@ describe('AccessTokenTable', () => {
       expect(modal.find('[data-testid="slot-modal-title"]').text()).toBe(
         "Rotate the token 'My name <super token>'?",
       );
-      expect(modal.find('[data-testid="slot-default"]').text()).toBe(
+      expect(modal.find('[data-testid="slot-default"]').text()).toContain(
         'Are you sure you want to rotate the token My name <super token>? This action cannot be undone. Any tools that rely on this access token will stop working.',
       );
+      expect(findDatepicker().exists()).toBe(true);
     });
 
-    it('confirming the primary action calls the rotateToken method in the store', async () => {
-      const tokens = [{ ...defaultToken, expiresAt: '2025-01-01' }];
-      createComponent({ tokens });
-      findDisclosureButton(0).trigger('click');
-      await findModal().vm.$emit('primary');
+    describe('expiration date', () => {
+      // Current date, `new Date()`, for these tests is 2020-07-06
+      const tokens = [{ ...defaultToken, expiresAt: '2020-01-31' }];
+      const provide = { accessTokenMinDate: '2020-07-07', accessTokenMaxDate: '2020-12-31' };
 
-      expect(store.rotateToken).toHaveBeenCalledWith(1, '2025-01-01');
+      const openRotateModal = async (props = { tokens }, provideOverrides = provide) => {
+        createComponent(props, provideOverrides);
+        await findDisclosureButton(0).trigger('click');
+      };
+
+      it('defaults to the token lifetime starting today, within the allowed dates', async () => {
+        await openRotateModal();
+
+        expect(findDatepicker().props()).toMatchObject({
+          value: new Date('2020-08-05'),
+          minDate: new Date('2020-07-07'),
+          maxDate: new Date('2020-12-31'),
+          showClearButton: false,
+        });
+      });
+
+      describe('when the token lifetime ends after the max date', () => {
+        beforeEach(async () => {
+          await openRotateModal({ tokens: [{ ...defaultToken, expiresAt: '2021-01-01' }] });
+        });
+
+        it('defaults to the max date', () => {
+          expect(findDatepicker().props('value')).toEqual(new Date('2020-12-31'));
+        });
+      });
+
+      describe('when there is no max date', () => {
+        beforeEach(async () => {
+          await openRotateModal({ tokens }, {});
+        });
+
+        it('allows clearing the date', () => {
+          expect(findDatepicker().props('showClearButton')).toBe(true);
+        });
+      });
+
+      it('confirming the primary action rotates the token with the default date', async () => {
+        await openRotateModal();
+        await findModal().vm.$emit('primary');
+
+        expect(store.rotateToken).toHaveBeenCalledWith(1, '2020-08-05');
+      });
+
+      it('confirming the primary action rotates the token with the selected date', async () => {
+        await openRotateModal();
+        await findDatepicker().vm.$emit('input', new Date('2020-09-15'));
+        await findModal().vm.$emit('primary');
+
+        expect(store.rotateToken).toHaveBeenCalledWith(1, '2020-09-15');
+      });
+
+      describe('when cleared', () => {
+        beforeEach(async () => {
+          await openRotateModal({ tokens }, {});
+          await findDatepicker().vm.$emit('clear');
+        });
+
+        it('confirming the primary action rotates the token without a date', async () => {
+          await findModal().vm.$emit('primary');
+
+          expect(store.rotateToken).toHaveBeenCalledWith(1, null);
+        });
+      });
     });
   });
 });

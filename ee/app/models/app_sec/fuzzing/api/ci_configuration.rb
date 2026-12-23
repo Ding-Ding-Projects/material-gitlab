@@ -45,6 +45,8 @@ module AppSec
           else
             []
           end
+        rescue Gitlab::Config::Loader::FormatError
+          []
         end
       end
     end

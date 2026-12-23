@@ -3,6 +3,8 @@
 module Security
   module ProjectTrackedContexts
     class CreateService
+      include LoggableCreation
+
       def initialize(project:, context_name:, context_type:, is_default: false)
         @project = project
         @context_name = context_name
@@ -12,6 +14,7 @@ module Security
 
       def execute
         return ref_not_found_error unless ref_exists_in_repository?
+        return being_deleted_error if being_deleted?
 
         create_tracked_context
       end
@@ -42,10 +45,28 @@ module Security
         )
 
         if tracked_context.persisted?
+          log_created(tracked_context)
+
           ServiceResponse.success(payload: { tracked_context: tracked_context })
         else
           ServiceResponse.error(message: tracked_context.errors.full_messages.join(', '))
         end
+      end
+
+      def being_deleted?
+        Security::ProjectTrackedContext
+          .for_project(project)
+          .for_context_name(context_name)
+          .for_context_type(context_type.to_sym)
+          .deleting
+          .exists?
+      end
+
+      def being_deleted_error
+        ServiceResponse.error(
+          message: s_('SecurityTrackedRefs|This ref was untracked recently and its data is still being deleted. ' \
+            'Try again later.')
+        )
       end
 
       def ref_not_found_error

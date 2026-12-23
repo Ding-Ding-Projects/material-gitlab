@@ -44,6 +44,24 @@ RSpec.describe 'Set an Epic Subscription', feature_category: :portfolio_manageme
       end
     end
 
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :subscribe_work_item do
+      let(:user) { current_user }
+      let(:boundary_object) { group }
+      let(:mutation) do
+        graphql_mutation(
+          :epic_set_subscription,
+          { group_path: group.full_path, iid: epic.iid.to_s, subscribed_state: true },
+          'errors'
+        )
+      end
+
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+
+      before_all do
+        group.add_guest(current_user)
+      end
+    end
+
     context 'when a user wants to unsubscribe from an epic' do
       let(:subscribed_state) { false }
 

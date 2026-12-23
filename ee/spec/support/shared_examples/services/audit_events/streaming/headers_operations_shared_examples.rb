@@ -10,7 +10,7 @@ RSpec.shared_examples 'header creation validation errors' do
 end
 
 RSpec.shared_examples 'does not create audit event' do
-  it do
+  it 'does not create an audit event' do
     expect { response }.to not_change { AuditEventReader.count }
   end
 end
@@ -220,8 +220,7 @@ RSpec.shared_examples 'header deletion' do
 
   context 'when deletion is unsuccessful' do
     before do
-      allow(header).to receive(:destroy).and_return(false)
-      allow(header).to receive(:errors).and_return('foo')
+      allow(header).to receive_messages(destroy: false, errors: 'foo')
     end
 
     it 'does not destroy the header' do

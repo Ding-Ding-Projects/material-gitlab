@@ -23,13 +23,15 @@ describe('Local storage cache', () => {
       expect(storage.getItem).toHaveBeenCalledWith(KEY);
     });
 
-    it('saves to storage when set is called', () => {
-      const STORAGE_CONTENT = { fake: 'content ' };
-      cache.set(IMPORT_URL, STORAGE_CONTENT);
-      expect(storage.setItem).toHaveBeenCalledWith(
-        KEY,
-        JSON.stringify({ [IMPORT_URL]: STORAGE_CONTENT }),
-      );
+    describe('when set is called', () => {
+      it('saves to storage', () => {
+        const STORAGE_CONTENT = { fake: 'content ' };
+        cache.set(IMPORT_URL, STORAGE_CONTENT);
+        expect(storage.setItem).toHaveBeenCalledWith(
+          KEY,
+          JSON.stringify({ [IMPORT_URL]: STORAGE_CONTENT }),
+        );
+      });
     });
 
     it('updates status by job id', () => {

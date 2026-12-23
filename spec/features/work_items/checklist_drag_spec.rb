@@ -36,7 +36,7 @@ RSpec.describe 'Checklist drag and drop', :js, feature_category: :team_planning 
 
     page.driver.browser.action.release.perform
 
-    expect(page).not_to have_css('.js-drag-clone-wrapper')
+    expect(page).to have_no_css('.js-drag-clone-wrapper')
     expect(page).to have_css('.description ul.task-list > li.task-list-item', count: 3)
     expect(page).to have_css('.description ul.task-list', text: /Second item.*First item.*Third item/m)
   end

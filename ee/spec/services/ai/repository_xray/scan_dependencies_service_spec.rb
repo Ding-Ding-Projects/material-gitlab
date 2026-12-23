@@ -58,6 +58,23 @@ RSpec.describe Ai::RepositoryXray::ScanDependenciesService, feature_category: :c
         expect(execute.message).to eq('No dependency config files found')
         expect(execute.payload).to be_empty
       end
+
+      it 'deletes the reports the project still has and leaves other projects alone' do
+        create(:xray_report, project: project, lang: 'ruby')
+        create(:xray_report, project: project, lang: 'go')
+        other_report = create(:xray_report, lang: 'ruby')
+
+        expect(Gitlab::AppJsonLogger).to receive(:info).with(
+          Labkit::Fields::CLASS_NAME => described_class.name,
+          Labkit::Fields::GL_PROJECT_ID => project.id,
+          Labkit::Fields::GL_ORGANIZATION_ID => project.organization_id,
+          Labkit::Fields::LOG_MESSAGE => 'Deleted X-Ray reports for languages without dependencies',
+          deleted_count: 2
+        )
+
+        expect { execute }.to change { report_count }.by(-2)
+        expect(Projects::XrayReport.all).to contain_exactly(other_report)
+      end
     end
 
     context 'when the repository contains only valid dependency config files' do
@@ -65,7 +82,7 @@ RSpec.describe Ai::RepositoryXray::ScanDependenciesService, feature_category: :c
 
       it 'saves an X-Ray report for each valid config file' do
         expect { execute }.to change { report_count }.by(2)
-        expect(reports_array).to contain_exactly(*expected_reports_array)
+        expect(reports_array).to match_array(expected_reports_array)
       end
 
       it 'returns a success response' do
@@ -91,7 +108,25 @@ RSpec.describe Ai::RepositoryXray::ScanDependenciesService, feature_category: :c
           })
 
           expect { execute }.to change { report_count }.by(1)
-          expect(reports_array).to contain_exactly(*expected_reports_array)
+          expect(reports_array).to match_array(expected_reports_array)
+        end
+      end
+
+      context 'when there is an X-Ray report for a language without a dependency config file' do
+        it 'deletes that report and saves the others' do
+          create(:xray_report, project: project, lang: 'python')
+
+          expect { execute }.to change { report_count }.by(1)
+          expect(reports_array).to match_array(expected_reports_array)
+        end
+
+        it 'keeps that report, and logs no deletion, when saving the others fails' do
+          create(:xray_report, project: project, lang: 'python')
+          allow(Projects::XrayReport).to receive(:upsert_all).and_raise(ActiveRecord::StatementInvalid)
+          expect(Gitlab::AppJsonLogger).not_to receive(:info)
+
+          expect { execute }.to raise_error(ActiveRecord::StatementInvalid)
+          expect(Projects::XrayReport.where(lang: 'python')).to exist
         end
       end
 
@@ -141,6 +176,22 @@ RSpec.describe Ai::RepositoryXray::ScanDependenciesService, feature_category: :c
             error_messages: [],
             max_dependency_count: 2
           })
+        end
+
+        context 'when the merged libraries exceed the report limit' do
+          before do
+            stub_const('Projects::XrayReport::MAX_LIBS', 3)
+          end
+
+          it 'saves only the first libraries up to the limit' do
+            execute
+
+            python_report = Projects::XrayReport.for_project(project).for_lang('python').first
+
+            expect(python_report.libs.size).to eq(3)
+            expect(python_report.payload['file_paths'])
+              .to contain_exactly('requirements.txt', 'dir1/dev-requirements.txt')
+          end
         end
       end
 
@@ -194,16 +245,70 @@ RSpec.describe Ai::RepositoryXray::ScanDependenciesService, feature_category: :c
         expect { execute }.not_to change { report_count }
       end
 
+      it 'deletes the report of a language whose file lists no dependencies' do
+        create(:xray_report, project: project, lang: 'go')
+
+        expect { execute }.to change { report_count }.by(-1)
+      end
+
       it 'returns an error response' do
         expect(execute).to be_error
         expect(execute.message).to eq('Found 1 dependency config files, 1 had errors')
         expect(execute.payload).to match({
           success_messages: [],
           error_messages: [
-            'Error while parsing file `go.mod`: unexpected format or dependencies not present (GoModules)'
+            'Error while parsing file `go.mod`: dependencies not present (GoModules)'
           ],
           max_dependency_count: 0
         })
+      end
+    end
+
+    context 'when the dependency file of a language is empty' do
+      let_it_be(:project) { create(:project, :custom_repo, files: { 'go.mod' => '' }) }
+
+      it 'deletes the report of that language' do
+        create(:xray_report, project: project, lang: 'go')
+
+        expect { execute }.to change { report_count }.by(-1)
+      end
+    end
+
+    context 'when one of the dependency files of a language lists no dependencies' do
+      let_it_be(:project) do
+        create(:project, :custom_repo, files: { 'requirements.txt' => "requests==2.0\n", 'dev-requirements.txt' => '' })
+      end
+
+      it 'keeps the report of that language, built from the other files' do
+        create(:xray_report, project: project, lang: 'python', payload: { libs: [{ name: 'old-lib' }] })
+
+        expect { execute }.not_to change { report_count }
+        expect(Projects::XrayReport.for_project(project).for_lang('python').first.libs)
+          .to eq([{ 'name' => 'requests (==2.0)' }])
+      end
+    end
+
+    context 'when the dependency file of a language lists only libraries that are not read' do
+      let_it_be(:project) do
+        packages = { 'node_modules/lib1' => { version: '1.0', resolved: 'https://npm.example.com/lib1-1.0.tgz' } }
+
+        create(:project, :custom_repo, files: { 'package-lock.json' => Gitlab::Json.dump({ packages: packages }) })
+      end
+
+      it 'keeps the report of that language' do
+        create(:xray_report, project: project, lang: 'javascript')
+
+        expect { execute }.not_to change { report_count }
+      end
+    end
+
+    context 'when the dependency file of a language fails to parse' do
+      let_it_be(:project) { create(:project, :custom_repo, files: { 'package.json' => '{ "dependencies": ' }) }
+
+      it 'keeps the report of that language' do
+        create(:xray_report, project: project, lang: 'javascript')
+
+        expect { execute }.not_to change { report_count }
       end
     end
 
@@ -212,7 +317,7 @@ RSpec.describe Ai::RepositoryXray::ScanDependenciesService, feature_category: :c
 
       it 'saves an X-Ray report for each valid config file' do
         expect { execute }.to change { report_count }.by(2)
-        expect(reports_array).to contain_exactly(*expected_reports_array)
+        expect(reports_array).to match_array(expected_reports_array)
       end
 
       it 'returns an error response' do

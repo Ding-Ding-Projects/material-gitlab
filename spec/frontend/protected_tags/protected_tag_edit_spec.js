@@ -1,10 +1,10 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_BAD_REQUEST, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import { ACCESS_LEVELS, LEVEL_TYPES } from '~/protected_tags/constants';
 import ProtectedTagEdit, { i18n } from '~/protected_tags/protected_tag_edit.vue';
 import AccessDropdown from '~/projects/settings/components/access_dropdown.vue';
 import axios from '~/lib/utils/axios_utils';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
-import { HTTP_STATUS_BAD_REQUEST, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import waitForPromises from 'helpers/wait_for_promises';
 import { createAlert } from '~/alert';
 import { mockAccessLevels } from './mock_data';

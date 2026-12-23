@@ -10,7 +10,7 @@ RSpec.describe Mutations::Vulnerabilities::UnlinkMergeRequest, feature_category:
   describe '#resolve' do
     let_it_be(:project) { create(:project) }
     let_it_be(:current_user) { create(:user) }
-    let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+    let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
     let_it_be(:vulnerability) { create(:vulnerability, :with_findings, project: project) }
     let_it_be(:merge_request_link) do
       create(:vulnerabilities_merge_request_link, vulnerability: vulnerability, merge_request: merge_request)
@@ -86,7 +86,7 @@ RSpec.describe Mutations::Vulnerabilities::UnlinkMergeRequest, feature_category:
 
       context 'when user cannot read the merge request' do
         let_it_be(:private_project) { create(:project, :private) }
-        let(:private_merge_request) { create(:merge_request, source_project: private_project) }
+        let(:private_merge_request) { create(:merge_request, :skip_diff_creation, source_project: private_project) }
         let(:private_merge_request_global_id) { GitlabSchema.id_from_object(private_merge_request) }
 
         subject(:unlink_merge_request) do
@@ -106,7 +106,10 @@ RSpec.describe Mutations::Vulnerabilities::UnlinkMergeRequest, feature_category:
 
       context 'when merge request is not linked to the vulnerability' do
         let(:unlinked_merge_request) do
-          create(:merge_request, source_project: project, source_branch: 'feature', target_branch: 'main')
+          create(
+            :merge_request, :skip_diff_creation,
+            source_project: project, source_branch: 'feature', target_branch: 'main'
+          )
         end
 
         let(:unlinked_merge_request_global_id) { GitlabSchema.id_from_object(unlinked_merge_request) }

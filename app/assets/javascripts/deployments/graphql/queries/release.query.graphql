@@ -1,3 +1,4 @@
+# @feature_category: continuous_delivery
 query relatedRelease($fullPath: ID!, $tagName: String!) {
   project(fullPath: $fullPath) {
     id

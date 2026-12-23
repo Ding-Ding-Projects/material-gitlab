@@ -18,6 +18,10 @@ module Gitlab
 
       CLASS_SUFFIXES = %w[RegistryFinder RegistriesResolver].freeze
 
+      REGISTRY_COUNT_NAMES = %i[
+        registry_count synced_count failed_count verified_count verification_failed_count verification_total_count
+      ].freeze
+
       attr_reader :model_record_id
 
       delegate :model, to: :class
@@ -71,7 +75,7 @@ module Gitlab
       # @see .for_replicable_name
       # @return [String] slug that identifies this replicator
       def self.replicable_name
-        self.name.demodulize.sub('Replicator', '').underscore
+        name.demodulize.delete_suffix('Replicator').underscore
       end
 
       # Return the pluralized replicable name, e.g. "package_files". In general,
@@ -79,29 +83,47 @@ module Gitlab
       #
       # @return [String] slug that identifies this replicator, pluralized
       def self.replicable_name_plural
-        self.replicable_name.pluralize
+        replicable_name.pluralize
+      end
+
+      # Slug of the group this replicator belongs to, if replicables are grouped
+      # together in the UI (e.g. the upload partitions).
+      #
+      # @return [String, nil] group slug, or nil when the replicator is not grouped
+      def self.replicable_group
+        nil
+      end
+
+      # @return [String, nil] translated group title, or nil when the replicator is not grouped
+      def self.replicable_group_title
+        nil
+      end
+
+      # @return [String, nil] translated group description, or nil when the replicator is not grouped
+      def self.replicable_group_description
+        nil
       end
 
       # @return [String] GraphQL registries field name. E.g. "packageFileRegistries"
       def self.graphql_field_name
-        "#{self.replicable_name.camelize(:lower)}Registries"
+        "#{replicable_name.camelize(:lower)}Registries"
       end
 
       # Return the name of the base model, formatted for API usage
       # :: and capitalisation is replaced by underscores
       # @return [String] slug that identifies the base Model name, i.e. "ci_secure_file"
       def self.model_name
-        Gitlab::Geo::ModelMapper.convert_to_name(self.model)
+        Gitlab::Geo::ModelMapper.convert_to_name(model)
       end
 
       # @return [String] slug that identifies the base Model name, pluralized, i.e. "ci_secure_files"
       def self.model_name_plural
-        self.model_name.pluralize
+        model_name.pluralize
       end
 
       # @return [String] GraphQL mutation registry class used by registry_class_enum.rb. E.g. "PACKAGE_FILE_REGISTRY"
       def self.graphql_mutation_registry_class
-        self.registry_class.graphql_enum_key
+        registry_class.graphql_enum_key
       end
 
       # Return the registry related to the replicable resource
@@ -183,6 +205,39 @@ module Gitlab
           registry_class.failed.count
         end
       end
+
+      # Computes all secondary registry counts in one grouped pass instead of six.
+      # The relation stays unfiltered so BatchCounter's end bound is a plain primary-key MAX(id).
+      def self.registry_counts
+        grouped = batch_count(
+          registry_class.group(:state, :verification_state), # rubocop:disable CodeReuse/ActiveRecord -- unfiltered grouping for one pass
+          registry_class.primary_key
+        )
+        fallback = grouped == ::Gitlab::Database::BatchCounter::FALLBACK
+
+        counts = fallback ? REGISTRY_COUNT_NAMES.index_with(grouped) : sum_registry_counts(grouped)
+        return counts if verification_enabled?
+
+        counts.merge(verified_count: nil, verification_failed_count: nil, verification_total_count: nil)
+      end
+
+      def self.sum_registry_counts(grouped)
+        synced = registry_class.raw_state_values(:synced)
+        failed = registry_class.raw_state_values(:failed)
+        verification = ::Geo::VerificationState::VERIFICATION_STATE_VALUES
+
+        grouped.each_with_object(REGISTRY_COUNT_NAMES.index_with(0)) do |((state, verification_state), count), counts|
+          counts[:registry_count] += count
+          counts[:failed_count] += count if failed.include?(state)
+          next unless synced.include?(state)
+
+          counts[:synced_count] += count
+          counts[:verified_count] += count if verification_state == verification[:verification_succeeded]
+          counts[:verification_failed_count] += count if verification_state == verification[:verification_failed]
+          counts[:verification_total_count] += count unless verification_state == verification[:verification_disabled]
+        end
+      end
+      private_class_method :sum_registry_counts
 
       def self.replication_enabled?
         Feature.enabled?(replication_enabled_feature_key, type: :ops)
@@ -269,13 +324,9 @@ module Gitlab
       # @return [ActiveRecord::Base, nil]
       # @raise ActiveRecord::RecordNotFound when a model with specified model_record_id can't be found
       def model_record
-        if defined?(@model_record) && @model_record
-          return @model_record
-        end
+        return @model_record if defined?(@model_record) && @model_record
 
-        if model_record_id
-          @model_record = model.find(model_record_id)
-        end
+        @model_record = model.find(model_record_id) if model_record_id
       end
 
       # Wraps an action that accesses model_record to gracefully handle
@@ -325,9 +376,11 @@ module Gitlab
         raise ArgumentError, "Unsupported event: '#{event_name}'" unless self.class.event_supported?(event_name)
 
         consume_method = :"consume_event_#{event_name}"
-        raise NotImplementedError, "Consume method not implemented: '#{consume_method}'" unless self.methods.include?(consume_method)
+        unless methods.include?(consume_method)
+          raise NotImplementedError, "Consume method not implemented: '#{consume_method}'"
+        end
 
-        send(consume_method, **event_data) # rubocop:disable GitlabSecurity/PublicSend
+        send(consume_method, **event_data) # rubocop:disable GitlabSecurity/PublicSend -- event_supported? limits consume_method to declared events
       end
 
       # Return the name of the replicator
@@ -363,13 +416,15 @@ module Gitlab
         return unless Gitlab::Geo.primary?
 
         publish(:created, **created_params)
-        after_verifiable_update if respond_to?(:after_verifiable_update)
+        after_verifiable_update(created: true) if respond_to?(:after_verifiable_update)
       end
 
-      def geo_handle_after_destroy
+      # @param params [Hash, nil] deleted_params read before the destroy committed, for a caller
+      #        that publishes after the commit, when the record may no longer provide them
+      def geo_handle_after_destroy(params = nil)
         return unless Gitlab::Geo.primary?
 
-        publish(:deleted, **deleted_params)
+        publish(:deleted, **(params || deleted_params))
       end
 
       def geo_handle_after_update

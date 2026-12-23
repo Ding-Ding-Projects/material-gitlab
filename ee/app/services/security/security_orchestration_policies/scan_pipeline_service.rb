@@ -9,36 +9,17 @@ module Security
       EMPTY_RESULT = { pipeline_scan: {}, on_demand: {}, variables: {} }.freeze
       HISTOGRAM = :gitlab_security_policies_scan_execution_configuration_rendering_seconds
       TOP_LEVEL_VARIABLES = { GITLAB_SCAN_EXECUTION_POLICY_PIPELINE: 'true' }.freeze
+      LAST_SCAN_PIPELINE_BATCH_SIZE = 100
 
-      SCAN_VARIABLES_WITH_RESTRICTED_VARIABLES = {
-        secret_detection: {
-          'SECRET_DETECTION_HISTORIC_SCAN' => 'false',
-          'SECRET_DETECTION_EXCLUDED_PATHS' => ''
-        },
-        dependency_scanning: {
-          'DS_EXCLUDED_PATHS' => 'spec, test, tests, tmp',
-          'DS_EXCLUDED_ANALYZERS' => ''
-        },
-        sast: {
-          'DEFAULT_SAST_EXCLUDED_PATHS' => 'spec, test, tests, tmp',
-          'SAST_EXCLUDED_PATHS' => '$DEFAULT_SAST_EXCLUDED_PATHS',
-          'SAST_EXCLUDED_ANALYZERS' => '',
-          'ADVANCED_SAST_PARTIAL_SCAN' => 'false'
-        },
-        sast_iac: {
-          'SAST_EXCLUDED_PATHS' => 'spec, test, tests, tmp',
-          'SAST_EXCLUDED_ANALYZERS' => ''
-        }
-      }.freeze
+      attr_reader :project, :base_variables, :branch, :context, :template_cache, :job_name_suffix
 
-      attr_reader :project, :base_variables, :branch, :context, :template_cache
-
-      def initialize(context, branch: nil, pipeline_source: nil)
+      def initialize(context, branch: nil, pipeline_source: nil, job_name_suffix: nil)
         @project = context.project
         @context = context
         @branch = branch
         @template_cache = TemplateCacheService.new
         @pipeline_source = pipeline_source
+        @job_name_suffix = job_name_suffix
       end
 
       def execute(actions)
@@ -112,12 +93,13 @@ module Security
       end
 
       def prepare_policy_configuration(action, index)
-        return unless valid_scan_type?(action[:scan])
-
         variables = scan_variables_with_action_variables(action)
+        inputs = action[:inputs].is_a?(Hash) ? action[:inputs] : {}
 
         ::Security::SecurityOrchestrationPolicies::CiConfigurationService
-          .new(project: project, params: { template_cache: template_cache })
+          .new(project: project, params: {
+            template_cache: template_cache, job_name_suffix: job_name_suffix, inputs: inputs
+          })
           .execute(action, variables, context, index)
           .deep_symbolize_keys
       end
@@ -143,7 +125,8 @@ module Security
       end
 
       def prepare_base_variables(actions)
-        @base_variables = SCAN_VARIABLES_WITH_RESTRICTED_VARIABLES.deep_merge(secret_detection_variables(actions))
+        @base_variables = ::Security::ScanExecutionPolicy::Config::SCAN_VARIABLES_WITH_RESTRICTED_VARIABLES
+          .deep_merge(secret_detection_variables(actions))
       end
 
       def security_orchestration_policy?
@@ -166,16 +149,22 @@ module Security
       end
 
       def last_scan_commit_sha
-        Ci::Pipeline.order_id_desc
-                    .for_project(project).for_ref(branch)
-                    .with_pipeline_source(:security_orchestration_policy)
-                    .find_by_id(pipeline_ids)&.sha
+        succeeded_scans = Security::Scan.by_project(project).by_scan_types('secret_detection').succeeded
+        oldest_scanned_pipeline_id = succeeded_scans.oldest_pipeline_id
+        return unless oldest_scanned_pipeline_id
+
+        # Scans live in another database and a project's scanned pipeline ids are unbounded, so we check the
+        # branch's scheduled pipelines against them one batch at a time, back to the oldest scanned pipeline.
+        Ci::ProjectPipelines.new(project).each_id_and_sha_batch(
+          branch: branch, source: :security_orchestration_policy,
+          min_id: oldest_scanned_pipeline_id, batch_size: LAST_SCAN_PIPELINE_BATCH_SIZE
+        ) do |batch|
+          shas_by_pipeline_id = batch.to_h
+          scanned_pipeline_id = succeeded_scans.by_pipeline_ids(shas_by_pipeline_id.keys).newest_pipeline_id
+          break shas_by_pipeline_id[scanned_pipeline_id] if scanned_pipeline_id
+        end
       end
       strong_memoize_attr :last_scan_commit_sha
-
-      def pipeline_ids
-        Security::Scan.pipeline_ids(project, 'secret_detection')
-      end
 
       def most_recent_commit_sha
         project.repository.commit(branch)&.sha

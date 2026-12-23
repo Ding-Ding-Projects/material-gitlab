@@ -2,7 +2,7 @@
 import { GlEmptyState, GlSprintf, GlLink, GlAlert } from '@gitlab/ui';
 import CLUSTER_EMPTY_SVG from '@gitlab/svgs/dist/illustrations/empty-state/empty-environment-md.svg';
 import { isEmpty } from 'lodash-es';
-import { s__, __ } from '~/locale';
+import { __, sprintf } from '~/locale';
 import { createAlert } from '~/alert';
 import { InternalEvents } from '~/tracking';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
@@ -219,7 +219,10 @@ export default {
           }
         })
         .catch((error) => {
-          createAlert({ message: this.$options.i18n.error + error.message, variant: 'danger' });
+          createAlert({
+            message: sprintf(__('Error: %{error}'), { error: error.message }, false),
+            variant: 'danger',
+          });
         });
     },
     onFluxReconcile() {
@@ -244,16 +247,6 @@ export default {
         updateData: { path: '/spec/suspend', value: false },
       });
     },
-  },
-  i18n: {
-    emptyTitle: s__('Environment|No Kubernetes clusters configured'),
-    emptyDescription: s__(
-      'Environment|There are no Kubernetes cluster connections configured for this environment. Connect a cluster to add the status of your workloads, resources, and the Flux reconciliation state to the dashboard. %{linkStart}Learn more about Kubernetes integration.%{linkEnd}',
-    ),
-    emptyButton: s__('Environment|Get started'),
-    connectButtonText: s__('ClusterAgents|Connect to agent'),
-    actions: __('Actions'),
-    error: __('Error: '),
   },
   learnMoreLink: helpPagePath('user/clusters/agent/_index'),
   getStartedLink: helpPagePath('ci/environments/kubernetes_dashboard'),
@@ -315,13 +308,19 @@ export default {
   </div>
   <gl-empty-state
     v-else
-    :title="$options.i18n.emptyTitle"
-    :primary-button-text="$options.i18n.emptyButton"
+    :title="s__('Environment|No Kubernetes clusters configured')"
+    :primary-button-text="s__('Environment|Get started')"
     :primary-button-link="$options.getStartedLink"
     :svg-path="$options.CLUSTER_EMPTY_SVG"
   >
     <template #description>
-      <gl-sprintf :message="$options.i18n.emptyDescription">
+      <gl-sprintf
+        :message="
+          s__(
+            'Environment|There are no Kubernetes cluster connections configured for this environment. Connect a cluster to add the status of your workloads, resources, and the Flux reconciliation state to the dashboard. %{linkStart}Learn more about Kubernetes integration.%{linkEnd}',
+          )
+        "
+      >
         <template #link="{ content }">
           <gl-link :href="$options.learnMoreLink">{{ content }}</gl-link>
         </template></gl-sprintf

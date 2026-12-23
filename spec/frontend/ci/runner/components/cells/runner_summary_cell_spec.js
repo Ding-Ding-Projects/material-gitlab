@@ -15,7 +15,7 @@ import { allRunnersWithCreatorData } from '../../mock_data';
 
 const mockRunner = allRunnersWithCreatorData.data.runners.nodes[0];
 
-describe('RunnerTypeCell', () => {
+describe('RunnerSummaryCell', () => {
   let wrapper;
 
   const findRunnerManagersBadge = () => wrapper.findComponent(RunnerManagersBadge);
@@ -94,6 +94,41 @@ describe('RunnerTypeCell', () => {
 
   it('Displays the runner description', () => {
     expect(wrapper.text()).toContain(mockRunner.description);
+  });
+
+  describe.each([null, ''])('when the runner description is %p', (description) => {
+    beforeEach(() => {
+      createComponent({
+        runner: { description, managers: { count: 1, nodes: [{ version: '19.6.1' }] } },
+      });
+    });
+
+    it('displays the runner version', () => {
+      expect(wrapper.text()).toContain('Version 19.6.1');
+    });
+
+    it('does not display the version and description separator', () => {
+      expect(wrapper.text()).not.toContain('·');
+    });
+  });
+
+  describe('when the runner has no version', () => {
+    it('displays the description', () => {
+      createComponent({
+        runner: { description: 'My runner', managers: { count: 0, nodes: [] } },
+      });
+
+      expect(wrapper.text()).toContain('My runner');
+      expect(wrapper.text()).not.toContain('Version');
+    });
+
+    it('does not display the row without a description', () => {
+      createComponent({
+        runner: { description: null, managers: { count: 0, nodes: [] } },
+      });
+
+      expect(wrapper.text()).not.toContain('Version');
+    });
   });
 
   it('Displays last contact', () => {

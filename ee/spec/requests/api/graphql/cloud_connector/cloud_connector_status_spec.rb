@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Querying for Cloud Connector status', feature_category: :duo_setting do
+RSpec.describe 'Querying for Cloud Connector status', feature_category: :duo_service_infra do
   include GraphqlHelpers
 
   let(:query) do
@@ -79,6 +79,31 @@ RSpec.describe 'Querying for Cloud Connector status', feature_category: :duo_set
               'name' => 'test_probe', 'success' => true, 'message' => 'probed', 'errors' => [], 'details' => []
             }])
           )
+        end
+
+        context 'with a granular token' do
+          let_it_be(:current_user) { create(:admin) }
+          let(:user) { current_user }
+          let(:boundary_object) { :instance }
+          let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+          it_behaves_like 'authorizing granular token permissions for GraphQL', :read_cloud_connector_status
+
+          it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+            :read_cloud_connector_status do
+            let(:skipped_data_path) { [:cloud_connector_status, :probe_results, 0, :name] }
+          end
+
+          it 'does not return the status to a token that can only check self-hosted model connections',
+            :aggregate_failures do
+            pat = create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(:instance),
+              permissions: :update_ai_self_hosted_model)
+
+            post_graphql(query, token: { personal_access_token: pat })
+
+            expect(graphql_errors).to be_nil
+            expect(graphql_data['cloudConnectorStatus']).to be_nil
+          end
         end
       end
 

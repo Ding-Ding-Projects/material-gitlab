@@ -6,19 +6,22 @@ import Vue, { nextTick } from 'vue';
 import { getActivePinia, PiniaVuePlugin, setActivePinia } from 'pinia';
 import VueApollo from 'vue-apollo';
 import { GlEmptyState } from '@gitlab/ui';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import setWindowLocation from 'helpers/set_window_location_helper';
 import { mockTracking } from 'helpers/tracking_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import DraftNote from '~/batch_comments/components/draft_note.vue';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { getLocationHash } from '~/lib/utils/url_utility';
 import * as urlUtility from '~/lib/utils/url_utility';
+import { handleLocationHash } from '~/lib/utils/common_utils';
+import { createAlert, VARIANT_INFO } from '~/alert';
 import notesEventHub from '~/notes/event_hub';
 import CommentForm from '~/notes/components/comment_form.vue';
 import NotesApp from '~/notes/components/notes_app.vue';
 import NotesActivityHeader from '~/notes/components/notes_activity_header.vue';
 import NoteableDiscussion from '~/notes/components/noteable_discussion.vue';
+import NoteableNote from '~/notes/components/noteable_note.vue';
 import * as constants from '~/notes/constants';
 import OrderedLayout from '~/notes/components/ordered_layout.vue';
 import SystemNote from '~/vue_shared/components/notes/system_note.vue';
@@ -37,14 +40,23 @@ import { useBatchComments } from '~/batch_comments/store';
 import * as types from '~/notes/stores/mutation_types';
 import { SET_BATCH_COMMENTS_DRAFTS } from '~/batch_comments/stores/modules/batch_comments/mutation_types';
 import { querySelectionClosest } from '~/lib/utils/selection';
+import { scrollToTargetOnResize } from '~/lib/utils/resize_observer';
 import * as mockData from '../mock_data';
 import { createDiscussionMock } from '../mock_data';
 
 jest.mock('~/behaviors/markdown/render_gfm');
 jest.mock('~/behaviors/markdown/copy_as_gfm');
+jest.mock('~/alert', () => ({
+  createAlert: jest.fn(),
+  VARIANT_INFO: 'info',
+}));
 jest.mock('~/lib/utils/selection');
 jest.mock('~/lib/utils/resize_observer', () => ({
   scrollToTargetOnResize: jest.fn(),
+}));
+jest.mock('~/lib/utils/common_utils', () => ({
+  ...jest.requireActual('~/lib/utils/common_utils'),
+  handleLocationHash: jest.fn(),
 }));
 
 const TYPE_COMMENT_FORM = 'comment-form';
@@ -98,7 +110,7 @@ describe('note_app', () => {
           ...propsData,
           ...props,
         },
-        pinia,
+        global: { plugins: [pinia] },
       },
     );
   };
@@ -160,9 +172,7 @@ describe('note_app', () => {
       );
     });
 
-    // gitlab:quarantine_issue_url=https://gitlab.com/gitlab-org/gitlab/-/issues/410409
-    // eslint-disable-next-line jest/no-disabled-tests
-    it.skip('should render form comment button as disabled', () => {
+    it('should render form comment button as disabled', () => {
       expect(findCommentButton().props('disabled')).toEqual(true);
     });
 
@@ -191,8 +201,10 @@ describe('note_app', () => {
       return waitForPromises();
     });
 
-    it('should not render form when commenting is disabled', () => {
-      expect(wrapper.find('.js-main-target-form').exists()).toBe(false);
+    describe('when commenting is disabled', () => {
+      it('should not render form', () => {
+        expect(wrapper.find('.js-main-target-form').exists()).toBe(false);
+      });
     });
 
     it('should render discussion filter note `commentsDisabled` is true', () => {
@@ -216,6 +228,7 @@ describe('note_app', () => {
 
   describe('while fetching data', () => {
     beforeEach(() => {
+      axiosMock.onAny().reply(() => new Promise(() => {}));
       mountComponent();
     });
 
@@ -362,6 +375,222 @@ describe('note_app', () => {
     });
   });
 
+  describe('when the hash changes to a reply in a collapsed discussion', () => {
+    let replyRenderedWhenScrolled;
+
+    beforeEach(async () => {
+      axiosMock.onAny().reply(mockData.getIndividualNoteResponse);
+      mountComponent({
+        props: { notesFilterValue: constants.DISCUSSION_FILTERS_DEFAULT_VALUE },
+      });
+      await waitForPromises();
+
+      const discussion = createDiscussionMock();
+      const [firstNote] = discussion.notes;
+      discussion.expanded = false;
+      discussion.resolved = true;
+      discussion.notes = [
+        { ...firstNote, id: '777' },
+        { ...firstNote, id: '778' },
+      ];
+      useDiscussions().discussions = [discussion];
+      await nextTick();
+
+      replyRenderedWhenScrolled = null;
+      handleLocationHash.mockImplementationOnce(() => {
+        replyRenderedWhenScrolled = wrapper.find('#note_778').exists();
+      });
+
+      setWindowLocation('#note_778');
+      window.dispatchEvent(new Event('hashchange'));
+      await waitForPromises();
+    });
+
+    it('expands the discussion', () => {
+      expect(useDiscussions().discussions[0].expanded).toBe(true);
+    });
+
+    it('scrolls to the reply after it has rendered', () => {
+      expect(handleLocationHash).toHaveBeenCalledTimes(1);
+      expect(replyRenderedWhenScrolled).toBe(true);
+    });
+  });
+
+  describe('deleted note deep link', () => {
+    const missingNoteAlert = {
+      message:
+        "The comment you're looking for could not be found. It may have been deleted, or you may not have permission to view it.",
+      variant: VARIANT_INFO,
+    };
+
+    // The feature has two production triggers: the isFetching watcher, which
+    // runs checkLocationHash() once the initial fetch settles, and the window
+    // hashchange listener installed in mounted(). The tests drive those real
+    // entry points instead of calling checkLocationHash() directly.
+    const changeHash = async (hash) => {
+      setWindowLocation(`#${hash}`);
+      window.dispatchEvent(new Event('hashchange'));
+      await nextTick();
+    };
+
+    beforeEach(() => {
+      axiosMock.onAny().reply(mockData.getIndividualNoteResponse);
+    });
+
+    describe('when the page loads directly on a note anchor', () => {
+      it('shows an info alert once the fetch settles and the note is absent', async () => {
+        setWindowLocation('#note_9999999');
+        mountComponent();
+        await waitForPromises();
+
+        expect(createAlert).toHaveBeenCalledWith(missingNoteAlert);
+      });
+    });
+
+    describe('when the hash changes after notes have loaded', () => {
+      beforeEach(() => {
+        mountComponent({
+          props: { notesFilterValue: constants.DISCUSSION_FILTERS_DEFAULT_VALUE },
+        });
+        return waitForPromises();
+      });
+
+      describe('when the anchored note no longer exists', () => {
+        it('shows an info alert', async () => {
+          await changeHash('note_9999999');
+
+          expect(createAlert).toHaveBeenCalledWith(missingNoteAlert);
+        });
+      });
+
+      describe('when the anchored note exists', () => {
+        beforeEach(async () => {
+          const discussion = createDiscussionMock();
+          discussion.notes[0].id = '777';
+          useDiscussions().discussions = [discussion];
+          await nextTick();
+        });
+
+        it('does not alert', async () => {
+          await changeHash('note_777');
+
+          expect(createAlert).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('when a live note is only hidden by the activity filter', () => {
+        let discussion;
+
+        beforeEach(async () => {
+          discussion = createDiscussionMock();
+          discussion.notes[0].id = '777';
+          useNotes().noteableData = { ...mockData.noteableDataMock, targetType: 'merge_request' };
+          useNotes().mergeRequestFilters = constants.MR_FILTER_OPTIONS.map(
+            ({ value }) => value,
+          ).filter((value) => value !== 'comments');
+          useDiscussions().discussions = [discussion];
+          await nextTick();
+        });
+
+        it('does not alert', async () => {
+          await changeHash('note_777');
+
+          expect(createAlert).not.toHaveBeenCalled();
+        });
+      });
+
+      it('does not alert while notes are still being fetched', async () => {
+        useNotes().isNotesFetched = false;
+
+        await changeHash('note_9999999');
+
+        expect(createAlert).not.toHaveBeenCalled();
+      });
+
+      describe('when another missing note is targeted', () => {
+        let dismiss;
+
+        beforeEach(() => {
+          dismiss = jest.fn();
+          createAlert.mockReturnValue({ dismiss });
+        });
+
+        it('dismisses the previous alert', async () => {
+          await changeHash('note_111');
+          await changeHash('note_222');
+
+          expect(dismiss).toHaveBeenCalledTimes(1);
+          expect(createAlert).toHaveBeenCalledTimes(2);
+        });
+      });
+
+      describe('when the hash changes to a note that exists', () => {
+        let dismiss;
+        let discussion;
+
+        beforeEach(() => {
+          dismiss = jest.fn();
+          createAlert.mockReturnValue({ dismiss });
+          discussion = createDiscussionMock();
+          discussion.notes[0].id = '777';
+        });
+
+        it('dismisses the alert', async () => {
+          await changeHash('note_9999999');
+          useDiscussions().discussions = [discussion];
+          await nextTick();
+          await changeHash('note_777');
+
+          expect(dismiss).toHaveBeenCalledTimes(1);
+          expect(createAlert).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      describe('when the hash changes to a non-note anchor', () => {
+        let dismiss;
+
+        beforeEach(() => {
+          dismiss = jest.fn();
+          createAlert.mockReturnValue({ dismiss });
+        });
+
+        it('dismisses the alert', async () => {
+          await changeHash('note_9999999');
+          await changeHash('some-other-anchor');
+
+          expect(dismiss).toHaveBeenCalledTimes(1);
+          expect(createAlert).toHaveBeenCalledTimes(1);
+        });
+      });
+    });
+
+    describe('when a non-default notes filter is active', () => {
+      beforeEach(() => {
+        mountComponent();
+        return waitForPromises();
+      });
+
+      it('does not alert about a live note while the filter reset is refetching', async () => {
+        const liveNoteId =
+          mockData.INDIVIDUAL_NOTE_RESPONSE_MAP.GET[
+            '/gitlab-org/gitlab-foss/issues/26/discussions.json'
+          ][0].notes[0].id;
+
+        // DiscussionFilter reacts to the same hashchange by resetting the
+        // filter, which empties the discussions store and refetches; the
+        // momentarily empty store must not be reported as a missing note.
+        await changeHash(`note_${liveNoteId}`);
+
+        expect(useNotes().isLoading).toBe(true);
+        expect(createAlert).not.toHaveBeenCalled();
+
+        await waitForPromises();
+
+        expect(createAlert).not.toHaveBeenCalled();
+      });
+    });
+  });
+
   describe('when sort direction is desc', () => {
     beforeEach(() => {
       useNotes()[types.SET_DISCUSSIONS_SORT]({ direction: constants.DESC });
@@ -370,7 +599,7 @@ describe('note_app', () => {
 
       wrapper = shallowMount(NotesApp, {
         propsData,
-        pinia,
+        global: { plugins: [pinia] },
         stubs: {
           'ordered-layout': OrderedLayout,
         },
@@ -386,6 +615,33 @@ describe('note_app', () => {
     });
   });
 
+  describe('when sort direction is desc on a merge request', () => {
+    beforeEach(() => {
+      useNotes()[types.SET_DISCUSSIONS_SORT]({ direction: constants.DESC });
+      useNotes()[types.SET_NOTES_LOADING_STATE](true);
+      useNotes()[types.ADD_NEW_NOTE]({ discussion: mockData.discussionMock });
+
+      wrapper = shallowMount(NotesApp, {
+        propsData: {
+          ...propsData,
+          noteableData: {
+            ...propsData.noteableData,
+            noteableType: constants.MERGE_REQUEST_NOTEABLE_TYPE,
+          },
+        },
+        global: { plugins: [pinia] },
+        stubs: {
+          'ordered-layout': OrderedLayout,
+        },
+      });
+    });
+
+    it('shows skeleton notes after the loaded discussions', () => {
+      expect(wrapper.find('#notes-list > :first-child').classes()).not.toContain('note-skeleton');
+      expect(wrapper.find('#notes-list > :last-child').classes()).toContain('note-skeleton');
+    });
+  });
+
   describe('when sort direction is asc', () => {
     beforeEach(() => {
       useNotes()[types.SET_NOTES_LOADING_STATE](true);
@@ -393,7 +649,7 @@ describe('note_app', () => {
 
       wrapper = shallowMount(NotesApp, {
         propsData,
-        pinia,
+        global: { plugins: [pinia] },
         stubs: {
           'ordered-layout': OrderedLayout,
         },
@@ -426,7 +682,7 @@ describe('note_app', () => {
 
       wrapper = shallowMount(NotesApp, {
         propsData,
-        pinia,
+        global: { plugins: [pinia] },
         apolloProvider: createMockApollo([[noteQuery, noteQueryHandler]]),
         stubs: {
           'ordered-layout': OrderedLayout,
@@ -434,31 +690,43 @@ describe('note_app', () => {
       });
     }
 
-    it('calls query when note id exists', async () => {
-      hashFactory({ urlHash: 'note_123' });
+    describe('when note id exists', () => {
+      beforeEach(() => {
+        hashFactory({ urlHash: 'note_123' });
+      });
 
-      expect(noteQueryHandler).toHaveBeenCalled();
-      await waitForPromises();
+      it('calls query', async () => {
+        expect(noteQueryHandler).toHaveBeenCalled();
+        await waitForPromises();
 
-      expect(wrapper.findComponent(NoteableDiscussion).exists()).toBe(true);
+        expect(wrapper.findComponent(NoteableDiscussion).exists()).toBe(true);
+      });
     });
 
-    it('does not render note when noteable type does not match', async () => {
-      hashFactory({ urlHash: 'note_123', noteableType: 'Other' });
+    describe('when noteable type does not match', () => {
+      beforeEach(() => {
+        hashFactory({ urlHash: 'note_123', noteableType: 'Other' });
+      });
 
-      expect(noteQueryHandler).toHaveBeenCalled();
-      await waitForPromises();
+      it('does not render note', async () => {
+        expect(noteQueryHandler).toHaveBeenCalled();
+        await waitForPromises();
 
-      expect(wrapper.findComponent(NoteableDiscussion).exists()).toBe(false);
+        expect(wrapper.findComponent(NoteableDiscussion).exists()).toBe(false);
+      });
     });
 
-    it('does not render note when noteable id does not match', async () => {
-      hashFactory({ urlHash: 'note_123', noteableId: 9999999 });
+    describe('when noteable id does not match', () => {
+      beforeEach(() => {
+        hashFactory({ urlHash: 'note_123', noteableId: 9999999 });
+      });
 
-      expect(noteQueryHandler).toHaveBeenCalled();
-      await waitForPromises();
+      it('does not render note', async () => {
+        expect(noteQueryHandler).toHaveBeenCalled();
+        await waitForPromises();
 
-      expect(wrapper.findComponent(NoteableDiscussion).exists()).toBe(false);
+        expect(wrapper.findComponent(NoteableDiscussion).exists()).toBe(false);
+      });
     });
 
     it('converts all ids from graphql to numeric', async () => {
@@ -472,16 +740,36 @@ describe('note_app', () => {
       expect(note.author.id).toBe(5);
     });
 
-    it('does not call query when note id does not exist', () => {
-      hashFactory();
+    it('passes the notes element to stop scrolling on interaction', () => {
+      hashFactory({ urlHash: 'note_123' });
 
-      expect(noteQueryHandler).not.toHaveBeenCalled();
+      expect(scrollToTargetOnResize).toHaveBeenCalledWith(
+        expect.objectContaining({ stopOnInteractionWithin: wrapper.element }),
+      );
     });
 
-    it('does not call query when url hash is not a note', () => {
-      hashFactory({ urlHash: 'not_123' });
+    describe('when note id does not exist', () => {
+      beforeEach(() => {
+        hashFactory();
+      });
 
-      expect(noteQueryHandler).not.toHaveBeenCalled();
+      it('does not call query', () => {
+        expect(noteQueryHandler).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when url hash is not a note', () => {
+      beforeEach(() => {
+        hashFactory({ urlHash: 'not_123' });
+      });
+
+      it('does not set up scrolling', () => {
+        expect(scrollToTargetOnResize).not.toHaveBeenCalled();
+      });
+
+      it('does not call query', () => {
+        expect(noteQueryHandler).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -495,7 +783,7 @@ describe('note_app', () => {
       ]);
       wrapper = shallowMount(NotesApp, {
         propsData,
-        pinia,
+        global: { plugins: [pinia] },
         stubs: {
           OrderedLayout,
         },
@@ -515,7 +803,7 @@ describe('note_app', () => {
     describe('when note anchor is not present', () => {
       it('does not include extra query params', async () => {
         initStore();
-        wrapper = shallowMount(NotesApp, { propsData, pinia });
+        wrapper = shallowMount(NotesApp, { propsData, global: { plugins: [pinia] } });
         await waitForPromises();
 
         expect(axiosMock.history.get[0].params).toEqual({ per_page: 20 });
@@ -530,7 +818,7 @@ describe('note_app', () => {
         });
         return shallowMount(NotesApp, {
           propsData,
-          pinia,
+          global: { plugins: [pinia] },
         });
       };
 
@@ -538,28 +826,40 @@ describe('note_app', () => {
         setWindowLocation('#note_1');
       });
 
-      it('does not include extra query params when filter is undefined', async () => {
-        wrapper = mountWithNotesFilter(undefined);
-        await waitForPromises();
+      describe('when filter is undefined', () => {
+        beforeEach(async () => {
+          wrapper = mountWithNotesFilter(undefined);
+          await waitForPromises();
+        });
 
-        expect(axiosMock.history.get[0].params).toEqual({ per_page: 20 });
+        it('does not include extra query params', () => {
+          expect(axiosMock.history.get[0].params).toEqual({ per_page: 20 });
+        });
       });
 
-      it('does not include extra query params when filter is already set to default', async () => {
-        wrapper = mountWithNotesFilter(constants.DISCUSSION_FILTERS_DEFAULT_VALUE);
-        await waitForPromises();
+      describe('when filter is already set to default', () => {
+        beforeEach(async () => {
+          wrapper = mountWithNotesFilter(constants.DISCUSSION_FILTERS_DEFAULT_VALUE);
+          await waitForPromises();
+        });
 
-        expect(axiosMock.history.get[0].params).toEqual({ per_page: 20 });
+        it('does not include extra query params', () => {
+          expect(axiosMock.history.get[0].params).toEqual({ per_page: 20 });
+        });
       });
 
-      it('includes extra query params when filter is not set to default', async () => {
-        wrapper = mountWithNotesFilter(constants.COMMENTS_ONLY_FILTER_VALUE);
-        await waitForPromises();
+      describe('when filter is not set to default', () => {
+        beforeEach(async () => {
+          wrapper = mountWithNotesFilter(constants.COMMENTS_ONLY_FILTER_VALUE);
+          await waitForPromises();
+        });
 
-        expect(axiosMock.history.get[0].params).toEqual({
-          notes_filter: constants.DISCUSSION_FILTERS_DEFAULT_VALUE,
-          per_page: 20,
-          persist_filter: false,
+        it('includes extra query params', () => {
+          expect(axiosMock.history.get[0].params).toEqual({
+            notes_filter: constants.DISCUSSION_FILTERS_DEFAULT_VALUE,
+            per_page: 20,
+            persist_filter: false,
+          });
         });
       });
     });
@@ -577,7 +877,7 @@ describe('note_app', () => {
 
     describe('when adding a new comment to an existing review', () => {
       it('sends the correct tracking event', () => {
-        notesEventHub.$emit('noteFormAddToReview', { name: 'noteFormAddToReview' });
+        notesEventHub.$emit('note-form-add-to-review', { name: 'note-form-add-to-review' });
 
         expect(trackingSpy).toHaveBeenCalledWith(
           undefined,
@@ -589,7 +889,7 @@ describe('note_app', () => {
 
     describe('when adding a comment to a new review', () => {
       it('sends the correct tracking event', () => {
-        notesEventHub.$emit('noteFormStartReview', { name: 'noteFormStartReview' });
+        notesEventHub.$emit('note-form-start-review', { name: 'note-form-start-review' });
 
         expect(trackingSpy).toHaveBeenCalledWith(
           undefined,
@@ -623,14 +923,21 @@ describe('note_app', () => {
       expect(quoteReplyHandler).toHaveBeenCalled();
     });
 
-    it('does not do anything when invisible', () => {
-      const quoteReplyHandler = jest.fn();
-      const mockDiscussionElement = document.createElement('div');
-      mockDiscussionElement.addEventListener('quoteReply', quoteReplyHandler);
-      querySelectionClosest.mockReturnValue(mockDiscussionElement);
-      mountComponent({ props: { shouldShow: false } });
-      Mousetrap.trigger(keysFor(ISSUABLE_COMMENT_OR_REPLY)[0]);
-      expect(quoteReplyHandler).not.toHaveBeenCalled();
+    describe('when invisible', () => {
+      let quoteReplyHandler;
+
+      beforeEach(() => {
+        quoteReplyHandler = jest.fn();
+        const mockDiscussionElement = document.createElement('div');
+        mockDiscussionElement.addEventListener('quoteReply', quoteReplyHandler);
+        querySelectionClosest.mockReturnValue(mockDiscussionElement);
+        mountComponent({ props: { shouldShow: false } });
+      });
+
+      it('does not do anything', () => {
+        Mousetrap.trigger(keysFor(ISSUABLE_COMMENT_OR_REPLY)[0]);
+        expect(quoteReplyHandler).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -645,7 +952,7 @@ describe('note_app', () => {
             type,
           },
         },
-        pinia,
+        global: { plugins: [pinia] },
       });
     };
 
@@ -672,6 +979,28 @@ describe('note_app', () => {
     });
   });
 
+  describe('individual note discussions', () => {
+    beforeEach(() => {
+      const discussion = createDiscussionMock();
+      discussion.individual_note = true;
+      discussion.notes = [discussion.notes[0]];
+      useNotes()[types.ADD_NEW_NOTE]({ discussion });
+
+      wrapper = shallowMount(NotesApp, {
+        propsData,
+        global: { plugins: [pinia] },
+        stubs: {
+          'ordered-layout': OrderedLayout,
+        },
+      });
+    });
+
+    it('renders the note as a discussion root', () => {
+      expect(wrapper.findComponent(NoteableNote).props('discussionRoot')).toBe(true);
+      expect(wrapper.findComponent(NoteableDiscussion).exists()).toBe(false);
+    });
+  });
+
   describe('system note discussions', () => {
     const createSystemNoteDiscussion = () => {
       const discussion = createDiscussionMock();
@@ -688,41 +1017,50 @@ describe('note_app', () => {
 
       wrapper = shallowMount(NotesApp, {
         propsData,
-        pinia,
+        global: { plugins: [pinia] },
         stubs: {
           'ordered-layout': OrderedLayout,
         },
       });
     };
 
-    it('renders as a system note when discussion only has a single system note', () => {
-      mountWithDiscussion(createSystemNoteDiscussion());
+    describe('when discussion only has a single system note', () => {
+      beforeEach(() => {
+        mountWithDiscussion(createSystemNoteDiscussion());
+      });
 
-      expect(wrapper.findComponent(SystemNote).exists()).toBe(true);
-      expect(wrapper.findComponent(NoteableDiscussion).exists()).toBe(false);
+      it('renders as a system note', () => {
+        expect(wrapper.findComponent(SystemNote).exists()).toBe(true);
+        expect(wrapper.findComponent(NoteableDiscussion).exists()).toBe(false);
+      });
     });
 
-    it('renders as a discussion when a system note discussion has replies', () => {
-      const discussion = createSystemNoteDiscussion();
+    describe('when a system note discussion has replies', () => {
+      let discussion;
 
-      useNotes()[types.ADD_NEW_NOTE]({ discussion });
-      useNotes()[types.ADD_NEW_REPLY_TO_DISCUSSION]({
-        ...discussion.notes[0],
-        id: '1500',
-        system: false,
-        discussion_id: discussion.id,
+      beforeEach(() => {
+        discussion = createSystemNoteDiscussion();
+        useNotes()[types.ADD_NEW_NOTE]({ discussion });
+        useNotes()[types.ADD_NEW_REPLY_TO_DISCUSSION]({
+          ...discussion.notes[0],
+          id: '1500',
+          system: false,
+          discussion_id: discussion.id,
+        });
+
+        wrapper = shallowMount(NotesApp, {
+          propsData,
+          global: { plugins: [pinia] },
+          stubs: {
+            'ordered-layout': OrderedLayout,
+          },
+        });
       });
 
-      wrapper = shallowMount(NotesApp, {
-        propsData,
-        pinia,
-        stubs: {
-          'ordered-layout': OrderedLayout,
-        },
+      it('renders as a discussion', () => {
+        expect(wrapper.findComponent(SystemNote).exists()).toBe(false);
+        expect(wrapper.findComponent(NoteableDiscussion).exists()).toBe(true);
       });
-
-      expect(wrapper.findComponent(SystemNote).exists()).toBe(false);
-      expect(wrapper.findComponent(NoteableDiscussion).exists()).toBe(true);
     });
   });
 
@@ -732,33 +1070,39 @@ describe('note_app', () => {
     const mountEmptyState = ({ mrFilter = true, ...props } = {}) => {
       wrapper = shallowMount(NotesApp, {
         propsData: { ...propsData, ...props },
-        pinia,
+        global: { plugins: [pinia] },
         provide: { mrFilter },
         stubs: { 'ordered-layout': OrderedLayout },
       });
     };
 
-    it('shows empty state when mrFilter is true and there are no discussions', () => {
-      useNotes()[types.SET_NOTES_LOADING_STATE](false);
-      mountEmptyState();
+    describe('when mrFilter is true and there are no discussions', () => {
+      it('shows empty state', () => {
+        useNotes()[types.SET_NOTES_LOADING_STATE](false);
+        mountEmptyState();
 
-      expect(findEmptyState().exists()).toBe(true);
-      expect(findEmptyState().props('title')).toBe('No activity to display');
+        expect(findEmptyState().exists()).toBe(true);
+        expect(findEmptyState().props('title')).toBe('No activity to display');
+      });
     });
 
-    it('does not show empty state when mrFilter is false', () => {
-      useNotes()[types.SET_NOTES_LOADING_STATE](false);
-      mountEmptyState({ mrFilter: false });
+    describe('when mrFilter is false', () => {
+      it('does not show empty state', () => {
+        useNotes()[types.SET_NOTES_LOADING_STATE](false);
+        mountEmptyState({ mrFilter: false });
 
-      expect(findEmptyState().exists()).toBe(false);
+        expect(findEmptyState().exists()).toBe(false);
+      });
     });
 
-    it('does not show empty state when there are discussions', () => {
-      useNotes()[types.SET_NOTES_LOADING_STATE](false);
-      useNotes()[types.ADD_NEW_NOTE]({ discussion: mockData.discussionMock });
-      mountEmptyState();
+    describe('when there are discussions', () => {
+      it('does not show empty state', () => {
+        useNotes()[types.SET_NOTES_LOADING_STATE](false);
+        useNotes()[types.ADD_NEW_NOTE]({ discussion: mockData.discussionMock });
+        mountEmptyState();
 
-      expect(findEmptyState().exists()).toBe(false);
+        expect(findEmptyState().exists()).toBe(false);
+      });
     });
 
     it('does not show empty state while loading', () => {
@@ -776,38 +1120,46 @@ describe('note_app', () => {
     });
 
     describe('description', () => {
-      it('does not show description when the default notes filter and all MR filters are selected', () => {
-        useNotes()[types.SET_NOTES_LOADING_STATE](false);
-        mountEmptyState({ notesFilterValue: constants.DISCUSSION_FILTERS_DEFAULT_VALUE });
+      describe('when the default notes filter and all MR filters are selected', () => {
+        it('does not show description', () => {
+          useNotes()[types.SET_NOTES_LOADING_STATE](false);
+          mountEmptyState({ notesFilterValue: constants.DISCUSSION_FILTERS_DEFAULT_VALUE });
 
-        expect(findEmptyState().props('description')).toBeNull();
+          expect(findEmptyState().props('description')).toBeNull();
+        });
       });
 
-      it('does not show description when the notes filter is unset and all MR filters are selected', () => {
-        useNotes()[types.SET_NOTES_LOADING_STATE](false);
-        mountEmptyState({ notesFilterValue: undefined });
+      describe('when the notes filter is unset and all MR filters are selected', () => {
+        it('does not show description', () => {
+          useNotes()[types.SET_NOTES_LOADING_STATE](false);
+          mountEmptyState({ notesFilterValue: undefined });
 
-        expect(findEmptyState().props('description')).toBeNull();
+          expect(findEmptyState().props('description')).toBeNull();
+        });
       });
 
-      it('shows description when a non-default notes filter is selected', () => {
-        useNotes()[types.SET_NOTES_LOADING_STATE](false);
-        mountEmptyState({ notesFilterValue: 1 });
+      describe('when a non-default notes filter is selected', () => {
+        it('shows description', () => {
+          useNotes()[types.SET_NOTES_LOADING_STATE](false);
+          mountEmptyState({ notesFilterValue: 1 });
 
-        expect(findEmptyState().props('description')).toBe(
-          'Select one or more filters to see activity.',
-        );
+          expect(findEmptyState().props('description')).toBe(
+            'Select one or more filters to see activity.',
+          );
+        });
       });
 
-      it('shows description when a subset of MR filters is selected', async () => {
-        useNotes()[types.SET_NOTES_LOADING_STATE](false);
-        mountEmptyState({ notesFilterValue: constants.DISCUSSION_FILTERS_DEFAULT_VALUE });
-        useNotes()[types.SET_MERGE_REQUEST_FILTERS](['bot_comments']);
-        await nextTick();
+      describe('when a subset of MR filters is selected', () => {
+        it('shows description', async () => {
+          useNotes()[types.SET_NOTES_LOADING_STATE](false);
+          mountEmptyState({ notesFilterValue: constants.DISCUSSION_FILTERS_DEFAULT_VALUE });
+          useNotes()[types.SET_MERGE_REQUEST_FILTERS](['bot_comments']);
+          await nextTick();
 
-        expect(findEmptyState().props('description')).toBe(
-          'Select one or more filters to see activity.',
-        );
+          expect(findEmptyState().props('description')).toBe(
+            'Select one or more filters to see activity.',
+          );
+        });
       });
     });
   });

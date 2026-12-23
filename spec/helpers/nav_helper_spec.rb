@@ -16,7 +16,6 @@ RSpec.describe NavHelper, feature_category: :navigation do
       projects/merge_requests#show
       projects/merge_requests/conflicts#show
       issues#show
-      milestones#show
       issues#designs
     ]
 
@@ -28,7 +27,32 @@ RSpec.describe NavHelper, feature_category: :navigation do
 
       subject { helper.page_has_markdown? }
 
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
+    end
+  end
+
+  describe '#page_gutter_class' do
+    using RSpec::Parameterized::TableSyntax
+
+    let(:issue) { build_stubbed(:issue, issue_trait) }
+
+    subject { helper.page_gutter_class }
+
+    before do
+      allow(helper).to receive(:current_path?).and_return(false)
+      allow(helper).to receive(:current_path?).with('incidents#show').and_return(true)
+      allow(helper).to receive(:current_controller?).and_call_original
+      allow(helper).to receive(:current_controller?).with('issues', 'incidents').and_return(true)
+      assign(:issue, issue)
+    end
+
+    where(:issue_trait, :expected) do
+      :incident | ['page-gutter', '']
+      :ticket   | %w[page-gutter right-sidebar-expanded]
+    end
+
+    with_them do
+      it { is_expected.to eq(expected) }
     end
   end
 

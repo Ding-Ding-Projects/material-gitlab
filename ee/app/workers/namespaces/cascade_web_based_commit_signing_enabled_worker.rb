@@ -4,7 +4,7 @@ module Namespaces
   class CascadeWebBasedCommitSigningEnabledWorker
     include ApplicationWorker
 
-    feature_category :source_code_management
+    feature_category :repository_services
 
     idempotent!
     deduplicate :until_executed, if_deduplicated: :reschedule_once

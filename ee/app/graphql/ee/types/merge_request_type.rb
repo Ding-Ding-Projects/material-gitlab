@@ -14,6 +14,18 @@ module EE
           calls_gitaly: true,
           null: true, description: 'Number of approvals required.'
 
+        field :grouped_approvals_left, GraphQL::Types::Int,
+          null: true, calls_gitaly: true,
+          experiment: { milestone: '19.4' },
+          description: 'Number of approvals left, counting Code Owner rules that share a section ' \
+            'and approvers as a single rule.'
+
+        field :grouped_approvals_required, GraphQL::Types::Int,
+          null: true, calls_gitaly: true,
+          experiment: { milestone: '19.4' },
+          description: 'Number of approvals required, counting Code Owner rules that share a section ' \
+            'and approvers as a single rule.'
+
         field :merge_train_car, ::Types::MergeTrains::CarType,
           null: true,
           experiment: { milestone: '17.2' },
@@ -67,6 +79,12 @@ module EE
           null: true,
           description: 'Suggested reviewers for merge request.'
 
+        field :ai_suggested_reviewers, ::Types::MergeRequests::AiSuggestedReviewerType.connection_type,
+          null: true,
+          experiment: { milestone: '19.4' },
+          description: 'AI-recommended reviewers for the merge request. ' \
+            'Returns `null` unless the recommend reviewers flow is enabled for the project.'
+
         field :blocking_merge_requests, ::Types::MergeRequests::BlockingMergeRequestsType,
           null: true,
           experiment: { milestone: '16.5' },
@@ -97,7 +115,9 @@ module EE
           null: true,
           description: 'List of bypass settings for security policies.',
           experiment: { milestone: '18.5' },
-          method: :security_policies_with_bypass_settings
+          method: :security_policies_with_bypass_settings,
+          directives: granular_scope_directive(
+            permissions: :read_security_policy, boundary: :project, boundary_type: :project)
 
         field :change_requesters,
           type: ::Types::UserType.connection_type,
@@ -108,15 +128,36 @@ module EE
           ::Types::Ai::DuoWorkflows::WorkflowType.connection_type,
           experiment: { milestone: '18.10' },
           null: true,
-          description: 'Duo Workflow sessions associated with the merge request.' do
-            extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
-          end
+          description: 'GitLab Duo Agent Platform flow sessions associated with the merge request. ' \
+            'Chat sessions are excluded.' do
+          extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
+        end
 
         field :duo_workflow_links,
           resolver: ::Resolvers::Ai::DuoWorkflows::MergeRequestDuoWorkflowLinksResolver,
           description: 'GitLab Duo Agent Platform sessions linked to the merge request.' do
             extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
           end
+
+        field :agent_presence, ::Types::Ai::DuoWorkflows::AgentPresenceType,
+          null: true,
+          experiment: { milestone: '19.6' },
+          description: 'Agent attribution for a merge request created by a GitLab Duo Agent Platform session. ' \
+            'Available to anyone who can read the merge request; `userPermissions.readDuoWorkflow` tells ' \
+            'whether the session itself can be opened. Returns null when no session created the merge request.'
+
+        field :risk_assessment,
+          ::Types::MergeRequests::RiskAssessmentType,
+          experiment: { milestone: '19.4' },
+          null: true,
+          description: 'Latest risk assessment for the merge request. Ultimate only. ' \
+            'Returns null when risk assessment is not available for the project.'
+      end
+
+      def risk_assessment
+        return unless ::Gitlab::Duo::RiskAssessment.available?(object.project)
+
+        ::Gitlab::Duo::RiskAssessment::Placeholder.for(object)
       end
 
       def change_requesters
@@ -128,7 +169,15 @@ module EE
       def duo_workflows
         return unless object.project.licensed_feature_available?(:ai_workflows)
 
-        object.duo_workflows
+        object.duo_workflows.without_foundational_chat_agents.with_preloaded_associations
+      end
+
+      def agent_presence
+        BatchLoader::GraphQL.for(object.id).batch do |merge_request_ids, loader|
+          workflows = agent_presence_workflows(merge_request_ids)
+
+          merge_request_ids.each { |id| loader.call(id, workflows[id]) }
+        end
       end
 
       def merge_train_car
@@ -152,39 +201,49 @@ module EE
       end
 
       def suggested_reviewers
-        return unless object.project.can_suggest_reviewers?
+        return unless ::Gitlab::Duo::SuggestedReviewers.enabled?(object.project)
 
         object.predictions
+      end
+
+      def ai_suggested_reviewers
+        return unless ::Gitlab::Duo::RecommendReviewers.available?(object.project)
+
+        assigned = object.reviewer_ids.to_set
+        object.ai_suggested_reviewers
+          .reject { |suggestion| assigned.include?(suggestion.user_id) }
+          .sort_by(&:id)
       end
 
       def base_merge_request
         object
       end
 
-      def mergeable
-        lazy_committers { object.mergeable? }
+      def grouped_approvals_left
+        object.approval_state.grouped_approvals_left
       end
 
-      def detailed_merge_status
-        lazy_committers { super }
+      def grouped_approvals_required
+        object.approval_state.grouped_approvals_required
       end
 
       private
 
-      def lazy_committers
-        # No need to batch load committers and lazy load if we allow committers
-        # to approve since we're not going to filter committers so we can return
-        # early.
-        return yield unless object.merge_requests_disable_committers_approval?
-
-        object.commits.add_committers_to_batch_loader(with_merge_commits: true)
-        ::Gitlab::Graphql::Lazy.new do
-          yield
-        end
-      end
-
       def merge_trains_enabled
         @merge_trains_enabled ||= object.target_project.merge_trains_enabled?
+      end
+
+      # The oldest `created` link wins; `source` links are the merge request a session started from, not attribution.
+      def agent_presence_workflows(merge_request_ids)
+        workflow_id_by_merge_request = {}
+
+        ::Ai::DuoWorkflows::WorkflowMergeRequest.created_for_merge_requests_order_by_id_asc(merge_request_ids)
+          .each { |link| workflow_id_by_merge_request[link.merge_request_id] ||= link.workflow_id }
+
+        workflows = ::Ai::DuoWorkflows::Workflow.id_in(workflow_id_by_merge_request.values.uniq)
+          .with_preloaded_associations.with_project_namespace_routes.index_by(&:id)
+
+        workflow_id_by_merge_request.transform_values { |workflow_id| workflows[workflow_id] }
       end
     end
   end

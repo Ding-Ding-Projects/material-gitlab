@@ -10,8 +10,6 @@ class ReindexWorkItemsForKnnEngine < Elastic::Migration
   end
 end
 
-private
-
 def valid_version?
   helper.matching_distribution?(:opensearch, min_version: Search::Elastic::Types::WorkItem::LUCENE_MIN_VERSION)
 end

@@ -1,3 +1,4 @@
+# @feature_category: workspaces
 #import "~/graphql_shared/fragments/page_info.fragment.graphql"
 #import "../../../common/graphql/fragments/workspace_item.fragment.graphql"
 

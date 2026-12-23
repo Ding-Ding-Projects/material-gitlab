@@ -10,8 +10,11 @@ import { initGlobalAlerts } from './global_alerts';
 import './shortcuts';
 import './toggler_behavior';
 import './preview_markdown';
-import './find_and_replace';
 import './configure_path_helpers';
+
+if (gon.features?.findAndReplace) {
+  import(/* webpackChunkName: 'findAndReplace' */ './find_and_replace').catch(() => {});
+}
 
 installGlEmojiElement();
 initCopyAsGFM();

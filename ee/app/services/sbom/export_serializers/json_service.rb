@@ -3,12 +3,16 @@
 module Sbom
   module ExportSerializers
     class JsonService
-      def initialize(report)
+      def initialize(report, separate_component_group_and_name: false)
         @report = report
+        @separate_component_group_and_name = separate_component_group_and_name
       end
 
       def execute
-        json_entity = Sbom::SbomEntity.represent(report)
+        json_entity = Sbom::SbomEntity.represent(
+          report,
+          separate_component_group_and_name: @separate_component_group_and_name
+        )
         schema_validator = Gitlab::Ci::Parsers::Sbom::Validators::CyclonedxSchemaValidator.new(
           json_entity.as_json.with_indifferent_access
         )

@@ -1,11 +1,11 @@
 ---
 stage: Plan
-group: Project Management
+group: Work Items
 info: Any user with at least the Maintainer role can merge updates to this content. For details, see <https://docs.gitlab.com/development/development_processes/#development-guidelines-review>.
 title: GitLab for Jira Cloud app development
 ---
 
-Developers have several options for how set up a development environment for the GitLab for Jira Cloud app:
+Developers have several options for how to set up a development environment for the GitLab for Jira Cloud app:
 
 1. A full environment [with Jira](#set-up-with-jira). Use this when you need to test interactions with Jira.
 1. A full environment [with a Jira Connect proxy](#setting-up-a-jira-connect-proxy). Use this when you need to test multiple GitLab instances connecting to Jira through a Jira Connect proxy, or when testing changes to the Jira Connect proxy itself.
@@ -28,7 +28,7 @@ The following are required to install the app:
 
   <!-- vale gitlab_base.Spelling = NO -->
 
-  GitLab team members **must not** use tunneling tools such as Serveo or `ngrok`. These are
+  GitLab team members must not use tunneling tools such as Serveo or `ngrok`. These are
   security risks, and must not be run on GitLab developer laptops.
 
   <!-- vale gitlab_base.Spelling = YES -->
@@ -70,7 +70,7 @@ To install the app in Jira:
    You can also select **Getting Started** to open the configuration page rendered from your GitLab instance.
 
    > [!note]
-   > any changes to the app descriptor requires you to uninstall then reinstall the app.
+   > Any changes to the app descriptor require you to uninstall then reinstall the app.
 
 1. If the **Installed and ready to go!** dialog opens asking you to **Get started**, do not get started yet
    and instead select **Close**.
@@ -103,7 +103,7 @@ The following steps describe setting up an environment to test the GitLab OAuth 
 
 ### Set up the app in Jira
 
-Ensure you have [set up OAuth first](#set-up-the-gitlab-oauth-authentication-flow) first before doing these steps,
+Ensure you have [set up OAuth](#set-up-the-gitlab-oauth-authentication-flow) first before doing these steps,
 otherwise these steps fail.
 
 1. In Jira, go to **Jira settings** > **Apps** > **Manage apps**.
@@ -145,7 +145,7 @@ To set up a development Jira Connect Proxy:
 
     <!-- vale gitlab_base.Spelling = NO -->
 
-    GitLab team members **must not** use tunneling tools such as Serveo or `ngrok`. These are
+    GitLab team members must not use tunneling tools such as Serveo or `ngrok`. These are
     security risks, and must not be run on GitLab developer laptops.
 
     <!-- vale gitlab_base.Spelling = YES -->
@@ -209,7 +209,7 @@ If the _Installed and ready to go!_ dialog opens, select **Close** (don't select
 If you do not require Jira to test with, you can use the [Jira connect test tool](https://gitlab.com/gitlab-org/foundations/import-and-integrate/jira-connect-test-tool) and your local GDK.
 
 1. Clone the [**Jira-connect-test-tool**](https://gitlab.com/gitlab-org/foundations/import-and-integrate/jira-connect-test-tool) `git clone git@gitlab.com:gitlab-org/manage/integrations/jira-connect-test-tool.git`.
-1. Start the app `bundle exec rackup`. (The app requires your GDK GitLab to be available on `http://127.0.0.1:3000`.).
+1. Start the app `bundle exec rackup`. (The app requires your GDK GitLab to be available on `http://127.0.0.1:3000`.)
 1. Open `config/gitlab.yml` and uncomment the `jira_connect` config.
 1. If running GDK on a domain other than `localhost`, you must add the domain to `additional_iframe_ancestors`. For example:
 

@@ -7,7 +7,9 @@ module Types
         graphql_name 'VirtualRegistryCleanupPolicy'
         description 'Represents a virtual registry cleanup policy'
 
-        authorize :admin_virtual_registry
+        authorize :read_virtual_registry_cleanup_policy
+        authorize_granular_token permissions: :read_virtual_registry_cleanup_policy, boundary: :group,
+          boundary_type: :group
 
         alias_method :policy, :object
 
@@ -67,6 +69,8 @@ module Types
 
         field :last_run_detailed_metrics, ::Types::VirtualRegistries::Cleanup::PolicyLastRunDetailedMetricsType,
           null: true,
+          directives: granular_scope_directive(
+            permissions: :read_virtual_registry_cleanup_policy, boundary: :group, boundary_type: :group),
           description: 'Detailed metrics from the last cleanup run.',
           experiment: { milestone: '18.7' }
         # rubocop:enable GraphQL/ExtractType

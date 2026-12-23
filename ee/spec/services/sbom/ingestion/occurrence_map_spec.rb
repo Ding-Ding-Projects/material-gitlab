@@ -268,7 +268,7 @@ RSpec.describe Sbom::Ingestion::OccurrenceMap, feature_category: :dependency_man
           build_stubbed(:ci_reports_sbom_component, purl_type: 'apk', properties: report_component_properties)
         end
 
-        it do
+        it 'returns the package manager mapped from the trivy PkgType' do
           is_expected.to eq('apk')
         end
       end
@@ -286,6 +286,38 @@ RSpec.describe Sbom::Ingestion::OccurrenceMap, feature_category: :dependency_man
         end
 
         it { is_expected.to eq('npm') }
+      end
+    end
+
+    context 'when a package manager is set on the component' do
+      let(:component_with_package_manager) do
+        build_stubbed(:ci_reports_sbom_component, purl_type: 'pypi', package_manager: 'poetry')
+      end
+
+      let(:source_with_package_manager) do
+        build_stubbed(:ci_reports_sbom_source, data: { 'package_manager' => { 'name' => 'npm' } })
+      end
+
+      it 'reads it before the package manager of the source' do
+        occurrence_map = described_class.new(component_with_package_manager, source_with_package_manager)
+
+        expect(occurrence_map.packager).to eq('poetry')
+      end
+
+      it 'reads it before the package manager of the properties of the component' do
+        component = build_stubbed(:ci_reports_sbom_component, :with_trivy_properties, package_manager: 'poetry')
+
+        expect(described_class.new(component, report_source).packager).to eq('poetry')
+      end
+
+      it 'reads the package manager of the source when the component has none' do
+        component = build_stubbed(:ci_reports_sbom_component)
+
+        expect(described_class.new(component, source_with_package_manager).packager).to eq('npm')
+      end
+
+      it 'reads the package manager of the source when there is no component' do
+        expect(described_class.new(nil, source_with_package_manager).packager).to eq('npm')
       end
     end
   end

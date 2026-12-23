@@ -65,20 +65,12 @@ export default {
 
     if (el.closest('.js-code-navigation') && !isCurrentElementPopoverOpen) {
       const { lineIndex, charIndex } = el.dataset;
-      const blobViewer = el.closest('.file-holder')?.querySelector('.blob-viewer');
 
-      let offsetLeft = 0;
-      const blobContent = document.querySelector('.line-numbers')?.nextElementSibling;
-
-      if (blobContent?.classList.contains('blob-content')) {
-        offsetLeft = blobContent.offsetLeft;
-      }
-
+      // The token's place in the blob. The popover itself is positioned next
+      // to the token, which getCurrentHoverElement() returns.
       position = {
-        x: (el.offsetLeft || 0) + offsetLeft,
-        y: el.offsetTop + (blobViewer?.offsetTop || 0) || 0,
-        height: el.offsetHeight,
         lineIndex: parseInt(lineIndex, 10),
+        charIndex: parseInt(charIndex, 10),
       };
       definition = data[`${lineIndex}:${charIndex}`];
 

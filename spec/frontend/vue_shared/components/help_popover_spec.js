@@ -54,10 +54,14 @@ describe('HelpPopover', () => {
   });
 
   describe('aria label', () => {
-    it('renders default "Help" label when no content or custom aria label is provided', () => {
-      createComponent({ props: { options: {} } });
+    describe('when no content or custom aria label is provided', () => {
+      beforeEach(() => {
+        createComponent({ props: { options: {} } });
+      });
 
-      expect(findQuestionButton().attributes('aria-label')).toBe('Help');
+      it('renders default "Help" label', () => {
+        expect(findQuestionButton().attributes('aria-label')).toBe('Help');
+      });
     });
 
     it('renders custom aria label', () => {
@@ -167,6 +171,17 @@ describe('HelpPopover', () => {
 
     it('uses the given icon', () => {
       expect(findQuestionButton().props('icon')).toBe('information-o');
+    });
+  });
+
+  describe('with a shown listener', () => {
+    it('forwards the popover shown event', () => {
+      const onShown = jest.fn();
+      createComponent({ listeners: { shown: onShown } });
+
+      findPopover().vm.$emit('shown');
+
+      expect(onShown).toHaveBeenCalledTimes(1);
     });
   });
 

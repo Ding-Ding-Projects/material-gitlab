@@ -27,6 +27,6 @@ export default {
     {{ errorMessage }}
   </gl-alert>
   <div v-else>
-    <slot></slot>
+    <slot />
   </div>
 </template>

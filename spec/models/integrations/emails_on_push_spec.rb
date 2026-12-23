@@ -56,22 +56,36 @@ RSpec.describe Integrations::EmailsOnPush, feature_category: :source_code_manage
       using RSpec::Parameterized::TableSyntax
 
       where(:case_name, :branches_to_be_notified, :branch_being_pushed_to, :expected_action) do
-        'pushing to a random branch and notification configured for all branches'                           | 'all'                   | 'random'             | 'sending email'
-        'pushing to the default branch and notification configured for all branches'                        | 'all'                   | 'master'             | 'sending email'
-        'pushing to a protected branch and notification configured for all branches'                        | 'all'                   | 'a-protected-branch' | 'sending email'
-        'pushing to a random branch and notification configured for default branch only'                    | 'default'               | 'random'             | 'not sending email'
-        'pushing to the default branch and notification configured for default branch only'                 | 'default'               | 'master'             | 'sending email'
-        'pushing to a protected branch and notification configured for default branch only'                 | 'default'               | 'a-protected-branch' | 'not sending email'
-        'pushing to a random branch and notification configured for protected branches only'                | 'protected'             | 'random'             | 'not sending email'
-        'pushing to the default branch and notification configured for protected branches only'             | 'protected'             | 'master'             | 'not sending email'
-        'pushing to a protected branch and notification configured for protected branches only'             | 'protected'             | 'a-protected-branch' | 'sending email'
-        'pushing to a random branch and notification configured for default and protected branches only'    | 'default_and_protected' | 'random'             | 'not sending email'
-        'pushing to the default branch and notification configured for default and protected branches only' | 'default_and_protected' | 'master'             | 'sending email'
-        'pushing to a protected branch and notification configured for default and protected branches only' | 'default_and_protected' | 'a-protected-branch' | 'sending email'
+        'pushing to a random branch and notification configured for all branches' |
+          'all' | 'random' | 'sending email'
+        'pushing to the default branch and notification configured for all branches' |
+          'all' | 'master' | 'sending email'
+        'pushing to a protected branch and notification configured for all branches' |
+          'all' | 'a-protected-branch' | 'sending email'
+        'pushing to a random branch and notification configured for default branch only' |
+          'default' | 'random' | 'not sending email'
+        'pushing to the default branch and notification configured for default branch only' |
+          'default' | 'master' | 'sending email'
+        'pushing to a protected branch and notification configured for default branch only' |
+          'default' | 'a-protected-branch' | 'not sending email'
+        'pushing to a random branch and notification configured for protected branches only' |
+          'protected' | 'random' | 'not sending email'
+        'pushing to the default branch and notification configured for protected branches only' |
+          'protected' | 'master' | 'not sending email'
+        'pushing to a protected branch and notification configured for protected branches only' |
+          'protected' | 'a-protected-branch' | 'sending email'
+        'pushing to a random branch and notification configured for default and protected branches only' |
+          'default_and_protected' | 'random' | 'not sending email'
+        'pushing to the default branch and notification configured for default and protected branches only' |
+          'default_and_protected' | 'master' | 'sending email'
+        'pushing to a protected branch and notification configured for default and protected branches only' |
+          'default_and_protected' | 'a-protected-branch' | 'sending email'
       end
 
       with_them do
-        include_examples params[:expected_action], branches_to_be_notified: params[:branches_to_be_notified], branch_being_pushed_to: params[:branch_being_pushed_to]
+        include_examples params[:expected_action],
+          branches_to_be_notified: params[:branches_to_be_notified],
+          branch_being_pushed_to: params[:branch_being_pushed_to]
       end
     end
   end

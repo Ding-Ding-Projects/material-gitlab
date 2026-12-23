@@ -9,10 +9,6 @@ RSpec.describe 'User Settings > Granular personal access tokens > sudo capabilit
   let_it_be(:admin) { create(:admin, :with_namespace) }
   let_it_be(:non_admin) { create(:user, :with_namespace) }
 
-  before do
-    stub_feature_flags(granular_personal_access_tokens: true)
-  end
-
   context 'when the user is not an administrator' do
     before do
       sign_in(non_admin)
@@ -21,7 +17,7 @@ RSpec.describe 'User Settings > Granular personal access tokens > sudo capabilit
 
     it 'does not show the sudo checkbox' do
       expect(page).to have_field('Name')
-      expect(page).not_to have_selector('[data-testid="sudo-checkbox"]')
+      expect(page).to have_no_css('[data-testid="sudo-checkbox"]')
     end
   end
 
@@ -33,7 +29,7 @@ RSpec.describe 'User Settings > Granular personal access tokens > sudo capabilit
     end
 
     it 'shows the sudo checkbox', :aggregate_failures do
-      expect(page).to have_selector('[data-testid="sudo-checkbox"]')
+      expect(page).to have_css('[data-testid="sudo-checkbox"]')
       expect(page).to have_text('Use token to act on behalf of other users (sudo)')
     end
 
@@ -43,7 +39,7 @@ RSpec.describe 'User Settings > Granular personal access tokens > sudo capabilit
 
       check 'Use token to act on behalf of other users (sudo)'
 
-      choose 'All groups and projects that I\'m a member of'
+      choose 'All groups and projects I have access to'
 
       within_testid('resource-tree') do
         click_button 'Toggle Groups category'

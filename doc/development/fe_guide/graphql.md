@@ -41,8 +41,8 @@ can help you learn how to integrate Vue Apollo.
 
 For other use cases, check out the [Usage outside of Vue](#usage-outside-of-vue) section.
 
-We use [Immer](https://immerjs.github.io/immer/) for immutable cache updates;
-see [Immutability and cache updates](#immutability-and-cache-updates) for more information.
+We use [Immer](https://immerjs.github.io/immer/) for immutable cache updates.
+See [Immutability and cache updates](#immutability-and-cache-updates) for more information.
 
 ### Tooling
 
@@ -103,16 +103,77 @@ Default client accepts two parameters: `resolvers` and `config`.
 
 ### Multiple client queries for the same object
 
-If you are making multiple queries to the same Apollo client object you might encounter the following error: `Cache data may be lost when replacing the someProperty field of a Query object. To address this problem, either ensure all objects of SomeEntityhave an id or a custom merge function`. We are already checking `id` presence for every GraphQL type that has an `id`, so this shouldn't be the case (unless you see this warning when running unit tests; in this case ensure your mocked responses contain an `id` whenever it's requested).
+If you are making multiple queries to the same Apollo client object you might encounter the following error: `Cache data may be lost when replacing the someProperty field of a Query object. To address this problem, either ensure all objects of SomeEntity have an id or a custom merge function`. We are already checking `id` presence for every GraphQL type that has an `id`, so this shouldn't be the case (unless you see this warning when running unit tests. In this case, ensure your mocked responses contain an `id` whenever it's requested).
 
 When `SomeEntity` type doesn't have an `id` property in the GraphQL schema, to fix this warning we need to define a custom merge function.
 
 We have some client-wide types with `merge: true` defined in the default client as [`typePolicies`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/app/assets/javascripts/lib/graphql.js) (this means that Apollo will merge existing and incoming responses in the case of subsequent queries). Consider adding `SomeEntity` there or defining a custom merge function for it.
 
+### Query deduplication (and when to disable it)
+
+By default, Apollo Client enables deduplication of queries.
+
+When deduplication is on, an operation reuses an identical request already in flight (same query
+document and same variables) instead of sending a new one.
+A refetch that happens while an earlier identical request is still in flight does not reach the
+network.
+It receives the response of the request that is already in flight.
+
+This behavior usually helps.
+For example, several components can mount at the same time and request the same data with one
+network call.
+
+However, deduplication can cause a problem when a query refetches while an earlier, identical
+refetch is still in flight, and a mutation lands in between.
+The later refetch does not reach the network.
+It reuses the earlier request's response, which reflects a snapshot from before the mutation.
+The UI shows the wrong state until you reload the page.
+Refetches happen explicitly through `refetch()`.
+They also happen implicitly when a `cache-and-network` query re-runs after a cache write.
+
+This race is more likely to surface as a flaky test than as a bug report from real usage.
+A person takes noticeably longer between two actions than an automated test does, so a test that
+fires the same two actions back to back is more likely to catch the second dispatch while the
+first refetch is still in flight.
+
+Opt out of deduplication for a query that can be re-dispatched (same document and variables) while
+an earlier dispatch is still in flight, when the later dispatch needs a genuinely fresh round trip
+for one of these reasons:
+
+- Freshness across a mutation race: a mutation can change state between the two dispatches, but
+  the deduped call inherits the earlier, stale response instead of fetching again.
+- Per-call cancellation or identity: the call carries its own `AbortController` signal, or other
+  per-call context, that must attach to its own request instead of silently riding an earlier
+  call's shared one.
+- On-demand confirmation semantics: the call is an imperative "fetch now" (`refetch()`,
+  `refresh()`, `client.query()`) that must produce a real round trip every time, not whatever an
+  in-flight identical call happens to return.
+
+To opt out of deduplication for one query, add `context: { queryDeduplication: false }` to the
+query options.
+Vue smart queries pass `context` through to `watchQuery`, so the same option works there:
+
+```javascript
+apollo: {
+  items: {
+    query: itemsQuery,
+    fetchPolicy: fetchPolicies.CACHE_AND_NETWORK,
+    context: { queryDeduplication: false },
+  },
+},
+```
+
+With deduplication off, every fetch becomes a separate network request.
+Apollo keeps only the result of the newest request for each watched query.
+Apollo discards a stale response from a superseded request instead of writing it to the cache.
+
+Do not opt out for queries that many components fetch at the same time.
+The point of deduplication is to share those requests.
+
 ## GraphQL Queries
 
-To save query compilation at runtime, webpack can directly import `.graphql`
-files. This allows webpack to pre-process the query at compile time instead
+To save query compilation at runtime, Rspack can directly import `.graphql`
+files. Rspack then pre-processes the query at compile time instead
 of the client doing compilation of queries.
 
 To distinguish queries from mutations and fragments, the following naming convention is recommended:
@@ -125,7 +186,7 @@ If you are using queries for the [CustomersDot GraphQL endpoint](https://gitlab.
 
 ### Feature category requirement
 
-All GraphQL query, mutation, and subscription files **must** include a comment that specifies their feature category. This requirement is enforced by the `local-rules/graphql-require-feature-category` ESLint rule.
+All GraphQL query, mutation, and subscription files must include a comment that specifies their feature category. This requirement is enforced by the `local-rules/graphql-require-feature-category` ESLint rule.
 
 Add a comment at the top of your `.graphql` file in the following format:
 
@@ -146,7 +207,7 @@ If present, the urgency comment must use one of these valid values:
 - `default` - For standard operations
 - `low` - For non-critical background operations
 
-The urgency tag is **optional**. If you omit it, there will be no linter error. However, if you include it, the value must be one of the valid options listed above.
+The urgency tag is optional. If you omit it, there will be no linter error. However, if you include it, the value must be one of the valid options listed above.
 
 #### Format
 
@@ -200,7 +261,7 @@ import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 const primaryKeyId = getIdFromGraphQLId(data.id);
 ```
 
-**It is required** to query global `id` for every GraphQL type that has an `id` in the schema:
+It is required to query global `id` for every GraphQL type that has an `id` in the schema:
 
 ```javascript
 query allReleases(...) {
@@ -236,7 +297,7 @@ query allReleases(...) {
 
 ## Skip query with async variables
 
-Whenever a query has one or more variable that requires another query to have executed before it can run, it is **vital** to add a `skip()` property to the query with all relations.
+Whenever a query has one or more variables that require another query to have executed before it can run, it is vital to add a `skip()` property to the query with all relations.
 
 Failing to do so will result in the query executing twice: once with the default value (whatever was defined on the `data` property or `undefined`) and once more once the initial query is resolved, triggering a new variable value to be injected in the smart query and then refetched by Apollo.
 
@@ -273,13 +334,36 @@ apollo: {
 }
 ```
 
+## Request budget and rate limits
+
+Every HTTP request a page makes counts against the user's
+[rate limit](../../user/gitlab_com/rate_limits.md). A complex page such as a
+merge request with diffs, discussions, sidebar widgets, and the merge widget can
+consume a significant portion of this budget on a single page load. A few quick
+navigations can exhaust it entirely.
+
+To stay within these limits:
+
+- **Batch GraphQL queries** with a shared `batchKey` whenever possible. See
+  [Batching similar queries](#batching-similar-queries).
+- **Split queries only when necessary**, for example when a single query exceeds
+  complexity limits or when components load data lazily on user interaction.
+- **Avoid polling when possible.** Prefer [subscriptions](#subscriptions) or
+  [ETag-based caching](../polling.md) over short-interval polling.
+
 ## Splitting queries in GraphQL
 
 Splitting queries in Apollo is often done to optimize data fetching by breaking down larger, monolithic queries into smaller, more manageable pieces.
 
+> [!warning]
+> Every split query that fires on page load is a separate HTTP request unless you
+> batch it with a `batchKey`. Before splitting a query, consider whether the split
+> is necessary and whether the resulting queries should share a
+> [batch key](#batching-similar-queries).
+
 ### Why split queries in GraphQL
 
-1. **Increased query complexity** We have [limits](../../api/graphql/_index.md#limits) for GraphQL queries which should be adhered to.
+1. **Increased query complexity** We have [limits](../../api/graphql/_index.md#limits) for GraphQL queries which should be adhered to. See [Query performance](#query-performance) for why large queries are costly on the server.
 1. **Performance** Smaller, targeted queries often result in faster response times from the server, which directly benefits the frontend by getting data to the client sooner.
 1. **Better Component Decoupling and Maintainability** Each component can handle its own data needs, making it easier to reuse components across your app without requiring access to a large, shared query.
 
@@ -287,7 +371,9 @@ Splitting queries in Apollo is often done to optimize data fetching by breaking 
 
 1. Define multiple queries and use them independently in various parts of your component hierarchy. This way, each component fetches only the data it needs.
 
-If you look at [work item query architecture](../work_items_widgets.md#frontend-architecture) , we have [split the queries](../work_items_widgets.md#widget-responsibility-and-structure) for most of the widgets for the same reason of query complexity and splitting of concerned data.
+If you look at [work item query architecture](../work_items_widgets.md#frontend-architecture),
+we have [split the queries](../work_items_widgets.md#widget-responsibility-and-structure) for
+most of the widgets for the same reason of query complexity and splitting of concerned data.
 
 ```javascript
 #import "ee_else_ce/work_items/graphql/work_item_development.fragment.graphql"
@@ -299,8 +385,8 @@ query workItemDevelopment($id: WorkItemID!) {
     namespace {
       id
     }
-    widgets {
-      ... on WorkItemWidgetDevelopment {
+    features {
+      development {
         ...WorkItemDevelopmentFragment
       }
     }
@@ -316,8 +402,8 @@ query workItemParticipants($fullPath: ID!, $iid: String!) {
     id
     workItem(iid: $iid) {
       id
-      widgets {
-        ... on WorkItemWidgetParticipants {
+      features {
+        participants {
           type
           participants {
             nodes {
@@ -385,12 +471,261 @@ query workspaceAutocompleteUsersSearch(
 }
 ```
 
-**CAUTION** We have to be careful to make sure that we do not invalidate the existing GraphQL queries when we split queries. We should ensure to check the inspector that the same queries are not called multiple times when we split queries.
+When you split queries, make sure you do not invalidate the existing GraphQL queries.
+In the inspector, check that the same queries are not called multiple times.
+
+## Query performance
+
+A frontend-only change to a `.graphql` file can add database queries on the server.
+The shape of a query decides how much work the server does to answer it.
+Reviewers of frontend MRs should treat query changes like any other data-fetching change.
+
+### How query shape maps to database work
+
+Every nested connection in a query is a resolver call per parent object, and field-level authorization runs a policy check per object.
+When a query selects a connection or association inside a list, the server fetches that data once per row unless the backend batches the loads.
+The cost multiplies by the page size.
+
+For example, adding a nested selection to a fragment used in a list:
+
+```graphql
+# Before: one query for the list.
+query sessions {
+  sessions(first: 20) {
+    nodes {
+      id
+      title
+    }
+  }
+}
+
+# After: the list query plus one snapshot lookup per session, and one
+# messages lookup per snapshot, unless the backend batches them.
+query sessions {
+  sessions(first: 20) {
+    nodes {
+      id
+      title
+      latestSnapshot {
+        id
+        messages {
+          nodes {
+            id
+            content
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+With a page size of 20, the "after" query can issue dozens of extra database queries per page render.
+Each returned object also goes through its own authorization check.
+The [query complexity and depth limits](../../api/graphql/_index.md#limits) (`DEFAULT_MAX_COMPLEXITY = 200`, `DEFAULT_MAX_DEPTH = 15` in `app/graphql/gitlab_schema.rb`) are a ceiling on request size, not a guarantee that a request is cheap.
+A query well under the complexity limit can still fan out into many database queries.
+
+When a list needs nested data, pick the first of these options that fits, in order of preference:
+
+1. Use a field that the backend already batches with `BatchLoader::GraphQL` or preloads with `LooksAhead`, or add batching in a paired backend MR.
+1. Paginate the nested connection or pass a `first:` argument to bound how much each parent fetches.
+1. Issue a separate query only for the row the user expands, instead of fetching nested data for every row.
+
+### Warning signs in a `.graphql` diff
+
+- Nesting deeper than roughly three connection levels.
+- A connection or sub-list inside a list without a `first:` argument.
+- Fields known to be expensive, such as checkpoints, pipelines, or diff stats.
+
+Two of these are linted in the `eslint` CI job:
+
+- Depth: `@graphql-eslint/selection-set-depth` fails a query deeper than 8 selection sets.
+- Unbounded nested connections: `local-rules/graphql-no-unbounded-nested-connection` fails a connection selected inside a list without a `first:` or `last:` argument.
+
+The rest is reviewer judgment: a plain list field nested in a list, and the expensive fields.
+
+`@graphql-eslint/selection-set-depth` counts every nested selection set, so a connection's `nodes` wrapper adds a level of its own.
+This query reports `exceeds maximum operation depth of 8`: four connection levels under `project` and `pipeline` put the leaf `name` at depth 10.
+
+```graphql
+query pipelineJobNeeds($fullPath: ID!, $iid: ID!) {
+  project(fullPath: $fullPath) {
+    id
+    pipeline(iid: $iid) {
+      id
+      stages(first: 10) {
+        nodes {
+          id
+          groups(first: 10) {
+            nodes {
+              id
+              jobs(first: 10) {
+                nodes {
+                  id
+                  needs(first: 10) {
+                    nodes {
+                      id
+                      name
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+This one passes: three connection levels put the leaf at depth 8.
+Fetch `needs` for a single job in a separate query when the user expands it.
+
+```graphql
+query pipelineJobs($fullPath: ID!, $iid: ID!) {
+  project(fullPath: $fullPath) {
+    id
+    pipeline(iid: $iid) {
+      id
+      stages(first: 10) {
+        nodes {
+          id
+          groups(first: 10) {
+            nodes {
+              id
+              jobs(first: 10) {
+                nodes {
+                  id
+                  name
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+`local-rules/graphql-no-unbounded-nested-connection` reports a connection field that is selected inside a list and has neither a `first:` nor a `last:` argument.
+This query reports `` `notes` is a connection selected inside a list without `first:` or `last:` ``, because `notes` sits under `issues.nodes`:
+
+```graphql
+query issueNotes($fullPath: ID!) {
+  project(fullPath: $fullPath) {
+    id
+    issues(first: 20) {
+      nodes {
+        id
+        notes {
+          nodes {
+            id
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+The same query passes with the nested connection bounded:
+
+```graphql
+query issueNotes($fullPath: ID!) {
+  project(fullPath: $fullPath) {
+    id
+    issues(first: 20) {
+      nodes {
+        id
+        notes(first: 5) {
+          nodes {
+            id
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+The rule's `allow` option in `eslint.config.mjs` exempts connection fields by name (currently `assignees` and `labels`), so those pass without a `first:` argument wherever they are selected.
+The local rule checks fragments as their own definitions, not at their spread sites, so a fragment that selects a connection without `first:` passes lint and is caught only when a reviewer looks at where it is spread.
+
+For the full reviewer procedure, see [frontend GraphQL fragment changes](../graphql_guide/reviewing.md#frontend-graphql-fragment-changes).
+
+### Strategies to decompose queries
+
+A lint failure means the query fetches too much in one request.
+Split the query instead of adjusting it until the rule passes.
+The strategies below are in order of preference.
+
+#### Load nested data when the user asks for it
+
+Most lists show one line per item and reveal details on expand or open.
+Fetch the detail at that moment with a second query keyed by the item's ID.
+The `pipelineJobs` and `needs` example above does this.
+The nesting disappears, so both rules pass, and the list renders with less data.
+
+#### Give nested connections a small page size
+
+Some rows need a few children on first render, such as the first labels or the latest comment.
+Bound the connection with `first:` set to the number the UI shows.
+If more can exist, show a count or a "view all" link to a paginated view.
+This bounds the fan-out but does not reduce depth, so a deep query may still need another strategy.
+
+#### Query the children from the top
+
+Fetch children through their own top-level field and pagination rather than through the parent list.
+For example, load `project.issues(first: 20)` for the list and load notes with a separate query that takes an issue ID.
+Two flat queries paginate, cache, and reuse more easily than one deep query, and each stays under the depth limit.
+This only helps when paired with the first strategy: run the child query for the item the user opened, not for every row.
+Running it per row recreates the N+1 the lint caught.
+
+#### Use a batched field
+
+A nested field is cheap when the backend batches it with `BatchLoader::GraphQL` or preloads it with `LooksAhead`.
+If the field is batched and the query is within the depth limit, leave the query as it is.
+If it is not batched, add the batching in a paired backend MR rather than reshaping the query for the lint.
+
+#### Suppressing a rule
+
+Suppress a rule only when the fan-out is bounded by something the linter cannot see, for example a parent connection with `first: 1`.
+
+- Add `# eslint-disable-next-line` in the `.graphql` file with a comment that says why, and get the reviewer's agreement.
+- Use the `.eslint_todo/` lists only for queries that predate the rules. New queries do not go there.
+- Add a field to the rule's `allow` option only when it is small and batched everywhere, like `labels`. That is a schema-wide decision, not a per-query one.
+
+### How to check locally
+
+- Request the [query complexity](../../api/graphql/getting_started.md#query-complexity) with `queryComplexity { score limit }` alongside the query.
+- Watch the [performance bar](../../administration/monitoring/performance/performance_bar.md), [Bullet](../profiling.md#bullet), or `development.log` on a page that runs the query.
+  Use test data with more than one parent record.
+- When the frontend change is paired with a backend one, add or extend a `QueryRecorder` request spec.
+  Specs live under `spec/requests/api/graphql/` or `ee/spec/requests/api/graphql/`.
+  For an example, see [testing tips and tricks](../api_graphql_styleguide.md#testing-tips-and-tricks).
+- Lint the `.graphql` file with the GraphQL lint rules.
+  They need the [schema dump](tooling.md#graphql-schema-and-operations-validation), so run `./scripts/dump_graphql_schema`, then `yarn run lint:eslint path/to/file.query.graphql`.
+  Without the dump, ESLint reports a parsing error on every `.graphql` file, as it did before these rules existed.
+  When the change is to a fragment, lint the operation files that spread it as well, because the depth rule counts `#import`ed fragments at each spread.
+
+### When to ask for a backend or database review
+
+A frontend MR that adds a nested connection or an unbounded list to an existing query needs a backend reviewer.
+Ask the owning group, or a member of `@gitlab-org/graphql-experts`.
+Anything that reads from a partitioned or large table goes through the [database review process](../database_review.md).
+
+### Related guides
+
+- [How to see N+1 problems in development](../api_graphql_styleguide.md#how-to-see-n1-problems-in-development)
+- [Batch loading](../graphql_guide/batchloader.md)
+- [GraphQL pagination](../graphql_guide/pagination.md)
 
 ## Immutability and cache updates
 
 From Apollo version 3.0.0 all the cache updates need to be immutable. It needs to be replaced entirely
-with a **new and updated** object.
+with a new and updated object.
 
 To facilitate the process of updating the cache and returning the new object we
 use the library [Immer](https://immerjs.github.io/immer/).
@@ -444,6 +779,47 @@ new Vue({
 
 Read more about [Vue Apollo](https://github.com/vuejs/vue-apollo) in the [Vue Apollo documentation](https://vue-apollo.netlify.app/guide/).
 
+### Declare queries in the `apollo` property
+
+When a query runs as the component loads, declare it as a
+[smart query](https://apollo.vuejs.org/api/smart-query.html) in the component's `apollo` property.
+Call `this.$apollo.query()` from a lifecycle hook or method only when a smart query
+does not fit, for example to
+[fetch all pages recursively](#using-a-recursive-query-in-components) or to
+[fetch data from a subscription handler](#batch-subscription-triggered-fetches).
+To start a query on a user action, see [Manually triggering queries](#manually-triggering-queries).
+
+A smart query tracks its own loading state in `this.$apollo.queries.<name>.loading`
+and runs again when its reactive variables change.
+
+In a smart query:
+
+- Use `update()` to map the response to the value the component property holds.
+- Use `result()` only for side effects of the fetch, such as calling a method on a child component.
+- Use `skip()` to prevent the query from running.
+
+```javascript
+export default {
+  apollo: {
+    groups: {
+      query: groupsQuery,
+      variables() {
+        return { fullPath: this.fullPath };
+      },
+      update(data) {
+        return data.group?.descendantGroups?.nodes ?? [];
+      },
+      result() {
+        this.$nextTick(() => this.$refs.chart?.resize());
+      },
+      skip() {
+        return !this.fullPath;
+      },
+    },
+  },
+};
+```
+
 ### Local state with Apollo
 
 It is possible to manage an application state with Apollo when creating your default client.
@@ -451,7 +827,7 @@ It is possible to manage an application state with Apollo when creating your def
 #### Using client-side resolvers
 
 The default state can be set by writing to the cache after setting up the default client. In the
-example below, we are using query with `@client` Apollo directive to write the initial data to
+example below, we are using a query with the `@client` Apollo directive to write the initial data to
 Apollo cache and then get this state in the Vue component:
 
 ```javascript
@@ -622,7 +998,7 @@ of the backend.
 
 #### Implementing frontend queries and mutations ahead of the backend
 
-In such case, the frontend defines GraphQL schemas or fields that do not correspond to any
+In such a case, the frontend defines GraphQL schemas or fields that do not correspond to any
 backend resolver yet. This is fine as long as the implementation is properly feature-flagged so it
 does not translate to public-facing errors in the product. However, we do validate client-side
 queries/mutations against the backend GraphQL schema with the `graphql-verify` CI job.
@@ -660,7 +1036,7 @@ the appropriate issue.
 #### Feature-flagged queries
 
 In cases where the backend is complete and the frontend is being implemented behind a feature flag,
-a couple options are available to leverage the feature flag in the GraphQL queries.
+a couple of options are available to leverage the feature flag in the GraphQL queries.
 
 ##### The `@include` directive
 
@@ -710,7 +1086,7 @@ export default {
   apollo: {
     user: {
       query() {
-        return this.glFeatures.authorNameEnabled ? NEW_QUERY : ORIGINAL_QUERY,
+        return this.glFeatures.authorNameEnabled ? NEW_QUERY : ORIGINAL_QUERY;
       }
     }
   },
@@ -767,7 +1143,7 @@ for connection types. This means a "cursor" is used to keep track of where in th
 set the next items should be fetched from. [GraphQL Ruby Connection Concepts](https://graphql-ruby.org/pagination/connection_concepts.html)
 is a good overview and introduction to connections.
 
-Every connection type (for example, `DesignConnection` and `DiscussionConnection`) has a field `pageInfo` that contains an information required for pagination:
+Every connection type (for example, `DesignConnection` and `DiscussionConnection`) has a field `pageInfo` that contains information required for pagination:
 
 ```javascript
 pageInfo {
@@ -1165,8 +1541,12 @@ By default, the Apollo client sends one HTTP request from the browser per query.
 batch several queries in a single outgoing request and lower the number of requests by defining a
 [batchKey](https://www.apollographql.com/docs/react/api/link/apollo-link-batch-http/#batchkey).
 
-This can be helpful when a query is called multiple times from the same component but you
-want to update the UI once. In this example we use the component name as the key:
+Batching is the primary way to reduce the number of HTTP requests a page makes and
+stay within [rate limits](#request-budget-and-rate-limits). When multiple queries
+fire on page load, batch them under a shared key so they travel as one request.
+
+Use a descriptive key scoped to the page area, for example `MRSidebarData` or
+`MRWidgetData`:
 
 ```javascript
 export default {
@@ -1175,14 +1555,32 @@ export default {
     user: {
       query: QUERY_IMPORT,
       context: {
-        batchKey: 'MyComponent',
+        batchKey: 'MRWidgetData',
       },
     }
   },
 };
 ```
 
-The batch key can be the name of the component.
+Only queries with a `batchKey` are batched. Queries that share a `batchKey` are sent in the same
+request, up to 10 queries per request. To keep a query out of a batch, don't set a `batchKey`.
+You cannot configure the batch size for a client.
+
+#### When not to batch
+
+- **Queries with explicit `featureCategory`.** `BatchHttpLink` sends one set of
+  HTTP headers per request. If queries with different `featureCategory` values
+  share a batch, only one category is sent, and the others lose their attribution.
+  Keep queries with an explicit `featureCategory` unbatched so the
+  `x-gitlab-feature-category` header stays accurate.
+
+- **Slow queries.** A batched request returns only when the slowest query in the
+  batch completes. If you batch a fast query with a slow one, the fast query's
+  data is held back until the slow one finishes. Keep slow or expensive queries
+  out of the batch so the UI can update progressively as faster responses arrive.
+
+Server-side query complexity is evaluated per query, not per batch, so batching
+does not risk hitting complexity limits.
 
 #### Polling and Performance
 
@@ -1300,7 +1698,7 @@ If you are using Chrome and keep seeing `200` HTTP status codes, it might be thi
 
 ## Subscriptions
 
-We use [subscriptions](https://www.apollographql.com/docs/react/data/subscriptions/) to receive real-time updates from GraphQL API via websockets. Currently, the number of existing subscriptions is limited, you can check a list of available ones in [GraphqiQL explorer](https://gitlab.com/-/graphql-explorer)
+We use [subscriptions](https://www.apollographql.com/docs/react/data/subscriptions/) to receive real-time updates from the GraphQL API via websockets. Currently, the number of existing subscriptions is limited. You can check a list of available ones in the [GraphiQL explorer](https://gitlab.com/-/graphql-explorer)
 
 Refer to the [Real-time widgets developer guide](../real_time.md) for a comprehensive introduction to subscriptions.
 
@@ -1455,30 +1853,20 @@ export default {
 };
 ```
 
-#### Use polling as a safety net
+#### Do not add polling as a fallback
 
-Use visibility-aware polling alongside subscriptions to handle cases where WebSocket connections drop silently. ETag caching ensures these polling requests are lightweight.
+Do not poll next to a subscription to catch missed updates.
+Each poll runs the full query for every open page, and the subscription exists to avoid that cost.
 
-```javascript
-import { setupQueryPollingByVisibility, etagQueryHeaders } from '~/graphql_shared/utils';
+A subscriber misses an update when a rate limit drops the event.
+To make missed updates rare and short:
 
-const POLL_INTERVAL = 60000;
+- Send the current state of the record in the payload, so the next update corrects a missed one.
+- Declare `coalesce` on the subscription class, so the websocket nodes merge bursts of updates.
+- Keep rate limits high enough that typical traffic never reaches them.
 
-export default {
-  apollo: {
-    pipelines: {
-      query: getPipelinesQuery,
-      pollInterval: POLL_INTERVAL,
-      context() {
-        return etagQueryHeaders('ci/pipelines-page', this.projectPipelinesEtagPath);
-      },
-    },
-  },
-  created() {
-    setupQueryPollingByVisibility(this.$apollo.queries.pipelines, POLL_INTERVAL);
-  },
-};
-```
+For more information, see
+[limit and coalesce subscription updates](../api_graphql_styleguide.md#limit-and-coalesce-subscription-updates).
 
 #### Avoid subscription accumulation
 
@@ -1990,8 +2378,8 @@ Queries and mutations are held pending until explicitly resolved, enabling preci
 
 The helper provides two exports:
 
-- `createControlledMockApollo` (named) — **controlled mode**: queries hang until explicitly resolved.
-- `createMockApollo` (default) — **legacy mode**: queries resolve immediately.
+- `createControlledMockApollo` (named) - **controlled mode**: queries hang until explicitly resolved.
+- `createMockApollo` (default) - **legacy mode**: queries resolve immediately.
 
 Both accept `(handlers, resolvers, cacheOptions)`.
 
@@ -2103,7 +2491,7 @@ Tests using the default import get legacy mode (auto-resolution). To migrate to 
 
 The GitLab GraphQL mutations have two distinct error modes: [Top-level](#top-level-errors) and [errors-as-data](#errors-as-data).
 
-When utilising a GraphQL mutation, consider handling **both of these error modes** to ensure that the user receives the appropriate feedback when an error occurs.
+When utilising a GraphQL mutation, consider handling both of these error modes to ensure that the user receives the appropriate feedback when an error occurs.
 
 ### Top-level errors
 
@@ -2111,7 +2499,7 @@ These errors are located at the "top level" of a GraphQL response. These are non
 
 #### Handling top-level errors
 
-Apollo is aware of top-level errors, so we are able to leverage Apollo's various error-handling mechanisms to handle these errors. For example, handling Promise rejections after invoking the [`mutate`](https://www.apollographql.com/docs/react/api/core/ApolloClient/#ApolloClient.mutate) method, or handling the `error` event emitted from the [`ApolloMutation`](https://apollo.vuejs.org/api/apollo-mutation.html#events) component.
+Apollo is aware of top-level errors, so we are able to leverage Apollo's various error-handling mechanisms to handle these errors. For example, handling Promise rejections after invoking the [`mutate`](https://www.apollographql.com/docs/react/api/core/ApolloClient/#ApolloClient.mutate) method.
 
 Because these errors are not intended for users, error messages for top-level errors should be defined client-side.
 
@@ -2166,7 +2554,6 @@ When [using Vuex](#using-with-vuex), disable the cache when:
 
 - The data is being cached elsewhere
 - The use case does not need caching
-  if the data is being cached elsewhere, or if there is no need for it for the given use case.
 
 ```javascript
 import createDefaultClient, { fetchPolicies } from '~/lib/graphql';
@@ -2186,7 +2573,7 @@ To improve performance, sometimes we want to make initial GraphQL queries early.
 - Move all the queries you need initially in your application to `app/graphql/queries`;
 - Add `__typename` property to every nested query level:
 
-  ```javascript
+  ```graphql
   query getPermissions($projectPath: ID!) {
     project(fullPath: $projectPath) {
       __typename
@@ -2202,7 +2589,7 @@ To improve performance, sometimes we want to make initial GraphQL queries early.
 
 - If queries contain fragments, you need to move fragments to the query file directly instead of importing them:
 
-  ```javascript
+  ```graphql
   fragment PageInfo on PageInfo {
     __typename
     hasNextPage
@@ -2222,6 +2609,8 @@ To improve performance, sometimes we want to make initial GraphQL queries early.
         __typename
         tree(path: $path, ref: $ref) {
           __typename
+          trees {
+            __typename
             pageInfo {
               ...PageInfo
             }
@@ -2234,7 +2623,7 @@ To improve performance, sometimes we want to make initial GraphQL queries early.
 
 - If the fragment is used only once, we can also remove the fragment altogether:
 
-  ```javascript
+  ```graphql
   query getFiles(
     $projectPath: ID!
     $path: String
@@ -2246,6 +2635,8 @@ To improve performance, sometimes we want to make initial GraphQL queries early.
         __typename
         tree(path: $path, ref: $ref) {
           __typename
+          trees {
+            __typename
             pageInfo {
               __typename
               hasNextPage
@@ -2264,9 +2655,16 @@ To improve performance, sometimes we want to make initial GraphQL queries early.
   for your application. To add GraphQL startup calls, we use
   `add_page_startup_graphql_call` helper where the first parameter is a path to the
   query, the second one is an object containing query variables. Path to the query is
-  relative to `app/graphql/queries` folder: for example, if we need a
+  relative to `app/graphql/queries` folder: for example, if we need an
   `app/graphql/queries/repository/files.query.graphql` query, the path is
   `repository/files`.
+
+  ```haml
+  - current_route_path = request.fullpath.match(/-\/tree\/[^\/]+\/(.+$)/).to_a[1]
+  - add_page_startup_graphql_call('repository/path_last_commit', { projectPath: @project.full_path, ref: current_ref, path: current_route_path || "" })
+  - add_page_startup_graphql_call('repository/permissions', { projectPath: @project.full_path })
+  - add_page_startup_graphql_call('repository/files', { nextPageCursor: "", pageSize: 100, projectPath: @project.full_path, ref: current_ref, path: current_route_path || "/"})
+  ```
 
 ## Troubleshooting
 
@@ -2276,15 +2674,8 @@ If your unit test is failing because the response contains empty objects instead
 `__typename` field to the mocked responses.
 
 Alternatively, [GraphQL query fixtures](../testing_guide/frontend_testing.md#graphql-query-fixtures)
-automatically adds the `__typename` for you upon generation.
+automatically add the `__typename` for you upon generation.
 
 ### Warning about losing cache data
 
-Sometimes you can see a warning in the console: `Cache data may be lost when replacing the someProperty field of a Query object. To address this problem, either ensure all objects of SomeEntityhave an id or a custom merge function`. Check section about [multiple queries](#multiple-client-queries-for-the-same-object) to resolve an issue.
-
-  ```yaml
-  - current_route_path = request.fullpath.match(/-\/tree\/[^\/]+\/(.+$)/).to_a[1]
-  - add_page_startup_graphql_call('repository/path_last_commit', { projectPath: @project.full_path, ref: current_ref, path: current_route_path || "" })
-  - add_page_startup_graphql_call('repository/permissions', { projectPath: @project.full_path })
-  - add_page_startup_graphql_call('repository/files', { nextPageCursor: "", pageSize: 100, projectPath: @project.full_path, ref: current_ref, path: current_route_path || "/"})
-  ```
+Sometimes you can see a warning in the console: `Cache data may be lost when replacing the someProperty field of a Query object. To address this problem, either ensure all objects of SomeEntity have an id or a custom merge function`. Check section about [multiple queries](#multiple-client-queries-for-the-same-object) to resolve an issue.

@@ -5,7 +5,8 @@ module Analytics
     class StageAggregationWorker
       include ApplicationWorker
       include LoopWithRuntimeLimit
-      include CronjobQueue # rubocop:disable Scalability/CronWorkerContext -- worker does not perform work scoped to a context
+      include Analytics::CycleAnalytics::RuntimeBudget
+      include CronjobQueue
 
       MAX_RUNTIME = 270.seconds
 
@@ -15,13 +16,15 @@ module Analytics
       feature_category :value_stream_management
 
       def perform
-        loop_with_runtime_limit(MAX_RUNTIME) do |runtime_limiter|
-          batch = Analytics::CycleAnalytics::StageAggregation.load_batch
+        loop_with_runtime_limit(max_runtime) do |runtime_limiter|
+          batch = Analytics::CycleAnalytics::StageAggregation.load_batch.with_namespace_organization
           break if batch.empty?
 
           batch.each do |aggregation|
-            Analytics::CycleAnalytics::StageAggregatorService.new(aggregation: aggregation,
-              runtime_limiter: runtime_limiter).execute
+            with_context(organization: aggregation.namespace.organization) do
+              Analytics::CycleAnalytics::StageAggregatorService.new(aggregation: aggregation,
+                runtime_limiter: aggregation_runtime_limiter(runtime_limiter)).execute
+            end
 
             break if runtime_limiter.over_time?
           end

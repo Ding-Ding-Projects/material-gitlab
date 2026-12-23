@@ -1,4 +1,4 @@
-import { GlBadge, GlLink } from '@gitlab/ui';
+import { GlBadge, GlLink, GlSprintf } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import StuckBlock from '~/ci/job_details/components/stuck_block.vue';
 
@@ -9,6 +9,9 @@ describe('Stuck Block Job component', () => {
     wrapper = shallowMount(StuckBlock, {
       propsData: {
         ...props,
+      },
+      stubs: {
+        GlSprintf,
       },
     });
   };
@@ -54,6 +57,17 @@ describe('Stuck Block Job component', () => {
 
     it('renders information about the tags not being set', () => {
       expect(findStuckWithTags().exists()).toBe(true);
+      expect(findStuckWithTags().text()).toContain(
+        'This job is stuck because no runner can pick it up. A runner must be online and not paused.',
+      );
+      expect(findStuckWithTags().text()).toContain(
+        "only pick up jobs for protected branches and tags. The runner must also have all of the job's tags:",
+      );
+      const protectedRunnersLink = findStuckWithTags().find('a');
+      expect(protectedRunnersLink.text()).toBe('Protected runners');
+      expect(protectedRunnersLink.attributes('href')).toBe(
+        'https://docs.gitlab.com/ci/runners/configure_runners/#prevent-runners-from-revealing-sensitive-information',
+      );
       expect(findStuckNoActiveRunners().exists()).toBe(false);
       expect(findStuckNoRunners().exists()).toBe(false);
     });

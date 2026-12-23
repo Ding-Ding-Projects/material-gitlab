@@ -89,10 +89,12 @@ describe('SigninTabsMemoizer', () => {
     expect(setCookie).toHaveBeenCalledWith(currentTabKey, '#login-pane');
   });
 
-  it('overrides last selected tab with hash tag when given', () => {
-    window.location.hash = '#ldap';
-    createMemoizer();
+  describe('when the URL has a hash', () => {
+    it('overrides last selected tab with the hash', () => {
+      window.location.hash = '#ldap';
+      createMemoizer();
 
-    expect(setCookie).toHaveBeenCalledWith(currentTabKey, '#ldap');
+      expect(setCookie).toHaveBeenCalledWith(currentTabKey, '#ldap');
+    });
   });
 });

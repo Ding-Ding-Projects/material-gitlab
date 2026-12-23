@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Insights::Finders::ProjectsFinder do
+RSpec.describe Gitlab::Insights::Finders::ProjectsFinder, feature_category: :value_stream_management do
   let_it_be(:project1) { create(:project) }
   let_it_be(:project2) { create(:project) }
   let_it_be(:project3) { create(:project) }

@@ -21,13 +21,6 @@ module EE
 
           scope :project_id_in, ->(ids) { where(project_id: ids) }
 
-          scope :with_verification_state, ->(state) {
-            joins(:packages_debian_project_component_file_state)
-              .where(packages_debian_project_component_file_states: {
-                verification_state: verification_state_value(state)
-              })
-          }
-
           def verification_state_object
             packages_debian_project_component_file_state
           end
@@ -59,8 +52,6 @@ module EE
             verification_state_table_class.insert_all(rows)
           end
 
-          # @return [ActiveRecord::Relation<Packages::Debian::ProjectComponentFile>]
-          #   scope observing selective sync settings of the given node
           override :selective_sync_scope
           def selective_sync_scope(node, **params)
             replicables = params.fetch(:replicables, all)

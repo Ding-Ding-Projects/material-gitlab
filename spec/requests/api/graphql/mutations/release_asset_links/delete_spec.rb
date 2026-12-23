@@ -41,6 +41,20 @@ RSpec.describe 'Deletes a release asset link', feature_category: :release_orches
     end
   end
 
+  context 'when a granular token deletes the link' do
+    let(:pat) do
+      create(:granular_pat, user: maintainer, boundary: ::Authz::Boundary.for(project),
+        permissions: %w[delete_release_link])
+    end
+
+    it 'returns the deleted link', :aggregate_failures do
+      post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+      expect(graphql_errors).to be_nil
+      expect(mutation_response[:link]).to include(id: release_link.to_global_id.to_s, name: release_link.name)
+    end
+  end
+
   it 'deletes the release asset link and returns the deleted link', :aggregate_failures do
     delete_link
 

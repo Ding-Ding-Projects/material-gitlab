@@ -30,7 +30,7 @@ module Security
       end
 
       def group_key_mapping
-        raise NotImplementedError, "#{self.class} must implement #group_key_mapping"
+        raise Gitlab::AbstractMethodError, "#{self.class} must implement #group_key_mapping"
       end
 
       def extract_scanner_types(configs)

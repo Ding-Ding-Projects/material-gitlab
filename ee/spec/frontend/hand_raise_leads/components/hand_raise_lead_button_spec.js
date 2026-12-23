@@ -103,12 +103,15 @@ describe('HandRaiseLeadButton', () => {
         trackingSpy = mockTracking(category, wrapper.element, jest.spyOn);
       });
 
-      it('does not track when action is missing', () => {
-        const button = findButton();
+      describe('when action is missing', () => {
+        beforeEach(() => {
+          const button = findButton();
+          button.vm.$emit('click');
+        });
 
-        button.vm.$emit('click');
-
-        expect(trackingSpy).not.toHaveBeenCalled();
+        it('does not track', () => {
+          expect(trackingSpy).not.toHaveBeenCalled();
+        });
       });
     });
 
@@ -138,14 +141,36 @@ describe('HandRaiseLeadButton', () => {
       wrapper = createComponent();
     });
 
-    it('emits openModal from a named source', () => {
+    it('emits `open-modal` from a named source', () => {
       findButton().vm.$emit('click');
 
-      expect(spy).toHaveBeenCalledWith('openModal', {
+      expect(spy).toHaveBeenCalledWith('open-modal', {
         productInteraction: PRODUCT_INTERACTION,
         ctaTracking,
         glmContent: GLM_CONTENT,
+        namespaceId: null,
       });
+    });
+
+    it('emits click', () => {
+      findButton().vm.$emit('click');
+
+      expect(wrapper.emitted('click')).toHaveLength(1);
+    });
+  });
+
+  describe('with a namespace', () => {
+    let spy;
+
+    beforeEach(() => {
+      spy = jest.spyOn(eventHub, '$emit');
+      wrapper = createComponent({ namespaceId: 42 });
+    });
+
+    it('emits `open-modal` with the namespace of the button', () => {
+      findButton().vm.$emit('click');
+
+      expect(spy).toHaveBeenCalledWith('open-modal', expect.objectContaining({ namespaceId: 42 }));
     });
   });
 });

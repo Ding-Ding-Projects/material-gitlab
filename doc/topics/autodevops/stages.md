@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Stages of Auto DevOps
 ---
 
@@ -163,12 +163,6 @@ might want to use a [custom buildpack](customize.md#custom-buildpacks).
 
 ## Auto Code Quality
 
-{{< history >}}
-
-- [Moved](https://gitlab.com/gitlab-org/gitlab/-/issues/212499) from GitLab Starter to GitLab Free in 13.2.
-
-{{< /history >}}
-
 Auto Code Quality uses the
 [Code Quality image](https://gitlab.com/gitlab-org/ci-cd/codequality) to run
 static analysis and other code checks on the current code. After creating the
@@ -177,13 +171,6 @@ out. The merge request widget also displays any
 [differences between the source and target branches](../../ci/testing/code_quality.md).
 
 ## Auto SAST
-
-{{< history >}}
-
-- Introduced in [GitLab Ultimate](https://about.gitlab.com/pricing/) 10.3.
-- Select functionality made available in all tiers beginning in 13.1
-
-{{< /history >}}
 
 Static application security testing (SAST) runs static
 analysis on the current code, and checks for potential security issues. The
@@ -539,16 +526,22 @@ For example, to start a Rails console from the application root directory, run:
 /cnb/lifecycle/launcher procfile exec bin/rails c
 ```
 
-## Auto Code Intelligence
+## Auto Code Intelligence (deprecated)
+
+<!--- start_remove The following content will be removed on remove_date: '2027-08-20' -->
+
+> [!warning]
+> This feature was [deprecated](https://gitlab.com/gitlab-org/gitlab/-/issues/638863) in GitLab 19.7
+> and is planned for removal in 20.0. In GitLab 20.0, the `code_intelligence_go` job
+> will be removed from the Auto DevOps template. This change is a breaking change.
 
 [GitLab code intelligence](../../user/project/code_intelligence.md) adds
 code navigation features common to integrated development environments (IDEs),
 including type signatures, symbol documentation, and go-to definition. It's powered by
 [LSIF](https://lsif.dev/) and available for Auto DevOps projects using Go language only.
-GitLab plans to add support for more languages as more LSIF indexers become available.
-You can follow the [code intelligence epic](https://gitlab.com/groups/gitlab-org/-/work_items/4212)
-for updates.
 
 This stage is enabled by default. You can disable it by adding the
 `CODE_INTELLIGENCE_DISABLED` CI/CD variable. Read more about
 [disabling Auto DevOps jobs](cicd_variables.md#job-skipping-variables).
+
+<!--- end_remove -->

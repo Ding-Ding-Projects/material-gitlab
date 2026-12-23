@@ -1,5 +1,5 @@
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import BlobEditHeader from '~/repository/pages/blob_edit_header.vue';
 
 export default function initBlobEditHeader(editor) {
@@ -27,6 +27,7 @@ export default function initBlobEditHeader(editor) {
     targetProjectId,
     targetProjectPath,
     nextForkBranchName,
+    forkStartProjectId,
   } = el.dataset;
 
   return initVueApp({
@@ -47,6 +48,7 @@ export default function initBlobEditHeader(editor) {
       targetProjectId,
       targetProjectPath,
       nextForkBranchName,
+      forkStartProjectId,
       emptyRepo: parseBoolean(emptyRepo),
       canPushCode: parseBoolean(canPushCode),
       canPushToBranch: parseBoolean(canPushToBranch),

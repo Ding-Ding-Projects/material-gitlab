@@ -10,25 +10,25 @@ RSpec.describe GitHelper, feature_category: :source_code_management do
   end
 
   describe '#strip_signature' do
-    context 'strips PGP SIGNATURE' do
+    context 'when stripping PGP SIGNATURE' do
       let(:strip_signature) { helper.strip_signature(pgp_signature_tag) }
 
       it { expect(strip_signature).to eq("Version 1.69.0\n\n") }
     end
 
-    context 'strips PGP MESSAGE' do
+    context 'when stripping PGP MESSAGE' do
       let(:strip_signature) { helper.strip_signature(pgp_message_tag) }
 
       it { expect(strip_signature).to eq("Version 1.69.0\n\n") }
     end
 
-    context 'strips SIGNED MESSAGE' do
+    context 'when stripping SIGNED MESSAGE' do
       let(:strip_signature) { helper.strip_signature(x509_message_tag) }
 
       it { expect(strip_signature).to eq("this is Roger's signed tag\n\n") }
     end
 
-    context 'strips SSH MESSAGE' do
+    context 'when stripping SSH MESSAGE' do
       let(:strip_signature) { helper.strip_signature(ssh_message_tag) }
 
       it { expect(strip_signature).to eq("Version 1.70.0\n\n") }

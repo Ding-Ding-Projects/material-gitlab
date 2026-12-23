@@ -2,9 +2,9 @@
 
 require 'spec_helper'
 
-RSpec.describe GraphHelper do
+RSpec.describe GraphHelper, feature_category: :source_code_management do
   describe '#get_refs' do
-    let(:project) { create(:project, :small_repo) }
+    let(:project) { create(:project, :small_repo) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- needs a real Gitaly repository for refs and commits
     let(:commit)  { project.commit("master") }
     let(:graph) { Network::Graph.new(project, 'master', commit, '') }
 
@@ -17,7 +17,7 @@ RSpec.describe GraphHelper do
   end
 
   describe '#should_render_quality_summary' do
-    let(:project) { create(:project, :private) }
+    let(:project) { build_stubbed(:project, :private) }
 
     before do
       instance_variable_set(:@project, project)

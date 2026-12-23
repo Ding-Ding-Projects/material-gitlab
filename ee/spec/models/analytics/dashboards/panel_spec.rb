@@ -2,17 +2,12 @@
 
 require 'spec_helper'
 
-RSpec.describe Analytics::Dashboards::Panel, feature_category: :product_analytics do
+RSpec.describe Analytics::Dashboards::Panel, feature_category: :custom_dashboards_foundation do
   let_it_be(:user) { create(:user) }
 
   before do
     stub_licensed_features(product_analytics: true)
     stub_feature_flags(product_analytics_features: true)
-    allow_next_instance_of(::ProductAnalytics::CubeDataQueryService) do |instance|
-      allow(instance).to receive(:execute).and_return(ServiceResponse.success(payload: {
-        'results' => [{ "data" => [{ "TrackedEvents.count" => "1" }] }]
-      }))
-    end
   end
 
   shared_examples 'loads the visualization' do
@@ -22,16 +17,18 @@ RSpec.describe Analytics::Dashboards::Panel, feature_category: :product_analytic
 
     it 'returns the correct object' do
       expect(subject.type).to eq('LineChart')
-      expect(subject.options)
-        .to eq({ 'xAxis' => { 'name' => 'Time', 'type' => 'time' }, 'yAxis' => { 'name' => 'Counts' } })
-      expect(subject.data['type']).to eq('Cube')
+      expect(subject.options).to eq({
+        'xAxis' => { 'name' => 'Date', 'type' => 'time' },
+        'yAxis' => { 'name' => 'Number of deployments', 'type' => 'value' }
+      })
+      expect(subject.data['type']).to eq('dora_metrics')
     end
   end
 
   shared_examples 'resolves view visualization' do
     it 'returns the resolved view visualizations' do
       expect(panel.views).to match([
-        { text: 'View', visualization: have_attributes(type: 'LineChart', slug: 'cube_line_chart') }
+        { text: 'View', visualization: have_attributes(type: 'LineChart', slug: 'line_chart') }
       ])
     end
   end
@@ -71,6 +68,12 @@ RSpec.describe Analytics::Dashboards::Panel, feature_category: :product_analytic
       expect(panels.first.title_icon).to be_nil
     end
 
+    it 'does not build the visualization until it is requested' do
+      expect(Analytics::Dashboards::Visualization).not_to receive(:from_file)
+
+      described_class.from_data([{ 'visualization' => 'dora_line_chart' }], project, project)
+    end
+
     describe 'views' do
       it 'returns a panel with empty views when views config is not an array' do
         panels = described_class.from_data([{ 'views' => 'oops' }], project, project)
@@ -81,7 +84,7 @@ RSpec.describe Analytics::Dashboards::Panel, feature_category: :product_analytic
       describe 'with file-based view visualizations' do
         let(:panel) do
           described_class.from_data(
-            [{ 'views' => [{ 'text' => 'View', 'visualization' => 'cube_line_chart' }] }],
+            [{ 'views' => [{ 'text' => 'View', 'visualization' => 'line_chart' }] }],
             project, project
           ).first
         end
@@ -93,9 +96,9 @@ RSpec.describe Analytics::Dashboards::Panel, feature_category: :product_analytic
         let(:inline_visualization) do
           {
             'version' => '1',
-            'slug' => 'cube_line_chart',
+            'slug' => 'line_chart',
             'type' => 'LineChart',
-            'data' => { 'type' => 'cube_analytics', 'query' => {} },
+            'data' => { 'type' => 'dora_metrics', 'query' => {} },
             'options' => {}
           }
         end

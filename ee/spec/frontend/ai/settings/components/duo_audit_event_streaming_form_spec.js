@@ -34,9 +34,9 @@ describe('DuoAuditEventStreamingForm', () => {
     expect(findTitle()).toBe('Enable AI audit event streaming');
   });
 
-  it('has a label that calls out that events are still recorded when the toggle is off', () => {
+  it('has a label that points to the separate storage setting', () => {
     expect(findCheckbox().text()).toContain(
-      'Stream AI audit events to configured external audit event streaming destinations. AI audit events are still saved to the database when this setting is off.',
+      'Stream AI audit events to configured external audit event streaming destinations. A separate group or project setting controls whether GitLab stores AI audit events.',
     );
   });
 
@@ -60,32 +60,44 @@ describe('DuoAuditEventStreamingForm', () => {
     });
   });
 
-  it('disables the checkbox when disabledCheckbox prop is true', () => {
-    createComponent({
-      injectedProps: { aiAuditEventsStreamingEnabled: false },
-      props: { disabledCheckbox: true },
+  describe('when disabledCheckbox prop is true', () => {
+    beforeEach(() => {
+      createComponent({
+        injectedProps: { aiAuditEventsStreamingEnabled: false },
+        props: { disabledCheckbox: true },
+      });
     });
 
-    expect(findCheckbox().props('disabled')).toBe(true);
+    it('disables the checkbox', () => {
+      expect(findCheckbox().props('disabled')).toBe(true);
+    });
   });
 
-  it('does not disable the checkbox when disabledCheckbox prop is false', () => {
-    createComponent({
-      injectedProps: { aiAuditEventsStreamingEnabled: false },
-      props: { disabledCheckbox: false },
+  describe('when disabledCheckbox prop is false', () => {
+    beforeEach(() => {
+      createComponent({
+        injectedProps: { aiAuditEventsStreamingEnabled: false },
+        props: { disabledCheckbox: false },
+      });
     });
 
-    expect(findCheckbox().props('disabled')).toBe(false);
+    it('does not disable the checkbox', () => {
+      expect(findCheckbox().props('disabled')).toBe(false);
+    });
   });
 
-  it('emits the change event with the new value when the checkbox toggles', async () => {
-    createComponent({ injectedProps: { aiAuditEventsStreamingEnabled: false } });
+  describe('when the checkbox toggles', () => {
+    beforeEach(() => {
+      createComponent({ injectedProps: { aiAuditEventsStreamingEnabled: false } });
+    });
 
-    findCheckbox().vm.$emit('input', true);
-    await nextTick();
-    findCheckbox().vm.$emit('change', true);
+    it('emits the change event with the new value', async () => {
+      findCheckbox().vm.$emit('input', true);
+      await nextTick();
+      findCheckbox().vm.$emit('change', true);
 
-    expect(wrapper.emitted('change')).toHaveLength(1);
-    expect(wrapper.emitted('change').at(-1)).toEqual([true]);
+      expect(wrapper.emitted('change')).toHaveLength(1);
+      expect(wrapper.emitted('change').at(-1)).toEqual([true]);
+    });
   });
 });

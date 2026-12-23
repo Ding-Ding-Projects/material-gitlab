@@ -4,6 +4,8 @@ module Ai
   module Catalog
     module McpServers
       class RefreshTokenService
+        include SafeOauthConnection
+
         def initialize(mcp_server:, current_user:)
           @mcp_server = mcp_server
           @current_user = current_user
@@ -26,7 +28,7 @@ module Ai
           return error(_('Failed to store refreshed token')) unless saved
 
           ServiceResponse.success(payload: { token: new_token.token })
-        rescue OAuth2::Error => e
+        rescue OAuth2::Error, Faraday::Error, Gitlab::HTTP_V2::UrlBlocker::BlockedUrlError => e
           error(format(_('Failed to refresh token: %{error}'), error: e.message))
         end
 
@@ -48,10 +50,12 @@ module Ai
 
           client = OAuth2::Client.new(
             mcp_server.oauth_client_id,
-            mcp_server.oauth_client_secret,
+            mcp_server.resolved_oauth_client_secret,
             site: auth_server_url,
+            **safe_connection_options,
             authorize_url: metadata['authorization_endpoint'],
-            token_url: metadata['token_endpoint']
+            token_url: metadata['token_endpoint'],
+            auth_scheme: ::Gitlab::Oauth::DynamicRegistrationClient.token_endpoint_auth_scheme(metadata)
           )
 
           OAuth2::AccessToken.new(

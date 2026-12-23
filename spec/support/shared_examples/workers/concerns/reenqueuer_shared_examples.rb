@@ -107,7 +107,7 @@ RSpec.shared_examples '#perform is rate limited to 1 call per' do |minimum_durat
     # Save the original implementation of ensure_minimum_duration
     original_ensure_minimum_duration = subject.method(:ensure_minimum_duration)
 
-    allow(subject).to receive(:ensure_minimum_duration) do |minimum_duration, &block|
+    allow(subject).to receive(:ensure_minimum_duration) do |minimum_duration|
       original_ensure_minimum_duration.call(minimum_duration) do
         # Time travel inside the block inside ensure_minimum_duration
         travel_to(actual_duration.from_now) if actual_duration && actual_duration > 0

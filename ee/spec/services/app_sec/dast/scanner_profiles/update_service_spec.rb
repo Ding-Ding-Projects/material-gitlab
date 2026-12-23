@@ -35,12 +35,12 @@ RSpec.describe AppSec::Dast::ScannerProfiles::UpdateService, :dynamic_analysis,
   end
 
   describe '#execute' do
-    subject { described_class.new(project: project, current_user: user, params: params).execute }
+    subject(:result) { described_class.new(project: project, current_user: user, params: params).execute }
 
     let(:dast_scanner_profile_id) { dast_profile.id }
-    let(:status) { subject.status }
-    let(:message) { subject.message }
-    let(:payload) { subject.payload }
+    let(:status) { result.status }
+    let(:message) { result.message }
+    let(:payload) { result.payload }
 
     context 'when a user does not have access to the project' do
       it 'returns an error status' do
@@ -99,7 +99,7 @@ RSpec.describe AppSec::Dast::ScannerProfiles::UpdateService, :dynamic_analysis,
         }
       end
 
-      subject { described_class.new(project: project_2, current_user: user, params: params).execute }
+      subject(:result) { described_class.new(project: project_2, current_user: user, params: params).execute }
 
       it 'returns an error status' do
         expect(status).to eq(:error)
@@ -153,8 +153,6 @@ RSpec.describe AppSec::Dast::ScannerProfiles::UpdateService, :dynamic_analysis,
           }
         end
 
-        subject { described_class.new(project: project, current_user: user, params: params).execute }
-
         it 'does not update those elements' do
           updated_dast_scanner_profile = payload.reload
 
@@ -166,7 +164,7 @@ RSpec.describe AppSec::Dast::ScannerProfiles::UpdateService, :dynamic_analysis,
         end
 
         it 'omits those elements from the audit' do
-          subject
+          result
 
           audit_events = AuditEventReader.all
           audit_events_details = audit_events.map(&:details)

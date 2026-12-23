@@ -1,8 +1,9 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Due dates
+description: Set due dates on issues, epics, and other work items to track deadlines, view upcoming work, and export due dates to a calendar.
 ---
 
 {{< details >}}
@@ -48,11 +49,11 @@ Issue dates in the past are shown with a red icon ({{< icon name="calendar-overd
 
 To view and sort issues containing due dates in your project:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Plan** > **Work items** and filter by **Type** = **Issue**.
-1. On the right of the filter bar, select **Display** ({{< icon name="preferences" >}}) to open the display preferences drawer.
-1. At the top of the drawer, from the **Sort by** dropdown list, select **Due date**.
-1. Optional. To reverse the sort order, in the display preferences drawer, next to the **Sort by** dropdown list, select **Sort direction** ({{< icon name="sort-lowest" >}}).
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="WorkItem|Work items" >}} and filter by {{< ui text="Type" >}} = **Issue**.
+1. On the right of the filter bar, select {{< ui text="WorkItems|Display options" >}} ({{< icon name="preferences" >}}) to open the display preferences drawer.
+1. At the top of the drawer, from the {{< ui text="Sort by" >}} dropdown list, select {{< ui text="Due date" >}}.
+1. Optional. To reverse the sort order, in the display preferences drawer, next to the {{< ui text="Sort by" >}} dropdown list, select **Sort direction** ({{< icon name="sort-lowest" >}}).
 
 ## Set a due date for an issue
 
@@ -60,7 +61,7 @@ All users with permission to view the issue can view its due date.
 
 ### When creating an issue
 
-If you have the Planner, Reporter, Developer, Maintainer, or Owner role, when creating an issue, select **Due date** to show a calendar.
+If you have the Planner, Reporter, Developer, Maintainer, or Owner role, when creating an issue, in the {{< ui text="WorkItem|Dates" >}} section, select {{< ui text="Edit" >}}. Then, for {{< ui text="WorkItem|Due" >}}, select a date.
 This date uses the server's time zone, not the current user's time zone.
 
 To remove the date, select the date text, then delete the text.
@@ -73,10 +74,10 @@ Prerequisites:
 
 To do this:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Plan** > **Work items**, then filter by **Type** = **Issue** and select your issue.
-1. In the right sidebar, in the **Dates** section, select **Edit**.
-1. Select your desired date, then select **Apply** to save your changes.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="WorkItem|Work items" >}}, then filter by {{< ui text="Type" >}} = **Issue** and select your issue.
+1. In the right sidebar, in the {{< ui text="WorkItem|Dates" >}} section, select {{< ui text="Edit" >}}.
+1. Select your desired date, then select {{< ui text="Apply" >}} to save your changes.
 
 ### With a quick action
 
@@ -100,6 +101,7 @@ feed can be added to calendar applications.
    - [Issues in a specific project](managing_issues.md#issue-list)
    - Issues for all projects [in a group](../../group/_index.md)
 
-1. On the right, from the **Actions** ({{< icon name="ellipsis_v" >}}) dropdown list, select **Subscribe to calendar** to display the `.ics` file.
+1. On the right, from the {{< ui text="More actions" >}} ({{< icon name="ellipsis_h" >}}) dropdown list, select {{< ui text="Subscribe to calendar" >}} to display the `.ics` file.
+   For issues assigned to you, the dropdown list is {{< ui text="Actions" >}} ({{< icon name="ellipsis_v" >}}).
 1. Copy the full link to the page (including the full query string) and use it in your
    preferred calendar application.

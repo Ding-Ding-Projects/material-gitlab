@@ -30,17 +30,31 @@ module Security
 
       def sync_required_approvals
         related_sources = related_approval_policy_sources
-        return if related_sources.empty?
+
+        # Callers enqueue only for projects with policy rules targeting commits, so no reads here
+        # means they are missing or being rebuilt, and nothing gets enforced on this merge request.
+        if related_sources.empty?
+          log_message('Skipping any_merge_request rules: no scan_result_policy_reads targeting commits',
+            scan_result_policy_reads_count: 0)
+          return
+        end
 
         violated_sources, unviolated_sources = evaluate_policy_violations(related_sources)
-
-        log_message('Evaluating any_merge_request rules from approval policies')
         violated_rules, unviolated_rules = rules_for_violated_policies(violated_sources)
+        violations.capture_approval_state
         violated_rules, unviolated_rules = update_required_approvals(violated_rules, unviolated_rules)
 
+        log_message('Evaluating any_merge_request rules from approval policies',
+          scan_result_policy_reads_count: related_sources.size,
+          violated_policies_count: violated_sources.size,
+          violated_approval_rules_count: violated_rules.size,
+          unviolated_approval_rules_count: unviolated_rules.size)
+
         log_violated_rules(violated_rules)
-        unviolated_source_ids = unviolated_rules.filter_map { |r| r.approval_policy_source&.id }
-        violated_sources = violated_sources.reject { |s| unviolated_source_ids.include?(s.id) }
+        unviolated_policy_rule_ids = unviolated_rules.filter_map(&:approval_policy_rule_id)
+        violated_sources = violated_sources.reject do |s|
+          unviolated_policy_rule_ids.include?(s.approval_policy_rule_id)
+        end
         violations.add(
           violated_sources,
           unviolated_sources + unviolated_rules.map(&:approval_policy_source)
@@ -52,7 +66,7 @@ module Security
 
       def evaluate_policy_violations(approval_policy_sources)
         unsigned_commits = merge_request.commits(load_from_gitaly: true)
-                                         .select { |commit| !commit.has_signature? }.map(&:short_id)
+                                         .select { |commit| !commit.has_signature? }.map(&:id)
         violated, unviolated = approval_policy_sources.partition do |source|
           targets_any_commits = source.commits_any?
           targets_unsigned_commits = source.commits_unsigned? && unsigned_commits.any?
@@ -73,32 +87,13 @@ module Security
         [violated, unviolated]
       end
 
-      def active_policies
-        configurations = project.all_security_orchestration_policy_configurations
-        return [] if configurations.empty?
-
-        configurations.flat_map do |config|
-          config.active_scan_result_policies.select { |policy| policy_applicable?(policy, config) }
-        end
-      end
-      strong_memoize_attr :active_policies
-
-      def policy_scope_checker
-        ::Security::SecurityOrchestrationPolicies::PolicyScopeChecker.new(project: project)
-      end
-      strong_memoize_attr :policy_scope_checker
-
-      def policy_applicable?(policy, configuration)
-        policy_scope_checker.policy_applicable?(policy, configuration: configuration)
-      end
-
       def policy_branch_service
         ::Security::SecurityOrchestrationPolicies::PolicyBranchesService.new(project: project)
       end
       strong_memoize_attr :policy_branch_service
 
       def policy_affected_by_target_branch?(policy_source)
-        rule = active_policies.dig(policy_source.orchestration_policy_idx, :rules, policy_source.rule_idx)
+        rule = policy_source.resolved_approval_policy_rule&.content&.deep_symbolize_keys
         return true if rule.blank?
 
         return false if branch_excepted?(rule[:branch_exceptions])
@@ -136,18 +131,20 @@ module Security
 
       def update_required_approvals(violated_rules, unviolated_rules)
         updated_violated_rules = merge_request.reset_required_approvals(violated_rules)
-        ApprovalMergeRequestRule.remove_required_approved(unviolated_rules) if unviolated_rules.any?
+
+        # A rule with no approval_policy_rule_id can't be matched against a policy source in
+        # `approval_rules_for_policies`, so it ends up here by default rather than by being
+        # confirmed unviolated. Zeroing it would silently disable its approval requirement
+        # (see https://gitlab.com/gitlab-org/gitlab/-/issues/617882).
+        zeroable_rules = unviolated_rules.select(&:policy_rule_id_present?)
+        ApprovalMergeRequestRule.remove_required_approved(zeroable_rules, project: project) if zeroable_rules.any?
+
         [updated_violated_rules, unviolated_rules]
       end
 
       def approval_rules_for_policies(approval_rules, policy_sources)
-        if Feature.enabled?(:deprecate_scan_result_policies, project)
-          policy_ids = policy_sources.filter_map(&:approval_policy_rule_id)
-          approval_rules.select { |rule| policy_ids.include?(rule.approval_policy_rule_id) }
-        else
-          policy_ids = policy_sources.filter_map(&:scan_result_policy_id)
-          approval_rules.select { |rule| policy_ids.include?(rule.scan_result_policy_id) }
-        end
+        policy_ids = policy_sources.filter_map(&:approval_policy_rule_id)
+        approval_rules.select { |rule| policy_ids.include?(rule.approval_policy_rule_id) }
       end
 
       def log_violated_rules(rules)

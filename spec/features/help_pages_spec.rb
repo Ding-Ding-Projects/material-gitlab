@@ -6,7 +6,7 @@ RSpec.describe 'Help Pages', feature_category: :shared do
   describe 'Get the main help page' do
     before do
       allow(File).to receive(:read).and_call_original
-      allow(File).to receive(:read).with(Rails.root.join('doc', 'README.md')).and_return(fixture_file('sample_doc.md'))
+      allow(File).to receive(:read).with(Rails.root.join('doc/README.md')).and_return(fixture_file('sample_doc.md'))
     end
 
     context 'quick link shortcuts', :js do
@@ -17,13 +17,13 @@ RSpec.describe 'Help Pages', feature_category: :shared do
       it 'focuses search bar' do
         find('.js-trigger-search-bar').click
 
-        expect(page).to have_selector('#search:focus')
+        expect(page).to have_css('#search:focus')
       end
 
       it 'opens shortcuts help dialog' do
         find('.js-trigger-shortcut').click
 
-        expect(page).to have_selector('[data-testid="modal-shortcuts"]')
+        expect(page).to have_css('[data-testid="modal-shortcuts"]')
       end
     end
   end
@@ -33,7 +33,7 @@ RSpec.describe 'Help Pages', feature_category: :shared do
 
     before do
       stub_application_setting(version_check_enabled: true)
-      allow(User).to receive(:single_user).and_return(double(user, requires_usage_stats_consent?: false))
+      allow(User).to receive(:single_user).and_return(instance_double(User, requires_usage_stats_consent?: false))
       allow(user).to receive(:can_admin_all_resources?).and_return(true)
 
       sign_in(user)
@@ -41,7 +41,7 @@ RSpec.describe 'Help Pages', feature_category: :shared do
     end
 
     it 'renders the version check badge' do
-      expect(page).to have_selector('.js-gitlab-version-check-badge')
+      expect(page).to have_css('.js-gitlab-version-check-badge')
     end
   end
 
@@ -62,7 +62,7 @@ RSpec.describe 'Help Pages', feature_category: :shared do
     end
 
     it 'hides marketing content when enabled' do
-      expect(page).not_to have_link "Get a support subscription"
+      expect(page).to have_no_link "Get a support subscription"
     end
 
     it 'uses a custom support url' do

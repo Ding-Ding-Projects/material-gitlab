@@ -1,6 +1,7 @@
 <script>
 import { GlBadge, GlFilteredSearchToken, GlTab, GlTabs } from '@gitlab/ui';
-import { get, isEqual, pick } from 'lodash-es';
+import { get, isEqual, mapValues, pick } from 'lodash-es';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { __ } from '~/locale';
 import { QUERY_PARAM_END_CURSOR, QUERY_PARAM_START_CURSOR } from '~/graphql_shared/constants';
 import { numberToMetricPrefix } from '~/lib/utils/number_utils';
@@ -23,7 +24,6 @@ import {
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { InternalEvents } from '~/tracking';
 import NamespaceToken from '~/vue_shared/components/filtered_search_bar/tokens/namespace_token.vue';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import {
   FILTERED_SEARCH_TOKEN_LANGUAGE,
   FILTERED_SEARCH_TOKEN_MIN_ACCESS_LEVEL,
@@ -307,46 +307,42 @@ export default {
 
       return routeQuery;
     },
-    filters() {
-      const filters = pick(this.routeQueryWithoutPagination, [
+    rawFilters() {
+      return pick(this.routeQueryWithoutPagination, [
         this.filteredSearchTermKey,
         ...this.filteredSearchSupportedTokens,
       ]);
-
-      // Normalize the property to Number since Vue Router 4 will
-      // return this and all other query variables as a string
-      filters[FILTERED_SEARCH_TOKEN_MIN_ACCESS_LEVEL] = Number(
-        filters[FILTERED_SEARCH_TOKEN_MIN_ACCESS_LEVEL],
-      );
-
-      return filters;
+    },
+    filters() {
+      return mapValues(this.rawFilters, (value) => (Array.isArray(value) ? value[0] : value));
+    },
+    filtersForTracking() {
+      return {
+        ...this.rawFilters,
+        [FILTERED_SEARCH_TOKEN_MIN_ACCESS_LEVEL]: Number(
+          this.rawFilters[FILTERED_SEARCH_TOKEN_MIN_ACCESS_LEVEL],
+        ),
+      };
     },
     search() {
       return this.filters[this.filteredSearchTermKey];
     },
     minAccessLevel() {
-      const { [FILTERED_SEARCH_TOKEN_MIN_ACCESS_LEVEL]: minAccessLevelInteger } = this.filters;
+      const minAccessLevelInteger = Number(this.filters[FILTERED_SEARCH_TOKEN_MIN_ACCESS_LEVEL]);
 
       return minAccessLevelInteger && ACCESS_LEVELS_INTEGER_TO_STRING[minAccessLevelInteger];
     },
     programmingLanguageName() {
-      const programmingLanguageName = this.filters[FILTERED_SEARCH_TOKEN_LANGUAGE];
-
-      return Array.isArray(programmingLanguageName)
-        ? programmingLanguageName[0]
-        : programmingLanguageName;
+      return this.filters[FILTERED_SEARCH_TOKEN_LANGUAGE];
     },
     namespacePath() {
-      const namespacePath = this.filters[FILTERED_SEARCH_TOKEN_NAMESPACE];
-      return Array.isArray(namespacePath) ? namespacePath[0] : namespacePath;
+      return this.filters[FILTERED_SEARCH_TOKEN_NAMESPACE];
     },
     visibilityLevel() {
-      const visibilityLevel = this.filters[FILTERED_SEARCH_TOKEN_VISIBILITY_LEVEL];
-      return Array.isArray(visibilityLevel) ? visibilityLevel[0] : visibilityLevel;
+      return this.filters[FILTERED_SEARCH_TOKEN_VISIBILITY_LEVEL];
     },
     lastRepositoryCheckFailed() {
-      const rawFilter = this.filters[FILTERED_SEARCH_TOKEN_REPOSITORY_CHECK_FAILED];
-      const lastRepositoryCheckFailed = Array.isArray(rawFilter) ? rawFilter[0] : rawFilter;
+      const lastRepositoryCheckFailed = this.filters[FILTERED_SEARCH_TOKEN_REPOSITORY_CHECK_FAILED];
 
       return (
         lastRepositoryCheckFailed === '1' || // Needed for backwards compatibility with the documentation
@@ -392,6 +388,14 @@ export default {
         ? 0
         : this.tabs.findIndex((tab) => tab.value === this.$route.name);
     },
+    // Group and project paths can have `/` in them but Vue router converts them to %2F,
+    // so callers decode the resolved path
+    resolveTabRoute(tab) {
+      return this.$router.resolve({ name: tab.value, params: this.$route.params });
+    },
+    tabLinkAttributes(tab) {
+      return { href: decodeURIComponent(this.resolveTabRoute(tab).href) };
+    },
     onTabUpdate(index) {
       // This return will prevent us overwriting the root `/` and `/dashboard/projects` paths
       // when we don't need to.
@@ -401,13 +405,8 @@ export default {
 
       const tab = this.tabs[index] || this.tabs[0];
 
-      // Group and project paths can have `/` in them but Vue router converts them to %2F
-      // Resolve the route then convert back to `/` before pushing
-      const resolvedRoute = this.$router.resolve({
-        name: tab.value,
-        params: this.$route.params,
-      });
       // Vue router 3 and Vue router 4 have different formats for resolved routes
+      const resolvedRoute = this.resolveTabRoute(tab);
       const path = resolvedRoute.route ? resolvedRoute.route.path : resolvedRoute.path;
 
       this.$router.push(decodeURIComponent(path));
@@ -632,7 +631,12 @@ export default {
 
 <template>
   <gl-tabs :value="activeTabIndex" @input="onTabUpdate">
-    <gl-tab v-for="tab in tabs" :key="tab.text" lazy>
+    <gl-tab
+      v-for="tab in tabs"
+      :key="tab.text"
+      :title-link-attributes="tabLinkAttributes(tab)"
+      lazy
+    >
       <template #title>
         <div class="gl-flex gl-items-center gl-gap-2" data-testid="projects-dashboard-tab-title">
           <span>{{ tab.text }}</span>
@@ -654,7 +658,7 @@ export default {
         :end-cursor="endCursor"
         :page="page"
         :sort="sort"
-        :filters="filters"
+        :filters="filtersForTracking"
         :filters-as-query-variables="filtersAsQueryVariables"
         :search="search"
         :timestamp-type="timestampType"

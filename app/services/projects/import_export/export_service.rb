@@ -13,11 +13,11 @@ module Projects
       end
 
       def execute(after_export_strategy = nil)
-        unless project.template_source? || can?(current_user, :admin_project, project)
+        unless project.template_source? || Ability.allowed?(current_user, :admin_project, project)
           raise ::Gitlab::ImportExport::Error.permission_error(current_user, project)
         end
 
-        save_all!
+        save_all!(after_export_strategy)
         execute_after_export_action(after_export_strategy)
       ensure
         cleanup
@@ -50,12 +50,10 @@ module Projects
       def execute_after_export_action(after_export_strategy)
         return unless after_export_strategy
 
-        unless after_export_strategy.execute(current_user, project)
-          notify_error
-        end
+        notify_error unless after_export_strategy.execute(current_user, project)
       end
 
-      def save_all!
+      def save_all!(after_export_strategy)
         log_info('Project export started')
 
         track_internal_event(
@@ -65,7 +63,7 @@ module Projects
           namespace: project.namespace
         )
 
-        if save_exporters && save_export_archive
+        if save_exporters && save_export_archive(after_export_strategy)
           log_info('Project successfully exported')
         else
           notify_error!
@@ -80,8 +78,13 @@ module Projects
         end
       end
 
-      def save_export_archive
-        @export_saver ||= Gitlab::ImportExport::Saver.save(exportable: project, shared: shared, user: current_user)
+      def save_export_archive(after_export_strategy)
+        @export_saver ||= Gitlab::ImportExport::Saver.save(
+          exportable: project,
+          shared: shared,
+          user: current_user,
+          upload: after_export_strategy&.export_upload_target(current_user)
+        )
       end
 
       def version_saver

@@ -10,7 +10,7 @@ module EE
 
     def show_burndown_alert?(milestone)
       milestone.supports_milestone_charts? &&
-        can?(current_user, :admin_milestone, milestone.resource_parent) &&
+        can?(current_user, :update_milestone, milestone.resource_parent) &&
         (has_no_milestone_issues?(milestone) || !has_defined_dates?(milestone))
     end
 
@@ -22,14 +22,6 @@ module EE
 
     def has_defined_dates?(milestone)
       !milestone.start_date.blank? && !milestone.due_date.blank?
-    end
-
-    def milestone_weight_tooltip_text(weight)
-      if weight == 0
-        _("Weight")
-      else
-        format(_("Weight %{weight}"), weight: weight)
-      end
     end
 
     def first_resource_state_event

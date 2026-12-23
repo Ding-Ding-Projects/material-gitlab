@@ -2,7 +2,7 @@ import ClipboardButton from './clipboard_button.vue';
 
 export default {
   component: ClipboardButton,
-  title: 'vue_shared/clipboard_button',
+  title: 'vue_shared/components/clipboard_button',
 };
 
 const Template = (args, { argTypes }) => ({
@@ -17,8 +17,6 @@ Default.args = {
   gfm: null,
   title: 'Copy branch name <kbd aria-hidden="true" class="flat gl-ml-1">b</kbd>',
   tooltipPlacement: 'bottom',
-  tooltipContainer: false,
-  tooltipBoundary: null,
   cssClass: null,
   category: 'tertiary',
   size: 'small',

@@ -10,17 +10,16 @@ import { config } from '~/graphql_shared/issuable_client';
 import workItemVulnerabilitiesQuery from 'ee/work_items/graphql/work_item_vulnerabilities.query.graphql';
 import waitForPromises from 'helpers/wait_for_promises';
 import WorkItemVulnerabilityItem from 'ee/work_items/components/work_item_vulnerability_item.vue';
-import {
-  vulnerabilitiesWidgetResponse,
-  emptyVulnerabilitiesWidgetResponse,
-  paginatedVulnerabilitiesWidgetResponse,
-  getVulnerabilitiesWidgetResponse,
-} from '../mock_data';
+import { getVulnerabilitiesWidgetResponse } from '../mock_data';
 
 jest.mock('~/alert');
 
+const vulnerabilitiesWidgetResponse = getVulnerabilitiesWidgetResponse();
 const items =
-  vulnerabilitiesWidgetResponse.data.namespace.workItem.widgets[0].relatedVulnerabilities.nodes;
+  vulnerabilitiesWidgetResponse.data.namespace.workItem.features.vulnerabilities
+    .relatedVulnerabilities.nodes;
+const emptyVulnerabilitiesWidgetResponse = getVulnerabilitiesWidgetResponse([], false);
+const paginatedVulnerabilitiesWidgetResponse = getVulnerabilitiesWidgetResponse(items, true);
 
 describe('WorkItemVulnerabilities component', () => {
   Vue.use(VueApollo);
@@ -35,19 +34,12 @@ describe('WorkItemVulnerabilities component', () => {
   const findBadge = () => wrapper.findComponent(GlBadge);
   const findAllVulnerabilityItems = () => wrapper.findAllComponents(WorkItemVulnerabilityItem);
 
-  const createComponent = ({
-    handler = successHandler,
-    workItemFeaturesField = false,
-    cacheConfig,
-  } = {}) => {
+  const createComponent = ({ handler = successHandler, cacheConfig } = {}) => {
     wrapper = shallowMountExtended(WorkItemVulnerabilities, {
       apolloProvider: createMockApollo([[workItemVulnerabilitiesQuery, handler]], {}, cacheConfig),
       propsData: {
         workItemIid,
         workItemFullPath: fullPath,
-      },
-      provide: {
-        glFeatures: { workItemFeaturesField },
       },
       stubs: {
         CrudComponent,
@@ -68,7 +60,6 @@ describe('WorkItemVulnerabilities component', () => {
         fullPath,
         first: 25,
         after: '',
-        useWorkItemFeatures: false,
       });
     });
 
@@ -87,80 +78,6 @@ describe('WorkItemVulnerabilities component', () => {
     it('passes vulnerability to WorkItemVulnerabilityItem', () => {
       const firstItem = items[0];
       expect(findAllVulnerabilityItems().at(0).props('item')).toEqual(firstItem);
-    });
-  });
-
-  describe('when workItemFeaturesField feature flag is enabled', () => {
-    const featuresHandler = jest
-      .fn()
-      .mockResolvedValue(getVulnerabilitiesWidgetResponse(items, false, true));
-
-    beforeEach(async () => {
-      createComponent({ handler: featuresHandler, workItemFeaturesField: true });
-      await waitForPromises();
-    });
-
-    it('fetches vulnerabilities with useWorkItemFeatures variable set to true', () => {
-      expect(featuresHandler).toHaveBeenCalledWith({
-        iid: workItemIid,
-        fullPath,
-        first: 25,
-        after: '',
-        useWorkItemFeatures: true,
-      });
-    });
-
-    it('reads related vulnerabilities from the features field', () => {
-      expect(findAllVulnerabilityItems()).toHaveLength(2);
-      expect(findAllVulnerabilityItems().at(0).props('item')).toEqual(items[0]);
-    });
-
-    describe('load more', () => {
-      const findWorkItemChildrenLoadMore = () =>
-        wrapper.findComponentByTestId('work-item-vulnerabilities-load-more');
-      const nextPageNodes = [
-        {
-          id: 'gid://gitlab/Vulnerability/999',
-          state: 'DETECTED',
-          severity: 'HIGH',
-          name: 'SQL Injection',
-          webUrl: '/vulnerabilities/999',
-          __typename: 'Vulnerability',
-        },
-      ];
-
-      let paginatedFeaturesHandler;
-
-      beforeEach(async () => {
-        paginatedFeaturesHandler = jest
-          .fn()
-          .mockResolvedValueOnce(getVulnerabilitiesWidgetResponse(items, true, true))
-          .mockResolvedValueOnce(getVulnerabilitiesWidgetResponse(nextPageNodes, false, true));
-
-        createComponent({
-          handler: paginatedFeaturesHandler,
-          workItemFeaturesField: true,
-          cacheConfig: config.cacheConfig,
-        });
-
-        await waitForPromises();
-      });
-
-      it('fetches next page with useWorkItemFeatures set to true and appends nodes', async () => {
-        expect(findAllVulnerabilityItems()).toHaveLength(items.length);
-
-        findWorkItemChildrenLoadMore().vm.$emit('fetch-next-page');
-        await waitForPromises();
-
-        expect(paginatedFeaturesHandler).toHaveBeenNthCalledWith(2, {
-          iid: workItemIid,
-          fullPath,
-          after: 'XYZ',
-          first: 50,
-          useWorkItemFeatures: true,
-        });
-        expect(findAllVulnerabilityItems()).toHaveLength(items.length + nextPageNodes.length);
-      });
     });
   });
 
@@ -199,13 +116,14 @@ describe('WorkItemVulnerabilities component', () => {
       await waitForPromises();
     });
 
-    it('shows `Load more` button when hasNextPage is true and node is expanded', () => {
+    it('shows `Load more` button for a paginated response', () => {
       const loadMore = findWorkItemChildrenLoadMore();
+
       expect(loadMore.exists()).toBe(true);
       expect(loadMore.props('fetchNextPageInProgress')).toBe(false);
     });
 
-    it('fetches next page when clicking on `Load more`', async () => {
+    it('fetches next page on clicking `Load more`', async () => {
       const loadMore = findWorkItemChildrenLoadMore();
       loadMore.vm.$emit('fetch-next-page');
       await nextTick();
@@ -219,27 +137,55 @@ describe('WorkItemVulnerabilities component', () => {
         fullPath,
         after: 'XYZ',
         first: 50,
-        useWorkItemFeatures: false,
       });
     });
 
-    it('shows alert message when fetching next page fails', async () => {
-      const rejectPaginationHandler = jest
-        .fn()
-        .mockResolvedValueOnce(paginatedVulnerabilitiesWidgetResponse)
-        .mockRejectedValue('Error');
+    it('appends the next page of vulnerabilities', async () => {
+      const nextPageNodes = [
+        {
+          id: 'gid://gitlab/Vulnerability/999',
+          state: 'DETECTED',
+          severity: 'HIGH',
+          name: 'SQL Injection',
+          vulnerabilityPath: '/group/project/-/security/vulnerabilities/999',
+          __typename: 'Vulnerability',
+        },
+      ];
       createComponent({
-        handler: rejectPaginationHandler,
+        handler: jest
+          .fn()
+          .mockResolvedValueOnce(paginatedVulnerabilitiesWidgetResponse)
+          .mockResolvedValueOnce(getVulnerabilitiesWidgetResponse(nextPageNodes, false)),
+        cacheConfig: config.cacheConfig,
       });
-
       await waitForPromises();
+
       findWorkItemChildrenLoadMore().vm.$emit('fetch-next-page');
       await waitForPromises();
 
-      expect(createAlert).toHaveBeenCalledWith({
-        captureError: true,
-        error: expect.any(Object),
-        message: 'Something went wrong while fetching more related vulnerabilities.',
+      expect(findAllVulnerabilityItems()).toHaveLength(items.length + nextPageNodes.length);
+    });
+
+    describe('when fetching next page fails', () => {
+      beforeEach(async () => {
+        const rejectPaginationHandler = jest
+          .fn()
+          .mockResolvedValueOnce(paginatedVulnerabilitiesWidgetResponse)
+          .mockRejectedValue('Error');
+        createComponent({
+          handler: rejectPaginationHandler,
+        });
+        await waitForPromises();
+        findWorkItemChildrenLoadMore().vm.$emit('fetch-next-page');
+        await waitForPromises();
+      });
+
+      it('shows alert message', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          captureError: true,
+          error: expect.any(Object),
+          message: 'Something went wrong while fetching more related vulnerabilities.',
+        });
       });
     });
   });

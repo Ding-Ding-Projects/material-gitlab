@@ -40,7 +40,7 @@ query getPackageDetails($id: PackagesPackageID!) {
         project {
           id
           name
-          webUrl
+          webPath
         }
       }
     }

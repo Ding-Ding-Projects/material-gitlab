@@ -14,15 +14,13 @@ export default {
 </script>
 
 <template>
-  <transition name="help-state-toggle">
-    <div
-      class="sidebar-help-state gl-border-1 gl-border-default gl-bg-default gl-border-b-solid gl-border-t-solid"
-    >
-      <div>
-        <h4>{{ $options.i18n.title }}</h4>
-        <p>{{ $options.i18n.detail }}</p>
-        <gl-button :href="$options.POLICIES_PATH">{{ $options.i18n.linkText }}</gl-button>
-      </div>
+  <div
+    class="sidebar-help-state gl-border-1 gl-border-default gl-bg-default gl-border-b-solid gl-border-t-solid"
+  >
+    <div>
+      <h4>{{ $options.i18n.title }}</h4>
+      <p>{{ $options.i18n.detail }}</p>
+      <gl-button :href="$options.POLICIES_PATH">{{ $options.i18n.linkText }}</gl-button>
     </div>
-  </transition>
+  </div>
 </template>

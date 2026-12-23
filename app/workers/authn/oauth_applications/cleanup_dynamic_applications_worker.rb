@@ -26,16 +26,20 @@ module Authn
 
       def perform
         runtime_limiter = Gitlab::Metrics::RuntimeLimiter.new(MAX_RUNTIME)
+        claims_enabled = Authn::OauthApplication.cells_claims_enabled_for_attribute?(:uid)
 
         Authn::OauthApplication.dynamic.each_batch do |batch|
           uids = batch.pluck(:uid) if Feature.enabled?(:iam_svc_oauth, :instance) # rubocop:disable CodeReuse/ActiveRecord -- pluck on batch relation, not a model query
+          claims_destroy_metadata = []
 
           batch.each do |application|
             revoke_all_tokens_and_grants(application.id)
+            claims_destroy_metadata << application.build_destroy_metadata_for_worker(:uid) if claims_enabled
             application.delete
           end
 
           Authn::OauthConsent.revoke_authorized_for(client_id: uids) if uids
+          release_uid_claims(claims_destroy_metadata.compact)
 
           if runtime_limiter.over_time?
             self.class.perform_in(REQUEUE_DELAY)
@@ -58,6 +62,13 @@ module Authn
         OauthAccessGrant.where(application_id: application_id, revoked_at: nil)
                         .update_all(revoked_at: Time.current)
         # rubocop: enable CodeReuse/ActiveRecord
+      end
+
+      # application.delete skips the Cells::Claimable callbacks, so release the claims explicitly
+      def release_uid_claims(destroy_metadata)
+        destroy_metadata.each_slice(Cells::Claimable::BULK_CLAIMS_BATCH_SIZE) do |slice|
+          Cells::BulkClaimsWorker.perform_async(Authn::OauthApplication.name, 'uid', { 'destroy_metadata' => slice })
+        end
       end
     end
   end

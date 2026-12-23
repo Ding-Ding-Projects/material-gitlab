@@ -12,6 +12,7 @@ module EE
 
           class_methods do
             def find_by_email(email, adapter)
+              email = ::Net::LDAP::Filter.escape(email)
               email_attributes = Array(adapter.config.attributes['email'])
 
               email_attributes.each do |possible_attribute|
@@ -28,6 +29,7 @@ module EE
             end
 
             def find_by_ad_certificate_field(filter_term, adapter)
+              filter_term = ::Net::LDAP::Filter.escape(filter_term)
               adapter.user(adapter.config.smartcard_ad_cert_field, filter_term)
             end
 

@@ -30,7 +30,7 @@ describe('ArtifactRegistryBreadcrumbs', () => {
 
   const mountAt = async (path, resolvedName = '') => {
     const state = createBreadCrumbState();
-    state.updateName(resolvedName);
+    state.updateArtifactName(resolvedName);
 
     const router = createRouter(BASE_PATH, state);
     await router.push(path);
@@ -49,11 +49,11 @@ describe('ArtifactRegistryBreadcrumbs', () => {
   const crumbHrefs = () => findCrumbs().wrappers.map((crumb) => crumb.attributes('href'));
 
   describe.each`
-    path                    | routeCrumbTexts                                 | routeCrumbHrefs
-    ${'/'}                  | ${['Repositories']}                             | ${[`${BASE_PATH}/`]}
-    ${'/new/hosted'}        | ${['Repositories', 'Create hosted repository']} | ${[`${BASE_PATH}/`, `${BASE_PATH}/new/hosted`]}
-    ${'/payment-core'}      | ${['Repositories', 'payment-core']}             | ${[`${BASE_PATH}/`, `${BASE_PATH}/payment-core`]}
-    ${'/payment-core/edit'} | ${['Repositories', 'payment-core', 'Edit']}     | ${[`${BASE_PATH}/`, `${BASE_PATH}/payment-core`, `${BASE_PATH}/payment-core/edit`]}
+    path                    | routeCrumbTexts                              | routeCrumbHrefs
+    ${'/'}                  | ${['Repositories']}                          | ${[`${BASE_PATH}/`]}
+    ${'/new/hosted'}        | ${['Repositories', 'New hosted repository']} | ${[`${BASE_PATH}/`, `${BASE_PATH}/new/hosted`]}
+    ${'/payment-core'}      | ${['Repositories', 'payment-core']}          | ${[`${BASE_PATH}/`, `${BASE_PATH}/payment-core`]}
+    ${'/payment-core/edit'} | ${['Repositories', 'payment-core', 'Edit']}  | ${[`${BASE_PATH}/`, `${BASE_PATH}/payment-core`, `${BASE_PATH}/payment-core/edit`]}
   `('on $path', ({ path, routeCrumbTexts, routeCrumbHrefs }) => {
     beforeEach(async () => {
       await mountAt(path);
@@ -84,10 +84,19 @@ describe('ArtifactRegistryBreadcrumbs', () => {
       ]);
     });
 
-    it('falls back to the id when no name resolved', async () => {
-      await mountAt(MAVEN_PATH);
+    describe('when no name resolved', () => {
+      beforeEach(async () => {
+        await mountAt(MAVEN_PATH);
+      });
 
-      expect(crumbTexts()).toEqual(['Acme', 'Repositories', 'payment-core', ARTIFACT_ID_FOR.MAVEN]);
+      it('falls back to the id', () => {
+        expect(crumbTexts()).toEqual([
+          'Acme',
+          'Repositories',
+          'payment-core',
+          ARTIFACT_ID_FOR.MAVEN,
+        ]);
+      });
     });
 
     it('links to the artifact by its id, not by the name it renders', async () => {

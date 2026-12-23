@@ -39,6 +39,7 @@ module EE
         override :verify_available!
         def verify_available!
           return render_404 if ::Gitlab::Saas.feature_available?(:subscriptions_trials)
+          return render_404 if ::Gitlab::Dedicated.feature_available?(:skip_self_managed_onboarding)
 
           super
         end

@@ -22,7 +22,7 @@ RSpec.describe 'User views an open merge request', feature_category: :code_revie
       # returns the whole document, not the node's actual parent element
       expect(find(:xpath, "#{node.path}/..").text).to eq(merge_request.description[2..])
 
-      expect(page).to have_content(merge_request.title)
+      expect(page).to have_text(merge_request.title)
     end
 
     it 'has reviewers in sidebar' do
@@ -49,7 +49,7 @@ RSpec.describe 'User views an open merge request', feature_category: :code_revie
         page.within('.js-vue-markdown-field') do
           click_button("Preview")
 
-          expect(find('.js-vue-md-preview')).to have_content('Nothing to preview.')
+          expect(find('.js-vue-md-preview')).to have_text('Nothing to preview.')
         end
       end
 
@@ -78,7 +78,7 @@ RSpec.describe 'User views an open merge request', feature_category: :code_revie
       end
 
       it 'does not show diverged commits count' do
-        expect(page).not_to have_content(/([0-9]+ commits? behind)/)
+        expect(page).to have_no_text(/([0-9]+ commits? behind)/)
       end
     end
 
@@ -94,7 +94,7 @@ RSpec.describe 'User views an open merge request', feature_category: :code_revie
 
       it 'shows diverged commits count',
         quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/9495' do
-        expect(page).not_to have_content(/([0-9]+ commits? behind)/)
+        expect(page).to have_no_text(/([0-9]+ commits? behind)/)
       end
     end
   end
@@ -108,10 +108,10 @@ RSpec.describe 'User views an open merge request', feature_category: :code_revie
       sign_in(user)
     end
 
-    it 'renders edit button in preferred language' do
+    it 'renders edit button in preferred language', :js do
       visit(merge_request_path(merge_request))
 
-      page.within('.detail-page-header') do
+      page.within('.panel-header-inner-actions') do
         expect(page).to have_link('Edit')
       end
 
@@ -119,7 +119,7 @@ RSpec.describe 'User views an open merge request', feature_category: :code_revie
 
       visit(merge_request_path(merge_request))
 
-      page.within('.detail-page-header') do
+      page.within('.panel-header-inner-actions') do
         expect(page).to have_link('Bearbeiten')
       end
     end

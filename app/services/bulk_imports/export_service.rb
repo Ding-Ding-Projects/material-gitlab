@@ -14,9 +14,14 @@ module BulkImports
     end
 
     def execute
+      return ServiceResponse.success if offline_export_id &&
+        ::Import::Offline::Export.find_by_id(offline_export_id)&.canceled?
+
       validate_user_permissions!
 
-      FileTransfer.config_for(portable).portable_relations.each do |relation|
+      config = FileTransfer.config_for(portable, offline: offline_export_id.present?)
+
+      config.portable_relations.each do |relation|
         RelationExportWorker.perform_async(
           current_user.id,
           portable.id,
@@ -42,7 +47,7 @@ module BulkImports
     def validate_user_permissions!
       ability = "admin_#{portable.to_ability_name}"
 
-      current_user.can?(ability, portable) ||
+      Ability.allowed?(current_user, ability, portable) ||
         raise(::Gitlab::ImportExport::Error.permission_error(current_user, portable))
     end
   end

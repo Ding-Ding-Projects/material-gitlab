@@ -5,11 +5,13 @@ module API
     module Ai
       module DuoWorkflows
         class Checkpoint < BasicCheckpoint
-          expose :checkpoint, if: ->(object) { object.compressed_checkpoint.blank? }
-          expose :compressed_checkpoint, if: ->(object) { object.compressed_checkpoint.present? }
-          expose :checkpoint_writes, using: ::API::Entities::Ai::DuoWorkflows::CheckpointWrite
-          expose :current_thread
-          expose :metadata
+          expose :checkpoint, if: ->(object) { object.compressed_checkpoint.blank? }, documentation: { type: 'JSON' }
+          expose :compressed_checkpoint, documentation: { type: 'String' },
+            if: ->(object) { object.compressed_checkpoint.present? }
+          expose :checkpoint_writes, using: ::API::Entities::Ai::DuoWorkflows::CheckpointWrite,
+            documentation: { is_array: true }
+          expose :current_thread, documentation: { type: 'Integer' }
+          expose :metadata, documentation: { type: 'JSON' }
         end
       end
     end

@@ -18,6 +18,10 @@ FactoryBot.define do
       add_attribute(:feature) { :duo_agent_platform }
     end
 
+    trait :duo_developer do
+      add_attribute(:feature) { :duo_developer }
+    end
+
     trait :sast_vulnerability_fp_detection do
       add_attribute(:feature) { :sast_vulnerability_fp_detection }
     end
@@ -36,6 +40,22 @@ FactoryBot.define do
 
     trait :resolve_dependency_bump do
       add_attribute(:feature) { :resolve_dependency_bump }
+    end
+
+    trait :bl_security do
+      add_attribute(:feature) { :bl_security }
+    end
+
+    trait :recommend_reviewers_assign do
+      add_attribute(:feature) { :recommend_reviewers_assign }
+    end
+
+    trait :review_merge_request_dap_standard do
+      add_attribute(:feature) { :review_merge_request_dap_standard }
+    end
+
+    trait :vulnerability_context_flow do
+      add_attribute(:feature) { :vulnerability_context_flow }
     end
   end
 end

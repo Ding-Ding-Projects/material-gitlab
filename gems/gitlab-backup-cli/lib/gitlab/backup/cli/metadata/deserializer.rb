@@ -34,7 +34,7 @@ module Gitlab
             return value if value.nil?
 
             begin
-              Time.parse(value.to_s)
+              Time.parse(value.to_s).utc
             rescue ArgumentError
               nil
             end

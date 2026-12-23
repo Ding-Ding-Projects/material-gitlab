@@ -53,6 +53,41 @@ RSpec.describe 'Mutation.securityCategoryUpdate', feature_category: :security_as
       let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
     end
 
+    context 'when authenticated with a granular personal access token' do
+      let(:mutation) { graphql_mutation(:security_category_update, arguments, 'errors securityCategory { id name }') }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      let(:pat) do
+        create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(namespace),
+          permissions: permissions.map do |permission|
+            ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+          end)
+      end
+
+      context 'with update_security_category and read_security_attribute' do
+        let(:permissions) { %i[update_security_category read_security_attribute] }
+
+        it 'returns the updated category', :aggregate_failures do
+          request
+
+          expect_graphql_errors_to_be_empty
+          expect(mutation_response['securityCategory'])
+            .to eq('id' => existing_category.to_global_id.to_s, 'name' => name)
+        end
+      end
+
+      context 'with only update_security_category' do
+        let(:permissions) { %i[update_security_category] }
+
+        it 'updates the category without returning it', :aggregate_failures do
+          request
+
+          expect_graphql_errors_to_be_empty
+          expect(existing_category.reload.name).to eq(name)
+          expect(mutation_response['securityCategory']).to be_nil
+        end
+      end
+    end
+
     context 'when the category belongs to a different namespace than the boundary argument' do
       let_it_be(:other_namespace) { create(:group) }
       let_it_be(:other_category) do

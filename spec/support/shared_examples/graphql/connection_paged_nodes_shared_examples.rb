@@ -7,7 +7,7 @@ RSpec.shared_examples 'connection with paged nodes' do
 
   it 'is a loaded memoized array' do
     expect(paged_nodes).to be_an(Array)
-    expect(paged_nodes.object_id).to eq(paged_nodes.object_id)
+    expect(subject.nodes).to be(paged_nodes)
   end
 
   context 'when `first` is passed' do
@@ -22,7 +22,7 @@ RSpec.shared_examples 'connection with paged nodes' do
     let(:arguments) { { last: 2 } }
 
     it 'returns only the last elements' do
-      expect(paged_nodes).to contain_exactly(*all_nodes.last(2))
+      expect(paged_nodes).to match_array(all_nodes.last(2))
     end
   end
 end

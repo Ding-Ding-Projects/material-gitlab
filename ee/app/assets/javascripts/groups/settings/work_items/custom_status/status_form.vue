@@ -54,7 +54,7 @@ export default {
       default: false,
     },
   },
-  emits: ['save', 'cancel', 'update', 'validate', 'updateError'],
+  emits: ['save', 'cancel', 'update', 'validate', 'update-error'],
   data() {
     return {
       showDescriptionField:
@@ -122,12 +122,12 @@ export default {
     validateLengthAndUpdateName(value) {
       if (value.length > 32) {
         this.$emit(
-          'updateError',
+          'update-error',
           s__('WorkItem|Status name is too long. Use maximum 32 characters.'),
         );
         return;
       }
-      this.$emit('updateError', '');
+      this.$emit('update-error', '');
       this.updateFormData('name', value);
     },
     colorStyle(color) {

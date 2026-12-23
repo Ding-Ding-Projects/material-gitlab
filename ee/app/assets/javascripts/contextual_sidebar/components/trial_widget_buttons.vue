@@ -55,7 +55,7 @@ export default {
       data-testid="learn-about-features-btn"
       @click.stop="handleLearnMore"
     >
-      {{ s__('TrialWidget|Learn more') }}
+      {{ __('Learn more') }}
     </gl-button>
 
     <gl-button

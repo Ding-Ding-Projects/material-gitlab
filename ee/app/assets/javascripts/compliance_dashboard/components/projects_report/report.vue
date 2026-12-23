@@ -4,16 +4,20 @@ import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { fetchPolicies } from '~/lib/graphql';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { TYPENAME_PROJECT } from '~/graphql_shared/constants';
-import { s__ } from '~/locale';
 
 import {
   GRAPHQL_PAGE_SIZE,
   FRAMEWORKS_FILTER_VALUE_NO_FRAMEWORK,
+  DEFAULT_PROJECT_STATUS,
+  PROJECT_STATUS_ALL,
+  PROJECT_STATUS_ARCHIVED,
+  PROJECT_STATUS_NON_ARCHIVED,
 } from 'ee/compliance_dashboard/constants';
 import {
   mapFiltersToUrlParams,
   mapQueryToFilters,
   checkFilterForChange,
+  withDefaultProjectStatus,
 } from 'ee/compliance_dashboard/utils';
 import complianceFrameworksGroupProjects from '../../graphql/compliance_frameworks_group_projects.query.graphql';
 import { mapProjects } from '../../graphql/mappers';
@@ -137,7 +141,7 @@ export default {
       const filters = { frameworks: [], frameworksNot: [] };
       const frameworks = queryParams['framework[]'];
       const notFrameworks = queryParams['not[framework][]'];
-      const projectStatus = queryParams.project_status;
+      const { projectStatus } = this;
 
       const getFrameworkParams = (params, presenceType) => {
         const frameworksArray = Array.isArray(params) ? params : [params];
@@ -167,19 +171,35 @@ export default {
         filters.groupPath = group;
       }
 
-      if (projectStatus === 'archived') {
+      if (projectStatus === PROJECT_STATUS_ARCHIVED) {
         filters.archivedOnly = true;
-      } else if (projectStatus === 'non-archived') {
+      } else if (projectStatus === PROJECT_STATUS_NON_ARCHIVED) {
         filters.includeArchived = false;
-      } else {
-        // Default to excluding archived projects when no project_status filter is applied
-        filters.includeArchived = false;
+        filters.notAimedForDeletion = true;
       }
+      // PROJECT_STATUS_ALL (a cleared token) adds nothing: the API includes
+      // archived and pending-deletion projects unless told otherwise.
 
       return filters;
     },
-    filters() {
+    projectStatus() {
+      // The project-level view has no filter bar, so it must not hide the
+      // project it is scoped to just because that project is archived.
+      if (this.projectId) {
+        return PROJECT_STATUS_ALL;
+      }
+
+      return this.$route.query.project_status ?? DEFAULT_PROJECT_STATUS;
+    },
+    explicitFilters() {
       return mapQueryToFilters(this.$route.query);
+    },
+    filters() {
+      if (this.$route.query.project_status !== undefined) {
+        return this.explicitFilters;
+      }
+
+      return withDefaultProjectStatus(this.explicitFilters);
     },
     perPage() {
       return parseInt(this.$route.query.perPage || GRAPHQL_PAGE_SIZE, 10);
@@ -233,18 +253,10 @@ export default {
       }
     },
     showUpdatePopoverIfNeeded() {
-      if (this.filters.length) {
+      if (this.explicitFilters.length) {
         this.shouldShowUpdatePopover = true;
       }
     },
-  },
-  i18n: {
-    queryError: s__(
-      'ComplianceReport|Unable to load the compliance framework projects report. Refresh the page and try again.',
-    ),
-    projectComplianceCenterInfoContent: s__(
-      'ComplianceReport|You are viewing the compliance centre for %{project}. To see information for all projects, go to %{linkStart}group%{linkEnd}.',
-    ),
   },
 };
 </script>
@@ -263,12 +275,22 @@ export default {
     />
 
     <gl-alert v-if="hasQueryError" variant="danger" class="gl-my-3" :dismissible="false">
-      {{ $options.i18n.queryError }}
+      {{
+        s__(
+          'ComplianceReport|Unable to load the compliance framework projects report. Refresh the page and try again.',
+        )
+      }}
     </gl-alert>
 
     <template v-else>
       <gl-alert v-if="projectPath" variant="info" :dismissible="false">
-        <gl-sprintf :message="$options.i18n.projectComplianceCenterInfoContent">
+        <gl-sprintf
+          :message="
+            s__(
+              'ComplianceReport|You are viewing the compliance centre for %{project}. To see information for all projects, go to %{linkStart}group%{linkEnd}.',
+            )
+          "
+        >
           <template #project>{{ projectName }}</template>
           <template #link>
             <gl-link :href="groupComplianceCenterPath">{{ groupName }}</gl-link>

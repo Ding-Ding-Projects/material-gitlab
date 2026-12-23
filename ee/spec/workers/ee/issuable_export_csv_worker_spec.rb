@@ -8,20 +8,20 @@ RSpec.describe IssuableExportCsvWorker, feature_category: :team_planning do
 
   let(:params) { {} }
 
-  subject { described_class.new.perform(issuable_type, user.id, project.id, params) }
+  subject(:perform_export) { described_class.new.perform(issuable_type, user.id, project.id, params) }
 
   context 'when issuable type is :requirement' do
     let(:issuable_type) { 'requirement' }
 
     it 'emails a CSV' do
-      expect { subject }.to change { ActionMailer::Base.deliveries.size }.by(1)
+      expect { perform_export }.to change { ActionMailer::Base.deliveries.size }.by(1)
     end
 
     it 'calls the Requirements export service' do
       expect(RequirementsManagement::ExportCsvService)
         .to receive(:new).with(anything, project, []).once.and_call_original
 
-      subject
+      perform_export
     end
 
     it 'calls the Work Items finder' do
@@ -30,7 +30,7 @@ RSpec.describe IssuableExportCsvWorker, feature_category: :team_planning do
         .once
         .and_call_original
 
-      subject
+      perform_export
     end
 
     context 'with selected fields are present' do
@@ -42,7 +42,7 @@ RSpec.describe IssuableExportCsvWorker, feature_category: :team_planning do
         expect(RequirementsManagement::ExportCsvService)
           .to receive(:new).with(anything, project, selected_fields).once.and_call_original
 
-        subject
+        perform_export
       end
     end
 
@@ -50,7 +50,7 @@ RSpec.describe IssuableExportCsvWorker, feature_category: :team_planning do
       let(:logger) { described_class.new.send(:logger) }
 
       it 'an error is logged if user not found' do
-        message = "Failed to export CSV (current_user_id:#{non_existing_record_id}, "\
+        message = "Failed to export CSV (current_user_id:#{non_existing_record_id}, " \
           "project_id:#{project.id}): Couldn't find User with 'id'=#{non_existing_record_id}"
 
         expect(logger).to receive(:error).with(message).once
@@ -59,7 +59,7 @@ RSpec.describe IssuableExportCsvWorker, feature_category: :team_planning do
       end
 
       it 'an error is logged if project not found' do
-        message = "Failed to export CSV (current_user_id:#{user.id}, "\
+        message = "Failed to export CSV (current_user_id:#{user.id}, " \
           "project_id:#{non_existing_record_id}): Couldn't find Project with 'id'=#{non_existing_record_id}"
 
         expect(logger).to receive(:error).with(message).once
@@ -77,7 +77,7 @@ RSpec.describe IssuableExportCsvWorker, feature_category: :team_planning do
         expect(Issues::ExportCsvService)
           .to receive(:new).with(anything, project, user).once.and_call_original
 
-        subject
+        perform_export
       end
     end
   end
@@ -87,7 +87,7 @@ RSpec.describe IssuableExportCsvWorker, feature_category: :team_planning do
       let(:issuable_type) { :merge_request }
 
       it 'does not raise an exception' do
-        expect { subject }.not_to raise_error
+        expect { perform_export }.not_to raise_error
       end
     end
 
@@ -95,7 +95,7 @@ RSpec.describe IssuableExportCsvWorker, feature_category: :team_planning do
       let(:issuable_type) { :test }
 
       it 'raises an exception with expected message' do
-        expect { subject }.to raise_error(
+        expect { perform_export }.to raise_error(
           ArgumentError,
           'Type parameter must be :issue, :merge_request, :work_item or :requirement, it was test'
         )

@@ -21,12 +21,12 @@ RSpec.describe Gitlab::SidekiqMiddleware::SizeLimiter::Server, :clean_gitlab_red
   end
 
   it 'yields block' do
-    expect { |b| subject.call(worker, job, :test, &b) }.to yield_control.once
+    expect { |b| middleware.call(worker, job, :test, &b) }.to yield_control.once
   end
 
   it 'calls the Compressor' do
     expect(::Gitlab::SidekiqMiddleware::SizeLimiter::Compressor).to receive(:decompress).with(job)
 
-    subject.call(worker, job, :test) {}
+    middleware.call(worker, job, :test) { nil }
   end
 end

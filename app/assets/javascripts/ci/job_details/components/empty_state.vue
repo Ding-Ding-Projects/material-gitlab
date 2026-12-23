@@ -34,6 +34,11 @@ export default {
         );
       },
     },
+    variant: {
+      type: String,
+      required: false,
+      default: 'confirm',
+    },
   },
 };
 </script>
@@ -48,7 +53,7 @@ export default {
       <gl-button
         :href="action.path"
         :data-method="action.method"
-        variant="confirm"
+        :variant="variant"
         data-testid="job-empty-state-action"
       >
         {{ action.button_title }}

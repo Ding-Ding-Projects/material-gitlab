@@ -5,21 +5,28 @@ info: Any user with at least the Maintainer role can merge updates to this conte
 title: Source Code Management
 ---
 
-The Source Code Management team is responsible for all backend aspects of the product categories
+The Source Code product teams are responsible for all backend aspects of the product categories
 that fall under the [Source Code group](https://handbook.gitlab.com/handbook/product/categories/#source-code-group)
 of the [Create stage](https://handbook.gitlab.com/handbook/product/categories/#create-stage)
 of the [DevOps lifecycle](https://handbook.gitlab.com/handbook/product/categories/#devops-stages).
 
-The Source Code Management team interfaces with the Gitaly and Code Review teams and works across three codebases: Workhorse, GitLab Shell and GitLab Rails.
+The Source Code group is split into four teams:
+
+- [Repository Services](https://handbook.gitlab.com/handbook/engineering/devops/create/source-code/repository-services/)
+- [Agentic Preview](https://handbook.gitlab.com/handbook/engineering/devops/create/source-code/agentic-preview/)
+- [Change Record](https://handbook.gitlab.com/handbook/engineering/devops/create/source-code/change-record/)
+- [Source Code Hardening and Modernization](https://handbook.gitlab.com/handbook/engineering/devops/create/source-code/hardening-and-modernization/)
+
+The teams interface with the Gitaly and Code Review teams and work across three codebases: Workhorse, GitLab Shell, and GitLab Rails.
 
 ## Source Code Features Reference
 
-Features owned by the Source Code Management group are listed on the
+Features owned by the Source Code group are listed on the
 [Features by Group Page](https://handbook.gitlab.com/handbook/product/categories/features/#create-source-code-group).
 
 ### Code Owners
 
-Source Code Management shares ownership of Code Owners with the Code Review group.
+The Source Code teams share ownership of Code Owners with the Code Review group.
 
 - [Feature homepage](../../../user/project/codeowners/_index.md)
 - [Developer Reference](../../code_owners/_index.md)

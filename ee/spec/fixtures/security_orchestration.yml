@@ -454,9 +454,10 @@ dependency_firewall_policy:
           - name: NTP License
         exceptions:
           - purl: "pkg:npm/my-internal-lib"
-      - type: vulnerability
-        allowed:
+      - type: risk_severity
+        denied:
           - severity: 'high'
+            threshold: 5
         exceptions:
           - purl: "pkg:npm/my-internal-lib"
           - id: 'CVE-2026-0202'
@@ -475,9 +476,10 @@ dependency_firewall_policy:
           - name: Apache License 2.0
         exceptions:
           - purl: "pkg:npm/my-internal-lib"
-      - type: vulnerability
+      - type: risk_severity
         denied:
           - severity: 'low'
+            threshold: 0
         exceptions:
           - purl: "pkg:npm/my-internal-lib-2"
           - id: 'CVE-2025-1212'

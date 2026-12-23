@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Repository Services
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Protected tags API
 ---
 
@@ -13,6 +13,9 @@ title: Protected tags API
 {{< /details >}}
 
 Use this API to manage [protected tags](../user/project/protected_tags.md).
+
+In create access levels, `group_id` and `deploy_key_id` are `null` if you cannot view the group or deploy key.
+In that case, `access_level_description` is `Group` or `Deploy key`.
 
 ## Valid access levels
 

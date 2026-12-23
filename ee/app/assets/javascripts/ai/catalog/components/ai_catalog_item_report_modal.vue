@@ -10,7 +10,7 @@ import {
   GlModal,
 } from '@gitlab/ui';
 import { __, s__, n__, sprintf } from '~/locale';
-import { AI_CATALOG_ITEM_LABELS } from '../constants';
+import { getRegistryItem } from '../item_type_registry';
 
 const REPORT_REASON_VALUES = {
   IMMEDIATE_SECURITY_THREAT: 'IMMEDIATE_SECURITY_THREAT',
@@ -76,6 +76,9 @@ export default {
     };
   },
   computed: {
+    itemRegistry() {
+      return getRegistryItem(this.item.itemType);
+    },
     formId() {
       return uniqueId('ai-catalog-item-report-form-');
     },
@@ -101,7 +104,7 @@ export default {
     },
     labelDescription() {
       return sprintf(s__(`AICatalog|Why are you reporting this %{itemType}?`), {
-        itemType: AI_CATALOG_ITEM_LABELS[this.item.itemType],
+        itemType: this.itemRegistry.label,
       });
     },
     isOtherSelected() {

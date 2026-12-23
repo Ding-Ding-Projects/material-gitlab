@@ -60,7 +60,7 @@ module EE
               end
 
               def merge_policy_jobs
-                applicable_policy_pipelines.each do |policy|
+                applicable_policy_pipelines.each_with_index do |policy, index|
                   # Return `nil` is equivalent to "never" otherwise provide the new name.
                   on_conflict = ->(job_name) { job_name + policy.suffix if policy.suffix_on_conflict? }
 
@@ -69,7 +69,7 @@ module EE
                     pipeline: pipeline,
                     declared_stages: declared_stages,
                     on_conflict: on_conflict,
-                    job_name_mappings: combined_job_name_mappings)
+                    job_name_mappings: job_name_mappings_for(index))
                   policy.pipeline.stages.each do |stage|
                     job_injector.inject_jobs(jobs: stage.statuses, stage: stage) do |_job|
                       usage_tracking.track_job_execution
@@ -97,17 +97,21 @@ module EE
                 command.yaml_processor_result.stages
               end
 
-              def combined_job_name_mappings
-                all_mappings = [
-                  command.yaml_processor_result.job_name_mappings,
-                  *applicable_policy_pipelines.map(&:job_name_mappings)
-                ]
+              # `applicable_policy_pipelines` is ordered from the lowest to the highest precedence in the
+              # hierarchy (project policies first, top-level group last). A policy's `needs` must not be
+              # resolvable to jobs contributed by a policy with lower precedence.
+              def job_name_mappings_for(index)
+                strong_memoize_with(:job_name_mappings_for, index) do
+                  all_mappings = [
+                    command.yaml_processor_result.job_name_mappings,
+                    *applicable_policy_pipelines.drop(index).map(&:job_name_mappings)
+                  ]
 
-                all_mappings.reduce({}) do |combined, mapping|
-                  combined.merge(mapping) { |_key, old_names, new_names| (old_names + new_names).uniq }
+                  all_mappings.reduce({}) do |combined, mapping|
+                    combined.merge(mapping) { |_key, old_names, new_names| (old_names + new_names).uniq }
+                  end
                 end
               end
-              strong_memoize_attr :combined_job_name_mappings
 
               def usage_tracking
                 ::Security::PipelineExecutionPolicy::UsageTracking.new(

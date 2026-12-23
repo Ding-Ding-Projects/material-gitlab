@@ -63,7 +63,7 @@ export default {
 
     <div
       v-if="signInRestrictionsSettingsPath"
-      class="gl-mb-6 gl-rounded-base gl-bg-orange-50 gl-p-5"
+      class="gl-mb-6 gl-rounded-base gl-bg-feedback-warning gl-p-5"
       :class="{ '!gl-mb-3': showTabs }"
       data-testid="security-recommendation-alert"
     >

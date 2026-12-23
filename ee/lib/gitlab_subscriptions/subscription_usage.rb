@@ -11,22 +11,25 @@ module GitlabSubscriptions
     PaidTierTrial = Struct.new(:is_active, :daily_usage, :declarative_policy_subject)
     Product = Struct.new(:id, :title, :credits_used, :flow_types, :declarative_policy_subject)
     ProductFlowType = Struct.new(:id, :title, :declarative_policy_subject)
-
-    DAILY_USAGE_DEFAULT_LIMIT = 30
+    NonBillableUsage = Struct.new(
+      :product_id, :skip_reason, :total_credits_used, :daily_usage, :declarative_policy_subject
+    )
 
     def initialize(
       subscription_target:,
       subscription_usage_client:,
       namespace: nil,
+      organization: nil,
       flow_types: nil
     )
       @subscription_target = subscription_target
       @namespace = namespace
+      @organization = organization
       @subscription_usage_client = subscription_usage_client
       @flow_types = flow_types
     end
 
-    attr_reader :namespace, :subscription_usage_client, :subscription_target, :flow_types
+    attr_reader :namespace, :organization, :subscription_usage_client, :subscription_target, :flow_types
 
     def enabled?
       !!usage_metadata[:enabled]
@@ -50,6 +53,8 @@ module GitlabSubscriptions
 
     def purchase_credits_path
       return unless enabled?
+      # The path carries the nominated group's ID, which must not reach an Organization's client.
+      return if organization
 
       is_gitlab_com = ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
       return if is_gitlab_com && namespace.nil?
@@ -63,7 +68,7 @@ module GitlabSubscriptions
         plan_type: 'gitlab_credits',
         gl_namespace_id: is_gitlab_com ? namespace.root_ancestor&.id : nil,
         subscription_name: is_gitlab_com ? nil : billable_license.subscription_name
-      }.compact
+      }.compact.merge(auto_submit_sso_params(is_gitlab_com))
 
       "/subscriptions/purchases/gitlab?#{params.to_query}"
     end
@@ -86,7 +91,7 @@ module GitlabSubscriptions
 
     def credits_used
       strong_memoize_with(:credits_used, flow_types) do
-        response = subscription_usage(flow_types: flow_types)
+        response = usage_summary
         next unless response[:success]
 
         response.dig(:subscriptionUsage, :creditsUsed)
@@ -104,7 +109,7 @@ module GitlabSubscriptions
             validate_daily_usage_limit!(limit, max_days)
             limit
           else
-            [DAILY_USAGE_DEFAULT_LIMIT, max_days].min
+            max_days
           end
 
         response = subscription_usage(sort: sort, limit: effective_limit, flow_types: flow_types)
@@ -116,7 +121,7 @@ module GitlabSubscriptions
 
     def daily_average
       strong_memoize_with(:daily_average, flow_types) do
-        response = subscription_usage(flow_types: flow_types)
+        response = usage_summary
         next unless response[:success]
 
         response.dig(:subscriptionUsage, :dailyAverage)
@@ -207,6 +212,15 @@ module GitlabSubscriptions
     end
     strong_memoize_attr :products
 
+    def non_billable_usage
+      strong_memoize_with(:non_billable_usage, flow_types) do
+        response = subscription_usage_client.get_non_billable_usage(flow_types: flow_types)
+        next unless response[:success]
+
+        build_non_billable_usage(response[:nonBillableUsage])
+      end
+    end
+
     private
 
     def build_products(products)
@@ -231,6 +245,18 @@ module GitlabSubscriptions
       end
     end
 
+    def build_non_billable_usage(non_billable_usage)
+      non_billable_usage.to_a.map do |usage|
+        NonBillableUsage.new(
+          product_id: usage[:productId],
+          skip_reason: usage[:skipReason],
+          total_credits_used: usage[:totalCreditsUsed],
+          daily_usage: build_daily_usage(usage[:dailyUsage]),
+          declarative_policy_subject: self
+        )
+      end
+    end
+
     def build_daily_usage(daily_usage)
       daily_usage.to_a.map do |usage|
         DailyUsage.new(
@@ -239,6 +265,12 @@ module GitlabSubscriptions
           declarative_policy_subject: self
         )
       end
+    end
+
+    def auto_submit_sso_params(is_gitlab_com)
+      return {} unless is_gitlab_com
+
+      ::GitlabSubscriptions::AutoSubmitSso.url_params
     end
 
     def usage_metadata
@@ -250,6 +282,13 @@ module GitlabSubscriptions
       strong_memoize_with(:subscription_usage, args) do
         subscription_usage_client.get_subscription_usage(args) || {}
       end
+    end
+
+    def usage_summary
+      max_days = max_days_in_range
+      return subscription_usage(flow_types: flow_types) if max_days == 0
+
+      subscription_usage(sort: :date_asc, limit: max_days, flow_types: flow_types)
     end
 
     def max_days_in_range

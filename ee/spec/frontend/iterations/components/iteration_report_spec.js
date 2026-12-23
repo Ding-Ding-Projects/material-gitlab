@@ -15,6 +15,8 @@ import IterationTitle from 'ee/iterations/components/iteration_title.vue';
 import { getIterationPeriod } from 'ee/iterations/utils';
 import { formatDate } from '~/lib/utils/datetime_utility';
 import { extendedWrapper } from 'helpers/vue_test_utils_helper';
+import { renderGFM } from '~/behaviors/markdown/render_gfm';
+import { destroyImageLightbox } from '~/behaviors/markdown/render_image_lightbox';
 import {
   mockIterationNode,
   mockManualIterationNode,
@@ -22,6 +24,9 @@ import {
   mockIterationNodeWithoutTitle,
   mockProjectIterations,
 } from '../mock_data';
+
+jest.mock('~/behaviors/markdown/render_gfm');
+jest.mock('~/behaviors/markdown/render_image_lightbox');
 
 const $router = {
   push: jest.fn(),
@@ -48,7 +53,7 @@ describe('Iterations report', () => {
 
   const findTopbar = () => wrapper.findComponent({ ref: 'topbar' });
   const findHeading = () => wrapper.findComponent({ ref: 'heading' });
-  const findDescription = () => wrapper.findComponent({ ref: 'description' });
+  const findDescription = () => wrapper.findByTestId('iteration-description');
   const findActionsDropdown = () => wrapper.findComponent(GlDisclosureDropdown);
 
   const findLoadingIcon = () => wrapper.findComponent(GlLoadingIcon);
@@ -147,36 +152,53 @@ describe('Iterations report', () => {
 
           if (mockIteration.title) expect(findHeading().text()).toContain(mockIteration.title);
         });
+
+        it('renders the iteration period as the only h1', async () => {
+          await waitForPromises();
+
+          const headings = wrapper.findAll('h1');
+
+          expect(headings).toHaveLength(1);
+          expect(headings.at(0).text()).toBe(getIterationPeriod(mockIteration));
+        });
       },
     );
   });
 
   describe('delete iteration', () => {
-    it('does not show delete option when iteration belongs to automatic cadence', async () => {
-      mountComponent({
-        props: { ...defaultProps, canEditIteration: true },
-        mockQueryResponse: createMockGroupIterations(mockIterationNode),
+    describe('when the iteration belongs to an automatic cadence', () => {
+      beforeEach(async () => {
+        mountComponent({
+          props: { ...defaultProps, canEditIteration: true },
+          mockQueryResponse: createMockGroupIterations(mockIterationNode),
+        });
+
+        await waitForPromises();
       });
 
-      await waitForPromises();
-
-      expect(findActionsDropdown().props('items')).not.toContainEqual({
-        action: expect.any(Function),
-        text: 'Delete',
+      it('does not show delete option', () => {
+        expect(findActionsDropdown().props('items')).not.toContainEqual({
+          action: expect.any(Function),
+          text: 'Delete',
+        });
       });
     });
 
-    it('shows delete option when iteration belongs to manual cadence', async () => {
-      mountComponent({
-        props: { ...defaultProps, canEditIteration: true },
-        mockQueryResponse: createMockGroupIterations(mockManualIterationNode),
+    describe('when the iteration belongs to a manual cadence', () => {
+      beforeEach(async () => {
+        mountComponent({
+          props: { ...defaultProps, canEditIteration: true },
+          mockQueryResponse: createMockGroupIterations(mockManualIterationNode),
+        });
+
+        await waitForPromises();
       });
 
-      await waitForPromises();
-
-      expect(findActionsDropdown().props('items')).toContainEqual({
-        action: expect.any(Function),
-        text: 'Delete',
+      it('shows delete option', () => {
+        expect(findActionsDropdown().props('items')).toContainEqual({
+          action: expect.any(Function),
+          text: 'Delete',
+        });
       });
     });
 
@@ -191,46 +213,54 @@ describe('Iterations report', () => {
       expect($toast.show).toHaveBeenCalledWith('The iteration has been deleted.');
     });
 
-    it('shows error when delete fails', async () => {
-      mountComponent({
-        deleteMutationResponse: {
-          data: {
-            iterationDelete: {
-              errors: [
-                "upcoming/current iterations can't be deleted unless they are the last one in the cadence",
-              ],
-              __typename: 'IterationDeletePayload',
+    describe('when the delete mutation returns errors', () => {
+      beforeEach(() => {
+        mountComponent({
+          deleteMutationResponse: {
+            data: {
+              iterationDelete: {
+                errors: [
+                  "upcoming/current iterations can't be deleted unless they are the last one in the cadence",
+                ],
+                __typename: 'IterationDeletePayload',
+              },
             },
           },
-        },
+        });
       });
 
-      wrapper.vm.deleteIteration();
+      it('shows error', async () => {
+        wrapper.vm.deleteIteration();
 
-      await waitForPromises();
+        await waitForPromises();
 
-      expect($router.push).not.toHaveBeenCalled();
+        expect($router.push).not.toHaveBeenCalled();
+      });
     });
 
-    it('shows error when delete rejects', async () => {
-      mountComponent({
-        deleteMutationMock: jest.fn().mockRejectedValue({
-          data: {
-            iterationDelete: {
-              errors: [
-                "upcoming/current iterations can't be deleted unless they are the last one in the cadence",
-              ],
-              __typename: 'IterationDeletePayload',
+    describe('when the delete mutation rejects', () => {
+      beforeEach(() => {
+        mountComponent({
+          deleteMutationMock: jest.fn().mockRejectedValue({
+            data: {
+              iterationDelete: {
+                errors: [
+                  "upcoming/current iterations can't be deleted unless they are the last one in the cadence",
+                ],
+                __typename: 'IterationDeletePayload',
+              },
             },
-          },
-        }),
+          }),
+        });
       });
 
-      wrapper.vm.deleteIteration();
+      it('shows error', async () => {
+        wrapper.vm.deleteIteration();
 
-      await waitForPromises();
+        await waitForPromises();
 
-      expect($router.push).not.toHaveBeenCalled();
+        expect($router.push).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -255,6 +285,82 @@ describe('Iterations report', () => {
       expect(findHeading().exists()).toBe(false);
       expect(findDescription().exists()).toBe(false);
       expect(findActionsDropdown().exists()).toBe(false);
+    });
+  });
+
+  describe('description markdown', () => {
+    const editedDescriptionHtml = '<p>edited description</p>';
+
+    const writeIterationToCache = (iteration) => {
+      mockApollo.clients.defaultClient.cache.writeQuery({
+        query,
+        variables: {
+          fullPath: defaultProps.fullPath,
+          id: mockIterationNode.id,
+          isGroup: true,
+        },
+        data: createMockGroupIterations(iteration).data,
+      });
+      jest.runOnlyPendingTimers();
+    };
+
+    beforeEach(() => {
+      mountComponent({ mockQueryResponse: createMockGroupIterations(mockIterationNode) });
+    });
+
+    it('renders GFM on the description once the iteration loads', async () => {
+      expect(renderGFM).not.toHaveBeenCalled();
+
+      await waitForPromises();
+
+      expect(renderGFM).toHaveBeenCalledTimes(1);
+      expect(renderGFM).toHaveBeenCalledWith(findDescription().element);
+    });
+
+    describe('when the description changes', () => {
+      beforeEach(async () => {
+        await waitForPromises();
+        renderGFM.mockClear();
+
+        writeIterationToCache({ ...mockIterationNode, descriptionHtml: editedDescriptionHtml });
+        await waitForPromises();
+      });
+
+      it('renders GFM again', () => {
+        expect(findDescription().html()).toContain(editedDescriptionHtml);
+        expect(renderGFM).toHaveBeenCalledTimes(1);
+        expect(renderGFM).toHaveBeenCalledWith(findDescription().element);
+      });
+    });
+
+    describe('when other iteration fields change', () => {
+      beforeEach(async () => {
+        await waitForPromises();
+        renderGFM.mockClear();
+
+        writeIterationToCache({ ...mockIterationNode, title: 'renamed iteration' });
+        await waitForPromises();
+      });
+
+      it('does not render GFM again', () => {
+        expect(findHeading().text()).toContain('renamed iteration');
+        expect(renderGFM).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when unmounted', () => {
+      let descriptionElement;
+
+      beforeEach(async () => {
+        await waitForPromises();
+        descriptionElement = findDescription().element;
+
+        wrapper.destroy();
+      });
+
+      it('destroys the image lightbox of the description', () => {
+        expect(destroyImageLightbox).toHaveBeenCalledWith(descriptionElement);
+      });
     });
   });
 

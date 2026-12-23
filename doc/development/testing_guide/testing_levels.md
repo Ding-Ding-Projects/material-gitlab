@@ -238,14 +238,14 @@ They're useful, for example, to test permissions, redirections, API endpoints, w
 | `app/controllers/` | `spec/requests/`, `spec/controllers` | RSpec | Request specs are preferred over legacy controller specs. Request specs are encouraged for API endpoints. |
 | `app/mailers/` | `spec/mailers/` | RSpec | |
 | `lib/api/` | `spec/requests/api/` | RSpec | |
-| `app/assets/javascripts/` | `spec/frontend/` | Jest | [More details below](#frontend-integration-tests) |
+| `app/assets/javascripts/` | `ee/spec/frontend/integration/` | Jest | [More details below](#frontend-integration-tests) |
 
 ### Frontend integration tests
 
 Integration tests cover the interaction between all components on a single page.
 Their abstraction level is comparable to how a user would interact with the UI.
 
-For more details on MSW jest integration test and how to use them, see [the MSW integration tests page](frontend_testing.md#msw-integration-tests)
+For more details on frontend integration tests and how to use them, see [the frontend integration tests page](frontend_testing.md#frontend-integration-tests)
 
 ```mermaid
 %%{init: { "fontFamily": "GitLab Sans" }}%%
@@ -520,6 +520,10 @@ Learn more in the [GitLab QA orchestrator README](https://gitlab.com/gitlab-org/
 
 EE-specific tests follow the same organization, but under the `ee/spec` folder.
 
+When a spec file has an EE mirror, use the CE/EE shared-examples convention to
+avoid duplicating core behavior tests. For details, see
+[CE/EE shared-examples convention](best_practices.md#ceee-shared-examples-convention).
+
 ## How to test at the correct level?
 
 As with many things in life, deciding what to test at each level of testing is a
@@ -549,10 +553,104 @@ and the basic idea is that the cost of a test includes:
 
 ### Frontend-related tests
 
-There are cases where the behavior you are testing is not worth the time spent
-running the full application, for example, if you are testing styling, animation,
-edge cases, or small actions that don't involve the backend,
-you should write an integration test using [Frontend integration tests](https://gitlab.com/gitlab-org/gitlab/-/blob/master/spec/frontend_integration/README.md).
+Choose the test type for each behavior, not for each file.
+A merge request often needs more than one type.
+For each behavior your change adds or changes, start at the lowest level that can prove it.
+From lowest to highest, the levels are unit or component tests, frontend integration tests, and Capybara feature tests.
+For a golden user journey that must work against a fully running GitLab instance,
+write an [end-to-end test](#black-box-tests-at-the-system-level-aka-end-to-end-tests) in `qa/qa/specs/`.
+
+#### Choose a unit or component test when
+
+- The behavior lives in an exported function, class, or store action, and does not depend on rendering.
+  Write a [unit test](#frontend-unit-tests) in `spec/frontend/`.
+- The behavior is how one Vue component renders or what it emits, given its props, slots, and injected values.
+  Write a [component test](#frontend-component-tests) in `spec/frontend/`.
+- The behavior is an edge case or error state of logic that a higher-level test already covers once.
+- The behavior depends on polling or another timer interval.
+  Unit and component tests use fake timers, so the test can advance time instead of waiting.
+
+For example, `getIdFromGraphQLId` in `app/assets/javascripts/graphql_shared/utils.js` turns a
+global ID into a number.
+A unit test can cover every input shape, including an empty or malformed ID, without rendering anything.
+The job details page polls the job log with a `setTimeout` in `startPollingJobLog` in
+`app/assets/javascripts/ci/job_details/store/actions.js`, so `spec/frontend/ci/job_details/store/actions_spec.js`
+advances fake timers to test that polling.
+
+#### Do not choose a unit or component test when
+
+- The behavior is an interaction between components.
+  Component tests mock child components, so they cannot prove the interaction.
+- The code is a HAML template with no frontend logic.
+  Do not add a frontend test.
+- The code is an implementation detail, such as a non-exported function, a constant, or a computed property.
+  For more information, see [When not to use unit tests](#when-not-to-use-unit-tests).
+
+For example, do not write a component test for the work items list that stubs the drawer
+and checks that selecting a row opens it.
+The stub opens no matter what the list does.
+Test the row selection and the drawer together in a frontend integration test instead.
+
+#### Choose a frontend integration test when
+
+- The behavior needs several components, the router, the URL, or the Apollo cache to work together on one page.
+- The frontend renders the flow entirely with Vue and GraphQL.
+- Fixtures can represent every backend response the behavior needs.
+- The behavior is what the UI shows for a permission level, such as a hidden button or a read-only view.
+  Record a fixture variant as a user with that permission level, so the payload carries the matching permissions.
+
+Write the test in `ee/spec/frontend/integration/`.
+For more information, see [Frontend integration tests](#frontend-integration-tests).
+
+For example, toggling confidentiality in the work item drawer must also badge the row in the list behind it.
+The list, the drawer, and the Apollo cache take part, so a frontend integration test proves it.
+For a permission level, `ee/spec/frontend/fixtures/analytics_dashboards_integration.rb` records a
+scope payload as a user without the analytics permission, and `dap_impact_filters_spec.js` asserts what that user sees.
+
+#### Do not choose a frontend integration test when
+
+- A unit or component test can prove the behavior.
+- The behavior depends on polling or another timer interval.
+  Frontend integration tests use real timers, so the test must wait the full interval.
+- The behavior needs any of the conditions to choose a Capybara feature test.
+
+For example, do not write a frontend integration test that waits for a running job to finish
+on the job details page.
+The page polls the job, so the test waits for each poll on real timers and slows down the suite.
+Test the polling in a unit test of the store actions, and use a fixture of the finished job
+in the integration test.
+
+#### Choose a Capybara feature test when
+
+- The point of the test is a database write, a backend authorization check, or a server-side validation.
+- The behavior depends on real-time updates or on backend state that fixtures cannot represent.
+- The behavior needs navigation across server-rendered pages.
+- The behavior depends on multiple Vue applications on the same page.
+- The test must prove that the backend gates the feature on a license.
+- The test runs an accessibility scan with `be_axe_clean`.
+- The behavior depends on drag and drop, file upload, or session and cookie state.
+
+Write the test in `spec/features/`.
+For more information, see [Choose the right feature test type](frontend_testing.md#choose-the-right-feature-test-type).
+
+For an example of a test that must stay in Capybara, see
+[When a test checks the database](frontend_testing.md#when-a-test-checks-the-database).
+
+#### Do not choose a Capybara feature test when
+
+- The frontend renders the flow entirely with Vue and GraphQL, and fixtures can represent the backend responses.
+- The test checks the database only to stand in for what the user sees.
+  Assert the UI result in a frontend integration test instead.
+- The test needs only an authenticated user and factory records.
+  Fixtures supply both.
+- Lower-level tests already cover the behavior.
+  For more information, see [Consider not writing a system test](#consider-not-writing-a-system-test).
+
+For example, do not write a Capybara feature test that only checks that selecting a row in the
+work items list opens the drawer.
+The test signs in and creates issues with factories, but it never needs the real backend.
+The list and the drawer render with Vue and GraphQL, and fixtures supply the user and the issues.
+Write a frontend integration test instead.
 
 ---
 

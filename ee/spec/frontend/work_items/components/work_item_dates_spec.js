@@ -5,7 +5,7 @@ import WorkItemDates from 'ee/work_items/components/work_item_dates.vue';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import { mockTracking } from 'helpers/tracking_helper';
 import { stubComponent } from 'helpers/stub_component';
-import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { newDate } from '~/lib/utils/datetime/date_calculation_utility';
 import { TRACKING_CATEGORY_SHOW } from '~/work_items/constants';
@@ -25,8 +25,8 @@ describe('WorkItemDates component', () => {
   const startDateShowSpy = jest.fn();
 
   const workItemId = 'gid://gitlab/WorkItem/1';
-  const updateWorkItemMutationHandler = jest.fn().mockResolvedValue(updateWorkItemMutationResponse);
 
+  const findWorkItemSidebarWidget = () => wrapper.findComponent(WorkItemSidebarWidget);
   const findStartDatePicker = () => wrapper.findComponentByTestId('start-date-picker');
   const findDatePickersWrapper = () => wrapper.findByTestId('date-pickers-wrapper');
   const findDueDatePicker = () => wrapper.findComponentByTestId('due-date-picker');
@@ -48,21 +48,18 @@ describe('WorkItemDates component', () => {
     findApplyButton().vm.$emit('click');
   };
 
-  const buildWorkItemWithFeatures = () => {
-    const baseWorkItem = updateWorkItemMutationResponse.data.workItemUpdate.workItem;
-    const featuresFragment = mockWorkItemFeaturesData();
-    return { baseWorkItem, featuresFragment };
+  const workItemWithFeatures = {
+    ...updateWorkItemMutationResponse.data.workItemUpdate.workItem,
+    features: mockWorkItemFeaturesData(),
   };
-
-  const buildFeaturesMutationHandler = ({ baseWorkItem, featuresFragment }) =>
-    jest.fn().mockResolvedValue({
-      data: {
-        workItemUpdate: {
-          ...updateWorkItemMutationResponse.data.workItemUpdate,
-          workItem: { ...baseWorkItem, features: featuresFragment },
-        },
+  const updateWorkItemMutationHandler = jest.fn().mockResolvedValue({
+    data: {
+      workItemUpdate: {
+        ...updateWorkItemMutationResponse.data.workItemUpdate,
+        workItem: workItemWithFeatures,
       },
-    });
+    },
+  });
 
   const createComponent = ({
     canUpdate = false,
@@ -71,7 +68,7 @@ describe('WorkItemDates component', () => {
     isFixed = false,
     shouldRollUp = true,
     mutationHandler = updateWorkItemMutationHandler,
-    workItem = updateWorkItemMutationResponse.data.workItemUpdate.workItem,
+    workItem = workItemWithFeatures,
     provide = {},
   } = {}) => {
     wrapper = shallowMountExtended(WorkItemDates, {
@@ -100,34 +97,50 @@ describe('WorkItemDates component', () => {
 
   describe('when in default state', () => {
     describe('start date', () => {
-      it('is rendered correctly when it is passed to the component', () => {
-        createComponent({ startDate: '2022-01-01' });
+      describe('when it is passed to the component', () => {
+        beforeEach(() => {
+          createComponent({ startDate: '2022-01-01' });
+        });
 
-        expect(findStartDateValue().text()).toBe('Jan 1, 2022');
-        expect(findStartDateValue().classes('gl-text-subtle')).toBe(false);
+        it('is rendered correctly', () => {
+          expect(findStartDateValue().text()).toBe('Jan 1, 2022');
+          expect(findStartDateValue().classes('gl-text-subtle')).toBe(false);
+        });
       });
 
-      it('renders `None` when it is  not passed to the component`', () => {
-        createComponent();
+      describe('when it is not passed to the component', () => {
+        beforeEach(() => {
+          createComponent();
+        });
 
-        expect(findStartDateValue().text()).toBe('None');
-        expect(findStartDateValue().classes('gl-text-subtle')).toBe(true);
+        it('renders `None`', () => {
+          expect(findStartDateValue().text()).toBe('None');
+          expect(findStartDateValue().classes('gl-text-subtle')).toBe(true);
+        });
       });
     });
 
     describe('end date', () => {
-      it('is rendered correctly when it is passed to the component', () => {
-        createComponent({ dueDate: '2022-01-01' });
+      describe('when it is passed to the component', () => {
+        beforeEach(() => {
+          createComponent({ dueDate: '2022-01-01' });
+        });
 
-        expect(findDueDateValue().text()).toContain('Jan 1, 2022');
-        expect(findDueDateValue().classes('gl-text-subtle')).toBe(false);
+        it('is rendered correctly', () => {
+          expect(findDueDateValue().text()).toContain('Jan 1, 2022');
+          expect(findDueDateValue().classes('gl-text-subtle')).toBe(false);
+        });
       });
 
-      it('renders `None` when it is not passed to the component`', () => {
-        createComponent();
+      describe('when it is not passed to the component', () => {
+        beforeEach(() => {
+          createComponent();
+        });
 
-        expect(findDueDateValue().text()).toContain('None');
-        expect(findDueDateValue().classes('gl-text-subtle')).toBe(true);
+        it('renders `None`', () => {
+          expect(findDueDateValue().text()).toContain('None');
+          expect(findDueDateValue().classes('gl-text-subtle')).toBe(true);
+        });
       });
     });
 
@@ -188,16 +201,24 @@ describe('WorkItemDates component', () => {
     ${'fixed'}     | ${findFixedRadioButton}     | ${true}
     ${'inherited'} | ${findInheritedRadioButton} | ${false}
   `('$radioType radio button', ({ radioType, findRadioButton, isFixed }) => {
-    it('renders as enabled when user can update work item', () => {
-      createComponent({ canUpdate: true });
+    describe('when user can update work item', () => {
+      beforeEach(() => {
+        createComponent({ canUpdate: true });
+      });
 
-      expect(findRadioButton().props('disabled')).toBe(false);
+      it('renders as enabled', () => {
+        expect(findRadioButton().props('disabled')).toBe(false);
+      });
     });
 
-    it('renders as disabled when user cannot update work item', () => {
-      createComponent();
+    describe('when user cannot update work item', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findRadioButton().props().disabled).toBe(true);
+      it('renders as disabled', () => {
+        expect(findRadioButton().props().disabled).toBe(true);
+      });
     });
 
     describe('when clicked', () => {
@@ -218,7 +239,6 @@ describe('WorkItemDates component', () => {
             id: workItemId,
             startAndDueDateWidget: { isFixed },
           },
-          useWorkItemFeatures: false,
         });
       });
 
@@ -231,39 +251,10 @@ describe('WorkItemDates component', () => {
         });
       });
     });
-
-    describe('when clicked with workItemFeaturesField feature flag enabled', () => {
-      let mutationHandler;
-
-      beforeEach(async () => {
-        const { baseWorkItem, featuresFragment } = buildWorkItemWithFeatures();
-        mutationHandler = buildFeaturesMutationHandler({ baseWorkItem, featuresFragment });
-        createComponent({
-          canUpdate: true,
-          isFixed,
-          mutationHandler,
-          workItem: { ...baseWorkItem, features: featuresFragment },
-          provide: { glFeatures: { workItemFeaturesField: true } },
-        });
-
-        findRadioButton().vm.$emit('change');
-        await nextTick();
-      });
-
-      it('passes useWorkItemFeatures as true to the mutation', () => {
-        expect(mutationHandler).toHaveBeenCalledWith({
-          input: {
-            id: workItemId,
-            startAndDueDateWidget: { isFixed },
-          },
-          useWorkItemFeatures: true,
-        });
-      });
-    });
   });
 
   describe('when in editing state', () => {
-    it('updates datepicker props when component startDate and dueDate props are updated', async () => {
+    it('updates datepicker props as the startDate and dueDate props change', async () => {
       createComponent({ canUpdate: true });
       findEditButton().vm.$emit('click');
       await nextTick();
@@ -337,7 +328,6 @@ describe('WorkItemDates component', () => {
                 isFixed: true,
               },
             },
-            useWorkItemFeatures: false,
           });
         });
 
@@ -347,39 +337,6 @@ describe('WorkItemDates component', () => {
             label: 'item_rolledup_dates',
             property: 'type_Epic',
             extra: { viewContext: 'full_screen' },
-          });
-        });
-      });
-
-      describe('when workItemFeaturesField feature flag is enabled', () => {
-        let mutationHandler;
-
-        beforeEach(async () => {
-          const { baseWorkItem, featuresFragment } = buildWorkItemWithFeatures();
-          mutationHandler = buildFeaturesMutationHandler({ baseWorkItem, featuresFragment });
-          createComponent({
-            canUpdate: true,
-            dueDate: '2022-12-31',
-            startDate: '2022-12-31',
-            mutationHandler,
-            workItem: { ...baseWorkItem, features: featuresFragment },
-            provide: { glFeatures: { workItemFeaturesField: true } },
-          });
-
-          await editAndApplyStartDate('2022-01-01T00:00:00.000Z');
-        });
-
-        it('passes useWorkItemFeatures as true to the mutation', () => {
-          expect(mutationHandler).toHaveBeenCalledWith({
-            input: {
-              id: workItemId,
-              startAndDueDateWidget: {
-                dueDate: '2022-12-31',
-                startDate: '2022-01-01',
-                isFixed: true,
-              },
-            },
-            useWorkItemFeatures: true,
           });
         });
       });
@@ -439,13 +396,63 @@ describe('WorkItemDates component', () => {
         findStartDatePicker().vm.$emit('input', new Date('2022-01-01T00:00:00.000Z'));
       });
 
-      it('widget is closed and dates are updated, when date picker is focused', async () => {
-        findDatePickersWrapper().trigger('keydown.esc');
-        await nextTick();
+      describe('when date picker is focused', () => {
+        beforeEach(async () => {
+          findDatePickersWrapper().trigger('keydown.esc');
+          await nextTick();
+        });
 
-        expect(updateWorkItemMutationHandler).toHaveBeenCalled();
-        expect(findStartDatePicker().exists()).toBe(false);
+        it('widget is closed and dates are updated', () => {
+          expect(updateWorkItemMutationHandler).toHaveBeenCalled();
+          expect(findStartDatePicker().exists()).toBe(false);
+        });
       });
+    });
+  });
+
+  describe('clicks in a real datepicker calendar while editing', () => {
+    beforeEach(async () => {
+      wrapper = mountExtended(WorkItemDates, {
+        apolloProvider: createMockApollo([[updateWorkItemMutation, updateWorkItemMutationHandler]]),
+        propsData: {
+          canUpdate: true,
+          dueDate: null,
+          startDate: null,
+          isFixed: true,
+          shouldRollUp: true,
+          workItemType: 'Epic',
+          workItem: workItemWithFeatures,
+        },
+      });
+      findEditButton().vm.$emit('click');
+      await nextTick();
+    });
+
+    it.each`
+      picker     | findPicker
+      ${'start'} | ${findStartDatePicker}
+      ${'due'}   | ${findDueDatePicker}
+    `('keeps editing after a click in the $picker calendar', async ({ findPicker }) => {
+      findPicker().vm.show();
+      const weekday = document.querySelector('.pika-single:not(.is-hidden) .pika-table th');
+
+      expect(document.body.contains(weekday)).toBe(true);
+      expect(wrapper.element.contains(weekday)).toBe(false);
+
+      weekday.click();
+      await nextTick();
+
+      expect(findDatePickersWrapper().exists()).toBe(true);
+      expect(findWorkItemSidebarWidget().emitted('stop-editing')).toBeUndefined();
+      expect(updateWorkItemMutationHandler).not.toHaveBeenCalled();
+    });
+
+    it('stops editing after a click outside the widget and the calendars', async () => {
+      document.body.click();
+      await nextTick();
+
+      expect(findDatePickersWrapper().exists()).toBe(false);
+      expect(findWorkItemSidebarWidget().emitted('stop-editing')).toHaveLength(1);
     });
   });
 });

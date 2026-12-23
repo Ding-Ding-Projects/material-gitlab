@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Optimize
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: GitLabインスタンスでのDevSecOpsの導入を監視し、機能の使用状況を追跡し、チームのパフォーマンスに関するインサイトを取得します。
 title: インスタンスごとのDevOps導入状況
 ---
@@ -44,7 +44,7 @@ Service Pingデータは、分析のためにGitLabサーバー上で集計さ�
 
 ## DevOps導入へのグループの追加 {#add-a-group-to-devops-adoption}
 
-前提要件: 
+前提条件: 
 
 - グループのレポーターロール以上が必要です。
 
@@ -56,7 +56,7 @@ DevOps導入にグループを追加するには:
 
 ## DevOps導入からのグループの削除 {#remove-a-group-from-devops-adoption}
 
-前提要件: 
+前提条件: 
 
 - グループのレポーターロール以上が必要です。
 

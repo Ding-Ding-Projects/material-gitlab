@@ -72,11 +72,15 @@ describe('RecentlyViewedItems EE', () => {
       expect(recentlyViewedQuerySuccessHandler).toHaveBeenCalled();
     });
 
-    it('updates component data when query resolves', async () => {
-      createComponent();
-      await waitForPromises();
+    describe('when query resolves', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+      });
 
-      expect(findItemLinks()).toHaveLength(2);
+      it('updates component data', () => {
+        expect(findItemLinks()).toHaveLength(2);
+      });
     });
   });
 
@@ -104,7 +108,7 @@ describe('RecentlyViewedItems EE', () => {
       expect(wikiItems.at(0).text()).toBe('Architecture Overview');
     });
 
-    it('renders epic type (for backward compatibility when FF is off)', async () => {
+    it('renders epic type (for backward compatibility with the feature flag off)', async () => {
       const mockEpicResponse = {
         data: {
           currentUser: {

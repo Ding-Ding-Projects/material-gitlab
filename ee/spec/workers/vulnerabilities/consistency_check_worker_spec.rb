@@ -17,6 +17,17 @@ RSpec.describe Vulnerabilities::ConsistencyCheckWorker, feature_category: :vulne
       perform
     end
 
+    it 'logs the execution' do
+      expect(Gitlab::AppLogger).to receive(:info).with(
+        message: 'Consistency check executed',
+        class_name: check_class_name,
+        gl_project_id: project_id,
+        gl_project_path: project.full_path
+      )
+
+      perform
+    end
+
     context 'when project does not exist' do
       let_it_be(:project_id) { non_existing_record_id }
 

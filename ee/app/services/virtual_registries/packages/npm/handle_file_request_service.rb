@@ -94,7 +94,7 @@ module VirtualRegistries
           return false unless current_user
 
           Rails.cache.fetch(permissions_cache_key, expires_in: PERMISSIONS_CACHE_TTL) do
-            can?(current_user, :read_virtual_registry, registry)
+            Ability.allowed?(current_user, :read_virtual_registry, registry)
           end
         end
 

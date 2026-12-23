@@ -32,8 +32,8 @@ import {
   removeExploitSettingsFromScanner,
 } from 'ee/security_orchestration/components/policy_editor/scan_result/rule/scanners/utils';
 
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import ScannerHeader from 'ee/security_orchestration/components/policy_editor/scan_result/rule/scanners/scanner_header.vue';
+import StaleSeverityStatusAlert from 'ee/security_orchestration/components/policy_editor/scan_result/rule/scanners/stale_severity_status_alert.vue';
 import ExploitSettingsSection from 'ee/security_orchestration/components/policy_editor/scan_result/rule/scanners/exploit_settings_section.vue';
 import EnrichmentDataSettings from 'ee/security_orchestration/components/policy_editor/scan_result/rule/scan_filters/enrichment_data_settings.vue';
 import MalwareSettings from 'ee/security_orchestration/components/policy_editor/scan_result/rule/scanners/malware_settings.vue';
@@ -51,9 +51,6 @@ export default {
       tooltip: s__('ScanResultPolicy|Exploit settings are already added'),
     },
   ],
-  i18n: {
-    title: s__('SecurityOrchestration|Dependency Scanning Rule'),
-  },
   name: 'DependencyScanner',
   components: {
     GlCollapse,
@@ -61,12 +58,12 @@ export default {
     AttributeFilters,
     ScanFilterSelector,
     ScannerHeader,
+    StaleSeverityStatusAlert,
     ExploitSettingsSection,
     EnrichmentDataSettings,
     VulnerabilitiesAllowedSection,
     MalwareSettings,
   },
-  mixins: [glFeatureFlagsMixin()],
   props: {
     scanner: {
       type: Object,
@@ -100,9 +97,6 @@ export default {
     },
     isMalicious() {
       return this.scanner.is_malicious === true;
-    },
-    showMalwareSettings() {
-      return Boolean(this.glFeatures?.securityPoliciesMalwareAttribute);
     },
     kevFilterValue() {
       return getVulnerabilityAttribute(this.scanner, KNOWN_EXPLOITED) ?? true;
@@ -274,7 +268,7 @@ export default {
 <template>
   <div>
     <scanner-header
-      :title="$options.i18n.title"
+      :title="s__('SecurityOrchestration|Dependency Scanning Rule')"
       :visible="localVisible"
       :is-default-configuration="isDefaultConfiguration"
       :show-default-rule-badge="showDefaultRuleBadge"
@@ -284,13 +278,15 @@ export default {
       @reset="$emit('reset')"
     />
 
+    <stale-severity-status-alert :scanner="scanner" @changed="$emit('changed', $event)" />
+
     <gl-collapse v-model="localVisible">
       <vulnerabilities-allowed-section
         :vulnerabilities-allowed="vulnerabilitiesAllowed"
         @input="setVulnerabilitiesAllowed"
       />
 
-      <malware-settings v-if="showMalwareSettings" :value="isMalicious" @input="setIsMalicious" />
+      <malware-settings :value="isMalicious" @input="setIsMalicious" />
 
       <exploit-settings-section
         v-if="isExploitSettingsVisible"

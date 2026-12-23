@@ -26,6 +26,7 @@ module EE
 
     def previous_version
       issuable_description_versions
+        .visible
         .where('created_at < ?', created_at)
         .order(created_at: :desc, id: :desc)
         .first
@@ -35,10 +36,18 @@ module EE
     # If start_id is given it soft deletes current version
     # up to start_id of the same issuable.
     def delete!(start_id: nil)
-      start_id ||= self.id
-
       description_versions =
-        issuable_description_versions.where('id BETWEEN ? AND ?', start_id, self.id)
+        if start_id.present?
+          start_version = issuable_description_versions.find(start_id)
+
+          # Copied versions keep their created_at but get new ids, so id order can differ from time order.
+          # The id range keeps the primary key usable; created_at drops copies from outside the window.
+          issuable_description_versions
+            .where('id BETWEEN ? AND ?', start_version.id, id)
+            .where(created_at: start_version.created_at..created_at)
+        else
+          issuable_description_versions.id_in(id)
+        end
 
       ::DescriptionVersion.id_in(description_versions).update_all(deleted_at: Time.current)
 
@@ -47,7 +56,11 @@ module EE
     end
 
     def deleted?
-      self.deleted_at.present?
+      deleted_at.present?
+    end
+
+    def description_diffs_available?
+      issuable.present? && resource_parent.licensed_feature_available?(:description_diffs)
     end
 
     private

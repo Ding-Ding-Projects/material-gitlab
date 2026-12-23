@@ -15,7 +15,7 @@ RSpec.describe 'Setting issues crm contacts', feature_category: :service_desk do
   let(:operation_mode) { Types::MutationOperationModeEnum.default_mode }
   let(:initial_contacts) { contacts[0..1] }
   let(:mutation_contacts) { contacts[1..2] }
-  let(:contact_ids) { mutation_contacts.map { global_id_of(_1) } }
+  let(:contact_ids) { mutation_contacts.map { |contact| global_id_of(contact) } }
   let(:does_not_exist_or_no_permission) { "The resource that you are attempting to access does not exist or you don't have permission to perform this action" }
 
   let(:mutation) do
@@ -56,7 +56,7 @@ RSpec.describe 'Setting issues crm contacts', feature_category: :service_desk do
   end
 
   shared_examples 'successful mutation' do
-    context 'replace' do
+    context 'with replace operation' do
       it 'updates the issue with correct contacts' do
         post_graphql_mutation(mutation, current_user: user)
 
@@ -76,7 +76,7 @@ RSpec.describe 'Setting issues crm contacts', feature_category: :service_desk do
       end
     end
 
-    context 'append' do
+    context 'with append operation' do
       let(:mutation_contacts) { [contacts[3]] }
       let(:operation_mode) { Types::MutationOperationModeEnum.enum[:append] }
 
@@ -88,7 +88,7 @@ RSpec.describe 'Setting issues crm contacts', feature_category: :service_desk do
       end
     end
 
-    context 'remove' do
+    context 'with remove operation' do
       let(:mutation_contacts) { [contacts[0]] }
       let(:operation_mode) { Types::MutationOperationModeEnum.enum[:remove] }
 
@@ -111,7 +111,7 @@ RSpec.describe 'Setting issues crm contacts', feature_category: :service_desk do
   end
 
   context 'when the user has permission' do
-    before do
+    before_all do
       group.add_reporter(user)
     end
 

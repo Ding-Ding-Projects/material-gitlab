@@ -1,3 +1,4 @@
+# @feature_category: source_code_management
 mutation syncFork($projectPath: ID!, $targetBranch: String!) {
   projectSyncFork(input: { projectPath: $projectPath, targetBranch: $targetBranch }) {
     details {

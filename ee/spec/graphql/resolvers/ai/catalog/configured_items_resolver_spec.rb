@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Resolvers::Ai::Catalog::ConfiguredItemsResolver, feature_category: :workflow_catalog do
+RSpec.describe Resolvers::Ai::Catalog::ConfiguredItemsResolver, feature_category: :ai_catalog_curation do
   include GraphqlHelpers
 
   subject(:resolver) { described_class }
@@ -21,7 +21,8 @@ RSpec.describe Resolvers::Ai::Catalog::ConfiguredItemsResolver, feature_category
       :configurable_for_project_id,
       :item_type,
       :item_types,
-      :foundational_flow_reference
+      :foundational_flow_reference,
+      :sort
     )
   end
 

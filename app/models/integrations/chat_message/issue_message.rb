@@ -3,14 +3,7 @@
 module Integrations
   module ChatMessage
     class IssueMessage < BaseMessage
-      attr_reader :title
-      attr_reader :issue_iid
-      attr_reader :issue_url
-      attr_reader :action
-      attr_reader :state
-      attr_reader :description
-      attr_reader :object_kind
-      attr_reader :type
+      attr_reader :title, :issue_iid, :issue_url, :action, :state, :description, :object_kind, :type
 
       def initialize(params)
         super
@@ -68,7 +61,7 @@ module Integrations
         [{
           title: issue_title,
           title_link: issue_url,
-          text: format(SlackMarkdownSanitizer.sanitize_slack_link(description)),
+          text: format_user_text(description),
           color: attachment_color
         }]
       end
@@ -84,6 +77,8 @@ module Integrations
       end
 
       def issue_title
+        return strip_markup("#{Issue.reference_prefix}#{issue_iid} ") + strip_markup(title) if html
+
         "#{Issue.reference_prefix}#{issue_iid} #{strip_markup(title)}"
       end
 

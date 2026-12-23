@@ -26,6 +26,10 @@ module Groups
     include GitlabSubscriptions::MemberManagement::SeatAwareProvisioning
     extend Gitlab::Utils::Override
 
+    # Marks the audit events of memberships the sync adds or changes, so they can be told apart from
+    # changes a person made. They have no author, so `Members::MembershipAuditor` records `(System)`.
+    AUDIT_DETAILS = { system_event: true, reason: 'Group sync' }.freeze
+
     attr_reader :updated_membership
 
     override :initialize
@@ -46,14 +50,20 @@ module Groups
       update_current_memberships
 
       ServiceResponse.success(payload: updated_membership)
+    ensure
+      refresh_authorized_projects if refresh_priority
     end
 
     private
 
+    attr_reader :refresh_priority
+
     def remove_old_memberships
       members_to_remove.each do |member|
+        track_membership_change(UserProjectAccessChangedService::HIGH_PRIORITY)
         Members::DestroyService.new(member, current_user: current_user,
-          skip_authorization: true, skip_subresources: true).execute
+          skip_authorization: true, skip_subresources: true,
+          skip_authorized_projects_refresh: true).execute
 
         next unless member.destroyed?
 
@@ -85,9 +95,21 @@ module Groups
 
     def add_member(group, access_level_adjustment, existing_member, member_role_id, requested_access_level)
       access_level = access_level_adjustment.access_level
-      member = group.add_member(current_user, access_level, member_role_id: member_role_id)
+      # Any change to an existing membership can remove permissions, since access levels are not a strict hierarchy.
+      track_membership_change(UserProjectAccessChangedService::HIGH_PRIORITY) if existing_member
 
-      return member unless member.persisted? && correct_access_level?(member, access_level, member_role_id)
+      begin
+        member = group.add_member(current_user, access_level, member_role_id: member_role_id,
+          skip_authorized_projects_refresh: true)
+      rescue StandardError
+        # The membership may have been saved before an after_commit callback raised, and a retry skips it.
+        track_membership_change(UserProjectAccessChangedService::MEDIUM_PRIORITY) unless existing_member
+        raise
+      end
+
+      track_membership_saved_by_sync(member) unless existing_member
+
+      return member unless membership_saved?(member, access_level, member_role_id)
 
       if access_level_adjustment.adjusted?
         track_and_audit_minimal_access_provisioning(group, member, requested_access_level)
@@ -102,7 +124,32 @@ module Groups
         member_role_id: member_role_id
       )
 
+      audit_membership_change(member, existing_member)
+
       trigger_event_to_promote_pending_members!(member)
+    end
+
+    # @note A rejected update leaves the requested role on the record in memory, so the role alone does not
+    #   show that the change was saved. Unsaved changes mean it was not.
+    def membership_saved?(member, access_level, member_role_id)
+      member.persisted? && !member.changed? && correct_access_level?(member, access_level, member_role_id)
+    end
+
+    # @note Accepting an access request is already audited by {Members::ApproveAccessRequestService},
+    #   so records the sync saved but does not count as memberships are skipped.
+    def audit_membership_change(member, existing_member)
+      return unless existing_member || member.previously_new_record?
+
+      auditor = ::Members::MembershipAuditor.new(member, author: nil, additional_details: AUDIT_DETAILS)
+
+      if existing_member
+        auditor.audit_updated(
+          old_access_level: existing_member.human_access_labeled,
+          old_expiry: existing_member.expires_at
+        )
+      else
+        auditor.audit_created
+      end
     end
 
     def correct_access_level?(member, access_level, member_role_id)
@@ -159,6 +206,36 @@ module Groups
         prior_member_role_id: prior_member_role_id,
         new_member_role_id: member_role_id
       )
+    end
+
+    # A membership the sync created only grants access, so it needs a refresh only once saved.
+    # A record that already existed (for example an access request) may have changed either way.
+    def track_membership_saved_by_sync(member)
+      return unless member.persisted?
+
+      track_membership_change(
+        member.previously_new_record? ? UserProjectAccessChangedService::MEDIUM_PRIORITY : UserProjectAccessChangedService::HIGH_PRIORITY
+      )
+    end
+
+    # Removals and changes to existing members are tracked before they happen, so one that commits and then
+    # raises still gets a refresh. They keep high priority so revoked access is applied without delay.
+    # New memberships are tracked once saved.
+    def track_membership_change(priority)
+      return if refresh_priority == UserProjectAccessChangedService::HIGH_PRIORITY
+
+      @refresh_priority = priority
+    end
+
+    # Callers such as Authn::SyncScimGroupMembersWorker run the sync inside a transaction,
+    # and the refresh must not run before the membership changes are committed.
+    def refresh_authorized_projects
+      user_id = current_user.id
+      priority = refresh_priority
+
+      ActiveRecord.after_all_transactions_commit do
+        UserProjectAccessChangedService.new(user_id).execute(priority: priority)
+      end
     end
   end
 end

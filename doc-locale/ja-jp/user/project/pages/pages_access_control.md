@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Knowledge
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Pagesアクセス制御
 ---
 
@@ -65,7 +65,7 @@ Pagesのパブリック表示レベルオプションを削除するようにグ
 - Pagesへのパブリックアクセスは、[インスタンス](../../../administration/pages/_index.md#disable-public-access-to-all-pages-sites)で無効にされていない必要があります。
 - グループのオーナーのロールを持っている必要があります。
 
-これを行うには、次の手順を実行します:
+これを行うには:
 
 1. 上部のバーで、**検索または移動先**を選択して、グループを見つけます。
 1. **設定** > **一般**を選択します。

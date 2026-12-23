@@ -10,7 +10,7 @@ module Gitlab
     class StructuredLogger < Sidekiq::JobLogger
       include LogsJobs
 
-      def call(job, queue)
+      def call(job, _queue)
         started_time = get_time
         base_payload = parse_job(job)
 
@@ -70,6 +70,8 @@ module Gitlab
         enqueue_latency_s = ::Gitlab::InstrumentationHelper.enqueue_latency_for_scheduled_job(payload)
         payload['enqueue_latency_s'] = enqueue_latency_s if enqueue_latency_s
 
+        add_correlation_keys!(job, payload)
+
         payload
       end
 
@@ -81,6 +83,7 @@ module Gitlab
 
         elapsed_time = elapsed(started_time)
         add_time_keys!(elapsed_time, payload)
+        add_correlation_keys!(job, payload)
 
         message = base_message(payload)
 
@@ -101,10 +104,11 @@ module Gitlab
         payload['job_status'] = job_status
         payload['job_deferred_by'] = job['deferred_by'] if job['deferred']
         payload['deferred_count'] = job['deferred_count'] if job['deferred']
+        payload['deferred_mailer'] = job['deferred_mailer'] if job['deferred'] && job['deferred_mailer']
 
         Gitlab::ExceptionLogFormatter.format!(job_exception, payload) if job_exception
 
-        db_duration = ActiveRecord::RuntimeRegistry.sql_runtime
+        db_duration = Gitlab::Database::SqlRuntime.total_ms
         payload['db_duration_s'] = Gitlab::Utils.ms_to_round_sec(db_duration)
 
         job_urgency = payload['class'].safe_constantize&.get_urgency.to_s
@@ -121,6 +125,14 @@ module Gitlab
       def add_thread_identity(payload)
         payload['sidekiq_tid'] = Gitlab::SidekiqProcess.tid
         payload['sidekiq_thread_name'] = Thread.current.name if Thread.current.name
+      end
+
+      def add_correlation_keys!(job, payload)
+        correlation_duration_s = ::Gitlab::InstrumentationHelper.correlation_duration_for_job(job)
+        payload['correlation_duration_s'] = correlation_duration_s if correlation_duration_s
+
+        correlation_depth = ::Gitlab::InstrumentationHelper.correlation_depth_for_job(job)
+        payload['correlation_depth'] = correlation_depth if correlation_depth
       end
 
       def add_time_keys!(time, payload)

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe IncidentManagement::EscalationRule do
+RSpec.describe IncidentManagement::EscalationRule, feature_category: :incident_management do
   subject { build(:incident_management_escalation_rule) }
 
   describe 'associations' do
@@ -19,31 +19,35 @@ RSpec.describe IncidentManagement::EscalationRule do
     it { is_expected.to validate_numericality_of(:elapsed_time_seconds).is_greater_than_or_equal_to(0).is_less_than_or_equal_to(24.hours) }
     it { is_expected.to validate_uniqueness_of(:oncall_schedule_id).scoped_to([:policy_id, :status, :elapsed_time_seconds]).with_message('must be unique by status and elapsed time within a policy') }
 
-    context 'user-based rules' do
+    context 'with user-based rules' do
       subject { build(:incident_management_escalation_rule, :with_user) }
 
       it { is_expected.to be_valid }
       it { is_expected.to validate_uniqueness_of(:user_id).scoped_to([:policy_id, :status, :elapsed_time_seconds]).with_message('must be unique by status and elapsed time within a policy') }
     end
 
-    context 'mutually exclusive attributes' do
+    context 'with mutually exclusive attributes' do
       context 'when user and schedule are both provided' do
         let_it_be(:schedule) { create(:incident_management_oncall_schedule) }
 
-        subject { build(:incident_management_escalation_rule, :with_user, oncall_schedule: schedule) }
+        subject(:escalation_rule) { build(:incident_management_escalation_rule, :with_user, oncall_schedule: schedule) }
 
         specify do
-          expect(subject).to be_invalid
-          expect(subject.errors.messages[:base]).to match_array(['Exactly one of oncall_schedule, user must be present'])
+          expect(escalation_rule).to be_invalid
+          expect(escalation_rule.errors.messages[:base]).to match_array(
+            ['Exactly one of oncall_schedule, user must be present']
+          )
         end
       end
 
-      context 'neither user nor schedule are provided' do
-        subject { build(:incident_management_escalation_rule, oncall_schedule: nil) }
+      context 'when neither user nor schedule are provided' do
+        subject(:escalation_rule) { build(:incident_management_escalation_rule, oncall_schedule: nil) }
 
         specify do
-          expect(subject).to be_invalid
-          expect(subject.errors.messages[:base]).to match_array(['Exactly one of oncall_schedule, user must be present'])
+          expect(escalation_rule).to be_invalid
+          expect(escalation_rule.errors.messages[:base]).to match_array(
+            ['Exactly one of oncall_schedule, user must be present']
+          )
         end
       end
     end

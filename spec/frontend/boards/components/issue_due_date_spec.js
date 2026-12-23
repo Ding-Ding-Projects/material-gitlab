@@ -87,13 +87,17 @@ describe('Issue Due Date component', () => {
     });
   });
 
-  it('should contain the approaching icon when due date is within 6 days', () => {
-    date.setDate(date.getDate() + 3);
-    wrapper = createComponent({ date });
+  describe('when due date is within 6 days', () => {
+    beforeEach(() => {
+      date.setDate(date.getDate() + 3);
+      wrapper = createComponent({ date });
+    });
 
-    expect(findIcon(wrapper).props()).toMatchObject({
-      variant: 'warning',
-      name: 'calendar-due',
+    it('should contain the approaching icon', () => {
+      expect(findIcon(wrapper).props()).toMatchObject({
+        variant: 'warning',
+        name: 'calendar-due',
+      });
     });
   });
 
@@ -106,31 +110,43 @@ describe('Issue Due Date component', () => {
     });
   });
 
-  it('should not contain the approaching icon when due date is exactly 7 days away', () => {
-    date.setDate(date.getDate() + 7);
-    wrapper = createComponent({ date });
+  describe('when due date is exactly 7 days away', () => {
+    beforeEach(() => {
+      date.setDate(date.getDate() + 7);
+      wrapper = createComponent({ date });
+    });
 
-    expect(findIcon(wrapper).props()).toMatchObject({
-      variant: 'current',
-      name: 'calendar',
+    it('should not contain the approaching icon', () => {
+      expect(findIcon(wrapper).props()).toMatchObject({
+        variant: 'current',
+        name: 'calendar',
+      });
     });
   });
 
-  it('should not contain the approaching icon when issue is closed', () => {
-    date.setDate(date.getDate() + 3);
-    wrapper = createComponent({ date, closed: true });
+  describe('when issue is closed', () => {
+    beforeEach(() => {
+      date.setDate(date.getDate() + 3);
+      wrapper = createComponent({ date, closed: true });
+    });
 
-    expect(findIcon(wrapper).props()).toMatchObject({
-      variant: 'current',
-      name: 'calendar',
+    it('should not contain the approaching icon', () => {
+      expect(findIcon(wrapper).props()).toMatchObject({
+        variant: 'current',
+        name: 'calendar',
+      });
     });
   });
 
-  it('includes "due soon" text in tooltip when approaching', () => {
-    date.setDate(date.getDate() + 3);
-    wrapper = createComponent({ date });
+  describe('when approaching', () => {
+    beforeEach(() => {
+      date.setDate(date.getDate() + 3);
+      wrapper = createComponent({ date });
+    });
 
-    expect(wrapper.text()).toContain('due soon');
+    it('includes "due soon" text in tooltip', () => {
+      expect(wrapper.text()).toContain('due soon');
+    });
   });
 
   describe('tooltip title (relative time)', () => {
@@ -158,9 +174,13 @@ describe('Issue Due Date component', () => {
     });
   });
 
-  it('renders date range when start date is provided', () => {
-    wrapper = createComponent({ date, startDate: '2020-02-02' });
+  describe('when start date is provided', () => {
+    beforeEach(() => {
+      wrapper = createComponent({ date, startDate: '2020-02-02' });
+    });
 
-    expect(wrapper.text()).toContain('Feb 2 – Jul 6, 2020');
+    it('renders date range', () => {
+      expect(wrapper.text()).toContain('Feb 2 – Jul 6, 2020');
+    });
   });
 });

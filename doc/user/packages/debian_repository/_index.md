@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Debian packages in the package registry
 ---
 
@@ -91,7 +91,7 @@ Creating a Debian package is documented [on the Debian Wiki](https://wiki.debian
 
 ## Authenticate to the Debian endpoints
 
-Authentication methods differs between [distributions APIs](#authenticate-to-the-debian-distributions-apis)
+Authentication methods differ between [distributions APIs](#authenticate-to-the-debian-distributions-apis)
 and [package repositories](#authenticate-to-the-debian-package-repositories).
 
 ### Authenticate to the Debian distributions APIs

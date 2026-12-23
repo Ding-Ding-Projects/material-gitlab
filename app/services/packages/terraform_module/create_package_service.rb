@@ -49,8 +49,8 @@ module Packages
       def duplicates_not_allowed?
         package_settings_with_duplicates_allowed.none? do |setting|
           exception_regex_matches = ::Gitlab::UntrustedRegexp
-            .new("\\A#{setting.terraform_module_duplicate_exception_regex}\\z")
-            .match?(name)
+            .new(setting.terraform_module_duplicate_exception_regex)
+            .full_match?(name)
 
           setting.terraform_module_duplicates_allowed ? !exception_regex_matches : exception_regex_matches
         end

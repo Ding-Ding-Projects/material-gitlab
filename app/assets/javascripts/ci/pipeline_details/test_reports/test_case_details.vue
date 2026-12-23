@@ -1,5 +1,5 @@
 <script>
-import { GlBadge, GlFriendlyWrap, GlLink, GlModal, GlTooltipDirective } from '@gitlab/ui';
+import { GlBadge, GlFriendlyWrap, GlLink, GlModal } from '@gitlab/ui';
 import SimpleCopyButton from '~/vue_shared/components/simple_copy_button.vue';
 import { __, n__, s__, sprintf } from '~/locale';
 import CodeBlock from '~/vue_shared/components/code_block.vue';
@@ -13,9 +13,6 @@ export default {
     GlLink,
     GlModal,
     SimpleCopyButton,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   props: {
     modalId: {

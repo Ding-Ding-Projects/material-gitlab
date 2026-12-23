@@ -189,9 +189,7 @@ module Gitlab
           end
 
           # Check for failures
-          unless response.status.success?
-            return non_success_response_result(response, url)
-          end
+          return non_success_response_result(response, url) unless response.status.success?
 
           # Stream to temporary file on disk
           response.body.each do |chunk|

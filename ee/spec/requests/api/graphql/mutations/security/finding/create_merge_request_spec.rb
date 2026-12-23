@@ -114,4 +114,32 @@ RSpec.describe 'Creating a Merge Request from a Security::Finding', feature_cate
       expect(mutation_response['errors']).to be_empty
     end
   end
+
+  describe 'fine-grained token authorization' do
+    let_it_be(:user) { create(:user, maintainer_of: project) }
+
+    let(:boundary_object) { project }
+    let(:input_without_path) { { uuid: security_finding.uuid } }
+
+    before do
+      allow_next_instance_of(Commits::CommitPatchService) do |service|
+        allow(service).to receive(:execute).and_return({ status: :success })
+      end
+    end
+
+    def observed_state
+      project.merge_requests.count
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :create_vulnerability_merge_request_link do
+      let(:authz_mutation) do
+        graphql_mutation(mutation_name, input_without_path.merge(project_path: boundary_object.full_path), 'errors')
+      end
+
+      let(:request) { post_graphql_mutation(authz_mutation, token: { personal_access_token: pat }) }
+    end
+
+    it_behaves_like 'a security finding mutation with an optional project path',
+      :create_vulnerability_merge_request_link
+  end
 end

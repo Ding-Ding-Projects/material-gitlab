@@ -5,7 +5,6 @@ module EE
     extend ActiveSupport::Concern
 
     prepended do
-      scope :with_logging_info, -> { includes(project: [:route, { namespace: :gitlab_subscription }]) }
       validate :domain_deny_list_exclusion
 
       def domain_deny_list_exclusion

@@ -25,6 +25,7 @@ query getPipelineStageJobs($id: CiStageID!) {
         name
         scheduled
         scheduledAt
+        hasOutdatedDeployment @gl_introduced(version: "19.8.0")
       }
     }
   }

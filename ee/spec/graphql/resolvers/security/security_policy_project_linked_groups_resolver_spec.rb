@@ -22,6 +22,32 @@ RSpec.describe Resolvers::Security::SecurityPolicyProjectLinkedGroupsResolver, f
       it { is_expected.to be_empty }
     end
 
+    context 'when security_orchestration_policies is not licensed but the dependency firewall is enforced' do
+      let_it_be_with_reload(:df_root_group) { create(:group, name: 'df-root-group') }
+      let_it_be(:df_linked_group) { create(:group, name: 'df-linked-group') }
+      let_it_be(:df_security_project) do
+        create(:project, group: df_root_group, security_policy_project_linked_groups: [df_linked_group])
+      end
+
+      subject do
+        resolve(described_class, args: params, ctx: { current_user: user }, obj: df_security_project)
+      end
+
+      before do
+        stub_saas_features(dependency_firewall: true)
+        stub_licensed_features(security_orchestration_policies: false, dependency_firewall: true)
+        df_root_group.namespace_settings.update!(dependency_firewall_enabled: true)
+      end
+
+      it 'enforces the dependency firewall for the security policy project' do
+        expect(::Security::PolicyAvailability.any_available?(df_security_project)).to be(true)
+      end
+
+      it 'resolves the linked groups, since Premium/DFW-only tenants are also eligible' do
+        is_expected.to contain_exactly(df_linked_group)
+      end
+    end
+
     context 'when feature is licensed' do
       before do
         stub_licensed_features(security_orchestration_policies: true)

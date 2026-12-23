@@ -41,8 +41,11 @@ RSpec.describe 'getting external status checks for a branch rule', feature_categ
   specify { expect(ProtectedBranch.count).to eq(1) }
 
   context 'when the user does not have read_external_status_check permission' do
-    before do
+    before_all do
       project.add_guest(current_user)
+    end
+
+    before do
       post_graphql(query, current_user: current_user, variables: variables)
     end
 
@@ -54,8 +57,11 @@ RSpec.describe 'getting external status checks for a branch rule', feature_categ
   end
 
   context 'when the user does have read_external_status_check permission' do
-    before do
+    before_all do
       project.add_maintainer(current_user)
+    end
+
+    before do
       post_graphql(query, current_user: current_user, variables: variables)
     end
 

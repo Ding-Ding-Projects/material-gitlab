@@ -17,7 +17,7 @@ module Types
       null: true,
       description: 'Name or title of the object.'
 
-    def self.resolve_type(object, context)
+    def self.resolve_type(object, _context)
       case object
       when User
         Types::UserType

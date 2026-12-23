@@ -153,6 +153,19 @@ RSpec.describe API::DependencyListExports, feature_category: :dependency_managem
         end
       end
 
+      context 'with separate_component_group_and_name' do
+        let(:export_type) { 'cyclonedx_1_6_json' }
+        let(:params) { { export_type: export_type, separate_component_group_and_name: true } }
+
+        it 'persists the flag on the export' do
+          post api(request_path, user), params: params
+
+          expect(response).to have_gitlab_http_status(:created)
+          export = Dependencies::DependencyListExport.find(json_response['id'])
+          expect(export.separate_component_group_and_name).to be(true)
+        end
+      end
+
       it_behaves_like 'authorizing granular token permissions', :create_dependency_list_export do
         let(:boundary_object) { project }
         let(:request) { post api(request_path, personal_access_token: pat) }
@@ -358,9 +371,12 @@ RSpec.describe API::DependencyListExports, feature_category: :dependency_managem
     end
 
     context 'with user without permission' do
+      before_all do
+        project.add_guest(user)
+      end
+
       before do
         stub_licensed_features(dependency_scanning: true)
-        project.add_guest(user)
       end
 
       it 'returns 403' do
@@ -456,9 +472,12 @@ RSpec.describe API::DependencyListExports, feature_category: :dependency_managem
     subject(:download_dependency_list_export) { get api(request_path, user) }
 
     context 'with user without permission' do
+      before_all do
+        project.add_guest(user)
+      end
+
       before do
         stub_licensed_features(dependency_scanning: true)
-        project.add_guest(user)
       end
 
       it 'returns 403' do

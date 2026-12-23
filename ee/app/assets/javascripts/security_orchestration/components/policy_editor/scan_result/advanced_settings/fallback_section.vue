@@ -6,16 +6,6 @@ import { CLOSED, OPEN } from './constants';
 export default {
   name: 'FallbackSection',
   i18n: {
-    subtitle: s__(
-      "ScanResultPolicy|When this policy's criteria %{strongStart}cannot be met:%{strongEnd}",
-    ),
-    closedText: s__('ScanResultPolicy|Fail closed'),
-    closedHelpText: s__('ScanResultPolicy|Block the merge request until all criteria are met'),
-    openText: s__('ScanResultPolicy|Fail open'),
-    openHelpText: s__(
-      'ScanResultPolicy|Allow the merge request to proceed, even if not all criteria are met',
-    ),
-    popoverTitle: s__('ScanResultPolicy|Failure cases:'),
     popoverDesc: [
       s__(
         'ScanResultPolicy|Required scanners defined in the condition did not run or produce any artifacts.',
@@ -49,13 +39,15 @@ export default {
       return [
         {
           value: OPEN,
-          text: this.$options.i18n.openText,
-          helpText: this.$options.i18n.openHelpText,
+          text: s__('ScanResultPolicy|Fail open'),
+          helpText: s__(
+            'ScanResultPolicy|Allow the merge request to proceed, even if not all criteria are met',
+          ),
         },
         {
           value: CLOSED,
-          text: this.$options.i18n.closedText,
-          helpText: this.$options.i18n.closedHelpText,
+          text: s__('ScanResultPolicy|Fail closed'),
+          helpText: s__('ScanResultPolicy|Block the merge request until all criteria are met'),
         },
       ];
     },
@@ -71,7 +63,13 @@ export default {
 
 <template>
   <div>
-    <gl-sprintf :message="$options.i18n.subtitle">
+    <gl-sprintf
+      :message="
+        s__(
+          'ScanResultPolicy|When this policy\'s criteria %{strongStart}cannot be met:%{strongEnd}',
+        )
+      "
+    >
       <template #strong="{ content }">
         <strong>{{ content }}</strong>
       </template>
@@ -87,7 +85,10 @@ export default {
         </gl-form-radio>
       </gl-form-radio-group>
     </div>
-    <gl-popover :target="$options.POPOVER_TARGET_SELECTOR" :title="$options.i18n.popoverTitle">
+    <gl-popover
+      :target="$options.POPOVER_TARGET_SELECTOR"
+      :title="s__('ScanResultPolicy|Failure cases:')"
+    >
       <ul>
         <li v-for="(desc, index) in $options.i18n.popoverDesc" :key="index">
           {{ desc }}

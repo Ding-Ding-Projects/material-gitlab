@@ -46,7 +46,7 @@ export default {
       return this.group?.virtualRegistriesCleanupPolicy;
     },
     shouldRenderCleanupPolicy() {
-      return this.glAbilities.adminVirtualRegistry;
+      return this.glAbilities.readVirtualRegistryCleanupPolicy;
     },
     cleanupPolicyText() {
       if (!this.cleanupPolicy?.enabled) {

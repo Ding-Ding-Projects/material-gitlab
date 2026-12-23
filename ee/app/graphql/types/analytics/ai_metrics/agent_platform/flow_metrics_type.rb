@@ -9,6 +9,8 @@ module Types
           graphql_name 'AgentPlatformFlowMetric'
           description 'Agent platform aggregated metrics by flow type'
 
+          authorize_granular_token parent_authorizes: :read_pro_ai_analytics
+
           field :flow_type,
             GraphQL::Types::String,
             null: false,

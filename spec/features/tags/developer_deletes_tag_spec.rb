@@ -16,19 +16,19 @@ RSpec.describe 'Developer deletes tag', :js, feature_category: :source_code_mana
     visit project_tags_path(project)
   end
 
-  context 'from the tags list page' do
+  context 'when deleting from the tags list page' do
     it 'deletes the tag' do
-      expect(page).to have_content 'v1.1.0'
+      expect(page).to have_text 'v1.1.0'
 
       container = find_by_testid('tag-row', text: 'v1.1.0')
       delete_tag container
 
-      expect(page).not_to have_content 'v1.1.0'
+      expect(page).to have_no_text 'v1.1.0'
     end
 
-    context 'protected tags' do
+    context 'for protected tags' do
       it 'can not delete protected tags' do
-        expect(page).to have_content 'v1.1.1'
+        expect(page).to have_text 'v1.1.1'
 
         container = find_by_testid('tag-row', text: 'v1.1.1')
         expect(container).to have_button('You do not have permission to delete this protected tag',
@@ -37,7 +37,7 @@ RSpec.describe 'Developer deletes tag', :js, feature_category: :source_code_mana
     end
   end
 
-  context 'from a specific tag page' do
+  context 'when deleting from a specific tag page' do
     it 'deletes the tag' do
       click_on 'v1.0.0'
       expect(page).to have_current_path(
@@ -46,7 +46,7 @@ RSpec.describe 'Developer deletes tag', :js, feature_category: :source_code_mana
       delete_tag
 
       expect(page).to have_current_path(project_tags_path(project), ignore_query: true)
-      expect(page).not_to have_content 'v1.0.0'
+      expect(page).to have_no_text 'v1.0.0'
     end
   end
 
@@ -62,7 +62,7 @@ RSpec.describe 'Developer deletes tag', :js, feature_category: :source_code_mana
       container = find_by_testid('tag-row', text: 'v1.1.0')
       delete_tag container
 
-      expect(page).to have_content('Do not delete tags')
+      expect(page).to have_text('Do not delete tags')
     end
   end
 
@@ -72,7 +72,7 @@ RSpec.describe 'Developer deletes tag', :js, feature_category: :source_code_mana
     end
 
     within_modal do
-      click_button('Yes, delete tag')
+      click_button('Delete tag')
     end
 
     wait_for_requests

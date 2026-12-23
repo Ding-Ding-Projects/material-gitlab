@@ -189,6 +189,9 @@ RSpec.describe Sbom::Exporters::JsonArrayService, feature_category: :dependency_
     end
 
     it 'does not have N+1 queries' do
+      # Run once beforehand so the control does not count queries that only the first run makes.
+      described_class.new(nil, project.sbom_occurrences).generate_part
+
       control = ActiveRecord::QueryRecorder.new { described_class.new(nil, project.sbom_occurrences).generate_part }
 
       create(:sbom_occurrence, :mit, project: project)

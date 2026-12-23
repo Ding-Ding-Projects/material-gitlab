@@ -29,9 +29,9 @@ GitLab可観測性の設定後:
 
 ![GitLab.com可観測性ダッシュボード](img/gitLab_o11y_gitlab_com_dashboard_v18_1.png "GitLab.com可観測性ダッシュボード")
 
-## アプリケーションをインスツルメントする {#instrument-your-application}
+## アプリケーションを計装する {#instrument-your-application}
 
-アプリケーションにOpenTelemetryインストゥルメンテーションを追加するには:
+OpenTelemetryによる計装をアプリケーションに追加するには:
 
 1. ご使用の言語用のOpenTelemetry SDKを追加します。
 1. OTLP exporterをGitLab可観測性インスタンスに指定するように設定します。

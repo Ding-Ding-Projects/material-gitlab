@@ -2,30 +2,26 @@
 
 class PushRule < ApplicationRecord
   include PushRuleable
-  extend Gitlab::Cache::RequestCache
+  extend Gitlab::SafeRequestStore::RequestCache
+
+  # Legacy columns of the old instance-level ("sample") push rule, dropped in 19.7 by
+  # https://gitlab.com/gitlab-org/gitlab/-/work_items/623433.
+  ignore_columns %i[is_sample organization_id], remove_with: '19.8', remove_after: '2026-12-17'
 
   request_cache_key do
-    [self.id]
+    [id]
   end
 
   belongs_to :project, inverse_of: :push_rule
-  belongs_to :organization, class_name: 'Organizations::Organization'
+
+  delegate :organization, to: :project, allow_nil: true
 
   validates :project_id, presence: true, uniqueness: { on: :create }
 
   before_save :convert_to_re2
 
-  def global?
-    is_sample?
-  end
-
   def available?(feature_sym, object: nil)
-    if global?
-      License.feature_available?(feature_sym)
-    else
-      object ||= project
-      object&.feature_available?(feature_sym)
-    end
+    (object || project)&.feature_available?(feature_sym)
   end
 
   def reject_unsigned_commits
@@ -68,10 +64,6 @@ class PushRule < ApplicationRecord
     true
   end
 
-  def organization
-    project&.organization
-  end
-
   private
 
   def convert_to_re2
@@ -81,9 +73,8 @@ class PushRule < ApplicationRecord
   request_cache def read_setting_with_global_default(setting)
     value = read_attribute(setting)
 
-    # return if value is true/false or if current object is the global setting
-    # for OrganizationPushRule this will always return value
-    return value if global? || !value.nil?
+    # A nil project-level value means "not set": fall back to the instance-level rule.
+    return value unless value.nil?
 
     OrganizationPushRuleFinder.new(organization).execute&.public_send(setting)
   end

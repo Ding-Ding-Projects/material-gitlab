@@ -8,7 +8,7 @@ module Security
       flag_actor = actor.is_a?(Project) ? actor.root_namespace : actor
       feature_enabled = Feature.enabled?(:vulnerabilities_across_contexts, flag_actor)
       # Fall back to checking the Feature Flag if we're not handling a Project or we're not on Dedicated.
-      return feature_enabled unless actor.is_a?(Project) && Gitlab::CurrentSettings.gitlab_dedicated_instance?
+      return feature_enabled unless actor.is_a?(Project) && Gitlab::Dedicated.feature_available?(:vac_on_dedicated)
 
       feature_enabled || Gitlab::CurrentSettings.vac_project_ids.include?(actor.id)
     end

@@ -9,11 +9,12 @@ module Security
 
         private
 
+        # The AWS rule id matches AKIA, ASIA and A3T keys, but the dummy-secret
+        # STS test below only reads correctly for long-term AKIA keys. An ASIA key
+        # needs its session token, and STS answers InvalidClientTokenId without
+        # it, which would report a live credential as dead.
+        # Ref: https://gitlab.com/gitlab-org/security-products/secret-detection/secret-detection-rules/-/blob/main/rules/mit/aws/aws.toml
         def valid_format?(access_key_id)
-          # Match exact AWS secret pattern: AKIA[0-9A-Z]{16}
-          # Ref: https://gitlab.com/gitlab-org/security-products/secret-detection/secret-detection-rules/-/blob/main/rules/mit/aws/aws.toml
-          # This check prevents breaking the feature if more AWS patterns are added in the future.
-          # Confirm AWS API compatibility before enabling additional patterns.
           return false unless access_key_id
 
           access_key_id.match?(/\AAKIA[0-9A-Z]{16}\z/)

@@ -11,7 +11,7 @@ RSpec.describe '(Group|Project|Organization).analytics.agentPlatformSessions', :
   let_it_be(:group2) { create(:group, organization: organization) }
   let_it_be(:project1) { create(:project, group: group) }
   let_it_be(:project2) { create(:project, group: group2) }
-  let_it_be(:current_user) { create(:user, reporter_of: [group, group2]) }
+  let_it_be(:current_user) { create(:user, organization: organization, reporter_of: [group, group2]) }
   let_it_be(:guest) { create(:user, guest_of: [group, group2]) }
   let_it_be(:session_events_map) do
     {
@@ -131,6 +131,7 @@ RSpec.describe '(Group|Project|Organization).analytics.agentPlatformSessions', :
   end
 
   before do
+    stub_feature_flags(aggregation_engine_request_limits: false)
     stub_licensed_features(ai_analytics: true)
     allow(Gitlab::ClickHouse).to receive(:globally_enabled_for_analytics?).and_return(true)
 
@@ -147,10 +148,16 @@ RSpec.describe '(Group|Project|Organization).analytics.agentPlatformSessions', :
     clickhouse_fixture(:ai_usage_events, events_data)
   end
 
+  # @note A `namespace:` key in `data` mimics a session that is not scoped to a project,
+  #   so `extras` carries no `project_id`.
   def event_data(data)
+    namespace = data[:project]&.project_namespace || data[:namespace]
+    extras = data.slice(*%i[environment flow_type session_id])
+    extras[:project_id] = data[:project].id if data[:project]
+
     data.slice(*%i[user_id event timestamp]).merge(
-      namespace_path: data[:project].project_namespace.traversal_path(with_organization: false),
-      extras: data.slice(*%i[environment flow_type session_id]).merge(project_id: data[:project].id)
+      traversal_path: namespace.traversal_path(with_organization: true),
+      extras: extras
     )
   end
 
@@ -206,7 +213,13 @@ RSpec.describe '(Group|Project|Organization).analytics.agentPlatformSessions', :
                     nodes {
                       dimensions {
                         flowType
+                        # `user` and `project` are requested together on purpose: two association
+                        # dimensions in one query is what covers each of them being batch loaded
+                        # against its own model rather than sharing a batch.
                         user {
+                          id
+                        }
+                        project {
                           id
                         }
                         createdEventAtMonthly: createdEventAt(granularity: "monthly")
@@ -244,6 +257,9 @@ RSpec.describe '(Group|Project|Organization).analytics.agentPlatformSessions', :
             'user' => {
               'id' => user2.to_global_id.to_s
             },
+            'project' => {
+              'id' => project1.to_global_id.to_s
+            },
             'createdEventAtMonthly' => '2026-01-01',
             'createdEventAtWeekly' => '2026-01-12'
           },
@@ -260,6 +276,9 @@ RSpec.describe '(Group|Project|Organization).analytics.agentPlatformSessions', :
             'flowType' => 'code_review',
             'user' => {
               'id' => user2.to_global_id.to_s
+            },
+            'project' => {
+              'id' => project1.to_global_id.to_s
             },
             'createdEventAtMonthly' => '2026-01-01',
             'createdEventAtWeekly' => '2026-01-19'
@@ -278,6 +297,9 @@ RSpec.describe '(Group|Project|Organization).analytics.agentPlatformSessions', :
             'user' => {
               'id' => user1.to_global_id.to_s
             },
+            'project' => {
+              'id' => project1.to_global_id.to_s
+            },
             'createdEventAtMonthly' => '2026-01-01',
             'createdEventAtWeekly' => '2026-01-19'
           },
@@ -295,6 +317,9 @@ RSpec.describe '(Group|Project|Organization).analytics.agentPlatformSessions', :
             'user' => {
               'id' => user1.to_global_id.to_s
             },
+            'project' => {
+              'id' => project1.to_global_id.to_s
+            },
             'createdEventAtMonthly' => '2025-12-01',
             'createdEventAtWeekly' => '2025-12-08'
           },
@@ -311,6 +336,9 @@ RSpec.describe '(Group|Project|Organization).analytics.agentPlatformSessions', :
             'flowType' => 'duo_chat',
             'user' => {
               'id' => user1.to_global_id.to_s
+            },
+            'project' => {
+              'id' => project1.to_global_id.to_s
             },
             'createdEventAtMonthly' => '2026-01-01',
             'createdEventAtWeekly' => '2026-01-12'
@@ -410,6 +438,50 @@ RSpec.describe '(Group|Project|Organization).analytics.agentPlatformSessions', :
       end
     end
 
+    context 'when filtering by project' do
+      let(:query) do
+        <<~QUERY
+          query {
+            #{resource_query} {
+              analytics {
+                agentPlatformSessions#{field_arguments(%(
+                  projectId: ["#{project1.to_global_id}"]
+                ))} {
+                  aggregated {
+                    nodes {
+                      dimensions {
+                        project {
+                          id
+                        }
+                      }
+                      totalCount
+                    }
+                  }
+                }
+              }
+            }
+          }
+        QUERY
+      end
+
+      it 'returns only sessions belonging to that project' do
+        post_graphql(query, current_user: current_user)
+
+        expect(graphql_errors).to be_nil
+
+        nodes = graphql_data.dig(query_type, 'analytics', 'agentPlatformSessions', 'aggregated', 'nodes')
+
+        expect(nodes).to eq([{
+          'dimensions' => {
+            'project' => {
+              'id' => project1.to_global_id.to_s
+            }
+          },
+          'totalCount' => 8
+        }])
+      end
+    end
+
     context 'when querying without filters' do
       let(:query) do
         <<~QUERY
@@ -470,6 +542,7 @@ RSpec.describe '(Group|Project|Organization).analytics.agentPlatformSessions', :
                         mean
                         quantile50: quantile
                         quantile95: quantile(quantile: 0.95)
+                        sum
                       }
                     }
                   }
@@ -495,7 +568,8 @@ RSpec.describe '(Group|Project|Organization).analytics.agentPlatformSessions', :
             'max' => 150,
             'mean' => 67.5,
             'quantile50' => 52.5,
-            'quantile95' => within(1).of(135.0)
+            'quantile95' => within(1).of(135.0),
+            'sum' => 405
           }
         )
       end
@@ -758,6 +832,145 @@ RSpec.describe '(Group|Project|Organization).analytics.agentPlatformSessions', :
 
     it_behaves_like 'agentPlatformSessions query'
     it_behaves_like 'reports inaccessible sources'
+    it_behaves_like 'an aggregation engine that does not require Siphon' do
+      let(:siphon_query) { minimal_query }
+    end
+
+    it_behaves_like 'an aggregation engine authorizing granular tokens',
+      :agent_platform_sessions, :read_pro_ai_analytics, :read_group do
+      let(:boundary_object) { group }
+      let(:engine_query) { minimal_query }
+    end
+
+    # The only date range filter of this engine is a `merge_column` filter.
+    context 'when request limits are enabled and only the start of the date range is set' do
+      let(:query) do
+        <<~QUERY
+          query {
+            #{resource_query} {
+              analytics {
+                agentPlatformSessions#{field_arguments(%(createdEventAtFrom: "#{120.days.ago.iso8601}"))} {
+                  aggregated { nodes { totalCount } }
+                }
+              }
+            }
+          }
+        QUERY
+      end
+
+      before do
+        stub_feature_flags(aggregation_engine_request_limits: true)
+      end
+
+      it 'returns the aggregated data' do
+        post_graphql(query, current_user: current_user)
+
+        expect(graphql_errors).to be_nil
+        expect(graphql_data.dig(query_type, 'analytics', 'agentPlatformSessions', 'aggregated', 'nodes')).to be_present
+      end
+    end
+
+    # Only meaningful at group level: a session not scoped to a project sits on the group path,
+    # which is outside the scope of any single project.
+    context 'when a session is not scoped to a project' do
+      let(:sessions_data) do
+        [
+          {
+            session_id: 1,
+            user_id: user1.id,
+            flow_type: 'duo_chat',
+            namespace: group,
+            created_at: 10.days.ago,
+            environment: 'prod'
+          }
+        ]
+      end
+
+      let(:query) do
+        <<~QUERY
+          query {
+            group(fullPath: "#{group.full_path}") {
+              analytics {
+                agentPlatformSessions {
+                  aggregated {
+                    nodes {
+                      dimensions { project { id } }
+                      totalCount
+                    }
+                  }
+                }
+              }
+            }
+          }
+        QUERY
+      end
+
+      # Such a session stores `project_id` as `0`, which resolves to no project rather than
+      # dropping the row, so the metrics still count it.
+      it 'returns the session with no project' do
+        post_graphql(query, current_user: current_user)
+
+        expect(graphql_errors).to be_nil
+
+        nodes = graphql_data.dig('group', 'analytics', 'agentPlatformSessions', 'aggregated', 'nodes')
+
+        expect(nodes).to eq([{ 'dimensions' => { 'project' => nil }, 'totalCount' => 1 }])
+      end
+    end
+
+    context 'when grouping by project across several parent namespaces' do
+      # The exact selection GLQL compiles for a project dimension.
+      let(:query) do
+        <<~QUERY
+          query {
+            group(fullPath: "#{group.full_path}") {
+              analytics {
+                agentPlatformSessions {
+                  aggregated {
+                    nodes {
+                      dimensions { project { id name avatarUrl fullPath webPath nameWithNamespace } }
+                      totalCount
+                    }
+                  }
+                }
+              }
+            }
+          }
+        QUERY
+      end
+
+      # @note Each project gets its own parent namespace, so a query per namespace shows up.
+      def add_projects_in_own_namespaces(count, first_id:)
+        projects = Array.new(count) { create(:project, :private, group: create(:group, :private, parent: group)) }
+
+        clickhouse_fixture(:ai_usage_events, projects.each_with_index.map do |project, index|
+          event_data(session_id: first_id + index, user_id: user1.id, flow_type: 'duo_chat', project: project,
+            environment: 'prod', event: session_events_map[:created_at], timestamp: 8.days.ago)
+        end)
+
+        projects
+      end
+
+      it 'does not run policy or route queries per project', :aggregate_failures do
+        # The control needs a project in a subgroup of its own too: the request has already
+        # loaded the scope group, so a project directly in it skips the namespace queries.
+        projects = add_projects_in_own_namespaces(1, first_id: 100)
+
+        # The first request warms request-independent caches, so it is not a fair baseline.
+        post_graphql(query, current_user: current_user)
+        control = ActiveRecord::QueryRecorder.new(skip_cached: false) { post_graphql(query, current_user: current_user) }
+
+        projects += add_projects_in_own_namespaces(2, first_id: 101)
+
+        expect { post_graphql(query, current_user: current_user) }.not_to exceed_all_query_limit(control)
+
+        # Only resolved projects render their fields, so every new one must resolve.
+        expect(graphql_errors).to be_nil
+        resolved_ids = graphql_data.dig('group', 'analytics', 'agentPlatformSessions', 'aggregated', 'nodes')
+          .filter_map { |node| node.dig('dimensions', 'project', 'id') }
+        expect(resolved_ids).to include(*projects.map { |project| project.to_global_id.to_s })
+      end
+    end
   end
 
   context 'for project' do
@@ -768,6 +981,12 @@ RSpec.describe '(Group|Project|Organization).analytics.agentPlatformSessions', :
 
     it_behaves_like 'agentPlatformSessions query'
     it_behaves_like 'reports inaccessible sources'
+
+    it_behaves_like 'an aggregation engine authorizing granular tokens',
+      :agent_platform_sessions, :read_pro_ai_analytics, :read_project do
+      let(:boundary_object) { project1 }
+      let(:engine_query) { minimal_query }
+    end
   end
 
   context 'for organization' do
@@ -808,6 +1027,43 @@ RSpec.describe '(Group|Project|Organization).analytics.agentPlatformSessions', :
         expect(graphql_data.dig(query_type, 'analytics', 'agentPlatformSessions', 'aggregated', 'nodes'))
           .to eq([{ 'totalCount' => 9 }])
       end
+    end
+  end
+
+  describe 'negative filters' do
+    def negative_filter_query(filters)
+      <<~QUERY
+        query {
+          group(fullPath: "#{group.full_path}") {
+            analytics {
+              agentPlatformSessions(#{filters}) {
+                aggregated {
+                  nodes { totalCount }
+                }
+              }
+            }
+          }
+        }
+      QUERY
+    end
+
+    it 'excludes the given flow type' do
+      post_graphql(negative_filter_query('flowTypeNot: ["duo_chat"]'), current_user: current_user)
+
+      expect(graphql_errors).to be_nil
+      expect(graphql_data.dig('group', 'analytics', 'agentPlatformSessions', 'aggregated', 'nodes'))
+        .to eq([{ 'totalCount' => 5 }])
+    end
+
+    it 'excludes the given user' do
+      post_graphql(
+        negative_filter_query(%(userIdNot: ["#{user1.to_global_id}"])),
+        current_user: current_user
+      )
+
+      expect(graphql_errors).to be_nil
+      expect(graphql_data.dig('group', 'analytics', 'agentPlatformSessions', 'aggregated', 'nodes'))
+        .to eq([{ 'totalCount' => 3 }])
     end
   end
 end

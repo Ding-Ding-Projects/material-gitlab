@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Pipeline Security
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: GitLab CI/CDでAWS Secrets Managerシークレットを使用する
 ---
 
@@ -21,7 +21,7 @@ title: GitLab CI/CDでAWS Secrets Managerシークレットを使用する
 
 GitLab継続的インテグレーションとデリバリーパイプラインで、[AWS Secrets Manager](https://aws.amazon.com/secrets-manager/)に保存されているシークレットを使用できます。
 
-前提要件: 
+前提条件: 
 
 - AWSアカウントのAWS Secrets Managerにアクセスできる必要があります。
 - 次のいずれかの方法で認証を設定します:
@@ -38,7 +38,7 @@ GitLab継続的インテグレーションとデリバリーパイプライン�
 
 `aws_secrets_manager`キーワードで定義することにより、ジョブでAWS Secrets Managerに保存されているシークレットを使用できます。この方法では、GitLab Runnerインスタンスに割り当てられたIAMロールを使用します。
 
-前提要件: 
+前提条件: 
 
 - GitLab Runner 18.3バージョン以降。
 

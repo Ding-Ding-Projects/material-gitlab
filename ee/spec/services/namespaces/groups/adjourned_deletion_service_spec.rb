@@ -15,6 +15,44 @@ RSpec.describe Namespaces::Groups::AdjournedDeletionService, feature_category: :
 
   include_examples 'adjourned deletion service'
 
+  describe 'return value', :with_sidekiq_context do
+    let_it_be(:user) { create(:user) }
+
+    context 'when the destroy is scheduled' do
+      before_all do
+        group.add_owner(user)
+      end
+
+      it 'returns a success response with destroy_scheduled' do
+        allow(destroy_worker).to receive(perform_method)
+
+        expect(service.execute.payload).to eq(destroy_scheduled: true)
+      end
+    end
+
+    context 'when the restore fails' do
+      before do
+        allow_next_instance_of(::Groups::RestoreService) do |restore_service|
+          allow(restore_service).to receive(:execute).and_return(ServiceResponse.error(message: 'boom'))
+        end
+      end
+
+      it 'logs the failure and returns the restore response', :aggregate_failures do
+        expect(Gitlab::AppLogger).to receive(:warn).with(
+          Labkit::Fields::LOG_MESSAGE => 'Adjourned group deletion could not restore group',
+          Labkit::Fields::GL_NAMESPACE_ID => group.id,
+          namespace_state: group.state_name.to_s,
+          Labkit::Fields::ERROR_MESSAGE => 'boom'
+        )
+
+        result = service.execute
+
+        expect(result).to be_error
+        expect(result.message).to eq('boom')
+      end
+    end
+  end
+
   context 'when group is linked to a subscription', :saas_gitlab_com_subscriptions, :with_sidekiq_context do
     let_it_be(:user) { create(:user) }
 

@@ -17,3 +17,5 @@ class AddTraversalIdsToCommits < Elastic::Migration
     }
   end
 end
+
+AddTraversalIdsToCommits.prepend ::Search::Elastic::MigrationObsolete

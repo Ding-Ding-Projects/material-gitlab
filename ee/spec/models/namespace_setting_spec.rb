@@ -2,11 +2,35 @@
 
 require 'spec_helper'
 
-RSpec.describe NamespaceSetting, feature_category: :groups_and_projects, type: :model do
+RSpec.describe NamespaceSetting, feature_category: :groups_and_projects do
   using RSpec::Parameterized::TableSyntax
 
   let(:group) { create(:group) }
   let(:setting) { group.namespace_settings }
+
+  describe 'maintaining the Elasticsearch active state' do
+    it 'enqueues the worker when archived changes' do
+      expect(::Search::Elastic::GroupActiveStateWorker).to receive(:perform_async).with(group.id)
+
+      setting.update!(archived: true)
+    end
+
+    it 'does not enqueue the worker for an unrelated change' do
+      expect(::Search::Elastic::GroupActiveStateWorker).not_to receive(:perform_async)
+
+      setting.update!(default_branch_name: 'main')
+    end
+
+    context 'when the namespace is not a group' do
+      let(:project_setting) { create(:namespace_settings, namespace: create(:project).project_namespace) }
+
+      it 'does not enqueue the worker' do
+        expect(::Search::Elastic::GroupActiveStateWorker).not_to receive(:perform_async)
+
+        project_setting.update!(archived: true)
+      end
+    end
+  end
 
   describe 'enums' do
     it 'defines an enum for enabled_git_access_protocol' do
@@ -46,14 +70,14 @@ RSpec.describe NamespaceSetting, feature_category: :groups_and_projects, type: :
     it { is_expected.to validate_presence_of(:unique_project_download_limit) }
     it { is_expected.to validate_presence_of(:unique_project_download_limit_interval_in_seconds) }
 
-    it do
+    it 'validates unique_project_download_limit is an integer from 0 to 10,000' do
       is_expected.to validate_numericality_of(:unique_project_download_limit)
         .only_integer
         .is_greater_than_or_equal_to(0)
         .is_less_than_or_equal_to(10_000)
     end
 
-    it do
+    it 'validates unique_project_download_limit_interval_in_seconds is an integer from 0 to 10 days' do
       is_expected.to validate_numericality_of(:unique_project_download_limit_interval_in_seconds)
         .only_integer
         .is_greater_than_or_equal_to(0)
@@ -286,7 +310,7 @@ RSpec.describe NamespaceSetting, feature_category: :groups_and_projects, type: :
     end
 
     describe 'remove_dormant_members_period' do
-      it do
+      it 'validates it is an integer from 90 to 1827' do
         expect(settings).to validate_numericality_of(:remove_dormant_members_period)
           .only_integer
           .is_greater_than_or_equal_to(90)
@@ -337,6 +361,18 @@ RSpec.describe NamespaceSetting, feature_category: :groups_and_projects, type: :
           .for(:enterprise_user_settings)
       end
 
+      it 'validates allow_non_enterprise_placeholder_reassignment' do
+        is_expected.to allow_value(
+          { allow_non_enterprise_placeholder_reassignment: true },
+          { allow_non_enterprise_placeholder_reassignment: false }
+        ).for(:enterprise_user_settings)
+      end
+
+      it 'does not allow allow_non_enterprise_placeholder_reassignment to be a non-boolean' do
+        is_expected.not_to allow_value({ allow_non_enterprise_placeholder_reassignment: 'yes' })
+          .for(:enterprise_user_settings)
+      end
+
       it 'does not allow additional properties' do
         is_expected.not_to allow_value({ unknown_key: true })
           .for(:enterprise_user_settings)
@@ -344,6 +380,10 @@ RSpec.describe NamespaceSetting, feature_category: :groups_and_projects, type: :
 
       it 'defaults allow_enterprise_user_account_deletion to true' do
         expect(namespace_settings.allow_enterprise_user_account_deletion).to be(true)
+      end
+
+      it 'defaults allow_non_enterprise_placeholder_reassignment to false' do
+        expect(namespace_settings.allow_non_enterprise_placeholder_reassignment).to be(false)
       end
     end
   end
@@ -488,6 +528,51 @@ RSpec.describe NamespaceSetting, feature_category: :groups_and_projects, type: :
     subject { described_class.duo_features_set(true) }
 
     it { is_expected.to contain_exactly(setting_1) }
+  end
+
+  describe '.with_duo_code_suggestions_turned_off' do
+    let_it_be(:turned_off) do
+      create(:namespace_settings, duo_code_suggestions_enabled: false, lock_duo_code_suggestions_enabled: true)
+    end
+
+    let_it_be(:off_not_locked) { create(:namespace_settings, duo_code_suggestions_enabled: false) }
+    let_it_be(:turned_on) { create(:namespace_settings, duo_code_suggestions_enabled: true) }
+
+    subject { described_class.with_duo_code_suggestions_turned_off }
+
+    it { is_expected.to contain_exactly(turned_off, off_not_locked) }
+  end
+
+  describe '.admin_locked_duo_features_subtree_ids' do
+    let_it_be_with_reload(:parent) { create(:group) }
+    let_it_be_with_reload(:locked) { create(:group, parent: parent) }
+    let_it_be(:locked_child) { create(:group, parent: locked) }
+    let_it_be(:sibling) { create(:group, parent: parent) }
+    let_it_be(:project) { create(:project, group: locked_child) }
+
+    let(:namespace_ids) { [parent, locked, locked_child, sibling, project.project_namespace].map(&:id) }
+
+    subject(:subtree_ids) { described_class.admin_locked_duo_features_subtree_ids(parent, namespace_ids) }
+
+    before do
+      locked.namespace_settings.update!(admin_locked_duo_features_enabled: true)
+    end
+
+    it 'returns the admin-locked namespace and everything below it' do
+      expect(subtree_ids).to contain_exactly(locked.id, locked_child.id, project.project_namespace.id)
+    end
+
+    it 'ignores an admin lock on the namespace itself or above it' do
+      parent.namespace_settings.update!(admin_locked_duo_features_enabled: true)
+
+      expect(described_class.admin_locked_duo_features_subtree_ids(locked_child, [locked_child.id])).to be_empty
+    end
+
+    it 'returns nothing when no descendant is admin-locked' do
+      locked.namespace_settings.update!(admin_locked_duo_features_enabled: false)
+
+      expect(subtree_ids).to be_empty
+    end
   end
 
   describe '#prevent_forking_outside_group?' do
@@ -762,6 +847,127 @@ RSpec.describe NamespaceSetting, feature_category: :groups_and_projects, type: :
       expected_lock: true
   end
 
+  describe 'duo_features_enabled with an admin-locked namespace' do
+    let_it_be_with_reload(:parent) { create(:group) }
+    let_it_be_with_reload(:locked) { create(:group, parent: parent) }
+    let_it_be_with_reload(:child) { create(:group, parent: locked) }
+
+    before do
+      parent.namespace_settings.update_columns(duo_features_enabled: true, lock_duo_features_enabled: true)
+      locked.namespace_settings.update_columns(
+        duo_features_enabled: false, lock_duo_features_enabled: true, admin_locked_duo_features_enabled: true
+      )
+    end
+
+    it 'reads its own value instead of the locked ancestor', :aggregate_failures do
+      setting = Group.find(locked.id).namespace_settings
+
+      expect(setting.duo_features_enabled).to be(false)
+      expect(setting.duo_features_enabled_locked?(include_self: false)).to be(false)
+    end
+
+    it 'makes descendants read the nearest lock', :aggregate_failures do
+      setting = Group.find(child.id).namespace_settings
+
+      expect(setting.duo_features_enabled).to be(false)
+      expect(setting.duo_features_enabled_locked_ancestor.namespace_id).to eq(locked.id)
+    end
+
+    it 'keeps the admin lock when a parent lock clears descendant locks' do
+      parent.namespace_settings.update_columns(lock_duo_features_enabled: false)
+      child.namespace_settings.update_columns(lock_duo_features_enabled: true)
+
+      Group.find(parent.id).namespace_settings.update!(lock_duo_features_enabled: true)
+
+      expect(described_class.find(locked.id).lock_duo_features_enabled).to be(true)
+      expect(described_class.find(child.id).lock_duo_features_enabled).to be(false)
+    end
+
+    context 'when an Owner lock sits below the admin lock' do
+      let(:grandchild) { create(:group, parent: child) }
+      let_it_be(:project) { create(:project, group: child) }
+
+      before do
+        child.namespace_settings.update_columns(duo_features_enabled: true, lock_duo_features_enabled: true)
+      end
+
+      it 'makes descendants read the admin lock', :aggregate_failures do
+        setting = Group.find(grandchild.id).namespace_settings
+
+        expect(setting.duo_features_enabled).to be(false)
+        expect(setting.duo_features_enabled_locked_ancestor.namespace_id).to eq(locked.id)
+        expect(Project.find(project.id).project_setting.duo_features_enabled).to be(false)
+      end
+    end
+  end
+
+  describe 'duo_features_enabled under a cascaded Owner lock' do
+    let_it_be_with_reload(:root) { create(:group) }
+    let_it_be_with_reload(:subgroup) { create(:group, parent: root) }
+    let_it_be(:nested) { create(:group, parent: subgroup) }
+
+    before do
+      root.namespace_settings.update_columns(duo_features_enabled: true, lock_duo_features_enabled: true)
+      subgroup.namespace_settings.update_columns(duo_features_enabled: nil, lock_duo_features_enabled: true)
+    end
+
+    it 'reads the root value instead of the NULL cascaded copy', :aggregate_failures do
+      setting = Group.find(nested.id).namespace_settings
+
+      expect(setting.duo_features_enabled).to be(true)
+      expect(setting.duo_features_enabled_locked_ancestor.namespace_id).to eq(root.id)
+    end
+  end
+
+  describe '.effective_duo_features_enabled_locked_ancestor' do
+    let(:top) { create(:group) }
+    let(:middle) { create(:group, parent: top) }
+
+    before do
+      [top, middle].each { |g| g.namespace_settings.update_columns(lock_duo_features_enabled: true) }
+    end
+
+    it 'returns the top-most Owner lock' do
+      expect(described_class.effective_duo_features_enabled_locked_ancestor([middle.id, top.id]).namespace_id)
+        .to eq(top.id)
+    end
+
+    it 'prefers a nearer admin lock over the top-most Owner lock' do
+      middle.namespace_settings.update_columns(admin_locked_duo_features_enabled: true)
+
+      expect(described_class.effective_duo_features_enabled_locked_ancestor([middle.id, top.id]).namespace_id)
+        .to eq(middle.id)
+    end
+
+    it 'returns nil without ancestors' do
+      expect(described_class.effective_duo_features_enabled_locked_ancestor([])).to be_nil
+    end
+  end
+
+  describe 'saving duo_availability equal to the parent value' do
+    let(:parent) { create(:group) }
+    let(:child) { create(:group, parent: parent) }
+    let(:child_setting) { child.namespace_settings }
+
+    before do
+      parent.namespace_settings.update!(duo_availability: 'default_off')
+      child_setting.duo_availability = 'never_on'
+    end
+
+    it 'stores NULL so the value keeps inheriting' do
+      child_setting.save!
+
+      expect(child_setting.reload.read_attribute(:duo_features_enabled)).to be_nil
+    end
+
+    it 'keeps the explicit value when the namespace is admin-locked' do
+      child_setting.admin_locked_duo_features_enabled = true
+      child_setting.save!
+
+      expect(child_setting.reload.read_attribute(:duo_features_enabled)).to be(false)
+    end
+  end
+
   describe '#duo_remote_flows_availability=' do
     using RSpec::Parameterized::TableSyntax
 
@@ -789,6 +995,16 @@ RSpec.describe NamespaceSetting, feature_category: :groups_and_projects, type: :
       settings_attribute_name: :duo_foundational_flows_enabled
   end
 
+  describe '#duo_scheduled_triggers_enabled' do
+    it_behaves_like 'a cascading namespace setting boolean attribute',
+      settings_attribute_name: :duo_scheduled_triggers_enabled
+  end
+
+  describe '#duo_code_suggestions_enabled' do
+    it_behaves_like 'a cascading namespace setting boolean attribute',
+      settings_attribute_name: :duo_code_suggestions_enabled
+  end
+
   describe '#built_in_project_templates_enabled' do
     it_behaves_like 'a cascading namespace setting boolean attribute',
       settings_attribute_name: :built_in_project_templates_enabled
@@ -814,6 +1030,59 @@ RSpec.describe NamespaceSetting, feature_category: :groups_and_projects, type: :
     end
 
     it_behaves_like 'a guarded duo availability setter', base_name: :duo_foundational_flows
+  end
+
+  describe '#duo_scheduled_triggers_availability=' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:duo_scheduled_triggers_availability, :duo_scheduled_triggers_enabled_expectation, :lock_duo_scheduled_triggers_enabled_expectation) do
+      true  | true  | false
+      false | false | true
+    end
+
+    with_them do
+      before do
+        setting.duo_scheduled_triggers_availability = duo_scheduled_triggers_availability
+      end
+
+      it 'returns the expected response' do
+        expect(setting.duo_scheduled_triggers_enabled).to be duo_scheduled_triggers_enabled_expectation
+        expect(setting.lock_duo_scheduled_triggers_enabled).to be lock_duo_scheduled_triggers_enabled_expectation
+      end
+
+      it 'reads back through the availability getter' do
+        expect(setting.duo_scheduled_triggers_availability).to be duo_scheduled_triggers_enabled_expectation
+      end
+    end
+
+    it_behaves_like 'a guarded duo availability setter', base_name: :duo_scheduled_triggers
+  end
+
+  describe '#duo_code_suggestions_availability=' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:duo_code_suggestions_availability, :duo_code_suggestions_enabled_expectation,
+      :lock_duo_code_suggestions_enabled_expectation) do
+      true  | true  | false
+      false | false | true
+    end
+
+    with_them do
+      before do
+        setting.duo_code_suggestions_availability = duo_code_suggestions_availability
+      end
+
+      it 'returns the expected response' do
+        expect(setting.duo_code_suggestions_enabled).to be duo_code_suggestions_enabled_expectation
+        expect(setting.lock_duo_code_suggestions_enabled).to be lock_duo_code_suggestions_enabled_expectation
+      end
+
+      it 'reads back through the availability getter' do
+        expect(setting.duo_code_suggestions_availability).to be duo_code_suggestions_enabled_expectation
+      end
+    end
+
+    it_behaves_like 'a guarded duo availability setter', base_name: :duo_code_suggestions
   end
 
   describe '#duo_custom_agents_availability=' do
@@ -892,6 +1161,62 @@ RSpec.describe NamespaceSetting, feature_category: :groups_and_projects, type: :
       availability_value: "default_on"
   end
 
+  it_behaves_like 'duo_auto_mode_availability setter'
+  it_behaves_like 'duo_auto_mode_availability getter'
+
+  describe '#duo_auto_mode_availability=' do
+    it_behaves_like 'a guarded duo availability setter',
+      base_name: :duo_auto_mode,
+      availability_value: "default_off",
+      expected_enabled: false
+
+    context 'when the value matches the inherited availability' do
+      it 'does not store the inherited value', :aggregate_failures do
+        expect(setting.duo_auto_mode_availability).to eq :default_on
+
+        setting.duo_auto_mode_availability = 'default_on'
+
+        expect(setting.read_attribute(:duo_auto_mode_enabled)).to be_nil
+        expect(setting).not_to be_duo_auto_mode_enabled_changed
+      end
+
+      context 'when the instance is off by default' do
+        before do
+          stub_application_setting(duo_auto_mode_enabled: false)
+        end
+
+        it 'does not store the inherited value' do
+          setting.duo_auto_mode_availability = 'default_off'
+
+          expect(setting.read_attribute(:duo_auto_mode_enabled)).to be_nil
+        end
+      end
+    end
+
+    context 'when the value differs from the inherited availability' do
+      it 'stores it' do
+        setting.duo_auto_mode_availability = 'default_off'
+
+        expect(setting.read_attribute(:duo_auto_mode_enabled)).to be false
+      end
+    end
+
+    context 'when the group stores true with a lock' do
+      before do
+        setting.update!(duo_auto_mode_enabled: true, lock_duo_auto_mode_enabled: true)
+      end
+
+      it 'stores Always off', :aggregate_failures do
+        expect(setting.duo_auto_mode_availability).to eq :never_on
+
+        setting.duo_auto_mode_availability = 'never_on'
+
+        expect(setting.read_attribute(:duo_auto_mode_enabled)).to be false
+        expect(setting.lock_duo_auto_mode_enabled).to be true
+      end
+    end
+  end
+
   describe 'validating new_user_signup_cap' do
     using RSpec::Parameterized::TableSyntax
 
@@ -968,8 +1293,7 @@ RSpec.describe NamespaceSetting, feature_category: :groups_and_projects, type: :
     let(:settings) { group.namespace_settings }
 
     before do
-      allow(group).to receive(:root?).and_return(true)
-      allow(group).to receive(:user_cap_available?).and_return(true)
+      allow(group).to receive_messages(root?: true, user_cap_available?: true)
 
       group.namespace_settings.update!(seat_control: seat_control, new_user_signups_cap: user_cap)
     end
@@ -1169,6 +1493,103 @@ RSpec.describe NamespaceSetting, feature_category: :groups_and_projects, type: :
       settings_attribute_name: :ai_audit_events_storage_enabled
   end
 
+  describe 'syncing AI Governance with audit event storage', feature_category: :ai_governance do
+    let_it_be_with_reload(:parent_group) { create(:group) }
+    # Not let_it_be: reload keeps the memoized locked ancestor, which leaks between examples.
+    let(:record) { create(:group, parent: parent_group).namespace_settings }
+
+    it_behaves_like 'syncs AI Governance settings with audit event storage'
+
+    it 'changes nothing when storage changes to NULL' do
+      record.update!(ai_audit_events_storage_enabled: true)
+
+      expect { record.update!(ai_audit_events_storage_enabled: nil) }
+        .not_to change { record.reload.attributes.slice(*::Ai::Governance::SubSettings::SETTINGS.map(&:to_s)) }
+    end
+
+    it 'writes an explicit value to a sub-setting that was NULL' do
+      expect(record[:ai_governance_mcp_auditing_enabled]).to be_nil
+
+      record.update!(ai_audit_events_storage_enabled: true)
+
+      expect(record.reload[:ai_governance_mcp_auditing_enabled]).to be(true)
+    end
+
+    it 'syncs when the record is created' do
+      group = create(:group)
+      described_class.where(namespace_id: group.id).delete_all
+
+      settings = described_class.create!(namespace: group.reload, ai_audit_events_storage_enabled: true)
+
+      expect(settings.reload).to have_attributes(
+        ai_governance_enabled: true,
+        ai_governance_dap_dashboard_enabled: true,
+        ai_governance_external_agents_dashboard_enabled: true,
+        ai_governance_mcp_auditing_enabled: true
+      )
+    end
+
+    it 'does not sync when the record is created without a storage value' do
+      group = create(:group)
+      described_class.where(namespace_id: group.id).delete_all
+
+      settings = described_class.create!(namespace: group.reload)
+
+      expect(settings.reload[:ai_governance_enabled]).to be_nil
+    end
+
+    context 'when an ancestor group locks a sub-setting' do
+      before do
+        parent_group.namespace_settings.update!(
+          ai_governance_mcp_auditing_enabled: false, lock_ai_governance_mcp_auditing_enabled: true)
+      end
+
+      it 'skips the locked sub-setting and saves' do
+        expect(record.update(ai_audit_events_storage_enabled: true)).to be(true)
+
+        expect(record.reload).to have_attributes(
+          ai_governance_enabled: true,
+          ai_governance_dap_dashboard_enabled: true,
+          ai_governance_external_agents_dashboard_enabled: true
+        )
+        expect(record[:ai_governance_mcp_auditing_enabled]).to be_nil
+      end
+    end
+
+    context 'when the instance locks a sub-setting' do
+      before do
+        stub_application_setting(lock_ai_governance_dap_dashboard_enabled: true)
+      end
+
+      it 'skips the locked sub-setting and saves' do
+        expect(record.update(ai_audit_events_storage_enabled: true)).to be(true)
+
+        expect(record.reload[:ai_governance_dap_dashboard_enabled]).to be_nil
+        expect(record[:ai_governance_mcp_auditing_enabled]).to be(true)
+      end
+    end
+  end
+
+  describe '#ai_governance_enabled' do
+    it_behaves_like 'a cascading namespace setting boolean attribute',
+      settings_attribute_name: :ai_governance_enabled
+  end
+
+  describe '#ai_governance_dap_dashboard_enabled' do
+    it_behaves_like 'a cascading namespace setting boolean attribute',
+      settings_attribute_name: :ai_governance_dap_dashboard_enabled
+  end
+
+  describe '#ai_governance_external_agents_dashboard_enabled' do
+    it_behaves_like 'a cascading namespace setting boolean attribute',
+      settings_attribute_name: :ai_governance_external_agents_dashboard_enabled
+  end
+
+  describe '#ai_governance_mcp_auditing_enabled' do
+    it_behaves_like 'a cascading namespace setting boolean attribute',
+      settings_attribute_name: :ai_governance_mcp_auditing_enabled
+  end
+
   describe '#model_prompt_cache_enabled' do
     it_behaves_like 'a cascading namespace setting boolean attribute',
       settings_attribute_name: :model_prompt_cache_enabled
@@ -1176,6 +1597,102 @@ RSpec.describe NamespaceSetting, feature_category: :groups_and_projects, type: :
 
   describe '#auto_duo_code_review_enabled' do
     it_behaves_like 'a cascading namespace setting boolean attribute', settings_attribute_name: :auto_duo_code_review_enabled
+  end
+
+  describe '#auto_duo_code_review_on_push_enabled' do
+    it_behaves_like 'a cascading namespace setting boolean attribute',
+      settings_attribute_name: :auto_duo_code_review_on_push_enabled
+  end
+
+  describe '#duo_code_review_decisions_enabled' do
+    it_behaves_like 'a cascading namespace setting boolean attribute',
+      settings_attribute_name: :duo_code_review_decisions_enabled
+  end
+
+  describe '#duo_code_review_approval_counts_enabled' do
+    it_behaves_like 'a cascading namespace setting boolean attribute',
+      settings_attribute_name: :duo_code_review_approval_counts_enabled
+  end
+
+  describe '#duo_code_review_depth_allowed' do
+    it_behaves_like 'a cascading namespace setting boolean attribute',
+      settings_attribute_name: :duo_code_review_depth_allowed
+  end
+
+  describe '#duo_code_review_default_depth' do
+    let_it_be_with_reload(:group) { create(:group) }
+    let_it_be_with_reload(:subgroup) { create(:group, parent: group) }
+    let(:group_settings) { group.namespace_settings }
+    let(:subgroup_settings) { subgroup.namespace_settings }
+
+    it 'inherits Lite from the instance when no ancestor sets a level' do
+      expect(subgroup_settings.duo_code_review_default_depth).to eq('lite')
+    end
+
+    it 'does not mark an inherited depth as changed when assigned the same value', :aggregate_failures do
+      group_settings.update!(duo_code_review_default_depth: 'standard')
+
+      subgroup_settings.duo_code_review_default_depth = 'standard'
+
+      expect(subgroup_settings.will_save_change_to_duo_code_review_default_depth?).to be(false)
+      expect(subgroup_settings.read_attribute(:duo_code_review_default_depth)).to be_nil
+      expect(subgroup_settings.duo_code_review_default_depth).to eq('standard')
+    end
+
+    it 'inherits the application setting value' do
+      stub_application_setting(duo_code_review_default_depth: 'standard')
+
+      expect(subgroup_settings.duo_code_review_default_depth).to eq('standard')
+    end
+
+    it 'inherits the nearest ancestor value' do
+      group_settings.update!(duo_code_review_default_depth: 'standard')
+
+      expect(subgroup_settings.duo_code_review_default_depth).to eq('standard')
+    end
+
+    it 'prefers its own value over the ancestor value' do
+      group_settings.update!(duo_code_review_default_depth: 'standard')
+      subgroup_settings.update!(duo_code_review_default_depth: 'lite')
+
+      expect(subgroup_settings.reload.duo_code_review_default_depth).to eq('lite')
+    end
+
+    it 'does not store a value equal to the inherited one' do
+      group_settings.update!(duo_code_review_default_depth: 'standard')
+      subgroup_settings.update!(duo_code_review_default_depth: 'standard')
+
+      expect(subgroup_settings.reload.read_attribute(:duo_code_review_default_depth)).to be_nil
+    end
+
+    it 'rejects an unknown level' do
+      group_settings.duo_code_review_default_depth = 'extreme'
+
+      expect(group_settings).not_to be_valid
+      expect(group_settings.errors[:duo_code_review_default_depth]).to include('is not included in the list')
+    end
+
+    it 'resets Standard to Lite when standard reviews are not allowed' do
+      group_settings.update!(duo_code_review_default_depth: 'standard', duo_code_review_depth_allowed: false)
+
+      expect(group_settings.reload.duo_code_review_default_depth).to eq('lite')
+    end
+
+    it 'resets an inherited Standard to Lite when standard reviews are not allowed' do
+      group_settings.update!(duo_code_review_default_depth: 'standard')
+
+      subgroup_settings.update!(duo_code_review_depth_allowed: false)
+
+      expect(subgroup_settings.reload.read_attribute(:duo_code_review_default_depth)).to eq('lite')
+    end
+
+    it 'keeps an inherited Standard when standard reviews are allowed' do
+      group_settings.update!(duo_code_review_default_depth: 'standard')
+
+      subgroup_settings.update!(auto_duo_code_review_enabled: true)
+
+      expect(subgroup_settings.reload.duo_code_review_default_depth).to eq('standard')
+    end
   end
 
   describe '#mark_duo_code_review_by_default_as_disabled' do
@@ -1281,6 +1798,182 @@ RSpec.describe NamespaceSetting, feature_category: :groups_and_projects, type: :
       settings_attribute_name: :duo_external_agents_enabled
   end
 
+  describe '#ai_agent_governance_enforcement' do
+    let_it_be_with_reload(:group) { create(:group) }
+    let_it_be_with_reload(:subgroup) { create(:group, parent: group) }
+
+    let(:group_settings) { group.namespace_settings }
+    let(:subgroup_settings) { subgroup.namespace_settings }
+
+    before do
+      stub_application_setting(ai_agent_governance_enforcement: 1)
+    end
+
+    it 'falls back to the application setting when no group sets it' do
+      expect(subgroup_settings.ai_agent_governance_enforcement).to eq(1)
+    end
+
+    it 'inherits the parent group value' do
+      group_settings.update!(ai_agent_governance_enforcement: 2)
+
+      expect(subgroup_settings.ai_agent_governance_enforcement).to eq(2)
+    end
+
+    context 'when assigning an inherited mode' do
+      where(:mode) { [0, 2] }
+
+      with_them do
+        it 'does not mark the mode as changed', :aggregate_failures do
+          group_settings.update!(ai_agent_governance_enforcement: mode)
+
+          subgroup_settings.ai_agent_governance_enforcement = mode
+
+          expect(subgroup_settings.will_save_change_to_ai_agent_governance_enforcement?).to be(false)
+          expect(subgroup_settings.read_attribute(:ai_agent_governance_enforcement)).to be_nil
+          expect(subgroup_settings.ai_agent_governance_enforcement).to eq(mode)
+        end
+      end
+    end
+
+    context 'when invalid input casts to the inherited mode' do
+      where(:mode, :value) do
+        0 | false
+        0 | 'enforce'
+        2 | 2.0
+        2 | 2.5
+      end
+
+      with_them do
+        it 'still validates the raw input', :aggregate_failures do
+          group_settings.update!(ai_agent_governance_enforcement: mode)
+
+          subgroup_settings.ai_agent_governance_enforcement = value
+
+          expect(subgroup_settings).not_to be_valid
+          expect(subgroup_settings.errors[:ai_agent_governance_enforcement]).to be_present
+        end
+      end
+    end
+
+    it 'accepts a numeric string through normal validation', :aggregate_failures do
+      group_settings.update!(ai_agent_governance_enforcement: 2)
+
+      subgroup_settings.ai_agent_governance_enforcement = '2'
+
+      expect(subgroup_settings.will_save_change_to_ai_agent_governance_enforcement?).to be(true)
+      expect(subgroup_settings).to be_valid
+    end
+
+    it 'prefers the local value over the parent value' do
+      group_settings.update!(ai_agent_governance_enforcement: 2)
+      subgroup_settings.update!(ai_agent_governance_enforcement: 0)
+
+      expect(subgroup_settings.ai_agent_governance_enforcement).to eq(0)
+    end
+
+    it 'uses the parent value when the parent locks it' do
+      subgroup_settings.update!(ai_agent_governance_enforcement: 0)
+      group_settings.update!(ai_agent_governance_enforcement: 2, lock_ai_agent_governance_enforcement: true)
+      subgroup_settings.clear_memoization(:ai_agent_governance_enforcement)
+      subgroup_settings.clear_memoization(:ai_agent_governance_enforcement_locked_ancestor)
+
+      expect(subgroup_settings.ai_agent_governance_enforcement).to eq(2)
+    end
+
+    it 'rejects an unknown mode' do
+      group_settings.ai_agent_governance_enforcement = 3
+
+      expect(group_settings).not_to be_valid
+      expect(group_settings.errors[:ai_agent_governance_enforcement]).to be_present
+    end
+
+    it 'does not validate the mode when it is unchanged' do
+      group_settings.update_column(:ai_agent_governance_enforcement, 3)
+
+      expect(group_settings.reload).to be_valid
+    end
+
+    context 'when the value is not an integer' do
+      where(:value) { ['enforce', 'dry_run', true, false] }
+
+      with_them do
+        it 'rejects it instead of casting it to a mode' do
+          group_settings.ai_agent_governance_enforcement = value
+
+          expect(group_settings).not_to be_valid
+          expect(group_settings.errors[:ai_agent_governance_enforcement]).to be_present
+        end
+      end
+    end
+
+    context 'when a stored value is set to a blank string' do
+      where(:value) { ['', ' '] }
+
+      with_them do
+        it 'rejects it instead of casting it to nil' do
+          group_settings.update!(ai_agent_governance_enforcement: 2)
+          group_settings.ai_agent_governance_enforcement = value
+
+          expect(group_settings).not_to be_valid
+          expect(group_settings.errors[:ai_agent_governance_enforcement]).to be_present
+        end
+      end
+    end
+
+    it 'does not allow a subgroup change when the parent locks it' do
+      group_settings.update!(ai_agent_governance_enforcement: 2, lock_ai_agent_governance_enforcement: true)
+      subgroup_settings.ai_agent_governance_enforcement = 0
+
+      expect(subgroup_settings).not_to be_valid
+      expect(subgroup_settings.errors[:ai_agent_governance_enforcement]).to be_present
+    end
+
+    it 'copies the inherited value into the column when locking' do
+      group_settings.update!(lock_ai_agent_governance_enforcement: true)
+
+      expect(group_settings.reload.read_attribute(:ai_agent_governance_enforcement)).to eq(1)
+    end
+
+    it 'does not allow an already locked namespace to store nil' do
+      group_settings.update!(ai_agent_governance_enforcement: 2, lock_ai_agent_governance_enforcement: true)
+      group_settings.ai_agent_governance_enforcement = nil
+
+      expect(group_settings).not_to be_valid
+      expect(group_settings.errors[:ai_agent_governance_enforcement]).to be_present
+    end
+
+    it 'does not allow an unlocked namespace with a stored value to be set back to nil' do
+      group_settings.update!(ai_agent_governance_enforcement: 2)
+      group_settings.ai_agent_governance_enforcement = nil
+
+      expect(group_settings).not_to be_valid
+      expect(group_settings.errors[:ai_agent_governance_enforcement]).to be_present
+    end
+
+    it 'stores NULL when an unlocked subgroup is given the parent value' do
+      group_settings.update!(ai_agent_governance_enforcement: 2)
+      subgroup_settings.update!(ai_agent_governance_enforcement: 2)
+
+      expect(subgroup_settings.reload.read_attribute(:ai_agent_governance_enforcement)).to be_nil
+    end
+
+    it 'stores the value when locking with the same value as the parent' do
+      group_settings.update!(ai_agent_governance_enforcement: 2)
+      subgroup_settings.update!(ai_agent_governance_enforcement: 2, lock_ai_agent_governance_enforcement: true)
+
+      expect(subgroup_settings.reload.read_attribute(:ai_agent_governance_enforcement)).to eq(2)
+    end
+
+    it 'uses the instance value over explicit group values when the instance locks it' do
+      stub_application_setting(ai_agent_governance_enforcement: 2, lock_ai_agent_governance_enforcement: true)
+      group_settings.update_column(:ai_agent_governance_enforcement, 0)
+      subgroup_settings.update_column(:ai_agent_governance_enforcement, 0)
+
+      expect(group_settings.reload.ai_agent_governance_enforcement).to eq(2)
+      expect(subgroup_settings.reload.ai_agent_governance_enforcement).to eq(2)
+    end
+  end
+
   describe 'attributes' do
     describe '#enabled_foundational_flows' do
       it 'accepts an array of strings' do
@@ -1309,45 +2002,29 @@ RSpec.describe NamespaceSetting, feature_category: :groups_and_projects, type: :
     end
   end
 
-  describe '#sync_mcp_server_enabled' do
-    context 'when the namespace is a root group' do
-      before do
-        setting.mcp_server_enabled = false
-        setting.duo_features_enabled = true
-        setting.experiment_features_enabled = true
-        setting.save!
-      end
-
-      it 'sets mcp_server_enabled to true when both source fields are true' do
-        expect(setting.mcp_server_enabled).to be true
-      end
-
-      it 'sets mcp_server_enabled to false when duo_features_enabled becomes false' do
-        setting.duo_features_enabled = false
-        setting.save!
-
-        expect(setting.mcp_server_enabled).to be false
-      end
-
-      it 'sets mcp_server_enabled to false when experiment_features_enabled becomes false' do
-        setting.experiment_features_enabled = false
-        setting.save!
-
-        expect(setting.mcp_server_enabled).to be false
-      end
+  describe 'mcp_server_enabled independence', feature_category: :mcp_server do
+    # mcp_server_enabled is a standalone setting since 19.2 and must not be
+    # recomputed when Duo availability or experiment features change.
+    before do
+      setting.update!(mcp_server_enabled: true, duo_features_enabled: true, experiment_features_enabled: true)
     end
 
-    context 'when the namespace is a subgroup' do
-      let(:subgroup) { create(:group, parent: group) }
-      let(:setting) { subgroup.namespace_settings }
+    it 'is not changed when duo_features_enabled becomes false' do
+      setting.update!(duo_features_enabled: false)
 
-      it 'does not update mcp_server_enabled' do
-        setting.mcp_server_enabled = false
-        setting.duo_features_enabled = true
-        setting.save!
+      expect(setting.reload.mcp_server_enabled).to be true
+    end
 
-        expect(setting.mcp_server_enabled).to be false
-      end
+    it 'is not changed when experiment_features_enabled becomes false' do
+      setting.update!(experiment_features_enabled: false)
+
+      expect(setting.reload.mcp_server_enabled).to be true
+    end
+
+    it 'is not changed when both source fields become false' do
+      setting.update!(duo_features_enabled: false, experiment_features_enabled: false)
+
+      expect(setting.reload.mcp_server_enabled).to be true
     end
   end
 end

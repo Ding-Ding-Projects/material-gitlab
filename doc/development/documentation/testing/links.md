@@ -1,7 +1,7 @@
 ---
 stage: none
 group: Documentation Guidelines
-info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 description: Learn how to contribute to GitLab Documentation.
 title: Documentation and UI link tests
 ---
@@ -58,16 +58,10 @@ installs the dependencies for GitLab, and try again.
 
 ### Run `rubocop` tests
 
-1. [Install RuboCop](https://github.com/rubocop/rubocop#installation)
 1. Open the `gitlab` directory in a terminal window.
-1. To run the check on all Ruby files:
+1. Install the gems with `bundle install`.
+1. Run the same check as the `rubocop-docs` CI job:
 
    ```shell
-   rubocop --only Gitlab/DocumentationLinks/Link
-   ```
-
-   To run the check on a single Ruby file:
-
-   ```shell
-   rubocop --only Gitlab/DocumentationLinks/Link path/to/ruby/file.rb
+   scripts/rubocop-doc-links.sh
    ```

@@ -12,7 +12,12 @@ RSpec.describe Types::Security::ScanProfiles::SecretDetectionConfigurationType, 
       :historic_scan,
       :log_options,
       :excluded_paths,
-      :ruleset_git_reference
+      :ruleset_git_reference,
+      :enable_gss,
+      :gss_enable_generic_secrets,
+      :gss_min_confidence,
+      :gss_analyzer_version,
+      :runner_tags
     )
   end
 end

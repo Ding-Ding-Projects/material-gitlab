@@ -17,8 +17,8 @@ module GitlabSubscriptions
       [User.find_by_id(user_id), Namespace.find_by_id(namespace_id)]
     end
 
-    def send_cart_abandonment_lead(params)
-      GitlabSubscriptions::CreateHandRaiseLeadService.new.execute(params)
+    def send_cart_abandonment_lead(user, params)
+      GitlabSubscriptions::CreateHandRaiseLeadService.new(user: user).execute(params)
     end
 
     def build_base_lead_params(user, namespace)

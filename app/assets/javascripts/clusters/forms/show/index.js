@@ -1,6 +1,6 @@
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import IntegrationForm from '../components/integration_form.vue';
-import { createStore } from '../stores';
 
 export default () => {
   const entryPoint = document.querySelector('#js-cluster-details-form');
@@ -9,13 +9,23 @@ export default () => {
     return;
   }
 
-  const { autoDevopsHelpPath, externalEndpointHelpPath } = entryPoint.dataset;
+  const {
+    enabled,
+    editable,
+    environmentScope,
+    baseDomain,
+    autoDevopsHelpPath,
+    externalEndpointHelpPath,
+  } = entryPoint.dataset;
 
   initVueApp({
     el: entryPoint,
     name: 'ClustersIntegrationFormRoot',
-    store: createStore(entryPoint.dataset),
     provide: {
+      enabled: parseBoolean(enabled),
+      editable: parseBoolean(editable),
+      environmentScope,
+      baseDomain,
       autoDevopsHelpPath,
       externalEndpointHelpPath,
     },

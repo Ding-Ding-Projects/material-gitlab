@@ -65,7 +65,7 @@ const convertCommit = (graphQLRelease) => {
       title: graphQLRelease.commit.title,
       sha: graphQLRelease.commit.sha,
     },
-    commitPath: graphQLRelease.commit.webUrl,
+    commitPath: graphQLRelease.commit.webPath,
   };
 };
 
@@ -74,8 +74,6 @@ const convertAuthor = (graphQLRelease) => ({ author: graphQLRelease.author });
 const convertMilestones = (graphQLRelease) => ({
   milestones: graphQLRelease.milestones.nodes.map((m) => ({
     ...m,
-    webUrl: m.webPath,
-    webPath: undefined,
     issueStats: m.stats
       ? {
           total: m.stats.totalIssuesCount,
@@ -88,7 +86,7 @@ const convertMilestones = (graphQLRelease) => ({
 
 /**
  * Converts a single release object fetched from GraphQL
- * into a release object that matches the general structure of the REST API
+ * into the shape the release components use
  *
  * @param graphQLRelease The release object returned from a GraphQL query
  */
@@ -105,15 +103,14 @@ export const convertGraphQLRelease = (graphQLRelease) => ({
 
 /**
  * Converts the response from all_releases.query.graphql into the
- * same shape as is returned from the Releases REST API.
- *
- * This allows the release components to use the response
- * from either endpoint interchangeably.
+ * shape the release components use
  *
  * @param response The response received from the GraphQL endpoint
  */
 export const convertAllReleasesGraphQLResponse = (response) => {
-  const releases = response.data.project.releases.nodes.map(convertGraphQLRelease);
+  const releases = response.data.project.releases.nodes.map((release) =>
+    convertGraphQLRelease(release),
+  );
 
   const paginationInfo = {
     ...response.data.project.releases.pageInfo,
@@ -124,10 +121,7 @@ export const convertAllReleasesGraphQLResponse = (response) => {
 
 /**
  * Converts the response from one_release.query.graphql into the
- * same shape as is returned from the Releases REST API.
- *
- * This allows the release components to use the response
- * from either endpoint interchangeably.
+ * shape the release components use
  *
  * @param response The response received from the GraphQL endpoint
  */

@@ -63,7 +63,7 @@ RSpec.describe RuboCop::CheckGracefulTask, feature_category: :tooling do
           let(:user_name) { 'GitLab Bot' }
           let(:job_name) { 'some job name' }
           let(:job_url) { 'some job url' }
-          let(:docs_link) { 'https://docs.gitlab.com/ee/development/rubocop_development_guide.html#silenced-offenses' }
+          let(:docs_link) { 'https://docs.gitlab.com/development/rubocop_development_guide/#silenced-offenses' }
 
           before do
             env = {
@@ -98,6 +98,53 @@ RSpec.describe RuboCop::CheckGracefulTask, feature_category: :tooling do
 
               expect(output.string).to include("Failed to notify Slack channel ##{channel}.")
             end
+          end
+        end
+
+        context 'with only CI_SLACK_BOT_TOKEN set' do
+          before do
+            env = {
+              'CI_SLACK_BOT_TOKEN' => 'bot_token',
+              'CI_JOB_NAME' => 'some job name',
+              'CI_JOB_URL' => 'some job url'
+            }
+
+            stub_const('ENV', ENV.to_hash.update(env))
+          end
+
+          it 'notifies slack' do
+            expect(Gitlab::Popen).to receive(:popen).and_return(['', 0])
+
+            subject
+
+            expect(output.string).to include('Notifying Slack #f_rubocop.')
+          end
+
+          it 'prints what scripts/slack printed' do
+            popen_result = ['Slack did not accept the message: {"ok":false,"error":"not_in_channel"}', 0]
+            expect(Gitlab::Popen).to receive(:popen).and_return(popen_result)
+
+            subject
+
+            expect(output.string).to include('not_in_channel')
+          end
+        end
+
+        context 'with job variables but no Slack credential' do
+          before do
+            env = { 'CI_SLACK_BOT_TOKEN' => '', 'CI_JOB_NAME' => 'some job name', 'CI_JOB_URL' => 'some job url' }
+
+            stub_const('ENV', ENV.to_hash.update(env))
+          end
+
+          it 'skips slack notification and names the missing variables' do
+            expect(Gitlab::Popen).not_to receive(:popen)
+
+            subject
+
+            expect(output.string)
+              .to include('Missing ENV keys: CI_SLACK_BOT_TOKEN or CI_SLACK_WEBHOOK_URL')
+              .and include('Skipping Slack notification.')
           end
         end
 

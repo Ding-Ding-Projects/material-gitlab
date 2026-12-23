@@ -6,6 +6,9 @@ module Types
       # rubocop:disable Graphql/AuthorizeTypes -- Authorization handled in the CiLint mutation
       class JobType < BaseObject
         graphql_name 'CiConfigJobV2'
+        feature_category :pipeline_composition
+
+        authorize_granular_token parent_authorizes: :validate_ci_config
 
         field :after_script,
           [GraphQL::Types::String],

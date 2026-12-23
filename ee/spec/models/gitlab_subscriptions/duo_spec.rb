@@ -5,6 +5,8 @@ require 'spec_helper'
 RSpec.describe GitlabSubscriptions::Duo, feature_category: :"add-on_provisioning" do
   using RSpec::Parameterized::TableSyntax
 
+  let_it_be(:namespace) { create(:namespace) }
+
   describe '.todo_message' do
     it 'returns a message about AI-native features' do
       message = described_class.todo_message
@@ -18,7 +20,6 @@ RSpec.describe GitlabSubscriptions::Duo, feature_category: :"add-on_provisioning
 
     let(:add_on) { create(:gitlab_subscription_add_on, :duo_pro) }
     let(:expires_on) { 1.year.from_now.to_date }
-    let(:namespace) { create(:namespace) }
 
     let!(:add_on_purchase) do
       create(:gitlab_subscription_add_on_purchase, add_on: add_on, namespace: namespace, expires_on: expires_on)
@@ -60,78 +61,13 @@ RSpec.describe GitlabSubscriptions::Duo, feature_category: :"add-on_provisioning
     end
 
     context 'with non Duo add-on' do
-      let(:add_on) { create(:gitlab_subscription_add_on, :product_analytics) }
+      let(:add_on) { create(:gitlab_subscription_add_on, :secrets_manager) }
 
       it { is_expected.to be_nil }
     end
   end
 
-  describe '.no_add_on_purchase_for_namespace?' do
-    let_it_be(:namespace) { create(:namespace) }
-    let_it_be(:add_on) { create(:gitlab_subscription_add_on, :duo_pro) }
-
-    subject { described_class.no_add_on_purchase_for_namespace?(namespace) }
-
-    it { is_expected.to be(true) }
-
-    context 'with active add-on purchase' do
-      let_it_be(:add_on_purchase) do
-        create(:gitlab_subscription_add_on_purchase, add_on: add_on, namespace: namespace)
-      end
-
-      it { is_expected.to be(false) }
-
-      context 'with different namespace' do
-        subject { described_class.no_add_on_purchase_for_namespace?('foo') }
-
-        it { is_expected.to be(true) }
-      end
-    end
-
-    context 'with expired add-on purchase' do
-      let_it_be(:add_on_purchase) do
-        create(:gitlab_subscription_add_on_purchase, :expired, add_on: add_on, namespace: namespace)
-      end
-
-      it { is_expected.to be(false) }
-    end
-
-    context 'with active trial add-on purchase' do
-      let_it_be(:add_on_purchase) do
-        create(:gitlab_subscription_add_on_purchase, :active_trial, add_on: add_on, namespace: namespace)
-      end
-
-      it { is_expected.to be(false) }
-    end
-
-    context 'with expired trial add-on purchase' do
-      let_it_be(:add_on_purchase) do
-        create(:gitlab_subscription_add_on_purchase, :expired_trial, add_on: add_on, namespace: namespace)
-      end
-
-      it { is_expected.to be(false) }
-    end
-
-    context 'with other duo add-on' do
-      let_it_be(:add_on_purchase) do
-        create(:gitlab_subscription_add_on_purchase, :duo_enterprise, namespace: namespace)
-      end
-
-      it { is_expected.to be(false) }
-    end
-
-    context 'with non Duo add-on' do
-      let_it_be(:add_on_purchase) do
-        create(:gitlab_subscription_add_on_purchase, :product_analytics, namespace: namespace)
-      end
-
-      it { is_expected.to be(true) }
-    end
-  end
-
   describe '.any_add_on_purchase_for_namespace' do
-    let_it_be(:namespace) { create(:namespace) }
-
     context 'when there is an add-on purchase for the namespace' do
       let_it_be(:add_on_purchase) do
         create(:gitlab_subscription_add_on_purchase, :duo_enterprise, namespace: namespace)
@@ -176,32 +112,6 @@ RSpec.describe GitlabSubscriptions::Duo, feature_category: :"add-on_provisioning
       it 'returns nil' do
         expect(described_class.any_add_on_purchase_for_namespace(namespace)).to be_nil
       end
-    end
-  end
-
-  describe '.any_active_add_on_purchase_for_namespace?' do
-    let_it_be(:namespace) { create(:namespace) }
-
-    subject { described_class.any_active_add_on_purchase_for_namespace?(namespace) }
-
-    context 'when there is an add-on purchase for the namespace' do
-      let_it_be(:add_on_purchase) do
-        create(:gitlab_subscription_add_on_purchase, :duo_enterprise, namespace: namespace)
-      end
-
-      it { is_expected.to be(true) }
-    end
-
-    context 'when there is a pro add-on purchase for the namespace' do
-      let_it_be(:add_on_purchase) do
-        create(:gitlab_subscription_add_on_purchase, :duo_pro, namespace: namespace)
-      end
-
-      it { is_expected.to be(true) }
-    end
-
-    context 'when there is no add-on purchase for the namespace' do
-      it { is_expected.to be(false) }
     end
   end
 
@@ -265,7 +175,7 @@ RSpec.describe GitlabSubscriptions::Duo, feature_category: :"add-on_provisioning
     subject { described_class.active_self_managed_gitlab_credits? }
 
     context 'with active self-managed gitlab_credits add-on' do
-      let!(:add_on_purchase) do
+      let_it_be(:add_on_purchase) do
         create(
           :gitlab_subscription_add_on_purchase,
           :gitlab_credits,
@@ -317,7 +227,7 @@ RSpec.describe GitlabSubscriptions::Duo, feature_category: :"add-on_provisioning
   end
 
   describe '.duo_settings_available?' do
-    let(:namespace) { create(:group) }
+    let_it_be(:namespace) { create(:group) }
 
     subject { described_class.duo_settings_available?(namespace) }
 

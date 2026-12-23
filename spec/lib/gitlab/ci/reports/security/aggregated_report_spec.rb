@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Reports::Security::AggregatedReport do
+RSpec.describe Gitlab::Ci::Reports::Security::AggregatedReport, feature_category: :vulnerability_management do
   subject { described_class.new(reports, findings) }
 
   let(:reports) { build_list(:ci_reports_security_report, 1) }

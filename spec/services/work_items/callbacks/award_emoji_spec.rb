@@ -11,13 +11,13 @@ RSpec.describe WorkItems::Callbacks::AwardEmoji, feature_category: :team_plannin
   let(:current_user) { reporter }
 
   describe '#before_update' do
-    subject do
+    subject(:before_update) do
       described_class.new(issuable: work_item, current_user: current_user, params: params)
         .before_update
     end
 
     shared_examples 'raises a callback error' do
-      it { expect { subject }.to raise_error(::Issuable::Callbacks::Base::Error, message) }
+      it { expect { before_update }.to raise_error(::Issuable::Callbacks::Base::Error, message) }
     end
 
     context 'when awarding an emoji' do
@@ -27,13 +27,13 @@ RSpec.describe WorkItems::Callbacks::AwardEmoji, feature_category: :team_plannin
         let(:current_user) { unauthorized_user }
 
         it 'does not award the emoji' do
-          expect { subject }.not_to change { AwardEmoji.count }
+          expect { before_update }.not_to change { AwardEmoji.count }
         end
       end
 
       context 'when user has access' do
         it 'awards the emoji to the work item' do
-          expect { subject }.to change { AwardEmoji.count }.by(1)
+          expect { before_update }.to change { AwardEmoji.count }.by(1)
 
           emoji = AwardEmoji.last
 
@@ -67,7 +67,7 @@ RSpec.describe WorkItems::Callbacks::AwardEmoji, feature_category: :team_plannin
         let(:current_user) { unauthorized_user }
 
         it 'does not remove the emoji' do
-          expect { subject }.not_to change { AwardEmoji.count }
+          expect { before_update }.not_to change { AwardEmoji.count }
         end
       end
 
@@ -75,7 +75,7 @@ RSpec.describe WorkItems::Callbacks::AwardEmoji, feature_category: :team_plannin
         it 'removes existing emoji' do
           create(:award_emoji, :upvote, awardable: work_item, user: current_user)
 
-          expect { subject }.to change { AwardEmoji.count }.by(-1)
+          expect { before_update }.to change { AwardEmoji.count }.by(-1)
         end
 
         context 'when work item does not have the emoji' do

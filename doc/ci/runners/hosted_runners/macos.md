@@ -1,7 +1,7 @@
 ---
 stage: Production Engineering
 group: Runners Platform
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Learn how to use hosted runners on macOS for GitLab.com to run CI/CD jobs, build macOS and iOS applications, and configure pre-installed build tools for your apps.
 title: Hosted runners on macOS
 ---
@@ -42,10 +42,50 @@ in your `.gitlab-ci.yml` file. Each image runs a specific version of macOS and X
 
 | VM image                   | Status       |              |
 |----------------------------|--------------|--------------|
-| `macos-15-xcode-16`        | `GA`         | [Preinstalled Software](https://gitlab-org.gitlab.io/ci-cd/shared-runners/images/macos-image-inventory/macos-15-xcode-16/) |
+| `macos-15-xcode-16`        | `deprecated` | [Preinstalled Software](https://gitlab-org.gitlab.io/ci-cd/shared-runners/images/macos-image-inventory/macos-15-xcode-16/) |
 | `macos-26-xcode-26`        | `GA`         | [Preinstalled Software](https://gitlab-org.gitlab.io/ci-cd/shared-runners/images/macos-image-inventory/macos-26-xcode-26/) |
+| `macos-27-xcode-27`        | `GA`         | [Preinstalled Software](https://gitlab-org.gitlab.io/ci-cd/shared-runners/images/macos-image-inventory/macos-27-xcode-27/) |
 
-If no image is specified, the macOS runner uses `macos-26-xcode-26`.
+If no image is specified, the macOS runner uses `macos-27-xcode-27`.
+
+## Select an Xcode version
+
+Each image has a default Xcode version, which the image name refers to.
+Some images include more than one Xcode version.
+To find the Xcode versions an image includes,
+see the {{< external-ui text="Xcode Versions (xcodes)" >}} section of the
+image's preinstalled software page.
+The section lists the `DEVELOPER_DIR` path of each version and marks the default.
+
+To use a version other than the default,
+set the `DEVELOPER_DIR` variable to the path of that version.
+Xcode tools such as `xcodebuild`, `xcrun`, and `swift`
+use the version that `DEVELOPER_DIR` points to.
+
+For example, to build with Xcode 27.2 on the `macos-27-xcode-27` image:
+
+```yaml
+build:
+  tags:
+    - saas-macos-medium-m1
+  image: macos-27-xcode-27
+  variables:
+    DEVELOPER_DIR: /Applications/Xcode-27.2.0.app/Contents/Developer
+  script:
+    - xcodebuild -version
+```
+
+Alternatively, to change the default Xcode version for the rest of the job,
+run `xcode-select` in the job script:
+
+```shell
+sudo xcode-select --switch /Applications/Xcode-27.2.0.app/Contents/Developer
+```
+
+To always use the newest installed version of an Xcode major release,
+use the `/Applications/Xcode-<major>.app/Contents/Developer` path.
+For example, `/Applications/Xcode-27.app/Contents/Developer`.
+This path might point to a version other than the default.
 
 ## Image update policy for macOS
 
@@ -66,7 +106,7 @@ The following sample `.gitlab-ci.yml` file shows how to start using the hosted r
 .macos_saas_runners:
   tags:
     - saas-macos-medium-m1
-  image: macos-26-xcode-26
+  image: macos-27-xcode-27
   before_script:
     - echo "started by ${GITLAB_USER_NAME} / @${GITLAB_USER_LOGIN}"
 
@@ -87,7 +127,7 @@ test:
 
 ## Code signing iOS Projects with fastlane
 
-Before you can integrate GitLab with Apple services, install to a device, or deploy to the Apple App Store, you must [code sign](https://developer.apple.com/documentation/security/code_signing_services) your application.
+Before you can integrate GitLab with Apple services, install to a device, or deploy to the Apple App Store, you must [code sign](https://developer.apple.com/documentation/security/code-signing-services) your application.
 
 Included in each runner on macOS VM image is [fastlane](https://fastlane.tools/),
 an open-source solution aimed at simplifying mobile app deployment.
@@ -118,7 +158,7 @@ variables:
 
 If you use CocoaPods in a project, you should consider the following optimizations to improve CI performance.
 
-**CocoaPods CDN**
+### Enable CDN access
 
 You can use content delivery network (CDN) access to download packages from the CDN instead of having to clone an entire
 project repository. CDN access is available in CocoaPods 1.8 or later and is supported by all GitLab hosted runners on macOS.
@@ -129,7 +169,7 @@ To enable CDN access, ensure your Podfile starts with:
 source 'https://cdn.cocoapods.org/'
 ```
 
-**Use GitLab caching**
+### Use GitLab caching
 
 Use caching in CocoaPods packages in GitLab to only run `pod install`
 when pods change, which can improve build performance.
@@ -154,7 +194,7 @@ To [configure caching](../../caching/_index.md) for your project:
    bundle exec pod check || bundle exec pod install
    ```
 
-**Include pods in source control**
+### Include pods in source control
 
 You can also [include the pods directory in source control](https://guides.cocoapods.org/using/using-cocoapods.html#should-i-check-the-pods-directory-into-source-control). This eliminates the need to install pods as part of the CI job,
 but it does increase the overall size of your project's repository.

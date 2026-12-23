@@ -1,5 +1,6 @@
 import MockAdapter from 'axios-mock-adapter';
 import { GlAlert, GlCollapsibleListbox, GlForm } from '@gitlab/ui';
+import { HTTP_STATUS_BAD_REQUEST, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import { useMockLocationHelper } from 'helpers/mock_window_location_helper';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
@@ -11,7 +12,6 @@ import GroupsAccessDropdown from 'ee/groups/settings/components/access_dropdown.
 import { ACCESS_LEVELS } from 'ee/protected_environments/constants';
 import AddApprovers from 'ee/protected_environments/add_approvers.vue';
 import CreateProtectedEnvironment from 'ee/protected_environments/create_protected_environment.vue';
-import { HTTP_STATUS_BAD_REQUEST, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
 
 const SEARCH_URL = '/search';
@@ -123,11 +123,15 @@ describe('ee/protected_environments/create_protected_environment.vue', () => {
       });
     });
 
-    it('emits cancel event when the cancel button is clicked', () => {
-      createComponent();
-      findCancelButton().trigger('click');
+    describe('when the cancel button is clicked', () => {
+      beforeEach(() => {
+        createComponent();
+        findCancelButton().trigger('click');
+      });
 
-      expect(wrapper.emitted('cancel')).toHaveLength(1);
+      it('emits the cancel event', () => {
+        expect(wrapper.emitted('cancel')).toHaveLength(1);
+      });
     });
 
     it('searches the environment name', async () => {
@@ -159,20 +163,25 @@ describe('ee/protected_environments/create_protected_environment.vue', () => {
       });
     });
 
-    it('should make a request when submit is clicked', async () => {
-      createComponent();
-
-      jest.spyOn(Api, 'createProtectedEnvironment');
+    describe('when submit is clicked', () => {
       const deployAccessLevels = [{ user_id: 1 }];
       const name = 'production';
       const requiredApprovalCount = '3';
 
-      await submitForm(deployAccessLevels, name, requiredApprovalCount);
+      beforeEach(async () => {
+        createComponent();
 
-      expect(Api.createProtectedEnvironment).toHaveBeenCalledWith(PROJECT_ID, 'projects', {
-        deploy_access_levels: deployAccessLevels,
-        approval_rules: [{ user_id: 1, required_approvals: requiredApprovalCount }],
-        name,
+        jest.spyOn(Api, 'createProtectedEnvironment');
+
+        await submitForm(deployAccessLevels, name, requiredApprovalCount);
+      });
+
+      it('calls createProtectedEnvironment with the form values', () => {
+        expect(Api.createProtectedEnvironment).toHaveBeenCalledWith(PROJECT_ID, 'projects', {
+          deploy_access_levels: deployAccessLevels,
+          approval_rules: [{ user_id: 1, required_approvals: requiredApprovalCount }],
+          name,
+        });
       });
     });
 
@@ -232,18 +241,23 @@ describe('ee/protected_environments/create_protected_environment.vue', () => {
       });
     });
 
-    it('should make a request when submit is clicked', async () => {
-      jest.spyOn(Api, 'createProtectedEnvironment');
+    describe('when submit is clicked', () => {
       const deployAccessLevels = [{ group_id: 1 }];
       const name = 'production';
       const requiredApprovalCount = '3';
 
-      await submitGroupsForm(deployAccessLevels, name, requiredApprovalCount);
+      beforeEach(async () => {
+        jest.spyOn(Api, 'createProtectedEnvironment');
 
-      expect(Api.createProtectedEnvironment).toHaveBeenCalledWith(PROJECT_ID, 'groups', {
-        deploy_access_levels: deployAccessLevels,
-        approval_rules: [{ group_id: 1, required_approvals: requiredApprovalCount }],
-        name,
+        await submitGroupsForm(deployAccessLevels, name, requiredApprovalCount);
+      });
+
+      it('calls createProtectedEnvironment with the form values', () => {
+        expect(Api.createProtectedEnvironment).toHaveBeenCalledWith(PROJECT_ID, 'groups', {
+          deploy_access_levels: deployAccessLevels,
+          approval_rules: [{ group_id: 1, required_approvals: requiredApprovalCount }],
+          name,
+        });
       });
     });
   });

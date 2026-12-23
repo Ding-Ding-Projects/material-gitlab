@@ -10,10 +10,5 @@ resources :merge_requests, only: [], constraints: { id: /\d+/ } do
 
     # We intentionally need get here since this is invoked via a callback from the SAML Identity Provider(OmniAuth)
     get :saml_approval, action: :create, controller: 'merge_requests/saml_approvals'
-
-    scope action: :show do
-      get :reports, to: 'merge_requests#reports', defaults: { tab: 'reports' }
-      get '/reports(/*vueroute)', to: 'merge_requests#reports', defaults: { tab: 'reports' }
-    end
   end
 end

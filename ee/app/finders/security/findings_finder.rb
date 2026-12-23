@@ -8,14 +8,20 @@
 # Arguments:
 #   pipeline - object to filter findings
 #   params:
-#     severity:     Array<String>
-#     report_type:  Array<String>
-#     scan_mode:    String
-#     scope:        String
+#     severity:             Array<String>
+#     report_type:          Array<String>
+#     scan_mode:            String
+#     scope:                String
+#     related_pipeline_ids: Array<Integer> - additional pipelines (for example, sibling
+#                           pipelines for the same sha) whose findings should be included
+#     lean:                 Boolean - select only LEAN_COLUMNS and skip eager loading.
+#                           Used for report comparison, where only identity and
+#                           severity are needed and `finding_data` would dominate memory.
 
 module Security
   class FindingsFinder
     DEFAULT_PER_PAGE = 20
+    LEAN_COLUMNS = %w[id scan_id scanner_id severity uuid context_unaware_uuid partition_number].freeze
 
     def initialize(pipeline, params: {})
       @pipeline = pipeline
@@ -49,6 +55,7 @@ module Security
 
       lateral_relation = Security::Finding
         .where('"security_findings"."scan_id" = "security_scans"."id"') # rubocop:disable CodeReuse/ActiveRecord
+        .then { |relation| select_lean_columns(relation) }
         .then { |relation| by_severity_filter(relation) }
         .by_partition_number(partition_numbers)
         .deduplicated
@@ -68,15 +75,7 @@ module Security
 
       Security::Finding
         .from(from_sql) # rubocop:disable CodeReuse/ActiveRecord
-        .with_pipeline_entities
-        .with_scan
-        .with_scanner
-        .with_state_transitions
-        .with_issue_links
-        .with_external_issue_links
-        .with_merge_request_links
-        .with_feedbacks
-        .with_vulnerability
+        .then { |relation| preload_associations(relation) }
         .merge(::Security::Scan.by_pipeline_ids(pipeline_ids))
         .merge(::Security::Scan.latest_successful)
         .then { |relation| by_report_types(relation) }
@@ -91,7 +90,7 @@ module Security
 
     # rubocop:disable Database/AvoidUsingPluckWithoutLimit, CodeReuse/ActiveRecord -- Limited by pipeline hierarchy size
     def pipeline_ids
-      @pipeline_ids ||= pipeline.self_and_project_descendants.pluck(:id)
+      @pipeline_ids ||= pipeline.self_and_project_descendants.pluck(:id) | Array(params[:related_pipeline_ids])
     end
 
     def partition_numbers
@@ -99,6 +98,22 @@ module Security
       numbers.presence || [Security::Finding.active_partition_number]
     end
     # rubocop:enable Database/AvoidUsingPluckWithoutLimit, CodeReuse/ActiveRecord
+
+    def lean?
+      params[:lean].present?
+    end
+
+    def select_lean_columns(relation)
+      return relation unless lean?
+
+      relation.select(LEAN_COLUMNS.map { |column| "\"security_findings\".\"#{column}\"" })
+    end
+
+    def preload_associations(relation)
+      return relation if lean?
+
+      relation.preload_report_associations
+    end
 
     def include_dismissed?
       params[:scope] == 'all' || params[:state]
@@ -141,6 +156,7 @@ module Security
             "vulnerability_partial_scans"
           WHERE
             "vulnerability_partial_scans"."scan_id" = "security_scans"."id"
+            AND "vulnerability_partial_scans"."mode" = #{::Vulnerabilities::PartialScan.modes[:differential]}
         )
       SQL
 

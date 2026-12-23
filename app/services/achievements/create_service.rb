@@ -14,6 +14,10 @@ module Achievements
 
     private
 
+    def allowed?
+      Ability.allowed?(current_user, :create_achievement, @namespace)
+    end
+
     def error_no_permissions
       error('You have insufficient permissions to create achievements for this namespace')
     end

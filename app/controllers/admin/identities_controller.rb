@@ -14,7 +14,7 @@ class Admin::IdentitiesController < Admin::ApplicationController
     @identity = Identity.new(identity_params)
     @identity.user_id = user.id
 
-    if @identity.save
+    if save_identity
       redirect_to admin_user_identities_path(@user), notice: _('User identity was successfully created.')
     else
       render :new
@@ -35,7 +35,9 @@ class Admin::IdentitiesController < Admin::ApplicationController
   def edit; end
 
   def update
-    if @identity.update(identity_params)
+    @identity.assign_attributes(identity_params)
+
+    if save_identity
       ::Users::RepairLdapBlockedService.new(@user).execute
 
       redirect_to admin_user_identities_path(@user), notice: _('User identity was successfully updated.')
@@ -57,7 +59,7 @@ class Admin::IdentitiesController < Admin::ApplicationController
 
   protected
 
-  # rubocop: disable CodeReuse/ActiveRecord
+  # rubocop: disable CodeReuse/ActiveRecord -- Single exact-match lookup of the user named in the admin route, with no query logic worth moving into a finder
   def user
     @user ||= User.find_by!(username: params.permit(:user_id)[:user_id])
   end
@@ -69,5 +71,12 @@ class Admin::IdentitiesController < Admin::ApplicationController
 
   def identity_params
     params.require(:identity).permit(:provider, :extern_uid, :saml_provider_id)
+  end
+
+  # @note When another cell holds the identity, the failed save leaves the "already taken" error on it.
+  def save_identity
+    @identity.save
+  rescue Cells::TransactionRecord::AlreadyClaimedError
+    false
   end
 end

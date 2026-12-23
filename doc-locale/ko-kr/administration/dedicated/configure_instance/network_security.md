@@ -1,7 +1,7 @@
 ---
 stage: GitLab Dedicated
 group: Switchboard
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "GitLab Dedicated를 위해 사용자 정의 도메인, 인증 기관, 개인 네트워크 연결, IP 허용 목록 및 NAT 게이트웨이 IP를 구성합니다."
 title: GitLab Dedicated 네트워크 액세스 및 보안
 ---

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 module MergeRequests
+  # rubocop:disable Sidekiq/EnforceDatabaseHealthSignalDeferral -- writes nothing to the database, only Gitaly refs and a Redis lease
   class KeepAroundRefsWorker
     include ApplicationWorker
 
@@ -14,8 +15,7 @@ module MergeRequests
     sidekiq_options retry: 20
 
     feature_category :code_review_workflow
-    urgency :high
-    defer_on_database_health_signal :gitlab_main, [:none], 1.minute
+    urgency :low
     idempotent!
 
     # A single merge saves the merge request several times with `merge_commit_sha`
@@ -44,10 +44,7 @@ module MergeRequests
         source: source
       ).execute
 
-      # Only a project with `retry_failed_keep_around_ref_writes` enabled produces a
-      # `ServiceResponse`; a fully disabled job keeps the service's old return value,
-      # whatever it is. The type check goes away with the flag.
-      return unless response.is_a?(ServiceResponse) && response.error?
+      return unless response.error?
 
       unwritten_shas = response.payload[:unwritten_shas]
 
@@ -65,4 +62,5 @@ module MergeRequests
       raise KeepAroundRefsError, response.message
     end
   end
+  # rubocop:enable Sidekiq/EnforceDatabaseHealthSignalDeferral
 end

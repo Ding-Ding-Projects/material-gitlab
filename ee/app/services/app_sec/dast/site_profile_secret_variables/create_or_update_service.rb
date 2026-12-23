@@ -13,7 +13,9 @@ module AppSec
 
           secret_variable = find_or_create_secret_variable
 
-          return error_response(secret_variable.errors.full_messages) unless secret_variable.valid? && secret_variable.persisted?
+          unless secret_variable.valid? && secret_variable.persisted?
+            return error_response(secret_variable.errors.full_messages)
+          end
 
           success_response(secret_variable)
         end

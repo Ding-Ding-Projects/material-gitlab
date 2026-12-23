@@ -50,7 +50,7 @@ RSpec.describe Resolvers::BoardGroupings::EpicsResolver, feature_category: :plan
     end
 
     context 'when user can access the group' do
-      before do
+      before_all do
         parent_group.add_developer(current_user)
       end
 
@@ -67,6 +67,21 @@ RSpec.describe Resolvers::BoardGroupings::EpicsResolver, feature_category: :plan
 
         # WithIssueFinders takes care of ordering and orders based on descending epics.id.
         # The other query does not take care of ordering as it's done with our GraphQL Pagination.
+        expect(result).to match_array([epic1, epic2, epic3])
+      end
+
+      it 'does not join work item positions' do
+        result = resolve_board_epics(group_board)
+
+        expect(result.to_sql).not_to include('work_item_positions')
+      end
+
+      it 'finds epics for issues whose position has a stale positioning root' do
+        WorkItems::Position.where(work_item_id: issue3.id)
+          .update_all(relative_positioning_namespace_id: non_existing_record_id)
+
+        result = resolve_board_epics(group_board)
+
         expect(result).to match_array([epic1, epic2, epic3])
       end
 
@@ -117,7 +132,7 @@ RSpec.describe Resolvers::BoardGroupings::EpicsResolver, feature_category: :plan
     end
 
     context 'when sorting' do
-      before do
+      before_all do
         parent_group.add_developer(current_user)
       end
 
@@ -141,7 +156,7 @@ RSpec.describe Resolvers::BoardGroupings::EpicsResolver, feature_category: :plan
     end
 
     context 'when user is a group guest' do
-      before do
+      before_all do
         parent_group.add_guest(current_user)
       end
 

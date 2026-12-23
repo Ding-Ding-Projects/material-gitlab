@@ -1,13 +1,23 @@
 <script>
+import { HTTP_STATUS_UNPROCESSABLE_ENTITY } from '@gitlab/frontend-utils';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 
-import { __, s__, sprintf } from '~/locale';
+import { __, s__ } from '~/locale';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_UNPROCESSABLE_ENTITY } from '~/lib/utils/http_status';
+import { joinPaths } from '~/lib/utils/url_utility';
+import {
+  STATUS_CHECKS_ROUTE,
+  CLICK_VIEW_REPORT_ON_MERGE_REQUEST_WIDGET,
+  TRACKING_LABEL_BY_ROUTE,
+} from '~/merge_requests/reports/constants';
+import { InternalEvents } from '~/tracking';
 import { EXTENSION_ICONS } from '~/vue_merge_request_widget/constants';
 import * as StatusCheckRetryApi from 'ee/api/status_check_api';
 import Poll from '~/lib/utils/poll';
-import { responseHasPendingChecks } from 'ee/vue_merge_request_widget/widgets/status_checks/utils';
+import {
+  responseHasPendingChecks,
+  statusChecksSummary,
+} from 'ee/vue_merge_request_widget/widgets/status_checks/utils';
 import MrWidget from '~/vue_merge_request_widget/components/widget/widget.vue';
 import { helpPagePath } from '~/helpers/help_page_helper';
 
@@ -18,14 +28,16 @@ export default {
   components: {
     MrWidget,
   },
-  i18n: {
-    loading: s__('StatusCheck|Status checks are being fetched'),
-    error: s__('StatusCheck|Failed to load status checks'),
-  },
+  mixins: [InternalEvents.mixin()],
   props: {
     mr: {
       type: Object,
       required: true,
+    },
+    level: {
+      type: Number,
+      required: false,
+      default: 1,
     },
   },
   emits: ['loaded'],
@@ -39,33 +51,7 @@ export default {
   },
   computed: {
     summary() {
-      const { approved = [], pending = [], failed = [] } = this.collapsedData;
-
-      if (approved.length > 0 && failed.length === 0 && pending.length === 0) {
-        return { title: s__('StatusCheck|Status checks all passed') };
-      }
-
-      const reports = [];
-
-      if (failed.length > 0) {
-        reports.push(
-          `%{danger_start}${sprintf(s__('StatusCheck|%{failed} failed'), {
-            failed: failed.length,
-          })}%{danger_end}`,
-        );
-      }
-      if (pending.length > 0) {
-        reports.push(
-          `%{same_start}${sprintf(s__('StatusCheck|%{pending} pending'), {
-            pending: pending.length,
-          })}%{same_end}`,
-        );
-      }
-
-      return {
-        title: s__('StatusCheck|Status checks'),
-        subtitle: reports.join(__(', ')),
-      };
+      return statusChecksSummary(this.collapsedData);
     },
     apiStatusChecksPath() {
       return this.mr.apiStatusChecksPath;
@@ -83,8 +69,27 @@ export default {
 
       return EXTENSION_ICONS.success;
     },
+    reportPath() {
+      return this.mr.reportsTabPath ? joinPaths(this.mr.reportsTabPath, STATUS_CHECKS_ROUTE) : '';
+    },
     tertiaryButtons() {
       const actionButtons = [];
+
+      if (this.reportPath) {
+        actionButtons.push({
+          text: s__('MrReports|View report'),
+          href: this.reportPath,
+          onClick: (action, event) => {
+            // The reports tab is a route in the same app, so navigate without a page reload.
+            event?.preventDefault();
+            this.trackEvent(CLICK_VIEW_REPORT_ON_MERGE_REQUEST_WIDGET, {
+              label: TRACKING_LABEL_BY_ROUTE[STATUS_CHECKS_ROUTE],
+            });
+            window.history.pushState(null, null, action.href);
+            window.dispatchEvent(new PopStateEvent('popstate'));
+          },
+        });
+      }
 
       if (this.hasError) {
         const isLoading = Boolean(this.loadingState);
@@ -107,7 +112,7 @@ export default {
   mounted() {
     this.startPolling();
   },
-  beforeDestroy() {
+  beforeUnmount() {
     this.stopPolling();
   },
   methods: {
@@ -164,7 +169,7 @@ export default {
             },
             (statusCheck) => this.retryStatusCheck(statusCheck),
           );
-          this.$emit('loaded', this.collapsedData.failed.length);
+          this.$emit('loaded', this.collapsedData.failed.length, this.statusIcon);
         },
         errorCallback: (e) => {
           this.loadingState = undefined;
@@ -180,6 +185,7 @@ export default {
     },
     setCollapsedError(err) {
       this.hasError = true;
+      this.$emit('loaded', 0, EXTENSION_ICONS.failed);
       Sentry.captureException(err);
     },
   },
@@ -199,10 +205,11 @@ export default {
 
 <template>
   <mr-widget
-    :error-text="$options.i18n.error"
+    :level="level"
+    :error-text="s__('StatusCheck|Failed to load status checks')"
     :has-error="hasError"
     :status-icon-name="statusIcon"
-    :loading-text="$options.i18n.loading"
+    :loading-text="s__('StatusCheck|Status checks are being fetched')"
     :loading-state="loadingState"
     :action-buttons="tertiaryButtons"
     :help-popover="$options.helpPopover"

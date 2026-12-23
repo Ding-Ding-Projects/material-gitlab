@@ -27,7 +27,7 @@ describe('WorkItemBulkEditAssignee component', () => {
     .mockResolvedValue(projectMembersAutocompleteResponseWithCurrentUser);
   const currentUserQueryHandler = jest.fn().mockResolvedValue(currentUserResponse);
 
-  const createComponent = ({ props = {}, searchQueryHandler = usersSearchQueryHandler } = {}) => {
+  const createComponent = ({ searchQueryHandler = usersSearchQueryHandler } = {}) => {
     wrapper = mount(WorkItemBulkEditAssignee, {
       apolloProvider: createMockApollo([
         [usersSearchQuery, searchQueryHandler],
@@ -35,7 +35,6 @@ describe('WorkItemBulkEditAssignee component', () => {
       ]),
       propsData: {
         fullPath: 'group/project',
-        ...props,
       },
       stubs: {
         GlCollapsibleListbox,
@@ -68,7 +67,7 @@ describe('WorkItemBulkEditAssignee component', () => {
     });
   });
 
-  it('resets the selected assignee when the Reset button is clicked', async () => {
+  it('resets the selected assignee on Reset button click', async () => {
     createComponent();
 
     await openListboxAndSelect('gid://gitlab/User/5');
@@ -88,25 +87,31 @@ describe('WorkItemBulkEditAssignee component', () => {
       expect(usersSearchQueryHandler).not.toHaveBeenCalled();
     });
 
-    it('is called when dropdown is shown', async () => {
-      createComponent();
+    describe('when dropdown is shown', () => {
+      beforeEach(async () => {
+        createComponent();
+        findListbox().vm.$emit('shown');
+        await nextTick();
+      });
 
-      findListbox().vm.$emit('shown');
-      await nextTick();
-
-      expect(usersSearchQueryHandler).toHaveBeenCalled();
+      it('is called', () => {
+        expect(usersSearchQueryHandler).toHaveBeenCalled();
+      });
     });
 
-    it('emits an error when there is an error in the call', async () => {
-      createComponent({ searchQueryHandler: jest.fn().mockRejectedValue(new Error('error!')) });
+    describe('when there is an error in the call', () => {
+      beforeEach(async () => {
+        createComponent({ searchQueryHandler: jest.fn().mockRejectedValue(new Error('error!')) });
+        findListbox().vm.$emit('shown');
+        await waitForPromises();
+      });
 
-      findListbox().vm.$emit('shown');
-      await waitForPromises();
-
-      expect(createAlert).toHaveBeenCalledWith({
-        captureError: true,
-        error: new Error('error!'),
-        message: 'Failed to load assignees. Please try again.',
+      it('emits an error', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          captureError: true,
+          error: new Error('error!'),
+          message: 'Failed to load assignees. Please try again.',
+        });
       });
     });
   });
@@ -136,7 +141,7 @@ describe('WorkItemBulkEditAssignee component', () => {
         ]);
       });
 
-      it('renders all users with current user Administrator at the top even when current user is not in response', async () => {
+      it('renders all users with current user Administrator at the top, although current user is not in response', async () => {
         createComponent({
           searchQueryHandler: jest.fn().mockResolvedValue({
             data: {

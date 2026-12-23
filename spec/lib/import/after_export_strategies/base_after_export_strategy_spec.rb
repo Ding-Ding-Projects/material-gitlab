@@ -9,10 +9,10 @@ RSpec.describe Import::AfterExportStrategies::BaseAfterExportStrategy, feature_c
     end
   end
 
-  let!(:service) { described_class.new }
-  let!(:project) { create(:project, :with_export, creator: user) }
+  let(:service) { described_class.new }
+  let(:project) { create(:project, :with_export, creator: user) }
   let(:shared) { project.import_export_shared }
-  let!(:user) { create(:user) }
+  let_it_be(:user) { create(:user) }
 
   describe '#execute' do
     before do
@@ -99,6 +99,78 @@ RSpec.describe Import::AfterExportStrategies::BaseAfterExportStrategy, feature_c
     end
   end
 
+  describe 'failure hook' do
+    let(:strategy_class) do
+      Class.new(described_class) do
+        attr_reader :handled_errors
+
+        protected
+
+        def strategy_execute
+          raise 'boom'
+        end
+
+        def handle_failure(error)
+          (@handled_errors ||= []) << error
+        end
+      end
+    end
+
+    let(:service) { strategy_class.new }
+
+    before do
+      allow(service).to receive(:sleep)
+    end
+
+    it 'calls the hook with the error when the strategy fails', :aggregate_failures do
+      expect(service.execute(user, project)).to be(false)
+
+      expect(service.handled_errors.map(&:message)).to eq(['boom'])
+    end
+
+    it 'calls the hook and re-raises when the export is not ready' do
+      allow(project).to receive(:export_file_exists?).and_return(false)
+
+      expect { service.execute(user, project) }.to raise_error(described_class::ExportNotReadyError)
+
+      expect(service.handled_errors).to contain_exactly(an_instance_of(described_class::ExportNotReadyError))
+    end
+
+    it 'does not call the hook when the strategy succeeds', :aggregate_failures do
+      allow(service).to receive(:strategy_execute)
+
+      expect(service.execute(user, project)).to be(true)
+      expect(service.handled_errors).to be_nil
+    end
+
+    context 'when the hook raises' do
+      before do
+        allow(service).to receive(:handle_failure).and_raise(StandardError, 'hook failed')
+      end
+
+      it 'still returns false for a strategy failure', :aggregate_failures do
+        expect(service.send(:logger)).to receive(:error).with(hash_including(message: 'After export strategy failed'))
+        expect(service.send(:logger)).to receive(:error)
+          .with(hash_including(message: 'After export strategy failure handler failed'))
+
+        expect(service.execute(user, project)).to be(false)
+        expect(shared.errors).to contain_exactly('boom')
+      end
+
+      it 'still raises ExportNotReadyError' do
+        allow(project).to receive(:export_file_exists?).and_return(false)
+
+        expect { service.execute(user, project) }.to raise_error(described_class::ExportNotReadyError)
+      end
+    end
+
+    it 'does nothing by default' do
+      base = described_class.new
+
+      expect(base.send(:handle_failure, StandardError.new('boom'))).to be_nil
+    end
+  end
+
   describe '#log_validation_errors' do
     it 'add the message to the shared context' do
       errors = %w[test_message test_message2]
@@ -114,12 +186,41 @@ RSpec.describe Import::AfterExportStrategies::BaseAfterExportStrategy, feature_c
     end
   end
 
+  describe '#as_json' do
+    it 'returns native JSON types, so Sidekiq can carry it as a job argument' do
+      strategy = described_class.new({ param1: 1 })
+
+      expect([strategy.as_json]).to param_containing_valid_native_json_types
+      expect(strategy.as_json).to eq({ 'param1' => 1, 'klass' => described_class.to_s })
+    end
+
+    it 'does not mutate the attributes it was built with' do
+      params = { param1: 1 }
+
+      described_class.new(params).as_json
+
+      expect(params).to eq({ param1: 1 })
+    end
+  end
+
   describe '#to_json' do
     it 'adds the current strategy class to the serialized attributes' do
       params = { param1: 1 }
       result = params.merge(klass: described_class.to_s).to_json
 
       expect(described_class.new(params).to_json).to eq result
+    end
+
+    it 'serializes the same payload as #as_json' do
+      strategy = described_class.new({ param1: 1 })
+
+      expect(strategy.to_json).to eq(strategy.as_json.to_json)
+    end
+  end
+
+  describe '#export_upload_target' do
+    it 'returns no upload by default' do
+      expect(service.export_upload_target(user)).to be_nil
     end
   end
 

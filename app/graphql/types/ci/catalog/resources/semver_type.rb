@@ -7,7 +7,10 @@ module Types
         # rubocop: disable Graphql/AuthorizeTypes -- Parent type handles authorization
         class SemverType < BaseObject
           graphql_name 'CiCatalogResourceSemver'
+          feature_category :pipeline_composition
           description 'Semantic version information for a catalog resource version'
+
+          authorize_granular_token parent_authorizes: :read_catalog_resource
 
           field :major, GraphQL::Types::Int, null: true,
             description: 'Major version number.'

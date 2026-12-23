@@ -71,7 +71,7 @@ describe('RoadmapDaterange', () => {
       createComponent();
     });
 
-    it('changes the date range when the dropdown closes', async () => {
+    it('changes the date range after the dropdown closes', async () => {
       expect(findDropdown().props('selected')).toBe(DATE_RANGES.CURRENT_QUARTER);
 
       findDropdown().vm.$emit('select', DATE_RANGES.CURRENT_YEAR);
@@ -85,21 +85,25 @@ describe('RoadmapDaterange', () => {
       expect(findDropdown().props('selected')).toBe(DATE_RANGES.CURRENT_YEAR);
     });
 
-    it('emits `set-date-range` when the dropdown closes', async () => {
-      findDropdown().vm.$emit('select', DATE_RANGES.CURRENT_YEAR);
+    describe('when the dropdown closes', () => {
+      beforeEach(async () => {
+        findDropdown().vm.$emit('select', DATE_RANGES.CURRENT_YEAR);
 
-      await nextTick();
+        await nextTick();
 
-      findDropdown().vm.$emit('hidden');
+        findDropdown().vm.$emit('hidden');
+      });
 
-      expect(wrapper.emitted('set-date-range')).toEqual([
-        [
-          expect.objectContaining({
-            timeframeRangeType: DATE_RANGES.CURRENT_YEAR,
-            presetType: PRESET_TYPES.MONTHS,
-          }),
-        ],
-      ]);
+      it('emits `set-date-range`', () => {
+        expect(wrapper.emitted('set-date-range')).toEqual([
+          [
+            expect.objectContaining({
+              timeframeRangeType: DATE_RANGES.CURRENT_YEAR,
+              presetType: PRESET_TYPES.MONTHS,
+            }),
+          ],
+        ]);
+      });
     });
   });
 });

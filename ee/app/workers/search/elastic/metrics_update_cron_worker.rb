@@ -34,10 +34,10 @@ module Search
 
       private
 
-      def settings_attributes
-        ::Gitlab::CurrentSettings.attributes
+      def settings
+        ::Gitlab::CurrentSettings.current_application_settings
       end
-      strong_memoize_attr :settings_attributes
+      strong_memoize_attr :settings
 
       def report_boolean_metrics
         boolean_settings_gauge = ::Gitlab::Metrics.gauge(:search_advanced_boolean_settings,
@@ -45,7 +45,7 @@ module Search
 
         BOOLEAN_SETTINGS.each do |setting|
           boolean_settings_gauge.set({ name: setting },
-            settings_attributes[setting] ? SETTING_ENABLED : SETTING_DISABLED)
+            settings.read_attribute(setting) ? SETTING_ENABLED : SETTING_DISABLED)
         end
       end
     end

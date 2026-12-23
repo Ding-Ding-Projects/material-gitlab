@@ -23,7 +23,7 @@ RSpec.describe Types::Sbom::DependencyType, feature_category: :dependency_manage
   it { expect(described_class).to have_graphql_field(:tracked_refs_count) }
 
   describe '#vulnerability_count' do
-    subject(:resolved_count) { resolve_field(:vulnerability_count, dependency, current_user: user) }
+    subject(:resolved_count) { batch_sync { resolve_field(:vulnerability_count, dependency, current_user: user) } }
 
     context 'when vulnerabilities exist' do
       let(:dependency) { create(:sbom_occurrence, :with_vulnerabilities, project: project) }
@@ -34,11 +34,7 @@ RSpec.describe Types::Sbom::DependencyType, feature_category: :dependency_manage
     end
 
     context 'when vulnerabilities do not exist' do
-      let(:dependency) do
-        create(:sbom_occurrence, project: project).tap do |o|
-          allow(o).to receive(:vulnerabilities).and_return(nil)
-        end
-      end
+      let(:dependency) { create(:sbom_occurrence, project: project) }
 
       it 'returns 0' do
         expect(resolved_count).to eq(0)

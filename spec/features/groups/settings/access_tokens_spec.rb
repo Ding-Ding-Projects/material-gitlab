@@ -22,7 +22,7 @@ RSpec.describe 'Group > Settings > Access tokens', :js, feature_category: :syste
   end
 
   context 'when user is not a group owner' do
-    before do
+    before_all do
       group.add_maintainer(user)
     end
 
@@ -33,7 +33,10 @@ RSpec.describe 'Group > Settings > Access tokens', :js, feature_category: :syste
     it_behaves_like 'resource access tokens creation', 'group'
 
     context 'when token creation is not allowed' do
-      it_behaves_like 'resource access tokens creation disallowed', 'Group access token creation is disabled in this group.'
+      let(:docs_path) { help_page_path('user/group/settings/group_access_tokens.md') }
+
+      it_behaves_like 'resource access tokens creation disallowed',
+        s_('AccessTokens|Group access token creation is disabled in this group')
     end
   end
 
@@ -57,10 +60,6 @@ RSpec.describe 'Group > Settings > Access tokens', :js, feature_category: :syste
     end
 
     context 'when user is owner of group' do
-      before do
-        group.add_owner(user)
-      end
-
       it_behaves_like 'rotating token succeeds', 'group'
       it_behaves_like 'rotating already revoked token fails'
     end

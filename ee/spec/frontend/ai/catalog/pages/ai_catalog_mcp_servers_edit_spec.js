@@ -31,7 +31,7 @@ describe('AiCatalogMcpServersEdit', () => {
   };
   const routeParams = { id: '1' };
 
-  const createComponent = ({ props = {} } = {}) => {
+  const createComponent = () => {
     const apolloProvider = createMockApollo([
       [aiCatalogMcpServerUpdateMutation, updateMcpServerMock],
     ]);
@@ -40,7 +40,6 @@ describe('AiCatalogMcpServersEdit', () => {
       apolloProvider,
       propsData: {
         aiCatalogMcpServer: mockMcpServer,
-        ...props,
       },
       mocks: {
         $router: mockRouter,

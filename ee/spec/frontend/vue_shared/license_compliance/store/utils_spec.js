@@ -26,24 +26,32 @@ describe('utils', () => {
   describe('getPackagesString', () => {
     const examplePackages = licenseReport[0].packages;
 
-    it('returns string containing name of package when packages contains only one item', () => {
-      expect(getPackagesString(examplePackages.slice(0, 1), true, 3)).toBe('Used by pg');
+    describe('when packages contains only one item', () => {
+      it('returns string containing name of package', () => {
+        expect(getPackagesString(examplePackages.slice(0, 1), true, 3)).toBe('Used by pg');
+      });
     });
 
-    it('returns string with comma separated names of packages up to 3 when `truncate` param is true and packages count exceeds `displayPackageCount`', () => {
-      expect(getPackagesString(examplePackages, true, 3)).toBe('Used by pg, puma, foo, and ');
+    describe('when `truncate` param is true and packages count exceeds `displayPackageCount`', () => {
+      it('returns string with comma separated names of packages up to 3', () => {
+        expect(getPackagesString(examplePackages, true, 3)).toBe('Used by pg, puma, foo, and ');
+      });
     });
 
-    it('returns string with comma separated names of all the packages when `truncate` param is true and packages count does NOT exceed `displayPackageCount`', () => {
-      expect(getPackagesString(examplePackages.slice(0, 3), true, 3)).toBe(
-        'Used by pg, puma, and foo',
-      );
+    describe('when `truncate` param is true and packages count does NOT exceed `displayPackageCount`', () => {
+      it('returns string with comma separated names of all the packages', () => {
+        expect(getPackagesString(examplePackages.slice(0, 3), true, 3)).toBe(
+          'Used by pg, puma, and foo',
+        );
+      });
     });
 
-    it('returns string with comma separated names of all the packages when `truncate` param is false irrespective of packages count', () => {
-      expect(getPackagesString(examplePackages, false, 3)).toBe(
-        'Used by pg, puma, foo, bar, and baz',
-      );
+    describe('when `truncate` param is false irrespective of packages count', () => {
+      it('returns string with comma separated names of all the packages', () => {
+        expect(getPackagesString(examplePackages, false, 3)).toBe(
+          'Used by pg, puma, foo, bar, and baz',
+        );
+      });
     });
   });
 

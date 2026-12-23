@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Optimize
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 gitlab_dedicated: yes
 description: GitLabでのデータ分析のためにClickHouseを有効化し、設定します。
 title: ClickHouseをレポート分析に使用します
@@ -23,7 +23,7 @@ title: ClickHouseをレポート分析に使用します
 
 [コントリビュート分析レポート](../user/group/contribution_analytics/_index.md) 、[CI/CD分析ダッシュボード](../user/analytics/ci_cd_analytics.md) 、[Value Streams Dashboard](../user/analytics/value_streams_dashboard.md#dashboard-metrics-and-drill-down-reports)のコントリビューター数メトリクスは、データソースとしてClickHouseを使用できます。
 
-前提要件: 
+前提条件: 
 
 - インスタンスで[ClickHouseを設定](../integration/clickhouse.md)する必要があります。
 

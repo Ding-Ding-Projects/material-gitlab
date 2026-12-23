@@ -3,31 +3,31 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Ci::Status::Skipped, feature_category: :continuous_integration do
-  subject do
-    described_class.new(double('subject'), double('user'))
+  subject(:status) do
+    described_class.new(instance_double(Ci::Build), instance_double(User))
   end
 
   describe '#text' do
-    it { expect(subject.text).to eq 'Skipped' }
+    it { expect(status.text).to eq 'Skipped' }
   end
 
   describe '#label' do
-    it { expect(subject.label).to eq 'skipped' }
+    it { expect(status.label).to eq 'skipped' }
   end
 
   describe '#icon' do
-    it { expect(subject.icon).to eq 'status_skipped' }
+    it { expect(status.icon).to eq 'status_skipped' }
   end
 
   describe '#favicon' do
-    it { expect(subject.favicon).to eq 'favicon_status_skipped' }
+    it { expect(status.favicon).to eq 'favicon_status_skipped' }
   end
 
   describe '#group' do
-    it { expect(subject.group).to eq 'skipped' }
+    it { expect(status.group).to eq 'skipped' }
   end
 
   describe '#details_path' do
-    it { expect(subject.details_path).to be_nil }
+    it { expect(status.details_path).to be_nil }
   end
 end

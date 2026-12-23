@@ -10,9 +10,9 @@ import {
 } from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
+import * as urlUtils from '@gitlab/frontend-utils';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import { createAlert } from '~/alert';
-import * as urlUtils from '~/lib/utils/url_utility';
 import waitForPromises from 'helpers/wait_for_promises';
 import OverloadWarningModal from 'ee/security_orchestration/components/overload_warning_modal.vue';
 import SourceFilter from 'ee/security_orchestration/components/policies/filters/source_filter.vue';
@@ -22,6 +22,7 @@ import ListComponentScope from 'ee/security_orchestration/components/policies/li
 import TestRunStatusBadge from 'ee/security_orchestration/components/policies/test_run_status_badge.vue';
 import MalwareGapIndicator from 'ee/security_orchestration/components/policies/malware_gap_indicator.vue';
 import DrawerWrapper from 'ee/security_orchestration/components/policy_drawer/drawer_wrapper.vue';
+import EmptyState from 'ee/security_orchestration/components/policies/empty_state.vue';
 import { NAMESPACE_TYPES } from 'ee/security_orchestration/constants';
 import {
   APPROVAL_POLICY_TYPE,
@@ -58,6 +59,11 @@ Vue.use(VueApollo);
 
 jest.mock('~/alert');
 
+jest.mock('@gitlab/frontend-utils', () => ({
+  ...jest.requireActual('@gitlab/frontend-utils'),
+  updateHistory: jest.fn(),
+}));
+
 jest.mock('ee/security_orchestration/components/policy_editor/utils', () => ({
   ...jest.requireActual('ee/security_orchestration/components/policy_editor/utils'),
   goToPolicyMR: jest.fn().mockResolvedValue({ id: '2' }),
@@ -89,6 +95,7 @@ describe('List component', () => {
       groupProjectsCount,
       mutationHandler = createStartPolicyTestRunMutationSpy(),
       subscriptionHandler = jest.fn(),
+      stubs = {},
     } = {}) => {
       wrapper = mountFn(ListComponent, {
         propsData: {
@@ -96,10 +103,10 @@ describe('List component', () => {
             [POLICY_TYPE_FILTER_OPTIONS.SCAN_EXECUTION.value]: mockScanExecutionPoliciesResponse,
             [POLICY_TYPE_FILTER_OPTIONS.APPROVAL.value]: mockScanResultPoliciesResponse,
           },
+          disableScanPolicyUpdate: false,
           ...props,
         },
         provide: {
-          disableScanPolicyUpdate: false,
           namespacePath,
           namespaceType: NAMESPACE_TYPES.PROJECT,
           assignedPolicyProject: defaultAssignedPolicyProject,
@@ -120,11 +127,11 @@ describe('List component', () => {
             },
           }),
           NoPoliciesEmptyState: true,
+          ...stubs,
         },
       });
 
       document.title = 'Test title';
-      jest.spyOn(urlUtils, 'updateHistory');
     };
   const mountShallowWrapper = factory(shallowMountExtended);
   const mountWrapper = factory();
@@ -205,14 +212,21 @@ describe('List component', () => {
       });
     });
 
-    it('updates url when type filter is selected', () => {
-      mountWrapper();
-      rows = wrapper.findAll('tr');
-      findTypeFilter().vm.$emit('input', POLICY_TYPE_FILTER_OPTIONS.SCAN_EXECUTION.value);
-      expect(urlUtils.updateHistory).toHaveBeenCalledWith({
-        title: 'Test title',
-        url: `http://test.host/?type=${POLICY_TYPE_FILTER_OPTIONS.SCAN_EXECUTION.value}`,
-        replace: true,
+    describe('when type filter is selected', () => {
+      beforeEach(() => {
+        mountWrapper();
+
+        rows = wrapper.findAll('tr');
+
+        findTypeFilter().vm.$emit('input', POLICY_TYPE_FILTER_OPTIONS.SCAN_EXECUTION.value);
+      });
+
+      it('updates url', () => {
+        expect(urlUtils.updateHistory).toHaveBeenCalledWith({
+          title: 'Test title',
+          url: `http://test.host/?type=${POLICY_TYPE_FILTER_OPTIONS.SCAN_EXECUTION.value}`,
+          replace: true,
+        });
       });
     });
   });
@@ -222,21 +236,30 @@ describe('List component', () => {
       mountWrapper();
     });
 
-    it('updates the selected policy when `shouldUpdatePolicyList` changes to `true`', async () => {
-      findTable().vm.$emit('row-selected', [mockScanExecutionPoliciesResponse[0]]);
-      await nextTick();
-      await nextTick();
-      expect(findDrawer().props('policy')).toEqual(mockScanExecutionPoliciesResponse[0]);
-      wrapper.setProps({ shouldUpdatePolicyList: true });
-      await nextTick();
-      expect(findDrawer().props('policy')).toEqual(null);
+    describe('when `shouldUpdatePolicyList` changes to `true`', () => {
+      beforeEach(async () => {
+        findTable().vm.$emit('row-selected', [mockScanExecutionPoliciesResponse[0]]);
+
+        await nextTick();
+
+        await nextTick();
+      });
+
+      it('updates the selected policy', async () => {
+        expect(findDrawer().props('policy')).toEqual(mockScanExecutionPoliciesResponse[0]);
+        wrapper.setProps({ shouldUpdatePolicyList: true });
+        await nextTick();
+        expect(findDrawer().props('policy')).toEqual(null);
+      });
     });
 
-    it('does not update the selected policy when `shouldUpdatePolicyList` changes to `false`', async () => {
-      expect(findDrawer().props('policy')).toEqual(null);
-      wrapper.setProps({ shouldUpdatePolicyList: false });
-      await nextTick();
-      expect(findDrawer().props('policy')).toEqual(null);
+    describe('when `shouldUpdatePolicyList` changes to `false`', () => {
+      it('does not update the selected policy', async () => {
+        expect(findDrawer().props('policy')).toEqual(null);
+        wrapper.setProps({ shouldUpdatePolicyList: false });
+        await nextTick();
+        expect(findDrawer().props('policy')).toEqual(null);
+      });
     });
 
     it.each`
@@ -257,22 +280,31 @@ describe('List component', () => {
       });
     });
 
-    it('should close drawer when new security project is selected', async () => {
-      const scanExecutionPolicy = mockScanExecutionPoliciesResponse[0];
+    describe('when new security project is selected', () => {
+      let scanExecutionPolicy;
 
-      mountWrapper();
-      findTable().vm.$emit('row-selected', [scanExecutionPolicy]);
-      await nextTick();
-      await nextTick();
+      beforeEach(async () => {
+        [scanExecutionPolicy] = mockScanExecutionPoliciesResponse;
 
-      expect(findDrawer().props('open')).toEqual(true);
-      expect(findDrawer().props('policy')).toEqual(scanExecutionPolicy);
+        mountWrapper();
 
-      wrapper.setProps({ shouldUpdatePolicyList: true });
-      await nextTick();
+        findTable().vm.$emit('row-selected', [scanExecutionPolicy]);
 
-      expect(findDrawer().props('open')).toEqual(false);
-      expect(findDrawer().props('policy')).toEqual(null);
+        await nextTick();
+
+        await nextTick();
+      });
+
+      it('should close drawer', async () => {
+        expect(findDrawer().props('open')).toEqual(true);
+        expect(findDrawer().props('policy')).toEqual(scanExecutionPolicy);
+
+        wrapper.setProps({ shouldUpdatePolicyList: true });
+        await nextTick();
+
+        expect(findDrawer().props('open')).toEqual(false);
+        expect(findDrawer().props('policy')).toEqual(null);
+      });
     });
   });
 
@@ -326,105 +358,164 @@ describe('List component', () => {
           }
         };
 
-        it('does not render breaking changes icon when there are no deprecated properties', () => {
-          mountWrapper();
-          expectNoBreakingChangesIcon();
-        });
-
-        it('does not render breaking changes icon when policy type deprecated properties are not supported', () => {
-          mountWrapper({
-            props: {
-              policiesByType: {
-                [POLICY_TYPE_FILTER_OPTIONS.PIPELINE_EXECUTION.value]: [
-                  {
-                    ...mockPipelineExecutionPoliciesResponse[0],
-                    deprecatedProperties: ['test', 'test1'],
-                  },
-                ],
-              },
-            },
+        describe('when there are no deprecated properties', () => {
+          beforeEach(() => {
+            mountWrapper();
           });
-          expectNoBreakingChangesIcon();
-        });
 
-        it('renders breaking changes icon when there are deprecated approval policy properties', () => {
-          mountWrapper({
-            props: {
-              policiesByType: {
-                [POLICY_TYPE_FILTER_OPTIONS.APPROVAL.value]: [
-                  { ...mockScanResultPoliciesResponse[0], deprecatedProperties: ['test', 'test1'] },
-                ],
-              },
-            },
-          });
-          expectRenderedBreakingChangesIcon({
-            expectedContent:
-              'You must edit the policy and replace the deprecated syntax (test, test1). For details on its replacement, see the policy documentation.',
-            expectedLink:
-              '/help/user/application_security/policies/merge_request_approval_policies#merge-request-approval-policies-schema',
-            expectedVariant: 'disabled',
-            expectedIconName: 'check-circle-dashed',
+          it('does not render breaking changes icon', () => {
+            expectNoBreakingChangesIcon();
           });
         });
 
-        it('renders breaking changes icon when there are deprecated scan execution properties', () => {
-          mountWrapper({
-            props: {
-              policiesByType: {
-                [POLICY_TYPE_FILTER_OPTIONS.SCAN_EXECUTION.value]: [
-                  {
-                    ...mockScanExecutionPoliciesResponse[0],
-                    deprecatedProperties: ['test'],
-                  },
-                ],
+        describe('when policy type deprecated properties are not supported', () => {
+          beforeEach(() => {
+            mountWrapper({
+              props: {
+                policiesByType: {
+                  [POLICY_TYPE_FILTER_OPTIONS.PIPELINE_EXECUTION.value]: [
+                    {
+                      ...mockPipelineExecutionPoliciesResponse[0],
+                      deprecatedProperties: ['test', 'test1'],
+                    },
+                  ],
+                },
               },
-            },
+            });
           });
-          expectRenderedBreakingChangesIcon({
-            expectedContent: 'Policy contains deprecated syntax (test).',
-            expectedLink:
-              '/help/user/application_security/policies/scan_execution_policies#scan-execution-policies-schema',
-            expectedVariant: 'success',
-            expectedIconName: 'check-circle-filled',
+
+          it('does not render breaking changes icon', () => {
+            expectNoBreakingChangesIcon();
           });
         });
 
-        it('renders breaking changes icon when there is exceeding number of scheduled rules', () => {
-          mountWrapper({
-            props: {
-              policiesByType: {
-                [POLICY_TYPE_FILTER_OPTIONS.SCAN_EXECUTION.value]: [
-                  mockScheduledProjectScanExecutionPolicy,
-                ],
+        describe('when there are deprecated approval policy properties', () => {
+          beforeEach(() => {
+            mountWrapper({
+              props: {
+                policiesByType: {
+                  [POLICY_TYPE_FILTER_OPTIONS.APPROVAL.value]: [
+                    {
+                      ...mockScanResultPoliciesResponse[0],
+                      deprecatedProperties: ['test', 'test1'],
+                    },
+                  ],
+                },
               },
-            },
-            provide: {
-              maxScanExecutionPolicySchedules: 1,
-            },
+            });
           });
 
-          expectRenderedBreakingChangesIcon({
-            expectedContent:
-              'A scan execution policy exceeds the limit of 1 scheduled rules per policy. Remove or consolidate rules across policies to reduce the total number of rules.',
-            expectedVariant: 'success',
-            expectedIconName: 'check-circle-filled',
-            withLink: false,
+          it('renders breaking changes icon', () => {
+            expectRenderedBreakingChangesIcon({
+              expectedContent:
+                'You must edit the policy and replace the deprecated syntax (test, test1). For details on its replacement, see the policy documentation.',
+              expectedLink:
+                '/help/user/application_security/policies/merge_request_approval_policies#merge-request-approval-policies-schema',
+              expectedVariant: 'disabled',
+              expectedIconName: 'check-circle-dashed',
+            });
+          });
+        });
+
+        describe('when there are deprecated scan execution properties', () => {
+          beforeEach(() => {
+            mountWrapper({
+              props: {
+                policiesByType: {
+                  [POLICY_TYPE_FILTER_OPTIONS.SCAN_EXECUTION.value]: [
+                    {
+                      ...mockScanExecutionPoliciesResponse[0],
+                      deprecatedProperties: ['test'],
+                    },
+                  ],
+                },
+              },
+            });
+          });
+
+          it('renders breaking changes icon', () => {
+            expectRenderedBreakingChangesIcon({
+              expectedContent: 'Policy contains deprecated syntax (test).',
+              expectedLink:
+                '/help/user/application_security/policies/scan_execution_policies#scan-execution-policies-schema',
+              expectedVariant: 'success',
+              expectedIconName: 'check-circle-filled',
+            });
+          });
+        });
+
+        describe('when there is exceeding number of scheduled rules', () => {
+          beforeEach(() => {
+            mountWrapper({
+              props: {
+                policiesByType: {
+                  [POLICY_TYPE_FILTER_OPTIONS.SCAN_EXECUTION.value]: [
+                    mockScheduledProjectScanExecutionPolicy,
+                  ],
+                },
+              },
+              provide: {
+                maxScanExecutionPolicySchedules: 1,
+              },
+            });
+          });
+
+          it('renders breaking changes icon', () => {
+            expectRenderedBreakingChangesIcon({
+              expectedContent:
+                'A scan execution policy exceeds the limit of 1 scheduled rules per policy. Remove or consolidate rules across policies to reduce the total number of rules.',
+              expectedVariant: 'success',
+              expectedIconName: 'check-circle-filled',
+              withLink: false,
+            });
           });
         });
       });
     });
 
     describe('source', () => {
-      it('renders when the policy is not inherited', () => {
-        mountWrapper();
-        expect(findNonInheritedPolicyCell(findSourceCells).text()).toBe('This project');
+      describe('when the policy is not inherited', () => {
+        beforeEach(() => {
+          mountWrapper();
+        });
+
+        it('renders', () => {
+          expect(findNonInheritedPolicyCell(findSourceCells).text()).toBe('This project');
+        });
+
+        it.each`
+          namespaceType              | source                                                           | expectedLabel
+          ${NAMESPACE_TYPES.GROUP}   | ${{ __typename: 'ProjectSecurityPolicySource' }}                 | ${'This project'}
+          ${NAMESPACE_TYPES.PROJECT} | ${{ __typename: 'GroupSecurityPolicySource', inherited: false }} | ${'This group'}
+        `(
+          'renders $expectedLabel from the row source on a $namespaceType page',
+          ({ namespaceType, source, expectedLabel }) => {
+            mountWrapper({
+              props: {
+                policiesByType: {
+                  [POLICY_TYPE_FILTER_OPTIONS.SCAN_EXECUTION.value]: [
+                    { ...mockScanExecutionPoliciesResponse[0], source },
+                  ],
+                },
+              },
+              provide: { namespaceType },
+            });
+
+            expect(findNonInheritedPolicyCell(findSourceCells).text()).toBe(expectedLabel);
+          },
+        );
       });
 
-      it('renders when the policy is inherited', () => {
-        mountWrapper();
-        expect(trimText(findInheritedPolicyCell(findSourceCells).text())).toBe(
-          'Inherited from parent-group-name',
-        );
+      describe('when the policy is inherited', () => {
+        beforeEach(() => {
+          mountWrapper();
+        });
+
+        it('renders', () => {
+          expect(trimText(findInheritedPolicyCell(findSourceCells).text())).toBe(
+            'Inherited from parent-group-name',
+          );
+        });
       });
 
       it('renders inherited policy without namespace', () => {
@@ -646,22 +737,20 @@ actions:
             provide: { glFeatures },
           });
 
-        it('renders for an eligible approval policy when the feature flag is on', () => {
-          mountWithApprovalPolicy(eligibleYaml, { securityPoliciesMalwareAttribute: true });
+        it('renders for an eligible approval policy', () => {
+          mountWithApprovalPolicy(eligibleYaml);
 
           expect(findMalwareGapIndicator().exists()).toBe(true);
         });
 
-        it('does not render when the feature flag is off', () => {
-          mountWithApprovalPolicy(eligibleYaml);
+        describe('when malware blocking is already enabled', () => {
+          beforeEach(() => {
+            mountWithApprovalPolicy(blockingYaml);
+          });
 
-          expect(findMalwareGapIndicator().exists()).toBe(false);
-        });
-
-        it('does not render when malware blocking is already enabled', () => {
-          mountWithApprovalPolicy(blockingYaml, { securityPoliciesMalwareAttribute: true });
-
-          expect(findMalwareGapIndicator().exists()).toBe(false);
+          it('does not render', () => {
+            expect(findMalwareGapIndicator().exists()).toBe(false);
+          });
         });
       });
 
@@ -690,7 +779,6 @@ actions:
                 ],
               },
             },
-            glFeatures: { securityPoliciesSpepDryRun: true },
           });
 
           expect(findTestRunStatusBadge().props('testRun')).toEqual(testRunForCurrentProject);
@@ -708,28 +796,30 @@ actions:
                 ],
               },
             },
-            glFeatures: { securityPoliciesSpepDryRun: true },
           });
 
           expect(findTestRunStatusBadge().props('testRun')).toEqual(testRunForCurrentProject);
         });
 
-        it('passes null to badge when no test runs match current project for inherited policies', () => {
-          mountWrapper({
-            props: {
-              policiesByType: {
-                [POLICY_TYPE_FILTER_OPTIONS.PIPELINE_EXECUTION_SCHEDULE.value]: [
-                  {
-                    ...mockGroupPipelineExecutionSchedulePolicyList,
-                    testRuns: { nodes: [testRunForOtherProject] },
-                  },
-                ],
+        describe('when no test runs match current project for inherited policies', () => {
+          beforeEach(() => {
+            mountWrapper({
+              props: {
+                policiesByType: {
+                  [POLICY_TYPE_FILTER_OPTIONS.PIPELINE_EXECUTION_SCHEDULE.value]: [
+                    {
+                      ...mockGroupPipelineExecutionSchedulePolicyList,
+                      testRuns: { nodes: [testRunForOtherProject] },
+                    },
+                  ],
+                },
               },
-            },
-            glFeatures: { securityPoliciesSpepDryRun: true },
+            });
           });
 
-          expect(findTestRunStatusBadge().props('testRun')).toBeNull();
+          it('passes null to badge', () => {
+            expect(findTestRunStatusBadge().props('testRun')).toBeNull();
+          });
         });
 
         it('passes first testRun for inherited policies at group level', () => {
@@ -744,7 +834,6 @@ actions:
                 ],
               },
             },
-            glFeatures: { securityPoliciesSpepDryRun: true },
             provide: { namespaceType: NAMESPACE_TYPES.GROUP },
           });
 
@@ -773,31 +862,40 @@ actions:
           expect(findTestRunStatusBadge().props('testRun')).toEqual(pendingTestRun);
         });
 
-        it('updates badge testRun when test-run-created fires from drawer', async () => {
-          const newTestRun = {
-            id: 'gid://gitlab/Security::ScheduledPipelineExecutionPolicyTestRun/99',
-            state: 'RUNNING',
-            completed: false,
-          };
-          const policy = mockProjectPipelineExecutionSchedulePolicyList;
+        describe('when test-run-created fires from drawer', () => {
+          let newTestRun;
 
-          mountWrapper({
-            props: {
-              policiesByType: {
-                [POLICY_TYPE_FILTER_OPTIONS.PIPELINE_EXECUTION_SCHEDULE.value]: [
-                  { ...policy, testRuns: null },
-                ],
+          beforeEach(async () => {
+            newTestRun = {
+              id: 'gid://gitlab/Security::ScheduledPipelineExecutionPolicyTestRun/99',
+              state: 'RUNNING',
+              completed: false,
+            };
+
+            const policy = mockProjectPipelineExecutionSchedulePolicyList;
+
+            mountWrapper({
+              props: {
+                policiesByType: {
+                  [POLICY_TYPE_FILTER_OPTIONS.PIPELINE_EXECUTION_SCHEDULE.value]: [
+                    { ...policy, testRuns: null },
+                  ],
+                },
               },
-            },
+            });
+
+            findTable().vm.$emit('row-selected', [policy]);
+
+            await nextTick();
+
+            findDrawer().vm.$emit('test-run-created', newTestRun);
+
+            await nextTick();
           });
 
-          findTable().vm.$emit('row-selected', [policy]);
-          await nextTick();
-
-          findDrawer().vm.$emit('test-run-created', newTestRun);
-          await nextTick();
-
-          expect(findTestRunStatusBadge().props('testRun')).toEqual(newTestRun);
+          it('updates badge testRun', () => {
+            expect(findTestRunStatusBadge().props('testRun')).toEqual(newTestRun);
+          });
         });
 
         it('forwards activeTestRun to drawer for the selected policy after dry-run starts', async () => {
@@ -827,23 +925,28 @@ actions:
           expect(findDrawer().props('activeTestRun')).toEqual(pendingTestRun);
         });
 
-        it('passes null activeTestRun to drawer when no dry-run has been started', async () => {
-          const policy = mockProjectPipelineExecutionSchedulePolicyList;
+        describe('when no dry-run has been started', () => {
+          beforeEach(async () => {
+            const policy = mockProjectPipelineExecutionSchedulePolicyList;
 
-          mountWrapper({
-            props: {
-              policiesByType: {
-                [POLICY_TYPE_FILTER_OPTIONS.PIPELINE_EXECUTION_SCHEDULE.value]: [
-                  { ...policy, testRuns: null },
-                ],
+            mountWrapper({
+              props: {
+                policiesByType: {
+                  [POLICY_TYPE_FILTER_OPTIONS.PIPELINE_EXECUTION_SCHEDULE.value]: [
+                    { ...policy, testRuns: null },
+                  ],
+                },
               },
-            },
+            });
+
+            findTable().vm.$emit('row-selected', [policy]);
+
+            await waitForPromises();
           });
 
-          findTable().vm.$emit('row-selected', [policy]);
-          await waitForPromises();
-
-          expect(findDrawer().props('activeTestRun')).toBeNull();
+          it('passes null activeTestRun to drawer', () => {
+            expect(findDrawer().props('activeTestRun')).toBeNull();
+          });
         });
       });
 
@@ -903,6 +1006,29 @@ actions:
 
           it('sets table to not busy', () => {
             expect(findTable().attributes('aria-busy')).toBe('false');
+          });
+        });
+
+        describe('project', () => {
+          it('makes the call to create the merge request for a scheduled policy', async () => {
+            mountWrapper({
+              props: {
+                policiesByType: {
+                  [POLICY_TYPE_FILTER_OPTIONS.SCAN_EXECUTION.value]:
+                    mockScheduleScanExecutionPoliciesResponse,
+                },
+              },
+              groupProjectsCount: 1001,
+            });
+            await waitForPromises();
+            const policyCell = findNonInheritedPolicyCell(findActionCells);
+            await findDeleteAction(policyCell).trigger('click');
+            await waitForPromises();
+
+            expect(findOverloadWarningModal().props('visible')).toBe(false);
+            expect(goToPolicyMR).toHaveBeenCalledWith(
+              expect.objectContaining({ action: 'REMOVE' }),
+            );
           });
         });
 
@@ -1010,10 +1136,12 @@ actions:
         findTypeFilter().vm.$emit('input', POLICY_TYPE_FILTER_OPTIONS.SCAN_EXECUTION.value);
       });
 
-      it('emits when the type filter is changed', () => {
-        expect(wrapper.emitted('update-policy-type')).toEqual([
-          [POLICY_TYPE_FILTER_OPTIONS.SCAN_EXECUTION.value],
-        ]);
+      describe('when the type filter is changed', () => {
+        it('emits', () => {
+          expect(wrapper.emitted('update-policy-type')).toEqual([
+            [POLICY_TYPE_FILTER_OPTIONS.SCAN_EXECUTION.value],
+          ]);
+        });
       });
 
       it.each`
@@ -1026,24 +1154,29 @@ actions:
         expect(findTypeFilter().props('value')).toBe(value);
       });
 
-      it('updates url when type filter is selected', () => {
-        mountWrapper({
-          props: {
-            policiesByType: {
-              [POLICY_TYPE_FILTER_OPTIONS.SCAN_EXECUTION.value]: mockScanExecutionPoliciesResponse,
-              [POLICY_TYPE_FILTER_OPTIONS.APPROVAL.value]: mockScanResultPoliciesResponse,
-              [POLICY_TYPE_FILTER_OPTIONS.PIPELINE_EXECUTION.value]:
-                mockPipelineExecutionPoliciesResponse,
+      describe('when type filter is selected', () => {
+        beforeEach(() => {
+          mountWrapper({
+            props: {
+              policiesByType: {
+                [POLICY_TYPE_FILTER_OPTIONS.SCAN_EXECUTION.value]:
+                  mockScanExecutionPoliciesResponse,
+                [POLICY_TYPE_FILTER_OPTIONS.APPROVAL.value]: mockScanResultPoliciesResponse,
+                [POLICY_TYPE_FILTER_OPTIONS.PIPELINE_EXECUTION.value]:
+                  mockPipelineExecutionPoliciesResponse,
+              },
             },
-          },
+          });
+
+          findTypeFilter().vm.$emit('input', POLICY_TYPE_FILTER_OPTIONS.PIPELINE_EXECUTION.value);
         });
 
-        findTypeFilter().vm.$emit('input', POLICY_TYPE_FILTER_OPTIONS.PIPELINE_EXECUTION.value);
-
-        expect(urlUtils.updateHistory).toHaveBeenCalledWith({
-          title: 'Test title',
-          url: `http://test.host/?type=${POLICY_TYPE_FILTER_OPTIONS.PIPELINE_EXECUTION.value}`,
-          replace: true,
+        it('updates url', () => {
+          expect(urlUtils.updateHistory).toHaveBeenCalledWith({
+            title: 'Test title',
+            url: `http://test.host/?type=${POLICY_TYPE_FILTER_OPTIONS.PIPELINE_EXECUTION.value}`,
+            replace: true,
+          });
         });
       });
     });
@@ -1069,11 +1202,13 @@ actions:
         expect(trimText(findSourceCells().at(1).text())).toBe('Inherited from parent-group-name');
       });
 
-      it('updates url when source filter is selected', () => {
-        expect(urlUtils.updateHistory).toHaveBeenCalledWith({
-          title: 'Test title',
-          url: `http://test.host/?source=${POLICY_SOURCE_OPTIONS.INHERITED.value}`,
-          replace: true,
+      describe('when source filter is selected', () => {
+        it('updates url', () => {
+          expect(urlUtils.updateHistory).toHaveBeenCalledWith({
+            title: 'Test title',
+            url: `http://test.host/?source=${POLICY_SOURCE_OPTIONS.INHERITED.value}`,
+            replace: true,
+          });
         });
       });
 
@@ -1089,35 +1224,43 @@ actions:
         );
       });
 
-      it.each`
+      describe.each`
         value
         ${POLICY_SOURCE_OPTIONS.DIRECT.value}
         ${POLICY_SOURCE_OPTIONS.INHERITED.value}
-      `('should select source filter value $value when parameters are in url', ({ value }) => {
-        mountWrapper({ props: { selectedPolicySource: value } });
-        expect(findSourceFilter().props('value')).toBe(value);
-        expect(findTypeFilter().props('value')).toBe(POLICY_TYPE_FILTER_OPTIONS.ALL.value);
+      `('when source filter value is $value and parameters are in url', ({ value }) => {
+        beforeEach(() => {
+          mountWrapper({ props: { selectedPolicySource: value } });
+        });
+
+        it('selects the source filter value', () => {
+          expect(findSourceFilter().props('value')).toBe(value);
+          expect(findTypeFilter().props('value')).toBe(POLICY_TYPE_FILTER_OPTIONS.ALL.value);
+        });
       });
 
-      it('emits when the source filter is changed', () => {
-        expect(wrapper.emitted('update-policy-source')).toEqual([
-          [POLICY_SOURCE_OPTIONS.INHERITED.value],
-        ]);
+      describe('when the source filter is changed', () => {
+        it('emits', () => {
+          expect(wrapper.emitted('update-policy-source')).toEqual([
+            [POLICY_SOURCE_OPTIONS.INHERITED.value],
+          ]);
+        });
       });
     });
   });
 
   describe('pagination', () => {
-    it.each(['hasNextPage', 'hasPreviousPage'])(
-      'renders pagination when pagination has next or previous page',
-      (pageKey) => {
+    describe.each(['hasNextPage', 'hasPreviousPage'])('when pagination has %s', (pageKey) => {
+      beforeEach(() => {
         mountShallowWrapper({
           props: { pageInfo: { [pageKey]: true } },
         });
+      });
 
+      it('renders pagination', () => {
         expect(findPagination().exists()).toBe(true);
-      },
-    );
+      });
+    });
 
     it('emits next and previous page events', async () => {
       mountWrapper({
@@ -1163,10 +1306,36 @@ actions:
       });
     });
 
+    describe('while the permissions are unknown', () => {
+      beforeEach(async () => {
+        mountWrapper({
+          props: { disableScanPolicyUpdate: true, permissionsDenied: false },
+        });
+
+        await waitForPromises();
+      });
+
+      it('disables the non-inherited policy action dropdown without a popover', () => {
+        const policyCell = findNonInheritedPolicyCell(findActionCells);
+
+        expect(findDisclosureDropdown(policyCell).props('disabled')).toBe(true);
+        expect(findPopover(policyCell).exists()).toBe(false);
+      });
+
+      it('keeps the inherited policy popover free of the missing-role message', () => {
+        const popover = findPopover(findInheritedPolicyCell(findActionCells));
+
+        expect(popover.text()).toContain('Inherited policy');
+        expect(popover.text()).not.toContain(
+          'You do not have the permission required to edit policies',
+        );
+      });
+    });
+
     describe('when user lacks sufficient permissions', () => {
       beforeEach(async () => {
         mountWrapper({
-          provide: { disableScanPolicyUpdate: true },
+          props: { disableScanPolicyUpdate: true, permissionsDenied: true },
         });
 
         await waitForPromises();
@@ -1204,6 +1373,34 @@ actions:
         expect(popover.text()).toContain(
           'You need the Developer, Maintainer, or Owner role in the project or group. You also need one one of these roles in the security policy project.',
         );
+      });
+    });
+  });
+
+  describe('permission props', () => {
+    it.each([true, false])(
+      'passes disableScanPolicyUpdate %s to the drawer and the empty state',
+      async (disableScanPolicyUpdate) => {
+        mountWrapper({
+          props: { policiesByType: {}, disableScanPolicyUpdate },
+          stubs: { EmptyState: true },
+        });
+        await waitForPromises();
+
+        expect(findDrawer().props('disableScanPolicyUpdate')).toBe(disableScanPolicyUpdate);
+        expect(wrapper.findComponent(EmptyState).props('disableScanPolicyUpdate')).toBe(
+          disableScanPolicyUpdate,
+        );
+      },
+    );
+
+    describe('when the prop is not passed', () => {
+      it('disables policy action dropdowns', async () => {
+        mountWrapper({ props: { disableScanPolicyUpdate: undefined } });
+        await waitForPromises();
+
+        const policyCell = findNonInheritedPolicyCell(findActionCells);
+        expect(findDisclosureDropdown(policyCell).props('disabled')).toBe(true);
       });
     });
   });

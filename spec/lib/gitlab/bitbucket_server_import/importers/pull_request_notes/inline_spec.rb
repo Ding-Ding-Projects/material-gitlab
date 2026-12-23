@@ -91,6 +91,15 @@ RSpec.describe Gitlab::BitbucketServerImport::Importers::PullRequestNotes::Inlin
       expect(reply_note.position.new_line).to eq(pr_inline_comment[:new_pos])
     end
 
+    # The API's `imported` and `imported_from` descriptions name Bitbucket Server inline comments as notes with no
+    # recorded source. Standalone notes set `bitbucket_server`, but inline comments don't.
+    it 'records no import source on the imported notes' do
+      importer.execute(pr_inline_comment)
+
+      # The comment and its reply.
+      expect(merge_request.notes.pluck(:imported_from)).to eq(%w[none none])
+    end
+
     it 'logs its progress' do
       expect_log(stage: 'import_inline_comments', message: 'starting', iid: merge_request.iid, comment_id: 7)
       expect_log(stage: 'import_inline_comments', message: 'finished', iid: merge_request.iid, comment_id: 7)
@@ -231,7 +240,8 @@ RSpec.describe Gitlab::BitbucketServerImport::Importers::PullRequestNotes::Inlin
       end
 
       before do
-        project.build_or_assign_import_data(data: { user_contribution_mapping_enabled: false }).save!
+        project.build_or_assign_import_data(data: {}).save!
+        allow(project.import_data).to receive(:user_mapping_enabled?).and_return(false)
       end
 
       it 'imports the threaded discussion' do

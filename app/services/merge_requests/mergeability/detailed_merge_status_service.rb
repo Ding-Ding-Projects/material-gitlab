@@ -5,37 +5,32 @@ module MergeRequests
     class DetailedMergeStatusService
       include ::Gitlab::Utils::StrongMemoize
 
-      def initialize(merge_request:)
+      # @param batched_branch_heads [Boolean] let checks read branch heads from the request's
+      #   batched ListRefs call. Only for responses that write no refs.
+      def initialize(merge_request:, precomputed_results: nil, batched_branch_heads: false)
         @merge_request = merge_request
+        @precomputed_results = precomputed_results
+        @batched_branch_heads = batched_branch_heads
       end
 
       def execute
         return :preparing if preparing?
+        # Automatic checks skip these, so their merge status can stay unchecked. A check would
+        # end on :not_open anyway, because the open check fails first.
+        return :not_open if merge_request.skip_mergeability_check?
         return :checking if checking?
         return :unchecked if unchecked?
+        return ci_status unless unsuccessful_check
 
-        if check_results.success?
-          # If everything else is mergeable, but CI is not, the frontend expects two potential states to be returned
-          # See discussion: gitlab.com/gitlab-org/gitlab/-/merge_requests/96778#note_1093063523
-          if check_ci_results.checking? || check_ci_results.failed?
-            ci_check_failed_check
-          else
-            :mergeable
-          end
-        else
-          # This check can only fail in EE
-          if check_results.payload[:unsuccessful_check] == :not_approved &&
-              merge_request.temporarily_unapproved?
-            return :approvals_syncing
-          end
+        return :approvals_syncing if unsuccessful_check.identifier == :not_approved &&
+          merge_request.temporarily_unapproved?
 
-          check_results.payload[:unsuccessful_check]
-        end
+        unsuccessful_check.identifier
       end
 
       private
 
-      attr_reader :merge_request
+      attr_reader :merge_request, :precomputed_results
 
       def preparing?
         merge_request.preparing?
@@ -46,35 +41,68 @@ module MergeRequests
       end
 
       def unchecked?
-        merge_request.unchecked?
+        merge_request.unchecked? || merge_request.cannot_be_merged_recheck?
       end
+
+      def unsuccessful_check
+        results =
+          if precomputed_results
+            precomputed_results.reject { |result| skipped_identifiers.include?(result.identifier) }
+          else
+            check_results.payload[:results]
+          end
+
+        results.find(&:unsuccessful?)
+      end
+      strong_memoize_attr :unsuccessful_check
+
+      # A full run is executed without `check_params`, so the checks this
+      # service skips are still present in `precomputed_results` and have to be
+      # filtered out here to match the fail-fast run.
+      def skipped_identifiers
+        MergeRequest.all_mergeability_checks.filter_map do |check_class|
+          check_class.identifier if check_class.new(merge_request: merge_request, params: check_params).skip?
+        end
+      end
+      strong_memoize_attr :skipped_identifiers
 
       def check_results
-        strong_memoize(:check_results) do
-          merge_request
-            .execute_merge_checks(
-              MergeRequest.all_mergeability_checks,
-              params: check_params
-            )
-        end
+        merge_request.execute_merge_checks(
+          MergeRequest.all_mergeability_checks,
+          params: check_params
+        )
       end
+      strong_memoize_attr :check_results
 
       def check_params
-        { skip_ci_check: true }
+        params = { skip_ci_check: true }
+        params[:batched_branch_heads] = true if @batched_branch_heads
+        params
       end
 
-      def check_ci_results
-        strong_memoize(:check_ci_results) do
+      def ci_check_result
+        precomputed_ci_check_result ||
           ::MergeRequests::Mergeability::CheckCiStatusService.new(merge_request: merge_request, params: {}).execute
-        end
+      end
+      strong_memoize_attr :ci_check_result
+
+      # The CI check is prepended in JH, so an override could leave it out of a
+      # full run; run it directly then instead of failing on a missing result.
+      def precomputed_ci_check_result
+        precomputed_results&.find { |result| result.identifier == ci_check_identifier }
       end
 
-      def ci_check_failed_check
-        if merge_request.diff_head_pipeline_considered_in_progress?
-          :ci_still_running
-        else
-          check_ci_results.payload.fetch(:identifier)
-        end
+      def ci_check_identifier
+        ::MergeRequests::Mergeability::CheckCiStatusService.identifier
+      end
+
+      # If everything else is mergeable, but CI is not, the frontend expects two potential states to be returned
+      # See discussion: gitlab.com/gitlab-org/gitlab/-/merge_requests/96778#note_1093063523
+      def ci_status
+        return :mergeable unless ci_check_result.unsuccessful?
+        return :ci_still_running if merge_request.diff_head_pipeline_considered_in_progress?
+
+        ci_check_result.identifier
       end
     end
   end

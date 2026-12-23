@@ -23,7 +23,7 @@ RSpec.describe 'Groups > Settings > Analytics > User configures VSD aggregation'
     end
 
     it 'does not show the VSD config' do
-      expect(page).not_to have_selector('[data-testid="value-streams-dashboards-settings"]')
+      expect(page).to have_no_css('[data-testid="value-streams-dashboards-settings"]')
     end
   end
 
@@ -38,7 +38,7 @@ RSpec.describe 'Groups > Settings > Analytics > User configures VSD aggregation'
       end
 
       it 'allows to enable the aggregation' do
-        checkbox_text = s_('GroupSettings|Enable overview background aggregation for Value Streams Dashboard')
+        checkbox_text = s_('GroupSettings|Enable overview background aggregation for the value stream dashboard')
         checkbox = 'group_value_stream_dashboard_aggregation_attributes_enabled'
 
         within_testid('value-streams-dashboards-settings') do
@@ -73,7 +73,7 @@ RSpec.describe 'Groups > Settings > Analytics > User configures VSD aggregation'
       end
 
       it 'does not show the VSD config' do
-        expect(page).not_to have_selector('[data-testid="value-streams-dashboards-settings"]')
+        expect(page).to have_no_css('[data-testid="value-streams-dashboards-settings"]')
       end
     end
   end

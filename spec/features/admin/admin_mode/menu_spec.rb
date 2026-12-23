@@ -22,7 +22,7 @@ RSpec.describe 'Admin mode menu', :with_current_organization, :js, feature_categ
         visit new_admin_session_path
         open_user_menu
 
-        expect(page).not_to have_link(href: destroy_admin_session_path)
+        expect(page).to have_no_link(href: destroy_admin_session_path)
       end
 
       it 'can open pages not in admin scope' do
@@ -120,8 +120,8 @@ RSpec.describe 'Admin mode menu', :with_current_organization, :js, feature_categ
       visit admin_root_path
       open_user_menu
 
-      expect(page).not_to have_link(href: new_admin_session_path)
-      expect(page).not_to have_link(href: destroy_admin_session_path)
+      expect(page).to have_no_link(href: new_admin_session_path)
+      expect(page).to have_no_link(href: destroy_admin_session_path)
     end
   end
 

@@ -8,9 +8,7 @@ RSpec.describe 'Billings > Qrtly Reconciliation Alert', :with_trial_types, :js, 
   let_it_be(:group_member) { create(:group_member, :owner, group: namespace, user: user) }
   let_it_be(:plan) { create(:ultimate_plan) }
   let_it_be(:plans_data) do
-    Gitlab::Json.parse(File.read(Rails.root.join('ee/spec/fixtures/gitlab_com_plans.json'))).map do |data|
-      data.deep_symbolize_keys
-    end
+    Gitlab::Json.parse(File.read(Rails.root.join('ee/spec/fixtures/gitlab_com_plans.json'))).map(&:deep_symbolize_keys)
   end
 
   let_it_be(:subscription) { create(:gitlab_subscription, namespace: namespace, hosted_plan: plan, seats: 15) }

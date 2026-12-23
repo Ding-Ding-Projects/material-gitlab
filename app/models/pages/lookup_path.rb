@@ -13,6 +13,7 @@ module Pages
       @access_control = access_control
     end
 
+    attr_reader :deployment
     attr_accessor :access_control
 
     def project_id
@@ -74,7 +75,7 @@ module Pages
 
     private
 
-    attr_reader :project, :root_namespace_id, :deployment, :trim_prefix, :domain
+    attr_reader :project, :root_namespace_id, :trim_prefix, :domain
 
     def prefix_value
       return deployment.path_prefix if project.pages_url_builder.is_namespace_homepage?

@@ -56,7 +56,7 @@ RSpec.describe Security::ProjectTrackedContexts::CreateOrUpdateDefaultTrackedCon
               .with(project)
               .and_return(instance_double(
                 Security::ProjectTrackedContexts::FindOrCreateService,
-                execute: service_result
+                execute!: service_result
               ))
           end
 
@@ -68,6 +68,20 @@ RSpec.describe Security::ProjectTrackedContexts::CreateOrUpdateDefaultTrackedCon
             )
 
             handle_event
+          end
+
+          context 'when another transaction is updating the context' do
+            before do
+              service = instance_double(Security::ProjectTrackedContexts::FindOrCreateService)
+              allow(service).to receive(:execute!)
+                .and_raise(Security::ProjectTrackedContexts::BusyError, 'Please retry')
+              allow(Security::ProjectTrackedContexts::FindOrCreateService)
+                .to receive(:project_default_branch).with(project).and_return(service)
+            end
+
+            it 'raises a retryable error instead of dropping the event' do
+              expect { handle_event }.to raise_error(Security::ProjectTrackedContexts::BusyError, 'Please retry')
+            end
           end
         end
 

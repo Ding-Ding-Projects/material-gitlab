@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::Chain::Tools::EpicReader::Executor, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Chain::Tools::EpicReader::Executor, feature_category: :chat_engine do
   RSpec.shared_examples 'success response' do
     it 'returns success response' do
       ai_request = double
@@ -36,10 +36,6 @@ RSpec.describe Gitlab::Llm::Chain::Tools::EpicReader::Executor, feature_category
   describe '#name' do
     it 'returns tool name' do
       expect(described_class::NAME).to eq('EpicReader')
-    end
-
-    it 'returns tool human name' do
-      expect(described_class::HUMAN_NAME).to eq('Epic Search')
     end
   end
 
@@ -329,8 +325,7 @@ RSpec.describe Gitlab::Llm::Chain::Tools::EpicReader::Executor, feature_category
           let(:work_item) { create(:work_item, :epic, namespace: group, synced_epic: epic1) }
 
           before do
-            allow(extractor).to receive(:has_work_item_references?).and_return(true)
-            allow(extractor).to receive(:work_items).and_return([work_item])
+            allow(extractor).to receive_messages(has_work_item_references?: true, work_items: [work_item])
           end
 
           it 'returns synced epics from work items' do
@@ -340,8 +335,7 @@ RSpec.describe Gitlab::Llm::Chain::Tools::EpicReader::Executor, feature_category
 
         context 'when epics are referenced' do
           before do
-            allow(extractor).to receive(:has_work_item_references?).and_return(false)
-            allow(extractor).to receive(:epics).and_return([epic1])
+            allow(extractor).to receive_messages(has_work_item_references?: false, epics: [epic1])
           end
 
           it 'returns epics' do

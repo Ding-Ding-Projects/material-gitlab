@@ -6,8 +6,8 @@ RSpec.describe MergeRequests::DestroyRequestedChangesService, feature_category: 
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project) }
   let_it_be(:merge_request) do
-    create(:merge_request, target_project: project, source_project: project, assignees: create_list(:user, 2),
-      reviewers: create_list(:user, 2))
+    create(:merge_request, :skip_diff_creation, target_project: project, source_project: project,
+      assignees: create_list(:user, 2), reviewers: create_list(:user, 2))
   end
 
   let_it_be(:reviewer) do
@@ -34,6 +34,24 @@ RSpec.describe MergeRequests::DestroyRequestedChangesService, feature_category: 
 
     it 'returns error' do
       expect(result[:message]).to eq 'Invalid permissions'
+    end
+  end
+
+  context 'when user can review but not update the merge request' do
+    let_it_be(:requested_change) do
+      create(:merge_request_requested_changes, merge_request: merge_request, project: project, user: user)
+    end
+
+    before_all do
+      project.add_reporter(user)
+    end
+
+    before do
+      stub_licensed_features(requested_changes_block_merge_request: true)
+    end
+
+    it 'destroys their requested change' do
+      expect { result }.to change { merge_request.requested_changes.count }.from(1).to(0)
     end
   end
 

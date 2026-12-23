@@ -1,5 +1,7 @@
 import { GlLink } from '@gitlab/ui';
+import { omit } from 'lodash-es';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { stubComponent } from 'helpers/stub_component';
 import AiCommonSettings from 'ee/ai/settings/components/ai_common_settings.vue';
 import AiCommonSettingsForm from 'ee/ai/settings/components/ai_common_settings_form.vue';
 import SettingsBlock from '~/vue_shared/components/settings/settings_block.vue';
@@ -9,14 +11,34 @@ import { mockAgentStatuses } from '../../mocks';
 
 describe('AiCommonSettings', () => {
   let wrapper;
-  const createComponent = ({ props = {}, provide = {} } = {}) => {
+  const defaultSlots = {
+    'ai-common-settings-top': '<div data-testid="top-slot-content">Top slot content</div>',
+    'ai-common-settings-tools': '<div data-testid="tools-slot-content">Tools slot content</div>',
+    'ai-common-settings-additional-context':
+      '<div data-testid="additional-context-slot-content">Additional context</div>',
+    'ai-common-settings-data-privacy':
+      '<div data-testid="data-privacy-slot-content">Data privacy slot content</div>',
+    'ai-common-settings-hosting':
+      '<div data-testid="hosting-slot-content">Hosting slot content</div>',
+    'ai-common-settings-bottom': '<div data-testid="bottom-slot-content">Bottom slot content</div>',
+  };
+
+  const createComponent = ({
+    props = {},
+    provide = {},
+    scopedSlots = {},
+    stubs = {},
+    slots = defaultSlots,
+  } = {}) => {
     wrapper = shallowMountExtended(AiCommonSettings, {
+      scopedSlots,
       propsData: {
         hasParentFormChanged: false,
         ...props,
       },
       provide: {
         duoAvailability: AVAILABILITY_OPTIONS.DEFAULT_ON,
+        isGroupSettings: false,
         experimentFeaturesEnabled: false,
         duoCoreFeaturesEnabled: false,
         promptCacheEnabled: true,
@@ -25,6 +47,8 @@ describe('AiCommonSettings', () => {
         foundationalAgentsDefaultEnabled: true,
         initialFoundationalAgentsStatuses: mockAgentStatuses,
         initialDuoFoundationalFlowsAvailability: false,
+        initialDuoCodeSuggestionsAvailability: true,
+        initialDuoScheduledTriggersAvailability: true,
         initialDuoCustomAgentsAvailability: true,
         initialDuoCustomFlowsAvailability: true,
         initialDuoExternalAgentsAvailability: true,
@@ -33,10 +57,12 @@ describe('AiCommonSettings', () => {
         initialDuoAgentPlatformEnabled: true,
         initialDuoCliEnabled: true,
         initialToolApprovalForSessionAvailability: AVAILABILITY_OPTIONS.DEFAULT_OFF,
+        initialDuoAutoModeAvailability: AVAILABILITY_OPTIONS.DEFAULT_OFF,
         initialNamespaceAccessRules: [],
         initialMinimumAccessLevelExecuteAsync: 30,
         initialMinimumAccessLevelExecuteSync: 10,
         initialDuoTemplateProject: null,
+        readinessCardEnabled: false,
         includeRecommendedAllowedDomains: false,
         allowAllUnixSockets: false,
         allowProjectExtension: true,
@@ -55,18 +81,9 @@ describe('AiCommonSettings', () => {
             GlLink,
           },
         },
+        ...stubs,
       },
-      slots: {
-        'ai-common-settings-top': '<div data-testid="top-slot-content">Top slot content</div>',
-        'ai-common-settings-tools':
-          '<div data-testid="tools-slot-content">Tools slot content</div>',
-        'ai-common-settings-data-privacy':
-          '<div data-testid="data-privacy-slot-content">Data privacy slot content</div>',
-        'ai-common-settings-hosting':
-          '<div data-testid="hosting-slot-content">Hosting slot content</div>',
-        'ai-common-settings-bottom':
-          '<div data-testid="bottom-slot-content">Bottom slot content</div>',
-      },
+      slots,
     });
   };
 
@@ -77,6 +94,7 @@ describe('AiCommonSettings', () => {
   const findForm = () => wrapper.findComponent(AiCommonSettingsForm);
   const findTopSettingsSlot = () => wrapper.findByTestId('top-slot-content');
   const findToolsSettingsSlot = () => wrapper.findByTestId('tools-slot-content');
+  const findAdditionalContextSlot = () => wrapper.findByTestId('additional-context-slot-content');
   const findDataPrivacySettingsSlot = () => wrapper.findByTestId('data-privacy-slot-content');
   const findHostingSettingsSlot = () => wrapper.findByTestId('hosting-slot-content');
   const findBottomSettingsSlot = () => wrapper.findByTestId('bottom-slot-content');
@@ -105,112 +123,133 @@ describe('AiCommonSettings', () => {
       ${'duoAvailability'}                    | ${'radio-changed'}                           | ${'default_on'}  | ${'never_on'}
       ${'duoRemoteFlowsAvailability'}         | ${'duo-flow-checkbox-changed'}               | ${false}         | ${true}
       ${'duoFoundationalFlowsAvailability'}   | ${'duo-foundational-flows-checkbox-changed'} | ${false}         | ${true}
+      ${'duoCodeSuggestionsAvailability'}     | ${'duo-code-suggestions-changed'}            | ${true}          | ${false}
+      ${'duoScheduledTriggersAvailability'}   | ${'duo-scheduled-triggers-checkbox-changed'} | ${true}          | ${false}
       ${'duoCustomAgentsAvailability'}        | ${'duo-custom-agents-changed'}               | ${true}          | ${false}
       ${'duoCustomFlowsAvailability'}         | ${'duo-custom-flows-changed'}                | ${true}          | ${false}
       ${'duoExternalAgentsAvailability'}      | ${'duo-external-agents-changed'}             | ${true}          | ${false}
       ${'toolApprovalForSessionAvailability'} | ${'tool-approval-for-session-changed'}       | ${'default_off'} | ${'default_on'}
+      ${'autoModelRoutingEnabled'}            | ${'auto-model-routing-changed'}              | ${null}          | ${true}
+      ${'autoModeClassifierEnabled'}          | ${'auto-mode-classifier-changed'}            | ${null}          | ${false}
     `('$param', ({ param, event, initialValue, changedValue }) => {
-      it('is omitted when untouched', () => {
-        submitForm();
+      describe('when untouched', () => {
+        it('is omitted', () => {
+          submitForm();
 
-        expect(emittedPayload()).not.toHaveProperty(param);
+          expect(emittedPayload()).not.toHaveProperty(param);
+        });
       });
 
-      it('is omitted when set back to its initial value', async () => {
-        await findForm().vm.$emit(event, changedValue);
-        await findForm().vm.$emit(event, initialValue);
-        submitForm();
+      describe('when set back to its initial value', () => {
+        it('is omitted', async () => {
+          await findForm().vm.$emit(event, changedValue);
+          await findForm().vm.$emit(event, initialValue);
+          submitForm();
 
-        expect(emittedPayload()).not.toHaveProperty(param);
+          expect(emittedPayload()).not.toHaveProperty(param);
+        });
       });
 
-      it('is sent when changed', async () => {
-        await findForm().vm.$emit(event, changedValue);
-        submitForm();
+      describe('when changed', () => {
+        it('is sent', async () => {
+          await findForm().vm.$emit(event, changedValue);
+          submitForm();
 
-        expect(emittedPayload()[param]).toBe(changedValue);
+          expect(emittedPayload()[param]).toBe(changedValue);
+        });
       });
     });
   });
 
-  it('emits submit event with correct data when form is submitted via AiCommonSettingsForm component', async () => {
-    await findForm().vm.$emit('radio-changed', AVAILABILITY_OPTIONS.DEFAULT_OFF);
-    await findForm().vm.$emit('experiment-checkbox-changed', true);
-    await findForm().vm.$emit('duo-core-checkbox-changed', true);
-    await findForm().vm.$emit('duo-flow-checkbox-changed', true);
-    await findForm().vm.$emit('duo-foundational-agents-changed', true);
-    await findForm().vm.$emit('duo-foundational-flows-checkbox-changed', true);
-    await findForm().vm.$emit('duo-external-agents-changed', false);
-    await findForm().vm.$emit('duo-custom-agents-changed', false);
-    await findForm().vm.$emit('duo-custom-flows-changed', false);
-    await findForm().vm.$emit('tool-approval-for-session-changed', AVAILABILITY_OPTIONS.DEFAULT_ON);
-    await findForm().vm.$emit('change-selected-flow-ids', [1, 2]);
-    await findForm().vm.$emit('duo-agent-platform-enabled-changed', false);
-    await findForm().vm.$emit('duo-cli-enabled-changed', false);
-    await findForm().vm.$emit('namespace-access-rules-changed', [
-      { throughNamespace: { id: 1, name: 'group' }, features: ['duo_agent_platform'] },
-    ]);
-    await findForm().vm.$emit('minimum-access-level-execute-async-changed', 40);
-    await findForm().vm.$emit('minimum-access-level-execute-sync-changed', 20);
-    await findForm().vm.$emit('change-default-image-registry', 'registry.example.com');
-    findForm().vm.$emit('submit', {
-      preventDefault: jest.fn(),
-    });
-    const emittedData = wrapper.emitted('submit')[0][0];
-    expect(emittedData).toEqual({
-      duoAvailability: AVAILABILITY_OPTIONS.DEFAULT_OFF,
-      experimentFeaturesEnabled: true,
-      duoCoreFeaturesEnabled: true,
-      promptCacheEnabled: true,
-      duoRemoteFlowsAvailability: true,
-      duoFoundationalFlowsAvailability: true,
-      duoCustomAgentsAvailability: false,
-      duoCustomFlowsAvailability: false,
-      duoExternalAgentsAvailability: false,
-      foundationalAgentsEnabled: true,
-      selectedFoundationalFlowIds: [1, 2],
-      foundationalAgentsStatuses: mockAgentStatuses,
-      duoAgentPlatformEnabled: false,
-      duoCliEnabled: false,
-      toolApprovalForSessionAvailability: AVAILABILITY_OPTIONS.DEFAULT_ON,
-      namespaceAccessRules: [
+  describe('when form is submitted via AiCommonSettingsForm component', () => {
+    it('emits submit event with correct data', async () => {
+      await findForm().vm.$emit('radio-changed', AVAILABILITY_OPTIONS.DEFAULT_OFF);
+      await findForm().vm.$emit('experiment-checkbox-changed', true);
+      await findForm().vm.$emit('duo-core-checkbox-changed', true);
+      await findForm().vm.$emit('duo-flow-checkbox-changed', true);
+      await findForm().vm.$emit('duo-foundational-agents-changed', true);
+      await findForm().vm.$emit('duo-foundational-flows-checkbox-changed', true);
+      await findForm().vm.$emit('duo-external-agents-changed', false);
+      await findForm().vm.$emit('duo-custom-agents-changed', false);
+      await findForm().vm.$emit('duo-custom-flows-changed', false);
+      await findForm().vm.$emit(
+        'tool-approval-for-session-changed',
+        AVAILABILITY_OPTIONS.DEFAULT_ON,
+      );
+      await findForm().vm.$emit('change-selected-flow-ids', [1, 2]);
+      await findForm().vm.$emit('duo-agent-platform-enabled-changed', false);
+      await findForm().vm.$emit('duo-cli-enabled-changed', false);
+      await findForm().vm.$emit('namespace-access-rules-changed', [
         { throughNamespace: { id: 1, name: 'group' }, features: ['duo_agent_platform'] },
-      ],
-      minimumAccessLevelExecuteAsync: 40,
-      minimumAccessLevelExecuteSync: 20,
-      duoWorkflowsDefaultImageRegistry: 'registry.example.com',
-      duoTemplateProject: null,
+      ]);
+      await findForm().vm.$emit('minimum-access-level-execute-async-changed', 40);
+      await findForm().vm.$emit('minimum-access-level-execute-sync-changed', 20);
+      await findForm().vm.$emit('change-default-image-registry', 'registry.example.com');
+      findForm().vm.$emit('submit', {
+        preventDefault: jest.fn(),
+      });
+      const emittedData = wrapper.emitted('submit')[0][0];
+      expect(emittedData).toEqual({
+        duoAvailability: AVAILABILITY_OPTIONS.DEFAULT_OFF,
+        experimentFeaturesEnabled: true,
+        duoCoreFeaturesEnabled: true,
+        promptCacheEnabled: true,
+        duoRemoteFlowsAvailability: true,
+        duoFoundationalFlowsAvailability: true,
+        duoCustomAgentsAvailability: false,
+        duoCustomFlowsAvailability: false,
+        duoExternalAgentsAvailability: false,
+        foundationalAgentsEnabled: true,
+        selectedFoundationalFlowIds: [1, 2],
+        foundationalAgentsStatuses: mockAgentStatuses,
+        duoAgentPlatformEnabled: false,
+        duoCliEnabled: false,
+        toolApprovalForSessionAvailability: AVAILABILITY_OPTIONS.DEFAULT_ON,
+        namespaceAccessRules: [
+          { throughNamespace: { id: 1, name: 'group' }, features: ['duo_agent_platform'] },
+        ],
+        minimumAccessLevelExecuteAsync: 40,
+        minimumAccessLevelExecuteSync: 20,
+        duoWorkflowsDefaultImageRegistry: 'registry.example.com',
+        duoTemplateProject: null,
+      });
     });
   });
 
-  it('re-emits radio-changed event to parent when form emits radio-changed', async () => {
-    await findForm().vm.$emit('radio-changed', AVAILABILITY_OPTIONS.NEVER_ON);
+  describe('when form emits radio-changed', () => {
+    it('re-emits radio-changed event to parent', async () => {
+      await findForm().vm.$emit('radio-changed', AVAILABILITY_OPTIONS.NEVER_ON);
 
-    expect(wrapper.emitted('radio-changed')).toEqual([[AVAILABILITY_OPTIONS.NEVER_ON]]);
+      expect(wrapper.emitted('radio-changed')).toEqual([[AVAILABILITY_OPTIONS.NEVER_ON]]);
+    });
   });
 
-  it('does not include namespaceAccessRules in submit event when they have not been changed', async () => {
-    await findForm().vm.$emit('submit', {
-      preventDefault: jest.fn(),
+  describe('when the namespace access rules have not been changed', () => {
+    it('does not include namespaceAccessRules in submit event', async () => {
+      await findForm().vm.$emit('submit', {
+        preventDefault: jest.fn(),
+      });
+
+      const emittedData = wrapper.emitted('submit')[0][0];
+
+      expect(emittedData).not.toHaveProperty('namespaceAccessRules');
     });
-
-    const emittedData = wrapper.emitted('submit')[0][0];
-
-    expect(emittedData).not.toHaveProperty('namespaceAccessRules');
   });
 
-  it('includes namespaceAccessRules when a change has been made', async () => {
-    await findForm().vm.$emit('namespace-access-rules-changed', [
-      { throughNamespace: { id: 1, name: 'group' }, features: ['duo_agent_platform'] },
-    ]);
+  describe('when a change has been made', () => {
+    it('includes namespaceAccessRules', async () => {
+      await findForm().vm.$emit('namespace-access-rules-changed', [
+        { throughNamespace: { id: 1, name: 'group' }, features: ['duo_agent_platform'] },
+      ]);
 
-    await findForm().vm.$emit('submit', {
-      preventDefault: jest.fn(),
+      await findForm().vm.$emit('submit', {
+        preventDefault: jest.fn(),
+      });
+
+      const emittedData = wrapper.emitted('submit')[0][0];
+
+      expect(emittedData).toHaveProperty('namespaceAccessRules');
     });
-
-    const emittedData = wrapper.emitted('submit')[0][0];
-
-    expect(emittedData).toHaveProperty('namespaceAccessRules');
   });
 
   describe('when on general settings page', () => {
@@ -239,6 +278,7 @@ describe('AiCommonSettings', () => {
     it('renders ai-common-settings slots', () => {
       expect(findTopSettingsSlot().exists()).toBe(true);
       expect(findToolsSettingsSlot().exists()).toBe(true);
+      expect(findAdditionalContextSlot().exists()).toBe(true);
       expect(findDataPrivacySettingsSlot().exists()).toBe(true);
       expect(findHostingSettingsSlot().exists()).toBe(true);
       expect(findBottomSettingsSlot().exists()).toBe(true);
@@ -256,6 +296,7 @@ describe('AiCommonSettings', () => {
 
     it('renders correct title in PageHeading', () => {
       expect(findPageHeading().props('heading')).toBe('Configuration');
+      expect(wrapper.find('h1.gl-sr-only').exists()).toBe(false);
     });
 
     it('renders correct subtitle in PageHeading', () => {
@@ -265,6 +306,7 @@ describe('AiCommonSettings', () => {
     it('renders ai-common-settings slots', () => {
       expect(findTopSettingsSlot().exists()).toBe(true);
       expect(findToolsSettingsSlot().exists()).toBe(true);
+      expect(findAdditionalContextSlot().exists()).toBe(true);
       expect(findDataPrivacySettingsSlot().exists()).toBe(true);
       expect(findHostingSettingsSlot().exists()).toBe(true);
       expect(findBottomSettingsSlot().exists()).toBe(true);
@@ -274,12 +316,27 @@ describe('AiCommonSettings', () => {
       expect(findForm().props('initialNamespaceAccessRules')).toEqual([]);
     });
 
-    it('re-emits code-review-flow-consent-given event when form emits code-review-flow-consent-given', async () => {
-      await findForm().vm.$emit('code-review-flow-consent-given');
+    describe('when form emits code-review-flow-consent-given', () => {
+      it('re-emits code-review-flow-consent-given event', async () => {
+        await findForm().vm.$emit('code-review-flow-consent-given');
 
-      expect(wrapper.emitted('code-review-flow-consent-given')).toHaveLength(1);
+        expect(wrapper.emitted('code-review-flow-consent-given')).toHaveLength(1);
+      });
     });
   });
+
+  describe.each([true, false])(
+    'when a save is running and onGeneralSettingsPage is %s',
+    (onGeneralSettingsPage) => {
+      beforeEach(() => {
+        createComponent({ props: { isSaving: true }, provide: { onGeneralSettingsPage } });
+      });
+
+      it('passes isSaving to the form', () => {
+        expect(findForm().props('isSaving')).toBe(true);
+      });
+    },
+  );
 
   describe('duo CLI enabled', () => {
     it('passes initialDuoCliEnabled to the form', () => {
@@ -330,20 +387,24 @@ describe('AiCommonSettings', () => {
   });
 
   describe('minimum access level permissions', () => {
-    it('updates internal state when form emits minimum-access-level-execute-async-changed', async () => {
-      expect(wrapper.vm.minimumAccessLevelExecuteAsync).toBe(30);
+    describe('when form emits minimum-access-level-execute-async-changed', () => {
+      it('updates internal state', async () => {
+        expect(wrapper.vm.minimumAccessLevelExecuteAsync).toBe(30);
 
-      await findForm().vm.$emit('minimum-access-level-execute-async-changed', 40);
+        await findForm().vm.$emit('minimum-access-level-execute-async-changed', 40);
 
-      expect(wrapper.vm.minimumAccessLevelExecuteAsync).toBe(40);
+        expect(wrapper.vm.minimumAccessLevelExecuteAsync).toBe(40);
+      });
     });
 
-    it('updates internal state when form emits minimum-access-level-execute-sync-changed', async () => {
-      expect(wrapper.vm.minimumAccessLevelExecuteSync).toBe(10);
+    describe('when form emits minimum-access-level-execute-sync-changed', () => {
+      it('updates internal state', async () => {
+        expect(wrapper.vm.minimumAccessLevelExecuteSync).toBe(10);
 
-      await findForm().vm.$emit('minimum-access-level-execute-sync-changed', 20);
+        await findForm().vm.$emit('minimum-access-level-execute-sync-changed', 20);
 
-      expect(wrapper.vm.minimumAccessLevelExecuteSync).toBe(20);
+        expect(wrapper.vm.minimumAccessLevelExecuteSync).toBe(20);
+      });
     });
 
     it('includes minimum access levels in submit event', async () => {
@@ -362,12 +423,14 @@ describe('AiCommonSettings', () => {
   });
 
   describe('duo workflows default image registry', () => {
-    it('updates internal state when form emits change-default-image-registry', async () => {
-      expect(wrapper.vm.duoWorkflowsDefaultImageRegistry).toBe('');
+    describe('when form emits change-default-image-registry', () => {
+      it('updates internal state', async () => {
+        expect(wrapper.vm.duoWorkflowsDefaultImageRegistry).toBe('');
 
-      await findForm().vm.$emit('change-default-image-registry', 'registry.example.com');
+        await findForm().vm.$emit('change-default-image-registry', 'registry.example.com');
 
-      expect(wrapper.vm.duoWorkflowsDefaultImageRegistry).toBe('registry.example.com');
+        expect(wrapper.vm.duoWorkflowsDefaultImageRegistry).toBe('registry.example.com');
+      });
     });
 
     it('includes duo workflows default image registry in submit event', async () => {
@@ -379,6 +442,96 @@ describe('AiCommonSettings', () => {
       const emittedData = wrapper.emitted('submit')[0][0];
       expect(emittedData).toMatchObject({
         duoWorkflowsDefaultImageRegistry: 'registry.example.com',
+      });
+    });
+  });
+
+  describe('when the group readiness card is on', () => {
+    beforeEach(() => {
+      createComponent({
+        provide: {
+          onGeneralSettingsPage: false,
+          isGroupSettings: true,
+          readinessCardEnabled: true,
+        },
+      });
+    });
+
+    it('replaces the page heading with a hidden page title', () => {
+      expect(findPageHeading().exists()).toBe(false);
+      expect(wrapper.find('h1.gl-sr-only').text()).toBe('Configuration');
+      expect(findForm().exists()).toBe(true);
+    });
+
+    it('forwards the heading level the form hands to the tools slot', () => {
+      createComponent({
+        provide: {
+          onGeneralSettingsPage: false,
+          isGroupSettings: true,
+          readinessCardEnabled: true,
+        },
+        // The plain tools slot would win over the scoped one under Vue 3.
+        slots: omit(defaultSlots, 'ai-common-settings-tools'),
+        scopedSlots: {
+          'ai-common-settings-tools':
+            '<div data-testid="tools-slot-scope">{{ props.sectioned }} {{ props.headingTag }}</div>',
+        },
+        stubs: {
+          AiCommonSettingsForm: stubComponent(AiCommonSettingsForm, {
+            template:
+              '<div><slot name="ai-common-settings-tools" v-bind="{ sectioned: true, headingTag: \'h3\' }"></slot></div>',
+          }),
+        },
+      });
+
+      expect(wrapper.findByTestId('tools-slot-scope').text()).toBe('true h3');
+    });
+
+    it('forwards the additional context slot props', () => {
+      createComponent({
+        slots: omit(defaultSlots, 'ai-common-settings-additional-context'),
+        scopedSlots: {
+          'ai-common-settings-additional-context':
+            '<div data-testid="additional-context-slot-scope">{{ props.foundationOn }}</div>',
+        },
+        stubs: {
+          AiCommonSettingsForm: stubComponent(AiCommonSettingsForm, {
+            template:
+              '<div><slot name="ai-common-settings-additional-context" v-bind="{ foundationOn: false }"></slot></div>',
+          }),
+        },
+      });
+
+      expect(wrapper.findByTestId('additional-context-slot-scope').text()).toBe('false');
+    });
+
+    // The General settings and Configuration layouts each forward the slot in their own template.
+    describe.each`
+      layout                        | onGeneralSettingsPage
+      ${'General settings'}         | ${true}
+      ${'GitLab Duo Configuration'} | ${false}
+    `('in the $layout layout', ({ onGeneralSettingsPage }) => {
+      it('lets the data privacy slot content read the heading levels the form provides', () => {
+        const SlotContent = {
+          name: 'DataPrivacySlotContent',
+          inject: ['dataPrivacyHeadings'],
+          template:
+            '<div data-testid="data-privacy-slot">{{ dataPrivacyHeadings.sectionHeadingTag }}</div>',
+        };
+
+        createComponent({
+          provide: { onGeneralSettingsPage, isGroupSettings: true, readinessCardEnabled: true },
+          slots: { ...defaultSlots, 'ai-common-settings-data-privacy': SlotContent },
+          stubs: {
+            DataPrivacySlotContent: false,
+            AiCommonSettingsForm: stubComponent(AiCommonSettingsForm, {
+              provide: { dataPrivacyHeadings: { sectionHeadingTag: 'h4' } },
+              template: '<div><slot name="ai-common-settings-data-privacy"></slot></div>',
+            }),
+          },
+        });
+
+        expect(wrapper.findByTestId('data-privacy-slot').text()).toBe('h4');
       });
     });
   });

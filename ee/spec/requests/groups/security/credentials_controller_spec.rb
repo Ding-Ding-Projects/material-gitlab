@@ -255,7 +255,7 @@ RSpec.describe Groups::Security::CredentialsController, :saas, feature_category:
     it_behaves_like 'credentials inventory revoke project & group access tokens', group_credentials_inventory: true
 
     shared_examples_for 'responds with 404' do
-      it do
+      it 'returns 404' do
         put revoke_group_security_credential_path(group_id: group_id, id: token_id)
 
         expect(response).to have_gitlab_http_status(:not_found)
@@ -263,7 +263,7 @@ RSpec.describe Groups::Security::CredentialsController, :saas, feature_category:
     end
 
     shared_examples_for 'displays the flash success message' do
-      it do
+      it 'redirects to the credentials inventory with a revoked notice' do
         put revoke_group_security_credential_path(group_id: group_id, id: token_id)
 
         expect(response).to redirect_to(group_security_credentials_path)
@@ -272,7 +272,7 @@ RSpec.describe Groups::Security::CredentialsController, :saas, feature_category:
     end
 
     shared_examples_for 'displays the flash error message' do
-      it do
+      it 'redirects to the credentials inventory with a not permitted alert' do
         put revoke_group_security_credential_path(group_id: group_id, id: token_id)
 
         expect(response).to redirect_to(group_security_credentials_path)

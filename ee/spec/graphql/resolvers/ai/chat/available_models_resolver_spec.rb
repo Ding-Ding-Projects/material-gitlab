@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Resolvers::Ai::Chat::AvailableModelsResolver, :saas, feature_category: :duo_chat do
+RSpec.describe Resolvers::Ai::Chat::AvailableModelsResolver, :saas, feature_category: :chat_engine do
   include GraphqlHelpers
 
   let_it_be_with_reload(:group) { create(:group) }
@@ -55,7 +55,9 @@ RSpec.describe Resolvers::Ai::Chat::AvailableModelsResolver, :saas, feature_cate
       ref: 'claude_sonnet_4_20250514',
       model_provider: 'Anthropic',
       model_description: 'Fast, cost-effective responses.',
-      cost_indicator: '$$$'
+      cost_indicator: '$$$',
+      effort_levels: [],
+      requires_paid_credits: false
     }
   end
 
@@ -66,14 +68,18 @@ RSpec.describe Resolvers::Ai::Chat::AvailableModelsResolver, :saas, feature_cate
         ref: 'claude_sonnet_4_20250514',
         model_provider: 'Anthropic',
         model_description: 'Fast, cost-effective responses.',
-        cost_indicator: '$$$'
+        cost_indicator: '$$$',
+        effort_levels: [],
+        requires_paid_credits: false
       },
       {
         name: 'Claude Sonnet 3.7',
         ref: 'claude_sonnet_3_7_20250219',
         model_provider: 'Anthropic',
         model_description: 'Fast, cost-effective responses.',
-        cost_indicator: '$$$'
+        cost_indicator: '$$$',
+        effort_levels: [],
+        requires_paid_credits: false
       }
     ]
   end
@@ -109,7 +115,8 @@ RSpec.describe Resolvers::Ai::Chat::AvailableModelsResolver, :saas, feature_cate
           .with(
             anything,
             model_definitions: model_definitions,
-            current_user: current_user
+            current_user: current_user,
+            credit_gate: an_instance_of(::Ai::ModelSelection::CreditGate)
           )
           .and_call_original
 

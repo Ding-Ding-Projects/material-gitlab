@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Mutations::Boards::Issues::IssueMoveList do
+RSpec.describe Mutations::Boards::Issues::IssueMoveList, feature_category: :planning_views do
   include GraphqlHelpers
 
   let_it_be(:group) { create(:group, :public) }
@@ -30,7 +30,7 @@ RSpec.describe Mutations::Boards::Issues::IssueMoveList do
   end
 
   describe '#resolve' do
-    subject do
+    subject(:result) do
       sync(resolve(described_class, args: params.merge(move_params), ctx: current_ctx))
     end
 
@@ -40,7 +40,7 @@ RSpec.describe Mutations::Boards::Issues::IssueMoveList do
 
         it 'generates an error' do
           expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ArgumentError, 'Both fromListId and toListId must be present') do
-            subject
+            result
           end
         end
       end
@@ -51,7 +51,7 @@ RSpec.describe Mutations::Boards::Issues::IssueMoveList do
 
       it 'generates an error' do
         expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ArgumentError, 'At least one of the arguments fromListId, toListId, positionInList, moveAfterId, or moveBeforeId is required') do
-          subject
+          result
         end
       end
     end
@@ -62,8 +62,8 @@ RSpec.describe Mutations::Boards::Issues::IssueMoveList do
       end
 
       it 'raises an error' do
-        expect(subject).to be_a(::GraphQL::CoercionError)
-        expect(subject.message).to eq("\"#{params[:board_id]}\" does not represent an instance of Board")
+        expect(result).to be_a(::GraphQL::CoercionError)
+        expect(result.message).to eq("\"#{params[:board_id]}\" does not represent an instance of Board")
       end
     end
 
@@ -75,7 +75,7 @@ RSpec.describe Mutations::Boards::Issues::IssueMoveList do
 
         it 'generates an error' do
           expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ArgumentError, 'Both fromListId and toListId are required when positionInList is given') do
-            subject
+            result
           end
         end
       end
@@ -85,7 +85,7 @@ RSpec.describe Mutations::Boards::Issues::IssueMoveList do
 
         it 'generates an error' do
           expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ArgumentError, 'positionInList is mutually exclusive with any of moveBeforeId or moveAfterId') do
-            subject
+            result
           end
         end
       end
@@ -95,8 +95,18 @@ RSpec.describe Mutations::Boards::Issues::IssueMoveList do
 
         it 'generates an error' do
           expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ArgumentError, 'positionInList is mutually exclusive with any of moveBeforeId or moveAfterId') do
-            subject
+            result
           end
+        end
+      end
+
+      context 'when the list IDs are not lists on the board' do
+        let(:move_params) do
+          { from_list_id: global_id_of(list1).to_s, to_list_id: global_id_of(list2).to_s, position_in_list: 0 }
+        end
+
+        it 'returns an error' do
+          expect(result[:errors]).to contain_exactly('Item could not be moved. Check the list IDs and your permissions on this board.')
         end
       end
 
@@ -105,7 +115,7 @@ RSpec.describe Mutations::Boards::Issues::IssueMoveList do
 
         it 'generates an error' do
           expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ArgumentError, "positionInList must be >= 0 or #{Boards::Issues::MoveService::LIST_END_POSITION}") do
-            subject
+            result
           end
         end
       end
@@ -113,7 +123,7 @@ RSpec.describe Mutations::Boards::Issues::IssueMoveList do
 
     context 'when user have access to resources' do
       it 'moves and repositions issue' do
-        subject
+        result
 
         expect(issue1.reload.labels).to eq([testing])
         expect(issue1.relative_position).to be < existing_issue2.relative_position
@@ -121,11 +131,33 @@ RSpec.describe Mutations::Boards::Issues::IssueMoveList do
       end
     end
 
+    context 'when the list IDs are not lists on the board' do
+      let(:move_params) { { from_list_id: global_id_of(list1).to_s, to_list_id: global_id_of(list2).to_s } }
+
+      it 'returns an error and does not move the issue' do
+        expect(result[:errors]).to contain_exactly('Item could not be moved. Check the list IDs and your permissions on this board.')
+        expect(issue1.reload.labels).to eq([development])
+      end
+    end
+
+    context 'when the user can update the issue but cannot move it' do
+      let_it_be(:guest_issue) { create(:labeled_issue, project: project, labels: [development], author: guest) }
+
+      let(:current_ctx) { { current_user: guest } }
+      let(:params) { { board_id: global_id_of(board), project_path: project.full_path, iid: guest_issue.iid.to_s } }
+      let(:move_params) { { from_list_id: list1.id, to_list_id: list2.id } }
+
+      it 'returns an error and does not move the issue' do
+        expect(result[:errors]).to contain_exactly('Item could not be moved. Check the list IDs and your permissions on this board.')
+        expect(guest_issue.reload.labels).to eq([development])
+      end
+    end
+
     context 'when user cannot update issue' do
       let(:current_ctx) { { current_user: guest } }
 
       specify do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { result }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
   end

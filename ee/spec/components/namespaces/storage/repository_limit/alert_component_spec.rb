@@ -69,12 +69,12 @@ RSpec.describe Namespaces::Storage::RepositoryLimit::AlertComponent, :saas, feat
 
       it 'renders free tier alert title' do
         render_inline(component)
-        expect(page).to have_content(alert_title_free_tier)
+        expect(page).to have_text(alert_title_free_tier)
       end
 
       it 'renders the alert message' do
         render_inline(component)
-        expect(page).to have_content(alert_message_above_limit)
+        expect(page).to have_text(alert_message_above_limit)
       end
 
       context 'when group is paid' do
@@ -87,12 +87,12 @@ RSpec.describe Namespaces::Storage::RepositoryLimit::AlertComponent, :saas, feat
 
         it 'renders the default alert title' do
           render_inline(component)
-          expect(page).to have_content(alert_title_default)
+          expect(page).to have_text(alert_title_default)
         end
 
         it 'renders the alert message' do
           render_inline(component)
-          expect(page).to have_content(alert_message_above_limit)
+          expect(page).to have_text(alert_message_above_limit)
         end
 
         context 'when group is subject to high limit' do
@@ -109,7 +109,7 @@ RSpec.describe Namespaces::Storage::RepositoryLimit::AlertComponent, :saas, feat
 
           it 'renders the alert message' do
             render_inline(component)
-            expect(page).to have_content(alert_message_above_limit_with_high_limit)
+            expect(page).to have_text(alert_message_above_limit_with_high_limit)
           end
         end
       end
@@ -126,12 +126,12 @@ RSpec.describe Namespaces::Storage::RepositoryLimit::AlertComponent, :saas, feat
 
         it 'renders the alert title' do
           render_inline(component)
-          expect(page).to have_content(alert_title_purchased_storage)
+          expect(page).to have_text(alert_title_purchased_storage)
         end
 
         it 'renders the alert message' do
           render_inline(component)
-          expect(page).to have_content(alert_message_below_limit)
+          expect(page).to have_text(alert_message_below_limit)
         end
 
         it 'renders the correct callout data' do
@@ -158,12 +158,78 @@ RSpec.describe Namespaces::Storage::RepositoryLimit::AlertComponent, :saas, feat
 
         it 'renders the alert title' do
           render_inline(component)
-          expect(page).to have_content(alert_title_default)
+          expect(page).to have_text(alert_title_default)
         end
 
         it 'renders the alert message' do
           render_inline(component)
-          expect(page).to have_content(alert_message_above_limit)
+          expect(page).to have_text(alert_message_above_limit)
+        end
+      end
+    end
+
+    context 'when the purchased storage comes from the Organization nominated group' do
+      before do
+        allow(group).to receive_messages(
+          repository_size_excess_project_count: 1,
+          additional_purchased_storage_size: 0,
+          actual_additional_purchased_storage_size: 1
+        )
+        allow_next_instance_of(::Namespaces::Storage::RepositoryLimit::Enforcement) do |size_checker|
+          allow(size_checker).to receive_messages(
+            usage_ratio: 1,
+            above_size_limit?: true
+          )
+        end
+      end
+
+      it 'renders the purchased storage alert title' do
+        render_inline(component)
+        expect(page).to have_text(alert_title_default)
+        expect(page).to have_no_text(alert_title_free_tier)
+      end
+
+      context 'when the group is billed through another top-level group' do
+        let(:nominated_group) { build_stubbed(:group) }
+
+        before do
+          allow(group).to receive(:organization_billing_namespace).and_return(nominated_group)
+          allow(nominated_group).to receive(:actual_repository_size_limit).and_return(10.gigabytes)
+
+          allow(Ability).to receive(:allowed?).and_call_original
+          stub_ability(user, group, admin_namespace: true)
+          stub_ability(user, project_over_limit, read_limit_alert: true)
+        end
+
+        it 'links the purchase to the nominated group and offers it in the text' do
+          stub_ability(user, nominated_group, update_gitlab_subscription_storage: true, read_group_member: true)
+
+          render_inline(component)
+
+          # A whole query value, not always the last: the Customers Portal URL adds plan_type after it.
+          expect(page).to have_link('Purchase more storage', href: /[?&]gl_namespace_id=#{nominated_group.id}(&|\z)/)
+          expect(page).to have_text(alert_message_above_limit)
+        end
+
+        it 'tells users who cannot buy storage for the nominated group to ask its owners, without a purchase link' do
+          stub_ability(user, nominated_group, update_gitlab_subscription_storage: false, read_group_member: true)
+
+          render_inline(component)
+
+          expect(page).to have_no_link('Purchase more storage')
+          expect(page).to have_text(alert_message_non_owner_copy)
+          expect(page).to have_link('owner role for this namespace',
+            href: Gitlab::Routing.url_helpers.group_group_members_path(nominated_group))
+        end
+
+        it 'links to the current group members when the user cannot see the nominated group members' do
+          stub_ability(user, nominated_group, update_gitlab_subscription_storage: false, read_group_member: false)
+
+          render_inline(component)
+
+          expect(page).to have_text(alert_message_non_owner_copy)
+          expect(page).to have_link('owner role for this namespace',
+            href: Gitlab::Routing.url_helpers.group_group_members_path(group))
         end
       end
     end
@@ -189,15 +255,29 @@ RSpec.describe Namespaces::Storage::RepositoryLimit::AlertComponent, :saas, feat
 
       it 'renders the approaching limit alert title' do
         render_inline(component)
-        expect(page).to have_content("We've noticed an unusually high storage usage on #{group.name}")
+        expect(page).to have_text("We've noticed an unusually high storage usage on #{group.name}")
       end
 
       it 'renders the approaching limit alert message' do
         render_inline(component)
-        expect(page).to have_content(
+        expect(page).to have_text(
           "To manage your usage and prevent your projects from being placed in a read-only state, " \
             "you should immediately reduce storage, or contact support to help you manage your usage."
         )
+      end
+
+      context 'when the warning is already cached', :use_clean_rails_memory_store_caching do
+        it 'does not query the namespace projects again' do
+          render_inline(described_class.new(context: project_over_limit, user: user))
+
+          expect_next_instance_of(::Namespaces::Storage::RepositoryLimit::Enforcement) do |size_checker|
+            expect(size_checker).not_to receive(:has_projects_over_high_limit_warning_threshold?)
+          end
+
+          render_inline(described_class.new(context: project_over_limit, user: user))
+
+          expect(page).to have_text("We've noticed an unusually high storage usage on #{group.name}")
+        end
       end
 
       context 'when there are also projects over limit' do
@@ -215,7 +295,7 @@ RSpec.describe Namespaces::Storage::RepositoryLimit::AlertComponent, :saas, feat
         it 'renders above limit alert title' do
           render_inline(component)
 
-          expect(page).to have_content(alert_title_default)
+          expect(page).to have_text(alert_title_default)
         end
       end
     end
@@ -234,7 +314,7 @@ RSpec.describe Namespaces::Storage::RepositoryLimit::AlertComponent, :saas, feat
 
       it 'renders the non-owner copy' do
         render_inline(component)
-        expect(page).to have_content(alert_message_non_owner_copy)
+        expect(page).to have_text(alert_message_non_owner_copy)
       end
     end
 
@@ -260,7 +340,7 @@ RSpec.describe Namespaces::Storage::RepositoryLimit::AlertComponent, :saas, feat
 
       it 'does not render the alert' do
         render_inline(component)
-        expect(page).not_to have_content(alert_title_free_tier)
+        expect(page).to have_no_text(alert_title_free_tier)
       end
     end
 
@@ -287,7 +367,7 @@ RSpec.describe Namespaces::Storage::RepositoryLimit::AlertComponent, :saas, feat
 
       it 'does not render the alert' do
         render_inline(component)
-        expect(page).not_to have_content(alert_title_free_tier)
+        expect(page).to have_no_text(alert_title_free_tier)
       end
 
       context 'when group is a user namespace' do
@@ -300,7 +380,7 @@ RSpec.describe Namespaces::Storage::RepositoryLimit::AlertComponent, :saas, feat
 
         it 'renders the alert' do
           render_inline(component)
-          expect(page).to have_content(alert_title_free_tier)
+          expect(page).to have_text(alert_title_free_tier)
         end
       end
 
@@ -312,7 +392,7 @@ RSpec.describe Namespaces::Storage::RepositoryLimit::AlertComponent, :saas, feat
 
         it 'renders the alert' do
           render_inline(component)
-          expect(page).to have_content(alert_title_free_tier)
+          expect(page).to have_text(alert_title_free_tier)
         end
       end
     end

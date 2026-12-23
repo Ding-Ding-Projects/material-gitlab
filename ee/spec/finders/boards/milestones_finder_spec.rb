@@ -4,28 +4,31 @@ require 'spec_helper'
 
 RSpec.describe Boards::MilestonesFinder, feature_category: :planning_views do
   describe '#execute' do
-    let(:group) { create(:group) }
-    let(:nested_group) { create(:group, parent: group) }
-    let(:deep_nested_group) { create(:group, parent: group) }
+    let_it_be(:group) { create(:group) }
+    let_it_be(:nested_group) { create(:group, parent: group) }
+    let_it_be(:deep_nested_group) { create(:group, parent: group) }
 
-    let(:group_project) { create(:project, group: group) }
-    let(:nested_group_project) { create(:project, group: nested_group) }
+    let_it_be(:group_project) { create(:project, group: group) }
+    let_it_be(:nested_group_project) { create(:project, group: nested_group) }
 
-    let!(:group_milestone) { create(:milestone, group: group, project: nil) }
-    let!(:group_project_milestone) { create(:milestone, project: group_project, group: nil) }
-    let!(:nested_group_project_milestone) { create(:milestone, project: nested_group_project, group: nil) }
-    let!(:nested_group_milestone) { create(:milestone, group: nested_group, project: nil) }
-    let!(:deep_nested_group_milestone) { create(:milestone, group: deep_nested_group, project: nil) }
+    let_it_be(:group_milestone) { create(:milestone, group: group, project: nil) }
+    let_it_be(:group_project_milestone) { create(:milestone, project: group_project, group: nil) }
+    let_it_be(:nested_group_project_milestone) { create(:milestone, project: nested_group_project, group: nil) }
+    let_it_be(:nested_group_milestone) { create(:milestone, group: nested_group, project: nil) }
+    let_it_be(:deep_nested_group_milestone) { create(:milestone, group: deep_nested_group, project: nil) }
 
-    let(:user) { create(:user) }
+    let_it_be(:user) { create(:user) }
+
     let(:finder) { described_class.new(board, user) }
 
+    before_all do
+      group.add_developer(user)
+    end
+
     context 'when project board' do
-      let(:board) { create(:board, project: nested_group_project, group: nil) }
+      let_it_be(:board) { create(:board, project: nested_group_project, group: nil) }
 
       it 'returns milestones from board project and ancestors groups' do
-        group.add_developer(user)
-
         results = finder.execute
 
         expect(results).to contain_exactly(
@@ -37,11 +40,9 @@ RSpec.describe Boards::MilestonesFinder, feature_category: :planning_views do
     end
 
     context 'when group board' do
-      let(:board) { create(:board, project: nil, group: nested_group) }
+      let_it_be(:board) { create(:board, project: nil, group: nested_group) }
 
       it 'returns milestones from board group and its ancestors' do
-        group.add_developer(user)
-
         results = finder.execute
 
         expect(results).to contain_exactly(group_milestone, nested_group_milestone)

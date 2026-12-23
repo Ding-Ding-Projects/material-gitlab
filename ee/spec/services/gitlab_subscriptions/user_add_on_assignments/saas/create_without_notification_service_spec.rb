@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSubscriptions::UserAddOnAssignments::Saas::CreateWithoutNotificationService, feature_category: :seat_cost_management do
+RSpec.describe GitlabSubscriptions::UserAddOnAssignments::Saas::CreateWithoutNotificationService, :saas_gitlab_com_subscriptions, feature_category: :seat_cost_management do
   let_it_be(:namespace) { create(:group) }
   let_it_be(:add_on) { create(:gitlab_subscription_add_on) }
   let_it_be(:add_on_purchase) { create(:gitlab_subscription_add_on_purchase, namespace: namespace, add_on: add_on) }
@@ -13,7 +13,6 @@ RSpec.describe GitlabSubscriptions::UserAddOnAssignments::Saas::CreateWithoutNot
   end
 
   before do
-    stub_saas_features(gitlab_com_subscriptions: true)
     ::Users::Internal.in_organization(namespace.organization_id).duo_code_review_bot # ensure interal user exists
   end
 
@@ -35,7 +34,7 @@ RSpec.describe GitlabSubscriptions::UserAddOnAssignments::Saas::CreateWithoutNot
       end
 
       it 'expires the user add-on cache', :use_clean_rails_redis_caching do
-        cache_key = user.duo_pro_cache_key_formatted
+        cache_key = ::Ai::UserAuthorizer.duo_pro_cache_key_formatted(user.id)
         Rails.cache.write(cache_key, false, expires_in: 1.hour)
 
         expect { subject }.to change { Rails.cache.read(cache_key) }.from(false).to(nil)

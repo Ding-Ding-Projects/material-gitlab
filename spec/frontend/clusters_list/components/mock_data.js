@@ -1,19 +1,6 @@
 import { ACTIVE_CONNECTION_TIME } from '~/clusters_list/constants';
 import { agent, tokens, connections } from '../mocks/apollo';
 
-export const agentConfigurationsResponse = {
-  data: {
-    project: {
-      agentConfigurations: {
-        nodes: [{ agentName: 'installed-agent' }, { agentName: 'configured-agent' }],
-      },
-      clusterAgents: {
-        nodes: [{ name: 'installed-agent' }],
-      },
-    },
-  },
-};
-
 export const connectedTimeNow = new Date();
 export const connectedTimeInactive = new Date(connectedTimeNow.getTime() - ACTIVE_CONNECTION_TIME);
 
@@ -21,6 +8,7 @@ export const clusterAgents = [
   {
     name: 'agent-1',
     id: 'gid://gitlab/Clusters::Agent/1',
+    agentId: 1,
     configFolder: {
       webPath: '/agent/full/path',
     },
@@ -29,7 +17,7 @@ export const clusterAgents = [
     lastContact: null,
     project: {
       fullPath: 'path/to/project',
-      webUrl: 'https://gdk.test/path/to/project',
+      webPath: '/path/to/project',
     },
     userAccessAuthorizations: {
       config: {
@@ -41,12 +29,13 @@ export const clusterAgents = [
   {
     name: 'agent-2',
     id: 'gid://gitlab/Clusters::Agent/2',
+    agentId: 2,
     webPath: '/agent-2',
     status: 'active',
     lastContact: connectedTimeNow.getTime(),
     project: {
       fullPath: 'path/to/project',
-      webUrl: 'https://gdk.test/path/to/project',
+      webPath: '/path/to/project',
     },
     userAccessAuthorizations: null,
     connections: {
@@ -72,19 +61,20 @@ export const clusterAgents = [
   {
     name: 'agent-3',
     id: 'gid://gitlab/Clusters::Agent/3',
+    agentId: 3,
     webPath: '/agent-3',
     status: 'inactive',
     lastContact: connectedTimeInactive.getTime(),
     userAccessAuthorizations: null,
     project: {
       fullPath: 'path/to/project',
-      webUrl: 'https://gdk.test/path/to/project',
+      webPath: '/path/to/project',
     },
     connections: {
       nodes: [
         {
           metadata: { version: 'v14.6.0' },
-          warnings: [{ version: { message: 'This agent is outdated' } }],
+          warnings: [{ version: { message: 'This agent is outdated', type: 'OUTDATED' } }],
         },
       ],
     },
@@ -99,12 +89,13 @@ export const clusterAgents = [
   {
     name: 'agent-4',
     id: 'gid://gitlab/Clusters::Agent/4',
+    agentId: 4,
     webPath: '/agent-4',
     status: 'inactive',
     lastContact: connectedTimeInactive.getTime(),
     project: {
       fullPath: 'path/to/project',
-      webUrl: 'https://gdk.test/path/to/project',
+      webPath: '/path/to/project',
     },
     userAccessAuthorizations: null,
     connections: {
@@ -130,23 +121,24 @@ export const clusterAgents = [
   {
     name: 'agent-5',
     id: 'gid://gitlab/Clusters::Agent/5',
+    agentId: 5,
     webPath: '/agent-5',
     status: 'inactive',
     lastContact: connectedTimeInactive.getTime(),
     project: {
       fullPath: 'path/to/project',
-      webUrl: 'https://gdk.test/path/to/project',
+      webPath: '/path/to/project',
     },
     userAccessAuthorizations: null,
     connections: {
       nodes: [
         {
           metadata: { version: 'v14.5.0' },
-          warnings: [{ version: { message: 'This agent is outdated' } }],
+          warnings: [{ version: { message: 'This agent is outdated', type: 'OUTDATED' } }],
         },
         {
           metadata: { version: 'v14.3.0' },
-          warnings: [{ version: { message: 'This agent is outdated' } }],
+          warnings: [{ version: { message: 'This agent is outdated', type: 'OUTDATED' } }],
         },
       ],
     },
@@ -161,12 +153,13 @@ export const clusterAgents = [
   {
     name: 'agent-6',
     id: 'gid://gitlab/Clusters::Agent/6',
+    agentId: 6,
     webPath: '/agent-6',
     status: 'inactive',
     lastContact: connectedTimeInactive.getTime(),
     project: {
       fullPath: 'path/to/project',
-      webUrl: 'https://gdk.test/path/to/project',
+      webPath: '/path/to/project',
     },
     userAccessAuthorizations: null,
     connections: {
@@ -187,12 +180,13 @@ export const clusterAgents = [
   {
     name: 'agent-7',
     id: 'gid://gitlab/Clusters::Agent/7',
+    agentId: 7,
     webPath: '/agent-7',
     status: 'inactive',
     lastContact: connectedTimeInactive.getTime(),
     project: {
       fullPath: 'path/to/project',
-      webUrl: 'https://gdk.test/path/to/project',
+      webPath: '/path/to/project',
     },
     userAccessAuthorizations: null,
     connections: {
@@ -213,12 +207,13 @@ export const clusterAgents = [
   {
     name: 'agent-8',
     id: 'gid://gitlab/Clusters::Agent/8',
+    agentId: 8,
     webPath: '/agent-8',
     status: 'inactive',
     lastContact: connectedTimeInactive.getTime(),
     project: {
       fullPath: 'path/to/project',
-      webUrl: 'https://gdk.test/path/to/project',
+      webPath: '/path/to/project',
     },
     userAccessAuthorizations: null,
     connections: {
@@ -239,12 +234,13 @@ export const clusterAgents = [
   {
     name: 'agent-9',
     id: 'gid://gitlab/Clusters::Agent/9',
+    agentId: 9,
     webPath: '/agent-9',
     status: 'inactive',
     lastContact: connectedTimeInactive.getTime(),
     project: {
       fullPath: 'path/to/project',
-      webUrl: 'https://gdk.test/path/to/project',
+      webPath: '/path/to/project',
     },
     userAccessAuthorizations: null,
     connections: {
@@ -270,7 +266,7 @@ export const clusterAgents = [
     lastContact: connectedTimeInactive.getTime(),
     project: {
       fullPath: 'path/to/project',
-      webUrl: 'https://gdk.test/path/to/project',
+      webPath: '/path/to/project',
     },
     userAccessAuthorizations: null,
     isShared: true,
@@ -282,7 +278,7 @@ export const clusterAgents = [
 const agentProject = {
   id: '1',
   fullPath: 'path/to/project',
-  webUrl: 'https://gdk.test/path/to/project',
+  webPath: '/path/to/project',
 };
 
 const timestamp = '2023-05-12T15:39:58Z';
@@ -332,7 +328,7 @@ const ciAccessAuthorizedAgentsNodes = [
       project: {
         id: '2',
         fullPath: 'path/to/another/project',
-        webUrl: 'https://gdk.test/path/to/another/project',
+        webPath: '/path/to/another/project',
       },
     },
   },
@@ -351,7 +347,7 @@ const userAccessAuthorizedAgentsNodes = [
       project: {
         id: '2',
         fullPath: 'path/to/another/project',
-        webUrl: 'https://gdk.test/path/to/another/project',
+        webPath: '/path/to/another/project',
       },
     },
   },
@@ -426,7 +422,20 @@ export const treeListResponseData = {
 
 export const expectedAgentsList = [
   {
+    id: '1',
+    agentId: 1,
+    name: 'agent-1',
+    webPath: '/agent-1',
+    configFolder: undefined,
+    status: 'unused',
+    lastContact: null,
+    connections: null,
+    tokens: null,
+    project: agentProject,
+  },
+  {
     id: '2',
+    agentId: 2,
     name: 'agent-2',
     configFolder: {
       name: 'agent-2',
@@ -444,17 +453,6 @@ export const expectedAgentsList = [
         },
       ],
     },
-    project: agentProject,
-  },
-  {
-    id: '1',
-    name: 'agent-1',
-    webPath: '/agent-1',
-    configFolder: undefined,
-    status: 'unused',
-    lastContact: null,
-    connections: null,
-    tokens: null,
     project: agentProject,
   },
 ];

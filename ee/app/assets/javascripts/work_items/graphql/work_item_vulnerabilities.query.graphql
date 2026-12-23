@@ -6,7 +6,6 @@ query workItemVulnerabilities(
   $iid: String!
   $first: Int = 25
   $after: String = ""
-  $useWorkItemFeatures: Boolean = false
 ) {
   namespace(fullPath: $fullPath) {
     id
@@ -16,25 +15,8 @@ query workItemVulnerabilities(
       namespace {
         id
       }
-      widgets @skip(if: $useWorkItemFeatures) {
-        ... on WorkItemWidgetVulnerabilities {
-          type
-          relatedVulnerabilities(first: $first, after: $after) {
-            nodes {
-              id
-              state
-              severity
-              name
-              webUrl
-            }
-            pageInfo {
-              ...PageInfo
-            }
-            count
-          }
-        }
-      }
-      features @include(if: $useWorkItemFeatures) {
+
+      features {
         vulnerabilities {
           type
           relatedVulnerabilities(first: $first, after: $after) {
@@ -43,7 +25,7 @@ query workItemVulnerabilities(
               state
               severity
               name
-              webUrl
+              vulnerabilityPath
             }
             pageInfo {
               ...PageInfo

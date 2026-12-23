@@ -4,7 +4,7 @@ import { GlCollapsibleListbox, GlListboxItem } from '@gitlab/ui';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import createMockApollo from 'helpers/mock_apollo_helper';
-import updateAlertStatusMutation from '~/graphql_shared//mutations/alert_status_update.mutation.graphql';
+import updateAlertStatusMutation from '~/graphql_shared/mutations/alert_status_update.mutation.graphql';
 import Tracking from '~/tracking';
 import AlertManagementStatus from '~/vue_shared/alert_details/components/alert_status.vue';
 import mockAlerts from './mocks/alerts.json';
@@ -126,25 +126,33 @@ describe('AlertManagementStatus', () => {
         expect(wrapper.emitted('handle-updating')[1]).toEqual([false]);
       });
 
-      it('emits an error when triggered a second time', async () => {
-        await selectFirstStatusOption();
-        await selectFirstStatusOption();
-        // Should emit two errors [0,1]
-        expect(wrapper.emitted('alert-error').length > 1).toBe(true);
+      describe('when triggered a second time', () => {
+        beforeEach(async () => {
+          await selectFirstStatusOption();
+          await selectFirstStatusOption();
+        });
+
+        it('emits an error', () => {
+          expect(wrapper.emitted('alert-error').length > 1).toBe(true);
+        });
       });
     });
 
-    it('shows an error when response includes HTML errors', async () => {
-      mountComponent({
-        handler: mockUpdatedMutationResult({ errors: ['<span data-testid="htmlError" />'] }),
+    describe('when response includes HTML errors', () => {
+      beforeEach(async () => {
+        mountComponent({
+          handler: mockUpdatedMutationResult({ errors: ['<span data-testid="htmlError" />'] }),
+        });
+
+        await selectFirstStatusOption();
       });
 
-      await selectFirstStatusOption();
-
-      expect(wrapper.emitted('alert-error').length > 0).toBe(true);
-      expect(wrapper.emitted('alert-error')[0]).toEqual([
-        'There was an error while updating the status of the alert. <span data-testid="htmlError" />',
-      ]);
+      it('shows an error', () => {
+        expect(wrapper.emitted('alert-error').length > 0).toBe(true);
+        expect(wrapper.emitted('alert-error')[0]).toEqual([
+          'There was an error while updating the status of the alert. <span data-testid="htmlError" />',
+        ]);
+      });
     });
   });
 
@@ -171,33 +179,42 @@ describe('AlertManagementStatus', () => {
       jest.spyOn(Tracking, 'event');
     });
 
-    it('should not track alert status updates when the tracking options do not exist', async () => {
-      mountComponent({});
-      Tracking.event.mockClear();
+    describe('when the tracking options do not exist', () => {
+      beforeEach(async () => {
+        mountComponent({});
+        Tracking.event.mockClear();
 
-      findFirstStatusOption().vm.$emit('click');
+        findFirstStatusOption().vm.$emit('click');
 
-      await waitForPromises();
+        await waitForPromises();
+      });
 
-      expect(Tracking.event).not.toHaveBeenCalled();
+      it('should not track alert status updates', () => {
+        expect(Tracking.event).not.toHaveBeenCalled();
+      });
     });
 
-    it('should track alert status updates when the tracking options exist', async () => {
+    describe('when the tracking options exist', () => {
       const trackAlertStatusUpdateOptions = {
         category: 'Alert Management',
         action: 'update_alert_status',
         label: 'Status',
       };
-      mountComponent({
-        provide: { trackAlertStatusUpdateOptions },
-        handler: mockUpdatedMutationResult({ nodes: mockAlerts }),
-      });
-      Tracking.event.mockClear();
-      await selectFirstStatusOption();
 
-      const status = findFirstStatusOption().text();
-      const { category, action, label } = trackAlertStatusUpdateOptions;
-      expect(Tracking.event).toHaveBeenCalledWith(category, action, { label, property: status });
+      beforeEach(async () => {
+        mountComponent({
+          provide: { trackAlertStatusUpdateOptions },
+          handler: mockUpdatedMutationResult({ nodes: mockAlerts }),
+        });
+        Tracking.event.mockClear();
+        await selectFirstStatusOption();
+      });
+
+      it('should track alert status updates', () => {
+        const status = findFirstStatusOption().text();
+        const { category, action, label } = trackAlertStatusUpdateOptions;
+        expect(Tracking.event).toHaveBeenCalledWith(category, action, { label, property: status });
+      });
     });
   });
 });

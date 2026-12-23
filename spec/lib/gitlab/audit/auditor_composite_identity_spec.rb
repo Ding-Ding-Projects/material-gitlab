@@ -50,6 +50,21 @@ RSpec.describe Gitlab::Audit::Auditor, ':request_store enabled composite identit
     end
   end
 
+  context 'when the caller passes a composite identity author' do
+    let(:author) { Gitlab::Audit::CompositeIdentityAuthor.new(service_account, human_author: human) }
+
+    it 'attributes the persisted event to the service account and records human author details',
+      :aggregate_failures do
+      expect(emitted_event.author_id).to eq(service_account.id)
+      expect(emitted_event.author_name).to eq("#{service_account.name} on behalf of #{human.to_reference}")
+      expect(emitted_event.details).to include(
+        human_author_id: human.id,
+        human_author_name: human.name,
+        human_author_username: human.username
+      )
+    end
+  end
+
   context 'when the service account is linked in the permission_check context' do
     let(:author) { human }
 

@@ -8,6 +8,8 @@ module Mutations
 
         include ResolvesProject
 
+        authorize :create_escalation_policy
+
         authorize_granular_token permissions: :create_escalation_policy,
           boundary_argument: :project_path, boundary_type: :project
 
@@ -42,7 +44,7 @@ module Mutations
 
         private
 
-        def find_object(project_path:, **args)
+        def find_object(project_path:, **_args)
           resolve_project(full_path: project_path).sync
         end
 

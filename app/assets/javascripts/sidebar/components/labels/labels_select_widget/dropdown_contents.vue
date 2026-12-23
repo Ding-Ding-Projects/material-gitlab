@@ -81,13 +81,14 @@ export default {
       required: true,
     },
   },
-  emits: ['closeDropdown', 'setLabels'],
+  emits: ['set-labels'],
   data() {
     return {
       showDropdownContentsCreateView: false,
       localSelectedLabels: [...this.selectedLabels],
       isDirty: false,
       searchKey: '',
+      preventClose: false,
     };
   },
   computed: {
@@ -145,7 +146,7 @@ export default {
   created() {
     this.debouncedSearchKeyUpdate = debounce(this.setSearchKey, DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
   },
-  beforeDestroy() {
+  beforeUnmount() {
     this.debouncedSearchKeyUpdate.cancel();
   },
   methods: {
@@ -163,10 +164,27 @@ export default {
       if (!this.isDirty) {
         return;
       }
-      this.$emit('setLabels', this.localSelectedLabels);
+      this.$emit('set-labels', this.localSelectedLabels);
     },
-    handleDropdownHide() {
-      this.$emit('closeDropdown');
+    keepDropdownOpen() {
+      this.preventClose = true;
+    },
+    onLabelClick() {
+      if (this.allowMultiselect) {
+        this.keepDropdownOpen();
+      }
+    },
+    onFooterCreateClick() {
+      this.keepDropdownOpen();
+      this.toggleDropdownContent();
+    },
+    handleDropdownHide(event) {
+      // GlDropdownItem closes the dropdown after every click
+      if (this.preventClose) {
+        this.preventClose = false;
+        event.preventDefault();
+        return;
+      }
       if (!this.isSidebar) {
         this.setLabels();
       }
@@ -221,8 +239,8 @@ export default {
         :labels-list-title="labelsListTitle"
         :show-dropdown-contents-create-view="showDropdownContentsCreateView"
         :is-standalone="isStandalone"
-        @toggleDropdownContentsCreateView="toggleDropdownContent"
-        @closeDropdown="hideDropdown"
+        @toggle-dropdown-contents-create-view="toggleDropdownContent"
+        @close-dropdown="hideDropdown"
         @input="debouncedSearchKeyUpdate"
         @search-enter.prevent="selectFirstItem"
       />
@@ -238,8 +256,9 @@ export default {
         :workspace-type="workspaceType"
         :attr-workspace-path="attrWorkspacePath"
         :label-create-type="labelCreateType"
-        @hideCreateView="toggleDropdownContent"
-        @labelCreated="handleNewLabel"
+        @hide-create-view="toggleDropdownContent"
+        @label-click="onLabelClick"
+        @label-created="handleNewLabel"
         @input="clearSearch"
       />
     </template>
@@ -248,7 +267,7 @@ export default {
         v-if="showDropdownFooter"
         :footer-create-label-title="footerCreateLabelTitle"
         :footer-manage-label-title="footerManageLabelTitle"
-        @toggleDropdownContentsCreateView="toggleDropdownContent"
+        @toggle-dropdown-contents-create-view="onFooterCreateClick"
       />
     </template>
   </gl-dropdown>

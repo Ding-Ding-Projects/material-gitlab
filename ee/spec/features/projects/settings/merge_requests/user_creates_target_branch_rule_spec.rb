@@ -24,8 +24,8 @@ RSpec.describe 'Project settings > Merge Requests > Target branch rules', :js, f
 
     click_button 'Save'
 
-    expect(page).to have_content('Branch target created.')
-    expect(page).to have_content('dev/*')
-    expect(page).to have_content('spooky-stuff')
+    expect(page).to have_text('Branch target created.')
+    expect(page).to have_text('dev/*')
+    expect(page).to have_text('spooky-stuff')
   end
 end

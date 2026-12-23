@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe InstanceConfigurationHelper do
+RSpec.describe InstanceConfigurationHelper, feature_category: :configuration do
   describe '#instance_configuration_cell_html' do
     describe 'if not block is passed' do
       it 'returns the parameter if present' do
@@ -20,19 +20,19 @@ RSpec.describe InstanceConfigurationHelper do
 
       it 'returns the result of the block' do
         expect(helper.instance_configuration_cell_html('gitlab', &upcase_block)).to eq('GITLAB')
-        expect(helper.instance_configuration_cell_html('gitlab') { |v| v.upcase }).to eq('GITLAB')
+        expect(helper.instance_configuration_cell_html('gitlab', &:upcase)).to eq('GITLAB')
       end
 
       it 'returns "-" if the parameter is blank' do
         expect(helper.instance_configuration_cell_html(nil, &upcase_block)).to eq('-')
-        expect(helper.instance_configuration_cell_html(nil) { |v| v.upcase }).to eq('-')
+        expect(helper.instance_configuration_cell_html(nil, &:upcase)).to eq('-')
         expect(helper.instance_configuration_cell_html('', &upcase_block)).to eq('-')
       end
     end
 
     it 'boolean are valid values to display' do
-      expect(helper.instance_configuration_cell_html(true)).to eq(true)
-      expect(helper.instance_configuration_cell_html(false)).to eq(false)
+      expect(helper.instance_configuration_cell_html(true)).to be(true)
+      expect(helper.instance_configuration_cell_html(false)).to be(false)
     end
   end
 

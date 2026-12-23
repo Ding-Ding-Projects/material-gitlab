@@ -10,11 +10,18 @@ module JiraConnectHelper
       subscriptions_path: jira_connect_subscriptions_path(format: :json),
       gitlab_user_path: current_user ? user_path(current_user) : nil,
       oauth_metadata: jira_connect_oauth_data(installation).to_json,
-      public_key_storage_enabled: Gitlab::CurrentSettings.jira_connect_public_key_storage_enabled?
+      public_key_storage_enabled: Gitlab::CurrentSettings.jira_connect_public_key_storage_enabled?,
+      show_forge_update_notice: forge_update_notice?(installation)
     }
   end
 
   private
+
+  # @note An installation with an instance URL uses the Marketplace app from a self-managed instance.
+  #   Its admin must upgrade GitLab before approving the Forge release 2 of the app.
+  def forge_update_notice?(installation)
+    installation.instance_url.present? && Feature.enabled?(:jira_connect_forge_update_notice, :instance)
+  end
 
   def jira_connect_oauth_data(installation)
     oauth_instance_url = installation.oauth_authorization_url

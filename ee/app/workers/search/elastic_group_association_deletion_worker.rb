@@ -38,19 +38,42 @@ module Search
     end
 
     def process_removal(group_ids, ancestor_id)
+      remove_work_items(group_ids, ancestor_id)
+      remove_milestones(group_ids, ancestor_id)
+    end
+
+    def remove_work_items(group_ids, ancestor_id)
+      delete_by_query(
+        index: ::Search::Elastic::Types::WorkItem.index_name,
+        routing: "group_#{ancestor_id}",
+        filters: [{ terms: { namespace_id: Array.wrap(group_ids) } }, { prefix: { traversal_ids: "#{ancestor_id}-" } }],
+        group_ids: group_ids,
+        ancestor_id: ancestor_id
+      )
+    end
+
+    def remove_milestones(group_ids, ancestor_id)
+      delete_by_query(
+        index: ::Elastic::Latest::Config.index_name,
+        routing: "n_#{ancestor_id}",
+        filters: [
+          { term: { type: ::Milestone.es_type } },
+          { terms: { namespace_id: Array.wrap(group_ids) } },
+          { prefix: { traversal_ids: "#{ancestor_id}-" } }
+        ],
+        group_ids: group_ids,
+        ancestor_id: ancestor_id
+      )
+    end
+
+    def delete_by_query(index:, routing:, filters:, group_ids:, ancestor_id:)
       client.delete_by_query(
         {
-          index: ::Search::Elastic::Types::WorkItem.index_name,
-          routing: "group_#{ancestor_id}",
+          index: index,
+          routing: routing,
           conflicts: 'proceed',
           timeout: '10m',
-          body: {
-            query: {
-              bool: {
-                filter: { terms: { namespace_id: Array.wrap(group_ids) } }
-              }
-            }
-          }
+          body: { query: { bool: { filter: filters } } }
         }
       )
     rescue Elasticsearch::Transport::Transport::Errors::NotFound => e

@@ -19,6 +19,13 @@ module Types
         null: false,
         description: 'Name of the tool as registered in the tool registry.'
 
+      field :description,
+        GraphQL::Types::String,
+        null: true,
+        experiment: { milestone: '19.7' },
+        description: 'Description of the tool from the built-in tool catalog. ' \
+          'Null for tools not in the catalog, such as GitLab MCP server tools.'
+
       field :action_type,
         Types::Ai::ToolActionTypeEnum,
         null: false,
@@ -32,26 +39,50 @@ module Types
       field :source,
         Types::Ai::ToolSourceEnum,
         null: false,
-        description: 'Source of the tool. Either "gitlab" or "mcp".'
+        description: 'Source of the tool. Either "gitlab" or "mcp". "mcp" covers tools from the GitLab MCP server ' \
+          "and from a GitLab client's local MCP server, such as the GitLab Duo CLI."
 
       field :web_access,
         Types::Ai::ToolPermissionEnum,
         null: true,
-        description: 'Permission mode for web surface. Null means no rule is set and ' \
-          'the value falls back to the default privileged group.'
+        description: 'Effective permission mode for web surface, after applying group and project rules ' \
+          'and the default.'
 
       field :local_access,
         Types::Ai::ToolPermissionEnum,
         null: true,
-        description: 'Permission mode for local or IDE surface. Null means no rule is set and ' \
-          'the value falls back to the default privileged group.'
+        description: 'Effective permission mode for local or IDE surface, after applying group and project ' \
+          'rules and the default.'
 
       field :background_access,
         Types::Ai::BackgroundToolPermissionEnum,
         null: true,
         experiment: { milestone: '19.3' },
-        description: 'Permission mode for the background-flow surface. Null means no rule is set and ' \
-          'the value falls back to the default privileged group.'
+        description: 'Effective permission mode for the background-flow surface, after applying group and ' \
+          'project rules and the default.'
+
+      field :external_surface_access,
+        Types::Ai::ToolPermissionEnum,
+        null: true,
+        method: :messaging_access,
+        experiment: { milestone: '19.7' },
+        description: 'Effective permission mode for External surfaces for GitLab Duo, such as GitLab Duo in Slack, ' \
+          'after applying group and project rules and the default. Falls back to the web surface rule ' \
+          'when not set. When the `duo_tool_governance_messaging_surface` feature flag is disabled, ' \
+          'GitLab Duo in Slack uses the web surface rule instead.'
+
+      field :configured_access,
+        Types::Ai::ToolRuleAccessType,
+        null: false,
+        experiment: { milestone: '19.5' },
+        description: 'Permission modes set at the requested scope: the project when a project path is given, ' \
+          'otherwise the namespace. A null mode is not set at that scope.'
+
+      field :default_access,
+        Types::Ai::ToolRuleAccessType,
+        null: false,
+        experiment: { milestone: '19.5' },
+        description: 'Permission modes that apply when no rule is set.'
 
       def id
         object[:id]

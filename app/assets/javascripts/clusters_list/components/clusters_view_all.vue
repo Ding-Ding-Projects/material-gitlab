@@ -1,8 +1,8 @@
 <script>
 import { GlCard, GlSprintf, GlPopover, GlLink, GlBadge, GlLoadingIcon } from '@gitlab/ui';
-// eslint-disable-next-line no-restricted-imports
-import { mapState } from 'vuex';
+import { mapState } from 'pinia';
 import { AGENT_CARD_INFO, CERTIFICATE_BASED_CARD_INFO, MAX_CLUSTERS_LIST } from '../constants';
+import { useClustersList } from '../store';
 import Clusters from './clusters.vue';
 import Agents from './agents.vue';
 
@@ -38,7 +38,7 @@ export default {
     };
   },
   computed: {
-    ...mapState(['loadingClusters', 'totalClusters']),
+    ...mapState(useClustersList, ['loadingClusters', 'totalClusters']),
     isLoading() {
       return this.loadingAgents || this.loadingClusters;
     },
@@ -113,7 +113,7 @@ export default {
             </gl-sprintf>
           </h3>
 
-          <gl-badge id="clusters-recommended-badge" variant="info">{{
+          <gl-badge id="clusters-recommended-badge" variant="info" tabindex="0">{{
             $options.i18n.agent.tooltip.label
           }}</gl-badge>
 

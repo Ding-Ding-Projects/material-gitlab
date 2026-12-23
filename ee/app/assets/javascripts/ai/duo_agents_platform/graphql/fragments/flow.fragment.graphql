@@ -7,34 +7,42 @@ fragment FlowFragment on DuoWorkflow {
   humanStatus
   updatedAt
   workflowDefinition
-  modelMetadataName @gl_introduced(version: "19.2.0")
-  modelMetadataIdentifier @gl_introduced(version: "19.2.0")
-  user @gl_introduced(version: "19.1.0") {
+  modelMetadataName
+  modelMetadataIdentifier
+  flowMetadataVersion
+  sourceType
+  sourceLink
+  webPath
+  failureCause
+  user {
     ...User
   }
-  workItem @gl_introduced(version: "19.1.0") {
+  workItem {
     id
     iid
-    webUrl
+    title
+    webPath
   }
-  mergeRequest @gl_introduced(version: "19.1.0") {
+  mergeRequest {
     id
     iid
-    webUrl
+    title
+    webPath
   }
   userPermissions {
     updateDuoWorkflow
     resumeDuoWorkflow
+    restartDuoWorkflow
   }
   project {
     id
     name
-    webUrl
+    webPath
     fullPath
     namespace {
       id
       name
-      webUrl
+      webPath
     }
   }
 }

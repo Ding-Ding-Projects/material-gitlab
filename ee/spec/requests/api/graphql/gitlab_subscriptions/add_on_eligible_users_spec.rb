@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Query.namespace.addOnEligibleUsers', feature_category: :seat_cost_management do
+RSpec.describe 'Query.namespace.addOnEligibleUsers', :saas_gitlab_com_subscriptions, feature_category: :seat_cost_management do
   include GraphqlHelpers
 
   let_it_be(:current_user, freeze: false) { create(:user) }
@@ -28,10 +28,6 @@ RSpec.describe 'Query.namespace.addOnEligibleUsers', feature_category: :seat_cos
   end
 
   let(:add_on_params) { { add_on_type: :CODE_SUGGESTIONS, add_on_purchase_ids: query_add_on_purchase_ids } }
-
-  before do
-    stub_saas_features(gitlab_com_subscriptions: true)
-  end
 
   context 'when the user is not eligible to admin add-on purchases on the namespace' do
     let(:query) do
@@ -73,6 +69,54 @@ RSpec.describe 'Query.namespace.addOnEligibleUsers', feature_category: :seat_cos
 
       expect(graphql_data_at['namespace']).to eq('addOnEligibleUsers' => nil)
       expect_graphql_errors_to_include('Add on eligible users can only be queried on a root namespace')
+    end
+  end
+
+  context 'when the requested purchase ID belongs to another namespace' do
+    let(:other_add_on_purchase) do
+      create(:gitlab_subscription_add_on_purchase, add_on: gitlab_duo_pro, namespace: group_1)
+    end
+
+    let(:query_add_on_purchase_ids) { [global_id_of(other_add_on_purchase)] }
+
+    before do
+      add_on_purchase.namespace.add_owner(current_user)
+      create(:gitlab_subscription_user_add_on_assignment, user: create(:user), add_on_purchase: other_add_on_purchase)
+    end
+
+    context 'with seat filter applied' do
+      let(:query) do
+        graphql_query_for(
+          :namespace, { full_path: add_on_purchase.namespace.full_path },
+          query_graphql_field(
+            :addOnEligibleUsers,
+            { add_on_type: :CODE_SUGGESTIONS, add_on_purchase_ids: query_add_on_purchase_ids,
+              filterByAssignedSeat: 'true' },
+            query_fields
+          )
+        )
+      end
+
+      it 'returns no eligible users' do
+        post_graphql(query, current_user: current_user)
+
+        expect(graphql_data_at(:namespace, :add_on_eligible_users)).to be_nil
+      end
+    end
+
+    context 'without seat filter applied' do
+      let(:query) do
+        graphql_query_for(
+          :namespace, { full_path: add_on_purchase.namespace.full_path },
+          query_graphql_field(:addOnEligibleUsers, add_on_params, query_fields)
+        )
+      end
+
+      it 'returns no eligible users' do
+        post_graphql(query, current_user: current_user)
+
+        expect(graphql_data_at(:namespace, :add_on_eligible_users)).to be_nil
+      end
     end
   end
 
@@ -197,6 +241,87 @@ RSpec.describe 'Query.namespace.addOnEligibleUsers', feature_category: :seat_cos
           }
         ])
       end
+
+      context 'when a granular token asks for the user permissions' do
+        let(:query_fields) { 'nodes { userPermissions { createSnippet } }' }
+
+        def post_with_token(user_scopes)
+          pat = create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(group),
+            permissions: %w[read_namespace], additional_scopes: user_scopes)
+
+          post_graphql(query, token: { personal_access_token: pat })
+        end
+
+        it 'returns them to a token that can also read users', :aggregate_failures do
+          post_with_token([{ boundary: ::Authz::Boundary.for(:user), permissions: %w[read_user] }])
+
+          expect(graphql_errors).to be_nil
+          expect(graphql_data_at(:namespace, :add_on_eligible_users, :nodes, 0, :user_permissions)).to be_present
+        end
+
+        it 'does not return them to a token that cannot read users' do
+          post_with_token([])
+
+          expect(graphql_data_at(:namespace, :add_on_eligible_users, :nodes, 0, :user_permissions)).to be_nil
+        end
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', %i[read_namespace read_add_on_purchase],
+        additional_boundaries: { user: :read_user } do
+        let(:user) { current_user }
+        let(:boundary_object) { group }
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+      end
+
+      context 'when a granular token reads the add-on assignments of the users' do
+        where(:parent_field, :parent_permission) do
+          [
+            [:namespace, :read_namespace],
+            [:group, :read_group]
+          ]
+        end
+
+        with_them do
+          let(:query) do
+            graphql_query_for(
+              parent_field, { full_path: group.full_path },
+              query_graphql_field(:addOnEligibleUsers, add_on_params, query_fields)
+            )
+          end
+
+          def post_with_token(permissions)
+            user_scope = { boundary: ::Authz::Boundary.for(:user), permissions: assignable_names([:read_user]) }
+            pat = create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(group),
+              permissions: assignable_names(permissions), additional_scopes: [user_scope])
+
+            post_graphql(query, token: { personal_access_token: pat })
+          end
+
+          def assignable_names(permissions)
+            permissions.map { |permission| ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name }
+          end
+
+          it 'returns the add-on purchase of each assignment to a token that can read add-on purchases',
+            :aggregate_failures do
+            post_with_token([parent_permission, :read_add_on_purchase])
+
+            expect(graphql_errors).to be_nil
+            expect(graphql_data_at(parent_field, :add_on_eligible_users, :nodes, :add_on_assignments, :nodes,
+              :add_on_purchase, :id)).to eq([global_id_of(add_on_purchase).to_s] * 3)
+          end
+
+          it 'returns the users without their assignments to a token that can only read the group and the users',
+            :aggregate_failures do
+            post_with_token([parent_permission])
+
+            expect(graphql_errors).to be_nil
+            expect(graphql_data_at(parent_field, :add_on_eligible_users, :nodes, :id))
+              .to match_array([current_user, guest, developer].map { |user| global_id_of(user).to_s })
+            expect(graphql_data_at(parent_field, :add_on_eligible_users, :nodes, :add_on_assignments, :nodes))
+              .to be_empty
+          end
+        end
+      end
     end
 
     context 'when the current user is only eligible to view a subset of assignments' do
@@ -292,12 +417,13 @@ RSpec.describe 'Query.namespace.addOnEligibleUsers', feature_category: :seat_cos
       before do
         other_add_on_purchase.namespace.add_owner(current_user)
         other_add_on_purchase.namespace.update!(organization: add_on_purchase.namespace.organization)
+        create(:gitlab_subscription_user_add_on_assignment, user: guest, add_on_purchase: other_add_on_purchase)
       end
 
       it "avoids N+1 database queries", :request_store do
         post_graphql(query, current_user: current_user)
 
-        expect(graphql_data_at(:namespace, :add_on_eligible_users, :nodes, :add_on_assignments, :nodes).count).to eq(3)
+        expect(graphql_data_at(:namespace, :add_on_eligible_users, :nodes, :add_on_assignments, :nodes).count).to eq(4)
 
         control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
           post_graphql(query, current_user: current_user)
@@ -306,13 +432,41 @@ RSpec.describe 'Query.namespace.addOnEligibleUsers', feature_category: :seat_cos
         create(:gitlab_subscription_user_add_on_assignment, user: current_user, add_on_purchase: other_add_on_purchase)
 
         expect { post_graphql(query, current_user: current_user) }.to issue_same_number_of_queries_as(control)
-        expect(graphql_data_at(:namespace, :add_on_eligible_users, :nodes, :add_on_assignments, :nodes).count).to eq(4)
+        expect(graphql_data_at(:namespace, :add_on_eligible_users, :nodes, :add_on_assignments, :nodes).count).to eq(5)
+      end
+    end
+
+    context 'when no add-on purchase ID is requested' do
+      let(:query_add_on_purchase_ids) { [] }
+
+      let(:query) do
+        graphql_query_for(
+          :namespace, { full_path: add_on_purchase.namespace.full_path },
+          query_graphql_field(:addOnEligibleUsers, add_on_params, query_fields)
+        )
+      end
+
+      it 'returns all the add on eligible users without assignments' do
+        post_graphql(query, current_user: current_user)
+
+        expect(graphql_data_at(:namespace, :add_on_eligible_users, :nodes)).to match_array([
+          {
+            'id' => global_id_of(current_user).to_s,
+            'addOnAssignments' => { 'nodes' => [] }
+          },
+          {
+            'id' => global_id_of(guest).to_s,
+            'addOnAssignments' => { 'nodes' => [] }
+          },
+          {
+            'id' => global_id_of(developer).to_s,
+            'addOnAssignments' => { 'nodes' => [] }
+          }
+        ])
       end
     end
 
     context 'when there are filter args' do
-      let(:ineligible_user) { create(:user, name: 'Ineligible User') }
-
       let(:query) do
         graphql_query_for(
           :namespace, { full_path: add_on_purchase.namespace.full_path },

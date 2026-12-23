@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe VirtualRegistries::Packages::Maven::Registry, type: :model, feature_category: :virtual_registry do
+RSpec.describe VirtualRegistries::Packages::Maven::Registry, feature_category: :virtual_registry do
   subject(:registry) { build(:virtual_registries_packages_maven_registry) }
 
   describe 'associations' do

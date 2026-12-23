@@ -6,7 +6,6 @@ require 'rspec-parameterized'
 RSpec.describe Gitlab::Checks::SecretPushProtection::SecretDetectionServiceClient, feature_category: :secret_detection do
   include_context 'secrets check context'
 
-  let(:audit_logger) { instance_double(Gitlab::Checks::SecretPushProtection::AuditLogger) }
   let(:client) { described_class.new(project: project) }
   let(:log_messages) { described_class::LOG_MESSAGES }
 

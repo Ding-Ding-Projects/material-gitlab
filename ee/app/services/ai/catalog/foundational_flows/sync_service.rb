@@ -27,6 +27,10 @@ module Ai
           ServiceResponse.error(message: e.message)
         end
 
+        def execute!
+          execute.tap { |result| raise result.message if result.error? }
+        end
+
         private
 
         attr_reader :container, :target_ids

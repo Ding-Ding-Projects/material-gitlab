@@ -45,7 +45,6 @@ describe('Labels select component', () => {
   }
 
   const createComponent = ({
-    props = {},
     isGroupBoard = false,
     isProjectBoard = false,
     projectLabelsQueryHandler = projectLabelsQueryHandlerSuccess,
@@ -60,7 +59,6 @@ describe('Labels select component', () => {
       propsData: {
         board: boardObj,
         canEdit: true,
-        ...props,
       },
       provide: {
         fullPath: 'gitlab-org',
@@ -129,14 +127,26 @@ describe('Labels select component', () => {
       expect(findEditButton().exists()).toBe(true);
     });
 
-    it('toggles edit state when edit button is clicked', async () => {
-      findEditButton().vm.$emit('click');
-      await nextTick();
-      expect(findDropdown().isVisible()).toBe(true);
+    describe('when edit button is clicked', () => {
+      beforeEach(async () => {
+        findEditButton().vm.$emit('click');
+        await nextTick();
+      });
 
-      findEditButton().vm.$emit('click');
-      await nextTick();
-      expect(findDropdown().isVisible()).toBe(false);
+      it('shows the dropdown', () => {
+        expect(findDropdown().isVisible()).toBe(true);
+      });
+
+      describe('when edit button is clicked again', () => {
+        beforeEach(async () => {
+          findEditButton().vm.$emit('click');
+          await nextTick();
+        });
+
+        it('hides the dropdown', () => {
+          expect(findDropdown().isVisible()).toBe(false);
+        });
+      });
     });
   });
 
@@ -155,19 +165,23 @@ describe('Labels select component', () => {
     expect(notCalledHandler).not.toHaveBeenCalled();
   });
 
-  it.each`
+  describe.each`
     boardType
     ${BoardType.group}
     ${BoardType.project}
-  `('sets error when fetching $boardType labels fails', async ({ boardType }) => {
-    createComponent({
-      isGroupBoard: boardType === BoardType.group,
-      isProjectBoard: boardType === BoardType.project,
-      projectLabelsQueryHandler: labelsQueryHandlerFailure,
-      groupLabelsQueryHandler: labelsQueryHandlerFailure,
+  `('when fetching $boardType labels fails', ({ boardType }) => {
+    beforeEach(async () => {
+      createComponent({
+        isGroupBoard: boardType === BoardType.group,
+        isProjectBoard: boardType === BoardType.project,
+        projectLabelsQueryHandler: labelsQueryHandlerFailure,
+        groupLabelsQueryHandler: labelsQueryHandlerFailure,
+      });
+      await openLabelsDropdown();
     });
-    await openLabelsDropdown();
 
-    expect(cacheUpdates.setError).toHaveBeenCalled();
+    it('sets error', () => {
+      expect(cacheUpdates.setError).toHaveBeenCalled();
+    });
   });
 });

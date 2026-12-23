@@ -30,9 +30,9 @@ RSpec.describe Ci::PendingBuild, feature_category: :hosted_runners do
     end
 
     describe '.with_allowed_plan_name_uids' do
-      let(:premium_uid) { Plan::PLAN_NAME_UID_LIST[:premium] }
-      let(:ultimate_uid) { Plan::PLAN_NAME_UID_LIST[:ultimate] }
-      let(:free_uid) { Plan::PLAN_NAME_UID_LIST[:free] }
+      let(:premium_uid) { GitlabSubscriptions::SystemDefined::Plan.find_by(name: 'premium').id }
+      let(:ultimate_uid) { GitlabSubscriptions::SystemDefined::Plan.find_by(name: 'ultimate').id }
+      let(:free_uid) { GitlabSubscriptions::SystemDefined::Plan.find_by(name: 'free').id }
 
       subject(:pending_builds) { described_class.with_allowed_plan_name_uids([premium_uid, ultimate_uid]) }
 
@@ -101,6 +101,25 @@ RSpec.describe Ci::PendingBuild, feature_category: :hosted_runners do
           it_behaves_like 'compute minutes available'
         end
       end
+
+      context 'with several builds of the project in one request', :request_store do
+        let(:builds) { create_list(:ci_build, 3, :created, pipeline: pipeline, project: project) }
+
+        before do
+          create(:ci_runner, :instance, private_projects_minutes_cost_factor: 1.0)
+        end
+
+        it 'checks the shared runner cost factors once' do
+          builds
+
+          recorder = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+            builds.each { |build| described_class.upsert_from_build!(build) }
+          end
+
+          expect(recorder.log.count { |query| query.include?('minutes_cost_factor > 0') }).to eq(1)
+          expect(described_class.where(build: builds).pluck(:minutes_exceeded)).to match_array([false, false, false])
+        end
+      end
     end
 
     describe 'subscription plan handling' do
@@ -112,7 +131,14 @@ RSpec.describe Ci::PendingBuild, feature_category: :hosted_runners do
         it 'sets plan_name_uid' do
           expect { described_class.upsert_from_build!(build) }.to change { described_class.count }.by(1)
 
-          expect(described_class.last.plan_name_uid).to eq(Plan::PLAN_NAME_UID_LIST[:premium])
+          premium_uid = GitlabSubscriptions::SystemDefined::Plan.find_by(name: 'premium').id
+          expect(described_class.last.plan_name_uid).to eq(premium_uid)
+        end
+
+        it 'does not write plan_id' do
+          described_class.upsert_from_build!(build)
+
+          expect(described_class.where(build: build).pick('plan_id')).to be_nil
         end
       end
 

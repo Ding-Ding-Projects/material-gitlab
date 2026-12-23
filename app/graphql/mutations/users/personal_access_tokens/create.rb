@@ -37,13 +37,7 @@ module Mutations
           required: true,
           description: 'List of granular scopes to assign to the token.'
 
-        attr_reader :granular_scopes
-
         def resolve(**args)
-          if Feature.disabled?(:granular_personal_access_tokens, current_user)
-            raise_resource_not_available_error! '`granular_personal_access_tokens` feature flag is disabled.'
-          end
-
           granular_scopes = build_granular_scopes(args.delete(:granular_scopes))
 
           if (calling_token = context[:access_token]).try(:granular?)
@@ -55,7 +49,7 @@ module Mutations
 
           response = ::Authn::PersonalAccessTokens::CreateGranularService.new(
             current_user: current_user,
-            organization: Current.organization,
+            organization: organization_for(granular_scopes),
             params: args.merge(creation_source: PersonalAccessToken::CREATION_SOURCE_API),
             granular_scopes: granular_scopes
           ).execute
@@ -65,64 +59,41 @@ module Mutations
           token = response[:personal_access_token]
 
           { token: token.token, errors: [] }
+        rescue ::Authz::GranularScopes::Builder::DeprecatedPermissionError,
+          ::Authz::GranularScopes::OrganizationResolver::MultipleOrganizationsError => e
+          { errors: [e.message] }
         end
 
         private
 
+        def organization_for(granular_scopes)
+          ::Authz::GranularScopes::OrganizationResolver.new(granular_scopes, default: Current.organization).organization
+        end
+
         def build_granular_scopes(inputs)
-          attrs = inputs.flat_map { |input| prepare_granular_scope_attrs(input) }
+          boundary_rule = ::Authz::GranularScopes::ReadBoundaryRule.new(current_user)
+          builder_inputs = inputs.map { |input| builder_input_for(input) }
 
-          @granular_scopes ||= attrs.map { |a| ::Authz::GranularScope.new(a) }
+          ::Authz::GranularScopes::Builder.new(builder_inputs, boundary_rule: boundary_rule).build
+        rescue ::Authz::GranularScopes::Builder::ResourceNotAllowedError
+          raise_resource_not_available_error!
         end
 
-        def prepare_granular_scope_attrs(input)
-          base_attrs = input.to_h.except(:resource_ids)
+        # resource_ids may hold Global IDs of any model; only groups and projects can bound a scope
+        def builder_input_for(input)
+          ids_by_model = Array(input.resource_ids).group_by(&:model_class)
 
-          case input.access.to_sym
-          when ::Authz::GranularScope::Access::SELECTED_MEMBERSHIPS
-            ids_by_type = GitlabSchema.parse_gids(input.resource_ids).group_by { |gid| gid.model_class.name }
-
-            projects = batch_load(ids_by_type.fetch('Project', []), [:project_namespace])
-            project_scopes = build_resource_scopes(projects, base_attrs)
-
-            groups = batch_load(ids_by_type.fetch('Group', []))
-            group_scopes = build_resource_scopes(groups, base_attrs)
-
-            group_scopes + project_scopes
-          when ::Authz::GranularScope::Access::PERSONAL_PROJECTS
-            base_attrs.merge(namespace: boundary!(current_user).namespace)
-          else
-            # namespace_id is nil for all_memberships, user, and instance access
-            base_attrs
-          end
-        end
-
-        def batch_load(gids, preloads = [])
-          gids.map do |gid|
-            ::Gitlab::Graphql::Loaders::BatchModelLoader.new(gid.model_class, gid.model_id, preloads).find
-          end
-        end
-
-        def build_resource_scopes(resources, scope_attrs)
-          resources.filter_map do |resource|
-            loaded = resource.sync
-            next unless loaded
-
-            scope_attrs.merge(namespace: boundary!(loaded).namespace)
-          end
-        end
-
-        def boundary!(resource)
-          ::Authz::Boundary.for(resource).tap do |boundary|
-            next if boundary.member?(current_user)
-
-            raise_resource_not_available_error!
-          end
+          {
+            access: input.access,
+            permissions: input.permissions,
+            group_ids: ids_by_model.fetch(::Group, []).map(&:model_id),
+            project_ids: ids_by_model.fetch(::Project, []).map(&:model_id)
+          }
         end
 
         def validate_sudo_not_escalated!(sudo, calling_token)
           return unless sudo
-          return if calling_token.sudo?
+          return if calling_token.try(:sudo?)
 
           raise_resource_not_available_error!(
             'A granular token without sudo cannot create a token with sudo.'

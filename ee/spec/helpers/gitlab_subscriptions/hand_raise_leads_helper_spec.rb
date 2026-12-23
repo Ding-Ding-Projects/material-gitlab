@@ -56,6 +56,19 @@ RSpec.describe GitlabSubscriptions::HandRaiseLeadsHelper, feature_category: :acq
     end
   end
 
+  describe '#promotion_hand_raise_lead_data' do
+    it 'provides the expected dataset' do
+      result = {
+        glm_content: 'audit_events',
+        button_text: 'Talk to sales',
+        button_attributes: { variant: 'confirm' }.to_json,
+        cta_tracking: { action: 'click_button', label: 'promotion_talk_to_sales', property: 'audit_events' }.to_json
+      }
+
+      expect(helper.promotion_hand_raise_lead_data(:audit_events)).to eq(result)
+    end
+  end
+
   describe '#group_trial_status' do
     let_it_be(:group) { build_stubbed(:group) }
 

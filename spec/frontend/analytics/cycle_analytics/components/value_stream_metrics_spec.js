@@ -323,21 +323,27 @@ describe('ValueStreamMetrics', () => {
   });
 
   describe('Value Streams Dashboard Link', () => {
-    it('will render when a dashboardsPath is set', async () => {
-      setGraphqlQueryHandlerResponses();
+    describe('when a dashboardsPath is set', () => {
+      let vsdLink;
 
-      await createComponent({
-        apolloProvider: createMockApolloProvider(),
-        props: {
-          groupBy: VSA_METRICS_GROUPS,
-          dashboardsPath: 'fake-group-path',
-        },
+      beforeEach(async () => {
+        setGraphqlQueryHandlerResponses();
+
+        await createComponent({
+          apolloProvider: createMockApolloProvider(),
+          props: {
+            groupBy: VSA_METRICS_GROUPS,
+            dashboardsPath: 'fake-group-path',
+          },
+        });
+
+        vsdLink = findVSDLink();
       });
 
-      const vsdLink = findVSDLink();
-
-      expect(vsdLink.exists()).toBe(true);
-      expect(vsdLink.props()).toEqual({ requestPath: 'fake-group-path' });
+      it('will render', () => {
+        expect(vsdLink.exists()).toBe(true);
+        expect(vsdLink.props()).toEqual({ requestPath: 'fake-group-path' });
+      });
     });
 
     it('does not render without a dashboardsPath', async () => {

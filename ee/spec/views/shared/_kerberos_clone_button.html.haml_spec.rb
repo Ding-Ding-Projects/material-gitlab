@@ -3,8 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe 'shared/kerberos_clone_button' do
-  let_it_be(:project) { create(:project) }
-
+  let(:project) { build_stubbed(:project) }
   let(:partial) { 'shared/kerberos_clone_button' }
 
   before do

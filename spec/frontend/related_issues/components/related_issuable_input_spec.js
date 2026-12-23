@@ -3,6 +3,7 @@ import { shallowMount } from '@vue/test-utils';
 import { TEST_HOST } from 'helpers/test_constants';
 import GfmAutoComplete from '~/gfm_auto_complete';
 import { TYPE_ISSUE } from '~/issues/constants';
+import IssueToken from '~/related_issues/components/issue_token.vue';
 import RelatedIssuableInput from '~/related_issues/components/related_issuable_input.vue';
 import { PathIdSeparator } from '~/related_issues/constants';
 
@@ -66,13 +67,30 @@ describe('RelatedIssuableInput', () => {
     });
   });
 
+  describe('with a placeholder reference object', () => {
+    it('renders the placeholder text as a token', () => {
+      mountComponent({
+        references: ['!1', { text: '1 inaccessible merge request', isHiddenRef: true }],
+      });
+
+      const tokens = wrapper.findAllComponents(IssueToken);
+
+      expect(tokens).toHaveLength(2);
+      expect(tokens.at(1).props('displayReference')).toBe('1 inaccessible merge request');
+    });
+  });
+
   describe('focus', () => {
-    it('when clicking anywhere on the input wrapper it should focus the input', async () => {
-      mountComponent({ references: ['foo', 'bar'] });
+    describe('when clicking anywhere on the input wrapper', () => {
+      beforeEach(async () => {
+        mountComponent({ references: ['foo', 'bar'] });
 
-      await wrapper.find('li').trigger('click');
+        await wrapper.find('li').trigger('click');
+      });
 
-      expect(document.activeElement).toBe(wrapper.findComponent({ ref: 'input' }).element);
+      it('should focus the input', () => {
+        expect(document.activeElement).toBe(wrapper.findComponent({ ref: 'input' }).element);
+      });
     });
   });
 
@@ -114,16 +132,24 @@ describe('RelatedIssuableInput', () => {
       );
     });
 
-    it('hides description when inline prop is true', () => {
-      mountComponent({ inline: true }, { GlFormGroup });
+    describe('when inline prop is true', () => {
+      beforeEach(() => {
+        mountComponent({ inline: true }, { GlFormGroup });
+      });
 
-      expect(findDescription().exists()).toBe(false);
+      it('hides description', () => {
+        expect(findDescription().exists()).toBe(false);
+      });
     });
 
-    it('hides description when issuableType is not TYPE_ISSUE', () => {
-      mountComponent({ issuableType: 'MergeRequest' }, { GlFormGroup });
+    describe('when issuableType is not TYPE_ISSUE', () => {
+      beforeEach(() => {
+        mountComponent({ issuableType: 'MergeRequest' }, { GlFormGroup });
+      });
 
-      expect(findDescription().exists()).toBe(false);
+      it('hides description', () => {
+        expect(findDescription().exists()).toBe(false);
+      });
     });
   });
 });

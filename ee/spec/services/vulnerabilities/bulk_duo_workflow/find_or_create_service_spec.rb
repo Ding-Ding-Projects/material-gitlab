@@ -43,7 +43,26 @@ RSpec.describe Vulnerabilities::BulkDuoWorkflow::FindOrCreateService,
       expect(response.payload[:created]).to be(true)
       expect(execution).to be_present
       expect(execution.status).to eq(:created)
-      expect(execution.workflow_metadata).to eq(metadata.stringify_keys)
+      expect(execution.workflow_metadata).to eq(metadata.merge(initiator_id: current_user.id).stringify_keys)
+    end
+
+    it 'records the current user as the initiator' do
+      expect(response.payload[:execution].initiator_id).to eq(current_user.id)
+    end
+
+    context 'when metadata is not provided' do
+      subject(:response) do
+        described_class.new(
+          project: project,
+          workflow: workflow,
+          stages: stages,
+          current_user: current_user
+        ).execute
+      end
+
+      it 'records the current user as the initiator' do
+        expect(response.payload[:execution].initiator_id).to eq(current_user.id)
+      end
     end
 
     it 'returns the existing execution', :aggregate_failures do

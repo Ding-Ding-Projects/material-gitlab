@@ -10,6 +10,15 @@ module Security
       self.reactive_cache_lifetime = 10.minutes
       self.reactive_cache_work_type = :external_dependency
 
+      def self.from_cache(id)
+        project_id, provider_id, identifier_external_id, language = id.split('--')
+
+        project = Project.find(project_id)
+        provider = ::Security::TrainingProvider.find(provider_id)
+
+        new(project, provider, identifier_external_id, language)
+      end
+
       def initialize(project, provider, identifier_external_id, language = nil)
         @project = project
         @provider = provider
@@ -26,15 +35,6 @@ module Security
         elsif response_url[:url]
           { name: provider.name, url: response_url[:url], status: "completed", identifier: @identifier }
         end
-      end
-
-      def self.from_cache(id)
-        project_id, provider_id, identifier_external_id, language = id.split('--')
-
-        project = Project.find(project_id)
-        provider = ::Security::TrainingProvider.find(provider_id)
-
-        new(project, provider, identifier_external_id, language)
       end
 
       def full_url

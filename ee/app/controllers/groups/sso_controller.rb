@@ -6,12 +6,6 @@ class Groups::SsoController < Groups::ApplicationController
 
   skip_before_action :group
 
-  # The group SAML sign-in landing (#saml) must remain available even when the
-  # organization is read-only; it is a POST but only renders. #unlink is a real
-  # identity write not needed to authenticate, so it stays enforced.
-  # See https://gitlab.com/gitlab-org/gitlab/-/work_items/602813
-  skip_before_action :enforce_read_only_organization, only: [:saml]
-
   # TODO: Assess how step-up auth should be enforced in the SSO context, then implement
   # See: https://gitlab.com/gitlab-org/gitlab/-/issues/578868
   # This controller uses `unauthenticated_group` instead of `@group` to support SSO flows
@@ -36,7 +30,8 @@ class Groups::SsoController < Groups::ApplicationController
   def saml
     session_redirect = session.delete(:user_sso_return_to)
 
-    @redirect_path = session_redirect || safe_redirect_path(params[:redirect]) || group_path(unauthenticated_group)
+    @redirect_path = session_redirect || safe_redirect_path(permitted_params[:redirect]) ||
+      group_path(unauthenticated_group)
     @group_path = unauthenticated_group.path
     @group_name = unauthenticated_group.full_name
     @group_saml_identity = linked_identity
@@ -55,6 +50,10 @@ class Groups::SsoController < Groups::ApplicationController
 
   private
 
+  def permitted_params
+    params.permit(:group_id, :redirect, :token)
+  end
+
   def group
     @group ||= unauthenticated_group
   end
@@ -64,7 +63,7 @@ class Groups::SsoController < Groups::ApplicationController
   end
 
   def unauthenticated_group
-    @unauthenticated_group ||= Group.find_by_full_path(params[:group_id], follow_redirects: true)
+    @unauthenticated_group ||= Group.find_by_full_path(permitted_params[:group_id], follow_redirects: true)
   end
 
   def require_group_saml_instance!
@@ -84,7 +83,7 @@ class Groups::SsoController < Groups::ApplicationController
   end
 
   def redirect_settings_or_not_found
-    if can?(current_user, :admin_group_saml, unauthenticated_group)
+    if can?(current_user, :read_saml_sso_setting, unauthenticated_group)
       flash[:notice] = 'SAML sign on has not been configured for this group'
       redirect_to [@unauthenticated_group, :saml_providers]
     else
@@ -98,10 +97,11 @@ class Groups::SsoController < Groups::ApplicationController
   end
 
   def saml_discovery_token_actor
-    Gitlab::Auth::GroupSaml::TokenActor.new(params[:token]) if params[:token]
+    token = permitted_params[:token]
+    Gitlab::Auth::GroupSaml::TokenActor.new(token) if token
   end
 
   def redirect_if_group_moved
-    ensure_canonical_path(unauthenticated_group, params[:group_id])
+    ensure_canonical_path(unauthenticated_group, permitted_params[:group_id])
   end
 end

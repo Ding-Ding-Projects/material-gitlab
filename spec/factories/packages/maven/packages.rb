@@ -14,12 +14,20 @@ FactoryBot.define do
       )
     end
 
+    transient do
+      without_package_files { false }
+    end
+
     package_files do
-      [
-        association(:package_file, :xml, package: instance),
-        association(:package_file, :jar, package: instance),
-        association(:package_file, :pom, package: instance)
-      ]
+      if without_package_files
+        []
+      else
+        [
+          association(:package_file, :xml, package: instance),
+          association(:package_file, :jar, package: instance),
+          association(:package_file, :pom, package: instance)
+        ]
+      end
     end
   end
 end

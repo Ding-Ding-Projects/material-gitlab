@@ -39,12 +39,12 @@ RSpec.describe Tooling::Helpers::FileHandler, feature_category: :tooling do
   end
 
   describe '#read_array_from_file' do
-    subject { instance.read_array_from_file(input_file_path) }
+    subject(:read_array_from_file) { instance.read_array_from_file(input_file_path) }
 
     context 'when the input file does not exist' do
       let(:non_existing_input_pathname) { 'tmp/another_file.out' }
 
-      subject { instance.read_array_from_file(non_existing_input_pathname) }
+      subject(:read_array_from_file) { instance.read_array_from_file(non_existing_input_pathname) }
 
       around do |example|
         example.run
@@ -53,7 +53,7 @@ RSpec.describe Tooling::Helpers::FileHandler, feature_category: :tooling do
       end
 
       it 'creates the file' do
-        expect { subject }.to change { File.exist?(non_existing_input_pathname) }.from(false).to(true)
+        expect { read_array_from_file }.to change { File.exist?(non_existing_input_pathname) }.from(false).to(true)
       end
     end
 
@@ -61,7 +61,7 @@ RSpec.describe Tooling::Helpers::FileHandler, feature_category: :tooling do
       let(:initial_content) { 'previous_content1 previous_content2' }
 
       it 'returns the content of the file in an array' do
-        expect(subject).to eq(initial_content.split(' '))
+        expect(read_array_from_file).to eq(initial_content.split(' '))
       end
     end
   end
@@ -70,12 +70,12 @@ RSpec.describe Tooling::Helpers::FileHandler, feature_category: :tooling do
     let(:content_array) { %w[new_entry] }
     let(:append_flag) { true }
 
-    subject { instance.write_array_to_file(output_file_path, content_array, append: append_flag) }
+    subject(:write_array_to_file) { instance.write_array_to_file(output_file_path, content_array, append: append_flag) }
 
     context 'when the output file does not exist' do
       let(:non_existing_output_file) { 'tmp/another_file.out' }
 
-      subject { instance.write_array_to_file(non_existing_output_file, content_array) }
+      subject(:write_array_to_file) { instance.write_array_to_file(non_existing_output_file, content_array) }
 
       around do |example|
         example.run
@@ -84,7 +84,7 @@ RSpec.describe Tooling::Helpers::FileHandler, feature_category: :tooling do
       end
 
       it 'creates the file' do
-        expect { subject }.to change { File.exist?(non_existing_output_file) }.from(false).to(true)
+        expect { write_array_to_file }.to change { File.exist?(non_existing_output_file) }.from(false).to(true)
       end
     end
 
@@ -92,14 +92,15 @@ RSpec.describe Tooling::Helpers::FileHandler, feature_category: :tooling do
       let(:initial_content) { '' }
 
       it 'writes the correct content to the file' do
-        expect { subject }.to change { File.read(output_file_path) }.from('').to(content_array.join(' '))
+        expect { write_array_to_file }.to change { File.read(output_file_path) }.from('').to(content_array.join(' '))
       end
 
       context 'when the content array is not sorted' do
         let(:content_array) { %w[new_entry a_new_entry] }
 
         it 'sorts the array before writing it to file' do
-          expect { subject }.to change { File.read(output_file_path) }.from('').to(content_array.sort.join(' '))
+          expect { write_array_to_file }
+            .to change { File.read(output_file_path) }.from('').to(content_array.sort.join(' '))
         end
       end
     end
@@ -108,7 +109,7 @@ RSpec.describe Tooling::Helpers::FileHandler, feature_category: :tooling do
       let(:initial_content) { 'previous_content1 previous_content2' }
 
       it 'appends the correct content to the file' do
-        expect { subject }.to change { File.read(output_file_path) }
+        expect { write_array_to_file }.to change { File.read(output_file_path) }
           .from(initial_content)
           .to((initial_content.split(' ') + content_array).join(' '))
       end
@@ -117,7 +118,7 @@ RSpec.describe Tooling::Helpers::FileHandler, feature_category: :tooling do
         let(:append_flag) { false }
 
         it 'overwrites the previous content' do
-          expect { subject }.to change { File.read(output_file_path) }
+          expect { write_array_to_file }.to change { File.read(output_file_path) }
             .from(initial_content)
             .to(content_array.join(' '))
         end

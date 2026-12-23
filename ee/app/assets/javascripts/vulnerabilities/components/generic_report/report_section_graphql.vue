@@ -1,13 +1,9 @@
 <script>
 import { GlCollapse, GlIcon } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import ReportItem, { GRAPHQL_TYPENAMES } from './report_item_graphql.vue';
 
 export default {
   name: 'GenericReportSectionGraphql',
-  i18n: {
-    heading: s__('Vulnerability|Evidence'),
-  },
   components: {
     GlCollapse,
     GlIcon,
@@ -41,7 +37,7 @@ export default {
     <header class="gl-inline-flex gl-cursor-pointer gl-items-center" @click="toggleShowSection">
       <gl-icon name="chevron-lg-right" class="gl-mr-2" :class="{ 'gl-rotate-90': showSection }" />
       <h3 class="!gl-my-0 gl-text-lg">
-        {{ $options.i18n.heading }}
+        {{ s__('Vulnerability|Evidence') }}
       </h3>
     </header>
     <gl-collapse :visible="showSection">

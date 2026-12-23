@@ -55,7 +55,7 @@ RSpec.describe "Group manages runners in runner list", :freeze_time, :js, featur
 
     it 'owner cannot remove the project runner' do
       within_runner_row(runner.id) do
-        expect(page).not_to have_button 'Delete runner'
+        expect(page).to have_no_button 'Delete runner'
       end
     end
   end

@@ -14,7 +14,7 @@ RSpec.describe IpRestriction, feature_category: :system_access do
     describe '#valid_subnet' do
       subject { described_class.new(group: create(:group), range: range) }
 
-      context 'valid subnet' do
+      context 'with valid subnet' do
         let(:range) { '192.168.0.0/24' }
 
         it 'succeeds' do
@@ -22,7 +22,7 @@ RSpec.describe IpRestriction, feature_category: :system_access do
         end
       end
 
-      context 'invalid subnet' do
+      context 'with invalid subnet' do
         let(:range) { 'boom!' }
 
         it 'fails' do
@@ -35,7 +35,7 @@ RSpec.describe IpRestriction, feature_category: :system_access do
     describe '#allow_root_group_only' do
       subject { described_class.new(group: group, range: '192.168.0.0/24') }
 
-      context 'top-level group' do
+      context 'with top-level group' do
         let_it_be(:group) { create(:group) }
 
         it 'succeeds' do
@@ -43,7 +43,7 @@ RSpec.describe IpRestriction, feature_category: :system_access do
         end
       end
 
-      context 'subgroup' do
+      context 'with subgroup' do
         let_it_be(:group) { create(:group, :nested) }
 
         it 'fails' do
@@ -60,29 +60,29 @@ RSpec.describe IpRestriction, feature_category: :system_access do
 
     subject { described_class.new(range: range).allows_address?(address) }
 
-    context 'address is within the range' do
+    context 'when address is within the range' do
       it { is_expected.to be_truthy }
     end
 
-    context 'mapped address is within the range' do
+    context 'when mapped address is within the range' do
       let(:address) { '::ffff:192.168.0.1' }
 
       it { is_expected.to be_truthy }
     end
 
-    context 'address is outside the range' do
+    context 'when address is outside the range' do
       let(:range) { '10.0.0.0/8' }
 
       it { is_expected.to be_falsey }
     end
 
-    context 'range is invalid' do
+    context 'when range is invalid' do
       let(:range) { nil }
 
       it { is_expected.to be_falsey }
     end
 
-    context 'address is invalid' do
+    context 'when address is invalid' do
       let(:address) { nil }
 
       it { is_expected.to be_falsey }

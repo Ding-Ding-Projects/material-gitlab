@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Trial lead submission and creation with one eligible namespace', :saas_trial, :js, :use_clean_rails_memory_store_caching, feature_category: :plan_provisioning do
+RSpec.describe 'Trial lead submission and creation with one eligible namespace', :saas_trial, :js, :use_clean_rails_memory_store_caching, :clean_gitlab_redis_rate_limiting, feature_category: :plan_provisioning do
   let_it_be_with_reload(:user) { create(:user) } # rubocop:disable Gitlab/RSpec/AvoidSetup -- to skip registration and creating group
   let_it_be_with_reload(:group) { create(:group_with_plan, name: 'gitlab', owners: user) } # rubocop:disable Gitlab/RSpec/AvoidSetup -- to skip registration and creating group
 
@@ -46,7 +46,9 @@ RSpec.describe 'Trial lead submission and creation with one eligible namespace',
 
     context 'on a premium plan' do
       it 'fills out form, submits and lands on the group page' do
-        group.gitlab_subscription.update!(hosted_plan_id: create(:premium_plan).id)
+        group.gitlab_subscription.update!(
+          hosted_plan: ::GitlabSubscriptions::SystemDefined::Plan.find_by(name: 'premium')
+        )
 
         sign_in(user)
 
@@ -86,7 +88,7 @@ RSpec.describe 'Trial lead submission and creation with one eligible namespace',
       it 'fills out form, submits and lands on the group page',
         quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/22555' do
         group.gitlab_subscription.update!(
-          hosted_plan_id: create(:premium_plan).id,
+          hosted_plan: ::GitlabSubscriptions::SystemDefined::Plan.find_by(name: 'premium'),
           trial: true,
           trial_starts_on: 1.month.ago,
           trial_ends_on: 10.days.ago

@@ -12,7 +12,12 @@ RSpec.describe Mcp::Tools::Search::SearchService, feature_category: :mcp_server 
   describe '#description' do
     it 'returns the correct description' do
       expect(service.description).to eq("" \
-        "Search across GitLab with automatic selection of the best available search method.\n\n" \
+        "Search across GitLab with automatic selection of the best available search method.\n" \
+        "Requires `scope` and `search` (for example, `{\"scope\": \"work_items\", \"search\": \"rate limit\"}`).\n" \
+        "Set `scope` to the type of content to find (for example, `blobs` for code, `work_items`, " \
+        "`merge_requests`, `commits`, `notes`, `projects`); see the `scope` parameter for the " \
+        "scopes available at each level. Keyword search matches exact terms. To list work items by " \
+        "author, labels, or milestone without a search term, use list_work_items instead.\n\n" \
         "**Capabilities:** basic (keywords, file filters)\n\n" \
         "**Syntax Examples:**\n- Basic: \"bug fix\", \"filename:*.rb\", \"extension:js\"")
     end
@@ -35,9 +40,135 @@ RSpec.describe Mcp::Tools::Search::SearchService, feature_category: :mcp_server 
   end
 
   describe '#input_schema' do
-    let(:schema) { service.input_schema }
-    let(:base_properties) do
-      %i[scope search group_id project_id state confidential order_by sort per_page page type]
+    let(:base_schema) do
+      {
+        type: 'object',
+        properties: {
+          scope: {
+            type: 'string',
+            enum: %w[projects groups work_items merge_requests milestones users snippet_titles
+              blobs wiki_blobs commits notes],
+            description: 'Specify the type of content to search for. Available content types vary by search ' \
+              "context:\n" \
+              "\n" \
+              '- GitLab instance: projects, groups, work_items, merge_requests, milestones, users, ' \
+              "snippet_titles\n" \
+              "- Group: projects, groups, work_items, merge_requests, milestones, users\n" \
+              '- Project: blobs, work_items, merge_requests, wiki_blobs, commits, notes, milestones, ' \
+              "users\n" \
+              "\n" \
+              "Examples:\n" \
+              "- Use \"work_items\" to search for issues, tasks, epics, and other work items\n" \
+              "- Use \"merge_requests\" to search for merge requests\n" \
+              "- Use \"blobs\" to search code files\n" \
+              "- Use \"notes\" to search comments across different content\n" \
+              '- Use "commits" to search commit messages'
+          },
+          search: {
+            type: 'string',
+            description: 'The term to search for'
+          },
+          group_id: {
+            type: 'string',
+            description: 'Provide to search within a group. The ID or full path of the group'
+          },
+          project_id: {
+            type: 'string',
+            description: 'Provide to search within a project. The ID or full path of the project'
+          },
+          state: {
+            type: 'string',
+            description: "Filter results by state. Available states:\n" \
+              "- Work items: opened, closed\n" \
+              "- Merge requests: opened, closed, merged, locked\n" \
+              "\n" \
+              'Only applies to work_items and merge_requests scopes.'
+          },
+          confidential: {
+            type: 'boolean',
+            description: 'Filter results by confidentiality. Available for work_items scope; other scopes are ' \
+              'ignored.'
+          },
+          order_by: {
+            type: 'string',
+            description: "Specify how to order search results.\n" \
+              "- Allowed values: created_at only\n" \
+              "- When omitted:\n  " \
+              "* Basic search: sorted by created_at descending\n  " \
+              '* Advanced search: sorted by relevance'
+          },
+          sort: {
+            type: 'string',
+            description: "Specify the sort direction for results. Works with order_by parameter\n" \
+              '- Allowed values: asc, desc'
+          },
+          per_page: {
+            type: 'integer',
+            description: 'Number of items to list per page.',
+            minimum: 1
+          },
+          page: {
+            type: 'integer',
+            description: 'Page number to retrieve.',
+            minimum: 1
+          },
+          type: {
+            type: 'array',
+            items: {
+              type: 'string'
+            },
+            description: "Filter work items by type. Only applies to work_items scope.\n" \
+              'Available types: issue, task, epic, incident, test_case, requirement, objective, ' \
+              'key_result, ticket'
+          }
+        },
+        required: %w[scope search],
+        additionalProperties: false
+      }
+    end
+
+    let(:regex_property) do
+      {
+        regex: {
+          type: 'boolean',
+          description: 'Performs a regex code search. Available for blobs scope; other scopes are ignored.'
+        }
+      }
+    end
+
+    let(:advanced_search_properties) do
+      {
+        scope: {
+          type: 'string',
+          enum: %w[projects groups blobs work_items merge_requests wiki_blobs commits notes
+            milestones users snippet_titles],
+          description: 'Specify the type of content to search for. Available content types vary by search ' \
+            "context:\n" \
+            "\n" \
+            '- GitLab instance: projects, groups, blobs, work_items, merge_requests, wiki_blobs, ' \
+            "commits, notes, milestones, users, snippet_titles\n" \
+            '- Group: projects, groups, blobs, work_items, merge_requests, wiki_blobs, commits, ' \
+            "notes, milestones, users\n" \
+            '- Project: blobs, work_items, merge_requests, wiki_blobs, commits, notes, milestones, ' \
+            "users\n" \
+            "\n" \
+            "Examples:\n" \
+            "- Use \"work_items\" to search for issues, tasks, epics, and other work items\n" \
+            "- Use \"merge_requests\" to search for merge requests\n" \
+            "- Use \"blobs\" to search code files\n" \
+            "- Use \"notes\" to search comments across different content\n" \
+            '- Use "commits" to search commit messages'
+        },
+        fields: {
+          type: 'array',
+          items: {
+            type: 'string'
+          },
+          description: "Specify which fields to search within. Currently supported:\n" \
+            "- Allowed values: title only\n" \
+            '- Applicable scopes: work_items, merge_requests'
+        }
+      }
     end
 
     before do
@@ -49,10 +180,8 @@ RSpec.describe Mcp::Tools::Search::SearchService, feature_category: :mcp_server 
       let(:advanced_search) { false }
       let(:exact_code_search) { false }
 
-      it 'exposes the base properties and the work item type filter', :aggregate_failures do
-        expect(schema[:properties].keys).to match_array(base_properties)
-        expect(schema[:properties][:type][:type]).to eq('array')
-        expect(schema[:properties][:type][:items][:type]).to eq('string')
+      it 'locks the full input schema' do
+        expect(service.input_schema).to eq(base_schema)
       end
     end
 
@@ -60,12 +189,8 @@ RSpec.describe Mcp::Tools::Search::SearchService, feature_category: :mcp_server 
       let(:advanced_search) { false }
       let(:exact_code_search) { true }
 
-      it 'adds the regex property', :aggregate_failures do
-        expect(schema[:properties].keys).to match_array(base_properties + [:regex])
-        expect(schema[:properties][:regex][:type]).to eq('boolean')
-        expect(schema[:properties][:regex][:description]).to eq(
-          'Performs a regex code search. Available for blobs scope; other scopes are ignored.'
-        )
+      it 'adds the regex property' do
+        expect(service.input_schema).to eq(base_schema.deep_merge(properties: regex_property))
       end
     end
 
@@ -73,15 +198,8 @@ RSpec.describe Mcp::Tools::Search::SearchService, feature_category: :mcp_server 
       let(:advanced_search) { true }
       let(:exact_code_search) { false }
 
-      it 'adds the fields property', :aggregate_failures do
-        expect(schema[:properties].keys).to match_array(base_properties + [:fields])
-        expect(schema[:properties][:fields][:type]).to eq('array')
-        expect(schema[:properties][:fields][:items][:type]).to eq('string')
-        expect(schema[:properties][:fields][:description]).to eq(
-          "Specify which fields to search within. Currently supported:\n" \
-            "- Allowed values: title only\n" \
-            "- Applicable scopes: work_items, merge_requests"
-        )
+      it 'adds the fields property and the advanced search scopes' do
+        expect(service.input_schema).to eq(base_schema.deep_merge(properties: advanced_search_properties))
       end
     end
 
@@ -89,57 +207,69 @@ RSpec.describe Mcp::Tools::Search::SearchService, feature_category: :mcp_server 
       let(:advanced_search) { true }
       let(:exact_code_search) { true }
 
-      it 'adds both the regex and fields properties' do
-        expect(schema[:properties].keys).to match_array(base_properties + [:regex, :fields])
+      it 'adds the regex and fields properties and the advanced search scopes' do
+        expect(service.input_schema).to eq(
+          base_schema.deep_merge(properties: advanced_search_properties.merge(regex_property))
+        )
+      end
+    end
+  end
+
+  describe '#execute scope validation' do
+    let(:mock_response) { { content: [{ type: 'text', text: 'Success' }], isError: false } }
+    let(:params) { { arguments: arguments } }
+    let(:arguments) { { scope: 'blobs', search: 'test query' } }
+
+    context 'when exact code search is available' do
+      before do
+        allow(::Search::Zoekt).to receive(:search?).and_return(true)
+      end
+
+      it 'accepts blobs at the global level' do
+        expect(mock_tool_global).to receive(:execute).and_return(mock_response)
+
+        result = service.execute(request: nil, params: params)
+
+        expect(result[:isError]).to be false
       end
     end
 
-    context 'when advanced search is enabled' do
-      let(:advanced_search) { true }
-      let(:exact_code_search) { false }
+    context 'with a group whose search availability depends on the group', :clean_gitlab_redis_cache do
+      let_it_be(:user) { create(:user) }
+      let_it_be(:group) { create(:group, developers: [user]) }
+      let(:arguments) { { scope: 'commits', search: 'test query', group_id: group.full_path } }
 
-      it 'exposes the expected input schema' do
-        expect(schema).to match(
-          type: 'object',
-          additionalProperties: false,
-          required: %w[scope search],
-          properties: {
-            scope: {
-              type: 'string',
-              description: a_string_including(
-                'GitLab instance: projects, blobs, work_items, merge_requests, wiki_blobs, commits, notes, ' \
-                  'milestones, users, snippet_titles',
-                'Group: projects, blobs, work_items, merge_requests, wiki_blobs, commits, notes, milestones, users',
-                'Use "work_items" to search for issues, tasks, epics, and other work items'
-              )
-            },
-            search: { type: 'string', description: 'The term to search for' },
-            group_id: { type: 'string', description: a_string_including('within a group') },
-            project_id: { type: 'string', description: a_string_including('within a project') },
-            state: {
-              type: 'string',
-              description: a_string_including(
-                'Work items:',
-                'Only applies to work_items and merge_requests scopes.'
-              )
-            },
-            confidential: { type: 'boolean', description: a_string_including('confidentiality') },
-            order_by: { type: 'string', description: a_string_including('created_at') },
-            sort: { type: 'string', description: a_string_including('asc, desc') },
-            per_page: { type: 'integer', minimum: 1, description: a_string_including('per page') },
-            page: { type: 'integer', minimum: 1, description: a_string_including('Page number') },
-            fields: {
-              type: 'array',
-              items: { type: 'string' },
-              description: a_string_including('Applicable scopes: work_items, merge_requests')
-            },
-            type: {
-              type: 'array',
-              items: { type: 'string' },
-              description: a_string_including('Only applies to work_items scope.')
-            }
-          }
+      before do
+        service.set_cred(current_user: user)
+        stub_ee_application_setting(
+          elasticsearch_indexing: true, elasticsearch_search: true, elasticsearch_limit_indexing: true
         )
+      end
+
+      it 'accepts the scope when the group is indexed' do
+        create(:elasticsearch_indexed_namespace, namespace: group)
+        expect(mock_tool_group).to receive(:execute).and_return(mock_response)
+
+        result = service.execute(request: nil, params: params)
+
+        expect(result[:isError]).to be false
+      end
+
+      it 'rejects the scope when the group is not indexed' do
+        result = service.execute(request: nil, params: params)
+
+        expect(result[:reason]).to eq(:bad_request)
+        expect(result[:content].first[:text]).to include("scope 'commits' is not available for group search")
+      end
+    end
+
+    context 'when no code search is available' do
+      it 'rejects blobs at the global level' do
+        result = service.execute(request: nil, params: params)
+
+        expect(result[:isError]).to be true
+        expect(result[:reason]).to eq(:bad_request)
+        expect(result[:content].first[:text]).to include('instance-wide search', 'provide project_id')
       end
     end
   end
@@ -150,11 +280,11 @@ RSpec.describe Mcp::Tools::Search::SearchService, feature_category: :mcp_server 
     subject(:transform_arguments) { service.send(:transform_arguments, args) }
 
     context 'when scope is blobs' do
-      let(:args) { { scope: 'blobs', search: 'test query', id: project.id.to_s } }
+      let(:args) { { scope: 'blobs', search: 'test query', project_id: project.id.to_s } }
 
       context 'with no exclusion rules' do
-        it 'returns args unchanged' do
-          expect(transform_arguments).to eq(args)
+        it 'does not change the search term' do
+          expect(transform_arguments[:search]).to eq('test query')
         end
       end
 
@@ -214,16 +344,44 @@ RSpec.describe Mcp::Tools::Search::SearchService, feature_category: :mcp_server 
           )
         end
 
-        it 'returns args unchanged' do
-          expect(transform_arguments).to eq(args)
+        it 'does not change the search term' do
+          expect(transform_arguments[:search]).to eq('test query')
         end
       end
 
       context 'when project is not found' do
-        let(:args) { { scope: 'blobs', search: 'test query', id: 'nonexistent' } }
+        let(:args) { { scope: 'blobs', search: 'test query', project_id: 'nonexistent' } }
 
-        it 'returns args unchanged' do
-          expect(transform_arguments).to eq(args)
+        it 'does not change the search term' do
+          expect(transform_arguments[:search]).to eq('test query')
+        end
+      end
+
+      context 'when the project is pending deletion' do
+        before do
+          project.create_project_setting unless project.project_setting
+          project.project_setting.update!(
+            duo_context_exclusion_settings: { exclusion_rules: ['*.md'] }
+          )
+          project.update!(pending_delete: true)
+        end
+
+        it 'does not change the search term' do
+          expect(transform_arguments[:search]).to eq('test query')
+        end
+      end
+
+      context 'when the project is hidden' do
+        before do
+          project.create_project_setting unless project.project_setting
+          project.project_setting.update!(
+            duo_context_exclusion_settings: { exclusion_rules: ['*.md'] }
+          )
+          project.update!(hidden: true)
+        end
+
+        it 'does not change the search term' do
+          expect(transform_arguments[:search]).to eq('test query')
         end
       end
 
@@ -233,14 +391,14 @@ RSpec.describe Mcp::Tools::Search::SearchService, feature_category: :mcp_server 
           project.reload
         end
 
-        it 'returns args unchanged' do
-          expect(transform_arguments).to eq(args)
+        it 'does not change the search term' do
+          expect(transform_arguments[:search]).to eq('test query')
         end
       end
     end
 
     context 'when scope is wiki_blobs' do
-      let(:args) { { scope: 'wiki_blobs', search: 'test query', id: project.id.to_s } }
+      let(:args) { { scope: 'wiki_blobs', search: 'test query', project_id: project.id.to_s } }
 
       context 'with filename pattern' do
         before do
@@ -272,7 +430,7 @@ RSpec.describe Mcp::Tools::Search::SearchService, feature_category: :mcp_server 
     end
 
     context 'when scope is not blobs or wiki_blobs' do
-      let(:args) { { scope: 'issues', search: 'test query', id: project.id.to_s } }
+      let(:args) { { scope: 'work_items', search: 'test query', project_id: project.id.to_s } }
 
       before do
         project.create_project_setting unless project.project_setting
@@ -282,12 +440,12 @@ RSpec.describe Mcp::Tools::Search::SearchService, feature_category: :mcp_server 
       end
 
       it 'does not apply exclusion' do
-        expect(transform_arguments).to eq(args)
+        expect(transform_arguments[:search]).to eq('test query')
       end
     end
 
     context 'when using project full_path' do
-      let(:args) { { scope: 'blobs', search: 'test query', id: project.full_path } }
+      let(:args) { { scope: 'blobs', search: 'test query', project_id: project.full_path } }
 
       before do
         project.create_project_setting unless project.project_setting
@@ -300,10 +458,18 @@ RSpec.describe Mcp::Tools::Search::SearchService, feature_category: :mcp_server 
         result = transform_arguments
         expect(result[:search]).to eq('test query -filename:*.md -path:docs/*')
       end
+
+      context 'when the full_path is URL-encoded' do
+        let(:args) { { scope: 'blobs', search: 'test query', project_id: ERB::Util.url_encode(project.full_path) } }
+
+        it 'applies exclusion' do
+          expect(transform_arguments[:search]).to eq('test query -filename:*.md -path:docs/*')
+        end
+      end
     end
 
     context 'when search query is empty' do
-      let(:args) { { scope: 'blobs', search: '', id: project.id.to_s } }
+      let(:args) { { scope: 'blobs', search: '', project_id: project.id.to_s } }
 
       before do
         project.create_project_setting unless project.project_setting
@@ -318,16 +484,33 @@ RSpec.describe Mcp::Tools::Search::SearchService, feature_category: :mcp_server 
       end
     end
 
-    context 'when args[:id] is nil' do
-      let(:args) { { scope: 'blobs', search: 'test query', id: nil } }
+    context 'when the search is for the instance' do
+      let(:args) { { scope: 'blobs', search: 'test query' } }
 
-      it 'returns args unchanged' do
-        expect(transform_arguments).to eq(args)
+      it 'does not change the search term' do
+        expect(transform_arguments[:search]).to eq('test query')
+      end
+    end
+
+    context 'when the search is for a group' do
+      let_it_be(:group) { create(:group) }
+      let_it_be(:project_with_group_id) { create(:project, id: group.id) }
+
+      let(:args) { { scope: 'blobs', search: 'test query', group_id: group.id.to_s } }
+
+      before_all do
+        project_with_group_id.project_setting.update!(
+          duo_context_exclusion_settings: { exclusion_rules: ['*.md'] }
+        )
+      end
+
+      it 'does not apply the rules of a project with the same numeric ID' do
+        expect(transform_arguments[:search]).to eq('test query')
       end
     end
 
     context 'when project settings exist but exclusion_rules key is missing' do
-      let(:args) { { scope: 'blobs', search: 'test query', id: project.id.to_s } }
+      let(:args) { { scope: 'blobs', search: 'test query', project_id: project.id.to_s } }
 
       before do
         project.create_project_setting unless project.project_setting
@@ -336,8 +519,8 @@ RSpec.describe Mcp::Tools::Search::SearchService, feature_category: :mcp_server 
         )
       end
 
-      it 'returns args unchanged' do
-        expect(transform_arguments).to eq(args)
+      it 'does not change the search term' do
+        expect(transform_arguments[:search]).to eq('test query')
       end
     end
   end

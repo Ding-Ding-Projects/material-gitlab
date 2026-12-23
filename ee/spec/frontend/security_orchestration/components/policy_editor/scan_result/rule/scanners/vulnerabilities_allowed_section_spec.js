@@ -43,42 +43,62 @@ describe('VulnerabilitiesAllowedSection', () => {
   });
 
   describe('operator selection', () => {
-    it('selects ANY operator when vulnerabilitiesAllowed is 0', () => {
-      createComponent({ vulnerabilitiesAllowed: 0 });
+    describe('when vulnerabilitiesAllowed is 0', () => {
+      beforeEach(() => {
+        createComponent({ vulnerabilitiesAllowed: 0 });
+      });
 
-      expect(findNumberRangeSelect().props('selected')).toBe(ANY_OPERATOR);
+      it('selects ANY operator', () => {
+        expect(findNumberRangeSelect().props('selected')).toBe(ANY_OPERATOR);
+      });
     });
 
-    it('selects GREATER_THAN operator when vulnerabilitiesAllowed is non-zero', () => {
-      createComponent({ vulnerabilitiesAllowed: 5 });
+    describe('when vulnerabilitiesAllowed is non-zero', () => {
+      beforeEach(() => {
+        createComponent({ vulnerabilitiesAllowed: 5 });
+      });
 
-      expect(findNumberRangeSelect().props('selected')).toBe(GREATER_THAN_OPERATOR);
+      it('selects GREATER_THAN operator', () => {
+        expect(findNumberRangeSelect().props('selected')).toBe(GREATER_THAN_OPERATOR);
+      });
     });
   });
 
   describe('events', () => {
-    it('emits input with 0 when operator changes to ANY', () => {
-      createComponent({ vulnerabilitiesAllowed: 5 });
+    describe('when operator changes to ANY', () => {
+      beforeEach(() => {
+        createComponent({ vulnerabilitiesAllowed: 5 });
+      });
 
-      findNumberRangeSelect().vm.$emit('operator-change', ANY_OPERATOR);
+      it('emits input with 0', () => {
+        findNumberRangeSelect().vm.$emit('operator-change', ANY_OPERATOR);
 
-      expect(wrapper.emitted('input')).toEqual([[0]]);
+        expect(wrapper.emitted('input')).toEqual([[0]]);
+      });
     });
 
-    it('does not emit input when operator changes to GREATER_THAN', () => {
-      createComponent();
+    describe('when operator changes to GREATER_THAN', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      findNumberRangeSelect().vm.$emit('operator-change', GREATER_THAN_OPERATOR);
+      it('does not emit input', () => {
+        findNumberRangeSelect().vm.$emit('operator-change', GREATER_THAN_OPERATOR);
 
-      expect(wrapper.emitted('input')).toBeUndefined();
+        expect(wrapper.emitted('input')).toBeUndefined();
+      });
     });
 
-    it('emits input when number value is changed', () => {
-      createComponent();
+    describe('when number value is changed', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      findNumberRangeSelect().vm.$emit('input', 3);
+      it('emits input', () => {
+        findNumberRangeSelect().vm.$emit('input', 3);
 
-      expect(wrapper.emitted('input')).toEqual([[3]]);
+        expect(wrapper.emitted('input')).toEqual([[3]]);
+      });
     });
   });
 

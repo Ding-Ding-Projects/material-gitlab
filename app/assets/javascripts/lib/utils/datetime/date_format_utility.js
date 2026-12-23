@@ -3,7 +3,16 @@ import dateFormat from '~/lib/dateformat';
 import { roundToNearestHalf } from '~/lib/utils/common_utils';
 import { localeDateFormat } from '~/lib/utils/datetime/locale_dateformat';
 import { sanitize } from '~/lib/dompurify';
-import { s__, n__, __, sprintf, createDateTimeFormat } from '~/locale';
+import {
+  s__,
+  n__,
+  __,
+  sprintf,
+  createDateTimeFormat,
+  createListFormat,
+  formatNumber,
+  languageCode,
+} from '~/locale';
 
 /**
  * Returns i18n month names array.
@@ -576,6 +585,68 @@ export const humanTimeframe = (startDate, dueDate) => {
 export const formatTimeSpent = (seconds, limitToHours) => {
   const negative = seconds < 0;
   return (negative ? '- ' : '') + stringifyTime(parseSeconds(seconds, { limitToHours }));
+};
+
+/**
+ * Whether time tracking values are shown in the input syntax (`3h 30m`) for the current language.
+ * English keeps the syntax, because it is also the input syntax.
+ *
+ * @returns {boolean}
+ */
+export const usesTimeTrackingSyntax = () => languageCode().startsWith('en');
+
+const TIME_TRACKING_UNITS = {
+  y: 'year',
+  mo: 'month',
+  w: 'week',
+  d: 'day',
+  h: 'hour',
+  m: 'minute',
+  s: 'second',
+};
+
+const TIME_TRACKING_PART_REGEX = /^(\d+(?:\.\d+)?)(y|mo|w|d|h|m|s)$/;
+
+/**
+ * Localizes a duration in the short time tracking syntax (`1mo 2d 3h 30m`) for display only.
+ * English keeps the syntax, because it is also the input syntax. Other languages use
+ * the unit names from the browser's locale data.
+ *
+ * @param {string|null} duration
+ * @param {Object} options
+ * @param {string} options.unitDisplay `short` or `long` unit names
+ * @returns {string|null}
+ */
+export const localizeTimeTrackingDuration = (duration, { unitDisplay = 'short' } = {}) => {
+  if (!duration || usesTimeTrackingSyntax()) return duration;
+
+  const parts = duration.split(' ').map((part) => part.match(TIME_TRACKING_PART_REGEX));
+  if (parts.some((match) => !match)) return duration;
+
+  const formatted = parts.map(([, value, symbol]) =>
+    formatNumber(Number(value), {
+      style: 'unit',
+      unit: TIME_TRACKING_UNITS[symbol],
+      unitDisplay,
+    }),
+  );
+
+  return createListFormat({ type: 'unit', style: unitDisplay }).format(formatted);
+};
+
+/**
+ * Formats seconds like `formatTimeSpent`, with the units localized for display
+ * by `localizeTimeTrackingDuration`.
+ * @param {Number} seconds Seconds to format
+ * @param {Boolean} limitToHours Whether or not to limit the elapsed time to be expressed in hours
+ * @return {String} Provided seconds in localized elapsed time format
+ */
+export const formatLocalizedTimeSpent = (seconds, limitToHours) => {
+  const negative = seconds < 0;
+  return (
+    (negative ? '- ' : '') +
+    localizeTimeTrackingDuration(stringifyTime(parseSeconds(seconds, { limitToHours })))
+  );
 };
 
 /**

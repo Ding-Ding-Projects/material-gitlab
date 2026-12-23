@@ -10,6 +10,9 @@ module Mutations
 
         authorize :create_ascp_security_context
 
+        authorize_granular_token permissions: :create_ascp_security_context,
+          boundary_argument: :project_path, boundary_type: :project
+
         def self.authorization_scopes
           super + [:ai_workflows]
         end
@@ -42,7 +45,12 @@ module Mutations
 
         argument :data_sensitivity, GraphQL::Types::String,
           required: false,
-          description: 'Types of sensitive data handled.'
+          description: 'Whether the component handles sensitive data: `true` or `false`. ' \
+            'GitLab saves other values, but the `sensitiveData` vulnerability filter treats them as unknown.'
+
+        argument :security_boundary, [Types::Security::Ascp::SecurityBoundaryEnum],
+          required: false,
+          description: 'Security boundaries the component sits on.'
 
         argument :guidelines, [Types::Security::Ascp::SecurityGuidelineInputType],
           required: true,

@@ -56,6 +56,9 @@ module Mutations
 
         authorize :create_on_demand_dast_scan
 
+        authorize_granular_token permissions: :create_on_demand_dast_scan,
+          boundary_argument: :full_path, boundary_type: :project
+
         def resolve(**args)
           project = authorized_find!(args.delete(:full_path))
 

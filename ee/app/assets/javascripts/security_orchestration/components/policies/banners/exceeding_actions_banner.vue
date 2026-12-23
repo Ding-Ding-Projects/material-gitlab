@@ -2,7 +2,6 @@
 import { GlAlert, GlLink, GlSprintf } from '@gitlab/ui';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import LocalStorageSync from '~/vue_shared/components/local_storage_sync.vue';
-import { s__ } from '~/locale';
 import { ACTION_LIMIT } from 'ee/security_orchestration/components/policies/constants';
 
 export default {
@@ -11,14 +10,6 @@ export default {
     'user/application_security/policies/scan_execution_policies',
   ),
   BANNER_STORAGE_KEY: 'security_policies_exceeding_actions_18',
-  i18n: {
-    bannerTitle: s__(
-      'SecurityOrchestration|Maximum action limit for scan execution policies exceeded',
-    ),
-    bannerDescription: s__(
-      'SecurityOrchestration|A scan execution policy exceeds the limit of %{maxCount} actions per policy. Remove or separate out actions across multiple policies to reduce the number of actions in one policy.',
-    ),
-  },
   name: 'ExceedingActionsBanner',
   components: {
     GlAlert,
@@ -52,12 +43,20 @@ export default {
     <gl-alert
       v-if="!alertDismissed"
       :dismissible="true"
-      :title="$options.i18n.bannerTitle"
+      :title="
+        s__('SecurityOrchestration|Maximum action limit for scan execution policies exceeded')
+      "
       variant="danger"
       @dismiss="dismissAlert"
     >
       <p class="gl-mb-0">
-        <gl-sprintf :message="$options.i18n.bannerDescription">
+        <gl-sprintf
+          :message="
+            s__(
+              'SecurityOrchestration|A scan execution policy exceeds the limit of %{maxCount} actions per policy. Remove or separate out actions across multiple policies to reduce the number of actions in one policy.',
+            )
+          "
+        >
           <template #link="{ content }">
             <gl-link :href="$options.SCAN_EXECUTION_ACTION_LIMIT_PATH" target="_blank">{{
               content

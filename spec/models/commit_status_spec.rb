@@ -12,7 +12,7 @@ RSpec.describe CommitStatus, feature_category: :continuous_integration do
   let(:commit_status) { create_status }
 
   def create_status(**opts)
-    create(:commit_status, pipeline: pipeline, ci_stage: pipeline.stages.first, **opts)
+    create(:commit_status, pipeline: pipeline, **opts)
   end
 
   it_behaves_like 'having unique enum values'
@@ -27,14 +27,14 @@ RSpec.describe CommitStatus, feature_category: :continuous_integration do
     end
   end
 
-  it do
-    is_expected.to belong_to(:pipeline).class_name('Ci::Pipeline')
-      .with_foreign_key(:commit_id).inverse_of(:statuses)
+  it 'belongs to the pipeline through composite keys, inverse of its statuses' do
+    is_expected.to belong_to(:pipeline).class_name('Ci::Pipeline').inverse_of(:statuses)
+      .with_query_constraints([:commit_id, :partition_id]).with_primary_key([:id, :partition_id])
   end
 
-  it do
-    is_expected.to belong_to(:ci_stage).class_name('Ci::Stage')
-      .with_foreign_key(:stage_id)
+  it 'belongs to the stage through composite keys, inverse of its statuses' do
+    is_expected.to belong_to(:ci_stage).class_name('Ci::Stage').inverse_of(:statuses)
+      .with_query_constraints([:stage_id, :partition_id]).with_primary_key([:id, :partition_id])
   end
 
   it { is_expected.to belong_to(:user) }
@@ -59,13 +59,6 @@ RSpec.describe CommitStatus, feature_category: :continuous_integration do
   it { is_expected.to respond_to :pending? }
   it { is_expected.not_to be_retried }
   it { expect(described_class.primary_key).to eq('id') }
-
-  describe 'partition query' do
-    subject { commit_status.reload }
-
-    it_behaves_like 'including partition key for relation', :pipeline
-    it_behaves_like 'including partition key for relation', :ci_stage
-  end
 
   describe '#author' do
     subject { commit_status.author }
@@ -326,7 +319,7 @@ RSpec.describe CommitStatus, feature_category: :continuous_integration do
 
       context 'when there is auto_canceled_by' do
         before do
-          commit_status.update!(auto_canceled_by: create(:ci_empty_pipeline))
+          commit_status.update!(auto_canceled_by: create(:ci_pipeline))
         end
 
         it 'is auto canceled' do
@@ -430,7 +423,7 @@ RSpec.describe CommitStatus, feature_category: :continuous_integration do
     end
 
     it 'returns unique statuses' do
-      is_expected.to contain_exactly(*statuses.values_at(0, 1, 2))
+      is_expected.to match_array(statuses.values_at(0, 1, 2))
     end
   end
 
@@ -462,7 +455,7 @@ RSpec.describe CommitStatus, feature_category: :continuous_integration do
     end
 
     it 'returns statuses that are running or pending' do
-      is_expected.to contain_exactly(*statuses.values_at(0, 1))
+      is_expected.to match_array(statuses.values_at(0, 1))
     end
   end
 
@@ -477,6 +470,21 @@ RSpec.describe CommitStatus, feature_category: :continuous_integration do
 
     it 'returns statuses from second and third stage' do
       is_expected.to eq(statuses.values_at(1, 2))
+    end
+  end
+
+  describe '.ordered_by_allow_failure_and_stage' do
+    subject { described_class.ordered_by_allow_failure_and_stage }
+
+    let(:statuses) do
+      [create_status(allow_failure: true, stage_idx: 0),
+        create_status(allow_failure: false, stage_idx: 2),
+        create_status(allow_failure: false, stage_idx: 1),
+        create_status(allow_failure: false, stage_idx: 1)]
+    end
+
+    it 'returns statuses not allowed to fail first, each group by stage and id' do
+      is_expected.to eq(statuses.values_at(2, 3, 1, 0))
     end
   end
 
@@ -661,7 +669,7 @@ RSpec.describe CommitStatus, feature_category: :continuous_integration do
     using RSpec::Parameterized::TableSyntax
 
     let(:commit_status) do
-      build(:commit_status, pipeline: pipeline, stage: 'test')
+      build(:commit_status, pipeline: pipeline)
     end
 
     subject { commit_status.group_name }
@@ -795,7 +803,7 @@ RSpec.describe CommitStatus, feature_category: :continuous_integration do
     end
 
     context 'when failure_reason is nil' do
-      let(:reason) {}
+      let(:reason) { nil }
       let(:failure_reason) { 'unknown_failure' }
 
       it { is_expected.to be_unknown_failure }
@@ -946,6 +954,8 @@ RSpec.describe CommitStatus, feature_category: :continuous_integration do
         :archived_failure | false
         :scheduler_failure | false
         :data_integrity_failure | false
+        :pipeline_variables_file_missing | false
+        :runtime_environment_unavailable | false
         :unknown_failure | true
         :api_failure | true
         :stuck_or_timeout_failure | true
@@ -1043,23 +1053,6 @@ RSpec.describe CommitStatus, feature_category: :continuous_integration do
   end
 
   describe 'partitioning' do
-    context 'with pipeline' do
-      let(:pipeline) { build(:ci_pipeline, partition_id: 123) }
-      let(:status) { build(:commit_status, pipeline: pipeline, partition_id: nil) }
-
-      it 'copies the partition_id from pipeline' do
-        expect { status.valid? }.to change { status.partition_id }.to(123)
-      end
-
-      context 'when it is already set' do
-        let(:status) { build(:commit_status, pipeline: pipeline, partition_id: 125) }
-
-        it 'does not change the partition_id value' do
-          expect { status.valid? }.not_to change { status.partition_id }
-        end
-      end
-    end
-
     context 'without pipeline' do
       subject(:status) do
         build(:commit_status,
@@ -1068,10 +1061,6 @@ RSpec.describe CommitStatus, feature_category: :continuous_integration do
       end
 
       it { is_expected.to validate_presence_of(:partition_id) }
-
-      it 'does not change the partition_id value' do
-        expect { status.valid? }.not_to change { status.partition_id }
-      end
     end
   end
 
@@ -1114,7 +1103,7 @@ RSpec.describe CommitStatus, feature_category: :continuous_integration do
 
   describe '#prepare_for_bulk_insert' do
     let(:pipeline) { build_stubbed(:ci_pipeline, partition_id: 123) }
-    let(:stage) { build_stubbed(:ci_stage, id: 456) }
+    let(:stage) { build_stubbed(:ci_stage, id: 456, pipeline: pipeline) }
     let(:commit_status) do
       build_stubbed(:commit_status, pipeline: nil, project: nil, partition_id: nil, ci_stage: stage)
     end
@@ -1127,18 +1116,6 @@ RSpec.describe CommitStatus, feature_category: :continuous_integration do
       expect(commit_status.project_id).to eq(pipeline.project_id)
       expect(commit_status.processed).to be(false)
       expect(commit_status.stage_id).to eq(456)
-    end
-
-    context 'when ci_stage is nil' do
-      let(:commit_status) do
-        build_stubbed(:commit_status, pipeline: nil, project: nil, partition_id: nil, ci_stage: nil)
-      end
-
-      it 'does not set stage_id' do
-        commit_status.prepare_for_bulk_insert(pipeline)
-
-        expect(commit_status.stage_id).to be_nil
-      end
     end
   end
 end

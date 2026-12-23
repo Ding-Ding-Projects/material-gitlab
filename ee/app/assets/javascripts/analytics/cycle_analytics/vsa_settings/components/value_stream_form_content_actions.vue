@@ -17,7 +17,7 @@ export default {
       default: false,
     },
   },
-  emits: ['clickPrimaryAction'],
+  emits: ['click-primary-action'],
   computed: {
     isEditing() {
       return Boolean(this.valueStreamGid);
@@ -42,7 +42,7 @@ export default {
       data-testid="primary-button"
       variant="confirm"
       :loading="isLoading"
-      @click="$emit('clickPrimaryAction')"
+      @click="$emit('click-primary-action')"
       >{{ primaryButtonText }}</gl-button
     >
     <gl-button data-testid="cancel-button" :href="cancelHref" :disabled="isLoading">{{

@@ -14,7 +14,7 @@ RSpec.describe 'Projects > Members > Access control', feature_category: :groups_
 
       it 'does not show a "Leave project" link' do
         expect(page).to have_content(project.name)
-        expect(page).not_to have_content 'Leave project'
+        expect(page).to have_no_content 'Leave project'
       end
     end
 
@@ -35,7 +35,7 @@ RSpec.describe 'Projects > Members > Access control', feature_category: :groups_
         visit project_path(project)
 
         expect(page).to have_content(project.name)
-        expect(page).not_to have_content 'Leave project'
+        expect(page).to have_no_content 'Leave project'
       end
 
       it 'renders a flash message if attempting to leave by url', :js do
@@ -59,7 +59,7 @@ RSpec.describe 'Projects > Members > Access control', feature_category: :groups_
         find_by_testid('projects-list-item-actions').click
 
         expect(page).to have_content(project.name)
-        expect(page).not_to have_content 'Request access'
+        expect(page).to have_no_content 'Request access'
       end
     end
 
@@ -80,7 +80,7 @@ RSpec.describe 'Projects > Members > Access control', feature_category: :groups_
         find_by_testid('projects-list-item-actions').click
 
         expect(page).to have_content(project.name)
-        expect(page).not_to have_content 'Request access'
+        expect(page).to have_no_content 'Request access'
       end
     end
 
@@ -105,7 +105,7 @@ RSpec.describe 'Projects > Members > Access control', feature_category: :groups_
             find_by_testid('projects-list-item-actions').click
 
             expect(page).to have_content(project.name)
-            expect(page).not_to have_content 'Request access'
+            expect(page).to have_no_content 'Request access'
           end
         end
       end
@@ -141,8 +141,8 @@ RSpec.describe 'Projects > Members > Access control', feature_category: :groups_
         find_by_testid('projects-list-item-actions').click
 
         expect(page).to have_content(project.name)
-        expect(page).not_to have_content 'Request access'
-        expect(page).not_to have_content 'Withdraw access request'
+        expect(page).to have_no_content 'Request access'
+        expect(page).to have_no_content 'Withdraw access request'
       end
     end
   end

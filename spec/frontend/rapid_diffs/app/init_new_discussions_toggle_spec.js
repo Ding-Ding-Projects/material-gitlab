@@ -113,7 +113,7 @@ describe('initNewDiscussionToggle', () => {
       expect(diffFile.dataset.withDiscussionToggle).toBe('');
     });
 
-    it('clears data-with-discussion-toggle on diff-file when toggle is hidden', () => {
+    it('clears data-with-discussion-toggle on diff-file after the toggle is hidden', () => {
       const cell = appElement.querySelector('[data-position]');
       const diffFile = appElement.querySelector('diff-file');
 
@@ -183,24 +183,32 @@ describe('initNewDiscussionToggle', () => {
       expect(toggle.getAttribute('aria-label')).toBe('Add a comment to line 5');
     });
 
-    it('hides toggle when not hovering', () => {
-      const cell = appElement.querySelector('[data-position]');
+    describe('when not hovering', () => {
+      beforeEach(() => {
+        const cell = appElement.querySelector('[data-position]');
 
-      cell.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
-      cell.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
-      jest.runAllTimers();
+        cell.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+        cell.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
+        jest.runAllTimers();
+      });
 
-      expect(toggle.hidden).toBe(true);
+      it('hides toggle', () => {
+        expect(toggle.hidden).toBe(true);
+      });
     });
 
-    it('hides toggle when not in focus', () => {
-      const cell = appElement.querySelector('[data-position]');
+    describe('when not in focus', () => {
+      beforeEach(() => {
+        const cell = appElement.querySelector('[data-position]');
 
-      cell.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
-      cell.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
-      jest.runAllTimers();
+        cell.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+        cell.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+        jest.runAllTimers();
+      });
 
-      expect(toggle.hidden).toBe(true);
+      it('hides toggle', () => {
+        expect(toggle.hidden).toBe(true);
+      });
     });
 
     it('restores toggle on focused cell after mouseout', () => {
@@ -218,7 +226,7 @@ describe('initNewDiscussionToggle', () => {
       expect(toggle.parentElement).toBe(oldCell);
     });
 
-    it('hides toggle after mouseout when focus moves to toggle itself', () => {
+    it('hides toggle after mouseout once focus has moved to the toggle itself', () => {
       const cell = appElement.querySelector('[data-position]');
 
       cell.dispatchEvent(new FocusEvent('focusin', { bubbles: true, target: cell }));
@@ -271,21 +279,25 @@ describe('initNewDiscussionToggle', () => {
       expect(toggle.parentElement).not.toBe(cell);
     });
 
-    it('hides toggle when discussion row with gutter toggle follows', () => {
-      const row = appElement.querySelector('tr[data-hunk-lines]');
-      const discussionRow = document.createElement('tr');
-      discussionRow.dataset.discussionRow = 'true';
-      const td = document.createElement('td');
-      const gutterToggle = document.createElement('div');
-      gutterToggle.dataset.gutterToggle = '';
-      td.appendChild(gutterToggle);
-      discussionRow.appendChild(td);
-      row.after(discussionRow);
+    describe('when discussion row with gutter toggle follows', () => {
+      beforeEach(() => {
+        const row = appElement.querySelector('tr[data-hunk-lines]');
+        const discussionRow = document.createElement('tr');
+        discussionRow.dataset.discussionRow = 'true';
+        const td = document.createElement('td');
+        const gutterToggle = document.createElement('div');
+        gutterToggle.dataset.gutterToggle = '';
+        td.appendChild(gutterToggle);
+        discussionRow.appendChild(td);
+        row.after(discussionRow);
 
-      const cell = row.querySelector('[data-position]');
-      cell.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+        const cell = row.querySelector('[data-position]');
+        cell.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      });
 
-      expect(toggle.hidden).toBe(true);
+      it('hides toggle', () => {
+        expect(toggle.hidden).toBe(true);
+      });
     });
   });
 
@@ -309,19 +321,22 @@ describe('initNewDiscussionToggle', () => {
   });
 
   describe('parallel view', () => {
-    it.each(['old', 'new'])(
-      'shows toggle on hover for %s side when line number is present',
-      (side) => {
+    describe.each(['old', 'new'])('when hovering the %s side with a line number', (side) => {
+      let cell;
+
+      beforeEach(() => {
         createParallelDiff();
         initNewDiscussionToggle(appElement);
 
-        const cell = appElement.querySelector(`[data-position="${side}"]`);
+        cell = appElement.querySelector(`[data-position="${side}"]`);
         cell.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      });
 
+      it('shows toggle', () => {
         expect(toggle.hidden).toBe(false);
         expect(toggle.parentElement).toBe(cell);
-      },
-    );
+      });
+    });
 
     it('sets line range on hover', () => {
       createParallelDiff();
@@ -335,18 +350,19 @@ describe('initNewDiscussionToggle', () => {
       expect(lineRange.end).toStrictEqual({ old_line: 5, new_line: 5, type: null });
     });
 
-    it.each(['old', 'new'])(
-      'hides toggle on hover for %s side when line number is not present',
-      (side) => {
+    describe.each(['old', 'new'])('when hovering the %s side without a line number', (side) => {
+      beforeEach(() => {
         createParallelDiff(side);
         initNewDiscussionToggle(appElement);
 
         const cell = appElement.querySelector(`[data-position="${side}"]`);
         cell.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      });
 
+      it('hides toggle', () => {
         expect(toggle.hidden).toBe(true);
-      },
-    );
+      });
+    });
 
     it('shows toggle on focus', () => {
       createParallelDiff();
@@ -358,38 +374,50 @@ describe('initNewDiscussionToggle', () => {
       expect(toggle.hidden).toBe(false);
     });
 
-    it('hides toggle when not hovering', () => {
-      createParallelDiff();
-      initNewDiscussionToggle(appElement);
+    describe('when not hovering', () => {
+      beforeEach(() => {
+        createParallelDiff();
+        initNewDiscussionToggle(appElement);
 
-      const cell = appElement.querySelector('[data-position="new"]');
-      cell.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
-      cell.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
-      jest.runAllTimers();
+        const cell = appElement.querySelector('[data-position="new"]');
+        cell.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+        cell.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
+        jest.runAllTimers();
+      });
 
-      expect(toggle.hidden).toBe(true);
+      it('hides toggle', () => {
+        expect(toggle.hidden).toBe(true);
+      });
     });
 
-    it('hides toggle when not in focus', () => {
-      createParallelDiff();
-      initNewDiscussionToggle(appElement);
+    describe('when not in focus', () => {
+      beforeEach(() => {
+        createParallelDiff();
+        initNewDiscussionToggle(appElement);
 
-      const cell = appElement.querySelector('[data-position="new"]');
-      cell.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
-      cell.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
-      jest.runAllTimers();
+        const cell = appElement.querySelector('[data-position="new"]');
+        cell.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+        cell.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+        jest.runAllTimers();
+      });
 
-      expect(toggle.hidden).toBe(true);
+      it('hides toggle', () => {
+        expect(toggle.hidden).toBe(true);
+      });
     });
 
-    it('hides toggle when line number is not present', () => {
-      createParallelDiff('new');
-      initNewDiscussionToggle(appElement);
+    describe('when line number is not present', () => {
+      beforeEach(() => {
+        createParallelDiff('new');
+        initNewDiscussionToggle(appElement);
 
-      const cell = appElement.querySelector('[data-position="new"]');
-      cell.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+        const cell = appElement.querySelector('[data-position="new"]');
+        cell.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      });
 
-      expect(toggle.hidden).toBe(true);
+      it('hides toggle', () => {
+        expect(toggle.hidden).toBe(true);
+      });
     });
 
     it('restores toggle on focused cell after mouseout', () => {
@@ -409,7 +437,7 @@ describe('initNewDiscussionToggle', () => {
       expect(toggle.parentElement).toBe(cell);
     });
 
-    it('hides toggle after mouseout when focus moves to toggle itself', () => {
+    it('hides toggle after mouseout once focus has moved to the toggle itself', () => {
       createParallelDiff();
       initNewDiscussionToggle(appElement);
 
@@ -528,52 +556,65 @@ describe('initNewDiscussionToggle', () => {
   });
 
   describe('allowExpandedLines option', () => {
-    it('shows toggle on expanded lines in inline view when allowExpandedLines is true', () => {
-      createInlineDiff();
-      initNewDiscussionToggle(appElement, { allowExpandedLines: true });
+    describe('when allowExpandedLines is true', () => {
+      describe('in inline view', () => {
+        beforeEach(() => {
+          createInlineDiff();
+          initNewDiscussionToggle(appElement, { allowExpandedLines: true });
+        });
 
-      const expandedRow = appElement.querySelector('tr:nth-child(2)');
-      const cell = expandedRow.querySelector('[data-position]');
+        it('shows toggle on expanded lines', () => {
+          const expandedRow = appElement.querySelector('tr:nth-child(2)');
+          const cell = expandedRow.querySelector('[data-position]');
 
-      cell.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+          cell.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
 
-      expect(toggle.hidden).toBe(false);
-      expect(toggle.closest('tr')).toBe(expandedRow);
-    });
+          expect(toggle.hidden).toBe(false);
+          expect(toggle.closest('tr')).toBe(expandedRow);
+        });
 
-    it('shows toggle on expanded lines in parallel view when allowExpandedLines is true', () => {
-      createParallelDiff();
-      initNewDiscussionToggle(appElement, { allowExpandedLines: true });
+        it('still hides toggle on meta rows', () => {
+          const metaRow = appElement.querySelector('tr:nth-child(3)');
+          const metaCell = metaRow.querySelector('[data-change="meta"]');
 
-      const expandedRow = appElement.querySelector('tr:nth-child(2)');
-      const oldCell = expandedRow.querySelector('[data-position="old"]');
+          metaCell.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
 
-      oldCell.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+          expect(toggle.hidden).toBe(true);
+        });
+      });
 
-      expect(toggle.hidden).toBe(false);
-      expect(toggle.parentElement).toBe(oldCell);
-    });
+      describe('in parallel view', () => {
+        beforeEach(() => {
+          createParallelDiff();
+          initNewDiscussionToggle(appElement, { allowExpandedLines: true });
+        });
 
-    it('still hides toggle on meta rows when allowExpandedLines is true', () => {
-      createInlineDiff();
-      initNewDiscussionToggle(appElement, { allowExpandedLines: true });
+        it('shows toggle on expanded lines', () => {
+          const expandedRow = appElement.querySelector('tr:nth-child(2)');
+          const oldCell = expandedRow.querySelector('[data-position="old"]');
 
-      const metaRow = appElement.querySelector('tr:nth-child(3)');
-      const metaCell = metaRow.querySelector('[data-change="meta"]');
+          oldCell.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
 
-      metaCell.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
-
-      expect(toggle.hidden).toBe(true);
+          expect(toggle.hidden).toBe(false);
+          expect(toggle.parentElement).toBe(oldCell);
+        });
+      });
     });
   });
 
-  it('moves toggle element outside of diffs list when reloadDiffs action is triggered', () => {
-    createInlineDiff();
-    initNewDiscussionToggle(appElement);
+  describe('when reloadDiffs action is triggered', () => {
+    let diffsListParent;
 
-    const diffsListParent = appElement.querySelector('[data-diffs-list]').parentElement;
-    useDiffsList(pinia).reloadDiffs();
+    beforeEach(() => {
+      createInlineDiff();
+      initNewDiscussionToggle(appElement);
 
-    expect(toggle.parentElement).toBe(diffsListParent);
+      diffsListParent = appElement.querySelector('[data-diffs-list]').parentElement;
+      useDiffsList(pinia).reloadDiffs();
+    });
+
+    it('moves toggle element outside of diffs list', () => {
+      expect(toggle.parentElement).toBe(diffsListParent);
+    });
   });
 });

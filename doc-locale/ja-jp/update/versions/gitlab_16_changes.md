@@ -1,7 +1,7 @@
 ---
 stage: GitLab Delivery
 group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab 16アップグレードノート
 ---
 
@@ -1052,7 +1052,7 @@ Geoを使用するインストールには、特定の情報が適用されま�
 - `/etc/gitlab/gitlab.rb`ファイルに非ASCII文字が含まれている場合、Sidekiqがクラッシュします。[イシュー412767](https://gitlab.com/gitlab-org/gitlab/-/issues/412767#note_1404507549)の回避策に従って、これを修正できます。
 - デフォルトでは、Sidekiqジョブは`default`キューと`mailers`キューにのみルーティングされます。その結果、すべてのSidekiqプロセスはこれらのキューもリッスンして、すべてのキューですべてのジョブが処理されるようにします。[ルーティングルール](../../administration/sidekiq/processing_specific_job_classes.md#routing-rules)を設定している場合、この動作は適用されません。
 - GitLab Dockerイメージを実行するには、Docker 20.10.10以降が必要です。古いバージョンは、[起動時にエラーを返します](../../install/docker/troubleshooting.md#threaderror-cant-create-thread-operation-not-permitted)。
-- Azureストレージを使用するコンテナレジストリが空で、タグがゼロになっている可能性があります。[破壊的な変更の手順](../deprecations.md#azure-storage-driver-defaults-to-the-correct-root-prefix)に従って、これを修正できます。
+- Azureストレージを使用するコンテナレジストリが空で、タグがゼロになっている可能性があります。[破壊的変更の手順](../deprecations.md#azure-storage-driver-defaults-to-the-correct-root-prefix)に従って、これを修正できます。
 - 通常、PgBouncerを使用する環境でのバックアップは、[`GITLAB_BACKUP_`をプレフィックスとする変数を設定してPgBouncerを回避する必要があります](../../administration/backup_restore/backup_gitlab.md#bypassing-pgbouncer)。ただし、[イシュー](https://gitlab.com/gitlab-org/gitlab/-/issues/422163)により、`gitlab-backup`は、オーバーライドで定義された直接接続ではなく、PgBouncerを介して標準のデータベース接続を使用するため、データベースのバックアップは失敗します。回避策は、`pg_dump`を直接使用することです。
 
   **影響を受けるリリース**:

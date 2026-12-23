@@ -54,6 +54,14 @@ namespace :gitlab do
           migrate(:down, database)
         end
       end
+
+      namespace :mark_migration_complete do
+        desc "GitLab | ClickHouse | Mark a #{database} database migration as complete without running it"
+        task database, [:version] => :environment do |_t, args|
+          enable_clickhouse_connectivity!
+          mark_click_house_migration_complete(database, args[:version])
+        end
+      end
     end
 
     desc 'GitLab | ClickHouse | Migrate the databases (options: VERSION=x, VERBOSE=false, SCOPE=y)'
@@ -127,6 +135,27 @@ namespace :gitlab do
       ENV['VERSION'].to_i if ENV['VERSION'] && !ENV['VERSION'].empty?
     end
 
+    # @note Named apart from gitlab:db's mark_migration_complete because rake helpers share one global namespace.
+    def mark_click_house_migration_complete(database, version)
+      response = ClickHouse::MigrationSupport::MarkMigrationService.new(database: database, version: version).execute
+
+      if response.success?
+        puts Rainbow(response.message).green
+      elsif response.reason == :already_marked
+        puts Rainbow(response.message).yellow
+      else
+        puts Rainbow(response.message).red
+        exit 1
+      end
+    end
+
+    def save_schema_after_migration(connection, database)
+      return unless ActiveRecord.dump_schema_after_migration
+
+      ClickHouse::SchemaMigrations.touch_all(connection, database)
+      Rake::Task["gitlab:clickhouse:schema:dump:#{database}"].invoke unless Rails.env.test?
+    end
+
     def migrate(direction, database)
       require_relative '../../../../lib/click_house/migration_support/schema_migration'
       require_relative '../../../../lib/click_house/migration_support/migration_context'
@@ -158,10 +187,7 @@ namespace :gitlab do
         scope.blank? || scope == migration.scope
       end
 
-      # Save migration files reflecting current migration state
-      # This ensures files are added for new migrations and removed for rolled back ones
-      ClickHouse::SchemaMigrations.touch_all(connection, database)
-      Rake::Task["gitlab:clickhouse:schema:dump:#{database}"].invoke unless Rails.env.test?
+      save_schema_after_migration(connection, database)
     ensure
       ClickHouse::Migration.verbose = verbose_was
     end

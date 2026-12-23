@@ -39,6 +39,9 @@ module GitlabSubscriptions
       end
 
       def queue_users_for_approval
+        # `run_after_commit` blocks are evaluated in the approval's context, so capture the organization here.
+        organization = source_namespace.organization
+
         non_billable_to_billable_users.each_slice(BATCH_SIZE).flat_map do |user_batch|
           ::GitlabSubscriptions::MemberManagement::MemberApproval.transaction do
             approvals = []
@@ -62,7 +65,9 @@ module GitlabSubscriptions
 
               approval.run_after_commit do
                 payload = Gitlab::DataBuilder::MemberApprovalBuilder.build(event: :queued, approval: approval)
-                SystemHooksService.new.execute_hooks(payload, :member_approval_hooks)
+                SystemHooksService.new.execute_hooks(
+                  payload, :member_approval_hooks, organization: organization
+                )
               end
             end
 

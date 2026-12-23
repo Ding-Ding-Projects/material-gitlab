@@ -7,6 +7,8 @@ module Mutations
         graphql_name 'ProjectSubscriptionDelete'
 
         authorize :delete_project_subscription
+        authorize_granular_token permissions: :delete_pipeline_subscription,
+          boundary_argument: :subscription_id, boundary: :downstream_project, boundary_type: :project
 
         argument :subscription_id, Types::GlobalIDType[::Ci::Subscriptions::Project],
           required: true,

@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::ApplicationRateLimiter::LabkitAdapter,
-  :clean_gitlab_redis_rate_limiting, :prometheus, feature_category: :system_access do
+  :clean_gitlab_redis_rate_limiting, :prometheus, feature_category: :rate_limiting do
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project) }
 
@@ -60,11 +60,11 @@ RSpec.describe Gitlab::ApplicationRateLimiter::LabkitAdapter,
   describe '.run!' do
     context 'when called repeatedly within a single period' do
       it 'increments the same labkit counter' do
-        described_class.run!(:users_get_by_id, scope: user)
-        described_class.run!(:users_get_by_id, scope: user)
+        described_class.run!(:users_get_by_id, scope: { user: user })
+        described_class.run!(:users_get_by_id, scope: { user: user })
 
         count = Gitlab::Redis::RateLimiting.with do |r|
-          r.get("labkit:rl:applimiter_users_get_by_id:limit_user_lookups_by_user:user:#{user.id}")
+          r.get("labkit:rl:{applimiter_users_get_by_id:limit_user_lookups_by_user:user:#{user.id}}")
         end
 
         expect(count.to_i).to eq(2)
@@ -75,8 +75,8 @@ RSpec.describe Gitlab::ApplicationRateLimiter::LabkitAdapter,
         allow(Gitlab::CurrentSettings.current_application_settings)
           .to receive(:users_get_by_id_limit).and_return(threshold)
 
-        described_class.run!(:users_get_by_id, scope: user)
-        result = described_class.run!(:users_get_by_id, scope: user)
+        described_class.run!(:users_get_by_id, scope: { user: user })
+        result = described_class.run!(:users_get_by_id, scope: { user: user })
 
         expect(result).to be(true)
       end
@@ -91,7 +91,7 @@ RSpec.describe Gitlab::ApplicationRateLimiter::LabkitAdapter,
       end
 
       it 'returns false and fails open' do
-        expect(described_class.run!(:users_get_by_id, scope: user)).to be(false)
+        expect(described_class.run!(:users_get_by_id, scope: { user: user })).to be(false)
       end
     end
 
@@ -101,7 +101,7 @@ RSpec.describe Gitlab::ApplicationRateLimiter::LabkitAdapter,
 
       allow(supported_rate_limits).to receive(:limiter_for).with(:users_get_by_id).and_return(limiter)
 
-      described_class.run!(:users_get_by_id, scope: user)
+      described_class.run!(:users_get_by_id, scope: { user: user })
 
       expect(limiter).to have_received(:check).with(
         { user: user.id },
@@ -110,47 +110,138 @@ RSpec.describe Gitlab::ApplicationRateLimiter::LabkitAdapter,
       )
     end
 
+    context 'with an ip characteristic' do
+      let(:limiter) { instance_double(Labkit::RateLimit::Limiter, check: Labkit::RateLimit::Result.new) }
+
+      before do
+        allow(supported_rate_limits).to receive(:limiter_for).with(:autocomplete_users_unauthenticated)
+          .and_return(limiter)
+      end
+
+      it 'counts an IPv6 address by its network' do
+        described_class.run!(:autocomplete_users_unauthenticated, scope: { ip: '2001:db8:1:2:3:4:5:6' })
+
+        expect(limiter).to have_received(:check)
+          .with(hash_including(ip: '2001:db8:1:2::'), cost: 1, rule_context: {})
+      end
+
+      context 'when rate_limiter_bucket_ipv6_by_prefix is disabled' do
+        before do
+          stub_feature_flags(rate_limiter_bucket_ipv6_by_prefix: false)
+        end
+
+        it 'counts an IPv6 address exactly' do
+          described_class.run!(:autocomplete_users_unauthenticated, scope: { ip: '2001:db8:1:2:3:4:5:6' })
+
+          expect(limiter).to have_received(:check)
+            .with(hash_including(ip: '2001:db8:1:2:3:4:5:6'), cost: 1, rule_context: {})
+        end
+      end
+    end
+
+    context 'with bypass_header in the context' do
+      it 'copies bypass_header onto the identifier alongside rule_context' do
+        result = Labkit::RateLimit::Result.new
+        limiter = instance_double(Labkit::RateLimit::Limiter, check: result)
+
+        allow(supported_rate_limits).to receive(:limiter_for).with(:users_get_by_id).and_return(limiter)
+
+        described_class.run!(:users_get_by_id, scope: { user: user }, context: { bypass_header: '1' })
+
+        expect(limiter).to have_received(:check).with(
+          { user: user.id, bypass_header: '1' },
+          cost: 1,
+          rule_context: { bypass_header: '1' }
+        )
+      end
+
+      it 'does not increment the real rule counter when the request is bypassed' do
+        described_class.run!(:users_get_by_id, scope: { user: user }, context: { bypass_header: '1' })
+
+        count = Gitlab::Redis::RateLimiting.with do |r|
+          r.get("labkit:rl:{applimiter_users_get_by_id:limit_user_lookups_by_user:user:#{user.id}}")
+        end
+
+        expect(count).to be_nil
+      end
+
+      it 'is never blocked even once the real rule is already over its limit', :aggregate_failures do
+        allow(Gitlab::CurrentSettings.current_application_settings)
+          .to receive(:users_get_by_id_limit).and_return(1)
+        described_class.run!(:users_get_by_id, scope: { user: user })
+        described_class.run!(:users_get_by_id, scope: { user: user }) # now over limit (count 2 > limit 1)
+
+        result = described_class.run!(:users_get_by_id, scope: { user: user }, context: { bypass_header: '1' })
+
+        expect(result).to be(false)
+
+        count = Gitlab::Redis::RateLimiting.with do |r|
+          r.get("labkit:rl:{applimiter_users_get_by_id:limit_user_lookups_by_user:user:#{user.id}}")
+        end
+        expect(count.to_i).to eq(2) # the bypassed call did not add a third increment
+      end
+    end
+
+    context 'with the characteristic-keyed hash contract' do
+      it 'contributes primary keys for AR values and string forms for primitives' do
+        result = Labkit::RateLimit::Result.new
+        limiter = instance_double(Labkit::RateLimit::Limiter, check: result)
+
+        allow(supported_rate_limits).to receive(:limiter_for).with(:pipelines_create).and_return(limiter)
+
+        described_class.run!(:pipelines_create, scope: { project: project, user: user, sha: 'deadbeef' })
+
+        expect(limiter).to have_received(:check).with(
+          { project: project.id, user: user.id, sha: 'deadbeef' },
+          cost: 1,
+          rule_context: {}
+        )
+      end
+
+      it 'drops nil values so labkit fills the _unknown_ sentinel' do
+        result = Labkit::RateLimit::Result.new
+        limiter = instance_double(Labkit::RateLimit::Limiter, check: result)
+
+        allow(supported_rate_limits).to receive(:limiter_for).with(:notification_emails).and_return(limiter)
+
+        described_class.run!(:notification_emails, scope: { project: nil, group: nil, user: user })
+
+        expect(limiter).to have_received(:check).with(
+          { user: user.id },
+          cost: 1,
+          rule_context: {}
+        )
+      end
+    end
+
     it 'delegates to SupportedRateLimits.limiter_for on each check' do
       result = Labkit::RateLimit::Result.new
       limiter = instance_double(Labkit::RateLimit::Limiter, check: result)
 
       allow(supported_rate_limits).to receive(:limiter_for).with(:users_get_by_id).and_return(limiter)
 
-      2.times { described_class.run!(:users_get_by_id, scope: user) }
+      2.times { described_class.run!(:users_get_by_id, scope: { user: user }) }
 
       expect(supported_rate_limits).to have_received(:limiter_for).with(:users_get_by_id).twice
       expect(limiter).to have_received(:check).twice
     end
 
-    context 'with scopes that flatten to the same identifier' do
-      it 'collapses a bare model and a single-element array onto the same labkit counter' do
-        described_class.run!(:notes_create, scope: user)
-        described_class.run!(:notes_create, scope: [user])
-
-        count = Gitlab::Redis::RateLimiting.with do |r|
-          r.get("labkit:rl:applimiter_notes_create:limit_notes_by_user:user:#{user.id}")
-        end
-
-        expect(count.to_i).to eq(2)
-      end
-    end
-
     context "with labkit's Redis key shape" do
       it 'writes the count under the expected labkit key' do
-        described_class.run!(:pipelines_create, scope: [project, user, 'abc123'])
+        described_class.run!(:pipelines_create, scope: { project: project, user: user, sha: 'abc123' })
 
-        expected_key = "labkit:rl:applimiter_pipelines_create:limit_pipelines_by_project_user_sha" \
-          ":project:#{project.id}:user:#{user.id}:sha:abc123"
+        expected_key = "labkit:rl:{applimiter_pipelines_create:limit_pipelines_by_project_user_sha" \
+          ":project:#{project.id}:user:#{user.id}:sha:abc123}"
         count = Gitlab::Redis::RateLimiting.with { |r| r.get(expected_key) }
 
         expect(count.to_i).to eq(1)
       end
 
       it "fills missing characteristic values with the '_unknown_' sentinel" do
-        described_class.run!(:search_rate_limit, scope: [user])
+        described_class.run!(:search_rate_limit, scope: { user: user })
 
-        expected_key = "labkit:rl:applimiter_search_rate_limit:limit_searches_by_user_scope" \
-          ":user:#{user.id}:search_scope:_unknown_"
+        expected_key = "labkit:rl:{applimiter_search_rate_limit:limit_searches_by_user_scope" \
+          ":user:#{user.id}:search_scope:_unknown_}"
         count = Gitlab::Redis::RateLimiting.with { |r| r.get(expected_key) }
 
         expect(count.to_i).to eq(1)
@@ -159,54 +250,60 @@ RSpec.describe Gitlab::ApplicationRateLimiter::LabkitAdapter,
 
     context 'with a polymorphic-scope key' do
       let_it_be(:group) { create(:group) }
+      let_it_be(:organization) { create(:organization) }
 
-      it 'routes Project and Group scopes to disjoint counters' do
-        described_class.run!(:web_hook_test, scope: [project, user])
-        described_class.run!(:web_hook_test, scope: [group, user])
+      it 'routes Project, Group, and Organization scopes to disjoint counters' do
+        described_class.run!(:web_hook_test, scope: { project: project, user: user })
+        described_class.run!(:web_hook_test, scope: { group: group, user: user })
+        described_class.run!(:web_hook_test, scope: { organization: organization, user: user })
 
-        project_key = "labkit:rl:applimiter_web_hook_test:limit_web_hook_tests_by_parent_user" \
-          ":project:#{project.id}:group:_unknown_:user:#{user.id}"
-        group_key = "labkit:rl:applimiter_web_hook_test:limit_web_hook_tests_by_parent_user" \
-          ":project:_unknown_:group:#{group.id}:user:#{user.id}"
+        project_key = "labkit:rl:{applimiter_web_hook_test:limit_web_hook_tests_by_parent_user" \
+          ":project:#{project.id}:group:_unknown_:organization:_unknown_:user:#{user.id}}"
+        group_key = "labkit:rl:{applimiter_web_hook_test:limit_web_hook_tests_by_parent_user" \
+          ":project:_unknown_:group:#{group.id}:organization:_unknown_:user:#{user.id}}"
+        organization_key = "labkit:rl:{applimiter_web_hook_test:limit_web_hook_tests_by_parent_user" \
+          ":project:_unknown_:group:_unknown_:organization:#{organization.id}:user:#{user.id}}"
 
         Gitlab::Redis::RateLimiting.with do |r|
           expect(r.get(project_key).to_i).to eq(1)
           expect(r.get(group_key).to_i).to eq(1)
+          expect(r.get(organization_key).to_i).to eq(1)
         end
       end
     end
 
     context 'with a key whose actor can be a User or an IP string' do
-      it 'routes a User scope to the user characteristic' do
-        described_class.run!(:expanded_diff_files, scope: user)
+      it 'keys a user-characteristic scope on the user slot' do
+        described_class.run!(:project_api, scope: { user: user })
 
-        expected_key = "labkit:rl:applimiter_expanded_diff_files:limit_expanded_diff_files_by_user_or_ip" \
-          ":user:#{user.id}:ip:_unknown_"
+        expected_key = "labkit:rl:{applimiter_project_api:limit_project_api_by_user_or_ip" \
+          ":user:#{user.id}:ip:_unknown_}"
         count = Gitlab::Redis::RateLimiting.with { |r| r.get(expected_key) }
 
         expect(count.to_i).to eq(1)
       end
 
-      it 'routes a String scope to the ip characteristic' do
-        described_class.run!(:expanded_diff_files, scope: '203.0.113.7')
+      it 'keys an ip-characteristic scope on the ip slot' do
+        described_class.run!(:project_api, scope: { ip: '203.0.113.7' })
 
-        expected_key = "labkit:rl:applimiter_expanded_diff_files:limit_expanded_diff_files_by_user_or_ip" \
-          ":user:_unknown_:ip:203.0.113.7"
+        expected_key = "labkit:rl:{applimiter_project_api:limit_project_api_by_user_or_ip" \
+          ":user:_unknown_:ip:203.0.113.7}"
         count = Gitlab::Redis::RateLimiting.with { |r| r.get(expected_key) }
 
         expect(count.to_i).to eq(1)
       end
     end
 
-    context 'with STI subclass scope values' do
+    context 'with an STI subclass scope value' do
       let_it_be(:deploy_key) { create(:deploy_key) }
 
-      it 'routes a DeployKey to :key via is_a?, not into a primitive slot' do
-        described_class.run!(:gitlab_shell_operation, scope: [:upload, 'group/project', deploy_key])
+      it 'contributes the primary key of a DeployKey passed in the :key slot' do
+        described_class.run!(:gitlab_shell_operation,
+          scope: { action: :upload, repo_path: 'group/project', key: deploy_key })
 
-        expected_key = "labkit:rl:applimiter_gitlab_shell_operation" \
+        expected_key = "labkit:rl:{applimiter_gitlab_shell_operation" \
           ":limit_gitlab_shell_operations_by_action_project_actor" \
-          ":action:upload:repo_path:group/project:user:_unknown_:key:#{deploy_key.id}:ip:_unknown_"
+          ":action:upload:repo_path:group/project:user:_unknown_:key:#{deploy_key.id}:ip:_unknown_}"
         count = Gitlab::Redis::RateLimiting.with { |r| r.get(expected_key) }
 
         expect(count.to_i).to eq(1)
@@ -214,10 +311,8 @@ RSpec.describe Gitlab::ApplicationRateLimiter::LabkitAdapter,
     end
 
     # Regression for gitlab.com/gitlab-org/gitlab/-/issues/599855: the
-    # untrusted-IP branch in lib/api/internal/base.rb passes three Strings
-    # as scope (action, repo path, ip). Before the :project to :repo_path
-    # rename, only :action and :ip were primitive zip targets and the IP
-    # was silently dropped, collapsing every untrusted-IP client to the
+    # untrusted-IP branch in lib/api/internal/base.rb once dropped the IP
+    # from the identifier, collapsing every untrusted-IP client to the
     # same repo into a single Redis counter. params[:project] is a repo
     # path String per lib/api/helpers/internal_helpers.rb:173.
     context 'with the SSH internal-API anonymous branch (action, repo path, IP - all Strings)' do
@@ -225,15 +320,17 @@ RSpec.describe Gitlab::ApplicationRateLimiter::LabkitAdapter,
         action       = 'git-upload-pack'
         repo_path    = 'gitlab-org/gitlab'
 
-        described_class.run!(:gitlab_shell_operation, scope: [action, repo_path, '203.0.113.10'])
-        described_class.run!(:gitlab_shell_operation, scope: [action, repo_path, '203.0.113.11'])
+        described_class.run!(:gitlab_shell_operation,
+          scope: { action: action, repo_path: repo_path, ip: '203.0.113.10' })
+        described_class.run!(:gitlab_shell_operation,
+          scope: { action: action, repo_path: repo_path, ip: '203.0.113.11' })
 
-        ip_a_key = "labkit:rl:applimiter_gitlab_shell_operation" \
+        ip_a_key = "labkit:rl:{applimiter_gitlab_shell_operation" \
           ":limit_gitlab_shell_operations_by_action_project_actor" \
-          ":action:#{action}:repo_path:#{repo_path}:user:_unknown_:key:_unknown_:ip:203.0.113.10"
-        ip_b_key = "labkit:rl:applimiter_gitlab_shell_operation" \
+          ":action:#{action}:repo_path:#{repo_path}:user:_unknown_:key:_unknown_:ip:203.0.113.10}"
+        ip_b_key = "labkit:rl:{applimiter_gitlab_shell_operation" \
           ":limit_gitlab_shell_operations_by_action_project_actor" \
-          ":action:#{action}:repo_path:#{repo_path}:user:_unknown_:key:_unknown_:ip:203.0.113.11"
+          ":action:#{action}:repo_path:#{repo_path}:user:_unknown_:key:_unknown_:ip:203.0.113.11}"
 
         Gitlab::Redis::RateLimiting.with do |r|
           expect(r.get(ip_a_key).to_i).to eq(1), 'expected a per-IP counter for 203.0.113.10'
@@ -267,7 +364,7 @@ RSpec.describe Gitlab::ApplicationRateLimiter::LabkitAdapter,
       end
 
       let(:set_key) do
-        "labkit:rl:applimiter_distinct_downloads:limit_distinct_downloads_by_user:user:#{user.id}"
+        "labkit:rl:{applimiter_distinct_downloads:limit_distinct_downloads_by_user:user:#{user.id}}"
       end
 
       before do
@@ -276,19 +373,19 @@ RSpec.describe Gitlab::ApplicationRateLimiter::LabkitAdapter,
       end
 
       it 'SADDs the resource_id onto a SET keyed by the characteristic bucket' do
-        described_class.run!(:distinct_downloads, scope: user, context: { resource_id: project_a.id })
-        described_class.run!(:distinct_downloads, scope: user, context: { resource_id: project_b.id })
-        described_class.run!(:distinct_downloads, scope: user, context: { resource_id: project_a.id })
+        described_class.run!(:distinct_downloads, scope: { user: user }, context: { resource_id: project_a.id })
+        described_class.run!(:distinct_downloads, scope: { user: user }, context: { resource_id: project_b.id })
+        described_class.run!(:distinct_downloads, scope: { user: user }, context: { resource_id: project_a.id })
 
         members = Gitlab::Redis::RateLimiting.with { |r| r.smembers(set_key) }
         expect(members).to contain_exactly(project_a.id.to_s, project_b.id.to_s)
       end
 
       it 'peek reads SCARD without writing a SET member or requiring resource_id', :aggregate_failures do
-        described_class.run!(:distinct_downloads, scope: user, context: { resource_id: project_a.id })
-        described_class.run!(:distinct_downloads, scope: user, context: { resource_id: project_b.id })
+        described_class.run!(:distinct_downloads, scope: { user: user }, context: { resource_id: project_a.id })
+        described_class.run!(:distinct_downloads, scope: { user: user }, context: { resource_id: project_b.id })
 
-        expect(described_class.run_peek!(:distinct_downloads, scope: user)).to be(false)
+        expect(described_class.run_peek!(:distinct_downloads, scope: { user: user })).to be(false)
 
         members = Gitlab::Redis::RateLimiting.with { |r| r.smembers(set_key) }
         expect(members).to contain_exactly(project_a.id.to_s, project_b.id.to_s)
@@ -296,14 +393,14 @@ RSpec.describe Gitlab::ApplicationRateLimiter::LabkitAdapter,
 
       it 'forwards threshold_override through rule_context to labkit Rule limit', :aggregate_failures do
         # Add 3 distinct projects, override threshold to 2 - should report exceeded.
-        described_class.run!(:distinct_downloads, scope: user,
+        described_class.run!(:distinct_downloads, scope: { user: user },
           context: { resource_id: project_a.id, threshold: 2, interval: 600 })
-        result_b = described_class.run!(:distinct_downloads, scope: user,
+        result_b = described_class.run!(:distinct_downloads, scope: { user: user },
           context: { resource_id: project_b.id, threshold: 2, interval: 600 })
 
         expect(result_b).to be(false) # exactly at limit, not exceeded
         project_c = build_stubbed(:project)
-        result_c = described_class.run!(:distinct_downloads, scope: user,
+        result_c = described_class.run!(:distinct_downloads, scope: { user: user },
           context: { resource_id: project_c.id, threshold: 2, interval: 600 })
 
         expect(result_c).to be(true)
@@ -311,33 +408,16 @@ RSpec.describe Gitlab::ApplicationRateLimiter::LabkitAdapter,
 
       it 'falls back to the registered threshold/interval when rule_context overrides are nil', :aggregate_failures do
         4.times do
-          described_class.run!(:distinct_downloads, scope: user,
+          described_class.run!(:distinct_downloads, scope: { user: user },
             context: { resource_id: build_stubbed(:project).id })
         end
-        result_at_threshold = described_class.run!(:distinct_downloads, scope: user,
+        result_at_threshold = described_class.run!(:distinct_downloads, scope: { user: user },
           context: { resource_id: build_stubbed(:project).id })
         expect(result_at_threshold).to be(false) # 5 distinct == registered threshold
 
-        result_over = described_class.run!(:distinct_downloads, scope: user,
+        result_over = described_class.run!(:distinct_downloads, scope: { user: user },
           context: { resource_id: build_stubbed(:project).id })
         expect(result_over).to be(true)
-      end
-    end
-
-    context 'with duplicate AR scope values of the same registered class' do
-      let_it_be(:user_a) { create(:user) }
-      let_it_be(:user_b) { create(:user) }
-
-      it 'routes the first AR instance and discards subsequent same-class instances' do
-        described_class.run!(:users_get_by_id, scope: [user_a, user_b])
-
-        first_key  = "labkit:rl:applimiter_users_get_by_id:limit_user_lookups_by_user:user:#{user_a.id}"
-        second_key = "labkit:rl:applimiter_users_get_by_id:limit_user_lookups_by_user:user:#{user_b.id}"
-
-        Gitlab::Redis::RateLimiting.with do |r|
-          expect(r.get(first_key).to_i).to eq(1)
-          expect(r.get(second_key)).to be_nil
-        end
       end
     end
 
@@ -345,43 +425,83 @@ RSpec.describe Gitlab::ApplicationRateLimiter::LabkitAdapter,
       let_it_be(:namespace) { create(:namespace) }
 
       let(:expected_key) do
-        "labkit:rl:applimiter_web_hook_calls:limit_web_hook_calls_by_namespace:namespace:#{namespace.id}"
+        "labkit:rl:{applimiter_web_hook_calls:limit_web_hook_calls_by_namespace:namespace:#{namespace.id}}"
       end
 
       it 'increments the namespace-keyed labkit counter' do
-        described_class.run!(:web_hook_calls, scope: namespace, context: { threshold: 10 })
+        described_class.run!(:web_hook_calls, scope: { namespace: namespace }, context: { threshold: 10 })
 
         count = Gitlab::Redis::RateLimiting.with { |r| r.get(expected_key) }
         expect(count.to_i).to eq(1)
       end
 
       it 'resolves the limit from the caller threshold in rule_context' do
-        described_class.run!(:web_hook_calls, scope: namespace, context: { threshold: 1 })
-        result = described_class.run!(:web_hook_calls, scope: namespace, context: { threshold: 1 })
+        described_class.run!(:web_hook_calls, scope: { namespace: namespace }, context: { threshold: 1 })
+        result = described_class.run!(:web_hook_calls, scope: { namespace: namespace }, context: { threshold: 1 })
 
         expect(result).to be(true)
       end
 
       it 'does not exceed when the count is within the caller threshold' do
-        result = described_class.run!(:web_hook_calls, scope: namespace, context: { threshold: 100 })
+        result = described_class.run!(:web_hook_calls, scope: { namespace: namespace }, context: { threshold: 100 })
 
         expect(result).to be(false)
       end
 
       it 'routes a Group scope through the namespace characteristic' do
         group = create(:group)
-        described_class.run!(:web_hook_calls, scope: group, context: { threshold: 10 })
+        described_class.run!(:web_hook_calls, scope: { namespace: group }, context: { threshold: 10 })
 
-        group_key = "labkit:rl:applimiter_web_hook_calls:limit_web_hook_calls_by_namespace:namespace:#{group.id}"
+        group_key = "labkit:rl:{applimiter_web_hook_calls:limit_web_hook_calls_by_namespace:namespace:#{group.id}}"
         count = Gitlab::Redis::RateLimiting.with { |r| r.get(group_key) }
         expect(count.to_i).to eq(1)
+      end
+
+      it 'charges an integer batch cost in a single call on a count-mode key' do
+        described_class.run!(:web_hook_calls, scope: { namespace: namespace }, context: { threshold: 100 }, cost: 5)
+
+        count = Gitlab::Redis::RateLimiting.with { |r| r.get(expected_key) }
+        expect(count.to_i).to eq(5)
+      end
+
+      it 'exceeds in one call when the batch cost tips past the threshold' do
+        result = described_class.run!(:web_hook_calls, scope: { namespace: namespace },
+          context: { threshold: 3 }, cost: 4)
+
+        expect(result).to be(true)
+      end
+    end
+
+    context 'with a threshold_from_caller key (organization_web_hook_calls)' do
+      let_it_be(:organization) { create(:organization) }
+
+      let(:expected_key) do
+        "labkit:rl:{applimiter_organization_web_hook_calls:limit_web_hook_calls_by_organization" \
+          ":organization:#{organization.id}}"
+      end
+
+      it 'increments the organization-keyed labkit counter' do
+        described_class.run!(:organization_web_hook_calls, scope: { organization: organization },
+          context: { threshold: 10 })
+
+        count = Gitlab::Redis::RateLimiting.with { |r| r.get(expected_key) }
+        expect(count.to_i).to eq(1)
+      end
+
+      it 'resolves the limit from the caller threshold in rule_context' do
+        described_class.run!(:organization_web_hook_calls, scope: { organization: organization },
+          context: { threshold: 1 })
+        result = described_class.run!(:organization_web_hook_calls, scope: { organization: organization },
+          context: { threshold: 1 })
+
+        expect(result).to be(true)
       end
     end
 
     context 'with a cost-mode key (main_db_duration_limit_per_worker)' do
       let(:expected_key) do
-        "labkit:rl:applimiter_main_db_duration_limit_per_worker:limit_main_db_duration_per_worker" \
-          ":worker_name:SomeWorker"
+        "labkit:rl:{applimiter_main_db_duration_limit_per_worker:limit_main_db_duration_per_worker" \
+          ":worker_name:SomeWorker}"
       end
 
       def labkit_cost
@@ -389,23 +509,23 @@ RSpec.describe Gitlab::ApplicationRateLimiter::LabkitAdapter,
       end
 
       it 'accumulates the per-call cost (INCRBYFLOAT) on the worker-keyed counter' do
-        described_class.run!(:main_db_duration_limit_per_worker, scope: 'SomeWorker',
+        described_class.run!(:main_db_duration_limit_per_worker, scope: { worker_name: 'SomeWorker' },
           context: { threshold: 10, interval: 60 }, cost: 1.5)
-        described_class.run!(:main_db_duration_limit_per_worker, scope: 'SomeWorker',
+        described_class.run!(:main_db_duration_limit_per_worker, scope: { worker_name: 'SomeWorker' },
           context: { threshold: 10, interval: 60 }, cost: 2.5)
 
         expect(labkit_cost.to_f).to eq(4.0)
       end
 
       it 'returns true when the cost exceeds the caller threshold' do
-        result = described_class.run!(:main_db_duration_limit_per_worker, scope: 'SomeWorker',
+        result = described_class.run!(:main_db_duration_limit_per_worker, scope: { worker_name: 'SomeWorker' },
           context: { threshold: 10, interval: 60 }, cost: 11.0)
 
         expect(result).to be(true)
       end
 
       it 'uses the caller interval for the cost-mode bucket expiry' do
-        described_class.run!(:main_db_duration_limit_per_worker, scope: 'SomeWorker',
+        described_class.run!(:main_db_duration_limit_per_worker, scope: { worker_name: 'SomeWorker' },
           context: { threshold: 10, interval: 45 }, cost: 1.0)
 
         ttl = Gitlab::Redis::RateLimiting.with { |r| r.ttl(expected_key) }
@@ -414,7 +534,7 @@ RSpec.describe Gitlab::ApplicationRateLimiter::LabkitAdapter,
       end
 
       it 'returns false and writes no Redis key when the cost is zero', :aggregate_failures do
-        result = described_class.run!(:main_db_duration_limit_per_worker, scope: 'SomeWorker',
+        result = described_class.run!(:main_db_duration_limit_per_worker, scope: { worker_name: 'SomeWorker' },
           context: { threshold: 10, interval: 60 }, cost: 0)
 
         expect(result).to be(false)
@@ -423,10 +543,180 @@ RSpec.describe Gitlab::ApplicationRateLimiter::LabkitAdapter,
     end
   end
 
+  context 'with a staged registry entry' do
+    let(:enforced) { false }
+    let(:gate) { ->(_scope) { enforced } }
+    let(:staged) do
+      supported_rate_limits.staged_rule(
+        enforce: gate,
+        name: 'limit_staged_by_user',
+        characteristics: %i[user],
+        limit: 1,
+        period: 1.minute
+      )
+    end
+
+    before do
+      allow(supported_rate_limits).to receive(:rule_definitions).and_wrap_original do |original|
+        original.call.merge(staged_key: staged)
+      end
+      supported_rate_limits.reset!
+    end
+
+    after do
+      supported_rate_limits.reset!
+    end
+
+    def count_for(rule_name)
+      Gitlab::Redis::RateLimiting.with do |r|
+        r.get("labkit:rl:{applimiter_staged_key:#{rule_name}:user:#{user.id}}")
+      end
+    end
+
+    def exceed_limit
+      described_class.run!(:staged_key, scope: { user: user })
+      described_class.run!(:staged_key, scope: { user: user })
+    end
+
+    context 'with a gate that records its argument' do
+      let(:gate) { instance_double(Proc, call: false, arity: 1) }
+
+      it 'passes the caller scope, not the identifier, to the enforce gate' do
+        described_class.run!(:staged_key, scope: { user: user })
+
+        expect(gate).to have_received(:call).with({ user: user })
+      end
+    end
+
+    context 'when the enforce gate is off' do
+      it 'counts on the log twin and does not throttle over the limit', :aggregate_failures do
+        expect(exceed_limit).to be(false)
+        expect(count_for('limit_staged_by_user_log').to_i).to eq(2)
+        expect(count_for('limit_staged_by_user')).to be_nil
+      end
+
+      it 'records the log twin result in rate_limit_state', :request_store do
+        exceed_limit
+
+        expect(Gitlab::Instrumentation::RateLimitState.payload).to eq(
+          rate_limit_state: %w[
+            applimiter_staged_key:limit_staged_by_user_log:allow
+            applimiter_staged_key:limit_staged_by_user_log:log
+          ]
+        )
+      end
+
+      it 'does not track a key that is not staged', :request_store do
+        described_class.run!(:glql, scope: { query_sha: 'sha-abc123' })
+
+        expect(Gitlab::Instrumentation::RateLimitState.payload).to eq({})
+      end
+
+      context 'with a set-mode staged key' do
+        let(:staged) do
+          supported_rate_limits.staged_rule(
+            enforce: gate, name: 'limit_staged_by_user', characteristics: %i[user],
+            count_distinct: :project_id, limit: 1, period: 1.minute
+          )
+        end
+
+        it 'counts distinct members on the log twin' do
+          [1, 2, 1, 1].each do |id|
+            described_class.run!(:staged_key, scope: { user: user }, context: { resource_id: id })
+          end
+
+          members = Gitlab::Redis::RateLimiting.with do |r|
+            r.smembers("labkit:rl:{applimiter_staged_key:limit_staged_by_user_log:user:#{user.id}}")
+          end
+          expect(members).to contain_exactly('1', '2')
+        end
+      end
+
+      it 'does not throttle on peek over the limit' do
+        exceed_limit
+
+        expect(described_class.run_peek!(:staged_key, scope: { user: user })).to be(false)
+      end
+    end
+
+    context 'when the enforce gate is on' do
+      let(:enforced) { true }
+
+      it 'counts on the main rule and throttles over the limit', :aggregate_failures do
+        expect(exceed_limit).to be(true)
+        expect(count_for('limit_staged_by_user').to_i).to eq(2)
+        expect(count_for('limit_staged_by_user_log')).to be_nil
+      end
+
+      it 'records the enforced result in rate_limit_state', :request_store do
+        exceed_limit
+
+        expect(Gitlab::Instrumentation::RateLimitState.payload).to eq(
+          rate_limit_state: %w[
+            applimiter_staged_key:limit_staged_by_user:allow
+            applimiter_staged_key:limit_staged_by_user:block
+          ]
+        )
+      end
+
+      it 'throttles on peek over the limit' do
+        exceed_limit
+
+        expect(described_class.run_peek!(:staged_key, scope: { user: user })).to be(true)
+      end
+    end
+
+    context 'when the enforce gate returns a truthy value other than true' do
+      let(:enforced) { 'true' }
+
+      it 'stays in log mode and keeps counting', :aggregate_failures do
+        expect(exceed_limit).to be(false)
+        expect(count_for('limit_staged_by_user_log').to_i).to eq(2)
+      end
+    end
+
+    context 'when the enforce gate raises' do
+      let(:error) { StandardError.new('flag store unavailable') }
+      let(:gate) { ->(_scope) { raise error } }
+
+      it 'tracks the error and falls back to log mode', :aggregate_failures do
+        allow(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
+
+        expect(exceed_limit).to be(false)
+        expect(count_for('limit_staged_by_user_log').to_i).to eq(2)
+        expect(Gitlab::ErrorTracking).to have_received(:track_and_raise_for_dev_exception)
+          .with(error, rate_limit_key: 'staged_key').twice
+      end
+    end
+
+    context 'when tracking the state raises' do
+      let(:error) { StandardError.new('request store unavailable') }
+
+      it 'tracks the error and still returns the decision', :aggregate_failures do
+        allow(Gitlab::Instrumentation::RateLimitState).to receive(:track).and_raise(error)
+        allow(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
+
+        expect(exceed_limit).to be(false)
+        expect(Gitlab::ErrorTracking).to have_received(:track_and_raise_for_dev_exception)
+          .with(error, rate_limit_key: 'staged_key').twice
+      end
+    end
+
+    context 'with the bypass header' do
+      it 'skips both rules without counting', :aggregate_failures do
+        result = described_class.run!(:staged_key, scope: { user: user }, context: { bypass_header: '1' })
+
+        expect(result).to be(false)
+        expect(count_for('limit_staged_by_user')).to be_nil
+        expect(count_for('limit_staged_by_user_log')).to be_nil
+      end
+    end
+  end
+
   describe 'rule value resolution' do
     context 'with a cost-mode key (threshold and interval supplied per call)' do
       it 'resolves limit/period from rule_context for keys without static values' do
-        result = described_class.run!(:main_db_duration_limit_per_worker, scope: 'SomeWorker',
+        result = described_class.run!(:main_db_duration_limit_per_worker, scope: { worker_name: 'SomeWorker' },
           context: { threshold: 42, interval: 600 }, cost: 1.0)
 
         expect(result).to be(false)
@@ -438,9 +728,9 @@ RSpec.describe Gitlab::ApplicationRateLimiter::LabkitAdapter,
         allow(Gitlab::CurrentSettings.current_application_settings)
           .to receive(:pipeline_limit_per_project_user_sha).and_return(1)
 
-        expect(described_class.run!(:pipelines_create, scope: [project, user, 'nil-override-sha'],
+        expect(described_class.run!(:pipelines_create, scope: { project: project, user: user, sha: 'nil-override-sha' },
           context: { threshold: nil, interval: nil })).to be(false)
-        expect(described_class.run!(:pipelines_create, scope: [project, user, 'nil-override-sha'],
+        expect(described_class.run!(:pipelines_create, scope: { project: project, user: user, sha: 'nil-override-sha' },
           context: { threshold: nil, interval: nil })).to be(true)
       end
 
@@ -448,18 +738,20 @@ RSpec.describe Gitlab::ApplicationRateLimiter::LabkitAdapter,
         allow(Gitlab::CurrentSettings.current_application_settings)
           .to receive(:pipeline_limit_per_project_user_sha).and_return(2, 1)
 
-        expect(described_class.run!(:pipelines_create, scope: [project, user, 'lazy-sha'])).to be(false)
-        expect(described_class.run!(:pipelines_create, scope: [project, user, 'lazy-sha'])).to be(true)
+        expect(described_class.run!(:pipelines_create,
+          scope: { project: project, user: user, sha: 'lazy-sha' })).to be(false)
+        expect(described_class.run!(:pipelines_create,
+          scope: { project: project, user: user, sha: 'lazy-sha' })).to be(true)
       end
 
       it 'uses the registered period when no override is supplied' do
         allow(Gitlab::CurrentSettings.current_application_settings)
           .to receive(:pipeline_limit_per_project_user_sha).and_return(99)
 
-        described_class.run!(:pipelines_create, scope: [project, user, 'registry-period-sha'])
+        described_class.run!(:pipelines_create, scope: { project: project, user: user, sha: 'registry-period-sha' })
 
-        labkit_key = "labkit:rl:applimiter_pipelines_create:limit_pipelines_by_project_user_sha" \
-          ":project:#{project.id}:user:#{user.id}:sha:registry-period-sha"
+        labkit_key = "labkit:rl:{applimiter_pipelines_create:limit_pipelines_by_project_user_sha" \
+          ":project:#{project.id}:user:#{user.id}:sha:registry-period-sha}"
         ttl = Gitlab::Redis::RateLimiting.with { |r| r.ttl(labkit_key) }
 
         expect(ttl).to be_between(1, 1.minute).inclusive
@@ -467,52 +759,108 @@ RSpec.describe Gitlab::ApplicationRateLimiter::LabkitAdapter,
     end
   end
 
+  describe '.run_count!' do
+    let_it_be(:namespace) { create(:namespace) }
+
+    let(:scope) { { namespace: namespace } }
+    let(:context) { { threshold: 10 } }
+
+    it 'returns the count after each charge' do
+      expect(described_class.run_count!(:web_hook_calls, scope: scope, context: context, cost: 4)).to eq(4)
+      expect(described_class.run_count!(:web_hook_calls, scope: scope, context: context, cost: 3)).to eq(7)
+    end
+
+    it 'keeps counting past the threshold' do
+      described_class.run_count!(:web_hook_calls, scope: scope, context: context, cost: 8)
+
+      expect(described_class.run_count!(:web_hook_calls, scope: scope, context: context, cost: 5)).to eq(13)
+    end
+
+    it 'shares the counter that .run! charges' do
+      described_class.run!(:web_hook_calls, scope: scope, context: context, cost: 2)
+
+      expect(described_class.run_count!(:web_hook_calls, scope: scope, context: context, cost: 1)).to eq(3)
+    end
+
+    it 'returns nil without calling labkit when the cost is zero' do
+      limiter = instance_double(Labkit::RateLimit::Limiter)
+      allow(supported_rate_limits).to receive(:limiter_for).with(:web_hook_calls).and_return(limiter)
+      expect(limiter).not_to receive(:check)
+
+      expect(described_class.run_count!(:web_hook_calls, scope: scope, context: context, cost: 0)).to be_nil
+    end
+
+    context 'when the labkit check errors' do
+      let(:limiter) { instance_double(Labkit::RateLimit::Limiter, check: Labkit::RateLimit::Result.error) }
+
+      before do
+        allow(supported_rate_limits).to receive(:limiter_for).with(:web_hook_calls).and_return(limiter)
+      end
+
+      it 'returns nil and fails open' do
+        expect(described_class.run_count!(:web_hook_calls, scope: scope, context: context, cost: 1)).to be_nil
+      end
+    end
+
+    context 'when the result has no info' do
+      let(:limiter) { instance_double(Labkit::RateLimit::Limiter, check: Labkit::RateLimit::Result.new) }
+
+      before do
+        allow(supported_rate_limits).to receive(:limiter_for).with(:web_hook_calls).and_return(limiter)
+      end
+
+      it 'returns nil' do
+        expect(described_class.run_count!(:web_hook_calls, scope: scope, context: context, cost: 1)).to be_nil
+      end
+    end
+  end
+
   describe '.run_peek!' do
     it 'does not increment the labkit counter on a fresh key' do
-      expect(described_class.run_peek!(:glql, scope: 'sha-abc123')).to be(false)
+      expect(described_class.run_peek!(:glql, scope: { query_sha: 'sha-abc123' })).to be(false)
 
-      labkit_key = "labkit:rl:applimiter_glql:limit_glql_queries_by_query_sha:query_sha:sha-abc123"
+      labkit_key = "labkit:rl:{applimiter_glql:limit_glql_queries_by_query_sha:query_sha:sha-abc123}"
       count = Gitlab::Redis::RateLimiting.with { |r| r.get(labkit_key) }
 
       expect(count).to be_nil
     end
 
     it 'reads the counter populated by a paired non-peek caller without further increment' do
-      described_class.run!(:glql, scope: 'sha-abc123')
-      described_class.run!(:glql, scope: 'sha-abc123')
-      described_class.run_peek!(:glql, scope: 'sha-abc123')
+      described_class.run!(:glql, scope: { query_sha: 'sha-abc123' })
+      described_class.run!(:glql, scope: { query_sha: 'sha-abc123' })
+      described_class.run_peek!(:glql, scope: { query_sha: 'sha-abc123' })
 
-      labkit_key = "labkit:rl:applimiter_glql:limit_glql_queries_by_query_sha:query_sha:sha-abc123"
+      labkit_key = "labkit:rl:{applimiter_glql:limit_glql_queries_by_query_sha:query_sha:sha-abc123}"
       count = Gitlab::Redis::RateLimiting.with { |r| r.get(labkit_key) }
 
       expect(count.to_i).to eq(2)
     end
 
     it 'returns true once the threshold is exceeded' do
-      described_class.run!(:glql, scope: 'sha-abc123')
-      described_class.run!(:glql, scope: 'sha-abc123')
+      described_class.run!(:glql, scope: { query_sha: 'sha-abc123' })
+      described_class.run!(:glql, scope: { query_sha: 'sha-abc123' })
 
-      expect(described_class.run_peek!(:glql, scope: 'sha-abc123')).to be(true)
+      expect(described_class.run_peek!(:glql, scope: { query_sha: 'sha-abc123' })).to be(true)
     end
 
     context 'with a threshold_from_caller key (web_hook_calls)' do
       let_it_be(:namespace) { create(:namespace) }
 
       let(:expected_key) do
-        "labkit:rl:applimiter_web_hook_calls:limit_web_hook_calls_by_namespace:namespace:#{namespace.id}"
+        "labkit:rl:{applimiter_web_hook_calls:limit_web_hook_calls_by_namespace:namespace:#{namespace.id}}"
       end
 
       it 'does not increment the counter' do
-        described_class.run_peek!(:web_hook_calls, scope: namespace, context: { threshold: 10 })
+        described_class.run_peek!(:web_hook_calls, scope: { namespace: namespace }, context: { threshold: 10 })
 
         expect(Gitlab::Redis::RateLimiting.with { |r| r.get(expected_key) }).to be_nil
       end
 
       it 'reads the counter written by a paired non-peek call' do
-        described_class.run!(:web_hook_calls, scope: namespace, context: { threshold: 1 })
-        described_class.run!(:web_hook_calls, scope: namespace, context: { threshold: 1 })
+        described_class.run!(:web_hook_calls, scope: { namespace: namespace }, context: { threshold: 1 })
+        described_class.run!(:web_hook_calls, scope: { namespace: namespace }, context: { threshold: 1 })
 
-        expect(described_class.run_peek!(:web_hook_calls, scope: namespace,
+        expect(described_class.run_peek!(:web_hook_calls, scope: { namespace: namespace },
           context: { threshold: 1 })).to be(true)
       end
     end
@@ -526,7 +874,7 @@ RSpec.describe Gitlab::ApplicationRateLimiter::LabkitAdapter,
       end
 
       it 'returns false and fails open' do
-        expect(described_class.run_peek!(:glql, scope: 'sha-abc123')).to be(false)
+        expect(described_class.run_peek!(:glql, scope: { query_sha: 'sha-abc123' })).to be(false)
       end
     end
 
@@ -536,12 +884,28 @@ RSpec.describe Gitlab::ApplicationRateLimiter::LabkitAdapter,
 
       allow(supported_rate_limits).to receive(:limiter_for).with(:glql).and_return(limiter)
 
-      described_class.run_peek!(:glql, scope: 'sha-abc123')
+      described_class.run_peek!(:glql, scope: { query_sha: 'sha-abc123' })
 
       expect(limiter).to have_received(:peek).with(
         { query_sha: 'sha-abc123' },
         rule_context: {}
       )
+    end
+
+    context 'with bypass_header in the context' do
+      it 'copies bypass_header onto the identifier alongside rule_context' do
+        result = Labkit::RateLimit::Result.new
+        limiter = instance_double(Labkit::RateLimit::Limiter, peek: result)
+
+        allow(supported_rate_limits).to receive(:limiter_for).with(:glql).and_return(limiter)
+
+        described_class.run_peek!(:glql, scope: { query_sha: 'sha-abc123' }, context: { bypass_header: '1' })
+
+        expect(limiter).to have_received(:peek).with(
+          { query_sha: 'sha-abc123', bypass_header: '1' },
+          rule_context: { bypass_header: '1' }
+        )
+      end
     end
 
     it 'delegates to SupportedRateLimits.limiter_for on each peek' do
@@ -550,26 +914,56 @@ RSpec.describe Gitlab::ApplicationRateLimiter::LabkitAdapter,
 
       allow(supported_rate_limits).to receive(:limiter_for).with(:glql).and_return(limiter)
 
-      2.times { described_class.run_peek!(:glql, scope: 'sha-abc123') }
+      2.times { described_class.run_peek!(:glql, scope: { query_sha: 'sha-abc123' }) }
 
       expect(supported_rate_limits).to have_received(:limiter_for).with(:glql).twice
       expect(limiter).to have_received(:peek).twice
     end
   end
 
-  describe '.ar_characteristic_types' do
-    it 'orders subclasses before their registered bases' do
-      table = described_class.send(:ar_characteristic_types)
-      classes = table.keys
+  describe '.peek_count!' do
+    let_it_be(:namespace) { create(:namespace) }
 
-      classes.each_with_index do |klass, i|
-        classes[(i + 1)..].each do |later|
-          expect(later).not_to be < klass,
-            "#{later} (=> #{table[later]}) is a subclass of #{klass} " \
-              "(=> #{table[klass]}) but appears after it; is_a? routing " \
-              "would assign #{later} instances to #{table[klass]} rather " \
-              "than #{table[later]}."
-        end
+    let(:scope) { { namespace: namespace } }
+    let(:context) { { threshold: 10 } }
+
+    it 'returns zero for a namespace with no charges' do
+      expect(described_class.peek_count!(:web_hook_calls, scope: scope, context: context)).to eq(0)
+    end
+
+    it 'returns the count charged by .run_count!' do
+      described_class.run_count!(:web_hook_calls, scope: scope, context: context, cost: 4)
+
+      expect(described_class.peek_count!(:web_hook_calls, scope: scope, context: context)).to eq(4)
+    end
+
+    it 'does not charge the counter' do
+      2.times { described_class.peek_count!(:web_hook_calls, scope: scope, context: context) }
+
+      expect(described_class.run_count!(:web_hook_calls, scope: scope, context: context, cost: 1)).to eq(1)
+    end
+
+    context 'when the labkit peek errors' do
+      let(:limiter) { instance_double(Labkit::RateLimit::Limiter, peek: Labkit::RateLimit::Result.error) }
+
+      before do
+        allow(supported_rate_limits).to receive(:limiter_for).with(:web_hook_calls).and_return(limiter)
+      end
+
+      it 'returns nil and fails open' do
+        expect(described_class.peek_count!(:web_hook_calls, scope: scope, context: context)).to be_nil
+      end
+    end
+
+    context 'when the result has no info' do
+      let(:limiter) { instance_double(Labkit::RateLimit::Limiter, peek: Labkit::RateLimit::Result.new) }
+
+      before do
+        allow(supported_rate_limits).to receive(:limiter_for).with(:web_hook_calls).and_return(limiter)
+      end
+
+      it 'returns nil' do
+        expect(described_class.peek_count!(:web_hook_calls, scope: scope, context: context)).to be_nil
       end
     end
   end

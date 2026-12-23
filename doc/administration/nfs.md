@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Using NFS with GitLab
 description: Use NFS with GitLab.
 ---
@@ -42,17 +42,42 @@ We are investigating the use of
 
 ## NFS server
 
-Installing the `nfs-kernel-server` package allows you to share directories with
-the clients running the GitLab application:
+Install the NFS server package to share directories with the nodes that run the GitLab application:
+
+{{< tabs >}}
+
+{{< tab title="Ubuntu/Debian" >}}
 
 ```shell
 sudo apt-get update
 sudo apt-get install nfs-kernel-server
 ```
 
+{{< /tab >}}
+
+{{< tab title="RHEL/Oracle Linux/AlmaLinux 8/9/10 and Amazon Linux 2023" >}}
+
+```shell
+sudo dnf install nfs-utils
+sudo systemctl enable --now nfs-server
+```
+
+{{< /tab >}}
+
+{{< tab title="openSUSE Leap 15.6 and SLES 15" >}}
+
+```shell
+sudo zypper install nfs-kernel-server
+sudo systemctl enable --now nfs-server
+```
+
+{{< /tab >}}
+
+{{< /tabs >}}
+
 ### Required features
 
-**File locking**: GitLab **requires** advisory file locking, which is only
+**File locking**: GitLab requires advisory file locking, which is only
 supported natively in NFS version 4. NFSv3 also supports locking as long as
 Linux Kernel 2.6.5+ is used. We recommend using version 4 and do not
 specifically test NFSv3.
@@ -79,7 +104,7 @@ options:
 
 Due to the complexities of running the Linux package with LDAP and the complexities of
 maintaining ID mapping without LDAP, in most cases you should enable numeric UIDs
-and GIDs (which is off by default in some cases) for simplified permission
+and GIDs (which are off by default in some cases) for simplified permission
 management between systems:
 
 - [NetApp instructions](https://docs.netapp.com/a/ontap/7-mode/8.2.4/File-Access-And-Protocols-Management-Guide-For-7-Mode.pdf)
@@ -94,14 +119,19 @@ which causes NFS clients to slow precipitously due to
 
 To disable NFS server delegation, do the following:
 
-1. On the NFS server, run:
+1. On the NFS server, create a `sysctl` configuration file and load it.
+   The file keeps the setting after a reboot.
 
    ```shell
-   echo 0 > /proc/sys/fs/leases-enable
-   sysctl -w fs.leases-enable=0
+   echo 'fs.leases-enable = 0' | sudo tee /etc/sysctl.d/90-gitlab-nfs.conf
+   sudo sysctl -p /etc/sysctl.d/90-gitlab-nfs.conf
    ```
 
-1. Restart the NFS server process. For example, on CentOS run `service nfs restart`.
+1. Restart the NFS server:
+
+   ```shell
+   sudo systemctl restart nfs-server
+   ```
 
 > [!note]
 > The kernel bug may be fixed in
@@ -114,13 +144,39 @@ To disable NFS server delegation, do the following:
 
 ## NFS client
 
-The `nfs-common` provides NFS functionality without installing server components which
-we don't need running on the application nodes.
+Install the NFS client package on the nodes that run the GitLab application.
+On Ubuntu, Debian, openSUSE, and SLES, the client package doesn't include the NFS server.
+On RHEL-based distributions and Amazon Linux 2023, `nfs-utils` includes the NFS server,
+but the server stays disabled unless you enable it.
+
+{{< tabs >}}
+
+{{< tab title="Ubuntu/Debian" >}}
 
 ```shell
-apt-get update
-apt-get install nfs-common
+sudo apt-get update
+sudo apt-get install nfs-common
 ```
+
+{{< /tab >}}
+
+{{< tab title="RHEL/Oracle Linux/AlmaLinux 8/9/10 and Amazon Linux 2023" >}}
+
+```shell
+sudo dnf install nfs-utils
+```
+
+{{< /tab >}}
+
+{{< tab title="openSUSE Leap 15.6 and SLES 15" >}}
+
+```shell
+sudo zypper install nfs-client
+```
+
+{{< /tab >}}
+
+{{< /tabs >}}
 
 ### Mount options
 
@@ -172,15 +228,15 @@ use the `hard` option, because (from the man page):
 
 Other vendors make similar recommendations, including
 [Recommended mount options for read-write directories](https://help.sap.com/docs/SUPPORT_CONTENT/basis/3354611703.html) and NetApp's
-[knowledge base](https://kb.netapp.com/on-prem/ontap/da/NAS/NAS-KBs/What_are_the_differences_between_hard_mount_and_soft_mount),
-they highlight that if the NFS client driver caches data, `soft` means there is no certainty if
+[knowledge base](https://kb.netapp.com/on-prem/ontap/da/NAS/NAS-KBs/What_are_the_differences_between_hard_mount_and_soft_mount).
+They highlight that if the NFS client driver caches data, `soft` means there is no certainty if
 writes by GitLab are actually on disk.
 
 Mount points set with the option `hard` may not perform as well, and if the
 NFS server goes down, `hard` causes processes to hang when interacting with
 the mount point. Use `SIGKILL` (`kill -9`) to deal with hung processes.
 The `intr` option
-[stopped working in the 2.6 kernel](https://access.redhat.com/solutions/157873).
+[stopped working in the 2.6 kernel](https://access.redhat.com/kb/157873).
 
 #### `nocto` mount option
 
@@ -203,7 +259,7 @@ where newly added loose refs can be seen as missing on a different client with a
 
 ### A single NFS mount
 
-It's recommended to nest all GitLab data directories within a mount, that allows automatic
+It's recommended to nest all GitLab data directories within a mount, which allows automatic
 restore of backups without manually moving existing data.
 
 ```plaintext
@@ -256,7 +312,7 @@ are empty before attempting a restore. Read more about the
 
 When using default Linux package configuration, you need to share 3 data locations
 between all GitLab cluster nodes. No other locations should be shared. The
-following are the 3 locations need to be shared:
+following are the 3 locations that need to be shared:
 
 | Location | Description | Default configuration |
 | -------- | ----------- | --------------------- |
@@ -335,13 +391,13 @@ If you do choose to use these, avoid storing GitLab log files (for example, thos
 there because this also affects performance. We recommend that the log files be
 stored on a local volume.
 
-For more details on the experience of using a cloud-based file systems with GitLab,
+For more details on the experience of using a cloud-based file system with GitLab,
 see this [Commit Brooklyn 2019 video](https://www.youtube.com/watch?v=K6OS8WodRBQ&t=313).
 
 ### Avoid using CephFS and GlusterFS
 
 GitLab strongly recommends against using CephFS and GlusterFS.
-These distributed file systems are not well-suited for the GitLab input/output access patterns because Git uses many small files and access times and file locking times to propagate makes Git activity very slow.
+These distributed file systems are not well-suited for the GitLab input/output access patterns because Git uses many small files and access times and file locking times to propagate make Git activity very slow.
 
 ### Avoid using PostgreSQL with NFS
 

@@ -1,8 +1,6 @@
 <script>
 import BoardsSelectorFoss from '~/boards/components/boards_selector.vue';
-import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import Tracking from '~/tracking';
-import { setError } from '~/boards/graphql/cache_updates';
 import epicBoardsQuery from '../graphql/epic_boards.query.graphql';
 import { fullBoardId, fullEpicBoardId } from '../boards_util';
 
@@ -23,6 +21,7 @@ export default {
     showCreate() {
       return this.isEpicBoard || this.multipleIssueBoardsAvailable;
     },
+    // eslint-disable-next-line vue/no-unused-properties -- This component inherits from `BoardsSelectorFoss` which uses `boardsQuery` internally
     boardsQuery() {
       return this.isEpicBoard ? epicBoardsQuery : this.issueBoardsQuery;
     },
@@ -32,45 +31,18 @@ export default {
     fullBoardId(boardId) {
       return this.isEpicBoard ? fullEpicBoardId(boardId) : fullBoardId(boardId);
     },
-    epicBoardUpdate(data) {
-      if (!data?.group) {
-        return [];
-      }
-      return data.group.boards.nodes.map((node) => ({
-        id: getIdFromGraphQLId(node.id),
-        name: node.name,
-      }));
-    },
     // eslint-disable-next-line vue/no-unused-properties -- This component inherits from `BoardsSelectorFoss` which calls `loadBoards()` internally
     loadBoards(toggleDropdown = true) {
       if (this.isEpicBoard) {
         this.track('click_dropdown', { label: 'board_switcher' });
       }
 
-      if (toggleDropdown && this.boards.length > 0) {
-        return;
-      }
-
-      this.$apollo.addSmartQuery('boards', {
-        variables() {
-          return { fullPath: this.fullPath };
-        },
-        query: this.boardsQuery,
-        update: (data) =>
-          this.isEpicBoard ? this.epicBoardUpdate(data) : this.boardUpdate(data, 'boards'),
-        watchLoading: (isLoading) => {
-          this.loadingBoards = isLoading;
-        },
-        error(error) {
-          setError({
-            error,
-            message: this.$options.i18n.fetchBoardsError,
-          });
-        },
-      });
-
+      BoardsSelectorFoss.methods.loadBoards.call(this, toggleDropdown);
+    },
+    // eslint-disable-next-line vue/no-unused-properties -- This component inherits from `BoardsSelectorFoss` which calls `loadRecentBoards()` internally
+    loadRecentBoards() {
       if (!this.isEpicBoard) {
-        this.loadRecentBoards();
+        BoardsSelectorFoss.methods.loadRecentBoards.call(this);
       }
     },
   },

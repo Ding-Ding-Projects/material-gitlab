@@ -6,8 +6,8 @@ RSpec.describe 'Merge request < User sees pipeline mini graph', :js, feature_cat
   let(:project) { create(:project, :public, :repository) }
   let(:user) { project.creator }
   let(:merge_request) { create(:merge_request, source_project: project, head_pipeline: pipeline) }
-  let(:pipeline) { create(:ci_empty_pipeline, project: project, ref: 'master', status: 'running', sha: project.commit.id) }
-  let(:build) { create(:ci_build, pipeline: pipeline, stage: 'test') }
+  let(:pipeline) { create(:ci_pipeline, project: project, ref: 'master', status: 'running', sha: project.commit.id) }
+  let(:build) { create(:ci_build, pipeline: pipeline) }
 
   dropdown_selector = '[data-testid="pipeline-mini-graph-dropdown"]'
 
@@ -23,7 +23,7 @@ RSpec.describe 'Merge request < User sees pipeline mini graph', :js, feature_cat
   end
 
   it 'displays a pipeline mini graph' do
-    expect(page).to have_selector('[data-testid="pipeline-mini-graph"]')
+    expect(page).to have_css('[data-testid="pipeline-mini-graph"]')
   end
 
   context 'as json' do
@@ -36,8 +36,7 @@ RSpec.describe 'Merge request < User sees pipeline mini graph', :js, feature_cat
       create(:ci_build, :manual, pipeline: pipeline, when: 'manual')
     end
 
-    # TODO: https://gitlab.com/gitlab-org/gitlab-foss/issues/48034
-    xit 'avoids repeated database queries' do
+    it 'avoids repeated database queries', skip: 'https://gitlab.com/gitlab-org/gitlab-foss/issues/48034' do
       before = ActiveRecord::QueryRecorder.new { visit_merge_request(format: :json, serializer: 'widget') }
 
       job = create(:ci_build, :success, :trace_artifact, pipeline: pipeline)
@@ -64,7 +63,7 @@ RSpec.describe 'Merge request < User sees pipeline mini graph', :js, feature_cat
     it 'shows tooltip when hovered' do
       toggle.hover
 
-      expect(page).to have_selector('.tooltip')
+      expect(page).to have_css('.gl-tooltip')
     end
   end
 
@@ -80,19 +79,19 @@ RSpec.describe 'Merge request < User sees pipeline mini graph', :js, feature_cat
     end
 
     it 'pens when toggle is clicked' do
-      expect(toggle.find(:xpath, '..')).to have_selector('[data-testid="pipeline-mini-graph-dropdown-menu-list"]')
+      expect(toggle.find(:xpath, '..')).to have_css('[data-testid="pipeline-mini-graph-dropdown-menu-list"]')
     end
 
     it 'closes when toggle is clicked again' do
       toggle.click
 
-      expect(toggle.find(:xpath, '..')).not_to have_selector('[data-testid="pipeline-mini-graph-dropdown-menu-list"]')
+      expect(toggle.find(:xpath, '..')).to have_no_css('[data-testid="pipeline-mini-graph-dropdown-menu-list"]')
     end
 
     it 'closes when clicking somewhere else' do
       find('body').click
 
-      expect(toggle.find(:xpath, '..')).not_to have_selector('[data-testid="pipeline-mini-graph-dropdown-menu"]')
+      expect(toggle.find(:xpath, '..')).to have_no_css('[data-testid="pipeline-mini-graph-dropdown-menu"]')
     end
 
     describe 'job list job item' do
@@ -110,7 +109,7 @@ RSpec.describe 'Merge request < User sees pipeline mini graph', :js, feature_cat
       it 'shows tooltip when hovered' do
         job_item.hover
 
-        expect(page).to have_selector('.tooltip')
+        expect(page).to have_css('.gl-tooltip')
       end
     end
   end

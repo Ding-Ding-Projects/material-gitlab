@@ -13,6 +13,12 @@ RSpec.describe Security::SecretDetection::Vulnerabilities::PartnerTokenService, 
   let_it_be(:findings) { create_list(:vulnerabilities_finding, 3) }
   let_it_be(:finding) { create(:vulnerabilities_finding) }
 
+  let(:gss_finding) do
+    create(:vulnerabilities_finding, :with_secret_detection, :with_gss_rule_identifier, project: project)
+  end
+
+  let(:gitleaks_finding) { create(:vulnerabilities_finding, :with_secret_detection, project: project) }
+
   it_behaves_like 'partner token service'
 
   describe '.save_result' do

@@ -4,13 +4,15 @@ class Projects::RefsController < Projects::ApplicationController
   include ExtractsPath
   include TreeHelper
   include HandlesGitalyErrors
+  include CheckRepositoryReadRateLimit
 
   around_action :allow_gitaly_ref_name_caching, only: [:logs_tree]
 
   before_action :require_non_empty_project
   before_action :validate_ref_id
-  before_action :assign_ref_vars
   before_action :authorize_read_code!
+  before_action -> { check_repository_read_rate_limit!(project) }, only: [:logs_tree]
+  before_action :assign_ref_vars
 
   feature_category :source_code_management
   urgency :low, [:switch, :logs_tree]

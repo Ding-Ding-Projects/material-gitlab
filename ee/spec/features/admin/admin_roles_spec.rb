@@ -36,13 +36,13 @@ RSpec.describe 'Admin roles', feature_category: :permissions do
           page.find('label', text: 'View CI/CD').click
 
           click_button s_('MemberRole|Create role')
-          expect(page).to have_content(name)
+          expect(page).to have_text(name)
 
           created_admin_role = MemberRole.find_by(name: name)
 
           expect(created_admin_role).not_to be_nil
 
-          expect(page).to have_content("#{created_admin_role.name} Custom admin role #{created_admin_role.description}")
+          expect(page).to have_text("#{created_admin_role.name} Custom admin role #{created_admin_role.description}")
         end
       end
 
@@ -54,7 +54,7 @@ RSpec.describe 'Admin roles', feature_category: :permissions do
         end
 
         it 'updates a custom admin role' do
-          expect(page).to have_content("old name Custom admin role old description")
+          expect(page).to have_text("old name Custom admin role old description")
 
           page.all('td .gl-disclosure-dropdown').last.click
 
@@ -62,14 +62,14 @@ RSpec.describe 'Admin roles', feature_category: :permissions do
 
           wait_for_requests
 
-          expect(page).to have_content(s_('MemberRole|Edit admin role'))
+          expect(page).to have_text(s_('MemberRole|Edit admin role'))
 
           fill_in 'Name', with: 'new name'
           fill_in 'Description', with: 'new description'
 
           click_button s_('MemberRole|Save role')
 
-          expect(page).to have_content("new name Custom admin role new description")
+          expect(page).to have_text("new name Custom admin role new description")
         end
       end
 
@@ -91,7 +91,7 @@ RSpec.describe 'Admin roles', feature_category: :permissions do
 
             wait_for_requests
 
-            expect(page).to have_content(s_('MemberRole|Role successfully deleted.'))
+            expect(page).to have_text(s_('MemberRole|Role successfully deleted.'))
           end
         end
 
@@ -110,10 +110,8 @@ RSpec.describe 'Admin roles', feature_category: :permissions do
       end
     end
 
-    context 'when on SaaS' do
+    context 'when on SaaS', :saas_gitlab_com_subscriptions do
       before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-
         sign_in(admin)
       end
 

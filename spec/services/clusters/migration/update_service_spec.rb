@@ -13,7 +13,7 @@ RSpec.describe Clusters::Migration::UpdateService, feature_category: :deployment
     let_it_be(:issue) { create(:issue, project: issue_project) }
     let_it_be(:cluster_name) { '-Legacy cluster with invalid name #123-' }
     let_it_be(:agent_name) { 'new-agent' }
-    let_it_be(:issue_url) { ::Gitlab::UrlBuilder.instance.issue_url(issue) }
+    let_it_be(:issue_url) { project_issue_url(issue_project, issue) }
 
     let(:service) do
       described_class.new(
@@ -28,7 +28,8 @@ RSpec.describe Clusters::Migration::UpdateService, feature_category: :deployment
 
     context 'when the user does not have permission' do
       before do
-        allow(current_user).to receive(:can?).with(:admin_cluster, cluster).and_return(false)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(current_user, :admin_cluster, cluster).and_return(false)
       end
 
       it 'returns an error' do
@@ -90,7 +91,10 @@ RSpec.describe Clusters::Migration::UpdateService, feature_category: :deployment
         end
 
         it 'logs detailed error messages' do
-          expect(Gitlab::AppLogger).to receive(:error).with("Migration issue update failed: Error 1, Error 2")
+          expect(Gitlab::AppLogger).to receive(:error).with(
+            message: "Migration issue update failed",
+            error_message: "Error 1, Error 2"
+          )
 
           service.execute
         end

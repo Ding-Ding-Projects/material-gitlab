@@ -1,5 +1,4 @@
 <script>
-import { GlTooltipDirective } from '@gitlab/ui';
 import { __ } from '~/locale';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
 import query from '../graphql/issues.query.graphql';
@@ -10,9 +9,6 @@ export default {
   components: {
     TitleSuggestionsItem,
     CrudComponent,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   props: {
     projectPath: {
@@ -64,7 +60,12 @@ export default {
       return !this.isSearchEmpty && this.issues.length && !this.loading;
     },
     helpIconTitle() {
-      return this.helpText || this.$options.i18n.helpText;
+      return (
+        this.helpText ||
+        __(
+          'These existing issues have a similar title. It might be better to comment there instead of creating another similar issue.',
+        )
+      );
     },
     suggestionsTitle() {
       return this.title || __('Similar issues');
@@ -77,11 +78,6 @@ export default {
       }
     },
   },
-  i18n: {
-    helpText: __(
-      'These existing issues have a similar title. It might be better to comment there instead of creating another similar issue.',
-    ),
-  },
 };
 </script>
 
@@ -93,7 +89,7 @@ export default {
     anchor-id="work-item-similar-items"
     :title="suggestionsTitle"
     :count="issues.length"
-    class="!-gl-mt-4 gl-mb-5"
+    class="gl-mb-5"
   >
     <div class="gl-px-3 gl-pt-3">
       <div

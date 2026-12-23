@@ -35,7 +35,7 @@ RSpec.describe Namespaces::Storage::NamespaceLimit::PreEnforcementAlertComponent
     it 'does not render the alert' do
       render_inline(component)
 
-      expect(page).not_to have_text "A namespace storage limit of 5 GiB will soon be enforced"
+      expect(page).to have_no_text "A namespace storage limit of 5 GiB will soon be enforced"
     end
   end
 
@@ -159,7 +159,7 @@ RSpec.describe Namespaces::Storage::NamespaceLimit::PreEnforcementAlertComponent
       it 'does not render the alert' do
         render_inline(component)
 
-        expect(page).not_to have_text "A namespace storage limit of 5 GiB will soon be enforced"
+        expect(page).to have_no_text "A namespace storage limit of 5 GiB will soon be enforced"
       end
     end
 

@@ -110,7 +110,7 @@ describe('WorkItemBulkEditParent component', () => {
     });
   });
 
-  it('resets the selected parent when the Reset button is clicked', async () => {
+  it('resets the selected parent on Reset button click', async () => {
     createComponent();
 
     await openListboxAndSelect('gid://gitlab/WorkItem/5');
@@ -131,26 +131,32 @@ describe('WorkItemBulkEditParent component', () => {
         expect(projectWorkItemsHandler).not.toHaveBeenCalled();
       });
 
-      it('project work items query is called and not group work items query when dropdown is shown', async () => {
-        createComponent();
-
-        findListbox().vm.$emit('shown');
-        await waitForPromises();
-
-        expect(projectWorkItemsHandler).toHaveBeenCalled();
-        expect(groupWorkItemsHandler).not.toHaveBeenCalled();
-      });
-
-      it('does not call project work items query and calls group work items query when an issue is selected', async () => {
-        createComponent({
-          selectedWorkItemTypesIds: [issueTypeId],
+      describe('when dropdown is shown', () => {
+        beforeEach(async () => {
+          createComponent();
+          findListbox().vm.$emit('shown');
+          await waitForPromises();
         });
 
-        findListbox().vm.$emit('shown');
-        await waitForPromises();
+        it('project work items query is called and not group work items query', () => {
+          expect(projectWorkItemsHandler).toHaveBeenCalled();
+          expect(groupWorkItemsHandler).not.toHaveBeenCalled();
+        });
+      });
 
-        expect(projectWorkItemsHandler).not.toHaveBeenCalled();
-        expect(groupWorkItemsHandler).toHaveBeenCalled();
+      describe('when an issue is selected', () => {
+        beforeEach(async () => {
+          createComponent({
+            selectedWorkItemTypesIds: [issueTypeId],
+          });
+          findListbox().vm.$emit('shown');
+          await waitForPromises();
+        });
+
+        it('does not call project work items query and calls group work items query', () => {
+          expect(projectWorkItemsHandler).not.toHaveBeenCalled();
+          expect(groupWorkItemsHandler).toHaveBeenCalled();
+        });
       });
 
       describe('shows no available items', () => {
@@ -178,16 +184,19 @@ describe('WorkItemBulkEditParent component', () => {
         });
       });
 
-      it('emits an error when there is an error in the call', async () => {
-        createComponent({ projectHandler: jest.fn().mockRejectedValue(new Error('error!')) });
+      describe('when there is an error in the call', () => {
+        beforeEach(async () => {
+          createComponent({ projectHandler: jest.fn().mockRejectedValue(new Error('error!')) });
+          findListbox().vm.$emit('shown');
+          await waitForPromises();
+        });
 
-        findListbox().vm.$emit('shown');
-        await waitForPromises();
-
-        expect(createAlert).toHaveBeenCalledWith({
-          captureError: true,
-          error: new Error('error!'),
-          message: 'Failed to load work items. Please try again.',
+        it('emits an error', () => {
+          expect(createAlert).toHaveBeenCalledWith({
+            captureError: true,
+            error: new Error('error!'),
+            message: 'Failed to load work items. Please try again.',
+          });
         });
       });
     });
@@ -199,26 +208,32 @@ describe('WorkItemBulkEditParent component', () => {
         expect(groupWorkItemsHandler).not.toHaveBeenCalled();
       });
 
-      it('is called when dropdown is shown', async () => {
-        createComponent({ props: { isGroup: true } });
-
-        findListbox().vm.$emit('shown');
-        await waitForPromises();
-
-        expect(groupWorkItemsHandler).toHaveBeenCalled();
-      });
-
-      it('does not call project work items query when it is a group', async () => {
-        createComponent({
-          props: { isGroup: true },
-          selectedWorkItemTypesIds: [objectiveTypeId],
+      describe('when dropdown is shown', () => {
+        beforeEach(async () => {
+          createComponent({ props: { isGroup: true } });
+          findListbox().vm.$emit('shown');
+          await waitForPromises();
         });
 
-        findListbox().vm.$emit('shown');
-        await waitForPromises();
+        it('is called', () => {
+          expect(groupWorkItemsHandler).toHaveBeenCalled();
+        });
+      });
 
-        expect(projectWorkItemsHandler).not.toHaveBeenCalled();
-        expect(groupWorkItemsHandler).toHaveBeenCalled();
+      describe('when it is a group', () => {
+        beforeEach(async () => {
+          createComponent({
+            props: { isGroup: true },
+            selectedWorkItemTypesIds: [objectiveTypeId],
+          });
+          findListbox().vm.$emit('shown');
+          await waitForPromises();
+        });
+
+        it('does not call project work items query', () => {
+          expect(projectWorkItemsHandler).not.toHaveBeenCalled();
+          expect(groupWorkItemsHandler).toHaveBeenCalled();
+        });
       });
 
       describe('shows no available items', () => {
@@ -246,19 +261,22 @@ describe('WorkItemBulkEditParent component', () => {
         });
       });
 
-      it('emits an error when there is an error in the call', async () => {
-        createComponent({
-          props: { isGroup: true },
-          groupHandler: jest.fn().mockRejectedValue(new Error('error!')),
+      describe('when there is an error in the call', () => {
+        beforeEach(async () => {
+          createComponent({
+            props: { isGroup: true },
+            groupHandler: jest.fn().mockRejectedValue(new Error('error!')),
+          });
+          findListbox().vm.$emit('shown');
+          await waitForPromises();
         });
 
-        findListbox().vm.$emit('shown');
-        await waitForPromises();
-
-        expect(createAlert).toHaveBeenCalledWith({
-          captureError: true,
-          error: new Error('error!'),
-          message: 'Failed to load work items. Please try again.',
+        it('emits an error', () => {
+          expect(createAlert).toHaveBeenCalledWith({
+            captureError: true,
+            error: new Error('error!'),
+            message: 'Failed to load work items. Please try again.',
+          });
         });
       });
     });

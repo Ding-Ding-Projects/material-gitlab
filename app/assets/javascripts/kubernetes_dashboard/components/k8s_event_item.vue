@@ -10,11 +10,6 @@ import { s__ } from '~/locale';
 
 export default {
   name: 'K8sEventItem',
-  i18n: {
-    source: s__('KubernetesDashboard|Source: %{source}'),
-    justNow: s__('Timeago|just now'),
-    unknown: s__('KubernetesDashboard|unknown'),
-  },
   components: {
     GlIcon,
     GlBadge,
@@ -36,13 +31,13 @@ export default {
   computed: {
     timeAgo() {
       if (!this.event.timestamp) {
-        return this.$options.i18n.unknown;
+        return s__('KubernetesDashboard|unknown');
       }
       const milliseconds = differenceInMilliseconds(new Date(this.event.timestamp));
       const seconds = parseSeconds(milliseconds / 1000);
 
       const timeAgo = stringifyTime(seconds);
-      return timeAgo === '0m' ? this.$options.i18n.justNow : stringifyTime(seconds);
+      return timeAgo === '0m' ? s__('Timeago|just now') : stringifyTime(seconds);
     },
     tooltipText() {
       if (!this.event.timestamp) {
@@ -62,7 +57,7 @@ export default {
     <div class="gl-pl-7 gl-pr-4">
       <header class="gl-mb-4 gl-flex gl-flex-wrap gl-items-center gl-gap-3">
         <gl-badge> {{ event.type }} </gl-badge>
-        <gl-sprintf :message="$options.i18n.source">
+        <gl-sprintf :message="s__('KubernetesDashboard|Source: %{source}')">
           <template #source>
             <span>{{ event.source.component }}</span>
           </template>

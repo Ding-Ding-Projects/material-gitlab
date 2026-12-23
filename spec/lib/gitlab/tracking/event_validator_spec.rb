@@ -11,10 +11,11 @@ RSpec.describe Gitlab::Tracking::EventValidator, feature_category: :service_ping
   subject(:validate) { described_class.new(event_name, additional_properties, kwargs).validate! }
 
   before do
-    allow(Gitlab::Tracking::EventDefinition).to receive(:internal_event_exists?).and_return(true)
-    allow(Gitlab::Tracking::EventDefinition).to receive(:find).and_return(event_definition)
-    allow(event_definition).to receive(:additional_properties).and_return({ lang: { description: 'Language' } })
-    allow(event_definition).to receive(:extra_trackers).and_return({})
+    allow(Gitlab::Tracking::EventDefinition).to receive_messages(internal_event_exists?: true, find: event_definition)
+    allow(event_definition).to receive_messages(
+      additional_properties: { lang: { description: 'Language' } },
+      extra_trackers: {}
+    )
   end
 
   describe '#validate!' do
@@ -142,6 +143,68 @@ RSpec.describe Gitlab::Tracking::EventValidator, feature_category: :service_ping
       it 'raises an InvalidPropertyError for unknown properties' do
         expect { validate }.to raise_error(Gitlab::Tracking::EventValidator::InvalidPropertyError,
           'Unknown additional property: custom_property for event_name: test_event')
+      end
+
+      context 'in production on self-managed' do
+        before do
+          stub_rails_env('production')
+          allow(Gitlab).to receive(:com?).and_return(false)
+          allow(Gitlab::AppJsonLogger).to receive(:warn)
+        end
+
+        it 'logs a warning without reporting an error', :aggregate_failures do
+          expect(Gitlab::ErrorTracking).not_to receive(:track_and_raise_for_dev_exception)
+
+          expect { validate }.not_to raise_error
+          expect(Gitlab::AppJsonLogger).to have_received(:warn)
+            .with('Tracking event: test_event, undocumented property: custom_property')
+        end
+
+        context 'when the undeclared property has an invalid type' do
+          let(:additional_properties) { { custom_property: ['value'] } }
+
+          it 'does not report an error' do
+            expect(Gitlab::ErrorTracking).not_to receive(:track_and_raise_for_dev_exception)
+
+            validate
+          end
+        end
+
+        context 'when a declared property has an invalid type' do
+          let(:additional_properties) { { lang: ['eng'] } }
+
+          it 'reports an InvalidPropertyTypeError' do
+            expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
+              .with(an_instance_of(described_class::InvalidPropertyTypeError), anything)
+
+            validate
+          end
+        end
+      end
+
+      context 'in production on GitLab.com' do
+        before do
+          stub_rails_env('production')
+          allow(Gitlab).to receive(:com?).and_return(true)
+        end
+
+        it 'reports an InvalidPropertyError without raising', :aggregate_failures do
+          expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception).once
+            .with(an_instance_of(described_class::InvalidPropertyError), anything)
+
+          expect { validate }.not_to raise_error
+        end
+
+        context 'when the undeclared property has an invalid type' do
+          let(:additional_properties) { { custom_property: ['value'] } }
+
+          it 'reports only the InvalidPropertyError' do
+            expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception).once
+              .with(an_instance_of(described_class::InvalidPropertyError), anything)
+
+            validate
+          end
+        end
       end
     end
 

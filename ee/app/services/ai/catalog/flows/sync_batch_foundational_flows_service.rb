@@ -20,28 +20,25 @@ module Ai
           project_ids = projects_to_sync.map(&:id)
 
           existing_consumers = load_existing_consumers(project_ids)
-          existing_members_by_user = load_existing_members(project_ids)
+          opted_out_pairs = load_opted_out_pairs(project_ids)
 
           members_to_add = []
           consumers_to_insert = []
           project_item_pairs_for_triggers = []
 
           projects_to_sync.each do |project|
-            project.enabled_flow_catalog_item_ids.each do |item_id|
-              next if existing_consumers.include?([project.id, item_id])
-
+            syncable_item_ids(project, opted_out_pairs).each do |item_id|
               parent_consumer = @parent_consumers[item_id]
               next unless parent_consumer
 
               service_account = parent_consumer.service_account
               next unless service_account
               next unless @catalog_items[item_id]
+              next if @catalog_items[item_id].deleted? && existing_consumers.exclude?([project.id, item_id])
 
-              existing_members = existing_members_by_user[service_account.id] ||= Set.new
-              unless existing_members.include?(project.id)
-                members_to_add << { project: project, service_account: service_account }
-                existing_members.add(project.id)
-              end
+              # Configured projects are included too, so a sync repairs one that lost its membership.
+              members_to_add << { project: project, service_account: service_account }
+              next if existing_consumers.include?([project.id, item_id])
 
               consumers_to_insert << build_consumer_attrs(project, item_id, parent_consumer)
 
@@ -49,9 +46,9 @@ module Ai
             end
           end
 
-          bulk_insert_members(members_to_add)
           inserted_consumers = bulk_insert_consumers(consumers_to_insert)
           bulk_insert_triggers(inserted_consumers, project_item_pairs_for_triggers)
+          ::Ai::ServiceAccountProjectMemberBulkAddService.new(members_to_add, current_user: @current_user).execute
         end
 
         private
@@ -64,16 +61,12 @@ module Ai
             .to_set
         end
 
-        def load_existing_members(project_ids)
-          service_account_ids = @parent_consumers.values.filter_map { |c| c.service_account&.id }
-          return {} if service_account_ids.empty?
+        def load_opted_out_pairs(project_ids)
+          ::Ai::Catalog::FoundationalFlowOptOut.project_catalog_item_pairs(project_ids).to_set
+        end
 
-          ProjectMember
-            .in_projects(project_ids)
-            .for_users(service_account_ids)
-            .pluck(:user_id, :source_id) # rubocop:disable CodeReuse/ActiveRecord, Database/AvoidUsingPluckWithoutLimit -- batch bounded by BATCH_SIZE
-            .group_by(&:first)
-            .transform_values { |pairs| pairs.map(&:last).to_set }
+        def syncable_item_ids(project, opted_out_pairs)
+          project.enabled_flow_catalog_item_ids.reject { |item_id| opted_out_pairs.include?([project.id, item_id]) }
         end
 
         def build_consumer_attrs(project, item_id, parent_consumer)
@@ -81,44 +74,13 @@ module Ai
             project_id: project.id,
             ai_catalog_item_id: item_id,
             parent_item_consumer_id: parent_consumer.id,
+            kind: ItemConsumer.kinds[:direct],
             pinned_version_prefix: parent_consumer.pinned_version_prefix,
             enabled: true,
             locked: true,
             created_at: @now,
             updated_at: @now
           }
-        end
-
-        def bulk_insert_members(members_to_add)
-          return if members_to_add.empty?
-
-          member_attrs = members_to_add.map do |data|
-            {
-              source_id: data[:project].id,
-              source_type: 'Project',
-              user_id: data[:service_account].id,
-              access_level: Member::DEVELOPER,
-              notification_level: NotificationSetting.levels[:global],
-              created_at: @now,
-              updated_at: @now,
-              created_by_id: @current_user&.id,
-              state: Member::STATE_ACTIVE,
-              member_namespace_id: data[:project].project_namespace_id,
-              type: 'ProjectMember'
-            }
-          end
-
-          ProjectMember.insert_all(member_attrs)
-
-          auth_attrs = members_to_add.map do |data|
-            {
-              user_id: data[:service_account].id,
-              project_id: data[:project].id,
-              access_level: Member::DEVELOPER,
-              is_unique: true
-            }
-          end
-          ProjectAuthorization.insert_all(auth_attrs)
         end
 
         def bulk_insert_consumers(consumers_to_insert)
@@ -147,6 +109,9 @@ module Ai
               ai_catalog_item_consumer_id: consumer_row['id'],
               description: "Foundational flow trigger for #{item.name}",
               event_types: event_types,
+              # As in SyncFoundationalFlowsService#build_trigger_params: copy the flow's
+              # default_trigger_filter onto the trigger.
+              filter: item.foundational_flow&.default_trigger_filter || {},
               created_at: @now,
               updated_at: @now
             }

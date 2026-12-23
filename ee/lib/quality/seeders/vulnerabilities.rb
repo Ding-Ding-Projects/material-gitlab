@@ -21,7 +21,7 @@ module Quality
 
           # This transaction is only necessary to attach the feature flag for the database trigger
           SecApplicationRecord.feature_flagged_transaction_for(project) do
-            vulnerability = create_vulnerability(finding: finding)
+            vulnerability = create_vulnerability(finding: finding, rank: rank)
 
             # The primary identifier is already associated via the finding creation
             # Only add additional identifier if rank % 3 == 0 and it's different from primary
@@ -48,9 +48,10 @@ module Quality
 
       private
 
-      def create_vulnerability(finding:)
-        state_symbol = ::Vulnerability.states.keys.sample.to_sym
-        vulnerability = build_vulnerability(state_symbol)
+      def create_vulnerability(finding:, rank:)
+        states = ::Vulnerability.states.keys
+        state_symbol = states[rank % states.size].to_sym
+        vulnerability = build_vulnerability(state_symbol, rank)
         vulnerability.finding_id = finding.id
 
         case state_symbol
@@ -63,15 +64,15 @@ module Quality
         vulnerability.tap(&:save!)
       end
 
-      def build_vulnerability(state_symbol)
+      def build_vulnerability(state_symbol, rank)
         FactoryBot.build(
           :vulnerability,
           state_symbol,
           project: project,
           author: author,
           title: 'Cypher with no integrity',
-          severity: random_severity_level,
-          report_type: random_report_type
+          severity: severity_level_for(rank),
+          report_type: report_type_for(rank)
         )
       end
 
@@ -86,7 +87,7 @@ module Quality
           :with_pipeline,
           project: project,
           scanner: scanner,
-          severity: random_severity_level,
+          severity: severity_level_for(rank),
           primary_identifier: primary_identifier,
           location_fingerprint: unique_fingerprint,
           raw_metadata: Gitlab::Json.dump(metadata(rank))
@@ -190,7 +191,7 @@ module Quality
           has_issues: vulnerability.issue_links.any?,
           has_merge_request: vulnerability.merge_request_links.any?,
           traversal_ids: vulnerability.project.namespace.traversal_ids,
-          archived: vulnerability.project.archived,
+          archived: vulnerability.project.self_or_ancestors_archived?,
           identifier_names: finding.identifiers.map(&:name),
           owasp_top_10: -1,
           has_vulnerability_resolution: false
@@ -199,12 +200,18 @@ module Quality
         print "\nFailed to create vulnerability_read for vulnerability #{vulnerability.id}: #{e.message}\n"
       end
 
-      def random_severity_level
-        ::Enums::Vulnerability.severity_levels.keys.sample
+      # Advances once per full state cycle rather than per rank: state and severity counts share a
+      # factor, so stepping both by rank leaves half the state/severity pairs unseeded.
+      def severity_level_for(rank)
+        levels = ::Enums::Vulnerability.severity_levels.keys
+        levels[(rank / ::Vulnerability.states.size) % levels.size]
       end
 
-      def random_report_type
-        ::Enums::Vulnerability.report_types.keys.sample
+      # Sorted by value here rather than trusting the enum's key order, so rank 0 is always the
+      # lowest report type - the only one the coverage check reads as zero.
+      def report_type_for(rank)
+        types = ::Enums::Vulnerability.report_types.sort_by(&:last).map(&:first)
+        types[rank % types.size]
       end
 
       def metadata(line)
@@ -232,7 +239,7 @@ module Quality
       end
 
       def pipeline
-        @pipeline ||= project.ci_pipelines.where(ref: project.default_branch).last # rubocop:disable CodeReuse/ActiveRecord
+        @pipeline ||= ::Ci::ProjectPipelines.new(project).latest_in_default_branch
       end
 
       def author

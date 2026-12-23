@@ -32,7 +32,7 @@ module AuditEvents
 
       serialize :details, type: Hash # rubocop:disable Cop/ActiveRecordSerialize -- We need this to serialize details stored in audit event.
 
-      belongs_to :user, foreign_key: :author_id, inverse_of: :audit_events
+      belongs_to :user, foreign_key: :author_id # rubocop:disable Rails/InverseOf -- no has_many :audit_events on User
 
       validates :author_id, presence: true
 
@@ -113,7 +113,7 @@ module AuditEvents
     end
 
     def as_json(options = {})
-      super(options).tap do |json|
+      super.tap do |json|
         json['ip_address'] = ip_address.to_s
         json['entity_id'] = entity_id if entity_id.present?
         json['entity_type'] = entity_type if entity_type.present?
@@ -138,6 +138,12 @@ module AuditEvents
 
     def ip_address
       super&.to_s || details[:ip_address]
+    end
+
+    def assign_author(author)
+      self.author_id = author.id
+      self.author_name = author.name
+      self.details = details.merge(author_name: author.name, author_class: author.class.name)
     end
 
     private

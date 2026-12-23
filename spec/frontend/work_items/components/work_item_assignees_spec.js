@@ -17,7 +17,7 @@ import { shallowMountExtended, mountExtended } from 'helpers/vue_test_utils_help
 import { mockTracking } from 'helpers/tracking_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import {
-  updateWorkItemMutationResponse,
+  updateWorkItemMutationResponseFactory,
   workItemResponseFactory,
   projectMembersAutocompleteResponseWithCurrentUser,
   mockAssignees,
@@ -29,6 +29,8 @@ import {
 } from 'ee_else_ce_jest/work_items/mock_data';
 import { i18n, TRACKING_CATEGORY_SHOW, NEW_WORK_ITEM_IID } from '~/work_items/constants';
 import { ISSUE_MR_CHANGE_ASSIGNEE } from '~/behaviors/shortcuts/keybindings';
+
+const updateWorkItemMutationResponse = updateWorkItemMutationResponseFactory();
 
 describe('WorkItemAssignees component', () => {
   Vue.use(VueApollo);
@@ -68,11 +70,11 @@ describe('WorkItemAssignees component', () => {
   const errorHandler = jest.fn().mockRejectedValue('Houston, we have a problem');
 
   const showDropdown = () => {
-    findSidebarDropdownWidget().vm.$emit('dropdownShown');
+    findSidebarDropdownWidget().vm.$emit('dropdown-shown');
   };
 
   const hideDropdown = () => {
-    findSidebarDropdownWidget().vm.$emit('dropdownHidden');
+    findSidebarDropdownWidget().vm.$emit('dropdown-hidden');
   };
 
   const newWorkItemPath = newWorkItemFullPath(fullPath, 'task');
@@ -144,36 +146,41 @@ describe('WorkItemAssignees component', () => {
   });
 
   describe('Dropdown search', () => {
-    it('includes participants in the results when there are matching results', async () => {
-      const expectedParticipant = {
-        ...mockParticipants[0],
-        text: mockParticipants[0].name,
-        value: mockParticipants[0].id,
-        matcher: `${mockParticipants[0].name} ${mockParticipants[0].username}`,
-      };
+    describe('when there are matching results', () => {
+      let expectedParticipant;
 
-      createComponent({
-        participants: mockParticipants,
-        searchQueryHandler: successSearchWithNoMatchingUsers,
+      beforeEach(async () => {
+        expectedParticipant = {
+          ...mockParticipants[0],
+          text: mockParticipants[0].name,
+          value: mockParticipants[0].id,
+          matcher: `${mockParticipants[0].name} ${mockParticipants[0].username}`,
+        };
+        createComponent({
+          participants: mockParticipants,
+          searchQueryHandler: successSearchWithNoMatchingUsers,
+        });
+        showDropdown();
+        await waitForPromises();
+        findSidebarDropdownWidget().vm.$emit('search-started', expectedParticipant.username);
+        await nextTick();
       });
 
-      showDropdown();
-
-      await waitForPromises();
-
-      findSidebarDropdownWidget().vm.$emit('searchStarted', expectedParticipant.username);
-
-      await nextTick();
-
-      expect(findSidebarDropdownWidget().props('listItems')).toEqual([expectedParticipant]);
+      it('includes participants in the results', () => {
+        expect(findSidebarDropdownWidget().props('listItems')).toEqual([expectedParticipant]);
+      });
     });
 
-    it('shows no items in the dropdown when no results matching', async () => {
-      createComponent({ searchQueryHandler: successSearchWithNoMatchingUsers });
-      showDropdown();
-      await waitForPromises();
+    describe('when no results matching', () => {
+      beforeEach(async () => {
+        createComponent({ searchQueryHandler: successSearchWithNoMatchingUsers });
+        showDropdown();
+        await waitForPromises();
+      });
 
-      expect(findSidebarDropdownWidget().props('listItems')).toEqual([]);
+      it('shows no items in the dropdown', () => {
+        expect(findSidebarDropdownWidget().props('listItems')).toEqual([]);
+      });
     });
 
     it('emits error event if search users query fails', async () => {
@@ -297,7 +304,6 @@ describe('WorkItemAssignees component', () => {
             assigneeIds: [currentUser.id],
           },
         },
-        useWorkItemFeatures: false,
       });
 
       expect(findAssigneeList().props('users')).toHaveLength(1);
@@ -318,6 +324,42 @@ describe('WorkItemAssignees component', () => {
     });
   });
 
+  describe('when single assignee is allowed', () => {
+    it('correctly updates the selected user as the assignee changes', async () => {
+      const [first, second] = cloneDeep(
+        projectMembersAutocompleteResponseWithCurrentUser.data.namespace.users,
+      );
+
+      createComponent({ workItemId: newWorkItemId('task'), assignees: [] });
+      showDropdown();
+      await waitForPromises();
+
+      findSidebarDropdownWidget().vm.$emit('update-value', first.id);
+      await nextTick();
+
+      expect(
+        findAssigneeList()
+          .props('users')
+          .map(({ id }) => id),
+      ).toEqual([first.id]);
+
+      findSidebarDropdownWidget().vm.$emit('update-value', second.id);
+      await nextTick();
+
+      expect(
+        findAssigneeList()
+          .props('users')
+          .map(({ id }) => id),
+      ).toEqual([second.id]);
+
+      const draftAssigneeIds = wrapper
+        .emitted('update-widget-draft')
+        .map(([{ assignees }]) => assignees.map(({ id }) => id));
+
+      expect(draftAssigneeIds).toEqual([[first.id], [second.id]]);
+    });
+  });
+
   describe('when multiple assignees are allowed', () => {
     beforeEach(() => {
       createComponent({ allowsMultipleAssignees: true, assignees: [] });
@@ -331,17 +373,20 @@ describe('WorkItemAssignees component', () => {
       });
     });
 
-    it('adds multiple assignees when collapsible listbox provides multiple values', async () => {
-      showDropdown();
-      await waitForPromises();
+    describe('when collapsible listbox provides multiple values', () => {
+      beforeEach(async () => {
+        showDropdown();
+        await waitForPromises();
+        findSidebarDropdownWidget().vm.$emit('update-value', [
+          'gid://gitlab/User/5',
+          'gid://gitlab/User/6',
+        ]);
+        await nextTick();
+      });
 
-      findSidebarDropdownWidget().vm.$emit('updateValue', [
-        'gid://gitlab/User/5',
-        'gid://gitlab/User/6',
-      ]);
-      await nextTick();
-
-      expect(findSidebarDropdownWidget().props('itemValue')).toHaveLength(2);
+      it('adds multiple assignees', () => {
+        expect(findSidebarDropdownWidget().props('itemValue')).toHaveLength(2);
+      });
     });
 
     it('shows current user first if they are an assignee', async () => {
@@ -350,7 +395,7 @@ describe('WorkItemAssignees component', () => {
 
       await waitForPromises();
 
-      findSidebarDropdownWidget().vm.$emit('updateValue', [
+      findSidebarDropdownWidget().vm.$emit('update-value', [
         'gid://gitlab/User/5',
         currentUser.id,
         'gid://gitlab/User/6',
@@ -373,11 +418,11 @@ describe('WorkItemAssignees component', () => {
       trackingSpy = null;
     });
 
-    it('tracks editing the assignees on dropdown widget updateValue', async () => {
+    it('tracks editing the assignees on dropdown widget `update-value`', async () => {
       showDropdown();
       await waitForPromises();
 
-      findSidebarDropdownWidget().vm.$emit('updateValue', mockAssignees[0].id);
+      findSidebarDropdownWidget().vm.$emit('update-value', mockAssignees[0].id);
       await waitForPromises();
 
       expect(trackingSpy).toHaveBeenCalledWith(TRACKING_CATEGORY_SHOW, 'updated_assignees', {
@@ -447,7 +492,7 @@ describe('WorkItemAssignees component', () => {
       showDropdown();
       await waitForPromises();
 
-      findSidebarDropdownWidget().vm.$emit('updateValue', currentUser.id);
+      findSidebarDropdownWidget().vm.$emit('update-value', currentUser.id);
 
       expect(findSidebarDropdownWidget().props('listItems')).toMatchObject([
         { text: currentUser.name },
@@ -466,7 +511,7 @@ describe('WorkItemAssignees component', () => {
       showDropdown();
       await waitForPromises();
 
-      findSidebarDropdownWidget().vm.$emit('updateValue', currentUser.id);
+      findSidebarDropdownWidget().vm.$emit('update-value', currentUser.id);
 
       expect(findSidebarDropdownWidget().props('listItems')).toMatchObject([
         { text: currentUser.name },
@@ -498,33 +543,6 @@ describe('WorkItemAssignees component', () => {
 
       expect(findSidebarDropdownWidget().props('showFooter')).toBe(true);
       expect(findInviteMembersTrigger().exists()).toBe(true);
-    });
-  });
-
-  describe('when workItemFeaturesField feature flag is enabled', () => {
-    beforeEach(async () => {
-      createComponent({
-        assignees: [],
-        canUpdate: true,
-        provide: { glFeatures: { workItemFeaturesField: true } },
-      });
-      await waitForPromises();
-    });
-
-    it('passes useWorkItemFeatures as true to the mutation', async () => {
-      const { currentUser } = currentUserResponse.data;
-      findAssignSelfButton().vm.$emit('click', new MouseEvent('click'));
-      await nextTick();
-
-      expect(successUpdateWorkItemMutationHandler).toHaveBeenCalledWith({
-        input: {
-          id: 'gid://gitlab/WorkItem/1',
-          assigneesWidget: {
-            assigneeIds: [currentUser.id],
-          },
-        },
-        useWorkItemFeatures: true,
-      });
     });
   });
 });

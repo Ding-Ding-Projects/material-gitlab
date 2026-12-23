@@ -15,7 +15,7 @@ RSpec.describe 'get board lists', feature_category: :planning_views do
   let_it_be(:group_label2)   { create(:group_label, group: group, name: 'Testing') }
 
   let(:params)            { '' }
-  let(:board)             {}
+  let(:board)             { nil }
   let(:confidential)      { false }
   let(:board_parent_type) { board_parent.class.to_s.downcase }
   let(:board_data)        { graphql_data[board_parent_type]['boards']['nodes'][0] }
@@ -101,7 +101,7 @@ RSpec.describe 'get board lists', feature_category: :planning_views do
         subject
 
         expect(issue_id).not_to include(issue6.id)
-        expect(issue3.relative_position).to be_nil
+        expect(issue6.relative_position).to be_nil
       end
 
       context 'when filtering by confidential' do
@@ -212,5 +212,62 @@ RSpec.describe 'get board lists', feature_category: :planning_views do
       expect { post_graphql(query, current_user: user) }.not_to exceed_all_query_limit(control).with_threshold(2)
       expect_graphql_errors_to_be_empty
     end
+  end
+
+  context 'when fetching issues from several projects on a group board' do
+    let_it_be(:board) { create(:board, resource_parent: group) }
+    let_it_be(:label_list) { create(:list, board: board, label: group_label) }
+    # A guest exercises the assignee check, which applies when the role alone does not grant an ability.
+    let_it_be(:guest) { create(:user, guest_of: group) }
+
+    let(:query) do
+      graphql_query_for(
+        :group,
+        { 'fullPath' => group.full_path },
+        <<~BOARDS
+          boards(first: 1) {
+            nodes {
+              lists(id: "#{label_list.to_gid}") {
+                nodes {
+                  issues {
+                    nodes {
+                      id
+                      userPermissions { updateIssue adminIssue }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        BOARDS
+      )
+    end
+
+    def create_issue_in_new_project
+      create(:issue, project: create(:project, :private, group: group), labels: [group_label])
+    end
+
+    # Two projects in the control, so it takes the same batch path as the larger list.
+    before_all do
+      2.times { create_issue_in_new_project }
+    end
+
+    shared_examples 'loads access for all projects at once' do
+      it 'avoids N+1 queries', :use_sql_query_cache do
+        post_graphql(query, current_user: guest)
+
+        control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+          post_graphql(query, current_user: guest)
+        end
+        expect_graphql_errors_to_be_empty
+
+        2.times { create_issue_in_new_project }
+
+        expect { post_graphql(query, current_user: guest) }.not_to exceed_all_query_limit(control)
+        expect(graphql_data_at(:group, :boards, :nodes, 0, :lists, :nodes, 0, :issues, :nodes).size).to eq(4)
+      end
+    end
+
+    it_behaves_like 'loads access for all projects at once'
   end
 end

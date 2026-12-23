@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Linux cheat sheet
 ---
 
@@ -19,9 +19,9 @@ having an issue with GitLab, you may want to check your [support options](https:
 first, before attempting to use this information.
 
 > [!warning]
-> It is [beyond the scope of GitLab Support to assist in systems administration](https://about.gitlab.com/support/statement-of-support/#training). GitLab administrators are expected to know these commands for their distribution
+> It is [beyond the scope of GitLab Support to assist in systems administration](https://support.gitlab.com/hc/en-us/articles/11625911285404-Statement-of-Support#user-content-training). GitLab administrators are expected to know these commands for their distribution
 > of choice. If you are a GitLab Support Engineer, consider this a cross-reference to
-> translate `yum` -> `apt-get` and the like.
+> translate `dnf` -> `apt-get` and the like.
 
 Most of the commands below have not been labeled as to which distribution they work
 on. Contributions are welcome to help add them.
@@ -31,13 +31,14 @@ on. Contributions are welcome to help add them.
 ### Distribution Information
 
 ```shell
-# Debian/Ubuntu
+# Kernel version and architecture (any distribution)
 uname -a
+
+# Debian/Ubuntu
 lsb_release -a
 
-# CentOS/RedHat
-cat /etc/centos-release
-cat /etc/redhat-release
+# RHEL, AlmaLinux, Oracle Linux, Amazon Linux
+cat /etc/system-release
 
 # This will provide a lot more information
 cat /etc/os-release
@@ -92,12 +93,6 @@ find . -name 'filename.rb' -print
 
 # locate a file
 locate <filename>
-
-# see command history
-history
-
-# search CLI history
-<Control>-R
 ```
 
 ### File contents
@@ -112,14 +107,11 @@ grep -2 search_term <filename>
 # Search on all files in directory (recursively)
 grep -r search_term <directory>
 
-# Grep namespace/project/name of a GitLab repository
-grep 'fullpath' /var/opt/gitlab/git-data/repositories/@hashed/<repo hash>/.git/config
-
 # search through *.gz files is the same except with zgrep
 zgrep search_term <filename>
 
-# Fast grep printing lines containing a string pattern
-fgrep -R string_pattern <filename or directory>
+# Print lines containing a fixed string (not a regular expression)
+grep -F -R string_pattern <filename or directory>
 ```
 
 ### CLI
@@ -128,7 +120,7 @@ fgrep -R string_pattern <filename or directory>
 # View command history
 history
 
-# Run last command that started with 'his' (3 letters min)
+# Run last command that started with 'his'
 !his
 
 # Search through command history
@@ -170,7 +162,7 @@ top -o %CPU
 
 ```shell
 # strace a process
-strace -tt -T -f -y -yy -s 1024 -p <pid>
+sudo strace -tt -T -f -y -yy -s 1024 -p <pid>
 
 # -tt   print timestamps with microsecond accuracy
 
@@ -187,7 +179,7 @@ strace -tt -T -f -y -yy -s 1024 -p <pid>
 # -o    output file
 
 # run strace on all puma processes
-ps auwx | grep puma | awk '{ print " -p " $2}' | xargs strace -tt -T -f -y -yy -s 1024 -o /tmp/puma.txt
+ps auwx | grep '[p]uma' | awk '{ print " -p " $2}' | xargs sudo strace -tt -T -f -y -yy -s 1024 -o /tmp/puma.txt
 ```
 
 Be aware that strace can have major impacts to system performance when it is running.
@@ -291,8 +283,8 @@ then compare summaries of both results and dive into the differences.
 Rough numbers for calls to `open` and `openat` (used to access files) on various configurations.
 Slow storage can cause the dreaded `DeadlineExceeded` error in Gitaly.
 
-Also [see this entry](../operations/filesystem_benchmarking.md)
-in the handbook for quick tests customers can perform to check their file system performance.
+To run quick tests that check file system performance, see
+[file system performance benchmarking](../operations/filesystem_benchmarking.md).
 
 Keep in mind that timing information from `strace` is often somewhat inaccurate, so
 small differences should not be considered significant.
@@ -344,7 +336,7 @@ ip address
 # Check local DNS settings
 cat /etc/hosts
 cat /etc/resolv.conf
-systemd-resolve --status
+resolvectl status
 
 # Capture traffic to/from a host
 sudo tcpdump host www.example.com
@@ -368,11 +360,10 @@ dpkg -i <package_name>.deb
 apt-get install <package>
 apt install <package>
 
-# CentOS/RedHat
+# RHEL, AlmaLinux, Oracle Linux, Amazon Linux
 
 # Install a package
-yum install <package>
-dnf install <package> # RHEL/CentOS 8+
+dnf install <package> # yum is an alias for dnf on these releases
 
 rpm -ivh <package_name>.rpm
 
@@ -383,7 +374,6 @@ rpm -qa | grep <package>
 ## Logs
 
 ```shell
-# Print last lines in log file where 'n'
-# is the number of lines to print
-tail -n /path/to/log/file
+# Print the last <number> lines of a log file
+tail -n <number> /path/to/log/file
 ```

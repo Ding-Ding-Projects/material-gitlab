@@ -65,6 +65,13 @@ module Gitlab
               @children = select_entries { |path| path =~ child_pattern }
             end
 
+            def descendants
+              return [] unless directory?
+
+              prefix = path
+              select_entries { |entry_path| entry_path != prefix && entry_path.start_with?(prefix) }
+            end
+
             def directories(opts = {})
               return [] unless directory?
 

@@ -36,5 +36,20 @@ RSpec.describe 'Delete Environment', feature_category: :deployment_management do
 
       expect(graphql_mutation_response(:environment_delete)['errors']).to be_empty
     end
+
+    context 'when the request deletes only part of the environment' do
+      before do
+        create_list(:job_environment, 2, environment: environment, project: project)
+        stub_const('Environments::DestroyBudget::MAX_ROWS', 1)
+        stub_const('Environments::DestroyService::BATCH_SIZE', 1)
+      end
+
+      it 'returns an error asking for a retry' do
+        post_graphql_mutation(mutation, current_user: current_user)
+
+        expect(graphql_mutation_response(:environment_delete)['errors'])
+          .to eq([_('The environment was partially deleted. Retry the request to finish deleting it.')])
+      end
+    end
   end
 end

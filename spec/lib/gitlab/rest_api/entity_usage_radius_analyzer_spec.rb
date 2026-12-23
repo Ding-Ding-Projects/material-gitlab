@@ -42,6 +42,21 @@ RSpec.describe Gitlab::RestApi::EntityUsageRadiusAnalyzer, feature_category: :ap
     end
   end
 
+  describe 'COP_SCOPE_PATTERN' do
+    where(:path, :in_scope) do
+      [
+        ['lib/api/entities/user.rb', true],
+        ['ee/lib/ee/api/entities/user.rb', true],
+        ['domains/cd/ee/lib/api/entities/cd/rollout.rb', true],
+        ['domains/cd/lib/cd/rollout.rb', false]
+      ]
+    end
+
+    with_them do
+      it { expect(path.match?(described_class::COP_SCOPE_PATTERN)).to be(in_scope) }
+    end
+  end
+
   describe '.entity_file_path' do
     it 'returns the relative path for a known entity class' do
       path = described_class.entity_file_path(API::Entities::UserSafe)
@@ -85,6 +100,23 @@ RSpec.describe Gitlab::RestApi::EntityUsageRadiusAnalyzer, feature_category: :ap
         fields = described_class.extract_field_names(relative_path)
 
         expect(fields).to contain_exactly('id', 'name', 'email', 'avatar_url')
+      end
+    end
+
+    it 'collects string arguments like symbols' do
+      content = <<~RUBY
+        # frozen_string_literal: true
+
+        class FakeEntity < Grape::Entity
+          expose :id
+          expose "web_url"
+        end
+      RUBY
+
+      with_temp_entity_file(content) do |relative_path|
+        fields = described_class.extract_field_names(relative_path)
+
+        expect(fields).to contain_exactly('id', 'web_url')
       end
     end
   end

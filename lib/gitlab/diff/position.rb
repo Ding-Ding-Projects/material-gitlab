@@ -146,6 +146,13 @@ module Gitlab
         @line_code ||= diff_file(repository)&.line_code_for_position(self)
       end
 
+      def line_range_endpoint(repository)
+        code = line_code(repository)
+        return unless code
+
+        { 'line_code' => code, 'type' => type, 'old_line' => old_line, 'new_line' => new_line }
+      end
+
       def file_hash
         @file_hash ||= Digest::SHA1.hexdigest(file_path)
       end
@@ -174,11 +181,27 @@ module Gitlab
         line_range['start'] != line_range['end']
       end
 
+      # The first line of a multiline range as a position of its own, so the
+      # folded lines it starts on can be unfolded like the note's own line.
+      def line_range_start_position
+        return unless multiline?
+
+        range_start = line_range['start']
+        return unless range_start.is_a?(Hash)
+
+        lines = { old_line: range_start['old_line'], new_line: range_start['new_line'] }
+        return if lines.values.none?
+
+        self.class.new(to_h.merge(line_range: nil, **lines))
+      end
+
       private
 
       def find_diff_file(repository)
         return unless diff_refs.complete?
-        return unless comparison = diff_refs.compare_in(repository.project)
+
+        comparison = diff_refs.compare_in(repository.project)
+        return unless comparison
 
         find_diff_file_from(comparison)
       end

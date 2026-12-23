@@ -3,8 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Projects::Security::SecretDetectionConfigurationController,
-  feature_category: :secret_detection,
-  type: :request do
+  feature_category: :secret_detection do
   let_it_be(:project) { create(:project) }
   let_it_be(:user) { create(:user) }
 

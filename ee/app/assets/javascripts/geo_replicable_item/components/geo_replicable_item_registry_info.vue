@@ -18,14 +18,6 @@ export default {
   },
   i18n: {
     copy: __('Copy'),
-    registryInformation: s__('Geo|Registry information'),
-    registryHelpText: s__(
-      'Geo|Shows general information about this registry including the various ways it may be referenced.',
-    ),
-    registryId: s__('Geo|Registry ID: %{id}'),
-    graphqlID: s__('Geo|GraphQL ID: %{id}'),
-    modelRecord: s__('Geo|Model record: %{modelRecord}'),
-    createdAt: s__('Geo|Created: %{timeAgo}'),
   },
   props: {
     registryId: {
@@ -42,17 +34,20 @@ export default {
     },
   },
   computed: {
+    links() {
+      return this.replicableItem.links ?? [];
+    },
     modelRecord() {
       return `${this.replicableClass.modelClassName}/${this.replicableItem.modelRecordId}`;
     },
     registryInformation() {
       return [
         {
-          title: this.$options.i18n.registryId,
+          title: s__('Geo|Registry ID: %{id}'),
           value: String(this.registryId),
         },
         {
-          title: this.$options.i18n.graphqlID,
+          title: s__('Geo|GraphQL ID: %{id}'),
           value: String(this.replicableItem.id),
         },
       ];
@@ -65,11 +60,15 @@ export default {
   <gl-card>
     <template #header>
       <div class="gl-flex gl-items-center">
-        <h5 class="gl-my-0">{{ $options.i18n.registryInformation }}</h5>
+        <h5 class="gl-my-0">{{ s__('Geo|Registry information') }}</h5>
         <help-icon id="registry-information-help-icon" class="gl-ml-2" />
         <gl-popover target="registry-information-help-icon" placement="top" triggers="hover focus">
           <p>
-            {{ $options.i18n.registryHelpText }}
+            {{
+              s__(
+                'Geo|Shows general information about this registry including the various ways it may be referenced.',
+              )
+            }}
           </p>
         </gl-popover>
       </div>
@@ -96,7 +95,7 @@ export default {
       </p>
 
       <p class="gl-mb-0" data-testid="model-record">
-        <gl-sprintf :message="$options.i18n.modelRecord">
+        <gl-sprintf :message="s__('Geo|Model record: %{modelRecord}')">
           <template #modelRecord>
             <gl-link
               v-if="replicableItem.dataManagementDetailsPath"
@@ -115,12 +114,28 @@ export default {
       </p>
 
       <p class="gl-mb-0" data-testid="registry-info-created-at">
-        <gl-sprintf :message="$options.i18n.createdAt">
+        <gl-sprintf :message="s__('Geo|Created: %{timeAgo}')">
           <template #timeAgo>
             <time-ago :time="replicableItem.createdAt" class="gl-font-bold" />
           </template>
         </gl-sprintf>
       </p>
+
+      <div
+        v-if="links.length"
+        data-testid="registry-links"
+        class="gl-flex gl-flex-col gl-items-start gl-gap-4"
+      >
+        <gl-link
+          v-for="(item, index) in links"
+          :key="index"
+          :href="item.path"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {{ item.text }}
+        </gl-link>
+      </div>
     </div>
   </gl-card>
 </template>

@@ -38,34 +38,34 @@ RSpec.describe Gitlab::DependencyLinker::PodspecLinker, feature_category: :sourc
       CONTENT
     end
 
-    subject { Gitlab::Highlight.highlight(file_name, file_content) }
+    subject(:highlighted_text) { Gitlab::Highlight.highlight(file_name, file_content) }
 
     def link(name, url)
       %(<a href="#{url}" rel="nofollow noreferrer noopener" target="_blank">#{name}</a>)
     end
 
     it 'does not link the pod name' do
-      expect(subject).not_to include(link('Reachability', 'https://cocoapods.org/pods/Reachability'))
+      expect(highlighted_text).not_to include(link('Reachability', 'https://cocoapods.org/pods/Reachability'))
     end
 
     it 'links the license' do
-      expect(subject).to include(link('GPL-3.0', 'http://choosealicense.com/licenses/gpl-3.0/'))
-      expect(subject).to include(link('MIT', 'http://choosealicense.com/licenses/mit/'))
-      expect(subject).to include(link('Apache-2.0', 'http://choosealicense.com/licenses/apache-2.0/'))
+      expect(highlighted_text).to include(link('GPL-3.0', 'http://choosealicense.com/licenses/gpl-3.0/'))
+      expect(highlighted_text).to include(link('MIT', 'http://choosealicense.com/licenses/mit/'))
+      expect(highlighted_text).to include(link('Apache-2.0', 'http://choosealicense.com/licenses/apache-2.0/'))
     end
 
     it 'links the homepage' do
-      expect(subject).to include(link('https://github.com/tonymillion/Reachability', 'https://github.com/tonymillion/Reachability'))
+      expect(highlighted_text).to include(link('https://github.com/tonymillion/Reachability', 'https://github.com/tonymillion/Reachability'))
     end
 
     it 'links the source URL' do
-      expect(subject).to include(link('https://github.com/tonymillion/Reachability.git', 'https://github.com/tonymillion/Reachability.git'))
+      expect(highlighted_text).to include(link('https://github.com/tonymillion/Reachability.git', 'https://github.com/tonymillion/Reachability.git'))
     end
 
     it 'links dependencies', :aggregate_failures do
-      expect(subject).to include(link('AFNetworking', 'https://cocoapods.org/pods/AFNetworking'))
-      expect(subject).to include(link('RestKit/CoreData', 'https://cocoapods.org/pods/RestKit'))
-      expect(subject).to include(link('MBProgressHUD', 'https://cocoapods.org/pods/MBProgressHUD'))
+      expect(highlighted_text).to include(link('AFNetworking', 'https://cocoapods.org/pods/AFNetworking'))
+      expect(highlighted_text).to include(link('RestKit/CoreData', 'https://cocoapods.org/pods/RestKit'))
+      expect(highlighted_text).to include(link('MBProgressHUD', 'https://cocoapods.org/pods/MBProgressHUD'))
     end
   end
 end

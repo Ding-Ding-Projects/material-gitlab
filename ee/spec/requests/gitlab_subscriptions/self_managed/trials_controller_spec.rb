@@ -5,10 +5,23 @@ require 'spec_helper'
 RSpec.describe GitlabSubscriptions::SelfManaged::TrialsController, feature_category: :acquisition do
   let_it_be(:user) { create(:user) }
 
+  def stub_credits_only_license
+    license = build_stubbed(:license, plan: 'free')
+    allow(license).to receive(:credits_only?).and_return(true)
+    allow(License).to receive(:current).and_return(license)
+  end
+
   describe 'GET new' do
+    let(:self_service_available) { true }
+
     subject(:get_new) do
       get '/-/trials/new'
       response
+    end
+
+    before do
+      allow(GitlabSubscriptions::SelfManaged::TrialAvailabilityService)
+        .to receive(:execute).and_return(self_service_available)
     end
 
     context 'when not authenticated' do
@@ -26,6 +39,64 @@ RSpec.describe GitlabSubscriptions::SelfManaged::TrialsController, feature_categ
         it 'renders the trial form' do
           expect(get_new).to have_gitlab_http_status(:ok)
           expect(response.body).to include(_('Start your free Ultimate trial!'))
+        end
+      end
+
+      context 'when there is no current license' do
+        before do
+          allow(License).to receive(:current).and_return(nil)
+        end
+
+        it 'renders the trial form' do
+          expect(get_new).to have_gitlab_http_status(:ok)
+        end
+      end
+
+      context 'when the current license is credits-only' do
+        before do
+          stub_credits_only_license
+        end
+
+        it 'redirects to the subscription page without checking trial availability', :aggregate_failures do
+          expect(GitlabSubscriptions::SelfManaged::TrialAvailabilityService).not_to receive(:execute)
+
+          expect(get_new).to redirect_to(admin_subscription_path)
+          expect(flash[:notice]).to eq(
+            s_("Trial|This instance has a subscription with GitLab Credits, so a trial isn't available.")
+          )
+        end
+      end
+
+      context 'when CustomersDot self-service trials are unavailable' do
+        let(:self_service_available) { false }
+
+        let(:default_return_to) do
+          general_admin_application_settings_url(anchor: 'js-add-license-toggle')
+        end
+
+        it 'redirects to the customers portal with the default return_to' do
+          expect(get_new).to redirect_to(
+            subscription_portal_new_trial_url(return_to: default_return_to)
+          )
+        end
+
+        it 'preserves a caller-supplied return_to' do
+          get '/-/trials/new', params: { return_to: 'https://example.com/foo' }
+
+          expect(response).to redirect_to(
+            subscription_portal_new_trial_url(return_to: 'https://example.com/foo')
+          )
+        end
+
+        it 'preserves other query parameters' do
+          get '/-/trials/new', params: { glm_source: 'about.gitlab.com' }
+
+          expect(response).to redirect_to(
+            subscription_portal_new_trial_url(
+              glm_source: 'about.gitlab.com',
+              return_to: default_return_to
+            )
+          )
         end
       end
     end
@@ -112,6 +183,7 @@ RSpec.describe GitlabSubscriptions::SelfManaged::TrialsController, feature_categ
 
           it 'sets the alert flash message' do
             post_create
+
             expect(flash[:alert]).to eq(error_message)
           end
         end
@@ -141,8 +213,69 @@ RSpec.describe GitlabSubscriptions::SelfManaged::TrialsController, feature_categ
           end
         end
 
+        context 'when state and consent_to_marketing are omitted' do
+          let(:trial_params) { super().except(:state, :consent_to_marketing) }
+
+          before do
+            allow_next_instance_of(GitlabSubscriptions::SelfManaged::CreateTrialService) do |service|
+              allow(service).to receive(:execute).and_return(ServiceResponse.success)
+            end
+          end
+
+          it 'still succeeds' do
+            expect(post_create).to redirect_to(dashboard_projects_path)
+          end
+        end
+
+        describe 'required params' do
+          shared_examples 'rejects the request without calling the service' do
+            it 'raises ParameterMissing' do
+              expect(GitlabSubscriptions::SelfManaged::CreateTrialService).not_to receive(:new)
+
+              expect { post_create }.to raise_error(ActionController::ParameterMissing)
+            end
+          end
+
+          %i[first_name last_name email_address company_name country].each do |param|
+            context "when #{param} is missing" do
+              let(:trial_params) { super().except(param) }
+
+              it_behaves_like 'rejects the request without calling the service'
+            end
+
+            context "when #{param} is blank" do
+              let(:trial_params) { super().merge(param => ' ') }
+
+              it_behaves_like 'rejects the request without calling the service'
+            end
+          end
+
+          context 'when a required param is submitted as an array' do
+            let(:trial_params) { super().merge(first_name: ['John']) }
+
+            it_behaves_like 'rejects the request without calling the service'
+          end
+        end
+
+        context 'when the email address is not a valid format' do
+          let(:trial_params) { super().merge(email_address: 'foo@@example.com') }
+
+          it 're-renders the trial form without calling CustomersDot' do
+            expect(Gitlab::SubscriptionPortal::Client).not_to receive(:generate_self_managed_ultimate_trial)
+
+            expect(post_create).to have_gitlab_http_status(:ok)
+            expect(response.body).to include(_('Start your free Ultimate trial!'))
+          end
+
+          it 'sets the alert flash message' do
+            post_create
+
+            expect(flash[:alert]).to eq(s_('Trial|Please enter a valid email address.'))
+          end
+        end
+
         context 'when extra params are submitted' do
-          let(:trial_params) { super().merge(malicious_field: 'ignored', admin: true) }
+          let(:trial_params) { super().merge(malicious_field: 'ignored', admin: true, instance_id: 'spoofed') }
 
           it 'only passes permitted params to the service' do
             expect_next_instance_of(
@@ -158,18 +291,41 @@ RSpec.describe GitlabSubscriptions::SelfManaged::TrialsController, feature_categ
 
             post_create
           end
+
+          it 'sends the server-side instance ID instead of the submitted one' do
+            expect(Gitlab::SubscriptionPortal::Client).to receive(:generate_self_managed_ultimate_trial)
+              .with(hash_including(trial: hash_including(instance_id: Gitlab::GlobalAnonymousId.instance_id)))
+              .and_return({ success: false, data: { error_attribute_map: {} } })
+
+            post_create
+          end
         end
       end
 
-      context 'when the in_instance_self_managed_trial_activation feature flag is disabled' do
+      context 'when CustomersDot self-service trials are unavailable' do
         before do
-          stub_feature_flags(in_instance_self_managed_trial_activation: false)
+          allow(GitlabSubscriptions::SelfManaged::TrialAvailabilityService)
+            .to receive(:execute).and_return(false)
+
+          allow_next_instance_of(GitlabSubscriptions::SelfManaged::CreateTrialService) do |service|
+            allow(service).to receive(:execute).and_return(ServiceResponse.success)
+          end
         end
 
-        it 'has no matching route' do
-          expect { post_create }.to raise_error(
-            ActionController::RoutingError, %r{No route matches \[POST\] "/-/trials"}
-          )
+        it 'still submits, because CustomersDot is the enforcement point' do
+          expect(post_create).to redirect_to(dashboard_projects_path)
+        end
+      end
+
+      context 'when the current license is credits-only' do
+        before do
+          stub_credits_only_license
+        end
+
+        it 'redirects to the subscription page without requesting a trial' do
+          expect(GitlabSubscriptions::SelfManaged::CreateTrialService).not_to receive(:new)
+
+          expect(post_create).to redirect_to(admin_subscription_path)
         end
       end
 

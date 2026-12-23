@@ -108,48 +108,73 @@ describe('WebhookFormTriggerList', () => {
 
     it('passes correct values to trigger items based on initial state', () => {
       expect(findTriggerByTestId('pipelineEvents').props('value')).toBe(false);
+      expect(findTriggerByTestId('featureFlagEvents').props('value')).toBe(false);
 
       expect(findTriggerByTestId('tagPushEvents').props('value')).toBe(true);
       expect(findTriggerByTestId('issuesEvents').props('value')).toBe(true);
     });
 
-    it('updates internal triggers data when trigger item emits input event', async () => {
-      const featureFlagTrigger = findTriggerByTestId('featureFlagEvents');
-      expect(featureFlagTrigger.props('value')).toBe(false);
+    describe('when trigger item emits input event', () => {
+      let featureFlagTrigger;
 
-      await featureFlagTrigger.vm.$emit('input', true);
-      await nextTick();
-      expect(featureFlagTrigger.props('value')).toBe(true);
+      beforeEach(() => {
+        featureFlagTrigger = findTriggerByTestId('featureFlagEvents');
+      });
 
-      await featureFlagTrigger.vm.$emit('input', false);
-      await nextTick();
-      expect(featureFlagTrigger.props('value')).toBe(false);
+      describe('with true', () => {
+        beforeEach(async () => {
+          await featureFlagTrigger.vm.$emit('input', true);
+          await nextTick();
+        });
+
+        it('updates internal triggers data', () => {
+          expect(featureFlagTrigger.props('value')).toBe(true);
+        });
+
+        describe('and then with false', () => {
+          beforeEach(async () => {
+            await featureFlagTrigger.vm.$emit('input', false);
+            await nextTick();
+          });
+
+          it('updates internal triggers data back', () => {
+            expect(featureFlagTrigger.props('value')).toBe(false);
+          });
+        });
+      });
     });
 
-    it('maintains reactivity when multiple triggers are toggled', async () => {
-      const tagPushTrigger = findTriggerByTestId('tagPushEvents');
-      const issuesTrigger = findTriggerByTestId('issuesEvents');
+    describe('when multiple triggers are toggled', () => {
+      let tagPushTrigger;
 
-      const pipelineTrigger = findTriggerByTestId('pipelineEvents');
+      beforeEach(async () => {
+        tagPushTrigger = findTriggerByTestId('tagPushEvents');
+        const issuesTrigger = findTriggerByTestId('issuesEvents');
 
-      tagPushTrigger.vm.$emit('input', false);
-      await nextTick();
+        const pipelineTrigger = findTriggerByTestId('pipelineEvents');
 
-      issuesTrigger.vm.$emit('input', false);
-      await nextTick();
+        tagPushTrigger.vm.$emit('input', false);
+        await nextTick();
 
-      pipelineTrigger.vm.$emit('input', true);
-      await nextTick();
+        issuesTrigger.vm.$emit('input', false);
+        await nextTick();
 
-      expect(tagPushTrigger.props('value')).toBe(false);
-      expect(wrapper.vm.triggers.issuesEvents).toBe(false);
-      expect(wrapper.vm.triggers.pipelineEvents).toBe(true);
+        pipelineTrigger.vm.$emit('input', true);
+        await nextTick();
+      });
+
+      it('maintains reactivity', () => {
+        expect(tagPushTrigger.props('value')).toBe(false);
+        expect(findTriggerByTestId('issuesEvents').props('value')).toBe(false);
+        expect(findTriggerByTestId('pipelineEvents').props('value')).toBe(true);
+      });
     });
   });
 
   describe('when system hook triggers are provided', () => {
     const systemHookTriggers = {
       repositoryUpdateEvents: true,
+      memberApprovalEvents: false,
       pushEvents: false,
       tagPushEvents: false,
       mergeRequestsEvents: false,

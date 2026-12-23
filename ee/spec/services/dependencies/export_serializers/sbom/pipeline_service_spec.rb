@@ -43,6 +43,20 @@ RSpec.describe Dependencies::ExportSerializers::Sbom::PipelineService, feature_c
       end
     end
 
+    context 'when the export separates the component group and name' do
+      let(:dependency_list_export) do
+        create(:dependency_list_export, project: nil, exportable: pipeline, separate_component_group_and_name: true)
+      end
+
+      it 'passes the option to JsonService' do
+        expect(::Sbom::ExportSerializers::JsonService).to receive(:new)
+          .with(anything, separate_component_group_and_name: true)
+          .and_call_original
+
+        service_class.generate
+      end
+    end
+
     context 'when the merged report is not valid' do
       let(:invalid_report) do
         report = ::Gitlab::Ci::Reports::Sbom::Report.new

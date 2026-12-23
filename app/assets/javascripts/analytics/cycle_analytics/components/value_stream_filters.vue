@@ -1,5 +1,4 @@
 <script>
-import { GlTooltipDirective } from '@gitlab/ui';
 import DateRange from '~/analytics/shared/components/daterange.vue';
 import ProjectsDropdownFilter from '~/analytics/shared/components/projects_dropdown_filter.vue';
 import {
@@ -21,9 +20,6 @@ export default {
     ProjectsDropdownFilter,
     FilterBar,
     DateRangesDropdown,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   props: {
     selectedProjects: {
@@ -66,6 +62,11 @@ export default {
     },
     predefinedDateRange: {
       type: String,
+      required: false,
+      default: null,
+    },
+    minDate: {
+      type: Date,
       required: false,
       default: null,
     },
@@ -170,6 +171,7 @@ export default {
           data-testid="vsa-date-range-picker"
           :start-date="startDate"
           :end-date="endDate"
+          :min-date="minDate"
           :max-date="currentDate"
           :max-date-range="$options.maxDateRange"
           include-selected-date

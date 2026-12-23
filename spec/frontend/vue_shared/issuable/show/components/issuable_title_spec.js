@@ -88,37 +88,44 @@ describe('IssuableTitle', () => {
     });
 
     describe('sticky header', () => {
-      it('renders when `stickyTitleVisible` prop is true', async () => {
-        wrapper.findComponent(GlIntersectionObserver).vm.$emit('disappear');
-        await nextTick();
-
-        const stickyHeaderEl = findStickyHeader();
-
-        expect(stickyHeaderEl.exists()).toBe(true);
-        expect(stickyHeaderEl.findComponent(GlBadge).props('variant')).toBe('success');
-        expect(stickyHeaderEl.findComponent(GlIcon).props('name')).toBe(
-          issuableTitleProps.statusIcon,
-        );
-        expect(stickyHeaderEl.text()).toContain('Open');
-        expect(stickyHeaderEl.findComponent(ConfidentialityBadge).exists()).toBe(false);
-        expect(stickyHeaderEl.text()).toContain(issuableTitleProps.issuable.title);
-      });
-
-      it('renders ConfidentialityBadge when issuable is confidential', async () => {
-        wrapper = createComponent({
-          ...mockIssuableShowProps,
-          issuable: {
-            ...mockIssuable,
-            confidential: true,
-          },
+      describe('when `stickyTitleVisible` prop is true', () => {
+        beforeEach(async () => {
+          wrapper.findComponent(GlIntersectionObserver).vm.$emit('disappear');
+          await nextTick();
         });
 
-        wrapper.findComponent(GlIntersectionObserver).vm.$emit('disappear');
-        await nextTick();
+        it('renders', () => {
+          const stickyHeaderEl = findStickyHeader();
 
-        const stickyHeaderEl = findStickyHeader();
+          expect(stickyHeaderEl.exists()).toBe(true);
+          expect(stickyHeaderEl.findComponent(GlBadge).props('variant')).toBe('success');
+          expect(stickyHeaderEl.findComponent(GlIcon).props('name')).toBe(
+            issuableTitleProps.statusIcon,
+          );
+          expect(stickyHeaderEl.text()).toContain('Open');
+          expect(stickyHeaderEl.findComponent(ConfidentialityBadge).exists()).toBe(false);
+          expect(stickyHeaderEl.text()).toContain(issuableTitleProps.issuable.title);
+        });
+      });
 
-        expect(stickyHeaderEl.findComponent(ConfidentialityBadge).exists()).toBe(true);
+      describe('when issuable is confidential', () => {
+        beforeEach(async () => {
+          wrapper = createComponent({
+            ...mockIssuableShowProps,
+            issuable: {
+              ...mockIssuable,
+              confidential: true,
+            },
+          });
+          wrapper.findComponent(GlIntersectionObserver).vm.$emit('disappear');
+          await nextTick();
+        });
+
+        it('renders ConfidentialityBadge', () => {
+          const stickyHeaderEl = findStickyHeader();
+
+          expect(stickyHeaderEl.findComponent(ConfidentialityBadge).exists()).toBe(true);
+        });
       });
     });
   });

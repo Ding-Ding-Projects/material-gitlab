@@ -136,7 +136,7 @@
   },
   {
     "id": "code_changes_requires_code_owners",
-    "name": "Code changes require code owners",
+    "name": "Default branch requires code owner approval",
     "expression": {
       "field": "code_changes_requires_code_owners",
       "operator": "=",
@@ -487,7 +487,7 @@
   },
   {
     "id": "merge_requests_require_code_owner_approval",
-    "name": "Merge requests require code owner approval",
+    "name": "Any protected branch requires code owner approval",
     "expression": {
       "field": "merge_requests_require_code_owner_approval",
       "operator": "=",
@@ -523,7 +523,7 @@
   },
   {
     "id": "code_owner_approval_required",
-    "name": "Code owner approval required",
+    "name": "CODEOWNERS file exists",
     "expression": {
       "field": "code_owner_approval_required",
       "operator": "=",
@@ -544,6 +544,105 @@
     "name": "Forks exist for the project",
     "expression": {
       "field": "has_forks",
+      "operator": "=",
+      "value": true
+    }
+  },
+  {
+    "id": "model_registry_access_level_configured",
+    "name": "Model registry access level configured",
+    "expression": {
+      "field": "model_registry_access_level_configured",
+      "operator": "=",
+      "value": true
+    }
+  },
+  {
+    "id": "model_experiments_access_level_configured",
+    "name": "Model experiments access level configured",
+    "expression": {
+      "field": "model_experiments_access_level_configured",
+      "operator": "=",
+      "value": true
+    }
+  },
+  {
+    "id": "duo_agentic_flow_audit_events_streaming",
+    "name": "Duo Agentic Flow audit events streaming",
+    "expression": {
+      "field": "duo_agentic_flow_audit_events_streaming",
+      "operator": "=",
+      "value": true
+    }
+  },
+  {
+    "id": "duo_agentic_flow_governance_oversight_configured",
+    "name": "Duo agentic flow governance oversight configured",
+    "expression": {
+      "field": "duo_agentic_flow_governance_oversight_configured",
+      "operator": "=",
+      "value": true
+    }
+  },
+  {
+    "id": "mcp_server_catalog_approved",
+    "name": "MCP server catalog approved",
+    "expression": {
+      "field": "mcp_server_catalog_approved",
+      "operator": "=",
+      "value": true
+    }
+  },
+  {
+    "id": "default_branch_name_matches",
+    "name": "Default branch name matches",
+    "expression": {
+      "field": "default_branch_name",
+      "operator": "=",
+      "value": "main"
+    }
+  },
+  {
+    "id": "delete_tools_require_approval",
+    "name": "Delete tools require approval",
+    "expression": {
+      "field": "delete_tools_require_approval",
+      "operator": "=",
+      "value": true
+    }
+  },
+  {
+    "id": "prompt_injection_detection_enabled",
+    "name": "Prompt injection detection enabled",
+    "expression": {
+      "field": "prompt_injection_detection_enabled",
+      "operator": "=",
+      "value": true
+    }
+  },
+  {
+    "id": "agent_instructions_documented",
+    "name": "Agent instructions documented",
+    "expression": {
+      "field": "agent_instructions_documented",
+      "operator": "=",
+      "value": true
+    }
+  },
+  {
+    "id": "agent_branch_restrictions_enforced",
+    "name": "Agent branch restrictions enforced",
+    "expression": {
+      "field": "agent_branch_restrictions_enforced",
+      "operator": "=",
+      "value": true
+    }
+  },
+  {
+    "id": "agent_identity_composite_enforced",
+    "name": "Agent identity composite enforced",
+    "expression": {
+      "field": "agent_identity_composite_enforced",
       "operator": "=",
       "value": true
     }

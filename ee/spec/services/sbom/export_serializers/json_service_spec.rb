@@ -42,7 +42,10 @@ RSpec.describe Sbom::ExportSerializers::JsonService, feature_category: :dependen
 
   let(:json_file_path) { 'ee/spec/fixtures/sbom/gl-sbom-maven-maven.cdx.json' }
   let(:json_file) { JSON.load_file(json_file_path) }
-  let(:service) { described_class.new(report) }
+  let(:separate_component_group_and_name) { false }
+  let(:service) do
+    described_class.new(report, separate_component_group_and_name: separate_component_group_and_name)
+  end
 
   let(:metadata) do
     metadata = ::Gitlab::Ci::Reports::Sbom::Metadata.new(
@@ -73,11 +76,22 @@ RSpec.describe Sbom::ExportSerializers::JsonService, feature_category: :dependen
     subject(:sbom_json) { response.payload }
 
     context 'with valid report' do
-      it 'generates a valid cyclonedx json file' do
+      it 'generates a valid cyclonedx json file with the combined component name' do
         expect(sbom_json).not_to be_nil
         expect(sbom_json.as_json.with_indifferent_access).to eq json_file
         expect(response.errors).to be_empty
         expect(response.success?).to be_truthy
+      end
+
+      context 'when separating the component group and name' do
+        let(:separate_component_group_and_name) { true }
+        let(:json_file_path) { 'ee/spec/fixtures/sbom/gl-sbom-maven-maven-separated.cdx.json' }
+
+        it 'exports group and name as separate fields' do
+          expect(sbom_json.as_json.with_indifferent_access).to eq json_file
+          expect(response.errors).to be_empty
+          expect(response.success?).to be_truthy
+        end
       end
     end
 

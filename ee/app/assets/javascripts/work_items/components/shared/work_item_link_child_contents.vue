@@ -1,5 +1,4 @@
 <script>
-import { GlTooltipDirective } from '@gitlab/ui';
 import WorkItemLinkChildContents from '~/work_items/components/shared/work_item_link_child_contents.vue';
 import WorkItemStatusBadge from 'ee/work_items/components/shared/work_item_status_badge.vue';
 import { WIDGET_TYPE_STATUS, METADATA_KEYS } from '~/work_items/constants';
@@ -10,9 +9,6 @@ export default {
   components: {
     WorkItemLinkChildContents,
     WorkItemStatusBadge,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   props: {
     childItem: {

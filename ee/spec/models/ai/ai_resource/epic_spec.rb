@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::AiResource::Epic, feature_category: :duo_chat do
+RSpec.describe Ai::AiResource::Epic, feature_category: :chat_engine do
   let(:epic) { build(:epic) }
   let(:user) { build(:user) }
 

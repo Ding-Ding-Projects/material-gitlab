@@ -37,6 +37,7 @@ module CloudConnector
             else
               [
                 *self_hosted_only_probes,
+                *offline_vendored_features_probes,
                 *foundational_flows_probes
               ]
             end
@@ -122,7 +123,16 @@ module CloudConnector
           ]
         end
 
+        def offline_vendored_features_probes
+          return [] unless offline_cloud_license?
+          return [] if ::Ai::FeatureSetting.select_allowed(::Ai::FeatureSetting.vendored).empty?
+
+          [::CloudConnector::StatusChecks::Probes::SelfHosted::VendoredFeaturesProbe.new]
+        end
+
         def at_least_one_vendored_feature?
+          return false if offline_cloud_license?
+
           ::Ai::FeatureSetting.vendored.exists? ||
             ::Ai::ModelSelection::InstanceModelSelectionFeatureSetting.exists?
         end

@@ -6,7 +6,7 @@ RSpec.describe 'Setting milestone of a merge request', feature_category: :code_r
   include GraphqlHelpers
 
   let(:current_user) { create(:user) }
-  let(:merge_request) { create(:merge_request) }
+  let(:merge_request) { create(:merge_request, :skip_diff_creation) }
   let(:project) { merge_request.project }
   let(:milestone) { create(:milestone, project: project) }
   let(:input) { { milestone_id: GitlabSchema.id_from_object(milestone).to_s } }
@@ -90,7 +90,7 @@ RSpec.describe 'Setting milestone of a merge request', feature_category: :code_r
       expect(graphql_errors).to include(
         a_hash_including(
           'message' => "The resource that you are attempting to access does not exist " \
-                       "or you don't have permission to perform this action"
+            "or you don't have permission to perform this action"
         )
       )
     end

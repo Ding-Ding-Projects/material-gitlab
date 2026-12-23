@@ -73,8 +73,8 @@ RSpec.describe GroupDescendant, feature_category: :groups_and_projects do
 
     describe '.build_hierarchy' do
       it 'combines hierarchies until the top' do
-        other_subgroup = create(:group, parent: parent)
-        other_subsub_group = create(:group, parent: subgroup)
+        other_subgroup = build_stubbed(:group, parent: parent)
+        other_subsub_group = build_stubbed(:group, parent: subgroup)
 
         groups = all_preloaded_groups(other_subgroup, subsub_group, other_subsub_group)
 
@@ -84,8 +84,8 @@ RSpec.describe GroupDescendant, feature_category: :groups_and_projects do
       end
 
       it 'combines upto a given parent' do
-        other_subgroup = create(:group, parent: parent)
-        other_subsub_group = create(:group, parent: subgroup)
+        other_subgroup = build_stubbed(:group, parent: parent)
+        other_subsub_group = build_stubbed(:group, parent: subgroup)
 
         groups = [other_subgroup, subsub_group, other_subsub_group]
         groups << subgroup # Add the parent as if it was preloaded
@@ -95,9 +95,9 @@ RSpec.describe GroupDescendant, feature_category: :groups_and_projects do
       end
 
       it 'handles building a tree out of order' do
-        other_subgroup = create(:group, parent: parent)
-        other_subgroup2 = create(:group, parent: parent)
-        other_subsub_group = create(:group, parent: other_subgroup)
+        other_subgroup = build_stubbed(:group, parent: parent)
+        other_subgroup2 = build_stubbed(:group, parent: parent)
+        other_subsub_group = build_stubbed(:group, parent: other_subgroup)
 
         groups = all_preloaded_groups(subsub_group, other_subgroup2, other_subsub_group, other_subgroup)
         expected_hierarchy = { parent => [{ subgroup => subsub_group }, other_subgroup2, { other_subgroup => other_subsub_group }] }
@@ -139,7 +139,7 @@ RSpec.describe GroupDescendant, feature_category: :groups_and_projects do
       end
 
       context 'with upto_preloaded_ancestors_only option' do
-        let_it_be(:other_subgroup) { create(:group, parent: parent) }
+        let_it_be(:other_subgroup) { build_stubbed(:group, parent: parent) }
         let_it_be(:descendants) { [subgroup, other_subgroup, subsub_group] }
 
         subject do
@@ -193,8 +193,8 @@ RSpec.describe GroupDescendant, feature_category: :groups_and_projects do
 
     describe '.build_hierarchy' do
       it 'combines hierarchies until the top' do
-        other_project = create(:project, namespace: parent)
-        other_subgroup_project = create(:project, namespace: subgroup)
+        other_project = build_stubbed(:project, namespace: parent)
+        other_subgroup_project = build_stubbed(:project, namespace: subgroup)
 
         elements = all_preloaded_groups(other_project, subsub_group, other_subgroup_project)
 
@@ -204,8 +204,8 @@ RSpec.describe GroupDescendant, feature_category: :groups_and_projects do
       end
 
       it 'combines upto a given parent' do
-        other_project = create(:project, namespace: parent)
-        other_subgroup_project = create(:project, namespace: subgroup)
+        other_project = build_stubbed(:project, namespace: parent)
+        other_subgroup_project = build_stubbed(:project, namespace: subgroup)
 
         elements = [other_project, subsub_group, other_subgroup_project]
         elements << subgroup # Added as if it was preloaded
@@ -222,13 +222,13 @@ RSpec.describe GroupDescendant, feature_category: :groups_and_projects do
       end
 
       it 'merges complex hierarchies' do
-        project = create(:project, namespace: parent)
-        sub_project = create(:project, namespace: subgroup)
-        subsubsub_group = create(:group, parent: subsub_group)
-        subsub_project = create(:project, namespace: subsub_group)
-        subsubsub_project = create(:project, namespace: subsubsub_group)
-        other_subgroup = create(:group, parent: parent)
-        other_subproject = create(:project, namespace: other_subgroup)
+        project = build_stubbed(:project, namespace: parent)
+        sub_project = build_stubbed(:project, namespace: subgroup)
+        subsubsub_group = build_stubbed(:group, parent: subsub_group)
+        subsub_project = build_stubbed(:project, namespace: subsub_group)
+        subsubsub_project = build_stubbed(:project, namespace: subsubsub_group)
+        other_subgroup = build_stubbed(:group, parent: parent)
+        other_subproject = build_stubbed(:project, namespace: other_subgroup)
 
         elements = [project, subsubsub_project, sub_project, other_subproject, subsub_project]
         # Add parent groups as if they were preloaded
@@ -251,7 +251,7 @@ RSpec.describe GroupDescendant, feature_category: :groups_and_projects do
       end
 
       context 'with upto_preloaded_ancestors_only option' do
-        let_it_be(:other_subgroup) { create(:group, parent: parent) }
+        let_it_be(:other_subgroup) { build_stubbed(:group, parent: parent) }
         let_it_be(:descendants) { [subgroup, other_subgroup, subsub_group, project] }
 
         subject do

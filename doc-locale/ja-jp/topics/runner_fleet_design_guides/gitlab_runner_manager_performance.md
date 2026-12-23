@@ -4,7 +4,7 @@ group: Runner Core
 info: >-
   To determine the technical writer assigned to the Stage/Group associated with
   this page, see
-  https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+  https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: Kubernetes環境でGitLab Runner Manager Podのパフォーマンスを最適化します。
 title: GitLab Runnerマネージャーポッドのパフォーマンスを最適化
 ---
@@ -303,7 +303,7 @@ GitLabのパフォーマンステストに基づいて、マネージャーポ�
 各設定項目の意味は次のとおりです。:
 
 - 基本CPU: 10m（ベースラインオーバーヘッド）
-- ジョブあたりのCPUファクター：並行処理ジョブあたり約6m（テストに基づく）
+- ジョブあたりのCPU係数: 並行処理ジョブあたり約6m（テストに基づく）
 
 **テスト結果に基づく例:**
 

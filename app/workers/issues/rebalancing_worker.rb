@@ -13,9 +13,12 @@ module Issues
     feature_category :team_planning
     deduplicate :until_executed, including_scheduled: true
 
-    def perform(ignore = nil, project_id = nil, root_namespace_id = nil)
+    def perform(_ignore = nil, project_id = nil, root_namespace_id = nil)
       # we need to have exactly one of the project_id and root_namespace_id params be non-nil
-      raise ArgumentError, "Expected only one of the params project_id: #{project_id} and root_namespace_id: #{root_namespace_id}" if project_id && root_namespace_id
+      if project_id && root_namespace_id
+        raise ArgumentError, "Expected only one of the params project_id: #{project_id} and root_namespace_id: #{root_namespace_id}"
+      end
+
       return if project_id.nil? && root_namespace_id.nil?
 
       # Resolve to a namespace. The project_id param is retained for backward compatibility with

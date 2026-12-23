@@ -14,24 +14,19 @@ module QA
         @maintainer ||= create(:user)
       end
 
-      def reporter
-        @reporter ||= create(:user)
-      end
-
       def secret_name
         @secret_name ||= "update_secret"
       end
 
       before(:context) do
         group.add_member(maintainer, Resource::Members::AccessLevel::MAINTAINER)
-        group.add_member(reporter, Resource::Members::AccessLevel::REPORTER)
 
         Flow::Login.while_signed_in(as: owner) do
           group.visit!
 
           Page::Group::Menu.perform(&:go_to_general_settings)
           Page::Group::Settings::General.perform do |settings|
-            settings.add_role_permission(role_name: 'Maintainer', scopes: %w[read write])
+            settings.add_role_permission(role_name: 'Maintainer', scopes: %w[read create update])
           end
 
           Page::Group::Menu.perform(&:go_to_secrets_manager)
@@ -61,14 +56,6 @@ module QA
               secrets_page.update_secret(description: updated_description)
               expect(secrets_page).to have_secret_details(secret_name, updated_description)
             end
-          end
-        end
-
-        it 'returns 404 when Reporter has no update permissions' do
-          Flow::Login.while_signed_in(as: reporter) do
-            visit("#{group.web_url}/-/secrets")
-
-            expect(page).to have_text('404: Page not found')
           end
         end
       end

@@ -1,6 +1,7 @@
 import { nextTick } from 'vue';
 import { GlButton, GlForm } from '@gitlab/ui';
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK, HTTP_STATUS_INTERNAL_SERVER_ERROR } from '@gitlab/frontend-utils';
 import mockTimezones from 'test_fixtures/timezones/full.json';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { stubComponent } from 'helpers/stub_component';
@@ -16,7 +17,6 @@ import PasswordPromptModal from '~/profile/password_prompt/password_prompt_modal
 import { VARIANT_DANGER, VARIANT_INFO, createAlert } from '~/alert';
 import { AVAILABILITY_STATUS } from '~/set_status_modal/constants';
 import { timeRanges } from '~/vue_shared/constants';
-import { HTTP_STATUS_OK, HTTP_STATUS_INTERNAL_SERVER_ERROR } from '~/lib/utils/http_status';
 
 jest.mock('~/alert');
 jest.mock('~/lib/utils/file_utility', () => ({
@@ -299,7 +299,7 @@ describe('Profile Edit App', () => {
   });
 
   describe('when user changes email', () => {
-    it('requires password confirmation when user changes email', async () => {
+    it('requires password confirmation before submitting', async () => {
       const updatedEmail = 'updated@example.com';
       const updatedMainSettings = {
         ...userSettings,

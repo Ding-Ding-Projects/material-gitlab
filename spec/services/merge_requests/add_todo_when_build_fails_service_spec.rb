@@ -5,7 +5,6 @@ require 'spec_helper'
 RSpec.describe ::MergeRequests::AddTodoWhenBuildFailsService, feature_category: :code_review_workflow do
   let(:user) { create(:user) }
   let_it_be_with_reload(:project) { create(:project) }
-  let(:sha) { '1234567890abcdef1234567890abcdef12345678' }
   let(:ref) { merge_request.source_branch }
 
   let(:service) do
@@ -15,7 +14,7 @@ RSpec.describe ::MergeRequests::AddTodoWhenBuildFailsService, feature_category: 
   let(:todo_service) { spy('todo service') }
 
   let(:merge_request) do
-    create(:merge_request, :with_detached_merge_request_pipeline, :opened, merge_user: user)
+    create(:merge_request, :skip_diff_creation, :with_detached_merge_request_pipeline, :opened, merge_user: user)
   end
 
   let(:pipeline) do
@@ -23,9 +22,9 @@ RSpec.describe ::MergeRequests::AddTodoWhenBuildFailsService, feature_category: 
   end
 
   before do
-    allow_any_instance_of(MergeRequest)
-      .to receive(:head_pipeline_id)
-      .and_return(pipeline.id)
+    allow_next_found_instance_of(MergeRequest) do |instance|
+      allow(instance).to receive(:head_pipeline_id).and_return(pipeline.id)
+    end
 
     allow(service).to receive(:todo_service).and_return(todo_service)
   end
@@ -37,7 +36,7 @@ RSpec.describe ::MergeRequests::AddTodoWhenBuildFailsService, feature_category: 
       end
 
       it 'notifies the todo service' do
-        expect(todo_service).to receive(:merge_request_build_failed).with(merge_request)
+        expect(todo_service).to receive(:merge_request_build_failed).with(merge_request, pipeline: pipeline)
         service.execute(commit_status)
       end
     end
@@ -86,7 +85,7 @@ RSpec.describe ::MergeRequests::AddTodoWhenBuildFailsService, feature_category: 
       let(:commit_status) { create(:ci_build, ref: merge_request.merge_ref_path, pipeline: pipeline) }
 
       it 'notifies the todo service' do
-        expect(todo_service).to receive(:merge_request_build_failed).with(merge_request)
+        expect(todo_service).to receive(:merge_request_build_failed).with(merge_request, pipeline: pipeline)
         service.execute(commit_status)
       end
     end
@@ -152,7 +151,7 @@ RSpec.describe ::MergeRequests::AddTodoWhenBuildFailsService, feature_category: 
     end
 
     context 'when pipeline is not related to merge request' do
-      let(:pipeline) { create(:ci_empty_pipeline) }
+      let(:pipeline) { create(:ci_pipeline) }
 
       it 'does not resolve any todos about failed builds' do
         service.close_all(pipeline)

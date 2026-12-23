@@ -84,72 +84,11 @@ RSpec.describe Gitlab::CodeOwners::OwnerValidation::QualifiedGroupsFilter, featu
     create(:group_group_link, shared_with_group: parent_group).shared_group
   end
 
-  # Group relationship diagram for `project`
-  #
-  # # Parent group and ancestors
-  # parent_group
-  #   |- project_group
-  #     |- project
-  #
-  # # Direct project access:
-  #
-  # project --- guest_group (Guest)
-  #          |- planner_group (Planner)
-  #          |- reporter_group (Reporter)
-  #          |- developer_group (Developer)
-  #          |- maintainer_group (Maintainer)
-  #          |- owner_group (Owner)
-  #          |- nested_group (Developer)
-  #
-  # # Groups the project group and ancestors are shared with:
-  #
-  # project_group     --- project_group_shared_with_group (Developer)
-  #                    |- project_group_shared_with_reporter_group (Reporter)
-  # parent_group      --- parent_group_shared_with_group (Developer)
-  #                    |- parent_group_shared_with_reporter_group (Reporter)
-  #
-  # # Groups shared with the project group and ancestors
-  #
-  # group_shared_with_project_group --- project_group (Developer)
-  # group_shared_with_parent_group  --- parent_group (Developer)
-  #
-  # # Project in a group that shares a common ancestor
-  #
-  # parent_group --- developer_subgroup_of_parent_group (Developer)
-  #
-  # # No relationship to project
-  #
-  # external_group
+  # `project` has ancestors, direct invites and shared-with groups. Developer+ direct
+  # invites, ancestors and Developer+ shared-with groups qualify; see the `let_it_be` names.
 
-  # Group relationship diagram for `user_project`
-  #
-  # # User Namespace
-  # user_namespace
-  #   |- user_project
-  #
-  # # Direct project access:
-  #
-  # project --- guest_group (Guest)
-  #          |- planner_group (Planner)
-  #          |- reporter_group (Reporter)
-  #          |- developer_group (Developer)
-  #          |- maintainer_group (Maintainer)
-  #          |- owner_group (Owner)
-  #          |- nested_group (Developer)
-  #
-  # # No relationship to project
-  #
-  # project_group
-  # parent_group
-  # project_group_shared_with_group
-  # project_group_shared_with_reporter_group
-  # parent_group_shared_with_group
-  # parent_group_shared_with_reporter_group
-  # group_shared_with_project_group
-  # group_shared_with_parent_group
-  # dev_sub_of_parent
-  # developer_subgroup_of_parent_group
-  # external_group
+  # `user_project` only has direct invites: a user namespace has no ancestors or sharing,
+  # and looking up shared-with groups must not raise.
 
   let_it_be(:groups) do
     [

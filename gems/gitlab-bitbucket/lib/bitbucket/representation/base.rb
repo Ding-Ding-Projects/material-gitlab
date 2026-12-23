@@ -12,6 +12,11 @@ module Bitbucket
       end
 
       def initialize(raw)
+        unless raw.is_a?(Hash)
+          raise Bitbucket::Error::InvalidResponse,
+            "Expected Hash response, got #{raw.class.name}: #{raw.to_s.truncate(200)}"
+        end
+
         @raw = raw
       end
     end

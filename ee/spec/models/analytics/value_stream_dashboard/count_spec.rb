@@ -75,7 +75,6 @@ RSpec.describe Analytics::ValueStreamDashboard::Count, feature_category: :value_
     let(:to) { Date.new(2023, 5, 31) }
 
     let(:result) { described_class.aggregate_for_period(group_to_aggregate, metric, from, to) }
-    let(:last_recorded_at) { result&.last }
 
     subject(:count) { result&.first }
 

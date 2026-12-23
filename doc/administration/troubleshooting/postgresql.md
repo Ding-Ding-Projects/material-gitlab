@@ -1,7 +1,7 @@
 ---
 stage: Data Access
 group: Database Operations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: PostgreSQL
 ---
 
@@ -96,7 +96,7 @@ This section is for links to information elsewhere in the GitLab documentation.
 - [Database procedures for Linux package installations](https://docs.gitlab.com/omnibus/settings/database/) including:
   - SSL: enabling, disabling, and verifying.
   - Enabling Write Ahead Log (WAL) archiving.
-  - Using an external (non-Omnibus) PostgreSQL installation; and backing it up.
+  - Using an external (non-Omnibus) PostgreSQL installation and backing it up.
   - Listening on TCP/IP as well as or instead of sockets.
   - Storing data in another location.
   - Destructively reseeding the GitLab database.
@@ -382,4 +382,4 @@ Deploying PostgreSQL on an Azure Database for PostgreSQL - Flexible Server may r
 extension "btree_gist" is not allow-listed for "azure_pg_admin" users in Azure Database for PostgreSQL
 ```
 
-To resolve this error, [allow-list the extension](https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-extensions#how-to-use-postgresql-extensions) prior to install.
+To resolve this error, [allow-list the extension](https://learn.microsoft.com/en-us/azure/postgresql/extensions/how-to-allow-extensions) prior to install.

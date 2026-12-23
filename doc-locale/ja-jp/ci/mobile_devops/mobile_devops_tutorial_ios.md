@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Mobile DevOps
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: 'チュートリアル: GitLab Mobile DevOpsでiOSアプリをビルドする'
 ---
 
@@ -109,7 +109,7 @@ iOSのコード署名をセットアップするには、fastlaneを使用して
 
 署名付きのビルドは、モバイルDevOps配布インテグレーションを使用してApple App Storeにアップロードできます。
 
-前提要件: 
+前提条件: 
 
 - Appleデベロッパープログラムに登録されたApple IDが必要です。
 - Apple App Store Connectポータルで、プロジェクトの新しいプライベートキーを生成する必要があります。

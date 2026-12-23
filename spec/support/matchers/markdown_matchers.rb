@@ -41,7 +41,7 @@ module MarkdownMatchers
     set_default_markdown_messages
 
     match do |actual|
-      expect(actual).to have_selector('gl-emoji', count: 10)
+      expect(actual).to have_css('gl-emoji', count: 10)
 
       emoji_element = actual.at_css('gl-emoji')
       expect(emoji_element['data-name'].to_s).not_to be_empty
@@ -54,8 +54,8 @@ module MarkdownMatchers
     set_default_markdown_messages
 
     match do |actual|
-      expect(actual).to have_selector('li > a[href="#gitlab-markdown"]')
-      expect(actual).to have_selector('li > a[href="#tableofcontentstagfilter"]')
+      expect(actual).to have_css('li > a[href="#gitlab-markdown"]')
+      expect(actual).to have_css('li > a[href="#tableofcontentstagfilter"]')
     end
   end
 
@@ -76,7 +76,7 @@ module MarkdownMatchers
       expect(actual).to have_autolink('http://localhost:3000')
 
       %w[code a kbd].each do |elem|
-        expect(body).not_to have_selector("#{elem} a")
+        expect(body).to have_no_css("#{elem} a")
       end
     end
   end
@@ -105,7 +105,7 @@ module MarkdownMatchers
     set_default_markdown_messages
 
     match do |actual|
-      expect(actual).to have_selector('a.gfm.gfm-project_member', count: 4)
+      expect(actual).to have_css('a.gfm.gfm-project_member', count: 4)
     end
   end
 
@@ -117,7 +117,7 @@ module MarkdownMatchers
     set_default_markdown_messages
 
     match do |actual|
-      expect(actual).to have_selector('a.gfm.gfm-project_member', count: 3)
+      expect(actual).to have_css('a.gfm.gfm-project_member', count: 3)
     end
   end
 
@@ -126,7 +126,7 @@ module MarkdownMatchers
     set_default_markdown_messages
 
     match do |actual|
-      expect(actual).to have_selector('a.gfm.gfm-issue', count: 9)
+      expect(actual).to have_css('a.gfm.gfm-issue', count: 9)
     end
   end
 
@@ -135,7 +135,7 @@ module MarkdownMatchers
     set_default_markdown_messages
 
     match do |actual|
-      expect(actual).to have_selector('a.gfm.gfm-work_item', count: 2)
+      expect(actual).to have_css('a.gfm.gfm-work_item', count: 2)
     end
   end
 
@@ -144,8 +144,8 @@ module MarkdownMatchers
     set_default_markdown_messages
 
     match do |actual|
-      expect(actual).to have_selector('a.gfm.gfm-merge_request', count: 6)
-      expect(actual).to have_selector('em a.gfm-merge_request')
+      expect(actual).to have_css('a.gfm.gfm-merge_request', count: 6)
+      expect(actual).to have_css('em a.gfm-merge_request')
     end
   end
 
@@ -154,7 +154,7 @@ module MarkdownMatchers
     set_default_markdown_messages
 
     match do |actual|
-      expect(actual).to have_selector('a.gfm.gfm-snippet', count: 9)
+      expect(actual).to have_css('a.gfm.gfm-snippet', count: 9)
     end
   end
 
@@ -163,7 +163,7 @@ module MarkdownMatchers
     set_default_markdown_messages
 
     match do |actual|
-      expect(actual).to have_selector('a.gfm.gfm-commit_range', count: 5)
+      expect(actual).to have_css('a.gfm.gfm-commit_range', count: 5)
     end
   end
 
@@ -172,7 +172,7 @@ module MarkdownMatchers
     set_default_markdown_messages
 
     match do |actual|
-      expect(actual).to have_selector('a.gfm.gfm-commit', count: 5)
+      expect(actual).to have_css('a.gfm.gfm-commit', count: 5)
     end
   end
 
@@ -181,7 +181,7 @@ module MarkdownMatchers
     set_default_markdown_messages
 
     match do |actual|
-      expect(actual).to have_selector('a.gfm.gfm-label', count: 4)
+      expect(actual).to have_css('a.gfm.gfm-label', count: 4)
     end
   end
 
@@ -190,7 +190,7 @@ module MarkdownMatchers
     set_default_markdown_messages
 
     match do |actual|
-      expect(actual).to have_selector('a.gfm.gfm-milestone', count: 8)
+      expect(actual).to have_css('a.gfm.gfm-milestone', count: 8)
     end
   end
 
@@ -199,7 +199,7 @@ module MarkdownMatchers
     set_default_markdown_messages
 
     match do |actual|
-      expect(actual).to have_selector('a.gfm.gfm-alert', count: 5)
+      expect(actual).to have_css('a.gfm.gfm-alert', count: 5)
     end
   end
 
@@ -208,7 +208,7 @@ module MarkdownMatchers
     set_default_markdown_messages
 
     match do |actual|
-      expect(actual).to have_selector('a.gfm.gfm-wiki_page', count: 5)
+      expect(actual).to have_css('a.gfm.gfm-wiki_page', count: 5)
     end
   end
 
@@ -217,11 +217,11 @@ module MarkdownMatchers
     set_default_markdown_messages
 
     match do |actual|
-      expect(actual).to have_selector('ul.task-list', count: 2)
-      expect(actual).to have_selector('li.task-list-item', count: 9)
-      expect(actual).to have_selector('li.task-list-item.inapplicable > s', count: 2)
-      expect(actual).to have_selector('input[checked]', count: 3)
-      expect(actual).to have_selector('input[data-inapplicable]', count: 2)
+      expect(actual).to have_css('ul.task-list', count: 2)
+      expect(actual).to have_css('li.task-list-item', count: 9)
+      expect(actual).to have_css('li.task-list-item.inapplicable > s', count: 2)
+      expect(actual).to have_css('input[checked]', count: 3)
+      expect(actual).to have_css('input[data-inapplicable]', count: 2)
     end
   end
 
@@ -230,8 +230,8 @@ module MarkdownMatchers
     set_default_markdown_messages
 
     match do |actual|
-      expect(actual).to have_selector('[data-math-style="inline"]', count: 4)
-      expect(actual).to have_selector('[data-math-style="display"]', count: 6)
+      expect(actual).to have_css('[data-math-style="inline"]', count: 4)
+      expect(actual).to have_css('[data-math-style="display"]', count: 6)
     end
   end
 
@@ -240,8 +240,8 @@ module MarkdownMatchers
     set_default_markdown_messages
 
     match do |actual|
-      expect(actual).to have_selector('span.idiff.addition', count: 2)
-      expect(actual).to have_selector('span.idiff.deletion', count: 2)
+      expect(actual).to have_css('span.idiff.addition', count: 2)
+      expect(actual).to have_css('span.idiff.deletion', count: 2)
     end
   end
 
@@ -293,7 +293,7 @@ module MarkdownMatchers
     set_default_markdown_messages
 
     match do |actual|
-      expect(actual).to have_selector('code.js-render-mermaid')
+      expect(actual).to have_css('code.js-render-mermaid')
     end
   end
 

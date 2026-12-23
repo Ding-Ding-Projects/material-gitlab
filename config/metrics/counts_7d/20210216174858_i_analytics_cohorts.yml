@@ -4,7 +4,7 @@ key_path: analytics_unique_visits.i_analytics_cohorts
 description: Unique visitors to /-/instance_statistics/cohorts
 product_group: optimize
 product_categories:
-- product_analytics
+- devops_reports
 value_type: number
 status: active
 time_frame: 7d

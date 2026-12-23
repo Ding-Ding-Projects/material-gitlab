@@ -21,7 +21,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Aggregated::BaseQueryBuilder, 
     {
       current_user: user,
       from: 1.year.ago.to_date,
-      to: Date.today,
+      to: Date.current,
       sort: :end_event_timestamp,
       direction: :desc
     }
@@ -263,7 +263,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Aggregated::BaseQueryBuilder, 
 
   context 'when filtering merge request based stages' do
     let_it_be(:merge_request_with_milestone, freeze: false) do
-      create(:merge_request, :unique_branches,
+      create(:merge_request, :skip_diff_creation, :unique_branches,
         source_project: project_1,
         target_project: project_1,
         milestone: milestone,
@@ -272,7 +272,10 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Aggregated::BaseQueryBuilder, 
     end
 
     let_it_be(:merge_request_with_label, freeze: false) do
-      create(:merge_request, :unique_branches, source_project: project_1, target_project: project_1, labels: [label])
+      create(
+        :merge_request, :skip_diff_creation, :unique_branches,
+        source_project: project_1, target_project: project_1, labels: [label]
+      )
     end
 
     let_it_be(:award_emoji) do

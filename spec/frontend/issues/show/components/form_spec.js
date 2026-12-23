@@ -55,40 +55,49 @@ describe('Inline edit form component', () => {
     expect(findDescriptionTemplate().exists()).toBe(false);
   });
 
-  it('renders template selector when templates as array exists', () => {
-    createComponent({
-      issuableTemplates: [
-        { name: 'test', id: 'test', project_path: 'test', namespace_path: 'test' },
-      ],
+  describe('when templates as array exists', () => {
+    beforeEach(() => {
+      createComponent({
+        issuableTemplates: [
+          { name: 'test', id: 'test', project_path: 'test', namespace_path: 'test' },
+        ],
+      });
     });
 
-    expect(findDescriptionTemplate().exists()).toBe(true);
+    it('renders template selector', () => {
+      expect(findDescriptionTemplate().exists()).toBe(true);
+    });
   });
 
-  it('renders template selector when templates as hash exists', () => {
-    createComponent({
-      issuableTemplates: {
-        test: [{ name: 'test', id: 'test', project_path: 'test', namespace_path: 'test' }],
-      },
+  describe('when templates as hash exists', () => {
+    beforeEach(() => {
+      createComponent({
+        issuableTemplates: {
+          test: [{ name: 'test', id: 'test', project_path: 'test', namespace_path: 'test' }],
+        },
+      });
     });
 
-    expect(findDescriptionTemplate().exists()).toBe(true);
+    it('renders template selector', () => {
+      expect(findDescriptionTemplate().exists()).toBe(true);
+    });
   });
 
-  it.each`
+  describe.each`
     issuableType | value
     ${'issue'}   | ${true}
     ${'epic'}    | ${false}
-  `(
-    'when `issue_type` is set to "$issuableType" rendering the type select will be "$value"',
-    ({ issuableType, value }) => {
+  `('when `issue_type` is set to "$issuableType"', ({ issuableType, value }) => {
+    beforeEach(() => {
       createComponent({
         issuableType,
       });
+    });
 
+    it(`renders the type select: ${value}`, () => {
       expect(findIssuableTypeField().exists()).toBe(value);
-    },
-  );
+    });
+  });
 
   it('hides locked warning by default', () => {
     createComponent();
@@ -102,12 +111,16 @@ describe('Inline edit form component', () => {
     expect(findLockedWarning().exists()).toBe(true);
   });
 
-  it('hides locked warning when currently saving', () => {
-    createComponent({
-      formState: { ...defaultProps.formState, updateLoading: true, lockedWarningVisible: true },
+  describe('when currently saving', () => {
+    beforeEach(() => {
+      createComponent({
+        formState: { ...defaultProps.formState, updateLoading: true, lockedWarningVisible: true },
+      });
     });
 
-    expect(findLockedWarning().exists()).toBe(false);
+    it('hides locked warning', () => {
+      expect(findLockedWarning().exists()).toBe(false);
+    });
   });
 
   describe('autosave', () => {
@@ -124,37 +137,44 @@ describe('Inline edit form component', () => {
       expect(findDescriptionField().props().value).toBe('description');
     });
 
-    it('updates local storage drafts when title and description change', () => {
-      const updatedTitle = 'updated title';
-      const updatedDescription = 'updated description';
+    describe('when title and description change', () => {
+      let updatedTitle;
+      let updatedDescription;
 
-      createComponent();
+      beforeEach(() => {
+        updatedTitle = 'updated title';
+        updatedDescription = 'updated description';
 
-      findTitleField().vm.$emit('input', updatedTitle);
-      findDescriptionField().vm.$emit('input', updatedDescription);
+        createComponent();
 
-      expect(updateDraft).toHaveBeenCalledWith(expect.any(Array), updatedTitle);
-      expect(updateDraft).toHaveBeenCalledWith(
-        expect.any(Array),
-        updatedDescription,
-        defaultProps.formState.lock_version,
-      );
+        findTitleField().vm.$emit('input', updatedTitle);
+        findDescriptionField().vm.$emit('input', updatedDescription);
+      });
+
+      it('updates local storage drafts', () => {
+        expect(updateDraft).toHaveBeenCalledWith(expect.any(Array), updatedTitle);
+        expect(updateDraft).toHaveBeenCalledWith(
+          expect.any(Array),
+          updatedDescription,
+          defaultProps.formState.lock_version,
+        );
+      });
     });
 
-    it('calls reset on autosave when eventHub emits appropriate events', () => {
-      createComponent();
+    describe('when eventHub emits appropriate events', () => {
+      beforeEach(() => {
+        createComponent();
 
-      eventHub.$emit('close.form');
+        eventHub.$emit('close-form');
+      });
 
-      expect(clearDraft).toHaveBeenCalledTimes(2);
+      it('calls reset on autosave', () => {
+        expect(clearDraft).toHaveBeenCalledTimes(2);
 
-      eventHub.$emit('delete.issuable');
+        eventHub.$emit('update-issuable');
 
-      expect(clearDraft).toHaveBeenCalledTimes(4);
-
-      eventHub.$emit('update.issuable');
-
-      expect(clearDraft).toHaveBeenCalledTimes(6);
+        expect(clearDraft).toHaveBeenCalledTimes(4);
+      });
     });
 
     describe('outdated description', () => {
@@ -189,7 +209,7 @@ describe('Inline edit form component', () => {
 
           await nextTick();
 
-          findAlert().vm.$emit('secondaryAction');
+          findAlert().vm.$emit('secondary-action');
         });
 
         it('hides the warning alert', () => {

@@ -28,12 +28,28 @@ RSpec.describe ProtectedBranches::DestroyService, feature_category: :compliance_
 
       context 'when a policy restricts rule deletion' do
         it "prevents deletion of the protected branch rule" do
-          disallow(:destroy_protected_branch, protected_branch)
+          disallow(:delete_protected_branch, protected_branch)
 
           expect do
             service.execute(protected_branch)
           end.to raise_error(Gitlab::Access::AccessDeniedError)
         end
+
+        context 'with skip_authorization: true' do
+          it 'destroys the protected branch' do
+            disallow(:delete_protected_branch, protected_branch)
+
+            service.execute(protected_branch, skip_authorization: true)
+
+            expect(protected_branch).to be_destroyed
+          end
+        end
+      end
+
+      it_behaves_like 'a rate limited protected branch write' do
+        let(:perform_write) { -> { service.execute(protected_branch) } }
+        let(:perform_skipped) { -> { service.execute(protected_branch, skip_rate_limit: true) } }
+        let(:write_delta) { -1 }
       end
     end
   end
@@ -52,14 +68,13 @@ RSpec.describe ProtectedBranches::DestroyService, feature_category: :compliance_
     let!(:protected_branch) { create(:protected_branch, group: entity, project: nil) }
 
     before do
-      allow(Ability).to receive(:allowed?).with(user, :destroy_protected_branch, protected_branch).and_return(true)
+      stub_ability(user, protected_branch, delete_protected_branch: true)
     end
 
     it_behaves_like 'execute with entity'
   end
 
   def disallow(ability, protected_branch)
-    allow(Ability).to receive(:allowed?).and_call_original
-    allow(Ability).to receive(:allowed?).with(user, ability, protected_branch).and_return(false)
+    stub_ability(user, protected_branch, ability => false)
   end
 end

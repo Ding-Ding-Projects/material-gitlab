@@ -4,8 +4,8 @@ class GroupWikiRepository < ApplicationRecord
   extend ::Gitlab::Utils::Override
   include ::Geo::ReplicableModel
   include ::Geo::VerifiableModel
-  include EachBatch
   include Shardable
+  include ::Repositories::HasUuid
 
   with_replicator Geo::GroupWikiRepositoryReplicator
 
@@ -21,11 +21,6 @@ class GroupWikiRepository < ApplicationRecord
   delegate :create_wiki, :repository_storage, to: :group
   delegate(*::Geo::VerificationState::VERIFICATION_METHODS, to: :group_wiki_repository_state)
 
-  scope :with_verification_state, ->(state) {
-    joins(:group_wiki_repository_state)
-      .where(group_wiki_repository_states: { verification_state: verification_state_value(state) })
-  }
-
   # @return [ActiveRecord::Relation<GroupWikiRepository>] scope observing selective sync
   #          settings of the given node
   override :selective_sync_scope
@@ -35,8 +30,10 @@ class GroupWikiRepository < ApplicationRecord
 
     return replicables unless node.selective_sync?
 
-    if node.selective_sync_by_namespaces? || node.selective_sync_by_organizations?
+    if node.selective_sync_by_namespaces?
       replicables.group_wiki_repositories_for_selected_namespaces(node)
+    elsif node.selective_sync_by_organizations?
+      replicables.group_wiki_repositories_for_group_owned_namespaces(node)
     elsif node.selective_sync_by_shards?
       replicables.group_wiki_repositories_for_selected_shards(node)
     else
@@ -44,8 +41,18 @@ class GroupWikiRepository < ApplicationRecord
     end
   end
 
-  def self.group_wiki_repositories_for_selected_namespaces(node)
+  def self.group_wiki_repositories_for_group_owned_namespaces(node)
     joins(:group).where(group_id: node.namespaces_for_group_owned_replicables.select(:id))
+  end
+
+  # @note Literal ids, not a subquery, let the planner estimate how many groups match, so it can
+  #   use the traversal_ids GIN index instead of checking the namespace of every batch row.
+  def self.group_wiki_repositories_for_selected_namespaces(node)
+    namespace_ids = node.geo_node_namespace_links.limit(MAX_PLUCK + 1).pluck(:namespace_id)
+    return none if namespace_ids.empty?
+    return group_wiki_repositories_for_group_owned_namespaces(node) if namespace_ids.size > MAX_PLUCK
+
+    joins(:group).where(Namespace.arel_table[:traversal_ids].overlaps(namespace_ids))
   end
 
   def self.group_wiki_repositories_for_selected_shards(node)

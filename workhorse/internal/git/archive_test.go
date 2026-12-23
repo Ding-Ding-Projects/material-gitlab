@@ -11,7 +11,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
-	"gitlab.com/gitlab-org/gitaly/v18/proto/go/gitalypb"
+	"gitlab.com/gitlab-org/gitaly/v19/proto/go/gitalypb"
 
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/api"
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/testhelper"
@@ -121,6 +121,17 @@ func TestArchiveInject(t *testing.T) {
 				return archiveSendData(t, addr)
 			},
 			expectedCode:  http.StatusServiceUnavailable,
+			expectNoStore: true,
+		},
+		{
+			name: "resource exhausted is a non-cacheable 429",
+			sendData: func(t *testing.T) string {
+				addr := startArchiveServer(t, func(_ *gitalypb.GetArchiveRequest, _ gitalypb.RepositoryService_GetArchiveServer) error {
+					return status.Error(codes.ResourceExhausted, "concurrency limit reached")
+				})
+				return archiveSendData(t, addr)
+			},
+			expectedCode:  http.StatusTooManyRequests,
 			expectNoStore: true,
 		},
 		{

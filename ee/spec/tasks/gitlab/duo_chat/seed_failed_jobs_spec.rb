@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'gitlab:duo_chat:seed:failed_ci_jobs', :silence_stdout, type: :task, feature_category: :duo_chat do
+RSpec.describe 'gitlab:duo_chat:seed:failed_ci_jobs', :silence_stdout, feature_category: :chat_engine do
   let(:langchain_endpoint) { 'https://api.smith.langchain.com' }
   let(:dataset_version) { '1' }
   let(:langchain_api_key) { 'test_api_key' }
@@ -17,7 +17,6 @@ RSpec.describe 'gitlab:duo_chat:seed:failed_ci_jobs', :silence_stdout, type: :ta
   let!(:user) { create(:user, organizations: [organization], username: 'root') }
   let(:group_path) { 'ai-evaluation' }
   let(:project_path) { 'rca' }
-  let(:project_clone_url) { "https://gitlab.com/gitlab-org/modelops/ai-model-validation-and-research/ai-evaluation/test-repo.git" }
   let(:run) { run_rake_task('gitlab:duo_chat:seed:failed_ci_jobs') }
 
   before do

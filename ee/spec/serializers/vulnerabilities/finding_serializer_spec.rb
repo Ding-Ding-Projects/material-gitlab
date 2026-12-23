@@ -3,9 +3,9 @@
 require 'spec_helper'
 
 RSpec.describe Vulnerabilities::FindingSerializer, feature_category: :vulnerability_management do
-  let_it_be(:project) { create(:project, :repository) }
-  let_it_be(:user) { create(:user) }
+  let_it_be(:project) { create(:project) }
 
+  let(:user) { build_stubbed(:user) }
   let(:serializer) do
     described_class.new(current_user: user)
   end
@@ -21,7 +21,7 @@ RSpec.describe Vulnerabilities::FindingSerializer, feature_category: :vulnerabil
       end
 
       context 'when a single object is being serialized' do
-        let(:resource) { create(:vulnerabilities_finding, project: project) }
+        let(:resource) { build_stubbed(:vulnerabilities_finding, project: project) }
 
         it 'serializers the vulnerability finding object' do
           expect(subject[:id]).to eq resource.id
@@ -29,7 +29,7 @@ RSpec.describe Vulnerabilities::FindingSerializer, feature_category: :vulnerabil
       end
 
       context 'when multiple objects are being serialized' do
-        let(:resource) { create_list(:vulnerabilities_finding, 2, project: project) }
+        let(:resource) { build_stubbed_list(:vulnerabilities_finding, 2, project: project) }
 
         it 'serializers the array of vulnerability finding object' do
           expect(subject.count).to be 2
@@ -53,7 +53,7 @@ RSpec.describe Vulnerabilities::FindingSerializer, feature_category: :vulnerabil
 
       context 'when resource is not paginatable' do
         context 'when a single vulnerability finding object is being serialized' do
-          let(:resource) { create(:vulnerabilities_finding) }
+          let(:resource) { build_stubbed(:vulnerabilities_finding, project: project) }
           let(:query) { { page: 1, per_page: 1 } }
 
           it 'raises error' do
@@ -69,7 +69,7 @@ RSpec.describe Vulnerabilities::FindingSerializer, feature_category: :vulnerabil
 
         context 'when a single vulnerability finding object is present in relation' do
           before do
-            create(:vulnerabilities_finding)
+            create(:vulnerabilities_finding, project: project)
           end
 
           it 'serializes vulnerability finding relation' do
@@ -78,8 +78,8 @@ RSpec.describe Vulnerabilities::FindingSerializer, feature_category: :vulnerabil
         end
 
         context 'when multiple vulnerability finding objects are being serialized' do
-          before do
-            create_list(:vulnerabilities_finding, 3)
+          before_all do
+            create_list(:vulnerabilities_finding, 3, project: project)
           end
 
           it 'serializes appropriate number of objects' do

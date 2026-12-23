@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::Agents::BuildFlowConfigService, :aggregate_failures, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::Agents::BuildFlowConfigService, :aggregate_failures, feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
 
   let_it_be(:guest) { create(:user) }

@@ -1,12 +1,11 @@
-import { GlDisclosureDropdown, GlDisclosureDropdownItem } from '@gitlab/ui';
+import {
+  GlDisclosureDropdown,
+  GlDisclosureDropdownGroup,
+  GlDisclosureDropdownItem,
+} from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import ActionCell from 'ee/security_inventory/components/action_cell.vue';
 import { isSubGroup } from 'ee/security_inventory/utils';
-import {
-  PROJECT_SECURITY_CONFIGURATION_PATH,
-  PROJECT_VULNERABILITY_REPORT_PATH,
-  GROUP_VULNERABILITY_REPORT_PATH,
-} from 'ee/security_inventory/constants';
 import { mockProjects, mockSubgroups } from '../mock_data';
 
 describe('ActionCell', () => {
@@ -18,7 +17,6 @@ describe('ActionCell', () => {
   const createComponent = (
     props = {},
     provide = {
-      glFeatures: { securityScanProfilesFeature: false },
       canManageAttributes: false,
       canApplyProfiles: false,
     },
@@ -34,11 +32,12 @@ describe('ActionCell', () => {
 
   const findDropdown = () => wrapper.findComponent(GlDisclosureDropdown);
   const findDropdownItems = () => wrapper.findAllComponents(GlDisclosureDropdownItem);
+  const findDropdownGroup = () => wrapper.findComponent(GlDisclosureDropdownGroup);
 
   const vulnerabilityPath = (item) =>
     isSubGroup(item)
-      ? `${item.webUrl}${GROUP_VULNERABILITY_REPORT_PATH}`
-      : `${item.webUrl}${PROJECT_VULNERABILITY_REPORT_PATH}`;
+      ? `/groups/${item.fullPath}/-/security/vulnerabilities`
+      : `/${item.fullPath}/-/security/vulnerability_report`;
 
   describe.each`
     type         | item           | viewText           | showToolCoverage
@@ -53,7 +52,7 @@ describe('ActionCell', () => {
       expect(findDropdown().exists()).toBe(true);
     });
 
-    it('renders correct dropdown items', () => {
+    it('renders dropdown items for each action', () => {
       const items = findDropdownItems().wrappers;
       const expectedLength = showToolCoverage ? 3 : 2;
 
@@ -61,7 +60,7 @@ describe('ActionCell', () => {
 
       expect(items[0].props('item')).toMatchObject({
         text: viewText,
-        href: item.webUrl,
+        href: item.webPath,
       });
 
       expect(items[1].props('item')).toMatchObject({
@@ -72,7 +71,7 @@ describe('ActionCell', () => {
       if (showToolCoverage) {
         expect(items[2].props('item')).toMatchObject({
           text: 'Manage security configuration',
-          href: `${item.webUrl}${PROJECT_SECURITY_CONFIGURATION_PATH}`,
+          href: `/${item.fullPath}/-/security/configuration`,
         });
       }
     });
@@ -83,12 +82,12 @@ describe('ActionCell', () => {
       createComponent({ item: mockProject });
     });
 
-    it('security configuration action has correct href', () => {
+    it('renders a link to the security configuration page', () => {
       const items = findDropdownItems().wrappers;
 
       expect(items[2].props('item')).toMatchObject({
         text: 'Manage security configuration',
-        href: `${mockProject.webUrl}${PROJECT_SECURITY_CONFIGURATION_PATH}`,
+        href: `/${mockProject.fullPath}/-/security/configuration`,
       });
     });
   });
@@ -120,12 +119,11 @@ describe('ActionCell', () => {
     });
   });
 
-  describe('with securityScanProfilesFeature feature flag enabled and canApplyProfiles permission', () => {
+  describe('with canApplyProfiles permission', () => {
     beforeEach(() => {
       createComponent(
         { item: mockGroup },
         {
-          glFeatures: { securityScanProfilesFeature: true },
           canManageAttributes: true,
           canApplyProfiles: true,
         },
@@ -138,41 +136,33 @@ describe('ActionCell', () => {
       });
     });
 
-    it('emits "open-scanners-drawer" event when scanners action is clicked', () => {
-      findDropdownItems().at(0).props('item').action();
+    describe('when scanners action is clicked', () => {
+      it('emits "open-scanners-drawer" event', () => {
+        findDropdownItems().at(0).props('item').action();
 
-      expect(wrapper.emitted('open-scanners-drawer')[0][0]).toEqual(mockGroup.id);
+        expect(wrapper.emitted('open-scanners-drawer')[0][0]).toEqual(mockGroup.id);
+      });
+    });
+  });
+
+  describe('second section border', () => {
+    describe.each`
+      description                             | item           | canApplyProfiles | bordered
+      ${'there are first section actions'}    | ${mockGroup}   | ${true}          | ${true}
+      ${'there are no first section actions'} | ${mockGroup}   | ${false}         | ${false}
+      ${'the item is a project'}              | ${mockProject} | ${true}          | ${false}
+    `('when $description', ({ item, canApplyProfiles, bordered }) => {
+      beforeEach(() => {
+        createComponent({ item }, { canApplyProfiles, canManageAttributes: false });
+      });
+
+      it('sets bordered accordingly', () => {
+        expect(findDropdownGroup().props('bordered')).toBe(bordered);
+      });
     });
   });
 
   describe('available actions', () => {
-    describe.each`
-      type         | item           | securityScanProfilesFeature | expectedItems
-      ${'project'} | ${mockProject} | ${true}                     | ${['View project', 'View vulnerability report', 'Manage security configuration', 'Edit security attributes']}
-      ${'group'}   | ${mockGroup}   | ${true}                     | ${['Manage security scanners for subgroup projects', 'View subgroup', 'View vulnerability report']}
-      ${'group'}   | ${mockGroup}   | ${false}                    | ${['View subgroup', 'View vulnerability report']}
-    `(
-      'feature flags: when securityScanProfilesFeature is $securityScanProfilesFeature',
-      ({ item, securityScanProfilesFeature, expectedItems }) => {
-        beforeEach(() => {
-          createComponent(
-            { item },
-            {
-              glFeatures: { securityScanProfilesFeature },
-              canApplyProfiles: true,
-              canManageAttributes: true,
-            },
-          );
-        });
-
-        it('renders correct actions', () => {
-          const items = findDropdownItems().wrappers.map((w) => w.props('item').text);
-
-          expect(items).toStrictEqual(expectedItems);
-        });
-      },
-    );
-
     describe.each`
       type         | item           | canApplyProfiles | canManageAttributes | expectedItems
       ${'project'} | ${mockProject} | ${true}          | ${true}             | ${['View project', 'View vulnerability report', 'Manage security configuration', 'Edit security attributes']}
@@ -186,7 +176,6 @@ describe('ActionCell', () => {
           createComponent(
             { item },
             {
-              glFeatures: { securityScanProfilesFeature: true },
               canApplyProfiles,
               canManageAttributes,
             },

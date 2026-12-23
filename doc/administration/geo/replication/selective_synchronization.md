@@ -1,7 +1,7 @@
 ---
-stage: Tenant Scale
+stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Selective synchronization
 ---
 
@@ -20,7 +20,7 @@ belonging to only a subset of users. The latter is more suited to progressively
 rolling out Geo to a large GitLab instance.
 
 > [!note]
-> Geo's synchronization logic is outlined in the [documentation](../_index.md). Both the solution and the documentation is subject to change from time to time. You must independently determine your legal obligations in regard to privacy and cybersecurity laws, and applicable trade control law on an ongoing basis.
+> Geo's synchronization logic is outlined in the [documentation](../_index.md). Both the solution and the documentation are subject to change from time to time. You must independently determine your legal obligations in regard to privacy and cybersecurity laws, and applicable trade control law on an ongoing basis.
 
 Selective synchronization:
 
@@ -35,6 +35,12 @@ Selective synchronization:
    - The primary site generates events as long as any secondary sites are present.
      Selective synchronization restrictions are implemented on the secondary sites,
      not the primary site.
+1. Does not apply to OpenBao data.
+   - OpenBao stores its data in PostgreSQL, and this data cannot be filtered by group or project.
+     As a result, secrets, policies, and authentication configuration replicate in full to secondary sites,
+     regardless of selective synchronization settings.
+     For more information, see
+     [OpenBao behavior in Geo](../../secrets_manager/_index.md#openbao-behavior-in-geo).
 
 ## Enable selective synchronization
 
@@ -47,11 +53,13 @@ By default, selective synchronization is disabled. To enable it:
 1. Depending on your selection, configure **Groups to synchronize** or **Shards to synchronize**.
 1. Select **Save changes**.
 
+After you save, the secondary site can take up to 2 minutes, plus any database replication lag, to start using the new settings.
+
 ## Promoting a secondary site with selective synchronization enabled
 
 > [!warning]
 > Promoting a secondary site with selective synchronization enabled to become the primary site
-> results in **permanent data loss** for all data that was not replicated to that secondary site.
+> results in permanent data loss for all data that was not replicated to that secondary site.
 
 When selective synchronization is configured on a secondary site, only a subset of data is replicated:
 

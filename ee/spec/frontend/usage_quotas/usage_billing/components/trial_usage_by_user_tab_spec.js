@@ -146,12 +146,17 @@ describe('TrialUsageByUserTab', () => {
           await waitForPromises();
         });
 
-        it('renders the progress bar with 0 value when totalCredits is 0', () => {
-          const progressBars = findProgressBars();
+        describe('when totalCredits is 0', () => {
+          let progressBars;
+          beforeEach(() => {
+            progressBars = findProgressBars();
+          });
 
-          expect(progressBars).toHaveLength(2);
-          expect(progressBars.at(0).props('value')).toBe(0);
-          expect(progressBars.at(1).props('value')).toBe(0);
+          it('renders the progress bar with 0 value', () => {
+            expect(progressBars).toHaveLength(2);
+            expect(progressBars.at(0).props('value')).toBe(0);
+            expect(progressBars.at(1).props('value')).toBe(0);
+          });
         });
       });
     });
@@ -230,6 +235,21 @@ describe('TrialUsageByUserTab', () => {
         expect.objectContaining({
           namespacePath: 'some_namespace',
         }),
+      );
+    });
+  });
+
+  describe('organization dashboard', () => {
+    const organizationId = 'gid://gitlab/Organizations::Organization/1';
+
+    beforeEach(async () => {
+      createComponent({ provide: { organizationId } });
+      await waitForPromises();
+    });
+
+    it('passes the organization ID to the API', () => {
+      expect(getTrialUsersUsageQueryHandler).toHaveBeenCalledWith(
+        expect.objectContaining({ namespacePath: null, organizationId }),
       );
     });
   });

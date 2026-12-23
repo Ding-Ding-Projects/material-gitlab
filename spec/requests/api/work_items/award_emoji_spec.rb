@@ -14,6 +14,8 @@ RSpec.describe API::WorkItems::AwardEmoji, feature_category: :team_planning do
     stub_feature_flags(work_item_rest_api: user)
   end
 
+  it_behaves_like 'work item list routes declaring cursor pagination', 'award_emoji'
+
   shared_examples 'award_emoji endpoint' do
     it 'returns emoji reactions on the work item' do
       get api(api_request_path, user)
@@ -24,26 +26,20 @@ RSpec.describe API::WorkItems::AwardEmoji, feature_category: :team_planning do
     end
 
     it 'returns 404 when the work item does not exist' do
-      get api(api_request_path.sub("/#{work_item.iid}/", "/#{non_existing_record_iid}/"), user)
+      get api(work_item_path_with_iid(api_request_path, from: work_item.iid), user)
 
       expect(response).to have_gitlab_http_status(:not_found)
     end
 
-    it 'returns forbidden when the feature flag is disabled' do
+    it 'returns not_found when the feature flag is disabled' do
       stub_feature_flags(work_item_rest_api: false)
 
       get api(api_request_path, user)
 
-      expect(response).to have_gitlab_http_status(:forbidden)
+      expect(response).to have_gitlab_http_status(:not_found)
     end
 
-    it 'paginates the response' do
-      get api(api_request_path, user), params: { per_page: 1 }
-
-      expect(response).to have_gitlab_http_status(:ok)
-      expect(json_response.size).to eq(1)
-      expect(response.headers['X-Total']).to eq('2')
-    end
+    it_behaves_like 'a work item endpoint paginated by cursor'
   end
 
   describe 'GET /projects/:id/-/work_items/:work_item_iid/award_emoji' do
@@ -55,6 +51,16 @@ RSpec.describe API::WorkItems::AwardEmoji, feature_category: :team_planning do
       let(:boundary_object) { project }
       let(:request) do
         get api(api_request_path, personal_access_token: pat)
+      end
+    end
+
+    it_behaves_like 'allows access with the ai_workflows scope' do
+      let(:api_request) { get api(api_request_path, oauth_access_token: oauth_token) }
+
+      it 'returns the award emoji' do
+        api_request
+
+        expect(json_response.pluck('id')).to contain_exactly(thumbs_up.id, rocket.id)
       end
     end
 

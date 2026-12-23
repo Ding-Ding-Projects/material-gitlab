@@ -10,11 +10,11 @@ module ImportHelper
   def sanitize_project_name(name)
     # For personal projects in Bitbucket in the form ~username, we can
     # just drop that leading tilde.
-    name.gsub(/\A~+/, '').gsub(/[^\w\-]/, '-')
+    name.gsub(/\A~+/, '').gsub(/[^\w-]/, '-')
   end
 
   def import_project_target(owner, name)
-    namespace = current_user.can_create_group? ? owner : current_user.namespace_path
+    namespace = can?(current_user, :create_group) ? owner : current_user.namespace_path
     "#{namespace}/#{name}"
   end
 
@@ -61,7 +61,7 @@ module ImportHelper
   end
 
   def import_github_authorize_message
-    s_('GithubImport|To import GitHub repositories, you must first authorize GitLab to access your GitHub repositories.')
+    s_('GithubImport|Authorize GitLab to read your GitHub repositories so you can select which to import.')
   end
 
   def import_configure_github_admin_message

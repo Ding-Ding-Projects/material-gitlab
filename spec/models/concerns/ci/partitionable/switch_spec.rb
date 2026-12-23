@@ -57,7 +57,7 @@ RSpec.describe Ci::Partitionable::Switch, :aggregate_failures, feature_category:
 
     model.include(Ci::Partitionable)
 
-    model.partitionable scope: ->(r) { 1 },
+    model.partitionable scope: ->(_r) { 1 },
       through: { table: :_test_p_ci_jobs_metadata, flag: table_rollout_flag }
 
     model.belongs_to :job, anonymous_class: jobs_model

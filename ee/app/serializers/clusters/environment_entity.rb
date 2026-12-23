@@ -25,7 +25,7 @@ module Clusters
     end
 
     def can_read_cluster_deployments?
-      can?(current_user, :read_cluster_environments, request.cluster)
+      Ability.allowed?(current_user, :read_cluster_environments, request.cluster)
     end
   end
 end

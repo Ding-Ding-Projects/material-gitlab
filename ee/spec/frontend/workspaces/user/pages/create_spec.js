@@ -160,7 +160,7 @@ describe('workspaces/user/pages/create.vue', () => {
   const findDevfileRefFieldParts = () => {
     const field = findDevfileRefField();
     return {
-      label: field.attributes('label'),
+      label: field.props('label'),
       labelDescription: field.props('labelDescription'),
     };
   };
@@ -540,25 +540,33 @@ describe('workspaces/user/pages/create.vue', () => {
       });
 
       describe('when the workspaceCreate mutation succeeds', () => {
-        it('when workspaces are not previously cached, does not update cache', async () => {
-          await submitCreateWorkspaceForm();
-          await waitForPromises();
+        describe('when workspaces are not previously cached', () => {
+          beforeEach(async () => {
+            await submitCreateWorkspaceForm();
+            await waitForPromises();
+          });
 
-          expect(readCachedWorkspaces()).toBeUndefined();
+          it('does not update cache', () => {
+            expect(readCachedWorkspaces()).toBeUndefined();
+          });
         });
 
-        it('when workspaces are previously cached, updates cache', async () => {
+        describe('when workspaces are previously cached', () => {
           const originalWorkspace = WORKSPACE_QUERY_RESULT.data.workspace;
 
-          writeCachedWorkspaces([originalWorkspace]);
+          beforeEach(async () => {
+            writeCachedWorkspaces([originalWorkspace]);
 
-          await submitCreateWorkspaceForm();
-          await waitForPromises();
+            await submitCreateWorkspaceForm();
+            await waitForPromises();
+          });
 
-          expect(readCachedWorkspaces()).toEqual([
-            WORKSPACE_CREATE_MUTATION_RESULT.data.workspaceCreate.workspace,
-            originalWorkspace,
-          ]);
+          it('updates cache', () => {
+            expect(readCachedWorkspaces()).toEqual([
+              WORKSPACE_CREATE_MUTATION_RESULT.data.workspaceCreate.workspace,
+              originalWorkspace,
+            ]);
+          });
         });
 
         it('redirects the user to the workspaces list', async () => {

@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 파이프라인 구성 사용자 지정
 description: "파이프라인 설정을 구성하여 가시성, 시간 초과, Git 전략, 자동 취소 동작 및 자동 정리를 사용자 지정합니다."
 ---

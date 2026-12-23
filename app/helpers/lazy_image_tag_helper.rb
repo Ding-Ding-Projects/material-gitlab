@@ -4,7 +4,7 @@ module LazyImageTagHelper
   include PreferencesHelper
 
   def placeholder_image
-    "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="
+    Banzai::Filter::ImageLazyLoadFilter::PLACEHOLDER_IMAGE
   end
 
   # Override the default ActionView `image_tag` helper to support lazy-loading
@@ -27,10 +27,9 @@ module LazyImageTagHelper
       source = placeholder_image
     end
 
-    super(source, options)
+    super
   end
 
-  # Required for Banzai::Filter::ImageLazyLoadFilter
   module_function :placeholder_image
 
   private

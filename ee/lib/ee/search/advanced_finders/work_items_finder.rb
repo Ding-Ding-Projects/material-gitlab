@@ -47,16 +47,16 @@ module EE
         extend ActiveSupport::Concern
         extend ::Gitlab::Utils::Override
 
-        # These control keys (excluding sort) are used to control whether to search across the entire
-        # group hierarchy or exclude specific projects in the PostgreSQL flow.
-        # This is done for performance optimizations.
-        # Elasticsearch searches through the group hierarchy by default and does so efficiently,
-        # so these flags are currently ignored when searching via ES.
-        # If needed in the future, we'll need to implement support for these control flags.
-        #
-        CONTROL_KEYS = [
-          :sort, :include_ancestors, :include_descendants, :exclude_projects, :exclude_group_work_items
-        ].freeze
+        CONTROL_KEYS = [:sort].freeze
+
+        # A hierarchy flag selects documents, so it is only safe to ignore at the value
+        # Elasticsearch already applies: it always searches the whole group subtree.
+        HIERARCHY_KEYS_MATCHING_ES = {
+          include_ancestors: false,
+          include_descendants: true,
+          exclude_projects: false,
+          exclude_group_work_items: false
+        }.freeze
         ALLOWED_ES_FILTERS = [
           :label_name, :group_id, :project_id, :state, :confidential, :author_username,
           :milestone_title, :milestone_wildcard_id, :assignee_usernames, :assignee_wildcard_id, :not, :or,
@@ -69,9 +69,6 @@ module EE
           :work_item_type_ids].freeze
         OR_FILTERS = [:assignee_usernames, :label_names].freeze
 
-        # TODO: Add title_asc and title_desc when the work items mapping
-        # is updated to include title as a keyword field. Currently, title is of type text
-        # and Elasticsearch does not support sorting on text fields.
         SORT_KEYS = [
           :created_asc, :created_desc,
           :updated_asc, :updated_desc,
@@ -80,7 +77,8 @@ module EE
           :closed_at_asc, :closed_at_desc,
           :due_date_asc, :due_date_desc,
           :milestone_due_asc, :milestone_due_desc,
-          :popularity_asc, :popularity_desc
+          :popularity_asc, :popularity_desc,
+          :title_asc, :title_desc
         ].freeze
 
         FILTER_NONE = 'none'
@@ -92,16 +90,14 @@ module EE
         WORK_ITEMS_LIST_SOURCE = %w[getWorkItemsFullEE getWorkItemsSlimEE].freeze
 
         INDEX_NAME = ::Search::Elastic::References::WorkItem.index
-        # Search query used for Elasticsearch work item queries.
-        # - When set to '*', performs a match-all query returning all work items that match the filters
-        # - When set to a specific keyword, searches across title description, iid fields
-        QUERY = '*'
+        # Match-all query: returns every work item the filters allow.
+        DEFAULT_QUERY = '*'
 
         attr_reader :current_user, :context, :params
         attr_accessor :resource_parent
 
         def execute
-          work_item_query = ::Search::Elastic::WorkItemQueryBuilder.build(query: QUERY, options: search_params)
+          work_item_query = ::Search::Elastic::WorkItemQueryBuilder.build(query: search_query, options: search_params)
 
           ::Search::Elastic::Relation.new(::WorkItem, work_item_query, es_search_options)
         end
@@ -122,7 +118,6 @@ module EE
         override :use_elasticsearch_finder?
         def use_elasticsearch_finder?
           allowed_request_source? &&
-            url_param_enabled? &&
             use_elasticsearch? &&
             elasticsearch_enabled_for_namespace? &&
             elasticsearch_fields_supported?
@@ -147,6 +142,12 @@ module EE
         end
 
         private
+
+        # A keyword searches across the title, description and iid fields;
+        # absent or blank, it falls back to matching everything.
+        def search_query
+          params[:search].presence || DEFAULT_QUERY
+        end
 
         def search_params
           base_params.merge(scope_param)
@@ -401,35 +402,12 @@ module EE
           request_params.fetch('operationName', nil)
         end
 
-        def url_param_enabled?
-          # Expected params are `useES=true` or `useES=false`
-          # Defaults to `true` if no param is given
-          # Otherwise fetches the value from the param when provided
-          default = true
-          use_es_value = request_referer_params.fetch('useES', [default]).first
-          value = use_es_value.to_s.strip.downcase
-
-          { 'true' => true, 'false' => false }.fetch(value, default)
-        end
-
         def request_from_context
           context[:request]
         end
 
         def request_params
           request_from_context&.params
-        end
-
-        def request_referer
-          request_from_context&.referer
-        end
-
-        def request_referer_params
-          return {} unless request_referer.present?
-
-          uri = URI.parse(request_referer)
-
-          CGI.parse(uri.query.to_s)
         end
 
         def elasticsearch_fields_supported?
@@ -440,9 +418,49 @@ module EE
         end
 
         def allowed_main_filters?
-          filter_keys = params.keys - CONTROL_KEYS
+          filter_keys = params.keys - CONTROL_KEYS - ignorable_hierarchy_keys
 
-          (filter_keys - ALLOWED_ES_FILTERS).empty?
+          (filter_keys - allowed_es_filters).empty?
+        end
+
+        # Reaching this finder at all is gated by `glql_es_integration`, which
+        # is on by default. Allowing `search` moves a query that would have
+        # stayed on Postgres onto Elasticsearch, where matching and ranking
+        # differ, so that step gets a flag of its own to roll out behind.
+        def allowed_es_filters
+          return ALLOWED_ES_FILTERS unless search_term_routing_enabled?
+
+          ALLOWED_ES_FILTERS + [:search]
+        end
+
+        def search_term_routing_enabled?
+          ::Feature.enabled?(:work_items_search_term_es_integration, current_user)
+        end
+
+        # At project scope the finder receives these flags unstripped; only PostgreSQL strips them.
+        def ignorable_hierarchy_keys
+          return HIERARCHY_KEYS_MATCHING_ES.keys if project_scope?
+
+          HIERARCHY_KEYS_MATCHING_ES.filter_map do |key, es_value|
+            key if params[key] == es_value || (key == :exclude_projects && only_group_types_requested?)
+          end
+        end
+
+        # Elasticsearch already returns no project items for a group-only type (e.g. Epic).
+        def only_group_types_requested?
+          types = requested_types
+          return false if types.blank?
+
+          types.all?(&:only_for_group?)
+        end
+
+        # work_item_type_ids arrives as strings from GraphQL (GlobalID#model_id), while
+        # the ids this compares against are integers, so it is excluded rather than
+        # risking a silent type mismatch that picks the wrong ES authorization branch.
+        def requested_types
+          return unless params[:issue_types].present?
+
+          types_provider.by_base_types(Array(params[:issue_types]))
         end
 
         def allowed_not_filters?
@@ -461,9 +479,15 @@ module EE
 
         def allowed_sort?
           return true unless params[:sort].present?
+          return false unless SORT_KEYS.include?(params[:sort].to_sym)
 
-          SORT_KEYS.include?(params[:sort].to_sym)
+          # A sort key whose backing migration has not finished is not answerable by the index yet:
+          # the field is either unmapped (400) or mapped but unpopulated for documents indexed
+          # before the mapping change (200, ordered only by the tie-breaker). Returning false here
+          # sends the request down the PostgreSQL path, which sorts correctly either way.
+          ::Search::Elastic::Sorts::WorkItem.sort_available?(nil, sort)
         end
+        strong_memoize_attr :allowed_sort?
 
         def none_assignees?
           params[:assignee_wildcard_id].to_s.downcase == FILTER_NONE

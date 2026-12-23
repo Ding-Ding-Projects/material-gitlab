@@ -65,6 +65,28 @@ RSpec.describe 'Updating a Namespace Model Selection Feature setting', :saas_git
 
         it_behaves_like 'a mutation that returns a top-level access error'
       end
+
+      context 'when the user can read but not update model selection' do
+        before do
+          stub_ability(group_owner, group, update_model_selection: false)
+        end
+
+        it_behaves_like 'a mutation that returns a top-level access error'
+
+        it 'does not change any feature setting' do
+          expect { request }.not_to change { ::Ai::ModelSelection::NamespaceFeatureSetting.count }
+        end
+      end
+
+      context 'when the user can update but not read model selection' do
+        before do
+          stub_ability(group_owner, group, read_model_selection: false)
+        end
+
+        it 'updates the feature settings' do
+          expect { request }.to change { ::Ai::ModelSelection::NamespaceFeatureSetting.count }.by(2)
+        end
+      end
     end
 
     context 'with problem with the associated group' do
@@ -105,6 +127,152 @@ RSpec.describe 'Updating a Namespace Model Selection Feature setting', :saas_git
       end
     end
 
+    context 'when the features array contains duplicates' do
+      let(:feature_list) { %w[CODE_COMPLETIONS CODE_COMPLETIONS DUO_CHAT] }
+
+      let!(:existing_setting) do
+        create(:ai_namespace_feature_setting, feature: :code_completions, namespace: group)
+      end
+
+      it 'rejects the request without updating or creating any feature settings' do
+        expect(Gitlab::Audit::Auditor).not_to receive(:audit)
+
+        expect { request }
+          .to not_change { existing_setting.reload.offered_model_ref }
+          .and not_change { ::Ai::ModelSelection::NamespaceFeatureSetting.count }
+
+        result = graphql_mutation_response(mutation_name)
+
+        expect(result['aiFeatureSettings']).to eq([])
+        expect(result['errors']).to eq(['Features must not contain duplicates'])
+      end
+    end
+
+    context 'when the model catalog cannot be fetched' do
+      let!(:existing_setting) do
+        create(:ai_namespace_feature_setting, feature: :code_completions, namespace: group)
+      end
+
+      before do
+        stub_request(:get, fetch_service_endpoint_url).to_return(status: 500, body: '{}')
+      end
+
+      it 'returns an error without updating or creating any feature settings' do
+        expect(Gitlab::Audit::Auditor).not_to receive(:audit)
+
+        expect { request }
+          .to not_change { existing_setting.reload.offered_model_ref }
+          .and not_change { ::Ai::ModelSelection::NamespaceFeatureSetting.count }
+
+        result = graphql_mutation_response(mutation_name)
+
+        expect(result['aiFeatureSettings']).to eq([])
+        expect(result['errors']).to eq(['Received error 500 from AI gateway when fetching model definitions'])
+      end
+    end
+
+    context 'when the selected model is unchanged' do
+      let(:feature_list) { %w[CODE_COMPLETIONS] }
+
+      let!(:existing_setting) do
+        create(:ai_namespace_feature_setting, feature: :code_completions, namespace: group,
+          offered_model_ref: offered_model_ref)
+      end
+
+      it 'does not update the feature setting or record an audit event' do
+        expect(Gitlab::Audit::Auditor).not_to receive(:audit)
+
+        expect { request }.not_to change { existing_setting.reload.updated_at }
+      end
+
+      it 'returns the unchanged feature setting with its selected model', :aggregate_failures do
+        request
+
+        result = graphql_mutation_response(mutation_name)
+
+        expect(result['errors']).to eq([])
+        expect(result['aiFeatureSettings']).to contain_exactly(
+          a_hash_including(
+            'feature' => existing_setting.feature,
+            'selectedModel' => a_hash_including('ref' => offered_model_ref)
+          )
+        )
+      end
+    end
+
+    context 'when the selected model requires purchased credits' do
+      let(:gated_model_definitions) do
+        model_definitions.merge(
+          'models' => model_definitions['models'].map do |model|
+            model['identifier'] == offered_model_ref ? model.merge('requires_paid_credits' => true) : model
+          end
+        )
+      end
+
+      let(:model_definitions_response) { gated_model_definitions.to_json }
+
+      before do
+        allow_next_instance_of(::Ai::ModelSelection::CreditGate) do |gate|
+          allow(gate).to receive(:applies?).and_return(true)
+        end
+      end
+
+      it 'returns the error code alongside the unchanged error message', :aggregate_failures do
+        request
+
+        result = graphql_mutation_response(mutation_name)
+
+        expect(result['errorCodes']).to eq(['MODEL_REQUIRES_CREDITS'])
+        expect(result['errors']).to all(
+          include("Selected model '#{offered_model_ref}' requires purchased GitLab Credits")
+        )
+      end
+
+      context 'when only one of the batched features fails on credits and another is incompatible' do
+        let(:offered_model_ref) { 'claude_sonnet_4_20250514' }
+        let(:feature_list) { %w[DUO_AGENT_PLATFORM DUO_CHAT] }
+
+        it 'returns the error code once', :aggregate_failures do
+          request
+
+          result = graphql_mutation_response(mutation_name)
+
+          expect(result['errors'].length).to eq(2)
+          expect(result['errorCodes']).to eq(['MODEL_REQUIRES_CREDITS'])
+        end
+      end
+    end
+
+    context 'when the failure is not credit related' do
+      let(:offered_model_ref) { 'not_a_model' }
+
+      it 'returns an empty list of error codes', :aggregate_failures do
+        request
+
+        result = graphql_mutation_response(mutation_name)
+
+        expect(result['errors']).not_to be_empty
+        expect(result['errorCodes']).to eq([])
+      end
+    end
+
+    context 'when the service returns a reason that is not an error code' do
+      before do
+        allow_next_instance_of(::Ai::ModelSelection::Namespace::UpdateService) do |service|
+          allow(service).to receive(:execute).and_return(ServiceResponse.error(message: 'boom', reason: :unknown))
+        end
+      end
+
+      it 'returns the error without an error code', :aggregate_failures do
+        request
+
+        result = graphql_mutation_response(mutation_name)
+
+        expect(result['errors']).to eq(%w[boom boom])
+        expect(result['errorCodes']).to eq([])
+      end
+    end
+
     context 'when there are no errors' do
       let!(:feature_setting) { create(:ai_namespace_feature_setting, feature: :code_completions, namespace: group) }
 
@@ -134,6 +302,57 @@ RSpec.describe 'Updating a Namespace Model Selection Feature setting', :saas_git
 
         expect(feature_settings_payload.first['feature']).to eq(feature_setting.reload.feature)
         expect(feature_settings_payload.first['selectedModel']['ref']).to eq(feature_setting.reload.offered_model_ref)
+      end
+    end
+
+    describe 'rate limiting' do
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :ai_model_selection_namespace_update, graphql: true do
+        let_it_be(:other_owner) { create(:user, owner_of: group) }
+
+        def request
+          post_graphql_mutation(mutation, current_user: current_user)
+        end
+
+        def request_with_second_scope
+          post_graphql_mutation(mutation, current_user: other_owner)
+        end
+      end
+    end
+
+    context 'with granular token permissions' do
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :update_model_selection do
+        let(:user) { current_user }
+        let(:boundary_object) { group }
+        let(:authz_mutation) { graphql_mutation(mutation_name, mutation_params, 'errors') }
+        let(:request) { post_graphql_mutation(authz_mutation, token: { personal_access_token: pat }) }
+      end
+
+      context 'with the settings in the response' do
+        let(:settings_mutation) do
+          graphql_mutation(mutation_name, mutation_params, 'errors aiFeatureSettings { feature }')
+        end
+
+        let(:settings_response) { graphql_mutation_response(mutation_name) }
+
+        it 'returns the feature settings to a token that can also read them', :aggregate_failures do
+          pat = create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(group),
+            permissions: %i[update_duo_setting read_duo_setting])
+
+          post_graphql_mutation(settings_mutation, token: { personal_access_token: pat })
+
+          expect_graphql_errors_to_be_empty
+          expect(settings_response['aiFeatureSettings'].pluck('feature')).to match_array(%w[code_completions duo_chat])
+        end
+
+        it 'does not return the feature settings to a token that can only update them', :aggregate_failures do
+          pat = create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(group),
+            permissions: :update_duo_setting)
+
+          post_graphql_mutation(settings_mutation, token: { personal_access_token: pat })
+
+          expect(graphql_errors).to be_present
+          expect(settings_response).to be_nil
+        end
       end
     end
   end

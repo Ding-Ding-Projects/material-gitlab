@@ -1,7 +1,7 @@
 ---
 key_path: historical_max_users
 description: The peak active user count. Active is defined in UsersStatistics model.
-product_group: provision
+product_group: entitlements
 product_categories:
 - plan_provisioning
 value_type: number

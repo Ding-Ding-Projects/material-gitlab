@@ -46,7 +46,7 @@ module EE
 
     def show_google_cloud_artifact_registry_settings?(project)
       ::Gitlab::Saas.feature_available?(:google_cloud_support) &&
-        Ability.allowed?(current_user, :admin_google_cloud_artifact_registry, project)
+        Ability.allowed?(current_user, :update_integration, project)
     end
   end
 end

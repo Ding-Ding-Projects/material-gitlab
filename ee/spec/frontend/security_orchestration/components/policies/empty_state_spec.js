@@ -1,4 +1,4 @@
-import { GlSprintf } from '@gitlab/ui';
+import { GlLink, GlSprintf } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { NAMESPACE_TYPES } from 'ee/security_orchestration/constants';
 import EmptyState from 'ee/security_orchestration/components/policies/empty_state.vue';
@@ -10,18 +10,19 @@ describe('EmptyState component', () => {
   const findEmptyListState = () => wrapper.findByTestId('empty-list-state');
 
   const createComponent = ({
-    disableScanPolicyUpdate = false,
     hasExistingPolicies = false,
     hasPolicyProject = false,
     namespaceType = NAMESPACE_TYPES.PROJECT,
+    ...props
   } = {}) => {
     wrapper = shallowMountExtended(EmptyState, {
       propsData: {
+        disableScanPolicyUpdate: false,
         hasExistingPolicies,
         hasPolicyProject,
+        ...props,
       },
       provide: {
-        disableScanPolicyUpdate,
         emptyFilterSvgPath: 'path/to/filter/svg',
         emptyListSvgPath: 'path/to/list/svg',
         namespaceType,
@@ -42,18 +43,28 @@ describe('EmptyState component', () => {
     expect(findComponent().exists()).toBe(state);
   });
 
-  it('displays the correct empty list state when there is not a policy project', () => {
-    createComponent();
-    expect(findEmptyListState().text()).toContain(
-      'This project is not linked to a security policy project. Create a policy, which also creates and links a security policy project. Alternatively, link this project to an existing security policy project.',
-    );
+  describe('when there is not a policy project', () => {
+    beforeEach(() => {
+      createComponent();
+    });
+
+    it('displays the correct empty list state', () => {
+      expect(findEmptyListState().text()).toContain(
+        'This project is not linked to a security policy project. Create a policy, which also creates and links a security policy project. Alternatively, link this project to an existing security policy project.',
+      );
+    });
   });
 
-  it('displays the correct empty list state when there is a policy project', () => {
-    createComponent({ hasPolicyProject: true });
-    expect(findEmptyListState().text()).toContain(
-      'This project does not contain any security policies.',
-    );
+  describe('when there is a policy project', () => {
+    beforeEach(() => {
+      createComponent({ hasPolicyProject: true });
+    });
+
+    it('displays the correct empty list state', () => {
+      expect(findEmptyListState().text()).toContain(
+        'This project does not contain any security policies.',
+      );
+    });
   });
 
   it.each`
@@ -73,5 +84,22 @@ describe('EmptyState component', () => {
   it('does not display the "New policy" button for non-owners', () => {
     createComponent({ disableScanPolicyUpdate: true });
     expect(findEmptyListState().attributes('primarybuttontext')).toBe('');
+  });
+
+  it('does not display the "New policy" button without the disableScanPolicyUpdate prop', () => {
+    createComponent({ disableScanPolicyUpdate: undefined });
+    expect(findEmptyListState().attributes('primarybuttontext')).toBe('');
+  });
+
+  describe('help link', () => {
+    beforeEach(() => {
+      createComponent();
+    });
+
+    it('links to the security policies documentation', () => {
+      expect(wrapper.findComponent(GlLink).attributes('href')).toBe(
+        '/help/user/application_security/policies/_index.md',
+      );
+    });
   });
 });

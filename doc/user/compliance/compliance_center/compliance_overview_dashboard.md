@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Compliance
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Compliance overview dashboard
 ---
 
@@ -18,11 +18,6 @@ title: Compliance overview dashboard
 - [Generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/555804) in GitLab 18.3. Feature flag `compliance_group_dashboard` removed.
 
 {{< /history >}}
-
-> [!flag]
-> The availability of this feature is controlled by a feature flag.
-> For more information, see the history.
-> This feature is available for testing, but not ready for production use.
 
 The compliance overview dashboard provides visual insights into your group's compliance posture through interactive
 charts and metrics. It helps you quickly identify areas that need attention and track your overall compliance status.
@@ -65,23 +60,37 @@ Below the summary metrics, you can see individual framework coverage including:
 
 ## Failed requirements chart
 
+{{< history >}}
+
+- **Not applicable** status [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/265002) in GitLab 19.6.
+
+{{< /history >}}
+
 The failed requirements chart visualizes the compliance status of requirements across your frameworks.
 
-The failed requirements chart displays three categories:
+The failed requirements chart displays the following categories:
 
 - **Passed**: Requirements that are fully compliant (shown in blue).
 - **Pending**: Requirements under review (shown in orange).
 - **Failed**: Requirements not meeting compliance standards (shown in magenta).
+- **Not applicable**: Requirements whose controls are all marked **Not applicable** (shown in neutral gray).
 
 ## Failed controls chart
 
+{{< history >}}
+
+- **Not applicable** status [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/265002) in GitLab 19.6.
+
+{{< /history >}}
+
 The failed controls chart provides a visual representation of control compliance status across your organization.
 
-The failed controls chart displays three categories:
+The failed controls chart displays the following categories:
 
 - **Passed**: Controls that meet compliance requirements (shown in blue).
 - **Pending**: Controls awaiting evaluation (shown in orange).
-- **Failed**: Controls that don't meet compliance requirements (shown in magenta).
+- **Failed**: Controls that do not meet compliance requirements (shown in magenta).
+- **Not applicable**: Controls that do not apply to the project (shown in neutral gray).
 
 ## Frameworks table
 

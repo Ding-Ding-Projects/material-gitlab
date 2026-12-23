@@ -1,14 +1,12 @@
 <script>
-import { GlBadge, GlIcon } from '@gitlab/ui';
+import { GlIcon } from '@gitlab/ui';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
-import { environmentHealth, healthVariant, healthLabel } from '../utils';
 import { EMPTY_PLACEHOLDER } from '../constants';
 
 export default {
   name: 'EnvironmentCard',
   components: {
-    GlBadge,
     GlIcon,
     TimeAgoTooltip,
   },
@@ -22,28 +20,31 @@ export default {
       required: false,
       default: () => [],
     },
+    isGridView: {
+      type: Boolean,
+      required: false,
+      default: true,
+    },
   },
   computed: {
-    latestDeployedRolloutEnvironment() {
-      const nodes = this.environment.rolloutEnvironments?.nodes || [];
-
-      return nodes
-        .filter((node) => node.finishedAt)
-        .reduce(
-          (latest, node) =>
-            !latest || new Date(node.finishedAt) > new Date(latest.finishedAt) ? node : latest,
-          null,
-        );
+    environmentRoute() {
+      return {
+        name: 'environments_show_route',
+        params: { id: String(getIdFromGraphQLId(this.environment.id)) },
+      };
+    },
+    latestFinishedRolloutEnvironment() {
+      return this.environment.latestFinishedRolloutEnvironment ?? null;
     },
     release() {
-      return this.latestDeployedRolloutEnvironment?.rollout?.versionSet?.name ?? EMPTY_PLACEHOLDER;
+      return this.latestFinishedRolloutEnvironment?.rollout?.versionSet?.name ?? EMPTY_PLACEHOLDER;
     },
     lastDeployedAt() {
-      return this.latestDeployedRolloutEnvironment?.finishedAt ?? null;
+      return this.latestFinishedRolloutEnvironment?.finishedAt ?? null;
     },
     deployedBy() {
       return (
-        this.latestDeployedRolloutEnvironment?.rollout?.rolloutTransitions?.nodes?.[0]
+        this.latestFinishedRolloutEnvironment?.rollout?.rolloutTransitions?.nodes?.[0]
           ?.principalUser?.username ?? EMPTY_PLACEHOLDER
       );
     },
@@ -73,15 +74,6 @@ export default {
 
       return agent?.name ?? EMPTY_PLACEHOLDER;
     },
-    currentEnvironmentHealth() {
-      return environmentHealth(this.environment);
-    },
-    healthBadgeVariant() {
-      return healthVariant(this.currentEnvironmentHealth);
-    },
-    healthBadgeLabel() {
-      return healthLabel(this.currentEnvironmentHealth);
-    },
   },
   EMPTY_PLACEHOLDER,
 };
@@ -89,15 +81,19 @@ export default {
 
 <template>
   <div
-    class="gl-w-48 gl-rounded-lg gl-border-1 gl-border-solid gl-border-subtle gl-p-4"
+    class="gl-rounded-lg gl-border-1 gl-border-solid gl-border-subtle gl-p-4"
+    :class="{ 'gl-w-48': isGridView }"
     data-testid="environment-card"
   >
     <div class="gl-flex gl-items-center gl-gap-3">
-      <span class="gl-h-3 gl-w-3 gl-shrink-0 gl-rounded-full gl-bg-green-500"></span>
-      <h2 class="gl-m-0 gl-truncate gl-text-base">{{ environment.name }}</h2>
-      <gl-badge class="gl-ml-auto" :variant="healthBadgeVariant">
-        {{ healthBadgeLabel }}
-      </gl-badge>
+      <h2 class="gl-m-0 gl-truncate gl-text-base" :title="environment.name">
+        <router-link
+          :to="environmentRoute"
+          class="gl-text-default hover:gl-no-underline"
+          data-testid="environment-card-link"
+          >{{ environment.name }}</router-link
+        >
+      </h2>
     </div>
 
     <div class="gl-mt-3 gl-flex gl-items-center gl-gap-4 gl-text-subtle">

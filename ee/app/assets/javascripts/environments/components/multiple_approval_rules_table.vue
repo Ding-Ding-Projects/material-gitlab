@@ -68,10 +68,10 @@ export default {
   methods: {
     getRuleData(rule) {
       if (rule?.group) {
-        return { name: rule.group.name, link: rule.group.webUrl, value: rule.group.name };
+        return { name: rule.group.name, link: rule.group.webPath, value: rule.group.name };
       }
       if (rule?.user) {
-        return { name: rule.user.name, link: rule.user.webUrl, value: rule.user.name };
+        return { name: rule.user.name, link: rule.user.webPath, value: rule.user.name };
       }
       if (rule?.accessLevel?.stringValue) {
         return {
@@ -125,7 +125,7 @@ export default {
         v-for="approval in value"
         :key="approval.user.id"
         v-gl-tooltip
-        :href="approval.user.webUrl"
+        :href="approval.user.webPath"
         :title="approval.user.name"
       >
         <gl-avatar :src="approval.user.avatarUrl" :size="24" aria-hidden="true" />
@@ -138,7 +138,7 @@ export default {
         :value="value.ruleValue"
         :disabled="currentUserApproved"
         @input="onChange"
-        >{{ s__('DeploymentApprovals|Approve') }}</gl-form-radio
+        >{{ __('Approve') }}</gl-form-radio
       >
     </template>
   </gl-table-lite>

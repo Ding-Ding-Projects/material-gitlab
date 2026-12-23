@@ -15,7 +15,7 @@ RSpec.describe Ci::JobAiEntity, feature_category: :ai_abstraction_layer do
     )
   end
 
-  let_it_be(:project) { create(:project, :public, :repository) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- we need to create it
+  let_it_be(:project) { create(:project, :public) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- we need to create it
   let_it_be(:build) { create(:ci_build, :trace_live, project: project) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- we need to create it
   let(:job_log) { build.trace.raw }
   let(:request) { EntityRequest.new(project: project) }
@@ -66,6 +66,28 @@ RSpec.describe Ci::JobAiEntity, feature_category: :ai_abstraction_layer do
 
       it "limits job_log to the last 100 lines" do
         expect(basic_entity[:job_log]).to eq(job_log_with_limit)
+      end
+    end
+  end
+
+  describe 'job_log authorization' do
+    context 'when the user cannot read the build trace' do
+      before do
+        stub_ability(user, build, read_build_trace: false)
+      end
+
+      it 'does not expose job_log' do
+        expect(basic_entity).not_to have_key(:job_log)
+      end
+    end
+
+    context 'when the user can read the build trace' do
+      before do
+        stub_ability(user, build, read_build_trace: true)
+      end
+
+      it 'exposes job_log' do
+        expect(basic_entity[:job_log]).to eq(build.trace.raw)
       end
     end
   end

@@ -3,16 +3,18 @@
 require 'spec_helper'
 
 RSpec.describe Approvable do
-  subject(:merge_request) { create(:merge_request) }
+  subject(:merge_request) { create(:merge_request, :skip_diff_creation) }
 
   let(:project) { merge_request.project }
   let(:author) { merge_request.author }
 
   describe '#approval_feature_available?' do
     let(:project) { create(:project) }
-    let(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
+    let(:merge_request) do
+      create(:merge_request, :skip_diff_creation, source_project: project, target_project: project)
+    end
 
-    subject { merge_request.approval_feature_available? }
+    subject(:approval_feature_available) { merge_request.approval_feature_available? }
 
     it 'is false when feature is disabled' do
       allow(project).to receive(:feature_available?).with(:merge_request_approvers).and_return(false)
@@ -34,13 +36,13 @@ RSpec.describe Approvable do
   end
 
   describe "#approvals_given" do
-    subject { merge_request.approvals_given }
+    subject(:approvals_given) { merge_request.approvals_given }
 
     it "returns the correct number of approvals given" do
       approval_state = instance_double(ApprovalState, approvals_required: 5, approvals_left: 3)
       allow(merge_request).to receive(:approval_state).and_return(approval_state)
 
-      expect(subject).to eq(approval_state.approvals_required - approval_state.approvals_left)
+      expect(approvals_given).to eq(approval_state.approvals_required - approval_state.approvals_left)
     end
   end
 
@@ -55,9 +57,9 @@ RSpec.describe Approvable do
       end
 
       it 'delegates the call to merge request' do
-        expect(subject.approval_state).to receive(:eligible_for_approval_by?).with(author)
+        expect(merge_request.approval_state).to receive(:eligible_for_approval_by?).with(author)
 
-        subject.eligible_for_approval_by?(author)
+        merge_request.eligible_for_approval_by?(author)
       end
     end
 
@@ -67,9 +69,9 @@ RSpec.describe Approvable do
       end
 
       it 'delegates the call to merge request' do
-        expect(subject.approval_state).not_to receive(:eligible_for_approval_by?).with(author)
+        expect(merge_request.approval_state).not_to receive(:eligible_for_approval_by?).with(author)
 
-        subject.eligible_for_approval_by?(author)
+        merge_request.eligible_for_approval_by?(author)
       end
     end
   end

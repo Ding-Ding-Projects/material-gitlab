@@ -16,7 +16,7 @@ RSpec.describe 'projects/terraform/index', feature_category: :infrastructure_as_
 
         render
 
-        expect(rendered).to have_selector('.js-period-in-terraform-state-name-alert')
+        expect(rendered).to have_css('.js-period-in-terraform-state-name-alert')
       end
     end
 
@@ -26,7 +26,7 @@ RSpec.describe 'projects/terraform/index', feature_category: :infrastructure_as_
 
         render
 
-        expect(rendered).not_to have_selector('.js-period-in-terraform-state-name-alert')
+        expect(rendered).to have_no_css('.js-period-in-terraform-state-name-alert')
       end
     end
   end

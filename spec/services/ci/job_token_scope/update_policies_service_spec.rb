@@ -3,7 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Ci::JobTokenScope::UpdatePoliciesService, feature_category: :continuous_integration do
-  let_it_be(:project) { create(:project, ci_inbound_job_token_scope_enabled: true) }
+  let_it_be(:group) { create(:group) }
+  let_it_be(:project) { create(:project, group: group, ci_inbound_job_token_scope_enabled: true) }
 
   let_it_be(:target_project) { create(:project, :private) }
   let_it_be(:target_group) { create(:group, :private) }
@@ -188,6 +189,17 @@ RSpec.describe Ci::JobTokenScope::UpdatePoliciesService, feature_category: :cont
             it_behaves_like 'internal event not tracked'
           end
 
+          context 'when resetting to default permissions without policies' do
+            let(:default_permissions) { true }
+            let(:policies) { [] }
+
+            it 'keeps the job token scope', :aggregate_failures do
+              expect(execute).to be_success
+              expect(execute.payload).to eq(scope)
+              expect(scope.reload).to have_attributes(default_permissions: true, job_token_policies: [])
+            end
+          end
+
           context 'when the target project is the current project' do
             let_it_be(:target) { project }
 
@@ -218,6 +230,155 @@ RSpec.describe Ci::JobTokenScope::UpdatePoliciesService, feature_category: :cont
 
                 expect(project_link.default_permissions).to be(false)
                 expect(project_link.job_token_policies).to eq(%w[read_deployments read_packages])
+              end
+            end
+
+            context 'when updating to default permissions with policies' do
+              let(:default_permissions) { true }
+              let(:policies) { %w[read_deployments] }
+
+              it 'creates a new job token scope', :aggregate_failures do
+                expect { execute }.to change { Ci::JobToken::ProjectScopeLink.count }.by(1)
+
+                expect(execute).to be_success
+                expect(execute.payload).to have_attributes(
+                  target_project: project,
+                  default_permissions: true,
+                  job_token_policies: %w[read_deployments]
+                )
+              end
+            end
+
+            context 'when resetting to default permissions without policies' do
+              let(:default_permissions) { true }
+              let(:policies) { [] }
+
+              shared_examples 'not keeping a self-link' do
+                context 'when the job token scope does not exist yet' do
+                  it 'does not create a job token scope', :aggregate_failures do
+                    expect { execute }.not_to change { Ci::JobToken::ProjectScopeLink.count }
+
+                    expect(execute).to be_success
+                    expect(execute.payload).to be_nil
+                  end
+
+                  it_behaves_like 'internal event not tracked'
+                end
+
+                context 'when a fine-grained job token scope already exists' do
+                  before do
+                    scope.update!(target_project: project, default_permissions: false)
+                  end
+
+                  it 'destroys the existing job token scope', :aggregate_failures do
+                    expect { execute }.to change { Ci::JobToken::ProjectScopeLink.count }.by(-1)
+
+                    expect(execute).to be_success
+                    expect(execute.payload).to be_nil
+                    expect(Ci::JobToken::ProjectScopeLink.for_source_and_target(project, project)).to be_nil
+                  end
+
+                  it_behaves_like 'internal event not tracked'
+
+                  context 'when the job token scope cannot be destroyed' do
+                    before do
+                      allow_next_found_instance_of(Ci::JobToken::ProjectScopeLink) do |link|
+                        allow(link).to receive(:destroy).and_return(false)
+                        link.errors.add(:base, 'Custom error message')
+                      end
+                    end
+
+                    it 'returns an error', :aggregate_failures do
+                      expect { execute }.not_to change { Ci::JobToken::ProjectScopeLink.count }
+
+                      expect(execute).to be_error
+                      expect(execute.message).to eq('Custom error message')
+                    end
+                  end
+                end
+              end
+
+              shared_examples 'keeping a default self-link' do
+                context 'when the job token scope does not exist yet' do
+                  it 'creates a new job token scope with default permissions', :aggregate_failures do
+                    expect { execute }.to change { Ci::JobToken::ProjectScopeLink.count }.by(1)
+
+                    expect(execute).to be_success
+                    expect(execute.payload).to have_attributes(
+                      target_project: project,
+                      default_permissions: true,
+                      job_token_policies: []
+                    )
+                  end
+                end
+
+                context 'when a fine-grained job token scope already exists' do
+                  before do
+                    scope.update!(target_project: project, default_permissions: false)
+                  end
+
+                  it 'updates the existing job token scope to default permissions', :aggregate_failures do
+                    expect { execute }.not_to change { Ci::JobToken::ProjectScopeLink.count }
+
+                    expect(execute).to be_success
+                    expect(execute.payload).to eq(scope)
+                    expect(scope.reload).to have_attributes(default_permissions: true, job_token_policies: [])
+                  end
+
+                  it_behaves_like 'event tracking for project scope'
+                end
+              end
+
+              context 'without an ancestor group entry' do
+                it_behaves_like 'not keeping a self-link'
+              end
+
+              context 'with a default permissions ancestor group entry' do
+                before do
+                  create(:ci_job_token_group_scope_link, source_project: project, target_group: group)
+                end
+
+                it_behaves_like 'not keeping a self-link'
+
+                context 'when the ancestor group entry is narrowed after the reset' do
+                  subject(:policies_allowed) do
+                    Ci::JobToken::Scope.new(project).policies_allowed?(project, [:read_packages])
+                  end
+
+                  before do
+                    scope.update!(target_project: project, default_permissions: false)
+                    execute
+                    Ci::JobToken::GroupScopeLink.for_source_and_target(project, group)
+                      .update!(default_permissions: false, job_token_policies: %w[read_deployments])
+                  end
+
+                  it { is_expected.to be(true) }
+
+                  context 'when ci_job_token_skip_group_entries_for_own_project is disabled' do
+                    before do
+                      stub_feature_flags(ci_job_token_skip_group_entries_for_own_project: false)
+                    end
+
+                    it 'denies policies the group entry does not grant', :aggregate_failures do
+                      is_expected.to be(false)
+                      expect(Ci::JobToken::ProjectScopeLink.for_source_and_target(project, project)).to be_nil
+                    end
+                  end
+                end
+              end
+
+              context 'with a fine-grained ancestor group entry' do
+                before do
+                  create(
+                    :ci_job_token_group_scope_link,
+                    source_project: project,
+                    target_group: group,
+                    default_permissions: false,
+                    job_token_policies: %w[read_deployments]
+                  )
+                end
+
+                it_behaves_like 'keeping a default self-link'
               end
             end
           end
@@ -272,6 +433,17 @@ RSpec.describe Ci::JobTokenScope::UpdatePoliciesService, feature_category: :cont
             let(:default_permissions) { true }
 
             it_behaves_like 'internal event not tracked'
+          end
+
+          context 'when resetting to default permissions without policies' do
+            let(:default_permissions) { true }
+            let(:policies) { [] }
+
+            it 'keeps the job token scope', :aggregate_failures do
+              expect(execute).to be_success
+              expect(execute.payload).to eq(scope)
+              expect(scope.reload).to have_attributes(default_permissions: true, job_token_policies: [])
+            end
           end
         end
       end

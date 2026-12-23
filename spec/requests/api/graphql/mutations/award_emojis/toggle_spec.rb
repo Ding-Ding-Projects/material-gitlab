@@ -37,6 +37,18 @@ RSpec.describe 'Toggling an AwardEmoji', feature_category: :shared do
     create(:award_emoji, name: emoji_name, awardable: awardable, user: user)
   end
 
+  it_behaves_like 'authorizing granular token permissions for GraphQL',
+    [:create_award_emoji, :delete_award_emoji] do
+    let(:user) { create(:user, developer_of: project) }
+    let(:boundary_object) { project }
+    let(:mutation) do
+      graphql_mutation(:award_emoji_toggle,
+        { awardable_id: GitlabSchema.id_from_object(awardable).to_s, name: emoji_name }, 'errors')
+    end
+
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+  end
+
   context 'when the user has permission' do
     before_all do
       group.add_developer(current_user)
@@ -171,6 +183,28 @@ RSpec.describe 'Toggling an AwardEmoji', feature_category: :shared do
           post_graphql_mutation(mutation, current_user: current_user)
 
           expect(mutation_response['toggledOn']).to be(false)
+        end
+      end
+
+      context 'when another skin tone of the emoji has been awarded by the current_user' do
+        let(:emoji_name) { 'thumbsup_tone1' }
+
+        let!(:award_emoji) { create(:award_emoji, name: 'thumbsup_tone3', awardable: awardable, user: current_user) }
+
+        it 'replaces the award with the new tone' do
+          expect do
+            post_graphql_mutation(mutation, current_user: current_user)
+          end.not_to change { AwardEmoji.count }
+
+          expect(awardable.award_emoji.awarded_by(current_user).pluck(:name)).to contain_exactly(emoji_name)
+        end
+
+        it 'returns the new tone as toggled on' do
+          post_graphql_mutation(mutation, current_user: current_user)
+
+          expect(mutation_response['awardEmoji']['name']).to eq(emoji_name)
+          expect(mutation_response['toggledOn']).to be(true)
+          expect(mutation_response['errors']).to be_empty
         end
       end
     end

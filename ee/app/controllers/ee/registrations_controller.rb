@@ -74,7 +74,7 @@ module EE
 
     def verify_arkose_labs_challenge!
       start_time = current_monotonic_time
-      return if verify_arkose_labs_token(email: sign_up_params[:email])
+      return if arkose_labs_verification.success?
 
       flash[:alert] =
         s_('Session|There was a error loading the user verification challenge. Refresh to try again.')
@@ -134,8 +134,7 @@ module EE
       return unless identity_verification_enabled?
       return unless invite_root_namespace&.has_subscription?
 
-      id_check_for_oss = ::Feature.enabled?(:id_check_for_oss, user)
-      return unless invite_root_namespace&.actual_plan&.paid_excluding_trials?(exclude_oss: id_check_for_oss)
+      return unless invite_root_namespace.actual_plan&.paid_excluding_trials?(exclude_oss: true)
 
       user.add_identity_verification_exemption('invited to paid namespace')
     end
@@ -265,19 +264,21 @@ module EE
       })
     end
 
-    def record_arkose_data(user)
-      return unless arkose_labs_enabled?(user: user)
-      return unless arkose_labs_verify_response(email: user.email)
+    def arkose_labs_verification
+      verify_arkose_labs_token(email: sign_up_params[:email])
+    end
+    strong_memoize_attr :arkose_labs_verification
 
-      Arkose::RecordUserDataService.new(
-        response: arkose_labs_verify_response(email: user.email),
-        user: user
-      ).execute
+    def record_arkose_data(user)
+      response = arkose_labs_verification.payload[:response]
+      return unless response
+
+      Arkose::RecordUserDataService.new(response: response, user: user).execute
     end
 
     override :arkose_labs_enabled?
     def arkose_labs_enabled?(user:)
-      ::AntiAbuse::IdentityVerification::Settings.arkose_enabled?(user: user, user_agent: request.user_agent)
+      ::AntiAbuse::IdentityVerification::Settings.arkose_challenge_required?(user: user, user_agent: request.user_agent)
     end
 
     override :preregistration_tracking_label

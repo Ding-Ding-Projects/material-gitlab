@@ -9,11 +9,18 @@ module Resolvers
 
       authorize :read_security_resource
 
-      def resolve
+      argument :has_resolution, GraphQL::Types::Boolean,
+        required: false,
+        default_value: false,
+        replace_null_with_default: true,
+        description: 'Filters vulnerabilities by whether they are no longer detected on the default branch. ' \
+          'If true, includes only those vulnerabilities. If false (default), excludes them.'
+
+      def resolve(has_resolution:)
         authorize!(object) unless resolve_vulnerabilities_for_instance_security_dashboard?
         validate_advanced_vuln_management!
 
-        base_params = build_base_params
+        base_params = build_base_params(has_resolution)
 
         risk_score_data = fetch_risk_score_data(base_params)
 
@@ -22,7 +29,7 @@ module Resolvers
 
       private
 
-      def build_base_params
+      def build_base_params(has_resolution)
         project_ids = context[:project_id]
         tracked_context_id = context[:tracked_ref_ids]
 
@@ -30,7 +37,7 @@ module Resolvers
           project_id: project_ids,
           group_by: multi_project_scope? ? :project : nil,
           security_project_tracked_context_id: tracked_context_id,
-          has_resolution: false
+          has_resolution: has_resolution
         }.compact
       end
 

@@ -34,7 +34,7 @@ RSpec.describe 'profiles/two_factor_auths/show.html.haml', feature_category: :sy
     end
 
     it 'does not show the passkey restriction warning in the Manage authentication section' do
-      expect(rendered).not_to have_css("[data-testid='page-heading-description']",
+      expect(rendered).to have_no_css("[data-testid='page-heading-description']",
         text: 'Password and passkey sign-in have been restricted for your account. Learn more')
     end
 
@@ -57,7 +57,7 @@ RSpec.describe 'profiles/two_factor_auths/show.html.haml', feature_category: :sy
     end
 
     it 'shows a generic description in the two-factor authentication section' do
-      expect(rendered).not_to have_css('.settings-sticky-header-description',
+      expect(rendered).to have_no_css('.settings-sticky-header-description',
         text: s_('ProfilesAuthentication|Enable additional security methods for two-factor authentication. ' \
           'Once enabled, you can also use your passkeys for 2FA.'))
     end
@@ -80,9 +80,9 @@ RSpec.describe 'profiles/two_factor_auths/show.html.haml', feature_category: :sy
     end
 
     it "does not render the 'Change password' button" do
-      expect(rendered).not_to have_link(s_('ProfilesAuthentication|Change password'),
+      expect(rendered).to have_no_link(s_('ProfilesAuthentication|Change password'),
         href: edit_user_settings_password_path)
-      expect(rendered).not_to have_css("a[data-testid='change-password-button']",
+      expect(rendered).to have_no_css("a[data-testid='change-password-button']",
         text: s_('ProfilesAuthentication|Change password'))
     end
   end

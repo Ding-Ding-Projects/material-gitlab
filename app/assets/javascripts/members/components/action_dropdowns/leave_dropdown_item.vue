@@ -29,7 +29,7 @@ export default {
 <template>
   <gl-disclosure-dropdown-item v-gl-modal="$options.modalId" variant="danger">
     <template #list-item>
-      <slot></slot>
+      <slot />
       <leave-modal :member="member" :permissions="permissions" />
     </template>
   </gl-disclosure-dropdown-item>

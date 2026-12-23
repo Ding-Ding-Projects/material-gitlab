@@ -1,6 +1,7 @@
 import { setActivePinia } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import waitForPromises from 'helpers/wait_for_promises';
 import { useDiffsView } from '~/rapid_diffs/stores/diffs_view';
 import { useDiffsList } from '~/rapid_diffs/stores/diffs_list';
@@ -17,7 +18,7 @@ import {
 } from '~/diffs/constants';
 import { queueRedisHllEvents } from '~/diffs/utils/queue_events';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
+import { createAlert } from '~/alert';
 
 const defaultState = {
   updateUserEndpoint: '/update',
@@ -26,6 +27,7 @@ const defaultState = {
 
 jest.mock('~/lib/utils/common_utils');
 jest.mock('~/diffs/utils/queue_events');
+jest.mock('~/alert');
 
 describe('Diffs view store', () => {
   let store;
@@ -50,19 +52,13 @@ describe('Diffs view store', () => {
     expect(store.singleFileMode).toBe(false);
   });
 
-  describe('#loadDiffsStats', () => {
-    const endpoint = '/stats';
-
-    beforeEach(() => {
-      store.diffsStatsEndpoint = endpoint;
-    });
-
-    it('loads diff stats', async () => {
+  describe('#setDiffsStats', () => {
+    it('sets diff stats', () => {
       const addedLines = 10;
       const removedLines = 20;
       const diffsCount = 5;
       const realSize = '5';
-      mockAxios.onGet(endpoint).reply(HTTP_STATUS_OK, {
+      store.setDiffsStats({
         diffs_stats: {
           added_lines: addedLines,
           removed_lines: removedLines,
@@ -70,19 +66,18 @@ describe('Diffs view store', () => {
           real_size: realSize,
         },
       });
-      await store.loadDiffsStats();
       expect(store.diffsStats).toEqual({ addedLines, removedLines, diffsCount, realSize });
       expect(store.overflow).toBe(null);
     });
 
-    it('sets overflow', async () => {
+    it('sets overflow', () => {
       const addedLines = 10;
       const removedLines = 20;
       const diffsCount = 500;
       const visibleCount = 50;
       const emailPath = '/email';
       const diffPath = '/diff';
-      mockAxios.onGet(endpoint).reply(HTTP_STATUS_OK, {
+      store.setDiffsStats({
         diffs_stats: {
           added_lines: addedLines,
           removed_lines: removedLines,
@@ -94,8 +89,24 @@ describe('Diffs view store', () => {
           diff_path: diffPath,
         },
       });
-      await store.loadDiffsStats();
       expect(store.overflow).toEqual({ visibleCount, emailPath, diffPath });
+    });
+
+    it('does not show encoded file paths alert by default', () => {
+      store.setDiffsStats({ diffs_stats: {} });
+      expect(createAlert).not.toHaveBeenCalled();
+    });
+
+    it('shows encoded file paths alert', () => {
+      store.setDiffsStats({ diffs_stats: {}, has_encoded_file_paths: true });
+      expect(createAlert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Some changes are not shown.',
+          message: 'Some files cannot be displayed due to their file path encoding.',
+          dismissible: false,
+          containerSelector: '[data-diffs-list-alert]',
+        }),
+      );
     });
   });
 
@@ -158,6 +169,12 @@ describe('Diffs view store', () => {
       ]);
     });
 
+    it.each([true, false])('starts again from the first file (enabled: %s)', (value) => {
+      store.currentFile = { oldPath: 'c.js', newPath: 'c.js' };
+      store.toggleFileByFile(value);
+      expect(store.currentFile).toBe(null);
+    });
+
     it('persists preference for authenticated users', async () => {
       store.toggleFileByFile(true);
       await waitForPromises();
@@ -168,29 +185,44 @@ describe('Diffs view store', () => {
       ).toBe(true);
     });
 
-    it('does not persist when updateUserEndpoint is undefined', async () => {
-      store.updateUserEndpoint = undefined;
-      store.toggleFileByFile(true);
-      await waitForPromises();
-      expect(mockAxios.history.put).toHaveLength(0);
+    describe('when updateUserEndpoint is undefined', () => {
+      beforeEach(async () => {
+        store.updateUserEndpoint = undefined;
+        store.toggleFileByFile(true);
+        await waitForPromises();
+      });
+
+      it('does not persist', () => {
+        expect(mockAxios.history.put).toHaveLength(0);
+      });
     });
 
-    it('calls loadCurrentFile when enabling', () => {
-      useDiffsList().loadSingleFile.mockResolvedValue();
-      store.diffFileEndpoint = '/diff_file';
-      useFileBrowser().tree = [
-        { type: 'blob', filePaths: { old: 'a.js', new: 'a.js' }, fileHash: 'abc' },
-      ];
-      store.toggleFileByFile(true);
-      expect(useDiffsList().loadSingleFile).toHaveBeenCalled();
+    describe('when enabling', () => {
+      beforeEach(() => {
+        useDiffsList().loadSingleFile.mockResolvedValue();
+        store.diffFileEndpoint = '/diff_file';
+        useFileBrowser().tree = [
+          { type: 'blob', filePaths: { old: 'a.js', new: 'a.js' }, fileHash: 'abc' },
+        ];
+        store.toggleFileByFile(true);
+      });
+
+      it('calls loadCurrentFile', () => {
+        expect(useDiffsList().loadSingleFile).toHaveBeenCalled();
+      });
     });
 
-    it('calls reloadDiffs when disabling', () => {
-      store.singleFileMode = true;
-      store.toggleFileByFile(false);
-      expect(useDiffsList().reloadDiffs).toHaveBeenCalledWith(
-        `${defaultState.streamUrl}?view=inline&w=0`,
-      );
+    describe('when disabling', () => {
+      beforeEach(() => {
+        store.singleFileMode = true;
+        store.toggleFileByFile(false);
+      });
+
+      it('calls reloadDiffs', () => {
+        expect(useDiffsList().reloadDiffs).toHaveBeenCalledWith(
+          `${defaultState.streamUrl}?view=inline&w=0`,
+        );
+      });
     });
   });
 
@@ -223,14 +255,24 @@ describe('Diffs view store', () => {
   });
 
   describe('#totalFilesCount', () => {
-    it('returns diffs count when real size is not provided', () => {
-      store.diffsStats = { diffsCount: 10 };
-      expect(store.totalFilesCount).toBe(10);
+    describe('when real size is not provided', () => {
+      beforeEach(() => {
+        store.diffsStats = { diffsCount: 10 };
+      });
+
+      it('returns diffs count', () => {
+        expect(store.totalFilesCount).toBe(10);
+      });
     });
 
-    it('returns real size when provided so the "+" suffix is preserved', () => {
-      store.diffsStats = { diffsCount: 10, realSize: '10+' };
-      expect(store.totalFilesCount).toBe('10+');
+    describe('when real size is provided', () => {
+      beforeEach(() => {
+        store.diffsStats = { diffsCount: 10, realSize: '10+' };
+      });
+
+      it('returns real size so the "+" suffix is preserved', () => {
+        expect(store.totalFilesCount).toBe('10+');
+      });
     });
   });
 
@@ -248,104 +290,262 @@ describe('Diffs view store', () => {
       useDiffsList().loadSingleFile.mockResolvedValue();
     });
 
+    const loadedFile = (path) => ({
+      endpoint: '/diff_file',
+      oldPath: path,
+      newPath: path,
+      viewType: 'inline',
+      showWhitespace: true,
+    });
+
+    describe.each`
+      action               | args
+      ${'loadCurrentFile'} | ${[]}
+      ${'goToFile'}        | ${[{ oldPath: 'c.js', newPath: 'c.js' }]}
+      ${'goToNextFile'}    | ${[]}
+      ${'goToPrevFile'}    | ${[]}
+      ${'updateDiffView'}  | ${[]}
+    `('#$action', ({ action, args }) => {
+      it('settles once the file has loaded', async () => {
+        let finishLoad;
+        useDiffsList().loadSingleFile.mockReturnValue(
+          new Promise((resolve) => {
+            finishLoad = resolve;
+          }),
+        );
+        store.currentFile = { oldPath: 'b.js', newPath: 'b.js' };
+        const settled = jest.fn();
+
+        const loading = store[action](...args).then(settled);
+        await waitForPromises();
+
+        expect(useDiffsList().loadSingleFile).toHaveBeenCalled();
+        expect(settled).not.toHaveBeenCalled();
+
+        finishLoad();
+        await loading;
+
+        expect(settled).toHaveBeenCalled();
+      });
+    });
+
     describe('#loadCurrentFile', () => {
-      it('loads the file at currentFileIndex', () => {
-        store.currentFileIndex = 1;
+      it('loads the current file', () => {
+        store.currentFile = { oldPath: 'b.js', newPath: 'b.js' };
         store.loadCurrentFile();
-        expect(useDiffsList().loadSingleFile).toHaveBeenCalledWith({
-          endpoint: '/diff_file',
-          oldPath: 'b.js',
-          newPath: 'b.js',
-          viewType: 'inline',
-          showWhitespace: true,
+        expect(useDiffsList().loadSingleFile).toHaveBeenCalledWith(loadedFile('b.js'));
+      });
+
+      describe('when there is no current file', () => {
+        beforeEach(() => {
+          store.loadCurrentFile();
+        });
+
+        it('loads the first file', () => {
+          expect(useDiffsList().loadSingleFile).toHaveBeenCalledWith(loadedFile('a.js'));
         });
       });
 
-      it('does nothing when index is out of bounds', () => {
-        store.currentFileIndex = 5;
+      it('does nothing without files', () => {
+        useFileBrowser().tree = [];
         store.loadCurrentFile();
         expect(useDiffsList().loadSingleFile).not.toHaveBeenCalled();
       });
     });
 
     describe('#goToFile', () => {
-      it('updates currentFileIndex and loads the file', () => {
-        store.goToFile(2);
+      it('makes the file current and loads it', async () => {
+        await store.goToFile({ oldPath: 'c.js', newPath: 'c.js' });
+        expect(store.currentFile).toEqual({ oldPath: 'c.js', newPath: 'c.js' });
+        expect(useDiffsList().loadSingleFile).toHaveBeenCalledWith(loadedFile('c.js'));
+      });
+
+      it('does nothing outside single file mode', () => {
+        store.singleFileMode = false;
+        store.goToFile({ oldPath: 'c.js', newPath: 'c.js' });
+        expect(store.currentFile).toBe(null);
+        expect(useDiffsList().loadSingleFile).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('#goToFileByHash', () => {
+      it('goes to the file with that hash', async () => {
+        await store.goToFileByHash('ccc');
+        expect(store.currentFile).toEqual({ oldPath: 'c.js', newPath: 'c.js' });
         expect(store.currentFileIndex).toBe(2);
-        expect(useDiffsList().loadSingleFile).toHaveBeenCalledWith({
-          endpoint: '/diff_file',
-          oldPath: 'c.js',
-          newPath: 'c.js',
-          viewType: 'inline',
-          showWhitespace: true,
+        expect(useDiffsList().loadSingleFile).toHaveBeenCalledWith(loadedFile('c.js'));
+      });
+
+      describe('when no file has that hash', () => {
+        beforeEach(async () => {
+          await store.goToFileByHash('missing');
+        });
+
+        it('does nothing', () => {
+          expect(store.currentFile).toBe(null);
+          expect(store.currentFileIndex).toBe(0);
+          expect(useDiffsList().loadSingleFile).not.toHaveBeenCalled();
         });
       });
+    });
 
-      it('does nothing for negative index', () => {
-        store.goToFile(-1);
-        expect(store.currentFileIndex).toBe(0);
+    describe.each`
+      getter        | current   | expected
+      ${'nextFile'} | ${'b.js'} | ${'c.js'}
+      ${'nextFile'} | ${'c.js'} | ${null}
+      ${'nextFile'} | ${null}   | ${'b.js'}
+      ${'prevFile'} | ${'b.js'} | ${'a.js'}
+      ${'prevFile'} | ${'a.js'} | ${null}
+    `('#$getter', ({ getter, current, expected }) => {
+      const file = (path) => path && { oldPath: path, newPath: path };
+
+      it(`returns ${expected} from ${current}`, () => {
+        store.currentFile = file(current);
+        expect(store[getter]).toEqual(file(expected));
+      });
+
+      it('returns nothing outside single file mode', () => {
+        store.singleFileMode = false;
+        expect(store[getter]).toBe(null);
+      });
+    });
+
+    describe('#setRenderedFile', () => {
+      it('makes the file current without loading it', () => {
+        store.setRenderedFile({ oldPath: 'c.js', newPath: 'c.js' });
+        expect(store.currentFile).toEqual({ oldPath: 'c.js', newPath: 'c.js' });
         expect(useDiffsList().loadSingleFile).not.toHaveBeenCalled();
       });
 
-      it('does nothing for index beyond file count', () => {
-        store.goToFile(3);
-        expect(store.currentFileIndex).toBe(0);
-        expect(useDiffsList().loadSingleFile).not.toHaveBeenCalled();
+      it('does nothing outside single file mode', () => {
+        store.singleFileMode = false;
+        store.setRenderedFile({ oldPath: 'c.js', newPath: 'c.js' });
+        expect(store.currentFile).toBe(null);
       });
     });
 
     describe('#goToNextFile', () => {
       it('advances to the next file', () => {
-        store.currentFileIndex = 0;
+        store.currentFile = { oldPath: 'a.js', newPath: 'a.js' };
         store.goToNextFile();
-        expect(store.currentFileIndex).toBe(1);
+        expect(store.currentFile).toEqual({ oldPath: 'b.js', newPath: 'b.js' });
+      });
+
+      describe('when there is no current file', () => {
+        beforeEach(() => {
+          store.goToNextFile();
+        });
+
+        it('advances from the first file', () => {
+          expect(store.currentFile).toEqual({ oldPath: 'b.js', newPath: 'b.js' });
+        });
       });
 
       it('does nothing at the last file', () => {
-        store.currentFileIndex = 2;
+        store.currentFile = { oldPath: 'c.js', newPath: 'c.js' };
         store.goToNextFile();
-        expect(store.currentFileIndex).toBe(2);
+        expect(store.currentFile).toEqual({ oldPath: 'c.js', newPath: 'c.js' });
+        expect(useDiffsList().loadSingleFile).not.toHaveBeenCalled();
       });
     });
 
     describe('#goToPrevFile', () => {
       it('goes to the previous file', () => {
-        store.currentFileIndex = 2;
+        store.currentFile = { oldPath: 'c.js', newPath: 'c.js' };
         store.goToPrevFile();
-        expect(store.currentFileIndex).toBe(1);
+        expect(store.currentFile).toEqual({ oldPath: 'b.js', newPath: 'b.js' });
       });
 
-      it('does nothing at the first file', () => {
-        store.currentFileIndex = 0;
+      it.each`
+        scenario                                 | currentFile
+        ${'at the first file'}                   | ${{ oldPath: 'a.js', newPath: 'a.js' }}
+        ${'when the current file is not listed'} | ${{ oldPath: 'x.js', newPath: 'x.js' }}
+      `('does nothing $scenario', ({ currentFile }) => {
+        store.currentFile = currentFile;
         store.goToPrevFile();
-        expect(store.currentFileIndex).toBe(0);
+        expect(store.currentFile).toEqual(currentFile);
+        expect(useDiffsList().loadSingleFile).not.toHaveBeenCalled();
       });
     });
 
     describe('navigation getters', () => {
+      it.each`
+        currentFile                             | index
+        ${null}                                 | ${0}
+        ${{ oldPath: 'b.js', newPath: 'b.js' }} | ${1}
+        ${{ oldPath: 'x.js', newPath: 'x.js' }} | ${-1}
+      `('finds the current file at index $index', ({ currentFile, index }) => {
+        store.currentFile = currentFile;
+        expect(store.currentFileIndex).toBe(index);
+      });
+
+      describe('when the list order changes', () => {
+        beforeEach(() => {
+          store.currentFile = { oldPath: 'b.js', newPath: 'b.js' };
+          useFileBrowser().tree = [files[2], files[1], files[0]];
+        });
+
+        it('finds the current file by its paths', () => {
+          expect(store.currentFileNumber).toBe(2);
+        });
+      });
+
       it('currentFileNumber is 1-indexed', () => {
-        store.currentFileIndex = 0;
         expect(store.currentFileNumber).toBe(1);
       });
 
-      it('hasNextFile is true when not at the end', () => {
-        store.currentFileIndex = 1;
-        expect(store.hasNextFile).toBe(true);
-      });
-
       it('hasNextFile is false at the last file', () => {
-        store.currentFileIndex = 2;
+        store.currentFile = { oldPath: 'c.js', newPath: 'c.js' };
         expect(store.hasNextFile).toBe(false);
       });
 
-      it('hasPrevFile is true when not at the start', () => {
-        store.currentFileIndex = 1;
-        expect(store.hasPrevFile).toBe(true);
+      describe('when not at the start', () => {
+        beforeEach(() => {
+          store.currentFile = { oldPath: 'b.js', newPath: 'b.js' };
+        });
+
+        it('hasPrevFile is true', () => {
+          expect(store.hasPrevFile).toBe(true);
+          expect(store.hasNextFile).toBe(true);
+        });
       });
 
       it('hasPrevFile is false at the first file', () => {
-        store.currentFileIndex = 0;
         expect(store.hasPrevFile).toBe(false);
+      });
+    });
+  });
+
+  describe('active file selection', () => {
+    beforeEach(() => {
+      useFileBrowser().tree = [
+        { type: 'blob', filePaths: { old: 'a.js', new: 'a.js' }, fileHash: 'aaa' },
+        { type: 'blob', filePaths: { old: 'b.js', new: 'b.js' }, fileHash: 'bbb' },
+      ];
+    });
+
+    it('has no current file by default', () => {
+      expect(store.currentDiffFileHash).toBe(null);
+    });
+
+    it('has no current file in multi-file mode', () => {
+      store.currentFile = { oldPath: 'b.js', newPath: 'b.js' };
+      expect(store.currentDiffFileHash).toBe(null);
+    });
+
+    describe('in single file mode', () => {
+      beforeEach(() => {
+        store.singleFileMode = true;
+      });
+
+      it.each`
+        currentFile                             | expected
+        ${null}                                 | ${'aaa'}
+        ${{ oldPath: 'b.js', newPath: 'b.js' }} | ${'bbb'}
+        ${{ oldPath: 'x.js', newPath: 'x.js' }} | ${null}
+      `('reports $expected for $currentFile', ({ currentFile, expected }) => {
+        store.currentFile = currentFile;
+        expect(store.currentDiffFileHash).toBe(expected);
       });
     });
   });
@@ -361,38 +561,6 @@ describe('Diffs view store', () => {
       store.updateDiffView();
       expect(useDiffsList().loadSingleFile).toHaveBeenCalled();
       expect(useDiffsList().reloadDiffs).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('#resolveInitialFileIndex', () => {
-    const files = [
-      { type: 'blob', filePaths: { old: 'a.js', new: 'a.js' }, fileHash: 'aaa' },
-      { type: 'blob', filePaths: { old: 'b.js', new: 'b.js' }, fileHash: 'bbb' },
-      { type: 'blob', filePaths: { old: 'c.js', new: 'c.js' }, fileHash: 'ccc' },
-    ];
-
-    beforeEach(() => {
-      useFileBrowser().tree = files;
-    });
-
-    it('resolves index from linked file data', () => {
-      store.resolveInitialFileIndex({ linkedFileData: { oldPath: 'c.js', newPath: 'c.js' } });
-      expect(store.currentFileIndex).toBe(2);
-    });
-
-    it('resolves index from snake_case linked file data set during SPA navigation', () => {
-      store.resolveInitialFileIndex({ linkedFileData: { old_path: 'c.js', new_path: 'c.js' } });
-      expect(store.currentFileIndex).toBe(2);
-    });
-
-    it('keeps default index when linked file is not found', () => {
-      store.resolveInitialFileIndex({ linkedFileData: { oldPath: 'x.js', newPath: 'x.js' } });
-      expect(store.currentFileIndex).toBe(0);
-    });
-
-    it('keeps default index when no linked file data is provided', () => {
-      store.resolveInitialFileIndex({});
-      expect(store.currentFileIndex).toBe(0);
     });
   });
 });

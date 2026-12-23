@@ -10,7 +10,7 @@ RSpec.describe Groups::OpenIssuesCountService, :use_clean_rails_memory_store_cac
   let_it_be(:confidential) { create(:issue, :opened, confidential: true, project: project) }
   let_it_be(:closed) { create(:issue, :closed, project: project) }
 
-  subject { described_class.new(group, user) }
+  subject(:service) { described_class.new(group, user) }
 
   describe '#relation_for_count' do
     before do
@@ -25,7 +25,7 @@ RSpec.describe Groups::OpenIssuesCountService, :use_clean_rails_memory_store_cac
           group_id: group.id, state: 'opened', non_archived: true, include_subgroups: true, confidential: false
         )
 
-      subject.count
+      service.count
     end
   end
 
@@ -43,7 +43,7 @@ RSpec.describe Groups::OpenIssuesCountService, :use_clean_rails_memory_store_cac
         end
 
         it 'returns the right count with confidential issues' do
-          expect(subject.count).to eq(2)
+          expect(service.count).to eq(2)
         end
       end
 
@@ -53,7 +53,7 @@ RSpec.describe Groups::OpenIssuesCountService, :use_clean_rails_memory_store_cac
         end
 
         it 'does not include confidential issues' do
-          expect(subject.count).to eq(1)
+          expect(service.count).to eq(1)
         end
       end
 
@@ -61,12 +61,12 @@ RSpec.describe Groups::OpenIssuesCountService, :use_clean_rails_memory_store_cac
     end
 
     context 'when fast_timeout is enabled' do
-      subject { described_class.new(group, fast_timeout: true) }
+      subject(:service) { described_class.new(group, fast_timeout: true) }
 
       it 'executes the query with a fast timeout' do
         expect(ApplicationRecord).to receive(:with_fast_read_statement_timeout).and_call_original
 
-        expect(subject.count).to eq(1)
+        expect(service.count).to eq(1)
       end
     end
   end
@@ -78,7 +78,7 @@ RSpec.describe Groups::OpenIssuesCountService, :use_clean_rails_memory_store_cac
       expect(Rails.cache).to receive(:delete)
         .with(['groups', 'open_issues_count_service', 1, group.id, described_class::TOTAL_COUNT_KEY])
 
-      subject.clear_all_cache_keys
+      service.clear_all_cache_keys
     end
   end
 end

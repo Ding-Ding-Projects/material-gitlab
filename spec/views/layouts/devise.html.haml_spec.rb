@@ -10,7 +10,7 @@ RSpec.describe 'layouts/devise', feature_category: :user_management do
     it 'renders GitLab logo' do
       render
 
-      expect(rendered).to have_selector('img[alt^="GitLab"]')
+      expect(rendered).to have_css('img[alt^="GitLab"]')
     end
 
     context 'with custom logo' do
@@ -19,7 +19,7 @@ RSpec.describe 'layouts/devise', feature_category: :user_management do
       it 'renders custom logo' do
         render
 
-        expect(rendered).to have_selector('img[data-src$="dk.png"]')
+        expect(rendered).to have_css('img[data-src$="dk.png"]')
       end
     end
   end

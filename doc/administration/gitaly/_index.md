@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Gitaly
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Gitaly
 ---
 
@@ -79,7 +79,7 @@ We typically see:
 - Around 500 writes per second, with peaks of over 3000 writes per second.
 
 The majority of the Gitaly fleet as of the time of writing are `t2d-standard-32` instances
-with `pd-ssd` disks. The [advertised](https://cloud.google.com/compute/docs/disks/performance#t2d_instances)
+with `pd-ssd` disks. The [advertised](https://docs.cloud.google.com/compute/docs/disks/performance#t2d-instances)
 maximum write and read IOPS are 60,000.
 
 GitLab.com also employs stricter [concurrency limits](concurrency_limiting.md) on expensive
@@ -160,8 +160,11 @@ Gitaly comes pre-configured with a Linux package installation, which is a config
 - Linux package installations for up to 40 RPS / 2,000 users, see [specific Gitaly configuration instructions](../reference_architectures/2k_users.md#configure-gitaly).
 - Self-compiled installations or custom Gitaly installations, see [Configure Gitaly](configure_gitaly.md).
 
-GitLab installations for more than 2000 active users performing daily Git write operation may be
-best suited by using Gitaly Cluster (Praefect).
+For how Gitaly authenticates and protects connections, see
+[Gitaly connections in a Zero Trust architecture](zero-trust.md).
+
+GitLab installations for more than 2000 active users performing daily Git write operations might be
+best suited to Gitaly Cluster (Praefect).
 
 ## Gitaly CLI
 

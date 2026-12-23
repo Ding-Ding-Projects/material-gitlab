@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Namespaces::FreeUserCap::GroupOverLimitNotificationWorker, :with_trial_types, :saas, feature_category: :seat_cost_management, type: :worker do
+RSpec.describe Namespaces::FreeUserCap::GroupOverLimitNotificationWorker, :with_trial_types, :saas, feature_category: :seat_cost_management do
   describe '#perform', :with_trial_types do
     let_it_be(:owner) { create :owner }
     let_it_be(:group) { create(:group_with_plan, :private, plan: :free_plan, owners: owner) }

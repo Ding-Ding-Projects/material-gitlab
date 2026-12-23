@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSchema.types['AiMessageExtras'], feature_category: :duo_chat do
+RSpec.describe GitlabSchema.types['AiMessageExtras'], feature_category: :chat_engine do
   describe '.authorization' do
     it 'allows ai_features scope token' do
       expect(described_class.authorization.permitted_scopes).to include(:ai_features)

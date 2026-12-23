@@ -1,5 +1,6 @@
 import { nextTick } from 'vue';
 import { GlIcon, GlAnimatedChevronLgDownUpIcon } from '@gitlab/ui';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import {
@@ -16,7 +17,6 @@ import {
   PathIdSeparator,
 } from '~/related_issues/constants';
 import RelatedIssuesList from '~/related_issues/components/related_issues_list.vue';
-import { parseBoolean } from '~/lib/utils/common_utils';
 
 describe('RelatedIssuesBlock', () => {
   let wrapper;
@@ -69,22 +69,26 @@ describe('RelatedIssuesBlock', () => {
       createComponent();
     });
 
-    it.each`
+    describe.each`
       issuableType | pathIdSeparator          | titleText         | addButtonText
       ${'issue'}   | ${PathIdSeparator.Issue} | ${'Linked items'} | ${'Add a related issue'}
       ${'epic'}    | ${PathIdSeparator.Epic}  | ${'Linked epics'} | ${'Add a related epic'}
     `(
-      'displays "$titleText" in the header and "$addButtonText" aria-label for add button when issuableType is set to "$issuableType"',
+      'when issuableType is set to "$issuableType"',
       ({ issuableType, pathIdSeparator, titleText, addButtonText }) => {
-        createComponent({
-          pathIdSeparator,
-          issuableType,
-          canAdmin: true,
-          helpPath: '/help/user/project/issues/related_issues',
+        beforeEach(() => {
+          createComponent({
+            pathIdSeparator,
+            issuableType,
+            canAdmin: true,
+            helpPath: '/help/user/project/issues/related_issues',
+          });
         });
 
-        expect(wrapper.findByTestId('crud-title').text()).toContain(titleText);
-        expect(findIssueCountBadgeAddButton().attributes('aria-label')).toBe(addButtonText);
+        it(`displays "${titleText}" in the header and "${addButtonText}" aria-label for add button`, () => {
+          expect(wrapper.findByTestId('crud-title').text()).toContain(titleText);
+          expect(findIssueCountBadgeAddButton().attributes('aria-label')).toBe(addButtonText);
+        });
       },
     );
 
@@ -299,30 +303,46 @@ describe('RelatedIssuesBlock', () => {
   });
 
   describe('headerText prop', () => {
-    it('renders the title with headerText when set', () => {
-      createComponent({ headerText: 'foo bar' });
+    describe('when headerText is set', () => {
+      beforeEach(() => {
+        createComponent({ headerText: 'foo bar' });
+      });
 
-      expect(wrapper.findByTestId('crud-title').text()).toContain('foo bar');
+      it('renders the title with headerText', () => {
+        expect(wrapper.findByTestId('crud-title').text()).toContain('foo bar');
+      });
     });
 
-    it('renders the issuable type title when headerText is empty', () => {
-      createComponent({ headerText: '' });
+    describe('when headerText is empty', () => {
+      beforeEach(() => {
+        createComponent({ headerText: '' });
+      });
 
-      expect(wrapper.findByTestId('crud-title').text()).toContain('Linked items');
+      it('renders the issuable type title', () => {
+        expect(wrapper.findByTestId('crud-title').text()).toContain('Linked items');
+      });
     });
   });
 
   describe('canAdmin=true and addButtonText prop', () => {
-    it('sets the button text to addButtonText when set', () => {
-      createComponent({ canAdmin: true, addButtonText: 'do foo' });
+    describe('when addButtonText is set', () => {
+      beforeEach(() => {
+        createComponent({ canAdmin: true, addButtonText: 'do foo' });
+      });
 
-      expect(findCrudComponent().props('toggleText')).toBe('do foo');
+      it('sets the button text to addButtonText', () => {
+        expect(findCrudComponent().props('toggleText')).toBe('do foo');
+      });
     });
 
-    it('uses the default button text when addButtonText is empty', () => {
-      createComponent({ canAdmin: true, addButtonText: '' });
+    describe('when addButtonText is empty', () => {
+      beforeEach(() => {
+        createComponent({ canAdmin: true, addButtonText: '' });
+      });
 
-      expect(findCrudComponent().props('toggleText')).toBe('Add');
+      it('uses the default button text', () => {
+        expect(findCrudComponent().props('toggleText')).toBe('Add');
+      });
     });
   });
 });

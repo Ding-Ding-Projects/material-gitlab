@@ -115,7 +115,7 @@ describe('workspaces/admin_settings/components/availability_toggle.vue', () => {
       });
     });
 
-    it('removes agent from mappedAgents data in store when mutation is successful', async () => {
+    it('removes agent from mappedAgents data in store after a successful mutation', async () => {
       // This agent ID exists in ORGANIZATION_MAPPED_AGENTS_QUERY_RESULT
       const MOCK_MAPPED_AGENT_ID = 'gid://gitlab/Clusters::Agent/10';
 
@@ -162,7 +162,7 @@ describe('workspaces/admin_settings/components/availability_toggle.vue', () => {
       });
     });
 
-    it('adds agent to mappedAgents data in store when mutation is successful', async () => {
+    it('adds agent to mappedAgents data in store after a successful mutation', async () => {
       // This agent ID does not exist in ORGANIZATION_MAPPED_AGENTS_QUERY_RESULT
       const MOCK_UNMAPPED_AGENT_ID = 'gid://gitlab/Clusters::Agent/6';
 
@@ -183,27 +183,33 @@ describe('workspaces/admin_settings/components/availability_toggle.vue', () => {
   });
 
   describe('on mutation error', () => {
-    it.each`
+    describe.each`
       isMapped | createResult                                                   | deleteResult                                                   | expectedErrorMessage
       ${true}  | ${CREATE_ORG_CLUSTER_AGENT_MAPPING_MUTATION_RESULT}            | ${DELETE_ORG_CLUSTER_AGENT_MAPPING_MUTATION_RESULT_WITH_ERROR} | ${DELETE_ORG_CLUSTER_AGENT_MAPPING_MUTATION_RESULT_WITH_ERROR.data.organizationDeleteClusterAgentMapping.errors[0]}
       ${false} | ${CREATE_ORG_CLUSTER_AGENT_MAPPING_MUTATION_RESULT_WITH_ERROR} | ${DELETE_ORG_CLUSTER_AGENT_MAPPING_MUTATION_RESULT}            | ${CREATE_ORG_CLUSTER_AGENT_MAPPING_MUTATION_RESULT_WITH_ERROR.data.organizationCreateClusterAgentMapping.errors[0]}
     `(
-      'handles error when mutation fails when an agent is mapped = $isMapped',
-      async ({ isMapped, createResult, deleteResult, expectedErrorMessage }) => {
-        setupApolloProvider(createResult, deleteResult);
-        buildWrapper({
-          isMapped,
+      'when an agent is mapped = $isMapped',
+      ({ isMapped, createResult, deleteResult, expectedErrorMessage }) => {
+        beforeEach(async () => {
+          setupApolloProvider(createResult, deleteResult);
+          buildWrapper({
+            isMapped,
+          });
+          findToggle().vm.$emit('change');
+          await waitForPromises();
+          await nextTick();
         });
-        findToggle().vm.$emit('change');
-        await waitForPromises();
-        await nextTick();
 
-        expect(findToggle().props('disabled')).toBe(false);
-        expect(findErrorMessage().text()).toEqual('Unable to complete request. Please try again.');
-        expect(logError).toHaveBeenCalledWith(
-          'Error updating Workspaces agent availability',
-          expectedErrorMessage,
-        );
+        it('handles the mutation error', () => {
+          expect(findToggle().props('disabled')).toBe(false);
+          expect(findErrorMessage().text()).toEqual(
+            'Unable to complete request. Please try again.',
+          );
+          expect(logError).toHaveBeenCalledWith(
+            'Error updating Workspaces agent availability',
+            expectedErrorMessage,
+          );
+        });
       },
     );
   });

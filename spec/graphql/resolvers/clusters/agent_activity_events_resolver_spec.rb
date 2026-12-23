@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Resolvers::Clusters::AgentActivityEventsResolver do
+RSpec.describe Resolvers::Clusters::AgentActivityEventsResolver, feature_category: :deployment_management do
   include GraphqlHelpers
 
   it { expect(described_class.type).to eq(Types::Clusters::AgentActivityEventType) }
@@ -19,10 +19,10 @@ RSpec.describe Resolvers::Clusters::AgentActivityEventsResolver do
       allow(agent).to receive(:activity_events).and_return(events)
     end
 
-    subject { resolve(described_class, obj: agent, ctx: ctx) }
+    subject(:resolved) { resolve(described_class, obj: agent, ctx: ctx) }
 
     it 'returns events associated with the agent' do
-      expect(subject).to eq(events)
+      expect(resolved).to eq(events)
     end
 
     context 'user does not have permission' do

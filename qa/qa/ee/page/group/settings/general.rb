@@ -38,6 +38,10 @@ module QA
                   element 'repository-size-limit-field'
                 end
 
+                view 'ee/app/assets/javascripts/groups_projects/components/repository_size_limit_field.vue' do
+                  element 'repository-size-limit-field'
+                end
+
                 view 'ee/app/views/groups/_templates_setting.html.haml' do
                   element 'file-template-repositories-container'
                   element 'save-changes-button'
@@ -75,7 +79,7 @@ module QA
 
               # GitLab UI Token Selector (https://gitlab-org.gitlab.io/gitlab-ui/?path=/story/base-token-selector--default)
               # `data-qa-*` can only be added to the wrapper so custom selector used to find token close buttons and text input
-              find_element('ip-restriction-field').all('[data-testid="close-icon"]', minimum: 0).each(&:click)
+              find_element('ip-restriction-field').find_all('[data-testid="close-icon"]', minimum: 0).each(&:click)
 
               ip_restriction_field_input = find_element('ip-restriction-field').find('input[type="text"]')
               ip_restriction_field_input.set ip_address
@@ -114,17 +118,12 @@ module QA
               super
             end
 
-            def has_secrets_manager_enabled?
+            def has_secrets_manager_permissions_section?
               expand_content('permissions-settings')
               super
             end
 
-            def enable_secrets_manager
-              expand_content('permissions-settings')
-              super
-            end
-
-            def disable_secrets_manager
+            def has_no_secrets_manager_permissions_section?
               expand_content('permissions-settings')
               super
             end
@@ -154,27 +153,7 @@ module QA
               super
             end
 
-            def add_group_permission(group_path:, scopes:)
-              expand_content('permissions-settings')
-              super
-            end
-
-            def has_group_permission?(group_name:, scopes:)
-              expand_content('permissions-settings')
-              super
-            end
-
             def delete_role_permission(role_name:)
-              expand_content('permissions-settings')
-              super
-            end
-
-            def delete_group_permission(group_name:)
-              expand_content('permissions-settings')
-              super
-            end
-
-            def alert_text
               expand_content('permissions-settings')
               super
             end

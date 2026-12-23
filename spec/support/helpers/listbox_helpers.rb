@@ -32,18 +32,18 @@ module ListboxHelpers
   end
 
   def expect_no_listbox_item(text)
-    expect(page).not_to have_css('.gl-new-dropdown-item[role="option"]', text: text)
+    expect(page).to have_no_css('.gl-new-dropdown-item[role="option"]', text: text)
   end
 
   def expect_listbox_items(items)
-    expect(page).to have_selector('.gl-new-dropdown-item[role="option"]', count: items.size)
+    expect(page).to have_css('.gl-new-dropdown-item[role="option"]', count: items.size)
     items.each { |item| expect_listbox_item(item) }
   end
 
   def expect_listbox_role_names(roles)
-    expect(page).to have_selector('[data-testid="role-name"]', count: roles.size)
+    expect(page).to have_css('[data-testid="role-name"]', count: roles.size)
     roles.each do |role|
-      expect(page).to have_selector('[data-testid="role-name"]', text: role)
+      expect(page).to have_css('[data-testid="role-name"]', text: role)
     end
   end
 

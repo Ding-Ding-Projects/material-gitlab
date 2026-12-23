@@ -11,7 +11,7 @@ module Clusters
       end
 
       def execute
-        return error_no_permissions unless current_user.can?(:create_cluster, token.agent.project)
+        return error_no_permissions unless Ability.allowed?(current_user, :create_cluster, token.agent.project)
 
         if token.revoke!
           log_activity_event(token)

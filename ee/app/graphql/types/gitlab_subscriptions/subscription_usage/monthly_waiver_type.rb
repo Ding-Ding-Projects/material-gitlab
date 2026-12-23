@@ -7,6 +7,8 @@ module Types
         graphql_name 'GitlabSubscriptionMonthlyWaiver'
         description 'GitLab Credits used from the Monthly Waiver allocation'
 
+        authorize_granular_token parent_authorizes: :read_subscription_usage
+
         authorize :read_subscription_usage
 
         field :total_credits,

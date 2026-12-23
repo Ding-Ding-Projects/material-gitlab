@@ -31,7 +31,7 @@ RSpec.describe 'devise/registrations/_password_input', feature_category: :system
     it 'does not render the password length hint' do
       render
 
-      expect(rendered).not_to have_content(password_length_hint)
+      expect(rendered).to have_no_content(password_length_hint)
     end
 
     it 'marks the password field as required' do

@@ -39,11 +39,10 @@ describe('SnoozeTodoModal', () => {
     return nextTick();
   };
 
-  const createComponent = ({ mountFn = shallowMountExtended, props = {} } = {}) => {
+  const createComponent = ({ mountFn = shallowMountExtended } = {}) => {
     wrapper = mountFn(SnoozeTodoModal, {
       propsData: {
         todo: mockTodo,
-        ...props,
       },
       stubs: {
         GlModal: stubComponent(GlModal, {
@@ -121,24 +120,26 @@ describe('SnoozeTodoModal', () => {
     });
   });
 
-  it('triggers the snooze mutation and tracks an event when submitting the form', async () => {
-    createComponent({ mountFn: mountExtended });
-    const trackingSpy = mockTracking(undefined, wrapper.element, jest.spyOn);
-    const time = '15:00';
-    const date = '2025-01-01';
-    const expectedTimestamp = `${date}T${time}:00.000Z`;
-    await setTime(time);
-    await setDate(date);
-    submitForm();
+  describe('when submitting the form', () => {
+    it('triggers the snooze mutation and tracks an event', async () => {
+      createComponent({ mountFn: mountExtended });
+      const trackingSpy = mockTracking(undefined, wrapper.element, jest.spyOn);
+      const time = '15:00';
+      const date = '2025-01-01';
+      const expectedTimestamp = `${date}T${time}:00.000Z`;
+      await setTime(time);
+      await setDate(date);
+      submitForm();
 
-    expect(wrapper.emitted().submit[0]).toEqual([new Date(expectedTimestamp)]);
-    expect(trackingSpy).toHaveBeenCalledWith(undefined, 'click_todo_item_action', {
-      label: 'snooze_until_a_specific_date_and_time',
-      extra: {
-        snooze_until: expectedTimestamp,
-      },
+      expect(wrapper.emitted().submit[0]).toEqual([new Date(expectedTimestamp)]);
+      expect(trackingSpy).toHaveBeenCalledWith(undefined, 'click_todo_item_action', {
+        label: 'snooze_until_a_specific_date_and_time',
+        extra: {
+          snooze_until: expectedTimestamp,
+        },
+      });
+
+      unmockTracking();
     });
-
-    unmockTracking();
   });
 });

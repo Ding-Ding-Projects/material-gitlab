@@ -1,5 +1,5 @@
 ---
-stage: Create
+stage: GitLab Dedicated
 group: Import
 info: Any user with at least the Maintainer role can merge updates to this content. For details, see <https://docs.gitlab.com/development/development_processes/#development-guidelines-review>.
 title: Principles of Importer Design
@@ -21,7 +21,7 @@ title: Principles of Importer Design
 
 ## Logging
 
-- Logs should contain the importer type such as `github`, `bitbucket`, `bitbucket_server`. You can find a full list of import sources in [`Gitlab::ImportSources`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/lib/gitlab/import_sources.rb#L12).
+- Logs should contain the importer type such as `github`, `bitbucket`, `bitbucket_server`, `gitea`. You can find a full list of import sources in [`Gitlab::ImportSources`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/lib/gitlab/import_sources.rb#L12).
 - Logs should include any information likely to aid in debugging:
   - Object identifiers such as `id`, `iid`, and type of object
   - Error or status messages

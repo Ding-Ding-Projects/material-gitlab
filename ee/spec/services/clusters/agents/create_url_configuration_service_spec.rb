@@ -84,7 +84,7 @@ RSpec.describe Clusters::Agents::CreateUrlConfigurationService, feature_category
           response = service.execute
 
           expect(response.status).to eq(:error)
-          expect(response.message).to eq(['Url is not a valid URL'])
+          expect(response.message).to match_array(['Url is blocked: Only allowed schemes are grpc, grpcs'])
         end
       end
 

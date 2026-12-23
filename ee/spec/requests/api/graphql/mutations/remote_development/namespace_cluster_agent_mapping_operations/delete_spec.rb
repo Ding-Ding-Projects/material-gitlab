@@ -65,6 +65,45 @@ RSpec.describe 'Remove existing mapping between a cluster and a group', feature_
 
       let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
     end
+
+    context 'when the mutation returns the mapping' do
+      let(:mutation) do
+        graphql_mutation(:namespace_delete_remote_development_cluster_agent_mapping, all_mutation_args,
+          'namespaceClusterAgentMapping { id } errors')
+      end
+
+      let(:token_assignables) do
+        token_permissions.map { |p| ::Authz::PermissionGroups::Assignable.preferred_for_permission(p).name }
+      end
+
+      let(:pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(namespace), permissions: token_assignables)
+      end
+
+      context 'when the token can delete and read cluster agent mappings' do
+        let(:token_permissions) { %i[delete_cluster_agent_mapping read_namespace_cluster_agent_mapping] }
+
+        it 'returns the mapping', :aggregate_failures do
+          post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+          expect_graphql_errors_to_be_empty
+          expect(mutation_response.dig('namespaceClusterAgentMapping', 'id'))
+            .to eq(deleted_mapping.to_global_id.to_s)
+        end
+      end
+
+      context 'when the token can only delete cluster agent mappings' do
+        let(:token_permissions) { %i[delete_cluster_agent_mapping] }
+
+        it 'deletes the mapping without returning it', :aggregate_failures do
+          post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+          expect_graphql_errors_to_be_empty
+          expect(mutation_response['errors']).to be_empty
+          expect(mutation_response['namespaceClusterAgentMapping']).to be_nil
+        end
+      end
+    end
   end
 
   context 'when the params are valid' do
@@ -87,6 +126,28 @@ RSpec.describe 'Remove existing mapping between a cluster and a group', feature_
 
     context 'when user is an admin' do
       let_it_be(:current_user) { create(:admin) }
+
+      it_behaves_like 'a successful mutation'
+    end
+
+    context 'when the user can create but not delete cluster agent mappings' do
+      before do
+        stub_ability(current_user, namespace, delete_cluster_agent_mapping: false)
+      end
+
+      it_behaves_like 'a mutation on an unauthorized resource'
+
+      it 'does not delete a mapping' do
+        expect(RemoteDevelopment::CommonService).not_to receive(:execute)
+
+        post_graphql_mutation(mutation, current_user: current_user)
+      end
+    end
+
+    context 'when the user can delete but not create cluster agent mappings' do
+      before do
+        stub_ability(current_user, namespace, create_cluster_agent_mapping: false)
+      end
 
       it_behaves_like 'a successful mutation'
     end

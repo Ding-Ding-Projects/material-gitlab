@@ -45,6 +45,7 @@ RSpec.describe Notes::DestroyService, feature_category: :team_planning do
 
       it_behaves_like 'internal event tracking' do
         let(:namespace) { project.namespace }
+
         subject(:execute_service_action) { service_action }
       end
     end
@@ -79,7 +80,7 @@ RSpec.describe Notes::DestroyService, feature_category: :team_planning do
         described_class.new(repo_project, user).execute(note)
       end
 
-      context 'non-resolvable note' do
+      context 'with non-resolvable note' do
         let_it_be(:note) { create(:note, project: repo_project, noteable: merge_request) }
 
         it 'does not trigger GraphQL subscription mergeRequestMergeStatusUpdated' do
@@ -89,9 +90,9 @@ RSpec.describe Notes::DestroyService, feature_category: :team_planning do
         end
       end
 
-      context 'noteable highlight cache clearing' do
+      context 'for noteable highlight cache clearing' do
         before do
-          allow(note.position).to receive(:unfolded_diff?) { true }
+          allow(note.position).to receive(:unfolded_diff?).and_return(true)
         end
 
         it 'clears noteable diff cache when it was unfolded for the note position' do
@@ -123,7 +124,7 @@ RSpec.describe Notes::DestroyService, feature_category: :team_planning do
       described_class.new(project, user).execute(note)
     end
 
-    context 'wiki page note' do
+    context 'for wiki page note' do
       let(:wiki_page_meta) { create(:wiki_page_meta, :for_wiki_page, container: project) }
       let(:note) { create(:note, project: project, noteable: wiki_page_meta, author: user, note: "Old note") }
 
@@ -136,7 +137,7 @@ RSpec.describe Notes::DestroyService, feature_category: :team_planning do
       end
     end
 
-    context 'instrumentation service for work items' do
+    context 'for instrumentation service for work items' do
       def execute_note_service
         described_class.new(project, user).execute(note)
       end

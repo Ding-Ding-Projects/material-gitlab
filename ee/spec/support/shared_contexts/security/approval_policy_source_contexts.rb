@@ -74,9 +74,3 @@ RSpec.shared_context 'with divergent fallback_behavior using existing approval_p
       .update!(content: { fallback_behavior: { fail: 'open' } })
   end
 end
-
-RSpec.shared_context 'with deprecate_scan_result_policies flag disabled' do
-  before do
-    stub_feature_flags(deprecate_scan_result_policies: false)
-  end
-end

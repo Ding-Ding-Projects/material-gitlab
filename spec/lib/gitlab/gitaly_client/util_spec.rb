@@ -17,20 +17,20 @@ RSpec.describe Gitlab::GitalyClient::Util do
       }
     end
 
-    subject do
+    subject(:repository) do
       described_class.repository(repository_storage, relative_path, gl_repository, gl_project_path)
     end
 
     it 'creates a Gitaly::Repository with the given data' do
       allow(Gitlab::Git::HookEnv).to receive(:all).with(gl_repository).and_return(git_env)
 
-      expect(subject).to be_a(Gitaly::Repository)
-      expect(subject.storage_name).to eq(repository_storage)
-      expect(subject.relative_path).to eq(relative_path)
-      expect(subject.gl_repository).to eq(gl_repository)
-      expect(subject.git_object_directory).to eq(git_object_directory)
-      expect(subject.git_alternate_object_directories).to eq(git_alternate_object_directory)
-      expect(subject.gl_project_path).to eq(gl_project_path)
+      expect(repository).to be_a(Gitaly::Repository)
+      expect(repository.storage_name).to eq(repository_storage)
+      expect(repository.relative_path).to eq(relative_path)
+      expect(repository.gl_repository).to eq(gl_repository)
+      expect(repository.git_object_directory).to eq(git_object_directory)
+      expect(repository.git_alternate_object_directories).to eq(git_alternate_object_directory)
+      expect(repository.gl_project_path).to eq(gl_project_path)
     end
   end
 end

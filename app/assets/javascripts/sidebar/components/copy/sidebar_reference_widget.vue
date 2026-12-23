@@ -23,6 +23,9 @@ export default {
   },
   apollo: {
     reference: {
+      context: {
+        batchKey: 'MRSidebarData',
+      },
       query() {
         return referenceQueries[this.issuableType].query;
       },

@@ -73,29 +73,11 @@ RSpec.describe Gitlab::View::Presenter::Base do
     end
   end
 
-  describe '#can?' do
-    context 'user is not allowed' do
-      it 'returns false' do
-        presenter = presenter_class.new(build_stubbed(:project))
+  describe '#declarative_policy_delegate' do
+    it 'returns the subject so permission checks use its policy' do
+      presenter = presenter_class.new(project)
 
-        expect(presenter.can?(nil, :read_project)).to be_falsy
-      end
-    end
-
-    context 'user is allowed' do
-      it 'returns true' do
-        presenter = presenter_class.new(build_stubbed(:project, :public))
-
-        expect(presenter.can?(nil, :read_project)).to be_truthy
-      end
-    end
-
-    context 'subject is overridden' do
-      it 'returns true' do
-        presenter = presenter_class.new(build_stubbed(:project, :public))
-
-        expect(presenter.can?(nil, :read_project, build_stubbed(:project))).to be_falsy
-      end
+      expect(presenter.declarative_policy_delegate).to be(project)
     end
   end
 

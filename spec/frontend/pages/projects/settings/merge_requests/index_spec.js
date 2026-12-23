@@ -30,75 +30,87 @@ describe('Merge requests settings page', () => {
   };
 
   describe('automatic rebase setting', () => {
-    it('hides checkbox when merge commit is selected on load', async () => {
-      createFixture('merge');
-      await loadScript();
+    describe('when merge commit is selected on load', () => {
+      it('hides checkbox', async () => {
+        createFixture('merge');
+        await loadScript();
 
-      expect(document.querySelector('.js-automatic-rebase-setting')).toHaveClass('gl-hidden');
+        expect(document.querySelector('.js-automatic-rebase-setting')).toHaveClass('gl-hidden');
+      });
     });
 
-    it('moves checkbox to rebase_merge container when semi-linear is selected on load', async () => {
-      createFixture('rebase_merge');
-      await loadScript();
+    describe('when semi-linear is selected on load', () => {
+      it('moves checkbox to rebase_merge container', async () => {
+        createFixture('rebase_merge');
+        await loadScript();
 
-      const setting = document.querySelector('.js-automatic-rebase-setting');
+        const setting = document.querySelector('.js-automatic-rebase-setting');
 
-      expect(setting.parentElement).toHaveClass('js-rebase-merge-container');
-      expect(setting).not.toHaveClass('gl-hidden');
-      expect(setting).toHaveClass('gl-ml-6');
+        expect(setting.parentElement).toHaveClass('js-rebase-merge-container');
+        expect(setting).not.toHaveClass('gl-hidden');
+        expect(setting).toHaveClass('gl-ml-6');
+      });
     });
 
-    it('moves checkbox to ff container when fast-forward is selected on load', async () => {
-      createFixture('ff');
-      await loadScript();
+    describe('when fast-forward is selected on load', () => {
+      it('moves checkbox to ff container', async () => {
+        createFixture('ff');
+        await loadScript();
 
-      const setting = document.querySelector('.js-automatic-rebase-setting');
+        const setting = document.querySelector('.js-automatic-rebase-setting');
 
-      expect(setting.parentElement).toHaveClass('js-fast-forward-container');
-      expect(setting).not.toHaveClass('gl-hidden');
-      expect(setting).toHaveClass('gl-ml-6');
+        expect(setting.parentElement).toHaveClass('js-fast-forward-container');
+        expect(setting).not.toHaveClass('gl-hidden');
+        expect(setting).toHaveClass('gl-ml-6');
+      });
     });
 
-    it('moves checkbox when radio selection changes', async () => {
-      createFixture('merge');
-      await loadScript();
+    describe('when radio selection changes', () => {
+      it('moves checkbox', async () => {
+        createFixture('merge');
+        await loadScript();
 
-      const ffRadio = document.querySelector('input[value="ff"]');
-      ffRadio.checked = true;
-      ffRadio.dispatchEvent(new Event('change'));
+        const ffRadio = document.querySelector('input[value="ff"]');
+        ffRadio.checked = true;
+        ffRadio.dispatchEvent(new Event('change'));
 
-      const setting = document.querySelector('.js-automatic-rebase-setting');
+        const setting = document.querySelector('.js-automatic-rebase-setting');
 
-      expect(setting.parentElement).toHaveClass('js-fast-forward-container');
-      expect(setting).not.toHaveClass('gl-hidden');
+        expect(setting.parentElement).toHaveClass('js-fast-forward-container');
+        expect(setting).not.toHaveClass('gl-hidden');
+      });
     });
 
-    it('hides checkbox when switching to merge commit', async () => {
-      createFixture('ff');
-      await loadScript();
+    describe('when switching to merge commit', () => {
+      it('hides checkbox', async () => {
+        createFixture('ff');
+        await loadScript();
 
-      const mergeRadio = document.querySelector('input[value="merge"]');
-      mergeRadio.checked = true;
-      mergeRadio.dispatchEvent(new Event('change'));
+        const mergeRadio = document.querySelector('input[value="merge"]');
+        mergeRadio.checked = true;
+        mergeRadio.dispatchEvent(new Event('change'));
 
-      expect(document.querySelector('.js-automatic-rebase-setting')).toHaveClass('gl-hidden');
+        expect(document.querySelector('.js-automatic-rebase-setting')).toHaveClass('gl-hidden');
+      });
     });
 
-    it('moves checkbox between containers when switching merge methods', async () => {
-      createFixture('rebase_merge');
-      await loadScript();
+    describe('when switching merge methods', () => {
+      it('moves checkbox between containers', async () => {
+        createFixture('rebase_merge');
+        await loadScript();
 
-      let setting = document.querySelector('.js-automatic-rebase-setting');
+        let setting = document.querySelector('.js-automatic-rebase-setting');
 
-      expect(setting.parentElement).toHaveClass('js-rebase-merge-container');
+        expect(setting.parentElement).toHaveClass('js-rebase-merge-container');
 
-      const ffRadio = document.querySelector('input[value="ff"]');
-      ffRadio.checked = true;
-      ffRadio.dispatchEvent(new Event('change'));
+        const ffRadio = document.querySelector('input[value="ff"]');
+        ffRadio.checked = true;
+        ffRadio.dispatchEvent(new Event('change'));
 
-      setting = document.querySelector('.js-automatic-rebase-setting');
+        setting = document.querySelector('.js-automatic-rebase-setting');
 
-      expect(setting.parentElement).toHaveClass('js-fast-forward-container');
+        expect(setting.parentElement).toHaveClass('js-fast-forward-container');
+      });
     });
   });
 

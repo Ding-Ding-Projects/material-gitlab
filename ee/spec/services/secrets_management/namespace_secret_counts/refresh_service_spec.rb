@@ -162,7 +162,7 @@ RSpec.describe SecretsManagement::NamespaceSecretCounts::RefreshService, feature
               .and_raise(SecretsManagement::SecretsManagerClient::ApiError, 'boom')
           end
 
-          it 'lets the exception propagate so Sidekiq can retry' do
+          it 'lets the exception propagate' do
             expect { execute }
               .to raise_error(SecretsManagement::SecretsManagerClient::ApiError, 'boom')
           end
@@ -182,7 +182,7 @@ RSpec.describe SecretsManagement::NamespaceSecretCounts::RefreshService, feature
               .and_raise(SecretsManagement::SecretsManagerClient::ConnectionError, 'down')
           end
 
-          it 'lets the exception propagate so Sidekiq can retry' do
+          it 'lets the exception propagate' do
             expect { execute }
               .to raise_error(SecretsManagement::SecretsManagerClient::ConnectionError, 'down')
           end

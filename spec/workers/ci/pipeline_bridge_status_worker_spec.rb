@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Ci::PipelineBridgeStatusWorker, feature_category: :continuous_integration do
   describe '#perform' do
-    subject { described_class.new.perform(pipeline_id) }
+    subject(:perform_worker) { described_class.new.perform(pipeline_id) }
 
     context 'when pipeline exists' do
       let(:pipeline) { create(:ci_pipeline) }
@@ -20,7 +20,7 @@ RSpec.describe Ci::PipelineBridgeStatusWorker, feature_category: :continuous_int
 
         expect(service).to receive(:execute).with(pipeline)
 
-        subject
+        perform_worker
       end
     end
 
@@ -31,7 +31,7 @@ RSpec.describe Ci::PipelineBridgeStatusWorker, feature_category: :continuous_int
         expect(Ci::PipelineBridgeStatusService)
           .not_to receive(:new)
 
-        subject
+        perform_worker
       end
     end
   end

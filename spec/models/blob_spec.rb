@@ -121,7 +121,7 @@ RSpec.describe Blob, feature_category: :source_code_management do
 
   describe '#data' do
     shared_examples '#data checks' do
-      context 'using a binary blob' do
+      context 'with a binary blob' do
         it 'returns the data as-is' do
           data = "\n\xFF\xB9\xC3"
           blob = fake_blob(binary: true, data: data, container: container)
@@ -130,7 +130,7 @@ RSpec.describe Blob, feature_category: :source_code_management do
         end
       end
 
-      context 'using a text blob' do
+      context 'with a text blob' do
         it 'converts the data to UTF-8' do
           blob = fake_blob(binary: false, data: "\n\xFF\xB9\xC3", container: container)
 
@@ -155,6 +155,55 @@ RSpec.describe Blob, feature_category: :source_code_management do
       let(:container) { project_snippet }
 
       it_behaves_like '#data checks'
+    end
+  end
+
+  describe '#content_sha256' do
+    let_it_be(:project) { create(:project, :repository) }
+
+    let(:sha) { project.commit.sha }
+    let(:blob) { project.repository.blob_at(sha, path, limit: 1) }
+    let(:content_sha256) do
+      fully_loaded_blob = project.repository.blob_at(sha, path, limit: 1)
+      fully_loaded_blob.load_all_data!
+
+      Digest::SHA256.hexdigest(fully_loaded_blob.data)
+    end
+
+    subject(:blob_content_sha256) { blob.content_sha256 }
+
+    where(:path, :streamable) do
+      'README.md'                     | true
+      'encoding/russian.rb'           | true
+      'files/images/6049019_460s.jpg' | true
+      'encoding/iso8859.txt'          | false
+    end
+
+    with_them do
+      it 'returns the hash of the full data' do
+        expect(blob_content_sha256).to eq(content_sha256)
+      end
+
+      it 'loads the whole blob only when the data is converted' do
+        if streamable
+          expect(blob.__getobj__).not_to receive(:load_all_data!)
+        else
+          expect(blob.__getobj__).to receive(:load_all_data!).and_call_original
+        end
+
+        blob_content_sha256
+      end
+    end
+
+    context 'when the blob is fully loaded' do
+      let(:path) { 'README.md' }
+      let(:blob) { project.repository.blob_at(sha, path) }
+
+      it 'does not call Gitaly' do
+        expect(project.repository.gitaly_blob_client).not_to receive(:each_blob_chunk)
+
+        expect(blob_content_sha256).to eq(content_sha256)
+      end
     end
   end
 
@@ -211,7 +260,7 @@ RSpec.describe Blob, feature_category: :source_code_management do
   end
 
   describe '#binary?' do
-    context 'an lfs object' do
+    context 'with an lfs object' do
       where(:filename, :is_binary) do
         'file.pdf' | true
         'file.md'  | false
@@ -230,11 +279,11 @@ RSpec.describe Blob, feature_category: :source_code_management do
       end
     end
 
-    context 'a non-lfs object' do
+    context 'with a non-lfs object' do
       let(:blob) { fake_blob(path: 'anything', container: project) }
 
       it 'delegates to binary_in_repo?' do
-        expect(blob).to receive(:binary_in_repo?) { :result }
+        expect(blob).to receive(:binary_in_repo?).and_return(:result)
 
         expect(blob.binary?).to eq(:result)
       end
@@ -431,7 +480,7 @@ RSpec.describe Blob, feature_category: :source_code_management do
         end
       end
 
-      context 'default' do
+      context 'with default settings' do
         it 'returns viewer for Mermaid' do
           blob = fake_blob(path: 'file.mermaid')
 
@@ -604,17 +653,17 @@ RSpec.describe Blob, feature_category: :source_code_management do
   describe 'policy' do
     let(:project) { build_stubbed(:project) }
 
-    subject { described_class.new(fake_blob(path: 'foo'), project) }
+    subject(:blob) { described_class.new(fake_blob(path: 'foo'), project) }
 
     it 'works with policy' do
-      expect(Ability.allowed?(project.creator, :read_blob, subject)).to be_truthy
+      expect(Ability.allowed?(project.creator, :read_blob, blob)).to be_truthy
     end
 
     context 'when project is nil' do
-      subject { described_class.new(fake_blob(path: 'foo')) }
+      subject(:blob) { described_class.new(fake_blob(path: 'foo')) }
 
       it 'does not err' do
-        expect(Ability.allowed?(project.creator, :read_blob, subject)).to be_falsey
+        expect(Ability.allowed?(project.creator, :read_blob, blob)).to be_falsey
       end
     end
   end

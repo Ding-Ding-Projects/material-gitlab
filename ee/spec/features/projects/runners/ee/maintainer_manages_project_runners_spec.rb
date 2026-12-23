@@ -25,7 +25,7 @@ RSpec.describe 'Maintainer manages project runners', feature_category: :fleet_vi
     it 'is not shown' do
       click_on 'Other available project runners'
 
-      expect(page).not_to have_content(other_project_runner.short_sha)
+      expect(page).to have_no_content(other_project_runner.short_sha)
     end
   end
 end

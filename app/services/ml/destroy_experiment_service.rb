@@ -7,7 +7,13 @@ module Ml
     end
 
     def execute
-      if @experiment.destroy
+      destroyed = if Feature.enabled?(:ml_delete_experiments_in_batches, @experiment.project)
+                    @experiment.mark_for_deletion
+                  else
+                    @experiment.destroy
+                  end
+
+      if destroyed
         ServiceResponse.success(payload: payload)
       else
         ServiceResponse.error(message: @experiment.errors.full_messages, payload: payload)

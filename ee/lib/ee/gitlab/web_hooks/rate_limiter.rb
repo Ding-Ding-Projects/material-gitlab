@@ -14,15 +14,15 @@ module EE
         ULTIMATE_MID_RANGE = (1_000..4_999)
 
         LIMIT_MAP = {
-          Plan::BRONZE => PREMIUM_MID_RANGE,
-          Plan::SILVER => PREMIUM_MID_RANGE,
-          Plan::GOLD => ULTIMATE_MID_RANGE,
-          Plan::PREMIUM => PREMIUM_MID_RANGE,
-          Plan::PREMIUM_TRIAL => PREMIUM_MID_RANGE,
-          Plan::ULTIMATE => ULTIMATE_MID_RANGE,
-          Plan::ULTIMATE_TRIAL => ULTIMATE_MID_RANGE,
-          Plan::ULTIMATE_TRIAL_PAID_CUSTOMER => ULTIMATE_MID_RANGE,
-          Plan::OPEN_SOURCE => ULTIMATE_MID_RANGE
+          ::GitlabSubscriptions::SystemDefined::Plan::BRONZE => PREMIUM_MID_RANGE,
+          ::GitlabSubscriptions::SystemDefined::Plan::SILVER => PREMIUM_MID_RANGE,
+          ::GitlabSubscriptions::SystemDefined::Plan::GOLD => ULTIMATE_MID_RANGE,
+          ::GitlabSubscriptions::SystemDefined::Plan::PREMIUM => PREMIUM_MID_RANGE,
+          ::GitlabSubscriptions::SystemDefined::Plan::PREMIUM_TRIAL => PREMIUM_MID_RANGE,
+          ::GitlabSubscriptions::SystemDefined::Plan::ULTIMATE => ULTIMATE_MID_RANGE,
+          ::GitlabSubscriptions::SystemDefined::Plan::ULTIMATE_TRIAL => ULTIMATE_MID_RANGE,
+          ::GitlabSubscriptions::SystemDefined::Plan::ULTIMATE_TRIAL_PAID_CUSTOMER => ULTIMATE_MID_RANGE,
+          ::GitlabSubscriptions::SystemDefined::Plan::OPEN_SOURCE => ULTIMATE_MID_RANGE
         }.freeze
 
         private
@@ -30,7 +30,8 @@ module EE
         override :limit_name
         def limit_name
           strong_memoize(:ee_limit_name) do
-            next super unless paid_plan?
+            # Organization hooks have no namespace, so there is no plan or seat count to step on.
+            next super if organization_hook? || !paid_plan?
 
             # Limits for paid plans are stepped based on the number of seats
             # for the customer.
@@ -42,6 +43,13 @@ module EE
           end
         end
 
+        # Organization hooks share one plan's web_hook_calls limit. On GitLab.com that limit is set
+        # on the free plan. Plan.free is nil elsewhere, so this falls back to the default plan.
+        override :organization_plan
+        def organization_plan
+          ::GitlabSubscriptions::SystemDefined::Plan.free || super
+        end
+
         def paid_plan?
           plan.paid?
         end
@@ -51,7 +59,7 @@ module EE
         end
 
         def seats
-          @seats ||= root_namespace.gitlab_subscription.seats
+          @seats ||= root_namespace.actual_gitlab_subscription.seats
         end
       end
     end

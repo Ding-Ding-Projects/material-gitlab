@@ -4,13 +4,16 @@ class Groups::HooksController < Groups::ApplicationController
   include ::WebHooks::HookActions
 
   # Authorize
-  before_action :authorize_read_hook!, only: [:index, :show]
-  before_action :authorize_admin_hook!, except: [:index, :show]
+  before_action :authorize_read_hook!, only: :index
+  before_action :authorize_create_hook!, only: :create
+  before_action :authorize_update_hook!, only: [:edit, :update]
+  before_action :authorize_delete_hook!, only: :destroy
+  before_action :authorize_test_hook!, only: :test
   before_action :check_group_webhooks_available!
   before_action :hook, only: [:edit, :update, :test, :destroy]
   before_action :set_feature_available, only: :index
-  before_action :set_hide_search_settings, only: :index
-  before_action -> { check_rate_limit!(:web_hook_test, scope: [@group, current_user]) }, only: :test
+  before_action :set_hide_search_settings
+  before_action -> { check_rate_limit!(:web_hook_test, scope: { group: @group, user: current_user }) }, only: :test
 
   respond_to :html
 
@@ -19,7 +22,7 @@ class Groups::HooksController < Groups::ApplicationController
   urgency :low, [:test]
 
   def test
-    result = TestHooks::GroupService.new(hook, current_user, params[:trigger]).execute
+    result = TestHooks::GroupService.new(hook, current_user, permitted_params[:trigger]).execute
 
     if result.success?
       set_hook_execution_notice(result)
@@ -36,8 +39,16 @@ class Groups::HooksController < Groups::ApplicationController
     @group.hooks
   end
 
+  def hook_container
+    @group
+  end
+
   def hook
-    @hook ||= @group.hooks.find(params[:id])
+    @hook ||= @group.hooks.find(permitted_params[:id])
+  end
+
+  def permitted_params
+    params.permit(:id, :trigger)
   end
 
   def trigger_values
@@ -49,7 +60,7 @@ class Groups::HooksController < Groups::ApplicationController
   end
 
   def set_hide_search_settings
-    @hide_search_settings = !@feature_available
+    @hide_search_settings = true
   end
 
   def check_group_webhooks_available!
@@ -57,10 +68,22 @@ class Groups::HooksController < Groups::ApplicationController
   end
 
   def authorize_read_hook!
-    render_404 unless can?(current_user, :read_web_hook, group)
+    render_404 unless can?(current_user, :read_webhook, group)
   end
 
-  def authorize_admin_hook!
-    render_404 unless can?(current_user, :admin_web_hook, group)
+  def authorize_create_hook!
+    render_404 unless can?(current_user, :create_webhook, group)
+  end
+
+  def authorize_update_hook!
+    render_404 unless can?(current_user, :update_webhook, group)
+  end
+
+  def authorize_delete_hook!
+    render_404 unless can?(current_user, :delete_webhook, group)
+  end
+
+  def authorize_test_hook!
+    render_404 unless can?(current_user, :test_webhook, group)
   end
 end

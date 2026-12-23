@@ -349,7 +349,7 @@ RSpec.describe Gitlab::Database::BackgroundMigration::BatchedMigration, type: :m
 
       expect(results[migration1.id]).to eq(1000)
       expect(results[migration2.id]).to eq(500)
-      expect(results[migration_without_jobs.id]).to eq(nil)
+      expect(results[migration_without_jobs.id]).to be_nil
     end
   end
 
@@ -379,13 +379,13 @@ RSpec.describe Gitlab::Database::BackgroundMigration::BatchedMigration, type: :m
       let(:batched_migration) { build(:batched_background_migration) }
 
       it 'returns true' do
-        expect(batched_migration.interval_elapsed?).to eq(true)
+        expect(batched_migration.interval_elapsed?).to be(true)
       end
     end
 
     context 'when the migration has a last_job' do
-      let(:interval) { 2.minutes }
-      let(:batched_migration) { create(:batched_background_migration, interval: interval) }
+      let_it_be(:interval) { 2.minutes }
+      let_it_be_with_reload(:batched_migration) { create(:batched_background_migration, interval: interval) }
 
       context 'when the last_job is less than an interval old' do
         it 'returns false' do
@@ -394,7 +394,7 @@ RSpec.describe Gitlab::Database::BackgroundMigration::BatchedMigration, type: :m
               batched_migration: batched_migration,
               created_at: Time.current - 1.minute)
 
-            expect(batched_migration.interval_elapsed?).to eq(false)
+            expect(batched_migration.interval_elapsed?).to be(false)
           end
         end
       end
@@ -406,7 +406,7 @@ RSpec.describe Gitlab::Database::BackgroundMigration::BatchedMigration, type: :m
               batched_migration: batched_migration,
               created_at: Time.current - 2.minutes)
 
-            expect(batched_migration.interval_elapsed?).to eq(true)
+            expect(batched_migration.interval_elapsed?).to be(true)
           end
         end
       end
@@ -418,7 +418,7 @@ RSpec.describe Gitlab::Database::BackgroundMigration::BatchedMigration, type: :m
               batched_migration: batched_migration,
               created_at: Time.current - 3.minutes)
 
-            expect(batched_migration.interval_elapsed?).to eq(true)
+            expect(batched_migration.interval_elapsed?).to be(true)
           end
         end
       end
@@ -433,7 +433,7 @@ RSpec.describe Gitlab::Database::BackgroundMigration::BatchedMigration, type: :m
                 batched_migration: batched_migration,
                 created_at: Time.current - 1.minute - 57.seconds)
 
-              expect(batched_migration.interval_elapsed?(variance: variance)).to eq(false)
+              expect(batched_migration.interval_elapsed?(variance: variance)).to be(false)
             end
           end
         end
@@ -445,7 +445,7 @@ RSpec.describe Gitlab::Database::BackgroundMigration::BatchedMigration, type: :m
                 batched_migration: batched_migration,
                 created_at: Time.current - 1.minute - 58.seconds)
 
-              expect(batched_migration.interval_elapsed?(variance: variance)).to eq(true)
+              expect(batched_migration.interval_elapsed?(variance: variance)).to be(true)
             end
           end
         end
@@ -477,7 +477,7 @@ RSpec.describe Gitlab::Database::BackgroundMigration::BatchedMigration, type: :m
   end
 
   describe '#next_min_value' do
-    let!(:batched_migration) { create(:batched_background_migration) }
+    let_it_be_with_reload(:batched_migration) { create(:batched_background_migration) }
 
     context 'when a previous job exists' do
       let!(:batched_job) { create(:batched_background_migration_job, batched_migration: batched_migration) }
@@ -539,7 +539,7 @@ RSpec.describe Gitlab::Database::BackgroundMigration::BatchedMigration, type: :m
   end
 
   describe '#retry_failed_jobs!' do
-    let(:batched_migration) { create(:batched_background_migration, status: 'failed') }
+    let_it_be_with_reload(:batched_migration) { create(:batched_background_migration, status: 'failed') }
     let(:job_class) { Gitlab::BackgroundMigration::CopyColumnUsingBackgroundMigrationJob }
 
     subject(:retry_failed_jobs) { batched_migration.retry_failed_jobs! }
@@ -767,8 +767,7 @@ RSpec.describe Gitlab::Database::BackgroundMigration::BatchedMigration, type: :m
 
     context 'when there are enough jobs' do
       let_it_be(:number_of_jobs) { 10 }
-      let_it_be(:jobs) { create_list(:batched_background_migration_job, number_of_jobs, **common_attrs.merge(batched_migration: migration)) }
-      let!(:jobs) { create_list(:batched_background_migration_job, number_of_jobs, :succeeded, **common_attrs.merge(batched_migration: migration)) }
+      let_it_be(:jobs) { create_list(:batched_background_migration_job, number_of_jobs, :succeeded, **common_attrs.merge(batched_migration: migration)) }
 
       subject { migration.smoothed_time_efficiency(number_of_jobs: number_of_jobs) }
 
@@ -834,8 +833,8 @@ RSpec.describe Gitlab::Database::BackgroundMigration::BatchedMigration, type: :m
   describe '#optimize!' do
     subject(:optimize) { batched_migration.optimize! }
 
-    let(:batch_size) { 10_000 }
-    let(:batched_migration) { create(:batched_background_migration, batch_size: batch_size) }
+    let_it_be(:batch_size) { 10_000 }
+    let_it_be_with_reload(:batched_migration) { create(:batched_background_migration, batch_size: batch_size) }
 
     it 'does not update batch_size when efficiency is nil' do
       expect { optimize }.not_to change { batched_migration.reload.batch_size }
@@ -883,7 +882,7 @@ RSpec.describe Gitlab::Database::BackgroundMigration::BatchedMigration, type: :m
   describe '#on_hold?', :freeze_time do
     subject { migration.on_hold? }
 
-    let(:migration) { create(:batched_background_migration) }
+    let_it_be_with_reload(:migration) { create(:batched_background_migration) }
 
     it 'returns false if no on_hold_until is set' do
       migration.on_hold_until = nil
@@ -908,11 +907,7 @@ RSpec.describe Gitlab::Database::BackgroundMigration::BatchedMigration, type: :m
     subject { migration.progress }
 
     context 'when the migration is completed' do
-      let(:migration) do
-        create(:batched_background_migration, :finished, total_tuple_count: 1).tap do |record|
-          create(:batched_background_migration_job, :succeeded, batched_migration: record, batch_size: 1)
-        end
-      end
+      let(:migration) { build_stubbed(:batched_background_migration, :finished, total_tuple_count: 1) }
 
       it 'returns 100' do
         expect(subject).to be 100
@@ -920,11 +915,7 @@ RSpec.describe Gitlab::Database::BackgroundMigration::BatchedMigration, type: :m
     end
 
     context 'when the migration is finalized' do
-      let(:migration) do
-        create(:batched_background_migration, :finalized, total_tuple_count: 1).tap do |record|
-          create(:batched_background_migration_job, :succeeded, batched_migration: record, batch_size: 1)
-        end
-      end
+      let(:migration) { build_stubbed(:batched_background_migration, :finalized, total_tuple_count: 1) }
 
       it 'returns 100' do
         expect(subject).to be 100
@@ -932,11 +923,7 @@ RSpec.describe Gitlab::Database::BackgroundMigration::BatchedMigration, type: :m
     end
 
     context 'when the status is finished' do
-      let(:migration) do
-        create(:batched_background_migration, :finished, total_tuple_count: 100).tap do |record|
-          create(:batched_background_migration_job, :succeeded, batched_migration: record, batch_size: 5)
-        end
-      end
+      let(:migration) { build_stubbed(:batched_background_migration, :finished, total_tuple_count: 100) }
 
       it 'returns 100' do
         expect(subject).to be 100
@@ -969,13 +956,25 @@ RSpec.describe Gitlab::Database::BackgroundMigration::BatchedMigration, type: :m
         expect(subject).to be 8.0
       end
     end
+
+    context 'when the migrated tuple count exceeds the estimated total' do
+      let(:migration) { create(:batched_background_migration, :active, total_tuple_count: 3) }
+
+      let!(:batched_job) do
+        create(:batched_background_migration_job, :succeeded, batched_migration: migration, batch_size: 10_000)
+      end
+
+      it 'caps the estimated progress at 99 percent' do
+        expect(migration.progress).to eq(99.0)
+      end
+    end
   end
 
   describe '#compute_estimated_seconds_remaining' do
     let(:batched_migration) { create(:batched_background_migration, :active, total_tuple_count: 100, interval: 120) }
 
     context 'when migration is finished' do
-      let(:batched_migration) { create(:batched_background_migration, :finished, total_tuple_count: 100) }
+      let(:batched_migration) { build_stubbed(:batched_background_migration, :finished, total_tuple_count: 100) }
 
       it 'returns nil' do
         expect(batched_migration.compute_estimated_seconds_remaining).to be_nil
@@ -983,7 +982,7 @@ RSpec.describe Gitlab::Database::BackgroundMigration::BatchedMigration, type: :m
     end
 
     context 'when migration is finalized' do
-      let(:batched_migration) { create(:batched_background_migration, :finalized, total_tuple_count: 100) }
+      let(:batched_migration) { build_stubbed(:batched_background_migration, :finalized, total_tuple_count: 100) }
 
       it 'returns nil' do
         expect(batched_migration.compute_estimated_seconds_remaining).to be_nil
@@ -1095,7 +1094,7 @@ RSpec.describe Gitlab::Database::BackgroundMigration::BatchedMigration, type: :m
     end
 
     context 'when migration is finished' do
-      let(:batched_migration) { create(:batched_background_migration, :finished, total_tuple_count: 100) }
+      let(:batched_migration) { build_stubbed(:batched_background_migration, :finished, total_tuple_count: 100) }
 
       it 'returns nil' do
         expect(batched_migration.estimated_time_remaining).to be_nil
@@ -1149,7 +1148,7 @@ RSpec.describe Gitlab::Database::BackgroundMigration::BatchedMigration, type: :m
   end
 
   describe '.for_configuration' do
-    let!(:attributes) do
+    let_it_be(:attributes) do
       {
         job_class_name: 'MyJobClass',
         table_name: :projects,
@@ -1159,9 +1158,9 @@ RSpec.describe Gitlab::Database::BackgroundMigration::BatchedMigration, type: :m
       }
     end
 
-    let!(:migration) { create(:batched_background_migration, attributes) }
+    let_it_be(:migration) { create(:batched_background_migration, attributes) }
 
-    before do
+    before_all do
       create(:batched_background_migration, attributes.merge(job_class_name: 'OtherClass'))
       create(:batched_background_migration, attributes.merge(table_name: 'other_table'))
       create(:batched_background_migration, attributes.merge(column_name: 'other_column'))
@@ -1272,8 +1271,8 @@ RSpec.describe Gitlab::Database::BackgroundMigration::BatchedMigration, type: :m
   end
 
   describe '#health_context_tables' do
-    let(:job_class_name) { 'CopyColumnUsingBackgroundMigrationJob' }
-    let(:batched_migration) { create(:batched_background_migration, table_name: :users, job_class_name: job_class_name) }
+    let_it_be(:job_class_name) { 'CopyColumnUsingBackgroundMigrationJob' }
+    let_it_be(:batched_migration) { create(:batched_background_migration, table_name: :users, job_class_name: job_class_name) }
 
     context 'when tables to check for vacuum are not specified' do
       it 'defaults to [table_name]' do

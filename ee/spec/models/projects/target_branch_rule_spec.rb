@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Projects::TargetBranchRule, feature_category: :code_review_workflow do
+  subject(:target_branch_rule) { described_class.new }
+
   it { is_expected.to belong_to(:project) }
 
   describe 'validation' do
@@ -13,7 +15,7 @@ RSpec.describe Projects::TargetBranchRule, feature_category: :code_review_workfl
     it 'validates uniqueness of name scoped to project_id' do
       create(:target_branch_rule)
 
-      expect(subject).to validate_uniqueness_of(:name).scoped_to(:project_id).ignoring_case_sensitivity
+      expect(target_branch_rule).to validate_uniqueness_of(:name).scoped_to(:project_id).ignoring_case_sensitivity
     end
   end
 

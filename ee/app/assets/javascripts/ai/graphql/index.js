@@ -1,14 +1,7 @@
 import VueApollo from 'vue-apollo';
 import createDefaultClient from '~/lib/graphql';
-import { logError } from '~/lib/logger';
-import { eventHub, QUEUE_CHAT_COMMAND } from '../events/panel';
-import {
-  isMaximizedVar,
-  infoToggleStatesVar,
-  agentSessionStatusVar,
-  panelTitleVar,
-  panelSubtitleVar,
-} from './state';
+import { duoChatApolloErrorLink } from '../duo_agentic_chat/observability/apollo_error_link';
+import { isMaximizedVar, infoToggleStatesVar, agentSessionStatusVar, panelTitleVar } from './state';
 
 export const setMaximized = (value) => {
   return isMaximizedVar(value);
@@ -36,39 +29,12 @@ export const toggleInfoToggle = (sessionId, context = 'default') => {
   return newValue;
 };
 
-export const setInfoToggleVisible = (sessionId, value, context = 'default') => {
-  const states = infoToggleStatesVar();
-  const key = `${context}:${sessionId}`;
-  infoToggleStatesVar({
-    ...states,
-    [key]: value,
-  });
-};
-
 export const setAgentSessionStatus = (status) => {
   return agentSessionStatusVar(status);
 };
 
 export const setPanelTitle = (title) => {
   return panelTitleVar(title);
-};
-
-export const setPanelSubtitle = (subtitle) => {
-  return panelSubtitleVar(subtitle);
-};
-
-const setupPanelEvents = () => {
-  eventHub.$on(QUEUE_CHAT_COMMAND, async (command) => {
-    try {
-      const { sendDuoChatCommand } = await import('../utils');
-      sendDuoChatCommand(command);
-    } catch (e) {
-      logError(
-        'Failed to import `sendDuoChatCommand`function from ee/app/assets/javascripts/ai/utils.js',
-        e,
-      );
-    }
-  });
 };
 
 export const cacheConfig = {
@@ -95,11 +61,6 @@ export const cacheConfig = {
             return panelTitleVar();
           },
         },
-        panelSubtitle: {
-          read() {
-            return panelSubtitleVar();
-          },
-        },
       },
     },
     // AiAdditionalContext.id is a discriminator constant (e.g. "page-context"),
@@ -114,12 +75,16 @@ export const cacheConfig = {
 };
 
 export const createApolloProvider = () => {
-  setupPanelEvents();
-
+  // `links` wires up automatic Sentry reporting for every GraphQL/network
+  // error in the Duo panel (agentic and classic chat alike) -- see
+  // duo_agentic_chat/observability/apollo_error_link.js. Queries and
+  // mutations no longer need their own `error()` handler just to be
+  // observable; only add one to react to a failure (e.g. show UI state).
   const defaultClient = createDefaultClient(
     {},
     {
       cacheConfig,
+      links: [duoChatApolloErrorLink],
     },
   );
 

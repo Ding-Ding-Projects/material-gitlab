@@ -1,5 +1,5 @@
 <script>
-import { GlLink, GlTooltipDirective } from '@gitlab/ui';
+import { GlLink } from '@gitlab/ui';
 import RunnerTypeIcon from '~/ci/runner/components/runner_type_icon.vue';
 import { RUNNER_EMPTY_TEXT, RUNNER_NO_DESCRIPTION } from '../../constants';
 
@@ -12,9 +12,6 @@ export default {
   components: {
     GlLink,
     RunnerTypeIcon,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   props: {
     job: {

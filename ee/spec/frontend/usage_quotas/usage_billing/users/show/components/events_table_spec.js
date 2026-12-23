@@ -1,4 +1,4 @@
-import { GlTableLite, GlLink } from '@gitlab/ui';
+import { GlBadge, GlTableLite, GlLink } from '@gitlab/ui';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import EventsTable from 'ee/usage_quotas/usage_billing/users/show/components/events_table.vue';
 import UserDate from '~/vue_shared/components/user_date.vue';
@@ -13,27 +13,42 @@ describe('EventsTable', () => {
       flowType: 'Code Completion',
       location: {
         name: 'gitlab-org/gitlab',
-        webUrl: 'https://gitlab.com/gitlab-org/gitlab',
+        webPath: '/gitlab-org/gitlab',
       },
       creditsUsed: 1500,
       sessionLink: 'https://gitlab.com/gitlab-org/gitlab/-/automate/agent-sessions/101',
+      billable: true,
+      skipReason: null,
     },
     {
       timestamp: '2023-12-01T09:15:00Z',
       flowType: 'Code Generation',
       location: {
         name: 'gitlab-org/gitlabhq',
-        webUrl: 'https://gitlab.com/gitlab-org/gitlabhq',
+        webPath: '/gitlab-org/gitlabhq',
       },
       creditsUsed: 75.3333,
       sessionLink: null,
+      billable: true,
+      skipReason: null,
     },
     {
       timestamp: '2023-12-01T08:45:00Z',
-      eventType: 'Chat',
+      flowType: 'Orbit - MCP',
       location: null,
       creditsUsed: 25,
       sessionLink: null,
+      billable: false,
+      skipReason: 'promo',
+    },
+    {
+      timestamp: '2023-12-01T08:30:00Z',
+      flowType: 'Agentic Chat',
+      location: null,
+      creditsUsed: 3,
+      sessionLink: null,
+      billable: false,
+      skipReason: null,
     },
   ];
 
@@ -85,38 +100,78 @@ describe('EventsTable', () => {
         );
       });
 
-      it('renders action as link when sessionLink is present', () => {
-        const actionLink = firstRowCells.at(1).findComponent(GlLink);
-        expect(actionLink.exists()).toBe(true);
-        expect(actionLink.attributes('href')).toBe(mockEvents[0].sessionLink);
-        expect(actionLink.text()).toBe(mockEvents[0].flowType);
+      describe('when sessionLink is present', () => {
+        let actionLink;
+        beforeEach(() => {
+          actionLink = firstRowCells.at(1).findComponent(GlLink);
+        });
+
+        it('renders action as link', () => {
+          expect(actionLink.exists()).toBe(true);
+          expect(actionLink.attributes('href')).toBe(mockEvents[0].sessionLink);
+          expect(actionLink.text()).toBe(mockEvents[0].flowType);
+        });
       });
 
-      it('renders action as plain text when sessionLink is not present', () => {
-        const secondRowCells = findTableRows().at(1).findAll('td');
-        const actionCell = secondRowCells.at(1);
-        expect(actionCell.findComponent(GlLink).exists()).toBe(false);
-        expect(actionCell.text()).toBe(mockEvents[1].flowType);
+      describe('when sessionLink is not present', () => {
+        let actionCell;
+        beforeEach(() => {
+          const secondRowCells = findTableRows().at(1).findAll('td');
+          actionCell = secondRowCells.at(1);
+        });
+
+        it('renders action as plain text', () => {
+          expect(actionCell.findComponent(GlLink).exists()).toBe(false);
+          expect(actionCell.text()).toBe(mockEvents[1].flowType);
+        });
       });
 
-      it('renders action from eventType if flowType is not present', () => {
-        expect(findTableRows().at(2).findAll('td').at(1).text()).toBe(mockEvents[2].eventType);
+      describe('non-billable badge', () => {
+        const findBadge = (row) => findTableRows().at(row).findComponent(GlBadge);
+
+        it('is not rendered for billable events', () => {
+          expect(findBadge(0).exists()).toBe(false);
+          expect(findBadge(1).exists()).toBe(false);
+        });
+
+        it('labels a non-billable event with its skip reason', () => {
+          expect(findBadge(2).text()).toBe('Non-billable usage (Promotional)');
+        });
+
+        it('labels a non-billable event without a recorded reason as other', () => {
+          expect(findBadge(3).text()).toBe('Non-billable usage (Other)');
+        });
+
+        describe('when the backend does not report billing', () => {
+          beforeEach(() => {
+            createComponent({ events: [{ ...mockEvents[2], billable: null, skipReason: null }] });
+          });
+
+          it('is not rendered', () => {
+            expect(findBadge(0).exists()).toBe(false);
+          });
+        });
       });
 
       describe('location cell', () => {
         it('renders location', () => {
           const locationLink = firstRowCells.at(2).findComponent(GlLink);
           expect(locationLink.exists()).toBe(true);
-          expect(locationLink.attributes('href')).toBe(mockEvents[0].location.webUrl);
+          expect(locationLink.attributes('href')).toBe(mockEvents[0].location.webPath);
           expect(locationLink.text()).toBe(mockEvents[0].location.name);
         });
 
-        it('renders nothing when location is null', () => {
-          const thirdRowCells = findTableRows().at(2).findAll('td');
-          const locationCell = thirdRowCells.at(2);
+        describe('when location is null', () => {
+          let locationCell;
+          beforeEach(() => {
+            const thirdRowCells = findTableRows().at(2).findAll('td');
+            locationCell = thirdRowCells.at(2);
+          });
 
-          expect(locationCell.findComponent(GlLink).exists()).toBe(false);
-          expect(locationCell.text()).toBe('');
+          it('renders nothing', () => {
+            expect(locationCell.findComponent(GlLink).exists()).toBe(false);
+            expect(locationCell.text()).toBe('');
+          });
         });
       });
 

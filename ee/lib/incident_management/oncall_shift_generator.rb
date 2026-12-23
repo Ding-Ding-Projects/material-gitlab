@@ -20,6 +20,7 @@ module IncidentManagement
 
       return [] unless starts_at < ends_at
       return [] unless participants.any?
+      return [] unless rotation.shift_generation_bounded?
 
       # The first shift within the timeframe may begin before
       # the timeframe. We want to begin generating shifts
@@ -51,6 +52,7 @@ module IncidentManagement
       return if timestamp < rotation_starts_at
       return if rotation_ends_at && rotation_ends_at <= timestamp
       return unless participants.any?
+      return unless rotation.shift_generation_bounded?
 
       elapsed_shift_cycle_count = elapsed_whole_shift_cycles(timestamp)
       shift_cycle_starts_at = shift_cycle_start_time(elapsed_shift_cycle_count)

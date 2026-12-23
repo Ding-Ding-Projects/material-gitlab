@@ -10,8 +10,11 @@ RSpec.describe 'Dropdown emoji', :js, feature_category: :planning_views do
   let_it_be(:issue) { create(:issue, project: project) }
   let_it_be(:award_emoji_star) { create(:award_emoji, name: 'star', user: user, awardable: issue) }
 
-  before do
+  before_all do
     project.add_maintainer(user)
+  end
+
+  before do
     create_list(:award_emoji, 2, user: user, name: AwardEmoji::THUMBS_UP)
     create_list(:award_emoji, 1, user: user, name: AwardEmoji::THUMBS_DOWN)
     create_list(:award_emoji, 3, user: user, name: 'star')
@@ -26,7 +29,7 @@ RSpec.describe 'Dropdown emoji', :js, feature_category: :planning_views do
       it 'does not contain My reaction in the list of suggestions' do
         click_filtered_search_bar
 
-        expect(page).not_to have_link 'My reaction'
+        expect(page).to have_no_link 'My reaction'
       end
     end
   end

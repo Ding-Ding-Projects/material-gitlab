@@ -49,7 +49,7 @@ module Users
         end
 
         def scope
-          current_user
+          { user: current_user }
         end
 
         def namespace

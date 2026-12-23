@@ -12,7 +12,7 @@ RSpec.describe GitlabSubscriptions::Trials::AdvantagesListComponent, :aggregate_
       expect(page).to have_css('img')
     end
 
-    expect(page).to have_content(s_('InProductMarketing|No credit card required.'))
+    expect(page).to have_text(s_('InProductMarketing|No credit card required.'))
 
     expected_advantage_count = 4
     expect(all_by_testid('advantage-item').count).to eq(expected_advantage_count)
@@ -22,7 +22,7 @@ RSpec.describe GitlabSubscriptions::Trials::AdvantagesListComponent, :aggregate_
   it 'renders Duo Agent Platform heading' do
     render_inline(component)
 
-    expect(page).to have_content(
+    expect(page).to have_text(
       s_('InProductMarketing|Accelerate delivery with GitLab Ultimate + GitLab Duo Agent Platform')
     )
   end
@@ -30,6 +30,6 @@ RSpec.describe GitlabSubscriptions::Trials::AdvantagesListComponent, :aggregate_
   it 'renders support compliance advantage' do
     render_inline(component)
 
-    expect(page).to have_content(s_('InProductMarketing|Support compliance'))
+    expect(page).to have_text(s_('InProductMarketing|Support compliance'))
   end
 end

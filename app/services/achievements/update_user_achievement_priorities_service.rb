@@ -30,7 +30,9 @@ module Achievements
     private
 
     def allowed?
-      user_achievements.all? { |user_achievement| current_user&.can?(:update_owned_user_achievement, user_achievement) }
+      user_achievements.all? do |user_achievement|
+        Ability.allowed?(current_user, :reorder_achievement, user_achievement)
+      end
     end
 
     def error(message)

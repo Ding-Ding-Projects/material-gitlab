@@ -18,11 +18,6 @@ import PermissionsSelector from './permissions_selector.vue';
 
 export default {
   name: 'RoleForm',
-  i18n: {
-    descriptionHelpText: s__(
-      'MemberRole|Example: "Developer with admin and read access to vulnerability"',
-    ),
-  },
   components: {
     GlButton,
     GlForm,
@@ -143,7 +138,11 @@ export default {
       <gl-form-group
         :label="s__('MemberRole|Description')"
         :invalid-feedback="__('This field is required.')"
-        :description="$options.i18n.descriptionHelpText"
+        :description="
+          s__(
+            'MemberRole|Example: &quot;Developer with admin and read access to vulnerability&quot;',
+          )
+        "
         label-for="description"
       >
         <gl-form-input

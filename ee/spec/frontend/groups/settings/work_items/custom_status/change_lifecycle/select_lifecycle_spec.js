@@ -122,8 +122,8 @@ describe('SelectLifecycle', () => {
     });
   });
 
-  describe('Loading State', () => {
-    it('shows loading icon when lifecycles are loading', () => {
+  describe('when lifecycles are loading', () => {
+    it('shows loading icon', () => {
       createWrapper();
 
       expect(findLoadingIcon().exists()).toBe(true);
@@ -133,7 +133,7 @@ describe('SelectLifecycle', () => {
       expect(findCurrentLifecycleContainer().exists()).toBe(false);
     });
 
-    it('hides content when loading', () => {
+    it('hides content', () => {
       createWrapper();
 
       expect(findCurrentLifecycleContainer().exists()).toBe(false);
@@ -179,7 +179,7 @@ describe('SelectLifecycle', () => {
       await waitForPromises();
     });
 
-    it('renders form radio group when filtered lifecycles exist', () => {
+    it('renders form radio group for the filtered lifecycles', () => {
       expect(findFormRadioGroup().exists()).toBe(true);
     });
 
@@ -196,7 +196,7 @@ describe('SelectLifecycle', () => {
       await waitForPromises();
     });
 
-    it('opens modal when create button is clicked', async () => {
+    it('opens modal on create button click', async () => {
       await findCreateButton().vm.$emit('click');
 
       expect(findCreateLifecycleModal().props('visible')).toBe(true);

@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe WebHookLogPolicy, feature_category: :webhooks do
-  describe 'read_web_hook and admin_web_hook' do
+  describe 'read_webhook_event and resend_webhook_event' do
     context 'when the webhook log belongs to a project hook' do
       let_it_be(:web_hook) { create(:project_hook) }
       let_it_be(:authorized_user) { create(:user, maintainer_of: web_hook.project) }
@@ -12,12 +12,13 @@ RSpec.describe WebHookLogPolicy, feature_category: :webhooks do
       it_behaves_like 'a webhook log policy'
     end
 
-    context 'when the webhook log belongs to a system hook', :enable_admin_mode do
-      let_it_be(:web_hook) { create(:system_hook) }
-      let_it_be(:authorized_user) { create(:admin) }
-      let_it_be(:unauthorized_user) { create(:user) }
+    context 'when the webhook log belongs to a system hook' do
+      let_it_be(:user) { build(:user) }
+      let(:web_hook_log) { build_stubbed(:web_hook_log, web_hook: build_stubbed(:system_hook)) }
 
-      it_behaves_like 'a webhook log policy'
+      subject(:policy) { described_class.new(user, web_hook_log) }
+
+      it { is_expected.to delegate_to(SystemHookPolicy) }
     end
   end
 end

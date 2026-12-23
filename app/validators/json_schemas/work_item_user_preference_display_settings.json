@@ -9,6 +9,7 @@
       "items": {
         "type": "string",
         "enum": [
+          "aiSession",
           "assignee",
           "blocked",
           "blocking",
@@ -59,13 +60,59 @@
       "uniqueItems": true,
       "maxItems": 100
     },
+    "tableColumnOrder": {
+      "description": "Ordered array of table column keys defining the table view column order. Columns not listed are rendered after these in their default order; unknown keys are ignored",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 256
+      },
+      "uniqueItems": true,
+      "maxItems": 100
+    },
+    "showEmptyGroups": {
+      "description": "Whether groups with no work items are shown. Defaults to true when absent",
+      "type": "boolean"
+    },
+    "groupSort": {
+      "description": "How groups (for example board columns) are ordered: ascending or descending by their natural order, or manually via groupOrder",
+      "type": "string",
+      "enum": [
+        "asc",
+        "desc",
+        "manual"
+      ]
+    },
     "viewMode": {
-      "description": "Which view mode (list or board) the saved view should open in",
+      "description": "Which view mode (list, board or table) the saved view should open in",
       "type": "string",
       "enum": [
         "list",
-        "board"
+        "board",
+        "table"
       ]
+    },
+    "groupBy": {
+      "description": "The dimension the board groups work items by. key identifies a parameterised dimension, for example a custom field. Absent means the default grouping",
+      "type": "object",
+      "properties": {
+        "property": {
+          "type": "string",
+          "enum": [
+            "status",
+            "label"
+          ]
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "property"
+      ],
+      "additionalProperties": false
     }
   },
   "additionalProperties": false

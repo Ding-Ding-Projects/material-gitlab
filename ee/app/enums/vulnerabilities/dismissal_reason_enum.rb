@@ -3,6 +3,7 @@
 module Vulnerabilities
   module DismissalReasonEnum
     extend DeclarativeEnum
+    extend DeclarativeEnum::TranslatedDescriptions
 
     key :dismissal_reason
     name 'VulnerabilityDismissalReason'

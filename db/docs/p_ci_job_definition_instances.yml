@@ -1,7 +1,7 @@
 ---
 table_name: p_ci_job_definition_instances
 classes:
-  - Ci::JobDefinitionInstance
+- Ci::JobDefinitionInstance
 feature_categories:
 - continuous_integration
 description: Link record between jobs and job configurations
@@ -10,4 +10,4 @@ milestone: '18.3'
 gitlab_schema: gitlab_ci
 sharding_key:
   project_id: projects
-table_size: small
+table_size: over_limit

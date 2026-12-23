@@ -28,7 +28,7 @@ RSpec.describe Identity, feature_category: :system_access do
     end
 
     context 'with enforced_group_managed_accounts' do
-      subject { build_stubbed(:identity, provider: 'group_saml', saml_provider: saml_provider, user: user) }
+      subject(:identity) { build_stubbed(:identity, provider: 'group_saml', saml_provider: saml_provider, user: user) }
 
       let(:saml_provider) { build_stubbed(:saml_provider, :enforced_group_managed_accounts) }
 
@@ -43,8 +43,8 @@ RSpec.describe Identity, feature_category: :system_access do
 
         it 'is not valid' do
           expect do
-            subject.valid?
-          end.to change { subject.errors[:base] }.to(['Group requires separate account'])
+            identity.valid?
+          end.to change { identity.errors[:base] }.to(['Group requires separate account'])
         end
       end
     end
@@ -58,12 +58,23 @@ RSpec.describe Identity, feature_category: :system_access do
 
     context 'when a user has admin role assigned' do
       before do
-        create(:user_member_role, user: user, ldap: true)
+        create(:user_member_role, :read_admin_users, user: user, ldap: true)
       end
 
       it 'sets the ldap attributes of the role to false' do
         expect { ldap_identity.destroy! }.to change { user.reload.user_member_role.ldap? }
           .from(true).to(false)
+      end
+
+      context 'when extract_admin_roles_from_member_roles is enabled' do
+        before do
+          stub_feature_flags(extract_admin_roles_from_member_roles: true)
+        end
+
+        it 'sets the ldap attribute of the user_admin_roles copy to false' do
+          expect { ldap_identity.destroy! }.to change { user.reload.user_admin_role.ldap? }
+            .from(true).to(false)
+        end
       end
     end
   end

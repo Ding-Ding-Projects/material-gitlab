@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ProjectSetting, type: :model, feature_category: :groups_and_projects do
+RSpec.describe ProjectSetting, feature_category: :groups_and_projects do
   using RSpec::Parameterized::TableSyntax
   it { is_expected.to belong_to(:project) }
 
@@ -10,7 +10,26 @@ RSpec.describe ProjectSetting, type: :model, feature_category: :groups_and_proje
     subject_type: Cells::Claimable::CLAIMS_SUBJECT_TYPE::PROJECT,
     subject_key: :project_id,
     source_type: Cells::Claimable::CLAIMS_SOURCE_TYPE::RAILS_TABLE_PROJECT_SETTINGS,
-    claiming_attributes: [:pages_unique_domain]
+    claiming_attributes: [:pages_unique_domain],
+    organization_key: Proc
+
+  describe '#cells_claims_organization_id' do
+    it "returns the project's organization_id" do
+      persisted_setting = create(:project_setting)
+
+      expect(persisted_setting.send(:cells_claims_organization_id)).to eq(persisted_setting.project.organization_id)
+    end
+
+    it 'reports an error and returns nil when the project is missing' do
+      expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
+        .with(
+          an_instance_of(Cells::Claimable::MissingOrganizationError),
+          model: described_class.name, record_id: nil, feature_category: :cell
+        )
+
+      expect(described_class.new.send(:cells_claims_organization_id)).to be_nil
+    end
+  end
 
   describe 'default values' do
     it { expect(subject.legacy_open_source_license_available).to be_truthy }
@@ -109,7 +128,130 @@ RSpec.describe ProjectSetting, type: :model, feature_category: :groups_and_proje
     end
   end
 
+  describe '.git_throttle_overrides_by_full_path' do
+    let_it_be(:project, refind: true) { create(:project) }
+
+    it 'is empty when no project overrides anything' do
+      expect(described_class.git_throttle_overrides_by_full_path).to eq({})
+    end
+
+    # Each entry is [canonical key, limits]. The canonical key is the project's
+    # current path, so every path it answers on counts on one counter.
+    it 'keys the overrides by downcased full path, dropping unset throttles' do
+      project.project_setting.update!(throttle_authenticated_git_http_requests_per_period: 42)
+
+      path = project.full_path.downcase
+
+      expect(described_class.git_throttle_overrides_by_full_path)
+        .to eq(path => [path, { authenticated_git_http: 42 }])
+    end
+
+    context 'when at the load ceiling' do
+      let(:column) { :throttle_authenticated_git_http_requests_per_period }
+
+      before do
+        stub_const("#{described_class}::MAX_PROJECTS_WITH_GIT_THROTTLE_OVERRIDE", 1)
+      end
+
+      # Landing exactly on the ceiling truncates nothing, so every override still
+      # applies and there is nothing to report.
+      it 'stays quiet at exactly the ceiling, and still returns the override' do
+        project.project_setting.update!(column => 42)
+
+        expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+        path = project.full_path.downcase
+
+        expect(described_class.git_throttle_overrides_by_full_path)
+          .to eq(path => [path, { authenticated_git_http: 42 }])
+      end
+
+      context 'when the ceiling is exceeded' do
+        let_it_be(:other_project, refind: true) { create(:project) }
+
+        before do
+          project.project_setting.update!(column => 42)
+          other_project.project_setting.update!(column => 43)
+        end
+
+        it 'reports the ceiling being exceeded' do
+          expect(Gitlab::ErrorTracking).to receive(:track_exception)
+            .with(an_instance_of(described_class::GitThrottleOverrideCeilingError))
+
+          described_class.git_throttle_overrides_by_full_path
+        end
+
+        it 'truncates to the ceiling rather than returning the extra row' do
+          allow(Gitlab::ErrorTracking).to receive(:track_exception)
+
+          expect(described_class.git_throttle_overrides_by_full_path.size).to eq(1)
+        end
+      end
+
+      # The ceiling bounds the load; it never refuses a write.
+      it 'does not refuse an override once the ceiling is reached' do
+        project.project_setting.update!(column => 42)
+
+        expect(create(:project).project_setting.update(column => 43)).to be(true)
+      end
+    end
+
+    # Separate from the ceiling above: this one bounds the pre-rename paths loaded
+    # across every overriding project at once, not the projects themselves.
+    context 'when at the redirect ceiling' do
+      let(:column) { :throttle_authenticated_git_http_requests_per_period }
+
+      before do
+        project.project_setting.update!(column => 42)
+        project.update!(path: "#{project.path}-renamed")
+        stub_const("#{described_class}::MAX_GIT_THROTTLE_OVERRIDE_REDIRECTS", 1)
+      end
+
+      it 'stays quiet at exactly the ceiling, and still covers the pre-rename path' do
+        expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+        expect(described_class.git_throttle_overrides_by_full_path.size).to eq(2)
+      end
+
+      context 'when the ceiling is exceeded' do
+        before do
+          project.update!(path: "#{project.path}-again")
+        end
+
+        it 'reports the ceiling being exceeded' do
+          expect(Gitlab::ErrorTracking).to receive(:track_exception)
+            .with(an_instance_of(described_class::GitThrottleOverrideCeilingError))
+
+          described_class.git_throttle_overrides_by_full_path
+        end
+
+        # The project keeps its own entry either way; it is only the older paths it
+        # still answers on that stop being covered.
+        it 'truncates to the ceiling rather than returning the extra redirect' do
+          allow(Gitlab::ErrorTracking).to receive(:track_exception)
+
+          overrides = described_class.git_throttle_overrides_by_full_path
+          path = project.reload.full_path.downcase
+
+          expect(overrides.size).to eq(2)
+          expect(overrides[path]).to eq([path, { authenticated_git_http: 42 }])
+        end
+      end
+    end
+  end
+
   describe 'validations' do
+    described_class::GIT_THROTTLE_COLUMNS.each_value do |column|
+      max = described_class::MAX_GIT_THROTTLE_OVERRIDE_VALUE
+
+      it { is_expected.to allow_value(nil).for(column) }
+      it { is_expected.to allow_value(1).for(column) }
+      it { is_expected.to allow_value(max).for(column) }
+      it { is_expected.not_to allow_value(0).for(column) }
+      it { is_expected.not_to allow_value(-1).for(column) }
+      it { is_expected.not_to allow_value(max + 1).for(column) }
+    end
+
     it { is_expected.not_to allow_value(nil).for(:target_platforms) }
     it { is_expected.to allow_value([]).for(:target_platforms) }
     it { is_expected.to validate_length_of(:issue_branch_template).is_at_most(255) }
@@ -149,6 +291,9 @@ RSpec.describe ProjectSetting, type: :model, feature_category: :groups_and_proje
       is_expected.to validate_length_of(:merge_request_title_regex)
         .is_at_most(Project::MAX_MERGE_REQUEST_TITLE_REGEX)
     end
+
+    it { is_expected.to allow_value('\Afeat: ').for(:merge_request_title_regex).with_message(/RE2/) }
+    it { is_expected.not_to allow_value('\A(?=feat)').for(:merge_request_title_regex).with_message(/RE2/) }
 
     it 'allows any combination of the allowed target platforms' do
       valid_target_platform_combinations.each do |target_platforms|
@@ -259,8 +404,8 @@ RSpec.describe ProjectSetting, type: :model, feature_category: :groups_and_proje
 
   describe '#show_diff_preview_in_email?' do
     context 'when a project has no parent group' do
-      let(:project_settings) { create(:project_setting, show_diff_preview_in_email: false) }
-      let(:project) { create(:project, project_setting: project_settings) }
+      let(:project_settings) { build_stubbed(:project_setting, show_diff_preview_in_email: false) }
+      let(:project) { build_stubbed(:project, project_setting: project_settings) }
 
       context 'when show_diff_preview_in_email is disabled' do
         it 'returns false' do
@@ -269,12 +414,9 @@ RSpec.describe ProjectSetting, type: :model, feature_category: :groups_and_proje
       end
 
       context 'when show_diff_preview_in_email is enabled' do
-        let(:project_settings) { create(:project_setting, show_diff_preview_in_email: true) }
+        let(:project_settings) { build_stubbed(:project_setting, show_diff_preview_in_email: true) }
 
         it 'returns true' do
-          settings = create(:project_setting, show_diff_preview_in_email: true)
-          project = create(:project, project_setting: settings)
-
           expect(project).to be_show_diff_preview_in_email
         end
       end

@@ -12,8 +12,6 @@ class AddEmbeddingToWorkItemsOpensearch < Elastic::Migration
   end
 end
 
-private
-
 def opensearch?
   helper.vectors_supported?(:opensearch)
 end

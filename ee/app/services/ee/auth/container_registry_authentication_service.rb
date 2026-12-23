@@ -71,7 +71,7 @@ module EE
       def find_or_create_repository_from_path(path)
         new_record = !::ContainerRepository.find_by_path(path)
 
-        repository = super(path)
+        repository = super
         audit_repository_created(repository) if new_record
 
         repository

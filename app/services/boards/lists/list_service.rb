@@ -3,11 +3,7 @@
 module Boards
   module Lists
     class ListService < Boards::BaseService
-      def execute(board, create_default_lists: true)
-        if create_default_lists && !board.lists.backlog.exists?
-          board.lists.create(list_type: :backlog)
-        end
-
+      def execute(board)
         lists = board.lists.preload_associated_models
         lists = lists.with_types(available_list_types_for(board))
 
@@ -22,7 +18,7 @@ module Boards
         licensed_list_types(board) + visible_lists(board)
       end
 
-      def licensed_list_types(board)
+      def licensed_list_types(_board)
         [List.list_types[:label]]
       end
 

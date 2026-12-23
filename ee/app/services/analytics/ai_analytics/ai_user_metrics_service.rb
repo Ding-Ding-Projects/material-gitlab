@@ -3,6 +3,8 @@
 module Analytics
   module AiAnalytics
     class AiUserMetricsService
+      include TraversalPathFilter
+
       ALL_FEATURES = :all_features
 
       # rubocop: disable CodeReuse/ActiveRecord -- no ActiveRecord
@@ -120,7 +122,7 @@ module Analytics
       end
 
       def apply_optional_filters(query, builder)
-        query = filter_by_namespace(query, builder) if namespace_filtering_enabled?
+        query = filter_by_namespace(query) if namespace_filtering_enabled?
         query = filter_by_user_ids(query, builder) if user_ids.present?
         query
       end
@@ -128,7 +130,7 @@ module Analytics
       def event_ids_for_feature(feature_name)
         return feature_event_ids if feature_name == feature
 
-        ::Gitlab::Tracking::AiTracking.registered_events(feature_name).values
+        ::Gitlab::Tracking::AiTracking.registered_user_action_events(feature_name).values
       end
 
       def date_range_condition(query, builder)
@@ -152,20 +154,15 @@ module Analytics
       def registered_event_names
         if fetch_all_features?
           Gitlab::Tracking::AiTracking.registered_features.flat_map do |feature|
-            ::Gitlab::Tracking::AiTracking.registered_events(feature).keys
+            ::Gitlab::Tracking::AiTracking.registered_user_action_events(feature).keys
           end
         else
-          ::Gitlab::Tracking::AiTracking.registered_events(feature).keys
+          ::Gitlab::Tracking::AiTracking.registered_user_action_events(feature).keys
         end
       end
 
-      def filter_by_namespace(query, builder)
-        namespace_path_condition = Arel::Nodes::NamedFunction.new('startsWith', [
-          builder.table[:namespace_path],
-          Arel::Nodes.build_quoted(namespace.traversal_path(with_organization: false).to_s)
-        ])
-
-        query.where(namespace_path_condition)
+      def filter_by_namespace(query)
+        query.where(traversal_path_filter)
       end
 
       def filter_by_user_ids(query, builder)

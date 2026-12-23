@@ -12,6 +12,7 @@ import { DynamicScroller, DynamicScrollerItem } from 'vendor/vue-virtual-scrolle
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
 
 export default {
+  name: 'LicenseToken',
   components: {
     GlIcon,
     GlFilteredSearchToken,
@@ -72,7 +73,7 @@ export default {
     this.fetchLicenses();
   },
   methods: {
-    ...mapActions(['fetchLicenses', 'setSearchFilters']),
+    ...mapActions(['fetchLicenses']),
     setSearchTerm(token) {
       // the data can be either a string or an array, in which case we don't want to perform the search
       if (typeof token.data === 'string') {

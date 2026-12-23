@@ -4,64 +4,74 @@ module Mcp
   module Tools
     module MergeRequests
       class GetMergeRequestNotesTool < Mcp::Tools::Base::GraphqlTool
+        extend Gitlab::Utils::Override
         include Mcp::Tools::Concerns::ResourceFinder
+        include Mcp::Tools::Concerns::SuggestionIdUnwrapping
+        include Mcp::Tools::Concerns::CursorPagination
+
+        DEFAULT_NOTES_PAGE_SIZE = 100
 
         def self.build_query
           load_graphql('merge_requests/get_merge_request_notes.query.graphql')
         end
 
         register_version VERSIONS[:v0_1_0], {
-          operation_name: 'project',
           graphql_operation: build_query
         }
 
-        def build_variables
-          full_path, iid = resolve_target
-
-          {
-            fullPath: full_path,
-            iid: iid.to_s,
-            after: params[:after],
-            before: params[:before],
-            first: params[:first],
-            last: params[:last]
-          }.compact
+        def governed_containers
+          [resolve_target.first]
         end
 
-        protected
+        def build_variables
+          project, iid = resolve_target
 
-        def build_variables_v0_1_0
-          build_variables
+          {
+            fullPath: project.full_path,
+            iid: iid.to_s,
+            **resolve_pagination_direction
+          }.compact
         end
 
         private
 
+        override :default_page_size
+        def default_page_size
+          DEFAULT_NOTES_PAGE_SIZE
+        end
+
         def resolve_target
-          if params[:url].present?
-            match = ::MergeRequest.link_reference_pattern.match(params[:url])
-            raise ArgumentError, "Invalid merge request URL: #{params[:url]}" unless match
+          @resolve_target ||=
+            if params[:url].present?
+              match = ::MergeRequest.link_reference_pattern.match(params[:url].to_s)
+              raise ArgumentError, "Invalid merge request URL: #{params[:url]}" unless match
 
-            ["#{match[:namespace]}/#{match[:project]}", match[:merge_request]]
-          else
-            iid = params[:merge_request_iid]
-            project_id = params[:project_id]
+              [find_project!("#{match[:namespace]}/#{match[:project]}"), match[:merge_request]]
+            else
+              iid = params[:merge_request_iid]
+              project_id = params[:project_id]
 
-            raise ArgumentError, 'Provide either url, or project_id and merge_request_iid' unless iid && project_id
+              raise ArgumentError, 'Provide either url, or project_id and merge_request_iid' unless iid && project_id
 
-            [find_project!(project_id).full_path, iid]
-          end
+              [find_project!(project_id), iid]
+            end
         end
 
         def process_result(result)
-          missing = missing_resource(result)
-          return resource_not_found_error(missing) if missing
-
           processed_result = super
           return processed_result if processed_result[:isError]
 
-          merge_request = processed_result[:structuredContent]['mergeRequest']
+          merge_request = unwrap_suggestion_ids(processed_result[:structuredContent]['mergeRequest'])
           formatted_content = [{ type: 'text', text: Gitlab::Json.dump(merge_request) }]
           ::Mcp::Tools::Base::Response.success(formatted_content, merge_request)
+        end
+
+        override :resource_not_found_error_for_result
+        def resource_not_found_error_for_result(result)
+          missing = missing_resource(result)
+          return missing_resource_error(missing) if missing
+
+          super
         end
 
         def missing_resource(result)
@@ -73,9 +83,9 @@ module Mcp
           'Merge request' if project['mergeRequest'].nil?
         end
 
-        def resource_not_found_error(resource)
+        def missing_resource_error(resource)
           ::Mcp::Tools::Base::Response.error(
-            "#{resource} not found: it does not exist or you do not have access to it."
+            "#{resource} not found or inaccessible", reason: ::Mcp::Tools::Base::Response::Reason::NOT_FOUND
           )
         end
       end

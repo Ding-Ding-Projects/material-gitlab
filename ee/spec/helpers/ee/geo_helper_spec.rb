@@ -21,12 +21,27 @@ RSpec.describe EE::GeoHelper, feature_category: :geo_replication do
 
     with_them do
       it 'returns correct results' do
-        allow(::Gitlab::Geo).to receive(:primary?).and_return(primary)
-        allow(::Gitlab::Geo).to receive(:secondary?).and_return(secondary)
-        allow(::Gitlab::Geo).to receive(:org_migration_target?).and_return(org_migration_target)
+        allow(::Gitlab::Geo).to receive_messages(
+          primary?: primary,
+          secondary?: secondary,
+          org_migration_target?: org_migration_target
+        )
 
         expect(described_class.current_node_human_status).to eq result
       end
+    end
+  end
+
+  describe '#replicable_group_items' do
+    let(:geo_node) { build_stubbed(:geo_node, :secondary) }
+
+    it 'returns a title and path per replicator class, preserving order' do
+      classes = [Geo::ProjectUploadReplicator, Geo::GroupUploadReplicator]
+
+      expect(helper.replicable_group_items(geo_node, classes)).to eq([
+        { title: s_('Geo|Project Uploads'), path: "/admin/geo/sites/#{geo_node.id}/replication/project_uploads" },
+        { title: s_('Geo|Group Uploads'), path: "/admin/geo/sites/#{geo_node.id}/replication/group_uploads" }
+      ])
     end
   end
 
@@ -56,7 +71,7 @@ RSpec.describe EE::GeoHelper, feature_category: :geo_replication do
   end
 
   describe '#replicable_class_data' do
-    let(:replicator) { Gitlab::Geo.replication_enabled_replicator_classes[0] }
+    let(:replicator) { Geo::PackageFileReplicator }
 
     subject(:replicable_class_data) { helper.replicable_class_data(replicator) }
 
@@ -76,8 +91,25 @@ RSpec.describe EE::GeoHelper, feature_category: :geo_replication do
         data_management_url: list_admin_data_management_path(model_name: replicator.model_name.pluralize),
         replication_enabled: replicator.replication_enabled?,
         verification_enabled: replicator.verification_enabled?,
-        graphql_registry_id_type: Types::GlobalIDType[replicator.registry_class].to_s
+        graphql_registry_id_type: Types::GlobalIDType[replicator.registry_class].to_s,
+        replicable_group: nil
       })
+    end
+
+    context 'when the replicator is an upload partition replicator' do
+      let(:replicator) { Geo::ProjectUploadReplicator }
+
+      it 'sets replicable_group to uploads' do
+        expect(replicable_class_data[:replicable_group]).to eq('uploads')
+      end
+    end
+
+    context 'when the replicator is the legacy upload replicator' do
+      let(:replicator) { Geo::UploadReplicator }
+
+      it 'does not set replicable_group' do
+        expect(replicable_class_data[:replicable_group]).to be_nil
+      end
     end
   end
 
@@ -123,6 +155,15 @@ RSpec.describe EE::GeoHelper, feature_category: :geo_replication do
       titles = model_types.pluck(:title)
 
       expect(titles).to eq(titles.sort)
+    end
+  end
+
+  describe '#data_management_group_items' do
+    it 'returns titles and list paths sorted by title' do
+      expect(helper.data_management_group_items([Geo::ProjectUpload, Geo::GroupUpload])).to eq([
+        { title: 'Geo Group Uploads', path: '/admin/data_management/geo_group_uploads' },
+        { title: 'Geo Project Uploads', path: '/admin/data_management/geo_project_uploads' }
+      ])
     end
   end
 

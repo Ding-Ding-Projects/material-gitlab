@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Auth::Otp::Strategies::FortiTokenCloud do
+RSpec.describe Gitlab::Auth::Otp::Strategies::FortiTokenCloud, feature_category: :system_access do
   let_it_be(:user) { create(:user) }
 
   let(:otp_code) { 42 }

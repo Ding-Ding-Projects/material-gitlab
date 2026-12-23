@@ -2,6 +2,7 @@
 import { GlTab, GlBadge } from '@gitlab/ui';
 import Api from '~/api';
 import BasePipelineTabs from '~/ci/pipeline_details/tabs/pipeline_tabs.vue';
+import RouterViewWithSlot from '~/vue_shared/spa/components/router_view_with_slot';
 import {
   codeQualityTabName,
   licensesTabName,
@@ -11,6 +12,7 @@ import { __ } from '~/locale';
 import { SERVICE_PING_PIPELINE_SECURITY_VISIT } from '~/tracking/constants';
 
 export default {
+  name: 'PipelineTabsEE',
   i18n: {
     tabs: {
       securityTitle: __('Security'),
@@ -27,6 +29,7 @@ export default {
     BasePipelineTabs,
     GlTab,
     GlBadge,
+    RouterViewWithSlot,
   },
   inject: [
     'canGenerateCodequalityReports',
@@ -128,17 +131,20 @@ export default {
         }}</gl-badge>
       </template>
 
-      <router-view
-        ref="router-view-licenses"
-        :api-url="licenseManagementApiUrl"
-        :licenses-api-path="licensesApiPath"
-        :security-policies-path="securityPoliciesPath"
-        :can-manage-licenses="canManageLicenses"
-        :always-open="true"
-        report-section-class="split-report-section"
-        :sbom-reports-errors="sbomReportsErrors"
-        @update-badge-count="updateLicenseCount"
-      />
+      <router-view-with-slot #default="{ Component }">
+        <component
+          :is="Component"
+          ref="router-view-licenses"
+          :api-url="licenseManagementApiUrl"
+          :licenses-api-path="licensesApiPath"
+          :security-policies-path="securityPoliciesPath"
+          :can-manage-licenses="canManageLicenses"
+          :always-open="true"
+          report-section-class="split-report-section"
+          :sbom-reports-errors="sbomReportsErrors"
+          @update-badge-count="updateLicenseCount"
+        />
+      </router-view-with-slot>
     </gl-tab>
     <gl-tab
       v-if="showCodeQualityTab"
@@ -157,7 +163,13 @@ export default {
         }}</gl-badge>
       </template>
 
-      <router-view ref="router-view-codequality" @update-badge-count="updateCodeQualityCount" />
+      <router-view-with-slot #default="{ Component }">
+        <component
+          :is="Component"
+          ref="router-view-codequality"
+          @update-badge-count="updateCodeQualityCount"
+        />
+      </router-view-with-slot>
     </gl-tab>
   </base-pipeline-tabs>
 </template>

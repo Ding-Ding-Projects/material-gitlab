@@ -519,6 +519,50 @@ RSpec.shared_examples_for "bulk member creation" do
     end
   end
 
+  context 'with membership locks' do
+    it 'locks the source' do
+      expect(Member).to receive(:lock_source).with(source).at_least(:once).and_call_original
+
+      described_class.add_members(source, [user1, user2.id, admin.email], :maintainer)
+    end
+
+    it 'locks each source when adding to several' do
+      expect(Member).to receive(:lock_source).with(source).at_least(:once).and_call_original
+      expect(Member).to receive(:lock_source).with(source2).at_least(:once).and_call_original
+
+      described_class.add_members([source, source2], [user1], :maintainer)
+    end
+
+    it 'locks before looking up existing members' do
+      recorder = ActiveRecord::QueryRecorder.new do
+        described_class.add_members(source, [user1, user2], :maintainer)
+      end
+
+      lock_index = recorder.log.index { |sql| sql.include?('pg_advisory_xact_lock') }
+      lookup_index = recorder.log.index { |sql| sql.include?('"members"."user_id" IN') }
+
+      expect(lock_index).to be < lookup_index
+    end
+
+    it 'locks when only inviting unknown emails' do
+      expect(Member).to receive(:lock_source).with(source).at_least(:once).and_call_original
+
+      described_class.add_members(source, ['joe@local.test'], :maintainer)
+    end
+
+    context 'when lock_member_creation is disabled' do
+      before do
+        stub_feature_flags(lock_member_creation: false)
+      end
+
+      it 'does not lock' do
+        expect(Member).not_to receive(:lock_source)
+
+        expect(described_class.add_members(source, [user1, user2], :maintainer)).to all(be_persisted)
+      end
+    end
+  end
+
   it 'with the same user sent more than once by user and by email' do
     members = described_class.add_members(source, [user1, user1.email], :maintainer)
 

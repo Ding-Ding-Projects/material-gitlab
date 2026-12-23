@@ -1,8 +1,7 @@
 <script>
 import { clamp } from 'lodash-es';
+import { HTTP_STATUS_SERVICE_UNAVAILABLE } from '@gitlab/frontend-utils';
 import { fetchPolicies } from '~/lib/graphql';
-import { HTTP_STATUS_SERVICE_UNAVAILABLE } from '~/lib/utils/http_status';
-import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { getSlotFunction, normalizeRender } from '~/lib/utils/vue3compat/normalize_render';
 import { QUERIES } from '../constants';
 import eventHub from '../event_hub';
@@ -62,52 +61,6 @@ export default normalizeRender({
           this.fromSubscription = false;
         } else {
           this.updateCurrentMergeRequestIds();
-
-          if (
-            !data?.currentUser?.mergeRequests?.pageInfo?.hasNextPage &&
-            this.loadedCount === 1 &&
-            window.gon.dot_com
-          ) {
-            const initialMergeRequestsLength = data?.currentUser?.mergeRequests?.nodes?.length;
-
-            this.$nextTick(() => {
-              const countWatcher = this.$watch(
-                'count',
-                () => {
-                  if (this.count !== null) {
-                    if (
-                      initialMergeRequestsLength !== null &&
-                      this.count > initialMergeRequestsLength &&
-                      this.loadedCount === 1
-                    ) {
-                      // eslint-disable-next-line @gitlab/require-i18n-strings
-                      Sentry.captureException(new Error('Count mismatch - possible SAML issue'), {
-                        level: 'debug',
-                        tags: {
-                          samlBannerVisible: Boolean(
-                            document.querySelector('.js-saml-reauth-notice'),
-                          ).toString(),
-                          gitlabTeamMember: [
-                            ...document.querySelectorAll('.js-saml-reauth-notice a'),
-                          ]
-                            .some((el) => el.innerText === 'gitlab-com')
-                            .toString(),
-                        },
-                        extra: {
-                          error,
-                          count: this.count,
-                          mergeRequestsCount: initialMergeRequestsLength,
-                        },
-                      });
-                    }
-
-                    this.$nextTick(() => countWatcher());
-                  }
-                },
-                { immediate: true },
-              );
-            });
-          }
         }
       },
     },
@@ -200,10 +153,10 @@ export default normalizeRender({
     },
   },
   mounted() {
-    eventHub.$on('refetch.mergeRequests', this.refetchMergeRequests);
+    eventHub.$on('refetch-merge-requests', this.refetchMergeRequests);
   },
-  beforeDestroy() {
-    eventHub.$off('refetch.mergeRequests', this.refetchMergeRequests);
+  beforeUnmount() {
+    eventHub.$off('refetch-merge-requests', this.refetchMergeRequests);
   },
   methods: {
     refetchMergeRequests(type) {

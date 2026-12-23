@@ -31,7 +31,8 @@ module Packages
       terraform_module: 12,
       rpm: 13,
       ml_model: 14,
-      cargo: 15
+      cargo: 15,
+      swift: 16
     }
 
     enum :status, { default: 0, hidden: 1, processing: 2, error: 3, pending_destruction: 4, deprecated: 5 }
@@ -81,10 +82,33 @@ module Packages
     scope :without_package_type, ->(package_type) { where.not(package_type: package_type) }
     scope :displayable, -> { with_status(DISPLAYABLE_STATUSES) }
     scope :including_project_route, -> { includes(project: :route) }
-    scope :including_project_namespace_route, -> { includes(project: { namespace: :route }) }
+    scope :including_project_namespace_route, -> { includes(project: [:project_feature, { namespace: :route }]) }
     scope :including_tags, -> { includes(:tags) }
     scope :including_dependency_links, -> { includes(dependency_links: :dependency) }
     scope :has_version, -> { where.not(version: nil) }
+
+    # A file uploaded to an existing version also counts, so a fresh upload is never treated as idle.
+    scope :not_downloaded_since, ->(time) do
+      package_files = ::Packages::PackageFile.arel_table
+      recent_files = ::Packages::PackageFile
+        .where(package_files[:package_id].eq(arel_table[:id]))
+        .where(package_files[:created_at].gteq(time))
+
+      where(
+        Arel::Nodes::NamedFunction.new('COALESCE', [arel_table[:last_downloaded_at], arel_table[:created_at]]).lt(time)
+      ).where_not_exists(recent_files)
+    end
+
+    scope :without_delete_protection_rules, -> do
+      rules = ::Packages::Protection::Rule
+        .where(::Packages::Protection::Rule.arel_table[:project_id].eq(arel_table[:project_id]))
+        .where(::Packages::Protection::Rule.arel_table[:package_type].eq(arel_table[:package_type]))
+        .where.not(minimum_access_level_for_delete: nil)
+        .where("#{quoted_table_name}.name ILIKE #{::Gitlab::SQL::Glob.to_like('package_name_pattern')}")
+        .select(1)
+
+      where('NOT EXISTS (?)', rules)
+    end
     scope :preload_files, -> { preload(:installable_package_files) }
     scope :preload_pipelines, -> { preload(pipelines: :user) }
 
@@ -130,7 +154,9 @@ module Packages
       )
     end
 
-    def self.inheritance_column = 'package_type'
+    def self.inheritance_column
+      'package_type'
+    end
 
     def self.inheritance_column_to_class_map
       {
@@ -148,7 +174,8 @@ module Packages
         nuget: 'Packages::Nuget::Package',
         npm: 'Packages::Npm::Package',
         maven: 'Packages::Maven::Package',
-        cargo: 'Packages::Cargo::Package'
+        cargo: 'Packages::Cargo::Package',
+        swift: 'Packages::Swift::Package'
       }.freeze
     end
 
@@ -207,7 +234,7 @@ module Packages
       self.class.inheritance_column_to_class_map[package_type.to_sym]
                 .constantize
                 .for_projects(project)
-                .preload_pipelines
+                .preload_project
                 .including_tags
                 .displayable
                 .with_name(name)

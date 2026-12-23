@@ -9,9 +9,11 @@ RSpec.describe 'User uses comment template', :js,
   let_it_be(:user) { create(:user) }
   let_it_be(:saved_reply) { create(:saved_reply, user: user) }
 
-  before do
+  before_all do
     project.add_owner(user)
+  end
 
+  before do
     sign_in(user)
   end
 

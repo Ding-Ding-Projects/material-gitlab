@@ -2,12 +2,12 @@
 
 require 'spec_helper'
 
-RSpec.describe Types::GroupInvitationType do
+RSpec.describe Types::GroupInvitationType, feature_category: :groups_and_projects do
   specify { expect(described_class).to expose_permissions_using(Types::PermissionTypes::Members::GroupMember) }
 
   specify { expect(described_class.graphql_name).to eq('GroupInvitation') }
 
-  specify { expect(described_class).to require_graphql_authorizations(:admin_group) }
+  specify { expect(described_class).to require_graphql_authorizations(:read_group_member_invite) }
 
   it 'has the expected fields' do
     expected_fields = %w[

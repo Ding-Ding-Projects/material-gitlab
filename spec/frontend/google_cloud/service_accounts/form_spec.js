@@ -44,19 +44,21 @@ describe('google_cloud/service_accounts/form', () => {
   it('contains Submit button', () => {
     const button = findAllButtons().at(0);
     expect(button.exists()).toBe(true);
-    expect(button.text()).toBe(ServiceAccountsForm.i18n.submitLabel);
+    expect(button.text()).toBe('Create service account');
   });
 
   it('contains Cancel button', () => {
     const button = findAllButtons().at(1);
     expect(button.exists()).toBe(true);
-    expect(button.text()).toBe(ServiceAccountsForm.i18n.cancelLabel);
+    expect(button.text()).toBe('Cancel');
     expect(button.attributes('href')).toBe('#cancel-url');
   });
 
   it('contains Confirmation checkbox', () => {
     const checkbox = findCheckbox();
-    expect(checkbox.text()).toBe(ServiceAccountsForm.i18n.checkboxLabel);
+    expect(checkbox.text()).toBe(
+      'I understand the responsibilities involved with managing service account keys',
+    );
   });
 
   it('checkbox must be required', () => {

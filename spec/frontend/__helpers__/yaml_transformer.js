@@ -1,10 +1,10 @@
-/* eslint-disable import/no-commonjs */
-const JsYaml = require('js-yaml');
+/* eslint-disable import-x/no-commonjs */
+const yaml = require('yaml');
 
 // This will transform YAML files to JSON strings
 module.exports = {
   process: (sourceContent) => {
-    const jsonContent = JsYaml.load(sourceContent);
+    const jsonContent = yaml.parse(sourceContent);
     const json = JSON.stringify(jsonContent);
     return { code: `module.exports = ${json}` };
   },

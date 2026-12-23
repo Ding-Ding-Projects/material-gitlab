@@ -8,10 +8,7 @@ module EE
     def project_sidebar_context_data(project, user, current_ref, **args)
       super.merge({
         show_promotions: show_promotions?(user),
-        show_discover_project_security: show_discover_project_security?(project),
-        learn_gitlab_enabled: ::Onboarding::LearnGitlab.available?(project.namespace, user),
-        # Used to see if we're on get_started path for redesign rollout on learn_gitlab_redesign
-        show_get_started_menu: current_path?('projects/get_started#show')
+        show_discover_project_security: show_discover_project_security?(project)
       })
     end
 
@@ -34,15 +31,30 @@ module EE
     def super_sidebar_context(user, group:, project:, panel:, panel_type:)
       return super unless user
 
-      experiment(:whats_new_placement, actor: user).publish if user.persisted?
-
       context = super
       root_namespace = (project || group)&.root_ancestor
 
       context.merge!(
-        GitlabSubscriptions::Trials::WidgetPresenter.new(root_namespace, user: current_user).attributes,
-        GitlabSubscriptions::UpgradePresenter.new(user, namespace: root_namespace, project: project).attributes
+        ::GitlabSubscriptions::Trials::WidgetPresenter.new(root_namespace, user: current_user).attributes,
+        ::GitlabSubscriptions::UpgradePresenter.new(user, namespace: root_namespace, project: project).attributes
       )
+
+      context[:show_user_memory_item] = ::Ai::UserMemory::SettingsPage.available_for?(user)
+
+      if ::Feature.enabled?(:explore_analytics_dashboards, user)
+        context[:analytics_dashboards_path] = explore_intelligence_path(user)
+      end
+
+      explore_premium_eligibility = ::GitlabSubscriptions::PaintedDoorRequestEligibility.new(
+        user: user, namespace: root_namespace, feature: :explore_premium
+      )
+
+      if explore_premium_eligibility.eligible?
+        context[:explore_premium] = {
+          group_id: explore_premium_eligibility.root.id,
+          requested: explore_premium_eligibility.requested?
+        }
+      end
 
       show_buy_pipeline_minutes = show_buy_pipeline_minutes?(project, group)
 
@@ -79,7 +91,7 @@ module EE
       target_group = group if group&.persisted?
       target_group ||= project.namespace if project&.persisted? && project.namespace.is_a?(Group)
 
-      if target_group && can?(user, :read_billing, target_group)
+      if target_group && can?(user, :read_gitlab_subscription, target_group)
         group_billings_path(target_group)
       else
         promo_pricing_url
@@ -87,49 +99,41 @@ module EE
     end
 
     override :super_sidebar_logged_out_context
-    def super_sidebar_logged_out_context(panel:, panel_type:)
+    def super_sidebar_logged_out_context(panel:, panel_type:, resource: nil)
       context = super
 
       return context unless ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
 
       context.merge({
-        trial_registration_path: new_trial_registration_path
+        trial_registration_path: new_trial_registration_path(organization_path: nil)
       })
     end
 
     override :super_sidebar_logged_in_context
     def super_sidebar_logged_in_context(user, group:, project:, panel:, panel_type:)
+      # Project pages have no group in scope, so the project's root group has to be
+      # resolved here. Otherwise the presenter falls back to the user's own namespaces.
+      upgrade_link_group = group || project&.root_group
+
       super.merge(
-        GitlabSubscriptions::FreeGroupUpgradeLinkPresenter.new(user, group: group).attributes
+        ::GitlabSubscriptions::FreeGroupUpgradeLinkPresenter.new(user, group: upgrade_link_group).attributes
       )
     end
 
     private
 
-    override :show_feature_library_feedback?
-    def show_feature_library_feedback?
-      !License.current&.offline_cloud_license?
-    end
-
-    override :feature_library_ai_search_available?
-    def feature_library_ai_search_available?(project:, group:)
-      return false unless ::Feature.enabled?(:feature_library_modal, current_user)
-
-      resource = project || group
-      return false unless resource
-
-      ::Onboarding::FeatureLibrary::FeatureMatchService.new(
-        query: '',
-        panel: project ? 'project' : 'group',
-        user: current_user,
-        resource: resource
-      ).ai_search_available?
+    def explore_intelligence_path(user)
+      if can?(user, :read_gitlab_intelligence)
+        explore_gitlab_intelligence_path(organization_path: nil)
+      else
+        explore_analytics_dashboards_path(organization_path: nil)
+      end
     end
 
     # Avoid duplicating "Work Items" on the frontend now that
     # :group_issue_list and :group_epic_list are translated in the frontend.
     override :pinned_items
-    def pinned_items(user, panel_type, group: nil)
+    def pinned_items(user, panel_type, group: nil, saved_pins: user.pinned_nav_items)
       items = super
 
       return items unless group
@@ -142,12 +146,10 @@ module EE
     end
 
     override :super_sidebar_default_pins
-    def super_sidebar_default_pins(panel_type, user)
+    def super_sidebar_default_pins(panel_type)
       case panel_type
       when 'group'
-        items = super + ['group_epic_list']
-        items += ['epic_boards'] if ::Feature.enabled?(:feature_library_modal, user)
-        items
+        super + %w[group_epic_list epic_boards]
       else
         super
       end

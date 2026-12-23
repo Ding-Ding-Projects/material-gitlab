@@ -74,7 +74,7 @@ describe('content_editor/components/toolbar_table_button', () => {
       });
 
       it('inserts a table with $tableSize rows and cols', () => {
-        expect(wrapper.emitted()['insert-table']).toEqual([
+        expect(wrapper.emitted('insert-table')).toEqual([
           [
             {
               rows: row,
@@ -87,7 +87,7 @@ describe('content_editor/components/toolbar_table_button', () => {
     });
   });
 
-  it('does not reduce the size of the grid when focusing on a smaller table', async () => {
+  it('does not reduce the size of the grid after focusing on a smaller table', async () => {
     await triggerMouseover(5, 5);
     expect(getNumButtons()).toBe(6 * 6);
 
@@ -110,7 +110,7 @@ describe('content_editor/components/toolbar_table_button', () => {
     expect(getNumButtons()).toBe(10 * 10);
   });
 
-  it('resets the grid when closing the dropdown', async () => {
+  it('resets the grid after the dropdown closes', async () => {
     await triggerMouseover(5, 5);
     await triggerMouseover(6, 6);
     await triggerMouseover(7, 7);

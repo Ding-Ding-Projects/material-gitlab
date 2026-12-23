@@ -77,6 +77,7 @@ export default class ProjectFindFile {
   findFile() {
     const searchText = sanitize(this.inputElement.value);
     const result =
+      // eslint-disable-next-line unicorn/no-array-callback-reference -- Fuzzy search takes file paths and a query.
       searchText.length > 0 ? fuzzaldrinPlus.filter(this.filePaths, searchText) : this.filePaths;
     return this.renderList(result, searchText);
   }

@@ -36,7 +36,7 @@ module Peek
       end
 
       def format_call_details(call)
-        pretty_request = call[:request]&.reject { |k, v| v.blank? }.to_h.pretty_inspect
+        pretty_request = call[:request]&.reject { |_k, v| v.blank? }.to_h.pretty_inspect
 
         super.merge(request: pretty_request || {})
       end

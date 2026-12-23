@@ -15,14 +15,15 @@ RSpec.describe GitlabSubscriptions::DuoEnterpriseAlert::PremiumComponent, :saas_
 
   before do
     build(:gitlab_subscription, :premium, namespace: namespace)
-    allow(GitlabSubscriptions::Trials).to receive(:namespace_eligible?).with(namespace).and_return(eligible)
+    allow(GitlabSubscriptions::Trials)
+      .to receive(:namespace_eligible?).with(namespace, fail_fast: true).and_return(eligible)
   end
 
   shared_examples 'has the body text' do
     it 'has the new text' do
-      is_expected.to have_content(new_title)
+      is_expected.to have_text(new_title)
 
-      is_expected.to have_content(
+      is_expected.to have_text(
         'Start an Ultimate trial and try out the full product offering from GitLab, including AI-native features.'
       )
     end
@@ -45,13 +46,13 @@ RSpec.describe GitlabSubscriptions::DuoEnterpriseAlert::PremiumComponent, :saas_
       build(:gitlab_subscription, :gold, namespace: namespace)
     end
 
-    it { is_expected.not_to have_content(old_title) }
+    it { is_expected.to have_no_text(old_title) }
   end
 
   context 'when is not eligible' do
     let(:eligible) { false }
 
-    it { is_expected.not_to have_content(old_title) }
+    it { is_expected.to have_no_text(old_title) }
   end
 
   it_behaves_like 'has the body text'

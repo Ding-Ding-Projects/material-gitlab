@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Gpg::InvalidGpgSignatureUpdater, :sidekiq_inline do
+RSpec.describe Gitlab::Gpg::InvalidGpgSignatureUpdater, :sidekiq_inline, feature_category: :source_code_management do
   describe '#run' do
     let(:signature) do
       {
@@ -40,10 +40,12 @@ RSpec.describe Gitlab::Gpg::InvalidGpgSignatureUpdater, :sidekiq_inline do
         .and_return(signature)
     end
 
-    context 'gpg signature did have an associated gpg key which was removed later' do
+    context 'when gpg signature had an associated gpg key removed later' do
       let_it_be(:user) { create :user, email: GpgHelpers::User1.emails.first }
 
-      let_it_be_with_reload(:valid_gpg_signature) do
+      # refind, not reload: CommitSignature#commit memoizes the commit, and the
+      # memo survives reload, leaking the per-example raw_commit double.
+      let_it_be_with_refind(:valid_gpg_signature) do
         create :gpg_signature,
           project: project,
           commit_sha: commit_sha,
@@ -83,10 +85,10 @@ RSpec.describe Gitlab::Gpg::InvalidGpgSignatureUpdater, :sidekiq_inline do
       end
     end
 
-    context 'gpg signature did not have an associated gpg key' do
+    context 'when gpg signature did not have an associated gpg key' do
       let_it_be(:user) { create :user, email: GpgHelpers::User1.emails.first }
 
-      let_it_be_with_reload(:invalid_gpg_signature) do
+      let_it_be_with_refind(:invalid_gpg_signature) do
         create :gpg_signature,
           project: project,
           commit_sha: commit_sha,
@@ -124,16 +126,38 @@ RSpec.describe Gitlab::Gpg::InvalidGpgSignatureUpdater, :sidekiq_inline do
           verification_status: 'unknown_key'
         )
       end
-    end
 
-    context 'gpg signature did have an associated unverified gpg key' do
-      let!(:user) do
-        create(:user, email: 'unrelated@example.com').tap do |user|
-          user.skip_reconfirmation!
+      context 'when the cached signature is rejected by the packet guard', feature_category: :source_code_management do
+        let(:signature) do
+          super().merge(
+            signature: GpgHelpers::User1.signed_commit_signature.sub(
+              "\n\n", "\nComment: #{'x' * Gitlab::Gpg::PacketGuard::MAX_SIGNATURE_SIZE}\n\n"
+            )
+          )
+        end
+
+        it 'skips the rejected cached signature when its key is uploaded #security', :aggregate_failures do
+          expect(Gitlab::Gpg::PacketGuard.dearmor_signature(signature[:signature])).to be_nil
+
+          expect do
+            create(:gpg_key, key: GpgHelpers::User1.public_key, user: user)
+          end.not_to raise_error
+
+          expect(invalid_gpg_signature.reload).to have_attributes(
+            gpg_key: nil,
+            gpg_key_primary_keyid: GpgHelpers::User1.fingerprint,
+            verification_status: 'unknown_key'
+          )
         end
       end
+    end
 
-      let_it_be_with_reload(:invalid_gpg_signature) do
+    context 'when gpg signature had an associated unverified gpg key' do
+      let!(:user) do
+        create(:user, email: 'unrelated@example.com').tap(&:skip_reconfirmation!)
+      end
+
+      let_it_be_with_refind(:invalid_gpg_signature) do
         create :gpg_signature,
           project: project,
           commit_sha: commit_sha,
@@ -189,7 +213,36 @@ RSpec.describe Gitlab::Gpg::InvalidGpgSignatureUpdater, :sidekiq_inline do
       end
     end
 
-    context 'gpg signature did not have an associated gpg subkey' do
+    context 'when gpg signature belongs to a commit no longer in the repository' do
+      let_it_be(:user) { create :user, email: GpgHelpers::User1.emails.first }
+
+      let!(:invalid_gpg_signature) do
+        create :gpg_signature,
+          project: project,
+          commit_sha: commit_sha,
+          gpg_key: nil,
+          gpg_key_primary_keyid: GpgHelpers::User1.primary_keyid,
+          verification_status: 'unknown_key'
+      end
+
+      before do
+        allow_next_found_instance_of(Project) do |found_project|
+          allow(found_project).to receive(:commit).and_return(nil)
+        end
+      end
+
+      it 'leaves the signature as it is when the missing gpg key is added' do
+        # InvalidGpgSignatureUpdater is called by the after_create hook
+        create :gpg_key, key: GpgHelpers::User1.public_key, user: user
+
+        expect(invalid_gpg_signature.reload).to have_attributes(
+          gpg_key: nil,
+          verification_status: 'unknown_key'
+        )
+      end
+    end
+
+    context 'when gpg signature did not have an associated gpg subkey' do
       let(:signature) do
         {
           signature: GpgHelpers::User3.signed_commit_signature,
@@ -221,6 +274,212 @@ RSpec.describe Gitlab::Gpg::InvalidGpgSignatureUpdater, :sidekiq_inline do
           gpg_key_primary_keyid: subkey.keyid,
           verification_status: 'verified'
         )
+      end
+
+      context 'and the user did not have the email of the key yet' do
+        let!(:user) do
+          create(:user, email: 'unrelated@example.com').tap(&:skip_reconfirmation!)
+        end
+
+        it 'verifies the subkey signature when the user updates the email address', :aggregate_failures do
+          gpg_key = create(:gpg_key, key: GpgHelpers::User3.public_key, user: user)
+          subkey = gpg_key.subkeys.last
+          user.reload
+
+          expect(invalid_gpg_signature.reload).to have_attributes(
+            gpg_key_subkey_id: subkey.id,
+            verification_status: 'unverified_key'
+          )
+
+          # InvalidGpgSignatureUpdater is called by the after_update hook
+          user.update!(email: GpgHelpers::User3.emails.first)
+
+          expect(invalid_gpg_signature.reload).to have_attributes(
+            gpg_key_subkey_id: subkey.id,
+            gpg_key_primary_keyid: subkey.keyid,
+            verification_status: 'verified'
+          )
+        end
+      end
+    end
+
+    context 'when gpg signature was verified under a subkey that has since expired' do
+      let(:signature) do
+        {
+          signature: GpgHelpers::UserWithRevokedUid.subkey_signed_commit_signature,
+          signed_text: GpgHelpers::UserWithRevokedUid.subkey_signed_commit_base_data
+        }
+      end
+
+      let(:committer_email) { GpgHelpers::UserWithRevokedUid.emails.first }
+      let!(:user) { create :user, email: committer_email }
+      let!(:gpg_key) { create :gpg_key, key: GpgHelpers::UserWithRevokedUid.public_key, user: user }
+      let(:subkey) { gpg_key.subkeys.last }
+
+      let!(:verified_gpg_signature) do
+        create :gpg_signature,
+          project: project,
+          commit_sha: commit_sha,
+          gpg_key: subkey,
+          gpg_key_primary_keyid: subkey.keyid,
+          verification_status: 'verified'
+      end
+
+      before do
+        gpg_key.update!(key: GpgHelpers::UserWithRevokedUid.public_key_with_expired_subkey)
+      end
+
+      it 'leaves the verified signature untouched' do
+        described_class.new(gpg_key).run
+
+        expect(verified_gpg_signature.reload).to have_attributes(
+          gpg_key: subkey,
+          gpg_key_subkey_id: subkey.id,
+          gpg_key_primary_keyid: subkey.keyid,
+          verification_status: 'verified'
+        )
+      end
+    end
+
+    context 'when gpg signature was verified under a uid that has since been revoked' do
+      let(:signature) do
+        {
+          signature: GpgHelpers::UserWithRevokedUid.signed_commit_signature,
+          signed_text: GpgHelpers::UserWithRevokedUid.signed_commit_base_data
+        }
+      end
+
+      let(:committer_email) { GpgHelpers::UserWithRevokedUid.revoked_emails.first }
+
+      let!(:user) do
+        create(:user, email: GpgHelpers::UserWithRevokedUid.emails.first).tap do |user|
+          create :email, :confirmed, user: user, email: committer_email
+        end
+      end
+
+      context 'and the key is still in place' do
+        let!(:gpg_key) { create :gpg_key, key: GpgHelpers::UserWithRevokedUid.public_key, user: user }
+
+        let!(:verified_gpg_signature) do
+          create :gpg_signature,
+            project: project,
+            commit_sha: commit_sha,
+            gpg_key: gpg_key,
+            gpg_key_primary_keyid: GpgHelpers::UserWithRevokedUid.primary_keyid,
+            verification_status: 'verified'
+        end
+
+        it 'leaves the verified signature untouched' do
+          described_class.new(gpg_key).run
+
+          expect(verified_gpg_signature.reload).to have_attributes(
+            gpg_key: gpg_key,
+            gpg_key_primary_keyid: GpgHelpers::UserWithRevokedUid.primary_keyid,
+            verification_status: 'verified'
+          )
+        end
+
+        context 'and the commit was signed with a subkey' do
+          let(:signature) do
+            {
+              signature: GpgHelpers::UserWithRevokedUid.subkey_signed_commit_signature,
+              signed_text: GpgHelpers::UserWithRevokedUid.subkey_signed_commit_base_data
+            }
+          end
+
+          let(:subkey) { gpg_key.subkeys.last }
+
+          let!(:verified_gpg_signature) do
+            create :gpg_signature,
+              project: project,
+              commit_sha: commit_sha,
+              gpg_key: subkey,
+              gpg_key_primary_keyid: subkey.keyid,
+              verification_status: 'verified'
+          end
+
+          it 'leaves the verified signature untouched, as for the primary key' do
+            described_class.new(gpg_key).run
+
+            expect(verified_gpg_signature.reload).to have_attributes(
+              gpg_key: subkey,
+              gpg_key_subkey_id: subkey.id,
+              gpg_key_primary_keyid: subkey.keyid,
+              verification_status: 'verified'
+            )
+          end
+
+          context 'and the subkey was revoked since' do
+            before do
+              gpg_key.update!(key: GpgHelpers::UserWithRevokedUid.public_key_with_revoked_subkey)
+            end
+
+            it 're-derives the signature as made by a revoked key' do
+              described_class.new(gpg_key).run
+
+              expect(verified_gpg_signature.reload).to have_attributes(
+                gpg_key: subkey,
+                gpg_key_subkey_id: subkey.id,
+                gpg_key_primary_keyid: subkey.keyid,
+                verification_status: 'revoked_key'
+              )
+            end
+          end
+
+          context 'and another subkey of the key was revoked since' do
+            before do
+              gpg_key.update!(key: GpgHelpers::UserWithRevokedUid.public_key_with_revoked_second_subkey)
+            end
+
+            it 'leaves the verified signature untouched' do
+              described_class.new(gpg_key).run
+
+              expect(verified_gpg_signature.reload).to have_attributes(
+                gpg_key: subkey,
+                gpg_key_subkey_id: subkey.id,
+                gpg_key_primary_keyid: subkey.keyid,
+                verification_status: 'verified'
+              )
+            end
+          end
+        end
+      end
+
+      context 'and the key was removed and added again' do
+        let!(:verified_gpg_signature) do
+          create :gpg_signature,
+            project: project,
+            commit_sha: commit_sha,
+            gpg_key: nil,
+            gpg_key_primary_keyid: GpgHelpers::UserWithRevokedUid.primary_keyid,
+            verification_status: 'verified'
+        end
+
+        it 're-derives the signature against the remaining uids of the key' do
+          # InvalidGpgSignatureUpdater is called by the after_create hook
+          gpg_key = create :gpg_key, key: GpgHelpers::UserWithRevokedUid.public_key, user: user
+
+          expect(verified_gpg_signature.reload).to have_attributes(
+            gpg_key: gpg_key,
+            gpg_key_primary_keyid: GpgHelpers::UserWithRevokedUid.primary_keyid,
+            verification_status: 'same_user_different_email'
+          )
+        end
+
+        context 'when the user never confirmed the revoked email' do
+          let!(:user) { create :user, email: GpgHelpers::UserWithRevokedUid.emails.first }
+
+          it 'marks the signature as made by another user' do
+            # InvalidGpgSignatureUpdater is called by the after_create hook
+            gpg_key = create :gpg_key, key: GpgHelpers::UserWithRevokedUid.public_key, user: user
+
+            expect(verified_gpg_signature.reload).to have_attributes(
+              gpg_key: gpg_key,
+              gpg_key_primary_keyid: GpgHelpers::UserWithRevokedUid.primary_keyid,
+              verification_status: 'other_user'
+            )
+          end
+        end
       end
     end
   end

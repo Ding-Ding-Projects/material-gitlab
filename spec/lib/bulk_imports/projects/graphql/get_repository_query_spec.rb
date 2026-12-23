@@ -11,12 +11,12 @@ RSpec.describe BulkImports::Projects::Graphql::GetRepositoryQuery, feature_categ
   it_behaves_like 'a valid Direct Transfer GraphQL query'
 
   it 'returns project repository url' do
-    expect(subject.to_s).to include('httpUrlToRepo')
+    expect(query.to_s).to include('httpUrlToRepo')
   end
 
   it 'queries project based on source_full_path' do
     expected = { full_path: tracker.entity.source_full_path }
 
-    expect(subject.variables).to eq(expected)
+    expect(query.variables).to eq(expected)
   end
 end

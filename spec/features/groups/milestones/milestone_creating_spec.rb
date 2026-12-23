@@ -15,7 +15,7 @@ RSpec.describe 'Create a group milestone', :js, feature_category: :team_planning
 
   it 'renders the breadcrumbs', :aggregate_failures do
     within_testid('breadcrumb-links') do
-      expect(page).to have_content("#{group.name} Milestones New milestone")
+      expect(page).to have_text("#{group.name} Milestones New milestone")
 
       expect(page).to have_link(group.name, href: group_path(group))
       expect(page).to have_link('Milestones', href: group_milestones_path(group))

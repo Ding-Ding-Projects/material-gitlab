@@ -35,29 +35,37 @@ describe('WorkItemLinkChildContentsEE', () => {
   };
 
   describe('work item state badge', () => {
-    it('does not render the state badge when the child item is `OPEN` and work item status exists', () => {
-      createComponent({
-        childItem: {
-          ...workItemTaskEE,
-          state: 'OPEN',
-        },
+    describe('when the child item is `OPEN` and work item status exists', () => {
+      beforeEach(() => {
+        createComponent({
+          childItem: {
+            ...workItemTaskEE,
+            state: 'OPEN',
+          },
+        });
       });
 
-      expect(findStateBadgeComponent().exists()).toBe(false);
-      expect(findStatusBadgeComponent().exists()).toBe(true);
+      it('does not render the state badge', () => {
+        expect(findStateBadgeComponent().exists()).toBe(false);
+        expect(findStatusBadgeComponent().exists()).toBe(true);
+      });
     });
 
-    it('renders the state badge when child item is `CLOSED` and work item status exists', () => {
-      createComponent({
-        childItem: {
-          ...workItemTaskEE,
-          state: 'CLOSED',
-          closedAt: '2022-08-08T12:41:54Z',
-        },
+    describe('when child item is `CLOSED` and work item status exists', () => {
+      beforeEach(() => {
+        createComponent({
+          childItem: {
+            ...workItemTaskEE,
+            state: 'CLOSED',
+            closedAt: '2022-08-08T12:41:54Z',
+          },
+        });
       });
 
-      expect(findStateBadgeComponent().exists()).toBe(true);
-      expect(findStatusBadgeComponent().exists()).toBe(true);
+      it('renders the state badge', () => {
+        expect(findStateBadgeComponent().exists()).toBe(true);
+        expect(findStatusBadgeComponent().exists()).toBe(true);
+      });
     });
   });
 
@@ -72,7 +80,7 @@ describe('WorkItemLinkChildContentsEE', () => {
       createComponent({
         childItem: {
           ...workItemTaskEE,
-          widgets: [],
+          features: {},
         },
       });
 
@@ -96,26 +104,13 @@ describe('WorkItemLinkChildContentsEE', () => {
         });
       });
 
-      it('reads the metadata from `features` instead of `widgets`', () => {
+      it('reads the metadata from `features`', () => {
         const metadataWidgets = findMetadata().props('metadataWidgets');
 
         expect(metadataWidgets[WIDGET_TYPE_WEIGHT]).toMatchObject({ weight: 42 });
         expect(metadataWidgets[WIDGET_TYPE_HEALTH_STATUS]).toMatchObject({
           healthStatus: 'onTrack',
         });
-      });
-    });
-
-    describe('when a widget is only available on `widgets`', () => {
-      beforeEach(() => {
-        createComponent();
-      });
-
-      it('reads the metadata from `widgets`', () => {
-        const metadataWidgets = findMetadata().props('metadataWidgets');
-        const weightWidget = workItemTaskEE.widgets.find((w) => w.type === WIDGET_TYPE_WEIGHT);
-
-        expect(metadataWidgets[WIDGET_TYPE_WEIGHT]).toEqual(weightWidget);
       });
     });
   });

@@ -2,8 +2,12 @@
 
 module Ai
   class SettingPolicy < BasePolicy
-    condition(:allowed_to_read_self_hosted_models_settings) do
-      @user&.can?(:manage_self_hosted_models_settings)
+    condition(:allowed_to_read_ai_self_hosted_model_setting) do
+      can?(:read_ai_self_hosted_model_setting, :global)
+    end
+
+    condition(:allowed_to_read_duo_setting) do
+      can?(:read_duo_setting, :global)
     end
 
     condition(:allowed_to_update_duo_core_setting) do
@@ -14,8 +18,12 @@ module Ai
       can?(:update_ai_gateway_timeout, :global)
     end
 
-    rule { allowed_to_read_self_hosted_models_settings }.policy do
-      enable :read_self_hosted_models_settings
+    rule { allowed_to_read_ai_self_hosted_model_setting }.policy do
+      enable :read_ai_self_hosted_model_setting
+    end
+
+    rule { allowed_to_read_duo_setting }.policy do
+      enable :read_duo_setting
     end
 
     rule { allowed_to_update_ai_gateway_timeout }.policy do

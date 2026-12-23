@@ -21,10 +21,12 @@ module Gitlab
           merge_request: { opened: :created_at, merged: :merged_at }
         }.with_indifferent_access.freeze
         PERIODS = {
-          days: { default: 30 },
-          weeks: { default: 12 },
-          months: { default: 12 }
+          days: { default: 30, max: 1095 },
+          weeks: { default: 12, max: 156 },
+          months: { default: 12, max: 36 }
         }.with_indifferent_access.freeze
+        # Without `group_by` there is no period to filter by, so the query would scan every issuable in the hierarchy.
+        UNGROUPED_CREATED_AFTER = 180.days
 
         def initialize(entity, current_user, query: {}, projects: {})
           @entity = entity
@@ -62,10 +64,13 @@ module Gitlab
           @period_limit ||=
             if query.key?(:period_limit)
               begin
-                Integer(query[:period_limit])
+                limit = Integer(query[:period_limit])
               rescue ArgumentError
                 raise InvalidPeriodLimitError, "Invalid `:period_limit` option: `#{query[:period_limit]}`. Expected an integer!"
               end
+
+              validate_period_limit_max!(limit)
+              limit
             else
               PERIODS.dig(period, :default)
             end
@@ -114,9 +119,27 @@ module Gitlab
         # rubocop: enable CodeReuse/ActiveRecord
 
         def created_after_argument
+          if query.key?(:group_by)
+            Time.zone.now.advance(period => -period_limit)
+          elsif Gitlab::Insights.query_limits_enabled?(entity)
+            UNGROUPED_CREATED_AFTER.ago
+          end
+        end
+
+        # Raises when `period_limit` is over the maximum for the chart's `group_by`.
+        # `period_limit` is ignored without `group_by`, so only grouped charts are capped.
+        #
+        # @param limit [Integer] the requested `period_limit`
+        # @raise [InvalidPeriodLimitError] when the limit is over the maximum and the caps apply
+        # @return [void]
+        def validate_period_limit_max!(limit)
           return unless query.key?(:group_by)
 
-          Time.zone.now.advance(period => -period_limit)
+          max = PERIODS.dig(period, :max)
+          return if limit <= max || !Gitlab::Insights.query_limits_enabled?(entity)
+
+          raise InvalidPeriodLimitError,
+            "Invalid `:period_limit` option: `#{limit}`. Maximum for `:group_by` `#{query[:group_by]}` is #{max}!"
         end
 
         def period

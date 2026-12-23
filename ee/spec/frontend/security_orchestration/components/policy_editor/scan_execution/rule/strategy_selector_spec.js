@@ -50,13 +50,19 @@ describe('StrategySelector', () => {
       createComponent();
     });
 
-    it('emits changed event with strategy and cloned rules when strategy is selected', () => {
+    describe('when strategy is selected', () => {
       const selectedStrategy = STRATEGIES[0].key;
-      findRadioGroup().vm.$emit('change', selectedStrategy);
-      expect(wrapper.emitted('changed')).toHaveLength(1);
-      expect(wrapper.emitted('changed')[0][0]).toEqual(
-        expect.objectContaining({ strategy: selectedStrategy, rules: expect.any(Array) }),
-      );
+
+      beforeEach(() => {
+        findRadioGroup().vm.$emit('change', selectedStrategy);
+      });
+
+      it('emits changed event with strategy and cloned rules', () => {
+        expect(wrapper.emitted('changed')).toHaveLength(1);
+        expect(wrapper.emitted('changed')[0][0]).toEqual(
+          expect.objectContaining({ strategy: selectedStrategy, rules: expect.any(Array) }),
+        );
+      });
     });
 
     it('ensures rules are deep cloned to prevent mutation', () => {

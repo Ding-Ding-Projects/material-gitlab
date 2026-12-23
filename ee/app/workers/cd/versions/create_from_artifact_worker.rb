@@ -11,14 +11,42 @@ module Cd
       concurrency_limit -> { 200 }
       idempotent!
 
+      def self.dispatch?(event)
+        case event
+        when ::ContainerRegistry::ImagePushedEvent
+          dispatch_image_pushed?(event)
+        else
+          false
+        end
+      end
+
+      def self.dispatch_image_pushed?(event)
+        return false unless Feature.enabled?(:ai_native_deploy, event.project)
+
+        event.data[:tag].present? && event.data[:digest].present? && event.data[:repository].present?
+      end
+      private_class_method :dispatch_image_pushed?
+
       def handle_event(event)
-        ::Cd::Versions::CreateFromArtifactService.new(
+        params = params_from_image_pushed(event)
+        return unless params
+
+        ::Cd::Versions::CreateFromArtifactService.new(**params).execute
+      end
+
+      private
+
+      def params_from_image_pushed(event)
+        project = Project.find_by_id(event.data[:project_id])
+        return unless project
+
+        {
           image: event.data.fetch(:image),
-          source_ref: event.data.fetch(:source_ref),
-          organization_id: event.data.fetch(:organization_id),
-          tag: event.data[:tag],
-          digest: event.data[:digest]
-        ).execute
+          source_ref: event.data.fetch(:repository),
+          digest: event.data.fetch(:digest),
+          organization_id: project.organization_id,
+          tag: event.data[:tag]
+        }
       end
     end
   end

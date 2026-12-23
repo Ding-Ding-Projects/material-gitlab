@@ -10,7 +10,7 @@ RSpec.describe GroupSamlIdentityFinder, feature_category: :system_access do
   let(:saml_provider) { identity.saml_provider }
   let(:group) { saml_provider.group }
 
-  subject { described_class.new(user: user) }
+  subject(:finder) { described_class.new(user: user) }
 
   describe ".find_by_group_and_uid" do
     it "finds identity matching user and group" do
@@ -26,27 +26,27 @@ RSpec.describe GroupSamlIdentityFinder, feature_category: :system_access do
 
   describe "#find_linked" do
     it "finds identity matching user and group" do
-      expect(subject.find_linked(group: group)).to eq(identity)
+      expect(finder.find_linked(group: group)).to eq(identity)
     end
 
     it "returns nil when no saml_provider exists" do
       group.saml_provider.destroy!
 
-      expect(subject.find_linked(group: group)).to be_nil
+      expect(finder.find_linked(group: group)).to be_nil
     end
 
     it "returns nil when group is nil" do
-      expect(subject.find_linked(group: nil)).to be_nil
+      expect(finder.find_linked(group: nil)).to be_nil
     end
   end
 
   describe "#all" do
     it "finds Group SAML identities for a user" do
-      expect(subject.all.first).to eq(identity)
+      expect(finder.all.first).to eq(identity)
     end
 
     it "avoids N+1 on access to provider and group path" do
-      identity = subject.all.first
+      identity = finder.all.first
 
       expect { group_path(identity.saml_provider.group) }.not_to exceed_query_limit(0)
     end

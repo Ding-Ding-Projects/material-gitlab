@@ -10,6 +10,8 @@ module Types
 
       authorize_granular_token permissions: :read_organization, boundary: :instance, boundary_type: :instance
 
+      expose_permissions Types::PermissionTypes::Organization
+
       field :avatar_url,
         type: GraphQL::Types::String,
         null: true,
@@ -89,7 +91,9 @@ module Types
         null: true,
         description: 'Work item types available to the organization.',
         experiment: { milestone: '18.10' },
-        resolver: ::Resolvers::WorkItems::TypesResolver
+        resolver: ::Resolvers::WorkItems::TypesResolver,
+        directives: granular_scope_directive(
+          permissions: :read_work_item_type, boundary: :user, boundary_type: :user)
 
       markdown_field :description_html, null: true, experiment: { milestone: '16.7' }, &:organization_detail
 

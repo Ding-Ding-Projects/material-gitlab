@@ -86,7 +86,7 @@ describe('workspaces/common/components/workspaces_list/workspaces_table.vue', ()
       createWrapper();
     });
 
-    it('shows table when workspaces are available', () => {
+    it('shows table', () => {
       expect(findTable(wrapper).exists()).toBe(true);
     });
 

@@ -30,6 +30,46 @@ RSpec.describe 'Creating a DAST Profile', feature_category: :dynamic_application
   it_behaves_like 'an on-demand scan mutation when user cannot run an on-demand scan'
 
   it_behaves_like 'an on-demand scan mutation when user can run an on-demand scan' do
+    it_behaves_like 'authorizing granular token permissions for GraphQL',
+      [:create_on_demand_dast_scan, :read_on_demand_dast_scan] do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+
+    context 'when authenticated with a granular personal access token' do
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      let(:pat) do
+        create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project),
+          permissions: permissions.map do |permission|
+            ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+          end)
+      end
+
+      context 'with create_on_demand_dast_scan and read_on_demand_dast_scan' do
+        let(:permissions) { [:create_on_demand_dast_scan, :read_on_demand_dast_scan] }
+
+        it 'returns the created dast_profile', :aggregate_failures do
+          request
+
+          expect_graphql_errors_to_be_empty
+          expect(mutation_response.dig('dastProfile', 'id')).to eq(dast_profile.to_global_id.to_s)
+        end
+      end
+
+      context 'with only create_on_demand_dast_scan' do
+        let(:permissions) { [:create_on_demand_dast_scan] }
+
+        it 'creates the dast_profile without returning it', :aggregate_failures do
+          request
+
+          expect_graphql_errors_to_be_empty
+          expect(dast_profile).to be_present
+          expect(mutation_response['dastProfile']).to be_nil
+        end
+      end
+    end
+
     it 'returns dastProfile.id' do
       subject
 

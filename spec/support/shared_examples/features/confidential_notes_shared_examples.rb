@@ -11,7 +11,7 @@ RSpec.shared_examples 'confidential notes on issuables' do
       sign_in(user)
       visit(issuable_path)
 
-      expect(page).not_to have_unchecked_field('Make this an internal note')
+      expect(page).to have_no_unchecked_field('Make this an internal note')
     end
   end
 

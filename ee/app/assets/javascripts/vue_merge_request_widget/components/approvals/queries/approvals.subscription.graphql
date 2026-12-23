@@ -1,3 +1,4 @@
+# @feature_category: code_review_workflow
 #import "~/graphql_shared/fragments/user.fragment.graphql"
 
 subscription mergeRequestApprovalStateUpdatedEE($issuableId: IssuableID!) {
@@ -5,8 +6,8 @@ subscription mergeRequestApprovalStateUpdatedEE($issuableId: IssuableID!) {
     ... on MergeRequest {
       id
       approved
-      approvalsLeft
-      approvalsRequired
+      approvalsLeft: groupedApprovalsLeft
+      approvalsRequired: groupedApprovalsRequired
       approvalState {
         suggestedApprovers {
           nodes {

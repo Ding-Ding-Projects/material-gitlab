@@ -46,7 +46,7 @@ RSpec.describe 'Group-level Protected Branches', :js, feature_category: :source_
       let(:license_group_protected_branches) { false }
 
       it 'does not render protected branches section' do
-        expect(page).not_to have_css('#js-protected-branches-settings')
+        expect(page).to have_no_css('#js-protected-branches-settings')
       end
     end
 
@@ -54,7 +54,7 @@ RSpec.describe 'Group-level Protected Branches', :js, feature_category: :source_
       let(:permission_admin_group) { false }
 
       it 'does not render protected branches section' do
-        expect(page).not_to have_css('#js-protected-branches-settings')
+        expect(page).to have_no_css('#js-protected-branches-settings')
       end
     end
 
@@ -64,7 +64,7 @@ RSpec.describe 'Group-level Protected Branches', :js, feature_category: :source_
       it 'does not render protected branches section' do
         visit group_settings_repository_path(group)
 
-        expect(page).not_to have_css('#js-protected-branches-settings')
+        expect(page).to have_no_css('#js-protected-branches-settings')
       end
     end
   end
@@ -74,8 +74,12 @@ RSpec.describe 'Group-level Protected Branches', :js, feature_category: :source_
 
     it 'has no `code_owner_approval` form field' do
       click_button 'Add protected branch'
-      expect(new_container).not_to have_css('.js-code-owner-toggle')
-      expect(list_container).not_to have_css('.js-code-owner-toggle')
+      # The access dropdowns stay disabled until their user/group lookups resolve.
+      # Waiting here keeps those requests from outliving the example and racing teardown.
+      expect(new_container).to have_css('.js-allowed-to-merge:not([disabled])')
+      expect(new_container).to have_css('.js-allowed-to-push:not([disabled])')
+      expect(new_container).to have_no_css('.js-code-owner-toggle')
+      expect(list_container).to have_no_css('.js-code-owner-toggle')
     end
   end
 
@@ -93,7 +97,7 @@ RSpec.describe 'Group-level Protected Branches', :js, feature_category: :source_
     it 'created successfully' do
       click_button 'Add protected branch'
       branch_input.fill_in with: branch_name, fill_options: { clear: nil }
-      update_protected_branch_form(real_time_request: false)
+      fill_protected_branch_form
       click_on 'Protect'
 
       wait_for_requests
@@ -122,7 +126,23 @@ RSpec.describe 'Group-level Protected Branches', :js, feature_category: :source_
     it 'updated successfully', quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/24083' do
       expect(branch_input).to have_text(protected_branch.name)
 
-      update_protected_branch_form(real_time_request: true)
+      allowed_to_merge_input.click
+      wait_for_requests
+      page.find('.dropdown.show').click_on merge_access
+      wait_for_requests
+
+      allowed_to_push_input.click
+      wait_for_requests
+      page.find('.dropdown.show').click_on push_access
+      wait_for_requests
+
+      force_push_toggle.click
+      wait_for_requests
+      expect(force_push_toggle[:class]).to include("is-checked")
+
+      code_owner_toggle.click
+      wait_for_requests
+      expect(code_owner_toggle[:class]).not_to include("is-checked")
 
       protected_branch.reload
 
@@ -149,23 +169,19 @@ RSpec.describe 'Group-level Protected Branches', :js, feature_category: :source_
     end
   end
 
-  def update_protected_branch_form(real_time_request: false)
+  def fill_protected_branch_form
     allowed_to_merge_input.click
     wait_for_requests
     page.find('.dropdown.show').click_on merge_access
-    wait_for_requests if real_time_request
 
     allowed_to_push_input.click
     wait_for_requests
     page.find('.dropdown.show').click_on push_access
-    wait_for_requests if real_time_request
 
     force_push_toggle.click
-    wait_for_requests if real_time_request
     expect(force_push_toggle[:class]).to include("is-checked")
 
     code_owner_toggle.click
-    wait_for_requests if real_time_request
     expect(code_owner_toggle[:class]).not_to include("is-checked")
   end
 end

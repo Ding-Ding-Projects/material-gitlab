@@ -2,9 +2,17 @@
 
 require 'spec_helper'
 
-RSpec.describe Geo::EventLog, type: :model, feature_category: :geo_replication do
+RSpec.describe Geo::EventLog, feature_category: :geo_replication do
+  subject(:event_log) { described_class.new }
+
   describe 'relationships' do
-    it { is_expected.to belong_to(:cache_invalidation_event).class_name('Geo::CacheInvalidationEvent').with_foreign_key('cache_invalidation_event_id') }
+    it { is_expected.to belong_to(:cache_invalidation_event).class_name('Geo::CacheInvalidationEvent') }
+
+    it 'links cache invalidation events by cache_invalidation_event_id' do
+      association = described_class.reflect_on_association(:cache_invalidation_event)
+
+      expect(association.foreign_key).to eq('cache_invalidation_event_id')
+    end
   end
 
   describe '.next_unprocessed_event' do
@@ -32,33 +40,33 @@ RSpec.describe Geo::EventLog, type: :model, feature_category: :geo_replication d
     it 'returns all event class reflections' do
       reflections = described_class.reflections.map { |_k, v| v.class_name.constantize }
 
-      expect(described_class.event_classes).to contain_exactly(*reflections)
+      expect(described_class.event_classes).to match_array(reflections)
     end
   end
 
   describe '#event' do
     it 'returns nil when having no event associated' do
-      expect(subject.event).to be_nil
+      expect(event_log.event).to be_nil
     end
 
     it 'returns cache_invalidation_event when set' do
       cache_invalidation_event = build(:geo_cache_invalidation_event)
-      subject.cache_invalidation_event = cache_invalidation_event
+      event_log.cache_invalidation_event = cache_invalidation_event
 
-      expect(subject.event).to eq cache_invalidation_event
+      expect(event_log.event).to eq cache_invalidation_event
     end
   end
 
   describe '#project_id' do
     it 'returns nil when having no event associated' do
-      expect(subject.project_id).to be_nil
+      expect(event_log.project_id).to be_nil
     end
 
     it 'returns nil when an event does not respond to project_id' do
       cache_invalidation_event = build(:geo_cache_invalidation_event)
-      subject.cache_invalidation_event = cache_invalidation_event
+      event_log.cache_invalidation_event = cache_invalidation_event
 
-      expect(subject.project_id).to be_nil
+      expect(event_log.project_id).to be_nil
     end
   end
 end

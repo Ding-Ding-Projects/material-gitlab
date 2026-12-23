@@ -26,8 +26,8 @@ RSpec.describe 'Group > Settings > GitLab Duo', :js, feature_category: :seat_cos
 
       it 'renders Duo configuration info card',
         quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/449030' do
-        expect(page).to have_content('GitLab Duo Pro')
-        expect(page).to have_selector('[data-testid="duo-configuration-settings-info-card"]')
+        expect(find_by_testid('duo-configuration-settings-info')).to have_content(s_('AiPowered|Configuration'))
+        expect(page).to have_css('[data-testid="duo-configuration-settings-info-card"]')
       end
 
       context 'when paid duo tier is available' do
@@ -36,7 +36,7 @@ RSpec.describe 'Group > Settings > GitLab Duo', :js, feature_category: :seat_cos
         it 'renders Duo seat utilization info card',
           quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/449030' do
           expect(page).to have_content('Seat utilization')
-          expect(page).to have_selector('[data-testid="duo-seat-utilization-info-card"]')
+          expect(page).to have_css('[data-testid="duo-seat-utilization-info-card"]')
         end
       end
 
@@ -44,8 +44,8 @@ RSpec.describe 'Group > Settings > GitLab Duo', :js, feature_category: :seat_cos
         let(:add_on) { create(:gitlab_subscription_add_on_purchase, :duo_core, namespace: group) }
 
         it 'does not render Duo seat utilization info card' do
-          expect(page).not_to have_content('Seat utilization')
-          expect(page).not_to have_selector('[data-testid="duo-seat-utilization-info-card"]')
+          expect(page).to have_no_content('Seat utilization')
+          expect(page).to have_no_css('[data-testid="duo-seat-utilization-info-card"]')
         end
       end
     end

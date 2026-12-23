@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Control how jobs run
 ---
 
@@ -49,7 +49,7 @@ In blocking manual jobs:
   defined inside [`rules`](../yaml/_index.md#rules).
 - The pipeline stops at the stage where the job is defined. To let the pipeline
   continue running, [run the manual job](#run-a-manual-job).
-- Merge requests in projects with [**Pipelines must succeed**](../../user/project/merge_requests/auto_merge.md#require-a-successful-pipeline-for-merge)
+- Merge requests in projects with [{{< ui text="MergeChecks|Pipelines must succeed" >}}](../../user/project/merge_requests/auto_merge.md#require-a-successful-pipeline-for-merge)
   enabled can't be merged with a blocked pipeline.
 - The pipeline shows a status of **blocked**.
 
@@ -62,7 +62,7 @@ To run a manual job, you must have permission to merge to the assigned branch:
 
 1. Go to the pipeline, job, [environment](../environments/deployments.md#configure-manual-deployments),
    or deployment view.
-1. Next to the manual job, select **Run** ({{< icon name="play" >}}).
+1. Next to the manual job, select {{< ui text="Run" >}} ({{< icon name="play" >}}).
 
 ### Specify variables when running manual jobs
 
@@ -75,9 +75,9 @@ use [job inputs](job_inputs.md) instead.
 
 To run a manual job and specify additional variables:
 
-- Select the **name** of the manual job in the pipeline view, not **Run** ({{< icon name="play" >}}).
+- Select the **name** of the manual job in the pipeline view, not {{< ui text="Run" >}} ({{< icon name="play" >}}).
 - In the form, add variable key and value pairs.
-- Select **Run job**.
+- Select {{< ui text="CiVariables|Run job" >}}.
 
 > [!warning]
 > Any project member with permissions to run a manual job can retry the job and view the variables
@@ -103,12 +103,44 @@ To retry manual jobs with typed, validated parameters, use [job inputs](job_inpu
 To retry a manual job with previously-specified variables:
 
 - With the same variables:
-  - From the job details page, select **Retry** ({{< icon name="retry" >}}).
+  - From the job details page, select {{< ui text="Job|Retry" >}} ({{< icon name="retry" >}}).
 - With updated variables:
-  - From the job details page, select **Retry job with modified values** in the dropdown list.
+  - From the job details page, select {{< ui text="Job|Retry job with modified values" >}} in the dropdown list.
   - The variables that were specified in the previous run are prefilled in the form.
     You can add, modify, or delete CI/CD variables from this form.
-  - Select **Run job again**.
+  - Select {{< ui text="CiVariables|Run job again" >}}.
+
+#### Job variable limits
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/254701) in GitLab 19.6.
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/271800) in GitLab 19.7 [with a feature flag](../../administration/feature_flags/_index.md) named `ci_job_variable_limits`. Enabled by default.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/640709) in GitLab 19.8. Feature flag `ci_job_variable_limits` removed.
+
+{{< /history >}}
+
+Job variables have [limits](../../administration/cicd/limits.md#limit-job-variables).
+The two size limits are shared with every other kind of CI/CD variable.
+
+| Limit                           | GitLab.com | Default (GitLab Self-Managed and GitLab Dedicated) |
+|---------------------------------|------------|----------------------------------------------------|
+| Variables per job               | 200        | Not set                                            |
+| Value size                      | 128 KiB    | Not set                                            |
+| Value size, file type variables | 1 MiB      | Not set                                            |
+
+File type job variables can only be set through the GraphQL API.
+
+GitLab checks these limits when you run or retry a job with variables.
+If a limit is exceeded, the job does not run and an error is shown.
+For an oversized value, the error names the variable, for example:
+`Value for variable MY_VAR exceeds the 128 KiB limit`.
+
+Variables stored before these limits were added keep working.
+Retrying a job that already holds more variables than the limit also works, because the copied variables are not checked.
+
+Variables from dotenv report artifacts are not checked. They have their own limits, set by the
+`dotenv_variables` and `dotenv_size` plan limits.
 
 ### Require confirmation for manual jobs
 
@@ -152,7 +184,7 @@ To protect a manual job:
 
 1. In the [protected environments settings](../environments/protected_environments.md#protecting-environments),
    select the environment (`production` in this example) and add the users, roles, or groups
-   that are authorized to run the manual job to the **Allowed to Deploy** list. Only users in
+   that are authorized to run the manual job to the {{< ui text="ProtectedEnvironments|Allowed to deploy" >}} list. Only users in
    this list or GitLab administrators can run this manual job.
 
 You can use protected environments with blocking manual jobs to have a list of users
@@ -192,10 +224,10 @@ timed rollout 10%:
   environment: production
 ```
 
-To stop the active timer of a delayed job, select **Unschedule** ({{< icon name="time-out" >}}).
+To stop the active timer of a delayed job, select {{< ui text="DelayedJobs|Unschedule" >}} ({{< icon name="time-out" >}}).
 This job can no longer be scheduled to run automatically. You can, however, execute the job manually.
 
-To start a delayed job manually, select **Unschedule** ({{< icon name="time-out" >}}) to stop the delay timer and then select **Run** ({{< icon name="play" >}}).
+To start a delayed job manually, select {{< ui text="DelayedJobs|Unschedule" >}} ({{< icon name="time-out" >}}) to stop the delay timer and then select {{< ui text="Run" >}} ({{< icon name="play" >}}).
 Soon GitLab Runner starts the job.
 
 Delayed jobs that are [archived](../../administration/settings/continuous_integration.md#archive-pipelines)
@@ -226,7 +258,7 @@ test:
     - bundle exec rspec_booster --job $CI_NODE_INDEX/$CI_NODE_TOTAL
 ```
 
-You can then go to the **Jobs** tab of a new pipeline build and see your RSpec
+You can then go to the {{< ui text="Jobs" >}} tab of a new pipeline build and see your RSpec
 job split into three separate jobs.
 
 > [!warning]
@@ -255,6 +287,34 @@ with a different value in each:
 - `deploystacks: [ovh]`
 - `deploystacks: [gcp]`
 - `deploystacks: [vultr]`
+
+### Shorten parallel matrix job names with aliases
+
+Long matrix values can cause job names to exceed the 255-character limit.
+Use an [alias](../yaml/_index.md#parallelmatrix) to shorten the generated job name.
+The job's CI/CD variable still contains the full value. For example:
+
+```yaml
+build:
+  stage: build
+  script:
+    - bin/build
+  parallel:
+    matrix:
+      - OS: [ubuntu, alpine]
+        IMAGE:
+          - value: registry.example.com/builder-u20:0.0.3
+            alias: u20
+          - registry.example.com/builder-u22:0.0.1
+```
+
+This example generates these jobs, with `u20` used in the job name instead of the full
+registry path, while `$IMAGE` still resolves to the full value in each job:
+
+- `build: [ubuntu, u20]`
+- `build: [ubuntu, registry.example.com/builder-u22:0.0.1]`
+- `build: [alpine, u20]`
+- `build: [alpine, registry.example.com/builder-u22:0.0.1]`
 
 ### Run a matrix of parallel trigger jobs
 
@@ -310,6 +370,32 @@ deploystacks:
     - ${PROVIDER}-${STACK}
   environment: $PROVIDER/$STACK
 ```
+
+### Set different `script` timeouts for each parallel matrix job
+
+The [`timeout`](../yaml/_index.md#timeout) keyword does not support CI/CD variables,
+so you cannot set a different job timeout for each `parallel:matrix` job.
+Instead, set `timeout` to the longest time any job needs, and set [`RUNNER_SCRIPT_TIMEOUT`](../runners/configure_runners.md#set-script-and-after_script-timeouts)
+in each matrix entry to stop the `script` earlier.
+
+For example:
+
+```yaml
+load-test:
+  timeout: 1h
+  parallel:
+    matrix:
+      - PROFILE: short
+        RUNNER_SCRIPT_TIMEOUT: 10m
+      - PROFILE: long
+        RUNNER_SCRIPT_TIMEOUT: 50m
+  script: ./execute-test.sh
+```
+
+In this example, the `script` in the `short` job stops after 10 minutes, and the `script` in the `long` job
+stops after 50 minutes. When `RUNNER_SCRIPT_TIMEOUT` stops the `script`, the job is marked as failed,
+but `after_script` still runs. To upload artifacts from a job that fails,
+set [`artifacts:when`](../yaml/_index.md#artifactswhen) to `on_failure` or `always`.
 
 ### Use matrix variables in rules
 

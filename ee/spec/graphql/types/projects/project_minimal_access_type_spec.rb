@@ -45,6 +45,12 @@ RSpec.describe Types::Projects::ProjectMinimalAccessType, feature_category: :gro
       end
     end
 
+    it 'resolves web_path through the interface method' do
+      developer = create(:user, developer_of: project)
+
+      expect(resolve_field(:web_path, project, current_user: developer)).to eq("/#{project.full_path}")
+    end
+
     describe 'inherited fields' do
       where(:field) do
         (described_class.fields.keys - described_class.own_fields.keys).map(&:underscore)

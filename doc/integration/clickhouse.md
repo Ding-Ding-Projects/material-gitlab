@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 title: ClickHouse
 ---
@@ -26,7 +26,7 @@ GitLab uses ClickHouse as a secondary data store to enable advanced analytics fe
 
 You should use [ClickHouse Cloud](https://clickhouse.com/cloud) to connect ClickHouse to GitLab.
 
-Alternatively, you can [bring your own ClickHouse](https://clickhouse.com/docs/en/install). For more information, see [ClickHouse recommendations for GitLab Self-Managed](https://clickhouse.com/docs/guides/sizing-and-hardware-recommendations).
+Alternatively, you can [bring your own ClickHouse](https://clickhouse.com/docs/get-started/setup/install). For more information, see [ClickHouse recommendations for GitLab Self-Managed](https://clickhouse.com/docs/guides/oss/best-practices/sizing-and-hardware-recommendations).
 
 ## Analytics available with ClickHouse
 
@@ -47,12 +47,22 @@ The supported ClickHouse version differs depending on your GitLab version:
 - GitLab 18.1 and later supports ClickHouse 23.x, 24.x, and 25.x.
 - GitLab 18.8 and later supports ClickHouse 23.x, 24.x, 25.x, and the Replicated database engine.
   - Older clusters will require an additional permission (`dictGet`), see the [snippet](#database-dictionary-read-support).
-- GitLab 19.0 and later supports ClickHouse 25.x and 26.x. Support for ClickHouse 23.x and 24.x has been removed.
+- GitLab 19.0 and later supports ClickHouse 25.x and 26.x up to and including 26.6. Support for ClickHouse 23.x and 24.x has been removed.
+  - In GitLab 19.3 and 19.4, migrations can fail on some ClickHouse 25.x releases, such as 25.3,
+    with a `BAD_TTL_EXPRESSION` error.
+    Upgrade to GitLab 19.5 or later.
+    For a new installation, you can use a supported ClickHouse 26.x release instead.
+  - ClickHouse 26.7 and later is not supported in GitLab 19.6 and earlier.
+    For a temporary workaround, see [ClickHouse 26.7 and later](#clickhouse-267-and-later).
+- GitLab 19.7 and later supports ClickHouse 25.x and 26.x up to and including 26.11.
 
 ClickHouse Cloud is always compatible with the latest stable GitLab release.
 
 > [!warning]
-> If you're using ClickHouse 25.12, note that it introduced a [backward-incompatible change](https://clickhouse.com/docs/whats-new/changelog#backward-incompatible-change) to `ALTER MODIFY COLUMN`. This breaks the migration process for the GitLab ClickHouse integration in versions prior to 18.8. It requires upgrading GitLab to version 18.8+.
+> Some ClickHouse versions introduce backward-incompatible changes that affect the GitLab integration:
+>
+> - ClickHouse 25.12 introduced a [backward-incompatible change](https://clickhouse.com/docs/whats-new/changelog#backward-incompatible-change) to `ALTER MODIFY COLUMN`. This breaks the migration process for the GitLab ClickHouse integration in versions prior to 18.8. It requires upgrading GitLab to version 18.8+.
+> - ClickHouse 26.7 added a validation for `AggregatingMergeTree` tables that GitLab 19.6 and earlier does not satisfy, so migrations fail with a `Code: 36` (`BAD_ARGUMENTS`) error. Upgrade GitLab to version 19.7 or later.
 
 ## Set up ClickHouse
 
@@ -103,8 +113,8 @@ After you create your ClickHouse Cloud service, you then [create the GitLab data
 Prerequisites:
 
 - Have a ClickHouse instance installed and running. If ClickHouse is not installed, see:
-  - [ClickHouse official installation guide](https://clickhouse.com/docs/en/install).
-  - [ClickHouse recommendations for GitLab Self-Managed](https://clickhouse.com/docs/guides/sizing-and-hardware-recommendations).
+  - [ClickHouse official installation guide](https://clickhouse.com/docs/get-started/setup/install).
+  - [ClickHouse recommendations for GitLab Self-Managed](https://clickhouse.com/docs/guides/oss/best-practices/sizing-and-hardware-recommendations).
 - Have a [supported ClickHouse version](#supported-clickhouse-versions).
 - Enable network connectivity from your GitLab instance to ClickHouse.
 - Be an Administrator for both ClickHouse and your GitLab instance.
@@ -127,7 +137,7 @@ Prerequisites:
 
 When configuring the database for HA, you must run the statements with the `ON CLUSTER` clause.
 
-For more information, see [ClickHouse Replicated database engine documentation](https://clickhouse.com/docs/en/engines/database-engines/replicated).
+For more information, see [ClickHouse Replicated database engine documentation](https://clickhouse.com/docs/reference/engines/database-engines/replicated).
 
 #### Configure Load balancer
 
@@ -202,14 +212,22 @@ To create the necessary user and database objects:
 
 {{< tab title="Single-node or ClickHouse Cloud" >}}
 
+<!-- gitlab-clickhouse-grants:start -->
+<!-- scripts/click_house/setup_ci_user.rb replays the SQL block between these markers against
+     the CI ClickHouse service, so CI runs on the grants documented here. Keep one statement
+     per line, keep them idempotent, and keep the database name as
+     gitlab_clickhouse_main_production. -->
+
 ```sql
-CREATE DATABASE gitlab_clickhouse_main_production;
-CREATE USER gitlab IDENTIFIED WITH sha256_password BY 'PASSWORD_HERE';
-CREATE ROLE gitlab_app;
+CREATE DATABASE IF NOT EXISTS gitlab_clickhouse_main_production;
+CREATE USER IF NOT EXISTS gitlab IDENTIFIED WITH sha256_password BY 'PASSWORD_HERE';
+CREATE ROLE IF NOT EXISTS gitlab_app;
 GRANT SELECT, INSERT, ALTER, CREATE, UPDATE, DROP, TRUNCATE, OPTIMIZE, dictGet ON gitlab_clickhouse_main_production.* TO gitlab_app;
 GRANT SELECT ON information_schema.* TO gitlab_app;
 GRANT gitlab_app TO gitlab;
 ```
+
+<!-- gitlab-clickhouse-grants:end -->
 
 {{< /tab >}}
 
@@ -218,9 +236,9 @@ GRANT gitlab_app TO gitlab;
 Replace `CLUSTER_NAME_HERE` with your cluster's name:
 
 ```sql
-CREATE DATABASE gitlab_clickhouse_main_production ON CLUSTER CLUSTER_NAME_HERE ENGINE = Replicated('/clickhouse/databases/{cluster}/gitlab_clickhouse_main_production', '{shard}', '{replica}');
-CREATE USER gitlab IDENTIFIED WITH sha256_password BY 'PASSWORD_HERE' ON CLUSTER CLUSTER_NAME_HERE;
-CREATE ROLE gitlab_app ON CLUSTER CLUSTER_NAME_HERE;
+CREATE DATABASE IF NOT EXISTS gitlab_clickhouse_main_production ON CLUSTER CLUSTER_NAME_HERE ENGINE = Replicated('/clickhouse/databases/{cluster}/gitlab_clickhouse_main_production', '{shard}', '{replica}');
+CREATE USER IF NOT EXISTS gitlab IDENTIFIED WITH sha256_password BY 'PASSWORD_HERE' ON CLUSTER CLUSTER_NAME_HERE;
+CREATE ROLE IF NOT EXISTS gitlab_app ON CLUSTER CLUSTER_NAME_HERE;
 GRANT SELECT, INSERT, ALTER, CREATE, UPDATE, DROP, TRUNCATE, OPTIMIZE, dictGet ON gitlab_clickhouse_main_production.* TO gitlab_app ON CLUSTER CLUSTER_NAME_HERE;
 GRANT SELECT ON information_schema.* TO gitlab_app ON CLUSTER CLUSTER_NAME_HERE;
 GRANT gitlab_app TO gitlab ON CLUSTER CLUSTER_NAME_HERE;
@@ -265,13 +283,13 @@ To provide GitLab with ClickHouse credentials:
 1. Save the ClickHouse password as a Kubernetes Secret:
 
    ```shell
-   kubectl create secret generic gitlab-clickhouse-password --from-literal="main_password=PASSWORD_HERE"
+   kubectl create secret generic gitlab-clickhouse-password --namespace <namespace> --from-literal="main_password=PASSWORD_HERE"
    ```
 
 1. Export the Helm values:
 
    ```shell
-   helm get values gitlab > gitlab_values.yaml
+   helm get values gitlab --namespace <namespace> > gitlab_values.yaml
    ```
 
 1. Edit `gitlab_values.yaml`:
@@ -294,11 +312,38 @@ To provide GitLab with ClickHouse credentials:
    - For ClickHouse for GitLab Self-Managed single node: `https://your-clickhouse-host:8443`
    - For ClickHouse for GitLab Self-Managed HA with load balancer: `https://your-load-balancer:8080` (or your load balancer URL)
 
+1. Optional. If your ClickHouse certificate is signed by a private certificate authority (CA), you must add the CA.
+   If you don't add the CA, Helm reports the upgrade as complete, but the new pods don't start.
+   The `gitlab-migrations` job and the `dependencies` init containers report
+   `certificate verify failed (unable to get local issuer certificate)`.
+
+   1. Store the CA certificate in a Kubernetes Secret:
+
+      ```shell
+      kubectl create secret generic clickhouse-ca --namespace <namespace> --from-file=clickhouse-ca.crt=<path_to_ca_certificate>
+      ```
+
+   1. Add the Secret to `gitlab_values.yaml`:
+
+      ```yaml
+      global:
+        certificates:
+          customCAs:
+            - secret: clickhouse-ca
+      ```
+
+   For more information, see [custom certificate authorities](https://docs.gitlab.com/charts/charts/globals/#custom-certificate-authorities).
+
 1. Save the file and apply the new values:
 
    ```shell
-   helm upgrade -f gitlab_values.yaml gitlab gitlab/gitlab
+   helm upgrade -f gitlab_values.yaml gitlab gitlab/gitlab --namespace <namespace> --version <chart_version>
    ```
+
+   Replace `<chart_version>` with the version of the deployed chart.
+   For example, if the `CHART` column of `helm list --namespace <namespace>` shows `gitlab-10.4.1`,
+   use `10.4.1`.
+   Without `--version`, Helm uses the latest chart version, which can also upgrade GitLab.
 
 {{< /tab >}}
 
@@ -373,8 +418,8 @@ To enable ClickHouse for Analytics:
 
 1. In the left sidebar, at the bottom, select **Admin**.
 1. Select **Settings** > **General**.
-1. Expand **ClickHouse**.
-1. Select **Enable ClickHouse for Analytics**.
+1. Expand **Analytics**.
+1. Select the **Enable ClickHouse** checkbox.
 1. Select **Save changes**.
 
 ### Disable ClickHouse for Analytics
@@ -389,8 +434,8 @@ To disable:
 
 1. In the left sidebar, at the bottom, select **Admin**.
 1. Select **Settings** > **General**.
-1. Expand **ClickHouse**.
-1. Clear the **Enable ClickHouse for Analytics** checkbox.
+1. Expand **Analytics**.
+1. Clear the **Enable ClickHouse** checkbox.
 1. Select **Save changes**.
 
 > [!note]
@@ -405,7 +450,7 @@ ClickHouse Cloud automatically handles version upgrades and security patches. No
 For information about upgrade scheduling and maintenance windows, see [ClickHouse Cloud upgrades](https://clickhouse.com/docs/manage/updates).
 
 > [!note]
-> ClickHouse Cloud notifies you in advance of upcoming upgrades. Review the [ClickHouse Cloud changelog](https://clickhouse.com/docs/whats-new/cloud) to stay informed about new features and changes.
+> ClickHouse Cloud notifies you in advance of upcoming upgrades. Review the [ClickHouse Cloud changelog](https://clickhouse.com/docs/resources/changelogs/cloud) to stay informed about new features and changes.
 
 ### ClickHouse for GitLab Self-Managed (BYOC)
 
@@ -437,27 +482,6 @@ To upgrade ClickHouse:
 For detailed upgrade procedures, see the [ClickHouse documentation on updates](https://clickhouse.com/docs/manage/updates).
 
 ## Operations
-
-### Check migration status
-
-Prerequisites:
-
-- You must have administrator access to the instance.
-
-To check the status of ClickHouse migrations:
-
-1. In the left sidebar, at the bottom, select **Admin**.
-1. Select **Settings** > **General**.
-1. Expand **ClickHouse**.
-1. Review the **Migration status** section if available.
-
-Alternatively, check for pending migrations using the Rails console:
-
-```ruby
-# Sign in to Rails console
-# Run this to check migrations
-ClickHouse::MigrationSupport::Migrator.new(:main).pending_migrations
-```
 
 ### Retry failed migrations
 
@@ -497,20 +521,6 @@ The following Rake tasks are available:
 > For self-compiled installations, use `bundle exec rake` instead of `sudo gitlab-rake` and add `RAILS_ENV=production` to the end of the command.
 
 ### Common task examples
-
-#### Verify ClickHouse connection and schema
-
-To verify your ClickHouse connection is working:
-
-```shell
-# For installations that use the Linux package
-sudo gitlab-rake gitlab:clickhouse:info
-
-# For self-compiled installations
-bundle exec rake gitlab:clickhouse:info RAILS_ENV=production
-```
-
-This task outputs debugging information about the ClickHouse connection and configuration.
 
 #### Re-run all migrations
 
@@ -656,7 +666,7 @@ You can access these logs by querying the `system.query_log` table.
 
 #### ClickHouse for GitLab Self-Managed
 
-For self-managed instances, ensure the `query_log` configuration parameter is enabled in your server configuration:
+For GitLab Self-Managed instances, ensure the `query_log` configuration parameter is enabled in your server configuration:
 
 1. Verify that the `query_log` section exists in your `config.xml` or `users.xml`:
 
@@ -671,6 +681,35 @@ For self-managed instances, ensure the `query_log` configuration parameter is en
    ```
 
 1. Once enabled, all executed queries are recorded in the `system.query_log` table, allowing for audit trail.
+
+#### Attributing queries to users
+
+GitLab annotates every query it sends to ClickHouse with a `log_comment` setting, stored in the
+`log_comment` column of `system.query_log`. Use the annotation to attribute a logged query to the
+request that issued it. The annotation is a JSON object that can include:
+
+- `user_id`: numeric ID of the user who triggered the request.
+- `root_namespace_id`: numeric ID of the root namespace.
+- `organization_id`: numeric ID of the organization the request belongs to.
+- `correlation_id`: the request correlation ID, also used in the other GitLab logs.
+- `application`: `web`, `sidekiq`, `console`, or `test`.
+- `feature_category`: the feature category of the request.
+
+Queries issued by background workers run without a user or namespace in context, so their `log_comment`
+typically contains only `correlation_id`, `application`, and `feature_category`.
+
+For example, to build an audit trail of queries and the users who issued them:
+
+```sql
+SELECT JSONExtractInt(log_comment, 'user_id') AS user_id,
+       JSONExtractString(log_comment, 'correlation_id') AS correlation_id,
+       query,
+       event_time
+FROM system.query_log
+WHERE type = 'QueryFinish' AND log_comment != ''
+ORDER BY event_time DESC
+LIMIT 20
+```
 
 ## System requirements
 
@@ -761,7 +800,7 @@ Recommendations for ClickHouse for GitLab Self-Managed deployment:
 
 ### 50K Users
 
-Recommendation: ClickHouse for GitLab Self-Managed HA or ClickHouse Cloud Scale. The self-managed option is slightly more cost-effective at this scale.
+Recommendation: ClickHouse for GitLab Self-Managed HA or ClickHouse Cloud Scale. Running your own ClickHouse instance is slightly more cost-effective at this scale.
 
 Recommendations for ClickHouse for GitLab Self-Managed deployment:
 
@@ -885,3 +924,41 @@ To resolve this issue, upgrade to GitLab 18.6 or later.
 If you have existing duplicate data, a fix to rebuild the affected materialized views is planned
 for GitLab 18.10 in [issue 586319](https://gitlab.com/gitlab-org/gitlab/-/issues/586319).
 For assistance, contact GitLab Support.
+
+### ClickHouse 26.7 and later
+
+ClickHouse 26.7 rejects `AggregatingMergeTree` tables whose columns are neither part of the sorting
+key nor aggregate-state columns (`AggregateFunction` or `SimpleAggregateFunction`).
+In GitLab 19.6 and earlier, some tables have this shape, so migrations fail:
+
+```plaintext
+Code: 36. DB::Exception: Column(s) purchase_id, add_on_name of the AggregatingMergeTree table are neither part of the sorting key nor aggregate measures (AggregateFunction or SimpleAggregateFunction). ... (BAD_ARGUMENTS)
+```
+
+Existing installations are unaffected. New installations, new replicas, and environments built from
+scratch fail.
+
+To resolve this issue, upgrade GitLab to version 19.7 or later.
+
+If you cannot upgrade GitLab, use ClickHouse 26.6 or earlier.
+If you must run ClickHouse 26.7 or later, set `compatibility` to `26.6` in
+`/etc/clickhouse-server/users.d/compatibility.xml`:
+
+```xml
+<clickhouse>
+    <profiles>
+        <default>
+            <compatibility>26.6</compatibility>
+        </default>
+    </profiles>
+</clickhouse>
+```
+
+ClickHouse reloads `users.d` automatically, so a restart is not required. The setting works only in
+a profile, so `ALTER USER ... SETTINGS compatibility` has no effect. `users.d` reverts the defaults
+of every setting added in 26.7, so remove this file after you upgrade GitLab to version 19.7 or later.
+
+> [!warning]
+> Do not use the `allow_dimensions_outside_sorting_key` server `merge_tree` setting as an
+> alternative to the `compatibility` setting. Servers earlier than 26.7 fail to start with
+> `Code: 115` (`UNKNOWN_SETTING`).

@@ -12,6 +12,9 @@ module Vulnerabilities
 
     def execute
       return if vulnerability.nil? || !stat_diff&.update_required?
+      # Vulnerabilities created from merge request findings are counted by ingestion,
+      # when SetPresentOnDefaultBranch promotes them.
+      return unless vulnerability.present_on_default_branch?
       return if non_default_branch_vulnerability?
 
       Statistics::UpdateService.update_for(vulnerability)

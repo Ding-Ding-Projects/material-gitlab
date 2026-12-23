@@ -17,9 +17,9 @@ module SecretsManagement
   #   - Destroy/transfer hooks would pass `false` if they called this
   #     service, but in the trigger-driven world hooks no longer call
   #     this service at all for destroy. Transfer still does (parent
-  #     survives, so CASCADE does not fire), and passes `false` because
-  #     it runs inside the parent's transaction and a `perform_async`
-  #     there could fire before commit.
+  #     survives, so CASCADE does not fire), and only when the root
+  #     namespace changes. It runs after the transfer commits and
+  #     passes `false`, because the cron picks the task up.
   #
   # Including classes must implement:
   # - `not_found_message`               -- error when secrets_manager is nil
@@ -46,7 +46,7 @@ module SecretsManagement
       end
 
       return deprovision_in_progress_response if secrets_manager.pending_deprovision_task?
-      return secrets_manager_inactive_response unless secrets_manager.active?
+      return secrets_manager_inactive_response unless secrets_manager.active_after_refresh?
 
       # Destroy fires the AFTER DELETE trigger which inserts the
       # deprovision maintenance task. The cron picks the task up if no

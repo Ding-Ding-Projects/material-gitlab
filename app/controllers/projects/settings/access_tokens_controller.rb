@@ -6,6 +6,8 @@ module Projects
       include RenderAccessTokens
       include AccessTokensActions
 
+      before_action :set_hide_search_settings
+
       layout 'project_settings'
       feature_category :system_access
 
@@ -16,6 +18,10 @@ module Projects
       end
 
       private
+
+      def set_hide_search_settings
+        @hide_search_settings = true
+      end
 
       def represent(tokens)
         ::ProjectAccessTokenSerializer.new.represent(tokens, project: resource)

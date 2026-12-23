@@ -67,10 +67,12 @@ RSpec.describe Gitlab::ImportExport::SnippetRepoRestorer, :clean_gitlab_redis_sh
 
     context 'when it is valid' do
       before do
-        allow(repository).to receive(:branch_count).and_return(1)
-        allow(repository).to receive(:tag_count).and_return(0)
-        allow(repository).to receive(:branch_names).and_return(['master'])
-        allow(repository).to receive(:ls_files).and_return(['foo'])
+        allow(repository).to receive_messages(
+          branch_count: 1,
+          tag_count: 0,
+          branch_names: ['master'],
+          ls_files: ['foo']
+        )
       end
 
       it 'creates the repository from the bundle' do
@@ -119,7 +121,7 @@ RSpec.describe Gitlab::ImportExport::SnippetRepoRestorer, :clean_gitlab_redis_sh
       it 'returns false and deletes the repository from disk and the database' do
         gitlab_shell = Gitlab::Shell.new
         shard_name = snippet.repository.shard
-        path = snippet.disk_path + '.git'
+        path = "#{snippet.disk_path}.git"
         error_response = ServiceResponse.error(message: 'Foo', http_status: 400)
 
         allow_next_instance_of(Snippets::RepositoryValidationService) do |instance|
@@ -129,9 +131,9 @@ RSpec.describe Gitlab::ImportExport::SnippetRepoRestorer, :clean_gitlab_redis_sh
         aggregate_failures do
           expect(restorer.restore).to be false
           expect(shared.errors.first).to match(/Invalid repository bundle/)
-          expect(snippet.repository_exists?).to eq false
+          expect(snippet.repository_exists?).to be false
           expect(snippet.reload.snippet_repository).to be_nil
-          expect(gitlab_shell.repository_exists?(shard_name, path)).to eq false
+          expect(gitlab_shell.repository_exists?(shard_name, path)).to be false
         end
       end
     end

@@ -116,11 +116,11 @@ export default {
 
     <span ref="countBadge" class="issue-count-badge gl-mr-0 gl-cursor-help gl-pr-0 gl-text-subtle">
       <span v-if="allowSubEpics" class="gl-mr-3">
-        <gl-icon name="epic" />
+        <gl-icon name="work-item-epic" />
         {{ totalEpicsCount }}
       </span>
       <span class="gl-mr-3" data-testid="epic-countables-counts-issues">
-        <gl-icon name="issues" />
+        <gl-icon name="work-item-issue" />
         {{ totalIssuesCount }}
       </span>
       <span class="gl-mr-3" data-testid="epic-countables-weight-issues">

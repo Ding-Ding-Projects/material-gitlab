@@ -38,7 +38,7 @@ describe('Integration Form Section', () => {
     });
 
     wrapper = mountFn(IntegrationFormSection, {
-      pinia,
+      global: { plugins: [pinia] },
       propsData: {
         ...defaultProps,
         ...props,
@@ -65,15 +65,19 @@ describe('Integration Form Section', () => {
     expect(findGlBadge().exists()).toBe(false);
   });
 
-  it('renders GlBadge when `plan` is present', () => {
-    createComponent({
-      props: {
-        section: mockSectionJiraIssues,
-      },
+  describe('when `plan` is present', () => {
+    beforeEach(() => {
+      createComponent({
+        props: {
+          section: mockSectionJiraIssues,
+        },
+      });
     });
 
-    expect(findGlBadge().exists()).toBe(true);
-    expect(findGlBadge().text()).toMatchInterpolatedText(billingPlanNames[billingPlans.PREMIUM]);
+    it('renders GlBadge', () => {
+      expect(findGlBadge().exists()).toBe(true);
+      expect(findGlBadge().text()).toMatchInterpolatedText(billingPlanNames[billingPlans.PREMIUM]);
+    });
   });
 
   it('renders only fields for this section type', () => {

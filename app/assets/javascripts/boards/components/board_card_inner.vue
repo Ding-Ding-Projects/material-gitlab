@@ -1,10 +1,9 @@
 <script>
 import { defineAsyncComponent } from 'vue';
 import { GlLabel, GlTooltipDirective, GlIcon, GlLoadingIcon } from '@gitlab/ui';
-import { sortBy, uniqueId } from 'lodash-es';
+import { isNumber, sortBy, uniqueId } from 'lodash-es';
 import SafeHtml from '~/vue_shared/directives/safe_html';
 import { titleInLinkSafeHtmlConfig } from '~/lib/dompurify';
-import boardCardInner from 'ee_else_ce/boards/mixins/board_card_inner';
 import { isScopedLabel, convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
 import { updateHistory, queryToObject } from '~/lib/utils/url_utility';
 import { sprintf, __ } from '~/locale';
@@ -53,7 +52,6 @@ export default {
     GlTooltip: GlTooltipDirective,
     SafeHtml,
   },
-  mixins: [boardCardInner],
   inject: [
     'allowSubEpics',
     'rootPath',
@@ -72,11 +70,6 @@ export default {
       required: false,
       default: () => ({}),
     },
-    updateFilters: {
-      type: Boolean,
-      required: false,
-      default: false,
-    },
     showWorkItemTypeIcon: {
       type: Boolean,
       required: false,
@@ -86,13 +79,13 @@ export default {
   emits: ['set-filters', 'view-all-sessions'],
   data() {
     return {
+      isShowingLabels: undefined,
       limitBeforeCounter: 2,
       maxRender: 3,
       maxCounter: 99,
     };
   },
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     isShowingLabels: {
       query: isShowingLabelsQuery,
       update: (data) => data.isShowingLabels,
@@ -101,6 +94,9 @@ export default {
   computed: {
     isLoading() {
       return this.item.isLoading || this.item.iid === '-1';
+    },
+    hasValidWeight() {
+      return isNumber(this.item.weight) && this.item.weight >= 0;
     },
     cappedAssignees() {
       // e.g. maxRender is 4,
@@ -150,7 +146,10 @@ export default {
       return this.isEpicBoard && this.hasChildren;
     },
     showLabelFooter() {
-      return this.isShowingLabels && this.item.labels.filter(this.isNonListLabel).length > 0;
+      return (
+        this.isShowingLabels &&
+        this.item.labels.filter((label) => this.isNonListLabel(label)).length > 0
+      );
     },
     itemReferencePath() {
       const { referencePath } = this.item;
@@ -160,7 +159,10 @@ export default {
       return this.itemReferencePath.split('/').slice(-1)[0];
     },
     orderedLabels() {
-      return sortBy(this.item.labels.filter(this.isNonListLabel), 'title');
+      return sortBy(
+        this.item.labels.filter((label) => this.isNonListLabel(label)),
+        'title',
+      );
     },
     descendantCounts() {
       return this.item.descendantCounts;
@@ -242,8 +244,6 @@ export default {
       );
     },
     filterByLabel(label) {
-      if (!this.updateFilters) return;
-
       const filterPath = window.location.search ? `${window.location.search}&` : '?';
       const filter = `label_name[]=${encodeURIComponent(label.title)}`;
 
@@ -276,7 +276,7 @@ export default {
   <div class="gl-flex gl-flex-col gl-gap-3 gl-p-4">
     <div class="gl-flex" dir="auto">
       <h3
-        class="board-card-title gl-isolate gl-mb-0 gl-mt-0 gl-min-w-0 gl-hyphens-auto gl-break-words gl-text-base"
+        class="board-card-title gl-isolate gl-mb-0 gl-mt-0 gl-min-w-0 gl-hyphens-auto gl-break-words gl-text-base gl-leading-20"
         :class="{ 'gl-mr-6': hasActions }"
       >
         <gl-icon
@@ -305,13 +305,14 @@ export default {
           class="js-no-trigger-title gl-text-default hover:gl-text-default"
           data-testid="board-card-title-link"
           aria-hidden="true"
+          tabindex="-1"
           @mousemove.stop
           @click.exact.prevent
         >
           <span v-safe-html:[$options.titleInLinkSafeHtmlConfig]="item.titleHtml"></span>
         </a>
       </h3>
-      <slot></slot>
+      <slot />
     </div>
     <div v-if="showLabelFooter" class="board-card-labels gl-flex gl-flex-wrap gl-gap-2">
       <template v-for="label in orderedLabels">
@@ -355,7 +356,6 @@ export default {
               v-if="showReferencePath"
               v-gl-tooltip
               :title="itemReferencePath"
-              data-placement="bottom"
               class="board-item-path gl-max-w-26 !gl-cursor-default gl-truncate gl-border-none gl-bg-transparent gl-p-0 gl-align-bottom gl-text-subtle focus-visible:gl-focus-inset"
             >
               {{ directNamespaceReference }}
@@ -375,7 +375,7 @@ export default {
           />
           <template v-if="!isEpicBoard">
             <issue-weight
-              v-if="validIssueWeight(item)"
+              v-if="hasValidWeight"
               data-testid="issue-weight"
               class="gl-isolate"
               :weight="item.weight"
@@ -437,7 +437,6 @@ export default {
             v-gl-tooltip
             :title="assigneeCounterTooltip"
             class="avatar-counter -gl-ml-3 gl-cursor-help gl-border-0 gl-bg-gray-100 gl-font-bold gl-leading-24 gl-text-default"
-            data-placement="bottom"
             >{{ assigneeCounterLabel }}</span
           >
         </div>

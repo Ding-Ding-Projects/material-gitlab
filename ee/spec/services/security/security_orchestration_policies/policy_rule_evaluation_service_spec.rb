@@ -125,6 +125,126 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyRuleEvaluationServ
   describe '#save' do
     subject(:execute) { service.save } # rubocop:disable Rails/SaveBang -- false positive
 
+    it 'logs the evaluation outcome' do
+      allow(Gitlab::AppJsonLogger).to receive(:info)
+      service.pass!(approval_rule_2)
+      service.fail!(approval_rule_1)
+
+      execute
+
+      expect(Gitlab::AppJsonLogger).to have_received(:info).with(hash_including(
+        event: 'evaluation_saved', merge_request_id: merge_request.id,
+        passed_approval_rule_ids: [approval_rule_2.id], failed_approval_rule_ids: [approval_rule_1.id]))
+    end
+
+    describe 'metrics', :freeze_time, :prometheus do
+      let(:pipeline) { build_stubbed(:ci_pipeline, :success, project: project, finished_at: 10.minutes.ago) }
+      let(:histogram) do
+        Security::SecurityOrchestrationPolicies::ObserveHistogramsService
+          .histogram(:gitlab_security_policies_approval_evaluation_latency_seconds)
+      end
+
+      subject(:execute) { service.save(pipeline: pipeline) } # rubocop:disable Rails/SaveBang -- false positive
+
+      it 'observes the latency since pipeline completion as approved' do
+        service.pass!(approval_rule_1)
+
+        expect(histogram).to receive(:observe).with({ result: 'approved' }, 600.0).and_call_original
+
+        execute
+      end
+
+      it 'observes the latency as violated when a rule failed' do
+        service.pass!(approval_rule_2)
+        service.fail!(approval_rule_1)
+
+        expect(histogram).to receive(:observe).with({ result: 'violated' }, 600.0)
+
+        execute
+      end
+
+      it 'observes the latency as skipped' do
+        service.skip!(approval_rule_1)
+
+        expect(histogram).to receive(:observe).with({ result: 'skipped' }, 600.0)
+
+        execute
+      end
+
+      context 'when the pipeline is blocked on manual jobs' do
+        let(:pipeline) do
+          build_stubbed(:ci_pipeline, status: :manual, project: project, finished_at: nil, updated_at: 5.minutes.ago)
+        end
+
+        it 'measures from the last pipeline update' do
+          expect(histogram).to receive(:observe).with({ result: 'approved' }, 300.0)
+
+          execute
+        end
+      end
+
+      context 'when the pipeline is running again after finishing' do
+        let(:pipeline) { build_stubbed(:ci_pipeline, :running, project: project, finished_at: 10.minutes.ago) }
+
+        it 'does not observe the latency of a skipped evaluation' do
+          service.skip!(approval_rule_1)
+
+          expect(histogram).not_to receive(:observe)
+
+          execute
+        end
+      end
+
+      context 'when the latency exceeds the top bucket' do
+        let(:pipeline) { build_stubbed(:ci_pipeline, :success, project: project, finished_at: 5.hours.ago) }
+
+        it 'does not observe the latency of a skipped evaluation' do
+          service.skip!(approval_rule_1)
+
+          expect(histogram).not_to receive(:observe)
+
+          execute
+        end
+      end
+
+      context 'without a pipeline' do
+        subject(:execute) { service.save } # rubocop:disable Rails/SaveBang -- false positive
+
+        it 'does not observe the latency' do
+          expect(histogram).not_to receive(:observe)
+
+          execute
+        end
+      end
+    end
+
+    it 'triggers the merge request subscriptions only when approvals_required changes' do
+      expect(GraphqlTriggers).to receive(:merge_request_approval_state_updated).with(merge_request).once
+
+      2.times do
+        evaluation = described_class.new(merge_request)
+        evaluation.pass!(approval_rule_2)
+        evaluation.save # rubocop:disable Rails/SaveBang -- false positive
+      end
+    end
+
+    context 'when a violation is still running' do
+      before do
+        create(:scan_result_policy_violation, :running, project: project, merge_request: merge_request,
+          scan_result_policy_read: policy_b, approval_policy_rule: policy_b.approval_policy_rule)
+      end
+
+      it 'logs that the policy bot comment is skipped' do
+        allow(Gitlab::AppJsonLogger).to receive(:info)
+        expect(Security::GeneratePolicyViolationCommentWorker).not_to receive(:perform_async)
+
+        execute
+
+        expect(Gitlab::AppJsonLogger).to have_received(:info).with(hash_including(
+          message: 'Skipping policy bot comment while a violation is running', merge_request_id: merge_request.id))
+      end
+    end
+
     describe '#fail!' do
       it 'creates violations for failed rules' do
         service.fail!(approval_rule_1)
@@ -138,6 +258,26 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyRuleEvaluationServ
         service.fail!(approval_rule_1)
 
         expect { execute }.to change { approval_rule_1.reload.approvals_required }.to(1)
+      end
+
+      context 'when the same rule fails repeatedly with identical data' do
+        def evaluate(pipeline_id)
+          evaluation = described_class.new(merge_request)
+          evaluation.fail!(
+            approval_rule_1, data: { uuids: { newly_detected: %w[uuid-1] } }, context: { pipeline_ids: [pipeline_id] }
+          )
+          evaluation.save # rubocop:disable Rails/SaveBang -- false positive
+        end
+
+        it 'enqueues the audit workers once', :aggregate_failures do
+          expect(::MergeRequests::PolicyViolationsDetectedAuditEventWorker)
+            .to receive(:perform_async).with(merge_request.id).once
+          expect(::Security::ScanResultPolicies::AuditWarnModeMergeRequestApprovalSettingsWorker)
+            .to receive(:perform_async).with(merge_request.id).once
+
+          evaluate(1)
+          evaluate(2)
+        end
       end
 
       context 'when approval rule has no policy source' do
@@ -169,6 +309,29 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyRuleEvaluationServ
         expect { execute }.to change { approval_rule_2.reload.approvals_required }.to(0)
       end
 
+      context 'when a passed rule already requires no approvals' do
+        before do
+          approval_rule_1.update!(approvals_required: 0)
+        end
+
+        it 'removes the approvals reset for a rule that also failed', :aggregate_failures do
+          service.fail!(approval_rule_1)
+          service.pass!(approval_rule_1)
+
+          stored_before_removal = nil
+          allow(ApprovalMergeRequestRule).to receive(:remove_required_approved)
+            .and_wrap_original do |original, *args, **kwargs|
+              stored_before_removal = ApprovalMergeRequestRule.where(id: approval_rule_1.id).pick(:approvals_required)
+              original.call(*args, **kwargs)
+            end
+
+          execute
+
+          expect(stored_before_removal).to eq(approval_project_rule_1.approvals_required)
+          expect(approval_rule_1.reload.approvals_required).to eq(0)
+        end
+      end
+
       context 'when approval rule has no policy source' do
         it 'does not create violations' do
           approval_rule_2.update!(scan_result_policy_read: nil, approval_policy_rule: nil)
@@ -188,7 +351,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyRuleEvaluationServ
         expect(violated_policies).to contain_exactly policy_a
         violation = merge_request.scan_result_policy_violations.first
         expect(violation.violation_data)
-          .to eq({ 'errors' => ['error' => 'SCAN_REMOVED', 'missing_scans' => rule_scanners] })
+          .to eq({ 'errors' => [{ 'error' => 'SCAN_REMOVED', 'missing_scans' => rule_scanners }] })
       end
 
       context 'when approval rule has no policy source' do
@@ -681,7 +844,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyRuleEvaluationServ
         expect(violated_policies).to contain_exactly policy_a
         violation = merge_request.scan_result_policy_violations.first
         expect(violation).to be_skipped
-        expect(violation.violation_data).to eq({ 'errors' => ['error' => 'EVALUATION_SKIPPED'] })
+        expect(violation.violation_data).to eq({ 'errors' => [{ 'error' => 'EVALUATION_SKIPPED' }] })
       end
 
       it 'blocks the rule by resetting approvals' do
@@ -711,7 +874,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyRuleEvaluationServ
           expect { execute }.to change { violated_policies.size }.from(0).to(1)
           violation = merge_request.scan_result_policy_violations.first
           expect(violation).to be_warn
-          expect(violation.violation_data).to eq({ 'errors' => ['error' => 'EVALUATION_SKIPPED'] })
+          expect(violation.violation_data).to eq({ 'errors' => [{ 'error' => 'EVALUATION_SKIPPED' }] })
         end
 
         it 'unblocks the rule by removing required approvals' do
@@ -789,22 +952,10 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyRuleEvaluationServ
 
       it 'removes the required approvals because approval_policy_rule resolves fail_open' do
         expect(ApprovalMergeRequestRule).to receive(:remove_required_approved)
-          .with(a_collection_including(approval_rule_1)).and_call_original
+          .with(a_collection_including(approval_rule_1), project: project).and_call_original
 
         service.skip!(approval_rule_1.reload)
         service.save # rubocop:disable Rails/SaveBang -- PolicyRuleEvaluationService#save is a custom service method, not ActiveRecord
-      end
-
-      context 'when the deprecate_scan_result_policies flag is disabled' do
-        include_context 'with deprecate_scan_result_policies flag disabled'
-
-        it 'resets required approvals because scan_result_policy_read resolves fail_closed' do
-          expect(merge_request).to receive(:reset_required_approvals)
-            .with(a_collection_including(approval_rule_1)).and_call_original
-
-          service.skip!(approval_rule_1.reload)
-          service.save # rubocop:disable Rails/SaveBang -- PolicyRuleEvaluationService#save is a custom service method, not ActiveRecord
-        end
       end
     end
   end

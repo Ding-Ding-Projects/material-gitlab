@@ -9,6 +9,8 @@ RSpec.describe 'admin/users/_form.html.haml', feature_category: :user_management
     assign(:user, user)
   end
 
+  it_behaves_like 'admin user form with the account, password and profile sections'
+
   describe 'Access' do
     describe 'user top level group creation setting' do
       context 'when the user is not allowed to create a group' do
@@ -19,7 +21,7 @@ RSpec.describe 'admin/users/_form.html.haml', feature_category: :user_management
         it 'hides the checkbox' do
           render
 
-          expect(rendered).not_to have_field(
+          expect(rendered).to have_no_field(
             'Can create top-level group',
             type: 'checkbox'
           )
@@ -47,10 +49,22 @@ RSpec.describe 'admin/users/_form.html.haml', feature_category: :user_management
         stub_application_setting(email_otp_enabled: true)
       end
 
-      it 'renders the datetime field' do
-        render
+      context 'when editing an existing user' do
+        let(:user) { build_stubbed(:user, :guest) }
 
-        expect(rendered).to have_field('Email OTP required after')
+        it 'renders the datetime field' do
+          render
+
+          expect(rendered).to have_field('Email OTP required after')
+        end
+      end
+
+      context 'when creating a new user' do
+        it 'does not render the datetime field' do
+          render
+
+          expect(rendered).to have_no_field('Email OTP required after')
+        end
       end
     end
   end

@@ -56,6 +56,7 @@ export const FORM_FIELD_DESCRIPTION_VALIDATORS = [
 ];
 
 export const ORGANIZATION_STATE_UNCONFIRMED = 'UNCONFIRMED';
+export const ORGANIZATION_STATE_ACTIVE = 'ACTIVE';
 
 export const SORT_DIRECTION_ASC = 'asc';
 export const SORT_DIRECTION_DESC = 'desc';
@@ -78,3 +79,6 @@ export const SORT_ITEM_UPDATED_AT = {
   value: SORT_UPDATED_AT,
   text: SORT_LABEL_UPDATED,
 };
+
+export const SOLO_OWNED_GROUPS_INITIAL_COUNT = 5;
+export const SOLO_OWNED_GROUPS_FETCH_MORE_COUNT = 100;

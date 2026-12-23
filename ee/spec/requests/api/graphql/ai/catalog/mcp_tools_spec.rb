@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'getting AI catalog MCP tools', feature_category: :workflow_catalog do
+RSpec.describe 'getting AI catalog MCP tools', feature_category: :ai_catalog_curation do
   include GraphqlHelpers
 
   let(:current_user) { create(:user) }
@@ -12,11 +12,14 @@ RSpec.describe 'getting AI catalog MCP tools', feature_category: :workflow_catal
     "{ #{query_nodes('AiCatalogMcpTools', max_depth: 2)} }"
   end
 
-  it 'returns all MCP tools sorted by name' do
+  it 'returns all available MCP tools sorted by name' do
+    stub_licensed_features(security_dashboard: true)
+
     post_graphql(query, current_user: current_user)
 
     expect(response).to have_gitlab_http_status(:success)
-    expect(nodes).to have_attributes(size: ::Ai::Catalog::McpTool.all.size)
+    expect(nodes).to have_attributes(
+      size: ::Ai::Catalog::McpTool.available_for(current_user).count { |tool| !tool.unlisted })
     expect(nodes.sort_by { |node| node['name'] }).to eq(nodes)
 
     first_node = nodes.first
@@ -37,7 +40,52 @@ RSpec.describe 'getting AI catalog MCP tools', feature_category: :workflow_catal
     expect(icons.first.keys).to match_array(%w[src mimeType theme])
     expect(icons.first['src']).to include('gitlab_logo')
     expect(icons.size).to eq(::Mcp::Tools::Base::IconConfig.gitlab_icons.size)
-    expect(icons.map { |icon| icon['theme'] }).to match_array(%w[dark light])
+    expect(icons.pluck('theme')).to match_array(%w[dark light])
+  end
+
+  context 'when the license includes the security dashboard' do
+    before do
+      stub_licensed_features(security_dashboard: true)
+    end
+
+    it 'includes list_vulnerabilities' do
+      post_graphql(query, current_user: current_user)
+
+      expect(nodes.pluck('name')).to include('list_vulnerabilities')
+    end
+  end
+
+  context 'when the license does not include the security dashboard' do
+    before do
+      stub_licensed_features(security_dashboard: false)
+    end
+
+    it 'excludes list_vulnerabilities' do
+      post_graphql(query, current_user: current_user)
+
+      expect(nodes.pluck('name')).not_to include('list_vulnerabilities')
+    end
+  end
+
+  context 'when a tool is unlisted' do
+    let(:tools) do
+      [
+        ::Ai::Catalog::McpTool.new(name: 'visible_tool', title: 'Visible', description: 'x', unlisted: false),
+        ::Ai::Catalog::McpTool.new(name: 'hidden_tool', title: 'Hidden', description: 'x', unlisted: true)
+      ]
+    end
+
+    before do
+      allow(::Ai::Catalog::McpTool).to receive(:all).and_return(tools)
+    end
+
+    it 'excludes unlisted tools from the picker', :aggregate_failures do
+      post_graphql(query, current_user: current_user)
+
+      names = nodes.pluck('name')
+      expect(names).to include('visible_tool')
+      expect(names).not_to include('hidden_tool')
+    end
   end
 
   context 'when mcp_client feature flag is disabled' do
@@ -63,6 +111,22 @@ RSpec.describe 'getting AI catalog MCP tools', feature_category: :workflow_catal
 
       expect(response).to have_gitlab_http_status(:success)
       expect(nodes).to be_empty
+    end
+  end
+
+  describe 'granular token authorization' do
+    let(:user) { current_user }
+    let(:boundary_object) { :user }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :read_ai_catalog_item do
+      let(:query) { "{ #{query_nodes('AiCatalogMcpTools', 'name')} }" }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      :read_ai_catalog_item do
+      let(:query) { "{ #{query_nodes('AiCatalogMcpTools', 'icons { src }')} }" }
+      let(:skipped_data_path) { [:ai_catalog_mcp_tools, :nodes, 0, :icons] }
     end
   end
 end

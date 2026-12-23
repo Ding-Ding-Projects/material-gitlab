@@ -7,6 +7,14 @@ RSpec.describe Types::Ci::Minutes::DeletedNamespaceType, feature_category: :host
 
   subject(:type) { described_class }
 
+  it 'requires read_dedicated_hosted_runner_usage on the instance from a granular token', :aggregate_failures do
+    directive = type.directives.find { |d| d.is_a?(::Directives::Authz::GranularScope) }
+
+    expect(directive.arguments[:permissions]).to eq(%w[read_dedicated_hosted_runner_usage])
+    expect(directive.arguments[:boundary_type]).to eq('instance')
+    expect(directive.arguments[:assignable_when]).to eq(%w[admin])
+  end
+
   describe 'fields' do
     let(:fields) { %i[id] }
 

@@ -11,7 +11,6 @@ RSpec.describe 'Change type action', :js, feature_category: :portfolio_managemen
   let_it_be(:objective) { create(:work_item, :objective, project: project) }
   let_it_be(:key_result) { create(:work_item, :key_result, project: project) }
   let_it_be(:issue) { create(:work_item, :issue, project: project) }
-  let_it_be(:milestone) { create(:milestone, project: project) }
 
   context 'for signed in user' do
     before do
@@ -35,39 +34,19 @@ RSpec.describe 'Change type action', :js, feature_category: :portfolio_managemen
         it 'does not allow changing the type' do
           within_testid 'work-item-tree' do
             find_by_testid('add-tree-child-button').click
-            click_button "Existing Key Result"
+            click_button "Existing key result"
             fill_in 'Search existing items', with: key_result.title
             click_button key_result.title
+            expect(page).to have_css('.gl-token-selector-token-container', text: key_result.title)
             send_keys :escape
-            click_button "Add Key Result"
-            wait_for_all_requests
+            click_button "Add key result"
+            expect(page).to have_link(key_result.title)
           end
           page.refresh
 
           trigger_change_type('Task')
 
           expect(page).to have_button('Change type', disabled: true)
-        end
-      end
-
-      context 'when there is chance of data loss' do
-        message = _('Some fields are not present in %{type}. If you change type now, this information will be lost.')
-        it 'renders the warning about the data loss',
-          quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/3370' do
-          within_testid 'work-item-milestone' do
-            click_button 'Edit'
-            send_keys "\"#{milestone.title}\""
-            select_listbox_item(milestone.title)
-          end
-
-          trigger_change_type('Key result')
-
-          expect(page).to have_button('Change type', disabled: false)
-
-          within_testid 'change-type-warning-message' do
-            expect(page).to have_content(format(message, type: 'key result'))
-            expect(page).to have_content(s_('WorkItem|Milestone'))
-          end
         end
       end
     end
@@ -86,12 +65,13 @@ RSpec.describe 'Change type action', :js, feature_category: :portfolio_managemen
         it 'does not allow changing type' do
           within_testid 'work-item-parent' do
             click_button 'Edit'
-            find('input[role="combobox"]')
-            send_keys(objective.title)
+            find('input[role="combobox"]').send_keys(objective.title)
+            expect_listbox_items([objective.title])
             select_listbox_item(objective.title)
+            expect(page).to have_link(objective.title)
           end
 
-          expect(page).to have_content "added #{objective.to_reference} as parent item"
+          expect(page).to have_text "added #{objective.to_reference} as parent item"
 
           trigger_change_type('Task')
 

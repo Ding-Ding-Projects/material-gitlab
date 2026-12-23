@@ -46,7 +46,9 @@ module Gitlab
 
           ip_address = Gitlab::RequestContext.instance.client_ip
 
-          ::Members::ScheduleDeletionService.new(group, user.id, admin_bot, ip_address).execute
+          ::Members::ScheduleDeletionService.new(
+            group, user.id, admin_bot, ip_address: ip_address, reason: :scim_deprovisioning
+          ).execute
         end
 
         def group_membership

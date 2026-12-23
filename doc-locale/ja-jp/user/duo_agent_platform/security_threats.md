@@ -1,7 +1,7 @@
 ---
 stage: AI-powered
 group: Agent Foundations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: エージェント型システムにおけるセキュリティ上の脅威
 ---
 
@@ -20,7 +20,7 @@ GitLabは、組み込みのセーフガードとセキュリティ制御によ�
 
 プロンプトインジェクションは、データに隠された悪意のある命令によってAIエージェントが本来の指示ではなく意図しないコマンドを実行する攻撃です。
 
-### 一般的な脅威ベクター {#common-attack-vectors}
+### 一般的な脅威ベクトル {#common-attack-vectors}
 
 - ファイルの内容: エージェントが読み取るファイルの中に、悪意のあるコードや指示が隠されています。
 - ユーザー入力: 攻撃者は、イシュー、コメント、マージリクエストの説明に命令を埋め込みます。

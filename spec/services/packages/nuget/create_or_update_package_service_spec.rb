@@ -98,7 +98,8 @@ RSpec.describe Packages::Nuget::CreateOrUpdatePackageService, feature_category: 
 
     context 'when updating an existing package' do
       let!(:existing_package) do
-        create(:nuget_package, project: project, name: package_name, version: package_version)
+        create(:nuget_package, project: project, name: package_name, version: package_version,
+          without_package_files: true)
       end
 
       context 'when duplicates are allowed' do
@@ -133,6 +134,92 @@ RSpec.describe Packages::Nuget::CreateOrUpdatePackageService, feature_category: 
       end
     end
 
+    context 'when a package with an equivalent version exists' do
+      let_it_be_with_reload(:package_settings) do
+        create(:namespace_package_setting, namespace: project.namespace, nuget_duplicate_exception_regex: '')
+      end
+
+      let(:package_version) { '1.0.0.0' }
+
+      let!(:existing_package) do
+        create(:nuget_package, :with_metadatum, project: project, name: 'MyPackage', version: '1.0.0')
+      end
+
+      context 'when duplicates are allowed' do
+        it 'adds the package file to the existing package, named after its version', :aggregate_failures do
+          expect { execute_service }
+            .to not_change { ::Packages::Nuget::Package.count }
+            .and change { ::Packages::PackageFile.where(package: existing_package).count }.by(1)
+
+          expect(execute_service).to be_success
+          expect(execute_service[:package]).to eq(existing_package)
+          expect(existing_package.package_files.order(:id).last.file_name).to eq('mypackage.1.0.0.nupkg')
+        end
+
+        context 'with a prerelease version' do
+          let(:package_version) { '1.0-rc.1' }
+
+          # The normalized version stored for 1.0-rc.1.0 is 1.0-rc.1, so this push finds it.
+          let!(:existing_package) do
+            create(:nuget_package, :with_metadatum, project: project, name: 'MyPackage', version: '1.0-rc.1.0')
+          end
+
+          it 'names the package file after the pushed version', :aggregate_failures do
+            expect(execute_service[:package]).to eq(existing_package)
+            expect(existing_package.package_files.order(:id).last.file_name).to eq('mypackage.1.0-rc.1.nupkg')
+          end
+        end
+
+        context 'with a prerelease version that adds or drops build metadata' do
+          using RSpec::Parameterized::TableSyntax
+
+          where(:existing_version, :package_version) do
+            '2.0.0-alpha'   | '2.0.0-alpha+build'
+            '2.0.0-alpha+b' | '2.0.0-alpha'
+          end
+
+          with_them do
+            let!(:existing_package) do
+              create(:nuget_package, :with_metadatum, project: project, name: 'MyPackage', version: existing_version)
+            end
+
+            it 'adds the package file to the existing package, named after its version', :aggregate_failures do
+              expect { execute_service }.not_to change { ::Packages::Nuget::Package.count }
+
+              expect(execute_service[:package]).to eq(existing_package)
+              expect(existing_package.package_files.order(:id).last.file_name)
+                .to eq("mypackage.#{existing_version}.nupkg")
+            end
+          end
+        end
+      end
+
+      context 'when duplicates are not allowed' do
+        before do
+          package_settings.update!(nuget_duplicates_allowed: false)
+        end
+
+        it_behaves_like 'returning an error service response',
+          message: 'A package with the same name and version already exists'
+
+        it 'does not create a package' do
+          expect { execute_service }.not_to change { ::Packages::Package.count }
+        end
+
+        context 'with a prerelease version that adds build metadata' do
+          let(:package_version) { '2.0.0-alpha+build' }
+
+          let!(:existing_package) do
+            create(:nuget_package, :with_metadatum, project: project, name: 'MyPackage', version: '2.0.0-alpha',
+              without_package_files: true)
+          end
+
+          it_behaves_like 'returning an error service response',
+            message: 'A package with the same name and version already exists'
+        end
+      end
+    end
+
     context 'when package is invalid' do
       before do
         allow_next_instance_of(::Packages::Nuget::Package) do |package|
@@ -143,6 +230,13 @@ RSpec.describe Packages::Nuget::CreateOrUpdatePackageService, feature_category: 
       it_behaves_like 'returning an error service response', message: 'Validation failed'
 
       it { is_expected.to have_attributes(reason: :bad_request) }
+    end
+
+    context 'when the .nuspec has no version' do
+      let(:nuspec_content) { super().sub(%r{<version>.*</version>}, '') }
+
+      it_behaves_like 'returning an error service response',
+        message: 'Validation failed: Version is invalid', reason: :bad_request
     end
 
     context 'with exclusive lease guard' do
@@ -161,6 +255,27 @@ RSpec.describe Packages::Nuget::CreateOrUpdatePackageService, feature_category: 
 
         it_behaves_like 'returning an error service response', message: 'Failed to obtain a lock. Please try again.'
         it { is_expected.to have_attributes(reason: :conflict) }
+      end
+
+      context 'when a push of an equivalent version holds the lease' do
+        using RSpec::Parameterized::TableSyntax
+
+        where(:package_version, :held_version) do
+          '1.0.0.0'             | '1.0.0'
+          '1.0'                 | '1.0.0'
+          '1.0.0+build.5'       | '1.0.0'
+          '2.0.0-alpha+build.5' | '2.0.0-alpha'
+        end
+
+        with_them do
+          let(:held_key) { "#{described_class.name.underscore}:#{project.id}_#{package_name}_#{held_version}" }
+
+          before do
+            stub_exclusive_lease_taken(held_key)
+          end
+
+          it_behaves_like 'returning an error service response', message: 'Failed to obtain a lock. Please try again.'
+        end
       end
     end
 

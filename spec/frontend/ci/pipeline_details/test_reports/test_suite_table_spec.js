@@ -1,23 +1,23 @@
 import { GlFriendlyWrap, GlLink, GlPagination, GlEmptyState } from '@gitlab/ui';
 import ARTIFACTS_EXPIRED_SVG from '@gitlab/svgs/dist/illustrations/empty-state/empty-pipeline-md.svg?url';
 import Vue from 'vue';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
 import testReports from 'test_fixtures/pipelines/test_report.json';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import SimpleCopyButton from '~/vue_shared/components/simple_copy_button.vue';
 import SuiteTable, { i18n } from '~/ci/pipeline_details/test_reports/test_suite_table.vue';
 import { testStatus } from '~/ci/pipeline_details/constants';
-import * as getters from '~/ci/pipeline_details/stores/test_reports/getters';
+import { useTestReportsStore } from '~/ci/pipeline_details/stores/test_reports';
 import { formatFilePath } from '~/ci/pipeline_details/stores/test_reports/utils';
 import { ARTIFACTS_EXPIRED_ERROR_MESSAGE } from '~/ci/pipeline_details/stores/test_reports/constants';
 import skippedTestCases from './mock_data';
 
-Vue.use(Vuex);
+Vue.use(PiniaVuePlugin);
 
 describe('Test reports suite table', () => {
   let wrapper;
-  let store;
+  let pinia;
 
   const {
     test_suites: [testSuite],
@@ -33,27 +33,27 @@ describe('Test reports suite table', () => {
   const allCaseRows = () => wrapper.findAllByTestId('test-case-row');
   const findCaseRowAtIndex = (index) => wrapper.findAllByTestId('test-case-row').at(index);
   const findIconForRow = (row, status) => row.find(`.ci-status-icon-${status}`);
+  const findColumnHeaders = () =>
+    wrapper
+      .findByRole('row')
+      .findAllByRole('rowheader')
+      .wrappers.map((header) => header.text());
+  const findMobileHeadersForRow = (row) =>
+    row.findAll('[role="rowheader"]').wrappers.map((header) => header.text());
 
   const createComponent = ({ suite = testSuite, perPage = 20, errorMessage } = {}) => {
-    store = new Vuex.Store({
-      modules: {
-        testReports: {
-          namespaced: true,
-          state: {
-            blobPath,
-            testReports: {
-              test_suites: [suite],
-            },
-            selectedSuiteIndex: 0,
-            pageInfo: {
-              page: 1,
-              perPage,
-            },
-            errorMessage,
-          },
-          getters,
-        },
+    pinia = createTestingPinia();
+    Object.assign(useTestReportsStore(), {
+      blobPath,
+      testReports: {
+        test_suites: [suite],
       },
+      selectedSuiteIndex: 0,
+      pageInfo: {
+        page: 1,
+        perPage,
+      },
+      errorMessage,
     });
 
     wrapper = shallowMountExtended(SuiteTable, {
@@ -62,28 +62,37 @@ describe('Test reports suite table', () => {
         summaryEndpoint: '/summary.json',
         suiteEndpoint: '/suite.json',
       },
-      store,
+      global: { plugins: [pinia] },
       stubs: { GlFriendlyWrap },
     });
   };
 
-  it('should render a message when there are no test cases', () => {
-    createComponent({ suite: [] });
+  describe('when there are no test cases', () => {
+    beforeEach(() => {
+      createComponent({ suite: [] });
+    });
 
-    expect(noCasesMessage().exists()).toBe(true);
-    expect(artifactsExpiredMessage().exists()).toBe(false);
+    it('should render a message', () => {
+      expect(noCasesMessage().exists()).toBe(true);
+      expect(artifactsExpiredMessage().exists()).toBe(false);
+    });
   });
 
-  it('should render an empty state when artifacts have expired', () => {
-    createComponent({ suite: [], errorMessage: ARTIFACTS_EXPIRED_ERROR_MESSAGE });
-    const emptyState = artifactsExpiredEmptyState();
+  describe('when artifacts have expired', () => {
+    beforeEach(() => {
+      createComponent({ suite: [], errorMessage: ARTIFACTS_EXPIRED_ERROR_MESSAGE });
+    });
 
-    expect(noCasesMessage().exists()).toBe(false);
-    expect(artifactsExpiredMessage().exists()).toBe(true);
+    it('should render an empty state', () => {
+      const emptyState = artifactsExpiredEmptyState();
 
-    expect(emptyState.exists()).toBe(true);
-    expect(emptyState.props('title')).toBe(i18n.expiredArtifactsTitle);
-    expect(emptyState.props('svgPath')).toBe(ARTIFACTS_EXPIRED_SVG);
+      expect(noCasesMessage().exists()).toBe(false);
+      expect(artifactsExpiredMessage().exists()).toBe(true);
+
+      expect(emptyState.exists()).toBe(true);
+      expect(emptyState.props('title')).toBe(i18n.expiredArtifactsTitle);
+      expect(emptyState.props('svgPath')).toBe(ARTIFACTS_EXPIRED_SVG);
+    });
   });
 
   describe('when a test suite is supplied', () => {
@@ -91,6 +100,30 @@ describe('Test reports suite table', () => {
 
     it('renders the correct number of rows', () => {
       expect(allCaseRows()).toHaveLength(testCases.length);
+    });
+
+    it('renders the column headers', () => {
+      expect(findColumnHeaders()).toEqual([
+        'Suite',
+        'Name',
+        'Filename',
+        'Status',
+        'Execution time',
+        'Details',
+      ]);
+    });
+
+    it('renders the same headers on every test case row for small screens', () => {
+      allCaseRows().wrappers.forEach((row) => {
+        expect(findMobileHeadersForRow(row)).toEqual([
+          'Suite',
+          'Name',
+          'Filename',
+          'Status',
+          'Execution time',
+          'Details',
+        ]);
+      });
     });
 
     it.each([

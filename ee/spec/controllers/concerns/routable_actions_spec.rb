@@ -31,20 +31,26 @@ RSpec.describe RoutableActions, feature_category: :system_access do
     context 'when SAML SSO is enabled for resource' do
       using RSpec::Parameterized::TableSyntax
 
-      let(:saml_provider) { create(:saml_provider, enabled: true, enforced_sso: false) }
-      let(:identity) { create(:group_saml_identity, saml_provider: saml_provider) }
-      let(:root_group) { saml_provider.group }
+      let_it_be_with_refind(:saml_provider) { create(:saml_provider, enabled: true, enforced_sso: false) }
+      let_it_be_with_refind(:root_group) { saml_provider.group }
+      # Lazy so that rows making root_group private don't fail on a public child
       let(:subgroup) { create(:group, parent: root_group) }
       let(:project) { create(:project, group: root_group) }
-      let(:member_with_identity) { identity.user }
-      let(:member_without_identity) { create(:user) }
-      let(:non_member) { create(:user) }
+      let_it_be_with_refind(:member_with_identity) do
+        create(:group_saml_identity, saml_provider: saml_provider).user
+      end
+
+      let_it_be_with_refind(:member_without_identity) { create(:user) }
+      let_it_be_with_refind(:non_member) { create(:user) }
       let(:not_signed_in_user) { nil }
+
+      before_all do
+        root_group.add_developer(member_with_identity)
+        root_group.add_developer(member_without_identity)
+      end
 
       before do
         stub_licensed_features(group_saml: true)
-        root_group.add_developer(member_with_identity)
-        root_group.add_developer(member_without_identity)
       end
 
       shared_examples 'SSO Enforced' do

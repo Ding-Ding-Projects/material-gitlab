@@ -6,7 +6,8 @@ RSpec.describe ProjectMirrorEntity, feature_category: :source_code_management do
   subject(:entity) { described_class.new(project).as_json.deep_symbolize_keys }
 
   describe 'pull mirror' do
-    let(:project) { create(:project, :mirror) }
+    let_it_be_with_reload(:project) { create(:project, :mirror) }
+
     let(:import_data) { project.import_data }
 
     context 'password authentication' do

@@ -127,6 +127,7 @@ export default {
         :are-environments-loading="areEnvironmentsLoading"
         :are-hidden-variables-available="areHiddenVariablesAvailable"
         :are-scoped-variables-available="areScopedVariablesAvailable"
+        :entity="entity"
         :environments="environments"
         :hide-environment-scope="hideEnvironmentScope"
         :selected-variable="selectedVariable"

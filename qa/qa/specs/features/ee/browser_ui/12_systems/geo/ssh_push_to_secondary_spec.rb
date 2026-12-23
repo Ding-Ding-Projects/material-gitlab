@@ -20,7 +20,7 @@ module QA
 
           QA::Flow::Login.while_signed_in(address: :geo_primary) do
             # Create a new SSH key for the user
-            key = create(:ssh_key, title: key_title, expires_at: Date.today + 2)
+            key = create(:ssh_key, title: key_title, expires_at: Date.current + 2)
 
             # Create a new Project
             project = create(:project, name: 'geo-project', description: 'Geo test project for SSH push to 2nd')
@@ -87,7 +87,7 @@ module QA
 
           QA::Flow::Login.while_signed_in(address: :geo_primary) do
             # Create a new SSH key for the user
-            key = create(:ssh_key, title: key_title, expires_at: Date.today + 2)
+            key = create(:ssh_key, title: key_title, expires_at: Date.current + 2)
 
             # Create a new Project
             project = create(:project, name: 'geo-project', description: 'Geo test project for SSH LFS push to 2nd')

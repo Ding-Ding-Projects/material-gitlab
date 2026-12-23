@@ -6,7 +6,7 @@
 
 namespace :vulnerabilities do
   desc "Set up test data for vulnerability report"
-  task :setup, [:project_id, :vulnerability_count] do |t, args|
+  task :setup, [:project_id, :vulnerability_count] do |_t, args|
     QA::Runtime::Browser.configure!
     QA::Runtime::Scenario.from_env(QA::Runtime::Env.runtime_scenario_attributes)
 

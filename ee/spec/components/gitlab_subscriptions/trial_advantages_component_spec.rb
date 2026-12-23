@@ -18,9 +18,9 @@ RSpec.describe GitlabSubscriptions::TrialAdvantagesComponent, :aggregate_failure
   it 'renders the component' do
     render_inline(component)
 
-    expect(page).to have_content(header)
-    expect(page).to have_content(advantage)
-    expect(page).to have_content(another_advantage)
-    expect(page).to have_content(footer)
+    expect(page).to have_text(header)
+    expect(page).to have_text(advantage)
+    expect(page).to have_text(another_advantage)
+    expect(page).to have_text(footer)
   end
 end

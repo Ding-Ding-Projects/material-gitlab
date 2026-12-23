@@ -8,7 +8,7 @@ RSpec.describe Users::BuildService, feature_category: :user_management do
       { name: 'John Doe', username: 'jduser', email: 'jd@example.com', password: 'mydummypass' }
     end
 
-    context 'with an admin user' do
+    context 'with an admin user', :enable_admin_mode do
       let_it_be(:admin_user) { create(:admin) }
 
       let(:service) { described_class.new(admin_user, ActionController::Parameters.new(params).permit!) }
@@ -70,7 +70,7 @@ RSpec.describe Users::BuildService, feature_category: :user_management do
         it 'sets auditor to true' do
           user = service.execute
 
-          expect(user.auditor).to eq(true)
+          expect(user.auditor).to be(true)
         end
       end
 
@@ -80,18 +80,18 @@ RSpec.describe Users::BuildService, feature_category: :user_management do
         it 'sets composite_identity_enforced to true' do
           user = service.execute
 
-          expect(user.composite_identity_enforced).to eq(true)
+          expect(user.composite_identity_enforced).to be(true)
         end
       end
 
       context 'with provisioned by group param' do
-        let(:group) { create(:group) }
+        let_it_be(:group) { create(:group) }
         let(:params) { super().merge(provisioned_by_group_id: group.id) }
 
         it 'does not set provisioned by group' do
           user = service.execute
 
-          expect(user.provisioned_by_group_id).to eq(nil)
+          expect(user.provisioned_by_group_id).to be_nil
         end
 
         context 'with service account user type' do
@@ -115,7 +115,7 @@ RSpec.describe Users::BuildService, feature_category: :user_management do
         it 'does not set provisioned by project' do
           user = service.execute
 
-          expect(user.provisioned_by_project_id).to eq(nil)
+          expect(user.provisioned_by_project_id).to be_nil
         end
 
         context 'with service account user type' do
@@ -138,7 +138,8 @@ RSpec.describe Users::BuildService, feature_category: :user_management do
         end
 
         context 'smartcard params' do
-          let(:subject) { '/O=Random Corp Ltd/CN=gitlab-user/emailAddress=gitlab-user@random-corp.org' }
+          subject { '/O=Random Corp Ltd/CN=gitlab-user/emailAddress=gitlab-user@random-corp.org' }
+
           let(:issuer) { '/O=Random Corp Ltd/CN=Random Corp' }
           let(:smartcard_identity_params) do
             { certificate_subject: subject, certificate_issuer: issuer }
@@ -207,20 +208,16 @@ RSpec.describe Users::BuildService, feature_category: :user_management do
           end
 
           context 'with an ultimate license' do
-            let_it_be(:group) { create(:group) }
             let_it_be(:billable_users) { create_list(:user, 3) }
-
-            before_all do
-              billable_users.each { |u| group.add_developer(u) }
-            end
+            let_it_be(:group) { create(:group, developers: billable_users) }
+            let_it_be(:member) { create(:group_member, :developer, :invited) }
+            let_it_be(:license) { create(:license, plan: License::ULTIMATE_PLAN) }
 
             before do
-              license = create(:license, plan: License::ULTIMATE_PLAN)
               allow(License).to receive(:current).and_return(license)
             end
 
             it 'sets a new billable user state to blocked pending approval' do
-              member = create(:group_member, :developer, :invited)
               params.merge!(email: member.invite_email, skip_confirmation: true)
 
               user = service.execute
@@ -240,7 +237,6 @@ RSpec.describe Users::BuildService, feature_category: :user_management do
               end
 
               it 'sets a new billable user state to blocked pending approval' do
-                member = create(:group_member, :developer, :invited)
                 params.merge!(email: member.invite_email, skip_confirmation: true)
 
                 user = service.execute

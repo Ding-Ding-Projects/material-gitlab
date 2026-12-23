@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Dynamic Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: カバレッジガイドファズテスト（非推奨）
 description: カバレッジガイドファジング、ランダム入力、予期しない動作
 ---
@@ -147,7 +147,7 @@ JSONレポートファイルは、CI/CDパイプラインページからダウ�
 
 コーパスレジストリに保存されているコーパスを使用するには、名前で参照する必要があります。関連するコーパスの名前を確認するには、コーパスレジストリの詳細を表示します。
 
-前提要件: 
+前提条件: 
 
 - プロジェクトで[カバレッジガイドファズテストを有効にする](#enable-coverage-guided-fuzz-testing)。
 

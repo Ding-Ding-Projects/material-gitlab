@@ -15,8 +15,8 @@ module TokenAuthenticatableMatchers
   ROUTABLE_TOKEN_REGEX =
     %r{
       \A
-      ([\w\-]+){0,20}? # prefix
-      [\w+\-]{27,300}  # base64 payload
+      ([\w-]+){0,20}?  # prefix
+      [\w+-]{27,300}   # base64 payload
       \.
       [0-9a-z]{2}      # token version (base36)
       \.
@@ -241,7 +241,7 @@ module TokenAuthenticatableMatchers
       expectation_msg =
         "Expected\n#{actual_token}\nto match\n#{ROUTABLE_TOKEN_REGEX}\n" \
           "and #{token_crc(actual_token)} to equal #{@expected_crc}\n"
-      expectation_msg << if @payload # rubocop:disable Cop/LineBreakAroundConditionalBlock: -- doesn't make sense here
+      expectation_msg << if @payload # rubocop:disable Cop/LineBreakAroundConditionalBlock -- doesn't make sense here
                            "and\n#{decoded_routing_payload(actual_token)}\nto equal\n#{@payload}"
                          else
                            expectation_msg << "and\n#{decoded_routing_payload(actual_token)}\n" \

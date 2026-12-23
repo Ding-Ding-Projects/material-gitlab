@@ -23,8 +23,7 @@ RSpec.describe Security::TrainingProviders::BaseUrlService, feature_category: :v
     context 'when response_url is nil' do
       before do
         allow_next_instance_of(described_class) do |instance|
-          allow(instance).to receive(:response_url).and_return(nil)
-          allow(instance).to receive(:allowed_identifier_list).and_return(['cwe'])
+          allow(instance).to receive_messages(response_url: nil, allowed_identifier_list: ['cwe'])
         end
       end
 
@@ -56,8 +55,7 @@ RSpec.describe Security::TrainingProviders::BaseUrlService, feature_category: :v
     context 'when response_url is not nil' do
       before do
         allow_next_instance_of(described_class) do |instance|
-          allow(instance).to receive(:response_url).and_return({ url: dummy_url })
-          allow(instance).to receive(:allowed_identifier_list).and_return(%w[cwe owasp])
+          allow(instance).to receive_messages(response_url: { url: dummy_url }, allowed_identifier_list: %w[cwe owasp])
         end
       end
 
@@ -79,8 +77,7 @@ identifier: identifier.name })
     context 'when response_url is not nil, but the url is' do
       before do
         allow_next_instance_of(described_class) do |instance|
-          allow(instance).to receive(:response_url).and_return({ url: nil })
-          allow(instance).to receive(:allowed_identifier_list).and_return(%w[cwe owasp])
+          allow(instance).to receive_messages(response_url: { url: nil }, allowed_identifier_list: %w[cwe owasp])
         end
       end
 

@@ -3,8 +3,12 @@
 module Milestones
   class DestroyService < Milestones::BaseService
     BATCH_SIZE = 500
+    RATE_LIMIT_KEY = :milestone_destroy
+    RATE_LIMITED_ISSUABLES_THRESHOLD = 10
 
     def execute(milestone)
+      check_rate_limit!(milestone)
+
       Milestone.transaction do
         update_issues(milestone)
         update_merge_requests(milestone)
@@ -20,15 +24,33 @@ module Milestones
 
     private
 
+    def check_rate_limit!(milestone)
+      return unless rate_limited_size?(milestone)
+      return unless ::Gitlab::ApplicationRateLimiter.throttled?(RATE_LIMIT_KEY, scope: { user: current_user })
+
+      raise ::RateLimitedService::RateLimitedError.new(
+        key: RATE_LIMIT_KEY, rate_limiter: ::Gitlab::ApplicationRateLimiter
+      ), ::Gitlab::ApplicationRateLimiter.throttled_error_message
+    end
+
+    def rate_limited_size?(milestone)
+      limit = RATE_LIMITED_ISSUABLES_THRESHOLD + 1
+      issues_count = milestone.issues.limit(limit).count
+      return true if issues_count > RATE_LIMITED_ISSUABLES_THRESHOLD
+
+      issues_count + milestone.merge_requests.limit(limit - issues_count).count > RATE_LIMITED_ISSUABLES_THRESHOLD
+    end
+
     def update_issues(milestone)
       batched_issue_ids = []
       milestone.issues.each_batch(of: BATCH_SIZE) do |issues|
         batched_issue_ids << issues.map do |issue|
+          # One delete clears the milestone from every issue, so the issues skip the work item update limit.
           Issues::UpdateService.new(
             container: parent,
             current_user: current_user,
             params: update_params
-          ).execute(issue)
+          ).execute_without_rate_limiting(issue)
 
           issue.id
         end
@@ -57,7 +79,7 @@ module Milestones
           project: merge_request.project,
           current_user: current_user,
           params: update_params
-        ).execute(merge_request)
+        ).execute_without_rate_limiting(merge_request)
       end
     end
 

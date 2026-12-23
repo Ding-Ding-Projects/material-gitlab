@@ -310,40 +310,49 @@ describe('Markdown Live Preview Extension for Source Editor', () => {
       );
     });
 
-    it('puts the fetched content into the preview DOM element when preview is shown', async () => {
-      instance.markdownPreview.el = editorEl.parentElement;
-      instance.markdownPreview.shown = true;
-      await fetchPreview();
-      expect(instance.markdownPreview.el.innerHTML).toEqual(responseData);
+    describe('when preview is shown', () => {
+      beforeEach(async () => {
+        instance.markdownPreview.el = editorEl.parentElement;
+        instance.markdownPreview.shown = true;
+        await fetchPreview();
+      });
+
+      it('puts the fetched content into the preview DOM element', () => {
+        expect(instance.markdownPreview.el.innerHTML).toEqual(responseData);
+      });
+
+      it('renders gfm in preview content', () => {
+        expect(renderGFM).toHaveBeenCalled();
+      });
     });
 
-    it('does not update the DOM when preview is hidden (race condition guard)', async () => {
-      instance.markdownPreview.el = editorEl.parentElement;
-      instance.markdownPreview.shown = false;
-      await fetchPreview();
-      expect(instance.markdownPreview.el.innerHTML).not.toEqual(responseData);
+    describe('when preview is hidden (race condition guard)', () => {
+      beforeEach(async () => {
+        instance.markdownPreview.el = editorEl.parentElement;
+        instance.markdownPreview.shown = false;
+        await fetchPreview();
+      });
+
+      it('does not update the DOM', () => {
+        expect(instance.markdownPreview.el.innerHTML).not.toEqual(responseData);
+      });
+
+      it('does not render gfm', () => {
+        expect(renderGFM).not.toHaveBeenCalled();
+      });
     });
 
-    it('renders gfm in preview content when preview is shown', async () => {
-      instance.markdownPreview.el = editorEl.parentElement;
-      instance.markdownPreview.shown = true;
-      await fetchPreview();
-      expect(renderGFM).toHaveBeenCalled();
-    });
+    describe('if fetching the preview fails', () => {
+      beforeEach(async () => {
+        mockAxios.resetHandlers();
+        mockAxios.onPost().reply(HTTP_STATUS_INTERNAL_SERVER_ERROR);
 
-    it('does not render gfm when preview is hidden (race condition guard)', async () => {
-      instance.markdownPreview.el = editorEl.parentElement;
-      instance.markdownPreview.shown = false;
-      await fetchPreview();
-      expect(renderGFM).not.toHaveBeenCalled();
-    });
+        await fetchPreview();
+      });
 
-    it('catches the errors when fetching the preview', async () => {
-      mockAxios.resetHandlers();
-      mockAxios.onPost().reply(HTTP_STATUS_INTERNAL_SERVER_ERROR);
-
-      await fetchPreview();
-      expect(createAlert).toHaveBeenCalled();
+      it('catches the errors', () => {
+        expect(createAlert).toHaveBeenCalled();
+      });
     });
   });
 
@@ -359,7 +368,7 @@ describe('Markdown Live Preview Extension for Source Editor', () => {
       expect(instance.addAction).not.toHaveBeenCalled();
     });
 
-    it('toggles preview when the action is triggered', () => {
+    it('toggles preview if the action is triggered', () => {
       const togglePreviewSpy = jest.fn();
       spyOnApi(extension, {
         togglePreview: togglePreviewSpy,

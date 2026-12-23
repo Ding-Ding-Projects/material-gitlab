@@ -34,7 +34,7 @@ describe('PageNavigationMenu', () => {
   };
 
   const findNav = () => wrapper.find('nav');
-  const findTitle = () => wrapper.find('h4');
+  const findTitle = () => wrapper.find('p');
   const findAllLinks = () => wrapper.findAll('a');
   const findLinkByIndex = (index) => findAllLinks().at(index);
 
@@ -43,8 +43,23 @@ describe('PageNavigationMenu', () => {
       createComponent();
     });
 
-    it('renders a nav element', () => {
-      expect(findNav().exists()).toBe(true);
+    it('renders a nav element with aria-labelledby pointing to title', () => {
+      const nav = findNav();
+      const title = findTitle();
+
+      expect(nav.exists()).toBe(true);
+      expect(title.exists()).toBe(true);
+      expect(nav.attributes('aria-labelledby')).toBe(title.attributes('id'));
+    });
+
+    it('does not render heading elements', () => {
+      expect(wrapper.find('h1, h2, h3, h4, h5, h6').exists()).toBe(false);
+    });
+
+    it('applies bold and subtle styling to title', () => {
+      expect(findTitle().classes()).toEqual(
+        expect.arrayContaining(['gl-font-bold', 'gl-text-sm', 'gl-text-subtle']),
+      );
     });
 
     it('renders the default title', () => {
@@ -75,7 +90,7 @@ describe('PageNavigationMenu', () => {
       createComponent({ title: customTitle });
     });
 
-    it('renders custom title when provided', () => {
+    it('renders the custom title', () => {
       expect(findTitle().text()).toBe(customTitle);
     });
   });
@@ -99,16 +114,20 @@ describe('PageNavigationMenu', () => {
       createComponent({ scrollOffset: customOffset });
     });
 
-    it('uses custom scroll offset when scrolling', async () => {
-      await findLinkByIndex(0).trigger('click');
+    describe('when a link is clicked', () => {
+      beforeEach(async () => {
+        await findLinkByIndex(0).trigger('click');
+      });
 
-      expect(scrollToElement).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({
-          offset: customOffset,
-          behavior: 'smooth',
-        }),
-      );
+      it('uses the custom scroll offset', () => {
+        expect(scrollToElement).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({
+            offset: customOffset,
+            behavior: 'smooth',
+          }),
+        );
+      });
     });
   });
 
@@ -132,25 +151,29 @@ describe('PageNavigationMenu', () => {
       expect(findLinkByIndex(1).attributes('aria-current')).toBeUndefined();
     });
 
-    it('updates active state when clicking a different item', async () => {
-      const mockScrollingElement = {
-        scrollTo: jest.fn(),
-        scrollTop: 0,
-        addEventListener: jest.fn(),
-        removeEventListener: jest.fn(),
-      };
-      getScrollingElement.mockReturnValue(mockScrollingElement);
+    describe('when clicking a different item', () => {
+      beforeEach(async () => {
+        const mockScrollingElement = {
+          scrollTo: jest.fn(),
+          scrollTop: 0,
+          addEventListener: jest.fn(),
+          removeEventListener: jest.fn(),
+        };
+        getScrollingElement.mockReturnValue(mockScrollingElement);
 
-      document.getElementById = jest.fn().mockReturnValue({
-        getBoundingClientRect: () => ({ top: 100 }),
+        document.getElementById = jest.fn().mockReturnValue({
+          getBoundingClientRect: () => ({ top: 100 }),
+        });
+
+        await findLinkByIndex(1).trigger('click');
+        await nextTick();
       });
 
-      await findLinkByIndex(1).trigger('click');
-      await nextTick();
-
-      expect(findLinkByIndex(0).classes()).not.toContain('is-active');
-      expect(findLinkByIndex(1).classes()).toContain('is-active');
-      expect(findLinkByIndex(1).attributes('aria-current')).toBe('location');
+      it('updates active state', () => {
+        expect(findLinkByIndex(0).classes()).not.toContain('is-active');
+        expect(findLinkByIndex(1).classes()).toContain('is-active');
+        expect(findLinkByIndex(1).attributes('aria-current')).toBe('location');
+      });
     });
   });
 
@@ -296,13 +319,17 @@ describe('PageNavigationMenu', () => {
       expect(computeActiveSection).toHaveBeenCalledWith(mockItems, mockScrollingElement);
     });
 
-    it('updates active section when computeActiveSection returns a different id', async () => {
-      computeActiveSection.mockReturnValue('section-2');
+    describe('when computeActiveSection returns a different id', () => {
+      beforeEach(async () => {
+        computeActiveSection.mockReturnValue('section-2');
 
-      createComponent();
-      await nextTick();
+        createComponent();
+        await nextTick();
+      });
 
-      expect(wrapper.vm.activeSection).toBe('section-2');
+      it('updates active section', () => {
+        expect(wrapper.vm.activeSection).toBe('section-2');
+      });
     });
 
     it('does not update active section if computeActiveSection returns null', async () => {

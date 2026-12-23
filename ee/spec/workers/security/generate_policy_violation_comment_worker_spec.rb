@@ -12,7 +12,7 @@ RSpec.describe Security::GeneratePolicyViolationCommentWorker, feature_category:
 
   describe '#perform' do
     let_it_be(:project) { create(:project) }
-    let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+    let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
 
     subject(:worker) { described_class.new }
 
@@ -50,6 +50,26 @@ RSpec.describe Security::GeneratePolicyViolationCommentWorker, feature_category:
         ))
 
         worker.perform(merge_request.id)
+      end
+    end
+  end
+
+  describe 'concurrency limit scope' do
+    it 'caps each top-level group at half of the concurrency limit' do
+      expect(described_class.get_concurrency_limit_scope).to include(type: :root_namespace, max_percentage: 0.5)
+    end
+
+    describe 'enabled lambda' do
+      subject(:enabled) { described_class.get_concurrency_limit_scope[:enabled].call }
+
+      it { is_expected.to be(true) }
+
+      context 'when generate_policy_violation_comment_worker_concurrency_limit_scope is disabled' do
+        before do
+          stub_feature_flags(generate_policy_violation_comment_worker_concurrency_limit_scope: false)
+        end
+
+        it { is_expected.to be(false) }
       end
     end
   end

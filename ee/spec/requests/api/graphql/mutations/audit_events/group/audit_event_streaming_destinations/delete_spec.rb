@@ -49,9 +49,8 @@ RSpec.describe 'Delete external audit event destinations for groups', feature_ca
       context 'when there is an error during destroy' do
         before do
           expect_next_found_instance_of(AuditEvents::Group::ExternalStreamingDestination) do |destination|
-            allow(destination).to receive(:destroy).and_return(false)
             errors = ActiveModel::Errors.new(destination).tap { |e| e.add(:base, 'error message') }
-            allow(destination).to receive(:errors).and_return(errors)
+            allow(destination).to receive_messages(destroy: false, errors: errors)
           end
         end
 

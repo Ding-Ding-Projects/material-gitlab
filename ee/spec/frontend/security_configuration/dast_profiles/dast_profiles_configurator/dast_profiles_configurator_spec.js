@@ -238,21 +238,25 @@ describe('DastProfilesConfigurator', () => {
       await waitForPromises();
     });
 
-    it('should show warning modal when changes are unsaved', async () => {
-      findOpenDrawerButton().vm.$emit('click');
-      await waitForPromises();
+    describe('when changes are unsaved', () => {
+      beforeEach(async () => {
+        findOpenDrawerButton().vm.$emit('click');
+        await waitForPromises();
 
-      findEditBtn().vm.$emit('click');
-      await waitForPromises();
+        findEditBtn().vm.$emit('click');
+        await waitForPromises();
 
-      findProfileNameInput().vm.$emit('input', 'another value');
-      await waitForPromises();
+        findProfileNameInput().vm.$emit('input', 'another value');
+        await waitForPromises();
 
-      findOpenDrawerButton().vm.$emit('click');
-      await waitForPromises();
+        findOpenDrawerButton().vm.$emit('click');
+        await waitForPromises();
+      });
 
-      expect(findModal().attributes('visible')).toBe(String(true));
-      expect(findModal().attributes('title')).toBe('You have unsaved changes');
+      it('should show warning modal', () => {
+        expect(findModal().attributes('visible')).toBe(String(true));
+        expect(findModal().attributes('title')).toBe('You have unsaved changes');
+      });
     });
   });
 

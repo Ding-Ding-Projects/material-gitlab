@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: AI Catalog
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Describes Model Context Protocol and how to use it
 title: GitLab MCP clients
 ---
@@ -15,7 +15,7 @@ title: GitLab MCP clients
 
 {{< collapsible title="Model information" >}}
 
-- Not available on GitLab Duo with self-hosted models
+- Available on GitLab Duo with self-hosted models, except with GitLab Duo Agentic Chat in the GitLab web UI
 
 {{< /collapsible >}}
 
@@ -44,9 +44,13 @@ The same MCP configuration file works across all supported IDEs and the GitLab D
 The following features can act as MCP clients and connect to external tools from MCP servers:
 
 - [GitLab Duo Agentic Chat](../../gitlab_duo_chat/agentic_chat.md)
-- The [Software Development Flow](../../duo_agent_platform/flows/foundational_flows/software_development.md)
+- The [Software Development Flow](../../../editor_extensions/software_development.md)
 
 These features can then access external context and information to generate more powerful answers.
+
+> [!note]
+> Self-hosted models are not available for MCP with GitLab Duo Agentic Chat in the GitLab web UI.
+> MCP is supported with self-hosted models in IDEs, the GitLab Duo CLI, and flows.
 
 To use a feature with MCP:
 
@@ -57,7 +61,7 @@ To use a feature with MCP:
 For an overview, see [GitLab Duo Chat (agentic) - MCP tool call approval](https://www.youtube.com/watch?v=_cHoTmG8Yj8).
 <!-- Video published on 2025-06-24 -->
 
-For a click-through demo, see [GitLab Duo Agent Platform - MCP client](https://gitlab.navattic.com/mcp).
+For a click-through demo, see [GitLab Duo Agent Platform - MCP client](https://click-through-demo-generator-v-2-d63870.gitlab.io/demos/duo-agent-platform-mcp/).
 <!-- Demo published on 2025-08-05 -->
 
 ## Prerequisites
@@ -76,13 +80,20 @@ For more information about extension support, see [version compatibility](#versi
 
 ## Allow external MCP tools
 
+{{< history >}}
+
+- For top-level groups, the {{< ui text="DuoWorkflowSettings|Allow external MCP tools" >}} checkbox [renamed](https://gitlab.com/groups/gitlab-org/-/work_items/23651) to {{< ui text="DuoAgentPlatform|IDE access" >}} in GitLab 19.6 [with a feature flag](../../../administration/feature_flags/_index.md) named `duo_group_agent_readiness_settings`. Disabled by default.
+  - [Enabled on GitLab.com, GitLab Self-Managed, and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/work_items/630145) in GitLab 19.7.
+
+{{< /history >}}
+
 Allow the IDE to access external MCP tools in the top-level group where GitLab Duo is configured.
 
 > [!note]
 > Group and project Owners can also block all tools from a specific
 > MCP server using the MCP Registry. A blocked server cannot be unblocked by individual
 > users, regardless of tool approval settings.
-> For more information, see [Block MCP servers](../../duo_agent_platform/agents/tool-governance.md#block-model-context-protocol-mcp-servers).
+> For more information, see [Block MCP servers](../../ai-governance/tool-governance.md#block-model-context-protocol-mcp-servers).
 > On GitLab Self-Managed, an administrator must also enable the `mcp_client`
 > [feature flag](../../../administration/feature_flags/_index.md) for custom agents and flows
 > to use external MCP tools.
@@ -94,7 +105,7 @@ To allow your local environment to access external MCP tools on GitLab.com:
 1. In the top bar, select **Search or go to** and find your group.
 1. In the left sidebar, select **Settings** > **GitLab Duo**.
 1. Select **Change configuration**.
-1. Under **External MCP tools**, select the **Allow external MCP tools** checkbox.
+1. Under {{< ui text="DuoAgentPlatform|Additional context" >}}, turn the {{< ui text="DuoAgentPlatform|IDE access" >}} toggle on.
 1. Select **Save changes**.
 
 ### On GitLab Self-Managed
@@ -104,7 +115,7 @@ To allow your local environment to access external MCP tools on GitLab Self-Mana
 1. In the top bar, select **Search or go to** and find your group.
 1. In the left sidebar, select **Settings** > **General**.
 1. Expand **GitLab Duo features**.
-1. Under **External MCP tools**, select the **Allow external MCP tools** checkbox.
+1. Under {{< ui text="DuoAgentPlatform|Additional context" >}}, turn the {{< ui text="DuoAgentPlatform|IDE access" >}} toggle on.
 1. Select **Save changes**.
 
 ## Configure MCP servers
@@ -277,6 +288,14 @@ GitLab uses a two-tier approval system for MCP tools:
 
 A tool is approved if either condition is met.
 
+### Sandbox settings
+
+When the [local sandbox](../../../editor_extensions/local_sandbox.md) is turned on,
+MCP servers that use the `stdio` transport run in the sandbox.
+To change the sandbox rules for one server, add a `sandbox` object to its configuration.
+For more information, see
+[configure the sandbox for an MCP server](../../../editor_extensions/local_sandbox.md#configure-the-sandbox-for-an-mcp-server).
+
 ### Example MCP server configurations
 
 Use the following code examples to help you create your MCP server configuration file.
@@ -299,40 +318,6 @@ Other example servers are [Smithery.ai](https://smithery.ai/) and [Awesome MCP S
   }
 }
 ```
-
-#### GitLab Knowledge Graph server
-
-The [GitLab Knowledge Graph](https://gitlab-org.gitlab.io/rust/knowledge-graph) provides code intelligence
-through MCP. You can approve all tools or specific ones:
-
-```json
-{
-  "mcpServers": {
-    "knowledge-graph": {
-      "type": "sse",
-      "url": "http://localhost:27495/mcp/sse",
-      "approvedTools": true
-    }
-  }
-}
-```
-
-Or approve only specific tools:
-
-```json
-{
-  "mcpServers": {
-    "knowledge-graph": {
-      "type": "sse",
-      "url": "http://localhost:27495/mcp/sse",
-      "approvedTools": ["list_projects", "search_codebase_definitions", "get_references", "get_definition"]
-    }
-  }
-}
-```
-
-For more information about available tools, see the
-[Knowledge Graph MCP tools documentation](https://gitlab-org.gitlab.io/rust/knowledge-graph/mcp/tools/).
 
 #### HTTP server
 
@@ -394,8 +379,11 @@ with the related MCP server.
 
 To trigger re-authentication:
 
-- Ask GitLab Duo a question that requires data from that MCP server
-  (for example, `What are the issues in my Jira project?` for Atlassian).
+- Ask GitLab Duo a question that requires data from that MCP server.
+  For example, for Atlassian:
+
+  > What are the issues in my Jira project?
+
   The authentication flow starts automatically.
 
 ## Use GitLab Duo features with MCP
@@ -410,14 +398,18 @@ When a GitLab Duo feature calls an external tool to answer a question,
 you must review that tool unless you've approved it for the entire session:
 
 1. Open VS Code.
-1. In the left sidebar, select **GitLab Duo Agent Platform** ({{< icon name="duo-agentic-chat" >}}).
-1. Select the **Chat** or **Flows** tab.
+1. In the Secondary Side Bar, select **GitLab Duo**.
+1. If you use the [classic layout](../../gitlab_duo_chat/agentic_chat.md#change-the-layout-in-your-ide),
+   select the **Chat** or **Flows** tab.
 1. In the text box, enter a question or specify a code task.
 1. Submit the question or code task.
-1. The **Tool Approval Required** dialog appears in these cases:
+1. A tool approval request appears in these cases:
 
    - GitLab Duo is calling that tool for the first time in your session.
    - You have not approved that tool for the entire session.
+
+   In the new layout, the request appears in the conversation, marked **Pending**.
+   In the classic layout, the **Tool Approval Required** dialog appears.
 
 1. Approve or deny the tool:
 
@@ -428,8 +420,10 @@ you must review that tool unless you've approved it for the entire session:
        You can approve only MCP server-provided tools for the session. You cannot
        approve terminal or CLI commands.
 
-   - For Chat, if you deny the tool, the **Provide Rejection Reason** dialog appears.
-     Enter a rejection reason, then select **Submit Rejection**.
+   - For Chat, to deny the tool:
+     - In the new layout, select **Deny**. Optional. Enter a reason, then select **Deny** again.
+     - In the classic layout, select **Deny**. In the **Provide Rejection Reason** dialog,
+       enter a rejection reason, then select **Submit Rejection**.
 
      Chat might take action based on the reason you provide, such as
      suggesting a new approach, or creating an issue.

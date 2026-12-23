@@ -1,4 +1,4 @@
-import { s__ } from '~/locale';
+import { __, s__ } from '~/locale';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import { PROMO_URL } from '~/constants';
 
@@ -63,9 +63,7 @@ const getDuoChatFeature = ({
         'BillingPlans|AI-powered features for writing code and automating workflows. Purchase %{creditsLinkStart}credits%{creditsLinkEnd} to unlock AI capabilities for your group, starting at $1 with volume discounts available.',
       ),
       docsLink: helpPagePath('user/duo_agent_platform/_index'),
-      buttonText: creditsGeneralizationUi
-        ? s__('BillingPlans|Learn more')
-        : s__('BillingPlans|Purchase credits'),
+      buttonText: creditsGeneralizationUi ? __('Learn more') : s__('BillingPlans|Purchase credits'),
       ...(creditsGeneralizationUi ? {} : { purchaseCreditsUrl }),
     };
   }
@@ -82,11 +80,11 @@ const getDuoChatFeature = ({
       'BillingPlans|AI agents and automated flows that work alongside you to answer complex questions, automate tasks, and streamline development. Use pre-built options or create custom agents and flows for your team.',
     ),
     docsLink: helpPagePath('user/duo_agent_platform/_index'),
-    buttonText: s__('BillingPlans|Learn more'),
+    buttonText: __('Learn more'),
   };
 };
 
-const getTrialActiveFeatures = [
+export const getTrialActiveFeatures = [
   {
     id: 'epics',
     iconName: 'work-item-epic',
@@ -235,5 +233,14 @@ export const FEATURE_HIGHLIGHTS = {
     ],
     ctaLabel: s__('BillingPlans|Start free trial'),
     secondaryCtaLabel: s__('BillingPlans|Explore plans'),
+  },
+  // Self-managed instances with only purchased GitLab Credits add a tier to their existing
+  // subscription, so there is no trial CTA. Features come from notInTrialSM.
+  creditsOnlySM: {
+    header: s__('BillingPlans|Get the most out of GitLab'),
+    subheader: s__(
+      'BillingPlans|Add Premium or Ultimate to your subscription to unlock more features.',
+    ),
+    ctaLabel: s__('BillingPlans|Upgrade subscription'),
   },
 };

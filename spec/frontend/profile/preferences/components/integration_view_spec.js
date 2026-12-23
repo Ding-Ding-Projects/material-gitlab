@@ -75,12 +75,6 @@ describe('IntegrationView component', () => {
     expect(findCheckbox().element.checked).toBe(true);
   });
 
-  it('should set the checkbox value to be false when false is provided', () => {
-    wrapper = createComponent({ value: false });
-
-    expect(findCheckbox().element.checked).toBe(false);
-  });
-
   it('should render the help text', () => {
     wrapper = createComponent();
 
@@ -100,14 +94,22 @@ describe('IntegrationView component', () => {
     });
   });
 
-  it('when checkbox clicked, should update the checkbox value', async () => {
-    wrapper = createComponent({ value: false });
+  describe('when the value is false', () => {
+    beforeEach(() => {
+      wrapper = createComponent({ value: false });
+    });
 
-    expect(wrapper.emitted('input')).toBe(undefined);
+    it('should set the checkbox value to be false', () => {
+      expect(findCheckbox().element.checked).toBe(false);
+    });
 
-    findCheckbox().setChecked(true);
-    await nextTick();
+    it('should emit input with the new value on checkbox click', async () => {
+      expect(wrapper.emitted('input')).toBe(undefined);
 
-    expect(wrapper.emitted('input')).toEqual([[true]]);
+      findCheckbox().setChecked(true);
+      await nextTick();
+
+      expect(wrapper.emitted('input')).toEqual([[true]]);
+    });
   });
 });

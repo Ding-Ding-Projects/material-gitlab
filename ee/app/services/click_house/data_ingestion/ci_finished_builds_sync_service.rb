@@ -62,8 +62,8 @@ module ClickHouse
 
       def insert_new_finished_builds
         # Read BUILDS_BATCH_COUNT batches of BUILDS_BATCH_SIZE until the timeout in MAX_RUNTIME is reached
-        # We can expect a single worker to process around 2M builds/hour with a single worker,
-        # and a bit over 5M builds/hour with three workers (measured in prod).
+        # A single worker processes around 1M builds/hour in prod (measured December 2026), so GitLab.com
+        # runs 5 workers (see ee/config/schedule_saas.yml).
         @reached_end_of_table = false
         @processed_record_ids = []
 

@@ -96,14 +96,18 @@ describe('DependencyRefCount component', () => {
     expect(findRefCount().exists()).toBe(true);
   });
 
-  it.each`
+  describe.each`
     trackedRefsCount | text
     ${1}             | ${'1 ref'}
     ${3}             | ${'3 refs'}
-  `('renders "$text" when trackedRefsCount is $trackedRefsCount', ({ trackedRefsCount, text }) => {
-    createComponent({ propsData: { trackedRefsCount } });
+  `('when trackedRefsCount is $trackedRefsCount', ({ trackedRefsCount, text }) => {
+    beforeEach(() => {
+      createComponent({ propsData: { trackedRefsCount } });
+    });
 
-    expect(findRefCountText().text()).toBe(text);
+    it(`renders "${text}"`, () => {
+      expect(findRefCountText().text()).toBe(text);
+    });
   });
 
   describe('dropdown', () => {
@@ -152,15 +156,19 @@ describe('DependencyRefCount component', () => {
         });
       });
 
-      it('renders no refs without throwing when dependencyTrackedRefs is null', async () => {
-        apolloResolver = jest.fn().mockResolvedValue({
-          data: { project: { id: 'gid://gitlab/Project/1', dependencyTrackedRefs: null } },
+      describe('when dependencyTrackedRefs is null', () => {
+        beforeEach(async () => {
+          apolloResolver = jest.fn().mockResolvedValue({
+            data: { project: { id: 'gid://gitlab/Project/1', dependencyTrackedRefs: null } },
+          });
+          createComponent();
+
+          await openDropdown();
         });
-        createComponent();
 
-        await openDropdown();
-
-        expect(findListbox().props('items')).toEqual([]);
+        it('renders no refs without throwing', () => {
+          expect(findListbox().props('items')).toEqual([]);
+        });
       });
 
       describe('list items', () => {
@@ -191,61 +199,76 @@ describe('DependencyRefCount component', () => {
         global.JEST_DEBOUNCE_THROTTLE_TIMEOUT = undefined;
       });
 
-      it.each`
+      describe.each`
         trackedRefsCount            | searchable
         ${SEARCH_MIN_THRESHOLD - 1} | ${false}
         ${SEARCH_MIN_THRESHOLD + 1} | ${true}
-      `(
-        'sets searchable to $searchable when trackedRefsCount is $trackedRefsCount',
-        async ({ trackedRefsCount, searchable }) => {
+      `('when trackedRefsCount is $trackedRefsCount', ({ trackedRefsCount, searchable }) => {
+        beforeEach(async () => {
           createComponent({ propsData: { trackedRefsCount } });
 
           await openDropdown();
+        });
 
+        it(`sets searchable to ${searchable}`, () => {
           expect(findListbox().props('searchable')).toBe(searchable);
-        },
-      );
-
-      it('queries with the search term when the search term is updated', async () => {
-        createComponent();
-
-        await openDropdown();
-        apolloResolver.mockClear();
-
-        findListbox().vm.$emit('search', 'v1');
-        jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
-        await waitForPromises();
-
-        expect(findListbox().props('searching')).toBe(false);
-        expect(apolloResolver).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'v1' }));
+        });
       });
 
-      it('cancels the pending debounced search when the dropdown is hidden', async () => {
-        createComponent();
+      describe('when the search term is updated', () => {
+        beforeEach(async () => {
+          createComponent();
 
-        await openDropdown();
-        apolloResolver.mockClear();
+          await openDropdown();
+          apolloResolver.mockClear();
 
-        findListbox().vm.$emit('search', 'v1');
-        findListbox().vm.$emit('hidden');
-        jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
-        await waitForPromises();
+          findListbox().vm.$emit('search', 'v1');
+          jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
+          await waitForPromises();
+        });
 
-        expect(apolloResolver).not.toHaveBeenCalled();
+        it('queries with the search term', () => {
+          expect(findListbox().props('searching')).toBe(false);
+          expect(apolloResolver).toHaveBeenLastCalledWith(
+            expect.objectContaining({ search: 'v1' }),
+          );
+        });
       });
 
-      it('cancels the pending debounced search when the component is destroyed', async () => {
-        createComponent();
+      describe('when the dropdown is hidden', () => {
+        beforeEach(async () => {
+          createComponent();
 
-        await openDropdown();
-        apolloResolver.mockClear();
+          await openDropdown();
+          apolloResolver.mockClear();
 
-        findListbox().vm.$emit('search', 'v1');
-        wrapper.destroy();
-        jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
-        await waitForPromises();
+          findListbox().vm.$emit('search', 'v1');
+          findListbox().vm.$emit('hidden');
+          jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
+          await waitForPromises();
+        });
 
-        expect(apolloResolver).not.toHaveBeenCalled();
+        it('cancels the pending debounced search', () => {
+          expect(apolloResolver).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('when the component is destroyed', () => {
+        beforeEach(async () => {
+          createComponent();
+
+          await openDropdown();
+          apolloResolver.mockClear();
+
+          findListbox().vm.$emit('search', 'v1');
+          wrapper.destroy();
+          jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
+          await waitForPromises();
+        });
+
+        it('cancels the pending debounced search', () => {
+          expect(apolloResolver).not.toHaveBeenCalled();
+        });
       });
     });
 

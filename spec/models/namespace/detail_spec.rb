@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Namespace::Detail, type: :model, feature_category: :groups_and_projects do
+RSpec.describe Namespace::Detail, feature_category: :groups_and_projects do
   describe 'associations' do
     it { is_expected.to belong_to :namespace }
     it { is_expected.to belong_to(:creator).class_name('User') }
@@ -20,7 +20,7 @@ RSpec.describe Namespace::Detail, type: :model, feature_category: :groups_and_pr
     it { is_expected.to validate_length_of(:description).is_at_most(2000) }
 
     describe 'state_metadata' do
-      let(:namespace_detail) { create(:namespace).namespace_details }
+      let(:namespace_detail) { build_stubbed(:namespace).namespace_details }
 
       it 'validates json_schema when state_metadata changes' do
         namespace_detail.state_metadata = { invalid_key: 'value' }
@@ -30,6 +30,8 @@ RSpec.describe Namespace::Detail, type: :model, feature_category: :groups_and_pr
       end
 
       it 'does not validate json_schema when state_metadata is unchanged' do
+        namespace_detail = create(:namespace).namespace_details
+
         # Simulate invalid data already in the database
         namespace_detail.update_column(:state_metadata, { invalid_key: 'value' })
         namespace_detail.reload
@@ -47,6 +49,14 @@ RSpec.describe Namespace::Detail, type: :model, feature_category: :groups_and_pr
           transfer_target_parent_id: 2,
           transfer_attempt_count: 0,
           transfer_last_error: nil
+        }
+
+        expect(namespace_detail).to be_valid
+      end
+
+      it 'accepts organization_transfer_source_id in state_metadata' do
+        namespace_detail.state_metadata = {
+          organization_transfer_source_id: 7
         }
 
         expect(namespace_detail).to be_valid
@@ -96,6 +106,37 @@ RSpec.describe Namespace::Detail, type: :model, feature_category: :groups_and_pr
     end
   end
 
+  describe 'jsonb_accessor for ID fields' do
+    let(:namespace_detail) { create(:namespace).namespace_details }
+    # IDs on a cell start far above the 4-byte integer range
+    let(:cell_id) { 9_000_000_000_001 }
+
+    where(:field) do
+      [
+        :last_changed_by_user_id,
+        :deletion_scheduled_by_user_id,
+        :transfer_initiated_by_user_id,
+        :transfer_target_parent_id,
+        :organization_transfer_source_id,
+        :organization_transfer_completed_organization_id
+      ]
+    end
+
+    with_them do
+      it 'stores and loads an ID above the 4-byte integer range' do
+        namespace_detail.update!(field => cell_id)
+
+        expect(namespace_detail.reload.public_send(field)).to eq(cell_id)
+      end
+    end
+
+    it 'loads an ID above the 4-byte integer range that is already stored' do
+      namespace_detail.update_column(:state_metadata, { 'deletion_scheduled_by_user_id' => cell_id })
+
+      expect(namespace_detail.reload.deletion_scheduled_by_user_id).to eq(cell_id)
+    end
+  end
+
   describe 'scopes' do
     describe '.deletion_scheduled_before' do
       let_it_be(:cutoff_time) { 10.days.ago.beginning_of_minute }
@@ -122,6 +163,24 @@ RSpec.describe Namespace::Detail, type: :model, feature_category: :groups_and_pr
         expect(result).to include(scheduled_before, scheduled_on_cutoff)
         expect(result).not_to include(scheduled_after, not_scheduled)
       end
+    end
+  end
+
+  describe '.oldest_deletion_scheduled_at', :freeze_time do
+    subject { described_class.oldest_deletion_scheduled_at }
+
+    it 'returns the oldest deletion_scheduled_at among scheduled namespaces' do
+      create(:namespace, deletion_scheduled_at: 1.day.ago)
+      create(:namespace, deletion_scheduled_at: 5.days.ago)
+      create(:namespace, deletion_scheduled_at: nil)
+
+      is_expected.to eq(5.days.ago)
+    end
+
+    it 'returns nil when no namespace is scheduled for deletion' do
+      create(:namespace, deletion_scheduled_at: nil)
+
+      is_expected.to be_nil
     end
   end
 

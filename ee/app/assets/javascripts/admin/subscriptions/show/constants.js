@@ -96,6 +96,10 @@ export const SUBSCRIPTION_ACTIVATION_FINALIZED_EVENT = 'subscription-activation-
 export const INVALID_ACTIVATION_CODE_SERVER_ERROR = 'invalid activation code';
 export const EXPIRED_LICENSE_SERVER_ERROR = 'This license has already expired.';
 export const EXPIRED_TRIAL_SERVER_ERROR = 'Trial has expired';
+// Same msgid as the License validation, so the match holds in every locale.
+export const CREDITS_ONLY_TRIAL_SERVER_ERROR = s__(
+  "SuperSonics|Trial licenses can't be added to an instance with a GitLab Credits subscription.",
+);
 export const SILENT_MODE_ENABLED_ERROR =
   'only get, head, options, and trace methods are allowed in silent mode';
 export const SUBSCRIPTION_NOT_FOUND_SERVER_ERROR = 'without cloud compatible subscription';
@@ -109,6 +113,7 @@ export const INVALID_CODE_ERROR = 'INVALID_CODE_ERROR';
 
 export const supportLink = `${PROMO_URL}/support/#contact-support`;
 export const exportLicenseUsageBtnText = s__('SuperSonics|Export license usage file');
+export const exportUsageReportBtnText = s__('SuperSonics|Export usage report');
 
 export const instanceHasFutureLicenseBanner = {
   title: s__('SuperSonics|You have a future dated license'),

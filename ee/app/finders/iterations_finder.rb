@@ -60,9 +60,23 @@ class IterationsFinder
   def by_groups(items)
     return Iteration.none unless skip_authorization || Ability.allowed?(current_user, :read_iteration, params[:parent])
 
-    user_accessible_groups = skip_authorization ? groups : groups.accessible_to_user(current_user)
+    items.of_groups(authorized_groups)
+  end
 
-    items.of_groups(user_accessible_groups)
+  def authorized_groups
+    return groups if skip_authorization
+    return groups_user_can_read_iterations if current_user&.support_bot?
+
+    groups.accessible_to_user(current_user)
+  end
+
+  # The support bot's access comes from a read_iteration policy rule rather than group membership,
+  # so it can't use accessible_to_user. Its quick action only checks ancestors, which keeps this list small.
+  def groups_user_can_read_iterations
+    groups_to_check = groups.to_a
+    Preloaders::GroupPolicyPreloader.new(groups_to_check, current_user).execute
+
+    groups_to_check.select { |group| Ability.allowed?(current_user, :read_iteration, group) }
   end
 
   def by_id(items)

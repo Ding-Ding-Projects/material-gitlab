@@ -2,12 +2,12 @@
 
 require 'spec_helper'
 
-RSpec.describe IncidentManagement::OncallParticipant do
+RSpec.describe IncidentManagement::OncallParticipant, feature_category: :incident_management do
   let_it_be(:rotation) { create(:incident_management_oncall_rotation) }
   let_it_be(:user) { create(:user) }
   let_it_be(:participant) { create(:incident_management_oncall_participant, rotation: rotation) }
 
-  subject { build(:incident_management_oncall_participant, rotation: rotation, user: user) }
+  subject(:oncall_participant) { build(:incident_management_oncall_participant, rotation: rotation, user: user) }
 
   it { is_expected.to be_valid }
 
@@ -34,8 +34,8 @@ RSpec.describe IncidentManagement::OncallParticipant do
       end
 
       it 'has validation errors' do
-        expect(subject).to be_invalid
-        expect(subject.errors.full_messages.to_sentence).to eq('User has already been taken')
+        expect(oncall_participant).to be_invalid
+        expect(oncall_participant.errors.full_messages.to_sentence).to eq('User has already been taken')
       end
     end
   end

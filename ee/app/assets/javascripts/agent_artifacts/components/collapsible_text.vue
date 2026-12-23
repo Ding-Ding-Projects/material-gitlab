@@ -46,7 +46,7 @@ export default {
       return this.text.length > this.threshold || this.hasHiddenLines;
     },
     toggleLabel() {
-      return this.visible ? this.$options.i18n.showLess : this.$options.i18n.showMore;
+      return this.visible ? s__('AgentArtifacts|Show less') : s__('AgentArtifacts|Show more');
     },
     toggleIcon() {
       return this.visible ? 'chevron-down' : 'chevron-right';
@@ -56,10 +56,6 @@ export default {
     toggle() {
       this.visible = !this.visible;
     },
-  },
-  i18n: {
-    showMore: s__('AgentArtifacts|Show more'),
-    showLess: s__('AgentArtifacts|Show less'),
   },
 };
 </script>

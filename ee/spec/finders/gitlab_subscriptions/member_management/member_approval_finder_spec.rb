@@ -95,6 +95,33 @@ RSpec.describe GitlabSubscriptions::MemberManagement::MemberApprovalFinder, feat
       let(:type) { :for_group_member }
 
       it_behaves_like 'when feature and settings are enabled'
+
+      context 'when the owner cannot read member approvals' do
+        before do
+          create(:gitlab_subscription_member_management_member_approval, type, member_namespace: member_namespace)
+          source.add_owner(user)
+          stub_ability(user, source, read_member_approval: false)
+        end
+
+        it_behaves_like 'returns empty'
+      end
+
+      context 'when user has a custom role with the admin_group_member ability' do
+        let_it_be(:member_role) { create(:member_role, :guest, namespace: group, admin_group_member: true) }
+
+        let!(:pending_approval) do
+          create(:gitlab_subscription_member_management_member_approval, type, member_namespace: member_namespace)
+        end
+
+        before do
+          stub_licensed_features(custom_roles: true)
+          create(:group_member, :guest, group: group, user: user, member_role: member_role)
+        end
+
+        it 'returns pending member approvals for the group' do
+          expect(finder.execute).to contain_exactly(pending_approval)
+        end
+      end
     end
 
     context 'when project is provided' do
@@ -103,6 +130,30 @@ RSpec.describe GitlabSubscriptions::MemberManagement::MemberApprovalFinder, feat
       let(:type) { :for_project_member }
 
       it_behaves_like 'when feature and settings are enabled'
+
+      context 'when the owner cannot read member approvals' do
+        before do
+          create(:gitlab_subscription_member_management_member_approval, type, member_namespace: member_namespace)
+          source.add_owner(user)
+          stub_ability(user, source, read_member_approval: false)
+        end
+
+        it_behaves_like 'returns empty'
+      end
+
+      context 'when user is a maintainer' do
+        let!(:pending_approval) do
+          create(:gitlab_subscription_member_management_member_approval, type, member_namespace: member_namespace)
+        end
+
+        before do
+          source.add_maintainer(user)
+        end
+
+        it 'returns pending member approvals for the project' do
+          expect(finder.execute).to contain_exactly(pending_approval)
+        end
+      end
     end
   end
 end

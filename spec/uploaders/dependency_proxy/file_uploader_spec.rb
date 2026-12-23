@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe DependencyProxy::FileUploader do
+RSpec.describe DependencyProxy::FileUploader, feature_category: :virtual_registry do
   describe 'DependencyProxy::Blob uploader' do
     let_it_be(:blob) { create(:dependency_proxy_blob) }
     let_it_be(:path) { Gitlab.config.dependency_proxy.storage_path }

@@ -135,8 +135,8 @@ export default {
     },
     noTestRunsMessage() {
       return this.isInheritedProjectPolicy
-        ? this.$options.i18n.noTestRunsOnProject
-        : this.$options.i18n.noTestRuns;
+        ? s__('SecurityOrchestration|No test runs found for this policy on this project.')
+        : s__('SecurityOrchestration|No test runs found for this policy.');
     },
     linkedProjectsCount() {
       return this.matchingPolicyData?.linkedProjectsCount ?? null;
@@ -243,28 +243,14 @@ export default {
       return stateMap[state] || state;
     },
   },
-  i18n: {
-    title: s__('SecurityOrchestration|Test runs'),
-    noTestRuns: s__('SecurityOrchestration|No test runs found for this policy.'),
-    noTestRunsOnProject: s__(
-      'SecurityOrchestration|No test runs found for this policy on this project.',
-    ),
-    latestTestRun: s__('SecurityOrchestration|Results of most recent test'),
-    state: s__('SecurityOrchestration|State: %{state}'),
-    project: s__('SecurityOrchestration|Project: %{project}'),
-    startedAt: s__('SecurityOrchestration|Started: %{time}'),
-    completed: s__('SecurityOrchestration|Completed: %{time}'),
-    duration: s__('SecurityOrchestration|Duration: %{duration}'),
-    error: s__('SecurityOrchestration|Error: %{error}'),
-    linkedProjectsCount: s__('SecurityOrchestration|Linked projects: %{count}'),
-    estimatedTotalDuration: s__('SecurityOrchestration|Max estimated total run time: %{duration}'),
-  },
 };
 </script>
 
 <template>
   <div class="gl-ml-6 gl-mr-3 gl-mt-5">
-    <h5 class="gl-mt-0" data-testid="test-runs-title">{{ $options.i18n.title }}</h5>
+    <h3 class="gl-heading-scale-300 gl-mt-0" data-testid="test-runs-title">
+      {{ s__('SecurityOrchestration|Test runs') }}
+    </h3>
     <p class="gl-text-secondary" data-testid="test-runs-description">
       {{ description }}
     </p>
@@ -330,36 +316,38 @@ export default {
         <hr data-testid="results-divider" />
 
         <div aria-live="polite" data-testid="test-run-results">
-          <h5 class="gl-mt-0">{{ $options.i18n.latestTestRun }}</h5>
+          <h3 class="gl-heading-scale-300 gl-mt-0">
+            {{ s__('SecurityOrchestration|Results of most recent test') }}
+          </h3>
 
           <ul class="gl-pl-4" data-testid="test-run-details">
             <li class="gl-mb-2">
-              <gl-sprintf :message="$options.i18n.state">
+              <gl-sprintf :message="s__('SecurityOrchestration|State: %{state}')">
                 <template #state>{{ formatState(testRun.state) }}</template>
               </gl-sprintf>
             </li>
             <li v-if="testRun.project" class="gl-mb-2">
-              <gl-sprintf :message="$options.i18n.project">
+              <gl-sprintf :message="s__('SecurityOrchestration|Project: %{project}')">
                 <template #project>{{ testRun.project.fullPath }}</template>
               </gl-sprintf>
             </li>
             <li v-if="testRun.startedAt" class="gl-mb-2">
-              <gl-sprintf :message="$options.i18n.startedAt">
+              <gl-sprintf :message="s__('SecurityOrchestration|Started: %{time}')">
                 <template #time>{{ formatTimeAgo(testRun.startedAt) }}</template>
               </gl-sprintf>
             </li>
             <li v-if="testRun.finishedAt" class="gl-mb-2">
-              <gl-sprintf :message="$options.i18n.completed">
+              <gl-sprintf :message="s__('SecurityOrchestration|Completed: %{time}')">
                 <template #time>{{ formatTimeAgo(testRun.finishedAt) }}</template>
               </gl-sprintf>
             </li>
             <li v-if="Number.isFinite(testRun.duration)" class="gl-mb-2">
-              <gl-sprintf :message="$options.i18n.duration">
+              <gl-sprintf :message="s__('SecurityOrchestration|Duration: %{duration}')">
                 <template #duration>{{ formatDuration(testRun.duration) }}</template>
               </gl-sprintf>
             </li>
             <li v-if="linkedProjectsCount" class="gl-mb-2" data-testid="linked-projects-count">
-              <gl-sprintf :message="$options.i18n.linkedProjectsCount">
+              <gl-sprintf :message="s__('SecurityOrchestration|Linked projects: %{count}')">
                 <template #count>{{ linkedProjectsCount }}</template>
               </gl-sprintf>
             </li>
@@ -368,7 +356,9 @@ export default {
               class="gl-mb-2"
               data-testid="estimated-total-duration"
             >
-              <gl-sprintf :message="$options.i18n.estimatedTotalDuration">
+              <gl-sprintf
+                :message="s__('SecurityOrchestration|Max estimated total run time: %{duration}')"
+              >
                 <template #duration>{{ formatDuration(estimatedTotalDuration) }}</template>
               </gl-sprintf>
             </li>
@@ -382,7 +372,7 @@ export default {
               </gl-sprintf>
             </li>
             <li v-if="testRunErrorMessage" class="gl-mb-2 gl-text-danger">
-              <gl-sprintf :message="$options.i18n.error">
+              <gl-sprintf :message="s__('SecurityOrchestration|Error: %{error}')">
                 <template #error>{{ testRunErrorMessage }}</template>
               </gl-sprintf>
             </li>

@@ -26,7 +26,7 @@ RSpec.describe ::Gitlab::LetsEncrypt::Client, feature_category: :pages do
     end
 
     it 'generates and stores private key and initialize acme client with it' do
-      expect(Gitlab::CurrentSettings.lets_encrypt_private_key).to eq(nil)
+      expect(Gitlab::CurrentSettings.lets_encrypt_private_key).to be_nil
 
       subject
 
@@ -89,7 +89,7 @@ RSpec.describe ::Gitlab::LetsEncrypt::Client, feature_category: :pages do
     subject { client.load_order(url) }
 
     before do
-      acme_order = instance_double('Acme::Client::Resources::Order')
+      acme_order = instance_double(Acme::Client::Resources::Order)
       allow(stub_client).to receive(:order).with(url: url).and_return(acme_order)
     end
 

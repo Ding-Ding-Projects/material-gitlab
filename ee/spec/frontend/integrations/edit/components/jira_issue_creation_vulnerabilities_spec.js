@@ -36,7 +36,7 @@ describe('JiraIssueCreationVulnerabilities', () => {
       });
 
       return mountFn(JiraIssueCreationVulnerabilities, {
-        pinia,
+        global: { plugins: [pinia] },
         propsData: { ...defaultProps, ...props },
       });
     };
@@ -240,10 +240,18 @@ describe('JiraIssueCreationVulnerabilities', () => {
       expect(findFetchIssueTypeButton().attributes('title')).toBe(i18n.fetchIssueTypesButtonLabel);
     });
 
-    it('emits "fetch-issues-clicked" when clicked', async () => {
+    it('does not emit "request-jira-issue-types" before it is clicked', () => {
       expect(wrapper.emitted('request-jira-issue-types')).toBe(undefined);
-      await findFetchIssueTypeButton().vm.$emit('click');
-      expect(wrapper.emitted('request-jira-issue-types')).toHaveLength(1);
+    });
+
+    describe('when clicked', () => {
+      beforeEach(async () => {
+        await findFetchIssueTypeButton().vm.$emit('click');
+      });
+
+      it('emits "request-jira-issue-types"', () => {
+        expect(wrapper.emitted('request-jira-issue-types')).toHaveLength(1);
+      });
     });
   });
 

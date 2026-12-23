@@ -1,7 +1,7 @@
 ---
-stage: Fulfillment
-group: Subscription Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Monetization
+group: Subscription Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Choose the right GitLab subscription for your needs.
 title: GitLab plans
 ---
@@ -12,14 +12,12 @@ To choose the right GitLab subscription, select an offering and a tier.
 
 Choose which GitLab offering suits your needs:
 
-- GitLab.com: The GitLab software-as-a-service offering.
-  You don't need to install anything to use GitLab.com, you only need to
-  [create a user account](https://gitlab.com/users/sign_up) and start using GitLab straight away.
-  The subscription applies to a top-level group namespace.
-  You cannot apply a subscription to a personal namespace.
-- [GitLab Dedicated](gitlab_dedicated/_index.md): A single-tenant SaaS service for highly regulated and large enterprises.
-- GitLab Self-Managed: Install, administer, and maintain your own GitLab instance.
-  The subscription provides the same set of features for all users.
+- GitLab.com: A multi-tenant software-as-a-service (SaaS) offering GitLab hosts and manages.
+  You do not have to install anything. To get started, [create a user account](https://gitlab.com/users/sign_up).
+- GitLab Self-Managed: A self-hosted offering you install, administer, and maintain on your own infrastructure.
+  This subscription applies to the whole instance, so all users have the same features.
+- [GitLab Dedicated](gitlab_dedicated/_index.md): A single-tenant SaaS offering GitLab hosts and manages.
+  This subscription is for highly regulated and large enterprises.
 
 > [!note]
 > Subscriptions cannot be transferred between GitLab.com and GitLab Self-Managed.
@@ -40,8 +38,6 @@ experience.
 
 You can purchase the following add-ons:
 
-- [GitLab Duo](subscription-add-ons.md): Get access to AI-native features like Code Suggestions,
-  GitLab Duo Chat, and more.
 - [GitLab Credits](gitlab_credits.md): Buy credits to get access to GitLab Duo Agent Platform.
 - [GitLab Flex](gitlab_flex.md): Adjust your seat allocation and GitLab Credits month-to-month with a single annual dollar commitment that covers all GitLab capabilities.
 - [Enterprise Agile Planning](manage_seats.md#enterprise-agile-planning): Increase collaboration between

@@ -229,7 +229,7 @@ RSpec::Matchers.define :trigger_internal_events do |*event_names|
     if value
       expect(node).to have_css("[data-event-#{attribute}=\"#{value}\"]")
     else
-      expect(node).not_to have_css("[data-event-#{attribute}]")
+      expect(node).to have_no_css("[data-event-#{attribute}]")
     end
   end
 

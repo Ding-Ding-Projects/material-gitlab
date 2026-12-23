@@ -31,7 +31,7 @@ RSpec.describe Ci::CreatePipelineService,
   end
 
   describe '#execute' do
-    subject { service.execute(:push).payload }
+    subject(:execute) { service.execute(:push).payload }
 
     context 'with deployment tier' do
       before do
@@ -114,7 +114,7 @@ RSpec.describe Ci::CreatePipelineService,
       end
 
       it 'creates the pipeline successfully', :aggregate_failures do
-        pipeline = subject
+        pipeline = execute
         build = pipeline.builds.first
 
         expect(pipeline).to be_created_successfully

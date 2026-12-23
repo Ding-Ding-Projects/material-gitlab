@@ -99,7 +99,7 @@ RSpec.describe Gitlab::Geo::SignedData, feature_category: :geo_replication do
         geo_node.update_attribute(:enabled, true)
       end
 
-      context 'fails to decode for disabled nodes by default' do
+      context 'when decoding for disabled nodes by default' do
         it { is_expected.to be_nil }
       end
 
@@ -127,7 +127,7 @@ RSpec.describe Gitlab::Geo::SignedData, feature_category: :geo_replication do
       it { is_expected.to be_nil }
     end
 
-    context 'time checks' do
+    context 'with time checks' do
       before do
         signed_data
       end
@@ -145,8 +145,8 @@ RSpec.describe Gitlab::Geo::SignedData, feature_category: :geo_replication do
       end
     end
 
-    context 'JWT raised errors' do
-      context 'surfaces expected errors' do
+    context 'when JWT raises errors' do
+      context 'when expected errors are raised' do
         where(:raised_error, :expected_error) do
           JWT::ImmatureSignature | Gitlab::Geo::InvalidSignatureTimeError
           JWT::ExpiredSignature  | Gitlab::Geo::InvalidSignatureTimeError

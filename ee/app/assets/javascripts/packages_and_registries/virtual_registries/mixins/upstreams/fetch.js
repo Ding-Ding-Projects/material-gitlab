@@ -14,7 +14,7 @@ const INITIAL_UPSTREAMS_VALUE = {
 };
 
 export default {
-  inject: ['getUpstreamsQuery', 'getUpstreamsCountQuery'],
+  inject: ['fullPath', 'getUpstreamsQuery', 'getUpstreamsCountQuery'],
   apollo: {
     upstreams: {
       query() {

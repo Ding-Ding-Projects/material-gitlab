@@ -13,7 +13,7 @@ module Gitlab
         default_owners: %r{(?<default_owners>\s*[@\w.\-/\s]*)?}.source,
         strict_name: %r{(?<name>\[[^\]]+\])}.source,
         strict_approvals: %r{(?<approvals>\[\d+\])?}.source,
-        strict_default_owners: %r{(?<default_owners>\s+[@\w\.\-/\s]+)?}.source,
+        strict_default_owners: %r{(?<default_owners>\s+[@\w.\-/\s]+)?}.source,
         opening_bracket: %r{\[}.source,
         eol: %r{$}.source
       }.freeze

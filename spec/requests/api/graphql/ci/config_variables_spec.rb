@@ -141,11 +141,56 @@ RSpec.describe 'Query.project(fullPath).ciConfigVariables(ref)', feature_categor
         expect(graphql_data.dig('project', 'ciConfigVariables')).to be_nil
       end
     end
+
+    context 'when new cache entries are rate limited' do
+      before do
+        allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:ci_config_cache_entries_per_user, scope: { user: user })
+          .and_return(true)
+      end
+
+      it 'returns a rate limited error' do
+        post_graphql(query, current_user: user)
+
+        expect(graphql_data.dig('project', 'ciConfigVariables')).to be_nil
+        expect(graphql_errors).to contain_exactly(
+          a_hash_including(
+            'message' => ::Gitlab::ApplicationRateLimiter.throttled_error_message,
+            'extensions' => a_hash_including('error_type' => 'rate_limited')
+          )
+        )
+      end
+    end
+
+    context 'when the field is requested more than once in a query' do
+      let(:query) do
+        %(
+          query {
+            project(fullPath: "#{project.full_path}") {
+              first: ciConfigVariables(ref: "#{ref}") { key }
+              second: ciConfigVariables(ref: "#{ref}") { key }
+            }
+          }
+        )
+      end
+
+      it 'returns an error' do
+        post_graphql(query, current_user: user)
+
+        expect_graphql_errors_to_include(
+          /"ciConfigVariables" field can be requested only for 1 Project\(s\) at a time./
+        )
+      end
+    end
   end
 
   context 'when the user is not authorized' do
-    before do
+    before_all do
       project.add_guest(user)
+    end
+
+    before do
       allow(Ci::ListConfigVariablesService)
         .to receive(:new)
         .and_return(service)

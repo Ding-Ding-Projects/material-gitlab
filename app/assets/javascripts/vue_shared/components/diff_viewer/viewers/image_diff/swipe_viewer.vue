@@ -47,7 +47,7 @@ export default {
       return pixeliseValue(this.swipeBarPos);
     },
   },
-  beforeDestroy() {
+  beforeUnmount() {
     window.removeEventListener('resize', this.resizeThrottled, false);
     document.body.removeEventListener('mouseup', this.stopDrag);
     document.body.removeEventListener('mousemove', this.dragMove);
@@ -128,7 +128,7 @@ export default {
         ref="swipeOldImg"
         :render-info="false"
         :path="oldPath"
-        class="frame deleted"
+        class="frame deleted gl-text-left"
         :encode-path="encodePath"
         @img-loaded="swipeOldImgLoaded"
       />
@@ -145,8 +145,9 @@ export default {
           :path="newPath"
           :style="{
             width: swipeMaxPixelWidth,
+            height: swipeMaxPixelHeight,
           }"
-          class="frame added"
+          class="frame added gl-text-left"
           :encode-path="encodePath"
           @img-loaded="swipeNewImgLoaded"
         >
@@ -160,7 +161,7 @@ export default {
               :rendered-width="renderedWidth"
               :rendered-height="renderedHeight"
               name="image-overlay"
-            ></slot>
+            />
           </template>
         </image-viewer>
       </div>

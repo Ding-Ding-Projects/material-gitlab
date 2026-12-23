@@ -5,19 +5,15 @@ require 'spec_helper'
 RSpec.describe 'viewing an issue', :js, feature_category: :service_desk do
   let_it_be(:user) { create(:user) }
   let_it_be(:non_member) { create(:user) }
-  let_it_be(:project) { create(:project, :public) }
+  let_it_be(:project) { create(:project, :public, reporters: user) }
   let_it_be_with_refind(:issue) { create(:issue, project: project) }
   let_it_be(:note) { create(:note_on_issue, project: project, noteable: issue) }
   let_it_be(:participants) { create_list(:issue_email_participant, 4, issue: issue) }
 
-  before do
-    project.add_reporter(user)
-  end
-
   shared_examples 'email participants warning in all editors' do
     context 'for a new note' do
       it 'shows the correct message' do
-        expect(page).to have_content(", and 1 more will be notified of your comment")
+        expect(page).to have_text(", and 1 more will be notified of your comment")
       end
     end
 
@@ -27,7 +23,7 @@ RSpec.describe 'viewing an issue', :js, feature_category: :service_desk do
       end
 
       it 'shows the correct message' do
-        expect(page).to have_content(", and 1 more will be notified of your comment")
+        expect(page).to have_text(", and 1 more will be notified of your comment")
       end
     end
   end

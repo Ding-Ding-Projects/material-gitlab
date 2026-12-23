@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Ci::PipelineMessage, feature_category: :continuous_integration do
   let_it_be_with_refind(:pipeline) do
-    create(:ci_empty_pipeline)
+    create(:ci_pipeline)
   end
 
   describe 'scopes' do

@@ -1,9 +1,10 @@
 # frozen_string_literal: true
 
 module ComplianceManagement
+  # No-op: the legacy merge request violations CSV export was removed.
+  # The class stays until the job removal migration ships, so queued jobs drain harmlessly.
+  # @todo Remove with a `sidekiq_remove_jobs` migration in 19.8+: https://gitlab.com/gitlab-org/gitlab/-/work_items/646057
   class ViolationExportMailerWorker
-    ExportFailedError = Class.new StandardError
-
     include ApplicationWorker
 
     version 1
@@ -13,37 +14,6 @@ module ComplianceManagement
     urgency :low
     idempotent!
 
-    def perform(user_id, namespace_id, filters = {}, sort = 'SEVERITY_LEVEL_DESC')
-      @user = User.find user_id
-      @namespace = Namespace.find namespace_id
-      @filters = filters
-      @sort = sort
-
-      raise ExportFailedError, 'An error occurred generating the violation export' unless csv_export&.success?
-
-      Notify.compliance_violations_csv_email(
-        user: @user,
-        group: @namespace,
-        attachment: csv_export.payload,
-        filename: filename
-      ).deliver_now
-    rescue ActiveRecord::RecordNotFound => e
-      Gitlab::ErrorTracking.log_exception(e)
-    end
-
-    private
-
-    def csv_export
-      @csv_export ||= ComplianceManagement::Violations::ExportService.new(
-        user: @user,
-        namespace: @namespace,
-        filters: @filters,
-        sort: @sort
-      ).execute
-    end
-
-    def filename
-      "#{Date.current.iso8601}-compliance_violations_export-#{@namespace.id}.csv"
-    end
+    def perform(user_id, namespace_id, filters = {}, sort = 'SEVERITY_LEVEL_DESC'); end
   end
 end

@@ -1,8 +1,11 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'nats'
 
 RSpec.describe Gitlab::Nats::Client, feature_category: :audit_events do
+  using RSpec::Parameterized::TableSyntax
+
   let(:servers) { ['nats://127.0.0.1:4222'] }
   let(:client) { described_class.new(servers: servers) }
 
@@ -16,11 +19,76 @@ RSpec.describe Gitlab::Nats::Client, feature_category: :audit_events do
   before do
     allow(NATS).to receive(:connect).and_return(connection)
     allow(connection).to receive(:jetstream).and_return(jetstream)
+    allow(connection).to receive(:close)
   end
 
   describe '#initialize' do
     it 'requires servers' do
       expect { described_class.new(servers: []) }.to raise_error(ArgumentError, /servers must be present/)
+    end
+  end
+
+  describe 'connection failures' do
+    where(:raised) do
+      [
+        NATS::IO::NoServersError.new('no servers'),
+        Errno::ECONNREFUSED.new,
+        SocketError.new('getaddrinfo failed')
+      ]
+    end
+
+    with_them do
+      it 'wraps the failure as a ConnectionError instead of leaking a raw error' do
+        allow(NATS).to receive(:connect).and_raise(raised)
+
+        expect { client.stream_info('audit_events_streaming') }
+          .to raise_error(described_class::ConnectionError, /NATS connection failed/)
+      end
+    end
+  end
+
+  describe 'post-connect connection loss' do
+    it 'wraps a dropped connection as ConnectionError' do
+      allow(jetstream).to receive(:stream_info).and_raise(NATS::IO::ConnectionClosedError)
+
+      expect { client.stream_info('audit_events_streaming') }
+        .to raise_error(described_class::ConnectionError, /NATS connection lost/)
+    end
+
+    it 'drops the dead connection so the next call reconnects' do
+      call_count = 0
+      allow(jetstream).to receive(:stream_info) do
+        call_count += 1
+        raise NATS::IO::ConnectionClosedError if call_count == 1
+
+        nil
+      end
+
+      expect { client.stream_info('audit_events_streaming') }.to raise_error(described_class::ConnectionError)
+      # A fresh connect happens on the retry rather than reusing the dead one.
+      expect(client.stream_info('audit_events_streaming')).to be_nil
+      expect(NATS).to have_received(:connect).twice
+    end
+
+    it 'closes the dead connection (best-effort) before dropping it' do
+      allow(jetstream).to receive(:stream_info).and_raise(NATS::IO::ConnectionClosedError)
+      expect(connection).to receive(:close)
+
+      expect { client.stream_info('audit_events_streaming') }.to raise_error(described_class::ConnectionError)
+    end
+
+    it 'recovers even when closing the dead connection itself raises' do
+      allow(connection).to receive(:close).and_raise(NATS::IO::ConnectionClosedError)
+      call_count = 0
+      allow(jetstream).to receive(:stream_info) do
+        call_count += 1
+        raise NATS::IO::ConnectionClosedError if call_count == 1
+
+        nil
+      end
+
+      expect { client.stream_info('audit_events_streaming') }.to raise_error(described_class::ConnectionError)
+      expect(client.stream_info('audit_events_streaming')).to be_nil
     end
   end
 
@@ -62,6 +130,26 @@ RSpec.describe Gitlab::Nats::Client, feature_category: :audit_events do
         reconnect: true,
         max_reconnect_attempts: described_class::MAX_RECONNECT_ATTEMPTS
       ))
+    end
+
+    it 'uses the default inbox prefix when none is given' do
+      allow(jetstream).to receive(:publish)
+
+      client.publish('subject', 'payload', message_id: 'abc')
+
+      expect(NATS).to have_received(:connect).with(nil, hash_not_including(:custom_inbox_prefix))
+    end
+
+    context 'with an inbox prefix' do
+      let(:client) { described_class.new(servers: servers, inbox_prefix: '_INBOX_SK') }
+
+      it 'passes it as the custom inbox prefix' do
+        allow(jetstream).to receive(:publish)
+
+        client.publish('subject', 'payload', message_id: 'abc')
+
+        expect(NATS).to have_received(:connect).with(nil, hash_including(custom_inbox_prefix: '_INBOX_SK'))
+      end
     end
 
     context 'with tls configured' do
@@ -222,6 +310,30 @@ RSpec.describe Gitlab::Nats::Client, feature_category: :audit_events do
       expect(jetstream).to receive(:update_stream).with(**config)
 
       client.update_stream(config)
+    end
+  end
+
+  describe '#consumer_info' do
+    it 'returns the consumer info' do
+      info = double('ConsumerInfo') # rubocop:disable RSpec/VerifiedDoubles -- nats-pure API object, not a GitLab class
+      expect(jetstream).to receive(:consumer_info).with('audit_events_streaming', 'consumer_0').and_return(info)
+
+      expect(client.consumer_info('audit_events_streaming', 'consumer_0')).to eq(info)
+    end
+
+    it 'returns nil when the consumer does not exist' do
+      expect(jetstream).to receive(:consumer_info).and_raise(NATS::JetStream::Error::NotFound)
+
+      expect(client.consumer_info('audit_events_streaming', 'missing')).to be_nil
+    end
+  end
+
+  describe '#add_consumer' do
+    it 'creates or updates a consumer from a config hash' do
+      config = { durable_name: 'consumer_0', max_deliver: 10 }
+      expect(jetstream).to receive(:add_consumer).with('audit_events_streaming', config)
+
+      client.add_consumer('audit_events_streaming', config)
     end
   end
 

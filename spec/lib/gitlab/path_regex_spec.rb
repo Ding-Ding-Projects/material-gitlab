@@ -18,7 +18,7 @@ RSpec.describe Gitlab::PathRegex, feature_category: :groups_and_projects do
     path_segments = path.split('/').reject(&:empty?)
     wildcard_index = path_segments.index { |segment| parameter?(segment) }
 
-    segments_before_wildcard = path_segments[0..wildcard_index - 1]
+    segments_before_wildcard = path_segments[0..(wildcard_index - 1)]
 
     segments_before_wildcard.join('/')
   end
@@ -37,7 +37,7 @@ RSpec.describe Gitlab::PathRegex, feature_category: :groups_and_projects do
       described_class::PROJECT_WILDCARD_ROUTES.include?(path.split('/').first)
   end
 
-  def failure_message(constant_name, migration_helper, missing_words: [], additional_words: [])
+  def failure_message(constant_name, _migration_helper, missing_words: [], additional_words: [])
     missing_words = Array(missing_words)
     additional_words = Array(additional_words)
     message = ""
@@ -189,7 +189,7 @@ RSpec.describe Gitlab::PathRegex, feature_category: :groups_and_projects do
       ]
 
       expect(described_class::TOP_LEVEL_ROUTES + test_only_top_level_routes)
-        .to contain_exactly(*top_level_words), failure_block
+        .to match_array(top_level_words), failure_block
     end
 
     # We ban new items in this list, see https://gitlab.com/gitlab-org/gitlab/-/issues/215362
@@ -208,7 +208,7 @@ RSpec.describe Gitlab::PathRegex, feature_category: :groups_and_projects do
       end
 
       expect(described_class::GROUP_ROUTES)
-        .to contain_exactly(*paths_after_group_id), failure_block
+        .to match_array(paths_after_group_id), failure_block
     end
 
     # We ban new items in this list, see https://gitlab.com/gitlab-org/gitlab/-/issues/215362
@@ -283,6 +283,24 @@ RSpec.describe Gitlab::PathRegex, feature_category: :groups_and_projects do
 
   describe '.full_namespace_path_regex' do
     subject { described_class.full_namespace_path_regex }
+
+    context 'with an organization scope' do
+      it 'accepts organization-scoped namespace paths' do
+        expect(subject).to match('o/acme/gitlab-org/')
+        expect(subject).to match('o/acme/gitlab-org/subgroup/')
+      end
+
+      it 'rejects the scope without a namespace, or a reserved organization path' do
+        expect(subject).not_to match('o/')
+        expect(subject).not_to match('o/acme/')
+        expect(subject).not_to match('o/admin/gitlab-org/')
+      end
+
+      it 'applies the same reserved words to the namespace inside the scope' do
+        expect(subject).not_to match('o/acme/admin/')
+        expect(subject).not_to match('o/acme/gitlab-org/-/')
+      end
+    end
 
     context 'at the top level' do
       context 'when the final level' do
@@ -410,6 +428,16 @@ RSpec.describe Gitlab::PathRegex, feature_category: :groups_and_projects do
   describe '.full_project_path_regex' do
     subject { described_class.full_project_path_regex }
 
+    context 'with an organization scope' do
+      it 'accepts organization-scoped project paths' do
+        expect(subject).to match('o/acme/root/project/')
+      end
+
+      it 'applies the same reserved words to the project inside the scope' do
+        expect(subject).not_to match('o/acme/root/blob/')
+      end
+    end
+
     it 'accepts top level routes' do
       expect(subject).to match('root/admin/')
       expect(subject).to match('root/api/')
@@ -527,6 +555,9 @@ RSpec.describe Gitlab::PathRegex, feature_category: :groups_and_projects do
         expect_route_match(container_paths)
         expect_no_route_match(invalid_paths + git_paths)
       end
+
+      it { is_expected.to match('o/acme/snippets/1') }
+      it { is_expected.not_to match('o/acme/snippets/foo') }
     end
 
     describe '.repository_git_route_regex' do
@@ -535,6 +566,17 @@ RSpec.describe Gitlab::PathRegex, feature_category: :groups_and_projects do
       it 'matches the expected paths' do
         expect_route_match(git_paths + wiki_git_paths)
         expect_no_route_match(container_paths + invalid_paths + invalid_git_paths)
+      end
+
+      it { is_expected.to match('o/acme/snippets/1.git') }
+    end
+
+    describe '.without_organization_scope' do
+      subject { %r{\A#{described_class.without_organization_scope(described_class.repository_git_route_regex)}\z} }
+
+      it 'rejects organization-scoped paths and keeps the rest' do
+        expect_route_match(git_paths + wiki_git_paths)
+        expect_no_route_match(%w[o/acme/group/project.git o/acme/project.git])
       end
     end
 
@@ -545,6 +587,79 @@ RSpec.describe Gitlab::PathRegex, feature_category: :groups_and_projects do
         expect_route_match(git_lfs_paths)
         expect_no_route_match(container_paths + invalid_paths + git_paths + invalid_git_paths)
       end
+    end
+
+    describe '.repository_git_http_route_regex' do
+      subject { described_class.repository_git_http_route_regex }
+
+      it { is_expected.to match('/group/project.git/info/refs') }
+      it { is_expected.to match('/group/project.git/git-upload-pack') }
+      it { is_expected.to match('/group/project.git/info/lfs/objects/batch') }
+      it { is_expected.to match('/group/project.git') }
+      it { is_expected.to match('/group/project.wiki.git/info/refs') }
+      it { is_expected.to match('/group/project/info/refs') }
+      it { is_expected.to match('/group/subgroup/project/info/refs') }
+      it { is_expected.to match('/group/project.wiki/info/refs') }
+      it { is_expected.to match('/group.wiki/info/refs') }
+      it { is_expected.to match('/snippets/1/info/refs') }
+      it { is_expected.to match('/o/acme/snippets/1.git/info/refs') }
+      it { is_expected.to match('/group/project/snippets/1/info/refs') }
+
+      it { is_expected.not_to match('/group/project') }
+      it { is_expected.not_to match('/group/project/info/refs/extra') }
+      it { is_expected.not_to match('/group/project/info/refs/') }
+      it { is_expected.not_to match('/group/project/-/info/refs') }
+      it { is_expected.not_to match('/group/project/git-upload-pack') }
+      it { is_expected.not_to match('/group/project/info/lfs/objects/batch') }
+      it { is_expected.not_to match('/group/project/-/blob/main/info/refs') }
+      it { is_expected.not_to match('/group/project/blob/main/info/refs') }
+      it { is_expected.not_to match('/api/v4/projects/1/info/refs') }
+      it { is_expected.not_to match('/info/refs') }
+
+      context 'with .git inside a path the router does not send to Git' do
+        it { is_expected.not_to match('/group/project/-/raw/main/file.git/info/refs') }
+        it { is_expected.not_to match('/group/project/-/blob/main/file.git') }
+        it { is_expected.not_to match('/api/v4/projects/1/repository/branches/feature.git/info') }
+        it { is_expected.not_to match('/-/ide/project/group/project.git') }
+      end
+
+      context 'with .git at the start of a namespace or project name' do
+        it { is_expected.not_to match('/user/user.gitlab.io/-/raw/main/index.html') }
+        it { is_expected.not_to match('/user/user.gitlab.io/-/merge_requests/1') }
+        it { is_expected.not_to match('/user/user.github.io/-/blob/main/README.md') }
+        it { is_expected.not_to match('/bob.gitx/proj/-/archive/main/proj-main.zip') }
+        it { is_expected.not_to match('/grp/proj.gitx/-/jobs/1/artifacts/download') }
+        it { is_expected.not_to match('/user/user.gitlab.io') }
+      end
+
+      context 'with every route the router serves after .git' do
+        it { is_expected.to match('/group/project.git/git-receive-pack') }
+        it { is_expected.to match('/group/project.git/ssh-upload-pack') }
+        it { is_expected.to match('/group/project.git/ssh-receive-pack') }
+        it { is_expected.to match('/group/project.git/info/lfs/objects') }
+        it { is_expected.to match('/group/project.git/info/lfs/locks/verify') }
+        it { is_expected.to match("/group/project.git/gitlab-lfs/objects/#{'a' * 64}") }
+        it { is_expected.to match('/user/user.gitlab.io.git/info/refs') }
+
+        it { is_expected.not_to match('/group/project.git/info/refs/extra') }
+        it { is_expected.not_to match('/group/project.git/-/merge_requests') }
+      end
+    end
+
+    describe '.repository_git_lfs_object_route_regex' do
+      subject { described_class.repository_git_lfs_object_route_regex }
+
+      it { is_expected.to match("/group/project.git/gitlab-lfs/objects/#{'a' * 64}") }
+      it { is_expected.to match("/group/project.git/gitlab-lfs/objects/#{'a' * 64}/123") }
+      it { is_expected.to match("/group/project.git/gitlab-lfs/objects/#{'a' * 64}/123/authorize") }
+      it { is_expected.to match("/group/subgroup/project.wiki.git/gitlab-lfs/objects/#{'a' * 64}") }
+      it { is_expected.to match("/snippets/1.git/gitlab-lfs/objects/#{'a' * 64}") }
+
+      it { is_expected.not_to match('/group/project.git/info/lfs/objects/batch') }
+      it { is_expected.not_to match('/group/project.git/info/refs') }
+      it { is_expected.not_to match("/group/project/gitlab-lfs/objects/#{'a' * 64}") }
+      it { is_expected.not_to match("/group/project/-/raw/main/file.git/gitlab-lfs/objects/#{'a' * 64}") }
+      it { is_expected.not_to match("/api/v4/projects/1/repository/x.git/gitlab-lfs/objects/#{'a' * 64}") }
     end
 
     describe '.repository_wiki_git_route_regex' do
@@ -566,8 +681,14 @@ RSpec.describe Gitlab::PathRegex, feature_category: :groups_and_projects do
         expect_no_route_match(container_paths - snippet_paths + git_paths + invalid_paths)
       end
 
+      it { is_expected.to match('o/acme/snippets/1') }
+      it { is_expected.not_to match('o/snippets/1') }
       it { is_expected.not_to match('root/snippets/1') }
       it { is_expected.not_to match('gitlab-org/gitlab-test/snippets/foo') }
+
+      it 'compiles the regex once' do
+        expect(subject).to be(described_class.full_snippets_repository_path_regex)
+      end
     end
   end
 
@@ -621,5 +742,45 @@ RSpec.describe Gitlab::PathRegex, feature_category: :groups_and_projects do
     it { is_expected.not_to match('/v2/group1/dependency_proxy/containers/alpine/blob/sha256:14119a10abf4669e8cdbdff324a9f9605d99697215a0d21c360fe8dfa8471bab') }
     it { is_expected.not_to match('/v2/group1/dependency_proxy/containers/alpine/blob/sha256:F14119a10abf4669e8cdbdff324a9f9605d99697215a0d21c360fe8dfa8471bab/../latest') }
     it { is_expected.not_to match('/v2/group1/dependency_proxy/containers/alpine/blob/sha256:F14119a10abf4669e8cdbdff324a9f9605d99697215a0d21c360fe8dfa8471bab/latest') }
+
+    %w[a abc- :abc abc: a:b:c sha256:ab.c].each do |tail|
+      it { is_expected.not_to match("/v2/group1/dependency_proxy/containers/alpine/manifests/#{tail}") }
+    end
+
+    %w[ab a:b 2.3.6 1.0-alpine v1+build a.b:c].each do |tail|
+      it { is_expected.to match("/v2/group1/dependency_proxy/containers/alpine/manifests/#{tail}") }
+    end
+
+    it 'protects against malicious backtracking' do
+      path = "/v2/group1/dependency_proxy/containers/alpine/manifests/#{'c' * 100_000}!"
+
+      expect do
+        Timeout.timeout(1.second) { expect(subject.match?(path)).to be(false) }
+      end.not_to raise_error
+    end
+  end
+
+  describe '.dependency_proxy_containers_route_regex' do
+    subject { described_class.dependency_proxy_containers_route_regex }
+
+    let(:sha) { 'sha256:14119a10abf4669e8cdbdff324a9f9605d99697215a0d21c360fe8dfa8471bab' }
+
+    it { is_expected.to match('/v2') }
+    it { is_expected.to match('/v2/') }
+    it { is_expected.to match('/v2/group1/dependency_proxy/containers/alpine/manifests/latest') }
+    it { is_expected.to match("/v2/group1/dependency_proxy/containers/alpine/blobs/#{sha}") }
+    it { is_expected.to match("/v2/group1/dependency_proxy/containers/alpine/blobs/#{sha}/upload") }
+    it { is_expected.to match("/v2/group1/dependency_proxy/containers/alpine/blobs/#{sha}/upload/authorize") }
+    it { is_expected.to match('/v2/group1/dependency_proxy/containers/alpine/manifests/latest/upload') }
+    it { is_expected.to match('/v2/group1/dependency_proxy/containers/alpine/manifests/latest/upload/authorize') }
+    it { is_expected.to match('/v2/group1/subgroup/dependency_proxy/containers/alpine/manifests/latest') }
+
+    it { is_expected.not_to match('') }
+    it { is_expected.not_to match('/v2x') }
+    it { is_expected.not_to match('/v2/group1') }
+    it { is_expected.not_to match('/v2/virtual_registries/container/1/library/alpine/manifests/latest') }
+    it { is_expected.not_to match('/v2/dependency_proxy/containers/alpine/manifests/latest') }
+    it { is_expected.not_to match('/v3/group1/dependency_proxy/containers/alpine/manifests/latest') }
+    it { is_expected.not_to match('/group1/dependency_proxy/containers/alpine/manifests/latest') }
   end
 end

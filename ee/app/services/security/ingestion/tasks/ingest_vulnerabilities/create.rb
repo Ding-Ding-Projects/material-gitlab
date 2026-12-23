@@ -27,6 +27,21 @@ module Security
             finding_maps.map { |finding_map| attributes_for_finding(finding_map) }
           end
 
+          # Important Note:
+          #   Sorting the finding maps by `uuid` is important to prevent
+          #   deadlock errors which can happen if other threads try to import
+          #   the same vulnerabilities in a different order.
+          #
+          #   We sort the underlying `finding_maps` once (instead of only the
+          #   `attributes` array) because `after_ingest` maps `return_data`
+          #   back to `finding_maps` by index. Both `attributes` and
+          #   `after_ingest` must therefore iterate the same ordering.
+          #
+          #   See gitlab-org/gitlab#603321 for more details.
+          def finding_maps
+            @sorted_finding_maps ||= super.sort_by(&:uuid)
+          end
+
           def attributes_for_finding(finding_map)
             report_finding = finding_map.report_finding
 
@@ -42,20 +57,6 @@ module Security
               cvss: report_finding.cvss,
               finding_id: finding_map.finding_id
             }
-          end
-
-          def finding_uuids
-            finding_maps.map(&:uuid)
-          end
-
-          # We will remove this code after deprecating feedback https://gitlab.com/gitlab-org/gitlab/-/issues/324899
-          def vulnerability_state(feedback)
-            case feedback&.feedback_type
-            when "dismissal"
-              :dismissed
-            else
-              :detected
-            end
           end
         end
       end

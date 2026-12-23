@@ -1,8 +1,8 @@
 import { GlLoadingIcon } from '@gitlab/ui';
 import { mount, shallowMount } from '@vue/test-utils';
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import ImportErrorDetails from '~/pages/import/history/components/import_error_details.vue';
 
 describe('ImportErrorDetails', () => {
@@ -31,9 +31,14 @@ describe('ImportErrorDetails', () => {
   });
 
   describe('general behavior', () => {
-    it('renders loading state when loading', () => {
-      createComponent();
-      expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(true);
+    describe('when loading', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('renders loading state', () => {
+        expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(true);
+      });
     });
 
     it('renders import_error if it is available', async () => {

@@ -59,7 +59,7 @@ RSpec.describe Dora::DailyMetrics, feature_category: :value_stream_management do
   end
 
   describe '.refresh!' do
-    subject { described_class.refresh!(environment, date.to_date) }
+    subject(:refresh) { described_class.refresh!(environment, date.to_date) }
 
     around do |example|
       freeze_time { example.run }
@@ -72,21 +72,24 @@ RSpec.describe Dora::DailyMetrics, feature_category: :value_stream_management do
 
     before do
       expect_next_instance_of(Dora::DeploymentFrequencyMetric) do |instance|
-        expect(instance).to receive(:data_queries).and_return(deployment_frequency: Arel.sql('1'))
+        allow(instance).to receive(:data_queries).and_return(deployment_frequency: Arel.sql('1'))
       end
       expect_next_instance_of(Dora::LeadTimeForChangesMetric) do |instance|
-        expect(instance).to receive(:data_queries).and_return(lead_time_for_changes_in_seconds: Arel.sql('2'))
+        allow(instance).to receive(:data_queries).and_return(lead_time_for_changes_in_seconds: Arel.sql('2'))
       end
       expect_next_instance_of(Dora::TimeToRestoreServiceMetric) do |instance|
-        expect(instance).to receive(:data_queries).and_return(time_to_restore_service_in_seconds: Arel.sql('3'))
+        allow(instance).to receive(:data_queries).and_return(time_to_restore_service_in_seconds: Arel.sql('3'))
       end
       expect_next_instance_of(Dora::ChangeFailureRateMetric) do |instance|
-        expect(instance).to receive(:data_queries).and_return(deployment_frequency: Arel.sql('1'), incidents_count: Arel.sql('4'))
+        allow(instance).to receive(:data_queries).and_return(
+          deployment_frequency: Arel.sql('1'),
+          incidents_count: Arel.sql('4')
+        )
       end
     end
 
     it 'refreshes with whatever metrics return' do
-      subject
+      refresh
 
       metric = described_class.for_environments(environment).first!
 
@@ -102,17 +105,17 @@ RSpec.describe Dora::DailyMetrics, feature_category: :value_stream_management do
       it 'recalculates performance scores' do
         expect(Dora::PerformanceScore).to receive(:refresh!).with(project, date.to_date)
 
-        subject
+        refresh
       end
     end
 
     context 'for non-production environment' do
       let(:environment) { create(:environment, :staging, project: project) }
 
-      it 'does not for scores recalculation' do
+      it 'does not recalculate performance scores' do
         expect(Dora::PerformanceScore).not_to receive(:refresh!)
 
-        subject
+        refresh
       end
     end
 
@@ -127,7 +130,7 @@ RSpec.describe Dora::DailyMetrics, feature_category: :value_stream_management do
         incidents_count: 90
       )
 
-      subject
+      refresh
 
       metric = described_class.for_environments(environment).first!
 
@@ -141,7 +144,7 @@ RSpec.describe Dora::DailyMetrics, feature_category: :value_stream_management do
   end
 
   describe '.aggregate_for!', :freeze_time do
-    subject { described_class.aggregate_for!([metric], interval) }
+    subject(:aggregate) { described_class.aggregate_for!([metric], interval) }
 
     let_it_be(:environment) { create :environment }
 
@@ -185,7 +188,7 @@ RSpec.describe Dora::DailyMetrics, feature_category: :value_stream_management do
       context 'when interval is unknown' do
         let(:interval) { 'unknown' }
 
-        it { expect { subject }.to raise_error(ArgumentError, 'Unknown interval') }
+        it { expect { aggregate }.to raise_error(ArgumentError, 'Unknown interval') }
       end
     end
 
@@ -233,12 +236,12 @@ RSpec.describe Dora::DailyMetrics, feature_category: :value_stream_management do
       context 'when interval is unknown' do
         let(:interval) { 'unknown' }
 
-        it { expect { subject }.to raise_error(ArgumentError, 'Unknown interval') }
+        it { expect { aggregate }.to raise_error(ArgumentError, 'Unknown interval') }
       end
     end
 
     shared_examples 'median metric' do |metric|
-      subject { described_class.aggregate_for!([metric], interval) }
+      subject(:aggregate) { described_class.aggregate_for!([metric], interval) }
 
       before_all do
         column_name = :"#{metric}_in_seconds"
@@ -281,7 +284,7 @@ RSpec.describe Dora::DailyMetrics, feature_category: :value_stream_management do
       context 'when interval is unknown' do
         let(:interval) { 'unknown' }
 
-        it { expect { subject }.to raise_error(ArgumentError, 'Unknown interval') }
+        it { expect { aggregate }.to raise_error(ArgumentError, 'Unknown interval') }
       end
     end
 
@@ -297,7 +300,7 @@ RSpec.describe Dora::DailyMetrics, feature_category: :value_stream_management do
       let(:metric) { 'unknown' }
       let(:interval) { described_class::INTERVAL_ALL }
 
-      it { expect { subject }.to raise_error(ArgumentError, 'Unknown metric') }
+      it { expect { aggregate }.to raise_error(ArgumentError, 'Unknown metric') }
     end
 
     context 'with multiple metrics' do
@@ -308,7 +311,7 @@ RSpec.describe Dora::DailyMetrics, feature_category: :value_stream_management do
         create(:dora_daily_metrics, environment: environment, deployment_frequency: 0, incidents_count: 0, date: '2021-01-04')
       end
 
-      subject { described_class.aggregate_for!(%w[deployment_frequency change_failure_rate], interval) }
+      subject(:aggregate) { described_class.aggregate_for!(%w[deployment_frequency change_failure_rate], interval) }
 
       context 'when interval is all' do
         let(:interval) { described_class::INTERVAL_ALL }

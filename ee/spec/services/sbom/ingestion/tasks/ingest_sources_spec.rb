@@ -13,8 +13,8 @@ RSpec.describe Sbom::Ingestion::Tasks::IngestSources, feature_category: :depende
     subject(:ingest_sources) { described_class.execute(pipeline, occurrence_maps) }
 
     it 'is idempotent' do
-      expect { ingest_sources }.to change { Sbom::Source.count }.by(1)
-      expect { ingest_sources }.not_to change { Sbom::Source.count }
+      expect { described_class.execute(pipeline, occurrence_maps) }
+        .to change { Sbom::Source.count }.by(1).idempotently
     end
 
     it 'sets source_id for all maps' do

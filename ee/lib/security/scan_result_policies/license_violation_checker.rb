@@ -3,6 +3,12 @@
 module Security
   module ScanResultPolicies
     class LicenseViolationChecker
+      include Gitlab::SPDX::ExpressionParsing
+
+      UNKNOWN_LICENSE_NAME = Gitlab::LicenseScanning::PackageLicenses::UNKNOWN_LICENSE[:name]
+
+      MULTI_LICENSE_NODE_TYPES = (Gitlab::SPDX::ExpressionEvaluator::COMPOUND_NODE_TYPES - %i[plus]).freeze
+
       def initialize(project, report, target_branch_report)
         @project = project
         @report = report
@@ -20,10 +26,11 @@ module Security
         software_license_policies = software_license_policies(approval_policy_source)
         licenses_from_policy = extend_from_report(comparison_report, software_license_policies)
         licenses_from_report = join_ids_and_names(
-          comparison_report.licenses.filter_map(&:id), comparison_report.license_names
+          comparison_report.licenses.filter_map(&:id), normalize_license_names(comparison_report.license_names)
         )
 
         license_ids, license_names = licenses_to_check(approval_policy_source)
+        license_names = normalize_license_names(license_names)
 
         if approval_policy_source.match_on_inclusion_license
           all_denied_licenses = licenses_from_policy
@@ -57,8 +64,7 @@ module Security
       def software_license_policies(approval_policy_source)
         scope = project.software_license_policies.including_custom_license
 
-        if Feature.enabled?(:deprecate_scan_result_policies, project) &&
-            approval_policy_source.approval_policy_rule_id.present?
+        if approval_policy_source.approval_policy_rule_id.present?
           scope.for_approval_policy_rule(approval_policy_source.approval_policy_rule_id)
         else
           scope.for_scan_result_policy_read(approval_policy_source.scan_result_policy_id)
@@ -98,14 +104,39 @@ module Security
         (ids + names).compact.uniq
       end
 
-      def licenses_matching_name_or_id(comparison_report, licenses)
-        comparison_report.licenses.select { |license| licenses.include?(license.name) || licenses.include?(license.id) }
+      def normalize_license_names(names)
+        names.map { |name| normalize_license_name(name) }
       end
 
-      def licenses_with_dependencies(comparison_report, licenses)
-        licenses_matching_name_or_id(comparison_report, licenses).to_h do |license|
-          [license.name, license.dependencies.map(&:name)]
+      def normalize_license_name(name)
+        falls_back_to_unknown?(name) ? UNKNOWN_LICENSE_NAME : name
+      end
+
+      def falls_back_to_unknown?(name)
+        license_types_unknown_expression_fallback_enabled? && multi_license_expression?(name)
+      end
+
+      def multi_license_expression?(name)
+        MULTI_LICENSE_NODE_TYPES.include?(parse_expression(name).node.type)
+      end
+
+      def licenses_matching_name_or_id(comparison_report, licenses)
+        comparison_report.licenses.select do |license|
+          licenses.include?(normalize_license_name(license.name)) || licenses.include?(license.id)
         end
+      end
+
+      def license_types_unknown_expression_fallback_enabled?
+        Feature.enabled?(:license_types_unknown_expression_fallback, project)
+      end
+      strong_memoize_attr :license_types_unknown_expression_fallback_enabled?
+
+      def licenses_with_dependencies(comparison_report, licenses)
+        result = licenses_matching_name_or_id(comparison_report, licenses).each_with_object({}) do |license, memo|
+          name = normalize_license_name(license.name)
+          (memo[name] ||= []).concat(license.dependencies.map(&:name))
+        end
+        result.transform_values(&:uniq)
       end
 
       # Licenses from policies may match either spdx or name.
@@ -117,7 +148,7 @@ module Security
         )
 
         licenses += licenses_matching_name_or_id(comparison_report, licenses).flat_map do |license|
-          [license.id, license.name]
+          [license.id, normalize_license_name(license.name)]
         end
         licenses.compact.uniq
       end

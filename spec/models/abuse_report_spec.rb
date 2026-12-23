@@ -22,6 +22,15 @@ RSpec.describe AbuseReport, feature_category: :insider_threat do
     it "aliases reporter to author" do
       expect(subject.author).to be(subject.reporter)
     end
+
+    it 'deletes its abuse events with it' do
+      report = create(:abuse_report)
+      event = create(:abuse_event, abuse_report: report)
+
+      report.destroy!
+
+      expect { event.reload }.to raise_error(ActiveRecord::RecordNotFound)
+    end
   end
 
   describe 'validations' do
@@ -36,7 +45,7 @@ RSpec.describe AbuseReport, feature_category: :insider_threat do
     it { is_expected.to validate_presence_of(:message) }
     it { is_expected.to validate_presence_of(:category) }
 
-    it do
+    it 'validates uniqueness of user_id scoped to reporter and category' do
       is_expected.to validate_uniqueness_of(:user_id)
         .scoped_to([:reporter_id, :category])
         .with_message('You have already reported this user')
@@ -65,13 +74,13 @@ RSpec.describe AbuseReport, feature_category: :insider_threat do
     it { is_expected.to allow_value(['https://gitlab.com'] * 20).for(:links_to_spam) }
     it { is_expected.not_to allow_value(['https://gitlab.com'] * 21).for(:links_to_spam) }
 
-    it do
+    it 'allows a 512-character link in links_to_spam' do
       is_expected.to allow_value([
         "https://gitlab.com/#{SecureRandom.alphanumeric(493)}"
       ]).for(:links_to_spam)
     end
 
-    it do
+    it 'does not allow a 513-character link in links_to_spam' do
       is_expected.not_to allow_value([
         "https://gitlab.com/#{SecureRandom.alphanumeric(494)}"
       ]).for(:links_to_spam)
@@ -94,7 +103,7 @@ RSpec.describe AbuseReport, feature_category: :insider_threat do
 
       it { is_expected.to allow_value(nil).for(:evidence) }
 
-      it do
+      it 'allows a hash of issue, snippet, note, and user evidence' do
         is_expected.to allow_value(
           {
             issues: [
@@ -363,7 +372,7 @@ RSpec.describe AbuseReport, feature_category: :insider_threat do
     let_it_be(:merge_request) { create(:merge_request, description: 'mr description') }
     let_it_be(:user) { create(:user) }
 
-    subject(:reported_content) { report.reported_content }
+    subject(:reported_content) { Sidekiq::Testing.inline! { report.reported_content } }
 
     # `record` and `source_text` are provided by the including context.
     shared_examples 'self-healing cached HTML' do |field|
@@ -483,6 +492,18 @@ RSpec.describe AbuseReport, feature_category: :insider_threat do
     it 'returns past closed reports for the same user' do
       expect(report.past_closed_reports_for_user).to match_array(report_3)
     end
+
+    context 'when the same user has a closed report in another organization' do
+      let(:other_organization) { create(:organization) }
+      let!(:other_org_report) do
+        create(:abuse_report, :closed, user: report.user,
+          reporter: create(:user, organization: other_organization))
+      end
+
+      it 'excludes the report belonging to the other organization' do
+        expect(report.past_closed_reports_for_user).not_to include(other_org_report)
+      end
+    end
   end
 
   describe '#similar_open_reports_for_user' do
@@ -497,6 +518,18 @@ RSpec.describe AbuseReport, feature_category: :insider_threat do
 
     it 'returns no abuse reports when the report is closed' do
       expect(report_4.similar_open_reports_for_user).to match_array(described_class.none)
+    end
+
+    context 'when the same user has a similar open report in another organization' do
+      let(:other_organization) { create(:organization) }
+      let!(:other_org_report) do
+        create(:abuse_report, category: report.category, user: report.user,
+          reporter: create(:user, organization: other_organization))
+      end
+
+      it 'excludes the report belonging to the other organization' do
+        expect(report.similar_open_reports_for_user).not_to include(other_org_report)
+      end
     end
   end
 

@@ -6,6 +6,9 @@ module Types
       # rubocop:disable Graphql/AuthorizeTypes -- Authorization handled in the CiLint mutation
       class StageType < BaseObject
         graphql_name 'CiConfigStageV2'
+        feature_category :pipeline_composition
+
+        authorize_granular_token parent_authorizes: :validate_ci_config
 
         field :groups, [Types::Ci::Config::GroupType], null: true,
           description: 'Groups of jobs for the stage.'

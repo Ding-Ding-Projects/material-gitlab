@@ -3,7 +3,8 @@
 require 'fast_spec_helper'
 
 RSpec.describe Gitlab::AuthorizedKeys do
-  let(:logger) { double('logger').as_null_object }
+  let(:gitlab_shell_bin) { File.join(Gitlab.config.gitlab_shell.path, 'bin', 'gitlab-shell') }
+  let(:logger) { instance_spy(Gitlab::Logger) }
 
   subject(:authorized_keys) { described_class.new(logger) }
 
@@ -89,7 +90,7 @@ RSpec.describe Gitlab::AuthorizedKeys do
       end
 
       it "adds a line at the end of the file and strips trailing garbage" do
-        auth_line = "command=\"#{Gitlab.config.gitlab_shell.path}/bin/gitlab-shell key-741\",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty ssh-rsa AAAAB3NzaDAxx2E"
+        auth_line = "command=\"#{gitlab_shell_bin} key-741\",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty ssh-rsa AAAAB3NzaDAxx2E"
 
         expect(logger).to receive(:info).with('Adding key (key-741): ssh-rsa AAAAB3NzaDAxx2E')
         expect(subject).to be_truthy
@@ -113,10 +114,12 @@ RSpec.describe Gitlab::AuthorizedKeys do
 
   describe '#batch_add_keys' do
     let(:keys) do
+      # rubocop:disable RSpec/VerifiedDoubleReference -- fast_spec_helper does not load Key
       [
-        double(shell_id: 'key-12', key: 'ssh-dsa ASDFASGADG trailing garbage'),
-        double(shell_id: 'key-123', key: 'ssh-rsa GFDGDFSGSDFG')
+        instance_double('Key', shell_id: 'key-12', key: 'ssh-dsa ASDFASGADG trailing garbage'),
+        instance_double('Key', shell_id: 'key-123', key: 'ssh-rsa GFDGDFSGSDFG')
       ]
+      # rubocop:enable RSpec/VerifiedDoubleReference
     end
 
     subject { authorized_keys.batch_add_keys(keys) }
@@ -131,8 +134,8 @@ RSpec.describe Gitlab::AuthorizedKeys do
       end
 
       it "adds lines at the end of the file" do
-        auth_line1 = "command=\"#{Gitlab.config.gitlab_shell.path}/bin/gitlab-shell key-12\",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty ssh-dsa ASDFASGADG"
-        auth_line2 = "command=\"#{Gitlab.config.gitlab_shell.path}/bin/gitlab-shell key-123\",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty ssh-rsa GFDGDFSGSDFG"
+        auth_line1 = "command=\"#{gitlab_shell_bin} key-12\",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty ssh-dsa ASDFASGADG"
+        auth_line2 = "command=\"#{gitlab_shell_bin} key-123\",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty ssh-rsa GFDGDFSGSDFG"
 
         expect(logger).to receive(:info).with('Adding key (key-12): ssh-dsa ASDFASGADG')
         expect(logger).to receive(:info).with('Adding key (key-123): ssh-rsa GFDGDFSGSDFG')
@@ -141,7 +144,9 @@ RSpec.describe Gitlab::AuthorizedKeys do
       end
 
       context "invalid key" do
-        let(:keys) { [double(shell_id: 'key-123', key: "ssh-rsa A\tSDFA\nSGADG")] }
+        # rubocop:disable RSpec/VerifiedDoubleReference -- fast_spec_helper does not load Key
+        let(:keys) { [instance_double('Key', shell_id: 'key-123', key: "ssh-rsa A\tSDFA\nSGADG")] }
+        # rubocop:enable RSpec/VerifiedDoubleReference
 
         it "doesn't add keys" do
           expect(subject).to be_falsey
@@ -168,8 +173,8 @@ RSpec.describe Gitlab::AuthorizedKeys do
     subject { authorized_keys.remove_key(key) }
 
     context 'authorized_keys file exists' do
-      let(:other_line) { "command=\"#{Gitlab.config.gitlab_shell.path}/bin/gitlab-shell key-742\",options ssh-rsa AAAAB3NzaDAxx2E" }
-      let(:delete_line) { "command=\"#{Gitlab.config.gitlab_shell.path}/bin/gitlab-shell key-741\",options ssh-rsa AAAAB3NzaDAxx2E" }
+      let(:other_line) { "command=\"#{gitlab_shell_bin} key-742\",options ssh-rsa AAAAB3NzaDAxx2E" }
+      let(:delete_line) { "command=\"#{gitlab_shell_bin} key-741\",options ssh-rsa AAAAB3NzaDAxx2E" }
 
       before do
         create_authorized_keys_fixture

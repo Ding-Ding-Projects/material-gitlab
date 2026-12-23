@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "웹후크를 사용하여 외부 소스에서 경고를 수신하고, 경고 필드를 매핑하고, 테스트 경고를 트리거하며, Prometheus 및 Opsgenie과 같은 도구와 통합합니다."
 title: 연동
 ---

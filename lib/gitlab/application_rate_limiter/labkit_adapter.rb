@@ -15,7 +15,7 @@ module Gitlab
         # labkit. Guards {#run!}/{#run_peek!}, whose +fetch+ would otherwise
         # raise for an unregistered key.
         def handled?(key)
-          SupportedRateLimits.all.key?(key)
+          SupportedRateLimits.rules.key?(key)
         end
 
         # Whether the rule for +key+ describes a count_distinct (SADD/SCARD)
@@ -45,7 +45,10 @@ module Gitlab
         # +:resource_id+ supplies the SADD member for count_distinct
         # (set-mode) rules; ignored for INCR-mode rules. A per-call
         # +:threshold+ / +:interval+ overrides the registry value via the
-        # Rule's one-arity `limit:`/`period:` callables. The whole hash is
+        # Rule's one-arity `limit:`/`period:` callables. +:bypass_header+,
+        # when present, is also copied onto the identifier (not just
+        # rule_context) so the synthetic bypass rule can match it against
+        # '1' (see SupportedRateLimits#bypass_rule_for). The whole hash is
         # forwarded as labkit `rule_context:`.
         #
         # +cost+ is the float amount a cost-mode (resource-usage) entry adds to
@@ -53,28 +56,20 @@ module Gitlab
         # through rule_context, which only resolves limit/period and never moves
         # the counter. Ignored (labkit defaults to 1) for count/set-mode entries.
         #
-        # @return [Boolean] labkit's decision (exceeded?)
+        # @return [Boolean] labkit's decision (block?)
         def run!(key, scope:, context: {}, cost: nil)
-          rule = SupportedRateLimits.rule_for(key)
-          limiter = limiter_for(key)
-          identifier = identifier_for(rule.characteristics, scope)
+          result = check!(key, scope: scope, context: context, cost: cost)
+          return false if result.nil? || result.error?
 
-          member_slot = rule.count_distinct
-          resource_id = context[:resource_id]
-          identifier[member_slot] = resource_id if member_slot && resource_id
+          result.block?
+        end
 
-          # Cost-mode (resource-usage) entries add the measured cost; everything
-          # else is a plain count, labkit's default cost of 1. A zero-cost job
-          # must not create an empty counter, mirroring the resource-usage
-          # strategy, and only cost-mode can be 0.
-          check_cost = SupportedRateLimits.cost_mode?(key) ? cost.to_f : 1
-          return false if check_cost == 0
+        # @note Labkit charges and reads in one atomic call, so concurrent callers each see a distinct count.
+        def run_count!(key, scope:, context: {}, cost: nil)
+          result = check!(key, scope: scope, context: context, cost: cost)
+          return if result.nil? || result.error?
 
-          result = limiter.check(identifier, cost: check_cost, rule_context: context)
-
-          return false if result.error?
-
-          result.exceeded?
+          result.info&.count
         end
 
         # Reads the labkit counter without incrementing and returns labkit's
@@ -84,117 +79,129 @@ module Gitlab
         # call site increments. count_distinct (set-mode) rules do not need the
         # SET member on peek; labkit reads SCARD on the bucket key directly.
         #
-        # @return [Boolean] labkit's decision (exceeded?)
+        # @return [Boolean] labkit's decision (block?)
         def run_peek!(key, scope:, context: {})
-          rule = SupportedRateLimits.rule_for(key)
           limiter = limiter_for(key)
+          identifier = identifier_for(scope)
+          apply_bypass_header!(identifier, context)
+          apply_enforced_fact!(identifier, key, scope)
 
-          result = limiter.peek(
-            identifier_for(rule.characteristics, scope),
-            rule_context: context
-          )
+          result = limiter.peek(identifier, rule_context: context)
 
           return false if result.error?
 
-          result.exceeded?
+          result.block?
+        end
+
+        # @note Reads the counter without charging it, so callers can size a batch before charging.
+        #   Returns nil on a labkit error or when no rule limits the scope.
+        def peek_count!(key, scope:, context: {})
+          identifier = identifier_for(scope)
+          apply_bypass_header!(identifier, context)
+          apply_enforced_fact!(identifier, key, scope)
+
+          result = limiter_for(key).peek(identifier, rule_context: context)
+          return if result.error?
+
+          result.info&.count
+        end
+
+        # Builds the labkit identifier hash from a characteristic-keyed
+        # scope hash ({ user: current_user, project: project, sha: 'abc' }).
+        # AR-backed values contribute their primary key, primitives
+        # (String/Symbol) their string form. Nil values are dropped so
+        # labkit's '_unknown_' sentinel fills the slot, making
+        # { group: nil } and an omitted :group produce the same Redis key:
+        # a rule with characteristics %i[project group user] called with
+        # { project: project, user: user } yields {project: id, user: id},
+        # and '_unknown_' fills :group, so the Redis key shape is distinct
+        # from the Group case ({group: id, user: id}).
+        def identifier_for(scope)
+          scope.each_with_object({}) do |(characteristic, value), identifier|
+            next if value.nil?
+
+            identifier[characteristic] = identifier_value(characteristic, value)
+          end
         end
 
         private
+
+        def check!(key, scope:, context:, cost:)
+          rule = SupportedRateLimits.rule_for(key)
+          limiter = limiter_for(key)
+          identifier = identifier_for(scope)
+          apply_bypass_header!(identifier, context)
+          apply_enforced_fact!(identifier, key, scope)
+
+          member_slot = rule.count_distinct
+          resource_id = context[:resource_id]
+          identifier[member_slot] = resource_id if member_slot && resource_id
+
+          check_cost = check_cost_for(key, cost)
+          return if check_cost == 0
+
+          limiter.check(identifier, cost: check_cost, rule_context: context).tap do |result|
+            track_state(key, result)
+          end
+        end
+
+        # Cost-mode (resource-usage) entries add the measured float cost.
+        # Count-mode entries add 1 per call by default, but a caller may pass an
+        # integer cost to charge a whole batch in one call (e.g. N emails);
+        # absent that, the default stays 1. The cost is passed to labkit as-is,
+        # which rejects a negative and requires a Numeric, so a bad value raises
+        # rather than being silently coerced to a no-op.
+        def check_cost_for(key, cost)
+          return cost.to_f if SupportedRateLimits.cost_mode?(key)
+
+          cost.nil? ? 1 : cost
+        end
+
+        # Copies :bypass_header from +context+ onto +identifier+ only when the
+        # caller supplied it: true for anything going through #throttled?,
+        # false for callers that bypass it (e.g. resource_usage_throttled?).
+        def apply_bypass_header!(identifier, context)
+          identifier[:bypass_header] = context[:bypass_header] if context.key?(:bypass_header)
+        end
+
+        # Uses the raw scope rather than the identifier so the enforce gate gets
+        # ActiveRecord objects to pass to Feature.enabled? as the actor.
+        def apply_enforced_fact!(identifier, key, scope)
+          return unless SupportedRateLimits.staged?(key)
+
+          identifier[SupportedRateLimits::ENFORCED_FACT] = enforced?(key, scope)
+        end
+
+        # Only an exact true enforces: the rules match the fact with ==, so any
+        # other value would match neither rule and silently stop counting.
+        def enforced?(key, scope)
+          SupportedRateLimits.enforced?(key, scope) == true
+        rescue StandardError => e
+          ::Gitlab::ErrorTracking.track_and_raise_for_dev_exception(e, rate_limit_key: key.to_s)
+          false
+        end
+
+        # Only staged keys: their log twin is the one result nothing else records. The
+        # entry rides the request or job log line, as the rack :log rules' results do.
+        def track_state(key, result)
+          return unless SupportedRateLimits.staged?(key)
+
+          ::Gitlab::Instrumentation::RateLimitState.track(SupportedRateLimits.limiter_name(key) => result)
+        rescue StandardError => e
+          ::Gitlab::ErrorTracking.track_and_raise_for_dev_exception(e, rate_limit_key: key.to_s)
+        end
 
         def limiter_for(key)
           SupportedRateLimits.limiter_for(key)
         end
 
-        # Builds the labkit identifier hash from a scope by routing AR-typed
-        # values to the characteristic registered for their class (or its
-        # base, via is_a?; a User populates :user, a DeployKey populates
-        # :key via is_a? Key). Non-AR values (Strings, Symbols, Integers)
-        # fill the remaining characteristics in order, skipping any
-        # AR-typed slot the rule still has so primitive values never
-        # accidentally land in :user/:project/etc.
-        #
-        # A rule with characteristics %i[project group user] called with
-        # scope [project, user] yields {project: id, user: id}; labkit's
-        # missing-value sentinel '_unknown_' fills :group, so the Redis
-        # key shape is distinct from the Group case ({group: id, user: id}).
-        def identifier_for(characteristics, scope)
-          values = Array(scope).flatten.compact
-          identifier = {}
-          remaining_values = []
+        def identifier_value(characteristic, value)
+          return value.id if value.is_a?(::ActiveRecord::Base)
+          return ::Gitlab::RateLimit::IpBucket.for(value.to_s) if characteristic == :ip
 
-          values.each do |value|
-            char = ar_characteristic_for(value, characteristics)
-            if char && !identifier.key?(char)
-              identifier[char] = value.id
-            else
-              remaining_values << value
-            end
-          end
-
-          primitive_chars = characteristics.reject do |c|
-            ar_characteristic_names.include?(c) || identifier.key?(c)
-          end
-
-          primitive_chars.zip(remaining_values).each do |char, value|
-            next if value.nil?
-
-            identifier[char] = value.to_s
-          end
-
-          identifier
-        end
-
-        # Maps AR-typed characteristic names to the class (or base class)
-        # whose instances populate that slot. Routing is by direct class
-        # match in the common case and falls back to is_a? for STI
-        # subclasses (DeployKey populates :key via Key,
-        # Namespaces::ProjectNamespace populates :namespace via Namespace).
-        #
-        # Iteration order is most-specific-first: Group must precede
-        # Namespace so a Group instance routes to :group rather than the
-        # base :namespace when a rule lists both characteristics. Add a
-        # new entry here (subclasses above their bases) when introducing a
-        # new AR-typed characteristic. Lazy-resolved so the module file
-        # can be required before these constants are autoloaded.
-        def ar_characteristic_types
-          @ar_characteristic_types ||= {
-            ::User => :user,
-            ::Project => :project,
-            ::Group => :group,
-            ::Namespace => :namespace,
-            ::Environment => :environment,
-            ::Ci::PipelineSchedule => :ci_pipeline_schedule,
-            ::Import::SourceUser => :import_source_user,
-            ::Key => :key,
-            ::MergeRequest => :merge_request
-          }.freeze
-        end
-
-        # Names of AR-typed characteristics, derived from the type table.
-        # Used by identifier_for's primitive pass to reserve these slots
-        # so non-AR scope values can't accidentally land in them.
-        def ar_characteristic_names
-          @ar_characteristic_names ||= ar_characteristic_types.values.to_set.freeze
-        end
-
-        # Returns the characteristic name a scope value should populate.
-        # The common path is a direct class lookup; STI subclasses fall
-        # through to an is_a? scan over the type table so DeployKey
-        # populates :key via Key without enumerating every subclass.
-        # Returns nil if the value isn't an instance of any registered
-        # AR class or the rule has no characteristic for that class.
-        def ar_characteristic_for(value, characteristics)
-          char = ar_characteristic_types[value.class]
-          return char if char && characteristics.include?(char)
-
-          ar_characteristic_types.each do |klass, c|
-            return c if value.is_a?(klass) && characteristics.include?(c)
-          end
-          nil
+          value.to_s
         end
       end
     end
   end
 end
-
-Gitlab::ApplicationRateLimiter::LabkitAdapter.prepend_mod

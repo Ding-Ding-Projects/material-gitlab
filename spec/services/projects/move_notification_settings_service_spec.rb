@@ -7,7 +7,7 @@ RSpec.describe Projects::MoveNotificationSettingsService, feature_category: :gro
   let(:project_with_notifications) { create(:project, namespace: user.namespace) }
   let(:target_project) { create(:project, namespace: user.namespace) }
 
-  subject { described_class.new(target_project, user) }
+  subject(:service) { described_class.new(target_project, user) }
 
   describe '#execute' do
     context 'with notification settings' do
@@ -19,16 +19,16 @@ RSpec.describe Projects::MoveNotificationSettingsService, feature_category: :gro
         expect(project_with_notifications.notification_settings.count).to eq 3
         expect(target_project.notification_settings.count).to eq 1
 
-        subject.execute(project_with_notifications)
+        service.execute(project_with_notifications)
 
         expect(project_with_notifications.notification_settings.count).to eq 0
         expect(target_project.notification_settings.count).to eq 3
       end
 
       it 'rollbacks changes if transaction fails' do
-        allow(subject).to receive(:success).and_raise(StandardError)
+        allow(service).to receive(:success).and_raise(StandardError)
 
-        expect { subject.execute(project_with_notifications) }.to raise_error(StandardError)
+        expect { service.execute(project_with_notifications) }.to raise_error(StandardError)
 
         expect(project_with_notifications.notification_settings.count).to eq 3
         expect(target_project.notification_settings.count).to eq 1
@@ -40,7 +40,7 @@ RSpec.describe Projects::MoveNotificationSettingsService, feature_category: :gro
       expect(target_project.notification_settings.count).to eq 1
       expect(user.notification_settings.count).to eq 2
 
-      subject.execute(project_with_notifications)
+      service.execute(project_with_notifications)
 
       expect(user.notification_settings.count).to eq 1
     end
@@ -49,7 +49,7 @@ RSpec.describe Projects::MoveNotificationSettingsService, feature_category: :gro
       let(:options) { { remove_remaining_elements: false } }
 
       it 'does not remove remaining notification settings' do
-        subject.execute(project_with_notifications, **options)
+        service.execute(project_with_notifications, **options)
 
         expect(project_with_notifications.notification_settings.count).not_to eq 0
       end

@@ -32,22 +32,22 @@ module Gitlab
         # load balancer's IP.
         request = Rack::Request.new(env)
 
-        return OK_RESPONSE if client_ip_whitelisted?(request)
+        return OK_RESPONSE if client_ip_allowlisted?(request)
 
         EMPTY_RESPONSE
       end
 
-      def client_ip_whitelisted?(request)
-        ip_whitelist.any? { |e| e.include?(request.ip) }
+      def client_ip_allowlisted?(request)
+        ip_allowlist.any? { |e| e.include?(request.ip) }
       end
 
-      def ip_whitelist
-        @ip_whitelist ||= compat_ip_whitelist
+      def ip_allowlist
+        @ip_allowlist ||= compat_ip_allowlist
       end
 
       private
 
-      def compat_ip_whitelist
+      def compat_ip_allowlist
         base = Settings.monitoring.ip_whitelist.map { |ip| IPAddr.new(ip) }
 
         # Add compatible addresses to match IPv4 allow list entries against IPv4 request IPs

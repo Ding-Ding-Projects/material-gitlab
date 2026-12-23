@@ -16,6 +16,40 @@ RSpec.describe API::UsageData, feature_category: :service_ping do
     end
   end
 
+  shared_examples 'rate limited with the internal events budget' do
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :track_internal_events, use_second_scope: false do
+      let(:current_user) { user }
+
+      def request
+        post api(endpoint, user), params: { event: known_event }
+      end
+    end
+
+    it 'charges the shared per-user budget one unit per request' do
+      expect(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?)
+        .with(anything, user, :track_internal_events, scope: { user: user }, cost: 1)
+        .and_return(false)
+
+      post api(endpoint, user), params: { event: known_event }
+
+      expect(response).to have_gitlab_http_status(:ok)
+    end
+
+    context 'when rate_limit_track_internal_events is disabled' do
+      before do
+        stub_feature_flags(rate_limit_track_internal_events: false)
+      end
+
+      it 'does not check the rate limit' do
+        expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled_request?)
+
+        post api(endpoint, user), params: { event: known_event }
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+  end
+
   describe 'GET /usage_data/service_ping' do
     let(:endpoint) { '/usage_data/service_ping' }
 
@@ -149,6 +183,14 @@ RSpec.describe API::UsageData, feature_category: :service_ping do
           expect(response).to have_gitlab_http_status(:ok)
         end
       end
+
+      context 'for rate limiting' do
+        before do
+          allow(Gitlab::UsageDataCounters::BaseCounter).to receive(:count)
+        end
+
+        it_behaves_like 'rate limited with the internal events budget'
+      end
     end
   end
 
@@ -220,6 +262,14 @@ RSpec.describe API::UsageData, feature_category: :service_ping do
           expect(response).to have_gitlab_http_status(:ok)
         end
       end
+
+      context 'for rate limiting' do
+        before do
+          allow(Gitlab::UsageDataCounters::HLLRedisCounter).to receive(:track_event)
+        end
+
+        it_behaves_like 'rate limited with the internal events budget'
+      end
     end
   end
 
@@ -267,6 +317,46 @@ RSpec.describe API::UsageData, feature_category: :service_ping do
         post api(endpoint, oauth_access_token: oauth_access_token), params: params
 
         expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
+    context 'for rate limiting' do
+      let(:params) { { event: known_event } }
+
+      before do
+        allow(Gitlab::InternalEvents).to receive(:track_event)
+      end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :track_internal_events, use_second_scope: false do
+        let(:current_user) { user }
+
+        def request
+          post api(endpoint, user), params: params
+        end
+      end
+
+      it 'charges the limiter one unit per request' do
+        expect(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?)
+          .with(anything, user, :track_internal_events, scope: { user: user }, cost: 1)
+          .and_return(false)
+
+        post api(endpoint, user), params: params
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      context 'when rate_limit_track_internal_events is disabled' do
+        before do
+          stub_feature_flags(rate_limit_track_internal_events: false)
+        end
+
+        it 'does not check the rate limit' do
+          expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled_request?)
+
+          post api(endpoint, user), params: params
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
       end
     end
 
@@ -518,6 +608,60 @@ RSpec.describe API::UsageData, feature_category: :service_ping do
       end
     end
 
+    context 'for rate limiting' do
+      let(:params) { { events: Array.new(3) { { event: event } } } }
+
+      before do
+        allow(Gitlab::InternalEvents).to receive(:track_event)
+      end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :track_internal_events, use_second_scope: false do
+        let(:current_user) { user }
+
+        def request
+          post api(endpoint, user), params: params
+        end
+      end
+
+      it 'charges the limiter one unit per event' do
+        expect(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?)
+          .with(anything, user, :track_internal_events, scope: { user: user }, cost: 3)
+          .and_return(false)
+
+        post api(endpoint, user), params: params
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      it 'throttles on the accumulated event count across requests', :freeze_time, :clean_gitlab_redis_rate_limiting do
+        full_batch = { events: Array.new(API::UsageData::MAXIMUM_TRACKED_EVENTS) { { event: event } } }
+
+        4.times do
+          post api(endpoint, user), params: full_batch
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+
+        post api(endpoint, user), params: full_batch
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+
+      context 'when rate_limit_track_internal_events is disabled' do
+        before do
+          stub_feature_flags(rate_limit_track_internal_events: false)
+        end
+
+        it 'does not check the rate limit' do
+          expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled_request?)
+
+          post api(endpoint, user), params: params
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+    end
+
     context 'with correct params' do
       let(:params) do
         {
@@ -750,6 +894,57 @@ RSpec.describe API::UsageData, feature_category: :service_ping do
         expect(response.media_type).to eq('application/yaml')
         expect(response.body).to eq(metric_yaml)
       end
+
+      it 'lets shared caches store the response for an hour' do
+        get(api(endpoint))
+
+        expect(response.headers['Cache-Control']).to eq('public, max-age=3600')
+      end
+
+      it 'does not let shared caches store an error', :aggregate_failures do
+        allow(Gitlab::Usage::MetricDefinition).to receive(:dump_metrics_yaml).and_raise(StandardError)
+
+        get(api(endpoint))
+
+        expect(response).to have_gitlab_http_status(:internal_server_error)
+        expect(response.headers['Cache-Control'].to_s).not_to include('public')
+      end
+    end
+
+    context 'with a signed-in session', :clean_gitlab_redis_sessions do
+      include LoginHelpers
+
+      before do
+        stub_basic_saml_config
+        sign_in(user)
+      end
+
+      it 'does not let shared caches store the per-session headers', :aggregate_failures do
+        get(api(endpoint))
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response.headers[Gitlab::Middleware::SessionExpiryHeader::HEADER]).to be_present
+        expect(response.headers['Cache-Control'].to_s).not_to include('public')
+      end
+    end
+
+    context 'with an invalid token' do
+      it 'ignores the token and returns a YAML file' do
+        get api(endpoint), headers: { 'PRIVATE-TOKEN' => 'invalid-token' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
+    context 'with a valid personal access token' do
+      let_it_be(:personal_access_token) { create(:personal_access_token, user: user) }
+
+      it 'lets shared caches store the response for an hour', :aggregate_failures do
+        get api(endpoint, personal_access_token: personal_access_token)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response.headers['Cache-Control']).to eq('public, max-age=3600')
+      end
     end
 
     context "without include_paths passed" do
@@ -781,6 +976,72 @@ RSpec.describe API::UsageData, feature_category: :service_ping do
         expect(payload[0]['file_path']).to end_with('metrics/test_metric1.yml')
         expect(payload[1]).to include(metric2_attributes)
         expect(payload[1]['file_path']).to end_with('metrics/test_metric2.yml')
+      end
+
+      it 'lets shared caches store the response for an hour' do
+        get(api(endpoint), params: { include_paths: include_paths })
+
+        expect(response.headers['Cache-Control']).to eq('public, max-age=3600')
+      end
+    end
+
+    describe 'rate limiting' do
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :metric_definitions_download, use_second_scope: false do
+        let(:current_user) { nil }
+
+        def request
+          get api(endpoint)
+        end
+      end
+
+      it 'counts authenticated requests per IP address too' do
+        expect(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?)
+          .with(anything, anything, :metric_definitions_download, scope: { ip: '127.0.0.1' })
+          .and_return(false)
+
+        get api(endpoint, user)
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      context 'with requests over the limit', :clean_gitlab_redis_rate_limiting do
+        let(:limit) do
+          Gitlab::ApplicationRateLimiter::LabkitAdapter::SupportedRateLimits.limit_for(:metric_definitions_download)
+        end
+
+        it 'rejects them with 429 that shared caches do not store', :aggregate_failures do
+          limit.times { get api(endpoint) }
+
+          get api(endpoint)
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+          expect(response.headers['Cache-Control'].to_s).not_to include('public')
+        end
+
+        context 'when rate_limit_metric_definitions is disabled' do
+          before do
+            stub_feature_flags(rate_limit_metric_definitions: false)
+          end
+
+          it 'allows and logs them', :aggregate_failures do
+            # RequestStore::Middleware clears the store when the request ends, so read the state while it runs.
+            states = []
+            allow(Gitlab::Instrumentation::RateLimitState).to receive(:track).and_wrap_original do |original, results|
+              original.call(results)
+              next unless results.key?('applimiter_metric_definitions_download')
+
+              states << Gitlab::Instrumentation::RateLimitState.payload[:rate_limit_state].last
+            end
+
+            (limit + 1).times { get api(endpoint) }
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(states.last).to eq(
+              'applimiter_metric_definitions_download:limit_metric_definition_downloads_by_ip_log:log'
+            )
+            expect(states.first).to end_with('_log:allow')
+          end
+        end
       end
     end
   end

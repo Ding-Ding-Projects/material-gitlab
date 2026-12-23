@@ -14,7 +14,12 @@ module Namespaces
     worker_resource_boundary :memory
 
     def perform(plan, user_id)
-      user = User.find(user_id)
+      user = User.find_by_id(user_id)
+
+      unless user
+        logger.error("Failed to export namespace storage usage due to no user (id:#{user_id})")
+        return
+      end
 
       result = Namespaces::Storage::UsageExportService.execute(plan, user)
 
@@ -23,8 +28,6 @@ module Namespaces
       else
         logger.error("Failed to export namespace storage usage: #{result.message}")
       end
-    rescue ActiveRecord::RecordNotFound
-      logger.error("Failed to export namespace storage usage due to no user (id:#{user_id})")
     end
   end
 end

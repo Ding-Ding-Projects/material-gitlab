@@ -12,7 +12,7 @@ RSpec.describe 'User accepts a merge request', :js, :sidekiq_might_not_need_inli
     sign_in(user)
   end
 
-  context 'presents merged merge request content' do
+  context 'when presenting merged merge request content' do
     it 'when merge method is set to merge commit' do
       visit(merge_request_path(merge_request))
 
@@ -20,7 +20,7 @@ RSpec.describe 'User accepts a merge request', :js, :sidekiq_might_not_need_inli
 
       puts merge_request.short_merged_commit_sha
 
-      expect(page).to have_content("Changes merged into #{merge_request.target_branch} with #{merge_request.short_merged_commit_sha}")
+      expect(page).to have_text("Changes merged into #{merge_request.target_branch} with #{merge_request.short_merged_commit_sha}")
     end
 
     context 'when merge method is set to semi linear merge' do
@@ -34,7 +34,7 @@ RSpec.describe 'User accepts a merge request', :js, :sidekiq_might_not_need_inli
 
         click_merge_button
 
-        expect(page).to have_content("Changes merged into #{merge_request.target_branch} with #{merge_request.short_merged_commit_sha}")
+        expect(page).to have_text("Changes merged into #{merge_request.target_branch} with #{merge_request.short_merged_commit_sha}")
       end
 
       it 'accepts a merge request with rebase and merge' do
@@ -44,7 +44,7 @@ RSpec.describe 'User accepts a merge request', :js, :sidekiq_might_not_need_inli
 
         click_merge_button
 
-        expect(page).to have_content("Changes merged into #{merge_request.target_branch} with #{merge_request.short_merged_commit_sha}")
+        expect(page).to have_text("Changes merged into #{merge_request.target_branch} with #{merge_request.short_merged_commit_sha}")
       end
 
       it 'accepts a merge request with squash and merge' do
@@ -54,7 +54,7 @@ RSpec.describe 'User accepts a merge request', :js, :sidekiq_might_not_need_inli
 
         click_merge_button
 
-        expect(page).to have_content("Changes merged into #{merge_request.target_branch} with #{merge_request.short_merged_commit_sha}")
+        expect(page).to have_text("Changes merged into #{merge_request.target_branch} with #{merge_request.short_merged_commit_sha}")
       end
     end
 
@@ -69,7 +69,7 @@ RSpec.describe 'User accepts a merge request', :js, :sidekiq_might_not_need_inli
 
         click_merge_button
 
-        expect(page).to have_content("Changes merged into #{merge_request.target_branch} with #{merge_request.short_merged_commit_sha}")
+        expect(page).to have_text("Changes merged into #{merge_request.target_branch} with #{merge_request.short_merged_commit_sha}")
       end
 
       it 'accepts a merge request with rebase and merge' do
@@ -79,7 +79,7 @@ RSpec.describe 'User accepts a merge request', :js, :sidekiq_might_not_need_inli
 
         click_merge_button
 
-        expect(page).to have_content("Changes merged into #{merge_request.target_branch} with #{merge_request.short_merged_commit_sha}")
+        expect(page).to have_text("Changes merged into #{merge_request.target_branch} with #{merge_request.short_merged_commit_sha}")
       end
 
       it 'accepts a merge request with squash and merge' do
@@ -89,7 +89,7 @@ RSpec.describe 'User accepts a merge request', :js, :sidekiq_might_not_need_inli
 
         click_merge_button
 
-        expect(page).to have_content("Changes merged into #{merge_request.target_branch} with #{merge_request.short_merged_commit_sha}")
+        expect(page).to have_text("Changes merged into #{merge_request.target_branch} with #{merge_request.short_merged_commit_sha}")
       end
     end
   end
@@ -103,8 +103,8 @@ RSpec.describe 'User accepts a merge request', :js, :sidekiq_might_not_need_inli
       check('Delete source branch')
       click_merge_button
 
-      expect(page).to have_content('Changes merged into')
-      expect(page).not_to have_selector('.js-remove-branch-button')
+      expect(page).to have_text('Changes merged into')
+      expect(page).to have_no_css('.js-remove-branch-button')
 
       # Wait for View Resource requests to complete so they don't blow up if they are
       # only handled after `DatabaseCleaner` has already run.
@@ -120,8 +120,8 @@ RSpec.describe 'User accepts a merge request', :js, :sidekiq_might_not_need_inli
     it 'accepts a merge request', quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/16774' do
       click_merge_button
 
-      expect(page).to have_content('Changes merged into')
-      expect(page).to have_selector('.js-remove-branch-button')
+      expect(page).to have_text('Changes merged into')
+      expect(page).to have_css('.js-remove-branch-button')
 
       # Wait for View Resource requests to complete so they don't blow up if they are
       # only handled after `DatabaseCleaner` has already run
@@ -138,8 +138,8 @@ RSpec.describe 'User accepts a merge request', :js, :sidekiq_might_not_need_inli
       check('Delete source branch')
       click_merge_button
 
-      expect(page).to have_content('Changes merged into')
-      expect(page).not_to have_selector('.js-remove-branch-button')
+      expect(page).to have_text('Changes merged into')
+      expect(page).to have_no_css('.js-remove-branch-button')
 
       # Wait for View Resource requests to complete so they don't blow up if they are
       # only handled after `DatabaseCleaner` has already run
@@ -160,7 +160,7 @@ RSpec.describe 'User accepts a merge request', :js, :sidekiq_might_not_need_inli
 
       click_merge_button
 
-      expect(page).to have_selector('.gl-badge', text: 'Merged')
+      expect(page).to have_css('.gl-badge', text: 'Merged')
     end
   end
 

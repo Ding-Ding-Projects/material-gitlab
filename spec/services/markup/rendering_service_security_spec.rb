@@ -227,7 +227,9 @@ RSpec.describe Markup::RenderingService, feature_category: :markdown do
              :align: center
         RST
         output = render(input, file_name, context)
-        expect(output).to eq("<div>\n<img alt=\"/etc/hosts\" src=\"/etc/hosts\">\n</div>\n\n")
+        expect(output).to eq(
+          "<div class=\"figure align-center\">\n<img alt=\"/etc/hosts\" src=\"/etc/hosts\">\n</div>\n\n"
+        )
       end
 
       it 'does not allow reading arbitrary files via code directives' do

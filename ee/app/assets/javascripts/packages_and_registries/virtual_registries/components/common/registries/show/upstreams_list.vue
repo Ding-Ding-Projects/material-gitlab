@@ -96,16 +96,22 @@ export default {
       return this.glAbilities.updateVirtualRegistry;
     },
     canClearRegistryCache() {
-      return this.canEdit && this.upstreamsCount;
+      return this.canEdit && this.remoteUpstreamsCount > 0;
     },
     linkedUpstreamIds() {
-      return this.registryUpstreams.map(({ upstream }) => upstream.id);
+      return (
+        this.registryUpstreams
+          .map(({ targetUpstream, upstream }) => targetUpstream ?? upstream)
+          // eslint-disable-next-line no-underscore-dangle
+          .filter((target) => target.__typename !== 'MavenLocalUpstream')
+          .map(({ id }) => id)
+      );
     },
     canCreate() {
       return this.glAbilities.createVirtualRegistry;
     },
     canLinkUpstream() {
-      return this.canEdit && this.topLevelUpstreamsTotalCount > this.upstreamsCount;
+      return this.canEdit && this.topLevelUpstreamsTotalCount > this.remoteUpstreamsCount;
     },
     isCreateUpstreamForm() {
       return this.currentFormType === FORM_TYPES.CREATE;
@@ -115,6 +121,19 @@ export default {
     },
     upstreamsCount() {
       return this.registryUpstreams.length;
+    },
+    remoteUpstreamsCount() {
+      return this.linkedUpstreamIds.length;
+    },
+    clearRegistryCacheMessage() {
+      if (this.upstreamsCount > this.remoteUpstreamsCount) {
+        return s__(
+          'VirtualRegistry|This clears cached packages for exclusive remote upstreams in this virtual registry. Local upstream caches are not affected. If any upstream is unavailable or misconfigured after clearing, jobs that rely on those packages might fail. Are you sure you want to continue?',
+        );
+      }
+      return s__(
+        'VirtualRegistry|This clears cached packages for exclusive remote upstreams in this virtual registry. If any upstream is unavailable or misconfigured after clearing, jobs that rely on those packages might fail. Are you sure you want to continue?',
+      );
     },
     registryId() {
       return getIdFromGraphQLId(this.id);
@@ -462,11 +481,7 @@ export default {
           @canceled="hideRegistryClearCacheModal"
           @primary="clearRegistryCache"
         >
-          {{
-            s__(
-              'VirtualRegistry|This will delete all cached packages for exclusive upstream registries in this virtual registry. If any upstream is unavailable or misconfigured after clearing, jobs that rely on those packages might fail. Are you sure you want to continue?',
-            )
-          }}
+          {{ clearRegistryCacheMessage }}
         </gl-modal>
         <upstream-clear-cache-modal
           v-model="upstreamClearCacheModalIsShown"

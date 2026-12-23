@@ -1,11 +1,16 @@
 import Vue from 'vue';
+import VueApollo from 'vue-apollo';
+import { parseBoolean } from '@gitlab/frontend-utils';
+import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import { BV_SHOW_MODAL } from '~/lib/utils/constants';
 import Translate from '~/vue_shared/translate';
-import { parseBoolean } from '~/lib/utils/common_utils';
+import createDefaultClient from '~/lib/graphql';
 import DeleteAccountModal from './components/delete_account_modal.vue';
+import ReassignedSourceUsers from './components/reassigned_source_users.vue';
 import UpdateUsername from './components/update_username.vue';
 
 Vue.use(Translate);
+Vue.use(VueApollo);
 
 const initUpdateUsername = () => {
   const updateUsernameElement = document.getElementById('update-username');
@@ -64,7 +69,25 @@ const initDeleteAccountModal = () => {
   });
 };
 
+const initReassignedSourceUsers = () => {
+  const el = document.getElementById('js-reassigned-source-users');
+
+  if (!el) {
+    return false;
+  }
+
+  return initVueApp({
+    el,
+    name: 'ReassignedSourceUsersRoot',
+    apolloProvider: new VueApollo({
+      defaultClient: createDefaultClient(),
+    }),
+    component: ReassignedSourceUsers,
+  });
+};
+
 export default () => {
   initUpdateUsername();
   initDeleteAccountModal();
+  initReassignedSourceUsers();
 };

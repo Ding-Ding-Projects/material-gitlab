@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe Gitlab::Usage::ServicePing::PayloadKeysProcessor do
-  context 'missing_instrumented_metrics_key_paths' do
+  context 'for missing_instrumented_metrics_key_paths' do
     let(:payload) do
       {
         counts: { issues: 1, boards: 1 },

@@ -16,8 +16,10 @@ module IncidentManagement
 
       def perform
         IncidentManagement::OncallRotation.each_batch do |rotations|
-          rotations.in_progress.ids.each do |id| # rubocop: disable CodeReuse/ActiveRecord
-            IncidentManagement::OncallRotations::PersistShiftsJob.perform_async(id)
+          rotations.in_progress.preload(project: :organization).each do |rotation| # rubocop:disable CodeReuse/ActiveRecord, Rails/FindEach -- already batched; preload is specific to this worker
+            with_context(organization: rotation.project.organization) do
+              IncidentManagement::OncallRotations::PersistShiftsJob.perform_async(rotation.id)
+            end
           end
         end
       end

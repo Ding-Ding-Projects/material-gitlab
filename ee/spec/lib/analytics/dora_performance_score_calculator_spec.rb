@@ -7,7 +7,7 @@ RSpec.describe Analytics::DoraPerformanceScoreCalculator, feature_category: :dev
 
   describe '.scores_for' do
     let(:project) { Project.new }
-    let(:scores_date) { Date.today.beginning_of_month }
+    let(:scores_date) { Date.current.beginning_of_month }
 
     where(:metric_name, :metric_value, :expected_score) do
       'deployment_frequency' | nil | nil

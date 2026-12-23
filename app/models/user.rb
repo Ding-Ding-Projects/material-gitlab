@@ -29,8 +29,6 @@ class User < ApplicationRecord
   include Gitlab::Auth::Otp::DuoAuth
   include RestrictedSignup
   include StripAttribute
-  include EachBatch
-  include IgnorableColumns
   include UseSqlFunctionForPrimaryKeyLookups
   include Todoable
   include Gitlab::InternalEventsTracking
@@ -39,12 +37,10 @@ class User < ApplicationRecord
   include Users::EmailOtpEnrollment
   include Cells::Claimable
 
-  cells_claims_attribute :id, type: CLAIMS_BUCKET_TYPE::USER_IDS, feature_flag: :cells_claims_users
-  cells_claims_attribute :username, type: CLAIMS_BUCKET_TYPE::USERNAMES, feature_flag: :cells_claims_users
+  cells_claims_attribute :id, type: CLAIMS_CLAIM_TYPE::CLAIM_TYPE_USER_ID
+  cells_claims_attribute :username, type: CLAIMS_CLAIM_TYPE::CLAIM_TYPE_USERNAME
 
   cells_claims_metadata subject_type: CLAIMS_SUBJECT_TYPE::ORGANIZATION, subject_key: :organization_id
-
-  ignore_column :skype, remove_after: '2025-09-18', remove_with: '18.4'
 
   DEFAULT_NOTIFICATION_LEVEL = :participating
 
@@ -74,18 +70,17 @@ class User < ApplicationRecord
 
   FORBIDDEN_SEARCH_STATES = %w[blocked banned ldap_blocked].freeze
 
+  # The states in which #blocked? is true. The state machine declares them from this list.
+  BLOCKED_STATES = %i[blocked ldap_blocked blocked_pending_approval banned].freeze
+
   INCOMING_MAIL_TOKEN_PREFIX = 'glimt-'
   FEED_TOKEN_PREFIX = 'glft-'
-
-  FIRST_GROUP_PATHS_LIMIT = 200
 
   SERVICE_ACCOUNT_PREFIX = 'service_account'
   NOREPLY_EMAIL_DOMAIN = "noreply.#{Gitlab.config.gitlab.host}".freeze
 
   CI_PROJECT_RUNNERS_BATCH_SIZE = 15_000
   CI_RUNNERS_PROJECT_COUNT_LIMIT = 10_000
-
-  RESERVED_AI_USERNAME_PREFIXES = %w[duo- duo_ ai- ai_].freeze
 
   # Top-level routes that intercept `/<route>.<anything>` before `/:username`,
   # making those profiles unreachable. Case-sensitive, matching Rails routing.
@@ -95,10 +90,21 @@ class User < ApplicationRecord
   ].freeze
 
   # lib/tasks/tokens.rake needs to be updated when changing mail and feed tokens
-  add_authentication_token_field :incoming_email_token, insecure: true, token_generator: -> { self.generate_incoming_mail_token } # rubocop:disable Gitlab/TokenWithoutPrefix -- wontfix: the prefix is in the generator
-  add_authentication_token_field :feed_token, insecure: true, format_with_prefix: :prefix_for_feed_token
+  add_authentication_token_field :incoming_email_token, insecure: true, token_generator: -> { generate_incoming_mail_token } # rubocop:disable Gitlab/TokenWithoutPrefix -- wontfix: the prefix is in the generator
+  add_authentication_token_field :feed_token,
+    insecure: true,
+    format_with_prefix: :prefix_for_feed_token,
+    routable_token: {
+      if: ->(token_owner_record) {
+        Feature.enabled?(:routable_feed_token, token_owner_record, type: :gitlab_com_derisk)
+      },
+      payload: {
+        o: ->(token_owner_record) { token_owner_record.organization_id },
+        u: ->(token_owner_record) { token_owner_record.id }
+      }
+    }
   # TODO: https://gitlab.com/gitlab-org/gitlab/-/issues/439294
-  add_authentication_token_field :static_object_token, encrypted: :optional # rubocop:todo Gitlab/TokenWithoutPrefix -- https://gitlab.com/gitlab-org/gitlab/-/issues/439294
+  add_authentication_token_field :static_object_token, encrypted: :required # rubocop:todo Gitlab/TokenWithoutPrefix -- https://gitlab.com/gitlab-org/gitlab/-/issues/439294
 
   attribute :admin, default: false
   attribute :external, default: -> { Gitlab::CurrentSettings.user_default_external }
@@ -156,11 +162,22 @@ class User < ApplicationRecord
 
     update_tracked_fields(request)
 
-    Gitlab::ExclusiveLease.throttle(id) do
-      ::Ability.forgetting(/admin/) do
-        Users::UpdateService.new(self, user: self).execute(validate: false)
+    Gitlab::Database::QueryAnalyzers::PreventWritesOnGet.allow_write_on_get(
+      url: 'https://gitlab.com/gitlab-org/gitlab/-/issues/608670') do
+      Gitlab::ExclusiveLease.throttle(id) do
+        ::Ability.forgetting(/admin/) do
+          Users::UpdateService.new(self, user: self).execute(validate: false)
+        end
       end
     end
+
+    # Within the hour the throttle skips the write, which would leave the
+    # tracked attributes marked as changed. Rails refuses to lock a record
+    # with unpersisted changes, so a later `with_lock` on the same user in
+    # this request would raise. Clear the dirty state rather than restoring
+    # the row values: KnownSignIn reads this sign-in's values from
+    # current_user after this hook, and a later save must not write them.
+    clear_attribute_changes(Devise::Models::Trackable.required_fields(self.class))
   end
   # rubocop: enable CodeReuse/ServiceClass
 
@@ -254,6 +271,9 @@ class User < ApplicationRecord
   has_many :starred_projects, through: :users_star_projects, source: :project
   has_many :project_authorizations, dependent: :delete_all
   has_many :authorized_projects, through: :project_authorizations, source: :project
+  has_many :project_authorization_reverifications, class_name: 'Authz::ProjectAuthorizationReverification',
+    dependent: :delete_all
+  has_many :oauth_consent_grants, class_name: 'Authz::OauthConsentGrant', dependent: :delete_all
 
   has_many :snippets,                 dependent: :destroy, foreign_key: :author_id
   has_many :notes,                    dependent: :destroy, foreign_key: :author_id
@@ -270,10 +290,11 @@ class User < ApplicationRecord
   has_many :subscriptions,            dependent: :destroy
   has_many :oauth_applications, class_name: 'Authn::OauthApplication', as: :owner, dependent: :destroy
   has_many :oauth_consents, class_name: 'Authn::OauthConsent', inverse_of: :user, dependent: :destroy
-  has_many :abuse_reports, dependent: :nullify, foreign_key: :user_id, inverse_of: :user
+  has_many :abuse_reports, dependent: :nullify, inverse_of: :user
   has_many :reported_abuse_reports,   dependent: :nullify, foreign_key: :reporter_id, class_name: "AbuseReport", inverse_of: :reporter
   has_many :resolved_abuse_reports,   foreign_key: :resolved_by_id, class_name: "AbuseReport", inverse_of: :resolved_by
-  has_many :abuse_events,             foreign_key: :user_id, class_name: 'AntiAbuse::Event', inverse_of: :user
+  has_many :abuse_events, class_name: 'AntiAbuse::Event', inverse_of: :user
+  has_one :abuse_user_metadata, class_name: 'AntiAbuse::UserMetadata', inverse_of: :user, dependent: :delete
   has_many :spam_logs,                dependent: :destroy
   has_many :builds,                   class_name: 'Ci::Build'
   has_many :pipelines,                class_name: 'Ci::Pipeline'
@@ -285,7 +306,6 @@ class User < ApplicationRecord
   has_many :notification_settings
   has_many :award_emoji, dependent: :destroy
   has_many :triggers, -> { not_expired }, class_name: 'Ci::Trigger', foreign_key: :owner_id
-  has_many :audit_events, foreign_key: :author_id, inverse_of: :user
   has_many :uploaded_uploads, class_name: 'Upload', foreign_key: :uploaded_by_user_id
 
   has_many :alert_assignees, class_name: '::AlertManagement::AlertAssignee', inverse_of: :assignee
@@ -298,6 +318,7 @@ class User < ApplicationRecord
 
   has_many :bulk_imports
   has_many :import_offline_exports, class_name: 'Import::Offline::Export', dependent: :delete_all
+  has_many :import_user_credentials, class_name: 'Import::UserCredential', dependent: :delete_all
   has_one :namespace_import_user, class_name: 'Import::NamespaceImportUser', inverse_of: :import_user
   has_one :placeholder_user_detail, class_name: 'Import::PlaceholderUserDetail', foreign_key: :placeholder_user_id, inverse_of: :placeholder_user
 
@@ -322,6 +343,8 @@ class User < ApplicationRecord
   has_one :status, class_name: 'UserStatus'
   has_one :user_preference
   has_one :user_detail
+  has_many :provisioned_agent_details, class_name: 'UserDetail', foreign_key: :provisioned_by_user_id, inverse_of: :provisioned_by_user
+  has_many :personal_agents, through: :provisioned_agent_details, source: :user
   has_one :user_highest_role
   has_one :credit_card_validation, class_name: '::Users::CreditCardValidation'
   has_one :phone_number_validation, class_name: '::Users::PhoneNumberValidation'
@@ -348,13 +371,14 @@ class User < ApplicationRecord
   has_many :revoked_user_achievements, class_name: 'Achievements::UserAchievement', foreign_key: 'revoked_by_user_id', inverse_of: :revoked_by_user
   has_many :achievements, through: :user_achievements, class_name: 'Achievements::Achievement', inverse_of: :users
   has_many :vscode_settings, class_name: 'VsCode::Settings::VsCodeSetting', inverse_of: :user
-  has_many :cluster_agent_activity_events, class_name: 'Clusters::Agents::ActivityEvent', foreign_key: :user_id, inverse_of: :user, dependent: :nullify
+  has_many :cluster_agent_activity_events, class_name: 'Clusters::Agents::ActivityEvent', inverse_of: :user, dependent: :nullify
   has_many :clusters, class_name: 'Clusters::Cluster', inverse_of: :user, dependent: :nullify
   has_many :cluster_agents, class_name: 'Clusters::Agent', foreign_key: :created_by_user_id, inverse_of: :created_by_user, dependent: :nullify
   has_many :cluster_agent_tokens, class_name: 'Clusters::AgentToken', foreign_key: :created_by_user_id, inverse_of: :created_by_user, dependent: :nullify
   has_many :deploy_tokens, class_name: 'DeployToken', foreign_key: :creator_id, inverse_of: :user, dependent: :nullify
   has_many :terraform_states, class_name: 'Terraform::State', foreign_key: :locked_by_user_id, inverse_of: :locked_by_user, dependent: :nullify
   has_many :terraform_state_versions, class_name: 'Terraform::StateVersion', foreign_key: :created_by_user_id, inverse_of: :created_by_user, dependent: :nullify
+  has_many :observability_project_o11y_settings, class_name: 'Observability::ProjectO11ySetting', foreign_key: :created_by_id, inverse_of: :created_by, dependent: :nullify
 
   has_many :broadcast_message_dismissals, class_name: 'Users::BroadcastMessageDismissal'
 
@@ -367,7 +391,7 @@ class User < ApplicationRecord
     presence: true,
     exclusion: { in: Gitlab::PathRegex::TOP_LEVEL_ROUTES, message: N_('%{value} is a reserved name') }
   validates :username, uniqueness: true, unless: :namespace
-  validate :username_not_reserved_ai_prefix, if: :username_changed?
+  validates_with Users::ReservedAiUsernameValidator, if: :username_changed?
   validate :username_not_shadowed_by_top_level_route, if: :username_changed?
   validate :username_not_assigned_to_pages_unique_domain, if: :username_changed?
   validates :name, presence: true, length: { maximum: 255 }
@@ -394,11 +418,11 @@ class User < ApplicationRecord
   validate :check_username_format, if: :username_changed?
 
   validates :theme_id, allow_nil: true, inclusion: { in: Gitlab::Themes.valid_ids,
-                                                     message: ->(*) { _("%{placeholder} is not a valid theme") % { placeholder: '%{value}' } } }
+                                                     message: ->(*) { format(_("%{placeholder} is not a valid theme"), placeholder: '%{value}') } }
   validates :color_mode_id, allow_nil: true, inclusion: { in: Gitlab::ColorModes.valid_ids,
-                                                          message: ->(*) { _("%{placeholder} is not a valid color mode") % { placeholder: '%{value}' } } }
+                                                          message: ->(*) { format(_("%{placeholder} is not a valid color mode"), placeholder: '%{value}') } }
   validates :color_scheme_id, allow_nil: true, inclusion: { in: Gitlab::ColorSchemes.valid_ids,
-                                                            message: ->(*) { _("%{placeholder} is not a valid color scheme") % { placeholder: '%{value}' } } }
+                                                            message: ->(*) { format(_("%{placeholder} is not a valid color scheme"), placeholder: '%{value}') } }
   validates :hide_no_ssh_key, allow_nil: false, inclusion: { in: [true, false] }
   validates :hide_no_password, allow_nil: false, inclusion: { in: [true, false] }
   validates :notified_of_own_activity, allow_nil: false, inclusion: { in: [true, false] }
@@ -425,14 +449,12 @@ class User < ApplicationRecord
   after_destroy :post_destroy_hook
   after_destroy :remove_key_cache
   after_save if: -> { (saved_change_to_email? || saved_change_to_confirmed_at?) && confirmed? } do
-    email_to_confirm = self.emails.find_by(email: self.email)
+    email_to_confirm = emails.find_by(email: email)
 
     if email_to_confirm.present?
-      if skip_confirmation_period_expiry_check
-        email_to_confirm.force_confirm
-      else
-        email_to_confirm.confirm
-      end
+      # The primary email already counts as verified. An expired confirmation
+      # period on an older row must not leave that row unverified.
+      email_to_confirm.force_confirm
     else
       ignore_cross_database_tables_if_factory_bot(%w[emails]) do
         add_primary_email_to_emails!
@@ -463,16 +485,19 @@ class User < ApplicationRecord
     followed_user_activity: 9,
     homepage: 12,
     assigned_merge_requests: 13,
-    review_merge_requests: 14
+    review_merge_requests: 14,
+    duo_home: 15
   }
 
   # Override enum setter for `dashboard` to support flipped mapping for rollout
   def dashboard=(value)
     if should_use_flipped_dashboard_mapping_for_rollout?
-      numeric_value = dashboard_enum_mapping[value.to_s]
+      # Pass unmapped values through so the enum still rejects them, rather than
+      # silently persisting the `nil` a missing mapping key would return.
+      numeric_value = dashboard_enum_mapping.fetch(value.to_s, value)
       super(numeric_value)
     else
-      super(value)
+      super
     end
   end
 
@@ -502,8 +527,6 @@ class User < ApplicationRecord
 
   # Determines if this user should use flipped dashboard enum mapping
   def should_use_flipped_dashboard_mapping_for_rollout?
-    return false unless Feature.enabled?(:personal_homepage, self)
-
     # Don't flip for SM admins who have no authorized projects as they go through different onboarding flow.
     return false if self_managed_admin? && !authorized_projects.exists?
 
@@ -532,27 +555,30 @@ class User < ApplicationRecord
     :organization_groups_projects_display, :organization_groups_projects_display=,
     :project_shortcut_buttons, :project_shortcut_buttons=,
     :keyboard_shortcuts_enabled, :keyboard_shortcuts_enabled=,
+    :emoji_autocomplete_enabled, :emoji_autocomplete_enabled=,
+    :emoji_skin_tone, :emoji_skin_tone=,
     :render_whitespace_in_code, :render_whitespace_in_code=,
     :markdown_surround_selection, :markdown_surround_selection=,
     :markdown_automatic_lists, :markdown_automatic_lists=,
     :markdown_maintain_indentation, :markdown_maintain_indentation=,
+    :markdown_shift_enter_line_break, :markdown_shift_enter_line_break=,
     :diffs_deletion_color, :diffs_deletion_color=,
     :diffs_addition_color, :diffs_addition_color=,
     :use_new_navigation, :use_new_navigation=,
     :pinned_nav_items, :pinned_nav_items=,
     :achievements_enabled, :achievements_enabled=,
+    :include_agent_contributions, :include_agent_contributions=,
     :enabled_following, :enabled_following=,
     :dpop_enabled, :dpop_enabled=,
-    :use_work_items_view, :use_work_items_view=,
     :text_editor, :text_editor=,
     :default_text_editor_enabled, :default_text_editor_enabled=,
-    :orbit_enabled, :orbit_enabled=,
     :orbit_agent_enabled, :orbit_agent_enabled=,
     :orbit_agentic_chat_enabled, :orbit_agentic_chat_enabled=,
     :orbit_other_foundational_agents_enabled, :orbit_other_foundational_agents_enabled=,
     :orbit_custom_agents_enabled, :orbit_custom_agents_enabled=,
     :merge_request_dashboard_list_type, :merge_request_dashboard_list_type=,
     :merge_request_dashboard_show_drafts, :merge_request_dashboard_show_drafts=,
+    :sidebar_navigation_mode, :sidebar_navigation_mode=,
     to: :user_preference
 
   delegate :path, to: :namespace, allow_nil: true, prefix: true
@@ -576,6 +602,9 @@ class User < ApplicationRecord
     to: :user_detail, allow_nil: true
   delegate :provisioned_by_project, :provisioned_by_project=,
     :provisioned_by_project_id, :provisioned_by_project_id=,
+    to: :user_detail, allow_nil: true
+  delegate :provisioned_by_user, :provisioned_by_user=,
+    :provisioned_by_user_id, :provisioned_by_user_id=,
     to: :user_detail, allow_nil: true
   delegate :project_authorizations_recalculated_at, :project_authorizations_recalculated_at=, to: :user_detail, allow_nil: true
   delegate :bot_namespace, :bot_namespace=, to: :user_detail, allow_nil: true
@@ -645,7 +674,7 @@ class User < ApplicationRecord
       transition active: :deactivated
     end
 
-    state :blocked, :ldap_blocked, :blocked_pending_approval, :banned do
+    state(*BLOCKED_STATES) do
       def blocked?
         true
       end
@@ -659,6 +688,7 @@ class User < ApplicationRecord
     after_transition any => :blocked do |user|
       user.run_after_commit do
         Users::DropPipelinesForBlockedUserWorker.perform_async(user.id)
+        Users::CancelImportsForBlockedUserWorker.perform_async(user.id)
       end
     end
 
@@ -677,6 +707,10 @@ class User < ApplicationRecord
 
       user.invalidate_authored_todo_user_pending_todo_cache_counts
 
+      user.run_after_commit do
+        Users::CancelImportsForBlockedUserWorker.perform_async(user.id)
+      end
+
       if Gitlab.com? # rubocop:disable Gitlab/AvoidGitlabInstanceChecks -- this is always necessary on GitLab.com
         user.run_after_commit do
           deep_clean_ci = user.custom_attributes.by_key(UserCustomAttribute::DEEP_CLEAN_CI_USAGE_WHEN_BANNED).exists?
@@ -687,6 +721,12 @@ class User < ApplicationRecord
             include_owned_projects_and_groups: deep_clean_ci
           )
         end
+      end
+    end
+
+    after_transition any => :active do |user|
+      user.run_after_commit do
+        UserProjectAccessChangedService.new(user.id).execute
       end
     end
     # rubocop: enable CodeReuse/ServiceClass
@@ -739,7 +779,6 @@ class User < ApplicationRecord
   scope :by_detumbled_emails, ->(detumbled_emails) do
     joins(:emails).where(emails: { detumbled_email: Array(detumbled_emails) })
   end
-  scope :for_todos, ->(todos) { where(id: todos.select(:user_id).distinct) }
   scope :with_emails, -> { preload(:emails) }
   scope :with_dashboard, ->(dashboard) { where(dashboard: dashboard) }
   scope :with_public_profile, -> { where(private_profile: false) }
@@ -770,10 +809,22 @@ class User < ApplicationRecord
   scope :order_oldest_last_activity, -> { reorder(arel_table[:last_activity_on].asc.nulls_first, arel_table[:id].desc) }
   scope :ordered_by_id_desc, -> { reorder(arel_table[:id].desc) }
   scope :ordered_by_name_asc_id_desc, -> { order(name: :asc, id: :desc) }
-  scope :order_random, -> { order(Arel.sql('random()')) }
 
-  scope :dormant, -> { with_state(:active).human_or_service_user.where('last_activity_on <= ?', Gitlab::CurrentSettings.deactivate_dormant_users_period.day.ago.to_date) }
-  scope :with_no_activity, -> { with_state(:active).human_or_service_user.where(last_activity_on: nil).where('created_at <= ?', MINIMUM_DAYS_CREATED.day.ago.to_date) }
+  # .dormant and .with_no_activity feed DeactivateDormantUsersWorker. Like #no_recent_activity?,
+  # they count current_sign_in_at as activity, so the worker does not select users it then refuses.
+  scope :dormant, -> do
+    period = Gitlab::CurrentSettings.deactivate_dormant_users_period
+    with_state(:active).human_or_service_user
+      .where('last_activity_on <= ?', period.days.ago.to_date)
+      .where(current_sign_in_at: [nil, ..period.days.ago])
+  end
+  scope :with_no_activity, -> do
+    period = Gitlab::CurrentSettings.deactivate_dormant_users_period
+    with_state(:active).human_or_service_user
+      .where(last_activity_on: nil)
+      .where('created_at <= ?', MINIMUM_DAYS_CREATED.day.ago.to_date)
+      .where(current_sign_in_at: [nil, ..period.days.ago])
+  end
   scope :by_provider_and_extern_uid, ->(provider, extern_uid) { joins(:identities).merge(Identity.with_extern_uid(provider, extern_uid)) }
   scope :ldap, -> { joins(:identities).where('identities.provider LIKE ?', 'ldap%') }
   scope :by_ids, ->(ids) { where(id: ids) }
@@ -800,6 +851,9 @@ class User < ApplicationRecord
 
   scope :left_join_user_detail, -> { left_joins(:user_detail) }
   scope :preload_user_detail, -> { preload(:user_detail) }
+  scope :preload_user_preference_and_push_subscriptions, -> do
+    preload(:user_preference, :mobile_device_push_subscriptions)
+  end
 
   scope :by_bot_namespace_ids, ->(namespace_ids) do
     project_bot.joins(:user_detail).where(user_detail: { bot_namespace_id: namespace_ids })
@@ -815,6 +869,13 @@ class User < ApplicationRecord
 
   scope :member_of_organization, ->(organization) do
     joins(:organization_users).where(organization_users: { organization: organization })
+  end
+  scope :not_member_of_organization, ->(organization) do
+    where_not_exists(
+      Organizations::OrganizationUser
+        .in_organization(organization)
+        .where(Organizations::OrganizationUser.arel_table[:user_id].eq(arel_table[:id]))
+    )
   end
   scope :with_provisioning_group, ->(group) do
     joins(:user_detail).where(user_detail: { provisioned_by_group: group })
@@ -847,7 +908,7 @@ class User < ApplicationRecord
 
     check_ldap_if_ldap_blocked!
 
-    can?(:log_in)
+    Ability.allowed?(self, :log_in)
   end
 
   # The messages for these keys are defined in `devise.en.yml`
@@ -970,7 +1031,8 @@ class User < ApplicationRecord
     # Devise method overridden to allow sign in with email or username
     def find_for_database_authentication(warden_conditions)
       conditions = warden_conditions.dup
-      if login = conditions.delete(:login)
+      login = conditions.delete(:login)
+      if login
         where(conditions).find_by("lower(username) = :value OR lower(email) = :value", value: login.downcase.strip)
       else
         find_by(conditions)
@@ -1302,6 +1364,10 @@ class User < ApplicationRecord
       exists?(username: username)
     end
 
+    def pluck_usernames
+      pluck(:username)
+    end
+
     def id_exists?(id)
       exists?(id: id)
     end
@@ -1406,7 +1472,7 @@ class User < ApplicationRecord
       save!(validate: false) if result
       result
     else
-      super(code)
+      super
     end
   end
 
@@ -1462,10 +1528,10 @@ class User < ApplicationRecord
 
   def disable_two_factor!
     transaction do
-      self.disable_second_factor_webauthn!
-      self.disable_two_factor_otp!
-      self.reset_backup_codes!
-      self.set_email_otp_required_after_based_on_restrictions(save: true)
+      disable_second_factor_webauthn!
+      disable_two_factor_otp!
+      reset_backup_codes!
+      set_email_otp_required_after_based_on_restrictions(save: true)
     end
   end
 
@@ -1484,11 +1550,11 @@ class User < ApplicationRecord
   end
 
   def disable_second_factor_webauthn!
-    self.second_factor_webauthn_registrations.destroy_all # rubocop:disable Cop/DestroyAll
+    second_factor_webauthn_registrations.destroy_all # rubocop:disable Cop/DestroyAll
   end
 
   def destroy_second_factor_webauthn_device(device_id)
-    self.second_factor_webauthn_registrations.find(device_id).destroy
+    second_factor_webauthn_registrations.find(device_id).destroy
   end
 
   def reset_backup_codes!
@@ -1595,17 +1661,15 @@ class User < ApplicationRecord
   end
 
   def commit_email_or_default
-    if self.commit_email == Gitlab::PrivateCommitEmail::TOKEN
-      return private_commit_email
-    end
+    return private_commit_email if commit_email == Gitlab::PrivateCommitEmail::TOKEN
 
     # The commit email is the same as the primary email if undefined
-    self.commit_email.presence || self.email
+    commit_email.presence || email
   end
 
   def notification_email_or_default
     # The notification email is the same as the primary email if undefined
-    self.notification_email.presence || self.email
+    notification_email.presence || email
   end
 
   def private_commit_email
@@ -1614,7 +1678,7 @@ class User < ApplicationRecord
 
   # see if the new email is already a verified secondary email
   def check_for_verified_email
-    skip_reconfirmation! if emails.confirmed.where(email: self.email).any?
+    skip_reconfirmation! if emails.confirmed.where(email: email).any?
   end
 
   def update_invalid_gpg_signatures
@@ -1652,7 +1716,7 @@ class User < ApplicationRecord
     authorized_groups&.top_level&.pluck(:id)
   end
 
-  # Used to search on the user's authorized_groups effeciently by using a CTE
+  # Used to search on the user's authorized_groups efficiently by using a CTE
   def search_on_authorized_groups(query, use_minimum_char_limit: true)
     authorized_groups_cte = Gitlab::SQL::CTE.new(:authorized_groups, authorized_groups)
     authorized_groups_cte_alias = authorized_groups_cte.table.alias(Group.table_name)
@@ -1667,35 +1731,20 @@ class User < ApplicationRecord
     groups.self_and_descendants
   end
 
-  # Returns a relation of groups the user has access to, including their parent
-  # and child groups (recursively).
-  def all_expanded_groups
-    groups = groups_with_at_least_minimal_access
-    return groups if groups.empty?
-
-    Gitlab::ObjectHierarchy.new(groups).all_objects
-  end
-
-  def expanded_groups_requiring_two_factor_authentication
-    all_expanded_groups.where(require_two_factor_authentication: true)
-  end
-
-  def source_groups_of_two_factor_authentication_requirement
-    Gitlab::ObjectHierarchy.new(expanded_groups_requiring_two_factor_authentication)
-      .all_objects
-      .where(id: groups_with_at_least_minimal_access)
-  end
-
-  def direct_groups_with_route
-    groups.with_route.order_id_asc
-  end
-
-  def first_group_paths
-    first_groups = direct_groups_with_route.take(FIRST_GROUP_PATHS_LIMIT + 1)
-
-    return if first_groups.count > FIRST_GROUP_PATHS_LIMIT
-
-    first_groups.map(&:full_path).sort!
+  # Deliberately unbounded: shared by the OIDC groups_direct claim
+  # (config/initializers/doorkeeper_openid_connect.rb) and
+  # Authn::IamService::UserinfoClaimsBuilder, which must return the same
+  # complete group list for claim parity between the two (see
+  # spec/services/authn/iam_service/userinfo_claims_builder_parity_spec.rb).
+  # Callers needing frequency protection should rate-limit, not truncate.
+  #
+  # Intentionally kept identical to the pre-existing Doorkeeper query
+  # (map(&:full_path) with with_route, not pluck('routes.path')) to avoid
+  # any behavioral change to this claim.
+  def direct_groups_full_paths
+    groups.joins(:route).with_route
+      .allow_cross_joins_across_databases(url: "https://gitlab.com/gitlab-org/gitlab/-/issues/420046")
+      .map(&:full_path)
   end
 
   # rubocop: disable CodeReuse/ServiceClass
@@ -1816,20 +1865,8 @@ class User < ApplicationRecord
     highest_role > Gitlab::Access::GUEST
   end
 
-  def can_create_group?
-    can?(:create_group)
-  end
-
-  def can_leave_group?(group)
-    can?(:destroy_group_member, group.member(self))
-  end
-
   def can_select_namespace?
     has_groups_allowing_project_creation? || admin
-  end
-
-  def can?(action, subject = :global, **opts)
-    Ability.allowed?(self, action, subject, **opts)
   end
 
   def confirm_deletion_with_password?
@@ -1872,14 +1909,6 @@ class User < ApplicationRecord
 
   def namespace_id
     namespace.try :id
-  end
-
-  def already_forked?(project)
-    !!fork_of(project)
-  end
-
-  def fork_of(project)
-    namespace.find_fork_of(project)
   end
 
   def password_based_omniauth_user?
@@ -1935,16 +1964,16 @@ class User < ApplicationRecord
   end
 
   def sanitize_name
-    return unless self.name
+    return unless name
 
-    self.name = self.name.gsub(%r{(?:</?[^>]*>|<|>)}, '-')
+    self.name = name.gsub(%r{(?:</?[^>]*>|<|>)}, '-')
   end
 
   def unset_secondary_emails_matching_deleted_email!(deleted_email)
     secondary_email_attribute_changed = false
     SECONDARY_EMAIL_ATTRIBUTES.each do |attribute|
       if read_attribute(attribute) == deleted_email
-        self.write_attribute(attribute, nil)
+        write_attribute(attribute, nil)
         secondary_email_attribute_changed = true
       end
     end
@@ -2025,14 +2054,7 @@ class User < ApplicationRecord
   def has_active_non_default_organization?
     organizations.without_default.with_states(:active).exists?
   end
-
-  def can_leave_project?(member_or_project)
-    return can?(:destroy_project_member, member_or_project) if member_or_project.is_a?(ProjectMember)
-
-    return can?(:destroy_project_member, member_or_project.member(self)) if member_or_project.is_a?(Project)
-
-    false
-  end
+  strong_memoize_attr :has_active_non_default_organization?
 
   def full_website_url
     return "http://#{website_url}" unless %r{\Ahttps?://}.match?(website_url)
@@ -2158,18 +2180,18 @@ class User < ApplicationRecord
   end
 
   def set_username_errors
-    namespace_path_errors = self.errors.delete(:"namespace.path")
+    namespace_path_errors = errors.delete(:"namespace.path")
 
     return unless namespace_path_errors&.any?
 
     if namespace_path_errors.include?('has already been taken') && !User.exists?(username: username)
-      self.errors.add(:base, :username_exists_as_a_different_namespace)
+      errors.add(:base, :username_exists_as_a_different_namespace)
     else
       namespace_path_errors.each do |msg|
         # Already handled by username validation.
         next if msg.ends_with?('is a reserved name')
 
-        self.errors.add(:username, msg)
+        errors.add(:username, msg)
       end
     end
   end
@@ -2225,37 +2247,20 @@ class User < ApplicationRecord
   end
   # rubocop: enable CodeReuse/ServiceClass
 
-  def starred?(project)
-    starred_projects.exists?(project.id)
-  end
-
-  def toggle_star(project)
-    UsersStarProject.transaction do
-      user_star_project = users_star_projects
-          .where(project: project, user: self).lock(true).first
-
-      if user_star_project
-        user_star_project.destroy
-      else
-        UsersStarProject.create!(project: project, user: self)
-      end
-    end
-  end
-
   def following?(user)
-    self.followees.exists?(user.id)
+    followees.exists?(user.id)
   end
 
   def followed_by?(user)
-    self.followers.include?(user)
+    followers.include?(user)
   end
 
   def follow(user)
     return false unless following_users_allowed?(user)
 
     begin
-      followee = Users::UserFollowUser.create(follower_id: self.id, followee_id: user.id)
-      self.followees.reset if followee.persisted?
+      followee = Users::UserFollowUser.create(follower_id: id, followee_id: user.id)
+      followees.reset if followee.persisted?
       followee
     rescue ActiveRecord::RecordNotUnique
       nil
@@ -2263,25 +2268,13 @@ class User < ApplicationRecord
   end
 
   def following_users_allowed?(user)
-    return false if self.id == user.id
+    return false if id == user.id
 
     enabled_following && user.enabled_following
   end
 
   def has_groups_allowing_project_creation?
     groups_allowing_project_creation.exists?
-  end
-
-  def forkable_namespaces
-    strong_memoize(:forkable_namespaces) do
-      personal_namespace = Namespace.where(id: namespace_id)
-
-      Namespace.from_union(
-        [
-          groups_allowing_project_creation,
-          personal_namespace
-        ])
-    end
   end
 
   def manageable_groups(include_groups_with_developer_access: false)
@@ -2355,7 +2348,8 @@ class User < ApplicationRecord
       .select(:namespace_id)
     )
 
-    Ci::ProjectMirror.from_union([projects, namespace_projects])
+    # Callers only test membership, so we keep duplicates and `LIMIT 1` stops at the first row
+    Ci::ProjectMirror.from_union([projects, namespace_projects], remove_duplicates: false)
   end
 
   # Lists runners that are available to the user
@@ -2422,7 +2416,13 @@ class User < ApplicationRecord
     end
 
     @global_notification_setting = notification_settings.find_or_initialize_by(source: nil)
-    @global_notification_setting.update(level: NotificationSetting.levels[DEFAULT_NOTIFICATION_LEVEL]) unless @global_notification_setting.persisted?
+
+    unless @global_notification_setting.persisted?
+      Gitlab::Database::QueryAnalyzers::PreventWritesOnGet.allow_write_on_get(
+        url: 'https://gitlab.com/gitlab-org/gitlab/-/issues/608670') do
+        @global_notification_setting.update(level: NotificationSetting.levels[DEFAULT_NOTIFICATION_LEVEL])
+      end
+    end
 
     @global_notification_setting
   end
@@ -2547,13 +2547,27 @@ class User < ApplicationRecord
 
   def assigned_open_issues_count(force: false)
     Rails.cache.fetch(['users', id, 'assigned_open_issues_count'], force: force, expires_in: COUNT_CACHE_VALIDITY_PERIOD) do
-      IssuesFinder.new(self, assignee_id: self.id, state: 'opened', non_archived: true).execute.count
+      IssuesFinder.new(self, assignee_id: id, state: 'opened', non_archived: true).execute.count
     end
   end
 
   def todos_pending_count(force: false)
-    Rails.cache.fetch(['users', id, 'todos_pending_count'], force: force, expires_in: COUNT_CACHE_VALIDITY_PERIOD) do
-      TodosFinder.new(users: self, state: :pending).execute.count
+    cache_key, isolated_organization_id = Todos::PendingCountCache.read_key(self)
+
+    Rails.cache.fetch(cache_key, force: force, expires_in: COUNT_CACHE_VALIDITY_PERIOD) do |_key, options|
+      todos = isolated_organization_id ? Todo.for_organization(isolated_organization_id) : Todo
+      snooze_expiry = Todos::PendingCountCache.snooze_expiries(todos, [id])[id]
+
+      count = if Todo.bounded_pending_count?(self)
+                todos.pending_count_by_user_id([id]).fetch(id, 0)
+              else
+                todos = TodosFinder.new(users: self, state: :pending).execute
+                todos = todos.for_organization(isolated_organization_id) if isolated_organization_id
+                todos.count
+              end
+
+      options.expires_in = Todos::PendingCountCache.expires_in(snooze_expiry)
+      count
     end
   end
 
@@ -2564,6 +2578,8 @@ class User < ApplicationRecord
   end
 
   def update_todos_count_cache
+    # Deletes the key the forced fetch doesn't refresh, so a count cached before the isolation state changed can't go stale.
+    Todos::PendingCountCache.delete(id, organization_id)
     todos_pending_count(force: true)
   end
 
@@ -2586,7 +2602,7 @@ class User < ApplicationRecord
   end
 
   def invalidate_todos_cache_counts
-    Rails.cache.delete(['users', id, 'todos_pending_count'])
+    Todos::PendingCountCache.delete(id, organization_id)
   end
 
   def invalidate_personal_projects_count
@@ -2595,10 +2611,7 @@ class User < ApplicationRecord
 
   def invalidate_authored_todo_user_pending_todo_cache_counts
     # Invalidate the todo cache counts for other users with pending todos authored by the user
-    cache_keys = authored_todos.pending.distinct.pluck(:user_id).map { |id| ['users', id, 'todos_pending_count'] }
-    Gitlab::Instrumentation::RedisClusterValidator.allow_cross_slot_commands do
-      Rails.cache.delete_multi(cache_keys)
-    end
+    Todos::PendingCountCache.delete_for_user_ids(authored_todos.pending.distinct.pluck(:user_id))
   end
 
   # This is copied from Devise::Models::Lockable#valid_for_authentication?, as our auth
@@ -2637,12 +2650,17 @@ class User < ApplicationRecord
     self.admin = (new_level == 'admin')
   end
 
+  # A personal agent acting for this user never gets their admin access, wherever admin? is checked.
+  def admin? # rubocop:disable Gitlab/OmniscientClassMethods -- overrides the admin attribute, so every admin? check honors it
+    super && !Gitlab::Auth::PersonalAgent.acting_for?(self)
+  end
+
   def can_read_all_resources?
-    can?(:read_all_resources)
+    Ability.allowed?(self, :read_all_resources)
   end
 
   def can_admin_all_resources?
-    can?(:admin_all_resources)
+    Ability.allowed?(self, :admin_all_resources)
   end
 
   def owns_organization?(organization)
@@ -2658,20 +2676,7 @@ class User < ApplicationRecord
   end
 
   def can_update_organization?(organization)
-    can?(:update_organization, organization)
-  end
-
-  def update_two_factor_requirement
-    # No-op on frozen records: production records are never frozen,
-    # so this only guards frozen shared test fixtures from a lazy write.
-    return if frozen?
-
-    periods = expanded_groups_requiring_two_factor_authentication.pluck(:two_factor_grace_period)
-
-    self.require_two_factor_authentication_from_group = periods.any?
-    self.two_factor_grace_period = periods.min || User.column_defaults['two_factor_grace_period']
-
-    save
+    Ability.allowed?(self, :update_organization, organization)
   end
 
   # each existing user needs to have a `feed_token`.
@@ -2732,14 +2737,14 @@ class User < ApplicationRecord
   #
   # Returns a Hash mapping project ID -> maximum access level.
   def max_member_access_for_project_ids(project_ids)
-    Gitlab::SafeRequestLoader.execute(
-      resource_key: max_member_access_for_resource_key(Project),
-      resource_ids: project_ids,
-      default_value: Gitlab::Access::NO_ACCESS
-    ) do |project_ids|
-      project_authorizations.where(project: project_ids)
-                            .group(:project_id)
-                            .maximum(:access_level)
+    Gitlab::Instrumentation::Authz.measure do
+      Gitlab::SafeRequestLoader.execute(
+        resource_key: max_member_access_for_resource_key(Project),
+        resource_ids: project_ids,
+        default_value: Gitlab::Access::NO_ACCESS
+      ) do |project_ids|
+        Authz::UserProjectGrants.new(id).max_access_levels(project_ids)
+      end
     end
   end
 
@@ -2769,6 +2774,8 @@ class User < ApplicationRecord
 
     if Feature.enabled?(:enforce_acceptance_of_changed_terms)
       !!ApplicationSetting::Term.latest&.accepted_by_user?(self)
+    elsif Feature.enabled?(:read_terms_acceptance_from_term_agreements, self)
+      !!term_agreements.order(updated_at: :desc, id: :desc).pick(:accepted)
     else
       accepted_term_id.present?
     end
@@ -2780,7 +2787,7 @@ class User < ApplicationRecord
   end
 
   def requires_usage_stats_consent?
-    self.admin? && 7.days.ago > self.created_at && !has_current_license? && User.single_user? && !consented_usage_stats?
+    admin? && 7.days.ago > created_at && !has_current_license? && User.single_user? && !consented_usage_stats?
   end
 
   # Avoid migrations only building user preference object when needed.
@@ -2802,7 +2809,7 @@ class User < ApplicationRecord
   end
 
   def can_log_in_with_non_expired_password?
-    can?(:log_in) && !password_expired_if_applicable?
+    Ability.allowed?(self, :log_in) && !password_expired_if_applicable?
   end
 
   def can_be_deactivated?
@@ -2949,7 +2956,7 @@ class User < ApplicationRecord
   end
 
   def add_admin_note(new_note)
-    self.note = "#{new_note}\n#{self.note}"
+    self.note = "#{new_note}\n#{note}"
   end
 
   # rubocop: disable CodeReuse/ServiceClass
@@ -2976,7 +2983,7 @@ class User < ApplicationRecord
     @free_or_trial_owned_group_ids ||= owned_groups.free_or_trial.ids
   end
 
-  def ai_service_account?
+  def composite_ai_service_account?
     service_account? && composite_identity_enforced?
   end
 
@@ -2984,6 +2991,13 @@ class User < ApplicationRecord
     return false unless service_account?
 
     provisioned_by_project_id.present?
+  end
+
+  def sa_provisioned_for_project?(project)
+    return false unless project
+    return false unless service_account?
+
+    provisioned_by_project_id == project.id
   end
 
   def sa_provisioned_by_subgroup?
@@ -3005,10 +3019,10 @@ class User < ApplicationRecord
   end
 
   def authorization_user
-    return self unless service_account? && composite_identity_enforced?
+    return self unless composite_ai_service_account?
 
-    identity = ::Gitlab::Auth::Identity.currently_linked
-    return self unless identity&.linked?
+    identity = ::Gitlab::Auth::Identity.new(self)
+    return self unless identity.linked?
 
     identity.scoped_user
   end
@@ -3018,6 +3032,9 @@ class User < ApplicationRecord
       errors.add(:base, _('You cannot update the username of a service account associated with a composite identity.'))
     end
   end
+
+  # method overridden in EE
+  def skip_enterprise_user_email_change_restrictions!; end
 
   protected
 
@@ -3052,7 +3069,7 @@ class User < ApplicationRecord
   def consume_otp!(otp, timestamp)
     timestep = timestamp / otp.interval
 
-    if self.consumed_timestep != timestep
+    if consumed_timestep != timestep
       self.consumed_timestep = timestep
       return true if Gitlab::Database.read_only?
 
@@ -3064,11 +3081,6 @@ class User < ApplicationRecord
   end
 
   private
-
-  # method overridden in EE
-  def groups_with_at_least_minimal_access
-    groups
-  end
 
   def self_managed_admin?
     can_admin_all_resources?
@@ -3147,7 +3159,7 @@ class User < ApplicationRecord
 
   # rubocop: disable CodeReuse/ServiceClass
   def add_primary_email_to_emails!
-    Emails::CreateService.new(self, user: self, email: self.email).execute(confirmed_at: self.confirmed_at)
+    Emails::CreateService.new(self, user: self, email: email).execute(confirmed_at: confirmed_at)
   end
   # rubocop: enable CodeReuse/ServiceClass
 
@@ -3158,7 +3170,9 @@ class User < ApplicationRecord
   def notification_email_verified
     return if notification_email.blank? || temp_oauth_email?
 
-    errors.add(:notification_email, _("must be an email you have verified")) unless verified_emails.include?(notification_email_or_default)
+    unless verified_emails.include?(notification_email_or_default)
+      errors.add(:notification_email, _("must be an email you have verified"))
+    end
   end
 
   def update_home_organization_user
@@ -3174,7 +3188,9 @@ class User < ApplicationRecord
   def commit_email_verified
     return if commit_email.blank?
 
-    errors.add(:commit_email, _("must be an email you have verified")) unless verified_emails.include?(commit_email_or_default)
+    unless verified_emails.include?(commit_email_or_default)
+      errors.add(:commit_email, _("must be an email you have verified"))
+    end
   end
 
   def callout_dismissed?(callout, ignore_dismissal_earlier_than)
@@ -3204,7 +3220,7 @@ class User < ApplicationRecord
     # this call only gets called in the uncommon situation where the
     # user is an admin and the only user in the instance, this shouldn't
     # cause too much load on the system.
-    ApplicationSetting.current_without_cache&.usage_stats_set_by_user_id == self.id
+    ApplicationSetting.current_without_cache&.usage_stats_set_by_user_id == id
   end
 
   def ensure_user_rights_and_limits
@@ -3344,15 +3360,6 @@ class User < ApplicationRecord
       # We cannot disclose the Pages unique domain, hence returning generic error message
       errors.add(:username, _('has already been taken'))
     end
-  end
-
-  def username_not_reserved_ai_prefix
-    return if skip_ai_prefix_validation
-    return if internal?
-
-    return unless RESERVED_AI_USERNAME_PREFIXES.any? { |prefix| username.downcase.start_with?(prefix) }
-
-    errors.add(:username, _("starting with 'duo-', 'duo_', 'ai-' or 'ai_' is reserved for GitLab AI entities. Please choose a different name."))
   end
 
   def username_not_shadowed_by_top_level_route

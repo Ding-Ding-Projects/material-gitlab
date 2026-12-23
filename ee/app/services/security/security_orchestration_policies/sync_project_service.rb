@@ -3,18 +3,21 @@
 module Security
   module SecurityOrchestrationPolicies
     class SyncProjectService < BaseProjectPolicyService
-      def initialize(security_policy:, project:, policy_changes:)
+      def initialize(security_policy:, project:, policy_changes:, defer_policy_mr_sync: false)
         super(security_policy: security_policy, project: project)
         @policy_changes = policy_changes
+        @defer_policy_mr_sync = defer_policy_mr_sync
       end
 
       def execute
+        return if bypass_settings_only_sync_without_automatic_bypass?
+
         if policy_diff.any_changes?
           # Existing policy has been changed.
           sync_policy_changes
         else
           # Policy has just been created, link it.
-          link_policy
+          link_policy(defer_policy_mr_sync: defer_policy_mr_sync)
         end
 
         schedule_warn_mode_audit_events_worker
@@ -22,7 +25,7 @@ module Security
 
       private
 
-      attr_reader :policy_changes
+      attr_reader :policy_changes, :defer_policy_mr_sync
 
       def policy_diff
         Security::SecurityOrchestrationPolicies::PolicyDiff::Diff.from_json(
@@ -33,13 +36,17 @@ module Security
 
       def sync_policy_changes
         return unlink_policy if should_unlink_policy?
-        return link_policy if should_link_policy?
+        # Linking reapplies no other change, so only a scope or status change can skip unchanged merge requests
+        return link_policy(reevaluate_all_merge_requests: diff_beyond_scope_or_status?) if should_link_policy?
         return if policy_disabled_or_scope_inapplicable?
 
         if security_policy.type_approval_policy?
           sync_approval_policy_diff(policy_diff)
           sync_project_finding_enrichments
           track_branch_exceptions_bypass_settings
+          # Branches/branch_type only live on rule content, so skip the Gitaly-touching check
+          # when this sync didn't touch any rule (e.g. an approvers-only edit).
+          track_target_branch_not_protected if policy_diff.rules_diff.any_changes?
         elsif security_policy.type_pipeline_execution_schedule_policy?
           cancel_policy_pipelines_for_project if policy_diff.schedule_snoozed?
           recreate_pipeline_execution_schedule_project_schedules(project, security_policy)
@@ -48,8 +55,27 @@ module Security
         end
       end
 
+      # @note Only the automatic bypass recheck needs a sync caused only by bypass_settings.
+      def bypass_settings_only_sync_without_automatic_bypass?
+        return false unless policy_diff.bypass_settings_changed?
+
+        needs_sync = policy_diff.needs_project_sync_besides_bypass_settings?(
+          approval_policy: security_policy.type_approval_policy?
+        )
+
+        !needs_sync && !Security::ScanResultPolicies::AutomaticMergeRequestBypass.enabled?(project)
+      end
+
+      def diff_beyond_scope_or_status?
+        policy_diff.rules_diff.any_changes? || (policy_diff.diff.keys.map(&:to_sym) - %i[policy_scope enabled]).any?
+      end
+
       def should_unlink_policy?
-        policy_status_changed_and_disabled? || policy_scope_changed_and_unscoped?
+        return false unless policy_status_changed_and_disabled? || policy_scope_changed_and_unscoped?
+
+        # Scope and status changes fan out to every project of the configuration, so skip the
+        # costly cleanup for projects that never had the policy.
+        unlink_policy_needed?
       end
 
       def should_link_policy?

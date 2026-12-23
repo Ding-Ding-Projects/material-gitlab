@@ -1,7 +1,7 @@
 ---
-stage: Application Security Testing
+stage: Security Factory
 group: Composition Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Migrating to dependency scanning using SBOM
 ---
 
@@ -45,7 +45,7 @@ determine which projects are affected.
 
 The [Dependency Scanning migration evaluator](https://dependency-scanning-migration-evaluator-cb84d1.gitlab.io/)
 generates a tailored migration checklist based on how dependency scanning is configured in your projects.
-It asks about your enablement path, language ecosystems, CI/CD customizations, and (for self-managed instances)
+It asks about your enablement path, language ecosystems, CI/CD customizations, and (for GitLab Self-Managed instances)
 Package Metadata Database sync status. The evaluator produces:
 
 - An effort estimate (minimal, moderate, significant, or complex).
@@ -69,7 +69,7 @@ Use the following list to find the migration path that applies to you:
   template by following the [generic migration steps](#migrate-to-dependency-scanning-using-sbom),
   then apply any [language-specific instructions](#language-specific-instructions).
 - CI/CD component: The [main component](https://gitlab.com/components/dependency-scanning/-/tree/main/templates/main)
-  already uses the new analyzer but older versions (v0 and v1) lag behind on the analyzer version and on supported inputs.
+  already uses the new analyzer, but older versions (v0 and v1) lag behind on the analyzer version and on supported inputs.
   Bump the include to the `v2` version and apply any [language-specific instructions](#language-specific-instructions).
   If you use a specialized Android, Rust, Swift, or CocoaPods component, migrate to the main component.
 - Scan Execution Policies (SEP) or Pipeline Execution Policies (PEP): Edit the policy to reference the `v2` template,
@@ -93,7 +93,7 @@ Before you migrate, an administrator should:
   used by your projects are selected. For more information, see
   [choose package registry metadata to sync](../../../administration/settings/security_and_compliance.md#choose-package-registry-metadata-to-sync).
 - For offline or firewalled instances, follow
-  [enabling the Package Metadata Database](../../../topics/offline/quick_start_guide.md#enabling-the-package-metadata-database).
+  [Package Metadata Database for offline instances](../../../topics/offline/package-metadata-database.md).
 
 If PMDB synchronization is not complete for a package type that your
 projects use, the new analyzer cannot resolve advisories for the corresponding
@@ -116,6 +116,16 @@ You can also locate legacy usage in your CI/CD configuration:
   `gemnasium-maven-dependency_scanning`, `gemnasium-python-dependency_scanning`)
   in `.gitlab-ci.yml` files, policy YAML, or downstream jobs that use them in
   `needs:` or `dependencies:`.
+
+### Plan for scan volume
+
+Before you migrate a high-volume project, estimate the number of SBOM scans across all pipelines in the project each hour.
+Scans above [50 per project per hour](../../../administration/instance_limits.md#dependency-scanning-using-sbom-limits)
+run at a lower priority and can take longer to complete.
+
+To reduce scan volume, avoid redundant pipelines.
+To reduce the work in each scan, use the
+[scan scope options](dependency_scanning_sbom/_index.md#improve-scanning-performance).
 
 ## Understand the changes
 
@@ -147,7 +157,7 @@ Key changes:
 
 When using the legacy dependency scanning feature, all scanning work happens in your CI/CD pipeline. When running a scan, the Gemnasium analyzer handles two critical tasks simultaneously: it identifies your project's dependencies and immediately performs a security analysis of those dependencies using a local copy of the GitLab advisory database and its specific security scanning engine. Then, it outputs results into various reports (CycloneDX SBOM and dependency scanning security report).
 
-On the other hand, the dependency scanning using SBOM feature relies on a decomposed dependency analysis approach that separates dependency detection from other analyses, like static reachability or vulnerability scanning. While these tasks are still executed in the same CI/CD job, they function as decoupled, reusable components. For instance, the vulnerability scanning analysis reuses the unified engine, the GitLab SBOM vulnerability scanner, that also supports GitLab continuous vulnerability scanning features. This also opens up opportunity for future integration points, enabling more flexible vulnerability scanning workflows.
+On the other hand, the dependency scanning using SBOM feature relies on a decomposed dependency analysis approach that separates dependency detection from other analyses, like static reachability or vulnerability scanning. While these tasks are still executed in the same CI/CD job, they function as decoupled, reusable components. For instance, the vulnerability scanning analysis reuses the unified engine, the GitLab SBOM vulnerability scanner, that also supports GitLab continuous vulnerability scanning features. This also opens up an opportunity for future integration points, enabling more flexible vulnerability scanning workflows.
 
 Read more about how dependency scanning using SBOM [scans an application](dependency_scanning_sbom/_index.md#how-it-scans-an-application).
 
@@ -183,6 +193,89 @@ artifact (with `needs:` or `dependencies:`) continue to work after the
 migration, though the producing job name changes from
 `gemnasium-dependency_scanning` (and its Maven and Python variants) to
 `dependency-scanning`.
+
+## Gradual migration in large shared-CI environments
+
+Large organizations that manage many projects through shared CI/CD templates might not be able to
+migrate all projects to SBOM-based dependency scanning at once. In these environments, you can run
+the legacy Gemnasium-based template and the v2 SBOM-based template side by side, migrating projects
+gradually.
+
+### Dual-template pattern
+
+Create separate shared include files for legacy and v2 dependency scanning, then have each project
+opt into the appropriate one:
+
+- A shared include for legacy Gemnasium projects that continues to use
+  `Jobs/Dependency-Scanning.latest.gitlab-ci.yml`.
+- A separate shared include for SBOM-based projects that uses
+  `Jobs/Dependency-Scanning.v2.gitlab-ci.yml`.
+
+For example, in a group-level CI/CD configuration repository:
+
+```yaml
+# templates/dependency-scanning-legacy.yml
+# Legacy Gemnasium-based dependency scanning.
+# Used by projects that have not yet migrated to SBOM-based scanning.
+include:
+  - template: Jobs/Dependency-Scanning.latest.gitlab-ci.yml
+  - local: ci/security-images.yml
+```
+
+```yaml
+# templates/dependency-scanning-v2.yml
+# SBOM-based dependency scanning.
+# Used by projects that have migrated to the v2 template.
+include:
+  - template: Jobs/Dependency-Scanning.v2.gitlab-ci.yml
+  - local: ci/security-images.yml
+```
+
+Both shared include files include `ci/security-images.yml`, which sets the registry
+for the analyzer images:
+
+```yaml
+# ci/security-images.yml
+variables:
+  SECURE_ANALYZERS_PREFIX: "my-registry.example.com/gitlab/security-products"
+```
+
+Set `SECURE_ANALYZERS_PREFIX` in this file, not `DS_ANALYZER_IMAGE`.
+Both templates set `DS_ANALYZER_IMAGE` at the job level, so a global value in a shared include
+file does not override it.
+Include `ci/security-images.yml` after the template, so that its value takes precedence over the
+template's default.
+For more information, see
+[variable precedence in the v2 template](dependency_scanning_sbom/_index.md#variable-precedence-in-the-v2-template).
+
+Then, in each project's CI/CD configuration, include only the relevant shared file:
+
+```yaml
+# Project that has migrated to SBOM-based scanning
+include:
+  - project: 'my-group/ci-templates'
+    file: 'templates/dependency-scanning-v2.yml'
+```
+
+```yaml
+# Project still using legacy Gemnasium scanning
+include:
+  - project: 'my-group/ci-templates'
+    file: 'templates/dependency-scanning-legacy.yml'
+```
+
+This pattern allows you to:
+
+- Migrate projects one at a time without disrupting other projects.
+- Set the analyzer registry (`SECURE_ANALYZERS_PREFIX`) in one shared file, instead of in each
+  project.
+- Keep legacy Gemnasium jobs untouched for projects that are not yet ready to migrate.
+
+> [!note]
+> Do not include both `Jobs/Dependency-Scanning.latest.gitlab-ci.yml` and
+> `Jobs/Dependency-Scanning.v2.gitlab-ci.yml` in the same project pipeline. The v2 template
+> redefines the `dependency-scanning` job, and including both templates can cause unexpected
+> behavior such as image override conflicts. Use one template per project.
 
 ## Migrate to dependency scanning using SBOM
 
@@ -322,7 +415,7 @@ Prerequisites:
 
 - The Developer, Maintainer, or Owner role for the project.
 
-To migrate using the CI/Cd component:
+To migrate using the CI/CD component:
 
 1. Update the component `include` statement to reference version `2` of
    the main component.
@@ -453,7 +546,7 @@ To migrate using pipeline execution policies:
    - If the policy includes the CI/CD component, follow
      [migrate using the CI/CD component](#migrate-using-the-cicd-component).
 
-1. Apply those steps to the policy's CI/CD configuration/
+1. Apply those steps to the policy's CI/CD configuration.
 1. Apply any [language-specific instructions](#language-specific-instructions) for the ecosystems in projects covered by the policy.
 
 CI/CD variables set for projects, groups, or instances (and variables
@@ -503,7 +596,7 @@ private-registry-cache-build:
 ```
 
 The resolution jobs then run in the `prepare` stage after the custom
-`.pre` job completes. Dor the full list of inputs that control resolution job behavior,
+`.pre` job completes. For the full list of inputs that control resolution job behavior,
 see [available CI/CD inputs](dependency_scanning_sbom/_index.md#available-spec-inputs).
 
 ## Language-specific instructions

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Analytics::CycleAnalytics::Aggregation, type: :model, feature_category: :value_stream_management do
+RSpec.describe Analytics::CycleAnalytics::Aggregation, feature_category: :value_stream_management do
   describe 'associations' do
     it { is_expected.to belong_to(:namespace).required }
   end
@@ -43,7 +43,7 @@ RSpec.describe Analytics::CycleAnalytics::Aggregation, type: :model, feature_cat
           aggregation.last_full_issues_id = 1111
           aggregation.last_full_issues_updated_at = current_time
 
-          expect(aggregation.cursor_for(:full, Issue)).to eq({ id: 1111, updated_at: current_time })
+          expect(aggregation.cursor_for(:full, Issue)).to match({ id: 1111, updated_at: be_like_time(current_time) })
         end
       end
     end
@@ -225,9 +225,9 @@ RSpec.describe Analytics::CycleAnalytics::Aggregation, type: :model, feature_cat
     let(:minutes_until_next_aggregation) { 7.minutes }
 
     context 'when aggregation was not yet executed for the given group' do
-      let(:aggregation) { create(:cycle_analytics_aggregation, last_incremental_run_at: nil) }
+      let(:aggregation) { build_stubbed(:cycle_analytics_aggregation, last_incremental_run_at: nil) }
 
-      it { expect(aggregation.estimated_next_run_at).to eq(nil) }
+      it { expect(aggregation.estimated_next_run_at).to be_nil }
     end
 
     context 'when aggregation was already run' do
@@ -252,7 +252,7 @@ RSpec.describe Analytics::CycleAnalytics::Aggregation, type: :model, feature_cat
 
     context 'when no records are present in the DB' do
       it 'returns nil' do
-        expect(described_class.new.estimated_next_run_at).to eq(nil)
+        expect(described_class.new.estimated_next_run_at).to be_nil
       end
     end
 

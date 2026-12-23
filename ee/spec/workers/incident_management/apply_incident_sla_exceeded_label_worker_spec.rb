@@ -26,7 +26,7 @@ RSpec.describe IncidentManagement::ApplyIncidentSlaExceededLabelWorker, feature_
     end
 
     it 'does not add a label', :aggregate_failures do
-      expect { subject }.not_to change { incident.labels.reload.count }
+      expect { perform }.not_to change { incident.labels.reload.count }
       expect(incident.labels.reload).to include(label)
     end
   end
@@ -41,7 +41,7 @@ RSpec.describe IncidentManagement::ApplyIncidentSlaExceededLabelWorker, feature_
   end
 
   it 'adds a note that the label was added', :aggregate_failures do
-    expect { subject }.to change { incident.resource_label_events.reload.count }
+    expect { perform }.to change { incident.resource_label_events.reload.count }
 
     event = incident.resource_label_events.first
     expect(event.action).to eq('add')
@@ -54,7 +54,7 @@ RSpec.describe IncidentManagement::ApplyIncidentSlaExceededLabelWorker, feature_
     end
 
     it 'does not add a label', :aggregate_failures do
-      expect { subject }.not_to change { incident.labels.reload.count }
+      expect { perform }.not_to change { incident.labels.reload.count }
       expect(incident.labels.reload).to contain_exactly(label)
     end
 
@@ -69,7 +69,7 @@ RSpec.describe IncidentManagement::ApplyIncidentSlaExceededLabelWorker, feature_
     end
 
     it 'does not add a label', :aggregate_failures do
-      expect { subject }.not_to change { incident.labels.reload.count }
+      expect { perform }.not_to change { incident.labels.reload.count }
       expect(incident.labels.reload).to be_empty
     end
   end
@@ -80,7 +80,7 @@ RSpec.describe IncidentManagement::ApplyIncidentSlaExceededLabelWorker, feature_
     end
 
     it 'does not add a label', :aggregate_failures do
-      expect { subject }.not_to change { incident.labels.reload.count }
+      expect { perform }.not_to change { incident.labels.reload.count }
       expect(incident.labels.reload).to be_empty
     end
   end

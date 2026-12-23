@@ -52,7 +52,9 @@ RSpec.describe Mutations::Releases::Update do
       expect(updated_release.name).to eq(name) unless except_for == :name
       expect(updated_release.description).to eq(description) unless except_for == :description
       expect(updated_release.released_at).to eq(released_at) unless except_for == :released_at
-      expect(updated_release.milestones.order_by_dates_and_title).to eq([milestone_12_3, milestone_12_4]) unless except_for == :milestones
+      unless except_for == :milestones
+        expect(updated_release.milestones.order_by_dates_and_title).to eq([milestone_12_3, milestone_12_4])
+      end
     end
   end
 
@@ -77,7 +79,7 @@ RSpec.describe Mutations::Releases::Update do
       let(:mutation_arguments) { super().merge(released_at: nil) }
 
       it 'raises a validation error' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ArgumentError, 'if the releasedAt argument is provided, it cannot be null')
+        expect { ready }.to raise_error(Gitlab::Graphql::Errors::ArgumentError, 'if the releasedAt argument is provided, it cannot be null')
       end
     end
 
@@ -85,7 +87,7 @@ RSpec.describe Mutations::Releases::Update do
       let(:mutation_arguments) { super().merge(milestones: nil) }
 
       it 'raises a validation error' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ArgumentError, 'if the milestones argument is provided, it cannot be null')
+        expect { ready }.to raise_error(Gitlab::Graphql::Errors::ArgumentError, 'if the milestones argument is provided, it cannot be null')
       end
     end
   end
@@ -95,7 +97,7 @@ RSpec.describe Mutations::Releases::Update do
       mutation.resolve(**mutation_arguments)
     end
 
-    let(:updated_release) { subject[:release] }
+    let(:updated_release) { resolve[:release] }
 
     context 'when the current user has access to create releases' do
       let(:current_user) { developer }
@@ -117,7 +119,7 @@ RSpec.describe Mutations::Releases::Update do
               let!(:protected_tag) { create(:protected_tag, :developers_can_create, name: '*', project: project) }
 
               it 'does not have errors' do
-                subject
+                resolve
 
                 expect(resolve).to include(errors: [])
               end
@@ -127,7 +129,7 @@ RSpec.describe Mutations::Releases::Update do
               let!(:protected_tag) { create(:protected_tag, :maintainers_can_create, name: '*', project: project) }
 
               it 'has an access error' do
-                subject
+                resolve
 
                 expect(resolve).to include(errors: ['Access Denied'])
               end
@@ -163,7 +165,7 @@ RSpec.describe Mutations::Releases::Update do
           let(:updated_description) { nil }
 
           it 'updates the description to nil' do
-            expect(updated_release.description).to eq(nil)
+            expect(updated_release.description).to be_nil
           end
 
           it_behaves_like 'no changes to the release except for the', :description
@@ -236,7 +238,7 @@ RSpec.describe Mutations::Releases::Update do
           let(:mutation_arguments) { super().merge(project_path: 'not/a/real/path') }
 
           it 'raises an error' do
-            expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable, Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR)
+            expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable, Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR)
           end
         end
       end
@@ -246,7 +248,7 @@ RSpec.describe Mutations::Releases::Update do
       let(:current_user) { reporter }
 
       it 'raises an error' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable, Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR)
+        expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable, Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR)
       end
     end
   end

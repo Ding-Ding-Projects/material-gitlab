@@ -25,11 +25,16 @@ describe('Image List', () => {
       expect(findRow()).toHaveLength(imagesListResponse.length);
     });
 
-    it('when delete event is emitted on the row it emits up a delete event', () => {
-      mountComponent();
+    describe('when delete event is emitted on the row', () => {
+      beforeEach(() => {
+        mountComponent();
 
-      findRow().at(0).vm.$emit('delete', 'foo');
-      expect(wrapper.emitted('delete')).toEqual([['foo']]);
+        findRow().at(0).vm.$emit('delete', 'foo');
+      });
+
+      it('emits up a delete event', () => {
+        expect(wrapper.emitted('delete')).toEqual([['foo']]);
+      });
     });
 
     it('passes down the metadataLoading prop', () => {

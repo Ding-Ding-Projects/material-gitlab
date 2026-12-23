@@ -71,7 +71,8 @@ RSpec.describe Labels::DestroyService, feature_category: :team_planning do
         it 'does not create an audit event' do
           label = create(:label, project: project, title: 'Unaudited')
 
-          expect { described_class.new(nil, label).execute }.not_to change { AuditEventReader.count }
+          expect { described_class.new(nil, label).execute_without_rate_limiting }
+            .not_to change { AuditEventReader.count }
         end
       end
     end

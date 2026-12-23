@@ -126,20 +126,24 @@ describe('StatusFilters', () => {
   });
 
   describe('custom label and css class', () => {
-    it('add custom padding when all filters selected', () => {
-      createComponent({
-        filters: filtersBoth,
+    describe('when all filters selected', () => {
+      beforeEach(() => {
+        createComponent({
+          filters: filtersBoth,
+        });
       });
 
-      expect(findStatusFilters().at(0).classes()).toContain('gl-pb-3');
-      expect(findStatusFilters().at(1).classes()).toContain('gl-pt-2');
+      it('add custom padding', () => {
+        expect(findStatusFilters().at(0).classes()).toContain('gl-pb-3');
+        expect(findStatusFilters().at(1).classes()).toContain('gl-pt-2');
 
-      expect(findStatusFilters().at(0).props('labelClasses')).toContain(
-        '!gl-text-base !gl-w-10 @md/panel:!gl-w-12 !gl-pl-0 !gl-font-bold',
-      );
-      expect(findStatusFilters().at(1).props('labelClasses')).toContain('!gl-w-12 !gl-pl-0');
+        expect(findStatusFilters().at(0).props('labelClasses')).toContain(
+          '!gl-text-base !gl-w-10 @md/panel:!gl-w-12 !gl-pl-0 !gl-font-bold',
+        );
+        expect(findStatusFilters().at(1).props('labelClasses')).toContain('!gl-w-12 !gl-pl-0');
 
-      expect(findStatusFilters().at(1).props('label')).toBe('or');
+        expect(findStatusFilters().at(1).props('label')).toBe('or');
+      });
     });
   });
 });

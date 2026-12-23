@@ -7,12 +7,12 @@ RSpec.describe Gitlab::Schema::Validation::SchemaObjects::ForeignKey, feature_ca
 
   let(:database_adapter) { 'Gitlab::Schema::Validation::Adapters::ForeignKeyDatabaseAdapter' }
   let(:adapter) do
-    instance_double(database_adapter, name: 'public.fk_1d37cddf91', table_name: 'vulnerabilities',
+    instance_double(database_adapter, name: 'public.vulnerabilities.fk_1d37cddf91', table_name: 'vulnerabilities',
       statement: 'FOREIGN KEY (epic_id) REFERENCES epics(id) ON DELETE SET NULL')
   end
 
   describe '#name' do
-    it { expect(foreign_key.name).to eq('public.fk_1d37cddf91') }
+    it { expect(foreign_key.name).to eq('public.vulnerabilities.fk_1d37cddf91') }
   end
 
   describe '#table_name' do

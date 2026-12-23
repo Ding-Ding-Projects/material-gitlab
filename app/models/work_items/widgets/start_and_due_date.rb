@@ -44,7 +44,7 @@ module WorkItems
       end
 
       # rubocop:disable Gitlab/NoCodeCoverageComment -- overridden and tested in EE
-      # :nocov:
+      # simplecov:disable
       def fixed?
         rollupable_dates.fixed?
       end
@@ -52,7 +52,7 @@ module WorkItems
       def can_rollup?
         false
       end
-      # :nocov:
+      # simplecov:enable
       # rubocop:enable Gitlab/NoCodeCoverageComment
 
       def start_date

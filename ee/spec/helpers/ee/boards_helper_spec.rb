@@ -7,16 +7,59 @@ RSpec.describe BoardsHelper, feature_category: :planning_views do
   let_it_be(:user) { create(:user) }
   let_it_be_with_refind(:project) { create(:project, group: group) }
   let_it_be_with_reload(:project_board) { create(:board, project: project) }
+  let_it_be(:epic_board) { create(:epic_board, group: group) }
 
   describe '#board_base_url' do
     context 'when epic board' do
-      let_it_be(:epic_board) { create(:epic_board, group: group) }
-
       it 'generates the correct url' do
         assign(:board, epic_board)
         assign(:group, group)
 
         expect(helper.board_base_url).to eq "http://test.host/groups/#{group.full_path}/-/epic_boards"
+      end
+    end
+  end
+
+  describe 'multiple group issue boards' do
+    let_it_be(:group_board) { create(:board, group: group) }
+
+    before do
+      assign(:board, group_board)
+      assign(:group, group)
+    end
+
+    context 'when multiple_group_issue_boards is licensed' do
+      before do
+        stub_licensed_features(multiple_group_issue_boards: true)
+        create(:board, group: group)
+      end
+
+      it 'shows every board' do
+        expect(helper.multiple_boards_available?).to be(true)
+        expect(helper.has_missing_boards?).to be(false)
+      end
+    end
+
+    context 'when multiple_group_issue_boards is not licensed' do
+      before do
+        stub_licensed_features(multiple_group_issue_boards: false)
+      end
+
+      context 'when the group has one board' do
+        it 'hides no boards' do
+          expect(helper.multiple_boards_available?).to be(false)
+          expect(helper.has_missing_boards?).to be(false)
+        end
+      end
+
+      context 'when the group has more than one board' do
+        before do
+          create(:board, group: group)
+        end
+
+        it 'reports hidden boards' do
+          expect(helper.has_missing_boards?).to be(true)
+        end
       end
     end
   end
@@ -28,7 +71,7 @@ RSpec.describe BoardsHelper, feature_category: :planning_views do
       allow(helper).to receive(:current_user) { user }
     end
 
-    context 'issue board' do
+    context 'for issue board' do
       before do
         assign(:board, project_board)
         assign(:project, project)
@@ -37,17 +80,7 @@ RSpec.describe BoardsHelper, feature_category: :planning_views do
         allow(helper).to receive(:can?).with(user, :admin_issue, project_board).and_return(true)
         allow(helper).to receive(:can?).with(user, :admin_issue_board_list, project).and_return(false)
         allow(helper).to receive(:can?).with(user, :admin_issue_board, project).and_return(false)
-        allow(helper).to receive(:can?).with(user, :admin_label, project).and_return(false)
-        allow(helper).to receive(:can?).with(user, :create_saved_replies, project).and_return(false)
-        allow(helper).to receive(:can?).with(user, :create_saved_replies, project.group).and_return(false)
-        allow(helper).to receive(:can?).with(user, :create_work_item, project).and_return(false)
-        allow(helper).to receive(:can?).with(user, :admin_issue, project).and_return(false)
-        allow(helper).to receive(:can?).with(user, :bulk_admin_epic, project).and_return(false)
-        allow(helper).to receive(:can?).with(user, :create_projects, project.group).and_return(false)
-        allow(helper).to receive(:can?).with(user, :read_crm_organization, project.crm_group).and_return(false)
-        allow(helper).to receive(:can?).with(user, :read_crm_contact, project.crm_group).and_return(false)
-        allow(helper).to receive(:can?).with(user, :import_work_items, project).and_return(false)
-        allow(helper).to receive(:can?).with(user, :admin_project, project).and_return(true)
+        allow(helper).to receive(:can?).with(user, :create_label, project).and_return(false)
       end
 
       shared_examples 'serializes the availability of a licensed feature' do |feature_name, feature_key|
@@ -94,7 +127,7 @@ RSpec.describe BoardsHelper, feature_category: :planning_views do
         end
       end
 
-      context "group and project-level licensed features" do
+      context 'with group and project-level licensed features' do
         [[:issue_weights, :weight_feature_available],
           [:board_milestone_lists, :milestone_lists_available],
           [:board_assignee_lists, :assignee_lists_available],
@@ -107,7 +140,7 @@ RSpec.describe BoardsHelper, feature_category: :planning_views do
         end
       end
 
-      context "group-level licensed features" do
+      context 'with group-level licensed features' do
         [[:board_iteration_lists, :iteration_lists_available],
           [:epics, :epic_feature_available],
           [:iterations, :iteration_feature_available],
@@ -118,34 +151,42 @@ RSpec.describe BoardsHelper, feature_category: :planning_views do
           include_examples "serializes the availability of a licensed feature", feature_name, feature_key
         end
       end
+
+      describe 'work_item_board_view_url' do
+        before do
+          stub_licensed_features(work_item_status: true)
+        end
+
+        it 'links to the project work items page in board view' do
+          expect(board_data[:work_item_board_view_url]).to eq("/#{project.full_path}/-/work_items?view_mode=board")
+        end
+
+        context 'when work_item_status is not licensed' do
+          before do
+            stub_licensed_features(work_item_status: false)
+          end
+
+          it 'is nil' do
+            expect(board_data[:work_item_board_view_url]).to be_nil
+          end
+        end
+      end
     end
 
-    context 'epic board' do
-      let_it_be(:epic_board) { create(:epic_board, group: group) }
-
+    context 'for epic board' do
       before do
         assign(:board, epic_board)
         assign(:group, group)
 
         allow(helper).to receive(:can?).with(user, :create_non_backlog_issues, epic_board).and_return(false)
         allow(helper).to receive(:can?).with(user, :create_epic, group).and_return(true)
-        allow(helper).to receive(:can?).with(user, :admin_epic, epic_board).and_return(true)
+        allow(helper).to receive(:can?).with(user, :update_epic, epic_board).and_return(true)
         allow(helper).to receive(:can?).with(user, :admin_epic_board_list, group).and_return(true)
         allow(helper).to receive(:can?).with(user, :admin_epic_board, group).and_return(true)
 
-        allow(helper).to receive(:can?).with(user, :admin_issue, group).and_return(false)
         allow(helper).to receive(:can?).with(user, :admin_issue_board_list, group).and_return(false)
         allow(helper).to receive(:can?).with(user, :admin_issue_board, group).and_return(false)
-        allow(helper).to receive(:can?).with(user, :admin_label, group).and_return(false)
-        allow(helper).to receive(:can?).with(user, :create_saved_replies, group).and_return(false)
-        allow(helper).to receive(:can?).with(user, :create_work_item, group).and_return(false)
-        allow(helper).to receive(:can?).with(user, :bulk_admin_epic, group).and_return(false)
-        allow(helper).to receive(:can?).with(user, :admin_issue, group).and_return(false)
-        allow(helper).to receive(:can?).with(user, :create_projects, group).and_return(false)
-        allow(helper).to receive(:can?).with(user, :read_crm_organization, group).and_return(false)
-        allow(helper).to receive(:can?).with(user, :read_crm_contact, group).and_return(false)
-        allow(helper).to receive(:can?).with(user, :import_work_items, project).and_return(false)
-        allow(helper).to receive(:can?).with(user, :admin_project, group).and_return(true)
+        allow(helper).to receive(:can?).with(user, :create_label, group).and_return(false)
       end
 
       it 'returns the correct permission for creating an epic from board' do
@@ -162,6 +203,25 @@ RSpec.describe BoardsHelper, feature_category: :planning_views do
 
       it 'returns the correct permission for administering the boards' do
         expect(board_data[:can_admin_board]).to eq "true"
+      end
+
+      it 'returns the work item data the board reads' do
+        expect(board_data[:wi]).to eq(
+          group_path: group.full_path,
+          can_create_label: 'false',
+          report_abuse_path: add_category_abuse_reports_path,
+          issues_list_path: issues_group_path(group)
+        )
+      end
+
+      describe 'work_item_board_view_url' do
+        before do
+          stub_licensed_features(work_item_status: true)
+        end
+
+        it 'links to the group work items page in board view' do
+          expect(board_data[:work_item_board_view_url]).to eq("/groups/#{group.full_path}/-/work_items?view_mode=board")
+        end
       end
     end
   end

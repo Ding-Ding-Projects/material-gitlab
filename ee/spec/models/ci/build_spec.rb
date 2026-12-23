@@ -19,7 +19,7 @@ RSpec.describe Ci::Build, :saas, feature_category: :continuous_integration do
     )
   end
 
-  let_it_be(:stage) { create(:ci_stage) }
+  let_it_be(:stage) { create(:ci_stage, pipeline: pipeline) }
   let(:job) { create(:ee_ci_build, pipeline: pipeline) }
   let(:artifact) { create(:ee_ci_job_artifact, :sast, job: job, project: job.project) }
   let_it_be(:valid_secrets) do
@@ -38,29 +38,6 @@ RSpec.describe Ci::Build, :saas, feature_category: :continuous_integration do
     let(:job) { job }
   end
 
-  describe '.with_security_reports_of_type' do
-    subject(:builds) { described_class.with_reports_of_type(report_to_filter) }
-
-    before_all do
-      Enums::Ci::JobArtifact.security_report_file_types.each do |type|
-        create(:ee_ci_job_artifact, type.to_sym)
-      end
-    end
-
-    shared_examples 'it only includes builds of provided report type' do |report_type|
-      let(:report_to_filter) { report_type }
-      let(:result) { builds.flat_map { |b| b.job_artifacts.security_reports.flat_map(&:file_type) } }
-
-      it "filters by the given report type: #{report_type}" do
-        expect(result).to contain_exactly(report_type)
-      end
-    end
-
-    Enums::Ci::JobArtifact.security_report_file_types.each do |type|
-      it_behaves_like 'it only includes builds of provided report type', type
-    end
-  end
-
   describe '.license_scan' do
     subject(:build) { described_class.license_scan.first }
 
@@ -70,6 +47,14 @@ RSpec.describe Ci::Build, :saas, feature_category: :continuous_integration do
       let!(:license_artifact) { create(:ee_ci_job_artifact, :license_scanning, job: job, project: job.project) }
 
       it { expect(artifact.file_type).to eq 'license_scanning' }
+    end
+
+    it 'returns only license artifacts' do
+      create(:ci_job_artifact, :zip, job: job)
+      build_with_license_scan = create(:ee_ci_build, pipeline: pipeline)
+      create(:ci_job_artifact, file_type: :license_scanning, file_format: :raw, job: build_with_license_scan)
+
+      expect(described_class.license_scan).to contain_exactly(build_with_license_scan)
     end
   end
 
@@ -112,6 +97,12 @@ RSpec.describe Ci::Build, :saas, feature_category: :continuous_integration do
   describe 'updates compute minutes', feature_category: :hosted_runners do
     let(:job) { create(:ee_ci_build, :running, pipeline: pipeline) }
 
+    # The write path spreads usage over several shards, so the duration is only
+    # correct when it is read as an aggregate.
+    def namespace_shared_runners_duration
+      Ci::Minutes::NamespaceMonthlyUsage.all_current_usages(group.id).sum(:shared_runners_duration)
+    end
+
     context 'when cancelling supported' do
       %w[success drop cancel].each do |event|
         it "for event #{event}" do
@@ -142,7 +133,7 @@ RSpec.describe Ci::Build, :saas, feature_category: :continuous_integration do
 
         job.drop!(:server_timeout_running)
         expect(job.reload.finished_at).to eq(job.started_at + timeout.seconds)
-        expect(Ci::Minutes::NamespaceMonthlyUsage.first.shared_runners_duration).to eq(timeout)
+        expect(namespace_shared_runners_duration).to eq(timeout)
       end
     end
 
@@ -165,7 +156,7 @@ RSpec.describe Ci::Build, :saas, feature_category: :continuous_integration do
 
         job.drop!
         expect(job.reload.finished_at).to eq(job.started_at + started_before.seconds)
-        expect(Ci::Minutes::NamespaceMonthlyUsage.first.shared_runners_duration).to eq(started_before)
+        expect(namespace_shared_runners_duration).to eq(started_before)
       end
     end
 
@@ -189,7 +180,7 @@ RSpec.describe Ci::Build, :saas, feature_category: :continuous_integration do
 
           job.drop!(:server_timeout_canceling)
           expect(job.reload.finished_at).to eq(job.started_at + timeout.seconds)
-          expect(Ci::Minutes::NamespaceMonthlyUsage.first.shared_runners_duration).to eq(timeout)
+          expect(namespace_shared_runners_duration).to eq(timeout)
         end
       end
 
@@ -214,7 +205,7 @@ RSpec.describe Ci::Build, :saas, feature_category: :continuous_integration do
 
           job.drop!(:server_timeout_running)
           expect(job.reload.finished_at).to eq(job.started_at + started_before.seconds)
-          expect(Ci::Minutes::NamespaceMonthlyUsage.first.shared_runners_duration).to eq(started_before)
+          expect(namespace_shared_runners_duration).to eq(started_before)
         end
 
         context 'when no failure reason is provided' do
@@ -224,7 +215,7 @@ RSpec.describe Ci::Build, :saas, feature_category: :continuous_integration do
 
             job.drop!
             expect(job.reload.finished_at).to eq(job.started_at + started_before.seconds)
-            expect(Ci::Minutes::NamespaceMonthlyUsage.first.shared_runners_duration).to eq(started_before)
+            expect(namespace_shared_runners_duration).to eq(started_before)
           end
         end
       end
@@ -457,6 +448,28 @@ RSpec.describe Ci::Build, :saas, feature_category: :continuous_integration do
     end
   end
 
+  describe '#artifact_for_type' do
+    let!(:performance) { create(:ee_ci_job_artifact, :performance, job: job, project: job.project) }
+    let!(:browser_performance) { create(:ee_ci_job_artifact, :browser_performance, job: job, project: job.project) }
+
+    context 'when the job has both artifacts of a shared report group' do
+      it 'returns the requested type' do
+        expect(job.artifact_for_type('performance')).to eq(performance)
+        expect(job.artifact_for_type('browser_performance')).to eq(browser_performance)
+      end
+    end
+
+    context 'when the job only has the other artifact of the report group' do
+      before do
+        performance.destroy!
+      end
+
+      it 'falls back to the associated type' do
+        expect(job.artifact_for_type('performance')).to eq(browser_performance)
+      end
+    end
+  end
+
   describe '#has_security_reports?' do
     subject { job.has_security_reports? }
 
@@ -496,12 +509,19 @@ RSpec.describe Ci::Build, :saas, feature_category: :continuous_integration do
   describe '#unmerged_security_reports' do
     subject(:security_reports) { job.unmerged_security_reports }
 
+    def report_for(type)
+      security_reports.select { |report_type, _| report_type == type }.map(&:last)
+    end
+
     context 'when build has a security report' do
       context 'when there is a sast report' do
         let!(:artifact) { create(:ee_ci_job_artifact, :sast, job: job, project: job.project) }
 
-        it 'parses blobs and add the results to the report' do
-          expect(security_reports.get_report('sast', artifact).findings.size).to eq(5)
+        it 'parses blobs and add the results to the report', :aggregate_failures do
+          reports = report_for('sast')
+
+          expect(reports.size).to eq(1)
+          expect(reports.first.findings.size).to eq(5)
         end
       end
 
@@ -511,18 +531,48 @@ RSpec.describe Ci::Build, :saas, feature_category: :continuous_integration do
         let!(:cs_artifact) { create(:ee_ci_job_artifact, :container_scanning, job: job, project: job.project) }
         let!(:dast_artifact) { create(:ee_ci_job_artifact, :dast, job: job, project: job.project) }
 
-        it 'parses blobs and adds unmerged results to the reports' do
-          expect(security_reports.get_report('sast', sast_artifact).findings.size).to eq(5)
-          expect(security_reports.get_report('dependency_scanning', ds_artifact).findings.size).to eq(4)
-          expect(security_reports.get_report('container_scanning', cs_artifact).findings.size).to eq(8)
-          expect(security_reports.get_report('dast', dast_artifact).findings.size).to eq(24)
+        it 'parses blobs and adds unmerged results to the reports', :aggregate_failures do
+          expect(report_for('sast').first.findings.size).to eq(5)
+          expect(report_for('dependency_scanning').first.findings.size).to eq(4)
+          expect(report_for('container_scanning').first.findings.size).to eq(8)
+          expect(report_for('dast').first.findings.size).to eq(24)
+        end
+      end
+
+      context 'when there is a SARIF report' do
+        let!(:artifact) { create(:ee_ci_job_artifact, :sarif_multi_type, job: job, project: job.project) }
+
+        it 'fans out into typed pairs without a sarif placeholder', :aggregate_failures do
+          expect(security_reports.map(&:first)).to contain_exactly('sast', 'secret_detection')
+          expect(security_reports.map(&:first)).not_to include('sarif')
+          expect(security_reports.map(&:last)).to all(have_attributes(scanner_external_id: 'semgrep'))
+        end
+      end
+
+      context 'when there is an empty SARIF report' do
+        let!(:artifact) { create(:ee_ci_job_artifact, :sarif_empty_runs, job: job, project: job.project) }
+
+        it 'retains the base sarif placeholder pair' do
+          expect(security_reports.map(&:first)).to contain_exactly('sarif')
+        end
+      end
+
+      context 'when there is a native sast report and a SARIF report inferring sast' do
+        let!(:sast_artifact) { create(:ee_ci_job_artifact, :sast, job: job, project: job.project) }
+        let!(:sarif_artifact) { create(:ee_ci_job_artifact, :sarif_multi_type, job: job, project: job.project) }
+
+        it 'keeps both sast reports as separate pairs', :aggregate_failures do
+          sast_reports = report_for('sast')
+
+          expect(sast_reports.size).to eq(2)
+          expect(sast_reports.map(&:scanner_external_id)).to contain_exactly(nil, 'semgrep')
         end
       end
     end
 
     context 'when build has no security reports' do
       it 'has no parsed reports' do
-        expect(security_reports.reports).to be_empty
+        expect(security_reports).to be_empty
       end
     end
   end
@@ -753,6 +803,50 @@ RSpec.describe Ci::Build, :saas, feature_category: :continuous_integration do
           expect(sbom_reports_list.reports[3].components.count).to eq(352)
         end
       end
+
+      it 'gives each report third-party SBOM support' do
+        subject
+
+        expect(sbom_reports_list.reports.map(&:third_party_sbom_support)).to eq([true] * 4)
+      end
+
+      context 'when third_party_sbom_support is disabled' do
+        before do
+          stub_feature_flags(third_party_sbom_support: false)
+        end
+
+        it 'gives no report third-party SBOM support' do
+          subject
+
+          expect(sbom_reports_list.reports.map(&:third_party_sbom_support)).to eq([false] * 4)
+        end
+      end
+
+      context 'when third_party_sbom_support is enabled only for another project' do
+        let(:other_project) { build_stubbed(:project) }
+
+        before do
+          stub_feature_flags(third_party_sbom_support: other_project)
+        end
+
+        it 'gives no report third-party SBOM support' do
+          subject
+
+          expect(sbom_reports_list.reports.map(&:third_party_sbom_support)).to eq([false] * 4)
+        end
+      end
+
+      context 'when third_party_sbom_support is enabled only for the project of the job' do
+        before do
+          stub_feature_flags(third_party_sbom_support: job.project)
+        end
+
+        it 'gives each report third-party SBOM support' do
+          subject
+
+          expect(sbom_reports_list.reports.map(&:third_party_sbom_support)).to eq([true] * 4)
+        end
+      end
     end
   end
 
@@ -769,19 +863,46 @@ RSpec.describe Ci::Build, :saas, feature_category: :continuous_integration do
     end
   end
 
-  describe ".license_scan" do
-    it 'returns only license artifacts' do
-      create(:ee_ci_build, job_artifacts: [create(:ci_job_artifact, :zip)])
-      build_with_license_scan = create(:ee_ci_build, job_artifacts: [create(:ci_job_artifact, file_type: :license_scanning, file_format: :raw)])
+  describe 'automatic retry of a job owned by the security policy bot' do
+    let_it_be(:policy_project) { create(:project) }
+    let_it_be(:bot) { create(:user, :security_policy_bot) }
 
-      expect(described_class.license_scan).to contain_exactly(build_with_license_scan)
+    let(:source) { :pipeline_execution_policy_schedule }
+    let(:policy_pipeline) { create(:ci_pipeline, project: policy_project, source: source, user: bot) }
+    let!(:policy_job) do
+      create(:ee_ci_build, :running,
+        pipeline: policy_pipeline,
+        user: bot,
+        options: { script: ['echo'], retry: { max: 2, when: ['runner_system_failure'] } })
+    end
+
+    before_all do
+      policy_project.add_guest(bot)
+    end
+
+    it 'retries the job when it fails with a matching reason', :aggregate_failures do
+      expect { policy_job.drop!(:runner_system_failure) }.to change { policy_pipeline.builds.count }.by(1)
+
+      expect(policy_job.reload).to be_retried
+      expect(policy_pipeline.builds.latest.find_by(name: policy_job.name).user).to eq(bot)
+    end
+
+    context 'when the pipeline was not created by a security policy' do
+      let(:source) { :push }
+
+      it 'does not retry the job' do
+        expect(Gitlab::AppLogger).to receive(:error).with("Unable to auto-retry job #{policy_job.id}: 403 Forbidden")
+
+        expect { policy_job.drop!(:runner_system_failure) }.not_to change { policy_pipeline.builds.count }
+      end
     end
   end
 
   describe ".sbom_generation" do
     it 'returns only cyclonedx sbom artifacts' do
-      create(:ee_ci_build, job_artifacts: [create(:ci_job_artifact, :zip)])
-      build_with_cyclonedx_sbom = create(:ee_ci_build, job_artifacts: [create(:ee_ci_job_artifact, :cyclonedx)])
+      create(:ci_job_artifact, :zip, job: job)
+      build_with_cyclonedx_sbom = create(:ee_ci_build, pipeline: pipeline)
+      create(:ee_ci_job_artifact, :cyclonedx, job: build_with_cyclonedx_sbom)
 
       expect(described_class.sbom_generation).to contain_exactly(build_with_cyclonedx_sbom)
     end
@@ -797,7 +918,7 @@ RSpec.describe Ci::Build, :saas, feature_category: :continuous_integration do
     end
 
     let_it_be(:instance_runner) { create(:ci_runner, :instance) }
-    let_it_be(:job_args) { { runner: instance_runner, failure_reason: :runner_system_failure } }
+    let_it_be(:job_args) { { pipeline: pipeline, runner: instance_runner, failure_reason: :runner_system_failure } }
     let_it_be(:job1) { create(:ee_ci_build, :failed, finished_at: 1.minute.ago, **job_args) }
     let_it_be(:job2) { create(:ee_ci_build, :failed, finished_at: 2.minutes.ago, **job_args) }
 
@@ -1102,7 +1223,7 @@ RSpec.describe Ci::Build, :saas, feature_category: :continuous_integration do
   end
 
   describe '#runner_required_feature_names' do
-    let(:build) { create(:ee_ci_build, secrets: secrets) }
+    let(:build) { create(:ee_ci_build, pipeline: pipeline, secrets: secrets) }
 
     subject { build.runner_required_feature_names }
 
@@ -1249,7 +1370,7 @@ RSpec.describe Ci::Build, :saas, feature_category: :continuous_integration do
       (Gitlab::Ci::Config::Entry::Secret::SUPPORTED_PROVIDERS - [:gitlab_secrets_manager]).each do |provider|
         context "when using #{provider}" do
           let(:valid_secret) { valid_secret_configs.fetch(provider) }
-          let(:ci_build) { build(:ee_ci_build, secrets: valid_secret, ci_stage: stage) }
+          let(:ci_build) { build(:ee_ci_build, pipeline: pipeline, secrets: valid_secret, ci_stage: stage) }
 
           it_behaves_like 'not tracking usage for provider', provider: provider
         end
@@ -1267,13 +1388,13 @@ RSpec.describe Ci::Build, :saas, feature_category: :continuous_integration do
             let(:valid_secret) { valid_secret_configs.fetch(provider) }
 
             context 'on create' do
-              let(:ci_build) { build(:ee_ci_build, secrets: valid_secret, user: user, ci_stage: stage) }
+              let(:ci_build) { build(:ee_ci_build, secrets: valid_secret, user: user, ci_stage: stage, pipeline: stage.pipeline) }
 
               it_behaves_like 'tracking usage for provider', provider: provider
             end
 
             context 'on update' do
-              let(:ci_build) { create(:ee_ci_build, secrets: valid_secret, user: user) }
+              let(:ci_build) { create(:ee_ci_build, pipeline: pipeline, secrets: valid_secret, user: user) }
 
               before do
                 ci_build.success
@@ -1287,7 +1408,7 @@ RSpec.describe Ci::Build, :saas, feature_category: :continuous_integration do
         context 'when using multiple providers' do
           let(:valid_secret) { valid_secret_configs.values.inject(:merge) }
 
-          let(:ci_build) { build(:ee_ci_build, secrets: valid_secret, user: user, ci_stage: stage) }
+          let(:ci_build) { build(:ee_ci_build, pipeline: pipeline, secrets: valid_secret, user: user, ci_stage: stage) }
           let(:supported_providers_with_tracking) { Gitlab::Ci::Config::Entry::Secret::SUPPORTED_PROVIDERS - [:gitlab_secrets_manager] }
 
           it 'tracks RedisHLL event with user_id on all providers' do
@@ -1339,7 +1460,7 @@ RSpec.describe Ci::Build, :saas, feature_category: :continuous_integration do
             }
           end
 
-          let(:ci_build) { build(:ee_ci_build, secrets: valid_secret, user: user, ci_stage: stage) }
+          let(:ci_build) { build(:ee_ci_build, pipeline: pipeline, secrets: valid_secret, user: user, ci_stage: stage) }
 
           it 'tracks a single RedisHLL event with user_id on the provider' do
             expect(::Gitlab::UsageDataCounters::HLLRedisCounter).to receive(:track_event)
@@ -1371,7 +1492,7 @@ RSpec.describe Ci::Build, :saas, feature_category: :continuous_integration do
     end
 
     context 'when there are no secrets defined' do
-      let(:ci_build) { build(:ee_ci_build, user: user, ci_stage: stage) }
+      let(:ci_build) { build(:ee_ci_build, pipeline: pipeline, user: user, ci_stage: stage) }
 
       context 'on create' do
         Gitlab::Ci::Config::Entry::Secret::SUPPORTED_PROVIDERS.each do |provider|

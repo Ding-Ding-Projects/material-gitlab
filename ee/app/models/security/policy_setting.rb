@@ -11,6 +11,7 @@ module Security
 
     validate :validate_csp_is_group
     validate :validate_csp_namespace_unlocked, if: :will_save_change_to_csp_namespace_id?
+    validate :validate_csp_namespace_organization, if: :assigning_csp_namespace?
 
     # A group for managing Centralized Security Policies
     belongs_to :organization, class_name: 'Organizations::Organization'
@@ -24,7 +25,12 @@ module Security
       safe_find_or_create_by(organization: organization) # rubocop:disable Performance/ActiveRecordSubtransactionMethods -- only uses a subtransaction if creating a record, which should only happen once per organization
     end
 
-    def csp_enabled?(_group)
+    # @note Unlike {.in_organization}, never creates a record.
+    def self.find_in_organization(organization)
+      find_by(organization: organization)
+    end
+
+    def csp_enabled?
       return false if GitlabSubscriptions::SubscriptionHelper.gitlab_com_subscription?
 
       csp_namespace_id.present?
@@ -41,6 +47,19 @@ module Security
       return if csp_namespace&.group_namespace?
 
       errors.add(:csp_namespace, 'must be a group')
+    end
+
+    def assigning_csp_namespace?
+      will_save_change_to_csp_namespace_id? && csp_namespace_id.present?
+    end
+
+    # A CSP namespace from another organization must never be linkable, or a group in one
+    # organization would have its policies and compliance frameworks centrally managed by an
+    # unrelated organization.
+    def validate_csp_namespace_organization
+      return if csp_namespace.blank? || csp_namespace.organization_id == organization_id
+
+      errors.add(:csp_namespace, _('must belong to the same organization'))
     end
 
     def validate_csp_namespace_unlocked
@@ -73,7 +92,10 @@ module Security
       return unless new_configuration
 
       # Force resync of the policies for all projects for the new CSP configuration
-      Security::SyncScanPoliciesWorker.perform_async(new_configuration.id, { 'force_resync' => true })
+      Security::SyncScanPoliciesWorker.perform_async(
+        new_configuration.id,
+        Security::SecurityOrchestrationPolicies::SyncReason.to_params(:force_resync)
+      )
     end
   end
 end

@@ -72,7 +72,7 @@ RSpec.describe Packages::TerraformModule::ProcessPackageFileService, feature_cat
     end
 
     context 'when linked to a non terraform module package' do
-      let_it_be(:package, freeze: true) { create(:maven_package) }
+      let_it_be(:package, freeze: true) { create(:maven_package, without_package_files: true) }
       let_it_be(:package_file, freeze: true) { create(:package_file, :terraform_module, package:) }
 
       it_behaves_like 'raises an error', 'invalid package file'

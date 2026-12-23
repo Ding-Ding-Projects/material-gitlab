@@ -8,13 +8,12 @@ module EE
   module Project
     extend ActiveSupport::Concern
     extend ::Gitlab::Utils::Override
-    extend ::Gitlab::Cache::RequestCache
+    extend ::Gitlab::SafeRequestStore::RequestCache
     include ::Gitlab::Utils::StrongMemoize
     include ::Ai::Model
     include FromUnion
 
     GIT_LFS_DOWNLOAD_OPERATION = 'download'
-    ISSUE_BATCH_SIZE = 500
 
     module FilterByBranch
       def applicable_to_branch(branch)
@@ -71,7 +70,6 @@ module EE
           none
         end
       }, inverse_of: :project
-      has_one :project_push_rule, inverse_of: :project
 
       has_one :index_status
 
@@ -92,6 +90,11 @@ module EE
       has_one :dependency_proxy_packages_setting, class_name: '::DependencyProxy::Packages::Setting', inverse_of: :project
       has_many :zoekt_repositories, class_name: '::Search::Zoekt::Repository', inverse_of: :project
 
+      has_one :import_sync_repository,
+        class_name: 'Import::Sync::Repository',
+        inverse_of: :project,
+        autosave: true
+
       has_one :secrets_manager, class_name: '::SecretsManagement::ProjectSecretsManager', inverse_of: :project
       has_many :project_secret_rotation_infos, class_name: '::SecretsManagement::ProjectSecretRotationInfo', inverse_of: :project
 
@@ -99,8 +102,6 @@ module EE
       # NOTE: This was added to avoid N+1 queries when we load list of MergeRequests
       has_many :regular_or_any_approver_approval_rules, -> { regular_or_any_approver.order(rule_type: :desc, id: :asc) }, class_name: 'ApprovalProjectRule', extend: FilterByBranch
       has_many :external_status_checks, class_name: 'MergeRequests::ExternalStatusCheck', extend: FilterByBranch
-      has_many :approval_merge_request_rules, through: :merge_requests, source: :approval_rules
-      has_many :audit_events, as: :entity
       has_many :path_locks
       has_many :requirements, inverse_of: :project, class_name: 'RequirementsManagement::Requirement'
       has_many :dast_scanner_profiles
@@ -115,11 +116,7 @@ module EE
       has_many :vulnerability_findings,
         class_name: 'Vulnerabilities::Finding',
         inverse_of: :project,
-        dependent: :destroy do # rubocop:disable Cop/ActiveRecordDependent -- legacy usage
-          def lock_for_confirmation!(id)
-            where(vulnerability_id: nil).lock.find(id)
-          end
-        end
+        dependent: :destroy # rubocop:disable Cop/ActiveRecordDependent -- legacy usage
       has_many :vulnerability_identifiers, class_name: 'Vulnerabilities::Identifier'
       has_many :vulnerability_scanners, class_name: 'Vulnerabilities::Scanner'
       has_many :vulnerability_exports, class_name: 'Vulnerabilities::Export'
@@ -255,7 +252,7 @@ module EE
 
       has_many :analyzer_statuses, class_name: 'Security::AnalyzerProjectStatus'
 
-      has_many :configured_ai_catalog_items, class_name: '::Ai::Catalog::ItemConsumer', inverse_of: :project
+      has_many :ai_catalog_item_consumers, class_name: '::Ai::Catalog::ItemConsumer', inverse_of: :project
       has_many :ai_flow_triggers, class_name: '::Ai::FlowTrigger', inverse_of: :project
 
       has_one :ready_active_context_code_repository,
@@ -273,11 +270,14 @@ module EE
       elastic_index_dependant_association :merge_requests, on_change: :visibility_level
       elastic_index_dependant_association :notes, on_change: :visibility_level
       elastic_index_dependant_association :milestones, on_change: :visibility_level
+      elastic_index_dependant_association :snippets, on_change: :visibility_level,
+        depends_on_finished_migration: :add_project_visibility_level_to_snippets
 
       scope :with_namespaces, -> { includes(:namespace) }
       scope :with_security_attributes, -> { includes(:security_attributes) }
       scope :with_enabled_foundational_flow_records, -> { preload(:enabled_foundational_flow_records) }
       scope :by_ids, ->(ids) { where(id: ids) }
+      scope :with_repository_updated_since, ->(time) { where(last_repository_updated_at: time..) }
       scope :mirror, -> { where(mirror: true) }
 
       scope :mirrors_to_sync, ->(freeze_at, limit: nil, offset_at: nil) do
@@ -288,6 +288,12 @@ module EE
           .where.not(import_state: { status: %i[scheduled started] })
           .where("import_state.next_execution_timestamp <= ?", freeze_at)
           .where("import_state.retry_count <= ?", ::Gitlab::Mirror::MAX_RETRY)
+          .where(
+            ::Import::Sync::Repository.provider_bound
+              .where(::Import::Sync::Repository.arel_table[:project_id].eq(arel_table[:id]))
+              .select(1)
+              .arel.exists.not
+          )
           .limit(limit)
           .reorder('import_state.next_execution_timestamp')
           .then do |scope|
@@ -320,29 +326,16 @@ module EE
       scope :with_wiki_enabled, -> { with_feature_enabled(:wiki) }
       scope :within_shards, ->(shard_names) { where(repository_storage: Array(shard_names)) }
       scope :for_plan_name, ->(name) do
-        joins(namespace: { gitlab_subscription: :hosted_plan }).where(plans: { name: name })
-        .allow_cross_joins_across_databases(url: "https://gitlab.com/gitlab-org/gitlab/-/issues/419988")
+        plan_name_uids = ::GitlabSubscriptions::SystemDefined::Plan.uids_for_names(name)
+        joins(namespace: :gitlab_subscription).where(gitlab_subscriptions: { hosted_plan_name_uid: plan_name_uids })
       end
 
-      scope :with_feature_available, ->(name) do
-        groups_of_these_projects = ::Group.id_in(select(:namespace_id))
-        root_groups_of_these_projects = groups_of_these_projects.roots
-
-        paid_groups = root_groups_of_these_projects.with_feature_available_in_plan(name)
-        # subgroups of a paid group inherit paid features of the root group,
-        # and hence we must also include projects from such subgroups.
-        projects_with_feature_available_in_plan = for_group_and_its_subgroups(paid_groups)
-        public_projects_in_public_groups = public_only.for_group(groups_of_these_projects.public_only)
-
-        from_union([projects_with_feature_available_in_plan, public_projects_in_public_groups])
-      end
       scope :requiring_code_owner_approval,
         -> { joins(:protected_branches).where(protected_branches: { code_owner_approval_required: true }) }
       scope :github_imported, -> { where(import_type: 'github') }
       scope :with_protected_branches, -> { joins(:protected_branches) }
       scope :with_repositories_enabled, -> { joins(:project_feature).where(project_features: { repository_access_level: ::ProjectFeature::ENABLED }) }
 
-      scope :with_security_reports_stored, -> { where('EXISTS (?)', ::Vulnerabilities::Finding.scoped_project.select(1)) }
       scope :with_security_scans, -> { where(id: Security::Scan.projects_with_scans(pluck_primary_key)) }
       scope :with_github_integration_pipeline_events, -> { joins(:github_integration).merge(::Integrations::Github.pipeline_hooks) }
       scope :with_active_prometheus_integration, -> { joins(:prometheus_integration).merge(::Integrations::Prometheus.active) }
@@ -356,13 +349,14 @@ module EE
       scope :with_groups_level_repos_templates, -> {
         joins("INNER JOIN namespace_template_settings ON projects.namespace_id = namespace_template_settings.custom_project_templates_group_id")
       }
-      scope :with_designs, -> { where(id: ::DesignManagement::Design.select(:project_id).distinct) }
       scope :with_compliance_framework_settings, -> { preload(:compliance_framework_settings) }
       scope :with_compliance_management_frameworks, -> { preload(:compliance_management_frameworks) }
       scope :has_vulnerabilities, -> { joins(:project_setting).merge(::ProjectSetting.has_vulnerabilities) }
       scope :with_vulnerability_statistics, -> { includes(:vulnerability_statistic) }
       scope :with_analyzer_statuses, -> { preload(:analyzer_statuses) }
-      scope :with_security_scan_profiles, -> { preload(:security_scan_profiles) }
+      scope :with_security_scan_profile_triggers, -> {
+        preload(security_scan_profiles: { scan_profile_triggers: :configuration })
+      }
 
       scope :with_group_saml_provider, -> { preload(group: :saml_provider) }
       scope :with_invited_groups, -> { preload(:invited_groups) }
@@ -423,11 +417,6 @@ module EE
       scope :missing_compliance_framework, -> { where.missing(:compliance_framework_settings) }
 
       scope :any_compliance_framework, -> { joins(:compliance_framework_settings).distinct }
-
-      scope :with_verification_state, ->(state) {
-        joins(:project_state)
-          .where(project_states: { verification_state: verification_state_value(state) })
-      }
 
       scope :not_indexed_in_elasticsearch, -> {
         joins('LEFT JOIN index_statuses ON projects.id = index_statuses.project_id')
@@ -529,6 +518,16 @@ module EE
         :product_analytics_instrumentation_key,
         :auto_duo_code_review_enabled,
         :auto_duo_code_review_enabled=,
+        :auto_duo_code_review_on_push_enabled,
+        :auto_duo_code_review_on_push_enabled=,
+        :duo_code_review_decisions_enabled,
+        :duo_code_review_decisions_enabled=,
+        :duo_code_review_approval_counts_enabled,
+        :duo_code_review_approval_counts_enabled=,
+        :duo_code_review_depth_allowed,
+        :duo_code_review_depth_allowed=,
+        :duo_code_review_default_depth,
+        :duo_code_review_default_depth=,
         :duo_context_exclusion_settings,
         :duo_context_exclusion_settings=,
         :spp_repository_pipeline_access,
@@ -542,8 +541,16 @@ module EE
         :duo_remote_flows_enabled,
         :duo_remote_flows_enabled=,
         :ai_audit_events_storage_enabled,
+        :ai_governance_enabled,
+        :ai_governance_dap_dashboard_enabled,
+        :ai_governance_external_agents_dashboard_enabled,
+        :ai_governance_mcp_auditing_enabled,
+        :ai_agent_governance_enforcement,
         :duo_foundational_flows_enabled,
         :duo_foundational_flows_enabled=,
+        :duo_scheduled_triggers_enabled,
+        :duo_scheduled_triggers_enabled=,
+        :duo_code_suggestions_enabled,
         :duo_sast_fp_detection_enabled,
         :duo_sast_fp_detection_enabled=,
         :duo_sast_fp_detection_enabled?,
@@ -610,7 +617,8 @@ module EE
           .joins(:compliance_management_framework)
           .where.not(compliance_management_framework: { pipeline_configuration_full_path: nil })
           .order('project_compliance_framework_settings.created_at' => :asc)
-          .pick(:pipeline_configuration_full_path)
+          .pluck(:pipeline_configuration_full_path)
+          .find(&:present?) # legacy rows can hold '' or whitespace
       end
       alias_method :compliance_pipeline_configuration_full_path, :pipeline_configuration_full_path
 
@@ -627,41 +635,10 @@ module EE
         end
       end
 
-      def jira_vulnerabilities_integration_enabled?
-        !!jira_integration&.jira_vulnerabilities_integration_enabled?
-      end
-
-      def configured_to_create_issues_from_vulnerabilities?
-        !!jira_integration&.configured_to_create_issues_from_vulnerabilities?
-      end
-
-      def can_suggest_reviewers?
-        suggested_reviewers_available? && suggested_reviewers_enabled
-      end
-
-      def suggested_reviewers_available?
-        strong_memoize(:suggested_reviewers_available) do
-          ::Feature.disabled?(:hide_suggested_reviewers, self, type: :beta) &&
-            ::Gitlab.com? && # rubocop:todo Gitlab/AvoidGitlabInstanceChecks -- Should be resolved in future
-            licensed_feature_available?(:suggested_reviewers)
-        end
-      end
-
-      def ai_catalog_available?
-        duo_features_enabled && ::Gitlab::Llm::StageCheck.available?(self, :ai_catalog)
-      end
-
       def custom_roles_enabled?
         return false unless group
 
         root_ancestor.custom_roles_enabled?
-      end
-
-      def project_epics_enabled?
-        return group.project_epics_enabled? if group
-
-        licensed_feature_available?(:epics) &&
-          ::Feature.enabled?(:project_work_item_epics, self, type: :beta)
       end
 
       def has_linked_configurations?
@@ -672,27 +649,25 @@ module EE
 
       def bypass_security_policy_project_parent?(attribute)
         [:only_allow_merge_if_pipeline_succeeds, :allow_merge_on_skipped_pipeline].include?(attribute) &&
-          licensed_feature_available?(:security_orchestration_policies) &&
+          ::Security::PolicyAvailability.available?(self, :security_orchestration_policies) &&
           has_linked_configurations?
       end
     end
 
     def self.cascading_with_parent_namespace(attribute)
       define_method("#{attribute}_of_parent_group") do
-        self.group&.namespace_settings&.public_send("#{attribute}?", inherit_group_setting: true)
+        group&.namespace_settings&.public_send("#{attribute}?", inherit_group_setting: true)
       end
 
       define_method("#{attribute}?") do |inherit_group_setting: false|
-        if bypass_security_policy_project_parent?(attribute)
-          return self.public_send(attribute)
-        end
+        return public_send(attribute) if bypass_security_policy_project_parent?(attribute)
 
         return super() unless licensed_feature_available?(:group_level_merge_checks_setting)
 
         result = if inherit_group_setting
-                   self.public_send(attribute) || public_send("#{attribute}_of_parent_group")
+                   public_send(attribute) || public_send("#{attribute}_of_parent_group")
                  else
-                   self.public_send(attribute)
+                   public_send(attribute)
                  end
 
         !!result
@@ -715,45 +690,11 @@ module EE
       !!import_state&.last_update_succeeded?
     end
 
-    def auto_duo_code_review_settings_available?
-      return false unless duo_features_enabled
-
-      return true if duo_code_review_dap_available?
-
-      # Classic Duo Enterprise flow fallback
-      namespace.has_active_add_on_purchase?([:duo_enterprise])
-    end
-
-    def duo_code_review_dap_available?
-      return false unless duo_foundational_flows_enabled
-
-      workflow_definition = ::Ai::Catalog::FoundationalFlow['code_review/v1']
-      return false unless enabled_flow_catalog_item_ids.include?(workflow_definition&.catalog_item&.id)
-
-      ::Gitlab::Llm::StageCheck.available?(self, :duo_workflow)
-    end
-
-    def dap_powered_recommend_reviewers_available?
-      return false unless ::Feature.enabled?(:dap_powered_recommend_reviewers, self)
-      return false unless duo_foundational_flows_enabled
-
-      workflow_definition = ::Ai::Catalog::FoundationalFlow['recommend_reviewers/v1']
-      return false unless enabled_flow_catalog_item_ids.include?(workflow_definition&.catalog_item&.id)
-
-      ::Gitlab::Llm::StageCheck.available?(self, :duo_workflow)
-    end
-
-    def foundational_flows_available?
-      !!duo_foundational_flows_enabled &&
-        ::Gitlab::Llm::StageCheck.available?(self, :foundational_flows)
-    end
-
     def duo_dependency_bump_breaking_changes_available?
-      return false unless ::Feature.enabled?(:enable_dependency_bump_breaking_changes, root_ancestor)
       return false unless duo_dependency_bump_breaking_changes_enabled
-      return false unless foundational_flows_available?
+      return false unless ::Ai::Catalog::FoundationalFlows::ContainerFlows.new(self).available?
 
-      workflow_definition = ::Ai::Catalog::FoundationalFlow['resolve_dependency_bump/experimental']
+      workflow_definition = ::Ai::Catalog::FoundationalFlow.resolve_dependency_bump_v1
       enabled_flow_catalog_item_ids.include?(workflow_definition&.catalog_item&.id)
     end
 
@@ -806,10 +747,6 @@ module EE
         end
       end
 
-      def search_by_visibility(level)
-        where(visibility_level: ::Gitlab::VisibilityLevel.string_options[level])
-      end
-
       override :with_web_entity_associations
       def with_web_entity_associations
         super.preload(:compliance_framework_settings, :invited_groups, group: [:ip_restrictions, :saml_provider])
@@ -830,20 +767,6 @@ module EE
         super.with_invited_groups
       end
 
-      override :dormant
-      def dormant
-        return super unless ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
-
-        statistics = ::ProjectStatistics.arel_table
-        minimum_size_mb = ::Gitlab::CurrentSettings.inactive_projects_min_size_mb.megabytes
-        last_activity_cutoff = ::Gitlab::CurrentSettings.inactive_projects_send_warning_email_after_months.months.ago
-
-        for_plan_name(::Plan.default_plans)
-          .joins(:statistics)
-          .where(statistics[:storage_size].gt(minimum_size_mb))
-          .where('last_activity_at < ?', last_activity_cutoff)
-      end
-
       override :project_features_defaults
       def project_features_defaults
         super.merge(requirements: true)
@@ -856,36 +779,16 @@ module EE
     end
 
     def enabled_flow_catalog_item_ids
-      project_flows = enabled_foundational_flow_records.limit(::Ai::Catalog::Item::FOUNDATIONAL_FLOWS_LIMIT).pluck(:catalog_item_id)
+      # Use the preloaded records (e.g. via GraphQL lookahead) instead of a fresh pluck query when available,
+      # to avoid re-querying per project when this is checked for a batch of merge requests.
+      project_flows =
+        if association(:enabled_foundational_flow_records).loaded?
+          enabled_foundational_flow_records.first(::Ai::Catalog::Item::FOUNDATIONAL_FLOWS_LIMIT).map(&:catalog_item_id)
+        else
+          enabled_foundational_flow_records.limit(::Ai::Catalog::Item::FOUNDATIONAL_FLOWS_LIMIT).pluck(:catalog_item_id)
+        end
+
       project_flows.presence || namespace.enabled_flow_catalog_item_ids
-    end
-
-    def enabled_foundational_flow_references
-      return [] unless duo_foundational_flows_enabled
-
-      ::Ai::Catalog::Item
-        .where(id: enabled_flow_catalog_item_ids)
-        .pluck(:foundational_flow_reference)
-        .compact
-    end
-
-    def remove_foundational_flow_consumers(catalog_item_ids)
-      return if catalog_item_ids.empty?
-
-      configured_ai_catalog_items
-        .for_catalog_items(catalog_item_ids)
-        .delete_all
-    end
-
-    def sync_enabled_foundational_flows!(target_ids)
-      result = ::Ai::Catalog::FoundationalFlows::SyncService.new(
-        container: self,
-        target_ids: target_ids
-      ).execute
-
-      raise result.message if result.error?
-
-      result
     end
 
     def project_state
@@ -901,17 +804,11 @@ module EE
     end
 
     def has_approval_policy_rules?
-      if ::Feature.enabled?(:deprecate_scan_result_policies, self)
-        approval_policy_rules.any? || scan_result_policy_reads.any?
-      else
-        scan_result_policy_reads.any?
-      end
+      approval_policy_rules.any? || scan_result_policy_reads.any?
     end
 
     def approval_policy_rules_targeting_commits?
-      return true if ::Feature.enabled?(:deprecate_scan_result_policies, self) && approval_policy_rules.targeting_commits.any?
-
-      scan_result_policy_reads.targeting_commits.any?
+      approval_policy_rules.targeting_commits.any? || scan_result_policy_reads.targeting_commits.any?
     end
 
     def okrs_mvc_feature_flag_enabled?
@@ -920,10 +817,6 @@ module EE
 
     def has_dependencies?
       sbom_occurrences.exists?
-    end
-
-    def latest_ingested_security_pipeline
-      vulnerability_statistic&.pipeline
     end
 
     def set_latest_ingested_sbom_pipeline_id(pipeline_id)
@@ -940,7 +833,7 @@ module EE
     end
 
     def security_reports_up_to_date_for_ref?(ref)
-      latest_ingested_security_pipeline == ci_pipelines.newest_first(ref: ref).take
+      vulnerability_statistic&.pipeline == ci_pipelines.newest_first(ref: ref).take
     end
 
     def ensure_external_webhook_token
@@ -1024,21 +917,11 @@ module EE
         feature_available?(:github_integration)
     end
 
-    def ai_review_merge_request_allowed?(user)
-      ::Ai::DuoCodeReview.enabled?(user: user, container: self)
-    end
-
     override :add_import_job
     def add_import_job
-      # custom_project_template job is a special case that doesn't use `#add_import_job`
-      # method, instead it relies on `#add_export_job`.
-      #
-      # For the first attempt when the project repository is not created,
-      # we skip `#add_import_job` and let `#add_export_job` to create a repository.
-      #
-      # But when later `#add_import_job` is called (as a part of pull mirroring flow),
-      # it won't block the execution.
-      return if gitlab_custom_project_template_import? && !repository_exists?
+      # Template creation uses an export job to create the initial repository.
+      # A prior success while mirroring means initial creation is complete.
+      return if gitlab_custom_project_template_import? && !repository_exists? && !mirror_ever_updated_successfully?
 
       # Historically this was intended ensure `super` is only called
       # when a project is imported(usually on project creation only) so `repository_exists?`
@@ -1053,7 +936,7 @@ module EE
       if mirror?
         ::Gitlab::Metrics.add_event(:mirrors_scheduled)
 
-        job_id = RepositoryUpdateMirrorWorker.perform_async(self.id)
+        job_id = RepositoryUpdateMirrorWorker.perform_async(id)
 
         log_import_activity(job_id, type: :mirror)
 
@@ -1107,20 +990,28 @@ module EE
       "#{::Gitlab.config.build_gitlab_kerberos_url + ::Gitlab::Routing.url_helpers.project_path(self)}.git"
     end
 
-    def group_ldap_synced?
-      group&.ldap_synced?
-    end
-
     override :allowed_to_share_with_group?
     def allowed_to_share_with_group?
-      super && !(group && lock_memberships_to_ldap_or_saml?)
+      super && !(group && ::Gitlab::CurrentSettings.lock_memberships_to_ldap_or_saml?)
     end
 
     override :membership_locked?
     def membership_locked?
       return false unless group
 
-      group.membership_lock?
+      group.membership_lock? || ::Gitlab::CurrentSettings.lock_memberships_to_ldap_or_saml?
+    end
+
+    # Whether the membership lock stops `actor` from adding a member. The group's membership_lock is an
+    # Owner's freeze and applies to everyone. The instance-wide LDAP/SAML lock delegates membership to
+    # sync, so admins, and service accounts added by someone who can manage them, are exempt from it.
+    def membership_locked_for?(actor, service_account:) # rubocop:disable Gitlab/OmniscientClassMethods -- Security fix, kept beside membership_locked?.
+      return false unless membership_locked?
+      return true if group.membership_lock?
+      return false if actor&.can_admin_all_resources?
+      return true unless service_account
+
+      !Ability.allowed?(actor, :admin_service_account_member, self) # rubocop:disable Gitlab/Authz/PermissionCheck -- Match the member creator authorization for service account membership management.
     end
 
     # TODO: Clean up this method in the https://gitlab.com/gitlab-org/gitlab/issues/33329
@@ -1248,7 +1139,7 @@ module EE
     def username_only_import_url=(value)
       unless ::Gitlab::UrlSanitizer.valid?(value)
         self.import_url = value
-        self.import_data&.user = nil
+        import_data&.user = nil
         return
       end
 
@@ -1266,7 +1157,13 @@ module EE
     end
 
     def remove_import_data
-      super unless mirror?
+      sync_repository = import_sync_repository
+
+      # The final cutover pass still needs the OAuth token.
+      super unless mirror? ||
+        sync_repository&.provider_canonical? ||
+        sync_repository&.cutting_over? ||
+        sync_repository&.cutover_failed?
     end
 
     override :disabled_integrations
@@ -1298,7 +1195,7 @@ module EE
       return result unless License.current
 
       license_features = License.current.features.select do |feature|
-        GitlabSubscriptions::Features.global?(feature) || licensed_feature_available?(feature)
+        ::GitlabSubscriptions::Features.global?(feature) || licensed_feature_available?(feature)
       end
 
       (result + license_features).uniq
@@ -1307,7 +1204,7 @@ module EE
     def any_path_locks?
       path_locks.any?
     end
-    request_cache(:any_path_locks?) { self.id }
+    request_cache(:any_path_locks?) { id }
 
     override :after_import
     def after_import
@@ -1317,14 +1214,11 @@ module EE
       # in ProjectImportState so ElasticSearch will get project repository changes when mirrors are updated
       ElasticWikiIndexerWorker.perform_async(id, self.class.name) if use_elasticsearch? && !forked?
 
-      sync_foundational_flows_after_import
-    end
+      if group && !::Ai::Catalog::Flows::SystemProvisioningAuthorization.disabled_by_settings?(self)
+        ::Ai::Catalog::Flows::SyncProjectFoundationalFlowsWorker.perform_async(id, creator&.id)
+      end
 
-    def sync_foundational_flows_after_import
-      return unless group
-      return unless duo_foundational_flows_enabled
-
-      ::Ai::Catalog::Flows::SyncProjectFoundationalFlowsWorker.perform_async(id, creator&.id)
+      ::WorkItems::Statuses::BackfillProjectRowsWorker.perform_async(id) unless forked?
     end
 
     def knowledge_graph_indexing_enabled?
@@ -1376,9 +1270,9 @@ module EE
     strong_memoize_attr :disable_overriding_approvers_per_merge_request
 
     def policy_prevents_editing_approval_rules?
-      return false unless licensed_feature_available?(:security_orchestration_policies)
+      return false unless ::Security::PolicyAvailability.available?(self, :security_orchestration_policies)
 
-      approval_policies.prevent_editing_approval_rules.without_warn_mode.exists?
+      approval_policies.enabled.prevent_editing_approval_rules.without_warn_mode.exists?
     end
 
     def disable_overriding_approvers_per_merge_request?
@@ -1411,18 +1305,21 @@ module EE
       !!merge_requests_disable_committers_approval
     end
 
-    def license_compliance(pipeline = nil)
+    def license_compliance(pipeline = nil, user = ::Gitlab::LicenseScanning::UNSCOPED, self_and_project_descendants: false)
       pipeline ||= ::Gitlab::LicenseScanning.scanner_for_project(self).pipeline
       target_branch = pipeline&.merge_request&.target_branch ||
         pipeline&.all_merge_requests_by_recency&.first&.target_branch ||
         pipeline&.ref
 
-      SCA::LicenseCompliance.new(self, pipeline, target_branch)
+      SCA::LicenseCompliance.new(self, pipeline, target_branch, user,
+        self_and_project_descendants: self_and_project_descendants)
     end
 
     override :template_source?
     def template_source?
-      return true if namespace_id == ::Gitlab::CurrentSettings.current_application_settings.custom_project_templates_group_id
+      if namespace_id == ::Gitlab::CurrentSettings.current_application_settings.custom_project_templates_group_id
+        return true
+      end
 
       ::Namespaces::TemplateSetting
         .where(custom_project_templates_group_id: namespace_id)
@@ -1437,12 +1334,13 @@ module EE
     end
 
     def add_template_export_job(current_user:, after_export_strategy: nil, params: {})
-      job_id = ProjectTemplateExportWorker.perform_async(current_user.id, self.id, after_export_strategy, params)
+      job_id = ProjectTemplateExportWorker.perform_async(current_user.id, id, after_export_strategy&.as_json,
+        params.stringify_keys)
 
       if job_id
-        ::Gitlab::AppLogger.info(message: 'Template Export job started', project_id: self.id, job_id: job_id)
+        ::Gitlab::AppLogger.info(message: 'Template Export job started', project_id: id, job_id: job_id)
       else
-        ::Gitlab::AppLogger.error(message: 'Template Export job failed to start', project_id: self.id)
+        ::Gitlab::AppLogger.error(message: 'Template Export job failed to start', project_id: id)
       end
     end
 
@@ -1450,7 +1348,7 @@ module EE
       prevent_merge_without_jira_issue && jira_issue_association_required_to_merge_enabled?
     end
 
-    def licensed_feature_available?(feature, user = nil)
+    def licensed_feature_available?(feature, _user = nil)
       available_features = strong_memoize(:licensed_feature_available) do
         Hash.new do |h, f|
           h[f] = load_licensed_feature_available(f)
@@ -1521,7 +1419,10 @@ module EE
 
     def all_security_orchestration_policy_configurations(include_invalid: false)
       all_parent_groups = security_orchestration_policy_configuration_parent_group_ids
-      return [] if all_parent_groups.blank? && !security_orchestration_policy_configuration&.policy_configuration_valid? && !include_invalid
+      if all_parent_groups.blank? && !include_invalid && !security_orchestration_policy_configuration&.policy_configuration_valid?
+        return []
+      end
+
       return Array.wrap(security_orchestration_policy_configuration) if all_parent_groups.blank?
 
       security_policies = ::Security::OrchestrationPolicyConfiguration
@@ -1531,8 +1432,19 @@ module EE
       security_orchestration_policies_for_scope(security_policies, include_invalid: include_invalid)
     end
 
+    def security_orchestration_policy_configuration_parent_group_ids
+      # Even if project has no group, the CSP group should be returned if enabled
+      return [organization_policy_setting.csp_namespace_id] if !group && csp_enabled?
+
+      group&.self_and_ancestor_ids_with_csp
+    end
+
     def all_security_orchestration_policy_configuration_ids
       all_security_orchestration_policy_configurations.pluck(:id)
+    end
+
+    def policy_store_experiment_active?
+      group.present? && group.policy_store_experiment_active?
     end
 
     def all_inherited_security_orchestration_policy_configurations(include_invalid: false)
@@ -1542,20 +1454,6 @@ module EE
       security_policies = ::Security::OrchestrationPolicyConfiguration.for_namespace(all_parent_groups)
 
       security_orchestration_policies_for_scope(security_policies, include_invalid: include_invalid)
-    end
-
-    override :dormant?
-    def dormant?
-      ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions) && root_namespace.paid? ? false : super
-    end
-
-    def epic_ids_referenced_by_issues
-      epic_ids = Set.new
-      issues.each_batch(of: ISSUE_BATCH_SIZE, column: :iid) do |batch|
-        epic_ids += ::EpicIssue.where(issue_id: batch).limit(ISSUE_BATCH_SIZE).pluck(:epic_id)
-      end
-
-      epic_ids.to_a
     end
 
     def any_external_status_checks_not_passed?(merge_request)
@@ -1590,7 +1488,7 @@ module EE
     def merge_train_for(target_branch)
       return unless merge_trains_enabled?
 
-      MergeTrains::Train.new(self.id, target_branch)
+      MergeTrains::Train.new(id, target_branch)
     end
 
     def security_policy_bot
@@ -1653,12 +1551,6 @@ module EE
       refresh_epoch_cache(path_locks_changed_epoch_cache_key)
     end
 
-    def mark_as_vulnerable!
-      return if project_setting.has_vulnerabilities?
-
-      project_setting.update!(has_vulnerabilities: true)
-    end
-
     def compliance_management_frameworks_names
       compliance_management_frameworks.pluck(:name)
     end
@@ -1671,10 +1563,6 @@ module EE
       ::Feature.enabled?(:prevent_blocking_non_deployment_jobs, self)
     end
     strong_memoize_attr :prevent_blocking_non_deployment_jobs?
-
-    def vulnerability_quota
-      @vulnerability_quota ||= Vulnerabilities::Quota.new(self)
-    end
 
     override :jira_subscription_exists?
     def jira_subscription_exists?
@@ -1702,12 +1590,6 @@ module EE
     end
     strong_memoize_attr :pages_domain_level_parallel_deployments_count
 
-    def vulnerability_archival_enabled?
-      ::Feature.enabled?(:vulnerability_archival, namespace) ||
-        ::Feature.enabled?(:vulnerability_archival, root_ancestor)
-    end
-    strong_memoize_attr :vulnerability_archival_enabled?
-
     def container_scanning_for_registry_enabled
       security_setting&.container_scanning_for_registry_enabled?
     end
@@ -1722,15 +1604,28 @@ module EE
     end
 
     def security_scan_profile_for(type, trigger_type = nil)
-      return unless licensed_feature_available?(:security_scan_profiles) &&
-        ::Feature.enabled?(:security_scan_profiles_feature, root_ancestor)
+      return unless licensed_feature_available?(:security_scan_profiles)
 
-      profiles = security_scan_profiles.not_deleted.by_type(type)
-      profiles = profiles.with_trigger_type(trigger_type) if trigger_type.present?
-      profiles
+      if security_scan_profiles.loaded?
+        loaded_security_scan_profile_for(type, trigger_type)
+      else
+        profiles = security_scan_profiles.not_deleted.by_type(type)
+        profiles = profiles.with_trigger_type(trigger_type) if trigger_type.present?
+        profiles.order(:id).first
+      end
     end
 
     private
+
+    # Mirrors the DB-query branch above in memory whether or not security_scan_profiles was preloaded.
+    def loaded_security_scan_profile_for(type, trigger_type)
+      types = Array(type).map(&:to_s)
+
+      security_scan_profiles.select do |profile|
+        !profile.deleted? && types.include?(profile.scan_type) &&
+          (trigger_type.blank? || profile.scan_profile_triggers.any? { |t| t.trigger_type == trigger_type.to_s })
+      end.min_by(&:id)
+    end
 
     def clear_stored_import_password?(submitted_url, submitted_credentials)
       return true if read_attribute(:import_url) != submitted_url
@@ -1746,11 +1641,6 @@ module EE
       "latest_ingested_sbom_pipeline_id/#{id}"
     end
 
-    def lock_memberships_to_ldap_or_saml?
-      ::Gitlab::CurrentSettings.lock_memberships_to_ldap? ||
-        ::Gitlab::CurrentSettings.lock_memberships_to_saml?
-    end
-
     def update_legacy_open_source_license_available
       project_setting.legacy_open_source_license_available = false
     end
@@ -1763,13 +1653,6 @@ module EE
       configurations.select { |configuration| configuration&.policy_configuration_valid? }
     end
 
-    def security_orchestration_policy_configuration_parent_group_ids
-      # Even if project has no group, the CSP group should be returned if enabled
-      return [organization_policy_setting.csp_namespace_id] if !group && csp_enabled?(group)
-
-      group&.self_and_ancestor_ids_with_csp
-    end
-
     def ci_minutes_project_usage
       strong_memoize(:ci_minutes_project_usage) do
         ::Ci::Minutes::ProjectMonthlyUsage.find_or_create_current(project_id: id)
@@ -1779,13 +1662,12 @@ module EE
     # Manually preloads saml_providers, which cannot be done in AR, since the
     # relationship is on the root ancestor.
     # This is required since the `:read_group` ability depends on `Group.saml_provider`
+    # Links whose group cannot be resolved are skipped here; `visible_group_links`
+    # filters them out through the `:read_group` ability check.
     override :project_group_links_with_preload
     def project_group_links_with_preload
       links = super.to_a
-      saml_providers = SamlProvider.where(group: links.map { _1.group.root_ancestor }).index_by(&:group_id)
-      links.each do |link|
-        link.group.root_saml_provider = saml_providers[link.group.root_ancestor.id]
-      end
+      ::Group.preload_root_saml_providers(links.filter_map(&:group))
 
       links
     end
@@ -1815,7 +1697,10 @@ module EE
       globally_available = License.feature_available?(feature)
 
       return false unless globally_available
-      return false if ::GitlabSubscriptions::Features::GROUP_ONLY_LICENSED_FEATURES.include?(feature) && namespace&.user_namespace?
+
+      if ::GitlabSubscriptions::Features::GROUP_ONLY_LICENSED_FEATURES.include?(feature) && namespace&.user_namespace?
+        return false
+      end
 
       if ::Gitlab::CurrentSettings.should_check_namespace_plan? && namespace # rubocop:disable Gitlab/AvoidGitlabInstanceChecks -- Correct use of this feature
         namespace.feature_available_in_plan?(feature) || open_source_license_granted?
@@ -1851,7 +1736,7 @@ module EE
     # also belong to a member of that fork network
     def import_url_inside_fork_network
       if forked?
-        mirror_project = ::Project.find_by_url(unsafe_import_url)
+        mirror_project = ::Projects::UrlLookup.find(unsafe_import_url)
 
         unless mirror_project.present? && fork_network_projects.include?(mirror_project)
           errors.add(:url, _("must be inside the fork network"))
@@ -1860,7 +1745,7 @@ module EE
     end
 
     def update_security_inventory_filters
-      Security::InventoryFilter.by_project_id(self.id).update(project_name: self.name)
+      Security::InventoryFilter.by_project_id(id).update(project_name: name)
     end
 
     def create_security_setting

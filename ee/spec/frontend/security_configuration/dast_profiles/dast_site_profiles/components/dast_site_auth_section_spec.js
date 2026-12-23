@@ -60,13 +60,15 @@ describe('DastSiteAuthSection', () => {
       expect(findAuthCheckbox().props('checked')).toBe(false);
     });
 
-    it.each([true, false])(
-      'is set correctly when the "enabled" field is set to "%s"',
-      (authEnabled) => {
+    describe.each([true, false])('when the "enabled" field is set to "%s"', (authEnabled) => {
+      beforeEach(() => {
         createComponent({ fields: { enabled: authEnabled } });
+      });
+
+      it('is set correctly', () => {
         expect(findAuthCheckbox().props('checked')).toBe(authEnabled);
-      },
-    );
+      });
+    });
 
     it('controls the visibility of the authentication-fields form', async () => {
       expect(findAuthForm().exists()).toBe(false);
@@ -74,13 +76,15 @@ describe('DastSiteAuthSection', () => {
       expect(findAuthForm().exists()).toBe(true);
     });
 
-    it.each([true, false])(
-      'makes the component emit an "input" event when changed',
-      async (enabled) => {
+    describe.each([true, false])('when changed to %s', (enabled) => {
+      beforeEach(async () => {
         await setAuthentication({ enabled });
+      });
+
+      it('makes the component emit an "input" event', () => {
         expect(getLatestInputEventPayload().fields.enabled).toBe(enabled);
-      },
-    );
+      });
+    });
   });
 
   describe('authentication form', () => {
@@ -95,13 +99,19 @@ describe('DastSiteAuthSection', () => {
         expect(findByNameAttribute(inputFieldName).exists()).toBe(true);
       });
 
-      it('makes the component emit an "input" event when its value changes', async () => {
-        const input = findByNameAttribute(inputFieldName);
-        const newValue = 'foo';
+      describe('when its value changes', () => {
+        let newValue;
 
-        await input.setValue(newValue);
+        beforeEach(async () => {
+          const input = findByNameAttribute(inputFieldName);
+          newValue = 'foo';
 
-        expect(getLatestInputEventPayload().fields[inputFieldName]).toBe(newValue);
+          await input.setValue(newValue);
+        });
+
+        it('makes the component emit an "input" event', () => {
+          expect(getLatestInputEventPayload().fields[inputFieldName]).toBe(newValue);
+        });
       });
     });
 
@@ -117,18 +127,22 @@ describe('DastSiteAuthSection', () => {
       expect(optionalInput.attributes('required')).toBe(undefined);
     });
 
-    it('shows a help text when url field is changed', async () => {
-      createComponent({ isEditMode: true });
-      await setAuthentication({ enabled: true });
+    describe('when url field is changed', () => {
+      beforeEach(async () => {
+        createComponent({ isEditMode: true });
+        await setAuthentication({ enabled: true });
 
-      const input = findByNameAttribute('url');
-      const newValue = 'http://foo';
+        const input = findByNameAttribute('url');
+        const newValue = 'http://foo';
 
-      await input.setValue(newValue);
+        await input.setValue(newValue);
+      });
 
-      expect(findParentFormGroup().text()).toContain(
-        'Modifying the URL will clear any previously entered values for the additional request headers and password fields',
-      );
+      it('shows a help text', () => {
+        expect(findParentFormGroup().text()).toContain(
+          'Modifying the URL will clear any previously entered values for the additional request headers and password fields',
+        );
+      });
     });
 
     describe('validity', () => {
@@ -136,12 +150,16 @@ describe('DastSiteAuthSection', () => {
         expect(getLatestInputEventPayload().state).toBe(false);
       });
 
-      it('is valid when correct values are passed in via the "fields" prop', async () => {
-        createComponent({ fields: inputFieldsWithValues });
+      describe('when correct values are passed in via the "fields" prop', () => {
+        beforeEach(async () => {
+          createComponent({ fields: inputFieldsWithValues });
 
-        await setAuthentication({ enabled: true });
+          await setAuthentication({ enabled: true });
+        });
 
-        expect(getLatestInputEventPayload().state).toBe(true);
+        it('is valid', () => {
+          expect(getLatestInputEventPayload().state).toBe(true);
+        });
       });
 
       it('is valid once all fields have been entered correctly', async () => {
@@ -190,11 +208,18 @@ describe('DastSiteAuthSection', () => {
         expect(findByNameAttribute(inputFieldName).exists()).toBe(true);
       });
 
-      it('makes the component emit an "input" event when its value changes', async () => {
-        const input = findByNameAttribute(inputFieldName);
-        const newValue = 'bar';
-        await input.setValue(newValue);
-        expect(getLatestInputEventPayload().fields[inputFieldName]).toBe(newValue);
+      describe('when its value changes', () => {
+        let newValue;
+
+        beforeEach(async () => {
+          const input = findByNameAttribute(inputFieldName);
+          newValue = 'bar';
+          await input.setValue(newValue);
+        });
+
+        it('makes the component emit an "input" event', () => {
+          expect(getLatestInputEventPayload().fields[inputFieldName]).toBe(newValue);
+        });
       });
     });
 
@@ -212,12 +237,16 @@ describe('DastSiteAuthSection', () => {
         expect(getLatestInputEventPayload().state).toBe(false);
       });
 
-      it('is valid when correct values are passed in via the "fields" prop', async () => {
-        createComponent({ fields: APIInputFieldsWithValues, isTargetApi: true });
+      describe('when correct values are passed in via the "fields" prop', () => {
+        beforeEach(async () => {
+          createComponent({ fields: APIInputFieldsWithValues, isTargetApi: true });
 
-        await setAuthentication({ enabled: true });
+          await setAuthentication({ enabled: true });
+        });
 
-        expect(getLatestInputEventPayload().state).toBe(true);
+        it('is valid', () => {
+          expect(getLatestInputEventPayload().state).toBe(true);
+        });
       });
 
       it('is valid once all fields have been entered correctly', async () => {

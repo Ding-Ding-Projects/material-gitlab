@@ -1,7 +1,7 @@
 <script>
 import { GlButton, GlForm, GlFormGroup, GlFormInput, GlTooltipDirective } from '@gitlab/ui';
 import { isValidURL } from '~/lib/utils/url_utility';
-import { s__, __ } from '~/locale';
+import { s__ } from '~/locale';
 import { SHARED_SECRET_MAX_LENGTH } from 'ee/status_checks/constants';
 
 /* eslint-disable @gitlab/require-i18n-strings */
@@ -14,28 +14,7 @@ const SERVER_VALIDATION_ERRORS = {
 export default {
   name: 'StatusCheckForm',
   i18n: {
-    serviceNameLabel: s__('StatusChecks|Service name'),
-    serviceNameDescription: s__('StatusChecks|Examples: QA, Security, Performance.'),
-    apiLabel: s__('StatusChecks|API to check'),
-    apiDescription: s__('StatusChecks|Invoke an external API as part of the pipeline process.'),
-    nameTaken: s__('StatusCheck|Name already exists.'),
-    nameMissing: s__('StatusCheck|Please provide a name.'),
-    urlTaken: s__('StatusCheck|External API is already in use.'),
-    invalidUrl: s__('StatusCheck|Please provide a valid URL.'),
-    saveChanges: __('Save changes'),
-    cancel: __('Cancel'),
-    sharedSecretLabel: s__('StatusCheck|HMAC Shared Secret'),
-    sharedSecretDescription: s__(
-      'StatusCheck|Provide a shared secret. This secret is used to authenticate requests for a status check using HMAC.',
-    ),
-    sharedSecretExistingDescription: s__(
-      'StatusCheck|A secret is currently configured for this status check.',
-    ),
     overrideWarningMessage: s__('StatusChecks|Enter a new value to overwrite the current secret.'),
-    editSecret: s__('StatusChecks|Edit secret'),
-    sharedSecretInvalidMessage: s__(
-      'StatusCheck|Shared secret cannot be longer than 255 characters.',
-    ),
   },
   components: {
     GlButton,
@@ -112,10 +91,12 @@ export default {
       }
 
       if (this.hmacEnabled) {
-        return this.$options.i18n.sharedSecretExistingDescription;
+        return s__('StatusCheck|A secret is currently configured for this status check.');
       }
 
-      return this.$options.i18n.sharedSecretDescription;
+      return s__(
+        'StatusCheck|Provide a shared secret. This secret is used to authenticate requests for a status check using HMAC.',
+      );
     },
     isValidNameState() {
       return this.showValidation
@@ -131,17 +112,17 @@ export default {
     },
     invalidNameMessage() {
       if (this.serverValidationErrors.includes(SERVER_VALIDATION_ERRORS.nameTaken)) {
-        return this.$options.i18n.nameTaken;
+        return s__('StatusCheck|Name already exists.');
       }
 
-      return this.$options.i18n.nameMissing;
+      return s__('StatusCheck|Please provide a name.');
     },
     invalidUrlMessage() {
       if (this.serverValidationErrors.includes(SERVER_VALIDATION_ERRORS.urlTaken)) {
-        return this.$options.i18n.urlTaken;
+        return s__('StatusCheck|External API is already in use.');
       }
 
-      return this.$options.i18n.invalidUrl;
+      return s__('StatusCheck|Please provide a valid URL.');
     },
   },
   methods: {
@@ -168,9 +149,9 @@ export default {
   <gl-form novalidate @submit.prevent="emitSaveEvent">
     <gl-form-group
       data-testid="service-name-group"
-      :label="$options.i18n.serviceNameLabel"
+      :label="s__('StatusChecks|Service name')"
       :label-for="$options.serviceNameInput"
-      :description="$options.i18n.serviceNameDescription"
+      :description="s__('StatusChecks|Examples: QA, Security, Performance.')"
       :state="isValidNameState"
       :invalid-feedback="invalidNameMessage"
       class="gl-border-none"
@@ -184,9 +165,9 @@ export default {
 
     <gl-form-group
       data-testid="api-url-group"
-      :label="$options.i18n.apiLabel"
+      :label="s__('StatusChecks|API to check')"
       :label-for="$options.apiUrlInput"
-      :description="$options.i18n.apiDescription"
+      :description="s__('StatusChecks|Invoke an external API as part of the pipeline process.')"
       :state="isValidUrlState"
       :invalid-feedback="invalidUrlMessage"
       class="gl-border-none"
@@ -203,7 +184,7 @@ export default {
     <div>
       <div class="gl-mb-3 gl-flex gl-items-center gl-gap-2">
         <label :for="$options.sharedSecretInput" class="gl-mb-0">{{
-          $options.i18n.sharedSecretLabel
+          s__('StatusCheck|HMAC Shared Secret')
         }}</label>
         <gl-button
           v-if="hmacEnabled"
@@ -215,14 +196,14 @@ export default {
           variant="link"
           @click="enableOverrideHmac"
         >
-          {{ $options.i18n.editSecret }}
+          {{ s__('StatusChecks|Edit secret') }}
         </gl-button>
       </div>
       <gl-form-group
         :disabled="hmacFieldDisabled"
         :state="hmacState"
         :description="sharedSecretDescription"
-        :invalid-feedback="$options.i18n.sharedSecretInvalidMessage"
+        :invalid-feedback="s__('StatusCheck|Shared secret cannot be longer than 255 characters.')"
         data-testid="shared-secret-group"
       >
         <gl-form-input
@@ -247,10 +228,10 @@ export default {
         type="submit"
         @click.prevent="emitSaveEvent"
       >
-        {{ $options.i18n.saveChanges }}
+        {{ __('Save changes') }}
       </gl-button>
       <gl-button data-testid="cancel-btn" @click="$emit('close-status-check-drawer')">
-        {{ $options.i18n.cancel }}
+        {{ __('Cancel') }}
       </gl-button>
     </div>
   </gl-form>

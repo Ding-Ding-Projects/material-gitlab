@@ -1,3 +1,4 @@
+import { useConfigurePathHelpers } from 'helpers/configure_path_helpers';
 import {
   buildGroupFromDataset,
   buildProjectFromDataset,
@@ -6,6 +7,12 @@ import {
   pairDataAndLabels,
   hasAnyNonNullFields,
 } from 'ee/analytics/shared/utils';
+import {
+  generateAnalyticsDashboardLink,
+  generateAnalyticsDashboardsIndexLink,
+  generateMetricLink,
+  generateValueStreamsDashboardLink,
+} from '~/analytics/shared/utils';
 
 const rawValueStream = `{
   "id": 1,
@@ -50,22 +57,26 @@ describe('buildGroupFromDataset', () => {
     expect(buildGroupFromDataset({ foo: 'bar' })).toBeNull();
   });
 
-  it('returns a group object when the groupId is given', () => {
-    expect(buildGroupFromDataset(groupDataset)).toEqual({
-      id: 1,
-      name: 'My Group',
-      full_path: 'my-group',
-      avatar_url: 'foo/bar',
+  describe('when the groupId is given', () => {
+    it('returns a group object', () => {
+      expect(buildGroupFromDataset(groupDataset)).toEqual({
+        id: 1,
+        name: 'My Group',
+        full_path: 'my-group',
+        avatar_url: 'foo/bar',
+      });
     });
   });
 
-  it('sets the parent_id when a subgroup is given', () => {
-    expect(buildGroupFromDataset(subGroupDataset)).toEqual({
-      id: 1,
-      name: 'My Group',
-      full_path: 'parent/my-group',
-      avatar_url: 'foo/bar',
-      parent_id: 20,
+  describe('when a subgroup is given', () => {
+    it('sets the parent_id', () => {
+      expect(buildGroupFromDataset(subGroupDataset)).toEqual({
+        id: 1,
+        name: 'My Group',
+        full_path: 'parent/my-group',
+        avatar_url: 'foo/bar',
+        parent_id: 20,
+      });
     });
   });
 });
@@ -75,12 +86,14 @@ describe('buildProjectFromDataset', () => {
     expect(buildProjectFromDataset({ foo: 'bar' })).toBeNull();
   });
 
-  it('returns a project object when the projectId is given', () => {
-    expect(buildProjectFromDataset(projectDataset)).toEqual({
-      id: 'gid://gitlab/Project/1',
-      name: 'My Project',
-      path_with_namespace: 'my-group/my-project',
-      avatar_url: undefined,
+  describe('when the projectId is given', () => {
+    it('returns a project object', () => {
+      expect(buildProjectFromDataset(projectDataset)).toEqual({
+        id: 'gid://gitlab/Project/1',
+        name: 'My Project',
+        path_with_namespace: 'my-group/my-project',
+        avatar_url: undefined,
+      });
     });
   });
 });
@@ -406,5 +419,123 @@ describe('hasAnyNonNullFields', () => {
     ${[{ some: null, cool: {} }]}                             | ${true}
   `('returns $response with nodes $nodes', ({ nodes, response }) => {
     expect(hasAnyNonNullFields(nodes, fields)).toBe(response);
+  });
+});
+
+describe('generateAnalyticsDashboardsIndexLink', () => {
+  describe.each`
+    namespacePath                | isGroup  | result
+    ${'fake-group'}              | ${true}  | ${'/groups/fake-group/-/analytics/dashboards'}
+    ${'fake-group/fake-project'} | ${false} | ${'/fake-group/fake-project/-/analytics/dashboards'}
+  `(
+    'when namespacePath=$namespacePath and isGroup=$isGroup',
+    ({ namespacePath, isGroup, result }) => {
+      it('generates the dashboards index link', () => {
+        expect(generateAnalyticsDashboardsIndexLink({ namespacePath, isGroup })).toBe(result);
+      });
+    },
+  );
+
+  describe('with a relative url root set', () => {
+    useConfigurePathHelpers('/foobar');
+
+    it.each`
+      namespacePath                | isGroup  | result
+      ${'fake-group'}              | ${true}  | ${'/foobar/groups/fake-group/-/analytics/dashboards'}
+      ${'fake-group/fake-project'} | ${false} | ${'/foobar/fake-group/fake-project/-/analytics/dashboards'}
+    `('includes a relative path if one is set', ({ namespacePath, isGroup, result }) => {
+      expect(generateAnalyticsDashboardsIndexLink({ namespacePath, isGroup })).toBe(result);
+    });
+  });
+});
+
+describe('generateAnalyticsDashboardLink', () => {
+  describe.each`
+    namespacePath                | isGroup  | dashboardSlug                | result
+    ${'fake-group'}              | ${true}  | ${'duo_and_sdlc_trends'}     | ${'/groups/fake-group/-/analytics/dashboards/duo_and_sdlc_trends'}
+    ${'fake-group/fake-project'} | ${false} | ${'value_streams_dashboard'} | ${'/fake-group/fake-project/-/analytics/dashboards/value_streams_dashboard'}
+  `(
+    'when namespacePath=$namespacePath, isGroup=$isGroup, and dashboardSlug=$dashboardSlug',
+    ({ namespacePath, isGroup, dashboardSlug, result }) => {
+      it('generates the dashboard link', () => {
+        expect(generateAnalyticsDashboardLink({ namespacePath, isGroup, dashboardSlug })).toBe(
+          result,
+        );
+      });
+    },
+  );
+
+  describe('with a relative url root set', () => {
+    useConfigurePathHelpers('/foobar');
+
+    it.each`
+      namespacePath                | isGroup  | dashboardSlug                | result
+      ${'fake-group'}              | ${true}  | ${'duo_and_sdlc_trends'}     | ${'/foobar/groups/fake-group/-/analytics/dashboards/duo_and_sdlc_trends'}
+      ${'fake-group/fake-project'} | ${false} | ${'value_streams_dashboard'} | ${'/foobar/fake-group/fake-project/-/analytics/dashboards/value_streams_dashboard'}
+    `(
+      'includes a relative path if one is set',
+      ({ namespacePath, isGroup, dashboardSlug, result }) => {
+        expect(generateAnalyticsDashboardLink({ namespacePath, isGroup, dashboardSlug })).toBe(
+          result,
+        );
+      },
+    );
+  });
+});
+
+describe('generateValueStreamsDashboardLink', () => {
+  describe.each`
+    namespacePath                | isProjectNamespace | result
+    ${''}                        | ${null}            | ${''}
+    ${'fake-group'}              | ${false}           | ${'/groups/fake-group/-/analytics/dashboards/value_streams_dashboard'}
+    ${'fake-group/fake-project'} | ${true}            | ${'/fake-group/fake-project/-/analytics/dashboards/value_streams_dashboard'}
+  `(
+    'when namespacePath=$namespacePath and isProjectNamespace=$isProjectNamespace',
+    ({ namespacePath, isProjectNamespace, result }) => {
+      it('generates the dashboard link', () => {
+        expect(generateValueStreamsDashboardLink(namespacePath, isProjectNamespace)).toBe(result);
+      });
+    },
+  );
+
+  describe('with a relative url root set', () => {
+    useConfigurePathHelpers('/foobar');
+
+    it.each`
+      namespacePath                | isProjectNamespace | result
+      ${'fake-group'}              | ${false}           | ${'/foobar/groups/fake-group/-/analytics/dashboards/value_streams_dashboard'}
+      ${'fake-group/fake-project'} | ${true}            | ${'/foobar/fake-group/fake-project/-/analytics/dashboards/value_streams_dashboard'}
+    `('includes a relative path if one is set', ({ namespacePath, isProjectNamespace, result }) => {
+      expect(generateValueStreamsDashboardLink(namespacePath, isProjectNamespace)).toBe(result);
+    });
+  });
+});
+
+describe('generateMetricLink', () => {
+  const groupNamespacePath = 'test';
+  const projectNamespacePath = 'test/project';
+
+  it.each`
+    isProjectNamespace | namespacePath           | result
+    ${false}           | ${groupNamespacePath}   | ${`/groups/${groupNamespacePath}/-/issues_analytics`}
+    ${true}            | ${projectNamespacePath} | ${`/${projectNamespacePath}/-/analytics/issues_analytics`}
+  `('generates metric link as expected', ({ isProjectNamespace, namespacePath, result }) => {
+    expect(generateMetricLink({ metricId: 'issues', isProjectNamespace, namespacePath })).toBe(
+      result,
+    );
+  });
+
+  describe('with a relative url root set', () => {
+    useConfigurePathHelpers('/path');
+
+    it.each`
+      isProjectNamespace | namespacePath           | result
+      ${false}           | ${groupNamespacePath}   | ${`/path/groups/${groupNamespacePath}/-/issues_analytics`}
+      ${true}            | ${projectNamespacePath} | ${`/path/${projectNamespacePath}/-/analytics/issues_analytics`}
+    `('includes a relative path', ({ isProjectNamespace, namespacePath, result }) => {
+      expect(generateMetricLink({ metricId: 'issues', isProjectNamespace, namespacePath })).toBe(
+        result,
+      );
+    });
   });
 });

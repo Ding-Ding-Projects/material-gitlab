@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Reports::CodequalityReportsComparer do
+RSpec.describe Gitlab::Ci::Reports::CodequalityReportsComparer, feature_category: :code_quality do
   let(:comparer) { described_class.new(base_report, head_report) }
   let(:base_report) { Gitlab::Ci::Reports::CodequalityReports.new }
   let(:head_report) { Gitlab::Ci::Reports::CodequalityReports.new }
@@ -190,13 +190,27 @@ RSpec.describe Gitlab::Ci::Reports::CodequalityReportsComparer do
         head_report.add_degradation(minor_degradation)
       end
 
-      it 'includes the base report errors sorted by severity' do
+      it 'includes the errors found in both reports sorted by severity' do
         expect(existing_errors).to eq(
           [
             blocker_degradation,
             critical_degradation,
             major_degradation
           ])
+      end
+    end
+
+    context 'when base and head report the same error from different commits' do
+      let(:base_degradation) { major_degradation.merge(web_url: 'http://localhost/project/-/blob/base-sha/file_a.rb#L10') }
+      let(:head_degradation) { major_degradation.merge(web_url: 'http://localhost/project/-/blob/head-sha/file_a.rb#L10') }
+
+      before do
+        base_report.add_degradation(base_degradation)
+        head_report.add_degradation(head_degradation)
+      end
+
+      it 'matches the errors by fingerprint and returns the head report version' do
+        expect(existing_errors).to eq([head_degradation])
       end
     end
 

@@ -1,6 +1,6 @@
 <script>
 import { GlButton, GlModal, GlModalDirective } from '@gitlab/ui';
-import { __, s__ } from '~/locale';
+import { __ } from '~/locale';
 
 export default {
   name: 'ColumnsActions',
@@ -19,9 +19,6 @@ export default {
     },
   },
   emits: ['delete'],
-  i18n: {
-    deleteCorpusMessage: s__('Corpus Management|Are you sure you want to delete the corpus?'),
-  },
   modal: {
     actionPrimary: {
       text: __('Delete corpus'),
@@ -68,7 +65,7 @@ export default {
       header-class="gl-border-b-initial"
       body-class="gl-hidden"
       size="sm"
-      :title="$options.i18n.deleteCorpusMessage"
+      :title="s__('CorpusManagement|Are you sure you want to delete the corpus?')"
       :modal-id="directiveName"
       :action-primary="$options.modal.actionPrimary"
       :action-cancel="$options.modal.actionCancel"

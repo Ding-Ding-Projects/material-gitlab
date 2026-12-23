@@ -19,7 +19,7 @@ module EE
           def groups(cn = "*", size = nil)
             options = {
               base: config.group_base,
-              filter: Net::LDAP::Filter.eq("cn", cn),
+              filter: group_filter(Net::LDAP::Filter.eq("cn", cn)),
               attributes: %w[dn cn memberuid member submember uniquemember memberof]
             }
 
@@ -45,9 +45,11 @@ module EE
           def nested_groups(parent_dn)
             options = {
               base: config.group_base,
-              filter: Net::LDAP::Filter.join(
-                Net::LDAP::Filter.eq('objectClass', 'group'),
-                Net::LDAP::Filter.eq('memberOf', parent_dn)
+              filter: group_filter(
+                Net::LDAP::Filter.join(
+                  Net::LDAP::Filter.eq('objectClass', 'group'),
+                  Net::LDAP::Filter.eq('memberOf', parent_dn)
+                )
               )
             }
 
@@ -69,6 +71,16 @@ module EE
           end
 
           private
+
+          def group_filter(filter = nil)
+            configured_filter = config.constructed_group_filter if config.group_filter.present?
+
+            if configured_filter
+              Net::LDAP::Filter.join(filter, configured_filter)
+            else
+              filter
+            end
+          end
 
           def user_options_for_cert(certificate_assertion)
             options = {

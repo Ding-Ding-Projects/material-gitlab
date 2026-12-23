@@ -3,6 +3,9 @@
 module WorkItems
   module Widgets
     class Development < Base
+      # The boundary of the read_branch check on the related branches field.
+      delegate :project, to: :work_item
+
       def self.quick_action_commands
         [:create_merge_request]
       end

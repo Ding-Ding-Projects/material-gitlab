@@ -36,10 +36,9 @@ class Projects::Analytics::CycleAnalytics::StagesController < Projects::Applicat
   end
 
   def permissions
-    strong_memoize(:permissions) do
-      Gitlab::CycleAnalytics::Permissions.new(user: current_user, project: @project).get
-    end
+    Gitlab::CycleAnalytics::Permissions.new(user: current_user, project: @project).get
   end
+  strong_memoize_attr :permissions
 
   def authorize_stage
     render_403 unless permitted_stage?(stage)
@@ -48,7 +47,11 @@ class Projects::Analytics::CycleAnalytics::StagesController < Projects::Applicat
   def requests_default_value_stream?
     default_name = Analytics::CycleAnalytics::Stages::BaseService::DEFAULT_VALUE_STREAM_NAME
 
-    params[:value_stream_id] == default_name
+    value_stream_params[:value_stream_id] == default_name
+  end
+
+  def value_stream_params
+    params.permit(:value_stream_id)
   end
 end
 

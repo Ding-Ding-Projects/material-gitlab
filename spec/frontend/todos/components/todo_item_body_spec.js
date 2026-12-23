@@ -22,6 +22,8 @@ import {
   TODO_ACTION_TYPE_OKR_CHECKIN_REQUESTED,
   TODO_ACTION_TYPE_REVIEW_REQUESTED,
   TODO_ACTION_TYPE_REVIEW_SUBMITTED,
+  TODO_ACTION_TYPE_REVIEW_APPROVED,
+  TODO_ACTION_TYPE_REVIEW_CHANGES_REQUESTED,
   TODO_ACTION_TYPE_UNMERGEABLE,
   TODO_ACTION_TYPE_SSH_KEY_EXPIRED,
   TODO_ACTION_TYPE_SSH_KEY_EXPIRING_SOON,
@@ -30,6 +32,7 @@ import {
   TODO_ACTION_TYPE_DUO_CORE_ACCESS_GRANTED,
   TODO_ACTION_TYPE_DUO_WORKFLOW_INPUT_REQUIRED,
   TODO_ACTION_TYPE_TRANSFER_FAILED,
+  TODO_ACTION_TYPE_ORBIT_ACCESS_GRANTED,
 } from '~/todos/constants';
 import { SAML_HIDDEN_TODO } from '../mock_data';
 
@@ -39,6 +42,8 @@ jest.mock('~/lib/utils/url_utility');
 describe('TodoItemBody', () => {
   let wrapper;
 
+  const findActionName = () => wrapper.find('[data-testid="todo-action-name-content"]');
+
   const createComponent = (todoExtras = {}, otherProps = {}) => {
     wrapper = shallowMount(TodoItemBody, {
       propsData: {
@@ -46,7 +51,7 @@ describe('TodoItemBody', () => {
           author: {
             id: '2',
             name: 'John Doe',
-            webUrl: '/john',
+            webPath: '/john',
             avatarUrl: '/avatar.png',
           },
           action: TODO_ACTION_TYPE_ASSIGNED,
@@ -72,14 +77,26 @@ describe('TodoItemBody', () => {
     expect(wrapper.findComponent(TodoItemTitle).exists()).toBe(true);
   });
 
+  it('passes hideTargetName to the title', () => {
+    createComponent({}, { hideTargetName: true });
+    expect(wrapper.findComponent(TodoItemTitle).props('hideTargetName')).toBe(true);
+  });
+
   it('renders TodoItemTitleHiddenBySaml component for hidden todos', () => {
     createComponent({}, { isHiddenBySaml: true });
     expect(wrapper.findComponent(TodoItemTitleHiddenBySaml).exists()).toBe(true);
   });
 
-  it('renders author avatar', () => {
+  it('does not pass the to-do props to TodoItemTitleHiddenBySaml', () => {
+    createComponent({}, { isHiddenBySaml: true, hideTargetName: true });
+    expect(wrapper.findComponent(TodoItemTitleHiddenBySaml).attributes()).not.toHaveProperty(
+      'hide-target-name',
+    );
+  });
+
+  it('renders author avatar with link', () => {
     createComponent();
-    expect(wrapper.findComponent(GlAvatarLink).exists()).toBe(true);
+    expect(wrapper.findComponent(GlAvatarLink).attributes('href')).toBe('/john');
     expect(wrapper.findComponent(GlAvatar).props('src')).toBe('/avatar.png');
   });
 
@@ -92,29 +109,54 @@ describe('TodoItemBody', () => {
 
   describe('correct text for actionName', () => {
     it.each`
-      actionName                                        | text                                          | showsAuthor
-      ${TODO_ACTION_TYPE_ADDED_APPROVER}                | ${'created a merge request you can approve.'} | ${true}
-      ${TODO_ACTION_TYPE_APPROVAL_REQUIRED}             | ${'created a merge request you can approve.'} | ${true}
-      ${TODO_ACTION_TYPE_ASSIGNED}                      | ${'assigned you.'}                            | ${true}
-      ${TODO_ACTION_TYPE_BUILD_FAILED}                  | ${'The pipeline failed.'}                     | ${false}
-      ${TODO_ACTION_TYPE_DIRECTLY_ADDRESSED}            | ${'mentioned you.'}                           | ${true}
-      ${TODO_ACTION_TYPE_MARKED}                        | ${'added a to-do item'}                       | ${true}
-      ${TODO_ACTION_TYPE_MEMBER_ACCESS_REQUESTED}       | ${'has requested access to group Foo'}        | ${true}
-      ${TODO_ACTION_TYPE_MENTIONED}                     | ${'mentioned you.'}                           | ${true}
-      ${TODO_ACTION_TYPE_MERGE_TRAIN_REMOVED}           | ${'Removed from Merge Train.'}                | ${false}
-      ${TODO_ACTION_TYPE_OKR_CHECKIN_REQUESTED}         | ${'requested an OKR update for Foo'}          | ${true}
-      ${TODO_ACTION_TYPE_REVIEW_REQUESTED}              | ${'requested a review.'}                      | ${true}
-      ${TODO_ACTION_TYPE_REVIEW_SUBMITTED}              | ${'reviewed your merge request.'}             | ${true}
-      ${TODO_ACTION_TYPE_UNMERGEABLE}                   | ${'Could not merge.'}                         | ${false}
-      ${TODO_ACTION_TYPE_SSH_KEY_EXPIRED}               | ${'Your SSH key has expired.'}                | ${false}
-      ${TODO_ACTION_TYPE_SSH_KEY_EXPIRING_SOON}         | ${'Your SSH key is expiring soon.'}           | ${false}
-      ${TODO_ACTION_TYPE_DUO_PRO_ACCESS_GRANTED}        | ${'some duo body text'}                       | ${false}
-      ${TODO_ACTION_TYPE_DUO_ENTERPRISE_ACCESS_GRANTED} | ${'some duo body text'}                       | ${false}
-      ${TODO_ACTION_TYPE_DUO_CORE_ACCESS_GRANTED}       | ${'some duo body text'}                       | ${false}
+      actionName                                   | text                                          | showsAuthor
+      ${TODO_ACTION_TYPE_ADDED_APPROVER}           | ${'created a merge request you can approve.'} | ${true}
+      ${TODO_ACTION_TYPE_APPROVAL_REQUIRED}        | ${'created a merge request you can approve.'} | ${true}
+      ${TODO_ACTION_TYPE_ASSIGNED}                 | ${'assigned you.'}                            | ${true}
+      ${TODO_ACTION_TYPE_BUILD_FAILED}             | ${'The pipeline failed.'}                     | ${false}
+      ${TODO_ACTION_TYPE_DIRECTLY_ADDRESSED}       | ${'mentioned you.'}                           | ${true}
+      ${TODO_ACTION_TYPE_MARKED}                   | ${'added a to-do item.'}                      | ${true}
+      ${TODO_ACTION_TYPE_MEMBER_ACCESS_REQUESTED}  | ${'has requested access to group Foo.'}       | ${true}
+      ${TODO_ACTION_TYPE_MENTIONED}                | ${'mentioned you.'}                           | ${true}
+      ${TODO_ACTION_TYPE_MERGE_TRAIN_REMOVED}      | ${'Removed from Merge Train.'}                | ${false}
+      ${TODO_ACTION_TYPE_OKR_CHECKIN_REQUESTED}    | ${'requested an OKR update for Foo.'}         | ${true}
+      ${TODO_ACTION_TYPE_REVIEW_REQUESTED}         | ${'requested a review.'}                      | ${true}
+      ${TODO_ACTION_TYPE_REVIEW_SUBMITTED}         | ${'reviewed your merge request.'}             | ${true}
+      ${TODO_ACTION_TYPE_REVIEW_APPROVED}          | ${'approved your merge request.'}             | ${true}
+      ${TODO_ACTION_TYPE_REVIEW_CHANGES_REQUESTED} | ${'requested changes to your merge request.'} | ${true}
+      ${TODO_ACTION_TYPE_UNMERGEABLE}              | ${'Could not merge.'}                         | ${false}
+      ${TODO_ACTION_TYPE_SSH_KEY_EXPIRED}          | ${'Your SSH key has expired.'}                | ${false}
+      ${TODO_ACTION_TYPE_SSH_KEY_EXPIRING_SOON}    | ${'Your SSH key is expiring soon.'}           | ${false}
     `('renders "$text" for the "$actionName" action', ({ actionName, text, showsAuthor }) => {
-      createComponent({ action: actionName, memberAccessType: 'group', body: text });
-      expect(wrapper.text()).toContain(text);
+      createComponent({ action: actionName, memberAccessType: 'group' });
+      expect(findActionName().text()).toBe(text);
       expect(wrapper.text().includes('John Doe')).toBe(showsAuthor);
+    });
+
+    it.each([
+      TODO_ACTION_TYPE_DUO_PRO_ACCESS_GRANTED,
+      TODO_ACTION_TYPE_DUO_ENTERPRISE_ACCESS_GRANTED,
+      TODO_ACTION_TYPE_DUO_CORE_ACCESS_GRANTED,
+      TODO_ACTION_TYPE_ORBIT_ACCESS_GRANTED,
+    ])('renders the %s body as provided', (action) => {
+      const body = 'Access granted';
+      createComponent({ action, body });
+
+      expect(findActionName().text()).toBe(body);
+      expect(wrapper.text()).not.toContain('John Doe');
+    });
+
+    it('preserves the Japanese full stop in the Orbit access granted body', () => {
+      const body = 'GitLab Orbitはグループで有効です。';
+      createComponent({ action: TODO_ACTION_TYPE_ORBIT_ACCESS_GRANTED, body });
+
+      expect(findActionName().text()).toBe(body);
+    });
+
+    it('renders no action text for an access-granted to-do without a body', () => {
+      createComponent({ action: TODO_ACTION_TYPE_ORBIT_ACCESS_GRANTED, body: null });
+
+      expect(findActionName().exists()).toBe(false);
     });
 
     it('renders transfer-failed text with a retry action button', () => {
@@ -142,50 +184,144 @@ describe('TodoItemBody', () => {
       expect(retryButton.exists()).toBe(true);
     });
 
-    it('calls axios.put with the retry URL when clicking transfer-failed retry action', async () => {
-      const retryUrl = '/groups/gitlab-org-source/transfer?new_parent_group_id=123';
-      const sourceUrl = '/groups/gitlab-org-source';
-      const axiosMock = new MockAdapter(axios);
-      axiosMock.onPut(retryUrl).reply(200);
-
-      createComponent({
-        action: TODO_ACTION_TYPE_TRANSFER_FAILED,
-        transferFailedRetryUrl: retryUrl,
-        targetUrl: sourceUrl,
+    describe('when the transfer-failed todo has a failure reason', () => {
+      beforeEach(() => {
+        createComponent({
+          action: TODO_ACTION_TYPE_TRANSFER_FAILED,
+          body: 'gitlab-org/my-source-group',
+          transferFailedRetryUrl: '/groups/gitlab-org-source/transfer?new_parent_group_id=123',
+          transferFailureReason: 'Namespace already taken',
+          targetEntity: {
+            name: 'gitlab-org-source',
+          },
+        });
       });
 
-      const retryButton = wrapper.findComponent('[data-testid="todo-transfer-failed-retry"]');
-      expect(retryButton.exists()).toBe(true);
-      retryButton.vm.$emit('click', new MouseEvent('click'));
-      await waitForPromises();
-
-      expect(axiosMock.history.put).toHaveLength(1);
-      expect(axiosMock.history.put[0].url).toBe(retryUrl);
-      expect(visitUrl).toHaveBeenCalledWith(sourceUrl);
-
-      axiosMock.restore();
+      it('renders the failure reason', () => {
+        expect(wrapper.text()).toContain(
+          'Failed to transfer gitlab-org-source to gitlab-org / my-source-group: Namespace already taken.',
+        );
+        expect(wrapper.text()).toContain('Try again.');
+      });
     });
 
-    it('shows an alert when the retry PUT request fails', async () => {
-      const retryUrl = '/groups/gitlab-org-source/transfer?new_parent_group_id=123';
-      const axiosMock = new MockAdapter(axios);
-      axiosMock.onPut(retryUrl).reply(500);
+    describe('when the failure reason is already a sentence', () => {
+      beforeEach(() => {
+        createComponent({
+          action: TODO_ACTION_TYPE_TRANSFER_FAILED,
+          body: 'gitlab-org/my-source-group',
+          transferFailedRetryUrl: '/groups/gitlab-org-source/transfer?new_parent_group_id=123',
+          transferFailureReason: 'The transfer failed unexpectedly. Contact your administrator.',
+          targetEntity: {
+            name: 'gitlab-org-source',
+          },
+        });
+      });
 
+      it('does not double up punctuation', () => {
+        expect(wrapper.text()).toContain(
+          'The transfer failed unexpectedly. Contact your administrator.',
+        );
+        expect(wrapper.text()).not.toContain('administrator..');
+      });
+    });
+
+    it('renders special characters in the failure reason without HTML entities', () => {
       createComponent({
         action: TODO_ACTION_TYPE_TRANSFER_FAILED,
-        transferFailedRetryUrl: retryUrl,
+        body: 'gitlab-org/my-source-group',
+        transferFailedRetryUrl: '/groups/gitlab-org-source/transfer?new_parent_group_id=123',
+        transferFailureReason: "You don't have permission to transfer this project",
+        targetEntity: {
+          name: 'gitlab-org-source',
+        },
       });
 
-      const retryButton = wrapper.findComponent('[data-testid="todo-transfer-failed-retry"]');
-      expect(retryButton.exists()).toBe(true);
-      retryButton.vm.$emit('click', new MouseEvent('click'));
-      await waitForPromises();
+      expect(wrapper.text()).toContain("You don't have permission to transfer this project.");
+      expect(wrapper.text()).not.toContain('&#39;');
+    });
 
-      expect(createAlert).toHaveBeenCalledWith({
-        message: 'Failed to retry transfer. Please try again.',
+    describe('when the transfer-failed todo has no reason', () => {
+      beforeEach(() => {
+        createComponent({
+          action: TODO_ACTION_TYPE_TRANSFER_FAILED,
+          body: 'gitlab-org/my-source-group',
+          transferFailedRetryUrl: '/groups/gitlab-org-source/transfer?new_parent_group_id=123',
+          targetEntity: {
+            name: 'gitlab-org-source',
+          },
+        });
       });
 
-      axiosMock.restore();
+      it('omits the reason separator', () => {
+        expect(wrapper.text()).toContain(
+          'Failed to transfer gitlab-org-source to gitlab-org / my-source-group.',
+        );
+      });
+    });
+
+    describe('when clicking transfer-failed retry action', () => {
+      it('calls axios.put with the retry URL', async () => {
+        const retryUrl = '/groups/gitlab-org-source/transfer?new_parent_group_id=123';
+        const axiosMock = new MockAdapter(axios);
+        axiosMock.onPut(retryUrl).reply(200);
+
+        createComponent({
+          action: TODO_ACTION_TYPE_TRANSFER_FAILED,
+          transferFailedRetryUrl: retryUrl,
+        });
+
+        const retryButton = wrapper.findComponent('[data-testid="todo-transfer-failed-retry"]');
+        expect(retryButton.exists()).toBe(true);
+        retryButton.vm.$emit('click', new MouseEvent('click'));
+        await waitForPromises();
+
+        expect(axiosMock.history.put).toHaveLength(1);
+        expect(axiosMock.history.put[0].url).toBe(retryUrl);
+        expect(visitUrl).toHaveBeenCalledWith(retryUrl);
+
+        axiosMock.restore();
+      });
+
+      it('falls back to the source URL', async () => {
+        jest.spyOn(axios, 'put').mockResolvedValue({});
+
+        createComponent({
+          action: TODO_ACTION_TYPE_TRANSFER_FAILED,
+          transferFailedRetryUrl: '/groups/gitlab-org-source/transfer?new_parent_group_id=123',
+          targetUrl: '/groups/gitlab-org-source',
+        });
+        wrapper
+          .findComponent('[data-testid="todo-transfer-failed-retry"]')
+          .vm.$emit('click', new MouseEvent('click'));
+        await waitForPromises();
+
+        expect(visitUrl).toHaveBeenCalledWith('/groups/gitlab-org-source');
+      });
+    });
+
+    describe('when the retry PUT request fails', () => {
+      it('shows an alert', async () => {
+        const retryUrl = '/groups/gitlab-org-source/transfer?new_parent_group_id=123';
+        const axiosMock = new MockAdapter(axios);
+        axiosMock.onPut(retryUrl).reply(500);
+
+        createComponent({
+          action: TODO_ACTION_TYPE_TRANSFER_FAILED,
+          transferFailedRetryUrl: retryUrl,
+        });
+
+        const retryButton = wrapper.findComponent('[data-testid="todo-transfer-failed-retry"]');
+        expect(retryButton.exists()).toBe(true);
+        retryButton.vm.$emit('click', new MouseEvent('click'));
+        await waitForPromises();
+
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'Failed to retry transfer. Please try again.',
+        });
+
+        axiosMock.restore();
+      });
     });
 
     it('renders workflow definition and project name for duo_workflow_input_required action', () => {
@@ -220,29 +356,41 @@ describe('TodoItemBody', () => {
     });
   });
 
-  it.each([
+  describe.each([
     TODO_ACTION_TYPE_DUO_ENTERPRISE_ACCESS_GRANTED,
     TODO_ACTION_TYPE_DUO_PRO_ACCESS_GRANTED,
     TODO_ACTION_TYPE_DUO_CORE_ACCESS_GRANTED,
-  ])('when todo action is `%s`, and user is author, avatar is not shown', (action) => {
-    createComponent({ action, author: { id: '1' } });
-    expect(wrapper.findComponent(GlAvatarLink).exists()).toBe(false);
+  ])('when todo action is `%s`', (action) => {
+    describe('and user is author', () => {
+      beforeEach(() => {
+        createComponent({ action, author: { id: '1' } });
+      });
+
+      it('does not show avatar', () => {
+        expect(wrapper.findComponent(GlAvatarLink).exists()).toBe(false);
+      });
+    });
+
+    describe('and user is not author', () => {
+      beforeEach(() => {
+        createComponent({ action });
+      });
+
+      it('shows avatar', () => {
+        expect(wrapper.findComponent(GlAvatarLink).exists()).toBe(true);
+      });
+    });
   });
 
-  it.each([
-    TODO_ACTION_TYPE_DUO_ENTERPRISE_ACCESS_GRANTED,
-    TODO_ACTION_TYPE_DUO_PRO_ACCESS_GRANTED,
-    TODO_ACTION_TYPE_DUO_CORE_ACCESS_GRANTED,
-  ])('when todo action is `%s` and user is not author, avatar is shown', (action) => {
-    createComponent({ action });
-    expect(wrapper.findComponent(GlAvatarLink).exists()).toBe(true);
-  });
+  describe('when todo action is transfer_failed', () => {
+    beforeEach(() => {
+      createComponent({ action: TODO_ACTION_TYPE_TRANSFER_FAILED });
+    });
 
-  it('when todo action is transfer_failed, warning icon is shown in avatar slot', () => {
-    createComponent({ action: TODO_ACTION_TYPE_TRANSFER_FAILED });
-
-    expect(wrapper.findComponent(GlAvatarLink).exists()).toBe(false);
-    expect(wrapper.findComponent(GlIcon).exists()).toBe(true);
+    it('warning icon is shown in avatar slot', () => {
+      expect(wrapper.findComponent(GlAvatarLink).exists()).toBe(false);
+      expect(wrapper.findComponent(GlIcon).exists()).toBe(true);
+    });
   });
 
   describe('when todo has a note', () => {
@@ -282,6 +430,150 @@ describe('TodoItemBody', () => {
       expect(wrapper.find('strong').text()).toBe('this');
       expect(wrapper.find('a').attributes('href')).toBe('/x');
     });
+
+    describe('when the todo is unmergeable', () => {
+      const createUnmergeableComponent = (noteAction) =>
+        createComponent({
+          action: TODO_ACTION_TYPE_UNMERGEABLE,
+          note: {
+            bodyFirstLineHtml:
+              '<p>aborted the automatic merge because the target branch was updated.</p>',
+            systemNoteMetadata: { id: 'gid://gitlab/SystemNoteMetadata/1', action: noteAction },
+          },
+        });
+
+      it.each`
+        noteAction                                    | text
+        ${'auto_merge_aborted_target_branch_updated'} | ${'The automatic merge was canceled because the target branch was updated.'}
+        ${'auto_merge_aborted_target_branch_merged'}  | ${'The automatic merge was canceled because the target branch was merged.'}
+        ${'merge'}                                    | ${'Could not merge.'}
+      `('renders "$text" for a note with the "$noteAction" action', ({ noteAction, text }) => {
+        createUnmergeableComponent(noteAction);
+
+        expect(wrapper.text()).toContain(text);
+      });
+
+      it('does not render the system note or the author', () => {
+        createUnmergeableComponent('auto_merge_aborted_target_branch_updated');
+
+        expect(wrapper.text()).not.toContain('aborted the automatic merge');
+        expect(wrapper.text()).not.toContain('John Doe');
+      });
+    });
+  });
+
+  describe('when the user added a to-do item for a comment', () => {
+    const currentUser = { id: '1', name: 'Current User', webPath: '/me', avatarUrl: '/me.png' };
+    const noteAuthor = {
+      id: '3',
+      name: 'Jane Writer',
+      webPath: '/jane',
+      avatarUrl: '/jane.png',
+    };
+    const findAuthorName = () => wrapper.find('[data-testid="todo-author-name-content"]');
+    const findCommentAuthor = () => wrapper.find('[data-testid="todo-comment-author-content"]');
+
+    const createMarkedTodo = ({ author = currentUser, note, ...extras } = {}, props = {}) =>
+      createComponent({ action: TODO_ACTION_TYPE_MARKED, author, note, ...extras }, props);
+    const createMarkedNoteTodo = (commentAuthor = noteAuthor, extras = {}, props = {}) =>
+      createMarkedTodo(
+        { note: { bodyFirstLineHtml: '<p>A comment</p>', author: commentAuthor }, ...extras },
+        props,
+      );
+
+    describe('on a comment by someone else', () => {
+      beforeEach(() => {
+        createMarkedNoteTodo();
+      });
+
+      it('starts the row with the to-do author and credits the comment author', () => {
+        expect(findCommentAuthor().text()).toBe(
+          'You added a to-do item for a comment by Jane Writer:',
+        );
+      });
+
+      it('links both names', () => {
+        const links = findCommentAuthor().findAllComponents(GlLink);
+
+        expect(links.wrappers.map((link) => link.attributes('href'))).toEqual(['/me', '/jane']);
+      });
+
+      it('keeps the to-do author avatar', () => {
+        expect(wrapper.findComponent(GlAvatarLink).attributes('href')).toBe('/me');
+        expect(wrapper.findComponent(GlAvatar).props('src')).toBe('/me.png');
+      });
+
+      it('shows the comment text once, without the plain author or action name', () => {
+        expect(findAuthorName().exists()).toBe(false);
+        expect(findActionName().exists()).toBe(false);
+        expect(wrapper.text()).toContain('A comment');
+      });
+    });
+
+    describe('when the user wrote the comment', () => {
+      beforeEach(() => {
+        createMarkedNoteTodo(currentUser);
+      });
+
+      it('shows "You:"', () => {
+        expect(findCommentAuthor().exists()).toBe(false);
+        expect(findAuthorName().text()).toBe('You');
+      });
+    });
+
+    describe('when someone else added the to-do item', () => {
+      beforeEach(() => {
+        createMarkedNoteTodo(noteAuthor, {
+          author: { id: '2', name: 'John Doe', webPath: '/john' },
+        });
+      });
+
+      it('shows the to-do author', () => {
+        expect(findCommentAuthor().exists()).toBe(false);
+        expect(findAuthorName().text()).toBe('John Doe');
+      });
+    });
+
+    describe('when the comment author is not loaded', () => {
+      beforeEach(() => {
+        createMarkedNoteTodo(null);
+      });
+
+      it('shows the to-do author', () => {
+        expect(findCommentAuthor().exists()).toBe(false);
+        expect(findAuthorName().text()).toBe('You');
+      });
+    });
+
+    it('shows the action name for a to-do item on a whole issue', () => {
+      createMarkedTodo();
+
+      expect(findCommentAuthor().exists()).toBe(false);
+      expect(findAuthorName().text()).toBe('You');
+      expect(findActionName().text()).toBe('added a to-do item.');
+    });
+
+    describe('when the to-do is hidden by SAML', () => {
+      beforeEach(() => {
+        createMarkedNoteTodo(noteAuthor, { targetUrl: '/hidden' }, { isHiddenBySaml: true });
+      });
+
+      it('does not show the comment author', () => {
+        expect(findCommentAuthor().exists()).toBe(false);
+        expect(findAuthorName().text()).toBe('Someone');
+        expect(wrapper.text()).not.toContain('Jane Writer');
+      });
+    });
+  });
+
+  it('shows the to-do author for a mention in a comment', () => {
+    createComponent({
+      action: TODO_ACTION_TYPE_MENTIONED,
+      note: { bodyFirstLineHtml: '<p>Hi</p>', author: { id: '3', name: 'Jane Writer' } },
+    });
+
+    expect(wrapper.find('[data-testid="todo-author-name-content"]').text()).toBe('John Doe');
+    expect(wrapper.find('[data-testid="todo-comment-author-content"]').exists()).toBe(false);
   });
 
   describe('when current user is the author', () => {
@@ -290,12 +582,16 @@ describe('TodoItemBody', () => {
       expect(wrapper.text()).toContain('You');
     });
 
-    it('renders correct text for self-assigned action', () => {
+    it.each`
+      action                               | text
+      ${TODO_ACTION_TYPE_ASSIGNED}         | ${'assigned to yourself.'}
+      ${TODO_ACTION_TYPE_REVIEW_REQUESTED} | ${'requested a review from yourself.'}
+    `('renders "$text" for the "$action" action', ({ action, text }) => {
       createComponent({
         author: { id: '1' },
-        action: TODO_ACTION_TYPE_ASSIGNED,
+        action,
       });
-      expect(wrapper.text()).toContain('assigned to yourself.');
+      expect(findActionName().text()).toBe(text);
     });
   });
 });

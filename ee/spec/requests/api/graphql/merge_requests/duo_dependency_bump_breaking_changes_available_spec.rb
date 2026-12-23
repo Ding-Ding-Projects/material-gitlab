@@ -6,7 +6,7 @@ RSpec.describe 'querying mergeRequest.duoDependencyBumpBreakingChangesAvailable'
   feature_category: :continuous_integration do
   include GraphqlHelpers
 
-  let_it_be(:project) { create(:project, :repository) }
+  let_it_be(:project) { create(:project) }
   let_it_be(:merge_request) { create(:merge_request, source_project: project) }
   let_it_be(:current_user) { create(:user, developer_of: project) }
 

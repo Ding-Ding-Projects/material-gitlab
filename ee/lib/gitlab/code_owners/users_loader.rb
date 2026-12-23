@@ -21,7 +21,7 @@ module Gitlab
       end
 
       def members
-        project.members_among(users)
+        project.team.members_among(users)
       end
       strong_memoize_attr :members
 

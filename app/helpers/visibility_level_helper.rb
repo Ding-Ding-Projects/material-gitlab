@@ -117,6 +117,11 @@ module VisibilityLevelHelper
     visibility_levels.find { |level| level == selected } || visibility_levels.min
   end
 
+  # Only set when the public description links to billing (see EE override).
+  def group_public_visibility_billing_path(_group)
+    nil
+  end
+
   def multiple_visibility_levels_restricted?
     restricted_visibility_levels.many? # rubocop:disable CodeReuse/ActiveRecord -- False positive, not AR object
   end

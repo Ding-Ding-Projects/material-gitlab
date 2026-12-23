@@ -14,7 +14,7 @@ describe('WorkspaceStateIndicator', () => {
     });
   };
 
-  it.each`
+  describe.each`
     workspaceDisplayState                 | iconName    | label              | variant
     ${WORKSPACE_STATES.creationRequested} | ${'status'} | ${'Creating'}      | ${'success'}
     ${WORKSPACE_STATES.starting}          | ${'status'} | ${'Starting'}      | ${'success'}
@@ -27,19 +27,23 @@ describe('WorkspaceStateIndicator', () => {
     ${WORKSPACE_STATES.error}             | ${''}       | ${'Error'}         | ${'danger'}
     ${WORKSPACE_STATES.unknown}           | ${''}       | ${'Unknown state'} | ${'danger'}
   `(
-    'label=$label, icon=$iconName, variant=$variant when displayState=$workspaceDisplayState',
+    'when displayState=$workspaceDisplayState',
     ({ workspaceDisplayState, iconName, label, variant }) => {
-      createWrapper({ workspaceDisplayState });
-
-      const badge = wrapper.findComponent(GlBadge);
-
-      expect(badge.props()).toMatchObject({
-        icon: iconName,
-        iconSize: 'sm',
-        iconOpticallyAligned: false,
-        variant,
+      beforeEach(() => {
+        createWrapper({ workspaceDisplayState });
       });
-      expect(badge.text()).toBe(label);
+
+      it('renders the expected label, icon and variant', () => {
+        const badge = wrapper.findComponent(GlBadge);
+
+        expect(badge.props()).toMatchObject({
+          icon: iconName,
+          iconSize: 'sm',
+          iconOpticallyAligned: false,
+          variant,
+        });
+        expect(badge.text()).toBe(label);
+      });
     },
   );
 });

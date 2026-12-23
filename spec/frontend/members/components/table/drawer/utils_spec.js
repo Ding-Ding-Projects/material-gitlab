@@ -1,5 +1,6 @@
 import { cloneDeep } from 'lodash-es';
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import { roleDropdownItems } from '~/members/utils';
 import {
   getRoleDropdownItems,
@@ -8,7 +9,6 @@ import {
   setMemberRole,
 } from '~/members/components/table/drawer/utils';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { member as memberMock } from '../../../mock_data';
 
 const getRoles = (member) => roleDropdownItems(member).flatten;
@@ -30,6 +30,39 @@ describe('Role details drawer utils', () => {
 
       expect(role).toBe(expectedRole);
     });
+
+    describe('when the role is not in the list', () => {
+      let role;
+
+      beforeEach(() => {
+        const maintainerRoles = roles.filter(({ accessLevel }) => accessLevel < 50);
+        role = getMemberRole(maintainerRoles, memberMock);
+      });
+
+      it('returns the role data of the member', () => {
+        expect(role).toEqual({ text: 'Owner', value: 50 });
+      });
+    });
+
+    describe('when there are no roles', () => {
+      let role;
+
+      beforeEach(() => {
+        role = getMemberRole(getRoles({ validRoles: {} }), memberMock);
+      });
+
+      it('returns the role data of the member', () => {
+        expect(role).toEqual({ text: 'Owner', value: 50 });
+      });
+    });
+
+    it('keeps the member role ID of the member in the role data', () => {
+      const member = cloneDeep(memberMock);
+      member.accessLevel.memberRoleId = 101;
+      const role = getMemberRole([], member);
+
+      expect(role).toEqual({ text: 'Owner', value: 50, memberRoleId: 101 });
+    });
   });
 
   describe('callRoleUpdateApi', () => {
@@ -38,6 +71,7 @@ describe('Role details drawer utils', () => {
       ${'user'}          | ${'access_level'}
       ${'group'}         | ${'group_access'}
       ${'accessRequest'} | ${'access_level'}
+      ${'directMembers'} | ${'access_level'}
     `(
       'calls update API with expected data for each member.namespace = $namespace',
       async ({ namespace, propertyName }) => {

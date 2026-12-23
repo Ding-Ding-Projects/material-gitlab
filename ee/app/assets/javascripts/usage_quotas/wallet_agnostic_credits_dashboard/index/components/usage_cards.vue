@@ -9,7 +9,7 @@ export default {
     GlCard,
   },
   props: {
-    totalUsedCredits: {
+    totalCredits: {
       type: Number,
       required: true,
     },
@@ -49,7 +49,7 @@ export default {
       <template #default>
         <div class="gl-flex gl-flex-col">
           <span class="gl-heading-scale-600 gl-font-bold">
-            {{ formatNumber(totalUsedCredits) }}
+            {{ formatNumber(totalCredits) }}
           </span>
           <span class="gl-text-sm gl-text-subtle">
             {{ s__('UsageBilling|in selected date range') }}
@@ -77,7 +77,7 @@ export default {
     <gl-card class="gl-flex-1" data-testid="daily-average-card">
       <template #header>
         <h2 class="gl-heading-scale-500 gl-mb-0">
-          {{ s__('UsageBilling|Daily average') }}
+          {{ s__('UsageBilling|Daily average usage') }}
         </h2>
       </template>
       <template #default>

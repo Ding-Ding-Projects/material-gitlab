@@ -67,7 +67,7 @@ RSpec.describe 'Slack application', :js, feature_category: :integrations do
   it 'shows the trigger form fields' do
     visit_slack_application_form
 
-    expect(page).to have_selector('[data-testid="trigger-fields-group"]')
+    expect(page).to have_css('[data-testid="trigger-fields-group"]')
   end
 
   context 'when the integration is disabled' do
@@ -78,7 +78,7 @@ RSpec.describe 'Slack application', :js, feature_category: :integrations do
     it 'does not show the trigger form fields' do
       visit_slack_application_form
 
-      expect(page).not_to have_selector('[data-testid="trigger-fields-group"]')
+      expect(page).to have_no_css('[data-testid="trigger-fields-group"]')
     end
   end
 end

@@ -5,8 +5,14 @@ module Mutations
     module SavedViews
       class Reorder < BaseMutation
         graphql_name 'WorkItemSavedViewReorder'
+        feature_category :planning_views
 
-        authorize :reorder_saved_view
+        authorize :reorder_work_item_saved_view
+        authorize_granular_token permissions: :reorder_work_item_saved_view,
+          boundaries: [
+            { boundary_argument: :id, boundary: :resource_parent, boundary_type: :project },
+            { boundary_argument: :id, boundary: :resource_parent, boundary_type: :group }
+          ]
 
         description "Reorders a saved view for the current user."
 

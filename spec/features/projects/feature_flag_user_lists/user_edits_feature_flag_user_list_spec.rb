@@ -6,8 +6,11 @@ RSpec.describe 'User edits feature flag user list', :js, feature_category: :grou
   let_it_be(:project) { create(:project) }
   let_it_be(:developer) { create(:user) }
 
-  before do
+  before_all do
     project.add_developer(developer)
+  end
+
+  before do
     sign_in(developer)
   end
 

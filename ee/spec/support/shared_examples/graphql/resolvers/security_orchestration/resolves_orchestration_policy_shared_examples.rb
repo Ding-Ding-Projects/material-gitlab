@@ -19,8 +19,7 @@ RSpec.shared_examples 'as an orchestration policy' do
     commit = create(:commit)
     commit.committed_date = policy_last_updated_at
     allow(policy_management_project).to receive(:repository).and_return(repository)
-    allow(repository).to receive(:last_commit_for_path).and_return(commit)
-    allow(repository).to receive(:blob_data_at).and_return(policy_yaml)
+    allow(repository).to receive_messages(last_commit_for_path: commit, blob_data_at: policy_yaml)
   end
 
   describe '#resolve' do

@@ -1,6 +1,6 @@
 // Jest Snapshot v1, https://goo.gl/fbAQLP
 
-exports[`buildReplicableTypeQuery query fields shows correct fields when verification=false 1`] = `
+exports[`buildReplicableTypeQuery query fields when verification=false shows correct fields 1`] = `
 "query ($first: Int, $last: Int, $before: String!, $after: String!, $sort: GeoRegistrySort, $replicationState: ReplicationStateEnum, $verificationState: VerificationStateEnum, $ids: [DesignManagementRegistryId!]) {
   geoNode {
     designManagementRepositoryRegistries(
@@ -42,7 +42,7 @@ fragment PageInfo on PageInfo {
 }"
 `;
 
-exports[`buildReplicableTypeQuery query fields shows correct fields when verification=true 1`] = `
+exports[`buildReplicableTypeQuery query fields when verification=true shows correct fields 1`] = `
 "query ($first: Int, $last: Int, $before: String!, $after: String!, $sort: GeoRegistrySort, $replicationState: ReplicationStateEnum, $verificationState: VerificationStateEnum, $ids: [DesignManagementRegistryId!]) {
   geoNode {
     designManagementRepositoryRegistries(

@@ -7,15 +7,16 @@ RSpec.describe Packages::Npm::CreateTagService, feature_category: :package_regis
   let(:tag_name) { 'test-tag' }
 
   describe '#execute' do
-    subject { described_class.new(package, tag_name).execute }
+    subject(:result) { described_class.new(package, tag_name).execute }
 
     shared_examples 'it creates the tag' do
-      it { expect { subject }.to change { Packages::Tag.count }.by(1) }
-      it { expect(subject.name).to eq(tag_name) }
+      it { expect { result }.to change { Packages::Tag.count }.by(1) }
 
-      it 'adds tag to the package' do
-        tag = subject
-        expect(package.reload.tags).to match_array([tag])
+      it 'adds tag to the package and reports a change', :aggregate_failures do
+        expect(result).to be_success
+        expect(result.payload[:tag].name).to eq(tag_name)
+        expect(result.payload[:changed]).to be(true)
+        expect(package.reload.tags).to match_array([result.payload[:tag]])
       end
     end
 
@@ -35,13 +36,23 @@ RSpec.describe Packages::Npm::CreateTagService, feature_category: :package_regis
       context 'on same package with different version' do
         let!(:package2) { create(:npm_package, project: package.project, name: package.name, version: '5.0.0-testing') }
 
-        it { expect { subject }.to not_change { Packages::Tag.count } }
-        it { expect(subject.name).to eq(tag_name) }
+        it { expect { result }.to not_change { Packages::Tag.count } }
 
-        it 'adds tag to the package' do
-          tag = subject
-          expect(package.reload.tags).to match_array([tag])
+        it 'moves the tag to the package and reports a change', :aggregate_failures do
+          expect(result.payload[:tag]).to eq(package_tag2)
+          expect(result.payload[:changed]).to be(true)
+          expect(package.reload.tags).to match_array([package_tag2])
           expect(package2.reload.tags).to be_empty
+        end
+      end
+
+      context 'on the same package' do
+        let(:package2) { package }
+
+        it 'returns the existing tag and reports no change', :aggregate_failures do
+          expect(result).to be_success
+          expect(result.payload[:tag]).to eq(package_tag2)
+          expect(result.payload[:changed]).to be(false)
         end
       end
     end

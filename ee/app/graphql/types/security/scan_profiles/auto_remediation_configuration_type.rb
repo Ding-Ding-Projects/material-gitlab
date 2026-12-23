@@ -33,6 +33,15 @@ module Types
         field :runner_tags, [GraphQL::Types::String],
           null: true,
           description: 'Runner tags used for auto-remediation jobs.'
+
+        field :batch_updates, GraphQL::Types::Boolean,
+          null: true,
+          description: 'Indicates whether updates are batched into one merge request per lockfile.'
+
+        field :max_updates_per_batch, GraphQL::Types::Int,
+          null: true,
+          description: 'Maximum number of dependency updates in one batch merge request. ' \
+            'Further updates wait for the next run.'
       end
       # rubocop:enable Graphql/AuthorizeTypes
     end

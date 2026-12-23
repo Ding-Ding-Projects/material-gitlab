@@ -74,20 +74,28 @@ describe('Issuable Time Tracker', () => {
 
   describe('Content panes', () => {
     describe('Collapsed state', () => {
-      it('should render "time-tracking-collapsed-state" by default when "showCollapsed" prop is not specified', () => {
-        wrapper = mountComponent();
-
-        expect(findCollapsedState().exists()).toBe(true);
-      });
-
-      it('should not render "time-tracking-collapsed-state" when "showCollapsed" is false', () => {
-        wrapper = mountComponent({
-          props: {
-            showCollapsed: false,
-          },
+      describe('when "showCollapsed" prop is not specified', () => {
+        beforeEach(() => {
+          wrapper = mountComponent();
         });
 
-        expect(findCollapsedState().exists()).toBe(false);
+        it('should render "time-tracking-collapsed-state" by default', () => {
+          expect(findCollapsedState().exists()).toBe(true);
+        });
+      });
+
+      describe('when "showCollapsed" is false', () => {
+        beforeEach(() => {
+          wrapper = mountComponent({
+            props: {
+              showCollapsed: false,
+            },
+          });
+        });
+
+        it('should not render "time-tracking-collapsed-state"', () => {
+          expect(findCollapsedState().exists()).toBe(false);
+        });
       });
     });
 
@@ -105,13 +113,13 @@ describe('Issuable Time Tracker', () => {
         });
       });
 
-      it('should show the "Comparison" pane when timeEstimate and time_spent are truthy', () => {
+      it('should show the "Comparison" pane if timeEstimate and time_spent are truthy', () => {
         const pane = findByTestId('timeTrackingComparisonPane');
         expect(pane.exists()).toBe(true);
         expect(pane.isVisible()).toBe(true);
       });
 
-      it('should show full times when the sidebar is collapsed', () => {
+      it('should show full times if the sidebar is collapsed', () => {
         expect(findCollapsedState().text()).toBe('1h 23m / 1d 3h');
       });
 
@@ -120,22 +128,26 @@ describe('Issuable Time Tracker', () => {
           expect(findTimeRemainingProgress().props('value')).toBe(5);
         });
 
-        it('should display the remaining meter with the correct background color when within estimate', () => {
+        it('should display the remaining meter with the correct background color if within estimate', () => {
           expect(findTimeRemainingProgress().props('variant')).toBe('primary');
         });
 
-        it('should display the remaining meter with the correct background color when over estimate', () => {
-          wrapper = mountComponent({
-            props: {
-              initialTimeTracking: {
-                ...defaultProps.initialTimeTracking,
-                timeEstimate: 10_000, // 2h 46m
-                totalTimeSpent: 20_000_000, // 231 days
+        describe('when over estimate', () => {
+          beforeEach(() => {
+            wrapper = mountComponent({
+              props: {
+                initialTimeTracking: {
+                  ...defaultProps.initialTimeTracking,
+                  timeEstimate: 10_000, // 2h 46m
+                  totalTimeSpent: 20_000_000, // 231 days
+                },
               },
-            },
+            });
           });
 
-          expect(findTimeRemainingProgress().props('variant')).toBe('danger');
+          it('should display the remaining meter with the correct background color', () => {
+            expect(findTimeRemainingProgress().props('variant')).toBe('danger');
+          });
         });
       });
     });
@@ -158,6 +170,45 @@ describe('Issuable Time Tracker', () => {
         await nextTick();
 
         expect(findComparisonMeter()).toBe('Time remaining: 26h 23m');
+      });
+    });
+
+    describe('when the language is not English', () => {
+      const unit = (value, name) =>
+        new Intl.NumberFormat('de', { style: 'unit', unit: name, unitDisplay: 'short' }).format(
+          value,
+        );
+      const list = (parts) =>
+        new Intl.ListFormat('de', { type: 'unit', style: 'short' }).format(parts);
+
+      beforeEach(() => {
+        document.querySelector('html').setAttribute('lang', 'de');
+        wrapper = mountComponent({
+          props: {
+            initialTimeTracking: {
+              timeEstimate: 100_000, // 1d 3h
+              totalTimeSpent: 5_000, // 1h 23m
+              humanTimeEstimate: '1d 3h',
+              humanTotalTimeSpent: '1h 23m',
+            },
+          },
+        });
+      });
+
+      afterEach(() => {
+        document.querySelector('html').removeAttribute('lang');
+      });
+
+      it('shows the times with localized units if the sidebar is collapsed', () => {
+        expect(findCollapsedState().text()).toBe(
+          `${list([unit(1, 'hour'), unit(23, 'minute')])} / ${list([unit(1, 'day'), unit(3, 'hour')])}`,
+        );
+      });
+
+      it('shows the remaining time with localized units', () => {
+        expect(findComparisonMeter()).toContain(
+          list([unit(3, 'day'), unit(2, 'hour'), unit(23, 'minute')]),
+        );
       });
     });
 
@@ -216,7 +267,7 @@ describe('Issuable Time Tracker', () => {
         });
       });
 
-      it('should only show the "No time tracking" pane when both timeEstimate and time_spent are falsey', () => {
+      it('should only show the "No time tracking" pane if both timeEstimate and time_spent are falsey', () => {
         const pane = findByTestId('noTrackingPane');
         const correctText = 'No estimate or time spent';
         expect(pane.exists()).toBe(true);
@@ -264,13 +315,12 @@ describe('Issuable Time Tracker', () => {
     describe('Add button', () => {
       const findAddButton = () => findByTestId('add-time-entry-button');
 
-      it.each`
+      describe.each`
         visibility       | canAddTimeEntries
         ${'not visible'} | ${false}
         ${'visible'}     | ${true}
-      `(
-        'is $visibility when canAddTimeEntries is $canAddTimeEntries',
-        async ({ canAddTimeEntries }) => {
+      `('when canAddTimeEntries is $canAddTimeEntries', ({ visibility, canAddTimeEntries }) => {
+        beforeEach(async () => {
           wrapper = mountComponent({
             props: {
               initialTimeTracking: {
@@ -283,22 +333,23 @@ describe('Issuable Time Tracker', () => {
             },
           });
           await nextTick();
+        });
 
+        it(`is ${visibility}`, () => {
           expect(findAddButton().exists()).toBe(canAddTimeEntries);
-        },
-      );
+        });
+      });
     });
 
     describe('Set time estimate button', () => {
       const findSetTimeEstimateButton = () => findByTestId('set-time-estimate-button');
 
-      it.each`
+      describe.each`
         visibility       | canSetTimeEstimate
         ${'not visible'} | ${false}
         ${'visible'}     | ${true}
-      `(
-        'is $visibility when canSetTimeEstimate is $canSetTimeEstimate',
-        async ({ canSetTimeEstimate }) => {
+      `('when canSetTimeEstimate is $canSetTimeEstimate', ({ visibility, canSetTimeEstimate }) => {
+        beforeEach(async () => {
           wrapper = mountComponent({
             props: {
               initialTimeTracking: {
@@ -311,60 +362,72 @@ describe('Issuable Time Tracker', () => {
             },
           });
           await nextTick();
-
-          expect(findSetTimeEstimateButton().exists()).toBe(canSetTimeEstimate);
-        },
-      );
-
-      it('shows a tooltip with `Set estimate` when the current estimate is 0', async () => {
-        wrapper = mountComponent({
-          props: {
-            initialTimeTracking: {
-              timeEstimate: 0,
-              totalTimeSpent: 0,
-              humanTimeEstimate: '',
-              humanTotalTimeSpent: '',
-            },
-            canSetTimeEstimate: true,
-          },
         });
-        await nextTick();
 
-        expect(findSetTimeEstimateButton().attributes('title')).toBe('Set estimate');
+        it(`is ${visibility}`, () => {
+          expect(findSetTimeEstimateButton().exists()).toBe(canSetTimeEstimate);
+        });
       });
 
-      it('shows a tooltip with `Edit estimate` when the current estimate is not 0', async () => {
-        wrapper = mountComponent({
-          props: {
-            initialTimeTracking: {
-              timeEstimate: 60,
-              totalTimeSpent: 0,
-              humanTimeEstimate: '1m',
-              humanTotalTimeSpent: '',
+      describe('when the current estimate is 0', () => {
+        beforeEach(async () => {
+          wrapper = mountComponent({
+            props: {
+              initialTimeTracking: {
+                timeEstimate: 0,
+                totalTimeSpent: 0,
+                humanTimeEstimate: '',
+                humanTotalTimeSpent: '',
+              },
+              canSetTimeEstimate: true,
             },
-            canSetTimeEstimate: true,
-          },
+          });
+          await nextTick();
         });
-        await nextTick();
 
-        expect(findSetTimeEstimateButton().attributes('title')).toBe('Edit estimate');
+        it('shows a tooltip with `Set estimate`', () => {
+          expect(findSetTimeEstimateButton().attributes('title')).toBe('Set estimate');
+        });
+      });
+
+      describe('when the current estimate is not 0', () => {
+        beforeEach(async () => {
+          wrapper = mountComponent({
+            props: {
+              initialTimeTracking: {
+                timeEstimate: 60,
+                totalTimeSpent: 0,
+                humanTimeEstimate: '1m',
+                humanTotalTimeSpent: '',
+              },
+              canSetTimeEstimate: true,
+            },
+          });
+          await nextTick();
+        });
+
+        it('shows a tooltip with `Edit estimate`', () => {
+          expect(findSetTimeEstimateButton().attributes('title')).toBe('Edit estimate');
+        });
       });
     });
   });
 
   describe('Event listeners', () => {
-    it('refetches issuableTimeTracking query when eventHub emits `timeTracker:refresh` event', async () => {
-      // `initialTimeTracking: null` allows the smart query to run (and be refetchable)
-      // instead of being skipped when time tracking data is provided via prop.
-      wrapper = mountComponent({ props: { initialTimeTracking: null } });
-      await waitForPromises();
-      issuableTimeTrackingHandler.mockClear();
+    describe('when eventHub emits `time-tracker-refresh` event', () => {
+      beforeEach(async () => {
+        // `initialTimeTracking: null` allows the smart query to run (and be refetchable)
+        // instead of being skipped when time tracking data is provided via prop.
+        wrapper = mountComponent({ props: { initialTimeTracking: null } });
+        await waitForPromises();
+        issuableTimeTrackingHandler.mockClear();
+        SidebarEventHub.$emit('time-tracker-refresh');
+        await waitForPromises();
+      });
 
-      SidebarEventHub.$emit('timeTracker:refresh');
-
-      await waitForPromises();
-
-      expect(issuableTimeTrackingHandler).toHaveBeenCalled();
+      it('refetches issuableTimeTracking query', () => {
+        expect(issuableTimeTrackingHandler).toHaveBeenCalled();
+      });
     });
   });
 });

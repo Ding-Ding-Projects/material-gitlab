@@ -92,12 +92,17 @@ describe('Issue type field component', () => {
       expect(findListBox().attributes('value')).toBe(issuableTypes.issue);
     });
 
-    it('updates the `issue_type` in the apollo cache when the value is changed', async () => {
-      createComponent();
+    describe('when the value is changed', () => {
+      beforeEach(async () => {
+        createComponent();
 
-      wrapper.vm.$emit('select', issuableTypes.incident);
-      await nextTick();
-      expect(findListBox().attributes('value')).toBe(issuableTypes.incident);
+        wrapper.vm.$emit('select', issuableTypes.incident);
+        await nextTick();
+      });
+
+      it('updates the `issue_type` in the apollo cache', () => {
+        expect(findListBox().attributes('value')).toBe(issuableTypes.incident);
+      });
     });
 
     describe('when user is a guest', () => {

@@ -27,7 +27,7 @@ module Mutations
 
       private
 
-      def find_object(*args)
+      def find_object(*_args)
         ::InstanceSecurityDashboard.new(current_user)
       end
 

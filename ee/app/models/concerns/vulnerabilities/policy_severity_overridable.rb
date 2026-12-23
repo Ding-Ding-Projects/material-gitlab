@@ -14,7 +14,7 @@ module Vulnerabilities
     class_methods do
       def preload_severity_override_checks!(project, findings)
         return findings if findings.empty?
-        return findings unless project.licensed_feature_available?(:security_orchestration_policies)
+        return findings unless ::Security::PolicyAvailability.any_available?(project)
 
         checker = Security::Findings::PolicySeverityOverrideChecker.new(project)
         return findings unless checker.policies_present?

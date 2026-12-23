@@ -17,12 +17,9 @@ describe('Persisted radio group', () => {
     label: 'Installation method',
   };
 
-  function createComponent({ props = {}, data = {} } = {}) {
+  function createComponent({ data = {} } = {}) {
     wrapper = shallowMountExtended(component, {
-      propsData: {
-        ...defaultProps,
-        ...props,
-      },
+      propsData: defaultProps,
       data() {
         return data;
       },

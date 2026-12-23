@@ -23,7 +23,6 @@ query getProjectContainerRepositories(
       __typename
       nodes {
         id
-        migrationState
         name
         path
         status
@@ -34,6 +33,10 @@ query getProjectContainerRepositories(
         project {
           id
           path
+          isSelfArchived
+          userPermissions {
+            archiveProject
+          }
         }
         protectionRuleExists
         userPermissions {
@@ -65,7 +68,6 @@ query getProjectContainerRepositories(
       __typename
       nodes {
         id
-        migrationState
         name
         path
         status
@@ -77,7 +79,11 @@ query getProjectContainerRepositories(
           id
           name
           path
-          webUrl
+          webPath
+          isSelfArchived
+          userPermissions {
+            archiveProject
+          }
         }
         protectionRuleExists
         userPermissions {

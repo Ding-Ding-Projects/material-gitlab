@@ -1,5 +1,5 @@
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import apolloProvider from 'ee/vue_shared/security_configuration/graphql/provider';
 import CentralizedSecurityPolicyManagement from './components/centralized_security_policy_management.vue';
 

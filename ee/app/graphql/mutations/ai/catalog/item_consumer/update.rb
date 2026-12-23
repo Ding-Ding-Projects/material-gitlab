@@ -12,6 +12,12 @@ module Mutations
             null: true,
             description: 'Item consumer that was updated.'
 
+          field :warnings,
+            [GraphQL::Types::String],
+            null: false,
+            description: 'Non-fatal problems encountered while updating the item consumer. ' \
+              'The item consumer was still updated.'
+
           argument :id, ::Types::GlobalIDType[::Ai::Catalog::ItemConsumer],
             required: true,
             description: 'Global ID of the catalog item consumer to update.'
@@ -34,15 +40,36 @@ module Mutations
             description: 'List of event types to create flow triggers for ' \
               '(values can be mention, assign or assign_reviewer).'
 
-          authorize :admin_ai_catalog_item_consumer
+          argument :variables, [::Mutations::Ai::Catalog::ItemConsumer::VariableInputType],
+            required: false,
+            validates: {
+              allow_null: false,
+              length: { maximum: ::Ai::Catalog::ItemConsumerVariable::MAX_VARIABLES_PER_CONSUMER }
+            },
+            experiment: { milestone: '19.7' },
+            description: 'Variables to create, update, or delete on the flow configuration ' \
+              "(maximum is #{::Ai::Catalog::ItemConsumerVariable::MAX_VARIABLES_PER_CONSUMER}). " \
+              'Returns an error when the `ai_catalog_flow_variables` feature flag is disabled.'
 
-          validates exactly_one_of: [:pinned_version, :pinned_version_prefix]
+          authorize :admin_ai_catalog_item_consumer
+          authorize_granular_token permissions: :update_ai_catalog_item_consumer,
+            boundaries: [
+              { boundary_argument: :id, boundary: :project, boundary_type: :project },
+              { boundary_argument: :id, boundary: :group, boundary_type: :group }
+            ]
+
+          validates at_least_one_of: [:pinned_version, :pinned_version_prefix, :variables]
+          validates mutually_exclusive: [:pinned_version, :pinned_version_prefix]
 
           def resolve(args)
             item_consumer = authorized_find!(id: args[:id])
 
-            pinned = args[:pinned_version] || args[:pinned_version_prefix]
-            params = { pinned_version_prefix: pinned }
+            params = {}
+            if args.key?(:pinned_version) || args.key?(:pinned_version_prefix)
+              params[:pinned_version_prefix] = args[:pinned_version] || args[:pinned_version_prefix]
+            end
+
+            params[:variables_attributes] = variables_attributes(args[:variables]) if args.key?(:variables)
 
             result = ::Ai::Catalog::ItemConsumers::UpdateService.new(
               item_consumer,
@@ -55,8 +82,20 @@ module Mutations
 
             {
               item_consumer: item_consumer,
+              warnings: Array(result.payload[:warnings]),
               errors: result.errors
             }
+          end
+
+          private
+
+          def variables_attributes(variables)
+            variables.map do |variable|
+              attrs = variable.to_h.slice(:key, :value, :masked).compact
+              attrs[:id] = variable[:id].model_id if variable[:id]
+              attrs[:_destroy] = true if variable[:destroy]
+              attrs
+            end
           end
         end
       end

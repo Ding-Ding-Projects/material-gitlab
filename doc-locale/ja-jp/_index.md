@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: 最もスケールする可能なGitベースの完全に統合されたソフトウェア開発プラットフォームであるGitLabの使用方法と管理者としての管理方法を学習します。
 title: GitLabドキュメント
 ---

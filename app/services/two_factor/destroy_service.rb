@@ -16,13 +16,11 @@ module TwoFactor
     private
 
     def authorized?
-      can?(current_user, :disable_two_factor, user)
+      Ability.allowed?(current_user, :disable_two_factor, user)
     end
 
     def disable_two_factor
-      ::Users::UpdateService.new(current_user, user: user).execute do |user|
-        user.disable_two_factor!
-      end
+      ::Users::UpdateService.new(current_user, user: user).execute(&:disable_two_factor!)
     end
 
     def notify_on_success(user)

@@ -3,13 +3,13 @@
 require 'fast_spec_helper'
 
 RSpec.describe Gitlab::Usage::Metrics::Instrumentations::UniqueCountMetric, :clean_gitlab_redis_shared_state,
-  feature_category: :product_analytics do
+  feature_category: :service_ping do
   let(:metric_definition) do
-    instance_double("Gitlab::Usage::MetricDefinition", event_selection_rules: event_selection_rules)
+    instance_double(Gitlab::Usage::MetricDefinition, event_selection_rules: event_selection_rules)
   end
 
-  let(:event_selection_rule1) { instance_double("Gitlab::Usage::EventSelectionRule") }
-  let(:event_selection_rule2) { instance_double("Gitlab::Usage::EventSelectionRule") }
+  let(:event_selection_rule1) { instance_double(Gitlab::Usage::EventSelectionRule) }
+  let(:event_selection_rule2) { instance_double(Gitlab::Usage::EventSelectionRule) }
   let(:event_selection_rules) { [event_selection_rule1, event_selection_rule2] }
   let(:time_frame) { '28d' }
   let(:keys1) { %w[key_2024-19 key_2024-21] }
@@ -24,7 +24,7 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::UniqueCountMetric, :cle
   describe '#value' do
     it 'returns the unique count of all keys from Redis' do
       all_keys = %w[key_2024-19 key_2024-20 key_2024-21]
-      expect(Gitlab::Redis::HLL).to receive(:count).with(keys: contain_exactly(*all_keys)).and_return(42)
+      expect(Gitlab::Redis::HLL).to receive(:count).with(keys: match_array(all_keys)).and_return(42)
 
       expect(described_class.new(metric_definition: metric_definition, time_frame: time_frame).value).to eq(42)
     end

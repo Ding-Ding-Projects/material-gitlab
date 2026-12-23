@@ -12,7 +12,7 @@ RSpec.describe Mutations::AlertManagement::PrometheusIntegration::ResetToken, fe
 
   let(:args) { { id: GitlabSchema.id_from_object(old_integration) } }
 
-  specify { expect(described_class).to require_graphql_authorizations(:admin_operations) }
+  specify { expect(described_class).to require_graphql_authorizations(:update_http_integration) }
 
   describe '#resolve' do
     subject(:resolve) { mutation_for(project, current_user).resolve(**args) }

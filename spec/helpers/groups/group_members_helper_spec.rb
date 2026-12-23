@@ -5,16 +5,21 @@ require "spec_helper"
 RSpec.describe Groups::GroupMembersHelper, feature_category: :groups_and_projects do
   include MembersPresentation
 
-  let_it_be(:group) { create(:group) }
+  let(:group) { build_stubbed(:group) }
 
   describe '#group_members_app_data' do
     include_context 'group_group_link'
 
     let_it_be(:current_user) { create(:user) }
+    let_it_be_with_reload(:members) { create_list(:group_member, 2, source: shared_group, created_by: current_user) }
+    let_it_be_with_reload(:invited) do
+      create_list(:group_member, 2, :invited, source: shared_group, created_by: current_user)
+    end
 
-    let(:members) { create_list(:group_member, 2, group: shared_group, created_by: current_user) }
-    let(:invited) { create_list(:group_member, 2, :invited, group: shared_group, created_by: current_user) }
-    let!(:access_requests) { create_list(:group_member, 2, :access_request, group: shared_group, created_by: current_user) }
+    let_it_be_with_reload(:access_requests) do
+      create_list(:group_member, 2, :access_request, source: shared_group, created_by: current_user)
+    end
+
     let(:available_roles) do
       Gitlab::Access.options_with_owner.map { |name, access_level| { title: name, value: "static-#{access_level}" } }
     end
@@ -27,7 +32,7 @@ RSpec.describe Groups::GroupMembersHelper, feature_category: :groups_and_project
       allow(helper).to receive(:group_group_link_path).with(shared_group, ':id').and_return('/groups/foo-bar/-/group_links/:id')
     end
 
-    subject do
+    subject(:app_data) do
       helper.group_members_app_data(
         shared_group,
         members: present_members(members_collection),
@@ -49,11 +54,11 @@ RSpec.describe Groups::GroupMembersHelper, feature_category: :groups_and_project
 
     shared_examples 'members.json' do |member_type|
       it 'returns `members` property that matches json schema' do
-        expect(subject[member_type.to_sym][:members].to_json).to match_schema('members')
+        expect(app_data[member_type.to_sym][:members].to_json).to match_schema('members')
       end
 
       it 'sets `member_path` property' do
-        expect(subject[member_type.to_sym][:member_path]).to eq('/groups/foo-bar/-/group_members/:id')
+        expect(app_data[member_type.to_sym][:member_path]).to eq('/groups/foo-bar/-/group_members/:id')
       end
     end
 
@@ -70,16 +75,16 @@ RSpec.describe Groups::GroupMembersHelper, feature_category: :groups_and_project
         allow_bypass_placeholder_confirmation: nil
       }
 
-      expect(subject).to include(expected)
+      expect(app_data).to include(expected)
     end
 
     context 'group members' do
       it_behaves_like 'members.json', 'user'
 
       context 'with user status set' do
-        let(:user) { create(:user) }
-        let!(:status) { create(:user_status, user: user) }
-        let(:members) { [create(:group_member, group: shared_group, user: user, created_by: current_user)] }
+        let_it_be(:user) { create(:user) }
+        let_it_be(:status) { create(:user_status, user: user) }
+        let_it_be(:members) { [create(:group_member, source: shared_group, user: user, created_by: current_user)] }
 
         it_behaves_like 'members.json', 'user'
       end
@@ -95,11 +100,11 @@ RSpec.describe Groups::GroupMembersHelper, feature_category: :groups_and_project
 
     context 'group links' do
       it 'sets `group.members` property that matches json schema' do
-        expect(subject[:group][:members].to_json).to match_schema('group_link/group_group_links')
+        expect(app_data[:group][:members].to_json).to match_schema('group_link/group_group_links')
       end
 
       it 'sets `member_path` property' do
-        expect(subject[:group][:member_path]).to eq('/groups/foo-bar/-/group_links/:id')
+        expect(app_data[:group][:member_path]).to eq('/groups/foo-bar/-/group_links/:id')
       end
 
       context 'inherited' do
@@ -114,7 +119,7 @@ RSpec.describe Groups::GroupMembersHelper, feature_category: :groups_and_project
           allow(helper).to receive(:group_group_link_path).with(sub_shared_group, ':id').and_return('/groups/foo-bar/-/group_links/:id')
         end
 
-        subject do
+        subject(:app_data) do
           helper.group_members_app_data(
             sub_shared_group,
             members: present_members(members_collection),
@@ -137,7 +142,7 @@ RSpec.describe Groups::GroupMembersHelper, feature_category: :groups_and_project
 
         with_them do
           it 'returns correct group links' do
-            expect(subject[:group][:members].map { |link| link[:id] }).to match_array(result)
+            expect(app_data[:group][:members].map { |link| link[:id] }).to match_array(result)
           end
         end
       end
@@ -150,7 +155,7 @@ RSpec.describe Groups::GroupMembersHelper, feature_category: :groups_and_project
           param_name: :page
         }.as_json
 
-        expect(subject[:group][:pagination].as_json).to include(expected)
+        expect(app_data[:group][:pagination].as_json).to include(expected)
       end
     end
 
@@ -164,7 +169,7 @@ RSpec.describe Groups::GroupMembersHelper, feature_category: :groups_and_project
           params: {}
         }.as_json
 
-        expect(subject[:access_request][:pagination].as_json).to include(expected)
+        expect(app_data[:access_request][:pagination].as_json).to include(expected)
       end
     end
 
@@ -180,13 +185,13 @@ RSpec.describe Groups::GroupMembersHelper, feature_category: :groups_and_project
           params: { invited_members_page: nil, search_invited: nil }
         }.as_json
 
-        expect(subject[:user][:pagination].as_json).to include(expected)
+        expect(app_data[:user][:pagination].as_json).to include(expected)
       end
     end
 
     context 'when placeholder users data is available' do
       it 'returns placeholder information' do
-        expect(subject[:placeholder]).to eq(
+        expect(app_data[:placeholder]).to eq(
           pagination: {
             total_items: 3,
             awaiting_reassignment_items: 2,
@@ -204,11 +209,11 @@ RSpec.describe Groups::GroupMembersHelper, feature_category: :groups_and_project
       end
 
       it 'returns "allow_inactive_placeholder_reassignment" as "false"' do
-        expect(subject[:allow_inactive_placeholder_reassignment]).to eq('false')
+        expect(app_data[:allow_inactive_placeholder_reassignment]).to eq('false')
       end
 
       it 'returns "allow_bypass_placeholder_confirmation" as "false"' do
-        expect(subject[:allow_bypass_placeholder_confirmation]).to be_nil
+        expect(app_data[:allow_bypass_placeholder_confirmation]).to be_nil
       end
     end
 
@@ -220,11 +225,11 @@ RSpec.describe Groups::GroupMembersHelper, feature_category: :groups_and_project
       end
 
       it 'returns "allow_inactive_placeholder_reassignment" as "true"' do
-        expect(subject[:allow_inactive_placeholder_reassignment]).to eq('true')
+        expect(app_data[:allow_inactive_placeholder_reassignment]).to eq('true')
       end
 
       it 'returns "allow_bypass_placeholder_confirmation" as "admin"' do
-        expect(subject[:allow_bypass_placeholder_confirmation]).to eq('admin')
+        expect(app_data[:allow_bypass_placeholder_confirmation]).to eq('admin')
       end
     end
 
@@ -234,13 +239,13 @@ RSpec.describe Groups::GroupMembersHelper, feature_category: :groups_and_project
       end
 
       it 'returns "allow_bypass_placeholder_confirmation" as "group_owner"' do
-        expect(subject[:allow_bypass_placeholder_confirmation]).to eq('group_owner')
+        expect(app_data[:allow_bypass_placeholder_confirmation]).to eq('group_owner')
       end
     end
   end
 
   describe '#group_member_header_subtext' do
-    let(:current_user) { create(:user) }
+    let(:current_user) { build_stubbed(:user) }
 
     before do
       allow(helper).to receive(:current_user).and_return(current_user)

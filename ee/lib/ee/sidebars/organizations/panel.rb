@@ -24,6 +24,11 @@ module EE
             ::Sidebars::Organizations::Menus::ManageMenu,
             ::Sidebars::Organizations::Menus::SecureMenu.new(context)
           )
+
+          insert_menu_after(
+            ::Sidebars::Organizations::Menus::ManageMenu,
+            ::Sidebars::Organizations::Menus::BillingMenu.new(context)
+          )
         end
       end
     end

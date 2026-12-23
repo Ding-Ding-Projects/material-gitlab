@@ -4,12 +4,27 @@ module Ai
   module ActiveContext
     module Code
       class Indexer < IndexerBase
+        # Matched against the `error` field of gitlab-elasticsearch-indexer's `program aborted` line. First match wins.
+        #
+        # @note `gitalyClient.EachFileChangeBatched` calls the code chunker and vector store indexer for each batch, so
+        #   their errors include its name. Keep `:chunker` and `:vector_store` before `:gitaly`.
+        #   Keep `:timeout` first, as a deadline error also names the step that hit it.
+        # @example A code chunker error, classified as `:chunker`
+        #   chunkIndexer.gitalyClient.EachFileChangeBatched: bulkPut: chunk files: <cause>
+        FAILURE_REASON_PATTERNS = [
+          [:timeout, /context deadline exceeded/],
+          [:chunker, /chunk files:/],
+          [:vector_store, /index chunks:|delete chunkless paths:|vectorStoreIndexer\./],
+          [:gitaly, /gitalyClient\.|NewGitalyClient/],
+          [:connection, /\Aconnect to |\Acreate postgresql client:/]
+        ].freeze
+
         def self.run!(active_context_repository, &block)
           new(active_context_repository).run(&block)
         end
 
         def run(&block)
-          raise Error, 'Adapter not set' unless adapter
+          raise Error.new('Adapter not set', failure_reason: :connection) unless adapter
 
           # determine the commit-related values at the beginning of indexing
           # to ensure we are logging the correct values
@@ -29,27 +44,68 @@ module Ai
             end
           end
 
-          unless status == 0
-            log_error(
-              "Indexer failed",
-              status: status,
-              error_details: stderr_output.join
-            )
-            raise Error, "Indexer failed with status: #{status} and error: #{stderr_output.join}"
+          if status.success?
+            log_info('Indexer successful', status: status.exitstatus)
+            return to_sha
           end
 
-          log_info('Indexer successful', status: status)
+          if status.signaled? && deploy_signal?(status.termsig)
+            log_info('Indexer interrupted', termsig: status.termsig)
+            raise Interrupted, "Indexer interrupted by signal #{status.termsig}"
+          end
 
-          active_context_repository.update!(last_commit: to_sha)
+          # A signal we do not treat as an interruption (e.g. SIGKILL) leaves exitstatus nil.
+          # Fall back to the signal number in the message, so it still shows a cause.
+          status_description = status.exitstatus || "signal #{status.termsig}"
+          failure_reason = failure_reason_for(status, stderr_output)
+
+          log_error(
+            "Indexer failed",
+            status: status.exitstatus,
+            failure_reason: failure_reason.to_s,
+            error_details: stderr_output.join
+          )
+          raise Error.new(
+            "Indexer failed with status: #{status_description} and error: #{stderr_output.join}",
+            failure_reason: failure_reason
+          )
         end
 
         private
 
         attr_reader :from_sha, :to_sha, :force_reindex
 
+        # Gitlab::SidekiqSignals forwards these same signals to the process group on deploy.
+        def deploy_signal?(termsig)
+          Gitlab::SidekiqSignals::REPLACE_SIGNALS.include?(Signal.signame(termsig))
+        end
+
+        def failure_reason_for(status, stderr_output)
+          abort_error = program_aborted_error(stderr_output)
+          return status.signaled? ? :killed : :unknown unless abort_error
+
+          reason, _pattern = FAILURE_REASON_PATTERNS.find { |_reason, pattern| pattern.match?(abort_error) }
+          reason || :unknown
+        end
+
+        def program_aborted_error(stderr_output)
+          aborted_line = stderr_output.reverse_each.lazy
+            .filter_map { |line| parse_stderr_line(line) }
+            .find { |parsed| parsed['msg'] == 'program aborted' }
+
+          aborted_line['error'].to_s if aborted_line
+        end
+
+        def parse_stderr_line(line)
+          parsed = ::Gitlab::Json::SafeParser.parse(line)
+          parsed if parsed.is_a?(Hash)
+        rescue JSON::ParserError
+          nil
+        end
+
         def determine_shas_and_force_reindex_flag
           @to_sha = project_repository.commit&.id
-          raise Error, "Project repository commit not found" unless @to_sha
+          raise Error.new("Project repository commit not found", failure_reason: :missing_commit) unless @to_sha
 
           if force_push?
             @from_sha = project_repository.empty_tree_id
@@ -68,11 +124,7 @@ module Ai
             return false
           end
 
-          # force-push if the last_indexed_commit is no longer reachable in the repository
-          return true unless git_repository_contains_last_indexed_commit?
-
-          # force-push if the last_indexed_commit is NOT an ancestor of the to_sha (latest commit)
-          !last_indexed_commit_ancestor_of_to_sha?
+          !git_repository_contains_last_indexed_commit?
         end
 
         def last_indexed_commit
@@ -82,12 +134,6 @@ module Ai
         def git_repository_contains_last_indexed_commit?
           log_duration('git_repository_contains_last_indexed_commit?') do
             last_indexed_commit.present? && project_repository.commit(last_indexed_commit).present?
-          end
-        end
-
-        def last_indexed_commit_ancestor_of_to_sha?
-          log_duration('last_indexed_commit_ancestor_of_to_sha?') do
-            project_repository.ancestor?(last_indexed_commit, to_sha)
           end
         end
 
@@ -109,7 +155,7 @@ module Ai
             storage: project.repository_storage,
             relative_path: project_repository.relative_path,
             project_path: project.full_path
-          }.merge(Gitlab::GitalyClient.connection_data(project.repository_storage))
+          }.merge(Gitlab::GitalyClient.connection_data(project.repository_storage, container: project))
         end
 
         def build_log_payload(message, extra_params = {})

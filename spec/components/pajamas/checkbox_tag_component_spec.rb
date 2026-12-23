@@ -2,7 +2,7 @@
 
 require "spec_helper"
 
-RSpec.describe Pajamas::CheckboxTagComponent, :aggregate_failures, type: :component, feature_category: :design_system do
+RSpec.describe Pajamas::CheckboxTagComponent, :aggregate_failures, feature_category: :design_system do
   let_it_be(:name) { :view_diffs_file_by_file }
   let_it_be(:label) { "Show one file at a time on merge request's Changes tab" }
   let_it_be(:help_text) { 'Instead of all the files changed, show only one file at a time.' }
@@ -42,7 +42,7 @@ RSpec.describe Pajamas::CheckboxTagComponent, :aggregate_failures, type: :compon
     end
 
     it 'adds CSS class to label' do
-      expect(page).to have_selector('label.label-foo-bar')
+      expect(page).to have_css('label.label-foo-bar')
     end
   end
 
@@ -73,7 +73,7 @@ RSpec.describe Pajamas::CheckboxTagComponent, :aggregate_failures, type: :compon
     end
 
     it 'applies custom attributes to wrapper element' do
-      expect(page).to have_selector(
+      expect(page).to have_css(
         '.gl-form-checkbox.custom-control.custom-checkbox.custom-wrapper-class[data-testid="custom-wrapper"]'
       )
     end

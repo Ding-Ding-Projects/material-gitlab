@@ -108,6 +108,91 @@ RSpec.describe 'Updating the packages cleanup policy', feature_category: :packag
       end
     end
 
+    context 'with delete_generic_packages_not_downloaded_in_days' do
+      subject(:request) { post_graphql_mutation(mutation, current_user: user) }
+
+      let_it_be_with_reload(:policy) { create(:packages_cleanup_policy, project: project) }
+
+      let(:params) { { project_path: project.full_path, delete_generic_packages_not_downloaded_in_days: 30 } }
+
+      let(:mutation) do
+        graphql_mutation(
+          :update_packages_cleanup_policy,
+          params,
+          <<~QUERY
+            packagesCleanupPolicy {
+              deleteGenericPackagesNotDownloadedInDays
+            }
+            errors
+          QUERY
+        )
+      end
+
+      before_all do
+        project.add_maintainer(user)
+      end
+
+      it 'sets the number of days' do
+        request
+
+        expect_graphql_errors_to_be_empty
+        expect(policy.reload.delete_generic_packages_not_downloaded_in_days).to eq(30)
+        expect(packages_cleanup_policy_response['deleteGenericPackagesNotDownloadedInDays']).to eq(30)
+      end
+
+      context 'when set to null' do
+        let(:params) { { project_path: project.full_path, delete_generic_packages_not_downloaded_in_days: nil } }
+
+        before do
+          policy.update!(delete_generic_packages_not_downloaded_in_days: 30)
+        end
+
+        it 'disables the rule' do
+          request
+
+          expect_graphql_errors_to_be_empty
+          expect(policy.reload.delete_generic_packages_not_downloaded_in_days).to be_nil
+        end
+      end
+
+      context 'when set to zero' do
+        let(:params) { { project_path: project.full_path, delete_generic_packages_not_downloaded_in_days: 0 } }
+
+        it 'returns an error' do
+          request
+
+          expect(mutation_response['errors'])
+            .to contain_exactly('Delete generic packages not downloaded in days must be greater than 0')
+          expect(policy.reload.delete_generic_packages_not_downloaded_in_days).to be_nil
+        end
+      end
+
+      context 'when set above the maximum' do
+        let(:params) { { project_path: project.full_path, delete_generic_packages_not_downloaded_in_days: 3651 } }
+
+        it 'returns an error' do
+          request
+
+          expect(mutation_response['errors'])
+            .to contain_exactly('Delete generic packages not downloaded in days must be less than or equal to 3650')
+          expect(policy.reload.delete_generic_packages_not_downloaded_in_days).to be_nil
+        end
+      end
+
+      context 'when the feature flag is disabled' do
+        before do
+          stub_feature_flags(packages_cleanup_delete_generic_not_downloaded: false)
+        end
+
+        it 'ignores the value' do
+          request
+
+          expect_graphql_errors_to_be_empty
+          expect(policy.reload.delete_generic_packages_not_downloaded_in_days).to be_nil
+        end
+      end
+    end
+
     it_behaves_like 'authorizing granular token permissions for GraphQL', :update_package_cleanup_policy do
       let(:boundary_object) { project }
       let(:mutation) do
@@ -120,6 +205,50 @@ RSpec.describe 'Updating the packages cleanup policy', feature_category: :packag
 
       before_all do
         project.add_maintainer(user)
+      end
+    end
+
+    context 'with a fine-grained personal access token that holds only update_package' do
+      let_it_be(:token_user) { create(:user, maintainer_of: project) }
+
+      let(:pat) do
+        create(:granular_pat, user: token_user, boundary: ::Authz::Boundary.for(project),
+          permissions: %w[update_package])
+      end
+
+      it 'returns the updated policy', :aggregate_failures do
+        post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+        expect_graphql_errors_to_be_empty
+        expect(packages_cleanup_policy_response['keepNDuplicatedPackageFiles']).to eq('TWENTY_PACKAGE_FILES')
+      end
+    end
+
+    # The token form does not offer update_package_cleanup_policy yet, but a scope that
+    # holds it must be valid and grant the policy update before any migration adds it.
+    context 'with a fine-grained personal access token that holds only update_package_cleanup_policy' do
+      let_it_be(:token_user) { create(:user, maintainer_of: project) }
+
+      let(:pat) do
+        create(:granular_pat, user: token_user, boundary: ::Authz::Boundary.for(project),
+          permissions: %w[update_package_cleanup_policy])
+      end
+
+      it 'is defined but not offered by the token form', :aggregate_failures do
+        expect(::Authz::PermissionGroups::Assignable.defined?(:update_package_cleanup_policy)).to be(true)
+        expect(::Authz::PermissionGroups::Assignable.available_definitions.map(&:name))
+          .not_to include('update_package_cleanup_policy')
+      end
+
+      it 'copies the scope as a valid record' do
+        expect(pat.granular_scopes.first.build_copy).to be_valid
+      end
+
+      it 'returns the updated policy', :aggregate_failures do
+        post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+        expect_graphql_errors_to_be_empty
+        expect(packages_cleanup_policy_response['keepNDuplicatedPackageFiles']).to eq('TWENTY_PACKAGE_FILES')
       end
     end
   end

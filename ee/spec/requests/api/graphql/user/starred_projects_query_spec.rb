@@ -14,7 +14,7 @@ RSpec.describe 'Getting starredProjects of the user', feature_category: :groups_
 
   it_behaves_like 'projects graphql query with SAML session filtering' do
     before do
-      current_user.toggle_star(saml_project)
+      create(:users_star_project, project: saml_project, user: current_user)
     end
   end
 
@@ -42,7 +42,7 @@ RSpec.describe 'Getting starredProjects of the user', feature_category: :groups_
 
       projects.each do |project|
         create(:project_member, :guest, project: project, user: current_user, member_role: member_role)
-        current_user.toggle_star(project)
+        Projects::ToggleStarService.new(project: project, current_user: current_user).execute
       end
     end
 
@@ -66,7 +66,9 @@ RSpec.describe 'Getting starredProjects of the user', feature_category: :groups_
         post_graphql(query, current_user: current_user)
       end
 
-      custom_ability_queries = recorder.occurrences_starting_with(/.*custom_permissions.*/)
+      custom_ability_queries = recorder.occurrences_starting_with(
+        'SELECT "member_roles"."id", "member_roles"."permissions" FROM "member_roles"'
+      )
 
       expect(custom_ability_queries.values.sum).to eq(1)
     end

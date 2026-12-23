@@ -6,7 +6,7 @@ query getCiJobTokenScopeAllowlist($fullPath: ID!) {
     name
     fullPath
     avatarUrl
-    webUrl
+    webPath
     ciJobTokenScopeAllowlist {
       groupsAllowlist {
         nodes {

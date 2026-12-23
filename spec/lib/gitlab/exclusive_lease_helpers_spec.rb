@@ -5,19 +5,19 @@ require 'spec_helper'
 RSpec.describe Gitlab::ExclusiveLeaseHelpers, :clean_gitlab_redis_shared_state do
   include ::ExclusiveLeaseHelpers
 
-  let(:class_instance) { (Class.new { include ::Gitlab::ExclusiveLeaseHelpers }).new }
+  let(:class_instance) { Class.new { include ::Gitlab::ExclusiveLeaseHelpers }.new }
   let(:unique_key) { SecureRandom.hex(10) }
 
   describe '#in_lock' do
-    subject { class_instance.in_lock(unique_key, **options) {} }
+    subject(:in_lock) { class_instance.in_lock(unique_key, **options) { nil } }
 
     let(:options) { {} }
 
     context 'when unique key is not set' do
-      let(:unique_key) {}
+      let(:unique_key) { nil }
 
       it 'raises an error' do
-        expect { subject }.to raise_error ArgumentError
+        expect { in_lock }.to raise_error ArgumentError
       end
     end
 
@@ -41,7 +41,7 @@ RSpec.describe Gitlab::ExclusiveLeaseHelpers, :clean_gitlab_redis_shared_state d
       it 'cancels the exclusive lease after the block' do
         expect(lease).to receive(:cancel).once
 
-        subject
+        in_lock
       end
     end
 
@@ -51,7 +51,7 @@ RSpec.describe Gitlab::ExclusiveLeaseHelpers, :clean_gitlab_redis_shared_state d
       it 'retries to obtain a lease and raises an error' do
         expect(lease).to receive(:try_obtain).exactly(11).times
 
-        expect { subject }.to raise_error('Failed to obtain a lock')
+        expect { in_lock }.to raise_error('Failed to obtain a lock')
       end
 
       context 'when ttl is specified' do
@@ -60,7 +60,7 @@ RSpec.describe Gitlab::ExclusiveLeaseHelpers, :clean_gitlab_redis_shared_state d
         it 'receives the specified argument' do
           expect(Gitlab::ExclusiveLease).to receive(:new).with(unique_key, { timeout: 10.minutes })
 
-          expect { subject }.to raise_error('Failed to obtain a lock')
+          expect { in_lock }.to raise_error('Failed to obtain a lock')
         end
       end
 
@@ -70,12 +70,12 @@ RSpec.describe Gitlab::ExclusiveLeaseHelpers, :clean_gitlab_redis_shared_state d
         it 'retries for the specified times' do
           expect(lease).to receive(:try_obtain).exactly(4).times
 
-          expect { subject }.to raise_error('Failed to obtain a lock')
+          expect { in_lock }.to raise_error('Failed to obtain a lock')
         end
 
         context 'when lease is granted after retry' do
           it 'yields block with true' do
-            expect(lease).to receive(:try_obtain).exactly(3).times { nil }
+            expect(lease).to receive(:try_obtain).exactly(3).times.and_return(nil)
             expect(lease).to receive(:try_obtain).once { unique_key }
 
             expect { |b| class_instance.in_lock(unique_key, &b) }
@@ -90,7 +90,7 @@ RSpec.describe Gitlab::ExclusiveLeaseHelpers, :clean_gitlab_redis_shared_state d
         it 'never sleeps' do
           expect_any_instance_of(Gitlab::ExclusiveLeaseHelpers::SleepingLock).not_to receive(:sleep)
 
-          expect { subject }.to raise_error('Failed to obtain a lock')
+          expect { in_lock }.to raise_error('Failed to obtain a lock')
         end
       end
 
@@ -100,7 +100,7 @@ RSpec.describe Gitlab::ExclusiveLeaseHelpers, :clean_gitlab_redis_shared_state d
         it 'receives the specified argument' do
           expect_any_instance_of(Gitlab::ExclusiveLeaseHelpers::SleepingLock).to receive(:sleep).with(0.05.seconds).once
 
-          expect { subject }.to raise_error('Failed to obtain a lock')
+          expect { in_lock }.to raise_error('Failed to obtain a lock')
         end
       end
 
@@ -111,7 +111,7 @@ RSpec.describe Gitlab::ExclusiveLeaseHelpers, :clean_gitlab_redis_shared_state d
           expect_any_instance_of(Gitlab::ExclusiveLeaseHelpers::SleepingLock).to receive(:sleep).with(1.1.seconds).once
           expect_any_instance_of(Gitlab::ExclusiveLeaseHelpers::SleepingLock).to receive(:sleep).with(2.1.seconds).once
 
-          expect { subject }.to raise_error('Failed to obtain a lock')
+          expect { in_lock }.to raise_error('Failed to obtain a lock')
         end
       end
     end
@@ -119,7 +119,7 @@ RSpec.describe Gitlab::ExclusiveLeaseHelpers, :clean_gitlab_redis_shared_state d
     describe 'instrumentation', :request_store do
       let!(:lease) { stub_exclusive_lease_taken(unique_key) }
 
-      subject do
+      subject(:in_lock) do
         class_instance.in_lock(unique_key, sleep_sec: 0.1, retries: 3) do
           sleep 0.1
         end
@@ -129,7 +129,7 @@ RSpec.describe Gitlab::ExclusiveLeaseHelpers, :clean_gitlab_redis_shared_state d
         expect(lease).to receive(:try_obtain).exactly(3).times.and_return(nil)
         expect(lease).to receive(:try_obtain).once.and_return(unique_key)
 
-        subject
+        in_lock
 
         expect(Gitlab::Instrumentation::ExclusiveLock.requested_count).to eq(1)
         expect(Gitlab::Instrumentation::ExclusiveLock.wait_duration).to be_between(0.3, 0.31)
@@ -140,7 +140,7 @@ RSpec.describe Gitlab::ExclusiveLeaseHelpers, :clean_gitlab_redis_shared_state d
         it 'increments lock requested count and computes the duration waiting for the lock' do
           expect(lease).to receive(:try_obtain).exactly(4).times.and_return(nil)
 
-          expect { subject }.to raise_error('Failed to obtain a lock')
+          expect { in_lock }.to raise_error('Failed to obtain a lock')
 
           expect(Gitlab::Instrumentation::ExclusiveLock.requested_count).to eq(1)
           expect(Gitlab::Instrumentation::ExclusiveLock.wait_duration).to be_between(0.3, 0.31)

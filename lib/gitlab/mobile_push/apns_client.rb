@@ -10,6 +10,8 @@ module Gitlab
       # APNs reasons after which the device token is dead and its
       # subscription should be discarded.
       BAD_TOKEN_REASONS = %w[BadDeviceToken Unregistered DeviceTokenNotForTopic].freeze
+      WIDGETS_PUSH_TYPE = 'widgets'
+      WIDGETS_TOPIC_SUFFIX = '.push-type.widgets'
 
       def initialize(
         auth_key_path: Gitlab.config.mobile_push.apns.auth_key_path,
@@ -31,7 +33,10 @@ module Gitlab
       #
       # Returns :delivered, :bad_token (the token is dead and the
       # subscription should be discarded), :failed, or :skipped (no APNs
-      # credentials configured).
+      # credentials configured). Never raises: a misconfigured key (missing,
+      # unreadable, or invalid p8 file) or a transport error is tracked and
+      # reported as :failed, so one bad setting cannot fail every todo batch
+      # in Sidekiq.
       def push(subscription, payload)
         unless configured?
           log_skipped(subscription)
@@ -40,7 +45,12 @@ module Gitlab
 
         response = connection_for(subscription).push(build_notification(subscription, payload))
 
-        categorize_response(response)
+        categorize_response(subscription, response)
+      rescue StandardError => e
+        drop_connection(subscription.apns_environment)
+        Gitlab::ErrorTracking.track_exception(e, subscription_id: subscription.id)
+
+        :failed
       end
 
       # Connections are reused per APNs environment for the lifetime of this
@@ -57,6 +67,17 @@ module Gitlab
       def connection_for(subscription)
         @connections ||= {}
         @connections[subscription.apns_environment] ||= build_connection(subscription)
+      end
+
+      # A connection that raised mid-push may be broken: keeping it memoized
+      # would fail every remaining push in its APNs environment without ever
+      # reconnecting, so it is evicted (and closed, so the socket does not
+      # outlive the eviction) and the next push builds a fresh one.
+      def drop_connection(environment)
+        connection = @connections&.delete(environment)
+        connection&.close
+      rescue StandardError
+        nil
       end
 
       def build_connection(subscription)
@@ -78,32 +99,89 @@ module Gitlab
         end
       end
 
+      # A payload without alert text (BadgePayload) becomes a badge-only
+      # notification: no `alert`, no `sound`, so iOS updates the icon's number
+      # silently, and priority 5, Apple's non-immediate tier, which no
+      # notification the user will see needs. Alert payloads keep APNs'
+      # default priority (10).
       def build_notification(subscription, payload)
+        return build_widget_reload(subscription, payload) if payload.is_a?(WidgetReloadPayload)
+
         notification = Apnotic::Notification.new(subscription.device_token)
         notification.topic = subscription.bundle_identifier.presence || topic
-        notification.alert = {
+        alert = {
           'title' => payload.title,
           'subtitle' => payload.subtitle,
           'body' => payload.body
         }.compact
+
+        if alert.empty?
+          notification.priority = 5
+        else
+          notification.alert = alert
+          notification.sound = 'default'
+        end
+
         notification.badge = payload.badge
-        notification.sound = 'default'
         notification.thread_id = payload.thread_id if payload.thread_id
         notification.apns_collapse_id = payload.collapse_id
         notification.mutable_content = true if payload.mutable_content?
-        notification.custom_payload = { gitlab: payload.gitlab_data }
+        notification.custom_payload = { gitlab: payload.gitlab_data_for(subscription) }
         notification
       end
 
-      def categorize_response(response)
-        return :failed if response.nil?
+      # @note No alert, badge, sound or `gitlab` dict: the push is only a reload
+      #   signal, so no to-do content leaves the instance.
+      def build_widget_reload(subscription, payload)
+        notification = Apnotic::Notification.new(subscription.device_token)
+        notification.topic = "#{subscription.bundle_identifier.presence || topic}#{WIDGETS_TOPIC_SUFFIX}"
+        notification.push_type = WIDGETS_PUSH_TYPE
+        notification.apns_collapse_id = payload.collapse_id
+        notification.custom_payload = { aps: { 'content-changed' => true } }
+        notification
+      end
+
+      # APNs rejections are answers, not exceptions, so without a log line the
+      # only trace of a rejected send would be a counter increment. The status
+      # and reason (for example `BadEnvironmentKeyInToken` for a provider key
+      # restricted to the other APNs environment, or
+      # `TooManyProviderTokenUpdates`) are what an operator needs to act on.
+      def categorize_response(subscription, response)
+        if response.nil?
+          log_rejection(subscription, result: :failed, status: nil, reason: 'no response')
+          return :failed
+        end
+
         return :delivered if response.ok?
 
         reason = response.body.is_a?(Hash) ? response.body['reason'] : nil
+        bad_token = response.status.to_i == 410 || BAD_TOKEN_REASONS.include?(reason)
+        result = bad_token ? :bad_token : :failed
 
-        return :bad_token if response.status.to_i == 410 || BAD_TOKEN_REASONS.include?(reason)
+        log_rejection(subscription, result: result, status: response.status, reason: reason)
 
-        :failed
+        result
+      end
+
+      # A dead device token is an expected eviction (the app was removed or
+      # the token rotated), so it is logged at info; anything else is a
+      # delivery failure worth attention.
+      def log_rejection(subscription, result:, status:, reason:)
+        attributes = {
+          message: 'APNs rejected mobile push notification',
+          class: self.class.name,
+          subscription_id: subscription.id,
+          apns_environment: subscription.apns_environment,
+          apns_status: status,
+          apns_reason: reason,
+          result: result
+        }
+
+        if result == :bad_token
+          Gitlab::AppLogger.info(attributes)
+        else
+          Gitlab::AppLogger.warn(attributes)
+        end
       end
 
       def log_skipped(subscription)

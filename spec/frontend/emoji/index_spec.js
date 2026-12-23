@@ -1,4 +1,5 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import {
   emojiFixtureMap,
   initEmojiMock,
@@ -38,7 +39,6 @@ import {
 } from '~/emoji/constants';
 import customEmojiQuery from '~/emoji/queries/custom_emoji.query.graphql';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { useLocalStorageSpy } from 'jest/__helpers__/local_storage_helper';
 
 let mockClient;
@@ -356,6 +356,15 @@ describe('emoji', () => {
           data-name="bomb"
         />
       `);
+    });
+
+    it('escapes the fallback URL #security', () => {
+      const markup = glEmojiTag('bomb', {
+        url: '" onload="alert(1)',
+      });
+
+      expect(markup).toContain('data-fallback-src="&quot; onload=&quot;alert(1)"');
+      expect(markup).not.toContain('onload="alert(1)"');
     });
   });
 
@@ -846,8 +855,10 @@ describe('emoji', () => {
       expect(getEmojiInfo('atjs')).toEqual(getEmojiMap().grey_question);
     });
 
-    it('should return null when fallback is false', () => {
-      expect(getEmojiInfo('atjs', false)).toBe(null);
+    describe('when fallback is false', () => {
+      it('should return null', () => {
+        expect(getEmojiInfo('atjs', false)).toBe(null);
+      });
     });
 
     describe('when query is undefined', () => {
@@ -855,43 +866,47 @@ describe('emoji', () => {
         expect(getEmojiInfo()).toEqual(getEmojiMap().grey_question);
       });
 
-      it('should return null when fallback is false', () => {
-        expect(getEmojiInfo(undefined, false)).toBe(null);
+      describe('when fallback is false', () => {
+        it('should return null', () => {
+          expect(getEmojiInfo(undefined, false)).toBe(null);
+        });
       });
     });
   });
 
   describe('searchEmoji', () => {
-    it.each([undefined, null, ''])("should return all emoji when the input is '%s'", (input) => {
-      const search = searchEmoji(input);
+    describe.each([undefined, null, ''])("when the input is '%s'", (input) => {
+      it('should return all emoji', () => {
+        const search = searchEmoji(input);
 
-      const expected = Object.keys(validEmoji)
-        .map((name) => {
-          let score = NEUTRAL_INTENT_MULTIPLIER;
+        const expected = Object.keys(validEmoji)
+          .map((name) => {
+            let score = NEUTRAL_INTENT_MULTIPLIER;
 
-          // Positive intent value retrieved from ~/emoji/intents.json
-          if (name === EMOJI_THUMBS_UP) {
-            score = 0.5;
-          }
+            // Positive intent value retrieved from ~/emoji/intents.json
+            if (name === EMOJI_THUMBS_UP) {
+              score = 0.5;
+            }
 
-          // Negative intent value retrieved from ~/emoji/intents.json
-          if (name === EMOJI_THUMBS_DOWN) {
-            score = 1.5;
-          }
+            // Negative intent value retrieved from ~/emoji/intents.json
+            if (name === EMOJI_THUMBS_DOWN) {
+              score = 1.5;
+            }
 
-          return {
-            emoji: getEmojiMap()[name],
-            field: 'd',
-            fieldValue: getEmojiMap()[name].d,
-            score,
-          };
-        })
-        .sort(sortEmoji);
+            return {
+              emoji: getEmojiMap()[name],
+              field: 'd',
+              fieldValue: getEmojiMap()[name].d,
+              score,
+            };
+          })
+          .sort(sortEmoji);
 
-      expect(search).toEqual(expected);
+        expect(search).toEqual(expected);
+      });
     });
 
-    it.each([
+    describe.each([
       [
         'searching by unicode value',
         '⚛',
@@ -928,22 +943,24 @@ describe('emoji', () => {
           },
         ],
       ],
-    ])('should return a correct result when %s', (_, query, searchResult) => {
-      const expected = searchResult.map((item) => {
-        const { field, score, fieldValue, name } = item;
+    ])('when %s', (_, query, searchResult) => {
+      it('should return a correct result', () => {
+        const expected = searchResult.map((item) => {
+          const { field, score, fieldValue, name } = item;
 
-        return {
-          emoji: getEmojiMap()[name],
-          field,
-          fieldValue,
-          score,
-        };
+          return {
+            emoji: getEmojiMap()[name],
+            field,
+            fieldValue,
+            score,
+          };
+        });
+
+        expect(searchEmoji(query)).toEqual(expected);
       });
-
-      expect(searchEmoji(query)).toEqual(expected);
     });
 
-    it.each([
+    describe.each([
       ['searching with a non-existing emoji name', 'asdf', []],
       [
         'searching by full name',
@@ -1055,40 +1072,113 @@ describe('emoji', () => {
           },
         ],
       ],
-    ])('should return a correct result when %s', (_, query, searchResult) => {
-      const expected = searchResult.map((item) => {
-        const { field, score, name } = item;
-        return {
-          emoji: getEmojiMap()[name],
-          field,
-          fieldValue: getEmojiMap()[name][field],
-          score,
-        };
-      });
+    ])('when %s', (_, query, searchResult) => {
+      it('should return a correct result', () => {
+        const expected = searchResult.map((item) => {
+          const { field, score, name } = item;
+          return {
+            emoji: getEmojiMap()[name],
+            field,
+            fieldValue: getEmojiMap()[name][field],
+            score,
+          };
+        });
 
-      expect(searchEmoji(query)).toEqual(expected);
+        expect(searchEmoji(query)).toEqual(expected);
+      });
     });
 
-    it.each`
+    describe.each`
       query             | emojiName          | field      | fieldValue
       ${'greyquestion'} | ${'grey_question'} | ${'name'}  | ${'grey_question'}
       ${'atomsymbol'}   | ${'atom'}          | ${'alias'} | ${'atom_symbol'}
-    `(
-      'matches "$emojiName" when searching "$query" without underscores',
-      ({ query, emojiName, field, fieldValue }) => {
+    `('when searching "$query" without underscores', ({ query, emojiName, field, fieldValue }) => {
+      it(`matches "${emojiName}"`, () => {
         expect(searchEmoji(query)).toEqual(
           expect.arrayContaining([
             expect.objectContaining({ emoji: getEmojiMap()[emojiName], field, fieldValue }),
           ]),
         );
-      },
-    );
+      });
+    });
 
     it('ranks exact matches above underscore-insensitive matches', () => {
       const exact = searchEmoji('grey_question').find((r) => r.emoji.name === 'grey_question');
       const fuzzy = searchEmoji('greyquestion').find((r) => r.emoji.name === 'grey_question');
 
       expect(exact.score).toBeLessThan(fuzzy.score);
+    });
+
+    describe('separator-normalised search (spaces, hyphens, underscores are interchangeable)', () => {
+      describe.each(['thank you', 'thank-you', 'thank_you'])('when searching "%s"', (query) => {
+        it('matches :thank_you:', () => {
+          const results = searchEmoji(query);
+          const match = results.find((r) => r.emoji.name === 'thank_you');
+          expect(match).toBeDefined();
+        });
+      });
+
+      describe('when searching for :thank_you: with underscore and hyphen separators', () => {
+        it('ranks the underscore query above the hyphen query', () => {
+          const underscore = searchEmoji('thank_you').find((r) => r.emoji.name === 'thank_you');
+          const hyphen = searchEmoji('thank-you').find((r) => r.emoji.name === 'thank_you');
+
+          expect(underscore.score).toBeLessThanOrEqual(hyphen.score);
+        });
+      });
+
+      describe.each(['grey question', 'grey-question'])('when searching "%s"', (query) => {
+        it('matches :grey_question:', () => {
+          const results = searchEmoji(query);
+          const match = results.find((r) => r.emoji.name === 'grey_question');
+          expect(match).toBeDefined();
+        });
+      });
+
+      describe('when searching for :black_heart: with "black heart"', () => {
+        it('returns a match', () => {
+          const results = searchEmoji('black heart');
+          const match = results.find((r) => r.emoji.name === 'black_heart');
+          expect(match).toBeDefined();
+        });
+      });
+
+      describe('when searching for :atom: by description with "atom symbol"', () => {
+        it('returns a match', () => {
+          const results = searchEmoji('atom symbol');
+          const match = results.find((r) => r.emoji.name === 'atom');
+          expect(match).toBeDefined();
+          expect(match.field).toBe('d');
+        });
+      });
+
+      describe('when searching for :thank_you: by description with "thank you gesture"', () => {
+        it('returns a match', () => {
+          const results = searchEmoji('thank you gesture');
+          const match = results.find((r) => r.emoji.name === 'thank_you');
+          expect(match).toBeDefined();
+        });
+      });
+
+      describe('when searching with a single-word query', () => {
+        it('matches with the expected ranking', () => {
+          const results = searchEmoji('heart');
+          const heartMatch = results.find((r) => r.emoji.name === 'heart');
+          const blackHeartMatch = results.find((r) => r.emoji.name === 'black_heart');
+
+          expect(heartMatch).toBeDefined();
+          expect(blackHeartMatch).toBeDefined();
+          expect(heartMatch.score).toBeLessThan(blackHeartMatch.score);
+        });
+      });
+
+      describe('when the query splits a word', () => {
+        it('does not match the emoji name', () => {
+          const match = searchEmoji('s mile').find((r) => r.emoji.name === 'smile');
+
+          expect(match).toBeUndefined();
+        });
+      });
     });
   });
 

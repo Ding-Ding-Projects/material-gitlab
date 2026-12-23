@@ -3,7 +3,6 @@ import { WORKSPACE_STATES } from '../common/constants';
 export {
   I18N_LOADING_WORKSPACES_FAILED,
   WORKSPACES_LIST_PAGE_SIZE,
-  WORKSPACES_LIST_POLL_INTERVAL,
   CLICK_NEW_WORKSPACE_BUTTON_EVENT_NAME,
 } from '../common/constants';
 

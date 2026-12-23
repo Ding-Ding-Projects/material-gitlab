@@ -6,6 +6,11 @@
       = f.label :notes_create_limit, _('Maximum requests per minute')
       = f.number_field :notes_create_limit, class: 'form-control gl-form-input'
     .form-group
+      = f.label :draft_notes_create_limit, _('Maximum draft note requests per minute')
+      = f.number_field :draft_notes_create_limit, min: 0, class: 'form-control gl-form-input'
+      .form-text.gl-text-subtle
+        = _('Set to 0 to disable rate limits.')
+    .form-group
       = f.label :notes_create_limit_allowlist_raw, _('Users to exclude from the rate limit')
       = f.text_area :notes_create_limit_allowlist_raw, class: 'form-control gl-form-input', rows: 5
       .form-text.gl-text-subtle{ id: 'note-create-limits-allowlist-field-description' }

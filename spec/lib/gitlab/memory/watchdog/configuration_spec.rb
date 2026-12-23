@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
 require 'fast_spec_helper'
-require_dependency 'gitlab/cluster/lifecycle_events'
+require 'gitlab/cluster/lifecycle_events'
 
-RSpec.describe Gitlab::Memory::Watchdog::Configuration do
+RSpec.describe Gitlab::Memory::Watchdog::Configuration, feature_category: :durability_metrics do
   subject(:configuration) { described_class.new }
 
   describe '#initialize' do

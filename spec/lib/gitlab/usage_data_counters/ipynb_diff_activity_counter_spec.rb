@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::UsageDataCounters::IpynbDiffActivityCounter, :clean_gitlab_redis_shared_state do
+RSpec.describe Gitlab::UsageDataCounters::IpynbDiffActivityCounter, :clean_gitlab_redis_shared_state, feature_category: :code_review_workflow do
   let(:user) { build(:user, id: 1) }
   let(:for_mr) { false }
   let(:for_commit) { false }
@@ -10,10 +10,8 @@ RSpec.describe Gitlab::UsageDataCounters::IpynbDiffActivityCounter, :clean_gitla
   let(:second_note) { build(:note, author: user, id: 2) }
 
   before do
-    allow(first_note).to receive(:for_merge_request?).and_return(for_mr)
-    allow(second_note).to receive(:for_merge_request?).and_return(for_mr)
-    allow(first_note).to receive(:for_commit?).and_return(for_commit)
-    allow(second_note).to receive(:for_commit?).and_return(for_commit)
+    allow(first_note).to receive_messages(for_merge_request?: for_mr, for_commit?: for_commit)
+    allow(second_note).to receive_messages(for_merge_request?: for_mr, for_commit?: for_commit)
   end
 
   subject do
@@ -39,7 +37,7 @@ RSpec.describe Gitlab::UsageDataCounters::IpynbDiffActivityCounter, :clean_gitla
   end
 
   describe '#track_note_created_in_ipynb_diff' do
-    context 'note is for commit' do
+    context 'when note is for commit' do
       let(:for_commit) { true }
 
       it_behaves_like 'an action that tracks events' do
@@ -58,7 +56,7 @@ RSpec.describe Gitlab::UsageDataCounters::IpynbDiffActivityCounter, :clean_gitla
       end
     end
 
-    context 'note is for MR' do
+    context 'when note is for MR' do
       let(:for_mr) { true }
 
       it_behaves_like 'an action that tracks events' do
@@ -77,7 +75,7 @@ RSpec.describe Gitlab::UsageDataCounters::IpynbDiffActivityCounter, :clean_gitla
       end
     end
 
-    context 'note is for neither MR nor Commit' do
+    context 'when note is for neither MR nor Commit' do
       it_behaves_like 'an action that does not track events' do
         let(:action) { described_class::NOTE_CREATED_IN_IPYNB_DIFF_ACTION }
         let(:per_user_action) { described_class::USER_CREATED_NOTE_IN_IPYNB_DIFF_ACTION }

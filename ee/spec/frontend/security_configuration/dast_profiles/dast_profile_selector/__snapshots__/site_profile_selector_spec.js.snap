@@ -38,6 +38,7 @@ exports[`SiteProfileSelector renders properly with no profiles 1`] = `
     </div>
   </div>
   <gl-button-stub
+    accessibledisabled="true"
     buttontextclasses=""
     category="secondary"
     data-testid="select-profile-action-btn"
@@ -90,6 +91,7 @@ exports[`SiteProfileSelector renders properly with profiles 1`] = `
     </div>
   </div>
   <gl-button-stub
+    accessibledisabled="true"
     buttontextclasses=""
     category="secondary"
     data-testid="select-profile-action-btn"

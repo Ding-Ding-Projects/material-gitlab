@@ -8,7 +8,7 @@ RSpec.describe Gitlab::Llm::VertexAi::Configuration, feature_category: :ai_abstr
 
   let(:host) { "example-#{SecureRandom.hex(8)}.com" }
   let(:url) { "https://#{host}/api" }
-  let(:model_config) { instance_double('Gitlab::Llm::VertexAi::ModelConfigurations::CodeChat', host: host) }
+  let(:model_config) { instance_double(Gitlab::Llm::VertexAi::ModelConfigurations::CodeChat, host: host) }
   let(:unit_primitive) { 'explain_vulnerability' }
   let(:enabled_by_namespace_ids) { [1, 2] }
   let(:enablement_type) { 'add_on' }
@@ -23,12 +23,15 @@ RSpec.describe Gitlab::Llm::VertexAi::Configuration, feature_category: :ai_abstr
   end
 
   before do
-    allow(user).to receive_messages(governing_namespace: group, allowed_to_use: auth_response)
+    allow(user).to receive_messages(allowed_to_use: auth_response)
+    allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+      allow(authorizer).to receive(:governing_namespace).and_return(group)
+    end
     stub_ee_application_setting(vertex_ai_host: host)
     allow(Gitlab::AiGateway).to receive(:headers)
       .with(user: user, unit_primitive_name: unit_primitive, ai_feature_name: :vertex_ai_proxy,
-        organization_id: user.governing_namespace&.organization_id,
-        governing_namespace_id: user.governing_namespace&.id)
+        organization_id: ::Ai::UserAuthorizer.for(user).governing_namespace&.organization_id,
+        governing_namespace_id: ::Ai::UserAuthorizer.for(user).governing_namespace&.id)
       .and_return(aigw_headers)
   end
 
@@ -45,7 +48,9 @@ RSpec.describe Gitlab::Llm::VertexAi::Configuration, feature_category: :ai_abstr
 
     context 'when governing_namespace is nil' do
       before do
-        allow(user).to receive(:governing_namespace).and_return(nil)
+        allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+          allow(authorizer).to receive(:governing_namespace).and_return(nil)
+        end
         allow(Gitlab::AiGateway).to receive(:headers)
           .with(user: user, unit_primitive_name: unit_primitive, ai_feature_name: :vertex_ai_proxy,
             organization_id: nil, governing_namespace_id: nil)
@@ -94,10 +99,15 @@ RSpec.describe Gitlab::Llm::VertexAi::Configuration, feature_category: :ai_abstr
   end
 
   describe 'methods delegated to model config' do
-    it 'delegates host, url and payload to model_config' do
+    it 'delegates host and payload to model_config' do
       is_expected.to delegate_method(:host).to(:model_config)
-      is_expected.to delegate_method(:url).to(:model_config)
       is_expected.to delegate_method(:payload).to(:model_config)
+    end
+
+    it 'resolves the url of model_config for its unit primitive' do
+      expect(model_config).to receive(:url).with(unit_primitive: unit_primitive).and_return(url)
+
+      expect(configuration.url).to eq(url)
     end
   end
 end

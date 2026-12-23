@@ -8,7 +8,7 @@ module IncidentManagement
       attr_reader :incident
 
       def allowed?
-        current_user&.can?(:admin_issue, incident)
+        Ability.allowed?(current_user, :admin_issue, incident)
       end
 
       def success

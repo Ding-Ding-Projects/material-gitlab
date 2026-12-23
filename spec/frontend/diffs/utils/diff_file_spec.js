@@ -1,6 +1,5 @@
 import {
   prepareRawDiffFile,
-  getShortShaFromFile,
   stats,
   isNotDiffable,
   match,
@@ -130,17 +129,22 @@ describe('diff_file utilities', () => {
       expect(preppedFile).not.toHaveProp('id');
     });
 
-    it('does not set the id property if the file is missing a `blob.id`', () => {
-      const fileMissingContentSha = { ...files[0] };
-
-      delete fileMissingContentSha.blob.id;
-
+    it('still sets the id property if the file is missing a `blob.id`', () => {
+      // A blob that can't be resolved arrives with no id. Leaving the file
+      // unkeyed makes the diffs virtual scroller throw and blank the whole list.
       const preppedFile = prepareRawDiffFile({
-        file: fileMissingContentSha,
+        file: { ...files[0], blob: {} },
         allFiles: files,
       });
 
-      expect(preppedFile).not.toHaveProp('id');
+      expect(preppedFile.id).toEqual(expect.any(String));
+    });
+
+    it('gives two files missing a `blob.id` different ids', () => {
+      const first = prepareRawDiffFile({ file: { ...files[0], blob: {} }, allFiles: files });
+      const second = prepareRawDiffFile({ file: { ...files[1], blob: {} }, allFiles: files });
+
+      expect(first.id).not.toBe(second.id);
     });
 
     it('does not set the id property if the file is missing a `load_collapsed_diff_url` property', () => {
@@ -186,17 +190,6 @@ describe('diff_file utilities', () => {
       });
 
       expect(preppedFile).toEqual(expect.objectContaining({ order: 42 }));
-    });
-  });
-
-  describe('getShortShaFromFile', () => {
-    it.each`
-      response      | cs
-      ${'12345678'} | ${'12345678abcdogcat'}
-      ${null}       | ${undefined}
-      ${'hidogcat'} | ${'hidogcatmorethings'}
-    `('returns $response for a file with { content_sha: $cs }', ({ response, cs }) => {
-      expect(getShortShaFromFile({ content_sha: cs })).toBe(response);
     });
   });
 
@@ -248,24 +241,28 @@ describe('diff_file utilities', () => {
   });
 
   describe('isNotDiffable', () => {
-    it.each`
+    describe.each`
       bool     | vw
       ${true}  | ${diffViewerModes.not_diffable}
       ${false} | ${diffViewerModes.text}
       ${false} | ${diffViewerModes.image}
-    `('returns $bool when the viewer is $vw', ({ bool, vw }) => {
-      expect(isNotDiffable({ viewer: { name: vw } })).toBe(bool);
+    `('when the viewer is $vw', ({ bool, vw }) => {
+      it(`returns ${bool}`, () => {
+        expect(isNotDiffable({ viewer: { name: vw } })).toBe(bool);
+      });
     });
 
-    it.each`
+    describe.each`
       file
       ${undefined}
       ${null}
       ${{}}
       ${{ viewer: undefined }}
       ${{ viewer: null }}
-    `('reports `false` when the file is `$file`', ({ file }) => {
-      expect(isNotDiffable(file)).toBe(false);
+    `('when the file is `$file`', ({ file }) => {
+      it('reports `false`', () => {
+        expect(isNotDiffable(file)).toBe(false);
+      });
     });
   });
 
@@ -348,12 +345,16 @@ describe('diff_file utilities', () => {
       expect(findClosestMatchLine(lines, 15)).toBe(lines[4]);
     });
 
-    it('returns first match line when outside of bounds', () => {
-      expect(findClosestMatchLine(lines, 3)).toBe(lines[0]);
+    describe('when below the first match line', () => {
+      it('returns first match line', () => {
+        expect(findClosestMatchLine(lines, 3)).toBe(lines[0]);
+      });
     });
 
-    it('returns last match line when outside of bounds', () => {
-      expect(findClosestMatchLine(lines, 25)).toBe(lines[lines.length - 1]);
+    describe('when above the last match line', () => {
+      it('returns last match line', () => {
+        expect(findClosestMatchLine(lines, 25)).toBe(lines[lines.length - 1]);
+      });
     });
   });
 

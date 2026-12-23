@@ -73,7 +73,7 @@ class Projects::JobsController < Projects::ApplicationController
             build_trace = Ci::BuildTrace.new(
               build: @build,
               stream: stream,
-              state: params[:state])
+              state: project_job_params[:state])
 
             render json: BuildTraceSerializer
               .new(project: @project, current_user: @current_user)
@@ -99,6 +99,8 @@ class Projects::JobsController < Projects::ApplicationController
       else
         head :ok
       end
+    elsif response.reason == :rate_limited
+      respond_rate_limited(response, :job_retry)
     else
       respond_422
     end
@@ -109,6 +111,9 @@ class Projects::JobsController < Projects::ApplicationController
     return respond_422 unless @build.playable?
 
     result = @build.play(current_user, play_params[:job_variables_attributes])
+    return respond_rate_limited(result, :job_play) if result.error? && result.reason == :rate_limited
+    return respond_unprocessable(result.message) if result.error?
+
     job = result.payload[:job]
 
     if job.is_a?(Ci::Bridge)
@@ -124,10 +129,12 @@ class Projects::JobsController < Projects::ApplicationController
     if service_response.success?
       destination = continue_params[:to].presence || builds_project_pipeline_path(@project, @build.pipeline.id)
       redirect_to destination
-    elsif service_response.http_status == :forbidden
+    elsif service_response.reason == :rate_limited
+      respond_rate_limited(service_response, :job_cancel)
+    elsif service_response.reason == :forbidden
       access_denied!
     else
-      head service_response.http_status
+      head service_response.reason
     end
   end
 
@@ -150,6 +157,8 @@ class Projects::JobsController < Projects::ApplicationController
 
     if service_response.success?
       redirect_to project_job_path(project, @build), notice: _("Job has been successfully erased!")
+    elsif service_response.reason == :rate_limited
+      respond_rate_limited(service_response, :job_erase)
     else
       head service_response.http_status
     end
@@ -159,7 +168,7 @@ class Projects::JobsController < Projects::ApplicationController
     if @build.trace.archived?
       workhorse_set_content_type!
       send_upload(@build.job_artifacts_trace.file, send_params: raw_send_params, redirect_params: raw_redirect_params,
-        proxy: params[:proxy])
+        proxy: project_job_params[:proxy])
     else
       @build.trace.read do |stream|
         if stream.file?
@@ -208,6 +217,31 @@ class Projects::JobsController < Projects::ApplicationController
 
   private
 
+  def respond_rate_limited(result, rate_limit_key)
+    respond_to do |format|
+      format.html do
+        flash[:alert] = result.message
+        redirect_to build_path(@build)
+      end
+
+      format.json do
+        response.set_header('Retry-After', ::Gitlab::ApplicationRateLimiter.period_for(rate_limit_key).to_s)
+        render json: { message: result.message }, status: :too_many_requests
+      end
+    end
+  end
+
+  def respond_unprocessable(message)
+    respond_to do |format|
+      format.html do
+        flash[:alert] = message
+        redirect_to build_path(@build)
+      end
+
+      format.json { render json: { message: message }, status: :unprocessable_entity }
+    end
+  end
+
   attr_reader :build
 
   def authorize_read_build_report_results!
@@ -251,8 +285,12 @@ class Projects::JobsController < Projects::ApplicationController
     { query: { 'response-content-type' => 'text/plain; charset=utf-8', 'response-content-disposition' => 'inline' } }
   end
 
+  def project_job_params
+    params.permit(:id, :state, :proxy, :force, :service, :port, :path)
+  end
+
   def force_param
-    params[:force] == "true"
+    project_job_params[:force] == "true"
   end
 
   def play_params
@@ -260,11 +298,11 @@ class Projects::JobsController < Projects::ApplicationController
   end
 
   def find_job_as_build
-    @build = project.builds.find(params[:id])
+    @build = project.builds.find(project_job_params[:id])
   end
 
   def find_job_as_processable
-    @build = project.processables.find(params[:id])
+    @build = project.processables.find(project_job_params[:id])
   end
 
   def build_path(build)
@@ -282,9 +320,9 @@ class Projects::JobsController < Projects::ApplicationController
 
   def build_service_specification
     @build.service_specification(
-      service: params['service'],
-      port: params['port'],
-      path: params['path'],
+      service: project_job_params[:service],
+      port: project_job_params[:port],
+      path: project_job_params[:path],
       subprotocols: proxy_subprotocol
     )
   end

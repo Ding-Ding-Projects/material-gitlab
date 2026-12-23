@@ -10,7 +10,7 @@ RSpec.describe EventCollection do
     let_it_be(:project, freeze: false) { create(:project_empty_repo, group: group) }
     let_it_be(:projects, freeze: false) { Project.where(id: project.id) }
     let_it_be(:user, freeze: false) { create(:user) }
-    let_it_be(:merge_request, freeze: false) { create(:merge_request) }
+    let_it_be(:merge_request, freeze: false) { create(:merge_request, :skip_diff_creation) }
 
     before do
       enable_design_management
@@ -199,7 +199,8 @@ RSpec.describe EventCollection do
 
     context 'with group events' do
       let(:groups) { group.self_and_descendants.public_or_visible_to_user(user) }
-      let(:subject) { described_class.new(projects, groups: groups).to_a }
+
+      subject(:events) { described_class.new(projects, groups: groups).to_a }
 
       it 'includes also group events' do
         subgroup = create(:group, parent: group)
@@ -207,7 +208,7 @@ RSpec.describe EventCollection do
         event2 = create(:event, project: nil, group: group, author: user)
         event3 = create(:event, project: nil, group: subgroup, author: user)
 
-        expect(subject).to eq([event3, event2, event1])
+        expect(events).to eq([event3, event2, event1])
       end
 
       it 'does not include events from inaccessible groups' do
@@ -215,7 +216,7 @@ RSpec.describe EventCollection do
         event1 = create(:event, project: nil, group: group, author: user)
         create(:event, project: nil, group: subgroup, author: user)
 
-        expect(subject).to match_array([event1])
+        expect(events).to match_array([event1])
       end
 
       context 'when transferred project and group events exist' do
@@ -267,7 +268,7 @@ RSpec.describe EventCollection do
 
       context 'with pagination through events' do
         let_it_be(:project_events, freeze: false) { create_list(:event, 4, project: project) }
-        let_it_be(:group_events, freeze: false) { create_list(:event, 4, group: group, author: user) }
+        let_it_be(:group_events, freeze: false) { create_list(:event, 4, group: group, project: nil, author: user) }
 
         subject(:events) { described_class.new(projects, limit: 4, offset: 2, groups: groups).to_a }
 
@@ -290,16 +291,16 @@ RSpec.describe EventCollection do
         end
 
         with_them do
-          let(:subject) do
+          subject(:collection) do
             described_class.new(projects, groups: Group.where(id: group.id), filter: EventFilter.new(filter))
           end
 
           it "queries only project events" do
             expected_event = event # Forcing lazy evaluation
-            expect(subject).to receive(:project_events).with(no_args).and_call_original
-            expect(subject).not_to receive(:group_events)
+            expect(collection).to receive(:project_events).with(no_args).and_call_original
+            expect(collection).not_to receive(:group_events)
 
-            expect(subject.to_a).to match_array(expected_event)
+            expect(collection.to_a).to match_array(expected_event)
           end
         end
       end

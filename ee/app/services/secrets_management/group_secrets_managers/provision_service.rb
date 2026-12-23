@@ -3,10 +3,9 @@
 module SecretsManagement
   module GroupSecretsManagers
     class ProvisionService < GroupBaseService
+      include SecretsManagers::DefaultRolePoliciesHelper
+
       SECRETS_ENGINE_TYPE = 'kv-v2'
-      OWNER_PRINCIPAL_ID = Gitlab::Access.sym_options_with_owner[:owner]
-      OWNER_PRINCIPAL_TYPE = "Role"
-      OWNER_PERMISSIONS = %w[create update delete read list scan].freeze
 
       def initialize(secrets_manager, current_user)
         super(secrets_manager.group, current_user)
@@ -15,6 +14,11 @@ module SecretsManagement
       end
 
       def execute
+        # Activation is the last provisioning step, so an active secrets manager
+        # is fully provisioned. A retry (for example, a task cleanup that failed
+        # after activation) must not rewrite grants an Owner may have changed.
+        return success_response if secrets_manager.active?
+
         entitlement_error = validate_entitlement(action: 'provisioned')
         return entitlement_error if entitlement_error
 
@@ -31,9 +35,14 @@ module SecretsManagement
         enable_namespaces
         enable_secret_store
         enable_auth
-        create_owner_policy
+        create_default_role_policies
 
-        activate_secrets_manager
+        secrets_manager.activate!
+        secrets_manager.stick_activation!
+        success_response
+      end
+
+      def success_response
         ServiceResponse.success(payload: { group_secrets_manager: secrets_manager })
       end
 
@@ -52,9 +61,11 @@ module SecretsManagement
       end
 
       def enable_secret_store
-        group_secrets_manager_client.enable_secrets_engine(secrets_manager.ci_secrets_mount_path, SECRETS_ENGINE_TYPE)
+        group_secrets_manager_client.enable_secrets_engine(
+          secrets_manager.ci_secrets_mount_path, SECRETS_ENGINE_TYPE, expect_existing: true
+        )
       rescue SecretsManagerClient::ApiError => e
-        raise e unless e.message.include?('path is already in use')
+        raise e unless e.message.include?(SecretsManagerClient::PATH_IN_USE_MESSAGE)
 
         # This scenario may happen in a rare event that the API call to enable the engine succeeds
         # but the actual column update failed due to unexpected reasons (e.g. network hiccups) that
@@ -122,34 +133,18 @@ module SecretsManagement
         )
       end
 
-      def create_owner_policy
-        policy_name = secrets_manager.policy_name_for_principal(
-          principal_type: OWNER_PRINCIPAL_TYPE,
-          principal_id: OWNER_PRINCIPAL_ID
-        )
-
-        policy = SecretsManagement::AclPolicy.new(policy_name)
-        update_policy_paths(policy, OWNER_PERMISSIONS)
-        group_secrets_manager_client.set_policy(policy)
+      def client
+        group_secrets_manager_client
       end
 
-      def update_policy_paths(policy, permissions)
-        data_path = secrets_manager.ci_full_path('*')
-        metadata_path = secrets_manager.ci_metadata_full_path('*')
-        detailed_metadata_path = secrets_manager.detailed_metadata_path('*')
-
-        # Add capabilities for managing secrets
-        permissions.each do |permission|
-          policy.add_capability(data_path, permission) if permission != 'read'
-          policy.add_capability(metadata_path, permission)
-        end
-        policy.add_capability(detailed_metadata_path, 'list')
+      # A group grant reaches the pipelines of every descendant project, so the
+      # Maintainer default is project-only.
+      def default_roles
+        [Gitlab::Access::OWNER]
       end
 
-      def activate_secrets_manager
-        return if secrets_manager.active?
-
-        secrets_manager.activate!
+      def permission_class
+        SecretsManagement::GroupSecretsPermission
       end
 
       def bound_audiences

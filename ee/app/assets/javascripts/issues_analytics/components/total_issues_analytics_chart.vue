@@ -52,13 +52,14 @@ export default {
   emits: ['hide-filtered-search-bar'],
   data() {
     return {
+      issuesOpenedCounts: undefined,
+      issuesClosedCounts: undefined,
       hasError: false,
       tooltipTitle: null,
       tooltipContent: [],
     };
   },
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     issuesOpenedCounts: {
       query() {
         return this.getIssuesAnalyticsCountsQuery(ISSUES_OPENED_COUNT_ALIAS);
@@ -81,7 +82,6 @@ export default {
         this.handleQueryError(e);
       },
     },
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     issuesClosedCounts: {
       query() {
         return this.getIssuesAnalyticsCountsQuery(ISSUES_COMPLETED_COUNT_ALIAS);
@@ -244,11 +244,6 @@ export default {
       }));
     },
   },
-  i18n: {
-    yAxisTitle: s__('IssuesAnalytics|Issues Opened vs Closed'),
-    errorMessage: s__('IssuesAnalytics|Failed to load chart. Please try again.'),
-    chartHeader: s__('IssuesAnalytics|Overview'),
-  },
   colorPalette: TOTAL_ISSUES_ANALYTICS_CHART_COLOR_PALETTE,
   chartOptions: {
     xAxis: {
@@ -268,17 +263,17 @@ export default {
     <gl-loading-icon size="lg" />
   </div>
   <gl-alert v-else-if="shouldShowError" variant="danger" :dismissible="false">
-    {{ $options.i18n.errorMessage }}
+    {{ s__('IssuesAnalytics|Failed to load chart. Please try again.') }}
   </gl-alert>
   <issues-analytics-empty-state
     v-else-if="shouldShowEmptyState"
     :empty-state-type="emptyStateType"
   />
   <div v-else>
-    <h4 class="gl-mb-5 gl-mt-0">{{ $options.i18n.chartHeader }}</h4>
+    <h4 class="gl-mb-5 gl-mt-0">{{ s__('IssuesAnalytics|Overview') }}</h4>
     <gl-stacked-column-chart
       :bars="barsData"
-      :y-axis-title="$options.i18n.yAxisTitle"
+      :y-axis-title="s__('IssuesAnalytics|Issues Opened vs Closed')"
       :x-axis-title="xAxisTitle"
       :group-by="monthLabels"
       :option="$options.chartOptions"

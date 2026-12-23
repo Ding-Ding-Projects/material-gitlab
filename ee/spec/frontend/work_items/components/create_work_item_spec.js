@@ -1,9 +1,12 @@
+import { omit } from 'lodash-es';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import { shallowMount } from '@vue/test-utils';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import CreateWorkItem from '~/work_items/components/create_work_item.vue';
+import BaseLayout from '~/vue_shared/components/base_layout.vue';
+import DetailLayout from '~/vue_shared/components/detail_layout.vue';
 import WorkItemTitle from '~/work_items/components/work_item_title.vue';
 import WorkItemHealthStatus from 'ee/work_items/components/work_item_health_status.vue';
 import WorkItemColor from 'ee/work_items/components/work_item_color.vue';
@@ -13,7 +16,6 @@ import WorkItemDates from 'ee/work_items/components/work_item_dates.vue';
 import WorkItemStatus from 'ee/work_items/components/work_item_status.vue';
 import WorkItemParent from '~/work_items/components/work_item_parent.vue';
 import WorkItemCustomFields from 'ee/work_items/components/work_item_custom_fields.vue';
-import WorkItemNamespaceListbox from '~/work_items/components/shared/work_item_namespace_listbox.vue';
 import {
   CREATION_CONTEXT_LIST_ROUTE,
   WORK_ITEM_TYPE_NAME_EPIC,
@@ -22,13 +24,15 @@ import {
 } from '~/work_items/constants';
 import namespaceWorkItemTypesQuery from '~/work_items/graphql/namespace_work_item_types.query.graphql';
 import createWorkItemMutation from '~/work_items/graphql/create_work_item.mutation.graphql';
+import createWorkItemFeaturesQuery from '~/work_items/graphql/create_work_item_features.query.graphql';
 import workItemTypesConfigurationQuery from '~/work_items/graphql/work_item_types_configuration.query.graphql';
 import workItemByIidQuery from '~/work_items/graphql/work_item_by_iid.query.graphql';
 import setWindowLocation from 'helpers/set_window_location_helper';
 import { resolvers } from '~/graphql_shared/issuable_client';
 import {
+  createWorkItemFeaturesQueryResponse,
   createWorkItemMutationResponse,
-  createWorkItemQueryResponse,
+  createWorkItemQueryResponseWithFeatures,
   customFieldsWidgetResponseFactory,
   mockWorkItemTypesConfigurationResponse,
   namespaceWorkItemsWithoutEpicSupport,
@@ -56,15 +60,21 @@ describe('EE Create work item component', () => {
   let mockApollo;
 
   const createWorkItemSuccessHandler = jest.fn().mockResolvedValue(createWorkItemMutationResponse);
-  const workItemQuerySuccessHandler = jest
-    .fn()
-    .mockResolvedValue(createWorkItemQueryResponse([customFieldsWidgetResponseFactory()]));
+  const workItemQueryResponse = createWorkItemQueryResponseWithFeatures();
+  workItemQueryResponse.data.namespace.workItem.features.customFields = omit(
+    customFieldsWidgetResponseFactory(),
+    'type',
+  );
+  const workItemQuerySuccessHandler = jest.fn().mockResolvedValue(workItemQueryResponse);
   const namespaceWorkItemTypesHandler = jest
     .fn()
     .mockResolvedValue(namespaceWorkItemTypesQueryResponse);
   const workItemTypesConfigurationHandler = jest
     .fn()
     .mockResolvedValue(mockWorkItemTypesConfigurationResponse);
+  const createWorkItemFeaturesHandler = jest
+    .fn()
+    .mockResolvedValue(createWorkItemFeaturesQueryResponse({ hasEpicsFeature: true }));
 
   const findHealthStatusWidget = () => wrapper.findComponent(WorkItemHealthStatus);
   const findTitleInput = () => wrapper.findComponent(WorkItemTitle);
@@ -75,10 +85,9 @@ describe('EE Create work item component', () => {
   const findCustomFieldsWidget = () => wrapper.findComponent(WorkItemCustomFields);
   const findParentWidget = () => wrapper.findComponent(WorkItemParent);
   const findStatusWidget = () => wrapper.findComponent(WorkItemStatus);
-  const findGroupProjectSelector = () => wrapper.findComponent(WorkItemNamespaceListbox);
 
   const updateWorkItemTitle = async (title = 'Test title') => {
-    findTitleInput().vm.$emit('updateDraft', title);
+    findTitleInput().vm.$emit('update-draft', title);
     await nextTick();
     await waitForPromises();
   };
@@ -89,7 +98,6 @@ describe('EE Create work item component', () => {
   };
 
   const createComponent = ({
-    props = {},
     mutationHandler = createWorkItemSuccessHandler,
     namespaceHandler = namespaceWorkItemTypesHandler,
     preselectedWorkItemType = WORK_ITEM_TYPE_NAME_EPIC,
@@ -100,6 +108,7 @@ describe('EE Create work item component', () => {
         [createWorkItemMutation, mutationHandler],
         [namespaceWorkItemTypesQuery, namespaceHandler],
         [workItemTypesConfigurationQuery, workItemTypesConfigurationHandler],
+        [createWorkItemFeaturesQuery, createWorkItemFeaturesHandler],
       ],
       resolvers,
     );
@@ -110,13 +119,14 @@ describe('EE Create work item component', () => {
         fullPath: 'full-path',
         creationContext: CREATION_CONTEXT_LIST_ROUTE,
         preselectedWorkItemType,
-        ...props,
       },
       provide: {
         groupPath: 'group-path',
         issuesSettings: '/groups/twitter/-/settings/issues',
       },
       stubs: {
+        BaseLayout,
+        DetailLayout,
         WorkItemStatus,
       },
     });
@@ -245,36 +255,43 @@ describe('EE Create work item component', () => {
   });
 
   describe('New work item for a vulnerability', () => {
-    it('when not creating a vulnerability, does not pass resolve params to mutation', async () => {
-      createComponent({ preselectedWorkItemType: WORK_ITEM_TYPE_NAME_ISSUE });
-      await waitForPromises();
+    describe('when not creating a vulnerability', () => {
+      beforeEach(async () => {
+        createComponent({ preselectedWorkItemType: WORK_ITEM_TYPE_NAME_ISSUE });
+        await waitForPromises();
+        await updateWorkItemTitle();
+        await submitCreateForm();
+      });
 
-      await updateWorkItemTitle();
-      await submitCreateForm();
-
-      expect(createWorkItemSuccessHandler).not.toHaveBeenCalledWith({
-        input: expect.objectContaining({
-          vulnerabilityId: null,
-        }),
+      it('does not pass resolve params to mutation', () => {
+        expect(createWorkItemSuccessHandler).not.toHaveBeenCalledWith({
+          input: expect.objectContaining({
+            vulnerabilityId: null,
+          }),
+        });
       });
     });
 
-    it('when creating issue from a vulnerability', async () => {
-      setWindowLocation('?vulnerability_id=22');
+    describe('when creating an issue from a vulnerability', () => {
+      beforeEach(async () => {
+        setWindowLocation('?vulnerability_id=22');
 
-      createComponent({ preselectedWorkItemType: WORK_ITEM_TYPE_NAME_ISSUE });
-      await waitForPromises();
+        createComponent({ preselectedWorkItemType: WORK_ITEM_TYPE_NAME_ISSUE });
+        await waitForPromises();
 
-      await updateWorkItemTitle();
-      await submitCreateForm();
+        await updateWorkItemTitle();
+        await submitCreateForm();
+      });
 
-      expect(createWorkItemSuccessHandler).toHaveBeenCalledWith(
-        expect.objectContaining({
-          input: expect.objectContaining({
-            vulnerabilityId: 'gid://gitlab/Vulnerability/22',
+      it('passes the vulnerability id to the mutation', () => {
+        expect(createWorkItemSuccessHandler).toHaveBeenCalledWith(
+          expect.objectContaining({
+            input: expect.objectContaining({
+              vulnerabilityId: 'gid://gitlab/Vulnerability/22',
+            }),
           }),
-        }),
-      );
+        );
+      });
     });
   });
 
@@ -293,43 +310,37 @@ describe('EE Create work item component', () => {
       __typename: 'WorkItemType',
     };
 
-    it('when creating issue with custom field values', async () => {
-      const customNamespaceWorkItemTypesHandler = jest
-        .fn()
-        .mockResolvedValue(customFieldsNamespaceWorkItemTypesResponse);
+    describe('when creating an issue with custom field values', () => {
+      beforeEach(async () => {
+        const customNamespaceWorkItemTypesHandler = jest
+          .fn()
+          .mockResolvedValue(customFieldsNamespaceWorkItemTypesResponse);
 
-      createComponent({
-        preselectedWorkItemType: WORK_ITEM_TYPE_NAME_ISSUE,
-        namespaceHandler: customNamespaceWorkItemTypesHandler,
+        createComponent({
+          preselectedWorkItemType: WORK_ITEM_TYPE_NAME_ISSUE,
+          namespaceHandler: customNamespaceWorkItemTypesHandler,
+        });
+        await waitForPromises();
+
+        await updateWorkItemTitle();
+        await submitCreateForm();
       });
-      await waitForPromises();
 
-      await updateWorkItemTitle();
-      await submitCreateForm();
-
-      expect(createWorkItemSuccessHandler).toHaveBeenCalledWith(
-        expect.objectContaining({
-          input: expect.objectContaining({
-            customFieldsWidget: [
-              { customFieldId: '1-number', numberValue: 5 },
-              { customFieldId: '1-text', textValue: 'Sample text' },
-              { customFieldId: '1-select', selectedOptionIds: ['select-1'] },
-              { customFieldId: '1-multi-select', selectedOptionIds: ['select-1', 'select-2'] },
-            ],
+      it('passes the custom field values to the mutation', () => {
+        expect(createWorkItemSuccessHandler).toHaveBeenCalledWith(
+          expect.objectContaining({
+            input: expect.objectContaining({
+              customFieldsWidget: [
+                { customFieldId: '1-number', numberValue: 5 },
+                { customFieldId: '1-text', textValue: 'Sample text' },
+                { customFieldId: '1-select', selectedOptionIds: ['select-1'] },
+                { customFieldId: '1-multi-select', selectedOptionIds: ['select-1', 'select-2'] },
+                { customFieldId: '1-date', dateValue: '2026-03-15' },
+              ],
+            }),
           }),
-        }),
-      );
-    });
-  });
-
-  describe('Group/project selector', () => {
-    it('does not render when initiated from epics list', async () => {
-      createComponent({
-        props: { isGroup: true, isEpicsList: true },
+        );
       });
-      await waitForPromises();
-
-      expect(findGroupProjectSelector().exists()).toBe(false);
     });
   });
 });

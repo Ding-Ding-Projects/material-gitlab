@@ -6,9 +6,9 @@ module API
     urgency :low
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project',
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.',
         documentation: { example: 17 }
-      requires :alert_iid, type: Integer, desc: 'The IID of the Alert',
+      requires :alert_iid, type: Integer, desc: 'Internal ID of the alert.',
         documentation: { example: 23 }
     end
 
@@ -19,6 +19,7 @@ module API
       end
       namespace ':id/alert_management_alerts/:alert_iid/metric_images' do
         desc 'Workhorse authorize metric image file upload' do
+          detail 'Pre-upload authorization endpoint for metric images attached to alerts. Called by GitLab Workhorse.'
           success code: 200
           failure [
             { code: 403, message: 'Forbidden' }
@@ -27,7 +28,7 @@ module API
         end
         route_setting :authorization, skip_granular_token_authorization: :workhorse_pre_authorization
         post 'authorize' do
-          authorize!(:upload_alert_management_metric_image, find_project_alert(request.params[:alert_iid]))
+          authorize!(:create_alert_metric_image, find_project_alert(request.params[:alert_iid]))
 
           require_gitlab_workhorse!
           status 200
@@ -63,7 +64,7 @@ module API
           require_gitlab_workhorse!
           bad_request!('File is too large') if max_file_size_exceeded?
 
-          authorize!(:upload_alert_management_metric_image, @alert)
+          authorize!(:create_alert_metric_image, @alert)
 
           upload = ::AlertManagement::MetricImages::UploadService.new(
             @alert,
@@ -92,7 +93,7 @@ module API
         end
         route_setting :authorization, permissions: :read_alert_metric_image, boundary_type: :project
         get do
-          if can?(current_user, :read_alert_management_metric_image, @alert)
+          if Ability.allowed?(current_user, :read_alert_metric_image, @alert)
             present @alert.metric_images.order_created_at_asc, with: Entities::MetricImage
           else
             render_api_error!('Alert not found', 404)
@@ -110,7 +111,7 @@ module API
           tags %w[alert_management]
         end
         params do
-          requires :metric_image_id, type: Integer, desc: 'The ID of metric image',
+          requires :metric_image_id, type: Integer, desc: 'ID of the metric image.',
             documentation: { example: 42 }
           optional :url, type: String, desc: 'The url to view more metric info',
             documentation: { example: 'https://example.com/metric' }
@@ -119,7 +120,7 @@ module API
         end
         route_setting :authorization, permissions: :update_alert_metric_image, boundary_type: :project
         put ':metric_image_id' do
-          authorize!(:update_alert_management_metric_image, @alert)
+          authorize!(:update_alert_metric_image, @alert)
 
           metric_image = @alert.metric_images.find_by_id(params[:metric_image_id])
 
@@ -134,7 +135,7 @@ module API
 
         desc 'Delete a metric image' do
           detail 'Deletes a specified metric image for an alert.'
-          success code: 204, model: Entities::MetricImage
+          success code: 204, message: 'Metric image was deleted'
           failure [
             { code: 403, message: 'Forbidden' },
             { code: 422, message: 'Unprocessable entity' }
@@ -142,12 +143,12 @@ module API
           tags %w[alert_management]
         end
         params do
-          requires :metric_image_id, type: Integer, desc: 'The ID of metric image',
+          requires :metric_image_id, type: Integer, desc: 'ID of the metric image.',
             documentation: { example: 42 }
         end
         route_setting :authorization, permissions: :delete_alert_metric_image, boundary_type: :project
         delete ':metric_image_id' do
-          authorize!(:destroy_alert_management_metric_image, @alert)
+          authorize!(:delete_alert_metric_image, @alert)
 
           metric_image = @alert.metric_images.find_by_id(params[:metric_image_id])
 

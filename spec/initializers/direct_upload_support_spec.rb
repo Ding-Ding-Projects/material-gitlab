@@ -3,7 +3,7 @@
 require 'fast_spec_helper'
 
 RSpec.describe 'Direct upload support' do
-  subject do
+  subject(:load_initializer) do
     load Rails.root.join('config/initializers/direct_upload_support.rb')
   end
 
@@ -40,7 +40,7 @@ RSpec.describe 'Direct upload support' do
           let(:provider) { 'AWS' }
 
           it 'succeeds' do
-            expect { subject }.not_to raise_error
+            expect { load_initializer }.not_to raise_error
           end
         end
 
@@ -48,7 +48,7 @@ RSpec.describe 'Direct upload support' do
           let(:provider) { 'Google' }
 
           it 'succeeds' do
-            expect { subject }.not_to raise_error
+            expect { load_initializer }.not_to raise_error
           end
         end
 
@@ -56,7 +56,7 @@ RSpec.describe 'Direct upload support' do
           let(:provider) { 'AzureRM' }
 
           it 'succeeds' do
-            expect { subject }.not_to raise_error
+            expect { load_initializer }.not_to raise_error
           end
         end
 
@@ -64,7 +64,7 @@ RSpec.describe 'Direct upload support' do
           let(:connection) { nil }
 
           it 'raises an error' do
-            expect { subject }.to raise_error "No provider configured for '#{config_name}'. Only Google, AWS, and AzureRM are supported."
+            expect { load_initializer }.to raise_error "No provider configured for '#{config_name}'. Only Google, AWS, and AzureRM are supported."
           end
         end
 
@@ -72,7 +72,7 @@ RSpec.describe 'Direct upload support' do
           let(:provider) { 'Aliyun' }
 
           it 'raises an error' do
-            expect { subject }.to raise_error(/Object storage provider '#{provider}' is not supported when 'direct_upload' is used for '#{config_name}'/)
+            expect { load_initializer }.to raise_error(/Object storage provider '#{provider}' is not supported when 'direct_upload' is used for '#{config_name}'/)
           end
         end
 
@@ -85,7 +85,7 @@ RSpec.describe 'Direct upload support' do
           end
 
           it 'raises an error' do
-            expect { subject }.to raise_error(/the 'connection' section is missing/)
+            expect { load_initializer }.to raise_error(/the 'connection' section is missing/)
           end
         end
       end
@@ -95,7 +95,7 @@ RSpec.describe 'Direct upload support' do
         let(:provider) { 'AWS' }
 
         it 'succeeds' do
-          expect { subject }.not_to raise_error
+          expect { load_initializer }.not_to raise_error
         end
       end
     end
@@ -106,7 +106,7 @@ RSpec.describe 'Direct upload support' do
       let(:provider) { 'Aliyun' }
 
       it 'succeeds' do
-        expect { subject }.not_to raise_error
+        expect { load_initializer }.not_to raise_error
       end
     end
   end

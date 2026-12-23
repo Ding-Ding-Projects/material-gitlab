@@ -21,16 +21,12 @@ class UserPresenter < Gitlab::View::Presenter::Delegated
 
   delegator_override :saved_replies
   def saved_replies
-    return ::Users::SavedReply.none unless current_user.can?(:read_saved_replies, user)
+    return ::Users::SavedReply.none unless Ability.allowed?(current_user, :read_saved_reply, user)
 
     user.saved_replies
   end
 
   private
-
-  def can?(...)
-    user.can?(...)
-  end
 
   def should_be_private?
     !Ability.allowed?(current_user, :read_user_profile, user)

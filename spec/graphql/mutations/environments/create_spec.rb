@@ -13,18 +13,18 @@ RSpec.describe Mutations::Environments::Create, feature_category: :environment_m
   subject(:mutation) { described_class.new(object: nil, context: query_context, field: nil) }
 
   describe '#resolve' do
-    subject { mutation.resolve(project_path: project.full_path, **kwargs) }
+    subject(:resolve) { mutation.resolve(project_path: project.full_path, **kwargs) }
 
     let(:kwargs) { { name: 'production', external_url: 'https://gitlab.com/' } }
 
     context 'when service execution succeeded' do
       it 'returns no errors' do
-        expect(subject[:errors]).to be_empty
+        expect(resolve[:errors]).to be_empty
       end
 
       it 'creates the environment' do
-        expect(subject[:environment][:name]).to eq('production')
-        expect(subject[:environment][:external_url]).to eq('https://gitlab.com/')
+        expect(resolve[:environment][:name]).to eq('production')
+        expect(resolve[:environment][:external_url]).to eq('https://gitlab.com/')
       end
     end
 
@@ -32,7 +32,7 @@ RSpec.describe Mutations::Environments::Create, feature_category: :environment_m
       let(:kwargs) { { name: 'production', external_url: 'http://${URL}' } }
 
       it 'returns an error' do
-        expect(subject)
+        expect(resolve)
           .to eq({
             environment: nil,
             errors: ['External url URI is invalid']
@@ -48,7 +48,7 @@ RSpec.describe Mutations::Environments::Create, feature_category: :environment_m
       let(:kwargs) { { name: 'production', cluster_agent_id: cluster_agent.to_global_id } }
 
       it 'sets the cluster agent to the environment' do
-        expect(subject[:environment].cluster_agent).to eq(cluster_agent)
+        expect(resolve[:environment].cluster_agent).to eq(cluster_agent)
       end
     end
 
@@ -56,7 +56,7 @@ RSpec.describe Mutations::Environments::Create, feature_category: :environment_m
       let(:current_user) { reporter }
 
       it 'raises an error' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR)
+        expect { resolve }.to raise_error(Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR)
       end
     end
   end

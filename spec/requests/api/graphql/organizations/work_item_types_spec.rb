@@ -31,6 +31,30 @@ RSpec.describe 'Organization.workItemTypes', :with_current_organization, feature
     expect(returned_types.size).to eq(all_system_defined_types.count)
   end
 
+  it_behaves_like 'authorizing granular token permissions for GraphQL', :read_organization,
+    additional_boundaries: { user: :read_work_item_type } do
+    let(:user) { current_user }
+    let(:boundary_object) { :instance }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+  end
+
+  # The shared example does not check that a token with every scope gets a non-empty list.
+  context 'when the token authorizes the organization and user-level work item types' do
+    let(:pat) do
+      assignable = ::Authz::PermissionGroups::Assignable.preferred_for_permission(:read_work_item_type)
+
+      create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(:instance),
+        permissions: [:read_organization],
+        additional_scopes: [{ boundary: ::Authz::Boundary.for(:user), permissions: [assignable.name] }])
+    end
+
+    it 'returns the work item types' do
+      post_graphql(query, token: { personal_access_token: pat })
+
+      expect(graphql_data_at(:organization, :work_item_types, :nodes)).not_to be_empty
+    end
+  end
+
   context 'when organization id is not set' do
     let(:query_param) { {} }
 

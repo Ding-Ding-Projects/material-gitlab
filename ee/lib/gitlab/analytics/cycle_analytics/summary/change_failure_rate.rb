@@ -17,12 +17,11 @@ module Gitlab
             @value ||= begin
               metric = dora_metric
 
+              # A nil result tells the summary not to serialize this metric.
               if metric[:status] == :success
                 metric_value = metric[:data].first[metric_key]
 
                 metric_value ? (metric_value * 100).round(2) : 0
-              else
-                nil # nil signals the summary class to not even try to serialize the result
               end
             end
           end
@@ -47,7 +46,7 @@ module Gitlab
                 "name" => _('Change failure rate'),
                 "url" => helpers.help_page_path('user/analytics/_index.md', anchor: 'change-failure-rate'),
                 "docs_link" => true,
-                "label" => s_('ValueStreamAnalytics|Learn more')
+                "label" => _('Learn more')
               }
             ]
           end

@@ -3,25 +3,20 @@
 require 'spec_helper'
 
 RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_workflow do
-  subject { described_class.new([first_note, second_note, third_note]) }
+  subject(:discussion) { described_class.new([first_note, second_note, third_note]) }
 
   let_it_be_with_reload(:first_note) { create(:discussion_note_on_merge_request) }
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
-  let_it_be(:noteable, freeze: false) { first_note.noteable }
+  let_it_be_with_reload(:noteable) { first_note.noteable }
   let_it_be_with_reload(:project) { first_note.project }
   let_it_be_with_reload(:second_note) { create(:discussion_note_on_merge_request, noteable: noteable, project: project, in_reply_to: first_note) }
-  let_it_be_with_reload(:third_note) { create(:discussion_note_on_merge_request, noteable: noteable, project: project) }
+  let_it_be_with_reload(:third_note) { create(:discussion_note_on_merge_request, noteable: noteable, project: project, in_reply_to: first_note) }
 
   let_it_be(:current_user) { create(:user) }
 
   describe "#resolvable?" do
     context "when potentially resolvable" do
       before do
-        allow(subject).to receive(:potentially_resolvable?).and_return(true)
+        allow(discussion).to receive(:potentially_resolvable?).and_return(true)
       end
 
       context "when all notes are unresolvable" do
@@ -32,7 +27,7 @@ RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_
         end
 
         it "returns false" do
-          expect(subject.resolvable?).to be false
+          expect(discussion.resolvable?).to be false
         end
       end
 
@@ -44,7 +39,7 @@ RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_
         end
 
         it "returns true" do
-          expect(subject.resolvable?).to be true
+          expect(discussion.resolvable?).to be true
         end
       end
 
@@ -56,18 +51,18 @@ RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_
         end
 
         it "returns true" do
-          expect(subject.resolvable?).to be true
+          expect(discussion.resolvable?).to be true
         end
       end
     end
 
     context "when not potentially resolvable" do
       before do
-        allow(subject).to receive(:potentially_resolvable?).and_return(false)
+        allow(discussion).to receive(:potentially_resolvable?).and_return(false)
       end
 
       it "returns false" do
-        expect(subject.resolvable?).to be false
+        expect(discussion.resolvable?).to be false
       end
     end
   end
@@ -75,17 +70,17 @@ RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_
   describe "#resolved?" do
     context "when not resolvable" do
       before do
-        allow(subject).to receive(:resolvable?).and_return(false)
+        allow(discussion).to receive(:resolvable?).and_return(false)
       end
 
       it "returns false" do
-        expect(subject.resolved?).to be false
+        expect(discussion.resolved?).to be false
       end
     end
 
     context "when resolvable" do
       before do
-        allow(subject).to receive(:resolvable?).and_return(true)
+        allow(discussion).to receive(:resolvable?).and_return(true)
 
         allow(first_note).to receive(:resolvable?).and_return(true)
         allow(second_note).to receive(:resolvable?).and_return(false)
@@ -99,7 +94,7 @@ RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_
         end
 
         it "returns true" do
-          expect(subject.resolved?).to be true
+          expect(discussion.resolved?).to be true
         end
       end
 
@@ -110,7 +105,7 @@ RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_
         end
 
         it "returns false" do
-          expect(subject.resolved?).to be false
+          expect(discussion.resolved?).to be false
         end
       end
     end
@@ -119,17 +114,17 @@ RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_
   describe "#to_be_resolved?" do
     context "when not resolvable" do
       before do
-        allow(subject).to receive(:resolvable?).and_return(false)
+        allow(discussion).to receive(:resolvable?).and_return(false)
       end
 
       it "returns false" do
-        expect(subject.to_be_resolved?).to be false
+        expect(discussion.to_be_resolved?).to be false
       end
     end
 
     context "when resolvable" do
       before do
-        allow(subject).to receive(:resolvable?).and_return(true)
+        allow(discussion).to receive(:resolvable?).and_return(true)
 
         allow(first_note).to receive(:resolvable?).and_return(true)
         allow(second_note).to receive(:resolvable?).and_return(false)
@@ -143,7 +138,7 @@ RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_
         end
 
         it "returns false" do
-          expect(subject.to_be_resolved?).to be false
+          expect(discussion.to_be_resolved?).to be false
         end
       end
 
@@ -154,7 +149,7 @@ RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_
         end
 
         it "returns true" do
-          expect(subject.to_be_resolved?).to be true
+          expect(discussion.to_be_resolved?).to be true
         end
       end
     end
@@ -163,31 +158,31 @@ RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_
   describe "#can_resolve?" do
     context "when not resolvable" do
       before do
-        allow(subject).to receive(:resolvable?).and_return(false)
+        allow(discussion).to receive(:resolvable?).and_return(false)
       end
 
       it "returns false" do
-        expect(subject.can_resolve?(current_user)).to be false
+        expect(discussion.can_resolve?(current_user)).to be false
       end
     end
 
     context "when resolvable" do
       before do
-        allow(subject).to receive(:resolvable?).and_return(true)
+        allow(discussion).to receive(:resolvable?).and_return(true)
       end
 
       context "when not signed in" do
         let(:current_user) { nil }
 
         it "returns false" do
-          expect(subject.can_resolve?(current_user)).to be false
+          expect(discussion.can_resolve?(current_user)).to be false
         end
       end
 
       context "when signed in" do
         context "when the signed in user is the noteable author" do
           before do
-            subject.noteable.author = current_user
+            discussion.noteable.author = current_user
           end
 
           context 'with access to the project' do
@@ -196,7 +191,7 @@ RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_
             end
 
             it "returns true" do
-              expect(subject.can_resolve?(current_user)).to be true
+              expect(discussion.can_resolve?(current_user)).to be true
             end
 
             context 'with confidential discussion' do
@@ -205,14 +200,14 @@ RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_
               end
 
               it "returns true" do
-                expect(subject.can_resolve?(current_user)).to be true
+                expect(discussion.can_resolve?(current_user)).to be true
               end
             end
           end
 
           context 'without access to the project' do
             it "returns false" do
-              expect(subject.can_resolve?(current_user)).to be false
+              expect(discussion.can_resolve?(current_user)).to be false
             end
 
             context 'with confidential discussion' do
@@ -221,18 +216,18 @@ RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_
               end
 
               it "returns false" do
-                expect(subject.can_resolve?(current_user)).to be false
+                expect(discussion.can_resolve?(current_user)).to be false
               end
             end
           end
 
           context 'when noteable is locked' do
             before do
-              allow(subject.noteable).to receive(:discussion_locked?).and_return(true)
+              allow(discussion.noteable).to receive(:discussion_locked?).and_return(true)
             end
 
             it 'returns false' do
-              expect(subject.can_resolve?(current_user)).to be_falsey
+              expect(discussion.can_resolve?(current_user)).to be_falsey
             end
           end
         end
@@ -243,7 +238,7 @@ RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_
           end
 
           it "returns true" do
-            expect(subject.can_resolve?(current_user)).to be true
+            expect(discussion.can_resolve?(current_user)).to be true
           end
 
           context "when the noteable has no author" do
@@ -252,23 +247,23 @@ RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_
             end
 
             it "returns true" do
-              expect(subject.can_resolve?(current_user)).to be true
+              expect(discussion.can_resolve?(current_user)).to be true
             end
           end
         end
 
         context "when the signed in user is a random user" do
           it "returns false" do
-            expect(subject.can_resolve?(current_user)).to be false
+            expect(discussion.can_resolve?(current_user)).to be false
           end
 
           context "when the noteable has no author" do
             before do
-              subject.noteable.author = nil
+              discussion.noteable.author = nil
             end
 
             it "returns false" do
-              expect(subject.can_resolve?(current_user)).to be false
+              expect(discussion.can_resolve?(current_user)).to be false
             end
           end
         end
@@ -279,29 +274,29 @@ RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_
   describe "#resolve!" do
     context "when not resolvable" do
       before do
-        allow(subject).to receive(:resolvable?).and_return(false)
+        allow(discussion).to receive(:resolvable?).and_return(false)
       end
 
       it "returns nil" do
-        expect(subject.resolve!(current_user)).to be_nil
+        expect(discussion.resolve!(current_user)).to be_nil
       end
 
       it "doesn't set resolved_at" do
-        subject.resolve!(current_user)
+        discussion.resolve!(current_user)
 
-        expect(subject.resolved_at).to be_nil
+        expect(discussion.resolved_at).to be_nil
       end
 
       it "doesn't set resolved_by" do
-        subject.resolve!(current_user)
+        discussion.resolve!(current_user)
 
-        expect(subject.resolved_by).to be_nil
+        expect(discussion.resolved_by).to be_nil
       end
 
       it "doesn't mark as resolved" do
-        subject.resolve!(current_user)
+        discussion.resolve!(current_user)
 
-        expect(subject.resolved?).to be false
+        expect(discussion.resolved?).to be false
       end
     end
 
@@ -310,13 +305,13 @@ RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_
       let_it_be(:second_note) { create(:diff_note_on_commit) } # unresolvable
 
       before do
-        allow(subject).to receive(:resolvable?).and_return(true)
+        allow(discussion).to receive(:resolvable?).and_return(true)
       end
 
       context "when all resolvable notes are resolved" do
         before do
-          first_note.resolve!(user)
-          third_note.resolve!(user)
+          # Also resolves the reply that this context's `second_note` hides, so the whole thread is resolved.
+          noteable.notes.with_discussion_ids(first_note.discussion_id).resolve!(user)
 
           first_note.reload
           third_note.reload
@@ -326,42 +321,42 @@ RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_
           expect(first_note.resolved_at).not_to be_nil
           expect(third_note.resolved_at).not_to be_nil
 
-          expect { subject.resolve!(current_user) }.not_to change { first_note.resolved_at }
-          expect { subject.resolve!(current_user) }.not_to change { third_note.resolved_at }
+          expect { discussion.resolve!(current_user) }.not_to change { first_note.resolved_at }
+          expect { discussion.resolve!(current_user) }.not_to change { third_note.resolved_at }
         end
 
         it "doesn't change resolved_by on the resolved notes" do
           expect(first_note.resolved_by).to eq(user)
           expect(third_note.resolved_by).to eq(user)
 
-          expect { subject.resolve!(current_user) }.not_to change { first_note.resolved_by }
-          expect { subject.resolve!(current_user) }.not_to change { third_note.resolved_by }
+          expect { discussion.resolve!(current_user) }.not_to change { first_note.resolved_by }
+          expect { discussion.resolve!(current_user) }.not_to change { third_note.resolved_by }
         end
 
         it "doesn't change the resolved state on the resolved notes" do
           expect(first_note.resolved?).to be true
           expect(third_note.resolved?).to be true
 
-          expect { subject.resolve!(current_user) }.not_to change { first_note.resolved? }
-          expect { subject.resolve!(current_user) }.not_to change { third_note.resolved? }
+          expect { discussion.resolve!(current_user) }.not_to change { first_note.resolved? }
+          expect { discussion.resolve!(current_user) }.not_to change { third_note.resolved? }
         end
 
         it "doesn't change resolved_at" do
-          expect(subject.resolved_at).not_to be_nil
+          expect(discussion.resolved_at).not_to be_nil
 
-          expect { subject.resolve!(current_user) }.not_to change { subject.resolved_at }
+          expect { discussion.resolve!(current_user) }.not_to change { discussion.resolved_at }
         end
 
         it "doesn't change resolved_by" do
-          expect(subject.resolved_by).to eq(user)
+          expect(discussion.resolved_by).to eq(user)
 
-          expect { subject.resolve!(current_user) }.not_to change { subject.resolved_by }
+          expect { discussion.resolve!(current_user) }.not_to change { discussion.resolved_by }
         end
 
         it "doesn't change resolved state" do
-          expect(subject.resolved?).to be true
+          expect(discussion.resolved?).to be true
 
-          expect { subject.resolve!(current_user) }.not_to change { subject.resolved? }
+          expect { discussion.resolve!(current_user) }.not_to change { discussion.resolved? }
         end
       end
 
@@ -373,67 +368,67 @@ RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_
         it "doesn't change resolved_at on the resolved note" do
           expect(first_note.resolved_at).not_to be_nil
 
-          expect { subject.resolve!(current_user) }
+          expect { discussion.resolve!(current_user) }
             .not_to change { first_note.reload.resolved_at }
         end
 
         it "doesn't change resolved_by on the resolved note" do
           expect(first_note.resolved_by).to eq(user)
 
-          expect { subject.resolve!(current_user) }
+          expect { discussion.resolve!(current_user) }
             .not_to change { first_note.reload && first_note.resolved_by }
         end
 
         it "doesn't change the resolved state on the resolved note" do
           expect(first_note.resolved?).to be true
 
-          expect { subject.resolve!(current_user) }
+          expect { discussion.resolve!(current_user) }
             .not_to change { first_note.reload && first_note.resolved? }
         end
 
         it "sets resolved_at on the unresolved note" do
-          subject.resolve!(current_user)
+          discussion.resolve!(current_user)
           third_note.reload
 
           expect(third_note.resolved_at).not_to be_nil
         end
 
         it "sets resolved_by on the unresolved note" do
-          subject.resolve!(current_user)
+          discussion.resolve!(current_user)
           third_note.reload
 
           expect(third_note.resolved_by).to eq(current_user)
         end
 
         it "marks the unresolved note as resolved" do
-          subject.resolve!(current_user)
+          discussion.resolve!(current_user)
           third_note.reload
 
           expect(third_note.resolved?).to be true
         end
 
         it "sets resolved_at" do
-          subject.resolve!(current_user)
+          discussion.resolve!(current_user)
 
-          expect(subject.resolved_at).not_to be_nil
+          expect(discussion.resolved_at).not_to be_nil
         end
 
         it "sets resolved_by" do
-          subject.resolve!(current_user)
+          discussion.resolve!(current_user)
 
-          expect(subject.resolved_by).to eq(current_user)
+          expect(discussion.resolved_by).to eq(current_user)
         end
 
         it "marks as resolved" do
-          subject.resolve!(current_user)
+          discussion.resolve!(current_user)
 
-          expect(subject.resolved?).to be true
+          expect(discussion.resolved?).to be true
         end
       end
 
       context "when no resolvable notes are resolved" do
         it "sets resolved_at on the unresolved notes" do
-          subject.resolve!(current_user)
+          discussion.resolve!(current_user)
           first_note.reload
           third_note.reload
 
@@ -442,7 +437,7 @@ RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_
         end
 
         it "sets resolved_by on the unresolved notes" do
-          subject.resolve!(current_user)
+          discussion.resolve!(current_user)
           first_note.reload
           third_note.reload
 
@@ -451,7 +446,7 @@ RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_
         end
 
         it "marks the unresolved notes as resolved" do
-          subject.resolve!(current_user)
+          discussion.resolve!(current_user)
           first_note.reload
           third_note.reload
 
@@ -460,33 +455,33 @@ RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_
         end
 
         it "sets resolved_at" do
-          subject.resolve!(current_user)
+          discussion.resolve!(current_user)
           first_note.reload
           third_note.reload
 
-          expect(subject.resolved_at).not_to be_nil
+          expect(discussion.resolved_at).not_to be_nil
         end
 
         it "sets resolved_by" do
-          subject.resolve!(current_user)
+          discussion.resolve!(current_user)
           first_note.reload
           third_note.reload
 
-          expect(subject.resolved_by).to eq(current_user)
+          expect(discussion.resolved_by).to eq(current_user)
         end
 
         it "marks as resolved" do
-          subject.resolve!(current_user)
+          discussion.resolve!(current_user)
           first_note.reload
           third_note.reload
 
-          expect(subject.resolved?).to be true
+          expect(discussion.resolved?).to be true
         end
 
         it "broadcasts note change of the noteable" do
-          expect(subject.noteable).to receive(:broadcast_notes_changed)
+          expect(discussion.noteable).to receive(:broadcast_notes_changed)
 
-          subject.resolve!(current_user)
+          discussion.resolve!(current_user)
         end
       end
     end
@@ -495,11 +490,11 @@ RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_
   describe "#unresolve!" do
     context "when not resolvable" do
       before do
-        allow(subject).to receive(:resolvable?).and_return(false)
+        allow(discussion).to receive(:resolvable?).and_return(false)
       end
 
       it "returns nil" do
-        expect(subject.unresolve!).to be_nil
+        expect(discussion.unresolve!).to be_nil
       end
     end
 
@@ -507,7 +502,7 @@ RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_
       let_it_be(:user) { create(:user) }
 
       before do
-        allow(subject).to receive(:resolvable?).and_return(true)
+        allow(discussion).to receive(:resolvable?).and_return(true)
 
         allow(first_note).to receive(:resolvable?).and_return(true)
         allow(second_note).to receive(:resolvable?).and_return(false)
@@ -521,7 +516,7 @@ RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_
         end
 
         it "unsets resolved_at on the resolved notes" do
-          subject.unresolve!
+          discussion.unresolve!
           first_note.reload
           third_note.reload
 
@@ -530,7 +525,7 @@ RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_
         end
 
         it "unsets resolved_by on the resolved notes" do
-          subject.unresolve!
+          discussion.unresolve!
           first_note.reload
           third_note.reload
 
@@ -539,7 +534,7 @@ RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_
         end
 
         it "unmarks the resolved notes as resolved" do
-          subject.unresolve!
+          discussion.unresolve!
           first_note.reload
           third_note.reload
 
@@ -548,31 +543,31 @@ RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_
         end
 
         it "unsets resolved_at" do
-          subject.unresolve!
+          discussion.unresolve!
           first_note.reload
           third_note.reload
 
-          expect(subject.resolved_at).to be_nil
+          expect(discussion.resolved_at).to be_nil
         end
 
         it "unsets resolved_by" do
-          subject.unresolve!
+          discussion.unresolve!
           first_note.reload
           third_note.reload
 
-          expect(subject.resolved_by).to be_nil
+          expect(discussion.resolved_by).to be_nil
         end
 
         it "unmarks as resolved" do
-          subject.unresolve!
+          discussion.unresolve!
 
-          expect(subject.resolved?).to be false
+          expect(discussion.resolved?).to be false
         end
 
         it "broadcasts note change of the noteable" do
-          expect(subject.noteable).to receive(:broadcast_notes_changed)
+          expect(discussion.noteable).to receive(:broadcast_notes_changed)
 
-          subject.unresolve!
+          discussion.unresolve!
         end
       end
 
@@ -582,22 +577,119 @@ RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_
         end
 
         it "unsets resolved_at on the resolved note" do
-          subject.unresolve!
+          discussion.unresolve!
 
-          expect(subject.first_note.resolved_at).to be_nil
+          expect(discussion.first_note.resolved_at).to be_nil
         end
 
         it "unsets resolved_by on the resolved note" do
-          subject.unresolve!
+          discussion.unresolve!
 
-          expect(subject.first_note.resolved_by).to be_nil
+          expect(discussion.first_note.resolved_by).to be_nil
         end
 
         it "unmarks the resolved note as resolved" do
-          subject.unresolve!
+          discussion.unresolve!
 
-          expect(subject.first_note.resolved?).to be false
+          expect(discussion.first_note.resolved?).to be false
         end
+      end
+    end
+  end
+
+  describe "updating the whole thread" do
+    let_it_be(:same_id_on_other_noteable) do
+      other_merge_request = create(:merge_request, :unique_branches, source_project: project)
+      create(:discussion_note_on_merge_request, noteable: other_merge_request, project: project,
+        discussion_id: first_note.discussion_id)
+    end
+
+    # Saved after `subject` was built from the other three notes.
+    let!(:late_reply) do
+      create(:discussion_note_on_merge_request, noteable: noteable, project: project, in_reply_to: first_note)
+    end
+
+    it "resolves a reply saved after the thread was loaded" do
+      discussion.resolve!(current_user)
+
+      expect(late_reply.reload).to be_resolved
+      expect(discussion.notes).to include(late_reply)
+      expect(discussion).to be_resolved
+    end
+
+    it "reopens a reply saved after the thread was loaded" do
+      [first_note, second_note, third_note, late_reply].each { |note| note.resolve!(current_user) }
+
+      discussion.unresolve!
+
+      expect(late_reply.reload).not_to be_resolved
+      expect(discussion.notes).to include(late_reply)
+    end
+
+    it "leaves a note with the same discussion_id on another noteable alone" do
+      discussion.resolve!(current_user)
+
+      expect(same_id_on_other_noteable.reload).not_to be_resolved
+    end
+
+    context "when the loaded notes span several noteables" do
+      subject(:discussion) { described_class.new([first_note, second_note, third_note, same_id_on_other_noteable]) }
+
+      it "updates only the first note's noteable" do
+        discussion.resolve!(current_user)
+
+        expect(late_reply.reload).to be_resolved
+        expect(same_id_on_other_noteable.reload).not_to be_resolved
+      end
+    end
+
+    context "when the thread is on an issue" do
+      subject(:discussion) { described_class.new([issue_note]) }
+
+      let_it_be(:issue_note) { create(:discussion_note_on_issue, project: project) }
+      let_it_be(:same_id_on_other_issue) do
+        create(:discussion_note_on_issue, project: project, discussion_id: issue_note.discussion_id)
+      end
+
+      it "leaves a note with the same discussion_id on another issue alone" do
+        discussion.resolve!(current_user)
+
+        expect(issue_note.reload).to be_resolved
+        expect(same_id_on_other_issue.reload).not_to be_resolved
+      end
+    end
+
+    it "leaves a note with the same discussion_id and noteable_id on another noteable type alone" do
+      issue_note = create(:discussion_note_on_issue, project: project, discussion_id: first_note.discussion_id)
+      # Only `noteable_type` tells this note apart from the thread.
+      issue_note.update_columns(noteable_id: noteable.id)
+
+      discussion.resolve!(current_user)
+
+      expect(issue_note.reload.resolved_at).to be_nil
+    end
+
+    it "leaves a system note in the thread open and reads the thread as resolved" do
+      system_note = create(:discussion_note_on_merge_request, :system, noteable: noteable, project: project,
+        discussion_id: first_note.discussion_id)
+
+      discussion.resolve!(current_user)
+
+      expect(system_note.reload.resolved_at).to be_nil
+      expect(discussion.notes).to include(system_note)
+      expect(discussion).to be_resolved
+    end
+
+    context "when resolve_thread_by_discussion_id is disabled" do
+      before do
+        stub_feature_flags(resolve_thread_by_discussion_id: false)
+      end
+
+      it "leaves a reply saved after the thread was loaded open" do
+        discussion.resolve!(current_user)
+
+        expect(late_reply.reload).not_to be_resolved
+        expect(discussion.notes).not_to include(late_reply)
       end
     end
   end
@@ -607,7 +699,7 @@ RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_
       allow(first_note).to receive(:to_be_resolved?).and_return(false)
       allow(second_note).to receive(:to_be_resolved?).and_return(true)
 
-      expect(subject.first_note_to_resolve).to eq(second_note)
+      expect(discussion.first_note_to_resolve).to eq(second_note)
     end
   end
 
@@ -627,15 +719,15 @@ RSpec.describe Discussion, ResolvableDiscussion, feature_category: :code_review_
     end
 
     it "returns the last note that was resolved" do
-      expect(subject.last_resolved_note).to eq(second_note)
+      expect(discussion.last_resolved_note).to eq(second_note)
     end
   end
 
   describe '#clear_memoized_values' do
     it 'resets the memoized values' do
       described_class.memoized_values.each do |memo|
-        subject.instance_variable_set("@#{memo}", 'memoized')
-        expect { subject.clear_memoized_values }.to change { subject.instance_variable_get("@#{memo}") }
+        discussion.instance_variable_set("@#{memo}", 'memoized')
+        expect { discussion.clear_memoized_values }.to change { discussion.instance_variable_get("@#{memo}") }
           .from('memoized').to(nil)
       end
     end

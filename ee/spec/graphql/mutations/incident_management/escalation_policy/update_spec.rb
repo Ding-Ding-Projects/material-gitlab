@@ -6,7 +6,7 @@ RSpec.describe Mutations::IncidentManagement::EscalationPolicy::Update, feature_
   include GraphqlHelpers
   let_it_be(:maintainer) { create(:user) }
   let_it_be(:reporter) { create(:user) }
-  let_it_be(:project) { create(:project) }
+  let_it_be(:project) { create(:project, maintainers: maintainer, reporters: reporter) }
   let_it_be(:oncall_schedule) { create(:incident_management_oncall_schedule, project: project) }
   let_it_be_with_reload(:escalation_policy) { create(:incident_management_escalation_policy, project: project, rule_count: 2) }
   let_it_be_with_reload(:escalation_rules) { escalation_policy.rules }
@@ -27,11 +27,10 @@ RSpec.describe Mutations::IncidentManagement::EscalationPolicy::Update, feature_
   let(:expected_rules) { escalation_rules }
 
   before do
-    project.add_maintainer(maintainer)
-    project.add_reporter(reporter)
-
     stub_licensed_features(oncall_schedules: true, escalation_policies: true)
   end
+
+  specify { expect(described_class).to require_graphql_authorizations(:update_escalation_policy) }
 
   describe '#resolve' do
     let(:current_user) { maintainer }
@@ -149,7 +148,7 @@ RSpec.describe Mutations::IncidentManagement::EscalationPolicy::Update, feature_
 
         it_behaves_like 'failed update with a top-level access error'
 
-        context 'the user does not have permission to update policies regardless' do
+        context 'when the user does not have permission to update policies regardless' do
           let(:current_user) { reporter }
 
           it_behaves_like 'failed update with a top-level access error'

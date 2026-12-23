@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe CloudConnector::StatusChecks::Probes::SelfHosted::AiGatewayUrlPresenceProbe, feature_category: :duo_setting do
+RSpec.describe CloudConnector::StatusChecks::Probes::SelfHosted::AiGatewayUrlPresenceProbe, feature_category: :duo_service_infra do
   let(:probe) { described_class.new }
   let(:url) { 'https://ai-gateway.example.com' }
 
@@ -16,7 +16,8 @@ RSpec.describe CloudConnector::StatusChecks::Probes::SelfHosted::AiGatewayUrlPre
         result = probe.execute
         expect(result).to be_a(CloudConnector::StatusChecks::Probes::ProbeResult)
         expect(result.success?).to be(true)
-        expect(result.message).to match(%r{Self hosted AI Gateway URL is set to #{url}})
+        expect(result.message)
+          .to eq("Local AI Gateway URL is set to #{url}. It can be changed in the GitLab Duo configuration.")
       end
     end
 
@@ -29,7 +30,7 @@ RSpec.describe CloudConnector::StatusChecks::Probes::SelfHosted::AiGatewayUrlPre
         result = probe.execute
         expect(result).to be_a(CloudConnector::StatusChecks::Probes::ProbeResult)
         expect(result.success?).to be(false)
-        expect(result.message).to match(%r{Self hosted AI Gateway URL is not set.})
+        expect(result.message).to eq('Local AI Gateway URL is not set. Set it in the GitLab Duo configuration.')
       end
     end
   end

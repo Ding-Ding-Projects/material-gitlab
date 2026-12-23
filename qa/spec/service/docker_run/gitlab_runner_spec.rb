@@ -297,6 +297,69 @@ module QA
       end
     end
 
+    describe '#prove_airgap' do
+      let(:stub_dir) { Dir.mktmpdir }
+      let(:command) { subject.send(:prove_airgap) }
+      let(:busybox_style_wget) do
+        <<~SH
+          #!/bin/sh
+          for arg in "$@"; do
+            case "$arg" in --retry-connrefused|--waitretry=*|--read-timeout=*) echo "wget: unrecognized option: $arg" >&2; exit 1 ;; esac
+          done
+          exit "$WGET_STATUS"
+        SH
+      end
+
+      before do
+        allow(Resolv).to receive(:getaddress).with('registry.gitlab.com').and_return('192.0.2.10')
+
+        File.write(File.join(stub_dir, 'nc'), "#!/bin/sh\necho \"nc $*\"\nexit \"$NC_STATUS\"\n", perm: 0o755)
+        File.write(File.join(stub_dir, 'wget'), busybox_style_wget, perm: 0o755)
+      end
+
+      after do
+        FileUtils.remove_entry(stub_dir)
+      end
+
+      def run_probe(nc_status:, wget_status:)
+        env = {
+          'PATH' => "#{stub_dir}:#{ENV.fetch('PATH')}",
+          'NC_STATUS' => nc_status.to_s,
+          'WGET_STATUS' => wget_status.to_s
+        }
+
+        Open3.capture2e(env, 'sh', '-c', command)
+      end
+
+      it 'passes when neither probe reaches the internet' do
+        output, status = run_probe(nc_status: 1, wget_status: 4)
+
+        expect(status).to be_success
+        expect(output).to match(/^nc -zv -w 10 192\.0\.2\.10 80$/)
+        expect(output).to include('Airgapped network confirmed')
+      end
+
+      it 'fails when the netcat probe connects' do
+        output, status = run_probe(nc_status: 0, wget_status: 4)
+
+        expect(status).not_to be_success
+        expect(output).to include('Connectivity netcat check failed')
+      end
+
+      it 'fails when the wget probe fetches' do
+        output, status = run_probe(nc_status: 1, wget_status: 0)
+
+        expect(status).not_to be_success
+        expect(output).to include('Connectivity wget check failed')
+      end
+
+      it 'passes when registry.gitlab.com does not resolve' do
+        allow(Resolv).to receive(:getaddress).with('registry.gitlab.com').and_raise(Resolv::ResolvError)
+
+        expect(command).to eq('true')
+      end
+    end
+
     RSpec::Matchers.define "have_received_masked_shell_command" do |cmd|
       match do |actual|
         expect(actual).to have_received(:shell).with(cmd, mask_secrets: anything)

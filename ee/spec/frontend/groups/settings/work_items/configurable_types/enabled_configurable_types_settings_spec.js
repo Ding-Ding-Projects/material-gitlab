@@ -130,11 +130,15 @@ describe('EnabledConfigurableTypesSettings', () => {
       createWrapper();
     });
 
-    it('emits toggle-expand event when SettingsBlock emits toggle-expand', () => {
-      findSettingsBlock().vm.$emit('toggle-expand', true);
+    describe('when SettingsBlock emits toggle-expand', () => {
+      beforeEach(() => {
+        findSettingsBlock().vm.$emit('toggle-expand', true);
+      });
 
-      expect(wrapper.emitted('toggle-expand')).toHaveLength(1);
-      expect(wrapper.emitted('toggle-expand')[0]).toEqual([true]);
+      it('emits toggle-expand event', () => {
+        expect(wrapper.emitted('toggle-expand')).toHaveLength(1);
+        expect(wrapper.emitted('toggle-expand')[0]).toEqual([true]);
+      });
     });
 
     it('emits toggle-expand event with false value', () => {

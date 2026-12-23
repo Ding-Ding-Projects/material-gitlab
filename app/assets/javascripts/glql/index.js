@@ -26,7 +26,7 @@ const renderGlqlNode = (el) => {
 };
 
 const renderGlqlNodes = (els) => {
-  return Promise.all([...els].map(renderGlqlNode));
+  return Promise.all([...els].map((el) => renderGlqlNode(el)));
 };
 
 export default renderGlqlNodes;

@@ -25,7 +25,7 @@ Some parts of the implementation depend upon which of these scenarios you must s
 Two approaches are fully supported:
 
 1. Apollo, using the GraphQL API.
-1. Axios, using either the GraphQL API.
+1. Axios, using the REST API.
 
 The spam and CAPTCHA-related data communication between the frontend and backend requires no
 additional fields being added to the models. Instead, communication is handled:
@@ -37,7 +37,7 @@ The spam and CAPTCHA-related logic is also cleanly abstracted into reusable modu
 which can wrap existing logic, and only alter the existing flow if potential spam
 is detected or a CAPTCHA display is needed. This approach allows the spam and CAPTCHA
 support to be added to new areas of the application with minimal changes to
-existing logic. In the case of the frontend, potentially **zero** changes are needed!
+existing logic. In the case of the frontend, potentially zero changes are needed!
 
 On the frontend, this is handled abstractly and transparently using `ApolloLink` for Apollo, and an
 Axios interceptor for Axios. The CAPTCHA display is handled by a standard GitLab UI / Pajamas modal
@@ -81,8 +81,8 @@ changes required to the relevant backend controller actions (typically just `cre
    - The `needs_recaptcha` property on the model is set to true.
 1. Wrap the existing controller action return value (rendering or redirecting) in a block passed to
    a `#with_captcha_check_json_format` helper method, which transparently handles:
-   1. Check if CAPTCHA is enabled, and if so, proceeding with the next step.
-   1. Checking if there the model contains an error, and the `needs_recaptcha` flag is true.
+   1. Checking if CAPTCHA is enabled, and if so, proceeding with the next step.
+   1. Checking if the model contains an error, and the `needs_recaptcha` flag is true.
       - If yes: Add the appropriate spam or CAPTCHA fields to the JSON response, and return
         a `409 - Conflict` HTTP status code.
       - If no (if CAPTCHA is disabled or if no spam was detected): The standard request return

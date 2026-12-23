@@ -30,6 +30,7 @@ RSpec.describe 'Query.ciCatalogResource.projectComponentUsages', feature_categor
     <<~GQL
       query {
         ciCatalogResource(fullPath: "#{catalog_resource_project.full_path}") {
+          id
           projectComponentUsages {
             nodes {
               project {
@@ -131,7 +132,10 @@ RSpec.describe 'Query.ciCatalogResource.projectComponentUsages', feature_categor
             used_by_project_id: using_project_2.id
           )
 
-          expect { post_graphql(query, current_user: current_user) }.not_to exceed_query_limit(control)
+          # The added usage row costs one unbatched per-project query.
+          # See https://gitlab.com/gitlab-org/gitlab/-/work_items/640423
+          expect { post_graphql(query, current_user: current_user) }
+            .not_to exceed_query_limit(control).with_threshold(1)
         end
 
         context 'with filtering' do
@@ -247,7 +251,10 @@ RSpec.describe 'Query.ciCatalogResource.projectComponentUsages', feature_categor
               used_by_project_id: another_using_project.id
             )
 
-            expect { post_graphql(filtered, current_user: current_user) }.not_to exceed_query_limit(control)
+            # The added usage row costs one unbatched per-project query.
+            # See https://gitlab.com/gitlab-org/gitlab/-/work_items/640423
+            expect { post_graphql(filtered, current_user: current_user) }
+              .not_to exceed_query_limit(control).with_threshold(1)
           end
         end
 
@@ -349,6 +356,248 @@ RSpec.describe 'Query.ciCatalogResource.projectComponentUsages', feature_categor
           post_graphql(query, current_user: current_user)
 
           expect(graphql_data_at(:ci_catalog_resource, :project_component_usages, :nodes)).to be_nil
+        end
+      end
+
+      context 'when authenticated with a granular token' do
+        let(:user) { current_user }
+        let(:boundary_object) { catalog_resource_project }
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+        let(:usage_path) { [:ciCatalogResource, :projectComponentUsages, :nodes, 0] }
+
+        before_all do
+          catalog_resource_project.add_maintainer(current_user)
+        end
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+          [:read_catalog_resource, :read_project_component_usages] do
+          let(:skipped_data_path) { [*usage_path, :componentsUsed, 0, :lastUsedDate] }
+        end
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+          [:read_catalog_resource, :read_project_component_usages] do
+          let(:skipped_data_path) { [*usage_path, :componentsUsed, 0, :component, :name] }
+        end
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+          [:read_catalog_resource, :read_project_component_usages] do
+          let(:skipped_data_path) { [*usage_path, :componentsUsed, 0, :version, :name] }
+        end
+
+        it_behaves_like 'denying a granular token that only authorizes the parent of a field',
+          :read_catalog_resource do
+          let(:parent_data_path) { [:ciCatalogResource, :id] }
+          let(:field_data_path) { [:ciCatalogResource, :projectComponentUsages] }
+        end
+
+        context 'when a private project the user can read uses the component' do
+          let_it_be(:private_project, freeze: false) do
+            create(:project, :private, name: 'a-private-project', reporters: current_user)
+          end
+
+          let_it_be(:private_usage, freeze: false) do
+            create(:catalog_resource_component_last_usage,
+              component: component,
+              catalog_resource: catalog_resource,
+              used_by_project_id: private_project.id
+            )
+          end
+
+          let(:usage_permissions) { [:read_catalog_resource, :read_project_component_usages] }
+          let(:additional_scopes) { [] }
+          let(:pat) do
+            create(:granular_pat,
+              user: current_user,
+              boundary: ::Authz::Boundary.for(catalog_resource_project),
+              permissions: usage_permissions.map { |permission| preferred_assignable(permission) },
+              additional_scopes: additional_scopes
+            )
+          end
+
+          let(:sorted_query) do
+            <<~GQL
+              query {
+                ciCatalogResource(fullPath: "#{catalog_resource_project.full_path}") {
+                  projectComponentUsages(sort: PROJECT_NAME_ASC) {
+                    nodes { project { id } }
+                  }
+                }
+              }
+            GQL
+          end
+
+          def preferred_assignable(permission)
+            ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+          end
+
+          def consumer_project_ids
+            graphql_data_at(:ci_catalog_resource, :project_component_usages, :nodes)
+              .map { |node| node.dig('project', 'id') }
+          end
+
+          context 'when the project is outside the token boundary' do
+            it 'leaves out the usage of the project', :aggregate_failures do
+              request
+
+              expect_graphql_errors_to_be_empty
+              expect(consumer_project_ids).to contain_exactly(using_project.to_global_id.to_s)
+            end
+
+            it 'leaves the project out of the sort', :aggregate_failures do
+              post_graphql(sorted_query, token: { personal_access_token: pat })
+
+              expect_graphql_errors_to_be_empty
+              expect(consumer_project_ids).to eq([using_project.to_global_id.to_s])
+            end
+          end
+
+          context 'when the project is inside the token boundary' do
+            let(:additional_scopes) do
+              [{ boundary: ::Authz::Boundary.for(private_project), permissions: [preferred_assignable(:read_project)] }]
+            end
+
+            it 'returns the usage of the project', :aggregate_failures do
+              request
+
+              expect_graphql_errors_to_be_empty
+              expect(consumer_project_ids).to contain_exactly(
+                using_project.to_global_id.to_s,
+                private_project.to_global_id.to_s
+              )
+            end
+          end
+
+          context 'with a legacy personal access token' do
+            let(:pat) { create(:personal_access_token, user: current_user, scopes: %w[read_api]) }
+
+            it 'returns the usage of the project', :aggregate_failures do
+              request
+
+              expect_graphql_errors_to_be_empty
+              expect(consumer_project_ids).to contain_exactly(
+                using_project.to_global_id.to_s,
+                private_project.to_global_id.to_s
+              )
+            end
+
+            context 'when the root namespace of another consumer project enforces fine-grained tokens' do
+              let_it_be(:enforcing_group, freeze: false) { create(:group, :private, reporters: current_user) }
+              let_it_be(:enforced_project, freeze: false) do
+                create(:project, :private, group: enforcing_group, name: 'b-enforced-project')
+              end
+
+              let_it_be(:enforced_usage, freeze: false) do
+                create(:catalog_resource_component_last_usage,
+                  component: component,
+                  catalog_resource: catalog_resource,
+                  used_by_project_id: enforced_project.id
+                )
+              end
+
+              before do
+                ::NamespaceSetting.find_by!(namespace_id: enforcing_group.id).update!(
+                  enforce_granular_tokens: true,
+                  granular_tokens_enforced_after: Date.current
+                )
+              end
+
+              it 'leaves out the usage of that project', :aggregate_failures do
+                request
+
+                expect_graphql_errors_to_be_empty
+                expect(consumer_project_ids).to contain_exactly(
+                  using_project.to_global_id.to_s,
+                  private_project.to_global_id.to_s
+                )
+              end
+
+              it 'leaves that project out of the sort', :aggregate_failures do
+                post_graphql(sorted_query, token: { personal_access_token: pat })
+
+                expect_graphql_errors_to_be_empty
+                expect(consumer_project_ids).to eq(
+                  [private_project, using_project].sort_by(&:name).map { |project| project.to_global_id.to_s }
+                )
+              end
+            end
+          end
+        end
+
+        context 'with many consumer projects' do
+          shared_examples 'a token that does not produce N+1 queries' do
+            it 'does not produce N+1 queries' do
+              post_graphql(query, token: { personal_access_token: pat })
+
+              control = ActiveRecord::QueryRecorder.new(skip_cached: true) do
+                post_graphql(query, token: { personal_access_token: pat })
+              end
+
+              extra_project = create(:project, :public)
+              create(:catalog_resource_component_last_usage,
+                component: component,
+                catalog_resource: catalog_resource,
+                used_by_project_id: extra_project.id
+              )
+
+              expect { post_graphql(query, token: { personal_access_token: pat }) }
+                .not_to exceed_query_limit(control).with_threshold(1)
+            end
+          end
+
+          context 'with a granular token' do
+            let(:pat) do
+              create(:granular_pat,
+                user: current_user,
+                boundary: ::Authz::Boundary.for(catalog_resource_project),
+                permissions: [:read_catalog_resource, :read_project_component_usages].map do |permission|
+                  ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+                end
+              )
+            end
+
+            it_behaves_like 'a token that does not produce N+1 queries'
+
+            it 'does not produce N+1 queries for a private project outside the token boundary' do
+              post_graphql(query, token: { personal_access_token: pat })
+
+              control = ActiveRecord::QueryRecorder.new(skip_cached: true) do
+                post_graphql(query, token: { personal_access_token: pat })
+              end
+
+              denied_project = create(:project, :private, reporters: current_user)
+              create(:catalog_resource_component_last_usage,
+                component: component,
+                catalog_resource: catalog_resource,
+                used_by_project_id: denied_project.id
+              )
+
+              expect { post_graphql(query, token: { personal_access_token: pat }) }
+                .not_to exceed_query_limit(control)
+            end
+          end
+
+          context 'with a legacy personal access token' do
+            let(:pat) { create(:personal_access_token, user: current_user, scopes: %w[read_api]) }
+
+            it_behaves_like 'a token that does not produce N+1 queries'
+
+            it 'reads the enforcement setting of every root namespace in one query' do
+              control = ActiveRecord::QueryRecorder.new(skip_cached: true) do
+                post_graphql(query, token: { personal_access_token: pat })
+              end
+
+              create_list(:project, 2, :public).each do |extra_project|
+                create(:catalog_resource_component_last_usage,
+                  component: component,
+                  catalog_resource: catalog_resource,
+                  used_by_project_id: extra_project.id
+                )
+              end
+
+              expect { post_graphql(query, token: { personal_access_token: pat }) }
+                .not_to exceed_query_limit(control).for_query(/"namespace_settings"/)
+            end
+          end
         end
       end
     end

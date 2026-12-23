@@ -136,6 +136,12 @@ RSpec.shared_examples 'model selection feature setting' do
       end
     end
 
+    describe '#model_definitions' do
+      it 'does not share its default between records' do
+        expect(described_class.new.model_definitions).not_to equal(described_class.new.model_definitions)
+      end
+    end
+
     describe '#metadata' do
       it_behaves_like '#metadata is defined for AI configurable features' do
         let(:feature_setting) { ai_feature_setting }
@@ -311,6 +317,40 @@ RSpec.shared_examples '#validate_model_ref_with_definition is called' do
 
       expect(ai_feature_setting.errors[:offered_model_ref])
         .to include("Selected model 'incompatible_model' is not compatible with the feature 'duo_chat'")
+    end
+  end
+
+  context 'when the selected model requires purchased credits' do
+    before do
+      allow_next_instance_of(::Ai::ModelSelection::CreditGate) do |gate|
+        allow(gate).to receive(:applies?).and_return(true)
+      end
+      allow_next_instance_of(::Gitlab::Ai::ModelSelection::ModelDefinitionResponseParser) do |parser|
+        allow(parser).to receive(:model_requires_paid_credits?).and_return(true)
+      end
+    end
+
+    it 'refuses the selection' do
+      ai_feature_setting.valid?
+
+      expect(ai_feature_setting.errors[:offered_model_ref])
+        .to include("Selected model '#{model_ref}' requires purchased GitLab Credits")
+    end
+
+    it 'tags the error so callers can detect it without matching on text', :aggregate_failures do
+      ai_feature_setting.valid?
+
+      expect(ai_feature_setting.errors.of_kind?(:offered_model_ref, :model_requires_credits)).to be(true)
+      expect(ai_feature_setting.errors.full_messages)
+        .to include("Offered model ref Selected model '#{model_ref}' requires purchased GitLab Credits")
+    end
+
+    context 'when the ref was saved before the gate applied' do
+      it 'leaves an untouched record valid, so unrelated edits are not blocked' do
+        ai_feature_setting.save!(validate: false)
+
+        expect(ai_feature_setting).to be_valid
+      end
     end
   end
 

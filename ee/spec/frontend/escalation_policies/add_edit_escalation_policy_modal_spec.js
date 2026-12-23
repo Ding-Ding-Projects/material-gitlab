@@ -270,34 +270,44 @@ describe('AddEditsEscalationPolicyModal', () => {
       createComponent({ modalId: addEscalationPolicyModalId });
     });
 
-    it('should disable primary button when form is invalid', async () => {
-      findEscalationPolicyForm().vm.$emit('update-escalation-policy-form', {
-        field: 'name',
-        value: '',
+    describe('when form is invalid', () => {
+      beforeEach(async () => {
+        findEscalationPolicyForm().vm.$emit('update-escalation-policy-form', {
+          field: 'name',
+          value: '',
+        });
+        await nextTick();
       });
-      await nextTick();
-      expect(findModal().props('actionPrimary').attributes.disabled).toBe(true);
+
+      it('should disable primary button', () => {
+        expect(findModal().props('actionPrimary').attributes.disabled).toBe(true);
+      });
     });
 
-    it('should enable primary button when form is valid', async () => {
-      const form = findEscalationPolicyForm();
-      form.vm.$emit('update-escalation-policy-form', {
-        field: 'name',
-        value: 'Some policy name',
+    describe('when form is valid', () => {
+      beforeEach(async () => {
+        const form = findEscalationPolicyForm();
+        form.vm.$emit('update-escalation-policy-form', {
+          field: 'name',
+          value: 'Some policy name',
+        });
+        form.vm.$emit('update-escalation-policy-form', {
+          field: 'rules',
+          value: [
+            {
+              status: 'RESOLVED',
+              elapsedTimeMinutes: 1,
+              action: EMAIL_ONCALL_SCHEDULE_USER,
+              oncallScheduleIid: 1,
+            },
+          ],
+        });
+        await nextTick();
       });
-      form.vm.$emit('update-escalation-policy-form', {
-        field: 'rules',
-        value: [
-          {
-            status: 'RESOLVED',
-            elapsedTimeMinutes: 1,
-            action: EMAIL_ONCALL_SCHEDULE_USER,
-            oncallScheduleIid: 1,
-          },
-        ],
+
+      it('should enable primary button', () => {
+        expect(findModal().props('actionPrimary').attributes.disabled).toBe(false);
       });
-      await nextTick();
-      expect(findModal().props('actionPrimary').attributes.disabled).toBe(false);
     });
   });
 });

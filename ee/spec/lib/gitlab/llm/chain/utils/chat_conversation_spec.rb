@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::Chain::Utils::ChatConversation, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Chain::Utils::ChatConversation, feature_category: :chat_engine do
   describe "#truncated_conversation_list" do
     subject(:conversation) { described_class.new(user, thread).truncated_conversation_list }
 

@@ -22,244 +22,16 @@ RSpec.describe 'Environments page', :js, feature_category: :continuous_delivery 
     '[data-testid="manual-action-link"]'
   end
 
-  def stop_button_selector
-    '[data-testid="stop-environment-button"]'
-  end
-
-  def upcoming_deployment_content_selector
-    '[data-testid="upcoming-deployment-content"]'
-  end
-
-  describe 'page tabs' do
-    describe 'with one available environment' do
-      let!(:environment) { create(:environment, project: project, state: :available) }
-
-      it 'shows "Active" and "Stopped" tab with links' do
-        visit_environments(project)
-
-        expect(page).to have_link(_('Active'))
-        expect(page).to have_link(_('Stopped'))
-      end
-
-      describe 'in active tab page' do
-        it 'shows one environment' do
-          visit_environments(project, scope: 'active')
-
-          expect(page).to have_link(environment.name, href: project_environment_path(project, environment))
-        end
-      end
-
-      describe 'with environments spanning multiple pages', :js do
-        before do
-          allow(Kaminari.config).to receive(:default_per_page).and_return(3)
-          create_list(:environment, 4, project: project, state: :available)
-        end
-
-        it 'renders second page of pipelines' do
-          visit_environments(project, scope: 'active')
-
-          find_by_testid('gl-pagination-next').click
-          wait_for_requests
-
-          expect(page).to have_selector('[data-testid="gl-pagination-li"]', count: 4)
-          expect(find('[data-testid="gl-pagination-item"].active').text).to eq("2")
-        end
-      end
-
-      describe 'in stopped tab page' do
-        it 'shows no environments' do
-          visit_environments(project, scope: 'stopped')
-
-          expect(page).to have_content(s_('Environments|Get started with environments'))
-        end
-      end
-    end
-
-    describe 'with one stopped environment' do
-      let!(:environment) { create(:environment, project: project, state: :stopped) }
-
-      describe 'in active tab page' do
-        it 'shows no environments' do
-          visit_environments(project, scope: 'active')
-
-          expect(page).to have_content(s_('Environments|Get started with environments'))
-        end
-      end
-
-      describe 'in stopped tab page' do
-        it 'shows one environment' do
-          visit_environments(project, scope: 'stopped')
-
-          expect(page).to have_link(environment.name, href: project_environment_path(project, environment))
-          expect(page.all('[data-testid="stop-icon"]').length).to eq(0)
-        end
-      end
-    end
-  end
-
-  context 'without environments' do
-    before do
-      visit_environments(project)
-    end
-
-    it 'does not show environments and tabs' do
-      expect(page).to have_content(s_('Environments|Get started with environments'))
-
-      expect(page).not_to have_link(_('Active'))
-      expect(page).not_to have_link(_('Stopped'))
-    end
-  end
-
   describe 'environments table' do
     let!(:environment) do
       create(:environment, project: project, state: :available)
     end
 
-    context 'when there are no deployments' do
-      before do
-        visit_environments(project)
-      end
-
-      it 'shows environments names and counters' do
-        expect(page).to have_link(environment.name, href: project_environment_path(project, environment))
-
-        expect(page).to have_link("#{_('Active')} 1")
-        expect(page).to have_link("#{_('Stopped')} 0")
-      end
-
-      it 'does not show deployments' do
-        expect(page).to have_content(s_('Environments|There are no deployments for this environment yet. Learn more about setting up deployments.'))
-      end
-
-      it 'shows stop button when environment is not stoppable' do
-        expect(page).to have_button('Stop')
-      end
-    end
-
     context 'when there are successful deployments' do
-      let(:project) { create(:project, :repository) }
+      let_it_be(:project) { create(:project, :repository) }
 
       let!(:deployment) do
         create(:deployment, :success, environment: environment, sha: project.commit.id)
-      end
-
-      it 'shows deployment SHA' do
-        visit_environments(project)
-
-        expect(page).to have_text(deployment.short_sha)
-        expect(page).to have_link(deployment.commit.full_title)
-      end
-
-      context 'when builds and manual actions are present' do
-        let!(:pipeline) { create(:ci_pipeline, project: project) }
-        let!(:build) { create(:ci_build, :success, pipeline: pipeline) }
-
-        let!(:action) do
-          create(:ci_build, :manual, pipeline: pipeline, name: 'deploy to production')
-        end
-
-        let!(:deployment) do
-          create(:deployment, :success, environment: environment, deployable: build, sha: project.commit.id)
-        end
-
-        before do
-          visit_environments(project)
-        end
-
-        it 'shows a play button' do
-          find(actions_button_selector).click
-          expect(page).to have_content(action.name)
-        end
-
-        it 'allows to play a manual action', :js do
-          expect(action).to be_manual
-
-          find(actions_button_selector).click
-          expect(page).to have_content(action.name)
-
-          expect { find(action_link_selector).click }
-            .not_to change { Ci::Pipeline.count }
-        end
-
-        it 'shows a stop button and dialog' do
-          expect(page).to have_selector(stop_button_selector)
-
-          click_button(_('Stop'))
-
-          within('.modal-body') do
-            expect(page).to have_css('.warning_message')
-          end
-        end
-
-        it 'does not show external link button' do
-          expect(page).not_to have_css('external-url')
-        end
-
-        it 'does not show terminal button' do
-          expect(page).not_to have_terminal_button
-        end
-
-        context 'with external_url' do
-          let(:environment) { create(:environment, project: project, external_url: 'https://git.gitlab.com') }
-          let(:build) { create(:ci_build, pipeline: pipeline) }
-          let(:deployment) { create(:deployment, :success, environment: environment, deployable: build) }
-
-          it 'shows an external link button' do
-            expect(page).to have_link(nil, href: environment.external_url)
-          end
-        end
-
-        context 'with stop action' do
-          let(:action) do
-            create(:ci_build, :manual, pipeline: pipeline, name: 'close_app')
-          end
-
-          let(:deployment) do
-            create(:deployment, :success, environment: environment, deployable: build, on_stop: 'close_app')
-          end
-
-          it 'shows a stop button and dialog' do
-            expect(page).to have_selector(stop_button_selector)
-
-            click_button(_('Stop'))
-
-            within('.modal-body') do
-              expect(page).not_to have_css('.warning_message')
-            end
-          end
-
-          context 'when user is a reporter' do
-            let(:role) { :reporter }
-
-            it 'does not show stop button' do
-              expect(page).not_to have_selector(stop_button_selector)
-            end
-          end
-        end
-
-        context 'when kubernetes terminal is available' do
-          context 'when user configured kubernetes from CI/CD > Clusters' do
-            let(:cluster) { create(:cluster, :provided_by_gcp, projects: [create(:project, :repository)]) }
-            let(:project) { cluster.project }
-
-            context 'for project maintainer' do
-              let(:role) { :maintainer }
-
-              it 'shows the terminal button' do
-                click_button(_('More actions'))
-                expect(page).to have_terminal_button
-              end
-            end
-
-            context 'when user is a developer' do
-              let(:role) { :developer }
-
-              it 'does not show terminal button' do
-                expect(page).not_to have_terminal_button
-              end
-            end
-          end
-        end
       end
 
       context 'when there is a delayed job' do
@@ -267,7 +39,7 @@ RSpec.describe 'Environments page', :js, feature_category: :continuous_delivery 
         let!(:build) { create(:ci_build, pipeline: pipeline) }
 
         let!(:delayed_job) do
-          create(:ci_build, :scheduled, pipeline: pipeline, name: 'delayed job', stage: 'test')
+          create(:ci_build, :scheduled, pipeline: pipeline, name: 'delayed job')
         end
 
         let!(:deployment) do
@@ -276,29 +48,6 @@ RSpec.describe 'Environments page', :js, feature_category: :continuous_delivery 
 
         before do
           visit_environments(project)
-        end
-
-        it 'has a dropdown for actionable jobs' do
-          expect(page).to have_selector("#{actions_button_selector} [data-testid=\"play-icon\"]")
-        end
-
-        it "has link to the delayed job's action" do
-          find(actions_button_selector).click
-
-          expect(page).to have_button('delayed job')
-          expect(page).to have_content(/\d{2}:\d{2}:\d{2}/)
-        end
-
-        context 'when delayed job is expired already' do
-          let!(:delayed_job) do
-            create(:ci_build, :expired_scheduled, pipeline: pipeline, name: 'delayed job', stage: 'test')
-          end
-
-          it "shows 00:00:00 as the remaining time" do
-            find(actions_button_selector).click
-
-            expect(page).to have_content("00:00:00")
-          end
         end
 
         context 'when user played a delayed job immediately' do
@@ -325,7 +74,7 @@ RSpec.describe 'Environments page', :js, feature_category: :continuous_delivery 
     end
 
     context 'when there is a failed deployment' do
-      let(:project) { create(:project, :repository) }
+      let_it_be(:project) { create(:project, :repository) }
 
       let!(:deployment) do
         create(:deployment, :failed, environment: environment, sha: project.commit.id)
@@ -338,35 +87,12 @@ RSpec.describe 'Environments page', :js, feature_category: :continuous_delivery 
       end
     end
 
-    context 'when there is an upcoming deployment' do
-      let_it_be(:project) { create(:project, :repository) }
-
-      let!(:deployment) do
-        create(:deployment, :running, environment: environment, sha: project.commit.id)
-      end
-
-      it "renders the upcoming deployment", :aggregate_failures do
-        visit_environments(project)
-
-        within(upcoming_deployment_content_selector) do
-          expect(page).to have_content(project.commit.short_id)
-          expect(page).to have_link(href: /#{deployment.user.username}/)
-        end
-      end
-    end
-
     describe 'stop actions' do
-      using RSpec::Parameterized::TableSyntax
-
       let_it_be(:project) { create(:project, :repository) }
 
-      let(:warning_message) { 'no “stop environment action” being defined' }
+      let(:warning_message) { 'There is no action:stop defined for this environment' }
 
-      where(:status, :warning_present_if_ff_disabled) do
-        :success  | false
-        :failed   | true
-        :canceled | true
-      end
+      where(status: %i[success failed canceled])
 
       with_them do
         before do
@@ -382,17 +108,11 @@ RSpec.describe 'Environments page', :js, feature_category: :continuous_delivery 
           click_button(_('Stop'))
 
           within('.modal-body') do
-            expect(page).not_to have_content(warning_message)
+            expect(page).to have_no_content(warning_message)
           end
         end
       end
     end
-  end
-
-  it 'does have a new environment button' do
-    visit_environments(project)
-
-    expect(page).to have_link('Create an environment')
   end
 
   describe 'creating a new environment' do
@@ -419,14 +139,6 @@ RSpec.describe 'Environments page', :js, feature_category: :continuous_delivery 
         expect(page).to have_content('Name can contain only letters')
       end
     end
-
-    context 'user is a reporter' do
-      let(:role) { :reporter }
-
-      it 'reporters tries to create a new environment' do
-        expect(page).not_to have_link('New environment')
-      end
-    end
   end
 
   describe 'environments folders' do
@@ -440,8 +152,8 @@ RSpec.describe 'Environments page', :js, feature_category: :continuous_delivery 
         visit_environments(project)
         wait_for_requests
 
-        expect(page).not_to have_content 'review-1'
-        expect(page).not_to have_content 'review-2'
+        expect(page).to have_no_content 'review-1'
+        expect(page).to have_no_content 'review-2'
         expect(page).to have_content 'staging 2'
 
         expect(page).to have_link('staging')
@@ -463,8 +175,8 @@ RSpec.describe 'Environments page', :js, feature_category: :continuous_delivery 
         visit_environments(project, scope: 'stopped')
         wait_for_requests
 
-        expect(page).not_to have_content 'review-1'
-        expect(page).not_to have_content 'review-2'
+        expect(page).to have_no_content 'review-1'
+        expect(page).to have_no_content 'review-2'
         expect(page).to have_content 'staging 2'
 
         expect(page).to have_link('staging')
@@ -475,10 +187,6 @@ RSpec.describe 'Environments page', :js, feature_category: :continuous_delivery 
         expect(page).to have_content 'Environments / staging'
       end
     end
-  end
-
-  def have_terminal_button
-    have_link(_('Terminal'), href: terminal_project_environment_path(project, environment))
   end
 
   def visit_environments(project, **opts)

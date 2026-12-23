@@ -33,24 +33,32 @@ describe('DuoAgentPlatformSettingsForm', () => {
   });
 
   describe('form group visibility', () => {
-    it('renders the form group when showDuoAgentPlatformEnablementSetting is true', () => {
-      createComponent({
-        provide: {
-          showDuoAgentPlatformEnablementSetting: true,
-        },
+    describe('when showDuoAgentPlatformEnablementSetting is true', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: {
+            showDuoAgentPlatformEnablementSetting: true,
+          },
+        });
       });
 
-      expect(findFormGroup().exists()).toBe(true);
+      it('renders the form group', () => {
+        expect(findFormGroup().exists()).toBe(true);
+      });
     });
 
-    it('does not render the form group when showDuoAgentPlatformEnablementSetting is false', () => {
-      createComponent({
-        provide: {
-          showDuoAgentPlatformEnablementSetting: false,
-        },
+    describe('when showDuoAgentPlatformEnablementSetting is false', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: {
+            showDuoAgentPlatformEnablementSetting: false,
+          },
+        });
       });
 
-      expect(findFormGroup().exists()).toBe(false);
+      it('does not render the form group', () => {
+        expect(findFormGroup().exists()).toBe(false);
+      });
     });
   });
 
@@ -66,106 +74,142 @@ describe('DuoAgentPlatformSettingsForm', () => {
   });
 
   describe('checkbox behavior', () => {
-    it('is checked when enabled prop is true', () => {
-      createComponent({
-        props: {
-          enabled: true,
-        },
+    describe('when enabled prop is true', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            enabled: true,
+          },
+        });
       });
 
-      expect(findFormCheckbox().props('checked')).toBe(true);
+      it('is checked', () => {
+        expect(findFormCheckbox().props('checked')).toBe(true);
+      });
     });
 
-    it('is unchecked when enabled prop is false', () => {
-      createComponent({
-        props: {
-          enabled: false,
-        },
+    describe('when enabled prop is false', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            enabled: false,
+          },
+        });
       });
 
-      expect(findFormCheckbox().props('checked')).toBe(false);
+      it('is unchecked', () => {
+        expect(findFormCheckbox().props('checked')).toBe(false);
+      });
     });
 
-    it('emits selected event with true when checkbox is checked', async () => {
-      createComponent({
-        props: {
-          enabled: false,
-        },
+    describe('when checkbox is checked', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            enabled: false,
+          },
+        });
       });
 
-      await findFormCheckbox().vm.$emit('input', true);
+      it('emits selected event with true', async () => {
+        await findFormCheckbox().vm.$emit('input', true);
 
-      expect(wrapper.emitted('selected')).toHaveLength(1);
-      expect(wrapper.emitted('selected')[0]).toEqual([true]);
+        expect(wrapper.emitted('selected')).toHaveLength(1);
+        expect(wrapper.emitted('selected')[0]).toEqual([true]);
+      });
     });
 
-    it('emits selected event with false when checkbox is unchecked', async () => {
-      createComponent({
-        props: {
-          enabled: true,
-        },
+    describe('when checkbox is unchecked', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            enabled: true,
+          },
+        });
       });
 
-      await findFormCheckbox().vm.$emit('input', false);
+      it('emits selected event with false', async () => {
+        await findFormCheckbox().vm.$emit('input', false);
 
-      expect(wrapper.emitted('selected')).toHaveLength(1);
-      expect(wrapper.emitted('selected')[0]).toEqual([false]);
+        expect(wrapper.emitted('selected')).toHaveLength(1);
+        expect(wrapper.emitted('selected')[0]).toEqual([false]);
+      });
     });
   });
 
   describe('child settings disabled banner', () => {
     describe('when showDuoAgentPlatformEnablementSetting is true', () => {
-      it('does not show banner when enabled and not disabledCheckbox', () => {
-        createComponent({ props: { enabled: true, disabledCheckbox: false } });
+      describe('when enabled and not disabledCheckbox', () => {
+        beforeEach(() => {
+          createComponent({ props: { enabled: true, disabledCheckbox: false } });
+        });
 
-        expect(findChildSettingsContainer().exists()).toBe(false);
+        it('does not show banner', () => {
+          expect(findChildSettingsContainer().exists()).toBe(false);
+        });
       });
 
-      it('shows banner when DAP is turned off', () => {
-        createComponent({ props: { enabled: false, disabledCheckbox: false } });
+      describe('when DAP is turned off', () => {
+        beforeEach(() => {
+          createComponent({ props: { enabled: false, disabledCheckbox: false } });
+        });
 
-        expect(findChildSettingsContainer().exists()).toBe(true);
-        expect(findChildSettingsContainer().text()).toContain(
-          'These settings are disabled because GitLab Duo Agent Platform is turned off.',
-        );
+        it('shows banner', () => {
+          expect(findChildSettingsContainer().exists()).toBe(true);
+          expect(findChildSettingsContainer().text()).toContain(
+            'These settings are disabled because GitLab Duo Agent Platform is turned off.',
+          );
+        });
       });
 
-      it('does not show banner when disabledCheckbox is true (outer form already shows it)', () => {
-        createComponent({ props: { enabled: false, disabledCheckbox: true } });
+      describe('when disabledCheckbox is true (outer form already shows it)', () => {
+        beforeEach(() => {
+          createComponent({ props: { enabled: false, disabledCheckbox: true } });
+        });
 
-        expect(findChildSettingsContainer().exists()).toBe(false);
+        it('does not show banner', () => {
+          expect(findChildSettingsContainer().exists()).toBe(false);
+        });
       });
     });
 
     describe('when showDuoAgentPlatformEnablementSetting is false', () => {
-      it('never shows banner even when DAP is disabled', () => {
+      beforeEach(() => {
         createComponent({
           props: { enabled: false, disabledCheckbox: false },
           provide: { showDuoAgentPlatformEnablementSetting: false },
         });
+      });
 
+      it('never shows banner, even with DAP disabled', () => {
         expect(findChildSettingsContainer().exists()).toBe(false);
       });
     });
   });
 
   describe('disabled state', () => {
-    it('disables the checkbox when disabledCheckbox prop is true', () => {
-      createComponent({ props: { disabledCheckbox: true } });
+    describe('when disabledCheckbox prop is true', () => {
+      beforeEach(() => {
+        createComponent({ props: { disabledCheckbox: true } });
+      });
 
-      expect(findFormCheckbox().props('disabled')).toBe(true);
+      it('disables the checkbox', () => {
+        expect(findFormCheckbox().props('disabled')).toBe(true);
+      });
+
+      it('does not show lock icon button', () => {
+        expect(wrapper.find('button[type="button"]').exists()).toBe(false);
+      });
     });
 
-    it('does not disable the checkbox when disabledCheckbox prop is false', () => {
-      createComponent({ props: { disabledCheckbox: false } });
+    describe('when disabledCheckbox prop is false', () => {
+      beforeEach(() => {
+        createComponent({ props: { disabledCheckbox: false } });
+      });
 
-      expect(findFormCheckbox().props('disabled')).toBe(false);
-    });
-
-    it('does not show lock icon button when disabled', () => {
-      createComponent({ props: { disabledCheckbox: true } });
-
-      expect(wrapper.find('button[type="button"]').exists()).toBe(false);
+      it('does not disable the checkbox', () => {
+        expect(findFormCheckbox().props('disabled')).toBe(false);
+      });
     });
   });
 });

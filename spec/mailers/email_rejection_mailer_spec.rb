@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe EmailRejectionMailer do
+RSpec.describe EmailRejectionMailer, feature_category: :service_desk do
   include EmailSpec::Matchers
 
   describe '#rejection' do

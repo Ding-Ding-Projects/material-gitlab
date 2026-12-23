@@ -32,7 +32,7 @@ RSpec.describe Resolvers::AlertManagement::IntegrationsResolver, feature_categor
   end
 
   context 'user has permission' do
-    before do
+    before_all do
       project.add_maintainer(current_user)
       project2.add_maintainer(current_user)
     end

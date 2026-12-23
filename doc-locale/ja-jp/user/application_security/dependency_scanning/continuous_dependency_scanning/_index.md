@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Composition Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 継続的依存関係スキャン
 description: GitLabがCI/CDパイプラインの外で、アプリケーションの依存関係の新たな脆弱性を検出する方法。
 ---
@@ -81,7 +81,7 @@ GitLabは、GitLabと互換性のあるレポートを生成できるセキュ�
 
 GitLab.comでは、同期はGitLabによって管理され、すべてのプロジェクトで利用可能です。
 
-GitLab Self-Managedでは、GitLabインスタンスの**管理者**エリアで[パッケージレジストリメタデータを同期するように選択](../../../../administration/settings/security_and_compliance.md#choose-package-registry-metadata-to-sync)できます。
+GitLab Self-Managedでは、GitLabインスタンスの**管理者**エリアで[同期するパッケージレジストリのメタデータを選択](../../../../administration/settings/security_and_compliance.md#choose-package-registry-metadata-to-sync)できます。
 
 ### データソース {#data-sources}
 

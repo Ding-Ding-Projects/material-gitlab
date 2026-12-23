@@ -4,7 +4,7 @@ require 'fast_spec_helper'
 require 'gitlab/cloud_connector'
 require_relative "../../../../../app/services/cloud_connector/status_checks/probes/probe_result"
 
-RSpec.describe CloudConnector::StatusChecks::Probes::ProbeResult, feature_category: :duo_setting do
+RSpec.describe CloudConnector::StatusChecks::Probes::ProbeResult, feature_category: :duo_service_infra do
   let(:name) { 'Test Probe' }
   let(:success) { true }
   let(:message) { 'Probe successful' }

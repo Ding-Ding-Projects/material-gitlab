@@ -35,7 +35,7 @@ RSpec.describe Mutations::IncidentManagement::OncallRotation::Create, feature_ca
         .resolve(iid: schedule.iid, project_path: project.full_path, participants: args[:participants], **args)
     end
 
-    context 'user has access to project' do
+    context 'when user has access to project' do
       before do
         stub_licensed_features(oncall_schedules: true)
       end
@@ -112,7 +112,7 @@ RSpec.describe Mutations::IncidentManagement::OncallRotation::Create, feature_ca
           expect(rotation.active_period_end.strftime('%H:%M')).to eql('17:00')
         end
 
-        context 'hours rotation length unit' do
+        context 'with hours rotation length unit' do
           before do
             args[:rotation_length][:unit] = ::IncidentManagement::OncallRotation.length_units[:hours]
           end
@@ -125,7 +125,7 @@ RSpec.describe Mutations::IncidentManagement::OncallRotation::Create, feature_ca
           end
         end
 
-        context 'end time is before start time' do
+        context 'when end time is before start time' do
           let(:start_time) { '17:00' }
           let(:end_time) { '08:00' }
 
@@ -137,7 +137,7 @@ RSpec.describe Mutations::IncidentManagement::OncallRotation::Create, feature_ca
           end
         end
 
-        context 'invalid time given' do
+        context 'with invalid time given' do
           let(:start_time) {  'an invalid time' }
 
           it 'raises an error' do
@@ -147,9 +147,9 @@ RSpec.describe Mutations::IncidentManagement::OncallRotation::Create, feature_ca
       end
 
       describe 'error cases' do
-        context 'user cannot be found' do
+        context 'when user cannot be found' do
           before do
-            args.merge!(participants: [username: 'unknown'])
+            args.merge!(participants: [{ username: 'unknown' }])
           end
 
           it 'raises an error' do
@@ -157,7 +157,7 @@ RSpec.describe Mutations::IncidentManagement::OncallRotation::Create, feature_ca
           end
         end
 
-        context 'project path incorrect' do
+        context 'when project path is incorrect' do
           before do
             args[:project_path] = "something/incorrect"
           end
@@ -167,7 +167,7 @@ RSpec.describe Mutations::IncidentManagement::OncallRotation::Create, feature_ca
           end
         end
 
-        context 'duplicate participants' do
+        context 'with duplicate participants' do
           before do
             args[:participants] << args[:participants].first
           end
@@ -177,7 +177,7 @@ RSpec.describe Mutations::IncidentManagement::OncallRotation::Create, feature_ca
           end
         end
 
-        context 'schedule does not exist' do
+        context 'when schedule does not exist' do
           let(:schedule) { double(iid: non_existing_record_iid, timezone: 'UTC') }
 
           it 'raises an error' do
@@ -185,7 +185,7 @@ RSpec.describe Mutations::IncidentManagement::OncallRotation::Create, feature_ca
           end
         end
 
-        context 'too many users' do
+        context 'with too many users' do
           before do
             stub_const('Mutations::IncidentManagement::OncallRotation::Base::MAXIMUM_PARTICIPANTS', 0)
           end

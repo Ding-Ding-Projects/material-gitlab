@@ -68,6 +68,18 @@ RSpec.describe IncidentManagement::OncallRotations::CreateService, feature_categ
       it_behaves_like 'error response', 'Name has already been taken'
     end
 
+    context 'when the rotation length is not positive' do
+      let(:params) { super().merge(length: -1) }
+
+      it_behaves_like 'error response', 'Length must be greater than 0'
+    end
+
+    context 'when the rotation length is over the maximum' do
+      let(:params) { super().merge(length: 53, length_unit: 'weeks') }
+
+      it_behaves_like 'error response', 'Rotation length must be at most 52 weeks'
+    end
+
     context 'when too many participants' do
       before do
         stub_const('IncidentManagement::OncallRotations::CreateService::MAXIMUM_PARTICIPANTS', 0)

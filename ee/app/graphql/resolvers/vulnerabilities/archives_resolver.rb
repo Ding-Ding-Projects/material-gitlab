@@ -19,7 +19,7 @@ module Resolvers
       private
 
       def ensure_feature_available!
-        raise_resource_not_available_error! unless object.vulnerability_archival_enabled?
+        raise_resource_not_available_error! unless ::Vulnerabilities::Archival.enabled_for?(object)
       end
     end
   end

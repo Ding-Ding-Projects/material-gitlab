@@ -62,20 +62,28 @@ describe('AttributeFilter', () => {
     expect(findAttributeSelect().props('disabled')).toBe(disabled);
   });
 
-  it('emits input event when setting an operator value', async () => {
-    createComponent();
+  describe('when setting an operator value', () => {
+    beforeEach(() => {
+      createComponent();
+    });
 
-    await findOperatorValueSelect().vm.$emit('select', 'false');
+    it('emits input event', async () => {
+      await findOperatorValueSelect().vm.$emit('select', 'false');
 
-    expect(wrapper.emitted('input')).toEqual([[false]]);
+      expect(wrapper.emitted('input')).toEqual([[false]]);
+    });
   });
 
-  it('emits attribute-change event when setting attribute', async () => {
-    createComponent();
+  describe('when setting attribute', () => {
+    beforeEach(() => {
+      createComponent();
+    });
 
-    await findAttributeSelect().vm.$emit('select', FIX_AVAILABLE);
+    it('emits attribute-change event', async () => {
+      await findAttributeSelect().vm.$emit('select', FIX_AVAILABLE);
 
-    expect(wrapper.emitted('attribute-change')).toEqual([[FIX_AVAILABLE]]);
+      expect(wrapper.emitted('attribute-change')).toEqual([[FIX_AVAILABLE]]);
+    });
   });
 
   it('emits remove event', async () => {
@@ -92,7 +100,7 @@ describe('AttributeFilter', () => {
     ${false}         | ${false}
     ${undefined}     | ${true}
   `(
-    'sets showRemoveButton prop to $expected when showRemoveButton is $showRemoveButton',
+    'sets showRemoveButton prop to $expected for showRemoveButton $showRemoveButton',
     ({ showRemoveButton, expected }) => {
       createComponent({ showRemoveButton });
 

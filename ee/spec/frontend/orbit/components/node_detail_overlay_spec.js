@@ -61,13 +61,17 @@ describe('NodeDetailOverlay', () => {
   });
 
   describe('fallback label', () => {
-    it('uses node id when label is missing', () => {
-      createWrapper({
-        node: { ...mockNode, label: null },
-        position: mockPosition,
+    describe('when label is missing', () => {
+      beforeEach(() => {
+        createWrapper({
+          node: { ...mockNode, label: null },
+          position: mockPosition,
+        });
       });
 
-      expect(wrapper.find('[data-testid="overlay-node-label"]').text()).toBe('User_1');
+      it('uses node id', () => {
+        expect(wrapper.find('[data-testid="overlay-node-label"]').text()).toBe('User_1');
+      });
     });
   });
 });

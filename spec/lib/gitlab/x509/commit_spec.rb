@@ -49,8 +49,8 @@ RSpec.describe Gitlab::X509::Commit, feature_category: :source_code_management d
   end
 
   describe '#signature' do
-    context 'returns the cached signature' do
-      it 'on second call' do
+    context 'when called a second time' do
+      it 'returns the cached signature' do
         allow_any_instance_of(described_class).to receive(:new).and_call_original
         expect_any_instance_of(described_class).to receive(:create_cached_signature!).and_call_original
 
@@ -62,7 +62,7 @@ RSpec.describe Gitlab::X509::Commit, feature_category: :source_code_management d
       end
     end
 
-    context 'unsigned commit' do
+    context 'with an unsigned commit' do
       let(:project) { create :project, :repository, path: X509Helpers::User1.path }
       let(:commit_sha) { X509Helpers::User1.commit }
       let(:commit) { create :commit, project: project, sha: commit_sha }

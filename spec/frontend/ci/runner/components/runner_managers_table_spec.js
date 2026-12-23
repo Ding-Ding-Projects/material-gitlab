@@ -12,7 +12,7 @@ jest.mock('~/sentry/sentry_browser_wrapper');
 
 const mockItems = runnerData.data.runner.managers.nodes;
 
-describe('RunnerJobs', () => {
+describe('RunnerManagersTable', () => {
   let wrapper;
 
   const findHeaders = () => wrapper.findAll('thead th');

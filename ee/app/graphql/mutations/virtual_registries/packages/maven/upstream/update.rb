@@ -9,6 +9,8 @@ module Mutations
             graphql_name 'MavenUpstreamUpdate'
 
             authorize :update_virtual_registry
+            authorize_granular_token permissions: :update_maven_virtual_registry_upstream,
+              boundary_argument: :id, boundary: :group, boundary_type: :group
 
             argument :id, ::Types::GlobalIDType[::VirtualRegistries::Packages::Maven::Upstream],
               required: true,

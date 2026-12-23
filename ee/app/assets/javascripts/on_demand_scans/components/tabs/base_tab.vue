@@ -12,7 +12,6 @@ import {
 import CiIcon from '~/vue_shared/components/ci_icon/ci_icon.vue';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
 import { DAST_SHORT_NAME } from '~/security_configuration/constants';
-import { s__ } from '~/locale';
 import { getIdFromGraphQLId, setupQueryPollingByVisibility } from '~/graphql_shared/utils';
 import { getQueryHeaders } from '~/ci/pipeline_details/graph/utils';
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
@@ -34,6 +33,7 @@ const defaultCursor = {
 };
 
 export default {
+  name: 'BaseTab',
   PIPELINES_PER_PAGE,
   DAST_SHORT_NAME,
   getIdFromGraphQLId,
@@ -96,7 +96,6 @@ export default {
     },
   },
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     pipelines: {
       query() {
         return this.query;
@@ -141,6 +140,7 @@ export default {
     }
 
     return {
+      pipelines: undefined,
       cursor,
       hasError: false,
     };
@@ -186,7 +186,7 @@ export default {
       PIPELINES_POLL_INTERVAL,
     );
   },
-  beforeDestroy() {
+  beforeUnmount() {
     this.pollingVisibilityCleanup?.();
   },
   methods: {
@@ -217,11 +217,6 @@ export default {
       });
       this.resetActionError();
     },
-  },
-  i18n: {
-    errorMessage: s__(
-      'OnDemandScans|Could not fetch on-demand scans. Please refresh the page, or try again later.',
-    ),
   },
 };
 </script>
@@ -275,7 +270,7 @@ export default {
         <template #cell(name)="{ value, item }">
           <gl-truncate v-if="value" :text="value" with-tooltip />
           <div v-if="glSlots()['after-name']">
-            <slot name="after-name" v-bind="item"></slot>
+            <slot name="after-name" v-bind="item" />
           </div>
         </template>
 
@@ -310,7 +305,7 @@ export default {
         </template>
 
         <template v-for="slot in Object.keys(glSlots())" #[slot]="scope">
-          <slot :name="slot" v-bind="scope"></slot>
+          <slot :name="slot" v-bind="scope" />
         </template>
       </gl-table>
 
@@ -323,7 +318,7 @@ export default {
         />
       </div>
 
-      <slot></slot>
+      <slot />
     </template>
     <gl-alert
       v-else-if="hasError"
@@ -332,7 +327,11 @@ export default {
       class="gl-my-4"
       data-testid="error-alert"
     >
-      {{ $options.i18n.errorMessage }}
+      {{
+        s__(
+          'OnDemandScans|Could not fetch on-demand scans. Please refresh the page, or try again later.',
+        )
+      }}
     </gl-alert>
     <empty-state v-else :title="emptyStateTitle" :text="emptyStateText" no-primary-button />
   </gl-tab>

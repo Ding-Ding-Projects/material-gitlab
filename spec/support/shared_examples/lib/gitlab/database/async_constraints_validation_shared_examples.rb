@@ -22,14 +22,27 @@ RSpec.shared_examples 'async constraints validation' do
 
   subject { described_class.new(validation) }
 
-  it 'validates the constraint while controlling statement timeout' do
+  it 'validates the constraint with a raised statement timeout and restores the previous value' do
+    timeout_while_validating = nil
+
     allow(connection).to receive(:execute).and_call_original
-    expect(connection).to receive(:execute)
-      .with("SET statement_timeout TO '43200s'").ordered.and_call_original
+    allow(connection).to receive(:execute)
+      .with(/ALTER TABLE "#{table_name}" VALIDATE CONSTRAINT "#{constraint_name}";/)
+      .and_wrap_original do |original, sql|
+        timeout_while_validating = connection.select_value('SHOW statement_timeout')
+        original.call(sql)
+      end
+
+    expect { subject.perform }.not_to change { connection.select_value('SHOW statement_timeout') }
+    expect(timeout_while_validating).to eq('12h')
+  end
+
+  it 'validates the constraint while the transaction timeout matches the statement timeout' do
+    allow(connection).to receive(:execute).and_call_original
+    expect(Gitlab::Database::TransactionTimeout).to receive(:set).with(connection, 12.hours).ordered
     expect(connection).to receive(:execute)
       .with(/ALTER TABLE "#{table_name}" VALIDATE CONSTRAINT "#{constraint_name}";/).ordered.and_call_original
-    expect(connection).to receive(:execute)
-      .with("RESET statement_timeout").ordered.and_call_original
+    expect(Gitlab::Database::TransactionTimeout).to receive(:reset).with(connection).ordered
 
     subject.perform
   end

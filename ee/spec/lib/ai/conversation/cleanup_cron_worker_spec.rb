@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Conversation::CleanupCronWorker, feature_category: :duo_chat, type: :worker do
+RSpec.describe Ai::Conversation::CleanupCronWorker, feature_category: :chat_engine, type: :worker do
   describe '#perform' do
     let_it_be(:setting) { create(:application_setting) }
 

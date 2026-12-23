@@ -6,6 +6,14 @@ module Resolvers
       include ResolvesOrchestrationPolicy
       include ConstructSecurityPolicies
 
+      # A project namespace is checked on its project, as Types::NamespaceType does.
+      authorize_granular_token permissions: :read_security_policy,
+        boundaries: [
+          { boundary: :itself, boundary_type: :project },
+          { boundary: :project, boundary_type: :project },
+          { boundary: :itself, boundary_type: :group }
+        ]
+
       type Types::SecurityOrchestration::SecurityPolicyType, null: true
       calls_gitaly!
 
@@ -24,9 +32,13 @@ module Resolvers
         required: false,
         default_value: nil
 
+      argument :enabled, GraphQL::Types::Boolean,
+        description: 'Filter policies by enabled status. Returns both enabled and disabled policies when not provided.',
+        required: false
+
       def resolve(**args)
-        policies = ::Security::AllPoliciesFinder.new(context[:current_user], object, args).execute
-        context[:security_policy_parent] = object
+        policies = ::Security::AllPoliciesFinder.new(context[:current_user], container, args).execute
+        context[:security_policy_parent] = container
         construct_security_policies(policies)
       end
     end

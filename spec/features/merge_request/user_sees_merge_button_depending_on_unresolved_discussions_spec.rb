@@ -24,11 +24,11 @@ RSpec.describe 'Merge request > User sees merge button depending on unresolved t
       end
 
       it 'does not allow to merge' do
-        expect(page).not_to have_button('Merge', exact: true)
+        expect(page).to have_no_button('Merge', exact: true)
 
         click_button 'Expand merge checks'
 
-        expect(page).to have_content('Open threads must be resolved')
+        expect(page).to have_text('Open threads must be resolved')
       end
     end
 

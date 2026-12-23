@@ -4,8 +4,9 @@ import { __ } from '~/locale';
 import { renderVueComponentForLegacyJS } from '~/render_vue_component_for_legacy_js';
 import ImageLightbox from '~/behaviors/components/image_lightbox.vue';
 import { IMAGE_FORMATS } from '~/lib/utils/constants';
+import { pageSingleton } from '~/lib/utils/page_singleton';
 
-const lightboxInstances = new WeakMap();
+const lightboxInstances = pageSingleton('image_lightbox_instances', () => new WeakMap());
 
 function createLightboxInstance(container, images) {
   // Check if instance already exists for this container
@@ -107,7 +108,7 @@ function createTransparencyToggle(img) {
   return button;
 }
 
-const TRANSPARENT_IMAGE_FORMATS = /\.(png|webp|gif)(\?.*)?$/i;
+const TRANSPARENT_IMAGE_FORMATS = /\.(png|webp|gif|avif)(\?.*)?$/i;
 const ANALYZE_MAX_SIZE = 100;
 const TRANSPARENCY_THRESHOLD = 0.05;
 

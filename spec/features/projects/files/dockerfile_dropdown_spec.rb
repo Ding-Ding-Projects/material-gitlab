@@ -20,6 +20,6 @@ RSpec.describe 'Projects > Files > User wants to add a Dockerfile file', :js, fe
     end
 
     expect(page).to have_css('.gl-new-dropdown-button-text', text: 'HTTPd')
-    expect(find('.monaco-editor')).to have_content('COPY ./ /usr/local/apache2/htdocs/')
+    expect(find('.monaco-editor')).to have_text('COPY ./ /usr/local/apache2/htdocs/')
   end
 end

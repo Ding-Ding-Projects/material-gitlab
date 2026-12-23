@@ -22,6 +22,110 @@ RSpec.describe GitlabSubscriptions::SelfManaged::CreateTrialService, feature_cat
   subject(:execute) { described_class.new(params: params, user: user).execute }
 
   describe '#execute' do
+    context 'when the current license is credits-only' do
+      before do
+        license = build_stubbed(:license, plan: 'free')
+        allow(license).to receive(:credits_only?).and_return(true)
+        allow(License).to receive(:current).and_return(license)
+      end
+
+      it 'returns a form error without requesting a trial', :aggregate_failures do
+        expect(Gitlab::SubscriptionPortal::Client).not_to receive(:generate_self_managed_ultimate_trial)
+
+        expect(execute).to be_error
+        expect(execute.reason).to eq(described_class::FORM_FAILURE)
+        expect(execute.message).to eq(
+          s_("SuperSonics|Trial licenses can't be added to an instance with a GitLab Credits subscription.")
+        )
+      end
+    end
+
+    context 'when the email address is not a valid format' do
+      where(:email) do
+        [
+          nil,
+          '',
+          'john',
+          'john@',
+          '@example.com',
+          'john@@example.com',
+          'john doe@example.com',
+          '=?utf-8?q?john?=@example.com'
+        ]
+      end
+
+      with_them do
+        let(:params) { super().merge(email_address: email) }
+
+        it 'returns a form_failure error without calling CustomersDot' do
+          expect(Gitlab::SubscriptionPortal::Client).not_to receive(:generate_self_managed_ultimate_trial)
+          expect(GitlabSubscriptions::ActivateService).not_to receive(:new)
+
+          result = execute
+
+          expect(result).to be_error
+          expect(result.reason).to eq(:form_failure)
+          expect(result.message).to eq(s_('Trial|Please enter a valid email address.'))
+        end
+      end
+    end
+
+    context 'when the params break the self_managed_trial request contract' do
+      let(:params) { super().except(:company_name) }
+      let(:message) do
+        'Params do not match the CustomersDot self_managed_trial request contract: ' \
+          'object at `/trial` is missing required properties: company'
+      end
+
+      it 'raises in development and test without calling CustomersDot' do
+        expect(Gitlab::SubscriptionPortal::Client).not_to receive(:generate_self_managed_ultimate_trial)
+
+        expect { execute }.to raise_error(GitlabSubscriptions::PortalRequestParams::ViolationError, message)
+      end
+
+      it 'reports the violations and still requests the trial in production' do
+        allow(Gitlab::ErrorTracking).to receive(:should_raise_for_dev?).and_return(false)
+        expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception).with(
+          an_instance_of(GitlabSubscriptions::PortalRequestParams::ViolationError)
+            .and(having_attributes(message: message)),
+          contract: :self_managed_trial
+        ).and_call_original
+        expect(Gitlab::SubscriptionPortal::Client).to receive(:generate_self_managed_ultimate_trial)
+          .and_return({ success: false, data: { error_attribute_map: { company: ['blank'] } } })
+
+        expect(execute).to be_error
+      end
+    end
+
+    context 'when the email address has an unusual but valid format' do
+      before do
+        allow(Gitlab::SubscriptionPortal::Client).to receive(:generate_self_managed_ultimate_trial)
+          .and_return({ success: true, data: { 'activation_code' => activation_code } })
+
+        allow_next_instance_of(GitlabSubscriptions::ActivateService) do |activate_service|
+          allow(activate_service).to receive(:execute).with(activation_code).and_return({ success: true })
+        end
+      end
+
+      where(:email) do
+        [
+          'john+trial@example.com',
+          'john@mail.example.co.uk',
+          'john@example.technology',
+          'john@my-company.example',
+          'John.Doe@Example.COM'
+        ]
+      end
+
+      with_them do
+        let(:params) { super().merge(email_address: email) }
+
+        it 'returns a success response' do
+          expect(execute).to be_success
+        end
+      end
+    end
+
     context 'when trial creation and activation succeed' do
       before do
         allow(Gitlab::SubscriptionPortal::Client).to receive(:generate_self_managed_ultimate_trial)
@@ -39,6 +143,16 @@ data: { 'activation_code' => activation_code } })
         expect(execute).to be_success
       end
 
+      context 'when there is no current license' do
+        before do
+          allow(License).to receive(:current).and_return(nil)
+        end
+
+        it 'returns a success response' do
+          expect(execute).to be_success
+        end
+      end
+
       it 'calls CustomersDot with correct parameters' do
         expect(Gitlab::SubscriptionPortal::Client).to receive(:generate_self_managed_ultimate_trial)
                                                         .with(hash_including(
@@ -52,6 +166,20 @@ data: { 'activation_code' => activation_code } })
                                                             consent_to_marketing: '1'
                                                           )
                                                         ))
+
+        execute
+      end
+
+      it 'sends the GitLab version' do
+        expect(Gitlab::SubscriptionPortal::Client).to receive(:generate_self_managed_ultimate_trial)
+          .with(hash_including(trial: hash_including(gitlab_version: Gitlab::VERSION)))
+
+        execute
+      end
+
+      it 'sends the instance ID' do
+        expect(Gitlab::SubscriptionPortal::Client).to receive(:generate_self_managed_ultimate_trial)
+          .with(hash_including(trial: hash_including(instance_id: Gitlab::GlobalAnonymousId.instance_id)))
 
         execute
       end

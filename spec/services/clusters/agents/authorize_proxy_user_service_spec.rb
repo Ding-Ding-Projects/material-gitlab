@@ -78,4 +78,104 @@ RSpec.describe Clusters::Agents::AuthorizeProxyUserService, feature_category: :d
       expect(service_response.message).to eq '`user_access` keyword is not found in agent config file.'
     end
   end
+
+  context 'with a personal access token' do
+    let(:service) { described_class.new(user, agent, personal_access_token: token) }
+    let(:token_boundary) { configuration_project }
+    let(:token) do
+      create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(token_boundary),
+        permissions: [:use_kubernetes_api_proxy])
+    end
+
+    before do
+      deployment_project.add_member(user, :developer)
+    end
+
+    context 'with a granular token scoped to the agent project' do
+      it { is_expected.to be_success }
+
+      context 'when the user is not authorized under `user_access`' do
+        let(:user_access_config) do
+          {
+            'user_access' => {
+              'access_as' => { 'agent' => {} },
+              'groups' => [{ 'id' => deployment_group.full_path }]
+            }
+          }
+        end
+
+        it 'returns forbidden', :aggregate_failures do
+          expect(service_response).to be_error
+          expect(service_response.reason).to eq :forbidden
+          expect(service_response.message)
+            .to eq 'You must be a member of `projects` or `groups` under the `user_access` keyword.'
+        end
+      end
+    end
+
+    context 'with a granular token scoped to the agent project group' do
+      let(:token_boundary) { organization }
+
+      it { is_expected.to be_success }
+    end
+
+    context 'with a granular token scoped to a different project' do
+      let(:token_boundary) { deployment_project }
+
+      it 'returns not found when the user cannot read the agent project', :aggregate_failures do
+        expect(service_response).to be_error
+        expect(service_response.reason).to eq :not_found
+      end
+
+      context 'when the user can read the agent project' do
+        before do
+          configuration_project.add_member(user, :guest)
+        end
+
+        it 'returns forbidden', :aggregate_failures do
+          expect(service_response).to be_error
+          expect(service_response.reason).to eq :forbidden
+          expect(service_response.message).to include('Kubernetes API Proxy: Use')
+        end
+      end
+    end
+
+    context 'with a granular token holding an unrelated permission' do
+      let(:token) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(configuration_project),
+          permissions: [:read_cluster_agent])
+      end
+
+      before do
+        configuration_project.add_member(user, :guest)
+      end
+
+      it 'returns forbidden', :aggregate_failures do
+        expect(service_response).to be_error
+        expect(service_response.reason).to eq :forbidden
+        expect(service_response.message).to include('Kubernetes API Proxy: Use')
+      end
+    end
+
+    context 'with a legacy token' do
+      let(:token) { create(:personal_access_token, user: user, scopes: [Gitlab::Auth::K8S_PROXY_SCOPE]) }
+
+      it { is_expected.to be_success }
+
+      context 'when the agent namespace enforces granular tokens' do
+        before do
+          configuration_project.add_member(user, :guest)
+          ::NamespaceSetting.find_by!(namespace_id: organization.id).update!(
+            enforce_granular_tokens: true,
+            granular_tokens_enforced_after: Date.current
+          )
+        end
+
+        it 'returns forbidden', :aggregate_failures do
+          expect(service_response).to be_error
+          expect(service_response.reason).to eq :forbidden
+        end
+      end
+    end
+  end
 end

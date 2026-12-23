@@ -4,14 +4,19 @@ module API
   module Helpers
     module NotesHelpers
       include ::RendersNotes
+      include ::Gitlab::NotesCreateRateLimit
+      include ::Gitlab::NotesUpdateRateLimit
 
-      NoteableType = Data.define(:noteable_class, :feature_category, :noteables_str, :parent_type, :policy_base) do
+      NoteableType = Data.define(
+        :noteable_class, :feature_category, :noteables_str, :parent_type, :policy_base, :tier
+      ) do
         def initialize(
           noteable_class:,
           feature_category:,
           noteables_str: noteable_class.to_s.underscore.pluralize,
           parent_type: noteable_class.parent_class.to_s.underscore,
-          policy_base: nil
+          policy_base: nil,
+          tier: nil
         )
           super
         end
@@ -40,14 +45,18 @@ module API
       end
 
       def update_note(noteable, note_id, noteable_class = nil)
+        check_notes_update_rate_limit!
+
         note = noteable.notes.find(note_id)
 
-        authorize! :admin_note, note
+        authorize! :update_note, note
 
         opts = {
           note: params[:body],
           confidential: params[:confidential]
         }.compact
+        opts[:scope_validator] =
+          ::Gitlab::Auth::ScopeValidator.new(current_user, Gitlab::Auth::RequestAuthenticator.new(request))
         parent = noteable_parent(noteable)
         project = parent if parent.is_a?(Project)
 
@@ -56,6 +65,8 @@ module API
         process_note_creation_result(note) do
           present_single_note(note, noteable, noteable_class)
         end
+      rescue QuickActions::InterpretService::QuickActionsNotAllowedError => error
+        forbidden!(error.message)
       end
 
       def resolve_note(noteable, note_id, resolved, noteable_class = nil)
@@ -65,11 +76,12 @@ module API
 
         bad_request!("Note is not resolvable") unless note.resolvable?
 
+        parent = noteable_parent(noteable)
+
         if resolved
-          parent = noteable_parent(noteable)
           ::Notes::ResolveService.new(parent, current_user).execute(note)
         else
-          note.unresolve!
+          ::Notes::UnresolveService.new(parent, current_user).execute(note)
         end
 
         present_single_note(note, noteable, noteable_class)
@@ -78,7 +90,7 @@ module API
       def delete_note(noteable, note_id)
         note = noteable.notes.find(note_id)
 
-        authorize! :admin_note, note
+        authorize! :delete_note, note
 
         parent = noteable_parent(noteable)
         project = parent if parent.is_a?(Project)
@@ -154,7 +166,7 @@ module API
 
         parent = noteable_parent(noteable)
 
-        opts.delete(:created_at) unless current_user.can?(:set_note_created_at, noteable)
+        opts.delete(:created_at) unless Ability.allowed?(current_user, :set_note_created_at, noteable)
 
         opts[:updated_at] = opts[:created_at] if opts[:created_at]
 
@@ -175,6 +187,22 @@ module API
         elsif quick_action_status&.error?
           bad_request!(quick_action_status.error_messages.join(', '))
         end
+      end
+
+      # @note The API exposes the raw note text, so only system notes need the Markdown
+      #   render: Note#system_note_visible_for? uses it to redact cross-references.
+      def prepare_and_filter_notes_for_api(notes, noteable)
+        notes = notes.to_a
+
+        ActiveRecord::Associations::Preloader.new(
+          records: notes,
+          associations: [{ project: :group }, :author, :namespace],
+          available_records: [noteable_parent(noteable)]
+        ).call
+        preload_noteable_for_regular_notes(notes)
+        ::Notes::RenderService.new(current_user).execute(notes.select(&:system?))
+
+        notes.select { |note| note.readable_by?(current_user) }
       end
 
       def present_note_collection(notes, _noteable, _noteable_class)
@@ -198,8 +226,25 @@ module API
           ::Discussions::UnresolveService.new(discussion, current_user).execute
         end
 
+        discussion = noteable.discussion_notes
+          .with_api_entity_associations
+          .preload(:resolved_by, :suggestions) # rubocop:disable CodeReuse/ActiveRecord -- generic to any noteable, not model-specific
+          .find_discussion(discussion_id)
+
         present discussion, with: Entities::Discussion
       end
+
+      # rubocop: disable CodeReuse/ActiveRecord -- generic to any noteable, not model-specific
+      def readable_discussion_notes(noteable, discussion_ids)
+        notes = noteable.notes
+          .with_discussion_ids(discussion_ids)
+          .inc_relations_for_view(noteable)
+          .includes(:noteable)
+          .order_created_at_id_asc
+
+        prepare_and_filter_notes(notes)
+      end
+      # rubocop: enable CodeReuse/ActiveRecord
 
       def disable_query_limiting
         Gitlab::QueryLimiting.disable!('https://gitlab.com/gitlab-org/gitlab/-/issues/211538')

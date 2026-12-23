@@ -27,7 +27,7 @@
               = link_to _('Learn more.'), help_page_path('integration/advanced_search/elasticsearch.md', anchor: 'advanced-search-migrations')
             - c.with_actions do
               - migration = Elastic::DataMigrationService.halted_migration
-              = link_button_to _('Retry migration'), admin_elasticsearch_retry_migration_path(version: migration.version), class: 'gl-alert-action', disabled: @last_elasticsearch_reindexing_task&.in_progress?, data: { confirm: _('Are you sure you want to retry this migration?') }, method: :post, variant: :confirm
+              = link_button_to _('Retry migration'), admin_elasticsearch_retry_migration_path(version: migration.version), class: 'gl-alert-action', disabled: @last_elasticsearch_reindexing_task&.in_progress?, data: { confirm: _('Are you sure you want to retry this migration?') }, method: :post, variant: :confirm, size: :small
 
         %div
           .form-group

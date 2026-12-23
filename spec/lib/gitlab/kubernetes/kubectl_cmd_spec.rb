@@ -4,7 +4,7 @@ require 'fast_spec_helper'
 
 require_relative '../../../../lib/gitlab/kubernetes/pod_cmd'
 
-RSpec.describe Gitlab::Kubernetes::KubectlCmd do
+RSpec.describe Gitlab::Kubernetes::KubectlCmd, feature_category: :deployment_management do
   describe '.delete' do
     it 'constructs string properly' do
       args = %w[resource_type type --flag-1 --flag-2]

@@ -12,12 +12,13 @@ module Ci
     MAX_SUBGROUP_PATHS = 10
 
     attr_reader :current_user, :container, :from_time, :to_time, :source, :ref, :status_groups,
-      :duration_percentiles, :subgroup_full_paths
+      :duration_percentiles, :subgroup_full_paths, :name_search
 
     # rubocop:disable Metrics/ParameterLists -- All keyword args with defaults
     def initialize(
       current_user:, container:, from_time:, to_time:,
-      source: nil, ref: nil, status_groups: [:any], duration_percentiles: [], subgroup_full_paths: []
+      source: nil, ref: nil, status_groups: [:any], duration_percentiles: [], subgroup_full_paths: [],
+      name_search: nil
     )
       # rubocop:enable Metrics/ParameterLists
       @current_user = current_user
@@ -29,6 +30,7 @@ module Ci
       @ref = ref
       @duration_percentiles = duration_percentiles
       @subgroup_full_paths = subgroup_full_paths
+      @name_search = name_search
     end
 
     def execute
@@ -39,17 +41,30 @@ module Ci
         return ServiceResponse.error(message: 'ClickHouse database is not configured')
       end
 
-      fetch_response
+      ::Gitlab::ApplicationContext.with_context(namespace: attribution_namespace) do
+        fetch_response
+      end
     end
 
     private
+
+    # A Project is not a Namespace, so passing it to with_context would be
+    # silently dropped by the context's type check. project_namespace is a
+    # namespace record that is always present and adds no extra query.
+    def attribution_namespace
+      container.is_a?(::Project) ? container.project_namespace : container
+    end
 
     def allowed?
       Ability.allowed?(current_user, :read_ci_cd_analytics, container)
     end
 
+    def siphon_analytics?
+      Feature.enabled?(:pipeline_analytics_siphon, container)
+    end
+
     def clickhouse_model
-      return ::ClickHouse::Finders::Ci::SiphonPipelinesFinder if Feature.enabled?(:pipeline_analytics_siphon, container)
+      return ::ClickHouse::Finders::Ci::SiphonPipelinesFinder if siphon_analytics?
 
       if ::ClickHouse::Models::Ci::FinishedPipelinesHourly.time_window_valid?(from_time, to_time)
         return ::ClickHouse::Models::Ci::FinishedPipelinesHourly
@@ -63,6 +78,8 @@ module Ci
       query = query.for_subgroups(resolve_subgroups) if subgroup_full_paths.present?
       query = query.for_source(source) if source
       query = query.for_ref(ref_and_associated_reserved_refs(container, ref, source)) if ref
+
+      query = query.with_metadata(container).filter_by_name(name_search) if name_search.present?
 
       query
     end
@@ -89,6 +106,14 @@ module Ci
       return ServiceResponse.error(message: 'Container must be specified') if container.nil?
       return ServiceResponse.error(message: 'Not allowed') unless allowed?
       return ServiceResponse.error(message: 'Invalid time window') if from_time > to_time
+
+      # The materialized-view fallback has no per-pipeline name, so only the siphon
+      # finder can filter by it.
+      if name_search.present? && !siphon_analytics?
+        return ServiceResponse.error(
+          message: 'Filtering by name requires the `pipeline_analytics_siphon` feature flag to be enabled'
+        )
+      end
 
       error_message = clickhouse_model.validate_time_window(from_time, to_time)
       ServiceResponse.error(message: error_message) if error_message

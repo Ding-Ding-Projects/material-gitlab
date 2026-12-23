@@ -23,7 +23,6 @@ RSpec.describe 'namespace.licensedFeatures', feature_category: :team_planning do
       hasEpicsFeature
       hasGroupBulkEditFeature
       hasIssuableHealthStatusFeature
-      hasIssueDateFilterFeature
       hasIssueWeightsFeature
       hasIterationsFeature
       hasLinkedItemsEpicsFeature
@@ -37,7 +36,6 @@ RSpec.describe 'namespace.licensedFeatures', feature_category: :team_planning do
 
   context 'when features are available' do
     before do
-      stub_feature_flags(issue_date_filter: true)
       stub_licensed_features(
         blocked_issues: true,
         custom_fields: true,
@@ -64,7 +62,6 @@ RSpec.describe 'namespace.licensedFeatures', feature_category: :team_planning do
         'hasEpicsFeature' => true,
         'hasGroupBulkEditFeature' => true,
         'hasIssuableHealthStatusFeature' => true,
-        'hasIssueDateFilterFeature' => true,
         'hasIssueWeightsFeature' => true,
         'hasIterationsFeature' => true,
         'hasLinkedItemsEpicsFeature' => true,
@@ -79,7 +76,6 @@ RSpec.describe 'namespace.licensedFeatures', feature_category: :team_planning do
 
   context 'when features are not available' do
     before do
-      stub_feature_flags(issue_date_filter: false)
       stub_licensed_features(
         blocked_issues: false,
         custom_fields: false,
@@ -106,7 +102,6 @@ RSpec.describe 'namespace.licensedFeatures', feature_category: :team_planning do
         'hasEpicsFeature' => false,
         'hasGroupBulkEditFeature' => false,
         'hasIssuableHealthStatusFeature' => false,
-        'hasIssueDateFilterFeature' => false,
         'hasIssueWeightsFeature' => false,
         'hasIterationsFeature' => false,
         'hasLinkedItemsEpicsFeature' => false,
@@ -116,6 +111,59 @@ RSpec.describe 'namespace.licensedFeatures', feature_category: :team_planning do
         'hasSubepicsFeature' => false,
         'hasWorkItemStatusFeature' => false
       )
+    end
+  end
+
+  describe 'granular PAT authorization (NamespaceAvailableFeatures child type)' do
+    # Use a private group so the public-access bypass does not apply and the
+    # parent GroupType's authorize_granular_token (boundary: :itself,
+    # boundary_type: :group) is the sole gate.
+    let_it_be(:private_group) { create(:group, :private, developers: user) }
+
+    let(:group_query) do
+      graphql_query_for(
+        :group,
+        { full_path: private_group.full_path },
+        query_graphql_field(:available_features, 'hasEpicsFeature')
+      )
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      :read_group do
+      let(:boundary_object) { private_group }
+      let(:request) { post_graphql(group_query, current_user: user, token: { personal_access_token: pat }) }
+      let(:skipped_data_path) { %i[group available_features] }
+    end
+
+    # NamespaceAvailableFeatures is also reachable via the `namespace` root field with a
+    # project namespace full path, where NamespaceType's read_namespace directive gates it.
+    context 'when accessed via a project namespace' do
+      let_it_be(:project) { create(:project, :private, developers: user) }
+
+      let(:project_namespace_query) do
+        graphql_query_for(
+          :namespace,
+          { full_path: project.full_path },
+          query_graphql_field(:available_features, 'hasEpicsFeature')
+        )
+      end
+
+      it 'resolves the project namespace for a legacy PAT' do
+        pat = create(:personal_access_token, user: user)
+        post_graphql(project_namespace_query, current_user: user, token: { personal_access_token: pat })
+
+        expect(graphql_data_at(:namespace, :available_features)).to be_present
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        :read_namespace do
+        let(:boundary_object) { project }
+        let(:request) do
+          post_graphql(project_namespace_query, current_user: user, token: { personal_access_token: pat })
+        end
+
+        let(:skipped_data_path) { %i[namespace available_features] }
+      end
     end
   end
 end

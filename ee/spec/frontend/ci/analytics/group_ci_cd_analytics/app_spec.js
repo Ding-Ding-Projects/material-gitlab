@@ -115,7 +115,7 @@ describe('ee/ci/analytics/group_ci_cd_analytics/components/app.vue', () => {
     });
   });
 
-  it('when navigating back to previous tab', async () => {
+  it('updates the active tab on back navigation', async () => {
     createComponent();
     expect(findTabs().attributes('value')).toBe('0');
 
@@ -132,7 +132,7 @@ describe('ee/ci/analytics/group_ci_cd_analytics/components/app.vue', () => {
     createComponent({
       stubs: {
         GlTabs: {
-          template: '<div><slot></slot><slot name="tabs-end"></slot></div>',
+          template: '<div><slot></slot><slot name="toolbar-end"></slot></div>',
         },
       },
     });
@@ -148,7 +148,7 @@ describe('ee/ci/analytics/group_ci_cd_analytics/components/app.vue', () => {
       },
       stubs: {
         GlTabs: {
-          template: '<div><slot></slot><slot name="tabs-end"></slot></div>',
+          template: '<div><slot></slot><slot name="toolbar-end"></slot></div>',
         },
       },
     });

@@ -16,6 +16,13 @@ module EE
             GraphQL::Types::Int,
             required: false,
             description: 'Governing and billing namespace for Orbit.'
+
+          argument :policy_advanced_editor,
+            GraphQL::Types::Boolean,
+            required: false,
+            validates: { allow_null: false },
+            description: 'Whether to use the advanced editor for security policies.',
+            experiment: { milestone: '19.8' }
         end
       end
     end

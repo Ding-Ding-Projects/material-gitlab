@@ -23,7 +23,7 @@ RSpec.describe Security::ScannedResourcesCountingService, '#execute', feature_ca
     context 'All report types are requested' do
       subject { described_class.new(pipeline, %w[sast dast container_scanning dependency_scanning]).execute }
 
-      it do
+      it 'returns the dast scanned resource count and zero for the other report types' do
         is_expected.to match(a_hash_including(
           "sast" => 0,
           "dast" => 6,
@@ -45,7 +45,7 @@ RSpec.describe Security::ScannedResourcesCountingService, '#execute', feature_ca
 
     subject { described_class.new(pipeline, %w[sast dast container_scanning dependency_scanning]).execute }
 
-    it do
+    it 'returns zero scanned resources for every report type' do
       is_expected.to match(a_hash_including(
         "sast" => 0,
         "dast" => 0,

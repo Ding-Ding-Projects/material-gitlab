@@ -3,12 +3,12 @@
 namespace :gitlab do
   namespace :external_diffs do
     desc "Override external diffs in file storage to be in object storage instead. This does not change the actual location of the data"
-    task force_object_storage: :environment do |t, args|
+    task force_object_storage: :environment do |_t, _args|
       ansi = Gitlab::Utils.to_boolean(ENV.fetch('ANSI', true))
       batch = ENV.fetch('BATCH_SIZE', 1000)
       start_id = ENV.fetch('START_ID', nil)
       end_id = ENV.fetch('END_ID', nil)
-      update_delay = args.fetch('UPDATE_DELAY', 1)
+      update_delay = ENV.fetch('UPDATE_DELAY', 1).to_f
 
       # Use ANSI codes to overwrite the same line repeatedly if supported
       newline = ansi ? "\x1B8\x1B[2K" : "\n"

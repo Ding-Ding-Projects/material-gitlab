@@ -4,6 +4,7 @@ module Security
   class UnassignPolicyConfigurationsForExpiredLicensesCronWorker
     include ApplicationWorker
     include CronjobQueue
+    include Gitlab::Utils::StrongMemoize
 
     idempotent!
     data_consistency :sticky
@@ -33,7 +34,7 @@ module Security
         namespace = subscription.namespace
         next unless namespace
 
-        next if active_ultimate_subscription?(namespace.gitlab_subscription)
+        next if active_ultimate_subscription?(namespace.actual_gitlab_subscription)
 
         schedule_unassign_worker_for_namespace(namespace)
       end
@@ -47,8 +48,15 @@ module Security
     end
 
     def active_ultimate_subscription?(subscription)
-      subscription && !subscription.expired? && subscription.hosted_plan&.ultimate_or_ultimate_trial_plans?
+      return false unless subscription && !subscription.expired?
+
+      ultimate_plan_uids.include?(subscription.hosted_plan_name_uid)
     end
+
+    def ultimate_plan_uids
+      ::GitlabSubscriptions::SystemDefined::Plan.uids_for_names(::GitlabSubscriptions::SystemDefined::Plan::ALL_ULTIMATE_PLANS)
+    end
+    strong_memoize_attr :ultimate_plan_uids
 
     def handle_self_managed(cursor)
       return if Security::OrchestrationPolicyConfiguration.none?
@@ -86,7 +94,7 @@ module Security
     end
 
     def buffer_date
-      Date.current.days_ago((GitlabSubscription::SUBSCRIPTION_GRACE_PERIOD + BUFFER_PERIOD))
+      Date.current.days_ago(GitlabSubscription::SUBSCRIPTION_GRACE_PERIOD + BUFFER_PERIOD)
     end
   end
 end

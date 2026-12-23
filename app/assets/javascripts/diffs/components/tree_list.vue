@@ -4,19 +4,21 @@ import {
   GlBadge,
   GlButtonGroup,
   GlButton,
+  GlIcon,
   GlSearchBoxByType,
 } from '@gitlab/ui';
 import { mapActions, mapState } from 'pinia';
-import micromatch from 'micromatch';
-import { s__, sprintf } from '~/locale';
+import picomatch from 'picomatch';
+import { __, n__, s__, sprintf } from '~/locale';
 import { RecycleScroller } from 'vendor/vue-virtual-scroller';
 import { isElementClipped } from '~/lib/utils/common_utils';
+import { highCountTrim } from '~/lib/utils/text_utility';
 import { MR_FOCUS_FILE_BROWSER } from '~/behaviors/shortcuts/keybindings';
 import { useCodeReview } from '~/diffs/stores/code_review';
 import { useFileBrowser } from '~/diffs/stores/file_browser';
 import FileRow from '~/vue_shared/components/file_row.vue';
 import FileRowStats from '~/diffs/components/file_row_stats.vue';
-import ChangedFileIcon from '~/vue_shared/components/changed_file_icon.vue';
+import { CONFLICT_TEXT } from '~/diffs/i18n';
 
 export default {
   name: 'TreeList',
@@ -24,14 +26,17 @@ export default {
     GlTooltip: GlTooltipDirective,
   },
   components: {
-    ChangedFileIcon,
     FileRowStats,
     GlBadge,
     GlButtonGroup,
     GlButton,
+    GlIcon,
     FileRow,
     RecycleScroller,
     GlSearchBoxByType,
+  },
+  inject: {
+    unresolvedThreads: { default: null },
   },
   props: {
     hideFileStats: {
@@ -68,31 +73,37 @@ export default {
       default: null,
     },
   },
-  emits: ['click-file', 'toggle-folder'],
+  emits: ['click-file', 'select-file', 'toggle-folder'],
   data() {
     return {
       search: '',
     };
   },
   computed: {
-    ...mapState(useFileBrowser, ['renderTreeList', 'tree', 'allBlobs', 'flatBlobsList']),
+    ...mapState(useFileBrowser, [
+      'renderTreeList',
+      'tree',
+      'allBlobs',
+      'flatBlobsList',
+      'focusSearchRequest',
+    ]),
     ...mapState(useCodeReview, ['reviewedIds']),
     flatUngroupedList() {
       return this.flatBlobsList.reduce((acc, blob, index) => {
-        const loading = this.isLoading(blob.fileHash);
-        const lastIndex = acc.length;
-        const previous = acc[lastIndex - 1];
-        const adjacentNonHeader = previous?.isHeader ? acc[lastIndex - 2] : previous;
+        const previous = acc[acc.length - 1];
+        const adjacentNonHeader = previous?.isHeader ? acc[acc.length - 2] : previous;
         const isSibling = adjacentNonHeader?.parentPath === blob.parentPath;
-        if (isSibling) return [...acc, { ...blob, loading, level: 1 }];
-        const header = {
-          key: `header-${index}`,
-          path: blob.parentPath,
-          isHeader: true,
-          tree: [],
-          level: 0,
-        };
-        return [...acc, header, { ...blob, loading, level: 1 }];
+        if (!isSibling) {
+          acc.push({
+            key: `header-${index}`,
+            path: blob.parentPath,
+            isHeader: true,
+            tree: [],
+            level: 0,
+          });
+        }
+        acc.push({ ...blob, level: 1 });
+        return acc;
       }, []);
     },
     filteredTreeList() {
@@ -111,8 +122,10 @@ export default {
       }
 
       return this.allBlobs.reduce((acc, folder) => {
-        const tree = folder.tree.filter((f) =>
-          micromatch.contains(f.path, search, { nocase: true }),
+        const tree = folder.tree.filter(
+          (f) =>
+            f.path.includes(search) ||
+            picomatch.isMatch(f.path, search, { contains: true, nocase: true }),
         );
 
         if (tree.length) {
@@ -133,15 +146,11 @@ export default {
       const result = [];
       const createFlatten = (level, hidden) => (item) => {
         const isTree = item.type === 'tree';
-        const loading = !isTree && !item.isHeader && this.isLoading(item.fileHash);
         result.push({
           ...item,
           hidden,
           level: item.isHeader ? 0 : level,
           key: item.key || item.path,
-          loading,
-          active: item.fileHash === this.currentDiffFileId,
-          viewed: this.reviewedIds[item.codeReviewId] ?? this.reviewedIds[item.id],
         });
         const isHidden = hidden || (isTree && !item.opened);
         item.tree.forEach(createFlatten(level + 1, isHidden));
@@ -184,6 +193,25 @@ export default {
         ...result,
       ];
     },
+    folderStats() {
+      const stats = {};
+      if (this.hideFileStats || !this.renderTreeList) return stats;
+      const sum = (item) => {
+        if (item.type === 'blob') {
+          return { addedLines: item.addedLines || 0, removedLines: item.removedLines || 0 };
+        }
+        const total = { addedLines: 0, removedLines: 0 };
+        item.tree.forEach((child) => {
+          const childStats = sum(child);
+          total.addedLines += childStats.addedLines;
+          total.removedLines += childStats.removedLines;
+        });
+        stats[item.path] = total;
+        return total;
+      };
+      this.tree.forEach((item) => sum(item));
+      return stats;
+    },
     treeList() {
       if (!this.renderTreeList && !this.groupBlobsListItems && !this.search)
         return this.flatUngroupedList;
@@ -191,8 +219,34 @@ export default {
       if (this.search) return list;
       return list.filter((item) => !item.hidden);
     },
+    // The scroller renders rows flat, so each row draws its own segments of the tree lines
+    treeGuides() {
+      if (!this.renderTreeList || this.search) return [];
+      const list = this.treeList;
+      // Walking up, continues[level] means a later sibling at that level follows
+      const continues = [];
+      const guides = [];
+      for (let index = list.length - 1; index >= 0; index -= 1) {
+        const { level } = list[index];
+        const row = [];
+        for (let column = 0; column < level - 1; column += 1) {
+          if (continues[column + 1]) row.push({ column, className: 'tree-list-guide-line' });
+        }
+        if (level > 0) {
+          const className = continues[level] ? 'tree-list-guide-branch' : 'tree-list-guide-last';
+          row.push({ column: level - 1, className });
+        }
+        guides[index] = row;
+        continues.length = level;
+        continues[level] = true;
+      }
+      return guides;
+    },
   },
   watch: {
+    focusSearchRequest() {
+      this.$refs.search.focusInput();
+    },
     currentDiffFileId: {
       async handler(hash) {
         if (!hash) return;
@@ -233,10 +287,64 @@ export default {
           .forEach((path) => this.setTreeOpen(path, true));
       }
     },
-    isLoading(fileHash) {
-      return this.loadedFiles && !this.loadedFiles[fileHash];
+    isLoading(item) {
+      if (item.isHeader || item.type === 'tree') return false;
+      return Boolean(this.loadedFiles) && !this.loadedFiles[item.fileHash];
+    },
+    showStats(item) {
+      return (
+        !this.hideFileStats && item.type === 'blob' && Boolean(item.addedLines || item.removedLines)
+      );
+    },
+    collapsedFolderStats(item) {
+      if (item.type !== 'tree' || item.isHeader || item.opened || this.search) return null;
+      const stats = this.folderStats[item.path];
+      return stats?.addedLines || stats?.removedLines ? stats : null;
+    },
+    changeIcon(item) {
+      if (item.type !== 'blob') return null;
+      if (item.tempFile) return this.$options.changeIcons.added;
+      if (item.deleted) return this.$options.changeIcons.deleted;
+      if (item.filePaths.old !== item.filePaths.new) return this.$options.changeIcons.renamed;
+      return null;
+    },
+    unresolvedThreadsCount(item) {
+      if (!this.unresolvedThreads || item.type !== 'blob') return 0;
+      return this.unresolvedThreads.count(item);
+    },
+    unresolvedThreadsLabel(item) {
+      return n__(
+        'MergeRequest|%d unresolved thread',
+        'MergeRequest|%d unresolved threads',
+        this.unresolvedThreadsCount(item),
+      );
+    },
+    highCountTrim,
+    goToFirstUnresolvedThread(item) {
+      this.$emit('select-file', item);
+      this.unresolvedThreads.goToFirst(item);
+    },
+    isViewed(item) {
+      return this.reviewedIds[item.codeReviewId] ?? this.reviewedIds[item.id];
+    },
+    // per-row state changes on every streamed file; resolving it here touches only the rows the
+    // scroller renders instead of rebuilding the whole list
+    rowFile(item) {
+      if (item.isHeader || item.type === 'tree') return item;
+      return {
+        ...item,
+        loading: this.isLoading(item),
+        active: item.fileHash === this.currentDiffFileId,
+        viewed: this.isViewed(item),
+      };
     },
   },
+  changeIcons: {
+    added: { name: 'file-addition', variant: 'success', ariaLabel: __('File added') },
+    deleted: { name: 'file-deletion', variant: 'danger', ariaLabel: __('File deleted') },
+    renamed: { name: 'file-renamed', variant: 'info', ariaLabel: __('File moved') },
+  },
+  CONFLICT_TEXT,
   searchPlaceholder: sprintf(s__('MergeRequest|Search (e.g. *.vue) (%{SHORTCUT})'), {
     SHORTCUT: MR_FOCUS_FILE_BROWSER.defaultKeys[0].toUpperCase(),
   }),
@@ -289,6 +397,7 @@ export default {
     </div>
     <gl-search-box-by-type
       id="diff-tree-search"
+      ref="search"
       v-model="search"
       :placeholder="$options.searchPlaceholder"
       name="diff-tree-search"
@@ -311,29 +420,74 @@ export default {
         key-field="key"
         data-testid="tree-list-scroll"
       >
-        <template #default="{ item }">
+        <template #default="{ item, index }">
+          <span
+            v-for="guide in treeGuides[index]"
+            :key="guide.column"
+            :class="guide.className"
+            :style="{ '--column': guide.column }"
+            class="tree-list-guide"
+            data-testid="tree-list-guide"
+          ></span>
           <file-row
-            :file="item"
+            :file="rowFile(item)"
             :level="item.level"
             :class="{
-              'tree-list-parent': item.level > 0,
-              'is-active': item.active,
-              'is-loading': item.loading,
+              'is-active': item.fileHash === currentDiffFileId,
+              'is-loading': isLoading(item),
             }"
-            :tabindex="item.loading ? -1 : 0"
-            :bold-text="item.type === 'blob' && !item.viewed"
+            :tabindex="isLoading(item) ? -1 : 0"
+            :bold-text="item.type === 'blob' && !isViewed(item)"
             class="diff-file-row gl-relative"
             :data-file-row="item.fileHash"
             @click-tree="$emit('toggle-folder', item.path)"
-            @click-file="!item.loading && $emit('click-file', item)"
-            @click-submodule="!item.loading && $emit('click-file', item)"
+            @click-file="!isLoading(item) && $emit('click-file', item)"
+            @click-submodule="!isLoading(item) && $emit('click-file', item)"
           >
-            <file-row-stats
-              v-if="!hideFileStats && item.type === 'blob'"
-              :file="item"
-              class="gl-mr-2"
-            />
-            <changed-file-icon :file="item" :size="16" :show-tooltip="true" :as-button="false" />
+            <template v-if="item.conflictType && !isLoading(item)" #icon>
+              <gl-icon
+                v-gl-tooltip.right="$options.CONFLICT_TEXT[item.conflictType]"
+                name="error"
+                variant="danger"
+                :size="16"
+                class="gl-relative gl-z-1 gl-mr-2 gl-shrink-0"
+                data-testid="file-conflict-icon"
+              />
+            </template>
+            <span v-if="item.conflictType" class="gl-sr-only">{{
+              $options.CONFLICT_TEXT[item.conflictType]
+            }}</span>
+            <template #actions>
+              <div v-if="item.type === 'blob'" class="gl-flex gl-items-center gl-gap-2 gl-pr-3">
+                <gl-button
+                  v-if="unresolvedThreadsCount(item)"
+                  :aria-label="unresolvedThreadsLabel(item)"
+                  icon="comment"
+                  size="small"
+                  category="tertiary"
+                  class="gl-relative gl-shrink-0 !gl-px-2 !gl-text-sm gl-font-semibold gl-tracking-tight"
+                  :class="{ '-gl-mr-2': !showStats(item) && !changeIcon(item) }"
+                  data-testid="file-unresolved-threads-count"
+                  @click="goToFirstUnresolvedThread(item)"
+                >
+                  {{ highCountTrim(unresolvedThreadsCount(item)) }}
+                </gl-button>
+                <file-row-stats v-if="showStats(item)" :file="item" />
+                <gl-icon
+                  v-if="changeIcon(item)"
+                  v-bind="changeIcon(item)"
+                  class="gl-pointer-events-none -gl-mr-1 gl-shrink-0"
+                  data-testid="file-change-icon"
+                />
+              </div>
+              <div
+                v-else-if="collapsedFolderStats(item)"
+                class="gl-flex gl-shrink-0 gl-items-center gl-pr-3"
+                data-testid="folder-stats"
+              >
+                <file-row-stats :file="collapsedFolderStats(item)" />
+              </div>
+            </template>
           </file-row>
         </template>
         <template #after>

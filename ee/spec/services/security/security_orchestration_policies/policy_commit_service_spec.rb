@@ -54,7 +54,9 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyCommitService, fea
 
           expect(response[:status]).to eq(:error)
           expect(response[:message]).to eq("Invalid policy YAML")
-          expect(response[:details]).to match_array(["property '/scan_execution_policy/0' is missing required keys: enabled, rules, actions"])
+          expect(response[:details]).to match_array(
+            ["property '/scan_execution_policy/0' is missing required keys: enabled, rules, actions"]
+          )
         end
       end
 
@@ -96,7 +98,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyCommitService, fea
           policy_configuration.security_policy_management_project.add_developer(current_user)
         end
 
-        context 'append' do
+        context 'with append operation' do
           it 'does not create branch', :aggregate_failures do
             response = service.execute
 
@@ -105,9 +107,12 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyCommitService, fea
           end
         end
 
-        context 'replace' do
+        context 'with replace operation' do
           let(:operation) { :replace }
-          let(:input_policy_yaml) { build(:scan_execution_policy, name: 'Updated Policy').merge(type: 'scan_execution_policy').to_yaml }
+          let(:input_policy_yaml) do
+            build(:scan_execution_policy, name: 'Updated Policy').merge(type: 'scan_execution_policy').to_yaml
+          end
+
           let(:policy_name) { 'Test Policy' }
 
           it 'creates branch with updated policy', :aggregate_failures do
@@ -135,7 +140,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyCommitService, fea
           end
         end
 
-        context 'remove' do
+        context 'with remove operation' do
           let(:operation) { :remove }
 
           it 'creates branch with removed policy', :aggregate_failures do
@@ -154,7 +159,10 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyCommitService, fea
         describe 'policy YAML annotation' do
           let(:operation) { :replace }
           let(:experiments) { nil }
-          let(:policy_yaml) { build(:orchestration_policy_yaml, scan_execution_policy: [policy_hash], experiments: experiments) }
+          let(:policy_yaml) do
+            build(:orchestration_policy_yaml, scan_execution_policy: [policy_hash], experiments: experiments)
+          end
+
           let(:input_policy_yaml) do
             <<~YAML
               ---
@@ -488,7 +496,13 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyCommitService, fea
       let_it_be(:current_user) { project.first_owner }
 
       let_it_be(:policy_management_project) { create(:project, :small_repo, creator: current_user) }
-      let_it_be(:policy_configuration) { create(:security_orchestration_policy_configuration, security_policy_management_project: policy_management_project, project: project) }
+      let_it_be(:policy_configuration) do
+        create(
+          :security_orchestration_policy_configuration,
+          security_policy_management_project: policy_management_project,
+          project: project
+        )
+      end
 
       before do
         policy_configuration.invalidate_policy_yaml_cache
@@ -502,7 +516,14 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyCommitService, fea
       let_it_be(:current_user) { create(:user, owner_of: group) }
 
       let_it_be(:policy_management_project) { create(:project, :small_repo, creator: current_user) }
-      let_it_be(:policy_configuration) { create(:security_orchestration_policy_configuration, :namespace, security_policy_management_project: policy_management_project, namespace: group) }
+      let_it_be(:policy_configuration) do
+        create(
+          :security_orchestration_policy_configuration,
+          :namespace,
+          security_policy_management_project: policy_management_project,
+          namespace: group
+        )
+      end
 
       before do
         policy_configuration.invalidate_policy_yaml_cache

@@ -3,7 +3,18 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Metrics::Exporter::BaseExporter, feature_category: :durability_metrics do
-  let(:settings) { double('settings') }
+  let(:enabled) { true }
+  let(:port) { 0 }
+  let(:address) { '127.0.0.1' }
+  let(:tls_enabled) { false }
+  let(:test_cert) { nil }
+  let(:test_key) { nil }
+  let(:settings) do
+    Struct.new(:enabled, :port, :address, :tls_enabled, :tls_cert_path, :tls_key_path, keyword_init: true).new(
+      enabled: enabled, port: port, address: address, tls_enabled: tls_enabled,
+      tls_cert_path: test_cert, tls_key_path: test_key)
+  end
+
   let(:log_enabled) { false }
   let(:exporter) { described_class.new(settings, log_enabled: log_enabled, log_file: 'test_exporter.log') }
 
@@ -16,11 +27,6 @@ RSpec.describe Gitlab::Metrics::Exporter::BaseExporter, feature_category: :durab
           Logger: anything,
           AccessLog: anything
         }).and_call_original
-
-      allow(settings).to receive(:enabled).and_return(true)
-      allow(settings).to receive(:port).and_return(0)
-      allow(settings).to receive(:address).and_return('127.0.0.1')
-      allow(settings).to receive(:[]).with('tls_enabled').and_return(false)
     end
 
     after do
@@ -38,11 +44,6 @@ RSpec.describe Gitlab::Metrics::Exporter::BaseExporter, feature_category: :durab
         describe 'with custom settings' do
           let(:port) { 99999 }
           let(:address) { 'sidekiq_exporter_address' }
-
-          before do
-            allow(settings).to receive(:port).and_return(port)
-            allow(settings).to receive(:address).and_return(address)
-          end
 
           it 'starts server with port and address from settings' do
             expect(::WEBrick::HTTPServer).to receive(:new).with(
@@ -95,12 +96,7 @@ RSpec.describe Gitlab::Metrics::Exporter::BaseExporter, feature_category: :durab
           context 'with TLS enabled' do
             let(:test_cert) { Rails.root.join('spec/fixtures/x509_certificate.crt').to_s }
             let(:test_key) { Rails.root.join('spec/fixtures/x509_certificate_pk.key').to_s }
-
-            before do
-              allow(settings).to receive(:[]).with('tls_enabled').and_return(true)
-              allow(settings).to receive(:[]).with('tls_cert_path').and_return(test_cert)
-              allow(settings).to receive(:[]).with('tls_key_path').and_return(test_key)
-            end
+            let(:tls_enabled) { true }
 
             it 'injects the necessary OpenSSL config for WEBrick' do
               expect(::WEBrick::HTTPServer).to receive(:new).with(
@@ -205,11 +201,6 @@ RSpec.describe Gitlab::Metrics::Exporter::BaseExporter, feature_category: :durab
     end
 
     before do
-      allow(settings).to receive(:enabled).and_return(true)
-      allow(settings).to receive(:port).and_return(0)
-      allow(settings).to receive(:address).and_return('127.0.0.1')
-      allow(settings).to receive(:[]).with('tls_enabled').and_return(false)
-
       stub_const('Gitlab::Metrics::Exporter::MetricsMiddleware', fake_collector)
 
       # We want to wrap original method
@@ -265,9 +256,7 @@ RSpec.describe Gitlab::Metrics::Exporter::BaseExporter, feature_category: :durab
   end
 
   describe 'when exporter is disabled' do
-    before do
-      allow(settings).to receive(:enabled).and_return(false)
-    end
+    let(:enabled) { false }
 
     describe '#start' do
       it "doesn't start" do

@@ -40,6 +40,13 @@ module Namespaces
           self_and_descendants(include_self: include_self).as_ids
         end
 
+        def self_and_descendants_of_disjoint_roots
+          unscoped.from(all.select(:traversal_ids), :roots).joins(<<~SQL.squish)
+            INNER JOIN namespaces ON namespaces.traversal_ids >= roots.traversal_ids
+              AND namespaces.traversal_ids < next_traversal_ids_sibling(roots.traversal_ids)
+          SQL
+        end
+
         def self_and_hierarchy
           unscoped.from_union([all.self_and_ancestors, all.self_and_descendants(include_self: false)])
         end

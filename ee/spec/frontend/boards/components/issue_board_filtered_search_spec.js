@@ -120,40 +120,50 @@ describe('IssueBoardFilter', () => {
     });
 
     describe('status token', () => {
-      it('passes Work item status token to BoardFilteredSearch when enabled', async () => {
-        const tokens = mockTokens({
-          fetchLabels: fetchLabelsSpy,
-          fetchIterations: fetchIterationsSpy,
-          showCustomStatusToken: true,
-        });
-        createComponent({
-          statusListsAvailable: true,
-          hasStatusFeature: true,
+      describe('when enabled', () => {
+        let tokens;
+
+        beforeEach(async () => {
+          tokens = mockTokens({
+            fetchLabels: fetchLabelsSpy,
+            fetchIterations: fetchIterationsSpy,
+            showCustomStatusToken: true,
+          });
+          createComponent({
+            statusListsAvailable: true,
+            hasStatusFeature: true,
+          });
+          await waitForPromises();
         });
 
-        await waitForPromises();
-
-        expect(wrapper.findComponent(BoardFilteredSearch).props('tokens')).toEqual(
-          orderBy(tokens, ['title']),
-        );
+        it('passes Work item status token to BoardFilteredSearch', () => {
+          expect(wrapper.findComponent(BoardFilteredSearch).props('tokens')).toEqual(
+            orderBy(tokens, ['title']),
+          );
+        });
       });
 
-      it('does not pass Work item status token to BoardFilteredSearch when feature disabled', async () => {
-        const tokens = mockTokens({
-          fetchLabels: fetchLabelsSpy,
-          fetchIterations: fetchIterationsSpy,
-          showCustomStatusToken: true,
-        });
-        createComponent({
-          statusListsAvailable: false,
-          hasStatusFeature: false,
+      describe('when feature disabled', () => {
+        let tokens;
+
+        beforeEach(async () => {
+          tokens = mockTokens({
+            fetchLabels: fetchLabelsSpy,
+            fetchIterations: fetchIterationsSpy,
+            showCustomStatusToken: true,
+          });
+          createComponent({
+            statusListsAvailable: false,
+            hasStatusFeature: false,
+          });
+          await waitForPromises();
         });
 
-        await waitForPromises();
-
-        expect(wrapper.findComponent(BoardFilteredSearch).props('tokens')).not.toEqual(
-          orderBy(tokens, ['title']),
-        );
+        it('does not pass Work item status token to BoardFilteredSearch', () => {
+          expect(wrapper.findComponent(BoardFilteredSearch).props('tokens')).not.toEqual(
+            orderBy(tokens, ['title']),
+          );
+        });
       });
     });
 
@@ -186,39 +196,47 @@ describe('IssueBoardFilter', () => {
         ],
       };
 
-      it('includes task-only custom field filter when `workItemTasksOnBoards` flag is enabled', async () => {
-        createComponent({
-          hasCustomFieldsFeature: true,
-          workItemTasksOnBoards: true,
-          customFieldsData: [taskOnlyCustomField, issueAndTaskCustomField],
+      describe('when `workItemTasksOnBoards` flag is enabled', () => {
+        let customFieldTokens;
+
+        beforeEach(async () => {
+          createComponent({
+            hasCustomFieldsFeature: true,
+            workItemTasksOnBoards: true,
+            customFieldsData: [taskOnlyCustomField, issueAndTaskCustomField],
+          });
+          await waitForPromises();
+          const tokens = wrapper.findComponent(BoardFilteredSearch).props('tokens');
+          customFieldTokens = tokens.filter((token) => token.type.startsWith('custom-field'));
         });
 
-        await waitForPromises();
-
-        const tokens = wrapper.findComponent(BoardFilteredSearch).props('tokens');
-        const customFieldTokens = tokens.filter((token) => token.type.startsWith('custom-field'));
-
-        expect(customFieldTokens).toHaveLength(2);
-        expect(customFieldTokens.map((token) => token.title)).toEqual([
-          'Issue and Task field',
-          'Task only field',
-        ]);
+        it('includes task-only custom field filter', () => {
+          expect(customFieldTokens).toHaveLength(2);
+          expect(customFieldTokens.map((token) => token.title)).toEqual([
+            'Issue and Task field',
+            'Task only field',
+          ]);
+        });
       });
 
-      it('excludes task-only custom field filter when `workItemTasksOnBoards` flag is disabled', async () => {
-        createComponent({
-          hasCustomFieldsFeature: true,
-          workItemTasksOnBoards: false,
-          customFieldsData: [taskOnlyCustomField, issueAndTaskCustomField],
+      describe('when `workItemTasksOnBoards` flag is disabled', () => {
+        let customFieldTokens;
+
+        beforeEach(async () => {
+          createComponent({
+            hasCustomFieldsFeature: true,
+            workItemTasksOnBoards: false,
+            customFieldsData: [taskOnlyCustomField, issueAndTaskCustomField],
+          });
+          await waitForPromises();
+          const tokens = wrapper.findComponent(BoardFilteredSearch).props('tokens');
+          customFieldTokens = tokens.filter((token) => token.type.startsWith('custom-field'));
         });
 
-        await waitForPromises();
-
-        const tokens = wrapper.findComponent(BoardFilteredSearch).props('tokens');
-        const customFieldTokens = tokens.filter((token) => token.type.startsWith('custom-field'));
-
-        expect(customFieldTokens).toHaveLength(1);
-        expect(customFieldTokens[0].title).toBe('Issue and Task field');
+        it('excludes task-only custom field filter', () => {
+          expect(customFieldTokens).toHaveLength(1);
+          expect(customFieldTokens[0].title).toBe('Issue and Task field');
+        });
       });
 
       it('includes issue-only custom fields regardless of `workItemTasksOnBoards` flag', async () => {

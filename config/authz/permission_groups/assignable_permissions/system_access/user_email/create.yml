@@ -2,6 +2,8 @@
 name: create_user_email
 description: Grants the ability to create user email addresses
 deprecated: true
+replaced_by:
+  - create_email
 boundaries:
   - user
 available_for:

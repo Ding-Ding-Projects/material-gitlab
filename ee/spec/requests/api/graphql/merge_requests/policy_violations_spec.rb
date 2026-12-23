@@ -134,6 +134,10 @@ RSpec.describe 'Query.project.mergeRequest.policyViolations', feature_category: 
             scan_result_policy_read: policy3, approval_policy_rule: any_mr_policy_rule, name: 'Any MR')
         end
 
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+        let(:boundary_object) { project }
+        let(:violations_path) { [:project, :merge_request, :policy_violations] }
+
         context 'with license scanning violations' do
           before do
             create(:scan_result_policy_violation, :license_scanning, merge_request: merge_request, project: project,
@@ -147,6 +151,25 @@ RSpec.describe 'Query.project.mergeRequest.policyViolations', feature_category: 
                 licenseScanning: [{ license: 'MIT', dependencies: %w[A B], url: nil }],
                 policies: [{ name: 'License policy', reportType: 'LICENSE_SCANNING' }]
               }.deep_stringify_keys))
+          end
+
+          it_behaves_like 'authorizing granular token permissions for GraphQL',
+            [:read_project, :read_merge_request, :read_vulnerability]
+
+          it_behaves_like 'denying a granular token that only authorizes the parent of a field',
+            [:read_project, :read_merge_request] do
+            let(:parent_data_path) { [:project, :merge_request] }
+            let(:field_data_path) { violations_path }
+          end
+
+          it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+            [:read_project, :read_merge_request, :read_vulnerability] do
+            let(:skipped_data_path) { violations_path + [:policies, 0, :name] }
+          end
+
+          it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+            [:read_project, :read_merge_request, :read_vulnerability] do
+            let(:skipped_data_path) { violations_path + [:license_scanning, 0, :license] }
           end
         end
 
@@ -181,6 +204,16 @@ RSpec.describe 'Query.project.mergeRequest.policyViolations', feature_category: 
               ]
             ))
           end
+
+          it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+            [:read_project, :read_merge_request, :read_vulnerability] do
+            let(:skipped_data_path) { violations_path + [:new_scan_finding, 0, :name] }
+          end
+
+          it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+            [:read_project, :read_merge_request, :read_vulnerability] do
+            let(:skipped_data_path) { violations_path + [:comparison_pipelines, 0, :report_type] }
+          end
         end
 
         context 'with previous scan finding violations' do
@@ -206,6 +239,11 @@ RSpec.describe 'Query.project.mergeRequest.policyViolations', feature_category: 
               'policies' => [{ 'name' => 'Scans', 'reportType' => 'SCAN_FINDING' }]
             ))
           end
+
+          it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+            [:read_project, :read_merge_request, :read_vulnerability] do
+            let(:skipped_data_path) { violations_path + [:previous_scan_finding, 0, :name] }
+          end
         end
 
         context 'with any_merge_request violations' do
@@ -226,6 +264,11 @@ RSpec.describe 'Query.project.mergeRequest.policyViolations', feature_category: 
               ]
             ))
           end
+
+          it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+            [:read_project, :read_merge_request, :read_vulnerability] do
+            let(:skipped_data_path) { violations_path + [:any_merge_request, 0, :name] }
+          end
         end
 
         context 'with violation errors' do
@@ -243,6 +286,11 @@ RSpec.describe 'Query.project.mergeRequest.policyViolations', feature_category: 
                 'data' => { 'missing_scans' => ['secret_detection'] })],
               'policies' => [{ 'name' => 'Scans', 'reportType' => 'SCAN_FINDING' }]
             ))
+          end
+
+          it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+            [:read_project, :read_merge_request, :read_vulnerability] do
+            let(:skipped_data_path) { violations_path + [:errors, 0, :error] }
           end
         end
       end

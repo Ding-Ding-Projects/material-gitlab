@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Lfs::Client do
+RSpec.describe Gitlab::Lfs::Client, feature_category: :source_code_management do
   let(:base_url) { "https://example.com" }
   let(:username) { 'user' }
   let(:password) { 'password' }
@@ -38,14 +38,9 @@ RSpec.describe Gitlab::Lfs::Client do
   subject(:lfs_client) { described_class.new(base_url, credentials: credentials) }
 
   describe '#batch' do
-    # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-    # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-    # subject, or an in-memory mutation that survives reload/refind). Do not
-    # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-    # (see gitlab-org/gitlab#602925).
-    let_it_be(:objects, freeze: false) { create_list(:lfs_object, 3) }
+    let(:objects) { build_stubbed_list(:lfs_object, 3) }
 
-    context 'server returns 200 OK' do
+    context 'when server returns 200 OK' do
       it 'makes a successful batch request' do
         stub = stub_batch(
           objects: objects,
@@ -63,7 +58,7 @@ RSpec.describe Gitlab::Lfs::Client do
       end
     end
 
-    context 'server returns 400 error' do
+    context 'when server returns 400 error' do
       it 'raises an error' do
         stub_batch(objects: objects, headers: basic_auth_headers).to_return(status: 400)
 
@@ -71,15 +66,15 @@ RSpec.describe Gitlab::Lfs::Client do
       end
     end
 
-    context 'server returns 500 error' do
+    context 'when server returns 500 error' do
       it 'raises an error' do
-        stub_batch(objects: objects, headers: basic_auth_headers).to_return(status: 400)
+        stub_batch(objects: objects, headers: basic_auth_headers).to_return(status: 500)
 
         expect { lfs_client.batch!('upload', objects) }.to raise_error(/Failed/)
       end
     end
 
-    context 'server returns an exotic transfer method' do
+    context 'when server returns an exotic transfer method' do
       it 'raises an error' do
         stub_batch(
           objects: objects,
@@ -104,19 +99,14 @@ RSpec.describe Gitlab::Lfs::Client do
         'User-Agent' => git_lfs_user_agent
       }.merge(headers)
 
-      stub_request(:post, base_url + '/info/lfs/objects/batch').with(body: body, headers: headers)
+      stub_request(:post, "#{base_url}/info/lfs/objects/batch").with(body: body, headers: headers)
     end
   end
 
   describe "#upload" do
-    # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-    # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-    # subject, or an in-memory mutation that survives reload/refind). Do not
-    # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-    # (see gitlab-org/gitlab#602925).
-    let_it_be(:object, freeze: false) { create(:lfs_object) }
+    let(:object) { build_stubbed(:lfs_object) }
 
-    context 'server returns 200 OK to an authenticated request' do
+    context 'when server returns 200 OK to an authenticated request' do
       it "makes an HTTP PUT with expected parameters" do
         stub_upload(object: object, headers: upload_action['header']).to_return(status: 200)
 
@@ -124,7 +114,7 @@ RSpec.describe Gitlab::Lfs::Client do
       end
     end
 
-    context 'server returns 200 OK with a chunked transfer request' do
+    context 'when server returns 200 OK with a chunked transfer request' do
       before do
         upload_action['header']['Transfer-Encoding'] = 'gzip, chunked'
       end
@@ -136,7 +126,7 @@ RSpec.describe Gitlab::Lfs::Client do
       end
     end
 
-    context 'server returns 200 OK with a username and password in the URL' do
+    context 'when server returns 200 OK with a username and password in the URL' do
       let(:base_url) { "https://someuser:testpass@example.com" }
 
       it "makes an HTTP PUT with expected parameters" do
@@ -150,10 +140,10 @@ RSpec.describe Gitlab::Lfs::Client do
       end
     end
 
-    context 'no credentials in client' do
+    context 'with no credentials in client' do
       subject(:lfs_client) { described_class.new(base_url, credentials: {}) }
 
-      context 'server returns 200 OK with credentials in URL' do
+      context 'when server returns 200 OK with credentials in URL' do
         let(:creds) { 'someuser:testpass' }
         let(:base_url) { "https://#{creds}@example.com" }
         let(:auth_headers) { { 'Authorization' => "Basic #{Base64.strict_encode64(creds)}" } }
@@ -170,7 +160,7 @@ RSpec.describe Gitlab::Lfs::Client do
       end
     end
 
-    context 'server returns 200 OK to an unauthenticated request' do
+    context 'when server returns 200 OK to an unauthenticated request' do
       it "makes an HTTP PUT with expected parameters" do
         stub = stub_upload(
           object: object,
@@ -183,7 +173,7 @@ RSpec.describe Gitlab::Lfs::Client do
       end
     end
 
-    context 'request is not marked as authenticated but includes an authorization header' do
+    context 'when request is not marked as authenticated but includes an authorization header' do
       it 'prefers the provided authorization header' do
         stub = stub_upload(
           object: object,
@@ -196,7 +186,7 @@ RSpec.describe Gitlab::Lfs::Client do
       end
     end
 
-    context 'LFS object has no file' do
+    context 'when LFS object has no file' do
       let(:object) { LfsObject.new }
 
       it 'makes an HTTP PUT with expected parameters' do
@@ -211,7 +201,7 @@ RSpec.describe Gitlab::Lfs::Client do
       end
     end
 
-    context 'server returns 400 error' do
+    context 'when server returns 400 error' do
       it 'raises an error' do
         stub_upload(object: object, headers: upload_action['header']).to_return(status: 400)
 
@@ -219,7 +209,7 @@ RSpec.describe Gitlab::Lfs::Client do
       end
     end
 
-    context 'server returns 500 error' do
+    context 'when server returns 500 error' do
       it 'raises an error' do
         stub_upload(object: object, headers: upload_action['header']).to_return(status: 500)
 
@@ -247,9 +237,9 @@ RSpec.describe Gitlab::Lfs::Client do
   end
 
   describe "#verify" do
-    let_it_be(:object, freeze: false) { create(:lfs_object) }
+    let(:object) { build_stubbed(:lfs_object) }
 
-    context 'server returns 200 OK to an authenticated request' do
+    context 'when server returns 200 OK to an authenticated request' do
       it "makes an HTTP POST with expected parameters" do
         stub_verify(object: object, headers: verify_action['header']).to_return(status: 200)
 
@@ -257,7 +247,7 @@ RSpec.describe Gitlab::Lfs::Client do
       end
     end
 
-    context 'server returns 200 OK with a username and password in the URL' do
+    context 'when server returns 200 OK with a username and password in the URL' do
       let(:base_url) { "https://someuser:testpass@example.com" }
 
       it "makes an HTTP PUT with expected parameters" do
@@ -271,7 +261,7 @@ RSpec.describe Gitlab::Lfs::Client do
       end
     end
 
-    context 'server returns 200 OK to an unauthenticated request' do
+    context 'when server returns 200 OK to an unauthenticated request' do
       it "makes an HTTP POST with expected parameters" do
         stub = stub_verify(
           object: object,
@@ -284,7 +274,7 @@ RSpec.describe Gitlab::Lfs::Client do
       end
     end
 
-    context 'request is not marked as authenticated but includes an authorization header' do
+    context 'when request is not marked as authenticated but includes an authorization header' do
       it 'prefers the provided authorization header' do
         stub = stub_verify(
           object: object,
@@ -297,7 +287,7 @@ RSpec.describe Gitlab::Lfs::Client do
       end
     end
 
-    context 'server returns 400 error' do
+    context 'when server returns 400 error' do
       it 'raises an error' do
         stub_verify(object: object, headers: verify_action['header']).to_return(status: 400)
 
@@ -305,7 +295,7 @@ RSpec.describe Gitlab::Lfs::Client do
       end
     end
 
-    context 'server returns 500 error' do
+    context 'when server returns 500 error' do
       it 'raises an error' do
         stub_verify(object: object, headers: verify_action['header']).to_return(status: 500)
 

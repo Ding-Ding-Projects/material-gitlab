@@ -6,9 +6,8 @@ import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { createAlert } from '~/alert';
 import { s__ } from '~/locale';
 import { TYPENAME_VULNERABILITY } from '~/graphql_shared/constants';
-import TokenValidityBadge from 'ee/vue_shared/security_reports/components/token_validity_badge.vue';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
-import refreshSecurityFindingTokenStatusMutation from 'ee/security_dashboard/graphql/mutations/refresh_security_finding_token_status.mutation.graphql';
+import TokenValidityBadge from 'ee/vulnerability_management_domain/components/token_validity_badge.vue';
+import refreshSecurityFindingTokenStatusMutation from 'ee/vulnerabilities/graphql/mutations/refresh_security_finding_token_status.mutation.graphql';
 import { FINDING_MODAL_ERROR_CONTAINER_ID } from 'ee/security_dashboard/constants';
 import refreshFindingTokenStatusMutation from '../graphql/mutations/refresh_finding_token_status.mutation.graphql';
 
@@ -20,7 +19,7 @@ export default {
     TokenValidityBadge,
     GlTooltip,
   },
-  mixins: [glFeatureFlagMixin(), InternalEvents.mixin()],
+  mixins: [InternalEvents.mixin()],
   props: {
     findingTokenStatus: {
       type: Object,

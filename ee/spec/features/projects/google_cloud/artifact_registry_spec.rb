@@ -22,7 +22,7 @@ RSpec.describe 'Google Artifact Registry', :js, feature_category: :container_reg
 
   let(:image) { 'ruby' }
   let(:digest) { 'sha256:4ca5c21b' }
-  let(:client_double) { instance_double('::GoogleCloud::ArtifactRegistry::Client') }
+  let(:client_double) { instance_double(::GoogleCloud::ArtifactRegistry::Client) }
   let(:page_token) { nil }
   let(:order_by) { 'update_time desc' }
   let(:page_size) { nil }
@@ -39,7 +39,7 @@ RSpec.describe 'Google Artifact Registry', :js, feature_category: :container_reg
     Google::Cloud::ArtifactRegistry::V1::DockerImage.new(
       name: name,
       uri: "us-east1-docker.pkg.dev/#{artifact_registry_integration.artifact_registry_project_id}/" \
-           "demo/#{image}@#{digest}",
+        "demo/#{image}@#{digest}",
       tags: ['97c58898'],
       image_size_bytes: 304_121_628,
       media_type: 'application/vnd.docker.distribution.manifest.v2+json',
@@ -65,7 +65,7 @@ RSpec.describe 'Google Artifact Registry', :js, feature_category: :container_reg
   it 'passes axe automated accessibility testing' do
     visit_page
 
-    expect(page).to have_content(image)
+    expect(page).to have_text(image)
     expect(page).to be_axe_clean.within_testid('artifact-registry-list-page')
   end
 
@@ -86,7 +86,7 @@ RSpec.describe 'Google Artifact Registry', :js, feature_category: :container_reg
       it 'does not show group settings link' do
         visit_page
 
-        expect(page).not_to have_link('Configure in settings',
+        expect(page).to have_no_link('Configure in settings',
           href: edit_project_settings_integration_path(project, ::Integrations::GoogleCloudPlatform::ArtifactRegistry))
       end
     end

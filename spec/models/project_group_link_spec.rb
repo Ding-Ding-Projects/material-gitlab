@@ -63,26 +63,73 @@ RSpec.describe ProjectGroupLink, feature_category: :groups_and_projects do
     it { expect(described_class.search('not-a-group-name')).to be_empty }
   end
 
-  describe '#owner_access?' do
-    it 'returns true for links with OWNER access' do
-      link = create(:project_group_link, :owner)
-
-      expect(link.owner_access?).to be(true)
-    end
-
-    it 'returns false for links without OWNER access' do
-      link = create(:project_group_link, :guest)
-
-      expect(link.owner_access?).to be(false)
-    end
-  end
-
   describe '#human_access' do
     it 'delegates to Gitlab::Access' do
       project_group_link = create(:project_group_link, :reporter)
       expect(Gitlab::Access).to receive(:human_access).with(project_group_link.group_access).and_call_original
 
       expect(project_group_link.human_access).to eq('Reporter')
+    end
+  end
+
+  describe 'database triggers on project_group_links', feature_category: :permissions do
+    let_it_be(:project) { create(:project) }
+    let_it_be(:other_project) { create(:project) }
+    let_it_be(:group) { create(:group) }
+    let_it_be(:other_group) { create(:group) }
+
+    def refresh_events_for(project)
+      Authz::ProjectAuthorizations::RefreshEvent.project.where(target_id: project.id)
+    end
+
+    def link_attributes(group)
+      { project_id: project.id, group_id: group.id, group_access: Gitlab::Access::DEVELOPER }
+    end
+
+    it 'queues the project when a share is added' do
+      expect { create(:project_group_link, project: project, group: group) }
+        .to change { refresh_events_for(project).count }.by(1)
+    end
+
+    it 'queues the project once when shares are added in one statement' do
+      expect { described_class.insert_all([link_attributes(group), link_attributes(other_group)]) }
+        .to change { refresh_events_for(project).count }.by(1)
+    end
+
+    # delete and update_all skip callbacks, so only the trigger can queue these.
+    it 'queues the project when a share is removed' do
+      link = create(:project_group_link, project: project, group: group)
+
+      expect { link.delete }.to change { refresh_events_for(project).count }.by(1)
+    end
+
+    it 'queues the project when the access level of a share changes' do
+      link = create(:project_group_link, project: project, group: group)
+
+      expect { described_class.where(id: link.id).update_all(group_access: Gitlab::Access::MAINTAINER) }
+        .to change { refresh_events_for(project).count }.by(1)
+    end
+
+    it 'queues both projects when a share moves to another project' do
+      link = create(:project_group_link, project: project, group: group)
+
+      expect { link.update_column(:project_id, other_project.id) }
+        .to change { refresh_events_for(project).count }.by(1)
+        .and change { refresh_events_for(other_project).count }.by(1)
+    end
+
+    it 'queues the project when a share moves to another group' do
+      link = create(:project_group_link, project: project, group: group)
+
+      expect { link.update_column(:group_id, other_group.id) }
+        .to change { refresh_events_for(project).count }.by(1)
+    end
+
+    it 'queues nothing when a column that does not affect access changes' do
+      link = create(:project_group_link, project: project, group: group)
+
+      expect { link.update!(expires_at: 1.week.from_now.to_date) }
+        .not_to change { refresh_events_for(project).count }
     end
   end
 end

@@ -2,22 +2,22 @@
 
 require 'spec_helper'
 
-RSpec.describe API::Ai::DuoWorkflows::CodeReview, :with_current_organization, feature_category: :duo_code_review do
+RSpec.describe API::Ai::DuoWorkflows::CodeReview, :with_current_organization, feature_category: :dap_code_review do
   include HttpBasicAuthHelpers
 
   shared_context 'with DAP Duo Code Review enabled' do
     before do
-      allow(::Ai::DuoCodeReview).to receive(:dap?).and_return(true)
+      allow(::Gitlab::Duo::CodeReview).to receive(:dap?).and_return(true)
     end
   end
 
   shared_context 'with DAP Duo Code Review disabled' do
     before do
-      allow(::Ai::DuoCodeReview).to receive(:dap?).and_return(false)
+      allow(::Gitlab::Duo::CodeReview).to receive(:dap?).and_return(false)
     end
   end
 
-  let_it_be(:foundational_flow) { Ai::Catalog::FoundationalFlow['code_review/v1'] }
+  let_it_be(:foundational_flow) { Ai::Catalog::FoundationalFlow.code_review_v1 }
   let_it_be(:organization) { create(:common_organization) }
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, :repository, group: group) }
@@ -61,12 +61,6 @@ RSpec.describe API::Ai::DuoWorkflows::CodeReview, :with_current_organization, fe
     # Create bot user: The code under test implicitly creates this, causing
     # the specs for POST going over the query limit of 100
     create(:user, :duo_code_review_bot)
-  end
-
-  before do
-    # Clear memoization to prevent state leakage from other specs that may have
-    # called catalog_item before ai_catalog_items records were created
-    foundational_flow.clear_memoization(:catalog_item)
   end
 
   describe 'POST /ai/duo_workflows/code_review/add_comments' do
@@ -235,7 +229,7 @@ RSpec.describe API::Ai::DuoWorkflows::CodeReview, :with_current_organization, fe
         }
       end
 
-      it 'returns not found', quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/24186' do
+      it 'returns not found' do
         post api(path, user, oauth_access_token: token), params: params
 
         expect(response).to have_gitlab_http_status(:not_found)
@@ -325,8 +319,7 @@ RSpec.describe API::Ai::DuoWorkflows::CodeReview, :with_current_organization, fe
         end
       end
 
-      it 'accepts project path and returns success',
-        quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/24188' do
+      it 'accepts project path and returns success' do
         post api(path, user, oauth_access_token: token), params: params
 
         expect(response).to have_gitlab_http_status(:created)
@@ -334,7 +327,7 @@ RSpec.describe API::Ai::DuoWorkflows::CodeReview, :with_current_organization, fe
       end
     end
 
-    describe '#verify_composite_identity!' do
+    describe '#verify_flow_composite_identity!' do
       include_context 'with DAP Duo Code Review enabled'
 
       context 'when service account does not match the toplevel group service account' do
@@ -356,8 +349,7 @@ RSpec.describe API::Ai::DuoWorkflows::CodeReview, :with_current_organization, fe
           project.add_developer(mismatched_service_account)
         end
 
-        it 'returns forbidden',
-          quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/24189' do
+        it 'returns forbidden' do
           post api(path, user, oauth_access_token: mismatched_token), params: params
 
           expect(response).to have_gitlab_http_status(:forbidden)

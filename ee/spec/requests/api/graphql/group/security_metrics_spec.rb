@@ -157,6 +157,15 @@ RSpec.describe 'Security metrics through GroupQuery', :elastic_helpers, :freeze_
         end
       end
 
+      # Vulnerability: Read, which SecurityMetrics requires, has no group boundary.
+      it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_group do
+        let(:user) { current_user }
+        let(:boundary_object) { group }
+        let(:parent_data_path) { %i[group] }
+        let(:field_data_path) { %i[group security_metrics] }
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+      end
+
       it 'returns security metrics successfully' do
         simple_query = graphql_query_for(
           'group',
@@ -770,6 +779,110 @@ RSpec.describe 'Security metrics through GroupQuery', :elastic_helpers, :freeze_
         by_project_nodes&.first, :project, :group, :parent, :projects, :nodes
       )
       parent_projects&.pluck('name') || []
+    end
+  end
+
+  describe 'mttrOverTime', :elastic_delete_by_query, :sidekiq_inline do
+    let_it_be(:remediated_week) { Time.current.utc.beginning_of_week(:monday) - 1.week }
+
+    let_it_be(:vulnerability) do
+      create(:vulnerability, :with_finding, :resolved, severity: :critical, report_type: :sast, project: project_1,
+        detected_at: remediated_week - 2.days, resolved_at: remediated_week + 1.day)
+    end
+
+    let(:mttr_over_time_data) { security_metrics_data['mttrOverTime'] }
+    let(:mttr_query) do
+      graphql_query_for('group', { 'fullPath' => group.full_path }, <<~FIELDS)
+        securityMetrics {
+          __typename
+          mttrOverTime(startDate: "#{remediated_week.to_date.iso8601}", endDate: "#{Date.current.iso8601}") {
+            startDate endDate count sumDays mttr
+            bySeverity { severity count sumDays mttr }
+            byReportType { reportType count sumDays mttr }
+          }
+        }
+      FIELDS
+    end
+
+    before_all do
+      group.add_maintainer(current_user)
+    end
+
+    before do
+      Elastic::ProcessBookkeepingService.track!(vulnerability)
+      ensure_elasticsearch_index!
+
+      post_graphql(mttr_query, current_user: current_user)
+    end
+
+    it_behaves_like 'a dense mttrOverTime response'
+  end
+
+  describe 'vulnerabilitiesResolvedBySource', :elastic_delete_by_query, :sidekiq_inline do
+    let_it_be(:resolved_project) { project_1 }
+
+    let(:resolved_by_source_enabled) { true }
+    let(:start_date) { '2026-10-01' }
+    let(:resolved_by_source_query) do
+      graphql_query_for('group', { 'fullPath' => group.full_path }, <<~FIELDS)
+        securityMetrics {
+          __typename
+          vulnerabilitiesResolvedBySource(startDate: "#{start_date}", endDate: "2026-10-31") { source count }
+        }
+      FIELDS
+    end
+
+    before_all do
+      group.add_maintainer(current_user)
+    end
+
+    include_context 'with vulnerabilities resolved by AI and by a human'
+
+    before do
+      stub_feature_flags(security_dashboard_resolved_by_source_chart: resolved_by_source_enabled)
+
+      post_graphql(resolved_by_source_query, current_user: current_user)
+    end
+
+    it 'returns the resolved vulnerability count per source', :aggregate_failures do
+      expect(graphql_errors).to be_nil
+      expect(security_metrics_data['vulnerabilitiesResolvedBySource'])
+        .to eq([{ 'source' => 'AI', 'count' => 1 }, { 'source' => 'HUMAN', 'count' => 1 }])
+    end
+
+    it 'counts only vulnerabilities in the selected project', :aggregate_failures do
+      vulnerability = create(:vulnerability, :with_finding, :resolved, project: project_2,
+        detected_at: resolved_at - 5.days, resolved_at: resolved_at)
+      Elastic::ProcessBookkeepingService.track!(vulnerability)
+      ensure_elasticsearch_index!
+      filtered_query = graphql_query_for('group', { 'fullPath' => group.full_path }, <<~FIELDS)
+        securityMetrics(projectId: ["#{project_2.to_global_id}"]) {
+          vulnerabilitiesResolvedBySource(startDate: "2026-10-01", endDate: "2026-10-31") { source count }
+        }
+      FIELDS
+
+      post_graphql(filtered_query, current_user: current_user)
+
+      expect(graphql_errors).to be_nil
+      expect(security_metrics_data['vulnerabilitiesResolvedBySource'])
+        .to eq([{ 'source' => 'AI', 'count' => 0 }, { 'source' => 'HUMAN', 'count' => 1 }])
+    end
+
+    context 'when the start date is after the end date' do
+      let(:start_date) { '2026-11-01' }
+
+      it 'returns an error' do
+        expect(graphql_errors.first['message']).to eq('start date cannot be after end date')
+      end
+
+      context 'when the security_dashboard_resolved_by_source_chart feature flag is disabled' do
+        let(:resolved_by_source_enabled) { false }
+
+        it 'returns null without an error' do
+          expect(graphql_errors).to be_nil
+          expect(security_metrics_data['vulnerabilitiesResolvedBySource']).to be_nil
+        end
+      end
     end
   end
 

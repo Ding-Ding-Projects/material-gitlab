@@ -42,7 +42,7 @@ namespace :gitlab do
 
           dataset = []
           response.body.each_line do |line|
-            json_line = ::Gitlab::Json.parse(line)
+            json_line = ::Gitlab::Json::SafeParser.parse(line)
             job_id = json_line.dig('inputs', 'job_id')
             trace = json_line.dig('inputs', 'trace')
 
@@ -113,7 +113,7 @@ namespace :gitlab do
 
           sha = project.repository&.commit&.sha
 
-          FactoryBot.create(:ci_empty_pipeline, status: :failed, project: project,
+          FactoryBot.create(:ci_pipeline, status: :failed, project: project,
             ref: 'main', sha: sha, partition_id: partition_id, user: user).tap do |pipeline|
             FactoryBot.create(:ci_stage, :failed, pipeline: pipeline, name: 'test').tap do |stage|
               FactoryBot.create(:ci_build, :failed, pipeline: pipeline, ci_stage: stage,

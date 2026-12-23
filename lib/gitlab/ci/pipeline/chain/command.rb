@@ -32,6 +32,10 @@ module Gitlab
             linting
           end
 
+          def allocate_pipeline_iid?
+            !readonly?
+          end
+
           def branch?
             ref_resolver.branch?
           end
@@ -63,7 +67,12 @@ module Gitlab
           strong_memoize_attr :ref_exists?
 
           def sha
-            project.commit(origin_sha || resolved_ref).try(:id)
+            commit_id = origin_sha || resolved_ref
+            unless Feature.enabled?(:ci_pipeline_commit_lookup_raises_gitaly_errors, project)
+              return project.commit(commit_id).try(:id)
+            end
+
+            find_commit_id(commit_id)
           end
           strong_memoize_attr :sha
 
@@ -115,7 +124,7 @@ module Gitlab
           end
 
           def jobs_count_in_alive_pipelines
-            project.all_pipelines.jobs_count_in_alive_pipelines
+            ::Ci::ProjectPipelines.new(project).all_pipelines.jobs_count_in_alive_pipelines
           end
           strong_memoize_attr :jobs_count_in_alive_pipelines
 
@@ -123,10 +132,10 @@ module Gitlab
             step = step_class.name.underscore.parameterize(separator: '_')
             logger.observe("pipeline_step_#{step}_duration_s", duration, once: true)
 
-            if Feature.enabled?(:ci_pipeline_creation_step_duration_tracking, type: :ops)
-              metrics.pipeline_creation_step_duration_histogram
-                .observe({ step: step_class.name }, duration.seconds)
-            end
+            return if Feature.disabled?(:ci_pipeline_creation_step_duration_tracking, type: :ops)
+
+            metrics.pipeline_creation_step_duration_histogram
+              .observe({ step: step_class.name }, duration.seconds)
           end
 
           def observe_creation_duration(duration)
@@ -161,9 +170,32 @@ module Gitlab
           strong_memoize_attr :resolved_ref
 
           def ref_resolver
-            Gitlab::Git::RefResolver.new(project.repository, origin_ref)
+            Gitlab::Git::RefResolver.new(
+              project.repository, origin_ref, skip_existence_check: skip_ref_existence_check?)
           end
           strong_memoize_attr :ref_resolver
+
+          # Like jobs, child pipelines rely on the parent pipeline's ref validation. Only merge request pipelines
+          # qualify: their jobs fetch just the persistent pipeline ref, while other jobs also fetch the ref itself
+          # and would all fail once it is deleted.
+          def skip_ref_existence_check?
+            creates_child_pipeline? &&
+              MergeRequest.merge_request_ref?(origin_ref) &&
+              merge_request.present?
+          end
+
+          # @note Like `project.commit`, a nil commit ID means the default branch. Unlike it, this raises Gitaly
+          #   command errors, so an outage is not reported as a missing commit.
+          # @param commit_id [String, nil]
+          # @return [String, nil]
+          def find_commit_id(commit_id)
+            commit_id ||= project.repository.root_ref
+            return unless Gitlab::Git::Commit.valid?(commit_id)
+
+            Gitlab::Git::Commit.find_commit(project.repository.raw_repository, commit_id)&.id
+          rescue ArgumentError, Gitlab::Git::Repository::NoRepository
+            nil
+          end
 
           def gitlab_org_project?
             project.full_path == 'gitlab-org/gitlab'

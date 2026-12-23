@@ -76,10 +76,14 @@ describe('Error Alert', () => {
       expect(findAlert().html()).toContain(friendlyErrorHTML);
     });
 
-    it('emits a dismiss event when dismissing the error', () => {
-      findAlert().vm.$emit('dismiss');
+    describe('when dismissing the error', () => {
+      beforeEach(() => {
+        findAlert().vm.$emit('dismiss');
+      });
 
-      expect(dismissListenerSpy).toHaveBeenCalledTimes(1);
+      it('emits a dismiss event', () => {
+        expect(dismissListenerSpy).toHaveBeenCalledTimes(1);
+      });
     });
 
     it('passes no button properties', () => {

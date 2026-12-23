@@ -8,7 +8,7 @@ module Types
           graphql_name 'AuditEventStreamingHTTPNamespaceFilter'
 
           description 'Represents a subgroup or project filter that belongs to ' \
-                      'an external audit event streaming destination.'
+            'an external audit event streaming destination.'
 
           authorize :admin_external_audit_events
 

@@ -10,21 +10,20 @@ RSpec.describe 'projects/settings/merge_requests/_suggested_reviewers_settings',
   before do
     assign(:project, project)
 
-    allow(view).to receive(:expanded).and_return(true)
-    allow(view).to receive(:current_user).and_return(user)
-    allow(project).to receive(:suggested_reviewers_available?).and_return(true)
+    allow(view).to receive_messages(expanded: true, current_user: user)
+    allow(::Gitlab::Duo::SuggestedReviewers).to receive(:available?).with(project).and_return(true)
   end
 
   context 'when user can create access tokens' do
     before do
-      allow(user).to receive(:can?).with(:create_resource_access_tokens, project).and_return(true)
+      allow(view).to receive(:can?).with(user, :create_resource_access_token, project).and_return(true)
     end
 
     it 'renders the settings title', :aggregate_failures do
       render
 
-      expect(rendered).to have_content 'Suggested reviewers'
-      expect(rendered).to have_content "Get suggestions for reviewers based on GitLab's machine learning tool."
+      expect(rendered).to have_text 'Suggested reviewers'
+      expect(rendered).to have_text "Get suggestions for reviewers based on GitLab's machine learning tool."
     end
 
     it 'renders the settings form', :aggregate_failures do
@@ -34,19 +33,22 @@ RSpec.describe 'projects/settings/merge_requests/_suggested_reviewers_settings',
 
       render
 
-      expect(rendered).to have_css('input[id=project_project_setting_attributes_suggested_reviewers_enabled]')
+      expect(rendered).to have_field(
+        id: 'project_project_setting_attributes_suggested_reviewers_enabled',
+        type: 'checkbox'
+      )
     end
   end
 
   context 'when user cannot create access tokens' do
     before do
-      allow(user).to receive(:can?).with(:create_resource_access_tokens, project).and_return(false)
+      allow(view).to receive(:can?).with(user, :create_resource_access_token, project).and_return(false)
     end
 
     it 'does not render the settings section' do
       render
 
-      expect(rendered).not_to have_content 'Suggested reviewers'
+      expect(rendered).to have_no_text 'Suggested reviewers'
     end
   end
 end

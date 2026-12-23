@@ -52,7 +52,7 @@ describe('SignInOauthButton', () => {
     store = useJiraConnectSubscriptions();
 
     wrapper = shallowMount(SignInOauthButton, {
-      pinia,
+      global: { plugins: [pinia] },
       slots,
       provide: {
         oauthMetadata: mockOauthMetadata,
@@ -138,7 +138,7 @@ describe('SignInOauthButton', () => {
         const pinia = createTestingPinia();
         store = useJiraConnectSubscriptions();
         wrapper = shallowMount(SignInOauthButton, {
-          pinia,
+          global: { plugins: [pinia] },
           provide: { oauthMetadata },
           propsData: { gitlabBasePath: basePath },
         });
@@ -148,69 +148,71 @@ describe('SignInOauthButton', () => {
         await waitForPromises();
       };
 
-      it('does not duplicate the subpath when the backend URL already includes it', async () => {
-        await triggerSignIn(
-          buildOauthMetadata('https://gitlab.mycompany.com/gitlab/oauth/authorize'),
-          mockSubpathBasePath,
-        );
-
+      const expectAuthorizeUrlToBeOpened = () => {
         expect(window.open).toHaveBeenCalledWith(
           expectedAuthorizeUrl,
           I18N_DEFAULT_SIGN_IN_BUTTON_TEXT,
           OAUTH_WINDOW_OPTIONS,
         );
+      };
+
+      describe('when the backend URL already includes the subpath', () => {
+        const oauthMetadata = buildOauthMetadata(
+          'https://gitlab.mycompany.com/gitlab/oauth/authorize',
+        );
+
+        describe('with the base path as is', () => {
+          beforeEach(() => triggerSignIn(oauthMetadata, mockSubpathBasePath));
+
+          it('does not duplicate the subpath', () => {
+            expectAuthorizeUrlToBeOpened();
+          });
+        });
+
+        describe('with a trailing slash on the base path', () => {
+          beforeEach(() => triggerSignIn(oauthMetadata, `${mockSubpathBasePath}/`));
+
+          it('keeps a single slash after the subpath', () => {
+            expectAuthorizeUrlToBeOpened();
+          });
+        });
       });
 
-      it('prepends the subpath when the backend URL is missing it', async () => {
-        await triggerSignIn(
-          buildOauthMetadata('https://gitlab.com/oauth/authorize'),
-          mockSubpathBasePath,
-        );
+      describe('when the backend URL is missing the subpath', () => {
+        const oauthMetadata = buildOauthMetadata('https://gitlab.com/oauth/authorize');
 
-        expect(window.open).toHaveBeenCalledWith(
-          expectedAuthorizeUrl,
-          I18N_DEFAULT_SIGN_IN_BUTTON_TEXT,
-          OAUTH_WINDOW_OPTIONS,
-        );
-      });
+        describe('with the base path as is', () => {
+          beforeEach(() => triggerSignIn(oauthMetadata, mockSubpathBasePath));
 
-      it('strips a trailing slash from the base path to avoid double slashes', async () => {
-        await triggerSignIn(
-          buildOauthMetadata('https://gitlab.com/oauth/authorize'),
-          `${mockSubpathBasePath}/`,
-        );
+          it('prepends the subpath', () => {
+            expectAuthorizeUrlToBeOpened();
+          });
+        });
 
-        expect(window.open).toHaveBeenCalledWith(
-          expectedAuthorizeUrl,
-          I18N_DEFAULT_SIGN_IN_BUTTON_TEXT,
-          OAUTH_WINDOW_OPTIONS,
-        );
-      });
+        describe('with a trailing slash on the base path', () => {
+          beforeEach(() => triggerSignIn(oauthMetadata, `${mockSubpathBasePath}/`));
 
-      it('handles a trailing slash on the base path when the backend URL already includes the subpath', async () => {
-        await triggerSignIn(
-          buildOauthMetadata('https://gitlab.mycompany.com/gitlab/oauth/authorize'),
-          `${mockSubpathBasePath}/`,
-        );
-
-        expect(window.open).toHaveBeenCalledWith(
-          expectedAuthorizeUrl,
-          I18N_DEFAULT_SIGN_IN_BUTTON_TEXT,
-          OAUTH_WINDOW_OPTIONS,
-        );
+          it('strips the trailing slash to avoid double slashes', () => {
+            expectAuthorizeUrlToBeOpened();
+          });
+        });
       });
     });
   });
 
-  it.each`
+  describe.each`
     scenario                            | cryptoAvailable
     ${'when crypto API is available'}   | ${true}
     ${'when crypto API is unavailable'} | ${false}
-  `('$scenario when canUseCrypto returns $cryptoAvailable', ({ cryptoAvailable }) => {
-    AccessorUtilities.canUseCrypto = jest.fn().mockReturnValue(cryptoAvailable);
-    createComponent();
+  `('$scenario', ({ cryptoAvailable }) => {
+    beforeEach(() => {
+      AccessorUtilities.canUseCrypto = jest.fn().mockReturnValue(cryptoAvailable);
+      createComponent();
+    });
 
-    expect(findButton().props('disabled')).toBe(!cryptoAvailable);
+    it(`${cryptoAvailable ? 'enables' : 'disables'} the button`, () => {
+      expect(findButton().props('disabled')).toBe(!cryptoAvailable);
+    });
   });
 
   describe('on click', () => {

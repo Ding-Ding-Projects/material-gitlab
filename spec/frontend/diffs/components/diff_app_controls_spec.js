@@ -112,25 +112,27 @@ describe('DiffAppControls', () => {
     });
   });
 
-  it('disables expand controls when loading', () => {
-    createComponent({
-      hasChanges: true,
-      isLoading: true,
+  describe('when loading', () => {
+    it('disables expand controls', () => {
+      createComponent({
+        hasChanges: true,
+        isLoading: true,
+      });
+      expect(findButtonByIcon('expand').props('disabled')).toBe(true);
+      expect(findButtonByIcon('collapse').props('disabled')).toBe(true);
     });
-    expect(findButtonByIcon('expand').props('disabled')).toBe(true);
-    expect(findButtonByIcon('collapse').props('disabled')).toBe(true);
-  });
 
-  it('disables collapse-all-files hotkey when loading', () => {
-    createComponent({ isLoading: true });
-    Mousetrap.trigger(keysFor(MR_COLLAPSE_ALL_FILES)[0]);
-    expect(wrapper.emitted('collapse-all-files')).toBe(undefined);
-  });
+    it('disables collapse-all-files hotkey', () => {
+      createComponent({ hasChanges: true, isLoading: true });
+      Mousetrap.trigger(keysFor(MR_COLLAPSE_ALL_FILES)[0]);
+      expect(wrapper.emitted('collapse-all-files')).toBe(undefined);
+    });
 
-  it('disables expand-all-files hotkey when loading', () => {
-    createComponent({ isLoading: true });
-    Mousetrap.trigger(keysFor(MR_EXPAND_ALL_FILES)[0]);
-    expect(wrapper.emitted('expand-all-files')).toBe(undefined);
+    it('disables expand-all-files hotkey', () => {
+      createComponent({ hasChanges: true, isLoading: true });
+      Mousetrap.trigger(keysFor(MR_EXPAND_ALL_FILES)[0]);
+      expect(wrapper.emitted('expand-all-files')).toBe(undefined);
+    });
   });
 
   it('hides non-existent diff stats', () => {

@@ -1,3 +1,4 @@
+import { normalizeHeaders } from '@gitlab/frontend-utils';
 import {
   mapApprovalRuleRequest,
   mapApprovalRuleResponse,
@@ -7,7 +8,7 @@ import {
 } from 'ee/approvals/mappers';
 import { createAlert } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
-import { normalizeHeaders, parseIntPagination } from '~/lib/utils/common_utils';
+import { parseIntPagination } from '~/lib/utils/common_utils';
 import { __ } from '~/locale';
 import * as types from '../base/mutation_types';
 

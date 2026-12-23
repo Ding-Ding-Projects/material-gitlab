@@ -6,6 +6,8 @@ module Types
       graphql_name 'SecurityAttribute'
       description 'A security attribute'
 
+      authorize_granular_token permissions: :read_security_attribute, boundary: :namespace, boundary_type: :group
+
       # Exposes `count` on attribute connections so clients can show a total
       # (for example "+ N more") while loading only the first few nodes.
       connection_type_class Types::CountableConnectionType

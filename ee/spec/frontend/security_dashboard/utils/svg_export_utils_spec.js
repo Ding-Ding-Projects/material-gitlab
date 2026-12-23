@@ -14,9 +14,11 @@ describe('exportChartSvgAtSize', () => {
     };
   });
 
-  it('returns null when chart is falsy', () => {
-    expect(exportChartSvgAtSize(null, 600, 400)).toBeNull();
-    expect(exportChartSvgAtSize(undefined, 600, 400)).toBeNull();
+  describe('when chart is falsy', () => {
+    it('returns null', () => {
+      expect(exportChartSvgAtSize(null, 600, 400)).toBeNull();
+      expect(exportChartSvgAtSize(undefined, 600, 400)).toBeNull();
+    });
   });
 
   it('resizes to the export dimensions before capturing', () => {
@@ -58,15 +60,29 @@ describe('cropSvgWhitespace', () => {
 
   const opts = (overrides = {}) => ({ cx, cy, exportWidth, exportHeight, ...overrides });
 
-  it('returns the original dataUrl when topTrim <= 0', () => {
-    // cy=100, radius=min(300,300,100,500)=100 → topTrim=0
-    const dataUrl = makeSvgDataUrl();
-    expect(cropSvgWhitespace(dataUrl, opts({ cy: 100 }))).toBe(dataUrl);
+  describe('when topTrim <= 0', () => {
+    let dataUrl;
+
+    beforeEach(() => {
+      dataUrl = makeSvgDataUrl();
+    });
+
+    it('returns the original dataUrl', () => {
+      // cy=100, radius=min(300,300,100,500)=100 → topTrim=0
+      expect(cropSvgWhitespace(dataUrl, opts({ cy: 100 }))).toBe(dataUrl);
+    });
   });
 
-  it('returns the original dataUrl when the SVG cannot be parsed', () => {
-    const dataUrl = `${SVG_DATA_URL_PREFIX}${encodeURIComponent('not valid svg')}`;
-    expect(cropSvgWhitespace(dataUrl, opts())).toBe(dataUrl);
+  describe('when the SVG cannot be parsed', () => {
+    let dataUrl;
+
+    beforeEach(() => {
+      dataUrl = `${SVG_DATA_URL_PREFIX}${encodeURIComponent('not valid svg')}`;
+    });
+
+    it('returns the original dataUrl', () => {
+      expect(cropSvgWhitespace(dataUrl, opts())).toBe(dataUrl);
+    });
   });
 
   it('returns a data: URL after cropping', () => {

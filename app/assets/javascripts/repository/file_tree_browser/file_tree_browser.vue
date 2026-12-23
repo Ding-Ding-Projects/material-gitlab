@@ -1,6 +1,5 @@
 <script>
 import { mapState, mapActions } from 'pinia';
-import { InternalEvents } from '~/tracking';
 import AccessorUtilities from '~/lib/utils/accessor';
 import PanelResizer from '~/vue_shared/components/panel_resizer.vue';
 import FileBrowserHeight from '~/diffs/components/file_browser_height.vue';
@@ -19,7 +18,6 @@ export default {
     FileBrowserHeight,
     PanelResizer,
   },
-  mixins: [InternalEvents.mixin()],
   props: {
     projectPath: {
       type: String,
@@ -61,7 +59,7 @@ export default {
   mounted() {
     document.addEventListener('keydown', this.handleEscapeKey);
   },
-  beforeDestroy() {
+  beforeUnmount() {
     document.removeEventListener('keydown', this.handleEscapeKey);
   },
   methods: {
@@ -112,7 +110,7 @@ export default {
         v-show="fileTreeBrowserIsVisible"
         :enable-sticky-height="!isCompact"
         :style="{ '--tree-width': `${treeWidth}px` }"
-        class="file-tree-browser file-tree-browser-responsive gl-fixed gl-left-0 gl-flex-none gl-p-4 @md/panel:gl-pl-0"
+        class="file-tree-browser file-tree-browser-responsive gl-fixed gl-left-0 gl-flex-none gl-px-4 gl-py-3 @md/panel:gl-pl-0"
         :class="visibilityClasses"
       >
         <panel-resizer

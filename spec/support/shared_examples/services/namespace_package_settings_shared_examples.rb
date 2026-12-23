@@ -32,6 +32,8 @@ RSpec.shared_examples 'creating the namespace package setting' do
       nuget_duplicates_allowed: package_settings[:nuget_duplicates_allowed],
       nuget_duplicate_exception_regex: package_settings[:nuget_duplicate_exception_regex],
       nuget_symbol_server_enabled: package_settings[:nuget_symbol_server_enabled],
+      rubygems_duplicates_allowed: package_settings[:rubygems_duplicates_allowed],
+      rubygems_duplicate_exception_regex: package_settings[:rubygems_duplicate_exception_regex],
       terraform_module_duplicates_allowed: package_settings[:terraform_module_duplicates_allowed],
       terraform_module_duplicate_exception_regex: package_settings[:terraform_module_duplicate_exception_regex],
       audit_events_enabled: package_settings[:audit_events_enabled]

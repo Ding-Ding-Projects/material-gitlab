@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Access token Rake tasks
 ---
 
@@ -240,7 +240,7 @@ To extend expiration dates on all tokens matching a given expiration date:
    If you enter `y`, the tool extends the expiration date
    for all the tokens with the selected expiration date.
 
-   If you enter `N`, the tool aborts the update task and return to the
+   If you enter `N`, the tool aborts the update task and returns to the
    original analyze output.
 
 ### Remove expiration dates

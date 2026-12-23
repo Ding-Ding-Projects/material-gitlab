@@ -12,4 +12,13 @@ RSpec.describe GitlabSchema.types['ProtectedEnvironment'], feature_category: :co
 
     expect(described_class).to include_graphql_fields(*expected_fields)
   end
+
+  it 'requires read_protected_environment on its project or group from a granular token' do
+    directives = described_class.directives.select { |d| d.is_a?(::Directives::Authz::GranularScope) }
+
+    expect(directives.map { |d| d.arguments.to_h.slice(:permissions, :boundary, :boundary_type) }).to contain_exactly(
+      { permissions: %w[read_protected_environment], boundary: 'project', boundary_type: 'project' },
+      { permissions: %w[read_protected_environment], boundary: 'group', boundary_type: 'group' }
+    )
+  end
 end

@@ -1,19 +1,20 @@
 # frozen_string_literal: true
 
 module Resolvers
-  # rubocop: disable Gitlab/BoundedContexts -- this namespace is already established, embedding it deeper into another namespace would make things inconsistent.
   module PackageMetadata
     class AdvisoriesResolver < BaseResolver
       include ::PackageMetadata::AdvisoryHelpers
       include LooksAhead
 
-      MAX_IDENTIFIERS = 500
+      MAX_IDENTIFIERS = 50
 
       type Types::PackageMetadata::AdvisoryType.connection_type, null: true
 
+      authorize_granular_token permissions: :read_metadata, boundary: :instance, boundary_type: :instance
+
       argument :identifiers, [::GraphQL::Types::String],
         required: true,
-        description: 'Array of advisory identifiers.'
+        description: "Array of advisory identifiers. Maximum is #{MAX_IDENTIFIERS}."
 
       argument :created_after, ::GraphQL::Types::ISO8601DateTime,
         required: false,
@@ -48,12 +49,15 @@ module Resolvers
 
       private
 
-      def verify_rate_limit!
-        return unless Gitlab::ApplicationRateLimiter.throttled?(:package_metadata, scope: [current_user])
+      def preloads
+        { affected_packages: :affected_packages }
+      end
 
-        raise_resource_not_available_error! 'This endpoint has been requested too many times. Try again later.'
+      def verify_rate_limit!
+        return unless Gitlab::ApplicationRateLimiter.throttled?(:package_metadata, scope: { user: current_user })
+
+        raise_resource_not_available_error! ::Gitlab::ApplicationRateLimiter.throttled_error_message
       end
     end
   end
-  # rubocop: enable Gitlab/BoundedContexts
 end

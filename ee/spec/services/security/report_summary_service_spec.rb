@@ -2,12 +2,15 @@
 
 require 'spec_helper'
 
-RSpec.describe Security::ReportSummaryService, '#execute', feature_category: :vulnerability_management do
+RSpec.describe Security::ReportSummaryService, '#execute',
+  :clean_gitlab_redis_rate_limiting, feature_category: :vulnerability_management do
   let_it_be_with_reload(:pipeline) { create(:ci_pipeline, :success) }
+  let_it_be(:user) { create(:user) }
   let(:result) do
     described_class.new(
       pipeline,
-      selection_information
+      selection_information,
+      current_user: user
     ).execute
   end
 
@@ -193,6 +196,269 @@ RSpec.describe Security::ReportSummaryService, '#execute', feature_category: :vu
       expect(result[:sast]).to be_nil
       expect(result[:container_scanning]).to be_nil
       expect(result[:dependency_scanning]).to be_nil
+    end
+  end
+
+  describe 'scanned resources limits' do
+    let(:selection_information) do
+      {
+        dast: [:scanned_resources_count, :scanned_resources, :vulnerabilities_count],
+        sast: [:vulnerabilities_count]
+      }
+    end
+
+    let(:scanned_resources_count) { 26 }
+
+    shared_examples 'returns an error for the scanned resources fields without parsing' do
+      it 'returns an error instead of the scanned resources', :aggregate_failures do
+        # fabricate! creates the parser for each report, so no calls means nothing was parsed.
+        expect(Gitlab::Ci::Parsers).not_to receive(:fabricate!)
+
+        expect(result[:dast][:scanned_resources_count]).to be_a(GraphQL::ExecutionError)
+        expect(result[:dast][:scanned_resources_count].message).to eq(error_message)
+        expect(result[:dast][:scanned_resources]).to be_a(GraphQL::ExecutionError)
+        expect(result[:dast][:vulnerabilities_count]).to eq(20)
+        expect(result[:sast][:vulnerabilities_count]).to eq(5)
+      end
+
+      context 'when the scanned_resources_graphql_limits feature flag is disabled' do
+        before do
+          stub_feature_flags(scanned_resources_graphql_limits: false)
+        end
+
+        it 'returns the scanned resources' do
+          expect(result[:dast][:scanned_resources_count]).to eq(scanned_resources_count)
+        end
+      end
+    end
+
+    context 'when the DAST artifacts are within the limits' do
+      it 'returns the scanned resources' do
+        expect(result[:dast][:scanned_resources_count]).to eq(26)
+      end
+    end
+
+    context 'when the limit settings are 0, the default' do
+      before do
+        artifact_dast.update_column(:size, 1.gigabyte)
+      end
+
+      it 'returns the scanned resources, however large the artifacts' do
+        expect(result[:dast][:scanned_resources_count]).to eq(26)
+      end
+    end
+
+    context 'when there are too many DAST artifacts' do
+      let(:error_message) { 'Scanned resources are too large to load for this pipeline.' }
+
+      # The second artifact's scanned resources are added to the first artifact's 26.
+      let(:scanned_resources_count) { 32 }
+
+      before do
+        # The pipeline gets a second DAST artifact, under the size limit, so only the count limit is exceeded.
+        stub_application_setting(scanned_resources_artifacts_count_limit: 1)
+
+        create(:ci_build, :success, name: 'dast_2', pipeline: pipeline) do |build|
+          create(:ee_ci_job_artifact, :dast, job: build)
+        end
+      end
+
+      it_behaves_like 'returns an error for the scanned resources fields without parsing'
+    end
+
+    context 'when the DAST artifacts are too large' do
+      let(:error_message) { 'Scanned resources are too large to load for this pipeline.' }
+
+      before do
+        # The pipeline has one DAST artifact, under the count limit, so only the size limit is exceeded.
+        stub_application_setting(scanned_resources_artifacts_size_limit_megabytes: 1)
+
+        artifact_dast.update_column(:size, 2.megabytes)
+      end
+
+      it_behaves_like 'returns an error for the scanned resources fields without parsing'
+    end
+
+    context 'when the user is rate limited' do
+      let(:error_message) { 'Too many scanned resources requests. Try again later.' }
+
+      before do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:scanned_resources_graphql, scope: { user: user })
+          .and_return(true)
+      end
+
+      it_behaves_like 'returns an error for the scanned resources fields without parsing'
+    end
+
+    context 'when a child pipeline takes the DAST artifacts over the count limit' do
+      before do
+        # The second DAST artifact is on a child pipeline, so the limit only trips if child pipelines are counted.
+        stub_application_setting(scanned_resources_artifacts_count_limit: 1)
+
+        child_pipeline = create(:ci_pipeline, :success, child_of: pipeline)
+        create(:ci_build, :success, name: 'child_dast', pipeline: child_pipeline) do |build|
+          create(:ee_ci_job_artifact, :dast, job: build)
+        end
+      end
+
+      it 'returns the error for the scanned resources fields' do
+        expect(result[:dast][:scanned_resources_count]).to be_a(GraphQL::ExecutionError).and have_attributes(
+          message: 'Scanned resources are too large to load for this pipeline.'
+        )
+      end
+    end
+
+    context 'when an API fuzzing artifact takes the pipeline over the count limit' do
+      before do
+        # With the DAST artifact, this makes 2, so the limit only trips if API fuzzing artifacts are counted.
+        stub_application_setting(scanned_resources_artifacts_count_limit: 1)
+
+        create(:ci_build, :success, name: 'api_fuzzing', pipeline: pipeline) do |build|
+          create(:ee_ci_job_artifact, :api_fuzzing, job: build)
+        end
+      end
+
+      it 'returns the error for the scanned resources fields' do
+        expect(result[:dast][:scanned_resources_count]).to be_a(GraphQL::ExecutionError).and have_attributes(
+          message: 'Scanned resources are too large to load for this pipeline.'
+        )
+      end
+    end
+
+    context 'when the DAST build has other large artifacts' do
+      before do
+        # Only DAST and API fuzzing artifacts count, so the large archive must not trip the size limit.
+        stub_application_setting(scanned_resources_artifacts_size_limit_megabytes: 1)
+
+        artifact_dast.update_column(:size, 1.kilobyte)
+        create(:ci_job_artifact, :archive, job: build_dast).update_column(:size, 2.megabytes)
+      end
+
+      it 'returns the scanned resources' do
+        expect(result[:dast][:scanned_resources_count]).to eq(26)
+      end
+    end
+
+    context 'when the number of DAST artifacts equals the count limit' do
+      before do
+        stub_application_setting(scanned_resources_artifacts_count_limit: 1)
+      end
+
+      it 'returns the scanned resources' do
+        expect(result[:dast][:scanned_resources_count]).to eq(26)
+      end
+    end
+
+    context 'when the size of the DAST artifacts equals the size limit' do
+      before do
+        stub_application_setting(scanned_resources_artifacts_size_limit_megabytes: 1)
+
+        artifact_dast.update_column(:size, 1.megabyte)
+      end
+
+      it 'returns the scanned resources' do
+        expect(result[:dast][:scanned_resources_count]).to eq(26)
+      end
+    end
+
+    context 'when there are more DAST builds than the count limit' do
+      before do
+        stub_application_setting(scanned_resources_artifacts_count_limit: 1)
+
+        2.times do |index|
+          create(:ci_build, :success, name: "dast_#{index}", pipeline: pipeline) do |build|
+            create(:ee_ci_job_artifact, :dast, job: build)
+          end
+        end
+      end
+
+      it 'loads at most one build more than the limit', :aggregate_failures do
+        recorder = ActiveRecord::QueryRecorder.new { result }
+
+        expect(recorder.log).to include(a_string_matching(/FROM "p_ci_builds".*LIMIT 2/m))
+        expect(result[:dast][:scanned_resources_count]).to be_a(GraphQL::ExecutionError)
+      end
+    end
+
+    context 'when the pipeline is rejected as too large' do
+      before do
+        stub_application_setting(scanned_resources_artifacts_size_limit_megabytes: 1)
+
+        artifact_dast.update_column(:size, 2.megabytes)
+      end
+
+      it 'still counts the pipeline against the rate limit' do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+
+        result
+
+        expect(Gitlab::ApplicationRateLimiter).to have_received(:throttled?)
+          .with(:scanned_resources_graphql, scope: { user: user }).once
+      end
+    end
+
+    context 'when both scanned resources fields are requested' do
+      let(:selection_information) { { dast: [:scanned_resources_count, :scanned_resources] } }
+
+      it 'counts the pipeline against the rate limit once' do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+
+        result
+
+        expect(Gitlab::ApplicationRateLimiter).to have_received(:throttled?)
+          .with(:scanned_resources_graphql, scope: { user: user }).once
+      end
+    end
+
+    context 'when scanned resources are requested for both DAST and SAST' do
+      let(:selection_information) do
+        { dast: [:scanned_resources_count], sast: [:scanned_resources_count] }
+      end
+
+      shared_examples 'does not parse the DAST report' do
+        it 'returns the error for DAST and zero for SAST, without parsing DAST', :aggregate_failures do
+          allow(Gitlab::Ci::Parsers).to receive(:fabricate!).and_call_original
+
+          expect(result[:dast][:scanned_resources_count]).to be_a(GraphQL::ExecutionError)
+          expect(result[:sast][:scanned_resources_count]).to eq(0)
+          expect(Gitlab::Ci::Parsers).not_to have_received(:fabricate!)
+            .with(satisfy { |type| type.to_s == 'dast' }, any_args)
+        end
+      end
+
+      context 'when the DAST artifacts exceed the limits' do
+        before do
+          stub_application_setting(scanned_resources_artifacts_size_limit_megabytes: 1)
+
+          artifact_dast.update_column(:size, 2.megabytes)
+        end
+
+        it_behaves_like 'does not parse the DAST report'
+      end
+
+      context 'when the user is rate limited' do
+        before do
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:scanned_resources_graphql, scope: { user: user })
+            .and_return(true)
+        end
+
+        it_behaves_like 'does not parse the DAST report'
+      end
+    end
+
+    context 'when only report types without scanned resources are requested' do
+      let(:selection_information) { { sast: [:scanned_resources_count] } }
+
+      it 'does not count the request against the rate limit' do
+        expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+          .with(:scanned_resources_graphql, anything)
+
+        result
+      end
     end
   end
 end

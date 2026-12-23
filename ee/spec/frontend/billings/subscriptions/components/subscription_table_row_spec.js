@@ -1,18 +1,11 @@
 import { GlIcon } from '@gitlab/ui';
-import Vue from 'vue';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import SubscriptionTableRow from 'ee/billings/subscriptions/components/subscription_table_row.vue';
-import initialStore from 'ee/billings/subscriptions/store';
 import { TABLE_TYPE_DEFAULT } from 'ee/billings/constants';
 import { localeDateFormat, newDate } from '~/lib/utils/datetime_utility';
 import Popover from '~/vue_shared/components/help_popover.vue';
 
-Vue.use(Vuex);
-
 describe('subscription table row', () => {
-  let store;
   let wrapper;
 
   const HEADER = {
@@ -55,14 +48,8 @@ describe('subscription table row', () => {
         billableSeatsHref,
         seatsLastUpdated,
       },
-      store,
     });
   };
-
-  beforeEach(() => {
-    store = new Vuex.Store(initialStore());
-    jest.spyOn(store, 'dispatch').mockImplementation();
-  });
 
   const findHeaderCell = () => wrapper.findByTestId('header-cell');
   const findContentCells = () => wrapper.findAllByTestId('content-cell');
@@ -126,7 +113,7 @@ describe('subscription table row', () => {
   });
 
   describe('seats last updated time', () => {
-    it.each([
+    describe.each([
       {
         columns: [
           {
@@ -153,46 +140,58 @@ describe('subscription table row', () => {
         description: 'type is default and column id is not seatsInSubscription',
         expected: 'Last updated at 12:13:14 UTC',
       },
-    ])('renders seats last updated time when $description', ({ columns, expected }) => {
-      createComponent({ props: { columns } });
-
-      expect(wrapper.findByTestId('seats-last-updated').text()).toBe(expected);
-    });
-
-    it('does not render seats last updated block when table type is not default', () => {
-      createComponent({
-        seatsLastUpdated: '',
-        props: {
-          columns: [
-            {
-              id: 'seatsInSubscription',
-              label: 'Column A',
-              value: 100,
-              colClass: 'number',
-              type: TABLE_TYPE_DEFAULT,
-            },
-          ],
-        },
+    ])('when $description', ({ columns, expected }) => {
+      beforeEach(() => {
+        createComponent({ props: { columns } });
       });
 
-      expect(wrapper.findByTestId('seats-last-updated').exists()).toBe(false);
+      it('renders seats last updated time', () => {
+        expect(wrapper.findByTestId('seats-last-updated').text()).toBe(expected);
+      });
     });
 
-    it('does not render seats last updated block when seatsLastUpdated is not available', () => {
-      createComponent({
-        props: {
-          columns: [
-            {
-              id: 'a',
-              label: 'Column A',
-              value: 100,
-              colClass: 'number',
-            },
-          ],
-        },
+    describe('when seatsLastUpdated is not available', () => {
+      beforeEach(() => {
+        createComponent({
+          seatsLastUpdated: '',
+          props: {
+            columns: [
+              {
+                id: 'seatsInSubscription',
+                label: 'Column A',
+                value: 100,
+                colClass: 'number',
+                type: TABLE_TYPE_DEFAULT,
+              },
+            ],
+          },
+        });
       });
 
-      expect(wrapper.findByTestId('seats-last-updated').exists()).toBe(false);
+      it('does not render seats last updated block', () => {
+        expect(wrapper.findByTestId('seats-last-updated').exists()).toBe(false);
+      });
+    });
+
+    describe('when table type is not default', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            columns: [
+              {
+                id: 'a',
+                label: 'Column A',
+                value: 100,
+                colClass: 'number',
+              },
+            ],
+          },
+        });
+      });
+
+      it('does not render seats last updated block', () => {
+        expect(wrapper.findByTestId('seats-last-updated').exists()).toBe(false);
+      });
     });
   });
 
@@ -204,10 +203,14 @@ describe('subscription table row', () => {
       colClass: 'number',
     };
 
-    it('renders a dash when the value is zero', () => {
-      createComponent({ props: { isFreePlan: true, columns: [dateColumn] } });
+    describe('when the value is zero', () => {
+      beforeEach(() => {
+        createComponent({ props: { isFreePlan: true, columns: [dateColumn] } });
+      });
 
-      expect(wrapper.find('.property-value').text()).toBe('-');
+      it('renders a dash', () => {
+        expect(wrapper.find('.property-value').text()).toBe('-');
+      });
     });
   });
 

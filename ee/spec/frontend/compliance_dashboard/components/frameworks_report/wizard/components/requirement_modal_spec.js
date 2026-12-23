@@ -28,7 +28,6 @@ describe('RequirementModal', () => {
   const defaultProps = {
     requirement: { ...emptyRequirement, index: null },
     gitlabStandardControls: mockGitLabStandardControls,
-    isNewFramework: true,
   };
 
   const mockEvent = {
@@ -113,6 +112,16 @@ describe('RequirementModal', () => {
       expect(findModal().attributes('title')).toBe('Create new requirement');
     });
 
+    it('renders the Create requirement primary button for a new requirement', () => {
+      expect(findModal().props('actionPrimary').text).toBe('Create requirement');
+    });
+
+    it('renders the Edit requirement primary button for an existing requirement', () => {
+      createComponent({ requirement: { ...mockRequirements[0], index: 0 } });
+
+      expect(findModal().props('actionPrimary').text).toBe('Edit requirement');
+    });
+
     it('renders the controls selection UI', () => {
       expect(findAddControlButton().exists()).toBe(true);
     });
@@ -143,9 +152,14 @@ describe('RequirementModal', () => {
       expect(findControlSelectors()).toHaveLength(2);
     });
 
-    it('updates the controls count when controls are selected', async () => {
-      await addControl('scanner_sast_running');
-      expect(findControlsBadge().text()).toBe('1');
+    describe('when controls are selected', () => {
+      beforeEach(async () => {
+        await addControl('scanner_sast_running');
+      });
+
+      it('updates the controls count', () => {
+        expect(findControlsBadge().text()).toBe('1');
+      });
     });
 
     it('prevents adding more than 5 controls', async () => {
@@ -188,50 +202,54 @@ describe('RequirementModal', () => {
     });
   });
 
-  it('emits update event with correct data including controls when editing an existing requirement', async () => {
-    createComponent({
-      requirement: { ...mockRequirements[0], index: 0 },
-      isNewFramework: false,
-      gitlabStandardControls: mockGitLabStandardControls,
+  describe('when editing an existing requirement', () => {
+    beforeEach(async () => {
+      createComponent({
+        requirement: { ...mockRequirements[0], index: 0 },
+        gitlabStandardControls: mockGitLabStandardControls,
+      });
+      await fillForm('Updated Name', 'Updated Description', [
+        'scanner_sast_running',
+        'default_branch_protected',
+      ]);
+      submitModalForm();
+      await waitForPromises();
     });
-    await fillForm('Updated Name', 'Updated Description', [
-      'scanner_sast_running',
-      'default_branch_protected',
-    ]);
-    submitModalForm();
-    await waitForPromises();
-    expect(wrapper.emitted(requirementEvents.update)).toEqual([
-      [
-        {
-          requirement: {
-            name: 'Updated Name',
-            description: 'Updated Description',
-            id: mockRequirements[0].id,
-            __typename: 'ComplianceManagement::Requirement',
-            complianceRequirementsControls: {
-              nodes: [],
+
+    it('emits update event with correct data including controls', () => {
+      expect(wrapper.emitted(requirementEvents.update)).toEqual([
+        [
+          {
+            requirement: {
+              name: 'Updated Name',
+              description: 'Updated Description',
+              id: mockRequirements[0].id,
+              __typename: 'ComplianceManagement::Requirement',
+              complianceRequirementsControls: {
+                nodes: [],
+              },
+              stagedControls: [
+                {
+                  controlType: 'internal',
+                  displayName: 'SAST Running',
+                  expression: '{"field":"scanner_sast_running","operator":"=","value":true}',
+                  id: undefined,
+                  name: 'scanner_sast_running',
+                },
+                {
+                  controlType: 'internal',
+                  displayName: 'Default branch protected',
+                  expression: '{"field":"default_branch_protected","operator":"=","value":true}',
+                  id: undefined,
+                  name: 'default_branch_protected',
+                },
+              ],
             },
-            stagedControls: [
-              {
-                controlType: 'internal',
-                displayName: 'SAST Running',
-                expression: '{"field":"scanner_sast_running","operator":"=","value":true}',
-                id: undefined,
-                name: 'scanner_sast_running',
-              },
-              {
-                controlType: 'internal',
-                displayName: 'Default branch protected',
-                expression: '{"field":"default_branch_protected","operator":"=","value":true}',
-                id: undefined,
-                name: 'default_branch_protected',
-              },
-            ],
+            index: 0,
           },
-          index: 0,
-        },
-      ],
-    ]);
+        ],
+      ]);
+    });
   });
 
   describe('Validation', () => {
@@ -251,14 +269,37 @@ describe('RequirementModal', () => {
       expect(findDescriptionInputGroup().attributes('state')).toBeUndefined();
     });
 
-    it('validates that the form is valid when fields are filled', async () => {
-      const name = 'Test Name';
-      const description = 'Test Description';
-      await fillForm(name, description);
-      submitModalForm();
-      await waitForPromises();
-      expect(findNameInputGroup().attributes('state')).toBe('true');
-      expect(findDescriptionInputGroup().attributes('state')).toBe('true');
+    describe('when fields are filled', () => {
+      let name;
+      let description;
+
+      beforeEach(async () => {
+        name = 'Test Name';
+        description = 'Test Description';
+        await fillForm(name, description);
+        submitModalForm();
+        await waitForPromises();
+      });
+
+      it('validates that the form is valid', () => {
+        expect(findNameInputGroup().attributes('state')).toBe('true');
+        expect(findDescriptionInputGroup().attributes('state')).toBe('true');
+      });
+
+      it('emits save event with requirement data', () => {
+        expect(wrapper.emitted(requirementEvents.create)).toEqual([
+          [
+            {
+              index: null,
+              requirement: {
+                description,
+                name,
+                stagedControls: [],
+              },
+            },
+          ],
+        ]);
+      });
     });
 
     it('validates that name and description cannot be empty strings', async () => {
@@ -304,26 +345,6 @@ describe('RequirementModal', () => {
       expect(findDescriptionInputGroup().attributes('state')).toBe('true');
       expect(wrapper.emitted(requirementEvents.create)).toBeDefined();
     });
-
-    it('emits save event with requirement data when form is valid', async () => {
-      const name = 'Test Name';
-      const description = 'Test Description';
-      await fillForm(name, description);
-      submitModalForm();
-      await waitForPromises();
-      expect(wrapper.emitted(requirementEvents.create)).toEqual([
-        [
-          {
-            index: null,
-            requirement: {
-              description,
-              name,
-              stagedControls: [],
-            },
-          },
-        ],
-      ]);
-    });
   });
 
   describe('External Controls', () => {
@@ -349,13 +370,23 @@ describe('RequirementModal', () => {
       wrapper.findComponentByTestId(`ping-enabled-toggle-${index}`);
     const findPingEnabledGroup = (index) => wrapper.findByTestId(`ping-enabled-group-${index}`);
 
-    it('renders external control form when adding external control', async () => {
-      await findAddExternalControlButton().vm.$emit('click');
-      await nextTick();
-      expect(findExternalNameInput(1).exists()).toBe(true);
-      expect(findExternalUrlInput(1).exists()).toBe(true);
-      expect(findExternalSecretInput(1).exists()).toBe(true);
-      expect(findPingEnabledToggle(1).exists()).toBe(true);
+    describe('when adding external control', () => {
+      beforeEach(async () => {
+        await findAddExternalControlButton().vm.$emit('click');
+        await nextTick();
+      });
+
+      it('renders external control form', () => {
+        expect(findExternalNameInput(1).exists()).toBe(true);
+        expect(findExternalUrlInput(1).exists()).toBe(true);
+        expect(findExternalSecretInput(1).exists()).toBe(true);
+        expect(findPingEnabledToggle(1).exists()).toBe(true);
+      });
+
+      it('does not display the edit or close button', () => {
+        expect(findExternalControlEditButton(1).exists()).toBe(false);
+        expect(findExternalControlCloseButton(1).exists()).toBe(false);
+      });
     });
 
     it('saves requirement with external control data', async () => {
@@ -429,15 +460,34 @@ describe('RequirementModal', () => {
       expect(summaryText).toContain('External');
     });
 
-    it('does not display the edit or close button when the external control is new', async () => {
-      await findAddExternalControlButton().vm.$emit('click');
+    it('keeps the same button element as the edit button turns into the close button, so it keeps focus', async () => {
+      createComponent({
+        requirement: {
+          ...mockRequirements[0],
+          complianceRequirementsControls: {
+            nodes: [
+              {
+                id: '1',
+                name: 'external_control',
+                controlType: 'external',
+                externalControlName: 'External name',
+                externalUrl: 'https://api.example.com',
+                secretToken: 'secret123',
+              },
+            ],
+          },
+        },
+      });
+      await nextTick();
+      const editButtonElement = findExternalControlEditButton(0).element;
+
+      await findExternalControlEditButton(0).vm.$emit('click');
       await nextTick();
 
-      expect(findExternalControlEditButton(0).exists()).toBe(false);
-      expect(findExternalControlCloseButton(0).exists()).toBe(false);
+      expect(findExternalControlCloseButton(0).element).toBe(editButtonElement);
     });
 
-    it('resets the external url when the close button is clicked', async () => {
+    it('resets the external url after the close button is clicked', async () => {
       const existingRequirement = {
         ...mockRequirements[0],
         complianceRequirementsControls: {
@@ -675,23 +725,25 @@ describe('RequirementModal', () => {
         });
       });
 
-      it('saves external control with ping disabled when toggled off', async () => {
-        await findAddExternalControlButton().vm.$emit('click');
-        await nextTick();
+      describe('when the ping enabled toggle is switched off', () => {
+        beforeEach(async () => {
+          await findAddExternalControlButton().vm.$emit('click');
+          await nextTick();
+          await findExternalNameInput(1).vm.$emit('input', 'external_name');
+          await findExternalUrlInput(1).vm.$emit('input', 'https://api.example.com');
+          await findExternalSecretInput(1).vm.$emit('input', 'secret123');
+          await findPingEnabledToggle(1).vm.$emit('change', false);
+          await fillForm('Test Name', 'Test Description');
+          submitModalForm();
+          await waitForPromises();
+        });
 
-        await findExternalNameInput(1).vm.$emit('input', 'external_name');
-        await findExternalUrlInput(1).vm.$emit('input', 'https://api.example.com');
-        await findExternalSecretInput(1).vm.$emit('input', 'secret123');
-        await findPingEnabledToggle(1).vm.$emit('change', false);
-        await fillForm('Test Name', 'Test Description');
-
-        submitModalForm();
-        await waitForPromises();
-
-        expect(
-          wrapper.emitted(requirementEvents.create)[0][0].requirement.stagedControls[0],
-        ).toMatchObject({
-          pingEnabled: false,
+        it('saves external control with ping disabled', () => {
+          expect(
+            wrapper.emitted(requirementEvents.create)[0][0].requirement.stagedControls[0],
+          ).toMatchObject({
+            pingEnabled: false,
+          });
         });
       });
 
@@ -752,65 +804,221 @@ describe('RequirementModal', () => {
       jest.spyOn(wrapper.vm, 'handleSubmit').mockImplementation(() => {});
     });
 
-    it('preserves expression when it is already a string', () => {
-      wrapper.vm.controls = [
-        {
-          name: 'test_control',
-          expression: '{"field":"test_control","operator":"=","value":true}',
-        },
-      ];
-
-      wrapper.vm.handleSubmit(mockEvent);
-      expect(wrapper.vm.handleSubmit).toHaveBeenCalled();
-
-      const processedControls = wrapper.vm.controls.map((control) => {
-        if (!control) return null;
-        if (control.expression) {
-          if (typeof control.expression === 'string') {
-            return {
-              ...control,
-              expression: control.expression,
-            };
-          }
-        }
-        return control;
+    describe('when the control expression is already a string', () => {
+      beforeEach(() => {
+        wrapper.vm.controls = [
+          {
+            name: 'test_control',
+            expression: '{"field":"test_control","operator":"=","value":true}',
+          },
+        ];
+        wrapper.vm.handleSubmit(mockEvent);
       });
 
-      expect(processedControls[0].expression).toBe(
-        '{"field":"test_control","operator":"=","value":true}',
-      );
+      it('preserves expression', () => {
+        expect(wrapper.vm.handleSubmit).toHaveBeenCalled();
+        const processedControls = wrapper.vm.controls.map((control) => {
+          if (!control) return null;
+          if (control.expression) {
+            if (typeof control.expression === 'string') {
+              return {
+                ...control,
+                expression: control.expression,
+              };
+            }
+          }
+          return control;
+        });
+        expect(processedControls[0].expression).toBe(
+          '{"field":"test_control","operator":"=","value":true}',
+        );
+      });
     });
 
-    it('stringifies expression when it is an object', () => {
-      wrapper.vm.controls = [
-        {
-          name: 'test_control',
-          expression: { field: 'test_control', operator: '=', value: true },
-        },
-      ];
+    describe('when the control expression is an object', () => {
+      let processedControls;
 
-      wrapper.vm.handleSubmit(mockEvent);
-
-      const processedControls = wrapper.vm.controls.map((control) => {
-        if (!control) return null;
-        if (control.expression) {
-          if (typeof control.expression === 'string') {
+      beforeEach(() => {
+        wrapper.vm.controls = [
+          {
+            name: 'test_control',
+            expression: { field: 'test_control', operator: '=', value: true },
+          },
+        ];
+        wrapper.vm.handleSubmit(mockEvent);
+        processedControls = wrapper.vm.controls.map((control) => {
+          if (!control) return null;
+          if (control.expression) {
+            if (typeof control.expression === 'string') {
+              return {
+                ...control,
+                expression: control.expression,
+              };
+            }
             return {
               ...control,
-              expression: control.expression,
+              expression: JSON.stringify(control.expression),
             };
           }
-          return {
-            ...control,
-            expression: JSON.stringify(control.expression),
-          };
-        }
-        return control;
+          return control;
+        });
       });
 
-      expect(processedControls[0].expression).toBe(
-        '{"field":"test_control","operator":"=","value":true}',
+      it('stringifies expression', () => {
+        expect(processedControls[0].expression).toBe(
+          '{"field":"test_control","operator":"=","value":true}',
+        );
+      });
+    });
+  });
+
+  describe('default branch name control', () => {
+    const branchControl = {
+      id: 'default_branch_name_matches',
+      name: 'Default branch name matches',
+      expression: {
+        field: 'default_branch_name',
+        operator: '=',
+        value: 'main',
+        __typename: 'StringExpression',
+      },
+    };
+
+    beforeEach(() => {
+      createComponent({
+        gitlabStandardControls: [...mockGitLabStandardControls, branchControl],
+      });
+    });
+
+    it('links the expected branch name label to its input', async () => {
+      await fillForm('Branch name', 'Use one branch', ['default_branch_name_matches']);
+
+      const group = wrapper.findComponentByTestId('expected-branch-name-group-0');
+      const input = wrapper.findComponentByTestId('expected-branch-name-input-0');
+
+      expect(group.props('labelFor')).toBe('expected-branch-name-input-0');
+      expect(input.props('id')).toBe('expected-branch-name-input-0');
+    });
+
+    it('keeps the saved branch name for an existing requirement', async () => {
+      const expression = {
+        field: 'default_branch_name',
+        operator: '=',
+        value: 'develop',
+      };
+      const control = {
+        id: 'gid://gitlab/ComplianceManagement::Control/1',
+        name: 'default_branch_name_matches',
+        controlType: 'internal',
+        expression: JSON.stringify(expression),
+      };
+      createComponent({
+        requirement: {
+          ...mockRequirements[0],
+          index: 0,
+          complianceRequirementsControls: { nodes: [control] },
+        },
+        gitlabStandardControls: [...mockGitLabStandardControls, branchControl],
+      });
+
+      expect(wrapper.findComponentByTestId('expected-branch-name-input-0').props('value')).toBe(
+        'develop',
       );
+
+      submitModalForm();
+      await waitForPromises();
+
+      const { stagedControls } = wrapper.emitted(requirementEvents.update)[0][0].requirement;
+      expect(stagedControls).toEqual([
+        expect.objectContaining({
+          id: control.id,
+          name: control.name,
+          expression: JSON.stringify(expression),
+        }),
+      ]);
+    });
+
+    it('stores one exact branch name on the requirement', async () => {
+      await fillForm('Branch name', 'Use one branch', ['default_branch_name_matches']);
+      wrapper.vm.controls[0].expectedBranchName = 'develop';
+
+      submitModalForm();
+      await waitForPromises();
+
+      expect(
+        wrapper.emitted(requirementEvents.create)[0][0].requirement.stagedControls[0],
+      ).toMatchObject({
+        name: 'default_branch_name_matches',
+        expression: '{"field":"default_branch_name","operator":"=","value":"develop"}',
+      });
+    });
+
+    it.each([
+      ['198 characters', 'a'.repeat(198)],
+      ['an escaped quote within the expression limit', `${'a'.repeat(196)}"`],
+      ['Unicode characters within the expression limit', '😀'.repeat(198)],
+      ['a nested branch', 'team/release'],
+      ['a branch with a comma', 'release,hotfix'],
+      ['a branch with a nonbreaking space', 'release\u00a0hotfix'],
+    ])('submits %s', async (_, branchName) => {
+      await fillForm('Branch name', 'Use one branch', ['default_branch_name_matches']);
+      await wrapper
+        .findComponentByTestId('expected-branch-name-input-0')
+        .vm.$emit('input', branchName);
+
+      submitModalForm();
+      await waitForPromises();
+
+      const { expression } = wrapper.emitted(requirementEvents.create)[0][0].requirement
+        .stagedControls[0];
+      expect(JSON.parse(expression)).toEqual({
+        field: 'default_branch_name',
+        operator: '=',
+        value: branchName,
+      });
+      expect(Array.from(expression).length).toBeLessThanOrEqual(255);
+    });
+
+    it.each([
+      ['199 characters', 'a'.repeat(199)],
+      ['an escaped quote exceeding the expression limit', `${'a'.repeat(197)}"`],
+      ['a path component ending in .lock', 'team.lock/release'],
+      ['an ASCII control character', 'team\u0001/release'],
+      ['the last ASCII control character', 'team\u001f/release'],
+      ['the DEL character', 'team\u007f/release'],
+      ['an empty path component', 'team//release'],
+      ['a leading slash', '/release'],
+    ])('does not submit %s', async (_, branchName) => {
+      await fillForm('Branch name', 'Use one branch', ['default_branch_name_matches']);
+      await wrapper
+        .findComponentByTestId('expected-branch-name-input-0')
+        .vm.$emit('input', branchName);
+
+      submitModalForm();
+      await waitForPromises();
+
+      expect(wrapper.emitted(requirementEvents.create)).toBeUndefined();
+    });
+
+    it('clears the validation error after an oversized branch name is shortened', async () => {
+      await fillForm('Branch name', 'Use one branch', ['default_branch_name_matches']);
+      const branchInput = wrapper.findComponentByTestId('expected-branch-name-input-0');
+      await branchInput.vm.$emit('input', 'a'.repeat(199));
+
+      submitModalForm();
+      await waitForPromises();
+
+      expect(wrapper.emitted(requirementEvents.create)).toBeUndefined();
+
+      await branchInput.vm.$emit('input', 'a'.repeat(198));
+      await waitForPromises();
+
+      expect(wrapper.findByTestId('expected-branch-name-group-0').attributes('state')).toBe('true');
+
+      submitModalForm();
+      await waitForPromises();
+
+      expect(wrapper.emitted(requirementEvents.create)).toHaveLength(1);
     });
   });
 });

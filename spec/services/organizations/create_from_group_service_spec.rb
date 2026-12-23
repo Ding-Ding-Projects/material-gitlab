@@ -12,9 +12,15 @@ RSpec.describe Organizations::CreateFromGroupService, feature_category: :organiz
 
   let(:current_user) { nil }
   let(:skip_authorization) { true }
+  let(:params) { {} }
 
   subject(:result) do
-    described_class.new(group: group, current_user: current_user, skip_authorization: skip_authorization).execute
+    described_class.new(
+      group: group,
+      current_user: current_user,
+      skip_authorization: skip_authorization,
+      params: params
+    ).execute
   end
 
   describe '#execute' do
@@ -30,10 +36,55 @@ RSpec.describe Organizations::CreateFromGroupService, feature_category: :organiz
       expect(organization.visibility_level).to eq(group.visibility_level)
     end
 
+    context 'when name param is passed' do
+      let(:params) { { name: 'custom name' } }
+
+      it 'creates organization with name param' do
+        expect { result }.to change { Organizations::Organization.count }.by(1)
+
+        organization = result.payload[:organization]
+
+        expect(result).to be_success
+        expect(organization).to be_unconfirmed
+        expect(organization.name).to eq(params[:name])
+        expect(organization.path).to eq(group.path)
+        expect(organization.visibility_level).to eq(group.visibility_level)
+      end
+    end
+
+    context 'when name param is passed an empty string' do
+      let(:params) { { name: '' } }
+
+      it 'creates organization with group name' do
+        expect { result }.to change { Organizations::Organization.count }.by(1)
+
+        organization = result.payload[:organization]
+
+        expect(result).to be_success
+        expect(organization).to be_unconfirmed
+        expect(organization.name).to eq(group.name)
+        expect(organization.path).to eq(group.path)
+        expect(organization.visibility_level).to eq(group.visibility_level)
+      end
+    end
+
     it 'transfers the group to the new organization' do
       organization = result.payload[:organization]
 
       expect(group.reload.organization).to eq(organization)
+    end
+
+    it 'publishes a GroupTransferredEvent for the transferred group' do
+      published = []
+      expect(Gitlab::EventStore).to receive(:publish_group) { |events| published = events }
+
+      organization = result.payload[:organization]
+
+      expect(published.map(&:data)).to contain_exactly(
+        { group_id: group.id,
+          old_organization_id: default_organization.id,
+          new_organization_id: organization.id }
+      )
     end
 
     context 'when the group path is reserved for organizations' do
@@ -63,7 +114,7 @@ RSpec.describe Organizations::CreateFromGroupService, feature_category: :organiz
 
           expect(result).to be_success
           expect(organization).to be_unconfirmed
-          expect(organization.owner?(user)).to be(true)
+          expect(::Organizations::OrganizationUser.owner?(organization, user)).to be(true)
           expect(group.reload.organization).to eq(organization)
         end
       end

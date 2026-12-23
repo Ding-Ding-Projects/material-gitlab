@@ -2,8 +2,6 @@
 
 module GitlabSubscriptions
   class BaseDiscoverComponent < ViewComponent::Base
-    include SafeFormatHelper # used by inheriting classes
-
     # @param [Namespace or Group] namespace
 
     def initialize(namespace:)
@@ -15,14 +13,6 @@ module GitlabSubscriptions
     attr_reader :namespace
 
     delegate :page_title, to: :helpers
-
-    def documentation_link_track_action
-      if trial_active?
-        "click_documentation_link_#{trial_type}_trial_active"
-      else
-        "click_documentation_link_#{trial_type}_trial_expired"
-      end
-    end
 
     def trial_type
       raise Gitlab::AbstractMethodError
@@ -56,17 +46,6 @@ module GitlabSubscriptions
       raise Gitlab::AbstractMethodError
     end
 
-    def buy_now_url
-      return unless buy_now_link.present?
-      return buy_now_link unless buy_now_ref_source.present?
-
-      uri = Addressable::URI.parse(buy_now_link)
-      uri.query_values = (uri.query_values || {}).merge('ref_source' => buy_now_ref_source)
-      uri.to_s
-    end
-
-    def buy_now_ref_source; end
-
     def cta_button_text
       raise Gitlab::AbstractMethodError
     end
@@ -83,10 +62,6 @@ module GitlabSubscriptions
       raise Gitlab::AbstractMethodError
     end
 
-    def core_feature_two_header_text
-      nil
-    end
-
     def hero_thumbnail
       raise Gitlab::AbstractMethodError
     end
@@ -97,20 +72,6 @@ module GitlabSubscriptions
 
     def core_section_one_card_collection
       raise Gitlab::AbstractMethodError
-    end
-
-    def core_section_two_card_collection
-      []
-    end
-
-    def render_footer_link(link_path:, link_text:, track_action:, track_label:)
-      link_to(
-        link_text, link_path, class: 'gl-link', target: '_blank', rel: 'noopener noreferrer',
-        data: {
-          track_label: track_label,
-          track_action: track_action
-        }
-      )
     end
 
     def show_hand_raise_lead?
@@ -144,14 +105,6 @@ module GitlabSubscriptions
       else
         "#{trial_type}_expired_trial"
       end
-    end
-
-    def core_feature_one_grid_class
-      '@md/panel:gl-grid-cols-4'
-    end
-
-    def core_feature_two_grid_class
-      '@md/panel:gl-grid-cols-4'
     end
   end
 end

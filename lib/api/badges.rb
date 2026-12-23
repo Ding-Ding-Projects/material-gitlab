@@ -18,6 +18,10 @@ module API
 
         source
       end
+
+      def check_badge_write_rate_limit!
+        check_rate_limit!(:badge_write, scope: { user: current_user })
+      end
     end
 
     # Job token authentication is only supported for project badges, not group badges.
@@ -27,18 +31,24 @@ module API
       params do
         requires :id,
           type: String,
-          desc: "The ID or URL-encoded path of the #{source_type} owned by the authenticated user."
+          desc: "ID or URL-encoded path of the #{source_type}."
       end
       resource source_type.pluralize, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
         desc "List all badges for a #{source_type}" do
           detail "Lists all badges for a specified #{source_type}#{', including group badges' if is_project}."
           success Entities::Badge
           is_array true
+          failure [
+            { code: 400, message: 'Bad request' },
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' }
+          ]
           tags %w[badges]
         end
         params do
           use :pagination
-          optional :name, type: String, desc: 'Name for the badge'
+          optional :name, type: String, desc: 'Name of the badges to return. Case-sensitive.'
         end
 
         route_setting :authentication, job_token_allowed: is_project
@@ -46,7 +56,7 @@ module API
           job_token_policies: :read_badges,
           allow_public_access_for_enabled_project_features: :repository
 
-        get ":id/badges", urgency: :low do
+        get ":id/badges" do
           source = find_source(source_type, params[:id])
 
           badges = source.badges
@@ -60,11 +70,17 @@ module API
           detail "Previews the final `link_url` and `image_url` for a specified #{source_type} " \
             "after resolving the placeholder interpolation."
           success Entities::BasicBadgeDetails
+          failure [
+            { code: 400, message: 'Bad request' },
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' }
+          ]
           tags %w[badges]
         end
         params do
-          requires :link_url, type: String, desc: 'URL of the badge link'
-          requires :image_url, type: String, desc: 'URL of the badge image'
+          requires :link_url, type: String, desc: 'URL of the badge link.'
+          requires :image_url, type: String, desc: 'URL of the badge image.'
         end
 
         route_setting :authentication, job_token_allowed: is_project
@@ -89,21 +105,23 @@ module API
         desc "Retrieve a badge for a #{source_type}" do
           detail "Retrieves a specified badge for a #{source_type}."
           success Entities::Badge
+          failure [
+            { code: 400, message: 'Bad request' },
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' }
+          ]
           tags %w[badges]
         end
         params do
-          requires :badge_id, type: Integer, desc: 'The badge ID'
+          requires :badge_id, type: Integer, desc: 'ID of the badge.'
         end
-        # TODO: Set PUT /projects/:id/badges/:badge_id to low urgency and GET to default urgency
-        # after different urgencies are supported for different HTTP verbs.
-        # See https://gitlab.com/gitlab-com/gl-infra/scalability/-/issues/1670
-
         route_setting :authentication, job_token_allowed: is_project
         route_setting :authorization, permissions: :read_badge, boundary_type: source_type.to_sym,
           job_token_policies: :read_badges,
           allow_public_access_for_enabled_project_features: :repository
 
-        get ":id/badges/:badge_id", urgency: :low do
+        get ":id/badges/:badge_id" do
           source = find_source(source_type, params[:id])
           badge = find_badge(source)
 
@@ -113,12 +131,19 @@ module API
         desc "Create a badge for a #{source_type}" do
           detail "Creates a badge for a specified #{source_type}."
           success Entities::Badge
+          failure [
+            { code: 400, message: 'Bad request' },
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' },
+            { code: 429, message: 'Too many requests' }
+          ]
           tags %w[badges]
         end
         params do
-          requires :link_url, type: String, desc: 'URL of the badge link'
-          requires :image_url, type: String, desc: 'URL of the badge image'
-          optional :name, type: String, desc: 'Name for the badge'
+          requires :link_url, type: String, desc: 'URL of the badge link.'
+          requires :image_url, type: String, desc: 'URL of the badge image.'
+          optional :name, type: String, desc: 'Name of the badge.'
         end
 
         route_setting :authentication, job_token_allowed: is_project
@@ -126,6 +151,8 @@ module API
           job_token_policies: :admin_badges
 
         post ":id/badges" do
+          check_badge_write_rate_limit!
+
           source = find_source_if_admin(source_type)
 
           badge = ::Badges::CreateService.new(declared_params(include_missing: false)).execute(source)
@@ -140,12 +167,19 @@ module API
         desc "Update a badge for a #{source_type}" do
           detail "Updates a specified badge for a #{source_type}."
           success Entities::Badge
+          failure [
+            { code: 400, message: 'Bad request' },
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' },
+            { code: 429, message: 'Too many requests' }
+          ]
           tags %w[badges]
         end
         params do
-          optional :link_url, type: String, desc: 'URL of the badge link'
-          optional :image_url, type: String, desc: 'URL of the badge image'
-          optional :name, type: String, desc: 'Name for the badge'
+          optional :link_url, type: String, desc: 'URL of the badge link.'
+          optional :image_url, type: String, desc: 'URL of the badge image.'
+          optional :name, type: String, desc: 'Name of the badge.'
         end
 
         route_setting :authentication, job_token_allowed: is_project
@@ -153,6 +187,8 @@ module API
           job_token_policies: :admin_badges
 
         put ":id/badges/:badge_id" do
+          check_badge_write_rate_limit!
+
           source = find_source_if_admin(source_type)
           badge = find_badge(source)
 
@@ -167,12 +203,21 @@ module API
         end
 
         desc "Delete a badge from a #{source_type}" do
-          detail "Deletes a specified badge from a #{source_type}."
+          detail "Deletes a specified badge from a #{source_type}." \
+            "#{' To delete group badges, use the group badges endpoint instead.' if is_project}"
           success code: 204, message: 'Resource deleted'
+          failure [
+            { code: 400, message: 'Bad request' },
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' },
+            { code: 412, message: 'Precondition failed' },
+            { code: 429, message: 'Too many requests' }
+          ]
           tags %w[badges]
         end
         params do
-          requires :badge_id, type: Integer, desc: 'The badge ID'
+          requires :badge_id, type: Integer, desc: 'ID of the badge.'
         end
 
         route_setting :authentication, job_token_allowed: is_project
@@ -180,6 +225,8 @@ module API
           job_token_policies: :admin_badges
 
         delete ":id/badges/:badge_id" do
+          check_badge_write_rate_limit!
+
           source = find_source_if_admin(source_type)
           badge = find_badge(source)
 

@@ -26,7 +26,7 @@ module PersonalAccessTokens
     end
 
     def notify_user
-      return unless user.can?(:receive_notifications)
+      return unless Ability.allowed?(user, :receive_notifications)
 
       mailer.policy_revoked_personal_access_tokens_email(user, affected_tokens.pluck_names).deliver_later
     end

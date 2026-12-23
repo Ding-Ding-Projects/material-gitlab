@@ -7,6 +7,18 @@ title: Billing event tracking (Ruby)
 
 Track billable usage events from the GitLab Rails monolith with `Gitlab::BillingEvents::Client`. The client sends Snowplow structured events with a [`billable_usage`](https://gitlab.com/gitlab-org/iglu/-/blob/master/public/schemas/com.gitlab/billable_usage/jsonschema/1-0-3) context to the Data Insights Platform billing collector.
 
+Events go to the production billing collector, except for GitLab.com staging, GitLab QA instances,
+and instances whose `CUSTOMER_PORTAL_URL` points at the staging Customers Portal.
+Those use the staging billing collector, so their usage reaches the same CustomersDot
+environment as their subscription.
+
+The client has two entry points. Use `track_billing_event` for a tally and
+`track_billing_snapshot` for a point-in-time reading. See
+[Counters and snapshots](#counters-and-snapshots).
+
+On an air-gapped instance the same calls store usage locally instead of emitting it.
+See [Air-gapped instances](#air-gapped-instances).
+
 For the schema field reference, see [Billable events schema](billable_events_schema.md).
 
 ## Track a billing event
@@ -36,13 +48,14 @@ Gitlab::BillingEvents::Client.track_billing_event(
 | `event_type` | Yes | | Billable event name, for example `secrets_read`. |
 | `category` | Yes | | Originating class or module. Use `self.class.name`. |
 | `unit_of_measure` | Yes | | Billing unit: `request`, `secret`, `tokens`, `bytes`, or similar. |
-| `quantity` | Yes | | Usage amount. Must be a positive number. |
-| `namespace` | Yes | | `Namespace` record. Sets `namespace_id` and `root_namespace_id`. |
+| `quantity` | Yes | | Usage amount. Must be a non-negative number. |
+| `namespace` | Yes | | `Namespace` record, or `nil` for an instance-level event. A record sets `namespace_id` and `root_namespace_id`. With `nil`, the event has neither key. On GitLab.com, `nil` is refused: the client reports the call to error tracking and records neither a billing event nor an internal event. |
 | `project` | No | `nil` | `Project` record. Sets `project_id`. |
 | `user` | No | `nil` | `User` record. Sets `subject`, `subject_type`, and `global_user_id`. |
-| `idempotency_key` | No | `nil` | String used for generating `event_id`. The downstream billing collector deduplicates events based on `event_id`, so the supplied value needs to be unique for each event that should be billed. When absent, a random UUID is generated on every `track_billing_event` call. |
+| `event_id` | No | `nil` | Event ID to send as it is, in place of one generated from `idempotency_key`. Pass a UUID that is unique for each event that should be billed, because the downstream billing collector deduplicates events based on `event_id`. A blank value counts as absent. The client logs an `event_id` that is not a UUID string and skips the event. |
+| `idempotency_key` | No | `nil` | String used for generating `event_id` when no `event_id` is given. The downstream billing collector deduplicates events based on `event_id`, so the supplied value needs to be unique for each event that should be billed. When both are absent, the client logs a warning and skips the event. This applies to `SecretsManagement::BillableEvents::SecretsReadEmitter` when the OpenBao audit log has no `request.id` and to `Ai::BillableUsage::IngestService` when the gateway context has no `event_id`, so those events are not billed. |
 | `timestamp` | No | `Time.current` | Time of the billable activity. Defaults to now. Pass a specific time for an event to represent a different reporting window. |
-| `metadata` | No | `nil` | Hash with product-specific context. Stored as a JSON object in the event payload. |
+| `metadata` | No | `nil` | Hash with product-specific context, stored as a JSON object in the event payload. Set `feature_qualified_name` for any event that should be billed: CustomersDot treats an event without one as unbillable. |
 
 ## Emitted payload example
 
@@ -74,6 +87,42 @@ The following is an example of the `billable_usage` context the client produces.
   }
 }
 ```
+
+### Instance identifiers
+
+- `instance_id` is the instance UUID (`Gitlab::CurrentSettings.uuid`).
+- `unique_instance_id` is the identifier CustomersDot uses to resolve the event to a subscription or trial.
+  On GitLab.com it is `Gitlab::GlobalAnonymousId.instance_uuid`. On GitLab Self-Managed and GitLab Dedicated
+  it is the `gitlab_instance_uid` claim of the instance's Cloud Connector token, which CustomersDot issued
+  for the instance. When no token is available, the client falls back to `Gitlab::GlobalAnonymousId.instance_uuid`,
+  and CustomersDot cannot resolve the event.
+
+## Counters and snapshots
+
+Two methods take the same arguments and differ only in how repeated calls in a single
+day are treated:
+
+| Method | Use for | Repeated calls in a day |
+|--------|---------|-------------------------|
+| `track_billing_event` | Something that happened. A secret was read, a workflow completed. | Accumulate |
+| `track_billing_snapshot` | A current total. How many secrets exist, how many artifact versions are retained. | Supersede one another |
+
+Choose based on what the number means, not on how often you send it. A point-in-time
+reading sent through `track_billing_event` is summed, which inflates the total by
+counting the same underlying usage more than once.
+
+The distinction only affects air-gapped instances, where usage is folded into a daily
+row. Both methods emit identically over the network.
+
+## Air-gapped instances
+
+An air-gapped instance cannot reach the billing collector, so usage sent over the
+network is lost. When such an instance is licensed offline, the client writes to a
+local daily aggregate table instead of emitting, and an administrator exports that data
+for upload. This is behind the `local_billing_persistence` feature flag, which is enabled
+by default.
+
+Callers do not need to detect this. The same call works on both kinds of instance.
 
 ## Internal event for correlation
 
@@ -128,6 +177,7 @@ and update the fields for your feature (such as `key_path`,
      unit_of_measure: 'request',
      quantity: 1,
      namespace: ns,
+     idempotency_key: "test-console:#{SecureRandom.uuid}",
      metadata: { test: true }
    )
    ```

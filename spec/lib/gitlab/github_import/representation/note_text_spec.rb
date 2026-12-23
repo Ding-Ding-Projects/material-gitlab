@@ -95,14 +95,14 @@ RSpec.describe Gitlab::GithubImport::Representation::NoteText, feature_category:
       }
     end
 
-    subject { described_class.from_json_hash(hash) }
+    subject(:note_text) { described_class.from_json_hash(hash) }
 
     context 'with Release' do
       let(:record_type) { 'Release' }
       let(:tag) { 'v1.0' }
 
       it 'returns a hash with needed identifiers' do
-        expect(subject.github_identifiers).to eq(
+        expect(note_text.github_identifiers).to eq(
           {
             db_id: 42,
             tag: 'v1.0'
@@ -116,7 +116,7 @@ RSpec.describe Gitlab::GithubImport::Representation::NoteText, feature_category:
       let(:iid) { 2 }
 
       it 'returns a hash with needed identifiers' do
-        expect(subject.github_identifiers).to eq(
+        expect(note_text.github_identifiers).to eq(
           {
             db_id: 42,
             noteable_iid: 2
@@ -130,7 +130,7 @@ RSpec.describe Gitlab::GithubImport::Representation::NoteText, feature_category:
       let(:iid) { 3 }
 
       it 'returns a hash with needed identifiers' do
-        expect(subject.github_identifiers).to eq(
+        expect(note_text.github_identifiers).to eq(
           {
             db_id: 42,
             noteable_iid: 3
@@ -144,7 +144,7 @@ RSpec.describe Gitlab::GithubImport::Representation::NoteText, feature_category:
       let(:noteable_type) { 'MergeRequest' }
 
       it 'returns a hash with needed identifiers' do
-        expect(subject.github_identifiers).to eq(
+        expect(note_text.github_identifiers).to eq(
           {
             db_id: 42,
             noteable_type: 'MergeRequest'

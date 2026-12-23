@@ -14,7 +14,7 @@ module Vulnerabilities
     class_methods do
       def preload_auto_dismissal_checks!(project, findings)
         return findings if findings.empty?
-        return findings unless project.licensed_feature_available?(:security_orchestration_policies)
+        return findings unless ::Security::PolicyAvailability.any_available?(project)
 
         checker = Security::Findings::PolicyAutoDismissalChecker.new(project)
         auto_dismissal_map = checker.check_batch(findings)

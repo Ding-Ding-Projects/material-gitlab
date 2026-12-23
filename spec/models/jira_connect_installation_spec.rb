@@ -3,6 +3,13 @@
 require 'spec_helper'
 
 RSpec.describe JiraConnectInstallation, feature_category: :integrations do
+  it_behaves_like 'cells claimable model',
+    subject_type: Cells::Claimable::CLAIMS_SUBJECT_TYPE::ORGANIZATION,
+    subject_key: :organization_id,
+    source_type: Cells::Claimable::CLAIMS_SOURCE_TYPE::RAILS_TABLE_JIRA_CONNECT_INSTALLATIONS,
+    claiming_attributes: [:forge_installation_xid, :client_key],
+    organization_key: :organization_id
+
   describe 'associations' do
     it { is_expected.to have_many(:subscriptions).class_name('JiraConnectSubscription') }
   end
@@ -28,6 +35,15 @@ RSpec.describe JiraConnectInstallation, feature_category: :integrations do
     it { is_expected.not_to allow_value('https://user:p@ss@example.com').for(:instance_url) }
 
     it { is_expected.to validate_length_of(:cloud_id).is_at_most(255) }
+    it { is_expected.to validate_length_of(:forge_system_token).is_at_most(4096) }
+
+    it 'checks the token length only when the token changes' do
+      installation = create(:jira_connect_installation)
+      installation.forge_system_token = 'a' * 4097
+      installation.save!(validate: false)
+
+      expect(installation.reload).to be_valid
+    end
   end
 
   describe '#normalize_instance_url' do
@@ -237,5 +253,266 @@ RSpec.describe JiraConnectInstallation, feature_category: :integrations do
     it { is_expected.to allow_value(nil).for(:jira_api_base_url) }
     it { is_expected.to allow_value('https://api.atlassian.com/ex/jira/cloud-xyz').for(:jira_api_base_url) }
     it { is_expected.not_to allow_value('not/a/url').for(:jira_api_base_url) }
+  end
+
+  describe '.forge_installation_xid_held?' do
+    let_it_be(:holder) { create(:jira_connect_installation, :forge) }
+    let(:xid) { holder.forge_installation_xid }
+
+    it 'is true when a row holds the id', :aggregate_failures do
+      expect(described_class.forge_installation_xid_held?(xid)).to be(true)
+      expect(described_class.forge_installation_xid_held?(xid, except: create(:jira_connect_installation))).to be(true)
+    end
+
+    it 'is false for the excepted row or an id no row holds', :aggregate_failures do
+      expect(described_class.forge_installation_xid_held?(xid, except: holder)).to be(false)
+      expect(described_class.forge_installation_xid_held?("#{xid}0")).to be(false)
+    end
+  end
+
+  describe '#forge_system_token_attributes' do
+    let(:installation) { build_stubbed(:jira_connect_installation) }
+
+    it 'returns the token' do
+      expect(installation.forge_system_token_attributes('tok')).to eq(forge_system_token: 'tok')
+    end
+
+    it 'returns nothing without a token' do
+      expect(installation.forge_system_token_attributes(nil)).to be_empty
+    end
+
+    it 'clears the token of a self-managed site, because GitLab.com does not hold it' do
+      installation.instance_url = 'https://gitlab.example.com'
+
+      expect(installation.forge_system_token_attributes('tok')).to eq(forge_system_token: nil)
+    end
+
+    context 'when jira_connect_use_forge_system_token is disabled' do
+      before do
+        stub_feature_flags(jira_connect_use_forge_system_token: false)
+      end
+
+      it 'clears the token of a Connect installation' do
+        expect(installation.forge_system_token_attributes('tok')).to eq(forge_system_token: nil)
+      end
+
+      it 'returns the token of an installation without a Connect shared secret' do
+        native = build_stubbed(:jira_connect_installation, :forge)
+
+        expect(native.forge_system_token_attributes('tok')).to eq(forge_system_token: 'tok')
+      end
+    end
+  end
+
+  describe '#forge?' do
+    it 'is false for a Connect installation' do
+      expect(build(:jira_connect_installation).forge?).to be(false)
+    end
+
+    it 'is true for a native Forge installation (installation id, no client_key)' do
+      expect(build(:jira_connect_installation, :forge).forge?).to be(true)
+    end
+
+    it 'is false for a Connect-on-Forge installation (client_key present)' do
+      installation = build(:jira_connect_installation,
+        forge_installation_xid: 'ari:cloud:ecosystem::installation/0a3a7799-53ae-4a5b-9e7e-03338980abb5',
+        cloud_id: 'cloud-1',
+        jira_api_base_url: 'https://api.atlassian.com/ex/jira/c', forge_system_token: 'tok')
+
+      expect(installation.forge?).to be(false)
+    end
+  end
+
+  describe 'native Forge installation validations' do
+    subject(:installation) { build(:jira_connect_installation, :forge) }
+
+    it { is_expected.to be_valid }
+    it { is_expected.to validate_presence_of(:cloud_id) }
+    it { is_expected.to validate_uniqueness_of(:forge_installation_xid) }
+
+    it 'accepts the Forge installation ARI and rejects anything else' do
+      expect(installation).to allow_value('ari:cloud:ecosystem::installation/0a3a7799-53ae-4a5b-9e7e-03338980abb5')
+        .for(:forge_installation_xid)
+
+      expect(installation).not_to allow_value('0a3a7799-53ae-4a5b-9e7e-03338980abb5').for(:forge_installation_xid)
+      expect(installation).not_to allow_value('ari:cloud:ecosystem::installation/not-a-uuid')
+        .for(:forge_installation_xid)
+      expect(installation).not_to allow_value('ari:cloud:ecosystem::installation/0A3A7799-53AE-4A5B-9E7E-03338980ABB5')
+        .for(:forge_installation_xid)
+      expect(installation).not_to allow_value('ari:cloud:ecosystem::app/0a3a7799-53ae-4a5b-9e7e-03338980abb5')
+        .for(:forge_installation_xid)
+    end
+
+    it 'stays valid when the app clears the apiBaseUrl and system token' do
+      installation.assign_attributes(jira_api_base_url: nil, forge_system_token: nil)
+
+      expect(installation).to be_valid
+      expect(installation.forge_direct?).to be(false)
+    end
+
+    it 'allows two installations for the same Jira site' do
+      existing = create(:jira_connect_installation, :forge)
+      installation.assign_attributes(cloud_id: existing.cloud_id, organization: existing.organization)
+
+      expect(installation).to be_valid
+    end
+
+    it 'does not require Connect credentials' do
+      installation.assign_attributes(client_key: nil, shared_secret: nil, base_url: nil)
+
+      expect(installation).to be_valid
+    end
+
+    it 'is valid without an apiBaseUrl or system token (set later via forge_token)' do
+      installation.assign_attributes(jira_api_base_url: nil, forge_system_token: nil)
+
+      expect(installation).to be_valid
+    end
+  end
+
+  describe '#client' do
+    it 'returns the Connect client for a Connect installation' do
+      expect(build(:jira_connect_installation).client).to be_an_instance_of(Atlassian::JiraConnect::Client)
+    end
+
+    it 'returns the Forge system-token client once forge_direct?' do
+      expect(build(:jira_connect_installation, :forge).client).to be_an_instance_of(Atlassian::Forge::SystemTokenClient)
+    end
+  end
+
+  describe '#client_configured?' do
+    it { expect(build(:jira_connect_installation)).to be_client_configured }
+    it { expect(build(:jira_connect_installation, :forge)).to be_client_configured }
+
+    it 'is false for a native Forge install without an apiBaseUrl or system token' do
+      installation = build(:jira_connect_installation, :forge, jira_api_base_url: nil, forge_system_token: nil)
+
+      expect(installation).not_to be_client_configured
+    end
+  end
+
+  describe '.find_native_by_cloud_id' do
+    let_it_be(:organization) { create(:organization) }
+
+    subject(:resolved) do
+      described_class.find_native_by_cloud_id(cloud_id: 'cloud-1', organization_id: organization.id)
+    end
+
+    it 'finds the native row for the site' do
+      installation = create(:jira_connect_installation, :forge, organization: organization, cloud_id: 'cloud-1')
+
+      expect(resolved).to eq(installation)
+    end
+
+    it 'returns the newest native row when the site has several' do
+      create(:jira_connect_installation, :forge, organization: organization, cloud_id: 'cloud-1')
+      newest = create(:jira_connect_installation, :forge, organization: organization, cloud_id: 'cloud-1')
+
+      expect(resolved).to eq(newest)
+    end
+
+    it 'ignores Connect rows for the site' do
+      create(:jira_connect_installation, organization: organization, cloud_id: 'cloud-1')
+
+      expect(resolved).to be_nil
+    end
+
+    it 'ignores a row without a Forge installation id' do
+      create(:jira_connect_installation, organization: organization, cloud_id: 'cloud-1')
+        .update_columns(client_key: nil)
+
+      expect(resolved).to be_nil
+    end
+
+    it 'ignores rows in another organization' do
+      create(:jira_connect_installation, :forge, cloud_id: 'cloud-1')
+
+      expect(resolved).to be_nil
+    end
+
+    it 'returns nil without a cloud_id' do
+      expect(described_class.find_native_by_cloud_id(cloud_id: nil, organization_id: organization.id)).to be_nil
+    end
+  end
+
+  describe '.find_or_backfill_by_forge_token' do
+    let_it_be(:organization) { create(:organization) }
+
+    let(:installation_id) { 'ari:cloud:ecosystem::installation/0a3a7799-53ae-4a5b-9e7e-03338980abb5' }
+
+    let(:cloud_id) { 'cloud-1' }
+
+    subject(:resolved) do
+      described_class.find_or_backfill_by_forge_token(
+        installation_id: installation_id, cloud_id: cloud_id, organization_id: organization.id
+      )
+    end
+
+    it 'finds by installation id' do
+      installation = create(:jira_connect_installation, :forge,
+        organization: organization, forge_installation_xid: installation_id)
+
+      expect(resolved).to eq(installation)
+    end
+
+    it 'falls back to the site row without an installation id and backfills it' do
+      installation = create(:jira_connect_installation, organization: organization, cloud_id: 'cloud-1')
+
+      expect(resolved).to eq(installation)
+      expect(installation.reload.forge_installation_xid).to eq(installation_id)
+    end
+
+    it 'does not fall back to a row that carries another installation id' do
+      create(:jira_connect_installation, :forge,
+        organization: organization, cloud_id: 'cloud-1',
+        forge_installation_xid: 'ari:cloud:ecosystem::installation/8db33809-1f32-48bb-8c52-5877dab48107')
+
+      expect(resolved).to be_nil
+    end
+
+    it 'does not resolve rows in another organization' do
+      create(:jira_connect_installation, :forge, forge_installation_xid: installation_id)
+
+      expect(resolved).to be_nil
+    end
+
+    it 'prefers the newest site row when several lack an installation id' do
+      create(:jira_connect_installation, organization: organization, cloud_id: 'cloud-1')
+      newest = create(:jira_connect_installation, organization: organization, cloud_id: 'cloud-1')
+
+      expect(resolved).to eq(newest)
+    end
+
+    context 'when the site row cannot adopt the installation id' do
+      let(:installation_id) { 'not-an-installation-ari' }
+
+      it 'returns nil and logs the validation errors' do
+        installation = create(:jira_connect_installation, organization: organization, cloud_id: 'cloud-1')
+
+        expect(Gitlab::AppLogger).to receive(:warn).with(hash_including(
+          message: 'Failed to adopt the Forge installation id on a Connect installation',
+          jira_connect_installation_id: installation.id
+        ))
+
+        expect(resolved).to be_nil
+        expect(installation.reload.forge_installation_xid).to be_nil
+      end
+    end
+
+    context 'when cloud_id is blank' do
+      let(:cloud_id) { nil }
+
+      it 'does not fall back to a legacy row without a cloud id' do
+        create(:jira_connect_installation, organization: organization, cloud_id: nil)
+
+        expect(resolved).to be_nil
+      end
+    end
+
+    context 'when installation_id is blank' do
+      let(:installation_id) { nil }
+
+      it { is_expected.to be_nil }
+    end
   end
 end

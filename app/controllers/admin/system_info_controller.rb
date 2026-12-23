@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 class Admin::SystemInfoController < Admin::ApplicationController
-  feature_category :not_owned # rubocop:todo Gitlab/AvoidFeatureCategoryNotOwned
+  feature_category :not_owned # rubocop:todo Gitlab/AvoidFeatureCategoryNotOwned -- The page reports host CPU, memory and disk usage, which no feature category covered when admin controllers were categorized
   authorize! :read_admin_system_information, only: [:show]
 
   EXCLUDED_MOUNT_OPTIONS = %w[

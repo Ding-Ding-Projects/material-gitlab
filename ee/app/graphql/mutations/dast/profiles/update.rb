@@ -17,8 +17,8 @@ module Mutations
         field :pipeline_url, GraphQL::Types::String,
           null: true,
           description: 'The URL of the pipeline that was created. Requires the input ' \
-                       'argument `runAfterUpdate` to be set to `true` when calling the ' \
-                       'mutation, otherwise no pipeline will be created.'
+            'argument `runAfterUpdate` to be set to `true` when calling the ' \
+            'mutation, otherwise no pipeline will be created.'
 
         argument :id, ProfileID,
           required: true,
@@ -65,7 +65,10 @@ module Mutations
 
         authorize :create_on_demand_dast_scan
 
-        def resolve(id:, name:, description:, full_path: nil, branch_name: nil, dast_scanner_profile_id: nil, run_after_update: false, **args)
+        authorize_granular_token permissions: :update_on_demand_dast_scan,
+          boundary_argument: :id, boundary: :project, boundary_type: :project
+
+        def resolve(id:, description:, name: nil, full_path: nil, branch_name: nil, dast_scanner_profile_id: nil, run_after_update: false, **args)
           dast_profile = authorized_find!(id: id)
 
           params = {

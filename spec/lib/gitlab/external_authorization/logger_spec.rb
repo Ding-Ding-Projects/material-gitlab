@@ -2,11 +2,11 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::ExternalAuthorization::Logger do
-  let(:request_time) { Time.parse('2018-03-26 20:22:15') }
+RSpec.describe Gitlab::ExternalAuthorization::Logger, feature_category: :system_access do
+  let(:request_time) { Time.zone.parse('2018-03-26 20:22:15') }
 
   def fake_access(has_access, user, load_type = :request)
-    access = double('access')
+    access = instance_double(Gitlab::ExternalAuthorization::Access)
     allow(access).to receive_messages(user: user,
       has_access?: has_access,
       loaded_at: request_time,

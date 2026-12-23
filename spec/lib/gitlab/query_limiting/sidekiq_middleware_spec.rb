@@ -48,7 +48,7 @@ RSpec.describe Gitlab::QueryLimiting::SidekiqMiddleware, feature_category: :data
     it 'skips query limiting when suppressed' do
       expect(Gitlab::QueryLimiting::Transaction).not_to receive(:run)
 
-      Gitlab::QueryLimiting.with_suppressed do
+      Gitlab::QueryLimiting.with_suppressed_globally do
         middleware = described_class.new
 
         expect { |b| middleware.call(worker, job, queue, &b) }.to yield_control.once

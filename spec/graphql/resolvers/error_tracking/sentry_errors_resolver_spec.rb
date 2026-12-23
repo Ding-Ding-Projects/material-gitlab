@@ -9,7 +9,7 @@ RSpec.describe Resolvers::ErrorTracking::SentryErrorsResolver do
   let_it_be(:current_user) { create(:user) }
   let_it_be(:error_collection) { Gitlab::ErrorTracking::ErrorCollection.new(project: project) }
 
-  let(:list_issues_service) { instance_double('ErrorTracking::ListIssuesService') }
+  let(:list_issues_service) { instance_double(ErrorTracking::ListIssuesService) }
 
   let(:issues) { nil }
   let(:pagination) { nil }
@@ -31,7 +31,7 @@ RSpec.describe Resolvers::ErrorTracking::SentryErrorsResolver do
       let(:current_user) { create(:user) }
 
       it 'returns nil' do
-        expect(resolve_errors).to eq nil
+        expect(resolve_errors).to be_nil
       end
     end
 
@@ -53,11 +53,22 @@ RSpec.describe Resolvers::ErrorTracking::SentryErrorsResolver do
         end
       end
 
+      context 'when the Sentry cache entry limit is reached' do
+        it 'raises a resource not available error' do
+          allow(list_issues_service).to receive(:execute)
+            .and_return(status: :error, message: 'Too many', http_status: :too_many_requests)
+
+          expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ResourceNotAvailable, 'Too many') do
+            resolve_errors
+          end
+        end
+      end
+
       context 'when no issues fetched' do
         it 'returns nil' do
           expect(list_issues_service).to receive(:execute).and_return(issues: nil)
 
-          expect(resolve_errors).to eq nil
+          expect(resolve_errors).to be_nil
         end
       end
 
@@ -80,7 +91,7 @@ RSpec.describe Resolvers::ErrorTracking::SentryErrorsResolver do
         end
 
         it 'sets the issues' do
-          expect(resolve_errors).to contain_exactly(*issues)
+          expect(resolve_errors).to match_array(issues)
         end
 
         it 'sets the pagination variables' do

@@ -3,7 +3,6 @@
 require 'spec_helper'
 
 RSpec.describe 'Merge request > image review', :js, feature_category: :code_review_workflow do
-  include MergeRequestDiffHelpers
   include RepoHelpers
 
   let(:user) { project.first_owner }
@@ -13,8 +12,10 @@ RSpec.describe 'Merge request > image review', :js, feature_category: :code_revi
   before do
     sign_in(user)
 
+    # rubocop:disable RSpec/AnyInstanceOf -- DiffHelper is a module, so the next-instance helpers do not apply
     allow_any_instance_of(DiffHelper).to receive(:diff_file_blob_raw_url).and_return('/apple-touch-icon.png')
     allow_any_instance_of(DiffHelper).to receive(:diff_file_old_blob_raw_url).and_return('/favicon.png')
+    # rubocop:enable RSpec/AnyInstanceOf
 
     visit diffs_project_merge_request_path(merge_request.project, merge_request)
 
@@ -22,16 +23,11 @@ RSpec.describe 'Merge request > image review', :js, feature_category: :code_revi
   end
 
   it 'leaves review' do
-    find('.js-add-image-diff-note-button', match: :first).click
+    click_button 'Add image comment', match: :first
 
-    find('.diff-content .note-textarea').native.send_keys('image diff test comment')
+    find_by_testid('reply-field').set('image diff test comment')
+    click_button 'Start a review'
 
-    click_button('Start a review')
-
-    wait_for_requests
-
-    page.within(find('.draft-note')) do
-      expect(page).to have_content('image diff test comment')
-    end
+    expect(page).to have_testid('draft-note', text: 'image diff test comment')
   end
 end

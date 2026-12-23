@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Gitlab::ReferenceExtractor, feature_category: :shared do
   let_it_be_with_reload(:project) { create(:project) }
 
-  before do
+  before_all do
     project.add_developer(project.creator)
   end
 
@@ -282,7 +282,6 @@ RSpec.describe Gitlab::ReferenceExtractor, feature_category: :shared do
     let(:text) { "Ref. #{issue.to_reference} and #{label.to_reference} and #{alert.to_reference} and #{issue2_url}" }
 
     before do
-      project.add_developer(project.creator)
       subject.analyze(text)
     end
 
@@ -297,7 +296,6 @@ RSpec.describe Gitlab::ReferenceExtractor, feature_category: :shared do
     let(:text) { "Alert ref: #{alert1.to_reference} URL: #{alert2.details_url} Infalid ref: ^alert#0" }
 
     before do
-      project.add_developer(project.creator)
       subject.analyze(text)
     end
 
@@ -370,7 +368,7 @@ RSpec.describe Gitlab::ReferenceExtractor, feature_category: :shared do
     end
 
     context 'when references are visible' do
-      before do
+      before_all do
         project.add_developer(user)
       end
 
@@ -381,6 +379,78 @@ RSpec.describe Gitlab::ReferenceExtractor, feature_category: :shared do
 
     it 'does not return any references' do
       expect(subject.references(:issue)).to be_empty
+    end
+
+    context 'with rendered text linking into another organization' do
+      let_it_be_with_reload(:current_organization) { create(:organization) }
+      let_it_be(:group) { create(:group, :public, organization: current_organization) }
+      let_it_be(:other_project) { create(:project, :public) }
+
+      let(:text) { "#{other_project.full_path}>" }
+      let!(:rendered) { Banzai.render(text, project: nil) }
+
+      subject(:extractor) { described_class.new(nil, user) }
+
+      def references
+        extractor.reset_memoized_values
+        extractor.analyze(text, group: group, rendered: rendered)
+        extractor.references(:project)
+      end
+
+      it 'returns them' do
+        expect(references).to contain_exactly(other_project)
+      end
+
+      context 'when the current organization is isolated' do
+        include_context 'with an isolated current organization'
+
+        it 'does not return them' do
+          expect(references).to be_empty
+        end
+      end
+    end
+
+    context 'with rendered text mentioning users from another organization' do
+      let_it_be_with_reload(:current_organization) { create(:organization) }
+      let_it_be(:group) { create(:group, :public, organization: current_organization) }
+      let_it_be(:organization_project) do
+        create(:project, :public, group: group, organization: current_organization)
+      end
+
+      let_it_be(:organization_user) { create(:user, :with_namespace, organization: current_organization) }
+      let_it_be(:other_user) { create(:user, :with_namespace) }
+
+      let(:text) { "@#{organization_user.username} @#{other_user.username} @#{group.full_path}" }
+      let!(:rendered) { Banzai.render(text, project: organization_project, author: organization_user) }
+
+      subject(:extractor) { described_class.new(organization_project, user) }
+
+      before_all do
+        group.add_developer(organization_user)
+        group.add_developer(other_user)
+      end
+
+      before do
+        extractor.reset_memoized_values
+        extractor.analyze(text, rendered: rendered)
+      end
+
+      it 'returns them', :aggregate_failures do
+        expect(extractor.mentioned_user_ids).to contain_exactly(organization_user.id.to_s, other_user.id.to_s)
+        expect(extractor.users).to contain_exactly(organization_user, other_user)
+      end
+
+      context 'when the current organization is isolated' do
+        include_context 'with an isolated current organization'
+
+        it 'does not return the IDs of mentioned users from another organization' do
+          expect(extractor.mentioned_user_ids).to contain_exactly(organization_user.id.to_s)
+        end
+
+        it 'does not return users from another organization once the result is loaded' do
+          expect(extractor.users.to_a).to contain_exactly(organization_user)
+        end
+      end
     end
   end
 

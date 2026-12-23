@@ -123,7 +123,8 @@ RSpec.describe Security::Ascp::CreateScanService, feature_category: :static_appl
     describe 'scheduling ASCP component association' do
       context 'when the feature flag is enabled' do
         it 'enqueues the association worker on success' do
-          expect(Vulnerabilities::UpdateAscpAssociationsWorker).to receive(:perform_async).with(project.id)
+          expect(Vulnerabilities::UpdateAscpAssociationsWorker).to receive(:perform_in)
+            .with(described_class::COMPONENT_ASSOCIATION_DELAY, project.id)
 
           expect(result).to be_success
         end
@@ -135,7 +136,7 @@ RSpec.describe Security::Ascp::CreateScanService, feature_category: :static_appl
         end
 
         it 'does not enqueue the association worker' do
-          expect(Vulnerabilities::UpdateAscpAssociationsWorker).not_to receive(:perform_async)
+          expect(Vulnerabilities::UpdateAscpAssociationsWorker).not_to receive(:perform_in)
 
           expect(result).to be_success
         end
@@ -145,7 +146,7 @@ RSpec.describe Security::Ascp::CreateScanService, feature_category: :static_appl
         let(:params) { { scan_type: 'full' } } # missing commit_sha
 
         it 'does not enqueue the association worker' do
-          expect(Vulnerabilities::UpdateAscpAssociationsWorker).not_to receive(:perform_async)
+          expect(Vulnerabilities::UpdateAscpAssociationsWorker).not_to receive(:perform_in)
 
           expect(result).to be_error
         end

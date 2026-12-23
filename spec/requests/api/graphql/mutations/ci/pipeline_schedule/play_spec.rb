@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'PipelineSchedulePlay', feature_category: :continuous_integration do
+RSpec.describe 'PipelineSchedulePlay', :clean_gitlab_redis_rate_limiting, feature_category: :continuous_integration do
   include GraphqlHelpers
 
   let_it_be(:current_user) { create(:user) }
@@ -41,9 +41,9 @@ RSpec.describe 'PipelineSchedulePlay', feature_category: :continuous_integration
 
     context 'when mutation succeeds' do
       let(:service_response) { ServiceResponse.success(payload: new_pipeline) }
-      let(:new_pipeline) { instance_double('Ci::Pipeline', persisted?: true) }
+      let(:new_pipeline) { instance_double(Ci::Pipeline, persisted?: true) }
 
-      it do
+      it 'returns the pipeline schedule without errors' do
         expect(Ci::CreatePipelineService).to receive_message_chain(:new, :execute).and_return(service_response)
         expect(service_response).to receive(:error?).and_call_original
         post_graphql_mutation(mutation, current_user: current_user)
@@ -75,11 +75,11 @@ RSpec.describe 'PipelineSchedulePlay', feature_category: :continuous_integration
     end
 
     context 'when mutation fails' do
-      it do
+      it 'returns no pipeline schedule and an error message' do
         expect(Ci::PipelineSchedules::PlayService)
           .to receive_message_chain(:new, :execute)
           .with(pipeline_schedule)
-          .and_return(nil)
+          .and_return(ServiceResponse.error(message: 'Failed to schedule pipeline.'))
 
         post_graphql_mutation(mutation, current_user: current_user)
 
@@ -95,6 +95,24 @@ RSpec.describe 'PipelineSchedulePlay', feature_category: :continuous_integration
       end
 
       it_behaves_like 'a mutation on an unauthorized resource'
+    end
+  end
+
+  context 'when the play rate limit is exceeded', :clean_gitlab_redis_queues, :freeze_time do
+    before_all do
+      project.add_maintainer(current_user)
+    end
+
+    it 'surfaces the throttle in the mutation errors', :aggregate_failures do
+      post_graphql_mutation(mutation, current_user: current_user)
+      expect(graphql_mutation_response(:pipeline_schedule_play)['errors']).to be_empty
+
+      post_graphql_mutation(mutation, current_user: current_user)
+
+      expect(response).to have_gitlab_http_status(:success)
+      expect(graphql_mutation_response(:pipeline_schedule_play)['pipelineSchedule']).to be_nil
+      expect(graphql_mutation_response(:pipeline_schedule_play)['errors'])
+        .to contain_exactly(_('You cannot play this scheduled pipeline at the moment. Please wait a minute.'))
     end
   end
 end

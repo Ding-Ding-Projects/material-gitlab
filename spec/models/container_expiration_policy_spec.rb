@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ContainerExpirationPolicy, type: :model do
+RSpec.describe ContainerExpirationPolicy do
   describe 'relationships' do
     it { is_expected.to belong_to(:project) }
   end
@@ -44,10 +44,10 @@ RSpec.describe ContainerExpirationPolicy, type: :model do
     describe '#disable!' do
       let_it_be(:policy) { create(:container_expiration_policy) }
 
-      subject { policy.disable! }
+      subject(:result) { policy.disable! }
 
       it 'disables the container expiration policy' do
-        expect { subject }.to change { policy.reload.enabled }.from(true).to(false)
+        expect { result }.to change { policy.reload.enabled }.from(true).to(false)
       end
     end
 
@@ -109,16 +109,16 @@ RSpec.describe ContainerExpirationPolicy, type: :model do
   end
 
   describe '.preloaded' do
-    subject { described_class.preloaded }
+    subject(:preloaded_policies) { described_class.preloaded }
 
     before do
       create_list(:container_expiration_policy, 3)
     end
 
     it 'preloads the associations' do
-      subject
+      preloaded_policies
 
-      query = ActiveRecord::QueryRecorder.new { subject.map(&:project).map(&:full_path) }
+      query = ActiveRecord::QueryRecorder.new { preloaded_policies.map(&:project).map(&:full_path) }
 
       expect(query.count).to eq(3)
     end
@@ -134,7 +134,7 @@ RSpec.describe ContainerExpirationPolicy, type: :model do
     end
 
     context 'when there are no runnable schedules' do
-      let!(:policy) {}
+      let!(:policy) { nil }
 
       it 'returns an empty array' do
         is_expected.to be_empty
@@ -148,12 +148,6 @@ RSpec.describe ContainerExpirationPolicy, type: :model do
     let_it_be(:policy2) { create(:container_expiration_policy) }
     let_it_be(:container_repository2) { create(:container_repository, project: policy2.project) }
     let_it_be(:policy3) { create(:container_expiration_policy) }
-
-    describe '.with_container_repositories' do
-      subject { described_class.with_container_repositories }
-
-      it { is_expected.to contain_exactly(policy1, policy2) }
-    end
 
     describe '.without_container_repositories' do
       subject { described_class.without_container_repositories }

@@ -100,14 +100,19 @@ export default {
       }
     },
     async executeJobAction() {
+      // Snapshot the action before awaiting: the mutation writes the job's new status into
+      // the Apollo cache, which flips `actionType` (e.g. play -> cancel) before the await
+      // resolves, so reading it afterwards would pick the wrong mutation result and error.
+      const action = this.$options.JOB_ACTIONS[this.actionType];
+
       try {
         this.isLoading = true;
         const {
           data: {
-            [this.$options.JOB_ACTIONS[this.actionType].dataName]: { errors },
+            [action.dataName]: { errors },
           },
         } = await this.$apollo.mutate({
-          mutation: this.$options.JOB_ACTIONS[this.actionType].mutation,
+          mutation: action.mutation,
           variables: { id: this.jobId },
           context: {
             featureCategory: 'continuous_integration',
@@ -117,7 +122,7 @@ export default {
           reportToSentry(this.$options.name, new Error(errors.join(', ')));
         }
       } catch (error) {
-        createAlert({ message: this.$options.JOB_ACTIONS[this.actionType].error });
+        createAlert({ message: action.error });
         reportToSentry(this.$options.name, error);
       } finally {
         this.isLoading = false;
@@ -131,7 +136,7 @@ export default {
 <template>
   <div>
     <gl-button
-      v-gl-tooltip.viewport.left
+      v-gl-tooltip.left
       :title="jobAction.title"
       :aria-label="jobAction.title"
       :disabled="isLoading || disabled"

@@ -12,7 +12,7 @@ RSpec.describe Projects::Settings::RepositoryController, feature_category: :sour
   end
 
   describe 'GET show' do
-    context 'push rule' do
+    context 'for push rule' do
       subject(:push_rule) { assigns(:push_rule) }
 
       context 'when global push rule is present' do
@@ -54,7 +54,7 @@ RSpec.describe Projects::Settings::RepositoryController, feature_category: :sour
         end
       end
 
-      context 'unlicensed' do
+      context 'when unlicensed' do
         before do
           stub_licensed_features(push_rules: false)
         end
@@ -67,7 +67,7 @@ RSpec.describe Projects::Settings::RepositoryController, feature_category: :sour
       end
     end
 
-    context 'mirrors pagination with pull and push mirrors' do
+    context 'for mirrors pagination with pull and push mirrors' do
       let_it_be_with_reload(:project) { create(:project_empty_repo, :mirror, maintainers: user) }
       let_it_be(:remote_mirrors) { create_list(:remote_mirror, 3, project: project) }
 
@@ -184,6 +184,9 @@ RSpec.describe Projects::Settings::RepositoryController, feature_category: :sour
         end
 
         it 'assigns the list of protected branches' do
+          expect(::Security::PolicyAvailability).to receive(:available?).with(project, :security_orchestration_policies)
+            .and_call_original
+
           show_request
 
           expect(assigns[:branches_protected_from_push]).to eq(expected_result)
@@ -201,7 +204,8 @@ RSpec.describe Projects::Settings::RepositoryController, feature_category: :sour
           create_list(:protected_branch, 2, project: project)
           create_list(:protected_branch, 2, project: nil, group: group)
 
-          expect { show_request }.not_to exceed_all_query_limit(control)
+          expect { get :show, params: { namespace_id: project.namespace, project_id: project } }
+            .not_to exceed_all_query_limit(control)
         end
       end
 
@@ -216,7 +220,8 @@ RSpec.describe Projects::Settings::RepositoryController, feature_category: :sour
           create_list(:protected_branch, 2, project: project)
           create_list(:protected_branch, 2, project: nil, group: group)
 
-          expect { show_request }.not_to exceed_all_query_limit(control)
+          expect { get :show, params: { namespace_id: project.namespace, project_id: project } }
+            .not_to exceed_all_query_limit(control)
         end
       end
     end

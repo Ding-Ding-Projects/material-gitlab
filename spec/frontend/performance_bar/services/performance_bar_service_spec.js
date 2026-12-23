@@ -7,29 +7,63 @@ describe('PerformanceBarService', () => {
         return PerformanceBarService.callbackParams(response, peekUrl)[0];
       }
 
-      it('returns false when the request URL is the peek URL', () => {
-        expect(
-          fireCallback({ headers: { 'x-request-id': '123' }, config: { url: '/peek' } }, '/peek'),
-        ).toBe(false);
+      describe('when the request URL is the peek URL', () => {
+        let response;
+        let peekUrl;
+
+        beforeEach(() => {
+          response = { headers: { 'x-request-id': '123' }, config: { url: '/peek' } };
+          peekUrl = '/peek';
+        });
+
+        it('returns false', () => {
+          expect(fireCallback(response, peekUrl)).toBe(false);
+        });
       });
 
-      it('returns false when there is no request ID', () => {
-        expect(fireCallback({ headers: {}, config: { url: '/request' } }, '/peek')).toBe(false);
+      describe('when there is no request ID', () => {
+        let response;
+        let peekUrl;
+
+        beforeEach(() => {
+          response = { headers: {}, config: { url: '/request' } };
+          peekUrl = '/peek';
+        });
+
+        it('returns false', () => {
+          expect(fireCallback(response, peekUrl)).toBe(false);
+        });
       });
 
-      it('returns false when the response is from the cache', () => {
-        expect(
-          fireCallback(
-            { headers: { 'x-request-id': '123', 'x-gitlab-from-cache': 'true' }, url: '/request' },
-            '/peek',
-          ),
-        ).toBe(false);
+      describe('when the response is from the cache', () => {
+        let response;
+        let peekUrl;
+
+        beforeEach(() => {
+          response = {
+            headers: { 'x-request-id': '123', 'x-gitlab-from-cache': 'true' },
+            url: '/request',
+          };
+          peekUrl = '/peek';
+        });
+
+        it('returns false', () => {
+          expect(fireCallback(response, peekUrl)).toBe(false);
+        });
       });
 
-      it('returns true when the request is an API request', () => {
-        expect(
-          fireCallback({ headers: { 'x-request-id': '123' }, config: { url: '/api/' } }, '/peek'),
-        ).toBe(true);
+      describe('when the request is an API request', () => {
+        let response;
+        let peekUrl;
+
+        beforeEach(() => {
+          response = { headers: { 'x-request-id': '123' }, config: { url: '/api/' } };
+          peekUrl = '/peek';
+        });
+
+        it('returns true', () => {
+          expect(fireCallback(response, peekUrl)).toBe(true);
+        });
       });
 
       it('returns true for all other requests', () => {

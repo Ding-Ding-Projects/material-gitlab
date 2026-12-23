@@ -26,8 +26,12 @@ module Analytics
         uniqueness: { scope: [:organization_id, :namespace_id] }
       validates :description, length: { maximum: 2048 }
       validates :config, presence: true
-      validates :config, json_schema: { filename: 'analytics_dashboard', size_limit: 64.kilobytes }
+      validates :config, json_schema: { filename: 'analytics_dashboard', size_limit: 64.kilobytes, detail_errors: true }
       validate :config_must_be_json_object
+      validate :config_must_not_have_constraints
+      validates :description_link, allow_nil: true, addressable_url: { deny_all_requests_except_allowed: false }
+
+      before_validation :default_config_version, if: :config_changed?
 
       after_update :create_config_version, if: :saved_change_to_config?
 
@@ -72,10 +76,39 @@ module Analytics
         nil
       end
 
+      # @note Root-relative paths are expanded with the instance URL so they validate as full URLs.
+      # @return [String, nil]
+      def description_link
+        link = config['descriptionLink'] if config.is_a?(Hash)
+        url = link['url'].strip if link.is_a?(Hash) && link['url'].is_a?(String)
+        return url unless url && root_relative_path?(url)
+
+        Gitlab::Utils.append_path(Gitlab.config.gitlab.url, url)
+      end
+
       private
+
+      # @note The frontend renders the raw url, so `//host` must not be expanded into a same-site URL.
+      # @param url [String]
+      # @return [Boolean]
+      def root_relative_path?(url)
+        uri = Addressable::URI.parse(url)
+        uri.scheme.nil? && uri.host.nil? && uri.path.start_with?('/')
+      rescue Addressable::URI::InvalidURIError
+        false
+      end
 
       def config_must_be_json_object
         errors.add(:config, 'must be a JSON object') unless config.is_a?(Hash)
+      end
+
+      # Only SystemDashboardPolicy enforces constraints, so a saved dashboard would claim checks nothing applies.
+      def config_must_not_have_constraints
+        errors.add(:config, 'must not include constraints') if config.is_a?(Hash) && config.key?('constraints')
+      end
+
+      def default_config_version
+        self.config = config.merge('version' => '2') if config.is_a?(Hash) && !config.key?('version')
       end
 
       def create_config_version

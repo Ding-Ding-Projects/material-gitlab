@@ -1,6 +1,5 @@
 <script>
 import { GlCollapsibleListbox } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import { convertToGraphQLId, getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { TYPENAME_GROUP, TYPENAME_PROJECT } from '~/graphql_shared/constants';
@@ -17,14 +16,6 @@ import ScopedGroupsDropdown from '../../shared/scoped_groups_dropdown.vue';
 export default {
   EXCEPTION_TYPE_LISTBOX_ITEMS,
   LINKED_GROUP_PATH: helpPagePath('user/application_security/policies/_index.md'),
-  i18n: {
-    groupErrorDescription: s__('SecurityOrchestration|Failed to load groups'),
-    projectErrorDescription: s__('SecurityOrchestration|Failed to load projects'),
-    popoverTitle: s__('SecurityOrchestration|What is linked group?'),
-    popoverDescription: s__(
-      "SecurityDescription|The linked group refers to the groups that are linked to security policy projects. Security policy projects store your organization's security policies. They are identified when policies are created, or when a project is linked as a security policy project. %{linkStart}Learn more%{linkEnd}.",
-    ),
-  },
   name: 'ScopeGroupSelector',
   components: {
     GlCollapsibleListbox,
@@ -41,7 +32,6 @@ export default {
     groups: {
       type: Object,
       required: true,
-      default: () => ({}),
     },
     projects: {
       type: Object,
@@ -178,7 +168,7 @@ export default {
       :selected="groupsIds"
       :state="isFieldValid"
       @loaded="toggleExceptionListbox"
-      @linked-items-query-error="emitError($options.i18n.groupErrorDescription)"
+      @linked-items-query-error="emitError(s__('SecurityOrchestration|Failed to load groups'))"
       @select="setSelectedGroups"
     />
 
@@ -199,13 +189,17 @@ export default {
       :group-ids="groupsIds"
       :selected="projectIds"
       :has-error="false"
-      @projects-query-error="emitError($options.i18n.projectErrorDescription)"
+      @projects-query-error="emitError(s__('SecurityOrchestration|Failed to load projects'))"
       @select="setSelectedProjects"
     />
 
     <policy-popover
-      :content="$options.i18n.popoverDescription"
-      :title="$options.i18n.popoverTitle"
+      :content="
+        s__(
+          'SecurityDescription|The linked group refers to the groups that are linked to security policy projects. Security policy projects store your organization\'s security policies. They are identified when policies are created, or when a project is linked as a security policy project. %{linkStart}Learn more%{linkEnd}.',
+        )
+      "
+      :title="s__('SecurityOrchestration|What is linked group?')"
       :href="$options.LINKED_GROUP_PATH"
       target="linked-groups-scope"
     />

@@ -20,46 +20,66 @@ describe('ExperimentComponent', () => {
   };
 
   describe('when variant and experiment is set', () => {
-    it('renders control when it is the active variant', () => {
-      mockVariant('control');
+    describe('when control is the active variant', () => {
+      beforeEach(() => {
+        mockVariant('control');
 
-      createComponent();
+        createComponent();
+      });
 
-      expect(wrapper.text()).toBe('Control');
+      it('renders control', () => {
+        expect(wrapper.text()).toBe('Control');
+      });
     });
 
-    it('renders candidate when it is the active variant', () => {
-      mockVariant('candidate');
+    describe('when candidate is the active variant', () => {
+      beforeEach(() => {
+        mockVariant('candidate');
 
-      createComponent();
+        createComponent();
+      });
 
-      expect(wrapper.text()).toBe('Candidate');
+      it('renders candidate', () => {
+        expect(wrapper.text()).toBe('Candidate');
+      });
     });
   });
 
   describe('when variant or experiment is not set', () => {
-    it('renders the control slot when no variant is defined', () => {
-      mockVariant(undefined);
+    describe('when no variant is defined', () => {
+      beforeEach(() => {
+        mockVariant(undefined);
 
-      createComponent();
+        createComponent();
+      });
 
-      expect(wrapper.text()).toBe('Control');
+      it('renders the control slot', () => {
+        expect(wrapper.text()).toBe('Control');
+      });
     });
 
-    it('renders nothing when behavior is not set for variant', () => {
-      mockVariant('non-existing-variant');
+    describe('when behavior is not set for variant', () => {
+      beforeEach(() => {
+        mockVariant('non-existing-variant');
 
-      createComponent(defaultProps, { control: `<p>First</p>`, other: `<p>Other</p>` });
+        createComponent(defaultProps, { control: `<p>First</p>`, other: `<p>Other</p>` });
+      });
 
-      expect(wrapper.text()).toBe('');
+      it('renders nothing', () => {
+        expect(wrapper.text()).toBe('');
+      });
     });
 
-    it('renders nothing when there are no slots', () => {
-      mockVariant('control');
+    describe('when there are no slots', () => {
+      beforeEach(() => {
+        mockVariant('control');
 
-      createComponent(defaultProps, {});
+        createComponent(defaultProps, {});
+      });
 
-      expect(wrapper.text()).toBe('');
+      it('renders nothing', () => {
+        expect(wrapper.text()).toBe('');
+      });
     });
   });
 });

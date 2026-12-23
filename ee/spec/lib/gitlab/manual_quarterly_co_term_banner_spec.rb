@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::ManualQuarterlyCoTermBanner do
+RSpec.describe Gitlab::ManualQuarterlyCoTermBanner, feature_category: :plan_provisioning do
   include ActionView::Helpers::SanitizeHelper
 
   let(:manual_quarterly_co_term_banner) { described_class.new(upcoming_reconciliation) }

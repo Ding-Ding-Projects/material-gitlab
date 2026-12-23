@@ -23,7 +23,7 @@ module EE
 
         return false unless protected_branch
 
-        return false unless project.licensed_feature_available?(:security_orchestration_policies)
+        return false unless ::Security::PolicyAvailability.any_available?(project)
 
         service = ::Security::SecurityOrchestrationPolicies::ProtectedBranchesDeletionCheckService.new(
           project: project, current_user: current_user)

@@ -2,7 +2,7 @@
 
 module API
   class ProjectMirror < ::API::Base
-    feature_category :source_code_management
+    feature_category :repository_services
 
     helpers do
       def github_webhook_signature
@@ -44,7 +44,7 @@ module API
           authenticate_with_webhook_token!
         else
           authenticate!
-          authorize_admin_project
+          authorize! :create_pull_mirror, project
         end
       end
 
@@ -96,7 +96,7 @@ module API
     end
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       desc 'Start the pull mirroring process for a project' do
@@ -110,7 +110,7 @@ module API
         tags ['project_mirrors']
       end
       params do
-        optional :action, type: String, desc: 'Pull Request action'
+        optional :action, type: String, desc: 'Action of the GitHub pull request event.'
         optional 'pull_request.number', type: Integer, desc: 'Pull request IID'
         optional 'pull_request.head.ref', type: String, desc: 'Source branch'
         optional 'pull_request.head.sha', type: String, desc: 'Source sha'
@@ -119,8 +119,9 @@ module API
         optional 'pull_request.base.sha', type: String, desc: 'Target sha'
         optional 'pull_request.base.repo.full_name', type: String, desc: 'Target repository'
         optional :force, type: Grape::API::Boolean,
-          desc: 'Reset the mirror if it is in a hard-failed state and retry the update'
+          desc: 'If `true`, resets a hard-failed mirror and retries the update. Ignored for requests authenticated with a GitHub webhook signature. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/576606) in GitLab 19.3.'
       end
+      route_setting :tier, :premium
       route_setting :authorization, permissions: :create_pull_mirror, boundary_type: :project
       post ":id/mirror/pull" do
         try_authenticate_with_webhook_token!
@@ -134,6 +135,8 @@ module API
         end
 
         status 200
+        # Clients may read this body; see https://gitlab.com/gitlab-org/gitlab/-/work_items/648435
+        body 200
       end
 
       desc 'Update project pull mirroring settings' do
@@ -145,23 +148,24 @@ module API
         tags ['project_mirrors']
       end
       params do
-        optional :enabled, type: Grape::API::Boolean, desc: 'Enables pull mirroring in a project'
-        optional :url, type: String, desc: 'URL of the project to pull mirror'
-        optional :auth_user, type: String, desc: 'The username used for authentication of a project to pull mirror'
-        optional :auth_password, type: String, desc: 'The password used for authentication of a project to pull mirror or a personal access token with the api scope enabled.'
-        optional :mirror_trigger_builds, type: Grape::API::Boolean, desc: 'Pull mirroring triggers builds'
-        optional :only_mirror_protected_branches, type: Grape::API::Boolean, desc: 'Only mirror protected branches'
-        optional :mirror_overwrites_diverged_branches, type: Grape::API::Boolean, desc: 'Pull mirror overwrites diverged branches'
-        optional :mirror_branch_regex, type: String, desc: 'Only mirror branches with names that match this regex'
-        mutually_exclusive :only_protected_branches, :mirror_branch_regex
+        optional :enabled, type: Grape::API::Boolean, desc: 'If `true`, enables pull mirroring on the project.'
+        optional :url, type: String, desc: 'URL of the remote repository being mirrored.'
+        optional :auth_user, type: String, desc: 'Username used to authenticate a project pull mirror.'
+        optional :auth_password, type: String, desc: 'Password used to authenticate a project pull mirror, or a personal access token with the `api` scope enabled.'
+        optional :mirror_trigger_builds, type: Grape::API::Boolean, desc: 'If `true`, triggers pipelines for mirror updates.'
+        optional :only_mirror_protected_branches, type: Grape::API::Boolean, desc: 'If `true`, limits mirroring to only protected branches.'
+        optional :mirror_overwrites_diverged_branches, type: Grape::API::Boolean, desc: 'If `true`, overwrites diverged branches.'
+        optional :mirror_branch_regex, type: String, desc: 'Regular expression for branch names to mirror. Only branches with names matching the regex are mirrored. Omit `only_mirror_protected_branches` when using this attribute. Sending both returns `400 Bad Request`, even when `only_mirror_protected_branches` is `false`.'
+        mutually_exclusive :only_mirror_protected_branches, :mirror_branch_regex
         at_least_one_of :enabled, :url, :auth_user, :auth_password, :mirror_overwrites_diverged_branches,
           :mirror_trigger_builds, :only_mirror_protected_branches, :mirror_branch_regex
       end
+      route_setting :tier, :premium
       route_setting :authorization, permissions: :update_pull_mirror, boundary_type: :project
       route_setting :lifecycle, :experiment
       put ':id/mirror/pull' do
         authenticate!
-        authorize_admin_project
+        authorize! :update_pull_mirror, project
 
         pull_mirror_params = pull_mirror_update_attributes(declared_params(include_missing: false))
 
@@ -184,10 +188,11 @@ module API
         ]
         tags ['project_mirrors']
       end
+      route_setting :tier, :premium
       route_setting :authorization, permissions: :read_pull_mirror, boundary_type: :project
       get ':id/mirror/pull' do
         authenticate!
-        authorize_admin_project
+        authorize! :read_pull_mirror, project
 
         render_api_error!('The project is not mirrored', 400) unless project.mirror?
 

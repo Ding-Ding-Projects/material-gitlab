@@ -56,7 +56,7 @@ RSpec.describe Ci::Refs::UnlockPreviousPipelinesWorker, :unlock_pipelines, :clea
     let(:job_args) { pipeline.ci_ref.id }
 
     it 'only enqueues IDs of older pipelines if they are not in the queue' do
-      expect { subject }
+      expect { perform_idempotent_work }
         .to change { pipeline_ids_waiting_to_be_unlocked }
         .from([])
         .to([older_pipeline.id])

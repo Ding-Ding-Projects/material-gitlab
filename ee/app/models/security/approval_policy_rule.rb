@@ -5,7 +5,6 @@ module Security
     include PolicyRule
     include ::Gitlab::Utils::StrongMemoize
     include ::GitlabSubscriptions::SubscriptionHelper
-    include EachBatch
 
     self.table_name = 'approval_policy_rules'
 
@@ -77,8 +76,32 @@ module Security
     delegate :newly_detected?, :only_newly_detected_licenses?, :commits_any?, :commits_unsigned?,
       :vulnerability_age, :vulnerability_attributes, :match_on_inclusion_license, to: :rule
 
-    delegate :fail_open?, :bot_message_disabled?, :unblock_rules_using_execution_policies?,
-      :prevent_approval_by_author?, :prevent_approval_by_commit_author?, :approval_settings, to: :approval_policy
+    # The policy can be deleted while a worker still holds the rule; treat that as false instead of raising.
+    def fail_open?
+      !!approval_policy&.fail_open?
+    end
+
+    def bot_message_disabled?
+      !!approval_policy&.bot_message_disabled?
+    end
+
+    def bot_message_internal?
+      !!approval_policy&.bot_message_internal?
+    end
+
+    def unblock_rules_using_execution_policies?
+      !!approval_policy&.unblock_rules_using_execution_policies?
+    end
+
+    def prevent_approval_by_author?
+      !!approval_policy&.prevent_approval_by_author?
+    end
+
+    def prevent_approval_by_commit_author?
+      !!approval_policy&.prevent_approval_by_commit_author?
+    end
+
+    delegate :approval_settings, to: :approval_policy, allow_nil: true
 
     def role_approvers(action_idx:)
       roles_map = ::Gitlab::Access.sym_options_with_owner

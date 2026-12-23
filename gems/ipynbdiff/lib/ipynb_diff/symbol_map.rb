@@ -48,8 +48,17 @@ module IpynbDiff
 
       def parse(notebook, *args)
         handler.reset
-        parser.parse(notebook)
+        parser.parse(pad_newlines_after_numbers(notebook))
         handler.symbols
+      end
+
+      private
+
+      # Oj does not count a newline that directly follows a number, so every later line is off by one
+      # (https://gitlab.com/gitlab-org/gitlab/-/issues/523251). A space before it keeps the line count
+      # and the JSON the same.
+      def pad_newlines_after_numbers(notebook)
+        notebook.gsub(/(?<=\d)\n/, " \n")
       end
     end
 

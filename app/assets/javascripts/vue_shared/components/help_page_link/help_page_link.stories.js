@@ -2,7 +2,7 @@ import HelpPageLink from './help_page_link.vue';
 
 export default {
   component: HelpPageLink,
-  title: 'vue_shared/help_page_link',
+  title: 'vue_shared/components/help_page_link/help_page_link',
 };
 
 const Template = (args, { argTypes }) => ({

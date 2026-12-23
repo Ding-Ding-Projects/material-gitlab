@@ -1,11 +1,8 @@
 <script>
 import { GlIcon } from '@gitlab/ui';
-import { s__ } from '~/locale';
 
 export default {
-  i18n: {
-    published: s__('IncidentManagement|Published to status page'),
-  },
+  name: 'PublishedCell',
   components: {
     GlIcon,
   },
@@ -27,7 +24,7 @@ export default {
     <gl-icon
       v-if="statusPagePublishedIncident"
       name="status_success"
-      :aria-label="$options.i18n.published"
+      :aria-label="s__('IncidentManagement|Published to status page')"
       variant="success"
     />
     <div v-else>{{ unPublished }}</div>

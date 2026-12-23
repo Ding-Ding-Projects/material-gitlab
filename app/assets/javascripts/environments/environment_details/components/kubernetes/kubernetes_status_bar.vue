@@ -8,7 +8,6 @@ import {
   GlButton,
   GlResizeObserverDirective,
 } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import {
   CLUSTER_HEALTH_SUCCESS,
   CLUSTER_HEALTH_ERROR,
@@ -214,12 +213,6 @@ export default {
       this.showFluxExtendButton = scrollHeight > offsetHeight;
     },
   },
-  i18n: {
-    healthLabel: s__('Environment|Environment status'),
-    syncStatusLabel: s__('Environment|Flux Sync'),
-    dashboardStatusLabel: s__('Environment|Dashboard'),
-    viewDetails: s__('Environment|View details.'),
-  },
   k8sResourceType,
   connectionStatus,
   badgeContainerClasses: 'gl-flex gl-items-center gl-shrink-0 gl-mr-3 gl-mb-2',
@@ -229,7 +222,7 @@ export default {
 <template>
   <div class="gl-flex gl-flex-wrap">
     <div :class="$options.badgeContainerClasses">
-      <span class="gl-mr-3">{{ $options.i18n.healthLabel }}</span>
+      <span class="gl-mr-3">{{ s__('Environment|Environment status') }}</span>
       <gl-loading-icon v-if="!clusterHealthStatus" size="sm" inline />
       <gl-badge
         v-else-if="healthBadge"
@@ -247,7 +240,7 @@ export default {
       :namespace="fluxNamespace"
       :resource-type-param="fluxConnectionParams"
     >
-      <span class="gl-mr-3">{{ $options.i18n.syncStatusLabel }}</span>
+      <span class="gl-mr-3">{{ s__('Environment|Flux Sync') }}</span>
       <kubernetes-connection-status-badge
         v-if="
           isFluxConnectionStatus &&
@@ -288,7 +281,7 @@ export default {
               class="gl-align-self-end gl-ml-auto !gl-text-sm"
               @click="toggleFluxResource($options.WORKLOAD_DETAILS_SECTIONS.STATUS)"
             >
-              {{ $options.i18n.viewDetails }}
+              {{ s__('Environment|View details.') }}
             </gl-button>
           </gl-popover>
         </gl-badge>
@@ -303,7 +296,7 @@ export default {
       :class="$options.badgeContainerClasses"
       @error="handleError"
     >
-      <span class="gl-mr-3">{{ $options.i18n.dashboardStatusLabel }}</span>
+      <span class="gl-mr-3">{{ s__('Environment|Dashboard') }}</span>
       <kubernetes-connection-status-badge
         :popover-id="resourceType"
         :connection-status="connectionProps.connectionStatus"

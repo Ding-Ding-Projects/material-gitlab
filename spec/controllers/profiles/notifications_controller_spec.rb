@@ -24,7 +24,7 @@ RSpec.describe Profiles::NotificationsController, feature_category: :team_planni
     context 'when personal projects are present', :request_store do
       let!(:personal_project_1) { create(:project, namespace: user.namespace) }
 
-      context 'N+1 query check' do
+      context 'for N+1 query check' do
         render_views
 
         it 'does not have an N+1' do
@@ -38,9 +38,11 @@ RSpec.describe Profiles::NotificationsController, feature_category: :team_planni
 
           create_list(:project, 2, namespace: user.namespace)
 
+          # +2: resolving project access loads shares and memberships for the new projects
+          # in one batch each, while the control reuses the request cache (!263762).
           expect do
             get :show
-          end.not_to exceed_query_limit(control)
+          end.not_to exceed_query_limit(control).with_threshold(2)
         end
       end
     end
@@ -61,7 +63,7 @@ RSpec.describe Profiles::NotificationsController, feature_category: :team_planni
         expect(assigns(:group_notifications).map(&:source_id)).to include(subgroup.id)
       end
 
-      context 'N+1 query check' do
+      context 'for N+1 query check' do
         render_views
 
         it 'does not have an N+1' do
@@ -131,7 +133,7 @@ RSpec.describe Profiles::NotificationsController, feature_category: :team_planni
         end
       end
 
-      context 'when project is public' do
+      context 'when project is private' do
         let(:project) { create(:project, :private) }
 
         it 'shows notification setting for project' do

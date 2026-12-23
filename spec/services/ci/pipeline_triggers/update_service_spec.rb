@@ -6,6 +6,7 @@ RSpec.describe Ci::PipelineTriggers::UpdateService, feature_category: :continuou
   let_it_be_with_reload(:project) { create(:project, :public) }
   let_it_be_with_reload(:user) { create(:user, maintainer_of: project) }
   let_it_be(:another_maintainer) { create(:user, maintainer_of: project) }
+  let_it_be(:developer) { create(:user, developer_of: project) }
   let_it_be_with_reload(:pipeline_trigger) do
     create(:ci_trigger, project: project, owner: user, description: "Old description")
   end
@@ -60,6 +61,35 @@ RSpec.describe Ci::PipelineTriggers::UpdateService, feature_category: :continuou
           expect(response.error?).to be(true)
           expect(response.message).to eq('Attempted to update the pipeline trigger token but failed')
         end
+      end
+    end
+  end
+
+  context 'with rate limiting', :clean_gitlab_redis_rate_limiting, :freeze_time do
+    let(:unauthorized_user) { developer }
+
+    def grant_access(member)
+      project.add_maintainer(member)
+    end
+
+    def execute_service(actor = user, target_project = project)
+      trigger = create(:ci_trigger, project: target_project, owner: actor || user)
+
+      described_class.new(user: actor, trigger: trigger, description: 'updated').execute
+    end
+
+    it_behaves_like 'a rate limited pipeline trigger management action'
+
+    context 'when the rate limit is reached' do
+      before do
+        stub_application_setting(pipeline_trigger_management_limit_per_user: 1)
+        execute_service
+      end
+
+      it 'leaves the trigger token unchanged' do
+        described_class.new(user: user, trigger: pipeline_trigger, description: 'updated').execute
+
+        expect(pipeline_trigger.reload.description).to eq('Old description')
       end
     end
   end

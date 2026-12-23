@@ -34,16 +34,20 @@ describe('Section Layout component', () => {
       features: 'bar',
     };
 
-    it('should render heading when passed in as props', () => {
+    it('should render the heading passed in as a prop', () => {
       expect(findHeading().exists()).toBe(true);
       expect(findHeading().text()).toBe('testheading');
     });
 
-    it('should render slot content when no heading prop is passed', () => {
-      createComponent({}, { heading: '<span>custom heading</span>' });
+    describe('when no heading prop is passed', () => {
+      beforeEach(() => {
+        createComponent({}, { heading: '<span>custom heading</span>' });
+      });
 
-      expect(findHeading().exists()).toBe(false);
-      expect(wrapper.text()).toBe('custom heading');
+      it('should render slot content', () => {
+        expect(findHeading().exists()).toBe(false);
+        expect(wrapper.text()).toBe('custom heading');
+      });
     });
 
     Object.keys(slots).forEach((slot) => {
@@ -56,9 +60,14 @@ describe('Section Layout component', () => {
   });
 
   describe('loading state', () => {
-    it('should show loaders when loading', () => {
-      createComponent({ heading: 'testheading', isLoading: true });
-      expect(findLoader().exists()).toBe(true);
+    describe('when loading', () => {
+      beforeEach(() => {
+        createComponent({ heading: 'testheading', isLoading: true });
+      });
+
+      it('should show loaders', () => {
+        expect(findLoader().exists()).toBe(true);
+      });
     });
   });
 });

@@ -6,6 +6,8 @@ module Types
       graphql_name 'SecurityCategory'
       description 'A security category'
 
+      authorize_granular_token permissions: :read_security_attribute, boundary: :namespace, boundary_type: :group
+
       field :description, GraphQL::Types::String,
         null: true,
         description: 'Description of the security category.'

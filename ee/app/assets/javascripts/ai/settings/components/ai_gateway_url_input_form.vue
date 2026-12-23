@@ -11,12 +11,9 @@ export default {
     GlLink,
     GlSprintf,
   },
-  i18n: {
-    label: s__('AiPowered|Local AI Gateway URL'),
-    description: s__(
-      'AiPowered|Enter the URL for your local AI Gateway. This endpoint is used for GitLab Duo Self-Hosted requests.%{br}The URL must be a complete URL, including either the "http://" or "https://" protocol. For example "http://EXAMPLE-URL".%{br}For more information, see how to %{linkStart}install the GitLab AI Gateway.%{linkEnd}',
-    ),
-  },
+  description: s__(
+    'AiPowered|Enter the URL for your local AI Gateway. This endpoint is used for GitLab Duo Self-Hosted requests.%{br}The URL must be a complete URL, including either the "http://" or "https://" protocol. For example "http://EXAMPLE-URL".%{br}For more information, see how to %{linkStart}install the GitLab AI Gateway.%{linkEnd}',
+  ),
   aiGatewaySetupUrl: helpPagePath('install/install_ai_gateway'),
   props: {
     value: {
@@ -34,9 +31,13 @@ export default {
 };
 </script>
 <template>
-  <gl-form-group class="gl-pt-3" :label="$options.i18n.label" label-for="ai-gateway-url">
+  <gl-form-group
+    class="gl-pt-3"
+    :label="s__('AiPowered|Local AI Gateway URL')"
+    label-for="ai-gateway-url"
+  >
     <template #label-description>
-      <gl-sprintf :message="$options.i18n.description">
+      <gl-sprintf :message="$options.description">
         <template #br><br /></template>
         <template #link="{ content }">
           <gl-link

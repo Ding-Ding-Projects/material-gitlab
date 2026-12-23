@@ -10,7 +10,7 @@ module ResourceEvents
     private
 
     def synthetic_notes
-      label_events_by_discussion_id.map do |discussion_id, events|
+      label_events_by_discussion_id.map do |_discussion_id, events|
         LabelNote.from_events(events, resource: resource, resource_parent: resource_parent)
       end
     end
@@ -21,7 +21,7 @@ module ResourceEvents
       events = resource.resource_label_events.includes(:label, user: :status) # rubocop: disable CodeReuse/ActiveRecord
       events = apply_common_filters(events)
 
-      events.group_by { |event| event.discussion_id }
+      events.group_by(&:discussion_id)
     end
 
     def table_name

@@ -32,5 +32,11 @@ module Geo
     def immutable?
       false
     end
+
+    # The path is the object storage key plus the file name, and the key comes from the project and channel.
+    override :blob_location_in_use?
+    def blob_location_in_use?(blob_path, _uploader_class)
+      model.with_object_storage_key(File.dirname(blob_path)).exists?
+    end
   end
 end

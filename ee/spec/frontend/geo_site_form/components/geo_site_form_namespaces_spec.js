@@ -145,9 +145,7 @@ describe('GeoSiteFormNamespaces', () => {
         });
 
         it('returns `Select groups to replicate`', () => {
-          expect(findGlCollapsibleListbox().props('toggleText')).toBe(
-            GeoSiteFormNamespaces.i18n.noSelectedDropdownTitle,
-          );
+          expect(findGlCollapsibleListbox().props('toggleText')).toBe('Select groups to replicate');
         });
       });
 

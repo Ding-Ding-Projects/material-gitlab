@@ -24,22 +24,23 @@ RSpec.describe 'User comments on epic', :js, feature_category: :portfolio_manage
 
         # Ensures that discussions are loaded and the real-time subscription is initialized
         within_testid('work-item-sort') do
-          expect(page).to have_selector('.gl-new-dropdown-toggle:not(.disabled)')
+          expect(page).to have_css('.gl-new-dropdown-toggle:not(.disabled)')
         end
 
-        expect(page).not_to have_content('XML attached')
+        expect(page).to have_no_text('XML attached')
       end
 
       fill_in('Add a reply', with: 'XML attached')
       click_button 'Comment'
 
       page.within('.work-item-notes') do
-        expect(page).to have_content('XML attached')
+        expect(page).to have_css('.note:not(.being-posted)', text: 'XML attached')
+        expect(page).to have_no_css('.being-posted')
         expect(page).to be_axe_clean.within '.note'
       end
 
       using_session :other_session do
-        expect(page).to have_content('XML attached')
+        expect(page).to have_text('XML attached')
       end
     end
 

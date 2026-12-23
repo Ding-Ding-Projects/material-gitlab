@@ -149,7 +149,7 @@ Later on, a new feature adds an extra column to the `projects` table: `user_id`.
 
 The problem is caused by the way the attributes are selected from the database. The `user_id` column is present in both the `users` and `merge_requests` tables. The query planner cannot decide which table to use when looking up the `user_id` column.
 
-When writing a customized `SELECT` statement, it's better to **explicitly specify the columns with the table name**.
+When writing a customized `SELECT` statement, it's better to explicitly specify the columns with the table name.
 
 ### Good (prefer)
 
@@ -263,7 +263,7 @@ MergeRequest.where(source_project_id: Project.all.select(:id))
 A few specific reasons you might choose `pluck`:
 
 - You actually need to operate on the values in Ruby itself. For example, writing them to a file.
-- The values get cached or memoized in order to be reused in **multiple related queries**.
+- The values get cached or memoized in order to be reused in multiple related queries.
 
 In line with our `CodeReuse/ActiveRecord` cop, you should only use forms like
 `pluck(:id)` or `pluck(:user_id)` within model code. In the former case, you can
@@ -370,7 +370,6 @@ Consider the following `UNION` query:
 SELECT id FROM users WHERE id = 1
 UNION
 SELECT id, name FROM users WHERE id = 2
-end
 ```
 
 The query results in the following error message:

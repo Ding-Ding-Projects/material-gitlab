@@ -11,8 +11,12 @@ RSpec.describe 'User edits Release', :js, feature_category: :continuous_delivery
   let(:release) { create(:release, :with_milestones, milestones_count: 1, project: project, name: 'The first release', tag: "v1.1.0") }
   let(:release_link) { create(:release_link, release: release) }
 
-  before do
+  before_all do
     project.add_developer(user)
+  end
+
+  before do
+    stub_feature_flags(page_breadcrumbs_in_top_bar: false)
 
     sign_in(user)
 

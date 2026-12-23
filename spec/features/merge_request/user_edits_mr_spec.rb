@@ -13,7 +13,7 @@ RSpec.describe 'Merge request > User edits MR', feature_category: :code_review_w
       end
       expect(find('input[name="merge_request[assignee_ids][]"]', visible: false).value).to match(user.id.to_s)
       page.within '.js-assignee-search' do
-        expect(page).to have_content user.name
+        expect(page).to have_text user.name
       end
 
       find('.js-reviewer-search').click
@@ -22,7 +22,7 @@ RSpec.describe 'Merge request > User edits MR', feature_category: :code_review_w
       end
       expect(find('input[name="merge_request[reviewer_ids][]"]', visible: false).value).to match(user.id.to_s)
       page.within '.js-reviewer-search' do
-        expect(page).to have_content user.name
+        expect(page).to have_text user.name
       end
 
       click_button 'Select milestone'
@@ -38,8 +38,8 @@ RSpec.describe 'Merge request > User edits MR', feature_category: :code_review_w
         click_button _('Close')
         wait_for_requests
         within_testid('embedded-labels-list') do
-          expect(page).to have_content(label.title)
-          expect(page).to have_content(label2.title)
+          expect(page).to have_text(label.title)
+          expect(page).to have_text(label2.title)
         end
       end
 
@@ -47,20 +47,20 @@ RSpec.describe 'Merge request > User edits MR', feature_category: :code_review_w
 
       page.within '.issuable-sidebar' do
         page.within '.assignee' do
-          expect(page).to have_content user.name
+          expect(page).to have_text user.name
         end
 
         page.within '.reviewer' do
-          expect(page).to have_content user.name
+          expect(page).to have_text user.name
         end
 
         page.within '.milestone' do
-          expect(page).to have_content milestone.title
+          expect(page).to have_text milestone.title
         end
 
         page.within '.labels' do
-          expect(page).to have_content label.title
-          expect(page).to have_content label2.title
+          expect(page).to have_text label.title
+          expect(page).to have_text label2.title
         end
       end
     end
@@ -70,18 +70,18 @@ RSpec.describe 'Merge request > User edits MR', feature_category: :code_review_w
       fill_in 'merge_request_description', with: user.to_reference[0..4]
 
       page.within('.atwho-view') do
-        expect(page).to have_content(user2.name)
+        expect(page).to have_text(user2.name)
       end
     end
 
     it 'description has quick action autocomplete', :js do
       find('#merge_request_description').native.send_keys('/')
 
-      expect(page).to have_selector('.atwho-container')
+      expect(page).to have_css('.atwho-container')
     end
 
     it 'has class js-quick-submit in form' do
-      expect(page).to have_selector('.js-quick-submit')
+      expect(page).to have_css('.js-quick-submit')
     end
 
     it 'warns about version conflict', :js do
@@ -92,7 +92,7 @@ RSpec.describe 'Merge request > User edits MR', feature_category: :code_review_w
 
       click_button _('Save changes')
 
-      expect(page).to have_content(
+      expect(page).to have_text(
         format(
           _("Someone edited this %{model_name} at the same time you did. Please check out the %{link_to_model} and make sure your changes will not unintentionally remove theirs."),
           model_name: _('merge request'),
@@ -102,69 +102,7 @@ RSpec.describe 'Merge request > User edits MR', feature_category: :code_review_w
     end
 
     it 'preserves description textarea height', :js do
-      long_description = %q(
-        Lorem ipsum dolor sit amet, consectetur adipiscing elit.
-        Etiam ac ornare ligula, ut tempus arcu.
-        Etiam ultricies accumsan dolor vitae faucibus.
-        Donec at elit lacus.
-        Mauris orci ante, aliquam quis lorem eget, convallis faucibus arcu.
-        Aenean at pulvinar lacus.
-        Ut viverra quam massa, molestie ornare tortor dignissim a.
-        Suspendisse tristique pellentesque tellus, id lacinia metus elementum id.
-        Nam tristique, arcu rhoncus faucibus viverra, lacus ipsum sagittis ligula, vitae convallis odio lacus a nibh.
-        Ut tincidunt est purus, ac vestibulum augue maximus in.
-        Suspendisse vel erat et mi ultricies semper.
-        Pellentesque volutpat pellentesque consequat.
-
-        Cras congue nec ligula tristique viverra.
-        Curabitur fringilla fringilla fringilla.
-        Donec rhoncus dignissim orci ut accumsan.
-        Ut rutrum urna a rhoncus varius.
-        Maecenas blandit, mauris nec accumsan gravida, augue nibh finibus magna, sed maximus turpis libero nec neque
-        Suspendisse at semper est.
-        Nunc imperdiet dapibus dui, varius sollicitudin erat luctus non.
-        Sed pellentesque ligula eget posuere facilisis.
-        Donec dictum commodo volutpat.
-        Donec egestas dui ac magna sollicitudin bibendum.
-        Vivamus purus neque, ullamcorper ac feugiat et, tempus sit amet metus.
-        Praesent quis viverra neque.
-        Sed bibendum viverra est, eu aliquam mi ornare vitae.
-        Proin et dapibus ipsum.
-        Nunc tortor diam, malesuada nec interdum vel, placerat quis justo.
-        Ut viverra at erat eu laoreet.
-
-        Pellentesque commodo, diam sit amet dignissim condimentum, tortor justo pretium est,
-        non venenatis metus eros ut nunc.
-        Etiam ut neque eget sem dapibus aliquam.
-        Curabitur vel elit lorem.
-        Nulla nec enim elit.
-        Sed ut ex id justo facilisis convallis at ac augue.
-        Vestibulum ante ipsum primis in faucibus orci luctus et ultrices posuere cubilia Curae;
-        Nullam cursus egestas turpis non tristique.
-        Suspendisse in erat sem.
-        Fusce libero elit, fermentum gravida mauris id, auctor iaculis felis.
-        Nullam vulputate tempor laoreet.
-
-        Nam tempor et magna sed convallis.
-        Fusce sit amet sollicitudin risus, a ullamcorper lacus.
-        Morbi gravida quis sem eget porttitor.
-        Donec eu egestas mauris, in elementum tortor.
-        Sed eget ex mi.
-        Mauris iaculis tortor ut est auctor, nec dignissim quam sagittis.
-        Suspendisse vel metus non quam suscipit tincidunt.
-        Cras molestie lacus non justo finibus sodales quis vitae erat.
-        In a porttitor nisi, id sollicitudin urna.
-        Ut at felis tellus.
-        Suspendisse potenti.
-
-        Maecenas leo ligula, varius at neque vitae, ornare maximus justo.
-        Nullam convallis luctus risus et vulputate.
-        Duis suscipit faucibus iaculis.
-        Etiam quis tortor faucibus, tristique tellus sit amet, sodales neque.
-        Nulla dapibus nisi vel aliquet consequat.
-        Etiam faucibus, metus eget condimentum iaculis, enim urna lobortis sem, id efficitur eros sapien nec nisi.
-        Aenean ut finibus ex.
-      )
+      long_description = (1..30).map { |i| "Line #{i}" }.join("\n")
 
       fill_in 'merge_request_description', with: long_description
 
@@ -189,7 +127,7 @@ RSpec.describe 'Merge request > User edits MR', feature_category: :code_review_w
         click_button 'Save changes'
 
         expect(page).to have_unchecked_field 'remove-source-branch-input'
-        expect(page).to have_content 'Delete source branch'
+        expect(page).to have_text 'Delete source branch'
       end
     end
   end
@@ -198,7 +136,7 @@ RSpec.describe 'Merge request > User edits MR', feature_category: :code_review_w
     stub_licensed_features(multiple_merge_request_assignees: false)
   end
 
-  context 'non-fork merge request' do
+  context 'for a non-fork merge request' do
     include_context 'merge request edit context'
     it_behaves_like 'an editable merge request with visible selected labels'
   end

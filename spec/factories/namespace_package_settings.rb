@@ -16,6 +16,9 @@ FactoryBot.define do
     nuget_symbol_server_enabled { false }
     audit_events_enabled { false }
 
+    rubygems_duplicates_allowed { false }
+    rubygems_duplicate_exception_regex { 'foo' }
+
     terraform_module_duplicates_allowed { false }
     terraform_module_duplicate_exception_regex { 'foo' }
 

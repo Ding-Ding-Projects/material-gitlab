@@ -122,7 +122,7 @@ export default {
     @primary="$emit('confirmed')"
     @hidden="$emit('closed')"
   >
-    <div v-if="!modalHtmlMessage" class="gl-self-center"><slot></slot></div>
+    <div v-if="!modalHtmlMessage" class="gl-self-center"><slot /></div>
     <div v-else v-safe-html="modalHtmlMessage" class="gl-self-center"></div>
   </gl-modal>
 </template>

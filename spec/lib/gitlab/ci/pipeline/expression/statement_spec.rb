@@ -1,8 +1,9 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'gitlab/safe_request_store'
 
-RSpec.describe Gitlab::Ci::Pipeline::Expression::Statement do
+RSpec.describe Gitlab::Ci::Pipeline::Expression::Statement, feature_category: :pipeline_composition do
   let(:variables) do
     Gitlab::Ci::Variables::Collection.new
       .append(key: 'PRESENT_VARIABLE', value: 'my variable')
@@ -50,6 +51,9 @@ RSpec.describe Gitlab::Ci::Pipeline::Expression::Statement do
       "$EMPTY_VARIABLE =~ /var.*/"                                  | false
       "$UNDEFINED_VARIABLE =~ /var.*/"                              | false
       "$PRESENT_VARIABLE =~ /VAR.*/i"                               | true
+      "$PRESENT_VARIABLE =~ /m/"                                    | true
+      "$PRESENT_VARIABLE =~ /x/"                                    | false
+      "$PRESENT_VARIABLE =~ /M/i"                                   | true
       '$PATH_VARIABLE =~ /path\/variable/'                          | true
       '$FULL_PATH_VARIABLE =~ /^\/a\/full\/path\/variable\/value$/' | true
       '$FULL_PATH_VARIABLE =~ /\\/path\\/variable\\/value$/'        | true
@@ -259,6 +263,12 @@ RSpec.describe Gitlab::Ci::Pipeline::Expression::Statement do
       let(:text) { '($[[ inputs.a ]] == "x" && $[[ inputs.b ]] == "y") || $[[ inputs.c ]] == "z"' }
 
       it { is_expected.to contain_exactly('a', 'b', 'c') }
+    end
+
+    context 'with an input inside a negation' do
+      let(:text) { '!($[[ inputs.env ]] == "prod") && $[[ inputs.region ]] == "us"' }
+
+      it { is_expected.to contain_exactly('env', 'region') }
     end
 
     context 'with inputs and variables mixed' do

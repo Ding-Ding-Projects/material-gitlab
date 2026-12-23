@@ -4,24 +4,30 @@ module Mcp
   module Tools
     module Pipelines
       class GetPipelineTool < Mcp::Tools::Base::GraphqlTool
+        extend ::Gitlab::Utils::Override
         include Mcp::Tools::Concerns::ResourceFinder
+        include Mcp::Tools::Concerns::CursorPagination
+        include Mcp::Tools::Concerns::CiPollingHint
         include Gitlab::Utils::StrongMemoize
 
-        DEFAULT_FIRST = 20
-        MAX_FIRST = 100
         FACETS = {
           includeJobs: 'jobs',
           includeDownstreamPipelines: 'downstream_pipelines',
-          includeBridgeJobs: 'bridge_jobs'
+          includeBridgeJobs: 'bridge_jobs',
+          includeArtifacts: 'artifacts'
         }.freeze
 
         register_version VERSIONS[:v0_1_0], {
-          operation_name: 'project',
           graphql_operation: load_graphql('pipelines/get_pipeline.query.graphql')
         }
 
+        def governed_containers
+          [project]
+        end
+
+        override :execute
         def execute
-          return resource_not_found_error('Project') unless project
+          return missing_resource_error('Project') unless project
 
           super
         end
@@ -33,15 +39,8 @@ module Mcp
             fullPath: project.full_path,
             pipelineId: "gid://gitlab/Ci::Pipeline/#{params[:pipeline_id]}",
             jobStatuses: params[:job_status].present? ? [params[:job_status].upcase] : nil,
-            first: first_value,
-            after: params[:after]
+            **resolve_pagination_direction
           ).compact
-        end
-
-        protected
-
-        def build_variables_v0_1_0
-          build_variables
         end
 
         private
@@ -51,20 +50,15 @@ module Mcp
         end
         strong_memoize_attr :project
 
-        def first_value
-          return DEFAULT_FIRST unless params[:first].present?
-
-          params[:first].to_i.clamp(1, MAX_FIRST)
-        end
-
         def process_result(result)
           missing = missing_resource(result)
-          return resource_not_found_error(missing) if missing
+          return missing_resource_error(missing) if missing
 
           processed_result = super
           return processed_result if processed_result[:isError]
 
           data = pipeline_data(processed_result[:structuredContent]['pipeline'])
+          add_ci_polling_hint(data)
           formatted_content = [{ type: 'text', text: Gitlab::Json.dump(data) }]
           ::Mcp::Tools::Base::Response.success(formatted_content, data)
         end
@@ -78,9 +72,10 @@ module Mcp
           'Pipeline' if project['pipeline'].nil?
         end
 
-        def resource_not_found_error(resource)
+        def missing_resource_error(resource)
           ::Mcp::Tools::Base::Response.error(
-            "#{resource} not found: it does not exist or you do not have access to it."
+            "#{resource} not found or inaccessible",
+            reason: ::Mcp::Tools::Base::Response::Reason::NOT_FOUND
           )
         end
 
@@ -112,6 +107,11 @@ module Mcp
             data[:page_info] = page_info(pipeline['bridgeJobs'])
           end
 
+          if pipeline['artifactsJobs']
+            data[:artifacts] = pipeline['artifactsJobs']['nodes'].flat_map { |job| job_artifacts_data(job) }
+            data[:page_info] = page_info(pipeline['artifactsJobs'])
+          end
+
           data
         end
 
@@ -133,6 +133,22 @@ module Mcp
           }
         end
 
+        # Flattened so the agent scans one list; job_id/job_name carry each artifact's provenance.
+        def job_artifacts_data(job)
+          job.dig('artifacts', 'nodes').to_a.map do |artifact|
+            {
+              id: unwrap_id(artifact['id']),
+              name: artifact['name'],
+              size: artifact['size'].to_i,
+              file_type: artifact['fileType']&.downcase,
+              expire_at: artifact['expireAt'],
+              expired: artifact['expired'],
+              job_id: unwrap_id(job['id']),
+              job_name: job['name']
+            }
+          end
+        end
+
         def bridge_data(bridge)
           downstream_pipeline = bridge['downstreamPipeline']
 
@@ -151,7 +167,7 @@ module Mcp
         def web_url(path)
           return unless path
 
-          ::Gitlab::Utils.append_path(::Gitlab.config.gitlab.url, path)
+          ::Gitlab::Utils.append_path(::Gitlab.config.gitlab.base_url, path)
         end
       end
     end

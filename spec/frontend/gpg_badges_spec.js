@@ -1,9 +1,9 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import { TEST_HOST } from 'spec/test_constants';
 import GpgBadges from '~/gpg_badges';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 
 describe('GpgBadges', () => {
   let mock;
@@ -138,23 +138,28 @@ describe('GpgBadges', () => {
 
     expect(parentContainer.innerHTML).not.toContain('<script>');
     expect(parentContainer.innerHTML).not.toContain('alert("xss")');
+
+    expect(document.querySelector(`[data-commit-sha="${dummyCommitSha}"]`)).toBeNull();
   });
 
-  it('fetches commit signatures when the container is not a form element', async () => {
-    setHTMLFixture(`
+  describe('when the container is not a form element', () => {
+    beforeEach(async () => {
+      setHTMLFixture(`
       <div class="js-signature-container" data-signatures-path="${dummyUrl}"></div>
       <div class="parent-container">
         <div class="js-loading-signature-badge" data-commit-sha="${dummyCommitSha}"></div>
       </div>
     `);
-    mock.onGet(dummyUrl).replyOnce(HTTP_STATUS_OK, dummyResponse);
+      mock.onGet(dummyUrl).replyOnce(HTTP_STATUS_OK, dummyResponse);
+      await GpgBadges.fetch();
+    });
 
-    await GpgBadges.fetch();
-
-    expect(mock.history.get).toHaveLength(1);
-    expect(mock.history.get[0]).toMatchObject({
-      params: {},
-      url: dummyUrl,
+    it('fetches commit signatures', () => {
+      expect(mock.history.get).toHaveLength(1);
+      expect(mock.history.get[0]).toMatchObject({
+        params: {},
+        url: dummyUrl,
+      });
     });
   });
 

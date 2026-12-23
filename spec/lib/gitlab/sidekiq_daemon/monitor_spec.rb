@@ -55,7 +55,7 @@ RSpec.describe Gitlab::SidekiqDaemon::Monitor do
   end
 
   describe '#run_thread when notification channel not enabled' do
-    subject { monitor.send(:run_thread) }
+    subject(:run_thread) { monitor.send(:run_thread) }
 
     it 'return directly' do
       allow(monitor).to receive(:notification_channel_enabled?).and_return(nil)
@@ -65,12 +65,12 @@ RSpec.describe Gitlab::SidekiqDaemon::Monitor do
       expect(monitor).not_to receive(:enabled?)
       expect(monitor).not_to receive(:process_messages)
 
-      subject
+      run_thread
     end
   end
 
   describe '#run_thread when notification channel enabled' do
-    subject { monitor.send(:run_thread) }
+    subject(:run_thread) { monitor.send(:run_thread) }
 
     before do
       # we want to run at most once cycle
@@ -93,7 +93,7 @@ RSpec.describe Gitlab::SidekiqDaemon::Monitor do
 
         expect(::Gitlab::Redis::SharedState).to receive(:with)
 
-        subject
+        run_thread
       end
 
       it 'logs stop message' do
@@ -105,7 +105,7 @@ RSpec.describe Gitlab::SidekiqDaemon::Monitor do
 
         expect(::Gitlab::Redis::SharedState).to receive(:with)
 
-        subject
+        run_thread
       end
 
       it 'logs StandardError message' do
@@ -118,7 +118,7 @@ RSpec.describe Gitlab::SidekiqDaemon::Monitor do
         expect(::Gitlab::Redis::SharedState).to receive(:with)
           .and_raise(StandardError, 'My Exception')
 
-        expect { subject }.not_to raise_error
+        expect { run_thread }.not_to raise_error
       end
 
       it 'logs and raises Exception message' do
@@ -131,7 +131,7 @@ RSpec.describe Gitlab::SidekiqDaemon::Monitor do
         expect(::Gitlab::Redis::SharedState).to receive(:with)
           .and_raise(Exception, 'My Exception')
 
-        expect { subject }.to raise_error(Exception, 'My Exception')
+        expect { run_thread }.to raise_error(Exception, 'My Exception')
       end
     end
 
@@ -145,7 +145,7 @@ RSpec.describe Gitlab::SidekiqDaemon::Monitor do
         # we expect to run `process_messages` twice
         expect(monitor).to receive(:enabled?).and_return(true, true, false)
 
-        subject
+        run_thread
       end
     end
 
@@ -183,7 +183,7 @@ RSpec.describe Gitlab::SidekiqDaemon::Monitor do
         it 'processes cancel' do
           expect(monitor).to receive(:process_job_cancel).with('my-jid')
 
-          subject
+          run_thread
         end
       end
 
@@ -193,13 +193,19 @@ RSpec.describe Gitlab::SidekiqDaemon::Monitor do
         it 'skips processing' do
           expect(monitor).not_to receive(:process_job_cancel)
 
-          subject
+          run_thread
         end
       end
     end
   end
 
   describe '#stop' do
+    # Without SIDEKIQ_MONITOR_WORKER, run_thread returns at once, so the thread
+    # could exit before the alive? check. Keep it running until stop interrupts it.
+    before do
+      allow(monitor).to receive(:run_thread) { sleep }
+    end
+
     let!(:monitor_thread) { monitor.start }
 
     it 'does stop the thread' do
@@ -213,13 +219,13 @@ RSpec.describe Gitlab::SidekiqDaemon::Monitor do
   end
 
   describe '#process_job_cancel' do
-    subject { monitor.send(:process_job_cancel, jid) }
+    subject(:process_cancel) { monitor.send(:process_job_cancel, jid) }
 
     context 'when jid is missing' do
       let(:jid) { nil }
 
       it 'does not run thread' do
-        expect(subject).to be_nil
+        expect(process_cancel).to be_nil
       end
     end
 
@@ -229,7 +235,7 @@ RSpec.describe Gitlab::SidekiqDaemon::Monitor do
       context 'when jid is not found' do
         it 'does not log cancellation message' do
           expect(Sidekiq.logger).not_to receive(:warn)
-          expect(subject).to be_nil
+          expect(process_cancel).to be_nil
         end
       end
 
@@ -254,15 +260,15 @@ RSpec.describe Gitlab::SidekiqDaemon::Monitor do
               jid: 'my-jid',
               thread_id: thread.object_id)
 
-          expect(subject).to be_a(Thread)
+          expect(process_cancel).to be_a(Thread)
 
-          subject.join
+          process_cancel.join
         end
 
         it 'does cancel the thread' do
-          expect(subject).to be_a(Thread)
+          expect(process_cancel).to be_a(Thread)
 
-          subject.join
+          process_cancel.join
 
           # we wait for the thread to be cancelled
           # by `process_job_cancel`
@@ -273,13 +279,13 @@ RSpec.describe Gitlab::SidekiqDaemon::Monitor do
   end
 
   describe '.cancel_job' do
-    subject { described_class.cancel_job('my-jid') }
+    subject(:cancel) { described_class.cancel_job('my-jid') }
 
     it 'sets a redis key' do
       expect_any_instance_of(::Redis).to receive(:setex)
         .with('sidekiq:cancel:my-jid', anything, 1)
 
-      subject
+      cancel
     end
 
     it 'notifies all workers' do
@@ -288,27 +294,27 @@ RSpec.describe Gitlab::SidekiqDaemon::Monitor do
       expect_any_instance_of(::Redis).to receive(:publish)
         .with('sidekiq:cancel:notifications', payload)
 
-      subject
+      cancel
     end
   end
 
   describe '#notification_channel_enabled?' do
-    subject { monitor.send(:notification_channel_enabled?) }
+    subject(:channel_enabled) { monitor.send(:notification_channel_enabled?) }
 
     it 'return nil when SIDEKIQ_MONITOR_WORKER is not set' do
-      expect(subject).to be_nil
+      expect(channel_enabled).to be_nil
     end
 
     it 'return nil when SIDEKIQ_MONITOR_WORKER set to 0' do
       allow(ENV).to receive(:fetch).with('SIDEKIQ_MONITOR_WORKER', 0).and_return("0")
 
-      expect(subject).to be_nil
+      expect(channel_enabled).to be_nil
     end
 
     it 'return 1 when SIDEKIQ_MONITOR_WORKER set to 1' do
       allow(ENV).to receive(:fetch).with('SIDEKIQ_MONITOR_WORKER', 0).and_return("1")
 
-      expect(subject).to be 1
+      expect(channel_enabled).to be 1
     end
   end
 end

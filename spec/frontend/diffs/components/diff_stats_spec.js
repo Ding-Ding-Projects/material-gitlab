@@ -63,11 +63,13 @@ describe('diff_stats', () => {
       createComponent({ diffFile: file });
     });
 
-    it("renders the bytes changes instead of line changes when the file isn't diffable", () => {
-      const content = getBytesContainer();
+    describe("when the file isn't diffable", () => {
+      it('renders the bytes changes instead of line changes', () => {
+        const content = getBytesContainer();
 
-      expect(content.classes('gl-text-success')).toBe(true);
-      expect(content.text()).toBe('+1.00 KiB (+100%)');
+        expect(content.classes('gl-text-success')).toBe(true);
+        expect(content.text()).toBe('+1.00 KiB (+100%)');
+      });
     });
   });
 
@@ -97,6 +99,31 @@ describe('diff_stats', () => {
     });
   });
 
+  describe('compare versions header', () => {
+    it.each`
+      addedLines | removedLines | added    | removed
+      ${0}       | ${5}         | ${false} | ${true}
+      ${5}       | ${0}         | ${true}  | ${false}
+      ${5}       | ${3}         | ${true}  | ${true}
+      ${0}       | ${0}         | ${false} | ${false}
+    `(
+      'shows only non-zero line changes for $addedLines added and $removedLines removed',
+      ({ addedLines, removedLines, added, removed }) => {
+        createComponent({ addedLines, removedLines, diffsCount: DIFF_FILES_COUNT });
+
+        expect(wrapper.findByTestId('js-file-addition-line').exists()).toBe(added);
+        expect(wrapper.findByTestId('js-file-deletion-line').exists()).toBe(removed);
+      },
+    );
+  });
+
+  it('shows zero line changes in the file header', () => {
+    createComponent({ addedLines: 0, removedLines: 0 });
+
+    expect(wrapper.findByTestId('js-file-addition-line').text()).toBe('0');
+    expect(wrapper.findByTestId('js-file-deletion-line').text()).toBe('0');
+  });
+
   describe('files changes', () => {
     const findIcon = (name) =>
       wrapper
@@ -104,42 +131,62 @@ describe('diff_stats', () => {
         .filter((c) => c.attributes('name') === name)
         .at(0).element.parentNode;
 
-    it('shows amount of file changed with plural "files" when 0 files has changed', () => {
-      const oneFileChanged = '0';
+    describe('when 0 files has changed', () => {
+      let oneFileChanged;
 
-      createComponent({
-        diffsCount: oneFileChanged,
+      beforeEach(() => {
+        oneFileChanged = '0';
+
+        createComponent({
+          diffsCount: oneFileChanged,
+        });
       });
 
-      expect(findIcon('doc-code').textContent.trim()).toBe(`${oneFileChanged} files`);
+      it('shows amount of file changed with plural "files"', () => {
+        expect(findIcon('doc-code').textContent.trim()).toBe(`${oneFileChanged} files`);
+      });
     });
 
-    it('shows amount of file changed with singular "file" when 1 file is changed', () => {
-      const oneFileChanged = '1';
+    describe('when 1 file is changed', () => {
+      let oneFileChanged;
 
-      createComponent({
-        diffsCount: oneFileChanged,
+      beforeEach(() => {
+        oneFileChanged = '1';
+
+        createComponent({
+          diffsCount: oneFileChanged,
+        });
       });
 
-      expect(findIcon('doc-code').textContent.trim()).toBe(`${oneFileChanged} file`);
+      it('shows amount of file changed with singular "file"', () => {
+        expect(findIcon('doc-code').textContent.trim()).toBe(`${oneFileChanged} file`);
+      });
     });
 
-    it('shows amount of files change with plural "files" when multiple files are changed', () => {
-      createComponent({
-        diffsCount: DIFF_FILES_COUNT,
+    describe('when multiple files are changed', () => {
+      beforeEach(() => {
+        createComponent({
+          diffsCount: DIFF_FILES_COUNT,
+        });
       });
 
-      expect(findIcon('doc-code').textContent.trim()).toContain(`${DIFF_FILES_COUNT} files`);
+      it('shows amount of files change with plural "files"', () => {
+        expect(findIcon('doc-code').textContent.trim()).toContain(`${DIFF_FILES_COUNT} files`);
+      });
     });
 
-    it('shows amount of files change with plural "files" when files changed is truncated', () => {
-      createComponent({
-        diffsCount: DIFF_FILES_COUNT_TRUNCATED,
+    describe('when files changed is truncated', () => {
+      beforeEach(() => {
+        createComponent({
+          diffsCount: DIFF_FILES_COUNT_TRUNCATED,
+        });
       });
 
-      expect(findIcon('doc-code').textContent.trim()).toContain(
-        `${DIFF_FILES_COUNT_TRUNCATED} files`,
-      );
+      it('shows amount of files change with plural "files"', () => {
+        expect(findIcon('doc-code').textContent.trim()).toContain(
+          `${DIFF_FILES_COUNT_TRUNCATED} files`,
+        );
+      });
     });
   });
 });

@@ -1,5 +1,5 @@
 <script>
-import { GlTooltipDirective, GlLink, GlIcon } from '@gitlab/ui';
+import { GlLink, GlIcon } from '@gitlab/ui';
 import { isString, isEmpty } from 'lodash-es';
 import { __, sprintf } from '~/locale';
 import TooltipOnTruncate from '~/vue_shared/components/tooltip_on_truncate/tooltip_on_truncate.vue';
@@ -7,9 +7,6 @@ import UserAvatarLink from './user_avatar/user_avatar_link.vue';
 
 export default {
   name: 'ComponentsCommit',
-  directives: {
-    GlTooltip: GlTooltipDirective,
-  },
   components: {
     UserAvatarLink,
     GlIcon,
@@ -167,22 +164,20 @@ export default {
           <gl-link
             v-if="mergeRequestRef"
             :href="mergeRequestRef.path"
-            class="gl-text-subtle"
+            variant="meta"
             data-testid="ref-name"
           >
             {{ mergeRequestRef.iid }}
           </gl-link>
-          <gl-link v-else :href="refUrl" class="gl-text-subtle" data-testid="ref-name">
+          <gl-link v-else :href="refUrl" variant="meta" data-testid="ref-name">
             {{ commitRef.name }}
           </gl-link>
         </tooltip-on-truncate>
       </div>
 
-      <div class="gl-inline-block gl-rounded-base gl-bg-strong gl-px-2 gl-text-sm gl-text-default">
+      <div class="gl-inline-block gl-rounded-base gl-bg-strong gl-px-2 gl-text-sm gl-text-subtle">
         <gl-icon name="commit" class="js-commit-icon" :size="12" />
-        <gl-link :href="commitUrl" class="gl-text-subtle" data-testid="commit-sha">{{
-          shortSha
-        }}</gl-link>
+        <gl-link :href="commitUrl" variant="meta" data-testid="commit-sha">{{ shortSha }}</gl-link>
       </div>
 
       <user-avatar-link

@@ -1,26 +1,25 @@
 ---
 stage: Agent Foundations
 group: Agent Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Remote execution environment sandbox
 ---
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/578048) in GitLab 18.7 [with a flags](../../administration/feature_flags/_index.md) named `ai_duo_agent_platform_network_firewall` and `ai_dap_executor_connects_over_ws`
-- Feature flag `ai_duo_agent_platform_network_firewall` [enabled](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/215950) in GitLab 18.7.
-- Feature flag `ai_dap_executor_connects_over_ws` [enabled](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/215774) in GitLab 18.7.
-- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/585273) in GitLab 18.8.
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/578048) in GitLab 18.7 [with feature flags](../../administration/feature_flags/_index.md) named `ai_duo_agent_platform_network_firewall` and `ai_dap_executor_connects_over_ws`. Enabled by default.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/585273) in GitLab 18.8. Feature flags `ai_duo_agent_platform_network_firewall` and `ai_dap_executor_connects_over_ws` removed.
 - `network_policy` setting [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/590021) in GitLab 18.10.
 - `allow_all_unix_sockets` network policy setting [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/590871) in GitLab 18.11.
 - Instance-level and group-level network access controls [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/229531) in GitLab 18.11 [with feature flags](../../administration/feature_flags/_index.md) named `dap_instance_network_access_controls` and `dap_group_network_access_controls`. Disabled by default.
 - Feature flags `dap_instance_network_access_controls` and `dap_group_network_access_controls` [enabled](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/235670) in GitLab 19.0.
-- Feature flag `dap_group_network_access_controls` [removed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/243118) in 19.2.
-- Feature flag `dap_instance_network_access_controls` [removed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/244957) in 19.3.
+- Feature flag `dap_group_network_access_controls` [removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/595210) in GitLab 19.2.
+- Feature flag `dap_instance_network_access_controls` [removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/595211) in GitLab 19.3.
+- Setting to require the sandbox [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/607753) in GitLab 19.6.
 
 {{< /history >}}
 
-The execution environment sandbox provides application-level network and filesystem isolation
+The execution environment sandbox provides application-level network and file system isolation
 that helps protect GitLab Duo Agent Platform remote flows from unauthorized network access
 and data exfiltration. It is designed to help prevent data exfiltration attempts,
 loading of malicious code from external sources, and unauthorized data gathering
@@ -34,7 +33,14 @@ The execution environment sandbox is automatically applied when using a compatib
 The sandbox is enabled when:
 
 - Anthropic Sandbox Runtime (SRT) is available in the Docker image.
-- GitLab Duo Agent Platform sessions are being executed on a runner (local environments are not being sandboxed).
+- GitLab Duo Agent Platform sessions are being executed on a runner.
+- The job can [create the user and mount namespaces](flows/execution/_index.md#sandbox-requirements-without-privileged-mode) that SRT needs.
+
+If SRT is not available or cannot create the sandbox, the flow runs without it,
+unless the sandbox is [required](#require-flows-to-run-in-the-sandbox).
+For more information, see [warnings and fallback behavior](#warnings-and-fallback-behavior).
+
+For agents that run on your computer, see [local sandbox](../../editor_extensions/local_sandbox.md).
 
 For information about CI/CD variable differences between default and custom
 image configurations, see
@@ -54,10 +60,11 @@ The execution environment sandbox uses [Anthropic Sandbox Runtime (SRT)](https:/
 
 - Network isolation: Intercepts all network requests before they leave
   the execution environment and validates them against allowlisted domains.
-- Filesystem restrictions: Limits read and write access to specific directories
+- File system restrictions: Limits read and write access to specific directories
   and blocks access to sensitive files.
 - Graceful fallback: If SRT is unavailable or required operating system privileges
-  are missing, the flow runs directly with a warning message.
+  are missing, the flow runs directly with a warning message, unless the sandbox
+  is [required](#require-flows-to-run-in-the-sandbox).
 
 ## Install Anthropic Sandbox Runtime (SRT) on a custom image
 
@@ -91,8 +98,8 @@ Testing SRT sandbox capabilities...
 The following error might occur during runtime, which may indicate that dependencies for SRT are
 not available:
 
-```shell
-Warning: SRT found but can't create sandbox (insufficient privileges), running command directly
+```plaintext
+Warning: SRT found but can't create sandbox (insufficient privileges), running command directly without sandbox
 ```
 
 To resolve this:
@@ -111,11 +118,11 @@ To resolve this:
 
 1. If the following error displays, you must install additional dependencies to your custom image:
 
-   ```shell
+   ```plaintext
    Error: Sandbox dependencies are not available on this system. Required: ripgrep (rg), bubblewrap (bwrap), and socat.
    ```
 
-## Network and filesystem restrictions
+## Network and file system restrictions
 
 When the execution environment sandbox is applied, the following restrictions are enforced.
 
@@ -131,9 +138,9 @@ By default, the sandbox permits access to the following configurations:
 
 Only the environment variables and parameters required to run DAP and Git operations are accessible from the sandbox environment.
 
-### Filesystem configuration
+### File system configuration
 
-The sandbox enforces the following filesystem restrictions:
+The sandbox enforces the following file system restrictions:
 
 - Read restrictions: SSH keys (`~/.ssh`) are blocked.
 - Write allowed: Current directory (`./`) and `/tmp`.
@@ -145,7 +152,7 @@ The sandbox enforces the following filesystem restrictions:
 SRT is included in the default GitLab-provided Docker image. You can also
 [install SRT on a custom image](#install-anthropic-sandbox-runtime-srt-on-a-custom-image).
 
-When SRT is installed, flows can access only the following domains by default.
+When the sandbox is applied, flows can access only the following domains by default.
 These domains are always allowed and cannot be removed:
 
 - `localhost`
@@ -153,9 +160,9 @@ These domains are always allowed and cannot be removed:
 - Your GitLab instance domain (for example, `gitlab.com`, `*.gitlab.com`)
 - The GitLab Duo Workflow Service domain
 
-If you use a custom image without SRT,
-no network restrictions are applied and the flow can access any domain
-reachable from the runner.
+If you use a custom image without SRT, or SRT cannot create the sandbox,
+no network restrictions are applied.
+The flow can access any domain reachable from the runner.
 
 > [!note]
 > The `network_policy` does not allow `"*"` in the `allowed_domains` or the `denied_domains`. SRT does not
@@ -164,8 +171,8 @@ reachable from the runner.
 
 #### Administrator network policy controls
 
-When a top-level group owner on GitLab.com or instance administrator on GitLab
-Self-Managed configures network access controls, those settings define the
+When a top-level group owner on GitLab.com or instance administrator on
+GitLab Self-Managed configures network access controls, those settings define the
 baseline policy for all flows. The **Allow projects to extend network sandbox
 settings** checkbox determines which settings are applied when project owners
 configure them in `agent-config.yml`.
@@ -185,6 +192,28 @@ configure them in `agent-config.yml`.
 - `allow_all_unix_sockets` can only be set to `false` to tighten a setting the admin enabled.
   It has no effect when the admin has it disabled.
 - `allowed_domains` from `agent-config.yml` are ignored.
+
+In strict mode, the job trace shows a configuration notice when the sandbox starts and
+`agent-config.yml` does one of the following:
+
+- Lists `allowed_domains` that the policy does not allow after project restrictions apply.
+  For example, the project sets `include_recommended_allowed: false` and requests a domain
+  that only the recommended list would allow.
+- Sets `include_recommended_allowed: true` when the inherited policy does not include recommended domains.
+
+For example:
+
+```plaintext
+Warning: this project's .gitlab/duo/agent-config.yml requests network access that the inherited network policy does not permit, so that request is not applied. This is a configuration notice, not a report that a download failed.
+```
+
+The notice does not list the requested domains and does not mean that the network policy caused a failure.
+To apply the request:
+
+- On GitLab.com, a user with the Owner role for the top-level group must turn on {{< ui text="AiPowered|Allow projects to extend network sandbox settings" >}} or add the domains to the inherited policy.
+  For more information, see [configure top-level group network access controls](#configure-top-level-group-network-access-controls-gitlabcom).
+- On GitLab Self-Managed, an administrator must turn on {{< ui text="AiPowered|Allow projects to extend network sandbox settings" >}} or add the domains to the inherited policy.
+  For more information, see [configure instance-level network access controls](#configure-instance-level-network-access-controls).
 
 #### Configure project-level settings
 
@@ -213,6 +242,10 @@ the host. This is disabled by default.
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/229531) in GitLab 18.11 [with feature flags](../../administration/feature_flags/_index.md) named `dap_instance_network_access_controls` and `dap_group_network_access_controls`. Disabled by default.
+- [Enabled on GitLab.com, GitLab Self-Managed, and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/235670) in GitLab 19.0.
+- Feature flag `dap_group_network_access_controls` [removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/595210) in GitLab 19.2.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/595211) in GitLab 19.3. Feature flag `dap_instance_network_access_controls` removed.
+- Limits on the domain allowlist and denylist [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/636069) in GitLab 19.6.
 
 {{< /history >}}
 
@@ -220,6 +253,9 @@ In addition to [project-level `agent-config.yml` settings](#configure-a-network-
 administrators and top-level group owners can manage network access controls through the GitLab UI.
 These settings are stored at the instance level (GitLab Self-Managed) or top-level group level
 (GitLab.com) and are inherited by all projects underneath.
+
+These settings take effect only when the sandbox is applied.
+Otherwise, flows run without network restrictions.
 
 For a description of how these settings combine with project-level `agent-config.yml`,
 see [Administrator network policy controls](#administrator-network-policy-controls).
@@ -246,6 +282,7 @@ To configure instance-level network access controls:
      through the `agent-config.yml` file, add more domains, and allow all Unix sockets.
 1. Optional. Under **Allowed domains**, add or remove domains from the allowlist.
    Under **Blocked domains**, add or remove domains from the denylist.
+   Each list can contain up to 500 domains, and each domain can be up to 253 characters long.
 1. Select **Save changes**.
 
 #### Configure top-level group network access controls (GitLab.com)
@@ -258,7 +295,7 @@ Prerequisites:
 
 To configure group-level network access controls:
 
-1. On the top bar, select **Search or go to** and find your top-level group.
+1. In the top bar, select **Search or go to** and find your top-level group.
 1. In the left sidebar, select **Settings**, then **GitLab Duo**.
 1. Select **Change configuration**.
 1. Under **Data and privacy**, in the **Network access** section, configure the
@@ -269,15 +306,15 @@ To configure group-level network access controls:
 #### Related API resources
 
 - Instance-level booleans:
-  [`duoSettingsUpdate`](../../api/graphql/reference/_index.md#mutationduosettingsupdate)
+  [`duoSettingsUpdate`](../../api/graphql/reference/mutations.md#duosettingsupdate)
   GraphQL mutation.
 - Group-level booleans:
   [Update group attributes](../../api/groups.md#update-group-attributes) REST API, using the
   `ai_settings_attributes` parameter.
 - Domain allowlist and denylist:
-  [`aiDomainSettingsInstanceUpdate`](../../api/graphql/reference/_index.md#mutationaidomainsettingsinstanceupdate)
+  [`aiDomainSettingsInstanceUpdate`](../../api/graphql/reference/mutations.md#aidomainsettingsinstanceupdate)
   and
-  [`aiDomainSettingsNamespaceUpdate`](../../api/graphql/reference/_index.md#mutationaidomainsettingsnamespaceupdate)
+  [`aiDomainSettingsNamespaceUpdate`](../../api/graphql/reference/mutations.md#aidomainsettingsnamespaceupdate)
   GraphQL mutations.
 
 ### Turn on allowed domains
@@ -306,6 +343,7 @@ This setting turns on access to the following domains:
 - `raw.githubusercontent.com`
 - `pkg-npm.githubusercontent.com`
 - `objects.githubusercontent.com`
+- `release-assets.githubusercontent.com`
 - `codeload.github.com`
 - `avatars.githubusercontent.com`
 - `camo.githubusercontent.com`
@@ -313,6 +351,7 @@ This setting turns on access to the following domains:
 - `gitlab.com`
 - `www.gitlab.com`
 - `registry.gitlab.com`
+- `cdn.registry.gitlab-static.net`
 - `bitbucket.org`
 - `www.bitbucket.org`
 - `api.bitbucket.org`
@@ -469,11 +508,80 @@ This setting turns on access to the following domains:
 - `www.schemastore.org`
 - `*.modelcontextprotocol.io`
 
+## Require flows to run in the sandbox
+
+Require the sandbox when flows must not run without network and file system isolation.
+When the sandbox is required and SRT is not installed or cannot create the sandbox,
+the CI/CD job fails instead of running the flow without the sandbox.
+The job log shows an error like:
+
+```plaintext
+Error: srt is not installed or not in PATH, refusing to run because the sandbox is required
+```
+
+Projects cannot turn off the requirement in the `agent-config.yml` file.
+
+The requirement checks for the `srt` command in the job.
+If a project uses a custom image or a `setup_script`, the project controls which `srt` command runs,
+so the requirement cannot guarantee isolation for flows in that project.
+
+{{< tabs >}}
+
+{{< tab title="GitLab.com" >}}
+
+Prerequisites:
+
+- The Owner role for the top-level group.
+
+The requirement applies to all subgroups and projects in the top-level group.
+
+To require the sandbox for a top-level group:
+
+1. In the top bar, select **Search or go to** and find your top-level group.
+1. In the left sidebar, select **Settings**, then **GitLab Duo**.
+1. Select **Change configuration**.
+1. Under **Data and privacy**, in the **Execution environment sandbox** section,
+   select the **Don't run flows when the sandbox is unavailable** checkbox.
+1. Select **Save changes**.
+
+To require the sandbox for a top-level group, you can also use the
+`ai_settings_attributes[require_sandbox]` parameter of the
+[Update group attributes](../../api/groups.md#update-group-attributes) API.
+
+{{< /tab >}}
+
+{{< tab title="GitLab Self-Managed and GitLab Dedicated" >}}
+
+Prerequisites:
+
+- Administrator access.
+
+To require the sandbox for your instance:
+
+1. In the upper-right corner, select **Admin**.
+1. In the left sidebar, select **GitLab Duo**.
+1. Select **Change configuration**.
+1. Under **Data and privacy**, in the **Execution environment sandbox** section,
+   select the **Don't run flows when the sandbox is unavailable** checkbox.
+1. Select **Save changes**.
+
+To require the sandbox for your instance, you can also use the
+`requireSandbox` argument of the
+[`duoSettingsUpdate`](../../api/graphql/reference/mutations.md#duosettingsupdate) GraphQL mutation.
+
+{{< /tab >}}
+
+{{< /tabs >}}
+
 ## Warnings and fallback behavior
 
-If sandboxing is unavailable or cannot be applied:
+If sandboxing is unavailable or cannot be applied, and the sandbox is not
+[required](#require-flows-to-run-in-the-sandbox):
 
 - The flow runs directly without sandbox protection
 - A warning message is displayed within CI job logs with a link to runner configuration guidance
+- Network policy and network access control settings do not apply, and the job can reach any destination its runner can reach
 
 This ensures flows continue to execute even if sandboxing cannot be enabled, while alerting you to the situation.
+To limit what these jobs can reach, restrict outbound network traffic where the jobs run.
+For example, use a firewall on the runner host or a Kubernetes `NetworkPolicy` for the job pods.

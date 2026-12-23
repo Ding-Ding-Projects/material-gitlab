@@ -82,6 +82,42 @@ RSpec.describe Security::StoreScanService, feature_category: :vulnerability_mana
       end
     end
 
+    describe 'marking empty SARIF runs' do
+      let(:report) do
+        build(:ci_reports_security_report, type: 'sarif', pipeline: artifact.job.pipeline, scanner: nil)
+      end
+
+      let(:service_object) { described_class.new(artifact, known_keys, deduplicate, report: report) }
+
+      context 'when the sarif report has no scanner' do
+        it 'does not mark the scan' do
+          store_scan
+
+          scan = Security::Scan.find_by!(build: artifact.job, scan_type: :sarif)
+
+          expect(scan.scanner_external_id).to be_nil
+          expect(scan.info).not_to include('empty_sarif_run')
+        end
+      end
+
+      context 'when the sarif report has a scanner and a finding' do
+        before do
+          report.scanner = build(:ci_reports_security_scanner, external_id: 'semgrep')
+          report.scanner_external_id = 'semgrep'
+          report.add_finding(build(:ci_reports_security_finding))
+        end
+
+        it 'does not mark the scan' do
+          store_scan
+
+          scan = Security::Scan.find_by!(build: artifact.job, scan_type: :sarif)
+
+          expect(scan.scanner_external_id).to eq('semgrep')
+          expect(scan.info).not_to include('empty_sarif_run')
+        end
+      end
+    end
+
     describe 'setting the findings_partition_number' do
       let(:partition_number) { 222 }
       let(:pipeline) { artifact.job.pipeline }
@@ -133,6 +169,16 @@ RSpec.describe Security::StoreScanService, feature_category: :vulnerability_mana
         expect(security_scan.partial_scan).to be_nil
       end
 
+      context 'when the job has an SBOM with an incomplete dependency graph' do
+        let_it_be(:sbom_artifact) { create(:ee_ci_job_artifact, :cyclonedx_incomplete_graph, job: artifact.job) }
+
+        it 'does not create partial scan record' do
+          store_scan
+
+          expect(security_scan.partial_scan).to be_nil
+        end
+      end
+
       context 'with differential scan' do
         let_it_be_with_refind(:artifact) { create(:ee_ci_job_artifact, :sast_differential_scan) }
 
@@ -170,6 +216,115 @@ RSpec.describe Security::StoreScanService, feature_category: :vulnerability_mana
           store_scan
 
           expect(security_scan.partial_scan).to be_nil
+        end
+
+        context 'when an SBOM has an incomplete dependency graph' do
+          before do
+            allow_next_instances_of(Gitlab::Ci::Reports::Sbom::Report, nil) do |report|
+              allow(report).to receive(:incomplete_graph?).and_return(true)
+            end
+          end
+
+          it 'stores an incomplete graph partial scan' do
+            store_scan
+
+            expect(security_scan.partial_scan).to have_attributes(
+              mode: 'incomplete_graph',
+              scan_type: 'dependency_scanning'
+            )
+          end
+        end
+      end
+
+      context 'with dependency scanning artifact' do
+        let_it_be_with_refind(:artifact) { create(:ee_ci_job_artifact, :dependency_scanning) }
+
+        it 'does not create partial scan record' do
+          store_scan
+
+          expect(security_scan.partial_scan).to be_nil
+        end
+
+        context 'when the job has an SBOM with a complete dependency graph' do
+          let_it_be(:sbom_artifact) { create(:ee_ci_job_artifact, :cyclonedx, job: artifact.job) }
+
+          it 'does not create partial scan record' do
+            store_scan
+
+            expect(security_scan.partial_scan).to be_nil
+          end
+        end
+
+        context 'when the job has an SBOM with an incomplete dependency graph' do
+          let_it_be(:sbom_artifact) { create(:ee_ci_job_artifact, :cyclonedx_incomplete_graph, job: artifact.job) }
+
+          it 'stores an incomplete graph partial scan' do
+            store_scan
+
+            expect(security_scan.partial_scan).to have_attributes(
+              mode: 'incomplete_graph',
+              scan_type: 'dependency_scanning'
+            )
+          end
+
+          it 'reads the SBOM without a full parse' do
+            expect_next_found_instance_of(Ci::JobArtifact) do |sbom|
+              expect(sbom).not_to receive(:parse_sbom_reports)
+            end
+
+            store_scan
+          end
+
+          context 'when the skip_resolving_for_partial_scans feature flag is disabled' do
+            before do
+              stub_feature_flags(skip_resolving_for_partial_scans: false)
+            end
+
+            it 'does not create partial scan record' do
+              store_scan
+
+              expect(security_scan.partial_scan).to be_nil
+            end
+          end
+
+          context 'when the dependency scanning report has its own partial scan mode' do
+            let(:service_object) { described_class.new(artifact, known_keys, deduplicate, report: report) }
+            let(:report) do
+              artifact.security_report.tap do |report|
+                report.scan = Gitlab::Ci::Reports::Security::Scan.new(
+                  'type' => 'dependency_scanning',
+                  'status' => 'success',
+                  'partial_scan' => { 'mode' => 'differential' }
+                )
+              end
+            end
+
+            it 'stores the mode of the report' do
+              store_scan
+
+              expect(security_scan.partial_scan_mode).to eq('differential')
+            end
+          end
+
+          context 'when the SBOM cannot be read' do
+            let(:error) { Ci::JobArtifact::InvalidArtifactError.new('Invalid artifact') }
+
+            before do
+              allow_next_found_instance_of(Ci::JobArtifact) do |sbom|
+                allow(sbom).to receive(:each_blob).and_raise(error)
+              end
+              allow(Gitlab::ErrorTracking).to receive(:track_exception)
+            end
+
+            it 'stores the scan without a partial scan', :aggregate_failures do
+              store_scan
+
+              expect(security_scan.partial_scan).to be_nil
+              expect(security_scan).to be_succeeded
+              expect(Gitlab::ErrorTracking).to have_received(:track_exception)
+                .with(error, job_artifact_id: sbom_artifact.id)
+            end
+          end
         end
       end
     end

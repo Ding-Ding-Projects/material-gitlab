@@ -3,8 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe API::ProjectAliases, :aggregate_failures, :api, feature_category: :source_code_management do
-  let(:user)  { create(:user) }
-  let(:admin) { create(:admin) }
+  let_it_be(:user)  { create(:user) }
+  let_it_be(:admin) { create(:admin) }
   let(:path) { '/project_aliases' }
 
   context 'without premium license' do
@@ -23,7 +23,7 @@ RSpec.describe API::ProjectAliases, :aggregate_failures, :api, feature_category:
     end
 
     describe 'GET /project_aliases/:name' do
-      let(:project_alias) { create(:project_alias) }
+      let_it_be(:project_alias) { create(:project_alias) }
 
       it_behaves_like 'GET request permissions for admin mode' do
         let(:path) { "/project_aliases/#{project_alias.name}" }
@@ -40,7 +40,7 @@ RSpec.describe API::ProjectAliases, :aggregate_failures, :api, feature_category:
     end
 
     describe 'POST /project_aliases' do
-      let(:project) { create(:project) }
+      let_it_be(:project) { create(:project) }
 
       it_behaves_like 'POST request permissions for admin mode' do
         let(:params) { { project_id: project.id, name: 'some-project' } }
@@ -57,7 +57,7 @@ RSpec.describe API::ProjectAliases, :aggregate_failures, :api, feature_category:
     end
 
     describe 'DELETE /project_aliases/:name' do
-      let(:project_alias) { create(:project_alias) }
+      let_it_be(:project_alias) { create(:project_alias) }
       let(:path) { "/project_aliases/#{project_alias.name}" }
 
       it_behaves_like 'DELETE request permissions for admin mode' do
@@ -76,7 +76,7 @@ RSpec.describe API::ProjectAliases, :aggregate_failures, :api, feature_category:
 
   context 'with premium license' do
     shared_examples_for 'GitLab administrator only API endpoint' do
-      context 'anonymous user' do
+      context 'when user is anonymous' do
         let(:user) { nil }
 
         it 'returns 401' do
@@ -84,7 +84,7 @@ RSpec.describe API::ProjectAliases, :aggregate_failures, :api, feature_category:
         end
       end
 
-      context 'regular user' do
+      context 'when user is a regular user' do
         it 'returns 403' do
           expect(response).to have_gitlab_http_status(:forbidden)
         end
@@ -104,10 +104,10 @@ RSpec.describe API::ProjectAliases, :aggregate_failures, :api, feature_category:
 
       it_behaves_like 'GitLab administrator only API endpoint'
 
-      context 'admin' do
+      context 'when user is an admin' do
         let(:user) { admin }
-        let!(:project_alias_1) { create(:project_alias) }
-        let!(:project_alias_2) { create(:project_alias) }
+        let_it_be(:project_alias_1) { create(:project_alias) }
+        let_it_be(:project_alias_2) { create(:project_alias) }
 
         it 'returns the project aliases list' do
           expect(response).to have_gitlab_http_status(:ok)
@@ -125,7 +125,7 @@ RSpec.describe API::ProjectAliases, :aggregate_failures, :api, feature_category:
     end
 
     describe 'GET /project_aliases/:name' do
-      let(:project_alias) { create(:project_alias) }
+      let_it_be(:project_alias) { create(:project_alias) }
       let(:alias_name) { project_alias.name }
       let(:path) { "/project_aliases/#{alias_name}" }
 
@@ -137,17 +137,17 @@ RSpec.describe API::ProjectAliases, :aggregate_failures, :api, feature_category:
 
       it_behaves_like 'GitLab administrator only API endpoint'
 
-      context 'admin' do
+      context 'when user is an admin' do
         let(:user) { admin }
 
-        context 'existing project alias' do
+        context 'with an existing project alias' do
           it 'returns the project alias' do
             expect(response).to have_gitlab_http_status(:ok)
             expect(response).to match_response_schema('public_api/v4/project_alias', dir: 'ee')
           end
         end
 
-        context 'non-existent project alias' do
+        context 'with a non-existent project alias' do
           let(:alias_name) { 'some-project' }
 
           it 'returns 404' do
@@ -165,8 +165,8 @@ RSpec.describe API::ProjectAliases, :aggregate_failures, :api, feature_category:
     end
 
     describe 'POST /project_aliases' do
-      let(:project) { create(:project) }
-      let(:project_alias) { create(:project_alias) }
+      let_it_be(:project) { create(:project) }
+      let_it_be(:project_alias) { create(:project_alias) }
       let(:alias_name) { project_alias.name }
       let(:params) { { project_id: project.id, name: alias_name } }
 
@@ -180,16 +180,16 @@ RSpec.describe API::ProjectAliases, :aggregate_failures, :api, feature_category:
 
       it_behaves_like 'GitLab administrator only API endpoint'
 
-      context 'admin' do
+      context 'when user is an admin' do
         let(:user) { admin }
 
-        context 'existing project alias' do
+        context 'with an existing project alias' do
           it 'returns 400' do
             expect(response).to have_gitlab_http_status(:bad_request)
           end
         end
 
-        context 'non-existent project alias' do
+        context 'with a non-existent project alias' do
           let(:alias_name) { 'some-project' }
 
           it 'returns 200' do
@@ -208,7 +208,7 @@ RSpec.describe API::ProjectAliases, :aggregate_failures, :api, feature_category:
     end
 
     describe 'DELETE /project_aliases/:name' do
-      let(:project_alias) { create(:project_alias) }
+      let_it_be(:project_alias) { create(:project_alias) }
       let(:alias_name) { project_alias.name }
       let(:path) { "/project_aliases/#{alias_name}" }
 
@@ -220,16 +220,16 @@ RSpec.describe API::ProjectAliases, :aggregate_failures, :api, feature_category:
 
       it_behaves_like 'GitLab administrator only API endpoint'
 
-      context 'admin' do
+      context 'when user is an admin' do
         let(:user) { admin }
 
-        context 'existing project alias' do
+        context 'with an existing project alias' do
           it 'returns 204' do
             expect(response).to have_gitlab_http_status(:no_content)
           end
         end
 
-        context 'non-existent project alias' do
+        context 'with a non-existent project alias' do
           let(:alias_name) { 'some-project' }
 
           it 'returns 404' do
@@ -238,7 +238,7 @@ RSpec.describe API::ProjectAliases, :aggregate_failures, :api, feature_category:
         end
 
         it_behaves_like 'authorizing granular token permissions', :delete_project_alias do
-          let!(:alias_for_deletion) { create(:project_alias) }
+          let_it_be(:alias_for_deletion) { create(:project_alias) }
           let(:boundary_object) { :instance }
           let(:request) do
             delete api("/project_aliases/#{alias_for_deletion.name}", personal_access_token: pat)

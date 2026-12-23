@@ -12,9 +12,11 @@ module EE
 
           return_value = yield
 
-          ::Gitlab::Audit::EventQueue.current
-            .map { |audit| audit.is_a?(AuditEvent) ? audit : build_event(audit) }
-            .then { |events| record(events) }
+          events = ::Gitlab::Audit::EventQueue.current.map do |audit|
+            audit.is_a?(::AuditEvents::CommonModel) ? apply_composite_identity(audit) : build_event(audit)
+          end
+
+          record(events)
 
           return_value
         ensure

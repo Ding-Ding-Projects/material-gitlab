@@ -46,7 +46,7 @@ const GlCollapsibleListboxStub = stubComponent(GlCollapsibleListbox, {
 
 // Stub that renders toggle and default slots so buttons inside are accessible in tests.
 const GlDisclosureDropdownStub = stubComponent(GlDisclosureDropdown, {
-  template: `<div><slot name="toggle" :toggle-props="{}" /><slot /></div>`,
+  template: `<div><slot name="toggle" :accessibility-attributes="{}" /><slot /></div>`,
 });
 
 const successfulQueryHandler = jest.fn().mockResolvedValue(issuableLabelsQueryResponse);
@@ -117,21 +117,35 @@ describe('LabelsSelectRoot', () => {
     expect(wrapper.classes()).toEqual(['labels-select-wrapper', 'gl-relative']);
   });
 
-  it.each`
+  describe.each`
     variant         | cssClass
     ${'standalone'} | ${'is-standalone'}
     ${'embedded'}   | ${'is-embedded'}
-  `(
-    'renders component root element with CSS class `$cssClass` when `state.variant` is "$variant"',
-    async ({ variant, cssClass }) => {
+  `('when `state.variant` is "$variant"', ({ variant, cssClass }) => {
+    beforeEach(async () => {
       createComponent({
         config: { ...mockConfig, variant },
       });
 
       await nextTick();
+    });
+
+    it('renders component root element with the variant CSS class', () => {
       expect(wrapper.classes()).toContain(cssClass);
-    },
-  );
+    });
+  });
+
+  describe('when the collapsed sidebar icon requests the labels dropdown', () => {
+    it('emits `toggle-collapse`', async () => {
+      createComponent();
+      await waitForPromises();
+
+      document.dispatchEvent(new Event('toggleSidebarRevealLabelsDropdown'));
+      await nextTick();
+
+      expect(wrapper.emitted('toggle-collapse')).toEqual([[]]);
+    });
+  });
 
   describe('if dropdown variant is `sidebar`', () => {
     it('renders the listbox and the edit toggle button', () => {
@@ -165,12 +179,42 @@ describe('LabelsSelectRoot', () => {
         findDropdownValue().vm.$emit('label-removed', label);
         expect(wrapper.emitted('label-removed')).toEqual([[label]]);
       });
+
+      describe('when the dropdown value emits `on-collapsed-value-click`', () => {
+        beforeEach(() => {
+          findDropdownValue().vm.$emit('on-collapsed-value-click');
+        });
+
+        it('emits `toggle-collapse`', () => {
+          expect(wrapper.emitted('toggle-collapse')).toEqual([[]]);
+        });
+      });
+
+      it('passes None to the dropdown value as the empty text', () => {
+        expect(findDropdownValue().text()).toBe('None');
+      });
     });
 
-    it('creates alert with error message when query is rejected', async () => {
-      createComponent({ queryHandler: errorQueryHandler });
-      await waitForPromises();
-      expect(createAlert).toHaveBeenCalledWith({ message: 'Error fetching labels.' });
+    describe('when a default slot is passed', () => {
+      beforeEach(async () => {
+        createComponent({ slots: { default: 'No labels' } });
+        await waitForPromises();
+      });
+
+      it('passes the slot to the dropdown value as the empty text', () => {
+        expect(findDropdownValue().text()).toBe('No labels');
+      });
+    });
+
+    describe('when query is rejected', () => {
+      beforeEach(async () => {
+        createComponent({ queryHandler: errorQueryHandler });
+        await waitForPromises();
+      });
+
+      it('creates alert with error message', () => {
+        expect(createAlert).toHaveBeenCalledWith({ message: 'Error fetching labels.' });
+      });
     });
 
     describe('listbox interaction', () => {
@@ -182,39 +226,58 @@ describe('LabelsSelectRoot', () => {
         expect(findListbox().props('selected')).toEqual(ids);
       });
 
-      it('does not submit a mutation when the listbox closes with no changes', async () => {
-        createComponent();
-        await waitForPromises();
-        findListbox().vm.$emit('hidden');
-        await waitForPromises();
-        expect(successfulMutationHandler).not.toHaveBeenCalled();
+      describe('when the listbox closes with no changes', () => {
+        beforeEach(async () => {
+          createComponent();
+          await waitForPromises();
+          findListbox().vm.$emit('hidden');
+          await waitForPromises();
+        });
+
+        it('does not submit a mutation', () => {
+          expect(successfulMutationHandler).not.toHaveBeenCalled();
+        });
       });
 
-      it('submits a mutation when the listbox closes with changed selection', async () => {
-        createComponent();
-        await waitForPromises();
-        findListbox().vm.$emit('select', ['gid://gitlab/ProjectLabel/2']);
-        findListbox().vm.$emit('hidden');
-        await waitForPromises();
-        expect(successfulMutationHandler).toHaveBeenCalled();
+      describe('when the listbox closes with changed selection', () => {
+        beforeEach(async () => {
+          createComponent();
+          await waitForPromises();
+          findListbox().vm.$emit('select', ['gid://gitlab/ProjectLabel/2']);
+          findListbox().vm.$emit('hidden');
+          await waitForPromises();
+        });
+
+        it('submits a mutation', () => {
+          expect(successfulMutationHandler).toHaveBeenCalled();
+        });
       });
 
-      it('clears the search when a selection is made', async () => {
-        createComponent();
-        findListbox().vm.$emit('shown');
-        await waitForPromises();
+      describe('when the user searches', () => {
+        beforeEach(async () => {
+          createComponent();
+          findListbox().vm.$emit('shown');
+          await waitForPromises();
+          findListbox().vm.$emit('search', 'Label');
+          await nextTick();
+        });
 
-        findListbox().vm.$emit('search', 'Label');
-        await nextTick();
-        // While searching, the listbox shows the flat search results (not the grouped list)
-        expect(findListbox().props('items')).not.toContainEqual(
-          expect.objectContaining({ text: 'Selected' }),
-        );
+        it('shows flat search results', () => {
+          expect(findListbox().props('items')).not.toContainEqual(
+            expect.objectContaining({ text: 'Selected' }),
+          );
+        });
 
-        findListbox().vm.$emit('select', ['gid://gitlab/ProjectLabel/1']);
-        await nextTick();
-        // After selecting, the search is cleared and the grouped Selected/All list returns
-        expect(findListbox().props('items')[0]).toMatchObject({ text: 'Selected' });
+        describe('when a selection is made', () => {
+          beforeEach(async () => {
+            findListbox().vm.$emit('select', ['gid://gitlab/ProjectLabel/1']);
+            await nextTick();
+          });
+
+          it('restores the grouped Selected/All list', () => {
+            expect(findListbox().props('items')[0]).toMatchObject({ text: 'Selected' });
+          });
+        });
       });
     });
 
@@ -224,39 +287,63 @@ describe('LabelsSelectRoot', () => {
         await nextTick();
       };
 
-      it('shows the create form dropdown and hides the listbox when the create button is clicked', async () => {
-        createComponent();
-        expect(findCreateFormDropdown().exists()).toBe(false);
-        expect(findCreateView().exists()).toBe(false);
-        await openCreateForm();
-        expect(findListbox().exists()).toBe(false);
-        expect(findCreateFormDropdown().exists()).toBe(true);
-        expect(findCreateView().exists()).toBe(true);
+      describe('before the create button is clicked', () => {
+        beforeEach(() => {
+          createComponent();
+        });
+
+        it('does not show the create form dropdown', () => {
+          expect(findCreateFormDropdown().exists()).toBe(false);
+          expect(findCreateView().exists()).toBe(false);
+        });
       });
 
-      it('restores the listbox when hideCreateView is emitted', async () => {
-        createComponent();
-        await openCreateForm();
-        findCreateView().vm.$emit('hideCreateView');
-        await nextTick();
-        expect(findCreateFormDropdown().exists()).toBe(false);
-        expect(findListbox().exists()).toBe(true);
+      describe('when the create button is clicked', () => {
+        beforeEach(async () => {
+          createComponent();
+          await openCreateForm();
+        });
+
+        it('shows the create form dropdown and hides the listbox', () => {
+          expect(findListbox().exists()).toBe(false);
+          expect(findCreateFormDropdown().exists()).toBe(true);
+          expect(findCreateView().exists()).toBe(true);
+        });
       });
 
-      it('restores the listbox when the disclosure dropdown is dismissed', async () => {
-        createComponent();
-        await openCreateForm();
-        findCreateFormDropdown().vm.$emit('hidden');
-        await nextTick();
-        expect(findCreateFormDropdown().exists()).toBe(false);
-        expect(findListbox().exists()).toBe(true);
+      describe('when `hide-create-view` is emitted', () => {
+        beforeEach(async () => {
+          createComponent();
+          await openCreateForm();
+          findCreateView().vm.$emit('hide-create-view');
+          await nextTick();
+        });
+
+        it('restores the listbox', () => {
+          expect(findCreateFormDropdown().exists()).toBe(false);
+          expect(findListbox().exists()).toBe(true);
+        });
+      });
+
+      describe('when the disclosure dropdown is dismissed', () => {
+        beforeEach(async () => {
+          createComponent();
+          await openCreateForm();
+          findCreateFormDropdown().vm.$emit('hidden');
+          await nextTick();
+        });
+
+        it('restores the listbox', () => {
+          expect(findCreateFormDropdown().exists()).toBe(false);
+          expect(findListbox().exists()).toBe(true);
+        });
       });
 
       it('auto-selects the created label and hides the form', async () => {
         createComponent();
         await openCreateForm();
         const newLabel = { id: 'gid://gitlab/ProjectLabel/99', title: 'New', color: '#FF0000' };
-        findCreateView().vm.$emit('labelCreated', newLabel);
+        findCreateView().vm.$emit('label-created', newLabel);
         await nextTick();
         expect(findCreateFormDropdown().exists()).toBe(false);
         expect(findListbox().props('selected')).toContain(newLabel.id);
@@ -294,31 +381,40 @@ describe('LabelsSelectRoot', () => {
       expect(findDropdownContents().props('selectedLabels')).toStrictEqual(mockLabels);
     });
 
-    it('emits the `label-removed` when the embedded list triggers a removal', () => {
-      createComponent({
-        config: {
-          ...mockConfig,
-          iid: '',
-          variant: 'embedded',
-          showEmbeddedLabelsList: true,
-          selectedLabels: [mockRegularLabel],
-        },
+    describe('when the embedded list triggers a removal', () => {
+      beforeEach(() => {
+        createComponent({
+          config: {
+            ...mockConfig,
+            iid: '',
+            variant: 'embedded',
+            showEmbeddedLabelsList: true,
+            selectedLabels: [mockRegularLabel],
+          },
+        });
+        findEmbeddedLabelsList().vm.$emit('label-removed', [mockRegularLabel.id]);
       });
 
-      findEmbeddedLabelsList().vm.$emit('label-removed', [mockRegularLabel.id]);
-      expect(wrapper.emitted('label-removed')).toStrictEqual([[[mockRegularLabel.id]]]);
+      it('emits the `label-removed`', () => {
+        expect(wrapper.emitted('label-removed')).toStrictEqual([[[mockRegularLabel.id]]]);
+      });
     });
   });
 
-  it('emits `updateSelectedLabels` when the listbox closes with a selection and iid is not set', async () => {
-    createComponent({ config: { ...mockConfig, iid: undefined } });
+  describe('when the listbox closes with a selection and iid is not set', () => {
+    let id;
 
-    const id = 'gid://gitlab/ProjectLabel/1';
-    findListbox().vm.$emit('select', [id]);
-    findListbox().vm.$emit('hidden');
-    await nextTick();
+    beforeEach(async () => {
+      createComponent({ config: { ...mockConfig, iid: undefined } });
+      id = 'gid://gitlab/ProjectLabel/1';
+      findListbox().vm.$emit('select', [id]);
+      findListbox().vm.$emit('hidden');
+      await nextTick();
+    });
 
-    expect(wrapper.emitted('updateSelectedLabels')).toEqual([[{ labels: [{ id }] }]]);
+    it('emits `update-selected-labels`', () => {
+      expect(wrapper.emitted('update-selected-labels')).toEqual([[{ labels: [{ id }] }]]);
+    });
   });
 
   describe.each`
@@ -366,18 +462,22 @@ describe('LabelsSelectRoot', () => {
       });
     });
 
-    it('emits `updateSelectedLabels` event when the subscription is triggered', async () => {
-      createComponent();
-      await waitForPromises();
+    describe('when the subscription is triggered', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+      });
 
-      expect(wrapper.emitted('updateSelectedLabels')).toEqual([
-        [
-          {
-            id: '1',
-            labels: issuableLabelsSubscriptionResponse.data.issuableLabelsUpdated.labels.nodes,
-          },
-        ],
-      ]);
+      it('emits `update-selected-labels` event', () => {
+        expect(wrapper.emitted('update-selected-labels')).toEqual([
+          [
+            {
+              id: '1',
+              labels: issuableLabelsSubscriptionResponse.data.issuableLabelsUpdated.labels.nodes,
+            },
+          ],
+        ]);
+      });
     });
   });
 });

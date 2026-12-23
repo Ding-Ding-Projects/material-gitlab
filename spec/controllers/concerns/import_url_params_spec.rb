@@ -4,8 +4,17 @@ require 'spec_helper'
 
 RSpec.describe ImportUrlParams do
   let(:import_url_params) do
-    controller = double('controller', params: params).extend(described_class)
-    controller.import_url_params
+    controller_class = Class.new do
+      include ImportUrlParams
+
+      attr_reader :params
+
+      def initialize(params)
+        @params = params
+      end
+    end
+
+    controller_class.new(params).import_url_params
   end
 
   context 'empty URL' do

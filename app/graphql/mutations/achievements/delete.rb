@@ -16,7 +16,12 @@ module Mutations
         required: true,
         description: 'Global ID of the achievement being deleted.'
 
-      authorize :admin_achievement
+      authorize :delete_achievement
+
+      authorize_granular_token permissions: :delete_achievement,
+        boundary_argument: :achievement_id,
+        boundary: :namespace,
+        boundary_type: :group
 
       def resolve(args)
         achievement = authorized_find!(id: args[:achievement_id])

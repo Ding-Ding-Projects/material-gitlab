@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: semantic-releaseを使用して、npmパッケージをGitLabパッケージレジストリに公開する
 ---
 
@@ -96,12 +96,10 @@ publish:
 1. **設定** > **アクセストークン**を選択します。
 1. プロジェクトで、**新しいトークンを追加**を選択します。
 1. **トークン名**ボックスに、トークン名を入力します。
-   <!-- markdownlint-disable MD044 -->
 1. **スコープを選択**で、**API**チェックボックスを選択します。
-   <!-- markdownlint-enable MD044 -->
 1. **プロジェクトアクセストークンを作成**を選択します。
 1. トークンの値をコピーします。
-1. 左サイドバーで、**設定** > **CI/CD**を選択します。
+1. 左側のサイドバーで、**設定** > **CI/CD**を選択します。
 1. **変数**を展開します。
 1. **変数を追加**を選択します。
 1. **表示レベル**で、**マスクする**を選択します。

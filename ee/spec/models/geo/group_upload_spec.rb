@@ -44,19 +44,19 @@ RSpec.describe Geo::GroupUpload, feature_category: :geo_replication do
       let_it_be(:group_2, freeze: true) { create(:group, organization: create(:organization)) }
       let_it_be(:nested_group_1, freeze: true) { create(:group, parent: group_1) }
 
-      let!(:first_replicable_and_in_selective_sync) do
+      let_it_be(:first_replicable_and_in_selective_sync) do
         create(:geo_group_upload, parent_model: group_1)
       end
 
-      let!(:second_replicable_and_in_selective_sync) do
+      let_it_be(:second_replicable_and_in_selective_sync) do
         create(:geo_group_upload, parent_model: nested_group_1)
       end
 
-      let!(:third_replicable_on_object_storage_and_in_selective_sync) do
+      let_it_be(:third_replicable_on_object_storage_and_in_selective_sync) do
         create(:geo_group_upload, :remote_store, parent_model: group_1)
       end
 
-      let!(:last_replicable_and_not_in_selective_sync) do
+      let_it_be(:last_replicable_and_not_in_selective_sync) do
         create(:geo_group_upload, parent_model: group_2)
       end
 

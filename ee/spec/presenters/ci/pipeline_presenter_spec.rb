@@ -5,6 +5,7 @@ require 'spec_helper'
 RSpec.describe Ci::PipelinePresenter, feature_category: :continuous_integration do
   let_it_be_with_reload(:project) { create(:project) }
   let_it_be_with_reload(:pipeline) { create(:ee_ci_pipeline, project: project) }
+  let_it_be(:current_user) { create(:user) }
 
   let(:presenter) { described_class.new(pipeline) }
 
@@ -28,15 +29,13 @@ RSpec.describe Ci::PipelinePresenter, feature_category: :continuous_integration 
   describe '#expose_security_dashboard?' do
     subject { presenter.expose_security_dashboard? }
 
-    let(:current_user) { create(:user) }
-
     before do
       allow(presenter).to receive(:current_user) { current_user }
     end
 
     context 'with developer' do
-      before do
-        project.add_developer(current_user) # -- Does not work in before_all
+      before_all do
+        project.add_developer(current_user)
       end
 
       context 'when features are available' do
@@ -102,21 +101,18 @@ RSpec.describe Ci::PipelinePresenter, feature_category: :continuous_integration 
       end
 
       context 'with child pipelines' do
-        let(:child_pipeline) { create(:ee_ci_pipeline, child_of: pipeline) }
+        let_it_be_with_reload(:child_pipeline) { create(:ee_ci_pipeline, child_of: pipeline, project: project) }
+        let_it_be(:build) { create(:ee_ci_build, :dependency_scanning, pipeline: child_pipeline) }
 
         before do
           stub_licensed_features(dependency_scanning: true, license_scanning: true, security_dashboard: true)
         end
 
         context 'when the report is present on the child job' do
-          let!(:build) { create(:ee_ci_build, :dependency_scanning, pipeline: child_pipeline) }
-
           it { is_expected.to be_truthy }
         end
 
         context 'when the feature is disabled' do
-          let!(:build) { create(:ee_ci_build, :dependency_scanning, pipeline: child_pipeline) }
-
           before do
             stub_licensed_features(security_dashboard: false)
           end
@@ -129,8 +125,11 @@ RSpec.describe Ci::PipelinePresenter, feature_category: :continuous_integration 
     context 'with reporter' do
       let!(:build) { create(:ee_ci_build, :dependency_scanning, pipeline: pipeline) }
 
+      before_all do
+        project.add_reporter(current_user)
+      end
+
       before do
-        project.add_reporter(current_user) # -- Does not work in before_all
         stub_licensed_features(dependency_scanning: true, license_scanning: true, security_dashboard: true)
       end
 
@@ -139,33 +138,35 @@ RSpec.describe Ci::PipelinePresenter, feature_category: :continuous_integration 
   end
 
   describe '#downloadable_path_for_report_type' do
-    let(:current_user) { create(:user) }
-
     before do
       allow(presenter).to receive(:current_user) { current_user }
     end
 
     shared_examples '#downloadable_path_for_report_type' do |file_type, license|
-      context 'when feature is available' do
-        before do
-          stub_licensed_features("#{license}": true)
-          project.add_reporter(current_user) # -- Does not work in before_all
+      context 'when user is authorized' do
+        before_all do
+          project.add_reporter(current_user)
         end
 
-        it 'returns the downloadable path' do
-          expect(presenter.downloadable_path_for_report_type(file_type)).to include(
-            "#{project.full_path}/-/jobs/#{pipeline.builds.last.id}/artifacts/download?file_type=#{pipeline.builds.last.job_artifacts.last.file_type}")
-        end
-      end
+        context 'when feature is available' do
+          before do
+            stub_licensed_features("#{license}": true)
+          end
 
-      context 'when feature is not available' do
-        before do
-          stub_licensed_features("#{license}": false)
-          project.add_reporter(current_user) # -- Does not work in before_all
+          it 'returns the downloadable path' do
+            expect(presenter.downloadable_path_for_report_type(file_type)).to include(
+              "#{project.full_path}/-/jobs/#{pipeline.builds.last.id}/artifacts/download?file_type=#{pipeline.builds.last.job_artifacts.last.file_type}")
+          end
         end
 
-        it 'doesn\'t return the downloadable path' do
-          expect(presenter.downloadable_path_for_report_type(file_type)).to be_nil
+        context 'when feature is not available' do
+          before do
+            stub_licensed_features("#{license}": false)
+          end
+
+          it 'doesn\'t return the downloadable path' do
+            expect(presenter.downloadable_path_for_report_type(file_type)).to be_nil
+          end
         end
       end
 
@@ -202,32 +203,36 @@ RSpec.describe Ci::PipelinePresenter, feature_category: :continuous_integration 
   describe '#degradation_threshold' do
     let_it_be_with_reload(:pipeline) { create(:ee_ci_pipeline, :with_browser_performance_report, project: project) }
 
-    let(:current_user) { create(:user) }
-
     before do
       allow(presenter).to receive(:current_user) { current_user }
-      allow_any_instance_of(Ci::Build).to receive(:degradation_threshold).and_return(1)
-    end
-
-    context 'when feature is available' do
-      before do
-        project.add_reporter(current_user) # -- Does not work in before_all
-        stub_licensed_features(merge_request_performance_metrics: true)
-      end
-
-      it 'returns the degradation threshold' do
-        expect(presenter.degradation_threshold(:browser_performance)).to eq(1)
+      allow_next_found_instance_of(Ci::Build) do |instance|
+        allow(instance).to receive(:degradation_threshold).and_return(1)
       end
     end
 
-    context 'when feature is not available' do
-      before do
-        project.add_reporter(current_user) # -- Does not work in before_all
-        stub_licensed_features(merge_request_performance_metrics: false)
+    context 'when user is authorized' do
+      before_all do
+        project.add_reporter(current_user)
       end
 
-      it 'doesn\'t return the degradation threshold' do
-        expect(presenter.degradation_threshold(:browser_performance)).to be_nil
+      context 'when feature is available' do
+        before do
+          stub_licensed_features(merge_request_performance_metrics: true)
+        end
+
+        it 'returns the degradation threshold' do
+          expect(presenter.degradation_threshold(:browser_performance)).to eq(1)
+        end
+      end
+
+      context 'when feature is not available' do
+        before do
+          stub_licensed_features(merge_request_performance_metrics: false)
+        end
+
+        it 'doesn\'t return the degradation threshold' do
+          expect(presenter.degradation_threshold(:browser_performance)).to be_nil
+        end
       end
     end
 

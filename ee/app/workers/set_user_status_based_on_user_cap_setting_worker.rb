@@ -6,7 +6,6 @@ class SetUserStatusBasedOnUserCapSettingWorker
   data_consistency :always
 
   sidekiq_options retry: 3
-  include ::Gitlab::Utils::StrongMemoize
 
   feature_category :user_profile
 

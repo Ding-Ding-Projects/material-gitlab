@@ -35,24 +35,93 @@ RSpec.describe WorkItems::Statuses::SystemDefined::Lifecycle, feature_category: 
     it 'returns true for matching base types' do
       expect(lifecycle.for_base_type?(:issue)).to be true
       expect(lifecycle.for_base_type?(:task)).to be true
+      expect(lifecycle.for_base_type?(:epic)).to be true
+      expect(lifecycle.for_base_type?(:test_case)).to be true
+      expect(lifecycle.for_base_type?(:ticket)).to be true
     end
 
     it 'returns false for non-matching base types' do
-      expect(lifecycle.for_base_type?(:epic)).to be false
       expect(lifecycle.for_base_type?(:requirement)).to be false
-      expect(lifecycle.for_base_type?(:ticket)).to be false
+    end
+  end
+
+  describe '#base_types_for' do
+    let_it_be(:subgroup) { create(:group, parent: group) }
+    let_it_be(:other_group) { create(:group, organization: organization) }
+
+    it 'excludes status-flag-gated types without a namespace' do
+      expect(lifecycle.base_types_for(nil)).to contain_exactly(:issue, :task)
+    end
+
+    it 'includes status-flag-gated types when the flags are enabled for the namespace' do
+      expect(lifecycle.base_types_for(group)).to contain_exactly(:issue, :task, :epic, :test_case, :ticket)
+    end
+
+    context 'when the flags are enabled for the root ancestor only' do
+      before do
+        stub_feature_flags(
+          work_item_status_for_epics: group,
+          work_item_test_case_migration: group
+        )
+      end
+
+      it 'includes status-flag-gated types for a descendant namespace' do
+        expect(lifecycle.base_types_for(subgroup)).to contain_exactly(:issue, :task, :epic, :test_case, :ticket)
+      end
+
+      it 'excludes status-flag-gated types for another root namespace' do
+        expect(lifecycle.base_types_for(other_group)).to contain_exactly(:issue, :task, :ticket)
+      end
+    end
+
+    context 'when the epic status flag is disabled' do
+      before do
+        stub_feature_flags(work_item_status_for_epics: false)
+      end
+
+      it 'excludes epic' do
+        expect(lifecycle.base_types_for(group)).to contain_exactly(:issue, :task, :test_case, :ticket)
+      end
+    end
+
+    context 'when the test case migration flag is disabled' do
+      before do
+        stub_feature_flags(work_item_test_case_migration: false)
+      end
+
+      it 'excludes test_case' do
+        expect(lifecycle.base_types_for(group)).to contain_exactly(:issue, :task, :epic, :ticket)
+      end
     end
   end
 
   describe '#work_item_types' do
-    it 'returns work item types for the lifecycle base types without a namespace' do
+    let_it_be(:epic_type) { build(:work_item_system_defined_type, :epic) }
+    let_it_be(:test_case_type) { build(:work_item_system_defined_type, :test_case) }
+    let_it_be(:ticket_type) { build(:work_item_system_defined_type, :ticket) }
+
+    it 'excludes status-flag-gated types without a namespace' do
       expect(lifecycle.work_item_types).to contain_exactly(issue_type, task_type)
     end
 
-    it 'returns work item types for the lifecycle base types with a namespace' do
+    it 'includes status-flag-gated types when the flags are enabled for the namespace' do
       custom_work_item_type = create(:work_item_custom_type, :with_organization, organization: organization)
 
-      expect(lifecycle.work_item_types(group)).to contain_exactly(issue_type, task_type, custom_work_item_type)
+      expect(lifecycle.work_item_types(group))
+        .to contain_exactly(issue_type, task_type, epic_type, test_case_type, ticket_type, custom_work_item_type)
+    end
+
+    context 'when the flags are disabled' do
+      before do
+        stub_feature_flags(
+          work_item_status_for_epics: false,
+          work_item_test_case_migration: false
+        )
+      end
+
+      it 'excludes status-flag-gated types' do
+        expect(lifecycle.work_item_types(group)).to contain_exactly(issue_type, task_type, ticket_type)
+      end
     end
   end
 
@@ -108,7 +177,7 @@ RSpec.describe WorkItems::Statuses::SystemDefined::Lifecycle, feature_category: 
     is_expected.to have_attributes(
       id: 1,
       name: 'Default',
-      work_item_base_types: [:issue, :task]
+      work_item_base_types: [:issue, :task, :epic, :test_case, :ticket]
     )
   end
 

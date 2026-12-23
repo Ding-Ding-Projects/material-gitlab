@@ -2,24 +2,19 @@
 
 module Security
   module DependencyFirewall
-    # Two-phase drain, as Gitlab::Counters::BufferedCounter: a counter cannot be made idempotent
-    # by a unique index the way row-shaped data can, so a replay would double count.
-    class ActivityStatWriteBuffer < ::Analytics::DatabaseWriteBuffer
+    # Two-phase drain, as Gitlab::Counters::BufferedCounter; at-least-once, no TTL on the data-bearing keys.
+    class ActivityStatWriteBuffer < StagedHashWriteBuffer
       SEPARATOR = ':'
-
-      # Required: SharedState sets no default TTL (doc/development/redis.md). Refreshed on each
-      # write, not set once, because HINCRBY preserves a TTL and would let a live buffer expire.
-      KEY_TTL = 1.day
 
       LUA_STAGE_SCRIPT = <<~LUA
         local live, staged = KEYS[1], KEYS[2]
-        local ttl = ARGV[1]
         local entries = redis.call('HGETALL', live)
         for i = 1, #entries, 2 do
           redis.call('HINCRBY', staged, entries[i], entries[i + 1])
         end
         redis.call('DEL', live)
-        redis.call('EXPIRE', staged, ttl)
+        -- clear any TTL a previously deployed revision left on the staged key
+        redis.call('PERSIST', staged)
       LUA
 
       LUA_REMOVE_STAGED_SCRIPT = <<~LUA
@@ -35,20 +30,7 @@ module Security
         raise ArgumentError, 'expects a single bucket hash' if attributes.is_a?(Array)
 
         Gitlab::Redis::SharedState.with do |redis|
-          redis.pipelined do |pipeline|
-            pipeline.hincrby(buffer_key, field_for(attributes), 1)
-            pipeline.expire(buffer_key, KEY_TTL.to_i)
-          end
-        end
-      end
-
-      def pop(_limit)
-        raise NotImplementedError, 'counts are hash-shaped; stage! then staged_batch'
-      end
-
-      def stage!
-        Gitlab::Redis::SharedState.with do |redis|
-          redis.eval(LUA_STAGE_SCRIPT, keys: [buffer_key, staged_key], argv: [KEY_TTL.to_i])
+          redis.hincrby(buffer_key, field_for(attributes), 1)
         end
       end
 
@@ -65,30 +47,11 @@ module Security
         end
       end
 
-      def staged_size
-        Gitlab::Redis::SharedState.with { |redis| redis.hlen(staged_key) }
-      end
-
-      # Subtracts what was written rather than deleting the field, so a concurrent stage! is kept.
-      def remove_staged(rows)
-        return if rows.empty?
-
-        argv = rows.flat_map { |row| [field_for(row), row[:count]] }
-
-        Gitlab::Redis::SharedState.with do |redis|
-          redis.eval(LUA_REMOVE_STAGED_SCRIPT, keys: [staged_key], argv: argv)
-        end
-      end
-
       private
 
-      # Hash tag co-locates this with staged_key; RedisClusterValidator does not check EVAL.
-      def buffer_key
-        "{#{super}}"
-      end
-
-      def staged_key
-        "#{buffer_key}:staged"
+      # @note Subtracts what was written rather than deleting the field, so a concurrent stage! is kept.
+      def removal_arguments(row)
+        [field_for(row), row[:count]]
       end
 
       def field_for(attributes)

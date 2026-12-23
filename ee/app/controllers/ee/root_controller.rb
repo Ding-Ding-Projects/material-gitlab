@@ -8,9 +8,9 @@ module EE
     def redirect_logged_user
       case current_user.dashboard
       when 'operations'
-        if current_user.can?(:read_operations_dashboard)
-          return redirect_to(operations_path)
-        end
+        return redirect_to(operations_path) if Ability.allowed?(current_user, :read_operations_dashboard)
+      when 'duo_home'
+        return redirect_to(duo_home_dashboard_path) if helpers.duo_home_available?
       end
 
       super

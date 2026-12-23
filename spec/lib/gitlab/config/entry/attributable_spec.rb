@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Config::Entry::Attributable do
+RSpec.describe Gitlab::Config::Entry::Attributable, feature_category: :pipeline_composition do
   let(:node) do
     Class.new do
       include Gitlab::Config::Entry::Attributable

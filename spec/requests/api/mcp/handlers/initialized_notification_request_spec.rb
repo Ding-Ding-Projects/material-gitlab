@@ -2,8 +2,7 @@
 
 require "spec_helper"
 
-# rubocop:disable RSpec/SpecFilePathFormat -- JSON-RPC has single path for method invocation
-RSpec.describe API::Mcp, 'Initialized notification request', feature_category: :mcp_server do
+RSpec.describe API::Mcp::Handlers::InitializedNotificationRequest, feature_category: :mcp_server do
   let_it_be(:user) { create(:user) }
   let_it_be(:access_token) { create(:oauth_access_token, user: user, scopes: [:mcp]) }
 
@@ -32,4 +31,3 @@ RSpec.describe API::Mcp, 'Initialized notification request', feature_category: :
     end
   end
 end
-# rubocop:enable RSpec/SpecFilePathFormat

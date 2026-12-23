@@ -5,6 +5,7 @@ ignored_columns:
   - runners_token
   - saml_discovery_token
   - runners_token_encrypted
+  - max_personal_access_token_lifetime
 replication_targets:
   - name: clickhouse_main
     target: siphon_namespaces
@@ -18,3 +19,18 @@ replication_targets:
         filters:
           - column: type
             value: Project
+    consistency_checks:
+      - identifier: namespaces
+        columns:
+          - id
+          - name
+          - organization_id
+          - parent_id
+          - path
+          - state
+          - type
+          - updated_at
+          - visibility_level
+  - name: gcs_parquet_consumer
+    dedup_by:
+      - id

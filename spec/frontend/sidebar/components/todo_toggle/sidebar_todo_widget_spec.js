@@ -4,6 +4,7 @@ import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import { createMockSubscription } from 'mock-apollo-client';
 import createMockApollo from 'helpers/mock_apollo_helper';
+import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import waitForPromises from 'helpers/wait_for_promises';
 import { createAlert } from '~/alert';
 import SidebarTodoWidget from '~/sidebar/components/todo_toggle/sidebar_todo_widget.vue';
@@ -29,7 +30,6 @@ describe('Sidebar Todo Widget', () => {
 
   const createComponent = ({
     todosQueryHandler = jest.fn().mockResolvedValue(noTodosResponse),
-    provide = {},
     propsData = {},
     stubs = {},
     apolloProvider = createMockApollo([[epicTodoQuery, todosQueryHandler]]),
@@ -39,7 +39,6 @@ describe('Sidebar Todo Widget', () => {
       provide: {
         canUpdate: true,
         isClassicSidebar: true,
-        ...provide,
       },
       propsData: {
         fullPath: 'group',
@@ -49,6 +48,9 @@ describe('Sidebar Todo Widget', () => {
         ...propsData,
       },
       stubs,
+      directives: {
+        GlTooltip: createMockDirective('gl-tooltip'),
+      },
     });
   };
 
@@ -60,6 +62,16 @@ describe('Sidebar Todo Widget', () => {
 
     it('passes false isTodo prop to Todo button component', () => {
       expect(findTodoButton().props('isTodo')).toBe(false);
+    });
+
+    it('shows the tooltip on top', () => {
+      expect(getBinding(findTodoButton().element, 'gl-tooltip').value).toEqual({
+        placement: 'top',
+      });
+    });
+
+    it('does not set aria-pressed, because the label carries the state', () => {
+      expect(findTodoButton().attributes('aria-pressed')).toBeUndefined();
     });
   });
 
@@ -77,6 +89,10 @@ describe('Sidebar Todo Widget', () => {
 
     it('passes todoCount of 1 to Todo button component', () => {
       expect(findTodoButton().props('todoCount')).toBe(1);
+    });
+
+    it('does not set aria-pressed, because the label carries the state', () => {
+      expect(findTodoButton().attributes('aria-pressed')).toBeUndefined();
     });
   });
 
@@ -97,13 +113,17 @@ describe('Sidebar Todo Widget', () => {
     });
   });
 
-  it('displays an alert message when query is rejected', async () => {
-    createComponent({
-      todosQueryHandler: jest.fn().mockRejectedValue('Houston, we have a problem'),
+  describe('when query is rejected', () => {
+    beforeEach(async () => {
+      createComponent({
+        todosQueryHandler: jest.fn().mockRejectedValue('Houston, we have a problem'),
+      });
+      await waitForPromises();
     });
-    await waitForPromises();
 
-    expect(createAlert).toHaveBeenCalled();
+    it('displays an alert message', () => {
+      expect(createAlert).toHaveBeenCalled();
+    });
   });
 
   describe('collapsed', () => {
@@ -121,10 +141,10 @@ describe('Sidebar Todo Widget', () => {
     });
 
     it('sets default tooltip title', () => {
-      expect(wrapper.findComponent(GlButton).attributes('title')).toBe('Add a to-do item');
+      expect(wrapper.findComponent(GlButton).attributes('title')).toBe('Add to To-Do List');
     });
 
-    it('when user has a to-do item', async () => {
+    it('shows the done state if user has a to-do item', async () => {
       createComponent({
         todosQueryHandler: jest.fn().mockResolvedValue(todosResponse),
         stubs: { GlAnimatedTodoIcon },
@@ -132,19 +152,34 @@ describe('Sidebar Todo Widget', () => {
 
       await waitForPromises();
       expect(wrapper.findComponent(GlAnimatedTodoIcon).props('isOn')).toBe(true);
-      expect(wrapper.findComponent(GlButton).attributes('title')).toBe('Mark to-do items done');
+      expect(wrapper.findComponent(GlButton).attributes('title')).toBe('Mark as done');
     });
   });
 
   describe('when the query is pending', () => {
-    it('shows a disabled icon button instead of the loading state', () => {
+    it('keeps the icon button enabled instead of showing the loading state', () => {
       createComponent();
 
       expect(findTodoButton().attributes('loading')).toBeUndefined();
-      expect(findTodoButton().attributes().disabled).toBe('true');
+      expect(findTodoButton().attributes('disabled')).toBeUndefined();
     });
 
-    it('shows disabled icon button instead of loading for merge requests', () => {
+    it('tells the button it is loading, so it skips the count update', () => {
+      createComponent();
+
+      expect(findTodoButton().props('isLoading')).toBe(true);
+    });
+
+    it('ignores clicks until the query resolves', () => {
+      createComponent();
+      const mutateSpy = jest.spyOn(wrapper.vm.$apollo, 'mutate');
+
+      findTodoButton().vm.$emit('click', new Event('click'));
+
+      expect(mutateSpy).not.toHaveBeenCalled();
+    });
+
+    it('keeps the icon button enabled instead of loading for merge requests', () => {
       const mockSubscription = createMockSubscription();
       const mrApolloProvider = createMockApollo([
         [mergeRequestTodoQuery, jest.fn().mockResolvedValue(noMergeRequestTodosResponse)],
@@ -160,7 +195,7 @@ describe('Sidebar Todo Widget', () => {
       });
 
       expect(findTodoButton().attributes('loading')).toBeUndefined();
-      expect(findTodoButton().attributes().disabled).toBe('true');
+      expect(findTodoButton().attributes('disabled')).toBeUndefined();
     });
   });
 
@@ -189,23 +224,32 @@ describe('Sidebar Todo Widget', () => {
       return nextTick();
     });
 
-    it('updates todo button to have a new todo when subscription receives data', async () => {
-      mockSubscription.next({
-        data: {
-          issuableTodoUpdated: {
-            __typename: 'MergeRequest',
-            id: 'gid://gitlab/MergeRequest/1',
-            currentUserTodos: {
-              nodes: [{ id: 1 }],
+    it('shows the tooltip at the bottom', () => {
+      expect(getBinding(findTodoButton().element, 'gl-tooltip').value).toEqual({
+        placement: 'bottom',
+      });
+    });
+
+    describe('when subscription receives data', () => {
+      beforeEach(async () => {
+        mockSubscription.next({
+          data: {
+            issuableTodoUpdated: {
+              __typename: 'MergeRequest',
+              id: 'gid://gitlab/MergeRequest/1',
+              currentUserTodos: {
+                nodes: [{ id: 1 }],
+              },
             },
           },
-        },
+        });
+        await waitForPromises();
       });
 
-      await waitForPromises();
-
-      expect(subscriptionHandler).toHaveBeenCalled();
-      expect(findTodoButton().props('isTodo')).toBe(true);
+      it('updates todo button to have a new todo', () => {
+        expect(subscriptionHandler).toHaveBeenCalled();
+        expect(findTodoButton().props('isTodo')).toBe(true);
+      });
     });
   });
 });

@@ -62,17 +62,77 @@ RSpec.describe Namespaces::AiNamespaceSettingChangesAuditor, feature_category: :
 
     context 'for all columns' do
       where(:column_name, :prev_value, :new_value) do
-        :duo_agent_platform_enabled               | true       | false
-        :duo_workflow_mcp_enabled                 | true       | false
-        :prompt_injection_protection_level        | 'log_only' | 'interrupt'
-        :ai_usage_data_collection_enabled         | true       | false
-        :ai_catalog_restricted_to_group_hierarchy | true       | false
+        :duo_agent_platform_enabled                 | true       | false
+        :duo_workflow_mcp_enabled                   | true       | false
+        :prompt_injection_protection_level          | 'log_only' | 'interrupt'
+        :ai_usage_data_collection_enabled           | true       | false
+        :ai_catalog_restricted_to_group_hierarchy   | true       | false
+        :web_search_enabled                         | true       | false
+        :web_search_denied_domains                  | []         | ['example.com']
+        :require_sandbox                            | false      | true
+        :duo_project_memory_enabled                 | false      | true
+        :duo_workflow_file_attachments_enabled      | false      | true
+        :external_agent_audit_event_content_enabled | true       | false
+        :auto_model_routing_enabled                 | false      | true
+        :auto_mode_classifier_enabled               | true       | false
+        :foundational_agents_default_enabled        | true       | false
       end
 
       with_them do
         context 'when settings are changed for self-managed' do
           it_behaves_like 'audited ai setting'
         end
+      end
+    end
+
+    context 'when a new settings row keeps the file attachments default' do
+      let_it_be(:new_group) { create(:group) }
+
+      it 'does not audit duo_workflow_file_attachments_enabled' do
+        new_group.ai_settings.update!(web_search_enabled: true)
+
+        described_class.new(user, new_group.ai_settings, new_group).execute
+
+        expect(AuditEventReader.where(event_name: 'duo_workflow_file_attachments_enabled_updated').count).to eq(0)
+      end
+    end
+
+    context 'when a process still caches the old file attachments column default' do
+      around do |example|
+        set_file_attachments_column_default(false)
+        example.run
+      ensure
+        set_file_attachments_column_default(true)
+      end
+
+      it 'does not audit a new settings row that keeps the default' do
+        new_group = create(:group)
+        new_group.ai_settings.update!(web_search_enabled: true)
+
+        expect(new_group.ai_settings.previous_changes['duo_workflow_file_attachments_enabled']).to eq([false, true])
+
+        described_class.new(user, new_group.ai_settings, new_group).execute
+
+        expect(AuditEventReader.where(event_name: 'duo_workflow_file_attachments_enabled_updated').count).to eq(0)
+      end
+
+      it 'audits a new settings row that turns file attachments off' do
+        new_group = create(:group)
+        new_group.ai_settings.update!(duo_workflow_file_attachments_enabled: false)
+
+        expect(new_group.ai_settings.previous_changes['duo_workflow_file_attachments_enabled']).to eq([false, false])
+
+        described_class.new(user, new_group.ai_settings, new_group).execute
+
+        event = AuditEventReader.where(event_name: 'duo_workflow_file_attachments_enabled_updated').last
+        expect(event.details).to include(from: true, to: false)
+      end
+
+      def set_file_attachments_column_default(value)
+        Ai::NamespaceSetting.connection.change_column_default(
+          Ai::NamespaceSetting.table_name, :duo_workflow_file_attachments_enabled, value
+        )
+        Ai::NamespaceSetting.reset_column_information
       end
     end
 

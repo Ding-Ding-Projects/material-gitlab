@@ -28,14 +28,14 @@ RSpec.describe Backup::Targets::Repositories, feature_category: :backup_restore 
 
     RSpec.shared_examples 'creates repository bundles' do
       it 'calls enqueue for each repository type', :aggregate_failures do
-        project_snippet = create(:project_snippet, :repository, project: project)
-        personal_snippet = create(:personal_snippet, :repository, author: project.first_owner)
+        project_snippet = create(:project_snippet, :empty_repo, project: project)
+        personal_snippet = create(:personal_snippet, :empty_repo, author: project.first_owner)
 
         repositories.dump(destination, backup_id)
 
         expect(strategy).to have_received(:start).with(:create, destination, backup_id: backup_id)
         expect(strategy).to have_received(:enqueue).with(project, Gitlab::GlRepository::PROJECT)
-        expect(strategy).to have_received(:enqueue).with(project, Gitlab::GlRepository::WIKI)
+        expect(strategy).to have_received(:enqueue).with(project.wiki, Gitlab::GlRepository::WIKI)
         expect(strategy).to have_received(:enqueue).with(project.design_management_repository,
           Gitlab::GlRepository::DESIGN)
         expect(strategy).to have_received(:enqueue).with(project_snippet, Gitlab::GlRepository::SNIPPET)
@@ -71,20 +71,53 @@ RSpec.describe Backup::Targets::Repositories, feature_category: :backup_restore 
     end
 
     it 'avoids N+1 database queries' do
+      allow(strategy).to receive(:enqueue) do |container, repo_type|
+        repository = repo_type.repository_for(container)
+        [repository.storage, repository.relative_path, repository.gl_project_path]
+      end
+
+      create(:project_snippet, :empty_repo, project: projects.first)
+      create(:personal_snippet, :empty_repo)
+      create(:project, :small_repo, group: create(:group))
+
       control = ActiveRecord::QueryRecorder.new do
         repositories.dump(destination, backup_id)
       end
 
-      create_list(:project, 2, :small_repo)
-      create_list(:personal_snippet, 2, :repository)
+      new_projects = create_list(:project, 2, :small_repo)
+      new_projects += create_list(:project, 2, :small_repo, group: create(:group))
+      new_projects.each { |project| create(:project_snippet, :empty_repo, project: project) }
+      create_list(:personal_snippet, 2, :empty_repo)
 
-      # Number of expected queries are 2 more than control.count
-      # to account for the queries for project.design_management_repository
-      # for each project.
-      # We are using 2 projects here.
       expect do
         repositories.dump(destination, backup_id)
-      end.not_to exceed_query_limit(control).with_threshold(2)
+      end.not_to exceed_query_limit(control)
+    end
+
+    it 'loads only the snippet columns needed to locate the repository', :aggregate_failures do
+      project_snippet = create(:project_snippet, :empty_repo, project: projects.first)
+      personal_snippet = create(:personal_snippet, :empty_repo, author: projects.first.first_owner)
+      enqueued = {}
+
+      allow(strategy).to receive(:enqueue) do |container, repo_type|
+        next unless repo_type == Gitlab::GlRepository::SNIPPET
+
+        repository = repo_type.repository_for(container)
+        enqueued[container.id] = {
+          container: container,
+          repository: [repository.storage, repository.relative_path, repository.gl_project_path]
+        }
+      end
+
+      repositories.dump(destination, backup_id)
+
+      [project_snippet, personal_snippet].each do |snippet|
+        repository = snippet.repository
+
+        expect(enqueued[snippet.id][:container]).not_to have_attribute(:content)
+        expect(enqueued[snippet.id][:repository])
+          .to eq([repository.storage, repository.relative_path, repository.gl_project_path])
+      end
     end
 
     describe 'storages' do
@@ -98,9 +131,9 @@ RSpec.describe Backup::Targets::Repositories, feature_category: :backup_restore 
 
       it 'calls enqueue for all repositories on the specified storage', :aggregate_failures do
         excluded_project = create(:project_with_design, :repository, repository_storage: 'test_second_storage')
-        excluded_project_snippet = create(:project_snippet, :repository, project: excluded_project)
+        excluded_project_snippet = create(:project_snippet, :empty_repo, project: excluded_project)
         excluded_project_snippet.track_snippet_repository('test_second_storage')
-        excluded_personal_snippet = create(:personal_snippet, :repository, author: excluded_project.first_owner)
+        excluded_personal_snippet = create(:personal_snippet, :empty_repo, author: excluded_project.first_owner)
         excluded_personal_snippet.track_snippet_repository('test_second_storage')
 
         repositories.dump(destination, backup_id)
@@ -110,7 +143,7 @@ RSpec.describe Backup::Targets::Repositories, feature_category: :backup_restore 
         expect(strategy).not_to have_received(:enqueue).with(excluded_project_snippet, Gitlab::GlRepository::SNIPPET)
         expect(strategy).not_to have_received(:enqueue).with(excluded_personal_snippet, Gitlab::GlRepository::SNIPPET)
         expect(strategy).to have_received(:enqueue).with(project, Gitlab::GlRepository::PROJECT)
-        expect(strategy).to have_received(:enqueue).with(project, Gitlab::GlRepository::WIKI)
+        expect(strategy).to have_received(:enqueue).with(project.wiki, Gitlab::GlRepository::WIKI)
         expect(strategy).to have_received(:enqueue).with(project.design_management_repository,
           Gitlab::GlRepository::DESIGN)
         expect(strategy).to have_received(:finish!)
@@ -125,8 +158,8 @@ RSpec.describe Backup::Targets::Repositories, feature_category: :backup_restore 
 
         it 'calls enqueue for all repositories on the specified project', :aggregate_failures do
           excluded_project = create(:project, :small_repo)
-          excluded_project_snippet = create(:project_snippet, :repository, project: excluded_project)
-          excluded_personal_snippet = create(:personal_snippet, :repository, author: excluded_project.first_owner)
+          excluded_project_snippet = create(:project_snippet, :empty_repo, project: excluded_project)
+          excluded_personal_snippet = create(:personal_snippet, :empty_repo, author: excluded_project.first_owner)
 
           repositories.dump(destination, backup_id)
 
@@ -135,7 +168,7 @@ RSpec.describe Backup::Targets::Repositories, feature_category: :backup_restore 
           expect(strategy).not_to have_received(:enqueue).with(excluded_project_snippet, Gitlab::GlRepository::SNIPPET)
           expect(strategy).not_to have_received(:enqueue).with(excluded_personal_snippet, Gitlab::GlRepository::SNIPPET)
           expect(strategy).to have_received(:enqueue).with(project, Gitlab::GlRepository::PROJECT)
-          expect(strategy).to have_received(:enqueue).with(project, Gitlab::GlRepository::WIKI)
+          expect(strategy).to have_received(:enqueue).with(project.wiki, Gitlab::GlRepository::WIKI)
           expect(strategy).to have_received(:enqueue).with(project.design_management_repository,
             Gitlab::GlRepository::DESIGN)
           expect(strategy).to have_received(:finish!)
@@ -147,8 +180,8 @@ RSpec.describe Backup::Targets::Repositories, feature_category: :backup_restore 
 
         it 'calls enqueue for all repositories on all descendant projects', :aggregate_failures do
           excluded_project = create(:project, :small_repo)
-          excluded_project_snippet = create(:project_snippet, :repository, project: excluded_project)
-          excluded_personal_snippet = create(:personal_snippet, :repository, author: excluded_project.first_owner)
+          excluded_project_snippet = create(:project_snippet, :empty_repo, project: excluded_project)
+          excluded_personal_snippet = create(:personal_snippet, :empty_repo, author: excluded_project.first_owner)
 
           repositories.dump(destination, backup_id)
 
@@ -157,7 +190,7 @@ RSpec.describe Backup::Targets::Repositories, feature_category: :backup_restore 
           expect(strategy).not_to have_received(:enqueue).with(excluded_project_snippet, Gitlab::GlRepository::SNIPPET)
           expect(strategy).not_to have_received(:enqueue).with(excluded_personal_snippet, Gitlab::GlRepository::SNIPPET)
           expect(strategy).to have_received(:enqueue).with(project, Gitlab::GlRepository::PROJECT)
-          expect(strategy).to have_received(:enqueue).with(project, Gitlab::GlRepository::WIKI)
+          expect(strategy).to have_received(:enqueue).with(project.wiki, Gitlab::GlRepository::WIKI)
           expect(strategy).to have_received(:enqueue).with(project.design_management_repository,
             Gitlab::GlRepository::DESIGN)
           expect(strategy).to have_received(:finish!)
@@ -173,8 +206,8 @@ RSpec.describe Backup::Targets::Repositories, feature_category: :backup_restore 
         let(:skip_paths) { [excluded_project.full_path] }
 
         it 'calls enqueue for all repositories on the specified project', :aggregate_failures do
-          excluded_project_snippet = create(:project_snippet, :repository, project: excluded_project)
-          included_personal_snippet = create(:personal_snippet, :repository, author: excluded_project.first_owner)
+          excluded_project_snippet = create(:project_snippet, :empty_repo, project: excluded_project)
+          included_personal_snippet = create(:personal_snippet, :empty_repo, author: excluded_project.first_owner)
 
           repositories.dump(destination, backup_id)
 
@@ -183,7 +216,7 @@ RSpec.describe Backup::Targets::Repositories, feature_category: :backup_restore 
           expect(strategy).not_to have_received(:enqueue).with(excluded_project_snippet, Gitlab::GlRepository::SNIPPET)
           expect(strategy).to have_received(:enqueue).with(included_personal_snippet, Gitlab::GlRepository::SNIPPET)
           expect(strategy).to have_received(:enqueue).with(project, Gitlab::GlRepository::PROJECT)
-          expect(strategy).to have_received(:enqueue).with(project, Gitlab::GlRepository::WIKI)
+          expect(strategy).to have_received(:enqueue).with(project.wiki, Gitlab::GlRepository::WIKI)
           expect(strategy).to have_received(:enqueue).with(project.design_management_repository,
             Gitlab::GlRepository::DESIGN)
           expect(strategy).to have_received(:finish!)
@@ -194,8 +227,8 @@ RSpec.describe Backup::Targets::Repositories, feature_category: :backup_restore 
         let(:skip_paths) { [excluded_project.namespace.full_path] }
 
         it 'calls enqueue for all repositories on all descendant projects', :aggregate_failures do
-          excluded_project_snippet = create(:project_snippet, :repository, project: excluded_project)
-          included_personal_snippet = create(:personal_snippet, :repository, author: excluded_project.first_owner)
+          excluded_project_snippet = create(:project_snippet, :empty_repo, project: excluded_project)
+          included_personal_snippet = create(:personal_snippet, :empty_repo, author: excluded_project.first_owner)
 
           repositories.dump(destination, backup_id)
 
@@ -204,7 +237,7 @@ RSpec.describe Backup::Targets::Repositories, feature_category: :backup_restore 
           expect(strategy).not_to have_received(:enqueue).with(excluded_project_snippet, Gitlab::GlRepository::SNIPPET)
           expect(strategy).to have_received(:enqueue).with(included_personal_snippet, Gitlab::GlRepository::SNIPPET)
           expect(strategy).to have_received(:enqueue).with(project, Gitlab::GlRepository::PROJECT)
-          expect(strategy).to have_received(:enqueue).with(project, Gitlab::GlRepository::WIKI)
+          expect(strategy).to have_received(:enqueue).with(project.wiki, Gitlab::GlRepository::WIKI)
           expect(strategy).to have_received(:enqueue).with(project.design_management_repository,
             Gitlab::GlRepository::DESIGN)
           expect(strategy).to have_received(:finish!)
@@ -216,8 +249,8 @@ RSpec.describe Backup::Targets::Repositories, feature_category: :backup_restore 
   describe '#restore' do
     let_it_be(:project) { create(:project_with_design, :repository) }
 
-    let_it_be(:personal_snippet) { create(:personal_snippet, :repository, author: project.first_owner) }
-    let_it_be(:project_snippet) { create(:project_snippet, :repository, project: project, author: project.first_owner) }
+    let_it_be(:personal_snippet) { create(:personal_snippet, :empty_repo, author: project.first_owner) }
+    let_it_be(:project_snippet) { create(:project_snippet, :empty_repo, project: project, author: project.first_owner) }
 
     it 'calls enqueue for each repository type', :aggregate_failures do
       repositories.restore(destination, backup_id)
@@ -225,7 +258,7 @@ RSpec.describe Backup::Targets::Repositories, feature_category: :backup_restore 
       expect(strategy).to have_received(:start).with(:restore, destination, remove_all_repositories: %w[default],
         backup_id: backup_id)
       expect(strategy).to have_received(:enqueue).with(project, Gitlab::GlRepository::PROJECT)
-      expect(strategy).to have_received(:enqueue).with(project, Gitlab::GlRepository::WIKI)
+      expect(strategy).to have_received(:enqueue).with(project.wiki, Gitlab::GlRepository::WIKI)
       expect(strategy).to have_received(:enqueue).with(project.design_management_repository,
         Gitlab::GlRepository::DESIGN)
       expect(strategy).to have_received(:enqueue).with(project_snippet, Gitlab::GlRepository::SNIPPET)
@@ -250,7 +283,7 @@ RSpec.describe Backup::Targets::Repositories, feature_category: :backup_restore 
         pool_result.new(disk_path: 'ee/ff/repo3.git', status: :failed, error_message: 'Error message')
       end
 
-      it 'schedules restoring of the pool', :sidekiq_might_not_need_inline do
+      it 'schedules restoring of the pool', :sidekiq_might_not_need_inline, :skip_gitaly_mvcc do
         pool_repository = create(:pool_repository, :failed)
         pool_repository.delete_object_pool
 
@@ -297,9 +330,9 @@ RSpec.describe Backup::Targets::Repositories, feature_category: :backup_restore 
 
       it 'calls enqueue for all repositories on the specified storage', :aggregate_failures do
         excluded_project = create(:project, :small_repo, repository_storage: 'test_second_storage')
-        excluded_project_snippet = create(:project_snippet, :repository, project: excluded_project)
+        excluded_project_snippet = create(:project_snippet, :empty_repo, project: excluded_project)
         excluded_project_snippet.track_snippet_repository('test_second_storage')
-        excluded_personal_snippet = create(:personal_snippet, :repository, author: excluded_project.first_owner)
+        excluded_personal_snippet = create(:personal_snippet, :empty_repo, author: excluded_project.first_owner)
         excluded_personal_snippet.track_snippet_repository('test_second_storage')
 
         repositories.restore(destination, backup_id)
@@ -310,7 +343,7 @@ RSpec.describe Backup::Targets::Repositories, feature_category: :backup_restore 
         expect(strategy).not_to have_received(:enqueue).with(excluded_project_snippet, Gitlab::GlRepository::SNIPPET)
         expect(strategy).not_to have_received(:enqueue).with(excluded_personal_snippet, Gitlab::GlRepository::SNIPPET)
         expect(strategy).to have_received(:enqueue).with(project, Gitlab::GlRepository::PROJECT)
-        expect(strategy).to have_received(:enqueue).with(project, Gitlab::GlRepository::WIKI)
+        expect(strategy).to have_received(:enqueue).with(project.wiki, Gitlab::GlRepository::WIKI)
         expect(strategy).to have_received(:enqueue).with(project.design_management_repository,
           Gitlab::GlRepository::DESIGN)
         expect(strategy).to have_received(:finish!)
@@ -323,8 +356,8 @@ RSpec.describe Backup::Targets::Repositories, feature_category: :backup_restore 
 
         it 'calls enqueue for all repositories on the specified project', :aggregate_failures do
           excluded_project = create(:project, :small_repo)
-          excluded_project_snippet = create(:project_snippet, :repository, project: excluded_project)
-          excluded_personal_snippet = create(:personal_snippet, :repository, author: excluded_project.first_owner)
+          excluded_project_snippet = create(:project_snippet, :empty_repo, project: excluded_project)
+          excluded_personal_snippet = create(:personal_snippet, :empty_repo, author: excluded_project.first_owner)
 
           repositories.restore(destination, backup_id)
 
@@ -334,7 +367,7 @@ RSpec.describe Backup::Targets::Repositories, feature_category: :backup_restore 
           expect(strategy).not_to have_received(:enqueue).with(excluded_project_snippet, Gitlab::GlRepository::SNIPPET)
           expect(strategy).not_to have_received(:enqueue).with(excluded_personal_snippet, Gitlab::GlRepository::SNIPPET)
           expect(strategy).to have_received(:enqueue).with(project, Gitlab::GlRepository::PROJECT)
-          expect(strategy).to have_received(:enqueue).with(project, Gitlab::GlRepository::WIKI)
+          expect(strategy).to have_received(:enqueue).with(project.wiki, Gitlab::GlRepository::WIKI)
           expect(strategy).to have_received(:enqueue).with(project.design_management_repository,
             Gitlab::GlRepository::DESIGN)
           expect(strategy).to have_received(:finish!)
@@ -346,8 +379,8 @@ RSpec.describe Backup::Targets::Repositories, feature_category: :backup_restore 
 
         it 'calls enqueue for all repositories on all descendant projects', :aggregate_failures do
           excluded_project = create(:project, :small_repo)
-          excluded_project_snippet = create(:project_snippet, :repository, project: excluded_project)
-          excluded_personal_snippet = create(:personal_snippet, :repository, author: excluded_project.first_owner)
+          excluded_project_snippet = create(:project_snippet, :empty_repo, project: excluded_project)
+          excluded_personal_snippet = create(:personal_snippet, :empty_repo, author: excluded_project.first_owner)
 
           repositories.restore(destination, backup_id)
 
@@ -357,7 +390,7 @@ RSpec.describe Backup::Targets::Repositories, feature_category: :backup_restore 
           expect(strategy).not_to have_received(:enqueue).with(excluded_project_snippet, Gitlab::GlRepository::SNIPPET)
           expect(strategy).not_to have_received(:enqueue).with(excluded_personal_snippet, Gitlab::GlRepository::SNIPPET)
           expect(strategy).to have_received(:enqueue).with(project, Gitlab::GlRepository::PROJECT)
-          expect(strategy).to have_received(:enqueue).with(project, Gitlab::GlRepository::WIKI)
+          expect(strategy).to have_received(:enqueue).with(project.wiki, Gitlab::GlRepository::WIKI)
           expect(strategy).to have_received(:enqueue).with(project.design_management_repository,
             Gitlab::GlRepository::DESIGN)
           expect(strategy).to have_received(:finish!)
@@ -372,18 +405,18 @@ RSpec.describe Backup::Targets::Repositories, feature_category: :backup_restore 
         let(:skip_paths) { [excluded_project.full_path] }
 
         it 'calls enqueue for all repositories on the specified project', :aggregate_failures do
-          excluded_project_snippet = create(:project_snippet, :repository, project: excluded_project)
-          included_personal_snippet = create(:personal_snippet, :repository, author: excluded_project.first_owner)
+          excluded_project_snippet = create(:project_snippet, :empty_repo, project: excluded_project)
+          included_personal_snippet = create(:personal_snippet, :empty_repo, author: excluded_project.first_owner)
 
           repositories.restore(destination, backup_id)
 
-          expect(strategy).to have_received(:start).with(:restore, destination, remove_all_repositories: %w[default],
+          expect(strategy).to have_received(:start).with(:restore, destination, remove_all_repositories: nil,
             backup_id: backup_id)
           expect(strategy).not_to have_received(:enqueue).with(excluded_project, Gitlab::GlRepository::PROJECT)
           expect(strategy).not_to have_received(:enqueue).with(excluded_project_snippet, Gitlab::GlRepository::SNIPPET)
           expect(strategy).to have_received(:enqueue).with(included_personal_snippet, Gitlab::GlRepository::SNIPPET)
           expect(strategy).to have_received(:enqueue).with(project, Gitlab::GlRepository::PROJECT)
-          expect(strategy).to have_received(:enqueue).with(project, Gitlab::GlRepository::WIKI)
+          expect(strategy).to have_received(:enqueue).with(project.wiki, Gitlab::GlRepository::WIKI)
           expect(strategy).to have_received(:enqueue).with(project.design_management_repository,
             Gitlab::GlRepository::DESIGN)
           expect(strategy).to have_received(:finish!)
@@ -394,21 +427,33 @@ RSpec.describe Backup::Targets::Repositories, feature_category: :backup_restore 
         let(:skip_paths) { [excluded_project.namespace.full_path] }
 
         it 'calls enqueue for all repositories on all descendant projects', :aggregate_failures do
-          excluded_project_snippet = create(:project_snippet, :repository, project: excluded_project)
-          included_personal_snippet = create(:personal_snippet, :repository, author: excluded_project.first_owner)
+          excluded_project_snippet = create(:project_snippet, :empty_repo, project: excluded_project)
+          included_personal_snippet = create(:personal_snippet, :empty_repo, author: excluded_project.first_owner)
 
           repositories.restore(destination, backup_id)
 
-          expect(strategy).to have_received(:start).with(:restore, destination, remove_all_repositories: %w[default],
+          expect(strategy).to have_received(:start).with(:restore, destination, remove_all_repositories: nil,
             backup_id: backup_id)
           expect(strategy).not_to have_received(:enqueue).with(excluded_project, Gitlab::GlRepository::PROJECT)
           expect(strategy).not_to have_received(:enqueue).with(excluded_project_snippet, Gitlab::GlRepository::SNIPPET)
           expect(strategy).to have_received(:enqueue).with(included_personal_snippet, Gitlab::GlRepository::SNIPPET)
           expect(strategy).to have_received(:enqueue).with(project, Gitlab::GlRepository::PROJECT)
-          expect(strategy).to have_received(:enqueue).with(project, Gitlab::GlRepository::WIKI)
+          expect(strategy).to have_received(:enqueue).with(project.wiki, Gitlab::GlRepository::WIKI)
           expect(strategy).to have_received(:enqueue).with(project.design_management_repository,
             Gitlab::GlRepository::DESIGN)
           expect(strategy).to have_received(:finish!)
+        end
+      end
+
+      context 'with specific storages' do
+        let(:storages) { %w[default] }
+        let(:skip_paths) { [excluded_project.full_path] }
+
+        it 'does not clear the specified storages, because the restore is still partial' do
+          repositories.restore(destination, backup_id)
+
+          expect(strategy).to have_received(:start).with(:restore, destination,
+            remove_all_repositories: nil, backup_id: backup_id)
         end
       end
     end

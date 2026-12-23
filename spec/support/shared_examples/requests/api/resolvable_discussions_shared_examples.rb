@@ -15,6 +15,24 @@ RSpec.shared_examples 'resolvable discussions API' do |parent_type, noteable_typ
     end
   end
 
+  shared_examples 'throttled thread resolution' do
+    context 'when the user is throttled' do
+      before do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:discussions_resolve, hash_including(scope: { user: user })).and_return(true)
+      end
+
+      it 'returns 429 for resolve and unresolve', :aggregate_failures do
+        [true, false].each do |resolved|
+          put api(path, user), params: { resolved: resolved }
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+        end
+      end
+    end
+  end
+
   describe "PUT /#{parent_type}/:id/#{noteable_type}/:noteable_id/discussions/:discussion_id" do
     it "resolves discussion if resolved is true" do
       put api("/#{parent_type}/#{parent.id}/#{noteable_type}/#{noteable[id_name]}/"\
@@ -26,6 +44,27 @@ RSpec.shared_examples 'resolvable discussions API' do |parent_type, noteable_typ
       expect(json_response['notes'].size).to eq(1)
       expect(json_response['notes'][0]['resolved']).to be(true)
       expect(Time.parse(json_response['notes'][0]['resolved_at'])).to be_like_time(note.reload.resolved_at)
+    end
+
+    it 'avoids N+1 DB queries for the notes of the discussion', :request_store do
+      resolve = ->(discussion_id) do
+        put api("/#{parent_type}/#{parent.id}/#{noteable_type}/#{noteable[id_name]}/"\
+                "discussions/#{discussion_id}", user), params: { resolved: true }
+      end
+
+      control_note = create(:diff_note_on_merge_request, noteable: noteable, project: parent, author: user)
+      other_note = create(:diff_note_on_merge_request, noteable: noteable, project: parent, author: user)
+      create_list(:diff_note_on_merge_request, 2, noteable: noteable, project: parent, author: user,
+        in_reply_to: other_note)
+
+      resolve.call(note.discussion_id)
+      RequestStore.clear!
+
+      control = ActiveRecord::QueryRecorder.new { resolve.call(control_note.discussion_id) }
+      RequestStore.clear!
+
+      expect { resolve.call(other_note.discussion_id) }.not_to exceed_query_limit(control)
+      expect(response).to have_gitlab_http_status(:ok)
     end
 
     it "unresolves discussion if resolved is false" do
@@ -93,6 +132,12 @@ RSpec.shared_examples 'resolvable discussions API' do |parent_type, noteable_typ
       let(:expected_status) { :ok }
     end
 
+    it_behaves_like 'throttled thread resolution' do
+      let(:path) do
+        "/#{parent_type}/#{parent.id}/#{noteable_type}/#{noteable[id_name]}/discussions/#{note.discussion_id}"
+      end
+    end
+
     it_behaves_like 'authorizing granular token permissions', :"update_#{noteable_type_singular}_discussion" do
       let(:boundary_object) { parent }
       let(:request) do
@@ -109,6 +154,49 @@ RSpec.shared_examples 'resolvable discussions API' do |parent_type, noteable_typ
 
       expect(response).to have_gitlab_http_status(:ok)
       expect(json_response['resolved']).to be(true)
+    end
+
+    it 'returns unresolved note when resolved parameter is false' do
+      note.resolve!(user)
+
+      put api("/#{parent_type}/#{parent.id}/#{noteable_type}/#{noteable[id_name]}/"\
+              "discussions/#{note.discussion_id}/notes/#{note.id}", user), params: { resolved: false }
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(json_response['resolved']).to be(false)
+    end
+
+    context 'when the note is a reply and the first note is unresolved' do
+      let(:reply) do
+        create(:discussion_note_on_merge_request, noteable: noteable, project: parent, author: user, in_reply_to: note)
+      end
+
+      let(:reply_path) do
+        "/#{parent_type}/#{parent.id}/#{noteable_type}/#{noteable[id_name]}/" \
+          "discussions/#{note.discussion_id}/notes/#{reply.id}"
+      end
+
+      it 'resolves the whole thread' do
+        put api(reply_path, user), params: { resolved: true }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['resolved']).to be(true)
+        expect(note.reload).to be_resolved
+      end
+
+      context 'when resolve_note_resolves_thread is disabled' do
+        before do
+          stub_feature_flags(resolve_note_resolves_thread: false)
+        end
+
+        it 'resolves only the reply' do
+          put api(reply_path, user), params: { resolved: true }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['resolved']).to be(true)
+          expect(note.reload).not_to be_resolved
+        end
+      end
     end
 
     it 'returns a 404 error when note id not found' do
@@ -140,6 +228,13 @@ RSpec.shared_examples 'resolvable discussions API' do |parent_type, noteable_typ
       end
 
       let(:expected_status) { :ok }
+    end
+
+    it_behaves_like 'throttled thread resolution' do
+      let(:path) do
+        "/#{parent_type}/#{parent.id}/#{noteable_type}/#{noteable[id_name]}/" \
+          "discussions/#{note.discussion_id}/notes/#{note.id}"
+      end
     end
   end
 end

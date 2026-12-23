@@ -10,7 +10,9 @@ module GitlabSubscriptions
             SelfHostedDap,
             DuoCore,
             GitlabCredits,
-            SecretsManager
+            SecretsManager,
+            FlexOffline,
+            OrbitPromo
           ].freeze
 
           def execute

@@ -14,9 +14,14 @@ describe('PerformanceBarStore', () => {
       expect(findUrl('id')).toEqual('gitlab.com');
     });
 
-    it('keeps the last two components of the path when the last component is numeric', () => {
-      store.addRequest('id', 'https://gitlab.com/gitlab-org/gitlab-foss/-/merge_requests/1');
-      expect(findUrl('id')).toEqual('merge_requests/1');
+    describe('when the last component is numeric', () => {
+      beforeEach(() => {
+        store.addRequest('id', 'https://gitlab.com/gitlab-org/gitlab-foss/-/merge_requests/1');
+      });
+
+      it('keeps the last two components of the path', () => {
+        expect(findUrl('id')).toEqual('merge_requests/1');
+      });
     });
 
     it('uses the last component of the path', () => {
@@ -32,9 +37,14 @@ describe('PerformanceBarStore', () => {
       expect(findUrl('id')).toEqual('html5-boilerplate?param');
     });
 
-    it('keeps components when query contains a slash', () => {
-      store.addRequest('id', 'http://localhost:3001/h5bp/html5-boilerplate?trunc/ated');
-      expect(findUrl('id')).toEqual('html5-boilerplate?trunc/ated');
+    describe('when query contains a slash', () => {
+      beforeEach(() => {
+        store.addRequest('id', 'http://localhost:3001/h5bp/html5-boilerplate?trunc/ated');
+      });
+
+      it('keeps components', () => {
+        expect(findUrl('id')).toEqual('html5-boilerplate?trunc/ated');
+      });
     });
 
     it('ignores fragments', () => {
@@ -47,12 +57,17 @@ describe('PerformanceBarStore', () => {
       expect(findUrl('id')).toBe('graphql (someOperation)');
     });
 
-    it('appends the number of batches queries when it is a GraphQL call', () => {
-      store.addRequest('id', 'http://localhost:3001/api/graphql', 'someOperation');
-      store.addRequest('id', 'http://localhost:3001/api/graphql', 'anotherOperation');
-      store.addRequest('id', 'http://localhost:3001/api/graphql', 'anotherOne');
-      store.addRequest('anotherId', 'http://localhost:3001/api/graphql', 'operationName');
-      expect(findUrl('id')).toBe('graphql (someOperation) [3 queries batched]');
+    describe('when it is a GraphQL call', () => {
+      beforeEach(() => {
+        store.addRequest('id', 'http://localhost:3001/api/graphql', 'someOperation');
+        store.addRequest('id', 'http://localhost:3001/api/graphql', 'anotherOperation');
+        store.addRequest('id', 'http://localhost:3001/api/graphql', 'anotherOne');
+        store.addRequest('anotherId', 'http://localhost:3001/api/graphql', 'operationName');
+      });
+
+      it('appends the number of batched queries', () => {
+        expect(findUrl('id')).toBe('graphql (someOperation) [3 queries batched]');
+      });
     });
   });
 

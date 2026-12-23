@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe AnalyticsSummarySerializer, feature_category: :value_stream_management do
-  subject do
+  subject(:json) do
     described_class.new.represent(resource)
   end
 
@@ -22,15 +22,15 @@ RSpec.describe AnalyticsSummarySerializer, feature_category: :value_stream_manag
   end
 
   it 'generates payload for single object' do
-    expect(subject).to be_kind_of Hash
+    expect(json).to be_kind_of Hash
   end
 
   it 'contains important elements of AnalyticsStage' do
-    expect(subject).to include(:title, :value)
+    expect(json).to include(:title, :value)
   end
 
   it 'does not include unit' do
-    expect(subject).not_to include(:unit)
+    expect(json).not_to include(:unit)
   end
 
   context 'when representing with unit' do
@@ -39,10 +39,10 @@ RSpec.describe AnalyticsSummarySerializer, feature_category: :value_stream_manag
         .new(deployments: 10, options: { from: 1.day.ago }, project: project)
     end
 
-    subject { described_class.new.represent(resource, with_unit: true) }
+    subject(:json) { described_class.new.represent(resource, with_unit: true) }
 
     it 'contains unit' do
-      expect(subject).to include(:unit)
+      expect(json).to include(:unit)
     end
   end
 end

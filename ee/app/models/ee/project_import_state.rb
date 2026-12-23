@@ -12,6 +12,8 @@ module EE
 
       delegate :mirror?, :mirror_with_content?, :pending_delete, to: :project
 
+      attr_writer :reindex_on_finish
+
       before_validation :set_next_execution_to_now, on: :create
 
       state_machine :status, initial: :none do
@@ -46,6 +48,9 @@ module EE
 
         after_transition [:scheduled, :started] => [:finished, :failed] do |state, _|
           ::Gitlab::Mirror.decrement_capacity(state.project_id) if state.project.read_attribute('mirror')
+
+          # srem? returns false when the id is absent, which state_machines treats as a halt.
+          nil
         end
 
         before_transition started: :failed do |state, _|
@@ -63,6 +68,8 @@ module EE
 
         before_transition started: :finished do |state, _|
           if state.mirror?
+            state.reindex_on_finish = !state.ever_updated_successfully?
+
             timestamp = Time.current
             state.last_update_at = timestamp
             state.last_successful_update_at = timestamp
@@ -77,23 +84,55 @@ module EE
             state.geo_handle_after_import_finished
           end
 
-          if state.project.use_elasticsearch? && !::Gitlab::Geo.secondary?
+          if state.reindex_on_finish?
+            if state.project.use_elasticsearch? && !::Gitlab::Geo.secondary?
+              state.run_after_commit do
+                ::Search::Elastic::CommitIndexerWorker.perform_async(state.project_id)
+              end
+            end
+
+            if state.project.use_zoekt?
+              state.run_after_commit do
+                ::Search::Zoekt.with_project_context(state.project) do
+                  ::Search::Zoekt.index_async(state.project_id)
+                end
+              end
+            end
+          end
+        end
+
+        after_transition any => [:failed, :canceled] do |state, _|
+          releasable_states = ::Import::Sync::Repositories::ReleaseUnfinishedImportWorker::RELEASABLE_STATES
+
+          if state.project.github_import? &&
+              releasable_states.include?(state.project.import_sync_repository&.authority_state)
+            # The application lease cannot be taken inside a transaction.
             state.run_after_commit do
-              ::Search::Elastic::CommitIndexerWorker.perform_async(state.project_id)
+              ::Import::Sync::Repositories::ReleaseUnfinishedImportWorker.perform_async(state.project_id)
+            end
+          end
+        end
+
+        # Work items restored before a failure stay in the project, but after_import, which
+        # writes their status rows, only runs when the import finishes.
+        after_transition [:scheduled, :started] => [:failed, :canceled] do |state, _|
+          unless state.mirror? || state.project.forked?
+            state.run_after_commit do
+              ::WorkItems::Statuses::BackfillProjectRowsWorker.perform_async(state.project_id)
             end
           end
 
-          if state.project.use_zoekt?
-            state.run_after_commit do
-              ::Search::Zoekt.index_async(state.project_id)
-            end
-          end
+          nil
         end
 
         after_transition [:finished, :failed] => [:scheduled, :started] do |state, _|
           ::Gitlab::Mirror.increment_capacity(state.project_id) if state.project.read_attribute('mirror')
         end
       end
+    end
+
+    def reindex_on_finish?
+      reindex_on_finish != false
     end
 
     override :in_progress?
@@ -186,7 +225,7 @@ module EE
     # last mirroring period and add it a fixed backoff period with a random jitter
     def set_next_execution_timestamp
       timestamp = Time.current
-      retry_factor = [1, self.retry_count].max
+      retry_factor = [1, retry_count].max
       delay = [base_delay(timestamp), ::Gitlab::Mirror.min_delay].max
       delay = [delay * retry_factor, ::Gitlab::Mirror.max_delay].min
 
@@ -211,11 +250,13 @@ module EE
     end
 
     def retry_limit_exceeded?
-      self.retry_count > ::Gitlab::Mirror::MAX_RETRY
+      retry_count > ::Gitlab::Mirror::MAX_RETRY
     end
     alias_method :hard_failed?, :retry_limit_exceeded?
 
     private
+
+    attr_reader :reindex_on_finish
 
     def project_eligible_for_mirroring?
       mirror_with_content? && !archived && !pending_delete

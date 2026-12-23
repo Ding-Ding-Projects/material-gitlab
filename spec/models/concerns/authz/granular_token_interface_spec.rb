@@ -17,12 +17,6 @@ RSpec.describe Authz::GranularTokenInterface, feature_category: :permissions do
     instance_double(Authz::GranularScope, applicable_to_boundary?: applicable, expanded_permissions: permissions)
   end
 
-  describe 'PolicyActor' do
-    it 'provides #can? to includers that do not define it themselves' do
-      expect(token_class.new(true)).to respond_to(:can?)
-    end
-  end
-
   describe '#legacy?' do
     context 'when the token is granular' do
       it 'returns false' do
@@ -33,6 +27,43 @@ RSpec.describe Authz::GranularTokenInterface, feature_category: :permissions do
     context 'when the token is not granular' do
       it 'returns true' do
         expect(token_class.new(false).legacy?).to be(true)
+      end
+    end
+  end
+
+  describe '#subject_to_granular_enforcement?' do
+    context 'when the token is granular' do
+      it 'returns false' do
+        expect(token_class.new(true).subject_to_granular_enforcement?).to be(false)
+      end
+    end
+
+    context 'when the token is not granular' do
+      it 'returns true' do
+        expect(token_class.new(false).subject_to_granular_enforcement?).to be(true)
+      end
+    end
+  end
+
+  describe '#subject_to_granular_authorization?' do
+    context 'when the token is granular' do
+      it 'returns true' do
+        expect(token_class.new(true).subject_to_granular_authorization?).to be(true)
+      end
+    end
+
+    context 'when the token is legacy and subject to granular enforcement' do
+      it 'returns true' do
+        expect(token_class.new(false).subject_to_granular_authorization?).to be(true)
+      end
+    end
+
+    context 'when the token is legacy and not subject to granular enforcement' do
+      it 'returns false' do
+        token = token_class.new(false)
+        allow(token).to receive(:subject_to_granular_enforcement?).and_return(false)
+
+        expect(token.subject_to_granular_authorization?).to be(false)
       end
     end
   end
@@ -85,7 +116,21 @@ RSpec.describe Authz::GranularTokenInterface, feature_category: :permissions do
     it 'provides every method of the granular token contract' do
       token = build_stubbed(:personal_access_token)
 
-      expect(token).to respond_to(:granular?, :legacy?, :permitted_for_boundary?, :can?, :granular_scopes)
+      expect(token).to respond_to(:granular?, :legacy?, :permitted_for_boundary?, :granular_scopes,
+        :subject_to_granular_enforcement?, :subject_to_granular_authorization?)
+    end
+  end
+
+  describe 'OauthAccessToken' do
+    it 'includes the interface' do
+      expect(OauthAccessToken.include?(described_class)).to be(true)
+    end
+
+    it 'provides every method of the granular token contract' do
+      token = build_stubbed(:oauth_access_token)
+
+      expect(token).to respond_to(:granular?, :legacy?, :permitted_for_boundary?, :granular_scopes,
+        :subject_to_granular_enforcement?, :subject_to_granular_authorization?)
     end
   end
 end

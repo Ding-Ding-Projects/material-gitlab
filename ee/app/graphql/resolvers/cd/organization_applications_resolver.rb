@@ -11,17 +11,18 @@ module Resolvers
         required: false,
         description: 'Search applications by name or description.'
 
-      argument :statuses, [::Types::Cd::ApplicationStatusEnum],
+      argument :status, ::Types::Cd::ApplicationStatusEnum,
         required: false,
-        description: 'Filter applications by status. An application can match more than one status.'
+        description: 'Filter applications by status. Returns applications whose most-urgent status ' \
+          'matches the given value.'
 
-      def resolve_with_lookahead(search: nil, statuses: nil, **)
+      def resolve_with_lookahead(search: nil, status: nil, **)
         return unless Feature.enabled?(:ai_native_deploy, current_user)
-        return unless current_user&.can?(:read_cd_application, object)
+        return unless Ability.allowed?(current_user, :read_cd_application, object)
 
         applications = ::Cd::Application.in_organization(object)
         applications = applications.search(search) if search.present?
-        applications = applications.with_statuses(statuses, organization: object) if statuses.present?
+        applications = applications.with_status(status, organization: object) if status
 
         apply_lookahead(applications)
       end

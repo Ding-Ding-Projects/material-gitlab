@@ -81,6 +81,26 @@ RSpec.describe Members::RequestAccessService, feature_category: :groups_and_proj
       end
     end
 
+    context 'for a project under an instance-wide membership lock' do
+      before do
+        stub_application_setting(lock_memberships_to_ldap: true)
+      end
+
+      it_behaves_like 'a service denying access request' do
+        let_it_be(:source) { create(:project, :public, group: create(:group, :public)) }
+      end
+    end
+
+    context 'for a group synced from LDAP' do
+      before do
+        allow(Gitlab.config.ldap).to receive_messages(enabled: true)
+      end
+
+      it_behaves_like 'a service denying access request' do
+        let_it_be(:source) { create(:group_with_ldap_group_link, :public) }
+      end
+    end
+
     context 'for a group with locked membership' do
       it_behaves_like 'a service creating a developer access request' do
         let_it_be(:source) { create(:group, :public, membership_lock: true) }

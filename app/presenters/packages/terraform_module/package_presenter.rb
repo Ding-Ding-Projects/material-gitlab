@@ -7,8 +7,9 @@ module Packages
 
       PIPELINE_ATTRIBUTES = %i[created_at id sha ref].freeze
 
-      def initialize(package)
+      def initialize(package, current_user)
         @package = package
+        @current_user = current_user
       end
 
       def as_json(options = {})
@@ -23,7 +24,7 @@ module Packages
 
       private
 
-      attr_reader :package
+      attr_reader :package, :current_user
 
       def package_files
         package
@@ -39,13 +40,28 @@ module Packages
 
       def pipelines(object)
         strong_memoize_with(:pipelines, object) do
-          object.pipelines.map do |pipeline|
+          readable_pipelines = object.pipelines.select { |pipeline| can_read_pipeline?(pipeline) }
+
+          readable_pipelines.map do |pipeline|
             pipeline
               .as_json(only: PIPELINE_ATTRIBUTES, include: { user: { only: :name, methods: :avatar_url } })
               .merge('project' => project_pipeline_urls(pipeline))
           end
         end
       end
+
+      # The pipeline can belong to another project when published with a cross-project CI_JOB_TOKEN.
+      def can_read_pipeline?(pipeline)
+        return false unless can_read_package_project_pipelines?
+        return true if pipeline.project_id == package.project_id
+
+        Ability.allowed?(current_user, :read_pipeline, pipeline)
+      end
+
+      def can_read_package_project_pipelines?
+        Ability.allowed?(current_user, :read_pipeline, package.project)
+      end
+      strong_memoize_attr :can_read_package_project_pipelines?
 
       def project_pipeline_urls(pipeline)
         project = pipeline.project

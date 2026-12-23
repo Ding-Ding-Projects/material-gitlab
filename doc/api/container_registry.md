@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Container Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Container registry API
 description: Manage your GitLab container registry with the REST API.
 ---
@@ -45,10 +45,11 @@ See the [container registry visibility permissions](../user/packages/container_r
 for more details about the permissions that this setting grants to users.
 
 ```shell
-curl --request PUT "https://gitlab.example.com/api/v4/projects/5/" \
+curl --request PUT \
   --header 'PRIVATE-TOKEN: <your_access_token>' \
   --header 'Accept: application/json' \
   --header 'Content-Type: application/json' \
+  --url "https://gitlab.example.com/api/v4/projects/5/" \
   --data-raw '{
       "container_registry_access_level": "private"
   }'
@@ -145,7 +146,7 @@ Example response:
     "project_id": 9,
     "location": "gitlab.example.com:5000/group/project",
     "created_at": "2019-01-10T13:38:57.391Z",
-    "cleanup_policy_started_at": "2020-08-17T03:12:35.489Z",
+    "cleanup_policy_started_at": "2020-08-17T03:12:35.489Z"
   },
   {
     "id": 2,
@@ -154,7 +155,7 @@ Example response:
     "project_id": 11,
     "location": "gitlab.example.com:5000/group/other_project",
     "created_at": "2019-01-10T13:39:08.229Z",
-    "cleanup_policy_started_at": "2020-01-10T15:40:57.391Z",
+    "cleanup_policy_started_at": "2020-01-10T15:40:57.391Z"
   }
 ]
 ```
@@ -224,19 +225,22 @@ curl --request DELETE \
   --url "https://gitlab.example.com/api/v4/projects/5/registry/repositories/2"
 ```
 
-## List all registry repository tags
+## List all registry repository tags in a project
 
-### Within a project
+{{< history >}}
 
-> [!note]
-> Keyset pagination is available for GitLab.com only.
+- Keyset pagination [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/163857) for GitLab Self-Managed in GitLab 17.4.
+- `order_by` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/573326) in GitLab 19.5.
 
-Lists all tags for a specified registry repository.
+{{< /history >}}
+
+Lists all tags for a specified registry repository in a project.
 
 Responses are [paginated](rest/_index.md#pagination) and return 20 results by default.
 
-> [!note]
-> Offset pagination is deprecated and keyset pagination is now the preferred pagination method.
+Use keyset pagination instead of offset pagination, which is [deprecated](https://gitlab.com/gitlab-org/gitlab/-/issues/432470).
+On GitLab Self-Managed, keyset pagination requires the
+[container registry metadata database](../administration/packages/container_registry_metadata_database.md).
 
 ```plaintext
 GET /projects/:id/registry/repositories/:repository_id/tags
@@ -246,6 +250,8 @@ GET /projects/:id/registry/repositories/:repository_id/tags
 |-----------------|----------------|----------|-------------|
 | `id`            | integer or string | yes      | The ID or [URL-encoded path](rest/_index.md#namespaced-paths) of the project accessible by the authenticated user. |
 | `repository_id` | integer        | yes      | The ID of registry repository. |
+| `order_by`      | string         | no       | Field to order tags by. Possible values: `name` (default) or `published_at`. `published_at` requires [keyset pagination](rest/_index.md#keyset-based-pagination). |
+| `sort`          | string         | no       | Return tags sorted in `asc` (default) or `desc` order. Only applies to keyset pagination. |
 
 ```shell
 curl --header "PRIVATE-TOKEN: <your_access_token>" \
@@ -385,41 +391,41 @@ Examples:
 
   ```shell
   curl --request DELETE \
+    --header "PRIVATE-TOKEN: <your_access_token>" \
+    --url "https://gitlab.example.com/api/v4/projects/5/registry/repositories/2/tags" \
     --data 'name_regex_delete=[0-9a-z]{40}' \
     --data 'keep_n=5' \
-    --data 'older_than=2d' \
-    --header "PRIVATE-TOKEN: <your_access_token>" \
-    --url "https://gitlab.example.com/api/v4/projects/5/registry/repositories/2/tags"
+    --data 'older_than=2d'
   ```
 
 - Remove all tags, but keep always the latest 5:
 
   ```shell
   curl --request DELETE \
-    --data 'name_regex_delete=.*' \
-    --data 'keep_n=5' \
     --header "PRIVATE-TOKEN: <your_access_token>" \
-    --url "https://gitlab.example.com/api/v4/projects/5/registry/repositories/2/tags"
+    --url "https://gitlab.example.com/api/v4/projects/5/registry/repositories/2/tags" \
+    --data 'name_regex_delete=.*' \
+    --data 'keep_n=5'
   ```
 
 - Remove all tags, but keep always tags beginning with `stable`:
 
   ```shell
   curl --request DELETE \
-    --data 'name_regex_delete=.*' \
-    --data 'name_regex_keep=stable.*' \
     --header "PRIVATE-TOKEN: <your_access_token>" \
-    --url "https://gitlab.example.com/api/v4/projects/5/registry/repositories/2/tags"
+    --url "https://gitlab.example.com/api/v4/projects/5/registry/repositories/2/tags" \
+    --data 'name_regex_delete=.*' \
+    --data 'name_regex_keep=stable.*'
   ```
 
 - Remove all tags that are older than 1 month:
 
   ```shell
   curl --request DELETE \
-    --data 'name_regex_delete=.*' \
-    --data 'older_than=1month' \
     --header "PRIVATE-TOKEN: <your_access_token>" \
-    --url "https://gitlab.example.com/api/v4/projects/5/registry/repositories/2/tags"
+    --url "https://gitlab.example.com/api/v4/projects/5/registry/repositories/2/tags" \
+    --data 'name_regex_delete=.*' \
+    --data 'older_than=1month'
   ```
 
 ### Use cURL with a regular expression that contains `+`
@@ -430,9 +436,9 @@ to be processed correctly by the GitLab Rails backend. For example:
 
 ```shell
 curl --request DELETE \
-  --data-urlencode 'name_regex_delete=dev-.+' \
   --header "PRIVATE-TOKEN: <your_access_token>" \
-  --url "https://gitlab.example.com/api/v4/projects/5/registry/repositories/2/tags"
+  --url "https://gitlab.example.com/api/v4/projects/5/registry/repositories/2/tags" \
+  --data-urlencode 'name_regex_delete=dev-.+'
 ```
 
 ## Instance-wide endpoints

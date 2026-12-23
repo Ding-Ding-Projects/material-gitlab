@@ -3,16 +3,11 @@
 require 'spec_helper'
 
 RSpec.describe Security::TrainingUrlsService, feature_category: :vulnerability_management do
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
-  let_it_be(:project, freeze: false) { create(:project) }
-  let_it_be(:filename, freeze: false) { nil }
-  let_it_be(:vulnerability, freeze: false) { create(:vulnerability, :with_findings, project: project) }
+  let_it_be_with_reload(:project) { create(:project) }
+  let(:filename) { nil }
+  let_it_be(:vulnerability) { create(:vulnerability, :with_findings, project: project) }
 
-  let_it_be(:identifier, freeze: false) do
+  let_it_be(:identifier) do
     create(:vulnerabilities_identifier,
       project: project,
       external_type: 'cwe',
@@ -20,11 +15,11 @@ RSpec.describe Security::TrainingUrlsService, feature_category: :vulnerability_m
       name: 'cwe-2')
   end
 
-  let_it_be(:identifier_external_id, freeze: false) do
+  let(:identifier_external_id) do
     "[#{identifier.external_type}]-[#{identifier.external_id}]-[#{identifier.name}]"
   end
 
-  subject { described_class.new(project, identifier_external_ids, filename).execute }
+  subject(:training_urls) { described_class.new(project, identifier_external_ids, filename).execute }
 
   context 'when there is no identifier with cwe external type' do
     let(:identifier_external_ids) { [] }
@@ -54,7 +49,7 @@ RSpec.describe Security::TrainingUrlsService, feature_category: :vulnerability_m
           expect(service).to receive(:execute)
         end
 
-        subject
+        training_urls
       end
 
       context 'when training url has been reactively cached' do
@@ -111,7 +106,7 @@ RSpec.describe Security::TrainingUrlsService, feature_category: :vulnerability_m
         end
 
         context 'when a filename is provided' do
-          let_it_be(:filename, freeze: false) { 'code.rb' }
+          let(:filename) { 'code.rb' }
 
           it 'returns training urls list with status pending' do
             is_expected.to match_array([{ name: 'Kontra', url: nil, status: 'pending' }])

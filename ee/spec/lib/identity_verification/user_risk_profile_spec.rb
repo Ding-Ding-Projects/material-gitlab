@@ -16,10 +16,10 @@ RSpec.describe IdentityVerification::UserRiskProfile, feature_category: :instanc
     end
   end
 
-  describe '#assume_low_risk!' do
-    subject(:call_method) { risk_profile.assume_low_risk!(reason: 'Because') }
+  describe '#assume_arkose_fallback_risk!' do
+    subject(:call_method) { risk_profile.assume_arkose_fallback_risk!(reason: 'Because') }
 
-    it 'creates a custom attribute with correct attribute values for the user', :aggregate_failures do
+    it 'assumes low risk for the user', :aggregate_failures do
       expect(Gitlab::AppLogger).to receive(:info).with(
         message: 'IdentityVerification::UserRiskProfile',
         event: 'User assumed low risk.',
@@ -27,14 +27,26 @@ RSpec.describe IdentityVerification::UserRiskProfile, feature_category: :instanc
         user_id: user.id,
         username: user.username
       )
-      expect { call_method }.to change { user.custom_attributes.count }.by(1)
 
-      record = user.custom_attributes.last
-      expect(record.key).to eq described_class::ASSUMED_LOW_RISK_ATTR_KEY
-      expect(record.value).to eq 'Because'
+      call_method
+
+      expect(user.custom_attributes).to contain_exactly(
+        have_attributes(key: described_class::ASSUMED_LOW_RISK_ATTR_KEY, value: 'Because')
+      )
+      expect(risk_profile).to be_arkose_verified
     end
 
     it_behaves_like 'clears user_custom_attributes memoization'
+
+    context 'when the user already has an Arkose risk band' do
+      before do
+        add_user_risk_band('Low')
+      end
+
+      it 'does not override it' do
+        expect { call_method }.not_to change { user.custom_attributes.count }
+      end
+    end
   end
 
   describe '#assume_high_risk!' do
@@ -119,19 +131,20 @@ RSpec.describe IdentityVerification::UserRiskProfile, feature_category: :instanc
   describe('#arkose_verified?') do
     subject { risk_profile.arkose_verified? }
 
-    where(:arkose_risk_band, :assumed_low_risk, :result) do
-      nil           | false | false
-      nil           | true  | true
-      'High'        | false | true
-      'Medium'      | false | true
-      'Low'         | false | true
-      'Unavailable' | false | true
+    where(:arkose_risk_band, :assumed_risk_attr_key, :result) do
+      nil           | nil                                         | false
+      nil           | described_class::ASSUMED_LOW_RISK_ATTR_KEY  | true
+      nil           | described_class::ASSUMED_HIGH_RISK_ATTR_KEY | false
+      'High'        | nil                                         | true
+      'Medium'      | nil                                         | true
+      'Low'         | nil                                         | true
+      'Unavailable' | nil                                         | true
     end
 
     with_them do
       before do
         add_user_risk_band(arkose_risk_band) if arkose_risk_band.present?
-        user.assume_low_risk!(reason: 'Because') if assumed_low_risk
+        create(:user_custom_attribute, key: assumed_risk_attr_key, user: user) if assumed_risk_attr_key
       end
 
       it { is_expected.to eq result }
@@ -248,7 +261,7 @@ RSpec.describe IdentityVerification::UserRiskProfile, feature_category: :instanc
       before do
         allow(Gitlab::ApplicationRateLimiter)
           .to receive(:peek)
-          .with(:soft_phone_verification_transactions_limit, scope: :global)
+          .with(:soft_phone_verification_transactions_limit, scope: { scope: :global })
           .and_return(is_exceeded)
       end
     end

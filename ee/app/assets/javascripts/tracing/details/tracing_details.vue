@@ -22,9 +22,6 @@ export default {
   name: 'TracingDetails',
   i18n: {
     error: s__('Tracing|Error: Failed to load trace details. Try reloading the page.'),
-    prunedWarning: s__(
-      'Tracing|This trace has %{totalSpans} spans. For performance reasons, we only show the first %{spansLimit} spans.',
-    ),
   },
   components: {
     GlLoadingIcon,
@@ -174,7 +171,13 @@ export default {
         />
 
         <gl-alert v-if="isTracePruned" variant="warning">
-          <gl-sprintf :message="$options.i18n.prunedWarning">
+          <gl-sprintf
+            :message="
+              s__(
+                'Tracing|This trace has %{totalSpans} spans. For performance reasons, we only show the first %{spansLimit} spans.',
+              )
+            "
+          >
             <template #totalSpans>{{ trace.spans.length }}</template>
             <template #spansLimit>{{ $options.SPANS_LIMIT }}</template>
           </gl-sprintf>

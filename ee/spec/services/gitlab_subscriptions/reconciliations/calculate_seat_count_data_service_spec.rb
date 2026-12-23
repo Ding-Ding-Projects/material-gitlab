@@ -175,7 +175,7 @@ RSpec.describe GitlabSubscriptions::Reconciliations::CalculateSeatCountDataServi
         end
 
         with_them do
-          it do
+          it 'returns the seat count data for the namespace' do
             is_expected.to eq({
               namespace: root_ancestor,
               remaining_seat_count: [seats - max_seats_used, 0].max,

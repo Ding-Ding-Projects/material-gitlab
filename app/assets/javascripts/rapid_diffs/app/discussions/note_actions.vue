@@ -24,7 +24,6 @@ export default {
     editCommentLabel: __('Edit comment'),
     deleteCommentLabel: __('Delete comment'),
     moreActionsLabel: __('More actions'),
-    reportAbuse: __('Report abuse'),
   },
   components: {
     AbuseCategorySelector,
@@ -38,6 +37,9 @@ export default {
     DuoChatFeedbackModal: defineAsyncComponent(
       () => import('ee_component/ai/components/duo_chat_feedback_modal.vue'),
     ),
+    ViewSessionButton: defineAsyncComponent(
+      () => import('ee_component/ai/shared/widgets/view_session_button.vue'),
+    ),
   },
   directives: {
     GlTooltip: GlTooltipDirective,
@@ -47,6 +49,11 @@ export default {
     authorId: {
       type: Number,
       required: true,
+    },
+    reportedUserId: {
+      type: Number,
+      required: false,
+      default: null,
     },
     noteId: {
       type: [String, Number],
@@ -125,6 +132,11 @@ export default {
       type: Boolean,
       required: false,
       default: false,
+    },
+    duoSessionId: {
+      type: Number,
+      required: false,
+      default: null,
     },
   },
   emits: ['award', 'delete', 'resolve', 'start-editing', 'start-replying'],
@@ -228,6 +240,11 @@ export default {
       {{ __('Contributor') }}
     </user-access-role-badge>
     <span class="@max-sm/discussion:gl-flex-1"></span>
+    <view-session-button
+      v-if="duoSessionId"
+      :session-id="duoSessionId"
+      class="@max-sm/discussion:gl-hidden"
+    />
     <gl-button
       v-if="canResolve"
       v-gl-tooltip
@@ -254,6 +271,8 @@ export default {
       :aria-label="$options.i18n.editCommentLabel"
       icon="pencil"
       category="tertiary"
+      class="@max-sm/discussion:gl-hidden"
+      data-testid="note-edit-button"
       @click="$emit('start-editing')"
     />
     <gl-button
@@ -276,6 +295,25 @@ export default {
         placement="bottom-end"
         no-caret
       >
+        <gl-disclosure-dropdown-group
+          v-if="duoSessionId || canEdit"
+          class="@sm/discussion:gl-hidden"
+          data-testid="compact-actions-group"
+        >
+          <view-session-button
+            v-if="duoSessionId"
+            :session-id="duoSessionId"
+            as-dropdown-item
+            data-testid="view-session-action"
+          />
+          <gl-disclosure-dropdown-item
+            v-if="canEdit"
+            data-testid="edit-note-action"
+            @action="$emit('start-editing')"
+          >
+            <template #list-item>{{ $options.i18n.editCommentLabel }}</template>
+          </gl-disclosure-dropdown-item>
+        </gl-disclosure-dropdown-group>
         <gl-disclosure-dropdown-item v-if="noteUrl" @action="onCopyUrl">
           <template #list-item>{{ __('Copy link') }}</template>
         </gl-disclosure-dropdown-item>
@@ -285,7 +323,7 @@ export default {
             data-testid="report-abuse-button"
             @action="abuseDrawerOpen = true"
           >
-            <template #list-item>{{ $options.i18n.reportAbuse }}</template>
+            <template #list-item>{{ __('Report abuse') }}</template>
           </gl-disclosure-dropdown-item>
           <gl-disclosure-dropdown-item
             v-if="isAmazonQCodeReview && !feedbackReceived"
@@ -307,7 +345,7 @@ export default {
     />
     <abuse-category-selector
       v-if="canReportAsAbuse && abuseDrawerOpen"
-      :reported-user-id="authorId"
+      :reported-user-id="reportedUserId ?? authorId"
       :reported-from-url="noteUrl"
       :show-drawer="abuseDrawerOpen"
       @close-drawer="abuseDrawerOpen = false"

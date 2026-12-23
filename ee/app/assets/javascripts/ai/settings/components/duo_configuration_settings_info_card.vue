@@ -1,7 +1,7 @@
 <script>
 import { GlCard, GlButton } from '@gitlab/ui';
 import { createAlert } from '~/alert';
-import { __, s__ } from '~/locale';
+import { s__ } from '~/locale';
 import { DUO_IDENTIFIERS, DUO_TITLES } from 'ee/constants/duo';
 import { AVAILABILITY_OPTIONS } from '../constants';
 import getDuoSettingsQuery from '../../graphql/get_ai_settings.query.graphql';
@@ -9,30 +9,6 @@ import DuoConfigurationSettingsRow from './duo_configuration_settings_row.vue';
 
 export default {
   name: 'DuoConfigurationSettingsInfoCard',
-  i18n: {
-    aiLogsText: s__('AiPowered|AI logs'),
-    aiGatewayUrlText: s__('AiPowered|Local AI gateway URL'),
-    duoAgentPlatformServiceUrlText: s__(
-      'AiPowered|Local URL for the GitLab Duo Agent Platform service',
-    ),
-    duoAgentPlatformServiceSecureText: s__(
-      'AiPowered|Secure connection (TLS) for GitLab Duo Agent Platform service',
-    ),
-    duoChangeConfigurationButtonText: s__('AiPowered|Change configuration'),
-    experimentAndBetaFeaturesText: s__('AiPowered|Experiment and beta features'),
-    betaSelfHostedModelsText: s__('AiPowered|Self-hosted beta models and features'),
-    directConnectionsText: s__('AiPowered|Direct connections'),
-    enabledText: __('Enabled'),
-    defaultOnText: s__('AiPowered|On by default'),
-    defaultOffText: s__('AiPowered|Off by default'),
-    alwaysOffText: s__('AiPowered|Always off'),
-    enabled: s__('AiPowered|Enabled'),
-    disabled: s__('AiPowered|Not enabled'),
-    duoCoreAvailabilityText: s__('AiPowered|GitLab Duo Core available to all users'),
-    duoSettingsErrorMessage: s__(
-      'AiPowered|An error occurred while loading GitLab Duo settings. Please try again.',
-    ),
-  },
   components: {
     GlCard,
     GlButton,
@@ -40,7 +16,7 @@ export default {
   },
   inject: {
     exposeDuoAgentPlatformServiceUrl: { default: false },
-    canManageSelfHostedModels: { default: false },
+    canReadSelfHostedModels: { default: false },
     duoConfigurationPath: {},
     isSaaS: {},
     duoAvailability: {},
@@ -56,7 +32,9 @@ export default {
       query: getDuoSettingsQuery,
       error(error) {
         createAlert({
-          message: this.$options.i18n.duoSettingsErrorMessage,
+          message: s__(
+            'AiPowered|An error occurred while loading GitLab Duo settings. Please try again.',
+          ),
           error,
           captureError: true,
         });
@@ -91,16 +69,16 @@ export default {
     availabilityStatusText() {
       switch (this.duoAvailability) {
         case AVAILABILITY_OPTIONS.DEFAULT_ON:
-          return this.$options.i18n.defaultOnText;
+          return s__('AiPowered|On by default');
         case AVAILABILITY_OPTIONS.DEFAULT_OFF:
-          return this.$options.i18n.defaultOffText;
+          return s__('AiPowered|Off by default');
         case AVAILABILITY_OPTIONS.NEVER_ON:
-          return this.$options.i18n.alwaysOffText;
+          return s__('AiPowered|Always off');
         default:
           return null;
       }
     },
-    title() {
+    addOnTitle() {
       return DUO_TITLES[this.activeDuoTier];
     },
     isDuoCoreEnabled() {
@@ -130,49 +108,62 @@ export default {
     class="gl-justify-between"
   >
     <template #header>
-      <h3 class="gl-m-0" data-testid="duo-configuration-settings-info">{{ title }}</h3>
+      <h3 class="gl-m-0" data-testid="duo-configuration-settings-info">
+        {{ s__('AiPowered|Configuration') }}
+      </h3>
     </template>
     <template #default>
       <p class="gl-heading-scale-500 gl-mb-0" data-testid="configuration-status">
         {{ availabilityStatusText }}
       </p>
       <duo-configuration-settings-row
-        :duo-configuration-settings-row-type-title="$options.i18n.duoCoreAvailabilityText"
+        v-if="addOnTitle"
+        :duo-configuration-settings-row-type-title="__('Add-on')"
+        :config-value="addOnTitle"
+      />
+      <duo-configuration-settings-row
+        :duo-configuration-settings-row-type-title="
+          s__('AiPowered|GitLab Duo Core available to all users')
+        "
         :config-value="isDuoCoreEnabled"
       />
       <duo-configuration-settings-row
         v-if="areExperimentSettingsAllowed"
-        :duo-configuration-settings-row-type-title="$options.i18n.experimentAndBetaFeaturesText"
+        :duo-configuration-settings-row-type-title="s__('AiPowered|Experiment and beta features')"
         :config-value="experimentFeaturesEnabled"
       />
       <duo-configuration-settings-row
         v-if="isSelfManaged"
-        :duo-configuration-settings-row-type-title="$options.i18n.directConnectionsText"
+        :duo-configuration-settings-row-type-title="s__('AiPowered|Direct connections')"
         :config-value="directCodeSuggestionsEnabled"
       />
-      <template v-if="isSelfManaged && canManageSelfHostedModels">
+      <template v-if="isSelfManaged && canReadSelfHostedModels">
         <duo-configuration-settings-row
-          :duo-configuration-settings-row-type-title="$options.i18n.betaSelfHostedModelsText"
+          :duo-configuration-settings-row-type-title="
+            s__('AiPowered|Self-hosted beta models and features')
+          "
           :config-value="betaSelfHostedModelsEnabled"
         />
         <duo-configuration-settings-row
-          :duo-configuration-settings-row-type-title="$options.i18n.aiLogsText"
+          :duo-configuration-settings-row-type-title="s__('AiPowered|AI logs')"
           :config-value="expandedLoggingEnabled"
         />
         <duo-configuration-settings-row
           v-if="aiGatewayUrl"
-          :duo-configuration-settings-row-type-title="$options.i18n.aiGatewayUrlText"
+          :duo-configuration-settings-row-type-title="s__('AiPowered|Local AI gateway URL')"
           :config-value="aiGatewayUrl"
         />
         <duo-configuration-settings-row
           v-if="isDuoAgentPlatformEnabled"
-          :duo-configuration-settings-row-type-title="$options.i18n.duoAgentPlatformServiceUrlText"
+          :duo-configuration-settings-row-type-title="
+            s__('AiPowered|Local URL for the GitLab Duo Agent Platform service')
+          "
           :config-value="duoAgentPlatformServiceUrl"
         />
         <duo-configuration-settings-row
           v-if="isDuoAgentPlatformEnabled"
           :duo-configuration-settings-row-type-title="
-            $options.i18n.duoAgentPlatformServiceSecureText
+            s__('AiPowered|Secure connection (TLS) for GitLab Duo Agent Platform service')
           "
           :config-value="selfHostedDuoAgentPlatformServiceSecureEnabled"
         />
@@ -181,7 +172,7 @@ export default {
     <template #footer>
       <div data-testid="duo-configuration-settings-action-buttons">
         <gl-button category="primary" variant="default" :href="duoConfigurationPath">{{
-          $options.i18n.duoChangeConfigurationButtonText
+          s__('AiPowered|Change configuration')
         }}</gl-button>
       </div>
     </template>

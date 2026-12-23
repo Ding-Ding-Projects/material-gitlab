@@ -12,9 +12,7 @@ module EE
         before_action :set_application_context!, only: [:show]
 
         before_action do
-          push_frontend_feature_flag(:agentic_foundational_flow_tool, current_user)
-          push_frontend_feature_flag(:workplan_score, group&.root_ancestor)
-          push_frontend_feature_flag(:workplan_decision_log, group&.root_ancestor)
+          push_frontend_feature_flag(:decision_log, group&.root_ancestor)
         end
 
         include DescriptionDiffActions
@@ -23,7 +21,7 @@ module EE
       private
 
       def issuable
-        ::WorkItem.find_by_namespace_and_iid!(group, params[:iid])
+        ::WorkItem.find_by_namespace_and_iid!(group, params.permit(:iid)[:iid])
       end
       strong_memoize_attr :issuable
 

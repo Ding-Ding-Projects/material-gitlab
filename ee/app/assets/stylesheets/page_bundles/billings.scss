@@ -23,7 +23,6 @@
 
 $gutter-small: $gl-spacing-scale-6;
 $gutter: $gl-spacing-scale-7;
-$badge-height: $gl-spacing-scale-7;
 
 .billing-plans {
   // This color is not part of the GitLab-UI/Pajamas specifications.
@@ -83,14 +82,6 @@ $badge-height: $gl-spacing-scale-7;
     .card-wrapper {
       margin-bottom: $gutter-small;
       width: calc(50% - #{$gutter-small} / 2);
-    }
-
-    .card-wrapper-has-badge {
-      padding-top: 0;
-
-      .card {
-        height: calc(100% - #{$badge-height});
-      }
     }
 
     .card {
@@ -162,32 +153,6 @@ $badge-height: $gl-spacing-scale-7;
       }
     }
   }
-}
-
-.billing-plan-card {
-  width: 308px;
-
-  // stylelint-disable-next-line gitlab/no-gl-class
-  .gl-card-header {
-    border-top-right-radius: $gl-spacing-scale-3;
-    border-top-left-radius: $gl-spacing-scale-3;
-    height: 28px;
-  }
-
-  // stylelint-disable-next-line gitlab/no-gl-class
-  .gl-card-body {
-    min-height: 288px;
-  }
-
-  .billing-plan-card-price {
-    font-size: 4rem;
-    line-height: 4.5rem;
-  }
-}
-
-
-.billing-plan-divider {
-  max-width: 988px;
 }
 
 .flex-grid {

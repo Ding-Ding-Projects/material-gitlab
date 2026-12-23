@@ -9,7 +9,6 @@ import dateFormat from '~/lib/dateformat';
 import axios from '~/lib/utils/axios_utils';
 import { getDayDifference, nDaysAfter, newDate } from '~/lib/utils/datetime_utility';
 import { __ } from '~/locale';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import LocalStorageSync from '~/vue_shared/components/local_storage_sync.vue';
 import BurndownChartData from '../burn_chart_data';
 import BurndownChart from './burndown_chart.vue';
@@ -35,7 +34,6 @@ export default {
     OpenTimeboxSummary,
     TimeboxSummaryCards,
   },
-  mixins: [glFeatureFlagMixin()],
   props: {
     startDate: {
       type: String,
@@ -114,8 +112,13 @@ export default {
         };
       },
       result({ data }) {
-        const total = data?.[this.parent]?.report?.stats?.total?.[this.displayValue] || 0;
+        const report = data?.[this.parent]?.report;
+        const total = report?.stats?.total?.[this.displayValue] || 0;
         this.$emit('update-total', total);
+
+        this.error = report?.error
+          ? report.error.message || __('Error fetching burnup chart data')
+          : '';
       },
       error() {
         this.error = __('Error fetching burnup chart data');
@@ -273,7 +276,7 @@ export default {
         });
       }
 
-      return sparseBurnupData.reduce(this.addMissingDates, []);
+      return sparseBurnupData.reduce((acc, current) => this.addMissingDates(acc, current), []);
     },
     addMissingDates(acc, current) {
       const { date } = current;
@@ -323,8 +326,8 @@ export default {
 </script>
 
 <template>
-  <div>
-    <div class="burndown-header gl-flex gl-flex-wrap gl-items-center gl-gap-2">
+  <div class="gl-@container/burn-charts">
+    <div class="gl-flex gl-flex-wrap gl-items-center gl-justify-end gl-gap-3">
       <strong ref="filterLabel">{{ __('Display by') }}</strong>
       <local-storage-sync
         :value="filterBySelectedValue"
@@ -373,10 +376,12 @@ export default {
         </template>
       </open-timebox-summary>
     </template>
-    <div class="row">
-      <gl-alert v-if="error" variant="danger" class="gl-col-12" @dismiss="error = null">
-        {{ error }}
-      </gl-alert>
+    <div class="gl-grid gl-grid-cols-1 gl-gap-5 @sm/burn-charts:gl-grid-cols-2">
+      <div v-if="error" class="@sm/burn-charts:gl-col-span-2">
+        <gl-alert variant="danger" @dismiss="error = null">
+          {{ error }}
+        </gl-alert>
+      </div>
       <burndown-chart
         :start-date="startDate"
         :due-date="dueDate"
@@ -384,7 +389,6 @@ export default {
         :open-issues-weight="issuesWeight"
         :issues-selected="issuesSelected"
         :loading="loading"
-        class="gl-col-md-6"
       />
       <burnup-chart
         :start-date="startDate"
@@ -392,7 +396,6 @@ export default {
         :burnup-data="burnupData"
         :issues-selected="issuesSelected"
         :loading="loading"
-        class="gl-col-md-6"
       />
     </div>
   </div>

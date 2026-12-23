@@ -13,7 +13,7 @@ RSpec.describe 'groups/virtual_registries/maven/registries/edit', feature_catego
     allow(view).to receive_messages(
       current_user: user,
       can?: false,
-      can_destroy_virtual_registry?: false,
+      can_delete_virtual_registry?: false,
       delete_registry_modal_data: {}
     )
   end
@@ -21,7 +21,7 @@ RSpec.describe 'groups/virtual_registries/maven/registries/edit', feature_catego
   it 'renders the page heading' do
     render
 
-    expect(rendered).to have_selector('h1', text: 'Edit registry')
+    expect(rendered).to have_css('h1', text: 'Edit registry')
   end
 
   it 'renders the form partial' do
@@ -35,7 +35,7 @@ RSpec.describe 'groups/virtual_registries/maven/registries/edit', feature_catego
 
     render
 
-    expect(rendered).to have_selector("form[action='#{expected_url}']")
+    expect(rendered).to have_css("form[action='#{expected_url}']")
   end
 
   it 'passes correct cancel path to form partial' do
@@ -46,10 +46,10 @@ RSpec.describe 'groups/virtual_registries/maven/registries/edit', feature_catego
     expect(rendered).to have_link('Cancel', href: expected_cancel_path)
   end
 
-  context 'when user can destroy virtual registry' do
+  context 'when user can delete virtual registry' do
     before do
       allow(view).to receive_messages(
-        can_destroy_virtual_registry?: true,
+        can_delete_virtual_registry?: true,
         delete_registry_modal_data: {
           path: '/path/to/delete',
           method: 'delete',
@@ -67,15 +67,15 @@ RSpec.describe 'groups/virtual_registries/maven/registries/edit', feature_catego
     it 'configures delete button with modal data' do
       render
 
-      expect(rendered).to have_selector('.js-confirm-modal-button')
+      expect(rendered).to have_css('.js-confirm-modal-button')
     end
   end
 
-  context 'when user cannot destroy virtual registry' do
+  context 'when user cannot delete virtual registry' do
     it 'does not render delete button' do
       render
 
-      expect(rendered).not_to have_button('Delete registry')
+      expect(rendered).to have_no_button('Delete registry')
     end
   end
 end

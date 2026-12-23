@@ -12,7 +12,7 @@ Gem::Specification.new do |spec|
   spec.description = "Provides enhancements to the CSV standard library"
   spec.homepage = "https://gitlab.com/gitlab-org/gitlab/-/tree/master/gems/csv_builder"
   spec.license = 'MIT'
-  spec.required_ruby_version = ">= 3.0.0"
+  spec.required_ruby_version = ">= 3.3"
   spec.metadata["rubygems_mfa_required"] = "true"
 
   spec.files = Dir['lib/**/*.rb']
@@ -26,10 +26,8 @@ Gem::Specification.new do |spec|
   # unless they are present.
   spec.add_development_dependency "base64"
   spec.add_development_dependency "bigdecimal"
-  spec.add_development_dependency "gitlab-styles", "~> 14.0"
+  spec.add_development_dependency "gitlab-styles", "~> 15.0"
   spec.add_development_dependency "mutex_m"
   spec.add_development_dependency "pry"
   spec.add_development_dependency "rspec", "~> 3.0"
-  spec.add_development_dependency "rubocop", "~> 1.50"
-  spec.add_development_dependency "rubocop-rspec", "~> 3.0"
 end

@@ -6,17 +6,26 @@ class Vulnerabilities::FindingEntity < Grape::Entity
   include MarkupHelper
   include Vulnerabilities::DetailSanitizer
 
-  expose :id, :report_type, :name, :severity
+  expose :id, documentation: { type: 'Integer', format: 'int64' }
+  expose :report_type, :name, :severity
   expose :scanner, using: Vulnerabilities::ScannerEntity
-  expose :unverified, if: ->(finding, _) { finding.respond_to?(:unverified?) } do |finding, _|
+  expose :unverified, documentation: { type: 'Boolean' },
+    if: ->(finding, _) { finding.respond_to?(:unverified?) } do |finding, _|
     finding.unverified?
   end
-  expose :identifiers, using: Vulnerabilities::IdentifierEntity
+  expose :identifiers, using: Vulnerabilities::IdentifierEntity, documentation: { is_array: true } do |finding|
+    if finding.respond_to?(:identifiers_with_primary_first)
+      finding.identifiers_with_primary_first
+    else
+      finding.identifiers
+    end
+  end
   expose :uuid
   expose :create_jira_issue_url do |occurrence|
     create_jira_issue_url_for(occurrence)
   end
-  expose :false_positive?, as: :false_positive, if: ->(_, _) { expose_false_positive? }
+  expose :false_positive?, as: :false_positive, documentation: { type: 'Boolean' },
+    if: ->(_, _) { expose_false_positive? }
   expose :create_vulnerability_feedback_issue_path do |occurrence|
     create_vulnerability_feedback_issue_path(occurrence.project)
   end
@@ -37,10 +46,16 @@ class Vulnerabilities::FindingEntity < Grape::Entity
   expose :merge_request_feedback, using: Vulnerabilities::FeedbackEntity
   # /:deprecate_vulnerability_feedback
 
-  expose :state_transitions, using: Vulnerabilities::StateTransitionEntity
-  expose :issue_links, using: Vulnerabilities::IssueLinkEntity
-  expose :external_issue_links, using: Vulnerabilities::ExternalIssueLinkEntity
-  expose :merge_request_links, using: Vulnerabilities::MergeRequestLinkEntity do |finding|
+  expose :state_transitions, using: Vulnerabilities::StateTransitionEntity, documentation: { is_array: true }
+  expose :issue_links,
+    using: Vulnerabilities::IssueLinkEntity,
+    documentation: { is_array: true } do |finding|
+    finding.vulnerability&.issue_links_with_issue || []
+  end
+  expose :external_issue_links, using: Vulnerabilities::ExternalIssueLinkEntity, documentation: { is_array: true }
+  expose :merge_request_links,
+    using: Vulnerabilities::MergeRequestLinkEntity,
+    documentation: { is_array: true } do |finding|
     finding.merge_request_links.select { |link| link.merge_request.present? }
   end
 
@@ -52,7 +67,7 @@ class Vulnerabilities::FindingEntity < Grape::Entity
       description = model.respond_to?(:redacted_description) ? model.redacted_description : model.description
       markdown(description)
     end
-    expose :links
+    expose :links, documentation: { type: 'Hash', is_array: true }
     expose :location do |model|
       if model.respond_to?(:secret_redacted?) && model.secret_redacted?
         model.location&.except('commit')
@@ -60,14 +75,18 @@ class Vulnerabilities::FindingEntity < Grape::Entity
         model.location
       end
     end
-    expose :remediations
+    expose(:remediations, documentation: { type: 'Hash', is_array: true }) do |model, _|
+      model.respond_to?(:remediations_as_json) ? model.remediations_as_json : model.remediations
+    end
     expose :solution
     expose(:evidence) { |model, _| model.evidence&.dig(:summary) }
     expose(:request, using: Vulnerabilities::RequestEntity) { |model, _| model.evidence&.dig(:request) }
     expose(:response, using: Vulnerabilities::ResponseEntity) { |model, _| model.evidence&.dig(:response) }
     expose(:evidence_source) { |model, _| model.evidence&.dig(:source) }
-    expose(:supporting_messages) { |model, _| model.evidence&.dig(:supporting_messages) }
-    expose(:assets) { |model, _| model.assets }
+    expose(:supporting_messages, documentation: { type: 'Hash', is_array: true, nullable: true }) do |model, _|
+      model.evidence&.dig(:supporting_messages)
+    end
+    expose(:assets, documentation: { type: 'Hash', is_array: true }) { |model, _| model.assets }
   end
 
   expose :details do |finding|
@@ -89,16 +108,17 @@ class Vulnerabilities::FindingEntity < Grape::Entity
   end
 
   expose :found_by_pipeline, if: ->(finding, _) { finding.respond_to?(:found_by_pipeline) || finding.pipeline&.iid } do
-    expose(:iid) do |finding|
+    expose(:iid, documentation: { type: 'Integer', nullable: true }) do |finding|
       finding.respond_to?(:found_by_pipeline) ? finding.found_by_pipeline&.iid : finding.pipeline&.iid
     end
   end
 
-  expose :ai_resolution_enabled?, as: :ai_resolution_enabled, if: ->(finding, _) {
-                                                                    finding.respond_to?(:ai_resolution_enabled?)
-                                                                  }
+  expose :ai_resolution_enabled?, as: :ai_resolution_enabled, documentation: { type: 'Boolean' },
+    if: ->(finding, _) { finding.respond_to?(:ai_resolution_enabled?) }
 
-  expose :matches_auto_dismiss_policy?, as: :matches_auto_dismiss_policy, if: ->(_, _) { expose_policy_fields? }
+  expose :matches_auto_dismiss_policy?, as: :matches_auto_dismiss_policy,
+    documentation: { type: 'Boolean', nullable: true },
+    if: ->(_, _) { expose_policy_fields? }
 
   expose :auto_severity_override, if: ->(finding, _) {
     finding.auto_severity_override.present? && expose_severity_override_fields?
@@ -119,12 +139,12 @@ class Vulnerabilities::FindingEntity < Grape::Entity
 
   def expose_policy_fields?
     project = occurrence.project
-    project.licensed_feature_available?(:security_orchestration_policies)
+    ::Security::PolicyAvailability.any_available?(project)
   end
 
   def expose_severity_override_fields?
     project = occurrence.project
-    project.licensed_feature_available?(:security_orchestration_policies)
+    ::Security::PolicyAvailability.any_available?(project)
   end
 end
 

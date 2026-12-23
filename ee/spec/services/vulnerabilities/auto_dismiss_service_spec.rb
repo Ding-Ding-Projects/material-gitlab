@@ -42,11 +42,65 @@ RSpec.describe Vulnerabilities::AutoDismissService, :elastic, feature_category: 
         expect(result).to be_success
         expect(result.payload[:count]).to eq(0)
       end
+
+      it 'does not log when no security policy project is linked' do
+        expect(Gitlab::AppJsonLogger).not_to receive(:info).with(
+          hash_including('message' => 'Skipping vulnerability management policy evaluation: no linked policy')
+        )
+
+        execute
+      end
+
+      context 'when a security policy project is linked' do
+        before_all do
+          create(:security_orchestration_policy_configuration, project: project)
+        end
+
+        it 'logs that policy evaluation was skipped' do
+          expect(Gitlab::AppJsonLogger).to receive(:info).with({
+            'class_name' => described_class.name,
+            'gl_project_id' => project.id,
+            'gl_pipeline_id' => pipeline.id,
+            'message' => 'Skipping vulnerability management policy evaluation: no linked policy',
+            'policy_action' => 'auto_dismiss',
+            'vulnerabilities_count' => 1
+          })
+
+          execute
+        end
+
+        context 'when vulnerability_ids is empty' do
+          let(:vulnerability_ids) { [] }
+
+          it 'does not log' do
+            expect(Gitlab::AppJsonLogger).not_to receive(:info).with(
+              hash_including('message' => 'Skipping vulnerability management policy evaluation: no linked policy')
+            )
+
+            execute
+          end
+        end
+
+        context 'when the policies feature is not available' do
+          before do
+            stub_licensed_features(security_orchestration_policies: false)
+          end
+
+          it 'does not log' do
+            expect(Gitlab::AppJsonLogger).not_to receive(:info).with(
+              hash_including('message' => 'Skipping vulnerability management policy evaluation: no linked policy')
+            )
+
+            execute
+          end
+        end
+      end
     end
 
     context 'when there are auto-dismiss policies' do
       let_it_be(:security_orchestration_policy_configuration) do
-        create(:security_orchestration_policy_configuration, project: project)
+        create(:security_orchestration_policy_configuration, project: project,
+          security_policy_management_project: project)
       end
 
       let!(:policy) do
@@ -129,6 +183,12 @@ RSpec.describe Vulnerabilities::AutoDismissService, :elastic, feature_category: 
           expect(result.payload[:count]).to eq(1)
         end
 
+        it 'schedules statistics adjustment' do
+          expect(Vulnerabilities::Statistics::AdjustmentWorker).to receive(:perform_async)
+
+          execute
+        end
+
         it_behaves_like 'policy metrics histogram', described_class::HISTOGRAM
 
         it 'logs instrumentation with correct information' do
@@ -152,17 +212,36 @@ RSpec.describe Vulnerabilities::AutoDismissService, :elastic, feature_category: 
           subject { execute }
         end
 
-        context 'when webhook events are enabled for project' do
+        describe 'triggering webhooks' do
+          let(:triggered_vulnerabilities) { [] }
+          let(:has_active_hooks?) { false }
+
           before do
-            allow(project).to receive(:has_active_hooks?).with(:vulnerability_hooks).and_return(true)
+            allow(project).to receive(:has_active_hooks?).with(:vulnerability_hooks).and_return(has_active_hooks?)
+
+            allow_next_found_instance_of(Vulnerability) do |vulnerability|
+              allow(vulnerability).to receive(:trigger_webhook_event) do
+                triggered_vulnerabilities << vulnerability
+              end
+            end
           end
 
-          it 'triggers webhook events for dismissed vulnerabilities' do
-            expect_any_instance_of(Vulnerability) do |instance|
-              expect(instance).to receive(:trigger_webhook_event)
-            end
+          context 'when the project does not have active hooks' do
+            it 'does not trigger webhook events for dismissed vulnerabilities' do
+              execute
 
-            execute
+              expect(triggered_vulnerabilities).to be_empty
+            end
+          end
+
+          context 'when the project has active hooks' do
+            let(:has_active_hooks?) { true }
+
+            it 'triggers webhook events for dismissed vulnerabilities' do
+              execute
+
+              expect(triggered_vulnerabilities).to contain_exactly(vulnerability)
+            end
           end
         end
 
@@ -232,6 +311,14 @@ RSpec.describe Vulnerabilities::AutoDismissService, :elastic, feature_category: 
           end
         end
 
+        it 'does not log that policy evaluation was skipped' do
+          expect(Gitlab::AppJsonLogger).not_to receive(:info).with(
+            hash_including('message' => 'Skipping vulnerability management policy evaluation: no linked policy')
+          )
+
+          execute
+        end
+
         context 'when licensed feature is not available' do
           before do
             stub_licensed_features(security_orchestration_policies: false)
@@ -285,6 +372,12 @@ RSpec.describe Vulnerabilities::AutoDismissService, :elastic, feature_category: 
 
           expect(result).to be_success
           expect(result.payload[:count]).to eq(0)
+        end
+
+        it 'does not schedule a statistics adjustment' do
+          expect(Vulnerabilities::Statistics::AdjustmentWorker).not_to receive(:perform_async)
+
+          expect(execute.payload[:count]).to eq(0)
         end
       end
 

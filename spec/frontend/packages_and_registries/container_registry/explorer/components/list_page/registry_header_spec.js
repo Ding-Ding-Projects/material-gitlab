@@ -75,67 +75,88 @@ describe('registry_header', () => {
           expect(findImagesCountSubHeader().exists()).toBe(true);
         });
 
-        it('when there is one image', async () => {
-          await mountComponent({ imagesCount: 1 });
+        describe('when there is one image', () => {
+          beforeEach(async () => {
+            await mountComponent({ imagesCount: 1 });
+          });
 
-          expect(findImagesCountSubHeader().props()).toMatchObject({
-            text: '1 Image repository',
-            icon: 'container-image',
-            size: 'xl',
+          it('has the correct props', () => {
+            expect(findImagesCountSubHeader().props()).toMatchObject({
+              text: '1 Image repository',
+              icon: 'container-image',
+              size: 'xl',
+            });
           });
         });
 
-        it('when there is more than one image', async () => {
-          await mountComponent({ imagesCount: 3 });
+        describe('when there is more than one image', () => {
+          beforeEach(async () => {
+            await mountComponent({ imagesCount: 3 });
+          });
 
-          expect(findImagesCountSubHeader().props('text')).toBe('3 Image repositories');
+          it('has the correct text', () => {
+            expect(findImagesCountSubHeader().props('text')).toBe('3 Image repositories');
+          });
         });
       });
 
       describe('cleanup policy', () => {
-        it('when is disabled', async () => {
-          await mountComponent({
-            expirationPolicy: { enabled: false },
-            expirationPolicyHelpPagePath: 'foo',
-            imagesCount: 1,
+        describe('when is disabled', () => {
+          beforeEach(async () => {
+            await mountComponent({
+              expirationPolicy: { enabled: false },
+              expirationPolicyHelpPagePath: 'foo',
+              imagesCount: 1,
+            });
           });
 
-          const text = findExpirationPolicySubHeader();
+          it('shows the disabled text', () => {
+            const text = findExpirationPolicySubHeader();
 
-          expect(text.exists()).toBe(true);
-          expect(text.props()).toMatchObject({
-            text: EXPIRATION_POLICY_DISABLED_TEXT,
-            icon: 'clock',
-            size: 'xl',
+            expect(text.exists()).toBe(true);
+            expect(text.props()).toMatchObject({
+              text: EXPIRATION_POLICY_DISABLED_TEXT,
+              icon: 'clock',
+              size: 'xl',
+            });
           });
         });
 
-        it('when is enabled', async () => {
-          await mountComponent({
-            expirationPolicy: { enabled: true },
-            expirationPolicyHelpPagePath: 'foo',
-            showCleanupPolicyLink: true,
-            imagesCount: 1,
+        describe('when is enabled', () => {
+          beforeEach(async () => {
+            await mountComponent({
+              expirationPolicy: { enabled: true },
+              expirationPolicyHelpPagePath: 'foo',
+              showCleanupPolicyLink: true,
+              imagesCount: 1,
+            });
           });
 
-          const text = findExpirationPolicySubHeader();
-          const cleanupLink = findSetupCleanUpLink();
+          it('shows the cleanup link', () => {
+            const text = findExpirationPolicySubHeader();
+            const cleanupLink = findSetupCleanUpLink();
 
-          expect(text.exists()).toBe(true);
-          expect(text.props('text')).toBe('Cleanup will run in ');
-          expect(cleanupLink.exists()).toBe(true);
-          expect(cleanupLink.text()).toBe(SET_UP_CLEANUP);
+            expect(text.exists()).toBe(true);
+            expect(text.props('text')).toBe('Cleanup will run in ');
+            expect(cleanupLink.exists()).toBe(true);
+            expect(cleanupLink.text()).toBe(SET_UP_CLEANUP);
+          });
         });
-        it('when the cleanup policy is not scheduled', async () => {
-          await mountComponent({
-            expirationPolicy: { enabled: true },
-            expirationPolicyHelpPagePath: 'foo',
-            imagesCount: 1,
-            hideExpirationPolicyData: true,
+
+        describe('when the cleanup policy is not scheduled', () => {
+          beforeEach(async () => {
+            await mountComponent({
+              expirationPolicy: { enabled: true },
+              expirationPolicyHelpPagePath: 'foo',
+              imagesCount: 1,
+              hideExpirationPolicyData: true,
+            });
           });
 
-          const text = findExpirationPolicySubHeader();
-          expect(text.exists()).toBe(false);
+          it('does not show the sub header', () => {
+            const text = findExpirationPolicySubHeader();
+            expect(text.exists()).toBe(false);
+          });
         });
       });
     });

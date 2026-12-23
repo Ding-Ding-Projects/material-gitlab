@@ -1,43 +1,9 @@
-.review-docs:
-  extends:
-    - .default-retry
-    - .docs:rules:review-docs
-  image: ${GITLAB_DEPENDENCY_PROXY_ADDRESS}ruby:${RUBY_VERSION}-alpine
-  stage: review
-  needs: []
-  variables:
-    GIT_DEPTH: 1
-    # By default, deploy the Review App using the `main` branch of the `gitlab-org/technical-writing/docs-gitlab-com` project
-    DOCS_BRANCH: main
-  environment:
-    name: review-docs/mr-${CI_MERGE_REQUEST_IID}
-    auto_stop_in: 2 weeks
-    url: https://docs.gitlab.com/upstream-review-mr-${DOCS_GITLAB_REPO_SUFFIX}-${CI_MERGE_REQUEST_IID}
-    on_stop: review-docs-cleanup
-  before_script:
-    - source ./scripts/utils.sh
-    - install_gitlab_gem
-
-# Deploy documentation review app by using GitLab Docs project (gitlab-org/technical-writing/docs-gitlab-com)
-review-docs-deploy:
-  extends: .review-docs
-  script:
-    - ./scripts/trigger-build.rb docs deploy
-
-# Cleanup remote environment of gitlab-org/technical-writing/docs-gitlab-com
-review-docs-cleanup:
-  extends: .review-docs
-  environment:
-    name: review-docs/mr-${CI_MERGE_REQUEST_IID}
-    action: stop
-  script:
-    - ./scripts/trigger-build.rb docs cleanup
-
 .docs-markdown-lint-image:
   # When updating the image version here, update it in /scripts/lint-doc.sh too.
-  image: ${REGISTRY_HOST}/${REGISTRY_GROUP}/technical-writing/docs-gitlab-com/lint-markdown:alpine-3.23-vale-3.14.1-markdownlint2-0.22.1-lychee-0.24.2
+  image: ${REGISTRY_HOST}/${REGISTRY_GROUP}/technical-writing/docs-gitlab-com/lint-markdown:alpine-3.24-vale-3.21.0-markdownlint2-0.23.2-lychee-0.24.2-rumdl-0.2.69
 
 docs-lint markdown:
+  description: "Catches style guide and Markdown violations in docs, and file names the docs site mis-serves. Team: tw-docops"
   extends:
     - .docs:rules:docs-lint
     - .docs-markdown-lint-image
@@ -94,11 +60,12 @@ docs-lint release-note-categories:
       ruby scripts/lint/validate_release_categories.rb --release-notes $changed_files
 
 docs-lint mermaid:
+  description: "Catches invalid Mermaid diagrams that would render broken on the docs site. Team: tw-docops"
   extends:
     - .docs:rules:docs-lint
-    - .docs-markdown-lint-image
     - .yarn-cache
     - .lint-base
+  image: $DEFAULT_CI_IMAGE
   stage: lint
   script:
     - source ./scripts/utils.sh
@@ -106,6 +73,7 @@ docs-lint mermaid:
     - scripts/lint/check_mermaid.mjs
 
 docs code_quality:
+  description: "Shows Vale style warnings as annotations in the MR diff. Team: tw-docops"
   extends:
     - .reports:rules:docs_code_quality
     - .docs-markdown-lint-image
@@ -123,7 +91,8 @@ docs code_quality:
     when: always
 
 docs hugo_build:
-  image: ${REGISTRY_HOST}/${REGISTRY_GROUP}/technical-writing/docs-gitlab-com/docs-gitlab-com-builder:hugo-0.154.5
+  description: "Catches docs content the site cannot build, such as bad shortcodes or front matter. Team: tw-docops"
+  image: ${REGISTRY_HOST}/${REGISTRY_GROUP}/technical-writing/docs-gitlab-com/docs-gitlab-com-builder:alpine-3.24-hugo-0.166.0
   extends:
     - .docs:rules:docs-all-lint
     - .lint-base
@@ -166,13 +135,14 @@ docs hugo_build:
     - make add-latest-icons
   script:
     # Test that Hugo will build
-    - hugo --gc --printPathWarnings --panicOnWarning  --environment test
+    - hugo --gc --printPathWarnings --panicOnWarning --environment test
     # Test for invalid index pages
     # See https://gitlab.com/gitlab-org/technical-writing/docs-gitlab-com/-/blob/main/scripts/check-index-filenames.sh
     - make check-index-pages SEARCH_DIR="../doc" SEARCH_PROJECT="gitlab"
     - make check-index-pages SEARCH_DIR="../doc-locale" SEARCH_PROJECT="gitlab"
 
 docs-lint links:
+  description: "Catches broken relative links and anchors in docs after page moves or heading renames. Team: tw-docops"
   extends:
     - .docs:rules:docs-lint
     - .docs-markdown-lint-image
@@ -181,7 +151,7 @@ docs-lint links:
   before_script:
     - source scripts/utils.sh
   script:
-    - lychee --offline --no-progress --include-fragments doc
+    - lychee --offline --no-progress --include-fragments doc tooling/docs/api/tags
 
 docs-lint generated-content:
   variables:
@@ -202,7 +172,25 @@ docs-lint generated-content:
     - bundle exec rake gitlab:docs:check_events
     - bundle exec rake gitlab:organizations:release:check_docs
 
+docs-lint system-check-anchors:
+  description: "Catches doc heading renames that break gitlab:check help links."
+  variables:
+    SETUP_DB: 'false'
+  extends:
+    - .ruby-cache
+    - .default-before_script
+    - .docs:rules:docs-lint
+    - .lint-base
+  stage: lint
+  needs:
+    - !reference [.lint-base, needs]
+    - job: cache:ruby-gems
+      optional: true
+  script:
+    - bundle exec rspec spec/lib/system_check/doc_anchors_spec.rb
+
 ai-principles-manifest:
+  description: "Catches doc renames or deletes that orphan AI principles manifest paths and break the sync. Team: AI Harness"
   # Intentionally lightweight: the validator is Rails-free and its only runtime
   # dependency is the `rainbow` gem, so this runs on a bare Ruby image with a
   # single `gem install rainbow` instead of the full bundle/Rails-gems setup.
@@ -216,12 +204,32 @@ ai-principles-manifest:
     - .default-retry
     - .docs:rules:ai-principles-manifest
   variables:
-    GIT_DEPTH: '1'
     RUBY_RUN: 'ruby'
   before_script:
     - gem install rainbow --no-document
   script:
     - scripts/lint-ai-principles-manifest.sh
+
+# Lints changed `.ai/` and `AGENTS.md` files. `.vale.ini` limits them to the British spelling rule.
+# Only changed files, so legacy spellings in distilled principles do not block unrelated MRs.
+docs-lint ai-spelling:
+  extends:
+    - .default-retry
+    - .docs:rules:ai-spelling
+    - .docs-markdown-lint-image
+  stage: lint
+  needs: []
+  script:
+    - |
+      compare_sha="${CI_MERGE_REQUEST_TARGET_BRANCH_SHA:-$CI_MERGE_REQUEST_DIFF_BASE_SHA}"
+      git fetch --depth=1 origin "$compare_sha"
+      changed_files="$(git diff --name-only --diff-filter=d "$compare_sha" HEAD -- '.ai/*.md' '*AGENTS.md' ':!doc/')"
+      if [ -z "$changed_files" ]; then
+        echo "No AI instruction files changed in this merge request; skipping."
+        exit 0
+      fi
+      # shellcheck disable=SC2086 # Word splitting is intentional to pass each path as a separate arg.
+      vale --minAlertLevel error $changed_files
 
 # Read-only drift guard: detects Duo Code Review instruction fences in
 # .gitlab/duo/mr-review-instructions.yaml that are stale, malformed, or
@@ -231,7 +239,7 @@ ai-principles-manifest:
 # regenerate stale fences, or correct/remove malformed or orphaned markers.
 #
 # Fence regeneration is decoupled from distillation (gitlab-org/gitlab#604890):
-# a team's distilled MR merges independently and the daily fence-reconcile job
+# a team's distilled MR merges independently and the fence-reconcile job
 # catches the fences up from merged master afterwards. So fence STALENESS is
 # expected transient state on ordinary MRs and on master, not something those
 # refs can fix. The guard therefore runs as two jobs:
@@ -252,7 +260,6 @@ ai-principles-manifest:
   stage: lint
   needs: []
   variables:
-    GIT_DEPTH: '1'
     RUBY_RUN: 'ruby'
   before_script:
     - gem install rainbow --no-document
@@ -260,22 +267,24 @@ ai-principles-manifest:
     - scripts/lint-duo-review-instructions.sh
 
 ai-duo-review-instructions:
+  description: "Catches Duo review instructions that drift from the distilled AI principles. Team: AI Harness"
   extends:
     - .ai-duo-review-instructions-base
     - .default-retry
     - .docs:rules:ai-duo-review-instructions-strict
 
 ai-duo-review-instructions-warn:
+  description: "Catches malformed or orphaned Duo review instruction fences before they reach master. Team: AI Harness"
   extends:
     - .ai-duo-review-instructions-base
     - .default-retry
     - .docs:rules:ai-duo-review-instructions-warn
   variables:
-    GIT_DEPTH: '1'
     RUBY_RUN: 'ruby'
     WARN_STALE: '1'
 
 docs-lint redirects:
+  description: "Catches renamed or deleted doc pages without redirects that leave docs site links at 404. Team: tw-docops"
   image: ${GITLAB_DEPENDENCY_PROXY_ADDRESS}ruby:${RUBY_VERSION}-alpine
   stage: lint
   extends:
@@ -284,6 +293,26 @@ docs-lint redirects:
   before_script:
     - source scripts/utils.sh
   script: ./scripts/lint-docs-redirects.rb
+
+docs-lint ui-text:
+  description: "Catches doc UI labels that no longer match UI strings, and malformed ui shortcodes. Team: tw-docops"
+  # Rails-free, so this runs on a bare Ruby image with a plain `gem install`
+  # instead of the full bundle. `simple_po_parser` is pure Ruby with no
+  # dependencies of its own, and keeping the job cheap is what makes the broad
+  # `doc/**` trigger acceptable.
+  image: ${GITLAB_DEPENDENCY_PROXY_ADDRESS}ruby:${RUBY_VERSION}-alpine
+  stage: lint
+  extends:
+    - .docs:rules:ui-text-check
+    - .lint-base
+  before_script:
+    # Install the version Gemfile.lock resolved, so this job and the specs that
+    # cover the script parse with the same gem. An empty version installs the
+    # latest, so stop if the lockfile stops matching.
+    - SIMPLE_PO_PARSER_VERSION=$(sed -n 's/^    simple_po_parser (\(.*\))$/\1/p' Gemfile.lock)
+    - test -n "$SIMPLE_PO_PARSER_VERSION"
+    - gem install simple_po_parser --no-document -v "$SIMPLE_PO_PARSER_VERSION"
+  script: ./scripts/lint/check_ui_text.rb doc
 
 docs-i18n-lint markdown:
   extends:
@@ -363,19 +392,6 @@ docs-i18n-lint french-vale:
     - install_gitlab_gem
     - scripts/i18n_lint_language_vale.sh
 
-# Verify localized documentation files have corresponding English versions
-docs-i18n-lint paths:
-  extends:
-    - .docs:rules:docs-i18n-lint
-    - .docs-markdown-lint-image
-    - .lint-base
-  allow_failure: true
-  stage: lint
-  script:
-    - source ./scripts/utils.sh
-    - install_gitlab_gem
-    - scripts/i18n_verify_paths.sh
-
 # Auto-fix GLFM alert-box callouts (e.g. [!note], [!warning]) in localized
 # markdown files. Runs on files changed in the MR; commits fixes back as
 # the GitLab Argo Bot. See: gitlab-com/localization/docs-site-localization#912
@@ -386,7 +402,6 @@ docs-i18n-fix-alert-boxes:
   stage: prepare
   needs: []
   variables:
-    GIT_DEPTH: 1
     GIT_SUBMODULE_STRATEGY: none
   rules:
     - if: '$CI_PIPELINE_SOURCE != "merge_request_event"'
@@ -409,7 +424,7 @@ docs-i18n-fix-alert-boxes:
       else
         SOURCE_REMOTE=origin
       fi
-      git fetch --depth=20 "$SOURCE_REMOTE" "$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME"
-      git fetch --depth=20 origin "$CI_MERGE_REQUEST_DIFF_BASE_SHA"
+      git fetch --depth=1 "$SOURCE_REMOTE" "$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME"
+      git fetch --depth=1 origin "$CI_MERGE_REQUEST_DIFF_BASE_SHA"
   script:
     - scripts/i18n_fix_alert_box.sh --ci

@@ -21,6 +21,21 @@ module API
 
       before { authenticate! }
 
+      helpers do
+        def optional_commit_status_params
+          updatable_optional_attributes = %w[target_url description coverage]
+          attributes_for_keys(updatable_optional_attributes)
+        end
+
+        # rubocop: disable CodeReuse/ActiveRecord -- Better code maintainability here, this won't be reused anywhere
+        def order_and_sort_statuses(statuses)
+          sort_direction = params[:sort].presence || DEFAULT_SORT_DIRECTION
+          # Tie-break on id so order and pagination are stable; with order_by=id the keys collapse into one
+          statuses.order(params[:order_by] => sort_direction, id: sort_direction)
+        end
+        # rubocop: enable CodeReuse/ActiveRecord
+      end
+
       desc 'List all commit statuses' do
         detail 'Lists all commit statuses for a specified project.'
         tags ['commit_statuses']
@@ -33,22 +48,24 @@ module API
         is_array true
       end
       params do
-        requires :sha,   type: String, desc: 'Hash of the commit.', documentation: { example: '18f3e63d05582537db6d183d9d557be09e1f90c8' }
-        optional :ref,   type: String, desc: 'Name of the branch or tag. Default is the default branch.', documentation: { example: 'develop' }
-        optional :stage, type: String, desc: 'Filter statuses by build stage.', documentation: { example: 'test' }
-        optional :name,  type: String, desc: 'Filter statuses by job name.', documentation: { example: 'bundler:audit' }
-        optional :pipeline_id, type: Integer, desc: 'Filter statuses by pipeline ID.', documentation: { example: 1234 }
-        optional :all, type: Boolean, desc: 'Include all statuses instead of latest only. Default is `false`.', documentation: { default: false }
+        requires :sha,   type: String, desc: 'Commit SHA.', documentation: { example: '18f3e63d05582537db6d183d9d557be09e1f90c8' }
+        optional :ref,   type: String, desc: 'Name of the branch or tag. Defaults to the default branch.', documentation: { example: 'develop' }
+        optional :stage, type: String, desc: 'Filter statuses by [build stage](https://docs.gitlab.com/ci/yaml/#stages). For example, `test`.', documentation: { example: 'test' }
+        optional :name,  type: String, desc: 'Filter statuses by [job name](https://docs.gitlab.com/ci/yaml/#job-keywords).', documentation: { example: 'bundler:audit' }
+        optional :pipeline_id, type: Integer, desc: 'Filter statuses by pipeline ID. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/176142) in GitLab 17.9.', documentation: { example: 1234 }
+        optional :all, type: Boolean, desc: 'If `true`, includes all statuses instead of only the latest.', documentation: { default: false }
         optional :order_by,
           type: String,
           values: ALLOWED_SORT_VALUES,
           default: DEFAULT_SORT_VALUE,
-          desc: 'Values for sorting statuses. Valid values are `id` and `pipeline_id`. Default is `id`.',
+          desc: 'Sort results by the specified field. With `pipeline_id`, statuses of the same pipeline are ' \
+            'also sorted by `id` in the `sort` direction. ' \
+            '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/176142) in GitLab 17.9.',
           documentation: { default: DEFAULT_SORT_VALUE }
         optional :sort,
           type: String,
           values: ALLOWED_SORT_DIRECTIONS,
-          desc: 'Sort statuses in ascending or descending order. Valid values are `asc` and `desc`. Default is `asc`.',
+          desc: 'Sort statuses in ascending or descending order. Defaults to `asc`. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/176142) in GitLab 17.9.',
           documentation: { default: DEFAULT_SORT_DIRECTION }
         use :pagination
       end
@@ -59,9 +76,9 @@ module API
 
         not_found!('Commit') unless user_project.commit(params[:sha])
 
-        pipelines = user_project.ci_pipelines.where(sha: params[:sha])
+        pipelines = ::Ci::ProjectPipelines.new(user_project).ci_pipelines(sha: params[:sha])
         pipelines = pipelines.where(id: params[:pipeline_id]) if params[:pipeline_id].present?
-        statuses = ::CommitStatus.where(pipeline: pipelines)
+        statuses = ::CommitStatus.in_pipelines(pipelines)
         statuses = statuses.latest unless to_boolean(params[:all])
         statuses = statuses.where(ref: params[:ref]) if params[:ref].present?
         statuses = statuses.joins(:ci_stage).where(ci_stage: { name: params[:stage] }) if params[:stage].present?
@@ -73,7 +90,13 @@ module API
 
       desc 'Create or update a commit pipeline status' do
         detail 'Creates or updates the status of a commit represented by a job in an `external` stage. ' \
-          'If the commit is associated with a merge request, target the commit in the merge request source branch.'
+          'If the commit is associated with a merge request, target the commit in the merge request source branch. ' \
+          'The job is added to the newest matching pipeline for the commit. If no matching pipeline exists, a new ' \
+          'pipeline is created with `CI_PIPELINE_SOURCE: external`. When duplicate pipelines exist for the same ' \
+          'commit, the newest one receives the status. If the matching pipeline exceeds the ' \
+          'maximum number of jobs in a pipeline, a `422` error is returned when `pipeline_id` is specified. ' \
+          'Otherwise, a new pipeline is created. If an update is already in progress for the same SHA and ref, a ' \
+          '`409` error is returned, and the request can be retried.'
         tags ['commit_statuses']
         success code: 200, model: Entities::CommitStatus
         failure [
@@ -85,23 +108,23 @@ module API
         ]
       end
       params do
-        requires :sha,          type: String, desc: 'The commit hash',
+        requires :sha,          type: String, desc: 'Commit SHA.',
           documentation: { example: '18f3e63d05582537db6d183d9d557be09e1f90c8' }
-        requires :state,        type: String, desc: 'The state of the status',
+        requires :state,        type: String, desc: 'State of the status.',
           values: %w[pending running success failed canceled skipped],
           documentation: { example: 'pending' }
-        optional :ref,          type: String, desc: 'The ref',
+        optional :ref,          type: String, desc: 'Branch or tag that the status refers to. Must be 255 characters or fewer.',
           documentation: { example: 'develop' }
-        optional :target_url,   type: String, desc: 'The target URL to associate with this status',
+        optional :target_url,   type: String, desc: 'Target URL to associate with this status. Must be 255 characters or fewer.',
           documentation: { example: 'https://gitlab.example.com/janedoe/gitlab-foss/builds/91' }
-        optional :description,  type: String, desc: 'A short description of the status'
-        optional :name,         type: String, desc: 'A string label to differentiate this status from the status of other systems',
+        optional :description,  type: String, desc: 'Short description of the status. Must be 255 characters or fewer.'
+        optional :name,         type: String, desc: 'String label to differentiate this status from the status of other systems. Default is `default`.',
           documentation: { example: 'coverage', default: 'default' }
-        optional :context,      type: String, desc: 'A string label to differentiate this status from the status of other systems',
+        optional :context,      type: String, desc: 'String label to differentiate this status from the status of other systems. Default is `default`.',
           documentation: { example: 'coverage', default: 'default' }
-        optional :coverage,     type: Float, desc: 'The total code coverage',
+        optional :coverage,     type: Float, desc: 'Total code coverage.',
           documentation: { example: 100.0 }
-        optional :pipeline_id,  type: Integer, desc: 'An existing pipeline ID, when multiple pipelines on the same commit SHA have been triggered'
+        optional :pipeline_id,  type: Integer, desc: 'ID of the pipeline to set the status for. Use when multiple pipelines exist for the same commit SHA.'
       end
       route_setting :authorization, permissions: :create_commit_status, boundary_type: :project
       post ':id/statuses/:sha' do
@@ -122,20 +145,6 @@ module API
         else
           present response.payload[:job], with: Entities::CommitStatus
         end
-      end
-      helpers do
-        def optional_commit_status_params
-          updatable_optional_attributes = %w[target_url description coverage]
-          attributes_for_keys(updatable_optional_attributes)
-        end
-
-        # rubocop: disable CodeReuse/ActiveRecord -- Better code maintainability here, this won't be reused anywhere
-        def order_and_sort_statuses(statuses)
-          sort_direction = params[:sort].presence || DEFAULT_SORT_DIRECTION
-          order_column = ALLOWED_SORT_VALUES.include?(params[:order_by]) ? params[:order_by] : DEFAULT_SORT_VALUE
-          statuses.order(order_column => sort_direction)
-        end
-        # rubocop: enable CodeReuse/ActiveRecord
       end
     end
   end

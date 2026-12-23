@@ -7,11 +7,13 @@ module Resolvers
 
       private
 
-      def apply_selected_field_scopes(_member_roles)
-        member_roles = super
-        member_roles = member_roles.with_ldap_admin_role_links if selects_field?(:ldap_admin_role_links)
+      # @note usersCount is batched in AdminMemberRoleType, so the members count scopes in super aren't needed.
+      # @param member_roles [ActiveRecord::Relation]
+      # @return [ActiveRecord::Relation]
+      def apply_selected_field_scopes(member_roles)
+        return member_roles unless selects_field?(:ldap_admin_role_links)
 
-        member_roles
+        member_roles.with_ldap_admin_role_links
       end
 
       def roles_finder

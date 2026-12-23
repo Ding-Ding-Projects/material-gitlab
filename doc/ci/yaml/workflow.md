@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLab CI/CD `workflow` keyword usage for pipeline control, rule management, and preventing duplicate pipelines.
 title: '`workflow` keyword'
 ---
@@ -37,9 +37,9 @@ See the [common `if` clauses for `rules`](../jobs/job_rules.md#common-if-clauses
 In the following example:
 
 - Pipelines run for all `push` events (changes to branches and new tags).
-- Pipelines for push events with commit messages that end with `-draft` don't run, because
+- Pipelines for push events with commit messages that end with `-draft` do not run, because
   they are set to `when: never`.
-- Pipelines for schedules or merge requests don't run either, because no rules evaluate to true for them.
+- Pipelines for schedules or merge requests do not run either, because no rules evaluate to true for them.
 
 ```yaml
 workflow:
@@ -66,7 +66,7 @@ workflow:
 ```
 
 This example prevents pipelines for schedules or `push` (branches and tags) pipelines.
-The final `when: always` rule runs all other pipeline types, **including** merge
+The final `when: always` rule runs all other pipeline types, including merge
 request pipelines.
 
 ### Switch between branch pipelines and merge request pipelines
@@ -175,11 +175,12 @@ build-job:
 
 If a merge request displays `Checking pipeline status.`, but the message never goes
 away (the "spinner" never stops spinning), it might be due to `workflow:rules`.
-This issue can happen if a project has [**Pipelines must succeed**](../../user/project/merge_requests/auto_merge.md#require-a-successful-pipeline-for-merge)
+This issue can happen if a project has [{{< ui text="MergeChecks|Pipelines must succeed" >}}](../../user/project/merge_requests/auto_merge.md#require-a-successful-pipeline-for-merge)
 enabled, but the `workflow:rules` prevent a pipeline from running for the merge request.
+For more information, see [`No pipeline ran for the latest commit` message](../debugging.md#no-pipeline-ran-for-the-latest-commit-message).
 
-For example, with this workflow, merge requests cannot be merged, because no
-pipeline can run:
+For example, with this workflow, no pipeline can run, because the only rule uses
+`when: never` and no other rule allows a pipeline:
 
 ```yaml
 workflow:

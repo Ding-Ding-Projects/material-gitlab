@@ -130,7 +130,7 @@ RSpec.describe Gitlab::Conflict::File do
     end
 
     it 'does not add a match line to the end of the section' do
-      expect(diff_line_types.last).to eq(nil)
+      expect(diff_line_types.last).to be_nil
     end
 
     context 'when there are unchanged trailing lines' do
@@ -161,9 +161,7 @@ RSpec.describe Gitlab::Conflict::File do
         previous_line_number = 0
         current_line_number = section[:lines].map(&:old_line).compact.min
 
-        if i > 0
-          previous_line_number = conflict_file.sections[i - 1][:lines].map(&:old_line).compact.last
-        end
+        previous_line_number = conflict_file.sections[i - 1][:lines].map(&:old_line).compact.last if i > 0
 
         if current_line_number == previous_line_number + 1
           expect(section[:lines].first.type).not_to eq('match')

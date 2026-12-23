@@ -18,9 +18,27 @@ RSpec.describe 'User views an empty project', feature_category: :groups_and_proj
     end
   end
 
-  context 'when user is a maintainer' do
+  shared_examples 'saying files cannot be added' do
     before do
       project.add_maintainer(user)
+      sign_in(user)
+    end
+
+    it 'shows the read-only empty state instead of Git instructions', :aggregate_failures do
+      visit project_path(project)
+
+      expect(page).to have_text('Files cannot be added while this project is read-only.')
+      expect(page).to have_no_link('Who can add the first files?')
+      expect(page).to have_no_text('Command line instructions')
+    end
+  end
+
+  context 'when user is a maintainer' do
+    before_all do
+      project.add_maintainer(user)
+    end
+
+    before do
       sign_in(user)
     end
 
@@ -34,6 +52,42 @@ RSpec.describe 'User views an empty project', feature_category: :groups_and_proj
       page.within invite_modal_selector do
         expect(page).to have_content("You're inviting members to the #{project.name} project")
       end
+    end
+  end
+
+  context 'when user is a maintainer and the project is read-only' do
+    context 'when the project is archived' do
+      let_it_be(:project) { create(:project, :empty_repo, :archived) }
+
+      it_behaves_like 'saying files cannot be added'
+    end
+
+    context 'when the project is scheduled for deletion' do
+      let_it_be(:project) { create(:project, :empty_repo, :aimed_for_deletion) }
+
+      it_behaves_like 'saying files cannot be added'
+    end
+
+    context 'when the project group is scheduled for deletion' do
+      let_it_be(:group) { create(:group_with_deletion_schedule) }
+      let_it_be(:project) { create(:project, :empty_repo, group: group) }
+
+      it_behaves_like 'saying files cannot be added'
+    end
+
+    context 'when the project group is archived' do
+      let_it_be(:group) { create(:group, :archived) }
+      let_it_be(:project) { create(:project, :empty_repo, group: group) }
+
+      it_behaves_like 'saying files cannot be added'
+    end
+
+    context 'when a parent group of the project group is archived' do
+      let_it_be(:parent) { create(:group, :archived) }
+      let_it_be(:group) { create(:group, parent: parent) }
+      let_it_be(:project) { create(:project, :empty_repo, group: group) }
+
+      it_behaves_like 'saying files cannot be added'
     end
   end
 
@@ -53,22 +107,49 @@ RSpec.describe 'User views an empty project', feature_category: :groups_and_proj
       it 'does not show push-to-master instructions' do
         visit project_path(project)
 
-        expect(page).not_to have_content('git push --set-upstream origin')
+        expect(page).to have_no_content('git push --set-upstream origin')
       end
     end
   end
 
   context 'when user is a developer' do
-    before do
+    before_all do
       project.add_developer(user)
+    end
+
+    before do
       sign_in(user)
     end
 
     it 'does not show push-to-master instructions nor invite members link', :aggregate_failures, :js do
       visit project_path(project)
 
-      expect(page).not_to have_content('git push --set-upstream origin')
-      expect(page).not_to have_button(text: 'Invite members')
+      expect(page).to have_no_content('git push --set-upstream origin')
+      expect(page).to have_no_button(text: 'Invite members')
+    end
+
+    it 'shows who can add the first files instead of Git instructions', :aggregate_failures do
+      visit project_path(project)
+
+      expect(page).to have_content('The repository for this project is empty')
+      expect(page).to have_content('Files appear here after someone with the Maintainer or Owner role adds them.')
+      expect(page).to have_no_content('Command line instructions')
+    end
+
+    context 'when developers can do the initial push' do
+      before do
+        stub_application_setting(
+          default_branch_protection_defaults: Gitlab::Access::BranchProtection.protected_after_initial_push
+        )
+      end
+
+      it_behaves_like 'allowing push to default branch'
+
+      it 'shows how to add files' do
+        visit project_path(project)
+
+        expect(page).to have_content('Add files in your browser, or push them with Git.')
+      end
     end
   end
 end

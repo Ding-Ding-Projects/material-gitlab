@@ -21,7 +21,7 @@ describe('MCP server — list page integration', () => {
   };
 
   it('renders MCP server items from query response', async () => {
-    const { wrapper } = mountListPage();
+    const { wrapper } = await mountListPage();
     await waitForPromises();
 
     expect(wrapper.findAll('[data-testid^="mcp-server-item-"]')).toHaveLength(
@@ -40,7 +40,7 @@ describe('MCP server — list page integration', () => {
   });
 
   it('shows empty state when no servers exist', async () => {
-    const { wrapper } = mountListPage({
+    const { wrapper } = await mountListPage({
       queryHandler: createQueryHandler(mockMcpServersEmptyQueryResponse),
     });
     await waitForPromises();
@@ -51,7 +51,7 @@ describe('MCP server — list page integration', () => {
 
   it('fetches next page with correct cursor variables', async () => {
     const handler = createQueryHandler(mockMcpServersQueryResponse);
-    const { wrapper } = mountListPage({ queryHandler: handler });
+    const { wrapper } = await mountListPage({ queryHandler: handler });
     await waitForPromises();
 
     const nextButton = wrapper.findByTestId('nextButton');
@@ -84,7 +84,7 @@ describe('MCP server — list page integration', () => {
       },
     };
     const handler = createQueryHandler(prevPageResponse);
-    const { wrapper } = mountListPage({ queryHandler: handler });
+    const { wrapper } = await mountListPage({ queryHandler: handler });
     await waitForPromises();
 
     const prevButton = wrapper.findByTestId('prevButton');

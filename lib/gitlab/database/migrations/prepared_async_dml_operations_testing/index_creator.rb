@@ -28,10 +28,11 @@ module Gitlab
 
           private
 
+          # SET LOCAL ends with the surrounding transaction, so the session keeps the value
+          # database.yml configured instead of falling back to the cluster default.
           def execute_action
-            connection.execute(format("SET statement_timeout TO '%ds'", TIMEOUT))
+            Gitlab::Database::Transaction::Settings.set('statement_timeout', format("%ds", TIMEOUT), connection)
             connection.execute(async_index.definition.gsub('CONCURRENTLY ', ''))
-            connection.execute('RESET statement_timeout')
           end
         end
       end

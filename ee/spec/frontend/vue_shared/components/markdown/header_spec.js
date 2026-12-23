@@ -2,13 +2,10 @@ import { GlTabs, GlDisclosureDropdown, GlListboxItem } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 
-import { MergeRequestGeneratedContent } from '~/merge_requests/generated_content';
 import HeaderComponent from '~/vue_shared/components/markdown/header.vue';
 import AiActionsDropdown from 'ee/ai/components/ai_actions_dropdown.vue';
 import SummarizeCodeChanges from 'ee/merge_requests/components/summarize_code_changes.vue';
 import ToolbarMoreDropdown from '~/vue_shared/components/markdown/toolbar_more_dropdown.vue';
-
-jest.mock('~/merge_requests/generated_content');
 
 describe('Markdown field header component', () => {
   document.execCommand = jest.fn();
@@ -35,18 +32,19 @@ describe('Markdown field header component', () => {
 
   const findAiActionsButton = () => wrapper.findComponent(AiActionsDropdown);
 
-  it.each([true, false])(
-    'renders/does not render "AI actions" when actions are "%s"',
-    (enabled) => {
+  describe.each([true, false])('when AI actions enabled is %s', (enabled) => {
+    beforeEach(() => {
       createWrapper({
         provide: {
           legacyEditorAiActions: enabled ? [{ value: 'myAction', title: 'myAction' }] : [],
         },
       });
+    });
 
+    it(`${enabled ? 'renders' : 'does not render'} the "AI actions" dropdown`, () => {
       expect(findAiActionsButton().exists()).toBe(enabled);
-    },
-  );
+    });
+  });
 
   describe('when AI features are enabled and a generated content class is provided to the component', () => {
     const sha = 'abc123';
@@ -58,7 +56,7 @@ _This description was generated for revision ${sha} using AI_`;
     let gen;
 
     beforeEach(() => {
-      gen = new MergeRequestGeneratedContent({ editor: {} });
+      gen = { setGeneratedContent: jest.fn(), showWarning: jest.fn() };
 
       setHTMLFixture(`<div class="md-area">
         <input id="merge_request_diff_head_sha" value="${sha}" />
@@ -80,7 +78,7 @@ _This description was generated for revision ${sha} using AI_`;
     });
 
     describe('and the AI Actions Dropdown reports a `replace` event', () => {
-      it('calls the MergeRequestGeneratedContent instance with the correct value and shows the warning', () => {
+      it('sets the generated content with the correct value and shows the warning', () => {
         findAiActionsButton().vm.$emit('replace', 'other text');
 
         expect(gen.setGeneratedContent).toHaveBeenCalledWith(`other text${addendum}`);
@@ -90,40 +88,43 @@ _This description was generated for revision ${sha} using AI_`;
   });
 
   describe('summarize code changes', () => {
-    it.each`
+    describe.each`
       previewMarkdown | canSummarizeChanges | exists
       ${true}         | ${true}             | ${false}
       ${true}         | ${false}            | ${false}
       ${false}        | ${true}             | ${true}
       ${false}        | ${false}            | ${false}
     `(
-      'SummarizeCodeChanges exists returns $exists when previewMarkdown is $previewMarkdown and canSummarizeChanges is $canSummarizeChanges',
+      'when previewMarkdown is $previewMarkdown and canSummarizeChanges is $canSummarizeChanges',
       ({ previewMarkdown, canSummarizeChanges, exists }) => {
-        createWrapper({
-          props: {
-            previewMarkdown,
-          },
-          provide: {
-            projectId: 1,
-            sourceBranch: 'branch',
-            targetBranch: 'target',
-            canSummarizeChanges,
-          },
+        beforeEach(() => {
+          createWrapper({
+            props: {
+              previewMarkdown,
+            },
+            provide: {
+              projectId: 1,
+              sourceBranch: 'branch',
+              targetBranch: 'target',
+              canSummarizeChanges,
+            },
+          });
         });
 
-        expect(wrapper.findComponent(SummarizeCodeChanges).exists()).toBe(exists);
+        it(`${exists ? 'renders' : 'does not render'} SummarizeCodeChanges`, () => {
+          expect(wrapper.findComponent(SummarizeCodeChanges).exists()).toBe(exists);
+        });
       },
     );
   });
 
   describe('toolbar more dropdown', () => {
-    it.each`
+    describe.each`
       previewMarkdown | exists
       ${true}         | ${false}
       ${false}        | ${true}
-    `(
-      'ToolbarMoreDropdown exists returns $exists when previewMarkdown is $previewMarkdown',
-      ({ previewMarkdown, exists }) => {
+    `('when previewMarkdown is $previewMarkdown', ({ previewMarkdown, exists }) => {
+      beforeEach(() => {
         createWrapper({
           props: {
             previewMarkdown,
@@ -134,9 +135,11 @@ _This description was generated for revision ${sha} using AI_`;
             targetBranch: 'target',
           },
         });
+      });
 
+      it(`${exists ? 'renders' : 'does not render'} ToolbarMoreDropdown`, () => {
         expect(wrapper.findComponent(ToolbarMoreDropdown).exists()).toBe(exists);
-      },
-    );
+      });
+    });
   });
 });

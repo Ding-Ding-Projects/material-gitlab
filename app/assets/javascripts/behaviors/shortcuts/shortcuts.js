@@ -1,15 +1,17 @@
 import $ from 'jquery';
 import { flatten } from 'lodash-es';
 import Vue, { defineAsyncComponent } from 'vue';
-import { MARKDOWN_EVENT_TOGGLE } from '~/behaviors/preview_markdown';
+import { parseBoolean } from '@gitlab/frontend-utils';
+import { MARKDOWN_EVENT_TOGGLE } from '~/behaviors/preview_markdown_events';
 import { InternalEvents } from '~/tracking';
 import { FIND_FILE_SHORTCUT_CLICK } from '~/tracking/constants';
 import { Mousetrap, addStopCallback, suppressShortcutsUntilInputFocus } from '~/lib/mousetrap';
-import { getCookie, setCookie, parseBoolean } from '~/lib/utils/common_utils';
+import { getCookie, setCookie } from '~/lib/utils/common_utils';
 import { setGitlabNext, isGitlabNextEnabled } from '~/lib/utils/gitlab_next';
 import { waitForElement } from '~/lib/utils/dom_utils';
-import findAndFollowLink from '~/lib/utils/navigation_utility';
+import { findAndFollowLink } from '~/lib/utils/navigation_utility';
 import { refreshCurrentPage } from '~/lib/utils/url_utility';
+import { clickDetailLayoutSidebarToggle } from '~/detail_layout_sidebar';
 import {
   keysFor,
   TOGGLE_KEYBOARD_SHORTCUTS_DIALOG,
@@ -32,8 +34,10 @@ import {
   GO_TO_YOUR_SNIPPETS,
   GO_TO_YOUR_REVIEW_REQUESTS,
   DUO_CHAT,
+  TOGGLE_DETAIL_LAYOUT_SIDEBAR,
 } from './keybindings';
-import { disableShortcuts, shouldDisableShortcuts } from './shortcuts_toggle';
+import { keyboardShortcutsDisabled } from './shortcuts_disabled';
+import { markShortcutExtensionReady } from './shortcuts_ready_marker';
 
 /**
  * The key used to save and fetch the local Mousetrap instance
@@ -114,6 +118,7 @@ export default class Shortcuts {
 
       [TOGGLE_MARKDOWN_PREVIEW, Shortcuts.toggleMarkdownPreview],
       [DUO_CHAT, Shortcuts.focusDuoChat],
+      [TOGGLE_DETAIL_LAYOUT_SIDEBAR, Shortcuts.toggleDetailLayoutSidebar],
     ]);
 
     addStopCallback((e, element, combo) =>
@@ -130,8 +135,8 @@ export default class Shortcuts {
 
     $(document).on('click', '.js-shortcuts-modal-trigger', this.onToggleHelp);
 
-    if (shouldDisableShortcuts()) {
-      disableShortcuts();
+    if (keyboardShortcutsDisabled()) {
+      Mousetrap.pause();
     }
 
     this.filterSelectors = [
@@ -190,6 +195,9 @@ export default class Shortcuts {
 
       instance = new Extension(this, ...args);
       this.extensions.set(Extension, instance);
+      // Runs for dependencies too, via the recursive call above, since each
+      // one goes through this same `if (!instance)` branch.
+      markShortcutExtensionReady(Extension.name);
     }
 
     extensionsCurrentlyLoading.delete(Extension);
@@ -271,6 +279,11 @@ export default class Shortcuts {
     refreshCurrentPage();
   }
 
+  // Returning false makes Mousetrap prevent the key's default action.
+  static toggleDetailLayoutSidebar() {
+    return !clickDetailLayoutSidebarToggle();
+  }
+
   static toggleMarkdownPreview(e) {
     document.dispatchEvent(
       new CustomEvent(MARKDOWN_EVENT_TOGGLE, { detail: { keyboardEvent: e } }),
@@ -312,14 +325,15 @@ export default class Shortcuts {
     const searchInput = await waitForElement('#super-sidebar-search-modal #search');
     if (!searchInput) return;
 
-    const currentPath = document.querySelector('.js-repo-breadcrumbs')?.dataset.currentPath;
+    const currentPath = document.querySelector('.js-repo-breadcrumbs [data-current-path]')?.dataset
+      .currentPath;
 
     searchInput.value = `~${currentPath ? `${currentPath}/` : ''}`;
     searchInput.dispatchEvent(new Event('input'));
   }
 
   static hideAppearingContent(e) {
-    const elements = document.querySelectorAll('.tooltip, .popover');
+    const elements = document.querySelectorAll('.popover');
 
     elements.forEach((element) => {
       element.style.display = 'none';

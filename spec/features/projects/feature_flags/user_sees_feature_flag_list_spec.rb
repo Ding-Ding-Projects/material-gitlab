@@ -85,8 +85,8 @@ RSpec.describe 'User sees feature flag list', :js, feature_category: :feature_fl
 
     it 'shows the empty page' do
       expect(page).to have_text 'Get started with feature flags'
-      expect(page).to have_selector('.btn-confirm', text: 'New feature flag')
-      expect(page).to have_selector('[data-testid="ff-configure-button"]', text: 'Configure')
+      expect(page).to have_css('.btn-confirm', text: 'New feature flag')
+      expect(page).to have_css('[data-testid="ff-configure-button"]', text: 'Configure')
     end
   end
 end

@@ -8,10 +8,13 @@ import {
   GlSprintf,
   GlTooltipDirective,
 } from '@gitlab/ui';
+import { setUrlFragment } from '@gitlab/frontend-utils';
+import { debounce, isEmpty } from 'lodash-es';
+import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
 import { helpPagePath } from '~/helpers/help_page_helper';
-import { setUrlFragment } from '~/lib/utils/url_utility';
-import { __, s__, sprintf, n__ } from '~/locale';
+import { s__, sprintf, n__ } from '~/locale';
 import getGroupProjectsCount from 'ee/security_orchestration/graphql/queries/get_group_project_count.query.graphql';
+import { securityPolicyLimitsMixin } from 'ee/security_orchestration/security_policy_limits';
 import {
   checkForPerformanceRisk,
   hasScheduledRule,
@@ -31,8 +34,12 @@ import {
   CONDITION_SECTION_DISABLE_ERROR,
   EDITOR_MODE_RULE,
   EDITOR_MODE_YAML,
-  PARSING_ERROR_MESSAGE,
+  SCAN_EXECUTION_BRANCH_TYPE_OPTIONS,
   SECURITY_POLICY_ACTIONS,
+  UNSUPPORTED_BUSINESS_LOGIC_SCAN_DISABLE_ERROR,
+  UNSUPPORTED_BUSINESS_LOGIC_SCAN_TITLE,
+  UNSUPPORTED_CADENCE_DISABLE_ERROR,
+  UNSUPPORTED_CADENCE_TITLE,
 } from '../constants';
 import EditorLayout from '../editor_layout.vue';
 import DisabledSection from '../disabled_section.vue';
@@ -50,6 +57,7 @@ import {
   getConfiguration,
   getPolicyYaml,
   getPredefinedRuleStrategy,
+  validatePolicy,
 } from './lib';
 import {
   ADD_CONDITION_LABEL,
@@ -62,6 +70,7 @@ import {
 } from './constants';
 
 export default {
+  name: 'ScanExecutionEditorComponent',
   ACTION: 'actions',
   RULE: 'rules',
   EDITOR_MODE_RULE,
@@ -75,17 +84,6 @@ export default {
     ADD_ACTION_LABEL,
     ADD_CONDITION_LABEL,
     CONDITIONS_LABEL,
-    CONDITION_SECTION_DISABLE_ERROR,
-    PARSING_ERROR_MESSAGE,
-    securityScanTitle: s__('SecurityOrchestration|Security scans to execute'),
-    notOwnerButtonText: __('Learn more'),
-    notOwnerDescription: s__(
-      'SecurityOrchestration|Scan execution policies can only be created by project owners.',
-    ),
-    exceedingActionsMessage: s__(
-      'SecurityOrchestration|Policy has reached the maximum of %{actionsCount} %{actions}',
-    ),
-    configurationTitle: s__('SecurityOrchestration|Additional configuration'),
     scanExecutionPolicyHelpPage: helpPagePath(
       'user/application_security/policies/scan_execution_policies',
       { anchor: 'scan-execution-policy-editor' },
@@ -130,15 +128,27 @@ export default {
   directives: {
     GlTooltip: GlTooltipDirective,
   },
+  mixins: [securityPolicyLimitsMixin()],
   inject: [
-    'disableScanPolicyUpdate',
     'policyEditorEmptyStateSvgPath',
     'namespacePath',
     'namespaceType',
     'scanPolicyDocumentationPath',
-    'maxScanExecutionPolicyActions',
   ],
+  provide() {
+    const { namespaceType } = this;
+
+    return {
+      scanExecutionBranchTypes: (options) =>
+        SCAN_EXECUTION_BRANCH_TYPE_OPTIONS({ ...options, namespaceType }),
+    };
+  },
   props: {
+    disableScanPolicyUpdate: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
     errorSources: {
       type: Array,
       required: true,
@@ -182,6 +192,7 @@ export default {
 
     return {
       configType: getConfiguration(policy),
+      configTypeSwitchedByYaml: false,
       parsingError,
       projectsCount: 0,
       showPerformanceWarningModal: false,
@@ -199,11 +210,33 @@ export default {
     };
   },
   computed: {
+    // 0 means no limit, which also applies while the limits load and after they fail.
+    maxScanExecutionPolicyActions() {
+      return this.securityPolicyLimits?.scanExecution?.maxActions || 0;
+    },
     isDefaultConfig() {
       return this.configType === SELECTION_CONFIG_DEFAULT;
     },
     actionSectionError() {
-      return this.specificActionSectionError || this.$options.i18n.ACTION_SECTION_DISABLE_ERROR;
+      if (this.specificActionSectionError) return this.specificActionSectionError;
+      if (this.parsingError.businessLogicScans) {
+        return UNSUPPORTED_BUSINESS_LOGIC_SCAN_DISABLE_ERROR;
+      }
+
+      return this.$options.i18n.ACTION_SECTION_DISABLE_ERROR;
+    },
+    actionSectionAlertTitle() {
+      if (this.specificActionSectionError) return '';
+
+      return this.parsingError.businessLogicScans ? UNSUPPORTED_BUSINESS_LOGIC_SCAN_TITLE : '';
+    },
+    conditionSectionError() {
+      return this.parsingError.unsupportedCadence
+        ? UNSUPPORTED_CADENCE_DISABLE_ERROR
+        : CONDITION_SECTION_DISABLE_ERROR;
+    },
+    conditionSectionAlertTitle() {
+      return this.parsingError.unsupportedCadence ? UNSUPPORTED_CADENCE_TITLE : '';
     },
     actions() {
       /**
@@ -231,10 +264,15 @@ export default {
     addActionButtonTitle() {
       const actions = n__('action', 'actions', this.actions?.length);
       return this.addActionButtonDisabled
-        ? sprintf(this.$options.i18n.exceedingActionsMessage, {
-            actionsCount: this.maxScanExecutionPolicyActions,
-            actions,
-          })
+        ? sprintf(
+            s__(
+              'SecurityOrchestration|Policy has reached the maximum of %{actionsCount} %{actions}',
+            ),
+            {
+              actionsCount: this.maxScanExecutionPolicyActions,
+              actions,
+            },
+          )
         : '';
     },
     isValidOptimizedPolicy() {
@@ -255,6 +293,18 @@ export default {
       ];
     },
   },
+  created() {
+    // The YAML pane emits on every keystroke, and a half-typed value does not fit the
+    // template view, so the switch waits for the typing to settle instead of flipping
+    // the builder on each key.
+    this.debouncedSyncConfiguration = debounce(
+      () => this.syncConfigurationWithYaml(this.policy),
+      DEFAULT_DEBOUNCE_AND_THROTTLE_MS,
+    );
+  },
+  beforeUnmount() {
+    this.debouncedSyncConfiguration?.cancel();
+  },
   methods: {
     areManifestsEqual(manifest) {
       const policyManifest = policyToYaml(this.policy, this.selectedPolicyType);
@@ -268,10 +318,18 @@ export default {
         };
       }
 
-      this.policy.actions.push(
-        buildScannerAction({ scanner, isOptimized, withDefaultVariables: true }),
-      );
+      // A newly added action has no prior saved state to preserve, so it always gets secure
+      // defaults, even when editing an already-existing policy.
+      const action = buildScannerAction({
+        scanner,
+        isOptimized,
+        withDefaultVariables: true,
+        applySecureDefaults: true,
+      });
+
+      this.policy.actions.push(action);
       this.updateYamlEditorValue(this.policy);
+      this.revalidateBusinessLogicScan();
     },
     addRule() {
       if (!this.policy.rules?.length) {
@@ -280,6 +338,7 @@ export default {
 
       this.policy.rules.push(buildDefaultPipeLineRule());
       this.updateYamlEditorValue(this.policy);
+      this.revalidateBusinessLogicScan();
     },
     cancelPolicySubmit() {
       this.policyModificationAction = null;
@@ -293,18 +352,30 @@ export default {
     removeActionOrRule(type, index) {
       this.policy[type].splice(index, 1);
       this.updateYamlEditorValue(this.policy);
+      this.revalidateBusinessLogicScan();
     },
     updateActionOrRule(type, index, values) {
       this.policy[type].splice(index, 1, values);
-      if (type === 'actions') {
+      if (type === this.$options.ACTION) {
         this.policy = addDefaultVariablesToPolicy({ policy: this.policy });
       }
       this.updateYamlEditorValue(this.policy);
+      this.revalidateBusinessLogicScan();
+    },
+    revalidateBusinessLogicScan() {
+      const { businessLogicScans } = validatePolicy(this.policy);
+      const nextParsingError = { ...this.parsingError };
+      delete nextParsingError.businessLogicScans;
+
+      this.parsingError = businessLogicScans
+        ? { ...nextParsingError, businessLogicScans }
+        : nextParsingError;
     },
     changeEditorMode(mode) {
       this.mode = mode;
 
       if (mode === EDITOR_MODE_RULE) {
+        this.debouncedSyncConfiguration.cancel();
         this.policy = addDefaultVariablesToPolicy({ policy: this.policy });
         this.updateYamlEditorValue(this.policy);
 
@@ -326,7 +397,6 @@ export default {
     },
     hasPerformanceRisk() {
       return checkForPerformanceRisk({
-        namespaceType: this.namespaceType,
         policy: this.policy,
         projectsCount: this.projectsCount,
       });
@@ -352,7 +422,9 @@ export default {
       this.$emit('save', { action, policy: policyBodyToYaml(policy) });
     },
     updateConfigType(value) {
+      this.debouncedSyncConfiguration.cancel();
       this.configType = value;
+      this.configTypeSwitchedByYaml = false;
     },
     updateOptimizedAction({ enabled, scanner }) {
       if (enabled) {
@@ -360,12 +432,14 @@ export default {
       } else {
         this.policy.actions = this.policy.actions?.filter((action) => action.scan !== scanner);
         this.updateYamlEditorValue(this.policy);
+        this.revalidateBusinessLogicScan();
       }
     },
     updateRuleStrategy({ strategy, rules }) {
       this.conditionStrategy = strategy;
       this.policy.rules = rules;
       this.updateYamlEditorValue(this.policy);
+      this.revalidateBusinessLogicScan();
     },
     updateYaml(manifest) {
       if (this.areManifestsEqual(manifest)) {
@@ -377,6 +451,30 @@ export default {
       this.policy = policy;
       this.parsingError = parsingError;
       this.specificActionSectionError = '';
+
+      this.debouncedSyncConfiguration();
+    },
+    // The template view cannot show every policy, so a YAML edit has to be able to leave it.
+    syncConfigurationWithYaml(policy) {
+      if (isEmpty(policy)) {
+        return;
+      }
+
+      const fitsTemplateView = getConfiguration(policy) === SELECTION_CONFIG_DEFAULT;
+      const wasInTemplateView = this.configType === SELECTION_CONFIG_DEFAULT;
+
+      if (!fitsTemplateView) {
+        this.configType = SELECTION_CONFIG_CUSTOM;
+      } else if (this.configTypeSwitchedByYaml) {
+        this.configType = SELECTION_CONFIG_DEFAULT;
+      }
+
+      if (fitsTemplateView) {
+        this.conditionStrategy = getPredefinedRuleStrategy(policy.rules);
+      }
+
+      this.configTypeSwitchedByYaml =
+        !fitsTemplateView && (this.configTypeSwitchedByYaml || wasInTemplateView);
     },
     updateYamlEditorValue(policy) {
       this.yamlEditorValue = policyToYaml(policy, this.selectedPolicyType);
@@ -442,6 +540,7 @@ export default {
               <disabled-section
                 :disabled="parsingError.actions"
                 :error="actionSectionError"
+                :alert-title="actionSectionAlertTitle"
                 data-testid="disabled-action"
               >
                 <template #title>
@@ -456,6 +555,7 @@ export default {
                   :init-action="action"
                   :action-index="index"
                   :error-sources="errorSources"
+                  :is-editing="isEditing"
                   @changed="updateActionOrRule($options.ACTION, index, $event)"
                   @remove="removeActionOrRule($options.ACTION, index)"
                   @parsing-error="handleActionBuilderParsingError"
@@ -465,6 +565,7 @@ export default {
                   <span v-gl-tooltip :title="addActionButtonTitle" data-testid="add-action-wrapper">
                     <gl-button
                       :disabled="addActionButtonDisabled"
+                      :loading="!securityPolicyLimitsSettled"
                       variant="link"
                       data-testid="add-action"
                       @click="addAction"
@@ -476,7 +577,8 @@ export default {
               </disabled-section>
               <disabled-section
                 :disabled="parsingError.rules"
-                :error="$options.i18n.CONDITION_SECTION_DISABLE_ERROR"
+                :error="conditionSectionError"
+                :alert-title="conditionSectionAlertTitle"
                 data-testid="disabled-rule"
               >
                 <template #title>
@@ -509,7 +611,7 @@ export default {
     <template #settings>
       <disabled-section :disabled="false">
         <template #title>
-          <h4>{{ $options.i18n.configurationTitle }}</h4>
+          <h4>{{ s__('SecurityOrchestration|Additional configuration') }}</h4>
         </template>
 
         <skip-ci-selector :skip-ci-configuration="policy.skip_ci" @changed="handleUpdateProperty" />
@@ -527,9 +629,11 @@ export default {
 
   <gl-empty-state
     v-else
-    :description="$options.i18n.notOwnerDescription"
+    :description="
+      s__('SecurityOrchestration|Scan execution policies can only be created by project owners.')
+    "
     :primary-button-link="documentationPath"
-    :primary-button-text="$options.i18n.notOwnerButtonText"
+    :primary-button-text="__('Learn more')"
     :svg-path="policyEditorEmptyStateSvgPath"
     :svg-height="null"
     title=""

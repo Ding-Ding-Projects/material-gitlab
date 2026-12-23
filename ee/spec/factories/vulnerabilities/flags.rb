@@ -13,7 +13,7 @@ FactoryBot.define do
     end
 
     trait :with_workflow do
-      workflow { association(:duo_workflows_workflow) }
+      workflow { association(:duo_workflows_workflow, project: finding.project) }
     end
   end
 end

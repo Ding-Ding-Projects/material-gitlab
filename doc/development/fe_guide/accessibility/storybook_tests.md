@@ -15,9 +15,9 @@ This approach allows us to test components in isolation and catch accessibility 
 
 Before running Storybook accessibility tests, ensure you have:
 
-1. All dependencies installed (`yarn install`). This needs to be done inside the storybook directory (`cd storybook`)
-1. Install `playwright` with `yarn playwright install chromium` (or `yarn playwright install` to install all browser engines)
-1. A built Storybook instance running
+1. All dependencies installed (`yarn install`). This needs to be done inside the storybook directory (`cd storybook`).
+1. Install `playwright` with `yarn playwright install chromium` (or `yarn playwright install` to install all browser engines).
+1. A built Storybook instance running.
 
 ### Running Storybook accessibility tests
 
@@ -69,30 +69,72 @@ The complete output of the test run can be found in `storybook/tmp/storybook-res
 
 ### Best practices for Storybook accessibility testing
 
-1. **Test all story variants**: Ensure each story in your component represents different states and configurations
-1. **Include interactive states**: Create stories that show hover, focus, active, and disabled states
-1. **Test with different data**: Use realistic data that reflects actual usage scenarios
-1. **Address violations immediately**: Fix accessibility issues as soon as they're identified
-1. **Document component accessibility**: Include accessibility considerations in your component's story documentation
+1. **Test all story variants**: Ensure each story in your component represents different states and configurations.
+1. **Include interactive states**: Create stories that show hover, focus, active, and disabled states.
+1. **Test with different data**: Use realistic data that reflects actual usage scenarios.
+1. **Address violations immediately**: Fix accessibility issues as soon as they're identified.
+1. **Document component accessibility**: Include accessibility considerations in your component's story documentation.
 
 ### Integration with development workflow
 
 Consider integrating Storybook accessibility testing into your development process:
 
-1. **During component development**: Run tests frequently to catch issues early
-1. **Before merge requests**: Ensure all new or modified components pass accessibility tests
+1. **During component development**: Run tests frequently to catch issues early.
+1. **Before merge requests**: Ensure all new or modified components pass accessibility tests.
 
-These tests will also run in CI, whenever you edit either `*.vue` or `*.stories.js` file.
-You can find them in `storybook-test` job, under `test-frontend` pipeline.
+These tests also run in CI when you edit a `*.vue` or `*.stories.js` file, or a file
+in the `storybook/` directory. You can find them in the `test-storybook` job, in the
+`test-frontend` stage. If the job fails, the pipeline fails and the merge request
+can't be merged.
+
+### Skip an axe rule
+
+Fix accessibility violations in your component or story instead of skipping the rule:
+
+- If the component needs a parent role, such as a table row that needs `role="table"`,
+  add that role to the story template.
+- If the violation comes from missing data, such as an empty link or a missing label,
+  pass that data to the story.
+- If the violation is in the component's own markup, fix the component.
+
+Skip a rule only when the violation comes from a dependency, such as a GitLab UI component,
+and not from your own code.
+
+When you skip a rule:
+
+- Scope the skip to the stories that need it. Don't skip a rule for a whole story file
+  when only one story triggers the violation.
+- Add a comment that explains why the rule is skipped.
+
+To skip a rule for one story, set `parameters.a11y.config.rules` on that story:
+
+```javascript
+export const ChecksumsDisclosed = Template.bind({});
+ChecksumsDisclosed.parameters = {
+  a11y: {
+    config: {
+      rules: [
+        // bootstrap-vue puts `aria-owns` on an open row, which breaks `aria-required-children`.
+        { id: 'aria-required-children', enabled: false },
+      ],
+    },
+  },
+};
+```
+
+The test runner merges these rules with the global rules in `storybook/config/test-runner.js`.
+The `link-in-text-block` rule is turned off for all stories there, because
+[Pajamas links](https://design.gitlab.com/components/link/#appearance) are not always underlined.
+For more information, see [merge request 209459](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/209459).
 
 ### Troubleshooting
 
 If tests fail to run:
 
-1. **Check Storybook is running**: Ensure your Storybook server is accessible at the expected URL
-1. **Verify dependencies**: Run `yarn install` to ensure all packages are installed
-1. **Check for build errors**: Look for any errors in the Storybook build output
-1. **Clear cache**: Try restarting Storybook if you encounter unexpected issues
+1. **Check Storybook is running**: Ensure your Storybook server is accessible at the expected URL.
+1. **Verify dependencies**: Run `yarn install` to ensure all packages are installed.
+1. **Check for build errors**: Look for any errors in the Storybook build output.
+1. **Clear cache**: Try restarting Storybook if you encounter unexpected issues.
 
 ## Getting help
 

@@ -8,6 +8,8 @@ module Types
           graphql_name 'TerraformModuleMetadataDependencies'
           description 'Terraform module metadata dependencies'
 
+          authorize_granular_token parent_authorizes: :read_package
+
           field :modules, [Types::Packages::TerraformModule::Metadatum::DependencyType], null: true,
             description: 'Modules of the module.'
           field :providers, [Types::Packages::TerraformModule::Metadatum::DependencyType], null: true,

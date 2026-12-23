@@ -171,8 +171,8 @@ RSpec.shared_examples Ai::Catalog::Items::BaseDestroyService do
           it "deletes just the project's consumer record, and soft deletes the item" do
             expect { execute_service }.to change { item.deleted_at }.from(nil)
 
-            expect(other_project.configured_ai_catalog_items.size).to eq(1)
-            expect(project.configured_ai_catalog_items).to be_empty
+            expect(other_project.ai_catalog_item_consumers.size).to eq(1)
+            expect(project.ai_catalog_item_consumers).to be_empty
           end
         end
 
@@ -218,6 +218,19 @@ RSpec.shared_examples Ai::Catalog::Items::BaseDestroyService do
               it 'destroys the version dependencies' do
                 expect { execute_service }.to change { Ai::Catalog::ItemVersionDependency.count }.by(-1)
               end
+
+              context 'when a dependency row pins one of the item versions' do
+                before do
+                  create(:ai_catalog_item_version_dependency, dependency: item,
+                    dependency_version: item.latest_version)
+                end
+
+                it_behaves_like 'hard deletes the item'
+
+                it 'destroys the version dependencies' do
+                  expect { execute_service }.to change { Ai::Catalog::ItemVersionDependency.count }.by(-2)
+                end
+              end
             end
           end
         end
@@ -254,33 +267,31 @@ RSpec.shared_examples Ai::Catalog::Items::BaseDestroyService do
       it_behaves_like 'returns insufficient permissions error'
     end
 
-    if described_class < Ai::Catalog::Items::BaseDestroyService
-      context 'when catalog item is the wrong type' do
-        let_it_be(:item, freeze: false) { incorrect_item_type }
+    context 'when catalog item is the wrong type', if: described_class < Ai::Catalog::Items::BaseDestroyService do
+      let_it_be(:item, freeze: false) { incorrect_item_type }
 
-        before_all do
-          project.add_maintainer(user)
-        end
+      before_all do
+        project.add_maintainer(user)
+      end
 
-        it 'returns not found error' do
-          result = execute_service
+      it 'returns not found error' do
+        result = execute_service
 
-          expect(result).to be_error
-          expect(result.errors).to contain_exactly(not_found_error)
-        end
+        expect(result).to be_error
+        expect(result.errors).to contain_exactly(not_found_error)
+      end
 
-        it 'does not destroy any items' do
-          expect { execute_service }.not_to change { Ai::Catalog::Item.count }
-        end
+      it 'does not destroy any items' do
+        expect { execute_service }.not_to change { Ai::Catalog::Item.count }
+      end
 
-        it 'does not destroy any item versions' do
-          expect { execute_service }.not_to change { Ai::Catalog::ItemVersion.count }
-        end
+      it 'does not destroy any item versions' do
+        expect { execute_service }.not_to change { Ai::Catalog::ItemVersion.count }
+      end
 
-        it 'does not trigger track_ai_item_events', :clean_gitlab_redis_shared_state do
-          expect { execute_service }
-            .not_to trigger_internal_events('delete_ai_catalog_item')
-        end
+      it 'does not trigger track_ai_item_events', :clean_gitlab_redis_shared_state do
+        expect { execute_service }
+          .not_to trigger_internal_events('delete_ai_catalog_item')
       end
     end
   end

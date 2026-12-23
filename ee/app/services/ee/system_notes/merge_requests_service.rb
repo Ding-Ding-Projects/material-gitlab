@@ -28,6 +28,12 @@ module EE
         create_note(NoteSummary.new(noteable, project, author, body, action: 'override'))
       end
 
+      def override_removed_by_requested_changes
+        body = 'removed the bypass on this merge request because changes were requested'
+
+        create_note(NoteSummary.new(noteable, project, author, body, action: 'override'))
+      end
+
       def duo_code_review_started(workflow = nil)
         body = duo_code_review_started_message(workflow)
 

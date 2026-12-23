@@ -3,16 +3,9 @@
 require 'spec_helper'
 
 RSpec.describe ExportCsvWorker, feature_category: :team_planning do
-  let(:user) { create(:user) }
-  let(:project) { create(:project, creator: user) }
+  it 'does not enqueue an export' do
+    expect(IssuableExportCsvWorker).not_to receive(:perform_async)
 
-  def perform(params = {})
-    described_class.new.perform(user.id, project.id, params)
-  end
-
-  it 'delegates call to IssuableExportCsvWorker' do
-    expect(IssuableExportCsvWorker).to receive(:perform_async).with(:issue, user.id, project.id, anything)
-
-    perform
+    described_class.new.perform(non_existing_record_id, non_existing_record_id, {})
   end
 end

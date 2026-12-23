@@ -8,6 +8,8 @@ module Gitlab
           DEFAULT_APPLICATION_SECURITY_STAGE = 'application-security-testing'
           DEFAULT_BUILD_STAGE = 'build'
           DEFAULT_STAGES = Gitlab::Ci::Config::Entry::Stages.default
+          # Keeps profile job names unique to avoid in-pipeline collision with policy jobs
+          JOB_NAME_SUFFIX = 'profile'
 
           def initialize(config, context, ref, source)
             @config = config.deep_dup
@@ -32,7 +34,11 @@ module Gitlab
           attr_reader :project, :context, :ref, :source, :config
 
           def process_scan_profiles?
-            scan_profile_context&.eligible?
+            return false unless scan_profile_context&.eligible?
+
+            # Profile jobs are the whole train pipeline when the project has no CI config of its own.
+            # Skipping them would leave the pipeline empty and drop the MR from the train.
+            !scan_profile_context.merge_train_pipeline? || config.empty?
           end
 
           def valid_stages_config?
@@ -50,7 +56,7 @@ module Gitlab
           end
 
           def finalize_stages(defined_stages)
-            config[:stages] = cleanup_stages(defined_stages + config.fetch(:stages, []))
+            config[:stages] = cleanup_stages(defined_stages + Array.wrap(config[:stages]))
             config.delete(:stages) if config[:stages].blank?
           end
 
@@ -102,9 +108,29 @@ module Gitlab
           end
 
           def profile_templates
-            @profile_templates ||= ::Security::SecurityOrchestrationPolicies::ScanPipelineService
-             .new(context)
-             .execute(all_profiles)
+            @profile_templates ||= begin
+              ::Security::SecurityOrchestrationPolicies::ScanPipelineService
+               .new(context, job_name_suffix: JOB_NAME_SUFFIX)
+               .execute(all_profiles)
+            rescue ::Gitlab::Ci::Config::TimeoutError
+              raise
+            rescue ::Gitlab::Ci::Config::ConfigError => e
+              triggers = scan_profile_context.applicable_profiles_triggers
+              ::Gitlab::ErrorTracking.track_exception(
+                e,
+                {
+                  project_id: project.id,
+                  ref: ref,
+                  pipeline_source: source,
+                  profile_ids: triggers.map { |trigger| trigger.scan_profile.id }.uniq,
+                  trigger_count: triggers.size
+                },
+                { error_type: 'security_scan_profile_config_error' }
+              )
+
+              raise ::Gitlab::Ci::Config::ConfigError,
+                'Security scan profile configuration is invalid and the pipeline cannot run.'
+            end
           end
 
           def all_profiles
@@ -113,6 +139,8 @@ module Gitlab
                 scan: trigger.scan_profile.scan_type,
                 template: trigger.scan_profile.ci_template_name,
                 variables: trigger.ci_variables,
+                inputs: trigger.ci_inputs,
+                tags: trigger.ci_tags,
                 metadata: { profile_id: trigger.scan_profile.id }
               }
             end

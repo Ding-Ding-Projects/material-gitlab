@@ -8,7 +8,7 @@ module Mutations
 
         include Gitlab::Utils::UsageData
 
-        authorize :admin_organization_cluster_agent_mapping
+        authorize :create_cluster_agent_mapping
         authorize_granular_token permissions: :create_cluster_agent_mapping, boundary: :instance,
           boundary_type: :instance
 

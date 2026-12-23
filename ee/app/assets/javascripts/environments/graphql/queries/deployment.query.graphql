@@ -1,3 +1,4 @@
+# @feature_category: continuous_delivery
 #import "../fragments/deployment_approval_data.fragment.graphql"
 #import "~/graphql_shared/fragments/user.fragment.graphql"
 
@@ -24,7 +25,7 @@ query deployment($fullPath: ID!, $iid: ID!) {
           group {
             id
             name
-            webUrl
+            webPath
           }
           user {
             ...User

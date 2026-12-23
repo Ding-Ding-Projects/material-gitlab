@@ -1,3 +1,4 @@
+# @feature_category: code_review_workflow
 query rebaseQuery($projectPath: ID!, $iid: String!) {
   project(fullPath: $projectPath) {
     id
@@ -5,13 +6,11 @@ query rebaseQuery($projectPath: ID!, $iid: String!) {
     mergeRequest(iid: $iid) {
       id
       rebaseInProgress
-      pipelines(first: 1) {
-        nodes {
+      headPipeline {
+        id
+        project {
           id
-          project {
-            id
-            fullPath
-          }
+          fullPath
         }
       }
     }

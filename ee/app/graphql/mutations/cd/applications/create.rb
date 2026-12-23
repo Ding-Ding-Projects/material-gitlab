@@ -5,6 +5,7 @@ module Mutations
     module Applications
       class Create < ::Mutations::BaseMutation
         graphql_name 'CdApplicationCreate'
+        feature_category :continuous_delivery
         description 'Creates a continuous deployment application in an organization.'
 
         authorize :create_cd_application
@@ -72,7 +73,11 @@ module Mutations
 
         def build_artifact_sources(artifact_sources)
           Array(artifact_sources).map do |artifact_source|
-            { name: artifact_source[:name], source_ref: artifact_source[:source_ref] }
+            attrs = { name: artifact_source[:name], source_ref: artifact_source[:source_ref] }
+            # Only set source_config when given: an unset optional input argument reads back as
+            # nil here, and merging that in would override the model's non-null jsonb default.
+            attrs[:source_config] = artifact_source[:source_config] if artifact_source[:source_config].present?
+            attrs
           end
         end
       end

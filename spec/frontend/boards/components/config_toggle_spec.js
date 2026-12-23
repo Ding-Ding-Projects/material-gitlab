@@ -17,22 +17,36 @@ describe('ConfigToggle', () => {
 
   const findButton = () => wrapper.findComponent(GlButton);
 
-  it('renders a button with label `Board configuration` when `canAdminList` is `false`', () => {
-    wrapper = createComponent({ canAdminList: false });
-    expect(findButton().attributes('title')).toBe('Board configuration');
+  describe('when `canAdminList` is `false`', () => {
+    beforeEach(() => {
+      wrapper = createComponent({ canAdminList: false });
+    });
+
+    it('renders a button with label `Board configuration`', () => {
+      expect(findButton().attributes('title')).toBe('Board configuration');
+    });
   });
 
-  it('renders a button with label `Configure board` when `canAdminList` is `true`', () => {
-    wrapper = createComponent();
-    expect(findButton().element.title).toBe('Configure board');
+  describe('when `canAdminList` is `true`', () => {
+    beforeEach(() => {
+      wrapper = createComponent();
+    });
+
+    it('renders a button with label `Configure board`', () => {
+      expect(findButton().element.title).toBe('Configure board');
+    });
   });
 
-  it('emits `show-board-modal` when button is clicked', () => {
-    wrapper = createComponent();
+  describe('when button is clicked', () => {
+    beforeEach(() => {
+      wrapper = createComponent();
 
-    findButton().vm.$emit('click', { preventDefault: () => {} });
+      findButton().vm.$emit('click', { preventDefault: () => {} });
+    });
 
-    expect(wrapper.emitted('show-board-modal')).toEqual([['edit']]);
+    it('emits `show-board-modal`', () => {
+      expect(wrapper.emitted('show-board-modal')).toEqual([['edit']]);
+    });
   });
 
   it('tracks clicking the button', () => {

@@ -5,9 +5,16 @@ module API
     class Lfs < ::API::Base
       use Rack::Sendfile, 'X-Sendfile'
 
-      before { authenticate_by_gitlab_shell_token! }
+      # gitlab-shell authenticates via a shared secret, so the global
+      # organization hook has no user; derive from gl_repository instead.
+      skip_global_organization_setup!
 
-      feature_category :source_code_management
+      before { authenticate_by_gitlab_shell_token! }
+      before { set_current_organization_from_repository }
+
+      feature_category :repository_services
+
+      helpers ::API::Helpers::InternalHelpers
 
       helpers do
         def find_lfs_object(lfs_oid)
@@ -19,6 +26,8 @@ module API
         namespace 'lfs' do
           desc 'Get LFS URL for object ID' do
             detail 'This feature was introduced in GitLab 13.5.'
+            success code: 200
+            tags %w[lfs]
           end
           params do
             requires :oid, type: String, desc: 'The object ID to query'
@@ -29,8 +38,6 @@ module API
             lfs_object = find_lfs_object(params[:oid])
 
             not_found! unless lfs_object
-
-            _, project, repo_type = Gitlab::GlRepository.parse(params[:gl_repository])
 
             not_found! unless repo_type.project? && project
             not_found! unless lfs_object.project_allowed_access?(project)

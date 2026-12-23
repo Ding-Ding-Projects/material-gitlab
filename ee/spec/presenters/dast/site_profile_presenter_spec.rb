@@ -3,8 +3,10 @@
 require 'spec_helper'
 
 RSpec.describe Dast::SiteProfilePresenter do
-  let_it_be(:project) { create(:project) }
-  let_it_be_with_reload(:dast_site_profile) { create(:dast_site_profile, project: project) }
+  let(:project) { build_stubbed(:project) }
+  let(:dast_site_profile) do
+    build(:dast_site_profile, project: project, dast_site: build_stubbed(:dast_site, project: project))
+  end
 
   let(:presenter) { described_class.new(dast_site_profile) }
 
@@ -15,7 +17,8 @@ RSpec.describe Dast::SiteProfilePresenter do
 
     context 'when there an associated secret variable' do
       it 'is redacted' do
-        create(:dast_site_profile_secret_variable, dast_site_profile: dast_site_profile, key: key)
+        dast_site_profile.secret_variables << build(:dast_site_profile_secret_variable,
+          dast_site_profile: dast_site_profile, key: key)
 
         expect(subject).to eq(redacted_value)
       end

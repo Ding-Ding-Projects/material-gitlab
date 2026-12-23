@@ -27,8 +27,10 @@ module Resolvers
 
       def preloads
         {
-          activity_events: { activity_events: [{ user: [:user_detail, :user_preference] }, { agent_token: :agent }] },
-          tokens: :active_agent_tokens
+          activity_events: {
+            activity_events: [{ user: [:user_detail, :user_preference] }, { agent_token: [:agent, :project] }]
+          },
+          tokens: { active_agent_tokens: :project }
         }
       end
     end

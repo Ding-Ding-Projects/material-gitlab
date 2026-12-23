@@ -3,10 +3,12 @@
 require 'spec_helper'
 
 RSpec.describe DiffsEntity, feature_category: :code_review_workflow do
-  let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project, :repository) }
-  let_it_be(:merge_request) { create(:merge_request_with_diffs, target_project: project, source_project: project) }
+  let_it_be_with_refind(:merge_request) do
+    create(:merge_request_with_diffs, target_project: project, source_project: project)
+  end
 
+  let(:user) { build_stubbed(:user) }
   let(:request) { EntityRequest.new(project: project, current_user: user) }
   let(:merge_request_diffs) { merge_request.merge_request_diffs }
   let(:options) do
@@ -33,6 +35,16 @@ RSpec.describe DiffsEntity, feature_category: :code_review_workflow do
         :email_patch_path, :plain_diff_path, :diff_files,
         :merge_request_diffs, :definition_path_prefix
       )
+    end
+
+    context 'when no merge request diffs are passed in the options' do
+      let(:entity) do
+        described_class.new(merge_request.merge_request_diffs.first.diffs, options.except(:merge_request_diffs))
+      end
+
+      it 'does not expose merge_request_diffs' do
+        expect(subject).not_to include(:merge_request_diffs)
+      end
     end
 
     context 'broken merge request' do

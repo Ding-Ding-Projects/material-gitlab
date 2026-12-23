@@ -246,6 +246,308 @@ RSpec.describe Gitlab::Config::Entry::Validators, feature_category: :pipeline_co
         end
       end
     end
+
+    context 'with array_values: true and allow_hash_values: true' do
+      before do
+        klass.instance_eval do
+          validates :config, variables: { array_values: true, allow_hash_values: true }
+        end
+
+        allow(instance).to receive(:config).and_return(config)
+      end
+
+      where(:config, :valid_result) do
+        { foo: { bar: 'baz' } }          | true
+        { foo: [{ bar: 'baz' }, 'qux'] } | true
+        { foo: ['bar'] }                 | true
+        { foo: 1.5 }                     | false
+        { foo: [nil] }                   | false
+        { foo: nil }                     | false
+      end
+
+      with_them do
+        it 'validates the instance' do
+          expect(instance.valid?).to be(valid_result)
+        end
+      end
+    end
+
+    context 'with array_values: true and hash values not allowed' do
+      before do
+        klass.instance_eval do
+          validates :config, variables: { array_values: true }
+        end
+
+        allow(instance).to receive(:config).and_return({ foo: [{ bar: 'baz' }] })
+      end
+
+      it 'is invalid' do
+        expect(instance.valid?).to be(false)
+      end
+    end
+  end
+
+  describe described_class::ArrayOfIntegersOrIntegerValidator do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:config, :valid_result) do
+      1        | true
+      0        | true
+      [1, 2]   | true
+      []       | true
+      '1'      | false
+      1.5      | false
+      nil      | false
+      [1, '2'] | false
+      [[1]]    | false
+      { a: 1 } | false
+    end
+
+    with_them do
+      before do
+        klass.instance_eval do
+          validates :config, array_of_integers_or_integer: true
+        end
+
+        allow(instance).to receive(:config).and_return(config)
+      end
+
+      it 'validates the instance' do
+        expect(instance.valid?).to be(valid_result)
+
+        unless valid_result
+          expect(instance.errors.messages_for(:config))
+            .to contain_exactly('should be an array of integers or an integer')
+        end
+      end
+    end
+  end
+
+  describe described_class::BooleanValidator do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:config, :valid_result) do
+      true   | true
+      false  | true
+      nil    | false
+      'true' | false
+      0      | false
+      {}     | false
+    end
+
+    with_them do
+      before do
+        klass.instance_eval do
+          validates :config, boolean: true
+        end
+
+        allow(instance).to receive(:config).and_return(config)
+      end
+
+      it 'validates the instance' do
+        expect(instance.valid?).to be(valid_result)
+
+        unless valid_result
+          expect(instance.errors.messages_for(:config))
+            .to contain_exactly('should be a boolean value')
+        end
+      end
+    end
+  end
+
+  describe described_class::HashOrBooleanValidator do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:config, :valid_result) do
+      true     | true
+      false    | true
+      {}       | true
+      { a: 1 } | true
+      nil      | false
+      'true'   | false
+      []       | false
+    end
+
+    with_them do
+      before do
+        klass.instance_eval do
+          validates :config, hash_or_boolean: true
+        end
+
+        allow(instance).to receive(:config).and_return(config)
+      end
+
+      it 'validates the instance' do
+        expect(instance.valid?).to be(valid_result)
+
+        unless valid_result
+          expect(instance.errors.messages_for(:config))
+            .to contain_exactly('should be a hash or a boolean value')
+        end
+      end
+    end
+  end
+
+  describe described_class::StringValidator do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:config, :valid_result) do
+      'string' | true
+      ''       | true
+      :symbol  | true
+      nil      | false
+      1        | false
+      true     | false
+      []       | false
+      {}       | false
+    end
+
+    with_them do
+      before do
+        klass.instance_eval do
+          validates :config, string: true
+        end
+
+        allow(instance).to receive(:config).and_return(config)
+      end
+
+      it 'validates the instance' do
+        expect(instance.valid?).to be(valid_result)
+
+        unless valid_result
+          expect(instance.errors.messages_for(:config))
+            .to contain_exactly('should be a string or symbol')
+        end
+      end
+    end
+  end
+
+  describe described_class::KeyValidator do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:config, :error_message) do
+      'key'     | nil
+      :key      | nil
+      '.key'    | nil
+      'a/b'     | 'cannot contain the "/" character'
+      'a%2Fb'   | 'cannot contain the "/" character'
+      '.'       | 'cannot be "." or ".."'
+      '..'      | 'cannot be "." or ".."'
+      '%2E%2E'  | 'cannot be "." or ".."'
+      nil       | 'should be a string or symbol'
+      1         | 'should be a string or symbol'
+      ['key']   | 'should be a string or symbol'
+    end
+
+    with_them do
+      before do
+        klass.instance_eval do
+          validates :config, key: true
+        end
+
+        allow(instance).to receive(:config).and_return(config)
+      end
+
+      it 'validates the instance' do
+        expect(instance.valid?).to be(error_message.nil?)
+
+        expect(instance.errors.messages_for(:config)).to contain_exactly(error_message) if error_message
+      end
+    end
+  end
+
+  describe described_class::ArrayOfStringsValidator do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:config, :valid_result) do
+      %w[a b]    | true
+      ['a', :b]  | true
+      []         | true
+      'a'        | false
+      nil        | false
+      ['a', 1]   | false
+      ['a', nil] | false
+      [['a']]    | false
+      { a: 'b' } | false
+    end
+
+    with_them do
+      before do
+        klass.instance_eval do
+          validates :config, array_of_strings: true
+        end
+
+        allow(instance).to receive(:config).and_return(config)
+      end
+
+      it 'validates the instance' do
+        expect(instance.valid?).to be(valid_result)
+
+        unless valid_result
+          expect(instance.errors.messages_for(:config))
+            .to contain_exactly('should be an array of strings')
+        end
+      end
+    end
+
+    context 'with a format' do
+      where(:config, :error_message) do
+        %w[a1 b2] | nil
+        %w[a1 b]  | 'contains elements that do not match the format'
+        ['a1', 1] | 'should be an array of strings'
+      end
+
+      with_them do
+        before do
+          klass.instance_eval do
+            validates :config, array_of_strings: { with: /\d/ }
+          end
+
+          allow(instance).to receive(:config).and_return(config)
+        end
+
+        it 'validates the instance' do
+          expect(instance.valid?).to be(error_message.nil?)
+
+          expect(instance.errors.messages_for(:config)).to contain_exactly(error_message) if error_message
+        end
+      end
+    end
+  end
+
+  describe described_class::ArrayOfStringsOrStringValidator do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:config, :valid_result) do
+      'a'        | true
+      :a         | true
+      %w[a b]    | true
+      []         | true
+      nil        | false
+      1          | false
+      ['a', 1]   | false
+      [['a']]    | false
+      { a: 'b' } | false
+    end
+
+    with_them do
+      before do
+        klass.instance_eval do
+          validates :config, array_of_strings_or_string: true
+        end
+
+        allow(instance).to receive(:config).and_return(config)
+      end
+
+      it 'validates the instance' do
+        expect(instance.valid?).to be(valid_result)
+
+        unless valid_result
+          expect(instance.errors.messages_for(:config))
+            .to contain_exactly('should be an array of strings or a string')
+        end
+      end
+    end
   end
 
   describe described_class::DurationValidator do
@@ -312,22 +614,143 @@ RSpec.describe Gitlab::Config::Entry::Validators, feature_category: :pipeline_co
             expect(instance.errors.messages_for(:config)).to include(/#{error_message}/) unless valid_result
           end
         end
+
+        context 'with a valid duration' do
+          let(:config) { '30m' }
+
+          it 'parses the value once and does not parse the limit again' do
+            expect(ChronicDuration).to receive(:parse).once.with('30m').and_call_original
+
+            expect(instance).to be_valid
+          end
+        end
       end
 
-      context 'when both limit and value are empty' do
-        before do
-          klass.instance_eval do
-            validates :config, duration: { limit: '' }
+      context 'when the limit uses the custom parser' do
+        let(:parser) do
+          Module.new do
+            def self.validate_duration(value)
+              value == 'max' ? 1.hour.to_i : ChronicDuration.parse(value)
+            end
           end
-
-          allow(instance).to receive(:config).and_return('')
         end
 
-        it 'validates duration and applies limit' do
+        before do
+          duration_parser = parser
+
+          klass.instance_eval do
+            validates :config, duration: { parser: duration_parser, limit: 'max' }
+          end
+
+          allow(instance).to receive(:config).and_return(config)
+        end
+
+        where(:config, :valid_result, :error_message) do
+          '30m'     | true  | nil
+          '2h'      | false | 'should not exceed the limit'
+          'invalid' | false | 'should be a duration'
+        end
+
+        with_them do
+          it 'parses the limit with the parser' do
+            expect(instance.valid?).to eq(valid_result)
+
+            expect(instance.errors.messages_for(:config)).to include(/#{error_message}/) unless valid_result
+          end
+        end
+      end
+
+      context 'when the value is invalid and a limit is set' do
+        before do
+          klass.instance_eval do
+            validates :config, duration: { limit: '1h' }
+          end
+
+          allow(instance).to receive(:config).and_return('invalid')
+        end
+
+        it 'adds both errors' do
           expect(instance).to be_invalid
 
-          expect(instance.errors.messages_for(:config)).to include(/should be a duration/)
-                                                       .and include(/should not exceed the limit/)
+          expect(instance.errors.messages_for(:config))
+            .to contain_exactly('should be a duration', 'should not exceed the limit')
+        end
+      end
+
+      context 'when the limit is invalid' do
+        where(limit: ['', 'invalid', '0'])
+
+        with_them do
+          it 'raises when the validation is defined' do
+            duration_limit = limit
+
+            expect do
+              klass.instance_eval do
+                validates :config, duration: { limit: duration_limit }
+              end
+            end.to raise_error(ArgumentError, /Invalid duration limit/)
+          end
+        end
+
+        it 'raises when the parser does not return a number for the limit' do
+          expect do
+            klass.instance_eval do
+              validates :config, duration: { parser: ::Gitlab::Ci::Build::DurationParser, limit: 'never' }
+            end
+          end.to raise_error(ArgumentError, /Invalid duration limit: "never"/)
+        end
+      end
+
+      context 'when ci_config_duration_validator_parse_once is disabled' do
+        let(:parser) do
+          Module.new do
+            def self.validate_duration(value)
+              value == 'max' ? 1.hour.to_i : ChronicDuration.parse(value)
+            end
+          end
+        end
+
+        before do
+          stub_feature_flags(ci_config_duration_validator_parse_once: false)
+
+          duration_options = options
+
+          klass.instance_eval do
+            validates :config, duration: duration_options
+          end
+
+          allow(instance).to receive(:config).and_return(config)
+        end
+
+        where(:options, :config, :errors) do
+          { limit: '1h' }                        | '30m'     | []
+          { limit: '1h' }                        | '2h'      | ['should not exceed the limit']
+          { limit: '1h' }                        | 'invalid' | ['should be a duration', 'should not exceed the limit']
+          { limit: '1h' }                        | ''        | ['should be a duration', 'should not exceed the limit']
+          { limit: '1h' }                        | 30        | ['should be a duration', 'should not exceed the limit']
+          { parser: ref(:parser) }               | 'max'     | []
+          { parser: ref(:parser), limit: 'max' } | '30m'     | ['should not exceed the limit']
+          { parser: ref(:parser), limit: 'max' } | 'invalid' | ['should be a duration', 'should not exceed the limit']
+        end
+
+        with_them do
+          it 'keeps the errors of the previous validation' do
+            instance.valid?
+
+            expect(instance.errors.messages_for(:config)).to match_array(errors)
+          end
+        end
+
+        context 'with a valid duration and a limit' do
+          let(:options) { { limit: '1h' } }
+          let(:config) { '30m' }
+
+          it 'parses the value twice and the limit on every validation' do
+            expect(ChronicDuration).to receive(:parse).twice.with('30m').and_call_original
+            expect(ChronicDuration).to receive(:parse).once.with('1h').and_call_original
+
+            expect(instance).to be_valid
+          end
         end
       end
     end

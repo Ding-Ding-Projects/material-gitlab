@@ -2,10 +2,11 @@
 
 require 'spec_helper'
 
-RSpec.describe ServicePing::DevopsReport do
+RSpec.describe ServicePing::DevopsReport, feature_category: :service_ping do
   let_it_be(:data) { { conv_index: {} }.to_json }
-  let_it_be(:subject) { described_class.new(Gitlab::Json.parse(data)) }
   let_it_be(:devops_report) { DevOpsReport::Metric.new }
+
+  subject(:service) { described_class.new(Gitlab::Json.parse(data)) }
 
   describe '#execute' do
     context 'when metric is persisted' do
@@ -16,7 +17,7 @@ RSpec.describe ServicePing::DevopsReport do
 
       it 'does not call `track_and_raise_for_dev_exception`' do
         expect(Gitlab::ErrorTracking).not_to receive(:track_and_raise_for_dev_exception)
-        subject.execute
+        service.execute
       end
     end
 
@@ -28,7 +29,7 @@ RSpec.describe ServicePing::DevopsReport do
 
       it 'calls `track_and_raise_for_dev_exception`' do
         expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
-        subject.execute
+        service.execute
       end
     end
 

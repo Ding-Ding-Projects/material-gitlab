@@ -7,14 +7,13 @@ describe('BetaFeaturesAlert', () => {
   const duoConfigurationSettingsPath = 'admin/gitlab_duo/configuration';
   const message = 'More features are available in beta. %{linkStart}Learn more%{linkEnd}.';
 
-  const createComponent = ({ props = {} } = {}) => {
+  const createComponent = () => {
     wrapper = shallowMount(BetaFeaturesAlert, {
       provide: {
         duoConfigurationSettingsPath,
       },
       propsData: {
         message,
-        ...props,
       },
       stubs: { GlSprintf },
     });

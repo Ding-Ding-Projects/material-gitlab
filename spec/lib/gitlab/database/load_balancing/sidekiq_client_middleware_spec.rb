@@ -17,7 +17,7 @@ RSpec.describe Gitlab::Database::LoadBalancing::SidekiqClientMiddleware, feature
   end
 
   def run_middleware
-    middleware.call(worker_class, job, nil, nil) {}
+    middleware.call(worker_class, job, nil, nil) { nil }
   end
 
   describe '#call', :database_replica do
@@ -63,6 +63,7 @@ RSpec.describe Gitlab::Database::LoadBalancing::SidekiqClientMiddleware, feature
 
     shared_examples_for 'mark data consistency location' do |data_consistency, worker_klass|
       let(:location) { '0/D525E3A8' }
+
       include_context 'when tracking WAL location reference'
 
       if worker_klass
@@ -163,8 +164,7 @@ RSpec.describe Gitlab::Database::LoadBalancing::SidekiqClientMiddleware, feature
 
       before do
         Gitlab::Database::LoadBalancing.each_load_balancer do |lb|
-          allow(lb).to receive(:primary_write_location).and_return(new_location)
-          allow(lb).to receive(:database_replica_location).and_return(new_location)
+          allow(lb).to receive_messages(primary_write_location: new_location, database_replica_location: new_location)
         end
       end
 

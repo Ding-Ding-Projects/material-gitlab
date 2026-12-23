@@ -92,33 +92,33 @@ RSpec.describe EpicEntity, feature_category: :portfolio_management do
 
   describe 'group attributes' do
     it 'exposes group_name' do
-      expect(subject[:group_name]).to eq(group.name)
+      expect(entity[:group_name]).to eq(group.name)
     end
 
     it 'exposes group_full_name' do
-      expect(subject[:group_full_name]).to eq(group.full_name)
+      expect(entity[:group_full_name]).to eq(group.full_name)
     end
 
     it 'exposes group_full_path' do
-      expect(subject[:group_full_path]).to eq(group.full_path)
+      expect(entity[:group_full_path]).to eq(group.full_path)
     end
   end
 
   describe 'confidential epic docs path' do
     context 'when epic is confidential' do
       it 'includes confidential_epics_docs_path' do
-        expect(subject[:confidential_epics_docs_path]).to be_present
-        expect(subject[:confidential_epics_docs_path]).to include('make-an-epic-confidential')
+        expect(entity[:confidential_epics_docs_path]).to be_present
+        expect(entity[:confidential_epics_docs_path]).to include('make-an-epic-confidential')
       end
     end
 
     context 'when epic is not confidential' do
       let_it_be(:public_epic, freeze: false) { create(:epic, group: group, confidential: false) }
 
-      subject { described_class.new(public_epic, request: request).as_json }
+      subject(:entity) { described_class.new(public_epic, request: request).as_json }
 
       it 'does not include confidential_epics_docs_path' do
-        expect(subject).not_to have_key(:confidential_epics_docs_path)
+        expect(entity).not_to have_key(:confidential_epics_docs_path)
       end
     end
   end

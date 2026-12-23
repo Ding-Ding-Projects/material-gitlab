@@ -21,6 +21,7 @@ RSpec.describe 'getting the requirement coverage for a group', feature_category:
       passed
       failed
       pending
+      notApplicable
     GRAPHQL
   end
 
@@ -89,7 +90,8 @@ RSpec.describe 'getting the requirement coverage for a group', feature_category:
 
         expect(graphql_data_at(:group, :compliance_requirement_coverage)).to eq({ "failed" => 0,
                                                                                   "passed" => 0,
-                                                                                  "pending" => 0 })
+                                                                                  "pending" => 0,
+                                                                                  "notApplicable" => 0 })
       end
     end
 
@@ -123,7 +125,8 @@ RSpec.describe 'getting the requirement coverage for a group', feature_category:
         expect(requirement_coverage).to eq({
           'passed' => 1,
           'failed' => 1,
-          'pending' => 1
+          'pending' => 1,
+          'notApplicable' => 0
         })
       end
     end
@@ -151,7 +154,39 @@ RSpec.describe 'getting the requirement coverage for a group', feature_category:
         expect(requirement_coverage).to eq({
           'passed' => 2,
           'failed' => 0,
-          'pending' => 0
+          'pending' => 0,
+          'notApplicable' => 0
+        })
+      end
+    end
+
+    context 'when requirements have not applicable controls' do
+      before do
+        create(:project_requirement_compliance_status,
+          project: project1,
+          compliance_requirement: requirement1,
+          pass_count: 2,
+          fail_count: 0,
+          pending_count: 0,
+          not_applicable_count: 1)
+
+        create(:project_requirement_compliance_status,
+          project: project2,
+          compliance_requirement: requirement2,
+          pass_count: 0,
+          fail_count: 0,
+          pending_count: 0,
+          not_applicable_count: 3)
+      end
+
+      it 'counts pass with not applicable as passed and only not applicable separately' do
+        post_graphql(query, current_user: current_user)
+
+        expect(requirement_coverage).to eq({
+          'passed' => 1,
+          'failed' => 0,
+          'pending' => 0,
+          'notApplicable' => 1
         })
       end
     end
@@ -163,7 +198,8 @@ RSpec.describe 'getting the requirement coverage for a group', feature_category:
         expect(requirement_coverage).to eq({
           'passed' => 0,
           'failed' => 0,
-          'pending' => 0
+          'pending' => 0,
+          'notApplicable' => 0
         })
       end
     end

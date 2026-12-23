@@ -63,39 +63,56 @@ describe('Project name availability alert', () => {
     expect(findAlert().exists()).toBe(false);
   });
 
-  describe('renders an alert', () => {
-    it('when name exists', async () => {
+  describe('when name exists', () => {
+    beforeEach(async () => {
       await createComponent({ projectName: 'Test 1' });
       await waitForQuery();
 
       await waitForPromises();
+    });
 
+    it('renders an alert', () => {
       expect(findAlert().exists()).toBe(true);
       expect(findAlert().text()).toContain('name');
       expect(findAlert().text()).not.toContain('path');
     });
+  });
 
-    it('when path exists', async () => {
+  describe('when path exists', () => {
+    beforeEach(async () => {
       await createComponent({ projectPath: 'test-2' });
       await waitForQuery();
 
       await waitForPromises();
+    });
 
+    it('renders an alert', () => {
       expect(findAlert().exists()).toBe(true);
       expect(findAlert().text()).toContain('path');
       expect(findAlert().text()).not.toContain('name');
     });
+  });
 
-    it('when both path and exist', async () => {
+  describe('when both path and name exist', () => {
+    beforeEach(async () => {
       await createComponent({ projectName: 'Test 1', projectPath: 'test-1' });
       await waitForQuery();
 
       await waitForPromises();
+    });
 
+    it('renders an alert', () => {
       expect(findAlert().exists()).toBe(true);
       expect(findAlert().text()).toContain('path');
       expect(findAlert().text()).toContain('name');
     });
+  });
+
+  it('emits on-loading while the availability query runs', async () => {
+    await createComponent({ projectName: 'Test 1' });
+    await waitForQuery();
+
+    expect(wrapper.emitted('on-loading')).toEqual([[true], [false]]);
   });
 
   describe('when namespace path is missing', () => {

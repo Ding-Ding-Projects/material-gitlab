@@ -19,7 +19,7 @@ describe('TablePart', () => {
       failCount: 1,
       complianceRequirement: { name: 'Requirement 1' },
       complianceFramework: { name: 'Framework 1', color: '#ff0000' },
-      project: { name: 'Project 1', webUrl: '/project/1' },
+      project: { name: 'Project 1', webPath: '/project/1' },
       updatedAt: '2023-01-01T00:00:00Z',
     },
     {
@@ -29,7 +29,7 @@ describe('TablePart', () => {
       failCount: 4,
       complianceRequirement: { name: 'Requirement 2' },
       complianceFramework: { name: 'Framework 2', color: '#00ff00' },
-      project: { name: 'Project 2', webUrl: '/project/2' },
+      project: { name: 'Project 2', webPath: '/project/2' },
       updatedAt: '2023-02-01T00:00:00Z',
     },
   ];
@@ -82,7 +82,7 @@ describe('TablePart', () => {
   it('renders project link in project cell', () => {
     const projectLink = wrapper.findComponent(GlLink);
     expect(projectLink.exists()).toBe(true);
-    expect(projectLink.attributes('href')).toBe(mockItems[0].project.webUrl);
+    expect(projectLink.attributes('href')).toBe(mockItems[0].project.webPath);
     expect(projectLink.text()).toBe(mockItems[0].project.name);
   });
 
@@ -103,15 +103,24 @@ describe('TablePart', () => {
       createComponent();
     });
 
-    it('emits row-selected when a row is selected', async () => {
-      await wrapper.findComponent(GlTable).find('tbody > tr').trigger('click');
-      expect(wrapper.emitted('row-selected')[0][0]).toEqual(mockItems[0]);
+    describe('when a row is selected', () => {
+      beforeEach(async () => {
+        await wrapper.findComponent(GlTable).find('tbody > tr').trigger('click');
+      });
+
+      it('emits row-selected', () => {
+        expect(wrapper.emitted('row-selected')[0][0]).toEqual(mockItems[0]);
+      });
     });
 
-    it('emits row-selected when view details button is clicked', async () => {
-      await findDetailsButton().trigger('click');
+    describe('when view details button is clicked', () => {
+      beforeEach(async () => {
+        await findDetailsButton().trigger('click');
+      });
 
-      expect(wrapper.emitted('row-selected')[0][0]).toEqual(mockItems[0]);
+      it('emits row-selected', () => {
+        expect(wrapper.emitted('row-selected')[0][0]).toEqual(mockItems[0]);
+      });
     });
   });
 });

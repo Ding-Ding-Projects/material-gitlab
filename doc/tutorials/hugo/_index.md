@@ -1,8 +1,9 @@
 ---
 stage: Plan
-group: Knowledge
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Planner Intelligence
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 'Tutorial: Build, test, and deploy your Hugo site with GitLab'
+description: Build, test, and deploy a Hugo static site to GitLab Pages with a CI/CD pipeline.
 ---
 
 <!-- vale gitlab_base.FutureTense = NO -->
@@ -49,14 +50,14 @@ If you haven't done so already, create a blank GitLab project for your Hugo site
 
 To create a blank project, in GitLab:
 
-1. In the upper-right corner, select **Create new** ({{< icon name="plus" >}}) and **New project/repository**.
-1. Select **Create blank project**.
+1. In the upper-right corner, select {{< ui text="Create new" >}} ({{< icon name="plus" >}}) and {{< ui text="New project/repository" >}}.
+1. Select {{< ui text="ProjectsNew|Create blank project" >}}.
 1. Enter the project details:
-   - In the **Project name** field, enter the name of your project. The name must start with a lowercase or uppercase letter (`a-zA-Z`), digit (`0-9`), emoji, or underscore (`_`). It can also contain dots (`.`), pluses (`+`), dashes (`-`), or spaces.
-   - In the **Project slug** field, enter the path to your project. The GitLab instance uses the slug as the URL path to the project. To change the slug, first enter the project name, then change the slug.
-   - The **Visibility Level** can be either Private or Public. If you choose Private, your website is still publicly available, but your code remains private.
-   - Because you're pushing an existing repository, clear the box to **Initialize repository with a README**.
-1. When you're ready, select **Create project**.
+   - In the {{< ui text="Project name" >}} text box, enter the name of your project. The name must start with a lowercase or uppercase letter (`a-zA-Z`), digit (`0-9`), emoji, or underscore (`_`). It can also contain dots (`.`), pluses (`+`), dashes (`-`), or spaces.
+   - In the {{< ui text="Project slug" >}} text box, enter the path to your project. The GitLab instance uses the slug as the URL path to the project. To change the slug, first enter the project name, then change the slug.
+   - The {{< ui text="ProjectsNew|Visibility Level" >}} can be either Private or Public. If you choose Private, your website is still publicly available, but your code remains private.
+   - Because you're pushing an existing repository, clear the box to {{< ui text="ProjectsNew|Initialize repository with a README" >}}.
+1. When you're ready, select {{< ui text="Create project" >}}.
 1. You should see instructions for pushing your code to this new project. You'll need those instructions in the next step.
 
 You now have a home for your Hugo site!
@@ -100,10 +101,10 @@ You specify your configuration options in a special file called `.gitlab-ci.yml`
 
 To create a `.gitlab-ci.yml` file using the Hugo template:
 
-1. In the left sidebar, select **Code** > **Repository**.
-1. Above the file list, select the plus icon ( + ), then select **New file** from the dropdown list.
+1. In the left sidebar, select {{< ui text="Navigation|Code" >}} > {{< ui text="Repository" >}}.
+1. Above the file list, select the plus icon ({{< icon name="plus" >}}), then select {{< ui text="Repository|New file" >}} from the dropdown list.
 1. For the filename, enter `.gitlab-ci.yml`. Don't omit the period at the beginning.
-1. Select the **Apply a template** dropdown list, then enter "Hugo" in the filter box.
+1. Select the {{< ui text="Apply a template" >}} dropdown list, then enter "Hugo" in the filter box.
 1. Select the result **Hugo**, and your file is populated with all the code you need to build your Hugo site using CI/CD.
 
 Let's take a closer look at what's happening in this `.gitlab-ci.yml` file.
@@ -143,7 +144,7 @@ create-pages:  # a user-defined job that builds your pages and saves them to the
   `rules`, you're checking that this commit was made on the default branch. Typically, you wouldn't want to build and
   deploy the live site from another branch.
 
-You don't need to add anything else to this file. When you're ready, select **Commit changes** at the top of the page.
+You don't need to add anything else to this file. When you're ready, select {{< ui text="Commit changes" >}} at the top of the page.
 
 You've just triggered a pipeline to build your Hugo site!
 
@@ -151,11 +152,11 @@ You've just triggered a pipeline to build your Hugo site!
 
 If you're quick, you can see GitLab build and deploy your site.
 
-From the left-hand navigation, select **Build** > **Pipelines**.
+In the left sidebar, select {{< ui text="Navigation|Build" >}} > {{< ui text="Pipelines" >}}.
 
 You see that GitLab has run your `test` and `create-pages` jobs.
 
-To view your site, when the pipeline is finished, on the left-hand navigation, select **Deploy** > **Pages** to find the link to your Pages website.
+To view your site, when the pipeline is finished, in the left sidebar, select {{< ui text="Navigation|Deploy" >}} > {{< ui text="Pages" >}} to find the link to your Pages website.
 
 ### Add your Hugo configuration options
 
@@ -167,9 +168,9 @@ When you first view your Hugo site, the stylesheet won't work. Don't worry, you 
 
 ### Find your GitLab Pages URL
 
-When the pipeline is finished, go to **Deploy** > **Pages** to find the link to your Pages website.
+When the pipeline is finished, go to {{< ui text="Navigation|Deploy" >}} > {{< ui text="Pages" >}} to find the link to your Pages website.
 
-The `pages` job in your pipeline has deployed the contents of your `public` directory to GitLab Pages. Under **Access pages**, you should see the link in the format: `https://<your-namespace>.gitlab.io/<project-path>`.
+The `pages` job in your pipeline has deployed the contents of your `public` directory to GitLab Pages. Under {{< ui text="GitLabPages|Access pages" >}}, you should see the link in the format: `https://<your-namespace>.gitlab.io/<project-path>`.
 
 You won't see this link if you haven't yet run your pipeline.
 
@@ -179,9 +180,9 @@ Select the displayed link to view your site. You need to change the `BaseURL` se
 
 If your Hugo site is stored in a private repository, you'll need to change your permissions so the Pages site is visible. Otherwise, it's visible to project members only. To change the site permissions:
 
-1. Go to **Settings** > **General** > **Visibility, project features, permissions**.
-1. Scroll down to the **Pages** section and select **Everyone** from the dropdown list.
-1. Select **Save changes**.
+1. Go to {{< ui text="Settings" >}} > {{< ui text="General" >}} > {{< ui text="Visibility, project features, permissions" >}}.
+1. Scroll down to the {{< ui text="ProjectSettings|Pages" >}} section and select {{< ui text="ProjectSettings|Everyone" >}} from the dropdown list.
+1. Select {{< ui text="Save changes" >}}.
 
 Now everyone can see the site at the URL.
 

@@ -10,6 +10,7 @@ import { createAlert } from '~/alert';
 import GroupScannersOverview from 'ee/security_configuration/components/scan_profiles/group_scanners_overview.vue';
 import StatisticsCardRow from 'ee/security_configuration/components/scan_profiles/statistics_card_row.vue';
 import ProjectsListModal from 'ee/security_configuration/components/scan_profiles/projects_list_modal.vue';
+import ScanProfileDrawer from 'ee/security_configuration/components/scan_profiles/scan_profile_drawer.vue';
 import SegmentedBar from 'ee/security_inventory/components/segmented_bar.vue';
 import ScanTypeCell from '~/security_configuration/components/scan_profiles/scan_type_cell.vue';
 import groupAvailableSecurityScanProfilesQuery from 'ee/security_configuration/graphql/scan_profiles/group_available_security_scan_profiles.query.graphql';
@@ -17,6 +18,7 @@ import groupAnalyzerStatusesQuery from 'ee/security_configuration/graphql/scan_p
 import groupSecurityPostureCountersQuery from 'ee/security_configuration/graphql/scan_profiles/group_security_posture_counters.query.graphql';
 import { ROUTE_ENABLE_SCANNERS } from 'ee/security_configuration/components/enable_scanners_wizard/constants';
 import {
+  mockGroupUserPermissions,
   mockScanner,
   mockScanner2,
   mockAnalyzerStatus,
@@ -39,6 +41,7 @@ describe('GroupScannersOverview', () => {
         group: {
           id: 'gid://gitlab/Group/1',
           name: GROUP_FULL_PATH,
+          userPermissions: mockGroupUserPermissions,
           availableSecurityScanProfiles: scanners,
           __typename: 'Group',
         },
@@ -82,6 +85,7 @@ describe('GroupScannersOverview', () => {
       provide: {
         groupFullPath: GROUP_FULL_PATH,
         groupId: '1',
+        namespaceId: '1',
         securityInventoryPath: SECURITY_INVENTORY_PATH,
       },
       directives: {
@@ -100,6 +104,10 @@ describe('GroupScannersOverview', () => {
   const findEnableScannersButtonWrapper = () =>
     wrapper.findByTestId('enable-scanners-button-wrapper');
   const findViewDetailsButton = () => wrapper.findComponentByTestId('view-details-button');
+  const findManageProfilesButton = () => wrapper.findComponentByTestId('manage-profiles-button');
+  const findManageProfilesButtons = () =>
+    wrapper.findAllComponents('[data-testid="manage-profiles-button"]');
+  const findScanProfileDrawer = () => wrapper.findComponent(ScanProfileDrawer);
   const findStatisticsCardRow = () => wrapper.findComponent(StatisticsCardRow);
   const findProjectsModal = () => wrapper.findComponent(ProjectsListModal);
   const findCoverageHeaderInfoIcon = () =>
@@ -128,6 +136,124 @@ describe('GroupScannersOverview', () => {
     });
   });
 
+  describe('managing profiles', () => {
+    beforeEach(async () => {
+      createComponent();
+
+      await waitForPromises();
+    });
+
+    it('renders a "Manage profiles" button', () => {
+      expect(findManageProfilesButton().exists()).toBe(true);
+    });
+
+    it('renders the scan profile drawer closed', () => {
+      expect(findScanProfileDrawer().props()).toMatchObject({
+        open: false,
+        scanType: '',
+      });
+    });
+
+    describe('when the button is clicked', () => {
+      it('opens the drawer for the scanner in the row', async () => {
+        findManageProfilesButton().vm.$emit('click');
+        await nextTick();
+
+        expect(findScanProfileDrawer().props()).toMatchObject({
+          open: true,
+          scanType: mockScanner.scanType,
+        });
+      });
+    });
+
+    describe('when the drawer emits close', () => {
+      it('closes the drawer but keeps the scan type', async () => {
+        findManageProfilesButton().vm.$emit('click');
+        await nextTick();
+
+        findScanProfileDrawer().vm.$emit('close');
+        await nextTick();
+
+        expect(findScanProfileDrawer().props()).toMatchObject({
+          open: false,
+          scanType: mockScanner.scanType,
+        });
+      });
+    });
+
+    describe('with a scanner that cannot be managed', () => {
+      beforeEach(async () => {
+        createComponent({
+          availableScannersResolver: createAvailableScannersResolver([
+            { ...mockScanner, scanType: 'BUSINESS_LOGIC' },
+          ]),
+        });
+
+        await waitForPromises();
+      });
+
+      it('does not render a "Manage profiles" button', () => {
+        expect(findManageProfilesButton().exists()).toBe(false);
+      });
+    });
+
+    describe('with secret detection and SAST scanners', () => {
+      beforeEach(async () => {
+        createComponent({
+          availableScannersResolver: createAvailableScannersResolver([mockScanner, mockScanner2]),
+        });
+
+        await waitForPromises();
+      });
+
+      it('renders a row for both scanners', () => {
+        expect(findScanTypeCells()).toHaveLength(2);
+      });
+
+      it('renders a "Manage profiles" button for both scanners', () => {
+        expect(findManageProfilesButtons()).toHaveLength(2);
+      });
+
+      it('opens the drawer for the scan type of the clicked button', async () => {
+        findManageProfilesButtons().at(1).vm.$emit('click');
+        await nextTick();
+
+        expect(findScanProfileDrawer().props('scanType')).toBe(mockScanner2.scanType);
+      });
+    });
+
+    describe('with a dependency scanning scanner', () => {
+      const dependencyScanningScanner = {
+        ...mockScanner2,
+        id: 'gid://gitlab/Security::ScanProfile/3',
+        name: 'Dependency Scanning Profile',
+        scanType: 'DEPENDENCY_SCANNING',
+      };
+
+      beforeEach(async () => {
+        createComponent({
+          availableScannersResolver: createAvailableScannersResolver([
+            mockScanner,
+            dependencyScanningScanner,
+          ]),
+        });
+
+        await waitForPromises();
+      });
+
+      it('renders a "Manage profiles" button per scanner', () => {
+        expect(findManageProfilesButtons()).toHaveLength(2);
+      });
+
+      it('passes dependency scanning to the drawer', async () => {
+        findManageProfilesButtons().at(1).vm.$emit('click');
+        await nextTick();
+
+        expect(findScanProfileDrawer().props('scanType')).toBe('DEPENDENCY_SCANNING');
+      });
+    });
+  });
+
   describe('enable scanners button', () => {
     describe('when at least one scanner has not-enabled projects', () => {
       beforeEach(async () => {
@@ -144,6 +270,24 @@ describe('GroupScannersOverview', () => {
 
       it('shows no tooltip', () => {
         expect(getBinding(findEnableScannersButtonWrapper().element, 'gl-tooltip').value).toBe('');
+      });
+    });
+
+    describe('when the Skill Analyzer scanner has not-enabled projects', () => {
+      beforeEach(async () => {
+        createComponent({
+          availableScannersResolver: createAvailableScannersResolver([
+            { ...mockScanner, scanType: 'SKILL_ANALYZER' },
+          ]),
+          analyzerStatusesResolver: createAnalyzerStatusesResolver([
+            { ...mockAnalyzerStatus, analyzerType: 'SKILL_ANALYZER', notConfigured: 2 },
+          ]),
+        });
+        await waitForPromises();
+      });
+
+      it('reads the SKILL_ANALYZER analyzer status and enables the button', () => {
+        expect(findEnableScannersButton().props('disabled')).toBe(false);
       });
     });
 
@@ -228,23 +372,26 @@ describe('GroupScannersOverview', () => {
       expect(findScanTypeCells()).toHaveLength(1);
     });
 
-    it('renders one row per scan type when multiple profiles share a scan type', async () => {
-      createComponent({
-        availableScannersResolver: createAvailableScannersResolver([
-          mockScanner,
-          {
-            ...mockScanner,
-            id: 'gid://gitlab/Security::ScanProfile/3',
-            name: 'Secret Detection Custom',
-            gitlabRecommended: false,
-          },
-          mockScanner2,
-        ]),
+    describe('when multiple profiles share a scan type', () => {
+      beforeEach(async () => {
+        createComponent({
+          availableScannersResolver: createAvailableScannersResolver([
+            mockScanner,
+            {
+              ...mockScanner,
+              id: 'gid://gitlab/Security::ScanProfile/3',
+              name: 'Secret Detection Custom',
+              gitlabRecommended: false,
+            },
+            mockScanner2,
+          ]),
+        });
+        await waitForPromises();
       });
 
-      await waitForPromises();
-
-      expect(findScanTypeCells()).toHaveLength(2);
+      it('renders one row per scan type', () => {
+        expect(findScanTypeCells()).toHaveLength(2);
+      });
     });
 
     it('keeps the recommended profile per scan type regardless of API response order', async () => {
@@ -396,27 +543,42 @@ describe('GroupScannersOverview', () => {
           {
             title: 'Stale scans',
             value: 4,
-            description: 'Projects not scanned in 90+ days',
+            description:
+              'Projects with a scanner missing from three consecutive default branch pipelines',
             filters: { hasStale: true },
           },
         ]);
       });
     });
 
+    it('renders the posture counter total in the card', async () => {
+      createComponent({
+        postureCountersResolver: createPostureCountersResolver({
+          ...mockSecurityPostureCounters,
+          total: 12,
+        }),
+      });
+
+      await waitForPromises();
+
+      expect(wrapper.text()).toContain('7 of 12 projects have scanners enabled');
+    });
+
     describe('on error', () => {
-      it.each(['analyzerStatuses', 'postureCounters'])(
-        'shows the error state and creates an alert when the %s query fails',
-        async (query) => {
+      describe.each(['analyzerStatuses', 'postureCounters'])('and the %s query fails', (query) => {
+        beforeEach(async () => {
           createComponent({ [`${query}Resolver`]: jest.fn().mockRejectedValue(new Error()) });
 
           await waitForPromises();
+        });
 
+        it('shows the error state and creates an alert', () => {
           expect(findStatisticsCardRow().props('error')).toBe(true);
           expect(createAlert).toHaveBeenCalledWith({
             message: 'Failed to load scanner statistics',
           });
-        },
-      );
+        });
+      });
     });
   });
 
@@ -435,31 +597,38 @@ describe('GroupScannersOverview', () => {
       await openModalForCard(2);
     });
 
-    it('opens the projects modal with the card filters and title when a card emits view-projects', () => {
-      expect(showProjectsModal).toHaveBeenCalled();
-      expect(findProjectsModal().props('title')).toBe('Needs attention');
-      expect(findProjectsModal().props('filters')).toEqual({ hasFailedOrWarning: true });
+    describe('when a card emits view-projects', () => {
+      it('opens the projects modal with the card filters and title', () => {
+        expect(showProjectsModal).toHaveBeenCalled();
+        expect(findProjectsModal().props('title')).toBe('Needs attention');
+        expect(findProjectsModal().props('filters')).toEqual({ hasFailedOrWarning: true });
+      });
     });
 
-    it('clears the selected filters and title when the modal is hidden', async () => {
-      findProjectsModal().vm.$emit('hidden');
-      await nextTick();
+    describe('when the modal is hidden', () => {
+      it('clears the selected filters and title', async () => {
+        findProjectsModal().vm.$emit('hidden');
+        await nextTick();
 
-      expect(findProjectsModal().props('title')).toBe('');
-      expect(findProjectsModal().props('filters')).toEqual({});
+        expect(findProjectsModal().props('title')).toBe('');
+        expect(findProjectsModal().props('filters')).toEqual({});
+      });
     });
   });
 
   describe('empty state', () => {
-    it('renders empty state text when there are no scanners', async () => {
-      createComponent({ availableScannersResolver: createAvailableScannersResolver([]) });
+    describe('when there are no scanners', () => {
+      beforeEach(async () => {
+        createComponent({ availableScannersResolver: createAvailableScannersResolver([]) });
+        await waitForPromises();
+      });
 
-      await waitForPromises();
-
-      expect(wrapper.text()).toContain('No scanners enabled yet');
-      expect(wrapper.text()).toContain(
-        'Enable security scanning to automatically detect vulnerabilities in your projects.',
-      );
+      it('renders empty state text', () => {
+        expect(wrapper.text()).toContain('No scanners enabled yet');
+        expect(wrapper.text()).toContain(
+          'Enable security scanning to automatically detect vulnerabilities in your projects.',
+        );
+      });
     });
   });
 });

@@ -3,6 +3,10 @@
 require 'spec_helper'
 
 RSpec.describe Analytics::CycleAnalytics::NamespaceAggregatorService, feature_category: :value_stream_management do
+  before do
+    stub_feature_flags(vsa_reduced_cron_limits: false)
+  end
+
   let!(:group) { create(:group) }
   let!(:aggregation) { create(:cycle_analytics_aggregation, :enabled, namespace: group) }
   let(:mode) { :incremental }
@@ -88,11 +92,18 @@ RSpec.describe Analytics::CycleAnalytics::NamespaceAggregatorService, feature_ca
 
     context 'when merge requests and issues are present for the configured VSA stages' do
       let(:project) { create(:project, namespace: group) }
-      let!(:merge_request) { create(:merge_request, :with_merged_metrics, project: project) }
+      let(:mr_source_project) { create(:project, :small_repo, namespace: group) }
+      let!(:merge_request) do
+        create(:merge_request, :with_merged_metrics,
+          project: project, source_project: mr_source_project)
+      end
+
       let!(:issue1) { create(:issue, project: project, closed_at: Time.current) }
       let!(:issue2) { create(:issue, project: project, closed_at: Time.current) }
 
       before do
+        create_default(:cycle_analytics_value_stream, namespace: group)
+
         create(
           :cycle_analytics_stage,
           namespace: group,
@@ -125,8 +136,16 @@ RSpec.describe Analytics::CycleAnalytics::NamespaceAggregatorService, feature_ca
       let(:mode) { :full }
 
       let(:project) { create(:project, namespace: group) }
-      let!(:merge_request_1) { create(:merge_request, :with_merged_metrics, :unique_branches, project: project) }
-      let!(:merge_request_2) { create(:merge_request, :with_merged_metrics, :unique_branches, project: project) }
+      let(:mr_source_project) { create(:project, :small_repo, namespace: group) }
+      let!(:merge_request_1) do
+        create(:merge_request, :with_merged_metrics, :unique_branches,
+          project: project, source_project: mr_source_project)
+      end
+
+      let!(:merge_request_2) do
+        create(:merge_request, :with_merged_metrics, :unique_branches,
+          project: project, source_project: mr_source_project)
+      end
 
       before do
         create(

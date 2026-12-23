@@ -54,10 +54,30 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
     end
   end
 
+  shared_examples 'without an uploaded file' do |association|
+    context 'without a file param' do
+      let(:file) { nil }
+
+      it 'returns bad request', :aggregate_failures do
+        expect { subject }.not_to change { group.public_send(association).count }
+        expect(response).to have_gitlab_http_status(:bad_request)
+      end
+    end
+
+    context 'with a string file param' do
+      let(:file) { 'not-a-file' }
+
+      it 'returns bad request', :aggregate_failures do
+        expect { subject }.not_to change { group.public_send(association).count }
+        expect(response).to have_gitlab_http_status(:bad_request)
+      end
+    end
+  end
+
   shared_examples 'without permission' do
     context 'with invalid user' do
       before do
-        user = double('bad_user', id: 999)
+        user = instance_double(User, id: non_existing_record_id)
         token_header = "Bearer #{build_jwt(user).encoded}"
         request.headers['HTTP_AUTHORIZATION'] = token_header
       end
@@ -75,7 +95,10 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
 
     context 'with invalid group access token' do
       let_it_be_with_reload(:user) { create(:user, :project_bot) }
-      let_it_be_with_reload(:token) { create(:personal_access_token, user: user, scopes: [Gitlab::Auth::READ_API_SCOPE]) }
+      let_it_be_with_reload(:token) do
+        create(:personal_access_token, user: user, scopes: [Gitlab::Auth::READ_API_SCOPE])
+      end
+
       let_it_be(:jwt) { build_jwt(token) }
 
       it { is_expected.to have_gitlab_http_status(:not_found) }
@@ -102,13 +125,17 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
     end
 
     context 'with revoked deploy token' do
-      let_it_be_with_reload(:user) { create(:deploy_token, :revoked, :group, :dependency_proxy_scopes, groups: [group]) }
+      let_it_be_with_reload(:user) do
+        create(:deploy_token, :revoked, :group, :dependency_proxy_scopes, groups: [group])
+      end
 
       it { is_expected.to have_gitlab_http_status(:unauthorized) }
     end
 
     context 'with expired deploy token' do
-      let_it_be_with_reload(:user) { create(:deploy_token, :expired, :group, :dependency_proxy_scopes, groups: [group]) }
+      let_it_be_with_reload(:user) do
+        create(:deploy_token, :expired, :group, :dependency_proxy_scopes, groups: [group])
+      end
 
       it { is_expected.to have_gitlab_http_status(:unauthorized) }
     end
@@ -121,10 +148,13 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
 
     context 'when a group is not found' do
       before do
-        expect(Group).to receive(:find_by_full_path).and_return(nil)
+        allow(Group).to receive(:find_by_full_path).and_return(nil)
       end
 
-      it { is_expected.to have_gitlab_http_status(:not_found) }
+      it 'returns not found', :aggregate_failures do
+        expect(subject).to have_gitlab_http_status(:not_found)
+        expect(Group).to have_received(:find_by_full_path).once
+      end
     end
 
     context 'when user is not found' do
@@ -137,7 +167,7 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
   end
 
   shared_examples 'not found when disabled' do
-    context 'feature disabled' do
+    context 'when feature is disabled' do
       before do
         disable_dependency_proxy
       end
@@ -173,23 +203,31 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
       end
     end
 
-    before do
-      group.add_guest(user)
-    end
-
     # When authenticating with a job token, the encoded token has the same structure
     # as the token built when authenticating with a user
     context 'with a valid user or a job token' do
+      before_all do
+        group.add_guest(user)
+      end
+
       it_behaves_like 'sends Workhorse instructions'
 
       context 'with a job token triggered by a group access token user' do
         let_it_be_with_reload(:user) { create(:user, :project_bot) }
+
+        before_all do
+          group.add_guest(user)
+        end
 
         it_behaves_like 'sends Workhorse instructions'
       end
 
       context 'with a job token triggered by a service account user' do
         let_it_be_with_reload(:user) { create(:user, :service_account) }
+
+        before_all do
+          group.add_guest(user)
+        end
 
         it_behaves_like 'sends Workhorse instructions'
       end
@@ -200,6 +238,10 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
       let_it_be_with_reload(:token) { create(:personal_access_token, user: user) }
       let_it_be(:jwt) { build_jwt(token) }
 
+      before_all do
+        group.add_guest(user)
+      end
+
       before do
         token.update_column(:scopes, Gitlab::Auth::REGISTRY_SCOPES)
       end
@@ -209,6 +251,10 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
 
     context 'with a deploy token' do
       let_it_be_with_reload(:user) { create(:deploy_token, :dependency_proxy_scopes, :group, groups: [group]) }
+
+      before_all do
+        group.add_guest(user)
+      end
 
       it_behaves_like 'sends Workhorse instructions'
     end
@@ -331,14 +377,14 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
       end
     end
 
-    subject { get_manifest(tag) }
+    subject(:controller_action) { get_manifest(tag) }
 
-    context 'feature enabled' do
+    context 'when feature is enabled' do
       it_behaves_like 'without a token'
       it_behaves_like 'without permission'
       it_behaves_like 'rejects virtual_registry service_type'
 
-      context 'remote token request fails' do
+      context 'when remote token request fails' do
         let(:token_response) do
           {
             status: :error,
@@ -347,19 +393,63 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
           }
         end
 
-        before do
+        before_all do
           group.add_guest(user)
         end
 
         it 'proxies status from the remote token request', :aggregate_failures do
-          subject
+          controller_action
 
           expect(response).to have_gitlab_http_status(:service_unavailable)
           expect(response.body).to eq('Service Unavailable')
         end
       end
 
-      context 'remote manifest request fails' do
+      context 'when the registry is unreachable' do
+        let(:token_response) do
+          {
+            status: :error,
+            message: 'Failed to open TCP connection',
+            http_status: 503,
+            reason: :upstream_request_failed
+          }
+        end
+
+        before_all do
+          group.add_guest(user)
+        end
+
+        context 'when the manifest is cached' do
+          before do
+            # Undoes the `execute` stub from the outer `before` so the real
+            # lookup runs.
+            allow(DependencyProxy::FindCachedManifestService).to receive(:new).and_call_original
+            allow(Gitlab::HTTP).to receive(:head).and_raise(SocketError)
+          end
+
+          it 'serves the manifest from the cache' do
+            controller_action
+
+            expect(response).to have_gitlab_http_status(:ok)
+          end
+
+          it_behaves_like 'a package tracking event', described_class.name, 'pull_manifest_from_cache', false
+        end
+
+        context 'when the manifest is not cached' do
+          let(:pull_response) { { status: :success, manifest: nil, from_cache: false } }
+
+          it 'omits the Authorization header instead of sending an empty bearer token' do
+            controller_action
+
+            _, send_data = workhorse_send_data
+
+            expect(send_data['Headers'].to_h).not_to have_key('Authorization')
+          end
+        end
+      end
+
+      context 'when remote manifest request fails' do
         let(:pull_response) do
           {
             status: :error,
@@ -368,12 +458,12 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
           }
         end
 
-        before do
+        before_all do
           group.add_guest(user)
         end
 
         it 'proxies status from the remote manifest request', :aggregate_failures do
-          subject
+          controller_action
 
           expect(response).to have_gitlab_http_status(:bad_request)
           expect(response.body).to be_empty
@@ -396,7 +486,7 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
             .with(service_account, scoped_user.id, context: :authentication)
             .and_call_original
 
-          subject
+          controller_action
 
           expect(response).to have_gitlab_http_status(:ok)
         end
@@ -405,7 +495,7 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
           let_it_be_with_reload(:scoped_user) { create(:user) }
 
           it 'denies access' do
-            subject
+            controller_action
 
             expect(response).to have_gitlab_http_status(:not_found)
           end
@@ -415,7 +505,7 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
           let(:jwt) { build_jwt(service_account) }
 
           it 'denies access' do
-            subject
+            controller_action
 
             expect(response).to have_gitlab_http_status(:not_found)
           end
@@ -433,7 +523,7 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
           it 'denies access without linking composite identity' do
             expect(::Gitlab::Auth::Identity).not_to receive(:link_from_scoped_user_id)
 
-            subject
+            controller_action
 
             expect(response).to have_gitlab_http_status(:not_found)
           end
@@ -442,7 +532,7 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
 
       # When authenticating with a job token, the encoded token is the same as
       # that built when authenticating with a user
-      context 'a valid user or a job token' do
+      context 'with a valid user or a job token' do
         before_all do
           group.add_guest(user)
         end
@@ -456,7 +546,7 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
           end
 
           it 'returns Workhorse send-url instructions', :aggregate_failures do
-            subject
+            controller_action
 
             expect(response).to have_gitlab_http_status(:ok)
 
@@ -494,7 +584,7 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
           it_behaves_like 'with invalid path'
 
           it 'returns Workhorse send-dependency instructions', :aggregate_failures do
-            subject
+            controller_action
 
             send_data_type, send_data = workhorse_send_data
             header, url, ssrf_filter, allow_localhost, allowed_endpoints = send_data
@@ -533,21 +623,23 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
         end
       end
 
-      context 'a valid deploy token' do
+      context 'with a valid deploy token' do
         let_it_be_with_reload(:user) { create(:deploy_token, :dependency_proxy_scopes, :group, groups: [group]) }
 
         it_behaves_like 'a successful manifest pull'
 
-        context 'pulling from a subgroup' do
+        context 'when pulling from a subgroup' do
           let_it_be_with_reload(:parent_group) { create(:group) }
           let_it_be_with_reload(:group) { create(:group, parent: parent_group) }
-          let_it_be_with_reload(:user) { create(:deploy_token, :dependency_proxy_scopes, :group, groups: [parent_group]) }
+          let_it_be_with_reload(:user) do
+            create(:deploy_token, :dependency_proxy_scopes, :group, groups: [parent_group])
+          end
 
           it_behaves_like 'a successful manifest pull'
         end
       end
 
-      context 'a valid group access token' do
+      context 'with a valid group access token' do
         let_it_be_with_reload(:user) { create(:user, :project_bot) }
         let_it_be_with_reload(:token) { create(:personal_access_token, :dependency_proxy_scopes, user: user) }
         let_it_be(:jwt) { build_jwt(token) }
@@ -582,23 +674,23 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
           end
         end
 
-        before do
+        before_all do
           group.add_guest(user)
         end
 
-        context 'scoped to the group being accessed' do
+        context 'when scoped to the group being accessed' do
           let(:boundary_group) { group }
 
           it_behaves_like 'a successful manifest pull'
         end
 
-        context 'scoped to a different group' do
+        context 'when scoped to a different group' do
           let(:boundary_group) { other_group }
 
           it_behaves_like 'a denied pull'
         end
 
-        context 'scoped to the group but holding an unrelated permission' do
+        context 'when scoped to the group but holding an unrelated permission' do
           let(:boundary_group) { group }
           let(:permissions) { [:update_dependency_proxy] }
 
@@ -612,7 +704,7 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
 
         let(:jwt) { build_jwt(token) }
 
-        before do
+        before_all do
           group.add_guest(user)
         end
 
@@ -625,7 +717,7 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
           end
 
           it 'is denied' do
-            subject
+            controller_action
 
             expect(response).to have_gitlab_http_status(:not_found)
           end
@@ -649,20 +741,28 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
 
     let(:blob_sha) { blob.file_name.sub('.gz', '') }
 
-    subject { get_blob }
+    subject(:controller_action) { get_blob }
 
-    context 'feature enabled' do
+    context 'when feature is enabled' do
       it_behaves_like 'without a token'
       it_behaves_like 'without permission'
       it_behaves_like 'rejects virtual_registry service_type'
 
-      context 'a valid user' do
+      context 'with a valid user' do
         before_all do
           group.add_guest(user)
         end
 
         it_behaves_like 'a successful blob pull'
         it_behaves_like 'a package tracking event', described_class.name, 'pull_blob_from_cache', false
+
+        it 'serves the cached blob without requesting an upstream token', :aggregate_failures do
+          expect(DependencyProxy::RequestTokenService).not_to receive(:new)
+
+          controller_action
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
 
         context 'when remote object storage enabled' do
           before do
@@ -674,7 +774,7 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
           end
 
           it 'returns Workhorse send-url instructions', :aggregate_failures do
-            subject
+            controller_action
 
             expect(response).to have_gitlab_http_status(:ok)
 
@@ -706,11 +806,53 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
           end
         end
 
+        context 'when remote object storage has Google CDN enabled' do
+          let(:cdn_url) { 'https://cdn.example.com' }
+
+          before do
+            stub_dependency_proxy_object_storage(
+              cdn: {
+                provider: 'Google',
+                url: cdn_url,
+                key_name: 'test-key',
+                key: Base64.urlsafe_encode64('12345')
+              }
+            )
+
+            allow_next_instance_of(::DependencyProxy::FileUploader) do |instance|
+              allow(instance).to receive(:file_storage?).and_return(false)
+            end
+
+            request.env['REMOTE_ADDR'] = '18.245.0.1'
+          end
+
+          it 'redirects to a signed CDN URL', :aggregate_failures do
+            controller_action
+
+            expect(response).to have_gitlab_http_status(:redirect)
+            expect(response.location).to start_with("#{cdn_url}/")
+            expect(response.location).to include('KeyName=test-key', 'Signature=')
+          end
+
+          context 'when the request comes from a Google IP' do
+            before do
+              allow(ObjectStorage::CDN::GoogleIpCache).to receive(:google_ip?).and_return(true)
+            end
+
+            it 'redirects to object storage' do
+              controller_action
+
+              expect(response).to have_gitlab_http_status(:redirect)
+              expect(response.location).not_to start_with(cdn_url)
+            end
+          end
+        end
+
         context 'when cache entry does not exist' do
           let(:blob_sha) { 'a3ed95caeb02ffe68cdd9fd84406680ae93d633cb16422d00e8a7c22955b46d4' }
 
           it 'returns Workhorse send-dependency instructions' do
-            subject
+            controller_action
 
             send_data_type, send_data = workhorse_send_data
             header, url, ssrf_filter = send_data.values_at('Headers', 'Url', 'SSRFFilter')
@@ -723,6 +865,42 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
             expect(response.headers['Content-Disposition']).to eq(
               ActionDispatch::Http::ContentDisposition.format(disposition: 'attachment', filename: blob.file_name)
             )
+          end
+
+          context 'when remote token request fails' do
+            let(:token_response) do
+              {
+                status: :error,
+                http_status: 503,
+                message: 'Service Unavailable'
+              }
+            end
+
+            it 'proxies status from the remote token request', :aggregate_failures do
+              controller_action
+
+              expect(response).to have_gitlab_http_status(:service_unavailable)
+              expect(response.body).to eq('Service Unavailable')
+            end
+          end
+
+          context 'when the registry is unreachable' do
+            let(:token_response) do
+              {
+                status: :error,
+                message: 'Failed to open TCP connection',
+                http_status: 503,
+                reason: :upstream_request_failed
+              }
+            end
+
+            it 'omits the Authorization header instead of sending an empty bearer token' do
+              controller_action
+
+              _, send_data = workhorse_send_data
+
+              expect(send_data['Headers'].to_h).not_to have_key('Authorization')
+            end
           end
 
           context 'when dependency_proxy_for_containers_ssrf_protection is disabled' do
@@ -743,15 +921,17 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
         end
       end
 
-      context 'a valid deploy token' do
+      context 'with a valid deploy token' do
         let_it_be_with_reload(:user) { create(:deploy_token, :group, :dependency_proxy_scopes, groups: [group]) }
 
         it_behaves_like 'a successful blob pull'
 
-        context 'pulling from a subgroup' do
+        context 'when pulling from a subgroup' do
           let_it_be_with_reload(:parent_group) { create(:group) }
           let_it_be_with_reload(:group) { create(:group, parent: parent_group) }
-          let_it_be_with_reload(:user) { create(:deploy_token, :group, :dependency_proxy_scopes, groups: [parent_group]) }
+          let_it_be_with_reload(:user) do
+            create(:deploy_token, :group, :dependency_proxy_scopes, groups: [parent_group])
+          end
 
           it_behaves_like 'a successful blob pull'
         end
@@ -783,7 +963,7 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
     let(:blob_sha) { 'a3ed95caeb02ffe68cdd9fd84406680ae93d633cb16422d00e8a7c22955b46d4' }
     let(:file) { fixture_file_upload("spec/fixtures/dependency_proxy/#{blob_sha}.gz", 'application/gzip') }
 
-    subject do
+    subject(:controller_action) do
       request.headers.merge!(workhorse_internal_api_request_header)
 
       post :upload_blob, params: {
@@ -791,10 +971,16 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
         image: 'alpine',
         sha: blob_sha,
         file: file
-      }
+      }.compact
     end
 
     it_behaves_like 'without permission'
+
+    context 'without a file' do
+      let(:file) { nil }
+
+      it_behaves_like 'without permission'
+    end
 
     context 'with a valid user' do
       before_all do
@@ -802,9 +988,10 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
       end
 
       it_behaves_like 'a package tracking event', described_class.name, 'pull_blob', false
+      it_behaves_like 'without an uploaded file', :dependency_proxy_blobs
 
       it 'creates a blob' do
-        expect { subject }.to change { group.dependency_proxy_blobs.count }.by(1)
+        expect { controller_action }.to change { group.dependency_proxy_blobs.count }.by(1)
       end
 
       it_behaves_like 'namespace statistics refresh'
@@ -832,7 +1019,7 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
     let_it_be(:digest) { 'foo' }
     let_it_be(:file_name) { "#{image}:#{tag}.json" }
 
-    subject do
+    subject(:controller_action) do
       request.headers.merge!(
         workhorse_internal_api_request_header.merge!(
           {
@@ -847,12 +1034,18 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
         tag: tag,
         file: file,
         file_name: file_name
-      }
+      }.compact
 
       post :upload_manifest, params: params
     end
 
     it_behaves_like 'without permission'
+
+    context 'without a file' do
+      let(:file) { nil }
+
+      it_behaves_like 'without permission'
+    end
 
     context 'with a valid user' do
       before_all do
@@ -861,10 +1054,11 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
 
       it_behaves_like 'a package tracking event', described_class.name, 'pull_manifest', false
       it_behaves_like 'with invalid path'
+      it_behaves_like 'without an uploaded file', :dependency_proxy_manifests
 
       context 'with no existing manifest' do
         it 'creates a manifest' do
-          expect { subject }.to change { group.dependency_proxy_manifests.count }.by(1)
+          expect { controller_action }.to change { group.dependency_proxy_manifests.count }.by(1)
 
           manifest = group.dependency_proxy_manifests.first.reload
           expect(manifest.content_type).to eq(content_type)
@@ -877,10 +1071,12 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
 
       context 'with existing stale manifest' do
         let_it_be(:old_digest) { 'asdf' }
-        let_it_be_with_reload(:manifest) { create(:dependency_proxy_manifest, file_name: file_name, digest: old_digest, group: group) }
+        let_it_be_with_reload(:manifest) do
+          create(:dependency_proxy_manifest, file_name: file_name, digest: old_digest, group: group)
+        end
 
         it 'updates the existing manifest' do
-          expect { subject }
+          expect { controller_action }
             .to not_change { group.dependency_proxy_manifests.count }
             .and change { manifest.reload.digest }.from(old_digest).to(digest)
         end
@@ -926,7 +1122,9 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
     context 'with various HTTP methods' do
       %i[get post put patch delete].each do |method|
         context "with #{method.upcase}" do
-          subject { send(method, :referrers_not_found, params: { group_id: group.to_param, image: 'alpine', tag: 'latest' }) }
+          subject do
+            send(method, :referrers_not_found, params: { group_id: group.to_param, image: 'alpine', tag: 'latest' })
+          end
 
           it_behaves_like 'referrers endpoint returns 404'
         end

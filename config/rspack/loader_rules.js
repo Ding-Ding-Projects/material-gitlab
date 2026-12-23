@@ -1,17 +1,16 @@
 const path = require('path');
 const browserslist = require('browserslist');
+const { version: CORE_JS_VERSION } = require('core-js/package.json');
 
 const ROOT_PATH = path.resolve(__dirname, '../..');
 
 const WORKER_LOADER_PATH = path.join(__dirname, 'worker_loader.js');
 const WORKER_QUERY_RE = /(^|[?&])worker(&|$)/;
+const STYLESHEET_QUERY = 'stylesheet';
+const STYLESHEET_QUERY_RE = new RegExp(`(^|[?&])${STYLESHEET_QUERY}(&|$)`);
 
 const shouldExcludeFromCompiling = (modulePath) => {
   if (/\.vue\.js$/.test(modulePath)) {
-    return false;
-  }
-
-  if (/graphql-ws/.test(modulePath)) {
     return false;
   }
 
@@ -25,7 +24,17 @@ const shouldExcludeFromCompiling = (modulePath) => {
   );
 };
 
-const BROWSERSLIST_TARGETS = browserslist(browserslist.loadConfig({ path: ROOT_PATH }));
+const BROWSERSLIST_QUERIES = browserslist.loadConfig({ path: ROOT_PATH });
+const BROWSERSLIST_TARGETS = browserslist(BROWSERSLIST_QUERIES);
+
+const LIGHTNINGCSS_OPTIONS = Object.freeze({
+  // Queries: Rspack's own browser data lags caniuse-lite and fails on unknown versions.
+  targets: BROWSERSLIST_QUERIES,
+  // Recovery silently drops unparseable rules along with valid declarations next to them.
+  errorRecovery: false,
+  // Lowered light-dark() needs a color-scheme declaration, and GitLab has one only for dark mode.
+  exclude: { lightDark: true },
+});
 
 function buildSwcOptions() {
   const isIstanbul = process.env.BABEL_ENV === 'istanbul';
@@ -50,7 +59,7 @@ function buildSwcOptions() {
     },
     env: {
       mode: 'usage',
-      coreJs: '3',
+      coreJs: CORE_JS_VERSION,
       targets: BROWSERSLIST_TARGETS,
     },
     module: {
@@ -69,8 +78,14 @@ function buildSwcOptions() {
   return options;
 }
 
-function buildLoaderRules({ vueLoaderOptions = {} } = {}) {
+function buildLoaderRules({ vueLoaderOptions = {}, minify = false } = {}) {
   const swcOptions = buildSwcOptions();
+  // CSS imported from JS, Vue <style> blocks included, never reaches Lightning CSS otherwise,
+  // and ends up in JS where the CSS minimizer can't minify it.
+  const injectedLightningcssLoader = {
+    loader: 'builtin:lightningcss-loader',
+    options: { ...LIGHTNINGCSS_OPTIONS, minify },
+  };
 
   return [
     {
@@ -116,6 +131,8 @@ function buildLoaderRules({ vueLoaderOptions = {} } = {}) {
 
     {
       test: /@gitlab\/svgs\/.+\.svg$/,
+      // Every matching rule applies, so without this `type` would override the `?raw` rule above
+      resourceQuery: { not: [/raw/] },
       type: 'asset/resource',
       generator: {
         filename: '[name].[contenthash:8][ext]',
@@ -169,6 +186,7 @@ function buildLoaderRules({ vueLoaderOptions = {} } = {}) {
 
     {
       test: /\.css$/,
+      resourceQuery: { not: [STYLESHEET_QUERY_RE] },
       type: 'javascript/auto',
       use: [
         'style-loader',
@@ -179,11 +197,13 @@ function buildLoaderRules({ vueLoaderOptions = {} } = {}) {
             localIdentName: '[name].[contenthash:8].[ext]',
           },
         },
+        injectedLightningcssLoader,
       ],
     },
 
     {
       test: /\.scss$/,
+      resourceQuery: { not: [STYLESHEET_QUERY_RE] },
       type: 'javascript/auto',
       use: [
         'style-loader',
@@ -194,10 +214,19 @@ function buildLoaderRules({ vueLoaderOptions = {} } = {}) {
             localIdentName: '[name].[contenthash:8].[ext]',
           },
         },
+        injectedLightningcssLoader,
         {
           loader: 'sass-loader',
           options: {
             api: 'modern-compiler',
+            // Material GitLab: Material surfaces import Sass partials relative to the stylesheet
+            // root and node_modules, as the fork's old webpack Sass loader allowed.
+            sassOptions: {
+              loadPaths: [
+                path.join(ROOT_PATH, 'app/assets/stylesheets'),
+                path.join(ROOT_PATH, 'node_modules'),
+              ],
+            },
           },
         },
       ],
@@ -205,4 +234,12 @@ function buildLoaderRules({ vueLoaderOptions = {} } = {}) {
   ].filter(Boolean);
 }
 
-module.exports = { buildLoaderRules, shouldExcludeFromCompiling };
+module.exports = {
+  buildLoaderRules,
+  shouldExcludeFromCompiling,
+  BROWSERSLIST_TARGETS,
+  BROWSERSLIST_QUERIES,
+  LIGHTNINGCSS_OPTIONS,
+  STYLESHEET_QUERY,
+  STYLESHEET_QUERY_RE,
+};

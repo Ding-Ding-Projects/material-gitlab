@@ -9,17 +9,25 @@ describe('~/search_settings', () => {
     resetHTMLFixture();
   });
 
-  it('initializes search settings when js-search-settings-app is available', async () => {
-    setHTMLFixture('<div class="js-search-settings-app"></div>');
+  describe('when js-search-settings-app is available', () => {
+    beforeEach(async () => {
+      setHTMLFixture('<div class="js-search-settings-app"></div>');
 
-    await initSearch();
+      await initSearch();
+    });
 
-    expect(mount).toHaveBeenCalled();
+    it('initializes search settings', () => {
+      expect(mount).toHaveBeenCalled();
+    });
   });
 
-  it('does not initialize search settings when js-search-settings-app is unavailable', async () => {
-    await initSearch();
+  describe('when js-search-settings-app is unavailable', () => {
+    beforeEach(async () => {
+      await initSearch();
+    });
 
-    expect(mount).not.toHaveBeenCalled();
+    it('does not initialize search settings', () => {
+      expect(mount).not.toHaveBeenCalled();
+    });
   });
 });

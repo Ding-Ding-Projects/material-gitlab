@@ -17,7 +17,6 @@ import WorkItemLabels from '~/work_items/components/work_item_labels.vue';
 import WorkItemCrmContacts from '~/work_items/components/work_item_crm_contacts.vue';
 import WorkItemMilestone from '~/work_items/components/work_item_milestone.vue';
 import WorkItemParent from '~/work_items/components/work_item_parent.vue';
-import WorkItemProjectsListbox from '~/work_items/components/work_item_links/work_item_projects_listbox.vue';
 import WorkItemNamespaceListbox from '~/work_items/components/shared/work_item_namespace_listbox.vue';
 import TitleSuggestions from '~/work_items/components/title_suggestions.vue';
 import {
@@ -39,19 +38,22 @@ import {
   WORK_ITEM_CREATE_SOURCES,
 } from '~/work_items/constants';
 import PageHeading from '~/vue_shared/components/page_heading.vue';
+import BaseLayout from '~/vue_shared/components/base_layout.vue';
+import DetailLayout from '~/vue_shared/components/detail_layout.vue';
 import { setNewWorkItemCache } from '~/work_items/graphql/cache_utils';
 import { updateDraftWorkItemType } from '~/work_items/utils';
 import namespaceWorkItemTypesQuery from '~/work_items/graphql/namespace_work_item_types.query.graphql';
 import createWorkItemMutation from '~/work_items/graphql/create_work_item.mutation.graphql';
+import createWorkItemFeaturesQuery from '~/work_items/graphql/create_work_item_features.query.graphql';
 import updateNewWorkItemMutation from '~/work_items/graphql/update_new_work_item.mutation.graphql';
 import workItemTypesConfigurationQuery from '~/work_items/graphql/work_item_types_configuration.query.graphql';
 import workItemByIidQuery from '~/work_items/graphql/work_item_by_iid.query.graphql';
 import { resolvers } from '~/graphql_shared/issuable_client';
 import setWindowLocation from 'helpers/set_window_location_helper';
 import {
+  createWorkItemFeaturesQueryResponse,
   createWorkItemMutationResponse,
   createWorkItemMutationErrorResponse,
-  createWorkItemQueryResponse,
   createWorkItemQueryResponseWithFeatures,
   namespaceWorkItemTypesQueryResponse,
   mockWorkItemTypesConfigurationResponse,
@@ -82,12 +84,13 @@ describe('Create work item component', () => {
   let apolloProvider;
   let resolveMutation;
   let resolveAll;
+  let resolveQuery;
 
   useLocalStorageSpy();
 
   const createWorkItemSuccessHandler = jest.fn().mockReturnValue(createWorkItemMutationResponse);
   const mutationErrorHandler = () => createWorkItemMutationErrorResponse;
-  const workItemQuerySuccessHandler = () => createWorkItemQueryResponse();
+  const workItemQuerySuccessHandler = () => createWorkItemQueryResponseWithFeatures();
   const namespaceWorkItemTypes =
     namespaceWorkItemTypesQueryResponse.data.namespace.workItemTypes.nodes;
   const mockRelatedItem = {
@@ -101,6 +104,7 @@ describe('Create work item component', () => {
 
   let namespaceWorkItemTypesHandler;
   let workItemTypesConfigurationHandler;
+  let createWorkItemFeaturesHandler;
 
   const findFormTitle = () => wrapper.find('h1');
   const findAlert = () => wrapper.findComponent(GlAlert);
@@ -112,7 +116,6 @@ describe('Create work item component', () => {
   const findCrmContactsWidget = () => wrapper.findComponent(WorkItemCrmContacts);
   const findMilestoneWidget = () => wrapper.findComponent(WorkItemMilestone);
   const findParentWidget = () => wrapper.findComponent(WorkItemParent);
-  const findProjectsSelector = () => wrapper.findComponent(WorkItemProjectsListbox);
   const findGroupProjectSelector = () => wrapper.findComponent(WorkItemNamespaceListbox);
   const findLoadingIcon = () => wrapper.findComponent(GlLoadingIcon);
   const findSelect = () => wrapper.findComponent(GlFormSelect);
@@ -135,6 +138,7 @@ describe('Create work item component', () => {
     preselectedWorkItemType = WORK_ITEM_TYPE_NAME_EPIC,
     isGroupWorkItem = false,
     fullPath = 'full-path',
+    hasEpicsFeature = false,
   } = {}) => {
     const namespaceResponseCopy = cloneDeep(namespaceQueryResponse);
     namespaceResponseCopy.data.namespace.id = 'gid://gitlab/Group/33';
@@ -144,6 +148,9 @@ describe('Create work item component', () => {
     workItemTypesConfigurationHandler = jest
       .fn()
       .mockResolvedValue(mockWorkItemTypesConfigurationResponse);
+    createWorkItemFeaturesHandler = jest
+      .fn()
+      .mockResolvedValue(createWorkItemFeaturesQueryResponse({ hasEpicsFeature }));
 
     const mockResult = createControlledMockApollo(
       [
@@ -151,18 +158,18 @@ describe('Create work item component', () => {
         [createWorkItemMutation, mutationHandler],
         [namespaceWorkItemTypesQuery, namespaceWorkItemTypesHandler],
         [workItemTypesConfigurationQuery, workItemTypesConfigurationHandler],
+        [createWorkItemFeaturesQuery, createWorkItemFeaturesHandler],
       ],
       resolvers,
     );
 
-    ({ apolloProvider, resolveMutation, resolveAll } = mockResult);
+    ({ apolloProvider, resolveMutation, resolveAll, resolveQuery } = mockResult);
 
     wrapper = shallowMountExtended(CreateWorkItem, {
       apolloProvider: mockResult.apolloProvider,
       propsData: {
         creationContext: CREATION_CONTEXT_LIST_ROUTE,
         fullPath,
-        projectNamespaceFullPath: fullPath,
         preselectedWorkItemType,
         ...props,
       },
@@ -172,6 +179,8 @@ describe('Create work item component', () => {
         ...provide,
       },
       stubs: {
+        BaseLayout,
+        DetailLayout,
         PageHeading,
         GlSprintf,
       },
@@ -179,7 +188,7 @@ describe('Create work item component', () => {
   };
 
   const updateWorkItemTitle = async (title = 'Test title') => {
-    findTitleInput().vm.$emit('updateDraft', title);
+    findTitleInput().vm.$emit('update-draft', title);
     await nextTick();
     await waitForPromises();
   };
@@ -224,48 +233,54 @@ describe('Create work item component', () => {
       expect(findAlert().exists()).toBe(false);
     });
 
-    it('calls `updateNewWorkItemMutation` mutation when any widget emits `update-widget-draft` event', () => {
-      jest.spyOn(apolloProvider.defaultClient, 'mutate');
-      const mockInput = {
-        assignees: [
-          {
-            __typename: 'CurrentUser',
-            id: 'gid://gitlab/User/1',
-            name: 'Administrator',
-            username: 'root',
-            webUrl: 'http://127.0.0.1:3000/root',
-            webPath: '/root',
-          },
-        ],
-      };
+    describe('when any widget emits `update-widget-draft` event', () => {
+      let mockInput;
 
-      findAssigneesWidget().vm.$emit('update-widget-draft', mockInput);
-      expect(apolloProvider.defaultClient.mutate).toHaveBeenCalledWith({
-        mutation: updateNewWorkItemMutation,
-        variables: {
-          input: {
-            useWorkItemFeatures: false,
-            fullPath: 'full-path',
-            context: CREATION_CONTEXT_LIST_ROUTE,
-            workItemType: 'Epic',
-            relatedItemId: mockRelatedItem.id,
-            ...mockInput,
+      beforeEach(() => {
+        jest.spyOn(apolloProvider.defaultClient, 'mutate');
+        mockInput = {
+          assignees: [
+            {
+              __typename: 'CurrentUser',
+              id: 'gid://gitlab/User/1',
+              name: 'Administrator',
+              username: 'root',
+              webUrl: 'http://127.0.0.1:3000/root',
+              webPath: '/root',
+            },
+          ],
+        };
+
+        findAssigneesWidget().vm.$emit('update-widget-draft', mockInput);
+      });
+
+      it('calls `updateNewWorkItemMutation` mutation', () => {
+        expect(apolloProvider.defaultClient.mutate).toHaveBeenCalledWith({
+          mutation: updateNewWorkItemMutation,
+          variables: {
+            input: {
+              fullPath: 'full-path',
+              context: CREATION_CONTEXT_LIST_ROUTE,
+              workItemType: 'Epic',
+              relatedItemId: mockRelatedItem.id,
+              ...mockInput,
+            },
           },
-        },
+        });
       });
     });
 
-    it('emits "confirmCancel" event on Cancel button click if form is filled', async () => {
+    it('emits `confirm-cancel` event on Cancel button click if form is filled', async () => {
       await updateWorkItemTitle();
       findCancelButton().vm.$emit('click');
 
-      expect(wrapper.emitted('confirmCancel')).toEqual([[]]);
+      expect(wrapper.emitted('confirm-cancel')).toEqual([[]]);
     });
 
-    it('emits "discardDraft" event on Cancel button click if form is filled', () => {
+    it('emits `discard-draft` event on Cancel button click if form is filled', () => {
       findCancelButton().vm.$emit('click');
 
-      expect(wrapper.emitted('discardDraft')).toEqual([[]]);
+      expect(wrapper.emitted('discard-draft')).toEqual([[]]);
     });
 
     it.each`
@@ -286,6 +301,24 @@ describe('Create work item component', () => {
         expect(findParentWidget().props().groupPath).toBe(expectedGroupPath);
       },
     );
+  });
+
+  describe('isLoading', () => {
+    const findDetailLayoutLoading = () => wrapper.findComponent(DetailLayout).props('loading');
+
+    it('stays true while the availableFeatures query is pending, even after other queries resolve', async () => {
+      createComponent();
+
+      await resolveQuery(workItemTypesConfigurationQuery);
+      await resolveQuery(namespaceWorkItemTypesQuery);
+      await resolveQuery(workItemByIidQuery);
+
+      expect(findDetailLayoutLoading()).toBe(true);
+
+      await resolveQuery(createWorkItemFeaturesQuery);
+
+      expect(findDetailLayoutLoading()).toBe(false);
+    });
   });
 
   describe('Cache clearing', () => {
@@ -347,6 +380,32 @@ describe('Create work item component', () => {
     );
   });
 
+  describe('confidentiality', () => {
+    describe('when the confidential prop is set', () => {
+      beforeEach(async () => {
+        createComponent({ props: { confidential: true } });
+        await resolveAll();
+      });
+
+      it('seeds the new work item as confidential', () => {
+        expect(findConfidentialCheckbox().props('checked')).toBe(true);
+        expect(setNewWorkItemCache).toHaveBeenCalledWith(
+          expect.objectContaining({ confidential: true }),
+        );
+      });
+    });
+
+    it('does not seed the new work item as confidential by default', async () => {
+      createComponent();
+      await resolveAll();
+
+      expect(findConfidentialCheckbox().props('checked')).toBe(false);
+      expect(setNewWorkItemCache).toHaveBeenCalledWith(
+        expect.objectContaining({ confidential: false }),
+      );
+    });
+  });
+
   describe('When there is no work item type', () => {
     beforeEach(async () => {
       createComponent({ props: { preselectedWorkItemType: null } });
@@ -362,34 +421,11 @@ describe('Create work item component', () => {
     });
   });
 
-  describe('project selector', () => {
-    it.each([true, false])(
-      'renders based on value of showProjectSelector prop',
-      async (showProjectSelector) => {
-        createComponent({ props: { showProjectSelector } });
-        await resolveAll();
-
-        expect(findProjectsSelector().exists()).toBe(showProjectSelector);
-      },
-    );
-
-    it('defaults the selected project to the injected `fullPath` value', async () => {
-      const namespaceFullName = 'GitLab.org / GitLab';
-      createComponent({
-        props: { showProjectSelector: true, namespaceFullName },
-      });
-      await resolveAll();
-
-      expect(findProjectsSelector().props('currentProjectName')).toBe(namespaceFullName);
-      expect(findProjectsSelector().props('selectedProjectFullPath')).toBe('full-path');
-    });
-  });
-
   describe('Group/project selector', () => {
     it('renders with the current namespace selected by default', async () => {
       createComponent({
         props: { isGroup: true },
-        provide: { hasEpicsFeature: true },
+        hasEpicsFeature: true,
       });
       await resolveAll();
 
@@ -398,46 +434,24 @@ describe('Create work item component', () => {
     });
 
     it.each`
-      scenario                   | isGroup  | allowAnyNamespace | hasEpicsFeature | expected
-      ${'group list page'}       | ${true}  | ${false}          | ${true}         | ${true}
-      ${'any namespace allowed'} | ${false} | ${true}           | ${false}        | ${true}
-      ${'EE with epics'}         | ${true}  | ${false}          | ${true}         | ${true}
-      ${'CE group no epics'}     | ${true}  | ${false}          | ${false}        | ${false}
-      ${'CE project, no epics'}  | ${false} | ${false}          | ${false}        | ${false}
-    `(
-      '$scenario shows selector: $expected',
-      async ({ isGroup, allowAnyNamespace, hasEpicsFeature, expected }) => {
-        createComponent({
-          props: { isGroup, allowAnyNamespace },
-          provide: { hasEpicsFeature },
-        });
+      scenario               | hideNamespaceSelector | expected
+      ${'shown by default'}  | ${false}              | ${true}
+      ${'explicitly hidden'} | ${true}               | ${false}
+    `('$scenario shows selector: $expected', async ({ hideNamespaceSelector, expected }) => {
+      createComponent({ props: { hideNamespaceSelector } });
 
-        await resolveAll();
-        expect(findGroupProjectSelector().exists()).toBe(expected);
-      },
-    );
-
-    it.each`
-      scenario                   | props                          | provide                      | limitToCurrentNamespace
-      ${'any namespace allowed'} | ${{ allowAnyNamespace: true }} | ${{}}                        | ${false}
-      ${'on a group list page'}  | ${{ isGroup: true }}           | ${{ hasEpicsFeature: true }} | ${true}
-    `(
-      '$scenario passes limitToCurrentNamespace: $limitToCurrentNamespace',
-      async ({ props, provide, limitToCurrentNamespace }) => {
-        createComponent({ props, provide });
-        await resolveAll();
-
-        expect(findGroupProjectSelector().props('limitToCurrentNamespace')).toBe(
-          limitToCurrentNamespace,
-        );
-      },
-    );
+      await resolveAll();
+      expect(findGroupProjectSelector().exists()).toBe(expected);
+    });
 
     describe('when only projects can be selected', () => {
       const findSelectorFormGroup = () => wrapper.findByTestId('work-item-namespace-form-group');
 
       it('restricts the selector to projects and labels it Project', async () => {
-        createComponent({ props: { allowAnyNamespace: true, allowProjectsOnly: true } });
+        createComponent({
+          props: { allowProjectsOnly: true },
+          hasEpicsFeature: true,
+        });
         await resolveAll();
 
         expect(findGroupProjectSelector().props('projectsOnly')).toBe(true);
@@ -445,27 +459,74 @@ describe('Create work item component', () => {
       });
 
       it('offers groups and projects under the Group/project label by default', async () => {
-        createComponent({ props: { allowAnyNamespace: true } });
+        createComponent({
+          hasEpicsFeature: true,
+        });
         await resolveAll();
 
         expect(findGroupProjectSelector().props('projectsOnly')).toBe(false);
         expect(findSelectorFormGroup().attributes('label')).toBe('Group/project');
       });
+
+      it('restricts the selector to projects on a group page without epics support, even if not explicitly requested', async () => {
+        createComponent({
+          props: { isGroup: true, allowProjectsOnly: false },
+          hasEpicsFeature: false,
+        });
+        await resolveAll();
+
+        expect(findGroupProjectSelector().props('projectsOnly')).toBe(true);
+      });
+
+      it('does not restrict the selector to projects on a group page with epics support', async () => {
+        createComponent({
+          props: { isGroup: true, allowProjectsOnly: false },
+          hasEpicsFeature: true,
+        });
+        await resolveAll();
+
+        expect(findGroupProjectSelector().props('projectsOnly')).toBe(false);
+      });
+
+      describe('when epics are not supported', () => {
+        beforeEach(async () => {
+          createComponent({
+            props: { allowProjectsOnly: false },
+            hasEpicsFeature: false,
+          });
+          await resolveAll();
+        });
+
+        it('restricts the selector to projects', () => {
+          expect(findGroupProjectSelector().props('projectsOnly')).toBe(true);
+        });
+      });
     });
 
-    it('updates available work item types when new namespace is selected', async () => {
-      createComponent({
-        props: { isGroup: true },
-        provide: { hasEpicsFeature: true },
+    it('queries the epics feature availability for the current namespace', async () => {
+      createComponent({ props: { isGroup: true }, hasEpicsFeature: true });
+      await resolveAll();
+
+      expect(createWorkItemFeaturesHandler).toHaveBeenCalledWith({ fullPath: 'full-path' });
+    });
+
+    describe('when new namespace is selected', () => {
+      beforeEach(async () => {
+        createComponent({
+          props: { isGroup: true },
+          hasEpicsFeature: true,
+        });
+        await resolveAll();
+
+        findGroupProjectSelector().vm.$emit('select-namespace', 'other-namespace/path');
+        await nextTick();
+        await resolveAll();
       });
-      await resolveAll();
 
-      findGroupProjectSelector().vm.$emit('selectNamespace', 'other-namespace/path');
-      await nextTick();
-      await resolveAll();
-
-      expect(namespaceWorkItemTypesHandler).toHaveBeenCalledWith({
-        fullPath: 'other-namespace/path',
+      it('updates available work item types', () => {
+        expect(namespaceWorkItemTypesHandler).toHaveBeenCalledWith({
+          fullPath: 'other-namespace/path',
+        });
       });
     });
 
@@ -473,7 +534,7 @@ describe('Create work item component', () => {
       const setupGroupForm = async () => {
         createComponent({
           props: { isGroup: true },
-          provide: { hasEpicsFeature: true },
+          hasEpicsFeature: true,
         });
         await resolveAll();
       };
@@ -482,7 +543,7 @@ describe('Create work item component', () => {
         await setupGroupForm();
 
         await updateWorkItemTitle('Preserved title');
-        findGroupProjectSelector().vm.$emit('selectNamespace', 'other-namespace/path');
+        findGroupProjectSelector().vm.$emit('select-namespace', 'other-namespace/path');
         await nextTick();
         await resolveAll();
 
@@ -490,18 +551,17 @@ describe('Create work item component', () => {
 
         expect(createWorkItemSuccessHandler).toHaveBeenCalledWith({
           input: expect.objectContaining({ title: 'Preserved title' }),
-          useWorkItemFeatures: false,
         });
       });
 
       it('includes the typed description in the create mutation after namespace change', async () => {
         await setupGroupForm();
 
-        findDescriptionWidget().vm.$emit('updateDraft', 'Preserved description');
+        findDescriptionWidget().vm.$emit('update-draft', 'Preserved description');
         await nextTick();
         await waitForPromises();
 
-        findGroupProjectSelector().vm.$emit('selectNamespace', 'other-namespace/path');
+        findGroupProjectSelector().vm.$emit('select-namespace', 'other-namespace/path');
         await nextTick();
         await resolveAll();
 
@@ -512,103 +572,126 @@ describe('Create work item component', () => {
           input: expect.objectContaining({
             descriptionWidget: { description: 'Preserved description' },
           }),
-          useWorkItemFeatures: false,
         });
       });
     });
 
     describe('isNamespaceTypeGroup propagation to widgets', () => {
-      it.each`
+      describe.each`
         scenario              | namespaceObject                                         | expectedIsGroup
         ${'Group typename'}   | ${{ fullPath: 'other-group', __typename: 'Group' }}     | ${true}
         ${'Project typename'} | ${{ fullPath: 'other-project', __typename: 'Project' }} | ${false}
-      `(
-        'sets is-group=$expectedIsGroup on child widgets when a namespace with $scenario is selected',
-        async ({ namespaceObject, expectedIsGroup }) => {
+      `('when a namespace with $scenario is selected', ({ namespaceObject, expectedIsGroup }) => {
+        beforeEach(async () => {
           createComponent({
             props: { isGroup: true },
-            provide: { hasEpicsFeature: true },
+            hasEpicsFeature: true,
           });
           await resolveAll();
 
           findGroupProjectSelector().vm.$emit(
-            'selectNamespace',
+            'select-namespace',
             namespaceObject.fullPath,
             namespaceObject,
           );
           await nextTick();
           await resolveAll();
-
-          expect(findAssigneesWidget().props('isGroup')).toBe(expectedIsGroup);
-        },
-      );
-
-      it('falls back to isGroup prop when no namespace object is emitted', async () => {
-        createComponent({
-          props: { isGroup: true },
-          provide: { hasEpicsFeature: true },
         });
-        await resolveAll();
 
-        expect(findAssigneesWidget().props('isGroup')).toBe(true);
+        it(`sets is-group=${expectedIsGroup} on child widgets`, () => {
+          expect(findAssigneesWidget().props('isGroup')).toBe(expectedIsGroup);
+        });
+      });
+
+      describe('when no namespace object is emitted', () => {
+        beforeEach(async () => {
+          createComponent({
+            props: { isGroup: true },
+            hasEpicsFeature: true,
+          });
+          await resolveAll();
+        });
+
+        it('falls back to isGroup prop', () => {
+          expect(findAssigneesWidget().props('isGroup')).toBe(true);
+        });
       });
     });
   });
 
   describe('Work item types dropdown', () => {
-    it('renders with loading icon when namespaceWorkItemTypes query is loading', async () => {
-      createComponent({ props: { preselectedWorkItemType: null, showProjectSelector: true } });
-      await resolveAll();
+    describe('when namespaceWorkItemTypes query is loading', () => {
+      beforeEach(async () => {
+        createComponent({ props: { preselectedWorkItemType: null } });
+        await resolveAll();
 
-      findProjectsSelector().vm.$emit('select-project', 'fullPath');
-      await nextTick();
-
-      expect(findSelect().attributes('disabled')).not.toBeUndefined();
-      expect(findLoadingIcon().exists()).toBe(true);
-    });
-
-    it('displays a list of work item types, excluding "Ticket" and including "Select type" options, when preselectedWorkItemType is not provided', async () => {
-      createComponent({ props: { preselectedWorkItemType: null } });
-      await resolveAll();
-      const expectedOptions = workItemTypesWithConfiguration
-        .filter((type) => type.canUserCreateItems)
-        .concat({ name: 'Select type' }).length;
-
-      expect(findSelect().attributes('options').split(',')).toHaveLength(expectedOptions);
-    });
-
-    it('hides the type selector if preselectedWorkItemType is provided', async () => {
-      createComponent({ props: { preselectedWorkItemType: WORK_ITEM_TYPE_NAME_EPIC } });
-      await resolveAll();
-
-      expect(findSelect().exists()).toBe(false);
-    });
-
-    it('shows the type selector when alwaysShowWorkItemTypeSelect=true even if preselectedWorkItemType is provided', async () => {
-      createComponent({
-        props: {
-          preselectedWorkItemType: WORK_ITEM_TYPE_NAME_EPIC,
-          alwaysShowWorkItemTypeSelect: true,
-        },
+        findGroupProjectSelector().vm.$emit('select-namespace', 'fullPath');
+        await nextTick();
       });
+
+      it('renders with loading icon', () => {
+        expect(findSelect().attributes('disabled')).not.toBeUndefined();
+        expect(findLoadingIcon().exists()).toBe(true);
+      });
+    });
+
+    describe('when preselectedWorkItemType is not provided', () => {
+      let expectedOptions;
+
+      beforeEach(async () => {
+        createComponent({ props: { preselectedWorkItemType: null } });
+        await resolveAll();
+        expectedOptions = workItemTypesWithConfiguration
+          .filter((type) => type.canUserCreateItems)
+          .concat({ name: 'Select type' }).length;
+      });
+
+      it('displays a list of work item types, excluding "Ticket" and including "Select type" options', () => {
+        expect(findSelect().attributes('options').split(',')).toHaveLength(expectedOptions);
+      });
+    });
+
+    it('shows the type selector by default even if preselectedWorkItemType is provided', async () => {
+      createComponent({ props: { preselectedWorkItemType: WORK_ITEM_TYPE_NAME_EPIC } });
       await resolveAll();
 
       expect(findSelect().exists()).toBe(true);
     });
 
-    it('does not show the "Select type" option when preselectedWorkItemType is provided and alwaysShowWorkItemTypeSelect=true', async () => {
-      createComponent({
-        props: {
-          preselectedWorkItemType: WORK_ITEM_TYPE_NAME_EPIC,
-          alwaysShowWorkItemTypeSelect: true,
-        },
+    describe('when hideTypeSelector=true', () => {
+      beforeEach(async () => {
+        createComponent({
+          props: {
+            preselectedWorkItemType: WORK_ITEM_TYPE_NAME_EPIC,
+            hideTypeSelector: true,
+          },
+        });
+        await resolveAll();
       });
-      await resolveAll();
-      const expectedOptions = workItemTypesWithConfiguration.filter(
-        (type) => type.canUserCreateItems,
-      ).length;
 
-      expect(findSelect().attributes('options').split(',')).toHaveLength(expectedOptions);
+      it('hides the type selector', () => {
+        expect(findSelect().exists()).toBe(false);
+      });
+    });
+
+    describe('when preselectedWorkItemType is provided', () => {
+      let expectedOptions;
+
+      beforeEach(async () => {
+        createComponent({
+          props: {
+            preselectedWorkItemType: WORK_ITEM_TYPE_NAME_EPIC,
+          },
+        });
+        await resolveAll();
+        expectedOptions = workItemTypesWithConfiguration.filter(
+          (type) => type.canUserCreateItems,
+        ).length;
+      });
+
+      it('does not show the "Select type" option', () => {
+        expect(findSelect().attributes('options').split(',')).toHaveLength(expectedOptions);
+      });
     });
 
     it('selects a work item type on click', async () => {
@@ -622,7 +705,7 @@ describe('Create work item component', () => {
       expect(findSelect().attributes('value')).toBe(mockId);
     });
 
-    it('sets new work item cache and emits changeType on select', async () => {
+    it('sets new work item cache and emits `change-type` on select', async () => {
       createComponent({ props: { preselectedWorkItemType: null, relatedItem: mockRelatedItem } });
       await resolveAll();
       const mockId = 'Issue';
@@ -642,7 +725,7 @@ describe('Create work item component', () => {
         }),
       );
 
-      expect(wrapper.emitted('changeType')).toBeDefined();
+      expect(wrapper.emitted('change-type')).toBeDefined();
     });
 
     it('sets selected work item type in localStorage draft', async () => {
@@ -665,35 +748,66 @@ describe('Create work item component', () => {
       });
     });
 
-    it('hides title if set', async () => {
+    it('does not render the page heading if hideFormTitle is set', async () => {
       createComponent({ props: { hideFormTitle: true } });
       await resolveAll();
 
-      expect(findFormTitle().exists()).toBe(false);
+      expect(wrapper.findComponent(DetailLayout).props('hidePageHeading')).toBe(true);
+      expect(wrapper.findByTestId('page-heading').exists()).toBe(false);
     });
 
-    it('filters work item type based on route parameter', async () => {
+    it('renders the form inside the detail layout', async () => {
       createComponent();
       await resolveAll();
 
-      expect(findSelect().exists()).toBe(false);
-      expect(findFormTitle().text()).toBe('New Epic');
+      expect(wrapper.findComponent(DetailLayout).props('heading')).toBe('New epic');
+      expect(wrapper.findByTestId('detail-layout-sidebar').exists()).toBe(true);
     });
 
-    it('emits "changeType" with the type name when "selectedWorkItemTypeId" changes', async () => {
-      // Initialize component without a preselected type so the dropdown is active
-      createComponent({ props: { preselectedWorkItemType: null } });
+    it('renders the title based on the preselected work item type route parameter', async () => {
+      createComponent();
       await resolveAll();
 
-      const mockIssueType = namespaceWorkItemTypes.find(
-        (type) => type.name === WORK_ITEM_TYPE_NAME_ISSUE,
-      );
+      expect(findSelect().exists()).toBe(true);
+      expect(findFormTitle().text()).toBe('New epic');
+    });
 
-      // Trigger the watcher by updating the ID (simulating a select input)
-      findSelect().vm.$emit('input', mockIssueType.id);
-      await nextTick();
+    describe('when "selectedWorkItemTypeId" changes', () => {
+      beforeEach(async () => {
+        // Initialize component without a preselected type so the dropdown is active
+        createComponent({ props: { preselectedWorkItemType: null } });
+        await resolveAll();
 
-      expect(wrapper.emitted('changeType')).toContainEqual([WORK_ITEM_TYPE_NAME_ISSUE]);
+        const mockIssueType = namespaceWorkItemTypes.find(
+          (type) => type.name === WORK_ITEM_TYPE_NAME_ISSUE,
+        );
+
+        // Trigger the watcher by updating the ID (simulating a select input)
+        findSelect().vm.$emit('input', mockIssueType.id);
+        await nextTick();
+      });
+
+      it('emits `change-type` with the type name', () => {
+        expect(wrapper.emitted('change-type')).toContainEqual([WORK_ITEM_TYPE_NAME_ISSUE]);
+      });
+    });
+
+    describe('when "selectedWorkItemTypeName" changes', () => {
+      beforeEach(async () => {
+        createComponent({ props: { preselectedWorkItemType: null } });
+        await resolveAll();
+
+        const mockIssueType = namespaceWorkItemTypes.find(
+          (type) => type.name === WORK_ITEM_TYPE_NAME_ISSUE,
+        );
+
+        findSelect().vm.$emit('input', mockIssueType.id);
+        await nextTick();
+      });
+
+      it('emits `update-type` with the type name', () => {
+        expect(wrapper.emitted('update-type')).toContainEqual([WORK_ITEM_TYPE_NAME_ISSUE]);
+      });
     });
   });
 
@@ -710,14 +824,22 @@ describe('Create work item component', () => {
       createComponent();
       await resolveAll();
 
-      findTitleInput().vm.$emit('updateDraft', 'Test title');
+      findTitleInput().vm.$emit('update-draft', 'Test title');
       await waitForPromises();
       await submitCreateForm();
 
       expect(wrapper.emitted('work-item-created')).toEqual([
         [
           {
-            workItem: expect.objectContaining(workItem),
+            workItem: expect.objectContaining({
+              ...workItem,
+              features: expect.objectContaining({
+                assignees: expect.objectContaining({ allowsMultipleAssignees: true }),
+                description: expect.objectContaining({ description: '' }),
+                milestone: expect.objectContaining({ milestone: null }),
+                startAndDueDate: expect.objectContaining({ dueDate: null }),
+              }),
+            }),
             numberOfDiscussionsResolved: '1',
           },
         ],
@@ -736,7 +858,7 @@ describe('Create work item component', () => {
       });
       await resolveAll();
 
-      findTitleInput().vm.$emit('updateDraft', 'Test title');
+      findTitleInput().vm.$emit('update-draft', 'Test title');
       await waitForPromises();
       await submitCreateForm();
 
@@ -759,67 +881,75 @@ describe('Create work item component', () => {
           title: 'Test title',
           confidential: true,
         }),
-        useWorkItemFeatures: false,
       });
     });
 
-    it('creates work item with parent when parentId exists', async () => {
-      const parentId = 'gid://gitlab/WorkItem/456';
-      createComponent({ props: { parentId } });
-      await resolveAll();
+    describe('when parentId exists', () => {
+      let parentId;
 
-      await updateWorkItemTitle();
-      wrapper.find('form').trigger('submit');
+      beforeEach(async () => {
+        parentId = 'gid://gitlab/WorkItem/456';
+        createComponent({ props: { parentId } });
+        await resolveAll();
 
-      expect(createWorkItemSuccessHandler).toHaveBeenCalledWith({
-        input: expect.objectContaining({
-          hierarchyWidget: { parentId },
-        }),
-        useWorkItemFeatures: false,
+        await updateWorkItemTitle();
+        wrapper.find('form').trigger('submit');
+      });
+
+      it('creates work item with parent', () => {
+        expect(createWorkItemSuccessHandler).toHaveBeenCalledWith({
+          input: expect.objectContaining({
+            hierarchyWidget: { parentId },
+          }),
+        });
       });
     });
 
-    it('creates work item within a specific namespace when project is selected', async () => {
+    describe('when namespace is selected', () => {
       const fullPath = 'chosen/full/path';
-      createComponent({ props: { showProjectSelector: true } });
-      await resolveAll();
 
-      findProjectsSelector().vm.$emit('select-project', fullPath);
-      await updateWorkItemTitle();
-      wrapper.find('form').trigger('submit');
+      beforeEach(async () => {
+        createComponent();
+        await resolveAll();
+      });
 
-      expect(createWorkItemSuccessHandler).toHaveBeenCalledWith({
-        input: expect.objectContaining({
-          namespacePath: fullPath,
-        }),
-        useWorkItemFeatures: false,
+      it('creates work item within a specific namespace', async () => {
+        findGroupProjectSelector().vm.$emit('select-namespace', fullPath);
+        await updateWorkItemTitle();
+        wrapper.find('form').trigger('submit');
+
+        expect(createWorkItemSuccessHandler).toHaveBeenCalledWith({
+          input: expect.objectContaining({
+            namespacePath: fullPath,
+          }),
+        });
+      });
+
+      it('correct fullPath is provided to components', async () => {
+        expect(findAssigneesWidget().props('fullPath')).toBe('full-path');
+
+        findGroupProjectSelector().vm.$emit('select-namespace', fullPath);
+
+        await nextTick();
+
+        expect(findAssigneesWidget().props('fullPath')).toBe(fullPath);
       });
     });
 
-    it('correct fullPath is provided to components when project is selected', async () => {
-      const fullPath = 'chosen/full/path';
-      createComponent({ props: { showProjectSelector: true } });
-      await resolveAll();
+    describe('when title is empty', () => {
+      beforeEach(async () => {
+        createComponent();
+        await resolveAll();
 
-      expect(findAssigneesWidget().props('fullPath')).toBe('full-path');
+        await updateWorkItemTitle('');
+        wrapper.find('form').trigger('submit');
+        await waitForPromises();
+      });
 
-      findProjectsSelector().vm.$emit('select-project', fullPath);
-
-      await nextTick();
-
-      expect(findAssigneesWidget().props('fullPath')).toBe(fullPath);
-    });
-
-    it('does not commit when title is empty', async () => {
-      createComponent();
-      await resolveAll();
-
-      await updateWorkItemTitle('');
-      wrapper.find('form').trigger('submit');
-      await waitForPromises();
-
-      expect(findTitleInput().props('isValid')).toBe(false);
-      expect(wrapper.emitted('work-item-created')).toBeUndefined();
+      it('does not commit', () => {
+        expect(findTitleInput().props('isValid')).toBe(false);
+        expect(wrapper.emitted('work-item-created')).toBeUndefined();
+      });
     });
 
     it('updates work item title on update mutation', async () => {
@@ -831,16 +961,20 @@ describe('Create work item component', () => {
       expect(findTitleInput().props('title')).toBe('Test title');
     });
 
-    it('when title input field has a text renders Create button when work item type is selected', async () => {
-      createComponent();
-      await resolveAll();
+    describe('when title input field has a text', () => {
+      beforeEach(async () => {
+        createComponent();
+        await resolveAll();
 
-      await updateWorkItemTitle();
+        await updateWorkItemTitle();
+      });
 
-      expect(findCreateButton().props('disabled')).toBe(false);
+      it('renders Create button if work item type is selected', () => {
+        expect(findCreateButton().props('disabled')).toBe(false);
+      });
     });
 
-    it('when title input text is deleted after typed, title is not valid anymore to submit', async () => {
+    it('marks the title as invalid to submit after title input text is deleted', async () => {
       createComponent();
       await resolveAll();
 
@@ -886,53 +1020,62 @@ describe('Create work item component', () => {
       expect(findCreateButton().props('loading')).toBe(false);
     });
 
-    it('includes createSource when prop is provided', async () => {
-      createComponent({
-        props: {
-          createSource: WORK_ITEM_CREATE_SOURCES.WORK_ITEM_LIST,
-        },
+    describe('when createSource prop is provided', () => {
+      beforeEach(async () => {
+        createComponent({
+          props: {
+            createSource: WORK_ITEM_CREATE_SOURCES.WORK_ITEM_LIST,
+          },
+        });
+        await resolveAll();
+
+        await updateWorkItemTitle();
+        await submitCreateForm();
       });
-      await resolveAll();
 
-      await updateWorkItemTitle();
-      await submitCreateForm();
-
-      expect(createWorkItemSuccessHandler).toHaveBeenCalledWith({
-        input: expect.objectContaining({
-          createSource: WORK_ITEM_CREATE_SOURCES.WORK_ITEM_LIST,
-        }),
-        useWorkItemFeatures: false,
-      });
-    });
-
-    it('uses VULNERABILITY source when vulnerability_id param exists', async () => {
-      setWindowLocation('?vulnerability_id=123');
-      createComponent();
-      await resolveAll();
-
-      await updateWorkItemTitle();
-      await submitCreateForm();
-
-      expect(createWorkItemSuccessHandler).toHaveBeenCalledWith({
-        input: expect.objectContaining({
-          createSource: WORK_ITEM_CREATE_SOURCES.VULNERABILITY,
-        }),
-        useWorkItemFeatures: false,
+      it('includes createSource', () => {
+        expect(createWorkItemSuccessHandler).toHaveBeenCalledWith({
+          input: expect.objectContaining({
+            createSource: WORK_ITEM_CREATE_SOURCES.WORK_ITEM_LIST,
+          }),
+        });
       });
     });
 
-    it('does not include createSource when neither prop nor vulnerability_id exists', async () => {
-      createComponent();
-      await resolveAll();
+    describe('when vulnerability_id param exists', () => {
+      beforeEach(async () => {
+        setWindowLocation('?vulnerability_id=123');
+        createComponent();
+        await resolveAll();
 
-      await updateWorkItemTitle();
-      await submitCreateForm();
+        await updateWorkItemTitle();
+        await submitCreateForm();
+      });
 
-      expect(createWorkItemSuccessHandler).toHaveBeenCalledWith({
-        input: expect.not.objectContaining({
-          createSource: expect.anything(),
-        }),
-        useWorkItemFeatures: false,
+      it('uses VULNERABILITY source', () => {
+        expect(createWorkItemSuccessHandler).toHaveBeenCalledWith({
+          input: expect.objectContaining({
+            createSource: WORK_ITEM_CREATE_SOURCES.VULNERABILITY,
+          }),
+        });
+      });
+    });
+
+    describe('when neither createSource prop nor vulnerability_id exists', () => {
+      beforeEach(async () => {
+        createComponent();
+        await resolveAll();
+
+        await updateWorkItemTitle();
+        await submitCreateForm();
+      });
+
+      it('does not include createSource', () => {
+        expect(createWorkItemSuccessHandler).toHaveBeenCalledWith({
+          input: expect.not.objectContaining({
+            createSource: expect.anything(),
+          }),
+        });
       });
     });
 
@@ -952,7 +1095,6 @@ describe('Create work item component', () => {
         input: expect.objectContaining({
           createSource: WORK_ITEM_CREATE_SOURCES.GLOBAL_NAV, // Uses prop, not VULNERABILITY
         }),
-        useWorkItemFeatures: false,
       });
     });
   });
@@ -986,9 +1128,8 @@ describe('Create work item component', () => {
     });
 
     describe('with canRollUp config', () => {
-      it.each([true, false])(
-        'renders the dates widget with shouldRollUp %s when canRollUp is %s',
-        async (canRollUp) => {
+      describe.each([true, false])('when canRollUp is %s', (canRollUp) => {
+        beforeEach(async () => {
           createComponent({
             provide: {
               getWorkItemTypeConfiguration: jest.fn().mockReturnValue({
@@ -1002,26 +1143,38 @@ describe('Create work item component', () => {
             },
           });
           await resolveAll();
+        });
 
+        it(`renders the dates widget with shouldRollUp ${canRollUp}`, () => {
           expect(findDatesWidget().props('shouldRollUp')).toBe(canRollUp);
-        },
-      );
+        });
+      });
     });
 
-    it('uses the description prop as the initial description value when defined', async () => {
+    describe('when description prop is defined', () => {
       const description = 'i am a description';
-      createComponent({ props: { description } });
-      await resolveAll();
 
-      expect(findDescriptionWidget().props('description')).toBe(description);
+      beforeEach(async () => {
+        createComponent({ props: { description } });
+        await resolveAll();
+      });
+
+      it('uses the description prop as the initial description value', () => {
+        expect(findDescriptionWidget().props('description')).toBe(description);
+      });
     });
 
-    it('uses the title prop as the initial title value when defined', async () => {
+    describe('when title prop is defined', () => {
       const title = 'i am a title';
-      createComponent({ props: { title } });
-      await resolveAll();
 
-      expect(findTitleInput().props('title')).toBe(title);
+      beforeEach(async () => {
+        createComponent({ props: { title } });
+        await resolveAll();
+      });
+
+      it('uses the title prop as the initial title value', () => {
+        expect(findTitleInput().props('title')).toBe(title);
+      });
     });
   });
 
@@ -1054,31 +1207,6 @@ describe('Create work item component', () => {
 
       it('renders the work item milestone widget', () => {
         expect(findMilestoneWidget().exists()).toBe(true);
-      });
-    });
-
-    describe('when workItemFeaturesField feature flag is enabled', () => {
-      beforeEach(async () => {
-        gon.features = { workItemFeaturesField: true };
-        jest.fn().mockResolvedValue(createWorkItemQueryResponseWithFeatures());
-        createComponent({
-          props: { preselectedWorkItemType: WORK_ITEM_TYPE_NAME_ISSUE },
-          mutationHandler: createWorkItemSuccessHandler,
-        });
-
-        await resolveAll();
-      });
-
-      it('renders the work item milestone widget from features', () => {
-        expect(findMilestoneWidget().exists()).toBe(true);
-      });
-
-      it('renders the work item assignees widget from features', () => {
-        expect(findAssigneesWidget().exists()).toBe(true);
-      });
-
-      it('renders the work item CRM contacts widget from features', () => {
-        expect(findCrmContactsWidget().exists()).toBe(true);
       });
     });
   });
@@ -1126,36 +1254,52 @@ describe('Create work item component', () => {
   });
 
   describe('confidentiality checkbox', () => {
-    it('is checked when parameter issue[confidential]=true', async () => {
-      setWindowLocation('?issue[confidential]=true');
-      createComponent();
-      await resolveAll();
+    describe('when parameter issue[confidential]=true', () => {
+      beforeEach(async () => {
+        setWindowLocation('?issue[confidential]=true');
+        createComponent();
+        await resolveAll();
+      });
 
-      expect(findConfidentialCheckbox().attributes('checked')).toBe('true');
+      it('is checked', () => {
+        expect(findConfidentialCheckbox().attributes('checked')).toBe('true');
+      });
     });
 
-    it('is not checked when parameter issue[confidential]!=true', async () => {
-      setWindowLocation('?issue[confidential]=tru');
-      createComponent();
-      await resolveAll();
+    describe('when parameter issue[confidential]!=true', () => {
+      beforeEach(async () => {
+        setWindowLocation('?issue[confidential]=tru');
+        createComponent();
+        await resolveAll();
+      });
 
-      expect(findConfidentialCheckbox().attributes('checked')).toBeUndefined();
+      it('is not checked', () => {
+        expect(findConfidentialCheckbox().attributes('checked')).toBeUndefined();
+      });
     });
 
-    it('is checked when parameter vulnerability_id exists', async () => {
-      setWindowLocation('?vulnerability_id=123');
-      createComponent();
-      await resolveAll();
+    describe('when parameter vulnerability_id exists', () => {
+      beforeEach(async () => {
+        setWindowLocation('?vulnerability_id=123');
+        createComponent();
+        await resolveAll();
+      });
 
-      expect(findConfidentialCheckbox().attributes('checked')).toBe('true');
+      it('is checked', () => {
+        expect(findConfidentialCheckbox().attributes('checked')).toBe('true');
+      });
     });
 
-    it('is not checked when parameter vulnerability_id does not exist', async () => {
-      setWindowLocation('?vulnerability_id_is_not_here=123');
-      createComponent();
-      await resolveAll();
+    describe('when parameter vulnerability_id does not exist', () => {
+      beforeEach(async () => {
+        setWindowLocation('?vulnerability_id_is_not_here=123');
+        createComponent();
+        await resolveAll();
+      });
 
-      expect(findConfidentialCheckbox().attributes('checked')).toBeUndefined();
+      it('is not checked', () => {
+        expect(findConfidentialCheckbox().attributes('checked')).toBeUndefined();
+      });
     });
 
     it('renders confidentiality checkbox for a group', async () => {
@@ -1195,14 +1339,14 @@ describe('Create work item component', () => {
 
     beforeEach(async () => {
       createComponent({
-        props: { relatedItem: { id, type, reference, webUrl }, showProjectSelector: true },
+        props: { relatedItem: { id, type, reference, webUrl } },
       });
       await resolveAll();
     });
 
     it('renders the correct text for the checkbox', () => {
       expect(findRelatesToCheckbox().text()).toMatchInterpolatedText(
-        'Mark this item as related to: Epic #1',
+        'Mark this item as related to: epic #1',
       );
     });
 
@@ -1213,10 +1357,10 @@ describe('Create work item component', () => {
       expect(link.attributes('href')).toBe('web/url');
     });
 
-    it('provides the related item fullPath to the project listbox', () => {
-      const listbox = findProjectsSelector();
+    it('provides the related item fullPath to the namespace listbox', () => {
+      const listbox = findGroupProjectSelector();
 
-      expect(listbox.props('selectedProjectFullPath')).toBe('related-full-path');
+      expect(listbox.props('selectedNamespacePath')).toBe('related-full-path');
     });
 
     it('provides the related item fullPath to the widget components', () => {
@@ -1235,7 +1379,6 @@ describe('Create work item component', () => {
             workItemsIds: [id],
           },
         }),
-        useWorkItemFeatures: false,
       });
     });
 
@@ -1244,53 +1387,98 @@ describe('Create work item component', () => {
       findRelatesToCheckbox().vm.$emit('input', false);
       await submitCreateForm();
 
-      expect(createWorkItemSuccessHandler).not.toHaveBeenCalledWith({
+      expect(createWorkItemSuccessHandler).toHaveBeenCalledTimes(1);
+      expect(createWorkItemSuccessHandler.mock.calls[0][0].input).not.toHaveProperty(
+        'linkedItemsWidget',
+      );
+    });
+
+    it('links the new issue and the incident of origin', async () => {
+      const incidentId = 'gid://gitlab/WorkItem/2';
+
+      createComponent({
+        props: {
+          preselectedWorkItemType: WORK_ITEM_TYPE_NAME_ISSUE,
+          relatedItem: {
+            id: incidentId,
+            type: 'Incident',
+            reference: 'related-full-path#2',
+            webUrl,
+          },
+        },
+      });
+      await resolveAll();
+
+      expect(findRelatesToCheckbox().text()).toMatchInterpolatedText(
+        'Mark this item as related to: incident #2',
+      );
+
+      await updateWorkItemTitle();
+      await submitCreateForm();
+
+      expect(createWorkItemSuccessHandler).toHaveBeenCalledWith({
         input: expect.objectContaining({
+          workItemTypeId: 'gid://gitlab/WorkItems::Type/1',
           linkedItemsWidget: {
-            workItemsIds: [id],
+            workItemsIds: [incidentId],
           },
         }),
-        useWorkItemFeatures: false,
       });
     });
   });
 
   describe('form buttons', () => {
-    it('shows buttons on right and sticky when isModal', async () => {
-      createComponent({ props: { isModal: true } });
-      await resolveAll();
+    describe('when isModal', () => {
+      beforeEach(async () => {
+        createComponent({ props: { isModal: true } });
+        await resolveAll();
+      });
 
-      expect(findFormButtons().classes('gl-sticky')).toBe(true);
-      expect(findFormButtons().classes('gl-justify-between')).toBe(true);
-      expect(findFormButtons().findAllComponents(GlButton).at(0).text()).toBe('Cancel');
-      expect(findFormButtons().findAllComponents(GlButton).at(1).text()).toBe('Create Epic');
+      it('shows buttons on right and sticky', () => {
+        expect(findFormButtons().classes('gl-sticky')).toBe(true);
+        expect(findFormButtons().classes('gl-justify-between')).toBe(true);
+        expect(findFormButtons().findAllComponents(GlButton).at(0).text()).toBe('Cancel');
+        expect(findFormButtons().findAllComponents(GlButton).at(1).text()).toBe('Create epic');
+      });
     });
 
-    it('shows buttons on left and sticky when not isModal', async () => {
-      createComponent({ props: { isModal: false } });
-      await resolveAll();
+    describe('when not isModal', () => {
+      beforeEach(async () => {
+        createComponent({ props: { isModal: false } });
+        await resolveAll();
+      });
 
-      expect(findFormButtons().classes('gl-sticky')).toBe(true);
-      expect(findFormButtons().classes('gl-justify-between')).toBe(true);
-      expect(findFormButtons().findAllComponents(GlButton).at(0).text()).toBe('Create Epic');
-      expect(findFormButtons().findAllComponents(GlButton).at(1).text()).toBe('Cancel');
+      it('shows buttons on left and sticky', () => {
+        expect(findFormButtons().classes('gl-sticky')).toBe(true);
+        expect(findFormButtons().classes('gl-justify-between')).toBe(true);
+        expect(findFormButtons().findAllComponents(GlButton).at(0).text()).toBe('Create epic');
+        expect(findFormButtons().findAllComponents(GlButton).at(1).text()).toBe('Cancel');
+      });
     });
 
-    it('shows contribution guidelines link when contributing.md exists', async () => {
-      createComponent({ provide: { contributionGuidePath: 'contribution/guide/path' } });
-      await resolveAll();
+    describe('when contributing.md exists', () => {
+      beforeEach(async () => {
+        createComponent({ provide: { contributionGuidePath: 'contribution/guide/path' } });
+        await resolveAll();
+      });
 
-      expect(findFormButtons().findComponent(GlLink).text()).toBe('contribution guidelines');
-      expect(findFormButtons().findComponent(GlLink).attributes('href')).toBe(
-        'contribution/guide/path',
-      );
+      it('shows contribution guidelines link', () => {
+        expect(findFormButtons().findComponent(GlLink).text()).toBe('contribution guidelines');
+        expect(findFormButtons().findComponent(GlLink).attributes('href')).toBe(
+          'contribution/guide/path',
+        );
+      });
     });
 
-    it('does not show contribution guidelines link when contributing.md does not exist', async () => {
-      createComponent({ provide: { contributionGuidePath: undefined } });
-      await resolveAll();
+    describe('when contributing.md does not exist', () => {
+      beforeEach(async () => {
+        createComponent({ provide: { contributionGuidePath: undefined } });
+        await resolveAll();
+      });
 
-      expect(findFormButtons().findComponent(GlLink).exists()).toBe(false);
+      it('does not show contribution guidelines link', () => {
+        expect(findFormButtons().findComponent(GlLink).exists()).toBe(false);
+      });
     });
   });
 
@@ -1321,38 +1509,35 @@ describe('Create work item component', () => {
   });
 
   describe('when saving work item during create', () => {
-    it('skips updateDraftData when loading is true', async () => {
-      createComponent();
-      await resolveAll();
-      await updateWorkItemTitle();
+    describe('when loading is true', () => {
+      beforeEach(async () => {
+        createComponent();
+        await resolveAll();
+        await updateWorkItemTitle();
 
-      jest.spyOn(apolloProvider.defaultClient, 'mutate');
-      wrapper.find('form').trigger('submit');
+        jest.spyOn(apolloProvider.defaultClient, 'mutate');
+        wrapper.find('form').trigger('submit');
 
-      apolloProvider.defaultClient.mutate.mockClear();
-      findTitleInput().vm.$emit('updateDraft', 'new title');
-      await nextTick();
+        apolloProvider.defaultClient.mutate.mockClear();
+      });
 
-      expect(apolloProvider.defaultClient.mutate).not.toHaveBeenCalledWith(
-        expect.objectContaining({ mutation: updateNewWorkItemMutation }),
-      );
-    });
+      it('skips updateDraftData', async () => {
+        findTitleInput().vm.$emit('update-draft', 'new title');
+        await nextTick();
 
-    it('skips handleUpdateWidgetDraft when loading is true', async () => {
-      createComponent();
-      await resolveAll();
-      await updateWorkItemTitle();
+        expect(apolloProvider.defaultClient.mutate).not.toHaveBeenCalledWith(
+          expect.objectContaining({ mutation: updateNewWorkItemMutation }),
+        );
+      });
 
-      jest.spyOn(apolloProvider.defaultClient, 'mutate');
-      wrapper.find('form').trigger('submit');
+      it('skips handleUpdateWidgetDraft', async () => {
+        findAssigneesWidget().vm.$emit('update-widget-draft', { assignees: [] });
+        await nextTick();
 
-      apolloProvider.defaultClient.mutate.mockClear();
-      findAssigneesWidget().vm.$emit('update-widget-draft', { assignees: [] });
-      await nextTick();
-
-      expect(apolloProvider.defaultClient.mutate).not.toHaveBeenCalledWith(
-        expect.objectContaining({ mutation: updateNewWorkItemMutation }),
-      );
+        expect(apolloProvider.defaultClient.mutate).not.toHaveBeenCalledWith(
+          expect.objectContaining({ mutation: updateNewWorkItemMutation }),
+        );
+      });
     });
 
     it('clears autosave draft before emitting work-item-created', async () => {
@@ -1389,30 +1574,40 @@ describe('Create work item component', () => {
     });
   });
 
-  it('does not show work item widgets when userPermissions.setNewWorkItemMetadata is false', async () => {
-    const namespaceQueryResponse = {
-      data: {
-        namespace: {
-          ...namespaceWorkItemTypesQueryResponse.data.namespace,
-          userPermissions: {
-            setNewWorkItemMetadata: false,
+  describe('when userPermissions.setNewWorkItemMetadata is false', () => {
+    let widgetsContainer;
+
+    beforeEach(async () => {
+      const namespaceQueryResponse = {
+        data: {
+          namespace: {
+            ...namespaceWorkItemTypesQueryResponse.data.namespace,
+            userPermissions: {
+              setNewWorkItemMetadata: false,
+            },
           },
         },
-      },
-    };
+      };
 
-    createComponent({ namespaceQueryResponse });
-    await resolveAll();
+      createComponent({ namespaceQueryResponse });
+      await resolveAll();
 
-    const widgetsContainer = wrapper.findByTestId('work-item-overview-right-sidebar');
-    expect(widgetsContainer.exists()).toBe(true);
-    expect(widgetsContainer.find('strong').text()).toContain('Limited access');
-    expect(widgetsContainer.find('div').text()).toContain('Only project members can add metadata.');
+      widgetsContainer = wrapper.findByTestId('work-item-overview-right-sidebar');
+    });
+
+    it('does not show work item widgets', () => {
+      expect(widgetsContainer.exists()).toBe(true);
+      expect(widgetsContainer.find('strong').text()).toContain('Limited access');
+      expect(widgetsContainer.find('div').text()).toContain(
+        'Only project members can add metadata.',
+      );
+    });
   });
 
   describe('title and description query parameters', () => {
-    it('saves to the cache when the backend provides them on the new work item page', async () => {
-      setHTMLFixture(`
+    describe('when the backend provides them on the new work item page', () => {
+      beforeEach(async () => {
+        setHTMLFixture(`
         <div class="new-issue-params hidden">
           <div class="params-title">
             i am a title
@@ -1430,90 +1625,104 @@ describe('Create work item component', () => {
 
           </div>
         </div>`);
-      createComponent({
-        props: {
-          creationContext: CREATION_CONTEXT_NEW_ROUTE,
-          relatedItem: mockRelatedItem,
-        },
+        createComponent({
+          props: {
+            creationContext: CREATION_CONTEXT_NEW_ROUTE,
+            relatedItem: mockRelatedItem,
+          },
+        });
+        await resolveAll();
       });
-      await resolveAll();
 
-      expect(setNewWorkItemCache).toHaveBeenCalledWith(
-        expect.objectContaining({
-          fullPath: expect.anything(),
-          context: CREATION_CONTEXT_NEW_ROUTE,
-          widgetDefinitions: expect.anything(),
-          workItemType: expect.anything(),
-          workItemTypeId: expect.anything(),
-          workItemTypeIconName: expect.anything(),
-          workItemTitle: 'i am a title',
-          workItemDescription: `i
+      it('saves to the cache', () => {
+        expect(setNewWorkItemCache).toHaveBeenCalledWith(
+          expect.objectContaining({
+            fullPath: expect.anything(),
+            context: CREATION_CONTEXT_NEW_ROUTE,
+            widgetDefinitions: expect.anything(),
+            workItemType: expect.anything(),
+            workItemTypeId: expect.anything(),
+            workItemTypeIconName: expect.anything(),
+            workItemTitle: 'i am a title',
+            workItemDescription: `i
             am
             a
             description!`,
-          confidential: false,
-          relatedItemId: mockRelatedItem.id,
-        }),
-      );
+            confidential: false,
+            relatedItemId: mockRelatedItem.id,
+          }),
+        );
+      });
     });
 
-    it.each([
+    describe.each([
       CREATION_CONTEXT_LIST_ROUTE,
       CREATION_CONTEXT_SUPER_SIDEBAR,
       CREATION_CONTEXT_RELATED_ITEM,
       CREATION_CONTEXT_DESCRIPTION_CHECKLIST,
-    ])('does not read DOM params when creationContext is %s', async (creationContext) => {
-      setHTMLFixture(`
+    ])('when creationContext is %s', (creationContext) => {
+      beforeEach(async () => {
+        setHTMLFixture(`
         <div class="new-issue-params hidden">
           <div class="params-title">i am a title</div>
           <div class="params-description">i am a description</div>
         </div>`);
-      createComponent({ props: { creationContext } });
-      await resolveAll();
+        createComponent({ props: { creationContext } });
+        await resolveAll();
+      });
 
-      expect(setNewWorkItemCache).toHaveBeenCalledWith(
-        expect.objectContaining({
-          workItemTitle: '',
-          workItemDescription: '',
-        }),
-      );
+      it('does not read DOM params', () => {
+        expect(setNewWorkItemCache).toHaveBeenCalledWith(
+          expect.objectContaining({
+            workItemTitle: '',
+            workItemDescription: '',
+          }),
+        );
+      });
     });
   });
 
   describe('New work item to resolve threads', () => {
-    it('when not resolving any thread, does not pass resolve params to mutation', async () => {
-      createComponent({ props: { preselectedWorkItemType: WORK_ITEM_TYPE_NAME_ISSUE } });
-      await resolveAll();
+    describe('when not resolving any thread', () => {
+      beforeEach(async () => {
+        createComponent({ props: { preselectedWorkItemType: WORK_ITEM_TYPE_NAME_ISSUE } });
+        await resolveAll();
 
-      await updateWorkItemTitle();
-      await submitCreateForm();
+        await updateWorkItemTitle();
+        await submitCreateForm();
+      });
 
-      expect(createWorkItemSuccessHandler).not.toHaveBeenCalledWith({
-        input: expect.objectContaining({
-          discussionsToResolve: null,
-        }),
+      it('does not pass resolve params to mutation', () => {
+        expect(createWorkItemSuccessHandler).not.toHaveBeenCalledWith({
+          input: expect.objectContaining({
+            discussionsToResolve: null,
+          }),
+        });
       });
     });
 
-    it('when resolving all threads in a merge request', async () => {
-      setWindowLocation(
-        '?discussion_to_resolve=13&merge_request_to_resolve_discussions_of=112&merge_request_id=13',
-      );
+    describe('when resolving all threads in a merge request', () => {
+      beforeEach(async () => {
+        setWindowLocation(
+          '?discussion_to_resolve=13&merge_request_to_resolve_discussions_of=112&merge_request_id=13',
+        );
 
-      createComponent({ props: { preselectedWorkItemType: WORK_ITEM_TYPE_NAME_ISSUE } });
-      await resolveAll();
+        createComponent({ props: { preselectedWorkItemType: WORK_ITEM_TYPE_NAME_ISSUE } });
+        await resolveAll();
+      });
 
-      await updateWorkItemTitle();
-      await submitCreateForm();
+      it('passes discussionsToResolve to the mutation', async () => {
+        await updateWorkItemTitle();
+        await submitCreateForm();
 
-      expect(createWorkItemSuccessHandler).toHaveBeenCalledWith({
-        input: expect.objectContaining({
-          discussionsToResolve: {
-            discussionId: '13',
-            noteableId: 'gid://gitlab/MergeRequest/13',
-          },
-        }),
-        useWorkItemFeatures: false,
+        expect(createWorkItemSuccessHandler).toHaveBeenCalledWith({
+          input: expect.objectContaining({
+            discussionsToResolve: {
+              discussionId: '13',
+              noteableId: 'gid://gitlab/MergeRequest/13',
+            },
+          }),
+        });
       });
     });
 
@@ -1547,7 +1756,7 @@ describe('Create work item component', () => {
 
       it('renders text', () => {
         expect(findResolveDiscussionSection().text()).toMatchInterpolatedText(
-          'Creating this Issue will resolve the thread in !1 (discussion 1224)',
+          'Creating this issue will resolve the thread in !1 (discussion 1224)',
         );
       });
 
@@ -1569,7 +1778,6 @@ describe('Create work item component', () => {
               noteableId: 'gid://gitlab/MergeRequest/13',
             },
           }),
-          useWorkItemFeatures: false,
         });
       });
     });
@@ -1593,18 +1801,68 @@ describe('Create work item component', () => {
       beforeEach(async () => {
         createComponent({
           props: { isGroup: true },
-          provide: { hasEpicsFeature: true },
+          hasEpicsFeature: true,
         });
         await resolveAll();
       });
-      it('when the form loads', () => {
+      it('reads the stored type on form load', () => {
         expect(localStorage.getItem).toHaveBeenCalledWith('freq-wi-type:full-path');
       });
-      it('when selecting a different namespace', async () => {
-        findGroupProjectSelector().vm.$emit('selectNamespace', 'other-namespace/path');
-        await nextTick();
-        await resolveAll();
-        expect(localStorage.getItem).toHaveBeenCalledWith('freq-wi-type:other-namespace/path');
+
+      describe('when selecting a different namespace', () => {
+        beforeEach(async () => {
+          findGroupProjectSelector().vm.$emit('select-namespace', 'other-namespace/path');
+          await nextTick();
+          await resolveAll();
+        });
+
+        it('reads the stored type for that namespace', () => {
+          expect(localStorage.getItem).toHaveBeenCalledWith('freq-wi-type:other-namespace/path');
+        });
+      });
+    });
+
+    describe('when a last used work item type is stored', () => {
+      beforeEach(() => {
+        localStorage.setItem('freq-wi-type:full-path', 'gid://gitlab/WorkItems::Type/1');
+      });
+
+      describe('when there is no preselected work item type', () => {
+        beforeEach(async () => {
+          createComponent({ props: { preselectedWorkItemType: null } });
+          await resolveAll();
+        });
+
+        it('selects the last used work item type', () => {
+          expect(updateDraftWorkItemType).toHaveBeenCalledWith(
+            expect.objectContaining({
+              workItemType: expect.objectContaining({
+                id: 'gid://gitlab/WorkItems::Type/1',
+                name: 'Issue',
+              }),
+            }),
+          );
+          expect(findFormTitle().text()).toBe('New issue');
+        });
+      });
+
+      describe('when there is a preselected work item type', () => {
+        beforeEach(async () => {
+          createComponent({ props: { preselectedWorkItemType: 'Epic' } });
+          await resolveAll();
+        });
+
+        it('selects the preselected work item type over the last used one', () => {
+          expect(updateDraftWorkItemType).toHaveBeenCalledWith(
+            expect.objectContaining({
+              workItemType: expect.objectContaining({
+                id: 'gid://gitlab/WorkItems::Type/8',
+                name: 'Epic',
+              }),
+            }),
+          );
+          expect(findFormTitle().text()).toBe('New epic');
+        });
       });
     });
   });

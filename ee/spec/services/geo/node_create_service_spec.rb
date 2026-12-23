@@ -19,13 +19,13 @@ RSpec.describe Geo::NodeCreateService, :with_current_organization, feature_categ
     it 'returns true when creation succeeds' do
       service = described_class.new(name: 'foo', url: 'http://example.com')
 
-      expect(service.execute.persisted?).to eq true
+      expect(service.execute.persisted?).to be true
     end
 
     it 'returns false when creation fails' do
       service = described_class.new(name: 'foo', url: 'ftp://example.com')
 
-      expect(service.execute.persisted?).to eq false
+      expect(service.execute.persisted?).to be false
     end
 
     it 'parses the namespace_ids when node have namespace restrictions' do

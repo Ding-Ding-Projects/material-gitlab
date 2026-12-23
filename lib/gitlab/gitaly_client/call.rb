@@ -3,7 +3,7 @@
 module Gitlab
   module GitalyClient
     class Call
-      def initialize(storage, service, rpc, request, remote_storage, timeout, gitaly_context: {})
+      def initialize(storage, service, rpc, request, remote_storage, timeout, gitaly_context: {}, cancel_abandoned_stream: false)
         @storage = storage
         @service = service
         @rpc = rpc
@@ -12,6 +12,7 @@ module Gitlab
         @timeout = timeout
         @duration = 0
         @gitaly_context = gitaly_context
+        @cancel_abandoned_stream = cancel_abandoned_stream
       end
 
       def call(&block)
@@ -30,11 +31,18 @@ module Gitlab
         streaming = false
         error = nil
         operation = nil
+        # Resolved once and reused for the stub and for the error metadata, including errors raised while a stream
+        # is consumed. Resolving may evaluate the `route_gitaly_through_gitway*` flags, and under a percentage-of-time
+        # rollout a second evaluation could name an address this call never dialled. It sits outside
+        # `recording_request` because a flag lookup is not time spent waiting on Gitaly.
+        @address = GitalyClient.address(@storage)
+
         response = recording_request do
           operation = GitalyClient.execute(@storage, @service, @rpc, @request,
             remote_storage: @remote_storage,
             timeout: @timeout,
-            gitaly_context: @gitaly_context, &block)
+            gitaly_context: @gitaly_context,
+            resolved_address: @address, &block)
           operation.execute
         end
 
@@ -85,6 +93,8 @@ module Gitlab
         error = nil
 
         Enumerator.new do |yielder|
+          exhausted = false
+
           loop do
             # Streaming enumerator path:
             # For streaming responses, each next call is wrapped because failures can occur during iteration, not just during the initial call.
@@ -93,6 +103,8 @@ module Gitlab
 
             yielder.yield(value)
           end
+
+          exhausted = true
         rescue ::GRPC::BadStatus => err
           error = err
           set_gitaly_error_metadata(err)
@@ -107,7 +119,18 @@ module Gitlab
           accumulate_cost(operation)
           store_timings
           record_client_call_sli(error: error)
+          cancel_abandoned_stream(operation) if @cancel_abandoned_stream && !exhausted
         end
+      end
+
+      # @note A consumer that stops reading (with `break`, or by raising from its block) leaves the call open.
+      #   Gitaly then blocks sending the next response until the call times out, so cancel the call to release it.
+      #   Cancelling a call that has already finished does nothing.
+      #   Opt-in, because some consumers stop early and resume reading the same stream later.
+      def cancel_abandoned_stream(operation)
+        operation.cancel
+      rescue StandardError => e
+        Gitlab::ErrorTracking.track_exception(e)
       end
 
       def accumulate_cost(operation)
@@ -152,7 +175,7 @@ module Gitlab
       def set_gitaly_error_metadata(err)
         err.metadata[::Gitlab::Git::BaseError::METADATA_KEY] = {
           storage: @storage,
-          address: ::Gitlab::GitalyClient.address(@storage),
+          address: @address,
           service: @service,
           rpc: @rpc
         }

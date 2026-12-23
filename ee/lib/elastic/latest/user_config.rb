@@ -42,6 +42,7 @@ module Elastic
         indexes :updated_at, type: :date
 
         indexes :namespace_ancestry_ids, type: :keyword
+        indexes :organization_id, type: :long
         indexes :schema_version, type: :short
       end
     end

@@ -54,27 +54,35 @@ describe('ProjectsToggleList', () => {
     });
 
     describe('single project', () => {
-      it('renders header and list for all projects when there is single project in the group', () => {
-        createComponent({
-          propsData: {
-            projects: [defaultNodes[0]],
-          },
+      describe('when there is single project in the group', () => {
+        beforeEach(() => {
+          createComponent({
+            propsData: {
+              projects: [defaultNodes[0]],
+            },
+          });
         });
 
-        expect(findHeader().text()).toBe('All projects in this group except:');
-        expect(findToggleList().props('items')).toHaveLength(1);
+        it('renders header and list for all projects', () => {
+          expect(findHeader().text()).toBe('All projects in this group except:');
+          expect(findToggleList().props('items')).toHaveLength(1);
+        });
       });
 
-      it('renders header and list for all projects when there is single project in the instance', () => {
-        createComponent({
-          propsData: {
-            isInstanceLevel: true,
-            projects: [defaultNodes[0]],
-          },
+      describe('when there is single project in the instance', () => {
+        beforeEach(() => {
+          createComponent({
+            propsData: {
+              isInstanceLevel: true,
+              projects: [defaultNodes[0]],
+            },
+          });
         });
 
-        expect(findHeader().text()).toBe('All projects in this instance except:');
-        expect(findToggleList().props('items')).toHaveLength(1);
+        it('renders header and list for all projects', () => {
+          expect(findHeader().text()).toBe('All projects in this instance except:');
+          expect(findToggleList().props('items')).toHaveLength(1);
+        });
       });
     });
 
@@ -90,7 +98,7 @@ describe('ProjectsToggleList', () => {
           });
         });
 
-        it('should render the toggle list when only personal projects are excluded', () => {
+        it('should render the toggle list', () => {
           expect(findToggleList().exists()).toBe(true);
         });
 
@@ -176,6 +184,11 @@ describe('ProjectsToggleList', () => {
     it('should render toggle list with specific projects', () => {
       expect(findToggleList().exists()).toBe(true);
       expect(findToggleList().props('items')).toEqual(['1']);
+    });
+
+    it('should render toggle button texts for projects', () => {
+      expect(findToggleList().props('customButtonText')).toBe('Show more projects');
+      expect(findToggleList().props('customCloseButtonText')).toBe('Hide extra projects');
     });
 
     it('should render header for specific projects', () => {

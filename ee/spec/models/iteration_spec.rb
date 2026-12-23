@@ -135,42 +135,42 @@ RSpec.describe Iteration, feature_category: :team_planning do
       end
     end
 
-    context 'filtering by closed iterations' do
+    context 'when filtering by closed iterations' do
       it_behaves_like 'filter_by_state' do
         let(:state) { 'closed' }
         let(:expected_iterations) { [closed_iteration] }
       end
     end
 
-    context 'filtering by started iterations' do
+    context 'when filtering by started iterations' do
       it_behaves_like 'filter_by_state' do
         let(:state) { 'current' }
         let(:expected_iterations) { [current_iteration] }
       end
     end
 
-    context 'filtering by opened iterations' do
+    context 'when filtering by opened iterations' do
       it_behaves_like 'filter_by_state' do
         let(:state) { 'opened' }
         let(:expected_iterations) { [current_iteration, upcoming_iteration] }
       end
     end
 
-    context 'filtering by upcoming iterations' do
+    context 'when filtering by upcoming iterations' do
       it_behaves_like 'filter_by_state' do
         let(:state) { 'upcoming' }
         let(:expected_iterations) { [upcoming_iteration] }
       end
     end
 
-    context 'filtering by "all"' do
+    context 'when filtering by "all"' do
       it_behaves_like 'filter_by_state' do
         let(:state) { 'all' }
         let(:expected_iterations) { [closed_iteration, current_iteration, upcoming_iteration] }
       end
     end
 
-    context 'filtering by nonexistent filter' do
+    context 'when filtering by nonexistent filter' do
       it 'returns no results' do
         expect do
           described_class.filter_by_state(described_class.all, 'unknown')
@@ -179,14 +179,14 @@ RSpec.describe Iteration, feature_category: :team_planning do
     end
   end
 
-  context 'Validations' do
+  context 'with validations' do
     let_it_be(:group) { create(:group) }
     let_it_be(:iteration_cadence) { create(:iterations_cadence, group: group) }
 
-    subject { build(:iteration, group: group, iterations_cadence: iteration_cadence, start_date: start_date, due_date: due_date) }
+    subject(:built_iteration) { build(:iteration, group: group, iterations_cadence: iteration_cadence, start_date: start_date, due_date: due_date) }
 
     describe "#uniqueness_of_title" do
-      context "per group" do
+      context "for each group" do
         let_it_be(:iteration) { create(:iteration, iterations_cadence: iteration_cadence) }
 
         it "accepts the same title in the same group with different cadence" do
@@ -254,23 +254,23 @@ RSpec.describe Iteration, feature_category: :team_planning do
           end
         end
 
-        context 'group' do
+        context 'for group' do
           it_behaves_like 'overlapping dates' do
             let(:constraint_name) { 'iteration_start_and_due_date_iterations_cadence_id_constraint' }
           end
 
-          context 'different group' do
+          context 'for different group' do
             let_it_be(:group) { create(:group) }
             let_it_be(:iteration_cadence) { create(:iterations_cadence, group: group) }
 
             it { is_expected.to be_valid }
 
             it 'does not trigger exclusion constraints' do
-              expect { subject.save! }.not_to raise_exception
+              expect { built_iteration.save! }.not_to raise_exception
             end
           end
 
-          context 'sub-group' do
+          context 'for sub-group' do
             let_it_be(:subgroup) { create(:group, parent: group) }
             let_it_be(:subgroup_ic) { create(:iterations_cadence, group: subgroup) }
 
@@ -309,8 +309,8 @@ RSpec.describe Iteration, feature_category: :team_planning do
         let(:due_date) { 1.week.ago }
 
         it 'is not valid' do
-          expect(subject).not_to be_valid
-          expect(subject.errors[:due_date]).to include('must be greater than start date')
+          expect(built_iteration).not_to be_valid
+          expect(built_iteration.errors[:due_date]).to include('must be greater than start date')
         end
       end
 
@@ -319,8 +319,8 @@ RSpec.describe Iteration, feature_category: :team_planning do
         let(:due_date) { Time.current }
 
         it 'is not valid' do
-          expect(subject).not_to be_valid
-          expect(subject.errors[:start_date]).to include('cannot be more than 500 years in the future')
+          expect(built_iteration).not_to be_valid
+          expect(built_iteration.errors[:start_date]).to include('cannot be more than 500 years in the future')
         end
       end
 
@@ -329,14 +329,14 @@ RSpec.describe Iteration, feature_category: :team_planning do
         let(:due_date) { 501.years.from_now }
 
         it 'is not valid' do
-          expect(subject).not_to be_valid
-          expect(subject.errors[:due_date]).to include('cannot be more than 500 years in the future')
+          expect(built_iteration).not_to be_valid
+          expect(built_iteration.errors[:due_date]).to include('cannot be more than 500 years in the future')
         end
       end
     end
 
     describe 'title' do
-      subject { build(:iteration, iterations_cadence: iteration_cadence, title: input_title) }
+      subject(:built_iteration) { build(:iteration, iterations_cadence: iteration_cadence, title: input_title) }
 
       context 'when input contains HTML entities and HTML tags' do
         let(:input_title) { '&lt;hello&gt;<img src=x onerror=prompt(1)>' }
@@ -346,14 +346,14 @@ RSpec.describe Iteration, feature_category: :team_planning do
           # and is always escaped when inserted into HTML directly.
           # If an XSS occurs in future which would lead you to wanting to "fix" this spec, please
           # instead fix it at the point of display, not by corrupting user input!
-          expect(subject.title).to eq(input_title)
+          expect(built_iteration.title).to eq(input_title)
         end
       end
     end
   end
 
   describe 'relations' do
-    context 'deferrable uniqueness constraint on iterations_cadence_id and sequence', :delete do
+    context 'with deferrable uniqueness constraint on iterations_cadence_id and sequence', :delete do
       let!(:iterations_cadence) { create(:iterations_cadence, group: create(:group)) }
       let!(:iteration) { create(:iteration, :with_due_date, sequence: 1, iterations_cadence: iterations_cadence, start_date: 1.week.from_now) }
 
@@ -364,7 +364,7 @@ RSpec.describe Iteration, feature_category: :team_planning do
         end
       end
 
-      context "create" do
+      context "when creating" do
         it "raises an error on creation with a duplicate sequence number within a cadence" do
           expect do
             create(:iteration, :with_due_date, sequence: 1, iterations_cadence: iterations_cadence, start_date: 2.weeks.from_now)
@@ -378,7 +378,7 @@ RSpec.describe Iteration, feature_category: :team_planning do
         end
       end
 
-      context "update" do
+      context "when updating" do
         let!(:new_iteration) { create(:iteration, :with_due_date, sequence: 2, iterations_cadence: iterations_cadence, start_date: 2.weeks.from_now) }
 
         it "raises an error on update with a duplicate sequence number within a cadence" do
@@ -389,7 +389,7 @@ RSpec.describe Iteration, feature_category: :team_planning do
       end
     end
 
-    context 'deferrable exclusion constraint on start_date, due_date and iterations_cadence_id', :delete do
+    context 'with deferrable exclusion constraint on start_date, due_date and iterations_cadence_id', :delete do
       let!(:iterations_cadence) { create(:iterations_cadence, group: create(:group)) }
       let!(:iteration1) { create(:iteration, iterations_cadence: iterations_cadence, start_date: 4.days.from_now, due_date: 1.week.from_now) }
 
@@ -473,7 +473,7 @@ RSpec.describe Iteration, feature_category: :team_planning do
         let_it_be(:iteration1) { create(:iteration, :with_due_date, iterations_cadence: iteration_cadence, start_date: 1.week.from_now) }
         let_it_be(:iteration2) { create(:iteration, :with_due_date, iterations_cadence: iteration_cadence, start_date: 3.weeks.from_now) }
 
-        context 'creating' do
+        context 'when creating' do
           let(:new_iteration) { build(:iteration, :with_due_date, iterations_cadence: iteration_cadence, start_date: new_start_date) }
 
           before do
@@ -492,7 +492,7 @@ RSpec.describe Iteration, feature_category: :team_planning do
           end
         end
 
-        context 'updating' do
+        context 'when updating' do
           let!(:target_iteration) { create(:iteration, :with_due_date, iterations_cadence: iteration_cadence, start_date: start_date) }
 
           before do
@@ -522,14 +522,14 @@ RSpec.describe Iteration, feature_category: :team_planning do
         iteration_to_destroy.destroy!
       end
 
-      context 'destroying a past iteration' do
+      context 'when destroying a past iteration' do
         let(:iteration_to_destroy) { iteration1 }
         let(:expected_iteration_order) { [iteration2.id, iteration3.id] }
 
         it_behaves_like 'sequence numbers are correctly updated'
       end
 
-      context 'destroying an upcoming iteration' do
+      context 'when destroying an upcoming iteration' do
         let(:iteration_to_destroy) { iteration3 }
         let(:expected_iteration_order) { [iteration1.id, iteration2.id] }
 
@@ -541,13 +541,13 @@ RSpec.describe Iteration, feature_category: :team_planning do
       let!(:iteration1) { create(:iteration, iterations_cadence: iteration_cadence, start_date: 1.week.ago, due_date: 1.week.ago + 4.days) }
       let!(:iteration2) { create(:iteration, iterations_cadence: iteration_cadence, start_date: Date.today, due_date: Date.today + 4.days) }
 
-      context 'current iteration is the last iteration in a cadence' do
+      context 'when current iteration is the last iteration in a cadence' do
         it 'destroys the current iteration' do
           expect { iteration2.destroy! }.to change { iteration_cadence.iterations.count }.by(-1)
         end
       end
 
-      context 'current iteration is not the last iteration in a cadence' do
+      context 'when current iteration is not the last iteration in a cadence' do
         let_it_be(:iteration3) { create(:iteration, iterations_cadence: iteration_cadence, start_date: 1.week.from_now, due_date: 1.week.from_now + 4.days) }
 
         it 'throws an error when attempting to destroy the current iteration' do
@@ -555,7 +555,7 @@ RSpec.describe Iteration, feature_category: :team_planning do
         end
       end
 
-      context 'upcoming iteration' do
+      context 'with upcoming iteration' do
         let_it_be(:iteration3) { create(:iteration, iterations_cadence: iteration_cadence, start_date: 1.week.from_now, due_date: 1.week.from_now + 4.days) }
         let_it_be(:iteration4) { create(:iteration, iterations_cadence: iteration_cadence, start_date: 2.weeks.from_now, due_date: 2.weeks.from_now + 4.days) }
 
@@ -570,7 +570,7 @@ RSpec.describe Iteration, feature_category: :team_planning do
     end
   end
 
-  context 'search and sorting scopes' do
+  context 'with search and sorting scopes' do
     let_it_be(:group1) { create(:group) }
     let_it_be(:group2) { create(:group) }
     let_it_be(:subgroup) { create(:group, parent: group1) }
@@ -583,7 +583,7 @@ RSpec.describe Iteration, feature_category: :team_planning do
     let_it_be(:cadence_iteration) { create(:iteration, :with_due_date, iterations_cadence: cadence, start_date: Date.today) }
 
     shared_examples "search returns correct records" do
-      it { is_expected.to contain_exactly(*expected_iterations) }
+      it { is_expected.to match_array(expected_iterations) }
     end
 
     describe '.search_title' do
@@ -646,7 +646,7 @@ RSpec.describe Iteration, feature_category: :team_planning do
     end
   end
 
-  context 'time scopes' do
+  context 'with time scopes' do
     let_it_be(:cadence) { create(:iterations_cadence, group: create(:group)) }
     let_it_be(:iteration_1) { create(:iteration, :skip_future_date_validation, iterations_cadence: cadence, start_date: 3.days.ago, due_date: 1.day.from_now) }
     let_it_be(:iteration_2) { create(:iteration, :skip_future_date_validation, iterations_cadence: cadence, start_date: 10.days.ago, due_date: 4.days.ago) }
@@ -735,7 +735,7 @@ RSpec.describe Iteration, feature_category: :team_planning do
     end
   end
 
-  context 'sets correct state based on iteration dates' do
+  context 'when setting correct state based on iteration dates' do
     around do |example|
       travel_to(Time.utc(2019, 12, 30)) { example.run }
     end
@@ -745,17 +745,17 @@ RSpec.describe Iteration, feature_category: :team_planning do
 
     let(:iteration) { build(:iteration, group: iterations_cadence.group, iterations_cadence: iterations_cadence, start_date: start_date, due_date: 2.weeks.after(start_date).to_date) }
 
-    context 'start_date is in the future' do
+    context 'when start_date is in the future' do
       let(:start_date) { 1.day.from_now.utc.to_date }
 
-      it 'sets state to started' do
+      it 'sets state to upcoming' do
         iteration.save!
 
         expect(iteration.state).to eq('upcoming')
       end
     end
 
-    context 'start_date is today' do
+    context 'when start_date is today' do
       let(:start_date) { Time.now.utc.to_date }
 
       it 'sets state to started' do
@@ -765,7 +765,7 @@ RSpec.describe Iteration, feature_category: :team_planning do
       end
     end
 
-    context 'start_date is in the past and due date is still in the future' do
+    context 'when start_date is in the past and due date is still in the future' do
       let(:start_date) { 1.week.ago.utc.to_date }
 
       it 'sets state to started' do
@@ -775,10 +775,10 @@ RSpec.describe Iteration, feature_category: :team_planning do
       end
     end
 
-    context 'start_date is in the past and due date is also in the past' do
+    context 'when start_date is in the past and due date is also in the past' do
       let(:start_date) { 3.weeks.ago.utc.to_date }
 
-      it 'sets state to started' do
+      it 'sets state to closed' do
         iteration.save!
 
         expect(iteration.state).to eq('closed')

@@ -17,7 +17,7 @@ RSpec.describe Banzai::Filter::References::ProjectReferenceFilter, feature_categ
   let(:subject_name) { "project" }
   let(:reference) { get_reference(project) }
 
-  subject { project }
+  subject(:referenced_project) { project }
 
   it_behaves_like 'user reference or project reference'
 
@@ -25,6 +25,33 @@ RSpec.describe Banzai::Filter::References::ProjectReferenceFilter, feature_categ
     act = "Hey #{invalidate_reference(reference)}"
 
     expect(reference_filter(act).to_html).to include(CGI.escapeHTML(act))
+  end
+
+  context 'when rendering in an isolated current organization' do
+    let_it_be_with_reload(:current_organization) { create(:organization) }
+    let_it_be(:isolated_group) { create(:group, organization: current_organization) }
+
+    let_it_be(:project) { create(:project, :public, group: isolated_group, organization: current_organization) }
+
+    include_context 'with an isolated current organization'
+
+    it 'does not link a project from another organization' do
+      other_project = create(:project, :public)
+      act = "Hey #{other_project.to_reference(project)}"
+
+      doc = reference_filter(act)
+
+      expect(doc.css('a')).to be_empty
+      expect(doc.text).to include(other_project.to_reference(project))
+    end
+
+    it 'links a project from the same organization' do
+      sibling = create(:project, :public, group: isolated_group, organization: current_organization)
+
+      doc = reference_filter("Hey #{sibling.to_reference(project)}")
+
+      expect(doc.css('a').first.attr('href')).to eq urls.project_url(sibling)
+    end
   end
 
   context 'when invalid reference strings are very long' do
@@ -44,7 +71,7 @@ RSpec.describe Banzai::Filter::References::ProjectReferenceFilter, feature_categ
 
   it 'allows references with text after the > character' do
     doc = reference_filter("Hey #{reference}foo")
-    expect(doc.css('a').first.attr('href')).to eq urls.project_url(subject)
+    expect(doc.css('a').first.attr('href')).to eq urls.project_url(referenced_project)
   end
 
   %w[pre code a style].each do |elem|
@@ -138,7 +165,7 @@ RSpec.describe Banzai::Filter::References::ProjectReferenceFilter, feature_categ
     end
   end
 
-  context 'checking N+1' do
+  context 'when checking N+1' do
     let_it_be(:normal_project)           { create(:project, :public) }
     let_it_be(:group)                    { create(:group) }
     let_it_be(:group_project)            { create(:project, group: group) }

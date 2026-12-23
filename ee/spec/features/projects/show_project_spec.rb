@@ -37,8 +37,11 @@ RSpec.describe 'Project show page', :with_trial_types, :feature, feature_categor
     end
 
     context 'for developer' do
-      before do
+      before_all do
         project.add_developer(user)
+      end
+
+      before do
         sign_in(user)
 
         visit project_path(project)
@@ -50,15 +53,18 @@ RSpec.describe 'Project show page', :with_trial_types, :feature, feature_categor
     end
 
     context 'for guest' do
-      before do
+      before_all do
         project.add_guest(user)
+      end
+
+      before do
         sign_in(user)
 
         visit project_path(project)
       end
 
       it 'does not display mirrored from url' do
-        expect(page).not_to have_content("Mirrored from http://*****:*****@test.com")
+        expect(page).to have_no_content("Mirrored from http://*****:*****@test.com")
       end
     end
   end
@@ -103,7 +109,7 @@ RSpec.describe 'Project show page', :with_trial_types, :feature, feature_categor
 
       find_by_testid('projects-list-item-actions').click
 
-      expect(page).not_to have_link(_('Edit'))
+      expect(page).to have_no_link(_('Edit'))
     end
 
     it 'renders settings button if user has permissions', :js do
@@ -130,8 +136,11 @@ RSpec.describe 'Project show page', :with_trial_types, :feature, feature_categor
       let_it_be(:subscription) { create(:gitlab_subscription, :premium, namespace: group, seats: 3) }
 
       context 'when the user is an owner' do
-        before do
+        before_all do
           group.add_owner(user)
+        end
+
+        before do
           # Seat-limit alerts are suppressed for subscriptions of 2 seats or fewer, so use a 3-seat
           # subscription with 3 billable members to exercise the reached-seat-limit alert.
           group.add_developer(create(:user))
@@ -163,7 +172,7 @@ RSpec.describe 'Project show page', :with_trial_types, :feature, feature_categor
         it 'does not display the reached seat count threshold alert' do
           visit project_path(project)
 
-          expect(page).not_to have_css '[data-testid="reached-seat-count-threshold-alert"]'
+          expect(page).to have_no_css '[data-testid="reached-seat-count-threshold-alert"]'
         end
       end
     end
@@ -178,7 +187,7 @@ RSpec.describe 'Project show page', :with_trial_types, :feature, feature_categor
       it 'does not display the reached seat count threshold alert' do
         visit project_path(project)
 
-        expect(page).not_to have_css '[data-testid="reached-seat-count-threshold-alert"]'
+        expect(page).to have_no_css '[data-testid="reached-seat-count-threshold-alert"]'
       end
     end
 
@@ -192,8 +201,8 @@ RSpec.describe 'Project show page', :with_trial_types, :feature, feature_categor
       it 'does not display any seat alert' do
         visit project_path(project)
 
-        expect(page).not_to have_css '[data-testid="reached-seat-count-threshold-alert"]'
-        expect(page).not_to have_css '[data-testid="approaching-seat-count-threshold-alert"]'
+        expect(page).to have_no_css '[data-testid="reached-seat-count-threshold-alert"]'
+        expect(page).to have_no_css '[data-testid="approaching-seat-count-threshold-alert"]'
       end
     end
   end
@@ -225,8 +234,8 @@ RSpec.describe 'Project show page', :with_trial_types, :feature, feature_categor
         it 'does not display any warning' do
           visit project_path(project)
 
-          expect(page).not_to have_text "You are almost out of Pages parallel deployments"
-          expect(page).not_to have_text "You are out of Pages parallel deployments"
+          expect(page).to have_no_text "You are almost out of Pages parallel deployments"
+          expect(page).to have_no_text "You are out of Pages parallel deployments"
         end
       end
 
@@ -237,7 +246,7 @@ RSpec.describe 'Project show page', :with_trial_types, :feature, feature_categor
           visit project_path(project)
 
           expect(page).to have_text "You are almost out of Pages parallel deployments"
-          expect(page).not_to have_text "You are out of Pages parallel deployments"
+          expect(page).to have_no_text "You are out of Pages parallel deployments"
         end
       end
 
@@ -247,7 +256,7 @@ RSpec.describe 'Project show page', :with_trial_types, :feature, feature_categor
         it 'does display the "out of deployments" warning' do
           visit project_path(project)
 
-          expect(page).not_to have_text "You are almost out of Pages parallel deployments"
+          expect(page).to have_no_text "You are almost out of Pages parallel deployments"
           expect(page).to have_text "You are out of Pages parallel deployments"
         end
       end
@@ -258,7 +267,7 @@ RSpec.describe 'Project show page', :with_trial_types, :feature, feature_categor
         it 'does display the "out of deployments" warning' do
           visit project_path(project)
 
-          expect(page).not_to have_text "You are almost out of Pages parallel deployments"
+          expect(page).to have_no_text "You are almost out of Pages parallel deployments"
           expect(page).to have_text "You are out of Pages parallel deployments"
         end
       end
@@ -270,8 +279,8 @@ RSpec.describe 'Project show page', :with_trial_types, :feature, feature_categor
         it 'does not display any warning' do
           visit project_path(project)
 
-          expect(page).not_to have_text "You are almost out of Pages parallel deployments"
-          expect(page).not_to have_text "You are out of Pages parallel deployments"
+          expect(page).to have_no_text "You are almost out of Pages parallel deployments"
+          expect(page).to have_no_text "You are out of Pages parallel deployments"
         end
       end
     end
@@ -286,8 +295,8 @@ RSpec.describe 'Project show page', :with_trial_types, :feature, feature_categor
         it 'does not display any warning' do
           visit project_path(project)
 
-          expect(page).not_to have_text "You are almost out of Pages parallel deployments"
-          expect(page).not_to have_text "You are out of Pages parallel deployments"
+          expect(page).to have_no_text "You are almost out of Pages parallel deployments"
+          expect(page).to have_no_text "You are out of Pages parallel deployments"
         end
       end
 
@@ -297,8 +306,8 @@ RSpec.describe 'Project show page', :with_trial_types, :feature, feature_categor
         it 'does not display any warning' do
           visit project_path(project)
 
-          expect(page).not_to have_text "You are almost out of Pages parallel deployments"
-          expect(page).not_to have_text "You are out of Pages parallel deployments"
+          expect(page).to have_no_text "You are almost out of Pages parallel deployments"
+          expect(page).to have_no_text "You are out of Pages parallel deployments"
         end
       end
     end
@@ -335,7 +344,7 @@ RSpec.describe 'Project show page', :with_trial_types, :feature, feature_categor
 
       it 'does not render the tier badge' do
         expect(page).to have_current_path(project_path(project))
-        expect(page).not_to have_selector(tier_badge_selector)
+        expect(page).to have_no_selector(tier_badge_selector)
       end
     end
   end

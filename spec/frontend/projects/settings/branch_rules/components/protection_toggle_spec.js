@@ -35,48 +35,58 @@ describe('ProtectionToggle', () => {
   const findIcon = () => wrapper.findByTestId('force-push-icon');
 
   describe('when user can edit', () => {
-    beforeEach(() => {
-      createComponent({ provided: { canAdminProtectedBranches: true } });
-    });
+    const provided = { canUpdateProtectedBranches: true };
 
-    it('renders the toggle', () => {
-      expect(findToggle().exists()).toBe(true);
-    });
-
-    it('does not render the protection icon', () => {
-      expect(findIcon().exists()).toBe(false);
-    });
-
-    it('does not render the toggle description when not provided', () => {
-      expect(wrapper.findComponent(GlSprintf).exists()).toBe(false);
-    });
-
-    it('does not render group inheritance popover', () => {
-      expect(findToggle().props('disabled')).toBe(false);
-      expect(findGroupInheritancePopover().exists()).toBe(false);
-    });
-
-    it('does not render the disabled by policy popover', () => {
-      expect(findToggle().props('disabled')).toBe(false);
-      expect(findDisabledByPolicyPopover().exists()).toBe(false);
-    });
-
-    it('renders the toggle description, when protection is on', () => {
-      createComponent({
-        props: { isProtected: true, description: 'Some description' },
-        provided: { canAdminProtectedBranches: true },
+    describe('when protection is off', () => {
+      beforeEach(() => {
+        createComponent({ provided });
       });
 
-      expect(wrapper.findComponent(GlSprintf).exists()).toBe(true);
+      it('renders the toggle', () => {
+        expect(findToggle().exists()).toBe(true);
+      });
+
+      it('does not render the protection icon', () => {
+        expect(findIcon().exists()).toBe(false);
+      });
+
+      it('does not render the toggle description', () => {
+        expect(wrapper.findComponent(GlSprintf).exists()).toBe(false);
+      });
+
+      it('does not render group inheritance popover', () => {
+        expect(findToggle().props('disabled')).toBe(false);
+        expect(findGroupInheritancePopover().exists()).toBe(false);
+      });
+
+      it('does not render the disabled by policy popover', () => {
+        expect(findToggle().props('disabled')).toBe(false);
+        expect(findDisabledByPolicyPopover().exists()).toBe(false);
+      });
     });
 
-    describe('when isGroupLevel is true', () => {
-      it('renders group inheritance popover and disabled toggle, when protection is on', () => {
+    describe('when protection is on', () => {
+      beforeEach(() => {
+        createComponent({
+          props: { isProtected: true, description: 'Some description' },
+          provided,
+        });
+      });
+
+      it('renders the toggle description', () => {
+        expect(wrapper.findComponent(GlSprintf).exists()).toBe(true);
+      });
+    });
+
+    describe('when isGroupLevel is true and protection is on', () => {
+      beforeEach(() => {
         createComponent({
           props: { isProtected: true, isGroupLevel: true },
-          provided: { canAdminProtectedBranches: true },
+          provided,
         });
+      });
 
+      it('renders group inheritance popover and disabled toggle', () => {
         expect(findToggle().props('disabled')).toBe(true);
         expect(findGroupInheritancePopover().exists()).toBe(true);
       });
@@ -86,11 +96,11 @@ describe('ProtectionToggle', () => {
       beforeEach(() => {
         createComponent({
           props: { isProtected: true, isProtectedByPolicy: true },
-          provided: { canAdminProtectedBranches: true },
+          provided,
         });
       });
 
-      it('renders disabled by policy popover and disabled toggle, when protection is on', () => {
+      it('renders disabled by policy popover and disabled toggle', () => {
         expect(findToggle().props('disabled')).toBe(true);
         expect(findDisabledByPolicyPopover().exists()).toBe(true);
       });
@@ -100,7 +110,7 @@ describe('ProtectionToggle', () => {
       beforeEach(() => {
         createComponent({
           props: { isProtected: true, isProtectedByWarnPolicy: true },
-          provided: { canAdminProtectedBranches: true },
+          provided,
         });
       });
 
@@ -116,25 +126,33 @@ describe('ProtectionToggle', () => {
   });
 
   describe('when user can not edit', () => {
-    beforeEach(() => {
-      createComponent({ provided: { canAdminProtectedBranches: false } });
-    });
+    const provided = { canUpdateProtectedBranches: false };
 
-    it('renders the icon instead of the toggle', () => {
-      expect(findIcon().exists()).toBe(true);
-    });
-
-    it('does not render the toggle description when not provided', () => {
-      expect(wrapper.findComponent(GlSprintf).exists()).toBe(false);
-    });
-
-    it('renders the toggle description, when protection is on', () => {
-      createComponent({
-        props: { isProtected: true, description: 'Some description' },
-        provided: { canAdminProtectedBranches: false },
+    describe('when protection is off', () => {
+      beforeEach(() => {
+        createComponent({ provided });
       });
 
-      expect(wrapper.text()).toContain('Some description');
+      it('renders the icon instead of the toggle', () => {
+        expect(findIcon().exists()).toBe(true);
+      });
+
+      it('does not render the toggle description', () => {
+        expect(wrapper.findComponent(GlSprintf).exists()).toBe(false);
+      });
+    });
+
+    describe('when protection is on', () => {
+      beforeEach(() => {
+        createComponent({
+          props: { isProtected: true, description: 'Some description' },
+          provided,
+        });
+      });
+
+      it('renders the toggle description', () => {
+        expect(wrapper.text()).toContain('Some description');
+      });
     });
   });
 });

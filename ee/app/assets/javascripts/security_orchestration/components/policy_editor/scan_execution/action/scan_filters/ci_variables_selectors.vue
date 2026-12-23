@@ -8,13 +8,10 @@ import { CI_VARIABLE } from './constants';
 import CiVariableSelector from './ci_variable_selector.vue';
 
 export default {
+  name: 'CiVariablesSelectors',
   i18n: {
     addLabel: s__('ScanExecutionPolicy|Add new CI variable'),
     label: s__('ScanExecutionPolicy|Customized CI variables:'),
-    subLabel: s__(
-      'ScanExecutionPolicy|Customized variables will overwrite ones defined in the project CI/CD file and settings',
-    ),
-    tooltipText: s__('ScanExecutionPolicy|Only one variable can be added at a time.'),
     disableRemoveButtonTitle: s__(
       'ScanExecutionPolicy|This is a required variable for this scanner and cannot be removed.',
     ),
@@ -129,7 +126,13 @@ export default {
         <label class="gl-mb-0" :title="$options.i18n.label">
           {{ $options.i18n.label }}
         </label>
-        <p class="gl-mb-4 gl-basis-full gl-text-sm">{{ $options.i18n.subLabel }}</p>
+        <p class="gl-mb-4 gl-basis-full gl-text-sm">
+          {{
+            s__(
+              'ScanExecutionPolicy|Customized variables will overwrite ones defined in the project CI/CD file and settings',
+            )
+          }}
+        </p>
       </template>
     </section-layout>
 
@@ -148,7 +151,7 @@ export default {
       @remove="removeVariable($event, index)"
     />
 
-    <span v-gl-tooltip.hover="$options.i18n.tooltipText">
+    <span v-gl-tooltip.hover="s__('ScanExecutionPolicy|Only one variable can be added at a time.')">
       <gl-button
         :disabled="hasEmptyVariable"
         variant="link"

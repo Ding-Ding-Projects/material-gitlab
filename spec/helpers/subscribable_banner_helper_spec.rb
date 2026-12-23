@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe SubscribableBannerHelper do
+RSpec.describe SubscribableBannerHelper, feature_category: :subscription_management do
   describe '#display_subscription_banner!' do
     it 'is over-written in EE' do
       expect { helper.display_subscription_banner! }.not_to raise_error

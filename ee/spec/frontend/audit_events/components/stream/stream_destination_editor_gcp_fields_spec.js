@@ -57,12 +57,16 @@ describe('StreamDestinationEditorGcpFields', () => {
       expect(findPrivateKey().exists()).toBe(false);
     });
 
-    it('displays private key input when add new private key button is clicked', async () => {
-      await findAddNewPrivateKeyButton().vm.$emit('click');
+    describe('when add new private key button is clicked', () => {
+      beforeEach(async () => {
+        await findAddNewPrivateKeyButton().vm.$emit('click');
+      });
 
-      expect(findAddNewPrivateKeyButton().props('disabled')).toBe(true);
-      expect(findCancelNewPrivateKeyButton().exists()).toBe(true);
-      expect(findPrivateKey().exists()).toBe(true);
+      it('displays private key input', () => {
+        expect(findAddNewPrivateKeyButton().props('disabled')).toBe(true);
+        expect(findCancelNewPrivateKeyButton().exists()).toBe(true);
+        expect(findPrivateKey().exists()).toBe(true);
+      });
     });
   });
 });

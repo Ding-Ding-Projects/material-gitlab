@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Static Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: SASTアナライザー
 ---
 
@@ -127,7 +127,7 @@ GitLab 17.3.1以降にアップグレードすると、1回限りのデータ移
 
 アナライザーのイメージをホストするために、GitLabレジストリの代わりにカスタムDockerレジストリを使用できます。
 
-前提要件: 
+前提条件: 
 
 - カスタムDockerレジストリは、すべての公式アナライザーのイメージを提供する必要があります。
 

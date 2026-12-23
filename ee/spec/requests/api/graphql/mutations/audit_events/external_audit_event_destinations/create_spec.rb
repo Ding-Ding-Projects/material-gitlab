@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Create an external audit event destination', feature_category: :audit_events do
+RSpec.describe 'Create an external audit event destination', :clean_gitlab_redis_rate_limiting, feature_category: :audit_events do
   include GraphqlHelpers
 
   let_it_be(:group) { create(:group) }
@@ -64,6 +64,8 @@ RSpec.describe 'Create an external audit event destination', feature_category: :
       before do
         group.add_owner(owner)
       end
+
+      it_behaves_like 'a rate limited audit streaming destination mutation', model: AuditEvents::ExternalAuditEventDestination
 
       it 'resolves group by full path' do
         expect(::Group).to receive(:find_by_full_path).with(group.full_path).twice
@@ -231,6 +233,23 @@ RSpec.describe 'Create an external audit event destination', feature_category: :
           it_behaves_like 'a mutation that does not create a destination'
         end
 
+        context 'when the group streaming destinations table is at the total destination limit' do
+          before do
+            stub_const('AuditEvents::Activatable::TOTAL_LIMIT', 1)
+            create(:audit_events_group_external_streaming_destination, :inactive, group: group)
+          end
+
+          it 'returns the limit error instead of creating a destination that never streams', :aggregate_failures do
+            expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+            expect { post_graphql_mutation(mutation, current_user: owner) }
+              .to not_change { AuditEvents::ExternalAuditEventDestination.count }
+              .and not_change { AuditEvents::Group::ExternalStreamingDestination.count }
+
+            expect(graphql_errors.first['message']).to match(/Maximum number of external audit event destinations \(1\)/)
+          end
+        end
+
         context 'when name is too long' do
           let(:input) do
             {
@@ -264,7 +283,7 @@ RSpec.describe 'Create an external audit event destination', feature_category: :
     end
 
     context 'when current user is a group maintainer' do
-      before do
+      before_all do
         group.add_maintainer(owner)
       end
 
@@ -272,7 +291,7 @@ RSpec.describe 'Create an external audit event destination', feature_category: :
     end
 
     context 'when current user is a group developer' do
-      before do
+      before_all do
         group.add_developer(owner)
       end
 
@@ -280,7 +299,7 @@ RSpec.describe 'Create an external audit event destination', feature_category: :
     end
 
     context 'when current user is a group guest' do
-      before do
+      before_all do
         group.add_guest(owner)
       end
 

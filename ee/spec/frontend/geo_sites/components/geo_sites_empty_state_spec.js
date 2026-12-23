@@ -77,9 +77,7 @@ describe('GeoSitesEmptyState', () => {
         });
 
         it('renders the manage subscription button as primary', () => {
-          expect(findGeoEmptyState().props('primaryButtonText')).toBe(
-            GeoSitesEmptyState.i18n.manageSubscriptionButtonText,
-          );
+          expect(findGeoEmptyState().props('primaryButtonText')).toBe('Manage your subscription');
           expect(findGeoEmptyState().props('primaryButtonLink')).toBe(
             defaultProvide.manageSubscriptionUrl,
           );
@@ -94,7 +92,7 @@ describe('GeoSitesEmptyState', () => {
 
         it('appends the premium license suffix to the description', () => {
           expect(findGeoEmptyState().props('description')).toBe(
-            `${defaultProps.description} ${GeoSitesEmptyState.i18n.availableOnPremiumOnly}`,
+            `${defaultProps.description} Available only on GitLab Premium.`,
           );
         });
       });

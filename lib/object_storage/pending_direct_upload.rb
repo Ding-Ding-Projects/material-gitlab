@@ -47,6 +47,24 @@ module ObjectStorage
       end
     end
 
+    # Deletes the object and the entry if the upload is still pending. Use it when a request
+    # ends without storing the file: the signed upload params are single-use, so nothing else will.
+    #
+    # @param location_identifier [Symbol] the uploader's storage location, for example `:packages`
+    # @param object_storage_path [String] the final store path, without the bucket prefix
+    # @return [void]
+    def self.discard(location_identifier, object_storage_path)
+      return unless exists?(location_identifier, object_storage_path)
+
+      new(
+        redis_key: redis_key(location_identifier, object_storage_path),
+        storage_location_identifier: location_identifier,
+        object_storage_path: object_storage_path,
+        timestamp: 0
+      ).delete
+      nil
+    end
+
     def self.redis_key(location_identifier, object_storage_path)
       [location_identifier, object_storage_path].join(':')
     end

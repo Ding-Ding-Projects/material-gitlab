@@ -20,4 +20,4 @@ Now, you can define rules for groups and projects that map each tool to one of t
 
 When an AI agent calls a tool in "ask" mode, the user is prompted with an inline approval card before execution proceeds.
 
-This beta release includes Agentic Chat, IDE, and flows, and emits audit events for every approval decision.
+This release includes Agentic Chat, IDE, and flows, and emits audit events for every approval decision.

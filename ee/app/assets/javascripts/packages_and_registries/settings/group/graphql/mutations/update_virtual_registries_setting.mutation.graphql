@@ -1,3 +1,4 @@
+# @feature_category: virtual_registry
 mutation updateVirtualRegistriesSetting($input: UpdateVirtualRegistriesSettingInput!) {
   updateVirtualRegistriesSetting(input: $input) {
     virtualRegistriesSetting {

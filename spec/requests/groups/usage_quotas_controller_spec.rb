@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Groups::UsageQuotasController, :with_license, feature_category: :consumables_cost_management do
+RSpec.describe Groups::UsageQuotasController, :with_license, feature_category: :usage_visibility do
   let_it_be(:group) { create(:group) }
   let_it_be(:subgroup) { create(:group, parent: group) }
   let_it_be(:user) { create(:user) }
@@ -15,7 +15,7 @@ RSpec.describe Groups::UsageQuotasController, :with_license, feature_category: :
 
   describe 'GET /groups/*group_id/-/usage_quotas' do
     context 'when user has read_usage_quotas permission', :with_trial_types do
-      before do
+      before_all do
         group.add_owner(user)
       end
 
@@ -34,7 +34,7 @@ RSpec.describe Groups::UsageQuotasController, :with_license, feature_category: :
     end
 
     context 'when user does not have read_usage_quotas permission' do
-      before do
+      before_all do
         group.add_maintainer(user)
       end
 

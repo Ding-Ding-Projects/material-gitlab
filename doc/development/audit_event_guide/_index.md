@@ -42,11 +42,6 @@ To instrument an audit event, the following attributes should be provided:
 1. Create a [YAML type definition](#add-a-new-audit-event-type) for the new audit event.
 1. Call `Gitlab::Audit::Auditor.audit`, passing an action block.
 
-The following ways of instrumenting audit events are deprecated:
-
-- Create a new class in `ee/lib/ee/audit/` and extend `AuditEventService`
-- Call `AuditEventService` after a successful action
-
 With `Gitlab::Audit::Auditor` service, we can instrument audit events in two ways:
 
 - Using block for multiple events.
@@ -97,7 +92,7 @@ span across multiple processes (for example, background jobs).
 
 ### Using standard method call to record single event
 
-This method allows recording single audit event and involves fewer moving parts.
+This method allows recording a single audit event and involves fewer moving parts.
 
 ```ruby
 if merge_approval_rule.save
@@ -252,10 +247,10 @@ All events where the entity is a `Group` or `Project` are recorded in the audit 
 - `Project`, events are streamed to the project's root ancestor's event streaming destinations.
 
 You can add streaming-only events that are not stored in the GitLab database. Streaming-only events are primarily intended to be used for actions that generate
-a large amount of data. See [this merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/76719/diffs#d56e47632f0384722d411ed3ab5b15e947bd2265_26_36)
-for an example.
-This feature is under heavy development. Follow the [parent epic](https://gitlab.com/groups/gitlab-org/-/work_items/5925) for updates on feature
-development.
+a large amount of data.
+
+To add a streaming-only event, set `saved_to_database: false` and `streamed: true` in the event's [type definition YAML](#add-a-new-audit-event-type).
+For details on these fields, see the [schema](#schema). Then call `Gitlab::Audit::Auditor.audit` with the event's `name`.
 
 ### I18N and the audit event `:message` attribute
 

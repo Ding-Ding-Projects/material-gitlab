@@ -157,6 +157,7 @@ class ApplicationSettingsAnalysis
       identity_verification_settings
       import_sources
       importers
+      instance_uuid
       integrations
       invisible_captcha_enabled
       issues_create_limit
@@ -183,6 +184,8 @@ class ApplicationSettingsAnalysis
       namespace_storage_forks_cost_factor
       notes_create_limit
       notes_create_limit_allowlist
+      o11y_provisioner_api_key
+      o11y_settings
       oauth_provider
       observability_settings
       outbound_local_requests_whitelist
@@ -337,6 +340,7 @@ class ApplicationSettingsAnalysis
     default_group_visibility
     default_project_visibility
     default_snippet_visibility
+    duo_code_review_default_depth
     email_confirmation_setting
     performance_bar_allowed_group_id
     sidekiq_job_limiter_mode
@@ -353,7 +357,7 @@ class ApplicationSettingsAnalysis
     'bytea' => API_TYPE_STRING_OR_ARRAY_OF_STRING,
     'integer[]' => API_TYPE_ARRAY_OF_INTEGER,
     'smallint[]' => API_TYPE_ARRAY_OF_INTEGER,
-    'jsonb' => ['hash', 'hash of strings to integers', 'object'],
+    'jsonb' => ['hash', 'hash of strings to integers', 'object', 'array of hashes'],
     'smallint' => API_TYPE_INTEGER,
     'bigint' => API_TYPE_INTEGER,
     'double' => API_TYPE_FLOAT,
@@ -470,6 +474,9 @@ class ApplicationSettingsAnalysis
     if ENUM_ATTRIBUTES.include?(as_attr.attr) && compatible_api_types.include?('integer')
       compatible_api_types = ['string']
     end
+
+    # `encrypts` stores a string attribute in a jsonb column.
+    compatible_api_types |= ['string'] if as_attr.encrypted && as_attr.db_type == 'jsonb'
 
     unless compatible_api_types.include?(existing_attribute_from_doc_api_settings.api_type)
       raise "`#{as_attr.attr}`: Documented type `#{existing_attribute_from_doc_api_settings.api_type}` " \

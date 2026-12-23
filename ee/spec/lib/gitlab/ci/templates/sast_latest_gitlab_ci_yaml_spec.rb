@@ -177,6 +177,12 @@ RSpec.describe 'SAST.latest.gitlab-ci.yml', feature_category: :static_applicatio
           'Swift with advanced SAST ext'                   | ['app.swift']                  | { 'GITLAB_ADVANCED_SAST_ENABLED' => 'true' }  | %w[semgrep-sast gitlab-advanced-sast-ext]
           'Objective C with advanced SAST ext'             | ['app.m']                      | { 'GITLAB_ADVANCED_SAST_ENABLED' => 'true' }  | %w[semgrep-sast gitlab-advanced-sast-ext]
           'Objective-C++ with advanced SAST ext'           | ['app.mm']                     | { 'GITLAB_ADVANCED_SAST_ENABLED' => 'true' }  | %w[gitlab-advanced-sast-ext]
+          'Dart with advanced SAST ext'                    | ['app.dart']                   | { 'GITLAB_ADVANCED_SAST_ENABLED' => 'true' }  | %w[gitlab-advanced-sast-ext]
+          'Scala with advanced SAST ext'                   | ['app.scala']                  | { 'GITLAB_ADVANCED_SAST_ENABLED' => 'true' }  | %w[semgrep-sast gitlab-advanced-sast-ext]
+          'Scala script with advanced SAST ext'            | ['app.sc']                     | { 'GITLAB_ADVANCED_SAST_ENABLED' => 'true' }  | %w[semgrep-sast gitlab-advanced-sast-ext]
+          'Kotlin with advanced SAST ext'                  | ['app.kt']                     | { 'GITLAB_ADVANCED_SAST_ENABLED' => 'true' }  | %w[semgrep-sast gitlab-advanced-sast-ext]
+          'Kotlin script with advanced SAST ext'           | ['app.kts']                    | { 'GITLAB_ADVANCED_SAST_ENABLED' => 'true' }  | %w[gitlab-advanced-sast-ext]
+          'Rust with advanced SAST ext'                    | ['app.rs']                     | { 'GITLAB_ADVANCED_SAST_ENABLED' => 'true' }  | %w[gitlab-advanced-sast-ext]
           'Swift with disabled advanced SAST ext'          | ['app.swift']                  | { 'GITLAB_ADVANCED_SAST_ENABLED' => 'false' } | %w[semgrep-sast]
           # rubocop:enable Layout/LineLength
         end

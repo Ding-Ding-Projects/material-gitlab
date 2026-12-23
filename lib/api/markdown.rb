@@ -12,9 +12,10 @@ module API
     feature_category :markdown
 
     params do
-      requires :text, type: String, desc: "The Markdown text to render"
-      optional :gfm, type: Boolean, desc: "Render text using GitLab Flavored Markdown. Default is false"
-      optional :project, type: String, desc: "Use project as a context when creating references using GitLab Flavored Markdown"
+      requires :text, type: String, desc: 'Markdown text to render.'
+      optional :gfm, type: Boolean, default: false,
+        desc: "Render text using GitLab Flavored Markdown."
+      optional :project, type: String, desc: 'Project used as context when creating references with GitLab Flavored Markdown.'
     end
     resource :markdown do
       desc 'Render Markdown content' do
@@ -35,11 +36,12 @@ module API
         if params[:project]
           project = Project.find_by_full_path(params[:project])
 
-          not_found!("Project") unless can?(current_user, :read_project, project)
+          not_found!("Project") unless Ability.allowed?(current_user, :read_project, project)
 
           context[:project] = project
         else
           context[:skip_project_check] = true
+          context[:organization] = Current.organization
         end
 
         # Disable comments in markdown for IE browsers because comments in IE

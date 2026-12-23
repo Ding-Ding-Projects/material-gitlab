@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ResourceMilestoneEvent, feature_category: :team_planning, type: :model do
+RSpec.describe ResourceMilestoneEvent, feature_category: :team_planning do
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, group: group) }
 
@@ -53,7 +53,7 @@ RSpec.describe ResourceMilestoneEvent, feature_category: :team_planning, type: :
       context 'when merge_request is present' do
         it 'validates that merge_request and issue are mutually exclusive' do
           expect(
-            described_class.new(merge_request: create(:merge_request, source_project: project))
+            described_class.new(merge_request: build_stubbed(:merge_request, source_project: project))
           ).to validate_absence_of(:issue).with_message(_("can't be specified if a merge request was already provided"))
         end
       end
@@ -65,15 +65,15 @@ RSpec.describe ResourceMilestoneEvent, feature_category: :team_planning, type: :
   end
 
   describe '#milestone_title' do
-    let(:milestone) { create(:milestone, title: 'v2.3') }
-    let(:event) { create(:resource_milestone_event, milestone: milestone) }
+    let(:milestone) { build_stubbed(:milestone, project: project, title: 'v2.3') }
+    let(:event) { build_stubbed(:resource_milestone_event, milestone: milestone) }
 
     it 'returns the expected title' do
       expect(event.milestone_title).to eq('v2.3')
     end
 
     context 'when milestone is nil' do
-      let(:event) { create(:resource_milestone_event, milestone: nil) }
+      let(:event) { build_stubbed(:resource_milestone_event, milestone: nil) }
 
       it 'returns nil' do
         expect(event.milestone_title).to be_nil
@@ -82,8 +82,8 @@ RSpec.describe ResourceMilestoneEvent, feature_category: :team_planning, type: :
   end
 
   describe '#milestone_parent' do
-    let(:milestone) { create(:milestone, project: project) }
-    let(:event) { create(:resource_milestone_event, milestone: milestone) }
+    let(:milestone) { build_stubbed(:milestone, project: project) }
+    let(:event) { build_stubbed(:resource_milestone_event, milestone: milestone) }
 
     context 'when milestone parent is project' do
       it 'returns the expected parent' do
@@ -92,7 +92,7 @@ RSpec.describe ResourceMilestoneEvent, feature_category: :team_planning, type: :
     end
 
     context 'when milestone parent is group' do
-      let(:milestone) { create(:milestone, group: group) }
+      let(:milestone) { build_stubbed(:milestone, group: group) }
 
       it 'returns the expected parent' do
         expect(event.milestone_parent).to eq(group)
@@ -100,7 +100,7 @@ RSpec.describe ResourceMilestoneEvent, feature_category: :team_planning, type: :
     end
 
     context 'when milestone is nil' do
-      let(:event) { create(:resource_milestone_event, milestone: nil) }
+      let(:event) { build_stubbed(:resource_milestone_event, milestone: nil) }
 
       it 'returns nil' do
         expect(event.milestone_parent).to be_nil
@@ -110,7 +110,7 @@ RSpec.describe ResourceMilestoneEvent, feature_category: :team_planning, type: :
 
   describe 'ensure_namespace_id' do
     context 'when event belongs to an issue' do
-      let(:issue) { create(:issue, project: project) }
+      let(:issue) { build_stubbed(:issue, project: project) }
       let(:event) { described_class.new(issue: issue) }
 
       it 'sets the namespace id from the issue namespace id' do
@@ -121,7 +121,7 @@ RSpec.describe ResourceMilestoneEvent, feature_category: :team_planning, type: :
     end
 
     context 'when event belongs to a merge request' do
-      let(:merge_request) { create(:merge_request, source_project: project) }
+      let(:merge_request) { build_stubbed(:merge_request, source_project: project) }
       let(:event) { described_class.new(merge_request: merge_request) }
 
       it 'sets the namespace id from the merge request project namespace id' do

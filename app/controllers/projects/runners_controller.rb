@@ -2,8 +2,10 @@
 
 class Projects::RunnersController < Projects::ApplicationController
   before_action :authorize_read_runners!, only: [:index]
-  before_action :authorize_admin_runners!, except: [:index, :show]
+  before_action :authorize_update_runners_setting!, only: [:toggle_shared_runners, :toggle_group_runners]
   before_action :authorize_create_runners!, only: [:new, :register]
+  before_action :authorize_update_runner!, only: [:edit, :pause, :resume]
+  before_action :authorize_delete_runner!, only: [:destroy]
   before_action :runner, only: [:edit, :destroy, :pause, :resume, :show, :register]
 
   before_action only: [:show] do

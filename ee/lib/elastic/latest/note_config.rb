@@ -26,6 +26,8 @@ module Elastic
         indexes :note, type: :text, index_options: 'positions', analyzer: :code_analyzer
         indexes :project_id, type: :long
         indexes :traversal_ids, type: :keyword
+        indexes :organization_id, type: :long
+        indexes :organization_traversal_ids, type: :keyword
 
         indexes :noteable_type, type: :keyword
         indexes :noteable_id, type: :long
@@ -35,6 +37,7 @@ module Elastic
 
         indexes :confidential, type: :boolean
         indexes :internal, type: :boolean
+        indexes :hidden, type: :boolean
 
         indexes :visibility_level, type: :integer
         indexes :issues_access_level, type: :integer

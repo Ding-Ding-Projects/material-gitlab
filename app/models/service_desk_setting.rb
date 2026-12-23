@@ -6,6 +6,9 @@ class ServiceDeskSetting < ApplicationRecord
 
   CUSTOM_EMAIL_VERIFICATION_SUBADDRESS = '+verify'
 
+  # Not read or written by the app. `projects.service_desk_enabled` is the source of truth, see `ServiceDesk.enabled?`.
+  ignore_column :service_desk_enabled, remove_with: '19.6', remove_after: '2026-10-15' # https://gitlab.com/gitlab-org/gitlab/-/work_items/594704
+
   attribute :custom_email_enabled, default: false
 
   cells_claims_scope do
@@ -13,11 +16,10 @@ class ServiceDeskSetting < ApplicationRecord
   end
 
   cells_claims_attribute :custom_email,
-    type: CLAIMS_BUCKET_TYPE::SERVICE_DESK_CUSTOM_EMAILS,
+    type: CLAIMS_CLAIM_TYPE::CLAIM_TYPE_SERVICE_DESK_CUSTOM_EMAIL,
     if: ->(record) { record.custom_email.present? }
   cells_claims_attribute :project_key_address_slug,
-    type: CLAIMS_BUCKET_TYPE::SERVICE_DESK_PROJECT_KEY_ADDRESS_SLUGS,
-    feature_flag: :cells_claims_service_desk_settings_project_key_address_slugs,
+    type: CLAIMS_CLAIM_TYPE::CLAIM_TYPE_SERVICE_DESK_PROJECT_KEY_ADDRESS_SLUG,
     if: ->(record) { record.project_key_address_slug.present? }
   cells_claims_metadata subject_type: CLAIMS_SUBJECT_TYPE::PROJECT, subject_key: :project_id
 
@@ -33,7 +35,7 @@ class ServiceDeskSetting < ApplicationRecord
   validates :project_key,
     length: { maximum: 255 },
     allow_blank: true,
-    format: { with: /\A[a-z0-9_]+\z/, message: ->(setting, data) { _("can contain only lowercase letters, digits, and '_'.") } }
+    format: { with: /\A[a-z0-9_]+\z/, message: ->(_setting, _data) { _("can contain only lowercase letters, digits, and '_'.") } }
 
   # Don't use Devise.email_regexp or URI::MailTo::EMAIL_REGEXP to be a bit more restrictive
   # on the format of an email. For example because we don't want to allow `+` and other
@@ -93,9 +95,7 @@ class ServiceDeskSetting < ApplicationRecord
   end
 
   def valid_issue_template
-    if issue_template_missing?
-      errors.add(:issue_template_key, 'is empty or does not exist')
-    end
+    errors.add(:issue_template_key, 'is empty or does not exist') if issue_template_missing?
   end
 
   def valid_project_key
@@ -147,7 +147,7 @@ class ServiceDeskSetting < ApplicationRecord
     return false unless project_key
 
     settings = self.class.with_project_key(project_key).where.not(project_id: project_id).preload(:project)
-    project_slug = self.project.full_path_slug
+    project_slug = project.full_path_slug
 
     settings.any? do |setting|
       setting.project.full_path_slug == project_slug

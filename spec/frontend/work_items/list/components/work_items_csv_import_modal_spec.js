@@ -95,36 +95,44 @@ describe('WorkItemsCsvImportModal', () => {
   });
 
   describe('importWorkItems', () => {
-    it('keeps the modal open and shows an inline error when no file is selected', async () => {
-      wrapper = createComponent();
-      const event = { preventDefault: jest.fn() };
+    describe('when no file is selected', () => {
+      let event;
 
-      findModal().vm.$emit('primary', event);
-      await nextTick();
-
-      expect(event.preventDefault).toHaveBeenCalled();
-      expect(findFileError().text()).toBe('Please select a file to import.');
-      expect(findFileError().classes()).toContain('!gl-block');
-      expect(createAlert).not.toHaveBeenCalled();
-    });
-
-    it('clears the inline error when a file is selected', async () => {
-      wrapper = createComponent();
-      findModal().vm.$emit('primary', { preventDefault: jest.fn() });
-      await nextTick();
-
-      const file = new File(['content'], 'test.csv', { type: 'text/csv' });
-      const fileInput = findFileInput();
-      Object.defineProperty(fileInput.element, 'files', {
-        value: [file],
-        configurable: true,
+      beforeEach(async () => {
+        wrapper = createComponent();
+        event = { preventDefault: jest.fn() };
+        findModal().vm.$emit('primary', event);
+        await nextTick();
       });
-      await fileInput.trigger('change');
 
-      expect(findFileError().classes()).not.toContain('!gl-block');
+      it('keeps the modal open and shows an inline error', () => {
+        expect(event.preventDefault).toHaveBeenCalled();
+        expect(findFileError().text()).toBe('Please select a file to import.');
+        expect(findFileError().classes()).toContain('!gl-block');
+        expect(createAlert).not.toHaveBeenCalled();
+      });
     });
 
-    it('clears the inline error when the modal is dismissed', async () => {
+    describe('when a file is selected', () => {
+      beforeEach(async () => {
+        wrapper = createComponent();
+        findModal().vm.$emit('primary', { preventDefault: jest.fn() });
+        await nextTick();
+        const file = new File(['content'], 'test.csv', { type: 'text/csv' });
+        const fileInput = findFileInput();
+        Object.defineProperty(fileInput.element, 'files', {
+          value: [file],
+          configurable: true,
+        });
+        await fileInput.trigger('change');
+      });
+
+      it('clears the inline error', () => {
+        expect(findFileError().classes()).not.toContain('!gl-block');
+      });
+    });
+
+    it('clears the inline error on modal dismissal', async () => {
       wrapper = createComponent();
       findModal().vm.$emit('primary', { preventDefault: jest.fn() });
       await nextTick();
@@ -165,25 +173,26 @@ describe('WorkItemsCsvImportModal', () => {
       });
     });
 
-    it('shows generic error message when import fails', async () => {
-      wrapper = createComponent({
-        workItemsCsvImportHandler: workItemsCsvImportNetworkErrorHandler,
+    describe('when import fails', () => {
+      beforeEach(async () => {
+        wrapper = createComponent({
+          workItemsCsvImportHandler: workItemsCsvImportNetworkErrorHandler,
+        });
+        const file = new File(['content'], 'test.csv', { type: 'text/csv' });
+        const fileInput = findFileInput();
+        Object.defineProperty(fileInput.element, 'files', {
+          value: [file],
+          configurable: true,
+        });
+        await fileInput.trigger('change');
+        findModal().vm.$emit('primary');
+        await waitForPromises();
       });
 
-      const file = new File(['content'], 'test.csv', { type: 'text/csv' });
-      const fileInput = findFileInput();
-      Object.defineProperty(fileInput.element, 'files', {
-        value: [file],
-        configurable: true,
-      });
-      await fileInput.trigger('change');
-
-      findModal().vm.$emit('primary');
-
-      await waitForPromises();
-
-      expect(createAlert).toHaveBeenCalledWith({
-        message: 'An error occurred while importing work items.',
+      it('shows generic error message', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'An error occurred while importing work items.',
+        });
       });
     });
   });

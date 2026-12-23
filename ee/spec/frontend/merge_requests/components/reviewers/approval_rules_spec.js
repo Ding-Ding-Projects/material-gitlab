@@ -19,6 +19,7 @@ describe('Reviewer drawer approval rules component', () => {
     approvalsRequired = 1,
     key = 'required',
     reviewers = [],
+    duoCodeReviewDefaultLevel = null,
     fn = mountExtended,
   } = {}) {
     const apolloProvider = createMockApollo([
@@ -35,6 +36,7 @@ describe('Reviewer drawer approval rules component', () => {
       },
       propsData: {
         reviewers,
+        duoCodeReviewDefaultLevel,
         group: {
           label: 'Rule',
           key,
@@ -99,7 +101,20 @@ describe('Reviewer drawer approval rules component', () => {
     expect(row.text()).toContain('1 of 1');
   });
 
-  it('toggles optional rows when clicking toggle', async () => {
+  it('wraps long rule names without spaces so they do not overlap the approvals column', () => {
+    const name = 'my_really_long_approval_rule_name_that_doesnt_have_spaces';
+
+    createComponent({
+      rule: { approvalsRequired: 1, name, type: 'regular', approvedBy: { nodes: [] } },
+    });
+
+    const cell = findRuleRows().at(3).find('[data-testid="rule-name-cell"]');
+
+    expect(cell.text()).toBe(name);
+    expect(cell.classes()).toContain('gl-wrap-anywhere');
+  });
+
+  it('shows the optional rows after clicking the toggle', async () => {
     createComponent({ key: 'optional' });
 
     expect(findRuleRows()).toHaveLength(0);
@@ -134,20 +149,71 @@ describe('Reviewer drawer approval rules component', () => {
       expect(wrapper.findByTestId('section-name').text()).toBe('Frontend');
     });
 
-    it('does not render section name when codeowners rule does not have a section name', () => {
-      createComponent({
-        rule: {
-          approvalsRequired: 1,
-          name: 'Approved rule',
-          section: 'codeowners',
-          type: 'code_owner',
-          approvedBy: {
-            nodes: [{ id: 1 }],
+    describe('when codeowners rule does not have a section name', () => {
+      beforeEach(() => {
+        createComponent({
+          rule: {
+            approvalsRequired: 1,
+            name: 'Approved rule',
+            section: 'codeowners',
+            type: 'code_owner',
+            approvedBy: {
+              nodes: [{ id: 1 }],
+            },
           },
-        },
+        });
       });
 
-      expect(wrapper.findByTestId('section-name').exists()).toBe(false);
+      it('does not render section name', () => {
+        expect(wrapper.findByTestId('section-name').exists()).toBe(false);
+      });
+    });
+
+    describe('when a section groups several rules', () => {
+      beforeEach(() => {
+        createComponent({
+          rule: {
+            approvalsRequired: 1,
+            name: 'Frontend',
+            section: 'Frontend',
+            patterns: ['*.vue', '*.js'],
+            type: 'code_owner',
+            approvedBy: {
+              nodes: [],
+            },
+          },
+        });
+      });
+
+      it('renders the patterns and no section name', () => {
+        expect(wrapper.findByTestId('section-name').exists()).toBe(false);
+        expect(wrapper.findAllByTestId('rule-pattern').wrappers.map((w) => w.text())).toEqual([
+          '*.vue',
+          '*.js',
+        ]);
+      });
+    });
+
+    describe('when a section holds a single rule', () => {
+      beforeEach(() => {
+        createComponent({
+          rule: {
+            approvalsRequired: 1,
+            name: '*.vue',
+            section: 'Frontend',
+            patterns: ['*.vue'],
+            type: 'code_owner',
+            approvedBy: {
+              nodes: [],
+            },
+          },
+        });
+      });
+
+      it('renders the section name and no patterns', () => {
+        expect(wrapper.findByTestId('section-name').text()).toBe('Frontend');
+        expect(wrapper.findByTestId('rule-pattern').exists()).toBe(false);
+      });
     });
   });
 
@@ -174,11 +240,14 @@ describe('Reviewer drawer approval rules component', () => {
             mergeRequestInteraction: { applicableApprovalRules: [{ id: 10 }] },
           },
         ],
+        duoCodeReviewDefaultLevel: 'LITE',
       });
 
       const reviewers = wrapper.findComponentByTestId('approval-rule-reviewers');
 
       expect(reviewers.exists()).toBe(true);
+      expect(reviewers.props('canRerequest')).toBe(false);
+      expect(reviewers.props('duoCodeReviewDefaultLevel')).toBe('LITE');
       expect(reviewers.props('users')).toContainEqual(
         expect.objectContaining({
           id: 1,

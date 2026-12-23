@@ -79,9 +79,8 @@ RSpec.describe WorkItems::TypeCustomLifecycle, feature_category: :team_planning 
         stub_licensed_features(work_item_status: false)
       end
 
-      it 'is invalid' do
-        expect(type_custom_lifecycle).to be_invalid
-        expect(type_custom_lifecycle.errors[:work_item_type]).to include('does not support status widget')
+      it 'is valid, so rows written without a license can persist the connection' do
+        expect(type_custom_lifecycle).to be_valid
       end
     end
   end

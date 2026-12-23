@@ -14,6 +14,11 @@ module WebHooks
     SIGNING_TOKEN_FORMAT = %r{\A#{SIGNING_TOKEN_PREFIX}[A-Za-z0-9+/]{43}=\z}
     MAX_CUSTOM_HEADER_NAME_LENGTH = 255
 
+    DEFAULT_LOG_SUCCESSFUL_DELIVERIES = true
+    DEFAULT_LOG_FAILED_DELIVERIES = true
+    # New hooks from the form and the REST API start with successful deliveries not logged.
+    NEW_HOOK_LOG_SUCCESSFUL_DELIVERIES = false
+
     TEMPLATE_PARSE_LIMITS = {
       max_depth: 32,
       max_array_size: 100,
@@ -183,6 +188,24 @@ module WebHooks
         true
       end
 
+      # @note NULL means that nobody has made a choice, so the default applies.
+      #   Use read_attribute to tell an explicit choice from the default.
+      def log_successful_deliveries
+        value = super
+
+        value.nil? ? DEFAULT_LOG_SUCCESSFUL_DELIVERIES : value
+      end
+
+      def log_failed_deliveries
+        value = super
+
+        value.nil? ? DEFAULT_LOG_FAILED_DELIVERIES : value
+      end
+
+      def log_delivery?(response_category)
+        response_category == :ok ? log_successful_deliveries : log_failed_deliveries
+      end
+
       private
 
       def signing_token_decodable
@@ -218,21 +241,11 @@ module WebHooks
       end
 
       def decrypt_url_was
-        options = {
-          key: dynamic_encryption_key_for_operation(attr_encrypted_encrypted_attributes[:url][:key]),
-          iv: Base64.decode64(encrypted_url_iv_was)
-        }
-
-        self.class.attr_encrypted_decrypt(:url, encrypted_url_was, options)
+        attr_encrypted_decrypt(:url, encrypted_url_was, iv: Base64.decode64(encrypted_url_iv_was))
       end
 
       def url_variables_were
-        options = {
-          key: dynamic_encryption_key_for_operation(attr_encrypted_encrypted_attributes[:url_variables][:key]),
-          iv: encrypted_url_variables_iv_was
-        }
-
-        self.class.attr_encrypted_decrypt(:url_variables, encrypted_url_variables_was, options)
+        attr_encrypted_decrypt(:url_variables, encrypted_url_variables_was, iv: encrypted_url_variables_iv_was)
       end
 
       def initialize_url_variables

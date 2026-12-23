@@ -200,7 +200,7 @@ export default {
       is-collapsible
     >
       <template v-if="glSlots()['header-actions']" #actions>
-        <slot name="header-actions"></slot>
+        <slot name="header-actions" />
       </template>
 
       <template #form>

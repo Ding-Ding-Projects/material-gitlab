@@ -29,6 +29,7 @@ describe('MRWidget approvals summary', () => {
     data = approvedByCurrentUser,
     optional = false,
     disableCommittersApproval = false,
+    mergeSource = null,
   } = defaultProps) => {
     wrapper = mount(ApprovalsSummary, {
       propsData: {
@@ -36,6 +37,7 @@ describe('MRWidget approvals summary', () => {
         canApprove: true,
         approvalState: data.data.project.mergeRequest,
         disableCommittersApproval,
+        mergeSource,
       },
     });
   };
@@ -51,6 +53,24 @@ describe('MRWidget approvals summary', () => {
       createComponent({ optional: true });
 
       expect(wrapper.text()).toContain('Approval is optional');
+    });
+
+    describe('when the merge request was merged by another source', () => {
+      describe.each`
+        description                              | mergeSource                                               | message
+        ${'through a merge request'}             | ${{ commitSha: null, mergeRequest: { reference: '!3' } }} | ${'These commits were included in !3.'}
+        ${'by a direct push'}                    | ${{ commitSha: '8dd2c021', mergeRequest: null }}          | ${'These commits were included in a direct push to the target branch.'}
+        ${'through an unreadable merge request'} | ${{ commitSha: null, mergeRequest: null }}                | ${"These commits were included in a merge request that you don't have access to."}
+      `('when merged $description', ({ mergeSource, message }) => {
+        beforeEach(() => {
+          createComponent({ optional: true, mergeSource });
+        });
+
+        it('explains it was not approved', () => {
+          expect(wrapper.text()).toContain(`Not approved in this merge request. ${message}`);
+          expect(wrapper.text()).not.toContain('Approval is optional');
+        });
+      });
     });
   });
 
@@ -142,19 +162,31 @@ describe('MRWidget approvals summary', () => {
       expect(avatarsList.classes()).not.toContain('gl-pt-1');
     });
 
-    it('adds some top padding when the list is expanded', async () => {
-      const avatarsList = findAvatars();
-      await avatarsList.vm.$emit('expanded');
+    describe('when the list is expanded', () => {
+      let avatarsList;
 
-      expect(avatarsList.classes()).toContain('gl-pt-1');
+      beforeEach(async () => {
+        avatarsList = findAvatars();
+        await avatarsList.vm.$emit('expanded');
+      });
+
+      it('adds some top padding', () => {
+        expect(avatarsList.classes()).toContain('gl-pt-1');
+      });
     });
 
-    it('removes the top padding when the list collapsed', async () => {
-      const avatarsList = findAvatars();
-      await avatarsList.vm.$emit('expanded');
-      await avatarsList.vm.$emit('collapsed');
+    describe('when the list collapsed', () => {
+      let avatarsList;
 
-      expect(avatarsList.classes()).not.toContain('gl-pt-1');
+      beforeEach(async () => {
+        avatarsList = findAvatars();
+        await avatarsList.vm.$emit('expanded');
+        await avatarsList.vm.$emit('collapsed');
+      });
+
+      it('removes the top padding', () => {
+        expect(avatarsList.classes()).not.toContain('gl-pt-1');
+      });
     });
   });
 });

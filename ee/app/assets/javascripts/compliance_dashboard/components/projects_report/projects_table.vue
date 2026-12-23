@@ -1,5 +1,4 @@
 <script>
-import Vue from 'vue';
 import {
   GlFormCheckbox,
   GlButton,
@@ -9,7 +8,6 @@ import {
   GlLoadingIcon,
   GlModal,
   GlTable,
-  GlToast,
   GlSprintf,
   GlToastMixin,
 } from '@gitlab/ui';
@@ -18,7 +16,6 @@ import { __, s__ } from '~/locale';
 import { createAlert } from '~/alert';
 import InternalEvents from '~/tracking/internal_events';
 import CreateForm from 'ee/groups/settings/compliance_frameworks/components/create_form.vue';
-import EditForm from 'ee/groups/settings/compliance_frameworks/components/edit_form.vue';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import FrameworkBadge from '../shared/framework_badge.vue';
 import { isTopLevelGroup } from '../../utils';
@@ -28,13 +25,10 @@ import getComplianceFrameworksCompactQuery from './graphql/get_compliance_framew
 import SelectionOperations from './selection_operations.vue';
 import FrameworkSelectionBox from './framework_selection_box.vue';
 
-Vue.use(GlToast);
-
 export default {
   name: 'ProjectsTable',
   components: {
     CreateForm,
-    EditForm,
 
     FrameworkBadge,
     FrameworkSelectionBox,
@@ -102,7 +96,6 @@ export default {
       frameworks: [],
       selectedRows: [],
       projectWhichInvokedModal: null,
-      frameworkSelectedForEdit: null,
       preselectedFrameworkForBulkOperation: null,
       projectsPendindSingleOperation: [],
       isApplyInProgress: false,
@@ -135,8 +128,8 @@ export default {
     },
     noProjectsText() {
       return this.hasFilters
-        ? this.$options.i18n.noProjectsFoundMatchingFilters
-        : this.$options.i18n.noProjectsFound;
+        ? s__('ComplianceReport|No projects found that match filters')
+        : s__('ComplianceReport|No projects found');
     },
     showNoFrameworksAlert() {
       return (
@@ -193,7 +186,7 @@ export default {
         });
 
         if (isBulkAction) {
-          this.$toast.show(this.$options.i18n.successUpdateToastMessage, {
+          this.$toast.show(s__('ComplianceReport|Frameworks have been successfully updated.'), {
             action: {
               text: __('Undo'),
               onClick: () => {
@@ -265,10 +258,6 @@ export default {
       this.selectedFrameworkIds = [];
       this.$refs.createModal.hide();
     },
-    resetEditModal() {
-      this.frameworkSelectedForEdit = null;
-      this.$refs.editModal.hide();
-    },
   },
   fields: [
     {
@@ -302,21 +291,6 @@ export default {
       sortable: false,
     },
   ],
-  i18n: {
-    archived: __('Archived'),
-    addTitle: s__('ComplianceFrameworks|New compliance framework'),
-    editTitle: s__('ComplianceFrameworks|Edit compliance framework'),
-
-    noProjectsFound: s__('ComplianceReport|No projects found'),
-    noProjectsFoundMatchingFilters: s__('ComplianceReport|No projects found that match filters'),
-    selectFrameworks: s__('ComplianceReport|Select frameworks'),
-    noFrameworks: s__('ComplianceReport|No frameworks'),
-    successUpdateToastMessage: s__('ComplianceReport|Frameworks have been successfully updated.'),
-    noFrameworksText: s__(
-      'ComplianceFrameworks|No frameworks found. Create a framework in top-level group %{linkStart}namespace%{linkEnd} to assign it to a project.',
-    ),
-    learnMore: __('Learn more'),
-  },
   BULK_FRAMEWORK_ID: '__INTERNAL_BULK_FRAMEWORK_VALUE',
   CREATE_FRAMEWORKS_DOCS_URL,
 };
@@ -325,25 +299,11 @@ export default {
   <div>
     <gl-modal
       ref="createModal"
-      :title="$options.i18n.addTitle"
+      :title="s__('ComplianceFrameworks|New compliance framework')"
       modal-id="create-framework-form-modal"
       hide-footer
     >
       <create-form @success="selectNewlyCreatedFramework" @cancel="resetCreateModal" />
-    </gl-modal>
-    <gl-modal
-      ref="editModal"
-      :title="$options.i18n.editTitle"
-      modal-id="edit-framework-form-modal"
-      hide-footer
-    >
-      <edit-form
-        v-if="frameworkSelectedForEdit"
-        :id="frameworkSelectedForEdit.id"
-        :framework="frameworkSelectedForEdit"
-        @success="resetEditModal"
-        @cancel="resetEditModal"
-      />
     </gl-modal>
     <gl-alert
       v-if="showNoFrameworksAlert"
@@ -351,14 +311,20 @@ export default {
       data-testid="no-frameworks-alert"
       :dismissible="false"
     >
-      <gl-sprintf :message="$options.i18n.noFrameworksText">
+      <gl-sprintf
+        :message="
+          s__(
+            'ComplianceFrameworks|No frameworks found. Create a framework in top-level group %{linkStart}namespace%{linkEnd} to assign it to a project.',
+          )
+        "
+      >
         <template #link>
           <gl-link :href="rootAncestor.complianceCenterPath">{{ rootAncestor.name }}</gl-link>
         </template>
       </gl-sprintf>
 
-      <gl-link :href="$options.CREATE_FRAMEWORKS_DOCS_URL" target="blank"
-        >{{ $options.i18n.learnMore }}.</gl-link
+      <gl-link :href="$options.CREATE_FRAMEWORKS_DOCS_URL" target="_blank"
+        >{{ __('Learn more') }}.</gl-link
       >
     </gl-alert>
     <selection-operations
@@ -389,6 +355,7 @@ export default {
         <gl-form-checkbox
           class="gl-pt-2"
           data-testid="select-all-projects-checkbox"
+          :disabled="isLoading"
           :checked="hasSelectedProjects"
           :indeterminate="hasSelectedProjects && !hasSelectedAllProjects"
           @change="hasSelectedProjects ? clearSelected() : selectAllRows()"
@@ -405,9 +372,9 @@ export default {
         </div>
       </template>
       <template #cell(projectName)="{ item }">
-        <gl-link :href="item.webUrl" data-testid="project-name-link">{{ item.name }} </gl-link>
+        <gl-link :href="item.webPath" data-testid="project-name-link">{{ item.name }} </gl-link>
         <gl-badge v-if="item.archived" variant="info" class="gl-mr-2">{{
-          $options.i18n.archived
+          __('Archived')
         }}</gl-badge>
       </template>
       <template #cell(projectPath)="{ item: { fullPath } }">
@@ -415,7 +382,7 @@ export default {
       </template>
       <template #cell(complianceFramework)="{ item: { id, complianceFrameworks } }">
         <div v-if="!complianceFrameworks.length && !hasPendingSingleOperation(id)">
-          {{ $options.i18n.noFrameworks }}
+          {{ s__('ComplianceReport|No frameworks') }}
         </div>
         <framework-badge
           v-for="framework in complianceFrameworks"
@@ -453,7 +420,7 @@ export default {
               category="secondary"
               size="small"
               variant="default"
-              :aria-label="$options.i18n.selectFrameworks"
+              :aria-label="s__('ComplianceReport|Select frameworks')"
             />
           </template>
         </framework-selection-box>

@@ -27,6 +27,22 @@ RSpec.describe 'Deleting a ProjectSecurityExclusion', feature_category: :secret_
 
       subject(:request) { post_graphql_mutation(mutation, current_user: current_user) }
 
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :delete_security_exclusion do
+        let(:user) { current_user }
+        let(:boundary_object) { project }
+        let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      end
+
+      context 'when only delete_security_exclusion is denied' do
+        before do
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?)
+            .with(current_user, :delete_security_exclusion, anything).and_return(false)
+        end
+
+        it_behaves_like 'a mutation that returns a top-level access error'
+      end
+
       it 'destroys the project security exclusion' do
         expect { request }.to change { project.security_exclusions.reload.count }.by(-1)
         expect(response).to have_gitlab_http_status(:success)
@@ -60,11 +76,9 @@ RSpec.describe 'Deleting a ProjectSecurityExclusion', feature_category: :secret_
             allow(mutation).to receive(:authorized_find!).and_return(exclusion)
           end
 
-          allow(exclusion).to receive(:destroy).and_return(false)
-
           errors = ActiveModel::Errors.new(exclusion).tap { |e| e.add(:base, 'Exclusion could not be deleted.') }
 
-          allow(exclusion).to receive(:errors).and_return(errors)
+          allow(exclusion).to receive_messages(destroy: false, errors: errors)
         end
 
         it 'returns an error' do

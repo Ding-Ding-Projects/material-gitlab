@@ -5,8 +5,8 @@ require 'spec_helper'
 RSpec.describe 'Query.project.environment.deployFreezes', feature_category: :release_orchestration do
   include GraphqlHelpers
 
-  let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project) }
+  let_it_be(:user) { create(:user, maintainer_of: project) }
   let_it_be(:environment) { create(:environment, project: project) }
   let_it_be(:freeze_period) { create(:ci_freeze_period, project: project) }
 
@@ -25,10 +25,6 @@ RSpec.describe 'Query.project.environment.deployFreezes', feature_category: :rel
         }
       }
     )
-  end
-
-  before_all do
-    project.add_maintainer(user)
   end
 
   it_behaves_like 'authorizing granular token permissions for GraphQL',

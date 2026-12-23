@@ -66,10 +66,6 @@ module Gitlab
             nil
           end
 
-          def use_ai_gateway_agent_prompt?
-            false
-          end
-
           # This method is modified in SingleActionExecutor for Duo Chat
           def streamed_content(content, _chunk)
             content

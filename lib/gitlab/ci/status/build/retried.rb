@@ -9,7 +9,7 @@ module Gitlab
             @status.status_tooltip + " (retried)"
           end
 
-          def self.matches?(build, user)
+          def self.matches?(build, _user)
             build.retried?
           end
         end

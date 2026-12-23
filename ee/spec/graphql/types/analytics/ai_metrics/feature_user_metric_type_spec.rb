@@ -5,8 +5,6 @@ require 'spec_helper'
 RSpec.describe Types::Analytics::AiMetrics::FeatureUserMetricType, feature_category: :value_stream_management do
   include GraphqlHelpers
 
-  let(:current_user) { nil }
-
   describe '.[]' do
     it 'generates a GraphQL type for a given feature' do
       type = described_class[:code_suggestions]
@@ -50,6 +48,13 @@ RSpec.describe Types::Analytics::AiMetrics::FeatureUserMetricType, feature_categ
       expect(type.fields).to include('codeSuggestionShownInIdeEventCount')
       expect(type.fields).to include('codeSuggestionAcceptedInIdeEventCount')
       expect(type.fields).to include('codeSuggestionRejectedInIdeEventCount')
+    end
+
+    it 'omits event count fields for events that are not user actions' do
+      type = described_class[:agent_platform]
+
+      expect(type.fields).to include('agentPlatformSessionCreatedEventCount')
+      expect(type.fields).not_to include('reportAgentPlatformTokenUsageEventCount')
     end
 
     it 'includes lastDuoActivityOn field' do

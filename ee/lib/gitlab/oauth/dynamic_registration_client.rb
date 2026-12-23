@@ -37,8 +37,17 @@ module Gitlab
 
       DEFAULT_GRANT_TYPES = %w[authorization_code refresh_token].freeze
       DEFAULT_RESPONSE_TYPES = %w[code].freeze
-      DEFAULT_TOKEN_ENDPOINT_AUTH_METHOD = 'client_secret_post'
       REQUEST_TIMEOUT = 5
+
+      def self.token_endpoint_auth_scheme(metadata)
+        methods = Array(metadata['token_endpoint_auth_methods_supported'])
+
+        if methods.include?('client_secret_post') && methods.exclude?('client_secret_basic')
+          :request_body
+        else
+          :basic_auth
+        end
+      end
 
       # Initialize the dynamic registration service
       #
@@ -59,32 +68,33 @@ module Gitlab
         @grant_types = grant_types || DEFAULT_GRANT_TYPES
         @response_types = response_types || DEFAULT_RESPONSE_TYPES
         @scope = scope
-        @token_endpoint_auth_method = token_endpoint_auth_method || DEFAULT_TOKEN_ENDPOINT_AUTH_METHOD
+        @token_endpoint_auth_method = token_endpoint_auth_method
       end
 
       # Discover the protected resource metadata (RFC 9728)
       #
       # The well-known URL is constructed by inserting /.well-known/oauth-protected-resource
       # between the host and path components of the resource identifier (RFC 9728 Section 3.1).
-      # Returns nil when the endpoint is unavailable or the response fails validation.
+      # When that fails, the root well-known URL is tried, as the MCP authorization spec requires.
+      # Returns nil when neither endpoint is available or the responses fail validation.
       #
       # @return [Hash, nil] The protected resource metadata, or nil if unavailable/invalid
       # @raise [DiscoveryError] If the server URL is invalid
       def discover_resource_metadata
         uri = parse_server_url
-        resource_metadata_url = build_protected_resource_metadata_url(uri)
+        base_url = build_base_url(uri)
+        path_metadata_url = build_protected_resource_metadata_url(uri)
+        root_metadata_url = build_protected_resource_metadata_url(URI.parse(base_url))
 
-        validate_url!(resource_metadata_url)
-        response = Gitlab::HTTP.get(resource_metadata_url, timeout: REQUEST_TIMEOUT)
-        parsed = response.parsed_response
+        metadata = fetch_resource_metadata(path_metadata_url, resources: [server_url])
+        return metadata if metadata || root_metadata_url == path_metadata_url
 
-        return unless response.success? && valid_resource_metadata?(parsed)
-
-        parsed
+        fetch_resource_metadata(root_metadata_url, resources: [base_url, server_url])
       rescue StandardError => e
         Gitlab::ErrorTracking.track_exception(e)
         raise DiscoveryError, format(_('Failed to discover resource metadata: %{error}'), error: e.message)
       end
+      strong_memoize_attr :discover_resource_metadata
 
       # Discover the OAuth authorization server URL
       # Implements RFC 9728: OAuth 2.0 Protected Resource Metadata
@@ -185,21 +195,10 @@ module Gitlab
         { code_verifier: verifier, code_challenge: challenge }
       end
 
-      # Build an OAuth authorization URL
-      #
-      # @param authorization_endpoint [String] The authorization endpoint URL
-      # @param client_id [String] The OAuth client ID
-      # @param redirect_uri [String] The redirect URI for this authorization request
-      # @param state [String] The state parameter for CSRF protection
-      # @param scope [String, nil] Custom scope (uses default if nil)
-      # @param code_challenge [String, nil] PKCE code challenge (RFC 7636 S256)
-      # @param issuer [String, nil] Issuer identifier from the discovered server metadata.
-      #   When provided, used as the primary signal for provider detection (e.g. Google).
-      #   Falls back to inspecting the authorization endpoint host when nil.
-      # @return [String] The complete authorization URL
+      # @note Extra params never replace the params this method sets.
       def build_authorization_url(
         authorization_endpoint:, client_id:, redirect_uri:, state:,
-        scope: nil, code_challenge: nil, issuer: nil)
+        scope: nil, code_challenge: nil, issuer: nil, extra_params: {})
         uri = URI.parse(authorization_endpoint)
         google = google_provider?(issuer: issuer, authorization_endpoint_uri: uri)
 
@@ -221,7 +220,7 @@ module Gitlab
           query_params[:code_challenge_method] = 'S256'
         end
 
-        uri.query = URI.encode_www_form(query_params)
+        uri.query = URI.encode_www_form(extra_params.symbolize_keys.compact.merge(query_params))
         uri.to_s
       end
 
@@ -282,11 +281,22 @@ module Gitlab
         Gitlab::Utils.append_path(well_known_url, path)
       end
 
-      # Validates the resource metadata response per RFC 9728 Section 3.3:
-      # the 'resource' field must match the server_url, and authorization_servers must be present.
-      def valid_resource_metadata?(parsed)
-        parsed['authorization_servers']&.any? &&
-          parsed['resource'] == server_url
+      def fetch_resource_metadata(metadata_url, resources:)
+        validate_url!(metadata_url)
+        response = Gitlab::HTTP.get(metadata_url, timeout: REQUEST_TIMEOUT)
+        parsed = response.parsed_response
+
+        parsed if response.success? && valid_resource_metadata?(parsed, resources)
+      end
+
+      # Validates the resource metadata response per RFC 9728 Section 3.3: the 'resource' field must match
+      # one of the accepted resource identifiers, and authorization_servers must be present.
+      # Root metadata may name the bare host or the full server URL, so both are accepted there.
+      def valid_resource_metadata?(parsed, resources)
+        return false unless parsed['authorization_servers']&.any?
+
+        resource = parsed['resource'].to_s.delete_suffix('/')
+        resources.any? { |accepted| accepted.delete_suffix('/') == resource }
       end
 
       def build_registration_payload(metadata = {})
@@ -299,10 +309,18 @@ module Gitlab
           redirect_uris: redirect_uris,
           grant_types: grant_types,
           response_types: response_types,
-          token_endpoint_auth_method: token_endpoint_auth_method
+          token_endpoint_auth_method: token_endpoint_auth_method || registration_auth_method(metadata)
         }
         payload[:scope] = effective_scope if effective_scope.present?
         payload
+      end
+
+      def registration_auth_method(metadata)
+        if self.class.token_endpoint_auth_scheme(metadata) == :request_body
+          'client_secret_post'
+        else
+          'client_secret_basic'
+        end
       end
 
       def parse_registration_response(response)

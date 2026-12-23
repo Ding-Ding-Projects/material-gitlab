@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::Templates::SummarizeNewMergeRequest, feature_category: :duo_code_review do
+RSpec.describe Gitlab::Llm::Templates::SummarizeNewMergeRequest, feature_category: :dap_code_review do
   let_it_be(:project) { create(:project, :repository) }
   let_it_be(:user) { project.owner }
 

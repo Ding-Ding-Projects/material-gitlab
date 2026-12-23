@@ -1,10 +1,10 @@
 import { GlSprintf, GlModal } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
+import { HTTP_STATUS_IM_A_TEAPOT, HTTP_STATUS_NOT_FOUND } from '@gitlab/frontend-utils';
 import { TEST_HOST } from 'helpers/test_constants';
 import axios from '~/lib/utils/axios_utils';
 import DeleteMilestoneModal from '~/milestones/components/delete_milestone_modal.vue';
 import eventHub from '~/milestones/event_hub';
-import { HTTP_STATUS_IM_A_TEAPOT, HTTP_STATUS_NOT_FOUND } from '~/lib/utils/http_status';
 import { visitUrl } from '~/lib/utils/url_utility';
 import { createAlert } from '~/alert';
 
@@ -70,12 +70,16 @@ describe('Delete milestone modal', () => {
       });
     });
 
-    it('redirects to the milestone list page when the response has no redirect_url', async () => {
-      jest.spyOn(axios, 'delete').mockResolvedValue({ data: {} });
+    describe('when the response has no redirect_url', () => {
+      beforeEach(() => {
+        jest.spyOn(axios, 'delete').mockResolvedValue({ data: {} });
+      });
 
-      await findModal().vm.$emit('primary');
+      it('redirects to the milestone list page', async () => {
+        await findModal().vm.$emit('primary');
 
-      expect(visitUrl).toHaveBeenCalledWith(`${TEST_HOST}/delete_milestone_modal.vue/`);
+        expect(visitUrl).toHaveBeenCalledWith(`${TEST_HOST}/delete_milestone_modal.vue/`);
+      });
     });
 
     it.each`
@@ -120,20 +124,24 @@ describe('Delete milestone modal', () => {
       expect(value).toBe(title);
     });
 
-    it.each`
+    describe.each`
       statement                         | descriptionText     | issueCount | mergeRequestCount
       ${'1 issue and 2 merge requests'} | ${description}      | ${1}       | ${2}
       ${'no issues and merge requests'} | ${emptyDescription} | ${0}       | ${0}
     `(
-      'renders proper description when the milestone contains $statement',
+      'when the milestone contains $statement',
       ({ issueCount, mergeRequestCount, descriptionText }) => {
-        createComponent({
-          issueCount,
-          mergeRequestCount,
+        beforeEach(() => {
+          createComponent({
+            issueCount,
+            mergeRequestCount,
+          });
         });
 
-        const value = findModal().text();
-        expect(value).toBe(descriptionText);
+        it('renders proper description', () => {
+          const value = findModal().text();
+          expect(value).toBe(descriptionText);
+        });
       },
     );
   });

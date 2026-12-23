@@ -14,7 +14,7 @@ RSpec.describe 'groups/settings/gitlab_duo/seat_utilization/index', feature_cate
   it 'renders the settings app root with the correct data attributes', :aggregate_failures do
     render template: 'groups/settings/gitlab_duo/seat_utilization/index', layout: 'layouts/group'
 
-    expect(rendered).to have_selector('#js-gitlab-duo-usage-settings')
-    expect(rendered).to have_selector('.js-invite-members-modal[data-reload-page-on-submit="true"]')
+    expect(rendered).to have_css('#js-gitlab-duo-usage-settings')
+    expect(rendered).to have_css('.js-invite-members-modal[data-reload-page-on-submit="true"]')
   end
 end

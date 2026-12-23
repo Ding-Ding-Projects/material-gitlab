@@ -4,8 +4,6 @@ module Gitlab
   module Llm
     module Templates
       class CategorizeQuestion
-        include Gitlab::Utils::StrongMemoize
-
         OUTPUT_TOKEN_LIMIT = 200
 
         SYSTEM_MESSAGE = Gitlab::Llm::Chain::Utils::Prompt.as_system(

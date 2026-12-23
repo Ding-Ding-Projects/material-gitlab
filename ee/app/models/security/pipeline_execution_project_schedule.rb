@@ -2,7 +2,6 @@
 
 module Security
   class PipelineExecutionProjectSchedule < ApplicationRecord
-    include EachBatch
     include Security::CronSchedulableWithDelay
 
     MAX_TIME_WINDOW = 1.month.freeze
@@ -41,6 +40,18 @@ module Security
       return false unless snoozed_until
 
       snoozed_until.future?
+    end
+
+    def policy_still_valid?
+      return false unless security_policy&.enabled
+      return false if security_policy.policy_index < 0
+      return false unless security_policy.linked_to_project?(project)
+
+      policy_configuration = security_policy.security_orchestration_policy_configuration
+      return false unless policy_configuration
+
+      security_policy.security_policy_management_project_id ==
+        policy_configuration.security_policy_management_project_id
     end
 
     def policy_management_project

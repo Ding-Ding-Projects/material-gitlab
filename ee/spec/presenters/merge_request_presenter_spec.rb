@@ -2,11 +2,13 @@
 
 require 'spec_helper'
 
-RSpec.describe MergeRequestPresenter, feature_category: :shared do
+RSpec.describe MergeRequestPresenter, feature_category: :code_review_workflow do
   using RSpec::Parameterized::TableSyntax
   include LoginHelpers
 
-  let_it_be_with_reload(:project) { create(:project, :repository) }
+  # rubocop:disable RSpec/FactoryBot/AvoidCreate -- project is queried through DB associations
+  let_it_be_with_reload(:project) { create(:project) }
+  # rubocop:enable RSpec/FactoryBot/AvoidCreate
 
   let(:merge_request) { build_stubbed(:merge_request, source_project: project) }
   let(:user) { project.creator }
@@ -34,11 +36,15 @@ RSpec.describe MergeRequestPresenter, feature_category: :shared do
   end
 
   describe '#api_approval_settings_path' do
+    let(:merge_request_api_path) do
+      "/api/v4/projects/#{merge_request.project.id}/merge_requests/#{merge_request.iid}"
+    end
+
     subject { described_class.new(merge_request, current_user: user).api_approval_settings_path }
 
     it_behaves_like 'is nil when needed'
 
-    it { is_expected.to eq(expose_path("/api/v4/projects/#{merge_request.project.id}/merge_requests/#{merge_request.iid}/approval_settings")) }
+    it { is_expected.to eq(expose_path("#{merge_request_api_path}/approval_settings")) }
   end
 
   describe '#api_project_approval_settings_path' do
@@ -77,17 +83,23 @@ RSpec.describe MergeRequestPresenter, feature_category: :shared do
     end
 
     with_them do
-      subject { described_class.new(merge_request, current_user: user).public_send(create_feedback_path, merge_request.project) }
+      subject do
+        described_class.new(merge_request, current_user: user)
+          .public_send(create_feedback_path, merge_request.project)
+      end
 
       it { is_expected.to eq("/#{merge_request.project.full_path}/-/vulnerability_feedback") }
 
       context 'when not allowed to create vulnerability feedback' do
-        let(:unauthorized_user) { create(:user) }
+        let(:unauthorized_user) { build_stubbed(:user) }
 
-        subject { described_class.new(merge_request, current_user: unauthorized_user).public_send(create_feedback_path, merge_request.project) }
+        subject(:feedback_path) do
+          described_class.new(merge_request, current_user: unauthorized_user)
+            .public_send(create_feedback_path, merge_request.project)
+        end
 
         it "does not contain #{params['create_feedback_path']}" do
-          expect(subject).to be_nil
+          expect(feedback_path).to be_nil
         end
       end
     end
@@ -113,63 +125,12 @@ RSpec.describe MergeRequestPresenter, feature_category: :shared do
     end
   end
 
-  describe '#discover_project_security_path' do
-    let(:presenter) { described_class.new(merge_request, current_user: user) }
-    let(:can_discover_project_security) { true }
-
-    subject { presenter.discover_project_security_path }
-
-    before do
-      allow(presenter).to receive(:show_discover_project_security?) { can_discover_project_security }
-    end
-
-    context 'when project security is discoverable' do
-      it 'returns path' do
-        is_expected.to eq(presenter.project_security_discover_path(project))
-      end
-    end
-
-    context 'when project security is not discoverable' do
-      let(:can_discover_project_security) { false }
-
-      it 'returns nil' do
-        is_expected.to be_nil
-      end
-    end
-  end
-
-  describe '#issue_keys' do
-    # This feature relies on having valid Jira integration active with the project
-    # if it is enabled.
-    let_it_be_with_reload(:project) { create(:project, :repository, :with_jira_integration) }
-    let(:merge_request) { create(:merge_request, source_project: project) }
-    let(:presenter) { described_class.new(merge_request, current_user: user) }
-
-    subject { presenter.issue_keys }
-
-    context 'when Jira issue is provided in MR title / description' do
-      let(:issue_key) { 'SIGNUP-1234' }
-
-      before do
-        merge_request.update!(title: "Fixes sign up issue #{issue_key}", description: "Related to #{issue_key}")
-      end
-
-      it { is_expected.to contain_exactly(issue_key) }
-    end
-
-    context 'when Jira issue is NOT provided in MR title / description' do
-      before do
-        merge_request.update!(title: "Fixes sign up issue", description: "Prevent spam sign ups by adding a rate limiter")
-      end
-
-      it { is_expected.to be_empty }
-    end
-  end
-
   describe '#api_status_checks_path' do
     subject { presenter.api_status_checks_path }
 
-    let(:exposed_path) { expose_path("/api/v4/projects/#{merge_request.project.id}/merge_requests/#{merge_request.iid}/status_checks") }
+    let(:exposed_path) do
+      expose_path("/api/v4/projects/#{merge_request.project.id}/merge_requests/#{merge_request.iid}/status_checks")
+    end
 
     where(:authenticated?, :has_status_checks?, :exposes_path?) do
       false | false | false
@@ -185,28 +146,30 @@ RSpec.describe MergeRequestPresenter, feature_category: :shared do
 
       before do
         applicable_checks = has_status_checks? ? [{ branch: 'foo' }] : []
-        allow(project.external_status_checks).to receive(:applicable_to_branch).with(anything).and_return(applicable_checks)
+        allow(project.external_status_checks)
+          .to receive(:applicable_to_branch).with(anything).and_return(applicable_checks)
       end
 
       it { is_expected.to eq(path) }
     end
 
     context 'with the user authenticated' do
-      let(:merge_request) { create(:merge_request, source_project: project) }
       let(:presenter) { described_class.new(merge_request, current_user: user) }
 
-      # `let_it_be(:project)` shares the project instance across examples, so its
-      # `external_status_checks` association proxy can retain records cached by
-      # earlier examples. Reset it here so each example sees the rows created
-      # in its own `before` block via the `FilterByBranch#applicable_to_branch`
-      # extension (which iterates the loaded proxy).
+      # The shared `let_it_be` project's `external_status_checks` proxy retains cached records;
+      # reset it so `FilterByBranch#applicable_to_branch` sees the rows created in this example.
       before do
         project.external_status_checks.reset
       end
 
       context 'without applicable branches' do
         before do
-          create(:external_status_check, project: project, protected_branches: [create(:protected_branch, name: 'testbranch', project: project)])
+          # rubocop:disable RSpec/FactoryBot/AvoidCreate -- status checks are queried through DB associations
+          create(
+            :external_status_check, project: project,
+            protected_branches: [create(:protected_branch, name: 'testbranch', project: project)]
+          )
+          # rubocop:enable RSpec/FactoryBot/AvoidCreate
         end
 
         it { is_expected.to be_nil }
@@ -214,7 +177,9 @@ RSpec.describe MergeRequestPresenter, feature_category: :shared do
 
       context 'with no branches at all (any branch selected)' do
         before do
+          # rubocop:disable RSpec/FactoryBot/AvoidCreate -- status checks are queried through DB associations
           create(:external_status_check, project: project, protected_branches: [])
+          # rubocop:enable RSpec/FactoryBot/AvoidCreate
         end
 
         it { is_expected.to eq(exposed_path) }
@@ -222,7 +187,12 @@ RSpec.describe MergeRequestPresenter, feature_category: :shared do
 
       context 'with applicable branches' do
         before do
-          create(:external_status_check, project: project, protected_branches: [create(:protected_branch, name: merge_request.target_branch, project: project)])
+          # rubocop:disable RSpec/FactoryBot/AvoidCreate -- status checks are queried through DB associations
+          create(
+            :external_status_check, project: project,
+            protected_branches: [create(:protected_branch, name: merge_request.target_branch, project: project)]
+          )
+          # rubocop:enable RSpec/FactoryBot/AvoidCreate
         end
 
         it { is_expected.to eq(exposed_path) }
@@ -231,16 +201,15 @@ RSpec.describe MergeRequestPresenter, feature_category: :shared do
   end
 
   describe '#saml_approval_path' do
-    let(:group) { create :group, name: 'group_one', saml_discovery_token: 'token777' }
-    let(:sub_group) { create :group, :nested, name: 'sub_group', parent: group, saml_discovery_token: 'foobar' }
-    let(:project) { create :project, group: sub_group }
+    let(:group) { build_stubbed :group, name: 'group_one', saml_discovery_token: 'token777' }
+    let(:sub_group) { build_stubbed :group, :nested, name: 'sub_group', parent: group, saml_discovery_token: 'foobar' }
+    let(:project) { build_stubbed :project, group: sub_group }
 
     subject(:presenter) { described_class.new(merge_request, current_user: user) }
 
     context 'when group saml' do
       before do
         stub_licensed_features(group_saml: true)
-        create(:saml_provider, group: group, enabled: true)
         allow(presenter).to receive(:group_requires_saml_auth_for_approval?).and_return(true)
       end
 
@@ -250,8 +219,8 @@ RSpec.describe MergeRequestPresenter, feature_category: :shared do
       end
 
       context 'without nesting' do
-        let(:group) { create :group, name: 'group_wurzel', saml_discovery_token: 'root' }
-        let(:project) { create :project, group: group }
+        let(:group) { build_stubbed :group, name: 'group_wurzel', saml_discovery_token: 'root' }
+        let(:project) { build_stubbed :project, group: group }
 
         it 'uses the root group for SSO path and token' do
           expect(presenter.saml_approval_path).to start_with('/gitlab/groups/group_wurzel/-/saml/sso?redirect')
@@ -261,12 +230,12 @@ RSpec.describe MergeRequestPresenter, feature_category: :shared do
     end
 
     context 'when instance saml' do
-      let_it_be_with_reload(:project) { create :project, :in_group }
+      # rubocop:disable RSpec/FactoryBot/AvoidCreate -- identities are queried from the DB
       let_it_be(:user) { create(:user, identities: [build(:identity, provider: 'saml')]) }
+      # rubocop:enable RSpec/FactoryBot/AvoidCreate
 
-      before_all do
-        project.add_developer(user)
-      end
+      let(:group) { build_stubbed :group }
+      let(:project) { build_stubbed :project, group: group }
 
       before do
         stub_omniauth_saml_config(
@@ -288,14 +257,12 @@ RSpec.describe MergeRequestPresenter, feature_category: :shared do
   end
 
   describe '#require_saml_auth_to_approve' do
-    let(:group) { create :group, name: 'group_one', saml_discovery_token: 'token777' }
-    let(:project) { create :project, :in_group, group: group }
+    let(:project) { build_stubbed :project, :in_group }
 
     subject(:presenter) { described_class.new(merge_request, current_user: user) }
 
     before do
       stub_licensed_features(group_saml: true)
-      create(:saml_provider, group: group, enabled: true)
       allow(presenter).to receive(:group_requires_saml_auth_for_approval?).and_return(true)
     end
 
@@ -309,14 +276,23 @@ RSpec.describe MergeRequestPresenter, feature_category: :shared do
       end
     end
 
-    context 'when require_password_to_approve is enabled via security policy', feature_category: :security_policy_management do
+    context 'when require_password_to_approve is enabled via security policy',
+      feature_category: :security_policy_management do
+      # rubocop:disable RSpec/FactoryBot/AvoidCreate -- policy records are queried through DB associations
+      let(:project) { create(:project, :in_group) }
       let(:merge_request) { create(:merge_request, source_project: project) }
       let(:project_approval_settings) do
         { require_password_to_approve: true }
       end
 
+      let(:policy_configuration) do
+        create(:security_orchestration_policy_configuration, project: project)
+      end
+
       let(:security_policy) do
-        create(:security_policy, content: { approval_settings: project_approval_settings })
+        create(:security_policy,
+          security_orchestration_policy_configuration: policy_configuration,
+          content: { approval_settings: project_approval_settings })
       end
 
       let(:approval_policy_rule) do
@@ -326,6 +302,7 @@ RSpec.describe MergeRequestPresenter, feature_category: :shared do
       let(:policy) do
         create(:scan_result_policy_read,
           project: project,
+          security_orchestration_policy_configuration: policy_configuration,
           project_approval_settings: project_approval_settings,
           approval_policy_rule: approval_policy_rule)
       end
@@ -347,6 +324,7 @@ RSpec.describe MergeRequestPresenter, feature_category: :shared do
           scan_result_policy_read: policy,
           approval_policy_rule: approval_policy_rule)
       end
+      # rubocop:enable RSpec/FactoryBot/AvoidCreate
 
       it 'is enabled' do
         expect(presenter.require_saml_auth_to_approve).to be true

@@ -19,13 +19,9 @@ RSpec.describe 'Member autocomplete', :js, feature_category: :groups_and_project
 
   shared_examples "open suggestions when typing @" do |resource_name|
     before do
-      if resource_name == 'commit'
-        fill_in 'note[note]', with: '@'
-      elsif resource_name == 'issue'
-        fill_in 'Add a reply', with: '@'
-      else
-        fill_in 'Comment', with: '@'
-      end
+      field = { 'commit' => 'note[note]', 'issue' => 'Add a reply' }.fetch(resource_name, 'Comment')
+
+      fill_in field, with: '@'
     end
 
     it 'suggests noteable author and note author' do
@@ -113,7 +109,7 @@ RSpec.describe 'Member autocomplete', :js, feature_category: :groups_and_project
       fill_in 'Add a reply', with: "#{User.reference_prefix}#{admin_bot.username[0..2]}"
 
       expect(find_autocomplete_menu).to have_text(organization_user_detail.username)
-      expect(find_autocomplete_menu).not_to have_text(admin_bot.username)
+      expect(find_autocomplete_menu).to have_no_text(admin_bot.username)
 
       send_keys [:arrow_down, :enter]
 

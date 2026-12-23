@@ -6,6 +6,7 @@ module Types
       graphql_name 'NamespaceCiCdSetting'
 
       authorize :read_namespace
+      authorize_granular_token permissions: :read_ci_namespace_settings, boundary: :namespace, boundary_type: :group
 
       field :allow_stale_runner_pruning, GraphQL::Types::Boolean,
         authorize: :read_runners,

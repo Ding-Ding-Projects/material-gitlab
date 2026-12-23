@@ -16,10 +16,35 @@ RSpec.describe DastSiteToken do
     it { is_expected.to validate_length_of(:url).is_at_most(255) }
     it { is_expected.to validate_presence_of(:token) }
     it { is_expected.to validate_presence_of(:url) }
-    it { is_expected.to validate_uniqueness_of(:token) }
+    it { is_expected.to validate_uniqueness_of(:token).scoped_to(:project_id) }
     it { is_expected.to validate_uniqueness_of(:url).scoped_to(:project_id) }
 
     it_behaves_like 'dast url addressable'
+
+    context 'when token is reused' do
+      let_it_be(:existing_token) { create(:dast_site_token) }
+
+      it 'allows the same token in a different project' do
+        other_token = build(:dast_site_token, token: existing_token.token, project: create(:project))
+
+        expect(other_token).to be_valid
+        expect { other_token.save! }.to change { described_class.count }.by(1)
+      end
+
+      it 'does not allow the same token in the same project' do
+        duplicate_token = build(:dast_site_token, token: existing_token.token, project: existing_token.project)
+
+        expect(duplicate_token).not_to be_valid
+        expect(duplicate_token.errors[:token]).to include('has already been taken')
+      end
+
+      it 'enforces uniqueness of token and project_id in the database' do
+        other_token = create(:dast_site_token, project: existing_token.project)
+
+        expect { other_token.update_column(:token, existing_token.token) }
+          .to raise_error(ActiveRecord::RecordNotUnique)
+      end
+    end
   end
 
   describe '#dast_site' do

@@ -4,6 +4,8 @@ module Ai
   module Catalog
     module McpServers
       class RevokeTokenService
+        include ::Ai::Catalog::Loggable
+
         def initialize(mcp_server:, current_user:)
           @mcp_server = mcp_server
           @current_user = current_user
@@ -34,12 +36,17 @@ module Ai
         end
 
         def revoke_token_at_provider(mcp_server_user)
+          slack_helper = ::Ai::Catalog::McpServers::SlackHelper
+          return slack_helper.revoke_token(mcp_server_user.token) if slack_helper.gitlab_slack_app_server?(mcp_server)
+
           metadata = registration_service.discover_metadata
           revocation_endpoint = metadata['revocation_endpoint']
 
           return unless revocation_endpoint.present?
 
-          credentials = Base64.strict_encode64("#{mcp_server.oauth_client_id}:#{mcp_server.oauth_client_secret}")
+          credentials = Base64.strict_encode64(
+            "#{mcp_server.oauth_client_id}:#{mcp_server.resolved_oauth_client_secret}"
+          )
 
           Gitlab::HTTP.post(
             revocation_endpoint,
@@ -52,10 +59,10 @@ module Ai
           )
         rescue StandardError => e
           # Provider revocation failures are logged but do not block local disconnect
-          Gitlab::AppLogger.warn(
+          ai_catalog_logger.warn(
             message: 'Failed to revoke MCP server token at provider',
             mcp_server_id: mcp_server.id,
-            error: e.message
+            error_message: e.message
           )
         end
 

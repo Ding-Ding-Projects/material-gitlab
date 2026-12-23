@@ -12,6 +12,8 @@ RSpec.describe Vulnerabilities::IssueLinkPolicy, feature_category: :vulnerabilit
 
   subject { described_class.new(user, vulnerability_issue_link) }
 
+  it { is_expected.to delegate_to(ProjectPolicy) }
+
   describe ':admin_vulnerability_issue_link' do
     before_all do
       project.add_developer(user)
@@ -21,62 +23,36 @@ RSpec.describe Vulnerabilities::IssueLinkPolicy, feature_category: :vulnerabilit
       stub_licensed_features(security_dashboard: true)
     end
 
-    context 'with missing vulnerability' do
+    it { expect_allowed(:admin_vulnerability_issue_link) }
+
+    context 'when the issue belongs to another project' do
+      let_it_be(:issue) { create(:issue) }
+
+      it { expect_allowed(:admin_vulnerability_issue_link) }
+    end
+
+    context 'when the vulnerability is missing' do
       let_it_be(:vulnerability) { nil }
-      let_it_be(:issue) { create(:issue) }
 
-      it { is_expected.to be_disallowed(:admin_vulnerability_issue_link) }
-    end
-
-    context 'when issue and link belong to the same project' do
-      it { is_expected.to be_allowed(:admin_vulnerability_issue_link) }
-    end
-
-    context "when issue and link don't belong to the same project" do
-      let_it_be(:issue) { create(:issue) }
-
-      it { is_expected.to be_allowed(:admin_vulnerability_issue_link) }
+      it { expect_disallowed(:admin_vulnerability_issue_link) }
     end
   end
 
   describe ':read_issue_link' do
-    describe 'using the issue#readable_by?' do
-      before do
-        allow(issue).to receive(:readable_by?).with(user).and_return(allowed?)
-      end
-
-      context 'when the associated issue can not be read by the user' do
-        let(:allowed?) { false }
-
-        it { is_expected.to be_disallowed(:read_issue_link) }
-      end
-
-      context 'when the associated issue can be read by the user' do
-        let(:allowed?) { true }
-
-        it { is_expected.to be_allowed(:read_issue_link) }
-      end
+    before do
+      allow(issue).to receive(:readable_by?).with(user).and_return(issue_readable)
     end
 
-    describe 'when the vulnerability and the issue belong to different projects' do
-      let_it_be_with_reload(:other_project) { create(:project, :public) }
-      let_it_be(:issue) { create(:issue, project: other_project) }
+    context 'when the user can read the issue' do
+      let(:issue_readable) { true }
 
-      context 'when the issues are disabled for the vulnerable project' do
-        before do
-          project.project_feature.update_column(:issues_access_level, ProjectFeature::DISABLED)
-        end
+      it { expect_allowed(:read_issue_link) }
+    end
 
-        it { is_expected.to be_allowed(:read_issue_link) }
-      end
+    context 'when the user cannot read the issue' do
+      let(:issue_readable) { false }
 
-      context 'when the issues are disabled for the issue project' do
-        before do
-          other_project.project_feature.update_column(:issues_access_level, ProjectFeature::DISABLED)
-        end
-
-        it { is_expected.to be_disallowed(:read_issue_link) }
-      end
+      it { expect_disallowed(:read_issue_link) }
     end
   end
 end

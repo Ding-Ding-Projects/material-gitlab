@@ -13,7 +13,7 @@ RSpec.describe Packages::Debian::ProcessPackageFileService, feature_category: :p
   describe '#execute' do
     using RSpec::Parameterized::TableSyntax
 
-    subject { service.execute }
+    subject(:execute) { service.execute }
 
     shared_examples 'common validations' do
       context 'with package file without Debian metadata' do
@@ -52,7 +52,8 @@ RSpec.describe Packages::Debian::ProcessPackageFileService, feature_category: :p
             :debian_package,
             project: distribution.project,
             name: 'sample',
-            version: '1.2.3~alpha2'
+            version: '1.2.3~alpha2',
+            without_package_files: true
           )
         end
 
@@ -69,7 +70,7 @@ RSpec.describe Packages::Debian::ProcessPackageFileService, feature_category: :p
     shared_examples 'raises error' do
       it 'raises error', :aggregate_failures do
         expect(::Packages::Debian::GenerateDistributionWorker).not_to receive(:perform_async)
-        expect { subject }
+        expect { execute }
           .to not_change(Packages::Package, :count)
           .and not_change(Packages::PackageFile, :count)
           .and not_change { Packages::Debian::Publication.count }
@@ -86,7 +87,7 @@ RSpec.describe Packages::Debian::ProcessPackageFileService, feature_category: :p
     shared_examples 'does nothing' do
       it 'does nothing', :aggregate_failures do
         expect(::Packages::Debian::GenerateDistributionWorker).not_to receive(:perform_async)
-        expect { subject }
+        expect { execute }
           .to not_change(Packages::Package, :count)
           .and not_change(Packages::PackageFile, :count)
           .and not_change { Packages::Debian::Publication.count }
@@ -103,7 +104,7 @@ RSpec.describe Packages::Debian::ProcessPackageFileService, feature_category: :p
       it 'updates package and changes file', :aggregate_failures do
         expect(::Packages::Debian::GenerateDistributionWorker)
           .to receive(:perform_async).with(:project, distribution.id)
-        expect { subject }
+        expect { execute }
           .to not_change(Packages::Package, :count)
           .and not_change(Packages::PackageFile, :count)
           .and change { Packages::Debian::Publication.count }.by(1)
@@ -121,7 +122,7 @@ RSpec.describe Packages::Debian::ProcessPackageFileService, feature_category: :p
       it 'updates package and package file', :aggregate_failures do
         expect(::Packages::Debian::GenerateDistributionWorker)
           .to receive(:perform_async).with(:project, distribution.id)
-        expect { subject }
+        expect { execute }
           .to not_change(Packages::Package, :count)
           .and not_change(Packages::PackageFile, :count)
           .and change { Packages::Debian::Publication.count }.by(1)
@@ -233,7 +234,7 @@ RSpec.describe Packages::Debian::ProcessPackageFileService, feature_category: :p
         it 'reuses existing package and update package file', :aggregate_failures do
           expect(::Packages::Debian::GenerateDistributionWorker)
             .to receive(:perform_async).with(:project, distribution.id)
-          expect { subject }
+          expect { execute }
             .to change { Packages::Package.count }.from(3).to(2)
             .and not_change { Packages::PackageFile.count }
             .and not_change(Packages::Debian::Publication, :count)
@@ -259,7 +260,8 @@ RSpec.describe Packages::Debian::ProcessPackageFileService, feature_category: :p
             project: distribution.project,
             published_in: distribution,
             name: 'sample',
-            version: '1.2.3~alpha2'
+            version: '1.2.3~alpha2',
+            without_package_files: true
           )
         end
 
@@ -346,7 +348,7 @@ RSpec.describe Packages::Debian::ProcessPackageFileService, feature_category: :p
             it 'reuses existing package and update package file', :aggregate_failures do
               expect(::Packages::Debian::GenerateDistributionWorker)
                 .to receive(:perform_async).with(:project, distribution.id)
-              expect { subject }
+              expect { execute }
                 .to change { Packages::Package.count }.from(2).to(1)
                 .and change { Packages::PackageFile.count }.from(14).to(8)
                 .and not_change(Packages::Debian::Publication, :count)
@@ -370,7 +372,8 @@ RSpec.describe Packages::Debian::ProcessPackageFileService, feature_category: :p
                 project: distribution.project,
                 published_in: distribution,
                 name: 'sample',
-                version: '1.2.3~alpha2'
+                version: '1.2.3~alpha2',
+                without_package_files: true
               )
             end
 

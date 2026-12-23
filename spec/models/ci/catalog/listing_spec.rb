@@ -301,6 +301,26 @@ RSpec.describe Ci::Catalog::Listing, feature_category: :pipeline_composition do
         end
       end
 
+      context 'when project_topics_require_authentication is enabled' do
+        let(:topic_names) { %w[ruby gitlab] }
+
+        before do
+          stub_application_setting(project_topics_require_authentication: true)
+        end
+
+        context 'with an anonymous user' do
+          let(:list) { described_class.new(nil) }
+
+          it { is_expected.to be_empty }
+        end
+
+        context 'with an authenticated user' do
+          it 'returns resources with projects matching the given topic names' do
+            is_expected.to contain_exactly(public_resource_a, public_resource_b)
+          end
+        end
+      end
+
       context 'with overlapping topics' do
         let(:topic_names) { %w[ruby rails] }
 
@@ -340,6 +360,30 @@ RSpec.describe Ci::Catalog::Listing, feature_category: :pipeline_composition do
 
         it 'returns the resources with matching verification level' do
           is_expected.to contain_exactly(public_resource_a, public_resource_b)
+        end
+      end
+    end
+
+    context 'with an exclude_verification_level parameter' do
+      let(:params) { { exclude_verification_level: :gitlab_maintained } }
+
+      it 'leaves out only the resources with that verification level' do
+        is_expected.to contain_exactly(internal_resource, private_namespace_resource)
+      end
+
+      context 'when combined with a search' do
+        let(:params) { { exclude_verification_level: :gitlab_maintained, search: 'test' } }
+
+        it 'returns the resources matching both filters' do
+          is_expected.to contain_exactly(private_namespace_resource)
+        end
+      end
+
+      context 'when combined with a verification_level parameter' do
+        let(:params) { { exclude_verification_level: :unverified, verification_level: :unverified } }
+
+        it 'returns no resources when both filters name the same level' do
+          is_expected.to be_empty
         end
       end
     end
@@ -430,6 +474,67 @@ RSpec.describe Ci::Catalog::Listing, feature_category: :pipeline_composition do
           end
         end
       end
+    end
+  end
+
+  describe '#bundled_resources' do
+    using RSpec::Parameterized::TableSyntax
+
+    subject(:bundled_resources) { list.bundled_resources(**params) }
+
+    let(:params) { {} }
+
+    let_it_be(:sast, freeze: false) do
+      create(:ci_catalog_bundled_resource, name: 'SAST', description: 'Static application security testing',
+        latest_released_at: '2026-02-01T00:00:00Z')
+    end
+
+    let_it_be(:dast, freeze: false) do
+      create(:ci_catalog_bundled_resource, name: 'DAST', description: 'Dynamic application security testing',
+        latest_released_at: '2026-03-01T00:00:00Z')
+    end
+
+    let_it_be(:code_quality, freeze: false) do
+      create(:ci_catalog_bundled_resource, name: 'Code quality', latest_released_at: nil)
+    end
+
+    it 'by default returns all bundled resources ordered by id' do
+      is_expected.to eq([sast, dast, code_quality])
+    end
+
+    context 'when search params are provided' do
+      let(:params) { { search: 'security' } }
+
+      it 'returns the bundled resources that match the search' do
+        is_expected.to contain_exactly(sast, dast)
+      end
+
+      context 'when search term is too small' do
+        let(:params) { { search: 'se' } }
+
+        it { is_expected.to be_empty }
+      end
+    end
+
+    context 'with a sort parameter' do
+      where(:sort, :expected) do
+        :name_asc                | [ref(:code_quality), ref(:dast), ref(:sast)]
+        :name_desc               | [ref(:sast), ref(:dast), ref(:code_quality)]
+        :latest_released_at_asc  | [ref(:sast), ref(:dast), ref(:code_quality)]
+        :latest_released_at_desc | [ref(:dast), ref(:sast), ref(:code_quality)]
+      end
+
+      with_them do
+        let(:params) { { sort: sort } }
+
+        it { is_expected.to eq(expected) }
+      end
+    end
+
+    context 'when search and sort are combined' do
+      let(:params) { { search: 'security', sort: :name_asc } }
+
+      it { is_expected.to eq([dast, sast]) }
     end
   end
 

@@ -47,10 +47,9 @@ module Autocomplete
     private
 
     def author
-      strong_memoize(:author) do
-        User.find_by_id(author_id)
-      end
+      User.find_by_id(author_id)
     end
+    strong_memoize_attr :author
 
     # Returns the users based on the input parameters, as an Array.
     #
@@ -102,7 +101,7 @@ module Autocomplete
     def filter_users_by_push_ability(items)
       return items unless project && push_code.present?
 
-      items.select { |user| user.can?(:push_code, project) }
+      items.select { |user| Ability.allowed?(user, :push_code, project) }
     end
 
     def preload_associations(items)

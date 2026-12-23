@@ -49,7 +49,7 @@ RSpec.describe 'Profile > Active sessions', :js, :clean_gitlab_redis_shared_stat
 
       visit user_settings_active_sessions_path
 
-      expect(page).to(have_selector('ul.list-group li.list-group-item', text: 'Signed in on', count: 3))
+      expect(page).to(have_css('ul.list-group li.list-group-item', text: 'Signed in on', count: 3))
 
       expect(page).to have_content(
         '127.0.0.1 ' \
@@ -63,7 +63,7 @@ RSpec.describe 'Profile > Active sessions', :js, :clean_gitlab_redis_shared_stat
         'Signed in on 12 Mar 09:06'
       )
 
-      expect(page).to have_selector '[title="Desktop"]', count: 2
+      expect(page).to have_css '[title="Desktop"]', count: 2
 
       expect(page).to have_content(
         '127.0.0.1 ' \
@@ -72,9 +72,9 @@ RSpec.describe 'Profile > Active sessions', :js, :clean_gitlab_redis_shared_stat
         'Signed in on 12 Mar 09:06'
       )
 
-      expect(page).to have_selector '[title="Smartphone"]', count: 1
+      expect(page).to have_css '[title="Smartphone"]', count: 1
 
-      expect(page).not_to have_content('Chrome on Windows')
+      expect(page).to have_no_content('Chrome on Windows')
     end
   end
 
@@ -83,7 +83,7 @@ RSpec.describe 'Profile > Active sessions', :js, :clean_gitlab_redis_shared_stat
       gitlab_sign_in(admin)
       visit user_settings_active_sessions_path
       expect(page).to have_content('with Admin Mode')
-      expect(page).not_to have_content('with Step-up Authentication')
+      expect(page).to have_no_content('with Step-up Authentication')
     end
   end
 
@@ -141,8 +141,8 @@ RSpec.describe 'Profile > Active sessions', :js, :clean_gitlab_redis_shared_stat
         visit user_settings_active_sessions_path
 
         within('.settings-section') do
-          expect(page).not_to have_content('with Admin Mode')
-          expect(page).not_to have_content('with Step-up Authentication')
+          expect(page).to have_no_content('with Admin Mode')
+          expect(page).to have_no_content('with Step-up Authentication')
         end
       end
     end
@@ -165,8 +165,8 @@ RSpec.describe 'Profile > Active sessions', :js, :clean_gitlab_redis_shared_stat
         visit user_settings_active_sessions_path
 
         within('.settings-section') do
-          expect(page).not_to have_content('with Admin Mode')
-          expect(page).not_to have_content('with Step-up Authentication')
+          expect(page).to have_no_content('with Admin Mode')
+          expect(page).to have_no_content('with Step-up Authentication')
         end
       end
     end
@@ -186,7 +186,7 @@ RSpec.describe 'Profile > Active sessions', :js, :clean_gitlab_redis_shared_stat
 
           within('.settings-section') do
             expect(page).to have_content('with Admin Mode')
-            expect(page).not_to have_content('with Step-up Authentication')
+            expect(page).to have_no_content('with Step-up Authentication')
           end
         end
       end
@@ -199,7 +199,7 @@ RSpec.describe 'Profile > Active sessions', :js, :clean_gitlab_redis_shared_stat
 
       visit user_settings_active_sessions_path
 
-      expect(page).not_to have_content('with Admin Mode')
+      expect(page).to have_no_content('with Admin Mode')
     end
   end
 
@@ -221,8 +221,8 @@ RSpec.describe 'Profile > Active sessions', :js, :clean_gitlab_redis_shared_stat
 
       # Wait for the page to reload after the revoke before asserting the
       # link is gone; only the current session remains.
-      expect(page).to have_selector('ul.list-group li.list-group-item', count: 1)
-      expect(page).not_to have_link('Revoke')
+      expect(page).to have_css('ul.list-group li.list-group-item', count: 1)
+      expect(page).to have_no_link('Revoke')
     end
 
     using_session :session2 do

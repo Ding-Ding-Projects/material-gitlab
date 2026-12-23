@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: パッケージレジストリ内のComposerパッケージ
 ---
 
@@ -31,7 +31,7 @@ Composer v2.0を推奨します。Composer v1.0もサポートされています
 
 プロジェクトにアクセスできるすべてのユーザーが依存関係としてパッケージを使用できるように、Composerパッケージをパッケージレジストリに公開します。
 
-前提要件: 
+前提条件: 
 
 - GitLabリポジトリ内のパッケージ。Composerパッケージは、[Composer仕様](https://getcomposer.org/doc/04-schema.md#version)に基づいてバージョニングする必要があります。バージョンが無効な場合（たとえば、3つのドット（`1.0.0.0`）がある場合）、公開時にエラー（`Validation failed: Version is invalid`）が発生します。
 - プロジェクトルートディレクトリにある有効な`composer.json`ファイル。
@@ -118,7 +118,7 @@ CI/CDプロセスの一部として、Composerパッケージをパッケージ�
 
 依存関係として使用できるように、パッケージレジストリからパッケージをインストールします。
 
-前提要件: 
+前提条件: 
 
 - パッケージレジストリ内のパッケージ。
 - パッケージレジストリは、パッケージの公開を担当するプロジェクトで有効になっています。
@@ -328,7 +328,7 @@ Gitリポジトリを直接プルすることで、ソースからインスト�
 {{< history >}}
 
 - GitLab 16.4で`composer_use_ssh_source_urls`[フラグ](../../../administration/feature_flags/_index.md)とともに[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/119739)されました。デフォルトでは無効になっています。
-- GitLab 16.5の[GitLab Self-Managed](https://gitlab.com/gitlab-org/gitlab/-/issues/329246)で有効になりました。
+- GitLab 16.5の[GitLab Self-ManagedおよびGitLab Dedicatedで有効](https://gitlab.com/gitlab-org/gitlab/-/issues/329246)になりました。
 - GitLab 16.6で[一般提供](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/135467)になりました。機能フラグ`composer_use_ssh_source_urls`は削除されました。
 
 {{< /history >}}

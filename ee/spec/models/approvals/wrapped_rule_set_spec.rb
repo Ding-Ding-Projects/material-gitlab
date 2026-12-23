@@ -5,12 +5,15 @@ require 'spec_helper'
 RSpec.describe Approvals::WrappedRuleSet, feature_category: :code_review_workflow do
   let(:report_type) { nil }
   let(:merge_request) { build(:merge_request) }
-  let(:approval_merge_request_rule) { build(:approval_merge_request_rule, merge_request: merge_request, report_type: report_type) }
+  let(:approval_merge_request_rule) do
+    build(:approval_merge_request_rule, merge_request: merge_request, report_type: report_type)
+  end
+
   let(:approval_rules) { [approval_merge_request_rule] }
   let(:grouped_approval_wrapped_rules) { described_class.wrap(merge_request, approval_rules, report_type) }
 
   describe '.wrap' do
-    subject { grouped_approval_wrapped_rules }
+    subject(:rule_set) { grouped_approval_wrapped_rules }
 
     context "with report_type set to #{Security::ScanResultPolicy::SCAN_FINDING}" do
       let(:report_type) { Security::ScanResultPolicy::SCAN_FINDING }
@@ -72,15 +75,16 @@ RSpec.describe Approvals::WrappedRuleSet, feature_category: :code_review_workflo
   end
 
   describe '#wrapped_rules' do
-    subject { grouped_approval_wrapped_rules.wrapped_rules }
+    subject(:wrapped_rules) { grouped_approval_wrapped_rules.wrapped_rules }
 
     it 'returns an array of ApprovalWrappedRule' do
-      expect(subject.count).to be 1
-      expect(subject.first).to be_instance_of(ApprovalWrappedRule)
+      expect(wrapped_rules.count).to be 1
+      expect(wrapped_rules.first).to be_instance_of(ApprovalWrappedRule)
     end
 
     it "returns ApprovalWrappedRule with attributes as provided to #{described_class.name}" do
-      expect(subject.first).to have_attributes(merge_request: merge_request, approval_rule: approval_merge_request_rule)
+      expect(wrapped_rules.first).to have_attributes(merge_request: merge_request,
+        approval_rule: approval_merge_request_rule)
     end
   end
 end

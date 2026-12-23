@@ -5,7 +5,6 @@ class CodequalityReportsComparerEntity < Grape::Entity
 
   expose :new_errors, using: CodequalityDegradationEntity
   expose :resolved_errors, using: CodequalityDegradationEntity
-  expose :existing_errors, using: CodequalityDegradationEntity
 
   expose :summary do
     expose :total_count, as: :total

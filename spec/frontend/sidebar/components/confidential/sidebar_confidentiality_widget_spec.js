@@ -51,10 +51,12 @@ describe('Sidebar Confidentiality Widget', () => {
     fakeApollo = null;
   });
 
-  it('passes a `loading` prop as true to editable item when query is loading', () => {
-    createComponent();
+  describe('when query is loading', () => {
+    it('passes a `loading` prop as true to editable item', () => {
+      createComponent();
 
-    expect(findEditableItem().props('loading')).toBe(true);
+      expect(findEditableItem().props('loading')).toBe(true);
+    });
   });
 
   it('exposes a method via external observable', () => {
@@ -111,39 +113,52 @@ describe('Sidebar Confidentiality Widget', () => {
     });
   });
 
-  it('displays an alert message when query is rejected', async () => {
-    createComponent({
-      confidentialQueryHandler: jest.fn().mockRejectedValue('Houston, we have a problem'),
+  describe('when query is rejected', () => {
+    beforeEach(async () => {
+      createComponent({
+        confidentialQueryHandler: jest.fn().mockRejectedValue('Houston, we have a problem'),
+      });
+      await waitForPromises();
     });
-    await waitForPromises();
 
-    expect(createAlert).toHaveBeenCalled();
+    it('displays an alert message', () => {
+      expect(createAlert).toHaveBeenCalled();
+    });
   });
 
-  it('closes the form and dispatches an event when `close-form` is emitted', async () => {
-    createComponent();
-    const el = wrapper.vm.$el;
-    jest.spyOn(el, 'dispatchEvent');
+  describe('when the form is expanded', () => {
+    let el;
 
-    await waitForPromises();
-    wrapper.vm.$refs.editable.expand();
-    await nextTick();
+    beforeEach(async () => {
+      createComponent();
+      el = wrapper.vm.$el;
+      jest.spyOn(el, 'dispatchEvent');
+      await waitForPromises();
+      wrapper.vm.$refs.editable.expand();
+      await nextTick();
+    });
 
-    expect(findConfidentialityForm().isVisible()).toBe(true);
+    it('closes the form and dispatches an event on `close-form`', async () => {
+      expect(findConfidentialityForm().isVisible()).toBe(true);
 
-    findConfidentialityForm().vm.$emit('close-form');
-    await nextTick();
-    expect(findConfidentialityForm().isVisible()).toBe(false);
+      findConfidentialityForm().vm.$emit('close-form');
+      await nextTick();
+      expect(findConfidentialityForm().isVisible()).toBe(false);
 
-    expect(el.dispatchEvent).toHaveBeenCalled();
-    expect(wrapper.emitted('close-form')).toEqual([[]]);
+      expect(el.dispatchEvent).toHaveBeenCalled();
+      expect(wrapper.emitted('close-form')).toEqual([[]]);
+    });
   });
 
-  it('emits `expand-sidebar` event when it is emitted from child component', async () => {
-    createComponent();
-    await waitForPromises();
-    findConfidentialityContent().vm.$emit('expand-sidebar');
+  describe('when the confidentiality content emits `expand-sidebar`', () => {
+    beforeEach(async () => {
+      createComponent();
+      await waitForPromises();
+      findConfidentialityContent().vm.$emit('expand-sidebar');
+    });
 
-    expect(wrapper.emitted('expand-sidebar')).toHaveLength(1);
+    it('emits `expand-sidebar` event', () => {
+      expect(wrapper.emitted('expand-sidebar')).toHaveLength(1);
+    });
   });
 });

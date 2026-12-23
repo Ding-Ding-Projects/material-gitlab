@@ -121,3 +121,35 @@ columns:
   default_expression: '0'
 - name: trigger_flow_trigger_id
   type: Nullable(Int64)
+- name: source_type
+  type: Nullable(Int16)
+- name: source_link
+  type: Nullable(String)
+- name: execution_mode
+  type: Nullable(Int16)
+- name: trigger_flow_schedule_id
+  type: Nullable(Int64)
+- name: trigger_event_type
+  type: Nullable(Int16)
+- name: drop_reason
+  type: Nullable(String)
+- name: parent_workflow_id
+  type: Nullable(Int64)
+- name: source_client_name
+  type: LowCardinality(Nullable(String))
+- name: source_client_version
+  type: Nullable(String)
+- name: dismissed
+  type: Bool
+  default_kind: DEFAULT
+  default_expression: 'false'
+- name: billing_subject
+  type: Int16
+  default_kind: DEFAULT
+  default_expression: '0'
+- name: software_factory_stage
+  type: Nullable(Int16)
+- name: software_factory_trigger_key
+  type: LowCardinality(Nullable(String))
+- name: trigger_event_action
+  type: LowCardinality(Nullable(String))

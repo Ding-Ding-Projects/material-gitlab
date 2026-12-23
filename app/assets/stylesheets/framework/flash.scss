@@ -1,5 +1,25 @@
 $notification-box-shadow-color: rgba(0, 0, 0, 0.25);
 
+.rate-limit-alert-container {
+  &.sticky {
+    position: sticky;
+    top: 0;
+    z-index: $flash-z-index;
+  }
+
+  &.flash-container-page {
+    margin-bottom: 0;
+  }
+
+  &:empty {
+    display: none;
+  }
+
+  &.container-fluid {
+    @apply gl-mx-auto;
+  }
+}
+
 .flash-container {
   margin: 0;
   font-size: 14px;
@@ -12,7 +32,7 @@ $notification-box-shadow-color: rgba(0, 0, 0, 0.25);
   &.sticky {
     position: sticky;
     top: 0;
-    z-index: 251;
+    z-index: $flash-z-index;
   }
 
   &.flash-container-page {
@@ -21,6 +41,11 @@ $notification-box-shadow-color: rgba(0, 0, 0, 0.25);
 
   &:empty {
     margin: 0;
+  }
+
+  // Center the flash when a `@no_container` page gives it a limited-width container class
+  &.container-fluid {
+    @apply gl-mx-auto;
   }
 
   // stylelint-disable-next-line gitlab/no-has -- scoped to flash container

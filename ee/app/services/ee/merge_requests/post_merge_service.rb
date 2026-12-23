@@ -5,17 +5,15 @@ module EE
     module PostMergeService
       extend ::Gitlab::Utils::Override
 
-      override :execute
-      def execute(merge_request, source = nil)
-        return if merge_request.merged?
+      private
 
+      override :run_post_merge_steps
+      def run_post_merge_steps(merge_request, source)
         super
         ApprovalRules::FinalizeService.new(merge_request).execute
+        ::MergeRequests::CodeOwnerRuleSync.delete_for(merge_request)
 
         target_project = merge_request.target_project
-        if compliance_violations_enabled?(target_project.namespace)
-          ComplianceManagement::MergeRequests::ComplianceViolationsWorker.perform_async(merge_request.id)
-        end
 
         merge_request.approval_state.expire_unapproved_key!
 
@@ -34,14 +32,8 @@ module EE
         track_activation_event(merge_request)
       end
 
-      private
-
       def publish_event_store_event(merge_request)
         ::Gitlab::EventStore.publish ::MergeRequests::MergedEvent.new(data: { merge_request_id: merge_request.id })
-      end
-
-      def compliance_violations_enabled?(group)
-        group.licensed_feature_available?(:group_level_compliance_dashboard)
       end
 
       def audit_approval_rules(merge_request)
@@ -83,13 +75,14 @@ module EE
 
         Security::OrchestrationPolicyConfiguration
           .for_management_project(project)
+          .with_source_namespace
           .each do |configuration|
-          Security::SyncScanPoliciesWorker.perform_async(configuration.id)
+          Security::SyncScanPoliciesWorker.perform_debounced(configuration)
         end
       end
 
       def track_policies_fallback_behavior(merge_request)
-        return unless project.licensed_feature_available?(:security_orchestration_policies)
+        return unless ::Security::PolicyAvailability.any_available?(project)
 
         Security::ScanResultPolicies::FallbackBehaviorTrackingWorker.perform_async(merge_request.id)
       end

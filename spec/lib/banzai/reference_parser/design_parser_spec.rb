@@ -50,7 +50,7 @@ RSpec.describe Banzai::ReferenceParser::DesignParser, feature_category: :design_
         expect(visible_nodes).to contain_exactly(link, public_link)
       end
 
-      context 'design management is not available' do
+      context 'when design management is not available' do
         before do
           enable_design_management(false)
         end
@@ -66,7 +66,7 @@ RSpec.describe Banzai::ReferenceParser::DesignParser, feature_category: :design_
     it 'returns the correct designs' do
       frag = document([design, create(:design, :with_versions)])
 
-      expect(subject.process([frag])[:visible]).to contain_exactly(design)
+      expect(instance.process([frag])[:visible]).to contain_exactly(design)
     end
   end
 

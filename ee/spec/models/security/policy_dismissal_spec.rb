@@ -2,7 +2,15 @@
 
 require 'spec_helper'
 
-RSpec.describe Security::PolicyDismissal, feature_category: :security_policy_management do
+RSpec.describe Security::PolicyDismissal, feature_category: :security_policy_management, factory_default: :keep do
+  let_it_be(:default_security_policy) { create_default(:security_policy) }
+  let_it_be(:second_security_policy) { create(:security_policy) }
+
+  def create_policy_read
+    create(:scan_result_policy_read,
+      security_orchestration_policy_configuration: policy_configuration, project: project)
+  end
+
   describe 'associations' do
     it { is_expected.to belong_to(:project).required }
     it { is_expected.to belong_to(:merge_request).required }
@@ -10,52 +18,73 @@ RSpec.describe Security::PolicyDismissal, feature_category: :security_policy_man
     it { is_expected.to belong_to(:user).optional }
   end
 
+  describe '.dismissal_type_name' do
+    it 'returns the symbol key for a known type value' do
+      expect(described_class.dismissal_type_name(0)).to eq(:policy_false_positive)
+      expect(described_class.dismissal_type_name(1)).to eq(:scanner_false_positive)
+      expect(described_class.dismissal_type_name(2)).to eq(:emergency_hot_fix)
+      expect(described_class.dismissal_type_name(3)).to eq(:other)
+    end
+
+    it 'returns nil for an unknown type value' do
+      expect(described_class.dismissal_type_name(999)).to be_nil
+    end
+  end
+
   describe 'validations' do
     subject(:policy_dismissal) { create(:policy_dismissal) }
 
-    it { is_expected.to allow_value(nil).for(:security_findings_uuids) }
-    it { is_expected.to validate_length_of(:comment).is_at_most(255).allow_nil }
-    it { is_expected.to validate_length_of(:license_occurrence_uuids).is_at_most(1000) }
-
     it { is_expected.to(validate_uniqueness_of(:merge_request_id).scoped_to(%i[security_policy_id])) }
 
-    context 'when validating dismissal_types' do
-      it 'is invalid if empty' do
-        policy_dismissal.dismissal_types = []
-        expect(policy_dismissal).not_to be_valid
-        expect(policy_dismissal.errors[:dismissal_types]).to include(/must be an array with allowed values/)
+    context 'with attribute-only validations' do
+      subject(:policy_dismissal) { build(:policy_dismissal) }
+
+      it { is_expected.to allow_value(nil).for(:security_findings_uuids) }
+      it { is_expected.to validate_length_of(:comment).is_at_most(255).allow_nil }
+      it { is_expected.to validate_length_of(:license_occurrence_uuids).is_at_most(1000) }
+
+      context 'when validating dismissal_types' do
+        it 'is invalid if empty' do
+          policy_dismissal.dismissal_types = []
+          expect(policy_dismissal).not_to be_valid
+          expect(policy_dismissal.errors[:dismissal_types]).to include(/must be an array with allowed values/)
+        end
+
+        it 'is invalid if includes unknown value' do
+          policy_dismissal.dismissal_types = described_class::DISMISSAL_TYPES.values + [999]
+          expect(policy_dismissal).not_to be_valid
+          expect(policy_dismissal.errors[:dismissal_types]).to include(/must be an array with allowed values/)
+        end
+
+        it 'is valid if all values are allowed' do
+          policy_dismissal.dismissal_types = described_class::DISMISSAL_TYPES.values.sample(2)
+          expect(policy_dismissal).to be_valid
+        end
       end
 
-      it 'is invalid if includes unknown value' do
-        policy_dismissal.dismissal_types = described_class::DISMISSAL_TYPES.values + [999]
-        expect(policy_dismissal).not_to be_valid
-        expect(policy_dismissal.errors[:dismissal_types]).to include(/must be an array with allowed values/)
-      end
+      context 'when validating licenses' do
+        it { is_expected.not_to allow_value('string').for(:licenses) }
+        it { is_expected.to allow_value({}).for(:licenses) }
 
-      it 'is valid if all values are allowed' do
-        policy_dismissal.dismissal_types = described_class::DISMISSAL_TYPES.values.sample(2)
-        expect(policy_dismissal).to be_valid
-      end
-    end
+        context 'with a single license' do
+          it { is_expected.to allow_value({ 'MIT License' => ['rack'] }).for(:licenses) }
+          it { is_expected.to allow_value({ 'MIT License' => %w[rack bundler] }).for(:licenses) }
+          it { is_expected.not_to allow_value({ '' => ['rack'] }).for(:licenses) }
+          it { is_expected.not_to allow_value({ 'MIT License' => [] }).for(:licenses) }
+          it { is_expected.not_to allow_value({ 'MIT License' => [''] }).for(:licenses) }
+          it { is_expected.not_to allow_value({ 'MIT License' => ['rack', ''] }).for(:licenses) }
+          it { is_expected.not_to allow_value([{ 'MIT License' => ['rack'] }]).for(:licenses) }
+        end
 
-    context 'when validating licenses' do
-      it { is_expected.not_to allow_value('string').for(:licenses) }
-      it { is_expected.to allow_value({}).for(:licenses) }
+        context 'with multiple licenses' do
+          it { is_expected.to allow_value({ 'MIT License' => ['rack'], 'Ruby License' => ['json'] }).for(:licenses) }
+          it { is_expected.not_to allow_value({ 'MIT License' => ['rack'], '' => ['json'] }).for(:licenses) }
+          it { is_expected.not_to allow_value({ 'MIT License' => ['rack'], 'Ruby License' => [] }).for(:licenses) }
 
-      context 'with a single license' do
-        it { is_expected.to allow_value({ 'MIT License' => ['rack'] }).for(:licenses) }
-        it { is_expected.to allow_value({ 'MIT License' => %w[rack bundler] }).for(:licenses) }
-        it { is_expected.not_to allow_value({ '' => ['rack'] }).for(:licenses) }
-        it { is_expected.not_to allow_value([{ 'MIT License' => ['rack'] }]).for(:licenses) }
-      end
-
-      context 'with multiple licenses' do
-        it { is_expected.to allow_value({ 'MIT License' => ['rack'], 'Ruby License' => ['json'] }).for(:licenses) }
-        it { is_expected.not_to allow_value({ 'MIT License' => ['rack'], '' => ['json'] }).for(:licenses) }
-
-        it 'allows multiple components per license' do
-          is_expected.to allow_value({ 'MIT License' => %w[rack bundler],
-                                       'Apache License 2.0' => %w[aws-sdk-s3 aws-sdk-core] }).for(:licenses)
+          it 'allows multiple components per license' do
+            is_expected.to allow_value({ 'MIT License' => %w[rack bundler],
+                                         'Apache License 2.0' => %w[aws-sdk-s3 aws-sdk-core] }).for(:licenses)
+          end
         end
       end
     end
@@ -117,9 +146,9 @@ RSpec.describe Security::PolicyDismissal, feature_category: :security_policy_man
     describe '.for_merge_requests' do
       subject(:policy_dismissal_for_merge_requests) { described_class.for_merge_requests(merge_requests) }
 
-      let_it_be(:merge_request) { create(:merge_request) }
+      let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation) }
       let_it_be(:security_policy_dismissal) { create(:policy_dismissal, merge_request: merge_request) }
-      let_it_be(:other_merge_request) { create(:merge_request) }
+      let_it_be(:other_merge_request) { create(:merge_request, :skip_diff_creation) }
       let_it_be(:other_security_policy_dismissal) { create(:policy_dismissal, merge_request: other_merge_request) }
 
       context 'when querying for a single merge_request' do
@@ -130,7 +159,9 @@ RSpec.describe Security::PolicyDismissal, feature_category: :security_policy_man
         end
 
         context 'with multiple dismissals for the same merge_request' do
-          let_it_be(:second_security_policy_dismissal) { create(:policy_dismissal, merge_request: merge_request) }
+          let_it_be(:second_security_policy_dismissal) do
+            create(:policy_dismissal, merge_request: merge_request, security_policy: second_security_policy)
+          end
 
           it 'returns dismissals for the given merge_request' do
             expect(policy_dismissal_for_merge_requests).to contain_exactly(security_policy_dismissal,
@@ -140,7 +171,7 @@ RSpec.describe Security::PolicyDismissal, feature_category: :security_policy_man
       end
 
       context 'when querying for multiple merge_requests' do
-        let_it_be(:third_merge_request) { create(:merge_request) }
+        let_it_be(:third_merge_request) { create(:merge_request, :skip_diff_creation) }
         let_it_be(:third_security_policy_dismissal) { create(:policy_dismissal, merge_request: third_merge_request) }
 
         let(:merge_requests) { [merge_request.id, other_merge_request.id] }
@@ -152,11 +183,11 @@ RSpec.describe Security::PolicyDismissal, feature_category: :security_policy_man
 
         context 'with multiple dismissals for the same merge_request' do
           let_it_be(:second_security_policy_dismissal_merge_request) do
-            create(:policy_dismissal, merge_request: merge_request)
+            create(:policy_dismissal, merge_request: merge_request, security_policy: second_security_policy)
           end
 
           let_it_be(:second_security_policy_dismissal_other_merge_request) do
-            create(:policy_dismissal, merge_request: other_merge_request)
+            create(:policy_dismissal, merge_request: other_merge_request, security_policy: second_security_policy)
           end
 
           it 'returns dismissals for the given merge_requests' do
@@ -199,7 +230,8 @@ RSpec.describe Security::PolicyDismissal, feature_category: :security_policy_man
 
         context 'when the UUIDs were dismissed by different policies' do
           let_it_be(:other_security_policy_dismissal) do
-            create(:policy_dismissal, security_findings_uuids: [other_dismissed_finding])
+            create(:policy_dismissal, security_policy: second_security_policy,
+              security_findings_uuids: [other_dismissed_finding])
           end
 
           it 'returns dismissals that contain the vulnerability finding UUIDs' do
@@ -255,7 +287,8 @@ RSpec.describe Security::PolicyDismissal, feature_category: :security_policy_man
 
           context 'when the license occurrence UUIDs were dismissed by different policies' do
             let_it_be(:other_security_policy_dismissal) do
-              create(:policy_dismissal, :preserved, license_occurrence_uuids: [other_dismissed_license_occurrence_uuid])
+              create(:policy_dismissal, :preserved, security_policy: second_security_policy,
+                license_occurrence_uuids: [other_dismissed_license_occurrence_uuid])
             end
 
             it 'returns dismissals that contain the license occurrence UUIDs' do
@@ -349,6 +382,93 @@ RSpec.describe Security::PolicyDismissal, feature_category: :security_policy_man
     end
   end
 
+  describe '.dismissed_license_occurrence_uuids' do
+    let_it_be(:project) { create(:project) }
+    let_it_be(:dismissed_uuid) { SecureRandom.uuid }
+    let_it_be(:undismissed_uuid) { SecureRandom.uuid }
+
+    let(:uuids) { [dismissed_uuid, undismissed_uuid] }
+
+    subject(:dismissed) { described_class.dismissed_license_occurrence_uuids(uuids) }
+
+    context 'with no dismissals' do
+      it { is_expected.to be_empty }
+    end
+
+    context 'with an empty argument' do
+      let(:uuids) { [] }
+
+      it 'returns none without querying' do
+        recorder = ActiveRecord::QueryRecorder.new { dismissed }
+
+        expect(dismissed).to be_empty
+        expect(recorder.log).to be_empty
+      end
+    end
+
+    context 'with a preserved dismissal' do
+      let_it_be(:dismissal) do
+        create(:policy_dismissal, :preserved, project: project, license_occurrence_uuids: [dismissed_uuid])
+      end
+
+      it 'returns only the uuids asked about that are dismissed' do
+        expect(dismissed).to contain_exactly(dismissed_uuid)
+      end
+
+      context 'when the dismissal also covers uuids the caller did not ask about' do
+        let_it_be(:other_uuid) { SecureRandom.uuid }
+        let_it_be(:wider_dismissal) do
+          create(:policy_dismissal, :preserved, project: project,
+            license_occurrence_uuids: [dismissed_uuid, other_uuid])
+        end
+
+        it 'does not return them' do
+          expect(dismissed).to contain_exactly(dismissed_uuid)
+        end
+      end
+    end
+
+    context 'with an open dismissal' do
+      let_it_be(:dismissal) do
+        create(:policy_dismissal, project: project, license_occurrence_uuids: [dismissed_uuid])
+      end
+
+      it 'ignores it' do
+        expect(dismissed).to be_empty
+      end
+    end
+
+    context 'when the dismissals carry more uuids in total than ApplicationRecord::MAX_PLUCK' do
+      # Two dismissals with disjoint padding, so the union exceeds the cap that
+      # .pluck_license_occurrence_uuid would truncate at -- dropping dismissed_uuid entirely.
+      # create_list would share one uuid array across both records and only reach the cap, not pass it.
+      let_it_be(:first_dismissal) do
+        create(:policy_dismissal, :preserved, project: project,
+          license_occurrence_uuids: Array.new(999) { SecureRandom.uuid } + [dismissed_uuid])
+      end
+
+      let_it_be(:second_dismissal) do
+        create(:policy_dismissal, :preserved, project: project,
+          license_occurrence_uuids: Array.new(999) { SecureRandom.uuid } + [dismissed_uuid])
+      end
+
+      it 'still returns the asked-about uuid' do
+        expect(dismissed).to contain_exactly(dismissed_uuid)
+      end
+    end
+
+    context 'with duplicate coverage across dismissals' do
+      let_it_be(:dismissals) do
+        create_list(:policy_dismissal, 2, :preserved, project: project,
+          license_occurrence_uuids: [dismissed_uuid])
+      end
+
+      it 'returns distinct uuids' do
+        expect(dismissed).to contain_exactly(dismissed_uuid)
+      end
+    end
+  end
+
   describe '.pluck_license_occurrence_uuid' do
     let_it_be(:dismissed_license_occurrence_uuid) { SecureRandom.uuid }
     let_it_be(:dismissed_license_occurrence_uuids) { [dismissed_license_occurrence_uuid] }
@@ -397,7 +517,10 @@ RSpec.describe Security::PolicyDismissal, feature_category: :security_policy_man
 
   describe '#applicable_for_all_violations?' do
     let_it_be(:project) { create(:project) }
-    let_it_be(:merge_request) { create(:merge_request, target_project: project, source_project: project) }
+    let_it_be(:merge_request) do
+      create(:merge_request, :skip_diff_creation, target_project: project, source_project: project)
+    end
+
     let_it_be(:policy_configuration) { create(:security_orchestration_policy_configuration, project: project) }
     let_it_be(:security_policy) do
       create(:security_policy, security_orchestration_policy_configuration: policy_configuration)
@@ -411,6 +534,7 @@ RSpec.describe Security::PolicyDismissal, feature_category: :security_policy_man
           project: project,
           merge_request: merge_request,
           approval_policy_rule: approval_policy_rule,
+          scan_result_policy_read: create_policy_read,
           violation_data: {
             "violations" => {
               "scan_finding" => { "uuids" => { "newly_detected" => %w[uuid-1 uuid-2] } },
@@ -424,6 +548,7 @@ RSpec.describe Security::PolicyDismissal, feature_category: :security_policy_man
           project: project,
           merge_request: merge_request,
           approval_policy_rule: approval_policy_rule,
+          scan_result_policy_read: create_policy_read,
           violation_data: {
             "violations" => {
               "scan_finding" => { "uuids" => { "previously_existing" => ['uuid-3'] } },
@@ -452,6 +577,7 @@ RSpec.describe Security::PolicyDismissal, feature_category: :security_policy_man
           project: project,
           merge_request: merge_request,
           approval_policy_rule: approval_policy_rule,
+          scan_result_policy_read: create_policy_read,
           uuids: %w[uuid-1 uuid-2])
       end
 
@@ -460,6 +586,7 @@ RSpec.describe Security::PolicyDismissal, feature_category: :security_policy_man
           project: project,
           merge_request: merge_request,
           approval_policy_rule: approval_policy_rule,
+          scan_result_policy_read: create_policy_read,
           uuids: ['uuid-3'])
       end
 
@@ -482,6 +609,7 @@ RSpec.describe Security::PolicyDismissal, feature_category: :security_policy_man
           project: project,
           merge_request: merge_request,
           approval_policy_rule: approval_policy_rule,
+          scan_result_policy_read: create_policy_read,
           uuids: %w[uuid-1 uuid-2])
       end
 
@@ -490,6 +618,7 @@ RSpec.describe Security::PolicyDismissal, feature_category: :security_policy_man
           project: project,
           merge_request: merge_request,
           approval_policy_rule: approval_policy_rule,
+          scan_result_policy_read: create_policy_read,
           uuids: ['uuid-3'])
       end
 
@@ -532,6 +661,7 @@ RSpec.describe Security::PolicyDismissal, feature_category: :security_policy_man
           project: project,
           merge_request: merge_request,
           approval_policy_rule: approval_policy_rule,
+          scan_result_policy_read: create_policy_read,
           uuids: ['uuid-1'])
       end
 
@@ -540,6 +670,7 @@ RSpec.describe Security::PolicyDismissal, feature_category: :security_policy_man
           project: project,
           merge_request: merge_request,
           approval_policy_rule: other_approval_policy_rule,
+          scan_result_policy_read: create_policy_read,
           uuids: ['uuid-2'])
       end
 
@@ -558,7 +689,8 @@ RSpec.describe Security::PolicyDismissal, feature_category: :security_policy_man
 
     context 'when there are violations for other merge requests' do
       let_it_be(:different_mr) do
-        create(:merge_request, target_project: project, source_project: project, source_branch: 'different-branch')
+        create(:merge_request, :skip_diff_creation, target_project: project, source_project: project,
+          source_branch: 'different-branch')
       end
 
       let_it_be(:matching_violation) do
@@ -566,6 +698,7 @@ RSpec.describe Security::PolicyDismissal, feature_category: :security_policy_man
           project: project,
           merge_request: merge_request,
           approval_policy_rule: approval_policy_rule,
+          scan_result_policy_read: create_policy_read,
           uuids: ['uuid-1'])
       end
 
@@ -574,6 +707,7 @@ RSpec.describe Security::PolicyDismissal, feature_category: :security_policy_man
           project: project,
           merge_request: different_mr,
           approval_policy_rule: approval_policy_rule,
+          scan_result_policy_read: create_policy_read,
           uuids: ['uuid-2'])
       end
 
@@ -596,6 +730,7 @@ RSpec.describe Security::PolicyDismissal, feature_category: :security_policy_man
           project: project,
           merge_request: merge_request,
           approval_policy_rule: approval_policy_rule,
+          scan_result_policy_read: create_policy_read,
           uuids: ['uuid-1'])
       end
 
@@ -618,6 +753,7 @@ RSpec.describe Security::PolicyDismissal, feature_category: :security_policy_man
           project: project,
           merge_request: merge_request,
           approval_policy_rule: approval_policy_rule,
+          scan_result_policy_read: create_policy_read,
           violation_data: {
             "violations" => {
               "scan_finding" => { "uuids" => { "newly_detected" => ['uuid-1'] } },
@@ -646,6 +782,7 @@ RSpec.describe Security::PolicyDismissal, feature_category: :security_policy_man
           project: project,
           merge_request: merge_request,
           approval_policy_rule: approval_policy_rule,
+          scan_result_policy_read: create_policy_read,
           violation_data: {
             "violations" => {
               "scan_finding" => { "uuids" => { "newly_detected" => ['uuid-1'] } },
@@ -705,7 +842,10 @@ RSpec.describe Security::PolicyDismissal, feature_category: :security_policy_man
 
   describe '#preserve!' do
     let_it_be(:project) { create(:project) }
-    let_it_be(:merge_request) { create(:merge_request, target_project: project, source_project: project) }
+    let_it_be(:merge_request) do
+      create(:merge_request, :skip_diff_creation, target_project: project, source_project: project)
+    end
+
     let_it_be(:policy_configuration) { create(:security_orchestration_policy_configuration, project: project) }
     let_it_be(:security_policy) do
       create(:security_policy, security_orchestration_policy_configuration: policy_configuration)
@@ -725,6 +865,7 @@ RSpec.describe Security::PolicyDismissal, feature_category: :security_policy_man
           project: project,
           merge_request: merge_request,
           approval_policy_rule: approval_policy_rule,
+          scan_result_policy_read: create_policy_read,
           uuids: %w[uuid-1 uuid-2])
       end
 
@@ -772,6 +913,7 @@ RSpec.describe Security::PolicyDismissal, feature_category: :security_policy_man
           project: project,
           merge_request: merge_request,
           approval_policy_rule: approval_policy_rule,
+          scan_result_policy_read: create_policy_read,
           uuids: %w[uuid-1 uuid-2 uuid-3])
       end
 
@@ -798,11 +940,7 @@ RSpec.describe Security::PolicyDismissal, feature_category: :security_policy_man
   end
 
   describe '#license_names' do
-    let_it_be(:project) { create(:project) }
-    let_it_be(:merge_request) { create(:merge_request, target_project: project, source_project: project) }
-    let(:policy_dismissal) do
-      create(:policy_dismissal, project: project, merge_request: merge_request, licenses: licenses)
-    end
+    let(:policy_dismissal) { build_stubbed(:policy_dismissal, licenses: licenses) }
 
     subject(:license_names) { policy_dismissal.license_names }
 
@@ -838,11 +976,7 @@ RSpec.describe Security::PolicyDismissal, feature_category: :security_policy_man
   end
 
   describe '#components' do
-    let_it_be(:project) { create(:project) }
-    let_it_be(:merge_request) { create(:merge_request, target_project: project, source_project: project) }
-    let(:policy_dismissal) do
-      create(:policy_dismissal, project: project, merge_request: merge_request, licenses: licenses)
-    end
+    let(:policy_dismissal) { build_stubbed(:policy_dismissal, licenses: licenses) }
 
     subject(:components) { policy_dismissal.components(license_name) }
 
@@ -878,11 +1012,7 @@ RSpec.describe Security::PolicyDismissal, feature_category: :security_policy_man
   end
 
   describe '#applicable_for_licenses?' do
-    let_it_be(:project) { create(:project) }
-    let_it_be(:merge_request) { create(:merge_request, target_project: project, source_project: project) }
-    let(:policy_dismissal) do
-      create(:policy_dismissal, project: project, merge_request: merge_request, licenses: dismissed_licenses)
-    end
+    let(:policy_dismissal) { build_stubbed(:policy_dismissal, licenses: dismissed_licenses) }
 
     subject(:applicable_for_licenses) { policy_dismissal.applicable_for_licenses?(violation_licenses) }
 

@@ -26,34 +26,30 @@ class MergeRequestPresenter < Gitlab::View::Presenter::Delegated
   end
 
   def cancel_auto_merge_path
-    if can_cancel_auto_merge?(current_user)
-      cancel_auto_merge_project_merge_request_path(project, merge_request)
-    end
+    cancel_auto_merge_project_merge_request_path(project, merge_request) if can_cancel_auto_merge?(current_user)
   end
 
   def create_issue_to_resolve_discussions_path
-    if can?(current_user, :create_issue, project) && project.issues_enabled?
+    if Ability.allowed?(current_user, :create_issue, project) && project.issues_enabled?
       new_project_issue_path(project, merge_request_to_resolve_discussions_of: iid, merge_request_id: id)
     end
   end
 
   def remove_wip_path
-    if can?(current_user, :update_merge_request, merge_request.project)
+    if Ability.allowed?(current_user, :update_merge_request, merge_request.project)
       remove_wip_project_merge_request_path(project, merge_request)
     end
   end
 
   def merge_path
-    if can_be_merged_by?(current_user)
-      merge_project_merge_request_path(project, merge_request)
-    end
+    merge_project_merge_request_path(project, merge_request) if can_be_merged_by?(current_user)
   end
 
   def revert_in_fork_path
     if user_can_fork_project? && cached_can_be_reverted?
       continue_params = {
         to: merge_request_path(merge_request),
-        notice: _('%{edit_in_new_fork_notice} Try to cherry-pick this commit again.') % { edit_in_new_fork_notice: edit_in_new_fork_notice },
+        notice: format(_('%{edit_in_new_fork_notice} Try to revert this commit again.'), edit_in_new_fork_notice: edit_in_new_fork_notice),
         notice_now: edit_in_new_fork_notice_now
       }
 
@@ -65,7 +61,7 @@ class MergeRequestPresenter < Gitlab::View::Presenter::Delegated
     if user_can_fork_project? && can_be_cherry_picked?
       continue_params = {
         to: merge_request_path(merge_request),
-        notice: _('%{edit_in_new_fork_notice} Try to revert this commit again.') % { edit_in_new_fork_notice: edit_in_new_fork_notice },
+        notice: format(_('%{edit_in_new_fork_notice} Try to cherry-pick this commit again.'), edit_in_new_fork_notice: edit_in_new_fork_notice),
         notice_now: edit_in_new_fork_notice_now
       }
 
@@ -86,33 +82,41 @@ class MergeRequestPresenter < Gitlab::View::Presenter::Delegated
   end
 
   def target_branch_tree_path
-    if target_branch_exists?
-      project_tree_path(project, target_branch)
-    end
+    project_tree_path(project, target_branch) if target_branch_exists?
   end
 
   def target_branch_commits_path
-    if target_branch_exists?
-      project_commits_path(project, target_branch)
+    project_commits_path(project, target_branch) if target_branch_exists?
+  end
+
+  def diverged_commits_compare_path
+    return unless source_branch_exists? && target_branch_exists?
+
+    params = { from: source_branch, to: target_branch }
+    # The compare page looks `from` up in the project's default merge request
+    # target unless told otherwise, and that is not always the source project.
+    if project.default_merge_request_target != source_project
+      # It ignores a source project the viewer can't read or that is archived,
+      # itself or through its group, and would compare the URL project with itself.
+      return unless Ability.allowed?(current_user, :read_code, source_project) &&
+        !source_project.self_or_ancestors_archived?
+
+      params[:from_project_id] = source_project.id
     end
+
+    project_compare_path(project, params)
   end
 
   def target_branch_path
-    if target_branch_exists?
-      project_branch_path(project, target_branch)
-    end
+    project_branch_path(project, target_branch) if target_branch_exists?
   end
 
   def source_branch_commits_path
-    if source_branch_exists?
-      project_commits_path(source_project, source_branch)
-    end
+    project_commits_path(source_project, source_branch) if source_branch_exists?
   end
 
   def source_branch_path
-    if source_branch_exists?
-      project_branch_path(source_project, source_branch)
-    end
+    project_branch_path(source_project, source_branch) if source_branch_exists?
   end
 
   def source_branch_with_namespace_link
@@ -183,7 +187,18 @@ class MergeRequestPresenter < Gitlab::View::Presenter::Delegated
   end
 
   def can_read_pipeline?
-    pipeline && can?(current_user, :read_pipeline, pipeline)
+    pipeline && Ability.allowed?(current_user, :read_pipeline, pipeline)
+  end
+
+  # @note An external CI integration can post its status at any time, so the widget keeps waiting for it.
+  # @note Without CI, the widget still shows the pipeline row when pipelines must succeed.
+  def pipeline_unavailable_reason
+    return if has_no_commits?
+    return unless has_ci? || only_allow_merge_if_pipeline_succeeds?
+    return if pipeline || pipeline_creating?
+    return if source_project&.ci_integration
+
+    'missing'
   end
 
   def mergeable_discussions_state
@@ -239,15 +254,23 @@ class MergeRequestPresenter < Gitlab::View::Presenter::Delegated
     end
   end
 
-  delegator_override :pipeline_coverage_delta
-  def pipeline_coverage_delta
-    return unless merge_request.pipeline_coverage_delta.present?
+  # @note Matches the `time_to_merge` measurement of `Analytics::AggregationEngines::MergeRequests`.
+  # @note Reads `metrics.merged_at`, not {MergeRequest#merged_at}, which can query events and notes per merge request.
+  def time_to_merge
+    return unless merged?
 
-    '%.2f' % merge_request.pipeline_coverage_delta
+    metrics_merged_at = metrics&.merged_at
+    return unless metrics_merged_at
+
+    (metrics_merged_at - created_at).ceil
   end
 
-  def jenkins_integration_active
-    project.jenkins_integration_active?
+  delegator_override :pipeline_coverage_delta
+  def pipeline_coverage_delta
+    delta = merge_request.pipeline_coverage_delta
+    return unless delta
+
+    format('%.2f', delta)
   end
 
   private
@@ -282,7 +305,7 @@ class MergeRequestPresenter < Gitlab::View::Presenter::Delegated
   end
 
   def user_can_fork_project?
-    can?(current_user, :fork_project, project)
+    Ability.allowed?(current_user, :fork_project, project)
   end
 
   # Avoid including ActionView::Helpers::UrlHelper

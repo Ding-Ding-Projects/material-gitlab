@@ -6,7 +6,7 @@ RSpec.describe Gitlab::ImportExport::Config, feature_category: :importers do
   let(:yaml_file) { described_class.new }
 
   describe '#to_h' do
-    subject { yaml_file.to_h }
+    subject(:hash) { yaml_file.to_h }
 
     context 'when using default config' do
       using RSpec::Parameterized::TableSyntax
@@ -26,9 +26,9 @@ RSpec.describe Gitlab::ImportExport::Config, feature_category: :importers do
           ]
           expected_keys << :include_if_exportable if ee
 
-          expect { subject }.not_to raise_error
-          expect(subject).to be_a(Hash)
-          expect(subject.keys).to match_array(expected_keys)
+          expect { hash }.not_to raise_error
+          expect(hash).to be_a(Hash)
+          expect(hash.keys).to match_array(expected_keys)
         end
       end
     end
@@ -94,7 +94,7 @@ RSpec.describe Gitlab::ImportExport::Config, feature_category: :importers do
 
       context 'when using CE' do
         before do
-          allow(Gitlab).to receive(:ee?) { false }
+          allow(Gitlab).to receive(:ee?).and_return(false)
         end
 
         it 'just returns the normalized Hash' do
@@ -135,7 +135,7 @@ RSpec.describe Gitlab::ImportExport::Config, feature_category: :importers do
 
       context 'when using EE' do
         before do
-          allow(Gitlab).to receive(:ee?) { true }
+          allow(Gitlab).to receive(:ee?).and_return(true)
         end
 
         it 'just returns the normalized Hash' do

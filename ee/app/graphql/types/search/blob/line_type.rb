@@ -8,6 +8,8 @@ module Types
         graphql_name 'SearchBlobLine'
         description 'JSON structure of each line in a matched chunk'
 
+        authorize_granular_token parent_authorizes: :use_global_search
+
         field :highlights, [[GraphQL::Types::Int]], null: true,
           experiment: { milestone: '17.8' },
           description: 'Column numbers of the first and last highlighted characters on a line.'

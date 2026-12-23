@@ -59,7 +59,10 @@ export default {
         return data?.namespace?.attributes?.nodes || [];
       },
       error(error) {
-        setError({ error, message: this.$options.i18n.errorSearchingMilestones });
+        setError({
+          error,
+          message: s__('BoardScope|An error occurred while getting milestones, please try again.'),
+        });
       },
     },
   },
@@ -108,22 +111,13 @@ export default {
       this.search = search;
     },
   },
-  i18n: {
-    label: s__('BoardScope|Milestone'),
-    errorSearchingMilestones: s__(
-      'BoardScope|An error occurred while getting milestones, please try again.',
-    ),
-    searchMilestones: s__('BoardScope|Search milestones'),
-    selectMilestone: s__('BoardScope|Select milestone'),
-    edit: s__('BoardScope|Edit'),
-  },
 };
 </script>
 
 <template>
   <div class="block milestone">
     <div class="title gl-mb-3">
-      {{ $options.i18n.label }}
+      {{ s__('BoardScope|Milestone') }}
       <gl-button
         v-if="canEdit"
         category="tertiary"
@@ -131,7 +125,7 @@ export default {
         class="edit-link gl-float-right"
         @click="toggleEdit"
       >
-        {{ $options.i18n.edit }}
+        {{ s__('BoardScope|Edit') }}
       </gl-button>
     </div>
     <div v-if="!isEditing" :class="milestoneTitleClass" data-testid="selected-milestone">
@@ -141,8 +135,8 @@ export default {
     <dropdown-widget
       v-show="isEditing"
       ref="editDropdown"
-      :select-text="$options.i18n.selectMilestone"
-      :search-text="$options.i18n.searchMilestones"
+      :select-text="s__('BoardScope|Select milestone')"
+      :search-text="s__('BoardScope|Search milestones')"
       :preset-options="$options.MilestonesPreset"
       :options="milestones"
       :is-loading="isLoading"

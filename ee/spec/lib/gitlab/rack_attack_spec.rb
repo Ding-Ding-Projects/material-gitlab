@@ -4,9 +4,9 @@ require 'spec_helper'
 
 RSpec.describe Gitlab::RackAttack, :aggregate_failures, feature_category: :rate_limiting do
   describe '.configure' do
-    let(:fake_rack_attack) { class_double("Rack::Attack") }
-    let(:fake_rack_attack_request) { class_double("Rack::Attack::Request") }
-    let(:fake_cache) { instance_double("Rack::Attack::Cache") }
+    let(:fake_rack_attack) { class_double(Rack::Attack) }
+    let(:fake_rack_attack_request) { class_double(Rack::Attack::Request) }
+    let(:fake_cache) { instance_double(Rack::Attack::Cache) }
 
     before do
       allow(fake_rack_attack).to receive(:throttled_responder=)

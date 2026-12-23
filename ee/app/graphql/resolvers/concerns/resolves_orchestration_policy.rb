@@ -8,6 +8,21 @@ module ResolvesOrchestrationPolicy
 
     calls_gitaly!
 
-    alias_method :project, :object
+    def ready?(**args)
+      return false, [] unless project
+
+      super
+    end
+
+    private
+
+    # @note Policies are configured and scoped on the project, never on its project namespace.
+    def project
+      object.is_a?(::Namespaces::ProjectNamespace) ? object.project : object
+    end
+
+    def container
+      project
+    end
   end
 end

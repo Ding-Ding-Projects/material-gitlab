@@ -5,6 +5,8 @@ module Types
     graphql_name 'BlobViewer'
     description 'Represents how the blob content should be displayed'
 
+    authorize_granular_token parent_authorizes: :read_repository_blob
+
     field :type, Types::BlobViewers::TypeEnum,
       description: 'Type of blob viewer.',
       null: false
@@ -15,12 +17,10 @@ module Types
 
     field :collapsed, GraphQL::Types::Boolean,
       description: 'Shows whether the blob should be displayed collapsed.',
-      method: :collapsed?,
       null: false
 
     field :too_large, GraphQL::Types::Boolean,
       description: 'Shows whether the blob is too large to be displayed.',
-      method: :too_large?,
       null: false
 
     field :render_error, GraphQL::Types::String,

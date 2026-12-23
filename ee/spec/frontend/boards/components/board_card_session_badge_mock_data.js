@@ -8,13 +8,13 @@ export { buildSession, buildQueryResponse };
 export const MOCK_ITEM = {
   id: 'gid://gitlab/Issue/42',
   title: 'Test issue',
-  webUrl: 'https://gitlab.example.com/group/project/-/issues/42',
 };
 
 export const FINISHED_SESSION = buildSession();
 
 export const RUNNING_SESSION = buildSession({
   id: 'gid://gitlab/Ai::DuoWorkflows::Workflow/2',
+  title: 'Developer',
   status: 'RUNNING',
   humanStatus: 'Running',
   workflowDefinition: 'developer',

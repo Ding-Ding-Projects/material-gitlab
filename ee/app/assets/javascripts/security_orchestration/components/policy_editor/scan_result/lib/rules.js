@@ -1,19 +1,19 @@
 import { cloneDeep, isEmpty, isEqual, isObject, omit, uniqueId } from 'lodash-es';
+import { isPositiveInteger } from '@gitlab/frontend-utils';
 import { s__, sprintf } from '~/locale';
 import Api from 'ee/api';
 import {
   SEVERITY_LEVEL_CRITICAL,
   SEVERITY_LEVEL_HIGH,
-  SEVERITY_LEVELS_KEYS,
   REPORT_TYPES_DEFAULT,
-} from 'ee/security_dashboard/constants';
+} from 'ee/vulnerability_management_domain/constants';
+import { SEVERITY_LEVELS_KEYS } from 'ee/security_dashboard/constants';
 import {
   REPORT_TYPE_SAST,
   REPORT_TYPE_SECRET_DETECTION,
   REPORT_TYPE_DEPENDENCY_SCANNING,
   REPORT_TYPE_CONTAINER_SCANNING,
 } from '~/vue_shared/security_reports/constants';
-import { isPositiveInteger } from '~/lib/utils/number_utils';
 import {
   ALL_PROTECTED_BRANCHES,
   ANY_COMMIT,
@@ -122,6 +122,13 @@ export const MALWARE_SCANNER_TYPES = [
   REPORT_TYPE_CONTAINER_SCANNING,
 ];
 
+// These scanners have no severity or status filter in rule mode, so
+// scanner-level defaults would silently override the global settings.
+export const GLOBAL_SEVERITY_STATUS_SCANNER_TYPES = [
+  REPORT_TYPE_DEPENDENCY_SCANNING,
+  REPORT_TYPE_CONTAINER_SCANNING,
+];
+
 // Single source of truth for detecting the malware attribute on a scanner,
 // shared by the drawer alert and the policy-list gap indicator so the two
 // cannot diverge. Keyed on the canonical `is_malicious` YAML field.
@@ -141,23 +148,17 @@ export const hasMalwareEligibleScanner = (rules = []) =>
 // True when a scan-result policy already enables malware blocking.
 export const hasMalwareBlockingEnabled = (rules = []) => someScanner(rules, isMaliciousScanner);
 
-/**
- * The malware attribute is gated behind the `securityPoliciesMalwareAttribute`
- * feature flag, exposed to the frontend via gon. When the flag is off, scanner
- * objects are built unchanged (no `is_malicious` key).
- */
-const isMalwareAttributeEnabled = () =>
-  Boolean(window.gon?.features?.securityPoliciesMalwareAttribute);
-
 export const buildDefaultScannerObject = (type) => ({
   type,
   vulnerabilities_allowed: 0,
-  severity_levels: [SEVERITY_LEVEL_CRITICAL, SEVERITY_LEVEL_HIGH],
-  vulnerability_states: [NEW_NEEDS_TRIAGE],
+  ...(GLOBAL_SEVERITY_STATUS_SCANNER_TYPES.includes(type)
+    ? {}
+    : {
+        severity_levels: [SEVERITY_LEVEL_CRITICAL, SEVERITY_LEVEL_HIGH],
+        vulnerability_states: [NEW_NEEDS_TRIAGE],
+      }),
   ...cloneDeep(SCANNER_DEFAULT_ATTRIBUTES[type] || {}),
-  ...(isMalwareAttributeEnabled() && MALWARE_SCANNER_TYPES.includes(type)
-    ? { is_malicious: true }
-    : {}),
+  ...(MALWARE_SCANNER_TYPES.includes(type) ? { is_malicious: true } : {}),
 });
 
 export const DEFAULT_SCANNERS = DEFAULT_SCANNER_TYPES.map(buildDefaultScannerObject);

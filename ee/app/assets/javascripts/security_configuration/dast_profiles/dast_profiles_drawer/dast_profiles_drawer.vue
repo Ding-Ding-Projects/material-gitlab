@@ -17,9 +17,6 @@ export default {
   name: 'DastProfilesDrawer',
   DRAWER_VIEW_MODE,
   DRAWER_Z_INDEX,
-  i18n: {
-    footerLinkText: s__('DastProfiles|Manage %{profileType} profiles'),
-  },
   components: {
     GlDrawer,
     GlLink,
@@ -78,7 +75,6 @@ export default {
   data() {
     return {
       profileForEditing: {},
-      sharedData: {},
     };
   },
   computed: {
@@ -98,7 +94,7 @@ export default {
       return this.drawerViewMode === DRAWER_VIEW_MODE.EDITING_MODE;
     },
     footerLinkText() {
-      return sprintf(this.$options.i18n.footerLinkText, {
+      return sprintf(s__('DastProfiles|Manage %{profileType} profiles'), {
         profileType: this.profileType,
       });
     },

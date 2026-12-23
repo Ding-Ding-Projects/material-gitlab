@@ -9,7 +9,9 @@ module Ai
 
         # Columns projected from the deduplicated inner query.
         # Only include columns actually used by SessionArtifactType.
-        COLUMNS = %i[id workflow_definition project_id namespace_id traversal_path created_at updated_at user_id].freeze
+        COLUMNS = %i[
+          id workflow_definition agent_type project_id namespace_id traversal_path created_at updated_at user_id
+        ].freeze
 
         # Primary key columns used for GROUP BY in the deduplication query.
         # Must match the table's ORDER BY: (traversal_path, created_at, id).
@@ -17,6 +19,8 @@ module Ai
 
         VERSION_COLUMN = :_siphon_replicated_at
         DELETED_COLUMN = :_siphon_deleted
+        MESSAGING_CONTEXT_COLUMN = :messaging_callback_context
+        MESSAGING_ADAPTER_ALIAS = :messaging_adapter
 
         def initialize(namespace:, params: {})
           @namespace = namespace
@@ -32,6 +36,7 @@ module Ai
             exclude_traversal_path: project_paths[:exclusion]
           )
           query = filter_by_workflow_definition(query)
+          query = filter_by_agent_type(query)
           query = filter_by_workflow_id(query)
           query = filter_by_created_at(query)
           query = filter_by_user(query)
@@ -74,6 +79,8 @@ module Ai
             builder.table[VERSION_COLUMN]
           ]).as(DELETED_COLUMN.to_s)
 
+          inner_projections << messaging_adapter_projection(builder)
+
           inner_query = builder
             .select(*inner_projections)
             .where(namespace_traversal_path_condition(builder))
@@ -99,11 +106,33 @@ module Ai
             )
           end
 
-          ClickHouse::Client::QueryBuilder
+          outer_query = ClickHouse::Client::QueryBuilder
             .new(TABLE_NAME)
             .select(*COLUMNS)
             .from(inner_query, TABLE_NAME)
             .where(DELETED_COLUMN => false)
+
+          private_keys = ::Ai::Messaging::AdapterRegistry.private_to_invoker_keys
+          return outer_query if private_keys.empty?
+
+          outer_query.where(
+            Arel::Nodes::NamedFunction.new('not', [
+              outer_query.table[MESSAGING_ADAPTER_ALIAS].in(private_keys)
+            ])
+          )
+        end
+
+        def messaging_adapter_projection(builder)
+          Arel::Nodes::NamedFunction.new('JSONExtractString', [
+            Arel::Nodes::NamedFunction.new('argMax', [
+              Arel::Nodes::NamedFunction.new('coalesce', [
+                builder.table[MESSAGING_CONTEXT_COLUMN],
+                Arel::Nodes.build_quoted('{}')
+              ]),
+              builder.table[VERSION_COLUMN]
+            ]),
+            Arel::Nodes.build_quoted('adapter')
+          ]).as(MESSAGING_ADAPTER_ALIAS.to_s)
         end
 
         def namespace_traversal_path_condition(builder)
@@ -123,11 +152,12 @@ module Ai
           paths = [inclusion_path, exclusion_path].compact
           return { inclusion: nil, exclusion: nil, no_results: false } if paths.empty?
 
-          resolved = ::Project.where_full_path_in(paths).index_by(&:full_path)
+          # `where_full_path_in` is case-insensitive, so key the lookup by downcased path.
+          resolved = ::Project.where_full_path_in(paths).index_by { |project| project.full_path.downcase }
 
           inclusion_traversal = nil
           if inclusion_path.present?
-            project = resolved[inclusion_path]
+            project = resolved[inclusion_path.downcase]
 
             return { inclusion: nil, exclusion: nil, no_results: true } if project.nil?
 
@@ -136,7 +166,7 @@ module Ai
 
           exclusion_traversal = nil
           if exclusion_path.present?
-            project = resolved[exclusion_path]
+            project = resolved[exclusion_path.downcase]
             # If the exclusion path does not resolve, there is nothing to exclude,
             # so we return nil to skip the filter and return all namespace results.
             exclusion_traversal = project&.project_namespace&.traversal_path(with_organization: true)
@@ -163,6 +193,16 @@ module Ai
           end
 
           query
+        end
+
+        # `agent_type` is already deduplicated by the inner projection, so this
+        # filters the outer query.
+        def filter_by_agent_type(query)
+          case params[:agent_type_filter]
+          when :any then query.where(query.table[:agent_type].not_eq(nil))
+          when :none then query.where(query.table[:agent_type].eq(nil))
+          else query
+          end
         end
 
         def filter_by_workflow_id(query)

@@ -44,7 +44,7 @@ workflow:
         on_new_commit: none
     - when: always
 
-.base-per-test-coverage:
+.base-per-test-coverage-needs-without-assets:
   needs:
   <% if repo_from_artifacts %>
     - pipeline: $PARENT_PIPELINE_ID
@@ -55,9 +55,13 @@ workflow:
     - pipeline: $PARENT_PIPELINE_ID
       job: retrieve-tests-metadata
     - pipeline: $PARENT_PIPELINE_ID
-      job: compile-test-assets
-    - pipeline: $PARENT_PIPELINE_ID
       job: per-test-coverage:pipeline-generate
+
+.base-per-test-coverage:
+  needs:
+    - !reference [.base-per-test-coverage-needs-without-assets, needs]
+    - pipeline: $PARENT_PIPELINE_ID
+      job: compile-test-assets
   rules:
     - when: always
   # Project / group CI/CD variables outrank job-level `variables:` in GitLab,
@@ -71,10 +75,6 @@ workflow:
     - !reference [.default-before_script, before_script]
   variables:
     GLCI_PER_TEST_COVERAGE: "true"
-    # Skip SimpleCov so its Coverage.start does not run during spec_helper.
-    # The per-test formatter starts Coverage itself in before(:suite), which
-    # limits instrumentation to files autoloaded during examples.
-    SIMPLECOV: "false"
     # scripts/rspec_helpers.sh:rspec_parallelized_job only passes
     # --filter $RSPEC_TESTS_FILTER_FILE to parallel_rspec when this flag is set.
     # Without it, the filter file is loaded but ignored and each shard runs the
@@ -84,11 +84,21 @@ workflow:
     expire_in: 7d
     paths:
       - tmp/per-test-coverage-rspec-*.ndjson
+      # Only written when GLCI_FILE_READS_CAPTURE=true. It reaches this child through the `forward:
+      # pipeline_variables: true` of per-test-coverage:trigger in .gitlab/ci/per_test_coverage.gitlab-ci.yml.
+      - file_reads/*.tsv
       # Uploaded so the export job can pass these standard rspec reports to the
       # gem's --test-reports, which attributes feature_category, group, stage,
       # and section to each test. rspec_parallelized_job writes them regardless.
       - rspec/rspec-*.json
     when: always
+
+# Runs the spec files select_tests.rb lists as tagged :click_house throughout,
+# the same way the regular ClickHouse rspec jobs run them.
+.base-rspec-clickhouse-per-test-coverage:
+  extends:
+    - .rspec-base-pg17-clickhouse25
+    - .base-per-test-coverage
 
 <% if test_suite_prefix.nil? %>
 .base-rspec-per-test-coverage:
@@ -103,6 +113,7 @@ rspec migration per-test-coverage:
   extends:
     - .base-rspec-per-test-coverage
     - .rspec-base-migration
+  needs: !reference [.base-per-test-coverage-needs-without-assets, needs]
 <% if rspec_files_per_test_level.dig(:migration, :parallelization) > 1 %>
   parallel: <%= rspec_files_per_test_level.dig(:migration, :parallelization) %>
 <% end %>
@@ -113,6 +124,7 @@ rspec background_migration per-test-coverage:
   extends:
     - .base-rspec-per-test-coverage
     - .rspec-base-migration
+  needs: !reference [.base-per-test-coverage-needs-without-assets, needs]
 <% if rspec_files_per_test_level.dig(:background_migration, :parallelization) > 1 %>
   parallel: <%= rspec_files_per_test_level.dig(:background_migration, :parallelization) %>
 <% end %>
@@ -147,6 +159,23 @@ rspec system per-test-coverage:
 <% end %>
 <% end %>
 
+<% clickhouse_rspec_files_per_test_level.each do |test_level, clickhouse| -%>
+<% if clickhouse[:files].size > 0 %>
+rspec <%= test_level %> clickhouse per-test-coverage:
+<% if test_level == :system %>
+  tags:
+    - <%= medium_runner_tag %>
+<% end %>
+  extends:
+    - .base-rspec-clickhouse-per-test-coverage
+  variables:
+    RSPEC_TESTS_FILTER_FILE: "$GLCI_PER_TEST_COVERAGE_QUEUE_FOSS_CLICKHOUSE_PATH"
+<% if clickhouse[:parallelization] > 1 %>
+  parallel: <%= clickhouse[:parallelization] %>
+<% end %>
+<% end %>
+<% end -%>
+
 <% end %>
 
 <% if test_suite_prefix == 'ee/' %>
@@ -162,6 +191,7 @@ rspec-ee migration per-test-coverage:
   extends:
     - .base-rspec-ee-per-test-coverage
     - .rspec-base-migration
+  needs: !reference [.base-per-test-coverage-needs-without-assets, needs]
 <% if rspec_files_per_test_level.dig(:migration, :parallelization) > 1 %>
   parallel: <%= rspec_files_per_test_level.dig(:migration, :parallelization) %>
 <% end %>
@@ -172,6 +202,7 @@ rspec-ee background_migration per-test-coverage:
   extends:
     - .base-rspec-ee-per-test-coverage
     - .rspec-base-migration
+  needs: !reference [.base-per-test-coverage-needs-without-assets, needs]
 <% if rspec_files_per_test_level.dig(:background_migration, :parallelization) > 1 %>
   parallel: <%= rspec_files_per_test_level.dig(:background_migration, :parallelization) %>
 <% end %>
@@ -205,5 +236,41 @@ rspec-ee system per-test-coverage:
   parallel: <%= rspec_files_per_test_level.dig(:system, :parallelization) %>
 <% end %>
 <% end %>
+
+<% %i[unit integration system].each do |test_level| -%>
+<% es9 = rspec_files_per_test_level[:"#{test_level}_es9"] -%>
+<% if es9[:files].size > 0 %>
+rspec-ee <%= test_level %> es9 per-test-coverage:
+<% if test_level == :system %>
+  tags:
+    - <%= medium_runner_tag %>
+<% end %>
+  extends:
+    - .rspec-ee-base-pg17-es9
+    - .base-per-test-coverage
+  variables:
+    RSPEC_TESTS_FILTER_FILE: "$GLCI_PER_TEST_COVERAGE_QUEUE_EE_PATH"
+<% if es9[:parallelization] > 1 %>
+  parallel: <%= es9[:parallelization] %>
+<% end %>
+<% end %>
+<% end -%>
+
+<% clickhouse_rspec_files_per_test_level.each do |test_level, clickhouse| -%>
+<% if clickhouse[:files].size > 0 %>
+rspec-ee <%= test_level %> clickhouse per-test-coverage:
+<% if test_level == :system %>
+  tags:
+    - <%= medium_runner_tag %>
+<% end %>
+  extends:
+    - .base-rspec-clickhouse-per-test-coverage
+  variables:
+    RSPEC_TESTS_FILTER_FILE: "$GLCI_PER_TEST_COVERAGE_QUEUE_EE_CLICKHOUSE_PATH"
+<% if clickhouse[:parallelization] > 1 %>
+  parallel: <%= clickhouse[:parallelization] %>
+<% end %>
+<% end %>
+<% end -%>
 
 <% end %>

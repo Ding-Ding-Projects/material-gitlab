@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Onboarding::AddOnSeatAssignmentIterableTriggerWorker, :saas, type: :worker, feature_category: :onboarding do
+RSpec.describe Onboarding::AddOnSeatAssignmentIterableTriggerWorker, :saas, feature_category: :onboarding do
   describe '#perform' do
     let(:worker_params) { { 'product_interaction' => '_product_interaction_' } }
 

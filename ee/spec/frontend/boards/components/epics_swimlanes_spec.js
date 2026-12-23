@@ -4,6 +4,7 @@ import VirtualList from 'vue-virtual-scroll-list';
 import VueApollo from 'vue-apollo';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
+import { stubComponent } from 'helpers/stub_component';
 import * as BoardUtils from 'ee/boards/boards_util';
 import EpicLane from 'ee/boards/components/epic_lane.vue';
 import EpicsSwimlanes from 'ee/boards/components/epics_swimlanes.vue';
@@ -43,7 +44,10 @@ describe('EpicsSwimlanes', () => {
 
   const createComponent = ({
     canAdminList = false,
+    addColumnFormVisible = false,
     epicsSwimlanesQueryHandler = epicsSwimlanesQueryHandlerSuccess,
+    typePolicies = {},
+    stubs = {},
   } = {}) => {
     mockApollo = createMockApollo(
       [[epicsSwimlanesQuery, epicsSwimlanesQueryHandler]],
@@ -57,6 +61,7 @@ describe('EpicsSwimlanes', () => {
               },
             },
           },
+          ...typePolicies,
         },
       },
     );
@@ -66,8 +71,12 @@ describe('EpicsSwimlanes', () => {
     };
 
     wrapper = shallowMountExtended(EpicsSwimlanes, {
-      propsData: { ...defaultProps, canAdminList, filters: {} },
+      propsData: { ...defaultProps, canAdminList, addColumnFormVisible, filters: {} },
       apolloProvider: mockApollo,
+      stubs: {
+        BoardListHeader: stubComponent(BoardListHeader, { props: ['listDragDisabled'] }),
+        ...stubs,
+      },
       provide: {
         fullPath: 'gitlab-org',
         boardType: 'group',
@@ -92,15 +101,19 @@ describe('EpicsSwimlanes', () => {
         await waitForPromises();
       });
 
-      it('should return Draggable reference when canAdminList prop is true', () => {
+      it('should return Draggable reference', () => {
         expect(findDraggable().exists()).toBe(true);
       });
 
-      it('emits move-list event when drag & dropping list', async () => {
-        findDraggable().vm.$emit('end', { oldIndex: 1, newIndex: 0 });
-        await nextTick();
+      describe('when drag & dropping list', () => {
+        beforeEach(async () => {
+          findDraggable().vm.$emit('end', { oldIndex: 1, newIndex: 0 });
+          await nextTick();
+        });
 
-        expect(wrapper.emitted('move-list')).toEqual([[{ oldIndex: 1, newIndex: 0 }]]);
+        it('emits move-list event', () => {
+          expect(wrapper.emitted('move-list')).toEqual([[{ oldIndex: 1, newIndex: 0 }]]);
+        });
       });
     });
 
@@ -109,7 +122,7 @@ describe('EpicsSwimlanes', () => {
         createComponent();
       });
 
-      it('should not return Draggable reference when canAdminList prop is false', () => {
+      it('should not return Draggable reference', () => {
         expect(findDraggable().exists()).toBe(false);
       });
     });
@@ -152,19 +165,42 @@ describe('EpicsSwimlanes', () => {
       expect(findLoadMoreEpicsButton().exists()).toBe(false);
     });
 
-    it('displays IssueLaneList component when toggling unassigned issues lane', async () => {
+    it('does not add a shadow to the unassigned issues lane by default', () => {
       expect(findLaneUnassignedIssues().classes()).not.toContain('board-epic-lane-shadow');
-      findToggleUnassignedLaneButton().vm.$emit('click');
+    });
 
-      await nextTick();
+    describe('when toggling unassigned issues lane', () => {
+      beforeEach(async () => {
+        findToggleUnassignedLaneButton().vm.$emit('click');
+        await nextTick();
+      });
 
-      expect(findLaneUnassignedIssues().classes()).toContain('board-epic-lane-shadow');
-      expect(findUnassignedLaneList().exists()).toBe(true);
+      it('displays IssueLaneList component', () => {
+        expect(findLaneUnassignedIssues().classes()).toContain('board-epic-lane-shadow');
+        expect(findUnassignedLaneList().exists()).toBe(true);
+      });
     });
 
     it('makes non preset lists draggable', () => {
       expect(wrapper.findAll('[data-testid="board-header-container"]').at(1).classes()).toContain(
         'is-draggable',
+      );
+    });
+
+    it('pauses list dragging while the add column form is open', async () => {
+      createComponent({ canAdminList: true, addColumnFormVisible: true });
+      await waitForPromises();
+
+      const findHeaders = () => wrapper.findAllComponents(BoardListHeader).wrappers;
+      expect(findDraggable().vm.$attrs.disabled).toBe(true);
+      expect(findHeaders().map((header) => header.props('listDragDisabled'))).toEqual(
+        mockLists.map(() => true),
+      );
+
+      await wrapper.setProps({ addColumnFormVisible: false });
+      expect(findDraggable().vm.$attrs.disabled).toBe(false);
+      expect(findHeaders().map((header) => header.props('listDragDisabled'))).toEqual(
+        mockLists.map(() => false),
       );
     });
 
@@ -174,12 +210,19 @@ describe('EpicsSwimlanes', () => {
       ).not.toContain('is-draggable');
     });
     describe('unassigned issues lane', () => {
-      it('adds a shadow to the unassigned issues lane header when the intersection observer is hidden', async () => {
+      it('does not add a shadow to the unassigned issues lane header by default', () => {
         expect(findLaneUnassignedIssues().classes()).not.toContain('show');
-        findIntersectionObserver().vm.$emit('disappear');
+      });
 
-        await nextTick();
-        expect(findLaneUnassignedIssues().classes()).toContain('show');
+      describe('when the intersection observer is hidden', () => {
+        beforeEach(async () => {
+          findIntersectionObserver().vm.$emit('disappear');
+          await nextTick();
+        });
+
+        it('adds a shadow to the unassigned issues lane header', () => {
+          expect(findLaneUnassignedIssues().classes()).toContain('show');
+        });
       });
     });
   });
@@ -213,6 +256,61 @@ describe('EpicsSwimlanes', () => {
       await waitForPromises();
 
       expect(queryLoadMoreHandler).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('when more epics are loaded after the board is scrolled', () => {
+    // Same pagination policies as app/assets/javascripts/boards/index.js
+    const typePolicies = {
+      Board: { fields: { epics: { keyArgs: ['boardId', 'issueFilters'] } } },
+      BoardEpicConnection: {
+        merge(existing = { nodes: [] }, incoming, { args }) {
+          return args.after
+            ? { ...incoming, nodes: [...existing.nodes, ...incoming.nodes] }
+            : incoming;
+        },
+      },
+    };
+
+    const epicsPage = ({ epics = mockEpics, hasNextPage = false } = {}) => ({
+      data: {
+        group: {
+          id: 'gid://gitlab/Group/114',
+          __typename: 'Group',
+          board: {
+            id: 'gid://gitlab/Board/1',
+            __typename: 'Board',
+            epics: {
+              __typename: 'BoardEpicConnection',
+              nodes: epics,
+              pageInfo: { endCursor: 'cursor', hasNextPage },
+            },
+          },
+        },
+      },
+    });
+
+    beforeEach(async () => {
+      const handler = jest
+        .fn()
+        .mockResolvedValueOnce(epicsPage({ hasNextPage: true }))
+        .mockResolvedValueOnce(
+          epicsPage({ epics: [{ ...mockEpics[0], id: 'gid://gitlab/Epic/417' }] }),
+        );
+      createComponent({
+        epicsSwimlanesQueryHandler: handler,
+        typePolicies,
+        stubs: { VirtualList },
+      });
+      await waitForPromises();
+
+      await wrapper.findByTestId('board-swimlanes').trigger('scroll');
+      findLoadMoreEpicsButton().vm.$emit('click');
+      await waitForPromises();
+    });
+
+    it('renders the lanes of the loaded epics', () => {
+      expect(wrapper.findAllComponents(EpicLane)).toHaveLength(6);
     });
   });
 
@@ -250,40 +348,51 @@ describe('EpicsSwimlanes', () => {
     });
 
     describe('unassigned issues lane', () => {
-      it('load more issues button does not display when all issues are loaded', async () => {
+      it('collapses the unassigned issues lane by default', () => {
         expect(findUnassignedLaneList().exists()).toBe(false);
         expect(findLaneUnassignedIssues().exists()).toBe(true);
-
-        findToggleUnassignedLaneButton().vm.$emit('click');
-
-        await nextTick();
-
-        expect(findUnassignedLaneList().exists()).toBe(true);
-        expect(findLoadMoreIssuesButton().exists()).toBe(false);
       });
 
-      it('load more issues button displays when there are more issues to load', async () => {
-        findToggleUnassignedLaneButton().vm.$emit('click');
-        await nextTick();
+      describe('when all issues are loaded', () => {
+        beforeEach(async () => {
+          findToggleUnassignedLaneButton().vm.$emit('click');
+          await nextTick();
+        });
 
-        wrapper
-          .findComponent(IssueLaneList)
-          .vm.$emit('update-page-info', { hasNextPage: true, endCursor: 'xyz' }, mockLists[0].id);
+        it('load more issues button does not display', () => {
+          expect(findUnassignedLaneList().exists()).toBe(true);
+          expect(findLoadMoreIssuesButton().exists()).toBe(false);
+        });
+      });
 
-        await nextTick();
+      describe('when there are more issues to load', () => {
+        beforeEach(async () => {
+          findToggleUnassignedLaneButton().vm.$emit('click');
+          await nextTick();
+          wrapper
+            .findComponent(IssueLaneList)
+            .vm.$emit('update-page-info', { hasNextPage: true, endCursor: 'xyz' }, mockLists[0].id);
+          await nextTick();
+        });
 
-        expect(findLoadMoreIssuesButton().exists()).toBe(true);
+        it('load more issues button displays', () => {
+          expect(findLoadMoreIssuesButton().exists()).toBe(true);
+        });
       });
     });
 
-    it('sets error when fetch epics swimlanes query fails', async () => {
-      createComponent({
-        canAdminList: true,
-        epicsSwimlanesQueryHandler: epicsSwimlanesQueryHandlerFailure,
+    describe('when fetch epics swimlanes query fails', () => {
+      beforeEach(async () => {
+        createComponent({
+          canAdminList: true,
+          epicsSwimlanesQueryHandler: epicsSwimlanesQueryHandlerFailure,
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(cacheUpdates.setError).toHaveBeenCalled();
+      it('sets error', () => {
+        expect(cacheUpdates.setError).toHaveBeenCalled();
+      });
     });
   });
 });

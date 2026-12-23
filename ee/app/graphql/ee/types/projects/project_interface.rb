@@ -17,8 +17,8 @@ module EE
           def resolve_type(object, context)
             user = context[:current_user]
 
-            return ::Types::ProjectType if user.can?(:read_project, object)
-            return ::Types::Projects::ProjectMinimalAccessType if user.can?(:read_project_metadata, object)
+            return ::Types::ProjectType if Ability.allowed?(user, :read_project, object)
+            return ::Types::Projects::ProjectMinimalAccessType if Ability.allowed?(user, :read_project_metadata, object)
 
             ::Types::ProjectType
           end

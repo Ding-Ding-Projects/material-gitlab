@@ -9,13 +9,13 @@ RSpec.describe ImportExportUpload, feature_category: :importers do
 
   shared_examples 'stores the Import/Export file' do |method|
     it 'stores the import file' do
-      subject.public_send("#{method}=", fixture_file_upload('spec/fixtures/project_export.tar.gz'))
+      import_export_upload.public_send("#{method}=", fixture_file_upload('spec/fixtures/project_export.tar.gz'))
 
-      subject.save!
+      import_export_upload.save!
 
-      url = "/uploads/-/system/import_export_upload/#{method}/#{subject.id}/project_export.tar.gz"
+      url = "/uploads/-/system/import_export_upload/#{method}/#{import_export_upload.id}/project_export.tar.gz"
 
-      expect(subject.public_send(method).url).to eq(url)
+      expect(import_export_upload.public_send(method).url).to eq(url)
     end
   end
 
@@ -79,37 +79,37 @@ RSpec.describe ImportExportUpload, feature_category: :importers do
 
   describe 'export file' do
     it '#export_file_exists? returns false' do
-      expect(subject.export_file_exists?).to be false
+      expect(import_export_upload.export_file_exists?).to be false
     end
 
     it '#export_archive_exists? returns false' do
-      expect(subject.export_archive_exists?).to be false
+      expect(import_export_upload.export_archive_exists?).to be false
     end
 
     context 'with export' do
       let(:project_with_export) { create(:project, :with_export) }
 
-      subject { described_class.with_export_file.find_by(project: project_with_export) }
+      subject(:import_export_upload) { described_class.with_export_file.find_by(project: project_with_export) }
 
       it '#export_file_exists? returns true' do
-        expect(subject.export_file_exists?).to be true
+        expect(import_export_upload.export_file_exists?).to be true
       end
 
       it '#export_archive_exists? returns false' do
-        expect(subject.export_archive_exists?).to be true
+        expect(import_export_upload.export_archive_exists?).to be true
       end
 
       context 'when object file does not exist' do
         before do
-          subject.export_file.file.delete
+          import_export_upload.export_file.file.delete
         end
 
         it '#export_file_exists? returns true' do
-          expect(subject.export_file_exists?).to be true
+          expect(import_export_upload.export_file_exists?).to be true
         end
 
         it '#export_archive_exists? returns false' do
-          expect(subject.export_archive_exists?).to be false
+          expect(import_export_upload.export_archive_exists?).to be false
         end
       end
 
@@ -119,16 +119,16 @@ RSpec.describe ImportExportUpload, feature_category: :importers do
         before do
           file = double
           allow(file).to receive(:exists?).and_raise(exception)
-          allow(subject).to receive(:carrierwave_export_file).and_return(file)
+          allow(import_export_upload).to receive(:carrierwave_export_file).and_return(file)
         end
 
         it '#export_file_exists? returns true' do
-          expect(subject.export_file_exists?).to be true
+          expect(import_export_upload.export_file_exists?).to be true
         end
 
         it '#export_archive_exists? returns false' do
           expect(Gitlab::ErrorTracking).to receive(:track_exception).with(exception)
-          expect(subject.export_archive_exists?).to be false
+          expect(import_export_upload.export_archive_exists?).to be false
         end
       end
     end

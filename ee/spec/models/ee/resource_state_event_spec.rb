@@ -5,26 +5,26 @@ require 'spec_helper'
 RSpec.describe ResourceStateEvent do
   let_it_be(:group) { create(:group) }
 
-  subject { build(:resource_state_event) }
+  subject(:resource_event) { build(:resource_state_event) }
 
   it { is_expected.to belong_to(:epic) }
 
   describe 'validations' do
     describe 'Issuable validation' do
       it 'is valid if only epic is set' do
-        subject.attributes = { epic: build_stubbed(:epic, group: group), issue: nil, merge_request: nil }
+        resource_event.attributes = { epic: build_stubbed(:epic, group: group), issue: nil, merge_request: nil }
 
-        expect(subject).to be_valid
+        expect(resource_event).to be_valid
       end
 
       it 'is invalid if an epic and an issue is set' do
-        subject.attributes = {
+        resource_event.attributes = {
           epic: build_stubbed(:epic, group: group),
           issue: build_stubbed(:issue),
           merge_request: nil
         }
 
-        expect(subject).not_to be_valid
+        expect(resource_event).not_to be_valid
       end
     end
   end

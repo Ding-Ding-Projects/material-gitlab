@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Profile > Usage Quota', :js, feature_category: :consumables_cost_management do
+RSpec.describe 'Profile > Usage Quota', :js, feature_category: :usage_visibility do
   let_it_be_with_reload(:user) { create(:user, :with_namespace) }
   let_it_be_with_reload(:namespace) { user.namespace }
 

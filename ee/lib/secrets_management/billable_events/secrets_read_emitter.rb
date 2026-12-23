@@ -5,13 +5,8 @@ module SecretsManagement
     class SecretsReadEmitter
       EVENT_TYPE = 'secrets_read'
       UNIT_OF_MEASURE = 'request'
-      # Per-CDot-call budget for the synchronous fallback path (the
-      # `secrets_manager_async_audit_logs` flag disabled), where OpenBao
-      # waits on the audit callback: two sequential calls must stay under
-      # ~500ms worst case. Async processing (the flag enabled) runs this in
-      # AuditLogWorker where latency is not critical; once the sync path is
-      # removed (https://gitlab.com/gitlab-org/gitlab/-/work_items/606142),
-      # this budget can be relaxed or dropped.
+      # Per-CDot-call budget sized for the removed synchronous audit path. Audit
+      # lines now go through AuditLogWorker, so this could be relaxed.
       ENTITLEMENT_TIMEOUT_SECONDS = 0.25
       BILLABLE_EVENT_TYPES = %i[
         secrets_manager_read_project_secret
@@ -27,9 +22,10 @@ module SecretsManagement
       end
 
       def emit!
-        return unless feature_enabled?
         return unless billable?
         return unless billing_namespace
+        return unless licensed?
+        return if Entitlement.access_override_for?(Entitlement.root_namespace_for(billing_namespace))
 
         ::Gitlab::BillingEvents::Client.track_billing_event(
           event_type: EVENT_TYPE,
@@ -44,21 +40,17 @@ module SecretsManagement
           metadata: metadata
         )
       rescue StandardError => e
-        ::Gitlab::ErrorTracking.track_exception(e, audit_log_event_type: audit_log&.event_type)
+        ThrottledErrorTracking.track_exception(
+          e,
+          throttle_key: :secrets_read_billing_event,
+          audit_log_event_type: audit_log&.event_type
+        )
         nil
       end
 
       private
 
       attr_reader :audit_log
-
-      def feature_enabled?
-        ::Feature.enabled?(
-          :secrets_manager_emit_secret_read_events,
-          audit_log.project || audit_log.group || :instance,
-          type: :gitlab_com_derisk
-        )
-      end
 
       def billable?
         return false if request_log?
@@ -78,6 +70,11 @@ module SecretsManagement
 
       def billing_namespace
         audit_log.project&.namespace || audit_log.group
+      end
+
+      # Namespace, not project, so a legacy OSS project in a Free group isn't billed, same as SecretsStoredEmitter
+      def licensed?
+        billing_namespace.licensed_feature_available?(Availability::LICENSED_FEATURE)
       end
 
       def idempotency_key
@@ -102,6 +99,8 @@ module SecretsManagement
 
       def metadata
         {
+          # CDot derives the billing product from this; GSM event types double as the flow-type ids.
+          feature_qualified_name: EVENT_TYPE,
           pipeline_id: audit_log.pipeline_id,
           job_id: audit_log.job_id,
           mount_type: audit_log.parsed_json.dig('request', 'mount_type'),
@@ -122,7 +121,11 @@ module SecretsManagement
           http_timeout: ENTITLEMENT_TIMEOUT_SECONDS
         )
       rescue StandardError => e
-        ::Gitlab::ErrorTracking.log_exception(e, audit_log_event_type: audit_log&.event_type)
+        ThrottledErrorTracking.track_exception(
+          e,
+          throttle_key: :secrets_read_entitlement,
+          audit_log_event_type: audit_log&.event_type
+        )
         @entitlement = nil
       end
     end

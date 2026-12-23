@@ -41,7 +41,8 @@ RSpec.describe 'merge requests creations', feature_category: :code_review_workfl
         let(:duo_core_add_on) { create(:gitlab_subscription_add_on, :duo_core) }
 
         before do
-          allow(Ai::DuoCodeReview).to receive(:enabled?).with(user: user, container: project).and_return(has_duo_access)
+          allow(Gitlab::Duo::CodeReview).to receive(:enabled?)
+            .with(user: user, container: project).and_return(has_duo_access)
 
           project.project_setting.update_attribute(:auto_duo_code_review_enabled, true)
           project.project_setting.update!(duo_features_enabled: true)
@@ -70,9 +71,8 @@ RSpec.describe 'merge requests creations', feature_category: :code_review_workfl
             context 'when duo_code_review_dap_internal_users is enabled' do
               before do
                 stub_feature_flags(duo_code_review_dap_internal_users: true)
-                allow_next_instance_of(MergeRequest) do |instance|
-                  allow(instance).to receive(:ai_review_merge_request_allowed?).with(user).and_return(true)
-                end
+                allow(::Gitlab::Duo::CodeReview).to receive(:allowed_for_merge_request?)
+                  .with(user: user, merge_request: an_instance_of(MergeRequest)).and_return(true)
               end
 
               it 'assigns Duo bot as a reviewer using DAP for internal users' do
@@ -110,18 +110,18 @@ RSpec.describe 'merge requests creations', feature_category: :code_review_workfl
             allow(::Gitlab::Llm::StageCheck).to receive(:available?).and_return(false)
             allow(::Gitlab::Llm::StageCheck).to receive(:available?)
               .with(project, :duo_workflow).and_return(true)
-            allow(::Ai::Catalog::FoundationalFlow).to receive(:[])
-              .with('code_review/v1')
+            allow(::Ai::Catalog::FoundationalFlow).to receive(:code_review_v1)
               .and_return(
                 instance_double(
-                  ::Ai::Catalog::FoundationalFlow, catalog_item: code_review_foundational_flow
+                  ::Ai::Catalog::FoundationalFlow,
+                  catalog_item: code_review_foundational_flow,
+                  resolve_ai_feature: 'review_merge_request_dap'
                 )
               )
             create(:ai_catalog_enabled_foundational_flow, :for_namespace, namespace: project.root_ancestor,
               catalog_item: code_review_foundational_flow)
-            allow_next_instance_of(MergeRequest) do |instance|
-              allow(instance).to receive(:ai_review_merge_request_allowed?).with(user).and_return(true)
-            end
+            allow(::Gitlab::Duo::CodeReview).to receive(:allowed_for_merge_request?)
+              .with(user: user, merge_request: an_instance_of(MergeRequest)).and_return(true)
           end
 
           it 'assigns Duo bot as a reviewer' do

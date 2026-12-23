@@ -6,7 +6,7 @@ RSpec.describe 'getting a list of compliance frameworks for a namespace', featur
   using RSpec::Parameterized::TableSyntax
   include GraphqlHelpers
 
-  let_it_be(:current_user) { create(:user) }
+  let_it_be(:current_user) { create(:user, :with_namespace) }
   let_it_be(:namespace) { create(:group) }
   let_it_be(:subgroup) { create(:group, parent: namespace) }
   let_it_be(:compliance_framework_1) do
@@ -55,7 +55,7 @@ RSpec.describe 'getting a list of compliance frameworks for a namespace', featur
     end
 
     context 'and a csp group is configured' do
-      let_it_be(:csp_namespace) { create(:group, organization: namespace.organization) }
+      let_it_be_with_reload(:csp_namespace) { create(:group, organization: namespace.organization) }
 
       let_it_be(:csp_compliance_framework_1) do
         create(:compliance_framework, namespace: csp_namespace, name: 'CSP Test1', updated_at: 1.day.ago)
@@ -69,6 +69,59 @@ RSpec.describe 'getting a list of compliance frameworks for a namespace', featur
         create(:security_policy_settings, organization: namespace.organization, csp_namespace: csp_namespace)
       end
 
+      context 'when requesting the framework namespace' do
+        let(:query) do
+          graphql_query_for(
+            :namespace, { full_path: namespace.full_path },
+            query_nodes(:compliance_frameworks, 'id namespace { name }')
+          )
+        end
+
+        it 'returns the namespace of each framework, including the CSP group' do
+          post_graphql(query, current_user: current_user)
+
+          expect(graphql_errors).to be_nil
+          expect(graphql_data_at(*path)).to contain_exactly(
+            a_graphql_entity_for(csp_compliance_framework_1, namespace: { 'name' => csp_namespace.name }),
+            a_graphql_entity_for(csp_compliance_framework_2, namespace: { 'name' => csp_namespace.name }),
+            a_graphql_entity_for(compliance_framework_1, namespace: { 'name' => namespace.name }),
+            a_graphql_entity_for(compliance_framework_2, namespace: { 'name' => namespace.name })
+          )
+        end
+
+        context 'when the user cannot read the CSP group' do
+          before do
+            csp_namespace.update!(visibility_level: Gitlab::VisibilityLevel::PRIVATE)
+          end
+
+          it 'returns the CSP frameworks without their namespace' do
+            post_graphql(query, current_user: current_user)
+
+            expect(graphql_errors).to be_nil
+            expect(graphql_data_at(*path)).to contain_exactly(
+              a_graphql_entity_for(csp_compliance_framework_1, namespace: nil),
+              a_graphql_entity_for(csp_compliance_framework_2, namespace: nil),
+              a_graphql_entity_for(compliance_framework_1, namespace: { 'name' => namespace.name }),
+              a_graphql_entity_for(compliance_framework_2, namespace: { 'name' => namespace.name })
+            )
+          end
+        end
+
+        it 'does not load each framework namespace separately', :use_sql_query_cache do
+          post_graphql(query, current_user: current_user)
+
+          control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+            post_graphql(query, current_user: current_user)
+          end
+
+          create(:compliance_framework, namespace: namespace, name: 'Test3')
+          create(:compliance_framework, namespace: csp_namespace, name: 'CSP Test3')
+
+          expect { post_graphql(query, current_user: current_user) }.not_to exceed_all_query_limit(control)
+          expect(graphql_data_at(*path).size).to eq(6)
+        end
+      end
+
       it 'returns the groups compliance frameworks alongside the CSP frameworks' do
         post_graphql(query, current_user: current_user)
 
@@ -78,6 +131,126 @@ RSpec.describe 'getting a list of compliance frameworks for a namespace', featur
           a_graphql_entity_for(compliance_framework_1),
           a_graphql_entity_for(compliance_framework_2)
         )
+      end
+
+      context 'when querying the projects of a CSP framework' do
+        let_it_be(:project) { create(:project, group: namespace) }
+        let_it_be(:subgroup_project) { create(:project, group: subgroup) }
+        let_it_be(:other_top_level_group_project) do
+          create(:project, :public, group: create(:group, organization: namespace.organization))
+        end
+
+        before_all do
+          [project, subgroup_project, other_top_level_group_project].each do |assigned_project|
+            create(:compliance_framework_project_setting,
+              project: assigned_project, compliance_management_framework: csp_compliance_framework_1)
+          end
+        end
+
+        def framework_projects_for(group)
+          query = graphql_query_for(
+            :namespace, { full_path: group.full_path },
+            query_graphql_field(
+              :compliance_frameworks, { id: global_id_of(csp_compliance_framework_1) },
+              query_graphql_field(:nodes, {}, 'projects { count nodes { fullPath } }')
+            )
+          )
+
+          post_graphql(query, current_user: current_user)
+
+          graphql_data_at(:namespace, :compliance_frameworks, :nodes, 0, :projects)
+        end
+
+        it 'returns only projects in the top-level group hierarchy' do
+          expect(framework_projects_for(namespace)).to match(
+            'count' => 2,
+            'nodes' => contain_exactly(
+              { 'fullPath' => project.full_path },
+              { 'fullPath' => subgroup_project.full_path }
+            )
+          )
+        end
+
+        it 'returns only projects in the subgroup hierarchy when querying a subgroup' do
+          expect(framework_projects_for(subgroup)).to match(
+            'count' => 1,
+            'nodes' => [{ 'fullPath' => subgroup_project.full_path }]
+          )
+        end
+
+        it 'returns only that project when querying a project namespace' do
+          expect(framework_projects_for(project.project_namespace)).to eq(
+            'count' => 1,
+            'nodes' => [{ 'fullPath' => project.full_path }]
+          )
+        end
+
+        context 'when querying a personal namespace' do
+          let_it_be(:personal_project) { create(:project, namespace: current_user.namespace) }
+
+          before_all do
+            create(:compliance_framework_project_setting,
+              project: personal_project, compliance_management_framework: csp_compliance_framework_1)
+          end
+
+          it 'returns only projects in the personal namespace' do
+            expect(framework_projects_for(current_user.namespace)).to eq(
+              'count' => 1,
+              'nodes' => [{ 'fullPath' => personal_project.full_path }]
+            )
+          end
+        end
+
+        context 'when the scope_compliance_framework_projects_to_namespace feature flag is disabled' do
+          let(:project_namespace) { project.project_namespace }
+
+          before do
+            stub_feature_flags(scope_compliance_framework_projects_to_namespace: false)
+          end
+
+          where(:queried_namespace) { [ref(:namespace), ref(:project_namespace)] }
+
+          with_them do
+            it 'returns every assigned project' do
+              expect(framework_projects_for(queried_namespace)).to match(
+                'count' => 3,
+                'nodes' => match_array(
+                  [project, subgroup_project, other_top_level_group_project].map { |p| { 'fullPath' => p.full_path } }
+                )
+              )
+            end
+          end
+        end
+
+        context 'when querying the CSP group' do
+          let_it_be(:csp_project) { create(:project, group: csp_namespace) }
+
+          before_all do
+            csp_namespace.add_owner(current_user)
+            create(:compliance_framework_project_setting,
+              project: csp_project, compliance_management_framework: csp_compliance_framework_1)
+          end
+
+          it 'returns only projects in the CSP group hierarchy' do
+            expect(framework_projects_for(csp_namespace)).to eq(
+              'count' => 1,
+              'nodes' => [{ 'fullPath' => csp_project.full_path }]
+            )
+          end
+        end
+
+        context 'when querying through a project' do
+          it 'returns projects from every namespace' do
+            query = graphql_query_for(
+              :project, { full_path: project.full_path },
+              query_graphql_field(:compliance_frameworks, {}, query_graphql_field(:nodes, {}, 'projects { count }'))
+            )
+
+            post_graphql(query, current_user: current_user)
+
+            expect(graphql_data_at(:project, :compliance_frameworks, :nodes, :projects, :count)).to eq([3])
+          end
+        end
       end
     end
 
@@ -287,7 +460,7 @@ RSpec.describe 'getting a list of compliance frameworks for a namespace', featur
 
         expect do
           post_graphql(multiple_namespace_query, current_user: current_user)
-        end.not_to exceed_query_limit(control).with_threshold(2)
+        end.not_to exceed_query_limit(control).with_threshold(4)
       end
 
       it 'responds with the expected list of compliance frameworks' do

@@ -7,6 +7,9 @@ module Mutations
         class Destroy < ::Mutations::VirtualRegistries::Registry::Destroy
           graphql_name 'ContainerVirtualRegistryDelete'
 
+          authorize_granular_token permissions: :delete_container_virtual_registry,
+            boundary_argument: :id, boundary: :group, boundary_type: :group
+
           argument :id, ::Types::GlobalIDType[::VirtualRegistries::Container::Registry],
             required: true,
             description: 'ID of the container virtual registry to be deleted.'
@@ -20,7 +23,7 @@ module Mutations
 
           def available?(registry)
             ::VirtualRegistries::Container.virtual_registry_available?(
-              registry.group, current_user, :destroy_virtual_registry
+              registry.group, current_user, :delete_virtual_registry
             )
           end
         end

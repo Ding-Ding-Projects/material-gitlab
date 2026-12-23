@@ -263,16 +263,21 @@ RSpec.describe Vulnerabilities::Archival::Restoration::RestoreForGroupService, :
           end
         end
 
-        project.project_setting.has_vulnerabilities = true
+        project.project_setting.has_vulnerabilities = has_vulnerabilities
         project.project_setting.save!
 
         allow(Vulnerabilities::UpdateArchivedOfVulnerabilityReadsService).to receive(:execute)
       end
 
-      it 'schedules `ProcessArchivedEventsWorker`' do
-        restore
+      where(has_vulnerabilities: [true, false])
 
-        expect(Vulnerabilities::UpdateArchivedOfVulnerabilityReadsService).to have_received(:execute).with(project.id)
+      with_them do
+        it 'updates the archived attribute of the restored vulnerability reads' do
+          restore
+
+          expect(Vulnerabilities::UpdateArchivedOfVulnerabilityReadsService)
+            .to have_received(:execute).with(project.id)
+        end
       end
     end
 

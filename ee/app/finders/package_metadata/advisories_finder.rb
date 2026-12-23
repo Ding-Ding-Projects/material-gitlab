@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-# rubocop: disable Gitlab/BoundedContexts -- this namespace is already established, embedding it deeper into another namespace would make things inconsistent.
 module PackageMetadata
   class AdvisoriesFinder
     def initialize(params = {})
@@ -41,4 +40,3 @@ module PackageMetadata
     end
   end
 end
-# rubocop: enable Gitlab/BoundedContexts

@@ -14,15 +14,15 @@
 #   end
 #
 class HtmlSafetyValidator < ActiveModel::EachValidator
+  def self.error_message
+    format(_("cannot contain HTML/XML tags, including any word between angle brackets (%{lt}, %{gt})."),
+      lt: '<', gt: '>')
+  end
+
   def validate_each(record, attribute, value)
     return if value.blank? || safe_value?(value)
 
     record.errors.add(attribute, self.class.error_message)
-  end
-
-  def self.error_message
-    format(_("cannot contain HTML/XML tags, including any word between angle brackets (%{lt}, %{gt})."),
-      lt: '<', gt: '>')
   end
 
   private

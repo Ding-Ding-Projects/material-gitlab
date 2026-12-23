@@ -6,7 +6,7 @@ module SystemCheck
       set_name 'GitLab config exists?'
 
       def check?
-        gitlab_config_file = Rails.root.join('config', 'gitlab.yml')
+        gitlab_config_file = Rails.root.join('config/gitlab.yml')
 
         File.exist?(gitlab_config_file)
       end

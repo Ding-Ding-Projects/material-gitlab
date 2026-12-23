@@ -2,8 +2,15 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSchema.types['ReleaseAssets'] do
+RSpec.describe GitlabSchema.types['ReleaseAssets'], feature_category: :release_orchestration do
   it { expect(described_class).to require_graphql_authorizations(:read_release) }
+
+  it 'skips granular token authorization because the parent authorizes' do
+    directive = described_class.directives.find { |d| d.is_a?(::Directives::Authz::GranularScope) }
+
+    expect(directive.arguments[:skip_reason]).to eq('parent_authorizes')
+    expect(directive.arguments[:parent_authorizes]).to eq(%w[read_release])
+  end
 
   it 'has the expected fields' do
     expected_fields = %w[

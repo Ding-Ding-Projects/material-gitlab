@@ -1,10 +1,9 @@
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initSinglePageApplication } from '~/vue_shared/spa';
 import { injectVueAppBreadcrumbs } from '~/lib/utils/breadcrumbs';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import { NAMESPACE_PROJECT, NAMESPACE_GROUP } from 'ee/ai/catalog/constants';
 import AiCatalogBreadcrumbs from 'ee/ai/catalog/router/ai_catalog_breadcrumbs.vue';
 import { createRouter } from './router';
-import { AGENTS_PLATFORM_INDEX_ROUTE } from './router/constants';
 import { getNamespaceDatasetProperties } from './utils';
 import { AGENT_PLATFORM_PROJECT_PAGE, AGENT_PLATFORM_GROUP_PAGE } from './constants';
 import { initDuoAgentsPlatformVerificationAlert } from './init_verification_alert';
@@ -29,15 +28,22 @@ export const initDuoAgentsPlatformPage = ({ namespaceDatasetProperties = [], nam
     agentsPlatformBaseRoute,
     exploreAiCatalogAgentsPath,
     exploreAiCatalogFlowsPath,
+    exploreAiCatalogSkillsPath,
     aiImpactDashboardEnabled,
     aiImpactDashboardPath,
     creditsAvailable,
     usageBillingForbidden,
-    instanceBetaFeaturesEnabled,
+    duoBetaFeaturesEnabled,
     duoCustomAgentsEnabled,
     duoCustomFlowsEnabled,
     duoExternalAgentsEnabled,
+    duoScheduledTriggersEnabled,
+    duoScheduledTriggersSettingsPath,
     duoSettingsPath,
+    onFreePlan,
+    canPurchaseCredits,
+    buyCreditsPath,
+    learnAboutCreditsPath,
     timezoneData,
     userTimezone,
   } = dataset;
@@ -60,7 +66,7 @@ export const initDuoAgentsPlatformPage = ({ namespaceDatasetProperties = [], nam
 
   injectVueAppBreadcrumbs(router, AiCatalogBreadcrumbs, null, {
     includeNamespaceBreadcrumbs: true,
-    rootRouteName: AGENTS_PLATFORM_INDEX_ROUTE,
+    showCatalogRootCrumb: false,
   });
 
   return initSinglePageApplication({
@@ -74,15 +80,22 @@ export const initDuoAgentsPlatformPage = ({ namespaceDatasetProperties = [], nam
       isGroupNamespace: namespace === AGENT_PLATFORM_GROUP_PAGE,
       exploreAiCatalogAgentsPath,
       exploreAiCatalogFlowsPath,
+      exploreAiCatalogSkillsPath,
       aiImpactDashboardPath,
       aiImpactDashboardEnabled: parseBoolean(aiImpactDashboardEnabled),
       creditsAvailable: parseBoolean(creditsAvailable),
       billingForbidden: parseBoolean(usageBillingForbidden),
-      instanceBetaFeaturesEnabled: parseBoolean(instanceBetaFeaturesEnabled),
+      onFreePlan: parseBoolean(onFreePlan),
+      canPurchaseCredits: parseBoolean(canPurchaseCredits),
+      buyCreditsPath,
+      learnAboutCreditsPath,
       duoSettings: {
+        duoBetaFeaturesEnabled: parseBoolean(duoBetaFeaturesEnabled),
         duoCustomAgentsEnabled: parseBoolean(duoCustomAgentsEnabled),
         duoCustomFlowsEnabled: parseBoolean(duoCustomFlowsEnabled),
         duoExternalAgentsEnabled: parseBoolean(duoExternalAgentsEnabled),
+        duoScheduledTriggersEnabled: parseBoolean(duoScheduledTriggersEnabled),
+        duoScheduledTriggersSettingsPath,
         duoSettingsPath,
       },
       timezoneData: timezoneData ? JSON.parse(timezoneData) : [],

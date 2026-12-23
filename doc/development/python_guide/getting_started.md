@@ -33,7 +33,6 @@ This guide helps non-Python developers get started with Python quickly and effic
      ```
 
    - Make sure to read the Poetry installation [guide](https://python-poetry.org/docs/) for full installation details
-
    - Once installed, create a new Python project with Poetry:
 
      ```shell
@@ -118,7 +117,7 @@ Refer to [Track and Propose Sessions for Python Learning Group](https://gitlab.c
 
 ### Python Review Office Hours
 
-- **Bi-weekly sessions** for code review and discussion, led by experienced Python developers.
+- Bi-weekly sessions for code review and discussion, led by experienced Python developers.
 - These sessions are designed to help you improve your Python skills through practical feedback.
 - Feel free to add the office hours to your calendar.
 

@@ -8,6 +8,7 @@ module Types
         description 'Conan metadata'
 
         authorize :read_package
+        authorize_granular_token parent_authorizes: :read_package
 
         field :created_at, Types::TimeType, null: false, description: 'Date of creation.'
         field :id, ::Types::GlobalIDType[::Packages::Conan::Metadatum], null: false, description: 'ID of the metadatum.'

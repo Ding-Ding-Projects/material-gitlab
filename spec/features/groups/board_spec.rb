@@ -9,41 +9,6 @@ RSpec.describe 'Group Boards', feature_category: :planning_views do
   let_it_be(:group) { create(:group) }
   let_it_be(:user) { create(:user) }
 
-  context 'Creates an issue', :js do
-    let_it_be(:project) { create(:project_empty_repo, group: group) }
-
-    before do
-      group.add_maintainer(user)
-
-      sign_in(user)
-
-      visit group_boards_path(group)
-    end
-
-    it 'adds an issue to the backlog', quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/458723' do
-      page.within(find('.board', match: :first)) do
-        issue_title = 'Create new issue'
-        click_button issue_title
-
-        wait_for_requests
-
-        expect(find('.board-new-issue-form')).to be_visible
-
-        fill_in 'issue_title', with: issue_title
-
-        within_testid('project-select-dropdown') do
-          find('button.gl-new-dropdown-toggle').click
-
-          find('.gl-new-dropdown-item').click
-        end
-
-        click_button 'Create issue'
-
-        expect(page).to have_content(issue_title)
-      end
-    end
-  end
-
   context "when user is a Reporter in one of the group's projects", :js do
     let_it_be(:board) { create(:board, group: group) }
 
@@ -57,9 +22,12 @@ RSpec.describe 'Group Boards', feature_category: :planning_views do
     let_it_be(:issue1) { create(:issue, title: 'issue1', project: project1, labels: [group_label2]) }
     let_it_be(:issue2) { create(:issue, title: 'issue2', project: project2) }
 
-    before do
+    before_all do
       project1.add_guest(user)
       project2.add_reporter(user)
+    end
+
+    before do
       sign_in(user)
 
       inspect_requests(inject_headers: { 'X-GITLAB-DISABLE-SQL-QUERY-LIMIT' => 'https://gitlab.com/gitlab-org/gitlab/-/issues/323426' }) do
@@ -68,22 +36,22 @@ RSpec.describe 'Group Boards', feature_category: :planning_views do
     end
 
     it 'allows user to move issue of project where they are a Reporter' do
-      expect(all('[data-testid="board-list"]')[0]).to have_content(issue2.title)
+      expect(first('[data-testid="board-list"]')).to have_text(issue2.title)
 
       drag(list_from_index: 0, from_index: 0, list_to_index: 1)
 
       wait_for_requests
 
-      expect(all('[data-testid="board-list"]')[1]).to have_content(issue2.title)
+      expect(all('[data-testid="board-list"]')[1]).to have_text(issue2.title)
       expect(issue2.reload.labels).to contain_exactly(group_label1)
     end
 
     it 'does not allow user to move issue of project where they are a Guest' do
-      expect(all('[data-testid="board-list"]')[2]).to have_content(issue1.title)
+      expect(all('[data-testid="board-list"]')[2]).to have_text(issue1.title)
 
       drag(list_from_index: 2, from_index: 0, list_to_index: 1)
 
-      expect(all('[data-testid="board-list"]')[2]).to have_content(issue1.title)
+      expect(all('[data-testid="board-list"]')[2]).to have_text(issue1.title)
       expect(issue1.reload.labels).to contain_exactly(group_label2)
       expect(issue2.reload.labels).to eq([])
     end
@@ -94,8 +62,8 @@ RSpec.describe 'Group Boards', feature_category: :planning_views do
       to_item = headers.at(2)
       from_item.drag_to(to_item)
 
-      expect(all('[data-testid="board-list"]')[1]).to have_content(group_label1.title)
-      expect(all('[data-testid="board-list"]')[2]).to have_content(group_label2.title)
+      expect(all('[data-testid="board-list"]')[1]).to have_text(group_label1.title)
+      expect(all('[data-testid="board-list"]')[2]).to have_text(group_label2.title)
       expect(list1.reload.position).to eq(0)
       expect(list2.reload.position).to eq(1)
     end
@@ -106,22 +74,74 @@ RSpec.describe 'Group Boards', feature_category: :planning_views do
         find('a.board-card-button[data-col-index="0"]').click
         send_keys :escape # Close drawer
 
-        expect(page).to have_selector('.board-card-button[data-col-index="0"]', focused: true)
+        expect(page).to have_css('.board-card-button[data-col-index="0"]', focused: true)
 
         send_keys :right
 
-        expect(page).to have_selector('.board-card-button[data-col-index="2"]', focused: true)
+        expect(page).to have_css('.board-card-button[data-col-index="2"]', focused: true)
 
         send_keys :left
 
-        expect(page).to have_selector('.board-card-button[data-col-index="0"]', focused: true)
+        expect(page).to have_css('.board-card-button[data-col-index="0"]', focused: true)
+      end
+    end
+  end
+
+  context 'when moving an issue to another list (issueMoveList mutation)', :js do
+    using RSpec::Parameterized::TableSyntax
+
+    let_it_be(:board) { create(:board, group: group) }
+    let_it_be(:subgroup) { create(:group, parent: group) }
+    let_it_be(:label) { create(:group_label, title: 'bug', group: group) }
+    let_it_be(:list) { create(:list, board: board, label: label, position: 0) }
+
+    let_it_be(:project_in_group) { create(:project_empty_repo, :private, group: group) }
+    let_it_be(:project_in_subgroup) { create(:project_empty_repo, :private, group: subgroup) }
+    let_it_be(:issue_in_group) { create(:issue, project: project_in_group) }
+    let_it_be(:issue_in_subgroup) { create(:issue, project: project_in_subgroup) }
+
+    before_all do
+      project_in_group.add_reporter(user)
+      project_in_subgroup.add_reporter(user)
+    end
+
+    before do
+      sign_in(user)
+    end
+
+    where(:project_description, :issue) do
+      'a project without a subgroup' | ref(:issue_in_group)
+      'a project in a subgroup'      | ref(:issue_in_subgroup)
+    end
+
+    with_them do
+      it 'moves the issue and persists the move' do
+        visit group_boards_path(group)
+
+        expect(board_list(0)).to have_text(issue.title)
+
+        drag_issue_to_list(issue, list_from_index: 0, list_to_index: 1)
+
+        expect(board_list(1)).to have_text(issue.title)
+        expect(board_list(0)).to have_no_text(issue.title)
+
+        wait_for('label applied to the issue', polling_interval: 0.5) { issue.reload.labels.include?(label) }
+
+        expect(issue.labels).to contain_exactly(label)
+
+        visit group_boards_path(group)
+
+        expect(board_list(1)).to have_text(issue.title)
+        expect(board_list(0)).to have_no_text(issue.title)
       end
     end
   end
 
   def drag(list_from_index: 0, list_to_index: 0, from_index: 0)
-    lists = all('.board-list')
-    item = lists.at(list_from_index).all('.board-card').at(from_index)
-    item.drag_to(lists.at(list_to_index))
+    board_card(list_from_index, from_index).drag_to(board_list(list_to_index))
+  end
+
+  def drag_issue_to_list(issue, list_from_index:, list_to_index:)
+    board_list(list_from_index).find('.board-card', text: issue.title).drag_to(board_list(list_to_index))
   end
 end

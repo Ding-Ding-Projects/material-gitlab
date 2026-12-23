@@ -1,4 +1,3 @@
-- return unless ::Feature.enabled?(:deleting_account_disabled_for_enterprise_users, group)
 - return unless group.can_configure_enterprise_user_account_deletion?(current_user)
 
 = f.gitlab_ui_checkbox_component :allow_enterprise_user_account_deletion,

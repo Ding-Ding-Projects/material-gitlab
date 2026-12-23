@@ -3,10 +3,10 @@ import { GlAreaChart } from '@gitlab/ui/src/charts';
 import { nextTick } from 'vue';
 import MockAdapter from 'axios-mock-adapter';
 
+import { HTTP_STATUS_BAD_REQUEST, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_BAD_REQUEST, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import CodeCoverage from '~/pages/projects/graphs/components/code_coverage.vue';
 import SettingsSection from '~/vue_shared/components/settings/settings_section.vue';
 import { codeCoverageMockData, sortedDataByDates } from './mock_data';
@@ -161,16 +161,22 @@ describe('Code Coverage', () => {
       expect(findSecondListBoxItem().attributes('isselected')).toBe('true');
     });
 
-    it('updates the graph data when selecting a different option in dropdown', async () => {
-      const originalSelectedData = wrapper.vm.selectedDailyCoverage;
+    describe('when selecting a different option in dropdown', () => {
+      let originalSelectedData;
       const expectedData = codeCoverageMockData[1];
 
-      findListBox().vm.$emit('select', '1');
+      beforeEach(async () => {
+        originalSelectedData = wrapper.vm.selectedDailyCoverage;
 
-      await nextTick();
+        findListBox().vm.$emit('select', '1');
 
-      expect(wrapper.vm.selectedDailyCoverage).not.toStrictEqual(originalSelectedData);
-      expect(wrapper.vm.selectedDailyCoverage).toStrictEqual(expectedData);
+        await nextTick();
+      });
+
+      it('updates the graph data', () => {
+        expect(wrapper.vm.selectedDailyCoverage).not.toStrictEqual(originalSelectedData);
+        expect(wrapper.vm.selectedDailyCoverage).toStrictEqual(expectedData);
+      });
     });
   });
 });

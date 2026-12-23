@@ -64,7 +64,8 @@ module Search
                 source_package_name: { type: 'keyword' },
                 created_at: { type: 'date' },
                 updated_at: { type: 'date' },
-                malware: { type: 'boolean' }
+                malware: { type: 'boolean' },
+                policy_violations: { type: 'short' } # enum
               }
             end
 

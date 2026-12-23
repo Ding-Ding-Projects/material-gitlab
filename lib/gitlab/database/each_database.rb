@@ -48,9 +48,7 @@ module Gitlab
 
         def with_shared_model_connections(shared_model, selected_databases, &blk)
           Gitlab::Database.database_base_models_with_gitlab_shared.each_pair do |connection_name, connection_model|
-            if shared_model.limit_connection_names
-              next unless shared_model.limit_connection_names.include?(connection_name.to_sym)
-            end
+            next if shared_model.limit_connection_names&.exclude?(connection_name.to_sym)
 
             next if selected_databases.present? && selected_databases.exclude?(connection_name.to_sym)
 

@@ -1,6 +1,6 @@
 <script>
 import { GlAlert, GlLink, GlSprintf } from '@gitlab/ui';
-import { s__ } from '~/locale';
+import { s__, sprintf } from '~/locale';
 
 export default {
   name: 'AgentFlowErrorAlert',
@@ -11,6 +11,7 @@ export default {
   },
   inject: {
     lastExecutorLogUrl: { default: () => '' },
+    isSidePanelView: { default: false },
   },
   props: {
     hasMessages: {
@@ -18,6 +19,11 @@ export default {
       required: true,
     },
     errorSummary: {
+      type: String,
+      required: false,
+      default: '',
+    },
+    failureCause: {
       type: String,
       required: false,
       default: '',
@@ -42,6 +48,13 @@ export default {
         'DuoAgentPlatform|This session encountered an error before any messages were recorded. Start a new session to try again.',
       );
     },
+    stoppedMessage() {
+      return sprintf(
+        s__('DuoAgentPlatform|Stopped. %{cause}.'),
+        { cause: this.failureCause },
+        false,
+      );
+    },
     extendedDescriptionWithExecutionUrl() {
       return s__(
         'DuoAgentPlatform|Review the %{linkStart}most recent job%{linkEnd} for details on what went wrong.',
@@ -52,7 +65,7 @@ export default {
 </script>
 <template>
   <gl-alert
-    class="gl-mx-3 gl-mt-3"
+    :class="isSidePanelView ? 'gl-mx-[--container-padding-x] gl-mt-3' : ''"
     :title="title"
     dismissible
     :dismiss-label="__('Dismiss')"
@@ -60,8 +73,13 @@ export default {
     data-testid="agent-flow-error-alert"
     @dismiss="$emit('dismiss')"
   >
-    <template v-if="errorSummary">
-      <span class="gl-break-words">{{ errorSummary }}</span>
+    <template v-if="failureCause || errorSummary">
+      <span v-if="failureCause" class="gl-break-words" data-testid="agent-flow-error-cause">{{
+        stoppedMessage
+      }}</span>
+      <span v-if="errorSummary" class="gl-break-words" data-testid="agent-flow-error-summary">{{
+        errorSummary
+      }}</span>
     </template>
     <template v-else>
       {{ description }}

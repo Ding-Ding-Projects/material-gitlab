@@ -8,9 +8,10 @@ RSpec.describe GitlabSchema.types['Query'], feature_category: :api do
   specify do
     expected_ee_fields = [
       :add_on_purchases,
+      :artifact_central_role_assignments,
+      :artifact_central_role_group_import_preview,
       :artifact_registry_role_assignments,
       :ai_catalog_agent_flow_config,
-      :ai_catalog_available_flows_for_project,
       :ai_catalog_built_in_tools,
       :ai_catalog_configured_items,
       :ai_catalog_item_consumer,
@@ -34,6 +35,7 @@ RSpec.describe GitlabSchema.types['Query'], feature_category: :api do
       :ai_tool_rules,
       :admin_duo_availability_namespaces,
       :blob_search,
+      :ci_catalog_bundled_resource,
       :ci_catalog_bundled_resources,
       :ci_catalog_resources,
       :ci_catalog_resource,
@@ -45,11 +47,13 @@ RSpec.describe GitlabSchema.types['Query'], feature_category: :api do
       :current_license,
       :custom_dashboard,
       :custom_dashboards,
+      :gitlab_intelligence_config,
       :custom_system_dashboard,
       :devops_adoption_enabled_namespaces,
       :duo_default_namespace_candidates,
       :duo_workflow_branches,
       :duo_workflow_events,
+      :duo_workflow_recent_session_projects,
       :duo_workflow_workflows,
       :epic_board_list,
       :geo_node,
@@ -60,6 +64,8 @@ RSpec.describe GitlabSchema.types['Query'], feature_category: :api do
       :admin_member_role_permissions,
       :ml_model,
       :ml_experiment,
+      :ml_candidate,
+      :orbit,
       :organization,
       :runner_usage_by_project,
       :runner_usage,
@@ -68,6 +74,7 @@ RSpec.describe GitlabSchema.types['Query'], feature_category: :api do
       :vulnerabilities_count_by_day,
       :vulnerability,
       :workspace,
+      :workforce_hierarchies,
       :workspaces,
       :instance_external_audit_event_destinations,
       :instance_google_cloud_logging_configurations,
@@ -89,7 +96,6 @@ RSpec.describe GitlabSchema.types['Query'], feature_category: :api do
       :project_secret,
       :project_secrets_count,
       :project_secrets_needing_rotation,
-      :secret_permissions,
       :project_secrets_permissions,
       :group_secrets_manager,
       :group_secrets_permissions,
@@ -98,6 +104,7 @@ RSpec.describe GitlabSchema.types['Query'], feature_category: :api do
       :group_secrets_count,
       :group_secrets_needing_rotation,
       :ai_feature_settings,
+      :ai_model_boundary,
       :ai_slash_commands,
       :compliance_framework_templates,
       :compliance_requirement_controls,
@@ -120,13 +127,18 @@ RSpec.describe GitlabSchema.types['Query'], feature_category: :api do
       :openbao_health,
       :namespace_secrets_manager_enrollment,
       :instance_secrets_manager_enrollment,
+      :secrets_manager_instance_entitlement,
       :pipeline_execution_schedule_policy_test_run,
       :security_scan_profile,
+      :security_scan_profile_variables,
       :security_configuration,
       :package_metadata_advisory,
       :package_metadata_advisories,
+      :package_metadata_advisory_sync_status,
       :gitlab_credits_available,
-      :gitlab_credits_unavailable_reason
+      :gitlab_credits_unavailable_reason,
+      :duo_chat_unavailable_reason,
+      :functional_verification_status
     ]
 
     all_expected_fields = expected_foss_fields + expected_ee_fields
@@ -161,7 +173,10 @@ RSpec.describe GitlabSchema.types['Query'], feature_category: :api do
   describe 'field scopes' do
     {
       'vulnerabilities' => %i[api read_api ai_workflows],
-      'vulnerability' => %i[api read_api ai_workflows]
+      'vulnerability' => %i[api read_api ai_workflows],
+      'packageMetadataAdvisory' => %i[api read_api ai_workflows],
+      'packageMetadataAdvisories' => %i[api read_api ai_workflows],
+      'packageMetadataAdvisorySyncStatus' => %i[api read_api ai_workflows]
     }.each do |field, scopes|
       it "includes the correct scopes for #{field}" do
         expect(described_class.fields[field].instance_variable_get(:@scopes)).to include(*scopes)

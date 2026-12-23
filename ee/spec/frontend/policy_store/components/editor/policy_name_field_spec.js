@@ -29,6 +29,45 @@ describe('PolicyNameField', () => {
     expect(findDescription().props('value')).toBe('Some description');
   });
 
+  it('caps the name and description at the store text limits', async () => {
+    createComponent();
+    await openDescription();
+
+    expect(findName().attributes('maxlength')).toBe('255');
+    expect(findDescription().attributes('maxlength')).toBe('4096');
+  });
+
+  it('shows no name error and no invalid marking by default', () => {
+    createComponent();
+
+    expect(wrapper.findByTestId('policy-name-error').exists()).toBe(false);
+    expect(findName().props('ariaInvalid')).toBe(null);
+    expect(findName().attributes('aria-describedby')).toBeUndefined();
+  });
+
+  it('announces the name error and points the input at it', () => {
+    createComponent({ error: 'A policy with this name already exists.' });
+
+    const errorMessage = wrapper.findByTestId('policy-name-error');
+    expect(errorMessage.text()).toBe('A policy with this name already exists.');
+    expect(errorMessage.attributes('role')).toBe('alert');
+    expect(findName().props('ariaInvalid')).toBe('true');
+    expect(findName().attributes('aria-describedby')).toBe(errorMessage.attributes('id'));
+  });
+
+  describe('when the error appears', () => {
+    beforeEach(async () => {
+      createComponent();
+      wrapper.element.scrollIntoView = jest.fn();
+
+      await wrapper.setProps({ error: 'A policy with this name already exists.' });
+    });
+
+    it('scrolls the field back into view', () => {
+      expect(wrapper.element.scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
+    });
+  });
+
   it('emits update:name as the name is edited', () => {
     createComponent();
 
@@ -56,22 +95,30 @@ describe('PolicyNameField', () => {
     expect(findPanel().exists()).toBe(true);
   });
 
-  it('closes the description panel when Escape is pressed', async () => {
-    createComponent();
-    await openDescription();
+  describe('when Escape is pressed', () => {
+    beforeEach(async () => {
+      createComponent();
+      await openDescription();
 
-    await wrapper.trigger('keydown.esc');
+      await wrapper.trigger('keydown.esc');
+    });
 
-    expect(findPanel().exists()).toBe(false);
+    it('closes the description panel', () => {
+      expect(findPanel().exists()).toBe(false);
+    });
   });
 
-  it('closes the description panel when focus moves outside', async () => {
-    createComponent();
-    await openDescription();
+  describe('when focus moves outside', () => {
+    beforeEach(async () => {
+      createComponent();
+      await openDescription();
 
-    await wrapper.trigger('focusout', { relatedTarget: document.body });
+      await wrapper.trigger('focusout', { relatedTarget: document.body });
+    });
 
-    expect(findPanel().exists()).toBe(false);
+    it('closes the description panel', () => {
+      expect(findPanel().exists()).toBe(false);
+    });
   });
 
   it('keeps the description panel open while focus stays within it', async () => {

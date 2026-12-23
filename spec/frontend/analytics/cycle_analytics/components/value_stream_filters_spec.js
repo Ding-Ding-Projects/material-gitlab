@@ -72,10 +72,14 @@ describe('ValueStreamFilters', () => {
           );
         });
 
-        it('will emit `select-project` when a project is selected', () => {
-          findProjectsDropdown().vm.$emit('selected');
+        describe('when a project is selected', () => {
+          beforeEach(() => {
+            findProjectsDropdown().vm.$emit('selected');
+          });
 
-          expect(wrapper.emitted('select-project')).toHaveLength(1);
+          it('will emit `select-project`', () => {
+            expect(wrapper.emitted('select-project')).toHaveLength(1);
+          });
         });
       });
 
@@ -134,10 +138,14 @@ describe('ValueStreamFilters', () => {
                 expect(wrapper.emitted('set-date-range')).toBeUndefined();
               });
 
-              it('renders the date range picker when parent propagates predefinedDateRange as custom', async () => {
-                await wrapper.setProps({ predefinedDateRange: DATE_RANGE_CUSTOM_VALUE });
+              describe('when parent propagates predefinedDateRange as custom', () => {
+                beforeEach(async () => {
+                  await wrapper.setProps({ predefinedDateRange: DATE_RANGE_CUSTOM_VALUE });
+                });
 
-                expect(findDateRangePicker().exists()).toBe(true);
+                it('renders the date range picker', () => {
+                  expect(findDateRangePicker().exists()).toBe(true);
+                });
               });
             });
           });
@@ -208,10 +216,14 @@ describe('ValueStreamFilters', () => {
             });
           });
 
-          it('should emit `set-date-range` when the date range changes', () => {
-            findDateRangePicker().vm.$emit('change');
+          describe('when the date range changes', () => {
+            beforeEach(() => {
+              findDateRangePicker().vm.$emit('change');
+            });
 
-            expect(wrapper.emitted('set-date-range')).toHaveLength(1);
+            it('should emit `set-date-range`', () => {
+              expect(wrapper.emitted('set-date-range')).toHaveLength(1);
+            });
           });
         });
       });
@@ -257,6 +269,19 @@ describe('ValueStreamFilters', () => {
 
     it('should render date range picker', () => {
       expect(findDateRangePicker().exists()).toBe(true);
+    });
+
+    it('does not set a minimum date by default', () => {
+      expect(findDateRangePicker().props('minDate')).toBeNull();
+    });
+
+    it('passes the minimum date to the date range picker', () => {
+      const minDate = new Date(2017, 0, 14);
+      wrapper = createComponent({
+        props: { hasPredefinedDateRangesFilter: false, minDate },
+      });
+
+      expect(findDateRangePicker().props('minDate')).toEqual(minDate);
     });
   });
 

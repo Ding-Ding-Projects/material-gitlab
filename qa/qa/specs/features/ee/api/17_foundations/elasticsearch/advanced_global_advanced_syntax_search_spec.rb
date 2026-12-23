@@ -2,11 +2,13 @@
 
 module QA
   RSpec.describe 'Foundations', feature_category: :global_search do
+    # Cells have no Elasticsearch cluster configured (no ELASTIC_URL): https://gitlab.com/gitlab-com/gl-infra/tenant-scale/cells-infrastructure/team/-/work_items/978
     describe(
       'Elasticsearch advanced global search with advanced syntax',
       :orchestrated,
       :elasticsearch,
       :requires_admin,
+      :skip_cells,
       except: :production
     ) do
       include Support::API

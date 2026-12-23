@@ -1,7 +1,7 @@
 <script>
 import { GlAlert, GlBadge, GlButton, GlIcon, GlSprintf } from '@gitlab/ui';
-import { parseBoolean } from '~/lib/utils/common_utils';
-import { s__ } from '~/locale';
+import { parseBoolean } from '@gitlab/frontend-utils';
+import { s__, sprintf } from '~/locale';
 import { projectPath } from '~/lib/utils/path_helpers/project';
 import { rootPath } from '~/lib/utils/path_helpers/routes';
 import PageHeading from '~/vue_shared/components/page_heading.vue';
@@ -18,6 +18,7 @@ import MissingPolicyYamlBanner from './banners/missing_policy_yaml_banner.vue';
 import ProjectModal from './project_modal.vue';
 
 export default {
+  name: 'ListHeaderEE',
   BANNER_STORAGE_KEY: 'security_policies_scan_result_name_change',
   components: {
     CspBanner,
@@ -39,13 +40,21 @@ export default {
   inject: [
     'assignedPolicyProject',
     'designatedAsCsp',
-    'disableSecurityPolicyProject',
-    'disableScanPolicyUpdate',
     'documentationPath',
     'newPolicyPath',
     'namespaceType',
   ],
   props: {
+    disableScanPolicyUpdate: {
+      type: Boolean,
+      required: false,
+      default: true,
+    },
+    disableSecurityPolicyProject: {
+      type: Boolean,
+      required: false,
+      default: true,
+    },
     hasInvalidPolicies: {
       type: Boolean,
       required: true,
@@ -62,11 +71,6 @@ export default {
       type: Boolean,
       required: true,
     },
-    showMalwareRolloutBanner: {
-      type: Boolean,
-      required: false,
-      default: false,
-    },
   },
   emits: ['update-policy-list'],
   i18n: {
@@ -79,11 +83,24 @@ export default {
       alertVariant: '',
       alertText: '',
       modalVisible: false,
+      policyProjectChanged: false,
     };
   },
   computed: {
     hasAssignedPolicyProject() {
       return Boolean(this.assignedPolicyProject?.id);
+    },
+    hasUnreadablePolicyProject() {
+      // The injected project is set once at load, so a link or unlink here makes it stale.
+      return !this.policyProjectChanged && Boolean(this.assignedPolicyProject?.linkedButUnreadable);
+    },
+    unreadablePolicyProjectText() {
+      return sprintf(
+        s__(
+          'SecurityOrchestration|This %{namespaceType} is linked to a security policy project that you do not have access to. Its policies are still enforced.',
+        ),
+        { namespaceType: this.namespaceType },
+      );
     },
     hasInvalidPolicyYaml() {
       return parseBoolean(this.assignedPolicyProject?.policyYamlHasSyntaxErrors);
@@ -119,6 +136,10 @@ export default {
   methods: {
     updateAlertText({ text, variant, hasPolicyProject }) {
       this.projectIsBeingLinked = false;
+
+      if (variant === 'success') {
+        this.policyProjectChanged = true;
+      }
 
       if (text) {
         this.showAlert = true;
@@ -197,6 +218,7 @@ export default {
         >
           <gl-icon name="external-link" />
           {{ s__('SecurityOrchestration|View policy project') }}
+          <span class="gl-sr-only">{{ __('(opens in a new tab)') }}</span>
         </gl-button>
         <gl-button
           v-if="!disableScanPolicyUpdate"
@@ -210,19 +232,30 @@ export default {
     </page-heading>
 
     <project-modal
+      :disable-security-policy-project="disableSecurityPolicyProject"
       :visible="modalVisible"
       @close="modalVisible = false"
       @project-updated="updateAlertText"
       @updating-project="isUpdatingProject"
     />
 
-    <malware-rollout-banner v-if="showMalwareRolloutBanner" class="gl-mb-6 gl-mt-3" />
+    <malware-rollout-banner class="gl-mb-6 gl-mt-3" />
 
     <csp-banner v-if="designatedAsCsp" class="gl-mb-6 gl-mt-3" />
 
     <deprecated-custom-scan-banner v-if="hasDeprecatedCustomScanPolicies" class="gl-mb-6 gl-mt-3" />
 
     <invalid-policies-banner v-if="hasInvalidPolicies" />
+
+    <gl-alert
+      v-if="hasUnreadablePolicyProject"
+      variant="info"
+      class="gl-mb-5"
+      :dismissible="false"
+      data-testid="unreadable-policy-project-alert"
+    >
+      {{ unreadablePolicyProjectText }}
+    </gl-alert>
 
     <missing-policy-yaml-banner v-if="hasMissingPolicyYaml" />
 

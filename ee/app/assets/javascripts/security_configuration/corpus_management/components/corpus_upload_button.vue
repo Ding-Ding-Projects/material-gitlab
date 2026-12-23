@@ -20,7 +20,6 @@ export default {
     GlModalDirective,
   },
   i18n: {
-    newUpload: s__('CorpusManagement|New upload'),
     newCorpus: s__('CorpusManagement|New corpus'),
   },
   inject: ['projectFullPath', 'canUploadCorpus'],

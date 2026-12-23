@@ -1,4 +1,10 @@
-import { orderGroups, reorderGroupIds } from '~/work_items/board/grouping/ordering';
+import {
+  GROUP_SORT,
+  orderGroups,
+  reorderGroupIds,
+  effectiveGroupSort,
+  applyGroupSort,
+} from '~/work_items/board/grouping/ordering';
 
 describe('work_items/board/grouping/ordering', () => {
   const groupBy = { property: 'status' };
@@ -32,7 +38,7 @@ describe('work_items/board/grouping/ordering', () => {
     });
 
     it('appends groups absent from groupOrder after the ordered ones, in default order', () => {
-      // Only c and a are ordered; b (e.g. a newly-added status) falls to the end.
+      // groupOrder only mentions c and a; b is like a newly-added status, so it falls to the end.
       const groupOrder = [groupId(values[2]), groupId(values[0])];
 
       expect(orderGroups({ groupOrder, groupBy, values })).toEqual([
@@ -66,43 +72,115 @@ describe('work_items/board/grouping/ordering', () => {
     it('maps the (already reordered) visible values to their group ids in order', () => {
       const visibleValues = [values[1], values[2], values[0]];
 
-      expect(reorderGroupIds({ visibleValues, allValues: values, groupBy })).toEqual([
+      expect(reorderGroupIds({ visibleValues, groupBy })).toEqual([
         groupId(values[1]),
         groupId(values[2]),
         groupId(values[0]),
-      ]);
-    });
-
-    it('appends group ids present in allValues but not visible, preserving them', () => {
-      const visibleValues = [values[2], values[0]];
-
-      expect(reorderGroupIds({ visibleValues, allValues: values, groupBy })).toEqual([
-        groupId(values[2]),
-        groupId(values[0]),
-        groupId(values[1]),
       ]);
     });
 
     it('keeps a hidden column at its stored position instead of pushing it to the end', () => {
+      // values[2] isn't part of the visible fetch — the values query is already scoped to
+      // what's visible — but it's still in currentOrder because it's hidden, not deleted.
       const currentOrder = [groupId(values[2]), groupId(values[1]), groupId(values[0])];
       const visibleValues = [values[0], values[1]];
 
-      expect(reorderGroupIds({ visibleValues, allValues: values, groupBy, currentOrder })).toEqual([
+      expect(reorderGroupIds({ visibleValues, groupBy, currentOrder })).toEqual([
         groupId(values[2]),
         groupId(values[0]),
         groupId(values[1]),
       ]);
     });
 
-    it('drops stale ids from currentOrder and appends newly-added columns', () => {
+    it('appends newly-added visible columns not yet in currentOrder', () => {
+      const currentOrder = [groupId(values[1])];
+      const visibleValues = [values[1], values[0]];
+
+      expect(reorderGroupIds({ visibleValues, groupBy, currentOrder })).toEqual([
+        groupId(values[1]),
+        groupId(values[0]),
+      ]);
+    });
+
+    it('keeps an id with no matching value in currentOrder, since orderGroups ignores it on read', () => {
       const currentOrder = ['status:stale', groupId(values[1])];
       const visibleValues = [values[1], values[0]];
 
-      expect(reorderGroupIds({ visibleValues, allValues: values, groupBy, currentOrder })).toEqual([
-        groupId(values[1]),
-        groupId(values[0]),
-        groupId(values[2]),
+      const groupOrder = reorderGroupIds({ visibleValues, groupBy, currentOrder });
+
+      expect(groupOrder).toEqual(['status:stale', groupId(values[1]), groupId(values[0])]);
+      // values[2] has no entry in groupOrder, so it falls to the end as "unknown" on read;
+      // 'status:stale' has no matching value, so it's simply never placed.
+      expect(orderGroups({ groupOrder, groupBy, values })).toEqual([
+        values[1],
+        values[0],
+        values[2],
       ]);
+    });
+  });
+
+  describe('effectiveGroupSort', () => {
+    it.each(Object.values(GROUP_SORT))('returns an explicit %s as-is', (groupSort) => {
+      expect(effectiveGroupSort({ groupSort, groupOrder: [] })).toBe(groupSort);
+    });
+
+    describe('when unset but a groupOrder was already saved (pre-existing drag)', () => {
+      it('defaults to manual', () => {
+        expect(effectiveGroupSort({ groupOrder: ['status:a'] })).toBe(GROUP_SORT.MANUAL);
+      });
+    });
+
+    describe('when unset and there is no groupOrder', () => {
+      it('defaults to ascending', () => {
+        expect(effectiveGroupSort({ groupOrder: [] })).toBe(GROUP_SORT.ASC);
+        expect(effectiveGroupSort({})).toBe(GROUP_SORT.ASC);
+      });
+    });
+  });
+
+  describe('applyGroupSort', () => {
+    it('returns values in their incoming order for ascending', () => {
+      expect(applyGroupSort({ values, groupSort: GROUP_SORT.ASC, groupBy })).toEqual(values);
+    });
+
+    it('reverses the values for descending', () => {
+      expect(applyGroupSort({ values, groupSort: GROUP_SORT.DESC, groupBy })).toEqual([
+        values[2],
+        values[1],
+        values[0],
+      ]);
+    });
+
+    it('does not mutate the input values array for descending', () => {
+      const input = [...values];
+
+      applyGroupSort({ values: input, groupSort: GROUP_SORT.DESC, groupBy });
+
+      expect(input).toEqual(values);
+    });
+
+    it('delegates to orderGroups for manual', () => {
+      const groupOrder = [groupId(values[2]), groupId(values[0]), groupId(values[1])];
+
+      expect(applyGroupSort({ values, groupSort: GROUP_SORT.MANUAL, groupOrder, groupBy })).toEqual(
+        [values[2], values[0], values[1]],
+      );
+    });
+
+    describe('when groupSort is unset but groupOrder was already saved', () => {
+      let groupOrder;
+
+      beforeEach(() => {
+        groupOrder = [groupId(values[2]), groupId(values[0])];
+      });
+
+      it('falls back to manual', () => {
+        expect(applyGroupSort({ values, groupOrder, groupBy })).toEqual([
+          values[2],
+          values[0],
+          values[1],
+        ]);
+      });
     });
   });
 });

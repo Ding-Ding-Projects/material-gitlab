@@ -1,10 +1,10 @@
 import MockAdapter from 'axios-mock-adapter';
 import $ from 'jquery';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import { TEST_HOST } from 'helpers/test_constants';
 import { createAlert } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import ProtectedBranchEdit from '~/protected_branches/protected_branch_edit';
 import waitForPromises from 'helpers/wait_for_promises';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
@@ -103,13 +103,13 @@ describe('ProtectedBranchEdit', () => {
       <span
         class="${mergeClass}"
         data-label="Dropdown allowed to merge"
-        data-disabled="${mergeDisabled}"
+        ${mergeDisabled ? 'data-disabled' : ''}
         data-preselected-items='${mergePreselected}'
         data-testid="${MERGE_DROPDOWN_TESTID}"></span>
       <span
         class="${pushClass}"
         data-label="Dropdown allowed to push"
-        data-disabled="${pushDisabled}"
+        ${pushDisabled ? 'data-disabled' : ''}
         data-preselected-items='${pushPreselected}'
         data-testid="${PUSH_DROPDOWN_TESTID}"></span>
       <span
@@ -165,24 +165,34 @@ describe('ProtectedBranchEdit', () => {
 
     describe('rendering', () => {
       describe('merge dropdown', () => {
-        it('builds the merge dropdown when it has the proper class', () => {
+        it('builds the merge dropdown with the proper class', () => {
           expect(findMergeDropdown()).not.toBe(null);
         });
 
-        it('does not build the merge dropdown when it does not have the proper class', () => {
-          create({ mergeClass: 'invalid-class' });
-          expect(findMergeDropdown()).toBe(null);
+        describe('when it does not have the proper class', () => {
+          beforeEach(() => {
+            create({ mergeClass: 'invalid-class' });
+          });
+
+          it('does not build the merge dropdown', () => {
+            expect(findMergeDropdown()).toBe(null);
+          });
         });
       });
 
       describe('push dropdown', () => {
-        it('builds the push dropdown when it has the proper class', () => {
+        it('builds the push dropdown with the proper class', () => {
           expect(findPushDropdown()).not.toBe(null);
         });
 
-        it('does not build the push dropdown when it does not have the proper class', () => {
-          create({ pushClass: 'invalid-class' });
-          expect(findPushDropdown()).toBe(null);
+        describe('when it does not have the proper class', () => {
+          beforeEach(() => {
+            create({ pushClass: 'invalid-class' });
+          });
+
+          it('does not build the push dropdown', () => {
+            expect(findPushDropdown()).toBe(null);
+          });
         });
       });
     });
@@ -220,7 +230,7 @@ describe('ProtectedBranchEdit', () => {
       });
 
       it('does not update selected item on save for disabled dropdowns', async () => {
-        ProtectedBranchEditInstance = create({ pushDisabled: '' });
+        ProtectedBranchEditInstance = create({ pushDisabled: true });
         const dropdown = ProtectedBranchEditInstance.push_access_levels_dropdown;
         await selectDropdownValue(dropdown, selectMaintainerAccessLevel);
         expect(dropdown.preselected).toEqual([]);
@@ -260,7 +270,7 @@ describe('ProtectedBranchEdit', () => {
       it('does not update permissions on hidden for disabled dropdowns', async () => {
         const preselected = [{ id: 38, access_level: 0, type: 'role' }];
         ProtectedBranchEditInstance = create({
-          mergeDisabled: '',
+          mergeDisabled: true,
           mergePreselected: JSON.stringify(preselected),
         });
         const dropdown = ProtectedBranchEditInstance.push_access_levels_dropdown;
@@ -383,7 +393,7 @@ describe('ProtectedBranchEdit', () => {
             expect(createAlert).not.toHaveBeenCalled();
           });
 
-          it('emits a tracking event when clicked', async () => {
+          it('emits a tracking event', async () => {
             const { trackEventSpy } = bindInternalEventDocument(toggle.element);
 
             await toggle.click();

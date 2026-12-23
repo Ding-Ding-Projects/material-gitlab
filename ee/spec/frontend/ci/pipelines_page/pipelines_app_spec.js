@@ -1,4 +1,5 @@
 import { shallowMount } from '@vue/test-utils';
+import { removeArgumentsFromDocument } from '@apollo/client/utilities';
 import { createMockSubscription } from 'mock-apollo-client';
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
@@ -24,8 +25,8 @@ describe('Pipelines App', () => {
   const countHandler = jest.fn().mockResolvedValue(mockPipelinesCount);
 
   const defaultHandlers = [
-    [getPipelinesQuery, successHandler],
-    [getAllPipelinesCountQuery, countHandler],
+    [removeArgumentsFromDocument([{ name: 'name' }], getPipelinesQuery), successHandler],
+    [removeArgumentsFromDocument([{ name: 'name' }], getAllPipelinesCountQuery), countHandler],
   ];
 
   const createMockApolloProvider = () => {
@@ -63,13 +64,17 @@ describe('Pipelines App', () => {
 
   // PipelineAccountVerificationAlert handles its own rendering, we just need to check that the component is mounted
   // regardless what the value of identityVerificationRequired is.
-  it.each([true, false])(
-    'shows pipeline account verification alert when identityVerificationRequired is %s',
-    async (identityVerificationRequired) => {
-      createComponent({ identityVerificationRequired });
-      await waitForPromises();
+  describe.each([true, false])(
+    'when identityVerificationRequired is %s',
+    (identityVerificationRequired) => {
+      beforeEach(async () => {
+        createComponent({ identityVerificationRequired });
+        await waitForPromises();
+      });
 
-      expect(wrapper.findComponent(PipelineAccountVerificationAlert).exists()).toBe(true);
+      it('shows the pipeline account verification alert', () => {
+        expect(wrapper.findComponent(PipelineAccountVerificationAlert).exists()).toBe(true);
+      });
     },
   );
 });

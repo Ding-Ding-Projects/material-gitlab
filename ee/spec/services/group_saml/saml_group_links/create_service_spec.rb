@@ -53,7 +53,7 @@ RSpec.describe GroupSaml::SamlGroupLinks::CreateService, feature_category: :syst
                 response = service.execute
 
                 expect(response).to be_success
-                expect(group.saml_group_links.last.member_role).to eq(nil)
+                expect(group.saml_group_links.last.member_role).to be_nil
                 expect(AuditEventReader.last.details[:custom_message]).not_to include("Member Role - #{member_role.id}")
               end
             end
@@ -71,6 +71,53 @@ RSpec.describe GroupSaml::SamlGroupLinks::CreateService, feature_category: :syst
                 expect(saml_group_link.member_role).to eq(member_role)
                 expect(saml_group_link.access_level).to eq(member_role.base_access_level)
                 expect(AuditEventReader.last.details[:custom_message]).to include("Member Role - #{member_role.id}")
+              end
+            end
+          end
+
+          describe 'scim_group_uid inheritance' do
+            let(:created_link) { group.saml_group_links.order(:id).last }
+
+            context 'when not on GitLab.com' do
+              context 'when a saml_group_link with the same name already has a scim_group_uid' do
+                let_it_be(:other_group) { create(:group) }
+                let_it_be(:existing_link) do
+                  create(:saml_group_link, :with_scim_group_uid, saml_group_name: 'Test group',
+                    group: other_group)
+                end
+
+                it 'inherits the scim_group_uid from the existing saml_group_link' do
+                  service.execute
+
+                  expect(created_link.scim_group_uid).to eq(existing_link.scim_group_uid)
+                end
+
+                it 'returns success' do
+                  expect(service.execute).to be_success
+                end
+              end
+
+              context 'when no other saml_group_link with the same name has a scim_group_uid' do
+                it 'creates the link with no scim_group_uid' do
+                  service.execute
+
+                  expect(created_link.scim_group_uid).to be_nil
+                end
+              end
+            end
+
+            context 'when on GitLab.com', :saas do
+              context 'when a saml_group_link with the same name already has a scim_group_uid' do
+                let_it_be(:other_group) { create(:group) }
+                let_it_be(:existing_link) do
+                  create(:saml_group_link, :with_scim_group_uid, saml_group_name: 'Test group',
+                    group: other_group)
+                end
+
+                it 'does not inherit the scim_group_uid', :aggregate_failures do
+                  expect(service.execute).to be_success
+                  expect(created_link.scim_group_uid).to be_nil
+                end
               end
             end
           end

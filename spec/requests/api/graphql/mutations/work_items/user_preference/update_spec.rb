@@ -2,7 +2,7 @@
 
 require "spec_helper"
 
-RSpec.describe 'Update work items user preferences', feature_category: :team_planning do
+RSpec.describe 'Update work items user preferences', feature_category: :planning_views do
   include GraphqlHelpers
 
   let_it_be(:user) { create(:user) }
@@ -72,6 +72,12 @@ RSpec.describe 'Update work items user preferences', feature_category: :team_pla
           'sort' => sorting_value,
           'displaySettings' => display_settings
         )
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL',
+        [:update_work_item_user_preference, :read_namespace] do
+        let(:boundary_object) { namespace }
+        let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
       end
 
       context 'when work item type id is not provided' do
@@ -144,6 +150,37 @@ RSpec.describe 'Update work items user preferences', feature_category: :team_pla
           expect(graphql_errors).to be_blank
           expect(mutation_response['errors']).to be_blank
           expect(mutation_response['userPreferences']['displaySettings']).to eq(display_settings)
+        end
+      end
+
+      context 'with groupBy in display settings' do
+        let(:display_settings) do
+          {
+            'groupBy' => { 'property' => 'label' },
+            'visibleGroups' => nil,
+            'collapsedGroups' => []
+          }
+        end
+
+        it 'updates the user preferences with the grouping' do
+          post_graphql_mutation(mutation, current_user: user)
+
+          expect(response).to have_gitlab_http_status(:success)
+          expect(graphql_errors).to be_blank
+          expect(mutation_response['errors']).to be_blank
+          expect(mutation_response['userPreferences']['displaySettings']).to eq(display_settings)
+        end
+      end
+
+      context 'with an unsupported groupBy property' do
+        let(:display_settings) { { 'groupBy' => { 'property' => 'milestone' } } }
+
+        it 'returns a validation error' do
+          post_graphql_mutation(mutation, current_user: user)
+
+          expect(response).to have_gitlab_http_status(:success)
+          expect(mutation_response['errors']).to include('Display settings must be a valid json schema')
+          expect(mutation_response['userPreferences']).to be_nil
         end
       end
     end

@@ -43,7 +43,7 @@ RSpec.describe Banzai::Pipeline::IncidentManagement::TimelineEventPipeline do
     context 'when markdown contains links' do
       let(:markdown) { '[GitLab](https://gitlab.com)' }
 
-      it do
+      it "adds safe attributes to external links" do
         is_expected.to eq(
           %q(<p><a href="https://gitlab.com" rel="nofollow noreferrer noopener" target="_blank">GitLab</a></p>)
         )

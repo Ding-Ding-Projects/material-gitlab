@@ -1,7 +1,7 @@
 import { engineeringNotation } from '@gitlab/ui/src/utils/number_utils';
 import { SUPPORTED_FORMATS, getFormatter } from '~/lib/utils/unit_format';
 import { stringifyTime, parseSeconds } from '~/lib/utils/datetime/date_format_utility';
-import { getDateInPast } from '~/lib/utils/datetime/date_calculation_utility';
+import { nDaysBefore } from '~/lib/utils/datetime/date_calculation_utility';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 
 export const calculatePipelineCountPercentage = (a, b) => {
@@ -11,6 +11,9 @@ export const calculatePipelineCountPercentage = (a, b) => {
     const factor = 1000; // 2 digits for percentage + 1 to round correctly
     const an = BigInt(a);
     const bn = BigInt(b);
+    if (bn === 0n) {
+      return undefined;
+    }
     const ratio = Number((BigInt(factor) * an) / bn) / factor;
     if (Number.isFinite(ratio)) {
       return ratio * 100;
@@ -27,7 +30,7 @@ export const calculateDatesFromRelativeDays = (days) => {
   const today = new Date(new Date().setUTCHours(0, 0, 0, 0));
 
   return {
-    fromTime: getDateInPast(today, days),
+    fromTime: nDaysBefore(today, days, { utc: true }),
     toTime: today,
   };
 };

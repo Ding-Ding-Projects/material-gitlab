@@ -7,20 +7,31 @@ module API
     module Slack
       class Interactions < ::API::Base
         include Slack::Concerns::VerifiesRequest
+        include Slack::Concerns::LimitsWorkspaceRequests
 
         feature_category :integrations
 
         namespace 'integrations/slack' do
           desc 'Process Slack interaction events' do
             detail 'Processes interaction events from Slack'
+            success [
+              { code: 200 },
+              { code: 204, message: 'An error stopped the event from being processed' }
+            ]
+            failure [
+              { code: 401, message: 'Unauthorized' }
+            ]
             tags %w[integrations internal_operations]
           end
           route_setting :authorization, skip_granular_token_authorization: :slack_signature_auth
           post :interactions, urgency: :low do
             service_params = Gitlab::Json.safe_parse(params[:payload]).deep_symbolize_keys!
-            response = ::Integrations::SlackInteractionService.new(service_params).execute
 
             status :ok
+
+            next {} if slack_workspace_throttled?(:slack_app_interactions, service_params.dig(:team, :id))
+
+            response = ::Integrations::SlackInteractionService.new(service_params).execute
 
             response.payload
           rescue StandardError => e

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'AI Catalog', :js, feature_category: :workflow_catalog do
+RSpec.describe 'AI Catalog', :js, feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
 
   let_it_be(:project) { create(:project, :public, :in_group) }
@@ -27,8 +27,9 @@ RSpec.describe 'AI Catalog', :js, feature_category: :workflow_catalog do
 
       click_link(flow1.name)
 
-      expect(page).to have_content('Flow Description')
+      expect(page).to have_text('Flow Description')
 
+      click_more_actions_dropdown
       click_link('Edit')
 
       fill_edit_form_and_submit
@@ -62,7 +63,7 @@ RSpec.describe 'AI Catalog', :js, feature_category: :workflow_catalog do
 
     expect(page).to have_css('h1', text: 'Updated flow name')
 
-    expect(page).not_to have_content('Flow Description')
-    expect(page).to have_content('Updated flow description')
+    expect(page).to have_no_text('Flow Description')
+    expect(page).to have_text('Updated flow description')
   end
 end

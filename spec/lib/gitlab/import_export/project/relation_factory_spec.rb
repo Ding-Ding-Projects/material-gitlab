@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::ImportExport::Project::RelationFactory, :use_clean_rails_memory_store_caching, feature_category: :importers do
+RSpec.describe Gitlab::ImportExport::Project::RelationFactory, :use_clean_rails_memory_store_caching, :clean_gitlab_redis_shared_state, feature_category: :importers do
   let(:group) { create(:group, maintainers: importer_user) }
   let(:members_mapper) { double('members_mapper').as_null_object }
   let(:project) { create(:project, :repository, group: group) }
@@ -25,6 +25,12 @@ RSpec.describe Gitlab::ImportExport::Project::RelationFactory, :use_clean_rails_
     )
   end
 
+  shared_context 'with a stubbed importable project' do
+    let(:group) { build_stubbed(:group) }
+    let(:project) { build_stubbed(:project, group: group) }
+    let(:admin) { build_stubbed(:admin) }
+  end
+
   before do
     # Mocks an ActiveRecordish object with the dodgy columns
     stub_const('FooModel', Class.new)
@@ -43,6 +49,8 @@ RSpec.describe Gitlab::ImportExport::Project::RelationFactory, :use_clean_rails_
   end
 
   context 'hook object' do
+    include_context 'with a stubbed importable project'
+
     let(:relation_sym) { :hooks }
     let(:id) { 999 }
     let(:integration_id) { 99 }
@@ -88,10 +96,11 @@ RSpec.describe Gitlab::ImportExport::Project::RelationFactory, :use_clean_rails_
     end
 
     it 'has a nil token' do
-      expect(created_object.token).to eq(nil)
+      expect(created_object.token).to be_nil
     end
 
     context 'original service exists' do
+      let(:project) { create(:project) }
       let(:integration_id) { create(:integration, project: project).id }
 
       it 'does not have the original integration_id' do
@@ -176,7 +185,7 @@ RSpec.describe Gitlab::ImportExport::Project::RelationFactory, :use_clean_rails_
     end
 
     it 'has auto merge set to false' do
-      expect(created_object.merge_when_pipeline_succeeds).to eq(false)
+      expect(created_object.merge_when_pipeline_succeeds).to be(false)
     end
 
     it 'inserts backticks around username mentions' do
@@ -201,6 +210,40 @@ RSpec.describe Gitlab::ImportExport::Project::RelationFactory, :use_clean_rails_
         expect(created_object.target_project).to eq(project)
         expect(created_object).to be_valid
       end
+    end
+  end
+
+  context 'when a merge request is nested in another relation' do
+    let(:relation_sym) { :merge_request }
+
+    let(:members_mapper) do
+      Gitlab::ImportExport::MembersMapper.new(
+        exported_members: [{ 'id' => 111, 'access_level' => 30, 'source_type' => 'Project', 'user_id' => 3,
+                             'user' => { 'id' => admin.id, 'public_email' => admin.email, 'username' => admin.username } }],
+        user: importer_user,
+        importable: project)
+    end
+
+    let(:relation_hash) do
+      {
+        'iid' => 27,
+        'target_branch' => 'feature',
+        'source_branch' => 'feature_conflict',
+        'source_project_id' => project.id,
+        'target_project_id' => project.id,
+        'author_id' => admin.id,
+        'title' => 'MR1',
+        'state' => 'opened',
+        'diff_head_sha' => 'ABCD',
+        'source_branch_sha' => 'ABCD',
+        'target_branch_sha' => 'DCBA'
+      }
+    end
+
+    it 'creates the merge request without the diff_head_sha method', :aggregate_failures do
+      expect(created_object).to be_a(MergeRequest)
+      expect(created_object).to be_persisted
+      expect(created_object.iid).to eq(27)
     end
   end
 
@@ -256,6 +299,54 @@ RSpec.describe Gitlab::ImportExport::Project::RelationFactory, :use_clean_rails_
 
     it 'sets relative_position to nil so Issues::PlacementWorker can position it after import' do
       expect(created_object.relative_position).to be_nil
+    end
+
+    it 'does not build a dates source for an undated issue' do
+      expect(created_object.dates_source).to be_nil
+    end
+
+    context 'with imported dates' do
+      let(:due_date) { Date.new(2026, 12, 15) }
+      let(:additional_relation_attributes) { { 'due_date' => due_date.iso8601 } }
+
+      it 'saves a dates source for a legacy issue without an explicit type', :aggregate_failures do
+        created_object.save!
+
+        expect(created_object.reload.due_date).to eq(due_date)
+        expect(created_object.dates_source).to have_attributes(
+          namespace_id: project.project_namespace.id,
+          due_date: due_date, due_date_fixed: due_date, due_date_is_fixed: true
+        )
+      end
+
+      it 'propagates a dates source save error and rolls back the issue' do
+        allow(created_object.dates_source).to receive(:save).and_raise(ActiveRecord::StatementInvalid, 'insert failed')
+
+        expect { created_object.save! }.to raise_error(ActiveRecord::StatementInvalid, 'insert failed')
+        expect(project.issues).to be_empty
+      end
+
+      context 'for a type without the dates widget' do
+        let(:additional_relation_attributes) { super().merge('issue_type' => 'incident') }
+
+        it 'keeps the issue due date without building a dates source', :aggregate_failures do
+          created_object.save!
+
+          expect(created_object.reload.due_date).to eq(due_date)
+          expect(created_object.dates_source).to be_nil
+        end
+      end
+
+      context 'when a date is outside the dates source range' do
+        let(:due_date) { Date.new(999, 12, 31) }
+
+        it 'imports the issue with its original due date', :aggregate_failures do
+          created_object.save!
+
+          expect(created_object.reload.due_date).to eq(due_date)
+          expect(created_object.dates_source).to be_nil
+        end
+      end
     end
 
     context 'when issue_type is provided in the hash' do
@@ -371,6 +462,8 @@ RSpec.describe Gitlab::ImportExport::Project::RelationFactory, :use_clean_rails_
   end
 
   context 'pipeline setup' do
+    include_context 'with a stubbed importable project'
+
     let(:relation_sym) { :ci_pipelines }
     let(:relation_hash) do
       {
@@ -403,6 +496,8 @@ RSpec.describe Gitlab::ImportExport::Project::RelationFactory, :use_clean_rails_
   end
 
   context 'pipeline_schedule' do
+    include_context 'with a stubbed importable project'
+
     let(:relation_sym) { :pipeline_schedules }
     let(:value) { true }
     let(:relation_hash) do
@@ -427,7 +522,7 @@ RSpec.describe Gitlab::ImportExport::Project::RelationFactory, :use_clean_rails_
         let(:value) { v }
 
         it "the created object is not active" do
-          expect(created_object.active).to eq(false)
+          expect(created_object.active).to be(false)
         end
       end
     end
@@ -440,6 +535,8 @@ RSpec.describe Gitlab::ImportExport::Project::RelationFactory, :use_clean_rails_
   # `project_id`, `described_class.USER_REFERENCES`, noteable_id, target_id, and some project IDs are already
   # re-assigned by described_class.
   context 'Potentially hazardous foreign keys' do
+    include_context 'with a stubbed importable project'
+
     let(:dummy_int) { project.id + 1 } # to avoid setting an integer that equals the current project.id
     let(:relation_sym) { :hazardous_foo_model }
     let(:relation_hash) do
@@ -471,6 +568,8 @@ RSpec.describe Gitlab::ImportExport::Project::RelationFactory, :use_clean_rails_
   end
 
   context 'overrided model with pluralized name' do
+    include_context 'with a stubbed importable project'
+
     let(:dummy_int) { project.id + 1 } # to avoid setting an integer that equals the current project.id
     let(:relation_sym) { :metrics }
 
@@ -478,7 +577,7 @@ RSpec.describe Gitlab::ImportExport::Project::RelationFactory, :use_clean_rails_
       {
         'id' => dummy_int,
         'merge_request_id' => dummy_int,
-        'merged_at' => Time.now,
+        'merged_at' => Time.current,
         'merged_by_id' => dummy_int,
         'latest_closed_at' => nil,
         'latest_closed_by_id' => nil
@@ -491,6 +590,8 @@ RSpec.describe Gitlab::ImportExport::Project::RelationFactory, :use_clean_rails_
   end
 
   context 'Project references' do
+    include_context 'with a stubbed importable project'
+
     let(:dummy_int) { project.id + 1 } # to avoid setting an integer that equals the current project.id
     let(:relation_sym) { :project_foo_model }
     let(:relation_hash) do
@@ -536,9 +637,11 @@ RSpec.describe Gitlab::ImportExport::Project::RelationFactory, :use_clean_rails_
   end
 
   context 'encrypted attributes' do
+    include_context 'with a stubbed importable project'
+
     let(:relation_sym) { 'Ci::Variable' }
     let(:relation_hash) do
-      create(:ci_variable).as_json
+      build_stubbed(:ci_variable, project: project).as_json
     end
 
     it 'has no value for the encrypted attribute' do
@@ -547,6 +650,8 @@ RSpec.describe Gitlab::ImportExport::Project::RelationFactory, :use_clean_rails_
   end
 
   context 'event object' do
+    include_context 'with a stubbed importable project'
+
     let(:relation_sym) { :events }
     let(:relation_hash) do
       {
@@ -575,6 +680,8 @@ RSpec.describe Gitlab::ImportExport::Project::RelationFactory, :use_clean_rails_
   end
 
   describe 'approval object' do
+    include_context 'with a stubbed importable project'
+
     let(:relation_sym) { :approvals }
     let(:relation_hash) do
       {
@@ -596,11 +703,14 @@ RSpec.describe Gitlab::ImportExport::Project::RelationFactory, :use_clean_rails_
   end
 
   describe 'DesignManagement::Version object' do
+    include_context 'with a stubbed importable project'
+
+    let(:project) { build_stubbed(:project, group: group, project_namespace_id: non_existing_record_id) }
     let(:relation_sym) { :design_versions }
     let(:relation_hash) do
       {
         'sha' => SecureRandom.hex(20),
-        'created_at' => Time.now,
+        'created_at' => Time.current,
         'author_id' => 1,
         'actions' => [],
         'project_id' => project.id
@@ -693,6 +803,8 @@ RSpec.describe Gitlab::ImportExport::Project::RelationFactory, :use_clean_rails_
   end
 
   describe 'diff notes' do
+    include_context 'with a stubbed importable project'
+
     context 'when relation is a diff note' do
       let(:relation_sym) { :notes }
       let(:line_range) do
@@ -792,6 +904,8 @@ RSpec.describe Gitlab::ImportExport::Project::RelationFactory, :use_clean_rails_
   end
 
   describe 'note diff files' do
+    include_context 'with a stubbed importable project'
+
     let(:relation_sym) { :note_diff_file }
     let(:relation_hash) do
       {
@@ -832,6 +946,8 @@ RSpec.describe Gitlab::ImportExport::Project::RelationFactory, :use_clean_rails_
   end
 
   describe 'merge request diff files' do
+    include_context 'with a stubbed importable project'
+
     let(:relation_sym) { :merge_request_diff_files }
     let(:relation_hash) do
       {
@@ -938,6 +1054,104 @@ RSpec.describe Gitlab::ImportExport::Project::RelationFactory, :use_clean_rails_
       ).and_call_original
 
       created_object
+    end
+  end
+
+  context 'award_emoji object' do
+    let(:relation_sym) { :award_emoji }
+    let(:relation_hash) do
+      {
+        'id' => 1,
+        'name' => name,
+        'user_id' => importer_user.id,
+        'awardable_type' => 'Issue'
+      }
+    end
+
+    context 'when the name is a standard (TanukiEmoji) emoji' do
+      include_context 'with a stubbed importable project'
+
+      let(:name) { 'thumbsup' }
+
+      it 'creates the award emoji' do
+        expect(created_object).to be_a(AwardEmoji)
+        expect(created_object.name).to eq('thumbsup')
+      end
+    end
+
+    context 'when the name is a custom emoji present in the destination group hierarchy' do
+      let(:name) { 'partyparrot' }
+
+      before do
+        create(:custom_emoji, name: 'partyparrot', group: group)
+      end
+
+      it 'creates the award emoji' do
+        expect(created_object).to be_a(AwardEmoji)
+        expect(created_object.name).to eq('partyparrot')
+      end
+    end
+
+    context 'when the name is a custom emoji missing from the destination' do
+      let(:name) { 'doesnotexist' }
+
+      it 'skips creating the record' do
+        expect(created_object).to be_nil
+      end
+    end
+
+    context 'when importing into a personal namespace' do
+      let_it_be(:project) { create(:project, :repository) }
+
+      context 'when the name is a standard (TanukiEmoji) emoji' do
+        let(:name) { 'thumbsup' }
+
+        it 'creates the award emoji' do
+          expect(created_object).to be_a(AwardEmoji)
+          expect(created_object.name).to eq('thumbsup')
+        end
+      end
+
+      context 'when the name is a custom emoji' do
+        let(:name) { 'partyparrot' }
+
+        before do
+          # Custom emojis cannot be added to personal namespaces, but creating `partyparrot`
+          # in `group` to prevent potential false passing depending on method implementation
+          create(:custom_emoji, name: 'partyparrot', group: group)
+        end
+
+        it 'skips creating the record' do
+          expect(created_object).to be_nil
+        end
+      end
+    end
+
+    context 'when several emoji are imported' do
+      let(:name) { 'partyparrot' }
+
+      before do
+        create(:custom_emoji, name: 'partyparrot', group: group)
+      end
+
+      it 'queries custom emoji only once across factory instances' do
+        expect(Groups::CustomEmojiFinder).to receive(:new).once.and_call_original
+
+        2.times do
+          described_class.create( # rubocop:disable Rails/SaveBang -- Not ActiveRecord#create call, defined on described_class
+            relation_sym: relation_sym,
+            relation_hash: relation_hash,
+            relation_index: 1,
+            object_builder: Gitlab::ImportExport::Project::ObjectBuilder,
+            members_mapper: members_mapper,
+            user: importer_user,
+            importable: project,
+            import_source: ::Import::SOURCE_PROJECT_EXPORT_IMPORT,
+            excluded_keys: excluded_keys,
+            rewrite_mentions: true
+          )
+        end
+      end
     end
   end
 end

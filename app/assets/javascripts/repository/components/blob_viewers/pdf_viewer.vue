@@ -1,16 +1,11 @@
 <script>
 import { GlButton } from '@gitlab/ui';
 import PdfViewer from '~/blob/pdf/pdf_viewer.vue';
-import { __ } from '~/locale';
 import { PDF_MAX_FILE_SIZE, PDF_MAX_PAGE_LIMIT } from '../../constants';
 
 export default {
   name: 'RepositoryPdfViewer',
   components: { GlButton, PdfViewer },
-  i18n: {
-    tooLargeDescription: __('This PDF is too large to display. Please download to view.'),
-    tooLargeButtonText: __('Download PDF'),
-  },
   props: {
     blob: {
       type: Object,
@@ -41,10 +36,10 @@ export default {
     <pdf-viewer v-if="!tooLargeToDisplay" :pdf="url" @pdflabload="handleOnLoad" />
 
     <div v-else class="gl-flex gl-flex-col gl-items-center gl-p-5">
-      <p>{{ $options.i18n.tooLargeDescription }}</p>
+      <p>{{ __('This PDF is too large to display. Please download to view.') }}</p>
 
       <gl-button icon="download" category="secondary" variant="confirm" :href="url" download>{{
-        $options.i18n.tooLargeButtonText
+        __('Download PDF')
       }}</gl-button>
     </div>
   </div>

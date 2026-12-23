@@ -58,8 +58,8 @@ RSpec.describe 'Create test case', feature_category: :quality_management do
 
       it_behaves_like 'a mutation that returns top-level errors',
         errors: [
-          'The resource that you are attempting to access does not exist '\
-          'or you don\'t have permission to perform this action'
+          'The resource that you are attempting to access does not exist ' \
+            'or you don\'t have permission to perform this action'
         ]
     end
 
@@ -96,6 +96,12 @@ RSpec.describe 'Create test case', feature_category: :quality_management do
           it_behaves_like 'creates a new test case'
         end
 
+        it_behaves_like 'authorizing granular token permissions for GraphQL', :create_test_case do
+          let(:user) { current_user }
+          let(:boundary_object) { project }
+          let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+        end
+
         context 'when only required arguments are provided' do
           let(:variables) { super().slice(:project_path, :title) }
           let(:expected_description) { nil }
@@ -109,9 +115,9 @@ RSpec.describe 'Create test case', feature_category: :quality_management do
           let(:variables) { super().slice(:description) }
 
           it_behaves_like 'a mutation that returns top-level errors', errors: [
-            'Variable $createTestCaseInput of type CreateTestCaseInput! was provided '\
-            'invalid value for title (Expected value to not be null), '\
-            'projectPath (Expected value to not be null)'
+            'Variable $createTestCaseInput of type CreateTestCaseInput! was provided ' \
+              'invalid value for title (Expected value to not be null), ' \
+              'projectPath (Expected value to not be null)'
           ]
         end
 
@@ -129,8 +135,8 @@ RSpec.describe 'Create test case', feature_category: :quality_management do
 
         it_behaves_like 'a mutation that returns top-level errors',
           errors: [
-            'The resource that you are attempting to access does not exist '\
-            'or you don\'t have permission to perform this action'
+            'The resource that you are attempting to access does not exist ' \
+              'or you don\'t have permission to perform this action'
           ]
       end
     end

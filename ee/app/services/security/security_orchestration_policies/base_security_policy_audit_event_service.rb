@@ -19,7 +19,7 @@ module Security
       strong_memoize_attr :policy_management_project
 
       def unknown_user
-        Gitlab::Audit::DeletedAuthor.new(id: -4, name: 'Unknown User')
+        Gitlab::Audit::DeletedAuthor.new(id: Gitlab::Audit::NullAuthor::UNKNOWN_USER_AUTHOR_ID, name: 'Unknown User')
       end
 
       def policy_audit_event_author

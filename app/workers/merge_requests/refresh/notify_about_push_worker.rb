@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 # rubocop:disable Scalability/IdempotentWorker -- Sends an email
+# rubocop:disable Sidekiq/EnforceDatabaseHealthSignalDeferral -- Only reads and enqueues mailers, so deferring just delays push emails
 module MergeRequests
   module Refresh
     class NotifyAboutPushWorker
@@ -10,7 +11,6 @@ module MergeRequests
       feature_category :code_review_workflow
       urgency :low
       data_consistency :sticky
-      defer_on_database_health_signal :gitlab_main
 
       def perform(
         merge_request_id, user_id, new_commits_data, total_new_commits_count, existing_commits_data,
@@ -37,3 +37,4 @@ module MergeRequests
   end
 end
 # rubocop:enable Scalability/IdempotentWorker
+# rubocop:enable Sidekiq/EnforceDatabaseHealthSignalDeferral

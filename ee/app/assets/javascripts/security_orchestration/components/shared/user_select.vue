@@ -19,6 +19,7 @@ const createUserObject = (user) => ({
 });
 
 export default {
+  name: 'UserSelectEE',
   components: {
     GlAvatarLabeled,
     GlCollapsibleListbox,

@@ -106,8 +106,6 @@ RSpec.describe SystemAccess::SamlMicrosoftGroupSyncWorker, :aggregate_failures, 
       end
 
       context 'with a group in the hierarchy that has no group links' do
-        let(:subgroup_without_links) { create(:group, parent: group2) }
-
         before do
           stub_microsoft_groups([dept_users])
         end

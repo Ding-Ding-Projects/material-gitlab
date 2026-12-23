@@ -5,13 +5,13 @@ require 'spec_helper'
 RSpec.describe WorkItems::ParentLinks::CreateService, feature_category: :portfolio_management do
   describe '#execute' do
     let_it_be(:user, freeze: false) { create(:user) }
-    let_it_be(:project, freeze: false) { create(:project) }
+    let_it_be(:project, freeze: false) { create(:project, guests: user) }
     let_it_be(:work_item, freeze: false) { create(:work_item, project: project) }
     let_it_be(:task, freeze: false) { create(:work_item, :task, project: project) }
     let_it_be_with_reload(:task1) { create(:work_item, :task, project: project) }
     let_it_be_with_reload(:task2) { create(:work_item, :task, project: project) }
     let_it_be(:invalid_task) { build_stubbed(:work_item, :task, id: non_existing_record_id) }
-    let_it_be(:another_project, freeze: false) { (create :project) }
+    let_it_be(:another_project, freeze: false) { create :project, reporters: user }
     let_it_be(:other_project_task, freeze: false) { create(:work_item, :task, iid: 100, project: another_project) }
     let_it_be(:existing_parent_link, freeze: false) do
       create(:parent_link, work_item: task, work_item_parent: work_item)
@@ -28,11 +28,6 @@ RSpec.describe WorkItems::ParentLinks::CreateService, feature_category: :portfol
       create(:support_bot)
     end
 
-    before do
-      project.add_guest(user)
-      another_project.add_reporter(user)
-    end
-
     shared_examples 'returns not found error' do
       it 'returns error' do
         error = "No matching work item found. Make sure that you are adding a valid work item ID."
@@ -41,11 +36,11 @@ RSpec.describe WorkItems::ParentLinks::CreateService, feature_category: :portfol
       end
 
       it 'no relationship is created' do
-        expect { subject }.not_to change { parent_link_class.count }
+        expect { create_links }.not_to change { parent_link_class.count }
       end
     end
 
-    subject { described_class.new(work_item, user, params).execute }
+    subject(:create_links) { described_class.new(work_item, user, params).execute }
 
     context 'when the reference list is empty' do
       let(:params) { { issuable_references: [] } }
@@ -67,11 +62,11 @@ RSpec.describe WorkItems::ParentLinks::CreateService, feature_category: :portfol
       it_behaves_like 'returns not found error'
     end
 
-    context 'child and parent are the same work item' do
+    context 'when child and parent are the same work item' do
       let(:params) { { issuable_references: [work_item] } }
 
       it 'no relationship is created' do
-        expect { subject }.not_to change { parent_link_class.count }
+        expect { create_links }.not_to change { parent_link_class.count }
       end
     end
 
@@ -89,7 +84,7 @@ RSpec.describe WorkItems::ParentLinks::CreateService, feature_category: :portfol
         create(:parent_link, work_item_parent: parent_item, work_item: adjacent)
       end
 
-      subject { described_class.new(parent_item, user, { target_issuable: current_item }).execute }
+      subject(:create_links) { described_class.new(parent_item, user, { target_issuable: current_item }).execute }
 
       where(:adjacent_position, :expected_order) do
         -100 | lazy { [current_item, adjacent] }
@@ -103,7 +98,7 @@ RSpec.describe WorkItems::ParentLinks::CreateService, feature_category: :portfol
         end
 
         it 'sets relative positions' do
-          expect { subject }.to change { parent_link_class.count }.by(1)
+          expect { create_links }.to change { parent_link_class.count }.by(1)
           expect(parent_item.work_item_children_by_relative_position).to eq(expected_order)
         end
       end
@@ -119,7 +114,7 @@ RSpec.describe WorkItems::ParentLinks::CreateService, feature_category: :portfol
       end
 
       it 'creates relationships', :aggregate_failures do
-        expect { subject }.to change { parent_link_class.count }.by(2)
+        expect { create_links }.to change { parent_link_class.count }.by(2)
 
         tasks_parent = parent_link_class.where(work_item: [task1, task2]).map(&:work_item_parent).uniq
         expect(tasks_parent).to match_array([work_item])
@@ -134,7 +129,7 @@ RSpec.describe WorkItems::ParentLinks::CreateService, feature_category: :portfol
         end
 
         it 'changes the parent and triggers event', :aggregate_failures do
-          expect { subject }.to publish_event(WorkItems::WorkItemUpdatedEvent)
+          expect { create_links }.to publish_event(WorkItems::WorkItemUpdatedEvent)
             .with({
               id: previous_parent.id,
               namespace_id: previous_parent.namespace.id,
@@ -156,7 +151,7 @@ RSpec.describe WorkItems::ParentLinks::CreateService, feature_category: :portfol
         end
 
         it 'changes the parent and triggers event', :aggregate_failures do
-          expect { subject }.to publish_event(WorkItems::WorkItemUpdatedEvent)
+          expect { create_links }.to publish_event(WorkItems::WorkItemUpdatedEvent)
             .with({
               id: previous_parent1.id,
               namespace_id: previous_parent1.namespace.id,
@@ -177,7 +172,7 @@ RSpec.describe WorkItems::ParentLinks::CreateService, feature_category: :portfol
         let(:params) { { issuable_references: [task1, task2], relative_position: 1337 } }
 
         it 'creates relationships with given relative_position' do
-          result = subject
+          result = create_links
 
           expect(result[:created_references].first.relative_position).to eq(1337)
           expect(result[:created_references].second.relative_position).to eq(1337)
@@ -185,13 +180,13 @@ RSpec.describe WorkItems::ParentLinks::CreateService, feature_category: :portfol
       end
 
       it 'returns success status and created links', :aggregate_failures do
-        expect(subject.keys).to match_array([:status, :created_references])
-        expect(subject[:status]).to eq(:success)
-        expect(subject[:created_references].map(&:work_item_id)).to match_array([task1.id, task2.id])
+        expect(create_links.keys).to match_array([:status, :created_references])
+        expect(create_links[:status]).to eq(:success)
+        expect(create_links[:created_references].map(&:work_item_id)).to match_array([task1.id, task2.id])
       end
 
       it 'creates notes and records the events', :aggregate_failures do
-        expect { subject }.to change { WorkItems::ResourceLinkEvent.count }.by(2)
+        expect { create_links }.to change { WorkItems::ResourceLinkEvent.count }.by(2)
 
         work_item_notes = work_item.notes.last(2)
         resource_link_events = WorkItems::ResourceLinkEvent.last(2)
@@ -224,7 +219,7 @@ RSpec.describe WorkItems::ParentLinks::CreateService, feature_category: :portfol
               allow(instance).to receive(:create_notes).and_return(relate_child_note)
             end
 
-            expect { subject }
+            expect { create_links }
               .to change { WorkItems::ResourceLinkEvent.count }.by(1)
               .and not_change(Note, :count)
 
@@ -249,11 +244,11 @@ RSpec.describe WorkItems::ParentLinks::CreateService, feature_category: :portfol
         end
 
         it 'creates links only for non related tasks', :aggregate_failures do
-          expect { subject }
+          expect { create_links }
             .to change { parent_link_class.count }.by(1)
             .and change { WorkItems::ResourceLinkEvent.count }.by(1)
 
-          expect(subject[:created_references].map(&:work_item_id)).to match_array([task2.id])
+          expect(create_links[:created_references].map(&:work_item_id)).to match_array([task2.id])
           expect(work_item.notes.last.note).to eq("added #{task2.to_reference} as child item")
           expect(task2.notes.last.note).to eq("added #{work_item.to_reference} as parent item")
           expect(task.notes).to be_empty
@@ -273,18 +268,18 @@ RSpec.describe WorkItems::ParentLinks::CreateService, feature_category: :portfol
         let(:params) { { issuable_references: [task1, issue, other_project_task] } }
 
         it 'creates links only for valid children' do
-          expect { subject }.to change { parent_link_class.count }.by(2)
+          expect { create_links }.to change { parent_link_class.count }.by(2)
         end
 
         it 'returns error status' do
-          error = "#{issue.to_reference} cannot be added: it's not allowed to add this type of parent item. " \
+          error = "#{issue.to_reference} cannot be added: Issue items cannot have Issue items as children. " \
             "#{other_project_task.to_reference} cannot be added: parent must be in the same project or group as child."
 
           is_expected.not_to eq(service_error(error, http_status: 422))
         end
 
         it 'creates notes for valid links', :aggregate_failures do
-          subject
+          create_links
 
           expect(work_item.notes.last.note).to eq("added #{other_project_task.to_reference(full: true)} as child item")
           expect(task1.notes.last.note).to eq("added #{work_item.to_reference} as parent item")
@@ -299,7 +294,7 @@ RSpec.describe WorkItems::ParentLinks::CreateService, feature_category: :portfol
         let(:params) { { target_issuable: task1 } }
 
         it 'returns error status' do
-          error = "#{task1.to_reference} cannot be added: it's not allowed to add this type of parent item"
+          error = "#{task1.to_reference} cannot be added: Task items cannot have Task items as children"
 
           is_expected.to eq(service_error(error, http_status: 422))
         end
@@ -324,7 +319,7 @@ RSpec.describe WorkItems::ParentLinks::CreateService, feature_category: :portfol
         let(:params) { { issuable_references: [task1, invalid_task] } }
 
         it 'creates links only for valid IDs' do
-          expect { subject }.to change { parent_link_class.count }.by(1)
+          expect { create_links }.to change { parent_link_class.count }.by(1)
         end
       end
 

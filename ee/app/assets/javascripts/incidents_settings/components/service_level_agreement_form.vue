@@ -27,15 +27,6 @@ const units = {
 
 export default {
   name: 'ServiceLevelAgreementForm',
-  i18n: {
-    description: s__(
-      'IncidentSettings|Introduce a countdown timer in incident issues to better track Service Level Agreements (SLAs). The timer starts automatically when the incident is created, and sets a time limit for resolving the incident. When activated, the time to SLA countdown appears on all new incidents.',
-    ),
-    checkboxDetail: s__(
-      'IncidentSettings|When activated, this applies to all new incidents in the project.',
-    ),
-    validFeedback: s__('IncidentSettings|Time limit must be a multiple of 15 minutes.'),
-  },
   selectOptions: Object.values(units),
   units,
   components: {
@@ -115,12 +106,20 @@ export default {
   >
     <gl-form class="gl-pt-3" @submit.prevent="updateServiceLevelAgreementSettings">
       <p class="gl-leading-20">
-        {{ $options.i18n.description }}
+        {{
+          s__(
+            'IncidentSettings|Introduce a countdown timer in incident issues to better track Service Level Agreements (SLAs). The timer starts automatically when the incident is created, and sets a time limit for resolving the incident. When activated, the time to SLA countdown appears on all new incidents.',
+          )
+        }}
       </p>
       <gl-form-checkbox v-model="enabled" class="gl-my-4">
         <span>{{ s__('IncidentSettings|Activate "time to SLA" countdown timer') }}</span>
         <template #help>
-          {{ $options.i18n.checkboxDetail }}
+          {{
+            s__(
+              'IncidentSettings|When activated, this applies to all new incidents in the project.',
+            )
+          }}
         </template>
       </gl-form-checkbox>
       <gl-form-group
@@ -145,7 +144,7 @@ export default {
           />
         </div>
         <template v-if="showValidFeedback" #description>
-          {{ $options.i18n.validFeedback }}
+          {{ s__('IncidentSettings|Time limit must be a multiple of 15 minutes.') }}
         </template>
       </gl-form-group>
       <gl-button variant="confirm" type="submit" :disabled="disableSubmit" :loading="loading">

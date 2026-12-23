@@ -1,28 +1,21 @@
 <script>
-import { omit } from 'lodash-es';
+import { isEqual, omit } from 'lodash-es';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import AccessorUtilities from '~/lib/utils/accessor';
-import { historyPushState, parseBoolean } from '~/lib/utils/common_utils';
+import { historyPushState } from '~/lib/utils/common_utils';
 import { queryToObject, mergeUrlParams, removeParams } from '~/lib/utils/url_utility';
 import { s__ } from '~/locale';
 import BoardContent from '~/boards/components/board_content.vue';
 import BoardSettingsSidebar from '~/boards/components/board_settings_sidebar.vue';
 import BoardTopBar from '~/boards/components/board_top_bar.vue';
-import { TYPENAME_WORK_ITEMS_TYPE } from '~/graphql_shared/constants';
-import { convertToGraphQLId } from '~/graphql_shared/utils';
-import { TYPE_ISSUE } from '~/issues/constants';
 import { listsQuery, FilterFields, GroupByParamType } from 'ee_else_ce/boards/constants';
 import { formatBoardLists, filterVariables, FiltersInfo } from 'ee_else_ce/boards/boards_util';
 import activeBoardItemQuery from 'ee_else_ce/boards/graphql/client/active_board_item.query.graphql';
 import errorQuery from '../graphql/client/error.query.graphql';
-import { setError } from '../graphql/cache_updates';
+import { evictListItemsAndCount, setError } from '../graphql/cache_updates';
 
 export default {
   name: 'BoardApp',
-  i18n: {
-    fetchError: s__(
-      'Boards|An error occurred while fetching the board lists. Please reload the page.',
-    ),
-  },
   components: {
     BoardContent,
     BoardSettingsSidebar,
@@ -40,6 +33,7 @@ export default {
   ],
   data() {
     return {
+      activeBoardItem: undefined,
       boardLists: {},
       activeListId: '',
       boardId: this.initialBoardId,
@@ -51,7 +45,6 @@ export default {
     };
   },
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     activeBoardItem: {
       query: activeBoardItemQuery,
       variables() {
@@ -79,7 +72,9 @@ export default {
       error(error) {
         setError({
           error,
-          message: this.$options.i18n.fetchError,
+          message: s__(
+            'Boards|An error occurred while fetching the board lists. Please reload the page.',
+          ),
         });
       },
     },
@@ -110,24 +105,11 @@ export default {
       return this.activeListId ? this.boardLists[this.activeListId] : undefined;
     },
     formattedFilterParams() {
-      const filterInfo = FiltersInfo;
-      const filterFields = FilterFields;
-
-      filterFields[TYPE_ISSUE] = filterFields[TYPE_ISSUE].filter(
-        (field) => field !== 'types',
-      ).concat('workItemTypeIds');
-
-      filterInfo.types.remap = () => 'workItemTypeIds';
-      filterInfo.workItemTypeIds = {
-        negatedSupport: true,
-        transform: (val) => convertToGraphQLId(TYPENAME_WORK_ITEMS_TYPE, val),
-      };
-
       return filterVariables({
         filters: omit(this.filterParams, 'groupBy'),
         issuableType: this.issuableType,
-        filterInfo,
-        filterFields,
+        filterInfo: FiltersInfo,
+        filterFields: FilterFields,
         options: { hasCustomFieldsFeature: this.hasCustomFieldsFeature },
       });
     },
@@ -157,6 +139,33 @@ export default {
     setFilters(filters) {
       const filterParams = { ...filters };
       this.filterParams = filterParams;
+    },
+    submitFilters(filters) {
+      const previousVariables = this.listQueryVariables;
+      this.setFilters(filters);
+
+      if (isEqual(previousVariables, this.listQueryVariables)) {
+        this.refetchBoard();
+      }
+    },
+    refetchBoard() {
+      this.$apollo.getClient().refetchQueries({
+        include: [listsQuery[this.issuableType].query],
+        updateCache: (cache) => {
+          evictListItemsAndCount({
+            cache,
+            issuableType: this.issuableType,
+            listIds: Object.keys(this.boardLists),
+          });
+
+          if (this.isSwimlanesOn) {
+            cache.evict({
+              id: cache.identify({ __typename: 'Board', id: this.boardId }),
+              fieldName: 'epics',
+            });
+          }
+        },
+      });
     },
     setIsShowingEpicSwimlanes(value) {
       this.isShowingEpicsSwimlanes = value;
@@ -227,6 +236,7 @@ export default {
       :filters="filterParams"
       @switch-board="switchBoard"
       @set-filters="setFilters"
+      @submit-filters="submitFilters"
       @toggle-swimlanes="setIsShowingEpicSwimlanes"
       @update-board="refetchLists"
     />
@@ -253,7 +263,6 @@ export default {
       v-if="activeList"
       :list="activeList"
       :list-id="activeListId"
-      :board-id="boardId"
       :query-variables="listQueryVariables"
       @unset-active-id="setActiveId('')"
     />

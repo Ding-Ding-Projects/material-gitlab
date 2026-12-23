@@ -6,7 +6,7 @@ RSpec.describe Integrations::JiraEncodedUrlConstraint do
   let(:namespace_id) { 'group' }
   let(:project_id) { 'project' }
   let(:path) { "/#{namespace_id}/#{project_id}" }
-  let(:request) { double(:request, path: path, params: { namespace_id: namespace_id, project_id: project_id }) }
+  let(:request) { instance_double(ActionDispatch::Request, path: path, params: { namespace_id: namespace_id, project_id: project_id }) }
 
   describe '#matches?' do
     subject { described_class.new.matches?(request) }

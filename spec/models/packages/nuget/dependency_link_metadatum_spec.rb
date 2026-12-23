@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Packages::Nuget::DependencyLinkMetadatum, type: :model do
+RSpec.describe Packages::Nuget::DependencyLinkMetadatum, feature_category: :package_registry do
   describe 'relationships' do
     it { is_expected.to belong_to(:dependency_link) }
   end
@@ -25,7 +25,9 @@ RSpec.describe Packages::Nuget::DependencyLinkMetadatum, type: :model do
         nuget_metadatum = build('nuget_dependency_link_metadatum', dependency_link: nil)
 
         expect(nuget_metadatum).not_to be_valid
-        expect(nuget_metadatum.errors.to_a).to contain_exactly("Dependency link can't be blank", 'Package type must be NuGet')
+        expect(nuget_metadatum.errors.to_a).to contain_exactly(
+          "Dependency link can't be blank", 'Package type must be NuGet'
+        )
       end
     end
   end

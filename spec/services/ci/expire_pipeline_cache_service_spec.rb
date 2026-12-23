@@ -12,7 +12,6 @@ RSpec.describe Ci::ExpirePipelineCacheService, feature_category: :continuous_int
 
   describe '#execute' do
     it 'invalidates Etag caching for project pipelines path' do
-      pipelines_path = "/#{project.full_path}/-/pipelines.json"
       new_mr_pipelines_path = "/#{project.full_path}/-/merge_requests/new.json"
       pipeline_path = "/#{project.full_path}/-/pipelines/#{pipeline.id}.json"
       commit_pipelines_path = "/#{project.full_path}/-/commit/#{pipeline.sha}/pipelines.json"
@@ -22,7 +21,6 @@ RSpec.describe Ci::ExpirePipelineCacheService, feature_category: :continuous_int
       graphql_project_pipelines_path = "/api/graphql:project_pipelines/#{project.id}"
 
       expect_touched_etag_caching_paths(
-        pipelines_path,
         new_mr_pipelines_path,
         pipeline_path,
         commit_pipelines_path,
@@ -33,6 +31,18 @@ RSpec.describe Ci::ExpirePipelineCacheService, feature_category: :continuous_int
       )
 
       subject.execute(pipeline)
+    end
+
+    it 'expires a standalone pipeline without reloading it after a status change', :aggregate_failures do
+      Ci::Pipeline.find_by_id_and_partition(pipeline.id, pipeline.partition_id).update!(status: 'running')
+
+      expect_touched_etag_caching_paths(
+        "/#{project.full_path}/-/pipelines/#{pipeline.id}.json",
+        "/api/graphql:pipelines/id/#{pipeline.id}",
+        "/api/graphql:pipelines/sha/#{pipeline.sha}"
+      )
+
+      expect { described_class.new.execute(pipeline) }.not_to exceed_all_query_limit(0).for_model(Ci::Pipeline)
     end
 
     it 'invalidates the commit pipelines path using the sha without hitting Gitaly' do
@@ -105,16 +115,19 @@ RSpec.describe Ci::ExpirePipelineCacheService, feature_category: :continuous_int
     end
 
     context 'when the pipeline is triggered by another pipeline' do
-      let(:source) { create(:ci_sources_pipeline, pipeline: pipeline) }
+      let(:upstream) { create(:ci_pipeline, upstream_of: pipeline, sha: generate(:sha)) }
 
-      it 'updates the cache of dependent pipeline' do
-        # Sanity check: the dependent pipeline lives in another project, so its routes
-        # cannot be served by the record reuse and have to be loaded.
-        expect(source.source_project).not_to eq(project)
+      it 'expires both the current pipeline and its cross-project upstream', :aggregate_failures do
+        expect(upstream.project).not_to eq(project)
 
-        dependent_pipeline_path = "/#{source.source_project.full_path}/-/pipelines/#{source.source_pipeline.id}.json"
-
-        expect_touched_etag_caching_paths(dependent_pipeline_path)
+        expect_touched_etag_caching_paths(
+          "/#{project.full_path}/-/pipelines/#{pipeline.id}.json",
+          "/api/graphql:pipelines/id/#{pipeline.id}",
+          "/api/graphql:pipelines/sha/#{pipeline.sha}",
+          "/#{upstream.project.full_path}/-/pipelines/#{upstream.id}.json",
+          "/api/graphql:pipelines/id/#{upstream.id}",
+          "/api/graphql:pipelines/sha/#{upstream.sha}"
+        )
 
         subject.execute(pipeline)
       end
@@ -147,7 +160,8 @@ RSpec.describe Ci::ExpirePipelineCacheService, feature_category: :continuous_int
       expect { subject.execute(pipeline) }.not_to exceed_query_limit(control)
     end
 
-    it 'reuses the loaded project of the pipeline instead of reloading it', :aggregate_failures do
+    it 'reuses the loaded project for a child pipeline', :aggregate_failures do
+      create(:ci_pipeline, child_of: pipeline)
       subject.execute(pipeline)
 
       recorder = ActiveRecord::QueryRecorder.new { subject.execute(pipeline) }

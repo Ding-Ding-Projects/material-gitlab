@@ -33,6 +33,7 @@ export default {
       :class="alertClasses"
       class="js-dashboard-alerts-icon"
       name="warning"
+      :size="16"
       variant="subtle"
     />
     <span class="js-alert-count gl-text-subtle"> {{ alertCount }} </span>

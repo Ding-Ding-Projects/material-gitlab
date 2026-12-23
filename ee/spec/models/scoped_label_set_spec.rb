@@ -31,6 +31,105 @@ RSpec.describe ScopedLabelSet, feature_category: :portfolio_management do
     end
   end
 
+  describe '.filter_mutually_exclusive' do
+    let_it_be(:label) { create(:label, title: 'label') }
+    let_it_be(:other_scope_label) { create(:label, title: 'other::label1') }
+
+    let(:lock_on_merge) { false }
+
+    subject(:filtered_ids) do
+      described_class.filter_mutually_exclusive(
+        label_ids,
+        existing_label_ids: existing_label_ids,
+        label_ids_ordered_by_selection: label_ids_ordered_by_selection,
+        lock_on_merge: lock_on_merge
+      )
+    end
+
+    context 'when no labels are added' do
+      let(:existing_label_ids) { [kv_label1.id, kv_label2.id, label.id] }
+      let(:label_ids) { [kv_label1.id, kv_label2.id] }
+      let(:label_ids_ordered_by_selection) { label_ids }
+
+      it 'returns the label ids unchanged without loading the labels' do
+        expect(described_class).not_to receive(:from_label_ids)
+
+        expect(filtered_ids).to eq(label_ids)
+      end
+    end
+
+    context 'when adding a label to a scope that already has one' do
+      let(:existing_label_ids) { [kv_label1.id, label.id] }
+      let(:label_ids) { [kv_label1.id, label.id, kv_label2.id] }
+      let(:label_ids_ordered_by_selection) { [kv_label2.id] }
+
+      it 'keeps the added label and the labels outside the scope' do
+        expect(filtered_ids).to contain_exactly(label.id, kv_label2.id)
+      end
+    end
+
+    context 'when adding several labels to the same scope' do
+      let(:existing_label_ids) { [] }
+      let(:label_ids) { [kv_label1.id, kv_label2.id, label.id] }
+      let(:label_ids_ordered_by_selection) { [kv_label2.id, label.id, kv_label1.id] }
+
+      it 'keeps only the last selected label of the scope' do
+        expect(filtered_ids).to contain_exactly(kv_label1.id, label.id)
+      end
+    end
+
+    context 'when a scope with several labels gets no addition' do
+      let(:existing_label_ids) { [kv_label1.id, kv_label2.id] }
+      let(:label_ids) { [kv_label1.id, kv_label2.id, other_scope_label.id] }
+      let(:label_ids_ordered_by_selection) { [other_scope_label.id] }
+
+      it 'keeps every label of that scope' do
+        expect(filtered_ids).to contain_exactly(kv_label1.id, kv_label2.id, other_scope_label.id)
+      end
+    end
+
+    context 'when adding a label to a scope that holds a lock-on-merge label' do
+      let(:existing_label_ids) { [kv_label3.id] }
+      let(:label_ids) { [kv_label3.id, kv_label1.id] }
+      let(:label_ids_ordered_by_selection) { [kv_label1.id] }
+
+      it 'keeps only the last selected label' do
+        expect(filtered_ids).to contain_exactly(kv_label1.id)
+      end
+
+      context 'with lock_on_merge' do
+        let(:lock_on_merge) { true }
+
+        it 'drops the added label' do
+          expect(filtered_ids).to contain_exactly(kv_label3.id)
+        end
+      end
+    end
+
+    context 'with lock_on_merge when the scope holds no lock-on-merge label' do
+      let(:lock_on_merge) { true }
+      let(:existing_label_ids) { [kv_label1.id] }
+      let(:label_ids) { [kv_label1.id, kv_label2.id] }
+      let(:label_ids_ordered_by_selection) { [kv_label2.id] }
+
+      it 'keeps only the last selected label' do
+        expect(filtered_ids).to contain_exactly(kv_label2.id)
+      end
+    end
+
+    context 'when lock_on_merge is not given' do
+      it 'does not apply lock-on-merge' do
+        expect(
+          described_class.filter_mutually_exclusive(
+            [kv_label3.id, kv_label1.id],
+            existing_label_ids: [kv_label3.id],
+            label_ids_ordered_by_selection: [kv_label1.id]
+          )
+        ).to contain_exactly(kv_label1.id)
+      end
+    end
+  end
+
   describe '#valid?' do
     it 'returns true for not scoped labels' do
       label1 = build(:label, title: 'label1')

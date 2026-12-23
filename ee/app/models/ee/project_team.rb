@@ -21,9 +21,7 @@ module EE
 
     override :add_members
     def add_members(users, access_level, current_user: nil, expires_at: nil)
-      if group_member_lock && !users.all? { |user| bot_type_bypassing_group_member_lock?(user) }
-        return false
-      end
+      return false if group_member_lock && !users.all? { |user| bot_type_bypassing_group_member_lock?(user) }
 
       super
     end
@@ -47,7 +45,7 @@ module EE
     def bot_type_bypassing_group_member_lock?(user)
       user.project_bot? ||
         user.security_policy_bot? ||
-        (user.service_account? && user.composite_identity_enforced?)
+        user.composite_ai_service_account?
     end
 
     override :source_members_for_import

@@ -1,0 +1,10 @@
+---
+name: workplan_versions
+description: Records a version of the workplan each time its content changes
+feature_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/644824
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/283693
+rollout_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/649311
+milestone: '19.8'
+group: group::spec-driven development
+type: beta
+default_enabled: false

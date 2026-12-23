@@ -14,6 +14,7 @@ export const mockJobResponse = {
         inputsSpec: [],
         __typename: 'CiJob',
         manualJob: false,
+        jobDescription: null,
         name: 'artifact_job',
         source: null,
         detailedStatus: {
@@ -43,6 +44,18 @@ export const mockJobWithInputsResponse = {
   },
 };
 
+export const mockJobWithDescriptionResponse = {
+  data: {
+    project: {
+      ...mockJobResponse.data.project,
+      job: {
+        ...mockJobResponse.data.project.job,
+        jobDescription: 'Unit tests for the application',
+      },
+    },
+  },
+};
+
 export const mockManualJobResponse = {
   data: {
     project: {
@@ -56,6 +69,7 @@ export const mockManualJobResponse = {
         inputsSpec: [],
         __typename: 'CiJob',
         manualJob: true,
+        jobDescription: null,
         name: 'artifact_job',
         source: null,
         detailedStatus: {
@@ -92,6 +106,7 @@ export const mockJobWithVariablesResponse = {
           __typename: 'CiManualVariableConnection',
         },
         inputsSpec: [],
+        jobDescription: null,
         name: 'manual_job',
         source: null,
         detailedStatus: {
@@ -181,36 +196,6 @@ export const mockPendingJobData = {
       button_title: 'Retry job',
       method: 'post',
       path: '/path',
-    },
-  },
-};
-
-export const mockPolicyJobResponse = {
-  data: {
-    project: {
-      id: 'gid://gitlab/Project/20',
-      job: {
-        id: 'gid://gitlab/Ci::Build/13051',
-        manualVariables: {
-          nodes: [],
-          __typename: 'CiManualVariableConnection',
-        },
-        inputsSpec: [],
-        __typename: 'CiJob',
-        manualJob: false,
-        name: 'sast-analyzer',
-        source: 'scan_execution_policy',
-        detailedStatus: {
-          id: 'success-13051-13051',
-          icon: 'status_success',
-          text: 'Passed',
-          detailsPath: '/root/ci-project/-/jobs/13051',
-          __typename: 'DetailedStatus',
-        },
-        startedAt: '',
-        createdAt: '2025-04-21T16:19:15Z',
-      },
-      __typename: 'Project',
     },
   },
 };

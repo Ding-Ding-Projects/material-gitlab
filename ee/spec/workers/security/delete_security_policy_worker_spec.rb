@@ -67,6 +67,74 @@ RSpec.describe Security::DeleteSecurityPolicyWorker, feature_category: :security
           .and change { Security::ApprovalPolicyRule.count }.by(-1)
           .and change { Security::Policy.count }.by(-1)
       end
+
+      # Concurrent policy syncs update these rows, so the deletion must not hold their locks until the end
+      context 'when a step fails after the approval rules are deleted' do
+        before do
+          calls = 0
+          allow_next_found_instance_of(Security::Policy) do |security_policy|
+            allow(security_policy).to receive(:delete_policy_violations).and_wrap_original do |method|
+              calls += 1
+              raise ActiveRecord::QueryCanceled if calls == 1
+
+              method.call
+            end
+          end
+        end
+
+        it 'keeps the approval rules it already deleted', :aggregate_failures do
+          expect { perform }.to raise_error(ActiveRecord::QueryCanceled)
+
+          expect(ApprovalProjectRule).not_to exist(approval_project_rule.id)
+          expect(ApprovalMergeRequestRule).not_to exist(approval_merge_request_rule.id)
+          expect(Security::ScanResultPolicyViolation).to exist(violation.id)
+          expect(Security::ApprovalPolicyRule).to exist(approval_policy_rule.id)
+          expect(Security::Policy).to exist(policy.id)
+        end
+
+        it 'deletes the remaining records on retry', :aggregate_failures do
+          expect { perform }.to raise_error(ActiveRecord::QueryCanceled)
+            .and change { ApprovalProjectRule.exists?(approval_project_rule.id) }.to(false)
+
+          described_class.new.perform(policy_id)
+
+          expect(Security::ScanResultPolicyViolation).not_to exist(violation.id)
+          expect(SoftwareLicensePolicy).not_to exist(license_policy.id)
+          expect(Security::ApprovalPolicyRule).not_to exist(approval_policy_rule.id)
+          expect(Security::Policy).not_to exist(policy.id)
+        end
+      end
+
+      context 'when deleting a batch of scan result policy reads fails' do
+        let_it_be(:reads) do
+          create_list(:scan_result_policy_read, 2, approval_policy_rule: approval_policy_rule,
+            security_orchestration_policy_configuration: policy.security_orchestration_policy_configuration)
+        end
+
+        before do
+          stub_const('Security::Policy::SCAN_RESULT_POLICY_READS_DELETE_BATCH_SIZE', 1)
+
+          calls = 0
+          allow(Security::ScanResultPolicyRead).to receive(:id_in).and_wrap_original do |method, *args|
+            calls += 1
+            raise ActiveRecord::QueryCanceled if calls == 2
+
+            method.call(*args)
+          end
+        end
+
+        it 'keeps the deleted batch and deletes the remaining records on retry', :aggregate_failures do
+          expect { perform }.to raise_error(ActiveRecord::QueryCanceled)
+            .and change { Security::ScanResultPolicyRead.where(id: reads).count }.from(2).to(1)
+          expect(Security::ApprovalPolicyRule).to exist(approval_policy_rule.id)
+
+          described_class.new.perform(policy_id)
+
+          expect(Security::ScanResultPolicyRead.where(id: reads)).to be_empty
+          expect(Security::ApprovalPolicyRule).not_to exist(approval_policy_rule.id)
+          expect(Security::Policy).not_to exist(policy.id)
+        end
+      end
     end
 
     context 'when the security policy does not exist' do

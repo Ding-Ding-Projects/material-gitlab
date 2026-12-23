@@ -13,22 +13,22 @@ export default {
 
 <template>
   <article>
-    <slot name="alert"></slot>
+    <slot name="alert" />
 
     <page-heading>
       <template v-if="glSlots().heading" #heading>
-        <slot name="heading"></slot>
+        <slot name="heading" />
       </template>
 
       <template v-if="glSlots().description" #description>
-        <slot name="description"></slot>
+        <slot name="description" />
       </template>
 
       <template v-if="glSlots().actions" #actions>
-        <slot name="actions"></slot>
+        <slot name="actions" />
       </template>
     </page-heading>
 
-    <slot></slot>
+    <slot />
   </article>
 </template>

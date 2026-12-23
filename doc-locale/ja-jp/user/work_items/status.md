@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "作業アイテムのワークフローにおける特定のステップ（「進行中」、「完了」、「実施しない」）で、カテゴリに属し、バイナリ状態（オープン/クローズ）にマップされます。"
 title: ステータス
 ---

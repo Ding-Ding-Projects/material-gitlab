@@ -26,12 +26,23 @@ module Gitlab
           desired_partitions - current_partitions
         end
 
+        # Skips SlidingListStrategy's spare partition: replicated ci_partitions rows already give a replica headroom
+        def missing_partitions_for_replica
+          missing_partitions
+        end
+
         def validate_and_fix; end
 
         def after_adding_partitions; end
 
         def extra_partitions
-          []
+          possibly_extra = current_partitions[0...-1] # Never consider the most recent partition
+
+          possibly_extra.take_while { |partition| detach_partition_if.call(partition) }
+        end
+
+        def detachable_since(partition)
+          ::Ci::Partition.archived_since(partition.values)
         end
 
         def active_partition

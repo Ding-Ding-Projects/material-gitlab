@@ -31,7 +31,7 @@ RSpec.describe Gitlab::X509::Signature, feature_category: :source_code_managemen
 
   it_behaves_like 'signature with type checking', :x509
 
-  context 'commit signature' do
+  context 'for commit signature' do
     let(:certificate_attributes) do
       {
         subject_key_identifier: X509Helpers::User1.certificate_subject_key_identifier,
@@ -43,7 +43,7 @@ RSpec.describe Gitlab::X509::Signature, feature_category: :source_code_managemen
       }
     end
 
-    context 'verified signature' do
+    context 'with verified signature' do
       context 'with trusted certificate store' do
         it_behaves_like 'x509 signature with trusted certificate store', user_helper: X509Helpers::User1
       end
@@ -95,14 +95,15 @@ RSpec.describe Gitlab::X509::Signature, feature_category: :source_code_managemen
     it_behaves_like 'x509 signature invalid scenarios'
   end
 
-  context 'certificate_crl' do
+  context 'with certificate_crl' do
     describe 'valid crlDistributionPoints' do
       before do
-        allow_any_instance_of(described_class).to receive(:get_certificate_extension).and_call_original
-
-        allow_any_instance_of(described_class).to receive(:get_certificate_extension)
-          .with('crlDistributionPoints')
-          .and_return("\nFull Name:\n  URI:http://ch.siemens.com/pki?ZZZZZZA2.crl\n  URI:ldap://cl.siemens.net/CN=ZZZZZZA2,L=PKI?certificateRevocationList\n  URI:ldap://cl.siemens.com/CN=ZZZZZZA2,o=Trustcenter?certificateRevocationList\n")
+        allow_next_instance_of(described_class) do |instance|
+          allow(instance).to receive(:get_certificate_extension).and_call_original
+          allow(instance).to receive(:get_certificate_extension)
+            .with('crlDistributionPoints')
+            .and_return("\nFull Name:\n  URI:http://ch.siemens.com/pki?ZZZZZZA2.crl\n  URI:ldap://cl.siemens.net/CN=ZZZZZZA2,L=PKI?certificateRevocationList\n  URI:ldap://cl.siemens.com/CN=ZZZZZZA2,o=Trustcenter?certificateRevocationList\n")
+        end
       end
 
       it 'creates an issuer' do
@@ -112,11 +113,12 @@ RSpec.describe Gitlab::X509::Signature, feature_category: :source_code_managemen
 
     describe 'valid crlDistributionPoints providing multiple http URIs' do
       before do
-        allow_any_instance_of(described_class).to receive(:get_certificate_extension).and_call_original
-
-        allow_any_instance_of(described_class).to receive(:get_certificate_extension)
-          .with('crlDistributionPoints')
-          .and_return("\nFull Name:\n  URI:http://cdp1.pca.dfn.de/dfn-ca-global-g2/pub/crl/cacrl.crl\n\nFull Name:\n  URI:http://cdp2.pca.dfn.de/dfn-ca-global-g2/pub/crl/cacrl.crl\n")
+        allow_next_instance_of(described_class) do |instance|
+          allow(instance).to receive(:get_certificate_extension).and_call_original
+          allow(instance).to receive(:get_certificate_extension)
+            .with('crlDistributionPoints')
+            .and_return("\nFull Name:\n  URI:http://cdp1.pca.dfn.de/dfn-ca-global-g2/pub/crl/cacrl.crl\n\nFull Name:\n  URI:http://cdp2.pca.dfn.de/dfn-ca-global-g2/pub/crl/cacrl.crl\n")
+        end
       end
 
       it 'extracts the first URI' do
@@ -125,13 +127,13 @@ RSpec.describe Gitlab::X509::Signature, feature_category: :source_code_managemen
     end
   end
 
-  context 'email' do
+  context 'for email' do
     it_behaves_like 'x509 signature email extraction'
   end
 
   it_behaves_like 'x509 signature signed_by_user', user_helper: X509Helpers::User1
 
-  context 'tag signature' do
+  context 'for tag signature' do
     let(:signature_text) { X509Helpers::User1.signed_tag_signature }
     let(:signed_text) { X509Helpers::User1.signed_tag_base_data }
 
@@ -155,7 +157,7 @@ RSpec.describe Gitlab::X509::Signature, feature_category: :source_code_managemen
       }
     end
 
-    context 'verified signature' do
+    context 'with verified signature' do
       it_behaves_like 'x509 signature tag verification',
         user_helper: X509Helpers::User1
     end

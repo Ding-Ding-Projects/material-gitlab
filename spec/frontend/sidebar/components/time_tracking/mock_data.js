@@ -26,7 +26,7 @@ export const getIssueTimelogsQueryResponse = {
             },
             summary: 'A summary',
             userPermissions: {
-              adminTimelog: true,
+              deleteTimelog: true,
               __typename: 'TimelogPermissions',
             },
           },
@@ -43,7 +43,7 @@ export const getIssueTimelogsQueryResponse = {
             note: null,
             summary: 'A summary',
             userPermissions: {
-              adminTimelog: false,
+              deleteTimelog: false,
               __typename: 'TimelogPermissions',
             },
           },
@@ -64,7 +64,7 @@ export const getIssueTimelogsQueryResponse = {
             },
             summary: null,
             userPermissions: {
-              adminTimelog: false,
+              deleteTimelog: false,
               __typename: 'TimelogPermissions',
             },
           },
@@ -100,7 +100,7 @@ export const getMrTimelogsQueryResponse = {
             },
             summary: null,
             userPermissions: {
-              adminTimelog: true,
+              deleteTimelog: true,
               __typename: 'TimelogPermissions',
             },
           },
@@ -117,7 +117,7 @@ export const getMrTimelogsQueryResponse = {
             note: null,
             summary: null,
             userPermissions: {
-              adminTimelog: true,
+              deleteTimelog: true,
               __typename: 'TimelogPermissions',
             },
           },
@@ -138,7 +138,7 @@ export const getMrTimelogsQueryResponse = {
             },
             summary: null,
             userPermissions: {
-              adminTimelog: true,
+              deleteTimelog: true,
               __typename: 'TimelogPermissions',
             },
           },

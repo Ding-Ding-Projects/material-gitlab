@@ -46,7 +46,7 @@ RSpec.describe Resolvers::Ci::PipelineAnalyticsResolver, :click_house, feature_c
   end
 
   shared_examples 'it returns nils' do
-    it do # # rubocop:disable RSpec/ExampleWithoutDescription -- Shared examples title is self explanatory
+    it 'returns nil' do
       result = resolve_statistics(project, {})
 
       expect(result).to be_nil
@@ -169,6 +169,58 @@ RSpec.describe Resolvers::Ci::PipelineAnalyticsResolver, :click_house, feature_c
 
           expect(validator).to be_a(GraphQL::Schema::Validator::LengthValidator)
           expect(validator.instance_variable_get(:@maximum)).to eq(described_class::MAX_SUBGROUP_PATHS)
+        end
+      end
+    end
+
+    context 'with name_search argument' do
+      let_it_be(:container) { project }
+
+      it 'passes name_search to both analytics services' do
+        expect(::Ci::CollectAggregatePipelineAnalyticsService).to receive(:new)
+          .with(hash_including(name_search: 'tier-1'))
+          .and_call_original
+        expect(::Ci::CollectTimeSeriesPipelineAnalyticsService).to receive(:new)
+          .with(hash_including(name_search: 'tier-1'))
+          .and_call_original
+
+        resolve_statistics(container, { name_search: 'tier-1' })
+      end
+
+      it 'passes nil name_search when not provided' do
+        expect(::Ci::CollectAggregatePipelineAnalyticsService).to receive(:new)
+          .with(hash_including(name_search: nil))
+          .and_call_original
+
+        resolve_statistics(container, {})
+      end
+
+      it 'configures length validation on name_search' do
+        argument = described_class.arguments['nameSearch']
+        validator = argument.instance_variable_get(:@own_validators).first
+
+        expect(validator).to be_a(GraphQL::Schema::Validator::LengthValidator)
+        expect(validator.instance_variable_get(:@maximum)).to eq(::Ci::PipelineMetadata::NAME_MAX_LENGTH)
+      end
+
+      context 'when pipeline_analytics_siphon is disabled' do
+        before do
+          stub_feature_flags(pipeline_analytics_siphon: false)
+        end
+
+        it 'raises an argument error before resolving any field' do
+          expect(::Ci::CollectAggregatePipelineAnalyticsService).not_to receive(:new)
+          expect(Gitlab::Ci::Charts::WeekChart).not_to receive(:new)
+
+          expect_graphql_error_to_be_created(
+            Gitlab::Graphql::Errors::ArgumentError, /requires the `pipeline_analytics_siphon` feature flag/
+          ) do
+            resolve_statistics(container, { name_search: 'tier-1' })
+          end
+        end
+
+        it 'resolves normally when name_search is blank' do
+          expect(resolve_statistics(container, { name_search: '' }).keys).to include(:aggregate, :time_series)
         end
       end
     end

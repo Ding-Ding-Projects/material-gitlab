@@ -3,6 +3,15 @@
 module Ci
   module Inputs
     class Builder
+      include Gitlab::Utils::StrongMemoize
+
+      CIRCULAR_DEPENDENCY_ERROR = 'circular dependency detected between inputs'
+      # Each default is capped on its own, but many inputs together can still add up to several megabytes.
+      MAX_INTERPOLATED_DEFAULTS_BYTESIZE = 200.kilobytes
+      INTERPOLATED_DEFAULTS_TOO_LARGE_ERROR =
+        "interpolated default values exceed the maximum total size of #{MAX_INTERPOLATED_DEFAULTS_BYTESIZE} bytes"
+        .freeze
+
       TYPES = [
         ArrayInput,
         BooleanInput,
@@ -15,9 +24,11 @@ module Ci
       end
 
       # @param specs [Hash] A hash containing inputs specifications from `spec:inputs` config header
-      def initialize(specs)
+      # @param interpolate_defaults [Boolean] Whether a default can reference other inputs (`spec:inputs` only)
+      def initialize(specs, interpolate_defaults: false)
         @inputs = []
         @errors = []
+        @interpolate_defaults = interpolate_defaults
 
         return unless valid_specs?(specs)
 
@@ -37,21 +48,63 @@ module Ci
       end
 
       def validate_input_params!(params)
-        all_inputs.each_with_object({}) do |input, resolved_inputs|
-          context = params.merge(resolved_inputs)
+        resolve_inputs(params) do |input, context|
           input.validate_param!(params[input.name], context)
-          resolved_inputs[input.name] = input.actual_value(params[input.name], context)
         end
       end
 
       def to_params(params)
-        all_inputs.each_with_object({}) do |input, resolved_inputs|
-          context = params.merge(resolved_inputs)
-          resolved_inputs[input.name] = input.actual_value(params[input.name], context)
-        end
+        resolve_inputs(params)
       end
 
       private
+
+      def resolve_inputs(params)
+        inputs = ordered_inputs
+        # Resolving the defaults of a cycle only adds errors on top of the cycle error.
+        return input_names.index_with(nil) unless inputs
+
+        interpolated_bytesize = 0
+
+        inputs.each_with_object({}) do |input, resolved_inputs|
+          # Callers expect a key for every input, even the ones left unresolved past the limit.
+          if interpolated_bytesize > MAX_INTERPOLATED_DEFAULTS_BYTESIZE
+            resolved_inputs[input.name] = nil
+            next
+          end
+
+          context = params.merge(resolved_inputs)
+          yield(input, context) if block_given?
+          resolved_inputs[input.name] = input.actual_value(params[input.name], context)
+
+          next unless input.interpolates_default? && input.uses_default?(params[input.name])
+
+          interpolated_bytesize += resolved_inputs[input.name].to_s.bytesize
+          next if interpolated_bytesize <= MAX_INTERPOLATED_DEFAULTS_BYTESIZE
+
+          @errors |= [INTERPOLATED_DEFAULTS_TOO_LARGE_ERROR]
+        end
+      end
+
+      # @return [Array<BaseInput>, nil] nil when the inputs depend on each other in a cycle
+      def ordered_inputs
+        return all_inputs unless @interpolate_defaults
+
+        # Dependencies are strings, but input names may be symbols.
+        inputs_by_name = all_inputs.index_by { |input| input.name.to_s }
+        graph = inputs_by_name.transform_values { |input| input.dependencies & inputs_by_name.keys }
+
+        return all_inputs if graph.each_value.all?(&:empty?)
+
+        # rubocop:disable CodeReuse/ActiveRecord -- not an ActiveRecord object
+        Gitlab::Ci::YamlProcessor::Dag.order(graph).map { |name| inputs_by_name[name] }
+        # rubocop:enable CodeReuse/ActiveRecord
+      rescue TSort::Cyclic => e
+        # A cycle leaves the dependent defaults unresolvable, so record the error rather than raising.
+        @errors.push("#{CIRCULAR_DEPENDENCY_ERROR}: #{e.message}")
+        nil
+      end
+      strong_memoize_attr :ordered_inputs
 
       def build_inputs!(specs)
         specs.each do |input_name, spec|
@@ -63,7 +116,7 @@ module Ci
             next
           end
 
-          @inputs << input_type.new(name: input_name, spec: spec)
+          @inputs << input_type.new(name: input_name, spec: spec, interpolate_defaults: @interpolate_defaults)
         end
       end
 

@@ -12,11 +12,11 @@ Gitlab::Application.config.to_prepare do
 
   Gitlab::Database::Partitioning.register_models(
     [
-      AuditEvent,
       AuditEvents::UserAuditEvent,
       AuditEvents::GroupAuditEvent,
       AuditEvents::ProjectAuditEvent,
       AuditEvents::InstanceAuditEvent,
+      Authz::ProjectAuthorizations::RefreshEvent,
       BatchedGitRefUpdates::Deletion,
       Ci::BuildName,
       Ci::BuildNeed,
@@ -30,9 +30,11 @@ Gitlab::Application.config.to_prepare do
       Ci::JobDefinition,
       Ci::JobDefinitionInstance,
       Ci::JobInput,
+      Ci::JobIntervention,
       Ci::JobMessage,
       Ci::JobRuntimeEnvironment,
       Ci::Pipeline,
+      Ci::PipelineProcessingData,
       Ci::PipelineVariable,
       Ci::RunnerManagerBuild,
       Ci::RuntimeEnvironment,
@@ -50,10 +52,10 @@ Gitlab::Application.config.to_prepare do
       ProjectDailyStatistic,
       Users::GroupVisit,
       Users::ProjectVisit,
+      MergeRequestDiffFile,
       MergeRequest::CommitsMetadata,
       WebHookLog,
       MergeRequests::GeneratedRefCommit,
-      MergeRequests::MergeData,
       Gitlab::Database::BackgroundOperation::Worker,
       Gitlab::Database::BackgroundOperation::Job,
       Gitlab::Database::BackgroundOperation::WorkerCellLocal,
@@ -68,10 +70,13 @@ Gitlab::Application.config.to_prepare do
         Security::Finding,
         Analytics::ValueStreamDashboard::Count,
         Ci::FinishedBuildChSyncEvent,
+        Ci::TestBalancing::Assignment,
         Search::Zoekt::Task,
-        Ai::EventsCount,
+        Utilization::BillableUsage::DailyNamespaceAggregate,
         Ai::UsageEvent,
+        Ai::TokenDailyUsage,
         Geo::PipelineArtifactState,
+        GitlabSubscriptions::TrialUsage,
         Vulnerabilities::Archive,
         Vulnerabilities::ArchivedRecord,
         Vulnerabilities::ArchiveExport,
@@ -95,8 +100,12 @@ Gitlab::Application.config.to_prepare do
         Ai::DuoWorkflows::Checkpoint,
         Ai::DuoWorkflows::CheckpointBlob,
         Ai::DuoWorkflows::CheckpointHeader,
+        Ai::ProjectMemory,
         Analytics::KnowledgeGraph::CodeIndexingTask,
-        AuditEvents::AiAuditEvent
+        AuditEvents::AiAuditEvent,
+        MergeRequests::AiSuggestedReviewer,
+        MergeRequests::FinalRiskAssessment,
+        MergeRequests::RiskAssessment
       ])
   else
     Gitlab::Database::Partitioning.register_tables(
@@ -131,16 +140,21 @@ Gitlab::Application.config.to_prepare do
       ])
   end
 
-  # Enable partition management for the backfill table during merge_request_diff_files
-  # partitioning. This way new partitions will be created as the trigger syncs new
-  # rows across to this table.
   # rubocop:disable Database/AvoidIntRangePartitioning -- legacy usage
   Gitlab::Database::Partitioning.register_tables(
     [
+      # Both names are registered because only one of them is the partitioned table at any time.
+      # On GitLab.com, the SwapMergeRequestDiffCommitsTable post-deployment migration renames
+      # merge_request_diff_commits_b5377a7a34 to merge_request_diff_commits. Registering both covers
+      # the window between this code deploying and that migration running: PartitionManager#sync_partitions
+      # skips the name that is not partitioned.
       {
         limit_connection_names: %i[main],
-        table_name: 'merge_request_diff_files_99208b8fac',
-        partitioned_column: :merge_request_diff_id, strategy: :int_range, partition_size: 200_000_000
+        table_name: 'merge_request_diff_commits',
+        partitioned_column: :project_id,
+        strategy: :int_range,
+        partition_size: 2_000_000,
+        sequence_name: 'projects_id_seq'
       },
       {
         limit_connection_names: %i[main],
@@ -149,6 +163,17 @@ Gitlab::Application.config.to_prepare do
         strategy: :int_range,
         partition_size: 2_000_000,
         sequence_name: 'projects_id_seq'
+      },
+      # Unused and about to be dropped. Kept registered so that fresh databases get its partitions
+      # and dump db/structure.sql the same way as existing ones.
+      # Remove with the table drop: https://gitlab.com/gitlab-org/gitlab/-/work_items/639525
+      {
+        limit_connection_names: %i[main],
+        table_name: 'merge_requests_merge_data',
+        partitioned_column: :merge_request_id,
+        strategy: :int_range,
+        partition_size: 10_000_000,
+        sequence_name: 'merge_requests_id_seq'
       }
     ]
   )

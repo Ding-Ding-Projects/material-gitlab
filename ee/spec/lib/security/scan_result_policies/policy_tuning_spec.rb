@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe Security::ScanResultPolicies::PolicyTuning, feature_category: :security_policy_management do
   describe '#security_report_time_window' do

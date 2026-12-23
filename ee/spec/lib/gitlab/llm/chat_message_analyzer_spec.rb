@@ -2,16 +2,10 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::ChatMessageAnalyzer, feature_category: :duo_chat do
-  let_it_be(:organization) { create(:organization) }
-
-  let(:messages) { [create(:ai_conversation_message, content: 'What is the pipeline?')] }
+RSpec.describe Gitlab::Llm::ChatMessageAnalyzer, feature_category: :chat_engine do
+  let(:messages) { [build_stubbed(:ai_conversation_message, content: 'What is the pipeline?')] }
 
   subject(:result) { described_class.new(messages).execute }
-
-  before do
-    stub_feature_flags(work_item_legacy_url: true)
-  end
 
   describe '#execute', :freeze_time do
     it 'succeeds' do
@@ -28,10 +22,10 @@ RSpec.describe Gitlab::Llm::ChatMessageAnalyzer, feature_category: :duo_chat do
     context 'with reset' do
       let(:messages) do
         [
-          create(:ai_conversation_message, content: 'what?', timestamp: 1.second.ago),
-          create(:ai_conversation_message, :assistant, content: 'abc'),
-          create(:ai_conversation_message, content: '/reset'),
-          create(:ai_conversation_message, content: 'why?')
+          build_stubbed(:ai_conversation_message, content: 'what?', timestamp: 1.second.ago),
+          build_stubbed(:ai_conversation_message, :assistant, content: 'abc'),
+          build_stubbed(:ai_conversation_message, content: '/reset'),
+          build_stubbed(:ai_conversation_message, content: 'why?')
         ]
       end
 
@@ -51,9 +45,9 @@ RSpec.describe Gitlab::Llm::ChatMessageAnalyzer, feature_category: :duo_chat do
     context 'with previous question' do
       let(:messages) do
         [
-          create(:ai_conversation_message, content: 'what?', timestamp: 1.second.ago),
-          create(:ai_conversation_message, :assistant, content: 'abc'),
-          create(:ai_conversation_message, content: 'why?')
+          build_stubbed(:ai_conversation_message, content: 'what?', timestamp: 1.second.ago),
+          build_stubbed(:ai_conversation_message, :assistant, content: 'abc'),
+          build_stubbed(:ai_conversation_message, content: 'why?')
         ]
       end
 
@@ -71,8 +65,8 @@ RSpec.describe Gitlab::Llm::ChatMessageAnalyzer, feature_category: :duo_chat do
 
       context 'when current question does not have a referer URL' do
         before do
-          messages << create(:ai_conversation_message, referer_url: 'http://127.0.0.1:3000')
-          messages << create(:ai_conversation_message)
+          messages << build_stubbed(:ai_conversation_message, referer_url: 'http://127.0.0.1:3000')
+          messages << build_stubbed(:ai_conversation_message)
         end
 
         it 'does not include asked_on_the_same_page attribute' do
@@ -82,8 +76,8 @@ RSpec.describe Gitlab::Llm::ChatMessageAnalyzer, feature_category: :duo_chat do
 
       context 'when previous question does not have a referer URL' do
         before do
-          messages << create(:ai_conversation_message)
-          messages << create(:ai_conversation_message, referer_url: 'http://127.0.0.1:3000')
+          messages << build_stubbed(:ai_conversation_message)
+          messages << build_stubbed(:ai_conversation_message, referer_url: 'http://127.0.0.1:3000')
         end
 
         it 'does not include asked_on_the_same_page attribute' do
@@ -93,8 +87,8 @@ RSpec.describe Gitlab::Llm::ChatMessageAnalyzer, feature_category: :duo_chat do
 
       context 'when previous question has a different referer URL' do
         before do
-          messages << create(:ai_conversation_message, referer_url: 'http://127.0.0.1:3000')
-          messages << create(:ai_conversation_message, referer_url: 'http://127.0.0.1:3000/dashboard/')
+          messages << build_stubbed(:ai_conversation_message, referer_url: 'http://127.0.0.1:3000')
+          messages << build_stubbed(:ai_conversation_message, referer_url: 'http://127.0.0.1:3000/dashboard/')
         end
 
         it 'returns false for the asked_on_the_same_page attribute' do
@@ -104,8 +98,8 @@ RSpec.describe Gitlab::Llm::ChatMessageAnalyzer, feature_category: :duo_chat do
 
       context 'when previous question has the same referer URL' do
         before do
-          messages << create(:ai_conversation_message, referer_url: 'http://127.0.0.1:3000')
-          messages << create(:ai_conversation_message, referer_url: 'http://127.0.0.1:3000')
+          messages << build_stubbed(:ai_conversation_message, referer_url: 'http://127.0.0.1:3000')
+          messages << build_stubbed(:ai_conversation_message, referer_url: 'http://127.0.0.1:3000')
         end
 
         it 'returns true for the asked_on_the_same_page attribute' do
@@ -121,7 +115,7 @@ RSpec.describe Gitlab::Llm::ChatMessageAnalyzer, feature_category: :duo_chat do
     end
 
     context 'when current message contains url' do
-      let(:messages) { [create(:ai_conversation_message, content: content)] }
+      let(:messages) { [build_stubbed(:ai_conversation_message, content: content)] }
       let(:content) do
         project = create(:project)
         issue = create(:issue, project: project)
@@ -131,7 +125,7 @@ RSpec.describe Gitlab::Llm::ChatMessageAnalyzer, feature_category: :duo_chat do
         <<~CONTENT
           Summarize the following:
           #{Gitlab::Routing.url_helpers.group_epic_url(epic.group, epic)}
-          #{::Gitlab::UrlBuilder.instance.issue_url(issue)}
+          #{Gitlab::Routing.url_helpers.project_issue_url(project, issue)}
           #{Gitlab::Routing.url_helpers.project_pipeline_url(project, pipeline)}
           #{Gitlab::Routing.url_helpers.project_blob_url(project, 'readme.md')}
         CONTENT

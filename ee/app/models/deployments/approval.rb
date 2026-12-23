@@ -11,8 +11,10 @@ module Deployments
 
     belongs_to :approval_rule,
       class_name: 'ProtectedEnvironments::ApprovalRule',
-      foreign_key: :approval_rule_id,
       inverse_of: :deployment_approvals
+
+    # A database trigger sets project_id, so an approval just created reads its project through the deployment.
+    delegate :project, to: :deployment, prefix: true, allow_nil: true
 
     validates :user,
       presence: true,

@@ -39,8 +39,7 @@ module EE
       base.validates :max_issue_weight, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
       base.validates :limit_metric, inclusion: {
         in: LIMIT_METRIC_TYPES,
-        allow_blank: true,
-        allow_nil: true
+        allow_blank: true
       }
       base.validates :list_type,
         exclusion: { in: %w[assignee], message: ->(_object, _data) { _('Assignee lists not available with your current license') } },
@@ -119,23 +118,6 @@ module EE
       when ::WorkItems::Statuses::Custom::Status
         self.custom_status = new_status
         self.system_defined_status = nil
-      end
-    end
-
-    override :as_json
-    def as_json(options = {})
-      super.tap do |json|
-        if options.key?(:user)
-          json[:user] = ::UserSerializer.new.represent(user).as_json
-        end
-
-        if options.key?(:milestone)
-          json[:milestone] = MilestoneSerializer.new.represent(milestone).as_json
-        end
-
-        if options.key?(:iteration)
-          json[:iteration] = IterationSerializer.new.represent(iteration).as_json
-        end
       end
     end
 

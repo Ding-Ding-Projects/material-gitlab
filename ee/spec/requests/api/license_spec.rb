@@ -45,7 +45,7 @@ RSpec.describe API::License, :aggregate_failures, :api, feature_category: :plan_
       expect(response).to have_gitlab_http_status(:ok)
       expect(json_response['user_limit']).to eq 0
       expect(Date.parse(json_response['starts_at'])).to eq Date.new(1970, 1, 1)
-      expect(Date.parse(json_response['expires_at'])).to eq Date.today + 11.months
+      expect(Date.parse(json_response['expires_at'])).to eq Date.current + 11.months
       expect(json_response['active_users']).to eq 1
       expect(json_response['licensee']).not_to be_empty
       expect(json_response['add_ons']).to eq(license.add_ons)
@@ -156,7 +156,7 @@ RSpec.describe API::License, :aggregate_failures, :api, feature_category: :plan_
       expect(response).to have_gitlab_http_status(:created)
       expect(json_response['user_limit']).to eq 0
       expect(Date.parse(json_response['starts_at'])).to eq Date.new(1970, 1, 1)
-      expect(Date.parse(json_response['expires_at'])).to eq Date.today + 11.months
+      expect(Date.parse(json_response['expires_at'])).to eq Date.current + 11.months
       expect(json_response['active_users']).to eq 1
       expect(json_response['licensee']).not_to be_empty
     end
@@ -171,6 +171,37 @@ RSpec.describe API::License, :aggregate_failures, :api, feature_category: :plan_
       post api('/license', admin, admin_mode: true), params: { license: 'foo' }
 
       expect(response).to have_gitlab_http_status(:bad_request)
+    end
+
+    context 'with an offline cloud license carrying add-on products',
+      :clean_gitlab_redis_queues_metadata do
+      let(:restrictions) do
+        {
+          subscription_id: '0000001',
+          subscription_name: 'SUB-001',
+          add_on_products: {
+            duo_pro: [
+              {
+                quantity: 1,
+                started_on: Date.current.to_s,
+                expires_on: 1.year.from_now.to_date.to_s,
+                purchase_xid: 'A-S000001',
+                trial: false
+              }
+            ]
+          }
+        }
+      end
+
+      let(:gl_license) { build(:gitlab_license, :offline, restrictions: restrictions) }
+
+      it 'enqueues the add-on purchase provisioning' do
+        expect do
+          post api('/license', admin, admin_mode: true), params: { license: gl_license.export }
+        end.to change { ::GitlabSubscriptions::AddOnPurchases::OfflineCloudLicenseProvisionWorker.jobs.size }.by(1)
+
+        expect(response).to have_gitlab_http_status(:created)
+      end
     end
   end
 
@@ -305,6 +336,46 @@ RSpec.describe API::License, :aggregate_failures, :api, feature_category: :plan_
         expect(json_response['success']).to be true
       end
 
+      context 'when the same admin calls again within the rate limit window', :clean_gitlab_redis_rate_limiting do
+        let(:second_admin) { create(:admin) }
+
+        it 'throttles the second call and leaves other admins unaffected' do
+          put api(endpoint, admin, admin_mode: true)
+          expect(response).to have_gitlab_http_status(:accepted)
+
+          put api(endpoint, admin, admin_mode: true)
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+          expect(response.headers['Retry-After'].to_i).to eq(10.minutes.to_i)
+          expect(::Analytics::UsageTrends::CounterJobWorker).to have_received(:perform_async).once
+
+          put api(endpoint, second_admin, admin_mode: true)
+          expect(response).to have_gitlab_http_status(:accepted)
+        end
+
+        it 'does not consume the slot when the license does not exist' do
+          put api("/license/#{non_existing_record_id}/refresh_billable_users", admin, admin_mode: true)
+          expect(response).to have_gitlab_http_status(:not_found)
+
+          put api(endpoint, admin, admin_mode: true)
+          expect(response).to have_gitlab_http_status(:accepted)
+        end
+
+        context 'when the throttle_refresh_billable_users feature flag is disabled' do
+          before do
+            stub_feature_flags(throttle_refresh_billable_users: false)
+          end
+
+          it 'accepts every call' do
+            2.times do
+              put api(endpoint, admin, admin_mode: true)
+              expect(response).to have_gitlab_http_status(:accepted)
+            end
+
+            expect(::Analytics::UsageTrends::CounterJobWorker).to have_received(:perform_async).twice
+          end
+        end
+      end
+
       context "when license doesn't exist" do
         it "returns 404" do
           put api("/license/#{non_existing_record_id}/refresh_billable_users", admin, admin_mode: true)
@@ -340,8 +411,8 @@ RSpec.describe API::License, :aggregate_failures, :api, feature_category: :plan_
   describe 'GET /licenses' do
     let(:endpoint) { '/licenses' }
     let(:gl_licenses) do
-      [build(:gitlab_license, starts_at: Date.today - 10, expires_at: Date.today - 1, restrictions: { add_ons: { 'GitLab_FileLocks' => 1 }, active_user_count: 10 }),
-        build(:gitlab_license, starts_at: Date.today - 20, expires_at: Date.today + 1, restrictions: { add_ons: { 'GitLab_DeployBoard' => 1 }, active_user_count: 20 })]
+      [build(:gitlab_license, starts_at: Date.current - 10, expires_at: Date.current - 1, restrictions: { add_ons: { 'GitLab_FileLocks' => 1 }, active_user_count: 10 }),
+        build(:gitlab_license, starts_at: Date.current - 20, expires_at: Date.current + 1, restrictions: { add_ons: { 'GitLab_DeployBoard' => 1 }, active_user_count: 20 })]
     end
 
     let!(:licenses) do
@@ -369,7 +440,7 @@ RSpec.describe API::License, :aggregate_failures, :api, feature_category: :plan_
       expected_json_response = json_response.dup
 
       2.times do
-        expect(expected_json_response.shift.symbolize_keys).to contain_exactly(*license_json(licenses.pop))
+        expect(expected_json_response.shift.symbolize_keys).to match_array(license_json(licenses.pop))
       end
     end
 

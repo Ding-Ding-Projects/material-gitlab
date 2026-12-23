@@ -15,6 +15,8 @@ RSpec.describe Mutations::WorkItems::SavedViews::Unsubscribe, feature_category: 
     resolve(described_class, args: args, ctx: current_ctx)
   end
 
+  specify { expect(described_class).to require_graphql_authorizations(:unsubscribe_work_item_saved_view) }
+
   describe '#resolve' do
     context 'when the user is not logged in' do
       let(:current_ctx) { { current_user: nil } }
@@ -30,11 +32,12 @@ RSpec.describe Mutations::WorkItems::SavedViews::Unsubscribe, feature_category: 
       let_it_be(:guest_user) { create(:user, guest_of: [project]) }
       let(:current_ctx) { { current_user: guest_user } }
 
-      it 'allows unsubscription from the saved view' do
-        create(:user_saved_view, user: guest_user, saved_view: saved_view)
+      it 'allows unsubscription from the saved view', :aggregate_failures do
+        create(:user_saved_view, user: guest_user, saved_view: saved_view, namespace: project.project_namespace)
 
-        result = resolve_mutation(id: saved_view.to_global_id)
-
+        result = nil
+        expect { result = resolve_mutation(id: saved_view.to_global_id) }
+          .to change { WorkItems::SavedViews::UserSavedView.count }.by(-1)
         expect(result[:saved_view]).to eq(saved_view)
       end
     end
@@ -50,6 +53,22 @@ RSpec.describe Mutations::WorkItems::SavedViews::Unsubscribe, feature_category: 
 
           expect(result[:saved_view]).to eq(saved_view)
           expect(result[:errors]).to eq([])
+        end
+
+        it 'tracks the saved_view_unsubscribe internal event', :clean_gitlab_redis_shared_state do
+          expect { resolve_mutation(id: saved_view.to_global_id) }
+            .to trigger_internal_events('saved_view_unsubscribe')
+            .with(
+              category: 'Gitlab::WorkItems::Instrumentation::TrackingService',
+              user: current_user,
+              namespace: saved_view.namespace,
+              project: project,
+              additional_properties: { property: 'Planner' }
+            )
+            .and increment_usage_metrics(
+              'redis_hll_counters.count_distinct_user_id_from_saved_view_unsubscribe_weekly',
+              'redis_hll_counters.count_distinct_user_id_from_saved_view_unsubscribe_monthly'
+            )
         end
 
         it 'deletes the user saved view record' do
@@ -74,6 +93,11 @@ RSpec.describe Mutations::WorkItems::SavedViews::Unsubscribe, feature_category: 
         it 'does not change the user saved view count' do
           expect { resolve_mutation(id: saved_view.to_global_id) }
             .not_to change { WorkItems::SavedViews::UserSavedView.count }
+        end
+
+        it 'does not track the saved_view_unsubscribe event' do
+          expect { resolve_mutation(id: saved_view.to_global_id) }
+            .not_to trigger_internal_events('saved_view_unsubscribe')
         end
       end
     end

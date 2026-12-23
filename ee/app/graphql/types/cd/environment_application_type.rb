@@ -4,6 +4,7 @@ module Types
   module Cd
     class EnvironmentApplicationType < ::Types::BaseObject # rubocop:disable Graphql/AuthorizeTypes -- composite type; authorization is enforced by the parent environment and the nested application field
       graphql_name 'CdEnvironmentApplication'
+      feature_category :continuous_delivery
       description 'An application with services in a continuous deployment environment.'
 
       connection_type_class Types::CountableConnectionType

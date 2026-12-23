@@ -9,7 +9,7 @@
   }
 }
 
-.page-initialised  .content-wrapper {
+.page-initialised .content-wrapper {
   @apply gl-transition-padding;
 }
 
@@ -159,17 +159,6 @@
   }
 }
 
-.pikaday-container {
-  .pika-single {
-    margin-top: 2px;
-    width: 250px;
-  }
-
-  .dropdown-menu-toggle {
-    line-height: 20px;
-  }
-}
-
 .sidebar-collapsed-icon {
   font-size: 12px;
 }
@@ -255,7 +244,7 @@
     top: $calc-application-header-height;
 
     @include gl-container-width-down(lg, panel) {
-      z-index: 251;
+      z-index: $sidebar-z-index;
     }
   }
 
@@ -263,7 +252,7 @@
     @include gl-container-width-down(lg, panel) {
       @include right-sidebar;
       top: $calc-application-bars-height;
-      z-index: 251;
+      z-index: $sidebar-z-index;
     }
 
     @include gl-container-width-down(md, panel) {
@@ -388,7 +377,7 @@
     }
 
     &.is-merge-request {
-      @include gl-container-width-down(md, panel) {
+      @include gl-container-width-down(lg, panel) {
         overflow-y: scroll;
         overflow-x: hidden;
         -webkit-overflow-scrolling: touch;
@@ -498,7 +487,7 @@
     .sidebar-collapsed-container {
       &.with-sub-blocks .sub-block:hover,
       &:not(.with-sub-blocks):hover {
-        background-color: $gray-100;
+        background-color: var(--gl-action-neutral-background-color-hover);
       }
     }
 
@@ -557,8 +546,8 @@
       }
 
       .todo-undone {
-        color: $blue-600;
-        fill: $blue-600;
+        color: var(--gl-status-info-text-color);
+        fill: var(--gl-status-info-icon-color);
       }
 
       .author {
@@ -592,10 +581,6 @@
           margin: 0;
         }
       }
-    }
-
-    .issuable-header-btn {
-      display: none;
     }
 
     .multiple-users {
@@ -702,6 +687,24 @@
           drop-shadow(0 1px 0 var(--gl-background-color-default));
 }
 
+// Overlays the recommendation-reason status badge on the bottom-right of the
+// 24px reviewer avatar, mirroring the "cannot merge" merge-icon treatment.
+.suggested-reviewer-reason-icon {
+  top: 17px;
+  left: 18px;
+  filter: drop-shadow(1px 0 0 var(--gl-background-color-default))
+          drop-shadow(-1px 0 0 var(--gl-background-color-default))
+          drop-shadow(0 -1px 0 var(--gl-background-color-default))
+          drop-shadow(0 1px 0 var(--gl-background-color-default));
+}
+
+.suggested-reviewer-avatar .gl-avatar {
+  @apply gl-border-1;
+  @apply gl-border-dashed;
+  @apply gl-border-strong;
+  background-color: transparent;
+}
+
 .sidebar-help-wrap {
   .sidebar-help-state {
     margin: 16px -20px -20px;
@@ -726,10 +729,6 @@
 
 .time-tracker {
   .sidebar-collapsed-icon {
-    > .stopwatch-svg {
-      display: inline-block;
-    }
-
     svg {
       width: 16px;
       height: 16px;
@@ -752,5 +751,39 @@
 
   .compare-display-container {
     font-size: 13px;
+  }
+}
+
+.issuable-sidebar-in-detail-layout {
+  padding-inline: $gl-spacing-scale-3;
+
+  a:not(.btn) {
+    color: inherit;
+
+    &:hover {
+      @apply gl-text-link;
+    }
+  }
+
+  .gl-label .gl-label-link:hover {
+    color: inherit;
+  }
+
+  .title {
+    @apply gl-text-default;
+    line-height: $gl-line-height-20;
+  }
+
+  .value {
+    line-height: 1;
+  }
+
+  .no-value {
+    @apply gl-text-subtle;
+  }
+
+  .sidebar-collapsed-icon,
+  .hide-expanded {
+    display: none;
   }
 }

@@ -51,26 +51,34 @@ export default {
       loadCreateWorkItemModal: false,
     };
   },
+  mounted() {
+    // The disclosure item's `action` event carries the item, not the click, and a
+    // component-level `@click` doesn't receive the DOM event. Listen on the DOM instead.
+    this.$el.addEventListener('click', this.onClick);
+  },
+  beforeUnmount() {
+    this.$el.removeEventListener('click', this.onClick);
+  },
   methods: {
+    onClick(event) {
+      if (event.target.closest?.('.js-new-work-item-trigger')) {
+        this.handleCreateWorkItemClick(event);
+      }
+    },
     isInvitedMembers(groupItem) {
       return groupItem.component === TOP_NAV_INVITE_MEMBERS_COMPONENT;
     },
     isCreateWorkItem(groupItem) {
       return groupItem.component === CREATE_NEW_WORK_ITEM_MODAL;
     },
-    getCreateWorkItemItem(groupItem) {
-      // Make sure <gl-disclosure-dropdown-item> doesn't have an href so it's
-      // not rendered as <a> which prevents us from opening the create modal
-      return { ...groupItem, href: undefined };
-    },
     handleCreateWorkItemClick(event) {
-      if (event && isMetaClick(event)) {
-        // opening in a new tab
+      if (isMetaClick(event) || event.shiftKey) {
+        // let the browser open the link in a new tab or window
         return;
       }
 
       // don't follow the link for normal clicks - open in modal
-      event?.preventDefault?.();
+      event.preventDefault();
 
       this.loadCreateWorkItemModal = true;
       this.isCreateWorkItemModalVisible = true;
@@ -112,22 +120,20 @@ export default {
         <gl-disclosure-dropdown-item
           v-else-if="isCreateWorkItem(groupItem)"
           :key="`${groupItem.text}-modal-trigger`"
-          :item="getCreateWorkItemItem(groupItem)"
+          :item="groupItem"
+          class="js-new-work-item-trigger"
           data-testid="new-work-item-trigger"
-          @action="handleCreateWorkItemClick"
         />
         <gl-disclosure-dropdown-item v-else :key="groupItem.text" :item="groupItem" />
       </template>
     </gl-disclosure-dropdown-group>
     <create-work-item-modal
       v-if="loadCreateWorkItemModal"
-      :always-show-work-item-type-select="!isGroup"
       :creation-context="$options.CREATION_CONTEXT_SUPER_SIDEBAR"
       :full-path="fullPath"
       hide-button
       :is-group="isGroup"
       :visible="isCreateWorkItemModalVisible"
-      allow-any-namespace
       data-testid="new-work-item-modal"
       :create-source="$options.WORK_ITEM_CREATE_SOURCES.GLOBAL_NAV"
       @hide-modal="isCreateWorkItemModalVisible = false"

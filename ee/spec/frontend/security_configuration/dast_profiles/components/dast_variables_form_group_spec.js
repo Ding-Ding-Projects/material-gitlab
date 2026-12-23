@@ -113,9 +113,14 @@ describe('DastVariablesFormGroup', () => {
       expect(findModal().exists()).toBe(true);
     });
 
-    it('shows modal when add variable button is clicked', () => {
-      findAddVariableButton().vm.$emit('click');
-      expect(modalStub.createVariable).toHaveBeenCalled();
+    describe('when add variable button is clicked', () => {
+      beforeEach(() => {
+        findAddVariableButton().vm.$emit('click');
+      });
+
+      it('shows modal', () => {
+        expect(modalStub.createVariable).toHaveBeenCalled();
+      });
     });
 
     it('passes the correct pre-selected variables and edited variable to the modal', () => {

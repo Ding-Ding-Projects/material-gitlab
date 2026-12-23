@@ -2,7 +2,7 @@
 data_category: optional
 key_path: redis_hll_counters.epics_usage.g_project_management_users_epic_issue_added_from_epic
 description: Number of users creating an issue from an epic
-product_group: product_planning
+product_group: portfolio_planning
 product_categories:
 - portfolio_management
 value_type: number

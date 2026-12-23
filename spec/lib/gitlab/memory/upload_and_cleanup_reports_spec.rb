@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Memory::UploadAndCleanupReports, :aggregate_failures do
+RSpec.describe Gitlab::Memory::UploadAndCleanupReports, :aggregate_failures, feature_category: :durability_metrics do
   let(:uploader) { instance_double(Gitlab::Memory::ReportsUploader) }
   let(:logger) { instance_double(Gitlab::Memory::DiagnosticReportsLogger) }
 

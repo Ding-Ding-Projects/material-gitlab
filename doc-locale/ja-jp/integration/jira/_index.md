@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: Jira
 ---
 
@@ -44,12 +44,12 @@ GitLabで開発された[Jiraのイシューのインテグレーション](conf
 
 ### Jira開発パネル {#jira-development-panel}
 
-[Jira開発パネル](development_panel.md)を使用すると、関連するブランチ、コミット、マージリクエストなど、[イシューに関するGitLabアクティビティーを表示](https://support.atlassian.com/jira-software-cloud/docs/view-development-information-for-an-issue/)できます。Jira開発パネルを設定するには、次のようにします。
+[Jira開発パネル](development_panel.md)を使用すると、関連するブランチ、コミット、マージリクエストなど、[イシューに関するGitLabアクティビティを表示](https://support.atlassian.com/jira-software-cloud/docs/view-development-information-for-an-issue/)できます。Jira開発パネルを設定するには、次のようにします。
 
 - **Jira Cloud**では、GitLabで開発および保持されている[Jira Cloudアプリ用のGitLab](connect-app.md)を使用します。
 - **Jira Data CenterまたはJira Server**では、Atlassianで開発および保持されている[Jira DVCS connector](dvcs/_index.md)を使用します。
 
-## 機能の可用性 {#feature-availability}
+## 機能の提供状況 {#feature-availability}
 
 次の表に、JiraのイシューのインテグレーションとJira開発パネルで使用できる機能を示します。
 
@@ -59,11 +59,11 @@ GitLabで開発された[Jiraのイシューのインテグレーション](conf
 | GitLabでJiraのイシューIDをメンションすると、JiraのイシューにGitLabのイシューまたはマージリクエストが表示されます。                                                                                                                      | {{< icon name="check-circle" >}}はい。GitLabのイシューまたはマージリクエストのタイトルが記載されたJiraのコメントは、GitLabにリンクされています。最初のメンションは、Jiraのイシューの**Webリンク**にも追加されます。 | {{< icon name="check-circle" >}}はい。Jiraのイシューの[開発パネル](https://support.atlassian.com/jira-software-cloud/docs/view-development-information-for-an-issue/)に表示されます。 |
 | GitLabのコミットでJiraのイシューIDをメンションすると、Jiraのイシューにコミットメッセージが表示されます。                                                                                                                            | {{< icon name="check-circle" >}}はい。コミットメッセージ全体が、Jiraのイシューにコメントとして表示されます。また、**Webリンク**にも表示されます。各メッセージは、GitLabのコミットにリンクバックします。     | {{< icon name="check-circle" >}}はい。Jiraのイシューの開発パネルに表示されます。[Jiraスマートコミット](https://confluence.atlassian.com/fisheye/using-smart-commits-960155400.html)を使用すると、カスタムコメントが可能になります。 |
 | GitLabブランチ名でJiraのイシューIDをメンションすると、Jiraのイシューにブランチ名が表示されます。                                                                                                                          | {{< icon name="dotted-circle" >}}いいえ                                                                                                                                                   | {{< icon name="check-circle" >}}はい。Jiraのイシューの開発パネルに表示されます。 |
-| Jiraのイシューにタイムトラッキングを追加します。                                                                                                                                                                                  | {{< icon name="dotted-circle" >}}いいえ                                                                                                                                                   | {{< icon name="check-circle" >}}はい。Jiraスマートコミットを使用します。 |
+| Jiraイシューにタイムトラッキングを追加します。                                                                                                                                                                                  | {{< icon name="dotted-circle" >}}いいえ                                                                                                                                                   | {{< icon name="check-circle" >}}はい。Jiraスマートコミットを使用します。 |
 | GitLabのコミットまたはマージリクエストを使用して、Jiraのイシューを移行します。                                                                                                                                                    | {{< icon name="check-circle" >}}はい。1回の移行のみです。通常、Jiraのイシューを完了するために使用されます。                                                                                | {{< icon name="check-circle" >}}はい。Jiraスマートコミットを使用して、Jiraのイシューを任意の状態に移行することができます。 |
 | [Jiraのイシューのリストを表示します](configure.md#view-jira-issues)。                                                                                                                                                        | {{< icon name="check-circle" >}}可能                                                                                                                                                   | {{< icon name="dotted-circle" >}}いいえ |
-| [脆弱性のJiraのイシューを作成します](configure.md#create-a-jira-issue-for-a-vulnerability)。                                                                                                                    | {{< icon name="check-circle" >}}可能                                                                                                                                                   | {{< icon name="dotted-circle" >}}いいえ |
-| JiraのイシューからGitLabブランチを作成します。                                                                                                                                                                           | {{< icon name="dotted-circle" >}}いいえ                                                                                                                                                   | {{< icon name="check-circle" >}}はい。Jiraのイシューの開発パネルに表示されます。 |
+| [脆弱性のJiraイシューを作成します](configure.md#create-a-jira-issue-for-a-vulnerability)。                                                                                                                    | {{< icon name="check-circle" >}}可能                                                                                                                                                   | {{< icon name="dotted-circle" >}}いいえ |
+| JiraイシューからGitLabブランチを作成します。                                                                                                                                                                           | {{< icon name="dotted-circle" >}}いいえ                                                                                                                                                   | {{< icon name="check-circle" >}}はい。Jiraのイシューの開発パネルに表示されます。 |
 | GitLabのマージリクエスト、ブランチ名、または最後に環境に正常にデプロイされた後のブランチに対する最後の2,000件のコミットのいずれかで、JiraのイシューIDをメンションして、GitLabのデプロイをJiraのイシューに同期します。 | {{< icon name="dotted-circle" >}}いいえ                                                                                                                                                   | {{< icon name="check-circle" >}}はい。Jiraのイシューの開発パネルに表示されます。 |
 
 ## プライバシーに関する考慮事項 {#privacy-considerations}

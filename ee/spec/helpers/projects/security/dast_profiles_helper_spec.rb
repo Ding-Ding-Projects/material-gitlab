@@ -64,7 +64,7 @@ RSpec.describe Projects::Security::DastProfilesHelper, feature_category: :dynami
   describe "#edit_dast_scanner_profile_form_data" do
     subject(:edit_scanner_profile_form_data) { helper.edit_dast_scanner_profile_form_data(project, scanner_profile) }
 
-    let_it_be(:scanner_profile) { create(:dast_scanner_profile, project: project) }
+    let(:scanner_profile) { build_stubbed(:dast_scanner_profile, project: project) }
 
     before do
       allow(helper).to receive(:params).and_return({})
@@ -119,7 +119,7 @@ RSpec.describe Projects::Security::DastProfilesHelper, feature_category: :dynami
   describe "#edit_dast_site_profile_form_data" do
     subject(:edit_site_profile_form_data) { helper.edit_dast_site_profile_form_data(project, site_profile) }
 
-    let_it_be(:site_profile) { create(:dast_site_profile, project: project) }
+    let(:site_profile) { build_stubbed(:dast_site_profile, project: project) }
 
     before do
       allow(helper).to receive(:params).and_return({})

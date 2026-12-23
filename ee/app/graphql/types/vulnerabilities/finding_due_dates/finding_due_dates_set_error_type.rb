@@ -8,6 +8,8 @@ module Types
         graphql_name 'FindingDueDatesSetError'
         description 'Represents an error encountered while setting due dates for a vulnerability finding.'
 
+        authorize_granular_token parent_authorizes: :update_finding_due_date
+
         field :finding_uuid,
           String,
           null: true,

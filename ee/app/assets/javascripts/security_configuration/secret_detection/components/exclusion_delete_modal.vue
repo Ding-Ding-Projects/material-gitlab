@@ -19,12 +19,6 @@ export default {
       required: true,
     },
   },
-  i18n: {
-    title: s__('SecurityExclusions|Delete exclusion'),
-    description: s__(
-      'SecurityExclusions|You are about to delete the %{type} `%{value}` from the secret detection exclusions. Are you sure you want to continue?',
-    ),
-  },
   data() {
     return {
       isDeleting: false,
@@ -102,10 +96,16 @@ export default {
     modal-id="exclusion-delete-modal"
     :action-primary="modalActionPrimary"
     :action-cancel="modalActionCancel"
-    :title="$options.i18n.title"
+    :title="s__('SecurityExclusions|Delete exclusion')"
     @primary="deleteExclusion"
   >
-    <gl-sprintf :message="$options.i18n.description">
+    <gl-sprintf
+      :message="
+        s__(
+          'SecurityExclusions|You are about to delete the %{type} `%{value}` from the secret detection exclusions. Are you sure you want to continue?',
+        )
+      "
+    >
       <template #type>{{ typeLabel }}</template>
       <template #value
         ><strong>{{ exclusion.value }}</strong></template

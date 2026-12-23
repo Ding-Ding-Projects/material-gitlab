@@ -5,21 +5,44 @@ require 'spec_helper'
 RSpec.describe 'organization transfer support tracking', :aggregate_failures, feature_category: :organization do
   let(:valid_statuses) { Gitlab::Organizations::TransferSupportRegistry::VALID_STATUSES }
 
-  let(:org_sharded_tables) do
+  let(:organization_id_tables) do
     Gitlab::Database::Dictionary.entries.select do |entry|
-      sharded_by_organization?(entry)
+      organization_id_column?(entry)
     end
+  end
+
+  # Same definition as Gitlab::Organizations::TransferTracker#organization_column?,
+  # so snippet_organization_id and similar columns are covered too.
+  let(:tables_with_organization_id_column) do
+    ApplicationRecord.connection.select_values(<<~SQL).to_set
+      SELECT table_name
+      FROM information_schema.columns
+      WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
+        AND column_name LIKE '%organization_id'
+    SQL
   end
 
   describe 'registry file' do
     let(:registry) { Gitlab::Organizations::TransferSupportRegistry.registry }
 
+    it 'does not allow the todo status' do
+      registry.each do |table_name, status|
+        expect(status).not_to eq('todo'),
+          "Table '#{table_name}' has organization_transfer_support: todo in " \
+            "config/organizations/transfer_support.yml, which is no longer allowed. " \
+            "Set it to 'supported', 'no_work_needed', or a tracking issue URL " \
+            "(for example https://gitlab.com/gitlab-org/gitlab/-/issues/XXX). " \
+            "See https://docs.gitlab.com/development/organization/sharding/#add-transfer-service-support."
+      end
+    end
+
     it 'contains only valid status values' do
       registry.each do |table_name, status|
-        expect(status).to be_in(valid_statuses),
+        expect(Gitlab::Organizations::TransferSupportRegistry.valid_status?(status)).to be(true),
           "Table '#{table_name}' has invalid organization_transfer_support value '#{status}' " \
             "in config/organizations/transfer_support.yml. " \
-            "Must be one of: #{valid_statuses.join(', ')}"
+            "Must be one of: #{valid_statuses.join(', ')}, or a tracking issue URL " \
+            "matching #{Gitlab::Organizations::TransferSupportRegistry::ISSUE_URL_REGEXP.inspect}"
       end
     end
 
@@ -34,15 +57,15 @@ RSpec.describe 'organization transfer support tracking', :aggregate_failures, fe
       end
     end
 
-    it 'contains only organization-sharded tables' do
+    it 'contains only tables with an organization_id column' do
       registry.each_key do |table_name|
         entry = Gitlab::Database::Dictionary.entry(table_name)
         next unless entry # existence checked separately
 
-        expect(sharded_by_organization?(entry)).to be(true),
+        expect(organization_id_column?(entry)).to be(true),
           "Table '#{table_name}' is in config/organizations/transfer_support.yml " \
-            "but is not sharded by organization (sharding_key: #{entry.sharding_key}). " \
-            "Only organization-sharded tables belong in this registry."
+            "but has no organization_id column. " \
+            "Only tables that carry an organization_id column belong in this registry."
       end
     end
 
@@ -53,36 +76,38 @@ RSpec.describe 'organization transfer support tracking', :aggregate_failures, fe
     end
   end
 
-  describe 'tables sharded by organization_id' do
-    it 'requires an entry in the transfer support registry for all tables sharded by organization_id' do
-      org_sharded_tables.each do |entry|
+  describe 'tables with an organization_id column' do
+    it 'requires an entry in the transfer support registry for all tables with an organization_id column' do
+      organization_id_tables.each do |entry|
         transfer_support = entry.organization_transfer_support
 
         expect(transfer_support).to be_present,
-          "Table '#{entry.table_name}' is sharded by organization_id but missing " \
+          "Table '#{entry.table_name}' has an organization_id column but is missing " \
             "from config/organizations/transfer_support.yml. " \
-            "Add an entry with the appropriate status."
+            "Add an entry: 'supported' if a transfer service updates it, 'no_work_needed' if " \
+            "organization transfers never need to change it, or a tracking issue URL. " \
+            "See https://docs.gitlab.com/development/organization/sharding/#add-transfer-service-support."
       end
     end
 
     it 'requires a valid status value' do
-      org_sharded_tables.each do |entry|
+      organization_id_tables.each do |entry|
         transfer_support = entry.organization_transfer_support
         next unless transfer_support
 
-        expect(transfer_support).to be_in(valid_statuses),
+        expect(Gitlab::Organizations::TransferSupportRegistry.valid_status?(transfer_support)).to be(true),
           "Table '#{entry.table_name}' has invalid organization_transfer_support value '#{transfer_support}'. " \
-            "Must be one of: #{valid_statuses.join(', ')}"
+            "Must be one of: #{valid_statuses.join(', ')}, or a tracking issue URL " \
+            "matching #{Gitlab::Organizations::TransferSupportRegistry::ISSUE_URL_REGEXP.inspect}"
       end
     end
   end
 
-  def sharded_by_organization?(entry)
+  def organization_id_column?(entry)
     # skip 'organizations' table because we're not transferring any data from it
-    return unless entry.table_name != "organizations"
-    return unless entry.sharding_key.is_a?(Hash)
+    return false if entry.table_name == "organizations"
 
-    entry.sharding_key.invert["organizations"].present?
+    tables_with_organization_id_column.include?(entry.table_name)
   end
 
   # These tests validate that:
@@ -106,7 +131,7 @@ RSpec.describe 'organization transfer support tracking', :aggregate_failures, fe
     end
 
     let(:supported_tables) do
-      org_sharded_tables.select do |entry|
+      organization_id_tables.select do |entry|
         entry.organization_transfer_support == 'supported'
       end
     end
@@ -116,7 +141,7 @@ RSpec.describe 'organization transfer support tracking', :aggregate_failures, fe
         expect(@tracker.tracked_tables).to include(entry.table_name),
           "Table '#{entry.table_name}' has organization_transfer_support: supported " \
             "in config/organizations/transfer_support.yml but was not updated during any transfer spec. " \
-            "Either add test coverage, update the status to 'todo' if transfer support is " \
+            "Either add test coverage, update the status to a tracking issue URL if transfer support is " \
             "not yet implemented, or 'no_work_needed' if no transfer work is required."
       end
     end
@@ -124,6 +149,7 @@ RSpec.describe 'organization transfer support tracking', :aggregate_failures, fe
     it 'ensures tables updated during transfer are marked as supported' do
       @tracker.tracked_table_locations.each do |table_name, locations|
         entry = Gitlab::Database::Dictionary.entry(table_name)
+        next if entry.organization_transfer_support == 'no_work_needed'
 
         locations_text = locations.to_a.sort.map { |loc| "  - #{loc}" }.join("\n")
 
@@ -147,11 +173,31 @@ RSpec.describe 'organization transfer support tracking', :aggregate_failures, fe
 
       spec_files.each { |file| require file }
 
+      groups = transfer_group_examples(spec_files)
+      bypass_example_filters(groups)
+
       reporter = RSpec::Core::NullReporter
 
-      transfer_group_examples(spec_files).each do |group|
+      groups.each do |group|
         group.run(reporter)
       end
+
+      return if transfer_examples(groups).any? { |example| example.execution_result.status }
+
+      raise ArgumentError, "Expected transfer specs at **/#{transfer_path_pattern} to run but no examples were executed"
+    end
+
+    # The transfer specs are run manually, so they must not be pruned by the filters used to run
+    # this file (for example `--only-failures` on CI retries, or a `file:line` location filter).
+    # Otherwise no transfer example runs and every 'supported' table is reported as not updated.
+    def bypass_example_filters(groups)
+      groups.flat_map(&:descendants).each do |group|
+        RSpec.world.filtered_examples[group] = RSpec::Core::FilterManager.new.prune(group.examples)
+      end
+    end
+
+    def transfer_examples(groups)
+      groups.flat_map(&:descendants).flat_map(&:examples)
     end
 
     def transfer_spec_files

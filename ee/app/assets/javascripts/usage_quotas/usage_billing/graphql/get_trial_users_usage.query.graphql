@@ -3,12 +3,13 @@
 
 query getTrialUsersUsage(
   $namespacePath: ID
+  $organizationId: OrganizationsOrganizationID
   $first: Int
   $last: Int
   $after: String
   $before: String
 ) {
-  trialUsage(namespacePath: $namespacePath) {
+  trialUsage(namespacePath: $namespacePath, organizationId: $organizationId) {
     usersUsage {
       users(first: $first, last: $last, after: $after, before: $before) {
         nodes {

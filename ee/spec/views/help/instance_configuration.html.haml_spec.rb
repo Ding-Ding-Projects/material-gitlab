@@ -39,7 +39,111 @@ RSpec.describe 'help/instance_configuration', feature_category: :configuration d
       context 'when signed out' do
         it 'does not display incident management inbound alert rate limits' do
           render
-          expect(rendered).not_to have_content('Incident management inbound alert requests')
+          expect(rendered).to have_no_content('Incident management inbound alert requests')
+        end
+      end
+    end
+
+    context 'when audit_events_api rate limit is present' do
+      let_it_be(:user) { create(:user) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- Persisted user needed for sign_in
+
+      let(:expected_rate_limit) { 150 }
+
+      before do
+        Gitlab::CurrentSettings.current_application_settings.update!(audit_events_api_limit: expected_rate_limit)
+        sign_in(user)
+      end
+
+      context 'when admin_audit_log is licensed' do
+        before do
+          stub_licensed_features(admin_audit_log: true)
+        end
+
+        it 'displays the audit events API rate limit' do
+          render
+          expect(rendered).to have_content('Audit events API rate limits')
+          expect(rendered).to have_content("GET /audit_events[/:id] #{expected_rate_limit}")
+        end
+      end
+
+      context 'when admin_audit_log is not licensed' do
+        before do
+          stub_licensed_features(admin_audit_log: false, audit_events: false)
+        end
+
+        it 'does not display the audit events API rate limits section' do
+          render
+          expect(rendered).to have_no_content('Audit events API rate limits')
+        end
+      end
+    end
+
+    context 'when project_audit_events_api rate limit is present' do
+      let_it_be(:user) { create(:user) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- Persisted user needed for sign_in
+
+      let(:expected_rate_limit) { 150 }
+
+      before do
+        Gitlab::CurrentSettings.current_application_settings
+          .update!(project_audit_events_api_limit: expected_rate_limit)
+        sign_in(user)
+      end
+
+      context 'when audit_events is licensed' do
+        before do
+          stub_licensed_features(audit_events: true)
+        end
+
+        it 'displays the project audit events API rate limit' do
+          render
+          expect(rendered).to have_content('Audit events API rate limits')
+          expect(rendered).to have_content("GET /projects/:id/audit_events[/:audit_event_id] #{expected_rate_limit}")
+        end
+      end
+
+      context 'when audit_events is not licensed' do
+        before do
+          stub_licensed_features(audit_events: false)
+        end
+
+        it 'does not display the audit events API rate limits section' do
+          render
+          expect(rendered).to have_no_content('Audit events API rate limits')
+        end
+      end
+    end
+
+    context 'when group_audit_events_api rate limit is present' do
+      let_it_be(:user) { create(:user) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- Persisted user needed for sign_in
+
+      let(:expected_rate_limit) { 150 }
+
+      before do
+        Gitlab::CurrentSettings.current_application_settings
+          .update!(group_audit_events_api_limit: expected_rate_limit)
+        sign_in(user)
+      end
+
+      context 'when audit_events is licensed' do
+        before do
+          stub_licensed_features(audit_events: true)
+        end
+
+        it 'displays the group audit events API rate limit' do
+          render
+          expect(rendered).to have_content('Audit events API rate limits')
+          expect(rendered).to have_content("GET /groups/:id/audit_events[/:audit_event_id] #{expected_rate_limit}")
+        end
+      end
+
+      context 'when audit_events is not licensed' do
+        before do
+          stub_licensed_features(audit_events: false)
+        end
+
+        it 'does not display the audit events API rate limits section' do
+          render
+          expect(rendered).to have_no_content('Audit events API rate limits')
         end
       end
     end

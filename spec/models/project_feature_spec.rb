@@ -35,9 +35,9 @@ RSpec.describe ProjectFeature, feature_category: :groups_and_projects do
   describe 'PRIVATE_FEATURES_MIN_ACCESS_LEVEL_FOR_PRIVATE_PROJECT' do
     it 'has higher level than that of PRIVATE_FEATURES_MIN_ACCESS_LEVEL' do
       described_class::PRIVATE_FEATURES_MIN_ACCESS_LEVEL_FOR_PRIVATE_PROJECT.each do |feature, level|
-        if generic_level = described_class::PRIVATE_FEATURES_MIN_ACCESS_LEVEL[feature]
-          expect(level).to be >= generic_level
-        end
+        generic_level = described_class::PRIVATE_FEATURES_MIN_ACCESS_LEVEL[feature]
+
+        expect(level).to be >= generic_level if generic_level
       end
     end
   end
@@ -170,49 +170,6 @@ RSpec.describe ProjectFeature, feature_category: :groups_and_projects do
         expect(feature.model_experiments_access_level).to eq(described_class::PRIVATE)
       end
     end
-
-    # Regression test for INC-11487, which reverted the first attempt at this
-    # feature. During the deploy window a process holds a schema cache
-    # with the old DEFAULT 20 while the post-deploy migration drops it, so an
-    # omitted column inserts NULL and project creation fails.
-    # Incident review: https://gitlab.com/gitlab-com/gl-infra/production/-/issues/22385
-    context 'with a stale schema cache during the default-removal window' do
-      let(:connection) { described_class.connection }
-      let(:columns) { %w[model_registry_access_level model_experiments_access_level] }
-      let(:stale_window_project) { create(:project, :private) }
-
-      around do |example|
-        # Create the project with the schema in its normal (migrated) state, before
-        # the stale window is set up below.
-        stale_window_project
-
-        # Restore the old DEFAULT 20 and prime the schema cache with it, then drop
-        # the default again WITHOUT refreshing the cache -- the exact stale window.
-        columns.each do |column|
-          connection.execute("ALTER TABLE project_features ALTER COLUMN #{column} SET DEFAULT 20")
-        end
-        described_class.reset_column_information
-        described_class.columns # memoize the cache holding DEFAULT 20
-        columns.each do |column|
-          connection.execute("ALTER TABLE project_features ALTER COLUMN #{column} DROP DEFAULT")
-        end
-
-        example.run
-      ensure
-        described_class.reset_column_information
-      end
-
-      it 'writes the visibility-based default, never NULL or the stale cached value', :aggregate_failures do
-        stale_window_project.project_feature.destroy!
-        feature = stale_window_project.build_project_feature
-
-        expect { feature.save! }.not_to raise_error
-
-        # PRIVATE (10), not NULL and not the stale cached 20 (which `||=` would write).
-        expect(feature.reload.model_registry_access_level).to eq(described_class::PRIVATE)
-        expect(feature.model_experiments_access_level).to eq(described_class::PRIVATE)
-      end
-    end
   end
 
   describe '#public_pages?' do
@@ -309,7 +266,7 @@ RSpec.describe ProjectFeature, feature_category: :groups_and_projects do
 
   describe '.required_minimum_access_level_for_private_project' do
     it 'returns higher permission for repository' do
-      expect(described_class.required_minimum_access_level_for_private_project(:repository)).to eq(Gitlab::Access::REPORTER)
+      expect(described_class.required_minimum_access_level_for_private_project(:repository)).to eq(Gitlab::Access::PLANNER)
     end
 
     it 'returns normal permission for issues' do
@@ -447,6 +404,27 @@ RSpec.describe ProjectFeature, feature_category: :groups_and_projects do
       stub_config(packages: { enabled: false })
 
       expect(public_project.project_feature.public_packages?).to be(false)
+    end
+  end
+
+  describe '#package_registry_open_to_everyone?' do
+    subject { project.project_feature.package_registry_open_to_everyone? }
+
+    where(:access_level, :allow_anyone_to_pull, :expected) do
+      ProjectFeature::PUBLIC   | true  | true
+      ProjectFeature::PUBLIC   | false | false
+      ProjectFeature::ENABLED  | true  | false
+      ProjectFeature::PRIVATE  | true  | false
+      ProjectFeature::DISABLED | true  | false
+    end
+
+    with_them do
+      before do
+        stub_application_setting(package_registry_allow_anyone_to_pull_option: allow_anyone_to_pull)
+        project.project_feature.update!(package_registry_access_level: access_level)
+      end
+
+      it { is_expected.to be(expected) }
     end
   end
 

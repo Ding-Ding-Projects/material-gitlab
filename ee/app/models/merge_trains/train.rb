@@ -5,6 +5,10 @@ module MergeTrains
   class Train
     include Gitlab::Utils::StrongMemoize
 
+    MERGE_REQUEST_REFRESH_PRELOADS = [
+      :source_project, :target_project, :latest_merge_request_diff, :running_scan_result_policy_violations
+    ].freeze
+
     STATUSES = {
       active: 'active',
       completed: 'completed'
@@ -93,11 +97,28 @@ module MergeTrains
       persisted_cars.complete.by_id(:desc).limit(limit)
     end
 
+    # Loaded eagerly: otherwise each car resolves its own project, user, merge
+    # request, pipeline and diff, so a refresh scales with the length of the train.
     def refreshable_cars(limit: nil)
-      persisted_cars.refreshable.by_id.limit(limit)
+      cars = persisted_cars.refreshable.by_id.limit(limit)
+
+      # Pipelines must be preloaded through the relation, which is extended with
+      # the partition-aware preloader. Moving them into the Preloader call below
+      # loses partition pruning on p_ci_pipelines.
+      cars.preload(:pipeline).to_a.tap { |records| preload_refresh_associations(records) }
     end
 
     private
+
+    # Every car on a train targets the same project, so hand the already-loaded
+    # one to the preloader rather than reloading the row per association.
+    def preload_refresh_associations(cars)
+      ActiveRecord::Associations::Preloader.new(
+        records: cars,
+        associations: [:user, :target_project, { merge_request: MERGE_REQUEST_REFRESH_PRELOADS }],
+        available_records: [project].compact
+      ).call
+    end
 
     def persisted_cars
       MergeTrains::Car.for_target(project_id, target_branch).with_partition_aware_preload

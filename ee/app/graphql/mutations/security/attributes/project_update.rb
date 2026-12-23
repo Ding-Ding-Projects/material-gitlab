@@ -6,7 +6,7 @@ module Mutations
       class ProjectUpdate < BaseMutation
         graphql_name 'SecurityAttributeProjectUpdate'
 
-        authorize :admin_security_attributes
+        authorize :update_security_attribute
         authorize_granular_token permissions: :update_security_attribute,
           boundary_argument: :project_id, boundary_type: :project
 

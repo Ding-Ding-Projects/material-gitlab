@@ -3,8 +3,6 @@
 module ComplianceManagement
   module ComplianceFramework
     class ProjectControlComplianceStatus < ApplicationRecord
-      include EachBatch
-
       belongs_to :compliance_requirements_control
       belongs_to :project
       belongs_to :namespace
@@ -15,8 +13,10 @@ module ComplianceManagement
       enum :status, ::Enums::ComplianceManagement::ComplianceFramework::ProjectControlComplianceStatus.status
 
       validates :project_id, uniqueness: { scope: :compliance_requirements_control_id }
-      validates_presence_of :status, :project, :namespace, :compliance_requirement,
-        :compliance_requirements_control
+      # Presence check on a belongs_to loads the record. These columns are NOT NULL with foreign keys, so
+      # validating the ids keeps referential integrity without a query per attribute on every save.
+      validates_presence_of :status, :project_id, :namespace_id, :compliance_requirement_id,
+        :compliance_requirements_control_id
 
       validate :control_belongs_to_requirement
       validate :framework_applied_to_project

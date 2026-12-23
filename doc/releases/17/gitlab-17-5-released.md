@@ -85,7 +85,7 @@ Please leave feedback in [the feedback issue](https://gitlab.com/gitlab-org/gitl
 - Tier: Ultimate
 - Offering: GitLab.com, GitLab Self-Managed
 - Add-ons: Duo Enterprise
-- Links: [Documentation](../../api/graphql/reference/_index.md#codesuggestionevent) | [Related issue](https://gitlab.com/gitlab-org/gitlab/-/issues/477231)
+- Links: [Documentation](../../api/graphql/reference/objects.md#codesuggestionevent) | [Related issue](https://gitlab.com/gitlab-org/gitlab/-/issues/477231)
 
 {{< /details >}}
 
@@ -469,7 +469,7 @@ working properly before selecting the **Enable SAML authentication for this grou
 
 - Tier: Free, Premium, Ultimate
 - Offering: GitLab Self-Managed
-- Links: [Documentation](../../api/container_registry.md#list-all-registry-repository-tags) | [Related issue](https://gitlab.com/gitlab-org/gitlab/-/issues/482399)
+- Links: [Documentation](../../api/container_registry.md#list-all-registry-repository-tags-in-a-project) | [Related issue](https://gitlab.com/gitlab-org/gitlab/-/issues/482399)
 
 {{< /details >}}
 

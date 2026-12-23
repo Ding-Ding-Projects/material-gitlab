@@ -14,9 +14,10 @@ RSpec.describe Gitlab::ExperimentFeatureRollout, :experiment, feature_category: 
   describe "#enabled?" do
     before do
       stub_feature_flags(gitlab_experiment: true)
-      allow(experiment_instance).to receive(:feature_flag_defined?).and_return(true)
-      allow(experiment_instance)
-        .to receive(:feature_flag_instance).and_return(instance_double('Flipper::Feature', state: :on))
+      allow(experiment_instance).to receive_messages(
+        feature_flag_defined?: true,
+        feature_flag_instance: instance_double(Flipper::Feature, state: :on)
+      )
     end
 
     it { is_expected.not_to be_enabled }
@@ -77,7 +78,7 @@ RSpec.describe Gitlab::ExperimentFeatureRollout, :experiment, feature_category: 
       it "rolls out relatively evenly to 2 behaviors" do
         100.times { |i| run_cycle(subject_experiment, value: i) }
 
-        expect(counts).to eq(variant1: 54, variant2: 46)
+        expect(counts).to eq(variant1: 41, variant2: 59)
       end
 
       it "rolls out relatively evenly to 3 behaviors" do
@@ -85,7 +86,7 @@ RSpec.describe Gitlab::ExperimentFeatureRollout, :experiment, feature_category: 
 
         100.times { |i| run_cycle(subject_experiment, value: i) }
 
-        expect(counts).to eq(variant1: 31, variant2: 29, variant3: 40)
+        expect(counts).to eq(variant1: 35, variant2: 33, variant3: 32)
       end
 
       context "when distribution is specified as an array" do
@@ -98,7 +99,7 @@ RSpec.describe Gitlab::ExperimentFeatureRollout, :experiment, feature_category: 
 
           100.times { |i| run_cycle(subject_experiment, value: i) }
 
-          expect(counts).to eq(variant1: 39, variant2: 23, variant3: 38)
+          expect(counts).to eq(variant1: 31, variant2: 24, variant3: 45)
         end
       end
 
@@ -110,7 +111,7 @@ RSpec.describe Gitlab::ExperimentFeatureRollout, :experiment, feature_category: 
         it "rolls out with the expected distribution" do
           100.times { |i| run_cycle(subject_experiment, value: i) }
 
-          expect(counts).to eq(variant1: 93, variant2: 7)
+          expect(counts).to eq(variant1: 91, variant2: 9)
         end
       end
 
@@ -131,7 +132,7 @@ RSpec.describe Gitlab::ExperimentFeatureRollout, :experiment, feature_category: 
 
   describe "#flipper_id" do
     it "returns the expected flipper id if the experiment doesn't provide one" do
-      experiment_instance.instance_variable_set(:@experiment, instance_double('Gitlab::Experiment', id: '__id__'))
+      experiment_instance.instance_variable_set(:@experiment, instance_double(Gitlab::Experiment, id: '__id__'))
       expect(experiment_instance.flipper_id).to eq('Experiment;__id__')
     end
 

@@ -17,10 +17,10 @@ FactoryBot.define do
     # The OAuth application requires an organization to exist for the organization_id
     # foreign key constraint. In production a default organization should always
     # exist, see db/fixtures/production/002_default_organization.rb
-    after(:build) do |geo_node, _evaluator|
+    after(:build) do |geo_node, evaluator|
       next if geo_node.primary?
 
-      FactoryBot.create(:common_organization)
+      evaluator.association(:common_organization, strategy: :create)
     end
 
     trait :primary do

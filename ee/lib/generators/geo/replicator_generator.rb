@@ -20,7 +20,6 @@ module Geo
 
     MIGRATION_VERSION = '2.3'
     VALID_SHARDING_KEYS = %w[project_id namespace_id organization_id uploaded_by_user_id].freeze
-    FEATURE_ISSUE_URL = 'https://gitlab.com/gitlab-org/gitlab/-/issues/589925'
     GEO_STATUS_ANCHOR = 'git_fetch_event_count_weekly'
 
     # Doc/metrics artifacts regenerated from the generated code after the files are written.
@@ -28,9 +27,8 @@ module Geo
       'tooling/bin/gettext_extractor locale/gitlab.pot',
       'bundle exec rake geo:dev:ssf_metrics',
       'bundle exec rake gitlab:db:dictionary:generate',
-      'bundle exec rake gitlab:graphql:compile_docs',
+      'bundle exec rake gitlab:graphql:docs:compile',
       'bundle exec rake gitlab:graphql:generate_all_introspection_schemas',
-      'bundle exec rake gitlab:openapi:v2:generate',
       'bundle exec rake gitlab:openapi:v3:generate'
     ].freeze
 
@@ -110,7 +108,6 @@ module Geo
     def patch_framework_files
       patch_replicator_classes
       patch_geo_node_type
-      patch_authorization_todo
       patch_inflections
       patch_registries_shared_context
       patch_registries_spec
@@ -209,10 +206,6 @@ module Geo
 
         has_one :#{file_name}_state, autosave: false, inverse_of: :#{file_name},
           class_name: 'Geo::#{state_class_name}'
-
-        scope :with_verification_state, ->(state) {
-          joins(:#{file_name}_state).where(#{state_table_name}: { verification_state: verification_state_value(state) })
-        }
 
         # TODO: model-specific sharding-key scope. Some models scope through an association
         # (e.g. joins) instead of a direct column. Review before merging.
@@ -370,7 +363,8 @@ module Geo
 
     def print_next_steps
       say_status(:todo, 'Run migrations: bin/rake db:migrate:geo RAILS_ENV=test && bin/rake db:migrate', :yellow)
-      say_status(:todo, 'Fill introduced_by_url/rollout_issue_url in the generated feature flags', :yellow)
+      say_status(:todo, 'Fill feature_issue_url/introduced_by_url/rollout_issue_url in the generated feature flags',
+        :yellow)
 
       print_model_next_steps
     end
@@ -585,26 +579,6 @@ module Geo
     end
     # rubocop:enable Layout/LineLength
 
-    def patch_authorization_todo
-      path = 'config/authz/graphql/authorization_todo.txt'
-      return unless target_present?(path)
-
-      entry = "type:#{registry_class_name}"
-      lines = File.readlines(destination_path(path))
-      return if lines.any? { |l| l.strip == entry }
-
-      successor = lines.find do |l|
-        s = l.strip
-        !s.empty? && !s.start_with?('#') && s > entry
-      end
-
-      if successor
-        inject_into_file path, "#{entry}\n", before: /^#{Regexp.escape(successor)}/
-      else
-        append_to_file path, "#{entry}\n"
-      end
-    end
-
     def patch_possible_types_json
       path = 'app/assets/javascripts/graphql_shared/possible_types.json'
       return unless target_present?(path)
@@ -743,6 +717,11 @@ module Geo
       ''
     end
 
+    # Extra registry migration columns; only blob registries record where the file lives.
+    def registry_extra_columns
+      ''
+    end
+
     def registry_shared_examples
       "include_examples 'a Geo framework registry'"
     end
@@ -790,10 +769,6 @@ module Geo
 
     def migration_version
       MIGRATION_VERSION
-    end
-
-    def feature_issue_url
-      FEATURE_ISSUE_URL
     end
 
     # -- Model references ---------------------------------------------------

@@ -6,14 +6,16 @@ import {
   GlSprintf,
   GlButtonGroup,
   GlTooltipDirective,
+  hideGlTooltip,
 } from '@gitlab/ui';
 import { mapActions, mapState } from 'pinia';
 import { InternalEvents } from '~/tracking';
 import LocalStorageSync from '~/vue_shared/components/local_storage_sync.vue';
 import { __ } from '~/locale';
 import { SORT_DIRECTION_UI } from '~/search/sort/constants';
-import { BV_HIDE_TOOLTIP } from '~/lib/utils/constants';
+import { setCookie } from '~/lib/utils/common_utils';
 import {
+  MR_DISCUSSIONS_SORT_COOKIE_NAME,
   MR_FILTER_OPTIONS,
   MR_FILTER_TRACKING_OPENED,
   MR_FILTER_TRACKING_USER_COMMENTS,
@@ -48,7 +50,7 @@ export default {
     };
   },
   computed: {
-    ...mapState(useNotes, ['mergeRequestFilters', 'discussionSortOrder']),
+    ...mapState(useNotes, ['mergeRequestFilters', 'discussionSortOrder', 'isLoading']),
     selectedFilterText() {
       const { length } = this.mergeRequestFilters;
 
@@ -81,9 +83,9 @@ export default {
   methods: {
     ...mapActions(useNotes, ['updateMergeRequestFilters', 'setDiscussionSortDirection']),
     updateSortDirection() {
-      this.setDiscussionSortDirection({
-        direction: this.isSortAsc ? 'desc' : 'asc',
-      });
+      const direction = this.isSortAsc ? 'desc' : 'asc';
+      this.setDiscussionSortDirection({ direction });
+      setCookie(MR_DISCUSSIONS_SORT_COOKIE_NAME, direction);
     },
     filterListShown() {
       this.trackEvent(MR_FILTER_TRACKING_OPENED);
@@ -127,7 +129,7 @@ export default {
       this.previousFilters = allSelectedFilters;
     },
     hideTooltips() {
-      this.$root.$emit(BV_HIDE_TOOLTIP);
+      hideGlTooltip();
     },
   },
   MR_FILTER_OPTIONS,
@@ -137,12 +139,6 @@ export default {
 
 <template>
   <div>
-    <local-storage-sync
-      :value="discussionSortOrder"
-      storage-key="sort_direction_merge_request"
-      as-string
-      @input="setDiscussionSortDirection({ direction: $event })"
-    />
     <local-storage-sync
       :value="mergeRequestFilters"
       storage-key="mr_activity_filters_2"
@@ -195,7 +191,8 @@ export default {
         :aria-label="sortDirectionData.tooltip"
         :title="sortDirectionData.tooltip"
         :icon="sortDirectionData.icon"
-        @mouseout="hideTooltips"
+        :disabled="isLoading"
+        @mouseleave="hideTooltips"
         @click="updateSortDirection"
       />
     </gl-button-group>

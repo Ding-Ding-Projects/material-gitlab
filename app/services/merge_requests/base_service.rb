@@ -9,6 +9,10 @@ module MergeRequests
 
     delegate :repository, to: :project
 
+    def self.constructor_container_arg(value)
+      { project: value }
+    end
+
     def initialize(project:, current_user: nil, params: {})
       super(container: project, current_user: current_user, params: params)
     end
@@ -25,9 +29,7 @@ module MergeRequests
 
       hook_data = merge_request.to_hook_data(current_user, old_associations: old_associations, action: action, actioned_at: actioned_at)
 
-      if old_rev && !Gitlab::Git.blank_ref?(old_rev)
-        hook_data[:object_attributes][:oldrev] = old_rev
-      end
+      hook_data[:object_attributes][:oldrev] = old_rev if old_rev && !Gitlab::Git.blank_ref?(old_rev)
 
       hook_data[:object_attributes][:system] = system
       hook_data[:object_attributes][:system_action] = system_action if system && system_action
@@ -56,6 +58,10 @@ module MergeRequests
 
     def execute_group_mention_hooks(merge_request, merge_data)
       return unless merge_request.instance_of?(MergeRequest)
+
+      return unless Integrations::GroupMentionService
+        .new(merge_request, hook_data: nil, is_confidential: false)
+        .mentioned_groups_with_integrations?
 
       args = {
         'mentionable_type' => 'MergeRequest',
@@ -110,7 +116,7 @@ module MergeRequests
 
     def cancel_review_app_jobs!(merge_request)
       environments = merge_request.environments_in_head_pipeline.in_review_folder.available
-      environments.each { |environment| environment.cancel_deployment_jobs! }
+      environments.each(&:cancel_deployment_jobs!)
     end
 
     def source_project
@@ -138,12 +144,9 @@ module MergeRequests
 
     private
 
-    def self.constructor_container_arg(value)
-      { project: value }
-    end
-
-    def refresh_pipelines_on_merge_requests(merge_request, allow_duplicate: false)
-      create_pipeline_for(merge_request, current_user, async: true, allow_duplicate: allow_duplicate)
+    def refresh_pipelines_on_merge_requests(merge_request, allow_duplicate: false, checkout_sha: nil)
+      create_pipeline_for(merge_request, current_user, async: true, allow_duplicate: allow_duplicate,
+        checkout_sha: checkout_sha)
     end
 
     def enqueue_jira_connect_messages_for(merge_request)
@@ -173,7 +176,8 @@ module MergeRequests
     end
 
     def handle_draft_event(merge_request)
-      if draft_event = params.delete(:wip_event)
+      draft_event = params.delete(:wip_event)
+      if draft_event
         # We update the title that is provided in the params or we use the mr title
         title = params[:title] || merge_request.title
         params[:title] = case draft_event
@@ -190,9 +194,7 @@ module MergeRequests
     def filter_params(merge_request)
       super
 
-      unless merge_request.can_allow_collaboration?(current_user)
-        params.delete(:allow_collaboration)
-      end
+      params.delete(:allow_collaboration) unless merge_request.can_allow_collaboration?(current_user)
 
       filter_reviewer(merge_request)
     end
@@ -206,12 +208,10 @@ module MergeRequests
         return
       end
 
-      unless merge_request.allows_multiple_reviewers?
-        params[:reviewer_ids] = params[:reviewer_ids].first(1)
-      end
+      params[:reviewer_ids] = params[:reviewer_ids].first(1) unless merge_request.allows_multiple_reviewers?
 
       reviewer_ids = User.id_in(params[:reviewer_ids]).select do |reviewer|
-        link_composite_identity(reviewer) if reviewer.composite_identity_enforced? && reviewer.service_account?
+        link_composite_identity(reviewer) if reviewer.composite_ai_service_account?
 
         user_can_read?(merge_request, reviewer)
       end.map(&:id)
@@ -246,8 +246,11 @@ module MergeRequests
         merge_request, merge_request.project, current_user, old_reviewers)
     end
 
-    def create_pipeline_for(merge_request, user, async: false, allow_duplicate: false)
-      create_pipeline_params = params.slice(:push_options, :gitaly_context).merge(allow_duplicate: allow_duplicate)
+    def create_pipeline_for(merge_request, user, async: false, allow_duplicate: false, checkout_sha: nil)
+      create_pipeline_params = params.slice(:push_options, :gitaly_context).merge(
+        allow_duplicate: allow_duplicate,
+        checkout_sha: checkout_sha
+      )
       service = MergeRequests::CreatePipelineService.new(
         project: project, current_user: user, params: create_pipeline_params
       )
@@ -259,8 +262,12 @@ module MergeRequests
       end
     end
 
-    def abort_auto_merge(merge_request, reason)
-      AutoMergeService.new(project, current_user).abort(merge_request, reason)
+    def abort_auto_merge(merge_request, reason, note_action: nil)
+      # RefreshService and UnlinkForkService run with the source project, but the abort
+      # system note has to be filed against the project that owns the merge request or
+      # Note's noteable/project validation silently rejects it.
+      AutoMergeService.new(merge_request.target_project, current_user, { note_action: note_action }.compact)
+        .abort(merge_request, reason)
     end
 
     # Returns all origin and fork merge requests from `@project` satisfying passed arguments.
@@ -334,12 +341,13 @@ module MergeRequests
             .execute(merge_request, state)
     end
 
-    def abort_auto_merge_with_todo(merge_request, reason)
-      response = abort_auto_merge(merge_request, reason)
+    # note_action stores the reason on the abort system note, so the to-do list can show it.
+    def abort_auto_merge_with_todo(merge_request, reason, note_action:)
+      response = abort_auto_merge(merge_request, reason, note_action: note_action)
       response = ServiceResponse.new(**response)
       return unless response.success?
 
-      todo_service.merge_request_became_unmergeable(merge_request)
+      todo_service.merge_request_became_unmergeable(merge_request, note: response.payload[:note])
     end
 
     def invalidate_all_users_cache_count(merge_request)
@@ -363,6 +371,11 @@ module MergeRequests
 
     def close_service
       MergeRequests::CloseService
+    end
+
+    override :available_callbacks
+    def available_callbacks
+      super + [MergeRequests::Callbacks::MergeSchedule]
     end
   end
 end

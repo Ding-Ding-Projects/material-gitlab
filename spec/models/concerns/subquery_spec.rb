@@ -7,20 +7,20 @@ RSpec.describe Subquery do
   let_it_be(:project_ids) { projects.map(&:id) }
   let(:relation) { Project.where(id: projects) }
 
-  subject { relation.subquery(:id) }
+  subject(:subquery) { relation.subquery(:id) }
 
   shared_examples 'subquery as array values' do
     it { is_expected.to match_array project_ids }
-    specify { expect { subject }.not_to make_queries }
+    specify { expect { subquery }.not_to make_queries }
   end
 
   shared_examples 'subquery as relation' do
     it { is_expected.to be_a ActiveRecord::Relation }
-    specify { expect { subject.load }.to make_queries }
+    specify { expect { subquery.load }.to make_queries }
   end
 
   shared_context 'when array size exceeds max_limit' do
-    subject { relation.subquery(:id, max_limit: 1) }
+    subject(:subquery) { relation.subquery(:id, max_limit: 1) }
   end
 
   context 'when relation is not loaded' do
@@ -52,9 +52,9 @@ RSpec.describe Subquery do
       it_behaves_like 'subquery as array values'
 
       context 'and querying with an unloaded column' do
-        subject { relation.subquery(:namespace_id) }
+        subject(:subquery) { relation.subquery(:namespace_id) }
 
-        it { expect { subject }.to raise_error(ActiveModel::MissingAttributeError) }
+        it { expect { subquery }.to raise_error(ActiveModel::MissingAttributeError) }
       end
     end
   end

@@ -48,7 +48,7 @@ RSpec.describe GroupsController, factory_default: :keep, feature_category: :code
       end
 
       it 'triggers the export job' do
-        expect(GroupExportWorker).to receive(:perform_async).with(user.id, group.id, { exported_by_admin: false })
+        expect(GroupExportWorker).to receive(:perform_async).with(user.id, group.id, { 'exported_by_admin' => false })
 
         post :export, params: { id: group.to_param }
       end
@@ -66,7 +66,9 @@ RSpec.describe GroupsController, factory_default: :keep, feature_category: :code
       end
 
       it 'triggers the export job, and passes `exported_by_admin` correctly in the `params` hash' do
-        expect(GroupExportWorker).to receive(:perform_async).with(admin_with_admin_mode.id, group.id, { exported_by_admin: true })
+        expect(GroupExportWorker).to receive(:perform_async).with(
+          admin_with_admin_mode.id, group.id, { 'exported_by_admin' => true }
+        )
 
         post :export, params: { id: group.to_param }
       end
@@ -103,10 +105,12 @@ RSpec.describe GroupsController, factory_default: :keep, feature_category: :code
         create(:import_export_upload, group: group, export_file: export_file, user: admin)
       end
 
-      it 'sends the file' do
+      it 'sends the file with import-compatible download headers' do
         get :download_export, params: { id: group.to_param }
 
         expect(response.body).to eq export_file.tempfile.read
+        expect(response.header['Content-Disposition']).to include('group_export.tar.gz')
+        expect(response.header['Content-Type']).to eq('application/octet-stream')
       end
     end
 
@@ -158,7 +162,7 @@ RSpec.describe GroupsController, factory_default: :keep, feature_category: :code
         sign_in(admin)
 
         allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-          .with(:group_download_export, scope: anything).and_return(true)
+          .with(:group_download_export, scope: { user: admin, group: group }).and_return(true)
       end
 
       it 'throttles the endpoint' do
@@ -170,9 +174,66 @@ RSpec.describe GroupsController, factory_default: :keep, feature_category: :code
     end
   end
 
+  describe 'PUT #transfer', :clean_gitlab_redis_rate_limiting do
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :group_transfer, use_second_scope: false do
+      let(:current_user) { owner }
+
+      before do
+        sign_in(owner)
+      end
+
+      def request
+        put :transfer, params: { id: group.to_param }
+      end
+    end
+
+    context 'when the group requires step-up authentication' do
+      let(:oidc_provider_config) { build(:omniauth_provider_config, :with_namespace_scope) }
+
+      before do
+        stub_omniauth_setting(enabled: true, providers: [oidc_provider_config])
+        allow(Devise).to receive(:omniauth_providers).and_return([oidc_provider_config.name])
+        group.namespace_settings.update!(step_up_auth_required_oauth_provider: oidc_provider_config.name)
+        sign_in(owner)
+      end
+
+      it 'redirects without counting the request against the limit' do
+        expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?).with(:group_transfer, anything)
+
+        put :transfer, params: { id: group.to_param }
+
+        expect(response).to redirect_to(new_group_step_up_auth_path(group))
+      end
+    end
+
+    context 'when the namespace_transfer_rate_limit feature flag is disabled' do
+      before do
+        stub_feature_flags(namespace_transfer_rate_limit: false)
+        sign_in(owner)
+      end
+
+      it 'counts the request in log mode', :clean_gitlab_redis_rate_limiting, :request_store do
+        rate_limit_state = []
+        allow(Gitlab::Instrumentation::RateLimitState)
+          .to receive(:track).and_wrap_original do |original, *args|
+          original.call(*args)
+          rate_limit_state = Gitlab::Instrumentation::RateLimitState.payload.fetch(:rate_limit_state, [])
+        end
+
+        put :transfer, params: { id: group.to_param }
+
+        expect(rate_limit_state)
+          .to include('applimiter_group_transfer:limit_group_transfers_by_user_log:allow')
+      end
+    end
+  end
+
   describe 'external authorization' do
-    before do
+    before_all do
       group.add_owner(user)
+    end
+
+    before do
       sign_in(user)
     end
 
@@ -201,6 +262,43 @@ RSpec.describe GroupsController, factory_default: :keep, feature_category: :code
         get_activity
 
         expect(json_response['count']).to eq(3)
+      end
+
+      # Guards against silent drift: the permitted list in event_projects_finder_params is
+      # hand-maintained, so a dropped or wrongly-typed key would stop filtering without error.
+      it 'forwards every permitted filter to the project finder', :aggregate_failures do
+        scalar_filters = {
+          visibility_level: '20', topic: 'topic', topic_id: '1', personal: 'true', search: 'q',
+          non_archived: 'true', archived: 'true', owned: 'true', non_public: 'true',
+          min_access_level: '30', starred: 'true', with_issues_enabled: 'true',
+          with_merge_requests_enabled: 'true', namespace_path: 'g', include_pending_delete: 'true',
+          id_after: '1', id_before: '9', marked_for_deletion_on: '2026-01-01',
+          aimed_for_deletion: 'true', not_aimed_for_deletion: 'true',
+          last_activity_after: '2026-01-01', last_activity_before: '2026-02-01',
+          repository_storage: 'default', language_name: 'Ruby', active: 'true',
+          last_repository_check_failed: 'true', with_security_reports: 'true',
+          include_hidden: 'true', duo_licensed_feature: 'x',
+          filter_expired_saml_session_projects: 'true', name: 'n',
+          minimum_search_length: '3', search_namespaces: 'true',
+          updated_before: '2026-02-01', updated_after: '2026-01-01'
+        }
+        array_filters = {
+          full_paths: ['g/p'], plans: ['ultimate'],
+          custom_attributes: { 'k' => 'v' }
+        }
+
+        captured = nil
+        allow(GroupProjectsFinder).to receive(:new).and_wrap_original do |original, **kwargs|
+          captured = kwargs[:params]
+          original.call(**kwargs)
+        end
+
+        get :activity, params: { format: :json, id: group.to_param }
+                         .merge(scalar_filters).merge(array_filters)
+
+        captured = captured.to_h.symbolize_keys
+        scalar_filters.each { |key, value| expect(captured[key]).to eq(value) }
+        array_filters.each { |key, value| expect(captured[key]).to eq(value) }
       end
     end
   end

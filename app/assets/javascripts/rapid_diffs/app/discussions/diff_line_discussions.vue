@@ -55,10 +55,10 @@ export default {
         end: { old_line: position?.old_line, new_line: position?.new_line },
       };
     },
-    onMouseenter(discussion) {
+    highlight(discussion) {
       this.$emit('highlight', this.lineRange(discussion));
     },
-    onMouseleave() {
+    clearHighlight() {
       this.$emit('clear-highlight');
     },
   },
@@ -71,8 +71,11 @@ export default {
       v-for="(discussion, index) in regularDiscussions"
       :key="index"
       :class="{ 'gl-border-t': index > 0 }"
-      @mouseenter="onMouseenter(discussion)"
-      @mouseleave="onMouseleave"
+      :data-focus-highlight="JSON.stringify(lineRange(discussion))"
+      @mouseenter="highlight(discussion)"
+      @mouseleave="clearHighlight"
+      @focusin="highlight(discussion)"
+      @focusout="clearHighlight"
     >
       <new-line-discussion-form v-if="discussion.isForm" :discussion="discussion" />
       <!-- eslint-disable-next-line @gitlab/vue-no-new-non-primitive-in-template -->
@@ -90,8 +93,11 @@ export default {
     <div
       v-for="(discussion, index) in draftDiscussions"
       :key="discussion.id"
-      @mouseenter="onMouseenter(discussion)"
-      @mouseleave="onMouseleave"
+      :data-focus-highlight="JSON.stringify(lineRange(discussion))"
+      @mouseenter="highlight(discussion)"
+      @mouseleave="clearHighlight"
+      @focusin="highlight(discussion)"
+      @focusout="clearHighlight"
     >
       <draft-note
         :class="{

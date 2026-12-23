@@ -26,6 +26,10 @@ RSpec.describe SecretsManagement::GroupSecretsManagers::DeprovisionService, :git
     let(:payload_key) { :group_secrets_manager_maintenance_task }
     let(:find_sm_target) { SecretsManagement::GroupSecretsManager }
     let(:parent_fk_column) { :group_id }
+    let(:parent) { group }
+    let_it_be(:other_parent) { create(:group) }
+    let(:rotation_info_factory) { :group_secret_rotation_info }
+    let(:rotation_info_class) { SecretsManagement::GroupSecretRotationInfo }
 
     def expect_no_policies_at(full_path)
       expect_group_to_have_no_policies(full_path)

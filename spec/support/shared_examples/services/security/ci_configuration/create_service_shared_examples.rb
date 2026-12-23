@@ -91,6 +91,29 @@ RSpec.shared_examples_for 'services security ci configuration create service' do
         it_behaves_like 'returns the path to create a new merge request'
       end
 
+      context 'when existing ci config interpolation goes over the size limit' do
+        let(:params) { {} }
+        let(:yaml) do
+          <<~YAML
+          spec:
+            inputs:
+              value:
+                default: '#{'a' * 1000}'
+          ---
+          test:
+            script:
+              - "#{(['$[[ inputs.value ]]'] * 60).join(' ')}"
+          YAML
+        end
+
+        before do
+          stub_application_setting(max_yaml_size_bytes: 4000)
+          stub_feature_flags(ci_limit_interpolated_config_size: false)
+        end
+
+        it_behaves_like 'returns the path to create a new merge request'
+      end
+
       it 'raises exception if the user does not have permission to create a new branch' do
         allow(project).to receive(:repository).and_raise(Gitlab::Git::PreReceiveError, "You are not allowed to create protected branches on this project.")
 
@@ -254,14 +277,12 @@ RSpec.shared_examples_for 'services security ci configuration create service' do
         end
       end
 
-      unless skip_w_params
-        context 'with parameters' do
-          let(:params) { non_empty_params }
+      context 'with parameters', unless: skip_w_params do
+        let(:params) { non_empty_params }
 
-          it 'returns the path to create a new merge request' do
-            expect(result.status).to eq(:success)
-            expect(result.payload[:success_path]).to match(/#{Gitlab::Routing.url_helpers.project_new_merge_request_url(project, {})}(.*)description(.*)source_branch/)
-          end
+        it 'returns the path to create a new merge request' do
+          expect(result.status).to eq(:success)
+          expect(result.payload[:success_path]).to match(/#{Gitlab::Routing.url_helpers.project_new_merge_request_url(project, {})}(.*)description(.*)source_branch/)
         end
       end
 

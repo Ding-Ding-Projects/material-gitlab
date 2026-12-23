@@ -135,7 +135,7 @@ export default {
 
 <template>
   <div>
-    <slot :check-overage="checkOverage"></slot>
+    <slot :check-overage="checkOverage" />
     <gl-modal
       ref="modal"
       modal-id="guest-overage-confirmation-modal"

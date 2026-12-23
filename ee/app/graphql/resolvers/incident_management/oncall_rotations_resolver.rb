@@ -12,7 +12,7 @@ module Resolvers
           ::Types::GlobalIDType[::IncidentManagement::OncallRotation],
           required: true,
           description: 'ID of the on-call rotation.',
-          prepare: ->(id, ctx) { id.model_id }
+          prepare: ->(id, _ctx) { id.model_id }
       end
 
       def resolve(**args)

@@ -1,6 +1,6 @@
 ---
 name: create_repository_tag
-description: Grants the ability to create repository tags
+description: Grants the ability to create Git tags in a repository
 boundaries:
   - project
 available_for:

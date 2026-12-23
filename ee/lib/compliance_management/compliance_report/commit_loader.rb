@@ -141,8 +141,14 @@ module ComplianceManagement
           group_id: group.id,
           state: 'merged',
           merge_commit_sha: filters[:commit_sha],
-          include_subgroups: true
+          include_subgroups: true,
+          merged_after: merged_after
         }
+      end
+
+      # A specific commit can be older than the report window, so only bound the full report.
+      def merged_after
+        from if filters[:commit_sha].blank?
       end
 
       def projects

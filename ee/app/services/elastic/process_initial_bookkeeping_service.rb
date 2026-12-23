@@ -26,7 +26,10 @@ module Elastic
         projects.each do |project|
           raise ArgumentError, 'This method only accepts Projects' unless project.is_a?(Project)
 
-          next unless project.maintaining_indexed_associations?
+          unless project.maintaining_indexed_associations?
+            maintain_indexed_associations(project, ElasticAssociationIndexerWorker::PARENT_INDEPENDENT_ASSOCIATIONS)
+            next
+          end
 
           maintain_indexed_associations(project, INDEXED_PROJECT_ASSOCIATIONS)
 
@@ -36,6 +39,24 @@ module Elastic
 
           ElasticWikiIndexerWorker.perform_async(project.id, project.class.name, { 'force' => true })
         end
+      end
+
+      def backfill_namespaces!(*namespaces)
+        ::Elastic::ProcessBookkeepingService.maintain_indexed_namespace_associations!(*namespaces)
+
+        groups = namespaces.select(&:group_namespace?)
+
+        groups.each.with_index do |group, idx|
+          interval = idx % ElasticWikiIndexerWorker::MAX_JOBS_PER_HOUR
+          ElasticWikiIndexerWorker.perform_in(interval, group.id, group.class.name, { 'force' => true })
+        end
+
+        # With limited indexing, a root that isn't indexed can still have an indexed subgroup, so check each group.
+        groups = groups.select(&:use_elasticsearch?)
+        return if groups.empty?
+
+        ::Namespaces::Preloaders::GroupRootAncestorPreloader.new(groups).execute
+        track!(*groups)
       end
     end
 

@@ -6,6 +6,8 @@ module EE
       extend ActiveSupport::Concern
       extend ::Gitlab::Utils::Override
 
+      DIFF_LOOKUP_SLICE_SIZE = 1_000
+
       prepended do
         include UsageStatistics
 
@@ -18,20 +20,31 @@ module EE
         has_one :dast_profiles_pipeline, class_name: 'Dast::ProfilesPipeline', foreign_key: :ci_pipeline_id
         has_one :dast_profile, class_name: 'Dast::Profile', through: :dast_profiles_pipeline, disable_joins: true
 
-        has_one :source_project, class_name: 'Ci::Sources::Project', foreign_key: :pipeline_id
+        has_one :source_project,
+          class_name: 'Ci::Sources::Project',
+          foreign_key: [:pipeline_id, :partition_id],
+          primary_key: [:id, :partition_id],
+          inverse_of: :pipeline
 
-        # Legacy way to fetch security reports based on job name. This has been replaced by the reports feature.
-        scope :with_legacy_security_reports, -> do
-          joins(:downloadable_artifacts).where(ci_builds: { name: %w[sast secret_detection dependency_scanning container_scanning dast] })
-        end
-
-        scope :from_dependency_management, -> { where(source: :dependency_management_security_update) }
+        # pipeline_id in duo_workflows_workflow_pipelines references p_ci_pipelines (gitlab_ci database),
+        # so the association cannot be joined across databases; integrity is maintained via a loose foreign key.
+        has_many :duo_workflow_links,
+          class_name: '::Ai::DuoWorkflows::WorkflowPipeline',
+          foreign_key: :pipeline_id,
+          inverse_of: :pipeline
+        has_many :linked_duo_workflows,
+          through: :duo_workflow_links,
+          source: :workflow,
+          disable_joins: true
 
         scope :latest_completed_or_manual_pipeline_ids_per_source, ->(sha) do
           complete_or_manual
             .group(:source)
             .select('max(id) as id')
             .for_sha(sha)
+        end
+        scope :without_other_merge_requests, ->(merge_request_id) do
+          where(merge_request_id: [nil, merge_request_id])
         end
 
         SBOM_REPORT_INGESTION_ERRORS_TTL = 15.days.to_i.freeze
@@ -71,10 +84,32 @@ module EE
             .order('source, id DESC')
         end
 
+        # Newest pipeline ids of `source` at `sha`, scoped to the recent CI partitions.
+        def self.recent_ids_for_sha_and_source(project, sha, source, limit:)
+          project.all_pipelines.in_partition(::Ci::Partition.recent_ids).for_sha(sha)
+            .with_pipeline_source(source).order(id: :desc).limit(limit).pluck(:id)
+        end
+
+        # How many of a project's newest pipelines recent_source_ids_in_window looks through.
+        # There is no (project_id, source, id) index, so filtering on source first reads every
+        # pipeline of that source and sorts them; walking the newest pipelines by id and
+        # filtering those keeps the read bounded. A partial index would lift the cap.
+        RECENT_SOURCE_IDS_WINDOW = 5_000
+
+        # Newest pipeline ids of `source` among the project's newest `window` pipelines in the
+        # recent CI partitions.
+        def self.recent_source_ids_in_window(project, source, limit:, window: RECENT_SOURCE_IDS_WINDOW)
+          recent_pipelines = project.all_pipelines.in_partition(::Ci::Partition.recent_ids)
+            .select(:id, :source).order(id: :desc).limit(window)
+
+          from(recent_pipelines, :p_ci_pipelines)
+            .with_pipeline_source(source).order(id: :desc).limit(limit).pluck(:id)
+        end
+
         state_machine :status do
           after_transition any => ::Ci::Pipeline.completed_with_manual_statuses do |pipeline|
             pipeline.run_after_commit do
-              ::Ci::SyncReportsToReportApprovalRulesWorker.perform_async(pipeline.id)
+              ::Ci::SyncReportsToReportApprovalRulesWorker.perform_async_for(pipeline)
             end
           end
 
@@ -102,13 +137,21 @@ module EE
 
           after_transition any => [:success, :failed, :canceled] do |pipeline|
             pipeline.run_after_commit do
-              next unless pipeline.default_branch?
-
-              unless pipeline.can_store_security_reports?
+              # Coupled to Security::AgenticAnalyzer: its workload pipelines run on a synthetic
+              # ref, so default_branch? is false even when they scanned the default branch HEAD.
+              # default_branch_scan? also requires a trusted flow run (see AgenticAnalyzer.trusted_ingestion_pipeline?).
+              if (pipeline.default_branch? || ::Security::AgenticAnalyzer.default_branch_scan?(pipeline)) &&
+                  project.licensed_feature_available?(:security_dashboard) &&
+                  !pipeline.can_store_security_reports?
                 Security::PipelineAnalyzersStatusUpdateWorker.perform_async(pipeline.id)
               end
 
-              Security::ScanProfileStatus::UpdateWorker.perform_async(pipeline.id)
+              # A flow-backed scan profile (e.g. business logic on merge requests) reports status from any branch.
+              # The worker checks that the workload ran a trusted flow, keeping those lookups out of this hook.
+              if (pipeline.default_branch? || flow_backed_scan_profile_pipeline?(pipeline)) &&
+                  project.licensed_feature_available?(:security_scan_profiles)
+                Security::ScanProfileStatus::UpdateWorker.perform_async(pipeline.id)
+              end
             end
           end
 
@@ -167,6 +210,20 @@ module EE
         end
       end
 
+      # Metrics report limited to the artifacts `user` may read. `user` may be
+      # nil for an anonymous request (public artifacts only).
+      def accessible_metrics_reports(user)
+        ::Gitlab::Ci::Reports::Metrics::Report.new.tap do |metrics_report|
+          # Authz::JobArtifactAccess.for reads each build's pipeline
+          latest_report_builds_in_self_and_project_descendants(::Ci::JobArtifact.of_report_type(:metrics))
+            .preload(:pipeline).each do |build| # rubocop:disable Rails/FindEach -- same iteration as metrics_reports; find_each would batch and reorder
+            next unless build.report_readable_by?(:metrics, user)
+
+            build.collect_metrics_reports!(metrics_report)
+          end
+        end
+      end
+
       def sbom_reports(self_and_project_descendants: false)
         report_builds = if self_and_project_descendants
                           method(:latest_report_builds_in_self_and_project_descendants)
@@ -176,6 +233,34 @@ module EE
 
         ::Gitlab::Ci::Reports::Sbom::Reports.new.tap do |sbom_reports|
           report_builds.call(::Ci::JobArtifact.of_report_type(:sbom)).each do |build|
+            build.collect_sbom_reports!(sbom_reports)
+          end
+        end
+      end
+
+      # Sorted ids of the latest SBOM builds in the hierarchy. Uses an EXISTS filter rather
+      # than the eager-loading `latest_report_builds_*` join, so each build appears once.
+      def sbom_report_build_ids_in_self_and_project_descendants
+        builds_in_self_and_project_descendants
+          .with_existing_job_artifacts(::Ci::JobArtifact.of_report_type(:sbom))
+          .ids.sort
+      end
+
+      # Sbom reports limited to the artifacts `user` may read. `user` may be nil for
+      # an anonymous request (public artifacts only). Used by the license scanning
+      # comparison path; system/internal callers use the unscoped `sbom_reports`.
+      def accessible_sbom_reports(user, self_and_project_descendants: false)
+        report_builds = if self_and_project_descendants
+                          method(:latest_report_builds_in_self_and_project_descendants)
+                        else
+                          method(:latest_report_builds)
+                        end
+
+        ::Gitlab::Ci::Reports::Sbom::Reports.new.tap do |sbom_reports|
+          # Authz::JobArtifactAccess.for reads each build's pipeline
+          report_builds.call(::Ci::JobArtifact.of_report_type(:sbom)).preload(:pipeline).each do |build| # rubocop:disable Rails/FindEach -- same iteration as sbom_reports; find_each would batch and reorder
+            next unless build.report_readable_by?(:sbom, user)
+
             build.collect_sbom_reports!(sbom_reports)
           end
         end
@@ -248,6 +333,16 @@ module EE
         project.can_store_security_reports? && has_security_reports?
       end
 
+      # MR pipelines run on `refs/merge-requests/:iid/(head|merge)`, which users cannot track, so
+      # their results belong to the source branch. Excluded: fork MRs, whose source branch is in
+      # another repository, and default-branch MRs, whose context only pipelines on it may write to.
+      def tracked_context_ref
+        return ref unless merge_request? && merge_request.source_project_id == project_id
+        return ref if merge_request.source_branch == project.default_branch_or_main
+
+        merge_request.source_branch
+      end
+
       # We want all the `security_findings` records for a particular pipeline to be stored in
       # the same partition, therefore, we check if the pipeline already has a `security_scan`.
       #
@@ -261,10 +356,6 @@ module EE
 
       def has_security_findings_in_self_and_descendants?
         Security::Finding.by_project_id_and_pipeline_ids(project_id, self_and_project_descendants.pluck(:id)).exists?
-      end
-
-      def triggered_for_ondemand_dast_scan?
-        ondemand_dast_scan? && parameter_source?
       end
 
       def has_security_report_ingestion_warnings?
@@ -330,15 +421,33 @@ module EE
         complete_or_manual_and_has_reports?(::Ci::JobArtifact.with_file_types(security_and_license_scanning_file_types))
       end
 
-      def resource_parent
-        project
+      def all_security_jobs_complete?
+        builds = builds_in_self_and_project_descendants.without_status(:manual)
+
+        # `security_job?` reads each build's job definition, so narrow to unfinished builds and preload it.
+        builds.incomplete.preload(:job_definition).none?(&:security_job?)
       end
 
-      def all_security_jobs_complete?
-        builds_in_self_and_project_descendants
-          .without_status(:manual)
-          .select(&:security_job?)
-          .all?(&:complete?)
+      def security_reports_ready_for_ingestion?(scan_types = nil)
+        return false if builds_in_self_and_project_descendants
+                          .latest
+                          .with_status(::Ci::HasStatus::ACTIVE_STATUSES)
+                          .any?(&:security_job?)
+
+        build_ids =
+          builds_in_self_and_project_descendants
+            .latest
+            .complete
+            .joins(:job_artifacts)
+            .merge(::Ci::JobArtifact.security_reports)
+            .distinct
+            .pluck_primary_key
+
+        return true if build_ids.empty?
+
+        scan_types ||= Security::Scan.scan_types.keys
+
+        !Security::Scan.processing?(self, scan_types, build_ids)
       end
 
       def has_all_security_policies_reports?
@@ -351,19 +460,61 @@ module EE
         mr_table = ::MergeRequest.arel_table
         diff_table = ::MergeRequestDiff.arel_table
 
-        all_merge_requests
-          .opened
-          .where(
-            "EXISTS (?)",
-            ::MergeRequestDiff.select(1)
-              .where(mr_table[:latest_merge_request_diff_id].eq(diff_table[:id]))
-              .where(head_commit_sha: shas)
-          )
+        merge_requests =
+          if merge_request?
+            all_merge_requests
+          else
+            # The head_commit_sha check below makes the diff commits join in all_merge_requests
+            # redundant, and that join misses merge requests whose latest diff has no commits.
+            ::MergeRequest.where(source_project_id: project_id, source_branch: ref)
+          end
+
+        merge_requests = merge_requests.opened
+
+        merge_requests =
+          if ::Feature.enabled?(:opened_merge_requests_with_head_sha_without_cross_join, project)
+            candidate_diff_ids = merge_requests.pluck(:latest_merge_request_diff_id).compact
+            # Filtering the SHA in Ruby keeps this query on the primary key. With the SHA in SQL, the planner
+            # can pick the head_commit_sha index and read every diff that shares a common SHA.
+            head_diff_ids = candidate_diff_ids.each_slice(DIFF_LOOKUP_SLICE_SIZE).flat_map do |ids|
+              ::MergeRequestDiff.id_in(ids)
+                .pluck(:id, :head_commit_sha)
+                .filter_map { |id, head_sha| id if shas.include?(head_sha) }
+            end
+
+            merge_requests.by_latest_merge_request_diffs(head_diff_ids)
+          else
+            merge_requests.where(
+              "EXISTS (?)",
+              ::MergeRequestDiff.select(1)
+                .where(mr_table[:latest_merge_request_diff_id].eq(diff_table[:id]))
+                .where(head_commit_sha: shas)
+            )
+          end
+
+        # Every caller iterates these and reads the target project, which for a
+        # fork merge request is not the pipeline's own project.
+        merge_requests.preload(:target_project)
       end
 
       def merge_requests_as_base_pipeline
-        merge_request_diffs = ::MergeRequestDiff.where(project_id: project_id, base_commit_sha: sha).regular
-        project.merge_requests.opened.by_latest_merge_request_diffs(merge_request_diffs)
+        # Only merge requests with a head pipeline have reports to sync. Filtering first also means a
+        # project whose opened merge requests have no head pipeline never reads their diffs.
+        merge_requests = project.merge_requests.opened.where.not(head_pipeline_id: nil)
+
+        unless ::Feature.enabled?(:merge_requests_as_base_pipeline_without_cross_join, project)
+          merge_request_diffs = ::MergeRequestDiff.where(project_id: project_id, base_commit_sha: sha).regular
+          return merge_requests.by_latest_merge_request_diffs(merge_request_diffs)
+        end
+
+        # Starting from the opened merge requests' latest diffs avoids scanning every diff in
+        # the project: merge_request_diffs has no index on base_commit_sha.
+        candidate_diff_ids = merge_requests.pluck(:latest_merge_request_diff_id).compact
+        base_diff_ids = candidate_diff_ids.each_slice(DIFF_LOOKUP_SLICE_SIZE).flat_map do |ids|
+          ::MergeRequestDiff.id_in(ids).where(base_commit_sha: sha).regular.pluck_primary_key
+        end
+
+        merge_requests.by_latest_merge_request_diffs(base_diff_ids)
       end
 
       private
@@ -411,6 +562,13 @@ module EE
 
       def should_audit_security_policy_pipeline_failure?(pipeline)
         pipeline_created_by_security_policies?(pipeline.source) || pipeline_with_security_policy_jobs? || pipeline_with_security_policy_errors?(pipeline)
+      end
+
+      # Most workload pipelines are Duo sessions unrelated to scanning, so the worker only runs for
+      # projects with a flow-backed scan profile attached.
+      def flow_backed_scan_profile_pipeline?(pipeline)
+        pipeline.workload? && pipeline.duo_workflow? &&
+          pipeline.project.security_scan_profile_for(::Enums::Security::FLOW_BACKED_SCAN_TYPES).present?
       end
 
       def pipeline_created_by_security_policies?(source)

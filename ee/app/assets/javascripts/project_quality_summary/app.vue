@@ -2,6 +2,9 @@
 import { GlSkeletonLoader, GlCard, GlLink, GlPopover } from '@gitlab/ui';
 import { GlSingleStat } from '@gitlab/ui/src/charts';
 import { createAlert } from '~/alert';
+import { getIdFromGraphQLId } from '~/graphql_shared/utils';
+import { testReportProjectPipelinePath } from '~/lib/utils/path_helpers/pipelines';
+import { codequalityReportProjectPipelinePath } from 'ee/lib/utils/path_helpers/pipelines';
 import { percent, percentHundred } from '~/lib/utils/unit_format';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import HelpIcon from '~/vue_shared/components/help_icon/help_icon.vue';
@@ -94,11 +97,16 @@ export default {
     coveragePercentage() {
       return formatStat(this.projectQuality?.coverage, percentHundred);
     },
+    pipelineId() {
+      return getIdFromGraphQLId(this.projectQuality?.id);
+    },
     pipelineTestReportPath() {
-      return `${this.projectQuality?.pipelinePath}/test_report`;
+      if (!this.pipelineId) return null;
+      return testReportProjectPipelinePath(this.projectPath, this.pipelineId);
     },
     pipelineCodeQualityReportPath() {
-      return `${this.projectQuality?.pipelinePath}/codequality_report`;
+      if (!this.pipelineId) return null;
+      return codequalityReportProjectPipelinePath(this.projectPath, this.pipelineId);
     },
   },
   i18n,

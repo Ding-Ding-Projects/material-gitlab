@@ -7,14 +7,21 @@ module ApplicationCable
 
     attr_accessor :current_organization
 
+    # @note Stays nil until the user is authenticated, so that authentication is not scoped.
+    attr_reader :data_context
+
     identified_by :current_user
 
     public :request
 
     def connect
       self.current_user = find_user_from_bearer_token || find_user_from_session_store
-      self.current_organization = find_current_organization
-    rescue Gitlab::Auth::AuthenticationError
+      self.current_organization = organization_resolver.organization
+      @data_context = Gitlab::Current::DataContext.new(
+        organization: organization_resolver.from_request,
+        user: current_user
+      )
+    rescue Gitlab::Auth::AuthenticationError, Gitlab::Current::Organization::UnknownOrganizationError
       reject_unauthorized_connection
     end
 
@@ -35,12 +42,12 @@ module ApplicationCable
       super.merge!(params: request.params)
     end
 
-    def find_current_organization
-      Gitlab::Current::Organization.new(
+    def organization_resolver
+      @organization_resolver ||= Gitlab::Current::Organization.new(
         params: request.params,
         rack_env: request.env,
         user: current_user
-      ).organization
+      )
     end
   end
 end

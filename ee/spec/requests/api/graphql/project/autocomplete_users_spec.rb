@@ -20,7 +20,7 @@ RSpec.describe 'autocomplete users for a project', feature_category: :team_plann
   end
 
   describe 'N+1 queries with merge request interaction', :use_sql_query_cache do
-    let_it_be_with_reload(:merge_request) { create(:merge_request, source_project: project) }
+    let_it_be_with_reload(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
     let_it_be_with_reload(:protected_branch) do
       create(:protected_branch, project: project, name: merge_request.target_branch)
     end
@@ -183,24 +183,70 @@ RSpec.describe 'autocomplete users for a project', feature_category: :team_plann
             create_flow_configuration_for_project(project, user, [1, 2])
           end
 
-          it 'preloads flow triggers' do
-            # Warm up cache
-            post_graphql(query, current_user: current_user)
-
-            control_count = ActiveRecord::QueryRecorder.new do
-              post_graphql(query, current_user: current_user)
+          it 'does not add trigger or item consumer queries for more service accounts' do
+            trigger_queries = ->(recorder) do
+              recorder.log.count { |query| query.match?(/FROM "(ai_flow_triggers|ai_catalog_item_consumers)"/) }
             end
 
-            expect do
+            control = ActiveRecord::QueryRecorder.new do
               post_graphql(query_with_flow_trigger_events, current_user: current_user)
-            end.not_to exceed_query_limit(control_count)
+            end
 
-            expect(user_data[0]['username']).to eq(user.username)
-            expect(user_data[0]['duoStatus']).to match(
+            other_service_account = create(:composite_identity_service_account_for_project, project: project)
+            create_flow_configuration_for_project(project, other_service_account, [0])
+
+            recorder = ActiveRecord::QueryRecorder.new do
+              post_graphql(query_with_flow_trigger_events, current_user: current_user)
+            end
+
+            expect(trigger_queries.call(control)).to be_positive
+            expect(trigger_queries.call(recorder)).to eq(trigger_queries.call(control))
+
+            other_node = user_data.find { |node| node['username'] == other_service_account.username }
+            expect(other_node.dig('duoStatus', 'flowTriggerEvents')).to eq(%w[MENTION])
+
+            user_node = user_data.find { |node| node['username'] == user.username }
+            expect(user_node['duoStatus']).to match(
               'disabled' => true,
               'disabledReason' => 'Unavailable - no credits',
               'flowTriggerEvents' => %w[ASSIGN ASSIGN_REVIEWER]
             )
+          end
+        end
+
+        context 'when triggers are inherited from the root group' do
+          def create_service_account_with_inherited_trigger
+            service_account = create(:composite_identity_service_account_for_project, project: project)
+
+            consumer = create(:ai_catalog_item_consumer, :inheritance,
+              group: group, service_account: service_account)
+
+            create(:ai_flow_trigger, :for_inheritance_consumer,
+              group: group,
+              ai_catalog_item_consumer: consumer,
+              event_types: [::Ai::FlowTrigger::EVENT_TYPES[:mention]])
+
+            service_account
+          end
+
+          it 'does not issue a query per service account' do
+            create_service_account_with_inherited_trigger
+
+            post_graphql(query_with_flow_trigger_events, current_user: current_user) # warm-up
+
+            control = ActiveRecord::QueryRecorder.new do
+              post_graphql(query_with_flow_trigger_events, current_user: current_user)
+            end
+
+            create_service_account_with_inherited_trigger
+            create_service_account_with_inherited_trigger
+
+            expect do
+              post_graphql(query_with_flow_trigger_events, current_user: current_user)
+            end.not_to exceed_query_limit(control)
+
+            events = user_data.filter_map { |node| node.dig('duoStatus', 'flowTriggerEvents') }
+            expect(events).to include(%w[MENTION])
           end
         end
 
@@ -221,6 +267,23 @@ RSpec.describe 'autocomplete users for a project', feature_category: :team_plann
           end
         end
       end
+    end
+  end
+
+  context 'when the project is in a personal namespace' do
+    let_it_be(:owner) { create(:user, :with_namespace) }
+    let_it_be(:personal_project) { create(:project, :public, namespace: owner.namespace) }
+
+    it 'returns flow trigger events without errors' do
+      query = graphql_query_for(
+        'project',
+        { 'fullPath' => personal_project.full_path },
+        query_graphql_field('autocompleteUsers', {}, 'username duoStatus { flowTriggerEvents }')
+      )
+
+      post_graphql(query, current_user: owner)
+
+      expect(graphql_errors).to be_nil
     end
   end
 end

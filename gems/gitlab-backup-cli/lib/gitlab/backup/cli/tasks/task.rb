@@ -8,13 +8,13 @@ module Gitlab
           attr_writer :target
           attr_reader :context
 
-          def initialize(context:)
-            @context = context
-          end
-
           # Identifier used as parameter in the CLI to skip from executing
           def self.id
             raise NotImplementedError
+          end
+
+          def initialize(context:)
+            @context = context
           end
 
           # Initiate a backup
@@ -36,7 +36,9 @@ module Gitlab
           end
 
           # Key string that identifies the task
-          def id = self.class.id
+          def id
+            self.class.id
+          end
 
           # Name of the task used for logging.
           def human_name

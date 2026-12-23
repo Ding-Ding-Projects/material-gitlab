@@ -12,7 +12,7 @@ module VirtualRegistries
       MAX_RESPONSE_SIZE = 1.megabyte
       ARTIFACT_TYPE_MAX_LENGTH = 255
       # Conservative media-type format: type/subtype (no parameters)
-      ARTIFACT_TYPE_FORMAT_REGEX = %r{\A[a-zA-Z0-9][\w.\-]*/[a-zA-Z0-9][\w.\-+]*\z}
+      ARTIFACT_TYPE_FORMAT_REGEX = %r{\A[a-zA-Z0-9][\w.-]*/[a-zA-Z0-9][\w.\-+]*\z}
 
       ERRORS = BASE_ERRORS.merge(
         unauthorized: ServiceResponse.error(message: 'Unauthorized', reason: :unauthorized),
@@ -50,7 +50,7 @@ module VirtualRegistries
       def allowed?
         return false unless current_user
 
-        can?(current_user, :read_virtual_registry, registry)
+        Ability.allowed?(current_user, :read_virtual_registry, registry)
       end
 
       def path

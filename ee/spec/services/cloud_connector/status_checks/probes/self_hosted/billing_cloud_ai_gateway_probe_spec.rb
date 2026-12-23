@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe CloudConnector::StatusChecks::Probes::SelfHosted::BillingCloudAiGatewayProbe,
-  feature_category: :duo_setting do
+  feature_category: :duo_service_infra do
   subject(:probe) { described_class.new }
 
   let(:url) { 'https://cloud.gitlab.com/ai' }

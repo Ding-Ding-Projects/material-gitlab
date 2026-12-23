@@ -17,7 +17,9 @@ module Prometheus
     private
 
     def sidekiq_worker_id
-      if worker = ENV['SIDEKIQ_WORKER_ID']
+      worker = ENV['SIDEKIQ_WORKER_ID']
+
+      if worker
         "sidekiq_#{worker}"
       else
         'sidekiq'
@@ -25,7 +27,9 @@ module Prometheus
     end
 
     def puma_worker_id
-      if matches = process_name.match(/puma.*cluster worker ([0-9]+):/)
+      matches = process_name.match(/puma.*cluster worker ([0-9]+):/)
+
+      if matches
         "puma_#{matches[1]}"
       elsif process_name.include?('puma')
         "puma_master"

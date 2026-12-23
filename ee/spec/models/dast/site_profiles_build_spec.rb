@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Dast::SiteProfilesBuild, :dynamic_analysis,
   feature_category: :dynamic_application_security_testing do
-  subject { create(:dast_site_profiles_build) }
+  subject(:site_profiles_build) { create(:dast_site_profiles_build) }
 
   describe 'associations' do
     it { is_expected.to belong_to(:ci_build).class_name('Ci::Build').required }
@@ -20,11 +20,14 @@ RSpec.describe Dast::SiteProfilesBuild, :dynamic_analysis,
       let(:ci_build) { build(:ci_build, project_id: 1) }
       let(:site_profile) { build(:dast_site_profile, project_id: 2) }
 
-      subject { build(:dast_site_profiles_build, ci_build: ci_build, dast_site_profile: site_profile) }
+      subject(:site_profiles_build) do
+        build(:dast_site_profiles_build, ci_build: ci_build, dast_site_profile: site_profile)
+      end
 
       it 'is not valid', :aggregate_failures do
-        expect(subject).not_to be_valid
-        expect(subject.errors.full_messages).to include('Ci build project_id must match dast_site_profile.project_id')
+        expect(site_profiles_build).not_to be_valid
+        expect(site_profiles_build.errors.full_messages)
+          .to include('Ci build project_id must match dast_site_profile.project_id')
       end
     end
   end

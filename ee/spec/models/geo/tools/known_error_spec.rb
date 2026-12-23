@@ -43,6 +43,25 @@ RSpec.describe Geo::Tools::KnownError, :geo, feature_category: :geo_replication 
     end
   end
 
+  describe '#to_h' do
+    before do
+      create(:geo_package_file_registry, :failed, last_sync_failure: 'URL is blocked: Host cannot be resolved')
+    end
+
+    it 'returns the catalog metadata and detection results' do
+      expect(known_error.to_h).to eq(
+        name: 'url_blocked',
+        title: 'Download URL blocked',
+        severity: 'warning',
+        affected_count: 1,
+        count_capped: false,
+        match_pattern: 'URL is blocked',
+        resolvable: true,
+        docs: error_type.docs
+      )
+    end
+  end
+
   describe '#runnable_on_current_site?' do
     it 'is true on the site the error resolves on (secondary)' do
       stub_secondary_node

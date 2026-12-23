@@ -11,8 +11,8 @@ RSpec.describe Gitlab::GithubImport::ParallelImporter, feature_category: :import
 
   describe '.track_start_import' do
     it 'tracks the start of import' do
-      project = double(:project)
-      metrics = double(:metrics)
+      project = instance_double(Project)
+      metrics = instance_double(Gitlab::Import::Metrics)
 
       expect(Gitlab::Import::Metrics).to receive(:new).with(:github_importer, project).and_return(metrics)
       expect(metrics).to receive(:track_start_import)
@@ -27,7 +27,7 @@ RSpec.describe Gitlab::GithubImport::ParallelImporter, feature_category: :import
 
     before do
       create(:import_state, :started, project: project)
-      worker = double(:worker)
+      worker = instance_double(Sidekiq::Job::Setter)
 
       expect(Gitlab::GithubImport::Stage::ImportRepositoryWorker)
         .to receive(:with_status)
@@ -40,7 +40,7 @@ RSpec.describe Gitlab::GithubImport::ParallelImporter, feature_category: :import
     end
 
     it 'schedules the importing of the repository' do
-      expect(importer.execute).to eq(true)
+      expect(importer.execute).to be(true)
     end
 
     it 'sets the JID in Redis' do

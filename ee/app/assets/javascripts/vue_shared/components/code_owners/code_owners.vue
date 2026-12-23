@@ -54,6 +54,14 @@ export default {
       skip() {
         return !this.filePath;
       },
+      result() {
+        // The query refetches when the path changes, so each path is reported once.
+        if (this.isLoading || this.renderedPath === this.filePath) return;
+        this.renderedPath = this.filePath;
+
+        // Wait for the code owners to render.
+        this.$nextTick(() => this.$emit('rendered'));
+      },
       error() {
         createAlert({ message: this.$options.i18n.errorMessage });
       },
@@ -85,10 +93,12 @@ export default {
       default: '',
     },
   },
+  emits: ['rendered'],
   data() {
     return {
       isCodeOwnersExpanded: false,
       project: {},
+      renderedPath: null,
     };
   },
   computed: {
@@ -122,11 +132,6 @@ export default {
       return this.$apollo.queries.project.loading;
     },
   },
-  watch: {
-    filePath() {
-      this.$apollo.queries.project.refetch();
-    },
-  },
   methods: {
     toggleCodeOwners() {
       this.isCodeOwnersExpanded = !this.isCodeOwnersExpanded;
@@ -142,86 +147,95 @@ export default {
 <template>
   <div
     v-if="filePath"
-    class="well-segment blob-auxiliary-viewer file-owner-content gl-border-t gl-flex gl-items-baseline gl-justify-between gl-border-t-section"
+    class="blob-auxiliary-viewer file-owner-content gl-border-t gl-px-4 gl-py-3"
     data-testid="codeowners-container"
   >
-    <div class="gl-flex gl-flex-wrap gl-pr-3">
-      <div>
-        <gl-icon name="users" />
-        <component
-          :is="hasCodeOwners ? 'gl-link' : 'span'"
-          class="gl-font-bold !gl-text-default"
-          :href="codeOwnersPath"
-          data-testid="codeowners-file-link"
-          >{{ $options.i18n.title }}
-        </component>
-      </div>
-      <div v-if="!hasCodeOwners && !isLoading" class="gl-ml-3">
-        <span data-testid="no-codeowners-text">{{ $options.i18n.noCodeOwnersText }}</span>
-        <gl-link
-          data-testid="codeowners-docs-link"
-          target="_blank"
-          :href="$options.codeOwnersHelpPath"
-          >{{ $options.i18n.learnMore }}</gl-link
-        >
+    <div class="gl-flex gl-items-baseline gl-gap-3">
+      <div class="gl-flex gl-min-w-0 gl-grow gl-flex-wrap gl-items-center gl-gap-x-3">
+        <div>
+          <gl-icon name="users" class="gl-mr-2" />
+          <component
+            :is="hasCodeOwners ? 'gl-link' : 'span'"
+            class="gl-font-bold !gl-text-default"
+            :href="codeOwnersPath"
+            data-testid="codeowners-file-link"
+            >{{ $options.i18n.title }}
+          </component>
+        </div>
+        <div v-if="!hasCodeOwners && !isLoading">
+          <span data-testid="no-codeowners-text">{{ $options.i18n.noCodeOwnersText }}</span>
+          <gl-link
+            data-testid="codeowners-docs-link"
+            target="_blank"
+            :href="$options.codeOwnersHelpPath"
+            >{{ $options.i18n.learnMore }}</gl-link
+          >
+        </div>
+
+        <template v-if="hasCodeOwners && !isLoading">
+          <gl-badge class="gl-self-center">{{ codeOwnersTotal }}</gl-badge>
+          <gl-button
+            variant="link"
+            size="small"
+            data-testid="collapse-toggle"
+            class="gl-mr-3"
+            :icon="collapseIcon"
+            @click="toggleCodeOwners"
+          >
+            {{ toggleText }}
+          </gl-button>
+        </template>
       </div>
 
-      <template v-if="hasCodeOwners && !isLoading">
-        <gl-badge class="gl-mx-3 gl-self-center">{{ codeOwnersTotal }}</gl-badge>
+      <div
+        v-if="canViewBranchRules || hasCodeOwners"
+        data-testid="code-owners-actions"
+        class="gl-ml-auto gl-flex gl-shrink-0 gl-items-baseline gl-gap-3"
+      >
+        <help-icon
+          v-if="hasCodeOwners"
+          :id="$options.helpPopoverId"
+          :aria-label="$options.i18n.helpText"
+          class="gl-self-center"
+          data-testid="help-popover-trigger"
+        />
+        <gl-popover
+          v-if="hasCodeOwners"
+          :target="$options.helpPopoverId"
+          placement="top"
+          triggers="hover focus"
+        >
+          {{ $options.i18n.helpText }}
+          <gl-link :href="$options.codeOwnersHelpPath">
+            {{ $options.i18n.learnMore }}
+          </gl-link>
+        </gl-popover>
+
         <gl-button
-          variant="link"
+          v-if="canViewBranchRules"
           size="small"
-          data-testid="collapse-toggle"
-          class="gl-mr-3"
-          :icon="collapseIcon"
-          @click="toggleCodeOwners"
+          :href="branchRulesPath"
+          data-testid="branch-rules-link"
         >
-          {{ toggleText }}
+          {{ $options.i18n.manageBranchRules }}
         </gl-button>
-        <gl-collapse :visible="isCodeOwnersExpanded" data-testid="code-owners-list">
-          <gl-sprintf :message="codeOwnersSprintfMessage">
-            <template #link="{ content }">
-              <gl-link :href="getCodeOwner(content).webPath" target="_blank">{{
-                getCodeOwner(content).name
-              }}</gl-link>
-            </template>
-          </gl-sprintf>
-        </gl-collapse>
-      </template>
+      </div>
     </div>
 
-    <div
-      v-if="canViewBranchRules || hasCodeOwners"
-      data-testid="code-owners-actions"
-      class="gl-flex gl-shrink-0 gl-items-baseline gl-gap-3"
+    <gl-collapse
+      v-if="hasCodeOwners && !isLoading"
+      :visible="isCodeOwnersExpanded"
+      data-testid="code-owners-list"
     >
-      <help-icon
-        v-if="hasCodeOwners"
-        :id="$options.helpPopoverId"
-        :aria-label="$options.i18n.helpText"
-        class="gl-self-center"
-        data-testid="help-popover-trigger"
-      />
-      <gl-popover
-        v-if="hasCodeOwners"
-        :target="$options.helpPopoverId"
-        placement="top"
-        triggers="hover focus"
-      >
-        {{ $options.i18n.helpText }}
-        <gl-link :href="$options.codeOwnersHelpPath">
-          {{ $options.i18n.learnMore }}
-        </gl-link>
-      </gl-popover>
-
-      <gl-button
-        v-if="canViewBranchRules"
-        size="small"
-        :href="branchRulesPath"
-        data-testid="branch-rules-link"
-      >
-        {{ $options.i18n.manageBranchRules }}
-      </gl-button>
-    </div>
+      <div class="gl-pt-3">
+        <gl-sprintf :message="codeOwnersSprintfMessage">
+          <template #link="{ content }">
+            <gl-link :href="getCodeOwner(content).webPath" target="_blank">{{
+              getCodeOwner(content).name
+            }}</gl-link>
+          </template>
+        </gl-sprintf>
+      </div>
+    </gl-collapse>
   </div>
 </template>

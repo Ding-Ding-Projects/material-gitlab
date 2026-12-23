@@ -1,5 +1,6 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
+import { RouterLinkStub } from '@vue/test-utils';
 import { GlButton, GlEmptyState, GlLoadingIcon } from '@gitlab/ui';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
@@ -7,7 +8,7 @@ import { mountExtended } from 'helpers/vue_test_utils_helper';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import EnvironmentList from 'ee/cd/components/environment_list.vue';
 import EnvironmentCard from 'ee/cd/components/environment_card.vue';
-import cdAvailableAgentsQuery from 'ee/cd/graphql/cd_available_agents.query.graphql';
+import cdAvailableAgentsQuery from 'ee/cd/graphql/environments/cd_available_agents.query.graphql';
 import {
   buildDefaultAvailableAgentsQueryResponse,
   defaultAvailableAgents,
@@ -34,6 +35,9 @@ describe('EnvironmentList', () => {
     wrapper = mountExtended(EnvironmentList, {
       apolloProvider: createMockApollo([[cdAvailableAgentsQuery, availableAgentsHandler]]),
       propsData: props,
+      stubs: {
+        RouterLink: RouterLinkStub,
+      },
     });
   };
 
@@ -102,6 +106,42 @@ describe('EnvironmentList', () => {
 
     it('does not render the loader', () => {
       expect(findLoader().exists()).toBe(false);
+    });
+  });
+
+  describe('view mode', () => {
+    describe('when in grid view (default)', () => {
+      beforeEach(async () => {
+        createComponent({ props: { environments: mockCdEnvironments } });
+        await waitForPromises();
+      });
+
+      it('does not add spacing between stacked cards', () => {
+        expect(findEnvironmentCards().at(0).classes()).not.toContain('gl-mb-3');
+      });
+
+      it('passes the grid view flag to each card', () => {
+        expect(findEnvironmentCards().at(0).props('isGridView')).toBe(true);
+        expect(findEnvironmentCards().at(1).props('isGridView')).toBe(true);
+      });
+    });
+
+    describe('when in list view', () => {
+      beforeEach(async () => {
+        createComponent({
+          props: { environments: mockCdEnvironments, isGridView: false },
+        });
+        await waitForPromises();
+      });
+
+      it('adds spacing between stacked cards', () => {
+        expect(findEnvironmentCards().at(0).classes()).toContain('gl-mb-3');
+      });
+
+      it('passes the list view flag to each card', () => {
+        expect(findEnvironmentCards().at(0).props('isGridView')).toBe(false);
+        expect(findEnvironmentCards().at(1).props('isGridView')).toBe(false);
+      });
     });
   });
 

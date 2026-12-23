@@ -7,6 +7,7 @@ import workItemTypesConfigurationQuery from '~/work_items/graphql/work_item_type
 import setActiveBoardItemMutation from 'ee_else_ce/boards/graphql/client/set_active_board_item.mutation.graphql';
 import activeBoardItemQuery from 'ee_else_ce/boards/graphql/client/active_board_item.query.graphql';
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
+import { DEFAULT_EPIC_COLORS } from '~/work_items/constants';
 import BoardCardInner from './board_card_inner.vue';
 
 export default {
@@ -95,6 +96,9 @@ export default {
       return !this.isDisabled;
     },
     itemColor() {
+      if (this.isEpicBoard && !this.item.color) {
+        return DEFAULT_EPIC_COLORS;
+      }
       return this.item.color;
     },
     cardStyle() {
@@ -234,7 +238,7 @@ export default {
     :class="[
       {
         'gl-cursor-grab': isDraggable,
-        'is-active !gl-bg-blue-50 hover:!gl-bg-blue-50': isActive,
+        'is-active !gl-border-strong !gl-bg-neutral-100 dark:!gl-bg-neutral-700': isActive,
         'is-disabled': isDisabled,
         'gl-cursor-not-allowed gl-bg-subtle': item.isLoading,
       },
@@ -270,13 +274,12 @@ export default {
       <board-card-inner
         :list="list"
         :item="formattedItem"
-        :update-filters="true"
         :index="index"
         :show-work-item-type-icon="showWorkItemTypeIcon"
         @set-filters="$emit('set-filters', $event)"
         @view-all-sessions="openWorkItemPanel"
       >
-        <template v-if="glSlots().default" #default><slot></slot></template>
+        <template v-if="glSlots().default" #default><slot /></template>
       </board-card-inner>
     </div>
   </li>

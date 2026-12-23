@@ -36,7 +36,7 @@ describe('IntegrationSectionGoogleCloudIAM', () => {
     });
 
     wrapper = shallowMount(IntegrationSectionGoogleCloudIAM, {
-      pinia,
+      global: { plugins: [pinia] },
     });
   };
 
@@ -103,10 +103,18 @@ describe('IntegrationSectionGoogleCloudIAM', () => {
     expect(findManualSetup().props('helpTextPoolId')).toBe('gitlab-project-303');
   });
 
-  it('pass `helpTextPoolId` prop to ManualSetup component when group integration', () => {
-    createComponent({ integrationLevel: 'group', groupId: 111 });
+  describe('when group integration', () => {
+    beforeEach(() => {
+      createComponent({ integrationLevel: 'group', groupId: 111 });
+    });
 
-    expect(findManualSetup().props('helpTextPoolId')).toBe('gitlab-group-111');
+    it('pass `helpTextPoolId` prop to ManualSetup component', () => {
+      expect(findManualSetup().props('helpTextPoolId')).toBe('gitlab-group-111');
+    });
+
+    it('pass `suggestedDisplayName` to SetupScript', () => {
+      expect(findSetupScript().props('suggestedDisplayName')).toBe('GitLab group ID 111');
+    });
   });
 
   it('pass relevant props to SetupScript component', () => {
@@ -118,26 +126,23 @@ describe('IntegrationSectionGoogleCloudIAM', () => {
     expect(setupScript.props('jwtClaims')).toBe(jwtClaims);
   });
 
-  it('pass `suggestedDisplayName` to SetupScript when project integration', () => {
-    createComponent();
+  describe('when project integration', () => {
+    beforeEach(() => {
+      createComponent();
+    });
 
-    expect(findSetupScript().props('suggestedDisplayName')).toBe('GitLab project ID 303');
+    it('pass `suggestedDisplayName` to SetupScript', () => {
+      expect(findSetupScript().props('suggestedDisplayName')).toBe('GitLab project ID 303');
+    });
   });
 
-  it('pass `suggestedDisplayName` to SetupScript when group integration', () => {
-    createComponent({ integrationLevel: 'group', groupId: 111 });
-
-    expect(findSetupScript().props('suggestedDisplayName')).toBe('GitLab group ID 111');
-  });
-
-  it.each`
+  describe.each`
     field                                        | value                         | prop
     ${'workload_identity_federation_project_id'} | ${'updated-project-id'}       | ${'googleProjectId'}
     ${'workload_identity_pool_id'}               | ${'updated-pool-id'}          | ${'identityPoolId'}
     ${'workload_identity_pool_provider_id'}      | ${'updated-pool-provider-id'} | ${'identityProviderId'}
-  `(
-    'updates $prop prop in SetupScript component when form field $field is updated',
-    async ({ field, value, prop }) => {
+  `('when form field $field is updated', ({ field, value, prop }) => {
+    beforeEach(async () => {
       createComponent({
         fields: [
           { name: 'workload_identity_federation_project_id', value: 'my-sample-project' },
@@ -146,18 +151,14 @@ describe('IntegrationSectionGoogleCloudIAM', () => {
         ],
       });
 
-      expect(findSetupScript().props()).toMatchObject({
-        googleProjectId: 'my-sample-project',
-        identityPoolId: 'my-pool-id',
-        identityProviderId: 'my-pool-provider-id',
-      });
-
       await findGcIamForm().vm.$emit('update', {
         field: { name: field },
         value,
       });
+    });
 
+    it(`updates ${prop} prop in SetupScript component`, () => {
       expect(findSetupScript().props(prop)).toBe(value);
-    },
-  );
+    });
+  });
 });

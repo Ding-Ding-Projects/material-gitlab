@@ -58,27 +58,27 @@ RSpec.describe Admin::Ai::SelfHostedModelsHelper, feature_category: :"self-hoste
     end
   end
 
-  describe '#can_manage_instance_model_selection?' do
-    it 'returns false if ability is not allowed' do
-      allow(Ability).to receive(:allowed?).with(user, :manage_instance_model_selection).and_return(false)
-      expect(helper.can_manage_instance_model_selection?).to be(false)
+  describe 'permission checks' do
+    where(:method_name, :permission) do
+      :can_read_model_selection?              | :read_model_selection
+      :can_update_model_selection?            | :update_model_selection
+      :can_read_self_hosted_models?           | :read_ai_self_hosted_model
+      :can_create_self_hosted_models?         | :create_ai_self_hosted_model
+      :can_update_self_hosted_models?         | :update_ai_self_hosted_model
+      :can_delete_self_hosted_models?         | :delete_ai_self_hosted_model
+      :can_update_self_hosted_model_settings? | :update_ai_self_hosted_model_setting
     end
 
-    it 'returns true if ability is allowed' do
-      allow(Ability).to receive(:allowed?).with(user, :manage_instance_model_selection).and_return(true)
-      expect(helper.can_manage_instance_model_selection?).to be(true)
-    end
-  end
+    with_them do
+      it 'returns false if the permission is not allowed' do
+        allow(Ability).to receive(:allowed?).with(user, permission).and_return(false)
+        expect(helper.public_send(method_name)).to be(false)
+      end
 
-  describe '#can_manage_self_hosted_models?' do
-    it 'returns false if ability is not allowed' do
-      allow(Ability).to receive(:allowed?).with(user, :manage_self_hosted_models_settings).and_return(false)
-      expect(helper.can_manage_self_hosted_models?).to be(false)
-    end
-
-    it 'returns true if ability is allowed' do
-      allow(Ability).to receive(:allowed?).with(user, :manage_self_hosted_models_settings).and_return(true)
-      expect(helper.can_manage_self_hosted_models?).to be(true)
+      it 'returns true if the permission is allowed' do
+        allow(Ability).to receive(:allowed?).with(user, permission).and_return(true)
+        expect(helper.public_send(method_name)).to be(true)
+      end
     end
   end
 
@@ -102,8 +102,9 @@ RSpec.describe Admin::Ai::SelfHostedModelsHelper, feature_category: :"self-hoste
   describe '#instance_model_selection_view_model' do
     before do
       allow(Ability).to receive(:allowed?).and_call_original
-      allow(Ability).to receive(:allowed?).with(user, :manage_instance_model_selection).and_return(true)
-      allow(Ability).to receive(:allowed?).with(user, :manage_self_hosted_models_settings).and_return(true)
+      allow(Ability).to receive(:allowed?).with(user, :read_model_selection).and_return(true)
+      allow(Ability).to receive(:allowed?).with(user, :update_model_selection).and_return(true)
+      allow(Ability).to receive(:allowed?).with(user, :update_ai_self_hosted_model).and_return(true)
       allow(Ability).to receive(:allowed?).with(user, :read_dap_self_hosted_model).and_return(true)
       allow(Ability).to receive(:allowed?).with(user, :update_dap_self_hosted_model).and_return(true)
     end
@@ -122,6 +123,58 @@ RSpec.describe Admin::Ai::SelfHostedModelsHelper, feature_category: :"self-hoste
         expect(helper.instance_model_selection_view_model)
           .to include(modelSelectionAllowlistAvailable: expected_available)
       end
+    end
+
+    describe 'permission flags' do
+      let(:flags) do
+        {
+          canReadModelSelection: :read_model_selection,
+          canUpdateModelSelection: :update_model_selection,
+          canReadSelfHostedModels: :read_ai_self_hosted_model,
+          canCreateSelfHostedModels: :create_ai_self_hosted_model,
+          canUpdateSelfHostedModels: :update_ai_self_hosted_model,
+          canDeleteSelfHostedModels: :delete_ai_self_hosted_model,
+          canUpdateSelfHostedModelSettings: :update_ai_self_hosted_model_setting
+        }
+      end
+
+      it 'sets each flag from its own permission' do
+        flags.each_value { |permission| allow(Ability).to receive(:allowed?).with(user, permission).and_return(true) }
+
+        flags.each do |flag, permission|
+          allow(Ability).to receive(:allowed?).with(user, permission).and_return(false)
+
+          expect(helper.instance_model_selection_view_model).to include(
+            flags.keys.index_with { |key| key != flag }
+          )
+
+          allow(Ability).to receive(:allowed?).with(user, permission).and_return(true)
+        end
+      end
+    end
+
+    it 'exposes the instance ID for the Bedrock trust policy' do
+      stub_application_setting(uuid: 'instance-uuid')
+
+      expect(helper.instance_model_selection_view_model).to include(instanceId: 'instance-uuid')
+    end
+
+    it 'includes the self-managed purchase credits path' do
+      expect(helper.instance_model_selection_view_model).to include(
+        purchaseCreditsPath: ::Gitlab::Routing.url_helpers.subscription_portal_self_managed_purchase_credits_url
+      )
+    end
+
+    it 'exposes the instance auto routing check' do
+      allow(::Ai::ModelSelection::AutoRouting).to receive(:enabled?).with(user, namespace: nil).and_return(true)
+
+      expect(helper.instance_model_selection_view_model).to include(autoRoutingEnabled: true)
+    end
+
+    it 'disables auto routing when the instance auto routing check fails' do
+      allow(::Ai::ModelSelection::AutoRouting).to receive(:enabled?).with(user, namespace: nil).and_return(false)
+
+      expect(helper.instance_model_selection_view_model).to include(autoRoutingEnabled: false)
     end
   end
 

@@ -57,11 +57,7 @@ RSpec.describe Admin::ApplicationSettings::ServiceAccountsController, :enable_ad
             expect(response).to have_gitlab_http_status(:ok)
           end
 
-          context 'when on SaaS' do
-            before do
-              stub_saas_features(gitlab_com_subscriptions: true)
-            end
-
+          context 'when on SaaS', :saas_gitlab_com_subscriptions do
             it_behaves_like 'not found'
           end
         end

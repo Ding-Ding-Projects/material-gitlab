@@ -6,10 +6,6 @@ class SmartcardController < ApplicationController
 
   skip_before_action :authenticate_user!
   skip_before_action :verify_authenticity_token
-  # Smartcard auth is a sign-in entrypoint (a POST that only redirects) and must
-  # remain available even when the organization is read-only.
-  # See https://gitlab.com/gitlab-org/gitlab/-/work_items/602813
-  skip_before_action :enforce_read_only_organization, only: [:auth]
 
   before_action :check_feature_availability
   before_action :check_certificate_required_host_and_port, only: :extract_certificate
@@ -36,7 +32,7 @@ class SmartcardController < ApplicationController
     {
       host: ::Gitlab.config.smartcard.client_certificate_required_host,
       port: ::Gitlab.config.smartcard.client_certificate_required_port,
-      provider: params[:provider]
+      provider: permitted_params[:provider]
     }.compact
   end
 
@@ -48,7 +44,7 @@ class SmartcardController < ApplicationController
     {
       host: ::Gitlab.config.gitlab.host,
       port: ::Gitlab.config.gitlab.port,
-      provider: params[:provider],
+      provider: permitted_params[:provider],
       client_certificate: CGI.escape(encrypted_cert),
       nonce: nonce
     }.compact
@@ -57,7 +53,7 @@ class SmartcardController < ApplicationController
   def client_certificate
     if ldap_provider?
       Gitlab::Auth::Smartcard::LdapCertificate.new(
-        params[:provider],
+        permitted_params[:provider],
         certificate_from_encrypted_param,
         Current.organization
       )
@@ -70,7 +66,11 @@ class SmartcardController < ApplicationController
   end
 
   def ldap_provider?
-    params[:provider].present?
+    permitted_params[:provider].present?
+  end
+
+  def permitted_params
+    params.permit(:provider, :client_certificate, :nonce)
   end
 
   def sign_in_with(certificate)
@@ -112,8 +112,8 @@ class SmartcardController < ApplicationController
 
   def decrypted_certificate_param
     @decrypted_certificate_param ||= begin
-      param = params[:client_certificate]
-      nonce = params[:nonce]
+      param = permitted_params[:client_certificate]
+      nonce = permitted_params[:nonce]
 
       if param && nonce
         unescaped_param = CGI.unescape(param)

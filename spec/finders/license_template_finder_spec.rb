@@ -24,7 +24,7 @@ RSpec.describe LicenseTemplateFinder do
   end
 
   let(:from_licensee) do
-    Licensee::License.all({ hidden: true, pseudo: false }).map { |l| l.key } - described_class::EXCLUDED_LICENSES
+    Licensee::License.all({ hidden: true, pseudo: false }).map(&:key) - described_class::EXCLUDED_LICENSES
   end
 
   describe '#execute' do

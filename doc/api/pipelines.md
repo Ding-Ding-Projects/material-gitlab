@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: REST API to create, manage, and monitor CI/CD pipelines.
 title: Pipelines API
 ---
@@ -15,18 +15,160 @@ title: Pipelines API
 
 Use this API to interact with [CI/CD pipelines](../ci/pipelines/_index.md).
 
+## List pipelines
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/250635) in GitLab 19.3.
+- Field `project` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/252943) in GitLab 19.4.
+- Fields `detailed_status`, `started_at`, `finished_at`, `duration`, `queued_duration`, and `merge_request` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/253012) in GitLab 19.4.
+
+{{< /history >}}
+
+Lists pipelines across all projects that were triggered by the authenticated user.
+
+Only recently created pipelines are returned. To list the full pipeline history of a specific
+project, use [List project pipelines](#list-project-pipelines).
+
+Pipelines from projects the user can no longer access are not included in the results.
+By default, [child pipelines](../ci/pipelines/downstream_pipelines.md#parent-child-pipelines)
+are not included in the results. To return child pipelines, set `source` to `parent_pipeline`.
+
+The `merge_request` field is included only for [merge request pipelines](../ci/pipelines/merge_request_pipelines.md)
+whose merge request is visible to the user.
+
+```plaintext
+GET /pipelines
+```
+
+The results are [paginated](rest/_index.md#keyset-based-pagination) and return up to 100 records
+per page (20 by default). Offset-based pagination is not supported. To retrieve the next page of
+results, use the URL in the `Link` response header.
+
+Supported attributes:
+
+| Attribute        | Type     | Required | Description |
+|------------------|----------|----------|-------------|
+| `created_after`  | datetime | No       | Return pipelines created after the specified date. Expected in ISO 8601 format (`2019-03-15T08:00:00Z`). |
+| `created_before` | datetime | No       | Return pipelines created before the specified date. Expected in ISO 8601 format (`2019-03-15T08:00:00Z`). |
+| `cursor`         | string   | No       | Cursor for keyset pagination, from the `Link` header of a previous response. |
+| `order_by`       | string   | No       | Order pipelines by `created_at`. Only `created_at` is supported. Default: `created_at`. |
+| `sort`           | string   | No       | Sort pipelines in `desc` order. Only `desc` is supported. Default: `desc`. |
+| `source`         | string   | No       | Return pipelines with the specified [source](../ci/jobs/job_rules.md#ci_pipeline_source-predefined-variable). |
+
+Example request:
+
+```shell
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --url "https://gitlab.example.com/api/v4/pipelines?created_after=2016-08-11T00:00:00Z"
+```
+
+Example of response
+
+```json
+[
+  {
+    "id": 47,
+    "iid": 12,
+    "project_id": 1,
+    "status": "running",
+    "source": "merge_request_event",
+    "ref": "refs/merge-requests/14/merge",
+    "sha": "a91957a858320c0e17f3a0eca7cfacbff50ea29a",
+    "name": "Build pipeline",
+    "web_url": "https://example.com/foo/bar/pipelines/47",
+    "created_at": "2016-08-11T11:28:34.085Z",
+    "updated_at": "2016-08-11T11:32:35.169Z",
+    "started_at": "2016-08-11T11:28:54.085Z",
+    "finished_at": null,
+    "duration": null,
+    "queued_duration": 20,
+    "detailed_status": {
+      "icon": "status_running",
+      "text": "Running",
+      "label": "running",
+      "group": "running",
+      "tooltip": "running",
+      "has_details": true,
+      "details_path": "/foo/bar/-/pipelines/47",
+      "illustration": null,
+      "favicon": "/assets/ci_favicons/favicon_status_running.png"
+    },
+    "merge_request": {
+      "iid": 14,
+      "title": "Add rate limiting to the public API",
+      "web_url": "https://example.com/foo/bar/-/merge_requests/14"
+    },
+    "project": {
+      "id": 1,
+      "description": "",
+      "name": "Bar",
+      "name_with_namespace": "Foo / Bar",
+      "path": "bar",
+      "path_with_namespace": "foo/bar",
+      "created_at": "2016-08-10T09:00:00.000Z"
+    }
+  },
+  {
+    "id": 51,
+    "iid": 5,
+    "project_id": 3,
+    "status": "success",
+    "source": "web",
+    "ref": "main",
+    "sha": "eb94b618fb5865b26e80fdd8ae531b7a63ad851a",
+    "name": "Deploy pipeline",
+    "web_url": "https://example.com/foo/baz/pipelines/51",
+    "created_at": "2016-08-11T09:07:01.514Z",
+    "updated_at": "2016-08-11T09:12:44.782Z",
+    "started_at": "2016-08-11T09:07:31.514Z",
+    "finished_at": "2016-08-11T09:12:44.782Z",
+    "duration": 313,
+    "queued_duration": 30,
+    "detailed_status": {
+      "icon": "status_success",
+      "text": "Passed",
+      "label": "passed",
+      "group": "success",
+      "tooltip": "passed",
+      "has_details": true,
+      "details_path": "/foo/baz/-/pipelines/51",
+      "illustration": null,
+      "favicon": "/assets/ci_favicons/favicon_status_success.png"
+    },
+    "project": {
+      "id": 3,
+      "description": "",
+      "name": "Baz",
+      "name_with_namespace": "Foo / Baz",
+      "path": "baz",
+      "path_with_namespace": "foo/baz",
+      "created_at": "2016-08-10T09:00:00.000Z"
+    }
+  }
+]
+```
+
 ## List project pipelines
 
 {{< history >}}
 
 - Support for returning child pipelines with `source` set to `parent_pipeline` [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/39503) in GitLab 17.0.
+- `iids` and `ids` attributes [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/637864) in GitLab 19.6.
+- `x-total` and `x-total-pages` headers [removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/646586) in GitLab 19.8 [with a feature flag](../administration/feature_flags/_index.md) named `disable_pagination_counts_on_pipelines_api`. Disabled by default.
 
 {{< /history >}}
+
+> [!flag]
+> The availability of the pagination headers is controlled by a feature flag.
+> For more information, see the history.
 
 Lists pipelines in a project.
 
 By default, [child pipelines](../ci/pipelines/downstream_pipelines.md#parent-child-pipelines)
 are not included in the results. To return child pipelines, set `source` to `parent_pipeline`.
+Child pipelines are also returned when you request them by `iids` or `ids`.
 
 ```plaintext
 GET /projects/:id/pipelines
@@ -34,6 +176,8 @@ GET /projects/:id/pipelines
 
 Use the `page` and `per_page` [pagination](rest/_index.md#offset-based-pagination) parameters to
 control the pagination of results.
+When the feature flag is enabled, the response does not include the `x-total` and `x-total-pages` headers or the `rel="last"` link.
+To retrieve the next page, use the `x-next-page` header or the `rel="next"` link.
 
 | Attribute        | Type              | Required | Description |
 |------------------|-------------------|----------|-------------|
@@ -46,6 +190,8 @@ control the pagination of results.
 | `sort`           | string            | No       | The sort order: `asc` or `desc` (default: `desc`). |
 | `source`         | string            | No       | Return pipelines with the specified [source](../ci/jobs/job_rules.md#ci_pipeline_source-predefined-variable). |
 | `status`         | string            | No       | Return pipelines with the specified status: `created`, `waiting_for_resource`, `preparing`, `waiting_for_callback`, `pending`, `running`, `success`, `failed`, `canceling`, `canceled`, `skipped`, `manual`, or `scheduled`. |
+| `ids`            | integer array     | No       | Return pipelines, including child pipelines, with the specified IDs. |
+| `iids`           | integer array     | No       | Return pipelines, including child pipelines with the specified IIDs. |
 | `updated_after`  | datetime          | No       | Return pipelines updated after the specified date. Expected in ISO 8601 format (`2019-03-15T08:00:00Z`). |
 | `updated_before` | datetime          | No       | Return pipelines updated before the specified date. Expected in ISO 8601 format (`2019-03-15T08:00:00Z`). |
 | `created_after`  | datetime          | No       | Return pipelines created after the specified date. Expected in ISO 8601 format (`2019-03-15T08:00:00Z`). |
@@ -235,19 +381,30 @@ Example of response
 
 ## Retrieve pipeline variables
 
+{{< history >}}
+
+- `page` and `per_page` attributes [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/273989) in GitLab 19.7.
+
+{{< /history >}}
+
 Retrieves the [pipeline variables](../ci/variables/_index.md#use-pipeline-variables) of a pipeline.
 
 ```plaintext
 GET /projects/:id/pipelines/:pipeline_id/variables
 ```
 
-Use the `page` and `per_page` [pagination](rest/_index.md#offset-based-pagination) parameters to
-control the pagination of results.
+By default, the response contains all variables.
+To paginate the results, set the `page` or `per_page`
+[pagination](rest/_index.md#offset-based-pagination) parameter.
 
 | Attribute     | Type           | Required | Description |
 |---------------|----------------|----------|-------------|
 | `id`          | integer or string | Yes      | The ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths) |
 | `pipeline_id` | integer        | Yes      | The ID of a pipeline |
+| `page`        | integer        | No       | Page number of results to retrieve. |
+| `per_page`    | integer        | No       | Number of items to list per page. |
+
+If the pipeline variables file is missing from storage, returns [`404`](rest/troubleshooting.md#status-codes).
 
 ```shell
 curl --request GET \
@@ -262,19 +419,30 @@ Example of response
   {
     "key": "RUN_NIGHTLY_BUILD",
     "variable_type": "env_var",
-    "value": "true"
+    "value": "true",
+    "raw": false
   },
   {
     "key": "foo",
-    "value": "bar"
+    "variable_type": "env_var",
+    "value": "bar",
+    "raw": false
   }
 ]
 ```
 
 ## Retrieve a test report for a pipeline
 
-> [!note]
-> This API route is part of the [Unit test report](../ci/testing/unit_test_reports.md) feature.
+{{< history >}}
+
+- Size limit and test case limit on GitLab.com [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/280440) in GitLab 19.8 [with a feature flag](../administration/feature_flags/_index.md) named `limit_pipeline_test_report_api_size`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of the size limit and the test case limit on GitLab.com is controlled by a feature flag. For more information, see the history.
+
+This API route is part of the [Unit test report](../ci/testing/unit_test_reports.md) feature.
 
 ```plaintext
 GET /projects/:id/pipelines/:pipeline_id/test_report
@@ -282,6 +450,13 @@ GET /projects/:id/pipelines/:pipeline_id/test_report
 
 Use the `page` and `per_page` [pagination](rest/_index.md#offset-based-pagination) parameters to
 control the pagination of results.
+
+On GitLab.com, the request returns a `413` error if the test reports of the jobs in the pipeline
+are larger than 250 MB in total when uncompressed, or have more than 250,000 test cases in total.
+The totals count only the test reports you can access.
+GitLab Self-Managed and GitLab Dedicated do not have these limits.
+To get the test counts for a pipeline of any size, use the
+[test report summary](#retrieve-a-test-report-summary-for-a-pipeline) endpoint.
 
 | Attribute     | Type           | Required | Description |
 |---------------|----------------|----------|-------------|
@@ -460,7 +635,22 @@ Example of response
 
 ## Retry jobs in a pipeline
 
+{{< history >}}
+
+- `409 Conflict` response for concurrent retries of the same pipeline [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/627233) in GitLab 19.5 [with a feature flag](../administration/feature_flags/_index.md) named `lock_concurrent_pipeline_retries`. Disabled by default.
+- `409 Conflict` response for concurrent retries [generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/632226) in GitLab 19.6. Feature flag `lock_concurrent_pipeline_retries` removed.
+
+{{< /history >}}
+
 Retries failed or canceled jobs in a pipeline. If there are no failed or canceled jobs in the pipeline, calling this endpoint has no effect.
+
+If you exceed the [pipeline retry rate limits](../administration/cicd/limits.md#pipeline-retry-rate-limits),
+this endpoint returns a `429 Too Many Requests` status code.
+
+Only one retry of a given pipeline runs at a time.
+If a retry of the same pipeline is already in progress,
+this endpoint returns a `409 Conflict` status code.
+Wait for the retry to finish, then send the request again.
 
 ```plaintext
 POST /projects/:id/pipelines/:pipeline_id/retry
@@ -513,18 +703,21 @@ Response:
 
 ## Cancel all jobs for a pipeline
 
+If you exceed the [pipeline cancellation rate limits](../administration/cicd/limits.md#pipeline-cancellation-rate-limits),
+this endpoint returns a `429 Too Many Requests` status code with a `Retry-After` header.
+
 ```plaintext
 POST /projects/:id/pipelines/:pipeline_id/cancel
 ```
-
-> [!note]
-> This endpoint returns a success response `200` regardless of the pipeline's state.
-> For more information, see [issue 414963](https://gitlab.com/gitlab-org/gitlab/-/issues/414963).
 
 | Attribute     | Type           | Required | Description |
 |---------------|----------------|----------|-------------|
 | `id`          | integer or string | Yes      | The ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths) |
 | `pipeline_id` | integer        | Yes      | The ID of a pipeline |
+
+> [!note]
+> This endpoint returns a success response `200` regardless of the pipeline's state.
+> For more information, see [issue 414963](https://gitlab.com/gitlab-org/gitlab/-/issues/414963).
 
 ```shell
 curl --request POST \
@@ -570,7 +763,10 @@ Response:
 
 Deleting a pipeline expires all pipeline caches, and deletes all immediately
 related objects, such as builds, logs, artifacts, and triggers.
-**This action cannot be undone**.
+This action cannot be undone.
+
+This endpoint is [rate limited](../administration/cicd/limits.md#pipeline-deletion-rate-limits) and returns
+`429 Too Many Requests` with a `Retry-After` header when a limit is exceeded.
 
 Deleting a pipeline does not automatically delete its
 [child pipelines](../ci/pipelines/downstream_pipelines.md#parent-child-pipelines).

@@ -71,21 +71,30 @@ describe('MergeRequestTable component', () => {
   });
 
   describe('column-metric-change', () => {
-    it('emits the metric key when item is selected from the dropdown', async () => {
-      findDropdown().vm.$emit('select', defaultProps.columnOptions[0].key);
+    describe('when item is selected from the dropdown', () => {
+      beforeEach(async () => {
+        findDropdown().vm.$emit('select', defaultProps.columnOptions[0].key);
 
-      await nextTick();
-      expect(wrapper.emitted()['column-metric-change'][0]).toEqual(['time_to_first_comment']);
+        await nextTick();
+      });
+
+      it('emits the metric key', () => {
+        expect(wrapper.emitted('column-metric-change')[0]).toEqual(['time_to_first_comment']);
+      });
     });
   });
 
   describe('page-change', () => {
-    it('emits the page number when the pagination changes', () => {
-      factory({ ...defaultProps, pageInfo: { total: 20, page: 1, perPage: 10 } });
+    describe('when the pagination changes', () => {
+      beforeEach(() => {
+        factory({ ...defaultProps, pageInfo: { total: 20, page: 1, perPage: 10 } });
 
-      findPagination().props('change')(2);
+        findPagination().props('change')(2);
+      });
 
-      expect(wrapper.emitted('page-change')).toEqual([[2]]);
+      it('emits the page number', () => {
+        expect(wrapper.emitted('page-change')).toEqual([[2]]);
+      });
     });
   });
 });

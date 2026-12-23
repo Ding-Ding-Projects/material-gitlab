@@ -301,4 +301,120 @@ RSpec.describe Gitlab::Ci::Pipeline::ExecutionPolicies::PipelineContext, feature
       it { is_expected.to eq(name: 'Policy', project_id: 123, sha: 'sha') }
     end
   end
+
+  describe '#dependency_firewall_job_proxy_scripts' do
+    let(:proxy_scripts) { { before_script: ['proxy start'], after_script: ['ci-summary'] } }
+
+    before do
+      allow_next_instance_of(::Gitlab::Security::Orchestration::ProjectDependencyFirewallJobProxy) do |proxy|
+        allow(proxy).to receive(:scripts).and_return(proxy_scripts)
+      end
+    end
+
+    it 'is nil by default, so lint and other readonly builds are never wrapped' do
+      expect(context.dependency_firewall_job_proxy_scripts).to be_nil
+    end
+
+    context 'when building a pipeline that runs' do
+      let(:running_context) do
+        described_class.new(project: project, source: :push, current_user: user, lint_or_dry_run: false)
+      end
+
+      it 'returns the project scripts' do
+        expect(running_context.dependency_firewall_job_proxy_scripts).to eq(proxy_scripts)
+      end
+
+      it 'is nil while creating a policy pipeline' do
+        allow(running_context.pipeline_execution_context).to receive(:creating_any_policy_pipeline?).and_return(true)
+
+        expect(running_context.dependency_firewall_job_proxy_scripts).to be_nil
+      end
+
+      it 'returns the project scripts while creating an override_project_ci policy pipeline' do
+        # override_project_ci replaces the project pipeline, so those jobs still need the firewall.
+        allow(running_context.pipeline_execution_context).to receive_messages(
+          creating_any_policy_pipeline?: true, creating_override_policy_pipeline?: true)
+
+        expect(running_context.dependency_firewall_job_proxy_scripts).to eq(proxy_scripts)
+      end
+
+      it 'is nil for a child of a policy pipeline' do
+        build_source = build_stubbed(:ci_build_source, source: 'pipeline_execution_policy')
+        child_context = described_class.new(project: project, source: :parent_pipeline, current_user: user,
+          bridge: build_stubbed(:ci_bridge, job_source: build_source), lint_or_dry_run: false)
+
+        expect(child_context.dependency_firewall_job_proxy_scripts).to be_nil
+      end
+    end
+  end
+
+  describe '#built_dependency_firewall_job_proxy_scripts' do
+    let(:proxy_class) { ::Gitlab::Security::Orchestration::ProjectDependencyFirewallJobProxy }
+    let(:running_context) do
+      described_class.new(project: project, source: :push, current_user: user, lint_or_dry_run: false)
+    end
+
+    it 'is nil before the scripts are built, and does not build them' do
+      expect(proxy_class).not_to receive(:new)
+
+      expect(running_context.built_dependency_firewall_job_proxy_scripts).to be_nil
+    end
+
+    it 'returns the proxy scripts once they are built' do
+      allow_next_instance_of(proxy_class) { |proxy| allow(proxy).to receive(:scripts).and_return(before_script: ['p']) }
+
+      running_context.dependency_firewall_job_proxy_scripts
+
+      expect(running_context.built_dependency_firewall_job_proxy_scripts).to eq(before_script: ['p'])
+    end
+
+    it 'is nil when only another feature built its scripts' do
+      builder_class = ::Security::DependencyFirewall::CacheCheck::Builder
+      allow_next_instance_of(builder_class) { |b| allow(b).to receive(:scripts).and_return(before_script: ['c']) }
+
+      running_context.dependency_firewall_job_scripts(builder_class)
+
+      expect(running_context.built_dependency_firewall_job_proxy_scripts).to be_nil
+    end
+  end
+
+  describe '#dependency_firewall_job_scripts' do
+    let(:running_context) do
+      described_class.new(project: project, source: :push, current_user: user, lint_or_dry_run: false)
+    end
+
+    let(:builder_class) { ::Security::DependencyFirewall::CacheCheck::Builder }
+
+    it 'builds the scripts once per builder class' do
+      builder = instance_double(builder_class, scripts: { before_script: ['cache check'] })
+      expect(builder_class).to receive(:new).with(project).once.and_return(builder)
+
+      2.times do
+        expect(running_context.dependency_firewall_job_scripts(builder_class)).to eq(before_script: ['cache check'])
+      end
+    end
+
+    it 'remembers that a builder had nothing to add' do
+      builder = instance_double(builder_class, scripts: nil)
+      expect(builder_class).to receive(:new).once.and_return(builder)
+
+      2.times { expect(running_context.dependency_firewall_job_scripts(builder_class)).to be_nil }
+    end
+
+    it 'keeps the scripts of different builders apart' do
+      allow_next_instance_of(builder_class) { |b| allow(b).to receive(:scripts).and_return(before_script: ['check']) }
+      allow_next_instance_of(::Gitlab::Security::Orchestration::ProjectDependencyFirewallJobProxy) do |b|
+        allow(b).to receive(:scripts).and_return(before_script: ['proxy'])
+      end
+
+      expect(running_context.dependency_firewall_job_scripts(builder_class)).to eq(before_script: ['check'])
+      expect(running_context.dependency_firewall_job_proxy_scripts).to eq(before_script: ['proxy'])
+    end
+
+    it 'is nil for a readonly build' do
+      expect(builder_class).not_to receive(:new)
+
+      expect(context.dependency_firewall_job_scripts(builder_class)).to be_nil
+    end
+  end
 end

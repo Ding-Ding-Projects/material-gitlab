@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Glql::BaseController, feature_category: :api do
+RSpec.describe Glql::BaseController, feature_category: :glql do
   let(:query) { 'query GLQL { __typename }' }
   let(:query_sha) { Digest::SHA256.hexdigest(query) }
   let(:rate_limit_message) do
@@ -66,9 +66,6 @@ RSpec.describe Glql::BaseController, feature_category: :api do
   describe 'POST #execute' do
     let(:user) { create(:user, last_activity_on: 2.days.ago.to_date) }
     let(:endpoint_id) { 'Glql::BaseController#execute' }
-    let(:qlql_sli_labels) do
-      { endpoint_id: endpoint_id, feature_category: 'not_owned', query_urgency: :low }
-    end
 
     context 'with session' do
       before do
@@ -120,6 +117,21 @@ RSpec.describe Glql::BaseController, feature_category: :api do
         end
       end
 
+      context 'when a ClickHouse query times out' do
+        before do
+          allow(GitlabSchema).to receive(:execute).and_raise(ClickHouse::HttpClient::ReadTimeout)
+        end
+
+        it 'returns service unavailable without tracking the exception' do
+          expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+          execute_request
+
+          expect(response).to have_gitlab_http_status(:service_unavailable)
+          expect(json_response['errors']).to include(a_hash_including('message' => 'Query timed out'))
+        end
+      end
+
       context 'when rate limiting is triggered' do
         before do
           mock_query_service(:rate_limited)
@@ -134,6 +146,24 @@ RSpec.describe Glql::BaseController, feature_category: :api do
         end
       end
 
+      context 'when a DB-time budget is spent' do
+        let(:budget_message) { Gitlab::ApplicationRateLimiter.throttled_error_message }
+
+        before do
+          mock_query_service(:rate_limited, errors: [{ message: budget_message }], retry_after: 900)
+        end
+
+        it 'returns too many requests with Retry-After, without tracking an error', :aggregate_failures do
+          expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+          execute_request
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+          expect(response.headers['Retry-After']).to eq('900')
+          expect(json_response['errors']).to include(a_hash_including('message' => budget_message))
+        end
+      end
+
       context 'when an error other than ActiveRecord::QueryAborted is raised' do
         before do
           mock_query_service(:exception)
@@ -145,6 +175,20 @@ RSpec.describe Glql::BaseController, feature_category: :api do
           expect(response).to have_gitlab_http_status(:internal_server_error)
           expect(json_response['errors']).to include(a_hash_including('message' => 'Internal server error: Test error'))
           # Rate limiting is handled by QueryService, not tested here
+        end
+      end
+
+      context 'with a multiplexed request' do
+        it 'rejects it without executing any query', :aggregate_failures do
+          expect(::Analytics::Glql::QueryService).not_to receive(:new)
+          expect(GitlabSchema).not_to receive(:multiplex)
+
+          post :execute, params: { _json: [{ query: query, operationName: 'GLQL' }] }
+
+          expect(response).to have_gitlab_http_status(:unprocessable_entity)
+          expect(json_response['errors']).to include(
+            a_hash_including('message' => 'GLQL does not support batched queries')
+          )
         end
       end
 
@@ -229,22 +273,6 @@ RSpec.describe Glql::BaseController, feature_category: :api do
     end
 
     context 'when GraphQL execution succeeds' do
-      let(:expected_logs) do
-        [
-          {
-            operation_name: 'GLQL',
-            complexity: 1,
-            depth: 1,
-            used_deprecated_arguments: [],
-            used_deprecated_fields: [],
-            used_fields: ['Query.__typename'],
-            variables: '{}',
-            glql_referer: 'path',
-            glql_query_sha: query_sha
-          }
-        ]
-      end
-
       before do
         # Mock the GraphQL logs that would be created by the QueryService
         RequestStore.store[:graphql_logs] = [
@@ -329,6 +357,20 @@ RSpec.describe Glql::BaseController, feature_category: :api do
     end
   end
 
+  describe 'feature category' do
+    before do
+      mock_query_service(:success)
+    end
+
+    it 'uses glql even when the request names another feature category' do
+      request.headers['HTTP_X_GITLAB_FEATURE_CATEGORY'] = 'team_planning'
+
+      execute_request
+
+      expect(Gitlab::ApplicationContext.current_context_attribute(:feature_category)).to eq('glql')
+    end
+  end
+
   describe 'set_namespace_context' do
     before do
       mock_query_service(:success)
@@ -347,7 +389,7 @@ RSpec.describe Glql::BaseController, feature_category: :api do
 
       it 'has the meta.root_namespace updated based on @project' do
         expect(Gitlab::ApplicationContext.current['meta.root_namespace'])
-          .to eq(project.full_path_components.first)
+          .to eq(project.root_ancestor.path)
       end
     end
 
@@ -358,7 +400,7 @@ RSpec.describe Glql::BaseController, feature_category: :api do
         execute_request({ group: group.full_path })
 
         expect(Gitlab::ApplicationContext.current['meta.root_namespace'])
-          .to eq(group.full_path_components.first)
+          .to eq(group.root_ancestor.path)
       end
     end
 

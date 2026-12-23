@@ -1,10 +1,13 @@
 // Jest Snapshot v1, https://goo.gl/fbAQLP
 
 exports[`Repository last commit component renders commit widget 1`] = `
-<div>
+<div
+  data-testid="last-commit"
+>
   <commit-info-stub
     class="@sm/panel:gl-flex gl-hidden"
     commit="[object Object]"
+    projectpath="gitlab-org/gitlab"
   >
     <div
       class="commit-actions gl-flex gl-gap-3 gl-items-start gl-my-2"
@@ -23,6 +26,7 @@ exports[`Repository last commit component renders commit widget 1`] = `
         class="gl-flex gl-items-center js-commit-sha-group"
       >
         <gl-button-stub
+          accessibledisabled="true"
           buttontextclasses=""
           category="primary"
           class="dark:!gl-bg-strong gl-font-monospace"
@@ -48,6 +52,7 @@ exports[`Repository last commit component renders commit widget 1`] = `
         />
       </gl-button-group-stub>
       <gl-button-stub
+        accessibledisabled="true"
         buttontextclasses=""
         category="secondary"
         class="!gl-ml-0"
@@ -67,6 +72,7 @@ exports[`Repository last commit component renders commit widget 1`] = `
     class="!gl-border-t-0 @sm/panel:gl-hidden gl-block"
     commit="[object Object]"
     historyurl="/history"
+    projectpath="gitlab-org/gitlab"
   />
 </div>
 `;

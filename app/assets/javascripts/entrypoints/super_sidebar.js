@@ -1,4 +1,3 @@
-import '~/webpack';
 import '~/commons';
 // Configure the JS path helpers with the relative URL root before any sidebar
 // component renders. Otherwise helpers like `destroyUserSessionPath()` emit
@@ -11,6 +10,7 @@ import {
   initPageBreadcrumbs,
   getSuperSidebarData,
   initSuperTopbar,
+  initSettingsSideNav,
 } from '~/super_sidebar/super_sidebar_bundle';
 import { mountAuthenticatedShell, mountFeatureLayer, mountSidebar } from '~/material_system/mounts';
 

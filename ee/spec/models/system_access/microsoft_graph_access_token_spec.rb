@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe SystemAccess::MicrosoftGraphAccessToken, feature_category: :system_access do
-  it do
+  it 'belongs to system_access_microsoft_application with its inverse association' do
     is_expected
       .to belong_to(:system_access_microsoft_application)
             .inverse_of(:system_access_microsoft_graph_access_token)

@@ -1,7 +1,6 @@
 <script>
 import { GlBadge, GlButton, GlIcon, GlLink } from '@gitlab/ui';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
-import timeagoMixin from '~/vue_shared/mixins/timeago';
 import PageHeading from '~/vue_shared/components/page_heading.vue';
 import { s__, sprintf } from '~/locale';
 import DeleteButton from '~/ml/experiment_tracking/components/delete_button.vue';
@@ -17,7 +16,6 @@ export default {
     PageHeading,
     TimeAgoTooltip,
   },
-  mixins: [timeagoMixin],
   props: {
     candidate: {
       type: Object,
@@ -37,14 +35,6 @@ export default {
     info() {
       return this.candidate.info;
     },
-  },
-  i18n: {
-    deleteCandidateConfirmationMessage: s__(
-      'MlExperimentTracking|Deleting this run will delete the associated parameters, metrics, and metadata.',
-    ),
-    deleteCandidatePrimaryActionLabel: s__('MlExperimentTracking|Delete run'),
-    deleteCandidateModalTitle: s__('MlExperimentTracking|Delete run?'),
-    promoteText: s__('ExperimentTracking|Promote run'),
   },
   statusVariants: {
     running: 'success',
@@ -87,14 +77,18 @@ export default {
     </page-heading>
     <div class="gl-flex">
       <gl-button v-if="info.canPromote" :href="info.promotePath" variant="confirm" class="gl-mr-3">
-        {{ $options.i18n.promoteText }}
+        {{ s__('ExperimentTracking|Promote run') }}
       </gl-button>
       <delete-button
         v-if="candidate.canWriteModelExperiments"
         :delete-path="info.path"
-        :delete-confirmation-text="$options.i18n.deleteCandidateConfirmationMessage"
-        :action-primary-text="$options.i18n.deleteCandidatePrimaryActionLabel"
-        :modal-title="$options.i18n.deleteCandidateModalTitle"
+        :delete-confirmation-text="
+          s__(
+            'MlExperimentTracking|Deleting this run will delete the associated parameters, metrics, and metadata.',
+          )
+        "
+        :action-primary-text="s__('MlExperimentTracking|Delete run')"
+        :modal-title="s__('MlExperimentTracking|Delete run?')"
       />
     </div>
   </div>

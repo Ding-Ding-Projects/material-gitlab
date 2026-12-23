@@ -30,9 +30,7 @@ module Gitlab
       def commits(limit: nil)
         return @commits if defined?(@commits) && @commits.empty?
 
-        if limit
-          return Gitlab::Git::Commit.between(@repository, @base.id, @head.id, limit: limit)
-        end
+        return Gitlab::Git::Commit.between(@repository, @base.id, @head.id, limit: limit) if limit
 
         return @commits if defined?(@commits)
 
@@ -40,26 +38,35 @@ module Gitlab
       end
 
       def diffs(options = {})
-        unless @head && @base
-          return Gitlab::Git::DiffCollection.new([])
-        end
+        return Gitlab::Git::DiffCollection.new([]) unless @head && @base
 
         paths = options.delete(:paths) || []
         options[:straight] = @straight
         Gitlab::Git::Diff.between(@repository, @head.id, @base.id, options, *paths)
       end
 
-      def generated_files(diffs: nil)
+      # Pass `merge_base` when it is already known, to skip looking it up.
+      def generated_files(diffs: nil, merge_base: nil)
         return Set.new unless @base && @head
 
+        diff_base_id = diff_base_id(merge_base)
         changed_paths =
           if diffs
             diffs.map { |diff| Gitlab::Git::ChangedPath.from_diff(diff) }
           else
-            @repository.find_changed_paths([Gitlab::Git::DiffTree.new(@base.id, @head.id)])
+            @repository.find_changed_paths([Gitlab::Git::DiffTree.new(diff_base_id, @head.id)])
           end
 
-        @repository.detect_generated_files(@base.id, @head.id, changed_paths)
+        @repository.detect_generated_files(diff_base_id, @head.id, changed_paths, attributes_revision: @base.id)
+      end
+
+      private
+
+      # The commit the diff starts from, as in Gitlab::Git::Diff.between.
+      def diff_base_id(merge_base)
+        return @base.id if @straight
+
+        merge_base.presence || @repository.merge_base(@head.id, @base.id) || @base.id
       end
     end
   end

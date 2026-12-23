@@ -9,5 +9,5 @@ RSpec.describe GitlabSchema.types['JiraService'] do
     expect(described_class).to have_graphql_fields(:type, :active, :projects, :service_type)
   end
 
-  specify { expect(described_class).to require_graphql_authorizations(:admin_project) }
+  specify { expect(described_class).to require_graphql_authorizations(:read_integration) }
 end

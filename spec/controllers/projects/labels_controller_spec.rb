@@ -34,7 +34,7 @@ RSpec.describe Projects::LabelsController, feature_category: :team_planning do
       create(:label_priority, project: project, label: group_label_2, priority: 1)
     end
 
-    context '@prioritized_labels' do
+    context 'for @prioritized_labels' do
       before do
         list_labels
       end
@@ -50,7 +50,7 @@ RSpec.describe Projects::LabelsController, feature_category: :team_planning do
       end
     end
 
-    context '@labels' do
+    context 'for @labels' do
       it 'is sorted by label title' do
         list_labels
 
@@ -91,13 +91,12 @@ RSpec.describe Projects::LabelsController, feature_category: :team_planning do
     end
 
     context 'with subgroups' do
-      let_it_be(:subgroup) { create(:group, parent: group) }
+      let_it_be(:subgroup) { create(:group, parent: group, owners: user) }
       let_it_be(:subgroup_label_1) { create(:group_label, group: subgroup, title: 'subgroup_label_1') }
       let_it_be(:subgroup_label_2) { create(:group_label, group: subgroup, title: 'subgroup_label_2') }
 
       before do
         project.update!(namespace: subgroup)
-        subgroup.add_owner(user)
         create(:label_priority, project: project, label: subgroup_label_2, priority: 1)
       end
 
@@ -117,7 +116,7 @@ RSpec.describe Projects::LabelsController, feature_category: :team_planning do
         list_labels
       end
 
-      it 'avoids N+1 queries', :use_clean_rails_redis_caching do
+      it 'avoids N+1 queries', :use_clean_rails_redis_caching, :request_store do
         control = ActiveRecord::QueryRecorder.new(skip_cached: false) { list_labels }
 
         create_list(:label, 3, project: project)
@@ -125,8 +124,18 @@ RSpec.describe Projects::LabelsController, feature_category: :team_planning do
 
         # some n+1 queries still exist
         # calls to get max project authorization access level
-        expect { list_labels }.not_to exceed_all_query_limit(control).with_threshold(25)
+        # 25 -> 40: resolving project access looks up memberships and shares per call (!263759).
+        expect { list_labels }.not_to exceed_all_query_limit(control).with_threshold(40)
         expect(assigns(:labels).count).to eq(10)
+      end
+    end
+
+    context 'with a sort param' do
+      it 'sorts by the requested order instead of the default', :aggregate_failures do
+        get :index, params: { namespace_id: project.namespace.to_param, project_id: project, sort: 'name_desc' }
+
+        expect(assigns(:sort)).to eq('name_desc')
+        expect(assigns(:labels)).to eq [label_5, label_4, group_label_4, group_label_3]
       end
     end
 
@@ -136,7 +145,7 @@ RSpec.describe Projects::LabelsController, feature_category: :team_planning do
   end
 
   describe 'POST #generate' do
-    context 'personal project' do
+    context 'with personal project' do
       let_it_be(:personal_project) { create(:project, namespace: user.namespace) }
 
       it 'creates labels' do
@@ -146,12 +155,40 @@ RSpec.describe Projects::LabelsController, feature_category: :team_planning do
       end
     end
 
-    context 'project belonging to a group' do
+    context 'with project belonging to a group' do
       it 'creates labels' do
         post :generate, params: { namespace_id: project.namespace.to_param, project_id: project }
 
         expect(response).to have_gitlab_http_status(:found)
       end
+    end
+  end
+
+  describe 'POST #set_priorities' do
+    let_it_be(:unprioritized_label) { create(:label, project: project, title: 'To prioritize') }
+
+    it 'prioritizes the labels passed in label_ids', :aggregate_failures do
+      post :set_priorities, params: {
+        namespace_id: project.namespace.to_param,
+        project_id: project,
+        label_ids: [unprioritized_label.id]
+      }, format: :json
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(unprioritized_label.reload.priority(project)).to eq(0)
+    end
+
+    it 'ignores label ids the project cannot access', :aggregate_failures do
+      other_label = create(:label, project: create(:project))
+
+      post :set_priorities, params: {
+        namespace_id: project.namespace.to_param,
+        project_id: project,
+        label_ids: [other_label.id]
+      }, format: :json
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(other_label.reload.priority(project)).to be_nil
     end
   end
 
@@ -181,7 +218,7 @@ RSpec.describe Projects::LabelsController, feature_category: :team_planning do
     let_it_be(:promoted_label_name) { "Promoted Label" }
     let_it_be_with_reload(:label_1) { create(:label, title: promoted_label_name, project: project) }
 
-    context 'not group reporters' do
+    context 'when user is not a group reporter' do
       it 'denies access' do
         post :promote, params: { namespace_id: project.namespace.to_param, project_id: project, id: label_1.to_param }
 
@@ -189,7 +226,7 @@ RSpec.describe Projects::LabelsController, feature_category: :team_planning do
       end
     end
 
-    context 'group reporter' do
+    context 'when user is a group reporter' do
       before_all do
         group.add_reporter(user)
       end
@@ -228,10 +265,10 @@ RSpec.describe Projects::LabelsController, feature_category: :team_planning do
         expect(flash[:notice]).to eq("#{CGI.escapeHTML(name)} promoted to <a href=\"#{group_labels_path(project.group)}\"><u>group label</u></a>.")
       end
 
-      context 'service raising InvalidRecord' do
+      context 'when service raises InvalidRecord' do
         before do
-          expect_any_instance_of(Labels::PromoteService).to receive(:execute) do |label|
-            raise ActiveRecord::RecordInvalid, label_1
+          expect_next_instance_of(Labels::PromoteService) do |instance|
+            expect(instance).to receive(:execute).and_raise(ActiveRecord::RecordInvalid.new(label_1))
           end
         end
 
@@ -250,7 +287,7 @@ RSpec.describe Projects::LabelsController, feature_category: :team_planning do
 
     context 'for a GET request' do
       context 'when requesting the canonical path' do
-        context 'non-show path' do
+        context 'for non-show path' do
           context 'with exactly matching casing' do
             it 'does not redirect' do
               get :index, params: { namespace_id: project.namespace, project_id: project.to_param }
@@ -271,10 +308,10 @@ RSpec.describe Projects::LabelsController, feature_category: :team_planning do
       end
 
       context 'when requesting a redirected path' do
-        let_it_be(:redirect_route) { project.redirect_routes.create!(path: project.full_path + 'old') }
+        let_it_be(:redirect_route) { project.redirect_routes.create!(path: "#{project.full_path}old") }
 
         it 'redirects to the canonical path' do
-          get :index, params: { namespace_id: project.namespace, project_id: project.to_param + 'old' }
+          get :index, params: { namespace_id: project.namespace, project_id: "#{project.to_param}old" }
 
           expect(response).to redirect_to(project_labels_path(project))
           expect(controller).to set_flash[:notice].to(project_moved_message(redirect_route, project))
@@ -282,7 +319,7 @@ RSpec.describe Projects::LabelsController, feature_category: :team_planning do
 
         context 'with an AJAX request' do
           it 'redirects to the canonical path but does not set flash message' do
-            get :index, params: { namespace_id: project.namespace, project_id: project.to_param + 'old' }, xhr: true
+            get :index, params: { namespace_id: project.namespace, project_id: "#{project.to_param}old" }, xhr: true
 
             expect(response).to redirect_to(project_labels_path(project))
             expect(controller).not_to set_flash[:notice]
@@ -291,7 +328,7 @@ RSpec.describe Projects::LabelsController, feature_category: :team_planning do
 
         context 'with JSON format' do
           it 'redirects to the canonical path but does not set flash message' do
-            get :index, params: { namespace_id: project.namespace, project_id: project.to_param + 'old' }, format: :json
+            get :index, params: { namespace_id: project.namespace, project_id: "#{project.to_param}old" }, format: :json
 
             expect(response).to redirect_to(project_labels_path(project, format: :json))
             expect(controller).not_to set_flash[:notice]
@@ -317,10 +354,10 @@ RSpec.describe Projects::LabelsController, feature_category: :team_planning do
     end
 
     context 'when requesting a redirected path' do
-      let_it_be(:redirect_route) { project.redirect_routes.create!(path: project.full_path + 'old') }
+      let_it_be(:redirect_route) { project.redirect_routes.create!(path: "#{project.full_path}old") }
 
       it 'returns not found' do
-        post :generate, params: { namespace_id: project.namespace, project_id: project.to_param + 'old' }
+        post :generate, params: { namespace_id: project.namespace, project_id: "#{project.to_param}old" }
 
         expect(response).to have_gitlab_http_status(:not_found)
       end
@@ -348,7 +385,7 @@ RSpec.describe Projects::LabelsController, feature_category: :team_planning do
       end
 
       shared_examples 'allows setting lock_on_merge' do
-        it do
+        it 'sets lock_on_merge on the label and redirects to the labels index' do
           update_request
 
           expect(response).to redirect_to(namespace_project_labels_path)
@@ -408,6 +445,41 @@ RSpec.describe Projects::LabelsController, feature_category: :team_planning do
           expect(response).to redirect_to(project_labels_path(project))
         end
       end
+
+      context 'when the user reaches the label delete limit', :freeze_time, :clean_gitlab_redis_rate_limiting do
+        before do
+          stub_application_setting(label_delete_limit: 1)
+        end
+
+        it 'returns 429 and keeps the label' do
+          label = create(:label, project: project)
+          other_label = create(:label, project: project)
+
+          delete :destroy, params: { namespace_id: group.to_param, project_id: project.to_param, id: other_label.to_param }
+          expect(response).to redirect_to(project_labels_path(project))
+
+          delete :destroy, params: { namespace_id: group.to_param, project_id: project.to_param, id: label.to_param }
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+          expect(label.reload).to be_persisted
+        end
+      end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :label_delete do
+        let_it_be(:other_user) { create(:user, maintainer_of: project) }
+
+        let(:current_user) { user }
+
+        def request
+          sign_in(user)
+          delete :destroy, params: { namespace_id: group.to_param, project_id: project.to_param, id: create(:label, project: project).to_param }
+        end
+
+        def request_with_second_scope
+          sign_in(other_user)
+          delete :destroy, params: { namespace_id: group.to_param, project_id: project.to_param, id: create(:label, project: project).to_param }
+        end
+      end
     end
 
     context 'when current_user does not have ability to destroy the label' do
@@ -420,6 +492,79 @@ RSpec.describe Projects::LabelsController, feature_category: :team_planning do
       it 'responds with status 404' do
         label = create(:label, project: project)
         delete :destroy, params: { namespace_id: group.to_param, project_id: project.to_param, id: label.to_param }
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+  end
+
+  describe 'label management authorization' do
+    using RSpec::Parameterized::TableSyntax
+
+    let_it_be(:label) { create(:label, project: project) }
+    let_it_be(:guest) { create(:user, guest_of: project) }
+    let_it_be(:planner) { create(:user, planner_of: project) }
+    let_it_be(:reporter) { create(:user, reporter_of: project) }
+
+    let(:project_params) { { namespace_id: group.to_param, project_id: project.to_param } }
+
+    def action_params(action)
+      case action
+      when :create then { label: { title: 'New label', color: '#FFFFFF' } }
+      when :update then { id: label.id, label: { title: 'Renamed' } }
+      when :set_priorities then { label_ids: [label.id], format: :json }
+      when :remove_priority then { id: label.id, format: :json }
+      when :edit, :destroy then { id: label.id }
+      else {}
+      end
+    end
+
+    where(:http_method, :action) do
+      :get    | :new
+      :post   | :create
+      :post   | :generate
+      :get    | :edit
+      :put    | :update
+      :post   | :set_priorities
+      :delete | :remove_priority
+      :delete | :destroy
+    end
+
+    with_them do
+      let(:params) { project_params.merge(action_params(action)) }
+
+      it 'returns 404 for a guest' do
+        sign_in(guest)
+
+        send(http_method, action, params: params)
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+
+      it 'is allowed for a planner' do
+        sign_in(planner)
+
+        send(http_method, action, params: params)
+
+        expect(response).not_to have_gitlab_http_status(:not_found)
+      end
+
+      it 'is allowed for a reporter' do
+        sign_in(reporter)
+
+        send(http_method, action, params: params)
+
+        expect(response).not_to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    describe 'POST #promote' do
+      let(:params) { project_params.merge(id: label.to_param) }
+
+      it 'returns 404 for a project reporter who is not a group member' do
+        sign_in(reporter)
+
+        post :promote, params: params
 
         expect(response).to have_gitlab_http_status(:not_found)
       end

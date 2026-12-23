@@ -37,6 +37,8 @@ RSpec.describe RedisMigrationWorker, :clean_gitlab_redis_shared_state, feature_c
 
     let(:migrator) { migrator_class.new }
 
+    subject(:worker) { described_class.new }
+
     before do
       allow(described_class).to receive(:fetch_migrator!).with(job_class_name).and_return(migrator)
 
@@ -48,7 +50,7 @@ RSpec.describe RedisMigrationWorker, :clean_gitlab_redis_shared_state, feature_c
     it 'runs migration logic on scanned keys' do
       expect(migrator).to receive(:perform).at_least(:once)
 
-      subject.perform(job_class_name, '0')
+      worker.perform(job_class_name, '0')
     end
 
     context 'when job exceeds deadline' do
@@ -62,7 +64,7 @@ RSpec.describe RedisMigrationWorker, :clean_gitlab_redis_shared_state, feature_c
         expect(described_class).to receive(:perform_async)
 
         # use smaller scan_size to ensure multiple scans are required
-        subject.perform(job_class_name, '0', { scan_size: 10 })
+        worker.perform(job_class_name, '0', { scan_size: 10 })
       end
     end
 

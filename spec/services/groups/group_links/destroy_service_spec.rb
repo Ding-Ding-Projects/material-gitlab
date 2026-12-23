@@ -9,7 +9,7 @@ RSpec.describe Groups::GroupLinks::DestroyService, '#execute', feature_category:
   let_it_be(:project) { create(:project, group: shared_group) }
   let_it_be(:owner) { create(:user) }
 
-  subject { described_class.new(shared_group, owner) }
+  subject(:service) { described_class.new(shared_group, owner) }
 
   context 'when authorizing by user' do
     before_all do
@@ -21,14 +21,23 @@ RSpec.describe Groups::GroupLinks::DestroyService, '#execute', feature_category:
       let!(:link) { create(:group_group_link, shared_group: shared_group, shared_with_group: group) }
 
       it 'destroys the link' do
-        expect { subject.execute(link) }.to change { shared_group.shared_with_group_links.count }.from(1).to(0)
+        expect { service.execute(link) }.to change { shared_group.shared_with_group_links.count }.from(1).to(0)
       end
 
       it 'revokes project authorization', :sidekiq_inline do
         group.add_developer(user)
 
-        expect { subject.execute(link) }.to(
+        expect { service.execute(link) }.to(
           change { Ability.allowed?(user, :read_project, project) }.from(true).to(false))
+      end
+
+      it_behaves_like 'leaves the membership refresh to the refresh queue' do
+        let(:refresh_action) do
+          group.add_developer(user)
+          service.execute(link)
+        end
+
+        let(:queued_refresh_event) { { target_type: :user_in_group, target_id: user.id, scope_id: shared_group.id } }
       end
     end
 
@@ -60,8 +69,31 @@ RSpec.describe Groups::GroupLinks::DestroyService, '#execute', feature_category:
             { 'priority' => UserProjectAccessChangedService::MEDIUM_PRIORITY.to_s, 'direct_members_only' => true }
           ).once
 
-        subject.execute(links)
+        service.execute(links)
       end
+    end
+
+    context 'when the shared group has LDAP sync enabled' do
+      let!(:link) { create(:group_group_link, shared_group: shared_group, shared_with_group: group) }
+
+      before do
+        allow(shared_group).to receive(:ldap_synced?).and_return(true)
+      end
+
+      it 'still allows an owner to remove a group-to-group share link' do
+        expect { service.execute(link) }.to change {
+          shared_group.shared_with_group_links.count
+        }.from(1).to(0)
+      end
+    end
+  end
+
+  context 'when the user cannot delete the link' do
+    let!(:link) { create(:group_group_link, shared_group: shared_group, shared_with_group: group) }
+
+    it 'returns an error and keeps the link' do
+      expect(service.execute(link)).to include(status: :error, http_status: 404)
+      expect(shared_group.shared_with_group_links.count).to eq(1)
     end
   end
 
@@ -71,17 +103,17 @@ RSpec.describe Groups::GroupLinks::DestroyService, '#execute', feature_category:
     context 'with provided group and owner' do
       it 'destroys the link' do
         expect do
-          subject.execute(link, skip_authorization: true)
+          service.execute(link, skip_authorization: true)
         end.to change { shared_group.shared_with_group_links.count }.from(1).to(0)
       end
     end
 
     context 'without providing group or owner' do
-      subject { described_class.new(nil, nil) }
+      subject(:service) { described_class.new(nil, nil) }
 
       it 'destroys the link' do
         expect do
-          subject.execute(link, skip_authorization: true)
+          service.execute(link, skip_authorization: true)
         end.to change { shared_group.shared_with_group_links.count }.from(1).to(0)
       end
     end

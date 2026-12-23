@@ -4,6 +4,7 @@ require 'spec_helper'
 
 RSpec.describe 'Create an issue', feature_category: :team_planning do
   include GraphqlHelpers
+  include WorkItemTypeVisibilityHelpers
 
   let_it_be(:current_user) { create(:user) }
   let_it_be(:group) { create(:group, developers: current_user) }
@@ -128,6 +129,83 @@ RSpec.describe 'Create an issue', feature_category: :team_planning do
       let(:status_gid) { "gid://gitlab/WorkItems::Statuses::Custom::Status/#{non_existing_record_id}" }
 
       it_behaves_like 'a mutation that returns top-level errors', errors: ["Status doesn't exist."]
+    end
+  end
+
+  context 'when the issue work item type is disabled' do
+    let_it_be(:availability_group) { create(:group, developers: current_user) }
+    let_it_be(:availability_project) { create(:project, namespace: availability_group) }
+
+    let(:mutation) do
+      graphql_mutation(:createIssue, { 'title' => 'new title', 'projectPath' => availability_project.full_path })
+    end
+
+    before do
+      disable_work_item_types(availability_group, :issue)
+    end
+
+    it 'does not create the issue and returns an error' do
+      expect { post_graphql_mutation(mutation, current_user: current_user) }.not_to change { Issue.count }
+
+      expect(mutation_response['errors'])
+        .to eq(['Work item type Issue is disabled or archived for this project or group.'])
+    end
+
+    context 'when enforce_work_item_type_availability is disabled' do
+      before do
+        stub_feature_flags(enforce_work_item_type_availability: false)
+      end
+
+      it 'creates the issue as before' do
+        expect { post_graphql_mutation(mutation, current_user: current_user) }.to change { Issue.count }.by(1)
+
+        expect(mutation_response['errors']).to be_empty
+      end
+    end
+  end
+
+  context 'when work item types are disabled at the project level' do
+    let_it_be(:availability_group) { create(:group, developers: current_user) }
+    let_it_be(:availability_project) { create(:project, namespace: availability_group) }
+
+    let(:mutation) do
+      graphql_mutation(:createIssue,
+        { 'title' => 'new title', 'projectPath' => availability_project.full_path, 'type' => type }.compact)
+    end
+
+    before do
+      stub_licensed_features(quality_management: true)
+      disable_work_item_types(availability_project.project_namespace, :issue, :incident, :test_case)
+    end
+
+    where(:type, :type_name) do
+      [
+        [nil, 'Issue'],
+        [:ISSUE, 'Issue'],
+        [:INCIDENT, 'Incident'],
+        [:TEST_CASE, 'Test Case']
+      ]
+    end
+
+    with_them do
+      it 'does not create the issue and returns an error' do
+        expect { post_graphql_mutation(mutation, current_user: current_user) }.not_to change { Issue.count }
+
+        expect(mutation_response['errors'])
+          .to eq(["Work item type #{type_name} is disabled or archived for this project or group."])
+      end
+
+      context 'when enforce_work_item_type_availability is disabled' do
+        before do
+          stub_feature_flags(enforce_work_item_type_availability: false)
+        end
+
+        it 'creates the issue as before' do
+          expect { post_graphql_mutation(mutation, current_user: current_user) }.to change { Issue.count }.by(1)
+
+          expect(mutation_response['errors']).to be_empty
+        end
+      end
     end
   end
 end

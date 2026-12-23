@@ -19,9 +19,9 @@ describe('GroupListItemPreventDeleteModal', () => {
 
   const GlModalStub = stubComponent(GlModal);
 
-  const createComponent = ({ props = {}, slots = {} } = {}) => {
+  const createComponent = ({ slots = {} } = {}) => {
     wrapper = mountExtended(GroupListItemPreventDeleteModal, {
-      propsData: { ...defaultProps, ...props },
+      propsData: defaultProps,
       slots,
       stubs: {
         GlModal: GlModalStub,

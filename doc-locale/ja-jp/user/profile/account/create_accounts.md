@@ -1,7 +1,7 @@
 ---
 stage: Fulfillment
 group: Provision
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: GitLabでユーザーアカウントを作成します。
 title: ユーザーを作成する
 ---
@@ -37,7 +37,7 @@ GitLabでは、さまざまな方法でユーザーアカウントを作成で�
 
 ## 管理者エリアでユーザーを作成 {#create-a-user-in-the-admin-area}
 
-前提要件: 
+前提条件: 
 
 - インスタンスの管理者である。
 

@@ -19,7 +19,7 @@
         %td
           = time_ago_with_tooltip(hook_log.created_at)
         %td
-          = link_to _('View details'), hook_log_path(hook, hook_log)
+          = link_to _('View details'), hook_log_path(hook, hook_log, organization: local_assigns[:organization])
 
 
 - if hook_logs.present?

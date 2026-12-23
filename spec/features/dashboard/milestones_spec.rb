@@ -32,8 +32,8 @@ RSpec.describe 'Dashboard > Milestones', :js, feature_category: :team_planning d
 
     it 'sees milestones' do
       expect(page).to have_current_path dashboard_milestones_path, ignore_query: true
-      expect(page).to have_content(milestone.title)
-      expect(page).to have_content(group.name)
+      expect(page).to have_text(milestone.title)
+      expect(page).to have_text(group.name)
       expect(first('.milestone').text).to match(%r{\d/\d complete})
       expect(first('.milestone').text).to match(%r{\d%})
     end
@@ -67,8 +67,8 @@ RSpec.describe 'Dashboard > Milestones', :js, feature_category: :team_planning d
 
     it 'does not see milestones' do
       expect(page).to have_current_path dashboard_milestones_path, ignore_query: true
-      expect(page).to have_content(milestone.title)
-      expect(first('.milestone')).to have_no_content('Merge Requests')
+      expect(page).to have_text(milestone.title)
+      expect(first('.milestone')).to have_no_text('Merge Requests')
     end
   end
 end

@@ -11,7 +11,7 @@ import {
 } from '@gitlab/ui';
 // eslint-disable-next-line no-restricted-imports
 import { mapState, mapActions, mapGetters } from 'vuex';
-import { s__, __ } from '~/locale';
+import { s__ } from '~/locale';
 import AccessDropdown from '~/projects/settings/components/access_dropdown.vue';
 import GroupsAccessDropdown from 'ee/groups/settings/components/access_dropdown.vue';
 import ShowMore from '~/vue_shared/components/show_more.vue';
@@ -31,6 +31,7 @@ import AddApprovers from './add_approvers.vue';
 import ProtectedEnvironments from './protected_environments.vue';
 
 export default {
+  name: 'EditProtectedEnvironmentsList',
   components: {
     GlAvatar,
     GlButton,
@@ -64,8 +65,8 @@ export default {
     },
     addRuleModalTitle() {
       return this.isAddingDeploymentRule
-        ? this.$options.i18n.addDeploymentRuleModalTitle
-        : this.$options.i18n.addApprovalRuleModalTitle;
+        ? s__('ProtectedEnvironments|Create deployment rule')
+        : s__('ProtectedEnvironments|Create approval rule');
     },
     isProjectType() {
       return this.entityType === 'projects';
@@ -130,24 +131,11 @@ export default {
     },
   },
   i18n: {
-    addDeployerText: s__('ProtectedEnvironments|Add deployment rules'),
-    addApproverText: s__('ProtectedEnvironments|Add approval rules'),
     deployerDeleteButtonTitle: s__('ProtectedEnvironments|Delete deployer rule'),
     approverDeleteButtonTitle: s__('ProtectedEnvironments|Delete approver rule'),
-    addDeploymentRuleModalTitle: s__('ProtectedEnvironments|Create deployment rule'),
-    addApprovalRuleModalTitle: s__('ProtectedEnvironments|Create approval rule'),
-    addModalText: __('Set a group, access level or users who are required to deploy.'),
-    addDeployerLabel: s__('ProtectedEnvironments|Allowed to deploy'),
-    approvalCount: s__('ProtectedEnvironments|Required approval count'),
-    editApproverButton: s__('ProtectedEnvironments|Edit'),
-    saveApproverButton: s__('ProtectedEnvironments|Save'),
     accessDropdownLabel: s__('ProtectedEnvironments|Select users'),
-    inheritanceLabel: s__('ProtectedEnvironments|Enable group inheritance'),
     inheritanceTooltip: s__(
       'ProtectedEnvironments|If a group is invited to the current project, its parent and members inherit the permissions of the invited group.',
-    ),
-    approvalRulesEmptyStateMessage: s__(
-      'ProtectedEnvironments|This environment has no approval rules set up. %{linkStart}Learn more about deployment approvals.%{linkEnd}',
     ),
   },
   ACCESS_LEVELS,
@@ -166,9 +154,9 @@ export default {
       @save-rule="saveRule({ environment: addingEnvironment, ruleKey: addingRule })"
     >
       <template v-if="isAddingDeploymentRule" #add-rule-form>
-        <p>{{ $options.i18n.addModalText }}</p>
+        <p>{{ __('Set a group, access level or users who are required to deploy.') }}</p>
         <gl-form-group
-          :label="$options.i18n.addDeployerLabel"
+          :label="s__('ProtectedEnvironments|Allowed to deploy')"
           label-for="update-deployer-dropdown"
           data-testid="create-deployer-dropdown"
         >
@@ -207,7 +195,7 @@ export default {
       <template #default="{ environment }">
         <edit-protected-environment-rules-card
           :loading="loading"
-          :add-button-text="$options.i18n.addDeployerText"
+          :add-button-text="s__('ProtectedEnvironments|Add deployment rules')"
           :environment="environment"
           :rule-key="$options.DEPLOYER_RULE_KEY"
           :data-testid="`protected-environment-${environment.name}-deployers`"
@@ -264,7 +252,7 @@ export default {
         </edit-protected-environment-rules-card>
         <edit-protected-environment-rules-card
           :loading="loading"
-          :add-button-text="$options.i18n.addApproverText"
+          :add-button-text="s__('ProtectedEnvironments|Add approval rules')"
           :environment="environment"
           :rule-key="$options.APPROVER_RULE_KEY"
           :data-testid="`protected-environment-${environment.name}-approvers`"
@@ -305,7 +293,7 @@ export default {
                 <template v-if="isEditingRules(rule)">
                   <gl-form-group
                     :label-for="`approval-count-${rule.id}`"
-                    :label="$options.i18n.approvalCount"
+                    :label="s__('ProtectedEnvironments|Required approval count')"
                     label-sr-only
                     class="gl-mb-0"
                   >
@@ -337,7 +325,7 @@ export default {
                 <gl-toggle
                   v-if="isGroupRule(rule)"
                   :id="getApprovalInheritanceToggleId(rule)"
-                  :label="$options.i18n.inheritanceLabel"
+                  :label="s__('ProtectedEnvironments|Enable group inheritance')"
                   :name="`approval-inheritance-${rule.id}`"
                   :data-testid="`approval-inheritance-toggle-${rule.id}`"
                   :value="getApprovalInheritanceToggleValue(rule)"
@@ -354,7 +342,7 @@ export default {
                     class="gl-ml-auto gl-mr-4"
                     @click="updateRule({ rule, environment, ruleKey: $options.APPROVER_RULE_KEY })"
                   >
-                    {{ $options.i18n.saveApproverButton }}
+                    {{ __('Save') }}
                   </gl-button>
 
                   <gl-button
@@ -363,7 +351,7 @@ export default {
                     :data-testid="`edit-approver-button-${rule.id}`"
                     @click="editRule(rule)"
                   >
-                    {{ $options.i18n.editApproverButton }}
+                    {{ s__('ProtectedEnvironments|Edit') }}
                   </gl-button>
 
                   <gl-button
@@ -383,7 +371,13 @@ export default {
           </template>
 
           <template #empty-state>
-            <gl-sprintf :message="$options.i18n.approvalRulesEmptyStateMessage">
+            <gl-sprintf
+              :message="
+                s__(
+                  'ProtectedEnvironments|This environment has no approval rules set up. %{linkStart}Learn more about deployment approvals.%{linkEnd}',
+                )
+              "
+            >
               <template #link="{ content }">
                 <help-page-link href="ci/environments/deployment_approvals">{{
                   content

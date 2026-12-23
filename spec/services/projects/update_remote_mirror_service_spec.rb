@@ -239,7 +239,7 @@ RSpec.describe Projects::UpdateRemoteMirrorService, feature_category: :source_co
       end
     end
 
-    context "sending lfs objects" do
+    context "when sending lfs objects" do
       let_it_be(:lfs_pointer) { create(:lfs_objects_project, project: project) }
 
       before do
@@ -259,13 +259,11 @@ RSpec.describe Projects::UpdateRemoteMirrorService, feature_category: :source_co
       end
 
       context 'when LFS objects fail to push' do
-        before do
+        it 'does not fail update' do
           expect_next_instance_of(Lfs::PushService) do |service|
             expect(service).to receive(:execute).and_return({ status: :error, message: 'unauthorized' })
           end
-        end
 
-        it 'does not fail update' do
           expect(Gitlab::AppJsonLogger).to receive(:info).with(
             hash_including(message: "Error synching remote mirror")).and_call_original
 
@@ -287,15 +285,15 @@ RSpec.describe Projects::UpdateRemoteMirrorService, feature_category: :source_co
         end
 
         it 'does nothing to an SSH repository' do
-          expect_any_instance_of(Lfs::PushService).not_to receive(:execute)
+          expect(Lfs::PushService).not_to receive(:new)
 
           service.execute(mirror, retries)
         end
 
         it 'does nothing if LFS is disabled' do
-          expect(project).to receive(:lfs_enabled?) { false }
+          expect(project).to receive(:lfs_enabled?).and_return(false)
 
-          expect_any_instance_of(Lfs::PushService).not_to receive(:execute)
+          expect(Lfs::PushService).not_to receive(:new)
 
           service.execute(mirror, retries)
         end
@@ -304,7 +302,7 @@ RSpec.describe Projects::UpdateRemoteMirrorService, feature_category: :source_co
           mirror.update!(url: 'https://example.com/other.git', auth_method: 'ssh_public_key')
 
           expect(mirror).to receive(:password_auth?).and_call_original
-          expect_any_instance_of(Lfs::PushService).not_to receive(:execute)
+          expect(Lfs::PushService).not_to receive(:new)
 
           service.execute(mirror, retries)
         end

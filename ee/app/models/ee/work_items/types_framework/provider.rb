@@ -8,8 +8,15 @@ module EE
         extend ::Gitlab::Utils::Override
         include ::Gitlab::Utils::StrongMemoize
 
+        # Prefix of the request store keys for indexed and custom types. invalidate_cache! clears all of them
+        # because visibility propagates to descendants and custom types are shared under the root.
+        # Providers that already memoized indexed_cache (for example on a loaded record) keep their snapshot.
+        REQUEST_CACHE_KEY_PREFIX = 'work_items_types_provider:'
+
         def invalidate_cache!
-          ::Gitlab::SafeRequestStore.delete(cache_key)
+          ::Gitlab::SafeRequestStore.delete_if do |key|
+            key.is_a?(String) && key.start_with?(REQUEST_CACHE_KEY_PREFIX)
+          end
           clear_memoization(:indexed_cache)
           clear_memoization(:visibility_map)
         end
@@ -47,8 +54,8 @@ module EE
         #   and their projects answer identically.
         # - On project namespaces with epics licensed, the epic type is
         #   always included and its `enabled` flag reflects
-        #   `project_epics_enabled?` instead of being rejected when the FF
-        #   is off. When epics are not licensed the type is excluded
+        #   `WorkItems::ProjectEpics.enabled_for?` instead of being rejected
+        #   when the FF is off. When epics are not licensed the type is excluded
         #   regardless of namespace.
         override :available_types
         def available_types
@@ -99,11 +106,11 @@ module EE
         strong_memoize_attr :indexed_cache
 
         def cache_key
-          "work_items_types_provider:#{namespace.class.base_class.name}:#{namespace.id}"
+          "#{REQUEST_CACHE_KEY_PREFIX}#{namespace.class.base_class.name}:#{namespace.id}"
         end
 
         def build_indexed_lookup
-          custom = custom_types.to_a
+          custom = custom_types
 
           converted_system_type_ids = custom.filter_map(&:converted_from_system_defined_type_identifier).to_set
           system_defined = system_defined_types.reject { |type| converted_system_type_ids.include?(type.id) }
@@ -133,14 +140,32 @@ module EE
           ::WorkItems::TypesFramework::SystemDefined::Type.all
         end
 
+        # Custom types depend only on the organization or root namespace, so share them
+        # across the Provider instances of every namespace under it within a request.
         def custom_types
-          return ::WorkItems::TypesFramework::Custom::Type.for_organization(root_ancestor) if organization_namespace?
-
-          if ::Gitlab::Saas.feature_available?(:namespace_scoped_work_item_types)
-            ::WorkItems::TypesFramework::Custom::Type.for_namespace(root_ancestor)
-          else
-            ::WorkItems::TypesFramework::Custom::Type.where(organization_id: namespace.organization_id)
+          ::Gitlab::SafeRequestStore.fetch(custom_types_cache_key) do
+            if organization_namespace?
+              ::WorkItems::TypesFramework::Custom::Type.for_organization(root_ancestor).to_a
+            elsif namespace_scoped_custom_types?
+              ::WorkItems::TypesFramework::Custom::Type.for_namespace(root_ancestor).to_a
+            else
+              ::WorkItems::TypesFramework::Custom::Type.where(organization_id: namespace.organization_id).to_a
+            end
           end
+        end
+
+        def custom_types_cache_key
+          if organization_namespace?
+            "#{REQUEST_CACHE_KEY_PREFIX}custom_types:org:#{root_ancestor.id}"
+          elsif namespace_scoped_custom_types?
+            "#{REQUEST_CACHE_KEY_PREFIX}custom_types:root_ns:#{root_ancestor.id}"
+          else
+            "#{REQUEST_CACHE_KEY_PREFIX}custom_types:org:#{namespace.organization_id}"
+          end
+        end
+
+        def namespace_scoped_custom_types?
+          ::Gitlab::Saas.feature_available?(:namespace_scoped_work_item_types)
         end
 
         # Returns a { work_item_type_id => enabled } map for the current namespace.
@@ -200,7 +225,7 @@ module EE
         def disabled_workflow_type_unavailable?(type)
           return false unless type.disabled_workflow_type?
 
-          !requirements_enabled?
+          !licensed_feature_enabled?(type.license_name)
         end
 
         def epic_unavailable?(type, skip_project_namespace_check: false)
@@ -210,13 +235,14 @@ module EE
         end
 
         # Wraps the epic type for a project namespace so `enabled` reflects
-        # the `project_epics_enabled?` FF state on the resource_parent. Used
-        # by #available_types to include the epic type even when the FF is
-        # off, so the UI can show it as disabled rather than missing.
+        # the `WorkItems::ProjectEpics.enabled_for?` FF state on the
+        # resource_parent. Used by #available_types to include the epic type
+        # even when the FF is off, so the UI can show it as disabled rather
+        # than missing.
         #
         # `is_a_group` is set to true when the namespace is a real group, or
-        # when it is a project with `project_epics_enabled?` true. This
-        # makes `visible_in_context?` treat the epic as visible (the
+        # when it is a project with `WorkItems::ProjectEpics.enabled_for?`
+        # true. This makes `visible_in_context?` treat the epic as visible (the
         # underlying type is `only_for_group? = true`, which would otherwise
         # force `enabled?` to false on projects). Organization and user
         # namespaces correctly resolve to false.
@@ -224,7 +250,8 @@ module EE
           ::WorkItems::TypesFramework::NamespacedType.new(
             type.__getobj__,
             enabled: epics_enabled?,
-            is_a_group: group_namespace? || (project_namespace? && resource_parent.try(:project_epics_enabled?)),
+            is_a_group: group_namespace? ||
+              (project_namespace? && ::WorkItems::ProjectEpics.enabled_for?(resource_parent)),
             tasks_on_boards: tasks_on_boards?
           )
         end
@@ -235,18 +262,19 @@ module EE
           !okrs_enabled?(skip_project_namespace_check: skip_project_namespace_check)
         end
 
-        def requirements_enabled?
-          return false if resource_parent.nil?
+        def licensed_feature_enabled?(feature)
+          strong_memoize_with(:licensed_feature_enabled, feature) do
+            next false if resource_parent.nil?
 
-          return License.feature_available?(:requirements) if organization_namespace?
+            next License.feature_available?(feature) if organization_namespace?
 
-          resource_parent.licensed_feature_available?(:requirements)
+            resource_parent.licensed_feature_available?(feature)
+          end
         end
-        strong_memoize_attr :requirements_enabled?
 
         # When `skip_project_namespace_check` is true, project namespaces
-        # answer based on license alone (bypassing `project_epics_enabled?`),
-        # so the epic type is surfaced whenever licensed and the FF state is
+        # answer based on license alone (bypassing
+        # `WorkItems::ProjectEpics.enabled_for?`), so the epic type is surfaced whenever licensed and the FF state is
         # reflected via #project_epic_type.
         def epics_enabled?(skip_project_namespace_check: false)
           strong_memoize_with(:epics_enabled, skip_project_namespace_check) do
@@ -255,7 +283,7 @@ module EE
             elsif organization_namespace?
               License.feature_available?(:epics)
             elsif project_namespace? && !skip_project_namespace_check
-              resource_parent.try(:project_epics_enabled?)
+              ::WorkItems::ProjectEpics.enabled_for?(resource_parent)
             else
               resource_parent.licensed_feature_available?(:epics)
             end

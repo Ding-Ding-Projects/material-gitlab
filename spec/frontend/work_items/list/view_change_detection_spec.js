@@ -19,7 +19,7 @@ describe('view change detection', () => {
   });
 
   describe('filtersChanged', () => {
-    it('returns false when tokens match the baseline regardless of order', () => {
+    it('ignores filter token order', () => {
       expect(
         filtersChanged({
           filterTokens: [stateToken, labelToken],
@@ -28,13 +28,13 @@ describe('view change detection', () => {
       ).toBe(false);
     });
 
-    it('returns true when a token is added', () => {
+    it('detects an added filter token', () => {
       expect(
         filtersChanged({ filterTokens: [stateToken, labelToken], baselineTokens: [stateToken] }),
       ).toBe(true);
     });
 
-    it('ignores the token id when comparing', () => {
+    it('ignores the filter token ID', () => {
       expect(
         filtersChanged({
           filterTokens: [{ ...stateToken, id: 'abc' }],
@@ -51,6 +51,35 @@ describe('view change detection', () => {
       ).toBe(false);
     });
 
+    it('ignores the order of filter tokens of the same type', () => {
+      const anyLabelToken = { type: 'label', value: { data: ['Blue', 'Rose'], operator: '||' } };
+
+      expect(
+        filtersChanged({
+          filterTokens: [stateToken, anyLabelToken, labelToken],
+          baselineTokens: [stateToken, labelToken, anyLabelToken],
+        }),
+      ).toBe(false);
+    });
+
+    it('ignores the order of multi-select filter values', () => {
+      expect(
+        filtersChanged({
+          filterTokens: [{ type: 'label', value: { data: ['Blue', 'Rose'], operator: '||' } }],
+          baselineTokens: [{ type: 'label', value: { data: ['Rose', 'Blue'], operator: '||' } }],
+        }),
+      ).toBe(false);
+    });
+
+    it('detects a different multi-select filter value', () => {
+      expect(
+        filtersChanged({
+          filterTokens: [{ type: 'label', value: { data: ['Blue', 'Rose'], operator: '||' } }],
+          baselineTokens: [{ type: 'label', value: { data: ['Blue'], operator: '||' } }],
+        }),
+      ).toBe(true);
+    });
+
     it('ignores the current search-term operator (normalized to undefined before comparing)', () => {
       expect(
         filtersChanged({
@@ -64,33 +93,37 @@ describe('view change detection', () => {
   });
 
   describe('sortChanged', () => {
-    it.each`
+    describe.each`
       sortKey           | baselineSortKey   | expected
       ${'CREATED_DESC'} | ${'CREATED_DESC'} | ${false}
       ${'CREATED_DESC'} | ${'UPDATED_DESC'} | ${true}
     `(
-      'returns $expected when sortKey=$sortKey and baseline=$baselineSortKey',
+      'when sortKey=$sortKey and baseline=$baselineSortKey',
       ({ sortKey, baselineSortKey, expected }) => {
-        expect(sortChanged({ sortKey, baselineSortKey })).toBe(expected);
+        it(`returns ${expected}`, () => {
+          expect(sortChanged({ sortKey, baselineSortKey })).toBe(expected);
+        });
       },
     );
   });
 
   describe('viewModeChanged', () => {
-    it.each`
+    describe.each`
       viewMode   | baselineViewMode | expected
       ${'LIST'}  | ${'LIST'}        | ${false}
       ${'BOARD'} | ${'LIST'}        | ${true}
     `(
-      'returns $expected when viewMode=$viewMode and baseline=$baselineViewMode',
+      'when viewMode=$viewMode and baseline=$baselineViewMode',
       ({ viewMode, baselineViewMode, expected }) => {
-        expect(viewModeChanged({ viewMode, baselineViewMode })).toBe(expected);
+        it(`returns ${expected}`, () => {
+          expect(viewModeChanged({ viewMode, baselineViewMode })).toBe(expected);
+        });
       },
     );
   });
 
   describe('preferencesChanged', () => {
-    it('returns false when preferences match', () => {
+    it('returns false for matching preferences', () => {
       expect(
         preferencesChanged({
           currentPreferences: { hiddenMetadataKeys: ['labels'] },
@@ -99,7 +132,7 @@ describe('view change detection', () => {
       ).toBe(false);
     });
 
-    it('returns true when preferences differ', () => {
+    it('returns true for different preferences', () => {
       expect(
         preferencesChanged({
           currentPreferences: { hiddenMetadataKeys: ['labels'] },
@@ -108,7 +141,7 @@ describe('view change detection', () => {
       ).toBe(true);
     });
 
-    it('returns true when collapsedGroups differ', () => {
+    it('detects different collapsed groups', () => {
       expect(
         preferencesChanged({
           currentPreferences: { collapsedGroups: ['status:gid://gitlab/Status/1'] },
@@ -117,7 +150,7 @@ describe('view change detection', () => {
       ).toBe(true);
     });
 
-    it('returns false when collapsedGroups match', () => {
+    it('returns false for matching collapsed groups', () => {
       expect(
         preferencesChanged({
           currentPreferences: { collapsedGroups: ['status:gid://gitlab/Status/1'] },
@@ -126,7 +159,7 @@ describe('view change detection', () => {
       ).toBe(false);
     });
 
-    it('returns true when visibleGroups differ', () => {
+    it('detects different visible groups', () => {
       expect(
         preferencesChanged({
           currentPreferences: { visibleGroups: ['status:gid://gitlab/Status/1'] },
@@ -135,7 +168,7 @@ describe('view change detection', () => {
       ).toBe(true);
     });
 
-    it('returns false when visibleGroups match', () => {
+    it('returns false for matching visible groups', () => {
       expect(
         preferencesChanged({
           currentPreferences: { visibleGroups: ['status:gid://gitlab/Status/1'] },
@@ -144,7 +177,7 @@ describe('view change detection', () => {
       ).toBe(false);
     });
 
-    it('returns true when groupOrder differs', () => {
+    it('detects different group order', () => {
       expect(
         preferencesChanged({
           currentPreferences: {
@@ -157,7 +190,7 @@ describe('view change detection', () => {
       ).toBe(true);
     });
 
-    it('returns false when groupOrder matches', () => {
+    it('returns false for matching group order', () => {
       expect(
         preferencesChanged({
           currentPreferences: { groupOrder: ['status:gid://gitlab/Status/1'] },
@@ -166,11 +199,70 @@ describe('view change detection', () => {
       ).toBe(false);
     });
 
-    it('treats missing tracked keys as empty arrays and visibleGroups as null', () => {
+    it('detects different table column order', () => {
       expect(
         preferencesChanged({
-          currentPreferences: { hiddenMetadataKeys: [], visibleGroups: null },
+          currentPreferences: { tableColumnOrder: ['status', 'reference'] },
+          baselinePreferences: { tableColumnOrder: ['reference', 'status'] },
+        }),
+      ).toBe(true);
+    });
+
+    it('returns false for matching table column order', () => {
+      expect(
+        preferencesChanged({
+          currentPreferences: { tableColumnOrder: ['status', 'reference'] },
+          baselinePreferences: { tableColumnOrder: ['status', 'reference'] },
+        }),
+      ).toBe(false);
+    });
+
+    it('treats missing tracked keys as empty arrays, visibleGroups as null, and showEmptyGroups as true', () => {
+      expect(
+        preferencesChanged({
+          currentPreferences: {
+            hiddenMetadataKeys: [],
+            tableColumnOrder: [],
+            visibleGroups: null,
+            showEmptyGroups: true,
+          },
           baselinePreferences: {},
+        }),
+      ).toBe(false);
+    });
+
+    it('detects different show-empty-groups settings', () => {
+      expect(
+        preferencesChanged({
+          currentPreferences: { showEmptyGroups: false },
+          baselinePreferences: { showEmptyGroups: true },
+        }),
+      ).toBe(true);
+    });
+
+    it('returns false for matching show-empty-groups settings', () => {
+      expect(
+        preferencesChanged({
+          currentPreferences: { showEmptyGroups: false },
+          baselinePreferences: { showEmptyGroups: false },
+        }),
+      ).toBe(false);
+    });
+
+    it('detects different group sort settings', () => {
+      expect(
+        preferencesChanged({
+          currentPreferences: { groupSort: 'desc' },
+          baselinePreferences: { groupSort: 'asc' },
+        }),
+      ).toBe(true);
+    });
+
+    it('returns false for matching group sort settings', () => {
+      expect(
+        preferencesChanged({
+          currentPreferences: { groupSort: 'desc' },
+          baselinePreferences: { groupSort: 'desc' },
         }),
       ).toBe(false);
     });

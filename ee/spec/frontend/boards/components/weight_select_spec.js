@@ -1,5 +1,6 @@
 import { GlCollapsibleListbox, GlListboxItem, GlButton } from '@gitlab/ui';
 import { mount } from '@vue/test-utils';
+import { nextTick } from 'vue';
 import WeightSelect from 'ee/boards/components/weight_select.vue';
 
 describe('WeightSelect', () => {
@@ -92,6 +93,41 @@ describe('WeightSelect', () => {
     });
   });
 
+  describe('weight dropdown items', () => {
+    beforeEach(() => {
+      createComponent();
+      editButton().trigger('click');
+    });
+
+    it('shows display text for each weight', () => {
+      expect(weightDropdown().props('items')).toEqual([
+        { value: 'Any', text: 'Any' },
+        { value: 'None', text: 'None' },
+        { value: 0, text: '0' },
+        { value: 1, text: '1' },
+        { value: 2, text: '2' },
+        { value: 3, text: '3' },
+      ]);
+    });
+
+    describe.each`
+      value     | emitted | text
+      ${'Any'}  | ${null} | ${'Any weight'}
+      ${'None'} | ${-2}   | ${'None'}
+      ${2}      | ${2}    | ${'2'}
+    `('when $value is selected', ({ value, emitted, text }) => {
+      beforeEach(async () => {
+        weightDropdown().vm.$emit('select', value);
+        await nextTick();
+      });
+
+      it(`emits set-weight with ${emitted} and displays "${text}"`, () => {
+        expect(wrapper.emitted('set-weight')).toEqual([[emitted]]);
+        expect(valueContainer().text()).toBe(text);
+      });
+    });
+  });
+
   describe('when a new weight value is selected', () => {
     it.each`
       weight  | text
@@ -103,6 +139,18 @@ describe('WeightSelect', () => {
     `('$weight displays as "$text"', ({ weight, text }) => {
       createComponent({ board: { weight } });
       expect(valueContainer().text()).toEqual(text);
+    });
+
+    it.each`
+      weight  | cssClass
+      ${null} | ${'gl-text-subtle'}
+      ${-1}   | ${'gl-text-subtle'}
+      ${-2}   | ${'bold'}
+      ${0}    | ${'bold'}
+      ${3}    | ${'bold'}
+    `('$weight has the "$cssClass" class', ({ weight, cssClass }) => {
+      createComponent({ board: { weight } });
+      expect(valueContainer().classes()).toContain(cssClass);
     });
   });
 });

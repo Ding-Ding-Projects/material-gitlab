@@ -21,13 +21,14 @@ RSpec.describe 'User uses inherited settings', :js, feature_category: :integrati
       it 'clears the form fields and saves the entered values' do
         visit_project_integration('Jira')
 
-        expect(page).not_to have_button('Use custom settings')
+        expect(page).to have_no_button('Use custom settings')
+        expect(page).to have_text(parent_description)
         expect(page).to have_field('Web URL', with: parent_settings[:url], readonly: true)
         expect(page).to have_field('New API token or password', with: '', readonly: true)
 
         select_from_listbox('Use custom settings', from: 'Use default settings')
 
-        expect(page).not_to have_button('Use default settings')
+        expect(page).to have_no_button('Use default settings')
         expect(page).to have_field('Web URL', with: project_settings[:url], readonly: false)
         expect(page).to have_field('New API token or password', with: '', readonly: false)
 
@@ -51,13 +52,13 @@ RSpec.describe 'User uses inherited settings', :js, feature_category: :integrati
       it 'resets the form fields, makes them read-only, and saves the inherited values' do
         visit_project_integration('Jira')
 
-        expect(page).not_to have_button('Use default settings')
+        expect(page).to have_no_button('Use default settings')
         expect(page).to have_field('URL', with: project_settings[:url], readonly: false)
         expect(page).to have_field('New API token or password', with: '', readonly: false)
 
         select_from_listbox('Use default settings', from: 'Use custom settings')
 
-        expect(page).not_to have_button('Use custom settings')
+        expect(page).to have_no_button('Use custom settings')
         expect(page).to have_field('URL', with: parent_settings[:url], readonly: true)
         expect(page).to have_field('New API token or password', with: '', readonly: true)
 
@@ -72,9 +73,15 @@ RSpec.describe 'User uses inherited settings', :js, feature_category: :integrati
     end
   end
 
-  context 'with instance settings' do
-    let_it_be(:parent_settings) { { url: 'http://instance.com', password: 'instance' } }
-    let_it_be(:parent_integration) { create(:jira_integration, :instance, **parent_settings) }
+  context 'with organization settings' do
+    let_it_be(:parent_settings) { { url: 'http://organization.com', password: 'organization' } }
+    let_it_be(:parent_integration) do
+      # There is no :organization trait. An org-level integration is an :instance row
+      # whose organization is not the Default org.
+      create(:jira_integration, :instance, organization: project.organization, **parent_settings)
+    end
+
+    let(:parent_description) { s_('Integrations|Default settings are inherited from the organization level.') }
 
     it_behaves_like 'inherited settings'
   end
@@ -84,6 +91,8 @@ RSpec.describe 'User uses inherited settings', :js, feature_category: :integrati
     let_it_be(:project) { create(:project, group: group) }
     let_it_be(:parent_settings) { { url: 'http://group.com', password: 'group' } }
     let_it_be(:parent_integration) { create(:jira_integration, :group, group: group, **parent_settings) }
+
+    let(:parent_description) { s_('Integrations|Default settings are inherited from the group level.') }
 
     it_behaves_like 'inherited settings'
   end

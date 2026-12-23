@@ -41,6 +41,8 @@
   - 1
 - - ai_active_context_code_process_pending_enabled_namespace_event
   - 1
+- - ai_active_context_code_repository_chunks_delete
+  - 1
 - - ai_active_context_code_repository_delete
   - 1
 - - ai_active_context_code_repository_index
@@ -48,6 +50,8 @@
 - - ai_active_context_connection_cleanup
   - 1
 - - ai_active_context_disable
+  - 1
+- - ai_catalog_add_inherited_service_account_members_to_hierarchy
   - 1
 - - ai_catalog_delete_service_account_members_from_hierarchy
   - 1
@@ -57,9 +61,15 @@
   - 1
 - - ai_catalog_flows_execute_merge_request_approved_workflow_triggers
   - 1
+- - ai_catalog_flows_execute_merge_request_created_workflow_triggers
+  - 1
 - - ai_catalog_flows_execute_merge_request_merged_workflow_triggers
   - 1
+- - ai_catalog_flows_execute_merge_request_pushed_workflow_triggers
+  - 1
 - - ai_catalog_flows_execute_merge_request_ready_workflow_triggers
+  - 1
+- - ai_catalog_flows_execute_merge_request_requested_changes_workflow_triggers
   - 1
 - - ai_catalog_flows_execute_work_item_created_workflow_triggers
   - 1
@@ -67,39 +77,105 @@
   - 1
 - - ai_catalog_flows_sync_project_foundational_flows
   - 1
+- - ai_catalog_item_consumers_audit_inherited_enablement
+  - 1
 - - ai_catalog_item_consumers_bulk_create
   - 1
+- - ai_catalog_item_consumers_sync_project_service_accounts
+  - 1
+- - ai_catalog_skills_publish
+  - 1
+- - ai_compliance_anthropic_sync_sessions
+  - 1
+- - ai_compliance_anthropic_sync_transcript
+  - 1
 - - ai_daily_flow_on_push
+  - 1
+- - ai_dap_factory_merge_request_created
+  - 1
+- - ai_dap_factory_reconcile
+  - 1
+- - ai_dap_factory_sync
+  - 1
+- - ai_dap_factory_validate_merge_request
   - 1
 - - ai_duo_workflows_cancel_associated_pipelines
   - 1
 - - ai_duo_workflows_code_review_publish_comments
   - 1
+- - ai_duo_workflows_code_review_start_review
+  - 1
 - - ai_duo_workflows_code_review_timeout
+  - 1
+- - ai_duo_workflows_fetch_namespace_session_credits
   - 1
 - - ai_duo_workflows_generate_workflow_summary
   - 1
 - - ai_duo_workflows_generate_workflow_title
   - 1
+- - ai_duo_workflows_gitlab_duo_mention
+  - 1
 - - ai_duo_workflows_process_audit_events
+  - 1
+- - ai_duo_workflows_session_lifecycle
+  - 1
+- - ai_duo_workflows_sync_namespace_session_credits
   - 1
 - - ai_duo_workflows_sync_session_artifact
   - 1
 - - ai_duo_workflows_update_workflow_status_event
   - 1
+- - ai_flow_triggers_apply_on_finish_settings
+  - 1
+- - ai_flow_triggers_automatic_security_review
+  - 1
+- - ai_flow_triggers_fix_loop_fix_run_ended
+  - 1
+- - ai_flow_triggers_fix_loop_pipeline_failed
+  - 1
+- - ai_flow_triggers_fix_loop_reviewer_approved
+  - 1
+- - ai_flow_triggers_revoke_autonomous_account_access
+  - 1
+- - ai_flow_triggers_webhook_event
+  - 1
+- - ai_governance_revoke_user_access
+  - 1
 - - ai_messaging_callback
+  - 1
+- - ai_messaging_child_session_card
   - 1
 - - ai_messaging_progress_delivery
   - 1
+- - ai_messaging_server_side_turn
+  - 1
+- - ai_messaging_webhook_delivery
+  - 1
 - - ai_repository_xray_scan_dependencies
+  - 1
+- - ai_risk_assessment_calculate_score
+  - 1
+- - ai_run_flow_schedule
   - 1
 - - analytics_ai_usage_events_backfill
   - 1
 - - analytics_code_review_metrics
   - 1
+- - analytics_cycle_analytics_organization_consistency
+  - 1
+- - analytics_cycle_analytics_organization_incremental
+  - 1
+- - analytics_cycle_analytics_organization_reaggregation
+  - 1
+- - analytics_devops_adoption_create_organization_snapshots
+  - 1
 - - analytics_devops_adoption_create_snapshot
   - 1
 - - analytics_knowledge_graph_code_indexing
+  - 1
+- - analytics_orbit_disable_ended_trials
+  - 1
+- - analytics_orbit_member_notifications_todo
   - 1
 - - analytics_usage_trends_counter_job
   - 1
@@ -127,9 +203,13 @@
   - 1
 - - approve_blocked_pending_approval_users
   - 1
+- - artifact_registry_billing_renewal
+  - 1
 - - audit_events_ai_audit_event_streaming
   - 1
 - - audit_events_audit_event_streaming
+  - 1
+- - audit_events_streaming_nats_partition_consumer
   - 1
 - - audit_events_user_impersonation_event_create
   - 1
@@ -137,7 +217,13 @@
   - 1
 - - authn_cleanup_scim_group_memberships
   - 1
+- - authn_iam_replication_bulk_drain
+  - 1
+- - authn_iam_replication_drain
+  - 1
 - - authn_oauth_applications_cleanup_dynamic_applications
+  - 1
+- - authn_oauth_applications_revoke_non_granular_tokens
   - 1
 - - authn_sync_group_scim_identity_record
   - 1
@@ -153,8 +239,6 @@
   - 2
 - - authorized_project_update:authorized_project_update_enqueue_group_members_refresh_authorized_projects
   - 1
-- - authorized_project_update:authorized_project_update_enqueue_users_refresh_authorized_projects
-  - 1
 - - authorized_project_update:authorized_project_update_project_recalculate
   - 1
 - - authorized_project_update:authorized_project_update_project_recalculate_per_user
@@ -167,6 +251,16 @@
   - 2
 - - authorized_projects
   - 2
+- - authz_oauth_application_granular_scopes_process_transfer_events
+  - 1
+- - authz_oauth_consent_grants_revoke_for_application
+  - 1
+- - authz_organizations_grant_owner_role
+  - 1
+- - authz_organizations_revoke_owner_role
+  - 1
+- - authz_reverify_project_authorizations_cron
+  - 1
 - - authz_user_group_member_roles_destroy_for_group
   - 1
 - - authz_user_group_member_roles_destroy_for_shared_group
@@ -261,9 +355,13 @@
   - 1
 - - bulk_imports_user_contributions_export
   - 1
-- - cd_artifact_sources_publish_from_registry
+- - cd_rollouts_process_workflow_event
+  - 1
+- - cd_rollouts_push_gate_decision
   - 1
 - - cd_rollouts_start
+  - 1
+- - cd_versions_backfill_from_artifact_source
   - 1
 - - cd_versions_create_from_artifact
   - 1
@@ -336,6 +434,8 @@
 - - click_house_ci_finished_builds_sync
   - 1
 - - cluster_agent
+  - 1
+- - compliance_management_ai_audit_event_violation_detection
   - 1
 - - compliance_management_chain_of_custody_report
   - 1
@@ -419,6 +519,8 @@
   - 1
 - - database_collation_checker
   - 1
+- - database_db_key_base_reencryption_planner
+  - 1
 - - database_lock_tables
   - 1
 - - database_loose_foreign_keys_backlog_checker
@@ -448,6 +550,10 @@
 - - dependency_management_security_update_track_closed_mr
   - 1
 - - dependency_management_security_update_track_merged_mr
+  - 1
+- - dependency_management_security_update_track_reopened_mr
+  - 1
+- - dependency_management_security_update_track_resolve_dependency_bump_pipeline
   - 1
 - - dependency_management_security_update_trigger_resolve_dependency_bump_workflow
   - 1
@@ -565,25 +671,27 @@
   - 1
 - - gitlab_subscriptions_member_management_apply_pending_member_approvals
   - 1
-- - gitlab_subscriptions_members_added
-  - 1
-- - gitlab_subscriptions_members_destroyed
-  - 1
 - - gitlab_subscriptions_members_record_last_activity
   - 1
 - - gitlab_subscriptions_refresh_seats
-  - 1
-- - gitlab_subscriptions_seat_assignments_member_transfers_create_group_seats
-  - 1
-- - gitlab_subscriptions_seat_assignments_member_transfers_create_project_seats
   - 1
 - - gitlab_subscriptions_self_managed_duo_core_todo_notification
   - 1
 - - gitlab_subscriptions_trials_apply_trial
   - 1
+- - gitlab_subscriptions_trials_capture_usage
+  - 1
 - - google_cloud_create_cloudsql_instance
   - 1
 - - google_cloud_fetch_google_ip_list
+  - 1
+- - govern_policy_engine_group_settings_drift_check
+  - 1
+- - govern_policy_engine_organization_settings_drift_check
+  - 1
+- - govern_policy_engine_project_batch_settings_drift_check
+  - 1
+- - govern_policy_engine_project_reconciliation
   - 1
 - - group_destroy
   - 1
@@ -638,6 +746,18 @@
 - - import_refresh_import_jid
   - 1
 - - import_remove_import_file
+  - 1
+- - import_sync_repositories_finish_stop
+  - 1
+- - import_sync_repositories_reconcile
+  - 1
+- - import_sync_repositories_release_unfinished_import
+  - 1
+- - import_sync_repositories_remove_deleted_review_comment
+  - 1
+- - import_sync_repositories_schedule_repair
+  - 1
+- - import_sync_repositories_stop_cleanup
   - 1
 - - import_user_mapping_assignment_from_csv
   - 1
@@ -701,6 +821,10 @@
   - 2
 - - mailers
   - 2
+- - markdown_cache_refresh
+  - 1
+- - mcp_membership_event_cache_reset
+  - 1
 - - mcp_namespace_access_cache_reset
   - 1
 - - members_delete_pending_members
@@ -729,6 +853,8 @@
   - 1
 - - merge_requests_auto_assign_reviewers
   - 1
+- - merge_requests_cleanup_ai_suggested_reviewers
+  - 1
 - - merge_requests_cleanup_ref
   - 1
 - - merge_requests_close_issue
@@ -738,6 +864,8 @@
 - - merge_requests_create_approval_note
   - 1
 - - merge_requests_create_approvals_reset_note
+  - 1
+- - merge_requests_delete_external_diff_files
   - 1
 - - merge_requests_delete_source_branch
   - 1
@@ -781,6 +909,10 @@
   - 1
 - - merge_requests_resolve_todos_after_approval
   - 1
+- - merge_requests_restore_diff_commits
+  - 1
+- - merge_requests_risk_assessments_store_final
+  - 1
 - - merge_requests_stream_approval_audit_event
   - 1
 - - merge_requests_sync_code_owner_approval_rules
@@ -792,6 +924,10 @@
 - - metrics_patched_files
   - 1
 - - migrate_external_diffs
+  - 1
+- - ml_destroy_experiment
+  - 1
+- - ml_destroy_model
   - 1
 - - ml_experiment_tracking_associate_ml_candidate_to_package
   - 1
@@ -835,15 +971,17 @@
   - 1
 - - observability_create_group_o11y_setting
   - 2
+- - observability_error_tracking_reactive_caching
+  - 1
 - - onboarding_add_on_seat_assignment_iterable_trigger
   - 1
 - - onboarding_create_iterable_trigger
   - 1
-- - onboarding_progress_tracking
-  - 1
 - - onboarding_self_managed_create_welcome_product_interaction
   - 1
 - - organizations_activate
+  - 1
+- - organizations_activation_email
   - 1
 - - organizations_check_organization_isolation_status
   - 1
@@ -853,13 +991,31 @@
   - 1
 - - organizations_hard_delete
   - 1
+- - organizations_linked_groups_backfill_users
+  - 1
 - - organizations_root_group_organization_backfill
   - 1
+- - organizations_transfer_merge_request_diff_commit_users
+  - 1
+- - organizations_transfer_sbom
+  - 1
+- - organizations_transfer_security_exports
+  - 1
 - - organizations_transfer_topic_avatar
+  - 1
+- - organizations_transfer_user_agent_details
+  - 1
+- - organizations_transfer_user_todos
+  - 1
+- - organizations_transfer_users
   - 1
 - - package_cleanup
   - 1
 - - package_metadata_global_advisory_scan
+  - 1
+- - package_metadata_global_malware_advisory_scan
+  - 1
+- - package_metadata_reindex_malware_advisory_occurrence_refs
   - 1
 - - package_repositories
   - 1
@@ -912,6 +1068,8 @@
 - - projects_forks_sync
   - 1
 - - projects_git_garbage_collect
+  - 1
+- - projects_import_export_after_import_ci_pipelines
   - 1
 - - projects_import_export_after_import_merge_requests
   - 1
@@ -1001,6 +1159,8 @@
   - 1
 - - requirements_management_process_requirements_reports
   - 1
+- - resource_access_tokens_inactive_bot_deletion
+  - 1
 - - sbom_create_occurrences_vulnerabilities
   - 1
 - - sbom_graphs
@@ -1015,7 +1175,11 @@
   - 1
 - - sbom_sync_archived_status
   - 1
+- - sbom_sync_project_archived_status
+  - 1
 - - sbom_sync_project_traversal_ids
+  - 1
+- - sbom_track_policy_dismissal_occurrence_refs
   - 1
 - - search_elastic_commit_indexer
   - 1
@@ -1023,13 +1187,19 @@
   - 1
 - - search_elastic_delete
   - 1
+- - search_elastic_group_active_state
+  - 1
 - - search_elastic_group_archived_event
   - 1
 - - search_elastic_group_association_deletion
   - 1
+- - search_elastic_organization_transferred_event
+  - 1
 - - search_elastic_project_archived_event
   - 1
 - - search_elastic_trigger_indexing
+  - 1
+- - search_elastic_user_transferred_event
   - 1
 - - search_expire_finder_cache
   - 1
@@ -1042,6 +1212,8 @@
 - - search_zoekt_default_branch_changed
   - 1
 - - search_zoekt_delete_project_event
+  - 1
+- - search_zoekt_fallback_indexing_task
   - 1
 - - search_zoekt_force_update_overprovisioned_index_event
   - 1
@@ -1089,7 +1261,11 @@
   - 1
 - - search_zoekt_repo_to_reindex_event
   - 1
+- - search_zoekt_retry_failed_repos_event
+  - 1
 - - search_zoekt_saas_rollout_event
+  - 1
+- - search_zoekt_task_claim_expired_event
   - 1
 - - search_zoekt_task_failed_event
   - 1
@@ -1098,6 +1274,8 @@
 - - search_zoekt_update_index_used_storage_bytes_event
   - 1
 - - secrets_management_audit_log
+  - 1
+- - secrets_management_ci_variables_migration_run
   - 1
 - - secrets_management_deprovision_group_secrets_manager
   - 1
@@ -1133,6 +1311,8 @@
   - 1
 - - security_analyzers_status_process_project_transfer_events
   - 1
+- - security_analyzers_status_scan_profile_triggers_changed
+  - 1
 - - security_analyzers_status_schedule_instance_setting_changed_update
   - 1
 - - security_analyzers_status_schedule_setting_changed_update
@@ -1142,8 +1322,6 @@
 - - security_analyzers_status_update_archived_analyzer_status
   - 1
 - - security_attributes_background_operation_bulk_update
-  - 1
-- - security_attributes_bulk_update
   - 1
 - - security_attributes_bulk_update_scheduler
   - 1
@@ -1169,7 +1347,17 @@
   - 1
 - - security_delete_security_policy
   - 1
+- - security_dependency_firewall_enforcement_periods_sync
+  - 1
+- - security_dependency_firewall_refresh_group_prevented_stats
+  - 1
+- - security_dependency_firewall_refresh_namespace_monitor_stats
+  - 1
+- - security_dependency_firewall_schedule_group_prevented_stats_refresh
+  - 1
 - - security_generate_policy_violation_comment
+  - 1
+- - security_inventory_filters_update_traversal_ids
   - 1
 - - security_orchestration_configuration_create_bot
   - 1
@@ -1207,6 +1395,8 @@
   - 1
 - - security_policies_skip_pipelines_audit
   - 1
+- - security_process_tracked_context_group_transfer_events
+  - 1
 - - security_process_tracked_context_project_transfer_events
   - 1
 - - security_project_tracked_contexts_create_or_update_default_tracked_context
@@ -1235,9 +1425,13 @@
   - 1
 - - security_scan_profiles_detach
   - 1
+- - security_scan_profiles_process_archived_events
+  - 1
 - - security_scan_profiles_process_group_transfer_events
   - 1
 - - security_scan_profiles_process_project_transfer_events
+  - 1
+- - security_scan_profiles_update_traversal_ids
   - 1
 - - security_scan_result_policies_add_approvers_to_rules
   - 1
@@ -1255,13 +1449,23 @@
   - 1
 - - security_scan_result_policies_delete_scan_result_policy_reads
   - 1
+- - security_scan_result_policies_evaluate_merge_request
+  - 1
 - - security_scan_result_policies_fallback_behavior_tracking
   - 1
 - - security_scan_result_policies_process_pipeline_completion
   - 1
+- - security_scan_result_policies_recheck_automatic_bypass
+  - 1
+- - security_scan_result_policies_resync_merge_request_rules
+  - 1
 - - security_scan_result_policies_sync_any_merge_request_approval_rules
   - 1
+- - security_scan_result_policies_sync_license_scanning_rules
+  - 1
 - - security_scan_result_policies_sync_merge_request_approvals
+  - 1
+- - security_scan_result_policies_sync_merge_requests_for_project
   - 1
 - - security_scan_result_policies_sync_project
   - 1
@@ -1291,6 +1495,8 @@
   - 1
 - - security_sync_policy
   - 1
+- - security_sync_policy_configuration
+  - 1
 - - security_sync_policy_event
   - 1
 - - security_sync_policy_violation_comment
@@ -1302,6 +1508,12 @@
 - - security_sync_scan_policies
   - 1
 - - security_sync_tracked_context_traversal_ids
+  - 1
+- - security_triage_coverage_schedule_update
+  - 1
+- - security_triage_coverage_update
+  - 1
+- - security_unassign_cross_organization_policy_configurations
   - 1
 - - security_unassign_policy_configurations_for_expired_namespace
   - 1
@@ -1335,15 +1547,17 @@
   - 1
 - - system_access_saml_microsoft_group_sync
   - 1
-- - system_hook_push
-  - 1
 - - terraform
   - 1
 - - timed_out_builds
   - 1
+- - todos_badge_sync
+  - 1
 - - todos_destroyer
   - 1
 - - todos_push_notification
+  - 1
+- - todos_widget_reload
   - 1
 - - unassign_issuables
   - 1
@@ -1358,6 +1572,8 @@
 - - update_project_statistics
   - 1
 - - upload_checksum
+  - 1
+- - users_cancel_imports_for_blocked_user
   - 1
 - - users_drop_pipelines_for_blocked_user
   - 1
@@ -1409,7 +1625,15 @@
   - 1
 - - vulnerabilities_process_group_archived_events
   - 1
+- - vulnerabilities_process_organization_transfer_event
+  - 1
 - - vulnerabilities_process_transfer_events
+  - 1
+- - vulnerabilities_reindex_ascp_component_vulnerabilities
+  - 1
+- - vulnerabilities_reindex_linked_vulnerabilities_on_merge
+  - 1
+- - vulnerabilities_reindex_project_vulnerabilities
   - 1
 - - vulnerabilities_remove_all_vulnerabilities
   - 1
@@ -1447,7 +1671,11 @@
   - 1
 - - wikis_git_garbage_collect
   - 1
+- - work_items_broadcast_ai_session_change
+  - 1
 - - work_items_copy_timelogs
+  - 1
+- - work_items_decisions_update_description
   - 1
 - - work_items_import_work_items_csv
   - 1
@@ -1465,6 +1693,12 @@
   - 1
 - - work_items_rolledup_dates_update_rolledup_dates_event_handler
   - 1
+- - work_items_statuses_backfill_converted_status_ids
+  - 1
+- - work_items_statuses_backfill_project_rows
+  - 1
+- - work_items_update_blocking_issues_count
+  - 1
 - - work_items_update_namespace_traversal_ids
   - 1
 - - work_items_update_parent_objectives_progress
@@ -1474,6 +1708,8 @@
 - - work_items_weights_update_rolled_up_weights_event_handler
   - 1
 - - work_items_weights_update_weights
+  - 1
+- - workforce_sync_hierarchies
   - 1
 - - x509_certificate_revoke
   - 1

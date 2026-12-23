@@ -6,17 +6,17 @@ RSpec.describe Ci::ParseDotenvArtifactService, feature_category: :artifact_secur
   let_it_be(:project) { create(:project) }
   let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
 
-  let(:build) { create(:ci_build, pipeline: pipeline, project: project) }
+  let_it_be_with_reload(:build) { create(:ci_build, pipeline: pipeline, project: project) }
   let(:service) { described_class.new(project, nil) }
 
   describe '#execute' do
-    subject { service.execute(artifact) }
+    subject(:execute) { service.execute(artifact) }
 
     context 'when build has a dotenv artifact' do
-      let!(:artifact) { create(:ci_job_artifact, :dotenv, job: build) }
+      let_it_be_with_reload(:artifact) { create(:ci_job_artifact, :dotenv, job: build) }
 
       it 'parses the artifact' do
-        expect(subject[:status]).to eq(:success)
+        expect(execute[:status]).to eq(:success)
 
         expect(build.job_variables.as_json(only: [:key, :value])).to contain_exactly(
           hash_including('key' => 'KEY1', 'value' => 'VAR1'),
@@ -29,16 +29,15 @@ RSpec.describe Ci::ParseDotenvArtifactService, feature_category: :artifact_secur
         end
 
         it 'returns an error message that there is a duplicate variable' do
-          subject
+          execute
 
-          expect(subject[:status]).to eq(:error)
-          expect(subject[:message]).to include("Key (key, job_id)=(KEY1, #{build.id}) already exists.")
-          expect(subject[:http_status]).to eq(:bad_request)
+          expect(execute[:status]).to eq(:error)
+          expect(execute[:message]).to include("Key (key, job_id)=(KEY1, #{build.id}) already exists.")
+          expect(execute[:http_status]).to eq(:bad_request)
         end
       end
 
       context 'when dotenv variables have duplicate variables' do
-        let!(:artifact) { create(:ci_job_artifact, :dotenv, job: build) }
         let(:blob) do
           <<~DOTENV
             KEY1=VAR1
@@ -53,9 +52,9 @@ RSpec.describe Ci::ParseDotenvArtifactService, feature_category: :artifact_secur
         end
 
         it 'latest values get used' do
-          subject
+          execute
 
-          expect(subject[:status]).to eq(:success)
+          expect(execute[:status]).to eq(:success)
 
           expect(build.job_variables.as_json(only: [:key, :value])).to contain_exactly(
             hash_including('key' => 'KEY1', 'value' => 'VAR4'),
@@ -72,9 +71,9 @@ RSpec.describe Ci::ParseDotenvArtifactService, feature_category: :artifact_secur
           expect(Gitlab::ErrorTracking).to receive(:track_exception)
             .with(described_class::ParserError, job_id: build.id)
 
-          expect(subject[:status]).to eq(:error)
-          expect(subject[:message]).to eq('Invalid Format')
-          expect(subject[:http_status]).to eq(:bad_request)
+          expect(execute[:status]).to eq(:error)
+          expect(execute[:message]).to eq('Invalid Format')
+          expect(execute[:http_status]).to eq(:bad_request)
         end
       end
 
@@ -84,9 +83,9 @@ RSpec.describe Ci::ParseDotenvArtifactService, feature_category: :artifact_secur
         end
 
         it 'returns error' do
-          expect(subject[:status]).to eq(:error)
-          expect(subject[:message]).to eq("Dotenv Artifact Too Big. Maximum Allowable Size: #{service.send(:dotenv_size_limit)}")
-          expect(subject[:http_status]).to eq(:bad_request)
+          expect(execute[:status]).to eq(:error)
+          expect(execute[:message]).to eq("Dotenv Artifact Too Big. Maximum Allowable Size: #{service.send(:dotenv_size_limit)}")
+          expect(execute[:http_status]).to eq(:bad_request)
         end
       end
 
@@ -99,7 +98,7 @@ RSpec.describe Ci::ParseDotenvArtifactService, feature_category: :artifact_secur
           let(:blob) { 'KEY1 =VAR1' }
 
           it 'trims the trailing space' do
-            subject
+            execute
 
             expect(build.job_variables.as_json(only: [:key, :value])).to contain_exactly(
               hash_including('key' => 'KEY1', 'value' => 'VAR1'))
@@ -110,7 +109,7 @@ RSpec.describe Ci::ParseDotenvArtifactService, feature_category: :artifact_secur
           let(:blob) { 'KEY=VARCONTAINING=EQLS' }
 
           it 'parses the dotenv data' do
-            subject
+            execute
 
             expect(build.job_variables.as_json(only: [:key, :value])).to contain_exactly(
               hash_including('key' => 'KEY', 'value' => 'VARCONTAINING=EQLS'))
@@ -121,9 +120,9 @@ RSpec.describe Ci::ParseDotenvArtifactService, feature_category: :artifact_secur
           let(:blob) { '🛹=skateboard' }
 
           it 'returns error' do
-            expect(subject[:status]).to eq(:error)
-            expect(subject[:message]).to eq("Validation failed: Key can contain only letters, digits and '_'.")
-            expect(subject[:http_status]).to eq(:bad_request)
+            expect(execute[:status]).to eq(:error)
+            expect(execute[:message]).to eq("Validation failed: Key can contain only letters, digits and '_'.")
+            expect(execute[:http_status]).to eq(:bad_request)
           end
         end
 
@@ -131,7 +130,7 @@ RSpec.describe Ci::ParseDotenvArtifactService, feature_category: :artifact_secur
           let(:blob) { 'skateboard=🛹' }
 
           it 'parses the dotenv data' do
-            subject
+            execute
 
             expect(build.job_variables.as_json(only: [:key, :value])).to contain_exactly(
               hash_including('key' => 'skateboard', 'value' => '🛹'))
@@ -142,9 +141,9 @@ RSpec.describe Ci::ParseDotenvArtifactService, feature_category: :artifact_secur
           let(:blob) { 'K E Y 1=VAR1' }
 
           it 'returns error' do
-            expect(subject[:status]).to eq(:error)
-            expect(subject[:message]).to eq("Validation failed: Key can contain only letters, digits and '_'.")
-            expect(subject[:http_status]).to eq(:bad_request)
+            expect(execute[:status]).to eq(:error)
+            expect(execute[:message]).to eq("Validation failed: Key can contain only letters, digits and '_'.")
+            expect(execute[:http_status]).to eq(:bad_request)
           end
         end
 
@@ -152,7 +151,7 @@ RSpec.describe Ci::ParseDotenvArtifactService, feature_category: :artifact_secur
           let(:blob) { 'KEY1=V A R 1' }
 
           it 'parses the dotenv data' do
-            subject
+            execute
 
             expect(build.job_variables.as_json(only: [:key, :value])).to contain_exactly(
               hash_including('key' => 'KEY1', 'value' => 'V A R 1'))
@@ -163,7 +162,7 @@ RSpec.describe Ci::ParseDotenvArtifactService, feature_category: :artifact_secur
           let(:blob) { 'KEY1="VAR1"' }
 
           it 'parses the value as-is' do
-            subject
+            execute
 
             expect(build.job_variables.as_json(only: [:key, :value])).to contain_exactly(
               hash_including('key' => 'KEY1', 'value' => '"VAR1"'))
@@ -174,7 +173,7 @@ RSpec.describe Ci::ParseDotenvArtifactService, feature_category: :artifact_secur
           let(:blob) { "KEY1='VAR1'" }
 
           it 'parses the value as-is' do
-            subject
+            execute
 
             expect(build.job_variables.as_json(only: [:key, :value])).to contain_exactly(
               hash_including('key' => 'KEY1', 'value' => "'VAR1'"))
@@ -185,7 +184,7 @@ RSpec.describe Ci::ParseDotenvArtifactService, feature_category: :artifact_secur
           let(:blob) { 'KEY1="  VAR1  "' }
 
           it 'parses the value as-is' do
-            subject
+            execute
 
             expect(build.job_variables.as_json(only: [:key, :value])).to contain_exactly(
               hash_including('key' => 'KEY1', 'value' => '"  VAR1  "'))
@@ -196,9 +195,9 @@ RSpec.describe Ci::ParseDotenvArtifactService, feature_category: :artifact_secur
           let(:blob) { '=VAR1' }
 
           it 'returns error' do
-            expect(subject[:status]).to eq(:error)
-            expect(subject[:message]).to match(/Key can't be blank/)
-            expect(subject[:http_status]).to eq(:bad_request)
+            expect(execute[:status]).to eq(:error)
+            expect(execute[:message]).to match(/Key can't be blank/)
+            expect(execute[:http_status]).to eq(:bad_request)
           end
         end
 
@@ -206,7 +205,7 @@ RSpec.describe Ci::ParseDotenvArtifactService, feature_category: :artifact_secur
           let(:blob) { 'KEY1=' }
 
           it 'parses the dotenv data' do
-            subject
+            execute
 
             expect(build.job_variables.as_json(only: [:key, :value])).to contain_exactly(
               hash_including('key' => 'KEY1', 'value' => ''))
@@ -217,9 +216,9 @@ RSpec.describe Ci::ParseDotenvArtifactService, feature_category: :artifact_secur
           let(:blob) { "{ 'KEY1': 'VAR1' }" }
 
           it 'returns error' do
-            expect(subject[:status]).to eq(:error)
-            expect(subject[:message]).to eq('Invalid Format')
-            expect(subject[:http_status]).to eq(:bad_request)
+            expect(execute[:status]).to eq(:error)
+            expect(execute[:message]).to eq('Invalid Format')
+            expect(execute[:http_status]).to eq(:bad_request)
           end
         end
 
@@ -227,7 +226,7 @@ RSpec.describe Ci::ParseDotenvArtifactService, feature_category: :artifact_secur
           let(:blob) { File.read(Rails.root.join('spec/fixtures/build_artifacts/dotenv_utf16_le.txt')) }
 
           it 'parses the dotenv data' do
-            subject
+            execute
 
             expect(build.job_variables.as_json(only: [:key, :value])).to contain_exactly(
               hash_including('key' => 'MY_ENV_VAR', 'value' => 'true'),
@@ -245,9 +244,9 @@ RSpec.describe Ci::ParseDotenvArtifactService, feature_category: :artifact_secur
           end
 
           it 'returns error' do
-            expect(subject[:status]).to eq(:error)
-            expect(subject[:message]).to eq("Dotenv files cannot have more than #{service.send(:dotenv_variable_limit)} variables")
-            expect(subject[:http_status]).to eq(:bad_request)
+            expect(execute[:status]).to eq(:error)
+            expect(execute[:message]).to eq("Dotenv files cannot have more than #{service.send(:dotenv_variable_limit)} variables")
+            expect(execute[:http_status]).to eq(:bad_request)
           end
         end
 
@@ -260,7 +259,7 @@ RSpec.describe Ci::ParseDotenvArtifactService, feature_category: :artifact_secur
           end
 
           it 'does not support variable expansion in dotenv parser' do
-            subject
+            execute
 
             expect(build.job_variables.as_json(only: [:key, :value])).to contain_exactly(
               hash_including('key' => 'KEY1', 'value' => 'VAR1'),
@@ -278,11 +277,11 @@ RSpec.describe Ci::ParseDotenvArtifactService, feature_category: :artifact_secur
           end
 
           it 'does not support empty line in dotenv parser' do
-            subject
+            execute
 
-            expect(subject[:status]).to eq(:error)
-            expect(subject[:message]).to eq('Invalid Format')
-            expect(subject[:http_status]).to eq(:bad_request)
+            expect(execute[:status]).to eq(:error)
+            expect(execute[:message]).to eq('Invalid Format')
+            expect(execute[:http_status]).to eq(:bad_request)
           end
         end
 
@@ -294,7 +293,7 @@ RSpec.describe Ci::ParseDotenvArtifactService, feature_category: :artifact_secur
           end
 
           it 'does not support comment in dotenv parser' do
-            subject
+            execute
 
             expect(build.job_variables.as_json(only: [:key, :value])).to contain_exactly(
               hash_including('key' => 'KEY1', 'value' => 'VAR1         # This is variable'))
@@ -304,10 +303,10 @@ RSpec.describe Ci::ParseDotenvArtifactService, feature_category: :artifact_secur
     end
 
     context 'when build does not have a dotenv artifact' do
-      let!(:artifact) { nil }
+      let(:artifact) { nil }
 
       it 'raises an error' do
-        expect { subject }.to raise_error(ArgumentError)
+        expect { execute }.to raise_error(ArgumentError)
       end
     end
   end

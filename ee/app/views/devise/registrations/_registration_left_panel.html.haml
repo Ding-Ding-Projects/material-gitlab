@@ -36,7 +36,7 @@
               provider: provider,
               classes: 'js-track-omni-auth',
               full_label: true,
-              data: { provider: provider, event_tracking: 'click_registration_cta', event_label: event_label, event_property: "registration_form_#{provider}_sso" }
+              data: { provider: normalize_provider(provider), event_tracking: 'click_registration_cta', event_label: event_label, event_property: "registration_form_#{normalize_provider(provider)}_sso" }
 
   .registration-form-footer.gl-flex.gl-justify-between.gl-mt-8
     %p.gl-m-0

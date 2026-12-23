@@ -28,14 +28,18 @@ describe('workspaces/agent_mapping/components/agent_mapping_status_toggle', () =
     });
   });
 
-  it.each`
+  describe.each`
     agent                     | buttonLabel
     ${MAPPED_CLUSTER_AGENT}   | ${'Block'}
     ${UNMAPPED_CLUSTER_AGENT} | ${'Allow'}
-  `('displays $buttonLabel when agent is $agent', ({ agent, buttonLabel }) => {
-    buildWrapper({ propsData: { agent } });
+  `('when agent is $agent', ({ agent, buttonLabel }) => {
+    beforeEach(() => {
+      buildWrapper({ propsData: { agent } });
+    });
 
-    expect(findToggleButton().text()).toContain(buttonLabel);
+    it('displays the expected button label', () => {
+      expect(findToggleButton().text()).toContain(buttonLabel);
+    });
   });
 
   it.each`
@@ -70,10 +74,12 @@ describe('workspaces/agent_mapping/components/agent_mapping_status_toggle', () =
   });
 
   describe('when confirm block modal triggers primary event', () => {
-    it('triggers toggle event', async () => {
+    beforeEach(async () => {
       buildWrapper({ propsData: { agent: MAPPED_CLUSTER_AGENT } });
       await findConfirmBlockModal().vm.$emit('primary');
+    });
 
+    it('triggers toggle event', () => {
       expect(wrapper.emitted('toggle')).toHaveLength(1);
     });
   });

@@ -70,7 +70,7 @@ RSpec.describe Ci::PipelineCreation::DropNotRunnableBuildsService, :freeze_time,
 
       before do
         allow(pipeline.project).to receive(:ci_minutes_usage)
-          .and_return(double('usage', minutes_used_up?: true, quota_enabled?: true))
+          .and_return(instance_double(Ci::Minutes::Usage, minutes_used_up?: true, quota_enabled?: true))
       end
 
       it 'drops the job with ci_quota_exceeded reason' do
@@ -123,7 +123,7 @@ RSpec.describe Ci::PipelineCreation::DropNotRunnableBuildsService, :freeze_time,
 
       before do
         allow(pipeline.project).to receive(:ci_minutes_usage)
-          .and_return(double('usage', minutes_used_up?: true, quota_enabled?: true))
+          .and_return(instance_double(Ci::Minutes::Usage, minutes_used_up?: true, quota_enabled?: true))
       end
 
       it 'drops the job with ci_quota_exceeded reason' do

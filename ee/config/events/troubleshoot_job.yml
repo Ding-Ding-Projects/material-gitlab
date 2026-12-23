@@ -13,7 +13,7 @@ identifiers:
 product_group: pipeline_execution
 product_categories:
 - continuous_integration
-- duo_chat
+- chat_engine
 milestone: '18.0'
 introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/187848
 tiers:

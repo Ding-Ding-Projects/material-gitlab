@@ -115,9 +115,14 @@ describe('RepositoryOverflowMenu', () => {
         });
       });
 
-      it('does not render compare button when comparePath is not provided', () => {
-        wrapper = createComponent();
-        expect(findCompareItem()).toBeUndefined();
+      describe('when comparePath is not provided', () => {
+        beforeEach(() => {
+          wrapper = createComponent();
+        });
+
+        it('does not render compare button', () => {
+          expect(findCompareItem()).toBeUndefined();
+        });
       });
     });
 
@@ -143,17 +148,23 @@ describe('RepositoryOverflowMenu', () => {
         expect(findPermalinkItem().props('source')).toBe('repository');
       });
 
-      it('handles errors when fetching permalinkPath', async () => {
-        const mockError = new Error();
-        wrapper = createComponent({ mockResolver: jest.fn().mockRejectedValueOnce(mockError) });
-        await waitForPromises();
+      describe('when fetching permalinkPath fails', () => {
+        let mockError;
 
-        expect(findPermalinkItem().exists()).toBe(false);
-        expect(logError).toHaveBeenCalledWith(
-          'Failed to fetch permalink. See exception details for more information.',
-          mockError,
-        );
-        expect(Sentry.captureException).toHaveBeenCalledWith(mockError);
+        beforeEach(async () => {
+          mockError = new Error();
+          wrapper = createComponent({ mockResolver: jest.fn().mockRejectedValueOnce(mockError) });
+          await waitForPromises();
+        });
+
+        it('handles errors', () => {
+          expect(findPermalinkItem().exists()).toBe(false);
+          expect(logError).toHaveBeenCalledWith(
+            'Failed to fetch permalink. See exception details for more information.',
+            mockError,
+          );
+          expect(Sentry.captureException).toHaveBeenCalledWith(mockError);
+        });
       });
     });
   });

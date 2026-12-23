@@ -11,8 +11,10 @@ class AdminEmailsWorker # rubocop:disable Scalability/IdempotentWorker
 
   # rubocop: disable CodeReuse/ActiveRecord
   def perform(recipient_id, subject, body)
-    recipient_list(recipient_id).pluck(:id).uniq.each do |user_id|
-      Notify.send_admin_notification(user_id, subject, body).deliver_later
+    recipient_list(recipient_id).without_bots_except_service_accounts.distinct.find_each do |user|
+      next unless Ability.allowed?(user, :receive_notifications)
+
+      Notify.send_admin_notification(user.id, subject, body).deliver_later
     end
   end
   # rubocop: enable CodeReuse/ActiveRecord

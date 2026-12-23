@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'AI Catalog', :js, feature_category: :workflow_catalog do
+RSpec.describe 'AI Catalog', :js, feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
   include ListboxHelpers
 
@@ -11,6 +11,7 @@ RSpec.describe 'AI Catalog', :js, feature_category: :workflow_catalog do
 
   before do
     enable_ai_catalog
+    stub_feature_flags(ai_catalog_unified_views: unified_views_enabled)
   end
 
   describe 'New flow' do
@@ -19,41 +20,64 @@ RSpec.describe 'AI Catalog', :js, feature_category: :workflow_catalog do
       visit explore_ai_catalog_flows_path
     end
 
-    it('navigates to New flow form, fills form and submit') do
-      click_link('New flow')
+    shared_examples 'the New flow form' do
+      it('fills form and submit') do
+        expect(page).to have_css('h1', text: 'New flow')
 
-      expect(page).to have_css('h1', text: 'New flow')
+        select_from_listbox project.name, from: 'Select a project'
+        fill_in 'Display name', with: 'New flow name'
+        fill_in 'Description', with: 'New flow description'
 
-      select_from_listbox project.name, from: 'Select a project'
-      fill_in 'Display name', with: 'New flow name'
-      fill_in 'Description', with: 'New flow description'
+        # Set visibility to Public (triggers confirmation modal)
+        choose 'Public'
+        click_button 'Make public'
 
-      # Set visibility to Public (triggers confirmation modal)
-      choose 'Public'
-      click_button 'Make public'
+        # Fill in the flow definition (YAML configuration)
+        flow_definition = <<~YAML
+          version: v1
+          environment: ambient
+          components:
+            - name: main_agent
+              type: AgentComponent
+              prompt_id: test_prompt
+          routers: []
+          flow:
+            entry_point: main_agent
+        YAML
 
-      # Fill in the flow definition (YAML configuration)
-      flow_definition = <<~YAML
-        version: v1
-        environment: ambient
-        components:
-          - name: main_agent
-            type: AgentComponent
-            prompt_id: test_prompt
-        routers: []
-        flow:
-          entry_point: main_agent
-      YAML
+        # Definition uses a code editor component, so we need to use testid
+        # TODO: Definition does not get set properly
+        find_by_testid('flow-form-definition').set(flow_definition)
 
-      # Definition uses a code editor component, so we need to use testid
-      # TODO: Definition does not get set properly
-      find_by_testid('flow-form-definition').set(flow_definition)
+        click_button 'Create flow'
 
-      click_button 'Create flow'
+        expect(page).to have_css('h1', text: 'New flow name')
+        expect(page).to have_text('New flow description')
+        expect(page).to have_text('Public')
+      end
+    end
 
-      expect(page).to have_css('h1', text: 'New flow name')
-      expect(page).to have_content('New flow description')
-      expect(page).to have_content('Public')
+    context 'when ai_catalog_unified_views is disabled' do
+      let(:unified_views_enabled) { false }
+
+      before do
+        click_link 'New flow'
+      end
+
+      it_behaves_like 'the New flow form'
+    end
+
+    context 'when ai_catalog_unified_views is enabled' do
+      let(:unified_views_enabled) { true }
+
+      before do
+        within_testid('new-item-dropdown') do
+          click_button 'Add'
+          click_link 'Create flow'
+        end
+      end
+
+      it_behaves_like 'the New flow form'
     end
   end
 end

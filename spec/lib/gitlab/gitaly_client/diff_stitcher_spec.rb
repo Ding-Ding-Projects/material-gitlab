@@ -7,8 +7,8 @@ RSpec.describe Gitlab::GitalyClient::DiffStitcher do
     OpenStruct.new(
       to_path: ".gitmodules",
       from_path: ".gitmodules",
-      old_mode: 0100644,
-      new_mode: 0100644,
+      old_mode: 0o100644,
+      new_mode: 0o100644,
       from_id: '357406f3075a57708d0163752905cc1576fceacc',
       to_id: '8e5177d718c561d36efde08bad36b43687ee6bf0',
       patch: 'a' * 100
@@ -19,8 +19,8 @@ RSpec.describe Gitlab::GitalyClient::DiffStitcher do
     OpenStruct.new(
       to_path: ".gitignore",
       from_path: ".gitignore",
-      old_mode: 0100644,
-      new_mode: 0100644,
+      old_mode: 0o100644,
+      new_mode: 0o100644,
       from_id: '357406f3075a57708d0163752905cc1576fceacc',
       to_id: '8e5177d718c561d36efde08bad36b43687ee6bf0',
       patch: 'a' * 200
@@ -31,8 +31,8 @@ RSpec.describe Gitlab::GitalyClient::DiffStitcher do
     OpenStruct.new(
       to_path: "README",
       from_path: "README",
-      old_mode: 0100644,
-      new_mode: 0100644,
+      old_mode: 0o100644,
+      new_mode: 0o100644,
       from_id: '357406f3075a57708d0163752905cc1576fceacc',
       to_id: '8e5177d718c561d36efde08bad36b43687ee6bf0',
       patch: 'a' * 100
@@ -77,25 +77,59 @@ RSpec.describe Gitlab::GitalyClient::DiffStitcher do
 
       expect(stitcher.to_a).to eq(expected_diffs)
     end
+
+    context 'when the chunks are frozen, as gRPC returns them' do
+      before do
+        diff_msgs.each { |msg| msg.raw_patch_data.freeze }
+      end
+
+      it 'combines them' do
+        expect(stitcher.map(&:patch)).to eq([diff_1.patch, diff_2.patch, diff_3.patch])
+      end
+    end
   end
 
-  describe '#size' do
-    it 'returns the count of enumerated diffs' do
-      # Before enumeration, size is 0
-      expect(stitcher.size).to eq(0)
-
-      # After enumeration, size is 3
-      expect(stitcher).to all(be_present)
-      expect(stitcher.size).to eq(3)
+  describe '#single_file?' do
+    def single_file_per_yield
+      stitcher.map { stitcher.single_file? }
     end
 
-    it 'accumulates diff count across enumerations' do
-      expect(stitcher).to all(be_present)
-      expect(stitcher.size).to eq(3)
+    it 'is false for every patch of a multi-patch stream' do
+      expect(single_file_per_yield).to eq([false, false, false])
+    end
 
-      # Second enumeration adds to the count
-      expect(stitcher).to all(be_present)
-      expect(stitcher.size).to eq(6)
+    context 'with a single patch in the stream' do
+      let(:diff_msgs) { [msg_1] }
+
+      it 'is true when that patch is yielded' do
+        expect(single_file_per_yield).to eq([true])
+      end
+    end
+  end
+
+  describe 'holding each patch until the next arrives' do
+    # The real response is consumed once, unlike the Array the other examples
+    # wrap, so a held patch that got dropped would be lost rather than re-read.
+    let(:consumed_once) do
+      remaining = diff_msgs.dup
+      stream = Object.new
+      stream.define_singleton_method(:each) do |&block|
+        block.call(remaining.shift) while remaining.any?
+      end
+      stream
+    end
+
+    it 'yields every patch exactly once, in order' do
+      expect(stitcher.map(&:to_path)).to eq([diff_1.to_path, diff_2.to_path, diff_3.to_path])
+    end
+
+    it 'does not lose the held patch when a consumer stops early' do
+      stitcher = described_class.new(consumed_once)
+
+      first = stitcher.first # stops iterating after one patch
+
+      expect([first.to_path] + stitcher.map(&:to_path))
+        .to eq([diff_1.to_path, diff_2.to_path, diff_3.to_path])
     end
   end
 end

@@ -57,11 +57,19 @@ RSpec.describe Namespaces::AdjournedDeletable, feature_category: :groups_and_pro
         allow(record).to receive(:self_deletion_scheduled_deletion_created_on_legacy).and_return(nil)
       end
 
-      context 'when deletion_scheduled? returns true' do
+      context 'when the record was scheduled for deletion' do
         it 'returns true' do
-          allow(record).to receive(:deletion_scheduled?).and_return(true)
+          record.update!(state: :deletion_scheduled, deletion_scheduled_at: Time.current)
 
           expect(record.self_deletion_scheduled?).to be(true)
+        end
+      end
+
+      context 'when the record inherited deletion_scheduled from an ancestor' do
+        it 'returns false' do
+          record.update!(state: :deletion_scheduled, deletion_scheduled_at: nil)
+
+          expect(record.self_deletion_scheduled?).to be(false)
         end
       end
 
@@ -206,6 +214,15 @@ RSpec.describe Namespaces::AdjournedDeletable, feature_category: :groups_and_pro
           sibling1.ancestor_scheduled_for_deletion?
           sibling2.ancestor_scheduled_for_deletion?
         end.not_to exceed_query_limit(control)
+      end
+
+      context 'when the chain is preloaded as not scheduled for deletion' do
+        it 'returns an empty array without querying the database' do
+          group = create(:group, parent: create(:group))
+          group.namespace_settings_with_ancestors_inherited_settings
+
+          expect { expect(group.ancestor_scheduled_for_deletion?).to be(false) }.not_to exceed_query_limit(0)
+        end
       end
     end
   end

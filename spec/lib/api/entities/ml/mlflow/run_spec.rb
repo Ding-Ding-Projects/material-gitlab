@@ -2,21 +2,21 @@
 
 require 'spec_helper'
 
-RSpec.describe API::Entities::Ml::Mlflow::Run do
+RSpec.describe API::Entities::Ml::Mlflow::Run, feature_category: :mlops do
   let_it_be(:candidate) { create(:ml_candidates, :with_metrics_and_params) }
 
-  subject { described_class.new(candidate).as_json }
+  subject(:json) { described_class.new(candidate).as_json }
 
   it 'has the id' do
-    expect(subject.dig(:info, :run_id)).to eq(candidate.eid.to_s)
+    expect(json.dig(:info, :run_id)).to eq(candidate.eid.to_s)
   end
 
   it 'presents the metrics' do
-    expect(subject.dig(:data, :metrics).size).to eq(candidate.latest_metrics.size)
+    expect(json.dig(:data, :metrics).size).to eq(candidate.latest_metrics.size)
   end
 
   it 'presents metrics correctly' do
-    presented_metric = subject.dig(:data, :metrics)[0]
+    presented_metric = json.dig(:data, :metrics)[0]
     metric = candidate.latest_metrics[0]
 
     expect(presented_metric[:key]).to eq(metric.name)
@@ -26,11 +26,11 @@ RSpec.describe API::Entities::Ml::Mlflow::Run do
   end
 
   it 'presents the params' do
-    expect(subject.dig(:data, :params).size).to eq(candidate.params.size)
+    expect(json.dig(:data, :params).size).to eq(candidate.params.size)
   end
 
   it 'presents params correctly' do
-    presented_param = subject.dig(:data, :params)[0]
+    presented_param = json.dig(:data, :params)[0]
     param = candidate.params[0]
 
     expect(presented_param[:key]).to eq(param.name)
@@ -43,7 +43,7 @@ RSpec.describe API::Entities::Ml::Mlflow::Run do
     end
 
     it 'returns empty data' do
-      expect(subject.dig(:data, :metrics)).to be_empty
+      expect(json.dig(:data, :metrics)).to be_empty
     end
   end
 
@@ -53,7 +53,7 @@ RSpec.describe API::Entities::Ml::Mlflow::Run do
     end
 
     it 'data is empty' do
-      expect(subject.dig(:data, :params)).to be_empty
+      expect(json.dig(:data, :params)).to be_empty
     end
   end
 end

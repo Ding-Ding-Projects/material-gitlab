@@ -38,13 +38,17 @@ describe('QuartersHeaderItemComponent', () => {
       expect(wrapper.text()).toContain('2016 Q3');
     });
 
-    it('contains only Quarter for current timeline header item when previous header contained Year', () => {
-      createComponent({
-        timeframeIndex: mockTimeframeIndex + 2,
-        timeframeItem: mockTimeframeQuarters[mockTimeframeIndex + 2],
+    describe('when previous header contained Year', () => {
+      beforeEach(() => {
+        createComponent({
+          timeframeIndex: mockTimeframeIndex + 2,
+          timeframeItem: mockTimeframeQuarters[mockTimeframeIndex + 2],
+        });
       });
 
-      expect(wrapper.text()).toContain('2017 Q1');
+      it('contains only Quarter for current timeline header item', () => {
+        expect(wrapper.text()).toContain('2017 Q1');
+      });
     });
   });
 

@@ -1,8 +1,6 @@
-import { GlButton, GlTooltip } from '@gitlab/ui';
-import { createWrapper } from '@vue/test-utils';
+import { GlButton, GlTooltip, hideGlTooltip } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import ActionButton from 'ee/on_demand_scans/components/action_button.vue';
-import { BV_HIDE_TOOLTIP } from '~/lib/utils/constants';
 
 describe('ActionButton', () => {
   let wrapper;
@@ -42,13 +40,12 @@ describe('ActionButton', () => {
     expect(findTooltip().text()).toBe(label);
   });
 
-  it('emits bv::hide::tooltip and click events on click', () => {
+  it('hides the tooltip and emits click events on click', () => {
     createComponent();
-    const rootWrapper = createWrapper(wrapper.vm.$root);
 
     findButton().vm.$emit('click');
 
-    expect(rootWrapper.emitted(BV_HIDE_TOOLTIP)[0]).toContainEqual(expect.any(String));
+    expect(hideGlTooltip).toHaveBeenCalledWith(findButton().attributes('id'));
     expect(wrapper.emitted('click')).toHaveLength(1);
   });
 

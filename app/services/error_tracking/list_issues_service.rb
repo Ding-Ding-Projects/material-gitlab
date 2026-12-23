@@ -5,6 +5,10 @@ module ErrorTracking
     DEFAULT_ISSUE_STATUS = 'unresolved'
     DEFAULT_LIMIT = 20
     DEFAULT_SORT = 'last_seen'
+    MAX_SEARCH_TERM_LENGTH = 255
+    SORT_VALUES = ::ErrorTracking::SentryClient::Issue::SENTRY_API_SORT_VALUE_MAP.keys.freeze
+    # Sentry cursors are "<timestamp>:<offset>:<is_prev>"; integrated cursors are opaque.
+    SENTRY_CURSOR_REGEX = /\A\d+:\d+:[01]\z/
 
     # Sentry client supports 'muted' and 'assigned' but GitLab does not
     ISSUE_STATUS_VALUES = %w[
@@ -20,7 +24,10 @@ module ErrorTracking
     private
 
     def perform
-      return invalid_status_error unless valid_status?
+      return invalid_param_error('issue_status') unless valid_status?
+      return invalid_param_error('sort') unless valid_sort?
+      return invalid_param_error('search_term') unless valid_search_term?
+      return invalid_param_error('cursor') unless valid_cursor?
 
       sentry_opts = {
         issue_status: issue_status,
@@ -39,12 +46,23 @@ module ErrorTracking
       response.slice(:issues, :pagination)
     end
 
-    def invalid_status_error
-      error('Bad Request: Invalid issue_status', http_status_for(:bad_Request))
-    end
-
     def valid_status?
       ISSUE_STATUS_VALUES.include?(issue_status)
+    end
+
+    def valid_sort?
+      SORT_VALUES.include?(sort)
+    end
+
+    def valid_search_term?
+      params[:search_term].to_s.length <= MAX_SEARCH_TERM_LENGTH
+    end
+
+    def valid_cursor?
+      cursor = params[:cursor].presence
+      return true if cursor.nil? || !sentry_backend?
+
+      SENTRY_CURSOR_REGEX.match?(cursor)
     end
 
     def issue_status
@@ -94,6 +112,8 @@ module ErrorTracking
           pagination: pagination_hash
         }
       else
+        return sentry_cache_entry_limit_error if sentry_cache_entry_limited?('list_issues', opts)
+
         project_error_tracking_setting.list_sentry_issues(**opts)
       end
     end

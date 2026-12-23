@@ -6,6 +6,8 @@ module Types
     class NetworkPolicyEgressType < ::Types::BaseObject
       graphql_name 'NetworkPolicyEgress'
 
+      authorize_granular_token parent_authorizes: :read_workspaces_agent_config
+
       field :allow, GraphQL::Types::String,
         null: false, description: 'IP range to allow traffic from.'
       field :except, [GraphQL::Types::String],

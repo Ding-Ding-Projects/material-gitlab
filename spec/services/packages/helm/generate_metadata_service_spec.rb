@@ -75,6 +75,18 @@ RSpec.describe ::Packages::Helm::GenerateMetadataService, feature_category: :pac
       )
     end
 
+    context 'with a package that is not installable' do
+      let_it_be(:error_package) { create(:helm_package, :error, project: project) }
+
+      subject(:response) do
+        described_class.new(project_id_param, channel, project.packages).execute
+      end
+
+      it 'excludes the package' do
+        expect(response.payload[:entries].keys).to match_array(packages.map(&:name))
+      end
+    end
+
     context 'when channel is unknown' do
       let(:channel) { 'unknown' }
 

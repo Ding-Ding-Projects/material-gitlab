@@ -4,6 +4,7 @@ require 'spec_helper'
 
 RSpec.describe PipelineDetailsEntity, feature_category: :continuous_integration do
   let_it_be(:user) { create(:user) }
+  let_it_be(:project) { create(:project) }
 
   let(:request) { double('request') }
 
@@ -22,11 +23,11 @@ RSpec.describe PipelineDetailsEntity, feature_category: :continuous_integration 
   end
 
   describe '#as_json' do
+    let_it_be_with_refind(:pipeline) { create(:ci_pipeline, project: project) }
+
     subject { entity.as_json }
 
     context 'when pipeline is empty' do
-      let(:pipeline) { create(:ci_empty_pipeline) }
-
       it 'contains details' do
         expect(subject).to include :details
         expect(subject[:details])
@@ -40,11 +41,20 @@ RSpec.describe PipelineDetailsEntity, feature_category: :continuous_integration 
         expect(subject).to include(:flags)
         expect(subject[:flags]).to include(:latest, :stuck, :yaml_errors, :retryable, :cancelable)
       end
+
+      it 'does not contain field that normally holds an error' do
+        expect(subject).not_to have_key(:yaml_errors)
+      end
+
+      it 'contains flag that indicates there are no errors' do
+        expect(subject[:flags][:yaml_errors]).to be false
+      end
     end
 
     context 'when disable_manual_and_scheduled_actions is true' do
-      let(:pipeline) { create(:ci_pipeline, status: :success) }
-      let(:subject) do
+      let(:pipeline) { create(:ci_pipeline, status: :success, project: project) }
+
+      subject do
         described_class.represent(pipeline, request: request, disable_manual_and_scheduled_actions: true).as_json
       end
 
@@ -55,7 +65,7 @@ RSpec.describe PipelineDetailsEntity, feature_category: :continuous_integration 
     end
 
     context 'when pipeline has manual builds' do
-      let(:pipeline) { create(:ci_pipeline, status: :success) }
+      let(:pipeline) { create(:ci_pipeline, status: :success, project: project) }
 
       before do
         create(:ci_build, :manual, pipeline: pipeline)
@@ -67,18 +77,16 @@ RSpec.describe PipelineDetailsEntity, feature_category: :continuous_integration 
     end
 
     context 'when pipeline is retryable' do
-      let(:project) { create(:project) }
-
-      let(:pipeline) do
+      let_it_be(:pipeline) do
         create(:ci_pipeline, status: :success, project: project)
       end
 
-      before do
+      before_all do
         create(:ci_build, :failed, pipeline: pipeline)
       end
 
       context 'user has ability to retry pipeline' do
-        before do
+        before_all do
           project.add_developer(user)
         end
 
@@ -95,18 +103,16 @@ RSpec.describe PipelineDetailsEntity, feature_category: :continuous_integration 
     end
 
     context 'when pipeline is cancelable' do
-      let(:project) { create(:project) }
-
-      let(:pipeline) do
+      let_it_be(:pipeline) do
         create(:ci_pipeline, status: :running, project: project)
       end
 
-      before do
+      before_all do
         create(:ci_build, :pending, pipeline: pipeline)
       end
 
       context 'user has ability to cancel pipeline' do
-        before do
+        before_all do
           project.add_developer(user)
         end
 
@@ -123,8 +129,6 @@ RSpec.describe PipelineDetailsEntity, feature_category: :continuous_integration 
     end
 
     context 'when pipeline has commit statuses' do
-      let(:pipeline) { create(:ci_empty_pipeline) }
-
       before do
         create(:ci_build, pipeline: pipeline)
       end
@@ -137,8 +141,8 @@ RSpec.describe PipelineDetailsEntity, feature_category: :continuous_integration 
     end
 
     context 'when pipeline has YAML errors' do
-      let(:pipeline) do
-        create(:ci_pipeline, yaml_errors: 'Some error occurred')
+      let_it_be(:pipeline) do
+        create(:ci_pipeline, yaml_errors: 'Some error occurred', project: project)
       end
 
       it 'contains information about error' do
@@ -150,21 +154,7 @@ RSpec.describe PipelineDetailsEntity, feature_category: :continuous_integration 
       end
     end
 
-    context 'when pipeline does not have YAML errors' do
-      let(:pipeline) { create(:ci_empty_pipeline) }
-
-      it 'does not contain field that normally holds an error' do
-        expect(subject).not_to have_key(:yaml_errors)
-      end
-
-      it 'contains flag that indicates there are no errors' do
-        expect(subject[:flags][:yaml_errors]).to be false
-      end
-    end
-
     context 'when pipeline is triggered by other pipeline' do
-      let(:pipeline) { create(:ci_empty_pipeline) }
-
       before do
         create(:ci_sources_pipeline, pipeline: pipeline)
       end
@@ -179,9 +169,9 @@ RSpec.describe PipelineDetailsEntity, feature_category: :continuous_integration 
     end
 
     context 'when pipeline triggered other pipeline' do
-      let(:pipeline) { create(:ci_empty_pipeline) }
-      let(:build) { create(:ci_build, name: 'child', stage: 'test', pipeline: pipeline) }
-      let(:bridge) { create(:ci_bridge, name: 'cross-project', stage: 'build', pipeline: pipeline) }
+      let(:build) { create(:ci_build, name: 'child', pipeline: pipeline) }
+      let(:build_stage) { create(:ci_stage, name: 'build', pipeline: pipeline) }
+      let(:bridge) { create(:ci_bridge, name: 'cross-project', ci_stage: build_stage, pipeline: pipeline) }
       let(:child_pipeline) { create(:ci_pipeline, project: pipeline.project) }
       let(:cross_project_pipeline) { create(:ci_pipeline) }
 

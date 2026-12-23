@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-RSpec.shared_examples_for 'a Geo registries resolver' do |registry_factory_name|
+RSpec.shared_examples_for 'a Geo registries resolver' do
   include GraphqlHelpers
   include EE::GeoHelpers
 
@@ -12,14 +12,13 @@ RSpec.shared_examples_for 'a Geo registries resolver' do |registry_factory_name|
   end
 
   describe '#resolve' do
-    # rubocop:disable Rails/SaveBang
     let(:replicator_class) { Gitlab::Geo::Replicator.for_class_name(described_class.name) }
     let(:factory_traits) { replicator_class.verification_enabled? ? [:synced, :verification_succeeded] : [:synced] }
-    let!(:registry1) { create(registry_factory_name, :synced) }
-    let!(:registry2) { create(registry_factory_name, *factory_traits) }
-    let!(:registry3) { create(registry_factory_name) }
-    let!(:registry4) { create(registry_factory_name, *factory_traits) }
-    # rubocop:enable Rails/SaveBang
+    let(:registry_class) { replicator_class.registry_class }
+    let!(:registry1) { create_registry_without_model_record(:synced, registry_class: registry_class) }
+    let!(:registry2) { create_registry_without_model_record(*factory_traits, registry_class: registry_class) }
+    let!(:registry3) { create_registry_without_model_record(registry_class: registry_class) }
+    let!(:registry4) { create_registry_without_model_record(*factory_traits, registry_class: registry_class) }
 
     let(:registries) { [registry1, registry2, registry3, registry4] }
     let(:gql_context) { { current_user: current_user } }
@@ -102,11 +101,12 @@ RSpec.shared_examples_for 'a Geo registries resolver' do |registry_factory_name|
             end
 
             context 'when the verified_at sort argument is present' do
-              it 'returns registries with requested verified_at, in order' do
-                args = { sort: 'verified_at_asc'.upcase }
-                expected = [registry2, registry4, registry1, registry3]
+              it 'returns registries with requested verified_at, in order', :aggregate_failures do
+                result = resolve_registries({ sort: 'verified_at_asc'.upcase }).to_a
 
-                expect(resolve_registries(args).to_a).to eq(expected)
+                # registry1 and registry3 have no verified_at, so their relative order is undefined.
+                expect(result.first(2)).to eq([registry2, registry4])
+                expect(result.last(2)).to contain_exactly(registry1, registry3)
               end
             end
           end

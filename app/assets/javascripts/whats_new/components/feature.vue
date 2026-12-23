@@ -28,8 +28,18 @@ export default {
       type: Boolean,
       required: true,
     },
+    showMarkAllAsRead: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    markingAllAsRead: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
   },
-  emits: ['close-drawer', 'mark-article-as-read'],
+  emits: ['close-drawer', 'mark-article-as-read', 'mark-all-as-read'],
   data() {
     return {
       articleOpen: false,
@@ -97,13 +107,24 @@ export default {
 </script>
 
 <template>
-  <h4
+  <div
     v-if="feature.releaseHeading"
-    class="whats-new-release-heading gl-heading-5 gl-mb-0 gl-mt-3 gl-px-3"
-    data-testid="whats-new-release-heading"
+    class="whats-new-release-heading gl-mt-3 gl-flex gl-items-baseline gl-justify-between gl-gap-3 gl-px-3"
   >
-    {{ formattedReleaseHeading }}
-  </h4>
+    <h4 class="gl-heading-5 gl-mb-0" data-testid="whats-new-release-heading">
+      {{ formattedReleaseHeading }}
+    </h4>
+    <gl-button
+      v-if="showMarkAllAsRead"
+      variant="link"
+      class="!gl-text-sm"
+      :loading="markingAllAsRead"
+      data-testid="whats-new-mark-all-as-read"
+      @click="$emit('mark-all-as-read')"
+    >
+      {{ s__('FeaturedUpdate|Mark all as read') }}
+    </gl-button>
+  </div>
   <div v-else>
     <gl-button
       class="gl-my-3 !gl-border-transparent !gl-p-0 focus:!gl-focus-inset"
@@ -164,9 +185,9 @@ export default {
           :aria-label="articleToggleAriaLabel"
           @click="toggleArticle"
         />
-        <h3 class="gl-heading-3-fixed gl-my-0 gl-ml-2 gl-mr-auto">
+        <h2 class="gl-heading-scale-500 gl-my-0 gl-ml-2 gl-mr-auto">
           {{ formattedReleaseHeading }}
-        </h3>
+        </h2>
       </template>
       <div class="gl-flex gl-flex-col gl-gap-3">
         <h3 class="gl-m-0 gl-text-lg" data-testid="feature-name">

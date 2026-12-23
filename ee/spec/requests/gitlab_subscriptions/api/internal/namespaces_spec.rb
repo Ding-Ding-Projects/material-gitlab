@@ -10,6 +10,68 @@ RSpec.describe GitlabSubscriptions::API::Internal::Namespaces, :saas, :aggregate
     internal_api("namespaces/#{namespace_id}")
   end
 
+  describe 'Current.organization resolution' do
+    let(:organization) { create(:organization) }
+    let(:organization_namespace) { create(:group, organization: organization) }
+
+    before do
+      stub_internal_api_authentication
+    end
+
+    it 'assigns the organization of the namespace when fetching it' do
+      expect(::API::API::LOG_FORMATTER).to receive(:call) do |_severity, _datetime, _, data|
+        expect(data.stringify_keys).to include('meta.organization_id' => organization.id)
+      end
+
+      get namespace_path(organization_namespace.id), headers: internal_api_headers
+
+      expect(response).to have_gitlab_http_status(:ok)
+    end
+
+    it 'assigns the organization of the namespace when updating it' do
+      expect(::API::API::LOG_FORMATTER).to receive(:call) do |_severity, _datetime, _, data|
+        expect(data.stringify_keys).to include('meta.organization_id' => organization.id)
+      end
+
+      put namespace_path(organization_namespace.id),
+        headers: internal_api_headers,
+        params: { shared_runners_minutes_limit: 9000 }
+
+      expect(response).to have_gitlab_http_status(:ok)
+    end
+
+    context 'when the namespace organization cannot be found' do
+      it 'returns not found' do
+        allow(::Organizations::Organization).to receive(:find_by_id_with_isolation_record)
+          .with(organization_namespace.organization_id).and_return(nil)
+
+        get namespace_path(organization_namespace.id), headers: internal_api_headers
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    context 'when the namespace organization is in maintenance mode' do
+      context 'when updating the namespace' do
+        def request
+          put namespace_path(organization_namespace.id),
+            headers: internal_api_headers,
+            params: { shared_runners_minutes_limit: 9000 }
+        end
+
+        it_behaves_like 'an API request enforcing organization maintenance mode'
+      end
+
+      context 'when fetching the namespace' do
+        def request
+          get namespace_path(organization_namespace.id), headers: internal_api_headers
+        end
+
+        it_behaves_like 'an API request enforcing organization maintenance mode'
+      end
+    end
+  end
+
   describe 'GET /internal/gitlab_subscriptions/namespaces/:id' do
     let_it_be(:namespace) { create(:group) }
 
@@ -58,8 +120,75 @@ RSpec.describe GitlabSubscriptions::API::Internal::Namespaces, :saas, :aggregate
             'additional_purchased_storage_ends_on' => nil,
             'billable_members_count' => 0,
             'extra_shared_runners_minutes_limit' => nil,
-            'members_count_with_descendants' => 0
+            'members_count_with_descendants' => 0,
+            'organization' => {
+              'id' => namespace.organization.id,
+              'name' => namespace.organization.name,
+              'path' => namespace.organization.path,
+              'web_url' => namespace.organization.web_url
+            },
+            'is_nominated_for_billing' => false
           })
+        end
+      end
+
+      context 'when the namespace is the nominated billing namespace of its organization' do
+        it 'returns the namespace as nominated for billing' do
+          group = create(:organization_gitlab_subscription).gitlab_subscription.namespace
+
+          get namespace_path(group.id), headers: internal_api_headers
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['is_nominated_for_billing']).to be(true)
+        end
+      end
+
+      context 'when the nominated namespace has moved out of the organization' do
+        it 'returns the namespace as not nominated for billing' do
+          group = create(:organization_gitlab_subscription).gitlab_subscription.namespace
+          group.update_column(:organization_id, create(:organization).id)
+
+          get namespace_path(group.id), headers: internal_api_headers
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['is_nominated_for_billing']).to be(false)
+        end
+      end
+
+      context 'when the organization_billing feature flag is disabled' do
+        it 'returns the namespace as not nominated for billing' do
+          stub_feature_flags(organization_billing: false)
+          group = create(:organization_gitlab_subscription).gitlab_subscription.namespace
+
+          get namespace_path(group.id), headers: internal_api_headers
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['is_nominated_for_billing']).to be(false)
+        end
+      end
+
+      context 'when another namespace in the organization is nominated for billing' do
+        it 'returns the namespace as not nominated for billing' do
+          organization = create(:organization_gitlab_subscription).organization
+          group = create(:group, organization: organization)
+          create(:gitlab_subscription, namespace: group)
+
+          get namespace_path(group.id), headers: internal_api_headers
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['is_nominated_for_billing']).to be(false)
+        end
+      end
+
+      context 'when the namespace belongs to the default organization' do
+        it 'returns no organization' do
+          default_organization = create(:organization, :default) # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- exercising the default organization being hidden
+          group = create(:group, organization: default_organization)
+
+          get namespace_path(group.id), headers: internal_api_headers
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['organization']).to be_nil
         end
       end
 
@@ -86,7 +215,14 @@ RSpec.describe GitlabSubscriptions::API::Internal::Namespaces, :saas, :aggregate
             'additional_purchased_storage_size' => 0,
             'additional_purchased_storage_ends_on' => nil,
             'billable_members_count' => 1,
-            'extra_shared_runners_minutes_limit' => nil
+            'extra_shared_runners_minutes_limit' => nil,
+            'organization' => {
+              'id' => user_namespace.organization.id,
+              'name' => user_namespace.organization.name,
+              'path' => user_namespace.organization.path,
+              'web_url' => user_namespace.organization.web_url
+            },
+            'is_nominated_for_billing' => false
           )
         end
       end
@@ -110,6 +246,14 @@ RSpec.describe GitlabSubscriptions::API::Internal::Namespaces, :saas, :aggregate
       context 'when the namespace cannot be found' do
         it 'returns an error response' do
           put namespace_path(non_existing_record_id), headers: internal_api_headers
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
+
+        it 'returns an error response before the params are validated' do
+          put namespace_path(non_existing_record_id),
+            headers: internal_api_headers,
+            params: { shared_runners_minutes_limit: 'invalid' }
 
           expect(response).to have_gitlab_http_status(:not_found)
         end

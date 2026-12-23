@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::Chain::Tools::ExplainCode::Executor, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Chain::Tools::ExplainCode::Executor, feature_category: :chat_engine do
   let_it_be(:user) { create(:user) }
 
   let(:ai_request_double) { instance_double(Gitlab::Llm::Chain::Requests::AiGateway) }
@@ -47,10 +47,6 @@ RSpec.describe Gitlab::Llm::Chain::Tools::ExplainCode::Executor, feature_categor
     it 'returns tool name' do
       expect(described_class::NAME).to eq('ExplainCode')
     end
-
-    it 'returns tool human name' do
-      expect(described_class::HUMAN_NAME).to eq('Explain Code')
-    end
   end
 
   describe '#description' do
@@ -67,6 +63,8 @@ RSpec.describe Gitlab::Llm::Chain::Tools::ExplainCode::Executor, feature_categor
 
       it_behaves_like 'slash command tool' do
         let(:prompt_class) { Gitlab::Llm::Chain::Tools::ExplainCode::Prompts::Anthropic }
+        let(:blank_input_action) { 'explain' }
+        let(:blank_input_tool_name) { 'explain code' }
         let(:extra_params) { {} }
       end
 
@@ -125,6 +123,18 @@ RSpec.describe Gitlab::Llm::Chain::Tools::ExplainCode::Executor, feature_categor
           expect(answer.error_code).to eq("M4000")
         end
       end
+
+      context 'for internal events tracking' do
+        before do
+          allow(tool).to receive(:request).and_return('response')
+        end
+
+        it 'tracks the explain_code usage event' do
+          expect { tool.execute }
+            .to trigger_internal_events('explain_code')
+            .with(user: user, project: nil)
+        end
+      end
     end
 
     context 'when context is not authorized' do
@@ -140,6 +150,12 @@ RSpec.describe Gitlab::Llm::Chain::Tools::ExplainCode::Executor, feature_categor
           "either don't exist, you don't have access to them, or your session has expired."
         expect(answer.content).to eq(response)
         expect(answer.error_code).to eq("M3003")
+      end
+
+      it 'does not track the explain_code usage event' do
+        allow(tool).to receive(:authorize).and_return(false)
+
+        expect { tool.execute }.not_to trigger_internal_events('explain_code')
       end
     end
 

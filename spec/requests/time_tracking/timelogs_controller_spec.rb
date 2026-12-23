@@ -6,11 +6,11 @@ RSpec.describe TimeTracking::TimelogsController, feature_category: :team_plannin
   let_it_be(:user) { create(:user) }
 
   describe 'GET #index' do
-    subject { get timelogs_path }
+    subject(:get_timelogs_page) { get timelogs_path }
 
     context 'when user is not logged in' do
       it 'responds with a redirect to the login page' do
-        subject
+        get_timelogs_page
 
         expect(response).to have_gitlab_http_status(:redirect)
       end
@@ -23,7 +23,7 @@ RSpec.describe TimeTracking::TimelogsController, feature_category: :team_plannin
 
       context 'when global_time_tracking_report FF is enabled' do
         it 'responds with the global time tracking page', :aggregate_failures do
-          subject
+          get_timelogs_page
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(response).to render_template(:index)
@@ -36,7 +36,7 @@ RSpec.describe TimeTracking::TimelogsController, feature_category: :team_plannin
         end
 
         it 'returns a 404 page' do
-          subject
+          get_timelogs_page
 
           expect(response).to have_gitlab_http_status(:not_found)
         end

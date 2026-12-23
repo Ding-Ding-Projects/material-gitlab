@@ -56,6 +56,10 @@ RSpec.describe Ai::Catalog::ThirdPartyFlows::CreateService, feature_category: :w
 
     it_behaves_like 'yaml definition create service behavior', 'ThirdPartyFlow'
 
+    it_behaves_like 'rejects an oversized YAML definition before validation' do
+      let(:oversized_definition) { "#{definition}# #{'a' * 40.kilobytes}\n" }
+    end
+
     context 'when ai_catalog_third_party_flows feature flag is disabled' do
       before do
         stub_feature_flags(ai_catalog_third_party_flows: false)

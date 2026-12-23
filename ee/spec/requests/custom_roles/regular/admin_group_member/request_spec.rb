@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe 'User with admin_group_member custom role', feature_category: :groups_and_projects do
+  include ApiHelpers
+
   let_it_be(:current_user) { create(:user) }
   let_it_be(:group) { create(:group) }
   let_it_be(:role) { create(:member_role, :guest, namespace: group, admin_group_member: true) }
@@ -59,6 +61,26 @@ RSpec.describe 'User with admin_group_member custom role', feature_category: :gr
         expect(response).to redirect_to(group_group_members_path(group))
         expect(group.members).to include(access_request)
       end
+    end
+  end
+
+  # The custom ability leaves activate_group_member out, so it can't take a seat for a member.
+  describe 'PUT /groups/:id/members/:user_id/state', :saas do
+    it 'returns 400' do
+      expect(Ability.allowed?(current_user, :admin_group_member, group)).to be(true)
+
+      put api("/groups/#{group.id}/members/#{group_member.user_id}/state", current_user), params: { state: 'awaiting' }
+
+      expect(response).to have_gitlab_http_status(:bad_request)
+    end
+  end
+
+  describe Members::AwaitService, :saas do
+    it 'does not set the member to awaiting' do
+      result = described_class.new(group, user: group_member.user, current_user: current_user).execute
+
+      expect(result).to be_error
+      expect(result[:message]).to eq('You do not have permission to set a member awaiting')
     end
   end
 end

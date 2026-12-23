@@ -1,0 +1,11 @@
+# @feature_category: ai_governance
+mutation disableClaudeIntegration($groupPath: ID!) {
+  claudeIntegrationDisable(groupPath: $groupPath) @client {
+    claudeIntegration {
+      id
+      enabled
+      boundary
+    }
+    errors
+  }
+}

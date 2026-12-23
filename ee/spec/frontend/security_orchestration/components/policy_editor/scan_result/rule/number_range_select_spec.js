@@ -77,21 +77,29 @@ describe('NumberRangeSelect', () => {
       expect(wrapper.emitted('operator-change')).toEqual([[GREATER_THAN_OPERATOR]]);
     });
 
-    it('shows the number input when changing to GREATER_THAN_OPERATOR', async () => {
-      createComponent({ selected: ANY_OPERATOR });
+    describe('when changing to GREATER_THAN_OPERATOR', () => {
+      beforeEach(() => {
+        createComponent({ selected: ANY_OPERATOR });
+      });
 
-      await findOperator().vm.$emit('select', GREATER_THAN_OPERATOR);
+      it('shows the number input', async () => {
+        await findOperator().vm.$emit('select', GREATER_THAN_OPERATOR);
 
-      expect(findInput().exists()).toBe(true);
-      expect(findInput().element.value).toEqual('0');
+        expect(findInput().exists()).toBe(true);
+        expect(findInput().element.value).toEqual('0');
+      });
     });
 
-    it('hides the number input when changing to ANY_OPERATOR', async () => {
-      createComponent({ selected: GREATER_THAN_OPERATOR, value: 2 });
+    describe('when changing to ANY_OPERATOR', () => {
+      beforeEach(() => {
+        createComponent({ selected: GREATER_THAN_OPERATOR, value: 2 });
+      });
 
-      await findOperator().vm.$emit('select', ANY_OPERATOR);
+      it('hides the number input', async () => {
+        await findOperator().vm.$emit('select', ANY_OPERATOR);
 
-      expect(findInput().exists()).toBe(false);
+        expect(findInput().exists()).toBe(false);
+      });
     });
   });
 

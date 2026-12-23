@@ -48,7 +48,7 @@ export default {
 
 <template>
   <div class="gl-mt-5">
-    <h5>{{ $options.i18n.title }}</h5>
+    <h3 class="gl-heading-scale-300 gl-mt-3">{{ $options.i18n.title }}</h3>
     <p v-for="key in settingsList" :key="key" class="gl-mb-2">
       {{ key }}
     </p>

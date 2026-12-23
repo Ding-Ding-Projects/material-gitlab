@@ -48,6 +48,7 @@ RSpec.describe PersonalAccessTokens::RotateService, feature_category: :system_ac
       let(:namespace) { token.user.namespace }
       let(:project) { nil }
       let(:additional_properties) { { type: 'legacy', creation_source: PersonalAccessToken::CREATION_SOURCE_UNKNOWN } }
+
       subject(:track_event) { response }
     end
 
@@ -55,6 +56,25 @@ RSpec.describe PersonalAccessTokens::RotateService, feature_category: :system_ac
       expect { response }.to trigger_internal_events('rotate_pat')
         .with(user: token.user, namespace: token.user.namespace,
           additional_properties: { type: 'legacy', creation_source: PersonalAccessToken::CREATION_SOURCE_UNKNOWN })
+    end
+
+    context 'when the notification raises after the rotation is committed' do
+      let(:notification_error) { RedisClient::CannotConnectError.new('connection refused') }
+
+      before do
+        allow_next_instance_of(NotificationService) do |notification_service|
+          allow(notification_service).to receive(:access_token_rotated).and_raise(notification_error)
+        end
+      end
+
+      it 'returns the new token and tracks the error', :aggregate_failures do
+        expect(Gitlab::ErrorTracking).to receive(:track_exception)
+          .with(notification_error, personal_access_token_id: token.id)
+
+        expect(response).to be_success
+        expect(response.payload[:personal_access_token]).to be_persisted.and(be_active)
+        expect(token.reload).to be_revoked
+      end
     end
 
     context 'when creation_source is specified' do
@@ -242,6 +262,35 @@ RSpec.describe PersonalAccessTokens::RotateService, feature_category: :system_ac
         expect(new_granular_scope.permissions).to match_array(prev_granular_scope.permissions)
       end
 
+      context 'when the token holds duplicate scopes' do
+        let_it_be(:other_project) { create(:project, developers: current_user) }
+        let_it_be(:instance_boundary) { Authz::Boundary.for(:instance) }
+        let_it_be_with_reload(:token) do
+          create(:granular_pat, user: current_user, boundary: boundary, permissions: :create_work_item,
+            additional_scopes: [
+              { boundary: boundary, permissions: :read_work_item },
+              { boundary: Authz::Boundary.for(other_project), permissions: :read_work_item },
+              { boundary: instance_boundary, permissions: :read_runner },
+              { boundary: instance_boundary, permissions: :create_member_role },
+              { boundary: Authz::Boundary.for(:user), permissions: :read_member_role }
+            ])
+        end
+
+        it 'copies each access level and namespace once with the combined permissions', :aggregate_failures do
+          expect(token.granular_scopes.size).to eq(6)
+          expect(response).to be_success
+
+          new_scopes = response.payload[:personal_access_token].granular_scopes
+          expect(new_scopes.map { |scope| [scope.access, scope.namespace_id, scope.permissions.sort] })
+            .to contain_exactly(
+              ['selected_memberships', project.project_namespace_id, %w[create_work_item read_work_item]],
+              ['selected_memberships', other_project.project_namespace_id, %w[read_work_item]],
+              ['instance', nil, %w[create_member_role read_runner]],
+              ['user', nil, %w[read_member_role]]
+            )
+        end
+      end
+
       context 'when granular scopes addition fails' do
         before do
           allow_next_instance_of(Authz::GranularScopeService) do |instance|
@@ -267,51 +316,45 @@ RSpec.describe PersonalAccessTokens::RotateService, feature_category: :system_ac
     end
 
     describe 'granular_tokens_enforced?' do
-      context 'when `granular_personal_access_tokens` feature flag is disabled' do
+      context 'when granular tokens are not enforced' do
         before do
-          stub_feature_flags(granular_personal_access_tokens: false)
+          allow(Gitlab::CurrentSettings).to receive(:granular_tokens_enforced?).and_return(false)
         end
 
         it_behaves_like 'rotates token successfully'
       end
 
-      context 'when `granular_personal_access_tokens` feature flag is enabled' do
+      context 'when granular tokens are enforced' do
         before do
-          stub_feature_flags(granular_personal_access_tokens: token.user)
+          allow(Gitlab::CurrentSettings).to receive(:granular_tokens_enforced?).and_return(true)
         end
 
-        context 'when granular tokens are not enforced' do
-          before do
-            allow(Gitlab::CurrentSettings).to receive(:granular_tokens_enforced?).and_return(false)
+        context 'when token is a legacy token' do
+          it 'returns an error' do
+            expect(response).to be_error
+            expect(response.message).to eq(
+              s_('AccessTokens|Rotation of legacy personal access tokens is disabled. ' \
+                'Use a fine-grained token instead.')
+            )
           end
 
-          it_behaves_like 'rotates token successfully'
-        end
-
-        context 'when granular tokens are enforced' do
-          before do
-            allow(Gitlab::CurrentSettings).to receive(:granular_tokens_enforced?).and_return(true)
+          it 'does not create PersonalAccessToken records' do
+            expect { response }.not_to change { PersonalAccessToken.count }
           end
 
-          context 'when token is a legacy token' do
-            it 'returns an error' do
-              expect(response).to be_error
-              expect(response.message).to eq(
-                s_('AccessTokens|Rotation of legacy personal access tokens is disabled. ' \
-                  'Use a fine-grained token instead.')
-              )
+          context 'when the token belongs to a bot' do
+            let_it_be_with_reload(:token) do
+              create(:personal_access_token, user: create(:user, :project_bot), expires_at: Time.zone.today + 30.days)
             end
-
-            it 'does not create PersonalAccessToken records' do
-              expect { response }.not_to change { PersonalAccessToken.count }
-            end
-          end
-
-          context 'when token is a granular token' do
-            let_it_be_with_reload(:token) { create(:granular_pat, user: current_user) }
 
             it_behaves_like 'rotates token successfully'
           end
+        end
+
+        context 'when token is a granular token' do
+          let_it_be_with_reload(:token) { create(:granular_pat, user: current_user) }
+
+          it_behaves_like 'rotates token successfully'
         end
       end
     end

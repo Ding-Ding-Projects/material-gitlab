@@ -16,7 +16,7 @@ module Ai
         DuoWorkflows::Workflow::AgentPrivileges::START_FLOWS
       ].freeze
 
-      def initialize(current_user, params)
+      def initialize(current_user, params) # rubocop:disable Metrics/AbcSize -- one assignment per accepted param
         @current_user = current_user
         @json_config = params[:json_config]
         @container = params[:container]
@@ -25,19 +25,37 @@ module Ai
         @flow_config_id = params[:flow_config_id]
         @flow_config_schema_version_param = params[:flow_config_schema_version]
         @flow_version = params[:flow_version]
+        @reads_inbox = params[:reads_inbox]
         @source_branch = params[:source_branch]
         @additional_context = params[:additional_context]
+        @client_context = params[:client_context]
         @event_type = params[:event_type]
         @triggering_conversation = params[:triggering_conversation]
         @issue_id = params[:issue_id]
         @messaging_callback_context = params[:messaging_callback_context]
         @merge_request_id = params[:merge_request_id]
+        @resource = params[:resource]
+        @source_type = params[:source_type]
+        @source_link = params[:source_link]
         @title = params[:title]
+        @trigger_source = params[:trigger_source]
+        @trigger_flow_trigger_id = params[:trigger_flow_trigger_id]
+        @trigger_flow_schedule_id = params[:trigger_flow_schedule_id]
+        @parent_workflow = params[:parent_workflow]
+        @skip_title_generation = params[:skip_title_generation]
+        @workflow_attributes = params[:workflow_attributes]
+        @trigger_event_params = params.slice(
+          :trigger_event_type, :trigger_event_action, :software_factory_stage, :software_factory_trigger_key
+        )
         @resume_context = params[:resume_context]
+        @runtime = params[:runtime]
+        @trigger_dispatch = params[:trigger_dispatch]
+        @provision_membership = params.fetch(:provision_membership, false)
         existing_workflow = @resume_context&.fetch(:existing_workflow, nil)
         @goal = params[:goal] || existing_workflow&.goal
         @item_version = params[:item_version] || existing_workflow&.ai_catalog_item_version
         @item = item_version&.item
+        collapse_client_context_into_goal unless @resume_context || @reads_inbox
       end
 
       def execute
@@ -47,13 +65,21 @@ module Ai
                      @resume_context[:existing_workflow]
                    else
                      workflow_result = create_workflow
-                     return error(workflow_result[:message]) if workflow_result.error?
+                     if workflow_result.error?
+                       return error(workflow_result[:message], payload: workflow_result.payload,
+                         http_status: workflow_result.http_status, reason: workflow_result.payload[:reason])
+                     end
 
                      workflow_result.payload[:workflow]
                    end
 
         start_result = start_workflow_execution(workflow)
-        return error(start_result[:message]) if start_result.error?
+        # The workflow goes back with the error so a messaging caller can claim its
+        # delivery; otherwise the stuck-workflow reaper reports the failure again.
+        if start_result.error?
+          return error(start_result[:message], payload: { workflow: workflow }, reason: start_result.reason,
+            http_status: (:unprocessable_entity if start_result.reason == :repository_empty))
+        end
 
         ServiceResponse.success(
           payload: {
@@ -68,13 +94,16 @@ module Ai
 
       attr_reader :current_user, :json_config, :container, :goal, :item, :item_version, :service_account
 
-      def error(message, payload: {})
-        ServiceResponse.error(message: Array(message), payload: payload)
+      def error(message, payload: {}, http_status: nil, reason: nil)
+        # rubocop:disable Gitlab/ServiceResponse -- This endpoint chain maps http_status to the REST response status.
+        ServiceResponse.error(message: Array(message), payload: payload, http_status: http_status, reason: reason)
+        # rubocop:enable Gitlab/ServiceResponse
       end
 
       def validate
         return error('You have insufficient permissions') unless allowed?
         return error('JSON config is required') unless json_config.present? || foundational_flow?
+        return unbound_flow_config_error if unbound_foundational_start?
         return error('Goal is required') unless goal.present?
 
         ServiceResponse.success
@@ -86,80 +115,90 @@ module Ai
           goal: goal,
           workflow_definition: @flow_definition,
           ai_catalog_item_version_id: item_version&.id,
-          environment: WORKFLOW_ENVIRONMENT,
-          agent_privileges: AGENT_PRIVILEGES,
-          pre_approved_agent_privileges: AGENT_PRIVILEGES,
+          environment: resolved_environment,
+          agent_privileges: resolved_agent_privileges,
+          pre_approved_agent_privileges: resolved_pre_approved_agent_privileges,
+          allow_agent_to_request_user: false,
           service_account: service_account,
           title: @title.presence&.truncate(Ai::DuoWorkflows::Workflow::TITLE_MAX_LENGTH)
         }
 
         workflow_params[:issue_id] = @issue_id if @issue_id
         workflow_params[:messaging_callback_context] = @messaging_callback_context if @messaging_callback_context
-        workflow_params[:merge_request_id] = @merge_request_id if @merge_request_id
+        workflow_params[:merge_request_iid] = @merge_request_id if @merge_request_id
+        workflow_params[:resource] = @resource if @resource
+        workflow_params[:source_type] = @source_type if @source_type
+        workflow_params[:source_link] = @source_link if @source_link
+        # Explicit attributes win over the defaults above, e.g. a restart carrying
+        # over the original session's privileges and trigger.
+        workflow_params.merge!(@workflow_attributes) if @workflow_attributes.present?
+
+        # Trigger metadata for triggered flows; must be set at creation time because
+        # trigger_source, trigger_event_type and the factory attribution are attr_readonly on Workflow.
+        workflow_params.merge!(trigger_metadata_params)
+        workflow_params[:parent_workflow] = @parent_workflow if @parent_workflow
+        workflow_params[:skip_title_generation] = true if @skip_title_generation
 
         ::Ai::DuoWorkflows::CreateWorkflowService.new(
           container: container,
           current_user: current_user,
-          params: workflow_params
+          params: workflow_params,
+          **(started_flow ? { started_flow: started_flow } : {})
         ).execute
       end
 
-      def start_workflow_execution(workflow)
-        start_params = build_start_workflow_params(workflow)
-        return start_params if start_params.is_a?(ServiceResponse) && start_params.error?
+      def started_flow
+        return if @flow_config_id.blank?
 
-        service_class = if @resume_context
-                          ::Ai::DuoWorkflows::ResumeWorkflowService
-                        else
-                          ::Ai::DuoWorkflows::StartWorkflowService
-                        end
-
-        service_class.new(
-          workflow: workflow,
-          params: start_params
-        ).execute
-      end
-
-      def build_start_workflow_params(workflow)
-        workflow_context_service = workflow_context_generation_service
-
-        oauth_token_result = workflow_context_service.generate_oauth_token_with_composite_identity_support
-        return oauth_token_result if oauth_token_result.error?
-
-        workflow_token_result = workflow_context_service.generate_workflow_token
-        return workflow_token_result if workflow_token_result.error?
-
-        params = {
-          goal: goal,
-          flow_config: json_config,
-          flow_config_schema_version: flow_config_schema_version,
-          workflow_id: workflow.id,
-          workflow_oauth_token: oauth_token_result.payload[:oauth_access_token].plaintext_token,
-          workflow_service_token: workflow_token_result.payload[:token],
-          service_account: service_account,
-          source_branch: @source_branch,
-          workflow_metadata: Gitlab::DuoWorkflow::Client.metadata(current_user,
-            namespace: container&.root_ancestor,
-            project: container.is_a?(Project) ? container : nil).to_json,
-          duo_agent_platform_feature_setting: workflow_context_service.duo_agent_platform_feature_setting,
-          additional_context: @additional_context
-        }
-
-        params.merge!(trigger_context_params)
-        params.merge!(@resume_context.slice(:human_approval, :human_message)) if @resume_context
-
-        # Callers are responsible for resolving flow params (e.g. via
-        # FoundationalFlowStartParamsResolver) before constructing this service.
-        # Non-foundational flows have no schema version concept; the fallback
-        # to flow_config_schema_version ('v1') covers that case.
-        params.merge!(
-          flow_definition: @flow_definition,
+        {
           flow_config_id: @flow_config_id,
-          flow_config_schema_version: @flow_config_schema_version_param || flow_config_schema_version,
-          flow_version: @flow_version
-        )
+          flow_config_schema_version: @flow_config_schema_version_param,
+          flow_version: @flow_version,
+          reads_inbox: @reads_inbox
+        }
+      end
 
-        params
+      # @note A flow that reads one goal would skip the client context envelope without a word.
+      def collapse_client_context_into_goal
+        return if @client_context.blank? || @goal.blank?
+
+        @goal = ::Ai::Catalog::GoalTemplates::Base.collapse(goal: @goal, client_context: @client_context)
+        @client_context = nil
+      end
+
+      def trigger_metadata_params
+        {
+          trigger_source: @trigger_source,
+          trigger_flow_trigger_id: @trigger_flow_trigger_id,
+          trigger_flow_schedule_id: @trigger_flow_schedule_id,
+          **@trigger_event_params
+        }.compact
+      end
+
+      # The runtime reads the flow config from the session, which create_workflow recorded via started_flow.
+      def start_workflow_execution(workflow)
+        # The Sidekiq job enqueued inside inherits this context, so the turn's log lines carry the session id.
+        ::Gitlab::ApplicationContext.with_context(duo_workflow_id: workflow.id.to_s) do
+          ::Ai::DuoWorkflows::ExecuteRunService.new(
+            workflow,
+            event: run_event(workflow),
+            # The caller's raw override, so ExecuteRunService rejects one that doesn't resolve.
+            runtime: (@runtime unless @resume_context),
+            context: trigger_context_params.merge(
+              additional_context: @additional_context, client_context: @client_context
+            ),
+            source_branch: @source_branch,
+            provision_membership: @provision_membership
+          ).execute
+        end
+      end
+
+      def run_event(workflow)
+        return { type: :input, text: workflow.goal } unless @resume_context
+
+        ::Ai::DuoWorkflows::RunEvent.for_resume(
+          workflow, approved: @resume_context[:human_approval], message: @resume_context[:human_message]
+        )
       end
 
       # A foundational flow's `mention` trigger advertises the flow's respond
@@ -170,25 +209,33 @@ module Ai
       # Security Review runs a full review) instead of producing a reply that
       # is never posted.
       def trigger_context_params
-        return {} if foundational_flow? && @event_type.to_s == 'mention' && @messaging_callback_context.blank?
+        dispatch = { trigger_dispatch: @trigger_dispatch }.compact
+        return dispatch if foundational_flow? && @event_type.to_s == 'mention' &&
+          @messaging_callback_context.blank?
 
-        { event_type: @event_type, triggering_conversation: @triggering_conversation }
+        dispatch.merge(event_type: @event_type, triggering_conversation: @triggering_conversation)
       end
 
-      def workflow_context_generation_service
-        ::Ai::DuoWorkflows::WorkflowContextGenerationService.new(
-          current_user: current_user,
-          organization: container.organization,
-          container: container,
-          service_account: service_account,
-          workflow_definition: @flow_definition,
-          environment: WORKFLOW_ENVIRONMENT
-        )
+      def resolved_environment
+        declared_flow&.environment.presence || WORKFLOW_ENVIRONMENT
       end
 
       def determine_workflow_definition
-        'ai_catalog_agent'
+        ::Ai::DuoWorkflows::Workflow::AI_CATALOG_AGENT_FLOW_TYPE
       end
+
+      def resolved_agent_privileges
+        declared_flow ? declared_flow.agent_privileges : AGENT_PRIVILEGES
+      end
+
+      def resolved_pre_approved_agent_privileges
+        declared_flow ? declared_flow.pre_approved_agent_privileges : AGENT_PRIVILEGES
+      end
+
+      def declared_flow
+        ::Ai::Catalog::FoundationalFlow.find_by_reference(@flow_definition)
+      end
+      strong_memoize_attr :declared_flow
 
       def allowed?
         return false unless Ability.allowed?(current_user, :execute_ai_catalog_item, container)
@@ -205,19 +252,28 @@ module Ai
       end
 
       def outside_restricted_hierarchy?
-        return false unless ::Feature.enabled?(:ai_catalog_internal_visibility, current_user)
-
         item.present? && item.outside_restricted_hierarchy?(container)
-      end
-
-      def flow_config_schema_version
-        'v1'
       end
 
       def foundational_flow?
         ::Ai::Catalog::Item.with_foundational_flow_reference(@flow_definition).present?
       end
       strong_memoize_attr :foundational_flow?
+
+      # Rejects before the session exists. A resume reads its binding from the session, which the runtime guards.
+      def unbound_foundational_start?
+        return false if @resume_context || json_config.present? || !foundational_flow? || @flow_config_id.present?
+
+        resolved = ::Ai::DuoWorkflows::FoundationalFlowStartParamsResolver.call(
+          @flow_definition, container, user: current_user, additional_context: @additional_context
+        )
+
+        !::Ai::DuoWorkflows::FoundationalFlowBinding.mint_allowed?(@flow_definition, resolved[:flow_config_id])
+      end
+
+      def unbound_flow_config_error
+        error(::Ai::DuoWorkflows::FoundationalFlowBinding::UNBOUND_ERROR, reason: :unbound_flow_config)
+      end
     end
   end
 end

@@ -33,8 +33,8 @@ module Clusters
 
       belongs_to :cluster, inverse_of: :platform_kubernetes, class_name: 'Clusters::Cluster'
       belongs_to :organization, class_name: 'Organizations::Organization', optional: true
-      belongs_to :group, optional: true
-      belongs_to :project, optional: true
+      belongs_to :group, class_name: '::Group', optional: true
+      belongs_to :project, class_name: '::Project', optional: true
 
       attr_encrypted :password,
         mode: :per_attribute_iv,
@@ -111,9 +111,9 @@ module Clusters
               .append(key: 'KUBE_TOKEN', value: token, public: false, masked: true)
               .append(key: 'KUBE_NAMESPACE', value: namespace)
               .append(key: 'KUBECONFIG', value: kubeconfig(namespace), public: false, file: true)
-
-          elsif persisted_namespace = find_persisted_namespace(project, environment_name: environment_name)
-            variables.concat(persisted_namespace.predefined_variables)
+          else
+            persisted_namespace = find_persisted_namespace(project, environment_name: environment_name)
+            variables.concat(persisted_namespace.predefined_variables) if persisted_namespace
           end
 
           variables.concat(cluster.predefined_variables)
@@ -247,7 +247,8 @@ module Clusters
       def build_kube_client!
         raise "Incomplete settings" unless api_url
 
-        raise "Either username/password or token is required to access API" unless (username && password) || token
+        basic_auth = username && password
+        raise "Either username/password or token is required to access API" unless basic_auth || token
 
         Gitlab::Kubernetes::KubeClient.new(
           api_url,
@@ -290,12 +291,12 @@ module Clusters
       end
 
       def enforce_namespace_to_lower_case
-        self.namespace = self.namespace&.downcase
+        self.namespace = namespace&.downcase
       end
 
       def enforce_ca_whitespace_trimming
-        self.ca_pem = self.ca_pem&.strip
-        self.token = self.token&.strip
+        self.ca_pem = ca_pem&.strip
+        self.token = token&.strip
       end
 
       def no_namespace
@@ -353,7 +354,7 @@ module Clusters
             message: error.message
           },
           status_code: error.try(:error_code),
-          namespace: self.namespace,
+          namespace: namespace,
           class_name: self.class.name,
           event: :kube_connection_error
         })

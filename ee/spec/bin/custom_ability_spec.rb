@@ -30,8 +30,7 @@ RSpec.describe 'bin/custom-ability', feature_category: :permissions do
 
     before do
       allow(creator).to receive(:all_custom_abilities) { existing_abilities }
-      allow(creator).to receive(:branch_name).and_return('feature-branch')
-      allow(creator).to receive(:editor).and_return(nil)
+      allow(creator).to receive_messages(branch_name: 'feature-branch', editor: nil)
 
       # ignore writes
       allow(File).to receive(:write).and_return(true)

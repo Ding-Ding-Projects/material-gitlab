@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe 'license metadata tags', feature_category: :plan_provisioning do
   it 'applies the with_license metadata tag by default' do |example|
-    expect(example.metadata[:with_license]).to eq(true)
+    expect(example.metadata[:with_license]).to be(true)
   end
 
   it 'does not apply the without_license metadata tag by default' do |example|

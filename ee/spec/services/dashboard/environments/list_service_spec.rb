@@ -47,7 +47,7 @@ RSpec.describe Dashboard::Environments::ListService, feature_category: :continuo
 
       it 'returns only projects belonging to the organization' do
         user, project = setup(organization: organization)
-        other_project = create(:project, :repository, organization: other_organization)
+        other_project = create(:project, organization: other_organization)
         other_project.add_developer(user)
         user.update!(ops_dashboard_projects: [project, other_project])
 

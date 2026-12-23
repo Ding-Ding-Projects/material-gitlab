@@ -3,11 +3,8 @@ import { defineAsyncComponent } from 'vue';
 import {
   GlButton,
   GlKeysetPagination,
-  GlLoadingIcon,
   GlIcon,
   GlTooltipDirective,
-  GlSkeletonLoader,
-  GlModalDirective,
   GlAlert,
   GlToastMixin,
 } from '@gitlab/ui';
@@ -15,60 +12,55 @@ import produce from 'immer';
 import { isEmpty } from 'lodash-es';
 import IssueCardStatistics from 'ee_else_ce/work_items/list/components/issue_card_statistics.vue';
 import IssueCardTimeInfo from 'ee_else_ce/work_items/list/components/issue_card_time_info.vue';
-import { convertToSearchQuery, getInitialPageParams } from 'ee_else_ce/work_items/list/utils';
-import getWorkItemsQuery from 'ee_else_ce/work_items/list/graphql/get_work_items_full.query.graphql';
-import getWorkItemsSlimQuery from 'ee_else_ce/work_items/list/graphql/get_work_items_slim.query.graphql';
+import { getInitialPageParams } from 'ee_else_ce/work_items/list/utils';
 import getWorkItemsRestQuery from 'ee_else_ce/work_items/list/graphql/get_work_items_rest.query.graphql';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
-import { TYPENAME_NAMESPACE } from '~/graphql_shared/constants';
-import { STATUS_OPEN } from '~/issues/constants';
+import { evictNamespaceWorkItems } from '~/work_items/list/graphql/cache_updates';
 import LocalStorageSync from '~/vue_shared/components/local_storage_sync.vue';
 import PageSizeSelector from '~/vue_shared/components/page_size_selector.vue';
 import { RELATIVE_POSITION_ASC, CREATED_DESC } from '~/work_items/list/constants';
 import { scrollUp } from '~/lib/utils/scroll_utils';
 import { __, s__ } from '~/locale';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
-import IssuableBulkEditSidebar from '~/vue_shared/issuable/list/components/issuable_bulk_edit_sidebar.vue';
+import IssuableBulkEditSidebar from '~/issuable/list/components/issuable_bulk_edit_sidebar.vue';
+import BaseLayoutSkeleton from '~/vue_shared/components/base_layout_skeleton.vue';
 import ResourceListsLoadingStateList from '~/vue_shared/components/resource_lists/loading_state_list.vue';
-import IssuableItem from '~/vue_shared/issuable/list/components/issuable_item.vue';
+import IssuableItem from '~/issuable/list/components/issuable_item.vue';
 import {
   DEFAULT_SKELETON_COUNT,
   PAGE_SIZE_STORAGE_KEY,
   DEFAULT_PAGE_SIZE,
-} from '~/vue_shared/issuable/list/constants';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+} from '~/issuable/list/constants';
 import UserCalloutDismisser from '~/vue_shared/components/user_callout_dismisser.vue';
+import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import workItemsReorderMutation from '~/work_items/graphql/work_items_reorder.mutation.graphql';
 import { getParameterByName, removeParams, updateHistory } from '~/lib/utils/url_utility';
+import WorkItemTestCaseModal from '../components/work_item_test_case_modal.vue';
 import {
   STATE_CLOSED,
+  WORK_ITEM_TYPE_NAME_TEST_CASE,
   WORK_ITEM_TYPE_NAME_TICKET,
-  WORK_ITEM_TYPE_NAME_EPIC,
   METADATA_KEYS,
   DETAIL_VIEW_QUERY_PARAM_NAME,
 } from '../constants';
-import {
-  combineWorkItemLists,
-  findDetailPanelWorkItem,
-  findHierarchyWidget,
-  getSortedWorkItems,
-} from '../utils';
+import { findDetailPanelWorkItem, findHierarchyWidget, getSortedWorkItems } from '../utils';
 
 import HealthStatus from './components/health_status.vue';
 
-const VueDraggable = () => import('~/lib/utils/vue3compat/draggable_compat.vue');
+const VueDraggable = defineAsyncComponent(
+  () => import('~/lib/utils/vue3compat/draggable_compat.vue'),
+);
 
 export default {
   name: 'ListView',
-  importModalId: 'work-item-import-modal',
   components: {
-    GlLoadingIcon,
     GlButton,
     GlKeysetPagination,
     IssuableBulkEditSidebar,
     IssuableItem,
     LocalStorageSync,
     PageSizeSelector,
+    BaseLayoutSkeleton,
     ResourceListsLoadingStateList,
     IssueCardStatistics,
     IssueCardTimeInfo,
@@ -77,27 +69,40 @@ export default {
     ),
     HealthStatus,
     GlIcon,
-    GlSkeletonLoader,
     GlAlert,
     UserCalloutDismisser,
+    WorkItemTestCaseModal,
   },
   directives: {
     GlTooltip: GlTooltipDirective,
-    GlModal: GlModalDirective,
   },
-  mixins: [glFeatureFlagMixin(), GlToastMixin],
+  mixins: [GlToastMixin, glFeatureFlagMixin()],
   inject: ['isGroup', 'workItemType'],
   apollo: {
-    workItemsFull() {
-      const query = this.createWorkItemQuery(getWorkItemsQuery);
-      if (this.useRestApi) {
-        return { ...query, skip: true };
-      }
-      return query;
-    },
-    workItemsSlim() {
-      const query = this.useRestApi ? getWorkItemsRestQuery : getWorkItemsSlimQuery;
-      return this.createWorkItemQuery(query);
+    listWorkItems: {
+      query: getWorkItemsRestQuery,
+      context: {
+        featureCategory: 'portfolio_management',
+      },
+      variables() {
+        return this.queryVariables;
+      },
+      update(data) {
+        return data?.restWorkItems?.nodes ?? [];
+      },
+      skip() {
+        return isEmpty(this.queryVariables) || this.skipQuery;
+      },
+      result({ data }) {
+        this.handleListDataResults(data);
+      },
+      error(error) {
+        this.$emit(
+          'set-error',
+          s__('WorkItem|Something went wrong when fetching work items. Please try again.'),
+        );
+        Sentry.captureException(error);
+      },
     },
   },
   props: {
@@ -114,18 +119,10 @@ export default {
       required: false,
       default: false,
     },
-    hasWorkItems: {
-      type: Boolean,
-      required: true,
-    },
     error: {
       type: String,
       required: false,
       default: undefined,
-    },
-    initialLoadWasFiltered: {
-      type: Boolean,
-      required: true,
     },
     showBulkEditSidebar: {
       type: Boolean,
@@ -146,11 +143,6 @@ export default {
       required: false,
       default: DEFAULT_PAGE_SIZE,
     },
-    filterTokens: {
-      type: Array,
-      required: false,
-      default: () => [],
-    },
     apiFilterParams: {
       type: Object,
       required: false,
@@ -160,12 +152,13 @@ export default {
       type: String,
       required: true,
     },
+    isViewModeKnown: {
+      type: Boolean,
+      required: false,
+      default: true,
+    },
     isSortKeyInitialized: {
       type: Boolean,
-      required: true,
-    },
-    state: {
-      type: String,
       required: true,
     },
     activeItem: {
@@ -185,6 +178,7 @@ export default {
     'set-checked-issuable-ids',
     'set-page-params',
     'set-page-size',
+    'page-info',
     'select-item',
     'set-active-item',
     'work-items-changed',
@@ -194,34 +188,22 @@ export default {
   data() {
     return {
       bulkEditInProgress: false,
-      workItemsFull: [],
-      workItemsSlim: [],
+      listWorkItems: [],
       namespaceId: null,
       pageInfo: {},
       isInitialLoadComplete: false,
     };
   },
   computed: {
-    useRestApi() {
-      return this.glFeatures.workItemRestApiFrontendUsers;
-    },
     issuablesWrapper() {
       return this.isManualOrdering ? VueDraggable : 'ul';
     },
     workItems() {
-      const combined = combineWorkItemLists(
-        this.workItemsSlim,
-        this.workItemsFull,
-        !this.useRestApi && Boolean(this.glFeatures.workItemFeaturesField),
-      );
       const sortKey = this.queryVariables.sort || CREATED_DESC;
-      return getSortedWorkItems(combined, sortKey);
+      return getSortedWorkItems(this.listWorkItems, sortKey);
     },
     isLoading() {
-      return this.$apollo.queries.workItemsSlim.loading;
-    },
-    detailLoading() {
-      return this.useRestApi ? false : this.$apollo.queries.workItemsFull.loading;
+      return this.$apollo.queries.listWorkItems.loading;
     },
     skeletonItemCount() {
       const { workItemsCount, pageSize } = this;
@@ -231,32 +213,11 @@ export default {
     checkedIssuables() {
       return this.workItems.filter((issuable) => this.checkedIssuableIds.includes(issuable.id));
     },
-    shouldShowList() {
-      return (
-        this.hasWorkItems === true ||
-        this.error ||
-        this.initialLoadWasFiltered ||
-        this.workItems.length > 0 ||
-        !this.isEpicsList
-      );
-    },
     workItemDetailPanelEnabled() {
       return this.displaySettings?.commonPreferences?.shouldOpenItemsInSidePanel ?? true;
     },
     isServiceDeskList() {
       return this.workItemType === WORK_ITEM_TYPE_NAME_TICKET;
-    },
-    isEpicsList() {
-      return this.workItemType === WORK_ITEM_TYPE_NAME_EPIC;
-    },
-    hasSearch() {
-      return Boolean(this.searchQuery);
-    },
-    isOpenTab() {
-      return this.state === STATUS_OPEN;
-    },
-    searchQuery() {
-      return convertToSearchQuery(this.filterTokens);
     },
     showPaginationControls() {
       return !this.isLoading && (this.pageInfo.hasNextPage || this.pageInfo.hasPreviousPage);
@@ -276,11 +237,17 @@ export default {
     shouldLoad() {
       return !this.isInitialLoadComplete || (!this.isSortKeyInitialized && !this.error);
     },
+    showTestCaseModal() {
+      return (
+        this.glFeatures.workItemTestCaseMigration &&
+        this.workItemType === WORK_ITEM_TYPE_NAME_TEST_CASE
+      );
+    },
   },
   watch: {
     workItems: {
       handler(value) {
-        if (!this.shouldLoad) {
+        if (!this.shouldLoad && !this.isLoading) {
           this.checkDetailPanelParams();
         }
         this.$emit('work-items-changed', {
@@ -299,49 +266,15 @@ export default {
     },
   },
   methods: {
-    createWorkItemQuery(query) {
-      return {
-        query,
-        context: {
-          featureCategory: 'portfolio_management',
-        },
-        variables() {
-          return this.queryVariables;
-        },
-        update(data) {
-          return data?.namespace?.workItems.nodes ?? [];
-        },
-        skip() {
-          return isEmpty(this.queryVariables) || this.skipQuery;
-        },
-        result({ data }) {
-          this.handleListDataResults(data);
-        },
-        error(error) {
-          this.$emit(
-            'set-error',
-            s__('WorkItem|Something went wrong when fetching work items. Please try again.'),
-          );
-          Sentry.captureException(error);
-        },
-      };
-    },
     handleListDataResults(data) {
-      this.pageInfo = data?.namespace?.workItems.pageInfo ?? {};
+      this.pageInfo = data?.restWorkItems?.pageInfo ?? {};
+      this.$emit('page-info', this.pageInfo);
       this.namespaceId = data?.namespace?.id;
 
       if (data?.namespace) {
         this.$emit('namespace-data-loaded', { namespaceName: data.namespace.name, data });
       }
       this.isInitialLoadComplete = true;
-    },
-    handleEvictCache() {
-      const { cache } = this.$apollo.provider.defaultClient;
-      cache.evict({
-        id: cache.identify({ __typename: TYPENAME_NAMESPACE, id: this.namespaceId }),
-        fieldName: 'workItems',
-      });
-      cache.gc();
     },
     checkDetailPanelParams() {
       const queryParam = getParameterByName(DETAIL_VIEW_QUERY_PARAM_NAME);
@@ -405,22 +338,22 @@ export default {
         .catch((error) => {
           this.$emit('set-error', s__('WorkItem|An error occurred while reordering work items.'));
           Sentry.captureException(error);
-          throw error;
         });
     },
     updateWorkItemsCache(cache, oldIndex, newIndex) {
-      const query = this.useRestApi ? getWorkItemsRestQuery : getWorkItemsQuery;
       cache.updateQuery(
         {
-          query,
+          query: getWorkItemsRestQuery,
           variables: this.queryVariables,
         },
         (existingData) => {
-          if (!existingData?.namespace?.workItems?.nodes) {
+          const workItemsPath = existingData?.restWorkItems?.nodes;
+
+          if (!workItemsPath) {
             return existingData;
           }
 
-          const workItems = [...existingData.namespace.workItems.nodes];
+          const workItems = [...workItemsPath];
 
           if (oldIndex >= 0 && oldIndex < workItems.length) {
             const [movedItem] = workItems.splice(oldIndex, 1);
@@ -430,7 +363,7 @@ export default {
           }
 
           return produce(existingData, (draftData) => {
-            draftData.namespace.workItems.nodes = workItems;
+            draftData.restWorkItems.nodes = workItems;
           });
         },
       );
@@ -481,6 +414,14 @@ export default {
       });
       scrollUp();
     },
+    // Runs when the page size saved in local storage is restored on load.
+    // This corrects the URL rather than navigating, so the parent replaces the
+    // current history entry instead of adding one.
+    handleStoredPageSize(pageSize) {
+      this.$emit('set-page-size', pageSize);
+      this.$emit('set-page-params', getInitialPageParams(pageSize), { replace: true });
+      scrollUp();
+    },
     handlePreviousPage() {
       this.$emit('set-page-params', {
         beforeCursor: this.pageInfo.startCursor,
@@ -492,7 +433,7 @@ export default {
       if (refetchCounts) {
         this.$emit('refetch-data', 'counts');
       }
-      this.handleEvictCache();
+      evictNamespaceWorkItems(this.$apollo.provider.defaultClient.cache, this.namespaceId);
     },
     isDirectChildOfWorkItem(workItem) {
       if (!workItem) {
@@ -510,13 +451,22 @@ export default {
 </script>
 
 <template>
-  <gl-loading-icon v-if="shouldLoad" class="gl-mt-5" size="lg" />
+  <div v-if="shouldLoad" role="status">
+    <span class="gl-sr-only">{{ __('Loading') }}</span>
+    <base-layout-skeleton v-if="isViewModeKnown" :rows="pageSize" />
+  </div>
 
   <div
-    v-else-if="shouldShowList"
+    v-else
     :class="{ 'work-item-list-container': !isServiceDeskList }"
     class="issuable-list-container"
   >
+    <user-callout-dismisser v-if="showTestCaseModal" feature-name="work_item_test_case_migration">
+      <template #default="{ dismiss, shouldShowCallout }">
+        <work-item-test-case-modal v-if="shouldShowCallout" @hide="dismiss" />
+      </template>
+    </user-callout-dismisser>
+
     <issuable-bulk-edit-sidebar :expanded="showBulkEditSidebar">
       <template #bulk-edit-actions>
         <gl-button
@@ -538,7 +488,6 @@ export default {
             v-if="showBulkEditSidebar"
             :checked-items="checkedIssuables"
             :full-path="rootPageFullPath"
-            :is-epics-list="isEpicsList"
             :is-group="isGroup"
             @finish="bulkEditInProgress = false"
             @start="bulkEditInProgress = true"
@@ -580,7 +529,6 @@ export default {
           show-work-item-type-icon
           :prevent-redirect="workItemDetailPanelEnabled"
           :is-active="isIssuableActive(workItem)"
-          :detail-loading="detailLoading"
           :hidden-metadata-keys="hiddenMetadataKeys"
           @checked-input="updateCheckedIssuableIds(workItem, $event)"
           @select-issuable="handleSelectIssuable"
@@ -590,7 +538,6 @@ export default {
               :issue="workItem"
               :is-work-item-list="true"
               :hidden-metadata-keys="hiddenMetadataKeys"
-              :detail-loading="detailLoading"
             />
           </template>
 
@@ -614,12 +561,12 @@ export default {
               v-if="!hiddenMetadataKeys.includes($options.constants.METADATA_KEYS.STATUS)"
               name="custom-status"
               :issuable="workItem"
-            ></slot>
+            />
           </template>
 
           <template v-if="parentId" #title-icons>
             <span
-              v-if="!detailLoading && isDirectChildOfWorkItem(workItem)"
+              v-if="isDirectChildOfWorkItem(workItem)"
               v-gl-tooltip
               data-testid="sub-child-work-item-indicator"
               :title="__('This item belongs to a descendant of the filtered parent.')"
@@ -627,24 +574,11 @@ export default {
             >
               <gl-icon name="file-tree" variant="subtle" />
             </span>
-            <gl-skeleton-loader
-              v-if="detailLoading"
-              class="gl-ml-1 gl-inline-block"
-              :width="20"
-              :lines="1"
-              equal-width-lines
-            />
           </template>
         </issuable-item>
       </component>
       <template v-if="!error && workItems.length === 0">
-        <slot
-          name="list-empty-state"
-          :has-search="hasSearch"
-          :is-open-tab="isOpenTab"
-          :with-tabs="false"
-        >
-        </slot>
+        <slot name="list-empty-state" />
       </template>
     </template>
 
@@ -664,7 +598,7 @@ export default {
         v-if="showPageSizeSelector"
         :value="pageSize"
         :storage-key="$options.constants.PAGE_SIZE_STORAGE_KEY"
-        @input="handlePageSizeChange"
+        @input="handleStoredPageSize"
       >
         <page-size-selector
           :value="pageSize"
@@ -673,9 +607,5 @@ export default {
         />
       </local-storage-sync>
     </div>
-  </div>
-
-  <div v-else>
-    <slot name="page-empty-state"></slot>
   </div>
 </template>

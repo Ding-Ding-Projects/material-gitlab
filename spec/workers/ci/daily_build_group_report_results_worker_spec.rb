@@ -6,7 +6,7 @@ RSpec.describe Ci::DailyBuildGroupReportResultsWorker, feature_category: :code_t
   describe '#perform' do
     let_it_be(:pipeline) { create(:ci_pipeline) }
 
-    subject { described_class.new.perform(pipeline_id) }
+    subject(:perform_worker) { described_class.new.perform(pipeline_id) }
 
     context 'when pipeline is found' do
       let(:pipeline_id) { pipeline.id }
@@ -15,7 +15,7 @@ RSpec.describe Ci::DailyBuildGroupReportResultsWorker, feature_category: :code_t
         expect_any_instance_of(Ci::DailyBuildGroupReportResultService)
           .to receive(:execute).with(pipeline)
 
-        subject
+        perform_worker
       end
     end
 
@@ -26,7 +26,7 @@ RSpec.describe Ci::DailyBuildGroupReportResultsWorker, feature_category: :code_t
         expect_any_instance_of(Ci::DailyBuildGroupReportResultService)
           .not_to receive(:execute)
 
-        expect { subject }
+        expect { perform_worker }
           .not_to raise_error
       end
     end

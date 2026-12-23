@@ -15,9 +15,9 @@ RSpec.describe Mutations::Issues::SetDueDate, feature_category: :api do
 
   describe '#resolve' do
     let(:due_date) { 2.days.since }
-    let(:mutated_issue) { subject[:issue] }
+    let(:mutated_issue) { execute[:issue] }
 
-    subject { mutation.resolve(project_path: issue.project.full_path, iid: issue.iid, due_date: due_date) }
+    subject(:execute) { mutation.resolve(project_path: issue.project.full_path, iid: issue.iid, due_date: due_date) }
 
     it_behaves_like 'permission level for issue mutation is correctly verified'
 
@@ -29,7 +29,7 @@ RSpec.describe Mutations::Issues::SetDueDate, feature_category: :api do
       it 'returns the issue with updated due date', :aggregate_failures do
         expect(mutated_issue).to eq(issue)
         expect(mutated_issue.due_date).to eq(due_date.to_date)
-        expect(subject[:errors]).to be_empty
+        expect(execute[:errors]).to be_empty
       end
 
       context 'when due date is nil' do

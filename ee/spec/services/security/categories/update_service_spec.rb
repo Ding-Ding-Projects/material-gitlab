@@ -128,6 +128,7 @@ RSpec.describe Security::Categories::UpdateService, feature_category: :security_
 
       expect(audit_event.details).to include(
         event_name: 'security_category_updated',
+        organization_id: category.namespace.organization_id,
         author_name: current_user.name,
         custom_message: "Updated security category #{params[:name]}",
         category_name: params[:name],
@@ -135,6 +136,28 @@ RSpec.describe Security::Categories::UpdateService, feature_category: :security_
         name: params[:name],
         description: params[:description]
       )
+    end
+  end
+
+  context 'when saving identical values' do
+    let(:params) { { name: 'original name', description: 'original description' } }
+
+    it 'returns success and creates no audit event' do
+      expect { execute }.not_to change { AuditEventReader.count }
+      expect(execute).to be_success
+    end
+  end
+
+  context 'when only some of the submitted fields change' do
+    let(:params) { { name: 'updated name', description: 'original description' } }
+
+    it 'audits only the changed fields' do
+      execute
+
+      details = AuditEventReader.last.details
+
+      expect(details).to include(updated_fields: %i[name], name: 'updated name')
+      expect(details).not_to include(:description)
     end
   end
 

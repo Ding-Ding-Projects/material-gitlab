@@ -32,7 +32,7 @@ class Gitlab::Seeder::PipelineMetrics # rubocop:disable Style/ClassAndModuleChil
   attr_reader :project, :group, :user, :pipeline_count, :days_count, :start_day_offset, :organization
 
   def initialize(project: nil, pipeline_count: nil, days_count: nil, start_day_offset: nil)
-    @user = User.admins.first
+    @user = Gitlab::DatabaseImporters::AdminOrganizationImporter.seeded_admin
     @organization = @user.organization
     @project = project || create_project_with_group
     @pipeline_count = pipeline_count || 25
@@ -109,8 +109,8 @@ class Gitlab::Seeder::PipelineMetrics # rubocop:disable Style/ClassAndModuleChil
       finished = started + duration
       created = started - duration
 
-      pipeline = @project.ci_pipelines.create(
-        iid: rand(1..1_000_000),
+      pipeline = ::Ci::Pipeline.create(
+        project: @project,
         sha: FFaker::Crypto.sha256,
         status: rand_status.call,
         source: rand_source.call,
@@ -147,7 +147,7 @@ Gitlab::Seeder.quiet do
 
     In a Rails console session, enable ClickHouse for analytics and the feature flags:
 
-    Gitlab::CurrentSettings.current_application_settings.update(use_clickhouse_for_analytics: true)
+    Gitlab::CurrentSettings.update(use_clickhouse_for_analytics: true)
     "
     break
   end

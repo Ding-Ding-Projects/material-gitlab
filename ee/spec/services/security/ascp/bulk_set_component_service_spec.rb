@@ -112,6 +112,103 @@ RSpec.describe Security::Ascp::BulkSetComponentService, feature_category: :stati
       execute
     end
 
+    describe 're-indexing in Elasticsearch' do
+      let_it_be(:linked_finding) { create_finding_with_vulnerability('app/models/user.rb') }
+      let_it_be(:repointed_finding) { create_finding_with_vulnerability('app/services/a.rb') }
+      let_it_be(:unchanged_finding) { create_finding_with_vulnerability('app/services/b.rb') }
+      let_it_be(:unlinked_finding) { create_finding_with_vulnerability('lib/a.rb') }
+      let_it_be(:never_linked_finding) { create_finding_with_vulnerability('lib/b.rb') }
+
+      let(:finding_ids) do
+        [linked_finding, repointed_finding, unchanged_finding, unlinked_finding, never_linked_finding].map(&:id)
+      end
+
+      def create_finding_with_vulnerability(file)
+        create(:vulnerabilities_finding, :detected, project: project, location: { 'file' => file })
+      end
+
+      def create_link(finding, component)
+        create(:vulnerability_finding_ascp_component_link, project: project,
+          vulnerability_finding: finding, ascp_component: component)
+      end
+
+      before do
+        create_link(repointed_finding, component_app)
+        create_link(unchanged_finding, component_services)
+        create_link(unlinked_finding, component_app)
+      end
+
+      it 're-indexes only the vulnerabilities whose link was added, re-pointed or removed' do
+        expect(Vulnerabilities::EsHelper).to receive(:sync_elasticsearch).once.with(
+          match_array([linked_finding, repointed_finding, unlinked_finding].map(&:vulnerability_id))
+        )
+
+        execute
+      end
+
+      it 'does not re-index when no link changes' do
+        execute
+
+        expect(Vulnerabilities::EsHelper).not_to receive(:sync_elasticsearch)
+
+        described_class.new(project: project, finding_ids: finding_ids).execute
+      end
+
+      context 'when the changed findings have no vulnerability' do
+        let(:finding_ids) { [finding_longest.id, finding_unmatched.id] }
+
+        before do
+          create_link(finding_unmatched, component_app)
+        end
+
+        it 'does not re-index' do
+          expect(Vulnerabilities::EsHelper).not_to receive(:sync_elasticsearch)
+
+          execute
+        end
+      end
+
+      context 'when the findings span several batches and a later batch fails' do
+        let(:finding_ids) { [linked_finding.id, repointed_finding.id] }
+
+        before do
+          stub_const("#{described_class}::BATCH_SIZE", 1)
+
+          upsert_calls = 0
+          allow(Vulnerabilities::AscpComponentLink).to receive(:upsert_all).and_wrap_original do |method, *args, **opts|
+            upsert_calls += 1
+            raise ActiveRecord::StatementInvalid if upsert_calls == 2
+
+            method.call(*args, **opts)
+          end
+        end
+
+        it 're-indexes each batch as it completes, not at the end of the run' do
+          expect(Vulnerabilities::EsHelper).to receive(:sync_elasticsearch).once.with([linked_finding.vulnerability_id])
+
+          expect { execute }.to raise_error(ActiveRecord::StatementInvalid)
+        end
+      end
+
+      context 'when the delete in a batch fails' do
+        let(:finding_ids) { [linked_finding.id, unlinked_finding.id] }
+
+        before do
+          allow(Vulnerabilities::AscpComponentLink).to receive(:by_finding_ids).and_wrap_original do |method, *args|
+            method.call(*args).tap do |relation|
+              allow(relation).to receive(:delete_all_returning).and_raise(ActiveRecord::StatementInvalid)
+            end
+          end
+        end
+
+        it 'still re-indexes the upserts that committed in that batch' do
+          expect(Vulnerabilities::EsHelper).to receive(:sync_elasticsearch).once.with([linked_finding.vulnerability_id])
+
+          expect { execute }.to raise_error(ActiveRecord::StatementInvalid)
+        end
+      end
+    end
+
     context 'when the only unmatched finding has no file path' do
       let(:finding_ids) { [finding_longest.id, finding_no_file.id] }
 
@@ -197,6 +294,56 @@ RSpec.describe Security::Ascp::BulkSetComponentService, feature_category: :stati
 
       it 'does not treat it as a match' do
         expect { execute }.not_to change { finding_similar_prefix.reload.ascp_component }.from(nil)
+      end
+    end
+
+    context 'when a component covers the repository root' do
+      let_it_be(:component_root) do
+        create(:security_ascp_component, project: project, scan: scan, sub_directory: '.')
+      end
+
+      let_it_be(:finding_root_file) { create_finding('README.md') }
+
+      let(:finding_ids) do
+        [finding_longest.id, finding_unmatched.id, finding_root_file.id, finding_no_file.id]
+      end
+
+      it 'matches findings that no other component covers' do
+        expect { execute }.to change { finding_unmatched.reload.ascp_component }.from(nil).to(component_root)
+          .and change { finding_root_file.reload.ascp_component }.from(nil).to(component_root)
+      end
+
+      it 'still prefers a more specific component' do
+        expect { execute }.to change { finding_longest.reload.ascp_component }.from(nil).to(component_services)
+      end
+
+      it 'leaves findings without a file path unmatched' do
+        expect { execute }.not_to change { finding_no_file.reload.ascp_component }.from(nil)
+      end
+
+      it 'counts every finding with a file path as matched' do
+        expect(execute.payload).to eq(matched: 3, unmatched: 1, removed: 0)
+      end
+
+      it 'does not log unmatched findings' do
+        expect(Gitlab::AppJsonLogger).not_to receive(:error)
+
+        execute
+      end
+
+      context 'when another component has a single-character sub_directory' do
+        let_it_be(:component_single_char) do
+          create(:security_ascp_component, project: project, scan: scan, sub_directory: 'a')
+        end
+
+        let_it_be(:finding_in_single_char_dir) { create_finding('a/b.rb') }
+
+        let(:finding_ids) { [finding_in_single_char_dir.id] }
+
+        it 'prefers the named component over the root component' do
+          expect { execute }.to change { finding_in_single_char_dir.reload.ascp_component }
+            .from(nil).to(component_single_char)
+        end
       end
     end
 

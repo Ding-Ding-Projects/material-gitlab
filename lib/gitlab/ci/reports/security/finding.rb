@@ -29,9 +29,7 @@ module Gitlab
           def initialize(**args)
             missing_keys = REQUIRED_KEYS.filter { |key| !args.key?(key) }
 
-            if missing_keys.present?
-              raise ArgumentError, "missing keys: #{missing_keys.join(', ')}"
-            end
+            raise ArgumentError, "missing keys: #{missing_keys.join(', ')}" if missing_keys.present?
 
             @confidence = args[:confidence]
             @identifiers = args[:identifiers]
@@ -97,7 +95,8 @@ module Gitlab
           end
 
           def eql?(other)
-            return false unless report_type == other.report_type && primary_identifier_fingerprint == other.primary_identifier_fingerprint
+            return false unless report_type == other.report_type
+            return false unless primary_identifier_fingerprint == other.primary_identifier_fingerprint
 
             if @vulnerability_finding_signatures_enabled
               matches_signatures(other.signatures, other.uuid)
@@ -156,7 +155,7 @@ module Gitlab
           end
 
           def remediation_byte_offsets
-            remediations.map(&:byte_offsets).compact
+            remediations.filter_map(&:byte_offsets)
           end
 
           def raw_metadata

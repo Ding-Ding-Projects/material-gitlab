@@ -7,6 +7,28 @@ module Graphql
 
     attr_reader :selection
 
+    NO_SKIP = ->(_name, _field) { false }
+
+    def self.select_fields(type, skip = NO_SKIP, max_depth = 3)
+      return new if max_depth <= 0 || !type.kind.fields?
+
+      new(type.fields.flat_map do |name, field|
+        next [] if skip[name, field]
+
+        inspected = ::Graphql::FieldInspection.new(field)
+        singular_field_type = inspected.type
+
+        if inspected.nested_fields?
+          subselection = select_fields(singular_field_type, skip, max_depth - 1)
+          next [] if subselection.empty?
+
+          [[name, subselection.to_h]]
+        else
+          [[name, nil]]
+        end
+      end)
+    end
+
     def initialize(selection = {})
       @selection = selection.to_h
     end
@@ -42,28 +64,6 @@ module Graphql
           "#{indent}#{field} {\n#{subfields}\n#{indent}}"
         end
       end.join("\n")
-    end
-
-    NO_SKIP = ->(_name, _field) { false }
-
-    def self.select_fields(type, skip = NO_SKIP, max_depth = 3)
-      return new if max_depth <= 0 || !type.kind.fields?
-
-      new(type.fields.flat_map do |name, field|
-        next [] if skip[name, field]
-
-        inspected = ::Graphql::FieldInspection.new(field)
-        singular_field_type = inspected.type
-
-        if inspected.nested_fields?
-          subselection = select_fields(singular_field_type, skip, max_depth - 1)
-          next [] if subselection.empty?
-
-          [[name, subselection.to_h]]
-        else
-          [[name, nil]]
-        end
-      end)
     end
   end
 end

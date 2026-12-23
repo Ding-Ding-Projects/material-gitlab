@@ -82,7 +82,7 @@ RSpec.describe 'ActiveRecord::GitlabPatches::Partitioning::Associations::HasOne'
     SQL
 
     statement2 = <<~SQL.squish
-      INSERT INTO \"metadata\" (\"job_id\", \"partition_id\", \"test_flag\") VALUES (#{job.id}, #{job.partition_id}, 1)
+      INSERT INTO \"metadata\" (\"job_id\", \"partition_id\", \"test_flag\") VALUES (#{job.id}, #{job.partition_id}, #{ActiveRecord::Base.connection.quote(true)})
     SQL
 
     update_statements = [statement1, statement2]

@@ -10,18 +10,25 @@ module API
       feature_category :deployment_management
 
       params do
-        requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+        requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
       end
       resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
         params do
-          requires :agent_id, type: Integer, desc: 'The ID of an agent'
+          requires :agent_id, type: Integer, desc: 'ID of the agent.'
         end
         resource ':id/cluster_agents/:agent_id' do
           resource :tokens do
             desc 'List all agent tokens' do
               detail 'Lists all active tokens for an agent. You must have the Developer, Maintainer, or Owner role ' \
-                'to use this endpoint.'
+                'to use this endpoint. The `last_used_at` field is returned only when retrieving a single agent token.'
               success Entities::Clusters::AgentTokenBasic
+              is_array true
+              failure [
+                { code: 400, message: 'Bad request' },
+                { code: 401, message: 'Unauthorized' },
+                { code: 403, message: 'Forbidden' },
+                { code: 404, message: 'Not found' }
+              ]
               tags %w[cluster_agents]
             end
             params do
@@ -39,10 +46,16 @@ module API
               detail 'Retrieves a specified agent token. You must have the Developer, Maintainer, or Owner role to ' \
                 'use this endpoint. Returns a `404` if the agent token has been revoked.'
               success Entities::Clusters::AgentToken
+              failure [
+                { code: 400, message: 'Bad request' },
+                { code: 401, message: 'Unauthorized' },
+                { code: 403, message: 'Forbidden' },
+                { code: 404, message: 'Not found' }
+              ]
               tags %w[cluster_agents]
             end
             params do
-              requires :token_id, type: Integer, desc: 'The ID of the agent token'
+              requires :token_id, type: Integer, desc: 'ID of the agent token.'
             end
             route_setting :authorization, permissions: :read_cluster_agent_token, boundary_type: :project
             get ':token_id' do
@@ -54,13 +67,20 @@ module API
 
             desc 'Create an agent token' do
               detail 'Creates a token for an agent. You must have the Maintainer or Owner role to use this endpoint. ' \
-                'An agent can have only two active tokens at one time.'
+                'An agent can have only two active tokens at one time. The `token` value is returned only in this ' \
+                'response and cannot be retrieved later.'
               success Entities::Clusters::AgentTokenWithToken
+              failure [
+                { code: 400, message: 'Bad request' },
+                { code: 401, message: 'Unauthorized' },
+                { code: 403, message: 'Forbidden' },
+                { code: 404, message: 'Not found' }
+              ]
               tags %w[cluster_agents]
             end
             params do
-              requires :name, type: String, desc: 'The name for the token'
-              optional :description, type: String, desc: 'The description for the token'
+              requires :name, type: String, desc: 'Name of the token.'
+              optional :description, type: String, desc: 'Description of the token.'
             end
             route_setting :authorization, permissions: :create_cluster_agent_token, boundary_type: :project
             post do
@@ -84,10 +104,16 @@ module API
             desc 'Revoke an agent token' do
               detail 'Revokes an agent token. You must have the Maintainer or Owner role to use this endpoint.'
               success code: 204, message: 'Resource deleted'
+              failure [
+                { code: 400, message: 'Bad request' },
+                { code: 401, message: 'Unauthorized' },
+                { code: 403, message: 'Forbidden' },
+                { code: 404, message: 'Not found' }
+              ]
               tags %w[cluster_agents]
             end
             params do
-              requires :token_id, type: Integer, desc: 'The ID of the agent token'
+              requires :token_id, type: Integer, desc: 'ID of the agent token.'
             end
             route_setting :authorization, permissions: :revoke_cluster_agent_token, boundary_type: :project
             delete ':token_id' do

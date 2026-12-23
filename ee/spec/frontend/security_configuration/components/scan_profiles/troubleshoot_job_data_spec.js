@@ -40,9 +40,14 @@ describe('TroubleshootJobData', () => {
       expect(wrapper.text()).toContain(SCAN_PROFILE_SOURCE_LABELS.merge_request_event);
     });
 
-    it('does not render the source row when source is absent', () => {
-      createWrapper({ source: null });
-      expect(wrapper.text()).not.toContain('Source');
+    describe('when source is absent', () => {
+      beforeEach(() => {
+        createWrapper({ source: null });
+      });
+
+      it('does not render the source row', () => {
+        expect(wrapper.text()).not.toContain('Source');
+      });
     });
 
     it('renders the formatted duration', () => {
@@ -68,12 +73,14 @@ describe('TroubleshootJobData', () => {
       expect(wrapper.findByTestId('scanner-status').text()).toBe('Active');
     });
 
-    it('does not render finished time when not in drawer mode', () => {
-      expect(wrapper.findByText('Finished:').exists()).toBe(false);
-    });
+    describe('when not in drawer mode', () => {
+      it('does not render finished time', () => {
+        expect(wrapper.findByText('Finished:').exists()).toBe(false);
+      });
 
-    it('does not render job link when not in drawer mode', () => {
-      expect(findJobLink().exists()).toBe(false);
+      it('does not render job link', () => {
+        expect(findJobLink().exists()).toBe(false);
+      });
     });
   });
 

@@ -17,7 +17,7 @@ module Resolvers
 
         # Use authorized_resource? instead of authorize! to avoid raising an exception
         # This returns a boolean, allowing graceful handling when permission is denied
-        return ::Security::Attribute.none unless authorized_resource?(project.namespace)
+        return ::Security::Attribute.none unless authorized_resource?(project)
 
         project.security_attributes.not_deleted.include_category
       end

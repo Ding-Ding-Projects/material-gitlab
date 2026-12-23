@@ -42,6 +42,16 @@ RSpec.describe Mutations::ArtifactRegistry::Base, feature_category: :artifact_re
       expect(resolve).to eq(value: 'a-repository', errors: [])
     end
 
+    it 'presents a payload repository with the organization the gate checked', :aggregate_failures do
+      repository = ArtifactRegistry::Repository.new('name' => 'my-repo')
+
+      presented = mutation.send(:present_repository, repository)
+
+      expect(presented).to be_a(ArtifactRegistry::RepositoryPresenter)
+      expect(presented.__subject__).to be(repository)
+      expect(presented.organization).to be(organization)
+    end
+
     it 'maps a client API error into the payload errors', :aggregate_failures do
       allow(client).to receive(:repository)
         .and_raise(ArtifactRegistry::Client::ApiError.new('boom', status: 409))

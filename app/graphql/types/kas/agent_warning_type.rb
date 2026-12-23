@@ -9,6 +9,8 @@ module Types
       graphql_name 'AgentWarning'
       description 'Warning object for a connected Agent'
 
+      authorize_granular_token parent_authorizes: :read_cluster_agent
+
       field :version,
         Types::Kas::AgentVersionWarningType,
         null: true,

@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::InternalEventsTracking, feature_category: :product_analytics do
+RSpec.describe Gitlab::InternalEventsTracking, feature_category: :application_instrumentation do
   before do
     stub_const('TestModule::ClassThatTracks', Class.new do
       include Gitlab::InternalEventsTracking
@@ -22,6 +22,25 @@ RSpec.describe Gitlab::InternalEventsTracking, feature_category: :product_analyt
         .with(event_name, category: 'TestModule::ClassThatTracks', **args)
 
       TestModule::ClassThatTracks.new.do_it(event_name, args)
+    end
+
+    context 'when the tracking class is a generic Grape endpoint' do
+      before do
+        stub_const('Grape::Endpoint', Class.new do
+          include Gitlab::InternalEventsTracking
+
+          def do_it(event_name, args)
+            track_internal_event(event_name, **args)
+          end
+        end)
+      end
+
+      it 'passes no category, so track_event applies its default' do
+        expect(Gitlab::InternalEvents).to receive(:track_event)
+          .with(event_name, category: nil, **args)
+
+        Grape::Endpoint.new.do_it(event_name, args)
+      end
     end
   end
 end

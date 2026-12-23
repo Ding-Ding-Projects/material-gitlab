@@ -1,6 +1,7 @@
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
-import { GlCollapsibleListbox, GlModal, GlPopover, GlSprintf, GlToast } from '@gitlab/ui';
+import { cloneDeep } from 'lodash-es';
+import { GlCollapsibleListbox, GlModal, GlPopover, GlSprintf } from '@gitlab/ui';
 import { sprintf } from '~/locale';
 import * as util from '~/lib/utils/url_utility';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
@@ -66,7 +67,6 @@ jest.mock('~/lib/utils/url_utility', () => ({
 jest.mock('~/alert');
 
 Vue.use(VueApollo);
-Vue.use(GlToast);
 useMockLocationHelper();
 
 describe('View branch rules', () => {
@@ -94,7 +94,9 @@ describe('View branch rules', () => {
   const { bindInternalEventDocument } = useMockInternalEventsTracking();
 
   const createComponent = async ({
-    canAdminProtectedBranches = true,
+    canUpdateProtectedBranches = true,
+    canDeleteCustomBranchRule = true,
+    canReadProtectedBranches = true,
     squashOptionsFeatureAvailable = true,
     canReadSquashOption = true,
     canUpdateSquashOption = true,
@@ -121,7 +123,9 @@ describe('View branch rules', () => {
         projectPath,
         protectedBranchesPath,
         branchRulesPath,
-        canAdminProtectedBranches,
+        canUpdateProtectedBranches,
+        canDeleteCustomBranchRule,
+        canReadProtectedBranches,
         squashOptionsFeatureAvailable,
         canReadSquashOption,
         canUpdateSquashOption,
@@ -185,75 +189,90 @@ describe('View branch rules', () => {
     );
 
   describe('Squash settings', () => {
-    it.each`
+    describe.each`
       scenario                           | canUpdateSquashOption | expectedIsEditAvailable | description
       ${'user has permission'}           | ${true}               | ${true}                 | ${'shows edit button'}
       ${'user does not have permission'} | ${false}              | ${false}                | ${'hides edit button'}
-    `('$description when $scenario', async ({ canUpdateSquashOption, expectedIsEditAvailable }) => {
-      await createComponent({
-        canUpdateSquashOption,
+    `('when $scenario', ({ canUpdateSquashOption, expectedIsEditAvailable, description }) => {
+      beforeEach(() => createComponent({ canUpdateSquashOption }));
+
+      it(`${description}`, () => {
+        expect(findSquashSettingSection().props('isEditAvailable')).toBe(expectedIsEditAvailable);
       });
-
-      expect(findSquashSettingSection().props('isEditAvailable')).toBe(expectedIsEditAvailable);
     });
 
-    it('does not render squash settings section when canReadSquashOption is false', async () => {
-      await createComponent({ canReadSquashOption: false });
-      expect(findSquashSettingSection().exists()).toBe(false);
+    describe('when canReadSquashOption is false', () => {
+      beforeEach(() => createComponent({ canReadSquashOption: false }));
+
+      it('does not render squash settings section', () => {
+        expect(findSquashSettingSection().exists()).toBe(false);
+      });
     });
 
-    it('does not render squash settings section when squashOptionsFeatureAvailable is false for a branch rule', async () => {
-      await createComponent({ squashOptionsFeatureAvailable: false });
-      expect(findSquashSettingSection().exists()).toBe(false);
+    describe('when squashOptionsFeatureAvailable is false for a branch rule', () => {
+      beforeEach(() => createComponent({ squashOptionsFeatureAvailable: false }));
+
+      it('does not render squash settings section', () => {
+        expect(findSquashSettingSection().exists()).toBe(false);
+      });
     });
 
-    it.each`
+    describe.each`
       squashOptionsFeatureAvailable | branch            | expectedIsEditAvailable | description
       ${true}                       | ${'main'}         | ${true}                 | ${'squashOptionsFeatureAvailable is true and branch is main'}
       ${false}                      | ${'All branches'} | ${true}                 | ${'squashOptionsFeatureAvailable is false and target is All branches'}
-    `(
-      'expectedIsEditAvailable: $expectedIsEditAvailable when $description',
-      async ({ squashOptionsFeatureAvailable, branch, expectedIsEditAvailable }) => {
+    `('when $description', ({ squashOptionsFeatureAvailable, branch, expectedIsEditAvailable }) => {
+      beforeEach(() => {
         jest.spyOn(util, 'getParameterByName').mockReturnValueOnce(branch);
 
-        await createComponent({
+        return createComponent({
           canUpdateSquashOption: true,
           squashOptionsFeatureAvailable,
         });
+      });
 
+      it('passes the expected isEditAvailable value to the squash setting section', () => {
         expect(findSquashSettingSection().props('isEditAvailable')).toBe(expectedIsEditAvailable);
-      },
-    );
-
-    it('opens squash settings drawer when edit is clicked', async () => {
-      await createComponent();
-
-      findSquashSettingSection().vm.$emit('edit');
-      await nextTick();
-
-      expect(findSquashSettingsDrawer().props('isOpen')).toBe(true);
+      });
     });
 
-    it('calls mutation with correct data when drawer emits submit', async () => {
-      const mutationSpy = jest.fn().mockResolvedValue({
-        data: { branchRuleSquashOptionUpdate: { errors: [] } },
+    describe('when edit is clicked', () => {
+      beforeEach(async () => {
+        findSquashSettingSection().vm.$emit('edit');
+        await nextTick();
       });
 
-      await createComponent({
-        editSquashOptionMutationHandler: mutationSpy,
+      it('opens squash settings drawer', () => {
+        expect(findSquashSettingsDrawer().props('isOpen')).toBe(true);
+      });
+    });
+
+    describe('when drawer emits submit', () => {
+      let mutationSpy;
+
+      beforeEach(async () => {
+        mutationSpy = jest.fn().mockResolvedValue({
+          data: { branchRuleSquashOptionUpdate: { errors: [] } },
+        });
+
+        await createComponent({
+          editSquashOptionMutationHandler: mutationSpy,
+        });
+
+        findSquashSettingSection().vm.$emit('edit');
+        await nextTick();
+
+        findSquashSettingsDrawer().vm.$emit('submit', 'always');
+        await waitForPromises();
       });
 
-      findSquashSettingSection().vm.$emit('edit');
-      await nextTick();
-
-      findSquashSettingsDrawer().vm.$emit('submit', 'always');
-      await waitForPromises();
-
-      expect(mutationSpy).toHaveBeenCalledWith({
-        input: {
-          branchRuleId: 'gid://gitlab/Projects/BranchRule/1',
-          squashOption: 'always',
-        },
+      it('calls mutation with correct data', () => {
+        expect(mutationSpy).toHaveBeenCalledWith({
+          input: {
+            branchRuleId: 'gid://gitlab/Projects/BranchRule/1',
+            squashOption: 'always',
+          },
+        });
       });
     });
 
@@ -320,7 +339,7 @@ describe('View branch rules', () => {
 
     it('closes drawer and refetches data after successful update', async () => {
       await createComponent();
-      jest.spyOn(wrapper.vm.$apollo.queries.squashOption, 'refetch').mockResolvedValue({});
+      jest.spyOn(wrapper.vm.$apollo.queries.squashOptions, 'refetch').mockResolvedValue({});
 
       findSquashSettingSection().vm.$emit('edit');
       await nextTick();
@@ -330,7 +349,57 @@ describe('View branch rules', () => {
       await waitForPromises();
 
       expect(drawer.props('isOpen')).toBe(false);
-      expect(wrapper.vm.$apollo.queries.squashOption.refetch).toHaveBeenCalledTimes(1);
+      expect(wrapper.vm.$apollo.queries.squashOptions.refetch).toHaveBeenCalledTimes(1);
+    });
+
+    describe('when another branch rule with the same name is listed first', () => {
+      const doNotAllowSquashOption = {
+        option: 'Do not allow',
+        helpText: 'Squashing is never performed and the checkbox is hidden.',
+        __typename: 'SquashOption',
+      };
+
+      const buildSquashOptionResponse = (squashOption) => {
+        const response = cloneDeep(squashOptionMockResponse);
+        const { nodes } = response.data.project.branchRules;
+        const [selectedRule] = nodes;
+
+        if (squashOption) selectedRule.squashOption = squashOption;
+        nodes.unshift({
+          ...selectedRule,
+          id: 'gid://gitlab/Projects/BranchRule/10',
+          squashOption: null,
+        });
+
+        return response;
+      };
+
+      it('renders the squash option of the selected branch rule', async () => {
+        await createComponent({
+          squashOptionQueryHandler: jest.fn().mockResolvedValue(buildSquashOptionResponse()),
+        });
+
+        expect(findSquashSettingSection().text()).toContain('Encourage');
+        expect(findSquashSettingsDrawer().props('selectedOption')).toBe('Encourage');
+      });
+
+      it('renders the updated squash option after it is edited', async () => {
+        const squashOptionQueryHandler = jest
+          .fn()
+          .mockResolvedValueOnce(buildSquashOptionResponse())
+          .mockResolvedValue(buildSquashOptionResponse(doNotAllowSquashOption));
+
+        await createComponent({ squashOptionQueryHandler });
+
+        expect(findSquashSettingSection().text()).toContain('Encourage');
+
+        findSquashSettingSection().vm.$emit('edit');
+        await nextTick();
+        findSquashSettingsDrawer().vm.$emit('submit', 'NEVER');
+        await waitForPromises();
+
+        expect(findSquashSettingSection().text()).toContain('Do not allow');
+      });
     });
 
     it('renders squash settings section', () => {
@@ -499,9 +568,9 @@ describe('View branch rules', () => {
   });
 
   describe('Editing branch rule', () => {
-    describe('when canAdminProtectedBranches is false', () => {
+    describe('when canUpdateProtectedBranches is false', () => {
       it('does not render edit rule button', () => {
-        createComponent({ canAdminProtectedBranches: false });
+        createComponent({ canUpdateProtectedBranches: false });
         expect(findEditRuleNameButton().exists()).toBe(false);
       });
     });
@@ -533,33 +602,44 @@ describe('View branch rules', () => {
       expect(findBranchRuleListbox().props('items')).toHaveLength(3);
     });
 
-    it('when edit button in the modal is clicked it makes a call to edit rule and redirects to new branch rule page', async () => {
-      findBranchRuleModal().vm.$emit('primary', 'main');
-      await nextTick();
-      await waitForPromises();
-      expect(editBranchRuleSuccessHandler).toHaveBeenCalledWith(
-        expect.objectContaining({
-          input: {
-            id: 'gid://gitlab/Projects/BranchRule/1',
-            name: 'main',
-            branchProtection: expect.anything(),
-          },
-        }),
-      );
-      await waitForPromises();
-      expect(util.setUrlParams).toHaveBeenCalledWith({ branch: 'main' });
-      expect(util.visitUrl).toHaveBeenCalledWith(
-        '/project/Project/-/settings/repository/branch_rules?branch=main',
-      );
+    describe('when the modal is submitted with a branch name', () => {
+      beforeEach(async () => {
+        findBranchRuleModal().vm.$emit('primary', 'main');
+        await nextTick();
+        await waitForPromises();
+      });
+
+      it('makes a call to edit rule and redirects to new branch rule page', async () => {
+        expect(editBranchRuleSuccessHandler).toHaveBeenCalledWith(
+          expect.objectContaining({
+            input: {
+              id: 'gid://gitlab/Projects/BranchRule/1',
+              name: 'main',
+              branchProtection: expect.anything(),
+            },
+          }),
+        );
+        await waitForPromises();
+        expect(util.setUrlParams).toHaveBeenCalledWith({ branch: 'main' });
+        expect(util.visitUrl).toHaveBeenCalledWith(
+          '/project/Project/-/settings/repository/branch_rules?branch=main',
+        );
+      });
     });
 
-    it('emits a tracking event when edit button in modal is clicked', async () => {
-      const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
-      findBranchRuleModal().vm.$emit('primary', '*-test');
-      await waitForPromises();
+    describe('when edit button in modal is clicked', () => {
+      let trackEventSpy;
 
-      expect(trackEventSpy).toHaveBeenCalledWith('change_branch_rule_target', {
-        label: 'branch_rule_details',
+      beforeEach(async () => {
+        ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+        findBranchRuleModal().vm.$emit('primary', '*-test');
+        await waitForPromises();
+      });
+
+      it('emits a tracking event', () => {
+        expect(trackEventSpy).toHaveBeenCalledWith('change_branch_rule_target', {
+          label: 'branch_rule_details',
+        });
       });
     });
 
@@ -593,40 +673,84 @@ describe('View branch rules', () => {
       });
     });
 
-    it('shows fallback error message when update mutation fails with network error', async () => {
+    describe('when update mutation fails with network error', () => {
       const networkError = new Error('Network error');
-      const editMutationHandler = jest.fn().mockRejectedValue(networkError);
 
-      await createComponent({
-        branchRulesQueryHandler: branchRulesMockRequestHandler,
-        editMutationHandler,
+      beforeEach(async () => {
+        const editMutationHandler = jest.fn().mockRejectedValue(networkError);
+
+        await createComponent({
+          branchRulesQueryHandler: branchRulesMockRequestHandler,
+          editMutationHandler,
+        });
+
+        findBranchRuleModal().vm.$emit('primary', 'main');
+        await nextTick();
+        await waitForPromises();
       });
 
-      findBranchRuleModal().vm.$emit('primary', 'main');
-      await nextTick();
-      await waitForPromises();
-
-      expect(createAlert).toHaveBeenCalledWith({
-        message: 'Something went wrong while updating branch rule.',
-        captureError: true,
-        error: networkError,
+      it('shows fallback error message', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'Something went wrong while updating branch rule.',
+          captureError: true,
+          error: networkError,
+        });
       });
     });
   });
 
   describe('Deleting branch rule', () => {
-    describe('when canAdminProtectedBranches is false', () => {
+    describe('when canUpdateProtectedBranches is false', () => {
       it('does not render delete rule button', () => {
-        createComponent({ canAdminProtectedBranches: false });
+        createComponent({ canUpdateProtectedBranches: false });
         expect(findDeleteRuleButton().exists()).toBe(false);
       });
     });
 
-    it('does not render delete rule button when target is All branches', () => {
-      jest.spyOn(util, 'getParameterByName').mockReturnValueOnce('All branches');
-      createComponent();
+    describe('when canDeleteCustomBranchRule is false', () => {
+      beforeEach(async () => {
+        await createComponent({ canDeleteCustomBranchRule: false });
+      });
 
-      expect(findDeleteRuleButton().exists()).toBe(false);
+      it('renders delete rule button for a protected branch rule', () => {
+        expect(findDeleteRuleButton().exists()).toBe(true);
+      });
+    });
+
+    describe('when target is All branches', () => {
+      beforeEach(async () => {
+        jest.spyOn(util, 'getParameterByName').mockReturnValueOnce('All branches');
+        await createComponent();
+      });
+
+      it('does not render delete rule button', () => {
+        expect(findDeleteRuleButton().exists()).toBe(false);
+      });
+    });
+
+    describe('when target is All protected branches', () => {
+      describe.each`
+        canUpdateProtectedBranches | canDeleteCustomBranchRule | buttonExists
+        ${true}                    | ${false}                  | ${false}
+        ${false}                   | ${true}                   | ${true}
+        ${true}                    | ${true}                   | ${true}
+      `(
+        'when canUpdateProtectedBranches is $canUpdateProtectedBranches and canDeleteCustomBranchRule is $canDeleteCustomBranchRule',
+        ({ canUpdateProtectedBranches, canDeleteCustomBranchRule, buttonExists }) => {
+          beforeEach(async () => {
+            jest.spyOn(util, 'getParameterByName').mockReturnValueOnce('All protected branches');
+            await createComponent({
+              canUpdateProtectedBranches,
+              canDeleteCustomBranchRule,
+              branchRulesQueryHandler: predefinedBranchRulesMockRequestHandler,
+            });
+          });
+
+          it(`${buttonExists ? 'renders' : 'does not render'} delete rule button`, () => {
+            expect(findDeleteRuleButton().exists()).toBe(buttonExists);
+          });
+        },
+      );
     });
 
     it('renders delete rule button', () => {
@@ -653,23 +777,27 @@ describe('View branch rules', () => {
       );
     });
 
-    it('when delete button in the modal is clicked it makes a call to delete rule and redirects to overview page', async () => {
-      findDeleteRuleModal().vm.$emit('ok');
-      await waitForPromises();
-      expect(deleteBranchRuleSuccessHandler).toHaveBeenCalledWith({
-        input: { id: 'gid://gitlab/Projects/BranchRule/1' },
+    describe('when delete button in the modal is clicked', () => {
+      let trackEventSpy;
+
+      beforeEach(async () => {
+        ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+        findDeleteRuleModal().vm.$emit('ok');
+        await nextTick();
+        await waitForPromises();
       });
-      expect(util.visitUrl).toHaveBeenCalledWith('/-/settings/repository#branch_rules');
-    });
 
-    it('emits tracking event when branch rule is deleted', async () => {
-      const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
-      findDeleteRuleModal().vm.$emit('ok');
-      await nextTick();
-      await waitForPromises();
+      it('makes a call to delete rule and redirects to overview page', () => {
+        expect(deleteBranchRuleSuccessHandler).toHaveBeenCalledWith({
+          input: { id: 'gid://gitlab/Projects/BranchRule/1' },
+        });
+        expect(util.visitUrl).toHaveBeenCalledWith('/-/settings/repository#branch_rules');
+      });
 
-      expect(trackEventSpy).toHaveBeenCalledWith('unprotect_branch', {
-        label: 'branch_rule_details',
+      it('emits tracking event', () => {
+        expect(trackEventSpy).toHaveBeenCalledWith('unprotect_branch', {
+          label: 'branch_rule_details',
+        });
       });
     });
 
@@ -688,6 +816,31 @@ describe('View branch rules', () => {
         captureError: true,
         message: 'Something went wrong while deleting branch rule.',
         error: expect.any(Error),
+      });
+    });
+
+    describe('when the delete mutation returns an error', () => {
+      beforeEach(async () => {
+        const errorResponseHandler = jest.fn().mockResolvedValue({
+          data: {
+            branchRuleDelete: {
+              errors: ['Failed to delete approval rules.'],
+              __typename: 'BranchRuleDeletePayload',
+            },
+          },
+        });
+        await createComponent({ deleteMutationHandler: errorResponseHandler });
+        findDeleteRuleModal().vm.$emit('ok');
+        await waitForPromises();
+      });
+
+      it('shows the error message and captures it as an Error', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'Failed to delete approval rules.',
+          captureError: true,
+          error: expect.objectContaining({ message: 'Failed to delete approval rules.' }),
+        });
+        expect(createAlert.mock.calls[0][0].error).toBeInstanceOf(Error);
       });
     });
 
@@ -744,9 +897,9 @@ describe('View branch rules', () => {
       });
     });
 
-    it('when save button is clicked it calls edit rule mutation', async () => {
+    it('shows a loading state, then calls edit rule mutation after the save button is clicked', async () => {
       await openEditRuleDrawer();
-      findAccessLevelsDrawer().vm.$emit('editRule', [{ accessLevel: 30 }]);
+      findAccessLevelsDrawer().vm.$emit('edit-rule', [{ accessLevel: 30 }]);
       await nextTick();
 
       expect(findAccessLevelsDrawer().props('isLoading')).toEqual(true);
@@ -769,16 +922,22 @@ describe('View branch rules', () => {
       expect(findAccessLevelsDrawer().props('isLoading')).toEqual(false);
     });
 
-    it('emits a tracking event when save button is clicked', async () => {
-      const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
-      await openEditRuleDrawer();
-      findAccessLevelsDrawer().vm.$emit('editRule', [{ accessLevel: 30 }]);
-      await waitForPromises();
+    describe('when save button is clicked', () => {
+      let trackEventSpy;
 
-      const eventName =
-        drawerType === 'merge' ? 'change_allowed_to_merge' : 'change_allowed_to_push_and_merge';
-      expect(trackEventSpy).toHaveBeenCalledWith(eventName, {
-        label: 'branch_rule_details',
+      beforeEach(async () => {
+        ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+        await openEditRuleDrawer();
+        findAccessLevelsDrawer().vm.$emit('edit-rule', [{ accessLevel: 30 }]);
+        await waitForPromises();
+      });
+
+      it('emits a tracking event', () => {
+        const eventName =
+          drawerType === 'merge' ? 'change_allowed_to_merge' : 'change_allowed_to_push_and_merge';
+        expect(trackEventSpy).toHaveBeenCalledWith(eventName, {
+          label: 'branch_rule_details',
+        });
       });
     });
   });
@@ -792,7 +951,7 @@ describe('View branch rules', () => {
       expect(findAllowForcePushToggle().props('isProtectedByPolicy')).toEqual(false);
     });
 
-    it('when a toggle is triggered, it goes into a loading state, then shows a toast message', async () => {
+    it('goes into a loading state, then shows a toast message after the force push toggle is triggered', async () => {
       findAllowForcePushToggle().vm.$emit('toggle', false);
       await nextTick();
       expect(findAllowForcePushToggle().props('isLoading')).toEqual(true);
@@ -802,44 +961,60 @@ describe('View branch rules', () => {
       expect(findAllowForcePushToggle().props('isLoading')).toEqual(false);
     });
 
-    it('when a toggle is triggered it calls edit rule mutation', async () => {
-      findAllowForcePushToggle().vm.$emit('toggle', false);
-      await nextTick();
-      await waitForPromises();
-      expect(editBranchRuleSuccessHandler).toHaveBeenCalledWith(
-        expect.objectContaining({
-          input: {
-            branchProtection: expect.objectContaining({
-              allowForcePush: false,
-            }),
-            id: 'gid://gitlab/Projects/BranchRule/1',
-            name: 'main',
-          },
-        }),
-      );
-    });
+    describe('when the force push toggle is triggered', () => {
+      let trackEventSpy;
 
-    it('does not include access levels in mutation when toggling force push', async () => {
-      findAllowForcePushToggle().vm.$emit('toggle', false);
-      await nextTick();
-      await waitForPromises();
-
-      const callArgs = editBranchRuleSuccessHandler.mock.calls[0][0];
-      const { branchProtection } = callArgs.input;
-
-      expect(branchProtection).toHaveProperty('allowForcePush', false);
-      expect(branchProtection).not.toHaveProperty('pushAccessLevels');
-      expect(branchProtection).not.toHaveProperty('mergeAccessLevels');
-    });
-
-    it('emits a tracking event when a toggle is triggered', async () => {
-      const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
-      findAllowForcePushToggle().vm.$emit('toggle', false);
-      await nextTick();
-      await waitForPromises();
-      expect(trackEventSpy).toHaveBeenCalledWith('change_allow_force_push', {
-        label: 'branch_rule_details',
+      beforeEach(async () => {
+        ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+        findAllowForcePushToggle().vm.$emit('toggle', false);
+        await nextTick();
+        await waitForPromises();
       });
+
+      it('calls edit rule mutation', () => {
+        expect(editBranchRuleSuccessHandler).toHaveBeenCalledWith(
+          expect.objectContaining({
+            input: {
+              branchProtection: expect.objectContaining({
+                allowForcePush: false,
+              }),
+              id: 'gid://gitlab/Projects/BranchRule/1',
+              name: 'main',
+            },
+          }),
+        );
+      });
+
+      it('does not include access levels in mutation', () => {
+        const callArgs = editBranchRuleSuccessHandler.mock.calls[0][0];
+        const { branchProtection } = callArgs.input;
+
+        expect(branchProtection).toHaveProperty('allowForcePush', false);
+        expect(branchProtection).not.toHaveProperty('pushAccessLevels');
+        expect(branchProtection).not.toHaveProperty('mergeAccessLevels');
+      });
+
+      it('emits a tracking event', () => {
+        expect(trackEventSpy).toHaveBeenCalledWith('change_allow_force_push', {
+          label: 'branch_rule_details',
+        });
+      });
+    });
+  });
+
+  describe('when canReadProtectedBranches is false', () => {
+    beforeEach(() => createComponent({ canReadProtectedBranches: false }));
+
+    it('does not render the Protect branch section', () => {
+      const sections = wrapper.findAllComponents(SettingsSection);
+
+      expect(sections).toHaveLength(1);
+      expect(sections.at(0).attributes('heading')).toBe('Merge requests');
+    });
+
+    it('does not render the allowed to merge and push protections', () => {
+      expect(findAllowedToMerge().exists()).toBe(false);
+      expect(findAllowedToPush().exists()).toBe(false);
     });
   });
 

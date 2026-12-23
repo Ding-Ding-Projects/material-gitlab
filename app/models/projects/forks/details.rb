@@ -13,7 +13,7 @@ module Projects
       def initialize(project, ref)
         @project = project
         @fork_repo = project.repository
-        @source_repo = project.fork_source&.repository
+        @source_repo = fork_source&.repository
         @ref = ref
       end
 
@@ -43,6 +43,10 @@ module Projects
         Rails.cache.write(cache_key, params, expires_in: EXPIRATION_TIME)
 
         @attrs = nil
+      end
+
+      def fork_source
+        Projects::Forks::Lineage.new(project).fork_source
       end
 
       private

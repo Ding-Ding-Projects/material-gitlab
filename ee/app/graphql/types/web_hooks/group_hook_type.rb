@@ -5,7 +5,9 @@ module Types
     class GroupHookType < BaseObject
       graphql_name 'GroupHook'
 
-      authorize :read_web_hook
+      authorize :read_webhook
+
+      authorize_granular_token permissions: :read_webhook, boundary: :group, boundary_type: :group
 
       include Types::WebHooks::HookType
 

@@ -176,4 +176,21 @@ RSpec.describe Ai::Catalog::FoundationalFlows::SyncService, feature_category: :a
       it_behaves_like 'syncs enabled foundational flows'
     end
   end
+
+  describe '#execute!' do
+    it 'returns the success response' do
+      expect(service.execute!).to be_success
+    end
+
+    context 'when the sync fails' do
+      before do
+        allow(Ai::Catalog::EnabledFoundationalFlow).to receive(:bulk_insert!)
+          .and_raise(ActiveRecord::RecordInvalid.new(Ai::Catalog::EnabledFoundationalFlow.new))
+      end
+
+      it 'raises the error message' do
+        expect { service.execute! }.to raise_error(RuntimeError, /Validation failed/)
+      end
+    end
+  end
 end

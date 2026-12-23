@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 title: Tasks
 description: Task labels, confidential tasks, linked items, and task weights.
@@ -63,7 +63,7 @@ To create a task:
 
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **Plan** > **Work items**.
-1. In the top-right corner, select **New item**.
+1. In the upper-right corner, select **New item**.
 1. From the **Type** dropdown list, select **Task** if it is not already selected.
 1. Complete the following:
    - Enter the task title.
@@ -128,7 +128,7 @@ To edit a task:
 1. Select **Save changes**.
 1. Select the close icon ({{< icon name="close" >}}).
 
-### Using the rich text editor
+### Use the rich text editor
 
 {{< history >}}
 
@@ -258,6 +258,10 @@ Prerequisites:
   - Be the author of the task and have the Guest, Reporter, Developer, or Maintainer role for the project.
   - Have the Planner or Owner role for the project.
 
+> [!warning]
+> Deleting a task is permanent and cannot be reversed.
+> In GitLab Ultimate, the audit event for the deletion is available only through [audit event streaming](compliance/audit_event_streaming.md).
+
 To delete a task:
 
 1. In the top bar, select **Search or go to** and find your project.
@@ -294,7 +298,7 @@ To sort tasks in the **Work items** list:
    - Due date
    - Popularity
    - Label priority
-   - Manual (drag items into your preferred order; sort direction is ignored)
+   - Manual (drag items into your preferred order, and sort direction is ignored)
    - Title
    - Start date
 
@@ -362,9 +366,9 @@ To change the assignee on a task:
 
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **Plan** > **Work items**, then filter by **Type** = **Task** and select your task.
-1. In the right sidebar, in the **Assignee** section, select **Edit**.
-1. From the dropdown list, select the users to add as an assignee.
-1. Select any area outside the dropdown list.
+1. In the right sidebar, in the **Assignee** or **Assignees** section, select **Edit**.
+1. From the dropdown list, select the users to assign.
+1. Select **Apply**, or select any area outside the dropdown list.
 
 ## Assign labels to a task
 
@@ -560,20 +564,20 @@ This setting is remembered and affects all issues, tasks, epics, objectives, and
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/181184) in GitLab 17.10.
+- [Moved](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/275811) from the actions menu to the page header in GitLab 19.7.
 
 {{< /history >}}
 
 Task attributes are shown in a sidebar to the right of the description when space allows.
 To hide the sidebar and increase space for the description:
 
-1. On a task, in the upper-right corner, select **More actions** ({{< icon name="ellipsis_v" >}}).
-1. Select **Hide sidebar**.
+- On a task, in the upper-right corner, select {{< ui text="Hide sidebar" >}} ({{< icon name="sidebar-right" >}}).
 
 This setting is remembered and affects all issues, tasks, epics, objectives, and key results.
 
-To show the sidebar again:
+To show the sidebar again, select {{< ui text="Show sidebar" >}} ({{< icon name="sidebar-right" >}}).
 
-- Repeat the previous steps and select **Show sidebar**.
+On narrow screens, the sidebar appears below the description, and you cannot hide it.
 
 ## View task system notes
 
@@ -736,8 +740,6 @@ If a task is closed with a locked discussion, then you cannot reopen it until th
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/416558) in GitLab 16.5 [with a feature flag](../administration/feature_flags/_index.md) named `linked_work_items`. Disabled by default.
-- [Enabled on GitLab.com and GitLab Self-Managed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/139394) in GitLab 16.7.
 - [Generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/150148) in GitLab 17.0. Feature flag `linked_work_items` removed.
 - [Changed](https://gitlab.com/groups/gitlab-org/-/work_items/10267) minimum required role from Reporter (if true) to Guest in GitLab 17.0.
 
@@ -800,7 +802,7 @@ Prerequisites:
 - You must have the Reporter, Developer, Maintainer, or Owner role for the project containing the task.
 
 1. Edit your merge request.
-1. In the **Description** box, find and add the task.
+1. In the **Description** text box, find and add the task.
    - Use the [closing pattern](project/issues/managing_issues.md#closing-issues-automatically) that you would for adding a merge request to an issue.
    - If your task is in the same project as your merge request, you can search for your task by typing <kbd>#</kbd> followed by the task's ID or title.
    - If your task is in a different project, with a task open, copy the URL from the browser or
@@ -811,7 +813,7 @@ The merge requests are now visible in the main body, in the **Development** sect
 Use the exact closing pattern to add the merge request to the task.
 
 If [automatic issue closing](project/issues/managing_issues.md#disable-automatic-issue-closing)
-is enabled in your project settings, the task is automatically closed when either:
+is turned on in your project settings, the task is automatically closed when either:
 
 - The added merge request is merged.
 - A commit referencing a task with the closing pattern is committed to your project's default branch.

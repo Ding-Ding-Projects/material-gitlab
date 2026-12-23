@@ -51,16 +51,21 @@ describe('disableDiffSideAdapter', () => {
     expect(getWrapper().dataset.disableDiffSide).toBe(disabledSide);
   });
 
-  it.each`
+  describe.each`
     side
     ${'old'}
     ${'new'}
-  `('does not disable $side side when invisible', ({ side }) => {
-    mount();
-    show();
-    hide();
-    const active = getSide(side);
-    active.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-    expect(getWrapper().dataset.disableDiffSide).toBe(undefined);
+  `('when the file is invisible', ({ side }) => {
+    beforeEach(() => {
+      mount();
+      show();
+      hide();
+    });
+
+    it(`does not disable ${side} side`, () => {
+      const active = getSide(side);
+      active.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      expect(getWrapper().dataset.disableDiffSide).toBe(undefined);
+    });
   });
 });

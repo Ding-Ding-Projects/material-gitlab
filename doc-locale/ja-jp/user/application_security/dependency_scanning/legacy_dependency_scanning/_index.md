@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Composition Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 依存関係スキャン
 description: 脆弱性、修正、設定、アナライザー、レポート
 ---
@@ -84,7 +84,7 @@ table.no-vertical-table-lines tr {
 
 前提条件: 
 
-- プロジェクトのメンテナーまたはオーナーのロール。
+- プロジェクトのメンテナーまたはオーナーロールが必要です。
 - `.gitlab-ci.yml`ファイルには`test`ステージが必要です。
 - Self-Managed Runnerの場合は、[`docker`](https://docs.gitlab.com/runner/executors/docker/)または[`kubernetes`](https://docs.gitlab.com/runner/install/kubernetes/) executorを備えたGitLab Runner。
 - GitLab.com用のホストRunnerの場合、この設定はデフォルトで有効になっています。
@@ -105,7 +105,7 @@ table.no-vertical-table-lines tr {
 
 前提条件: 
 
-- プロジェクトのメンテナーまたはオーナーのロール。
+- プロジェクトのメンテナーまたはオーナーロールが必要です。
 - `.gitlab-ci.yml`ファイルには`test`ステージが必要です。
 - Self-Managed Runnerの場合は、[`docker`](https://docs.gitlab.com/runner/executors/docker/)または[`kubernetes`](https://docs.gitlab.com/runner/install/kubernetes/) executorを備えたGitLab Runner。
 - GitLab.com用のホストRunnerの場合、この設定はデフォルトで有効になっています。
@@ -144,7 +144,7 @@ table.no-vertical-table-lines tr {
 
 <https://gitlab.com/explore/catalog/components/dependency-scanning>を参照してください
 
-これらのステップを完了すると、次のことができるようになります。
+これらのステップを完了すると、次のことができるようになります:
 
 - [結果の把握](#understanding-the-results)方法について詳しく理解する。
 - 他のプロジェクトへの[ロールアウト](#roll-out)を計画する。
@@ -582,7 +582,7 @@ dependency_scanning:
 
 前提条件: 
 
-- プロジェクトのメンテナーまたはオーナーのロール。
+- プロジェクトのメンテナーまたはオーナーロールが必要です。
 
 カスタムTLS認証局を使用するには:
 
@@ -609,7 +609,7 @@ variables:
 
 前提条件: 
 
-- プロジェクトのメンテナーまたはオーナーのロール。
+- プロジェクトのメンテナーまたはオーナーロールが必要です。
 
 依存アナライザーがプライベートMavenリポジトリで認証することを許可するには:
 
@@ -640,7 +640,7 @@ GitLabは、Gemnasiumイメージの[FIPS対応Red Hat UBI](https://www.redhat.c
 
 FIPSモードでは、Gradleプロジェクトの依存関係スキャンと、Yarnプロジェクトの自動修正はサポートされていません。
 
-FIPS対応イメージは、RedHatのUBI microに基づいています。これらには、`dnf`や`microdnf`などのパッケージマネージャーがないため、ランタイムにシステムパッケージをインストールすることはできません。
+FIPS対応イメージは、RedHatのUBI microに基づいています。これらには、`dnf`や`microdnf`などのパッケージマネージャーがないため、ランタイムでシステムパッケージをインストールすることはできません。
 
 ### オフライン環境 {#offline-environment}
 
@@ -655,7 +655,7 @@ FIPS対応イメージは、RedHatのUBI microに基づいています。これ�
 
 前提条件: 
 
-- 管理者アクセス権。
+- 管理者アクセス権があること。
 - `docker`または`kubernetes`のexecutorを備えたGitLab Runner
 - 依存関係スキャンアナライザーイメージのローカルコピー
 - [GitLab advisory database](https://gitlab.com/gitlab-org/security-products/gemnasium-db)へのアクセス
@@ -747,7 +747,7 @@ Gradleラッパースクリプトは、`HTTP(S)_PROXY`環境変数を読み取�
 
 前提条件: 
 
-- プロジェクトのメンテナーまたはオーナーのロール。
+- プロジェクトのメンテナーまたはオーナーロールが必要です。
 
 Gradleラッパースクリプトでプロキシを使用するには:
 
@@ -764,7 +764,7 @@ Mavenは`HTTP(S)_PROXY`環境変数を読み取りません。代わりにMaven�
 
 前提条件: 
 
-- プロジェクトのメンテナーまたはオーナーのロール。
+- プロジェクトのメンテナーまたはオーナーロールが必要です。
 
 Maven依存関係スキャナーをプロキシで使用するように構成するには:
 
@@ -821,9 +821,9 @@ variables:
   PIPENV_PYPI_MIRROR: https://pypi.example.com/simple
 ```
 
-<!-- markdownlint-disable MD044 -->
+<!-- vale gitlab_docs.Capitalization = NO -->
 または、プライベートレジストリを使用できない場合は、必要なパッケージをPipenv仮想環境キャッシュに読み込むことができます。このオプションでは、プロジェクトは`Pipfile.lock`をリポジトリにチェックインし、デフォルトパッケージと開発パッケージの両方をキャッシュに読み込む必要があります。この手順の例については、[python-pipenv](https://gitlab.com/gitlab-org/security-products/tests/python-pipenv/-/blob/41cc017bd1ed302f6edebcfa3bc2922f428e07b6/.gitlab-ci.yml#L20-42)プロジェクトのサンプルを参照してください。
-<!-- markdownlint-enable MD044 -->
+<!-- vale gitlab_docs.Capitalization = YES -->
 
 ## 依存関係の検出 {#dependency-detection}
 
@@ -1033,12 +1033,12 @@ GitLabアナライザーは、次の2つの方法のいずれかを使用して�
 **補足説明**: 
 
 1. このテストでは、`.tool-versions`ファイルで指定されたMavenのデフォルトバージョンを使用します。
-1. Javaのバージョンによって、必要なGradleのバージョンが異なります。上記の表にリストされているGradleのバージョンは、アナライザーイメージにプリインストールされています。アナライザーによって使用されるGradleのバージョンは、プロジェクトが`gradlew` (Gradleラッパー) ファイルを使用するかどうかによって異なります:
-   - プロジェクトが`gradlew`ファイルを使用しない場合、アナライザーは`DS_JAVA_VERSION`変数で指定されたJavaのバージョン (デフォルトバージョンは17) に基づいて、プリインストールされているGradleバージョンのいずれかに自動的に切り替わります。
+1. Javaのバージョンによって、必要なGradleのバージョンが異なります。上記の表にリストされているGradleのバージョンは、アナライザーイメージにプリインストールされています。アナライザーが使用するGradleのバージョンは、プロジェクトが`gradlew`（Gradleラッパー）ファイルを使用しているかどうかによって異なります。
+   - プロジェクトで`gradlew`ファイルを使用しない場合、アナライザーは、`DS_JAVA_VERSION`変数で指定されたJavaのバージョン（デフォルトバージョンは17）に基づいて、プリインストールされたGradleバージョンのいずれかに自動的に切り替わります。
 
-     Javaバージョン8と11ではGradle 6.7.1が自動的に選択され、Java 17ではGradle 7.6.4が使用され、Java 21ではGradle 8.8が使用されます。
-   - プロジェクトが`gradlew`ファイルを使用する場合、アナライザーイメージにプリインストールされているGradleのバージョンは無視され、`gradlew`ファイルで指定されているバージョンが代わりに使用されます。
-1. このテストは、`Pipfile.lock`ファイルが見つかった場合、Gemnasiumがこのファイルにリストされている正確なパッケージバージョンをスキャンするために使用されることを確認します。
+     Javaバージョン8および11の場合はGradle 6.7.1が自動的に選択されます。Java 17の場合はGradle 7.6.4が使用され、Java 21の場合はGradle 8.8が使用されます。
+   - プロジェクトで`gradlew`ファイルを使用する場合、アナライザーイメージにプリインストールされているGradleのバージョンは無視され、代わりに`gradlew`ファイルで指定されたバージョンが使用されます。
+1. このテストでは、`Pipfile.lock`ファイルが見つかった場合、Gemnasiumがこのファイルに記載された正確なパッケージバージョンを使用してスキャンすることを確認します。
 1. `go build`の実装のため、Goビルドプロセスにはネットワークアクセス、`go mod download`を使用した事前ロードされたモジュールキャッシュ、またはベンダー提供依存関係が必要です。詳細については、[Go documentation on compiling packages and dependencies](https://pkg.go.dev/cmd/go#hdr-Compile_packages_and_dependencies)を参照してください。
 
 ## アナライザーのトリガー方法 {#how-analyzers-are-triggered}
@@ -1125,7 +1125,7 @@ GradleプロジェクトのHTML依存関係レポートを生成するときは�
 
 前提条件: 
 
-- プロジェクトのメンテナーまたはオーナーのロール。
+- プロジェクトのメンテナーまたはオーナーロールが必要です。
 
 次の手順に従って、`settings.xml`ファイルを変更します。
 

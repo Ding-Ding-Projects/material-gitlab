@@ -7,10 +7,11 @@ module SecretsManagement
 
     attr_reader :current_user, :ttl
 
-    def initialize(current_user: nil, ttl: DEFAULT_TTL)
+    def initialize(current_user: nil, ttl: DEFAULT_TTL, aud: nil)
       super()
       @current_user = current_user
       @ttl = ttl
+      @aud = aud
     end
 
     def payload
@@ -34,7 +35,7 @@ module SecretsManagement
     private
 
     def aud
-      SecretsManagement::BaseSecretsManager.jwt_audience
+      @aud || SecretsManagement::BaseSecretsManager.jwt_audience
     end
 
     # We have some application level actions like recovery key generation for the whole app

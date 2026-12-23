@@ -26,7 +26,7 @@ RSpec.describe ContainerRegistry::Protection::UpdateRuleService, '#execute', fea
     let(:expected_attributes) { params }
 
     it_behaves_like 'returning a success service response' do
-      it do
+      it 'has no errors and returns the rule with the expected attributes in the payload' do
         is_expected.to have_attributes(
           errors: be_blank,
           payload: {
@@ -45,7 +45,7 @@ RSpec.describe ContainerRegistry::Protection::UpdateRuleService, '#execute', fea
 
   shared_examples 'an erroneous service response with side effect' do |message: nil|
     it_behaves_like 'returning an error service response', message: message do
-      it do
+      it 'has errors and returns no rule in the payload' do
         is_expected.to have_attributes(
           errors: be_present,
           payload: { container_registry_protection_rule: nil }
@@ -77,8 +77,8 @@ RSpec.describe ContainerRegistry::Protection::UpdateRuleService, '#execute', fea
                                                                                             "Repository path pattern should start with the project's full path"]
       { repository_path_pattern: 'wrong-project-scope/repository-path' }                 | ["Repository path pattern should start with the project's full path"]
       lazy { { repository_path_pattern: "#{project.full_path}/path-invalid-chars-#@" } } | ["Repository path pattern should be a valid container repository path with optional wildcard characters."]
-      { minimum_access_level_for_delete: 1000 }                                          | "'1000' is not a valid minimum_access_level_for_delete"
-      { minimum_access_level_for_push: 1000 }                                            | "'1000' is not a valid minimum_access_level_for_push"
+      { minimum_access_level_for_delete: 1000 }                                          | /\A'1000' is not a valid minimum_access_level_for_delete\b/
+      { minimum_access_level_for_push: 1000 }                                            | /\A'1000' is not a valid minimum_access_level_for_push\b/
     end
     # rubocop:enable Layout/LineLength, Layout/ArrayAlignment
 
@@ -126,7 +126,7 @@ RSpec.describe ContainerRegistry::Protection::UpdateRuleService, '#execute', fea
     it_behaves_like 'an erroneous service response with side effect',
       message: ['Repository path pattern has already been taken']
 
-    it do
+    it 'does not change the repository path pattern of the other existing rule' do
       expect { service_execute }.not_to(
         change { other_existing_container_registry_protection_rule.reload.repository_path_pattern }
       )

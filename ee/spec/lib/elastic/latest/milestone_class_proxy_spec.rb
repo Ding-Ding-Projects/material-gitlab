@@ -95,4 +95,21 @@ RSpec.describe Elastic::Latest::MilestoneClassProxy, :elastic, :sidekiq_inline, 
       end
     end
   end
+
+  describe '#routing_options' do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:root_group) { create(:group) }
+    let_it_be(:subgroup) { create(:group, parent: root_group) }
+    let_it_be(:project) { create(:project, group: subgroup) }
+
+    let(:options) { { current_user: user, project_ids: [project.id] } }
+
+    it 'also routes to the root namespace that group milestones are routed by' do
+      expect(proxy.routing_options(options)).to eq({ routing: "project_#{project.id},n_#{root_group.id}" })
+    end
+
+    it 'does not route a search that is not routed by project' do
+      expect(proxy.routing_options(options.merge(public_and_internal_projects: true))).to eq({})
+    end
+  end
 end

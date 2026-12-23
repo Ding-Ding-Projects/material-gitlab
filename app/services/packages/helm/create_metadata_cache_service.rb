@@ -52,8 +52,10 @@ module Packages
         yaml_content.gsub(Gitlab::Regex.helm_index_app_version_quote_regex, '\1"\2"')
       end
 
+      # GenerateMetadataService applies the Helm filters per batch. Filtering here lets the planner
+      # pick a Helm index not ordered by id, which makes every each_batch boundary query O(N).
       def packages
-        ::Packages::Helm::PackagesFinder.new(project, channel, with_recent_limit: false).execute
+        project.packages
       end
 
       def metadata

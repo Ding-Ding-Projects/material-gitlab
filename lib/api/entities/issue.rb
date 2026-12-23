@@ -37,7 +37,9 @@ module API
 
         expose :closed_as_duplicate_of,
           documentation: { type: 'String', example: 'http://example.com/api/v4/projects/1/issues/75' } do |issue|
-          if issue.duplicated? && options[:current_user]&.can?(:read_issue, issue.duplicated_to)
+          current_user = options[:current_user]
+
+          if issue.duplicated? && current_user && Ability.allowed?(current_user, :read_issue, issue.duplicated_to)
             expose_url(
               api_v4_project_issue_path(id: issue.duplicated_to.project_id, issue_iid: issue.duplicated_to.iid)
             )
@@ -53,7 +55,11 @@ module API
 
       expose :severity,
         format_with: :upcase,
-        documentation: { type: "String", desc: "One of #{::IssuableSeverity.severities.keys.map(&:upcase)}" }
+        documentation: {
+          type: "String",
+          values: ::IssuableSeverity.severities.keys.map(&:upcase),
+          desc: 'The severity of the issue.'
+        }
 
       # Calculating the value of subscribed field triggers Markdown
       # processing. We can't do that for multiple issues / merge

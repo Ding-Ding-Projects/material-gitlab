@@ -17,8 +17,11 @@ module Keeps
   # ```
   class QuarantineFlakyTests < ::Gitlab::Housekeeper::Keep
     QUERY_URL_TEMPLATE = "https://gitlab.com/api/v4/projects/69718754/issues/?order_by=updated_at&state=opened&labels[]=test&labels[]=failure::flaky-test&labels[]=%<flakiness_label>s&not[labels][]=QA&not[labels][]=quarantine&per_page=20"
-    # https://rubular.com/r/OoeQIEwPkL1m7E
-    EXAMPLE_LINE_REGEX = /\bit (?<description_and_metadata>[\w'",: \#\{\}]*(?:,\n)?[\w\'",: ]+?) do$/m
+    EXAMPLE_LINE_REGEX = /
+      \A(?<indent>[ \t]*)(?<example_method>it|specify)[ ]++
+      (?:(?!\{)(?<description_and_metadata>[\w'",: \#{}]*(?:,\n)?[\w'",: ]+?)[ ])?
+      (?<block>do|\{[^\n]*\})$
+    /x
     FLAKINESS_LABELS = %w[flakiness::1 flakiness::2 severity::1].freeze
 
     def each_identified_change
@@ -56,7 +59,7 @@ module Keeps
     end
 
     def valid_flaky_issue?(flaky_issue)
-      match = flaky_issue['description'].match(%r{\| File URL \| \[`(?<filename>[\w\/\.]+)#L(?<line_number>\d+)`\]})
+      match = flaky_issue['description'].match(%r{\| File URL \| \[`(?<filename>[\w/.]+)#L(?<line_number>\d+)`\]})
       return false unless match
 
       filename = match[:filename]
@@ -92,14 +95,14 @@ module Keeps
     end
 
     def build_identifiers(flaky_issue)
-      match = flaky_issue['description'].match(%r{\| File URL \| \[`(?<filename>[\w\/\.]+)#L(?<line_number>\d+)`\]})
+      match = flaky_issue['description'].match(%r{\| File URL \| \[`(?<filename>[\w/.]+)#L(?<line_number>\d+)`\]})
       filename = match[:filename]
       line_number = match[:line_number]
       [self.class.name.demodulize, filename, line_number]
     end
 
     def prepare_change(change, flaky_issue)
-      match = flaky_issue['description'].match(%r{\| File URL \| \[`(?<filename>[\w\/\.]+)#L(?<line_number>\d+)`\]})
+      match = flaky_issue['description'].match(%r{\| File URL \| \[`(?<filename>[\w/.]+)#L(?<line_number>\d+)`\]})
       filename = match[:filename]
       line_number = match[:line_number].to_i - 1
 
@@ -112,10 +115,15 @@ module Keeps
 
       puts "Quarantining #{flaky_issue['web_url']} (#{description})"
 
-      file_lines[line_number].sub!(
-        EXAMPLE_LINE_REGEX,
-        "it \\k<description_and_metadata>, quarantine: '#{flaky_issue['web_url']}' do"
-      )
+      file_lines[line_number].sub!(EXAMPLE_LINE_REGEX) do
+        example = Regexp.last_match
+        description_and_metadata = example[:description_and_metadata] || 'nil'
+        arguments = "#{description_and_metadata}, quarantine: '#{flaky_issue['web_url']}'"
+        # Parentheses keep a brace block attached to the example method.
+        arguments = example[:block] == 'do' ? " #{arguments}" : "(#{arguments})"
+
+        "#{example[:indent]}#{example[:example_method]}#{arguments} #{example[:block]}"
+      end
 
       File.write(file, file_lines.join)
 

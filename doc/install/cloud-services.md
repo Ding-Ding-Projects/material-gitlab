@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Guidance for using managed cloud services for GitLab components.
 title: Use cloud services for GitLab components
 ---
@@ -28,11 +28,11 @@ For setup instructions, see
 
 Only full PostgreSQL deployments are supported. Services that implement the PostgreSQL wire protocol
 but are not full PostgreSQL deployments, such as [Amazon Aurora](https://aws.amazon.com/rds/aurora/)
-and [Google AlloyDB](https://cloud.google.com/alloydb), are incompatible with GitLab.
+and [Google AlloyDB](https://cloud.google.com/products/alloydb), are incompatible with GitLab.
 
 Services known to work include:
 
-- [Google Cloud SQL](https://cloud.google.com/sql/docs/postgres/high-availability#normal)
+- [Google Cloud SQL](https://docs.cloud.google.com/sql/docs/postgres/high-availability#normal)
 - [Amazon RDS](https://aws.amazon.com/rds/)
 - [Azure Database for PostgreSQL Flexible Server](https://azure.microsoft.com/en-gb/products/postgresql/)
 
@@ -45,7 +45,7 @@ When using read replicas, ensure all replica nodes have `hot_standby_feedback = 
 replication lag buildup.
 
 For GCP Cloud SQL in larger environments, use the
-[Enterprise Plus edition](https://cloud.google.com/sql/docs/editions-intro) for optimal performance.
+[Enterprise Plus edition](https://docs.cloud.google.com/sql/docs/postgres/editions-intro) for optimal performance.
 
 > [!note]
 > GCP Cloud SQL does not support `statement_timeout` as a database flag. Set it per database or user
@@ -63,17 +63,22 @@ Known limitations:
   with a cross-region read replica instead.
 - GCP Cloud SQL: read replicas for Geo can only be created within the same VPC and the same GCP
   project. For secondary sites in a different project, Cloud SQL cannot create the replica directly.
-  Configure [PostgreSQL logical replication manually](https://cloud.google.com/sql/docs/postgres/replication/configure-external-replica)
+  Configure [PostgreSQL logical replication manually](https://docs.cloud.google.com/sql/docs/postgres/replication/configure-external-replica)
   and then follow the [GitLab Geo external PostgreSQL setup](../administration/geo/setup/external_database.md).
 
 ### Connection pooling
 
 If your workload requires additional connection pooling beyond what PostgreSQL handles directly,
 deploy your own PgBouncer instance.
+Configure PgBouncer to:
 
-> [!note]
-> The GitLab-bundled PgBouncer only works with the bundled PostgreSQL and cannot be used with
-> external database services.
+- Use an authentication method that your database service supports, such as
+  [`auth_file`](https://www.pgbouncer.org/config.html#auth_file).
+- Run in [transaction pooling mode](../administration/postgresql/pgbouncer.md#pooling-mode).
+
+Do not use the bundled PgBouncer from the Linux package.
+The bundled PgBouncer is
+[supported only with PostgreSQL managed by the Linux package](../administration/postgresql/pgbouncer.md#authentication).
 
 The following provider-managed pooling solutions are not recommended:
 
@@ -99,7 +104,7 @@ The service must support:
 Services known to work include:
 
 - [Google Memorystore](https://cloud.google.com/memorystore)
-- [Amazon ElastiCache for Valkey](https://aws.amazon.com/elasticache/valkey/)
+- [Amazon ElastiCache for Valkey](https://aws.amazon.com/elasticache/)
 
 > [!note]
 > On AWS, use ElastiCache for Valkey 7.2. ElastiCache for Redis 7.2 is not available on AWS.

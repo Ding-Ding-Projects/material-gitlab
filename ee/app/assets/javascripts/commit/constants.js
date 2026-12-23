@@ -6,16 +6,16 @@ import {
   VERIFIED_CONFIG,
 } from '~/commit/constants';
 
-// eslint-disable-next-line import/export
+// eslint-disable-next-line import-x/export
 export * from '~/commit/constants';
 
-// eslint-disable-next-line import/export
+// eslint-disable-next-line import-x/export
 export const verificationStatuses = {
   ...verificationStatusesCE,
   VERIFIED_CA: 'VERIFIED_CA',
 };
 
-// eslint-disable-next-line import/export
+// eslint-disable-next-line import-x/export
 export const statusConfig = {
   ...statusConfigCE,
   [verificationStatuses.VERIFIED_CA]: {

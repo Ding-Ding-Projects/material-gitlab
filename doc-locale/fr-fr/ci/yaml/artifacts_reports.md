@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Types de rapports d'artefacts pour les résultats de tests, les analyses de sécurité, les vérifications de la qualité du code et les métriques de performance."
 title: "Types de rapports d'artefacts CI/CD"
 ---

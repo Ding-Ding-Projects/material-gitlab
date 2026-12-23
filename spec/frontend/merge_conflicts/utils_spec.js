@@ -13,18 +13,30 @@ describe('merge conflicts utils', () => {
   });
 
   describe('checkLineLengths', () => {
-    it('add empty lines to the left when right has more lines', () => {
-      const result = utils.checkLineLengths({ left: [1], right: [1, 2] });
+    describe('when right has more lines', () => {
+      let result;
 
-      expect(result.left).toHaveLength(result.right.length);
-      expect(result.left).toStrictEqual([1, { lineType: 'emptyLine', richText: '' }]);
+      beforeEach(() => {
+        result = utils.checkLineLengths({ left: [1], right: [1, 2] });
+      });
+
+      it('add empty lines to the left', () => {
+        expect(result.left).toHaveLength(result.right.length);
+        expect(result.left).toStrictEqual([1, { lineType: 'emptyLine', richText: '' }]);
+      });
     });
 
-    it('add empty lines to the right when left has more lines', () => {
-      const result = utils.checkLineLengths({ left: [1, 2], right: [1] });
+    describe('when left has more lines', () => {
+      let result;
 
-      expect(result.right).toHaveLength(result.left.length);
-      expect(result.right).toStrictEqual([1, { lineType: 'emptyLine', richText: '' }]);
+      beforeEach(() => {
+        result = utils.checkLineLengths({ left: [1, 2], right: [1] });
+      });
+
+      it('add empty lines to the right', () => {
+        expect(result.right).toHaveLength(result.left.length);
+        expect(result.right).toStrictEqual([1, { lineType: 'emptyLine', richText: '' }]);
+      });
     });
   });
 
@@ -45,29 +57,32 @@ describe('merge conflicts utils', () => {
   });
 
   describe('decorateLineForInlineView', () => {
-    it.each`
+    describe.each`
       type       | truthyProp
       ${'new'}   | ${'isHead'}
       ${'old'}   | ${'isOrigin'}
       ${'match'} | ${'hasMatch'}
-    `(
-      'when the type is $type decorates the line with $truthyProp set as true',
-      ({ type, truthyProp }) => {
-        expect(utils.decorateLineForInlineView({ type, rich_text: 'rich' }, 1, true)).toStrictEqual(
-          {
-            id: 1,
-            hasConflict: true,
-            isHead: false,
-            isOrigin: false,
-            hasMatch: false,
-            richText: 'rich',
-            isSelected: false,
-            isUnselected: false,
-            [truthyProp]: true,
-          },
-        );
-      },
-    );
+    `('when the type is $type', ({ type, truthyProp }) => {
+      let result;
+
+      beforeEach(() => {
+        result = utils.decorateLineForInlineView({ type, rich_text: 'rich' }, 1, true);
+      });
+
+      it(`decorates the line with ${truthyProp} set as true`, () => {
+        expect(result).toStrictEqual({
+          id: 1,
+          hasConflict: true,
+          isHead: false,
+          isOrigin: false,
+          hasMatch: false,
+          richText: 'rich',
+          isSelected: false,
+          isUnselected: false,
+          [truthyProp]: true,
+        });
+      });
+    });
   });
 
   describe('getLineForParallelView', () => {

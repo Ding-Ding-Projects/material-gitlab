@@ -26,7 +26,7 @@ RSpec.describe MergeRequests::MergeOrchestrationService, feature_category: :code
   end
 
   describe '#execute' do
-    subject { service.execute(merge_request) }
+    subject(:execute_service) { service.execute(merge_request) }
 
     include_context 'fresh repository'
 
@@ -44,7 +44,7 @@ RSpec.describe MergeRequests::MergeOrchestrationService, feature_category: :code
             expect(service).to receive(:execute).with(merge_request).and_call_original
           end
 
-          subject
+          execute_service
 
           expect(merge_request).to be_auto_merge_enabled
 
@@ -62,7 +62,7 @@ RSpec.describe MergeRequests::MergeOrchestrationService, feature_category: :code
             .to receive(:merge_async).with(user.id, merge_params)
             .and_call_original
 
-          subject
+          execute_service
 
           merge_request.reset
           expect(merge_request).to be_merged
@@ -73,11 +73,11 @@ RSpec.describe MergeRequests::MergeOrchestrationService, feature_category: :code
 
     context 'when merge request is not mergeable' do
       before do
-        allow(merge_request).to receive(:mergeable?) { false }
+        allow(merge_request).to receive(:mergeable?).and_return(false)
       end
 
       it 'does nothing' do
-        subject
+        execute_service
 
         expect(merge_request).not_to be_auto_merge_enabled
         expect(merge_request).not_to be_merged
@@ -86,7 +86,7 @@ RSpec.describe MergeRequests::MergeOrchestrationService, feature_category: :code
   end
 
   describe '#can_merge?' do
-    subject { service.can_merge?(merge_request) }
+    subject(:can_merge) { service.can_merge?(merge_request) }
 
     include_context 'fresh repository'
 
@@ -104,7 +104,7 @@ RSpec.describe MergeRequests::MergeOrchestrationService, feature_category: :code
   end
 
   describe '#preferred_auto_merge_strategy' do
-    subject { service.preferred_auto_merge_strategy(merge_request) }
+    subject(:preferred_strategy) { service.preferred_auto_merge_strategy(merge_request) }
 
     include_context 'fresh repository'
 

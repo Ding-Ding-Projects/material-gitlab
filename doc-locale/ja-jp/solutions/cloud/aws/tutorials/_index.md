@@ -5,6 +5,6 @@ info: This page is owned by the Solutions Architecture team.
 title: AWSソリューション
 ---
 
-このドキュメントは、GitLabをAmazon Web Services（AWS）と連携させて利用することに関するソリューションを扱っています。
+このドキュメントでは、Amazon Web Services（AWS）上で、またはAWSと連携させてGitLabを活用するためのソリューションについて説明します。
 
-- [GitLab.comプロジェクトへの認証アクセス用にAWS ECRプルスルーキャッシュを設定する](aws_ecr_pull_through_cache.md)
+- [GitLab.comプロジェクトへの認証済みアクセス用にAWS ECRプルスルーキャッシュを設定する](aws_ecr_pull_through_cache.md)

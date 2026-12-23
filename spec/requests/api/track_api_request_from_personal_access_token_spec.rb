@@ -134,10 +134,6 @@ RSpec.describe API::TrackAPIRequestFromPersonalAccessToken, :request_store,
         let(:target_endpoint) { denied_endpoint }
         let(:headers) { { 'Private-Token' => granular_pat.token } }
 
-        before do
-          stub_feature_flags(granular_personal_access_tokens: true)
-        end
-
         # The denial raises GranularPermissionsError, which is converted to a 403 by APIGuard's
         # `rescue_from` responder (lib/api/api_guard.rb, GranularPermissionsError -> Bearer::Forbidden)
         # *after* this middleware's `after` hook runs, so `context.status` is still 200 here.

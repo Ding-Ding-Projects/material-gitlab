@@ -11,7 +11,7 @@ resources :merge_requests, concerns: :awardable, except: [:new, :create, :show],
     post :toggle_subscription
     post :remove_wip
     post :assign_related_issues
-    get :discussions, format: :json
+    get :discussions
     post :rebase
     get :test_reports
     get :exposed_artifacts
@@ -43,6 +43,8 @@ resources :merge_requests, concerns: :awardable, except: [:new, :create, :show],
       get :commits, defaults: { tab: 'commits' }
       get :pipelines, defaults: { tab: 'pipelines' }
       get :diffs, to: 'merge_requests#diffs', defaults: { tab: 'diffs' }
+      get :reports, to: 'merge_requests#reports', defaults: { tab: 'reports' }
+      get '/reports(/*vueroute)', to: 'merge_requests#reports', defaults: { tab: 'reports' }
     end
 
     get :diff_for_path, controller: 'merge_requests/diffs'
@@ -68,7 +70,6 @@ resources :merge_requests, concerns: :awardable, except: [:new, :create, :show],
   collection do
     get :diff_for_path
     post :bulk_update
-    post :export_csv
   end
 
   scope module: :merge_requests do

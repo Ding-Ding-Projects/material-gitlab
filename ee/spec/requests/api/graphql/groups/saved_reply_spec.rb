@@ -75,6 +75,42 @@ RSpec.describe 'Group saved reply', feature_category: :code_review_workflow do
     end
   end
 
+  describe 'granular PAT authorization' do
+    let_it_be(:private_group) { create(:group, :private, maintainers: user) }
+    let_it_be(:private_saved_reply) { create(:group_saved_reply, group: private_group) }
+
+    let(:boundary_object) { private_group }
+    let(:request) do
+      post_graphql(query, token: { personal_access_token: pat },
+        variables: { groupPath: private_group.full_path, saved_reply_id: private_saved_reply.to_global_id })
+    end
+
+    before do
+      stub_licensed_features(group_saved_replies: true)
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_group, :read_saved_reply]
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_group do
+      let(:parent_data_path) { %i[group] }
+      let(:field_data_path) { %i[group saved_reply] }
+    end
+
+    context 'when a granular token reads the group and its saved replies' do
+      let(:pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(private_group),
+          permissions: %w[read_group read_saved_reply])
+      end
+
+      it 'returns the saved reply', :aggregate_failures do
+        request
+
+        expect(graphql_errors).to be_nil
+        expect(saved_reply_graphl_response).to match(a_graphql_entity_for(private_saved_reply, :name, :content))
+      end
+    end
+  end
+
   def saved_reply_graphl_response
     graphql_dig_at(graphql_data, :group, :saved_reply)
   end

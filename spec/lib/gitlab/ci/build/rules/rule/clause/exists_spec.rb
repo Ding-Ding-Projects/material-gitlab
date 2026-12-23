@@ -145,6 +145,31 @@ RSpec.describe Gitlab::Ci::Build::Rules::Rule::Clause::Exists, feature_category:
 
           it { is_expected.to be_falsey }
         end
+
+        context 'when non-matching paths sort both before and after the matching path' do
+          let_it_be(:project) do
+            create(:project, :small_repo, files: {
+              'README.md' => '', 'a.txt' => '', 'b.txt' => '', 'c.txt' => '',
+              'docs/guide.md' => '', 'src/main.rs' => '', 'z.txt' => ''
+            })
+          end
+
+          let(:globs) { ['docs/'] }
+
+          it { is_expected.to be_truthy }
+
+          context 'when a sibling path shares the directory name as a prefix' do
+            let(:globs) { ['doc/'] }
+
+            it { is_expected.to be_falsey }
+          end
+
+          context 'when the directory sorts after every path' do
+            let(:globs) { ['z/'] }
+
+            it { is_expected.to be_falsey }
+          end
+        end
       end
 
       context 'when a file path is in a variable' do
@@ -258,10 +283,55 @@ RSpec.describe Gitlab::Ci::Build::Rules::Rule::Clause::Exists, feature_category:
             it { is_expected.to be_falsey }
           end
 
+          context 'with request store caching', :request_store do
+            def gitaly_calls_for_another_clause(clause)
+              before = Gitlab::GitalyClient.get_request_count
+              result = described_class.new(clause).satisfied_by?(pipeline, context)
+
+              [result, Gitlab::GitalyClient.get_request_count - before]
+            end
+
+            it 'does not call Gitaly again for the same project and ref', :aggregate_failures do
+              first_result, first_calls = gitaly_calls_for_another_clause(clause)
+              second_result, second_calls = gitaly_calls_for_another_clause(clause)
+
+              expect(first_result).to be_truthy
+              expect(first_calls).to be > 0
+              expect(second_result).to be_truthy
+              expect(second_calls).to eq(0)
+            end
+
+            it 'does not reuse the file list of another ref', :aggregate_failures do
+              branch_clause = clause.merge(paths: ['file_on_new_branch.txt'])
+
+              expect(gitaly_calls_for_another_clause(branch_clause).first).to be_falsey
+              expect(gitaly_calls_for_another_clause(branch_clause.merge(ref: 'new_branch')).first).to be_truthy
+            end
+
+            it 'does not reuse the pattern match of another ref', :aggregate_failures do
+              branch_clause = clause.merge(paths: ['**/file_on_new_branch.txt'])
+
+              expect(gitaly_calls_for_another_clause(branch_clause).first).to be_falsey
+              expect(gitaly_calls_for_another_clause(branch_clause.merge(ref: 'new_branch')).first).to be_truthy
+            end
+          end
+
           context 'when the project path contains a variable' do
             let(:globs) { ['$FILE_TXT'] }
 
             it { is_expected.to be_truthy }
+          end
+
+          context 'when the project repository is empty' do
+            let_it_be(:empty_project) { create(:project, :empty_repo) }
+
+            let(:project_path) { empty_project.full_path }
+
+            before_all do
+              empty_project.add_developer(user)
+            end
+
+            it { is_expected.to be_falsey }
           end
 
           context 'when the project path is invalid' do

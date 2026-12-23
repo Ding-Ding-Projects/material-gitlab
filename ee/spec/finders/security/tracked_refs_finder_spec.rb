@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Security::TrackedRefsFinder, feature_category: :vulnerability_management do
-  let_it_be(:project) { create(:project, :repository) }
+  let_it_be(:project) { create(:project) }
   let_it_be(:user) { create(:user) }
   let_it_be(:main_branch) { create(:security_project_tracked_context, :tracked, :default, project: project) }
   let_it_be(:tag_ref) do
@@ -12,6 +12,10 @@ RSpec.describe Security::TrackedRefsFinder, feature_category: :vulnerability_man
 
   let_it_be(:untracked_ref) do
     create(:security_project_tracked_context, :untracked, project: project, context_name: 'untracked-branch')
+  end
+
+  let_it_be(:deleting_ref) do
+    create(:security_project_tracked_context, :deleting, project: project, context_name: 'deleting-branch')
   end
 
   before do
@@ -25,7 +29,7 @@ RSpec.describe Security::TrackedRefsFinder, feature_category: :vulnerability_man
       context 'with no state filter' do
         subject(:finder) { described_class.new(project, user) }
 
-        it 'returns all refs for the project' do
+        it 'returns all refs for the project except refs that are being deleted' do
           expect(finder.execute).to contain_exactly(main_branch, tag_ref, untracked_ref)
         end
       end

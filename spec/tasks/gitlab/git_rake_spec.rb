@@ -3,8 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe 'gitlab:git rake tasks', :silence_stdout do
-  let(:base_path) { 'tmp/tests/default_storage' }
-  let!(:project) { create(:project, :repository) }
+  let!(:project) { create(:project, :small_repo) }
 
   before do
     Rake.application.rake_require 'tasks/gitlab/git'
@@ -20,8 +19,8 @@ RSpec.describe 'gitlab:git rake tasks', :silence_stdout do
     end
 
     it 'outputs the integrity check for specific project IDs' do
-      project2 = create(:project, :repository)
-      project3 = create(:project, :repository)
+      project2 = create(:project, :small_repo)
+      project3 = create(:project, :small_repo)
 
       stub_env('PROJECT_IDS', "#{project.id},#{project3.id}")
 
@@ -37,12 +36,18 @@ RSpec.describe 'gitlab:git rake tasks', :silence_stdout do
       ).to_stdout
     end
 
-    it 'raises StandardError for fsck task' do
-      allow_next_found_instance_of(Project) do |project|
-        allow(project.repository).to receive(:fsck).and_raise(StandardError)
+    it 'reports StandardError for fsck task without re-raising' do
+      allow_next_found_instance_of(Project) do |p|
+        allow(p).to receive(:repository).and_wrap_original do |original|
+          repo = original.call
+          allow(repo).to receive(:fsck).and_raise(StandardError, 'fsck failed')
+          repo
+        end
       end
 
-      expect { run_rake_task('gitlab:git:fsck') }.to raise_error(StandardError)
+      expect { run_rake_task('gitlab:git:fsck') }.to output(
+        /The following repositories reported errors/
+      ).to_stdout
     end
   end
 

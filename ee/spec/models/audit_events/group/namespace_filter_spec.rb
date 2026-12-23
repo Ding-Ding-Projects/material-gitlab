@@ -17,6 +17,43 @@ RSpec.describe AuditEvents::Group::NamespaceFilter, feature_category: :audit_eve
     it { is_expected.to validate_presence_of(:external_streaming_destination) }
     it { is_expected.to validate_uniqueness_of(:namespace).scoped_to(:external_streaming_destination_id) }
 
+    describe 'namespace filters limit' do
+      let(:filter) do
+        build(:audit_events_streaming_group_namespace_filters, external_streaming_destination: destination,
+          namespace: create(:group, parent: destination.group))
+      end
+
+      before do
+        4.times do
+          create(:audit_events_streaming_group_namespace_filters, external_streaming_destination: destination,
+            namespace: create(:group, parent: destination.group))
+        end
+      end
+
+      it 'allows the fifth filter for a destination' do
+        expect(filter).to be_valid
+      end
+
+      context 'when the destination already has 5 filters' do
+        before do
+          create(:audit_events_streaming_group_namespace_filters, external_streaming_destination: destination,
+            namespace: create(:group, parent: destination.group))
+        end
+
+        it 'returns error' do
+          expect(filter).to be_invalid
+          expect(filter.errors.full_messages)
+            .to contain_exactly(_('Namespace filters are limited to 5 per destination'))
+        end
+
+        it 'does not run on update' do
+          existing_filter = destination.namespace_filters.order(:id).first
+
+          expect(existing_filter.update(namespace: create(:group, parent: destination.group))).to be true
+        end
+      end
+    end
+
     describe 'validates external destination with namespace' do
       let_it_be(:grandparent_group) { create(:group) }
       let_it_be(:parent_group) { create(:group, parent: grandparent_group) }

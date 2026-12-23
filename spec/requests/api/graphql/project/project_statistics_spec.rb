@@ -48,4 +48,11 @@ RSpec.describe 'rendering project statistics', feature_category: :shared do
       expect(graphql_data['project']['statistics']).to be_blank
     end
   end
+
+  it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type', :read_project do
+    let_it_be_with_reload(:project) { create(:project, :private) }
+    let(:boundary_object) { project }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    let(:skipped_data_path) { %i[project statistics packages_size] }
+  end
 end

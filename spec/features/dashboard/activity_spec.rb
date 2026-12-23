@@ -3,7 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe 'Dashboard > Activity', :js, feature_category: :user_profile do
-  let(:user) { create(:user) }
+  let_it_be(:user) { create(:user) }
+
   let(:current_organization) { user.organization }
   let(:page_path) { activity_dashboard_path }
 
@@ -49,7 +50,7 @@ RSpec.describe 'Dashboard > Activity', :js, feature_category: :user_profile do
   end
 
   context 'event filters' do
-    let(:project) { create(:project, :repository) }
+    let_it_be(:project) { create(:project, :repository) }
 
     let(:merge_request) do
       create(:merge_request, author: user, source_project: project, target_project: project)
@@ -99,9 +100,11 @@ RSpec.describe 'Dashboard > Activity', :js, feature_category: :user_profile do
       create(:event, :created, project: project, target: issue, author: user)
     end
 
-    before do
+    before_all do
       project.add_maintainer(user)
+    end
 
+    before do
       visit activity_dashboard_path
       wait_for_requests
     end
@@ -124,11 +127,11 @@ RSpec.describe 'Dashboard > Activity', :js, feature_category: :user_profile do
 
       within '.content_list' do
         expect(page).to have_content('pushed new branch')
-        expect(page).not_to have_content('joined')
-        expect(page).not_to have_content('accepted')
-        expect(page).not_to have_content('closed')
-        expect(page).not_to have_content('commented on')
-        expect(page).not_to have_content('opened issue')
+        expect(page).to have_no_content('joined')
+        expect(page).to have_no_content('accepted')
+        expect(page).to have_no_content('closed')
+        expect(page).to have_no_content('commented on')
+        expect(page).to have_no_content('opened issue')
       end
     end
 
@@ -137,12 +140,12 @@ RSpec.describe 'Dashboard > Activity', :js, feature_category: :user_profile do
       wait_for_requests
 
       within '.content_list' do
-        expect(page).not_to have_content('pushed new branch')
-        expect(page).not_to have_content('joined')
+        expect(page).to have_no_content('pushed new branch')
+        expect(page).to have_no_content('joined')
         expect(page).to have_content('accepted')
-        expect(page).not_to have_content('closed')
-        expect(page).not_to have_content('commented on')
-        expect(page).not_to have_content('opened issue')
+        expect(page).to have_no_content('closed')
+        expect(page).to have_no_content('commented on')
+        expect(page).to have_no_content('opened issue')
       end
     end
 
@@ -151,12 +154,12 @@ RSpec.describe 'Dashboard > Activity', :js, feature_category: :user_profile do
       wait_for_requests
 
       within '.content_list' do
-        expect(page).not_to have_content('pushed new branch')
-        expect(page).not_to have_content('joined')
-        expect(page).not_to have_content('accepted')
-        expect(page).not_to have_content('closed')
-        expect(page).not_to have_content('commented on')
-        expect(page).not_to have_content('closed milestone')
+        expect(page).to have_no_content('pushed new branch')
+        expect(page).to have_no_content('joined')
+        expect(page).to have_no_content('accepted')
+        expect(page).to have_no_content('closed')
+        expect(page).to have_no_content('commented on')
+        expect(page).to have_no_content('closed milestone')
         expect(page).to have_content('opened issue')
       end
     end
@@ -166,12 +169,12 @@ RSpec.describe 'Dashboard > Activity', :js, feature_category: :user_profile do
       wait_for_requests
 
       within '.content_list' do
-        expect(page).not_to have_content('pushed new branch')
-        expect(page).not_to have_content('joined')
-        expect(page).not_to have_content('accepted')
-        expect(page).not_to have_content('closed')
+        expect(page).to have_no_content('pushed new branch')
+        expect(page).to have_no_content('joined')
+        expect(page).to have_no_content('accepted')
+        expect(page).to have_no_content('closed')
         expect(page).to have_content('commented on')
-        expect(page).not_to have_content('opened issue')
+        expect(page).to have_no_content('opened issue')
       end
     end
 
@@ -180,12 +183,12 @@ RSpec.describe 'Dashboard > Activity', :js, feature_category: :user_profile do
       wait_for_requests
 
       within '.content_list' do
-        expect(page).not_to have_content('pushed new branch')
+        expect(page).to have_no_content('pushed new branch')
         expect(page).to have_content('joined')
-        expect(page).not_to have_content('accepted')
-        expect(page).not_to have_content('closed')
-        expect(page).not_to have_content('commented on')
-        expect(page).not_to have_content('opened issue')
+        expect(page).to have_no_content('accepted')
+        expect(page).to have_no_content('closed')
+        expect(page).to have_no_content('commented on')
+        expect(page).to have_no_content('opened issue')
       end
     end
 
@@ -197,11 +200,11 @@ RSpec.describe 'Dashboard > Activity', :js, feature_category: :user_profile do
 
       within '.content_list' do
         expect(page).to have_content('pushed new branch')
-        expect(page).not_to have_content('joined')
-        expect(page).not_to have_content('accepted')
-        expect(page).not_to have_content('closed')
-        expect(page).not_to have_content('commented on')
-        expect(page).not_to have_content('opened issue')
+        expect(page).to have_no_content('joined')
+        expect(page).to have_no_content('accepted')
+        expect(page).to have_no_content('closed')
+        expect(page).to have_no_content('commented on')
+        expect(page).to have_no_content('opened issue')
       end
     end
   end

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe CloudConnector::StatusChecks::Probes::EndToEndProbe, feature_category: :duo_setting do
+RSpec.describe CloudConnector::StatusChecks::Probes::EndToEndProbe, feature_category: :duo_service_infra do
   let(:probe) { described_class.new(user) }
   let(:user) { build(:user) }
 

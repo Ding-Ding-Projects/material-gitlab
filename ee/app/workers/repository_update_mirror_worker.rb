@@ -10,10 +10,15 @@ class RepositoryUpdateMirrorWorker
   worker_has_external_dependencies!
   include ProjectStartImport
   include Repositories::MirrorUpdateMetrics
+  include Sidekiq::InterruptionsExhausted
 
-  feature_category :source_code_management
+  feature_category :repository_services
 
   sidekiq_options retry: false, status_expiration: Gitlab::Import::StuckImportJob::IMPORT_JOBS_EXPIRATION
+
+  sidekiq_interruptions_exhausted do |job|
+    new.perform_failure(job['args'].first, job['jid'])
+  end
 
   attr_accessor :project, :repository, :current_user
 
@@ -26,6 +31,14 @@ class RepositoryUpdateMirrorWorker
                 .find_by_id(project_id)
 
     return unless project
+
+    if ::Import::Sync::Projects::WritePolicy.repository_mirroring_blocked?(project)
+      # import_state is already `scheduled` by the time this job runs (see
+      # EE::Project#add_import_job); leaving it there instead of failing it would hold
+      # mirror capacity until it eventually times out as a misleading "Import timed out".
+      fail_mirror(project, 'GitHub updates control repository mirroring')
+      return
+    end
 
     @current_user = project.mirror_user || project.creator
 
@@ -43,6 +56,20 @@ class RepositoryUpdateMirrorWorker
 
     fail_mirror(project, ex.message)
     raise UpdateError, "#{ex.class}: #{ex.message}"
+  end
+
+  # Called by reliable fetch once the job has been interrupted too many times.
+  # Without this the import state stays `started` until StuckImportJob sweeps it 24h later.
+  # The jid check stops a late quarantine from failing a newer run of the same mirror.
+  def perform_failure(project_id, jid)
+    self.jid = jid
+
+    project = Project.with_import_state.find_by_id(project_id)
+    import_state = project&.import_state
+    return unless import_state&.scheduled? || import_state&.started?
+    return unless import_state.jid == jid
+
+    fail_mirror(project, 'Mirror update reached the maximum number of interruptions')
   end
 
   private

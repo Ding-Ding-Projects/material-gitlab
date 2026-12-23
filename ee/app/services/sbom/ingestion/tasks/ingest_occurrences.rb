@@ -50,12 +50,13 @@ module Sbom
               highest_severity: vulnerability_info.highest_severity,
               vulnerability_count: vulnerability_info.count,
               traversal_ids: project.namespace.traversal_ids,
-              archived: project.archived,
+              archived: archived?,
               ancestors: occurrence_map.ancestors,
               reachability: occurrence_map.reachability
             }
 
             occurrence_map.vulnerability_ids = vulnerability_info.vulnerability_ids
+            occurrence_map.vulnerability_finding_ids_map = vulnerability_info.finding_ids_by_vulnerability
 
             if attributes_changed?(new_attributes)
               # Remove updated items from the list so that we don't have to iterate over them
@@ -112,6 +113,11 @@ module Sbom
           LicensesFetcher.new(project, occurrence_maps)
         end
         strong_memoize_attr :licenses
+
+        def archived?
+          project.self_or_ancestors_archived?
+        end
+        strong_memoize_attr :archived?
       end
     end
   end

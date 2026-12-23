@@ -20,7 +20,7 @@ RSpec.describe 'Maintainer manages group runners related to project', feature_ca
       it 'group runners are not available' do
         visit_group_runners_tab
 
-        expect(page).not_to have_content "To register them, go to the group's Runners page."
+        expect(page).to have_no_content "To register them, go to the group's Runners page."
         expect(page).to have_content 'Ask your group owner to set up a group runner'
       end
     end
@@ -36,7 +36,7 @@ RSpec.describe 'Maintainer manages group runners related to project', feature_ca
         expect(page).to have_content 'This group does not have any group runners yet.'
 
         expect(page).to have_content "To register them, go to the group's Runners page."
-        expect(page).not_to have_content 'Ask your group owner to set up a group runner'
+        expect(page).to have_no_content 'Ask your group owner to set up a group runner'
       end
     end
 
@@ -48,7 +48,7 @@ RSpec.describe 'Maintainer manages group runners related to project', feature_ca
 
             expect(page).to have_content 'This group does not have any group runners yet.'
 
-            expect(page).not_to have_content "To register them, go to the group's Runners page."
+            expect(page).to have_no_content "To register them, go to the group's Runners page."
             expect(page).to have_content 'Ask your group owner to set up a group runner.'
           end
         end

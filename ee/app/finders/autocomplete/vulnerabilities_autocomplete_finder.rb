@@ -47,13 +47,16 @@ module Autocomplete
     # in further iterations. For more context, see:
     # https://gitlab.com/gitlab-org/gitlab/-/merge_requests/175947#note_2289221607
 
+    PROJECT_BATCH_SIZE = 10
+    private_constant :PROJECT_BATCH_SIZE
+
     def group_vulnerabilities
       result = ::Vulnerability.none
 
       vulnerable.all_projects
                 .has_vulnerabilities
                 .visible_to_user_and_access_level(current_user, ::Gitlab::Access::DEVELOPER)
-                .each_batch(of: 10) do |projects|
+                .each_batch(of: PROJECT_BATCH_SIZE) do |projects|
         result += ::Security::VulnerabilityReadsFinder # rubocop: disable CodeReuse/Finder
                     .new(vulnerable, project_id: projects.pluck_primary_key)
                     .execute
@@ -61,10 +64,13 @@ module Autocomplete
                     .with_limit(DEFAULT_AUTOCOMPLETE_LIMIT)
                     .order_id_desc
                     .as_vulnerabilities
-        break if result.length > DEFAULT_AUTOCOMPLETE_LIMIT
+
+        break if result.length >= DEFAULT_AUTOCOMPLETE_LIMIT
       end
 
-      result
+      # Each batch contributes up to the limit, so the accumulated result can
+      # exceed it. The project branch is already capped by its single query.
+      result.first(DEFAULT_AUTOCOMPLETE_LIMIT)
     end
 
     def project_vulnerabilities

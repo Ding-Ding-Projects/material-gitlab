@@ -85,10 +85,9 @@ RSpec.describe ProtectedBranches::UpdateService, feature_category: :compliance_m
     end
 
     context 'when the submitted push access levels match the stored levels' do
-      # Non-GraphQL callers (REST API, settings form) resubmit the full push
-      # access state on every save even when only merge access changed. Echoing
-      # back unchanged push levels must not be read as a push-access change and
-      # blocked by the policy.
+      # REST API and settings-form callers resubmit the full push access state on
+      # every save. Echoing back unchanged push levels must not be treated as a
+      # push-access change and blocked by the policy.
       let(:params) do
         {
           name: branch_name,
@@ -129,6 +128,16 @@ RSpec.describe ProtectedBranches::UpdateService, feature_category: :compliance_m
 
       it 'raises' do
         expect { service.execute(protected_branch) }.to raise_error(::Gitlab::Access::AccessDeniedError)
+      end
+
+      context 'when the policy is disabled' do
+        before do
+          approval_policy_blocking_protected_branches.update!(enabled: false)
+        end
+
+        it 'does not raise' do
+          expect { service.execute(protected_branch) }.not_to raise_error
+        end
       end
 
       context 'when the matching rule is soft-deleted' do

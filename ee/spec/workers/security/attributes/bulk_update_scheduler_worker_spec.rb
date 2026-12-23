@@ -200,43 +200,6 @@ RSpec.describe Security::Attributes::BulkUpdateSchedulerWorker, feature_category
           worker.perform(group_ids, project_ids, attribute_ids, mode, user_id)
         end
       end
-
-      context 'when security_bulk_operations_notifications feature flag is disabled' do
-        before do
-          stub_feature_flags(security_bulk_operations_notifications: false)
-        end
-
-        it 'schedules the legacy BulkUpdateWorker instead' do
-          expect(Security::Attributes::BulkUpdateWorker).to receive(:perform_in)
-            .with(0.seconds, match_array([project1.id, project2.id]), attribute_ids, mode, user_id)
-
-          worker.perform(group_ids, project_ids, attribute_ids, mode, user_id)
-        end
-
-        it 'does not create a background operation' do
-          expect(Gitlab::BackgroundOperations::RedisStore).not_to receive(:create_operation)
-
-          worker.perform(group_ids, project_ids, attribute_ids, mode, user_id)
-        end
-
-        context 'with multiple batches' do
-          let(:projects) { create_list(:project, 3, namespace: namespace) }
-          let(:project_ids) { projects.map(&:id) }
-
-          before do
-            stub_const("#{described_class}::BATCH_SIZE", 2)
-          end
-
-          it 'schedules multiple BulkUpdateWorker jobs with delays' do
-            expect(Security::Attributes::BulkUpdateWorker).to receive(:perform_in)
-              .with(0, anything, attribute_ids, mode, user_id)
-            expect(Security::Attributes::BulkUpdateWorker).to receive(:perform_in)
-              .with(1.second, anything, attribute_ids, mode, user_id)
-
-            worker.perform(group_ids, project_ids, attribute_ids, mode, user_id)
-          end
-        end
-      end
     end
 
     context 'when user does not exist' do

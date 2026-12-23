@@ -118,6 +118,13 @@ RSpec.describe Oauth::ApplicationsController, feature_category: :system_access d
 
       it { is_expected.to have_gitlab_http_status(:ok) }
 
+      it 'sets the data context with the user' do
+        expect(Gitlab::Current::DataContext).to receive(:new)
+          .with(organization: nil, user: user).and_call_original
+
+        get_index
+      end
+
       it 'sets the total count' do
         get_index
 
@@ -152,8 +159,6 @@ RSpec.describe Oauth::ApplicationsController, feature_category: :system_access d
             stub_feature_flags(iam_svc_oauth: user)
           end
 
-          # Cross-cell exclusion via `with_application` is uncovered until
-          # the FK is relaxed in https://gitlab.com/gitlab-org/gitlab/-/issues/598701.
           it 'dedupes token and consent for the same application, preferring the consent' do
             get_index
 
@@ -196,6 +201,94 @@ RSpec.describe Oauth::ApplicationsController, feature_category: :system_access d
               records = assigns(:authorized_records)
               expect(records.first).to eq(shared_app_consent)
               expect(records.last).to eq(token_only)
+            end
+          end
+
+          context 'with a consent for an application registered on another cell' do
+            let_it_be(:cross_cell_consent) { create(:oauth_consent, :cross_cell, user: user) }
+
+            let(:iam_response) do
+              ::Gitlab::Iam::Auth::V1::InternalOAuthClientsServiceGetClientResponse.new(
+                client: ::Gitlab::Iam::Auth::V1::ManagedClient.new(
+                  client_id: cross_cell_consent.client_id,
+                  client_name: 'Remote app',
+                  owner: 'Jane Doe',
+                  created_at: Google::Protobuf::Timestamp.new(seconds: 1.day.ago.to_i)
+                )
+              )
+            end
+
+            before do
+              allow_next_instance_of(Authn::IamService::GrpcClient) do |client|
+                allow(client).to receive(:get_oauth_application)
+                  .with(client_id: cross_cell_consent.client_id)
+                  .and_return(iam_response)
+              end
+            end
+
+            it 'lists the consent with the application IAM returned', :aggregate_failures do
+              get_index
+
+              records = assigns(:authorized_records)
+              expect(records).to contain_exactly(shared_app_consent, cross_cell_consent)
+
+              remote_application = records.find { |record| record == cross_cell_consent }.remote_application
+              expect(remote_application).to have_attributes(name: 'Remote app', owner_label: 'Jane Doe')
+              expect(remote_application).not_to be_placeholder
+            end
+
+            it 'asks IAM only about consents without a local application' do
+              expect_next_instance_of(Authn::IamService::GrpcClient) do |client|
+                expect(client).to receive(:get_oauth_application)
+                  .once
+                  .with(client_id: cross_cell_consent.client_id)
+                  .and_return(iam_response)
+              end
+
+              get_index
+            end
+
+            it 'looks up no consent grant for a granular consent without a local application' do
+              Authn::OauthConsent.id_in(cross_cell_consent.id).update_all(granted_scopes: %w[granular])
+
+              get_index
+
+              expect(assigns(:granted_scopes)).to eq({})
+            end
+
+            context 'when IAM does not know the application' do
+              before do
+                allow_next_instance_of(Authn::IamService::GrpcClient) do |client|
+                  allow(client).to receive(:get_oauth_application)
+                    .and_raise(Authn::IamService::GrpcClient::RequestError.new('not found', reason: :not_found))
+                end
+              end
+
+              it 'drops the consent' do
+                get_index
+
+                expect(assigns(:authorized_records)).to contain_exactly(shared_app_consent)
+              end
+            end
+
+            context 'when IAM cannot answer' do
+              before do
+                allow_next_instance_of(Authn::IamService::GrpcClient) do |client|
+                  allow(client).to receive(:get_oauth_application)
+                    .and_raise(Authn::IamService::GrpcClient::RequestError.new('unavailable', reason: :unavailable))
+                end
+              end
+
+              it 'keeps the consent with a placeholder named after the client id', :aggregate_failures do
+                get_index
+
+                records = assigns(:authorized_records)
+                expect(records).to contain_exactly(shared_app_consent, cross_cell_consent)
+
+                remote_application = records.find { |record| record == cross_cell_consent }.remote_application
+                expect(remote_application).to be_placeholder
+                expect(remote_application.name).to eq(cross_cell_consent.client_id)
+              end
             end
           end
         end
@@ -300,6 +393,17 @@ RSpec.describe Oauth::ApplicationsController, feature_category: :system_access d
         end
       end
 
+      context 'when the backend-only granular scope is submitted' do
+        let(:scopes) { %w[api granular] }
+
+        it 'drops the granular scope' do
+          subject
+
+          expect(response).to render_template :show
+          expect(Authn::OauthApplication.last.scopes.to_a).to eq(['api'])
+        end
+      end
+
       context 'when scopes are invalid' do
         let(:scopes) { %w[api foo] }
 
@@ -308,7 +412,7 @@ RSpec.describe Oauth::ApplicationsController, feature_category: :system_access d
         it 'shows an error for invalid scopes' do
           subject
 
-          expect(response.body).to include 'Scopes doesn&#39;t match configured on the server.'
+          expect(response.body).to include 'Scopes doesn&#39;t match those configured on the server.'
           expect(response).to render_template('doorkeeper/applications/index')
         end
       end

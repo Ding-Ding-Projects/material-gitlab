@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authorization
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 description: "Configurer la limitation du débit en cas d'abus Git pour restreindre et bannir automatiquement les utilisateurs qui dépassent les limites de téléchargement de dépôt définies sur une instance GitLab"
 title: Taux limite avant abus de Git (administration)

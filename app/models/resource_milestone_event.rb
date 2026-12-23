@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 class ResourceMilestoneEvent < ResourceTimeboxEvent
-  include EachBatch
   include Import::HasImportSource
 
   belongs_to :milestone

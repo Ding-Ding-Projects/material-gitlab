@@ -2,14 +2,13 @@
 
 require 'spec_helper'
 
-RSpec.describe DependencyProxy::CleanupDependencyProxyWorker, type: :worker, feature_category: :virtual_registry do
+RSpec.describe DependencyProxy::CleanupDependencyProxyWorker, feature_category: :virtual_registry do
   describe '#perform' do
     subject(:worker_perform) { described_class.new.perform }
 
     context 'when there are records to be deleted' do
       it_behaves_like 'an idempotent worker' do
         it 'queues the cleanup jobs', :aggregate_failures do
-          create(:virtual_registries_packages_maven_cache_entry, :pending_destruction)
           create(:virtual_registries_packages_maven_cache_remote_entry, :pending_destruction)
           create(:virtual_registries_container_cache_entry, :pending_destruction)
           create(:virtual_registries_container_cache_remote_entry, :pending_destruction)

@@ -1,7 +1,6 @@
 <script>
 import { GlCollapsibleListbox } from '@gitlab/ui';
 import { uniqueId } from 'lodash-es';
-import { s__ } from '~/locale';
 import { SETUP_TOOLS } from '../../../constants';
 
 export default {
@@ -18,6 +17,11 @@ export default {
       type: String,
       required: true,
     },
+    tools: {
+      type: Array,
+      required: false,
+      default: null,
+    },
   },
   emits: ['select'],
   data() {
@@ -26,21 +30,19 @@ export default {
     };
   },
   computed: {
-    tools() {
-      return SETUP_TOOLS[this.format] ?? [];
+    options() {
+      return this.tools ?? SETUP_TOOLS[this.format] ?? [];
     },
-  },
-  i18n: {
-    label: s__('ArtifactRegistry|Build tool'),
   },
 };
 </script>
 
 <template>
-  <div v-if="tools.length">
-    <span :id="labelId" class="gl-sr-only">{{ $options.i18n.label }}</span>
+  <div v-if="options.length">
+    <span :id="labelId" class="gl-sr-only">{{ s__('ArtifactRegistry|Build tool') }}</span>
     <gl-collapsible-listbox
-      :items="tools"
+      size="small"
+      :items="options"
       :selected="selected"
       :toggle-aria-labelled-by="labelId"
       @select="$emit('select', $event)"

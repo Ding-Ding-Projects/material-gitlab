@@ -4,10 +4,16 @@ import { ASC } from '~/notes/constants';
 import TimelineEntryItem from '~/vue_shared/components/notes/timeline_entry_item.vue';
 import gfmEventHub from '~/vue_shared/components/markdown/eventhub';
 import toggleWorkItemNoteResolveDiscussion from '~/work_items/graphql/notes/toggle_work_item_note_resolve_discussion.mutation.graphql';
+import {
+  isDuoQuestionNote,
+  resolveDuoQuestionDecision,
+  syncDuoQuestionDecision,
+} from 'ee_else_ce/work_items/utils/duo_question_decision';
 import DiscussionNotesRepliesWrapper from '~/notes/components/discussion_notes_replies_wrapper.vue';
 import ToggleRepliesWidget from '~/notes/components/toggle_replies_widget.vue';
 import WorkItemNote from '~/work_items/components/notes/work_item_note.vue';
 import WorkItemNoteReplying from '~/work_items/components/notes/work_item_note_replying.vue';
+import { threadParticipantUsernames } from '~/lib/utils/autocomplete_mentions';
 import WorkItemAddNote from './work_item_add_note.vue';
 
 export default {
@@ -40,7 +46,6 @@ export default {
     discussion: {
       type: Object,
       required: true,
-      default: () => ({}),
     },
     sortOrder: {
       type: String,
@@ -101,7 +106,14 @@ export default {
       required: true,
     },
   },
-  emits: ['cancel-editing', 'delete-note', 'error', 'report-abuse', 'start-editing'],
+  emits: [
+    'cancel-editing',
+    'delete-note',
+    'duo-question-answered',
+    'error',
+    'report-abuse',
+    'start-editing',
+  ],
   data() {
     return {
       isExpanded: this.isExpandedOnLoad,
@@ -110,20 +122,31 @@ export default {
       replyingText: '',
       showForm: false,
       isResolving: false,
+      pendingResolve: null,
     };
   },
   computed: {
+    threadParticipants() {
+      return threadParticipantUsernames(this.notes.map((note) => note.author));
+    },
     notes() {
       return this.discussion.notes.nodes;
     },
     firstNote() {
       return this.notes[0];
     },
+    isDuoQuestionThread() {
+      return isDuoQuestionNote(this.firstNote);
+    },
     firstNoteId() {
       return getIdFromGraphQLId(this.firstNote.id);
     },
     hasReplies() {
       return Boolean(this.replies?.length);
+    },
+    // `replies` is null when a thread has none; the note prop wants an array.
+    replyNotes() {
+      return this.replies ?? [];
     },
     replies() {
       if (this.notes?.length > 1) {
@@ -135,10 +158,13 @@ export default {
       return this.discussion.id || '';
     },
     shouldShowReplyForm() {
-      return this.showForm || this.hasReplies;
+      return this.showForm || this.hasReplies || this.isResolvableSingleComment;
+    },
+    isResolvableSingleComment() {
+      return !this.hasReplies && this.isDiscussionResolvable;
     },
     isOnlyCommentOfAThread() {
-      return !this.hasReplies && !this.showForm;
+      return !this.hasReplies && !this.shouldShowReplyForm;
     },
     isDiscussionResolved() {
       return this.discussion.resolved;
@@ -156,11 +182,16 @@ export default {
       },
       deep: true,
     },
+    isExpandedOnLoad(expanded) {
+      if (expanded) {
+        this.isExpanded = true;
+      }
+    },
   },
   mounted() {
     gfmEventHub.$on('quote-reply', this.handleQuoteReply);
   },
-  beforeDestroy() {
+  beforeUnmount() {
     gfmEventHub.$off('quote-reply', this.handleQuoteReply);
   },
   methods: {
@@ -199,10 +230,26 @@ export default {
     threadKey(note) {
       return `${note.id}-thread`; // eslint-disable-line @gitlab/require-i18n-strings
     },
-    onReplied() {
+    async onReplied(note) {
       this.isExpanded = true;
       this.isReplying = false;
       this.replyingText = '';
+
+      const resolving = this.pendingResolve;
+      this.pendingResolve = null;
+      if (!resolving) return;
+
+      const { succeeded, resolved } = await resolving;
+      if (!succeeded) return;
+
+      const answerNote = note?.discussion?.notes?.nodes?.find(({ id }) => id === note.id);
+
+      // The thread is resolved even when the reply failed, so the decision still resolves from
+      // the answers already in the thread, as it would from the Resolve button.
+      if (resolved) this.resolveDuoDecision(answerNote);
+
+      // Resolving with a reply goes through `createNote`, which never emits the Workplan refresh.
+      this.refreshWorkplan();
     },
     onReplying(commentText) {
       this.isReplying = true;
@@ -224,10 +271,29 @@ export default {
         resolvedBy,
       };
     },
-    async resolveDiscussion() {
+    async resolveDiscussion({ withReply = false } = {}) {
+      const resolving = this.toggleResolveDiscussion();
+
+      // The reply form resolves the thread before posting its reply, and a Duo question's
+      // decision is only resolved once its answer exists, so it waits for `onReplied`.
+      if (withReply) {
+        this.pendingResolve = resolving;
+        return;
+      }
+
+      const { succeeded, resolved } = await resolving;
+      if (!succeeded) return;
+
+      if (resolved) this.resolveDuoDecision();
+      this.refreshWorkplan();
+    },
+    refreshWorkplan() {
+      this.$emit('duo-question-answered');
+    },
+    async toggleResolveDiscussion() {
       this.isResolving = true;
       try {
-        await this.$apollo.mutate({
+        const { data } = await this.$apollo.mutate({
           mutation: toggleWorkItemNoteResolveDiscussion,
           variables: { id: this.discussionId, resolve: !this.isDiscussionResolved },
           optimisticResponse: {
@@ -238,11 +304,41 @@ export default {
             },
           },
         });
+
+        const payload = data?.discussionToggleResolve;
+
+        return {
+          succeeded: Boolean(payload?.discussion) && !payload.errors?.length,
+          resolved: Boolean(payload?.discussion?.resolved),
+        };
       } catch (error) {
         this.$emit('error', error.message);
+        return { succeeded: false, resolved: false };
       } finally {
         this.isResolving = false;
       }
+    },
+    resolveDuoDecision(answerNote) {
+      return resolveDuoQuestionDecision({
+        apolloClient: this.$apollo.getClient(),
+        fullPath: this.fullPath,
+        workItemIid: this.workItemIid,
+        discussionId: this.discussionId,
+        questionNote: this.firstNote,
+        replies: this.replyNotes,
+        answerNote,
+      });
+    },
+    syncDuoDecision({ note, previousBody }) {
+      return syncDuoQuestionDecision({
+        apolloClient: this.$apollo.getClient(),
+        fullPath: this.fullPath,
+        workItemIid: this.workItemIid,
+        discussionId: this.discussionId,
+        questionNote: this.firstNote,
+        answerNote: note,
+        previousBody,
+      });
     },
   },
 };
@@ -267,6 +363,7 @@ export default {
                   :discussion-id="discussionId"
                   :full-path="fullPath"
                   :has-replies="hasReplies"
+                  :replies="replyNotes"
                   :work-item-type="workItemType"
                   :class="{ 'gl-mb-4': hasReplies }"
                   :autocomplete-data-sources="autocompleteDataSources"
@@ -289,6 +386,7 @@ export default {
                   @report-abuse="$emit('report-abuse', firstNote)"
                   @cancel-editing="$emit('cancel-editing')"
                   @resolve="resolveDiscussion"
+                  @duo-question-answered="$emit('duo-question-answered')"
                   @error="$emit('error', $event)"
                 />
                 <discussion-notes-replies-wrapper>
@@ -298,7 +396,7 @@ export default {
                     :replies="replies"
                     @toggle="toggleDiscussion({ discussionId })"
                   />
-                  <template v-if="isExpanded">
+                  <template v-if="isExpanded || isResolvableSingleComment">
                     <work-item-note
                       v-for="reply in replies"
                       :key="threadKey(reply)"
@@ -321,6 +419,7 @@ export default {
                       :uploads-path="uploadsPath"
                       @start-replying="showReplyForm"
                       @delete-note="$emit('delete-note', reply)"
+                      @note-updated="syncDuoDecision"
                       @report-abuse="$emit('report-abuse', reply)"
                       @start-editing="$emit('start-editing')"
                       @cancel-editing="$emit('cancel-editing')"
@@ -340,6 +439,7 @@ export default {
                       :work-item-id="workItemId"
                       :work-item-iid="workItemIid"
                       :discussion-id="discussionId"
+                      :thread-participants="threadParticipants"
                       :work-item-type="workItemType"
                       :sort-order="sortOrder"
                       :add-padding="true"
@@ -348,11 +448,12 @@ export default {
                       :new-comment-template-paths="newCommentTemplatePaths"
                       :is-discussion-locked="isDiscussionLocked"
                       :is-internal-thread="firstNote.internal"
+                      :thread-url="firstNote.url"
                       :is-work-item-confidential="isWorkItemConfidential"
                       :is-discussion-resolved="isDiscussionResolved"
                       :is-discussion-resolvable="isDiscussionResolvable"
+                      :is-duo-question-thread="isDuoQuestionThread"
                       :is-resolving="isResolving"
-                      :has-replies="hasReplies"
                       :hide-fullscreen-markdown-button="hideFullscreenMarkdownButton"
                       :uploads-path="uploadsPath"
                       @start-replying="showReplyForm"

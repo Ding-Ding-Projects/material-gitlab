@@ -3,8 +3,6 @@
 require 'spec_helper'
 
 RSpec.describe AuthorizedProjectUpdate::ProjectRecalculatePerUserWorker, feature_category: :permissions do
-  include ExclusiveLeaseHelpers
-
   let_it_be(:project) { create(:project) }
   let_it_be(:user) { create(:user) }
 
@@ -37,6 +35,12 @@ RSpec.describe AuthorizedProjectUpdate::ProjectRecalculatePerUserWorker, feature
     end
   end
 
+  it_behaves_like 'defers on database health signal behind a feature flag',
+    feature_flag: :defer_primary_auth_refresh_on_wal_rate,
+    gitlab_schema: :gitlab_main_org,
+    delay_by: 1.minute,
+    indicators: Gitlab::Database::HealthStatus::GLOBAL_INDICATORS
+
   describe '#perform' do
     it 'does not fail if the project does not exist' do
       expect do
@@ -56,6 +60,10 @@ RSpec.describe AuthorizedProjectUpdate::ProjectRecalculatePerUserWorker, feature
       end
 
       worker.perform(project.id, user.id)
+    end
+
+    it_behaves_like 'refreshes authorizations under the per-user lock' do
+      let(:job_args) { [project.id, user.id] }
     end
   end
 end

@@ -35,25 +35,40 @@ describe('Update form state', () => {
     expect(hiddenInputs()).toHaveLength(2);
   });
 
-  it('when one element is checked', () => {
-    checkboxes()[0].setAttribute('checked', true);
-    submitForm();
-    expect(hiddenInputs()).toHaveLength(1);
+  describe('when one element is checked', () => {
+    beforeEach(() => {
+      checkboxes()[0].setAttribute('checked', true);
+      submitForm();
+    });
+
+    it('keeps one hidden input', () => {
+      expect(hiddenInputs()).toHaveLength(1);
+    });
   });
 
-  it('when all elements are checked', () => {
-    checkboxes()[0].setAttribute('checked', true);
-    checkboxes()[1].setAttribute('checked', true);
-    submitForm();
-    expect(hiddenInputs()).toHaveLength(0);
+  describe('when all elements are checked', () => {
+    beforeEach(() => {
+      checkboxes()[0].setAttribute('checked', true);
+      checkboxes()[1].setAttribute('checked', true);
+      submitForm();
+    });
+
+    it('keeps no hidden inputs', () => {
+      expect(hiddenInputs()).toHaveLength(0);
+    });
   });
 
-  it('when checked and then unchecked', () => {
-    checkboxes()[0].setAttribute('checked', true);
-    checkboxes()[0].removeAttribute('checked');
-    checkboxes()[1].setAttribute('checked', true);
-    checkboxes()[1].removeAttribute('checked');
-    submitForm();
-    expect(hiddenInputs()).toHaveLength(2);
+  describe('when checked and then unchecked', () => {
+    beforeEach(() => {
+      checkboxes()[0].setAttribute('checked', true);
+      checkboxes()[0].removeAttribute('checked');
+      checkboxes()[1].setAttribute('checked', true);
+      checkboxes()[1].removeAttribute('checked');
+      submitForm();
+    });
+
+    it('keeps all hidden inputs', () => {
+      expect(hiddenInputs()).toHaveLength(2);
+    });
   });
 });

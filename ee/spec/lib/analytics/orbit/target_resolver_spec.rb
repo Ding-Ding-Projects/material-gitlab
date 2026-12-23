@@ -13,6 +13,7 @@ RSpec.describe Analytics::Orbit::TargetResolver, feature_category: :knowledge_gr
         result = resolver.resolve_graph_status_context(namespace_id: group.id)
 
         expect(result[:target]).to eq(group)
+        expect(result[:namespace]).to eq(group)
         expect(result[:traversal_path]).to eq(group.traversal_path(with_organization: true))
       end
 
@@ -29,6 +30,7 @@ RSpec.describe Analytics::Orbit::TargetResolver, feature_category: :knowledge_gr
         result = resolver.resolve_graph_status_context(project_id: project.id)
 
         expect(result[:target]).to eq(project)
+        expect(result[:namespace]).to eq(project.project_namespace)
         expect(result[:traversal_path]).to eq(project.project_namespace.traversal_path(with_organization: true))
       end
 

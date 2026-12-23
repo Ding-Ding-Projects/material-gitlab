@@ -6,6 +6,11 @@ RSpec.describe Gitlab::WorkItems::IssuableLinks::ErrorMessage, feature_category:
   let(:target_type) { 'issue' }
   let(:error_message) { described_class.new(target_type: target_type) }
 
+  before do
+    # fast_spec_helper does not load gettext_i18n_rails, which defines `_` on every object.
+    allow(error_message).to receive(:_) { |text| text }
+  end
+
   describe '#for_http_status' do
     context 'when status is 404' do
       it 'returns the not found message' do

@@ -5,6 +5,10 @@ module EE
     module CreateDownstreamPipelineService
       extend ::Gitlab::Utils::Override
 
+      # Policy trigger jobs get one level on top of the project's nesting budget,
+      # so a policy job injected into the deepest project pipeline can still run.
+      MAX_NESTED_CHILDREN_FOR_POLICIES = ::Ci::CreateDownstreamPipelineService::MAX_NESTED_CHILDREN + 1
+
       override :log_audit_event
       def log_audit_event(downstream_pipeline)
         return unless downstream_pipeline&.persisted?
@@ -26,6 +30,15 @@ module EE
         }
 
         ::Gitlab::Audit::Auditor.audit(audit_context)
+      end
+
+      private
+
+      override :max_nested_children
+      def max_nested_children
+        return MAX_NESTED_CHILDREN_FOR_POLICIES if bridge.source == 'pipeline_execution_policy'
+
+        super
       end
     end
   end

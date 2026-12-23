@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Llm::Concerns::Logger, feature_category: :ai_abstraction_layer do
-  let(:logger) { instance_double('Gitlab::Llm::Logger') }
+  let(:logger) { instance_double(Gitlab::Llm::Logger) }
   let(:user) { build(:user) }
   let(:logged_params) { { message: 'test', event_name: 'test', ai_component: 'test', tool_name: 'test' } }
   let(:dummy_class) do
@@ -101,19 +101,20 @@ RSpec.describe Gitlab::Llm::Concerns::Logger, feature_category: :ai_abstraction_
   end
 
   context 'with token usage parameters' do
+    let(:token_usage) { [{ model_name: 'claude-sonnet-4-5', input_tokens: 100, output_tokens: 42 }] }
     let(:logged_params) do
-      { message: 'test', event_name: 'test', ai_component: 'test', input_tokens: 100, output_tokens: 42 }
+      { message: 'test', event_name: 'test', ai_component: 'test', token_usage: token_usage }
     end
 
     it 'calls logger with info method' do
-      expect(logger).to receive(:info).with(a_hash_including(input_tokens: 100, output_tokens: 42))
+      expect(logger).to receive(:info).with(a_hash_including(token_usage: token_usage))
 
       instance.method_with_info(**logged_params)
     end
 
     context 'with bad param type' do
       let(:logged_params) do
-        { message: 'test', event_name: 'test', ai_component: 'test', input_tokens: 'not-an-integer' }
+        { message: 'test', event_name: 'test', ai_component: 'test', token_usage: { 'claude-sonnet-4-5' => {} } }
       end
 
       it 'does call logger with info method and adds warn log' do

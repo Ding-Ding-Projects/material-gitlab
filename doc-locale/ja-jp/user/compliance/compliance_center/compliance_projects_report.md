@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Compliance
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: プロジェクトとグループに適用されたコンプライアンスフレームワークを表示し、フレームワークの割り当てを管理、フィルタリング、エクスポートするオプションがあります。
 title: コンプライアンスプロジェクトレポート
 ---
@@ -30,7 +30,7 @@ title: コンプライアンスプロジェクトレポート
 
 ## コンプライアンスプロジェクトレポートを表示する {#view-the-compliance-projects-report}
 
-前提要件: 
+前提条件: 
 
 - 管理者であるか、プロジェクトまたはグループのオーナーロールを持っている必要があります。
 
@@ -53,7 +53,7 @@ title: コンプライアンスプロジェクトレポート
 
 グループ、サブグループ、またはプロジェクト内のプロジェクトに、1つ以上のコンプライアンスフレームワークを適用できます。
 
-前提要件: 
+前提条件: 
 
 - グループのオーナーロールを持っている必要があります。
 
@@ -88,7 +88,7 @@ title: コンプライアンスプロジェクトレポート
 
 グループ、サブグループ、またはプロジェクト内のプロジェクトから、コンプライアンスフレームワークを削除できます。
 
-前提要件: 
+前提条件: 
 
 - グループのオーナーロールを持っている必要があります。
 
@@ -121,7 +121,7 @@ title: コンプライアンスプロジェクトレポート
 - フレームワークレポートでフィルターを使用しないでください。
 - メールの添付ファイルが大きくなりすぎないように、15 MBで切り詰められます。
 
-前提要件: 
+前提条件: 
 
 - グループの管理者であるか、オーナーロールを持っている必要があります。
 
@@ -159,7 +159,7 @@ title: コンプライアンスプロジェクトレポート
 
 トップレベルグループで新しいコンプライアンスフレームワークを作成できます。
 
-前提要件: 
+前提条件: 
 
 - グループの管理者であるか、オーナーロールを持っている必要があります。
 
@@ -176,7 +176,7 @@ title: コンプライアンスプロジェクトレポート
 
 トップレベルグループのコンプライアンスフレームワークを編集できます。
 
-前提要件: 
+前提条件: 
 
 - グループの管理者であるか、オーナーロールを持っている必要があります。
 
@@ -192,7 +192,7 @@ title: コンプライアンスプロジェクトレポート
 
 トップレベルグループからコンプライアンスフレームワークを削除できます。
 
-前提要件: 
+前提条件: 
 
 - グループの管理者であるか、オーナーロールを持っている必要があります。
 

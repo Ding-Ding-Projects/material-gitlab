@@ -35,25 +35,51 @@ RSpec.describe Gitlab::Email::Handler do
     end
 
     context 'new issue email' do
-      def handler_for(fixture, mail_key)
-        described_class.for(fixture_file(fixture), mail_key)
+      def handler_for(raw_email, mail_key)
+        described_class.for(raw_email, mail_key)
       end
 
       before do
-        stub_incoming_email_setting(enabled: true, address: "incoming+%{key}@appmail.adventuretime.ooo")
+        stub_incoming_email_setting(enabled: true, address: "incoming+%{key}@incoming.example.com")
         stub_config_setting(host: 'localhost')
       end
 
-      let!(:user) { create(:user, email: 'jake@adventuretime.ooo', incoming_email_token: 'auth_token') }
+      let(:user_email) { 'jake@example.com' }
+      let(:project_id) { non_existing_record_id }
+      let(:message_id) { 'some-id@example.com' }
+
+      let(:service_desk_email) do
+        <<~EMAIL
+          From: Jake the Dog <#{user_email}>
+          To: incoming+email-test-#{project_id}-issue-@incoming.example.com
+          Message-ID: <#{message_id}>
+          Subject: The message subject! @all
+
+          Service desk stuff!
+        EMAIL
+      end
+
+      let(:new_issue_email) do
+        <<~EMAIL
+          From: Jake the Dog <#{user_email}>
+          To: incoming+gitlabhq-gitlabhq-#{project_id}-auth_token-issue@incoming.example.com
+          Message-ID: <#{message_id}>
+          Subject: New Issue by email
+
+          The reply by email functionality should be extended to allow creating a new issue by email.
+        EMAIL
+      end
+
+      let!(:user) { create(:user, email: user_email, incoming_email_token: 'auth_token') }
 
       context 'a Service Desk email' do
         it 'uses the Service Desk handler' do
-          expect(handler_for('emails/service_desk.eml', 'some/project')).to be_instance_of(Gitlab::Email::Handler::ServiceDeskHandler)
+          expect(handler_for(service_desk_email, 'some/project')).to be_instance_of(Gitlab::Email::Handler::ServiceDeskHandler)
         end
       end
 
       it 'return new issue handler' do
-        expect(handler_for('emails/valid_new_issue.eml', 'some/project+auth_token')).to be_instance_of(Gitlab::Email::Handler::CreateIssueHandler)
+        expect(handler_for(new_issue_email, 'some/project+auth_token')).to be_instance_of(Gitlab::Email::Handler::CreateIssueHandler)
       end
     end
   end

@@ -29,8 +29,8 @@ RSpec.describe EE::API::Helpers::MembersHelpers do
     subject(:billable_member) { members_helpers.billable_member?(group, user) }
 
     before do
-      expect_next_instance_of(BilledUsersFinder, group) do |finder|
-        expect(finder).to receive(:execute).and_return({ users: found_users })
+      allow_next_instance_of(BilledUsersFinder, group) do |finder|
+        allow(finder).to receive(:execute).and_return({ users: found_users })
       end
     end
 
@@ -57,10 +57,6 @@ RSpec.describe EE::API::Helpers::MembersHelpers do
         def current_user
           @user
         end
-
-        def can?(user, ability, members_source)
-          user == @user && ability == :read_group_saml_identity
-        end
       end
 
       klazz.prepend(API::Helpers::MembersHelpers)
@@ -75,6 +71,26 @@ RSpec.describe EE::API::Helpers::MembersHelpers do
 
     it 'includes user as member' do
       expect(retrieve_members).to include(group_member)
+    end
+
+    context 'when the user can read group SAML identities' do
+      before do
+        stub_ability(user, group, read_group_saml_identity: true)
+      end
+
+      it 'preloads SAML identities' do
+        expect(retrieve_members.includes_values).to include(user: :group_saml_identities)
+      end
+    end
+
+    context 'when the user cannot read group SAML identities' do
+      before do
+        stub_ability(user, group, read_group_saml_identity: false)
+      end
+
+      it 'does not preload SAML identities' do
+        expect(retrieve_members.includes_values).not_to include(user: :group_saml_identities)
+      end
     end
 
     context 'with skip_users present' do

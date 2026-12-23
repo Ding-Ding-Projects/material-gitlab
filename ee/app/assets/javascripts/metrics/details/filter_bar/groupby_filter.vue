@@ -7,12 +7,6 @@ export default {
   components: {
     GlCollapsibleListbox,
   },
-  i18n: {
-    noAttributesSelectedLabel: s__('ObservabilityMetrics|Select dimensions'),
-    noFunctionSelectedLabel: s__('ObservabilityMetrics|Select function'),
-    selectedAttributesHeader: s__('ObservabilityMetrics|Selected dimensions'),
-    availableAttributesHeader: s__('ObservabilityMetrics|Dimensions'),
-  },
   props: {
     supportedFunctions: {
       type: Array,
@@ -48,14 +42,14 @@ export default {
       const notSelected = (option) => !this.groupByAttributes.includes(option);
       return [
         {
-          text: this.$options.i18n.selectedAttributesHeader,
+          text: s__('ObservabilityMetrics|Selected dimensions'),
           options: this.groupByAttributes.map((attribute) => ({
             value: attribute,
             text: attribute,
           })),
         },
         {
-          text: this.$options.i18n.availableAttributesHeader,
+          text: s__('ObservabilityMetrics|Dimensions'),
           options: this.supportedAttributes
             .filter(notSelected)
             .map((attribute) => ({ value: attribute, text: attribute })),
@@ -69,13 +63,13 @@ export default {
         }
         return this.groupByAttributes[0];
       }
-      return this.$options.i18n.noAttributesSelectedLabel;
+      return s__('ObservabilityMetrics|Select dimensions');
     },
     groupByFunctionToggleText() {
       if (this.groupByFunction) {
         return this.groupByFunction;
       }
-      return this.$options.i18n.noFunctionSelectedLabel;
+      return s__('ObservabilityMetrics|Select function');
     },
   },
   methods: {

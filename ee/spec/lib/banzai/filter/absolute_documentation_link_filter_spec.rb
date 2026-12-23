@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Banzai::Filter::AbsoluteDocumentationLinkFilter, feature_category: :duo_chat do
+RSpec.describe Banzai::Filter::AbsoluteDocumentationLinkFilter, feature_category: :chat_engine do
   let(:context) { { base_url: base_url } }
   let(:base_url) { "http://localhost:3001/help/api/repositories" }
   let(:host_url) { 'https://gitlab.com' }

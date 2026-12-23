@@ -11,12 +11,12 @@ module EE
 
           override :extract_update_feature_params
           def extract_update_feature_params(work_item)
-            widget_params = super
+            feature_params = super
 
-            resolve_iteration_param(widget_params[:iteration_widget], work_item.resource_parent)
-            resolve_status_param(widget_params[:status_widget], work_item.resource_parent)
+            resolve_iteration_param(feature_params[:iteration_widget], work_item.resource_parent)
+            resolve_status_param(feature_params[:status_widget], work_item.resource_parent)
 
-            widget_params
+            feature_params
           end
 
           def resolve_iteration_param(iteration_params, resource_parent)
@@ -42,10 +42,8 @@ module EE
             status_id = status_params.delete(:status_id)
             return unless status_id
 
-            # The namespace determines the lookup strategy, custom and system-defined
-            # statuses are mutually exclusive per root namespace. The Status callback
-            # validates that the status belongs to the work item's lifecycle via
-            # lifecycle.has_status_id?
+            # Custom and system-defined statuses are mutually exclusive per root namespace.
+            # The Status callback validates that the status belongs to the work item's lifecycle.
             namespace = resource_parent.root_ancestor
             status = ::WorkItems::Statuses::Finder.new(namespace, { 'status_id' => status_id }).find_single_status
 

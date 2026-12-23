@@ -220,6 +220,60 @@ RSpec.describe Ci::CreatePipelineService, feature_category: :security_policy_man
         expect(get_job_variable(semgrep_job, 'GITLAB_ADVANCED_SAST_ENABLED')).to eq('false')
         expect(get_job_variable(semgrep_job, 'SECURE_ENABLE_LOCAL_CONFIGURATION')).to eq('false')
       end
+
+      context 'when a pipeline variable points the analyzer image elsewhere' do
+        let(:params) do
+          {
+            ref: 'master',
+            variables_attributes: [
+              { key: 'SECURE_ANALYZERS_PREFIX', value: 'registry.example.com/custom' },
+              { key: 'SAST_ANALYZER_IMAGE', value: 'registry.example.com/custom/fake-sast:1' }
+            ]
+          }
+        end
+
+        it 'runs the policy scan with the analyzer image of the template', :aggregate_failures do
+          pipeline = execute.payload
+          semgrep_job = pipeline.builds.find_by!(name: 'semgrep-sast-0')
+          rspec_job = pipeline.builds.find_by!(name: 'rspec')
+          expanded = semgrep_job.scoped_variables.sort_and_expand_all.to_hash
+
+          expect(expanded['SAST_ANALYZER_IMAGE'])
+            .to start_with("#{expanded['CI_TEMPLATE_REGISTRY_HOST']}/security-products/semgrep:")
+          expect(get_job_variable(rspec_job, 'SECURE_ANALYZERS_PREFIX')).to eq('registry.example.com/custom')
+        end
+      end
+
+      context 'when project sets SAST_EXCLUDED_PATHS as a CI variable' do
+        before_all do
+          create(:ci_variable, project: project, key: 'SAST_EXCLUDED_PATHS', value: '*.py')
+          create(:ci_variable, project: project, key: 'DEFAULT_SAST_EXCLUDED_PATHS', value: 'competing')
+        end
+
+        # Reproduces https://gitlab.com/gitlab-org/gitlab/-/work_items/627552 :
+        # neither policy action declares SAST_EXCLUDED_PATHS explicitly, so the preconfigured
+        # policy default (job's own '$DEFAULT_SAST_EXCLUDED_PATHS' reference) should be enforced
+        # and the project-level variable ignored, per
+        # docs.gitlab.com/user/application_security/policies/scan_execution_policies/#cicd-variables
+        it 'does not allow the project variable to override the preconfigured policy default', :aggregate_failures do
+          pipeline = execute.payload
+          semgrep_job = pipeline.builds.find_by(name: 'semgrep-sast-0')
+
+          expect(get_job_variable(semgrep_job, 'SAST_EXCLUDED_PATHS')).to eq('$DEFAULT_SAST_EXCLUDED_PATHS')
+          expect(semgrep_job.scoped_variables.sort_and_expand_all.to_hash['SAST_EXCLUDED_PATHS'])
+            .to eq('spec, test, tests, tmp')
+        end
+      end
+
+      context 'when project sets SAST_EXCLUDED_ANALYZERS as a CI variable' do
+        before_all do
+          create(:ci_variable, project: project, key: 'SAST_EXCLUDED_ANALYZERS', value: 'semgrep')
+        end
+
+        it 'does not allow the project variable to exclude the enforced scan' do
+          expect(execute.payload.builds.pluck(:name)).to include('semgrep-sast-0')
+        end
+      end
     end
   end
 
@@ -437,6 +491,47 @@ RSpec.describe Ci::CreatePipelineService, feature_category: :security_policy_man
 
           expect(get_job_variable(dast_build, 'DAST_SPIDER_MINS')).to eq('5')
         end
+      end
+    end
+
+    describe 'analyzer image variables set as pipeline variables' do
+      let(:params) do
+        { ref: 'master', variables_attributes: pipeline_variables.map { |key, value| { key: key, value: value } } }
+      end
+
+      let(:dast_build) { execute.payload.builds.find_by!(name: 'dast-on-demand-0') }
+
+      shared_examples 'keeps the analyzer image of the template' do
+        it 'ignores them', :aggregate_failures do
+          pipeline_variables.each do |key, value|
+            template_value = dast_build.yaml_variables.find { |variable| variable[:key] == key }[:value]
+
+            expect(get_job_variable(dast_build, key)).to eq(template_value)
+            expect(get_job_variable(dast_build, key)).not_to eq(value)
+          end
+        end
+      end
+
+      context 'for a DAST scan' do
+        let(:pipeline_variables) do
+          { 'SECURE_ANALYZERS_PREFIX' => 'registry.example.com/custom', 'DAST_VERSION' => '1',
+            'DAST_IMAGE_SUFFIX' => '-custom' }
+        end
+
+        it_behaves_like 'keeps the analyzer image of the template'
+      end
+
+      context 'for a DAST API scan' do
+        let_it_be(:dast_site_profile) do
+          create(:dast_site_profile, project: project, target_type: :api, scan_file_path: 'https://example.com/api.json')
+        end
+
+        let(:pipeline_variables) do
+          { 'SECURE_ANALYZERS_PREFIX' => 'registry.example.com/custom', 'DAST_API_IMAGE' => 'custom',
+            'DAST_API_VERSION' => '1', 'DAST_API_IMAGE_SUFFIX' => '-custom' }
+        end
+
+        it_behaves_like 'keeps the analyzer image of the template'
       end
     end
   end

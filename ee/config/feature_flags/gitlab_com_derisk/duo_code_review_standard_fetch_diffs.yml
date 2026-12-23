@@ -1,0 +1,11 @@
+---
+name: duo_code_review_standard_fetch_diffs
+description: Run the Standard Duo Code Review flow version where the reviewer fetches
+  diffs itself and must read every changed file
+feature_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/650583
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/285894
+rollout_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/650911
+milestone: '19.8'
+group: group::code review
+type: gitlab_com_derisk
+default_enabled: false

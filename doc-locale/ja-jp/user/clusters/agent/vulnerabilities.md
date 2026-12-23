@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Composition analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: Kubernetesクラスタ内のコンテナイメージの脆弱性をスキャンします。
 title: 運用コンテナスキャン（OCS）
 ---
@@ -221,7 +221,7 @@ container_scanning:
 
 デフォルトでは、Trivyレポートは100 MBに制限されており、これはほとんどのスキャンに十分です。ただし、ワークロードが多い場合は、制限を引き上げる必要がある場合があります。
 
-これを行うには、次の手順を実行します:
+これを行うには:
 
 - `report_max_size`フィールドにバイト単位で制限を指定します。
 
@@ -253,7 +253,7 @@ container_scanning:
 
 たとえば、「アクティブ」なイメージのみをスキャンするために、Trivyが検出するKubernetesリソースタイプを制限できます。
 
-これを行うには、次の手順を実行します:
+これを行うには:
 
 - `resource_types`フィールドを使用してリソースタイプを指定します:
 
@@ -278,7 +278,7 @@ container_scanning:
 
 エージェントを設定してレポートアーティファクトを保持し、rawの状態でレポートを表示できるようにすることができます。
 
-これを行うには、次の手順を実行します:
+これを行うには:
 
 - `delete_report_artifact`を`false`に設定します:
 

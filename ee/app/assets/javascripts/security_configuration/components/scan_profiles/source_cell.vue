@@ -43,8 +43,8 @@ export default {
     },
   },
   computed: {
-    matchingProfile() {
-      return this.item.securityScanProfiles?.find(
+    matchingProfiles() {
+      return (this.item.securityScanProfiles ?? []).filter(
         (profile) => profile.scanType === this.scannerKey,
       );
     },
@@ -53,26 +53,18 @@ export default {
         ?.source;
     },
     sources() {
-      const list = [];
-
-      if (this.matchingProfile) {
-        list.push({
-          kind: SOURCE_SECURITY_SCAN_PROFILES,
-          primaryLabel: this.matchingProfile.name,
-          popoverLabel: sprintf(s__('SecurityConfiguration|%{name} configuration profile'), {
-            name: this.matchingProfile.name,
-          }),
-          singleSourceCategoryLabel: s__('SecurityConfiguration|Configuration profile'),
-          multiSourceCategoryLabel: s__('SecurityConfiguration|Profile'),
-        });
-      }
+      const list = this.matchingProfiles.map((profile) => ({
+        key: profile.id,
+        primaryLabel: profile.name,
+        singleSourceCategoryLabel: s__('SecurityConfiguration|Configuration profile'),
+        multiSourceCategoryLabel: s__('SecurityConfiguration|Profile'),
+      }));
 
       if (this.analyzerSource && this.analyzerSource !== SOURCE_SECURITY_SCAN_PROFILES) {
         const key = this.analyzerSource;
         list.push({
-          kind: key,
+          key,
           primaryLabel: ANALYZER_SOURCE_LABELS[key] ?? key,
-          popoverLabel: ANALYZER_SOURCE_LABELS[key] ?? key,
           singleSourceCategoryLabel: null,
           multiSourceCategoryLabel: SOURCE_CATEGORY_LABELS[key] ?? null,
         });
@@ -94,18 +86,13 @@ export default {
       );
     },
     multiSourceCategoryLabel() {
-      return this.sources
-        .map((source) => source.multiSourceCategoryLabel)
-        .filter(Boolean)
-        .join(', ');
+      const labels = this.sources.map((source) => source.multiSourceCategoryLabel).filter(Boolean);
+      return [...new Set(labels)].join(', ');
     },
     popoverTargetId() {
       const safeId = String(this.item.id ?? '').replace(/[^a-zA-Z0-9_-]/g, '-');
       return `sources-${safeId}`;
     },
-  },
-  i18n: {
-    noProfileApplied: s__('SecurityConfiguration|No profile applied'),
   },
 };
 </script>
@@ -113,7 +100,7 @@ export default {
 <template>
   <div>
     <span v-if="sources.length === 0" class="gl-text-subtle">
-      {{ $options.i18n.noProfileApplied }}
+      {{ s__('SecurityConfiguration|No profile applied') }}
     </span>
 
     <template v-else-if="!hasMultipleSources">
@@ -145,8 +132,8 @@ export default {
         placement="top"
         data-testid="sources-popover"
       >
-        <ul class="gl-my-0 gl-pl-4">
-          <li v-for="source in sources" :key="source.kind">{{ source.popoverLabel }}</li>
+        <ul class="gl-m-0 gl-flex gl-list-none gl-flex-col gl-gap-2 gl-p-0">
+          <li v-for="source in sources" :key="source.key">{{ source.primaryLabel }}</li>
         </ul>
       </gl-popover>
     </template>

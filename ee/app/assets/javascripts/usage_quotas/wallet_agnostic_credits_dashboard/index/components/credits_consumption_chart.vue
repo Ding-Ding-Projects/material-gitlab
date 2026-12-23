@@ -1,12 +1,13 @@
 <script>
-import { DATA_VIZ_BLUE_500 } from '@gitlab/ui/src/tokens/build/js/tokens';
+import { GL_COLOR_DATA_BLUE_500 } from '@gitlab/ui/src/tokens/build/js/tokens';
 import { GlCard, GlSprintf } from '@gitlab/ui';
 import { GlStackedColumnChart } from '@gitlab/ui/src/charts';
 import { newDate, getDatesInRange } from '~/lib/utils/datetime/date_calculation_utility';
 import { toISODateFormat } from '~/lib/utils/datetime/date_format_utility';
 import { localeDateFormat } from '~/lib/utils/datetime/locale_dateformat';
 import { s__ } from '~/locale';
-import { formatNumber } from 'ee/usage_quotas/usage_billing/utils';
+import { SKIP_REASONS } from 'ee/usage_quotas/usage_billing/constants';
+import { formatNumber, skipReasonKey } from 'ee/usage_quotas/usage_billing/utils';
 
 export default {
   name: 'CreditsConsumptionChart',
@@ -29,10 +30,15 @@ export default {
       required: false,
       default: () => [],
     },
-    totalCredits: {
+    billableCredits: {
       type: Number,
       required: false,
       default: 0,
+    },
+    nonBillableUsage: {
+      type: Array,
+      required: false,
+      default: () => [],
     },
   },
   computed: {
@@ -49,21 +55,50 @@ export default {
     groupBy() {
       return this.allDates;
     },
-    bars() {
+    // Non-billable credits per skip reason and date, summed across products.
+    nonBillableUsageByReason() {
+      const byReason = {};
+
+      this.nonBillableUsage.forEach(({ skipReason, dailyUsage }) => {
+        const key = skipReasonKey(skipReason);
+
+        (dailyUsage ?? []).forEach(({ date, creditsUsed }) => {
+          byReason[key] ??= {};
+          byReason[key][date] = (byReason[key][date] ?? 0) + creditsUsed;
+        });
+      });
+
+      return byReason;
+    },
+    series() {
+      const nonBillableSeries = Object.keys(SKIP_REASONS)
+        .filter((key) => this.nonBillableUsageByReason[key])
+        .map((key) => ({
+          name: SKIP_REASONS[key].label,
+          color: SKIP_REASONS[key].color,
+          data: this.dailyDataFor(this.nonBillableUsageByReason[key]),
+        }));
+
       return [
         {
-          name: s__('UsageBilling|Total usage'),
-          stack: 'usage',
-          itemStyle: { color: DATA_VIZ_BLUE_500 },
-          data: this.dailyData,
+          name: s__('UsageBilling|Credits used'),
+          color: GL_COLOR_DATA_BLUE_500,
+          data: this.dailyDataFor(this.usageByDate),
         },
+        ...nonBillableSeries,
       ];
     },
-    dailyData() {
-      return this.allDates.map((date) => [date, this.usageByDate[date] ?? null]);
+    totalNonBillableCredits() {
+      return this.nonBillableUsage.reduce(
+        (total, { totalCreditsUsed }) => total + (totalCreditsUsed ?? 0),
+        0,
+      );
+    },
+    bars() {
+      return this.series.map(({ name, data }) => ({ name, data, stack: 'usage' }));
     },
     customPalette() {
-      return this.bars.map((bar) => bar.itemStyle.color);
+      return this.series.map(({ color }) => color);
     },
     chartOptions() {
       return {
@@ -85,6 +120,9 @@ export default {
   },
   methods: {
     formatNumber,
+    dailyDataFor(usageByDate) {
+      return this.allDates.map((date) => [date, usageByDate[date] ?? null]);
+    },
   },
 };
 </script>
@@ -94,20 +132,39 @@ export default {
     <div class="gl-mb-4 gl-flex gl-items-start gl-justify-between">
       <div>
         <h2 class="gl-mb-2 gl-mt-0 gl-text-lg gl-font-bold">
-          {{ s__('UsageBilling|Total credit consumption') }}
+          {{ s__('UsageBilling|Total credit usage') }}
         </h2>
         <span class="gl-text-sm gl-text-subtle">
           <gl-sprintf
             :message="
               n__(
-                'UsageBilling|Total: %{count} credit',
-                'UsageBilling|Total: %{count} credits',
-                totalCredits,
+                'UsageBilling|Used: %{count} credit',
+                'UsageBilling|Used: %{count} credits',
+                billableCredits,
               )
             "
           >
             <template #count>
-              <strong>{{ formatNumber(totalCredits) }}</strong>
+              <strong>{{ formatNumber(billableCredits) }}</strong>
+            </template>
+          </gl-sprintf>
+        </span>
+        <span
+          v-if="totalNonBillableCredits > 0"
+          class="gl-ml-3 gl-text-sm gl-text-subtle"
+          data-testid="non-billable-total"
+        >
+          <gl-sprintf
+            :message="
+              n__(
+                'UsageBilling|Non-billable: %{count} credit',
+                'UsageBilling|Non-billable: %{count} credits',
+                totalNonBillableCredits,
+              )
+            "
+          >
+            <template #count>
+              <strong>{{ formatNumber(totalNonBillableCredits) }}</strong>
             </template>
           </gl-sprintf>
         </span>
@@ -121,7 +178,7 @@ export default {
       :custom-palette="customPalette"
       :include-legend-avg-max="false"
       x-axis-type="category"
-      :x-axis-title="s__('UsageBilling|Date')"
+      :x-axis-title="__('Date')"
       :y-axis-title="s__('UsageBilling|GitLab Credits')"
       width="auto"
     >

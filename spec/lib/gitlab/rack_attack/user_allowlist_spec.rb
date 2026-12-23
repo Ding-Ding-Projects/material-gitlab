@@ -1,11 +1,13 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'labkit/context'
+require 'gitlab/safe_request_store'
 
 RSpec.describe Gitlab::RackAttack::UserAllowlist, feature_category: :rate_limiting do
   using RSpec::Parameterized::TableSyntax
 
-  subject { described_class.new(input) }
+  subject(:allowlist) { described_class.new(input) }
 
   where(:input, :elements) do
     nil | []
@@ -17,17 +19,15 @@ RSpec.describe Gitlab::RackAttack::UserAllowlist, feature_category: :rate_limiti
 
   with_them do
     it 'has the expected elements' do
-      expect(subject).to contain_exactly(*elements)
+      expect(allowlist).to match_array(elements)
     end
 
     it 'implements empty?' do
-      expect(subject.empty?).to eq(elements.empty?)
+      expect(allowlist.empty?).to eq(elements.empty?)
     end
 
     it 'implements include?' do
-      unless elements.empty?
-        expect(subject).to include(elements.first)
-      end
+      expect(allowlist).to include(elements.first) unless elements.empty?
     end
   end
 end

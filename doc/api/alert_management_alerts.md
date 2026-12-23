@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Alert management alerts API
 ---
 
@@ -14,7 +14,7 @@ title: Alert management alerts API
 
 Use this API to interact with metric images for [alerts](../operations/incident_management/alerts.md).
 
-Additional endpoints are available with the [GraphQL API](graphql/reference/_index.md#alertmanagementalert).
+Additional endpoints are available with the [GraphQL API](graphql/reference/objects.md#alertmanagementalert).
 
 ## Upload metric image
 
@@ -28,6 +28,9 @@ POST /projects/:id/alert_management_alerts/:alert_iid/metric_images
 |-------------|----------------|----------|-------------|
 | `id`        | integer or string | yes      | The ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths). |
 | `alert_iid` | integer        | yes      | The internal ID of a project's alert. |
+| `file`      | file           | yes      | The image file to be uploaded. |
+| `url`       | string         | no       | The URL to view more metrics information. |
+| `url_text`  | string         | no       | A description of the image or URL. |
 
 Example request:
 
@@ -68,7 +71,8 @@ GET /projects/:id/alert_management_alerts/:alert_iid/metric_images
 Example request:
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/5/alert_management_alerts/93/metric_images"
 ```
 
@@ -114,8 +118,9 @@ PUT /projects/:id/alert_management_alerts/:alert_iid/metric_images/:image_id
 Example request:
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
-  --request PUT  --form 'url=http://example.com' \
+curl --request PUT \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --form 'url=http://example.com' \
   --form 'url_text=Example website' \
   --url "https://gitlab.example.com/api/v4/projects/5/alert_management_alerts/93/metric_images/1"
 ```

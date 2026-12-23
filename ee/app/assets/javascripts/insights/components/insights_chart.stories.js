@@ -3,7 +3,7 @@ import { defaultArguments, labelledData, noData } from './stories_constants';
 
 export default {
   component: InsightsChart,
-  title: 'ee/insights/components/insights_chart.vue',
+  title: 'ee/insights/components/insights_chart',
 };
 
 const createStory = ({ ...options } = {}) => {

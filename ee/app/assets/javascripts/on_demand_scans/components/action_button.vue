@@ -1,9 +1,9 @@
 <script>
-import { GlButton, GlTooltip } from '@gitlab/ui';
+import { GlButton, GlTooltip, hideGlTooltip } from '@gitlab/ui';
 import { uniqueId } from 'lodash-es';
-import { BV_HIDE_TOOLTIP } from '~/lib/utils/constants';
 
 export default {
+  name: 'ActionButton',
   components: {
     GlButton,
     GlTooltip,
@@ -31,7 +31,7 @@ export default {
   },
   methods: {
     onClick() {
-      this.$root.$emit(BV_HIDE_TOOLTIP, this.buttonId);
+      hideGlTooltip(this.buttonId);
       this.$emit('click');
     },
   },

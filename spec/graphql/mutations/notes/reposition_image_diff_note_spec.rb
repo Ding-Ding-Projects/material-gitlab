@@ -6,10 +6,6 @@ RSpec.describe Mutations::Notes::RepositionImageDiffNote do
   include GraphqlHelpers
 
   describe '#resolve' do
-    subject do
-      mutation.resolve(id: note_id, position: new_position)
-    end
-
     let_it_be(:noteable) { create(:merge_request) }
     let_it_be(:project) { noteable.project }
 
@@ -24,11 +20,14 @@ RSpec.describe Mutations::Notes::RepositionImageDiffNote do
       { x: 10, y: 11, width: 12, height: 13 }
     end
 
+    subject(:execute) { mutation.resolve(id: note_id, position: new_position) }
+
     context 'when the user does not have permission' do
-      let(:current_user) { nil }
+      # Not nil: GraphQL rejects anonymous mutations before resolve runs.
+      let(:current_user) { create(:user) }
 
       it 'raises an error if the resource is not accessible to the user' do
-        expect { subject }.to raise_error(
+        expect { execute }.to raise_error(
           Gitlab::Graphql::Errors::ResourceNotAvailable,
           Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR
         )
@@ -37,11 +36,11 @@ RSpec.describe Mutations::Notes::RepositionImageDiffNote do
 
     context 'when the user has permission' do
       let(:current_user) { project.creator }
-      let(:mutated_note) { subject[:note] }
-      let(:errors) { subject[:errors] }
+      let(:mutated_note) { execute[:note] }
+      let(:errors) { execute[:errors] }
 
       it 'mutates the note', :aggregate_failures do
-        expect { subject }.to change { note.reset.position.to_h }.to(include(new_position))
+        expect { execute }.to change { note.reset.position.to_h }.to(include(new_position))
 
         expect(mutated_note).to eq(note)
         expect(errors).to be_empty
@@ -51,7 +50,7 @@ RSpec.describe Mutations::Notes::RepositionImageDiffNote do
         let(:note) { create(:diff_note_on_merge_request, noteable: noteable, project: project) }
 
         it 'raises an error' do
-          expect { subject }.to raise_error(
+          expect { execute }.to raise_error(
             Gitlab::Graphql::Errors::ResourceNotAvailable,
             'Resource is not an ImageDiffNote'
           )
@@ -62,7 +61,7 @@ RSpec.describe Mutations::Notes::RepositionImageDiffNote do
         let(:note_id) { GlobalID.parse("gid://gitlab/DiffNote/#{non_existing_record_id}") }
 
         it 'raises an execution error with the loads-style message' do
-          expect { subject }.to raise_error(
+          expect { execute }.to raise_error(
             GraphQL::ExecutionError,
             "No object found for `id: #{note_id.to_s.inspect}`"
           )

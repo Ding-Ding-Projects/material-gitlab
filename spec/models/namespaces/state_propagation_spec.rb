@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Namespaces::StatePropagation, feature_category: :groups_and_projects do
+  using RSpec::Parameterized::TableSyntax
+
   let_it_be(:namespace) { create(:namespace) }
 
   describe 'associations' do
@@ -82,63 +84,246 @@ RSpec.describe Namespaces::StatePropagation, feature_category: :groups_and_proje
       end
     end
 
-    describe '.for_namespace_and_target' do
-      it 'returns records matching the namespace and target_state' do
-        expect(described_class.for_namespace_and_target(namespace.id, :archived))
-          .to contain_exactly(pending_propagation)
+    describe '.stuck_processing' do
+      let_it_be(:stale_processing) do
+        create(:namespace_state_propagation, :processing, namespace: create(:namespace), started_at: 2.hours.ago)
       end
 
-      it 'excludes records with a different target_state' do
-        expect(described_class.for_namespace_and_target(namespace.id, :archived))
-          .not_to include(processing_propagation)
+      let_it_be(:stale_pending) do
+        create(:namespace_state_propagation, namespace: create(:namespace), started_at: 2.hours.ago)
       end
 
-      it 'excludes records for a different namespace' do
-        other = create(:namespace_state_propagation, namespace: create(:namespace), target_state: :archived)
-
-        expect(described_class.for_namespace_and_target(namespace.id, :archived))
-          .not_to include(other)
+      it 'returns only processing records started at or before the threshold' do
+        expect(described_class.stuck_processing(1.hour.ago)).to contain_exactly(stale_processing)
       end
     end
 
-    describe '.next_pending_for' do
-      it 'returns the pending record matching the namespace and target_state' do
-        expect(described_class.next_pending_for(namespace.id, :archived)).to eq(pending_propagation)
+    describe '.stale_pending' do
+      let_it_be(:stale_pending) do
+        create(:namespace_state_propagation, namespace: create(:namespace), created_at: 2.hours.ago)
       end
 
-      it 'returns nil when no pending record matches the target_state' do
-        expect(described_class.next_pending_for(namespace.id, :deletion_scheduled)).to be_nil
+      let_it_be(:stale_processing) do
+        create(:namespace_state_propagation, :processing, namespace: create(:namespace), created_at: 2.hours.ago)
       end
 
-      it 'returns nil when no pending record matches the namespace' do
-        expect(described_class.next_pending_for(create(:namespace).id, :archived)).to be_nil
+      let_it_be(:young_pending) do
+        create(:namespace_state_propagation, namespace: create(:namespace), created_at: 30.minutes.ago)
+      end
+
+      it 'returns only pending records created at or before the threshold' do
+        expect(described_class.stale_pending(1.hour.ago)).to contain_exactly(stale_pending)
+      end
+    end
+
+    describe '.with_namespace_route' do
+      it 'preloads the namespace route' do
+        record = described_class.where(id: pending_propagation.id).with_namespace_route.first
+
+        expect(record.association(:namespace)).to be_loaded
+        expect(record.namespace.association(:route)).to be_loaded
+      end
+    end
+
+    describe '.counts_by_status' do
+      it 'returns the record count keyed by status name' do
+        expect(described_class.counts_by_status).to eq({ 'pending' => 1, 'processing' => 1 })
       end
     end
   end
 
+  describe '.next_for' do
+    it 'returns the oldest record for the namespace, whatever its status' do
+      oldest = create(:namespace_state_propagation, :processing, namespace: namespace)
+      create(:namespace_state_propagation, :archived_to_ancestor_inherited, namespace: namespace)
+      create(:namespace_state_propagation, namespace: create(:namespace))
+
+      expect(described_class.next_for(namespace.id)).to eq(oldest)
+    end
+
+    it 'returns nil when the namespace has no records' do
+      expect(described_class.next_for(namespace.id)).to be_nil
+    end
+  end
+
+  describe '#blocked?' do
+    let_it_be(:root_group) { create(:group) }
+    let_it_be(:subgroup) { create(:group, parent: root_group) }
+    let_it_be(:leaf_group) { create(:group, parent: subgroup) }
+    let_it_be(:sibling_group) { create(:group, parent: root_group) }
+    let_it_be(:other_root) { create(:group) }
+
+    let!(:propagation) { create(:namespace_state_propagation, namespace: subgroup) }
+
+    context 'when no other record exists' do
+      it { expect(propagation.blocked?).to be(false) }
+    end
+
+    where(:other_namespace, :status) do
+      ref(:root_group) | :pending
+      ref(:root_group) | :processing
+      ref(:leaf_group) | :pending
+      ref(:leaf_group) | :processing
+    end
+
+    with_them do
+      context 'when an older record exists on an ancestor or descendant' do
+        before do
+          create(:namespace_state_propagation, status, namespace: other_namespace, id: propagation.id - 1)
+        end
+
+        it { expect(propagation.blocked?).to be(true) }
+      end
+
+      context 'when the record on an ancestor or descendant is newer' do
+        before do
+          create(:namespace_state_propagation, status, namespace: other_namespace)
+        end
+
+        it { expect(propagation.blocked?).to be(false) }
+      end
+    end
+
+    context 'when an older record exists only on a sibling subtree' do
+      before do
+        create(:namespace_state_propagation, namespace: sibling_group, id: propagation.id - 1)
+      end
+
+      it { expect(propagation.blocked?).to be(false) }
+    end
+
+    context 'when an older record exists in another root' do
+      before do
+        create(:namespace_state_propagation, namespace: other_root, id: propagation.id - 1)
+      end
+
+      it { expect(propagation.blocked?).to be(false) }
+    end
+
+    context 'when a descendant with an older record moves into another root' do
+      let!(:moved_group) { create(:group, parent: subgroup) }
+      let!(:other_root_record) { create(:namespace_state_propagation, namespace: other_root, id: propagation.id - 2) }
+      let!(:moved_record) { create(:namespace_state_propagation, namespace: moved_group, id: propagation.id - 1) }
+
+      before do
+        moved_group.update!(parent: other_root)
+      end
+
+      it 'is blocked only by records in the new root' do
+        expect(propagation.blocked?).to be(false)
+        expect(moved_record.reload.blocked?).to be(true)
+      end
+    end
+  end
+
+  describe '#overlapping_namespaces' do
+    let_it_be(:root_group) { create(:group) }
+    let_it_be(:subgroup) { create(:group, parent: root_group) }
+    let_it_be(:leaf_group) { create(:group, parent: subgroup) }
+    let_it_be(:sibling_group) { create(:group, parent: root_group) }
+    let_it_be(:other_root) { create(:group) }
+
+    let!(:propagation) { create(:namespace_state_propagation, namespace: subgroup) }
+
+    it 'returns ancestors and descendants with records, excluding itself and siblings' do
+      [root_group, leaf_group, sibling_group, subgroup].each do |group|
+        create(:namespace_state_propagation, :archived_to_ancestor_inherited, namespace: group)
+      end
+
+      expect(propagation.overlapping_namespaces(10)).to contain_exactly(root_group, leaf_group)
+    end
+
+    context 'when the limit is hit' do
+      before do
+        create(:namespace_state_propagation, namespace: leaf_group)
+        create(:namespace_state_propagation, namespace: root_group)
+        create(:namespace_state_propagation, :archived_to_ancestor_inherited, namespace: leaf_group)
+      end
+
+      it 'returns the namespace holding the oldest record' do
+        expect(propagation.overlapping_namespaces(1)).to contain_exactly(leaf_group)
+      end
+    end
+
+    context 'when an older record exists in another root' do
+      before do
+        create(:namespace_state_propagation, namespace: other_root, id: propagation.id - 1)
+      end
+
+      it { expect(propagation.overlapping_namespaces(10)).to be_empty }
+    end
+
+    context 'when a descendant with a record moves into another root' do
+      let!(:moved_group) { create(:group, parent: subgroup) }
+      let!(:other_root_record) { create(:namespace_state_propagation, namespace: other_root) }
+
+      before do
+        create(:namespace_state_propagation, namespace: moved_group)
+        moved_group.update!(parent: other_root)
+      end
+
+      it 'is returned only for records in the new root' do
+        expect(propagation.overlapping_namespaces(10)).to be_empty
+        expect(other_root_record.overlapping_namespaces(10)).to contain_exactly(moved_group)
+      end
+    end
+  end
+
+  describe '#claim' do
+    let!(:propagation) { create(:namespace_state_propagation, :pending, namespace: namespace) }
+
+    it 'marks a pending record as processing and returns true', :freeze_time, :aggregate_failures do
+      expect(propagation.claim).to be(true)
+
+      propagation.reload
+      expect(propagation).to be_status_processing
+      expect(propagation.started_at).to eq(Time.current)
+    end
+
+    it 'returns false when the record was already claimed' do
+      described_class.find(propagation.id).claim
+
+      expect(propagation.claim).to be(false)
+    end
+  end
+
+  describe '#release' do
+    let!(:propagation) { create(:namespace_state_propagation, :pending, namespace: namespace) }
+
+    it 'returns a claimed record to pending so it can be claimed again', :aggregate_failures do
+      propagation.claim
+
+      propagation.release
+
+      propagation.reload
+      expect(propagation).to be_status_pending
+      expect(propagation.started_at).to be_nil
+      expect(propagation.claim).to be(true)
+    end
+  end
+
   describe 'unique constraint' do
-    it 'prevents duplicate pending records for same namespace and target_state' do
+    it 'allows several pending records for the same namespace and target_state' do
       create(:namespace_state_propagation, namespace: namespace, target_state: :archived, status: :pending)
 
       duplicate = build(:namespace_state_propagation, namespace: namespace, target_state: :archived, status: :pending)
 
-      expect { duplicate.save! }.to raise_error(ActiveRecord::RecordNotUnique)
+      expect { duplicate.save! }.not_to raise_error
     end
 
-    it 'prevents duplicate processing records for same namespace and target_state' do
+    it 'prevents a second processing record for the same namespace' do
       create(:namespace_state_propagation, namespace: namespace, target_state: :archived, status: :processing)
 
-      duplicate = build(:namespace_state_propagation, namespace: namespace, target_state: :archived,
+      other = build(:namespace_state_propagation, namespace: namespace, target_state: :deletion_scheduled,
         status: :processing)
 
-      expect { duplicate.save! }.to raise_error(ActiveRecord::RecordNotUnique)
+      expect { other.save! }.to raise_error(ActiveRecord::RecordNotUnique)
     end
 
-    it 'allows another record for the same namespace if target_state differs' do
-      create(:namespace_state_propagation, namespace: namespace, target_state: :archived, status: :pending)
+    it 'allows processing records for different namespaces' do
+      create(:namespace_state_propagation, namespace: namespace, status: :processing)
 
-      other = build(:namespace_state_propagation, namespace: namespace, target_state: :deletion_scheduled,
-        status: :pending)
+      other = build(:namespace_state_propagation, namespace: create(:namespace), status: :processing)
 
       expect { other.save! }.not_to raise_error
     end

@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe ::Search::Elastic::BoolExpr, feature_category: :global_search do
   subject(:bool_expr) { described_class.new }

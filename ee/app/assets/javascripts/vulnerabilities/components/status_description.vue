@@ -68,7 +68,7 @@ export default {
         return this.representationInformation.createdAt;
       }
 
-      return this.state === 'detected' && !this.isVulnerabilityScanner
+      return this.state === 'detected' && !this.detectedByContinuousScanner
         ? this.vulnerability.pipeline?.createdAt
         : this.vulnerability[`${this.state}At`];
     },
@@ -82,7 +82,7 @@ export default {
 
       switch (this.state) {
         case 'detected':
-          if (this.isVulnerabilityScanner) {
+          if (this.detectedByContinuousScanner) {
             return s__('VulnerabilityManagement|%{statusStart}Detected%{statusEnd} · %{timeago}');
           }
           return s__(
@@ -121,8 +121,8 @@ export default {
     dismissalReasonText() {
       return DISMISSAL_REASONS[this.dismissalReason];
     },
-    isVulnerabilityScanner() {
-      return this.vulnerability.scanner?.isVulnerabilityScanner;
+    detectedByContinuousScanner() {
+      return this.vulnerability.scanner?.isGitlabSbomScanner;
     },
   },
 };

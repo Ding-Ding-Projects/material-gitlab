@@ -13,7 +13,11 @@ module Namespaces
 
       iterator.each_batch(of: 100) do |project_namespace_ids, _new_cursor|
         projects_in_fork_networks(project_namespace_ids).each do |project|
-          ::Projects::UnlinkForkService.new(project, user).execute
+          if Feature.enabled?(:keep_fork_relationship_on_archive, project)
+            ::Projects::CloseForkMergeRequestsService.new(project: project, current_user: user).execute
+          else
+            ::Projects::UnlinkForkService.new(project, user).execute
+          end
         end
       end
     end

@@ -87,12 +87,12 @@ module WorkItems
         # Until we have widget customization etc. we can simply delegate to the system defined type
         delegate :base_type, :widget_classes,
           :allowed_child_types, :allowed_parent_types, :descendant_types,
-          :supports_roadmap_view?, :use_legacy_view?, :can_promote_to_objective?, :show_project_selector?,
+          :supports_roadmap_view?, :use_legacy_view?, :can_promote_to_objective?,
           :supports_move_action?, :service_desk?, :incident_management?, :configurable?, :creatable?,
           :visible_in_settings?, :only_for_group?, :enabled?, :system_defined_lifecycle,
           :filterable_list_view?, :filterable_board_view?,
-          :disabled_workflow_type?, :okr?, :supports_assignee?, :supports_time_tracking?,
-          to: :delegation_source
+          :disabled_workflow_type?, :okr?, :supports_assignee?, :supports_time_tracking?, :license_name,
+          :can_be_conversion_target?, :legacy_test_case?, to: :delegation_source
 
         # Not a simple delegation: the system-defined expansion must exclude *this* custom type
         # by identity (not the underlying system type), so pass self as the source to keep
@@ -152,10 +152,7 @@ module WorkItems
           widget_definitions
             .filter(&:widget_class)
             .select { |widget_def| widget_def.licensed?(resource_parent) }
-            .reject do |widget_def|
-              widget_def.widget_type == 'agent_plan' &&
-                ::Feature.disabled?(:workplan, resource_parent.try(:root_ancestor))
-            end
+            .reject { |widget_def| feature_flag_disabled?(widget_def, resource_parent) }
         end
 
         def delegation_source
@@ -172,6 +169,18 @@ module WorkItems
         end
 
         private
+
+        def feature_flag_disabled?(widget_def, resource_parent)
+          actor = resource_parent.try(:root_ancestor)
+
+          case widget_def.widget_type
+          when 'agent_plan' then ::Feature.disabled?(:workplan, actor)
+          when 'decision_log' then ::Feature.disabled?(:decision_log, actor)
+          # base_type comes from the delegation source, so a custom type shares its base type's status availability.
+          when 'status' then !::WorkItems::Statuses::Availability.status_enabled_for_base_type?(base_type, actor)
+          else false
+          end
+        end
 
         def strip_whitespaces
           self.name = name&.strip
@@ -228,7 +237,7 @@ module WorkItems
 
         def max_types_per_parent_limit
           return unless organization_id.present? || namespace_id.present?
-          return unless total_types_count > MAX_TYPE_PER_PARENT
+          return unless total_types_count + additional_active_type_count > MAX_TYPE_PER_PARENT
 
           parent_attribute = organization_id.present? ? :organization : :namespace
 
@@ -239,6 +248,10 @@ module WorkItems
 
         def total_types_count
           active_custom_types_count + system_defined_types_count
+        end
+
+        def additional_active_type_count
+          non_converted_custom_type? && !archived? ? 1 : 0
         end
 
         def active_custom_types_count

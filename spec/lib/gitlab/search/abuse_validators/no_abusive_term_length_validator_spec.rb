@@ -9,7 +9,8 @@ RSpec.describe Gitlab::Search::AbuseValidators::NoAbusiveTermLengthValidator do
 
   let(:limit) { 100 }
   let(:url_limit) { limit * 2 }
-  let(:instance) { double(:instance) }
+  let(:instance) { Class.new { include ActiveModel::Validations }.new }
+  let(:errors) { instance_double(ActiveModel::Errors) }
   let(:attribute) { :search }
   let(:validation_msg) { 'abusive term length detected' }
   let(:validate) { subject.validate_each(instance, attribute, search) }
@@ -18,7 +19,8 @@ RSpec.describe Gitlab::Search::AbuseValidators::NoAbusiveTermLengthValidator do
     let(:search) { "this search is too lo#{'n' * limit}g" }
 
     it 'adds a validation error' do
-      expect(instance).to receive_message_chain(:errors, :add).with(attribute, validation_msg)
+      allow(instance).to receive(:errors).and_return(errors)
+      expect(errors).to receive(:add).with(attribute, validation_msg)
       validate
     end
   end
@@ -63,7 +65,8 @@ RSpec.describe Gitlab::Search::AbuseValidators::NoAbusiveTermLengthValidator do
       end
 
       it 'adds a validation error' do
-        expect(instance).to receive_message_chain(:errors, :add).with(attribute, validation_msg)
+        allow(instance).to receive(:errors).and_return(errors)
+        expect(errors).to receive(:add).with(attribute, validation_msg)
         validate
       end
     end

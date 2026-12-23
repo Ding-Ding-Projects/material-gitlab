@@ -220,6 +220,8 @@ export const createRequirementAtIndex = async (
   if (errors && errors.length) {
     throw new Error(errors[0]);
   }
+
+  return data?.createComplianceRequirement?.requirement;
 };
 
 export const createRequirements = async (apollo, { frameworkId, requirements }) => {

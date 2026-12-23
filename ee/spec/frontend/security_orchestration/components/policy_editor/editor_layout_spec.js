@@ -1,4 +1,5 @@
-import { nextTick } from 'vue';
+import Vue, { nextTick } from 'vue';
+import VueApollo from 'vue-apollo';
 import {
   GlAlert,
   GlFormInput,
@@ -21,23 +22,76 @@ import ScopeSection from 'ee/security_orchestration/components/policy_editor/sco
 import PanelResizer from '~/vue_shared/components/panel_resizer.vue';
 import EditorLayoutCollapseHeader from 'ee/security_orchestration/components/policy_editor/editor_layout_collapse_header.vue';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import createMockApollo from 'helpers/mock_apollo_helper';
+import waitForPromises from 'helpers/wait_for_promises';
+import securityPolicyLimitsQuery from 'ee/security_orchestration/graphql/queries/security_policy_limits.query.graphql';
 import { mockDastScanExecutionObject } from '../../mocks/mock_scan_execution_policy_data';
 import { mockDefaultBranchesScanResultObject } from '../../mocks/mock_scan_result_policy_data';
 import { mockVulnerabilityManagementObject } from '../../mocks/mock_vulnerability_management_policy_data';
 import { mockWithoutRefPipelineExecutionObject } from '../../mocks/mock_pipeline_execution_policy_data';
 
+Vue.use(VueApollo);
+
+const typeLimits = (overrides = {}) => ({
+  __typename: 'SecurityPolicyTypeLimits',
+  maxAllowed: 3,
+  maxActiveReached: false,
+  ...overrides,
+});
+
+const limitsResponse = (limits = {}) => ({
+  data: {
+    namespace: {
+      __typename: 'Namespace',
+      id: 'gid://gitlab/Namespaces::ProjectNamespace/1',
+      securityPolicyLimits: {
+        __typename: 'SecurityPolicyLimits',
+        scanExecution: {
+          ...typeLimits(limits.scanExecution),
+          __typename: 'ScanExecutionPolicyLimits',
+          maxActions: 10,
+          maxSchedules: 5,
+        },
+        approval: typeLimits(limits.approval),
+        pipelineExecution: typeLimits(limits.pipelineExecution),
+        vulnerabilityManagement: typeLimits(limits.vulnerabilityManagement),
+      },
+    },
+  },
+});
+
+const serverError = () => Object.assign(new Error('Internal Server Error'), { statusCode: 500 });
+
+const nullLimitsResponse = {
+  data: {
+    namespace: {
+      __typename: 'Namespace',
+      id: 'gid://gitlab/Namespaces::ProjectNamespace/1',
+      securityPolicyLimits: null,
+    },
+  },
+};
+
 describe('EditorLayout component', () => {
   let wrapper;
   let glTooltipDirectiveMock;
+  let limitsHandler;
   const policiesPath = 'path/to/policy';
+  const namespacePath = 'path/to/project';
   const namespaceType = NAMESPACE_TYPES.PROJECT;
   const defaultProps = {
     policy: mockDastScanExecutionObject,
   };
 
-  const factory = ({ propsData = {}, provide = {} } = {}) => {
+  const factory = ({
+    propsData = {},
+    provide = {},
+    handler = jest.fn().mockResolvedValue(limitsResponse()),
+  } = {}) => {
     glTooltipDirectiveMock = jest.fn();
+    limitsHandler = handler;
     wrapper = shallowMountExtended(EditorLayout, {
+      apolloProvider: createMockApollo([[securityPolicyLimitsQuery, limitsHandler]]),
       directives: {
         GlTooltip: glTooltipDirectiveMock,
       },
@@ -48,15 +102,8 @@ describe('EditorLayout component', () => {
       provide: {
         assignedPolicyProject: { id: '1' },
         policiesPath,
+        namespacePath,
         namespaceType,
-        maxActiveScanExecutionPoliciesReached: false,
-        maxScanExecutionPoliciesAllowed: 5,
-        maxActiveScanResultPoliciesReached: false,
-        maxScanResultPoliciesAllowed: 5,
-        maxActiveVulnerabilityManagementPoliciesReached: false,
-        maxVulnerabilityManagementPoliciesAllowed: 5,
-        maxActivePipelineExecutionPoliciesReached: false,
-        maxPipelineExecutionPoliciesAllowed: 5,
         policyEditorEnabled: false,
         ...provide,
       },
@@ -72,7 +119,7 @@ describe('EditorLayout component', () => {
   const findDeletePolicyButton = () => wrapper.findComponentByTestId('delete-policy');
   const findDeletePolicyModal = () => wrapper.findComponent(GlModal);
   const findEditorModeToggle = () => wrapper.findComponent(GlSegmentedControl);
-  const findYamlModeSection = () => wrapper.findComponentByTestId('policy-yaml-editor');
+  const findYamlModeSection = () => wrapper.findComponent({ name: 'YamlEditor' });
   const findRuleModeSection = () => wrapper.findByTestId('rule-editor');
   const findRuleModePreviewSection = () => wrapper.findByTestId('rule-editor-preview');
   const findSavePolicyButton = () => wrapper.findComponentByTestId('save-policy');
@@ -341,62 +388,177 @@ describe('EditorLayout component', () => {
   });
 
   describe('policy limit', () => {
-    it('disables the radio buttons if the limit has been reached and the policy is disabled', () => {
-      factory({ provide: { maxActiveScanExecutionPoliciesReached: true } });
+    const findRadioTooltipTitle = () => glTooltipDirectiveMock.mock.calls.at(-1)[1].value.title;
+    const limitReachedHandler = (type) =>
+      jest
+        .fn()
+        .mockResolvedValue(limitsResponse({ [type]: { maxActiveReached: true, maxAllowed: 3 } }));
+
+    it('requests the limits of the current namespace', async () => {
+      factory();
+      await waitForPromises();
+
+      expect(limitsHandler).toHaveBeenCalledWith({ fullPath: namespacePath });
+    });
+
+    it('disables the radio buttons if the limit has been reached and the policy is disabled', async () => {
+      factory({ handler: limitReachedHandler('scanExecution') });
+      await waitForPromises();
+
       expect(findEnabledRadioGroup().attributes().disabled).toBe('true');
     });
 
-    it('displays the correct radio button tooltip text for merge request approval policy', () => {
-      factory({
-        propsData: { policy: mockDefaultBranchesScanResultObject },
-        provide: { maxActiveScanResultPoliciesReached: true },
-      });
-      expect(glTooltipDirectiveMock.mock.calls[0][1].value.title).toBe(
-        "You've reached the maximum limit of 5 merge request approval policies allowed. Policies are disabled when added.",
-      );
-    });
+    it.each`
+      policyType                    | policy                                   | type                         | text
+      ${'merge request approval'}   | ${mockDefaultBranchesScanResultObject}   | ${'approval'}                | ${'merge request approval policies'}
+      ${'scan execution'}           | ${mockDastScanExecutionObject}           | ${'scanExecution'}           | ${'scan execution policies'}
+      ${'vulnerability management'} | ${mockVulnerabilityManagementObject}     | ${'vulnerabilityManagement'} | ${'vulnerability management policies'}
+      ${'pipeline execution'}       | ${mockWithoutRefPipelineExecutionObject} | ${'pipelineExecution'}       | ${'pipeline execution policies'}
+    `(
+      'displays the queried limit in the radio button tooltip for $policyType policy',
+      async ({ policy, type, text }) => {
+        factory({ propsData: { policy }, handler: limitReachedHandler(type) });
+        await waitForPromises();
 
-    it('displays the correct radio button tooltip text for scan execution policy', () => {
-      factory({
-        provide: { maxActiveScanExecutionPoliciesReached: true },
-      });
-      expect(glTooltipDirectiveMock.mock.calls[0][1].value.title).toBe(
-        "You've reached the maximum limit of 5 scan execution policies allowed. Policies are disabled when added.",
-      );
-    });
+        expect(findRadioTooltipTitle()).toBe(
+          `You've reached the maximum limit of 3 ${text} allowed. Policies are disabled when added.`,
+        );
+      },
+    );
 
-    it('displays the correct radio button tooltip text for vulnerability management policy', () => {
-      factory({
-        propsData: { policy: mockVulnerabilityManagementObject },
-        provide: { maxActiveVulnerabilityManagementPoliciesReached: true },
-      });
-      expect(glTooltipDirectiveMock.mock.calls[0][1].value.title).toBe(
-        "You've reached the maximum limit of 5 vulnerability management policies allowed. Policies are disabled when added.",
-      );
-    });
-
-    it('displays the correct radio button tooltip text for pipeline execution policy', () => {
-      factory({
-        propsData: { policy: mockWithoutRefPipelineExecutionObject },
-        provide: { maxActivePipelineExecutionPoliciesReached: true },
-      });
-      expect(glTooltipDirectiveMock.mock.calls[0][1].value.title).toBe(
-        "You've reached the maximum limit of 5 pipeline execution policies allowed. Policies are disabled when added.",
-      );
-    });
-
-    it('falls back to scan result policy type for invalid policy type', () => {
+    it('falls back to scan result policy type for invalid policy type', async () => {
       const invalidPolicyTypeObject = {
         type: 'invalid_policy_type',
         name: 'Invalid policy',
       };
       factory({
         propsData: { policy: invalidPolicyTypeObject },
-        provide: { maxActiveScanResultPoliciesReached: true },
+        handler: limitReachedHandler('approval'),
       });
-      expect(glTooltipDirectiveMock.mock.calls[0][1].value.title).toBe(
+      await waitForPromises();
+
+      expect(findRadioTooltipTitle()).toBe(
         "You've reached the maximum limit of 5 scan execution policies allowed. Policies are disabled when added.",
       );
+    });
+
+    describe.each`
+      description                       | handler
+      ${'securityPolicyLimits is null'} | ${() => jest.fn().mockResolvedValue(nullLimitsResponse)}
+      ${'namespace is null'}            | ${() => jest.fn().mockResolvedValue({ data: { namespace: null } })}
+    `('when $description', ({ handler }) => {
+      beforeEach(async () => {
+        factory({ handler: handler() });
+        await waitForPromises();
+      });
+
+      it('applies no limit to the status radios', () => {
+        expect(limitsHandler).toHaveBeenCalledWith({ fullPath: namespacePath });
+        expect(findEnabledRadioGroup().attributes().disabled).toBeUndefined();
+      });
+
+      it('keeps the default limit in the tooltip', () => {
+        expect(findRadioTooltipTitle()).toBe(
+          "You've reached the maximum limit of 5 scan execution policies allowed. Policies are disabled when added.",
+        );
+      });
+
+      it('raises no alert', () => {
+        expect(findAlert().exists()).toBe(false);
+      });
+    });
+
+    describe('while the limits load', () => {
+      beforeEach(() => {
+        factory({ handler: limitReachedHandler('scanExecution') });
+      });
+
+      it('applies no limit to the status radios and raises no alert', () => {
+        expect(findEnabledRadioGroup().attributes().disabled).toBeUndefined();
+        expect(findAlert().exists()).toBe(false);
+      });
+    });
+
+    describe('when the request fails with a server error', () => {
+      beforeEach(async () => {
+        factory({ handler: jest.fn().mockRejectedValue(serverError()) });
+        await waitForPromises();
+      });
+
+      it('retries twice, a second and then three seconds apart', async () => {
+        expect(limitsHandler).toHaveBeenCalledTimes(1);
+
+        jest.advanceTimersByTime(1000);
+        await waitForPromises();
+        expect(limitsHandler).toHaveBeenCalledTimes(2);
+        expect(findAlert().exists()).toBe(false);
+
+        jest.advanceTimersByTime(3000);
+        await waitForPromises();
+        expect(limitsHandler).toHaveBeenCalledTimes(3);
+
+        jest.runOnlyPendingTimers();
+        await waitForPromises();
+        expect(limitsHandler).toHaveBeenCalledTimes(3);
+      });
+
+      describe('after the retries fail', () => {
+        beforeEach(async () => {
+          jest.advanceTimersByTime(1000);
+          await waitForPromises();
+          jest.advanceTimersByTime(3000);
+          await waitForPromises();
+        });
+
+        it('warns that the limits failed to load', () => {
+          expect(findAlert().text()).toBe(
+            "Couldn't load policy limits. GitLab still checks action and schedule limits when you save.",
+          );
+          expect(findAlert().props()).toMatchObject({ variant: 'warning', dismissible: false });
+        });
+
+        it('applies no limit and keeps the editor usable', () => {
+          expect(findEnabledRadioGroup().attributes().disabled).toBeUndefined();
+          expect(findNameInput().attributes().disabled).toBeUndefined();
+        });
+      });
+    });
+
+    describe('when the request fails once and then succeeds', () => {
+      beforeEach(async () => {
+        factory({
+          handler: jest
+            .fn()
+            .mockRejectedValueOnce(serverError())
+            .mockResolvedValue(limitsResponse({ scanExecution: { maxActiveReached: true } })),
+        });
+        await waitForPromises();
+        jest.advanceTimersByTime(1000);
+        await waitForPromises();
+      });
+
+      it('applies the limits from the retry', () => {
+        expect(limitsHandler).toHaveBeenCalledTimes(2);
+        expect(findEnabledRadioGroup().attributes().disabled).toBe('true');
+        expect(findAlert().exists()).toBe(false);
+      });
+    });
+
+    describe('when the query returns a GraphQL error', () => {
+      beforeEach(async () => {
+        factory({
+          handler: jest.fn().mockResolvedValue({ errors: [{ message: 'Something failed' }] }),
+        });
+        await waitForPromises();
+        jest.runOnlyPendingTimers();
+        await waitForPromises();
+      });
+
+      it('warns without retrying and applies no limit', () => {
+        expect(limitsHandler).toHaveBeenCalledTimes(1);
+        expect(findAlert().exists()).toBe(true);
+        expect(findEnabledRadioGroup().attributes().disabled).toBeUndefined();
+      });
     });
   });
 
@@ -405,6 +567,32 @@ describe('EditorLayout component', () => {
       factory();
 
       expect(findRootSection().classes()).toContain('security-policies');
+    });
+
+    it('does not set section width variables', () => {
+      factory();
+
+      expect(findRuleSection().attributes('style')).toBeUndefined();
+      expect(findYamlSection().attributes('style')).toBeUndefined();
+    });
+
+    it('does not render the panel resizer', () => {
+      factory();
+
+      expect(findPanelResizer().exists()).toBe(false);
+    });
+  });
+
+  describe('actions position', () => {
+    it.each([
+      ['default layout', false],
+      ['split view layout', true],
+    ])('renders the actions last in the stacked %s', (_, policyEditorEnabled) => {
+      factory({ provide: { policyEditorEnabled } });
+
+      const actions = findSavePolicyButton().element.closest('.security-policies-actions');
+
+      expect(actions.classList).toContain('gl-order-last');
     });
   });
 
@@ -422,28 +610,38 @@ describe('EditorLayout component', () => {
       expect(findEditorModeToggle().exists()).toBe(false);
     });
 
+    it('renders the class hooks the stylesheet uses for section widths', () => {
+      expect(findRuleSection().classes()).toContain('security-policies-rule-section');
+      expect(findYamlSection().classes()).toContain('security-policies-sidebar');
+    });
+
+    it('passes the rule width to the resizer only as its start size', () => {
+      expect(findPanelResizer().props('startSize')).toBe(898);
+      expect(findPanelResizer().attributes('size')).toBeUndefined();
+    });
+
     it('changes size of panel on drag and shows reset button', async () => {
-      expect(findRuleSection().attributes('style')).toBe('width: 898px;');
-      expect(findYamlSection().attributes('style')).toBe('width: 350px;');
+      expect(findRuleSection().attributes('style')).toBe('--rule-section-width: 898px;');
+      expect(findYamlSection().attributes('style')).toBe('--yaml-section-width: 350px;');
       expect(findEditorLayoutCollapseHeaders().at(0).props('hasResetButton')).toBe(false);
 
       await findPanelResizer().vm.$emit('update:size', 1000);
 
-      expect(findRuleSection().attributes('style')).toBe('width: 1000px;');
-      expect(findYamlSection().attributes('style')).toBe('width: 248px;');
+      expect(findRuleSection().attributes('style')).toBe('--rule-section-width: 1000px;');
+      expect(findYamlSection().attributes('style')).toBe('--yaml-section-width: 248px;');
       expect(findEditorLayoutCollapseHeaders().at(0).props('hasResetButton')).toBe(true);
     });
 
     it('resets size of panels', async () => {
       await findPanelResizer().vm.$emit('update:size', 1000);
 
-      expect(findRuleSection().attributes('style')).toBe('width: 1000px;');
-      expect(findYamlSection().attributes('style')).toBe('width: 248px;');
+      expect(findRuleSection().attributes('style')).toBe('--rule-section-width: 1000px;');
+      expect(findYamlSection().attributes('style')).toBe('--yaml-section-width: 248px;');
 
       await findPanelResizer().vm.$emit('reset-size');
 
-      expect(findRuleSection().attributes('style')).toBe('width: 898px;');
-      expect(findYamlSection().attributes('style')).toBe('width: 350px;');
+      expect(findRuleSection().attributes('style')).toBe('--rule-section-width: 898px;');
+      expect(findYamlSection().attributes('style')).toBe('--yaml-section-width: 350px;');
     });
   });
 });

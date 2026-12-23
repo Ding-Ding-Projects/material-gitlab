@@ -5,15 +5,15 @@ module Ai
     class DeleteServiceAccountMembersFromHierarchyWorker
       include ApplicationWorker
 
-      MemberDeletionError = Class.new(StandardError)
-
       feature_category :ai_abstraction_layer
       data_consistency :delayed
       urgency :low
       idempotent!
+      concurrency_limit -> { 20 }
 
-      defer_on_database_health_signal :gitlab_main, %i[user_members users], 10.minutes
+      defer_on_database_health_signal :gitlab_main, %i[members project_authorizations], 10.minutes
 
+      # @param triggering_user_id [Integer, nil] when nil or the user no longer exists, removes as the system
       def perform(triggering_user_id, service_account_id, group_id, members_destroy_service_options = {})
         @triggering_user = User.find_by_id(triggering_user_id)
         @service_account = User.find_by_id(service_account_id)
@@ -22,38 +22,19 @@ module Ai
         # each project individually, rather than using the built in subresource handling.
         @destroy_service_options = members_destroy_service_options.symbolize_keys.merge(skip_subresources: true)
 
-        return if triggering_user.nil? || service_account.nil? || group.nil?
+        return if service_account.nil? || group.nil?
 
-        memberships.find_each do |member|
-          next if member_needed_for_flow?(member)
-
-          Members::DestroyService.new(
-            member,
-            current_user: triggering_user,
-            **destroy_service_options
-          ).execute
-
-          next if member.destroyed?
-
-          error = "Could not delete member: #{member.errors.full_messages.to_sentence}"
-
-          Gitlab::ErrorTracking.track_and_raise_for_dev_exception(
-            MemberDeletionError.new(error), { project_id: member.source_id, service_account_id: service_account.id }
-          )
-        end
+        ::Ai::Catalog::ServiceAccountProjectMemberRemoveService.new(
+          memberships, current_user: triggering_user, **destroy_service_options
+        ).execute
       end
 
       private
 
       attr_reader :triggering_user, :service_account, :group, :destroy_service_options
 
-      def member_needed_for_flow?(member)
-        # source_id is a project for ProjectMember
-        Ai::Catalog::ItemConsumer.exists_for_service_account_and_project_id?(service_account, member.source_id)
-      end
-
       def memberships
-        ::ProjectMember.in_hierarchy(group).with_user(service_account)
+        ::ProjectMember.in_projects(group.all_projects.select(:id)).with_user(service_account)
       end
     end
   end

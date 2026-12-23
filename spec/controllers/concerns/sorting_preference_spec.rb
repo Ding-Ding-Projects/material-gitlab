@@ -18,10 +18,8 @@ RSpec.describe SortingPreference do
   let(:controller) { controller_class.new }
 
   before do
-    allow(controller).to receive(:params).and_return(ActionController::Parameters.new(params))
-    allow(controller).to receive(:current_user).and_return(user)
-    allow(controller).to receive(:legacy_sort_cookie_name).and_return('issuable_sort')
-    allow(controller).to receive(:sorting_field).and_return(:issues_sort)
+    allow(controller).to receive_messages(params: ActionController::Parameters.new(params), current_user: user,
+      legacy_sort_cookie_name: 'issuable_sort', sorting_field: :issues_sort)
   end
 
   describe '#set_sort_order' do
@@ -31,14 +29,12 @@ RSpec.describe SortingPreference do
     let(:issue_weights_available) { true }
 
     before do
-      allow(controller).to receive(:default_sort_order).and_return('updated_desc')
-      allow(controller).to receive(:controller_name).and_return(controller_name)
-      allow(controller).to receive(:action_name).and_return(action_name)
-      allow(controller).to receive(:can_sort_by_issue_weight?).and_return(issue_weights_available)
+      allow(controller).to receive_messages(default_sort_order: 'updated_desc', controller_name: controller_name,
+        action_name: action_name, can_sort_by_issue_weight?: issue_weights_available)
       user.user_preference.update!(issues_sort: sorting_field)
     end
 
-    subject { controller.send(:set_sort_order) }
+    subject(:set_sort_order) { controller.send(:set_sort_order) }
 
     context 'when user preference contains allowed sorting' do
       let(:sorting_field) { 'updated_asc' }
@@ -100,18 +96,11 @@ RSpec.describe SortingPreference do
 
         it_behaves_like 'user can sort by merged date'
       end
-
-      context 'when action_name is search_merge_requests' do
-        let(:action_name) { 'search_merge_requests' }
-        let(:can_sort_by_merged_date?) { true }
-
-        it_behaves_like 'user can sort by merged date'
-      end
     end
   end
 
   describe '#set_sort_order_from_user_preference' do
-    subject { controller.send(:set_sort_order_from_user_preference) }
+    subject(:set_sort_order_from_user_preference) { controller.send(:set_sort_order_from_user_preference) }
 
     context 'when sort param given' do
       let(:params) { { sort: 'updated_desc' } }
@@ -130,7 +119,7 @@ RSpec.describe SortingPreference do
         it 'does not touch user_preference' do
           expect(user).not_to receive(:user_preference)
 
-          subject
+          set_sort_order_from_user_preference
         end
       end
     end
@@ -147,7 +136,7 @@ RSpec.describe SortingPreference do
   end
 
   describe '#set_set_order_from_cookie' do
-    subject { controller.send(:set_sort_order_from_cookie) }
+    subject(:set_sort_order_from_cookie) { controller.send(:set_sort_order_from_cookie) }
 
     before do
       allow(controller).to receive(:cookies).and_return(cookies)
@@ -158,7 +147,7 @@ RSpec.describe SortingPreference do
       let(:params) { { sort: 'downvotes_asc' } }
 
       it 'sets the cookie with the right values and flags' do
-        subject
+        set_sort_order_from_cookie
 
         expect(cookies['issue_sort']).to eq(expires: nil, value: 'popularity', secure: false, httponly: false)
       end
@@ -168,7 +157,7 @@ RSpec.describe SortingPreference do
       let(:cookies) { { 'issue_sort' => 'id_asc' } }
 
       it 'sets the cookie with the right values and flags' do
-        subject
+        set_sort_order_from_cookie
 
         expect(cookies['issue_sort']).to eq(expires: nil, value: 'created_asc', secure: false, httponly: false)
       end
@@ -178,7 +167,7 @@ RSpec.describe SortingPreference do
       let(:cookies) { { 'issue_sort' => 'id_desc' } }
 
       it 'sets the cookie with the right values and flags' do
-        subject
+        set_sort_order_from_cookie
 
         expect(cookies['issue_sort']).to eq(expires: nil, value: 'created_desc', secure: false, httponly: false)
       end

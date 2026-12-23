@@ -18,39 +18,39 @@ RSpec.describe 'Labels subscription', feature_category: :team_planning do
     it 'users can subscribe/unsubscribe to labels', :js do
       visit project_labels_path(project)
 
-      expect(page).to have_content('bug')
-      expect(page).to have_content('feature')
+      expect(page).to have_text('bug')
+      expect(page).to have_text('feature')
 
       within "#project_label_#{bug.id}" do
-        expect(page).not_to have_button 'Unsubscribe'
+        expect(page).to have_no_button 'Unsubscribe'
 
         click_button 'Subscribe'
 
         expect(page).to have_button 'Unsubscribe'
-        expect(page).not_to have_button 'Subscribe'
+        expect(page).to have_no_button 'Subscribe'
 
         click_button 'Unsubscribe'
 
         expect(page).to have_button 'Subscribe'
-        expect(page).not_to have_button 'Unsubscribe'
+        expect(page).to have_no_button 'Unsubscribe'
       end
 
       within "#group_label_#{feature.id}" do
-        expect(page).not_to have_button 'Unsubscribe'
+        expect(page).to have_no_button 'Unsubscribe'
 
         click_link_on_dropdown('Subscribe at group level')
 
         expect(page).to have_button 'Unsubscribe'
-        expect(page).not_to have_selector('.dropdown-group-label')
+        expect(page).to have_no_css('.dropdown-group-label')
 
         click_button 'Unsubscribe'
 
-        expect(page).to have_selector('.dropdown-group-label')
+        expect(page).to have_css('.dropdown-group-label')
 
         click_link_on_dropdown('Subscribe at project level')
 
         expect(page).to have_button 'Unsubscribe'
-        expect(page).not_to have_selector('.dropdown-group-label')
+        expect(page).to have_no_css('.dropdown-group-label')
       end
     end
   end
@@ -59,10 +59,10 @@ RSpec.describe 'Labels subscription', feature_category: :team_planning do
     it 'users can not subscribe/unsubscribe to labels' do
       visit project_labels_path(project)
 
-      expect(page).to have_content 'bug'
-      expect(page).to have_content 'feature'
-      expect(page).not_to have_button('Subscribe')
-      expect(page).not_to have_selector('.dropdown-group-label')
+      expect(page).to have_text 'bug'
+      expect(page).to have_text 'feature'
+      expect(page).to have_no_button('Subscribe')
+      expect(page).to have_no_css('.dropdown-group-label')
     end
   end
 

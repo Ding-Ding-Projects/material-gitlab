@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe PasswordsController, type: :request, feature_category: :system_access do
+RSpec.describe PasswordsController, feature_category: :system_access do
   describe 'POST #complexity' do
     subject(:password_complexity_validation) { post users_password_complexity_path, params: params }
 

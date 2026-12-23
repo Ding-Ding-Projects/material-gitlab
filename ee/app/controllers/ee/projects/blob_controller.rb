@@ -8,12 +8,11 @@ module EE
       prepended do
         before_action do
           push_licensed_feature(:remote_development)
-          push_frontend_feature_flag(:repository_lock_information, @project)
+          push_frontend_feature_flag(:blame_agent_sessions, @project)
         end
 
         before_action only: [:show] do
-          push_frontend_feature_flag(:orbit_code_intelligence, current_user)
-          push_licensed_feature(:orbit, @project)
+          push_frontend_ability(ability: :read_code_navigation, resource: @project, user: current_user)
         end
 
         prepend_around_action :repair_blobs_index, only: [:show]
@@ -33,9 +32,15 @@ module EE
       def repair_blobs_index
         yield
         return if @blob # We cannot use blob method as that is redirecting us in case of 404.
+        # A rate-limited request returns before @blob is loaded; the file may well exist.
+        return if response.status == 429
 
         return unless visiting_from_search_page?
-        return unless project
+        # authorize_read_code! runs inside this around_action, so a denied request still reaches here
+        return unless current_user && project && can?(current_user, :read_code, project)
+
+        resource_scope = ::Gitlab::ApplicationRateLimiter.parent_scope(project)
+        return if ::Gitlab::ApplicationRateLimiter.throttled?(:search_index_blob_repair, scope: resource_scope)
 
         ::Search::ProjectIndexIntegrityWorker.perform_async(project.id, { force_repair_blobs: true })
       end

@@ -6,6 +6,7 @@
 # Build steps are shared via `.build-qa-image-base` (global.gitlab-ci.yml).
 # See https://docs.gitlab.com/development/testing_guide/end_to_end/#testing-code-in-merge-requests for more details.
 build-qa-image:
+  description: "Builds the QA image so a broken Dockerfile or script fails here, not in CE e2e or release environments"
   extends:
     - .build-qa-image-base
     - .build-images:rules:build-qa-image
@@ -16,35 +17,3 @@ build-qa-image as-if-foss:
     - build-qa-image
     - .as-if-foss
     - .qa:rules:test-on-omnibus-ce:follow-up
-
-build-gdk-image:
-  extends:
-    - .base-image-build-buildx
-    - .assets-compile-cache-pull
-    - .qa:rules:e2e:test-on-gdk
-  tags:
-    - $GITLAB_LARGE_RUNNER_OPTIONAL
-  stage: build-images
-  needs:
-    - job: cache:assets-hash
-    - job: e2e-test-pipeline-generate
-      artifacts: true
-  script:
-    - |
-      if grep -q "^no-op:" "${CI_PROJECT_DIR}/qa/tmp/test-on-gdk-pipeline.yml" 2>/dev/null; then
-        echo "Skipping GDK image build - no-op pipeline detected"
-        exit 0
-      fi
-    - scripts/build_gdk_image
-
-# Builds an image containing the siphon table definitions (db/siphon/tables).
-build-siphon-tables-image:
-  extends:
-    - .base-image-build-buildx
-    - .build-images:rules:build-siphon-tables-image
-  stage: build-images
-  needs: []
-  variables:
-    GLCI_BUILD_SIPHON_TABLES_IMAGE: "true"
-  script:
-    - scripts/build_siphon_tables_image

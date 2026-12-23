@@ -49,22 +49,29 @@ RSpec.describe GitlabSubscriptions::Trials::SelfManaged::StatusWidgetPresenter, 
     end
 
     context 'when trial has expired' do
+      let(:license) { build(:license, :ultimate_trial, expired_days_ago: expired_days_ago) }
+
       context 'when outside the time frame for the expiration widget' do
-        let(:license) { build(:license, :ultimate_trial, expired: true) }
+        let(:expired_days_ago) { 45 }
 
         it { is_expected.to eq({}) }
       end
 
+      context 'when at the end of the time frame for the expiration widget' do
+        let(:expired_days_ago) { 44 }
+
+        it { is_expected.to include(:trial_widget_data_attrs) }
+      end
+
       context 'in the time frame for the expiration widget' do
-        let(:trial_duration) { -3 }
-        let(:license) { build(:license, :ultimate_trial, recently_expired: true) }
+        let(:expired_days_ago) { 3 }
 
         it 'returns correct attributes' do
           trial_widget_data_attrs = {
             trial_type: 'self_managed_ultimate',
-            trial_days_used: 1,
-            days_remaining: trial_duration,
-            percentage_complete: -33.33,
+            trial_days_used: 33,
+            days_remaining: -3,
+            percentage_complete: 110.0,
             trial_discover_page_path: admin_discover_premium_path,
             purchase_now_url: promo_pricing_url(query: { deployment: 'self-managed' }),
             feature_id: described_class::EXPIRED_TRIAL_WIDGET

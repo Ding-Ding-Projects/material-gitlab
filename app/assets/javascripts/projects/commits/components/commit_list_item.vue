@@ -1,5 +1,9 @@
 <script>
-import { GlLink, GlCollapse, GlTooltipDirective } from '@gitlab/ui';
+import { GlLink, GlCollapse } from '@gitlab/ui';
+import CommitAttribution from 'ee_component/commit/components/commit_attribution.vue';
+import CommitSessionRow from 'ee_component/commit/components/commit_session_row.vue';
+import { commitAuthor, commitCommitter } from '~/commit/utils/attribution';
+import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { InternalEvents } from '~/tracking';
 import { __, sprintf } from '~/locale';
 import SafeHtml from '~/vue_shared/directives/safe_html';
@@ -7,7 +11,6 @@ import UserAvatarLink from '~/vue_shared/components/user_avatar/user_avatar_link
 import UserAvatarImage from '~/vue_shared/components/user_avatar/user_avatar_image.vue';
 import defaultAvatarUrl from 'images/no_avatar.png';
 import TimeagoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
-import { isValidDate, newDate } from '~/lib/utils/datetime_utility';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import ExpandCollapseButton from '~/vue_shared/components/expand_collapse_button/expand_collapse_button.vue';
 import CommitListItemActionButtons from './commit_list_item_action_buttons.vue';
@@ -18,6 +21,8 @@ import CommitListItemBadges from './commit_list_item_badges.vue';
 export default {
   name: 'CommitItem',
   components: {
+    CommitAttribution,
+    CommitSessionRow,
     ExpandCollapseButton,
     TimeagoTooltip,
     UserAvatarImage,
@@ -31,13 +36,17 @@ export default {
   },
   directives: {
     SafeHtml,
-    GlTooltip: GlTooltipDirective,
   },
-  mixins: [InternalEvents.mixin()],
+  mixins: [InternalEvents.mixin(), glFeatureFlagsMixin()],
   props: {
     commit: {
       type: Object,
       required: true,
+    },
+    currentPath: {
+      type: String,
+      required: false,
+      default: '',
     },
   },
   data() {
@@ -61,17 +70,20 @@ export default {
     anchorId() {
       return `commit-list-item-${this.commit.id}`;
     },
-    hasParsableAuthoredDate() {
-      return isValidDate(newDate(this.commit.authoredDate));
-    },
     isExpanded() {
       return !this.isCollapsed && this.descriptionReady;
     },
     isLoadingDescription() {
       return !this.isCollapsed && !this.descriptionReady;
     },
+    author() {
+      return commitAuthor(this.commit);
+    },
+    committer() {
+      return commitCommitter(this.commit);
+    },
   },
-  destroyed() {
+  unmounted() {
     this.isCollapsed = true;
   },
   defaultAvatarUrl,
@@ -106,17 +118,13 @@ export default {
 <template>
   <li
     :id="`commit-${commit.shortId}`"
-    class="commit-list-item commit-card gl-border gl-overflow-hidden gl-rounded-lg @md/panel:gl-ml-7"
+    class="commit-list-item commit-card gl-border gl-overflow-hidden gl-rounded-lg gl-border-section gl-bg-section @md/panel:gl-ml-7"
   >
     <div
-      class="gl-flex gl-w-full gl-items-center gl-px-4 gl-py-3 focus-visible:-gl-outline-offset-2"
+      class="gl-flex gl-w-full gl-items-center gl-px-4 gl-py-3"
       :class="{ 'gl-cursor-pointer': commit.description }"
-      :tabindex="commit.description ? 0 : -1"
-      :aria-expanded="commit.description ? String(!isCollapsed) : undefined"
       data-testid="commit-row"
       @click="onRowClick"
-      @keydown.enter="onRowClick"
-      @keydown.space.prevent="onRowClick"
     >
       <!-- Prevent the description toggle -->
       <user-avatar-link
@@ -137,21 +145,33 @@ export default {
         :size="32"
       />
       <div class="gl-inline-block gl-w-full gl-min-w-0 gl-items-center @md/panel:gl-flex">
-        <h3 class="gl-m-0 gl-min-w-0 gl-grow gl-pt-1 gl-text-base @md/panel:gl-pt-0">
+        <h3 class="gl-m-0 gl-flex gl-min-w-0 gl-grow gl-flex-col gl-gap-2 gl-text-base">
           <div class="gl-flex">
             <!-- Prevent the description toggle -->
             <gl-link
+              v-safe-html:[$options.safeHtmlConfig]="commit.titleHtml"
               :href="commit.webPath"
               class="gl-inline-block gl-min-w-0 gl-max-w-full gl-font-bold gl-text-default hover:gl-text-default @md/panel:gl-truncate"
               data-testid="commit-title-link"
               :title="commit.title"
               @click.stop
-            >
-              {{ commit.title }}
-            </gl-link>
+            />
           </div>
           <div
-            class="gl-text-wrap gl-pb-2 gl-pt-1 gl-text-sm gl-font-normal !gl-text-subtle @md/panel:gl-pb-0 @md/panel:gl-pt-0"
+            v-if="glFeatures.commitAgentSessions"
+            class="gl-text-wrap gl-pb-2 gl-text-sm gl-font-normal !gl-text-subtle @md/panel:gl-pb-0"
+          >
+            <commit-attribution :author="author" :committer="committer" />
+            <commit-session-row
+              :sessions="commit.agentSessions"
+              :commit-sha="commit.sha"
+              separated
+              tracking-label="repository_commits"
+            />
+          </div>
+          <div
+            v-else
+            class="gl-text-wrap gl-pb-2 gl-text-sm gl-font-normal !gl-text-subtle @md/panel:gl-pb-0"
           >
             <span
               v-if="commit.author"
@@ -175,14 +195,10 @@ export default {
             </span>
             {{ __('authored') }}
             <timeago-tooltip
-              v-if="hasParsableAuthoredDate"
               :time="commit.authoredDate"
               tooltip-placement="bottom"
               data-testid="commit-authored-date"
             />
-            <span v-else data-testid="commit-authored-date-fallback">{{
-              commit.authoredDate
-            }}</span>
           </div>
         </h3>
         <div class="gl-flex gl-items-center gl-gap-4">
@@ -191,6 +207,7 @@ export default {
             :is-collapsed="isCollapsed"
             :is-loading="isLoadingDescription"
             :commit="commit"
+            :current-path="currentPath"
             :anchor-id="anchorId"
             @click="onClick"
           />
@@ -207,20 +224,21 @@ export default {
           :is-collapsed="isCollapsed"
           :loading="isLoadingDescription"
           :anchor-id="anchorId"
-          :accessible-label="commit.titleHtml"
+          :accessible-label="commit.title"
           size="medium"
           @click="onClick"
         />
       </div>
       <overflow-menu
         :commit="commit"
+        :current-path="currentPath"
         class="gl-block @md/panel:gl-hidden"
         data-testid="overflow-menu"
       />
     </div>
 
     <gl-collapse :visible="isExpanded">
-      <div class="gl-border-t gl-bg-subtle gl-px-4 gl-py-3">
+      <div class="gl-border-t gl-border-t-section gl-bg-subtle gl-px-4 gl-py-3">
         <description
           v-if="hasExpanded"
           :id="anchorId"

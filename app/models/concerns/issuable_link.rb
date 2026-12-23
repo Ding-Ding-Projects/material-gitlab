@@ -25,8 +25,6 @@ module IssuableLink
       issuable_type.to_s.humanize(capitalize: false)
     end
 
-    # Used to get the available types for the API
-    # overridden in EE
     def available_link_types
       [TYPE_RELATES_TO]
     end
@@ -50,17 +48,15 @@ module IssuableLink
     def check_self_relation
       return unless source && target
 
-      if source == target
-        errors.add(:source, 'cannot be related to itself')
-      end
+      errors.add(:source, 'cannot be related to itself') if source == target
     end
 
     def check_opposite_relation
       return unless source && target
 
-      if self.class.base_class.find_by(source: target, target: source)
-        errors.add(:source, "is already related to this #{self.class.issuable_name}")
-      end
+      return unless self.class.base_class.find_by(source: target, target: source)
+
+      errors.add(:source, "is already related to this #{self.class.issuable_name}")
     end
 
     def validate_max_number_of_links

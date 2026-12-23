@@ -60,15 +60,16 @@ describe('AbuseReportsFilteredSearchBar', () => {
     });
   });
 
-  it.each([undefined, 'invalid'])(
-    'sets status=open query when initial status query is %s',
-    (status) => {
+  describe.each([undefined, 'invalid'])('when initial status query is %s', (status) => {
+    beforeEach(() => {
       if (status) {
         setWindowLocation(`?status=${status}`);
       }
 
       createComponent();
+    });
 
+    it('sets status=open query', () => {
       expect(updateHistory).toHaveBeenCalledWith({
         url: 'https://localhost/?status=open',
         replace: true,
@@ -80,8 +81,8 @@ describe('AbuseReportsFilteredSearchBar', () => {
           value: { data: 'open', operator: '=' },
         },
       ]);
-    },
-  );
+    });
+  });
 
   it('parses and passes search param to `FilteredSearchBar` component as `initialFilterValue` prop', () => {
     setWindowLocation('?status=closed&user=mr_abuser&reporter=ms_nitch');
@@ -125,16 +126,20 @@ describe('AbuseReportsFilteredSearchBar', () => {
       },
     );
 
-    it(`uses ${DEFAULT_SORT_STATUS_OPEN} as initialSortBy when sort query param is invalid`, () => {
-      setWindowLocation(`?sort=unknown`);
+    describe('when sort query param is invalid', () => {
+      beforeEach(() => {
+        setWindowLocation(`?sort=unknown`);
 
-      createComponent();
+        createComponent();
+      });
 
-      expect(findFilteredSearchBar().props('initialSortBy')).toEqual(DEFAULT_SORT_STATUS_OPEN);
+      it(`uses ${DEFAULT_SORT_STATUS_OPEN} as initialSortBy`, () => {
+        expect(findFilteredSearchBar().props('initialSortBy')).toEqual(DEFAULT_SORT_STATUS_OPEN);
+      });
     });
   });
 
-  describe('onFilter', () => {
+  describe('on-filter', () => {
     const USER_FILTER_TOKEN = {
       type: FILTERED_SEARCH_TOKEN_USER.type,
       value: { data: 'mr_abuser', operator: '=' },
@@ -159,7 +164,7 @@ describe('AbuseReportsFilteredSearchBar', () => {
 
       createComponent();
 
-      findFilteredSearchBar().vm.$emit('onFilter', filterTokens);
+      findFilteredSearchBar().vm.$emit('on-filter', filterTokens);
     };
 
     it.each([USER_FILTER_TOKEN, REPORTER_FILTER_TOKEN, STATUS_FILTER_TOKEN, CATEGORY_FILTER_TOKEN])(
@@ -200,14 +205,14 @@ describe('AbuseReportsFilteredSearchBar', () => {
     });
   });
 
-  describe('onSort', () => {
+  describe('on-sort', () => {
     const SORT_VALUE = 'updated_at_asc';
     const EXISTING_QUERY = 'status=closed&user=mr_abuser';
 
     const createComponentAndSort = (initialLocation) => {
       setWindowLocation(initialLocation);
       createComponent();
-      findFilteredSearchBar().vm.$emit('onSort', SORT_VALUE);
+      findFilteredSearchBar().vm.$emit('on-sort', SORT_VALUE);
     };
 
     it('redirects to URL with existing query params and the sort query param', () => {

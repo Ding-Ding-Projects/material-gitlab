@@ -1,4 +1,6 @@
 <script>
+import fuzzaldrinPlus from 'fuzzaldrin-plus';
+import { omit, pickBy } from 'lodash-es';
 import {
   GlAlert,
   GlButton,
@@ -9,6 +11,7 @@ import {
   GlFormTextarea,
   GlFormRadio,
   GlFormRadioGroup,
+  GlSprintf,
 } from '@gitlab/ui';
 import { s__ } from '~/locale';
 import glAbilitiesMixin from '~/vue_shared/mixins/gl_abilities_mixin';
@@ -18,21 +21,31 @@ import { scrollTo } from '~/lib/utils/scroll_utils';
 import { TYPENAME_PROJECT } from '~/graphql_shared/constants';
 import UserSelect from '~/vue_shared/components/user_select/user_select.vue';
 import ErrorsAlert from '~/vue_shared/components/errors_alert.vue';
+import HelpPageLink from '~/vue_shared/components/help_page_link/help_page_link.vue';
 import {
   AI_CATALOG_TYPE_FLOW,
   AI_CATALOG_TYPE_THIRD_PARTY_FLOW,
   FOUNDATIONAL_FLOW_REFERENCE_CODE_REVIEW,
 } from 'ee/ai/catalog/constants';
-import { FLOW_TRIGGER_TYPES } from 'ee/ai/duo_agents_platform/constants';
+import {
+  FLOW_TRIGGER_TYPES,
+  FLOW_TRIGGER_TYPE_WORK_ITEM,
+  FLOW_TRIGGER_TYPE_SCHEDULE,
+} from 'ee/ai/duo_agents_platform/constants';
 import {
   denormalizeMergeRequestEventTypes,
+  isWorkItemStatusChangedWithStatuses,
   normalizeMergeRequestEventTypes,
+  parseWorkItemStatusNamesFilter,
+  parseWorkItemTypeIdsFilter,
 } from 'ee/ai/duo_agents_platform/utils';
 import getCatalogConsumerItemsQuery from 'ee/ai/duo_agents_platform/graphql/queries/get_catalog_consumer_items.query.graphql';
 import projectServiceAccountsQuery from 'ee/ai/duo_agents_platform/graphql/queries/get_project_service_accounts.query.graphql';
+import projectServiceAccountRolesQuery from 'ee/ai/duo_agents_platform/graphql/queries/get_project_service_account_roles.query.graphql';
 import AiLegalDisclaimer from 'ee/ai/duo_agents_platform/components/common/ai_legal_disclaimer.vue';
 import FormGroup from 'ee/ai/catalog/components/form_group.vue';
-import FlowTriggerEventsField from './flow_trigger_events_field.vue';
+import FlowTriggerConditions from './flow_trigger_conditions.vue';
+import FlowTriggerOnFinishSettings from './flow_trigger_on_finish_settings.vue';
 
 const MODE_CREATE = 'create';
 const MODE_EDIT = 'edit';
@@ -52,13 +65,19 @@ export default {
     GlFormRadioGroup,
     GlFormInput,
     GlFormTextarea,
+    GlSprintf,
+    HelpPageLink,
     UserSelect,
     ErrorsAlert,
     AiLegalDisclaimer,
     FormGroup,
-    FlowTriggerEventsField,
+    FlowTriggerConditions,
+    FlowTriggerOnFinishSettings,
   },
   mixins: [glAbilitiesMixin(), glFeatureFlagsMixin()],
+  inject: {
+    isGroupNamespace: { default: false },
+  },
   props: {
     mode: {
       type: String,
@@ -77,6 +96,9 @@ export default {
           'description',
           'eventTypes',
           'filter',
+          'goals',
+          'statusOnFinish',
+          'readyMergeRequestsOnFinish',
           'configPath',
           'user',
           'aiCatalogItemConsumer',
@@ -87,6 +109,9 @@ export default {
           description: '',
           eventTypes: null,
           filter: {},
+          goals: {},
+          statusOnFinish: null,
+          readyMergeRequestsOnFinish: false,
           configPath: '',
           user: null,
           aiCatalogItemConsumer: {},
@@ -99,11 +124,20 @@ export default {
     },
     projectPath: {
       type: String,
-      required: true,
+      required: false,
+      default: null,
     },
     projectId: {
       type: String,
-      required: true,
+      required: false,
+      default: null,
+    },
+    // Group triggers stay bound to the group consumer they were created with, so the
+    // target is passed in rather than picked from the project's configured items.
+    groupCatalogItem: {
+      type: Object,
+      required: false,
+      default: null,
     },
   },
   emits: ['cancel', 'dismiss-errors', 'submit'],
@@ -117,7 +151,7 @@ export default {
         };
       },
       skip() {
-        return !this.isCatalogConfigModeAvailable;
+        return this.isGroupNamespace || !this.isCatalogConfigModeAvailable;
       },
       update(data) {
         // Code Review foundational flow is invoked by assigning `@GitLabDuo` as a reviewer, not via user-defined triggers.
@@ -131,6 +165,15 @@ export default {
             ?.map((catalogItem) => ({
               id: catalogItem.id,
               name: catalogItem.item.name,
+              schedulable:
+                catalogItem.item.schedulable ??
+                catalogItem.item.itemType !== AI_CATALOG_TYPE_THIRD_PARTY_FLOW,
+              acceptsTriggerGoal: Boolean(catalogItem.item.acceptsTriggerGoal),
+              foundational: Boolean(catalogItem.item.foundationalFlowReference),
+              foundationalFlowReference: catalogItem.item.foundationalFlowReference ?? null,
+              // The service account lives on the parent group consumer, not the project consumer.
+              // The role it holds on this project is resolved via serviceAccountRoles.
+              serviceAccountId: catalogItem.parentItemConsumer?.serviceAccount?.id ?? null,
             })) || []
         );
       },
@@ -142,27 +185,58 @@ export default {
         );
       },
     },
+    serviceAccountRoles: {
+      query: projectServiceAccountRolesQuery,
+      variables() {
+        return { fullPath: this.projectPath };
+      },
+      skip() {
+        return this.isGroupNamespace || !this.isCatalogConfigModeAvailable;
+      },
+      // Map each service account user ID to its role on this project, so the
+      // selected flow's role can be shown without over-fetching memberships.
+      update(data) {
+        return (data.project?.projectMembers?.nodes ?? []).reduce((acc, member) => {
+          if (member.user?.id) {
+            acc[member.user.id] = member.accessLevel?.humanAccess ?? null;
+          }
+          return acc;
+        }, {});
+      },
+      error() {
+        this.errors.push(
+          s__('DuoAgentsPlatform|An error occurred while fetching service account roles.'),
+        );
+      },
+    },
   },
   data() {
     const isCatalogAvailable =
       this.glAbilities.readAiCatalogFlow || this.glAbilities.readAiCatalogThirdPartyFlow;
     const hasConsumerId = Boolean(this.initialValues.aiCatalogItemConsumer.id);
     const hasConfigPath = Boolean(this.initialValues.configPath);
-    const useCatalogMode = isCatalogAvailable && (hasConsumerId || !hasConfigPath);
+    const useCatalogMode =
+      this.isGroupNamespace || (isCatalogAvailable && (hasConsumerId || !hasConfigPath));
 
-    const { eventTypes, filter } = normalizeMergeRequestEventTypes({
+    const { eventTypes, filter, goals } = normalizeMergeRequestEventTypes({
       eventTypes: this.initialValues.eventTypes,
       filter: this.initialValues.filter,
+      goals: this.initialValues.goals,
     });
 
     return {
-      catalogItems: [],
+      catalogItems: this.groupCatalogItem ? [this.groupCatalogItem] : [],
+      catalogItemSearchTerm: '',
+      serviceAccountRoles: {},
       errors: [],
       configMode: useCatalogMode ? CONFIG_MODE_CATALOG : CONFIG_MODE_FILE_PATH,
       configPath: this.initialValues.configPath,
       description: this.initialValues.description,
       eventTypes,
       filter,
+      goals,
+      statusOnFinish: this.initialValues.statusOnFinish,
+      readyMergeRequestsOnFinish: this.initialValues.readyMergeRequestsOnFinish,
       isTriggerFilterValid: true,
       showEventTypesErrors: false,
       selectedFlow: this.initialValues.aiCatalogItemConsumer.id,
@@ -193,7 +267,11 @@ export default {
       return this.configMode === CONFIG_MODE_CATALOG;
     },
     isConfigurationSourceToggleAvailable() {
-      return this.isCatalogConfigModeAvailable && this.glAbilities.createAiCatalogThirdPartyFlow;
+      return (
+        !this.isGroupNamespace &&
+        this.isCatalogConfigModeAvailable &&
+        this.glAbilities.createAiCatalogThirdPartyFlow
+      );
     },
     catalogConfigModeTexts() {
       if (this.glAbilities.readAiCatalogFlow && this.glAbilities.readAiCatalogThirdPartyFlow) {
@@ -223,30 +301,94 @@ export default {
       return this.mode === MODE_EDIT;
     },
     submitButtonText() {
-      return this.isEditMode
-        ? s__('DuoAgentsPlatform|Save changes')
-        : s__('DuoAgentsPlatform|Create trigger');
+      if (this.isEditMode) {
+        return s__('DuoAgentsPlatform|Save changes');
+      }
+
+      return s__('DuoAgentsPlatform|Create automation');
     },
     selectedEventTypeValues() {
       return (this.eventTypes || [])
         .map((valueInt) => FLOW_TRIGGER_TYPES.find((type) => type.valueInt === valueInt)?.value)
         .filter(Boolean);
     },
+    // Types added to the backend before the form knows them. They are kept as they are on save.
+    unknownEventTypes() {
+      return (this.eventTypes || []).filter(
+        (valueInt) => !FLOW_TRIGGER_TYPES.some((type) => type.valueInt === valueInt),
+      );
+    },
     selectedUserName() {
       return this.selectedUsers?.length > 0
         ? this.selectedUsers[0].name
         : s__('DuoAgentsPlatform|Select a service account');
+    },
+    selectedServiceAccountRole() {
+      if (this.isCatalogConfigMode) {
+        const serviceAccountId = this.selectedCatalogItem?.serviceAccountId;
+        return serviceAccountId ? (this.serviceAccountRoles[serviceAccountId] ?? null) : null;
+      }
+      return this.selectedUsers?.[0]?.humanAccess ?? null;
     },
     selectedCatalogItem() {
       return this.catalogItems.find((item) => {
         return item.id === this.selectedFlow;
       });
     },
+    selectedFoundationalFlowReference() {
+      return this.isCatalogConfigMode
+        ? (this.selectedCatalogItem?.foundationalFlowReference ?? null)
+        : null;
+    },
+    // A config_path trigger has no catalog item, and the model allows a goal for it.
+    goalSupported() {
+      return this.isCatalogConfigMode
+        ? Boolean(this.selectedCatalogItem?.acceptsTriggerGoal)
+        : true;
+    },
+    hasWorkItemEventType() {
+      return (this.eventTypes || []).includes(FLOW_TRIGGER_TYPE_WORK_ITEM.valueInt);
+    },
+    // The worker skips the settings unless chaining is also on.
+    showOnFinishSettings() {
+      return (
+        this.glFeatures.dapSoftwareFactory &&
+        this.glFeatures.aiFlowTriggerChaining &&
+        this.hasWorkItemEventType
+      );
+    },
+    onFinishRuleMet() {
+      return this.hasWorkItemEventType && isWorkItemStatusChangedWithStatuses(this.filter);
+    },
+    triggerStatusNames() {
+      return parseWorkItemStatusNamesFilter(this.filter);
+    },
+    // An unpicked target stays schedulable so conditions can be added before it;
+    // the model rejects the combination on save if it turns out to be unsupported.
+    scheduleSupported() {
+      if (!this.isCatalogConfigMode || this.isGroupNamespace) {
+        return false;
+      }
+
+      return !this.selectedCatalogItem || this.selectedCatalogItem.schedulable;
+    },
+    triggerWorkItemTypeIds() {
+      return parseWorkItemTypeIdsFilter(this.filter);
+    },
     catalogItemOptions() {
       return this.catalogItems.map((catalogConsumerItem) => ({
         value: catalogConsumerItem.id,
         text: catalogConsumerItem.name,
       }));
+    },
+    filteredCatalogItemOptions() {
+      if (!this.catalogItemSearchTerm) {
+        return this.catalogItemOptions;
+      }
+
+      return fuzzaldrinPlus.filter(this.catalogItemOptions, this.catalogItemSearchTerm, {
+        key: ['text'],
+      });
     },
     selectedFlowText() {
       return this.selectedCatalogItem?.name ?? this.catalogConfigModeTexts.placeholder;
@@ -260,15 +402,7 @@ export default {
             requiredLabel: s__('DuoAgentsPlatform|Description is required.'),
           },
           inputAttrs: {
-            placeholder: s__('DuoAgentsPlatform|Enter a description for this trigger'),
-          },
-        },
-        eventTypes: {
-          id: 'trigger-event-type',
-          label: s__('DuoAgentsPlatform|Event'),
-          groupAttrs: { labelSrOnly: true },
-          validations: {
-            requiredLabel: s__('DuoAgentsPlatform|Event types are required.'),
+            placeholder: s__('DuoAgentsPlatform|Enter a description for this automation'),
           },
         },
         serviceAccount: {
@@ -276,7 +410,7 @@ export default {
           label: s__('DuoAgentsPlatform|Service account'),
           groupAttrs: {
             labelDescription: s__(
-              'DuoAgentsPlatform|Ensure the service account has a role equal to or less than the users in the project. The account can be used for triggers only.',
+              'DuoAgentsPlatform|Ensure the service account has a role equal to or less than the users in the project. The account can be used for automations only.',
             ),
           },
           validations: {
@@ -306,6 +440,34 @@ export default {
     },
   },
   watch: {
+    // A goal typed for the previous flow would otherwise stay in the payload.
+    goalSupported(isSupported) {
+      if (!isSupported) {
+        this.goals = {};
+      }
+    },
+    // The model refuses on-finish settings without the rule, also while the flags hide them.
+    onFinishRuleMet(isMet) {
+      if (!isMet) {
+        this.statusOnFinish = null;
+        this.readyMergeRequestsOnFinish = false;
+      }
+    },
+    // Hiding the add button leaves a schedule configured for the previous flow in place,
+    // and the model refuses the whole trigger rather than just that condition.
+    scheduleSupported(isSupported) {
+      if (isSupported) {
+        return;
+      }
+
+      const key = FLOW_TRIGGER_TYPE_SCHEDULE.value;
+
+      this.eventTypes = (this.eventTypes || []).filter(
+        (valueInt) => valueInt !== FLOW_TRIGGER_TYPE_SCHEDULE.valueInt,
+      );
+      this.filter = omit(this.filter || {}, [key]);
+      this.goals = omit(this.goals || {}, [key]);
+    },
     async errorMessages(newValue) {
       if (newValue.length === 0) {
         return;
@@ -334,9 +496,13 @@ export default {
   },
   methods: {
     setEventTypes(newStringValues) {
-      this.eventTypes = newStringValues
-        .map((value) => FLOW_TRIGGER_TYPES.find((type) => type.value === value)?.valueInt)
-        .filter((valueInt) => valueInt !== undefined);
+      this.eventTypes = [
+        ...newStringValues
+          .map((value) => FLOW_TRIGGER_TYPES.find((type) => type.value === value)?.valueInt)
+          // Drops unknown string values and types with no id yet, so neither reaches the API.
+          .filter((valueInt) => valueInt != null),
+        ...this.unknownEventTypes,
+      ];
     },
     onUserSelect(users) {
       this.selectedUsers = users;
@@ -346,6 +512,9 @@ export default {
     },
     setSelectedFlow(selectedValue) {
       this.selectedFlow = selectedValue;
+    },
+    onCatalogItemSearch(searchTerm) {
+      this.catalogItemSearchTerm = searchTerm.trim();
     },
     validate() {
       this.showEventTypesErrors = true;
@@ -364,15 +533,26 @@ export default {
         return;
       }
 
-      const { eventTypes, filter } = denormalizeMergeRequestEventTypes({
+      const { eventTypes, filter, goals } = denormalizeMergeRequestEventTypes({
         eventTypes: this.eventTypes,
         filter: this.filter,
+        goals: this.goals,
       });
+
+      // With the field hidden the model takes a removal, not an addition, and the
+      // merge_request fan-out would otherwise add a key.
+      const storedGoals = this.initialValues.goals || {};
+      const submittedGoals = this.goalSupported
+        ? goals
+        : pickBy(goals, (goal, eventType) => storedGoals[eventType] === goal);
 
       this.$emit('submit', {
         description: this.description.trim(),
         eventTypes,
         filter,
+        goals: submittedGoals,
+        statusOnFinish: this.statusOnFinish,
+        readyMergeRequestsOnFinish: this.readyMergeRequestsOnFinish,
         userId:
           this.isCatalogConfigMode || !this.selectedUsers?.length ? null : this.selectedUsers[0].id,
         configPath: this.isCatalogConfigMode ? null : this.configPath.trim() || null,
@@ -381,9 +561,10 @@ export default {
     },
     usersProcessor(data) {
       // Suppress the Code Review foundational flow's service account — it's driven by `@GitLabDuo` reviewer assignment, not user-defined triggers.
+      // Carry humanAccess onto the user so the selected account's project role can be shown.
       return (
         data.project?.projectMembers?.nodes
-          ?.map(({ user }) => user)
+          ?.map(({ user, accessLevel }) => ({ ...user, humanAccess: accessLevel?.humanAccess }))
           ?.filter((user) => !user?.username?.startsWith('duo-code-review-')) || []
       );
     },
@@ -392,6 +573,12 @@ export default {
     },
   },
   projectServiceAccountsQuery,
+  i18n: {
+    serviceAccountRole: s__(
+      'DuoAgentsPlatform|The service account has the %{linkStart}%{role} role%{linkEnd} on this project.',
+    ),
+    serviceAccountRoleLinkText: s__('DuoAgentsPlatform|%{role} role'),
+  },
   configModeOptions: [
     {
       value: CONFIG_MODE_CATALOG,
@@ -445,7 +632,7 @@ export default {
       <div>
         <h2 class="gl-heading-3 gl-mb-1 gl-mt-3">{{ s__('DuoAgentsPlatform|Target') }}</h2>
         <p class="gl-text-subtle">
-          {{ s__('DuoAgentsPlatform|What this trigger runs.') }}
+          {{ s__('DuoAgentsPlatform|What this automation runs.') }}
         </p>
         <div class="gl-flex gl-flex-col gl-gap-6">
           <gl-form-group
@@ -481,11 +668,13 @@ export default {
             >
               <gl-collapsible-listbox
                 :id="fields.catalogItem.id"
-                :items="catalogItemOptions"
+                :items="filteredCatalogItemOptions"
                 :selected="selectedFlow"
                 :toggle-text="selectedFlowText"
                 :header-text="catalogConfigModeTexts.placeholder"
                 :loading="$apollo.queries.catalogItems.loading"
+                :disabled="isGroupNamespace"
+                :no-results-text="__('No results found')"
                 block
                 panel-match-trigger-width
                 toggle-class="gl-max-w-48"
@@ -493,8 +682,24 @@ export default {
                 data-testid="trigger-agent-listbox"
                 :state="state"
                 @change="blur"
+                @search="onCatalogItemSearch"
                 @select="setSelectedFlow"
               />
+              <p
+                v-if="selectedServiceAccountRole"
+                data-testid="service-account-role"
+                class="gl-mb-0 gl-mt-2 gl-text-subtle"
+              >
+                <gl-sprintf :message="$options.i18n.serviceAccountRole">
+                  <template #link>
+                    <help-page-link href="user/permissions" anchor="roles">
+                      <gl-sprintf :message="$options.i18n.serviceAccountRoleLinkText">
+                        <template #role>{{ selectedServiceAccountRole }}</template>
+                      </gl-sprintf>
+                    </help-page-link>
+                  </template>
+                </gl-sprintf>
+              </p>
             </form-group>
           </template>
           <template v-else>
@@ -532,36 +737,54 @@ export default {
                 @input="onUserSelect"
                 @error="onUserSelectError"
               />
+              <p
+                v-if="selectedServiceAccountRole"
+                data-testid="service-account-role"
+                class="gl-mb-0 gl-mt-2 gl-text-subtle"
+              >
+                <gl-sprintf :message="$options.i18n.serviceAccountRole">
+                  <template #link>
+                    <help-page-link href="user/permissions" anchor="roles">
+                      <gl-sprintf :message="$options.i18n.serviceAccountRoleLinkText">
+                        <template #role>{{ selectedServiceAccountRole }}</template>
+                      </gl-sprintf>
+                    </help-page-link>
+                  </template>
+                </gl-sprintf>
+              </p>
             </form-group>
           </template>
         </div>
       </div>
 
-      <div>
-        <h2 class="gl-heading-3 gl-mb-1 gl-mt-3">{{ s__('DuoAgentsPlatform|Events') }}</h2>
-        <p class="gl-mb-3 gl-text-subtle">
-          {{ s__('DuoAgentsPlatform|When this trigger runs.') }}
-        </p>
-        <form-group
-          ref="fieldEventTypes"
-          #default="{ state, blur }"
-          :field="fields.eventTypes"
-          :field-value="eventTypes"
-        >
-          <flow-trigger-events-field
-            :listbox-id="fields.eventTypes.id"
-            :item-type-label="s__('AICatalog|agent or flow')"
-            :event-types="selectedEventTypeValues"
-            :filter="filter"
-            :state="state"
-            :show-errors="showEventTypesErrors"
-            @update:event-types="setEventTypes"
-            @update:filter="filter = $event"
-            @update:filter-valid="isTriggerFilterValid = $event"
-            @blur="blur"
-          />
-        </form-group>
-      </div>
+      <flow-trigger-conditions
+        :item-type-label="s__('AICatalog|agent or flow')"
+        :event-types="selectedEventTypeValues"
+        :unknown-event-types="unknownEventTypes"
+        :filter="filter"
+        :show-errors="showEventTypesErrors"
+        :service-account-role="selectedServiceAccountRole"
+        :goals="goals"
+        :goal-supported="goalSupported"
+        :goal-help-visible="!selectedCatalogItem?.foundational"
+        :schedule-supported="scheduleSupported"
+        :foundational-flow-reference="selectedFoundationalFlowReference"
+        @update:event-types="setEventTypes"
+        @update:filter="filter = $event"
+        @update:filter-valid="isTriggerFilterValid = $event"
+        @update:goals="goals = $event"
+      />
+
+      <flow-trigger-on-finish-settings
+        v-if="showOnFinishSettings"
+        :status-on-finish="statusOnFinish"
+        :ready-merge-requests-on-finish="readyMergeRequestsOnFinish"
+        :disabled="!onFinishRuleMet"
+        :trigger-status-names="triggerStatusNames"
+        :trigger-work-item-type-ids="triggerWorkItemTypeIds"
+        @update:status-on-finish="statusOnFinish = $event"
+        @update:ready-merge-requests-on-finish="readyMergeRequestsOnFinish = $event"
+      />
 
       <div class="gl-flex gl-flex-wrap gl-gap-3">
         <gl-button

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Types::Ci::TestCaseStatusEnum do
+RSpec.describe Types::Ci::TestCaseStatusEnum, feature_category: :code_testing do
   specify { expect(described_class.graphql_name).to eq('TestCaseStatus') }
 
   it 'exposes all test case status types' do

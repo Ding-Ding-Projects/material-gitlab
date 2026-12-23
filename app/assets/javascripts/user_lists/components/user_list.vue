@@ -7,7 +7,6 @@ import {
   GlModalDirective as GlModal,
 } from '@gitlab/ui';
 import { mapActions, mapState } from 'pinia';
-import { s__, __ } from '~/locale';
 import { useUserListShow } from '~/user_lists/store/show';
 import { states, ADD_USER_MODAL_ID } from '../constants/show';
 import AddUserModal from './add_user_modal.vue';
@@ -32,17 +31,6 @@ export default {
       type: String,
     },
   },
-  translations: {
-    addUserButtonLabel: s__('UserLists|Add Users'),
-    emptyStateTitle: s__('UserLists|There are no users'),
-    emptyStateDescription: s__(
-      'UserLists|Define a set of users to be used within feature flag strategies',
-    ),
-    userIdLabel: s__('UserLists|User IDs'),
-    userIdColumnHeader: s__('UserLists|User ID'),
-    errorMessage: __('Unable to load user list. Reload the page and try again.'),
-    editButtonLabel: s__('UserLists|Edit'),
-  },
   classes: {
     headerClasses: [
       'gl-flex',
@@ -62,7 +50,7 @@ export default {
   },
   ADD_USER_MODAL_ID,
   computed: {
-    ...mapState(useUserListShow, ['userList', 'userIds', 'state']),
+    ...mapState(useUserListShow, ['userList', 'userIds', 'state', 'errorMessage']),
     name() {
       return this.userList?.name ?? '';
     },
@@ -95,7 +83,7 @@ export default {
 <template>
   <div>
     <gl-alert v-if="hasError" variant="danger" @dismiss="dismissErrorAlert">
-      {{ $options.translations.errorMessage }}
+      {{ errorMessage || __('Unable to load user list. Reload the page and try again.') }}
     </gl-alert>
     <gl-loading-icon v-if="isLoading" size="xl" class="gl-mt-6" />
     <div v-else>
@@ -103,24 +91,24 @@ export default {
       <div :class="$options.classes.headerClasses">
         <div>
           <h3>{{ name }}</h3>
-          <h4 class="gl-text-subtle">{{ $options.translations.userIdLabel }}</h4>
+          <h4 class="gl-text-subtle">{{ s__('UserLists|User IDs') }}</h4>
         </div>
         <div class="gl-mt-6">
           <gl-button v-if="editPath" :href="editPath" data-testid="edit-user-list" class="gl-mr-3">
-            {{ $options.translations.editButtonLabel }}
+            {{ s__('UserLists|Edit') }}
           </gl-button>
           <gl-button
             v-gl-modal="$options.ADD_USER_MODAL_ID"
             data-testid="add-users"
             variant="confirm"
           >
-            {{ $options.translations.addUserButtonLabel }}
+            {{ s__('UserLists|Add Users') }}
           </gl-button>
         </div>
       </div>
       <div v-if="hasUserIds">
         <div :class="$options.classes.tableHeaderClasses">
-          {{ $options.translations.userIdColumnHeader }}
+          {{ s__('UserLists|User ID') }}
         </div>
         <div
           v-for="id in userIds"
@@ -141,8 +129,10 @@ export default {
       </div>
       <gl-empty-state
         v-else
-        :title="$options.translations.emptyStateTitle"
-        :description="$options.translations.emptyStateDescription"
+        :title="s__('UserLists|There are no users')"
+        :description="
+          s__('UserLists|Define a set of users to be used within feature flag strategies')
+        "
         :svg-path="emptyStatePath"
         :svg-height="150"
       />

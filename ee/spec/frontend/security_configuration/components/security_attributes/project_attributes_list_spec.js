@@ -11,7 +11,7 @@ import ProjectAttributesList from 'ee/security_configuration/security_attributes
 import ProjectAttributesUpdateDrawer from 'ee/security_configuration/security_attributes/components/project_attributes_update_drawer.vue';
 import getProjectSecurityAttributesQuery from 'ee/security_configuration/graphql/project_security_attributes.query.graphql';
 import ProjectSecurityAttributesUpdateMutation from 'ee/security_configuration/graphql/project_security_attributes_update.mutation.graphql';
-import getSecurityCategoriesAndAttributes from 'ee/security_configuration/graphql/group_security_categories_and_attributes.query.graphql';
+import getProjectSecurityCategoriesAndAttributes from 'ee/security_configuration/graphql/project_security_categories_and_attributes.query.graphql';
 import { mockSecurityAttributeCategories, mockSecurityAttributesWithCategories } from './mock_data';
 
 Vue.use(VueApollo);
@@ -29,10 +29,10 @@ describe('ProjectAttributesList', () => {
     },
   });
 
-  const groupCategoriesQueryHandler = jest.fn().mockResolvedValue({
+  const projectCategoriesQueryHandler = jest.fn().mockResolvedValue({
     data: {
-      group: {
-        id: 'gid://gitlab/Group/group',
+      project: {
+        id: 'gid://gitlab/Project/1',
         securityCategories: mockSecurityAttributeCategories,
       },
     },
@@ -51,13 +51,12 @@ describe('ProjectAttributesList', () => {
     const apolloProvider = createMockApollo([
       [getProjectSecurityAttributesQuery, projectQueryHandler],
       [ProjectSecurityAttributesUpdateMutation, updateMutationHandler],
-      [getSecurityCategoriesAndAttributes, groupCategoriesQueryHandler],
+      [getProjectSecurityCategoriesAndAttributes, projectCategoriesQueryHandler],
     ]);
 
     wrapper = mountFn(ProjectAttributesList, {
       provide: {
         projectFullPath: 'path/to/project',
-        groupFullPath: 'path/to/group',
         canManageAttributes: true,
         ...provide,
       },
@@ -131,17 +130,35 @@ describe('ProjectAttributesList', () => {
       await waitForPromises();
     });
 
-    it('opens the edit drawer when clicking the edit button', async () => {
-      const openDrawerSpy = jest.spyOn(findDrawer().vm, 'openDrawer');
-      await findEditButton().trigger('click');
-      expect(openDrawerSpy).toHaveBeenCalled();
+    it('passes the project full path to the drawer', () => {
+      expect(findDrawer().props('projectFullPath')).toBe('path/to/project');
     });
 
-    it('refreshes the project data when drawer emits "saved"', async () => {
-      const refetchSpy = jest.spyOn(wrapper.vm.$apollo.queries.project, 'refetch');
-      findDrawer().vm.$emit('saved');
-      await nextTick();
-      expect(refetchSpy).toHaveBeenCalled();
+    describe('when clicking the edit button', () => {
+      let openDrawerSpy;
+
+      beforeEach(async () => {
+        openDrawerSpy = jest.spyOn(findDrawer().vm, 'openDrawer');
+        await findEditButton().trigger('click');
+      });
+
+      it('opens the edit drawer', () => {
+        expect(openDrawerSpy).toHaveBeenCalled();
+      });
+    });
+
+    describe('when drawer emits "saved"', () => {
+      let refetchSpy;
+
+      beforeEach(async () => {
+        refetchSpy = jest.spyOn(wrapper.vm.$apollo.queries.project, 'refetch');
+        findDrawer().vm.$emit('saved');
+        await nextTick();
+      });
+
+      it('refreshes the project data', () => {
+        expect(refetchSpy).toHaveBeenCalled();
+      });
     });
   });
 

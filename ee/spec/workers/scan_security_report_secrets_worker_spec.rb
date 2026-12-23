@@ -14,7 +14,7 @@ RSpec.describe ScanSecurityReportSecretsWorker, feature_category: :secret_detect
       let(:file) { 'aws-key1.py' }
       let(:api_key) { 'AKIAIOSFODNN7EXAMPLE' }
       let(:identifier_name) { 'Gitleaks rule ID AWS' }
-      let(:identifier_type) { 'gitleaks_rule_id' }
+      let(:identifier_type) { ::Security::SecretDetection::RuleIdentifiers::GITLEAKS_TYPE }
       let(:identifier_value) { 'AWS' }
       let(:revocation_key_type) { 'gitleaks_rule_id_aws' }
 

@@ -6,6 +6,8 @@ module Types
       graphql_name 'RiskFactors'
       description 'Risk factors contributing to the total risk score'
 
+      authorize_granular_token parent_authorizes: :read_vulnerability
+
       field :vulnerabilities_average_score, Types::Security::VulnerabilityAverageScoreFactorType,
         null: true,
         experiment: { milestone: '18.4' },

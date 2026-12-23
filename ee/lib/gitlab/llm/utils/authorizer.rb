@@ -15,7 +15,7 @@ module Gitlab
         def self.container(container:, user:)
           return Response.new(allowed: false, message: not_found_message) unless container && user
 
-          if user.can?(:access_duo_features, container)
+          if Ability.allowed?(user, :access_duo_features, container)
             Response.new(allowed: true)
           else
             Response.new(allowed: false, message: container_not_allowed_message(container, user))
@@ -26,7 +26,7 @@ module Gitlab
           return Response.new(allowed: false, message: not_found_message) unless resource && user
           return user_as_resource(resource: resource, user: user) if resource.is_a?(User)
 
-          allowed = user.can?("read_#{resource.to_ability_name}", resource)
+          allowed = Ability.allowed?(user, "read_#{resource.to_ability_name}", resource)
 
           return Response.new(allowed: false, message: not_found_message) unless allowed
 

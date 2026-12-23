@@ -25,6 +25,15 @@ module Types
         experiment: { milestone: '19.3' },
         description: 'Permission mode for the background-flow surface. ' \
           'Omitting the field sets it to null, clearing any existing value.'
+
+      argument :external_surface_access, Types::Ai::ToolPermissionEnum,
+        required: false,
+        as: :messaging_access,
+        experiment: { milestone: '19.7' },
+        description: 'Permission mode for External surfaces for GitLab Duo, such as GitLab Duo in Slack. ' \
+          'Omitting the field sets it to null, clearing any existing value. ' \
+          'When the `duo_tool_governance_messaging_surface` feature flag is disabled, ' \
+          'the value must match the stored value.'
     end
   end
 end

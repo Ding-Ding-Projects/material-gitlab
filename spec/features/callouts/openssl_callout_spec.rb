@@ -32,7 +32,7 @@ RSpec.describe 'OpenSSL callout', :do_not_mock_admin_mode_setting, feature_categ
       it 'does not display callout on pages other than the admin area' do
         visit root_dashboard_path
 
-        expect(page).not_to have_content callout_title
+        expect(page).to have_no_content callout_title
       end
 
       context 'when callout is dismissed', :js do
@@ -43,12 +43,12 @@ RSpec.describe 'OpenSSL callout', :do_not_mock_admin_mode_setting, feature_categ
             find_by_testid('close-openssl-callout').click
           end
 
-          expect(page).not_to have_content callout_title
+          expect(page).to have_no_content callout_title
 
           visit admin_users_path
 
           expect(page).to have_title _('Users')
-          expect(page).not_to have_content callout_title
+          expect(page).to have_no_content callout_title
         end
       end
     end
@@ -60,7 +60,7 @@ RSpec.describe 'OpenSSL callout', :do_not_mock_admin_mode_setting, feature_categ
       end
 
       it 'does not display callout' do
-        expect(page).not_to have_content callout_title
+        expect(page).to have_no_content callout_title
       end
     end
   end
@@ -74,7 +74,7 @@ RSpec.describe 'OpenSSL callout', :do_not_mock_admin_mode_setting, feature_categ
     it 'does not display the callout' do
       visit admin_root_path
 
-      expect(page).not_to have_content callout_title
+      expect(page).to have_no_content callout_title
     end
   end
 end

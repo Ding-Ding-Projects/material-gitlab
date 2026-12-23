@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Analytics::AiAnalytics::LastCodeSuggestionUsageService, feature_category: :duo_chat do
+RSpec.describe Analytics::AiAnalytics::LastCodeSuggestionUsageService, feature_category: :chat_engine do
   subject(:service_response) do
     described_class.new(
       current_user,

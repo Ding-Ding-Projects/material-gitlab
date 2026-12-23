@@ -10,10 +10,12 @@ module GitlabSubscriptions
     urgency :low
 
     def create
-      result = GitlabSubscriptions::CreateHandRaiseLeadService.new.execute(hand_raise_lead_params)
+      result = GitlabSubscriptions::CreateHandRaiseLeadService.new(user: current_user).execute(hand_raise_lead_params)
 
       if result.success?
         head :ok
+      elsif result.reason == :rate_limited
+        head :too_many_requests
       else
         render_403
       end

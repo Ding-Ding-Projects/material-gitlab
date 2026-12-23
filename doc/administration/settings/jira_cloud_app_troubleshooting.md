@@ -1,7 +1,8 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+description: Resolve installation, sign-in, and data sync errors when administering the GitLab for Jira Cloud app.
 title: Troubleshooting GitLab for Jira Cloud app administration
 ---
 
@@ -43,13 +44,13 @@ The app "gitlab-jira-connect-gitlab.com" could not be installed as a local app a
 The app host returned HTTP response code 401 when we tried to contact it during installation. Please try again later or contact the app vendor.
 ```
 
-To resolve this issue, disable the **Jira Connect Proxy URL** setting.
+To resolve this issue, turn off the **Jira Connect Proxy URL** setting.
 
 Prerequisites:
 
 - Administrator access.
 
-To disable the **Jira Connect Proxy URL** setting:
+To turn off the **Jira Connect Proxy URL** setting:
 
 1. In the upper-right corner, select **Admin**.
 1. In the left sidebar, select **Settings** > **General**.
@@ -99,18 +100,16 @@ Depending on how you installed the app, you might want to check the following:
   <!-- markdownlint-disable MD044 -->
 
   1. In Jira, select the horizontal ellipsis ({{< icon name="ellipsis_h" >}}) beside **Apps** and select **Manage your apps**.
+  1. Go to the app by using one of these methods:
 
-  1. Navigate to the app using one of these methods:
-
-     **For instances with centralized app management:**
+     **For instances with centralized app management**:
 
      1. If you see "App management has moved to Administration", select **Take me there**. Otherwise follow the **For instances with legacy app management** instructions below.
      1. In the **Installed apps** tab, locate the **GitLab for Jira (gitlab.com)** app, select the horizontal ellipsis ({{< icon name="ellipsis_h" >}}) and then select **Get started**.
 
-     **For instances with legacy app management:**
+     **For instances with legacy app management**:
 
      1. Locate the **GitLab for Jira (gitlab.com)** app, select the chevron ({{< icon name="chevron-right" >}}) and then select **Get started**.
-
   1. Select **Change GitLab version**.
   1. Select **GitLab.com (SaaS)**, then select **Save**.
   1. Select **Change GitLab version** again.
@@ -147,6 +146,35 @@ Depending on how you installed the app, you might want to check the following:
     instance.
   - [Reinstall the app](jira_cloud_app.md#install-the-gitlab-for-jira-cloud-app-manually). This method might remove all [synced data](../../integration/jira/connect-app.md#gitlab-data-synced-to-jira) from the [Jira development panel](../../integration/jira/development_panel.md).
 
+## Development panel stays empty and outbound requests fail
+
+If the Jira development panel stays empty after you link a group,
+your instance might fail to send development data to Jira.
+Inbound requests from Jira can still succeed, because they do not depend on the outbound path.
+
+To check the outbound path, run the following in a [Rails console](../operations/rails_console.md#starting-a-rails-console-session):
+
+```ruby
+installation = JiraConnectInstallation.find_by_base_url("https://customer_name.atlassian.net")
+client = Atlassian::JiraConnect::Client.new(installation.base_url, installation.shared_secret)
+response = client.send(:get, '/rest/api/3/user', { accountId: 'placeholder-account-id' })
+puts "status=#{response.code} content_type=#{response.headers['content-type']}"
+```
+
+Because the account ID is a placeholder, Jira usually returns a `404` status with the message
+`Specified user does not exist or you do not have required permissions`.
+
+- A `200`, `400`, or `404` status with an `application/json` content type means Jira answered.
+  The outbound path and the authentication work.
+- A `401` status means Jira rejected the app key.
+  The app key that your instance signs requests with does not match the key the app was registered with.
+  For more information, see [app keys and group links](jira_cloud_app.md#app-keys-and-group-links) and, for a manual installation,
+  [when the Forge URL and `external_url` hosts differ](https://gitlab.com/gitlab-org/gitlab-jira-forge/-/blob/main/docs/self-managed-install.md#when-the-forge-url-and-external_url-hosts-differ).
+- A `403` status with a response that does not come from Jira means an outbound HTTP proxy or firewall blocks the connection to `*.atlassian.net`.
+  For example, the response is an HTML page from the proxy.
+  Allow outbound HTTPS connections to `*.atlassian.net` from your instance.
+  For more information, see [connectivity requirements](jira_cloud_app.md#connectivity-requirements).
+
 ## Error: `Failed to update the GitLab instance`
 
 When you set up the GitLab for Jira Cloud app, you might get a `Failed to update the GitLab instance` error after you enter your GitLab Self-Managed instance URL.
@@ -160,7 +188,7 @@ If you have configured a Jira Connect Proxy URL and the problem persists after c
 
 ### Error: `Invalid audience`
 
-If you're using a [reverse proxy](jira_cloud_app.md#using-a-reverse-proxy),
+If you're using a [reverse proxy](jira_cloud_app.md#use-a-reverse-proxy),
 [`exceptions_json.log`](../logs/_index.md#exceptions_jsonlog) might contain a message like:
 
 ```plaintext
@@ -190,7 +218,7 @@ Provide GitLab Support with:
 - Your GitLab.com username.
 - Optional. The `X-Request-Id` response header for the failed `GET`
   request to `https://gitlab.com/-/jira_connect/installations`.
-- Optional. [A HAR file](https://support.zendesk.com/hc/en-us/articles/4408828867098-Generating-a-HAR-file-for-troubleshooting)
+- Optional. [A HAR file](https://support.zendesk.com/hc/en-us/articles/4408828867098-Workflow-Generating-a-HAR-file-for-troubleshooting)
   you've processed with [`harcleaner`](https://gitlab.com/gitlab-com/support/toolbox/harcleaner) that captures the issue.
 
 GitLab Support can then investigate the issue in the GitLab.com server logs.
@@ -210,10 +238,10 @@ To locate the relevant log entries in Kibana, either:
   `json.meta.caller_id: JiraConnect::InstallationsController#update`, `NOT json.status: 200`
   and `json.correlation_id: <X-Request-Id>`. This should return two log entries.
 
-- If you have the self-managed URL for the customer:
+- If you have the GitLab Self-Managed URL for the customer:
   1. The [Kibana](https://log.gprd.gitlab.net/app/r/s/QVsD4) logs should be filtered for
      `json.meta.caller_id: JiraConnect::InstallationsController#update`, `NOT json.status: 200`
-     and `json.params.value: {"instance_url"=>"https://gitlab.example.com"}`. The self-managed URL
+     and `json.params.value: {"instance_url"=>"https://gitlab.example.com"}`. The GitLab Self-Managed URL
      must not have a leading slash. This should return one of the log entries.
   1. Add the `json.correlation_id` to the filter.
   1. Remove the `json.params.value` filter. This should return the other log entry.
@@ -236,7 +264,7 @@ For the second log, you might have one of the following scenarios:
       and `gitlab.com`.
     - The GitLab Self-Managed instance is unable to decrypt the JWT token from Jira. The
       [`exceptions_json.log`](../logs/_index.md#exceptions_jsonlog) contains more information about the error.
-    - If a [reverse proxy](jira_cloud_app.md#using-a-reverse-proxy) is in front of your GitLab Self-Managed instance,
+    - If a [reverse proxy](jira_cloud_app.md#use-a-reverse-proxy) is in front of your GitLab Self-Managed instance,
       the `Host` header sent to the GitLab Self-Managed instance might not match the reverse proxy FQDN.
       Check the [Workhorse logs](../logs/_index.md#workhorse-logs) on the GitLab Self-Managed instance:
 
@@ -256,11 +284,11 @@ For the second log, you might have one of the following scenarios:
       ```
 
   - If `json.jira_status_code` is `404 Not Found` and `json.jira_body` contains the HTML of a typical GitLab 404 page, confirm that the
-    [integration allowlist](project_integration_management.md#integration-allowlist) on the self-managed instance allows the GitLab for Jira Cloud app.
+    [integration allowlist](project_integration_management.md#integration-allowlist) on the GitLab Self-Managed instance allows the GitLab for Jira Cloud app.
 
 - Scenario 2:
   - `json.exception.class` and `json.exception.message` are present.
-  - `json.exception.class` and `json.exception.message` contain whether an issue occurred while contacting the GitLab Self-Managed instance.
+  - `json.exception.class` and `json.exception.message` indicate whether an issue occurred while contacting the GitLab Self-Managed instance.
 
 ## Error: `The Jira user is not a site or organization administrator`
 
@@ -286,6 +314,9 @@ administrator privileges, but if they are not explicitly added to the `site-admi
 administrator privileges assigned through custom groups or product-specific roles
 are not detected by GitLab.
 
+On Atlassian Government Cloud, the same groups apply. Groups synced from your
+identity provider are not detected unless they are named `org-admins` or `site-admins`.
+
 To resolve this issue, add the Jira user to the `org-admins` or `site-admins`
 group:
 
@@ -299,7 +330,7 @@ group:
 For more information about Jira user requirements, see
 [Jira user requirements](jira_cloud_app.md#jira-user-requirements).
 
-GitLab cannot use Jira's permissions API to check administrator status directly
+GitLab cannot use the Jira permissions API to check administrator status directly
 due to OAuth scope limitations. For more context, see
 [issue #420687](https://gitlab.com/gitlab-org/gitlab/-/issues/420687)
 and
@@ -319,7 +350,7 @@ This error can be returned for multiple reasons.
   To resolve this issue, ensure the Jira user that installs and configures the app
   meets certain [requirements](jira_cloud_app.md#jira-user-requirements).
 
-- This error might also occur if you use a rewrite or subfilter with a [reverse proxy](jira_cloud_app.md#using-a-reverse-proxy).
+- This error might also occur if you use a `rewrite` or `sub_filter` directive with a [reverse proxy](jira_cloud_app.md#use-a-reverse-proxy).
   The app key used in requests contains part of the server hostname, which some reverse proxy filters might capture.
   The app key in Atlassian and GitLab must match for authentication to work correctly.
 

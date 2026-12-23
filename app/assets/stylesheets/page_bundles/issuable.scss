@@ -46,12 +46,6 @@
   }
 }
 
-.issuable-gutter-toggle {
-  @include gl-container-width-down(md, panel) {
-    margin-left: $btn-side-margin;
-  }
-}
-
 .issuable-meta {
   flex: 1;
   display: inline-block;
@@ -85,18 +79,6 @@
   .avatar {
     margin-top: -3px;
     border: 0;
-  }
-}
-
-.merge-request-notification-toggle {
-  // stylelint-disable-next-line gitlab/no-gl-class
-  .gl-toggle {
-    margin-left: auto;
-  }
-
-  // stylelint-disable-next-line gitlab/no-gl-class
-  .gl-toggle-label {
-    font-weight: $gl-font-weight-normal;
   }
 }
 

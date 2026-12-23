@@ -89,11 +89,21 @@ module Gitlab
           raise UserNotFoundError unless author
           raise UserBlockedError if author.blocked?
 
-          if project
-            raise ProjectNotFound unless author.can?(:read_project, project)
-          end
+          raise ProjectNotFound if project && !Ability.allowed?(author, :read_project, project)
 
-          raise UserNotAuthorizedError unless author.can?(permission, try(:noteable) || project)
+          raise UserNotAuthorizedError unless Ability.allowed?(author, permission, try(:noteable) || project)
+        end
+
+        # Call before processing the message: that uploads attachments, and a
+        # throttled reply must also skip follow-ups such as reopening the issue.
+        def validate_note_rate_limit!(external_author: nil)
+          rate_limiter = ::Notes::CreateRateLimiter.new(
+            author: author,
+            project: project,
+            external_author: external_author
+          )
+
+          raise RateLimitedError if rate_limiter.throttled?
         end
 
         def verify_record!(record:, invalid_exception:, record_name:)

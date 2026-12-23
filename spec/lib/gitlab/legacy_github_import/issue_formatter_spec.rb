@@ -47,7 +47,7 @@ RSpec.describe Gitlab::LegacyGithubImport::IssueFormatter, :clean_gitlab_redis_s
       state: 'open',
       title: 'Found a bug',
       body: "I'm having a problem with this.",
-      assignee: nil,
+      assignees: [],
       user: octocat,
       comments: 0,
       pull_request: nil,
@@ -120,7 +120,15 @@ RSpec.describe Gitlab::LegacyGithubImport::IssueFormatter, :clean_gitlab_redis_s
 
     context 'when it is assigned to a user' do
       context 'and the assigned user has a placeholder user in gitlab' do
-        let(:raw_data) { base_data.merge(assignee: octocat) }
+        let(:raw_data) { base_data.merge(assignees: [octocat]) }
+
+        it 'returns an existing placeholder user id' do
+          expect(issue.attributes.fetch(:assignee_ids)).to eq([import_source_user.placeholder_user_id])
+        end
+      end
+
+      context 'and the payload only has the singular assignee field' do
+        let(:raw_data) { base_data.except(:assignees).merge(assignee: octocat) }
 
         it 'returns an existing placeholder user id' do
           expect(issue.attributes.fetch(:assignee_ids)).to eq([import_source_user.placeholder_user_id])
@@ -129,7 +137,7 @@ RSpec.describe Gitlab::LegacyGithubImport::IssueFormatter, :clean_gitlab_redis_s
 
       context 'and the assigned user does not already have a placeholder user' do
         let(:octocat_2) { { id: 999999, login: 'octocat two', email: 'octocat2@example.com' } }
-        let(:raw_data) { base_data.merge(assignee: octocat_2) }
+        let(:raw_data) { base_data.merge(assignees: [octocat_2]) }
 
         it 'creates and returns a new placeholder user id', :aggregate_failures do
           assignee_id = issue.attributes.fetch(:assignee_ids).first
@@ -140,7 +148,7 @@ RSpec.describe Gitlab::LegacyGithubImport::IssueFormatter, :clean_gitlab_redis_s
       end
 
       context 'and it is assigned to a deleted gitea user' do
-        let(:raw_data) { base_data.merge(assignee: ghost_user) }
+        let(:raw_data) { base_data.merge(assignees: [ghost_user]) }
 
         it 'returns gitlab ghost user id for assignee_ids' do
           expect(issue.attributes.fetch(:assignee_ids)).to include(internal_ghost_user.id)
@@ -149,7 +157,7 @@ RSpec.describe Gitlab::LegacyGithubImport::IssueFormatter, :clean_gitlab_redis_s
 
       context 'when importing into a personal namespace' do
         let_it_be(:user_namespace) { create(:namespace) }
-        let(:raw_data) { base_data.merge(assignee: octocat) }
+        let(:raw_data) { base_data.merge(assignees: [octocat]) }
 
         before_all do
           project.update!(namespace: user_namespace)
@@ -161,10 +169,11 @@ RSpec.describe Gitlab::LegacyGithubImport::IssueFormatter, :clean_gitlab_redis_s
       end
 
       context 'and user contribution mapping is disabled' do
-        let(:raw_data) { base_data.merge(assignee: octocat) }
+        let(:raw_data) { base_data.merge(assignees: [octocat]) }
 
         before do
-          project.build_or_assign_import_data(data: { user_contribution_mapping_enabled: false }).save!
+          project.build_or_assign_import_data(data: {}).save!
+          allow(project.import_data).to receive(:user_mapping_enabled?).and_return(false)
         end
 
         it 'returns nil as assignee_id when is not a GitLab user' do
@@ -182,6 +191,14 @@ RSpec.describe Gitlab::LegacyGithubImport::IssueFormatter, :clean_gitlab_redis_s
 
           expect(issue.attributes.fetch(:assignee_ids)).to eq [gl_user.id]
         end
+      end
+    end
+
+    context 'when it is not assigned to anyone' do
+      let(:raw_data) { base_data.except(:assignees) }
+
+      it 'returns no assignee_ids' do
+        expect(issue.attributes.fetch(:assignee_ids)).to be_empty
       end
     end
 
@@ -230,7 +247,7 @@ RSpec.describe Gitlab::LegacyGithubImport::IssueFormatter, :clean_gitlab_redis_s
 
       context 'when importing into a personal namespace' do
         let_it_be(:user_namespace) { create(:namespace) }
-        let(:raw_data) { base_data.merge(assignee: octocat) }
+        let(:raw_data) { base_data.merge(assignees: [octocat]) }
 
         before_all do
           project.update!(namespace: user_namespace)
@@ -245,7 +262,8 @@ RSpec.describe Gitlab::LegacyGithubImport::IssueFormatter, :clean_gitlab_redis_s
         let(:raw_data) { base_data.merge(user: octocat) }
 
         before do
-          project.build_or_assign_import_data(data: { user_contribution_mapping_enabled: false }).save!
+          project.build_or_assign_import_data(data: {}).save!
+          allow(project.import_data).to receive(:user_mapping_enabled?).and_return(false)
         end
 
         it 'returns project creator_id as author_id when is not a GitLab user' do
@@ -319,7 +337,7 @@ RSpec.describe Gitlab::LegacyGithubImport::IssueFormatter, :clean_gitlab_redis_s
       let(:raw_data) { base_data.merge(comments: 1) }
 
       it 'returns true' do
-        expect(issue.has_comments?).to eq true
+        expect(issue.has_comments?).to be true
       end
     end
 
@@ -327,7 +345,7 @@ RSpec.describe Gitlab::LegacyGithubImport::IssueFormatter, :clean_gitlab_redis_s
       let(:raw_data) { base_data.merge(comments: 0) }
 
       it 'returns false' do
-        expect(issue.has_comments?).to eq false
+        expect(issue.has_comments?).to be false
       end
     end
   end
@@ -337,7 +355,7 @@ RSpec.describe Gitlab::LegacyGithubImport::IssueFormatter, :clean_gitlab_redis_s
       let(:raw_data) { base_data.merge(pull_request: double) }
 
       it 'returns true' do
-        expect(issue.pull_request?).to eq true
+        expect(issue.pull_request?).to be true
       end
     end
 
@@ -345,7 +363,7 @@ RSpec.describe Gitlab::LegacyGithubImport::IssueFormatter, :clean_gitlab_redis_s
       let(:raw_data) { base_data.merge(pull_request: nil) }
 
       it 'returns false' do
-        expect(issue.pull_request?).to eq false
+        expect(issue.pull_request?).to be false
       end
     end
   end
@@ -379,7 +397,7 @@ RSpec.describe Gitlab::LegacyGithubImport::IssueFormatter, :clean_gitlab_redis_s
   end
 
   describe '#contributing_assignee_formatters' do
-    let(:raw_data) { base_data.merge(assignee: octocat) }
+    let(:raw_data) { base_data.merge(assignees: [octocat]) }
 
     it 'returns a hash containing the author UserFormatter' do
       expect(issue.contributing_assignee_formatters).to match(
@@ -389,7 +407,7 @@ RSpec.describe Gitlab::LegacyGithubImport::IssueFormatter, :clean_gitlab_redis_s
   end
 
   describe '#create!', :aggregate_failures do
-    let(:raw_data) { base_data.merge(assignee: octocat) }
+    let(:raw_data) { base_data.merge(assignees: [octocat]) }
     let(:cached_references) { placeholder_user_references(Import::SOURCE_GITEA, project.import_state.id) }
 
     it 'saves the issue and assignees' do
@@ -414,8 +432,57 @@ RSpec.describe Gitlab::LegacyGithubImport::IssueFormatter, :clean_gitlab_redis_s
       ])
     end
 
+    context 'when assignees has several users' do
+      let(:octocat_2) { { id: 999999, login: 'octocat two', email: 'octocat2@example.com' } }
+      let(:raw_data) { base_data.merge(assignees: [octocat, octocat_2]) }
+
+      it 'saves the first assignee only' do
+        issue.create!
+        created_issue = project.issues.find_by_iid(issue.attributes[:iid])
+
+        expect(created_issue.assignee_ids).to eq([import_source_user.placeholder_user_id])
+      end
+    end
+
+    context 'when the payload only has the singular assignee field' do
+      let(:raw_data) { base_data.except(:assignees).merge(assignee: octocat) }
+
+      it 'saves the assignee' do
+        issue.create!
+        created_issue = project.issues.find_by_iid(issue.attributes[:iid])
+
+        expect(created_issue.assignee_ids).to eq([import_source_user.placeholder_user_id])
+      end
+    end
+
+    context 'when assignees and assignee are both present and differ' do
+      let(:octocat_2) { { id: 999999, login: 'octocat two', email: 'octocat2@example.com' } }
+      let(:raw_data) { base_data.merge(assignees: [octocat], assignee: octocat_2) }
+
+      it 'saves the first entry of assignees' do
+        issue.create!
+        created_issue = project.issues.find_by_iid(issue.attributes[:iid])
+
+        expect(created_issue.assignee_ids).to eq([import_source_user.placeholder_user_id])
+      end
+    end
+
+    context 'when there are no assignees' do
+      let(:raw_data) { base_data.merge(assignees: []) }
+
+      it 'saves no assignee and pushes no assignee placeholder reference' do
+        issue.create!
+        created_issue = project.issues.find_by_iid(issue.attributes[:iid])
+
+        expect(created_issue.assignee_ids).to be_empty
+        expect(cached_references).to contain_exactly(
+          ['Issue', an_instance_of(Integer), 'author_id', import_source_user.id]
+        )
+      end
+    end
+
     context 'when the issue references deleted users in Gitea' do
-      let(:raw_data) { base_data.merge(user: ghost_user, assignee: ghost_user) }
+      let(:raw_data) { base_data.merge(user: ghost_user, assignees: [ghost_user]) }
 
       it 'does not push any placeholder references' do
         issue.create!
@@ -447,7 +514,8 @@ RSpec.describe Gitlab::LegacyGithubImport::IssueFormatter, :clean_gitlab_redis_s
 
     context 'when user contribution mapping is disabled' do
       before do
-        project.build_or_assign_import_data(data: { user_contribution_mapping_enabled: false }).save!
+        project.build_or_assign_import_data(data: {}).save!
+        allow(project.import_data).to receive(:user_mapping_enabled?).and_return(false)
       end
 
       it 'does not push any placeholder references' do

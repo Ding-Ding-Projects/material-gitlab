@@ -20,13 +20,7 @@ describe('NavItem component', () => {
   const findBadge = () => wrapper.findByTestId('nav-item-feature-announcement-badge');
   const findPinButton = () => wrapper.findComponent(GlButton);
 
-  const createWrapper = ({
-    item,
-    props = {},
-    provide = {},
-    routerLinkSlotProps = {},
-    directives = {},
-  }) => {
+  const createWrapper = ({ item, props = {}, provide = {}, directives = {} }) => {
     wrapper = mountExtended(NavItem, {
       propsData: {
         item,
@@ -46,7 +40,6 @@ describe('NavItem component', () => {
               href: '/foo',
               isActive: false,
               navigate: jest.fn(),
-              ...routerLinkSlotProps,
             });
             return h('a', children);
           },
@@ -71,13 +64,15 @@ describe('NavItem component', () => {
       },
     );
 
-    it('does not render a pill when in icon-only mode', () => {
-      createWrapper({ item: { title: 'Foo', pill_count: 123 }, provide: { isIconOnly: true } });
-      expect(findPill().exists()).toBe(false);
+    describe('when in icon-only mode', () => {
+      it('does not render a pill', () => {
+        createWrapper({ item: { title: 'Foo', pill_count: 123 }, provide: { isIconOnly: true } });
+        expect(findPill().exists()).toBe(false);
+      });
     });
 
     describe('async updating pill prop', () => {
-      it('re-renders item with when prop pill_count changes', async () => {
+      it('re-renders item if prop pill_count changes', async () => {
         createWrapper({ item: { title: 'Foo', pill_count: 0 } });
 
         expect(findPill().text()).toBe('0');
@@ -108,7 +103,7 @@ describe('NavItem component', () => {
     );
 
     describe('if asyncCount `pill_count_field` exists, use it to get count', () => {
-      it.each`
+      describe.each`
         pillCountField                       | result
         ${'openIssuesCount'}                 | ${0}
         ${'openIssuesCount'}                 | ${10}
@@ -119,20 +114,25 @@ describe('NavItem component', () => {
         ${'review_requested_merge_requests'} | ${4}
         ${'total_merge_requests'}            | ${7}
       `(
-        'returns `$result` when nav item `pill_count_field` is `$pillCountField` and count is `$result`',
+        'when nav item `pill_count_field` is `$pillCountField` and count is `$result`',
         ({ pillCountField, result }) => {
-          createWrapper({
-            item: {
-              pill_count: 100,
-              pill_count_field: pillCountField,
-            },
-            props: {
-              asyncCount: {
-                [pillCountField]: result,
+          beforeEach(() => {
+            createWrapper({
+              item: {
+                pill_count: 100,
+                pill_count_field: pillCountField,
               },
-            },
+              props: {
+                asyncCount: {
+                  [pillCountField]: result,
+                },
+              },
+            });
           });
-          expect(findPill().text()).toBe(`${result}`);
+
+          it('renders the count in the pill', () => {
+            expect(findPill().text()).toBe(`${result}`);
+          });
         },
       );
     });
@@ -175,17 +175,25 @@ describe('NavItem component', () => {
   });
 
   describe('feature announcement badge', () => {
-    it('renders the badge with its label when `item.badge` is present', () => {
-      createWrapper({ item: { title: 'Foo', badge: { label: 'New' } } });
+    describe('when `item.badge` is present', () => {
+      beforeEach(() => {
+        createWrapper({ item: { title: 'Foo', badge: { label: 'New' } } });
+      });
 
-      expect(findBadge().exists()).toBe(true);
-      expect(findBadge().text()).toBe('New');
+      it('renders the badge with its label', () => {
+        expect(findBadge().exists()).toBe(true);
+        expect(findBadge().text()).toBe('New');
+      });
     });
 
-    it('does not render the badge when `item.badge` is absent', () => {
-      createWrapper({ item: { title: 'Foo' } });
+    describe('when `item.badge` is absent', () => {
+      beforeEach(() => {
+        createWrapper({ item: { title: 'Foo' } });
+      });
 
-      expect(findBadge().exists()).toBe(false);
+      it('does not render the badge', () => {
+        expect(findBadge().exists()).toBe(false);
+      });
     });
   });
 
@@ -276,13 +284,21 @@ describe('NavItem component', () => {
     });
   });
 
-  it('applies correct aria-label', () => {
-    const titleString = 'Hello, world!';
-    createWrapper({
-      item: { title: titleString },
+  describe('when the title is visible', () => {
+    beforeEach(() => {
+      createWrapper({ item: { title: 'Hello, world!' } });
     });
 
-    expect(findLink().attributes('aria-label')).toEqual(titleString);
+    it('does not set aria-label', () => {
+      expect(findLink().attributes('aria-label')).toBeUndefined();
+    });
+  });
+
+  it('sets aria-label to the title in icon-only mode', () => {
+    const titleString = 'Hello, world!';
+    createWrapper({ item: { title: titleString }, provide: { isIconOnly: true } });
+
+    expect(findLink().attributes('aria-label')).toBe(titleString);
   });
 
   it('applies custom link classes', () => {
@@ -337,6 +353,7 @@ describe('NavItem component', () => {
     describe('when `item` has `is_active` set to `false`', () => {
       it('renders a native link without current-page semantics', () => {
         createWrapper({ item: { title: 'Foo', link: '/foo', is_active: false } });
+      });
 
         expect(findLink().element.tagName).toBe('A');
         expect(findLink().attributes('href')).toBe('/foo');
@@ -347,6 +364,7 @@ describe('NavItem component', () => {
     describe('when `item` has `is_active` set to `true`', () => {
       it('renders a native link that announces the current page', () => {
         createWrapper({ item: { title: 'Foo', link: '/foo', is_active: true } });
+      });
 
         expect(findLink().element.tagName).toBe('A');
         expect(findLink().attributes('href')).toBe('/foo');
@@ -356,24 +374,30 @@ describe('NavItem component', () => {
   });
 
   describe('when `item` prop has `entity_id` attribute', () => {
-    it('renders an avatar', () => {
+    beforeEach(() => {
       createWrapper({
         item: { title: 'Foo', entity_id: 123, avatar: '/avatar.png', avatar_shape: 'circle' },
       });
+    });
 
+    it('renders an avatar', () => {
       expect(findAvatar().props()).toMatchObject({
         entityId: 123,
         shape: 'circle',
         src: '/avatar.png',
+        alt: '',
       });
     });
   });
 
   describe('when `item.is_active` is true', () => {
-    it('scrolls into view', () => {
+    beforeEach(() => {
       createWrapper({
         item: { is_active: true },
       });
+    });
+
+    it('scrolls into view', () => {
       expect(wrapper.element.scrollIntoView).toHaveBeenNthCalledWith(1, {
         behavior: 'instant',
         block: 'center',
@@ -383,20 +407,26 @@ describe('NavItem component', () => {
   });
 
   describe('when `item.is_active` is true but item is inside a flyout menu', () => {
-    it('scrolls not into view', () => {
+    beforeEach(() => {
       createWrapper({
         item: { is_active: true },
         props: { isFlyout: true },
       });
+    });
+
+    it('scrolls not into view', () => {
       expect(wrapper.element.scrollIntoView).not.toHaveBeenCalled();
     });
   });
 
   describe('when `item.is_active` is false', () => {
-    it('scrolls not into view', () => {
+    beforeEach(() => {
       createWrapper({
         item: { is_active: false },
       });
+    });
+
+    it('scrolls not into view', () => {
       expect(wrapper.element.scrollIntoView).not.toHaveBeenCalled();
     });
   });
@@ -467,18 +497,25 @@ describe('NavItem component', () => {
       GlTooltip: createMockDirective('gl-tooltip'),
     };
 
-    it('does not show when sidebar is fully visible', () => {
-      createWrapper({ item: { title: 'Foo' }, directives });
-      const tooltip = getBinding(wrapper.element, 'gl-tooltip');
+    describe('when sidebar is fully visible', () => {
+      let tooltip;
+      beforeEach(() => {
+        createWrapper({ item: { title: 'Foo' }, directives });
+        tooltip = getBinding(wrapper.element, 'gl-tooltip');
+      });
 
-      expect(tooltip.value).toBe('');
+      it('does not show', () => {
+        expect(tooltip.value).toBe('');
+      });
     });
 
-    it('shows when sidebar is in icon-only mode', () => {
-      createWrapper({ item: { title: 'Foo' }, provide: { isIconOnly: true }, directives });
-      const tooltip = getBinding(wrapper.element, 'gl-tooltip');
+    describe('when sidebar is in icon-only mode', () => {
+      it('shows', () => {
+        createWrapper({ item: { title: 'Foo' }, provide: { isIconOnly: true }, directives });
+        const tooltip = getBinding(wrapper.element, 'gl-tooltip');
 
-      expect(tooltip.value).toBe('Foo');
+        expect(tooltip.value).toBe('Foo');
+      });
     });
   });
 });

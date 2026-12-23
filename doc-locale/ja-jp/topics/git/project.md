@@ -1,7 +1,7 @@
 ---
 stage: Runtime
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: "`gitプッシュ` でプロジェクトを作成"
 ---
 
@@ -20,7 +20,7 @@ title: "`gitプッシュ` でプロジェクトを作成"
 
 {{< /alert >}}
 
-前提要件: 
+前提条件: 
 
 <!--- To push with SSH, you must have [an SSH key](../ssh.md) that is
   [added to your GitLab account](../ssh.md#add-an-ssh-key-to-your-gitlab-account).
@@ -36,7 +36,7 @@ title: "`gitプッシュ` でプロジェクトを作成"
 
 1. 次のいずれかの方法で、ローカルリポジトリをGitLabにプッシュします。:
 
-   - SSHを使用する場合：
+   - SSHを使用する場合:
 
       - プロジェクトが標準ポート22を使用している場合は、以下を実行します。:
 
@@ -56,7 +56,7 @@ title: "`gitプッシュ` でプロジェクトを作成"
      git push --set-upstream https://gitlab.example.com/namespace/myproject.git master
      ```
 
-     次の値を置き換えてください。:
+     次の値を置き換えます:
 
      - `gitlab.example.com`を、GitリポジトリをホストするマシンGoのドメイン名に置き換えます。
      - `namespace`を、[ネームスペース](../../user/namespace/_index.md)名に置き換えます。

@@ -3,7 +3,17 @@
 require "spec_helper"
 
 RSpec.describe EmailReceiverWorker, :mailer, feature_category: :team_planning do
-  let(:raw_message) { fixture_file('emails/valid_reply.eml') }
+  let(:raw_message) do
+    <<~EMAIL
+      From: Jake the Dog <jake@example.com>
+      To: reply+59d8df8370b7e95c5a49fbf86aeb2c93@incoming.example.com
+      Subject: Reply by email
+      Message-ID: <some-id@example.com>
+      Date: Thu, 13 Jun 2013 17:03:48 -0400
+
+      This is a reply.
+    EMAIL
+  end
 
   context "when reply by email is enabled" do
     before do
@@ -11,8 +21,9 @@ RSpec.describe EmailReceiverWorker, :mailer, feature_category: :team_planning do
     end
 
     it "calls the email receiver" do
-      expect(Gitlab::Email::Receiver).to receive(:new).with(raw_message).and_call_original
-      expect_any_instance_of(Gitlab::Email::Receiver).to receive(:execute)
+      expect(Gitlab::Email::Receiver).to receive(:new).with(raw_message).and_wrap_original do |original, *args|
+        original.call(*args).tap { |receiver| expect(receiver).to receive(:execute) }
+      end
       expect(Sidekiq.logger).to receive(:info).with(hash_including(message: "Successfully processed message")).and_call_original
 
       described_class.new.perform(raw_message)
@@ -20,7 +31,9 @@ RSpec.describe EmailReceiverWorker, :mailer, feature_category: :team_planning do
 
     context "when an error occurs" do
       before do
-        allow_any_instance_of(Gitlab::Email::Receiver).to receive(:execute).and_raise(error)
+        allow_next_instance_of(Gitlab::Email::Receiver) do |instance|
+          allow(instance).to receive(:execute).and_raise(error)
+        end
       end
 
       context 'when error is a processing error' do

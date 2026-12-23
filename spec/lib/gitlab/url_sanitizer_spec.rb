@@ -118,31 +118,31 @@ RSpec.describe Gitlab::UrlSanitizer, feature_category: :source_code_management d
       true  | 'https://foo:bar@example.com/group/group/project.git'
 
       # special characters in password that were previously broken
-      true  | 'https://user:pass#word@example.com/group/project.git'
-      true  | 'https://user:pass?word@example.com/group/project.git'
-      true  | 'https://user:pass/word@example.com/group/project.git'
-      true  | 'https://user:p#s/?w@example.com/group/project.git'
-      true  | 'https://user:pass+word@example.com/group/project.git'
-      true  | 'https://user:pass word@example.com/group/project.git'
+      true | 'https://user:pass#word@example.com/group/project.git'
+      true | 'https://user:pass?word@example.com/group/project.git'
+      true | 'https://user:pass/word@example.com/group/project.git'
+      true | 'https://user:p#s/?w@example.com/group/project.git'
+      true | 'https://user:pass+word@example.com/group/project.git'
+      true | 'https://user:pass word@example.com/group/project.git'
 
       # other special characters permitted in passwords
-      true  | 'https://user:pass\\word@example.com/group/project.git'
-      true  | 'https://user:pass!word@example.com/group/project.git'
-      true  | 'https://user:pass`word@example.com/group/project.git'
-      true  | 'https://user:pass~word@example.com/group/project.git'
-      true  | 'https://user:pass{word@example.com/group/project.git'
-      true  | 'https://user:pass%25word@example.com/group/project.git'
-      true  | 'https://user:pass|word@example.com/group/project.git'
+      true | 'https://user:pass\\word@example.com/group/project.git'
+      true | 'https://user:pass!word@example.com/group/project.git'
+      true | 'https://user:pass`word@example.com/group/project.git'
+      true | 'https://user:pass~word@example.com/group/project.git'
+      true | 'https://user:pass{word@example.com/group/project.git'
+      true | 'https://user:pass%25word@example.com/group/project.git'
+      true | 'https://user:pass|word@example.com/group/project.git'
 
       # repeated and consecutive special characters in password
-      true  | 'https://user:pass##word@example.com/group/project.git'
-      true  | 'https://user:pass###word@example.com/group/project.git'
-      true  | 'https://user:pass??word@example.com/group/project.git'
-      true  | 'https://user:pass//word@example.com/group/project.git'
-      true  | 'https://user:p##??//w@example.com/group/project.git'
-      true  | 'https://user:#password@example.com/group/project.git'
-      true  | 'https://user:password#@example.com/group/project.git'
-      true  | 'https://user:#?/@example.com/group/project.git'
+      true | 'https://user:pass##word@example.com/group/project.git'
+      true | 'https://user:pass###word@example.com/group/project.git'
+      true | 'https://user:pass??word@example.com/group/project.git'
+      true | 'https://user:pass//word@example.com/group/project.git'
+      true | 'https://user:p##??//w@example.com/group/project.git'
+      true | 'https://user:#password@example.com/group/project.git'
+      true | 'https://user:password#@example.com/group/project.git'
+      true | 'https://user:#?/@example.com/group/project.git'
 
       # special characters in password must not bypass scheme validation
       false | '123://user:pass#word@example.com/group/project.git'
@@ -197,7 +197,7 @@ RSpec.describe Gitlab::UrlSanitizer, feature_category: :source_code_management d
   end
 
   describe '#sanitized_url' do
-    context 'credentials in hash' do
+    context 'with credentials in hash' do
       where(username: ['foo', '', nil], password: ['bar', '', nil])
 
       with_them do
@@ -208,7 +208,7 @@ RSpec.describe Gitlab::UrlSanitizer, feature_category: :source_code_management d
       end
     end
 
-    context 'credentials in URL' do
+    context 'with credentials in URL' do
       where(userinfo: %w[foo:bar@ foo@ :bar@ :@ @] + [nil])
 
       with_them do
@@ -220,7 +220,7 @@ RSpec.describe Gitlab::UrlSanitizer, feature_category: :source_code_management d
   end
 
   describe '#credentials' do
-    context 'credentials in hash' do
+    context 'with credentials in hash' do
       it 'overrides URL-provided credentials' do
         sanitizer = described_class.new('http://a:b@example.com', credentials: { user: 'c', password: 'd' })
 
@@ -228,7 +228,7 @@ RSpec.describe Gitlab::UrlSanitizer, feature_category: :source_code_management d
       end
     end
 
-    context 'credentials in URL' do
+    context 'with credentials in URL' do
       where(:url, :credentials) do
         'http://foo:bar@example.com' | { user: 'foo', password: 'bar' }
         'http://foo:bar:baz@example.com' | { user: 'foo', password: 'bar:baz' }
@@ -271,7 +271,7 @@ RSpec.describe Gitlab::UrlSanitizer, feature_category: :source_code_management d
   end
 
   describe '#user' do
-    context 'credentials in hash' do
+    context 'with credentials in hash' do
       it 'overrides URL-provided user' do
         sanitizer = described_class.new('http://a:b@example.com', credentials: { user: 'c', password: 'd' })
 
@@ -279,7 +279,7 @@ RSpec.describe Gitlab::UrlSanitizer, feature_category: :source_code_management d
       end
     end
 
-    context 'credentials in URL' do
+    context 'with credentials in URL' do
       where(:url, :user) do
         'http://foo:bar@example.com' | 'foo'
         'http://foo:bar:baz@example.com' | 'foo'
@@ -305,7 +305,7 @@ RSpec.describe Gitlab::UrlSanitizer, feature_category: :source_code_management d
   end
 
   describe '#full_url' do
-    context 'credentials in hash' do
+    context 'with credentials in hash' do
       where(:credentials, :userinfo) do
         { user: 'foo', password: 'bar' } | 'foo:bar@'
         { user: 'foo', password: ''    } | 'foo@'
@@ -325,7 +325,7 @@ RSpec.describe Gitlab::UrlSanitizer, feature_category: :source_code_management d
       end
     end
 
-    context 'credentials in URL' do
+    context 'with credentials in URL' do
       where(:input, :output) do
         nil                          | ''
         ''                           | :same

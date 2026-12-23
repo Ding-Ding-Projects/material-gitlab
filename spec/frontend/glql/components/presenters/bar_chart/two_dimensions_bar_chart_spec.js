@@ -1,7 +1,15 @@
-import { GlBarChart } from '@gitlab/ui/src/charts';
+import { GlBarChart, GlChartSeriesLabel } from '@gitlab/ui/src/charts';
 import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import {
+  CHART_STYLE_MODERN,
+  CHART_STYLER_INJECTION_KEY,
+  createStyler,
+} from '~/explore/analytics_dashboards/components/visualizations/chart_styles';
 import TwoDimensionsBarChart from '~/glql/components/presenters/bar_chart/two_dimensions_bar_chart.vue';
-import { barCategoryAxisOptions } from '~/glql/components/presenters/bar_chart/bar_chart_options';
+import {
+  barCategoryAxisOptions,
+  barChartHeightFor,
+} from '~/glql/components/presenters/bar_chart/bar_chart_options';
 import { chartTooltipStub } from '../../../chart_helpers';
 
 const PRIMARY_DIM = { key: 'user', label: 'User', name: 'user', type: 'dimension' };
@@ -19,8 +27,9 @@ const DATA = {
 describe('TwoDimensionsBarChart', () => {
   let wrapper;
 
-  const createComponent = (props = {}) => {
+  const createComponent = (props = {}, provide = {}) => {
     wrapper = shallowMountExtended(TwoDimensionsBarChart, {
+      provide,
       propsData: {
         data: DATA,
         primaryDimension: PRIMARY_DIM,
@@ -42,6 +51,10 @@ describe('TwoDimensionsBarChart', () => {
     expect(findChart().props('presentation')).toBe('stacked');
   });
 
+  it('sizes the chart from the number of primary-dimension rows', () => {
+    expect(findChart().props('height')).toBe(barChartHeightFor(2));
+  });
+
   it('labels the axes from the metric and both dimensions', () => {
     expect(findChart().props('xAxisTitle')).toBe('Total count');
     expect(findChart().props('yAxisTitle')).toBe('User by Language');
@@ -60,6 +73,90 @@ describe('TwoDimensionsBarChart', () => {
     });
   });
 
+  it('keeps the classic key and applies only the presenter options', () => {
+    expect(findChart().vm.$.vnode.key).toBe('classic');
+    expect(findChart().props('option')).toEqual({
+      grid: { left: 85 },
+      xAxis: { axisLabel: { formatter: expect.any(Function) } },
+      yAxis: {
+        nameGap: 65,
+        axisLabel: { formatter: expect.any(Function), width: 49, overflow: 'truncate' },
+      },
+    });
+  });
+
+  describe('with the modern theme', () => {
+    beforeEach(() => {
+      createComponent(
+        { data: { nodes: DATA.nodes.slice(0, 3) } },
+        {
+          [CHART_STYLER_INJECTION_KEY]: createStyler(CHART_STYLE_MODERN),
+        },
+      );
+    });
+
+    it('keys the chart by the series and keeps the metric formatter on the value axis', () => {
+      expect(findChart().vm.$.vnode.key).toBe('["ruby","python"]');
+      const { xAxis, yAxis } = findChart().props('option');
+      expect(xAxis.splitLine.lineStyle.opacity).toBe(0.5);
+      expect(xAxis.axisLabel.formatter(2500000)).toBe('2.5M');
+      expect(yAxis.axisPointer.type).toBe('shadow');
+      expect(yAxis.axisLabel.formatter('u0')).toBe('u0');
+    });
+
+    it('preserves missing pairs and caps the last populated segment in each stack', () => {
+      const { ruby, python } = findChart().props('data');
+      expect(ruby).toMatchObject([
+        { value: [12, 'u0'], itemStyle: { borderRadius: 0 } },
+        { value: [6, 'u2'], itemStyle: { borderRadius: [0, 8, 8, 0] } },
+      ]);
+      expect(python).toMatchObject([
+        { value: [6, 'u0'], itemStyle: { borderRadius: [0, 8, 8, 0] } },
+        { value: ['-', 'u2'], itemStyle: { borderRadius: 0 } },
+      ]);
+    });
+  });
+
+  it('leaves pairs with no row empty rather than zero', () => {
+    createComponent({ data: { nodes: DATA.nodes.slice(0, 3) } });
+
+    expect(findChart().props('data').python).toEqual([
+      [6, 'u0'],
+      [null, 'u2'],
+    ]);
+  });
+
+  it('draws one page of groups, keeping every series', () => {
+    createComponent({ page: 1, pageSize: 1 });
+
+    expect(findChart().props('data')).toEqual({
+      ruby: [[6, 'u2']],
+      python: [[5, 'u2']],
+    });
+    expect(findChart().props('height')).toBe(barChartHeightFor(1));
+  });
+
+  describe('with showAxisTitles=false', () => {
+    beforeEach(() => {
+      createComponent({ showAxisTitles: false });
+    });
+
+    it('passes empty axis titles', () => {
+      expect(findChart().props('xAxisTitle')).toBe('');
+      expect(findChart().props('yAxisTitle')).toBe('');
+    });
+
+    it('drops the axis title space from the grid', () => {
+      const { grid } = barCategoryAxisOptions(['u0', 'u2'], { axisTitle: false });
+
+      expect(findChart().props('option').grid).toEqual(grid);
+    });
+
+    it('sizes the chart without room for an axis title', () => {
+      expect(findChart().props('height')).toBe(barChartHeightFor(2, { axisTitle: false }));
+    });
+  });
+
   describe('x-axis formatting', () => {
     const xAxisOption = () => findChart().props('option').xAxis;
 
@@ -67,17 +164,21 @@ describe('TwoDimensionsBarChart', () => {
       expect(xAxisOption().axisLabel.formatter(2500000)).toBe('2.5M');
     });
 
-    it('formats the x-axis as a compact duration when the metric is a quantile', () => {
-      createComponent({
-        metric: {
-          key: 'durationQuantile',
-          label: 'p95',
-          name: 'durationQuantile',
-          type: 'metric',
-        },
+    describe('when the metric is a quantile', () => {
+      beforeEach(() => {
+        createComponent({
+          metric: {
+            key: 'durationQuantile',
+            label: 'p95',
+            name: 'durationQuantile',
+            type: 'metric',
+          },
+        });
       });
 
-      expect(xAxisOption().axisLabel.formatter(10000)).toBe('2.8h');
+      it('formats the x-axis as a compact duration', () => {
+        expect(xAxisOption().axisLabel.formatter(10000)).toBe('2.8h');
+      });
     });
   });
 
@@ -166,6 +267,44 @@ describe('TwoDimensionsBarChart', () => {
   });
 
   describe('rendered tooltip', () => {
+    describe('with the modern theme', () => {
+      let w;
+
+      beforeEach(() => {
+        const seriesData = [
+          ['ruby', 0, 1234],
+          ['python', 1, 0],
+          ['go', 2, '-'],
+        ].map(([seriesName, seriesIndex, value]) => ({
+          seriesName,
+          seriesIndex,
+          dataIndex: 0,
+          value: [value, 'u0'],
+          color: { type: 'linear' },
+          borderColor: 'var(--gl-background-color-default)',
+        }));
+        w = mountExtended(TwoDimensionsBarChart, {
+          propsData: {
+            data: DATA,
+            primaryDimension: PRIMARY_DIM,
+            secondaryDimension: SECONDARY_DIM,
+            metric: METRIC,
+          },
+          provide: { [CHART_STYLER_INJECTION_KEY]: createStyler(CHART_STYLE_MODERN) },
+          stubs: { GlBarChart: chartTooltipStub({ seriesData }) },
+        });
+      });
+
+      it('uses the series palette without dropping zeroes or showing gaps', () => {
+        const labels = w.findAllComponents(GlChartSeriesLabel);
+        expect(Array.from(labels, (label) => label.props('color'))).toEqual([
+          'light-dark(#1f73ca, #3f8edd)',
+          'light-dark(#c74816, #e95f21)',
+        ]);
+        expect(w.text()).toContain('1,234');
+      });
+    });
+
     it('formats tooltip values with the metric unit, regardless of series label', () => {
       const w = mountExtended(TwoDimensionsBarChart, {
         propsData: {
@@ -186,6 +325,67 @@ describe('TwoDimensionsBarChart', () => {
 
       expect(w.text()).toContain('1,234');
       expect(w.text()).toContain('567');
+    });
+
+    it.each([null, '-'])('omits a padded pair of %s but keeps genuine zeros', (gap) => {
+      const w = mountExtended(TwoDimensionsBarChart, {
+        propsData: {
+          data: DATA,
+          primaryDimension: PRIMARY_DIM,
+          secondaryDimension: SECONDARY_DIM,
+          metric: METRIC,
+        },
+        stubs: {
+          GlBarChart: chartTooltipStub({
+            seriesData: [
+              { seriesName: 'ruby', value: [0, 'u0'], color: '#aaa' },
+              { seriesName: 'python', value: [gap, 'u0'], color: '#bbb' },
+            ],
+          }),
+        },
+      });
+
+      expect(w.text()).toContain('ruby');
+      expect(w.text()).not.toContain('python');
+    });
+
+    describe('when axis titles are hidden', () => {
+      let w;
+
+      beforeEach(() => {
+        w = mountExtended(TwoDimensionsBarChart, {
+          propsData: {
+            data: DATA,
+            primaryDimension: PRIMARY_DIM,
+            secondaryDimension: SECONDARY_DIM,
+            metric: METRIC,
+            showAxisTitles: false,
+          },
+          stubs: {
+            GlBarChart: chartTooltipStub({
+              seriesData: [{ seriesName: 'ruby', value: [12, 'u0'], color: '#aaa' }],
+            }),
+          },
+        });
+      });
+
+      it('still names the dimensions in the title', () => {
+        expect(w.text()).toContain('u0 (User by Language)');
+      });
+    });
+  });
+
+  describe('accessible title', () => {
+    it('names the chart with the panel title inside a dashboard panel', () => {
+      createComponent({}, { getVisualizationTitle: () => 'Panel title' });
+
+      expect(findChart().attributes('accessible-title')).toBe('Panel title');
+    });
+
+    it('has no chart title outside a dashboard panel', () => {
+      createComponent();
+
+      expect(findChart().attributes('accessible-title')).toBe('');
     });
   });
 });

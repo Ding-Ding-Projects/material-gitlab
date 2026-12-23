@@ -114,6 +114,8 @@ module SearchHelper
       ns_('SearchResults|comment', 'SearchResults|comments', count)
     when 'projects'
       ns_('SearchResults|project', 'SearchResults|projects', count)
+    when 'groups'
+      ns_('SearchResults|group', 'SearchResults|groups', count)
     when 'snippet_titles'
       ns_('SearchResults|snippet', 'SearchResults|snippets', count)
     when 'users'
@@ -253,8 +255,7 @@ module SearchHelper
         end
 
         if @project.feature_available?(:issues, current_user)
-          hash[:project_metadata][:issues_path] =
-            project_issues_path(@project)
+          hash[:project_metadata][:issues_path] = project_issues_path(@project)
         end
 
         hash[:code_search] = search_scope.nil?
@@ -327,6 +328,24 @@ module SearchHelper
   end
   strong_memoize_attr :work_item_types_for_filter
 
+  # @search_request_id is minted by SearchController#increment_search_counters, which is the
+  # only place a perform_search event is emitted, so a click can only carry a join key that
+  # some search actually emitted.
+  def search_result_tracking_attrs(position)
+    attrs = {
+      event_tracking: 'click_search_result',
+      event_label: @scope,
+      event_value: position
+    }
+
+    attrs[:event_property] = @search_request_id if @search_request_id
+    # search_type labels the click-position counter the same way the
+    # search-side counter is labelled (see GlobalSearchRelevancyCounters).
+    attrs[:event_additional] = { search_type: @search_type }.to_json if @search_type
+
+    attrs
+  end
+
   private
 
   def filter_work_item_types(types, container)
@@ -336,12 +355,9 @@ module SearchHelper
     end
   end
 
+  # Overridden in EE, where projects can have epics too
   def epics_enabled_for?(container)
-    if container.is_a?(Project)
-      container.try(:project_epics_enabled?)
-    else
-      container.licensed_feature_available?(:epics)
-    end
+    !container.is_a?(Project) && container.licensed_feature_available?(:epics)
   end
 
   def combined_generic_results
@@ -357,9 +373,9 @@ module SearchHelper
   # Autocomplete results for various settings pages
   def default_autocomplete
     [
-      { category: "Settings", label: _("User settings"),    url: user_settings_profile_path },
-      { category: "Settings", label: _("SSH keys"),         url: user_settings_ssh_keys_path },
-      { category: "Settings", label: _("Dashboard"),        url: root_path }
+      { category: "Settings", label: _("User settings"),    url: user_settings_profile_path(organization_path: nil) },
+      { category: "Settings", label: _("SSH keys"),         url: user_settings_ssh_keys_path(organization_path: nil) },
+      { category: "Settings", label: _("Dashboard"),        url: root_path(organization_path: nil) }
     ]
   end
 
@@ -368,7 +384,7 @@ module SearchHelper
     return [] unless current_user.can_read_all_resources?
 
     [
-      { category: "Jump to", label: _("Admin area / Dashboard"), url: admin_root_path }
+      { category: "Jump to", label: _("Admin area / Dashboard"), url: admin_root_path(organization_path: nil) }
     ]
   end
 
@@ -404,29 +420,42 @@ module SearchHelper
 
       if can?(current_user, :read_code, @project)
         result.concat([
-          { category: "In this project", label: _("Files"),          url: project_tree_path(@project, ref) },
-          { category: "In this project", label: _("Commits"),        url: project_commits_path(@project, ref) }
+          { category: "In this project", label: _("Files"),
+            url: project_tree_path(@project, ref) },
+          { category: "In this project", label: _("Commits"),
+            url: project_commits_path(@project, ref) }
         ])
       end
 
       if can?(current_user, :read_repository_graphs, @project)
         result.concat([
-          { category: "In this project", label: _("Network"),        url: project_network_path(@project, ref) },
-          { category: "In this project", label: _("Graph"),          url: project_graph_path(@project, ref) }
+          { category: "In this project", label: _("Network"),
+            url: project_network_path(@project, ref) },
+          { category: "In this project", label: _("Graph"),
+            url: project_graph_path(@project, ref) }
         ])
       end
 
       result.concat([
         { category: "In this project", label: _("Issues"), url: project_issues_path(@project) },
-        { category: "In this project", label: _("Merge requests"), url: project_merge_requests_path(@project) },
-        { category: "In this project", label: _("Milestones"),     url: project_milestones_path(@project) },
-        { category: "In this project", label: _("Snippets"),       url: project_snippets_path(@project) },
-        { category: "In this project", label: _("Members"),        url: project_project_members_path(@project) },
-        { category: "In this project", label: _("Wiki"),           url: project_wikis_path(@project) }
+        { category: "In this project", label: _("Merge requests"),
+          url: project_merge_requests_path(@project) },
+        { category: "In this project", label: _("Milestones"),
+          url: project_milestones_path(@project) },
+        { category: "In this project", label: _("Snippets"),
+          url: project_snippets_path(@project) },
+        { category: "In this project", label: _("Members"),
+          url: project_project_members_path(@project) },
+        { category: "In this project", label: _("Wiki"),
+          url: project_wikis_path(@project) }
       ])
 
       if can?(current_user, :read_feature_flag, @project)
-        result << { category: "In this project", label: _("Feature Flags"), url: project_feature_flags_path(@project) }
+        result << {
+          category: "In this project",
+          label: _("Feature Flags"),
+          url: project_feature_flags_path(@project)
+        }
       end
 
       result
@@ -515,7 +544,11 @@ module SearchHelper
   def recent_merge_requests_autocomplete(term)
     return [] unless current_user
 
-    ::Gitlab::Search::RecentMergeRequests.new(user: current_user).search(term).preload_routables.map do |mr|
+    organization_id = ::Gitlab::Organizations::Isolation.isolated_organization&.id
+
+    recent_merge_requests =
+      ::Gitlab::Search::RecentMergeRequests.new(user: current_user, organization_id: organization_id)
+    recent_merge_requests.search(term).preload_routables.map do |mr|
       {
         category: "Recent merge requests",
         id: mr.id,
@@ -531,7 +564,9 @@ module SearchHelper
   def recent_work_items_autocomplete(term)
     return [] unless current_user
 
-    recent_work_items = ::Gitlab::Search::RecentWorkItems.new(user: current_user)
+    organization_id = ::Gitlab::Organizations::Isolation.isolated_organization&.id
+
+    recent_work_items = ::Gitlab::Search::RecentWorkItems.new(user: current_user, organization_id: organization_id)
     recent_work_items.search(term).map do |wi|
       # For group-level work items, use namespace (group) avatar; for project-level, use project avatar
       avatar_url = wi.project&.avatar_url || wi.namespace&.avatar_url || ''
@@ -549,7 +584,10 @@ module SearchHelper
   end
 
   def recent_wiki_pages_autocomplete(term)
-    ::Gitlab::Search::RecentWikiPages.new(user: current_user).search(term).map do |wiki_page_meta|
+    organization_id = ::Gitlab::Organizations::Isolation.isolated_organization&.id
+
+    recent_wiki_pages = ::Gitlab::Search::RecentWikiPages.new(user: current_user, organization_id: organization_id)
+    recent_wiki_pages.search(term).map do |wiki_page_meta|
       {
         category: "Recent wiki pages",
         id: wiki_page_meta.id,
@@ -590,7 +628,7 @@ module SearchHelper
       active: active_nav?(active_scope, active_type, type)
     }
     result[:count] = formatted_count(scope_name) if active_scope
-    result[:count_link] = search_count_path(search_params) unless active_scope
+
     result
   end
 

@@ -40,7 +40,7 @@ describe('MCP server — create page integration', () => {
 
   it('fires create mutation, shows toast, and redirects to list', async () => {
     const handler = jest.fn().mockResolvedValue(mockCreateMcpServerSuccessMutation);
-    const { wrapper, router } = mountCreatePage(handler);
+    const { wrapper, router } = await mountCreatePage(handler);
 
     submitForm(wrapper);
     await waitForPromises();
@@ -52,7 +52,7 @@ describe('MCP server — create page integration', () => {
 
   it('shows error alert when mutation returns errors', async () => {
     const handler = jest.fn().mockResolvedValue(mockCreateMcpServerErrorMutation);
-    const { wrapper, router } = mountCreatePage(handler);
+    const { wrapper, router } = await mountCreatePage(handler);
 
     submitForm(wrapper);
     await waitForPromises();
@@ -66,7 +66,7 @@ describe('MCP server — create page integration', () => {
   it('shows error alert and captures exception on network failure', async () => {
     const error = new Error('Network error');
     const handler = jest.fn().mockRejectedValue(error);
-    const { wrapper, router } = mountCreatePage(handler);
+    const { wrapper, router } = await mountCreatePage(handler);
 
     submitForm(wrapper);
     await waitForPromises();
@@ -90,7 +90,7 @@ describe('MCP server — edit page integration', () => {
 
   it('pre-populates form with current server values', async () => {
     const handler = jest.fn().mockResolvedValue(mockUpdateMcpServerSuccessMutation);
-    const { wrapper } = mountEditPage(handler);
+    const { wrapper } = await mountEditPage(handler);
     await waitForPromises();
 
     const form = wrapper.findComponent({ name: 'AiCatalogMcpServerForm' });
@@ -107,7 +107,7 @@ describe('MCP server — edit page integration', () => {
 
   it('fires update mutation, shows toast, and redirects to show page', async () => {
     const handler = jest.fn().mockResolvedValue(mockUpdateMcpServerSuccessMutation);
-    const { wrapper, router } = mountEditPage(handler);
+    const { wrapper, router } = await mountEditPage(handler);
 
     await waitForPromises(); // let initial router.push() settle (Vue Router 4 is async)
     const updateValues = { ...mockFormValues, name: 'Updated Name' };
@@ -123,7 +123,7 @@ describe('MCP server — edit page integration', () => {
 
   it('shows error alert when mutation returns errors', async () => {
     const handler = jest.fn().mockResolvedValue(mockUpdateMcpServerErrorMutation);
-    const { wrapper, router } = mountEditPage(handler);
+    const { wrapper, router } = await mountEditPage(handler);
 
     wrapper.findComponent({ name: 'AiCatalogMcpServerForm' }).vm.$emit('submit', mockFormValues);
     await waitForPromises();
@@ -136,7 +136,7 @@ describe('MCP server — edit page integration', () => {
 
   it('shows error alert on network failure', async () => {
     const handler = jest.fn().mockRejectedValue(new Error('Network error'));
-    const { wrapper, router } = mountEditPage(handler);
+    const { wrapper, router } = await mountEditPage(handler);
 
     wrapper.findComponent({ name: 'AiCatalogMcpServerForm' }).vm.$emit('submit', mockFormValues);
     await waitForPromises();

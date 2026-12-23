@@ -1,10 +1,14 @@
 <script>
 import { GlCollapsibleListbox, GlTruncate } from '@gitlab/ui';
+import { debounce } from 'lodash-es';
 
 import { s__, sprintf } from '~/locale';
+import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
+import { searchInItemsProperties } from '~/lib/utils/search_utils';
 import { renderMultiSelectText } from './utils';
 
 export default {
+  name: 'RuleMultiSelect',
   components: {
     GlCollapsibleListbox,
     GlTruncate,
@@ -49,27 +53,47 @@ export default {
       required: false,
       default: true,
     },
+    searchable: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    fluidWidth: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
   },
   emits: ['input'],
   data() {
     return {
       selected: [...this.value],
+      searchTerm: '',
     };
   },
   computed: {
     listBoxItems() {
       return Object.entries(this.items).map(([value, text]) => ({ value, text }));
     },
+    filteredListBoxItems() {
+      if (!this.searchable) return this.listBoxItems;
+
+      return searchInItemsProperties({
+        items: this.listBoxItems,
+        properties: ['text'],
+        searchQuery: this.searchTerm,
+      });
+    },
     listBoxHeader() {
-      return sprintf(this.$options.i18n.selectPolicyListboxHeader, {
+      return sprintf(s__('PolicyRuleMultiSelect|Select %{itemTypeName}'), {
         itemTypeName: this.itemTypeName,
       });
     },
     resetButtonLabel() {
-      return this.showResetButton ? this.$options.i18n.clearAllLabel : '';
+      return this.showResetButton ? s__('PolicyRuleMultiSelect|Clear all') : '';
     },
     selectAllLabel() {
-      return this.includeSelectAll ? this.$options.i18n.selectAllLabel : '';
+      return this.includeSelectAll ? s__('PolicyRuleMultiSelect|Select all') : '';
     },
     text() {
       if (this.toggleTextOverride?.trim()) return this.toggleTextOverride;
@@ -84,8 +108,8 @@ export default {
 
       return text;
     },
-    itemsKeys() {
-      return Object.keys(this.items);
+    filteredItemsKeys() {
+      return this.filteredListBoxItems.map(({ value }) => value);
     },
   },
   watch: {
@@ -93,21 +117,20 @@ export default {
       this.selected = newValue;
     },
   },
+  created() {
+    this.debouncedSetSearchTerm = debounce(this.setSearchTerm, DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
+  },
+  unmounted() {
+    this.debouncedSetSearchTerm.cancel();
+  },
   methods: {
     setSelected(items) {
       this.selected = [...items];
       this.$emit('input', this.selected);
     },
-  },
-  i18n: {
-    multipleSelectedLabel: s__(
-      'PolicyRuleMultiSelect|%{firstLabel} +%{numberOfAdditionalLabels} more',
-    ),
-    clearAllLabel: s__('PolicyRuleMultiSelect|Clear all'),
-    selectAllLabel: s__('PolicyRuleMultiSelect|Select all'),
-    selectedItemsLabel: s__('PolicyRuleMultiSelect|Select %{itemTypeName}'),
-    selectPolicyListboxHeader: s__('PolicyRuleMultiSelect|Select %{itemTypeName}'),
-    allSelectedLabel: s__('PolicyRuleMultiSelect|All %{itemTypeName}'),
+    setSearchTerm(searchTerm = '') {
+      this.searchTerm = searchTerm.trim();
+    },
   },
 };
 </script>
@@ -116,14 +139,17 @@ export default {
   <gl-collapsible-listbox
     multiple
     :header-text="listBoxHeader"
-    :items="listBoxItems"
+    :items="filteredListBoxItems"
     :selected="selected"
+    :searchable="searchable"
+    :fluid-width="fluidWidth"
     :show-select-all-button-label="selectAllLabel"
     :reset-button-label="resetButtonLabel"
     :toggle-text="text"
     @reset="setSelected([])"
+    @search="debouncedSetSearchTerm"
     @select="setSelected"
-    @select-all="setSelected(itemsKeys)"
+    @select-all="setSelected(filteredItemsKeys)"
   >
     <template #list-item="{ item }">
       <gl-truncate :text="item.text" />

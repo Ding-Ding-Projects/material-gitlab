@@ -83,7 +83,6 @@ RSpec.shared_examples 'associations with defined deletion strategies', :aggregat
       deployment_approvals
       smartcard_identities
       scim_group_memberships
-      board_preferences
       user_permission_export_uploads
       oncall_participants
       escalation_rules
@@ -100,6 +99,10 @@ RSpec.shared_examples 'associations with defined deletion strategies', :aggregat
       subscription_seat_assignments
       compromised_password_detections
       arkose_sessions
+    ] + [
+      # No ON DELETE action on purpose: deleting an owner fails while their personal agents exist.
+      # https://gitlab.com/gitlab-org/gitlab/-/work_items/642868 deletes the agents first.
+      :provisioned_agent_details
     ]
   end
 
@@ -107,6 +110,7 @@ RSpec.shared_examples 'associations with defined deletion strategies', :aggregat
     %w[
       abuse_report_uploads
       achievement_uploads
+      ai_suggested_reviewers
       ai_vectorizable_file_uploads
       alert_management_alert_metric_image_uploads
       appearance_uploads
@@ -148,6 +152,11 @@ RSpec.shared_examples 'associations with defined deletion strategies', :aggregat
       early_access_program_tracking_events
       duo_workflow_session_artifacts
       project_settings
+      import_sync_repositories
+    ] + [
+      # The model is gone and the table stays until it is dropped; its user foreign key cascades.
+      # https://gitlab.com/gitlab-org/gitlab/-/work_items/648870 drops the table and this entry.
+      'board_user_preferences'
     ]
   end
 
@@ -166,12 +175,17 @@ RSpec.shared_examples 'associations with defined deletion strategies', :aggregat
       dependent_value = association.options[:dependent]
 
       expect(dependent_value).not_to be_nil,
-        "Association #{association.name} should have a dependent clause " \
-          "(either :destroy, :nullify, :delete_all, or :delete)"
+        "Association #{association.name} has no dependent clause. This check prevents orphaned " \
+          "rows and slow user deletion (epic https://gitlab.com/groups/gitlab-org/-/epics/19085). " \
+          "Fix by adding dependent: (:destroy, :nullify, :delete_all, or :delete) to the " \
+          "association, or, if that genuinely doesn't apply, add :#{association.name} to " \
+          "existing_associations_without_dependent in " \
+          "spec/support/shared_examples/models/user_shared_examples.rb with a comment explaining why."
 
       expect([:destroy, :nullify, :delete_all, :delete]).to include(dependent_value),
-        "Association #{association.name} has dependent: #{dependent_value}, " \
-          "but should be one of: :destroy, :nullify, :delete_all, or :delete"
+        "Association #{association.name} has dependent: #{dependent_value}, but must be one of " \
+          ":destroy, :nullify, :delete_all, or :delete " \
+          "(see epic https://gitlab.com/groups/gitlab-org/-/epics/19085 for why)."
     end
   end
 
@@ -229,10 +243,14 @@ RSpec.shared_examples 'associations with defined deletion strategies', :aggregat
       end
 
       expect(tables_without_associations).to be_empty,
-        "Found tables with foreign keys to users but no " \
-          "corresponding associations in User model: " \
+        "Found table(s) with a foreign key to users but no corresponding User association: " \
           "#{tables_without_associations.join(', ')}.\n" \
-          "Consider adding appropriate associations with dependent clauses to prevent orphaned records."
+          "This check prevents orphaned rows and slow user deletion " \
+          "(epic https://gitlab.com/groups/gitlab-org/-/epics/19085). If your merge request added " \
+          "this, fix by either adding a has_many/has_one association on User with a dependent: " \
+          "clause, or, if that genuinely doesn't apply, adding the table name to " \
+          "tables_with_known_missing_associations in " \
+          "spec/support/shared_examples/models/user_shared_examples.rb with a comment explaining why."
     end
   end
 end

@@ -17,7 +17,7 @@ RSpec.describe 'shared/projects/_dormant_project_deletion_alert', feature_catego
       render
     end
 
-    it { expect(rendered).not_to have_content(text) }
+    it { expect(rendered).to have_no_content(text) }
   end
 
   before do

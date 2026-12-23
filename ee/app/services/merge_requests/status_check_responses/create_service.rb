@@ -4,7 +4,7 @@ module MergeRequests
   module StatusCheckResponses
     class CreateService < BaseProjectService
       def execute(merge_request)
-        unless current_user.can?(:provide_status_check_response, merge_request)
+        unless Ability.allowed?(current_user, :provide_status_check_response, merge_request)
           return ServiceResponse.error(message: 'Not Found', reason: :not_found)
         end
 

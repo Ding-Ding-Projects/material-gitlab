@@ -67,6 +67,10 @@ RSpec.shared_examples 'every metric definition' do
   end
 
   before do
+    # Metric classes declare their gate through the `available?` class method stubbed below.
+    # A class autoloaded while the stub is active would never store that gate.
+    Rails.autoloaders.main.eager_load_namespace(Gitlab::Usage::Metrics::Instrumentations)
+
     allow(Gitlab::UsageData).to receive_messages(count: -1, distinct_count: -1, estimate_batch_distinct_count: -1,
       sum: -1)
     allow(Gitlab::UsageData).to receive(:alt_usage_data).and_wrap_original do |_m, *_args, **kwargs|
@@ -108,6 +112,21 @@ RSpec.shared_examples 'every metric definition' do
     expect(files_with_wrong_extensions).to be_empty, msg
   end
 
+  it 'uses data_source: database only for metrics whose class generates SQL' do
+    base_metric = Gitlab::Usage::Metrics::Instrumentations::BaseMetric
+
+    key_paths_without_sql = Gitlab::Usage::MetricDefinition.definitions.values.filter_map do |definition|
+      next if definition.status == 'removed' || definition.data_source != 'database'
+      next unless definition.instrumentation_class
+
+      metric_class = "Gitlab::Usage::Metrics::Instrumentations::#{definition.instrumentation_class}".constantize
+      definition.key_path if metric_class.instance_method(:instrumentation).owner == base_metric
+    end
+
+    expect(key_paths_without_sql).to be_empty,
+      "These metrics use data_source: database, but their class does not generate SQL: #{key_paths_without_sql}"
+  end
+
   describe 'metrics classes' do
     let(:parent_metric_classes) do
       [
@@ -141,8 +160,7 @@ RSpec.shared_examples 'every metric definition' do
         when Class
           metric_class_instance = instance_double(constant)
           expect(constant).to receive(:new).at_least(:once).and_return(metric_class_instance)
-          allow(metric_class_instance).to receive(:available?).and_return(true)
-          allow(metric_class_instance).to receive(:value).and_return(-1)
+          allow(metric_class_instance).to receive_messages(available?: true, value: -1)
           expect(metric_class_instance).to receive(:value).at_least(:once)
         when Module
           assert_uses_all_nested_classes(constant)

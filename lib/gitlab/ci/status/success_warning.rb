@@ -32,7 +32,7 @@ module Gitlab
           'success-with-warnings'
         end
 
-        def self.matches?(subject, user)
+        def self.matches?(subject, _user)
           subject.success? && subject.has_warnings?
         end
       end

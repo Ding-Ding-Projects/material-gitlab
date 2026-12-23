@@ -1,16 +1,10 @@
+const { dirname } = require('path');
+const resolve = require('resolve');
 const IS_EE = require('./config/helpers/is_ee_env');
 const isESLint = require('./config/helpers/is_eslint');
 const IS_JH = require('./config/helpers/is_jh_env');
-
-const { VUE_VERSION: EXPLICIT_VUE_VERSION } = process.env;
-const { VUE_COMPILER_VERSION } = process.env;
-if (![undefined, '2', '3'].includes(EXPLICIT_VUE_VERSION)) {
-  throw new Error(
-    `Invalid VUE_VERSION value: ${EXPLICIT_VUE_VERSION}. Only '2' and '3' are supported`,
-  );
-}
-const USE_VUE_3 = EXPLICIT_VUE_VERSION === '3';
-const USE_VUE3_COMPILER = USE_VUE_3 && VUE_COMPILER_VERSION === '3';
+const { CONTEXT_ALIASES } = require('./config/vue3migration/aliases');
+const { isCustomElement } = require('./config/vue3migration/compilers/vue3_template');
 
 const { TEST_HOST } = require('./spec/frontend/__helpers__/test_constants');
 
@@ -27,65 +21,44 @@ module.exports = (path, options = {}) => {
   } = options;
 
   const reporters = ['default'];
-  const VUE_JEST_TRANSFORMER = USE_VUE3_COMPILER
-    ? '@vue/vue3-jest'
-    : '<rootDir>/spec/frontend/__helpers__/vue2_jest_transformer.js';
+  const VUE_JEST_TRANSFORMER = './spec/frontend/__helpers__/vue_jest_transformer.js';
   const setupFilesAfterEnv = [
+    '<rootDir>/spec/frontend/vue_compat_test_setup.js',
     '<rootDir>/spec/frontend/material_system/material_web_test_setup.js',
     `<rootDir>/${path}/test_setup.js`,
     'jest-canvas-mock',
   ];
+
+  const contextAliasMappers = Object.fromEntries(
+    Object.entries(CONTEXT_ALIASES)
+      // Skip `@vue/compat`: CONTEXT_ALIASES points it at the ESM-bundler build. Forcing
+      // Jest to require() that file breaks (its export syntax isn't covered by
+      // transformIgnorePatterns). Jest never needed an entry for it,
+      // `vue3compat/vue.js` is its only importer.
+      .filter(([specifier]) => specifier !== '@vue/compat')
+      .map(([specifier, target]) => [`^${specifier}$`, target]),
+  );
+
   const vueModuleNameMappers = {
-    // consume @gitlab-ui from source to allow us to compile in either Vue 2 or Vue 3
     '@gitlab/ui/dist/charts$': '@gitlab/ui/src/charts',
     '@gitlab/ui$': '@gitlab/ui/src',
+    ...contextAliasMappers,
+    // Jest-only: not part of the Vite/Rspack build, so not in CONTEXT_ALIASES.
+    '^@vue/test-utils$': '@vue/test-utils-vue3',
   };
-  const globals = {};
-
-  const customElements = ['fe-island-duo-next'];
-  const isCE = (tag) => customElements.includes(tag);
-
-  if (USE_VUE_3) {
-    setupFilesAfterEnv.unshift('<rootDir>/spec/frontend/vue_compat_test_setup.js');
-    Object.assign(vueModuleNameMappers, {
-      '^vue$': '<rootDir>/app/assets/javascripts/lib/utils/vue3compat/vue.js',
-      '^@vue/test-utils$': '@vue/test-utils-vue3',
-
-      // Library wrappers
-      '^vuex$': '<rootDir>/app/assets/javascripts/lib/utils/vue3compat/vuex.js',
-      '^vue-apollo$': '<rootDir>/app/assets/javascripts/lib/utils/vue3compat/vue_apollo.js',
-      '^vue-router$': '<rootDir>/app/assets/javascripts/lib/utils/vue3compat/vue_router.js',
-      '^vendor/vue-virtual-scroller$':
-        '<rootDir>/vendor/assets/javascripts/vue-virtual-scroller-vue3/src/index.js',
-      '^vue-virtual-scroll-list$':
-        '<rootDir>/app/assets/javascripts/vue_shared/vue_virtual_scroll_list_vue3.js',
-      '^portal-vue$': '<rootDir>/app/assets/javascripts/lib/utils/vue3compat/portal_vue_vue3.js',
-    });
-    if (USE_VUE3_COMPILER) {
-      Object.assign(globals, {
-        'vue-jest': {
-          experimentalCSSCompile: false,
-          compiler: require.resolve('./config/vue3migration/vue3_template_compiler'),
-          compilerOptions: {
-            whitespace: 'preserve',
-            compatConfig: {
-              MODE: 2,
-            },
-            isCustomElement: isCE,
-          },
+  const globals = {
+    'vue-jest': {
+      experimentalCSSCompile: false,
+      compiler: require.resolve('./config/vue3migration/compilers/vue3_template'),
+      compilerOptions: {
+        whitespace: 'preserve',
+        compatConfig: {
+          MODE: 2,
         },
-      });
-    } else {
-      Object.assign(globals, {
-        'vue-jest': {
-          experimentalCSSCompile: false,
-          compiler: require.resolve('./config/vue3migration/vue2_compiler'),
-        },
-      });
-    }
-  } else {
-    setupFilesAfterEnv.unshift('<rootDir>/spec/frontend/__helpers__/vtu1_dom_find_parity.js');
-  }
+        isCustomElement,
+      },
+    },
+  };
 
   // To have consistent date time parsing both in local and CI environments we set
   // the timezone of the Node process. https://gitlab.com/gitlab-org/gitlab-foss/merge_requests/27738
@@ -153,15 +126,19 @@ module.exports = (path, options = {}) => {
     '^helpers(/.*)$': '<rootDir>/spec/frontend/__helpers__$1',
     '^vendor(/.*)$': '<rootDir>/vendor/assets/javascripts$1',
     '^public(/.*)$': '<rootDir>/public$1',
+    '^scripts(/.*)$': '<rootDir>/scripts$1',
     'emojis(/.*).json': '<rootDir>/fixtures/emojis$1.json',
     '^spec/test_constants$': '<rootDir>/spec/frontend/__helpers__/test_constants',
     '^jest/(.*)$': '<rootDir>/spec/frontend/$1',
     '^ee_else_ce_jest/(.*)$': '<rootDir>/spec/frontend/$1',
-    '^jquery$': '<rootDir>/node_modules/jquery/dist/jquery.slim.js',
-    '^lodash$': '<rootDir>/node_modules/lodash-es/lodash.js',
-    '^lodash/(.*)$': '<rootDir>/node_modules/lodash-es/$1',
-    '^dexie$': '<rootDir>/node_modules/dexie/dist/dexie.min.js',
-    '^remend$': '<rootDir>/node_modules/remend/dist/index.js',
+    '^jquery$': 'jquery/dist/jquery.slim.js',
+    // `resolve` reaches files that these packages' `exports` fields hide from Jest.
+    // From @gitlab/duo-ui, which depends on it.
+    '^remend$': resolve.sync('remend/dist/index.js', {
+      basedir: dirname(resolve.sync('@gitlab/duo-ui/package.json')),
+    }),
+    // The ESM build the bundler loads; patches/@tiptap+vue-2+*.patch only patches this one.
+    '^@tiptap/vue-2$': resolve.sync('@tiptap/vue-2/dist/index.js'),
     '^eve$': 'eve-raphael',
     ...extModuleNameMapper,
     ...vueModuleNameMappers,
@@ -172,7 +149,6 @@ module.exports = (path, options = {}) => {
   if (isEE) {
     const rootDirEE = '<rootDir>/ee/app/assets/javascripts$1';
     const specDirEE = '<rootDir>/ee/spec/frontend/$1';
-    const feIslandsDirEE = '<rootDir>/ee/frontend_islands/apps/$1';
     Object.assign(moduleNameMapper, {
       '^ee(/.*)$': rootDirEE,
       '^ee_component(/.*)$': rootDirEE,
@@ -181,7 +157,6 @@ module.exports = (path, options = {}) => {
       '^ee_else_ce_jest/(.*)$': specDirEE,
       '^any_else_ce(/.*)$': rootDirEE,
       '^jh_else_ee(/.*)$': rootDirEE,
-      '^fe_islands(/.*)$': feIslandsDirEE,
       [TEST_FIXTURES_PATTERN]: `<rootDir>${TEST_FIXTURES_HOME_EE}$1`,
       ...extModuleNameMapperEE,
     });
@@ -222,7 +197,9 @@ module.exports = (path, options = {}) => {
     'lit-html',
     'lit-element',
     'element-internals-polyfill',
+    'vuedraggable',
     'vue-test-utils-compat',
+    'vue-demi',
     '@gitlab/svgs',
     '@gitlab/ui',
     '@gitlab/duo-ui',
@@ -240,15 +217,16 @@ module.exports = (path, options = {}) => {
     'monaco-marker-data-provider',
     'monaco-worker-manager',
     'fast-mersenne-twister',
+    'uuid',
     'pdfjs-dist',
     'prosemirror-markdown',
     'marked',
     'fault',
     'dateformat',
     'lowlight',
+    '@tiptap/vue-2',
     'vscode-languageserver-types',
     'yaml',
-    'dexie',
     'markdown-table',
     'mdast-util-.*',
     'micromark.*',
@@ -258,6 +236,15 @@ module.exports = (path, options = {}) => {
     'escape-string-regexp',
     'lodash-es',
     'remend',
+    // Yarn 4 nests msw's ESM-only deferred-promise under msw, where the
+    // @gitlab/frontend-tests pattern for `@open-draft/.*` doesn't reach.
+    'msw/node_modules/@open-draft',
+    '@gitlab-mfe/context',
+    '@gitlab-mfe/channel',
+    'd3',
+    'internmap',
+    'delaunator',
+    'robust-predicates',
   ];
 
   return {
@@ -282,6 +269,10 @@ module.exports = (path, options = {}) => {
     resolver: './jest_resolver.js',
     setupFilesAfterEnv,
     restoreMocks: true,
+    // Jest restarts a worker between test files when its heap is above this limit.
+    // Keep the limit plus the largest growth in one file (about 1 GB) below the
+    // smallest per-process `--max-old-space-size` in CI (3072 MB in jest-integration).
+    workerIdleMemoryLimit: '1536MB',
     // actual test timeouts
     // Increased from 10000 to 15000 for CI to accommodate gVisor's syscall overhead
     // gVisor's system call interception adds ~10-20% latency which can cause
@@ -331,9 +322,8 @@ module.exports = (path, options = {}) => {
      */
     maxWorkers: process.env.CI ? '' : '60%',
     testPathIgnorePatterns: [
-      '<rootDir>/ee/frontend_islands',
-      // MSW integration tests are EE-only and run via jest.config.msw_integration.js.
-      '<rootDir>/ee/spec/frontend/msw_integration',
+      // Frontend integration tests are EE-only and run via jest.config.integration.js.
+      '<rootDir>/ee/spec/frontend/integration/',
     ],
   };
 };

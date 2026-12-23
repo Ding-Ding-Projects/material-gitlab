@@ -6,6 +6,7 @@ import {
   GlFormGroup,
   GlFormInput,
   GlFormInputGroup,
+  GlFormPasswordInput,
   GlLink,
   GlMultiStepFormTemplate,
   GlToastMixin,
@@ -27,6 +28,7 @@ export default {
     GlFormGroup,
     GlFormInput,
     GlFormInputGroup,
+    GlFormPasswordInput,
     GlLink,
     GlMultiStepFormTemplate,
   },
@@ -58,18 +60,58 @@ export default {
       repositoryUsername: '',
       repositoryPassword: '',
       repositoryMirror: false,
+      isPrivateRepository: false,
       isCheckingConnection: false,
       urlValidationState: null,
       isProjectPathValid: false,
+      isValidatingProjectPath: false,
+      isUsernameTouched: false,
+      isPasswordTouched: false,
     };
   },
   computed: {
+    areCredentialsMissing() {
+      if (!this.isPrivateRepository) return false;
+      // The git connection check only sends the credentials if both
+      // are provided. Require both to limit the need for retry
+      return this.isUsernameEmpty || this.isPasswordEmpty;
+    },
+    usernameValidationState() {
+      return this.isUsernameTouched && this.isUsernameEmpty ? false : null;
+    },
+    passwordValidationState() {
+      return this.isPasswordTouched && this.isPasswordEmpty ? false : null;
+    },
     isSubmitDisabled() {
-      return this.urlValidationState !== true || !this.isProjectPathValid;
+      return (
+        this.urlValidationState !== true || !this.isProjectPathValid || this.areCredentialsMissing
+      );
+    },
+    isUsernameEmpty() {
+      return this.repositoryUsername === '';
+    },
+    isPasswordEmpty() {
+      return this.repositoryPassword === '';
+    },
+  },
+  watch: {
+    isPrivateRepository(isPrivate) {
+      if (isPrivate) return;
+
+      this.repositoryUsername = '';
+      this.repositoryPassword = '';
+      this.isUsernameTouched = false;
+      this.isPasswordTouched = false;
     },
   },
   methods: {
     async checkConnection() {
+      if (this.areCredentialsMissing) {
+        this.isUsernameTouched = true;
+        this.isPasswordTouched = true;
+        return;
+      }
+
       this.isCheckingConnection = true;
 
       const result = await checkRepositoryConnection(this.importByUrlValidatePath, {
@@ -84,12 +126,22 @@ export default {
         return;
       }
 
-      const message = result.success
-        ? s__('ProjectImportByURL|Connection successful.')
-        : sprintf(s__('ProjectImportByURL|Connection failed: %{error}'), { error: result.message });
-
-      this.$toast.show(message);
+      this.$toast.show(this.connectionResultMessage(result));
       this.isCheckingConnection = false;
+    },
+    connectionResultMessage({ success, message }) {
+      if (success) return s__('ProjectImportByURL|Connection successful.');
+
+      if (this.isPrivateRepository) {
+        return sprintf(s__('ProjectImportByURL|Connection failed: %{error}.'), { error: message });
+      }
+
+      return sprintf(
+        s__(
+          'ProjectImportByURL|Connection failed: %{error}. If the repository is private, select "This repository is private".',
+        ),
+        { error: message },
+      );
     },
     onBack() {
       visitUrl(this.newProjectPath);
@@ -103,6 +155,9 @@ export default {
     },
     onProjectFieldsValidate(val) {
       this.isProjectPathValid = val;
+    },
+    onProjectFieldsLoading(isLoading) {
+      this.isValidatingProjectPath = isLoading;
     },
   },
   csrf,
@@ -156,28 +211,66 @@ export default {
           </gl-form-input-group>
         </gl-form-group>
 
-        <div class="gl-grid gl-grid-cols-2 gl-gap-5">
-          <gl-form-group :label="__('Username (optional)')" label-for="repository-username">
-            <gl-form-input
-              id="repository-username"
-              v-model="repositoryUsername"
-              name="project[import_url_user]"
-              data-testid="repository-username"
-              autocomplete="off"
-            />
-          </gl-form-group>
+        <gl-form-group>
+          <gl-form-checkbox
+            id="private-repository"
+            v-model="isPrivateRepository"
+            data-testid="private-repository-checkbox"
+          >
+            {{ s__('ProjectImportByURL|This repository is private') }}
+          </gl-form-checkbox>
+        </gl-form-group>
 
-          <gl-form-group :label="__('Password (optional)')" label-for="repository-password">
-            <gl-form-input
-              id="repository-password"
-              v-model="repositoryPassword"
-              name="project[import_url_password]"
-              data-testid="repository-password"
-              type="password"
-              autocomplete="off"
-            />
-          </gl-form-group>
-        </div>
+        <template v-if="isPrivateRepository">
+          <p id="credentials-hint" class="gl-text-subtle" data-testid="credentials-hint">
+            {{
+              s__(
+                'ProjectImportByURL|For GitHub or GitLab, use a personal access token instead of your account password.',
+              )
+            }}
+          </p>
+
+          <div class="gl-grid gl-grid-cols-2 gl-gap-5">
+            <gl-form-group
+              :label="__('Username')"
+              label-for="repository-username"
+              :invalid-feedback="s__('ProjectImportByURL|Enter a username.')"
+              :state="usernameValidationState"
+              data-testid="repository-username-form-group"
+            >
+              <gl-form-input
+                id="repository-username"
+                v-model="repositoryUsername"
+                trim
+                name="project[import_url_user]"
+                data-testid="repository-username"
+                autocomplete="off"
+                aria-describedby="credentials-hint"
+                :state="usernameValidationState"
+                @blur="isUsernameTouched = true"
+              />
+            </gl-form-group>
+
+            <gl-form-group
+              :label="s__('ProjectImportByURL|Password or access token')"
+              label-for="repository-password"
+              :invalid-feedback="s__('ProjectImportByURL|Enter a password or token.')"
+              :state="passwordValidationState"
+              data-testid="repository-password-form-group"
+            >
+              <gl-form-password-input
+                id="repository-password"
+                v-model="repositoryPassword"
+                name="project[import_url_password]"
+                data-testid="repository-password"
+                autocomplete="off"
+                aria-describedby="credentials-hint"
+                :state="passwordValidationState"
+                @blur="isPasswordTouched = true"
+              />
+            </gl-form-group>
+          </div>
+        </template>
 
         <gl-form-group :label="__('Mirror repository')" label-for="repository-mirror">
           <gl-form-checkbox
@@ -201,6 +294,7 @@ export default {
         <shared-project-creation-fields
           :namespace="namespace"
           @on-validate-project-fields="onProjectFieldsValidate"
+          @on-project-fields-loading="onProjectFieldsLoading"
         />
       </template>
 
@@ -210,6 +304,7 @@ export default {
           category="primary"
           variant="confirm"
           :disabled="isSubmitDisabled"
+          :loading="isValidatingProjectPath"
           data-testid="import-project-by-url-button"
         >
           {{ __('Create project') }}

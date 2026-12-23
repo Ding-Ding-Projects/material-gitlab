@@ -24,6 +24,11 @@ module Sidebars
           _('Settings')
         end
 
+        override :disclosure_title
+        def disclosure_title
+          _('Group settings')
+        end
+
         override :sprite_icon
         def sprite_icon
           'settings'
@@ -55,14 +60,14 @@ module Sidebars
           ::Sidebars::MenuItem.new(
             title: _('Integrations'),
             link: group_settings_integrations_path(context.group),
-            active_routes: { controller: :integrations },
+            active_routes: { controller: 'groups/settings/integrations' },
             item_id: :integrations,
             library_icon: 'settings'
           )
         end
 
         def access_tokens_menu_item
-          unless can?(context.current_user, :read_resource_access_tokens, context.group)
+          unless can?(context.current_user, :read_resource_access_token, context.group)
             return ::Sidebars::NilMenuItem.new(item_id: :access_tokens)
           end
 
@@ -86,6 +91,8 @@ module Sidebars
         end
 
         def ci_cd_menu_item
+          return ::Sidebars::NilMenuItem.new(item_id: :ci_cd) unless ci_cd_settings_visible?
+
           ::Sidebars::MenuItem.new(
             title: _('CI/CD'),
             link: group_settings_ci_cd_path(context.group),
@@ -93,6 +100,12 @@ module Sidebars
             item_id: :ci_cd,
             library_icon: 'settings'
           )
+        end
+
+        # @note Mirrors Groups::Settings::CiCdController#authorize_show_cicd_settings!,
+        #   which returns 404 when these abilities are prevented (archived groups)
+        def ci_cd_settings_visible?
+          Ability.any_allowed?(context.current_user, GroupPolicy::CICD_SETTINGS_PERMISSIONS, context.group)
         end
 
         def applications_menu_item

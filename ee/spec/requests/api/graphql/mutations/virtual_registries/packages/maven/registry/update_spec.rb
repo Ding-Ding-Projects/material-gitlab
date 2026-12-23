@@ -40,6 +40,14 @@ RSpec.describe 'Update a maven virtual registry', feature_category: :virtual_reg
     stub_licensed_features(packages_virtual_registry: true)
   end
 
+  it_behaves_like 'authorizing granular token permissions for GraphQL',
+    :update_maven_virtual_registry do
+    let(:user) { current_user }
+    let(:boundary_object) { group }
+    let(:mutation) { graphql_mutation(:mavenVirtualRegistryUpdate, params) }
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+  end
+
   it 'updates the maven virtual registry' do
     mutation
 

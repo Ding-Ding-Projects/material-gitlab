@@ -4,16 +4,16 @@ import { merge } from 'lodash-es';
 import Vuex from 'vuex';
 import { nextTick } from 'vue';
 import { GlDatepicker, GlFormCheckbox } from '@gitlab/ui';
+import { HTTP_STATUS_OK, visitUrlWithAlerts } from '@gitlab/frontend-utils';
 import originalOneReleaseForEditingQueryResponse from 'test_fixtures/graphql/releases/graphql/queries/one_release_for_editing.query.graphql.json';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import createMilestoneComboboxState from '~/milestones/stores/state';
 import { convertOneReleaseGraphQLResponse } from '~/releases/util';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
+import waitForPromises from 'helpers/wait_for_promises';
 import setWindowLocation from 'helpers/set_window_location_helper';
 import { TEST_HOST } from 'helpers/test_constants';
 import ReleaseEditNewApp from '~/releases/components/app_edit_new.vue';
-import { putCreateReleaseNotification } from '~/releases/release_notification_service';
 import AssetLinksForm from '~/releases/components/asset_links_form.vue';
 import ConfirmDeleteModal from '~/releases/components/confirm_delete_modal.vue';
 import { BACK_URL_PARAM } from '~/releases/constants';
@@ -24,7 +24,11 @@ const originalMilestones = originalRelease.milestones;
 const releasesPagePath = 'path/to/releases/page';
 const upcomingReleaseDocsPath = 'path/to/upcoming/release/docs';
 const projectPath = 'project/path';
-jest.mock('~/releases/release_notification_service');
+
+jest.mock('@gitlab/frontend-utils', () => ({
+  ...jest.requireActual('@gitlab/frontend-utils'),
+  visitUrlWithAlerts: jest.fn(),
+}));
 
 describe('Release edit/new component', () => {
   let wrapper;
@@ -39,6 +43,7 @@ describe('Release edit/new component', () => {
   const factory = async ({ featureFlags = {}, store: storeUpdates = {} } = {}) => {
     state = {
       release,
+      originalRelease: release,
       isExistingRelease: true,
       projectPath,
       markdownPreviewPath: 'path/to/markdown/preview',
@@ -155,7 +160,7 @@ describe('Release edit/new component', () => {
       await factory();
     });
 
-    it('calls initializeRelease when the component is created', () => {
+    it('calls initializeRelease on creation', () => {
       expect(actions.initializeRelease).toHaveBeenCalledTimes(1);
     });
 
@@ -203,17 +208,144 @@ describe('Release edit/new component', () => {
       expect(wrapper.html()).toContain('Switch to rich text editing');
     });
 
-    it('calls saveRelease when the form is submitted', () => {
-      findForm().trigger('submit');
+    describe('when the form is submitted', () => {
+      beforeEach(() => {
+        findForm().trigger('submit');
+      });
 
-      expect(actions.saveRelease).toHaveBeenCalledTimes(1);
+      it('calls saveRelease', () => {
+        expect(actions.saveRelease).toHaveBeenCalledTimes(1);
+      });
+    });
+  });
+
+  describe('when the form is submitted', () => {
+    const url = 'path/to/release';
+
+    const submit = async (result) => {
+      actions.saveRelease.mockResolvedValue(result);
+      findForm().trigger('submit');
+      await waitForPromises();
+    };
+
+    describe('when an existing release is saved', () => {
+      beforeEach(async () => {
+        await factory();
+        await submit({ url });
+      });
+
+      it('redirects to the release without alerts', () => {
+        expect(visitUrlWithAlerts).toHaveBeenCalledWith(url, []);
+      });
     });
 
-    it('sets release created notification when the form is submitted', () => {
-      findForm().trigger('submit');
-      const releaseName = originalOneReleaseForEditingQueryResponse.data.project.release.name;
-      expect(putCreateReleaseNotification).toHaveBeenCalledTimes(1);
-      expect(putCreateReleaseNotification).toHaveBeenCalledWith(projectPath, releaseName);
+    describe('when a new release is created', () => {
+      beforeEach(async () => {
+        await factory({
+          store: {
+            modules: { editNew: { namespaced: true, state: { isExistingRelease: false } } },
+          },
+        });
+        await submit({ url, warnings: ['No evidence was collected for this release.'] });
+      });
+
+      it('redirects to the release with a success alert and one alert per warning', () => {
+        expect(visitUrlWithAlerts).toHaveBeenCalledWith(url, [
+          {
+            id: 'release-created',
+            message: `Release ${release.name} has been successfully created.`,
+            variant: 'success',
+          },
+          {
+            id: 'release-warning-0',
+            message: 'No evidence was collected for this release.',
+            variant: 'warning',
+          },
+        ]);
+      });
+    });
+
+    describe('when a new release without a title is created', () => {
+      beforeEach(async () => {
+        await factory({
+          store: {
+            modules: {
+              editNew: {
+                namespaced: true,
+                state: { isExistingRelease: false, release: { name: '' } },
+              },
+            },
+          },
+        });
+        await submit({ url, warnings: ['No evidence was collected for this release.'] });
+      });
+
+      it('redirects to the release with only the warning alerts', () => {
+        expect(visitUrlWithAlerts).toHaveBeenCalledWith(url, [
+          {
+            id: 'release-warning-0',
+            message: 'No evidence was collected for this release.',
+            variant: 'warning',
+          },
+        ]);
+      });
+    });
+
+    describe('when the save fails', () => {
+      beforeEach(async () => {
+        await factory();
+        await submit(null);
+      });
+
+      it('does not redirect', () => {
+        expect(visitUrlWithAlerts).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe('accessible names', () => {
+    beforeEach(async () => {
+      await factory();
+    });
+
+    describe('release title input', () => {
+      const findTitleInput = () => wrapper.findByRole('textbox', { name: 'Release title' });
+
+      it('is named by the "Release title" label', () => {
+        expect(findTitleInput().element).toBe(wrapper.find('#release-title').element);
+        expect(wrapper.find('label[for="release-title"]').text()).toBe('Release title');
+      });
+
+      it('is described by the form group description', () => {
+        const descriptionId = findTitleInput().attributes('aria-describedby');
+
+        expect(wrapper.find(`#${descriptionId}`).text()).toBe(
+          'Leave blank to use the tag name as the release title.',
+        );
+      });
+    });
+
+    describe('release date input', () => {
+      const findDatepickerInput = () => wrapper.findComponent(GlDatepicker).find('input');
+
+      it('is named "Release date"', () => {
+        expect(wrapper.findByRole('textbox', { name: 'Release date' }).element).toBe(
+          findDatepickerInput().element,
+        );
+      });
+
+      it('is the target of the "Release date" label', () => {
+        expect(wrapper.find('label[for="release-released-at"]').exists()).toBe(true);
+        expect(wrapper.find('#release-released-at').element).toBe(findDatepickerInput().element);
+      });
+
+      it('is described by the form group description', () => {
+        const descriptionId = findDatepickerInput().attributes('aria-describedby');
+
+        expect(wrapper.find(`#${descriptionId}`).text()).toBe(
+          'A release with a date in the future is labeled as an Upcoming Release.',
+        );
+      });
     });
   });
 
@@ -313,7 +445,7 @@ describe('Release edit/new component', () => {
       });
 
       it('renders the submit button as enabled', () => {
-        expect(findSubmitButton().attributes('disabled')).toBeUndefined();
+        expect(findSubmitButton().attributes('aria-disabled')).toBeUndefined();
       });
     });
 
@@ -334,7 +466,7 @@ describe('Release edit/new component', () => {
       });
 
       it('renders the submit button as disabled', () => {
-        expect(findSubmitButton().attributes('disabled')).toBeDefined();
+        expect(findSubmitButton().attributes('aria-disabled')).toBe('true');
       });
 
       it('does not allow the form to be submitted', () => {
@@ -360,7 +492,7 @@ describe('Release edit/new component', () => {
         });
       });
       it('renders the submit button as disabled', () => {
-        expect(findSubmitButton().attributes('disabled')).toBeDefined();
+        expect(findSubmitButton().attributes('aria-disabled')).toBe('true');
       });
     });
   });
@@ -368,11 +500,37 @@ describe('Release edit/new component', () => {
   describe('delete', () => {
     const findConfirmDeleteModal = () => wrapper.findComponent(ConfirmDeleteModal);
 
-    it('calls the deleteRelease action on confirmation', async () => {
+    const confirmDelete = async (result) => {
       await factory();
+      actions.deleteRelease.mockResolvedValue(result);
       findConfirmDeleteModal().vm.$emit('delete');
+      await waitForPromises();
+    };
 
-      expect(actions.deleteRelease).toHaveBeenCalled();
+    describe('when the delete succeeds', () => {
+      beforeEach(() => confirmDelete({ url: releasesPagePath }));
+
+      it('calls the deleteRelease action', () => {
+        expect(actions.deleteRelease).toHaveBeenCalled();
+      });
+
+      it('redirects to the releases page with a success alert', () => {
+        expect(visitUrlWithAlerts).toHaveBeenCalledWith(releasesPagePath, [
+          {
+            id: 'release-deleted',
+            message: `Release ${release.name} has been successfully deleted.`,
+            variant: 'success',
+          },
+        ]);
+      });
+    });
+
+    describe('when the delete fails', () => {
+      beforeEach(() => confirmDelete(null));
+
+      it('does not redirect', () => {
+        expect(visitUrlWithAlerts).not.toHaveBeenCalled();
+      });
     });
 
     it('is hidden if this is a new release', async () => {

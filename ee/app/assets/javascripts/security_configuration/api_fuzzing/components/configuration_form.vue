@@ -179,7 +179,7 @@ export default {
 
 <template>
   <form @submit.prevent="onSubmit">
-    <form-input v-model="targetUrl.value" v-bind="targetUrl" class="gl-mb-7" />
+    <form-input v-model="targetUrl.value" v-bind="targetUrl" form-group-class="gl-mb-7" />
 
     <dropdown-input v-model="scanMode.value" v-bind="scanMode" />
     <form-input

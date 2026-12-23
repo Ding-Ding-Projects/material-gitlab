@@ -1,9 +1,11 @@
 import { GlAlert, GlLoadingIcon, GlSprintf } from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
+import { createMockSubscription } from 'mock-apollo-client';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
+import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import PipelineHeader from '~/ci/pipeline_details/header/pipeline_header.vue';
 import CiIcon from '~/vue_shared/components/ci_icon/ci_icon.vue';
@@ -13,6 +15,7 @@ import deletePipelineMutation from '~/ci/pipeline_details/graphql/mutations/dele
 import retryPipelineMutation from '~/ci/pipeline_details/graphql/mutations/retry_pipeline.mutation.graphql';
 import HeaderActions from '~/ci/pipeline_details/header/components/header_actions.vue';
 import HeaderBadges from '~/ci/pipeline_details/header/components/header_badges.vue';
+import PageHeading from '~/vue_shared/components/page_heading.vue';
 import getPipelineDetailsQuery from '~/ci/pipeline_details/header/graphql/queries/get_pipeline_header_data.query.graphql';
 import pipelineHeaderStatusUpdatedSubscription from '~/ci/pipeline_details/header/graphql/subscriptions/pipeline_header_status_updated.subscription.graphql';
 
@@ -28,7 +31,6 @@ import {
   pipelineCancelMutationResponseFailed,
   pipelineDeleteMutationResponseFailed,
   mockPipelineStatusUpdatedResponse,
-  mockPipelineStatusNullResponse,
 } from '../mock_data';
 
 jest.mock('~/lib/utils/favicon');
@@ -39,12 +41,15 @@ describe('Pipeline header', () => {
   let wrapper;
   let apolloProvider;
 
+  const { bindInternalEventDocument } = useMockInternalEventsTracking();
+
   const successHandler = jest.fn().mockResolvedValue(pipelineHeaderSuccess);
   const runningHandler = jest.fn().mockResolvedValue(pipelineHeaderRunning);
   const runningHandlerWithDuration = jest.fn().mockResolvedValue(pipelineHeaderRunningWithDuration);
   const failedHandler = jest.fn().mockResolvedValue(pipelineHeaderFailed);
   const subscriptionHandler = jest.fn().mockResolvedValue(mockPipelineStatusUpdatedResponse);
-  const subscriptionNullHandler = jest.fn().mockResolvedValue(mockPipelineStatusNullResponse);
+  // The server sends nothing until the status changes.
+  const subscriptionPendingHandler = jest.fn(() => new Promise(() => {}));
 
   const retryMutationHandlerSuccess = jest
     .fn()
@@ -91,10 +96,10 @@ describe('Pipeline header', () => {
   const defaultHandlers = [
     [getPipelineDetailsQuery, successHandler],
     [deletePipelineMutation, deleteMutationHandlerSuccess],
-    [pipelineHeaderStatusUpdatedSubscription, subscriptionNullHandler],
+    [pipelineHeaderStatusUpdatedSubscription, subscriptionPendingHandler],
   ];
 
-  const createComponent = ({ handlers = defaultHandlers, provide = {} } = {}) => {
+  const createComponent = ({ handlers = defaultHandlers, provide = {}, stubs = {} } = {}) => {
     apolloProvider = createMockApollo(handlers);
 
     wrapper = shallowMountExtended(PipelineHeader, {
@@ -111,16 +116,44 @@ describe('Pipeline header', () => {
       },
       stubs: {
         GlSprintf,
+        PanelActionsPortal: { template: '<div><slot /></div>' },
         TimeAgoTooltip: {
           props: ['time'],
           template: '<span>{{time}}</span>',
         },
+        ...stubs,
       },
       apolloProvider,
     });
 
     return waitForPromises();
   };
+
+  describe('when the commit is not readable', () => {
+    const commitTitle = 'Fix the build';
+    const { project } = pipelineHeaderSuccess.data;
+    const pipelineWithoutCommit = {
+      data: {
+        project: {
+          ...project,
+          pipeline: { ...project.pipeline, commit: null, commitTitle },
+        },
+      },
+    };
+
+    beforeEach(() => {
+      return createComponent({
+        handlers: [
+          [getPipelineDetailsQuery, jest.fn().mockResolvedValue(pipelineWithoutCommit)],
+          [pipelineHeaderStatusUpdatedSubscription, subscriptionPendingHandler],
+        ],
+      });
+    });
+
+    it('displays the commit title from the pipeline', () => {
+      expect(findCommitTitle().text()).toBe(commitTitle);
+    });
+  });
 
   describe('loading state', () => {
     it('shows a loading state while graphQL is fetching initial data', () => {
@@ -206,7 +239,75 @@ describe('Pipeline header', () => {
       expect(findPipelineUserLink().classes()).toContain('js-user-link');
       expect(findPipelineUserLink().attributes('data-user-id')).toBe(userId);
       expect(findPipelineUserLink().attributes('data-username')).toBe(user.username);
-      expect(findPipelineUserLink().attributes('href')).toBe(user.webUrl);
+      expect(findPipelineUserLink().attributes('href')).toBe(user.webPath);
+    });
+  });
+
+  describe('when the pipeline is no longer found', () => {
+    const pipelineNotFound = {
+      data: { project: { ...pipelineHeaderSuccess.data.project, pipeline: null } },
+    };
+    const notFoundAfterLoadHandler = jest
+      .fn()
+      .mockResolvedValueOnce(pipelineHeaderSuccess)
+      .mockResolvedValue(pipelineNotFound);
+
+    beforeEach(async () => {
+      await createComponent({
+        handlers: [
+          [getPipelineDetailsQuery, notFoundAfterLoadHandler],
+          [pipelineHeaderStatusUpdatedSubscription, subscriptionPendingHandler],
+        ],
+      });
+
+      await wrapper.vm.$apollo.queries.pipeline.refetch();
+      await waitForPromises();
+    });
+
+    it('keeps showing the last loaded pipeline', () => {
+      expect(notFoundAfterLoadHandler).toHaveBeenCalledTimes(2);
+      expect(findStatus().exists()).toBe(true);
+      expect(findBadges().props('pipeline')).toEqual(pipelineHeaderSuccess.data.project.pipeline);
+    });
+  });
+
+  describe('when a status update arrives after the pipeline is no longer found', () => {
+    let mockSubscription;
+
+    beforeEach(async () => {
+      await createComponent({
+        handlers: [
+          [
+            getPipelineDetailsQuery,
+            jest
+              .fn()
+              .mockResolvedValueOnce(pipelineHeaderSuccess)
+              .mockResolvedValue({
+                data: { project: { ...pipelineHeaderSuccess.data.project, pipeline: null } },
+              }),
+          ],
+          [
+            pipelineHeaderStatusUpdatedSubscription,
+            () => {
+              mockSubscription = createMockSubscription();
+              return mockSubscription;
+            },
+          ],
+        ],
+      });
+
+      await wrapper.vm.$apollo.queries.pipeline.refetch();
+      await waitForPromises();
+
+      // The console watcher throws inside Apollo's write, which Apollo swallows, so spy instead.
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+
+      mockSubscription.next(mockPipelineStatusUpdatedResponse);
+      await waitForPromises();
+    });
+
+    it('does not write a partial pipeline to the cache', () => {
+      expect(console.error).not.toHaveBeenCalled(); // eslint-disable-line no-console
     });
   });
 
@@ -215,7 +316,7 @@ describe('Pipeline header', () => {
       await createComponent({
         handlers: [
           [getPipelineDetailsQuery, runningHandler],
-          [pipelineHeaderStatusUpdatedSubscription, subscriptionNullHandler],
+          [pipelineHeaderStatusUpdatedSubscription, subscriptionPendingHandler],
         ],
       });
 
@@ -282,7 +383,7 @@ describe('Pipeline header', () => {
       return createComponent({
         handlers: [
           [getPipelineDetailsQuery, runningHandler],
-          [pipelineHeaderStatusUpdatedSubscription, subscriptionNullHandler],
+          [pipelineHeaderStatusUpdatedSubscription, subscriptionPendingHandler],
         ],
       });
     });
@@ -301,7 +402,7 @@ describe('Pipeline header', () => {
       return createComponent({
         handlers: [
           [getPipelineDetailsQuery, runningHandlerWithDuration],
-          [pipelineHeaderStatusUpdatedSubscription, subscriptionNullHandler],
+          [pipelineHeaderStatusUpdatedSubscription, subscriptionPendingHandler],
         ],
       });
     });
@@ -311,13 +412,23 @@ describe('Pipeline header', () => {
     });
   });
 
+  it('renders an empty GitLab Apps mount point for the pipeline', async () => {
+    await createComponent();
+
+    const mountPoint = wrapper.findByTestId('gitlab-app-mountpoint');
+
+    expect(mountPoint.classes()).toContain('js-gitlab-app-mountpoint');
+    expect(mountPoint.attributes('data-mount-point')).toBe('pipeline');
+    expect(mountPoint.element.children).toHaveLength(0);
+  });
+
   describe('actions', () => {
     it('passes correct props to the header actions component', async () => {
       await createComponent({
         handlers: [
           [getPipelineDetailsQuery, failedHandler],
           [retryPipelineMutation, retryMutationHandlerSuccess],
-          [pipelineHeaderStatusUpdatedSubscription, subscriptionNullHandler],
+          [pipelineHeaderStatusUpdatedSubscription, subscriptionPendingHandler],
         ],
       });
 
@@ -335,7 +446,7 @@ describe('Pipeline header', () => {
           handlers: [
             [getPipelineDetailsQuery, failedHandler],
             [retryPipelineMutation, retryMutationHandlerSuccess],
-            [pipelineHeaderStatusUpdatedSubscription, subscriptionNullHandler],
+            [pipelineHeaderStatusUpdatedSubscription, subscriptionPendingHandler],
           ],
         });
       });
@@ -355,6 +466,18 @@ describe('Pipeline header', () => {
 
         expect(findHeaderActions().props('isRetrying')).toBe(false);
       });
+
+      it('tracks the retry button click', () => {
+        const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+
+        clickActionButton('retry-pipeline', pipelineHeaderFailed.data.project.pipeline.id);
+
+        expect(trackEventSpy).toHaveBeenCalledWith(
+          'click_retry_pipeline_in_pipeline_header',
+          { label: pipelineHeaderFailed.data.project.pipeline.source },
+          undefined,
+        );
+      });
     });
 
     describe('retry action failed', () => {
@@ -363,7 +486,7 @@ describe('Pipeline header', () => {
           handlers: [
             [getPipelineDetailsQuery, failedHandler],
             [retryPipelineMutation, retryMutationHandlerFailed],
-            [pipelineHeaderStatusUpdatedSubscription, subscriptionNullHandler],
+            [pipelineHeaderStatusUpdatedSubscription, subscriptionPendingHandler],
           ],
         });
       });
@@ -396,7 +519,7 @@ describe('Pipeline header', () => {
             handlers: [
               [getPipelineDetailsQuery, runningHandler],
               [cancelPipelineMutation, cancelMutationHandlerSuccess],
-              [pipelineHeaderStatusUpdatedSubscription, subscriptionNullHandler],
+              [pipelineHeaderStatusUpdatedSubscription, subscriptionPendingHandler],
             ],
           });
 
@@ -420,7 +543,7 @@ describe('Pipeline header', () => {
             handlers: [
               [getPipelineDetailsQuery, runningHandler],
               [cancelPipelineMutation, cancelMutationHandlerFailed],
-              [pipelineHeaderStatusUpdatedSubscription, subscriptionNullHandler],
+              [pipelineHeaderStatusUpdatedSubscription, subscriptionPendingHandler],
             ],
           });
 
@@ -434,21 +557,36 @@ describe('Pipeline header', () => {
     });
 
     describe('delete action', () => {
-      it('should call delete-pipeline Mutation with pipeline id when modal is submitted', async () => {
+      describe('when modal is submitted', () => {
+        beforeEach(() => createComponent());
+
+        it('should call delete-pipeline Mutation with pipeline id', async () => {
+          clickActionButton('delete-pipeline', pipelineHeaderSuccess.data.project.pipeline.id);
+
+          await nextTick();
+
+          expect(findHeaderActions().props('isDeleting')).toBe(true);
+          expect(deleteMutationHandlerSuccess).toHaveBeenCalledWith({
+            id: pipelineHeaderSuccess.data.project.pipeline.id,
+          });
+
+          await waitForPromises();
+
+          expect(findHeaderActions().props('isDeleting')).toBe(false);
+        });
+      });
+
+      it('tracks the delete pipeline confirmation', async () => {
         await createComponent();
+        const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
 
         clickActionButton('delete-pipeline', pipelineHeaderSuccess.data.project.pipeline.id);
 
-        await nextTick();
-
-        expect(findHeaderActions().props('isDeleting')).toBe(true);
-        expect(deleteMutationHandlerSuccess).toHaveBeenCalledWith({
-          id: pipelineHeaderSuccess.data.project.pipeline.id,
-        });
-
-        await waitForPromises();
-
-        expect(findHeaderActions().props('isDeleting')).toBe(false);
+        expect(trackEventSpy).toHaveBeenCalledWith(
+          'click_delete_pipeline_in_pipeline_header',
+          { label: pipelineHeaderSuccess.data.project.pipeline.source },
+          undefined,
+        );
       });
 
       it('should display error message on failure', async () => {
@@ -456,7 +594,7 @@ describe('Pipeline header', () => {
           handlers: [
             [getPipelineDetailsQuery, successHandler],
             [deletePipelineMutation, deleteMutationHandlerFailed],
-            [pipelineHeaderStatusUpdatedSubscription, subscriptionNullHandler],
+            [pipelineHeaderStatusUpdatedSubscription, subscriptionPendingHandler],
           ],
         });
 
@@ -472,7 +610,7 @@ describe('Pipeline header', () => {
           handlers: [
             [getPipelineDetailsQuery, successHandler],
             [deletePipelineMutation, deleteMutationHandlerFailed],
-            [pipelineHeaderStatusUpdatedSubscription, subscriptionNullHandler],
+            [pipelineHeaderStatusUpdatedSubscription, subscriptionPendingHandler],
           ],
         });
 
@@ -534,51 +672,81 @@ describe('Pipeline header', () => {
       resetFavicon.mockClear();
     });
 
-    it('sets favicon overlay when pipeline has a favicon', async () => {
-      await createComponent();
+    describe('when pipeline has a favicon', () => {
+      beforeEach(() => createComponent());
 
-      const {
-        data: {
-          project: {
-            pipeline: { detailedStatus },
+      it('sets favicon overlay', () => {
+        const {
+          data: {
+            project: {
+              pipeline: { detailedStatus },
+            },
           },
-        },
-      } = pipelineHeaderSuccess;
+        } = pipelineHeaderSuccess;
 
-      expect(setFaviconOverlay).toHaveBeenCalledWith(detailedStatus.favicon);
+        expect(setFaviconOverlay).toHaveBeenCalledWith(detailedStatus.favicon);
+      });
     });
 
-    it('resets favicon when component is destroyed', async () => {
-      await createComponent();
+    describe('when component is destroyed', () => {
+      beforeEach(async () => {
+        await createComponent();
 
-      wrapper.destroy();
+        wrapper.destroy();
+      });
 
-      expect(resetFavicon).toHaveBeenCalled();
+      it('resets favicon', () => {
+        expect(resetFavicon).toHaveBeenCalled();
+      });
     });
 
-    it('updates favicon when pipeline status changes', async () => {
+    it('sets the favicon overlay of a running pipeline', async () => {
       await createComponent({
         handlers: [
           [getPipelineDetailsQuery, runningHandler],
-          [pipelineHeaderStatusUpdatedSubscription, subscriptionNullHandler],
+          [pipelineHeaderStatusUpdatedSubscription, subscriptionPendingHandler],
         ],
       });
 
-      const {
-        data: {
-          project: {
-            pipeline: { detailedStatus },
-          },
-        },
-      } = pipelineHeaderRunning;
+      expect(setFaviconOverlay).toHaveBeenLastCalledWith(
+        pipelineHeaderRunning.data.project.pipeline.detailedStatus.favicon,
+      );
+    });
 
-      expect(setFaviconOverlay).toHaveBeenCalledWith(detailedStatus.favicon);
+    describe('when a status update arrives', () => {
+      const { ciPipelineStatusUpdated } = mockPipelineStatusUpdatedResponse.data;
+
+      beforeEach(async () => {
+        const mockSubscription = createMockSubscription();
+        await createComponent({
+          handlers: [
+            [getPipelineDetailsQuery, runningHandler],
+            [pipelineHeaderStatusUpdatedSubscription, () => mockSubscription],
+          ],
+        });
+
+        mockSubscription.next({
+          data: {
+            ciPipelineStatusUpdated: {
+              ...ciPipelineStatusUpdated,
+              id: pipelineHeaderRunning.data.project.pipeline.id,
+            },
+          },
+        });
+        await waitForPromises();
+      });
+
+      it('updates the status and favicon', () => {
+        expect(findStatus().props('status')).toMatchObject({ text: 'Passed' });
+        expect(setFaviconOverlay).toHaveBeenLastCalledWith(
+          ciPipelineStatusUpdated.detailedStatus.favicon,
+        );
+      });
     });
   });
 
   describe('missing pipelineIid', () => {
-    it('skips the query when pipelineIid is missing', async () => {
-      // Simulate missing pipelineIid
+    beforeEach(async () => {
       await createComponent({
         handlers: [
           [getPipelineDetailsQuery, successHandler],
@@ -587,11 +755,20 @@ describe('Pipeline header', () => {
         provide: {
           pipelineIid: '',
         },
+        // Render the heading slots, which read the pipeline.
+        stubs: { PageHeading },
       });
+    });
 
-      await waitForPromises();
-
+    it('skips the query', () => {
       expect(successHandler).not.toHaveBeenCalled();
+    });
+
+    it('renders the heading without a pipeline', () => {
+      expect(wrapper.findComponent(PageHeading).exists()).toBe(true);
+      expect(wrapper.findComponent(HeaderBadges).exists()).toBe(false);
+      expect(wrapper.findComponent(HeaderActions).exists()).toBe(false);
+      expect(findStatus().exists()).toBe(false);
     });
   });
 });

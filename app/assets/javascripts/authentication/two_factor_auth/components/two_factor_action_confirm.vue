@@ -1,24 +1,24 @@
 <script>
-import { GlButton, GlFormGroup, GlModal, GlTooltipDirective } from '@gitlab/ui';
+import {
+  GlButton,
+  GlFormGroup,
+  GlFormPasswordInput,
+  GlModal,
+  GlTooltipDirective,
+} from '@gitlab/ui';
 import { uniqueId } from 'lodash-es';
-import PasswordInput from '~/authentication/password/components/password_input.vue';
 import csrf from '~/lib/utils/csrf';
 import { __ } from '~/locale';
 
 export default {
   name: 'TwoFactorActionConfirm',
   csrf,
-  i18n: {
-    currentPasswordInvalidFeedback: __('Please enter your current password.'),
-    deleteButton: __('Delete'),
-    password: __('Current password'),
-  },
   actions: {
     cancel: {
       text: __('Cancel'),
     },
   },
-  components: { GlButton, GlFormGroup, GlModal, PasswordInput },
+  components: { GlButton, GlFormGroup, GlFormPasswordInput, GlModal },
   directives: {
     GlTooltip: GlTooltipDirective,
   },
@@ -117,12 +117,17 @@ export default {
       <form ref="form" :action="path" method="post">
         <gl-form-group
           v-if="passwordRequired"
-          :label="$options.i18n.password"
+          :label="__('Current password')"
           label-for="current-password"
           :state="passwordState"
-          :invalid-feedback="$options.i18n.currentPasswordInvalidFeedback"
+          :invalid-feedback="__('Please enter your current password.')"
         >
-          <password-input id="current-password" name="current_password" />
+          <gl-form-password-input
+            id="current-password"
+            name="current_password"
+            autocomplete="current-password"
+            required
+          />
         </gl-form-group>
 
         <input type="hidden" name="_method" :value="method" />

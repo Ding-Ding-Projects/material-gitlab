@@ -5,21 +5,23 @@ require 'spec_helper'
 RSpec.describe 'getting merge_requests information', feature_category: :code_review_workflow do
   include GraphqlHelpers
 
-  let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project) }
+  let_it_be(:user) { create(:user, developer_of: project) }
   let_it_be(:common_attrs) { { author: user, source_project: project, target_project: project } }
 
   let(:node_path) { %w[project mergeRequests nodes] }
 
-  before_all do
-    project.add_developer(user)
-  end
-
   describe 'query for merge_requests by subscribed' do
-    let_it_be(:regular_merge_request) { create(:merge_request, :unique_branches, project: project, **common_attrs) }
-    let_it_be(:subscribed_merge_request) { create(:merge_request, :unique_branches, project: project, **common_attrs) }
+    let_it_be(:regular_merge_request) do
+      create(:merge_request, :skip_diff_creation, :unique_branches, project: project, **common_attrs)
+    end
+
+    let_it_be(:subscribed_merge_request) do
+      create(:merge_request, :skip_diff_creation, :unique_branches, project: project, **common_attrs)
+    end
+
     let_it_be(:unsubscribed_merge_request) do
-      create(:merge_request, :unique_branches, project: project, **common_attrs)
+      create(:merge_request, :skip_diff_creation, :unique_branches, project: project, **common_attrs)
     end
 
     before_all do
@@ -67,7 +69,7 @@ RSpec.describe 'getting merge_requests information', feature_category: :code_rev
     actual_merge_requests = nodes.pluck('id')
     expected_merge_requests = merge_requests.map { |merge_request| merge_request.to_global_id.to_s }
 
-    expect(actual_merge_requests).to contain_exactly(*expected_merge_requests)
+    expect(actual_merge_requests).to match_array(expected_merge_requests)
     expect(graphql_errors).to be_nil
   end
 end

@@ -9,8 +9,6 @@ module Types
 
         value 'USER', 'user.',
           value: ::SecretsManagement::BaseSecretsPermission::PRINCIPAL_TYPES[:user]
-        value 'GROUP', 'group.',
-          value: ::SecretsManagement::BaseSecretsPermission::PRINCIPAL_TYPES[:group]
         value 'MEMBER_ROLE', 'member role.',
           value: ::SecretsManagement::BaseSecretsPermission::PRINCIPAL_TYPES[:member_role]
         value 'ROLE', 'predefined role.',

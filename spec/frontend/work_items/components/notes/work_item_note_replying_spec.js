@@ -33,8 +33,13 @@ describe('Work Item Note Replying', () => {
     expect(findNoteHeader().html()).toMatchSnapshot();
   });
 
-  it('should have the correct class when internal note', () => {
-    createComponent({ isInternalNote: true });
-    expect(findTimelineEntry().classes()).toContain('internal-note');
+  describe('when internal note', () => {
+    beforeEach(() => {
+      createComponent({ isInternalNote: true });
+    });
+
+    it('should have the correct class', () => {
+      expect(findTimelineEntry().classes()).toContain('internal-note');
+    });
   });
 });

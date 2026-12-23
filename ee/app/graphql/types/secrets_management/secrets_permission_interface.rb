@@ -9,7 +9,7 @@ module Types
         field :principal,
           Types::SecretsManagement::Permissions::PrincipalType,
           null: false,
-          description: 'Who is provided access to. For eg: User/Role/MemberRole/Group.'
+          description: 'Who is provided access to. For eg: User/Role/MemberRole.'
 
         field :actions,
           [Types::SecretsManagement::Permissions::ActionEnum],

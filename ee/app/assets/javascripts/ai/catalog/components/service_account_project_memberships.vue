@@ -100,9 +100,8 @@ export default {
           first: PAGE_SIZE,
           last: null,
         })
-        .catch((error) => {
-          this.handleError(error);
-        });
+        // A failed refetch also rejects here; the query's error hook already handles it.
+        .catch(() => {});
     },
     handlePrevPage() {
       this.$apollo.queries.projectMemberships
@@ -113,9 +112,8 @@ export default {
           first: null,
           last: PAGE_SIZE,
         })
-        .catch((error) => {
-          this.handleError(error);
-        });
+        // A failed refetch also rejects here; the query's error hook already handles it.
+        .catch(() => {});
     },
   },
   fields: [
@@ -173,7 +171,7 @@ export default {
           }}
         </template>
         <template #cell(project)="{ item: { project } }">
-          <gl-link :href="project.webUrl">
+          <gl-link :href="project.webPath">
             {{ project.nameWithNamespace }}
           </gl-link>
         </template>

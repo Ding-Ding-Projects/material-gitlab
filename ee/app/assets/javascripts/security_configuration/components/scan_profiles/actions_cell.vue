@@ -1,5 +1,9 @@
 <script>
-import { GlDisclosureDropdown, GlDisclosureDropdownItem, GlDropdownDivider } from '@gitlab/ui';
+import {
+  GlDisclosureDropdown,
+  GlDisclosureDropdownGroup,
+  GlDisclosureDropdownItem,
+} from '@gitlab/ui';
 import { s__ } from '~/locale';
 import {
   SCAN_PROFILE_I18N,
@@ -11,8 +15,8 @@ export default {
   name: 'ActionsCell',
   components: {
     GlDisclosureDropdown,
+    GlDisclosureDropdownGroup,
     GlDisclosureDropdownItem,
-    GlDropdownDivider,
   },
   i18n: SCAN_PROFILE_I18N,
   props: {
@@ -82,11 +86,12 @@ export default {
       :key="`profile-action-${index}`"
       :item="action"
     />
-    <gl-dropdown-divider />
-    <gl-disclosure-dropdown-item
-      v-for="(action, index) in navigationActions"
-      :key="`navigation-action-${index}`"
-      :item="action"
-    />
+    <gl-disclosure-dropdown-group bordered>
+      <gl-disclosure-dropdown-item
+        v-for="(action, index) in navigationActions"
+        :key="`navigation-action-${index}`"
+        :item="action"
+      />
+    </gl-disclosure-dropdown-group>
   </gl-disclosure-dropdown>
 </template>

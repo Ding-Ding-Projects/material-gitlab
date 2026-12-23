@@ -14,7 +14,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::StageTimeSummary, fea
   let(:options) { { from: from, to: to, current_user: user } }
   let(:stage) { Analytics::CycleAnalytics::Stage.new(namespace: group) }
 
-  subject do
+  subject(:summary) do
     described_class.new(stage, options: options).data
   end
 
@@ -50,7 +50,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::StageTimeSummary, fea
     end
 
     def expect_values(lead_time:, cycle_time:, time_to_merge:)
-      expect(subject.as_json).to contain_exactly(
+      expect(summary.as_json).to contain_exactly(
         a_hash_including({
           "identifier" => 'lead_time',
           "value" => lead_time
@@ -69,7 +69,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::StageTimeSummary, fea
 
   describe '#lead_time' do
     let(:lead_time) do
-      subject.find { |result| result[:identifier] == :lead_time }
+      summary.find { |result| result[:identifier] == :lead_time }
     end
 
     describe 'issuable filter parameters' do
@@ -176,7 +176,12 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::StageTimeSummary, fea
           create(:closed_issue, created_at: 3.days.ago, closed_at: Time.zone.now, project: create(:project, namespace: group))
         end
 
-        subject { described_class.new(stage, options: { from: from, current_user: user, projects: [project.id, project_2.id] }).data }
+        subject(:summary) do
+          described_class.new(
+            stage,
+            options: { from: from, current_user: user, projects: [project.id, project_2.id] }
+          ).data
+        end
 
         it 'finds the lead time of issues from those projects' do
           # Median of 1, 2, 4, not including new issue
@@ -199,8 +204,8 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::StageTimeSummary, fea
 
       before do
         create(:closed_issue, created_at: 1.day.ago, closed_at: Time.zone.now, project: create(:project, namespace: create(:group)))
-        create(:closed_issue, created_at: 2.days.ago, closed_at: Time.zone.now,  project: project)
-        create(:closed_issue, created_at: 3.days.ago, closed_at: Time.zone.now,  project: project_2)
+        create(:closed_issue, created_at: 2.days.ago, closed_at: Time.zone.now, project: project)
+        create(:closed_issue, created_at: 3.days.ago, closed_at: Time.zone.now, project: project_2)
       end
 
       it 'does not find the lead time of issues from them' do
@@ -213,7 +218,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::StageTimeSummary, fea
   describe '#cycle_time' do
     let(:created_at) { 6.days.ago }
     let(:cycle_time) do
-      subject.find do |result|
+      summary.find do |result|
         result[:identifier] == :cycle_time
       end
     end
@@ -272,7 +277,12 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::StageTimeSummary, fea
           issue_4.metrics.update!(first_mentioned_in_commit_at: 3.days.ago)
         end
 
-        subject { described_class.new(stage, options: { from: from, current_user: user, projects: [project.id, project_2.id] }).data }
+        subject(:summary) do
+          described_class.new(
+            stage,
+            options: { from: from, current_user: user, projects: [project.id, project_2.id] }
+          ).data
+        end
 
         it 'finds the cycle time of issues from those projects' do
           # Median of 1, 2, 4, not including new issue
@@ -298,8 +308,8 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::StageTimeSummary, fea
 
       before do
         issue_1 = create(:closed_issue, created_at: created_at, closed_at: Time.zone.now, project: create(:project, namespace: create(:group)))
-        issue_2 = create(:closed_issue, created_at: created_at, closed_at: Time.zone.now,  project: project)
-        issue_3 = create(:closed_issue, created_at: created_at, closed_at: Time.zone.now,  project: project_2)
+        issue_2 = create(:closed_issue, created_at: created_at, closed_at: Time.zone.now, project: project)
+        issue_3 = create(:closed_issue, created_at: created_at, closed_at: Time.zone.now, project: project_2)
 
         issue_1.metrics.update!(first_mentioned_in_commit_at: 1.day.ago)
         issue_2.metrics.update!(first_mentioned_in_commit_at: 2.days.ago)
@@ -316,7 +326,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::StageTimeSummary, fea
   describe '#time_to_merge' do
     let(:created_at) { 6.days.ago }
     let(:time_to_merge) do
-      subject.find { |result| result[:identifier] == :time_to_merge }
+      summary.find { |result| result[:identifier] == :time_to_merge }
     end
 
     context 'with `from` date' do
@@ -359,7 +369,12 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::StageTimeSummary, fea
           mr4.metrics.update!(merged_at: 3.days.ago)
         end
 
-        subject { described_class.new(stage, options: { from: from, current_user: user, projects: [project.id, project_2.id] }).data }
+        subject(:summary) do
+          described_class.new(
+            stage,
+            options: { from: from, current_user: user, projects: [project.id, project_2.id] }
+          ).data
+        end
 
         it 'finds the time to merge of MRs from those projects' do
           # Median of 1, 2, 4, not including new issue
@@ -400,9 +415,9 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::StageTimeSummary, fea
   end
 
   describe 'dora4 metrics' do
-    let(:lead_time_for_changes) { subject.find { |result| result[:identifier] == :lead_time_for_changes } }
-    let(:time_to_restore_service) { subject.find { |result| result[:identifier] == :time_to_restore_service } }
-    let(:change_failure_rate) { subject.find { |result| result[:identifier] == :change_failure_rate } }
+    let(:lead_time_for_changes) { summary.find { |result| result[:identifier] == :lead_time_for_changes } }
+    let(:time_to_restore_service) { summary.find { |result| result[:identifier] == :time_to_restore_service } }
+    let(:change_failure_rate) { summary.find { |result| result[:identifier] == :change_failure_rate } }
 
     before do
       stub_licensed_features(dora4_analytics: true)
@@ -425,7 +440,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::StageTimeSummary, fea
       end
 
       it 'does not return any dora4 metrics' do
-        expect(subject.size).to eq 3
+        expect(summary.size).to eq 3
       end
     end
 
@@ -468,7 +483,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::StageTimeSummary, fea
 
       context 'when project ids filter is given' do
         before do
-          options[:projects] = [project]
+          options[:projects] = [project.id]
         end
 
         it 'filters metrics subset by project' do

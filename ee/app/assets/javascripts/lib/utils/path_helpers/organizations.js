@@ -8,7 +8,35 @@ import { __jsr } from '~/lib/utils/path_helpers/core';
 /**
  * Generates the Rails route:
  *
- * - href: `/o/:organization_path/-/artifact_registry(.:format)`
+ * - href: `/o/:organization_path/-/access`
+ * - Path helper: `access_organization_path`
+ * - URL helper: `access_organization_url`
+ * - controller#action: `organizations/access#index`
+ *
+ * @param {any} organizationPath
+ * @param {object | undefined} options
+ * @returns {string} route path
+ */
+export const accessOrganizationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[6,"access"]]]]]]]]);
+
+/**
+ * Generates the Rails route:
+ *
+ * - href: `/o/:organization_path/-/access/artifact-central`
+ * - Path helper: `artifact_registry_access_organization_path`
+ * - URL helper: `artifact_registry_access_organization_url`
+ * - controller#action: `organizations/access#artifact_registry`
+ *
+ * @param {any} organizationPath
+ * @param {object | undefined} options
+ * @returns {string} route path
+ */
+export const artifactRegistryAccessOrganizationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"access"],[2,[7,"/"],[6,"artifact-central"]]]]]]]]]]);
+
+/**
+ * Generates the Rails route:
+ *
+ * - href: `/o/:organization_path/-/artifact_central(.:format)`
  * - Path helper: `artifact_registry_organization_index_path`
  * - URL helper: `artifact_registry_organization_index_url`
  * - controller#action: `organizations/artifact_registry#index`
@@ -17,12 +45,12 @@ import { __jsr } from '~/lib/utils/path_helpers/core';
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const artifactRegistryOrganizationIndexPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"artifact_registry"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
+export const artifactRegistryOrganizationIndexPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"artifact_central"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
  *
- * - href: `/o/:organization_path/-/artifact_registry/:slug/repositories(/*vueroute)`
+ * - href: `/o/:organization_path/-/artifact_central/:slug/repositories(/*vueroute)`
  * - Path helper: `artifact_registry_repositories_organization_path`
  * - URL helper: `artifact_registry_repositories_organization_url`
  * - controller#action: `organizations/artifact_registry_repositories#index`
@@ -32,12 +60,69 @@ export const artifactRegistryOrganizationIndexPath = /*#__PURE__*/ __jsr.r({"org
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const artifactRegistryRepositoriesOrganizationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"slug":{"r":true},"vueroute":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"artifact_registry"],[2,[7,"/"],[2,[3,"slug"],[2,[7,"/"],[2,[6,"repositories"],[1,[2,[7,"/"],[5,[3,"vueroute"]]]]]]]]]]]]]]]]);
+export const artifactRegistryRepositoriesOrganizationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"slug":{"r":true},"vueroute":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"artifact_central"],[2,[7,"/"],[2,[3,"slug"],[2,[7,"/"],[2,[6,"repositories"],[1,[2,[7,"/"],[5,[3,"vueroute"]]]]]]]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
  *
- * - href: `/o/:organization_path/-/settings/artifact_registry`
+ * - href: `/o/:organization_path/-/artifact_central/:slug/trash`
+ * - Path helper: `artifact_registry_trash_organization_path`
+ * - URL helper: `artifact_registry_trash_organization_url`
+ * - controller#action: `organizations/artifact_registry_repositories#trash`
+ *
+ * @param {any} organizationPath
+ * @param {any} slug
+ * @param {object | undefined} options
+ * @returns {string} route path
+ */
+export const artifactRegistryTrashOrganizationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"slug":{"r":true}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"artifact_central"],[2,[7,"/"],[2,[3,"slug"],[2,[7,"/"],[6,"trash"]]]]]]]]]]]]);
+
+/**
+ * Generates the Rails route:
+ *
+ * - href: `/o/:organization_path/-/billing`
+ * - Path helper: `billing_organization_path`
+ * - URL helper: `billing_organization_url`
+ * - controller#action: `organizations/billing#show`
+ *
+ * @param {any} organizationPath
+ * @param {object | undefined} options
+ * @returns {string} route path
+ */
+export const billingOrganizationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[6,"billing"]]]]]]]]);
+
+/**
+ * Generates the Rails route:
+ *
+ * - href: `/o/:organization_path/-/gitlab_credits_dashboard`
+ * - Path helper: `gitlab_credits_dashboard_organization_path`
+ * - URL helper: `gitlab_credits_dashboard_organization_url`
+ * - controller#action: `organizations/gitlab_credits_dashboard#show`
+ *
+ * @param {any} organizationPath
+ * @param {object | undefined} options
+ * @returns {string} route path
+ */
+export const gitlabCreditsDashboardOrganizationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[6,"gitlab_credits_dashboard"]]]]]]]]);
+
+/**
+ * Generates the Rails route:
+ *
+ * - href: `/o/:organization_path/-/gitlab_credits_dashboard/credit_caps`
+ * - Path helper: `gitlab_credits_dashboard_credit_caps_organization_path`
+ * - URL helper: `gitlab_credits_dashboard_credit_caps_organization_url`
+ * - controller#action: `organizations/gitlab_credits_dashboard/credit_caps#show`
+ *
+ * @param {any} organizationPath
+ * @param {object | undefined} options
+ * @returns {string} route path
+ */
+export const gitlabCreditsDashboardCreditCapsOrganizationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"gitlab_credits_dashboard"],[2,[7,"/"],[6,"credit_caps"]]]]]]]]]]);
+
+/**
+ * Generates the Rails route:
+ *
+ * - href: `/o/:organization_path/-/settings/artifact_central`
  * - Path helper: `artifact_registry_settings_organization_path`
  * - URL helper: `artifact_registry_settings_organization_url`
  * - controller#action: `organizations/settings/artifact_registry#show`
@@ -46,7 +131,7 @@ export const artifactRegistryRepositoriesOrganizationPath = /*#__PURE__*/ __jsr.
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const artifactRegistrySettingsOrganizationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"settings"],[2,[7,"/"],[6,"artifact_registry"]]]]]]]]]]);
+export const artifactRegistrySettingsOrganizationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"settings"],[2,[7,"/"],[6,"artifact_central"]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -89,6 +174,21 @@ export const securityPolicyStoreOrganizationPath = /*#__PURE__*/ __jsr.r({"organ
  * @returns {string} route path
  */
 export const newSecurityPolicyStoreOrganizationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"security"],[2,[7,"/"],[2,[6,"policy_store"],[2,[7,"/"],[6,"new"]]]]]]]]]]]]);
+
+/**
+ * Generates the Rails route:
+ *
+ * - href: `/o/:organization_path/-/security/policy_store/:id`
+ * - Path helper: `security_policy_store_policy_organization_path`
+ * - URL helper: `security_policy_store_policy_organization_url`
+ * - controller#action: `organizations/security/policy_store#show`
+ *
+ * @param {any} organizationPath
+ * @param {any} id
+ * @param {object | undefined} options
+ * @returns {string} route path
+ */
+export const securityPolicyStorePolicyOrganizationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"id":{"r":true}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"security"],[2,[7,"/"],[2,[6,"policy_store"],[2,[7,"/"],[3,"id"]]]]]]]]]]]]);
 
 /**
  * Generates the Rails route:

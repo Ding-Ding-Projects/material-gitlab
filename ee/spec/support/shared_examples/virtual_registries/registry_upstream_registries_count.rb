@@ -3,7 +3,6 @@
 # rubocop:disable Rails/SaveBang -- return value will be used
 RSpec.shared_examples 'registry upstream registries count' do
   |upstream_factory:, registry_factory:, registry_upstream_factory:|
-
   describe '.registries_count_by_upstream_ids' do
     let_it_be(:upstream1, freeze: false) { create(upstream_factory) }
     let_it_be(:upstream2, freeze: false) { create(upstream_factory) }

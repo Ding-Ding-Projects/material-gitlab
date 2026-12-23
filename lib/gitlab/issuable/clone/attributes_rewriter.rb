@@ -56,7 +56,7 @@ module Gitlab
         def group
           if target_parent.is_a?(Group)
             target_parent
-          elsif target_parent&.group && current_user.can?(:read_group, target_parent.group)
+          elsif target_parent.group && Ability.allowed?(current_user, :read_group, target_parent.group)
             target_parent.group
           end
         end

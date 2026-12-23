@@ -11,6 +11,13 @@ module Projects
 
     attr_reader :project
 
+    def self.query(project_ids)
+      raise(
+        NotImplementedError,
+        '"query" must be implemented and return an ActiveRecord::Relation'
+      )
+    end
+
     def initialize(project)
       @project = project
     end
@@ -30,13 +37,6 @@ module Projects
       cache_key = key || cache_key_name
 
       ['projects', 'count_service', VERSION, @project.id, cache_key]
-    end
-
-    def self.query(project_ids)
-      raise(
-        NotImplementedError,
-        '"query" must be implemented and return an ActiveRecord::Relation'
-      )
     end
   end
 end

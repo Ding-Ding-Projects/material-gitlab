@@ -25,3 +25,10 @@
     We recommend to migrate to the bundled Envoy Gateway and Gateway API.
     Alternatively, you can deploy and configure an
     [external Ingress controller and class](https://docs.gitlab.com/charts/charts/globals/#configure-ingress-settings).
+
+    When you use Traefik with `global.shell.tcp.proxyProtocol` set to `true`, GitLab Shell will
+    also configure the PROXY protocol through a Traefik `ServersTransportTCP` by default, instead of
+    the `IngressRouteTCP` `proxyProtocol` option, which Traefik deprecated in v3.5.2. The setting
+    [`gitlab.gitlab-shell.traefik.serversTransport.enabled`](https://docs.gitlab.com/charts/charts/gitlab/gitlab-shell/#traefik-proxy-protocol)
+    will default to `true`. The new default requires Traefik v3.5.2 or later. If you run an earlier Traefik version,
+    upgrade Traefik, or set `gitlab.gitlab-shell.traefik.serversTransport.enabled` to `false`.

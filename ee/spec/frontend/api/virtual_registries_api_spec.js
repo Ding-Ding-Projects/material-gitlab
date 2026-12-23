@@ -1,7 +1,7 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import * as VirtualRegistryApi from 'ee/api/virtual_registries_api';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 
 const dummyApiVersion = 'v3000';
 const dummyUrlRoot = '/gitlab';
@@ -190,14 +190,20 @@ describe('VirtualRegistriesApi', () => {
       success: true,
     };
 
-    it('calls test endpoint without body when no overrides are provided', () => {
-      const params = {
-        id: upstreamId,
-      };
+    describe('when no overrides are provided', () => {
+      let data;
 
-      mock.onPost(expectedUrl).reply(HTTP_STATUS_OK, expectedResponse);
+      beforeEach(async () => {
+        const params = {
+          id: upstreamId,
+        };
 
-      return VirtualRegistryApi.testExistingMavenUpstreamWithOverrides(params).then(({ data }) => {
+        mock.onPost(expectedUrl).reply(HTTP_STATUS_OK, expectedResponse);
+
+        ({ data } = await VirtualRegistryApi.testExistingMavenUpstreamWithOverrides(params));
+      });
+
+      it('calls test endpoint without body', () => {
         expect(data).toEqual(expectedResponse);
         expect(axios.post).toHaveBeenCalledWith(expectedUrl);
       });

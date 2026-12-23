@@ -7,7 +7,9 @@ import {
   OPERATORS_IS,
 } from '~/vue_shared/components/filtered_search_bar/constants';
 import FilteredSearchBarRoot from '~/vue_shared/components/filtered_search_bar/filtered_search_bar_root.vue';
+import FormatLogo from 'ee/packages_and_registries/artifact_registry/repositories/components/format_logo.vue';
 import RepositoriesToolbar from 'ee/packages_and_registries/artifact_registry/repositories/list/repositories_toolbar.vue';
+import ViewOptions from 'ee/packages_and_registries/artifact_registry/repositories/components/view_options.vue';
 import { ORGANIZATION_GID } from '../../mock_data';
 
 // The Artifact Registry list contract backs a format filter and a kind filter, so the
@@ -20,17 +22,32 @@ describe('ArtifactRegistryRepositoriesToolbar', () => {
 
   const findFormatSelector = () => wrapper.findComponent(GlCollapsibleListbox);
   const findFilteredSearch = () => wrapper.findComponent(FilteredSearchBarRoot);
+  const findViewOptions = () => wrapper.findComponent(ViewOptions);
+  const findToggle = () => findFormatSelector().find('[role="combobox"]');
+  const findToggleLogo = () => wrapper.findComponentByTestId('format-filter-toggle-logo');
+  const findOption = (text) =>
+    findFormatSelector()
+      .findAll('[role="option"]')
+      .wrappers.find((option) => option.text().endsWith(text));
 
   const kindToken = (data) => ({ type: 'kind', value: { data, operator: OPERATOR_IS } });
   const searchTerm = (data) => ({ type: FILTERED_SEARCH_TERM, value: { data } });
 
   const selectFormat = (value) => findFormatSelector().vm.$emit('select', value);
-  const submitFilter = (tokens) => findFilteredSearch().vm.$emit('onFilter', tokens);
+  const submitFilter = (tokens) => findFilteredSearch().vm.$emit('on-filter', tokens);
 
-  const createComponent = ({ filters = NO_FILTERS } = {}) => {
+  const createComponent = ({ filters = NO_FILTERS, hiddenColumns, glFeatures = {} } = {}) => {
     wrapper = shallowMountExtended(RepositoriesToolbar, {
+      propsData: { filters, hiddenColumns },
+      provide: { organizationGid: ORGANIZATION_GID, glFeatures },
+    });
+  };
+
+  const createComponentWithListbox = ({ filters = NO_FILTERS } = {}) => {
+    wrapper = mountExtended(RepositoriesToolbar, {
       propsData: { filters },
       provide: { organizationGid: ORGANIZATION_GID },
+      stubs: { FilteredSearchBarRoot: true, ViewOptions: true },
     });
   };
 
@@ -60,16 +77,38 @@ describe('ArtifactRegistryRepositoriesToolbar', () => {
       ]);
     });
 
+    describe('when their feature flags are on', () => {
+      beforeEach(() => {
+        createComponent({
+          glFeatures: { artifactRegistryGoDebianRpm: true },
+        });
+      });
+
+      it('offers Debian, Go and RPM', () => {
+        expect(findFormatSelector().props('items')).toEqual(
+          expect.arrayContaining([
+            { value: 'DEBIAN', text: 'Debian' },
+            { value: 'GO', text: 'Go' },
+            { value: 'RPM', text: 'RPM' },
+          ]),
+        );
+      });
+    });
+
     it('shows the format the filters carry', () => {
       createComponent({ filters: { format: 'NPM', kind: null } });
 
       expect(findFormatSelector().props('selected')).toBe('NPM');
     });
 
-    it('falls back to the unfiltered default when the filters carry no format', () => {
-      createComponent();
+    describe('when the filters carry no format', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findFormatSelector().props('selected')).toBe(ALL_FORMATS);
+      it('falls back to the unfiltered default', () => {
+        expect(findFormatSelector().props('selected')).toBe(ALL_FORMATS);
+      });
     });
 
     it('emits the chosen format alongside the kind it leaves untouched', () => {
@@ -80,12 +119,124 @@ describe('ArtifactRegistryRepositoriesToolbar', () => {
       expect(wrapper.emitted('apply-filter')).toEqual([[{ format: 'MAVEN', kind: 'HOSTED' }]]);
     });
 
-    it('emits a cleared format when the unfiltered default is chosen', () => {
-      createComponent({ filters: { format: 'MAVEN', kind: 'HOSTED' } });
+    describe('when the unfiltered default is chosen', () => {
+      beforeEach(() => {
+        createComponent({ filters: { format: 'MAVEN', kind: 'HOSTED' } });
+      });
 
-      selectFormat(ALL_FORMATS);
+      it('emits a cleared format', () => {
+        selectFormat(ALL_FORMATS);
 
-      expect(wrapper.emitted('apply-filter')).toEqual([[{ format: null, kind: 'HOSTED' }]]);
+        expect(wrapper.emitted('apply-filter')).toEqual([[{ format: null, kind: 'HOSTED' }]]);
+      });
+    });
+
+    describe('the options', () => {
+      beforeEach(() => {
+        createComponentWithListbox();
+      });
+
+      it.each([
+        ['Docker', 'DOCKER'],
+        ['Maven', 'MAVEN'],
+        ['npm', 'NPM'],
+        ['OCI', 'OCI'],
+      ])('shows the %s logo next to its label', (text, format) => {
+        expect(findOption(text).findComponent(FormatLogo).props()).toEqual({ format, size: 16 });
+      });
+
+      it('shows no logo next to the unfiltered default', () => {
+        expect(findOption('All formats').findComponent(FormatLogo).exists()).toBe(false);
+      });
+    });
+
+    describe('when a format is selected', () => {
+      beforeEach(() => {
+        createComponentWithListbox({ filters: { format: 'MAVEN', kind: null } });
+      });
+
+      it('shows its logo and label on the toggle', () => {
+        expect(findToggleLogo().props()).toEqual({ format: 'MAVEN', size: 16 });
+        expect(findToggle().text()).toBe('Maven');
+      });
+
+      it('names the toggle with the format label', () => {
+        const labelId = findToggle().attributes('aria-labelledby');
+
+        expect(wrapper.find(`#${labelId}`).text()).toBe('Format');
+      });
+    });
+
+    describe('when no format is selected', () => {
+      beforeEach(() => {
+        createComponentWithListbox();
+      });
+
+      it('shows the unfiltered default on the toggle without a logo', () => {
+        expect(findToggleLogo().exists()).toBe(false);
+        expect(findToggle().text()).toBe('All formats');
+      });
+    });
+  });
+
+  describe('the view options', () => {
+    it('renders the control', () => {
+      createComponent();
+
+      expect(findViewOptions().exists()).toBe(true);
+    });
+
+    it('offers the switchable columns in table order', () => {
+      createComponent();
+
+      expect(
+        findViewOptions()
+          .props('columns')
+          .map(({ key, label }) => [key, label]),
+      ).toEqual([
+        ['kind', 'Type'],
+        ['downloadsCount', 'Downloads'],
+        ['sizeBytes', 'Size'],
+        ['lastUpdatedAt', 'Last updated'],
+      ]);
+    });
+
+    it.each(['Format', 'Name', 'Actions'])('does not offer the %s column', (label) => {
+      createComponent();
+
+      expect(
+        findViewOptions()
+          .props('columns')
+          .map((column) => column.label),
+      ).not.toContain(label);
+    });
+
+    it('passes the hidden columns through', () => {
+      createComponent({ hiddenColumns: ['kind', 'sizeBytes'] });
+
+      expect(findViewOptions().props('hiddenColumns')).toEqual(['kind', 'sizeBytes']);
+    });
+
+    it('hides no column by default', () => {
+      createComponent();
+
+      expect(findViewOptions().props('hiddenColumns')).toEqual([]);
+    });
+
+    describe('when a column is toggled', () => {
+      beforeEach(() => {
+        createComponent();
+
+        findViewOptions().vm.$emit('input', ['kind']);
+      });
+
+      it('re-emits the new hidden columns', () => {
+        expect(wrapper.emitted('hidden-columns-changed')).toEqual([[['kind']]]);
+      });
+
+      it('leaves the filters untouched', () => {
+        expect(wrapper.emitted('apply-filter')).toBeUndefined();
+      });
     });
   });
 
@@ -104,8 +255,8 @@ describe('ArtifactRegistryRepositoriesToolbar', () => {
           operators: OPERATORS_IS,
           options: [
             { value: 'HOSTED', title: 'Hosted' },
-            { value: 'VIRTUAL', title: 'Virtual' },
             { value: 'REMOTE', title: 'Remote' },
+            { value: 'VIRTUAL', title: 'Virtual' },
           ],
         },
       ]);
@@ -121,6 +272,14 @@ describe('ArtifactRegistryRepositoriesToolbar', () => {
 
     it('keeps its recent-searches history dark until a storage key is registered', () => {
       expect(findFilteredSearch().props('recentSearchesStorageKey')).toBe('');
+    });
+
+    it('refuses free text, because the list contract does not honor it', () => {
+      expect(findFilteredSearch().props()).toMatchObject({
+        termsAsTokens: true,
+        disableSearchTerms: true,
+        noMatchingFiltersLabel: 'Filtering by name is not supported',
+      });
     });
   });
 
@@ -154,20 +313,28 @@ describe('ArtifactRegistryRepositoriesToolbar', () => {
       await waitForPromises();
     };
 
-    it('drops the token when the filters are cleared, as Clear filters does', async () => {
-      await createComponentWithSearchBar({ filters: { format: 'MAVEN', kind: 'HOSTED' } });
+    describe('when the filters are cleared, as Clear filters does', () => {
+      beforeEach(async () => {
+        await createComponentWithSearchBar({ filters: { format: 'MAVEN', kind: 'HOSTED' } });
+      });
 
-      await applyFilters(NO_FILTERS);
+      it('drops the token', async () => {
+        await applyFilters(NO_FILTERS);
 
-      expect(findRenderedKinds()).toEqual([]);
+        expect(findRenderedKinds()).toEqual([]);
+      });
     });
 
-    it('drops the token when only the kind is cleared, as browser Back does', async () => {
-      await createComponentWithSearchBar({ filters: { format: 'MAVEN', kind: 'HOSTED' } });
+    describe('when only the kind is cleared, as browser Back does', () => {
+      beforeEach(async () => {
+        await createComponentWithSearchBar({ filters: { format: 'MAVEN', kind: 'HOSTED' } });
+      });
 
-      await applyFilters({ format: 'MAVEN', kind: null });
+      it('drops the token', async () => {
+        await applyFilters({ format: 'MAVEN', kind: null });
 
-      expect(findRenderedKinds()).toEqual([]);
+        expect(findRenderedKinds()).toEqual([]);
+      });
     });
 
     it('renders the token the restored filters carry', async () => {
@@ -178,12 +345,16 @@ describe('ArtifactRegistryRepositoriesToolbar', () => {
       expect(findRenderedKinds()).toEqual(['REMOTE']);
     });
 
-    it('keeps the token when only the format changes', async () => {
-      await createComponentWithSearchBar({ filters: { format: null, kind: 'HOSTED' } });
+    describe('when only the format changes', () => {
+      beforeEach(async () => {
+        await createComponentWithSearchBar({ filters: { format: null, kind: 'HOSTED' } });
+      });
 
-      await applyFilters({ format: 'MAVEN', kind: 'HOSTED' });
+      it('keeps the token', async () => {
+        await applyFilters({ format: 'MAVEN', kind: 'HOSTED' });
 
-      expect(findRenderedKinds()).toEqual(['HOSTED']);
+        expect(findRenderedKinds()).toEqual(['HOSTED']);
+      });
     });
 
     it('syncs a clear that follows a submit made in the bar', async () => {
@@ -206,12 +377,16 @@ describe('ArtifactRegistryRepositoriesToolbar', () => {
       expect(wrapper.emitted('apply-filter')).toEqual([[{ format: 'MAVEN', kind: 'VIRTUAL' }]]);
     });
 
-    it('emits a cleared kind when the token is removed', () => {
-      createComponent({ filters: { format: 'MAVEN', kind: 'HOSTED' } });
+    describe('when the token is removed', () => {
+      beforeEach(() => {
+        createComponent({ filters: { format: 'MAVEN', kind: 'HOSTED' } });
+      });
 
-      submitFilter([]);
+      it('emits a cleared kind', () => {
+        submitFilter([]);
 
-      expect(wrapper.emitted('apply-filter')).toEqual([[{ format: 'MAVEN', kind: null }]]);
+        expect(wrapper.emitted('apply-filter')).toEqual([[{ format: 'MAVEN', kind: null }]]);
+      });
     });
 
     it('ignores a free-text term, which the list contract does not honor', () => {

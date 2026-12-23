@@ -48,7 +48,7 @@ RSpec.describe 'shared/billings/_billing_plan.html.haml', :saas do
 
     it_behaves_like 'contains the default page features'
     it 'does not contain the footer' do
-      expect(rendered).not_to have_css('.card-footer')
+      expect(rendered).to have_no_css('.card-footer')
     end
   end
 end

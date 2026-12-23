@@ -82,19 +82,26 @@ describe('Guest overage confirmation', () => {
     });
 
     describe('modal text', () => {
-      it.each`
+      describe.each`
         seatsInSubscription | newBillableUserCount | expectedText
         ${1}                | ${1}                 | ${'Your subscription includes 1 seat. If you continue, the Test Group group will have 1 seat in use and will be billed for the overage. Learn more'}
         ${1}                | ${2}                 | ${'Your subscription includes 1 seat. If you continue, the Test Group group will have 2 seats in use and will be billed for the overage. Learn more'}
         ${2}                | ${1}                 | ${'Your subscription includes 2 seats. If you continue, the Test Group group will have 1 seat in use and will be billed for the overage. Learn more'}
         ${2}                | ${3}                 | ${'Your subscription includes 2 seats. If you continue, the Test Group group will have 3 seats in use and will be billed for the overage. Learn more'}
       `(
-        'shows expected text when $newBillableUserCount / $seatsInSubscription seats will be used',
-        async ({ seatsInSubscription, newBillableUserCount, expectedText }) => {
-          const responseHandler = getResponseHandler({ seatsInSubscription, newBillableUserCount });
-          await createWrapper({ responseHandler });
+        'when $newBillableUserCount / $seatsInSubscription seats will be used',
+        ({ seatsInSubscription, newBillableUserCount, expectedText }) => {
+          beforeEach(async () => {
+            const responseHandler = getResponseHandler({
+              seatsInSubscription,
+              newBillableUserCount,
+            });
+            await createWrapper({ responseHandler });
+          });
 
-          expect(findModal().text()).toMatchInterpolatedText(expectedText);
+          it('shows expected text', () => {
+            expect(findModal().text()).toMatchInterpolatedText(expectedText);
+          });
         },
       );
     });
@@ -119,16 +126,19 @@ describe('Guest overage confirmation', () => {
     });
 
     describe('query parameters', () => {
-      it.each`
+      describe.each`
         memberType | member                                      | data
         ${'user'}  | ${{ ...mockMember, sharedWithGroup: null }} | ${{ addUserIds: [238], addGroupId: null }}
         ${'group'} | ${{ ...mockMember, sharedWithGroup: {} }}   | ${{ addUserIds: null, addGroupId: 238 }}
-      `(
-        'calls overage check query with the expected data for a $memberType member',
-        ({ member, data }) => {
-          const responseHandler = getResponseHandler();
-          createWrapper({ responseHandler, member });
+      `('for a $memberType member', ({ member, data }) => {
+        let responseHandler;
 
+        beforeEach(() => {
+          responseHandler = getResponseHandler();
+          createWrapper({ responseHandler, member });
+        });
+
+        it('calls overage check query with the expected data', () => {
           expect(responseHandler).toHaveBeenCalledWith({
             addUserEmails: [],
             fullPath: 'group-path',
@@ -136,8 +146,8 @@ describe('Guest overage confirmation', () => {
             memberRoleId: 101,
             ...data,
           });
-        },
-      );
+        });
+      });
     });
 
     describe('skips query call and confirms overage check when', () => {

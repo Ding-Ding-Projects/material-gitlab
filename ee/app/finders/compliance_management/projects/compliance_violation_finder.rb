@@ -3,8 +3,6 @@
 module ComplianceManagement
   module Projects
     class ComplianceViolationFinder
-      include ::Gitlab::Utils::StrongMemoize
-
       LIMIT = 100
 
       def initialize(group, current_user, params = {})

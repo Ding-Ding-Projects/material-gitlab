@@ -2,7 +2,7 @@
 
 FactoryBot.modify do
   factory :resource_state_event do
-    issue { nil }
+    issue { @overrides[:work_item] }
     merge_request { nil }
     epic { issue.nil? && merge_request.nil? ? association(:epic) : nil }
     state { :opened }

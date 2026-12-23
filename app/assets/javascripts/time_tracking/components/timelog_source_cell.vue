@@ -21,9 +21,6 @@ export default {
     issuableStatus() {
       return issuableStatusText[this.subject.state];
     },
-    issuableFullReference() {
-      return this.timelog.project.fullPath + this.subject.reference;
-    },
   },
 };
 </script>
@@ -31,7 +28,7 @@ export default {
 <template>
   <div class="gl-flex gl-flex-col gl-gap-2 !gl-text-left">
     <gl-link
-      :href="subject.webUrl"
+      :href="subject.webPath"
       class="gl-font-bold gl-text-default hover:gl-text-default"
       data-testid="title-container"
     >
@@ -39,11 +36,11 @@ export default {
     </gl-link>
     <span>
       <gl-link
-        :href="subject.webUrl"
+        :href="subject.webPath"
         class="gl-text-default hover:gl-text-default"
         data-testid="reference-container"
       >
-        {{ issuableFullReference }}
+        {{ subject.reference }}
       </gl-link>
       • <span data-testid="state-container">{{ issuableStatus }}</span>
     </span>

@@ -55,11 +55,12 @@ RSpec.describe WorkItems::TypesFramework::HasType, feature_category: :team_plann
 
     context 'with a system-defined type' do
       it 'stores the system-defined type ID' do
-        issue_type = provider.find_by_id(::WorkItems::TypesFramework::Provider.new.default_issue_type.id)
+        system_type = build(:work_item_system_defined_type, :issue)
+        issue_type = provider.find_by_id(system_type.id)
 
         work_item.work_item_type = issue_type
 
-        expect(work_item.work_item_type_id).to eq(::WorkItems::TypesFramework::Provider.new.default_issue_type.id)
+        expect(work_item.work_item_type_id).to eq(system_type.id)
       end
     end
   end

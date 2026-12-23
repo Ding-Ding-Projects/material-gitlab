@@ -1,7 +1,7 @@
 ---
 stage: Developer Experience
 group: API Platform
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: REST API 리소스
 description: "컨텍스트(프로젝트, 그룹, 독립형, 템플릿)별로 구성된 GitLab REST API 리소스 및 엔드포인트 경로입니다."
 ---

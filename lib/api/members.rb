@@ -15,9 +15,16 @@ module API
       "project" => :groups_and_projects
     }.each do |source_type, feature_category|
       boundary = source_type.to_sym
+      access_level_desc = 'A valid access level. Possible values: `10` (Guest), `15` (Planner), `20` (Reporter), ' \
+        '`25` (Security Manager), `30` (Developer), `40` (Maintainer), or `50` (Owner).'
+
+      if source_type == 'group'
+        access_level_desc += ' On Premium and Ultimate, `5` (Minimal access) is also valid when `id` is a ' \
+          'top-level group.'
+      end
 
       params do
-        requires :id, type: String, desc: "The #{source_type} ID"
+        requires :id, type: String, desc: "ID or URL-encoded path of the #{source_type}."
       end
       resource source_type.pluralize, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
         desc "List all direct members of a #{source_type}" do
@@ -28,23 +35,25 @@ module API
           tags %w[members]
         end
         params do
-          optional :query, type: String, desc: 'A query string to search for members'
-          optional :user_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'Array of user ids to look up for membership'
-          optional :skip_users, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'Array of user ids to be skipped for membership'
-          optional :show_seat_info, type: Boolean, desc: 'Show seat information for members'
+          optional :query, type: String, desc: 'Filter results by name, email, or username. Use partial values to widen the scope of the query.'
+          optional :user_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'Filter results by the given user IDs.'
+          optional :skip_users, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'Filter skipped users out of the results.'
+          optional :show_seat_info, type: Boolean, desc: 'If `true`, shows seat information for members.'
           use :optional_filter_params_ee
           use :pagination
         end
 
         route_setting :authorization, permissions: :read_member, boundary_type: boundary
         get ":id/members", feature_category: feature_category do
+          check_rate_limit_by_user_or_ip!(:member_list_api)
+
           source = find_source(source_type, params[:id])
 
           authorize_read_source_member!(source_type, source)
 
           members = paginate(retrieve_members(source, params: params))
 
-          present_members members
+          present_members members, source: source
         end
 
         desc "List all members of a #{source_type}" do
@@ -58,9 +67,9 @@ module API
           tags %w[members]
         end
         params do
-          optional :query, type: String, desc: 'A query string to search for members'
-          optional :user_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'Array of user ids to look up for membership'
-          optional :show_seat_info, type: Boolean, desc: 'Show seat information for members'
+          optional :query, type: String, desc: 'Filter results by name, email, or username. Use partial values to widen the scope of the query.'
+          optional :user_ids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'Filter results by the given user IDs.'
+          optional :show_seat_info, type: Boolean, desc: 'If `true`, shows seat information for members.'
           use :optional_state_filter_ee
           use :pagination
         end
@@ -85,11 +94,13 @@ module API
           tags %w[members]
         end
         params do
-          requires :user_id, type: Integer, desc: 'The user ID of the member'
+          requires :user_id, type: Integer, desc: 'User ID of the member.'
         end
         # rubocop: disable CodeReuse/ActiveRecord
         route_setting :authorization, permissions: :read_member, boundary_type: boundary
         get ":id/members/:user_id", feature_category: feature_category do
+          check_rate_limit_by_user_or_ip!(:member_lookup_api)
+
           source = find_source(source_type, params[:id])
 
           authorize_read_source_member!(source_type, source)
@@ -97,22 +108,26 @@ module API
           members = source_members(source)
           member = members.find_by!(user_id: params[:user_id])
 
-          present_members member
+          present_members member, source: source
         end
         # rubocop: enable CodeReuse/ActiveRecord
 
         desc "Retrieve a #{source_type} member" do
           detail "Retrieves a specified member of a #{source_type}. Returns direct members and members inherited " \
-            "or invited through ancestor groups."
+            "or invited through ancestor groups. Members of an invited private group are returned if the requester " \
+            "is a member of the shared group or project, even if the requester is not a member of the invited " \
+            "private group."
           success Entities::Member
           tags %w[members]
         end
         params do
-          requires :user_id, type: Integer, desc: 'The user ID of the member'
+          requires :user_id, type: Integer, desc: 'User ID of the member.'
         end
         # rubocop: disable CodeReuse/ActiveRecord
         route_setting :authorization, permissions: :read_member, boundary_type: boundary
         get ":id/members/all/:user_id", feature_category: feature_category do
+          check_rate_limit_by_user_or_ip!(:member_lookup_api)
+
           source = find_source(source_type, params[:id])
 
           authorize_read_source_member!(source_type, source)
@@ -125,16 +140,22 @@ module API
         # rubocop: enable CodeReuse/ActiveRecord
 
         desc "Add a member to a #{source_type}" do
-          detail "Adds a member to a specified #{source_type}."
+          detail "Adds a direct member to a specified #{source_type}. If administrator approval for role " \
+            "promotions is turned on, requests that promote existing users into a billable role require " \
+            "administrator approval. Administrator approval for role promotions can be turned on only when the " \
+            "`enable_member_promotion_management` application setting is enabled. When a request for a single " \
+            "user is queued, the response has a `message` object that maps the username to " \
+            "`Request queued for administrator approval.`. When requests for multiple users are queued, the " \
+            "response has a `queued_users` object with the same mapping and a `status` of `success`."
           success Entities::Member
           tags %w[members]
         end
         params do
-          requires :access_level, type: Integer, desc: 'A valid access level.' # rubocop:disable API/AccessLevelStringType -- Introduced before the cop
-          optional :user_id, types: [Integer, String], desc: 'The user ID of the new member or multiple IDs separated by commas.'
-          optional :username, type: String, desc: 'The username of the new member or multiple usernames separated by commas.'
+          requires :access_level, type: Integer, desc: access_level_desc # rubocop:disable API/AccessLevelStringType -- Introduced before the cop
+          optional :user_id, types: [Integer, String], desc: 'User ID of the new member, or multiple IDs separated by commas. Required if `username` is not provided.'
+          optional :username, type: String, desc: 'Username of the new member, or multiple usernames separated by commas. Required if `user_id` is not provided.'
           optional :expires_at, type: DateTime, desc: 'Date string in the format YEAR-MONTH-DAY'
-          optional :invite_source, type: String, desc: 'Source that triggered the member creation process', default: 'members-api'
+          optional :invite_source, type: String, desc: 'Source of the invitation that starts the member creation process. GitLab team members can view more information in this confidential issue: `https://gitlab.com/gitlab-org/gitlab/-/issues/327120`.', default: 'members-api'
           mutually_exclusive :user_id, :username
           at_least_one_of :user_id, :username
         end
@@ -142,6 +163,11 @@ module API
         route_setting :authorization, permissions: :create_member, boundary_type: boundary
         post ":id/members", feature_category: feature_category do
           source = find_source(source_type, params[:id])
+
+          # Members::CreateService checks permission, so a request without it still counts here,
+          # against the caller's own budget.
+          member_count = params[:user_id].to_s.split(',').uniq.size + params[:username].to_s.split(',').uniq.size
+          check_member_add_update_rate_limit!(source, member_count: member_count)
 
           create_service_params = params.merge(source: source)
 
@@ -153,13 +179,18 @@ module API
         end
 
         desc "Update a #{source_type} member" do
-          detail "Updates a specified member of a #{source_type}."
+          detail "Updates a specified member of a #{source_type}. If administrator approval for role promotions " \
+            "is turned on, requests that promote existing users into a billable role require administrator " \
+            "approval. Administrator approval for role promotions can be turned on only when the " \
+            "`enable_member_promotion_management` application setting is enabled. When the request is queued, " \
+            "the response has a `message` object that maps the username to " \
+            "`Request queued for administrator approval.`."
           success Entities::Member
           tags %w[members]
         end
         params do
-          requires :user_id, type: Integer, desc: 'The user ID of the new member'
-          requires :access_level, type: Integer, desc: 'A valid access level' # rubocop:disable API/AccessLevelStringType -- Introduced before the cop
+          requires :user_id, type: Integer, desc: 'User ID of the member.'
+          requires :access_level, type: Integer, desc: access_level_desc # rubocop:disable API/AccessLevelStringType -- Introduced before the cop
           optional :expires_at, type: DateTime, desc: 'Date string in the format YEAR-MONTH-DAY'
           use :optional_put_params_ee
         end
@@ -170,6 +201,7 @@ module API
           member = source_members(source).find_by!(user_id: params[:user_id])
 
           authorize_update_source_member!(source_type, member)
+          check_member_add_update_rate_limit!(source)
 
           result = ::Members::UpdateService
             .new(current_user, declared_params(include_missing: false).merge({ source: source }))
@@ -185,9 +217,9 @@ module API
           tags %w[members]
         end
         params do
-          requires :user_id, type: Integer, desc: 'The user ID of the member'
+          requires :user_id, type: Integer, desc: 'User ID of the member.'
           optional :skip_subresources, type: Boolean, default: false,
-            desc: 'If `true`, the member retains any direct memberships in subgroups or projects.'
+            desc: 'If `true`, skips deleting direct memberships of the removed member in subgroups and projects.'
           optional :unassign_issuables, type: Boolean, default: false,
             desc: "If `true`, unassigns the member from any issues or merge requests in the #{source_type}."
         end
@@ -197,7 +229,10 @@ module API
           source = find_source(source_type, params[:id])
           member = source_members(source).find_by!(user_id: params[:user_id])
 
-          check_rate_limit!(:members_delete, scope: [source, current_user])
+          check_rate_limit!(
+            :members_delete,
+            scope: ::Gitlab::ApplicationRateLimiter.parent_scope(source).merge(user: current_user)
+          )
 
           destroy_conditionally!(member) do
             ::Members::DestroyService.new(member, current_user: current_user,

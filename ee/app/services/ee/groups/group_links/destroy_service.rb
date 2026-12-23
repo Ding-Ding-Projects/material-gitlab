@@ -46,7 +46,7 @@ module EE
 
           return unless gitlab_com_subscription?
 
-          GitlabSubscriptions::AddOnPurchases::RefreshUserAssignmentsWorker
+          ::GitlabSubscriptions::AddOnPurchases::RefreshUserAssignmentsWorker
             .perform_async(namespace.id)
         end
 

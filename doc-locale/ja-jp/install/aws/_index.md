@@ -1,7 +1,7 @@
 ---
 stage: GitLab Delivery
 group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLabが提供するコミュニティAMIを使用して、AWSにGitLabをインストールします。
 title: Amazon Web Services（AWS）にGitLab POCをインストールする
 ---
@@ -525,7 +525,7 @@ Route 53ダッシュボードで、左側のナビゲーションバーの**Host
    1. **Routing Policy**: ここでは**Simple**を使用しますが、ユースケースに応じて別のポリシーを選択することもできます。
    1. **Evaluate Target Health**: この値は**No**に設定しますが、ターゲットヘルスに基づいてロードバランサーがトラフィックをルーティングするよう設定することもできます。
    1. **Create**を選択します。
-1. Route 53を通じてドメインを登録した場合、これで完了です。別のドメインレジストラを使用している場合は、そのドメインレジストラでDNSレコードを更新する必要があります。これを行うには、次の手順に従います。
+1. Route 53を通じてドメインを登録した場合、これで完了です。別のドメインレジストラを使用している場合は、そのドメインレジストラでDNSレコードを更新する必要があります。次のことを行う必要があります:
    1. **Hosted zones**を選択し、先ほど追加したドメインを選択します。
    1. `NS`レコードの一覧が表示されます。ドメインレジストラの管理者パネルから、これらの各`NS`レコードをドメインのDNSレコードに追加します。この手順は、ドメインレジストラによって異なる場合があります。行き詰まった場合は、**「レジストラの名前」DNSレコードの追加**をGoogleで検索すると、ドメインレジストラに固有のヘルプ記事が見つかります。
 

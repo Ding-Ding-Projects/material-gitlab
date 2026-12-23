@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Memory::Watchdog::MonitorState do
+RSpec.describe Gitlab::Memory::Watchdog::MonitorState, feature_category: :durability_metrics do
   let(:max_strikes) { 2 }
   let(:payload) { { message: 'DummyMessage' } }
   let(:threshold_violated) { true }

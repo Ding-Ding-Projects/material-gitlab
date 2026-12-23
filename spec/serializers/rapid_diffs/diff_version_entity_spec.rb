@@ -10,16 +10,10 @@ RSpec.describe RapidDiffs::DiffVersionEntity, feature_category: :code_review_wor
   let_it_be(:diff_1) { build_stubbed(:merge_request_diff, merge_request: merge_request) }
   let_it_be(:diff_2) { build_stubbed(:merge_request_diff, merge_request: merge_request, head_commit_sha: 'abc123def') }
 
-  let(:merge_request_diffs) { [diff_2, diff_1] }
-  let(:diff_id) { nil }
-  let(:start_sha) { nil }
-
   let(:options) do
     {
       merge_request: merge_request,
-      merge_request_diffs: merge_request_diffs,
-      diff_id: diff_id,
-      start_sha: start_sha
+      version_indexes: { diff_2.id => 2, diff_1.id => 1 }
     }
   end
 
@@ -43,23 +37,39 @@ RSpec.describe RapidDiffs::DiffVersionEntity, feature_category: :code_review_wor
   end
 
   describe 'version_index' do
-    it 'returns the calculated version index' do
+    it 'returns the index for this version' do
       expect(serialized[:version_index]).to eq(2)
     end
 
-    context 'when diff is not included in merge_request_diffs list' do
+    context 'when diff has no index' do
       let(:merge_request_diff) { build_stubbed(:merge_request_diff, merge_request: merge_request) }
 
       it 'returns nil' do
         expect(serialized[:version_index]).to be_nil
       end
     end
+  end
 
-    context 'when there is only 1 merge request diff' do
-      let(:merge_request_diffs) { [diff_2] }
+  describe 'latest' do
+    before do
+      allow(merge_request).to receive(:latest_merge_request_diff_id).and_return(diff_2.id)
+    end
 
-      it 'returns nil' do
-        expect(serialized[:version_index]).to be_nil
+    it 'returns true for the latest diff' do
+      expect(serialized[:latest]).to be(true)
+    end
+
+    it 'does not read the diff through its merge_request' do
+      expect(merge_request_diff).not_to receive(:merge_request)
+
+      serialized
+    end
+
+    context 'when the diff is an older version' do
+      let(:merge_request_diff) { diff_1 }
+
+      it 'returns false' do
+        expect(serialized[:latest]).to be(false)
       end
     end
   end

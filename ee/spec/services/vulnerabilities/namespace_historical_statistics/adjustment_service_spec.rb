@@ -72,7 +72,7 @@ RSpec.describe Vulnerabilities::NamespaceHistoricalStatistics::AdjustmentService
     end
 
     context 'when there is vulnerability_statistic record for project' do
-      let!(:vulnerability_statistic) do
+      let_it_be(:vulnerability_statistic) do
         create(:vulnerability_statistic, project: project, total: 2, critical: 1, high: 1)
       end
 
@@ -89,7 +89,7 @@ RSpec.describe Vulnerabilities::NamespaceHistoricalStatistics::AdjustmentService
       end
 
       context 'when there is already a vulnerability_historical_statistic record for project' do
-        let!(:vulnerability_historical_statistic) { create(:vulnerability_historical_statistic, project: project) }
+        let_it_be(:vulnerability_historical_statistic) { create(:vulnerability_historical_statistic, project: project) }
 
         it 'does not create a new record in database' do
           expect { adjust_statistics }.not_to change { Vulnerabilities::Statistic.count }

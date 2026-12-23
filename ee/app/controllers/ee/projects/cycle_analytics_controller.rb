@@ -9,11 +9,17 @@ module EE
 
       override :value_stream
       def value_stream
-        return super unless params[:value_stream_id]
+        return super unless value_stream_id_param
 
-        project.project_namespace.value_streams.find_by_id(params[:value_stream_id])
+        project.project_namespace.value_streams.find_by_id(value_stream_id_param)
       end
       strong_memoize_attr :value_stream
+
+      private
+
+      def value_stream_id_param
+        params.permit(:value_stream_id)[:value_stream_id]
+      end
     end
   end
 end

@@ -2,7 +2,7 @@ import { shallowMount } from '@vue/test-utils';
 import { extendedWrapper } from 'helpers/vue_test_utils_helper';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import JobCell from '~/ci/jobs_page/components/job_cells/job_cell.vue';
-import CommitPopover from '~/vue_shared/components/source_viewer/components/commit_popover.vue';
+import CommitPopover from '~/vue_shared/components/commit_popover.vue';
 import { mockJobsNodes, mockJobsNodesAsGuest } from 'jest/ci/jobs_mock_data';
 
 describe('Job Cell', () => {
@@ -84,18 +84,26 @@ describe('Job Cell', () => {
       });
     });
 
-    it('displays fork icon when job is not created by tag', () => {
-      createComponent();
+    describe('when job is not created by tag', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findForkIcon().exists()).toBe(true);
-      expect(findLabelIcon().exists()).toBe(false);
+      it('displays fork icon', () => {
+        expect(findForkIcon().exists()).toBe(true);
+        expect(findLabelIcon().exists()).toBe(false);
+      });
     });
 
-    it('displays label icon when job is created by a tag', () => {
-      createComponent(jobCreatedByTag);
+    describe('when job is created by a tag', () => {
+      beforeEach(() => {
+        createComponent(jobCreatedByTag);
+      });
 
-      expect(findLabelIcon().exists()).toBe(true);
-      expect(findForkIcon().exists()).toBe(false);
+      it('displays label icon', () => {
+        expect(findLabelIcon().exists()).toBe(true);
+        expect(findForkIcon().exists()).toBe(false);
+      });
     });
   });
 
@@ -125,7 +133,7 @@ describe('Job Cell', () => {
         createComponent();
       });
 
-      it('renders CommitPopover when pipeline commit exists', () => {
+      it('renders CommitPopover for a job with a pipeline commit', () => {
         expect(findCommitPopover().exists()).toBe(true);
       });
 

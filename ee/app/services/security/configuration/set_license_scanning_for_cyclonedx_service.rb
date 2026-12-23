@@ -4,9 +4,10 @@ module Security
   module Configuration
     class SetLicenseScanningForCyclonedxService
       def self.execute(namespace:, enable:)
+        setting = namespace.security_setting || namespace.build_security_setting
         ServiceResponse.success(
           payload: {
-            enabled: namespace.security_setting.set_license_scanning_for_cyclonedx!(
+            enabled: setting.set_license_scanning_for_cyclonedx!(
               enabled: enable
             ),
             errors: []

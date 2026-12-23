@@ -17,6 +17,47 @@ RSpec.shared_examples 'settings with foundational agents statuses' do
   end
 
   describe '#foundational_agents_statuses=' do
+    it 'accepts hashes with extra keys (name, description)', :aggregate_failures do
+      statuses_with_extra_keys = [
+        {
+          reference: foundational_chat_agent_1_ref,
+          name: foundational_chat_agent_1[:name],
+          description: foundational_chat_agent_1[:description],
+          enabled: true
+        }
+      ]
+
+      instance.foundational_agents_statuses = statuses_with_extra_keys
+
+      records = instance.reload.foundational_agents_status_records
+      expect(records.size).to eq 1
+      expect(records[0].reference).to eq foundational_chat_agent_1_ref
+      expect(records[0].enabled).to be true
+    end
+
+    it 'skips entries with nil enabled (never-configured agents)', :aggregate_failures do
+      statuses_with_nil_enabled = [
+        { reference: foundational_chat_agent_1_ref, enabled: true },
+        { reference: foundational_chat_agent_2_ref, enabled: nil }
+      ]
+
+      instance.foundational_agents_statuses = statuses_with_nil_enabled
+
+      expect(instance.errors[:foundational_agents_statuses]).to be_empty
+      records = instance.reload.foundational_agents_status_records
+      expect(records.map(&:reference)).to contain_exactly(foundational_chat_agent_1_ref)
+    end
+
+    it 'round-trips the full getter output back into the setter', :aggregate_failures do
+      instance.foundational_agents_statuses = valid_enabled_status
+      getter_output = instance.reload.foundational_agents_statuses
+
+      instance.foundational_agents_statuses = getter_output
+
+      expect(instance.errors[:foundational_agents_statuses]).to be_empty
+      expect(instance.reload.foundational_agents_statuses).to eq getter_output
+    end
+
     it 'does not update when value is nil' do
       instance.foundational_agents_statuses = valid_enabled_status
 
@@ -33,6 +74,31 @@ RSpec.shared_examples 'settings with foundational agents statuses' do
       instance.foundational_agents_statuses = []
 
       expect(instance.reload.foundational_agents_status_records).to eq([])
+    end
+
+    it 'updates when value is an empty hash, as for an empty array', :aggregate_failures do
+      instance.foundational_agents_statuses = valid_enabled_status
+
+      instance.foundational_agents_statuses = {}
+
+      expect(instance.errors[:foundational_agents_statuses]).to be_empty
+      expect(instance.reload.foundational_agents_status_records).to eq([])
+    end
+
+    context 'when the value is not an array of hashes' do
+      where(invalid_value: [[''], [nil], ['agent_1'], [['agent_1', true]], 'agent_1', { reference: 'agent_1' }])
+
+      with_them do
+        it 'adds an error and keeps the stored records', :aggregate_failures do
+          instance.foundational_agents_statuses = valid_enabled_status
+
+          instance.foundational_agents_statuses = invalid_value
+
+          expect(instance.errors[:foundational_agents_statuses]).to contain_exactly('must be an array of objects')
+          expect(instance.reload.foundational_agents_status_records.map(&:reference))
+            .to contain_exactly(foundational_chat_agent_1_ref)
+        end
+      end
     end
 
     it 'rollbacks if an error happens' do
@@ -88,6 +154,10 @@ RSpec.shared_examples 'settings with foundational agents statuses' do
       expect(agent_2_status[:enabled]).to be_nil
     end
   end
+end
+
+RSpec.shared_examples 'foundational agents statuses overridden by records' do
+  include_context 'with mocked Foundational Chat Agents'
 
   describe '#enabled_foundational_agents' do
     subject(:enabled_agents_references) { instance.enabled_foundational_agents.map(&:reference) }
@@ -210,14 +280,119 @@ RSpec.shared_examples 'settings with foundational agents statuses' do
     end
 
     where(:status_exists, :status_enabled, :default_enabled, :expected_result) do
-      false  | nil    | true  | true
-      false  |  nil   | false |  false
-      true   |  true  | false |  true
-      true   |  false | true  |  false
+      false  | nil | true | true
+      false  | nil   | false | false
+      true   | true  | false | true
+      true   | false | true  | false
     end
 
     with_them do
       it { is_expected.to be expected_result }
+    end
+  end
+end
+
+RSpec.shared_examples 'foundational agents statuses gated by the switch' do
+  include_context 'with mocked Foundational Chat Agents'
+
+  describe '#enabled_foundational_agents' do
+    subject(:enabled_agents_references) { instance.enabled_foundational_agents.map(&:reference) }
+
+    let(:foundational_agents_statuses) { [] }
+    let(:default_enabled) { true }
+
+    before do
+      allow(instance).to receive(:foundational_agents_default_enabled).and_return(default_enabled)
+      instance.foundational_agents_statuses = foundational_agents_statuses
+    end
+
+    context 'when no status records exist' do
+      it 'returns all agents while the switch is on' do
+        is_expected.to contain_exactly('chat', foundational_chat_agent_1_ref, foundational_chat_agent_2_ref)
+      end
+
+      context 'when the switch is off' do
+        let(:default_enabled) { false }
+
+        it 'returns only Duo Chat' do
+          is_expected.to contain_exactly('chat')
+        end
+      end
+    end
+
+    context 'when an agent opted out' do
+      let(:foundational_agents_statuses) do
+        [
+          { reference: foundational_chat_agent_1_ref, enabled: true },
+          { reference: foundational_chat_agent_2_ref, enabled: false }
+        ]
+      end
+
+      it 'leaves that agent out while the switch is on' do
+        is_expected.to contain_exactly('chat', foundational_chat_agent_1_ref)
+      end
+
+      context 'when the switch is off' do
+        let(:default_enabled) { false }
+
+        it 'returns only Duo Chat, even for the agent with enabled: true' do
+          is_expected.to contain_exactly('chat')
+        end
+      end
+    end
+
+    context 'when every agent opted out' do
+      let(:foundational_agents_statuses) do
+        [
+          { reference: foundational_chat_agent_1_ref, enabled: false },
+          { reference: foundational_chat_agent_2_ref, enabled: false }
+        ]
+      end
+
+      it 'returns only Duo Chat' do
+        is_expected.to contain_exactly('chat')
+      end
+    end
+  end
+
+  describe '#foundational_agent_enabled?' do
+    using RSpec::Parameterized::TableSyntax
+
+    subject(:agent_enabled) { instance.foundational_agent_enabled?(agent_reference) }
+
+    let(:agent_reference) { foundational_chat_agent_1_ref }
+
+    before do
+      allow(instance).to receive(:foundational_agents_default_enabled).and_return(default_enabled)
+
+      instance.foundational_agents_statuses = [{ reference: foundational_chat_agent_1_ref, enabled: status_enabled }]
+    end
+
+    where(:status_enabled, :default_enabled, :expected_result) do
+      nil   | true  | true
+      nil   | false | false
+      true  | true  | true
+      true  | false | false
+      false | true  | false
+      false | false | false
+    end
+
+    with_them do
+      it { is_expected.to be expected_result }
+    end
+  end
+
+  describe '#foundational_agent_enabled? for Duo Chat' do
+    before do
+      allow(instance).to receive(:foundational_agents_default_enabled).and_return(false)
+    end
+
+    it 'stays enabled for both chat agents while the switch is off' do
+      enabled = ::Ai::FoundationalChatAgent::CHAT_REFERENCES.map do |reference|
+        instance.foundational_agent_enabled?(reference)
+      end
+
+      expect(enabled).to all(be(true))
     end
   end
 end

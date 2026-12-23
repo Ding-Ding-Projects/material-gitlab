@@ -24,7 +24,6 @@ RSpec.describe Gitlab::SegmentedExport::SegmentExporterService, feature_category
           end_id: vulnerability_reads.second.id)
       end
 
-      let(:export_service_mock) { instance_double(VulnerabilityExports::ExportService, export_segment: true) }
       let(:service_object) { described_class.new(vulnerability_export, [export_part_1.id, export_part_2.id]) }
 
       subject(:export_segment) { service_object.execute }

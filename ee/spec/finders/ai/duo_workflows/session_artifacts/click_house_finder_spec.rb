@@ -27,6 +27,12 @@ RSpec.describe Ai::DuoWorkflows::SessionArtifacts::ClickHouseFinder, feature_cat
     expect(result.to_sql).to include('_siphon_deleted')
   end
 
+  it 'excludes invoker-private messaging sessions by adapter key', :aggregate_failures do
+    expect(result.to_sql).to include('JSONExtractString')
+    expect(result.to_sql).to match(/`messaging_adapter`\s+IN\s+\('slack'\)/i)
+    expect(result.to_sql).not_to include('gitlab_duo_note')
+  end
+
   it 'orders by updated_at DESC then id DESC' do
     expect(result.to_sql).to match(/ORDER BY.*updated_at.*DESC.*id.*DESC/im)
   end
@@ -34,6 +40,10 @@ RSpec.describe Ai::DuoWorkflows::SessionArtifacts::ClickHouseFinder, feature_cat
   it 'deduplicates rows using argMax and GROUP BY', :aggregate_failures do
     expect(result.to_sql).to include('argMax')
     expect(result.to_sql).to include('GROUP BY')
+  end
+
+  it 'projects agent_type for the type layer' do
+    expect(result.to_sql).to include('agent_type')
   end
 
   context 'with workflowDefinition filter' do
@@ -62,6 +72,15 @@ RSpec.describe Ai::DuoWorkflows::SessionArtifacts::ClickHouseFinder, feature_cat
       expect(result.to_sql).to include(project.project_namespace.traversal_path(with_organization: true))
     end
 
+    context 'when the project path differs in casing from the stored path' do
+      let(:params) { { project_path: project.full_path.upcase } }
+
+      it 'filters by project traversal path in the inner query', :aggregate_failures do
+        expect(result.to_sql).not_to include('`id` = 0')
+        expect(result.to_sql).to include(project.project_namespace.traversal_path(with_organization: true))
+      end
+    end
+
     context 'when the project path does not resolve' do
       let(:params) { { project_path: 'nonexistent/path' } }
 
@@ -73,6 +92,15 @@ RSpec.describe Ai::DuoWorkflows::SessionArtifacts::ClickHouseFinder, feature_cat
 
   context 'with not: { projectPath } filter' do
     let(:params) { { not: { project_path: project.full_path } } }
+
+    it 'excludes by project traversal path in the inner query', :aggregate_failures do
+      expect(result.to_sql).to include('not(startsWith')
+      expect(result.to_sql).to include(project.project_namespace.traversal_path(with_organization: true))
+    end
+  end
+
+  context 'with not: { projectPath } filter differing in casing from the stored path' do
+    let(:params) { { not: { project_path: project.full_path.upcase } } }
 
     it 'excludes by project traversal path in the inner query', :aggregate_failures do
       expect(result.to_sql).to include('not(startsWith')
@@ -102,6 +130,32 @@ RSpec.describe Ai::DuoWorkflows::SessionArtifacts::ClickHouseFinder, feature_cat
 
     it 'filters by created_at' do
       expect(result.to_sql).to include('created_at')
+    end
+  end
+
+  context 'with agent_type filter' do
+    context 'when :none' do
+      let(:params) { { agent_type_filter: :none } }
+
+      it 'filters to a NULL agent_type' do
+        expect(result.to_sql).to match(/`agent_type`\s+IS\s+NULL/i)
+      end
+    end
+
+    context 'when :any' do
+      let(:params) { { agent_type_filter: :any } }
+
+      it 'filters to a non-NULL agent_type' do
+        expect(result.to_sql).to match(/`agent_type`\s+IS\s+NOT\s+NULL/i)
+      end
+    end
+
+    context 'when nil' do
+      let(:params) { { agent_type_filter: nil } }
+
+      it 'does not filter by agent_type' do
+        expect(result.to_sql).not_to match(/`agent_type`\s+IS\s+(NOT\s+)?NULL/i)
+      end
     end
   end
 

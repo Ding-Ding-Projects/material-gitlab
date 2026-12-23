@@ -4,15 +4,15 @@ require 'spec_helper'
 
 RSpec.describe Snippets::BulkDestroyService, feature_category: :source_code_management do
   let_it_be(:project) { create(:project) }
+  let_it_be_with_reload(:user) { create(:user) }
 
-  let(:user) { create(:user) }
-  let!(:personal_snippet) { create(:personal_snippet, :repository, author: user) }
-  let!(:project_snippet) { create(:project_snippet, :repository, project: project, author: user) }
+  let!(:personal_snippet) { create(:personal_snippet, :empty_repo, author: user) }
+  let!(:project_snippet) { create(:project_snippet, :empty_repo, project: project, author: user) }
   let(:snippets) { user.snippets }
   let(:gitlab_shell) { Gitlab::Shell.new }
   let(:service_user) { user }
 
-  before do
+  before_all do
     project.add_developer(user)
   end
 
@@ -27,7 +27,7 @@ RSpec.describe Snippets::BulkDestroyService, feature_category: :source_code_mana
 
       aggregate_failures do
         expect do
-          response = subject.execute
+          response = service.execute
         end.to change { Snippet.count }.by(-2)
 
         expect(response).to be_success
@@ -40,8 +40,8 @@ RSpec.describe Snippets::BulkDestroyService, feature_category: :source_code_mana
       loaded_snippets = []
       other_project = create(:project)
       other_project.add_developer(user)
-      create_list(:project_snippet, 2, :repository, project: project, author: user)
-      create(:project_snippet, :repository, project: other_project, author: user)
+      create_list(:project_snippet, 2, :empty_repo, project: project, author: user)
+      create(:project_snippet, :empty_repo, project: other_project, author: user)
 
       allow(::Repositories::DestroyService).to receive(:new) do |repository|
         loaded_snippets << repository.container
@@ -69,8 +69,8 @@ RSpec.describe Snippets::BulkDestroyService, feature_category: :source_code_mana
 
     it 'destroys snippet records in batches', :aggregate_failures do
       response = nil
-      create(:personal_snippet, :repository, author: user)
-      create(:project_snippet, :repository, project: project, author: user)
+      create(:personal_snippet, :empty_repo, author: user)
+      create(:project_snippet, :empty_repo, project: project, author: user)
       stub_const("#{described_class}::BATCH_SIZE", 2)
 
       recorder = ActiveRecord::QueryRecorder.new do
@@ -121,7 +121,7 @@ RSpec.describe Snippets::BulkDestroyService, feature_category: :source_code_mana
       let(:snippets) { Snippet.none }
 
       it 'returns a ServiceResponse success response' do
-        response = subject.execute
+        response = service.execute
 
         expect(response).to be_success
         expect(response.message).to eq 'No snippets found.'
@@ -130,7 +130,7 @@ RSpec.describe Snippets::BulkDestroyService, feature_category: :source_code_mana
 
     shared_examples 'error is raised' do
       it 'returns error' do
-        response = subject.execute
+        response = service.execute
 
         aggregate_failures do
           expect(response).to be_error
@@ -141,8 +141,19 @@ RSpec.describe Snippets::BulkDestroyService, feature_category: :source_code_mana
 
       it 'no record is deleted' do
         expect do
-          subject.execute
+          service.execute
         end.not_to change { Snippet.count }
+      end
+    end
+
+    context 'when the user lacks delete_snippet on one of the snippets' do
+      before do
+        stub_ability(user, project_snippet, delete_snippet: false)
+      end
+
+      it_behaves_like 'error is raised' do
+        let(:error_message) { described_class::NO_ACCESS_ERROR[:message] }
+        let(:error_reason) { described_class::NO_ACCESS_ERROR[:reason] }
       end
     end
 
@@ -155,14 +166,14 @@ RSpec.describe Snippets::BulkDestroyService, feature_category: :source_code_mana
       end
 
       context 'when skip_authorization option is passed' do
-        subject { described_class.new(service_user, snippets).execute(skip_authorization: true) }
+        subject(:bulk_destroy) { described_class.new(service_user, snippets).execute(skip_authorization: true) }
 
         it 'returns a ServiceResponse success response' do
-          expect(subject).to be_success
+          expect(bulk_destroy).to be_success
         end
 
         it 'deletes all the snippets that belong to the user' do
-          expect { subject }.to change { Snippet.count }.by(-2)
+          expect { bulk_destroy }.to change { Snippet.count }.by(-2)
         end
       end
     end
@@ -204,7 +215,7 @@ RSpec.describe Snippets::BulkDestroyService, feature_category: :source_code_mana
         expect(::Repositories::DestroyService).to receive(:new).with(snippet_without_repo.repository).and_call_original
 
         expect do
-          response = subject.execute
+          response = service.execute
         end.to change { Snippet.count }.by(-3)
 
         expect(response).to be_success
@@ -212,7 +223,7 @@ RSpec.describe Snippets::BulkDestroyService, feature_category: :source_code_mana
     end
   end
 
-  def repository_exists?(snippet, path = snippet.disk_path + ".git")
+  def repository_exists?(snippet, path = "#{snippet.disk_path}.git")
     gitlab_shell.repository_exists?(snippet.snippet_repository.shard_name, path)
   end
 end

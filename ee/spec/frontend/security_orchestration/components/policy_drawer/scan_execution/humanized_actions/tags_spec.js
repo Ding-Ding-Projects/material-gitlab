@@ -15,10 +15,14 @@ describe('PolicyDrawerTags', () => {
 
   const findBadges = () => wrapper.findAllComponents(GlBadge);
 
-  it('renders nothing when action has no tags', () => {
-    createComponent([]);
+  describe('when action has no tags', () => {
+    beforeEach(() => {
+      createComponent([]);
+    });
 
-    expect(findBadges()).toHaveLength(0);
+    it('renders nothing', () => {
+      expect(findBadges()).toHaveLength(0);
+    });
   });
 
   it('renders badges for each tag', () => {

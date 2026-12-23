@@ -9,7 +9,7 @@ import {
 import { isNumber } from 'lodash-es';
 import ChartSkeletonLoader from '~/vue_shared/components/resizable_chart/skeleton_loader.vue';
 import ChartTooltipText from 'ee/analytics/shared/components/chart_tooltip_text.vue';
-import { visitUrl, mergeUrlParams, joinPaths } from '~/lib/utils/url_utility';
+import { visitUrl, mergeUrlParams } from '~/lib/utils/url_utility';
 
 import {
   CHART_TYPES,
@@ -38,6 +38,7 @@ const extractDataSeriesTooltipValue = (seriesData) => {
 };
 
 export default {
+  name: 'InsightsChart',
   components: {
     GlColumnChart,
     GlLineChart,
@@ -166,22 +167,12 @@ export default {
     supportsDrillDown() {
       return INSIGHTS_CHARTS_SUPPORT_DRILLDOWN.includes(this.dataSourceType);
     },
-    namespacePath() {
-      return this.isProject ? this.fullPath : joinPaths('groups', this.fullPath);
-    },
-    drillThroughPathSuffix() {
-      const { groupPathSuffix, projectPathSuffix } =
-        INSIGHTS_CHART_ITEM_SETTINGS[this.dataSourceType];
-
-      return this.isProject ? projectPathSuffix : groupPathSuffix;
-    },
     chartItemUrl() {
-      return joinPaths(
-        '/',
-        gon.relative_url_root || '',
-        this.namespacePath,
-        this.drillThroughPathSuffix,
-      );
+      const { groupDrillDownPath, projectDrillDownPath } =
+        INSIGHTS_CHART_ITEM_SETTINGS[this.dataSourceType];
+      const drillDownPath = this.isProject ? projectDrillDownPath : groupDrillDownPath;
+
+      return drillDownPath(this.fullPath);
     },
     hasFilterLabels() {
       return Boolean(this.filterLabels.length);
@@ -190,7 +181,7 @@ export default {
       return Boolean(this.collectionLabels.length);
     },
   },
-  beforeDestroy() {
+  beforeUnmount() {
     if (this.chart && this.supportsDrillDown) {
       this.chart.off('mouseover', this.onChartDataSeriesMouseOver);
       this.chart.off('mouseout', this.onChartDataSeriesMouseOut);
@@ -293,7 +284,7 @@ export default {
       :y-axis-title="data.yAxisTitle"
       :option="chartOptions"
       @created="onChartCreated"
-      @chartItemClicked="onChartItemClicked"
+      @chart-item-clicked="onChartItemClicked"
     />
     <gl-stacked-column-chart
       v-else-if="loaded && isStackedColumnChart"
@@ -307,7 +298,7 @@ export default {
       :option="chartOptions"
       :format-tooltip-text="formatBarChartTooltip"
       @created="onChartCreated"
-      @chartItemClicked="onChartItemClicked"
+      @chart-item-clicked="onChartItemClicked"
     >
       <template #tooltip-title>{{ tooltipTitle }}</template>
       <template #tooltip-content>
@@ -333,7 +324,7 @@ export default {
         :format-tooltip-text="formatTooltipText"
         show-legend
         @created="onChartCreated"
-        @chartItemClicked="onChartItemClicked"
+        @chart-item-clicked="onChartItemClicked"
       >
         <template #tooltip-title> {{ tooltipTitle }} </template>
         <template #tooltip-content>

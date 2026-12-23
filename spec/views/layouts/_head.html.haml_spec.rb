@@ -6,8 +6,10 @@ RSpec.describe 'layouts/_head', feature_category: :design_system do
   include StubConfiguration
 
   before do
-    allow(view).to receive(:current_application_settings).and_return(Gitlab::CurrentSettings.current_application_settings)
-    allow(view).to receive(:experiment_enabled?).and_return(false)
+    allow(view).to receive_messages(
+      current_application_settings: Gitlab::CurrentSettings.current_application_settings,
+      experiment_enabled?: false
+    )
   end
 
   it 'escapes HTML-safe strings in page_title' do
@@ -56,22 +58,22 @@ RSpec.describe 'layouts/_head', feature_category: :design_system do
 
   it 'adds selected syntax highlight stylesheet' do
     allow_any_instance_of(PreferencesHelper).to receive(:user_application_system_mode?).and_return(false)
-    allow_any_instance_of(PreferencesHelper).to receive(:user_color_scheme).and_return("solarised-light")
+    allow_any_instance_of(PreferencesHelper).to receive(:user_color_scheme).and_return("solarized-light")
 
     render
 
-    expect(rendered).to match(%r{highlight/themes/solarised-light})
+    expect(rendered).to match(%r{highlight/themes/solarized-light})
   end
 
   it 'adds selected syntax highlight stylesheet in system mode' do
     allow_any_instance_of(PreferencesHelper).to receive(:user_application_system_mode?).and_return(true)
-    allow_any_instance_of(PreferencesHelper).to receive(:user_light_color_scheme).and_return("solarised-light")
-    allow_any_instance_of(PreferencesHelper).to receive(:user_dark_color_scheme).and_return("solarised-dark")
+    allow_any_instance_of(PreferencesHelper).to receive(:user_light_color_scheme).and_return("solarized-light")
+    allow_any_instance_of(PreferencesHelper).to receive(:user_dark_color_scheme).and_return("solarized-dark")
 
     render
 
-    expect(rendered).to match(%r{highlight/themes/solarised-light.*prefers-color-scheme: light})
-    expect(rendered).to match(%r{highlight/themes/solarised-dark.*prefers-color-scheme: dark})
+    expect(rendered).to match(%r{highlight/themes/solarized-light.*prefers-color-scheme: light})
+    expect(rendered).to match(%r{highlight/themes/solarized-dark.*prefers-color-scheme: dark})
   end
 
   context 'for apple touch icon' do
@@ -80,7 +82,7 @@ RSpec.describe 'layouts/_head', feature_category: :design_system do
         render
         expect(rendered).to include(
           "<link rel=\"apple-touch-icon\" type=\"image/x-icon\" " \
-          "href=\"/assets/apple-touch-icon-b049d4bc0dd9626f31db825d61880737befc7835982586d015bded10b4435460.png\" />"
+          "href=\"/assets/apple-touch-icon-f4963823b1a4f535d86f82a0376518e9018035335de1a094fb51d29c0d7732f6.png\" />"
         )
       end
     end
@@ -122,8 +124,10 @@ RSpec.describe 'layouts/_head', feature_category: :design_system do
 
     before do
       allow(ActionController::Base).to receive(:asset_host).and_return(asset_host)
-      allow(Gitlab::CurrentSettings).to receive(:snowplow_enabled?).and_return(true)
-      allow(Gitlab::CurrentSettings).to receive(:snowplow_collector_hostname).and_return(snowplow_collector_hostname)
+      allow(Gitlab::CurrentSettings).to receive_messages(
+        snowplow_enabled?: true,
+        snowplow_collector_hostname: snowplow_collector_hostname
+      )
     end
 
     it 'adds a snowplow script tag with asset host' do
@@ -188,6 +192,42 @@ RSpec.describe 'layouts/_head', feature_category: :design_system do
       render
 
       expect(rendered).to include('content="width=device-width, initial-scale=1, maximum-scale=1"')
+    end
+  end
+
+  context 'for view transitions' do
+    context 'when view_transitions feature flag is enabled' do
+      it 'adds the @view-transition CSS rule' do
+        render
+
+        expect(rendered).to match('@view-transition')
+        expect(rendered).to match('navigation: auto')
+      end
+
+      it 'loads the super_sidebar bundle as render-blocking' do
+        render
+
+        expect(rendered).to match(%r{super_sidebar.*blocking="render"})
+      end
+    end
+
+    context 'when view_transitions feature flag is disabled' do
+      before do
+        stub_feature_flags(view_transitions: false)
+      end
+
+      it 'does not add the @view-transition CSS rule' do
+        render
+
+        expect(rendered).not_to match('@view-transition')
+      end
+
+      it 'loads the super_sidebar bundle without render-blocking' do
+        render
+
+        expect(rendered).to match('super_sidebar')
+        expect(rendered).not_to match(%r{super_sidebar.*blocking="render"})
+      end
     end
   end
 

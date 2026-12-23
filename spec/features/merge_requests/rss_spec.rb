@@ -19,7 +19,7 @@ RSpec.describe 'Project Merge Requests RSS', feature_category: :code_review_work
     before do
       sign_in(user)
       visit path
-      click_button 'Actions', match: :first
+      click_button 'More actions', match: :first
     end
 
     it_behaves_like "it has an RSS link with current_user's feed token"
@@ -29,7 +29,7 @@ RSpec.describe 'Project Merge Requests RSS', feature_category: :code_review_work
   context 'when signed out', :js do
     before do
       visit path
-      click_button 'Actions', match: :first
+      click_button 'More actions', match: :first
     end
 
     it_behaves_like "it has an RSS link without a feed token"
@@ -37,7 +37,7 @@ RSpec.describe 'Project Merge Requests RSS', feature_category: :code_review_work
   end
 
   describe 'feeds' do
-    it_behaves_like 'updates atom feed link', :project do
+    it_behaves_like 'updates atom feed link', :project, actions_button: 'More actions' do
       let(:path) { project_merge_requests_path(project, assignee_id: user.id) }
     end
   end

@@ -3,30 +3,15 @@
 require 'spec_helper'
 
 RSpec.describe 'GFM autocomplete', :js, feature_category: :portfolio_management do
-  include Features::AutocompleteHelpers
-
   let_it_be(:user) { create(:user, name: '💃speciąl someone💃', username: 'someone.special') }
   let_it_be(:group) { create(:group, maintainers: user) }
   let_it_be(:epic) { create(:epic, group: group) }
 
   before do
+    # The browser would otherwise reuse a cached label list from an earlier example
+    stub_const("AutocompleteSources::ExpiresIn::AUTOCOMPLETE_EXPIRES_IN", 0)
     stub_licensed_features(epics: true)
     sign_in(user)
-  end
-
-  context 'for a new epic' do
-    let_it_be(:label) { create(:group_label, group: group) }
-
-    before do
-      visit new_group_epic_path(group)
-      wait_for_requests
-    end
-
-    it 'opens quick action autocomplete in the description field' do
-      fill_in 'Description', with: '/la'
-
-      expect(find_highlighted_autocomplete_item).to have_text('/label')
-    end
   end
 
   context 'for an existing epic' do
@@ -34,14 +19,6 @@ RSpec.describe 'GFM autocomplete', :js, feature_category: :portfolio_management 
       visit group_epic_path(group, epic)
 
       wait_for_requests
-    end
-
-    it 'opens quick action autocomplete when updating description' do
-      click_button 'Edit title and description'
-
-      fill_in 'Description', with: '/'
-
-      expect(find_autocomplete_menu).to be_visible
     end
 
     describe 'issuables' do
@@ -133,9 +110,8 @@ RSpec.describe 'GFM autocomplete', :js, feature_category: :portfolio_management 
       end
 
       context 'when some labels are assigned' do
-        before do
-          epic.labels << [backend]
-        end
+        # Assign the labels before the outer `before` loads the page
+        let_it_be(:epic) { create(:epic, group: group, labels: [backend]) }
 
         it 'shows all labels for ~' do
           fill_in _('Add a reply'), with: '~'
@@ -145,7 +121,7 @@ RSpec.describe 'GFM autocomplete', :js, feature_category: :portfolio_management 
           expect_resources(shown: [backend, bug, feature_proposal])
         end
 
-        it 'shows only unset labels for /label ~', quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/449075' do
+        it 'shows only unset labels for /label ~' do
           fill_in _('Add a reply'), with: '/label ~'
 
           wait_for_requests
@@ -161,7 +137,7 @@ RSpec.describe 'GFM autocomplete', :js, feature_category: :portfolio_management 
           expect_resources(shown: [backend, bug, feature_proposal])
         end
 
-        it 'shows only set labels for /unlabel ~', quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/444686' do
+        it 'shows only set labels for /unlabel ~' do
           fill_in _('Add a reply'), with: '/unlabel ~'
 
           wait_for_requests
@@ -171,9 +147,8 @@ RSpec.describe 'GFM autocomplete', :js, feature_category: :portfolio_management 
       end
 
       context 'when all labels are assigned' do
-        before do
-          epic.labels << [backend, bug, feature_proposal]
-        end
+        # Assign the labels before the outer `before` loads the page
+        let_it_be(:epic) { create(:epic, group: group, labels: [backend, bug, feature_proposal]) }
 
         it 'shows all labels for ~' do
           fill_in _('Add a reply'), with: '~'
@@ -183,7 +158,7 @@ RSpec.describe 'GFM autocomplete', :js, feature_category: :portfolio_management 
           expect_resources(shown: [backend, bug, feature_proposal])
         end
 
-        it 'shows no labels for /label ~', quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/449075' do
+        it 'shows no labels for /label ~' do
           fill_in _('Add a reply'), with: '/label ~'
 
           wait_for_requests
@@ -199,7 +174,7 @@ RSpec.describe 'GFM autocomplete', :js, feature_category: :portfolio_management 
           expect_resources(shown: [backend, bug, feature_proposal])
         end
 
-        it 'shows all labels for /unlabel ~', quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/456464' do
+        it 'shows all labels for /unlabel ~' do
           fill_in _('Add a reply'), with: '/unlabel ~'
           wait_for_requests
 
@@ -215,13 +190,13 @@ RSpec.describe 'GFM autocomplete', :js, feature_category: :portfolio_management 
     # rubocop: disable RSpec/AvoidConditionalStatements -- needs refactoring into separate methods
     page.within('.atwho-container') do
       if shown
-        expect(page).to have_selector('.atwho-view li', count: shown.size)
-        shown.each { |resource| expect(page).to have_content(resource.title) }
+        expect(page).to have_css('.atwho-view li', count: shown.size)
+        shown.each { |resource| expect(page).to have_text(resource.title) }
       end
 
       if not_shown
-        expect(page).not_to have_selector('.atwho-view li') unless shown
-        not_shown.each { |resource| expect(page).not_to have_content(resource.title) }
+        expect(page).to have_no_css('.atwho-view li') unless shown
+        not_shown.each { |resource| expect(page).to have_no_text(resource.title) }
       end
     end
     # rubocop: enable RSpec/AvoidConditionalStatements

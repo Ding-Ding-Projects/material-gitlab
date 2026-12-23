@@ -15,7 +15,9 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
     it 'has one `parent_link`' do
       is_expected.to have_one(:parent_link)
         .class_name('::WorkItems::ParentLink')
-        .with_foreign_key('work_item_id')
+        .inverse_of(:work_item)
+
+      expect(described_class.reflect_on_association(:parent_link).foreign_key).to eq('work_item_id')
     end
 
     it 'has many `work_item_children`' do
@@ -86,8 +88,8 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
   end
 
   describe ".with_enabled_widget_definition" do
-    let_it_be(:issue) { create(:work_item, :issue) }
-    let_it_be(:task) { create(:work_item, :task) }
+    let_it_be(:issue) { create(:work_item, :issue, project: reusable_project) }
+    let_it_be(:task) { create(:work_item, :task, project: reusable_project) }
 
     subject(:with_enabled_widget_definition) { described_class.with_enabled_widget_definition(:iteration) }
 
@@ -106,10 +108,9 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
 
   describe '.with_parent_ids' do
     let_it_be(:parent_item) { create(:work_item, :issue, project: reusable_project) }
+    let_it_be(:child_item) { create(:work_item, :task, project: reusable_project) }
 
     context 'when given valid parent IDs' do
-      let_it_be(:child_item) { create(:work_item, :task, project: reusable_project) }
-
       before do
         create(:parent_link, work_item_parent: parent_item, work_item: child_item)
       end
@@ -120,8 +121,6 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
     end
 
     context 'when work item does not have parent link' do
-      let_it_be(:work_item_without_parent) { create(:work_item, :task, project: reusable_project) }
-
       it 'does not return the work item' do
         expect(described_class.with_work_item_parent_ids([parent_item.id])).to be_empty
       end
@@ -129,16 +128,16 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
   end
 
   describe '.with_group_level_and_project_issues_enabled' do
-    let_it_be(:group) { create(:group) }
-    let_it_be(:project_with_issues, freeze: false) { create(:project, group: group) }
-    let_it_be(:project_without_issues, freeze: false) { create(:project, group: group) }
+    let_it_be(:group) { reusable_group }
+    let_it_be(:creator) { reusable_project.creator }
+    let_it_be(:project_with_issues) { reusable_project }
+    let_it_be(:project_without_issues, freeze: false) { create(:project, group: group, creator: creator) }
 
-    let_it_be(:group_work_item) { create(:work_item, namespace: group) }
+    let_it_be(:group_work_item) { create(:work_item, namespace: group, author: creator) }
     let_it_be(:project_with_issues_work_item) { create(:work_item, :issue, project: project_with_issues) }
     let_it_be(:project_without_issues_work_item) { create(:work_item, :issue, project: project_without_issues) }
 
     before_all do
-      project_with_issues.project_feature.update!(issues_access_level: ProjectFeature::ENABLED)
       project_without_issues.project_feature.update!(issues_access_level: ProjectFeature::DISABLED)
     end
 
@@ -355,6 +354,28 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
     end
   end
 
+  describe '#has_widget?' do
+    let(:work_item) { build(:work_item) }
+
+    it 'returns true for a widget the type supports' do
+      expect(work_item.has_widget?(:description)).to be(true)
+    end
+
+    it 'returns false for a widget the type does not support' do
+      expect(work_item.has_widget?(:nop)).to be(false)
+    end
+
+    it 'resolves the widget list once for repeated calls' do
+      work_item_type = work_item.work_item_type
+      allow(work_item).to receive(:work_item_type).and_return(work_item_type)
+      expect(work_item_type).to receive(:widgets).once.and_call_original
+
+      work_item.has_widget?(:description)
+      work_item.has_widget?(:labels)
+      work_item.get_widget(:description)
+    end
+  end
+
   describe '#supports_assignee?' do
     WorkItems::TypesFramework::SystemDefined::Type::BASE_TYPES.pluck(:base_type).each do |base_type|
       specify do
@@ -501,7 +522,7 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
         # During the work item transition we also want to track work items as issues
         expect(Gitlab::UsageDataCounters::IssueActivityUniqueCounter).to receive(:track_issue_created_action)
 
-        create(:work_item)
+        create(:work_item, project: reusable_project)
       end
 
       it "triggers an internal event" do
@@ -523,10 +544,9 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
       end
 
       it "triggers an internal event for group-level work items" do
-        group = create(:group)
-        expect { create(:work_item, namespace: group, author: user) }
+        expect { create(:work_item, namespace: reusable_group, author: user) }
           .to trigger_internal_events('users_creating_work_items').with(
-            namespace: group,
+            namespace: reusable_group,
             project: nil,
             user: user,
             additional_properties: {
@@ -538,13 +558,12 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
       it_behaves_like 'internal event tracking' do
         let(:event) { Gitlab::UsageDataCounters::IssueActivityUniqueCounter::ISSUE_CREATED }
         let(:project) { reusable_project }
-        let(:user) { create(:user) }
 
         subject(:service_action) { create(:work_item, project: reusable_project, author: user) }
       end
     end
 
-    context 'work item namespace' do
+    context 'for work item namespace' do
       let(:work_item) { build(:work_item, project: reusable_project) }
 
       it 'sets the namespace_id' do
@@ -560,7 +579,7 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
       end
 
       context 'when existing work item is saved' do
-        let(:work_item) { create(:work_item) }
+        let(:work_item) { create(:work_item, project: reusable_project) }
 
         before do
           work_item.update!(namespace_id: nil)
@@ -589,11 +608,9 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
     subject { work_item.valid? }
 
     describe 'confidentiality' do
-      let_it_be(:project) { create(:project) }
-
       context 'when parent and child are confidential' do
-        let_it_be(:parent, freeze: false) { create(:work_item, confidential: true, project: project) }
-        let_it_be(:child, freeze: false) { create(:work_item, :task, confidential: true, project: project) }
+        let_it_be(:parent, freeze: false) { create(:work_item, confidential: true, project: reusable_project) }
+        let_it_be(:child, freeze: false) { create(:work_item, :task, confidential: true, project: reusable_project) }
         let_it_be(:link) { create(:parent_link, work_item: child, work_item_parent: parent) }
 
         it 'does not allow to make child non-confidential' do
@@ -612,8 +629,8 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
       end
 
       context 'when parent and child are non-confidential' do
-        let_it_be(:parent, freeze: false) { create(:work_item, project: project) }
-        let_it_be(:child, freeze: false) { create(:work_item, :task, project: project) }
+        let_it_be(:parent, freeze: false) { create(:work_item, project: reusable_project) }
+        let_it_be(:child, freeze: false) { create(:work_item, :task, project: reusable_project) }
         let_it_be(:link) { create(:parent_link, work_item: child, work_item_parent: parent) }
 
         it 'does not allow to make parent confidential' do
@@ -633,10 +650,10 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
       end
 
       context 'when creating new child' do
-        let_it_be(:child, freeze: false) { build(:work_item, project: project) }
+        let_it_be(:child, freeze: false) { build(:work_item, project: reusable_project) }
 
         it 'does not allow to set confidential parent' do
-          child.work_item_parent = create(:work_item, confidential: true, project: project)
+          child.work_item_parent = create(:work_item, confidential: true, project: reusable_project)
 
           expect(child).not_to be_valid
           expect(child.errors[:base])
@@ -656,7 +673,7 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
     end
 
     context 'with work item url' do
-      let(:link_reference_url) { 'http://localhost/namespace/project/-/work_items/1' }
+      let(:link_reference_url) { "#{Gitlab.config.gitlab.url}/namespace/project/-/work_items/1" }
 
       it 'matches with expected attributes' do
         expect(match_data['group_or_project_namespace']).to eq('namespace/project')
@@ -664,7 +681,7 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
       end
 
       context 'when work item exists in a group' do
-        let(:link_reference_url) { 'http://localhost/groups/group/sub_group/-/work_items/1' }
+        let(:link_reference_url) { "#{Gitlab.config.gitlab.url}/groups/group/sub_group/-/work_items/1" }
 
         it 'matches with expected attributes' do
           expect(match_data['group_or_project_namespace']).to eq('group/sub_group')
@@ -724,7 +741,7 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
         let_it_be_with_reload(:issue_with_task) { create(:work_item, :issue, project: reusable_project) }
         let_it_be_with_reload(:task_child) { create(:work_item, :task, project: reusable_project) }
 
-        before do
+        before_all do
           create(:parent_link, work_item_parent: issue_with_task, work_item: task_child)
         end
 
@@ -752,12 +769,69 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
         end
       end
     end
+
+    context 'with ticket type changes' do
+      let_it_be_with_refind(:issue) { create(:work_item, :issue, project: reusable_project) }
+
+      let(:ticket_type) { build(:work_item_system_defined_type, :ticket) }
+
+      it 'allows changing a ticket to another type' do
+        ticket = create(:work_item, :ticket, project: reusable_project)
+        ticket.work_item_type = build(:work_item_system_defined_type, :issue)
+
+        expect(ticket).to be_valid
+      end
+
+      it 'prevents changing to a ticket without a requester' do
+        issue.work_item_type = ticket_type
+
+        expect(issue).not_to be_valid
+        expect(issue.errors[:work_item_type_id]).to contain_exactly(
+          'can only be changed to ticket with the /convert_to_ticket quick action.'
+        )
+      end
+
+      it 'allows changing to a ticket with a requester' do
+        issue.assign_attributes(work_item_type: ticket_type, service_desk_reply_to: 'user@example.com')
+
+        expect(issue).to be_valid
+      end
+
+      it 'does not add a ticket error when the new type does not exist' do
+        issue.work_item_type_id = non_existing_record_id
+
+        expect(issue).not_to be_valid
+        expect(issue.errors[:work_item_type_id]).not_to include(
+          'can only be changed to ticket with the /convert_to_ticket quick action.'
+        )
+      end
+    end
+  end
+
+  describe '#hierarchy_errors_for_move_to' do
+    it 'checks the existing parent without changing the source', :aggregate_failures do
+      parent = create(:work_item, :issue, project: reusable_project)
+      child = create(:work_item, :task, project: reusable_project)
+      create(:parent_link, work_item_parent: parent, work_item: child)
+
+      errors = child.hierarchy_errors_for_move_to(
+        target_namespace: reusable_project.project_namespace,
+        target_type: build(:work_item_system_defined_type, :issue)
+      )
+
+      validation_message = format(
+        _('cannot be changed to %{new_type} when linked to a parent %{parent_type}.'),
+        new_type: 'issue', parent_type: 'issue'
+      )
+
+      expect(errors).to include("#{described_class.human_attribute_name(:work_item_type_id)} #{validation_message}")
+      expect(child.reload.work_item_type_id).to eq(build(:work_item_system_defined_type, :task).id)
+    end
   end
 
   describe '#validate_child_restrictions' do
-    let_it_be(:project) { create(:project) }
-    let_it_be_with_refind(:parent_work_item) { create(:work_item, :issue, project: project) }
-    let_it_be(:task_child) { create(:work_item, :task, project: project) }
+    let_it_be_with_refind(:parent_work_item) { create(:work_item, :issue, project: reusable_project) }
+    let_it_be(:task_child) { create(:work_item, :task, project: reusable_project) }
 
     context 'when there are no child links' do
       it 'does not add any errors' do
@@ -794,12 +868,16 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
 
   describe '#linked_work_items' do
     let_it_be(:user) { create(:user) }
-    let_it_be(:authorized_project) { create(:project) }
-    let_it_be(:authorized_project2) { create(:project) }
-    let_it_be(:unauthorized_project) { create(:project, :private) }
+    let_it_be(:authorized_project2) do
+      create(:project, group: reusable_group, creator: reusable_project.creator)
+    end
 
-    let_it_be(:authorized_item_a) { create(:work_item, project: authorized_project) }
-    let_it_be(:authorized_item_b) { create(:work_item, project: authorized_project) }
+    let_it_be(:unauthorized_project) do
+      create(:project, :private, group: reusable_group, creator: reusable_project.creator)
+    end
+
+    let_it_be(:authorized_item_a) { create(:work_item, project: reusable_project) }
+    let_it_be(:authorized_item_b) { create(:work_item, project: reusable_project) }
     let_it_be(:authorized_item_c) { create(:work_item, project: authorized_project2) }
     let_it_be(:unauthorized_item) { create(:work_item, project: unauthorized_project) }
 
@@ -810,7 +888,7 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
     end
 
     before_all do
-      authorized_project.add_guest(user)
+      reusable_project.add_guest(user)
       authorized_project2.add_guest(user)
     end
 
@@ -871,7 +949,7 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
     end
 
     context 'when work item is a new record' do
-      let(:new_work_item) { build(:work_item, project: authorized_project) }
+      let(:new_work_item) { build(:work_item, project: reusable_project) }
 
       it { expect(new_work_item.linked_work_items(user)).to be_empty }
     end
@@ -894,8 +972,8 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
     end
   end
 
-  context 'work item participants' do
-    context 'project level work item' do
+  context 'for work item participants' do
+    context 'for project level work item' do
       let_it_be(:work_item, freeze: false) { create(:work_item, project: reusable_project) }
 
       it 'has participants' do
@@ -903,8 +981,10 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
       end
     end
 
-    context 'group level work item' do
-      let_it_be(:work_item, freeze: false) { create(:work_item, namespace: reusable_group) }
+    context 'for group level work item' do
+      let_it_be(:work_item, freeze: false) do
+        create(:work_item, namespace: reusable_group, author: reusable_project.creator)
+      end
 
       it 'has participants' do
         expect(work_item.participants).to match_array([work_item.author])
@@ -913,14 +993,16 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
   end
 
   describe '#due_date' do
-    let_it_be(:work_item, freeze: false) { create(:work_item, :issue) }
+    let_it_be(:work_item, freeze: false) { create(:work_item, :issue, project: reusable_project) }
 
     context 'when work_item have no dates_source fallbacks to work_item due_date' do
+      let(:due_date) { 1.day.from_now.to_date }
+
       before do
-        work_item.update!(due_date: 1.day.from_now)
+        work_item.reload.update!(due_date: due_date)
       end
 
-      specify { expect(work_item.due_date).to eq(work_item.due_date) }
+      specify { expect(work_item.due_date).to eq(due_date) }
     end
 
     context 'when work_item have dates_source use it instead of work_item due_date value' do
@@ -934,14 +1016,16 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
   end
 
   describe '#start_date' do
-    let_it_be(:work_item, freeze: false) { create(:work_item, :issue) }
+    let_it_be(:work_item, freeze: false) { create(:work_item, :issue, project: reusable_project) }
 
     context 'when work_item have no dates_source fallbacks to work_item start_date' do
+      let(:start_date) { 1.day.ago.to_date }
+
       before do
-        work_item.update!(start_date: 1.day.ago)
+        work_item.reload.update!(start_date: start_date)
       end
 
-      specify { expect(work_item.start_date).to eq(work_item.start_date) }
+      specify { expect(work_item.start_date).to eq(start_date) }
     end
 
     context 'when work_item have dates_source use it instead of work_item start_date value' do
@@ -956,19 +1040,17 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
 
   describe '#supports_parent?' do
     context 'when the work item type is an issue' do
-      let_it_be(:issue_work_item) { create(:work_item, :issue) }
+      let(:issue_work_item) { build(:work_item, :issue, project: reusable_project) }
 
       it 'returns false' do
-        expect(issue_work_item).not_to receive(:hierarchy_supports_parent?)
         expect(issue_work_item.supports_parent?).to be false
       end
     end
 
-    context 'when the work item type is not an issue' do
-      let_it_be(:task_work_item) { create(:work_item, :task) }
+    context 'when the work item type is a task' do
+      let(:task_work_item) { build(:work_item, :task, project: reusable_project) }
 
-      it 'defers to hierarchy_supports_parent?' do
-        expect(task_work_item).to receive(:hierarchy_supports_parent?).and_call_original
+      it 'returns true' do
         expect(task_work_item.supports_parent?).to be true
       end
     end

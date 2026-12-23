@@ -63,16 +63,24 @@ describe('Branch rule protection', () => {
     expect(findHeader().exists()).toBe(true);
   });
 
-  it('renders empty state for Status Checks when there is none', () => {
-    createComponent({ ...protectionEmptyStatePropsMock });
+  describe('when there are no status checks', () => {
+    beforeEach(() => {
+      createComponent({ ...protectionEmptyStatePropsMock });
+    });
 
-    expect(findEmptyState().text()).toBe('No status checks');
+    it('renders empty state for Status Checks', () => {
+      expect(findEmptyState().text()).toBe('No status checks');
+    });
   });
 
-  it('renders a help text when provided', () => {
-    createComponent({ helpText: 'Help text' });
+  describe('when a help text is provided', () => {
+    beforeEach(() => {
+      createComponent({ helpText: 'Help text' });
+    });
 
-    expect(findCrudComponent().text()).toContain('Help text');
+    it('renders the help text', () => {
+      expect(findCrudComponent().text()).toContain('Help text');
+    });
   });
 
   it('renders a protection row for roles', () => {
@@ -114,9 +122,11 @@ describe('Branch rule protection', () => {
     });
 
     describe('when `isGroupLevel` is true', () => {
-      it('renders group inheritance popover and disabled `Edit` button, when protection is on', () => {
+      beforeEach(() => {
         createComponent({ isGroupLevel: true, isEditAvailable: true });
+      });
 
+      it('renders group inheritance popover and disabled `Edit` button', () => {
         expect(findEditButton().props('disabled')).toBe(true);
         expect(findGroupInheritancePopover().exists()).toBe(true);
       });
@@ -127,7 +137,7 @@ describe('Branch rule protection', () => {
         createComponent({ isEditAvailable: true, isProtectedByPolicy: true });
       });
 
-      it('renders disabled by policy popover and disabled `Edit` button, when protection is on', () => {
+      it('renders disabled by policy popover and disabled `Edit` button', () => {
         expect(findEditButton().props('disabled')).toBe(true);
         expect(findDisabledByPolicyPopover().exists()).toBe(true);
       });
@@ -150,36 +160,55 @@ describe('Branch rule protection', () => {
   });
 
   describe('description slot', () => {
-    it('renders help text when no description slot is provided', () => {
+    describe('when no description slot is provided', () => {
       const helpText = 'This is help text';
-      createComponent({ helpText });
 
-      expect(findCrudComponent().text()).toContain(helpText);
-    });
-
-    it('renders description slot content when provided', () => {
-      const slotContent = 'Custom description content';
-      createComponentWithSlot('description', slotContent, {
-        helpText: 'Help text that should not show',
+      beforeEach(() => {
+        createComponent({ helpText });
       });
 
-      expect(findCrudComponent().text()).toContain(slotContent);
-      expect(findCrudComponent().text()).not.toContain('Help text that should not show');
+      it('renders help text', () => {
+        expect(findCrudComponent().text()).toContain(helpText);
+      });
+    });
+
+    describe('when the description slot is provided', () => {
+      const slotContent = 'Custom description content';
+
+      beforeEach(() => {
+        createComponentWithSlot('description', slotContent, {
+          helpText: 'Help text that should not show',
+        });
+      });
+
+      it('renders description slot content instead of the help text', () => {
+        expect(findCrudComponent().text()).toContain(slotContent);
+        expect(findCrudComponent().text()).not.toContain('Help text that should not show');
+      });
     });
   });
 
   describe('content slot', () => {
-    it('renders content slot when provided', () => {
-      const slotContent = 'Custom content';
-      createComponentWithSlot('content', slotContent);
+    const slotContent = 'Custom content';
 
-      expect(wrapper.text()).toContain(slotContent);
+    describe('when the content slot is provided', () => {
+      beforeEach(() => {
+        createComponentWithSlot('content', slotContent);
+      });
+
+      it('renders content slot', () => {
+        expect(wrapper.text()).toContain(slotContent);
+      });
     });
 
-    it('does not show empty state when content slot is provided', () => {
-      createComponentWithSlot('content', 'Custom content', protectionEmptyStatePropsMock);
+    describe('when the content slot is provided and there are no status checks', () => {
+      beforeEach(() => {
+        createComponentWithSlot('content', slotContent, protectionEmptyStatePropsMock);
+      });
 
-      expect(findEmptyState().exists()).toBe(false);
+      it('does not show empty state', () => {
+        expect(findEmptyState().exists()).toBe(false);
+      });
     });
   });
 });

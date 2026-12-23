@@ -7,12 +7,15 @@ module SecretsManagement
   # the worker the same crash-recovery story the deprovision flow has
   # had from day one: if this worker dies, the task is left stale and
   # `GroupSecretsManagerMaintenanceTasksCronWorker` retries it.
+  # rubocop:disable Sidekiq/EnforceDatabaseHealthSignalDeferral -- a user is waiting on provisioning, and it only writes a few rows
   class ProvisionGroupSecretsManagerTaskWorker
     include ApplicationWorker
 
     data_consistency :sticky
 
-    urgency :high
+    urgency :low
+
+    worker_has_external_dependencies!
 
     idempotent!
 
@@ -39,4 +42,5 @@ module SecretsManagement
       task.destroy if result.success?
     end
   end
+  # rubocop:enable Sidekiq/EnforceDatabaseHealthSignalDeferral
 end

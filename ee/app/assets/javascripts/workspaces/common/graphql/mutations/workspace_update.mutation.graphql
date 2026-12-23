@@ -1,3 +1,4 @@
+# @feature_category: workspaces
 mutation workspaceUpdate($input: WorkspaceUpdateInput!) {
   workspaceUpdate(input: $input) {
     workspace {

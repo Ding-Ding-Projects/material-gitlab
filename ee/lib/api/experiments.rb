@@ -11,7 +11,11 @@ module API
     resource :experiments do
       desc 'List all experiments' do
         detail 'Lists all experiments on the GitLab instance. Each experiment has an `enabled` status that ' \
-          'indicates whether the experiment is enabled globally, or only in specific contexts.'
+          'indicates whether the experiment is enabled globally, or only in specific contexts. Each experiment also ' \
+          'has a `context` array with the context keys the experiment declares: `user`, `namespace`, `project`, or ' \
+          '`actor`. The array is empty for experiments that declare no context keys. Pass these keys when you ' \
+          'force, read, or clear a variant assignment. For an `actor` key, pass the `context[user]` parameter, ' \
+          'because the actor is resolved from the user.'
         success ::API::Entities::Experiment
         is_array true
         failure [
@@ -21,8 +25,9 @@ module API
         ]
         tags %w[experiments]
       end
-      route_setting :authorization, permissions: :read_experiment, boundary_type: :instance
-      get do
+      route_setting :authorization, permissions: :read_experiment, boundary_type: :instance,
+        assignable_when: [:gitlab_team_member]
+      get do # rubocop:disable API/ListEndpointPagination -- fixed list from code (experiment definitions)
         experiments = []
 
         experiment(:null_hypothesis, canary: true, user: current_user) do |e|
@@ -37,7 +42,9 @@ module API
 
       desc 'Delete cached assignments for an experiment' do
         detail 'Removes all cached variant assignments for the experiment with the given cache key. ' \
-          'Useful for cleaning up completed experiments whose code has been removed from the codebase.'
+          'Useful for cleaning up completed experiments whose code has been removed from the codebase. The `name` ' \
+          'value is used directly as the cache key, so this endpoint clears any matching cache entry, even one that ' \
+          'does not belong to a currently defined experiment.'
         success code: 204
         failure [
           { code: 400, message: 'Bad request' },
@@ -47,9 +54,10 @@ module API
         tags %w[experiments]
       end
       params do
-        requires :name, type: String, allow_blank: false, desc: 'Experiment cache key'
+        requires :name, type: String, allow_blank: false, desc: 'Cache key of the experiment to clear.'
       end
-      route_setting :authorization, permissions: :delete_experiment_cache, boundary_type: :instance
+      route_setting :authorization, permissions: :delete_experiment_cache, boundary_type: :instance,
+        assignable_when: [:gitlab_team_member]
       delete ':name/cache' do
         ApplicationExperiment.new(params[:name]).cache.store.clear(key: params[:name])
 
@@ -62,7 +70,10 @@ module API
         resource :assignments do
           desc 'Get current variant assignment for an experiment context' do
             detail 'Returns the currently cached variant assignment for the given experiment and context. ' \
-              'Defaults to current user if no context is provided.'
+              'Defaults to current user if no context is provided. If the experiment declares multiple context ' \
+              'keys, pass every declared key. The fallback to the authenticated user applies only when you omit ' \
+              'the `context` parameter, and only for the `user` and `actor` keys. The `namespace` and `project` ' \
+              'keys must always be passed.'
             success ::API::Entities::Experiments::Assignment
             failure [
               { code: 400, message: 'Bad request' },
@@ -73,11 +84,12 @@ module API
           end
           params do
             optional :context, type: Hash,
-              desc: 'Context parameters (user, namespace, project). Pass every key the experiment ' \
-                'declares in `context_keys`; experiments can declare multiple keys. An actor context is ' \
-                'resolved from the user. The user defaults to the current user.'
+              desc: 'Context parameters (user, namespace, project). Pass every key the experiment declares in ' \
+                '`context_keys`. Experiments can declare multiple keys. An actor context is resolved from the ' \
+                'user. The user defaults to the current user.'
           end
-          route_setting :authorization, permissions: :read_experiment, boundary_type: :instance
+          route_setting :authorization, permissions: :read_experiment, boundary_type: :instance,
+            assignable_when: [:gitlab_team_member]
           get do
             result = ::Experiments::AssignmentService.new(
               experiment_name: params[:experiment_name],
@@ -106,15 +118,13 @@ module API
           end
           params do
             requires :variant, type: String, allow_blank: false,
-              desc: 'The variant name to assign (e.g., control, candidate)'
+              desc: 'Variant name to assign, for example `control` or `candidate`.'
             optional :context, type: Hash,
               desc: 'Context parameters (user, namespace, project). An actor context is ' \
                 'resolved from the user. Defaults to current user.'
           end
-          route_setting :authorization,
-            todo: 'Internal GitLab team member-only endpoint; defer gPAT support ' \
-              'until team-member permission filtering exists - ' \
-              'https://gitlab.com/gitlab-org/gitlab/-/issues/591174'
+          route_setting :authorization, permissions: :create_experiment_assignment, boundary_type: :instance,
+            assignable_when: [:gitlab_team_member]
           post do
             status 200
 
@@ -149,10 +159,8 @@ module API
               desc: 'Context parameters (user, namespace, project). An actor context is ' \
                 'resolved from the user. Defaults to current user.'
           end
-          route_setting :authorization,
-            todo: 'Internal GitLab team member-only endpoint; defer gPAT support ' \
-              'until team-member permission filtering exists - ' \
-              'https://gitlab.com/gitlab-org/gitlab/-/issues/591174'
+          route_setting :authorization, permissions: :delete_experiment_assignment, boundary_type: :instance,
+            assignable_when: [:gitlab_team_member]
           delete do
             result = ::Experiments::AssignmentService.new(
               experiment_name: params[:experiment_name],

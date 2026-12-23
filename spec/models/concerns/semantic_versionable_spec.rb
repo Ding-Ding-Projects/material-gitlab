@@ -40,7 +40,7 @@ RSpec.describe SemanticVersionable, feature_category: :mlops do
     end
 
     with_them do
-      it do
+      it 'sets the major, minor, patch and prerelease columns' do
         expect(model_instance.semver_major).to be major
         expect(model_instance.semver_minor).to be minor
         expect(model_instance.semver_patch).to be patch
@@ -61,7 +61,7 @@ RSpec.describe SemanticVersionable, feature_category: :mlops do
       end
 
       with_them do
-        it do
+        it 'sets the major, minor, patch, prerelease and prefixed columns' do
           expect(model_instance.semver_major).to be major
           expect(model_instance.semver_minor).to be minor
           expect(model_instance.semver_patch).to be patch
@@ -84,7 +84,7 @@ RSpec.describe SemanticVersionable, feature_category: :mlops do
     end
 
     with_them do
-      it do
+      it 'returns the version string, or an empty string when it is not valid' do
         expect(model_instance.semver.to_s).to eq semver_value
       end
     end
@@ -102,7 +102,7 @@ RSpec.describe SemanticVersionable, feature_category: :mlops do
       end
 
       with_them do
-        it do
+        it 'returns the version string including its prefix' do
           expect(model_instance.semver.to_s).to eq semver_value
         end
       end

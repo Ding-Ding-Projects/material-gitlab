@@ -11,11 +11,10 @@ RSpec.shared_examples 'foreign key validators' do |validator, expected_result|
   let(:database_name) { 'main' }
   let(:schema) { 'public' }
   let(:connection_class) { class_double(Class, name: 'ActiveRecord::ConnectionAdapters::PostgreSQLAdapter') }
-  # rubocop:disable RSpec/VerifiedDoubleReference
+  # rubocop:disable-next RSpec/VerifiedDoubleReference
   let(:connection) do
     instance_double('connection', class: connection_class, exec_query: database_query, current_schema: 'public')
   end
-  # rubocop:enable RSpec/VerifiedDoubleReference
 
   let(:database) { Gitlab::Schema::Validation::Sources::Database.new(connection) }
 
@@ -38,6 +37,24 @@ RSpec.shared_examples 'foreign key validators' do |validator, expected_result|
         'table_name' => 'projects',
         'foreign_key_name' => 'extra_fk',
         'foreign_key_definition' => 'FOREIGN KEY (creator_id) REFERENCES users(id) ON DELETE CASCADE'
+      },
+      {
+        'schema' => schema,
+        'table_name' => 'issues',
+        'foreign_key_name' => 'fk_0123456789_tmp',
+        'foreign_key_definition' => 'FOREIGN KEY (author_id_convert_to_bigint) REFERENCES users(id) ON DELETE SET NULL'
+      },
+      {
+        'schema' => schema,
+        'table_name' => 'group_type_ci_runner_machines',
+        'foreign_key_name' => 'shared_name_fk',
+        'foreign_key_definition' => 'FOREIGN KEY (runner_id) REFERENCES group_type_ci_runners(id) ON DELETE CASCADE'
+      },
+      {
+        'schema' => schema,
+        'table_name' => 'instance_type_ci_runner_machines',
+        'foreign_key_name' => 'shared_name_fk',
+        'foreign_key_definition' => 'FOREIGN KEY (runner_id) REFERENCES instance_type_ci_runners(id) ON DELETE CASCADE'
       }
     ]
   end

@@ -1,5 +1,16 @@
 import { __, sprintf } from '~/locale';
 import { nDaysBefore, getStartOfDay } from '~/lib/utils/datetime_utility';
+import {
+  OPERATORS_IS,
+  OPERATORS_IS_NOT,
+  OPERATORS_IS_NOT_OR,
+  TOKEN_TYPE_ASSIGNEE,
+  TOKEN_TYPE_AUTHOR,
+  TOKEN_TYPE_LABEL,
+  TOKEN_TYPE_MILESTONE,
+  TOKEN_TYPE_SOURCE_BRANCH,
+  TOKEN_TYPE_TARGET_BRANCH,
+} from '~/vue_shared/components/filtered_search_bar/constants';
 
 // Compute all relative dates based on the _beginning_ of today.
 // We use this date as the end date for the charts. This causes
@@ -27,7 +38,7 @@ export const DEFAULT_DATE_RANGE_OPTIONS = [
   DATE_RANGE_OPTION_CUSTOM,
 ];
 
-export const DEFAULT_SELECTED_DATE_RANGE_OPTION = DATE_RANGE_OPTION_LAST_7_DAYS;
+export const DEFAULT_SELECTED_DATE_RANGE_OPTION = DATE_RANGE_OPTION_LAST_30_DAYS;
 
 /**
  * The default options to display in the date_range_filter.
@@ -124,5 +135,73 @@ export const DATE_RANGE_OPTIONS = {
 
 export const DATE_RANGE_OPTION_KEYS = Object.keys(DATE_RANGE_OPTIONS);
 
+export const DATE_RANGE_GRANULARITY_DAILY = 'daily';
+export const DATE_RANGE_GRANULARITY_WEEKLY = 'weekly';
+export const DATE_RANGE_GRANULARITY_MONTHLY = 'monthly';
+
+// Bounds are inclusive: 30d option spans 31 days and draws 31 daily buckets.
+export const DATE_RANGE_GRANULARITY_DAILY_MAX_DAYS = 31;
+export const DATE_RANGE_GRANULARITY_WEEKLY_MAX_DAYS = 91;
+
+export const DATE_RANGE_QUERY_NAME = 'date_range';
+export const START_DATE_QUERY_NAME = 'start_date';
+export const END_DATE_QUERY_NAME = 'end_date';
+
 export const PROJECT_FILTER_QUERY_NAME = 'projects';
 export const GROUP_FILTER_QUERY_NAME = 'groups';
+export const SCOPE_FILTER_QUERY_NAME = 'scope';
+export const WORKFORCE_UNITS_QUERY_NAME = 'workforce_units';
+
+export const SCOPE_PICKER_ITEM_TYPE_GROUP = 'group';
+export const SCOPE_PICKER_ITEM_TYPE_PROJECT = 'project';
+export const SCOPE_PICKER_ITEM_TYPE_LOAD_MORE = 'load-more';
+export const SCOPE_PICKER_ITEM_TYPE_ORGANIZATION = 'organization';
+
+// The organization's value in the listbox, which keys every row by path. The leading `@` cannot
+// start a group or project path, so it never collides with one. Never written to the URL: with
+// no `scope` param the organization is the default.
+export const ORGANIZATION_SCOPE_PATH = '@organization';
+
+// Selected items are listed twice, pinned at the top and in place below, so the pinned copy
+// gets a value of its own.
+export const SELECTED_ITEM_SUFFIX = '::selected';
+
+export const SCOPE_PICKER_ITEM_TYPES = [
+  SCOPE_PICKER_ITEM_TYPE_GROUP,
+  SCOPE_PICKER_ITEM_TYPE_PROJECT,
+  SCOPE_PICKER_ITEM_TYPE_LOAD_MORE,
+  SCOPE_PICKER_ITEM_TYPE_ORGANIZATION,
+];
+
+export const FILTERED_SEARCH_SUPPORTED_TOKENS = [
+  TOKEN_TYPE_MILESTONE,
+  TOKEN_TYPE_LABEL,
+  TOKEN_TYPE_AUTHOR,
+  TOKEN_TYPE_ASSIGNEE,
+  TOKEN_TYPE_SOURCE_BRANCH,
+  TOKEN_TYPE_TARGET_BRANCH,
+];
+
+export const FILTERED_SEARCH_MAX_LABELS = 100;
+
+export const FILTERED_SEARCH_PROJECT_ONLY_TOKENS = [
+  TOKEN_TYPE_SOURCE_BRANCH,
+  TOKEN_TYPE_TARGET_BRANCH,
+];
+
+export const FILTERED_SEARCH_OPERATOR_IS = 'is';
+export const FILTERED_SEARCH_OPERATOR_IS_NOT = 'is_not';
+export const FILTERED_SEARCH_OPERATOR_IS_NOT_OR = 'is_not_or';
+
+export const FILTERED_SEARCH_OPERATORS = {
+  [FILTERED_SEARCH_OPERATOR_IS]: OPERATORS_IS,
+  [FILTERED_SEARCH_OPERATOR_IS_NOT]: OPERATORS_IS_NOT,
+  [FILTERED_SEARCH_OPERATOR_IS_NOT_OR]: OPERATORS_IS_NOT_OR,
+};
+
+// The operators a token offers when the dashboard names none. Tokens not listed take the
+// filtered search default, `=` and `!=`.
+export const FILTERED_SEARCH_TOKEN_OPERATORS = {
+  [TOKEN_TYPE_SOURCE_BRANCH]: OPERATORS_IS,
+  [TOKEN_TYPE_TARGET_BRANCH]: OPERATORS_IS,
+};

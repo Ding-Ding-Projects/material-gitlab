@@ -4,6 +4,8 @@ require 'spec_helper'
 
 RSpec.describe Clusters::Providers::Aws do
   it { is_expected.to belong_to(:cluster) }
+  it { is_expected.to belong_to(:group).optional.class_name('::Group') }
+  it { is_expected.to belong_to(:project).optional.class_name('::Project') }
 
   it { is_expected.to validate_length_of(:key_name).is_at_least(1).is_at_most(255) }
   it { is_expected.to validate_length_of(:region).is_at_least(1).is_at_most(255) }

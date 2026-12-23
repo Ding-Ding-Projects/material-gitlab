@@ -103,8 +103,6 @@ RSpec.describe Gitlab::Auth::EditorExtensions::LanguageServerClientVerifier, fea
     context 'with the enforce_language_server_version feature flag disabled' do
       before do
         stub_feature_flags(enforce_language_server_version: false)
-        allow(Gitlab::CurrentSettings.current_application_settings).to receive(:gitlab_dedicated_instance?)
-          .and_return(false)
       end
 
       context 'with the enable_language_server_restrictions application setting disabled' do
@@ -121,27 +119,6 @@ RSpec.describe Gitlab::Auth::EditorExtensions::LanguageServerClientVerifier, fea
     context 'with the enforce_language_server_version feature flag enabled' do
       before do
         stub_feature_flags(enforce_language_server_version: true)
-        allow(Gitlab::CurrentSettings.current_application_settings).to receive(:gitlab_dedicated_instance?)
-          .and_return(false)
-      end
-
-      context 'with the enable_language_server_restrictions application setting disabled' do
-        include_context 'with language server restrictions disabled'
-        it_behaves_like 'the enable_language_server_restrictions application setting is disabled'
-      end
-
-      context 'with the enable_language_server_restrictions application setting enabled' do
-        include_context 'with language server restrictions enabled'
-        it_behaves_like 'allowed clients were successful'
-        it_behaves_like 'restricted clients were unsuccessful'
-      end
-    end
-
-    context 'on a dedicated instance' do
-      before do
-        stub_feature_flags(enforce_language_server_version: false)
-        allow(Gitlab::CurrentSettings.current_application_settings).to receive(:gitlab_dedicated_instance?)
-          .and_return(true)
       end
 
       context 'with the enable_language_server_restrictions application setting disabled' do

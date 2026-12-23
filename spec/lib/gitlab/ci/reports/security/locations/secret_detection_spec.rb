@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Reports::Security::Locations::SecretDetection do
+RSpec.describe Gitlab::Ci::Reports::Security::Locations::SecretDetection, feature_category: :vulnerability_management do
   let(:params) do
     {
       file_path: 'src/main/App.java',

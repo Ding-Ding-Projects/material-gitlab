@@ -4,8 +4,6 @@
 # Part of Cloud Licensing https://gitlab.com/groups/gitlab-org/-/epics/1735
 module GitlabSubscriptions
   class ActivateService
-    include Gitlab::Utils::StrongMemoize
-
     ERROR_MESSAGES = {
       not_self_managed: 'Not self-managed instance'
     }.freeze

@@ -1,9 +1,10 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Read through the GitLab installation methods.
 title: Install GitLab
+layout: landing
 ---
 
 You can install GitLab on most GNU/Linux distributions, on several
@@ -21,6 +22,6 @@ ease of administration (backups, upgrades, and troubleshooting) with the cost of
 - [Upgrade GitLab](../update/_index.md)
 - [Install GitLab Runner](https://docs.gitlab.com/runner/install/ "Run CI/CD jobs in a pipeline.")
 - [Configure GitLab Runner](https://docs.gitlab.com/runner/configuration/ "Configuration and monitoring options.")
-- [Install GitLab AI Gateway](install_ai_gateway.md)
+- [Self-hosted AI Gateway](install_ai_gateway.md)
 
 {{< /cards >}}

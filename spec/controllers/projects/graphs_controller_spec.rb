@@ -11,13 +11,13 @@ RSpec.describe Projects::GraphsController, feature_category: :source_code_manage
   end
 
   describe '#show' do
-    subject { get(:show, params: params) }
+    subject(:get_graph) { get(:show, params: params) }
 
     let(:params) { { namespace_id: project.namespace.path, project_id: project.path, id: 'master' } }
 
     describe 'ref_type' do
       it 'assigns ref_type' do
-        subject
+        get_graph
 
         expect(assigns[:languages]).to be_nil
       end
@@ -28,7 +28,7 @@ RSpec.describe Projects::GraphsController, feature_category: :source_code_manage
         end
 
         it 'assigns ref_type' do
-          subject
+          get_graph
 
           expect(assigns[:ref_type]).to eq('heads')
         end
@@ -44,11 +44,74 @@ RSpec.describe Projects::GraphsController, feature_category: :source_code_manage
       end
 
       it 'renders json' do
-        subject
+        get_graph
 
         expect(json_response.size).to eq(stubbed_limit)
         %w[author_name author_email date].each do |key|
           expect(json_response[0]).to have_key(key)
+        end
+      end
+
+      context 'with caching', :use_clean_rails_memory_store_caching do
+        let_it_be(:project) { create(:project, :repository, maintainers: user) }
+
+        let(:repository) { project.repository }
+
+        before do
+          allow_next_found_instance_of(Project) do |found_project|
+            allow(found_project).to receive(:repository).and_return(repository)
+          end
+        end
+
+        # `get_graph` is a memoized subject, so repeat requests have to call `get` directly.
+        it 'serves a repeated request for the same ref from the cache', :aggregate_failures do
+          expect(repository).to receive(:commits).once.and_call_original
+
+          get_graph
+          first_body = response.body
+
+          get(:show, params: params)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(response.body).to eq(first_body)
+        end
+
+        it 'walks the commits again once the cache entry has expired', :aggregate_failures do
+          expect(repository).to receive(:commits).twice.and_call_original
+
+          get_graph
+          first_body = response.body
+
+          travel_to(described_class::CONTRIBUTOR_GRAPH_CACHE_EXPIRY.from_now + 1.second) do
+            get(:show, params: params)
+          end
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(response.body).to eq(first_body)
+        end
+
+        it 'does not reuse the cache for a ref that points at another commit', :aggregate_failures do
+          expect(repository).to receive(:commits).twice.and_call_original
+
+          get_graph
+          get(:show, params: params.merge(id: 'feature'))
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+
+        it 'does not cache a Gitaly error and retries the walk on the next request', :aggregate_failures do
+          original_commits = repository.method(:commits)
+          expect(repository).to receive(:commits).twice.and_invoke(
+            ->(*) { raise Gitlab::Git::CommandError, 'Gitaly unavailable' },
+            ->(*args, **kwargs) { original_commits.call(*args, **kwargs) }
+          )
+
+          get_graph
+          expect(response).to have_gitlab_http_status(:service_unavailable)
+
+          get(:show, params: params)
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response[0]).to have_key('author_name')
         end
       end
     end
@@ -156,10 +219,10 @@ RSpec.describe Projects::GraphsController, feature_category: :source_code_manage
         get(:charts, params: { namespace_id: project.namespace.path, project_id: project.path, id: 'master' })
 
         expect(assigns[:languages]).to eq(
-          [value: repository_language.share,
-           label: repository_language.name,
-           color: repository_language.color,
-           highlight: repository_language.color])
+          [{ value: repository_language.share,
+             label: repository_language.name,
+             color: repository_language.color,
+             highlight: repository_language.color }])
       end
     end
   end

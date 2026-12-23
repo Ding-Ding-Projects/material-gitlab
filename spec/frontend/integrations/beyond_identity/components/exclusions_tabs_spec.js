@@ -43,12 +43,16 @@ describe('ExclusionsTabs component', () => {
       expect(tab.attributes('title')).toBe('Exclusions');
     });
 
-    it('redirects to editPath when the settings tab is clicked', async () => {
-      const tab = findAllTabs().at(0);
+    describe('when the settings tab is clicked', () => {
+      beforeEach(async () => {
+        const tab = findAllTabs().at(0);
 
-      await tab.vm.$emit('click');
+        await tab.vm.$emit('click');
+      });
 
-      expect(visitUrl).toHaveBeenCalledWith(editPath);
+      it('redirects to editPath', () => {
+        expect(visitUrl).toHaveBeenCalledWith(editPath);
+      });
     });
   });
 });

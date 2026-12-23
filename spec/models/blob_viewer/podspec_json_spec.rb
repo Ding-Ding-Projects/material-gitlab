@@ -17,13 +17,13 @@ RSpec.describe BlobViewer::PodspecJson do
 
   let(:blob) { fake_blob(path: 'AFNetworking.podspec.json', data: data) }
 
-  subject { described_class.new(blob) }
+  subject(:viewer) { described_class.new(blob) }
 
   describe '#package_name' do
     it 'returns the package name' do
-      expect(subject).to receive(:prepare!)
+      expect(viewer).to receive(:prepare!)
 
-      expect(subject.package_name).to eq('AFNetworking')
+      expect(viewer.package_name).to eq('AFNetworking')
     end
   end
 end

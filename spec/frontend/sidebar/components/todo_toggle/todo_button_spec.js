@@ -28,11 +28,15 @@ describe('Todo Button', () => {
     expect(wrapper.findComponent(GlButton).exists()).toBe(true);
   });
 
-  it('emits click event when clicked', () => {
-    createComponent({}, mount);
-    wrapper.findComponent(GlButton).trigger('click');
+  describe('when clicked', () => {
+    beforeEach(() => {
+      createComponent({}, mount);
+      wrapper.findComponent(GlButton).trigger('click');
+    });
 
-    expect(wrapper.emitted().click).toHaveLength(1);
+    it('emits click event', () => {
+      expect(wrapper.emitted().click).toHaveLength(1);
+    });
   });
 
   it('calls dispatchDocumentEvent to update global To-Do counter correctly', () => {
@@ -45,14 +49,33 @@ describe('Todo Button', () => {
     expect(dispatchedEvent.type).toBe('todo:toggle');
   });
 
-  it.each`
-    label                      | isTodo
-    ${'Mark to-do items done'} | ${true}
-    ${'Add a to-do item'}      | ${false}
-  `('sets correct label when isTodo is $isTodo', ({ label, isTodo }) => {
-    createComponent({ isTodo });
+  describe('while loading', () => {
+    beforeEach(() => {
+      createComponent({ isLoading: true }, mount);
+      wrapper.findComponent(GlButton).trigger('click');
+    });
 
-    expect(wrapper.findComponent(GlButton).text()).toBe(label);
+    it('does not emit click', () => {
+      expect(wrapper.emitted('click')).toBeUndefined();
+    });
+
+    it('does not update the global To-Do counter', () => {
+      expect(dispatchEventSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe.each`
+    label                  | isTodo
+    ${'Mark as done'}      | ${true}
+    ${'Add to To-Do List'} | ${false}
+  `('when isTodo is $isTodo', ({ label, isTodo }) => {
+    beforeEach(() => {
+      createComponent({ isTodo });
+    });
+
+    it('sets correct label', () => {
+      expect(wrapper.findComponent(GlButton).text()).toBe(label);
+    });
   });
 
   it('binds additional props to GlButton', () => {

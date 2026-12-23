@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe GitlabSubscriptions::UpcomingReconciliationEntity do
-  subject { described_class.new(current_user: user, namespace: namespace) }
+  subject(:entity) { described_class.new(current_user: user, namespace: namespace) }
 
   let(:upcoming_reconciliation) { build(:upcoming_reconciliation, :self_managed) }
   let(:user) { build(:user) }
@@ -23,7 +23,7 @@ RSpec.describe GitlabSubscriptions::UpcomingReconciliationEntity do
       it 'checks if user can admin_namespace' do
         expect(Ability).to receive(:allowed?).with(user, :admin_namespace, namespace).and_return(true)
 
-        expect(subject.has_permissions?).to be(true)
+        expect(entity.has_permissions?).to be(true)
       end
     end
 
@@ -31,14 +31,14 @@ RSpec.describe GitlabSubscriptions::UpcomingReconciliationEntity do
       it 'checks if user is admin' do
         expect(user).to receive(:can_admin_all_resources?).and_return(true)
 
-        expect(subject.has_permissions?).to be(true)
+        expect(entity.has_permissions?).to be(true)
       end
 
       context 'when current_user is nil' do
         let(:current_user) { nil }
 
         it 'returns false' do
-          expect(subject.has_permissions?).to be(false)
+          expect(entity.has_permissions?).to be(false)
         end
       end
     end
@@ -51,26 +51,24 @@ RSpec.describe GitlabSubscriptions::UpcomingReconciliationEntity do
       allow(user).to receive(:id).and_return(1)
     end
 
-    context 'with namespace' do
+    context 'with namespace', :saas_gitlab_com_subscriptions do
       let(:namespace) { build(:namespace, owner: user) }
 
       before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-
         allow(namespace).to receive(:id).and_return(2)
         allow(GitlabSubscriptions::UpcomingReconciliation).to receive(:next).with(namespace.id).and_return(upcoming_reconciliation)
       end
 
       it 'includes namespace id in key' do
         expected_key = "#{described_class::COOKIE_KEY_PREFIX}_#{user.id}_#{namespace.id}_#{upcoming_reconciliation.next_reconciliation_date}"
-        expect(subject.cookie_key).to eq(expected_key)
+        expect(entity.cookie_key).to eq(expected_key)
       end
     end
 
     context 'without namespace' do
       it 'does not include namespace id in cookie key' do
         expected_key = "#{described_class::COOKIE_KEY_PREFIX}_#{user.id}_#{upcoming_reconciliation.next_reconciliation_date}"
-        expect(subject.cookie_key).to eq(expected_key)
+        expect(entity.cookie_key).to eq(expected_key)
       end
     end
   end

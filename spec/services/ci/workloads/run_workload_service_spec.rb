@@ -20,6 +20,7 @@ RSpec.describe Ci::Workloads::RunWorkloadService, feature_category: :continuous_
   end
 
   let(:ref) { 'workloads/123' }
+  let(:ci_variables_included) { %w[A_PROJECT_VARIABLE A_GROUP_VARIABLE A_INSTANCE_VARIABLE] }
 
   describe '#execute' do
     subject(:execute) do
@@ -30,7 +31,7 @@ RSpec.describe Ci::Workloads::RunWorkloadService, feature_category: :continuous_
           source: source,
           workload_definition: workload_definition,
           ref: ref,
-          ci_variables_included: %w[A_PROJECT_VARIABLE A_GROUP_VARIABLE A_INSTANCE_VARIABLE]
+          ci_variables_included: ci_variables_included
         ).execute
     end
 
@@ -59,6 +60,8 @@ RSpec.describe Ci::Workloads::RunWorkloadService, feature_category: :continuous_
 
         workload = result.payload
         expect(workload).to be_a(Ci::Workloads::Workload)
+        expect(workload).to be_persisted
+        expect(workload).to have_attributes(branch_name: ref, project: project)
         expect(workload.pipeline).to be_present
       end
 
@@ -79,6 +82,42 @@ RSpec.describe Ci::Workloads::RunWorkloadService, feature_category: :continuous_
         expect(build.variables.map(&:key)).not_to include('A_PROJECT_VARIABLE_NOT_INCLUDED')
         expect(build.variables.map(&:key)).not_to include('A_GROUP_VARIABLE_NOT_INCLUDED')
         expect(build.variables.map(&:key)).not_to include('A_INSTANCE_VARIABLE_NOT_INCLUDED')
+      end
+
+      it 'records the included variables before the pipeline starts processing' do
+        included_when_processing_starts = nil
+        allow(Ci::InitialPipelineProcessWorker).to receive(:perform_async).and_wrap_original do |method, pipeline_id|
+          included_when_processing_starts = Ci::Pipeline.find(pipeline_id).workload&.included_ci_variable_names
+          method.call(pipeline_id)
+        end
+
+        execute
+
+        expect(included_when_processing_starts)
+          .to match_array(%w[A_PROJECT_VARIABLE A_GROUP_VARIABLE A_INSTANCE_VARIABLE])
+      end
+
+      context 'when the workload is invalid' do
+        let(:ci_variables_included) { ['A' * 256] }
+
+        it 'creates no pipeline and returns an error', :aggregate_failures do
+          result = nil
+
+          expect { result = execute }.not_to change { Ci::Pipeline.count }
+          expect(result).to be_error
+          expect(result.message).to include('Invalid workload')
+        end
+      end
+
+      context 'when a name is blank' do
+        let(:ci_variables_included) { ['A_PROJECT_VARIABLE', '', '  ', nil] }
+
+        it 'runs the workload with the named variables', :aggregate_failures do
+          result = execute
+
+          expect(result).to be_success
+          expect(result.payload.included_ci_variable_names).to eq(['A_PROJECT_VARIABLE'])
+        end
       end
 
       it 'adds the CI_WORKLOAD_REF variable' do
@@ -127,6 +166,79 @@ RSpec.describe Ci::Workloads::RunWorkloadService, feature_category: :continuous_
       end
     end
 
+    context 'with oversized variables' do
+      let(:oversized_variables) { { 'BIG_VAR' => 'a' * described_class::MAX_VARIABLE_BYTESIZE } }
+
+      let(:workload_definition) do
+        ::Ci::Workloads::WorkloadDefinition.new.tap do |definition|
+          definition.image = image
+          definition.commands = commands
+          definition.variables = oversized_variables
+        end
+      end
+
+      context 'when a single variable is over the per-variable limit' do
+        it 'does not create a pipeline and names the offending variable' do
+          expect(::Ci::CreatePipelineService).not_to receive(:new)
+
+          expect(execute).to be_error
+          expect(execute.message).to eq(
+            'Error in creating workload: variables over the ' \
+              "#{described_class::MAX_VARIABLE_BYTESIZE} byte limit: BIG_VAR"
+          )
+        end
+
+        it 'logs the variable sizes but not their values' do
+          expect(Gitlab::AppJsonLogger).to receive(:error) do |payload|
+            expect(payload).to include(
+              'message' => 'Workload job environment exceeds the size limits',
+              'gl_project_id' => project.id,
+              'oversized_variables' => ['BIG_VAR'],
+              'variable_bytesizes' => a_collection_including(
+                { 'name' => 'BIG_VAR', 'bytesize' => 'BIG_VAR'.bytesize + described_class::MAX_VARIABLE_BYTESIZE + 2 }
+              )
+            )
+            expect(payload.to_json).not_to include('a' * 100)
+          end
+
+          execute
+        end
+      end
+
+      context 'when the variables are collectively over the warning threshold' do
+        let(:oversized_variables) do
+          half = described_class::MAX_VARIABLE_BYTESIZE / 2
+
+          ((described_class::WARN_VARIABLES_BYTESIZE / half) + 1).times.to_h do |i|
+            ["VAR_#{i}", 'a' * half]
+          end
+        end
+
+        it 'creates the workload and logs the total size' do
+          expect(Gitlab::AppJsonLogger).to receive(:warn) do |payload|
+            expect(payload).to include(
+              'message' => 'Workload job environment is over the total size threshold',
+              'variables_bytesize' => be > described_class::WARN_VARIABLES_BYTESIZE,
+              'oversized_variables' => []
+            )
+            expect(payload.to_json).not_to include('a' * 100)
+          end
+
+          expect(execute).to be_success
+        end
+      end
+
+      context 'when the largest variable is just within the per-variable limit' do
+        let(:oversized_variables) do
+          { 'BIG_VAR' => 'a' * (described_class::MAX_VARIABLE_BYTESIZE - 'BIG_VAR'.bytesize - 2) }
+        end
+
+        it 'creates the workload' do
+          expect(execute).to be_success
+        end
+      end
+    end
+
     context 'with unsupported source' do
       let(:source) { :foo }
 
@@ -154,6 +266,25 @@ RSpec.describe Ci::Workloads::RunWorkloadService, feature_category: :continuous_
       end
     end
 
+    context 'with allow_failure_exit_codes' do
+      let(:workload_definition) do
+        ::Ci::Workloads::WorkloadDefinition.new.tap do |definition|
+          definition.image = image
+          definition.commands = commands
+          definition.allow_failure_exit_codes = [75]
+        end
+      end
+
+      it 'creates a build that allows only those exit codes to fail', :aggregate_failures do
+        result = execute
+        expect(result).to be_success
+
+        build = result.payload.pipeline.builds.first
+        expect(build.allow_failure).to be(false)
+        expect(build.options[:allow_failure_criteria]).to eq({ exit_codes: [75] })
+      end
+    end
+
     context 'with suspend_on_success' do
       let(:workload_definition) do
         ::Ci::Workloads::WorkloadDefinition.new.tap do |definition|
@@ -163,12 +294,12 @@ RSpec.describe Ci::Workloads::RunWorkloadService, feature_category: :continuous_
         end
       end
 
-      it 'sets suspend_on_success in build options under suspend_options' do
+      it 'does not merge suspend_options into build options' do
         result = execute
         expect(result).to be_success
 
         build = result.payload.pipeline.builds.first
-        expect(build.options.dig(:suspend_options, :suspend_on_success)).to be(true)
+        expect(build.options).not_to have_key(:suspend_options)
       end
 
       it 'creates a Ci::JobRuntimeEnvironment row with suspend_on_success set', :aggregate_failures do
@@ -197,28 +328,28 @@ RSpec.describe Ci::Workloads::RunWorkloadService, feature_category: :continuous_
       end
     end
 
-    context 'with environment_key for resume' do
-      let(:environment_key) { '42/machine-id/executor-specific-data' }
+    context 'with runtime_environment_key for resume' do
+      let(:runtime_environment_key) { 'runner-abc/executor-specific-data' }
 
       let(:workload_definition) do
         ::Ci::Workloads::WorkloadDefinition.new.tap do |definition|
           definition.image = image
           definition.commands = commands
-          definition.environment_key = environment_key
+          definition.runtime_environment_key = runtime_environment_key
         end
       end
 
-      it 'sets environment_key in build options under suspend_options' do
+      it 'does not merge suspend_options into build options' do
         result = execute
         expect(result).to be_success
 
         build = result.payload.pipeline.builds.first
-        expect(build.options.dig(:suspend_options, :environment_key)).to eq('42/machine-id/executor-specific-data')
+        expect(build.options).not_to have_key(:suspend_options)
       end
 
       context 'when a matching Ci::RuntimeEnvironment already exists' do
         let!(:runtime_environment) do
-          create(:ci_runtime_environment, project: project, environment_key: environment_key)
+          create(:ci_runtime_environment, project: project, environment_key: runtime_environment_key)
         end
 
         it 'links the build runtime environment to it' do

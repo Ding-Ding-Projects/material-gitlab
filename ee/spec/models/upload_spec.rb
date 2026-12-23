@@ -4,10 +4,10 @@ require 'spec_helper'
 
 RSpec.describe Upload, feature_category: :geo_replication do
   describe '.destroy_for_associations!', :sidekiq_inline do
-    let_it_be_with_reload(:vulnerability_export) { create(:vulnerability_export, :with_csv_file) }
+    let_it_be(:vulnerability_export) { create(:vulnerability_export, :with_csv_file) }
     let_it_be(:uploader) { AttachmentUploader }
-    let_it_be_with_reload(:user) { create(:user) }
-    let_it_be_with_reload(:other_upload) { create(:upload, model: user, uploader: uploader.to_s) }
+    let_it_be(:user) { create(:user) }
+    let_it_be(:other_upload) { create(:upload, model: user, uploader: uploader.to_s) }
 
     # `freeze: false` is required here: this `let_it_be` subject is an
     # ActiveRecord::Relation whose `deep_freeze` traversal recurses infinitely
@@ -49,9 +49,9 @@ RSpec.describe Upload, feature_category: :geo_replication do
   end
 
   describe '.search' do
-    let_it_be_with_reload(:upload1) { create(:upload, checksum: '85418cc881d37d83c7e681bc43f63731bf0849e06dc59fa8fa2dcf5448a47b8e') }
-    let_it_be_with_reload(:upload2) { create(:upload, checksum: '27988b9096bf85f1a274a458a4ea8c3de143f84bb35ad6f2e4de1df165fa81a3') }
-    let_it_be_with_reload(:upload3) { create(:upload, checksum: '077c81a37eeb5eff42c30ea6f5141dd6bf768787788773aa94022002f4ccdbe5') }
+    let_it_be(:upload1) { create(:upload, checksum: '85418cc881d37d83c7e681bc43f63731bf0849e06dc59fa8fa2dcf5448a47b8e') }
+    let_it_be(:upload2) { create(:upload, checksum: '27988b9096bf85f1a274a458a4ea8c3de143f84bb35ad6f2e4de1df165fa81a3') }
+    let_it_be(:upload3) { create(:upload, checksum: '077c81a37eeb5eff42c30ea6f5141dd6bf768787788773aa94022002f4ccdbe5') }
 
     context 'when search query is empty' do
       it 'returns all records' do
@@ -72,7 +72,7 @@ RSpec.describe Upload, feature_category: :geo_replication do
 
       context 'with matches by attributes' do
         context 'for checksum attribute' do
-          it do
+          it 'returns the upload with the matching checksum' do
             result = described_class.search('077c81a37eeb5eff42c30ea6f5141dd6bf768787788773aa94022002f4ccdbe5')
 
             expect(result).to contain_exactly(upload3)
@@ -86,7 +86,7 @@ RSpec.describe Upload, feature_category: :geo_replication do
     include EE::GeoHelpers
 
     describe 'associations' do
-      it do
+      it 'has one Geo::UploadState as upload_state, without autosave' do
         is_expected
             .to have_one(:upload_state)
             .class_name('Geo::UploadState')
@@ -95,11 +95,33 @@ RSpec.describe Upload, feature_category: :geo_replication do
       end
     end
 
+    describe '#partition_model_class' do
+      it 'resolves every partition of uploads to the Geo model that reads it', :aggregate_failures do
+        # ai_vectorizable_file_uploads has no Geo model and is dropped in
+        # https://gitlab.com/gitlab-org/gitlab/-/work_items/636682
+        partitions = Gitlab::Database::PostgresPartition.for_parent_table('uploads')
+          .where.not(name: 'ai_vectorizable_file_uploads').to_a
+        model_types = partitions.index_by { |partition| partition.condition[/IN \('(.+)'\)/, 1] }
+
+        expect(partitions).not_to be_empty
+        expect(EE::Upload::PARTITION_MODEL_CLASS_NAMES.keys).to match_array(model_types.keys)
+
+        model_types.each do |model_type, partition|
+          expect(described_class.new(model_type: model_type).partition_model_class&.table_name)
+            .to eq(partition.name), "expected #{model_type} to resolve to a model reading #{partition.name}"
+        end
+      end
+
+      it 'returns nil for a model_type without a partition' do
+        expect(described_class.new(model_type: 'NonExistent').partition_model_class).to be_nil
+      end
+    end
+
     describe '#partition_record' do
-      let_it_be_with_reload(:abuse_report) { create(:abuse_report) }
+      let_it_be(:abuse_report) { create(:abuse_report) }
 
       context 'when a partition model exists for the upload model_type' do
-        subject(:upload) { create(:upload, :with_file, model: abuse_report) }
+        let_it_be_with_reload(:upload) { create(:upload, :with_file, model: abuse_report) }
 
         it 'returns the partition record' do
           expect(upload.partition_record).to be_a(Geo::AbuseReportUpload)
@@ -115,7 +137,7 @@ RSpec.describe Upload, feature_category: :geo_replication do
       end
 
       context 'when no partition model exists for the upload model_type' do
-        subject(:upload) { create(:upload) }
+        subject(:upload) { build(:upload, model: build(:user)) }
 
         it 'returns nil' do
           allow(upload).to receive(:partition_model_class).and_return(nil)
@@ -179,9 +201,9 @@ RSpec.describe Upload, feature_category: :geo_replication do
     end
 
     describe '#geo_create_partition_upload_event!' do
-      let_it_be_with_reload(:primary) { create(:geo_node, :primary) }
-      let_it_be_with_reload(:secondary) { create(:geo_node) }
-      let_it_be_with_reload(:abuse_report) { create(:abuse_report) }
+      let_it_be(:primary) { create(:geo_node, :primary) }
+      let_it_be(:secondary) { create(:geo_node) }
+      let_it_be(:abuse_report) { create(:abuse_report) }
 
       before do
         stub_current_geo_node(primary)
@@ -204,16 +226,11 @@ RSpec.describe Upload, feature_category: :geo_replication do
           stub_feature_flags(geo_upload_replication: true, geo_abuse_report_upload_replication: true)
         end
 
-        it 'publishes a legacy event only' do
+        it 'publishes a legacy event only, not a partition Geo event' do
           expect do
             create(:upload, :with_file, model: abuse_report)
           end.to change { Geo::Event.where(replicable_name: :upload, event_name: :created).count }.by(1)
-        end
-
-        it 'does not publish a partition Geo event' do
-          expect do
-            create(:upload, :with_file, model: abuse_report)
-          end.not_to change { Geo::Event.where(replicable_name: :abuse_report_upload, event_name: :created).count }
+            .and not_change { Geo::Event.where(replicable_name: :abuse_report_upload, event_name: :created).count }
         end
       end
 
@@ -222,16 +239,23 @@ RSpec.describe Upload, feature_category: :geo_replication do
           stub_feature_flags(geo_upload_replication: false, geo_abuse_report_upload_replication: true)
         end
 
-        it 'publishes a partition Geo event so the secondary still replicates new uploads' do
+        it 'publishes a partition Geo event so the secondary still replicates new uploads, not a legacy event' do
           expect do
             create(:upload, :with_file, model: abuse_report)
           end.to change { Geo::Event.where(replicable_name: :abuse_report_upload, event_name: :created).count }.by(1)
+            .and not_change { Geo::Event.where(replicable_name: :upload, event_name: :created).count }
         end
 
-        it 'does not publish a legacy event' do
-          expect do
-            create(:upload, :with_file, model: abuse_report)
-          end.not_to change { Geo::Event.where(replicable_name: :upload, event_name: :created).count }
+        it 'does not set a verification start time for a new partition upload' do
+          allow_next_instance_of(Geo::AbuseReportUploadReplicator) do |replicator|
+            allow(replicator).to receive(:resource_exists?).and_return(true)
+          end
+
+          upload = create(:upload, :with_file, model: abuse_report)
+          partition_record = Geo::AbuseReportUpload.find(upload.id)
+
+          expect(partition_record).to be_verification_pending
+          expect(partition_record.verification_started_at).to be_nil
         end
       end
 
@@ -289,9 +313,9 @@ RSpec.describe Upload, feature_category: :geo_replication do
     end
 
     describe '#geo_destroy_partition_upload_event!' do
-      let_it_be_with_reload(:primary) { create(:geo_node, :primary) }
-      let_it_be_with_reload(:secondary) { create(:geo_node) }
-      let_it_be_with_reload(:abuse_report) { create(:abuse_report) }
+      let_it_be(:primary) { create(:geo_node, :primary) }
+      let_it_be(:secondary) { create(:geo_node) }
+      let_it_be(:abuse_report) { create(:abuse_report) }
 
       before do
         stub_current_geo_node(primary)
@@ -316,20 +340,13 @@ RSpec.describe Upload, feature_category: :geo_replication do
           stub_feature_flags(geo_upload_replication: true, geo_abuse_report_upload_replication: true)
         end
 
-        it 'publishes a legacy event only' do
+        it 'publishes a legacy event only, not a partition Geo deletion event' do
           upload = create(:upload, :with_file, model: abuse_report)
 
           expect do
             upload.destroy!
           end.to change { Geo::Event.where(replicable_name: :upload, event_name: :deleted).count }.by(1)
-        end
-
-        it 'does not publish a partition Geo deletion event' do
-          upload = create(:upload, :with_file, model: abuse_report)
-
-          expect do
-            upload.destroy!
-          end.not_to change { Geo::Event.where(replicable_name: :abuse_report_upload, event_name: :deleted).count }
+            .and not_change { Geo::Event.where(replicable_name: :abuse_report_upload, event_name: :deleted).count }
         end
       end
 
@@ -352,20 +369,14 @@ RSpec.describe Upload, feature_category: :geo_replication do
           stub_feature_flags(geo_upload_replication: false, geo_abuse_report_upload_replication: true)
         end
 
-        it 'publishes a partition Geo deletion event so the secondary still removes the replica' do
+        it 'publishes a partition Geo deletion event so the secondary still removes the replica, ' \
+          'not a legacy deletion event' do
           upload = create(:upload, :with_file, model: abuse_report)
 
           expect do
             upload.destroy!
           end.to change { Geo::Event.where(replicable_name: :abuse_report_upload, event_name: :deleted).count }.by(1)
-        end
-
-        it 'does not publish a legacy deletion event' do
-          upload = create(:upload, :with_file, model: abuse_report)
-
-          expect do
-            upload.destroy!
-          end.not_to change { Geo::Event.where(replicable_name: :upload, event_name: :deleted).count }
+            .and not_change { Geo::Event.where(replicable_name: :upload, event_name: :deleted).count }
         end
       end
 
@@ -398,8 +409,8 @@ RSpec.describe Upload, feature_category: :geo_replication do
       subject(:upload) { create(:upload, :namespace_upload, checksum: '8710d2c16809c79fee211a9693b64038a8aae99561bc86ce98a9b46b45677fe4') }
 
       context 'when running in a Geo primary node' do
-        let_it_be_with_reload(:primary) { create(:geo_node, :primary) }
-        let_it_be_with_reload(:secondary) { create(:geo_node) }
+        let_it_be(:primary) { create(:geo_node, :primary) }
+        let_it_be(:secondary) { create(:geo_node) }
 
         it 'logs an event to the Geo event log when bulk removal is used', :sidekiq_inline do
           stub_current_geo_node(primary)
@@ -416,33 +427,33 @@ RSpec.describe Upload, feature_category: :geo_replication do
     end
 
     describe 'replication/verification' do
-      let_it_be_with_reload(:organization_1) { create(:organization) }
-      let_it_be_with_reload(:organization_2) { create(:organization) }
+      let_it_be(:organization_1) { create(:organization) }
+      let_it_be(:organization_2) { create(:organization) }
 
-      let_it_be_with_reload(:user_1) { create(:user, :admin, organization: organization_1) }
-      let_it_be_with_reload(:user_2) { create(:user, :admin, organization: organization_2) }
+      let_it_be(:user_1) { create(:user, :admin, organization: organization_1) }
+      let_it_be(:user_2) { create(:user, :admin, organization: organization_2) }
 
-      let_it_be_with_reload(:group_1) { create(:group, organization: organization_1) }
-      let_it_be_with_reload(:group_2) { create(:group, organization: organization_2) }
-      let_it_be_with_reload(:nested_group_1) { create(:group, parent: group_1) }
+      let_it_be(:group_1) { create(:group, organization: organization_1) }
+      let_it_be(:group_2) { create(:group, organization: organization_2) }
+      let_it_be(:nested_group_1) { create(:group, parent: group_1) }
 
-      let_it_be_with_reload(:project_1) { create(:project, group: group_1) }
-      let_it_be_with_reload(:project_2) { create(:project, group: nested_group_1) }
-      let_it_be_with_reload(:project_3) { create(:project, group: group_2) }
+      let_it_be(:project_1) { create(:project, group: group_1, creator: user_1) }
+      let_it_be(:project_2) { create(:project, group: nested_group_1, creator: user_1) }
+      let_it_be(:project_3) { create(:project, group: group_2, creator: user_2) }
 
       # Upload for the root group
-      let_it_be_with_reload(:first_replicable_and_in_selective_sync) { create(:upload, :namespace_upload, model: group_1) }
+      let_it_be(:first_replicable_and_in_selective_sync) { create(:upload, :namespace_upload, model: group_1) }
 
       # Upload for a project in a subgroup
-      let_it_be_with_reload(:second_replicable_and_in_selective_sync) { create(:upload, :issuable_upload, model: project_2) }
+      let_it_be(:second_replicable_and_in_selective_sync) { create(:upload, :issuable_upload, model: project_2) }
 
       # Upload for a subgroup and on object storage
-      let!(:third_replicable_on_object_storage_and_in_selective_sync) do
+      let_it_be(:third_replicable_on_object_storage_and_in_selective_sync) do
         create(:upload, :namespace_upload, :object_storage, model: nested_group_1)
       end
 
       # Upload for a project not in selective sync
-      let_it_be_with_reload(:last_replicable_and_not_in_selective_sync) { create(:upload, :issuable_upload, model: project_3) }
+      let_it_be(:last_replicable_and_not_in_selective_sync) { create(:upload, :issuable_upload, model: project_3) }
 
       include_examples 'Geo Framework selective sync behavior' do
         context 'for each parent upload model' do
@@ -451,7 +462,6 @@ RSpec.describe Upload, feature_category: :geo_replication do
           where(:parent_model_name, :parent_model_factory) do
             'AbuseReport'                                  | [:abuse_report, :with_screenshot]
             'Achievements::Achievement'                    | [:achievement, :with_avatar]
-            'Ai::VectorizableFile'                         | [:ai_vectorizable_file]
             'AlertManagement::MetricImage'                 | [:alert_metric_image]
             'Appearance'                                   | [:appearance, :with_logo]
             'BulkImports::ExportUpload'                    | [:bulk_import_export_upload, :with_export_file]
@@ -488,7 +498,7 @@ RSpec.describe Upload, feature_category: :geo_replication do
 
               context 'with selective sync by namespace' do
                 before do
-                  secondary.update!(selective_sync_type: 'namespaces', namespaces: [group_1])
+                  enable_selective_sync_by_namespaces
                 end
 
                 it "returns uploads that belong to the namespaces and others not associated with Namespace or Project" do
@@ -504,7 +514,7 @@ RSpec.describe Upload, feature_category: :geo_replication do
 
               context 'with selective sync by organizations' do
                 before do
-                  secondary.update!(selective_sync_type: 'organizations', organizations: [group_1.organization])
+                  enable_selective_sync_by_organizations
                 end
 
                 it "returns uploads that belong to the organization" do
@@ -548,7 +558,22 @@ RSpec.describe Upload, feature_category: :geo_replication do
         end
 
         def organization_factory_params(in_selective_sync)
-          { organization_id: in_selective_sync ? organization_1.id : organization_2.id }
+          organization = in_selective_sync ? organization_1 : organization_2
+          project = in_selective_sync ? project_1 : project_3
+          user = in_selective_sync ? user_1 : user_2
+
+          case parent_model_name
+          when 'Vulnerabilities::Export'
+            { organization: organization, project: project, author: project.creator }
+          when 'Vulnerabilities::Export::Part'
+            { organization: organization,
+              vulnerability_export: create(:vulnerability_export, organization: organization, project: project,
+                author: project.creator) }
+          when 'PersonalSnippet'
+            { organization: organization, author: user }
+          else
+            { organization: organization }
+          end
         end
 
         def user_factory_params(in_selective_sync)
@@ -566,10 +591,14 @@ RSpec.describe Upload, feature_category: :geo_replication do
         end
 
         def project_factory_params(in_selective_sync)
+          project = in_selective_sync ? project_1 : project_3
+
           if parent_model_name == 'Project'
-            { namespace_id: in_selective_sync ? group_1.id : group_2.id }
+            { namespace: in_selective_sync ? group_1 : group_2 }
+          elsif parent_model_name == 'AlertManagement::MetricImage'
+            { alert: create(:alert_management_alert, project: project) }
           else
-            { project_id: in_selective_sync ? project_1.id : project_3.id }
+            { project_id: project.id }
           end
         end
 

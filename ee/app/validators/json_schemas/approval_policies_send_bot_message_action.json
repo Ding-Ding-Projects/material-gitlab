@@ -5,6 +5,14 @@
   "properties": {
     "enabled": {
       "type": "boolean"
+    },
+    "visibility": {
+      "type": "string",
+      "enum": [
+        "public",
+        "internal"
+      ],
+      "description": "Specifies whether the bot comment is publicly visible or an internal note. Defaults to `public`."
     }
   }
 }

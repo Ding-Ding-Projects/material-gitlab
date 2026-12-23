@@ -11,7 +11,7 @@ RSpec.describe GroupTree, feature_category: :groups_and_projects do
     include GroupTree
 
     def index
-      render_group_tree GroupsFinder.new(current_user, active: safe_params[:active]).execute
+      render_group_tree group_tree_finder(active: safe_params[:active]).execute
     end
   end
 

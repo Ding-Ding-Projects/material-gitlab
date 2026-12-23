@@ -32,13 +32,14 @@ describe('NoteSuggestions', () => {
     ...overrides,
   });
 
-  const createComponent = (note = createNote()) => {
+  const createComponent = (note = createNote(), provide = {}) => {
     wrapper = shallowMount(NoteSuggestions, {
       propsData: { note },
       provide: {
         store,
         suggestionsHelpPath: '/help/suggestions',
         defaultSuggestionCommitMessage: 'Apply %{suggestions_count} suggestion(s)',
+        ...provide,
       },
     });
   };
@@ -67,6 +68,39 @@ describe('NoteSuggestions', () => {
   it('computes commit message from template', () => {
     createComponent();
     expect(findSuggestions().props('defaultCommitMessage')).toBe('Apply 1 suggestion(s)');
+  });
+
+  it('fills branch, project and user placeholders', () => {
+    createComponent(createNote(), {
+      defaultSuggestionCommitMessage:
+        '%{branch_name} %{project_name} %{project_path} %{username} %{user_full_name}',
+      suggestionCommitMessageValues: {
+        branch_name: 'feature',
+        project_name: 'Project',
+        project_path: 'project',
+        username: 'jdoe',
+        user_full_name: 'Jane Doe',
+      },
+    });
+    expect(findSuggestions().props('defaultCommitMessage')).toBe(
+      'feature Project project jdoe Jane Doe',
+    );
+  });
+
+  it('does not HTML-escape filled values', () => {
+    createComponent(createNote(), {
+      defaultSuggestionCommitMessage: '%{project_name} by %{user_full_name}',
+      suggestionCommitMessageValues: { project_name: 'R&D', user_full_name: "O'Brien" },
+    });
+    expect(findSuggestions().props('defaultCommitMessage')).toBe("R&D by O'Brien");
+  });
+
+  it('leaves placeholders without a value unchanged', () => {
+    createComponent(createNote(), {
+      defaultSuggestionCommitMessage: 'Apply to %{branch_name} as %{username}',
+      suggestionCommitMessageValues: { branch_name: 'feature' },
+    });
+    expect(findSuggestions().props('defaultCommitMessage')).toBe('Apply to feature as %{username}');
   });
 
   it('calls store.submitSuggestion on apply', () => {

@@ -160,8 +160,62 @@ RSpec.describe Ci::CreatePipelineService, :clean_gitlab_redis_cache, feature_cat
           'Ci::PipelineCreatedEvent', { 'pipeline_id' => pipeline.id, 'partition_id' => pipeline.partition_id })
       end
 
+      context 'with a pipeline_creation_request' do
+        let(:creation_request) { { 'key' => 'request-key', 'id' => 'request-id' } }
+        let(:event_without_request) { { 'pipeline_id' => kind_of(Integer), 'partition_id' => kind_of(Integer) } }
+
+        before do
+          allow(Ci::TrackPipelineTriggerEventsWorker).to receive(:perform_async)
+        end
+
+        it 'includes the request in PipelineCreatedEvent' do
+          execute_service(pipeline_creation_request: creation_request)
+
+          expect(Ci::TrackPipelineTriggerEventsWorker).to have_received(:perform_async).with(
+            'Ci::PipelineCreatedEvent', event_without_request.merge('pipeline_creation_request' => creation_request)
+          )
+        end
+
+        it 'does not include a project request in PipelineCreatedEvent' do
+          project_request = Ci::PipelineCreation::Requests.start_for_project(project)
+
+          execute_service(pipeline_creation_request: project_request)
+
+          expect(Ci::TrackPipelineTriggerEventsWorker).to have_received(:perform_async)
+            .with('Ci::PipelineCreatedEvent', event_without_request)
+          expect(Ci::PipelineCreation::Requests.hget(project_request)['status'])
+            .to eq(Ci::PipelineCreation::Requests::SUCCEEDED)
+        end
+
+        it 'does not include a deferred request in PipelineCreatedEvent' do
+          execute_service(pipeline_creation_request: creation_request, defer_request_completion: true)
+
+          expect(Ci::TrackPipelineTriggerEventsWorker).to have_received(:perform_async)
+            .with('Ci::PipelineCreatedEvent', event_without_request)
+        end
+
+        context 'when the pipeline is skipped and the project has no CI config' do
+          before do
+            stub_ci_pipeline_yaml_file(nil)
+          end
+
+          it 'completes the request itself because no PipelineCreatedEvent is published' do
+            ref_request = Ci::PipelineCreation::Requests.start_for_ref(project, ref_name)
+
+            response = execute_service(
+              pipeline_creation_request: ref_request, push_options: { 'ci' => { 'skip' => true } }
+            )
+
+            expect(response).to be_success
+            expect(response.payload).not_to be_persisted
+            expect(Ci::TrackPipelineTriggerEventsWorker).not_to have_received(:perform_async)
+            expect(Ci::PipelineCreation::Requests.hget(ref_request)).to be_nil
+          end
+        end
+      end
+
       it 'records pipeline size in a prometheus histogram' do
-        histogram = spy('pipeline size histogram')
+        histogram = instance_spy(Prometheus::Client::Histogram)
 
         allow(Gitlab::Ci::Pipeline::Metrics)
           .to receive(:pipeline_size_histogram).and_return(histogram)
@@ -199,8 +253,14 @@ RSpec.describe Ci::CreatePipelineService, :clean_gitlab_redis_cache, feature_cat
         end
       end
 
+      # The cache path is covered by create_pipeline_service_redundant_pipelines_spec.rb.
       context 'auto-cancel enabled' do
         before do
+          stub_feature_flags(
+            ci_redundant_pipeline_candidates_cache: false,
+            ci_redundant_pipeline_cancel_from_cache: false
+          )
+
           project.update!(auto_cancel_pending_pipelines: 'enabled')
         end
 
@@ -689,6 +749,42 @@ RSpec.describe Ci::CreatePipelineService, :clean_gitlab_redis_cache, feature_cat
         end
 
         it_behaves_like 'skipping a pipeline'
+      end
+    end
+
+    context 'when merge request title contains a [ci skip] directive' do
+      let(:merge_request) do
+        create(:merge_request,
+          source_project: project,
+          source_branch: 'feature',
+          target_project: project,
+          target_branch: 'master',
+          title: 'Merge request title [ci skip]')
+      end
+
+      let(:pipeline) do
+        execute_service(
+          source: :merge_request_event,
+          merge_request: merge_request,
+          ref: merge_request.ref_path,
+          source_sha: project.commit(merge_request.source_branch).id
+        ).payload
+      end
+
+      before do
+        stub_ci_pipeline_yaml_file(<<~YAML)
+          workflow:
+            rules:
+              - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+          rspec:
+            script: rspec
+        YAML
+      end
+
+      it 'creates a skipped merge request pipeline' do
+        expect(pipeline).to be_persisted
+        expect(pipeline).to be_merge_request_event
+        expect(pipeline).to be_skipped
       end
     end
 
@@ -1239,6 +1335,33 @@ RSpec.describe Ci::CreatePipelineService, :clean_gitlab_redis_cache, feature_cat
         end
       end
 
+      context 'with string keys, as Sidekiq delivers them to CreatePipelineWorker' do
+        let(:variables_attributes) do
+          [{ 'key' => 'first', 'value' => 'world' },
+            { 'key' => 'first', 'value' => 'second_world' }]
+        end
+
+        it 'reads the entries the same way as symbol keys and still detects duplicates' do
+          expect(pipeline).to be_failed
+          expect(pipeline.errors[:base]).to eq(['Duplicate variable name: first'])
+        end
+      end
+
+      # Projects::PipelinesController permits the entries, so each one arrives as
+      # ActionController::Parameters rather than a Hash. Those already read
+      # indifferently, so they are passed through untouched.
+      context 'with permitted params, as the pipelines controller passes them' do
+        let(:variables_attributes) do
+          [ActionController::Parameters.new(key: 'first', value: 'world').permit!,
+            ActionController::Parameters.new(key: 'first', value: 'second_world').permit!]
+        end
+
+        it 'reads the entries the same way as symbol keys and still detects duplicates' do
+          expect(pipeline).to be_failed
+          expect(pipeline.errors[:base]).to eq(['Duplicate variable name: first'])
+        end
+      end
+
       context 'with more than one duplicate pipeline variable' do
         let(:variables_attributes) do
           [{ key: 'hello', value: 'world' },
@@ -1322,10 +1445,6 @@ RSpec.describe Ci::CreatePipelineService, :clean_gitlab_redis_cache, feature_cat
                 expect(pipeline).not_to be_persisted
                 expect(pipeline.errors[:tag]).to eq(['is not included in the list'])
               end
-            end
-
-            context 'when pull request is created from fork' do
-              it 'does not create an external pull request pipeline'
             end
 
             context "when there are no matched jobs" do
@@ -1805,12 +1924,10 @@ RSpec.describe Ci::CreatePipelineService, :clean_gitlab_redis_cache, feature_cat
       end
     end
 
-    unless Gitlab.ee?
-      context 'with partition_id param' do
-        it 'raises error' do
-          expect { execute_service(partition_id: ci_testing_partition_id) }
-            .to raise_error(ArgumentError, "Param `partition_id` is not allowed")
-        end
+    context 'with partition_id param', unless: Gitlab.ee? do
+      it 'raises error' do
+        expect { execute_service(partition_id: ci_testing_partition_id) }
+          .to raise_error(ArgumentError, "Param `partition_id` is not allowed")
       end
     end
 
@@ -1833,22 +1950,21 @@ RSpec.describe Ci::CreatePipelineService, :clean_gitlab_redis_cache, feature_cat
       end
 
       context 'when the pipeline creation succeeds' do
-        it 'updates the status with `succeeded` and the pipeline ID' do
+        it 'leaves the request in progress for UpdateHeadPipelineWorker to complete' do
           creation_request = ::Ci::PipelineCreation::Requests.start_for_merge_request(merge_request)
 
-          response = execute_service(
+          execute_service(
             merge_request: merge_request, pipeline_creation_request: creation_request, source: :merge_request_event
           )
 
-          successful_request = ::Ci::PipelineCreation::Requests.hget(creation_request)
-          expect(successful_request['pipeline_id']).to eq(response.payload.id)
-          expect(successful_request['status']).to eq(::Ci::PipelineCreation::Requests::SUCCEEDED)
+          request_data = ::Ci::PipelineCreation::Requests.hget(creation_request)
+          expect(request_data['status']).to eq(::Ci::PipelineCreation::Requests::IN_PROGRESS)
         end
 
-        it 'triggers GraphQL subscription for the merge request' do
+        it 'does not trigger GraphQL subscription' do
           creation_request = ::Ci::PipelineCreation::Requests.start_for_merge_request(merge_request)
 
-          expect(GraphqlTriggers).to receive(:ci_pipeline_creation_requests_updated).with(merge_request)
+          expect(GraphqlTriggers).not_to receive(:ci_pipeline_creation_requests_updated)
 
           execute_service(
             merge_request: merge_request, pipeline_creation_request: creation_request, source: :merge_request_event
@@ -1856,8 +1972,36 @@ RSpec.describe Ci::CreatePipelineService, :clean_gitlab_redis_cache, feature_cat
         end
       end
 
+      context 'when the pipeline is saved with an error' do
+        let(:config) { { test: { script: 'ls', stage: 'nonexistent' } } }
+
+        it 'marks the request failed and leaves it out of PipelineCreatedEvent' do
+          creation_request = ::Ci::PipelineCreation::Requests.start_for_project(project)
+          allow(MergeRequests::UpdateHeadPipelineWorker).to receive(:perform_async)
+
+          response = execute_service(pipeline_creation_request: creation_request, source: :push)
+
+          expect(response.payload).to be_persisted
+          expect(::Ci::PipelineCreation::Requests.hget(creation_request)['status'])
+            .to eq(::Ci::PipelineCreation::Requests::FAILED)
+          expect(MergeRequests::UpdateHeadPipelineWorker).to have_received(:perform_async).with(
+            'Ci::PipelineCreatedEvent', { 'pipeline_id' => response.payload.id, 'partition_id' => kind_of(Integer) }
+          )
+        end
+      end
+
       context 'when the pipeline creation fails' do
         let_it_be_with_reload(:user) { create(:user) }
+
+        it 'leaves a ref request in progress for CreatePipelineWorker to fail' do
+          ref_request = ::Ci::PipelineCreation::Requests.start_for_ref(project, ref_name)
+
+          response = execute_service(pipeline_creation_request: ref_request)
+
+          expect(response).to be_error
+          expect(::Ci::PipelineCreation::Requests.hget(ref_request)['status'])
+            .to eq(::Ci::PipelineCreation::Requests::IN_PROGRESS)
+        end
 
         it 'updates the status with `failed`' do
           creation_request = ::Ci::PipelineCreation::Requests.start_for_merge_request(merge_request)
@@ -2110,7 +2254,8 @@ RSpec.describe Ci::CreatePipelineService, :clean_gitlab_redis_cache, feature_cat
         {
           'pipeline_creation_request' => {
             'key' => Ci::PipelineCreation::Requests.request_key(project, 'test-id'),
-            'id' => 'test-id'
+            'id' => 'test-id',
+            'started_at' => a_kind_of(Numeric)
           }
         }
       )
@@ -2120,6 +2265,157 @@ RSpec.describe Ci::CreatePipelineService, :clean_gitlab_redis_cache, feature_cat
 
       expect(response).to be_success
       expect(response.payload).to eq('test-id')
+    end
+
+    context 'when a pre-created pipeline_creation_request is provided' do
+      let(:pre_created_request) { { 'key' => 'pre-created-key', 'id' => 'pre-created-id' } }
+
+      it 'uses the pre-created request instead of creating a new one' do
+        expect(Ci::PipelineCreation::Requests).not_to receive(:start_for_project)
+
+        expect(CreatePipelineWorker).to receive(:perform_async).with(
+          project.id, user.id, project.default_branch, 'web', { 'save_on_errors' => false },
+          hash_including('pipeline_creation_request' => pre_created_request)
+        )
+
+        service = described_class.new(project, user, ref: project.default_branch,
+          pipeline_creation_request: pre_created_request)
+        service.execute_async('web', { save_on_errors: false })
+      end
+    end
+
+    context 'when a composite identity creates a pipeline on a protected branch', :request_store do
+      let(:human) { create(:user, maintainer_of: project) }
+      let(:service_account) do
+        create(:user, :service_account, composite_identity_enforced: true, developer_of: project)
+      end
+
+      before do
+        project.update!(allow_composite_identities_to_run_pipelines: true)
+        create(:protected_branch, project: project, name: project.default_branch)
+
+        # Mirrors Gitlab::Auth::AuthFinders, which links the service account and hands the
+        # scoped human to the request as current_user.
+        ::Gitlab::Auth::Identity.new(service_account).link!(human)
+        human.composite_identity_enforced!
+      end
+
+      # @note The worker reloads the human without the request override, and the Sidekiq
+      #   identity middleware restores the link to the service account.
+      def create_pipeline_in_sidekiq
+        described_class.new(project, human, ref: project.default_branch).execute_async('api', {})
+
+        CreatePipelineWorker.drain
+      end
+
+      it 'does not create a pipeline when the service account is not allowed on the branch' do
+        expect { create_pipeline_in_sidekiq }.not_to change { Ci::Pipeline.count }
+      end
+
+      context 'when the service account is allowed on the branch' do
+        let(:service_account) do
+          create(:user, :service_account, composite_identity_enforced: true, maintainer_of: project)
+        end
+
+        it 'creates the pipeline as the service account', :aggregate_failures do
+          expect { create_pipeline_in_sidekiq }.to change { Ci::Pipeline.count }.by(1)
+          expect(Ci::Pipeline.last.user).to eq(service_account)
+        end
+      end
+    end
+  end
+
+  describe 'with ci_config_skip_unneeded_composed_validation' do
+    let(:config) do
+      <<~YAML
+        default:
+          image: ruby:3.4
+          services: [postgres:16]
+          before_script: [echo default]
+          retry: 1
+          interruptible: true
+
+        variables:
+          GLOBAL: global
+
+        .base:
+          stage: test
+          tags: [linux]
+          cache:
+            key: base
+            paths: [vendor/]
+
+        build:
+          stage: build
+          script: make
+          artifacts:
+            paths: [bin/]
+            expire_in: 1 week
+
+        rspec:
+          extends: .base
+          script: rspec
+          needs: [build]
+          dependencies: [build]
+          parallel:
+            matrix:
+              - RUBY: ['3.3', '3.4']
+          rules:
+            - if: $CI_COMMIT_BRANCH == "master"
+              variables:
+                RULE_VAR: rule
+
+        deploy:
+          stage: deploy
+          script: deploy
+          inherit:
+            default: false
+            variables: [GLOBAL]
+          environment:
+            name: production
+            url: https://example.com
+          when: manual
+
+        child:
+          stage: deploy
+          trigger:
+            include: child.yml
+            strategy: depend
+      YAML
+    end
+
+    def create_pipeline
+      described_class.new(project, user, { ref: 'master' }).execute(:push, content: config).payload
+    end
+
+    def jobs(pipeline)
+      pipeline.processables.sort_by(&:name).map do |job|
+        {
+          name: job.name,
+          type: job.type,
+          stage: job.ci_stage.name,
+          when: job.when,
+          allow_failure: job.allow_failure,
+          options: job.options,
+          yaml_variables: job.yaml_variables,
+          environment: job.environment,
+          scheduling_type: job.scheduling_type,
+          needs: job.needs.map(&:name),
+          tags: job.try(:tag_list).to_a.sort
+        }
+      end
+    end
+
+    it 'creates the same jobs as with ci_config_skip_unneeded_composed_validation disabled', :aggregate_failures do
+      pipeline = create_pipeline
+
+      stub_feature_flags(ci_config_skip_unneeded_composed_validation: false)
+      pipeline_with_flag_disabled = create_pipeline
+
+      expect(pipeline).to be_created_successfully
+      expect(pipeline_with_flag_disabled).to be_created_successfully
+      expect(jobs(pipeline).pluck(:name)).to match_array(['build', 'child', 'deploy', 'rspec: [3.3]', 'rspec: [3.4]'])
+      expect(jobs(pipeline)).to eq(jobs(pipeline_with_flag_disabled))
     end
   end
 end

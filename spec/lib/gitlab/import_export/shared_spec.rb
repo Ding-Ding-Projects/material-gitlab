@@ -6,7 +6,7 @@ require 'fileutils'
 RSpec.describe Gitlab::ImportExport::Shared, feature_category: :importers do
   let(:project) { build(:project) }
 
-  subject { project.import_export_shared }
+  subject(:shared) { project.import_export_shared }
 
   context 'with a persisted project' do
     let_it_be(:project) { create(:project) }
@@ -14,25 +14,25 @@ RSpec.describe Gitlab::ImportExport::Shared, feature_category: :importers do
 
     describe '#archive_path' do
       it 'uses a random hash to avoid conflicts' do
-        expect(subject.archive_path).to match(/#{base_path}\h{32}/)
+        expect(shared.archive_path).to match(/#{base_path}\h{32}/)
       end
 
       it 'memoizes the path' do
-        path = subject.archive_path
+        path = shared.archive_path
 
-        2.times { expect(subject.archive_path).to eq(path) }
+        2.times { expect(shared.archive_path).to eq(path) }
       end
     end
 
     describe '#export_path' do
       it 'uses a random hash relative to project path' do
-        expect(subject.export_path).to match(%r{#{base_path}\h{32}/\h{32}})
+        expect(shared.export_path).to match(%r{#{base_path}\h{32}/\h{32}})
       end
 
       it 'memoizes the path' do
-        path = subject.export_path
+        path = shared.export_path
 
-        2.times { expect(subject.export_path).to eq(path) }
+        2.times { expect(shared.export_path).to eq(path) }
       end
     end
   end
@@ -63,9 +63,9 @@ RSpec.describe Gitlab::ImportExport::Shared, feature_category: :importers do
     let(:error) { StandardError.new('Error importing into /my/folder Permission denied @ unlink_internal - /var/opt/gitlab/gitlab-rails/shared/a/b/c/uploads/file') }
 
     it 'filters any full paths' do
-      subject.error(error)
+      shared.error(error)
 
-      expect(subject.errors).to eq(['Error importing into [FILTERED] Permission denied @ unlink_internal - [FILTERED]'])
+      expect(shared.errors).to eq(['Error importing into [FILTERED] Permission denied @ unlink_internal - [FILTERED]'])
     end
 
     it 'tracks exception' do
@@ -82,7 +82,7 @@ RSpec.describe Gitlab::ImportExport::Shared, feature_category: :importers do
           import_jid: import_state.jid
         ))
 
-      subject.error(error)
+      shared.error(error)
     end
   end
 end

@@ -26,9 +26,9 @@ export default {
     :wclass="wclass"
     class="js-virtual-list"
   >
-    <template v-if="glSlots().default" #default><slot></slot></template>
+    <template v-if="glSlots().default" #default><slot /></template>
   </virtual-list>
   <component :is="rtag" v-else class="js-plain-element">
-    <component :is="wtag" :class="wclass"> <slot></slot> </component>
+    <component :is="wtag" :class="wclass"> <slot /> </component>
   </component>
 </template>

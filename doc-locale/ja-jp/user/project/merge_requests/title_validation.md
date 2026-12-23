@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: マージリクエストのタイトル検証を使用して、命名規則を適用し、設定された正規表現パターンにタイトルが一致しない場合にマージをブロックします。
 title: マージリクエストのタイトル検証
 ---
@@ -35,7 +35,7 @@ title: マージリクエストのタイトル検証
 
 前提条件: 
 
-- プロジェクトのメンテナーまたはオーナーのロール。
+- プロジェクトのメンテナーまたはオーナーロールが必要です。
 
 タイトル検証を設定するには:
 

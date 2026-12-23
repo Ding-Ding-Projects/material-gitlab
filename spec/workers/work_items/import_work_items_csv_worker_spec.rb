@@ -8,7 +8,7 @@ RSpec.describe WorkItems::ImportWorkItemsCsvWorker, feature_category: :team_plan
 
   let(:upload) { create(:upload, :with_file) }
 
-  subject { described_class.new.perform(user.id, project.id, upload.id) }
+  subject(:perform_import) { described_class.new.perform(user.id, project.id, upload.id) }
 
   describe '#perform' do
     it 'calls #execute on WorkItems::ImportCsvService and destroys upload' do
@@ -16,7 +16,7 @@ RSpec.describe WorkItems::ImportWorkItemsCsvWorker, feature_category: :team_plan
         expect(instance).to receive(:execute).and_return({ success: 5, error_lines: [], parse_error: false })
       end
 
-      subject
+      perform_import
 
       expect { upload.reload }.to raise_error ActiveRecord::RecordNotFound
     end

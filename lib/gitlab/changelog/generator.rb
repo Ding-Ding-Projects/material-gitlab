@@ -38,7 +38,8 @@ module Gitlab
         new_lines = @lines.dup
         markdown = release.to_markdown
 
-        if (insert_after = versions[new_index + 1])
+        insert_after = versions[new_index + 1]
+        if insert_after
           line_index = @locations[insert_after]
 
           new_lines.insert(line_index, markdown)

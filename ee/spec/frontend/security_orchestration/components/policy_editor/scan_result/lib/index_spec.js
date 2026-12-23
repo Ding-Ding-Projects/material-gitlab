@@ -54,16 +54,18 @@ describe('is_malicious YAML round-trip', () => {
     },
   );
 
-  it('does not add is_malicious when it is absent from the policy', () => {
-    const manifest = policyToYaml(
-      buildPolicy({ type: 'dependency_scanning', vulnerabilities_allowed: 0 }),
-    );
+  describe('when it is absent from the policy', () => {
+    it('does not add is_malicious', () => {
+      const manifest = policyToYaml(
+        buildPolicy({ type: 'dependency_scanning', vulnerabilities_allowed: 0 }),
+      );
 
-    expect(manifest).not.toContain('is_malicious');
+      expect(manifest).not.toContain('is_malicious');
 
-    const { policy, parsingError } = createPolicyObject(manifest);
+      const { policy, parsingError } = createPolicyObject(manifest);
 
-    expect(parsingError).toEqual({});
-    expect(getScanner(policy)).not.toHaveProperty('is_malicious');
+      expect(parsingError).toEqual({});
+      expect(getScanner(policy)).not.toHaveProperty('is_malicious');
+    });
   });
 });

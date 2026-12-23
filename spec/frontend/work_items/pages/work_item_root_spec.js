@@ -58,24 +58,30 @@ describe('Work items root component', () => {
     });
   });
 
-  it('deletes work item when deleteWorkItem event emitted', async () => {
-    const deleteWorkItemHandler = jest.fn().mockResolvedValue(deleteWorkItemResponse);
+  describe('when the work item delete mutation succeeds', () => {
+    let deleteWorkItemHandler;
 
-    createComponent({
-      deleteWorkItemHandler,
+    beforeEach(() => {
+      deleteWorkItemHandler = jest.fn().mockResolvedValue(deleteWorkItemResponse);
+
+      createComponent({
+        deleteWorkItemHandler,
+      });
     });
 
-    findWorkItemDetail().vm.$emit('deleteWorkItem', { workItemType: 'task', workItemId: '1' });
+    it('deletes the work item on the delete-work-item event', async () => {
+      findWorkItemDetail().vm.$emit('delete-work-item', { workItemType: 'task', workItemId: '1' });
 
-    await waitForPromises();
+      await waitForPromises();
 
-    expect(deleteWorkItemHandler).toHaveBeenCalledWith({
-      input: {
-        id: '1',
-      },
+      expect(deleteWorkItemHandler).toHaveBeenCalledWith({
+        input: {
+          id: '1',
+        },
+      });
+      expect(mockToastShow).toHaveBeenCalled();
+      expect(visitUrl).toHaveBeenCalledWith(issuesListPath);
     });
-    expect(mockToastShow).toHaveBeenCalled();
-    expect(visitUrl).toHaveBeenCalledWith(issuesListPath);
   });
 
   it('shows an alert if delete fails', async () => {
@@ -85,7 +91,7 @@ describe('Work items root component', () => {
       deleteWorkItemHandler,
     });
 
-    findWorkItemDetail().vm.$emit('deleteWorkItem', { workItemType: 'task', workItemId: '1' });
+    findWorkItemDetail().vm.$emit('delete-work-item', { workItemType: 'task', workItemId: '1' });
 
     await waitForPromises();
 

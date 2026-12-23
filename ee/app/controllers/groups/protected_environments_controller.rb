@@ -48,7 +48,7 @@ module Groups
     private
 
     def protected_environment
-      @protected_environment = @group.protected_environments.find(params[:id])
+      @protected_environment = @group.protected_environments.find(params.permit(:id)[:id])
     end
 
     def protected_environment_params

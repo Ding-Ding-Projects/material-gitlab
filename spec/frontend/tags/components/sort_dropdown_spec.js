@@ -82,17 +82,23 @@ describe('SortDropdown', () => {
   });
 
   describe('on sort changes', () => {
-    it('calls visitUrl when sortBy changes', async () => {
-      await findSorting().vm.$emit('sortByChange', 'version');
+    describe('when sortBy changes', () => {
+      beforeEach(async () => {
+        await findSorting().vm.$emit('sort-by-change', 'version');
+      });
 
-      expect(visitUrl).toHaveBeenCalledWith(`${defaultPath}?sort=version_desc`);
+      it('calls visitUrl', () => {
+        expect(visitUrl).toHaveBeenCalledWith(`${defaultPath}?sort=version_desc`);
+      });
     });
   });
 
   describe('when sortDirection changes', () => {
-    it('calls visitUrl when sort direction changes', async () => {
-      await findSorting().vm.$emit('sortDirectionChange', true); // ascending
+    beforeEach(async () => {
+      await findSorting().vm.$emit('sort-direction-change', true); // ascending
+    });
 
+    it('calls visitUrl', () => {
       expect(visitUrl).toHaveBeenCalledWith(`${defaultPath}?sort=updated_asc`);
     });
   });

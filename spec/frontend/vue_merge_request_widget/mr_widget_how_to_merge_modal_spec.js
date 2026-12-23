@@ -32,12 +32,17 @@ describe('MRWidgetHowToMerge', () => {
     expect(findInstructionsFields()).toHaveLength(2);
   });
 
-  it('renders a tip including a link to docs when a valid link is present', () => {
-    mountComponent({ props: { reviewingDocsPath: '/gitlab-org/help' } });
-    expect(findTipLink().exists()).toBe(true);
+  describe('when a valid link is present', () => {
+    beforeEach(() => {
+      mountComponent({ props: { reviewingDocsPath: '/gitlab-org/help' } });
+    });
+
+    it('renders a tip including a link to docs', () => {
+      expect(findTipLink().exists()).toBe(true);
+    });
   });
 
-  it('should not render a tip including a link to docs when a valid link is not present', () => {
+  it('should not render a tip including a link to docs without a valid link', () => {
     expect(findTipLink().exists()).toBe(false);
   });
 
@@ -57,6 +62,81 @@ describe('MRWidgetHowToMerge', () => {
     });
     expect(findInstructionsFields().at(1).text()).toContain(
       'git push "git@gitlab.com:contributor/Underscore.git" \'Underscore-branch-of-user:branch-of-user\'',
+    );
+  });
+
+  it('renders HTTPS and SSH fetch instructions as alternatives for a fork', () => {
+    mountComponent({
+      props: {
+        sourceProjectHttpUrl: 'https://gitlab.com/contributor/Underscore.git',
+        sourceProjectSshUrl: 'git@gitlab.com:contributor/Underscore.git',
+        sourceProjectPath: 'Underscore',
+        sourceBranch: 'branch-of-user',
+        isFork: true,
+      },
+    });
+
+    const instructionFields = findInstructionsFields();
+    const fetchInstructions = instructionFields.wrappers
+      .slice(0, -1)
+      .map((field) => field.text())
+      .join('\n');
+
+    expect(instructionFields).toHaveLength(3);
+    expect(wrapper.text()).toContain('or');
+    expect(wrapper.text()).toContain('HTTPS');
+    expect(wrapper.text()).toContain('SSH');
+    expect(fetchInstructions).toContain(
+      'git fetch "https://gitlab.com/contributor/Underscore.git" \'branch-of-user\'',
+    );
+    expect(fetchInstructions).toContain(
+      'git fetch "git@gitlab.com:contributor/Underscore.git" \'branch-of-user\'',
+    );
+    expect(instructionFields.at(0).text()).not.toContain('git@gitlab.com');
+    expect(instructionFields.at(1).text()).not.toContain('https://gitlab.com');
+  });
+
+  describe('when only an HTTPS URL is provided', () => {
+    let fetchInstructions;
+
+    beforeEach(() => {
+      mountComponent({
+        props: {
+          sourceProjectHttpUrl: 'https://gitlab.com/contributor/Underscore.git',
+          sourceProjectPath: 'Underscore',
+          sourceBranch: 'branch-of-user',
+          isFork: true,
+        },
+      });
+
+      fetchInstructions = findInstructionsFields().at(0).text();
+    });
+
+    it('omits SSH fetch instructions', () => {
+      expect(findInstructionsFields()).toHaveLength(2);
+      expect(wrapper.text()).not.toContain('using one of these protocols');
+      expect(fetchInstructions).toContain(
+        'git fetch "https://gitlab.com/contributor/Underscore.git" \'branch-of-user\'',
+      );
+      expect(fetchInstructions).not.toContain('git@gitlab.com');
+    });
+  });
+
+  it('includes a Kerberos default URL as its own alternative', () => {
+    mountComponent({
+      props: {
+        sourceProjectDefaultUrl: 'https://kerberos.gitlab.example/contributor/Underscore.git',
+        sourceProjectHttpUrl: 'https://gitlab.com/contributor/Underscore.git',
+        sourceProjectSshUrl: 'git@gitlab.com:contributor/Underscore.git',
+        sourceProjectPath: 'Underscore',
+        sourceBranch: 'branch-of-user',
+        isFork: true,
+      },
+    });
+
+    expect(wrapper.text()).toContain('Kerberos');
+    expect(findInstructionsFields().at(0).text()).toContain(
+      'git fetch "https://kerberos.gitlab.example/contributor/Underscore.git" \'branch-of-user\'',
     );
   });
 

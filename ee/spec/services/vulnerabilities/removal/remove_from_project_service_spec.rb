@@ -56,7 +56,7 @@ RSpec.describe Vulnerabilities::Removal::RemoveFromProjectService, :elastic, fea
       end
 
       before_all do
-        merge_request = create(:merge_request, source_project: project)
+        merge_request = create(:merge_request, :skip_diff_creation, source_project: project)
 
         create(:vulnerability_feedback, project: project)
         create(:vulnerability_statistic, project: project)
@@ -198,6 +198,23 @@ RSpec.describe Vulnerabilities::Removal::RemoveFromProjectService, :elastic, fea
           described_class::BatchRemoval.new(test_project, batch, update_counts: false)
             .send(:build_es_references)
         end.to issue_same_number_of_queries_as(control).allow_skip_cache_inconsistency
+      end
+    end
+
+    context 'when vulnerability_read_es_dual_write flag is disabled' do
+      before do
+        stub_feature_flags(vulnerability_read_es_dual_write: false)
+      end
+
+      it_behaves_like 'sync vulnerabilities changes to ES' do
+        let!(:expected_vulnerabilities) do
+          Vulnerabilities::Read.by_vulnerabilities(vulnerabilities + [resolved_vulnerability])
+            .flat_map(&:elastic_reference)
+        end
+
+        subject do
+          remove_vulnerabilities
+        end
       end
     end
 

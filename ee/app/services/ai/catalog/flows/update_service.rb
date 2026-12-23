@@ -5,21 +5,43 @@ module Ai
     module Flows
       class UpdateService < Items::BaseUpdateService
         extend Gitlab::Utils::Override
-        include FlowHelper
         include Concerns::YamlDefinitionParser
         include Concerns::DwsFlowConfigValidator
+        include Concerns::AgentReferences
 
         private
 
         override :validate_item
         def validate_item
           return error('Flow not found') unless item && item.flow?
-          return yaml_syntax_error unless valid_yaml_definition?
+          return error(s_('AICatalog|Visibility cannot be blank')) if blank_visibility_given?
+          return yaml_definition_error if yaml_definition_error
 
+          references_error = agent_references_error if should_update_definition? || visibility_increasing?
+          return references_error if references_error
           return unless should_update_definition?
 
           dws_result = validate_flow_config_with_dws(definition_parsed)
           error(dws_result.message) if dws_result.error?
+        end
+
+        def flow_visibility
+          params[:visibility].presence || item.visibility
+        end
+
+        def blank_visibility_given?
+          params.key?(:visibility) && params[:visibility].blank?
+        end
+
+        def visibility_increasing?
+          return false unless params[:visibility].present?
+
+          Ai::Catalog::Item.visibility_rank(params[:visibility]) >
+            Ai::Catalog::Item.visibility_rank(item.visibility)
+        end
+
+        def references_definition
+          should_update_definition? ? definition_parsed : item.latest_version.definition
         end
 
         override :build_version_params
@@ -30,7 +52,8 @@ module Ai
         override :save_item
         def save_item
           set_dws_validated_on_version(item.latest_version) if should_update_definition?
-          item.save
+
+          save_with_agent_references(item, persist_dependencies: should_update_definition?) { item.save }
         end
 
         override :latest_schema_version

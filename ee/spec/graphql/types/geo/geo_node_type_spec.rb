@@ -9,7 +9,6 @@ RSpec.describe GitlabSchema.types['GeoNode'], feature_category: :geo_replication
     expected_fields = %i[
       abuse_report_upload_registries
       achievement_upload_registries
-      ai_vectorizable_file_upload_registries
       alert_management_metric_image_upload_registries
       appearance_upload_registries
       bulk_import_export_upload_upload_registries
@@ -24,6 +23,7 @@ RSpec.describe GitlabSchema.types['GeoNode'], feature_category: :geo_replication
       dependency_proxy_manifest_registries
       design_management_action_upload_registries
       design_management_repository_registries
+      duo_workflows_session_file_registries
       enabled
       files_max_capacity
       group_upload_registries

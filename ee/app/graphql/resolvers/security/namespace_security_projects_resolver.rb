@@ -4,6 +4,7 @@ module Resolvers
   module Security
     class NamespaceSecurityProjectsResolver < BaseResolver
       include Gitlab::Graphql::Authorize::AuthorizeResource
+      prepend ::Projects::LookAheadPreloads
 
       MAX_ATTRIBUTE_FILTERS = 20
 
@@ -54,15 +55,38 @@ module Resolvers
         experiment: { milestone: '19.2' },
         description: 'Sort projects by analyzer status.'
 
+      argument :trigger_type, Types::Security::ScanProfileTriggerTypeEnum,
+        required: false,
+        experiment: { milestone: '19.5' },
+        description: 'Filter projects by attached triage and remediation trigger type.'
+
+      argument :has_triage_coverage, GraphQL::Types::Boolean,
+        required: false,
+        experiment: { milestone: '19.7' },
+        description: 'Filter projects by whether they have any triage and remediation trigger turned on.'
+
+      argument :security_scan_profile_id, Types::GlobalIDType[::Security::ScanProfile],
+        required: false,
+        experiment: { milestone: '19.7' },
+        description: 'Filter projects by attached security scan profile.'
+
       type Types::ProjectType.connection_type, null: true
       authorize :read_security_inventory
 
       alias_method :group, :object
 
-      def resolve(**args)
+      before_connection_authorization do |projects, current_user|
+        ActiveRecord::Associations::Preloader.new(records: projects, associations: [:namespace, :project_feature]).call
+        ::Preloaders::UserMaxAccessLevelInProjectsPreloader.new(projects, current_user).execute
+        ::Preloaders::GroupPolicyPreloader.new(projects.filter_map(&:group), current_user).execute
+      end
+
+      def resolve_with_lookahead(**args)
         # This resolver filters projects-related records from the sec_db, then loads the projects based on the
         # project_ids returned from that paginated list of ids.
         namespace = authorized_find!(id: args[:namespace_id])
+        authorize_triage_filters!(namespace, args)
+        validate_scan_profile_feature_flag!(namespace, args)
         security_result = fetch_paginated_security_data(args, namespace)
         return Project.none if security_result[:ids].empty?
 
@@ -71,6 +95,21 @@ module Resolvers
       end
 
       private
+
+      def validate_scan_profile_feature_flag!(namespace, args)
+        return unless args[:security_scan_profile_id]
+        return if Feature.enabled?(:scan_profile_projects_tab, namespace.root_ancestor)
+
+        raise_resource_not_available_error!
+      end
+
+      # Avoid leaking profile related data to unauthorized users with only `read_security_inventory`
+      def authorize_triage_filters!(namespace, args)
+        return unless args[:trigger_type] || !args[:has_triage_coverage].nil? || args[:security_scan_profile_id]
+        return if Ability.allowed?(current_user, :read_security_scan_profiles, namespace)
+
+        raise_resource_not_available_error!
+      end
 
       def fetch_paginated_security_data(params, namespace)
         ::Security::InventoryFilters::ProjectsFinderService.new(
@@ -82,11 +121,13 @@ module Resolvers
       def fetch_projects_by_ids(ids, namespace, args)
         finder_params = { include_subgroups: args[:include_subgroups], include_archived: false, ids: ids }
 
-        ::Namespaces::ProjectsFinder.new(
-          namespace: namespace,
-          current_user: current_user,
-          params: finder_params
-        ).execute
+        apply_lookahead(
+          ::Namespaces::ProjectsFinder.new(
+            namespace: namespace,
+            current_user: current_user,
+            params: finder_params
+          ).execute
+        )
       end
 
       def create_cross_db_connection(projects, security_result)

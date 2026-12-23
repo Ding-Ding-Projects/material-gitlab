@@ -7,9 +7,7 @@ module Projects::Security::DastConfigurationHelper
       full_path: project.full_path,
       gitlab_ci_yaml_edit_path: Rails.application.routes.url_helpers.project_ci_pipeline_editor_path(project),
       scanner_profiles_library_path: project_security_configuration_profile_library_path(project, anchor: 'scanner-profiles'),
-      site_profiles_library_path: project_security_configuration_profile_library_path(project, anchor: 'site-profiles'),
-      new_scanner_profile_path: new_project_security_configuration_profile_library_dast_scanner_profile_path(project),
-      new_site_profile_path: new_project_security_configuration_profile_library_dast_site_profile_path(project)
+      site_profiles_library_path: project_security_configuration_profile_library_path(project, anchor: 'site-profiles')
     }
 
     config.merge!(yml_config_data(project, current_user))

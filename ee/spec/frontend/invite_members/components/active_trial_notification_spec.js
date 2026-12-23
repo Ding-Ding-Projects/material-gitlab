@@ -20,20 +20,29 @@ describe('EEActiveTrialNotification', () => {
     });
   };
 
-  it('shows the alert when a trial is active', () => {
-    createComponent({ freeUsersLimit: '5', purchasePath: 'purchasePath' });
+  describe('when a trial is active', () => {
+    let alert;
 
-    const alert = findAlert();
+    beforeEach(() => {
+      createComponent({ freeUsersLimit: '5', purchasePath: 'purchasePath' });
+      alert = findAlert();
+    });
 
-    expect(alert.attributes('title')).toBe(TRIAL_ACTIVE_UNLIMITED_USERS_ALERT_TITLE);
-    expect(alert.text()).toBe(ALERT_BODY);
+    it('shows the alert', () => {
+      expect(alert.attributes('title')).toBe(TRIAL_ACTIVE_UNLIMITED_USERS_ALERT_TITLE);
+      expect(alert.text()).toBe(ALERT_BODY);
 
-    expect(findLink().attributes('href')).toBe('purchasePath');
+      expect(findLink().attributes('href')).toBe('purchasePath');
+    });
   });
 
-  it('does not show the alert when a trial is not active', () => {
-    createComponent({});
+  describe('when a trial is not active', () => {
+    beforeEach(() => {
+      createComponent({});
+    });
 
-    expect(findAlert().exists()).toBe(false);
+    it('does not show the alert', () => {
+      expect(findAlert().exists()).toBe(false);
+    });
   });
 });

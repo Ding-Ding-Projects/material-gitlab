@@ -4,8 +4,9 @@ require 'spec_helper'
 
 module MergeRequests
   class ExampleService < MergeRequests::BaseService
-    def execute(merge_request, async: false, allow_duplicate: false)
-      create_pipeline_for(merge_request, current_user, async: async, allow_duplicate: allow_duplicate)
+    def execute(merge_request, async: false, allow_duplicate: false, checkout_sha: nil)
+      create_pipeline_for(merge_request, current_user, async: async, allow_duplicate: allow_duplicate,
+        checkout_sha: checkout_sha)
     end
   end
 end
@@ -27,21 +28,21 @@ RSpec.describe MergeRequests::BaseService, feature_category: :code_review_workfl
   end
 
   describe '#execute_hooks' do
-    subject { MergeRequests::CreateService.new(project: project, current_user: user, params: params).execute }
+    subject(:execute_service) { MergeRequests::CreateService.new(project: project, current_user: user, params: params).execute }
 
     shared_examples 'enqueues Jira sync worker' do
       specify :aggregate_failures do
         expect(JiraConnect::SyncMergeRequestWorker).to receive(:perform_async).with(kind_of(Numeric), kind_of(Numeric)).and_call_original
         Sidekiq::Testing.fake! do
-          expect { subject }.to change { JiraConnect::SyncMergeRequestWorker.jobs.size }.by(1)
+          expect { execute_service }.to change { JiraConnect::SyncMergeRequestWorker.jobs.size }.by(1)
         end
       end
     end
 
     shared_examples 'does not enqueue Jira sync worker' do
-      it do
+      it 'does not add a job to the Jira merge request sync queue' do
         Sidekiq::Testing.fake! do
-          expect { subject }.not_to change { JiraConnect::SyncMergeRequestWorker.jobs.size }
+          expect { execute_service }.not_to change { JiraConnect::SyncMergeRequestWorker.jobs.size }
         end
       end
     end
@@ -57,7 +58,7 @@ RSpec.describe MergeRequests::BaseService, feature_category: :code_review_workfl
         it_behaves_like 'does not enqueue Jira sync worker'
 
         context 'for UpdateService' do
-          subject { MergeRequests::UpdateService.new(project: project, current_user: user, params: params).execute(merge_request) }
+          subject(:execute_service) { MergeRequests::UpdateService.new(project: project, current_user: user, params: params).execute(merge_request) }
 
           let(:merge_request) do
             create(:merge_request, :simple, title: 'Old title',
@@ -83,28 +84,41 @@ RSpec.describe MergeRequests::BaseService, feature_category: :code_review_workfl
   describe '#create_pipeline_for' do
     let_it_be(:merge_request) { create(:merge_request) }
 
-    subject { MergeRequests::ExampleService.new(project: project, current_user: user, params: params) }
+    subject(:example_service) { MergeRequests::ExampleService.new(project: project, current_user: user, params: params) }
 
     context 'when async is false' do
       it 'creates a pipeline directly' do
         expect(MergeRequests::CreatePipelineService)
           .to receive(:new)
-          .with(hash_including(project: project, current_user: user, params: { allow_duplicate: false }))
+          .with(hash_including(project: project, current_user: user, params: { allow_duplicate: false, checkout_sha: nil }))
           .and_call_original
         expect(MergeRequests::CreatePipelineWorker).not_to receive(:perform_async)
 
-        subject.execute(merge_request, async: false)
+        example_service.execute(merge_request, async: false)
       end
 
       context 'when allow_duplicate is true' do
         it 'passes :allow_duplicate as true' do
           expect(MergeRequests::CreatePipelineService)
           .to receive(:new)
-          .with(hash_including(project: project, current_user: user, params: { allow_duplicate: true }))
+          .with(hash_including(project: project, current_user: user, params: { allow_duplicate: true, checkout_sha: nil }))
           .and_call_original
           expect(MergeRequests::CreatePipelineWorker).not_to receive(:perform_async)
 
-          subject.execute(merge_request, async: false, allow_duplicate: true)
+          example_service.execute(merge_request, async: false, allow_duplicate: true)
+        end
+      end
+
+      context 'when checkout_sha is provided' do
+        let(:pinned_sha) { 'abc123def456' }
+
+        it 'forwards checkout_sha to CreatePipelineService' do
+          expect(MergeRequests::CreatePipelineService)
+            .to receive(:new)
+            .with(hash_including(params: hash_including(checkout_sha: pinned_sha)))
+            .and_call_original
+
+          example_service.execute(merge_request, async: false, checkout_sha: pinned_sha)
         end
       end
     end
@@ -115,12 +129,12 @@ RSpec.describe MergeRequests::BaseService, feature_category: :code_review_workfl
 
         expect(MergeRequests::CreatePipelineService)
           .to receive(:new)
-          .with(project: project, current_user: user, params: { allow_duplicate: false })
+          .with(project: project, current_user: user, params: { allow_duplicate: false, checkout_sha: nil })
           .and_return(service)
 
         expect(service).to receive(:execute_async).with(merge_request)
 
-        subject.execute(merge_request, async: true)
+        example_service.execute(merge_request, async: true)
       end
 
       context 'when allow_duplicate is true' do
@@ -129,12 +143,29 @@ RSpec.describe MergeRequests::BaseService, feature_category: :code_review_workfl
 
           expect(MergeRequests::CreatePipelineService)
             .to receive(:new)
-            .with(project: project, current_user: user, params: { allow_duplicate: true })
+            .with(project: project, current_user: user, params: { allow_duplicate: true, checkout_sha: nil })
             .and_return(service)
 
           expect(service).to receive(:execute_async).with(merge_request)
 
-          subject.execute(merge_request, async: true, allow_duplicate: true)
+          example_service.execute(merge_request, async: true, allow_duplicate: true)
+        end
+      end
+
+      context 'when checkout_sha is provided' do
+        let(:pinned_sha) { 'abc123def456' }
+
+        it 'forwards checkout_sha to CreatePipelineService and calls execute_async' do
+          service = instance_double(MergeRequests::CreatePipelineService)
+
+          expect(MergeRequests::CreatePipelineService)
+            .to receive(:new)
+            .with(project: project, current_user: user, params: { allow_duplicate: false, checkout_sha: pinned_sha })
+            .and_return(service)
+
+          expect(service).to receive(:execute_async).with(merge_request)
+
+          example_service.execute(merge_request, async: true, checkout_sha: pinned_sha)
         end
       end
     end
@@ -208,7 +239,7 @@ RSpec.describe MergeRequests::BaseService, feature_category: :code_review_workfl
 
       let(:params) { {} }
 
-      subject do
+      subject(:inspected) do
         klass
           .new(project: nil, current_user: nil, params: params)
           .inspect

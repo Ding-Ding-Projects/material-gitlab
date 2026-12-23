@@ -1,7 +1,8 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
+import { parseBoolean } from '@gitlab/frontend-utils';
+import { relativePathToAbsolute } from '~/lib/utils/url_utility';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import PipelineHeader from './header/pipeline_header.vue';
 
 Vue.use(VueApollo);
@@ -10,7 +11,7 @@ export const createPipelineHeaderApp = (elSelector, apolloProvider, graphqlResou
   const el = document.querySelector(elSelector);
 
   if (!el) {
-    return;
+    return null;
   }
 
   const {
@@ -25,7 +26,7 @@ export const createPipelineHeaderApp = (elSelector, apolloProvider, graphqlResou
     mergeRequestPath,
   } = el.dataset;
 
-  initVueApp({
+  return initVueApp({
     el,
     name: 'PipelineHeaderApp',
     apolloProvider,
@@ -34,7 +35,9 @@ export const createPipelineHeaderApp = (elSelector, apolloProvider, graphqlResou
         fullProject: fullPath,
         graphqlResourceEtag,
         pipelinesPath,
-        mergeRequestPath: mergeRequestPath ? `${gon.gitlab_url}${mergeRequestPath}` : '',
+        mergeRequestPath: mergeRequestPath
+          ? relativePathToAbsolute(mergeRequestPath, gon.gitlab_url)
+          : '',
       },
       pipelineIid,
       identityVerificationPath,

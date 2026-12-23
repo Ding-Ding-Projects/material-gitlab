@@ -1,8 +1,9 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Use Service Desk
+description: Create a Service Desk ticket by email or in the GitLab UI, and respond to tickets from the ticket tracker.
 ---
 
 {{< details >}}
@@ -13,7 +14,7 @@ title: Use Service Desk
 {{< /details >}}
 
 You can use Service Desk to [create a ticket](#as-an-end-user-ticket-creator) or [respond to one](#as-a-responder-to-the-ticket).
-In these tickets, you can also see our friendly neighborhood [Support Bot](configure.md#support-bot-user).
+In these tickets, you can also see the [Support Bot](configure.md#support-bot-user).
 
 ## View Service Desk email address
 
@@ -55,23 +56,23 @@ Prerequisites:
 
 To create a Service Desk ticket from the UI:
 
-1. [Create an issue](../issues/create_issues.md)
+1. [Create an issue](../issues/create_issues.md).
 1. Add a comment that contains only the quick action `/convert_to_ticket user@example.com`.
    You should see a comment from the [GitLab Support Bot](configure.md#support-bot-user).
 1. Reload the page so the UI reflects the type change.
 1. Optional. Add a comment on the ticket to send an initial Service Desk email to the external participant.
 
 <i class="fa-youtube-play" aria-hidden="true"></i>
-For an overview, see [create Service Desk tickets in the UI and API (GitLab 16.10)](https://www.youtube.com/watch?v=ibUGNc2wifQ).
+For an overview, see [create Service Desk tickets in the UI and API](https://www.youtube.com/watch?v=ibUGNc2wifQ).
 <!-- Video published on 2024-03-05 -->
 
 ## As a responder to the ticket
 
 For responders to the ticket, everything works just like GitLab issues.
 GitLab displays a familiar-looking ticket tracker where responders can see
-tickets created through customer support requests, and filter or interact with them.
+tickets created through customer support requests and filter or interact with them.
 
-![Service Desk ticket tracker](img/service_desk_issue_tracker_v16_10.png)
+![Service Desk ticket tracker.](img/service_desk_issue_tracker_v16_10.png)
 
 Messages from the end user are shown as coming from the special
 [Support Bot user](../../../subscriptions/manage_seats.md#criteria-for-non-billable-users).
@@ -90,6 +91,31 @@ To view Service Desk tickets:
 
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **Monitor** > **Service Desk**.
+
+#### Custom fields and status for tickets
+
+{{< details >}}
+
+- Tier: Premium, Ultimate
+
+{{< /details >}}
+
+{{< history >}}
+
+- Custom fields for tickets [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/580397) in GitLab 19.5 [with a feature flag](../../../administration/feature_flags/_index.md) named
+  `work_item_ticket_migration`. Disabled by default.
+- Custom fields for tickets [enabled on GitLab.com, GitLab Self-Managed, and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/work_items/630485) in GitLab 19.6.
+- Status for tickets [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/580398) in GitLab 19.6 [with a feature flag](../../../administration/feature_flags/_index.md) named
+  `work_item_ticket_migration`. Enabled by default.
+- Custom fields and status for tickets [generally available](https://gitlab.com/groups/gitlab-org/-/work_items/10772) in GitLab 19.7.
+  Feature flag `work_item_ticket_migration` removed.
+
+{{< /history >}}
+
+Tickets are a work item type, so they support these work item features:
+
+- [Custom fields](../../work_items/custom_fields.md)
+- [Status](../../work_items/status.md)
 
 #### Redesigned ticket list
 
@@ -120,7 +146,7 @@ a dedicated email address.
 
 ##### Filter with the OR operator
 
-When [filtering with the OR operator](../issues/managing_issues.md#filter-the-list-of-issues) is enabled,
+When [filtering with the OR operator](../issues/managing_issues.md#filter-the-list-of-issues) is turned on,
 you can use **is one of: `||`**
 when you [filter the list of tickets](#filter-the-list-of-tickets) by:
 
@@ -134,7 +160,7 @@ when you [filter the list of tickets](#filter-the-list-of-tickets) by:
 
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **Monitor** > **Service Desk**.
-1. In the **Search** box, type the ticket ID. For example, enter filter `#10` to return only ticket 10.
+1. In the **Search** text box, type the ticket ID. For example, enter filter `#10` to return only ticket 10.
 
 ## Email contents and formatting
 
@@ -154,9 +180,23 @@ attachments are sent as part of the email. In other cases, the email contains li
 
 ## Convert a regular issue to a Service Desk ticket
 
+{{< history >}}
+
+- Identity verification requirement [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278760) in GitLab 19.7 [with a feature flag](../../../administration/feature_flags/_index.md) named `service_desk_external_participants_identity_verification`. Disabled by default.
+- Identity verification requirement [enabled on GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278760) in GitLab 19.7.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of the identity verification requirement is controlled by a feature flag.
+> For more information, see the history.
+
 Prerequisites:
 
 - Service Desk must be [set up for the project](configure.md).
+- On GitLab.com, you must have a [verified identity](../../../security/identity_verification.md) if both apply:
+  - Your account was created on or after December 10, 2026.
+  - The top-level group or personal namespace is on the Free tier (including a free trial) or in the GitLab for Open Source Program.
 
 Use the quick action `/convert_to_ticket external-ticket-author@example.com` to convert any regular issue
 into a Service Desk ticket. This assigns the provided email address as the external author of the ticket
@@ -174,10 +214,10 @@ only visible to project members. The project owner can
 When a Service Desk ticket becomes public, the ticket creator's and participants' email addresses are
 visible to signed-in users with the Reporter, Developer, Maintainer, or Owner role for the project.
 
-Anyone in your project can use the Service Desk email address to create a ticket in this project, **regardless
-of their role** in the project.
+Anyone in your project can use the Service Desk email address to create a ticket in this project, regardless
+of their role in the project.
 
-The unique internal email address is visible to project members at least
+The unique internal email address is visible to project members with at least
 the Planner role in your GitLab instance.
 An external user (ticket creator) cannot see the internal email address
 displayed in the information note.
@@ -187,7 +227,7 @@ displayed in the information note.
 You can move a Service Desk ticket the same way you
 [move a regular issue](../issues/managing_issues.md#move-an-issue) in GitLab.
 
-If a Service Desk ticket is moved to a different project with Service Desk enabled,
+If a Service Desk ticket is moved to a different project with Service Desk turned on,
 the customer who created the ticket continues to receive email notifications.
 Because a moved ticket is first closed, then copied, the customer is considered to be a participant
 in both tickets. They continue to receive any notifications in the old ticket and the new one.

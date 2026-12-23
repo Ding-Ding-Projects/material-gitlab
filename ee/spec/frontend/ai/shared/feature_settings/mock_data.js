@@ -20,7 +20,7 @@ export const mockGroupedModelItems = [
     ],
   },
   {
-    text: 'GitLab managed models',
+    text: 'GitLab-managed models',
     options: [
       { value: 'model-3', text: 'Claude Sonnet 3.5' },
       { value: 'model-4', text: 'GPT-4o' },

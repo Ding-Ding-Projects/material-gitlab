@@ -3,9 +3,10 @@
 require 'spec_helper'
 
 RSpec.describe ::ComplianceManagement::Projects::ComplianceViolationPolicy, feature_category: :compliance_management do
-  let_it_be(:user) { create(:user) }
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, namespace: group) }
+  let_it_be(:group_owner) { create(:user, owner_of: group) }
+  let_it_be(:project_owner) { create(:user, owner_of: project) }
   let_it_be(:framework) { create(:compliance_framework, namespace: group) }
   let_it_be(:requirement) { create(:compliance_requirement, namespace: group, framework: framework) }
   let_it_be(:control) { create(:compliance_requirements_control, compliance_requirement: requirement) }
@@ -20,89 +21,46 @@ RSpec.describe ::ComplianceManagement::Projects::ComplianceViolationPolicy, feat
     )
   end
 
-  subject(:policy) { described_class.new(user, violation) }
+  let(:abilities) { %i[read_compliance_violations_report update_compliance_violations_report create_note] }
+  let(:group_licensed) { false }
+  let(:project_licensed) { false }
 
-  context 'when user does have access to group' do
-    before_all do
-      group.add_owner(user)
-    end
+  subject(:policy) { described_class.new(current_user, violation) }
 
-    context 'when group is licensed' do
-      before do
-        stub_licensed_features(
-          group_level_compliance_violations_report: true
-        )
-      end
-
-      it { is_expected.to be_allowed(:read_compliance_violations_report) }
-      it { is_expected.to be_allowed(:update_compliance_violations_report) }
-      it { is_expected.to be_allowed(:create_note) }
-    end
-
-    context 'when group is not licensed' do
-      before do
-        stub_licensed_features(
-          group_level_compliance_violations_report: false
-        )
-      end
-
-      it { is_expected.not_to be_allowed(:read_compliance_violations_report) }
-      it { is_expected.not_to be_allowed(:update_compliance_violations_report) }
-      it { is_expected.not_to be_allowed(:create_note) }
-    end
+  before do
+    stub_licensed_features(
+      group_level_compliance_violations_report: group_licensed,
+      project_level_compliance_violations_report: project_licensed
+    )
   end
 
-  shared_examples 'project compliance violations access' do
-    context 'when project is licensed' do
-      before do
-        stub_licensed_features(project_level_compliance_violations_report: true)
-      end
+  context 'when the user has access through the group only' do
+    let(:current_user) { group_owner }
+    let(:group_licensed) { true }
 
-      it { is_expected.to be_allowed(:read_compliance_violations_report) }
-      it { is_expected.to be_allowed(:update_compliance_violations_report) }
-      it { is_expected.to be_allowed(:create_note) }
-    end
-
-    context 'when project is not licensed' do
-      before do
-        stub_licensed_features(project_level_compliance_violations_report: false)
-      end
-
-      it { is_expected.not_to be_allowed(:read_compliance_violations_report) }
-      it { is_expected.not_to be_allowed(:update_compliance_violations_report) }
-      it { is_expected.not_to be_allowed(:create_note) }
-    end
+    it { expect_allowed(*abilities) }
   end
 
-  context 'when user does have access to project' do
-    before_all do
-      project.add_owner(user)
-    end
+  context 'when the user has access through the project only' do
+    let(:current_user) { project_owner }
+    let(:project_licensed) { true }
 
-    it_behaves_like 'project compliance violations access'
+    it { expect_allowed(*abilities) }
   end
 
-  context 'when user is a security manager of the project' do
-    before_all do
-      project.add_security_manager(user)
-    end
+  context 'when neither the group nor the project report is licensed' do
+    let(:current_user) { group_owner }
 
-    it_behaves_like 'project compliance violations access'
+    it { expect_disallowed(*abilities) }
   end
 
-  context 'when user is an auditor' do
-    let_it_be(:auditor_user) { create(:user, :auditor) }
+  context 'when the user can read the project report but not update it' do
+    let(:current_user) { create(:user, :auditor) }
+    let(:project_licensed) { true }
 
-    subject(:policy) { described_class.new(auditor_user, violation) }
-
-    context 'when project is licensed' do
-      before do
-        stub_licensed_features(project_level_compliance_violations_report: true)
-      end
-
-      it { is_expected.to be_allowed(:read_compliance_violations_report) }
-      it { is_expected.not_to be_allowed(:update_compliance_violations_report) }
-      it { is_expected.not_to be_allowed(:create_note) }
+    it 'only allows reading the report', :aggregate_failures do
+      expect_allowed(:read_compliance_violations_report)
+      expect_disallowed(:update_compliance_violations_report, :create_note)
     end
   end
 end

@@ -1,8 +1,9 @@
 import { GlModal, GlSprintf } from '@gitlab/ui';
 import Vue from 'vue';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
 import ModalDelete from 'ee/status_checks/components/modal_delete.vue';
+import { useStatusChecks } from 'ee/status_checks/store';
 import { stubComponent } from 'helpers/stub_component';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
@@ -10,7 +11,7 @@ import { createAlert } from '~/alert';
 
 jest.mock('~/alert');
 
-Vue.use(Vuex);
+Vue.use(PiniaVuePlugin);
 
 const projectId = '1';
 const statusChecksPath = '/api/v4/projects/1/external_approval_rules';
@@ -24,22 +25,15 @@ const modalId = 'status-checks-delete-modal';
 
 describe('Modal delete', () => {
   let wrapper;
+  let pinia;
   let store;
   const glModalDirective = jest.fn();
   const modalHideSpy = jest.fn();
-  const actions = {
-    deleteStatusCheck: jest.fn(),
-  };
 
   const createWrapper = () => {
-    store = new Vuex.Store({
-      actions,
-      state: {
-        isLoading: false,
-        settings: { projectId, statusChecksPath },
-        statusChecks: [],
-      },
-    });
+    pinia = createTestingPinia();
+    store = useStatusChecks();
+    store.$patch({ settings: { projectId, statusChecksPath } });
 
     wrapper = shallowMountExtended(ModalDelete, {
       directives: {
@@ -52,7 +46,7 @@ describe('Modal delete', () => {
       propsData: {
         statusCheck,
       },
-      store,
+      global: { plugins: [pinia] },
       stubs: {
         GlModal: stubComponent(GlModal, {
           methods: {
@@ -99,7 +93,7 @@ describe('Modal delete', () => {
     it('submits and hides the modal', async () => {
       await clickModalOk();
 
-      expect(actions.deleteStatusCheck).toHaveBeenCalledWith(expect.any(Object), statusCheck.id);
+      expect(store.deleteStatusCheck).toHaveBeenCalledWith(statusCheck.id);
 
       expect(modalHideSpy).toHaveBeenCalled();
     });
@@ -107,11 +101,11 @@ describe('Modal delete', () => {
     it('submits, hides the modal and shows the error', async () => {
       const error = new Error('Something went wrong');
 
-      actions.deleteStatusCheck.mockRejectedValueOnce(error);
+      store.deleteStatusCheck.mockRejectedValueOnce(error);
 
       await clickModalOk();
 
-      expect(actions.deleteStatusCheck).toHaveBeenCalledWith(expect.any(Object), statusCheck.id);
+      expect(store.deleteStatusCheck).toHaveBeenCalledWith(statusCheck.id);
 
       expect(modalHideSpy).toHaveBeenCalled();
 

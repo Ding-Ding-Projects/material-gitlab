@@ -61,19 +61,13 @@ class CommitCollection
       end
     end
   end
-  alias_method :add_committers_to_batch_loader, :committers_lazy
-
-  def committer_user_ids
-    committers.pluck(:id)
-  end
 
   def without_merge_commits
-    strong_memoize(:without_merge_commits) do
-      # `#enrich!` the collection to ensure all commits contain
-      # the necessary parent data
-      enrich!.commits.reject(&:merge_commit?)
-    end
+    # `#enrich!` the collection to ensure all commits contain
+    # the necessary parent data
+    enrich!.commits.reject(&:merge_commit?)
   end
+  strong_memoize_attr :without_merge_commits
 
   # Returns the collection with the latest pipeline for every commit pre-set.
   #
@@ -151,6 +145,7 @@ class CommitCollection
   def method_missing(message, *args, &block)
     commits.public_send(message, *args, &block)
   end
+  # rubocop:enable GitlabSecurity/PublicSend
 
   def next_page
     @pagination.next_page

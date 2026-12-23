@@ -39,7 +39,7 @@ RSpec.describe Mutations::Projects::Star, feature_category: :groups_and_projects
 
       context 'and the project is starred' do
         before do
-          current_user.toggle_star(project)
+          Projects::ToggleStarService.new(project: project, current_user: current_user).execute
         end
 
         context 'and the user stars the project' do

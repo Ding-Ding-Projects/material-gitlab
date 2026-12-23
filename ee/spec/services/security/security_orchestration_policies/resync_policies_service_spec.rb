@@ -4,11 +4,12 @@ require 'spec_helper'
 
 RSpec.describe Security::SecurityOrchestrationPolicies::ResyncPoliciesService, feature_category: :security_policy_management do
   let_it_be(:management_project) { create(:project) }
+  let_it_be(:current_user) { create(:user) }
 
   describe '#execute' do
     let(:params) { {} }
 
-    subject(:execute) { described_class.new(container: container, params: params).execute }
+    subject(:execute) { described_class.new(container: container, current_user: current_user, params: params).execute }
 
     shared_examples 'policy configuration does not exist' do
       it 'does not enqueue the worker and returns an error' do
@@ -31,9 +32,9 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ResyncPoliciesService, f
               security_policy_management_project: management_project)
           end
 
-          it 'enqueues the SyncScanPoliciesWorker with force_resync: true and returns success' do
+          it 'enqueues the SyncScanPoliciesWorker with sync_reason force_resync and returns success' do
             expect(Security::SyncScanPoliciesWorker).to receive(:perform_async)
-              .with(policy_configuration.id, { 'force_resync' => true })
+              .with(policy_configuration.id, { 'sync_reason' => 'force_resync' })
 
             result = execute
             expect(result[:status]).to eq(:success)
@@ -52,9 +53,9 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ResyncPoliciesService, f
               namespace: container, security_policy_management_project: management_project)
           end
 
-          it 'enqueues the SyncScanPoliciesWorker with force_resync: true and returns success' do
+          it 'enqueues the SyncScanPoliciesWorker with sync_reason force_resync and returns success' do
             expect(Security::SyncScanPoliciesWorker).to receive(:perform_async)
-              .with(policy_configuration.id, { 'force_resync' => true })
+              .with(policy_configuration.id, { 'sync_reason' => 'force_resync' })
 
             result = execute
             expect(result[:status]).to eq(:success)
@@ -88,25 +89,32 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ResyncPoliciesService, f
 
         it 'enqueues SyncProjectPoliciesWorker for each configuration and returns success' do
           expect(Security::SyncProjectPoliciesWorker).to receive(:perform_async)
-            .with(container.id, config1.id, { 'force_resync' => true })
+            .with(container.id, config1.id, { 'sync_reason' => 'force_resync' })
           expect(Security::SyncProjectPoliciesWorker).to receive(:perform_async)
-            .with(container.id, config2.id, { 'force_resync' => true })
+            .with(container.id, config2.id, { 'sync_reason' => 'force_resync' })
 
           result = execute
           expect(result[:status]).to eq(:success)
+        end
+
+        it 'enqueues GroupProjectTransferWorker to unlink policies of configurations that no longer apply' do
+          expect(Security::Policies::GroupProjectTransferWorker).to receive(:perform_async)
+            .with(container.id, current_user.id)
+
+          execute
         end
       end
 
       context 'when container is group' do
         let_it_be_with_reload(:container) { create(:namespace) }
 
-        # TODO: The expectation should change when https://gitlab.com/gitlab-org/gitlab/-/issues/545805 is implemented
-        it 'does not enqueue workers and returns success' do
+        it 'does not enqueue workers and returns an error' do
           expect(Security::SyncProjectPoliciesWorker).not_to receive(:perform_async)
           expect(Security::SyncScanPoliciesWorker).not_to receive(:perform_async)
 
           result = execute
-          expect(result[:status]).to eq(:success)
+          expect(result[:status]).to eq(:error)
+          expect(result[:message]).to eq('Inherited policies can only be resynchronized for a project')
         end
       end
     end

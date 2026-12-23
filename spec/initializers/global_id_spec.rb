@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'global_id' do
+RSpec.describe 'global_id', feature_category: :api do
   it 'prepends `Gitlab::Patch::GlobalId`' do
     expect(GlobalID.ancestors).to include(Gitlab::Patch::GlobalId)
   end

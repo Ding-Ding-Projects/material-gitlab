@@ -24,6 +24,12 @@ RSpec.describe Ai::DuoWorkflows::LinkArtifactService, feature_category: :duo_age
       ).to exist
     end
 
+    it 'does not notify note subscribers when the artifact is not a note' do
+      expect(GraphqlTriggers).not_to receive(:work_item_note_updated)
+
+      expect(execute).to be_success
+    end
+
     context 'when the artifact is a merge request' do
       let_it_be(:merge_request) { create(:merge_request, source_project: project) }
 
@@ -57,6 +63,32 @@ RSpec.describe Ai::DuoWorkflows::LinkArtifactService, feature_category: :duo_age
           )
         ).to exist
       end
+
+      it 'notifies note subscribers so connected clients re-resolve the session fields' do
+        expect(note).to receive(:trigger_note_subscription_update)
+
+        expect(execute).to be_success
+      end
+
+      context 'when the link type is session_event' do
+        let(:link_type) { :session_event }
+
+        it 'notifies note subscribers' do
+          expect(note).to receive(:trigger_note_subscription_update)
+
+          expect(execute).to be_success
+        end
+      end
+
+      context 'when the link type is triggered' do
+        let(:link_type) { :triggered }
+
+        it 'does not notify note subscribers' do
+          expect(note).not_to receive(:trigger_note_subscription_update)
+
+          expect(execute).to be_success
+        end
+      end
     end
 
     context 'when the artifact is a pipeline' do
@@ -71,6 +103,41 @@ RSpec.describe Ai::DuoWorkflows::LinkArtifactService, feature_category: :duo_age
         expect(
           Ai::DuoWorkflows::WorkflowPipeline.where(
             workflow: workflow, pipeline: pipeline, project_id: project.id, link_type: :source
+          )
+        ).to exist
+      end
+    end
+
+    context 'when the artifact is another workflow' do
+      let_it_be(:source_workflow) { create(:duo_workflows_workflow, project: project) }
+
+      let(:artifact) { source_workflow }
+
+      it 'creates the matching workflow join record' do
+        expect { execute }.to change { Ai::DuoWorkflows::WorkflowWorkflow.count }.by(1)
+
+        expect(execute).to be_success
+        expect(
+          Ai::DuoWorkflows::WorkflowWorkflow.where(
+            workflow: workflow, linked_workflow: source_workflow, project_id: project.id, link_type: :source
+          )
+        ).to exist
+      end
+    end
+
+    context 'when the artifact is an activity event' do
+      let_it_be(:event) { create(:event, :closed, project: project) }
+
+      let(:artifact) { event }
+      let(:link_type) { :created }
+
+      it 'creates the matching activity event join record' do
+        expect { execute }.to change { Ai::DuoWorkflows::WorkflowActivityEvent.count }.by(1)
+
+        expect(execute).to be_success
+        expect(
+          Ai::DuoWorkflows::WorkflowActivityEvent.where(
+            workflow: workflow, event: event, project_id: project.id, link_type: :created
           )
         ).to exist
       end

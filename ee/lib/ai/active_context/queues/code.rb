@@ -14,10 +14,22 @@ module Ai
         TARGET_RPM_FOR_LIMITED_THROUGHPUT = 20
 
         class << self
+          def extra_preprocess_options
+            { current_model_only: true }
+          end
+
           def number_of_shards
             return DEFAULT_SHARD_COUNT if limit_throughput?
 
             COLLECTION_CLASS.collection_record&.queue_shard_count || DEFAULT_SHARD_COUNT
+          end
+
+          def failure_queue
+            CodeRetry
+          end
+
+          def infinite_retry_queue
+            CodeRetry
           end
 
           def shard_limit
@@ -28,10 +40,17 @@ module Ai
             limit
           end
 
+          # Throughput is limited on any non-SaaS instance (Self-Managed or Dedicated)
+          # unless the configured embedding model is self-hosted, to protect
+          # GitLab-managed model capacity from unbounded indexing load.
           def limit_throughput?
-            # Throughput limiting logic was introduced in https://gitlab.com/gitlab-org/gitlab/-/merge_requests/230480
-            # We set this to always `false` for now until we can support Self-hosted models
-            false
+            return false if ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
+            return false if Rails.env.development?
+
+            throughput_check_model = embedding_model
+            return true unless throughput_check_model
+
+            !Ai::ActiveContext::Embedding.self_hosted?(throughput_check_model[:model_type])
           end
 
           private
@@ -41,10 +60,15 @@ module Ai
           end
 
           def embedding_model_batch_size
-            collection_record = COLLECTION_CLASS.collection_record
             Ai::ActiveContext::Embedding.embeddings_request_batch_size(
-              collection_record&.current_indexing_embedding_model
+              embedding_model
             )
+          end
+
+          # The embedding model configuration to check for the queue
+          # This must be overridden in the CodeBackfill queue
+          def embedding_model
+            COLLECTION_CLASS.collection_record&.current_indexing_embedding_model
           end
         end
       end

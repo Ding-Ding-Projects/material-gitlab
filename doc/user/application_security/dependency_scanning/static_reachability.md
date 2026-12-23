@@ -1,7 +1,7 @@
 ---
-stage: Application Security Testing
+stage: Security Factory
 group: Composition Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Static reachability analysis
 ---
 
@@ -38,7 +38,7 @@ usage data. This enriched SBOM is then ingested by GitLab to supplement vulnerab
 
 An SBOM is enriched only when both the SBOM file and source code files belong to the same project
 directory tree. When multiple nested projects exist, the system selects the closest (deepest)
-project path to determine enrichment. static reachability analysis relies on
+project path to determine enrichment. Static reachability analysis relies on
 [metadata](https://gitlab.com/gitlab-org/security-products/static-reachability-metadata/-/tree/v1?ref_type=heads)
 that maps package names from SBOMs to their corresponding code import paths for Python and Java
 packages. This metadata is maintained with weekly updates.
@@ -108,8 +108,10 @@ Yes
 Not Found
 : Static reachability analysis ran successfully but did not detect usage of the vulnerable package.
 
-Not Available
-: Static reachability analysis was not executed, so no reachability data exists.
+Unknown
+: Static reachability analysis could not determine whether the package is reachable.
+  For example, the analysis is not turned on or did not run, the language is not supported,
+  or the analysis failed.
 
 To find the reachability value for a vulnerable dependency:
 
@@ -150,35 +152,35 @@ dependency is inside it.
 Support varies by language maturity and includes specific package managers and file types for each
 language.
 
-| Language                          | Maturity | Supported package managers                  | Supported file types |
-|-----------------------------------|----------|---------------------------------------------|----------------------|
-| Python<sup>1</sup>                | Beta     | `pip`, `pipenv`<sup>2</sup>, `poetry`, `uv` | `.py`                |
-| JavaScript/TypeScript<sup>3</sup> | Beta     | `npm`, `pnpm`, `yarn`                       | `.js`, `.ts`         |
-| Java<sup>4</sup>                  | Beta     | `maven`<sup>5</sup>, `gradle`<sup>6</sup>   | `.java`              |
+| Language                                            | Maturity            | Supported package managers                                   | Supported file types |
+|-----------------------------------------------------|---------------------|--------------------------------------------------------------|----------------------|
+| Python[^pipdeptree-support]                         | Generally available | `pip`, `pipenv`[^pipenv-static-reachability], `poetry`, `uv` | `.py`                |
+| JavaScript/TypeScript[^support-frontend-frameworks] | Generally available | `npm`, `pnpm`, `yarn`                                        | `.js`, `.ts`         |
+| Java[^java-dynamic-nature]                          | Beta                | `maven`[^graph-files], `gradle`[^lockfile-support]           | `.java`              |
 
-**Footnotes**:
+[^pipdeptree-support]: When using dependency scanning with `pipdeptree`,
+    [optional dependencies](https://setuptools.pypa.io/en/latest/userguide/dependency_management.html#optional-dependencies)
+    are marked as direct dependencies instead of as transitive dependencies. Static reachability
+    analysis might not identify those packages as in use. For example, requiring `passlib[bcrypt]`
+    may result in `passlib` being marked as `in_use` and `bcrypt` being marked as `not_found`. For more
+    details, see [pip](dependency_scanning_sbom/_index.md#pip).
+[^pipenv-static-reachability]: For Python `pipenv`, static reachability analysis doesn't support `Pipfile.lock` files. Support
+    is available only for `pipenv.graph.json` because it supports a dependency graph.
+[^support-frontend-frameworks]: No support for frontend frameworks.
+[^java-dynamic-nature]: Java's dynamic nature causes the following issues which can result in higher false negative
+    rates for projects using modern frameworks:
 
-1. When using dependency scanning with `pipdeptree`,
-   [optional dependencies](https://setuptools.pypa.io/en/latest/userguide/dependency_management.html#optional-dependencies)
-   are marked as direct dependencies instead of as transitive dependencies. Static reachability
-   analysis might not identify those packages as in use. For example, requiring `passlib[bcrypt]`
-   may result in `passlib` being marked as `in_use` and `bcrypt` is marked as `not_found`. For more
-   details, see [pip](dependency_scanning_sbom/_index.md#pip).
-1. For Python `pipenv`, static reachability analysis doesn't support `Pipfile.lock` files. Support
-   is available only for `pipenv.graph.json` because it supports a dependency graph.
-1. No support for frontend frameworks.
-1. Java's dynamic nature causes the following issues which can result in higher false negative
-   rates for projects using modern frameworks:
-   - Static reachability analysis detects explicit usage through direct imports, Java reflection
-     patterns, and Java Database Connectivity connection strings in source code. It cannot identify
-     dependencies loaded dynamically at runtime, such as those using dependency injection frameworks
-     like Spring Boot.
-   - Coverage is limited to packages in the GitLab advisory database and the most
-     widely-depended-upon packages in Maven Central.
-1. Use `maven.graph.json` files as described in the
-   [Maven](dependency_scanning_sbom/_index.md#maven) instructions.
-1. Use dependency lockfiles as described in the [Gradle](dependency_scanning_sbom/_index.md#gradle)
-   instructions.
+    - Static reachability analysis detects explicit usage through direct imports, Java reflection
+      patterns, and Java Database Connectivity connection strings in source code. It cannot identify
+      dependencies loaded dynamically at runtime, such as those using dependency injection frameworks
+      like Spring Boot.
+    - Coverage is limited to packages in the GitLab advisory database and the most
+      widely-depended-upon packages in Maven Central.
+
+[^graph-files]: Use `maven.graph.json` files as described in the
+    [Maven](dependency_scanning_sbom/_index.md#maven) instructions.
+[^lockfile-support]: Use dependency lockfiles as described in the [Gradle](dependency_scanning_sbom/_index.md#gradle)
+    instructions.
 
 ## Offline environment
 

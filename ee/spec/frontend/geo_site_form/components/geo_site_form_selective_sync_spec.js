@@ -34,7 +34,8 @@ describe('GeoSiteFormSelectiveSync', () => {
 
   const findGeoSiteFormSyncContainer = () =>
     wrapper.findComponent({ ref: 'geoSiteFormSelectiveSyncContainer' });
-  const findGeoSiteFormSyncTypeFormGroup = () => wrapper.findByTestId('selective-sync-form-group');
+  const findGeoSiteFormSyncTypeFormGroup = () =>
+    wrapper.findComponentByTestId('selective-sync-form-group');
   const findGeoSiteFormSyncTypePopoverIcon = () =>
     findGeoSiteFormSyncTypeFormGroup().findComponent(HelpIcon);
   const findGeoSiteFormSyncTypePopover = () =>
@@ -51,8 +52,7 @@ describe('GeoSiteFormSelectiveSync', () => {
   const findGeoSiteFormObjectStoragePopoverLink = () =>
     findGeoSiteFormObjectStoragePopover().findComponent(GlLink);
 
-  const findGeoSiteFormSyncTypeField = () =>
-    wrapper.findComponent('#site-selective-synchronization-field');
+  const findGeoSiteFormSyncTypeField = () => wrapper.findComponent(GlFormSelect);
   const findGeoSiteFormNamespacesField = () => wrapper.findComponent(GeoSiteFormNamespaces);
   const findGeoSiteFormShardsField = () => wrapper.findComponent(GeoSiteFormShards);
   const findGeoSiteFormOrganizationsField = () => wrapper.findComponent(GeoSiteFormOrganizations);
@@ -80,7 +80,7 @@ describe('GeoSiteFormSelectiveSync', () => {
 
     describe('selective sync form group', () => {
       it('renders with correct text', () => {
-        expect(findGeoSiteFormSyncTypeFormGroup().attributes('description')).toBe(
+        expect(findGeoSiteFormSyncTypeFormGroup().props('description')).toBe(
           'Choose specific groups, storage shards, or organizations.',
         );
       });
@@ -115,7 +115,7 @@ describe('GeoSiteFormSelectiveSync', () => {
       it('renders the GlPopover', () => {
         expect(findGeoSiteFormObjectStoragePopover().exists()).toBe(true);
         expect(findGeoSiteFormObjectStoragePopover().text()).toContain(
-          GeoSiteFormSelectiveSync.i18n.objectStorageFieldPopoverText,
+          'Geo can replicate objects stored in Object Storage (AWS S3, or other compatible object storage).',
         );
       });
 
@@ -197,30 +197,42 @@ describe('GeoSiteFormSelectiveSync', () => {
     };
 
     describe('selectiveSyncOrganizationsAvailable', () => {
-      it('returns true when ORGANIZATIONS is defined in selectiveSyncTypes', () => {
-        factory();
+      describe('when ORGANIZATIONS is defined in selectiveSyncTypes', () => {
+        beforeEach(() => {
+          factory();
+        });
 
-        expect(wrapper.vm.selectiveSyncOrganizationsAvailable).toBe(true);
+        it('returns true', () => {
+          expect(wrapper.vm.selectiveSyncOrganizationsAvailable).toBe(true);
+        });
       });
     });
 
     describe('selectiveSyncFieldDescription', () => {
-      it('returns description with organizations when organizations are available', () => {
-        factory();
+      describe('when organizations are available', () => {
+        beforeEach(() => {
+          factory();
+        });
 
-        expect(wrapper.vm.selectiveSyncFieldDescription).toBe(
-          'Choose specific groups, storage shards, or organizations.',
-        );
+        it('returns description with organizations', () => {
+          expect(wrapper.vm.selectiveSyncFieldDescription).toBe(
+            'Choose specific groups, storage shards, or organizations.',
+          );
+        });
       });
     });
 
     describe('selectiveSyncPopoverText', () => {
-      it('returns popover text with organizations when organizations are available', () => {
-        factory();
+      describe('when organizations are available', () => {
+        beforeEach(() => {
+          factory();
+        });
 
-        expect(wrapper.vm.selectiveSyncPopoverText).toBe(
-          'Geo allows you to choose specific groups, storage shards, or organizations to replicate.',
-        );
+        it('returns popover text with organizations', () => {
+          expect(wrapper.vm.selectiveSyncPopoverText).toBe(
+            'Geo allows you to choose specific groups, storage shards, or organizations to replicate.',
+          );
+        });
       });
     });
 
@@ -274,7 +286,7 @@ describe('GeoSiteFormSelectiveSync', () => {
     it('renders with correct text', () => {
       createComponent({ selectiveSyncTypes: selectiveSyncTypesNoOrganization });
 
-      expect(findGeoSiteFormSyncTypeFormGroup().attributes('description')).toBe(
+      expect(findGeoSiteFormSyncTypeFormGroup().props('description')).toBe(
         'Choose specific groups or storage shards.',
       );
     });

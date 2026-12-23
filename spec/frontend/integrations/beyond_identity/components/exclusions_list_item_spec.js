@@ -52,10 +52,14 @@ describe('ExclusionsListItem component', () => {
   });
 
   describe('remove button', () => {
-    it('emits remove event when clicked', () => {
-      findFindRemoveButton().vm.$emit('click');
+    describe('when clicked', () => {
+      beforeEach(() => {
+        findFindRemoveButton().vm.$emit('click');
+      });
 
-      expect(wrapper.emitted('remove')).toBeDefined();
+      it('emits remove event', () => {
+        expect(wrapper.emitted('remove')).toBeDefined();
+      });
     });
   });
 });

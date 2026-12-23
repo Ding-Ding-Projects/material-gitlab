@@ -68,22 +68,9 @@ describe('StatusForm', () => {
       expect(colorInput.attributes('value')).toBe('#ff0000');
     });
 
-    it('shows description field when description exists', () => {
+    it('shows the description field with the existing description', () => {
       expect(findDescriptionInput().exists()).toBe(true);
       expect(findDescriptionInput().attributes('value')).toBe('Test description');
-    });
-
-    it('hides description field when no description', () => {
-      createComponent({
-        formData: {
-          name: 'Test Status',
-          color: '#ff0000',
-          description: '',
-        },
-      });
-
-      expect(findDescriptionInput().exists()).toBe(false);
-      expect(findAddDescriptionButton().exists()).toBe(true);
     });
   });
 
@@ -106,7 +93,7 @@ describe('StatusForm', () => {
       });
     });
 
-    it('emits update when color input changes', () => {
+    it('emits update with the new color', () => {
       const colorInputs = wrapper.findAllComponentsByTestId('status-color-input');
       colorInputs.at(0).vm.$emit('input', '#00ff00');
 
@@ -117,7 +104,7 @@ describe('StatusForm', () => {
       });
     });
 
-    it('emits update when description input changes', () => {
+    it('emits update with the new description', () => {
       findDescriptionInput().vm.$emit('input', 'New description');
 
       expect(wrapper.emitted('update')).toHaveLength(1);
@@ -146,7 +133,12 @@ describe('StatusForm', () => {
       });
     });
 
-    it('shows description field when add description button is clicked', async () => {
+    it('hides the description field for an empty description', () => {
+      expect(findDescriptionInput().exists()).toBe(false);
+      expect(findAddDescriptionButton().exists()).toBe(true);
+    });
+
+    it('shows the description field after the add description button is clicked', async () => {
       expect(findDescriptionInput().exists()).toBe(false);
 
       findAddDescriptionButton().vm.$emit('click');
@@ -180,7 +172,7 @@ describe('StatusForm', () => {
         expect(findUpdateButton().exists()).toBe(false);
       });
 
-      it('emits save event when save button is clicked', () => {
+      it('emits save on save button click', () => {
         findSaveButton().vm.$emit('click');
         expect(wrapper.emitted('save')).toHaveLength(1);
       });
@@ -197,32 +189,39 @@ describe('StatusForm', () => {
         expect(findSaveButton().exists()).toBe(false);
       });
 
-      it('emits save event when update button is clicked', () => {
+      it('emits save on update button click', () => {
         findUpdateButton().vm.$emit('click');
         expect(wrapper.emitted('save')).toHaveLength(1);
       });
     });
 
-    it('emits cancel event when cancel button is clicked', () => {
+    it('emits cancel on cancel button click', () => {
       createComponent();
       findCancelButton().vm.$emit('click');
       expect(wrapper.emitted('cancel')).toHaveLength(1);
     });
   });
 
-  it('limits name input to 32 characters', () => {
-    createComponent();
+  describe('name length validation', () => {
+    beforeEach(() => {
+      createComponent();
+    });
 
-    const validName = 'a'.repeat(32);
-    const invalidName = 'a'.repeat(33);
+    it('emits `update` and clears `update-error` for a name of 32 characters', () => {
+      findAutoSuggestionsBox().vm.$emit('input', 'a'.repeat(32));
 
-    findAutoSuggestionsBox().vm.$emit('input', validName);
-    expect(wrapper.emitted('update')).toBeDefined();
+      expect(wrapper.emitted('update')).toHaveLength(1);
+      expect(wrapper.emitted('update-error')).toEqual([['']]);
+    });
 
-    createComponent();
+    it('emits `update-error` and no `update` for a name over 32 characters', () => {
+      findAutoSuggestionsBox().vm.$emit('input', 'a'.repeat(33));
 
-    findAutoSuggestionsBox().vm.$emit('input', invalidName);
-    expect(wrapper.emitted('update')).toBeUndefined();
+      expect(wrapper.emitted('update')).toBeUndefined();
+      expect(wrapper.emitted('update-error')).toEqual([
+        ['Status name is too long. Use maximum 32 characters.'],
+      ]);
+    });
   });
 
   describe('color validation', () => {

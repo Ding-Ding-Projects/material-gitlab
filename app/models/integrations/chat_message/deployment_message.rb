@@ -3,14 +3,8 @@
 module Integrations
   module ChatMessage
     class DeploymentMessage < BaseMessage
-      attr_reader :commit_title
-      attr_reader :commit_url
-      attr_reader :deployable_id
-      attr_reader :deployable_url
-      attr_reader :environment
-      attr_reader :short_sha
-      attr_reader :status
-      attr_reader :user_url
+      attr_reader :commit_title, :commit_url, :deployable_id, :deployable_url, :environment, :short_sha, :status,
+        :user_url
 
       def initialize(data)
         super

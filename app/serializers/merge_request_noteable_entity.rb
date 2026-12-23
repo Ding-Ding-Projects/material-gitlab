@@ -35,23 +35,17 @@ class MergeRequestNoteableEntity < IssuableEntity
     presenter(merge_request).create_issue_to_resolve_discussions_path
   end
 
-  expose :new_blob_path do |merge_request|
-    if presenter(merge_request).can_push_to_source_branch?
-      project_new_blob_path(merge_request.source_project, merge_request.source_branch)
-    end
-  end
-
   expose :current_user do
     expose :can_create_note do |merge_request|
-      can?(current_user, :create_note, merge_request)
+      Ability.allowed?(current_user, :create_note, merge_request)
     end
 
     expose :can_update do |merge_request|
-      can?(current_user, :update_merge_request, merge_request)
+      Ability.allowed?(current_user, :update_merge_request, merge_request)
     end
 
     expose :can_create_confidential_note do |merge_request|
-      can?(request.current_user, :mark_note_as_internal, merge_request)
+      Ability.allowed?(request.current_user, :mark_note_as_internal, merge_request)
     end
   end
 

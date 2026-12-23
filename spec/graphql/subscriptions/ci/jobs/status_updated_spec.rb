@@ -52,9 +52,7 @@ RSpec.describe Subscriptions::Ci::Jobs::StatusUpdated, feature_category: :contin
 
       context 'when user can not read the job' do
         before do
-          allow(Ability).to receive(:allowed?)
-                  .with(current_user, :read_build, job)
-                  .and_return(false)
+          stub_ability(current_user, job, read_build: false)
         end
 
         it 'unsubscribes the user' do

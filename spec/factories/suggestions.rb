@@ -18,7 +18,7 @@ FactoryBot.define do
     end
 
     trait :content_from_repo do
-      after(:build) do |suggestion, evaluator|
+      after(:build) do |suggestion, _evaluator|
         suggestion.from_content = suggestion.fetch_from_content
       end
     end

@@ -15,10 +15,13 @@ module Users
     validates :visited_at, presence: true
 
     MAX_FRECENT_ITEMS = 5
+    FRECENT_CANDIDATES = 20
 
     def self.frecent_projects(user_id:)
-      ids = frecent_visits_scores(user_id: user_id, limit: MAX_FRECENT_ITEMS).pluck("entity_id")
-      Project.find(ids)
+      ids = frecent_visits_scores(user_id: user_id, limit: FRECENT_CANDIDATES).pluck("entity_id")
+      projects = ::Gitlab::Organizations::Isolation.allow_query_scoping { Project.id_in(ids).index_by(&:id) }
+
+      ids.filter_map { |id| projects[id] }.first(MAX_FRECENT_ITEMS)
     end
   end
 end

@@ -41,8 +41,7 @@ module EE
             id: note.id,
             noteable_type: note.noteable_type,
             noteable_id: note.noteable_id
-          },
-          stream_only: true
+          }
         })
       end
     end

@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Static Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Infrastructure as Codeスキャン
 description: 脆弱性検出、設定分析、およびパイプラインインテグレーション。
 ---
@@ -86,7 +86,7 @@ IaCスキャンを有効にするには:
    - 重大度: [重大度レベルの詳細はこちらをご覧ください](../vulnerabilities/severities.md)。
    - 場所: 問題が検出されたファイル名と行番号を示します。ファイルパスを選択すると、対応する行がコードビューで開きます。
    - スキャナー: 脆弱性を検出したアナライザーを示します。
-   - 識別子: CWEの識別子やそれを検出したルールのIDなど、脆弱性の分類に使用される参照の一覧です。
+   - 識別子: CWE識別子やそれを検出したルールのIDなど、脆弱性の分類に使用される参照の一覧です。
 
 セキュリティスキャンの結果をダウンロードすることもできます。
 

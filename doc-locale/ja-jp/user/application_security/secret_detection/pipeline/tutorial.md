@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Secret Detection
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: 'チュートリアル: パイプラインのシークレット検出でプロジェクトを保護する'
 ---
 
@@ -57,7 +57,7 @@ title: 'チュートリアル: パイプラインのシークレット検出で�
 
 これまでのところ、パイプラインシークレット検出を使用して、デフォルトブランチのコミットをスキャンしました。ただし、デフォルトブランチにマージする前に、マージリクエスト内のコミットを分析するには、マージリクエストパイプラインを有効にする必要があります。
 
-これを行うには、次の手順を実行します:
+これを行うには:
 
 1. `.gitlab-ci.yml`ファイルに次の行を追加します:
 

@@ -6,6 +6,9 @@ RSpec.describe 'Disable Merge Trains Setting', :js, feature_category: :merge_tra
   let_it_be_with_reload(:project) { create(:project) }
   let_it_be(:user) { create(:user) }
 
+  let(:merge_pipelines_label) { s_('ProjectSettings|Enable merged results pipelines') }
+  let(:merge_trains_label) { s_('ProjectSettings|Enable merge trains') }
+
   before do
     stub_licensed_features(merge_pipelines: true, merge_trains: true)
 
@@ -15,11 +18,11 @@ RSpec.describe 'Disable Merge Trains Setting', :js, feature_category: :merge_tra
 
   shared_examples 'loads correct checkbox state' do
     it 'merge pipelines checkbox is always enabled' do
-      expect(find('#project_merge_pipelines_enabled')).not_to be_disabled
+      expect(page).to have_field(merge_pipelines_label, disabled: false)
     end
 
     it 'merge trains checkbox is enabled only when merge_pipelines_enabled is true' do
-      expect(find('#project_merge_trains_enabled').disabled?).not_to eq(project.merge_pipelines_enabled)
+      expect(page).to have_field(merge_trains_label, disabled: !project.merge_pipelines_enabled)
     end
   end
 
@@ -37,7 +40,6 @@ RSpec.describe 'Disable Merge Trains Setting', :js, feature_category: :merge_tra
       before do
         project.update!(merge_pipelines_enabled: merge_pipelines_setting, merge_trains_enabled: merge_trains_setting)
         visit project_settings_merge_requests_path(project)
-        wait_for_requests
       end
 
       include_examples 'loads correct checkbox state'
@@ -48,33 +50,30 @@ RSpec.describe 'Disable Merge Trains Setting', :js, feature_category: :merge_tra
     before do
       project.update!(merge_pipelines_enabled: true)
       visit project_settings_merge_requests_path(project)
-      wait_for_requests
     end
 
     include_examples 'loads correct checkbox state'
 
     it "checking merge trains checkbox doesn't affect merge pipelines checkbox" do
-      check('Enable merge trains')
+      check merge_trains_label
 
-      expect(find('#project_merge_trains_enabled')).to be_checked
-      expect(find('#project_merge_pipelines_enabled')).not_to be_disabled
-      expect(find('#project_merge_pipelines_enabled')).to be_checked
+      expect(page).to have_field(merge_trains_label, checked: true)
+      expect(page).to have_field(merge_pipelines_label, disabled: false, checked: true)
     end
 
     it 'unchecking merge pipelines checkbox disables merge trains checkbox' do
-      uncheck('Enable merged results pipelines')
+      uncheck merge_pipelines_label
 
-      expect(find('#project_merge_pipelines_enabled')).not_to be_checked
-      expect(find('#project_merge_trains_enabled')).to be_disabled
+      expect(page).to have_field(merge_pipelines_label, checked: false)
+      expect(page).to have_field(merge_trains_label, disabled: true)
     end
 
     it 'unchecking merge pipelines checkbox unchecks merge trains checkbox if it was previously checked' do
-      check('Enable merge trains')
-      uncheck('Enable merged results pipelines')
+      check merge_trains_label
+      uncheck merge_pipelines_label
 
-      expect(find('#project_merge_pipelines_enabled')).not_to be_checked
-      expect(find('#project_merge_trains_enabled')).to be_disabled
-      expect(find('#project_merge_trains_enabled')).not_to be_checked
+      expect(page).to have_field(merge_pipelines_label, checked: false)
+      expect(page).to have_field(merge_trains_label, disabled: true, checked: false)
     end
   end
 
@@ -82,23 +81,22 @@ RSpec.describe 'Disable Merge Trains Setting', :js, feature_category: :merge_tra
     before do
       project.update!(merge_pipelines_enabled: false)
       visit project_settings_merge_requests_path(project)
-      wait_for_requests
     end
 
     include_examples 'loads correct checkbox state'
 
     it 'checking merge pipelines checkbox enables merge trains checkbox' do
-      check('Enable merged results pipelines')
+      check merge_pipelines_label
 
-      expect(find('#project_merge_pipelines_enabled')).to be_checked
-      expect(find('#project_merge_trains_enabled')).not_to be_disabled
+      expect(page).to have_field(merge_pipelines_label, checked: true)
+      expect(page).to have_field(merge_trains_label, disabled: false)
     end
 
     it 'checking merge pipelines checkbox should leave merge trains checkbox unchecked' do
-      check('Enable merged results pipelines')
+      check merge_pipelines_label
 
-      expect(find('#project_merge_pipelines_enabled')).to be_checked
-      expect(find('#project_merge_trains_enabled')).not_to be_checked
+      expect(page).to have_field(merge_pipelines_label, checked: true)
+      expect(page).to have_field(merge_trains_label, checked: false)
     end
   end
 
@@ -106,25 +104,22 @@ RSpec.describe 'Disable Merge Trains Setting', :js, feature_category: :merge_tra
     before do
       project.update!(merge_pipelines_enabled: true, merge_trains_enabled: true)
       visit project_settings_merge_requests_path(project)
-      wait_for_requests
     end
 
     include_examples 'loads correct checkbox state'
 
     it 'unchecking merge pipelines checkbox disables and unchecks merge trains checkbox' do
-      uncheck('Enable merged results pipelines')
+      uncheck merge_pipelines_label
 
-      expect(find('#project_merge_pipelines_enabled')).not_to be_checked
-      expect(find('#project_merge_trains_enabled')).to be_disabled
-      expect(find('#project_merge_trains_enabled')).not_to be_checked
+      expect(page).to have_field(merge_pipelines_label, checked: false)
+      expect(page).to have_field(merge_trains_label, disabled: true, checked: false)
     end
 
     it "unchecking merge trains checkbox doesn't affect merge pipelines checkbox" do
-      uncheck('Enable merge trains')
+      uncheck merge_trains_label
 
-      expect(find('#project_merge_trains_enabled')).not_to be_checked
-      expect(find('#project_merge_pipelines_enabled')).not_to be_disabled
-      expect(find('#project_merge_pipelines_enabled')).to be_checked
+      expect(page).to have_field(merge_trains_label, checked: false)
+      expect(page).to have_field(merge_pipelines_label, disabled: false, checked: true)
     end
   end
 end

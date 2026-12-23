@@ -19,10 +19,6 @@ module Security
 
       private
 
-      def extract_processed_types
-        new_analyzer_statuses.keys
-      end
-
       def fetch_current_statuses
         @current_statuses ||= project.analyzer_statuses.index_by(&:analyzer_type)
           .transform_keys(&:to_sym)

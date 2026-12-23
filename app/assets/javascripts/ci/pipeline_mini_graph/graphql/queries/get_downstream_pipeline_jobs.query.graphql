@@ -26,6 +26,7 @@ query getDownstreamPipelineJobs($fullPath: ID!, $iid: ID!, $retried: Boolean) {
           name
           scheduled
           scheduledAt
+          hasOutdatedDeployment @gl_introduced(version: "19.8.0")
         }
       }
     }

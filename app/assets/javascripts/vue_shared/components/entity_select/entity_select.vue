@@ -37,6 +37,11 @@ export default {
       required: false,
       default: '',
     },
+    labelSrOnly: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
     inputName: {
       type: String,
       required: true,
@@ -115,7 +120,7 @@ export default {
     noResultsText() {
       return this.isSearchQueryTooShort
         ? this.$options.i18n.searchQueryTooShort
-        : this.$options.i18n.noResultsText;
+        : __('No results found.');
     },
   },
   watch: {
@@ -200,17 +205,16 @@ export default {
     },
   },
   i18n: {
-    noResultsText: __('No results found.'),
     searchQueryTooShort: QUERY_TOO_SHORT_MESSAGE,
   },
 };
 </script>
 
 <template>
-  <gl-form-group :label="label" :description="description">
-    <slot name="error"></slot>
+  <gl-form-group :label="label" :label-sr-only="labelSrOnly" :description="description">
+    <slot name="error" />
     <template v-if="Boolean(glSlots().label)" #label>
-      <slot name="label"></slot>
+      <slot name="label" />
     </template>
     <gl-collapsible-listbox
       ref="listbox"
@@ -234,7 +238,7 @@ export default {
       @bottom-reached="onBottomReached"
     >
       <template v-if="glSlots()['list-item']" #list-item="{ item }">
-        <slot name="list-item" :item="item"></slot>
+        <slot name="list-item" :item="item" />
       </template>
       <template v-if="!searchable" #footer>
         <gl-loading-icon v-if="loading" size="md" class="gl-my-3" />

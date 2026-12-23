@@ -148,7 +148,7 @@ describe('Source Editor Instance', () => {
       expect(fooFn).not.toHaveBeenCalled();
     });
 
-    it('returns props from Monaco instance when the prop does not exist on the SE instance', () => {
+    it('returns props from Monaco instance if the prop does not exist on the SE instance', () => {
       seInstance = new SourceEditorInstance({
         fooFn,
       });
@@ -182,17 +182,14 @@ describe('Source Editor Instance', () => {
         ${{ definition: SEConstExt }}       | ${['constExtMethod']}
         ${fullExtensionsArray}              | ${['shared', 'classExtMethod', 'fnExtMethod', 'constExtMethod']}
         ${fullExtensionsArrayWithOptions}   | ${['shared', 'classExtMethod', 'fnExtMethod', 'constExtMethod']}
-      `(
-        'Should register $expectedProps when extension is "$extensions"',
-        ({ extensions, expectedProps }) => {
-          seInstance = new SourceEditorInstance();
-          expect(seInstance.extensionsAPI).toHaveLength(0);
+      `('registers $expectedProps for extension "$extensions"', ({ extensions, expectedProps }) => {
+        seInstance = new SourceEditorInstance();
+        expect(seInstance.extensionsAPI).toHaveLength(0);
 
-          seInstance.use(extensions);
+        seInstance.use(extensions);
 
-          expect(seInstance.extensionsAPI).toEqual(expectedProps);
-        },
-      );
+        expect(seInstance.extensionsAPI).toEqual(expectedProps);
+      });
 
       it.each`
         definition                               | preInstalledExtDefinition               | expectedErrorProp
@@ -202,7 +199,7 @@ describe('Source Editor Instance', () => {
         ${conflictingExtensions.WithAnotherExt}  | ${SEClassExtension}                     | ${'shared'}
         ${SEClassExtension}                      | ${conflictingExtensions.WithAnotherExt} | ${'shared'}
       `(
-        'logs the naming conflict error when registering $definition',
+        'logs the naming conflict error for $definition',
         ({ definition, preInstalledExtDefinition, expectedErrorProp }) => {
           seInstance = new SourceEditorInstance();
           jest.spyOn(console, 'error').mockImplementation(() => {});
@@ -230,7 +227,7 @@ describe('Source Editor Instance', () => {
         },
       );
 
-      it.each`
+      describe.each`
         extensions                        | thrownError
         ${''}                             | ${EDITOR_EXTENSION_NO_DEFINITION_ERROR}
         ${undefined}                      | ${EDITOR_EXTENSION_NO_DEFINITION_ERROR}
@@ -241,16 +238,18 @@ describe('Source Editor Instance', () => {
         ${{ definition: [] }}             | ${EDITOR_EXTENSION_DEFINITION_TYPE_ERROR}
         ${{ definition: {} }}             | ${EDITOR_EXTENSION_DEFINITION_TYPE_ERROR}
         ${{ definition: { foo: 'bar' } }} | ${EDITOR_EXTENSION_DEFINITION_TYPE_ERROR}
-      `(
-        'Should throw $thrownError when extension is "$extensions"',
-        ({ extensions, thrownError }) => {
+      `('when extension is "$extensions"', ({ extensions, thrownError }) => {
+        beforeEach(() => {
           seInstance = new SourceEditorInstance();
+        });
+
+        it(`throws ${thrownError}`, () => {
           const useExtension = () => {
             seInstance.use(extensions);
           };
           expect(useExtension).toThrow(thrownError);
-        },
-      );
+        });
+      });
 
       describe('global extensions registry', () => {
         let extensionStore;
@@ -288,7 +287,7 @@ describe('Source Editor Instance', () => {
           expect(seInstance2.classExtMethod()).toBe(val1); // from helpers.js we know classExtMethod()returns a string. Hence `toBe`
         });
 
-        it.each`
+        describe.each`
           desc                 | currentSetupOptions | newSetupOptions    | expectedCallTimes
           ${'updates'}         | ${undefined}        | ${defSetupOptions} | ${2}
           ${'updates'}         | ${defSetupOptions}  | ${undefined}       | ${2}
@@ -297,48 +296,57 @@ describe('Source Editor Instance', () => {
           ${'does not update'} | ${{}}               | ${{}}              | ${1}
           ${'does not update'} | ${defSetupOptions}  | ${defSetupOptions} | ${1}
         `(
-          '$desc the extensions entry when setupOptions "$currentSetupOptions" get changed to "$newSetupOptions"',
-          ({ currentSetupOptions, newSetupOptions, expectedCallTimes }) => {
-            jest.spyOn(extensionStore, 'set');
+          'when setupOptions "$currentSetupOptions" get changed to "$newSetupOptions"',
+          ({ desc, currentSetupOptions, newSetupOptions, expectedCallTimes }) => {
+            let extension1;
+            let extension2;
 
-            const extension1 = seInstance.use({
-              definition: SEClassExtension,
-              setupOptions: currentSetupOptions,
-            });
-            const extension2 = seInstance.use({
-              definition: SEClassExtension,
-              setupOptions: newSetupOptions,
+            beforeEach(() => {
+              jest.spyOn(extensionStore, 'set');
+
+              extension1 = seInstance.use({
+                definition: SEClassExtension,
+                setupOptions: currentSetupOptions,
+              });
+              extension2 = seInstance.use({
+                definition: SEClassExtension,
+                setupOptions: newSetupOptions,
+              });
             });
 
-            expect(extensionStore.size).toBe(1);
-            expect(extensionStore.set).toHaveBeenCalledTimes(expectedCallTimes);
-            if (expectedCallTimes > 1) {
-              expect(extensionStore.set).toHaveBeenCalledWith('SEClassExtension', extension2);
-            } else {
-              expect(extensionStore.set).toHaveBeenCalledWith('SEClassExtension', extension1);
-            }
+            it(`${desc} the extensions entry`, () => {
+              expect(extensionStore.size).toBe(1);
+              expect(extensionStore.set).toHaveBeenCalledTimes(expectedCallTimes);
+              if (expectedCallTimes > 1) {
+                expect(extensionStore.set).toHaveBeenCalledWith('SEClassExtension', extension2);
+              } else {
+                expect(extensionStore.set).toHaveBeenCalledWith('SEClassExtension', extension1);
+              }
+            });
           },
         );
       });
     });
 
     describe('unuse', () => {
-      it.each`
+      describe.each`
         unuseExtension | thrownError
         ${undefined}   | ${EDITOR_EXTENSION_NOT_SPECIFIED_FOR_UNUSE_ERROR}
         ${''}          | ${EDITOR_EXTENSION_NOT_SPECIFIED_FOR_UNUSE_ERROR}
         ${{}}          | ${sprintf(EDITOR_EXTENSION_NOT_REGISTERED_ERROR, { name: '' })}
         ${[]}          | ${EDITOR_EXTENSION_NOT_SPECIFIED_FOR_UNUSE_ERROR}
-      `(
-        `Should throw "${EDITOR_EXTENSION_NOT_SPECIFIED_FOR_UNUSE_ERROR}" when extension is "$unuseExtension"`,
-        ({ unuseExtension, thrownError }) => {
+      `('when extension is "$unuseExtension"', ({ unuseExtension, thrownError }) => {
+        beforeEach(() => {
           seInstance = new SourceEditorInstance();
+        });
+
+        it(`throws "${thrownError}"`, () => {
           const unuse = () => {
             seInstance.unuse(unuseExtension);
           };
           expect(unuse).toThrow(thrownError);
-        },
-      );
+        });
+      });
 
       it.each`
         initExtensions                      | unuseExtensionIndex | remainingAPI
@@ -411,7 +419,7 @@ describe('Source Editor Instance', () => {
         });
       });
 
-      it.each`
+      describe.each`
         path                     | expectedLanguage
         ${'foo.js'}              | ${'javascript'}
         ${'foo.md'}              | ${'markdown'}
@@ -419,13 +427,15 @@ describe('Source Editor Instance', () => {
         ${''}                    | ${'plaintext'}
         ${undefined}             | ${'plaintext'}
         ${'test.nonexistingext'} | ${'plaintext'}
-      `(
-        'changes language of an attached model to "$expectedLanguage" when filepath is "$path"',
-        ({ path, expectedLanguage }) => {
+      `('when filepath is "$path"', ({ path, expectedLanguage }) => {
+        beforeEach(() => {
           seInstance.updateModelLanguage(path);
+        });
+
+        it(`changes language of an attached model to "${expectedLanguage}"`, () => {
           expect(instanceModel.getLanguageId()).toBe(expectedLanguage);
-        },
-      );
+        });
+      });
     });
 
     describe('extensions life-cycle callbacks', () => {
@@ -433,34 +443,44 @@ describe('Source Editor Instance', () => {
       const onUse = jest.fn().mockImplementation(() => {});
       const onBeforeUnuse = jest.fn().mockImplementation(() => {});
       const onUnuse = jest.fn().mockImplementation(() => {});
-      const MyFullExtWithCallbacks = () => {
+      function MyFullExtWithCallbacks() {
         return {
           onSetup,
           onUse,
           onBeforeUnuse,
           onUnuse,
         };
-      };
+      }
 
-      it('passes correct arguments to callback fns when using an extension', () => {
-        seInstance = new SourceEditorInstance();
-        seInstance.use({
-          definition: MyFullExtWithCallbacks,
-          setupOptions: defSetupOptions,
+      describe('when using an extension', () => {
+        beforeEach(() => {
+          seInstance = new SourceEditorInstance();
+          seInstance.use({
+            definition: MyFullExtWithCallbacks,
+            setupOptions: defSetupOptions,
+          });
         });
-        expect(onSetup).toHaveBeenCalledWith(seInstance, defSetupOptions);
-        expect(onUse).toHaveBeenCalledWith(seInstance);
+
+        it('passes correct arguments to callback fns', () => {
+          expect(onSetup).toHaveBeenCalledWith(seInstance, defSetupOptions);
+          expect(onUse).toHaveBeenCalledWith(seInstance);
+        });
       });
 
-      it('passes correct arguments to callback fns when un-using an extension', () => {
-        seInstance = new SourceEditorInstance();
-        const extension = seInstance.use({
-          definition: MyFullExtWithCallbacks,
-          setupOptions: defSetupOptions,
+      describe('when un-using an extension', () => {
+        beforeEach(() => {
+          seInstance = new SourceEditorInstance();
+          const extension = seInstance.use({
+            definition: MyFullExtWithCallbacks,
+            setupOptions: defSetupOptions,
+          });
+          seInstance.unuse(extension);
         });
-        seInstance.unuse(extension);
-        expect(onBeforeUnuse).toHaveBeenCalledWith(seInstance);
-        expect(onUnuse).toHaveBeenCalledWith(seInstance);
+
+        it('passes correct arguments to callback fns', () => {
+          expect(onBeforeUnuse).toHaveBeenCalledWith(seInstance);
+          expect(onUnuse).toHaveBeenCalledWith(seInstance);
+        });
       });
     });
   });

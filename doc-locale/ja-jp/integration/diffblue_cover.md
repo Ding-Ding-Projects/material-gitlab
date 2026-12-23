@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: Diffblue Cover GitLabインテグレーションを設定する方法 - Coverパイプラインfor GitLab
 title: Diffblue Cover
 ---
@@ -38,7 +38,7 @@ GitLabのパイプラインにDiffblue Coverを統合するには、次の手順
 1. **Diffblue Cover**（Diffblue Cover）を見つけて、**設定する**を選択します。
 1. フィールドに入力します:
 
-   - **有効**チェックボックスを選択します。
+   - **有効**チェックボックスをオンにします。
    - ウェルカムメールまたは組織から提供されたDiffblue Coverの**ライセンスキー**を入力します。必要に応じて、[**Diffblue Coverを試す**](https://www.diffblue.com/try-cover/gitlab/)リンクを選択して、トライアルにサインアップしてください。
    - Diffblue Coverがプロジェクトにアクセスできるように、GitLabアクセストークン（**名前**と**シークレット**）の詳細を入力します。通常は、`Developer`ロールのGitLab [プロジェクトアクセストークン](../user/project/settings/project_access_tokens.md)と、`api`および`write_repository`スコープを使用します。必要に応じて、`Developer`ロールの[グループアクセストークン](../user/group/settings/group_access_tokens.md)または[パーソナルアクセストークン](../user/profile/personal_access_tokens.md)と、`api`および`write_repository`スコープを再度使用できます。
 

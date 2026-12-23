@@ -53,27 +53,6 @@ RSpec.describe Gitlab::LanguageDetection::ProgrammingLanguageResolver, feature_c
       end
     end
 
-    context 'when an existing language matches by name with a missing language_id' do
-      let_it_be(:ruby) { create(:programming_language, name: 'Ruby', color: '#701516', language_id: nil) }
-
-      let(:detected_languages) do
-        [detected_language(name: 'Ruby', color: '#701516', language_id: 326)]
-      end
-
-      it 'updates and returns the existing language', :aggregate_failures do
-        languages = nil
-
-        expect { languages = resolved_languages.to_a }.not_to change { ProgrammingLanguage.count }
-
-        expect(languages).to contain_exactly(ruby)
-        expect(ruby.reload).to have_attributes(
-          name: 'Ruby',
-          color: '#701516',
-          language_id: 326
-        )
-      end
-    end
-
     context 'when some detected languages are missing' do
       let_it_be(:ruby) { create(:programming_language, name: 'Ruby') }
 

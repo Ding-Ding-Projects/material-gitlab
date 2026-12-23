@@ -90,7 +90,7 @@ describe('DenyAllowLicenses', () => {
       title                   | licenses
       ${'without duplicates'} | ${[UNKNOWN_LICENSE, LICENSE]}
       ${'with duplicates'}    | ${[UNKNOWN_LICENSE, LICENSE, { text: 'License', value: 'license_1' }]}
-    `('only renders selected section when all licenses selected $title', ({ licenses }) => {
+    `('only renders selected section if all licenses are selected $title', ({ licenses }) => {
       createComponent({
         propsData: {
           allLicenses: [UNKNOWN_LICENSE, LICENSE],
@@ -106,57 +106,75 @@ describe('DenyAllowLicenses', () => {
   });
 
   describe('custom license entry', () => {
-    it('offers a custom license option when the search term matches no known license', async () => {
-      createComponent({
-        propsData: { allLicenses: [UNKNOWN_LICENSE, LICENSE] },
+    describe('when the search term matches no known license', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: { allLicenses: [UNKNOWN_LICENSE, LICENSE] },
+        });
       });
 
-      await findListBox().vm.$emit('search', 'Acme Internal License v2');
+      it('offers a custom license option', async () => {
+        await findListBox().vm.$emit('search', 'Acme Internal License v2');
 
-      expect(findListBox().props('items')).toEqual([
-        {
-          text: 'Custom license',
-          options: [{ value: 'Acme Internal License v2', text: 'Add "Acme Internal License v2"' }],
-        },
-      ]);
+        expect(findListBox().props('items')).toEqual([
+          {
+            text: 'Custom license',
+            options: [
+              { value: 'Acme Internal License v2', text: 'Add "Acme Internal License v2"' },
+            ],
+          },
+        ]);
+      });
     });
 
-    it('emits the typed value as a license when the custom option is selected', async () => {
-      createComponent({
-        propsData: { allLicenses: [UNKNOWN_LICENSE, LICENSE] },
+    describe('when the custom option is selected', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: { allLicenses: [UNKNOWN_LICENSE, LICENSE] },
+        });
       });
 
-      await findListBox().vm.$emit('search', 'Acme Internal License v2');
-      findListBox().vm.$emit('select', 'Acme Internal License v2');
+      it('emits the typed value as a license', async () => {
+        await findListBox().vm.$emit('search', 'Acme Internal License v2');
+        findListBox().vm.$emit('select', 'Acme Internal License v2');
 
-      expect(wrapper.emitted('select')).toEqual([
-        [{ value: 'Acme Internal License v2', text: 'Acme Internal License v2' }],
-      ]);
+        expect(wrapper.emitted('select')).toEqual([
+          [{ value: 'Acme Internal License v2', text: 'Acme Internal License v2' }],
+        ]);
+      });
     });
 
-    it('does not offer a custom option when the term matches an existing license name', async () => {
-      createComponent({
-        propsData: { allLicenses: [UNKNOWN_LICENSE, LICENSE] },
+    describe('when the term matches an existing license name', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: { allLicenses: [UNKNOWN_LICENSE, LICENSE] },
+        });
       });
 
-      await findListBox().vm.$emit('search', LICENSE.text);
+      it('does not offer a custom option', async () => {
+        await findListBox().vm.$emit('search', LICENSE.text);
 
-      expect(findListBox().props('items')).toEqual([{ text: 'Licenses', options: [LICENSE] }]);
+        expect(findListBox().props('items')).toEqual([{ text: 'Licenses', options: [LICENSE] }]);
+      });
     });
 
-    it('does not offer a custom option when the term is already selected in another dropdown', async () => {
-      createComponent({
-        propsData: {
-          allLicenses: [UNKNOWN_LICENSE, LICENSE],
-          alreadySelectedLicenses: [
-            { value: 'Acme Internal License v2', text: 'Acme Internal License v2' },
-          ],
-        },
+    describe('when the term is already selected in another dropdown', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: {
+            allLicenses: [UNKNOWN_LICENSE, LICENSE],
+            alreadySelectedLicenses: [
+              { value: 'Acme Internal License v2', text: 'Acme Internal License v2' },
+            ],
+          },
+        });
       });
 
-      await findListBox().vm.$emit('search', 'Acme Internal License v2');
+      it('does not offer a custom option', async () => {
+        await findListBox().vm.$emit('search', 'Acme Internal License v2');
 
-      expect(findListBox().props('items')).toEqual([]);
+        expect(findListBox().props('items')).toEqual([]);
+      });
     });
   });
 });

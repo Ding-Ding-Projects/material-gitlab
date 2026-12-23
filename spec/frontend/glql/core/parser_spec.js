@@ -1,9 +1,11 @@
 import { parse as parseGraphQL, print } from 'graphql';
+import setWindowLocation from 'helpers/set_window_location_helper';
 import {
   parseQueryTextWithFrontmatter,
   parse,
   parseQuery,
   parseYAMLConfig,
+  parseYAML,
 } from '~/glql/core/parser';
 
 const prettify = (query) => print(parseGraphQL(query));
@@ -346,6 +348,111 @@ query: assignee = currentUser()
 }
 `);
   });
+
+  describe('bindings', () => {
+    const analyticsQuery = `---
+display: stat
+mode: analytics
+metrics: usersCount
+---
+type = DuoWorkflow`;
+
+    const scopeBinding = (field, values) => ({
+      target: { kind: 'filter', field },
+      value: { kind: 'list', values },
+    });
+
+    it('compiles a scope binding into the query, in place of the namespace the URL names', async () => {
+      const { query } = await parse(analyticsQuery, null, {
+        bindings: [scopeBinding('group', ['gitlab-org', 'gitlab-com'])],
+      });
+
+      expect(query).toContain('descendantsScope: {groupFullPaths: ["gitlab-org", "gitlab-com"]}');
+    });
+
+    it('rejects a binding that names a field the compiler does not know', async () => {
+      await expect(
+        parse(analyticsQuery, null, {
+          bindings: [
+            {
+              target: { kind: 'filter', field: 'creatd' },
+              value: { kind: 'range', from: '2026-09-01', to: '2026-09-30' },
+            },
+          ],
+        }),
+      ).rejects.toThrow('creatd is not a recognized field.');
+    });
+
+    it('carries groups and projects together in one scope', async () => {
+      const { query } = await parse(analyticsQuery, null, {
+        bindings: [
+          scopeBinding('group', ['gitlab-org']),
+          scopeBinding('project', ['gitlab-org/gitlab']),
+        ],
+      });
+
+      expect(query).toContain(
+        'descendantsScope: {groupFullPaths: ["gitlab-org"], projectFullPaths: ["gitlab-org/gitlab"]}',
+      );
+    });
+
+    it('outranks the default scope pulled from the page', async () => {
+      const { query } = await parse(analyticsQuery, null, {
+        bindings: [scopeBinding('project', ['gitlab-org/gitlab', 'gitlab-com/www-gitlab-com'])],
+      });
+
+      expect(query).toContain(
+        'descendantsScope: {projectFullPaths: ["gitlab-org/gitlab", "gitlab-com/www-gitlab-com"]}',
+      );
+      expect(query).not.toContain('project(fullPath: "gitlab-org/gitlab")');
+    });
+
+    it('outranks an explicit scope as well', async () => {
+      const { query } = await parse(
+        analyticsQuery,
+        { project: 'gitlab-org/gitlab' },
+        { bindings: [scopeBinding('group', ['gitlab-com'])] },
+      );
+
+      expect(query).toContain('group(fullPath: "gitlab-com")');
+      expect(query).not.toContain('gitlab-org/gitlab');
+    });
+
+    describe('when none are given', () => {
+      let query;
+
+      beforeEach(async () => {
+        ({ query } = await parse(analyticsQuery));
+      });
+
+      it('scopes the query the usual way', () => {
+        expect(query).not.toContain('descendantsScope');
+        expect(query).toContain('project(fullPath: "gitlab-org/gitlab")');
+      });
+    });
+
+    describe('when the list is empty', () => {
+      let query;
+
+      beforeEach(async () => {
+        ({ query } = await parse(analyticsQuery, null, { bindings: [] }));
+      });
+
+      it('scopes the query the default way', () => {
+        expect(query).not.toContain('descendantsScope');
+        expect(query).toContain('project(fullPath: "gitlab-org/gitlab")');
+      });
+    });
+
+    it('ignores bindings for standard queries', async () => {
+      const { query } = await parse('type = Issue', null, {
+        bindings: [scopeBinding('group', ['gitlab-com'])],
+      });
+
+      expect(query).toContain('project(fullPath: "gitlab-org/gitlab")');
+      expect(query).not.toContain('gitlab-com');
+    });
+  });
 });
 
 describe('parseYAMLConfig', () => {
@@ -356,6 +463,34 @@ describe('parseYAMLConfig', () => {
       fields: 'title, assignees, dueDate',
       display: 'list',
     });
+  });
+});
+
+describe('parseYAML', () => {
+  it.each(['', '# a comment', '~', 'null', '- type = Issue'])(
+    'reads %p as the query, not as a config',
+    (text) => {
+      expect(parseYAML(text)).toEqual({ query: text, config: { display: 'list' } });
+    },
+  );
+
+  it.each([
+    ['a block', '<<: {display: table}\nquery: type = Issue'],
+    ['the frontmatter', '---\n<<: {display: table}\n---\ntype = Issue'],
+  ])('merges a `<<` key in %s', (_, text) => {
+    expect(parseYAML(text)).toEqual({ query: 'type = Issue', config: { display: 'table' } });
+  });
+
+  it('reads a query that YAML parses as a map as the query, not as a config', () => {
+    const text = 'type = Issue and label = "priority: high"';
+
+    expect(parseYAML(text)).toEqual({ query: text, config: { display: 'list' } });
+  });
+
+  it('reads a bare query that is not valid YAML as the query, not as a config', () => {
+    const text = 'type = Issue and label = "priority: high" and milestone = "Sprint: 1"';
+
+    expect(parseYAML(text)).toEqual({ query: text, config: { display: 'list' } });
   });
 });
 
@@ -466,7 +601,47 @@ describe('parseQuery', () => {
     const config = { fields: MOCK_FIELDS, limit: 100 };
 
     await expect(parseQuery(query, config)).rejects.toThrow(
-      'Error: Unexpected `query syntax`, expected operator (one of IN, =, !=, >, or <)',
+      'Error: Unexpected `query syntax`, expected operator (one of in, not in, =, !=, >, >=, <, or <=)',
     );
+  });
+
+  describe('scope', () => {
+    // Kept inside this block: the sibling examples above rely on the default host resolving to
+    // no namespace at all, so hoisting it would let the URL win over their explicit config.
+    beforeEach(() => {
+      setWindowLocation('/gitlab-org/gitlab/-/analytics/dashboards/dap_impact');
+    });
+
+    const query = 'assignee = currentUser()';
+    const config = { fields: MOCK_FIELDS };
+
+    describe('when no scope is given', () => {
+      let result;
+
+      beforeEach(async () => {
+        ({ query: result } = await parseQuery(query, config));
+      });
+
+      it('derives the namespace from the URL', () => {
+        expect(result).toContain('project(fullPath: "gitlab-org/gitlab")');
+      });
+    });
+
+    // The URL derives a project and the scope is a group on purpose: the compiler prefers
+    // `project` over `group`, so a merge would let the URL-derived project win. Scopes that
+    // agree with the URL cannot tell a merge apart from a replacement.
+    it('replaces the URL-derived namespace with an explicit scope', async () => {
+      const { query: result } = await parseQuery(query, config, { group: 'gitlab-org' });
+
+      expect(result).toContain('group(fullPath: "gitlab-org")');
+    });
+
+    it('supports a project scope', async () => {
+      const { query: result } = await parseQuery(query, config, {
+        project: 'gitlab-com/www-gitlab-com',
+      });
+
+      expect(result).toContain('project(fullPath: "gitlab-com/www-gitlab-com")');
+    });
   });
 });

@@ -106,21 +106,31 @@ describe('BlockGroupBranchModification', () => {
       expect(findExceptionsDropdown().exists()).toBe(false);
     });
 
-    it('renders when enabled', () => {
-      createComponent({ propsData: { enabled: true } });
-      expect(findLink().attributes('href')).toBe(
-        '/help/user/project/repository/branches/protected#in-a-group',
-      );
-      expect(findHasExceptionsDropdown().exists()).toBe(true);
-      expect(findHasExceptionsDropdown().props('selected')).toBe(WITHOUT_EXCEPTIONS);
-      expect(findExceptionsDropdown().exists()).toBe(false);
+    describe('when enabled', () => {
+      beforeEach(() => {
+        createComponent({ propsData: { enabled: true } });
+      });
+
+      it('renders', () => {
+        expect(findLink().attributes('href')).toBe(
+          '/help/user/project/repository/branches/protected#in-a-group',
+        );
+        expect(findHasExceptionsDropdown().exists()).toBe(true);
+        expect(findHasExceptionsDropdown().props('selected')).toBe(WITHOUT_EXCEPTIONS);
+        expect(findExceptionsDropdown().exists()).toBe(false);
+      });
     });
 
-    it('renders when not enabled and without exceptions', () => {
-      createComponent({ propsData: { enabled: false } });
-      expect(findHasExceptionsDropdown().props('selected')).toBe(WITHOUT_EXCEPTIONS);
-      expect(findHasExceptionsDropdown().props('disabled')).toBe(true);
-      expect(findExceptionsDropdown().exists()).toBe(false);
+    describe('when not enabled and without exceptions', () => {
+      beforeEach(() => {
+        createComponent({ propsData: { enabled: false } });
+      });
+
+      it('renders', () => {
+        expect(findHasExceptionsDropdown().props('selected')).toBe(WITHOUT_EXCEPTIONS);
+        expect(findHasExceptionsDropdown().props('disabled')).toBe(true);
+        expect(findExceptionsDropdown().exists()).toBe(false);
+      });
     });
   });
 
@@ -174,50 +184,71 @@ describe('BlockGroupBranchModification', () => {
       expect(findExceptionsDropdown().props('toggleText')).toEqual('fullName2');
     });
 
-    it('updates the toggle text when disabled', async () => {
-      await wrapper.setProps({ enabled: false });
+    describe('when disabled', () => {
+      it('updates the toggle text', async () => {
+        await wrapper.setProps({ enabled: false });
 
-      expect(findExceptionsDropdown().exists()).toBe(false);
-      expect(findHasExceptionsDropdown().props('selected')).toBe(WITHOUT_EXCEPTIONS);
+        expect(findExceptionsDropdown().exists()).toBe(false);
+        expect(findHasExceptionsDropdown().props('selected')).toBe(WITHOUT_EXCEPTIONS);
 
-      expect(wrapper.emitted()).toEqual({});
+        expect(wrapper.emitted()).toEqual({});
+      });
     });
   });
 
   describe('events', () => {
-    it('updates the policy when exceptions are added', async () => {
-      createComponent({ propsData: { enabled: true, exceptions: [{ id: 1 }, { id: 2 }] } });
-      await findHasExceptionsDropdown().vm.$emit('select', WITHOUT_EXCEPTIONS);
-      expect(wrapper.emitted('change')[0][0]).toEqual(true);
-    });
+    describe('when exceptions are removed', () => {
+      beforeEach(() => {
+        createComponent({ propsData: { enabled: true, exceptions: [{ id: 1 }, { id: 2 }] } });
+      });
 
-    it('updates the policy when exceptions are changed', async () => {
-      createComponent({ propsData: { enabled: true, exceptions: [{ id: 1 }, { id: 2 }] } });
-      await findExceptionsDropdown().vm.$emit('select', [1]);
-      expect(wrapper.emitted('change')[0][0]).toEqual({
-        enabled: true,
-        exceptions: [{ id: 1 }],
+      it('updates the policy', async () => {
+        await findHasExceptionsDropdown().vm.$emit('select', WITHOUT_EXCEPTIONS);
+        expect(wrapper.emitted('change')[0][0]).toEqual(true);
       });
     });
 
-    it('does not update the policy when exceptions are changed and the setting is not enabled', async () => {
-      createComponent({ propsData: { enabled: false } });
-      await findHasExceptionsDropdown().vm.$emit('select', EXCEPT_GROUPS);
-      expect(wrapper.emitted('change')).toEqual(undefined);
+    describe('when exceptions are changed', () => {
+      beforeEach(() => {
+        createComponent({ propsData: { enabled: true, exceptions: [{ id: 1 }, { id: 2 }] } });
+      });
+
+      it('updates the policy', async () => {
+        await findExceptionsDropdown().vm.$emit('select', [1]);
+        expect(wrapper.emitted('change')[0][0]).toEqual({
+          enabled: true,
+          exceptions: [{ id: 1 }],
+        });
+      });
     });
 
-    it('filters groups when search is performed', async () => {
-      createComponent({ propsData: { enabled: true, exceptions: [{ id: 1 }, { id: 2 }] } });
-      await waitForPromises();
+    describe('when exceptions are changed and the setting is not enabled', () => {
+      beforeEach(() => {
+        createComponent({ propsData: { enabled: false } });
+      });
 
-      const initialItems = findExceptionsDropdown().props('items');
-      expect(initialItems).toHaveLength(3);
+      it('does not update the policy', async () => {
+        await findHasExceptionsDropdown().vm.$emit('select', EXCEPT_GROUPS);
+        expect(wrapper.emitted('change')).toEqual(undefined);
+      });
+    });
 
-      await findExceptionsDropdown().vm.$emit('search', 'group1');
-      await waitForPromises();
+    describe('when search is performed', () => {
+      beforeEach(async () => {
+        createComponent({ propsData: { enabled: true, exceptions: [{ id: 1 }, { id: 2 }] } });
+        await waitForPromises();
+      });
 
-      expect(requestHandler).toHaveBeenCalledTimes(2);
-      expect(requestHandler).toHaveBeenCalledWith(expect.objectContaining({ search: 'group1' }));
+      it('filters groups', async () => {
+        const initialItems = findExceptionsDropdown().props('items');
+        expect(initialItems).toHaveLength(3);
+
+        await findExceptionsDropdown().vm.$emit('search', 'group1');
+        await waitForPromises();
+
+        expect(requestHandler).toHaveBeenCalledTimes(2);
+        expect(requestHandler).toHaveBeenCalledWith(expect.objectContaining({ search: 'group1' }));
+      });
     });
   });
 
@@ -262,33 +293,43 @@ describe('BlockGroupBranchModification', () => {
   });
 
   describe('infinite scroll', () => {
-    it('does not fetch more groups when there is no next page', async () => {
-      createComponent({ propsData: { enabled: true, exceptions: [{ id: 1 }, { id: 2 }] } });
-      await waitForPromises();
-      findExceptionsDropdown().vm.$emit('bottom-reached');
+    describe('when there is no next page', () => {
+      beforeEach(async () => {
+        createComponent({ propsData: { enabled: true, exceptions: [{ id: 1 }, { id: 2 }] } });
+        await waitForPromises();
+      });
 
-      expect(requestHandler).toHaveBeenCalledTimes(1);
+      it('does not fetch more groups', () => {
+        findExceptionsDropdown().vm.$emit('bottom-reached');
+
+        expect(requestHandler).toHaveBeenCalledTimes(1);
+      });
     });
 
-    it('fetches more groups when there is a next page', async () => {
-      createComponent({
-        propsData: { enabled: true, exceptions: [{ id: 1 }, { id: 2 }] },
-        handler: mockLinkedSppItemsResponse({
-          groups: [createMockGroups()],
-          pageInfo: { ...defaultPageInfo, hasNextPage: true },
-        }),
+    describe('when there is a next page', () => {
+      beforeEach(async () => {
+        createComponent({
+          propsData: { enabled: true, exceptions: [{ id: 1 }, { id: 2 }] },
+          handler: mockLinkedSppItemsResponse({
+            groups: [createMockGroups()],
+            pageInfo: { ...defaultPageInfo, hasNextPage: true },
+          }),
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
-      findExceptionsDropdown().vm.$emit('bottom-reached');
-      await waitForPromises();
 
-      expect(requestHandler).toHaveBeenCalledTimes(2);
-      expect(requestHandler).toHaveBeenNthCalledWith(
-        2,
-        expect.objectContaining({
-          ids: ['gid://gitlab/Group/1', 'gid://gitlab/Group/2'],
-        }),
-      );
+      it('fetches more groups', async () => {
+        findExceptionsDropdown().vm.$emit('bottom-reached');
+        await waitForPromises();
+
+        expect(requestHandler).toHaveBeenCalledTimes(2);
+        expect(requestHandler).toHaveBeenNthCalledWith(
+          2,
+          expect.objectContaining({
+            ids: ['gid://gitlab/Group/1', 'gid://gitlab/Group/2'],
+          }),
+        );
+      });
     });
   });
 });

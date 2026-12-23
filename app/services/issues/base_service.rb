@@ -9,6 +9,27 @@ module Issues
 
     EpicAssignmentError = Class.new(::ArgumentError)
 
+    class WorkItemTypeUnavailableError < ::Issuable::Callbacks::Base::Error
+      attr_reader :attribute_message
+
+      def initialize(issue, attribute_message)
+        @attribute_message = attribute_message
+        super(issue.errors.full_message(:work_item_type, attribute_message))
+      end
+    end
+
+    NO_REBALANCING_NEEDED = (
+      (Issue.relative_positioning_min_position * 0.9999)..(Issue.relative_positioning_max_position * 0.9999)
+    )
+
+    # overriding this because IssuableBaseService#constructor_container_arg returns { project: value }
+    # Issues::ReopenService constructor signature is different now, it takes container instead of project also
+    # IssuableBaseService#change_state dynamically picks one of the `Issues::ReopenService`,
+    # MergeRequests::ReopenService, so we need this method to return { }container: value } for Issues::ReopenService
+    def self.constructor_container_arg(value)
+      { container: value }
+    end
+
     override :available_callbacks
     def available_callbacks
       super + [
@@ -27,10 +48,6 @@ module Issues
     def close_service
       Issues::CloseService
     end
-
-    NO_REBALANCING_NEEDED = (
-      (Issue.relative_positioning_min_position * 0.9999)..(Issue.relative_positioning_max_position * 0.9999)
-    )
 
     def rebalance_if_needed(issue)
       return unless issue
@@ -52,14 +69,6 @@ module Issues
 
     private
 
-    # overriding this because IssuableBaseService#constructor_container_arg returns { project: value }
-    # Issues::ReopenService constructor signature is different now, it takes container instead of project also
-    # IssuableBaseService#change_state dynamically picks one of the `Issues::ReopenService`,
-    # MergeRequests::ReopenService, so we need this method to return { }container: value } for Issues::ReopenService
-    def self.constructor_container_arg(value)
-      { container: value }
-    end
-
     def filter_params(issue)
       super
 
@@ -77,7 +86,7 @@ module Issues
       filter_timestamp_params unless moved_issue
 
       # Only users with permission to handle error data can add it to issues
-      if params[:sentry_issue_attributes].present? && !current_user.can?(:update_sentry_issue, project)
+      if params[:sentry_issue_attributes].present? && !Ability.allowed?(current_user, :update_sentry_issue, project)
         params.delete(:sentry_issue_attributes)
       end
 
@@ -128,6 +137,10 @@ module Issues
     def execute_group_mention_hooks(issue, issue_data)
       return unless issue.instance_of?(Issue)
 
+      return unless Integrations::GroupMentionService
+        .new(issue, hook_data: nil, is_confidential: issue.confidential?)
+        .mentioned_groups_with_integrations?
+
       args = {
         'mentionable_type' => 'Issue',
         'mentionable_id' => issue.id,
@@ -149,7 +162,7 @@ module Issues
     end
 
     def iid_param_allowed?
-      current_user.can?(:set_issue_iid, project)
+      Ability.allowed?(current_user, :set_issue_iid, project)
     end
 
     def filter_timestamp_params
@@ -157,7 +170,7 @@ module Issues
       return unless timestamp_params.any?
 
       timestamp_params.each do |param|
-        params.delete(param) unless current_user.can?(:"set_issue_#{param}", container)
+        params.delete(param) unless Ability.allowed?(current_user, :"set_issue_#{param}", container)
       end
     end
 
@@ -165,6 +178,26 @@ module Issues
       ::WorkItems::TypesFramework::Provider.new(container)
     end
     strong_memoize_attr :work_item_type_provider
+
+    def enforce_work_item_type_availability?(issue)
+      Feature.enabled?(:enforce_work_item_type_availability, issue.namespace&.root_ancestor)
+    end
+
+    def check_work_item_type_availability!(issue)
+      return unless issue.new_record?
+      return if issue.importing?
+      return unless enforce_work_item_type_availability?(issue)
+
+      # issue.namespace is the parent group for new project issues, so resolve visibility in the container.
+      work_item_type = work_item_type_provider.fetch_work_item_type(issue.work_item_type_id)
+      return unless work_item_type&.disabled_or_archived?
+
+      raise WorkItemTypeUnavailableError.new(issue, work_item_type_unavailable_message(work_item_type))
+    end
+
+    def work_item_type_unavailable_message(work_item_type)
+      format(s_('WorkItem|%{type} is disabled or archived for this project or group.'), type: work_item_type.name)
+    end
   end
 end
 

@@ -13,7 +13,6 @@ import { createGlobe, createCityLights } from './three_globe';
 import {
   buildNodeMarkers,
   highlightSubgraph,
-  highlightByTypes,
   resetHighlighting,
   NODE_LABEL_OFFSET,
 } from './three_nodes';
@@ -28,8 +27,6 @@ const {
   AUTO_ROTATE_SPEED,
   ANIMATION_SPEED,
   COUNTER_SCALE_MIN_FACTOR,
-  MIN_ZOOM_DISTANCE,
-  MIN_SEARCH_LENGTH,
   BACK_LABEL_OPACITY,
   BACK_FACE_FADE_LO,
   BACK_FACE_FADE_HI,
@@ -184,22 +181,14 @@ export default class ThreeGraph3D {
     }
   }
 
-  setData(nodes, edges, positionCache = null) {
+  setData(nodes, edges) {
     this.nodes = nodes.map((n, i) => ({ ...n, index: i, connections: new Set() }));
     this.edges = edges;
 
     this.updateConnectionSets(edges);
     this.adjacencyMap = buildAdjacencyMap(this.nodes, edges);
 
-    if (positionCache) {
-      for (const node of this.nodes) {
-        node.position = positionCache.get(node.id) ?? null;
-      }
-      // If any node is missing a cached position, fall back to full layout.
-      if (this.nodes.some((n) => !n.position)) computeSphereLayout(this.nodes, edges);
-    } else {
-      computeSphereLayout(this.nodes, edges);
-    }
+    computeSphereLayout(this.nodes, edges);
 
     this.buildNodeMarkers();
     this.buildConnections();
@@ -411,37 +400,6 @@ export default class ThreeGraph3D {
     });
   }
 
-  highlightByTypes(activeTypes) {
-    highlightByTypes({
-      activeTypes,
-      nodes: this.nodes,
-      nodeGeometry: this.nodeGeometry,
-      originalNodeColors: this.originalNodeColors,
-      nodeLabelsGroup: this.nodeLabelsGroup,
-      connections: this.connections,
-      darkMode: this.darkMode,
-    });
-  }
-
-  getCameraState() {
-    return {
-      position: this.camera.position.clone(),
-      target: this.controls.target.clone(),
-    };
-  }
-
-  setCameraState({ position, target }) {
-    if (this.cameraAnimationId) {
-      cancelAnimationFrame(this.cameraAnimationId);
-      this.cameraAnimationId = null;
-    }
-    this.camera.position.copy(position);
-    this.controls.target.copy(target);
-    // Call update twice: first pass sets internal state, second flushes damping velocity.
-    this.controls.update();
-    this.controls.update();
-  }
-
   animateCamera(targetPos) {
     if (this.cameraAnimationId) {
       cancelAnimationFrame(this.cameraAnimationId);
@@ -472,30 +430,6 @@ export default class ThreeGraph3D {
     this.graphScene.resize(width, height);
   }
 
-  zoomBy(factor) {
-    if (!this.camera || !this.graphScene?.controls) return;
-    const { controls } = this.graphScene;
-    const { target } = controls;
-    const offset = this.camera.position.clone().sub(target);
-    const minDist = controls.minDistance ?? MIN_ZOOM_DISTANCE;
-    const maxDist = controls.maxDistance ?? Infinity;
-    const newLen = Math.max(minDist, Math.min(maxDist, offset.length() * factor));
-    offset.setLength(newLen);
-    this.camera.position.copy(target).add(offset);
-    controls.update();
-  }
-
-  searchNodes(query) {
-    if (!query || query.length < MIN_SEARCH_LENGTH) return [];
-    const q = query.toLowerCase();
-    return this.nodes.filter(
-      (n) =>
-        (n.label && n.label.toLowerCase().includes(q)) ||
-        (n.type && n.type.toLowerCase().includes(q)) ||
-        (n.id && String(n.id).toLowerCase().includes(q)),
-    );
-  }
-
   onNodeHover(callback) {
     this.pendingCallbacks.hover = callback;
     if (this.interaction) this.interaction.onNodeHover(callback);
@@ -509,10 +443,6 @@ export default class ThreeGraph3D {
   onNodeExpand(callback) {
     this.pendingCallbacks.expand = callback;
     if (this.interaction) this.interaction.onNodeExpand(callback);
-  }
-
-  setLabelsVisible(visible) {
-    if (this.nodeLabelsGroup) this.nodeLabelsGroup.visible = visible;
   }
 
   autoRotateGlobe() {

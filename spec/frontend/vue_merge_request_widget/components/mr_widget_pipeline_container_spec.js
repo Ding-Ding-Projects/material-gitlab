@@ -5,20 +5,22 @@ import { mount } from '@vue/test-utils';
 import MockAdapter from 'axios-mock-adapter';
 import { PiniaVuePlugin } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { extendedWrapper } from 'helpers/vue_test_utils_helper';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 
 import ArtifactsApp from '~/vue_merge_request_widget/components/artifacts_list_app.vue';
 import DeploymentList from '~/vue_merge_request_widget/components/deployment/deployment_list.vue';
-import MrWidgetPipeline from '~/vue_merge_request_widget/components/mr_widget_pipeline.vue';
+import MrWidgetPipelineLegacy from '~/vue_merge_request_widget/components/mr_widget_pipeline_legacy.vue';
 import MrWidgetPipelineContainer from '~/vue_merge_request_widget/components/mr_widget_pipeline_container.vue';
+import MrWidgetPipelineGraphql from '~/vue_merge_request_widget/components/pipeline/mr_widget_pipeline_graphql.vue';
+import { EVENT_PIPELINE_STATUS_UPDATED } from '~/vue_merge_request_widget/constants';
+import eventHub from '~/vue_merge_request_widget/event_hub';
 
-import getMergePipeline from '~/vue_merge_request_widget/queries/get_merge_pipeline.query.graphql';
 import mrPipelineUpdatedSubscription from '~/vue_merge_request_widget/subscriptions/mr_pipeline_updated.subscription.graphql';
-import { mockStore, mockMergePipelineQueryResponse, mockPipelineSubscription } from '../mock_data';
+import { mockStore, mockPipelineSubscription } from '../mock_data';
 
 Vue.use(VueApollo);
 Vue.use(PiniaVuePlugin);
@@ -27,18 +29,12 @@ jest.mock('~/alert');
 describe('MrWidgetPipelineContainer', () => {
   let wrapper;
   let mock;
-  let mergePipelineResponse;
   let apolloProvider;
   let mockSubscription;
   let subscriptionHandler;
 
-  const createComponent = async ({
-    props = {},
-    mergePipelineHandler = mergePipelineResponse,
-  } = {}) => {
-    const handlers = [[getMergePipeline, mergePipelineHandler]];
-
-    apolloProvider = createMockApollo(handlers);
+  const createComponent = async ({ props = {}, provide = {}, stubs = {} } = {}) => {
+    apolloProvider = createMockApollo();
 
     subscriptionHandler = jest.fn(() => {
       mockSubscription = createMockSubscription();
@@ -57,7 +53,9 @@ describe('MrWidgetPipelineContainer', () => {
           ...props,
         },
         apolloProvider,
-        pinia: createTestingPinia({ stubActions: false }),
+        provide,
+        stubs,
+        global: { plugins: [createTestingPinia({ stubActions: false })] },
       }),
     );
 
@@ -71,7 +69,7 @@ describe('MrWidgetPipelineContainer', () => {
 
   const findCIErrorMessage = () => wrapper.findByTestId('ci-error-message');
   const findDeploymentList = () => wrapper.findComponent(DeploymentList);
-  const findMrWidgetPipeline = () => wrapper.findComponent(MrWidgetPipeline);
+  const findMrWidgetPipelineLegacy = () => wrapper.findComponent(MrWidgetPipelineLegacy);
 
   describe('when pre merge', () => {
     beforeEach(() => {
@@ -79,12 +77,12 @@ describe('MrWidgetPipelineContainer', () => {
     });
 
     it('renders pipeline', () => {
-      expect(findMrWidgetPipeline().exists()).toBe(true);
+      expect(findMrWidgetPipelineLegacy().exists()).toBe(true);
     });
 
     it('sends correct props to the pipeline widget', () => {
       // pipeline from mr store
-      expect(findMrWidgetPipeline().props()).toMatchObject({
+      expect(findMrWidgetPipelineLegacy().props()).toMatchObject({
         pipeline: mockStore.pipeline,
         pipelineCoverageDelta: mockStore.pipelineCoverageDelta,
         ciStatus: mockStore.ciStatus,
@@ -95,6 +93,14 @@ describe('MrWidgetPipelineContainer', () => {
         targetProjectId: 1,
         iid: 1,
       });
+    });
+
+    it('passes the pipeline unavailable reason to the pipeline widget', async () => {
+      await createComponent({
+        props: { mr: { ...mockStore, pipelineUnavailableReason: 'missing' } },
+      });
+
+      expect(findMrWidgetPipelineLegacy().props('pipelineUnavailableReason')).toBe('missing');
     });
 
     it('renders deployments', () => {
@@ -115,9 +121,6 @@ describe('MrWidgetPipelineContainer', () => {
 
   describe('when post merge', () => {
     beforeEach(async () => {
-      mergePipelineResponse = jest.fn();
-      mergePipelineResponse.mockResolvedValue(mockMergePipelineQueryResponse);
-
       await createComponent({
         props: {
           isPostMerge: true,
@@ -131,18 +134,19 @@ describe('MrWidgetPipelineContainer', () => {
     });
 
     it('renders pipeline', () => {
-      expect(findMrWidgetPipeline().exists()).toBe(true);
+      expect(findMrWidgetPipelineLegacy().exists()).toBe(true);
       expect(findCIErrorMessage().exists()).toBe(false);
     });
 
     it('sends correct props to the pipeline widget', () => {
-      expect(findMrWidgetPipeline().props()).toMatchObject({
+      expect(findMrWidgetPipelineLegacy().props()).toMatchObject({
         ciStatus: mockStore.mergePipeline.details.status.text,
         pipeline: mockStore.mergePipeline,
         pipelineCoverageDelta: mockStore.pipelineCoverageDelta,
         sourceBranch: mockStore.targetBranch,
         sourceBranchLink: mockStore.targetBranch,
         mergeRequestPath: mockStore.mergeRequestPath,
+        pipelineUnavailableReason: null,
       });
     });
 
@@ -156,7 +160,7 @@ describe('MrWidgetPipelineContainer', () => {
           },
         },
       });
-      expect(wrapper.findComponent(MrWidgetPipeline).props().sourceBranchLink).toBe('Foo');
+      expect(wrapper.findComponent(MrWidgetPipelineLegacy).props().sourceBranchLink).toBe('Foo');
     });
 
     it('sanitizes the targetBranch output', () => {
@@ -198,35 +202,61 @@ describe('MrWidgetPipelineContainer', () => {
   });
 
   describe('subscription', () => {
-    const mockSetPipelineStatusData = jest.fn();
+    const createSubscriptionComponent = ({ isPostMerge = false } = {}) =>
+      createComponent({
+        props: {
+          isPostMerge,
+          mr: {
+            ...mockStore,
+            pipeline: { ...mockStore.pipeline, id: 1 },
+            mergePipeline: { id: 1 },
+          },
+        },
+      });
+
+    it.each([false, true])(
+      'emits each status update for the other readers, with isPostMerge %s',
+      async (isPostMerge) => {
+        jest.spyOn(eventHub, '$emit');
+        await createSubscriptionComponent({ isPostMerge });
+
+        mockSubscription.next({ data: { ciPipelineStatusUpdated: mockPipelineSubscription } });
+        await waitForPromises();
+
+        expect(eventHub.$emit).toHaveBeenCalledWith(EVENT_PIPELINE_STATUS_UPDATED, {
+          pipeline: mockPipelineSubscription,
+          isPostMerge,
+        });
+      },
+    );
+  });
+
+  describe('when the pipeline row uses GraphQL', () => {
+    const findGraphqlPipeline = () => wrapper.findComponent(MrWidgetPipelineGraphql);
 
     beforeEach(async () => {
       await createComponent({
-        props: {
-          mr: {
-            ...mockStore,
-            pipeline: {
-              ...mockStore.pipeline,
-              id: 1,
-            },
-            setPipelineStatusData: mockSetPipelineStatusData,
-          },
-        },
+        props: { isPostMerge: true },
+        provide: { glFeatures: { mrWidgetPipelineGraphql: true } },
+        stubs: { MrWidgetPipelineGraphql: true },
       });
     });
 
-    it('when subscription data is received the data is stored in the store', async () => {
-      mockSubscription.next({
-        data: {
-          ciPipelineStatusUpdated: {
-            ...mockPipelineSubscription,
-          },
-        },
+    it('renders the GraphQL row instead of the store row', () => {
+      expect(findMrWidgetPipelineLegacy().exists()).toBe(false);
+      expect(findGraphqlPipeline().props()).toEqual({
+        targetProjectFullPath: mockStore.targetProjectFullPath,
+        iid: String(mockStore.iid),
+        isPostMerge: true,
       });
+    });
 
-      await waitForPromises();
+    it('does not subscribe to status updates for the store', () => {
+      expect(subscriptionHandler).not.toHaveBeenCalled();
+    });
 
-      expect(mockSetPipelineStatusData).toHaveBeenCalledWith(mockPipelineSubscription, false);
+    it('keeps the footer on the store', () => {
+      expect(findDeploymentList().props('deployments')).toBe(mockStore.postMergeDeployments);
     });
   });
 });

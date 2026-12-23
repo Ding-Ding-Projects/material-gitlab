@@ -14,7 +14,6 @@ RSpec.describe Vulnerabilities::Remediations::NoteService, feature_category: :vu
     )
   end
 
-  let(:service) { described_class.new(*params) }
   let(:params) { [vulnerable_mr, resolution_mr, vulnerability, user] }
 
   describe '#execute' do

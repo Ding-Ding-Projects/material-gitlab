@@ -47,7 +47,7 @@ RSpec.describe 'Querying user AI messages', :clean_gitlab_redis_cache, feature_c
     "response #{external_issue_url}+"
   end
 
-  subject { graphql_data.dig('aiMessages', 'nodes') }
+  subject(:ai_message_nodes) { graphql_data.dig('aiMessages', 'nodes') }
 
   before do
     create(
@@ -64,7 +64,7 @@ RSpec.describe 'Querying user AI messages', :clean_gitlab_redis_cache, feature_c
       }
     )
     create(:ai_chat_message, request_id: 'uuid1', role: 'assistant', content: response_content, user: user,
-      thread: thread)
+      thread: thread, extras: { sources: [{ 'title' => 'Duo Chat docs' }] })
     # should not be included in response because it's for other user
     create(:ai_chat_message, request_id: 'uuid1', role: 'user', content: 'question 2', user: other_user,
       thread: other_thread)
@@ -76,7 +76,7 @@ RSpec.describe 'Querying user AI messages', :clean_gitlab_redis_cache, feature_c
     it 'returns an empty array' do
       post_graphql(query, current_user: current_user)
 
-      expect(subject).to be_empty
+      expect(ai_message_nodes).to be_empty
     end
   end
 
@@ -86,7 +86,7 @@ RSpec.describe 'Querying user AI messages', :clean_gitlab_redis_cache, feature_c
     it 'returns user messages', :freeze_time do
       post_graphql(query, current_user: current_user)
 
-      expect(subject).to eq([
+      expect(ai_message_nodes).to eq([
         {
           'requestId' => 'uuid1',
           'content' => 'question 1',
@@ -120,6 +120,52 @@ RSpec.describe 'Querying user AI messages', :clean_gitlab_redis_cache, feature_c
           }
         }
       ])
+    end
+  end
+
+  context 'when authenticated with a granular personal access token' do
+    let(:fields) { 'nodes { content }' }
+    let(:boundary_object) { :user }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    let(:pat) do
+      create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(:user),
+        permissions: ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name)
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :read_duo_conversation
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      :read_duo_conversation do
+      let(:fields) { 'nodes { extras { sources } }' }
+      let(:skipped_data_path) { [:ai_messages, :nodes, 1, :extras, :sources] }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      :read_duo_conversation do
+      let(:fields) { 'nodes { extras { additionalContext { category id content } } }' }
+      let(:skipped_data_path) { [:ai_messages, :nodes, 0, :extras, :additional_context] }
+    end
+
+    context 'with read_duo_conversation' do
+      let(:permission) { :read_duo_conversation }
+
+      it 'returns the messages of the token user', :aggregate_failures do
+        request
+
+        expect_graphql_errors_to_be_empty
+        expect(graphql_data_at(:ai_messages, :nodes, :content)).to contain_exactly('question 1', response_content)
+      end
+    end
+
+    context 'with only delete_duo_conversation' do
+      let(:permission) { :delete_duo_conversation }
+
+      it 'returns no messages', :aggregate_failures do
+        request
+
+        expect_graphql_errors_to_be_empty
+        expect(ai_message_nodes).to be_empty
+      end
     end
   end
 end

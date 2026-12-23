@@ -1,7 +1,7 @@
 ---
 key_path: redis_hll_counters.optional.users_viewed_analytics_dashboard_list
 description: Count of unique users who viewed the analytics dashboard list
-product_group: platform_insights
+product_group: optimize
 product_categories:
 - custom_dashboards_foundation
 value_type: number

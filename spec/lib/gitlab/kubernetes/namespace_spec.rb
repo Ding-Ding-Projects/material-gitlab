@@ -2,14 +2,14 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Kubernetes::Namespace do
+RSpec.describe Gitlab::Kubernetes::Namespace, feature_category: :deployment_management do
   let(:name) { 'a_namespace' }
   let(:client) { double('kubernetes client') }
   let(:labels) { nil }
 
-  subject { described_class.new(name, client, labels: labels) }
+  subject(:kube_namespace) { described_class.new(name, client, labels: labels) }
 
-  it { expect(subject.name).to eq(name) }
+  it { expect(kube_namespace.name).to eq(name) }
 
   describe '#exists?' do
     context 'when namespace do not exits' do
@@ -18,7 +18,7 @@ RSpec.describe Gitlab::Kubernetes::Namespace do
       it 'returns false' do
         expect(client).to receive(:get_namespace).with(name).once.and_raise(exception)
 
-        expect(subject.exists?).to be_falsey
+        expect(kube_namespace.exists?).to be_falsey
       end
     end
 
@@ -28,7 +28,7 @@ RSpec.describe Gitlab::Kubernetes::Namespace do
       it 'returns true' do
         expect(client).to receive(:get_namespace).with(name).once.and_return(namespace)
 
-        expect(subject.exists?).to be_truthy
+        expect(kube_namespace.exists?).to be_truthy
       end
     end
 
@@ -38,7 +38,7 @@ RSpec.describe Gitlab::Kubernetes::Namespace do
       it 'raises exception' do
         expect(client).to receive(:get_namespace).with(name).once.and_raise(exception)
 
-        expect { subject.exists? }.to raise_error(exception)
+        expect { kube_namespace.exists? }.to raise_error(exception)
       end
     end
   end
@@ -48,7 +48,7 @@ RSpec.describe Gitlab::Kubernetes::Namespace do
       matcher = have_attributes(metadata: have_attributes(name: name))
       expect(client).to receive(:create_namespace).with(matcher).once
 
-      expect { subject.create! }.not_to raise_error
+      expect { kube_namespace.create! }.not_to raise_error
     end
 
     context 'with labels' do
@@ -58,24 +58,24 @@ RSpec.describe Gitlab::Kubernetes::Namespace do
         matcher = have_attributes(metadata: have_attributes(name: name, labels: have_attributes(foo: :bar)))
         expect(client).to receive(:create_namespace).with(matcher).once
 
-        expect { subject.create! }.not_to raise_error
+        expect { kube_namespace.create! }.not_to raise_error
       end
     end
   end
 
   describe '#ensure_exists!' do
     it 'checks for existing namespace before creating' do
-      expect(subject).to receive(:exists?).once.ordered.and_return(false)
-      expect(subject).to receive(:create!).once.ordered
+      expect(kube_namespace).to receive(:exists?).once.ordered.and_return(false)
+      expect(kube_namespace).to receive(:create!).once.ordered
 
-      subject.ensure_exists!
+      kube_namespace.ensure_exists!
     end
 
     it 'do not re-create an existing namespace' do
-      expect(subject).to receive(:exists?).once.and_return(true)
-      expect(subject).not_to receive(:create!)
+      expect(kube_namespace).to receive(:exists?).once.and_return(true)
+      expect(kube_namespace).not_to receive(:create!)
 
-      subject.ensure_exists!
+      kube_namespace.ensure_exists!
     end
 
     context 'when client errors' do
@@ -86,11 +86,11 @@ RSpec.describe Gitlab::Kubernetes::Namespace do
       end
 
       it 'raises the exception' do
-        expect { subject.ensure_exists! }.to raise_error(exception)
+        expect { kube_namespace.ensure_exists! }.to raise_error(exception)
       end
 
       it 'logs the error' do
-        expect(subject.send(:logger)).to receive(:error).with(
+        expect(kube_namespace.send(:logger)).to receive(:error).with(
           hash_including(
             exception: {
               class: 'Kubeclient::HttpError',
@@ -103,7 +103,7 @@ RSpec.describe Gitlab::Kubernetes::Namespace do
           )
         )
 
-        expect { subject.ensure_exists! }.to raise_error(exception)
+        expect { kube_namespace.ensure_exists! }.to raise_error(exception)
       end
     end
   end

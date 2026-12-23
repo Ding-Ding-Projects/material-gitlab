@@ -60,14 +60,15 @@ RSpec.describe Security::ScanProfiles::Audit::UpdateService, feature_category: :
       it 'records structured change details on each event', :aggregate_failures do
         execute
 
-        name_event = AuditEventReader.all.find { |event| event.details[:change] == 'name' }
+        name_event = AuditEventReader.all.find { |event| event.details[:property] == 'name' }
         expect(name_event).to have_attributes(
           entity_id: namespace.id,
           entity_type: namespace.class.name,
           target_type: 'Security::ScanProfile',
           author_id: current_user.id,
           details: hash_including(
-            change: 'name', from: 'Profile', to: 'Renamed',
+            property: 'name', previous_value: 'Profile', new_value: 'Renamed',
+            organization_id: namespace.organization_id,
             profile_id: profile.id, scan_type: profile.scan_type
           )
         )
@@ -84,8 +85,8 @@ RSpec.describe Security::ScanProfiles::Audit::UpdateService, feature_category: :
         truncated = long_value.truncate(255)
         expect(AuditEventReader.last).to have_attributes(
           details: hash_including(
-            change: 'description',
-            to: truncated,
+            property: 'description',
+            new_value: truncated,
             custom_message: "Changed description from Old to #{truncated}"
           )
         )
@@ -165,7 +166,7 @@ RSpec.describe Security::ScanProfiles::Audit::UpdateService, feature_category: :
           details: hash_including(
             custom_message: 'Added c to trigger default_branch_pipeline excluded_paths; ' \
               'Removed a from trigger default_branch_pipeline excluded_paths',
-            change: 'trigger default_branch_pipeline excluded_paths',
+            property: 'trigger default_branch_pipeline excluded_paths',
             added: ['c'],
             removed: ['a']
           )
@@ -203,6 +204,35 @@ RSpec.describe Security::ScanProfiles::Audit::UpdateService, feature_category: :
           'Set trigger default_branch_pipeline to enabled',
           'Set trigger default_branch_pipeline auto_remediation.cooldown to 3'
         )
+      end
+    end
+
+    context 'when the events are rendered for display' do
+      let(:old_snapshot) do
+        { name: 'Profile', description: 'Old',
+          triggers: { 'sbom_ingested' => { auto_remediation: { cooldown: 5, upgrade_policy: 'minor' },
+                                           excluded_paths: %w[a b] } } }
+      end
+
+      let(:new_snapshot) do
+        { name: 'Renamed', description: 'Old',
+          triggers: { 'sbom_ingested' => { auto_remediation: { cooldown: 3, enabled: true },
+                                           excluded_paths: %w[b c] } } }
+      end
+
+      it 'renders each event as the message the service generated', :aggregate_failures do
+        execute
+
+        rendered = AuditEventReader.all.map { |event| ::Audit::Details.humanize(event.details) }
+
+        expect(rendered).to contain_exactly(
+          'Changed name from Profile to Renamed',
+          'Changed trigger sbom_ingested auto_remediation.cooldown from 5 to 3',
+          'Removed trigger sbom_ingested auto_remediation.upgrade_policy (was minor)',
+          'Set trigger sbom_ingested auto_remediation.enabled to true',
+          'Added c to trigger sbom_ingested excluded_paths; Removed a from trigger sbom_ingested excluded_paths'
+        )
+        expect(rendered).to match_array(audit_change_messages)
       end
     end
   end

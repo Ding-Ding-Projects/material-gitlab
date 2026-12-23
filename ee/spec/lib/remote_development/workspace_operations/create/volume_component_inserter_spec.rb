@@ -13,7 +13,6 @@ RSpec.describe RemoteDevelopment::WorkspaceOperations::Create::VolumeComponentIn
     read_devfile("example.processed-devfile.yaml.erb")
   end
 
-  let(:volume_name) { create_constants_module::WORKSPACE_DATA_VOLUME_NAME }
   let(:context) do
     {
       processed_devfile: input_processed_devfile,

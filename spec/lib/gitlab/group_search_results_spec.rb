@@ -91,23 +91,260 @@ RSpec.describe Gitlab::GroupSearchResults, feature_category: :global_search do
 
         expect(objects).to include(unarchived_result, group_milestone)
       end
+
+      it 'preloads the parent and its route to avoid N+1 queries' do
+        objects = results.objects('milestones', preload_method: :with_web_entity_associations).to_a
+        milestone = objects.find { |m| m.id == group_milestone.id }
+
+        expect(milestone.association(:group)).to be_loaded
+        expect(milestone.group.association(:route)).to be_loaded
+      end
     end
 
-    context 'with ancestor group milestones' do
-      let_it_be(:parent_group) { create(:group) }
-      let_it_be(:child_group) { create(:group, parent: parent_group) }
-      let_it_be(:child_project) { create(:project, :public, group: child_group) }
+    context 'with milestones across the group hierarchy' do
+      let_it_be(:parent_group) { create(:group, :public) }
+      let_it_be(:searched_group) { create(:group, :public, parent: parent_group) }
+      let_it_be(:subgroup) { create(:group, :public, parent: searched_group) }
+      let_it_be(:searched_group_project) { create(:project, :public, group: searched_group) }
+      let_it_be(:subgroup_project) { create(:project, :public, group: subgroup) }
       let_it_be(:parent_milestone) { create(:milestone, group: parent_group, title: 'foo parent') }
-      let_it_be(:child_milestone) { create(:milestone, group: child_group, title: 'foo child') }
-      let_it_be(:project_milestone) { create(:milestone, project: child_project, title: 'foo project') }
+      let_it_be(:searched_group_milestone) { create(:milestone, group: searched_group, title: 'foo searched') }
+      let_it_be(:subgroup_milestone) { create(:milestone, group: subgroup, title: 'foo subgroup') }
+      let_it_be(:project_milestone) { create(:milestone, project: searched_group_project, title: 'foo project') }
+      let_it_be(:subgroup_project_milestone) do
+        create(:milestone, project: subgroup_project, title: 'foo subgroup project')
+      end
+
+      let(:query) { 'foo' }
+      let(:limit_projects) { Project.for_group_and_its_subgroups(searched_group) }
+
+      subject(:results) { described_class.new(user, query, limit_projects, group: searched_group, filters: filters) }
+
+      it 'includes milestones of the group, its ancestors, its subgroups and their projects' do
+        expect(results.objects('milestones')).to contain_exactly(
+          parent_milestone, searched_group_milestone, subgroup_milestone, project_milestone, subgroup_project_milestone
+        )
+      end
+    end
+
+    context 'with private groups across the hierarchy' do
+      let_it_be(:member) { create(:user) }
+      let_it_be(:parent_group) { create(:group, :private) }
+      let_it_be(:searched_group) { create(:group, :private, parent: parent_group) }
+      let_it_be(:subgroup) { create(:group, :private, parent: searched_group) }
+      let_it_be(:archived_subgroup) { create(:group, :private, :archived, parent: searched_group) }
+      let_it_be(:parent_milestone) { create(:milestone, group: parent_group, title: 'foo parent') }
+      let_it_be(:searched_group_milestone) { create(:milestone, group: searched_group, title: 'foo searched') }
+      let_it_be(:subgroup_milestone) { create(:milestone, group: subgroup, title: 'foo subgroup') }
+      let_it_be(:archived_milestone) { create(:milestone, group: archived_subgroup, title: 'foo archived') }
+
       let(:query) { 'foo' }
 
-      subject(:results) { described_class.new(user, query, Project.all, group: child_group, filters: filters) }
+      subject(:milestones) do
+        described_class.new(member, query, Project.none, group: searched_group, filters: filters).objects('milestones')
+      end
 
-      it 'includes milestones from ancestor groups' do
-        objects = results.objects('milestones')
+      context 'when the user is a member of the searched group' do
+        before_all do
+          searched_group.add_guest(member)
+        end
 
-        expect(objects).to include(parent_milestone, child_milestone, project_milestone)
+        it 'includes the group and its subgroups, but not the private parent' do
+          expect(milestones).to contain_exactly(searched_group_milestone, subgroup_milestone)
+        end
+
+        context 'when including archived' do
+          let(:filters) { { include_archived: true } }
+
+          it 'also includes archived subgroups' do
+            expect(milestones).to contain_exactly(searched_group_milestone, subgroup_milestone, archived_milestone)
+          end
+        end
+      end
+
+      context 'when the user is a member of the parent group' do
+        before_all do
+          parent_group.add_guest(member)
+        end
+
+        it 'includes the whole hierarchy except archived subgroups' do
+          expect(milestones).to contain_exactly(parent_milestone, searched_group_milestone, subgroup_milestone)
+        end
+      end
+
+      context 'when the user is a member of a subgroup only' do
+        before_all do
+          subgroup.add_guest(member)
+        end
+
+        it 'includes only that subgroup' do
+          expect(milestones).to contain_exactly(subgroup_milestone)
+        end
+      end
+
+      context 'when the user is a member of a project in a subgroup only' do
+        before_all do
+          create(:project, :private, group: subgroup, reporters: member)
+        end
+
+        it "includes the project's group and its ancestors" do
+          expect(milestones).to contain_exactly(parent_milestone, searched_group_milestone, subgroup_milestone)
+        end
+      end
+
+      context 'when a subgroup is shared with a group the user is a member of' do
+        before_all do
+          create(:group_group_link, shared_group: subgroup, shared_with_group: create(:group, guests: member))
+        end
+
+        it 'includes that subgroup only' do
+          expect(milestones).to contain_exactly(subgroup_milestone)
+        end
+      end
+    end
+
+    context 'when the user is not signed in' do
+      let_it_be(:public_parent) { create(:group, :public) }
+      let_it_be(:public_searched_group) { create(:group, :public, parent: public_parent) }
+      let_it_be(:public_subgroup) { create(:group, :public, parent: public_searched_group) }
+      let_it_be(:private_subgroup) { create(:group, :private, parent: public_searched_group) }
+      let_it_be(:public_parent_milestone) { create(:milestone, group: public_parent, title: 'foo parent') }
+      let_it_be(:public_searched_milestone) { create(:milestone, group: public_searched_group, title: 'foo searched') }
+      let_it_be(:public_subgroup_milestone) { create(:milestone, group: public_subgroup, title: 'foo subgroup') }
+      let_it_be(:private_subgroup_milestone) { create(:milestone, group: private_subgroup, title: 'foo private') }
+
+      let(:query) { 'foo' }
+
+      subject(:milestones) do
+        described_class.new(nil, query, Project.none, group: public_searched_group, filters: filters)
+          .objects('milestones')
+      end
+
+      it 'includes only public groups in the hierarchy' do
+        expect(milestones).to contain_exactly(
+          public_parent_milestone, public_searched_milestone, public_subgroup_milestone
+        )
+      end
+    end
+
+    context 'when a member searches a top-level group' do
+      let_it_be(:member) { create(:user) }
+      let_it_be(:top_level_group) { create(:group, :private, guests: member) }
+      let_it_be(:top_level_subgroup) { create(:group, :private, parent: top_level_group) }
+      let_it_be(:other_group) { create(:group, :private, guests: member) }
+      let_it_be(:top_level_milestone) { create(:milestone, group: top_level_group, title: 'foo top level') }
+      let_it_be(:top_level_subgroup_milestone) do
+        create(:milestone, group: top_level_subgroup, title: 'foo top level subgroup')
+      end
+
+      let_it_be(:other_milestone) { create(:milestone, group: other_group, title: 'foo other') }
+
+      let(:query) { 'foo' }
+
+      subject(:milestones) do
+        described_class.new(member, query, Project.none, group: top_level_group, filters: filters).objects('milestones')
+      end
+
+      it 'includes only the group and its subgroups' do
+        expect(milestones).to contain_exactly(top_level_milestone, top_level_subgroup_milestone)
+      end
+    end
+
+    # Fails if a new way of granting group access reaches `public_or_visible_to_user` but not milestone search.
+    context 'when compared with self_and_hierarchy.public_or_visible_to_user' do
+      using RSpec::Parameterized::TableSyntax
+
+      let_it_be(:parent_group) { create(:group, :public) }
+      let_it_be(:searched_group) { create(:group, :internal, parent: parent_group) }
+      let_it_be(:internal_subgroup) { create(:group, :internal, parent: searched_group) }
+      let_it_be(:private_subgroup) { create(:group, :private, parent: searched_group) }
+      let_it_be(:shared_subgroup) { create(:group, :private, parent: searched_group) }
+      let_it_be(:project_subgroup) { create(:group, :private, parent: searched_group) }
+      let_it_be(:milestones_by_group) do
+        [parent_group, searched_group, internal_subgroup, private_subgroup, shared_subgroup, project_subgroup]
+          .index_with do |milestone_group|
+            create(:milestone, group: milestone_group, title: "foo #{milestone_group.path}")
+          end
+      end
+
+      let_it_be(:non_member) { create(:user) }
+      let_it_be(:parent_member) { create(:user) }
+      let_it_be(:searched_group_member) { create(:user) }
+      let_it_be(:subgroup_member) { create(:user) }
+      let_it_be(:project_member) { create(:user) }
+      let_it_be(:shared_group_member) { create(:user) }
+
+      before_all do
+        parent_group.add_guest(parent_member)
+        searched_group.add_guest(searched_group_member)
+        private_subgroup.add_guest(subgroup_member)
+        create(:project, :private, group: project_subgroup, reporters: project_member)
+        create(:group_group_link, shared_group: shared_subgroup,
+          shared_with_group: create(:group, guests: shared_group_member))
+      end
+
+      where(:case_name, :current_user) do
+        'anonymous'                                   | nil
+        'non-member'                                  | ref(:non_member)
+        'member of the parent group'                  | ref(:parent_member)
+        'member of the searched group'                | ref(:searched_group_member)
+        'member of a private subgroup'                | ref(:subgroup_member)
+        'member of a project in a subgroup'           | ref(:project_member)
+        'member of a group a subgroup is shared with' | ref(:shared_group_member)
+      end
+
+      with_them do
+        it 'returns milestones of the same groups' do
+          visible_groups = searched_group.self_and_hierarchy.public_or_visible_to_user(current_user)
+          milestones = described_class.new(current_user, 'foo', Project.none, group: searched_group)
+                                      .objects('milestones')
+
+          expect(milestones).to match_array(milestones_by_group.values_at(*visible_groups))
+        end
+      end
+    end
+
+    context 'with project issue and merge request access levels' do
+      let_it_be(:features_group) { create(:group, :public) }
+      let_it_be(:issues_only) { create(:project, :public, :merge_requests_disabled, group: features_group) }
+      let_it_be(:merge_requests_only) { create(:project, :public, :issues_disabled, group: features_group) }
+      let_it_be(:both_disabled) do
+        create(:project, :public, :issues_disabled, :merge_requests_disabled, group: features_group)
+      end
+
+      let_it_be(:both_private) do
+        create(:project, :public, :issues_private, :merge_requests_private, group: features_group)
+      end
+
+      let_it_be(:issues_only_milestone) { create(:milestone, project: issues_only, title: 'foo issues') }
+      let_it_be(:merge_requests_only_milestone) do
+        create(:milestone, project: merge_requests_only, title: 'foo merge requests')
+      end
+
+      let_it_be(:both_disabled_milestone) { create(:milestone, project: both_disabled, title: 'foo disabled') }
+      let_it_be(:both_private_milestone) { create(:milestone, project: both_private, title: 'foo private') }
+
+      let(:query) { 'foo' }
+
+      subject(:milestones) do
+        described_class.new(user, query, Project.for_group_and_its_subgroups(features_group), group: features_group,
+          filters: filters).objects('milestones')
+      end
+
+      it 'includes projects with issues or merge requests available to the user' do
+        expect(milestones).to contain_exactly(issues_only_milestone, merge_requests_only_milestone)
+      end
+
+      context 'when the user is a member of the project with private features' do
+        before_all do
+          both_private.add_reporter(user)
+        end
+
+        it 'also includes that project' do
+          expect(milestones).to contain_exactly(
+            issues_only_milestone, merge_requests_only_milestone, both_private_milestone
+          )
+        end
       end
     end
   end
@@ -239,7 +476,7 @@ RSpec.describe Gitlab::GroupSearchResults, feature_category: :global_search do
     end
 
     context 'when filtering by work_item_type_ids' do
-      let(:task_type) { WorkItems::TypesFramework::Provider.new.find_by_base_type(:task) }
+      let(:task_type) { build(:work_item_system_defined_type, :task) }
 
       let_it_be(:task_work_item) { create(:work_item, :task, project: project, title: 'test task') }
       let_it_be(:issue_work_item) { create(:work_item, project: project, title: 'test issue wi') }

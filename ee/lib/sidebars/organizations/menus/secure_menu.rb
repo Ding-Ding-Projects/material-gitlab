@@ -7,7 +7,7 @@ module Sidebars # rubocop:disable Gitlab/BoundedContexts -- overridden class is 
         override :render?
         def render?
           return false unless context.current_user
-          return false unless can?(context.current_user, :read_security_resource, context.container)
+          return false unless Ability.allowed?(context.current_user, :read_security_resource, context.container)
 
           security_dashboard_available? || policy_store_available?
         end
@@ -38,7 +38,7 @@ module Sidebars # rubocop:disable Gitlab/BoundedContexts -- overridden class is 
         private
 
         def security_dashboard_available?
-          Feature.enabled?(:organization_security_dashboard, context.container)
+          ::Security::OrganizationDashboard.available?(context.container)
         end
 
         def policy_store_available?

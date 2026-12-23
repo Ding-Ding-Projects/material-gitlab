@@ -4,8 +4,6 @@ module Vulnerabilities
   module Archival
     module Export
       class CreateService
-        include Gitlab::Allowable
-
         def initialize(project, author, start_date, end_date, format:)
           @project = project
           @author = author
@@ -27,7 +25,7 @@ module Vulnerabilities
         attr_reader :project, :author, :start_date, :end_date, :format
 
         def authorize_author!
-          return if can?(author, :create_vulnerability_archive_export, project)
+          return if Ability.allowed?(author, :create_vulnerability_archive_export, project)
 
           raise Gitlab::Access::AccessDeniedError
         end

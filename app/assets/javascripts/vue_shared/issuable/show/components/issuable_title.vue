@@ -96,7 +96,7 @@ export default {
             <gl-badge class="gl-self-center gl-whitespace-nowrap" :variant="badgeVariant">
               <gl-icon v-if="statusIcon" class="@sm/panel:gl-hidden" :name="statusIcon" />
               <span class="gl-sr-only @sm/panel:gl-not-sr-only">
-                <slot name="status-badge"></slot>
+                <slot name="status-badge" />
               </span>
             </gl-badge>
             <confidentiality-badge
@@ -106,7 +106,7 @@ export default {
               :workspace-type="workspaceType"
             />
             <p
-              class="gl-my-0 gl-overflow-hidden gl-text-ellipsis gl-whitespace-nowrap gl-font-bold"
+              class="gl-my-0 gl-overflow-hidden gl-text-ellipsis gl-whitespace-nowrap gl-font-bold gl-text-heading"
               :title="issuable.title"
             >
               {{ issuable.title }}

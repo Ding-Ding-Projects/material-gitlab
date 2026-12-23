@@ -70,7 +70,7 @@ RSpec.describe Resolvers::Admin::CloudLicenses::SubscriptionFutureEntriesResolve
         )
       end
 
-      context 'cloud_license_enabled is false' do
+      context 'when cloud_license_enabled is false' do
         let(:cloud_license_enabled) { false }
 
         it 'returns type as legacy_license' do
@@ -78,7 +78,7 @@ RSpec.describe Resolvers::Admin::CloudLicenses::SubscriptionFutureEntriesResolve
         end
       end
 
-      context 'cloud_license_enabled is true and offline_cloud_licensing is true' do
+      context 'when cloud_license_enabled is true and offline_cloud_licensing is true' do
         let(:offline_cloud_licensing) { true }
 
         it 'returns type as offline_cloud' do

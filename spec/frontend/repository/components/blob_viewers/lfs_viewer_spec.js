@@ -37,10 +37,15 @@ describe('LFS Viewer', () => {
     });
   });
 
-  it('renders the correct link href when stored externally', () => {
+  describe('when stored externally', () => {
     const externalStorageUrl = 'https://cdn.test.com/project/some/file.js?token=1234';
-    createComponent({ externalStorageUrl });
 
-    expect(findLink().attributes('href')).toBe(externalStorageUrl);
+    beforeEach(() => {
+      createComponent({ externalStorageUrl });
+    });
+
+    it('renders the correct link href', () => {
+      expect(findLink().attributes('href')).toBe(externalStorageUrl);
+    });
   });
 });

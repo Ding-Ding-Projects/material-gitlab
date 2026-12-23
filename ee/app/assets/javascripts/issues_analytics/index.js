@@ -1,11 +1,12 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import createDefaultClient from '~/lib/graphql';
 import { queryToObject } from '~/lib/utils/url_utility';
-import { parseBoolean } from '~/lib/utils/common_utils';
+import { pinia } from '~/pinia/instance';
 import IssuesAnalytics from './components/issues_analytics.vue';
-import store from './stores';
+import { useIssuesAnalytics } from './stores';
 
 Vue.use(VueApollo);
 
@@ -46,13 +47,13 @@ export default () => {
 
   // Set default filters from URL
   const filters = queryToObject(window.location.search, { gatherArrays: true });
-  store.dispatch('issueAnalytics/setFilters', filters);
+  useIssuesAnalytics(pinia).setFilters(filters);
 
   return initVueApp({
     el,
     name: 'IssuesAnalytics',
     apolloProvider,
-    store,
+    pinia,
     provide: {
       fullPath,
       type,

@@ -1,10 +1,9 @@
 <script>
 import { defineAsyncComponent } from 'vue';
-import { GlIcon, GlBadge, GlTooltip } from '@gitlab/ui';
+import { GlIcon, GlBadge, GlTooltip, GlTooltipDirective } from '@gitlab/ui';
 
 import { VISIBILITY_TYPE_ICON, GROUP_VISIBILITY_TYPE } from '~/visibility_level/constants';
 import { ACCESS_LEVEL_LABELS, ACCESS_LEVEL_NO_ACCESS_INTEGER } from '~/access_level/constants';
-import { __ } from '~/locale';
 import { numberToMetricPrefix, numberToHumanSize, isNumeric } from '~/lib/utils/number_utils';
 import {
   TIMESTAMP_TYPES,
@@ -18,11 +17,6 @@ import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
 
 export default {
   name: 'GroupsListItem',
-  i18n: {
-    subgroups: __('Subgroups'),
-    projects: __('Projects'),
-    directMembers: __('Direct members'),
-  },
   components: {
     ListItem,
     ListItemStat,
@@ -35,6 +29,9 @@ export default {
       () =>
         import('ee_component/vue_shared/components/groups_list/groups_list_item_plan_badge.vue'),
     ),
+  },
+  directives: {
+    GlTooltip: GlTooltipDirective,
   },
   mixins: [glSlotsMixin],
   provide() {
@@ -172,7 +169,7 @@ export default {
     @click-avatar="$emit('click-avatar')"
   >
     <template v-if="glSlots()['children-toggle']" #children-toggle>
-      <slot name="children-toggle"></slot>
+      <slot name="children-toggle" />
     </template>
     <template #avatar-meta>
       <template v-if="visibility">
@@ -188,11 +185,24 @@ export default {
 
     <template #stats>
       <list-item-inactive-badge :resource="group" />
-      <gl-badge v-if="hasStorageSize" data-testid="storage-size">{{ storageSize }}</gl-badge>
+      <button
+        v-if="hasStorageSize"
+        v-gl-tooltip
+        type="button"
+        :title="
+          s__(
+            'AdminGroups|Storage includes projects in this group only. Projects in subgroups aren’t included.',
+          )
+        "
+        class="!gl-cursor-default gl-rounded-pill gl-border-0 gl-bg-transparent gl-p-0 gl-leading-0 focus-visible:gl-focus"
+        data-testid="storage-size-tooltip-trigger"
+      >
+        <gl-badge data-testid="storage-size">{{ storageSize }}</gl-badge>
+      </button>
       <groups-list-item-plan-badge :group="group" />
       <list-item-stat
         v-if="showDescendantGroupsCount"
-        :tooltip-text="$options.i18n.subgroups"
+        :tooltip-text="__('Subgroups')"
         icon-name="subgroup"
         :stat="descendantGroupsCount"
         data-testid="subgroups-count"
@@ -200,7 +210,7 @@ export default {
       />
       <list-item-stat
         v-if="showProjectsCount"
-        :tooltip-text="$options.i18n.projects"
+        :tooltip-text="__('Projects')"
         icon-name="project"
         :stat="displayProjectsCount"
         data-testid="projects-count"
@@ -208,7 +218,7 @@ export default {
       />
       <list-item-stat
         v-if="showGroupMembersCount"
-        :tooltip-text="$options.i18n.directMembers"
+        :tooltip-text="__('Direct members')"
         icon-name="users"
         :stat="groupMembersCount"
         data-testid="members-count"
@@ -221,7 +231,7 @@ export default {
     </template>
 
     <template v-if="glSlots().children" #children>
-      <slot name="children"></slot>
+      <slot name="children" />
     </template>
   </list-item>
 </template>

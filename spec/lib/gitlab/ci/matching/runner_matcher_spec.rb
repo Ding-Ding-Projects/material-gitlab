@@ -36,7 +36,7 @@ RSpec.describe Gitlab::Ci::Matching::RunnerMatcher do
 
       it { expect(matcher.private_projects_minutes_cost_factor).to eq(1) }
 
-      it { expect(matcher.run_untagged).to eq(false) }
+      it { expect(matcher.run_untagged).to be(false) }
 
       it { expect(matcher.access_level).to eq('ref_protected') }
 
@@ -60,7 +60,7 @@ RSpec.describe Gitlab::Ci::Matching::RunnerMatcher do
     let(:build) { build_stubbed(:ci_build, build_attributes) }
     let(:runner_matcher) { described_class.new(dummy_attributes.merge(runner_attributes)) }
 
-    subject { runner_matcher.matches?(record) }
+    subject(:matches) { runner_matcher.matches?(record) }
 
     context 'with an instance of BuildMatcher' do
       using RSpec::Parameterized::TableSyntax
@@ -120,7 +120,7 @@ RSpec.describe Gitlab::Ci::Matching::RunnerMatcher do
       end
 
       it 'parses the string and matches correctly' do
-        expect(subject).to eq(true)
+        expect(matches).to be(true)
       end
     end
 
@@ -130,7 +130,7 @@ RSpec.describe Gitlab::Ci::Matching::RunnerMatcher do
       let(:record) { build }
 
       it 'raises ArgumentError' do
-        expect { subject }.to raise_error ArgumentError, /BuildMatcher are allowed/
+        expect { matches }.to raise_error ArgumentError, /BuildMatcher are allowed/
       end
     end
   end

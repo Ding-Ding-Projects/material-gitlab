@@ -34,24 +34,13 @@ export default {
     GlTruncate,
     DeleteSelfHostedModelDisclosureItem,
   },
-  inject: ['canManageSelfHostedModels'],
+  inject: ['canCreateSelfHostedModels', 'canUpdateSelfHostedModels', 'canDeleteSelfHostedModels'],
   INSTANCE_MODEL_SELECTION_ROUTE_NAMES,
   data() {
     return {
       searchTerm: '',
       selfHostedModels: [],
     };
-  },
-  i18n: {
-    emptyStateText: s__(
-      'AdminSelfHostedModels|No self-hosted models yet. %{newModelLinkStart}Add a self-hosted model%{newModelLinkEnd} and select it for a feature to start using it.',
-    ),
-    emptyStateTextWithoutLink: s__(
-      'AdminSelfHostedModels|Self-hosted models are available only with the GitLab Duo Enterprise add-on. Contact your administrator.',
-    ),
-    errorMessage: s__(
-      'AdminSelfHostedModels|An error occurred while loading self-hosted models. Please try again.',
-    ),
   },
   fields: [
     {
@@ -148,7 +137,9 @@ export default {
       },
       error(error) {
         createAlert({
-          message: this.$options.i18n.errorMessage,
+          message: s__(
+            'AdminSelfHostedModels|An error occurred while loading self-hosted models. Please try again.',
+          ),
           error,
           captureError: true,
         });
@@ -174,14 +165,25 @@ export default {
     >
       <template #empty>
         <p class="gl-m-0 gl-py-4">
-          <gl-sprintf v-if="canManageSelfHostedModels" :message="$options.i18n.emptyStateText">
+          <gl-sprintf
+            v-if="canCreateSelfHostedModels"
+            :message="
+              s__(
+                'AdminSelfHostedModels|No self-hosted models yet. %{newModelLinkStart}Add a self-hosted model%{newModelLinkEnd} and select it for a feature to start using it.',
+              )
+            "
+          >
             <template #newModelLink="{ content }">
               <gl-link :to="{ name: $options.INSTANCE_MODEL_SELECTION_ROUTE_NAMES.NEW }">{{
                 content
               }}</gl-link>
             </template>
           </gl-sprintf>
-          <span v-else>{{ $options.i18n.emptyStateTextWithoutLink }}</span>
+          <span v-else>{{
+            s__(
+              'AdminSelfHostedModels|Self-hosted models are available only with the GitLab Duo Enterprise add-on. Contact your administrator.',
+            )
+          }}</span>
         </p>
       </template>
       <template #cell(name)="{ item }">
@@ -229,7 +231,7 @@ export default {
       </template>
       <template #cell(actions)="{ item }">
         <gl-disclosure-dropdown
-          v-if="!isLoading && canManageSelfHostedModels"
+          v-if="!isLoading && (canUpdateSelfHostedModels || canDeleteSelfHostedModels)"
           class="gl-py-2"
           category="tertiary"
           size="small"
@@ -237,10 +239,14 @@ export default {
           :no-caret="true"
         >
           <gl-disclosure-dropdown-item
+            v-if="canUpdateSelfHostedModels"
             data-testid="model-edit-button"
             :item="editModelItem(item)"
           />
-          <delete-self-hosted-model-disclosure-item :model="item" />
+          <delete-self-hosted-model-disclosure-item
+            v-if="canDeleteSelfHostedModels"
+            :model="item"
+          />
         </gl-disclosure-dropdown>
       </template>
     </gl-table>

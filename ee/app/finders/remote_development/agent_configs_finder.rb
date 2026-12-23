@@ -11,7 +11,7 @@ module RemoteDevelopment
     # @return [ActiveRecord::Relation<WorkspacesAgentConfig>]
     #   A collection of filtered WorkspacesAgentConfig records ordered by ID descending.
     def self.execute(current_user:, ids: [], cluster_agent_ids: [])
-      return WorkspacesAgentConfig.none unless current_user.can?(:access_workspaces_feature)
+      return WorkspacesAgentConfig.none unless Ability.allowed?(current_user, :access_workspaces_feature)
 
       filter_arguments = {
         ids: ids,

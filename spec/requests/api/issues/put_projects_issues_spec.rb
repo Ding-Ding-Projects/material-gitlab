@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe API::Issues, feature_category: :team_planning do
   let_it_be(:user, freeze: false) { create(:user) }
   let_it_be(:owner, freeze: false) { create(:owner) }
-  let(:user2)             { create(:user) }
+  let_it_be(:user2)       { create(:user) }
   let(:non_member)        { create(:user) }
   let_it_be(:guest, freeze: false)       { create(:user) }
   let_it_be(:author, freeze: false)      { create(:author) }
@@ -18,19 +18,7 @@ RSpec.describe API::Issues, feature_category: :team_planning do
     create(:project, :public, creator_id: owner.id, namespace: owner.namespace, reporters: user, guests: guest)
   end
 
-  let!(:closed_issue) do
-    create :closed_issue,
-      author: user,
-      assignees: [user],
-      project: project,
-      state: :closed,
-      milestone: milestone,
-      created_at: generate(:past_time),
-      updated_at: 3.hours.ago,
-      closed_at: 1.hour.ago
-  end
-
-  let!(:confidential_issue) do
+  let_it_be(:confidential_issue) do
     create :issue,
       :confidential,
       project: project,
@@ -39,6 +27,8 @@ RSpec.describe API::Issues, feature_category: :team_planning do
       created_at: generate(:past_time),
       updated_at: 2.hours.ago
   end
+
+  let_it_be(:milestone) { create(:milestone, title: '1.0.0', project: project) }
 
   let!(:issue) do
     create :issue,
@@ -57,13 +47,11 @@ RSpec.describe API::Issues, feature_category: :team_planning do
   end
 
   let!(:label_link) { create(:label_link, label: label, target: issue) }
-  let(:milestone) { create(:milestone, title: '1.0.0', project: project) }
 
   let_it_be(:empty_milestone, freeze: false) do
     create(:milestone, title: '2.0.0', project: project)
   end
 
-  let!(:note) { create(:note_on_issue, author: user, project: project, noteable: issue) }
   let(:no_milestone_title) { 'None' }
   let(:any_milestone_title) { 'Any' }
   let(:updated_title) { 'updated title' }
@@ -120,7 +108,7 @@ RSpec.describe API::Issues, feature_category: :team_planning do
       expect(json_response['labels']).to contain_exactly('label', 'label?', 'label&foo', '?', '&')
     end
 
-    context 'confidential issues' do
+    context 'for confidential issues' do
       let(:confidential_issue_path) { "/projects/#{project.id}/issues/#{confidential_issue.iid}" }
 
       it 'returns 403 for non project members' do
@@ -180,7 +168,7 @@ RSpec.describe API::Issues, feature_category: :team_planning do
   end
 
   describe 'PUT /projects/:id/issues/:issue_iid to update severity' do
-    let(:incident) { create(:incident, project: project, author: user) }
+    let_it_be_with_reload(:incident) { create(:incident, project: project, author: user) }
     let(:incident_path) { "/projects/#{project.id}/issues/#{incident.iid}" }
 
     it 'updates the severity of an incident', :aggregate_failures do
@@ -271,7 +259,7 @@ RSpec.describe API::Issues, feature_category: :team_planning do
   end
 
   describe 'PUT /projects/:id/issues/:issue_iid to update assignee' do
-    context 'support for deprecated assignee_id' do
+    context 'for deprecated assignee_id support' do
       it 'removes assignee', :aggregate_failures do
         put api_for_user, params: { assignee_id: 0 }
 
@@ -301,7 +289,7 @@ RSpec.describe API::Issues, feature_category: :team_planning do
       expect(json_response['assignees'].first['name']).to eq(user2.name)
     end
 
-    context 'single assignee restrictions', :aggregate_failures do
+    context 'with single assignee restrictions', :aggregate_failures do
       it 'updates an issue with several assignees but only one has been applied' do
         put api_for_user, params: { assignee_ids: [user2.id, guest.id] }
 
@@ -312,7 +300,7 @@ RSpec.describe API::Issues, feature_category: :team_planning do
   end
 
   describe 'PUT /projects/:id/issues/:issue_iid to update labels' do
-    let!(:label) { create(:label, title: 'dummy', project: project) }
+    let_it_be(:label) { create(:label, title: 'dummy', project: project) }
     let!(:label_link) { create(:label_link, label: label, target: issue) }
 
     it 'adds relevant labels', :aggregate_failures do
@@ -322,8 +310,94 @@ RSpec.describe API::Issues, feature_category: :team_planning do
       expect(json_response['labels']).to contain_exactly(label.title, '1', '2')
     end
 
-    context 'removes' do
-      let!(:label2) { create(:label, title: 'a-label', project: project) }
+    context 'when adding labels past the work item labels limit' do
+      before do
+        stub_const('Issuable::MAX_NUMBER_OF_LABELS', 2)
+      end
+
+      it 'returns 400 without creating or persisting the labels', :aggregate_failures do
+        expect { put api_for_user, params: { add_labels: 'one, two, three' } }.not_to change { project.labels.count }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['message']).to include('Cannot add more than 2 labels')
+        expect(issue.reload.labels).to contain_exactly(label)
+      end
+    end
+
+    it 'does not add an archived label', :aggregate_failures do
+      archived_label = create(:label, :archived, project: project)
+
+      expect do
+        put api_for_user, params: { add_labels: archived_label.title }
+      end.to not_change { project.labels.count }
+        .and not_change { issue.resource_label_events.count }
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(json_response['labels']).to contain_exactly(label.title)
+      expect(issue.reload.labels).to contain_exactly(label)
+    end
+
+    it 'does not add an archived label when replacing labels', :aggregate_failures do
+      archived_label = create(:label, :archived, project: project)
+
+      put api_for_user, params: { labels: [label.title, archived_label.title].join(',') }
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(json_response['labels']).to contain_exactly(label.title)
+      expect(issue.reload.labels).to contain_exactly(label)
+    end
+
+    it 'preserves an existing archived label when adding an active label', :aggregate_failures do
+      archived_label = create(:label, :archived, project: project)
+      active_label = create(:label, project: project)
+      create(:label_link, label: archived_label, target: issue)
+
+      put api_for_user, params: { add_labels: active_label.title }
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(json_response['labels']).to contain_exactly(label.title, archived_label.title, active_label.title)
+      expect(issue.reload.labels).to contain_exactly(label, archived_label, active_label)
+    end
+
+    it 'preserves an existing archived label included when replacing labels', :aggregate_failures do
+      archived_label = create(:label, :archived, project: project)
+      create(:label_link, label: archived_label, target: issue)
+
+      put api_for_user, params: { labels: [label.title, archived_label.title].join(',') }
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(json_response['labels']).to contain_exactly(label.title, archived_label.title)
+      expect(issue.reload.labels).to contain_exactly(label, archived_label)
+    end
+
+    it 'removes an existing archived label', :aggregate_failures do
+      archived_label = create(:label, :archived, project: project)
+      create(:label_link, label: archived_label, target: issue)
+
+      put api_for_user, params: { remove_labels: archived_label.title }
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(json_response['labels']).to contain_exactly(label.title)
+      expect(issue.reload.labels).to contain_exactly(label)
+    end
+
+    it 'adds an active inherited group label but not an archived one', :aggregate_failures do
+      group = create(:group)
+      group_project = create(:project, :public, group: group, reporters: user)
+      group_issue = create(:issue, project: group_project)
+      group_label = create(:group_label, group: group)
+      archived_group_label = create(:group_label, :archived, group: group)
+
+      put api("/projects/#{group_project.id}/issues/#{group_issue.iid}", user),
+        params: { add_labels: [group_label.title, archived_group_label.title].join(',') }
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(json_response['labels']).to contain_exactly(group_label.title)
+      expect(group_issue.reload.labels).to contain_exactly(group_label)
+    end
+
+    context 'when removing labels' do
+      let_it_be(:label2) { create(:label, title: 'a-label', project: project) }
       let!(:label_link2) { create(:label_link, label: label2, target: issue) }
 
       it 'removes relevant labels', :aggregate_failures do
@@ -413,12 +487,21 @@ RSpec.describe API::Issues, feature_category: :team_planning do
 
   describe 'PUT /projects/:id/issues/:issue_iid to update milestone' do
     context 'with milestone' do
-      context 'by milestone_id' do
+      context 'with milestone_id' do
         it 'updates the issue with milestone assigned' do
           put api_for_user, params: { milestone_id: empty_milestone.id }
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(json_response['milestone']['id']).to eq(empty_milestone.id)
+        end
+
+        it 'updates the issue with a closed milestone assigned' do
+          closed_milestone = create(:milestone, :closed, project: project)
+
+          put api_for_user, params: { milestone_id: closed_milestone.id }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['milestone']['id']).to eq(closed_milestone.id)
         end
 
         it 'leaves the milestone unchanged when milestone_id is invalid' do
@@ -429,12 +512,21 @@ RSpec.describe API::Issues, feature_category: :team_planning do
         end
       end
 
-      context 'by milestone title' do
+      context 'with milestone title' do
         it 'updates the issue with milestone assigned' do
           put api_for_user, params: { milestone: empty_milestone.title }
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(json_response['milestone']['id']).to eq(empty_milestone.id)
+        end
+
+        it 'updates the issue with a closed milestone assigned' do
+          closed_milestone = create(:milestone, :closed, project: project)
+
+          put api_for_user, params: { milestone: closed_milestone.title }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['milestone']['id']).to eq(closed_milestone.id)
         end
 
         it 'leaves the milestone unchanged when the milestone title does not match any milestone in scope' do
@@ -541,6 +633,90 @@ RSpec.describe API::Issues, feature_category: :team_planning do
 
       expect(response).to have_gitlab_http_status(:ok)
       expect(json_response['start_date']).to eq(start_date)
+    end
+  end
+
+  describe 'PUT /projects/:id/issues/:issue_iid when the user reaches the work item update limit',
+    :freeze_time, :clean_gitlab_redis_rate_limiting do
+    before do
+      stub_application_setting(work_item_update_limit: 1)
+    end
+
+    it 'returns 429 and keeps the issue unchanged' do
+      put api_for_user, params: { title: 'first title' }
+      expect(response).to have_gitlab_http_status(:ok)
+
+      put api_for_user, params: { title: 'second title' }
+
+      expect(response).to have_gitlab_http_status(:too_many_requests)
+      expect(json_response['message']['error'])
+        .to eq('This endpoint has been requested too many times. Try again later.')
+      expect(issue.reload.title).to eq('first title')
+    end
+
+    it 'does not throttle another user' do
+      put api_for_user, params: { title: 'first title' }
+      put api(issue_path, owner), params: { title: 'second title' }
+
+      expect(response).to have_gitlab_http_status(:ok)
+    end
+
+    context 'when the work_item_update_rate_limit feature flag is disabled' do
+      before do
+        stub_feature_flags(work_item_update_rate_limit: false)
+      end
+
+      it 'counts the updates in log mode without throttling', :aggregate_failures do
+        states = []
+        allow(Gitlab::Instrumentation::RateLimitState).to receive(:track).and_wrap_original do |original, *args|
+          original.call(*args)
+          states.concat(Gitlab::Instrumentation::RateLimitState.payload.fetch(:rate_limit_state, []))
+        end
+
+        put api_for_user, params: { title: 'first title' }
+        put api_for_user, params: { title: 'second title' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(issue.reload.title).to eq('second title')
+        expect(states).to include('applimiter_work_item_update:limit_work_item_updates_by_user_log:log')
+      end
+    end
+
+    context 'when an agent updates the issue for the user through a composite identity token' do
+      let_it_be(:service_account) do
+        create(:user, :service_account, composite_identity_enforced: true, developer_of: project)
+      end
+
+      let_it_be(:token) { create(:oauth_access_token, user: service_account, scopes: [:api, "user:#{user.id}"]) }
+
+      let(:api_for_agent) { api(issue_path, oauth_access_token: token) }
+
+      it 'charges the user behind the token' do
+        put api_for_agent, params: { title: 'agent title' }
+        expect(response).to have_gitlab_http_status(:ok)
+
+        put api_for_user, params: { title: 'second title' }
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(issue.reload.title).to eq('agent title')
+      end
+
+      it 'rejects the agent once the user is at the limit' do
+        put api_for_user, params: { title: 'first title' }
+        put api_for_agent, params: { title: 'agent title' }
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(issue.reload.title).to eq('first title')
+      end
+
+      it 'does not charge the service account' do
+        ::Gitlab::ApplicationRateLimiter.throttled?(:work_item_update, scope: { user: service_account })
+
+        put api_for_agent, params: { title: 'agent title' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(issue.reload.title).to eq('agent title')
+      end
     end
   end
 end

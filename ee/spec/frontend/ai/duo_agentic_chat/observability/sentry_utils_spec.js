@@ -13,11 +13,11 @@ describe('duo_agentic_chat/observability/sentry_utils', () => {
       expect(Sentry.captureException).toHaveBeenCalledWith(error, expect.objectContaining({}));
     });
 
-    it('always sets the feature_category tag to duo_chat', () => {
+    it('always sets the feature_category tag to chat_engine', () => {
       captureExceptionForDuoChat(error);
 
       expect(Sentry.captureException).toHaveBeenCalledWith(error, {
-        tags: { feature_category: 'duo_chat' },
+        tags: { feature_category: 'chat_engine' },
       });
     });
 
@@ -26,7 +26,7 @@ describe('duo_agentic_chat/observability/sentry_utils', () => {
 
       expect(Sentry.captureException).toHaveBeenCalledWith(error, {
         extra: { messageId: 'msg-1' },
-        tags: { feature_category: 'duo_chat' },
+        tags: { feature_category: 'chat_engine' },
       });
     });
 
@@ -34,7 +34,7 @@ describe('duo_agentic_chat/observability/sentry_utils', () => {
       captureExceptionForDuoChat(error, { tags: { tool_name: 'create_commit' } });
 
       expect(Sentry.captureException).toHaveBeenCalledWith(error, {
-        tags: { feature_category: 'duo_chat', tool_name: 'create_commit' },
+        tags: { feature_category: 'chat_engine', tool_name: 'create_commit' },
       });
     });
 
@@ -42,7 +42,7 @@ describe('duo_agentic_chat/observability/sentry_utils', () => {
       captureExceptionForDuoChat(error, { tags: { feature_category: 'other_feature' } });
 
       expect(Sentry.captureException).toHaveBeenCalledWith(error, {
-        tags: { feature_category: 'duo_chat' },
+        tags: { feature_category: 'chat_engine' },
       });
     });
   });

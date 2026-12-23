@@ -16,7 +16,7 @@ const emptyStateSvgPath = '/path/to/svg';
 describe('ValueStreamEmptyState', () => {
   let wrapper;
 
-  const createComponent = ({ props = {}, provide = {} } = {}) => {
+  const createComponent = ({ props = {} } = {}) => {
     wrapper = shallowMountExtended(ValueStreamEmptyState, {
       propsData: {
         emptyStateSvgPath,
@@ -26,7 +26,6 @@ describe('ValueStreamEmptyState', () => {
       },
       provide: {
         newValueStreamPath,
-        ...provide,
       },
       stubs: { GlEmptyState },
     });

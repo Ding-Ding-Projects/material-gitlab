@@ -14,7 +14,6 @@ import { CUSTOM_FIELDS_TYPE_TEXT, I18N_WORK_ITEM_ERROR_UPDATING } from '~/work_i
 import updateWorkItemCustomFieldsMutation from 'ee/work_items/graphql/update_work_item_custom_fields.mutation.graphql';
 import { isValidURL } from '~/lib/utils/url_utility';
 import WorkItemSidebarWidget from '~/work_items/components/shared/work_item_sidebar_widget.vue';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 
 export const CHARACTER_LIMIT = 1024;
 
@@ -32,7 +31,6 @@ export default {
     GlTruncate,
     WorkItemSidebarWidget,
   },
-  mixins: [glFeatureFlagsMixin()],
   props: {
     canUpdate: {
       type: Boolean,
@@ -66,6 +64,9 @@ export default {
     },
     customFieldName() {
       return this.customField.customField?.name;
+    },
+    savedValue() {
+      return this.customField.value;
     },
     charactersRemaining() {
       return this.value == null || this.isValueEmpty
@@ -102,10 +103,10 @@ export default {
   },
   watch: {
     // Need this check to manage the update, specifically when clearing the value
-    customField: {
+    savedValue: {
       immediate: true,
-      handler(customField) {
-        this.value = customField.value;
+      handler(savedValue) {
+        this.value = savedValue;
       },
     },
   },
@@ -160,7 +161,6 @@ export default {
                 },
               ],
             },
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
           },
         })
         .then(({ data }) => {
@@ -191,7 +191,7 @@ export default {
     v-if="displayWidget"
     :can-update="canUpdate"
     :is-updating="isUpdating"
-    @stopEditing="updateText"
+    @stop-editing="updateText"
   >
     <template #title>
       {{ customFieldName }}

@@ -46,19 +46,51 @@ RSpec.describe ::Authz::GranularScope, feature_category: :permissions do
     it { is_expected.to belong_to(:namespace) }
   end
 
-  describe 'scopes' do
-    describe '.with_namespace' do
-      it 'returns scopes for the given namespace' do
-        expect(described_class.with_namespace(subgroup)).to match_array(scopes_for(:subgroup))
-      end
+  describe '.project_namespace_ids_visible_to' do
+    let_it_be(:member) { create(:user) }
+    let_it_be(:private_project) { create(:project, :private, developers: member) }
+    let_it_be(:hidden_project) { create(:project, :private) }
+    let_it_be(:internal_project) { create(:project, :internal) }
+    let_it_be(:public_project) { create(:project, :public) }
 
-      it 'returns empty when namespace_id is nil' do
-        expect(described_class.with_namespace(nil))
-          .to match_array(scopes_for(:instance, :standalone_user, :all_memberships))
-      end
+    let(:projects) { [private_project, hidden_project, internal_project, public_project] }
 
-      it 'returns empty when namespace does not exist' do
-        expect(described_class.with_namespace(-1)).to be_empty
+    subject(:visible_ids) { described_class.project_namespace_ids_visible_to(user, projects.map(&:project_namespace)) }
+
+    context 'with a member of a private project' do
+      let(:user) { member }
+
+      it 'returns the project namespace IDs of the given projects the user can view' do
+        expect(visible_ids).to contain_exactly(private_project.project_namespace_id,
+          internal_project.project_namespace_id, public_project.project_namespace_id)
+      end
+    end
+
+    context 'with an external user' do
+      let(:user) { create(:user, :external, developer_of: private_project) }
+
+      it 'leaves out internal projects' do
+        expect(visible_ids).to contain_exactly(private_project.project_namespace_id,
+          public_project.project_namespace_id)
+      end
+    end
+
+    context 'with an administrator', :enable_admin_mode do
+      let(:user) { create(:admin) }
+
+      it 'returns every project' do
+        expect(visible_ids).to match_array(projects.map(&:project_namespace_id))
+      end
+    end
+
+    context 'when no project is restricted' do
+      let(:user) { member }
+      let(:projects) { [internal_project, public_project] }
+
+      it 'does not read the project authorizations' do
+        recorder = ActiveRecord::QueryRecorder.new { visible_ids }
+
+        expect(recorder.log).not_to include(a_string_including('project_authorizations'))
       end
     end
   end

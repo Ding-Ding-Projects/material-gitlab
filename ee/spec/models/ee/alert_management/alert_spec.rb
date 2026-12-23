@@ -21,7 +21,7 @@ RSpec.describe AlertManagement::Alert do
   end
 
   describe '#trigger_auto_rollback' do
-    subject { alert.trigger_auto_rollback }
+    subject(:trigger_auto_rollback) { alert.trigger_auto_rollback }
 
     let!(:alert) { create(:alert_management_alert, :triggered, :critical, project: project, environment: environment) }
 
@@ -33,7 +33,7 @@ RSpec.describe AlertManagement::Alert do
     it 'executes AutoRollbackWorker' do
       expect(Deployments::AutoRollbackWorker).to receive(:perform_async).with(environment.id)
 
-      subject
+      trigger_auto_rollback
     end
 
     context 'when status is not triggered' do
@@ -42,7 +42,7 @@ RSpec.describe AlertManagement::Alert do
       it 'does not execute AutoRollbackWorker' do
         expect(Deployments::AutoRollbackWorker).not_to receive(:perform_async)
 
-        subject
+        trigger_auto_rollback
       end
     end
 
@@ -52,7 +52,7 @@ RSpec.describe AlertManagement::Alert do
       it 'does not execute AutoRollbackWorker' do
         expect(Deployments::AutoRollbackWorker).not_to receive(:perform_async)
 
-        subject
+        trigger_auto_rollback
       end
     end
 
@@ -64,7 +64,7 @@ RSpec.describe AlertManagement::Alert do
       it 'does not execute AutoRollbackWorker' do
         expect(Deployments::AutoRollbackWorker).not_to receive(:perform_async)
 
-        subject
+        trigger_auto_rollback
       end
     end
 
@@ -76,7 +76,7 @@ RSpec.describe AlertManagement::Alert do
       it 'does not execute AutoRollbackWorker' do
         expect(Deployments::AutoRollbackWorker).not_to receive(:perform_async)
 
-        subject
+        trigger_auto_rollback
       end
     end
   end
@@ -84,7 +84,7 @@ RSpec.describe AlertManagement::Alert do
   describe '#escalation_policy' do
     let(:alert) { create(:alert_management_alert, project: project) }
 
-    subject { alert.escalation_policy }
+    subject(:escalation_policy) { alert.escalation_policy }
 
     it { is_expected.to be_nil }
 
@@ -92,7 +92,7 @@ RSpec.describe AlertManagement::Alert do
       it 'returns the projects first (only) escalation policy' do
         policy = create(:incident_management_escalation_policy, project: project)
 
-        expect(subject).to eq(policy)
+        expect(escalation_policy).to eq(policy)
       end
     end
   end

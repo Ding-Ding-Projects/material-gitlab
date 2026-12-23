@@ -37,6 +37,8 @@ RSpec.describe API::WorkItems::FeatureFlags, feature_category: :portfolio_manage
     end
   end
 
+  it_behaves_like 'work item list routes declaring cursor pagination', 'feature_flags'
+
   shared_examples 'feature_flags endpoint' do
     it_behaves_like 'a work item development feature endpoint'
 
@@ -119,7 +121,7 @@ RSpec.describe API::WorkItems::FeatureFlags, feature_category: :portfolio_manage
       expect(response).to have_gitlab_http_status(:ok)
     end
 
-    it 'omits unreadable flags from both the page and X-Total', :aggregate_failures do
+    it 'omits unreadable flags from the page', :aggregate_failures do
       hidden_project = create(:project, :private, developers: user)
       hidden_project.project_feature.update!(feature_flags_access_level: ProjectFeature::DISABLED)
       create(:feature_flag_issue,
@@ -130,7 +132,6 @@ RSpec.describe API::WorkItems::FeatureFlags, feature_category: :portfolio_manage
 
       expect(response).to have_gitlab_http_status(:ok)
       expect(json_response.pluck('name')).to contain_exactly('flag_a', 'flag_b')
-      expect(response.headers['X-Total']).to eq('2')
     end
 
     # Uses fresh (non-shared) records so toggling the project feature does not leak into other examples.

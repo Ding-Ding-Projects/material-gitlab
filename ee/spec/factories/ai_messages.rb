@@ -73,10 +73,6 @@ FactoryBot.define do
       ai_action { :generate_description }
     end
 
-    trait :measure_comment_temperature do
-      ai_action { :measure_comment_temperature }
-    end
-
     trait :tanuki_bot do
       ai_action { :tanuki_bot }
     end
@@ -95,10 +91,6 @@ FactoryBot.define do
 
     trait :review_merge_request do
       ai_action { :review_merge_request }
-    end
-
-    trait :feature_discovery_search do
-      ai_action { :feature_discovery_search }
     end
 
     skip_create

@@ -10,7 +10,7 @@ module Gitlab
       end
 
       def required_for_git_access?
-        self.enabled? && ::Gitlab.config.smartcard.required_for_git_access
+        enabled? && ::Gitlab.config.smartcard.required_for_git_access
       end
     end
   end

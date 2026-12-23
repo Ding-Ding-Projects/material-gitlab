@@ -8,7 +8,7 @@ module Resolvers
       def resolve
         return false unless current_user
 
-        current_user.can?(:access_duo_classic_chat)
+        Ability.allowed?(current_user, :access_duo_classic_chat)
       end
     end
   end

@@ -1,11 +1,12 @@
 import { nextTick } from 'vue';
 import { GlColumnChart, GlLineChart, GlStackedColumnChart } from '@gitlab/ui/src/charts';
 import { shallowMount } from '@vue/test-utils';
+import { useConfigurePathHelpers } from 'helpers/configure_path_helpers';
 import { visitUrl } from '~/lib/utils/url_utility';
 
 import InsightsChart from 'ee/insights/components/insights_chart.vue';
 import InsightsChartError from 'ee/insights/components/insights_chart_error.vue';
-import { CHART_TYPES, INSIGHTS_CHART_ITEM_SETTINGS, ISSUABLE_TYPES } from 'ee/insights/constants';
+import { CHART_TYPES, ISSUABLE_TYPES } from 'ee/insights/constants';
 import {
   chartInfo,
   barChartData,
@@ -34,6 +35,17 @@ describe('Insights chart component', () => {
   const DEFAULT_PROVIDE = {
     fullPath: groupPath,
     isProject: false,
+  };
+
+  const DRILL_DOWN_PATH_SUFFIXES = {
+    [ISSUABLE_TYPES.ISSUE]: {
+      group: '-/issues_analytics',
+      project: '-/analytics/issues_analytics',
+    },
+    [ISSUABLE_TYPES.MERGE_REQUEST]: {
+      group: '-/analytics/productivity_analytics',
+      project: '-/analytics/merge_request_analytics',
+    },
   };
 
   const generateExpectedDrillDownUrl = ({ rootPath, namespacePath, pathSuffix, params } = {}) => {
@@ -134,8 +146,8 @@ describe('Insights chart component', () => {
             `(
               'filterLabels=$filterLabels, groupBy=$groupBy and collectionLabels=$collectionLabels',
               ({ filterLabels, collectionLabels, groupBy, chartItemData, expectedParams }) => {
-                const { groupPathSuffix, projectPathSuffix } =
-                  INSIGHTS_CHART_ITEM_SETTINGS[dataSourceType];
+                const { group: groupPathSuffix, project: projectPathSuffix } =
+                  DRILL_DOWN_PATH_SUFFIXES[dataSourceType];
                 const mockRelativeUrl = '/gitlab';
 
                 it('should emit `chart-item-clicked` event', () => {
@@ -150,73 +162,77 @@ describe('Insights chart component', () => {
                     },
                   });
 
-                  findChart(component).vm.$emit('chartItemClicked', chartItemData);
+                  findChart(component).vm.$emit('chart-item-clicked', chartItemData);
 
                   expect(wrapper.emitted('chart-item-clicked')).toHaveLength(1);
                 });
 
                 describe('at project level', () => {
-                  it.each(['', '/', mockRelativeUrl])(
-                    'should drill down to the correct URL when relative_url_root=%s',
+                  describe.each(['', '/', mockRelativeUrl])(
+                    'when relative_url_root=%s',
                     (relativeUrlRoot) => {
-                      gon.relative_url_root = relativeUrlRoot;
+                      useConfigurePathHelpers(relativeUrlRoot);
 
-                      createWrapper({
-                        props: {
-                          type,
-                          data,
-                          dataSourceType,
-                          filterLabels,
-                          collectionLabels,
-                          groupBy,
-                        },
-                        provide: { isProject: true, fullPath: projectPath },
+                      it('should drill down to the correct URL', () => {
+                        createWrapper({
+                          props: {
+                            type,
+                            data,
+                            dataSourceType,
+                            filterLabels,
+                            collectionLabels,
+                            groupBy,
+                          },
+                          provide: { isProject: true, fullPath: projectPath },
+                        });
+
+                        findChart(component).vm.$emit('chart-item-clicked', chartItemData);
+
+                        expect(visitUrl).toHaveBeenCalledTimes(1);
+                        expect(visitUrl).toHaveBeenCalledWith(
+                          generateExpectedDrillDownUrl({
+                            rootPath: relativeUrlRoot,
+                            namespacePath: projectPath,
+                            pathSuffix: projectPathSuffix,
+                            params: expectedParams,
+                          }),
+                        );
                       });
-
-                      findChart(component).vm.$emit('chartItemClicked', chartItemData);
-
-                      expect(visitUrl).toHaveBeenCalledTimes(1);
-                      expect(visitUrl).toHaveBeenCalledWith(
-                        generateExpectedDrillDownUrl({
-                          rootPath: relativeUrlRoot,
-                          namespacePath: projectPath,
-                          pathSuffix: projectPathSuffix,
-                          params: expectedParams,
-                        }),
-                      );
                     },
                   );
                 });
 
                 describe('at group level', () => {
-                  it.each(['', '/', mockRelativeUrl])(
-                    'should drill down to the correct URL when relative_url_root=%s',
+                  describe.each(['', '/', mockRelativeUrl])(
+                    'when relative_url_root=%s',
                     (relativeUrlRoot) => {
-                      gon.relative_url_root = relativeUrlRoot;
+                      useConfigurePathHelpers(relativeUrlRoot);
 
-                      createWrapper({
-                        props: {
-                          type,
-                          data,
-                          dataSourceType,
-                          filterLabels,
-                          collectionLabels,
-                          groupBy,
-                        },
-                        provide: { fullPath: groupPath },
+                      it('should drill down to the correct URL', () => {
+                        createWrapper({
+                          props: {
+                            type,
+                            data,
+                            dataSourceType,
+                            filterLabels,
+                            collectionLabels,
+                            groupBy,
+                          },
+                          provide: { fullPath: groupPath },
+                        });
+
+                        findChart(component).vm.$emit('chart-item-clicked', chartItemData);
+
+                        expect(visitUrl).toHaveBeenCalledTimes(1);
+                        expect(visitUrl).toHaveBeenCalledWith(
+                          generateExpectedDrillDownUrl({
+                            rootPath: relativeUrlRoot,
+                            namespacePath: `groups/${groupPath}`,
+                            pathSuffix: groupPathSuffix,
+                            params: expectedParams,
+                          }),
+                        );
                       });
-
-                      findChart(component).vm.$emit('chartItemClicked', chartItemData);
-
-                      expect(visitUrl).toHaveBeenCalledTimes(1);
-                      expect(visitUrl).toHaveBeenCalledWith(
-                        generateExpectedDrillDownUrl({
-                          rootPath: relativeUrlRoot,
-                          namespacePath: `groups/${groupPath}`,
-                          pathSuffix: groupPathSuffix,
-                          params: expectedParams,
-                        }),
-                      );
                     },
                   );
                 });
@@ -230,7 +246,7 @@ describe('Insights chart component', () => {
                 props: { type, data, dataSourceType },
               });
 
-              findChart(component).vm.$emit('chartItemClicked', undefinedChartItem);
+              findChart(component).vm.$emit('chart-item-clicked', undefinedChartItem);
 
               await nextTick();
 
@@ -277,8 +293,8 @@ describe('Insights chart component', () => {
             `(
               'filterLabels=$filterLabels, groupBy=$groupBy and collectionLabels=$collectionLabels',
               ({ filterLabels, collectionLabels, groupBy, chartItemData, expectedParams }) => {
-                const { groupPathSuffix, projectPathSuffix } =
-                  INSIGHTS_CHART_ITEM_SETTINGS[dataSourceType];
+                const { group: groupPathSuffix, project: projectPathSuffix } =
+                  DRILL_DOWN_PATH_SUFFIXES[dataSourceType];
                 const mockRelativeUrl = '/gitlab';
 
                 it('should emit `chart-item-clicked` event', () => {
@@ -293,73 +309,77 @@ describe('Insights chart component', () => {
                     },
                   });
 
-                  findChart(component).vm.$emit('chartItemClicked', chartItemData);
+                  findChart(component).vm.$emit('chart-item-clicked', chartItemData);
 
                   expect(wrapper.emitted('chart-item-clicked')).toHaveLength(1);
                 });
 
                 describe('at project level', () => {
-                  it.each(['', '/', mockRelativeUrl])(
-                    'should drill down to the correct URL when relative_url_root=%s',
+                  describe.each(['', '/', mockRelativeUrl])(
+                    'when relative_url_root=%s',
                     (relativeUrlRoot) => {
-                      gon.relative_url_root = relativeUrlRoot;
+                      useConfigurePathHelpers(relativeUrlRoot);
 
-                      createWrapper({
-                        props: {
-                          type,
-                          data,
-                          dataSourceType,
-                          filterLabels,
-                          collectionLabels,
-                          groupBy,
-                        },
-                        provide: { isProject: true, fullPath: projectPath },
+                      it('should drill down to the correct URL', () => {
+                        createWrapper({
+                          props: {
+                            type,
+                            data,
+                            dataSourceType,
+                            filterLabels,
+                            collectionLabels,
+                            groupBy,
+                          },
+                          provide: { isProject: true, fullPath: projectPath },
+                        });
+
+                        findChart(component).vm.$emit('chart-item-clicked', chartItemData);
+
+                        expect(visitUrl).toHaveBeenCalledTimes(1);
+                        expect(visitUrl).toHaveBeenCalledWith(
+                          generateExpectedDrillDownUrl({
+                            rootPath: relativeUrlRoot,
+                            namespacePath: projectPath,
+                            pathSuffix: projectPathSuffix,
+                            params: expectedParams,
+                          }),
+                        );
                       });
-
-                      findChart(component).vm.$emit('chartItemClicked', chartItemData);
-
-                      expect(visitUrl).toHaveBeenCalledTimes(1);
-                      expect(visitUrl).toHaveBeenCalledWith(
-                        generateExpectedDrillDownUrl({
-                          rootPath: relativeUrlRoot,
-                          namespacePath: projectPath,
-                          pathSuffix: projectPathSuffix,
-                          params: expectedParams,
-                        }),
-                      );
                     },
                   );
                 });
 
                 describe('at group level', () => {
-                  it.each(['', '/', mockRelativeUrl])(
-                    'should drill down to the correct URL when relative_url_root=%s',
+                  describe.each(['', '/', mockRelativeUrl])(
+                    'when relative_url_root=%s',
                     (relativeUrlRoot) => {
-                      gon.relative_url_root = relativeUrlRoot;
+                      useConfigurePathHelpers(relativeUrlRoot);
 
-                      createWrapper({
-                        props: {
-                          type,
-                          data,
-                          dataSourceType,
-                          filterLabels,
-                          collectionLabels,
-                          groupBy,
-                        },
-                        provide: { fullPath: groupPath },
+                      it('should drill down to the correct URL', () => {
+                        createWrapper({
+                          props: {
+                            type,
+                            data,
+                            dataSourceType,
+                            filterLabels,
+                            collectionLabels,
+                            groupBy,
+                          },
+                          provide: { fullPath: groupPath },
+                        });
+
+                        findChart(component).vm.$emit('chart-item-clicked', chartItemData);
+
+                        expect(visitUrl).toHaveBeenCalledTimes(1);
+                        expect(visitUrl).toHaveBeenCalledWith(
+                          generateExpectedDrillDownUrl({
+                            rootPath: relativeUrlRoot,
+                            namespacePath: `groups/${groupPath}`,
+                            pathSuffix: groupPathSuffix,
+                            params: expectedParams,
+                          }),
+                        );
                       });
-
-                      findChart(component).vm.$emit('chartItemClicked', chartItemData);
-
-                      expect(visitUrl).toHaveBeenCalledTimes(1);
-                      expect(visitUrl).toHaveBeenCalledWith(
-                        generateExpectedDrillDownUrl({
-                          rootPath: relativeUrlRoot,
-                          namespacePath: `groups/${groupPath}`,
-                          pathSuffix: groupPathSuffix,
-                          params: expectedParams,
-                        }),
-                      );
                     },
                   );
                 });
@@ -373,7 +393,7 @@ describe('Insights chart component', () => {
                 props: { type, data, dataSourceType },
               });
 
-              findChart(component).vm.$emit('chartItemClicked', undefinedChartItem);
+              findChart(component).vm.$emit('chart-item-clicked', undefinedChartItem);
 
               await nextTick();
 
@@ -416,13 +436,16 @@ describe('Insights chart component', () => {
         );
       });
 
-      it('should not drill down when clicking on chart item', async () => {
-        chartComponent.vm.$emit('chartItemClicked', groupedChartItem);
+      describe('when clicking on chart item', () => {
+        beforeEach(async () => {
+          chartComponent.vm.$emit('chart-item-clicked', groupedChartItem);
+          await nextTick();
+        });
 
-        await nextTick();
-
-        expect(wrapper.emitted('chart-item-clicked')).toBeUndefined();
-        expect(visitUrl).not.toHaveBeenCalled();
+        it('should not drill down', () => {
+          expect(wrapper.emitted('chart-item-clicked')).toBeUndefined();
+          expect(visitUrl).not.toHaveBeenCalled();
+        });
       });
     });
   });

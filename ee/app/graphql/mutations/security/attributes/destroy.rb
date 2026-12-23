@@ -6,6 +6,8 @@ module Mutations
       class Destroy < BaseMutation
         graphql_name 'SecurityAttributeDestroy'
 
+        include Gitlab::InternalEventsTracking
+
         authorize :admin_security_attributes
         authorize_granular_token permissions: :delete_security_attribute,
           boundary_argument: :id, boundary: :namespace, boundary_type: :group
@@ -25,6 +27,15 @@ module Mutations
             attribute: attribute,
             current_user: current_user
           ).execute
+
+          if result.success?
+            track_internal_event(
+              'delete_security_attribute',
+              user: current_user,
+              namespace: attribute.namespace,
+              additional_properties: { label: attribute.template_type || 'custom' }
+            )
+          end
 
           {
             deleted_attribute_gid: result.success? ? result.payload[:deleted_attribute_gid] : nil,

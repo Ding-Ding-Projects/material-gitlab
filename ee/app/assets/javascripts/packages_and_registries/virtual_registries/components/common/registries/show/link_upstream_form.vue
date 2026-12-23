@@ -113,7 +113,7 @@ export default {
           <div
             class="gl-border-b gl-flex gl-flex-col gl-px-5 gl-py-4 @md/panel:gl-flex-row @md/panel:gl-gap-5"
           >
-            <span :class="$options.rowClass"> {{ s__('VirtualRegistry|URL') }}</span>
+            <span :class="$options.rowClass"> {{ __('URL') }}</span>
             <span> {{ selectedUpstreamDetails.url }}</span>
           </div>
           <div

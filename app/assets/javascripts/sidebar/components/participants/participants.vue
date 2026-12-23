@@ -1,14 +1,11 @@
 <script>
-import { GlButton, GlLoadingIcon, GlTooltipDirective } from '@gitlab/ui';
+import { GlButton, GlLoadingIcon } from '@gitlab/ui';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { __, n__, sprintf } from '~/locale';
 import UserAvatarImage from '~/vue_shared/components/user_avatar/user_avatar_image.vue';
 
 export default {
   name: 'ParticipantsList',
-  directives: {
-    GlTooltip: GlTooltipDirective,
-  },
   components: {
     GlButton,
     GlLoadingIcon,
@@ -104,14 +101,14 @@ export default {
       <a
         v-for="participant in visibleParticipants"
         :key="participant.id"
-        :href="participant.web_url || participant.webUrl"
+        :href="participant.webPath"
         :data-user-id="getParticipantId(participant.id)"
         :data-username="participant.username"
         class="author-link js-user-link gl-inline-block gl-rounded-full"
       >
         <user-avatar-image
           :lazy="lazy"
-          :img-src="participant.avatar_url || participant.avatarUrl"
+          :img-src="participant.avatarUrl"
           :size="24"
           :img-alt="participant.name"
           css-classes="!gl-mr-0"

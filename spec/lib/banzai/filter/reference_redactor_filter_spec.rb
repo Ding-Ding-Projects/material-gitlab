@@ -14,6 +14,15 @@ RSpec.describe Banzai::Filter::ReferenceRedactorFilter, feature_category: :markd
     expect(doc.css('a').length).to eq 1
   end
 
+  it 'redacts through the resolver shared with the pipeline run' do
+    project = create(:project)
+    resolver = Banzai::ReferenceResolver.new
+    link = reference_link(project: project.id, reference_type: 'project')
+    expect(resolver).to receive(:projects).at_least(:once).and_call_original
+
+    filter(link, { current_user: user }, { reference_resolver: resolver })
+  end
+
   def reference_link(data)
     ActionController::Base.helpers.link_to('text', '', class: 'gfm', data: data)
   end
@@ -40,7 +49,7 @@ RSpec.describe Banzai::Filter::ReferenceRedactorFilter, feature_category: :markd
         .and_return(parser_class)
     end
 
-    context 'valid projects' do
+    context 'with valid projects' do
       before do
         allow_next_instance_of(Banzai::ReferenceParser::BaseParser) do |instance|
           allow(instance).to receive(:can_read_reference?).and_return(true)
@@ -58,7 +67,7 @@ RSpec.describe Banzai::Filter::ReferenceRedactorFilter, feature_category: :markd
       end
     end
 
-    context 'invalid projects' do
+    context 'with invalid projects' do
       before do
         allow_next_instance_of(Banzai::ReferenceParser::BaseParser) do |instance|
           allow(instance).to receive(:can_read_reference?).and_return(false)

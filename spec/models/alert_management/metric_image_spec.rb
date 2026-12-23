@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe AlertManagement::MetricImage do
+RSpec.describe AlertManagement::MetricImage, feature_category: :incident_management do
   subject { build(:alert_metric_image) }
 
   describe 'associations' do

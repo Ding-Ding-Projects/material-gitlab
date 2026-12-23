@@ -1,13 +1,23 @@
-import { GlLoadingIcon, GlTable } from '@gitlab/ui';
+import { GlDisclosureDropdown, GlLoadingIcon, GlTable } from '@gitlab/ui';
 import { RouterLinkStub } from '@vue/test-utils';
 import { nextTick } from 'vue';
+import repositoriesFixture from 'test_fixtures/ee/graphql/packages_and_registries/artifact_registry/graphql/queries/get_repositories.query.graphql.json';
 import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import { useFakeDate } from 'helpers/fake_date';
 import RepositoriesTable from 'ee/packages_and_registries/artifact_registry/repositories/list/repositories_table.vue';
 import FormatLogo from 'ee/packages_and_registries/artifact_registry/repositories/components/format_logo.vue';
 import RowActionsMenu from 'ee/packages_and_registries/artifact_registry/repositories/components/row_actions_menu.vue';
 import ClipboardButton from '~/vue_shared/components/clipboard_button.vue';
-import { CLIENT_BASE_URL, SLUG, mockRepository, mockRepositories } from '../../mock_data';
+import { CLIENT_BASE_URL, SLUG, mockDeniedRepositoryPermissions } from '../../mock_data';
+
+// The rows are the connection's nodes, taken from the generated GraphQL fixture rather than
+// a transcription of it, so a change to the node shape fails here rather than drifting.
+const mockRepositories = repositoriesFixture.data.organization.artifactCentralRepositories.nodes;
+
+const [mockRepository, mockOtherRepository] = mockRepositories;
+
+const denyingRow = (row) => ({ ...row, userPermissions: mockDeniedRepositoryPermissions() });
 
 describe('ArtifactRegistryRepositoriesTable', () => {
   let wrapper;
@@ -35,12 +45,21 @@ describe('ArtifactRegistryRepositoriesTable', () => {
   const findNameLink = () => findNameCell().findComponent(RouterLinkStub);
   const findKindBadge = () => wrapper.findComponentByTestId('repository-kind');
   const findDownloadsCell = () => wrapper.findByTestId('repository-downloads');
+  const findDownloadsNotApplicable = () =>
+    wrapper.findByTestId('repository-downloads-not-applicable');
   const findSizeCell = () => wrapper.findByTestId('repository-size');
   const findLastUpdatedCell = () => wrapper.findByTestId('repository-last-updated');
   const findActionsMenus = () => wrapper.findAllComponents(RowActionsMenu);
   const findCopyButtons = () => wrapper.findAllComponents(ClipboardButton);
+  const findKebabs = () => wrapper.findAllComponents(GlDisclosureDropdown);
+  const findKebabToggles = () => wrapper.findAllByRole('button', { name: /^More actions for / });
 
-  const createComponent = ({ mountFn = shallowMountExtended, props = {}, provide = {} } = {}) => {
+  const createComponent = ({
+    mountFn = shallowMountExtended,
+    props = {},
+    provide = {},
+    directives = {},
+  } = {}) => {
     wrapper = mountFn(RepositoriesTable, {
       propsData: {
         repositories: mockRepositories,
@@ -55,6 +74,7 @@ describe('ArtifactRegistryRepositoriesTable', () => {
       stubs: {
         RouterLink: RouterLinkStub,
       },
+      directives,
     });
   };
 
@@ -62,6 +82,7 @@ describe('ArtifactRegistryRepositoriesTable', () => {
     createComponent({
       mountFn: mountExtended,
       props: { repositories: [{ ...mockRepository, ...overrides }] },
+      directives: { GlTooltip: createMockDirective('gl-tooltip') },
     });
 
   it('renders every column the list shows, in order', () => {
@@ -80,6 +101,42 @@ describe('ArtifactRegistryRepositoriesTable', () => {
       ['lastUpdatedAt', 'Last updated'],
       ['actions', 'Actions'],
     ]);
+  });
+
+  describe('when a column is hidden', () => {
+    const findColumns = () =>
+      findTable()
+        .props('fields')
+        .map(({ key, label }) => [key, label]);
+
+    it('omits it from the table, keeping the rest in order', () => {
+      createComponent({ props: { hiddenColumns: ['kind'] } });
+
+      expect(findColumns()).toEqual([
+        ['format', 'Format'],
+        ['name', 'Name'],
+        ['downloadsCount', 'Downloads'],
+        ['sizeBytes', 'Size'],
+        ['lastUpdatedAt', 'Last updated'],
+        ['actions', 'Actions'],
+      ]);
+    });
+
+    describe('when more than one is hidden', () => {
+      beforeEach(() => {
+        createComponent({ props: { hiddenColumns: ['downloadsCount', 'sizeBytes'] } });
+      });
+
+      it('omits every hidden column', () => {
+        expect(findColumns()).toEqual([
+          ['format', 'Format'],
+          ['name', 'Name'],
+          ['kind', 'Type'],
+          ['lastUpdatedAt', 'Last updated'],
+          ['actions', 'Actions'],
+        ]);
+      });
+    });
   });
 
   it('renders one row per repository, plus the header row', () => {
@@ -184,10 +241,36 @@ describe('ArtifactRegistryRepositoriesTable', () => {
       expect(findDownloadsCell().text()).toBe('1,234,567');
     });
 
-    it('renders zero rather than an empty cell when the counter is absent', () => {
-      createComponentWithRepository({ downloadsCount: null });
+    describe('when the counter is absent', () => {
+      beforeEach(() => {
+        createComponentWithRepository({ downloadsCount: null });
+      });
 
-      expect(findDownloadsCell().text()).toBe('0');
+      it('renders zero rather than an empty cell', () => {
+        expect(findDownloadsCell().text()).toBe('0');
+      });
+    });
+
+    describe('for a virtual repository', () => {
+      it.each(['0', null])(
+        'renders a dash with hidden text rather than the counter, for a count of %s',
+        (downloadsCount) => {
+          createComponentWithRepository({ kind: 'VIRTUAL', downloadsCount });
+
+          expect(findDownloadsCell().exists()).toBe(false);
+          expect(findDownloadsNotApplicable().find('[aria-hidden="true"]').text()).toBe('—');
+          expect(findDownloadsNotApplicable().find('.gl-sr-only').text()).toBe('Not applicable');
+        },
+      );
+
+      it('explains the missing count in a tooltip a keyboard can reach', () => {
+        createComponentWithRepository({ kind: 'VIRTUAL' });
+
+        expect(getBinding(findDownloadsNotApplicable().element, 'gl-tooltip').value).toBe(
+          'Downloads through a virtual repository are counted on the hosted and remote repositories it includes',
+        );
+        expect(findDownloadsNotApplicable().attributes('tabindex')).toBe('0');
+      });
     });
   });
 
@@ -204,10 +287,14 @@ describe('ArtifactRegistryRepositoriesTable', () => {
       expect(findSizeCell().text()).toBe('0 B');
     });
 
-    it('renders zero bytes rather than an empty cell when the counter is absent', () => {
-      createComponentWithRepository({ sizeBytes: null });
+    describe('when the counter is absent', () => {
+      beforeEach(() => {
+        createComponentWithRepository({ sizeBytes: null });
+      });
 
-      expect(findSizeCell().text()).toBe('0 B');
+      it('renders zero bytes rather than an empty cell', () => {
+        expect(findSizeCell().text()).toBe('0 B');
+      });
     });
   });
 
@@ -245,10 +332,14 @@ describe('ArtifactRegistryRepositoriesTable', () => {
       ]);
     });
 
-    it('offers no copy action when the instance configures no Artifact Registry', () => {
-      createComponent({ mountFn: mountExtended, provide: { clientBaseUrl: null } });
+    describe('when the instance configures no Artifact Registry', () => {
+      beforeEach(() => {
+        createComponent({ mountFn: mountExtended, provide: { clientBaseUrl: null } });
+      });
 
-      expect(findCopyButtons()).toHaveLength(0);
+      it('offers no copy action', () => {
+        expect(findCopyButtons()).toHaveLength(0);
+      });
     });
 
     // The control renders as an icon, so its accessible name is all a screen reader
@@ -259,6 +350,97 @@ describe('ArtifactRegistryRepositoriesTable', () => {
       expect(findCopyButtons().wrappers.map((button) => button.props('title'))).toEqual([
         'Copy repository URL',
       ]);
+    });
+
+    it('hands each row its own block, so a row is gated on its own verdicts', () => {
+      createComponent({ mountFn: mountExtended });
+
+      expect(findActionsMenus().wrappers.map((menu) => menu.props('permissions'))).toEqual(
+        mockRepositories.map(({ userPermissions }) => userPermissions),
+      );
+    });
+
+    describe('when every row allows the update', () => {
+      beforeEach(() => {
+        createComponent({ mountFn: mountExtended });
+      });
+
+      it('renders a kebab per row', () => {
+        expect(findKebabToggles().wrappers.map((toggle) => toggle.text())).toEqual([
+          'More actions for my-repository',
+          'More actions for container-images',
+        ]);
+      });
+    });
+
+    describe('when one row denies the update among rows that allow it', () => {
+      beforeEach(() => {
+        createComponent({
+          mountFn: mountExtended,
+          props: { repositories: [denyingRow(mockRepository), mockOtherRepository] },
+        });
+      });
+
+      it('drops the kebab on that row alone', () => {
+        expect(findKebabToggles().wrappers.map((toggle) => toggle.text())).toEqual([
+          'More actions for container-images',
+        ]);
+      });
+
+      it('keeps every copy action', () => {
+        expect(findCopyButtons()).toHaveLength(2);
+      });
+    });
+
+    describe('when every row denies the update', () => {
+      beforeEach(() => {
+        createComponent({
+          mountFn: mountExtended,
+          props: { repositories: mockRepositories.map((row) => denyingRow(row)) },
+        });
+      });
+
+      it('renders no kebab', () => {
+        expect(findKebabs()).toHaveLength(0);
+      });
+
+      it('renders no kebab toggle', () => {
+        expect(findKebabToggles()).toHaveLength(0);
+      });
+
+      it('still renders every row', () => {
+        expect(findRows()).toHaveLength(3);
+      });
+    });
+
+    describe('on a row that denies the update', () => {
+      beforeEach(() => {
+        createComponent({
+          mountFn: mountExtended,
+          props: { repositories: [denyingRow(mockRepository)] },
+        });
+      });
+
+      it('renders no toggle, because no item remains behind it', () => {
+        expect(findKebabToggles()).toHaveLength(0);
+      });
+
+      it('leaves the copy action in place', () => {
+        expect(findCopyButtons().wrappers.map((button) => button.props('text'))).toEqual([
+          `${CLIENT_BASE_URL}/${SLUG}/maven/my-repository`,
+        ]);
+      });
+    });
+
+    describe('while the query is in flight', () => {
+      beforeEach(() => {
+        createComponent({ mountFn: mountExtended, props: { isLoading: true } });
+      });
+
+      it('renders no kebab, because no row has a resolved block yet', () => {
+        expect(findActionsMenus()).toHaveLength(0);
+        expect(findKebabToggles()).toHaveLength(0);
+      });
     });
   });
 
@@ -297,26 +479,34 @@ describe('ArtifactRegistryRepositoriesTable', () => {
       });
     });
 
-    it.each(['name', 'downloadsCount', 'sizeBytes'])(
-      'asks for the %s column ascending when its header is clicked, leaving the row order alone',
-      async (key) => {
-        createComponent({ mountFn: mountExtended });
+    describe.each(['name', 'downloadsCount', 'sizeBytes'])(
+      'when the %s header is clicked',
+      (key) => {
+        beforeEach(async () => {
+          createComponent({ mountFn: mountExtended });
 
-        await clickHeader(key);
+          await clickHeader(key);
+        });
 
-        expect(wrapper.emitted('sort-changed')).toEqual([[{ sortBy: key, sortDesc: false }]]);
-        expect(findRowNames()).toEqual(mockRepositories.map(({ name }) => name));
+        it('asks for the column ascending, leaving the row order alone', () => {
+          expect(wrapper.emitted('sort-changed')).toEqual([[{ sortBy: key, sortDesc: false }]]);
+          expect(findRowNames()).toEqual(mockRepositories.map(({ name }) => name));
+        });
       },
     );
 
-    it('reverses the direction when the header of the active column is clicked', async () => {
-      createComponent({ mountFn: mountExtended });
+    describe('when the header of the active column is clicked', () => {
+      beforeEach(() => {
+        createComponent({ mountFn: mountExtended });
+      });
 
-      await clickHeader('lastUpdatedAt');
+      it('reverses the direction', async () => {
+        await clickHeader('lastUpdatedAt');
 
-      expect(wrapper.emitted('sort-changed')).toEqual([
-        [{ sortBy: 'lastUpdatedAt', sortDesc: false }],
-      ]);
+        expect(wrapper.emitted('sort-changed')).toEqual([
+          [{ sortBy: 'lastUpdatedAt', sortDesc: false }],
+        ]);
+      });
     });
 
     // The sticky-sort restore and browser Back both change the sort without the table
@@ -335,18 +525,21 @@ describe('ArtifactRegistryRepositoriesTable', () => {
       expect(findSortStates()).toMatchObject({ name: 'none', sizeBytes: 'descending' });
     });
 
-    // Remounting on a header click would drop the focus the reader left on that header.
-    it('does not remount when the sort it asked for comes back down', async () => {
-      createComponent({ mountFn: mountExtended });
+    describe('when the sort it asked for comes back down', () => {
+      beforeEach(() => {
+        createComponent({ mountFn: mountExtended });
+      });
 
-      const tableBefore = wrapper.findComponent(GlTable).vm;
+      it('does not remount, so focus stays on the clicked header', async () => {
+        const tableBefore = wrapper.findComponent(GlTable).vm;
 
-      await clickHeader('name');
-      wrapper.setProps({ sort: { sortBy: 'name', sortDesc: false } });
-      await nextTick();
+        await clickHeader('name');
+        wrapper.setProps({ sort: { sortBy: 'name', sortDesc: false } });
+        await nextTick();
 
-      expect(wrapper.findComponent(GlTable).vm).toBe(tableBefore);
-      expect(findSortStates()).toMatchObject({ name: 'ascending' });
+        expect(wrapper.findComponent(GlTable).vm).toBe(tableBefore);
+        expect(findSortStates()).toMatchObject({ name: 'ascending' });
+      });
     });
   });
 });

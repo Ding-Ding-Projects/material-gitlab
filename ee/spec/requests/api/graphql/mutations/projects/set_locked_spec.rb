@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe 'ProjectSetLocked', feature_category: :source_code_management do
   include GraphqlHelpers
 
-  let_it_be(:project) { create(:project, :repository) }
+  let_it_be(:project) { create(:project) }
 
   before do
     stub_licensed_features(file_locks: true)

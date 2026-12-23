@@ -5,8 +5,6 @@ module Gitlab
     module Minutes
       module HostedRunners
         class Consumption
-          include Gitlab::Utils::StrongMemoize
-
           def initialize(pipeline:, runner_matcher:, duration:)
             @pipeline = pipeline
             @runner_matcher = runner_matcher

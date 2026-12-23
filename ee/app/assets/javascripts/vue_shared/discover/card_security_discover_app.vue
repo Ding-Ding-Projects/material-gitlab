@@ -1,8 +1,7 @@
 <script>
-import { GlButton, GlTooltipDirective, GlSprintf, GlLink, GlModalDirective } from '@gitlab/ui';
+import { GlButton, GlSprintf, GlLink, GlModalDirective } from '@gitlab/ui';
 import { DISCOVER_PLANS_MORE_INFO_LINK } from 'jh_else_ee/vue_shared/discover/constants';
 import { s__ } from '~/locale';
-import Tracking from '~/tracking';
 import securityDependencyImageUrl from 'ee_images/promotions/security-dependencies.png';
 import MovePersonalProjectToGroupModal from 'ee/projects/components/move_personal_project_to_group_modal.vue';
 import { MOVE_PERSONAL_PROJECT_TO_GROUP_MODAL } from 'ee/projects/constants';
@@ -11,7 +10,6 @@ export default {
   name: 'CardSecurityDiscoverApp',
   DISCOVER_PLANS_MORE_INFO_LINK,
   directives: {
-    GlTooltip: GlTooltipDirective,
     GlModalDirective,
   },
   components: {
@@ -20,7 +18,6 @@ export default {
     GlLink,
     MovePersonalProjectToGroupModal,
   },
-  mixins: [Tracking.mixin()],
   props: {
     project: {
       type: Object,
@@ -72,10 +69,6 @@ export default {
     },
   },
   i18n: {
-    discoverTitle: s__(
-      'Discover|Security capabilities, integrated into your development lifecycle',
-    ),
-    discoverImageAltText: s__("Discover|An example of GitLab's Dependency list feature"),
     discoverUpgradeLabel: s__('Discover|Upgrade now'),
     discoverTrialLabel: s__('Discover|Start a free trial'),
     captions: [
@@ -89,9 +82,6 @@ export default {
         "Discover|For code that's already live in production, our dashboards give you an easy way to prioritize any issues that are found, empowering your team to ship quickly and securely.",
       ),
     ],
-    discoverPlanCaption: s__(
-      'Discover|See the other features of the %{linkStart}Ultimate plan%{linkEnd}.',
-    ),
   },
   modalId: MOVE_PERSONAL_PROJECT_TO_GROUP_MODAL,
   securityDependencyImageUrl,
@@ -101,20 +91,24 @@ export default {
 <template>
   <div class="discover-box">
     <h2 class="gl-mx-auto gl-my-8 gl-text-center gl-text-heading">
-      {{ $options.i18n.discoverTitle }}
+      {{ s__('Discover|Security capabilities, integrated into your development lifecycle') }}
     </h2>
     <div class="gl-text-center">
       <img
         :src="$options.securityDependencyImageUrl"
         class="gl-mb-8 gl-max-w-full"
-        :alt="$options.i18n.discoverImageAltText"
+        :alt="s__('Discover|An example of GitLab\'s Dependency list feature')"
       />
       <p v-for="caption in $options.i18n.captions" :key="caption">
         {{ caption }}
       </p>
       <div class="gl-mx-auto gl-my-0">
         <p class="gl-mb-9 gl-text-center gl-text-default">
-          <gl-sprintf :message="$options.i18n.discoverPlanCaption">
+          <gl-sprintf
+            :message="
+              s__('Discover|See the other features of the %{linkStart}Ultimate plan%{linkEnd}.')
+            "
+          >
             <template #link="{ content }">
               <gl-link :href="$options.DISCOVER_PLANS_MORE_INFO_LINK" target="_blank">{{
                 content

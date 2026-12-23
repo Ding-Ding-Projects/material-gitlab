@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: ファイルエクスポートを使用してGitLabデータを移行する
 description: "ファイルエクスポートを使用してGitLabデータを移行する。"
 ---
@@ -298,7 +298,7 @@ Sidekiq、Gitaly、およびGitLabアプリケーション (Rails) ノードが�
 管理者は、次の2つの方法のいずれかでインポートファイルの最大サイズを設定できます:
 
 - [アプリケーション設定API](../../../api/settings.md#update-application-settings)の`max_import_size`オプションを使用します。
-- [**管理者**エリアUI](../../../administration/settings/import_and_export_settings.md#max-import-size)で。
+- [**管理者**エリアUI](../../../administration/settings/import_and_export_settings.md#max-import-size)。
 
 デフォルトは`0`（無制限）です。
 

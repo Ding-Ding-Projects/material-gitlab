@@ -12,6 +12,7 @@ const Template = (args, { argTypes }) => ({
 });
 
 const defaultArgs = {
+  name: 'Approvals',
   enabled: true,
   withText: true,
 };
@@ -33,6 +34,7 @@ NotEnabled.args = {
 
 export const NotEnabledWithoutText = Template.bind({});
 NotEnabledWithoutText.args = {
+  ...defaultArgs,
   enabled: false,
   withText: false,
 };

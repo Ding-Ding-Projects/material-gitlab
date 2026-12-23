@@ -2,9 +2,9 @@
 data_category: optional
 key_path: counts.assignee_lists
 description: Count of assignee lists created on Boards
-product_group: product_planning
+product_group: planning_views
 product_categories:
-- portfolio_management
+- planning_views
 value_type: number
 status: active
 time_frame: all

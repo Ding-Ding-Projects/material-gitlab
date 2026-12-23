@@ -1,14 +1,11 @@
-const { IS_PRODUCTION, WEBPACK_OUTPUT_PATH, WEBPACK_PUBLIC_PATH } = require('../webpack.constants');
+const { IS_PRODUCTION, RSPACK_OUTPUT_PATH, RSPACK_PUBLIC_PATH } = require('../rspack.constants');
 
-function buildOutput({ hashChunks } = {}) {
-  const hashed = IS_PRODUCTION && hashChunks !== false;
-
+function buildOutput({ hashed = IS_PRODUCTION } = {}) {
   return {
-    path: WEBPACK_OUTPUT_PATH,
-    publicPath: WEBPACK_PUBLIC_PATH,
+    path: RSPACK_OUTPUT_PATH,
+    publicPath: RSPACK_PUBLIC_PATH,
     filename: hashed ? '[name].[contenthash:8].bundle.js' : '[name].bundle.js',
     chunkFilename: hashed ? '[name].[contenthash:8].chunk.js' : '[name].chunk.js',
-    globalObject: 'this',
   };
 }
 

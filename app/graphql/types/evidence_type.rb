@@ -6,6 +6,7 @@ module Types
     description 'Evidence for a release'
 
     authorize :read_release_evidence
+    authorize_granular_token parent_authorizes: :read_release
 
     present_using Releases::EvidencePresenter
 

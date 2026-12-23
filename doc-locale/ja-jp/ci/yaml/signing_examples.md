@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Pipeline Security
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: キーレス署名と検証にSigstoreを使用する
 ---
 
@@ -16,7 +16,7 @@ title: キーレス署名と検証にSigstoreを使用する
 
 GitLab OIDCクレームとFulcio証明書拡張機能間のマッピングの詳細については、[OIDCトークンクレームからFulcio OIDへのマッピング](https://github.com/sigstore/fulcio/blob/main/docs/oid-info.md#mapping-oidc-token-claims-to-fulcio-oids)のGitLab列を参照してください。
 
-前提要件: 
+前提条件: 
 
 - GitLab.comを使用している必要があります。
 - プロジェクトのCI/CD設定は、プロジェクトに配置されている必要があります。
@@ -25,7 +25,7 @@ GitLab OIDCクレームとFulcio証明書拡張機能間のマッピングの詳
 
 Cosignを使用して、コンテナイメージとビルドアーティファクトに署名および検証できます。
 
-前提要件: 
+前提条件: 
 
 - `>= 2.0.1`のバージョンのCosignを使用する必要があります。
 

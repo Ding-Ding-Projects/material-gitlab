@@ -66,7 +66,7 @@ RSpec.describe Namespaces::Pipelines::Alerts::SharedRunnersMinutesLimitAlertComp
       let(:usage_quotas_link_hidden) { true }
 
       it 'hides the usage quotas link' do
-        expect(element).not_to have_link('See usage statistics')
+        expect(element).to have_no_link('See usage statistics')
       end
     end
 
@@ -110,7 +110,7 @@ RSpec.describe Namespaces::Pipelines::Alerts::SharedRunnersMinutesLimitAlertComp
     let(:show_callout?) { false }
 
     it 'does not render the alert' do
-      expect(page).not_to have_css('[data-testid="ci-minute-limit-banner"]')
+      expect(page).to have_no_css('[data-testid="ci-minute-limit-banner"]')
     end
   end
 

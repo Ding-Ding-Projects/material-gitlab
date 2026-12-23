@@ -2,7 +2,7 @@ import SectionedPercentageBar from './sectioned_percentage_bar.vue';
 
 export default {
   component: SectionedPercentageBar,
-  title: 'usage_quotas/sectioned_percentage_bar',
+  title: 'usage_quotas/components/sectioned_percentage_bar',
 };
 
 const Template = (args, { argTypes }) => ({

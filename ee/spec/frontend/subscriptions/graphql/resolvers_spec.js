@@ -60,6 +60,12 @@ describe('~/subscriptions/graphql/resolvers', () => {
 
           expect(createAlert).toHaveBeenCalledWith({ message: ERROR_FETCHING_COUNTRIES });
         });
+
+        it('returns an empty array so callers can still map over the result', async () => {
+          const result = await gitLabResolvers.Query.countries();
+
+          expect(result).toStrictEqual([]);
+        });
       });
     });
 
@@ -86,6 +92,12 @@ describe('~/subscriptions/graphql/resolvers', () => {
           await gitLabResolvers.Query.states(null, { countryId: 1 });
 
           expect(createAlert).toHaveBeenCalledWith({ message: ERROR_FETCHING_STATES });
+        });
+
+        it('returns an empty array so callers can still map over the result', async () => {
+          const result = await gitLabResolvers.Query.states(null, { countryId: 1 });
+
+          expect(result).toStrictEqual([]);
         });
       });
     });

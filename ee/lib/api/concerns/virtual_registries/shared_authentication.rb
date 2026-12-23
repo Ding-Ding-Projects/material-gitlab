@@ -23,7 +23,8 @@ module API
             # read_virtual_registry custom role get 404 from find_group! because they
             # lack read_group on private groups.
             def check_group_access(group)
-              return group if can?(current_user, :read_virtual_registry, group&.virtual_registry_policy_subject)
+              return group if Ability.allowed?(current_user, :read_virtual_registry,
+                group&.virtual_registry_policy_subject)
 
               super
             end

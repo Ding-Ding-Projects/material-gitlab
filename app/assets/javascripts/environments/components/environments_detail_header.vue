@@ -7,9 +7,7 @@ import {
   GlSprintf,
 } from '@gitlab/ui';
 import csrf from '~/lib/utils/csrf';
-import { __, s__ } from '~/locale';
 import TimeAgo from '~/vue_shared/components/time_ago_tooltip.vue';
-import timeagoMixin from '~/vue_shared/mixins/timeago';
 import { renderGFM } from '~/behaviors/markdown/render_gfm';
 import SafeHtml from '~/vue_shared/directives/safe_html';
 import DeleteEnvironmentModal from './delete_environment_modal.vue';
@@ -33,13 +31,12 @@ export default {
     GlTooltip,
     SafeHtml,
   },
-  mixins: [timeagoMixin],
   props: {
     environment: {
       type: Object,
       required: true,
     },
-    canAdminEnvironment: {
+    canCreateEnvironmentTerminal: {
       type: Boolean,
       required: true,
     },
@@ -71,16 +68,6 @@ export default {
       default: '',
     },
   },
-  i18n: {
-    autoStopAtText: s__('Environments|Auto stops %{autoStopAt}'),
-    editButtonText: s__('Environments|Edit environment'),
-    stopButtonText: s__('Environments|Stop'),
-    deleteButtonText: s__('Environments|Delete'),
-    externalButtonTitle: s__('Environments|Open live environment'),
-    externalButtonText: __('View deployment'),
-    cancelAutoStopButtonTitle: __('Prevent environment from auto-stopping'),
-    showMoreText: __('Read more'),
-  },
   computed: {
     shouldShowCancelAutoStopButton() {
       return this.environment.isAvailable && Boolean(this.environment.autoStopAt);
@@ -91,8 +78,14 @@ export default {
     shouldShowStopButton() {
       return this.canStopEnvironment && this.environment.isAvailable;
     },
+    shouldShowForceStopButton() {
+      return this.canStopEnvironment && this.environment.state === 'stopping';
+    },
+    shouldShowStopEnvironmentModal() {
+      return this.shouldShowStopButton || this.shouldShowForceStopButton;
+    },
     shouldShowTerminalButton() {
-      return this.canAdminEnvironment && this.environment.hasTerminals;
+      return this.canCreateEnvironmentTerminal && this.environment.hasTerminals;
     },
   },
   mounted() {
@@ -114,7 +107,7 @@ export default {
           class="gl-mb-0 gl-ml-3"
           data-testid="auto-stops-at"
         >
-          <gl-sprintf :message="$options.i18n.autoStopAtText">
+          <gl-sprintf :message="s__('Environments|Auto stops %{autoStopAt}')">
             <template #autoStopAt>
               <time-ago :time="environment.autoStopAt" />
             </template>
@@ -128,7 +121,7 @@ export default {
             v-if="shouldShowCancelAutoStopButton"
             v-gl-tooltip.hover
             data-testid="cancel-auto-stop-button"
-            :title="$options.i18n.cancelAutoStopButtonTitle"
+            :title="__('Prevent environment from auto-stopping')"
             type="submit"
             icon="thumbtack"
           />
@@ -143,15 +136,15 @@ export default {
           v-if="shouldShowExternalUrlButton"
           v-gl-tooltip.hover
           data-testid="external-url-button"
-          :title="$options.i18n.externalButtonTitle"
+          :title="s__('Environments|Open live environment')"
           :href="environment.externalUrl"
           is-unsafe-link
           icon="external-link"
           target="_blank"
-          >{{ $options.i18n.externalButtonText }}</gl-button
+          >{{ __('View deployment') }}</gl-button
         >
         <gl-button v-if="canUpdateEnvironment" data-testid="edit-button" :href="updatePath">
-          {{ $options.i18n.editButtonText }}
+          {{ s__('Environments|Edit environment') }}
         </gl-button>
         <gl-button
           v-if="shouldShowStopButton"
@@ -160,7 +153,16 @@ export default {
           icon="stop"
           variant="danger"
         >
-          {{ $options.i18n.stopButtonText }}
+          {{ s__('Environments|Stop') }}
+        </gl-button>
+        <gl-button
+          v-if="shouldShowForceStopButton"
+          v-gl-modal-directive="'stop-environment-modal'"
+          data-testid="force-stop-button"
+          icon="stop"
+          variant="danger"
+        >
+          {{ s__('Environments|Force stop') }}
         </gl-button>
         <gl-button
           v-if="canDestroyEnvironment"
@@ -168,16 +170,16 @@ export default {
           data-testid="destroy-button"
           variant="danger"
         >
-          {{ $options.i18n.deleteButtonText }}
+          {{ s__('Environments|Delete') }}
         </gl-button>
       </div>
       <delete-environment-modal v-if="canDestroyEnvironment" :environment="environment" />
-      <stop-environment-modal v-if="shouldShowStopButton" :environment="environment" />
+      <stop-environment-modal v-if="shouldShowStopEnvironmentModal" :environment="environment" />
     </header>
 
     <gl-truncate-text
       v-if="environment.descriptionHtml"
-      :show-more-text="$options.i18n.showMoreText"
+      :show-more-text="__('Read more')"
       class="gl-relative gl-mb-4"
     >
       <div

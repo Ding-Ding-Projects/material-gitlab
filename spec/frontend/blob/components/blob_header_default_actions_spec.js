@@ -131,7 +131,7 @@ describe('Blob Header Default Actions', () => {
   describe('view on environment button', () => {
     const findEnvironmentButton = () => wrapper.findComponentByTestId('environment');
 
-    it.each`
+    describe.each`
       environmentName        | environmentPath        | isVisible
       ${null}                | ${null}                | ${false}
       ${null}                | ${mockEnvironmentPath} | ${false}
@@ -140,9 +140,13 @@ describe('Blob Header Default Actions', () => {
     `(
       'when environmentName is $environmentName and environmentPath is $environmentPath',
       ({ environmentName, environmentPath, isVisible }) => {
-        createComponent({ environmentName, environmentPath });
+        beforeEach(() => {
+          createComponent({ environmentName, environmentPath });
+        });
 
-        expect(findEnvironmentButton().exists()).toBe(isVisible);
+        it('renders the button only if both name and path are set', () => {
+          expect(findEnvironmentButton().exists()).toBe(isVisible);
+        });
       },
     );
 

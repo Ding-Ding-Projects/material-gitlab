@@ -98,6 +98,14 @@ export default {
     pageActionsAreDisabled() {
       return Boolean(this.containerRepository?.status);
     },
+    // Only users who can unarchive the project get the hint. A project in an archived
+    // group cannot be unarchived on its own, so it does not get the hint.
+    showArchivedHint() {
+      return Boolean(
+        this.containerRepository?.project?.isSelfArchived &&
+        this.containerRepository?.project?.userPermissions?.archiveProject,
+      );
+    },
   },
   methods: {
     confirmDelete() {
@@ -161,6 +169,7 @@ export default {
         :id="$route.params.id"
         :is-image-loading="isLoading"
         :disabled="pageActionsAreDisabled"
+        :show-archived-hint="showArchivedHint"
         @delete="showAlert"
       />
 

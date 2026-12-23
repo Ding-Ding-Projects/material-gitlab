@@ -5,6 +5,11 @@ FactoryBot.define do
     association :package_file, :npm
     state { Geo::PackageFileRegistry.state_value(:pending) }
 
+    trait :with_package_file_id do
+      package_file { nil }
+      sequence(:package_file_id)
+    end
+
     trait :synced do
       state { Geo::PackageFileRegistry.state_value(:synced) }
       last_synced_at { 5.days.ago }

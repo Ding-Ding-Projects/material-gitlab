@@ -5,6 +5,7 @@ module Mutations
     module Agents
       class Create < BaseMutation
         graphql_name 'CreateClusterAgent'
+        feature_category :deployment_management
 
         include FindsProject
 

@@ -1,12 +1,9 @@
 # frozen_string_literal: true
 
 require 'gitlab/middleware/strip_cookies'
-require 'gitlab/testing/request_blocker_middleware'
-require 'gitlab/testing/robots_blocker_middleware'
-require 'gitlab/testing/request_inspector_middleware'
-require 'gitlab/testing/clear_process_memory_cache_middleware'
-require 'gitlab/testing/action_cable_blocker'
 require 'gitlab/utils/all'
+
+Dir[File.expand_path('../../spec/support/gitlab/testing/*.rb', __dir__)].each { |f| require f }
 
 Rails.application.configure do
   # Make sure the middleware is inserted first in middleware chain
@@ -14,6 +11,7 @@ Rails.application.configure do
   config.middleware.insert_before(ActionDispatch::Static, Gitlab::Testing::RobotsBlockerMiddleware)
   config.middleware.insert_before(ActionDispatch::Static, Gitlab::Testing::RequestInspectorMiddleware)
   config.middleware.insert_before(ActionDispatch::Static, Gitlab::Testing::ClearProcessMemoryCacheMiddleware)
+  config.middleware.insert_before(ActionDispatch::Static, Gitlab::Testing::SnowplowCollectorMiddleware)
   config.middleware.insert_before(ActionDispatch::Cookies, Gitlab::Middleware::StripCookies, paths: [%r{^/assets/}])
 
   Gitlab::Testing::ActionCableBlocker.install
@@ -30,6 +28,8 @@ Rails.application.configure do
 
   # Configure static asset server for tests with Cache-Control for performance
   config.assets.compile = false if ENV['CI']
+  # Every CI RSpec job downloads the compiled assets, and the file server serves the plain files just as well
+  config.assets.gzip = false
   # There is no need to check if assets are precompiled locally
   # To debug AssetNotPrecompiled errors locally, set CHECK_PRECOMPILED_ASSETS to true
   config.assets.check_precompiled_asset = Gitlab::Utils.to_boolean(ENV['CHECK_PRECOMPILED_ASSETS'], default: false)

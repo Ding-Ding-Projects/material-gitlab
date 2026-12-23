@@ -1,5 +1,9 @@
 import {
+  getPollInterval,
   highlightsFromReport,
+  isReportNotCompared,
+  reportsFromScanTypes,
+  sumReports,
   transformToEnabledScans,
   updateFindingState,
 } from 'ee/vue_merge_request_widget/widgets/security_reports/utils';
@@ -43,35 +47,37 @@ describe('MR Widget Security Reports Utils', () => {
       });
     });
 
-    it('should receive an object and modify it', () => {
-      const highlights = {
-        critical: 1,
-        high: 0,
-        other: 5,
-      };
+    describe('when an existing highlights object is passed', () => {
+      const report = { full: { added: [{ severity: 'high' }, { severity: 'critical' }] } };
+      let highlights;
+      let result;
 
-      expect(
-        highlightsFromReport(
-          { full: { added: [{ severity: 'high' }, { severity: 'critical' }] } },
-          highlights,
-        ),
-      ).toEqual({
-        critical: 2,
-        high: 1,
-        other: 5,
+      beforeEach(() => {
+        highlights = { critical: 1, high: 0, other: 5 };
+        result = highlightsFromReport(report, highlights);
+      });
+
+      it('adds the report counts on top of it', () => {
+        expect(result).toEqual({ critical: 2, high: 1, other: 5 });
+      });
+
+      it('does not modify the passed object', () => {
+        expect(highlights).toEqual({ critical: 1, high: 0, other: 5 });
       });
     });
   });
 
   describe('transformToEnabledScans', () => {
-    it.each`
+    describe.each`
       scans
       ${{ enabledSecurityScans: { sast: false, dast: false, secretDetection: false } }}
       ${{ enabledSecurityScans: null }}
       ${{ enabledSecurityScans: undefined }}
       ${{}}
-    `('should return empty array when no scans enabled: $scans', ({ scans }) => {
-      expect(transformToEnabledScans(scans)).toEqual([]);
+    `('when no scans are enabled: $scans', ({ scans }) => {
+      it('should return empty array', () => {
+        expect(transformToEnabledScans(scans)).toEqual([]);
+      });
     });
 
     it('should ignore unknown scan types', () => {
@@ -203,16 +209,78 @@ describe('MR Widget Security Reports Utils', () => {
       expect(finding2.state).toBe('DETECTED');
     });
 
-    it('does nothing when uuid is not found', () => {
-      const finding = { uuid: 'abc-123', state: 'DETECTED' };
-      const reportsByScanType = {
-        full: { SAST: { findings: [finding] } },
-        partial: {},
-      };
+    describe('when uuid is not found', () => {
+      let finding;
 
-      updateFindingState(reportsByScanType, 'nonexistent', 'dismissed');
+      beforeEach(() => {
+        finding = { uuid: 'abc-123', state: 'DETECTED' };
+        const reportsByScanType = {
+          full: { SAST: { findings: [finding] } },
+          partial: {},
+        };
+        updateFindingState(reportsByScanType, 'nonexistent', 'dismissed');
+      });
 
-      expect(finding.state).toBe('DETECTED');
+      it('does nothing', () => {
+        expect(finding.state).toBe('DETECTED');
+      });
+    });
+  });
+
+  describe('reportsFromScanTypes', () => {
+    it('groups the reports by report type in display order', () => {
+      const sast = { reportType: 'SAST' };
+      const dast = { reportType: 'DAST' };
+      const partialSast = { reportType: 'SAST' };
+
+      expect(
+        reportsFromScanTypes({
+          full: { DAST: dast, SAST: sast, CLUSTER_IMAGE_SCANNING: {} },
+          partial: { SAST: partialSast },
+        }),
+      ).toEqual([
+        { reportType: 'SAST', full: sast, partial: partialSast },
+        { reportType: 'DAST', full: dast, partial: undefined },
+      ]);
+    });
+  });
+
+  describe('sumReports', () => {
+    it('sums a count over the full and partial reports', () => {
+      const reports = [
+        { full: { numberOfNewFindings: 2 }, partial: { numberOfNewFindings: 1 } },
+        { full: { numberOfNewFindings: 3 } },
+        { partial: {} },
+      ];
+
+      expect(sumReports(reports, 'numberOfNewFindings')).toBe(6);
+    });
+  });
+
+  describe('isReportNotCompared', () => {
+    describe.each`
+      description                                     | report                                                              | expected
+      ${'only the full scan has no base pipeline'}    | ${{ full: { notCompared: true }, partial: undefined }}              | ${true}
+      ${'only the partial scan has no base pipeline'} | ${{ full: { notCompared: false }, partial: { notCompared: true } }} | ${true}
+      ${'both scans have a base pipeline'}            | ${{ full: { notCompared: false }, partial: {} }}                    | ${false}
+    `('when $description', ({ report, expected }) => {
+      it(`returns ${expected}`, () => {
+        expect(isReportNotCompared(report)).toBe(expected);
+      });
+    });
+  });
+
+  describe('getPollInterval', () => {
+    it.each`
+      attempt | expected
+      ${0}    | ${3000}
+      ${1}    | ${4500}
+      ${2}    | ${6750}
+      ${5}    | ${22781}
+      ${6}    | ${30000}
+      ${20}   | ${30000}
+    `('returns $expected for attempt $attempt', ({ attempt, expected }) => {
+      expect(getPollInterval(attempt)).toBe(expected);
     });
   });
 });

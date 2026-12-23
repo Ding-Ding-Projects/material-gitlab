@@ -61,16 +61,16 @@ module Gitlab
       handle_querying_api_response(ex.response)
     end
 
-    def query(query, time: Time.now)
+    def query(query, time: Time.current)
       get_result('vector') do
         json_api_get('query', query: query, time: time.to_f)
       end
     end
 
-    def query_range(query, start_time: 8.hours.ago, end_time: Time.now)
+    def query_range(query, start_time: 8.hours.ago, end_time: Time.current, step: nil)
       start_time = start_time.to_f
       end_time = end_time.to_f
-      step = self.class.compute_step(start_time, end_time)
+      step ||= self.class.compute_step(start_time, end_time)
 
       get_result('matrix') do
         json_api_get(
@@ -87,7 +87,7 @@ module Gitlab
     # metric labels to their respective values.
     #
     # @return [Hash] mapping labels to their aggregate numeric values, or the empty hash if no results were found
-    def aggregate(aggregate_query, time: Time.now, transform_value: :to_f)
+    def aggregate(aggregate_query, time: Time.current, transform_value: :to_f)
       response = query(aggregate_query, time: time)
       response.to_h do |result|
         key = block_given? ? yield(result['metric']) : result['metric']
@@ -100,7 +100,7 @@ module Gitlab
       json_api_get("label/#{name}/values")
     end
 
-    def series(*matches, start_time: 8.hours.ago, end_time: Time.now)
+    def series(*matches, start_time: 8.hours.ago, end_time: Time.current)
       json_api_get('series', match: matches, start: start_time.to_f, end: end_time.to_f)
     end
 

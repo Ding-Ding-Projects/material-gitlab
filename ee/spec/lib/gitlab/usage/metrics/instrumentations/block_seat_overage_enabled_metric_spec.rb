@@ -6,9 +6,9 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::BlockSeatOverageEnabled
   using RSpec::Parameterized::TableSyntax
 
   where(:seat_control, :expected_value) do
-    0  | false
-    1  | false
-    2  | true
+    0 | false
+    1 | false
+    2 | true
   end
 
   with_them do

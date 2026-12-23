@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe ApprovalWrappedCodeOwnerRule, feature_category: :code_review_workflow do
   using RSpec::Parameterized::TableSyntax
 
-  subject { described_class.new(merge_request, rule) }
+  subject(:wrapped_rule) { described_class.new(merge_request, rule) }
 
   let(:merge_request) { create(:merge_request) }
   let(:approver_count) { 1 }
@@ -22,7 +22,7 @@ RSpec.describe ApprovalWrappedCodeOwnerRule, feature_category: :code_review_work
 
   describe '#finalize!' do
     it 'updates the approvals_required to 0' do
-      expect { subject.finalize! }.to change { rule.approvals_required }
+      expect { wrapped_rule.finalize! }.to change { rule.approvals_required }
         .from(5).to(0)
     end
   end
@@ -33,8 +33,8 @@ RSpec.describe ApprovalWrappedCodeOwnerRule, feature_category: :code_review_work
         merge_request.mark_as_merged!
       end
 
-      it 'returns 0' do
-        expect(subject.approvals_required).to eq(5)
+      it 'returns 5' do
+        expect(wrapped_rule.approvals_required).to eq(5)
       end
     end
 
@@ -52,45 +52,62 @@ RSpec.describe ApprovalWrappedCodeOwnerRule, feature_category: :code_review_work
       end
 
       with_them do
-        let(:branch) { subject.project.repository.branches.find { |b| b.name == merge_request.target_branch } }
+        let(:branch) { wrapped_rule.project.repository.branches.find { |b| b.name == merge_request.target_branch } }
 
         context "when project.code_owner_approval_required_available? is true" do
           before do
-            allow(subject.project)
+            allow(wrapped_rule.project)
               .to receive(:code_owner_approval_required_available?).and_return(true)
             allow(Gitlab::CodeOwners).to receive(:optional_section?).and_return(optional_section)
           end
 
           it 'checks the rule is in an optional codeowners section' do
-            subject.approvals_required
-            # If the repo includes `refs/heads/develop` and `refs/tags/develop`,
-            # passing `ref = 'develop'` will return the `CODEOWNER` file in `refs/tags/develop`
-            # when we actually want to reference the branch. To prevent this we
-            # pass `merge_request.target_branch_ref`.
-            expect(Gitlab::CodeOwners).to have_received(:optional_section?).with(subject.project, merge_request.target_branch_ref, rule.section)
+            allow(ProtectedBranch).to receive(:branch_requires_code_owner_approval?).and_return(true)
+
+            wrapped_rule.approvals_required
+            # A bare branch name like `develop` can resolve to a same-named tag's CODEOWNERS,
+            # so pass `merge_request.target_branch_ref`.
+            expect(Gitlab::CodeOwners).to have_received(:optional_section?)
+              .with(wrapped_rule.project, merge_request.target_branch_ref, rule.section)
           end
 
           context "when the project doesn't require code owner approval on all MRs" do
             it 'returns the expected number of approvals for protected_branches that do require approval' do
-              allow(subject.project)
+              allow(wrapped_rule.project)
                 .to receive(:merge_requests_require_code_owner_approval?).and_return(false)
               allow(ProtectedBranch)
-                .to receive(:branch_requires_code_owner_approval?).with(subject.project,
+                .to receive(:branch_requires_code_owner_approval?).with(wrapped_rule.project,
                   branch.name).and_return(branch_requires)
 
-              expect(subject.approvals_required).to eq(expected_required_approvals)
+              expect(wrapped_rule.approvals_required).to eq(expected_required_approvals)
             end
           end
         end
 
         context "when project.code_owner_approval_required_available? is falsy" do
-          it "returns nil" do
-            allow(subject.project)
+          it "returns 0" do
+            allow(wrapped_rule.project)
               .to receive(:code_owner_approval_required_available?).and_return(false)
 
-            expect(subject.approvals_required).to eq(0)
+            expect(wrapped_rule.approvals_required).to eq(0)
           end
         end
+      end
+    end
+  end
+
+  describe '#branch_requires_code_owner_approval?' do
+    context 'when the target branch does not require code owner approval' do
+      before do
+        allow(wrapped_rule.project).to receive(:code_owner_approval_required_available?).and_return(true)
+        allow(ProtectedBranch).to receive(:branch_requires_code_owner_approval?)
+          .with(wrapped_rule.project, merge_request.target_branch).and_return(false)
+      end
+
+      it 'does not read the CODEOWNERS file' do
+        expect(Gitlab::CodeOwners).not_to receive(:optional_section?)
+
+        expect(wrapped_rule.branch_requires_code_owner_approval?).to be(false)
       end
     end
   end

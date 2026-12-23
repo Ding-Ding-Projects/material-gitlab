@@ -7,7 +7,7 @@ RSpec.describe 'Linking a merge request to a vulnerability', feature_category: :
 
   let_it_be(:project) { create(:project) }
   let_it_be(:user) { create(:user) }
-  let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+  let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
   let_it_be(:vulnerability) { create(:vulnerability, :with_finding, project: project) }
 
   let(:vulnerability_gid) { GitlabSchema.id_from_object(vulnerability).to_s }
@@ -98,7 +98,7 @@ RSpec.describe 'Linking a merge request to a vulnerability', feature_category: :
       end
     end
 
-    describe 'created_by_ai_workflow' do
+    describe 'link source' do
       # Select only `errors` so the response does not include vulnerability fields
       # (e.g. userPermissions) that an ai_workflows-scoped token cannot resolve.
       let(:errors_only_mutation) do
@@ -115,8 +115,11 @@ RSpec.describe 'Linking a merge request to a vulnerability', feature_category: :
         it 'records the link as created by an AI workflow', :aggregate_failures do
           post_graphql_mutation(errors_only_mutation, token: { oauth_access_token: oauth_token })
 
+          link = vulnerability.merge_request_links.order(:id).last
+
           expect(graphql_errors).to be_blank
-          expect(vulnerability.merge_request_links.order(:id).last.created_by_ai_workflow).to be(true)
+          expect(link).to be_source_ai_workflow
+          expect(link.created_by_ai_workflow).to be(true)
         end
       end
 
@@ -124,8 +127,11 @@ RSpec.describe 'Linking a merge request to a vulnerability', feature_category: :
         it 'does not mark the link as created by an AI workflow', :aggregate_failures do
           post_graphql_mutation(errors_only_mutation, current_user: user)
 
+          link = vulnerability.merge_request_links.order(:id).last
+
           expect(graphql_errors).to be_blank
-          expect(vulnerability.merge_request_links.order(:id).last.created_by_ai_workflow).to be(false)
+          expect(link).to be_source_unknown
+          expect(link.created_by_ai_workflow).to be(false)
         end
       end
     end

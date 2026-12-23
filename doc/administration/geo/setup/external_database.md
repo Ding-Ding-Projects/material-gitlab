@@ -1,7 +1,7 @@
 ---
-stage: Tenant Scale
+stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Geo with external PostgreSQL instances
 ---
 
@@ -14,7 +14,7 @@ title: Geo with external PostgreSQL instances
 
 This document is relevant if you are using a PostgreSQL instance that is not
 managed by the Linux package. This includes
-[cloud-managed instances](../../reference_architectures/_index.md#best-practices-for-the-database-services),
+[cloud-managed instances](../../../install/cloud-services.md#use-managed-cloud-postgresql),
 or manually installed and configured PostgreSQL instances.
 
 Ensure that you are using one of the PostgreSQL versions that
@@ -52,13 +52,13 @@ in case a Geo site has to be rebuilt.
    gitlab_rails['geo_node_name'] = '<site_name_here>'
    ```
 
-1. Reconfigure the **Rails node** for the change to take effect:
+1. Reconfigure the Rails node for the change to take effect:
 
    ```shell
    gitlab-ctl reconfigure
    ```
 
-1. Execute the command below on the **Rails node** to define the site as primary site:
+1. Execute the command below on the Rails node to define the site as primary site:
 
    ```shell
    gitlab-ctl set-geo-primary-node
@@ -84,7 +84,7 @@ cloud providers:
 
 - Amazon RDS - [Creating a Read Replica](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_ReadRepl.html#USER_ReadRepl.Create)
 - Azure Database for PostgreSQL - [Create and manage read replicas in Azure Database for PostgreSQL](https://learn.microsoft.com/en-us/azure/postgresql/read-replica/concepts-read-replicas)
-- Google Cloud SQL - [Creating read replicas](https://cloud.google.com/sql/docs/postgres/replication/create-replica)
+- Google Cloud SQL - [Creating read replicas](https://docs.cloud.google.com/sql/docs/postgres/replication/create-replica)
 
 When your read-only replica is set up, you can skip to [configure your secondary site](#configure-secondary-site-to-use-the-external-read-replica)
 
@@ -119,7 +119,7 @@ host    replication gitlab_replicator <trusted secondary IP>/32     md5
 ##
 wal_level = hot_standby
 max_wal_senders = 10
-wal_keep_segments = 50
+wal_keep_size = 800 # in MB
 max_replication_slots = 1 # number of secondary instances
 hot_standby = on
 ```
@@ -149,7 +149,7 @@ host    all         all               <trusted primary IP>/24       md5
 ##
 wal_level = hot_standby
 max_wal_senders = 10
-wal_keep_segments = 10
+wal_keep_size = 160 # in MB
 hot_standby = on
 ```
 
@@ -165,7 +165,7 @@ has three main functions:
 
 To configure the connection to the external read-replica database and enable Log Cursor:
 
-1. SSH into each **Rails, Sidekiq, and Geo Log Cursor** node on your secondary site and login as root:
+1. SSH into each Rails, Sidekiq, and Geo Log Cursor node on your secondary site and login as root:
 
    ```shell
    sudo -i
@@ -219,7 +219,7 @@ to grant additional roles to your tracking database user (by default, this is
 
 - Amazon RDS requires the [`rds_superuser`](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Appendix.PostgreSQL.CommonDBATasks.html#Appendix.PostgreSQL.CommonDBATasks.Roles) role.
 - Azure Database for PostgreSQL requires the [`azure_pg_admin`](https://learn.microsoft.com/en-us/azure/postgresql/single-server/how-to-create-users#how-to-create-additional-admin-users-in-azure-database-for-postgresql) role.
-- Google Cloud SQL requires the [`cloudsqlsuperuser`](https://cloud.google.com/sql/docs/postgres/users#default-users) role.
+- Google Cloud SQL requires the [`cloudsqlsuperuser`](https://docs.cloud.google.com/sql/docs/postgres/users#default-users) role.
 
 This is for the installation of extensions during installation and upgrades. As an alternative,
 [install the required extensions manually](../../postgresql/extensions.md).

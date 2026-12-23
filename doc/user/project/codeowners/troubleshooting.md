@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Repository Services
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Use Code Owners to define experts for your codebase, and set review requirements based on file type or location.
 title: Troubleshooting Code Owners
 ---
@@ -27,10 +27,6 @@ For more information about how the Code Owners feature handles errors, see [erro
 
 {{< /history >}}
 
-> [!flag]
-> The availability of this feature is controlled by a feature flag.
-> For more information, see the history.
-
 When viewing a [`CODEOWNERS` file](_index.md#codeowners-file), GitLab runs
 validations to help you find syntax and permission issues. If no syntax issues
 are found, GitLab:
@@ -46,24 +42,28 @@ How this works:
    merge requests in the project. If the user does not have that permission, show an error.
 1. For each valid group reference, check that the maximum role value is Developer or higher.
    For each group reference that has a value lower than Developer, show an error.
-1. For each valid group reference, check that they group contains at least one user with
+1. For each valid group reference, check that the group contains at least one user with
    permission to approve merge requests. For any group reference containing zero users with
    permission to approve merge requests, show an error.
 
 ## Approvals do not show
 
-The [`CODEOWNERS` file](_index.md#codeowners-file) must be present in the target branch before the
-merge request is created.
+The [`CODEOWNERS` file](_index.md#codeowners-file) must be present in the target branch.
 
-Code Owner approval rules only update when the merge request is created.
-If you update the `CODEOWNERS` file, close the merge request and create a new one.
+Code Owner approval rules update when:
+
+- You create or update the merge request.
+- You push commits to the source branch.
+- You push an updated `CODEOWNERS` file to a protected target branch.
+
+If approvals still do not show after you change the `CODEOWNERS` file, push a new commit to the
+source branch or edit the merge request to refresh them.
 
 ## Approvals shown as optional
 
 A Code Owner approval rule is optional if any of these conditions are true:
 
-- The user or group is not a member of the project.
-  Code Owners [cannot inherit members from parent groups](https://gitlab.com/gitlab-org/gitlab/-/issues/288851/).
+- The user or group is not [eligible to be a Code Owner](reference.md#eligible-code-owners).
 - The user or group is [malformed or inaccessible](advanced.md#malformed-owners).
 - [Code Owner approval on a protected branch](../repository/branches/protected.md#require-code-owner-approval) has not been set up.
 - The section is [marked as optional](reference.md#optional-sections).
@@ -98,7 +98,7 @@ The workaround is to check that the group or user has been invited to the projec
 
 ## `CODEOWNERS` not updated when user or group names change
 
-When a user or group change their names, the `CODEOWNERS` isn't automatically updated with the new names.
+When a user or group changes their names, the `CODEOWNERS` isn't automatically updated with the new names.
 To enter the new names, you must edit the file.
 
 Organizations using SAML SSO can [set usernames](../../../integration/saml.md#set-a-username) to
@@ -106,15 +106,12 @@ prevent users from changing their usernames.
 
 ## Incompatibility with Global group memberships locks
 
-The Code Owners feature requires direct group memberships to projects.
-When Global group memberships locks are enabled, they prevent groups from being invited as direct members to projects.
-This creates an incompatibility between the two features.
+When the global [SAML](../../group/saml_sso/group_sync.md#global-saml-group-memberships-lock)
+or [LDAP](../../../administration/auth/ldap/ldap_synchronization.md#global-ldap-group-memberships-lock)
+group memberships lock is enabled, you can't invite a group as a direct member of a project.
 
-When the Global [SAML](../../group/saml_sso/group_sync.md#global-saml-group-memberships-lock) or [LDAP](../../../administration/auth/ldap/ldap_synchronization.md#global-ldap-group-memberships-lock) group memberships lock is enabled, you can't use groups or subgroups as Code Owners.
+To work around this issue:
 
-If you enabled either Global SAML or LDAP group memberships lock, you have the following options:
-
-- Use individual users as Code Owners instead of groups.
-- If using group-based Code Owners is a higher priority, disable the Global group memberships lock.
-
-Support for inherited group members is proposed in [issue 288851](https://gitlab.com/gitlab-org/gitlab/-/issues/288851).
+- In GitLab 18.6 and later, to use a group as a Code Owner,
+  [invite the group to a parent group of the project](advanced.md#groups-shared-with-parent-groups).
+- In GitLab 18.5 and earlier, use individual users as Code Owners, or turn off the global group memberships lock.

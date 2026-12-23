@@ -2,7 +2,6 @@
 
 module Sbom
   class OccurrenceRef < ::SecApplicationRecord
-    include EachBatch
     include Ci::Partitionable::AssociationFinder
     include ::Elastic::ApplicationVersionedSearch
 
@@ -32,6 +31,8 @@ module Sbom
       optional: true
     partitionable_belongs_to_loader :pipeline
 
+    enum :reachability, ::Enums::Sbom.reachability_types, suffix: true
+
     validates :commit_sha, presence: true, length: { maximum: 64 }
     validates :sbom_occurrence_id, presence: true
     validates :security_project_tracked_context_id, presence: true
@@ -44,9 +45,40 @@ module Sbom
       preload(
         :tracked_context,
         { project: :namespace },
-        { occurrence: [:source, :component, :component_version, :project, { vulnerabilities: :vulnerability_read }] }
+        { occurrence: [:source, :component, :component_version, :project] }
       )
     }
+
+    # Returns { sbom_occurrence_id => reachability } over the refs a dependency list request is
+    # scoped to. Unscoped requests prefer the default branch, like the Elasticsearch-backed list,
+    # and fall back to any ref for occurrences that are only tracked elsewhere. Occurrences without
+    # refs are absent, so callers fall back to the occurrence value.
+    def self.reachability_by_occurrence(occurrence_ids, tracked_context_ids: nil, tracked_refs_scope: nil)
+      refs = by_occurrence(occurrence_ids).joins(:tracked_context, :occurrence)
+
+      if tracked_context_ids.present?
+        refs = refs.by_tracked_context(tracked_context_ids)
+      elsif tracked_refs_scope == :default_branches
+        refs = refs.merge(::Security::ProjectTrackedContext.default_refs)
+      end
+
+      prefer_default = tracked_context_ids.blank? && tracked_refs_scope.nil?
+
+      rows = refs.pluck(:sbom_occurrence_id, ::Sbom::Occurrence.ref_reachability, ::Security::ProjectTrackedContext.arel_table[:is_default]) # rubocop:disable Database/AvoidUsingPluckWithoutLimit -- bounded by the batch of occurrence ids
+
+      rows.group_by(&:first).transform_values do |occurrence_rows|
+        occurrence_rows = occurrence_rows.select(&:third).presence || occurrence_rows if prefer_default
+
+        strongest_reachability(occurrence_rows.map { |row| ::Enums::Sbom.reachability_types.key(row.second) })
+      end
+    end
+
+    def self.strongest_reachability(reachabilities)
+      return ::Enums::Sbom::IN_USE.to_s if reachabilities.include?(::Enums::Sbom::IN_USE.to_s)
+      return ::Enums::Sbom::NOT_FOUND.to_s if reachabilities.include?(::Enums::Sbom::NOT_FOUND.to_s)
+
+      ::Enums::Sbom::UNKNOWN.to_s
+    end
 
     def self.generate_es_parent(project)
       "group_#{project.namespace.root_ancestor.id}"

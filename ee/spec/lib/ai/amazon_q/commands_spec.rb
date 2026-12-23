@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
-RSpec.describe Ai::AmazonQ::Commands, feature_category: :duo_chat do
+RSpec.describe Ai::AmazonQ::Commands, feature_category: :chat_engine do
   describe 'MERGE_REQUEST_SUBCOMMANDS' do
     it 'does not include deprecated test command' do
       expect(described_class::MERGE_REQUEST_SUBCOMMANDS).not_to include('test')

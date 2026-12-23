@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe DashboardEnvironmentsSerializer, feature_category: :continuous_delivery do
   describe '.represent' do
     it 'returns an empty array when there are no projects' do
-      current_user = create(:user)
+      current_user = build_stubbed(:user)
       projects = []
 
       result = described_class.new(current_user: current_user).represent(projects)
@@ -14,34 +14,35 @@ RSpec.describe DashboardEnvironmentsSerializer, feature_category: :continuous_de
     end
 
     it 'includes project attributes' do
-      current_user = create(:user)
+      current_user = build_stubbed(:user)
       project = create(:project)
       create(:environment, project: project, state: :available)
       projects = [project]
 
       result = described_class.new(current_user: current_user).represent(projects)
 
-      expect(result.first.keys.sort).to eq([:avatar_url, :environments, :id, :name, :namespace, :remove_path, :web_url])
+      expect(result.first.keys.sort).to eq(
+        [:avatar_url, :environments, :id, :name, :namespace, :remove_path, :web_path, :web_url]
+      )
     end
 
-    it 'does not have N+1 queries when rendering multiple projects' do
+    it 'does not have N+1 queries when rendering multiple projects', :request_store do
       user = create(:user)
 
-      project1 = create(:project)
-      project1.add_developer(user)
+      project1 = create(:project, developers: user)
       create(:environment, project: project1, state: :available)
 
       control = ActiveRecord::QueryRecorder.new do
         described_class.new(current_user: user).represent([project1])
       end
 
-      project2 = create(:project)
-      project2.add_developer(user)
+      project2 = create(:project, developers: user)
       create(:environment, project: project2, state: :available)
 
+      # +1: resolving project access checks each project's memberships and shares (!263759).
       expect do
         described_class.new(current_user: user).represent([project1, project2])
-      end.not_to exceed_query_limit(control)
+      end.not_to exceed_query_limit(control).with_threshold(1)
     end
 
     it 'preloads only relevant ci_builds and does not result in N+1' do

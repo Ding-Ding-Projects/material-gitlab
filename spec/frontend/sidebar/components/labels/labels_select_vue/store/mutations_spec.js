@@ -26,15 +26,21 @@ describe('LabelsSelect Mutations', () => {
   });
 
   describe(`${types.TOGGLE_DROPDOWN_CONTENTS}`, () => {
-    it('toggles value of `state.showDropdownButton` when `state.dropdownOnly` is false', () => {
-      const state = {
-        dropdownOnly: false,
-        showDropdownButton: false,
-        variant: 'sidebar',
-      };
-      mutations[types.TOGGLE_DROPDOWN_CONTENTS](state);
+    describe('when the variant is sidebar', () => {
+      let state;
 
-      expect(state.showDropdownButton).toBe(true);
+      beforeEach(() => {
+        state = {
+          dropdownOnly: false,
+          showDropdownButton: false,
+          variant: 'sidebar',
+        };
+        mutations[types.TOGGLE_DROPDOWN_CONTENTS](state);
+      });
+
+      it('toggles value of `state.showDropdownButton`', () => {
+        expect(state.showDropdownButton).toBe(true);
+      });
     });
 
     it('toggles value of `state.showDropdownContents`', () => {
@@ -46,14 +52,20 @@ describe('LabelsSelect Mutations', () => {
       expect(state.showDropdownContents).toBe(true);
     });
 
-    it('sets value of `state.showDropdownContentsCreateView` to `false` when `showDropdownContents` is true', () => {
-      const state = {
-        showDropdownContents: false,
-        showDropdownContentsCreateView: true,
-      };
-      mutations[types.TOGGLE_DROPDOWN_CONTENTS](state);
+    describe('when the mutation reveals the dropdown contents', () => {
+      let state;
 
-      expect(state.showDropdownContentsCreateView).toBe(false);
+      beforeEach(() => {
+        state = {
+          showDropdownContents: false,
+          showDropdownContentsCreateView: true,
+        };
+        mutations[types.TOGGLE_DROPDOWN_CONTENTS](state);
+      });
+
+      it('sets value of `state.showDropdownContentsCreateView` to `false`', () => {
+        expect(state.showDropdownContentsCreateView).toBe(false);
+      });
     });
   });
 

@@ -8,6 +8,7 @@ class UserDetail < ApplicationRecord
   belongs_to :bot_namespace, class_name: 'Namespace', optional: true, inverse_of: :bot_user_details
   belongs_to :provisioned_by_group, class_name: 'Group', optional: true, inverse_of: :provisioned_user_details
   belongs_to :provisioned_by_project, class_name: 'Project', optional: true, inverse_of: :provisioned_user_details
+  belongs_to :provisioned_by_user, class_name: 'User', optional: true, inverse_of: :provisioned_agent_details
 
   scope :project_provisioned, -> { where.not(provisioned_by_project_id: nil) }
 
@@ -21,6 +22,7 @@ class UserDetail < ApplicationRecord
 
   validate :bot_namespace_user_type, if: :bot_namespace_id_changed?
   validate :provisioning_source_mutually_exclusive
+  validate :personal_agent_owner, if: :provisioned_by_user_id_changed?
 
   ignore_column :email_reset_offered_at, remove_after: '2026-01-16', remove_with: '18.8'
 
@@ -92,8 +94,22 @@ class UserDetail < ApplicationRecord
   validates :github, length: { maximum: DEFAULT_FIELD_LENGTH }, allow_blank: true
 
   # Use Sanitizable concern when feature flag is enabled
-  sanitizes! :bluesky, :discord, :linkedin, :mastodon, :orcid, :twitter, :website_url, :github,
-    if: -> { Feature.enabled?(:validate_sanitizable_user_details, user) }
+  sanitizes! :bluesky,
+    if: -> { Feature.enabled?(:validate_sanitizable_user_details, user) && bluesky_changed? }
+  sanitizes! :discord,
+    if: -> { Feature.enabled?(:validate_sanitizable_user_details, user) && discord_changed? }
+  sanitizes! :linkedin,
+    if: -> { Feature.enabled?(:validate_sanitizable_user_details, user) && linkedin_changed? }
+  sanitizes! :mastodon,
+    if: -> { Feature.enabled?(:validate_sanitizable_user_details, user) && mastodon_changed? }
+  sanitizes! :orcid,
+    if: -> { Feature.enabled?(:validate_sanitizable_user_details, user) && orcid_changed? }
+  sanitizes! :twitter,
+    if: -> { Feature.enabled?(:validate_sanitizable_user_details, user) && twitter_changed? }
+  sanitizes! :website_url,
+    if: -> { Feature.enabled?(:validate_sanitizable_user_details, user) && website_url_changed? }
+  sanitizes! :github,
+    if: -> { Feature.enabled?(:validate_sanitizable_user_details, user) && github_changed? }
 
   # New sanitization for location/company (when feature flag is enabled)
   before_validation :sanitize_location_and_company, if: -> { Feature.enabled?(:validate_sanitizable_user_details, user) }
@@ -122,15 +138,25 @@ class UserDetail < ApplicationRecord
   private
 
   def sanitize_attrs
-    %i[bluesky discord linkedin mastodon orcid twitter github].each do |attr|
+    unvalidated_attrs = %i[location company]
+
+    # Preserve & because Sanitize.clean encodes it as &amp;, which Sanitizable validation rejects
+    %i[bluesky discord linkedin mastodon orcid twitter github location company website_url].each do |attr|
       value = self[attr]
-      self[attr] = Sanitize.clean(value) if value.present?
+      next if value.blank?
+
+      cleaned = Sanitize.clean(value).gsub('&amp;', '&')
+      self[attr] = unvalidated_attrs.include?(attr) ? cleaned : preserve_angle_brackets(value, cleaned)
     end
-    # location, company, website_url: preserve & (Sanitize.clean encodes & as &amp; which breaks URLs)
-    %i[location company website_url].each do |attr|
-      value = self[attr]
-      self[attr] = Sanitize.clean(value).gsub('&amp;', '&') if value.present?
-    end
+  end
+
+  # Store what Sanitizable.sanitize would, so < and > stay valid once the flag is on.
+  # Keep `cleaned` if a second pass changes the result, e.g. <<b>script> would become a raw tag.
+  def preserve_angle_brackets(value, cleaned)
+    return cleaned unless value == CGI.unescapeHTML(value)
+
+    sanitized = CGI.unescapeHTML(Sanitize.fragment(value))
+    sanitized == CGI.unescapeHTML(Sanitize.fragment(sanitized)) ? sanitized : cleaned
   end
 
   def sanitize_location_and_company
@@ -170,9 +196,21 @@ class UserDetail < ApplicationRecord
   end
 
   def provisioning_source_mutually_exclusive
-    return unless provisioned_by_group_id.present? && provisioned_by_project_id.present?
+    return unless [provisioned_by_group_id, provisioned_by_project_id, provisioned_by_user_id].compact.size > 1
 
-    errors.add(:base, _('User cannot be provisioned by both group and project'))
+    errors.add(:base, _('User can only be provisioned by one group, project, or user'))
+  end
+
+  def personal_agent_owner
+    return if provisioned_by_user_id.nil?
+
+    if provisioned_by_user_id == user_id
+      errors.add(:base, _('User cannot be provisioned by themselves'))
+    elsif !user&.service_account?
+      errors.add(:base, _('Only service accounts can be provisioned by a user'))
+    elsif !provisioned_by_user&.human?
+      errors.add(:base, _('Service accounts can only be provisioned by a human user'))
+    end
   end
 end
 

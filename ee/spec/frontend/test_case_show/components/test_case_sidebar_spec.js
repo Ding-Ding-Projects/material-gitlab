@@ -75,7 +75,7 @@ describe('TestCaseSidebar', () => {
 
       expect(wrapper.emitted('sidebar-toggle')).toBeUndefined();
 
-      findLabelsSelectWidget().vm.$emit('toggleCollapse');
+      findLabelsSelectWidget().vm.$emit('toggle-collapse');
 
       expect(wrapper.emitted('sidebar-toggle')).toHaveLength(1);
     });
@@ -151,20 +151,22 @@ describe('TestCaseSidebar', () => {
       expect(findProjectSelect().exists()).toBe(false);
     });
 
-    it('emits "sidebar-toggle" on dropdown-close when the sidebar has been expanded by click', () => {
-      createComponent({
-        sidebarExpanded: false,
+    describe('when the sidebar has been expanded by click', () => {
+      it('emits "sidebar-toggle" on dropdown-close', () => {
+        createComponent({
+          sidebarExpanded: false,
+        });
+
+        expect(wrapper.emitted('sidebar-toggle')).toBeUndefined();
+
+        findLabelsSelectWidget().vm.$emit('toggle-collapse');
+
+        expect(wrapper.emitted('sidebar-toggle')).toHaveLength(1);
+
+        findProjectSelect().vm.$emit('dropdown-close');
+
+        expect(wrapper.emitted('sidebar-toggle')).toHaveLength(2);
       });
-
-      expect(wrapper.emitted('sidebar-toggle')).toBeUndefined();
-
-      findLabelsSelectWidget().vm.$emit('toggleCollapse');
-
-      expect(wrapper.emitted('sidebar-toggle')).toHaveLength(1);
-
-      findProjectSelect().vm.$emit('dropdown-close');
-
-      expect(wrapper.emitted('sidebar-toggle')).toHaveLength(2);
     });
 
     it('dispatches click event on move test case button', async () => {

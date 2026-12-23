@@ -48,7 +48,7 @@ fragment Release on Release {
   commit {
     id
     sha
-    webUrl
+    webPath
     title
   }
   author {

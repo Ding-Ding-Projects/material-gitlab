@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Kubernetes::Kubeconfig::Entry::Cluster do
+RSpec.describe Gitlab::Kubernetes::Kubeconfig::Entry::Cluster, feature_category: :deployment_management do
   describe '#to_h' do
     let(:name) { 'name' }
     let(:url) { 'url' }

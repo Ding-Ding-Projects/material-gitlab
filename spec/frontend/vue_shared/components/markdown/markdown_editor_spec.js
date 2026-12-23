@@ -7,6 +7,7 @@ import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import {
   EDITING_MODE_MARKDOWN_FIELD,
   EDITING_MODE_CONTENT_EDITOR,
+  EDITING_MODE_EVENTS,
   CLEAR_AUTOSAVE_ENTRY_EVENT,
   CONTENT_EDITOR_READY_EVENT,
   MARKDOWN_EDITOR_READY_EVENT,
@@ -156,16 +157,24 @@ describe('vue_shared/component/markdown/markdown_editor', () => {
     );
   });
 
-  it('enables content editor switcher when contentEditorEnabled prop is true', () => {
-    buildWrapper({ propsData: { enableContentEditor: true } });
+  describe('when enableContentEditor is true', () => {
+    beforeEach(() => {
+      buildWrapper({ propsData: { enableContentEditor: true } });
+    });
 
-    expect(findMarkdownField().props('showContentEditorSwitcher')).toBe(true);
+    it('enables content editor switcher', () => {
+      expect(findMarkdownField().props('showContentEditorSwitcher')).toBe(true);
+    });
   });
 
-  it('hides content editor switcher when contentEditorEnabled prop is false', () => {
-    buildWrapper({ propsData: { enableContentEditor: false } });
+  describe('when enableContentEditor is false', () => {
+    beforeEach(() => {
+      buildWrapper({ propsData: { enableContentEditor: false } });
+    });
 
-    expect(findMarkdownField().text()).not.toContain('Switch to rich text editing');
+    it('hides content editor switcher', () => {
+      expect(findMarkdownField().text()).not.toContain('Switch to rich text editing');
+    });
   });
 
   it('passes codeSuggestionsConfig as a single prop to markdown field component', () => {
@@ -233,32 +242,48 @@ describe('vue_shared/component/markdown/markdown_editor', () => {
   });
 
   describe('disabled', () => {
-    it('disables markdown field when disabled prop is true', () => {
-      buildWrapper({ propsData: { disabled: true } });
+    describe('when disabled prop is true', () => {
+      beforeEach(() => {
+        buildWrapper({ propsData: { disabled: true } });
+      });
 
-      expect(findMarkdownField().find('textarea').attributes('disabled')).toBeDefined();
+      it('disables markdown field', () => {
+        expect(findMarkdownField().find('textarea').attributes('disabled')).toBeDefined();
+      });
     });
 
-    it('enables markdown field when disabled prop is false', () => {
-      buildWrapper({ propsData: { disabled: false } });
+    describe('when disabled prop is false', () => {
+      beforeEach(() => {
+        buildWrapper({ propsData: { disabled: false } });
+      });
 
-      expect(findMarkdownField().find('textarea').attributes('disabled')).toBe(undefined);
+      it('enables markdown field', () => {
+        expect(findMarkdownField().find('textarea').attributes('disabled')).toBe(undefined);
+      });
     });
 
-    it('disables content editor when disabled prop is true', async () => {
-      buildWrapper({ propsData: { disabled: true } });
+    describe('when disabled prop is true and the content editor is enabled', () => {
+      beforeEach(async () => {
+        buildWrapper({ propsData: { disabled: true } });
 
-      await enableContentEditor();
+        await enableContentEditor();
+      });
 
-      expect(findContentEditor().props('editable')).toBe(false);
+      it('disables content editor', () => {
+        expect(findContentEditor().props('editable')).toBe(false);
+      });
     });
 
-    it('enables content editor when disabled prop is false', async () => {
-      buildWrapper({ propsData: { disabled: false } });
+    describe('when disabled prop is false and the content editor is enabled', () => {
+      beforeEach(async () => {
+        buildWrapper({ propsData: { disabled: false } });
 
-      await enableContentEditor();
+        await enableContentEditor();
+      });
 
-      expect(findContentEditor().props('editable')).toBe(true);
+      it('enables content editor', () => {
+        expect(findContentEditor().props('editable')).toBe(true);
+      });
     });
   });
 
@@ -302,15 +327,15 @@ describe('vue_shared/component/markdown/markdown_editor', () => {
     });
 
     describe('when hideModeSwitcher is true', () => {
-      it('hides the content editor switcher in markdown field', () => {
+      beforeEach(() => {
         buildWrapper({ propsData: { enableContentEditor: true, hideModeSwitcher: true } });
+      });
 
+      it('hides the content editor switcher in markdown field', () => {
         expect(findMarkdownField().props('showContentEditorSwitcher')).toBe(false);
       });
 
       it('passes hideModeSwitcher to content editor', async () => {
-        buildWrapper({ propsData: { hideModeSwitcher: true } });
-
         await enableContentEditor();
 
         expect(findContentEditor().props('hideModeSwitcher')).toBe(true);
@@ -319,13 +344,18 @@ describe('vue_shared/component/markdown/markdown_editor', () => {
   });
 
   describe('autosize', () => {
-    it('autosizes the textarea when the value changes from outside the component', async () => {
-      buildWrapper();
-      wrapper.setProps({ value: 'Lots of newlines\n\n\n\n\n\n\nMore content\n\n\nand newlines' });
+    describe('when the value changes from outside the component', () => {
+      beforeEach(async () => {
+        buildWrapper();
+        wrapper.setProps({ value: 'Lots of newlines\n\n\n\n\n\n\nMore content\n\n\nand newlines' });
 
-      await nextTick();
-      await waitForPromises();
-      expect(Autosize.update).toHaveBeenCalled();
+        await nextTick();
+        await waitForPromises();
+      });
+
+      it('autosizes the textarea', () => {
+        expect(Autosize.update).toHaveBeenCalled();
+      });
     });
 
     it('does not autosize the textarea if markdown editor is disabled', async () => {
@@ -428,7 +458,7 @@ describe('vue_shared/component/markdown/markdown_editor', () => {
         'data-supports-quick-actions': 'true',
       }),
     );
-    expect(findTextarea().attributes('data-can-suggest')).toBeUndefined();
+    expect(findTextarea().attributes('data-can-suggest')).toBe('false');
 
     expect(findTextarea().element.value).toBe(value);
   });
@@ -439,46 +469,165 @@ describe('vue_shared/component/markdown/markdown_editor', () => {
     expect(findTextarea().attributes('data-noteable-type')).toBe('MergeRequest');
   });
 
+  it('renders thread participants on the textarea for the plain text autocomplete', () => {
+    buildWrapper({ propsData: { threadParticipants: ['arlie', 'deloras'] } });
+
+    expect(findTextarea().attributes('data-thread-participants')).toBe('["arlie","deloras"]');
+  });
+
+  it('renders no thread participants on the textarea outside a thread', () => {
+    buildWrapper();
+
+    expect(findTextarea().attributes('data-thread-participants')).toBeUndefined();
+  });
+
   it('renders data on textarea for can suggest', () => {
     buildWrapper({ propsData: { codeSuggestionsConfig: { canSuggest: true, lines: [] } } });
 
     expect(findTextarea().attributes('data-can-suggest')).toBe('true');
   });
 
-  it(`emits ${EDITING_MODE_CONTENT_EDITOR} event when enable-content-editor emitted from markdown editor`, async () => {
-    buildWrapper();
+  describe('when the markdown field emits enable-content-editor', () => {
+    beforeEach(async () => {
+      buildWrapper();
 
-    await enableContentEditor();
+      await enableContentEditor();
+    });
 
-    expect(wrapper.emitted(EDITING_MODE_CONTENT_EDITOR)).toHaveLength(1);
+    it('emits `content-editor`', () => {
+      expect(wrapper.emitted(EDITING_MODE_EVENTS[EDITING_MODE_CONTENT_EDITOR])).toHaveLength(1);
+    });
   });
 
-  it(`emits ${EDITING_MODE_MARKDOWN_FIELD} event when \`enable-markdown-editor\` emitted from content editor`, async () => {
-    buildWrapper();
+  describe('when the parent guards a switch to rich text', () => {
+    let beforeContentEditor;
 
-    await enableContentEditor();
-    await enableMarkdownEditor();
+    beforeEach(() => {
+      beforeContentEditor = jest.fn();
+    });
 
-    expect(wrapper.emitted(EDITING_MODE_MARKDOWN_FIELD)).toHaveLength(2);
+    describe('when the parent declines', () => {
+      beforeEach(async () => {
+        beforeContentEditor.mockResolvedValue(false);
+        buildWrapper({ propsData: { beforeContentEditor } });
+
+        await findTextarea().setValue('Unsaved plain text');
+        findMarkdownField().vm.$emit('enable-content-editor');
+        await waitForPromises();
+      });
+
+      it('keeps the plain text draft', () => {
+        expect(beforeContentEditor).toHaveBeenCalledWith('Unsaved plain text');
+        expect(findTextarea().element.value).toBe('Unsaved plain text');
+        expect(findContentEditor().exists()).toBe(false);
+      });
+    });
+
+    describe('when the parent confirms', () => {
+      beforeEach(async () => {
+        beforeContentEditor.mockResolvedValue(true);
+        buildWrapper({ propsData: { beforeContentEditor } });
+
+        findMarkdownField().vm.$emit('enable-content-editor');
+        await waitForPromises();
+      });
+
+      it('enters rich text', () => {
+        expect(findContentEditor().exists()).toBe(true);
+      });
+    });
+  });
+
+  describe('recovering collaborative content before debounced updates', () => {
+    let richText;
+
+    beforeEach(async () => {
+      richText = 'Latest rich text edit';
+      buildWrapper({
+        propsData: { collaborationProvider: {} },
+        stubs: {
+          ContentEditor: stubComponent(ContentEditor, {
+            methods: { getSerializedContent: () => richText },
+          }),
+        },
+      });
+      findMarkdownField().vm.$emit('enable-content-editor');
+      await nextTick();
+    });
+
+    it('returns the latest rich text edit from getMarkdown', () => {
+      expect(wrapper.vm.getMarkdown()).toBe('Latest rich text edit');
+    });
+
+    describe('when switching to plain text', () => {
+      beforeEach(async () => {
+        findContentEditor().vm.$emit('enable-markdown-editor');
+        await nextTick();
+      });
+
+      it('preserves the latest edit', () => {
+        expect(findTextarea().element.value).toBe('Latest rich text edit');
+        expect(wrapper.emitted('input')).toContainEqual(['Latest rich text edit']);
+      });
+    });
+
+    describe('when the rich text editor has not loaded its document', () => {
+      beforeEach(() => {
+        richText = null;
+      });
+
+      it('returns the known content from getMarkdown', () => {
+        expect(wrapper.vm.getMarkdown()).toBe(value);
+      });
+
+      describe('when switching to plain text', () => {
+        beforeEach(async () => {
+          findContentEditor().vm.$emit('enable-markdown-editor');
+          await nextTick();
+        });
+
+        it('keeps the known content', () => {
+          expect(findTextarea().element.value).toBe(value);
+        });
+      });
+    });
+  });
+
+  describe('when the content editor emits enable-markdown-editor', () => {
+    beforeEach(async () => {
+      buildWrapper();
+
+      await enableContentEditor();
+      await enableMarkdownEditor();
+    });
+
+    it('emits `markdown-field`', () => {
+      expect(wrapper.emitted(EDITING_MODE_EVENTS[EDITING_MODE_MARKDOWN_FIELD])).toHaveLength(2);
+    });
   });
 
   it('emits initial editing mode on mount so parents can sync custom UI', () => {
     buildWrapper();
 
-    expect(wrapper.emitted(EDITING_MODE_MARKDOWN_FIELD)).toHaveLength(1);
-    expect(wrapper.emitted(EDITING_MODE_CONTENT_EDITOR)).toBeUndefined();
+    expect(wrapper.emitted(EDITING_MODE_EVENTS[EDITING_MODE_MARKDOWN_FIELD])).toHaveLength(1);
+    expect(wrapper.emitted(EDITING_MODE_EVENTS[EDITING_MODE_CONTENT_EDITOR])).toBeUndefined();
   });
 
-  describe(`when editingMode is ${EDITING_MODE_MARKDOWN_FIELD}`, () => {
-    it('emits input event when markdown field textarea changes', async () => {
-      buildWrapper();
+  describe(`with editingMode ${EDITING_MODE_MARKDOWN_FIELD}`, () => {
+    describe('when markdown field textarea changes', () => {
       const newValue = 'new value';
 
-      const textArea = findTextarea();
-      textArea.element.value = newValue;
-      await findTextarea().trigger('input');
+      beforeEach(async () => {
+        buildWrapper();
 
-      expect(wrapper.emitted('input')).toEqual([[value, true], [newValue]]);
+        const textArea = findTextarea();
+        textArea.element.value = newValue;
+        await findTextarea().trigger('input');
+      });
+
+      it('emits input event', () => {
+        expect(wrapper.emitted('input')).toEqual([[value, true], [newValue]]);
+      });
     });
 
     it('autosaves the markdown value to local storage', async () => {
@@ -527,6 +676,12 @@ describe('vue_shared/component/markdown/markdown_editor', () => {
         );
       });
 
+      it('passes the thread participants to the content editor', async () => {
+        await wrapper.setProps({ threadParticipants: ['arlie'] });
+
+        expect(findContentEditor().props('threadParticipants')).toEqual(['arlie']);
+      });
+
       it('adds hidden field with current markdown', () => {
         const hiddenField = wrapper.find(`#${formFieldId}`);
 
@@ -545,10 +700,12 @@ describe('vue_shared/component/markdown/markdown_editor', () => {
     });
   });
 
-  describe('when contentEditor is disabled', () => {
-    it('resets the editingMode to markdownField', () => {
+  describe('when the content editor is disabled', () => {
+    beforeEach(() => {
       buildWrapper({ propsData: { autosaveKey: 'issue/1234', enableContentEditor: false } });
+    });
 
+    it('resets the editingMode to markdownField', () => {
       expect(wrapper.vm.editingMode).toBe(EDITING_MODE_MARKDOWN_FIELD);
     });
   });
@@ -572,12 +729,16 @@ describe('vue_shared/component/markdown/markdown_editor', () => {
       });
     });
 
-    it('emits input event when content editor emits change event', async () => {
+    describe('when content editor emits change event', () => {
       const newValue = 'new value';
 
-      await findContentEditor().vm.$emit('change', { markdown: newValue });
+      beforeEach(async () => {
+        await findContentEditor().vm.$emit('change', { markdown: newValue });
+      });
 
-      expect(wrapper.emitted('input')).toEqual([[value, true], [newValue]]);
+      it('emits input event', () => {
+        expect(wrapper.emitted('input')).toEqual([[value, true], [newValue]]);
+      });
     });
 
     it('autosaves the content editor value to local storage', async () => {
@@ -664,58 +825,148 @@ describe('vue_shared/component/markdown/markdown_editor', () => {
     });
   });
 
+  describe('focus when switching editing modes', () => {
+    let focusContentEditor;
+
+    const buildWrapperWithFocusSpy = () => {
+      focusContentEditor = jest.fn();
+      buildWrapper({
+        attachTo: document.body,
+        stubs: {
+          ContentEditor: stubComponent(ContentEditor, { methods: { focus: focusContentEditor } }),
+        },
+      });
+    };
+
+    describe('when the rich text editor initializes on load', () => {
+      beforeEach(() => {
+        window.gon = { text_editor: 'rich_text_editor' };
+        buildWrapperWithFocusSpy();
+
+        findContentEditor().vm.$emit('initialized');
+      });
+
+      it('does not focus the rich text editor', () => {
+        expect(focusContentEditor).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when switching to the rich text editor', () => {
+      beforeEach(async () => {
+        buildWrapperWithFocusSpy();
+
+        findMarkdownField().vm.$emit('enable-content-editor');
+        await nextTick();
+      });
+
+      describe('before the rich text editor initializes', () => {
+        it('does not focus the rich text editor', () => {
+          expect(focusContentEditor).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('when the rich text editor initializes', () => {
+        beforeEach(() => {
+          findContentEditor().vm.$emit('initialized');
+        });
+
+        it('focuses the rich text editor', () => {
+          expect(focusContentEditor).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      describe('when switching back to plain text', () => {
+        beforeEach(async () => {
+          findContentEditor().vm.$emit('enable-markdown-editor');
+          await nextTick();
+        });
+
+        it('focuses the textarea', () => {
+          expect(document.activeElement).toBe(findTextarea().element);
+        });
+      });
+    });
+  });
+
   describe('setTemplate', () => {
     beforeEach(() => {});
 
-    it('sets the value of markdown when markdown is empty', async () => {
-      buildWrapper({
-        propsData: { value: '' },
-        stubs: { ContentEditor: ContentEditorStub },
+    describe('when markdown is empty', () => {
+      beforeEach(async () => {
+        buildWrapper({
+          propsData: { value: '' },
+          stubs: { ContentEditor: ContentEditorStub },
+        });
+
+        wrapper.vm.setTemplate('Test template');
+        await nextTick();
       });
 
-      wrapper.vm.setTemplate('Test template');
-      await nextTick();
-
-      expect(findTextarea().element.value).toBe('Test template');
+      it('sets the value of markdown', () => {
+        expect(findTextarea().element.value).toBe('Test template');
+      });
     });
 
-    it('does not set the value of markdown when markdown is not empty and force is false', async () => {
-      buildWrapper({
-        propsData: { value: 'some value' },
-        stubs: { ContentEditor: ContentEditorStub },
+    describe('when markdown is not empty and force is false', () => {
+      beforeEach(async () => {
+        buildWrapper({
+          propsData: { value: 'some value' },
+          stubs: { ContentEditor: ContentEditorStub },
+        });
+
+        wrapper.vm.setTemplate('Test template');
+        await nextTick();
       });
 
-      wrapper.vm.setTemplate('Test template');
-      await nextTick();
-
-      expect(findTextarea().element.value).toBe('some value');
+      it('does not set the value of markdown', () => {
+        expect(findTextarea().element.value).toBe('some value');
+      });
     });
 
-    it('sets the value of markdown when markdown is not empty and force is true', async () => {
-      buildWrapper({
-        propsData: { value: 'some value' },
-        stubs: { ContentEditor: ContentEditorStub },
+    describe('when markdown is not empty and force is true', () => {
+      beforeEach(async () => {
+        buildWrapper({
+          propsData: { value: 'some value' },
+          stubs: { ContentEditor: ContentEditorStub },
+        });
+
+        wrapper.vm.setTemplate('Test template', true);
+        await nextTick();
       });
 
-      wrapper.vm.setTemplate('Test template', true);
-      await nextTick();
-
-      expect(findTextarea().element.value).toBe('Test template');
+      it('sets the value of markdown', () => {
+        expect(findTextarea().element.value).toBe('Test template');
+      });
     });
 
-    it('shows a warning alert when markdown is not empty', async () => {
-      buildWrapper({
-        propsData: { value: 'some value' },
-        stubs: { ContentEditor: ContentEditorStub },
+    describe('when markdown is not empty', () => {
+      beforeEach(async () => {
+        buildWrapper({
+          propsData: { value: 'some value' },
+          stubs: { ContentEditor: ContentEditorStub },
+        });
+
+        wrapper.vm.setTemplate('Test template');
+        await nextTick();
       });
 
-      wrapper.vm.setTemplate('Test template');
-      await nextTick();
+      it('shows a warning alert', () => {
+        expect(wrapper.findComponent(GlAlert).exists()).toBe(true);
+        expect(wrapper.findComponent(GlAlert).text()).toContain(
+          'Applying a template will replace the existing content. Any changes you have made will be lost.',
+        );
+      });
 
-      expect(wrapper.findComponent(GlAlert).exists()).toBe(true);
-      expect(wrapper.findComponent(GlAlert).text()).toContain(
-        'Applying a template will replace the existing content. Any changes you have made will be lost.',
-      );
+      describe('when a collaboration provider arrives', () => {
+        beforeEach(async () => {
+          await wrapper.setProps({ collaborationProvider: {} });
+        });
+
+        it('dismisses the pending confirmation', () => {
+          expect(wrapper.findComponent(GlAlert).exists()).toBe(false);
+          expect(findTextarea().element.value).toBe('some value');
+        });
+      });
     });
   });
 
@@ -755,14 +1006,21 @@ describe('vue_shared/component/markdown/markdown_editor', () => {
       expect(findTextarea().element.value).toBe('existing text\n\nfoo\n\n');
     });
 
-    it('apples focus when no value is given', async () => {
-      buildWrapper({
-        propsData: { value: '' },
+    describe('when no value is given', () => {
+      let focusSpy;
+
+      beforeEach(async () => {
+        buildWrapper({
+          propsData: { value: '' },
+        });
+        focusSpy = jest.spyOn(findTextarea().element, 'focus');
+        wrapper.vm.append();
+        await nextTick();
       });
-      const focusSpy = jest.spyOn(findTextarea().element, 'focus');
-      wrapper.vm.append();
-      await nextTick();
-      expect(focusSpy).toHaveBeenCalled();
+
+      it('applies focus', () => {
+        expect(focusSpy).toHaveBeenCalled();
+      });
     });
   });
 
@@ -792,6 +1050,152 @@ describe('vue_shared/component/markdown/markdown_editor', () => {
 
     it('removes the focus outline on the textarea', () => {
       expect(findTextarea().classes()).toContain('focus-visible:gl-outline-none');
+    });
+  });
+
+  describe('readable width', () => {
+    beforeEach(() => {
+      buildWrapper({ propsData: { readableWidth: true } });
+    });
+
+    it('passes on readable width to content editor', async () => {
+      await enableContentEditor();
+      await nextTick();
+
+      expect(findContentEditor().props().readableWidth).toBe(true);
+    });
+
+    it('passes on readable width to plain text editor', () => {
+      expect(findMarkdownField().props().readableWidth).toBe(true);
+    });
+
+    it('places the textarea in the readable text column', () => {
+      expect(findTextarea().classes()).toContain('md-readable-width-column');
+    });
+  });
+
+  describe('customAlert', () => {
+    const customAlert = {
+      message: 'Custom alert message',
+      variant: 'info',
+      primaryButtonText: 'Primary',
+      secondaryButtonText: 'Secondary',
+      primaryAction: jest.fn(),
+      secondaryAction: jest.fn(),
+      dismiss: jest.fn(),
+    };
+
+    describe('when not immersive', () => {
+      beforeEach(() => {
+        buildWrapper({ propsData: { customAlert } });
+      });
+
+      it('renders the alert', () => {
+        const alert = wrapper.findComponent(GlAlert);
+
+        expect(alert.text()).toBe('Custom alert message');
+        expect(alert.props()).toMatchObject({
+          variant: 'info',
+          primaryButtonText: 'Primary',
+          secondaryButtonText: 'Secondary',
+        });
+      });
+
+      it('passes a primary button link through', async () => {
+        await wrapper.setProps({ customAlert: { ...customAlert, primaryButtonLink: '/history' } });
+
+        expect(wrapper.findComponent(GlAlert).props('primaryButtonLink')).toBe('/history');
+      });
+
+      describe.each`
+        event                 | handler
+        ${'primary-action'}   | ${'primaryAction'}
+        ${'secondary-action'} | ${'secondaryAction'}
+        ${'dismiss'}          | ${'dismiss'}
+      `('when the alert emits $event', ({ event, handler }) => {
+        beforeEach(() => {
+          wrapper.findComponent(GlAlert).vm.$emit(event);
+        });
+
+        it(`calls ${handler}`, () => {
+          expect(customAlert[handler]).toHaveBeenCalled();
+        });
+      });
+
+      it('is dismissible with a dismiss handler', () => {
+        expect(wrapper.findComponent(GlAlert).props('dismissible')).toBe(true);
+      });
+
+      it('is not dismissible without a dismiss handler', async () => {
+        await wrapper.setProps({ customAlert: { ...customAlert, dismiss: undefined } });
+
+        expect(wrapper.findComponent(GlAlert).props('dismissible')).toBe(false);
+      });
+
+      describe('when the customAlert prop is cleared', () => {
+        beforeEach(async () => {
+          await wrapper.setProps({ customAlert: null });
+        });
+
+        it('removes the alert', () => {
+          expect(wrapper.findComponent(GlAlert).exists()).toBe(false);
+        });
+      });
+
+      describe('when applying a template needs confirmation', () => {
+        const templateAlertText =
+          'Applying a template will replace the existing content. Any changes you have made will be lost.';
+
+        beforeEach(async () => {
+          wrapper.vm.setTemplate('Test template');
+          await nextTick();
+        });
+
+        it('shows the confirmation in place of the custom alert', () => {
+          expect(wrapper.findAllComponents(GlAlert)).toHaveLength(1);
+          expect(wrapper.findComponent(GlAlert).text()).toBe(templateAlertText);
+        });
+
+        describe('when the custom alert changes', () => {
+          beforeEach(async () => {
+            await wrapper.setProps({ customAlert: { ...customAlert, message: 'Updated message' } });
+          });
+
+          it('keeps the confirmation', () => {
+            expect(wrapper.findComponent(GlAlert).text()).toBe(templateAlertText);
+          });
+        });
+
+        it('shows the custom alert again once the confirmation is answered', async () => {
+          wrapper.findComponent(GlAlert).vm.$emit('secondary-action');
+          await nextTick();
+
+          expect(wrapper.findComponent(GlAlert).text()).toBe('Custom alert message');
+        });
+      });
+    });
+
+    describe('when immersive in the plain text editor', () => {
+      beforeEach(() => {
+        buildWrapper({ propsData: { customAlert, immersive: true } });
+      });
+
+      it('renders the alert once, inside the markdown field', () => {
+        expect(wrapper.findAllComponents(GlAlert)).toHaveLength(1);
+        expect(findMarkdownField().findComponent(GlAlert).text()).toBe('Custom alert message');
+      });
+    });
+
+    describe('when immersive in the rich text editor', () => {
+      beforeEach(async () => {
+        buildWrapper({ propsData: { customAlert, immersive: true } });
+        await enableContentEditor();
+        await nextTick();
+      });
+
+      it('renders the alert inside the content editor', () => {
+        expect(findContentEditor().findComponent(GlAlert).text()).toBe('Custom alert message');
+      });
     });
   });
 });

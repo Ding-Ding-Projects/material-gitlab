@@ -15,11 +15,8 @@ module Ai
       end
 
       def gitlab_selects_embedding_model?
-        # We need to check the instance type, not a specific feature
-        # For SaaS, ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions) works
-        # For Dedicated, there is no equivalent check, so we have to use Gitlab::Dedicated.dedicated_instance?
         ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions) ||
-          ::Gitlab::Dedicated.dedicated_instance? || # rubocop: disable Gitlab/AvoidGitlabDedicatedInstanceChecks -- see comment above
+          !::Gitlab::AiGateway.self_hosted_enabled_for_dedicated? ||
           !::Gitlab::AiGateway.has_self_hosted_ai_gateway?
       end
 

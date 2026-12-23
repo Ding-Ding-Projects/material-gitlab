@@ -63,7 +63,11 @@ module Telesign
         'IdentityVerification::Phone',
         event,
         user: user,
-        extra: { country_code: phone_number_validation_record.country, status: payload.status }
+        extra: {
+          country_code: phone_number_validation_record.country,
+          international_dial_code: phone_number_validation_record.international_dial_code,
+          status: payload.status
+        }
       )
     end
 

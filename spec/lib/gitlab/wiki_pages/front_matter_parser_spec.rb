@@ -29,10 +29,10 @@ RSpec.describe Gitlab::WikiPages::FrontMatterParser, feature_category: :wiki do
   describe '#parse' do
     subject { parser.parse }
 
-    context 'there is front matter' do
+    context 'when there is front matter' do
       let(:raw_content) { with_front_matter }
 
-      it do
+      it 'parses the front matter and returns the remaining content without an error' do
         is_expected.to have_attributes(
           front_matter: have_correct_front_matter,
           content: content,
@@ -41,10 +41,10 @@ RSpec.describe Gitlab::WikiPages::FrontMatterParser, feature_category: :wiki do
       end
     end
 
-    context 'there is no content' do
+    context 'when there is no content' do
       let(:raw_content) { '' }
 
-      it do
+      it 'returns empty front matter and empty content without an error' do
         is_expected.to have_attributes(
           front_matter: {},
           content: raw_content,
@@ -53,7 +53,7 @@ RSpec.describe Gitlab::WikiPages::FrontMatterParser, feature_category: :wiki do
       end
     end
 
-    context 'the content itself appears to contain frontmatter' do
+    context 'when the content itself appears to contain frontmatter' do
       let(:content) do
         <<~MD.rstrip
         ---
@@ -66,7 +66,7 @@ RSpec.describe Gitlab::WikiPages::FrontMatterParser, feature_category: :wiki do
 
       let(:raw_content) { with_front_matter }
 
-      it do
+      it 'parses only the leading front matter and keeps the embedded block as content' do
         is_expected.to have_attributes(
           front_matter: have_correct_front_matter,
           content: content,
@@ -75,7 +75,7 @@ RSpec.describe Gitlab::WikiPages::FrontMatterParser, feature_category: :wiki do
       end
     end
 
-    context 'there is no front_matter' do
+    context 'when there is no front_matter' do
       let(:raw_content) { content }
 
       it { is_expected.to have_attributes(front_matter: be_empty, content: raw_content) }
@@ -83,10 +83,10 @@ RSpec.describe Gitlab::WikiPages::FrontMatterParser, feature_category: :wiki do
       it { is_expected.to have_attributes(reason: :no_match) }
     end
 
-    context 'default' do
+    context 'with default content' do
       let(:raw_content) { with_front_matter }
 
-      it do
+      it 'parses the front matter and returns no failure reason' do
         is_expected.to have_attributes(
           front_matter: have_correct_front_matter,
           content: content,
@@ -95,14 +95,14 @@ RSpec.describe Gitlab::WikiPages::FrontMatterParser, feature_category: :wiki do
       end
     end
 
-    context 'the end divider is ...' do
+    context 'when the end divider is ...' do
       let(:end_divider) { '...' }
       let(:raw_content) { with_front_matter }
 
       it { is_expected.to have_attributes(front_matter: have_correct_front_matter) }
     end
 
-    context 'the front-matter is not a mapping' do
+    context 'when the front-matter is not a mapping' do
       let(:raw_content) do
         <<~MD
         ---
@@ -116,7 +116,7 @@ RSpec.describe Gitlab::WikiPages::FrontMatterParser, feature_category: :wiki do
       it { is_expected.to have_attributes(reason: :not_mapping) }
     end
 
-    context 'there is nothing in the front-matter block' do
+    context 'when there is nothing in the front-matter block' do
       let(:raw_content) do
         <<~MD
         ---
@@ -128,7 +128,7 @@ RSpec.describe Gitlab::WikiPages::FrontMatterParser, feature_category: :wiki do
       it { is_expected.to have_attributes(reason: :no_match) }
     end
 
-    context 'there is a string in the YAML block' do
+    context 'when there is a string in the YAML block' do
       let(:raw_content) do
         <<~MD
         ---
@@ -141,7 +141,7 @@ RSpec.describe Gitlab::WikiPages::FrontMatterParser, feature_category: :wiki do
       it { is_expected.to have_attributes(reason: :not_mapping) }
     end
 
-    context 'there is dangerous YAML in the block' do
+    context 'when there is dangerous YAML in the block' do
       let(:raw_content) do
         <<~MD
         ---
@@ -154,7 +154,28 @@ RSpec.describe Gitlab::WikiPages::FrontMatterParser, feature_category: :wiki do
       it { is_expected.to have_attributes(reason: :parse_error, error: be_present) }
     end
 
-    context 'there is acceptably long YAML in the front-matter block' do
+    context 'when there is YAML that Psych cannot load in the block' do
+      where(:error_class, :front_matter) do
+        [
+          [Psych::DisallowedInstanceVariables, 'title: !str {str: a, x: 1}'],
+          [Psych::AliasesNotEnabled, "a: &anchor 1\nb: *anchor"],
+          [ArgumentError, 'title: !float x'],
+          [TypeError, 'title: !float ~'],
+          [TypeError, 'title: !str {str: [1], x: 1}']
+        ]
+      end
+
+      with_them do
+        let(:raw_content) { "---\n#{front_matter}\n---\n#{content}\n" }
+
+        it 'returns a parse error', :aggregate_failures do
+          expect { YAML.safe_load(front_matter) }.to raise_error(error_class)
+          is_expected.to have_attributes(reason: :parse_error, error: be_present)
+        end
+      end
+    end
+
+    context 'when there is acceptably long YAML in the front-matter block' do
       let(:raw_content) do
         key = 'title: '
         length = described_class::MAX_FRONT_MATTER_LENGTH - key.size
@@ -170,7 +191,7 @@ RSpec.describe Gitlab::WikiPages::FrontMatterParser, feature_category: :wiki do
       it { is_expected.to have_attributes(front_matter: include(title: be_present)) }
     end
 
-    context 'there is suspiciously long YAML in the front-matter block' do
+    context 'when there is suspiciously long YAML in the front-matter block' do
       let(:raw_content) do
         <<~MD
         ---
@@ -183,7 +204,7 @@ RSpec.describe Gitlab::WikiPages::FrontMatterParser, feature_category: :wiki do
       it { is_expected.to have_attributes(reason: :too_long) }
     end
 
-    context 'TOML front matter' do
+    context 'with TOML front matter' do
       let(:raw_content) do
         <<~MD
         +++
@@ -196,7 +217,7 @@ RSpec.describe Gitlab::WikiPages::FrontMatterParser, feature_category: :wiki do
       it { is_expected.to have_attributes(reason: :not_yaml) }
     end
 
-    context 'TOML style fences, advertised as YAML' do
+    context 'with TOML style fences, advertised as YAML' do
       let(:raw_content) do
         <<~MD
         +++ yaml
@@ -209,7 +230,7 @@ RSpec.describe Gitlab::WikiPages::FrontMatterParser, feature_category: :wiki do
       it { is_expected.to have_attributes(front_matter: include(title: 'My title')) }
     end
 
-    context 'YAML, advertised as something else' do
+    context 'with YAML, advertised as something else' do
       let(:raw_content) do
         <<~MD
         --- toml
@@ -222,7 +243,7 @@ RSpec.describe Gitlab::WikiPages::FrontMatterParser, feature_category: :wiki do
       it { is_expected.to have_attributes(reason: :not_yaml) }
     end
 
-    context 'there is text content in the YAML block, in comments' do
+    context 'when there is text content in the YAML block, in comments' do
       let(:raw_content) do
         <<~MD
         ---
@@ -252,7 +273,7 @@ RSpec.describe Gitlab::WikiPages::FrontMatterParser, feature_category: :wiki do
       it { is_expected.to have_attributes(front_matter: include(foo: 1)) }
     end
 
-    context 'there is text content in the YAML block' do
+    context 'when there is text content in the YAML block' do
       let(:raw_content) do
         <<~MD
         ---

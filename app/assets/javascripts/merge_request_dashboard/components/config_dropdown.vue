@@ -1,6 +1,7 @@
 <script>
 import {
   GlCollapsibleListbox,
+  GlCollapsibleListboxFooter,
   GlToggle,
   GlPopover,
   GlSprintf,
@@ -31,6 +32,7 @@ export default {
   },
   components: {
     GlCollapsibleListbox,
+    GlCollapsibleListboxFooter,
     GlToggle,
     GlPopover,
     GlSprintf,
@@ -157,12 +159,6 @@ export default {
       }
     },
   },
-  i18n: {
-    displayPreferencesPopoverContent: __(
-      `Group your merge requests by %{boldStart}workflow%{boldEnd} or your %{boldStart}role%{boldEnd}, and manage label visibility.`,
-    ),
-    showDraftsPopoverContent: __(`Show or hide draft merge requests in your merge requests list.`),
-  },
 };
 </script>
 
@@ -190,14 +186,12 @@ export default {
         <div class="gl-text-gray-600">{{ item.subText }}</div>
       </template>
       <template #footer>
-        <div
-          class="gl-flex gl-flex-col gl-gap-4 gl-border-t-1 gl-border-t-dropdown-divider gl-px-4 gl-py-3 gl-border-t-solid"
-        >
+        <gl-collapsible-listbox-footer>
           <gl-toggle
             :label="__('Show your drafts')"
             label-position="left"
             :value="preferences.showDrafts"
-            class="gl-justify-between"
+            class="gl-justify-between gl-px-3 gl-py-2"
             data-testid="show-drafts-toggle"
             :is-loading="savingDraftsToggle"
             @change="toggleShowDrafts"
@@ -211,11 +205,11 @@ export default {
             :label="__('Show labels')"
             label-position="left"
             :value="isShowingLabels"
-            class="gl-justify-between"
+            class="gl-justify-between gl-px-3 gl-py-2"
             data-testid="show-labels-toggle"
             @change="toggleShowLabels"
           />
-        </div>
+        </gl-collapsible-listbox-footer>
       </template>
     </gl-collapsible-listbox>
     <user-callout-dismisser feature-name="merge_request_dashboard_display_preferences_popover">
@@ -241,8 +235,10 @@ export default {
               <gl-sprintf
                 :message="
                   shouldShowCallout
-                    ? $options.i18n.displayPreferencesPopoverContent
-                    : $options.i18n.showDraftsPopoverContent
+                    ? __(
+                        'Group your merge requests by %{boldStart}workflow%{boldEnd} or your %{boldStart}role%{boldEnd}, and manage label visibility.',
+                      )
+                    : __('Show or hide draft merge requests in your merge requests list.')
                 "
               >
                 <template #bold="{ content }">

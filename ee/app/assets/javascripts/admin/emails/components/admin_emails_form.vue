@@ -27,14 +27,6 @@ export default {
   },
   csrf,
   inject: ['adminEmailPath', 'adminEmailsAreCurrentlyRateLimited'],
-  i18n: {
-    submitButton: __('Send message'),
-    errorMessage: s__(
-      'AdminEmail|An error occurred fetching the groups and projects. Please refresh the page to try again.',
-    ),
-    noResultsMessage: s__('AdminEmail|No groups or projects found.'),
-    loadingMessage: s__('AdminEmail|Loading groups and projects.'),
-  },
   data() {
     return {
       recipientsSearchTerm: '',
@@ -55,10 +47,10 @@ export default {
     },
     recipientsNoResultsText() {
       if (this.recipientsLoading) {
-        return this.$options.i18n.loadingMessage;
+        return s__('AdminEmail|Loading groups and projects.');
       }
 
-      return this.$options.i18n.noResultsMessage;
+      return s__('AdminEmail|No groups or projects found.');
     },
   },
   methods: {
@@ -163,7 +155,9 @@ export default {
       </template>
       <template #input(recipients)="{ id, value, input, blur }">
         <gl-alert v-if="hasError" class="gl-mb-5" variant="danger" :dismissible="false">{{
-          $options.i18n.errorMessage
+          s__(
+            'AdminEmail|An error occurred fetching the groups and projects. Please refresh the page to try again.',
+          )
         }}</gl-alert>
         <input type="hidden" :name="$options.fields.recipients.inputAttrs.name" :value="value" />
         <gl-collapsible-listbox
@@ -189,7 +183,7 @@ export default {
       category="primary"
       variant="confirm"
       data-testid="submit-button"
-      >{{ $options.i18n.submitButton }}</gl-button
+      >{{ __('Send message') }}</gl-button
     >
   </gl-form>
 </template>

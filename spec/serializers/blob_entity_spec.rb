@@ -3,7 +3,6 @@
 require 'spec_helper'
 
 RSpec.describe BlobEntity do
-  let(:user) { create(:user) }
   let(:project) { create(:project, :repository) }
   let(:blob) { project.commit('master').diffs.diff_files.first.blob }
   let(:request) { EntityRequest.new(project: project, ref: 'master') }
@@ -13,10 +12,10 @@ RSpec.describe BlobEntity do
   end
 
   context 'as json' do
-    subject { entity.as_json }
+    subject(:json) { entity.as_json }
 
     it 'contains needed attributes' do
-      expect(subject).to include({
+      expect(json).to include({
         id: blob.id,
         path: blob.path,
         name: blob.name,

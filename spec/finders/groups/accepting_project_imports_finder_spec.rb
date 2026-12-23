@@ -4,16 +4,16 @@ require 'spec_helper'
 
 RSpec.describe Groups::AcceptingProjectImportsFinder, feature_category: :importers do
   let_it_be(:user) { create(:user) }
-  let_it_be(:group_where_direct_owner) { create(:group) }
+  let_it_be(:group_where_direct_owner) { create(:group, owners: user) }
   let_it_be(:subgroup_of_group_where_direct_owner) { create(:group, parent: group_where_direct_owner) }
-  let_it_be(:group_where_direct_maintainer) { create(:group) }
+  let_it_be(:group_where_direct_maintainer) { create(:group, maintainers: user) }
   let_it_be(:group_where_direct_maintainer_but_cant_create_projects) do
     create(:group, project_creation_level: Gitlab::Access::NO_ONE_PROJECT_ACCESS)
   end
 
-  let_it_be(:group_where_direct_developer_but_developers_cannot_create_projects) { create(:group) }
+  let_it_be(:group_where_direct_developer_but_developers_cannot_create_projects) { create(:group, developers: user) }
   let_it_be(:group_where_direct_developer) do
-    create(:group, project_creation_level: Gitlab::Access::DEVELOPER_PROJECT_ACCESS)
+    create(:group, developers: user, project_creation_level: Gitlab::Access::DEVELOPER_PROJECT_ACCESS)
   end
 
   let_it_be(:shared_with_group_where_direct_owner_as_owner) { create(:group) }
@@ -41,11 +41,6 @@ RSpec.describe Groups::AcceptingProjectImportsFinder, feature_category: :importe
   end
 
   before do
-    group_where_direct_owner.add_owner(user)
-    group_where_direct_maintainer.add_maintainer(user)
-    group_where_direct_developer_but_developers_cannot_create_projects.add_developer(user)
-    group_where_direct_developer.add_developer(user)
-
     create(:group_group_link, :owner,
       shared_with_group: group_where_direct_owner,
       shared_group: shared_with_group_where_direct_owner_as_owner

@@ -9,17 +9,17 @@ RSpec.describe Projects::BranchesByModeService, feature_category: :source_code_m
   let(:finder) { described_class.new(project, params) }
   let(:params) { { mode: 'all' } }
 
-  subject { finder.execute }
+  subject(:execute_result) { finder.execute }
 
   describe '#execute' do
-    context 'page is passed' do
+    context 'when page is passed' do
       let(:page) { (TestEnv::BRANCH_SHA.length.to_f / Kaminari.config.default_per_page).ceil }
       let(:params) { { page: page, mode: 'all', offset: page - 1 } }
 
       it 'uses offset pagination' do
         expect(finder).to receive(:fetch_branches_via_offset_pagination).and_call_original
 
-        branches, prev_page, next_page = subject
+        branches, prev_page, next_page = execute_result
         remaining = TestEnv::BRANCH_SHA.length % Kaminari.config.default_per_page
 
         expect(branches.size).to eq(remaining > 0 ? remaining : 20)
@@ -27,13 +27,13 @@ RSpec.describe Projects::BranchesByModeService, feature_category: :source_code_m
         expect(prev_page).to eq("/#{project.full_path}/-/branches/all?offset=#{page - 2}&page=#{page - 1}")
       end
 
-      context 'but the page does not contain any branches' do
+      context 'and the page does not contain any branches' do
         let(:params) { { page: 100, mode: 'all' } }
 
         it 'uses offset pagination' do
           expect(finder).to receive(:fetch_branches_via_offset_pagination).and_call_original
 
-          branches, prev_page, next_page = subject
+          branches, prev_page, next_page = execute_result
 
           expect(branches).to eq([])
           expect(next_page).to be_nil
@@ -42,13 +42,13 @@ RSpec.describe Projects::BranchesByModeService, feature_category: :source_code_m
       end
     end
 
-    context 'search is passed' do
+    context 'when search is passed' do
       let(:params) { { search: 'feature' } }
 
       it 'uses offset pagination' do
         expect(finder).to receive(:fetch_branches_via_offset_pagination).and_call_original
 
-        branches, prev_page, next_page = subject
+        branches, prev_page, next_page = execute_result
 
         expect(branches.map(&:name)).to match_array(%w[feature feature_conflict])
         expect(next_page).to be_nil
@@ -56,13 +56,13 @@ RSpec.describe Projects::BranchesByModeService, feature_category: :source_code_m
       end
     end
 
-    context 'branch_list_keyset_pagination is disabled' do
+    context 'when branch_list_keyset_pagination is disabled' do
       it 'uses offset pagination' do
         stub_feature_flags(branch_list_keyset_pagination: false)
 
         expect(finder).to receive(:fetch_branches_via_offset_pagination).and_call_original
 
-        branches, prev_page, next_page = subject
+        branches, prev_page, next_page = execute_result
         expected_page_token = ERB::Util.url_encode(TestEnv::BRANCH_SHA.sort[19][0])
 
         expect(branches.size).to eq(20)
@@ -71,13 +71,11 @@ RSpec.describe Projects::BranchesByModeService, feature_category: :source_code_m
       end
     end
 
-    context 'uses gitaly pagination' do
-      before do
-        expect(finder).to receive(:fetch_branches_via_gitaly_pagination).and_call_original
-      end
-
+    context 'when using gitaly pagination' do
       it 'returns branches for the first page' do
-        branches, prev_page, next_page = subject
+        expect(finder).to receive(:fetch_branches_via_gitaly_pagination).and_call_original
+
+        branches, prev_page, next_page = execute_result
         expected_page_token = ERB::Util.url_encode(TestEnv::BRANCH_SHA.sort[19][0])
 
         expect(branches.size).to eq(20)
@@ -90,12 +88,16 @@ RSpec.describe Projects::BranchesByModeService, feature_category: :source_code_m
         let(:params) { { page_token: page_token, mode: 'all', sort: 'name_asc', offset: 1 } }
 
         it 'returns branches for the first page' do
-          branches, prev_page, next_page = subject
+          expect(finder).to receive(:fetch_branches_via_gitaly_pagination).and_call_original
+
+          branches, prev_page, next_page = execute_result
           branch_index = TestEnv::BRANCH_SHA.sort.find_index { |a| a[0] == page_token }
           expected_page_token = ERB::Util.url_encode(TestEnv::BRANCH_SHA.sort[20 + branch_index][0])
 
           expect(branches.size).to eq(20)
-          expect(next_page).to eq("/#{project.full_path}/-/branches/all?offset=2&page_token=#{expected_page_token}&sort=name_asc")
+          expect(next_page).to eq(
+            "/#{project.full_path}/-/branches/all?offset=2&page_token=#{expected_page_token}&sort=name_asc"
+          )
           expect(prev_page).to eq("/#{project.full_path}/-/branches/all?offset=0&page=1&sort=name_asc")
         end
       end
@@ -105,7 +107,9 @@ RSpec.describe Projects::BranchesByModeService, feature_category: :source_code_m
         let(:params) { { page_token: page_token, mode: 'all', sort: 'name_asc', offset: 4 } }
 
         it 'returns branches after the specified branch' do
-          branches, prev_page, next_page = subject
+          expect(finder).to receive(:fetch_branches_via_gitaly_pagination).and_call_original
+
+          branches, prev_page, next_page = execute_result
 
           expect(branches.size).to eq(15)
           expect(next_page).to be_nil
@@ -114,7 +118,7 @@ RSpec.describe Projects::BranchesByModeService, feature_category: :source_code_m
       end
     end
 
-    context 'filter by mode' do
+    context 'when filtering by mode' do
       let(:stale) { double(state: 'stale') }
       let(:active) { double(state: 'active') }
 
@@ -124,7 +128,7 @@ RSpec.describe Projects::BranchesByModeService, feature_category: :source_code_m
         end
       end
 
-      context 'stale' do
+      context 'with stale mode' do
         let(:params) { { mode: 'stale' } }
 
         it 'returns stale branches' do
@@ -132,7 +136,7 @@ RSpec.describe Projects::BranchesByModeService, feature_category: :source_code_m
         end
       end
 
-      context 'active' do
+      context 'with active mode' do
         let(:params) { { mode: 'active' } }
 
         it 'returns active branches' do

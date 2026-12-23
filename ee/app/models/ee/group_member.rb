@@ -4,7 +4,6 @@ module EE
   module GroupMember
     extend ActiveSupport::Concern
     extend ::Gitlab::Utils::Override
-    include ::Gitlab::Utils::StrongMemoize
 
     prepended do
       include UsageStatistics
@@ -31,7 +30,6 @@ module EE
 
       scope :reporters, -> { where(access_level: ::Gitlab::Access::REPORTER) }
       scope :guests, -> { where(access_level: ::Gitlab::Access::GUEST) }
-      scope :non_owners, -> { where("members.access_level < ?", ::Gitlab::Access::OWNER) }
       scope :by_user_id, ->(user_id) { where(user_id: user_id) }
 
       scope :eligible_approvers_ids_by_groups, ->(groups) do
@@ -78,6 +76,19 @@ module EE
 
     def enterprise_user_of_this_group?
       user&.user_detail&.enterprise_group_id == source_id
+    end
+
+    # Last gate for an invite created before the LDAP/SAML membership lock was
+    # enabled: the creation-time GroupPolicy guard never fired, so acceptance
+    # must re-check. There is no service-account exemption here (unlike the
+    # creation path): acceptance carries no acting user whose
+    # `admin_service_account_member` ability could authorize it, and service
+    # accounts join through direct member creation, not stale email invites.
+    override :accept_invite!
+    def accept_invite!(new_user)
+      return false if source.instance_membership_lock_applies?
+
+      super
     end
 
     private

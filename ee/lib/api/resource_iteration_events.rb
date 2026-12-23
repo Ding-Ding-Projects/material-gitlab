@@ -9,7 +9,6 @@ module API
     resource_iteration_events_tags = %w[resource_events]
     before do
       authenticate!
-      set_current_organization
     end
 
     { Issue => :team_planning }.each do |eventable_type, feature_category|
@@ -19,7 +18,7 @@ module API
       eventable_article = eventable_str.match?(/\A[aeiou]/i) ? 'an' : 'a'
 
       params do
-        requires :id, types: [String, Integer], desc: "The ID or URL-encoded path the #{parent_type}"
+        requires :id, types: [String, Integer], desc: "ID or URL-encoded path of the #{parent_type}."
       end
       resource parent_type.pluralize.to_sym, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
         desc "List all #{eventable_str} iteration events" do
@@ -27,16 +26,23 @@ module API
           success ::API::Entities::ResourceIterationEvent
           is_array true
           tags resource_iteration_events_tags
+          failure [
+            { code: 400, message: 'Bad request' },
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' }
+          ]
         end
         params do
-          requires :eventable_id, types: [Integer, String], desc: 'The ID of the eventable'
+          requires :eventable_id, types: [Integer, String], desc: 'ID of the eventable.'
           use :pagination
         end
 
+        route_setting :tier, :premium
         route_setting :authorization, permissions: :"read_#{eventable_str}_iteration_event", boundary_type: :project
         get ":id/#{eventables_str}/:eventable_id/resource_iteration_events", feature_category: feature_category do
           eventable = find_noteable(eventable_type, params[:eventable_id])
-          events = eventable.resource_iteration_events.with_api_entity_associations
+          events = ::Issuables::ResourceIterationEventFinder.new(current_user, eventable).execute
 
           present paginate(events), with: ::API::Entities::ResourceIterationEvent
         end
@@ -45,15 +51,23 @@ module API
           detail "Retrieves an iteration event for a specified #{eventable_str}."
           success ::API::Entities::ResourceIterationEvent
           tags resource_iteration_events_tags
+          failure [
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' }
+          ]
         end
         params do
-          requires :event_id, type: String, desc: 'The ID of a resource iteration event'
-          requires :eventable_id, types: [Integer, String], desc: 'The ID of the eventable'
+          requires :event_id, type: String, desc: 'ID of the resource iteration event.'
+          requires :eventable_id, types: [Integer, String], desc: 'ID of the eventable.'
         end
+        route_setting :tier, :premium
         route_setting :authorization, permissions: :"read_#{eventable_str}_iteration_event", boundary_type: :project
         get ":id/#{eventables_str}/:eventable_id/resource_iteration_events/:event_id", feature_category: feature_category do
           eventable = find_noteable(eventable_type, params[:eventable_id])
           event = eventable.resource_iteration_events.find(params[:event_id])
+
+          not_found!('ResourceIterationEvent') unless Ability.allowed?(current_user, :read_iteration, event.iteration)
 
           present event, with: ::API::Entities::ResourceIterationEvent
         end

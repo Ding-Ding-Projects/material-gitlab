@@ -7,6 +7,7 @@ module Types
       description 'Represents a workspaces agent config'
 
       authorize :read_workspaces_agent_config
+      authorize_granular_token parent_authorizes: :read_workspaces_agent_config
 
       field :id, ::Types::GlobalIDType[::RemoteDevelopment::WorkspacesAgentConfig],
         null: false, description: 'Global ID of the workspaces agent config.'

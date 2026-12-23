@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe RootController, feature_category: :shared do
+RSpec.describe RootController, feature_category: :compliance_management do
   describe 'PIPL-subject user identification', :freeze_time, :sidekiq_inline do
     using RSpec::Parameterized::TableSyntax
 

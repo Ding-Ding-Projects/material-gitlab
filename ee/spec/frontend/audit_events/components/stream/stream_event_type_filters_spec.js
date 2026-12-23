@@ -2,7 +2,6 @@ import { GlCollapsibleListbox } from '@gitlab/ui';
 import fuzzaldrinPlus from 'fuzzaldrin-plus';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import StreamEventTypeFilters from 'ee/audit_events/components/stream/stream_event_type_filters.vue';
-import { AUDIT_STREAMS_FILTERING } from 'ee/audit_events/constants';
 import { mockExternalDestinations, mockAuditEventDefinitions } from '../../mock_data';
 
 const EXPECTED_ITEMS = [
@@ -20,7 +19,7 @@ const EXPECTED_ITEMS = [
   },
 ];
 
-describe('StreamWithFilters', () => {
+describe('StreamEventTypeFilters', () => {
   let wrapper;
 
   const createComponent = (props) => {
@@ -46,11 +45,11 @@ describe('StreamWithFilters', () => {
     expect(findCollapsibleListbox().props()).toMatchObject({
       items: EXPECTED_ITEMS,
       selected: mockExternalDestinations[1].eventTypeFilters,
-      showSelectAllButtonLabel: AUDIT_STREAMS_FILTERING.SELECT_ALL,
-      resetButtonLabel: AUDIT_STREAMS_FILTERING.UNSELECT_ALL,
-      headerText: AUDIT_STREAMS_FILTERING.SELECT_EVENTS,
-      noResultsText: StreamEventTypeFilters.i18n.noResultsText,
-      searchPlaceholder: StreamEventTypeFilters.i18n.searchPlaceholder,
+      showSelectAllButtonLabel: 'Select all',
+      resetButtonLabel: 'Unselect all',
+      headerText: 'Select events',
+      noResultsText: 'No results found',
+      searchPlaceholder: 'Search',
       multiple: true,
       searchable: true,
       toggleClass: 'gl-max-w-full',
@@ -59,62 +58,88 @@ describe('StreamWithFilters', () => {
   });
 
   describe('toggleText', () => {
-    it('displays a placeholder when no events are selected', () => {
-      createComponent({ value: [] });
-
-      expect(findCollapsibleListbox().props('toggleText')).toBe(
-        AUDIT_STREAMS_FILTERING.SELECT_EVENTS,
-      );
-    });
-
-    it('displays a humanized event name when 1 event is selected', () => {
-      createComponent({ value: ['add_gpg_key'] });
-
-      expect(findCollapsibleListbox().props('toggleText')).toBe('Add gpg key');
-    });
-
-    it('displays a comma-separated list of humanized event names when 3 events are selected', () => {
-      createComponent({
-        value: ['add_gpg_key', 'user_created', 'user_blocked'],
+    describe('when no events are selected', () => {
+      beforeEach(() => {
+        createComponent({ value: [] });
       });
 
-      expect(findCollapsibleListbox().props('toggleText')).toBe(
-        'Add gpg key, User created, User blocked',
-      );
+      it('displays a placeholder', () => {
+        expect(findCollapsibleListbox().props('toggleText')).toBe('Select events');
+      });
     });
 
-    it('appends "+1 more" when 4 events are selected', () => {
-      createComponent({
-        value: ['add_gpg_key', 'user_created', 'user_blocked', 'project_unarchived'],
+    describe('when 1 event is selected', () => {
+      beforeEach(() => {
+        createComponent({ value: ['add_gpg_key'] });
       });
 
-      expect(findCollapsibleListbox().props('toggleText')).toBe(
-        'Add gpg key, User created, User blocked +1 more',
-      );
+      it('displays a humanized event name', () => {
+        expect(findCollapsibleListbox().props('toggleText')).toBe('Add gpg key');
+      });
+    });
+
+    describe('when 3 events are selected', () => {
+      beforeEach(() => {
+        createComponent({
+          value: ['add_gpg_key', 'user_created', 'user_blocked'],
+        });
+      });
+
+      it('displays a comma-separated list of humanized event names', () => {
+        expect(findCollapsibleListbox().props('toggleText')).toBe(
+          'Add gpg key, User created, User blocked',
+        );
+      });
+    });
+
+    describe('when 4 events are selected', () => {
+      beforeEach(() => {
+        createComponent({
+          value: ['add_gpg_key', 'user_created', 'user_blocked', 'project_unarchived'],
+        });
+      });
+
+      it('appends "+1 more"', () => {
+        expect(findCollapsibleListbox().props('toggleText')).toBe(
+          'Add gpg key, User created, User blocked +1 more',
+        );
+      });
     });
   });
 
   describe('events', () => {
-    it('emits `input` event when selecting event', () => {
-      findCollapsibleListbox().vm.$emit('select', mockExternalDestinations[1].eventTypeFilters);
+    describe('when selecting event', () => {
+      beforeEach(() => {
+        findCollapsibleListbox().vm.$emit('select', mockExternalDestinations[1].eventTypeFilters);
+      });
 
-      expect(wrapper.emitted('input')).toStrictEqual([
-        [mockExternalDestinations[1].eventTypeFilters],
-      ]);
+      it('emits `input` event', () => {
+        expect(wrapper.emitted('input')).toStrictEqual([
+          [mockExternalDestinations[1].eventTypeFilters],
+        ]);
+      });
     });
 
-    it('emits `input` with empty array when unselecting all', () => {
-      findCollapsibleListbox().vm.$emit('reset');
+    describe('when unselecting all', () => {
+      beforeEach(() => {
+        findCollapsibleListbox().vm.$emit('reset');
+      });
 
-      expect(wrapper.emitted('input')).toEqual([[[]]]);
+      it('emits `input` with empty array', () => {
+        expect(wrapper.emitted('input')).toEqual([[[]]]);
+      });
     });
 
-    it('emits `input` with all events when selecting all', () => {
-      findCollapsibleListbox().vm.$emit('select-all');
+    describe('when selecting all', () => {
+      beforeEach(() => {
+        findCollapsibleListbox().vm.$emit('select-all');
+      });
 
-      expect(wrapper.emitted('input')).toEqual([
-        [mockAuditEventDefinitions.map((definition) => definition.event_name)],
-      ]);
+      it('emits `input` with all events', () => {
+        expect(wrapper.emitted('input')).toEqual([
+          [mockAuditEventDefinitions.map((definition) => definition.event_name)],
+        ]);
+      });
     });
   });
 
@@ -130,22 +155,28 @@ describe('StreamWithFilters', () => {
       expect(findCollapsibleListbox().props('items')).toMatchObject(EXPECTED_ITEMS);
     });
 
-    it('filters items correctly when searching', async () => {
-      // Omit 'e' in 'user' to test for fuzzy search
-      await findCollapsibleListbox().vm.$emit('search', 'usr');
+    describe('when searching with a fuzzy term', () => {
+      let expected;
 
-      const expected = [
-        {
-          text: 'Selected',
-          options: [{ text: 'User created', value: 'user_created' }],
-        },
-        {
-          text: 'User management',
-          options: [{ text: 'User blocked', value: 'user_blocked' }],
-        },
-      ];
-      expect(findCollapsibleListbox().props('items')).toMatchObject(expected);
-      expect(fuzzaldrinPlus.filter).toHaveBeenCalled();
+      beforeEach(async () => {
+        await findCollapsibleListbox().vm.$emit('search', 'usr');
+
+        expected = [
+          {
+            text: 'Selected',
+            options: [{ text: 'User created', value: 'user_created' }],
+          },
+          {
+            text: 'User management',
+            options: [{ text: 'User blocked', value: 'user_blocked' }],
+          },
+        ];
+      });
+
+      it('filters items correctly', () => {
+        expect(findCollapsibleListbox().props('items')).toMatchObject(expected);
+        expect(fuzzaldrinPlus.filter).toHaveBeenCalled();
+      });
     });
   });
 
@@ -196,22 +227,36 @@ describe('StreamWithFilters', () => {
   });
 
   describe('selection counter', () => {
-    it('is not rendered when no events are selected', () => {
-      createComponent({ value: [] });
-
-      expect(findSelectionCount().exists()).toBe(false);
-    });
-
-    it('shows "2 selected" when two events are selected', () => {
-      expect(findSelectionCount().text()).toBe('2 selected');
-    });
-
-    it('shows "4 selected" when four events are selected', () => {
-      createComponent({
-        value: ['add_gpg_key', 'user_created', 'user_blocked', 'project_unarchived'],
+    describe('when no events are selected', () => {
+      beforeEach(() => {
+        createComponent({ value: [] });
       });
 
-      expect(findSelectionCount().text()).toBe('4 selected');
+      it('is not rendered', () => {
+        expect(findSelectionCount().exists()).toBe(false);
+      });
+    });
+
+    describe('when two events are selected', () => {
+      beforeEach(() => {
+        createComponent({ value: mockExternalDestinations[1].eventTypeFilters });
+      });
+
+      it('shows "2 selected"', () => {
+        expect(findSelectionCount().text()).toBe('2 selected');
+      });
+    });
+
+    describe('when four events are selected', () => {
+      beforeEach(() => {
+        createComponent({
+          value: ['add_gpg_key', 'user_created', 'user_blocked', 'project_unarchived'],
+        });
+      });
+
+      it('shows "4 selected"', () => {
+        expect(findSelectionCount().text()).toBe('4 selected');
+      });
     });
   });
 });

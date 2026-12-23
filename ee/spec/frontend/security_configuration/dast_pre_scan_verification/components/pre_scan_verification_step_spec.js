@@ -57,7 +57,7 @@ describe('PreScanVerificationStep', () => {
     expect(findDownloadButton().exists()).toEqual(expectedResult);
   });
 
-  it.each`
+  describe.each`
     status                                               | expectedResult
     ${PRE_SCAN_VERIFICATION_STATUS.DEFAULT}              | ${false}
     ${PRE_SCAN_VERIFICATION_STATUS.IN_PROGRESS}          | ${false}
@@ -65,10 +65,14 @@ describe('PreScanVerificationStep', () => {
     ${PRE_SCAN_VERIFICATION_STATUS.COMPLETE_WITH_ERRORS} | ${false}
     ${PRE_SCAN_VERIFICATION_STATUS.FAILED}               | ${true}
     ${PRE_SCAN_VERIFICATION_STATUS.INVALIDATED}          | ${true}
-  `('should mark content as failed when status is failed', ({ status, expectedResult }) => {
-    createComponent({ status });
+  `('when status is $status', ({ status, expectedResult }) => {
+    beforeEach(() => {
+      createComponent({ status });
+    });
 
-    expect(findPreScanVerificationStepText().classes('gl-text-danger')).toEqual(expectedResult);
-    expect(findPreScanVerificationStepText().classes('gl-text-subtle')).toEqual(!expectedResult);
+    it(`${expectedResult ? 'marks' : 'does not mark'} content as failed`, () => {
+      expect(findPreScanVerificationStepText().classes('gl-text-danger')).toEqual(expectedResult);
+      expect(findPreScanVerificationStepText().classes('gl-text-subtle')).toEqual(!expectedResult);
+    });
   });
 });

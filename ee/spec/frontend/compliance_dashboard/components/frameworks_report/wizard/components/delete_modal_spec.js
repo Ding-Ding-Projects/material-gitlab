@@ -34,9 +34,13 @@ describe('Compliance framework delete modal', () => {
     expect(showModal).toHaveBeenCalled();
   });
 
-  it('emits "delete" event when underlying modal emits primary event', () => {
-    wrapper.findComponent(GlModal).vm.$emit('primary');
+  describe('when underlying modal emits primary event', () => {
+    beforeEach(() => {
+      wrapper.findComponent(GlModal).vm.$emit('primary');
+    });
 
-    expect(wrapper.emitted('delete')).toHaveLength(1);
+    it('emits "delete" event', () => {
+      expect(wrapper.emitted('delete')).toHaveLength(1);
+    });
   });
 });

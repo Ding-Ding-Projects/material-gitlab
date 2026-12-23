@@ -9,6 +9,15 @@ RSpec.describe Types::Ai::Catalog::McpServerType, feature_category: :workflow_ca
 
   it { expect(described_class).to require_graphql_authorizations(:read_ai_catalog_mcp_server) }
 
+  describe 'granular token boundaries' do
+    let(:directives) { described_class.directives.select { |d| d.is_a?(::Directives::Authz::GranularScope) } }
+
+    it 'accepts the user as boundary', :aggregate_failures do
+      expect(directives.map { |d| d.arguments[:boundary_type] }).to contain_exactly('user')
+      expect(directives.map { |d| d.arguments[:permissions] }).to all(eq(%w[read_ai_catalog_mcp_server]))
+    end
+  end
+
   it 'has expected fields' do
     expected_fields = %w[
       id

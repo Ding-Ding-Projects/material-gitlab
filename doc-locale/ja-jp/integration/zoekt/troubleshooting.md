@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Global Search
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Zoektのトラブルシューティング
 ---
 
@@ -127,7 +127,7 @@ gitlab-rake gitlab:zoekt:pause_indexing
 
 前提条件: 
 
-- 管理者アクセス権。
+- 管理者アクセス権があること。
 
 1. 右上隅で、**管理者**を選択します。
 1. 左サイドバーで、**設定** > **検索**を選択します。
@@ -150,7 +150,7 @@ gitlab-rake gitlab:zoekt:resume_indexing
 
 前提条件: 
 
-- 管理者アクセス権。
+- 管理者アクセス権があること。
 
 1. 右上隅で、**管理者**を選択します。
 1. 左サイドバーで、**設定** > **検索**を選択します。
@@ -174,7 +174,7 @@ gitlab-rake gitlab:zoekt:resume_indexing
 
 前提条件: 
 
-- 管理者アクセス権。
+- 管理者アクセス権があること。
 
 ピークインデクサーメモリを減らすには、インデックス作成タスクあたりの並列プロセスの数を減らします:
 
@@ -188,7 +188,7 @@ gitlab-rake gitlab:zoekt:resume_indexing
 
 前提条件: 
 
-- 管理者アクセス権。
+- 管理者アクセス権があること。
 
 同時に実行されるインデックス作成タスクの数を減らすには、**CPUをタスク乗算にインデックスする**の値を下げてください:
 
@@ -204,7 +204,7 @@ Zoekt Webサーバーはインデックスのシャードをメモリマップ�
 
 前提条件: 
 
-- 管理者アクセス権。
+- 管理者アクセス権があること。
 
 シャードの蓄積を減らすには、強制再インデックス作成の確率を上げてください:
 

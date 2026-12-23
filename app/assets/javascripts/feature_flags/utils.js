@@ -50,7 +50,7 @@ const scopeName = ({ environment_scope: scope }) =>
 
 export const labelForStrategy = (strategy) => {
   const { name, parameters } = badgeTextByType[strategy.name];
-  const scopes = strategy.scopes.map(scopeName).join(', ');
+  const scopes = strategy.scopes.map((scope) => scopeName(scope)).join(', ');
 
   return {
     name,

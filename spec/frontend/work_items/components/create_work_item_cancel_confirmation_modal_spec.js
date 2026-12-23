@@ -32,16 +32,24 @@ describe('CreateWorkItemCancelConfirmationModal', () => {
       expect(findComponent().exists()).toBe(true);
     });
 
-    it('shows the modal when visible prop is true', () => {
-      createComponent();
+    describe('when visible prop is true', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findModal().props('visible')).toBe(true);
+      it('shows the modal', () => {
+        expect(findModal().props('visible')).toBe(true);
+      });
     });
 
-    it('hides the modal when visible prop is false', () => {
-      createComponent({ isVisible: false });
+    describe('when visible prop is false', () => {
+      beforeEach(() => {
+        createComponent({ isVisible: false });
+      });
 
-      expect(findModal().props('visible')).toBe(false);
+      it('hides the modal', () => {
+        expect(findModal().props('visible')).toBe(false);
+      });
     });
   });
 
@@ -49,7 +57,7 @@ describe('CreateWorkItemCancelConfirmationModal', () => {
     it('displays the correct content in the modal body', () => {
       createComponent({ workItemType: WORK_ITEM_TYPE_NAME_EPIC });
 
-      expect(wrapper.text()).toContain('Are you sure you want to cancel creating this Epic?');
+      expect(wrapper.text()).toContain('Are you sure you want to cancel creating this epic?');
     });
 
     it('displays the action buttons', () => {
@@ -61,20 +69,28 @@ describe('CreateWorkItemCancelConfirmationModal', () => {
   });
 
   describe('modal events', () => {
-    it('emits proper event when "Continue editing" button is clicked', () => {
-      createComponent();
+    describe('when "Continue editing" button is clicked', () => {
+      beforeEach(() => {
+        createComponent();
 
-      findContinueEditingButton().vm.$emit('click');
+        findContinueEditingButton().vm.$emit('click');
+      });
 
-      expect(wrapper.emitted('continueEditing')).toHaveLength(1);
+      it('emits proper event', () => {
+        expect(wrapper.emitted('continue-editing')).toHaveLength(1);
+      });
     });
 
-    it('emits proper event when "Discard changes" button is clicked', async () => {
-      createComponent();
+    describe('when "Discard changes" button is clicked', () => {
+      beforeEach(async () => {
+        createComponent();
 
-      await findDiscardButton().vm.$emit('click');
+        await findDiscardButton().vm.$emit('click');
+      });
 
-      expect(wrapper.emitted('discardDraft')).toHaveLength(1);
+      it('emits proper event', () => {
+        expect(wrapper.emitted('discard-draft')).toHaveLength(1);
+      });
     });
   });
 });

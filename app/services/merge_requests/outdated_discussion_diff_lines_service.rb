@@ -14,7 +14,7 @@ module MergeRequests
     end
 
     def execute
-      line_position = position.line_range["end"] || position.line_range["start"]
+      target_line = original_line
       found_line = false
       diff_line_index = -1
       diff_lines.each_with_index do |l, i|
@@ -27,7 +27,7 @@ module MergeRequests
           end
         else
           # Find the old line
-          found_line = l.old_line == line_position["new_line"]
+          found_line = l.old_line == target_line
         end
 
         diff_line_index = i
@@ -52,6 +52,14 @@ module MergeRequests
 
     def position
       note.change_position
+    end
+
+    def original_line
+      line_range = position.line_range
+      # Without a range the note is anchored on one line, which the change diff holds on its old side.
+      return position.old_line unless line_range
+
+      (line_range["end"] || line_range["start"])["new_line"]
     end
 
     def repository

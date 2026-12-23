@@ -4,13 +4,10 @@ require 'spec_helper'
 
 RSpec.describe MemberEntity, feature_category: :system_access do
   let_it_be(:current_user) { create(:user) }
+  let_it_be_with_refind(:group) { create(:group) }
 
   let(:entity) { described_class.new(member, { current_user: current_user, group: group, source: source }) }
   let(:entity_hash) { entity.as_json }
-
-  before do
-    allow(entity).to receive(:can?).and_call_original
-  end
 
   shared_examples 'member.json' do
     it 'matches json schema' do
@@ -18,10 +15,17 @@ RSpec.describe MemberEntity, feature_category: :system_access do
     end
 
     it 'correctly exposes `using_license`' do
-      allow(entity).to receive(:can?).with(current_user, :read_billable_member, group).and_return(true)
+      stub_ability(current_user, group, read_billable_member: true)
       allow(member.user).to receive(:using_gitlab_com_seat?).with(group).and_return(true)
 
       expect(entity_hash[:using_license]).to be(true)
+    end
+
+    it 'exposes `using_license` as false when the user cannot read billable members' do
+      stub_ability(current_user, group, read_billable_member: false)
+      allow(member.user).to receive(:using_gitlab_com_seat?).with(group).and_return(true)
+
+      expect(entity_hash[:using_license]).to be(false)
     end
 
     it 'correctly exposes `group_sso`' do
@@ -122,36 +126,49 @@ RSpec.describe MemberEntity, feature_category: :system_access do
   end
 
   context 'group member' do
-    let_it_be_with_refind(:group) { create(:group) }
+    let_it_be_with_reload(:plain_group_member) { create(:group_member, source: group, created_by: current_user) }
 
     let(:source) { group }
-    let(:group_member) { create(:group_member, group: group, created_by: current_user) }
-    let(:member) { GroupMemberPresenter.new(create(:group_member, group: group, created_by: current_user), current_user: current_user) }
+    let(:member) { GroupMemberPresenter.new(plain_group_member, current_user: current_user) }
 
     it_behaves_like 'member.json'
 
+    context 'when the member is an invite without a user' do
+      let_it_be(:invited_member) { create(:group_member, :invited, source: group) }
+
+      let(:member) { GroupMemberPresenter.new(invited_member, current_user: current_user) }
+
+      it 'does not expose `using_license` as true' do
+        stub_ability(current_user, group, read_billable_member: true)
+
+        expect(entity_hash[:using_license]).to be_nil
+      end
+    end
+
     context 'with custom role' do
       let(:member_role) { create(:member_role, :guest, name: 'guest plus', description: 'My custom role', namespace: group, read_code: true) }
-      let(:group_member) { create(:group_member, :guest, group: group, member_role: member_role, user: current_user) }
+      let(:group_member) do
+        create(:group_member, :guest, source: group, member_role: member_role, user: current_user)
+      end
 
       it_behaves_like 'member.json'
     end
   end
 
   context 'project member' do
-    let_it_be_with_refind(:group) { create(:group) }
     let_it_be_with_refind(:project) { create(:project, group: group) }
+    let_it_be_with_reload(:project_member) { create(:project_member, source: project) }
 
     let(:source) { project }
-    let(:project_member) { create(:project_member, project: project) }
     let(:member) { ProjectMemberPresenter.new(project_member, current_user: current_user) }
 
     it_behaves_like 'member.json'
 
     context 'with custom role' do
       let_it_be(:member_role) { create(:member_role, :guest, name: 'guest plus', description: 'My custom role', namespace: group, read_code: true) }
-
-      let(:project_member) { create(:project_member, :guest, project: project, member_role: member_role, user: current_user) }
+      let_it_be_with_reload(:project_member) do
+        create(:project_member, :guest, source: project, member_role: member_role, user: current_user)
+      end
 
       it_behaves_like 'member.json'
     end

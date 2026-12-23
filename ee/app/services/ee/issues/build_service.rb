@@ -52,6 +52,27 @@ module EE
           .merge(observability_issue_params)
           .with_indifferent_access
       end
+
+      private
+
+      # A work item the session's service account creates is stored under the human who started the
+      # session. Sessions with no human have the service account as their user, so it stays the author.
+      override :author
+      def author
+        session_human || super
+      end
+
+      def session_human
+        workflow = ::Ai::FlowTriggers::CallerContext.authorized_parent_workflow_for_request(current_user)
+        return unless workflow&.session_service_account?(current_user)
+
+        workflow.user if workflow.user.human? && workflow.user == current_user
+      rescue StandardError => e
+        ::Gitlab::ErrorTracking.track_exception(
+          e, workflow_id: ::Gitlab::ApplicationContext.current_context_attribute(:duo_workflow_id)
+        )
+        nil
+      end
     end
   end
 end

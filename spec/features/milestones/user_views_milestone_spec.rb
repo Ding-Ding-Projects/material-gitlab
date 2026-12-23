@@ -13,7 +13,7 @@ RSpec.describe "User views milestone", feature_category: :team_planning do
     sign_in(user)
   end
 
-  context 'page description' do
+  context 'with page description' do
     before do
       visit(project_milestone_path(project, milestone))
     end
@@ -33,7 +33,7 @@ RSpec.describe "User views milestone", feature_category: :team_planning do
     expect { visit_milestone }.not_to exceed_query_limit(control).allow_skip_cache_inconsistency
   end
 
-  context 'work items list', :js do
+  context 'with work items list', :js do
     before_all do
       2.times do
         create(:issue, milestone: milestone, project: project)
@@ -48,7 +48,7 @@ RSpec.describe "User views milestone", feature_category: :team_planning do
 
         wait_for_requests
 
-        expect(page.find('#tab-issues')).not_to have_text(project.name)
+        expect(page.find('#tab-issues')).to have_no_text(project.name)
       end
     end
 
@@ -72,10 +72,10 @@ RSpec.describe "User views milestone", feature_category: :team_planning do
       it "limits issues to display and shows warning with link to work items path" do
         visit(project_milestone_path(project, milestone))
 
-        expect(page).to have_selector('#tab-issues li', count: 3)
-        expect(page).to have_selector('#milestone-issue-count-warning', text: 'Showing 3 of 6 items. View all')
+        expect(page).to have_css('#tab-issues li', count: 3)
+        expect(page).to have_css('#milestone-issue-count-warning', text: 'Showing 3 of 3+ items. View all')
         expect(page).to have_link('View all', href: project_work_items_path(project, { milestone_title: milestone.title }))
-        expect(page).not_to have_selector('#milestone-issue-count-warning [aria-label="Dismiss"]')
+        expect(page).to have_no_css('#milestone-issue-count-warning [aria-label="Dismiss"]')
       end
     end
 
@@ -83,13 +83,13 @@ RSpec.describe "User views milestone", feature_category: :team_planning do
       it 'does not display warning' do
         visit(project_milestone_path(project, milestone))
 
-        expect(page).not_to have_selector('#milestone-issue-count-warning', text: 'Showing 3 of 6 issues. View all issues')
-        expect(page).to have_selector('#tab-issues li', count: 6)
+        expect(page).to have_css('#tab-issues li', count: 6)
+        expect(page).to have_no_css('#milestone-issue-count-warning')
       end
     end
   end
 
-  context 'merge requests list', :js do
+  context 'with merge requests list', :js do
     context 'for a project milestone' do
       it 'does not show the project name' do
         create(:merge_request, source_project: project, milestone: milestone)
@@ -102,7 +102,7 @@ RSpec.describe "User views milestone", feature_category: :team_planning do
 
         wait_for_requests
 
-        expect(page.find('#tab-merge-requests')).not_to have_text(project.name)
+        expect(page.find('#tab-merge-requests')).to have_no_text(project.name)
       end
     end
 

@@ -8,8 +8,8 @@ RSpec.describe WhatsNewController, :clean_gitlab_redis_cache, feature_category: 
   end
 
   describe 'GET #index' do
-    let(:item) { double(:item) }
-    let(:highlights) { double(:highlight, items: [item], map: [item].map, next_page: 2) }
+    let(:item) { { 'title' => 'item' } }
+    let(:highlights) { ReleaseHighlight::QueryResult.new(items: [item], next_page: 2) }
 
     context 'with no page param' do
       it 'responds with paginated data and headers' do

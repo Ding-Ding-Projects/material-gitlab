@@ -22,7 +22,7 @@ RSpec.describe 'Groups > Settings > Analytics > User configures Insights', :js, 
     end
 
     it 'does not show the Insight config' do
-      expect(page).not_to have_content s_('GroupSettings|Configure analytics features for this group')
+      expect(page).to have_no_content s_('GroupSettings|Configure analytics features for this group')
     end
   end
 

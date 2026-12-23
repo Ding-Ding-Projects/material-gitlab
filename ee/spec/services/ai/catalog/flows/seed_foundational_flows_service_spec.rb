@@ -2,10 +2,22 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::Flows::SeedFoundationalFlowsService, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::Flows::SeedFoundationalFlowsService, feature_category: :ai_catalog_curation do
   let_it_be(:default_organization) { create(:organization, id: Organizations::Organization::DEFAULT_ORGANIZATION_ID) }
 
-  let(:service) { described_class.new(organization: default_organization) }
+  let(:service) { described_class.new }
+
+  describe '#initialize' do
+    context 'when the default organization does not exist' do
+      before do
+        allow(Organizations::Organization).to receive(:default_organization).and_return(nil)
+      end
+
+      it 'raises an error' do
+        expect { described_class.new }.to raise_error(StandardError, 'Default organization not found')
+      end
+    end
+  end
 
   describe '#execute' do
     context 'with valid conditions' do
@@ -20,16 +32,14 @@ RSpec.describe Ai::Catalog::Flows::SeedFoundationalFlowsService, feature_categor
       it 'creates items with required attributes' do
         service.execute
 
-        Ai::Catalog::Item.foundational_flows.all do |item|
-          expect(item).to have_attributes(
-            organization_id: default_organization.id,
-            item_type: 'flow',
-            verification_level: 'gitlab_maintained',
-            visibility: 'public',
-            project_id: nil,
-            foundational_flow_reference: be_present
-          )
-        end
+        expect(Ai::Catalog::Item.foundational_flows).to all(have_attributes(
+          organization_id: default_organization.id,
+          item_type: 'flow',
+          verification_level: 'gitlab_maintained',
+          visibility: 'public',
+          project_id: nil,
+          foundational_flow_reference: be_present
+        ))
       end
 
       it 'creates released versions for each item' do
@@ -62,7 +72,7 @@ RSpec.describe Ai::Catalog::Flows::SeedFoundationalFlowsService, feature_categor
         service.execute
         initial_count = Ai::Catalog::Item.foundational_flows.count
 
-        described_class.new(organization: default_organization).execute
+        described_class.new.execute
 
         expect(Ai::Catalog::Item.foundational_flows.count).to eq(initial_count)
       end
@@ -80,6 +90,34 @@ RSpec.describe Ai::Catalog::Flows::SeedFoundationalFlowsService, feature_categor
         existing_item.reload
         expect(existing_item.name).to eq('Code Review')
         expect(existing_item.versions.count).to eq(1)
+      end
+
+      context 'when an item with the same reference exists in another organization' do
+        let_it_be(:other_organization) { create(:organization) }
+        let_it_be(:other_item) do
+          create(:ai_catalog_item, foundational_flow_reference: 'code_review/v1', organization: other_organization)
+        end
+
+        it 'creates an item in the default organization and leaves the other item alone', :aggregate_failures do
+          service.execute
+
+          expect(other_item.reload.organization).to eq(other_organization)
+          expect(Ai::Catalog::Item.in_organization(default_organization)
+            .with_foundational_flow_reference('code_review/v1')).to exist
+        end
+      end
+
+      it 'reuses an item stored under an aliased reference and leaves its reference unchanged' do
+        aliased_item = create(:ai_catalog_item,
+          foundational_flow_reference: 'resolve_dependency_bump/experimental',
+          organization: default_organization
+        )
+
+        expect { service.execute }
+          .not_to change { aliased_item.reload.foundational_flow_reference }
+          .from('resolve_dependency_bump/experimental')
+        expect(Ai::Catalog::Item.with_foundational_flow_reference('resolve_dependency_bump/v1'))
+          .to contain_exactly(aliased_item)
       end
     end
 
@@ -166,11 +204,10 @@ RSpec.describe Ai::Catalog::Flows::SeedFoundationalFlowsService, feature_categor
         )
       end
 
-      it 'seeds exactly 11 foundational workflows' do
+      it 'seeds all foundational workflows' do
         service.execute
 
-        # We have 11 foundational workflows
-        expect(Ai::Catalog::Item.foundational_flows.count).to eq(11)
+        expect(Ai::Catalog::Item.foundational_flows.count).to eq(Ai::Catalog::FoundationalFlow.all.count)
       end
 
       it 'ensures all seeded items have descriptions' do

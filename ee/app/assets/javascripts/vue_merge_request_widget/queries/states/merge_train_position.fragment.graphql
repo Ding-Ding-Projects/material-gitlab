@@ -2,7 +2,7 @@ fragment MergeTrainPosition on MergeRequest {
   id
   project {
     id
-    mergeTrains {
+    mergeTrains(targetBranches: $targetBranches) {
       nodes {
         cars {
           count

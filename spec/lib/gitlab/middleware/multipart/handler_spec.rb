@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Middleware::Multipart::Handler, feature_category: :shared do
+RSpec.describe Gitlab::Middleware::Multipart::Handler, feature_category: :package_registry do
   using RSpec::Parameterized::TableSyntax
 
   let_it_be(:env) { Rack::MockRequest.env_for('/', method: 'post', params: {}) }
@@ -20,7 +20,7 @@ RSpec.describe Gitlab::Middleware::Multipart::Handler, feature_category: :shared
         ::Terraform::StateUploader.workhorse_local_upload_path,
         ::Packages::Npm::PackageFileUploader.workhorse_local_upload_path,
         ::Repositories::CommitsUploader.workhorse_local_upload_path,
-        File.join(Rails.root, 'public/uploads/tmp')
+        Rails.root.join("public/uploads/tmp").to_s
       ]
     end
 

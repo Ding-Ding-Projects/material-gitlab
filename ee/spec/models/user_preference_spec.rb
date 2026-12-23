@@ -67,7 +67,7 @@ RSpec.describe UserPreference do
     let_it_be(:non_eligible_user_assignments) do
       non_eligible_add_on = [
         create(:gitlab_subscription_add_on_purchase, :duo_core, namespace: create(:group)),
-        create(:gitlab_subscription_add_on_purchase, :product_analytics, namespace: groups.first)
+        create(:gitlab_subscription_add_on_purchase, :secrets_manager, namespace: groups.first)
       ]
 
       non_eligible_add_on.map do |add_on|
@@ -79,31 +79,6 @@ RSpec.describe UserPreference do
 
     it 'only retrieves eligible user assignments with disctinct namespaces' do
       expect(user_preference.eligible_duo_add_on_assignments).to match_array(eligible_user_assignments)
-    end
-  end
-
-  describe '#distinct_eligible_duo_add_on_assignments', :saas do
-    include_context 'with multiple user add-on assignments'
-
-    let_it_be(:non_eligible_user_assignments) do
-      non_eligible_add_on = [
-        create(:gitlab_subscription_add_on_purchase, :duo_core, namespace: create(:group)),
-        create(:gitlab_subscription_add_on_purchase, :product_analytics, namespace: groups.second),
-        create(:gitlab_subscription_add_on_purchase, namespace: groups.first, add_on: duo_pro_add_on)
-      ]
-
-      non_eligible_add_on.map do |add_on|
-        create(:gitlab_subscription_user_add_on_assignment, add_on_purchase: add_on, user: user)
-      end
-    end
-
-    let(:expected_eligible_namespaces) { user_assignments.map(&:namespace) }
-
-    it 'only retrieves eligible user assignments' do
-      actual_eligible_namespaces = user_preference.distinct_eligible_duo_add_on_assignments.map(&:namespace)
-
-      expect(actual_eligible_namespaces).to match_array(expected_eligible_namespaces)
-      expect(actual_eligible_namespaces.count).to eq(2)
     end
   end
 
@@ -128,8 +103,8 @@ RSpec.describe UserPreference do
       end
     end
 
-    let(:first_assignment_id) { user_preference.distinct_eligible_duo_add_on_assignments.to_a.first.id }
-    let(:second_assignment_id) { user_preference.distinct_eligible_duo_add_on_assignments.to_a.second.id }
+    let(:first_assignment_id) { user_assignments.first.id }
+    let(:second_assignment_id) { user_assignments.second.id }
 
     context 'when default_duo_add_on_assignment_id has not changed?' do
       it 'does call #check_seat_for_default_duo_namespace' do
@@ -191,7 +166,7 @@ RSpec.describe UserPreference do
     end
 
     context 'when the assignment is not for a duo add on' do
-      let(:non_duo_add_on) { create(:gitlab_subscription_add_on_purchase, :product_analytics, namespace: groups.first) }
+      let(:non_duo_add_on) { create(:gitlab_subscription_add_on_purchase, :secrets_manager, namespace: groups.first) }
       let(:user_assignment_id) do
         create(:gitlab_subscription_user_add_on_assignment, add_on_purchase: non_duo_add_on, user: user).id
       end
@@ -202,38 +177,6 @@ RSpec.describe UserPreference do
 
         expect(user_preference.errors[:default_duo_add_on_assignment_id])
           .to include("No Duo seat assignments with namespace found with ID #{user_assignment_id}")
-      end
-    end
-  end
-
-  describe 'no_eligible_duo_add_on_assignments?', :saas do
-    context 'when there are multiple eligible duo add-on assignments' do
-      include_context 'with multiple user add-on assignments'
-
-      it 'returns false' do
-        expect(user_preference.no_eligible_duo_add_on_assignments?).to be_falsey
-      end
-    end
-
-    context 'when there is one eligible duo add-on assignment' do
-      let_it_be(:group) { create(:group_with_plan, plan: :ultimate_plan) }
-
-      let_it_be(:add_on) do
-        create(:gitlab_subscription_add_on_purchase, :duo_enterprise, namespace: group)
-      end
-
-      let_it_be(:user_assignments) do
-        create(:gitlab_subscription_user_add_on_assignment, add_on_purchase: add_on, user: user)
-      end
-
-      it 'returns false' do
-        expect(user_preference.no_eligible_duo_add_on_assignments?).to be_falsey
-      end
-    end
-
-    context 'when there are no eligible duo add-on assignments' do
-      it 'returns true' do
-        expect(user_preference.no_eligible_duo_add_on_assignments?).to be_truthy
       end
     end
   end
@@ -576,49 +519,47 @@ RSpec.describe UserPreference do
       end
     end
 
-    describe '#orbit_enabled' do
-      it 'returns false when orbit_settings is empty (default opt-out)' do
-        user_preference.orbit_settings = {}
-        expect(user_preference.orbit_enabled).to be(false)
+    describe '#effective_orbit_settings' do
+      before do
+        allow(::Ai::Orbit::Settings).to receive(:orbit_in_duo_on?).and_return(orbit_on)
       end
 
-      it 'returns true when enabled is explicitly true' do
-        user_preference.orbit_settings = { 'enabled' => true }
-        expect(user_preference.orbit_enabled).to be(true)
+      context 'when Orbit in Duo is on' do
+        let(:orbit_on) { true }
+
+        it 'reports enabled and resolves each subsetting, defaulting absent keys to true' do
+          user_preference.orbit_settings = { 'orbit_agent_enabled' => false }
+
+          expect(user_preference.effective_orbit_settings).to eq(
+            'enabled' => true,
+            'orbit_agent_enabled' => false,
+            'orbit_agentic_chat_enabled' => true,
+            'orbit_other_foundational_agents_enabled' => true,
+            'orbit_custom_agents_enabled' => true
+          )
+        end
+
+        it 'ignores a stored enabled value' do
+          user_preference.orbit_settings = { 'enabled' => false }
+
+          expect(user_preference.effective_orbit_settings['enabled']).to be(true)
+        end
       end
 
-      it 'returns false when enabled is explicitly false' do
-        user_preference.orbit_settings = { 'enabled' => false }
-        expect(user_preference.orbit_enabled).to be(false)
-      end
-    end
+      context 'when Orbit in Duo is off' do
+        let(:orbit_on) { false }
 
-    describe '#orbit_enabled=' do
-      it 'sets enabled in orbit_settings' do
-        user_preference.orbit_enabled = false
-        expect(user_preference.orbit_settings).to eq({ 'enabled' => false })
-      end
+        it 'reports disabled and forces every subsetting off' do
+          user_preference.orbit_settings = { 'orbit_agent_enabled' => true }
 
-      it 'merges into existing orbit_settings' do
-        user_preference.orbit_settings = { 'enabled' => true }
-        user_preference.orbit_enabled = false
-        expect(user_preference.orbit_settings).to eq({ 'enabled' => false })
-      end
-
-      it 'preserves subsetting keys when toggling the killswitch' do
-        user_preference.orbit_settings = {
-          'enabled' => true,
-          'orbit_agent_enabled' => false,
-          'orbit_agentic_chat_enabled' => true
-        }
-
-        user_preference.orbit_enabled = false
-
-        expect(user_preference.orbit_settings).to eq(
-          'enabled' => false,
-          'orbit_agent_enabled' => false,
-          'orbit_agentic_chat_enabled' => true
-        )
+          expect(user_preference.effective_orbit_settings).to eq(
+            'enabled' => false,
+            'orbit_agent_enabled' => false,
+            'orbit_agentic_chat_enabled' => false,
+            'orbit_other_foundational_agents_enabled' => false,
+            'orbit_custom_agents_enabled' => false
+          )
+        end
       end
     end
 
@@ -628,33 +569,25 @@ RSpec.describe UserPreference do
       where(:subsetting) { described_class::ORBIT_SUBSETTINGS.map { |s| [s] } }
 
       with_them do
-        it 'returns false when the main killswitch is off, regardless of stored value' do
-          user_preference.orbit_settings = { 'enabled' => false, subsetting => true }
-
-          expect(user_preference.public_send(subsetting)).to be(false)
-        end
-
-        it 'defaults to true when the main killswitch is on but subsetting key is absent' do
-          user_preference.orbit_settings = { 'enabled' => true }
+        it 'defaults to true when the subsetting key is absent' do
+          user_preference.orbit_settings = {}
 
           expect(user_preference.public_send(subsetting)).to be(true)
         end
 
-        it 'returns the stored value when the main killswitch is on' do
-          user_preference.orbit_settings = { 'enabled' => true, subsetting => false }
+        it 'returns the stored value' do
+          user_preference.orbit_settings = { subsetting => false }
 
           expect(user_preference.public_send(subsetting)).to be(false)
         end
 
         it 'persists changes via the writer and merges into orbit_settings' do
-          user_preference.orbit_settings = { 'enabled' => true }
           user_preference.public_send(:"#{subsetting}=", false)
 
-          expect(user_preference.orbit_settings).to include('enabled' => true, subsetting => false)
+          expect(user_preference.orbit_settings).to include(subsetting => false)
         end
 
         it 'casts non-boolean values to boolean' do
-          user_preference.orbit_settings = { 'enabled' => true }
           user_preference.public_send(:"#{subsetting}=", '1')
 
           expect(user_preference.orbit_settings[subsetting]).to be(true)
@@ -667,11 +600,8 @@ RSpec.describe UserPreference do
     end
   end
 
-  describe '#knowledge_graph_governing_namespace_with_fallback', :saas, feature_category: :knowledge_graph do
-    before do
-      stub_saas_features(gitlab_com_subscriptions: true)
-    end
-
+  describe '#knowledge_graph_governing_namespace_with_fallback', :saas, :saas_gitlab_com_subscriptions,
+    feature_category: :knowledge_graph do
     it 'returns nil when no eligible candidates exist' do
       expect(user_preference.knowledge_graph_governing_namespace_with_fallback).to be_nil
     end
@@ -730,14 +660,47 @@ RSpec.describe UserPreference do
 
         expect(user_preference.knowledge_graph_governing_namespace_with_fallback).to be_nil
       end
+
+      context 'when the stored id is nil and gitlab-com is a candidate' do
+        let_it_be(:gitlab_com) { create_orbit_billable_group(user, path: ::Gitlab::Com::GITLAB_COM_GROUP) }
+
+        it 'returns nil for a user who is not a GitLab team member' do
+          expect(user_preference.knowledge_graph_governing_namespace_with_fallback).to be_nil
+        end
+
+        context 'when the user is a GitLab team member' do
+          before do
+            allow(user).to receive(:gitlab_team_member?).and_return(true)
+          end
+
+          it 'returns gitlab-com' do
+            expect(user_preference.knowledge_graph_governing_namespace_with_fallback).to eq(gitlab_com)
+          end
+
+          it 'returns gitlab-com over the default GitLab Duo namespace' do
+            user_preference.update_column(:duo_default_namespace_id, group_b.id)
+
+            expect(user_preference.knowledge_graph_governing_namespace_with_fallback).to eq(gitlab_com)
+          end
+
+          it 'returns the stored namespace over gitlab-com' do
+            user_preference.update!(knowledge_graph_governing_namespace_id: group_a.id)
+
+            expect(user_preference.knowledge_graph_governing_namespace_with_fallback).to eq(group_a)
+          end
+        end
+      end
+
+      it 'returns nil for a GitLab team member when gitlab-com is not a candidate' do
+        allow(user).to receive(:gitlab_team_member?).and_return(true)
+
+        expect(user_preference.knowledge_graph_governing_namespace_with_fallback).to be_nil
+      end
     end
   end
 
-  describe '#knowledge_graph_governing_namespace', :saas, feature_category: :knowledge_graph do
-    before do
-      stub_saas_features(gitlab_com_subscriptions: true)
-    end
-
+  describe '#knowledge_graph_governing_namespace', :saas, :saas_gitlab_com_subscriptions,
+    feature_category: :knowledge_graph do
     let_it_be(:eligible_group) { create_orbit_billable_group(user) }
 
     it 'returns nil when no namespace is stored' do
@@ -767,11 +730,8 @@ RSpec.describe UserPreference do
     end
   end
 
-  describe '#validate_knowledge_graph_governing_namespace_id', :saas, feature_category: :knowledge_graph do
-    before do
-      stub_saas_features(gitlab_com_subscriptions: true)
-    end
-
+  describe '#validate_knowledge_graph_governing_namespace_id', :saas, :saas_gitlab_com_subscriptions,
+    feature_category: :knowledge_graph do
     let_it_be(:eligible_group) { create_orbit_billable_group(user) }
 
     def expect_valid(valid)
@@ -817,9 +777,10 @@ RSpec.describe UserPreference do
     end
   end
 
-  def create_orbit_billable_group(user)
-    create(:group, owners: user).tap do |g|
-      create(:gitlab_subscription, :premium, namespace: g)
+  def create_orbit_billable_group(user, **attributes)
+    create(:group, owners: user, **attributes).tap do |g|
+      create(:gitlab_subscription_add_on_purchase,
+        add_on: GitlabSubscriptions::AddOn.find_or_create_by_name(:orbit_promo), namespace: g)
       create(:knowledge_graph_enabled_namespace, namespace: g)
     end
   end

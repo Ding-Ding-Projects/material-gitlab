@@ -26,6 +26,28 @@ module Gitlab
 
       register_feature(:chat) do
         events(request_duo_chat_response: 6)
+
+        events(
+          tool_succeeded_duo_chat: 48,
+          tool_failed_duo_chat: 49
+        ) do |context|
+          {
+            session_id: Integer(context['session_id'], exception: false),
+            tool_name: context['tool_name'],
+            flow_type: context['flow_type'],
+            trigger_source: context['trigger_source'],
+            model: context['model']
+          }.compact
+        end
+        # IDs 50-53 are reserved by in-flight merge requests.
+
+        events(report_duo_chat_token_usage: 54) do |context|
+          { request_id: context['request_id'], usage: context['usage'] }.compact
+        end
+
+        events(complete_duo_chat_response: 55) do |context|
+          { request_id: context['request_id'], error_code: context['error_code'] }.compact
+        end
       end
 
       register_feature(:troubleshoot_job) do
@@ -46,14 +68,22 @@ module Gitlab
           agent_platform_session_finished: 19,
           agent_platform_session_dropped: 20,
           agent_platform_session_stopped: 21,
-          agent_platform_session_resumed: 22) do |context|
+          agent_platform_session_resumed: 22,
+          report_agent_platform_token_usage: 59,
+          agent_platform_session_input_required: 61) do |context|
           {
             project_id: context['project']&.id,
             session_id: context['value'],
             flow_type: context['label'],
             environment: context['property']
-          }
+          }.merge(context['verification_run'].to_s == 'true' ? { verification_run: 'true' } : {})
         end
+
+        transformation(:report_agent_platform_token_usage) do |context|
+          { usage: context['usage'] }.compact
+        end
+
+        non_user_action_events(:report_agent_platform_token_usage)
 
         events(
           view_duo_agentic_subscription_expired_empty_state: 28,
@@ -75,6 +105,20 @@ module Gitlab
           excluded_files_from_duo_code_review: 18,
           publish_duo_code_review_comments: 32
         )
+
+        events(
+          create_duo_suggested_reviewers: 56,
+          assign_duo_suggested_reviewer: 57
+        ) do |context|
+          {
+            merge_request_id: Integer(context['property'], exception: false),
+            count: context['value']
+          }
+        end
+
+        events(approve_merge_request_duo_code_review: 58) do |context|
+          { merge_request_id: context['property'] }
+        end
       end
 
       register_feature(:mcp) do
@@ -83,11 +127,13 @@ module Gitlab
           finish_mcp_tool_call: 24
         ) do |context|
           {
-            session_id: context['session_id'],
+            request_id: context['request_id'],
             tool_name: context['tool_name'],
             has_tool_call_success: context['has_tool_call_success'],
             failure_reason: context['failure_reason'],
-            error_status: context['error_status']
+            error_status: context['error_status'],
+            dispatched_tool_name: context['dispatched_tool_name'],
+            canonical_tool_name: context['canonical_tool_name']
           }
         end
       end
@@ -100,7 +146,7 @@ module Gitlab
 
       register_feature(:duo_workflow) do
         events(duo_workflow_workload_completed: 27) do |context|
-          context.slice(*%w[workflow_id workflow_definition])
+          context.slice(*%w[workflow_id workflow_definition flow_id])
         end
       end
       register_feature(:ai_catalog) do
@@ -127,6 +173,13 @@ module Gitlab
             surface: context['property']
           }
         end
+
+        # receive_slack_duo_mention and block_slack_duo_mention are not
+        # registered here: they can fire without a user (unlinked Slack
+        # accounts), while ai_usage_events requires one.
+        events(trigger_slack_duo: 47) do |context|
+          { project_id: context['project']&.id }
+        end
       end
 
       register_feature(:request_duo_vulnerability_resolution) do
@@ -137,17 +190,27 @@ module Gitlab
         events(explain_vulnerability: 35)
       end
 
-      # IDs 39-44 are reserved by in-flight merge requests.
+      register_feature(:fix_code) do
+        events(fix_code: 39)
+      end
+
+      register_feature(:refactor_code) do
+        events(refactor_code: 40)
+      end
+
+      register_feature(:write_tests) do
+        events(write_tests: 41)
+      end
+
+      register_feature(:explain_code) do
+        events(explain_code: 42)
+      end
+      # IDs 43-44 are reserved by in-flight merge requests.
 
       register_feature(:feature_discovery) do
-        events(resolve_feature_discovery_search: 46) do |context|
-          {
-            resolution_tier: context['label'],
-            latency_ms: context['value']
-          }
-        end
+        deprecated_events(resolve_feature_discovery_search: 46) # old data
       end
-      # Current highest event ID: 46, next available: 47
+      # Current highest event ID: 61, next available: 62
 
       class << self
         def track_event(event_name, **context_hash)
@@ -177,9 +240,17 @@ module Gitlab
           attributes = apply_transformations(event_name, context_hash)
 
           basic_attributes = context_hash.slice(*base_attributes).merge(attributes.slice(*base_attributes))
-          extra_attributes = attributes.except(*base_attributes)
+          extra_attributes = attributes.except(*base_attributes).merge(client_attributes)
 
           ::Ai::UsageEvent.new(basic_attributes.merge(event: event_name, extras: extra_attributes))
+        end
+
+        # Absent keys mean no request lineage, which the dashboards read as system.
+        def client_attributes
+          identity = ::Gitlab::Tracking::ClientIdentity.current
+          return {} unless identity
+
+          { client_type: identity.type, client_name: identity.name, client_version: identity.version }.compact
         end
 
         def store_to_clickhouse(event)
@@ -189,7 +260,9 @@ module Gitlab
         end
 
         def store_to_postgres(event)
-          event.store_to_pg
+          return unless event.store_to_pg
+
+          ::Ai::TokenDailyUsage.buffer_usage(event)
         end
 
         def apply_transformations(event_name, context_hash)

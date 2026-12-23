@@ -5,14 +5,14 @@ require 'spec_helper'
 RSpec.describe Gitlab::SidekiqMiddleware::QueryAnalyzer, query_analyzers: false, feature_category: :database do
   describe 'the PreventCrossDatabaseModification' do
     describe '#call' do
-      let(:worker) { double(:worker) }
+      let(:worker) { Object.new }
       let(:job) { { 'jid' => 'job123' } }
       let(:queue) { 'some-queue' }
       let(:middleware) { described_class.new }
 
       def do_queries; end
 
-      subject { middleware.call(worker, job, queue) { do_queries } }
+      subject(:call_middleware) { middleware.call(worker, job, queue) { do_queries } }
 
       context 'when there is a cross modification' do
         def do_queries
@@ -26,7 +26,7 @@ RSpec.describe Gitlab::SidekiqMiddleware::QueryAnalyzer, query_analyzers: false,
           quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/16822' do
           expect(::Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
 
-          subject
+          call_middleware
         end
 
         context 'when the detect_cross_database_modification is disabled' do
@@ -37,7 +37,7 @@ RSpec.describe Gitlab::SidekiqMiddleware::QueryAnalyzer, query_analyzers: false,
           it 'does not detect cross modifications' do
             expect(::Gitlab::ErrorTracking).not_to receive(:track_and_raise_for_dev_exception)
 
-            subject
+            call_middleware
           end
         end
       end
@@ -53,7 +53,7 @@ RSpec.describe Gitlab::SidekiqMiddleware::QueryAnalyzer, query_analyzers: false,
         it 'does not log anything' do
           expect(::Gitlab::ErrorTracking).not_to receive(:track_and_raise_for_dev_exception)
 
-          subject
+          call_middleware
         end
       end
     end

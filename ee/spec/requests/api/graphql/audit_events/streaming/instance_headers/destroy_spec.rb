@@ -63,8 +63,7 @@ RSpec.describe 'Destroy an external audit event destination header', feature_cat
       context 'when there is an error while deleting header' do
         before do
           allow_next_found_instance_of(AuditEvents::Streaming::InstanceHeader) do |instance|
-            allow(instance).to receive(:destroy).and_return(false)
-            allow(instance).to receive(:errors).and_return('foo_error')
+            allow(instance).to receive_messages(destroy: false, errors: 'foo_error')
           end
         end
 

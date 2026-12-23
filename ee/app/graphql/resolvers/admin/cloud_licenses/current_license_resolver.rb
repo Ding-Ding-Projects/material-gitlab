@@ -18,7 +18,7 @@ module Resolvers
         private
 
         def authorize!
-          Ability.allowed?(context[:current_user], :read_licenses) || raise_resource_not_available_error!
+          Ability.allowed?(context[:current_user], :read_license) || raise_resource_not_available_error!
         end
       end
     end

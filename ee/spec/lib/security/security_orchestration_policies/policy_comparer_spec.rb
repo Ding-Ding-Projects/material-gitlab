@@ -136,6 +136,63 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyComparer, feature_
       end
     end
 
+    context 'when the policy type does not support rules but yaml_policy has rules' do
+      let(:yaml_policy) { { name: 'Old Policy', rules: [rule_content_1] } }
+      let(:db_policy) { create(:security_policy, policy_type, name: 'Old Policy') }
+
+      where(:policy_type) { %i[pipeline_execution_policy pipeline_execution_schedule_policy] }
+
+      with_them do
+        it 'does not report rule changes', :aggregate_failures do
+          rules_diff = policy_diffs.rules_diff
+
+          expect(rules_diff.created).to be_empty
+          expect(rules_diff.updated).to be_empty
+          expect(rules_diff.deleted).to be_empty
+        end
+      end
+    end
+
+    context 'when yaml_policy carries its policy_index' do
+      let(:db_policy) { create(:security_policy, name: 'Old Policy', policy_index: 0) }
+      let(:policy_comparer) { described_class.new(db_policy: db_policy, yaml_policy: yaml_policy, policy_index: 1) }
+
+      context 'when the policy index is unchanged' do
+        let(:yaml_policy) { { name: 'New Policy', policy_index: 0 } }
+
+        it 'does not report a policy_index change' do
+          expect(policy_diffs.diff).not_to have_key(:policy_index)
+        end
+      end
+
+      context 'when the policy was moved and re-indexed before the diff is computed' do
+        let(:yaml_policy) { { name: 'Old Policy', policy_index: 1 } }
+
+        it 'reports the policy_index change from the original index' do
+          policy_comparer
+          db_policy.update!(policy_index: 1)
+
+          expect(policy_diffs.diff[:policy_index]).to have_attributes(from: 0, to: 1)
+        end
+      end
+    end
+
+    context 'when a dependency firewall policy is compared with the YAML it was persisted from' do
+      let(:policy_configuration) { create(:security_orchestration_policy_configuration) }
+      let(:policies) { policy_configuration.security_policies.type_dependency_firewall_policy }
+      let(:yaml_policy) { build(:dependency_firewall_policy, :with_fallback_behavior) }
+
+      let(:db_policy) do
+        Security::Policy.upsert_policy(:dependency_firewall_policy, policies, yaml_policy, 0, policy_configuration)
+        policies.last
+      end
+
+      it 'reports no changes', :aggregate_failures do
+        expect(policy_diffs.diff).to eq({})
+        expect(policy_diffs.rules_diff.any_changes?).to be(false)
+      end
+    end
+
     context 'when policy fields are blank' do
       let_it_be(:yaml_policy) do
         {
@@ -180,7 +237,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyComparer, feature_
     end
 
     it 'includes the rules_diff from the diff object' do
-      expect(event_payload[:rules_diff]).to eq({ created: [id: nil, from: nil, to: rule_content_3], deleted: [],
+      expect(event_payload[:rules_diff]).to eq({ created: [{ id: nil, from: nil, to: rule_content_3 }], deleted: [],
 updated: [] })
     end
 

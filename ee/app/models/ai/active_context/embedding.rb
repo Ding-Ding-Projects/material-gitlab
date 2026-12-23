@@ -3,6 +3,8 @@
 module Ai
   module ActiveContext
     module Embedding
+      BatchSizeError = Class.new(StandardError)
+
       MODEL_TYPE_GITLAB_MANAGED = :gitlab_managed
       MODEL_TYPE_SELF_HOSTED = :self_hosted
 
@@ -88,22 +90,40 @@ module Ai
         gitlab_managed_batch_size(configured_batch_size, model_metadata[:model_ref])
       end
 
+      def self.ensure_embeddings_request_batch_size_within_limit!(batch_size, model_type:, model_ref:)
+        return if self_hosted?(model_type)
+
+        gitlab_default_batch_size = gitlab_managed_default_batch_size(model_ref)
+        return if batch_size.to_i <= gitlab_default_batch_size
+
+        raise(
+          BatchSizeError,
+          "embeddings request batch size for model '#{model_ref}' " \
+            "must not exceed #{gitlab_default_batch_size}"
+        )
+      end
+
       def self.self_hosted_batch_size(configured_batch_size)
         configured_batch_size > 0 ? configured_batch_size : DEFAULT_EMBEDDINGS_REQUEST_BATCH_SIZE
       end
       private_class_method :self_hosted_batch_size
 
       def self.gitlab_managed_batch_size(configured_batch_size, model_ref)
-        gl_batch_size = gitlab_managed_models_lookup[model_ref]&.fetch(:batch_size) ||
-          DEFAULT_EMBEDDINGS_REQUEST_BATCH_SIZE
+        gitlab_default_batch_size = gitlab_managed_default_batch_size(model_ref)
 
-        return gl_batch_size if configured_batch_size <= 0
+        return gitlab_default_batch_size if configured_batch_size <= 0
 
         # A configured override may only reduce the batch size below the model's known safe maximum,
         # never exceed it, so the model's own token-limit protection is preserved.
-        [configured_batch_size, gl_batch_size].min
+        [configured_batch_size, gitlab_default_batch_size].min
       end
       private_class_method :gitlab_managed_batch_size
+
+      def self.gitlab_managed_default_batch_size(model_ref)
+        gitlab_managed_models_lookup[model_ref]&.fetch(:batch_size) ||
+          DEFAULT_EMBEDDINGS_REQUEST_BATCH_SIZE
+      end
+      private_class_method :gitlab_managed_default_batch_size
 
       def self.valid_model_ref?(model_ref, model_type: nil)
         return self_hosted_models.find_by_id(model_ref.to_i).present? if self_hosted?(model_type)

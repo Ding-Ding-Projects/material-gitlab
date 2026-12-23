@@ -10,7 +10,7 @@ export const I18N_DAST_URL_CHANGE_WARNING = s__(
 );
 export const TARGET_TYPES = {
   WEBSITE: { value: 'WEBSITE', text: s__('DastProfiles|Website') },
-  API: { value: 'API', text: s__('DastProfiles|API') },
+  API: { value: 'API', text: __('API') },
 };
 
 export const SCAN_METHODS = {

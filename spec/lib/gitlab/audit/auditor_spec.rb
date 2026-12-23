@@ -20,7 +20,6 @@ RSpec.describe Gitlab::Audit::Auditor, feature_category: :audit_events do
   end
 
   let(:logger) { instance_spy(Gitlab::AuditJsonLogger) }
-  let(:app_logger) { instance_spy(Gitlab::AppLogger) }
 
   subject(:auditor) { described_class }
 
@@ -79,10 +78,6 @@ RSpec.describe Gitlab::Audit::Auditor, feature_category: :audit_events do
         expect(authentication_event.user_name).to eq(author.name)
         expect(authentication_event.ip_address).to eq(author.current_sign_in_ip)
         expect(authentication_event.provider).to eq(provider)
-      end
-
-      it 'does not write to the legacy AuditEvent table' do
-        expect { audit! }.not_to change { AuditEvent.count }
       end
 
       it 'logs audit events to file' do
@@ -206,6 +201,51 @@ RSpec.describe Gitlab::Audit::Auditor, feature_category: :audit_events do
           end
         end
       end
+
+      context 'when the request was authenticated with an access token' do
+        before do
+          ::Current.token_info = { token_id: 943, token_type: 'PersonalAccessToken', token_scopes: [:api] }
+        end
+
+        it 'records the token ID and type in the event details' do
+          audit!
+
+          expect(AuditEvents::GroupAuditEvent.last.details).to include(
+            auth_token_id: 943,
+            auth_token_type: 'PersonalAccessToken'
+          )
+        end
+
+        it 'logs the token ID and type to file' do
+          expect(::Gitlab::AuditJsonLogger).to receive(:build).and_return(logger)
+
+          audit!
+
+          expect(logger).to have_received(:info).with(
+            hash_including('auth_token_id' => 943, 'auth_token_type' => 'PersonalAccessToken')
+          )
+        end
+
+        context 'when audit_event_auth_token_details is disabled' do
+          before do
+            stub_feature_flags(audit_event_auth_token_details: false)
+          end
+
+          it 'does not record token details' do
+            audit!
+
+            expect(AuditEvents::GroupAuditEvent.last.details.keys).not_to include(:auth_token_id, :auth_token_type)
+          end
+        end
+      end
+
+      context 'when the request was not authenticated with an access token' do
+        it 'does not record token details' do
+          audit!
+
+          expect(AuditEvents::GroupAuditEvent.last.details.keys).not_to include(:auth_token_id, :auth_token_type)
+        end
+      end
     end
 
     context 'when authentication event is false' do
@@ -217,18 +257,6 @@ RSpec.describe Gitlab::Audit::Auditor, feature_category: :audit_events do
 
       it 'does not create an authentication event' do
         expect { auditor.audit(context) }.not_to change { AuthenticationEvent.count }
-      end
-
-      context 'with permitted target' do
-        { feature_flag: :operations_feature_flag }.each do |target_type, factory_name|
-          context "with #{target_type}" do
-            let(:target) { build_stubbed factory_name }
-
-            it 'does not write to the legacy AuditEvent table', :freeze_time do
-              expect { audit! }.not_to change { AuditEvent.count }
-            end
-          end
-        end
       end
     end
 

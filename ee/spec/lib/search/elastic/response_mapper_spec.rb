@@ -29,7 +29,7 @@ RSpec.describe ::Search::Elastic::ResponseMapper, feature_category: :global_sear
     end
 
     it 'does not call public_send when preload_method is not provided it options' do
-      mock_instance = instance_double('Issue::ActiveRecord_Relation', sort_by: [])
+      mock_instance = instance_double(ActiveRecord::Relation, sort_by: [])
       allow(Issue).to receive(:preload_search_data).and_return(mock_instance)
       expect(mock_instance).not_to receive(:public_send)
 
@@ -81,6 +81,20 @@ RSpec.describe ::Search::Elastic::ResponseMapper, feature_category: :global_sear
 
       it 'returns true' do
         expect(mapper.failed?).to be(true)
+      end
+    end
+  end
+
+  describe '#timed_out?' do
+    it 'returns false by default' do
+      expect(mapper.timed_out?).to be(false)
+    end
+
+    context 'when the response reports a timeout' do
+      let(:response) { { timed_out: true, hits: { total: { value: 1 }, hits: [] } } }
+
+      it 'returns true' do
+        expect(mapper.timed_out?).to be(true)
       end
     end
   end

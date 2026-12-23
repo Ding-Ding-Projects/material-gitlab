@@ -16,13 +16,10 @@ module Gitlab
           search: false
         )
           @input = input
-
+          @model_definition = model_definition
           @user = user
           @root_namespace_id = root_namespace_id
-
-          @model_definition = model_definition
           @dimensions = dimensions
-
           @batch_size = batch_size
           @search = search
         end
@@ -53,23 +50,34 @@ module Gitlab
             dimensions: dimensions
           )
 
-          return response.embeddings if response.success?
-
-          # immediately raise any non-'token limit exceeded' error
-          raise(EmbeddingsGenerationError, response.error) unless token_limit_exceeded?(response)
-
-          # recursion note: this method calls `generate_embeddings`
-          split_contents_batch_and_generate_embeddings(contents)
+          if response.success?
+            embeddings = response.embeddings
+            validate_embeddings!(embeddings, contents)
+            embeddings
+          elsif token_limit_exceeded?(response)
+            split_contents_batch_and_generate_embeddings(contents)
+          else
+            raise EmbeddingsGenerationError, response.error
+          end
         end
 
-        # If there is a "token limit exceeded" error, the `contents` array is split into 2
-        # and the `generate_embeddings` is called for each half batch.
+        # A blank embedding here would otherwise be indexed silently, with no error or retry.
+        # `Response#embeddings` plucks the `embedding` key, so a malformed prediction lands
+        # as `nil` in place without changing the array's length.
+        def validate_embeddings!(embeddings, contents)
+          embeddings = Array.wrap(embeddings)
+          return if embeddings.size == contents.size && embeddings.all?(&:present?)
+
+          raise EmbeddingsGenerationError,
+            "invalid embeddings for #{model_definition.identifier}: expected #{contents.size}, " \
+              "got #{embeddings.size} (#{embeddings.count(&:present?)} non-blank)"
+        end
+
         def split_contents_batch_and_generate_embeddings(contents)
           contents_count = contents.length
 
           raise EmbeddingsGenerationError, "token limit exceeded for single content input" if contents_count == 1
 
-          # split the contents input into 2 arrays and recursively call `generate_embeddings`
           half_batch_size = (contents_count / 2.0).ceil
 
           execute_by_batch(contents, batch_size: half_batch_size)

@@ -5,6 +5,8 @@ module Resolvers
     class AgentConfigurationsResolver < BaseResolver
       type Types::Kas::AgentConfigurationType.connection_type, null: true
 
+      authorize_granular_token permissions: :read_cluster_agent, boundary: :itself, boundary_type: :project
+
       # Calls Gitaly via KAS
       calls_gitaly!
 
@@ -21,7 +23,7 @@ module Resolvers
       private
 
       def can_read_agent_configuration?
-        current_user.can?(:read_cluster_agent, project)
+        Ability.allowed?(current_user, :read_cluster_agent, project)
       end
 
       def kas_client

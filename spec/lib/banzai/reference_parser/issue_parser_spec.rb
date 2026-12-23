@@ -10,9 +10,9 @@ RSpec.describe Banzai::ReferenceParser::IssueParser, feature_category: :markdown
   let_it_be(:user) { create(:user) }
   let_it_be(:issue) { create(:issue, project: project) }
 
-  let(:link)    { empty_html_link }
+  let(:link) { empty_html_link }
 
-  subject       { described_class.new(Banzai::RenderContext.new(project, user)) }
+  subject(:parser) { described_class.new(Banzai::RenderContext.new(project, user)) }
 
   describe '#nodes_visible_to_user' do
     context 'when the link has a data-issue attribute' do
@@ -27,7 +27,7 @@ RSpec.describe Banzai::ReferenceParser::IssueParser, feature_category: :markdown
                              .with([issue], user)
                              .and_return([issue])
 
-        expect(subject.nodes_visible_to_user(user, [link])).to eq([link])
+        expect(parser.nodes_visible_to_user(user, [link])).to eq([link])
       end
 
       it 'returns an empty Array when the user can not read the issue' do
@@ -35,31 +35,31 @@ RSpec.describe Banzai::ReferenceParser::IssueParser, feature_category: :markdown
                              .with([issue], user)
                              .and_return([])
 
-        expect(subject.nodes_visible_to_user(user, [link])).to eq([])
+        expect(parser.nodes_visible_to_user(user, [link])).to eq([])
       end
     end
 
     context 'when the link does not have a data-issue attribute' do
       it 'returns an empty Array' do
-        expect(subject.nodes_visible_to_user(user, [link])).to eq([])
+        expect(parser.nodes_visible_to_user(user, [link])).to eq([])
       end
     end
   end
 
   describe '#referenced_by' do
     context 'when the link has a data-issue attribute' do
-      context 'using an existing issue ID' do
+      context 'when using an existing issue ID' do
         before do
           link['data-issue'] = issue.id.to_s
         end
 
         it 'returns an Array of issues' do
-          expect(subject.referenced_by([link])).to eq([issue])
+          expect(parser.referenced_by([link])).to eq([issue])
         end
 
         it 'returns an empty Array when the list of nodes is empty' do
-          expect(subject.referenced_by([link])).to eq([issue])
-          expect(subject.referenced_by([])).to eq([])
+          expect(parser.referenced_by([link])).to eq([issue])
+          expect(parser.referenced_by([])).to eq([])
         end
       end
 
@@ -69,7 +69,7 @@ RSpec.describe Banzai::ReferenceParser::IssueParser, feature_category: :markdown
         end
 
         it 'returns an empty Array' do
-          expect(subject.referenced_by([link])).to eq([])
+          expect(parser.referenced_by([link])).to eq([])
         end
       end
     end
@@ -80,7 +80,7 @@ RSpec.describe Banzai::ReferenceParser::IssueParser, feature_category: :markdown
       link['data-issue'] = issue.id.to_s
       nodes = [link]
 
-      expect(subject.records_for_nodes(nodes)).to eq({ link => issue })
+      expect(parser.records_for_nodes(nodes)).to eq({ link => issue })
     end
   end
 

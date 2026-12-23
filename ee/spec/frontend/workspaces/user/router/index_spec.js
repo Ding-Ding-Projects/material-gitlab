@@ -81,7 +81,7 @@ describe('workspaces/user/router/index.js', () => {
       expect(findWorkspacesListPage().exists()).toBe(true);
     });
 
-    it('navigates to /create when clicking New workspace button', async () => {
+    it('navigates to /create after clicking New workspace button', async () => {
       expect(findWorkspacesListPage().exists()).toBe(true);
 
       await findNewWorkspaceButton().trigger('click');
@@ -100,7 +100,7 @@ describe('workspaces/user/router/index.js', () => {
       expect(findCreateWorkspacePage().exists()).toBe(true);
     });
 
-    it('navigates to / when clicking Cancel button', async () => {
+    it('navigates to / after clicking Cancel button', async () => {
       await findCreateWorkspaceCancelButton().trigger('click');
       await waitForPromises();
 

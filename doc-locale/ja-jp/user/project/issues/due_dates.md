@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: 期限
 ---
 
@@ -61,11 +61,11 @@ title: 期限
 
 ### 既存のイシューで {#in-an-existing-issue}
 
-前提要件: 
+前提条件: 
 
 - プランナー以上のロールが必要です。
 
-これを行うには、次の手順を実行します:
+これを行うには:
 
 1. 左側のサイドバーで、**検索または移動先**を選択して、プロジェクトを見つけます。
 1. **Plan** > **イシュー**を選択し、表示したいイシューのタイトルを選択します。

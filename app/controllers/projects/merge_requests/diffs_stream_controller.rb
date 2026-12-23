@@ -5,6 +5,10 @@ module Projects
     class DiffsStreamController < Projects::MergeRequests::ApplicationController
       include RapidDiffs::StreamingResource
 
+      urgency :low, [:diffs_stream]
+
+      before_action :check_diff_resources_rate_limit!, only: [:diffs_stream] # rubocop:disable Rails/LexicallyScopedActionFilter -- diffs_stream is defined in the StreamingResource concern
+
       private
 
       def diff_file_component(diff_file)
@@ -26,9 +30,7 @@ module Projects
       end
 
       def streaming_diff_options
-        return rapid_diff_options unless Feature.enabled?(:rapid_diffs_on_mr_show, current_user, type: :beta)
-
-        rapid_diff_options.merge(only_context_commits: show_only_context_commits?)
+        rapid_diff_options.merge(only_context_commits: !!rapid_diff_options[:only_context_commits])
       end
 
       def empty_state_component

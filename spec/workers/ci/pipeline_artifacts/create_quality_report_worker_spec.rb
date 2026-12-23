@@ -4,37 +4,22 @@ require 'spec_helper'
 
 RSpec.describe ::Ci::PipelineArtifacts::CreateQualityReportWorker, feature_category: :code_quality do
   describe '#perform' do
-    subject { described_class.new.perform(pipeline_id) }
+    subject(:perform) { described_class.new.perform(pipeline_id) }
 
-    context 'when pipeline exists' do
-      let(:pipeline) { create(:ci_pipeline, :with_codequality_reports) }
-      let(:pipeline_id) { pipeline.id }
+    let(:pipeline_id) { non_existing_record_id }
 
-      it 'calls pipeline codequality report service' do
-        expect_next_instance_of(::Ci::PipelineArtifacts::CreateCodeQualityMrDiffReportService) do |quality_report_service|
-          expect(quality_report_service).to receive(:execute)
-        end
+    it 'does not look up the pipeline' do
+      expect(Ci::Pipeline).not_to receive(:find_by_id)
 
-        subject
-      end
-
-      it_behaves_like 'an idempotent worker' do
-        let(:job_args) { pipeline_id }
-
-        it 'does not create another pipeline artifact if already has one' do
-          expect { subject }.not_to change { pipeline.pipeline_artifacts.count }
-        end
-      end
+      perform
     end
 
-    context 'when pipeline does not exist' do
-      let(:pipeline_id) { non_existing_record_id }
+    it 'does not run any queries' do
+      expect { perform }.not_to exceed_query_limit(0)
+    end
 
-      it 'does not call pipeline codequality report service' do
-        expect(Ci::PipelineArtifacts::CreateCodeQualityMrDiffReportService).not_to receive(:execute)
-
-        subject
-      end
+    it_behaves_like 'an idempotent worker' do
+      let(:job_args) { pipeline_id }
     end
   end
 end

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::ImportExport::SnippetsRepoSaver do
+RSpec.describe Gitlab::ImportExport::SnippetsRepoSaver, feature_category: :importers do
   describe 'bundle a project Git repo' do
     let_it_be(:user) { create(:user) }
 
@@ -32,7 +32,7 @@ RSpec.describe Gitlab::ImportExport::SnippetsRepoSaver do
     end
 
     context 'when project has snippets' do
-      let!(:snippet1) { create(:project_snippet, :repository, project: project, author: user) }
+      let!(:snippet1) { create(:project_snippet, :empty_repo, project: project, author: user) }
       let!(:snippet2) { create(:project_snippet, project: project, author: user) }
       let(:service) { instance_double(Gitlab::ImportExport::SnippetRepoSaver) }
 

@@ -122,6 +122,42 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Validate::Repository, feature_catego
     end
   end
 
+  context 'when ref is a tag', :clean_gitlab_redis_repository_cache do
+    before_all do
+      project.repository.add_tag(user, 'v1.0.0', 'master', 'Release v1.0.0')
+    end
+
+    let(:command) do
+      Gitlab::Ci::Pipeline::Chain::Command.new(
+        project: project, current_user: user, origin_ref: 'v1.0.0', checkout_sha: project.commit.id)
+    end
+
+    it 'caches the capped tag message for the jobs of the pipeline', :aggregate_failures do
+      expect(pipeline.errors).to be_empty
+      expect(project.repository.send(:redis_hash_cache).key?(
+        :ci_tag_messages, "#{Gitlab::Ci::Variables::Builder::Pipeline::TAG_MESSAGE_CACHE_SIZE_IN_BYTES}:v1.0.0"
+      )).to be(true)
+    end
+
+    context 'when Gitaly fails to find the tag' do
+      let(:error) { Gitlab::Git::ResourceExhaustedError.new('Upstream Gitaly has been exhausted') }
+
+      let(:command) do
+        Gitlab::Ci::Pipeline::Chain::Command.new(
+          project: project, current_user: user, origin_ref: 'v1.0.0', checkout_sha: project.commit.id
+        ).tap do
+          allow(project.repository).to receive(:cached_tag_message).and_raise(error)
+          allow(Gitlab::ErrorTracking).to receive(:track_exception)
+        end
+      end
+
+      it 'tracks the error and does not break the chain', :aggregate_failures do
+        expect(step.break?).to be(false)
+        expect(Gitlab::ErrorTracking).to have_received(:track_exception).with(error, project_id: project.id)
+      end
+    end
+  end
+
   context 'when Gitaly is unavailable' do
     let(:error_message) { 'Upstream Gitaly has been exhausted. Try again later' }
 

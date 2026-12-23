@@ -272,6 +272,43 @@ RSpec.describe ::Ai::NamespaceFeatureAccessRule, feature_category: :ai_abstracti
       end
     end
 
+    context 'when the membership row does not grant access' do
+      let_it_be(:group) { create(:group, parent: root_namespace) }
+      let_it_be(:rule) do
+        create(:ai_namespace_feature_access_rules, :duo_agent_platform,
+          through_namespace: group, root_namespace: root_namespace)
+      end
+
+      let_it_be(:active_member) { create(:user, developer_of: group) }
+      let_it_be(:root_member) { create(:user, developer_of: root_namespace) }
+      let_it_be(:requester) { create(:user) }
+      let_it_be(:awaiting_member) { create(:user) }
+      let_it_be(:minimal_access_member) { create(:user) }
+      let_it_be(:non_member) { create(:user) }
+
+      before_all do
+        create(:group_member, :developer, :access_request, group: group, user: requester)
+        create(:group_member, :developer, :awaiting, group: group, user: awaiting_member)
+        create(:group_member, :minimal_access, group: group, user: minimal_access_member)
+      end
+
+      where(:test_user, :expected_rules) do
+        ref(:active_member)         | [ref(:rule)]
+        ref(:root_member)           | []
+        ref(:requester)             | []
+        ref(:awaiting_member)       | []
+        ref(:minimal_access_member) | []
+        ref(:non_member)            | []
+      end
+
+      with_them do
+        it 'grants access only through an authorizable membership' do
+          expect(described_class.accessible_for_user(test_user, 'duo_agent_platform', root_namespace))
+            .to match_array(expected_rules)
+        end
+      end
+    end
+
     context 'with a default rule (through_namespace_id is nil)' do
       let_it_be(:default_rule_classic) do
         create(

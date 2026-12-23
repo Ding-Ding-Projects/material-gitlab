@@ -11,23 +11,25 @@ const config = {
     '@storybook/addon-essentials',
     '@storybook/addon-a11y',
     '@storybook/addon-viewport',
+    '@storybook/addon-webpack5-compiler-babel',
     'storybook-dark-mode',
   ],
   framework: {
-    name: '@storybook/vue-webpack5',
+    name: '@storybook/vue3-webpack5',
     options: {
       builder: {
         disableTelemetry: Boolean(process.env.CI),
       },
     },
   },
-  docs: {
-    autodocs: true,
-  },
   staticDirs: [
     {
       from: path.resolve(__dirname, '../../app/assets/images'),
       to: '/assets/images',
+    },
+    {
+      from: path.resolve(__dirname, '../../node_modules/@gitlab/svgs/dist/file_icons'),
+      to: '/assets/file_icons',
     },
   ],
 };

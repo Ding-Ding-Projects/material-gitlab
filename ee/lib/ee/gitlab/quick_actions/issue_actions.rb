@@ -17,7 +17,7 @@ module EE
             quick_action_target.persisted? &&
               quick_action_target.supports_epic? &&
               quick_action_target.project.group&.feature_available?(:epics) &&
-              current_user.can?(:"admin_#{quick_action_target.to_ability_name}_relation", quick_action_target)
+              Ability.allowed?(current_user, :"admin_#{quick_action_target.to_ability_name}_relation", quick_action_target)
           end
           command :remove_epic do
             @updates[:epic] = nil
@@ -33,16 +33,18 @@ module EE
           command :promote do
             @updates[:promote_to_epic] = true
 
-            @execution_message[:promote] = _('Promoted issue to an epic.')
+            @execution_message[:promote] = success_msg[:promote]
           end
 
           desc { _('Set iteration') }
           explanation do |iteration, _|
-            _("Sets the iteration to %{iteration_reference}.") % { iteration_reference: iteration.to_reference } if iteration
+            if iteration
+              format(_("Sets the iteration to %{iteration_reference}."), iteration_reference: iteration.to_reference)
+            end
           end
           execution_message do |iteration, error_message|
             if iteration
-              _("Set the iteration to %{iteration_reference}.") % { iteration_reference: iteration.to_reference }
+              format(_("Set the iteration to %{iteration_reference}."), iteration_reference: iteration.to_reference)
             elsif error_message
               error_message
             end
@@ -51,7 +53,7 @@ module EE
           types Issue
           condition do
             quick_action_target.supports_iterations? &&
-              current_user.can?(:"admin_#{quick_action_target.to_ability_name}", project) &&
+              Ability.allowed?(current_user, :"admin_#{quick_action_target.to_ability_name}", project) &&
               quick_action_target.project.group&.feature_available?(:iterations) &&
               has_iterations?(project)
           end
@@ -75,10 +77,10 @@ module EE
 
           desc { _('Remove iteration') }
           explanation do
-            _("Removes %{iteration_reference} iteration.") % { iteration_reference: quick_action_target.iteration.to_reference(format: :name) }
+            format(_("Removes %{iteration_reference} iteration."), iteration_reference: quick_action_target.iteration.to_reference(format: :name))
           end
           execution_message do
-            _("Removed %{iteration_reference} iteration.") % { iteration_reference: quick_action_target.iteration.to_reference(format: :name) }
+            format(_("Removed %{iteration_reference} iteration."), iteration_reference: quick_action_target.iteration.to_reference(format: :name))
           end
           types Issue
           condition do
@@ -86,7 +88,7 @@ module EE
               quick_action_target.persisted? &&
               quick_action_target.sprint_id? &&
               quick_action_target.project.group&.feature_available?(:iterations) &&
-              current_user.can?(:"admin_#{quick_action_target.to_ability_name}", project)
+              Ability.allowed?(current_user, :"admin_#{quick_action_target.to_ability_name}", project)
           end
           command :remove_iteration do
             @updates[:iteration] = nil
@@ -109,14 +111,14 @@ module EE
 
           desc { _('Set health status') }
           explanation do |health_status|
-            _("Sets health status to %{health_status}.") % { health_status: health_status } if health_status
+            format(_("Sets health status to %{health_status}."), health_status: health_status) if health_status
           end
 
           params "<#{::Issue.health_statuses.keys.join('|')}>"
           types Issue
           condition do
             quick_action_target.supports_health_status? &&
-              current_user.can?(:"admin_#{quick_action_target.to_ability_name}", quick_action_target)
+              Ability.allowed?(current_user, :"admin_#{quick_action_target.to_ability_name}", quick_action_target)
           end
           parse_params do |health_status|
             find_health_status(health_status)
@@ -124,7 +126,7 @@ module EE
           command :health_status do |health_status|
             if health_status
               @updates[:health_status] = health_status
-              @execution_message[:health_status] = _("Set health status to %{health_status}.") % { health_status: health_status }
+              @execution_message[:health_status] = format(_("Set health status to %{health_status}."), health_status: health_status)
             end
           end
 
@@ -136,7 +138,7 @@ module EE
             quick_action_target.persisted? &&
               quick_action_target.supports_health_status? &&
               quick_action_target.health_status &&
-              current_user.can?(:"admin_#{quick_action_target.to_ability_name}", quick_action_target)
+              Ability.allowed?(current_user, :"admin_#{quick_action_target.to_ability_name}", quick_action_target)
           end
           command :clear_health_status do
             @updates[:health_status] = nil
@@ -147,16 +149,16 @@ module EE
           params '<policy name>'
           types Issue
           condition do
-            current_user.can?(:update_escalation_status, quick_action_target) &&
+            Ability.allowed?(current_user, :update_escalation_status, quick_action_target) &&
               quick_action_target.escalation_policies_available?
           end
           command :page do |escalation_policy_name|
             policy = ::IncidentManagement::EscalationPoliciesFinder.new(current_user, quick_action_target.project, name: escalation_policy_name).execute.first
 
             if policy.nil?
-              @execution_message[:page] = _("Policy '%{escalation_policy_name}' does not exist.") % { escalation_policy_name: escalation_policy_name }
+              @execution_message[:page] = format(_("Policy '%{escalation_policy_name}' does not exist."), escalation_policy_name: escalation_policy_name)
             elsif policy.id == quick_action_target.escalation_status&.policy_id
-              @execution_message[:page] = _("This incident is already escalated with '%{escalation_policy_name}'.") % { escalation_policy_name: escalation_policy_name }
+              @execution_message[:page] = format(_("This incident is already escalated with '%{escalation_policy_name}'."), escalation_policy_name: escalation_policy_name)
             else
               @updates[:escalation_status] = { policy: policy }
               @execution_message[:page] = _('Started escalation for this incident.')
@@ -171,7 +173,7 @@ module EE
           types Issue
           condition do
             quick_action_target.issuable_resource_links_available? &&
-              current_user.can?(:admin_issuable_resource_link, quick_action_target)
+              Ability.allowed?(current_user, :admin_issuable_resource_link, quick_action_target)
           end
           parse_params do |resource_link_params|
             parse_resource_link_params(resource_link_params)

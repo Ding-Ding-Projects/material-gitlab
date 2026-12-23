@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Perform bulk user operations and manage authentication settings using Rake tasks.
 title: User management Rake tasks
 ---
@@ -70,7 +70,7 @@ Administrators are added as owners so they can add additional users to the group
 
 ## Update all users in a given group to `project_limit:0` and `can_create_group: false`
 
-To update all users in given group to `project_limit: 0` and `can_create_group: false`, run:
+To update all users in a given group to `project_limit: 0` and `can_create_group: false`, run:
 
 ```shell
 # omnibus-gitlab
@@ -119,8 +119,8 @@ the leaked key without forcing all users to change their 2FA details.
 
 To rotate the two-factor authentication encryption key:
 
-1. Look up the old key in the `config/secrets.yml` file, but **make sure you're working
-   with the production section**. The line you're interested in looks like this:
+1. Look up the old key in the `config/secrets.yml` file, but make sure you're working
+   with the `production` section. The line you're interested in looks like this:
 
    ```yaml
    production:
@@ -152,12 +152,12 @@ To rotate the two-factor authentication encryption key:
    ```
 
    The `<old key>` value can be read from `config/secrets.yml` (`<new key>` was
-   generated earlier). The **encrypted** values for the user 2FA secrets are
-   written to the specified `filename`. You can use this to rollback in case of
+   generated earlier). The encrypted values for the user 2FA secrets are
+   written to the specified `filename`. You can use this to roll back in case of
    error.
 
 1. Change `config/secrets.yml` to set `otp_key_base` to `<new key>` and restart. Again, make sure
-   you're operating in the **production** section.
+   you're operating in the `production` section.
 
    ```shell
    # omnibus-gitlab
@@ -168,7 +168,7 @@ To rotate the two-factor authentication encryption key:
    ```
 
 If there are any problems (perhaps using the wrong value for `old_key`), you can
-restore your backup of `config/secrets.yml` and rollback the changes:
+restore your backup of `config/secrets.yml` and roll back the changes:
 
 ```shell
 # omnibus-gitlab

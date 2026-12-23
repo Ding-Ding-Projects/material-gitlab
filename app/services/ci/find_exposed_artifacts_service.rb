@@ -31,6 +31,7 @@ module Ci
 
     def for_job(job)
       return unless job.has_exposed_artifacts?
+      return unless Ability.allowed?(current_user, :read_job_artifacts, job)
 
       metadata_entries = first_2_metadata_entries_for_artifacts_exposed_paths(job)
       return if metadata_entries.empty?
@@ -54,7 +55,7 @@ module Ci
       job.artifacts_exposed_paths
         .lazy
         .map { |path| job.artifacts_metadata_entry(path, recursive: true) }
-        .select { |entry| entry.exists? }
+        .select(&:exists?)
         .first(2)
     end
 

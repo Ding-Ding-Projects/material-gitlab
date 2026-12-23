@@ -1,19 +1,20 @@
 import Vue, { defineAsyncComponent } from 'vue';
 import VueApollo from 'vue-apollo';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import initMrNotes from 'ee_else_ce/mr_notes';
+import initReportsTabCount from '~/merge_requests/reports/tab_count';
 import { start as startCodeReviewMessaging } from '~/code_review/signals';
 import diffsEventHub from '~/diffs/event_hub';
 import { EVT_MR_DIFF_GENERATED, EVT_MR_PREPARED } from '~/diffs/constants';
 import initSidebarBundle from '~/sidebar/sidebar_bundle';
 import { apolloProvider } from '~/graphql_shared/issuable_client';
-import { parseBoolean } from '~/lib/utils/common_utils';
-import { initMrMoreDropdown } from '~/mr_more_dropdown';
 import { pinia } from '~/pinia/instance';
 import ReviewDrawer from '~/batch_comments/components/review_drawer.vue';
 import { observable } from '~/lib/utils/observable';
-import { initRapidDiffsToggle } from '~/rapid_diffs/app/init_rapid_diffs_toggle';
-import { useMrNotes } from '~/mr_notes/store/legacy_mr_notes';
 import { useMergeRequestDiscussions } from '~/merge_request/stores/merge_request_discussions';
+import { observeStickyHeaderStuckState } from '~/merge_requests/sticky_header_stuck_state';
+import { initAgentPresence } from '~/merge_requests/init_agent_presence';
+import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import initShow from './init_merge_request_show';
 import getStateQuery from './queries/get_state.query.graphql';
 
@@ -25,8 +26,9 @@ const tabData = observable('mr_page_tab_data', {
 
 const initMrStickyHeader = (store) => {
   const el = document.getElementById('js-merge-sticky-header');
+  const supportsScrollState = CSS.supports('container-type: scroll-state');
 
-  if (el && !CSS.supports('container-type: scroll-state')) {
+  if (el && !supportsScrollState) {
     const { data } = el.dataset;
 
     let parsedData;
@@ -53,17 +55,11 @@ const initMrStickyHeader = (store) => {
 
     tabData.tabs = tabs;
 
-    // eslint-disable-next-line no-new
-    new Vue({
+    initVueApp({
       el,
       name: 'MergeRequestStickyHeaderRoot',
       pinia,
       apolloProvider,
-      components: {
-        StickyHeader: defineAsyncComponent(
-          () => import('~/merge_requests/components/sticky_header.vue'),
-        ),
-      },
       provide: {
         query: getStateQuery,
         iid,
@@ -75,17 +71,28 @@ const initMrStickyHeader = (store) => {
         sourceProjectPath,
         store,
       },
-      render(h) {
-        return h('sticky-header', {
-          props: {
-            tabs: tabData.tabs,
-            canResolveDiscussion: parseBoolean(canResolveDiscussion),
-            isImported: parseBoolean(imported),
-            isDraft: parseBoolean(isDraft),
-          },
-        });
+      component: defineAsyncComponent(
+        () => import('~/merge_requests/components/sticky_header.vue'),
+      ),
+      props: {
+        tabs: tabData.tabs,
+        canResolveDiscussion: parseBoolean(canResolveDiscussion),
+        isImported: parseBoolean(imported),
+        isDraft: parseBoolean(isDraft),
       },
     });
+  } else if (el) {
+    const flashContainer = document.querySelector('.flash-container.sticky');
+    const stickyWrapper = document.querySelector('.js-merge-request-sticky-header-wrapper');
+
+    if (flashContainer && stickyWrapper) {
+      // The wrapper pins at the application header height; reuse its resolved offset as the
+      // observer trigger line so we don't duplicate that value in JS.
+      const stickyTop = parseInt(window.getComputedStyle(stickyWrapper).top, 10) || 0;
+      const observer = observeStickyHeaderStuckState(el, flashContainer, stickyTop);
+
+      window.addEventListener('beforeunload', () => observer?.disconnect());
+    }
   }
 };
 
@@ -94,8 +101,7 @@ const initReviewDrawer = (navigateToNote) => {
   // Otherwise it will disappear when header switches between sticky/non-sticky components
   const el = document.querySelector('#js-review-drawer');
 
-  // eslint-disable-next-line no-new
-  new Vue({
+  initVueApp({
     el,
     name: 'MergeRequestReviewDrawerRoot',
     pinia,
@@ -104,11 +110,8 @@ const initReviewDrawer = (navigateToNote) => {
       newCommentTemplatePaths: JSON.parse(el.dataset.newCommentTemplatePaths),
       canSummarize: parseBoolean(el.dataset.canSummarize),
     },
-    render(h) {
-      return h(ReviewDrawer, {
-        on: { 'draft-click': navigateToNote },
-      });
-    },
+    component: ReviewDrawer,
+    events: { 'draft-click': navigateToNote },
   });
 };
 
@@ -117,32 +120,27 @@ const initStackedDropdown = () => {
 
   if (!el) return;
 
-  const { defaultBranch } = el.dataset;
-
-  // eslint-disable-next-line no-new
-  new Vue({
+  initVueApp({
     el,
     name: 'MergeRequestStackDropdown',
     pinia,
     apolloProvider,
-    components: {
-      StackDropdown: defineAsyncComponent(
-        () => import('~/merge_requests/components/stack_dropdown.vue'),
-      ),
-    },
-    provide: {
-      defaultBranch,
-    },
-    render(h) {
-      return h('stack-dropdown');
-    },
+    component: defineAsyncComponent(() => import('~/merge_requests/components/stack_dropdown.vue')),
   });
 };
 
-export function initMrPage(createRapidDiffsApp) {
+// Entries other than Changes load the app only when the Changes tab is opened.
+async function lazyCreateRapidDiffsApp(options) {
+  const { createMergeRequestRapidDiffsApp } =
+    await import('ee_else_ce/rapid_diffs/merge_request_app');
+  return createMergeRequestRapidDiffsApp(options);
+}
+
+export function initMrPage(createRapidDiffsApp = lazyCreateRapidDiffsApp) {
+  initAgentPresence();
   const mergeRequest = initMrNotes(createRapidDiffsApp);
   initShow();
-  initMrMoreDropdown();
+  initReportsTabCount();
   startCodeReviewMessaging({ signalBus: diffsEventHub });
 
   const changesCountBadge = document.querySelector('.js-changes-tab-count');
@@ -167,19 +165,17 @@ export function initMrPage(createRapidDiffsApp) {
     }
   });
 
-  if (createRapidDiffsApp) {
-    diffsEventHub.$once(EVT_MR_PREPARED, () => {
+  diffsEventHub.$once(EVT_MR_PREPARED, () => {
+    // Only the Changes tab renders the preparing empty state. Reloading from another tab has
+    // nothing to fix and cancels the full navigation that opening Changes triggers while preparing.
+    if (mergeRequest.tabs.isDiffAction(mergeRequest.tabs.getCurrentAction())) {
       window.location.reload();
-    });
-  }
+    }
+  });
 
   requestIdleCallback(() => {
-    initRapidDiffsToggle();
     initSidebarBundle();
-    const stickyHeaderStore = createRapidDiffsApp
-      ? useMergeRequestDiscussions(pinia)
-      : useMrNotes(pinia);
-    initMrStickyHeader(stickyHeaderStore);
+    initMrStickyHeader(useMergeRequestDiscussions(pinia));
     initReviewDrawer(mergeRequest.tabs.navigateToNote);
     initStackedDropdown();
   });

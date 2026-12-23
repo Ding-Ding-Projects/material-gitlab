@@ -120,17 +120,45 @@ module Namespaces
       def show_purchase_link?
         return false unless ::Gitlab::CurrentSettings.automatic_purchased_storage_allocation?
 
-        Ability.allowed?(user, :admin_namespace, root_namespace)
+        billing_namespace = root_namespace.organization_billing_namespace
+        return Ability.allowed?(user, :admin_namespace, root_namespace) unless billing_namespace
+
+        Ability.allowed?(user, :update_gitlab_subscription_storage, billing_namespace)
       end
 
       def namespace_has_additional_storage_purchased?
-        root_namespace.additional_purchased_storage_size > 0
+        root_namespace.actual_additional_purchased_storage_size > 0
       end
 
       def purchase_link
         return unless show_purchase_link?
 
-        buy_storage_path(root_namespace)
+        buy_storage_path(purchase_namespace)
+      end
+
+      # @note Under Organization billing, storage is bought on the nominated group, so the link goes there and is shown
+      #   only to people who can buy storage for that group.
+      def purchase_namespace
+        root_namespace.organization_billing_namespace || root_namespace
+      end
+
+      # @note Under Organization billing the alert text offers the purchase on the same permission as the purchase
+      #   button and the usage quotas page.
+      def can_purchase_storage?
+        return Ability.allowed?(user, :admin_namespace, context) unless root_namespace.organization_billing_namespace
+
+        Ability.allowed?(user, :update_gitlab_subscription_storage, purchase_namespace)
+      end
+
+      # @note Checks the members page's own permission. A private nominated group's members page is closed to people
+      #   outside it, even members of its projects, so they get the current group's members page instead.
+      def purchase_owners_link
+        billing_namespace = root_namespace.organization_billing_namespace
+        if billing_namespace && Ability.allowed?(user, :read_group_member, billing_namespace)
+          return group_group_members_path(billing_namespace)
+        end
+
+        group_group_members_path(root_namespace)
       end
 
       def usage_quotas_link

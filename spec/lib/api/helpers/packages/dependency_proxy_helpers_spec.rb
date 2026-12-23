@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe API::Helpers::Packages::DependencyProxyHelpers do
+RSpec.describe API::Helpers::Packages::DependencyProxyHelpers, feature_category: :virtual_registry do
   let(:helper) { Class.new.include(described_class).new }
 
   describe '#redirect_registry_request' do
@@ -16,7 +16,7 @@ RSpec.describe API::Helpers::Packages::DependencyProxyHelpers do
     let(:target) { project }
     let(:options) { {} }
 
-    subject do
+    subject(:redirect_request) do
       helper.redirect_registry_request(
         forward_to_registry: forward_to_registry,
         package_type: package_type,
@@ -68,7 +68,10 @@ RSpec.describe API::Helpers::Packages::DependencyProxyHelpers do
 
         with_them do
           before do
-            allow_fetch_cascade_application_setting(attribute: "#{forwardable_package_type}_package_requests_forwarding", return_value: application_setting)
+            allow_fetch_cascade_application_setting(
+              attribute: "#{forwardable_package_type}_package_requests_forwarding",
+              return_value: application_setting
+            )
             package_setting.update!("#{forwardable_package_type}_package_requests_forwarding" => group_setting)
           end
 
@@ -82,7 +85,10 @@ RSpec.describe API::Helpers::Packages::DependencyProxyHelpers do
         let(:target) { nil }
 
         before do
-          allow_fetch_cascade_application_setting(attribute: "#{forwardable_package_type}_package_requests_forwarding", return_value: true)
+          allow_fetch_cascade_application_setting(
+            attribute: "#{forwardable_package_type}_package_requests_forwarding",
+            return_value: true
+          )
           package_setting.update!("#{forwardable_package_type}_package_requests_forwarding" => false)
         end
 
@@ -102,7 +108,10 @@ RSpec.describe API::Helpers::Packages::DependencyProxyHelpers do
         with_them do
           before do
             stub_feature_flags(maven_central_request_forwarding: false)
-            allow_fetch_cascade_application_setting(attribute: "maven_package_requests_forwarding", return_value: application_setting)
+            allow_fetch_cascade_application_setting(
+              attribute: "maven_package_requests_forwarding",
+              return_value: application_setting
+            )
           end
 
           it_behaves_like 'executing fallback'
@@ -124,14 +133,16 @@ RSpec.describe API::Helpers::Packages::DependencyProxyHelpers do
           let(:package_type) { pkg_type.to_sym }
 
           it 'raises an error' do
-            expect { subject }.to raise_error(ArgumentError, "Can't find application setting for package_type #{package_type}")
+            expect { redirect_request }.to raise_error(
+              ArgumentError, "Can't find application setting for package_type #{package_type}"
+            )
           end
         end
       end
     end
 
     describe '#registry_url' do
-      subject { helper.registry_url(package_type, options) }
+      subject(:registry_url) { helper.registry_url(package_type, options) }
 
       where(:package_type, :expected_result, :params) do
         :maven | 'https://repo.maven.apache.org/maven2/test/123' | { path: 'test', file_name: '123', project: project }
@@ -150,7 +161,9 @@ RSpec.describe API::Helpers::Packages::DependencyProxyHelpers do
           let(:package_type) { pkg_type }
 
           it 'raises an error' do
-            expect { subject }.to raise_error(ArgumentError, "Can't build registry_url for package_type #{package_type}")
+            expect { registry_url }.to raise_error(
+              ArgumentError, "Can't build registry_url for package_type #{package_type}"
+            )
           end
         end
       end

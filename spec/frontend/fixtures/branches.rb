@@ -34,11 +34,9 @@ RSpec.describe 'Branches (JavaScript fixtures)', feature_category: :source_code_
     include ApiHelpers
 
     it 'api/branches/branches.json' do
-      # The search query "ma" matches a few branch names in the test
-      # repository with a variety of different properties, including:
-      # - "master": default, protected
-      # - "markdown": non-default, protected
-      # - "many_files": non-default, not protected
+      # Search "ma" matches branches with mixed default/protected states:
+      # master (default, protected), markdown (protected) and
+      # many_files (not protected).
       get api("/projects/#{project.id}/repository/branches?search=ma", user)
 
       expect(response).to be_successful

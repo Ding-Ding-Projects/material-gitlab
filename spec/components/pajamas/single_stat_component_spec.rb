@@ -2,14 +2,13 @@
 
 require "spec_helper"
 
-RSpec.describe Pajamas::SingleStatComponent, type: :component, feature_category: :shared do
+RSpec.describe Pajamas::SingleStatComponent, feature_category: :shared do
   let(:title) { "Single Stat" }
   let(:stat_value) { "9,000" }
   let(:stat_value_testid) { nil }
   let(:title_icon) { nil }
   let(:unit) { nil }
   let(:meta_text) { nil }
-  let(:variant) { :success }
 
   let(:params) do
     {
@@ -36,11 +35,11 @@ RSpec.describe Pajamas::SingleStatComponent, type: :component, feature_category:
     end
 
     it 'does not show unit' do
-      expect(page).not_to have_css('[data-testid=unit]')
+      expect(page).to have_no_css('[data-testid=unit]')
     end
 
     it 'does not show meta badge' do
-      expect(page).not_to have_css('[data-testid=meta-badge]')
+      expect(page).to have_no_css('[data-testid=meta-badge]')
     end
   end
 

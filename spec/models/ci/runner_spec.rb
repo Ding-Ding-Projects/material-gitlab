@@ -278,6 +278,20 @@ RSpec.describe Ci::Runner, factory_default: :keep, feature_category: :runner_cor
     end
   end
 
+  describe 'tag scopes' do
+    let_it_be(:instance_runner) { create(:ci_runner, :instance, tag_list: %w[docker linux]) }
+    let_it_be(:group_runner) { create(:ci_runner, :group, groups: [group], tag_list: %w[docker linux]) }
+    let_it_be(:docker_runner) { create(:ci_runner, :project, projects: [project], tag_list: %w[docker]) }
+
+    it 'returns the runners with every tag' do
+      expect(described_class.tagged_with('docker, linux')).to contain_exactly(instance_runner, group_runner)
+    end
+
+    it 'returns the runners of the scoped type with the tag' do
+      expect(described_class.group_type.with_tag('docker')).to contain_exactly(group_runner)
+    end
+  end
+
   describe 'validations' do
     it { is_expected.to validate_length_of(:name).is_at_most(256) }
     it { is_expected.to validate_length_of(:description).is_at_most(1024) }
@@ -368,7 +382,7 @@ RSpec.describe Ci::Runner, factory_default: :keep, feature_category: :runner_cor
       end
 
       context 'when runner has too many tags' do
-        let(:runner) { build(:ci_runner, tag_list: (1..::Ci::Runner::TAG_LIST_MAX_LENGTH + 1).map { |i| "tag#{i}" }, run_untagged: false) }
+        let(:runner) { build(:ci_runner, tag_list: (1..(::Ci::Runner::TAG_LIST_MAX_LENGTH + 1)).map { |i| "tag#{i}" }, run_untagged: false) }
 
         it { expect(runner).to be_invalid }
       end
@@ -530,8 +544,14 @@ RSpec.describe Ci::Runner, factory_default: :keep, feature_category: :runner_cor
 
       it { is_expected.to eq creator }
 
-      it 'memoizes the result' do
-        expect(ActiveRecord::QueryRecorder.new { 2.times { owner } }.count).to eq(1)
+      it 'does not query when the creator is loaded' do
+        expect(ActiveRecord::QueryRecorder.new { owner }.count).to eq(0)
+      end
+
+      it 'loads the creator once' do
+        persisted_runner = described_class.find(create(:ci_runner, :instance, creator: creator).id)
+
+        expect(ActiveRecord::QueryRecorder.new { 2.times { persisted_runner.owner } }.count).to eq(1)
       end
     end
   end
@@ -604,7 +624,7 @@ RSpec.describe Ci::Runner, factory_default: :keep, feature_category: :runner_cor
     end
 
     context 'with instance runner' do
-      let(:runner) { create(:ci_runner, :instance) }
+      let(:runner) { build_stubbed(:ci_runner, :instance) }
 
       it 'raises an error' do
         expect { assign_to }
@@ -613,7 +633,7 @@ RSpec.describe Ci::Runner, factory_default: :keep, feature_category: :runner_cor
     end
 
     context 'with group runner' do
-      let(:runner) { create(:ci_runner, :group, groups: [group]) }
+      let(:runner) { build_stubbed(:ci_runner, :group, groups: [group]) }
 
       it 'raises an error' do
         expect { assign_to }
@@ -1250,22 +1270,6 @@ RSpec.describe Ci::Runner, factory_default: :keep, feature_category: :runner_cor
       end
     end
 
-    describe '#belongs_to_one_project?' do
-      let(:runner) { build(:ci_runner, :project, projects: projects) }
-
-      subject { runner.belongs_to_one_project? }
-
-      context "if there are two projects runner is assigned to" do
-        it { is_expected.to be_falsey }
-      end
-
-      context 'if there is only one project runner is assigned to' do
-        let(:projects) { [project] }
-
-        it { is_expected.to be_truthy }
-      end
-    end
-
     describe '#belongs_to_more_than_one_project?' do
       subject { runner.belongs_to_more_than_one_project? }
 
@@ -1325,7 +1329,7 @@ RSpec.describe Ci::Runner, factory_default: :keep, feature_category: :runner_cor
       end
 
       context 'over TAG_LIST_MAX_LENGTH' do
-        let(:tag_list) { (1..described_class::TAG_LIST_MAX_LENGTH + 1).map { |i| "tag#{i}" } }
+        let(:tag_list) { (1..(described_class::TAG_LIST_MAX_LENGTH + 1)).map { |i| "tag#{i}" } }
         let(:runner) { build(:ci_runner, tag_list: tag_list) }
 
         it 'fails validation if over tag limit' do
@@ -1350,6 +1354,27 @@ RSpec.describe Ci::Runner, factory_default: :keep, feature_category: :runner_cor
       subject { build(:ci_runner, tag_list: []) }
 
       it { is_expected.not_to have_tags }
+    end
+  end
+
+  describe '#predefined_variables' do
+    subject(:runner_tags) { runner.predefined_variables['CI_RUNNER_TAGS'].value }
+
+    let(:runner) { create(:ci_runner, tag_list: tag_list).reload }
+
+    context 'with ordinary tags' do
+      let(:tag_list) { %w[docker ruby] }
+
+      it { is_expected.to eq('["docker", "ruby"]') }
+    end
+
+    context 'with a tag that requires JSON escaping' do
+      let(:tag) { "prefix\u001bsuffix" }
+      let(:tag_list) { [tag] }
+
+      it 'returns valid JSON that preserves the tag' do
+        expect(Gitlab::Json::SafeParser.parse(runner_tags)).to eq([tag])
+      end
     end
   end
 
@@ -1378,6 +1403,16 @@ RSpec.describe Ci::Runner, factory_default: :keep, feature_category: :runner_cor
 
     it 'returns runners with a matching description regardless of the casing' do
       expect(described_class.search(runner.description.upcase)).to eq([runner])
+    end
+
+    context 'with several db_key_base keys' do
+      include DbKeyBaseHelpers
+
+      it 'returns runners with a token encrypted with the previous key' do
+        stub_db_key_base_keys(Settings.db_key_base_keys.last, SecureRandom.hex(64))
+
+        expect(described_class.search(runner.token)).to eq([runner])
+      end
     end
   end
 
@@ -1792,6 +1827,42 @@ RSpec.describe Ci::Runner, factory_default: :keep, feature_category: :runner_cor
 
         expect(subject).to start_with(token_without_prefixes[0...described_class::RUNNER_SHORT_SHA_LENGTH])
       end
+
+      it 'keeps the short SHA after the feature flag is disabled' do
+        generated_prefix = "#{instance_prefix}-#{described_class::CREATED_RUNNER_TOKEN_PREFIX}"
+        short_sha = runner.token.delete_prefix(generated_prefix)[0...described_class::RUNNER_SHORT_SHA_LENGTH]
+
+        expect { stub_feature_flags(custom_prefix_for_all_token_types: false) }
+          .not_to change { runner.short_sha }.from(short_sha)
+      end
+    end
+
+    context 'with a stored token and a changed instance prefix' do
+      using RSpec::Parameterized::TableSyntax
+
+      let(:runner) { build(:ci_runner, registration_type: :authenticated_user, token: token) }
+
+      before do
+        stub_application_setting(instance_token_prefix: instance_prefix)
+      end
+
+      where(:instance_prefix, :token) do
+        'instanceprefix' | 'instanceprefix-glrt-t1_foobar'
+        'otherprefix'    | 'instanceprefix-glrt-t1_foobar'
+        ''               | 'instanceprefix-glrt-t1_foobar'
+        'instanceprefix' | 'glrt-t1_foobar'
+        'g'              | 'glrt-t1_foobar'
+      end
+
+      with_them do
+        it { is_expected.to eq('foobar') }
+      end
+    end
+
+    context 'without a token' do
+      let(:runner) { build(:ci_runner) }
+
+      it { is_expected.to be_nil }
     end
 
     context 'when legacy token' do
@@ -2115,7 +2186,7 @@ RSpec.describe Ci::Runner, factory_default: :keep, feature_category: :runner_cor
       end
     end
 
-    context "with group's project runner token expiring" do
+    context "with group's subgroup runner token expiring" do
       let_it_be(:parent_group_settings, freeze: false) do
         create(:namespace_settings, subgroup_runner_token_expiration_interval: 2.days.to_i)
       end
@@ -2207,6 +2278,46 @@ RSpec.describe Ci::Runner, factory_default: :keep, feature_category: :runner_cor
         expect { ensure_manager }
           .to change { runner.runner_managers.with_system_xid(system_xid).pluck(:organization_id) }
           .from([]).to([runner.organization_id])
+      end
+    end
+
+    context 'with before_creating' do
+      subject(:ensure_manager) { runner.ensure_manager(system_xid, before_creating: before_creating) }
+
+      let_it_be(:runner) { create(:ci_runner, :project, projects: [project]) }
+
+      let(:before_creating) { instance_double(Proc, call: nil) }
+
+      context 'when the runner manager does not exist' do
+        it 'calls before_creating and creates the runner manager' do
+          expect { ensure_manager }
+            .to change { runner.runner_managers.with_system_xid(system_xid).count }.from(0).to(1)
+
+          expect(before_creating).to have_received(:call).once
+        end
+
+        context 'when before_creating raises' do
+          before do
+            allow(before_creating).to receive(:call).and_raise(StandardError, 'limited')
+          end
+
+          it 'does not create the runner manager' do
+            expect { ensure_manager }.to raise_error(StandardError, 'limited')
+
+            expect(runner.runner_managers.with_system_xid(system_xid)).to be_empty
+          end
+        end
+      end
+
+      context 'when the runner manager already exists' do
+        # `system_xid` is a `let`, so it isn't available to `let_it_be`.
+        let_it_be(:runner_manager) { create(:ci_runner_manager, runner: runner, system_xid: 'r_system_id') }
+
+        it 'returns it without calling before_creating' do
+          expect(ensure_manager).to eq(runner_manager)
+
+          expect(before_creating).not_to have_received(:call)
+        end
       end
     end
 
@@ -2323,44 +2434,15 @@ RSpec.describe Ci::Runner, factory_default: :keep, feature_category: :runner_cor
     end
   end
 
-  describe '#uuid' do
-    context 'when runner has no uuid' do
-      let(:runner) { create(:ci_runner).tap { |r| r.update_column(:uuid, nil) } }
+  describe 'uuid immutability' do
+    let_it_be_with_reload(:runner) { create(:ci_runner) }
 
-      it 'generates and persists a uuid on read' do
-        uuid = runner.uuid
+    it 'does not change the uuid of a persisted runner' do
+      original_uuid = runner.uuid
 
-        expect(uuid).to be_present
-        expect(runner.reload.read_attribute(:uuid)).to eq(uuid)
-      end
-    end
+      runner.update!(uuid: '01966aa0-f383-7a6b-b694-cd4f2f96cca1')
 
-    context 'when runner already has a uuid' do
-      let(:existing_uuid) { '01966aa0-f383-7a6b-b694-cd4f2f96cca1' }
-      let(:runner) { create(:ci_runner, uuid: existing_uuid) }
-
-      it 'returns the existing uuid without changing it' do
-        expect(runner.uuid).to eq(existing_uuid)
-      end
-    end
-
-    context 'when uuid is populated concurrently' do
-      let(:bbm_uuid) { '01966aa0-f383-7a6b-b694-cd4f2f96cca1' }
-
-      it 'adopts the persisted uuid instead of overwriting it' do
-        runner = create(:ci_runner)
-        runner.update_column(:uuid, nil)
-
-        # Simulate BBM writing the uuid between the in-memory nil check
-        # and the conditional UPDATE issued by ensure_uuid!.
-        allow(Gitlab::Utils).to receive(:uuid_v7).and_wrap_original do |original|
-          described_class.where(id: runner.id).update_all(uuid: bbm_uuid)
-          original.call
-        end
-
-        expect(runner.uuid).to eq(bbm_uuid)
-        expect(runner.reload.uuid).to eq(bbm_uuid)
-      end
+      expect(runner.reload.uuid).to eq(original_uuid)
     end
   end
 
@@ -2777,16 +2859,6 @@ RSpec.describe Ci::Runner, factory_default: :keep, feature_category: :runner_cor
       it { is_expected.to contain_exactly(admin_runner1, admin_runner2) }
     end
 
-    describe '.created_by_admins' do
-      let_it_be(:admin_runner, freeze: true) { create(:ci_runner, creator: admin) }
-      let_it_be(:other_runner, freeze: true) { create(:ci_runner, creator: user2) }
-      let_it_be(:project_runner, freeze: true) { create(:ci_runner, :project, :without_projects, creator: admin) }
-
-      subject { described_class.created_by_admins }
-
-      it { is_expected.to contain_exactly(admin_runner, project_runner) }
-    end
-
     describe '.with_version_prefix' do
       subject { described_class.with_version_prefix('15.11.') }
 
@@ -2795,11 +2867,11 @@ RSpec.describe Ci::Runner, factory_default: :keep, feature_category: :runner_cor
       let_it_be(:runner3, freeze: true) { create(:ci_runner) }
 
       before_all do
-        create(:ci_runner_machine, runner: runner1, version: '15.11.0')
-        create(:ci_runner_machine, runner: runner2, version: '15.9.0')
-        create(:ci_runner_machine, runner: runner3, version: '15.9.0')
+        create(:ci_runner_manager, runner: runner1, version: '15.11.0')
+        create(:ci_runner_manager, runner: runner2, version: '15.9.0')
+        create(:ci_runner_manager, runner: runner3, version: '15.9.0')
         # Add another runner_machine to runner3 to ensure edge case is handled (searching multiple machines in a single runner)
-        create(:ci_runner_machine, runner: runner3, version: '15.11.5')
+        create(:ci_runner_manager, runner: runner3, version: '15.11.5')
       end
 
       it 'returns runners containing runner managers with versions starting with 15.11.' do
@@ -2924,11 +2996,11 @@ RSpec.describe Ci::Runner, factory_default: :keep, feature_category: :runner_cor
       let_it_be(:runner_14_1_1, freeze: true) { create(:ci_runner) }
 
       before_all do
-        create(:ci_runner_machine, runner: runner_14_1_0_and_14_0_0, version: '14.0.0')
-        create(:ci_runner_machine, runner: runner_14_1_0_and_14_0_0, version: '14.1.0')
-        create(:ci_runner_machine, runner: runner_14_0_0, version: '14.0.0')
-        create(:ci_runner_machine, runner: runner_14_1_0, version: '14.1.0')
-        create(:ci_runner_machine, runner: runner_14_1_1, version: '14.1.1')
+        create(:ci_runner_manager, runner: runner_14_1_0_and_14_0_0, version: '14.0.0')
+        create(:ci_runner_manager, runner: runner_14_1_0_and_14_0_0, version: '14.1.0')
+        create(:ci_runner_manager, runner: runner_14_0_0, version: '14.0.0')
+        create(:ci_runner_manager, runner: runner_14_1_0, version: '14.1.0')
+        create(:ci_runner_manager, runner: runner_14_1_1, version: '14.1.1')
 
         create(:ci_runner_version, version: '14.0.0', status: :available)
         create(:ci_runner_version, version: '14.1.0', status: :recommended)
@@ -2963,7 +3035,7 @@ RSpec.describe Ci::Runner, factory_default: :keep, feature_category: :runner_cor
         subject { described_class.active(false).with_upgrade_status(:available) }
 
         before do
-          create(:ci_runner_machine, runner: paused_runner_14_0_0, version: '14.0.0')
+          create(:ci_runner_manager, runner: paused_runner_14_0_0, version: '14.0.0')
         end
 
         let(:paused_runner_14_0_0) { create(:ci_runner, :paused) }
@@ -2974,13 +3046,16 @@ RSpec.describe Ci::Runner, factory_default: :keep, feature_category: :runner_cor
       end
     end
 
-    describe '.with_creator' do
-      subject { described_class.with_creator }
+    describe '.with_owner' do
+      let_it_be(:project_runner) { create(:ci_runner, :project, projects: [project]) }
+      let_it_be(:group_runner) { create(:ci_runner, :group, groups: [group]) }
 
-      let!(:user) { create(:admin) }
-      let!(:runner) { create(:ci_runner, creator: user) }
+      it 'preloads the project or group that owns each runner', :aggregate_failures do
+        runners = described_class.id_in([project_runner, group_runner]).with_owner.to_a
 
-      it { is_expected.to contain_exactly(runner) }
+        expect(ActiveRecord::QueryRecorder.new { runners.each(&:owner) }.count).to eq(0)
+        expect(runners.map(&:owner)).to contain_exactly(project, group)
+      end
     end
 
     describe 'status scopes', :freeze_time do

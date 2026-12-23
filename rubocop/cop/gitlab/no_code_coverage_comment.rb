@@ -3,12 +3,19 @@
 module RuboCop
   module Cop
     module Gitlab
-      # Discourages the use of `# :nocov:` to exclude code from coverage report.
+      # Discourages the use of `# simplecov:disable` or the deprecated `# :nocov:`
+      # to exclude code from coverage report.
       #
       # The nocov token can be configured via `CommentToken` option and defaults
       # to `'nocov'`.
       #
       # @example CommentToken: 'nocov' (default)
+      #
+      #   # bad
+      #   # simplecov:disable
+      #   def method
+      #   end
+      #   # simplecov:enable
       #
       #   # bad
       #   # :nocov:
@@ -23,7 +30,7 @@ module RuboCop
       class NoCodeCoverageComment < RuboCop::Cop::Base
         include RangeHelp
 
-        MSG = 'The use of %<nocov_comment>s is discouraged. All code must have tests. See https://docs.gitlab.com/ee/development/contributing/merge_request_workflow.html#testing'
+        MSG = 'The use of %<nocov_comment>s is discouraged. All code must have tests. See https://docs.gitlab.com/development/contributing/merge_request_workflow/#testing'
 
         DEFAULT_COMMENT_TOKEN = 'nocov'
 
@@ -31,12 +38,12 @@ module RuboCop
           super
 
           nocov_token = cop_config.fetch('CommentToken', DEFAULT_COMMENT_TOKEN)
-          nocov_comment = ":#{nocov_token}:"
-          # See https://github.com/simplecov-ruby/simplecov/blob/v0.21.2/lib/simplecov/lines_classifier.rb#L16
-          regexp = /^(?:\s*)#(?:\s*)(?::#{nocov_token}:)/
+          # See https://github.com/simplecov-ruby/simplecov/blob/v1.3.2/lib/simplecov/directive.rb
+          regexp = /^(?:\s*)#(?:\s*)(?<marker>:#{nocov_token}:|simplecov\s*:\s*disable\b)/
 
           processed_source.comments.each do |comment|
-            register_offense(comment, nocov_comment) if regexp.match?(comment.text)
+            match = regexp.match(comment.text)
+            register_offense(comment, match[:marker]) if match
           end
         end
 

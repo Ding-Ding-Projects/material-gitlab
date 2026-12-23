@@ -50,7 +50,7 @@ RSpec.describe Banzai::Filter::MermaidFilter, feature_category: :markdown do
       result = doc.css('code').first
 
       expect(result['class']).to include('js-render-mermaid')
-      proxied_urls = Gitlab::Json.parse(result['data-proxied-urls'])
+      proxied_urls = Gitlab::Json::SafeParser.parse(result['data-proxied-urls'])
       expect(proxied_urls).to have_key(gotcha_url)
       expect(proxied_urls[gotcha_url]).to match(%r{\Ahttps://assets\.example\.com/\w+/\w+\z})
     end

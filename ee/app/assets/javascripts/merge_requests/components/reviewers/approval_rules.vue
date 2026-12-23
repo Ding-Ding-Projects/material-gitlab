@@ -37,6 +37,11 @@ export default {
       type: Array,
       required: true,
     },
+    duoCodeReviewDefaultLevel: {
+      type: String,
+      required: false,
+      default: null,
+    },
   },
   emits: ['remove-reviewer', 'request-review'],
   data() {
@@ -51,6 +56,9 @@ export default {
         ...rule,
         reviewers: this.reviewersForApprovalRule(rule),
       }));
+    },
+    groupedPatterns(rule) {
+      return rule.name === rule.section ? rule.patterns : null;
     },
     getApprovalsLeftText(rule) {
       return sprintf(__('%{approvals} of %{approvalRequired}'), {
@@ -129,7 +137,7 @@ export default {
                 'gl-border-b-default gl-border-b-solid': !rule.reviewers.length,
               }"
             >
-              <td class="gl-px-5 gl-py-3">
+              <td class="gl-px-5 gl-py-3 gl-wrap-anywhere" data-testid="rule-name-cell">
                 <empty-rule-approvers
                   v-if="rule.type === $options.ANY_APPROVER"
                   popover-id="sidebar-pop-approver"
@@ -137,7 +145,9 @@ export default {
                 />
                 <template v-else>
                   <span
-                    v-if="rule.section && rule.section !== 'codeowners'"
+                    v-if="
+                      rule.section && rule.section !== 'codeowners' && rule.section !== rule.name
+                    "
                     class="gl-block"
                     data-testid="section-name"
                   >
@@ -146,17 +156,25 @@ export default {
                   <span
                     :class="{
                       'gl-break-all gl-font-monospace gl-text-sm':
-                        rule.type === $options.CODE_OWNERS,
+                        rule.type === $options.CODE_OWNERS && !groupedPatterns(rule),
                     }"
                   >
                     {{ rule.name }}
                   </span>
+                  <span
+                    v-for="pattern in groupedPatterns(rule)"
+                    :key="pattern"
+                    class="gl-block gl-break-all gl-font-monospace gl-text-sm gl-text-subtle"
+                    data-testid="rule-pattern"
+                  >
+                    {{ pattern }}
+                  </span>
                 </template>
               </td>
-              <td class="gl-px-5 gl-py-3">
+              <td class="gl-px-5 gl-py-3 gl-align-top">
                 {{ getApprovalsLeftText(rule) }}
               </td>
-              <td class="gl-px-5 gl-py-3">
+              <td class="gl-px-5 gl-py-3 gl-align-top">
                 <div class="gl-flex gl-justify-end">
                   <reviewer-dropdown
                     data-testid="reviewer-dropdown"
@@ -178,7 +196,8 @@ export default {
                 <uncollapsed-reviewer-list
                   :users="rule.reviewers"
                   :is-editable="userPermissions.adminMergeRequest"
-                  :can-rerequest="userPermissions.adminMergeRequest"
+                  :can-rerequest="Boolean(userPermissions.adminMergeRequest)"
+                  :duo-code-review-default-level="duoCodeReviewDefaultLevel"
                   data-testid="approval-rule-reviewers"
                   @request-review="(data) => $emit('request-review', data)"
                   @remove-reviewer="(data) => $emit('remove-reviewer', data)"

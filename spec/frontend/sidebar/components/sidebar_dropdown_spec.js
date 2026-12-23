@@ -128,7 +128,7 @@ describe('SidebarDropdown component', () => {
                   __typename: 'Milestone',
                   id,
                   title,
-                  webUrl: `/milestones/${id}`,
+                  webPath: `/milestones/${id}`,
                   dueDate: null,
                   expired: false,
                   state: 'active',
@@ -208,12 +208,15 @@ describe('SidebarDropdown component', () => {
           expect(findDropdown().isVisible()).toBe(true);
         });
 
-        it('focuses on the input when dropdown is shown', async () => {
-          createComponentWithApollo();
+        describe('when dropdown is shown', () => {
+          beforeEach(async () => {
+            createComponentWithApollo();
+            await toggleDropdown();
+          });
 
-          await toggleDropdown();
-
-          expect(document.activeElement).toEqual(wrapper.findComponent(GlFormInput).element);
+          it('focuses on the input', () => {
+            expect(document.activeElement).toEqual(wrapper.findComponent(GlFormInput).element);
+          });
         });
 
         describe('milestones', () => {
@@ -231,20 +234,32 @@ describe('SidebarDropdown component', () => {
             });
           });
 
-          it('only fetches attributes when dropdown is opened', async () => {
-            const projectMilestonesSpy = jest
-              .fn()
-              .mockResolvedValueOnce(emptyProjectMilestonesResponse);
-            createComponentWithApollo({ projectMilestonesSpy });
+          describe('lazy milestone fetching', () => {
+            let projectMilestonesSpy;
 
-            expect(projectMilestonesSpy).not.toHaveBeenCalled();
+            beforeEach(() => {
+              projectMilestonesSpy = jest
+                .fn()
+                .mockResolvedValueOnce(emptyProjectMilestonesResponse);
+              createComponentWithApollo({ projectMilestonesSpy });
+            });
 
-            await toggleDropdown();
+            it('does not fetch attributes before the dropdown is opened', () => {
+              expect(projectMilestonesSpy).not.toHaveBeenCalled();
+            });
 
-            expect(projectMilestonesSpy).toHaveBeenNthCalledWith(1, {
-              fullPath: mockIssue.projectPath,
-              state: 'active',
-              title: '',
+            describe('when dropdown is opened', () => {
+              beforeEach(async () => {
+                await toggleDropdown();
+              });
+
+              it('fetches attributes', () => {
+                expect(projectMilestonesSpy).toHaveBeenNthCalledWith(1, {
+                  fullPath: mockIssue.projectPath,
+                  state: 'active',
+                  title: '',
+                });
+              });
             });
           });
 

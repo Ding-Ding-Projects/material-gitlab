@@ -14,9 +14,9 @@ RSpec.describe Projects::RequirementsManagement::RequirementsController, feature
   end
 
   describe 'GET #index' do
-    subject { get :index, params: { namespace_id: project.namespace, project_id: project } }
+    subject(:perform_request) { get :index, params: { namespace_id: project.namespace, project_id: project } }
 
-    context 'private project' do
+    context 'with private project' do
       let_it_be(:project) { create(:project) }
 
       context 'with authorized user' do
@@ -32,7 +32,7 @@ RSpec.describe Projects::RequirementsManagement::RequirementsController, feature
           end
 
           it 'renders the index template' do
-            subject
+            perform_request
 
             expect(response).to have_gitlab_http_status(:ok)
             expect(response).to render_template(:index)
@@ -64,7 +64,7 @@ RSpec.describe Projects::RequirementsManagement::RequirementsController, feature
 
       context 'with anonymous user' do
         it 'returns 302' do
-          subject
+          perform_request
 
           expect(response).to have_gitlab_http_status(:found)
           expect(response).to redirect_to(new_user_session_path)
@@ -72,7 +72,7 @@ RSpec.describe Projects::RequirementsManagement::RequirementsController, feature
       end
     end
 
-    context 'public project' do
+    context 'with public project' do
       let_it_be_with_reload(:project) { create(:project, :public) }
 
       before do
@@ -103,7 +103,7 @@ RSpec.describe Projects::RequirementsManagement::RequirementsController, feature
           end
 
           it 'renders the index template' do
-            subject
+            perform_request
 
             expect(response).to have_gitlab_http_status(:ok)
             expect(response).to render_template(:index)
@@ -126,7 +126,7 @@ RSpec.describe Projects::RequirementsManagement::RequirementsController, feature
 
         context 'with anonymous user' do
           it 'renders the index template' do
-            subject
+            perform_request
 
             expect(response).to have_gitlab_http_status(:ok)
             expect(response).to render_template(:index)
@@ -137,7 +137,9 @@ RSpec.describe Projects::RequirementsManagement::RequirementsController, feature
   end
 
   describe 'GET import_csv' do
-    subject { post :import_csv, params: { namespace_id: project.namespace, project_id: project, file: file } }
+    subject(:perform_request) do
+      post :import_csv, params: { namespace_id: project.namespace, project_id: project, file: file }
+    end
 
     let_it_be(:project) { create(:project, developers: user) }
 
@@ -168,7 +170,7 @@ RSpec.describe Projects::RequirementsManagement::RequirementsController, feature
             expect(RequirementsManagement::ImportRequirementsCsvWorker).to receive(:perform_async)
               .with(user.id, project.id, upload_id)
 
-            subject
+            perform_request
 
             expect(response).to have_gitlab_http_status(:ok)
             expect(json_response['message']).to eq(
@@ -185,7 +187,7 @@ RSpec.describe Projects::RequirementsManagement::RequirementsController, feature
           it 'renders the error message' do
             expect(RequirementsManagement::ImportRequirementsCsvWorker).not_to receive(:perform_async)
 
-            subject
+            perform_request
 
             expect(response).to have_gitlab_http_status(:ok)
             expect(json_response['message']).to eq('File upload error.')

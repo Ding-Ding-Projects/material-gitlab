@@ -3,9 +3,11 @@
 RSpec.shared_examples 'close quick action' do |issuable_type|
   include Features::NotesHelpers
 
+  let(:current_user) { maintainer }
+
   before do
     project.add_maintainer(maintainer)
-    sign_in(maintainer)
+    sign_in(current_user)
   end
 
   context "new #{issuable_type}", :js do
@@ -22,11 +24,7 @@ RSpec.shared_examples 'close quick action' do |issuable_type|
       fill_in "Title", with: 'bug 345'
       fill_in "Description", with: "bug description\n/close"
 
-      if issuable_type == :merge_request
-        click_button "Create #{issuable_type}".humanize
-      else
-        click_button "Create #{issuable_type.to_s.capitalize}"
-      end
+      click_button "Create #{issuable_type}".humanize
 
       expect(page).to have_content 'bug 345'
 
@@ -49,7 +47,7 @@ RSpec.shared_examples 'close quick action' do |issuable_type|
     it 'creates the note and interprets the close quick action accordingly' do
       add_note("this is done, close\n\n/close", issuable_type)
 
-      expect(page).not_to have_content '/close'
+      expect(page).to have_no_content '/close'
       expect(page).to have_content 'this is done, close'
 
       issuable.reload
@@ -60,19 +58,12 @@ RSpec.shared_examples 'close quick action' do |issuable_type|
     end
 
     context "when current user cannot close #{issuable_type}", :js do
-      before do
-        guest = create(:user)
-        project.add_guest(guest)
-
-        gitlab_sign_out
-        sign_in(guest)
-        visit public_send("project_#{issuable_type}_path", project, issuable)
-      end
+      let(:current_user) { create(:user, guest_of: project) }
 
       it "does not close the #{issuable_type}" do
         add_note('/close', issuable_type)
 
-        expect(page).not_to have_content "Closed this #{issuable.to_ability_name.humanize(capitalize: false)}."
+        expect(page).to have_no_content "Closed this #{issuable.to_ability_name.humanize(capitalize: false)}."
         expect(issuable).to be_open
       end
     end
@@ -83,7 +74,7 @@ RSpec.shared_examples 'close quick action' do |issuable_type|
       visit public_send("project_#{issuable_type}_path", project, issuable)
 
       preview_note("this is done, close\n/close", issuable_type) do
-        expect(page).not_to have_content '/close'
+        expect(page).to have_no_content '/close'
         expect(page).to have_content 'this is done, close'
 
         if issuable_type == :issue

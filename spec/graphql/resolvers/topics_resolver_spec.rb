@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Resolvers::TopicsResolver do
+RSpec.describe Resolvers::TopicsResolver, feature_category: :groups_and_projects do
   include GraphqlHelpers
 
   describe '#resolve' do
@@ -62,6 +62,30 @@ RSpec.describe Resolvers::TopicsResolver do
       let(:user) { nil }
 
       it_behaves_like 'topics query'
+    end
+
+    context 'when project_topics_require_authentication is enabled' do
+      let_it_be(:organization) { create(:organization, :public) }
+
+      before do
+        stub_application_setting(project_topics_require_authentication: true)
+      end
+
+      context 'when no current user is set' do
+        let(:user) { nil }
+
+        it 'returns no topics' do
+          topic1
+
+          expect(resolve_topics).to be_empty
+        end
+      end
+
+      context 'when current user is set' do
+        let_it_be(:user) { create(:user, organizations: [organization]) }
+
+        it_behaves_like 'topics query'
+      end
     end
 
     context 'when no current user is set having no public organization' do

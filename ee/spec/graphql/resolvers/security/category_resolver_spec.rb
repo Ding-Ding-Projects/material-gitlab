@@ -13,7 +13,7 @@ RSpec.describe Resolvers::Security::CategoryResolver, feature_category: :securit
   let(:group) { root_group }
 
   subject(:resolve_categories) do
-    resolve(resolver, obj: group, ctx: { current_user: current_user }, arg_style: :internal)
+    batch_sync { resolve(resolver, obj: group, ctx: { current_user: current_user }, arg_style: :internal) }
   end
 
   before do
@@ -22,10 +22,8 @@ RSpec.describe Resolvers::Security::CategoryResolver, feature_category: :securit
 
   describe '#resolve' do
     context 'when user does not have permission' do
-      it 'raises a resource not available error' do
-        expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ResourceNotAvailable) do
-          resolve_categories
-        end
+      it 'returns nil' do
+        expect(resolve_categories).to be_nil
       end
     end
 
@@ -45,6 +43,17 @@ RSpec.describe Resolvers::Security::CategoryResolver, feature_category: :securit
 
           it 'returns categories from the root ancestor' do
             expect(resolve_categories.items).to contain_exactly(category1, category2)
+          end
+
+          it 'returns categories and their attributes ordered by id', :aggregate_failures do
+            Security::Category.id_in(category1).update_all(updated_at: Time.current)
+            attribute3 = create(:security_attribute, security_category: category1, namespace: root_group)
+            Security::Attribute.id_in(attribute1).update_all(updated_at: Time.current)
+
+            categories = resolve_categories.items
+
+            expect(categories).to eq([category1, category2])
+            expect(categories.first.not_deleted_security_attributes).to eq([attribute1, attribute3])
           end
 
           it 'preloads non-deleted security attributes' do

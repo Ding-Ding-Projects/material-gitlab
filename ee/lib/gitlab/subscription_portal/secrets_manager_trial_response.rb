@@ -11,7 +11,8 @@ module Gitlab
       :on_demand_enabled,
       :cache_ttl
     )
-      Error = Class.new(StandardError)
+      Error = Class.new(SecretsManagerResponseError)
+      UnavailableError = SecretsManagerResponseError::UnavailableError
 
       STATES = %i[trial_eligible trial expired ineligible].freeze
 

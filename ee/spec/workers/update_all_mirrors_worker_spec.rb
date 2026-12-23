@@ -129,7 +129,8 @@ RSpec.describe UpdateAllMirrorsWorker, feature_category: :source_code_management
       end
 
       it 'updates import state to failed' do
-        expect { worker.fail_stuck_mirrors! }.to change { project.import_state.reload.status }.from('scheduled').to('failed')
+        expect { worker.fail_stuck_mirrors! }
+          .to change { project.import_state.reload.status }.from('scheduled').to('failed')
       end
     end
   end
@@ -179,7 +180,7 @@ RSpec.describe UpdateAllMirrorsWorker, feature_category: :source_code_management
           match(project_batch.map(&:id))
         )
       end
-      # rubocop:disable Style/CombinableLoops
+      # rubocop:disable Style/CombinableLoops -- Separate loops preserve call ordering
       # And then each project is untracked individually when the status switched
       # to scheduled.  We need to loop these batches twice to ensure the
       # ordering of the `track_scheduling` invocations don't mingle with the
@@ -230,7 +231,7 @@ RSpec.describe UpdateAllMirrorsWorker, feature_category: :source_code_management
     context 'when the instance checks namespace plans', :saas do
       def scheduled_mirror(at:, licensed:, public: false, subgroup: nil)
         group_args = [:group, :public, subgroup && :nested].compact
-        namespace = create(*group_args) # rubocop:disable Rails/SaveBang
+        namespace = create(*group_args) # rubocop:disable Rails/SaveBang -- FactoryBot create, not a model save
         project = create(:project, :public, :mirror, namespace: namespace)
 
         create(:gitlab_subscription, (licensed ? :bronze : :free), namespace: namespace.root_ancestor)
@@ -246,12 +247,7 @@ RSpec.describe UpdateAllMirrorsWorker, feature_category: :source_code_management
 
       let_it_be(:unlicensed_project1) { scheduled_mirror(at: 8.weeks.ago, licensed: false) }
       let_it_be(:unlicensed_project2) { scheduled_mirror(at: 7.weeks.ago, licensed: false) }
-      # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-      # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-      # subject, or an in-memory mutation that survives reload/refind). Do not
-      # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-      # (see gitlab-org/gitlab#602925).
-      let_it_be(:licensed_project1, freeze: false) { scheduled_mirror(at: 6.weeks.ago, licensed: true, subgroup: true) }
+      let_it_be_with_reload(:licensed_project1) { scheduled_mirror(at: 6.weeks.ago, licensed: true, subgroup: true) }
       let_it_be(:unlicensed_project3) { scheduled_mirror(at: 5.weeks.ago, licensed: false) }
       let_it_be(:licensed_project2)   { scheduled_mirror(at: 4.weeks.ago, licensed: true) }
       let_it_be(:unlicensed_project4) { scheduled_mirror(at: 3.weeks.ago, licensed: false) }
@@ -273,7 +269,7 @@ RSpec.describe UpdateAllMirrorsWorker, feature_category: :source_code_management
           it 'requests as many batches as necessary' do
             # The first batch will only contain 3 licensed mirrors, but since we have
             # fewer than 8 mirrors in total, there's no need to request another batch
-            expect(subject).to receive(:pull_mirrors_batch).with(hash_including(batch_size: 8)).and_call_original
+            expect(worker).to receive(:pull_mirrors_batch).with(hash_including(batch_size: 8)).and_call_original
 
             schedule_mirrors!(capacity: 4)
           end
@@ -316,8 +312,8 @@ RSpec.describe UpdateAllMirrorsWorker, feature_category: :source_code_management
 
           it 'requests as many batches as necessary' do
             # The first batch will only contain 2 licensed mirrors, so we need to request another batch
-            expect(subject).to receive(:pull_mirrors_batch).with(hash_including(batch_size: 6)).ordered.and_call_original
-            expect(subject).to receive(:pull_mirrors_batch).with(hash_including(batch_size: 2)).ordered.and_call_original
+            expect(worker).to receive(:pull_mirrors_batch).with(hash_including(batch_size: 6)).ordered.and_call_original
+            expect(worker).to receive(:pull_mirrors_batch).with(hash_including(batch_size: 2)).ordered.and_call_original
 
             schedule_mirrors!(capacity: 3)
           end
@@ -335,8 +331,8 @@ RSpec.describe UpdateAllMirrorsWorker, feature_category: :source_code_management
 
           it 'requests as many batches as necessary' do
             # The first batch will only contain 1 licensed mirror, so we need to request another batch
-            expect(subject).to receive(:pull_mirrors_batch).with(hash_including(batch_size: 4)).ordered.and_call_original
-            expect(subject).to receive(:pull_mirrors_batch).with(hash_including(batch_size: 2)).ordered.and_call_original
+            expect(worker).to receive(:pull_mirrors_batch).with(hash_including(batch_size: 4)).ordered.and_call_original
+            expect(worker).to receive(:pull_mirrors_batch).with(hash_including(batch_size: 2)).ordered.and_call_original
 
             schedule_mirrors!(capacity: 2)
           end
@@ -354,8 +350,8 @@ RSpec.describe UpdateAllMirrorsWorker, feature_category: :source_code_management
 
           it 'requests as many batches as necessary' do
             # The first batch will not contain any licensed mirrors, so we need to request another batch
-            expect(subject).to receive(:pull_mirrors_batch).with(hash_including(batch_size: 2)).ordered.and_call_original
-            expect(subject).to receive(:pull_mirrors_batch).with(hash_including(batch_size: 2)).ordered.and_call_original
+            expect(worker).to receive(:pull_mirrors_batch).with(hash_including(batch_size: 2)).ordered.and_call_original
+            expect(worker).to receive(:pull_mirrors_batch).with(hash_including(batch_size: 2)).ordered.and_call_original
 
             schedule_mirrors!(capacity: 1)
           end

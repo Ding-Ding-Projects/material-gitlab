@@ -12,10 +12,11 @@ class Groups::Security::DashboardController < Groups::ApplicationController
     conditions: -> { upgraded_dashboard_available? }
   track_internal_event :show, name: 'visit_security_dashboard', category: name,
     conditions: -> { !upgraded_dashboard_available? }
-  before_action :authorize_read_group_security_dashboard!
+  before_action :authorize_read_vulnerability!
   before_action only: :show do
-    push_frontend_feature_flag(:security_dashboard_agentic_adoption, group)
     push_frontend_ability(ability: :access_advanced_vulnerability_management, resource: group, user: current_user)
+    push_frontend_feature_flag(:security_dashboard_resolved_by_source_chart, group)
+    push_frontend_feature_flag(:security_dashboard_funnel_report_types, group.root_ancestor, type: :beta)
   end
 
   private

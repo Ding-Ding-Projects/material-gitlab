@@ -3,15 +3,15 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::GrapeLogging::Loggers::ExceptionLogger do
-  let(:mock_request) { double('env', env: {}) }
+  let(:mock_request) { Rack::Request.new({}) }
   let(:response_body) { nil }
 
   describe ".parameters" do
-    subject { described_class.new.parameters(mock_request, response_body) }
+    subject(:parameters) { described_class.new.parameters(mock_request, response_body) }
 
     describe 'when no exception is available' do
       it 'returns an empty hash' do
-        expect(subject).to eq({})
+        expect(parameters).to eq({})
       end
     end
 
@@ -26,7 +26,7 @@ RSpec.describe Gitlab::GrapeLogging::Loggers::ExceptionLogger do
         let(:expected) { { api_error: [response_body.to_s] } }
 
         it 'logs the response body' do
-          expect(subject).to eq(expected)
+          expect(parameters).to eq(expected)
         end
       end
 
@@ -36,7 +36,7 @@ RSpec.describe Gitlab::GrapeLogging::Loggers::ExceptionLogger do
         let(:expected) { { api_error: ["hello world", "1"] } }
 
         it 'casts all elements to strings' do
-          expect(subject).to eq(expected)
+          expect(parameters).to eq(expected)
         end
       end
 
@@ -50,7 +50,7 @@ RSpec.describe Gitlab::GrapeLogging::Loggers::ExceptionLogger do
         let(:expected) { { api_error: [message] } }
 
         it 'logs the response body' do
-          expect(subject).to eq(expected)
+          expect(parameters).to eq(expected)
         end
       end
 
@@ -59,7 +59,7 @@ RSpec.describe Gitlab::GrapeLogging::Loggers::ExceptionLogger do
         let(:code) { 401 }
 
         it 'does not log an api_error field' do
-          expect(subject).not_to have_key(:api_error)
+          expect(parameters).not_to have_key(:api_error)
         end
       end
 
@@ -68,7 +68,7 @@ RSpec.describe Gitlab::GrapeLogging::Loggers::ExceptionLogger do
         let(:code) { 200 }
 
         it 'does not log an api_error field' do
-          expect(subject).not_to have_key(:api_error)
+          expect(parameters).not_to have_key(:api_error)
         end
       end
     end
@@ -76,11 +76,7 @@ RSpec.describe Gitlab::GrapeLogging::Loggers::ExceptionLogger do
     describe 'when an exception is available' do
       let(:exception) { RuntimeError.new('This is a test') }
       let(:mock_request) do
-        double('env',
-          env: {
-            ::API::Helpers::API_EXCEPTION_ENV => exception
-          }
-        )
+        Rack::Request.new(::API::Helpers::API_EXCEPTION_ENV => exception)
       end
 
       let(:expected) do
@@ -91,7 +87,7 @@ RSpec.describe Gitlab::GrapeLogging::Loggers::ExceptionLogger do
       end
 
       it 'returns the correct fields' do
-        expect(subject).to eq(expected)
+        expect(parameters).to eq(expected)
       end
 
       context 'with backtrace' do
@@ -102,7 +98,7 @@ RSpec.describe Gitlab::GrapeLogging::Loggers::ExceptionLogger do
         end
 
         it 'includes the backtrace' do
-          expect(subject).to eq(expected)
+          expect(parameters).to eq(expected)
         end
       end
     end

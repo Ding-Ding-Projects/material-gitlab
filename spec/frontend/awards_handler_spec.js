@@ -115,15 +115,20 @@ describe('AwardsHandler', () => {
   });
 
   describe('::showEmojiMenu', () => {
-    it('should show emoji menu when Add emoji button clicked', async () => {
-      await openAndWaitForEmojiMenu();
+    describe('when Add emoji button clicked', () => {
+      let $emojiMenu;
 
-      const $emojiMenu = $('.emoji-menu');
+      beforeEach(async () => {
+        await openAndWaitForEmojiMenu();
+        $emojiMenu = $('.emoji-menu');
+      });
 
-      expect($emojiMenu).toHaveLength(1);
-      expect($emojiMenu.hasClass('is-visible')).toBe(true);
-      expect($emojiMenu.find('.js-emoji-menu-search')).toHaveLength(1);
-      expect($('.js-awards-block.current')).toHaveLength(1);
+      it('should show emoji menu', () => {
+        expect($emojiMenu).toHaveLength(1);
+        expect($emojiMenu.hasClass('is-visible')).toBe(true);
+        expect($emojiMenu.find('.js-emoji-menu-search')).toHaveLength(1);
+        expect($('.js-awards-block.current')).toHaveLength(1);
+      });
     });
 
     it('should also show emoji menu for the smiley icon in notes', async () => {
@@ -134,26 +139,36 @@ describe('AwardsHandler', () => {
       expect($emojiMenu).toHaveLength(1);
     });
 
-    it('should remove emoji menu when body is clicked', async () => {
-      await openAndWaitForEmojiMenu();
+    describe('when body is clicked', () => {
+      let $emojiMenu;
 
-      const $emojiMenu = $('.emoji-menu');
-      $('body').click();
+      beforeEach(async () => {
+        await openAndWaitForEmojiMenu();
+        $emojiMenu = $('.emoji-menu');
+        $('body').click();
+      });
 
-      expect($emojiMenu).toHaveLength(1);
-      expect($emojiMenu.hasClass('is-visible')).toBe(false);
-      expect($('.js-awards-block.current')).toHaveLength(0);
+      it('should remove emoji menu', () => {
+        expect($emojiMenu).toHaveLength(1);
+        expect($emojiMenu.hasClass('is-visible')).toBe(false);
+        expect($('.js-awards-block.current')).toHaveLength(0);
+      });
     });
 
-    it('should not remove emoji menu when search is clicked', async () => {
-      await openAndWaitForEmojiMenu();
+    describe('when search is clicked', () => {
+      let $emojiMenu;
 
-      const $emojiMenu = $('.emoji-menu');
-      $('.emoji-search').click();
+      beforeEach(async () => {
+        await openAndWaitForEmojiMenu();
+        $emojiMenu = $('.emoji-menu');
+        $('.emoji-search').click();
+      });
 
-      expect($emojiMenu).toHaveLength(1);
-      expect($emojiMenu.hasClass('is-visible')).toBe(true);
-      expect($('.js-awards-block.current')).toHaveLength(1);
+      it('should not remove emoji menu', () => {
+        expect($emojiMenu).toHaveLength(1);
+        expect($emojiMenu.hasClass('is-visible')).toBe(true);
+        expect($('.js-awards-block.current')).toHaveLength(1);
+      });
     });
   });
 
@@ -168,13 +183,19 @@ describe('AwardsHandler', () => {
       expect($votesBlock.hasClass('hidden')).toBe(false);
     });
 
-    it('should remove the emoji when we click again', () => {
-      const $votesBlock = $('.js-awards-block').eq(0);
-      awardsHandler.addAwardToEmojiBar($votesBlock, 'heart');
-      awardsHandler.addAwardToEmojiBar($votesBlock, 'heart');
-      const $emojiButton = $votesBlock.find('[data-name=heart]');
+    describe('when we click again', () => {
+      let $emojiButton;
 
-      expect($emojiButton).toHaveLength(0);
+      beforeEach(() => {
+        const $votesBlock = $('.js-awards-block').eq(0);
+        awardsHandler.addAwardToEmojiBar($votesBlock, 'heart');
+        awardsHandler.addAwardToEmojiBar($votesBlock, 'heart');
+        $emojiButton = $votesBlock.find('[data-name=heart]');
+      });
+
+      it('should remove the emoji', () => {
+        expect($emojiButton).toHaveLength(0);
+      });
     });
 
     it('should decrement the emoji counter', () => {
@@ -289,20 +310,23 @@ describe('AwardsHandler', () => {
       expect($('.js-emoji-menu-search').val()).toBe('ali');
     });
 
-    it('should clear the search when searching for nothing', async () => {
-      await openAndWaitForEmojiMenu();
+    describe('when emojis are filtered by a search', () => {
+      beforeEach(async () => {
+        await openAndWaitForEmojiMenu();
+        awardsHandler.searchEmojis('ali');
+      });
 
-      awardsHandler.searchEmojis('ali');
+      it('clears the filter on an empty search', () => {
+        expect($('[data-name=angel]').is(':visible')).toBe(false);
+        expect($('[data-name=anger]').is(':visible')).toBe(false);
+        expect($('[data-name=alien]').is(':visible')).toBe(true);
+        awardsHandler.searchEmojis('');
 
-      expect($('[data-name=angel]').is(':visible')).toBe(false);
-      expect($('[data-name=anger]').is(':visible')).toBe(false);
-      expect($('[data-name=alien]').is(':visible')).toBe(true);
-      awardsHandler.searchEmojis('');
-
-      expect($('[data-name=angel]').is(':visible')).toBe(true);
-      expect($('[data-name=anger]').is(':visible')).toBe(true);
-      expect($('[data-name=alien]').is(':visible')).toBe(true);
-      expect($('.js-emoji-menu-search').val()).toBe('');
+        expect($('[data-name=angel]').is(':visible')).toBe(true);
+        expect($('[data-name=anger]').is(':visible')).toBe(true);
+        expect($('[data-name=alien]').is(':visible')).toBe(true);
+        expect($('.js-emoji-menu-search').val()).toBe('');
+      });
     });
 
     it('should filter by emoji description', async () => {
@@ -388,18 +412,22 @@ describe('AwardsHandler', () => {
       });
     });
 
-    it('should have any frequently used section when there are frequently used emojis', async () => {
-      awardsHandler.addEmojiToFrequentlyUsedList('8ball');
+    describe('when there are frequently used emojis', () => {
+      let hasFrequentlyUsedHeading;
 
-      await openAndWaitForEmojiMenu();
+      beforeEach(async () => {
+        awardsHandler.addEmojiToFrequentlyUsedList('8ball');
+        await openAndWaitForEmojiMenu();
+        const emojiMenu = document.querySelector('.emoji-menu');
+        hasFrequentlyUsedHeading = Array.prototype.some.call(
+          emojiMenu.querySelectorAll('.emoji-menu-title'),
+          (title) => title.textContent.trim().toLowerCase() === 'frequently used',
+        );
+      });
 
-      const emojiMenu = document.querySelector('.emoji-menu');
-      const hasFrequentlyUsedHeading = Array.prototype.some.call(
-        emojiMenu.querySelectorAll('.emoji-menu-title'),
-        (title) => title.textContent.trim().toLowerCase() === 'frequently used',
-      );
-
-      expect(hasFrequentlyUsedHeading).toBe(true);
+      it('should have any frequently used section', () => {
+        expect(hasFrequentlyUsedHeading).toBe(true);
+      });
     });
 
     it('should disregard invalid frequently used emoji that are being attempted to be added', () => {

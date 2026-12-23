@@ -7,7 +7,7 @@ RSpec.describe 'Burnup charts', :js, feature_category: :team_planning do
   let_it_be(:burndown_chart_selector) { '.js-burndown-chart' }
 
   let_it_be(:user) { create(:user) }
-  let_it_be(:group) { create(:group) }
+  let_it_be(:group) { create(:group, developers: user) }
   let_it_be(:project) { create(:project, namespace: group) }
   let_it_be(:milestone) { create(:milestone, :with_dates, group: group, title: 'January Milestone', description: 'Cut scope from milestone', start_date: '2020-01-30', due_date: '2020-02-10') }
   let_it_be(:other_milestone) { create(:milestone, :with_dates, group: group, title: 'February Milestone', description: 'burnup sample', start_date: '2020-02-11', due_date: '2020-02-28') }
@@ -24,7 +24,6 @@ RSpec.describe 'Burnup charts', :js, feature_category: :team_planning do
   let_it_be(:event5) { create(:resource_milestone_event, issue: issue_3, milestone: other_milestone, action: 'add', created_at: '2020-02-06') }
 
   before do
-    group.add_developer(user)
     sign_in(user)
   end
 
@@ -48,7 +47,7 @@ RSpec.describe 'Burnup charts', :js, feature_category: :team_planning do
     it 'does not show burnup chart' do
       visit group_milestone_path(milestone.group, milestone)
 
-      expect(page).not_to have_selector(burnup_chart_selector)
+      expect(page).to have_no_selector(burnup_chart_selector)
     end
   end
 

@@ -13,6 +13,7 @@ export default {
   apollo: {
     state: {
       query: mergeTimeQuery,
+      context: { batchKey: 'MRWidgetData' },
       variables() {
         return this.mergeRequestQueryVariables;
       },
@@ -45,11 +46,16 @@ export default {
       return ICON_NAMES[this.check.status.toLowerCase()];
     },
     failureReason() {
-      if (!this.state.mergeAfter) return null;
-
-      return sprintf(s__('mrWidget|Cannot merge until %{mergeAfter}'), {
-        mergeAfter: dateFormatter.format(new Date(this.state.mergeAfter)),
-      });
+      if (this.state.mergeAfter && this.state.mergeBefore)
+        return sprintf(s__('mrWidget|Merge must be between %{mergeAfter} and %{mergeBefore}'), {
+          mergeAfter: dateFormatter.format(new Date(this.state.mergeAfter)),
+          mergeBefore: dateFormatter.format(new Date(this.state.mergeBefore)),
+        });
+      if (this.state.mergeAfter)
+        return sprintf(s__('mrWidget|Merge must be after %{mergeAfter}'), {
+          mergeAfter: dateFormatter.format(new Date(this.state.mergeAfter)),
+        });
+      return null;
     },
   },
 };

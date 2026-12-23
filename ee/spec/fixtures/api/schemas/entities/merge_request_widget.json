@@ -50,27 +50,6 @@
             "string",
             "null"
           ]
-        },
-        "can_read_vulnerability_feedback": {
-          "type": "boolean"
-        },
-        "create_vulnerability_feedback_issue_path": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "create_vulnerability_feedback_merge_request_path": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "create_vulnerability_feedback_dismissal_path": {
-          "type": [
-            "string",
-            "null"
-          ]
         }
       }
     }

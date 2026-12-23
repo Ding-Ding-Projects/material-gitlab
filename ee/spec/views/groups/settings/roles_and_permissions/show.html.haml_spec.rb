@@ -7,11 +7,10 @@ RSpec.describe 'groups/settings/roles_and_permissions/show', feature_category: :
 
   before do
     @member_role = role
-    allow(view).to receive(:params).and_return(id: role.id)
     allow(view).to receive(:add_to_breadcrumbs)
     allow(view).to receive(:breadcrumb_title)
     allow(view).to receive(:page_title)
-    allow(view).to receive(:group_settings_roles_and_permissions_path).and_return('list/path')
+    allow(view).to receive_messages(params: { id: role.id }, group_settings_roles_and_permissions_path: 'list/path')
 
     render
   end
@@ -26,10 +25,10 @@ RSpec.describe 'groups/settings/roles_and_permissions/show', feature_category: :
   end
 
   it 'renders frontend placeholder' do
-    expect(rendered).to have_selector "#js-role-details[data-id='#{role.id}'][data-list-page-path='list/path']"
+    expect(rendered).to have_css "#js-role-details[data-id='#{role.id}'][data-list-page-path='list/path']"
   end
 
   it 'renders the loading spinner' do
-    expect(rendered).to have_selector '#js-role-details .gl-spinner'
+    expect(rendered).to have_css '#js-role-details .gl-spinner'
   end
 end

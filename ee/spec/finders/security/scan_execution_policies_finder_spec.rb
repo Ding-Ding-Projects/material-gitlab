@@ -11,7 +11,7 @@ RSpec.describe Security::ScanExecutionPoliciesFinder, feature_category: :securit
 
   include_context 'with security policies information'
 
-  subject { described_class.new(actor, object, params).execute }
+  subject(:policies) { described_class.new(actor, object, params).execute }
 
   context 'when actor is Clusters::Agent' do
     let_it_be(:actor) { create(:cluster_agent, project: object) }
@@ -114,6 +114,55 @@ RSpec.describe Security::ScanExecutionPoliciesFinder, feature_category: :securit
 
       it 'returns empty response' do
         is_expected.to be_empty
+      end
+    end
+  end
+
+  context 'when an inherited policy is scoped by a security attribute' do
+    let_it_be(:security_category) do
+      create(:security_category, namespace: group, template_type: :business_impact, name: 'Business Impact')
+    end
+
+    let_it_be(:security_attribute) do
+      create(:security_attribute, namespace: group, security_category: security_category, name: 'Critical')
+    end
+
+    let(:policy_scope) { { business_impact: { including: [{ id: security_attribute.id }] } } }
+    let(:relationship) { :inherited }
+
+    # The project has no configuration of its own, so the scope can only be resolved
+    # against the group configuration the policy came from.
+    let!(:policy_configuration) { nil }
+
+    let!(:group_policy_configuration) do
+      create(
+        :security_orchestration_policy_configuration,
+        :namespace,
+        security_policy_management_project: policy_management_project,
+        namespace: group,
+        experiments: { security_attributes_policy_scope: { enabled: true } })
+    end
+
+    before do
+      stub_licensed_features(security_orchestration_policies: true)
+
+      object.add_developer(actor)
+    end
+
+    it 'excludes the policy when the project does not carry the attribute' do
+      expect(policies).to be_empty
+    end
+
+    context 'when the project carries the attribute' do
+      before do
+        create(:project_to_security_attribute,
+          project: object,
+          security_attribute: security_attribute,
+          traversal_ids: object.namespace.traversal_ids)
+      end
+
+      it 'includes the policy' do
+        expect(policies).to contain_exactly(a_hash_including(config: group_policy_configuration))
       end
     end
   end

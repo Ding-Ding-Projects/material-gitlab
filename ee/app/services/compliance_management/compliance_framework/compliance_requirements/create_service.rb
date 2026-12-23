@@ -39,7 +39,7 @@ module ComplianceManagement
         attr_reader :params, :current_user, :framework, :requirement, :controls
 
         def permitted?
-          can? current_user, :admin_compliance_framework, framework
+          Ability.allowed?(current_user, :admin_compliance_framework, framework)
         end
 
         def create_requirement

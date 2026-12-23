@@ -1,6 +1,8 @@
 import fs from 'fs';
-import yaml from 'js-yaml';
 import { InternalEvents } from '~/tracking';
+
+// Some specs call `jest.mock('yaml')`, which must not stop this helper from reading definitions.
+const { parse } = jest.requireActual('yaml');
 
 /**
  * Synchronously load and parse a YAML file.
@@ -9,7 +11,7 @@ import { InternalEvents } from '~/tracking';
 function loadYamlFileSync(path) {
   try {
     const fileData = fs.readFileSync(path, 'utf8');
-    return yaml.safeLoad(fileData);
+    return parse(fileData);
   } catch (err) {
     if (err.code === 'ENOENT') {
       return null;

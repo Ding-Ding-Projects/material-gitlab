@@ -2,13 +2,12 @@
 import { GlLink } from '@gitlab/ui';
 import { partition, isString } from 'lodash-es';
 import { ACCESS_LEVEL_LABELS } from '~/access_level/constants';
-import { getIdFromGraphQLId } from '~/graphql_shared/utils';
+import { getIdFromGraphQLId, getRateLimitedErrorMessage } from '~/graphql_shared/utils';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import CeInviteModalBase from '~/invite_members/components/invite_modal_base.vue';
 import getProjectMemberRoles from 'ee/graphql_shared/queries/project_member_roles.query.graphql';
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
-import apolloProvider from '../provider';
 import {
   OVERAGE_MODAL_LINK,
   OVERAGE_MODAL_TITLE,
@@ -21,6 +20,7 @@ import {
 import getReconciliationStatus from '../graphql/queries/subscription_eligible.customer.query.graphql';
 import getBillableUserCountChanges from '../graphql/queries/billable_users_count.query.graphql';
 import getGroupMemberRoles from '../graphql/queries/group_member_roles.query.graphql';
+import SeatAssignmentHint from './seat_assignment_hint.vue';
 
 const OVERAGE_CONTENT_SLOT = 'overage-content';
 const EXTRA_SLOTS = [
@@ -38,14 +38,19 @@ export default {
   components: {
     GlLink,
     CeInviteModalBase,
+    SeatAssignmentHint,
   },
   mixins: [glSlotsMixin, glListenersMixin],
-  apolloProvider,
   inject: {
     overageMembersModalAvailable: {
       default: false,
     },
     inviteWithCustomRoleEnabled: {
+      default: false,
+    },
+    // Always provided together with rootGroupPath, which the hint requires to
+    // link to the seats page.
+    seatAssignmentModelEnabled: {
       default: false,
     },
     rootGroupPath: {}, // required
@@ -243,6 +248,12 @@ export default {
       this.willIncreaseOverage = false;
       this.actualFeedbackMessage = newValue;
     },
+    newUsersToInvite() {
+      this.actualFeedbackMessage = this.invalidFeedbackMessage;
+    },
+    newGroupToInvite() {
+      this.actualFeedbackMessage = this.invalidFeedbackMessage;
+    },
   },
   methods: {
     getPassthroughListeners() {
@@ -326,8 +337,15 @@ export default {
           this.emitSubmit(args);
         }
       } catch (error) {
-        // do smth with error
-        this.emitSubmit(args);
+        const rateLimitedMessage = getRateLimitedErrorMessage(error);
+
+        if (rateLimitedMessage) {
+          // Fail closed so a throttled user can't skip the seat overage check.
+          this.actualFeedbackMessage = rateLimitedMessage;
+        } else {
+          this.emitSubmit(args);
+        }
+
         Sentry.captureException(error);
       } finally {
         this.currentlyLoading = false;
@@ -364,10 +382,7 @@ export default {
     },
   },
   i18n: {
-    OVERAGE_MODAL_TITLE,
     OVERAGE_MODAL_LINK,
-    OVERAGE_MODAL_BACK_BUTTON,
-    OVERAGE_MODAL_CONTINUE_BUTTON,
     OVERAGE_MODAL_LINK_TEXT,
   },
   OVERAGE_CONTENT_SLOT,
@@ -403,8 +418,11 @@ export default {
         >{{ $options.i18n.OVERAGE_MODAL_LINK_TEXT }}
       </gl-link>
     </template>
+    <template v-if="seatAssignmentModelEnabled" #intro-text-suffix="{ id }">
+      <seat-assignment-hint :id="id" :root-group-path="rootGroupPath" />
+    </template>
     <template v-for="(_, slot) of glSlots()" #[slot]="scope">
-      <slot :name="slot" v-bind="scope"></slot>
+      <slot :name="slot" v-bind="scope" />
     </template>
   </ce-invite-modal-base>
 </template>

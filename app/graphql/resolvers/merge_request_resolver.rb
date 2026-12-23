@@ -13,7 +13,7 @@ module Resolvers
       as: :iids,
       description: 'IID of the merge request, for example `1`.'
 
-    def no_results_possible?(args)
+    def no_results_possible?(_args)
       project.nil?
     end
   end

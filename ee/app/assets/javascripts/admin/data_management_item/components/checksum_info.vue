@@ -1,6 +1,6 @@
 <script>
 import { GlSprintf, GlBadge, GlCard, GlButton, GlPopover } from '@gitlab/ui';
-import { VERIFICATION_STATUS_STATES } from 'ee/geo_shared/constants';
+import { VERIFICATION_STATUS_STATES } from 'ee/geo_domain/constants';
 import TimeAgo from '~/vue_shared/components/time_ago_tooltip.vue';
 import ClipboardButton from '~/vue_shared/components/clipboard_button.vue';
 import HelpIcon from '~/vue_shared/components/help_icon/help_icon.vue';
@@ -34,6 +34,9 @@ export default {
     checksumStatus() {
       const checksumState = this.details.checksumState?.toUpperCase();
       return VERIFICATION_STATUS_STATES[checksumState] || VERIFICATION_STATUS_STATES.UNKNOWN;
+    },
+    isChecksumDisabled() {
+      return this.checksumStatus === VERIFICATION_STATUS_STATES.DISABLED;
     },
   },
 };
@@ -97,7 +100,7 @@ export default {
           </gl-sprintf>
         </p>
 
-        <p class="gl-mb-0 gl-font-bold" data-testid="checksum-retry">
+        <p v-if="!isChecksumDisabled" class="gl-mb-0 gl-font-bold" data-testid="checksum-retry">
           <gl-sprintf
             :message="
               s__(

@@ -26,9 +26,7 @@ module Banzai
         load_uri_types
 
         linkable_attributes.each do |attr|
-          if linkable_files? && repo_visible_to_user?
-            process_link_to_repository_attr(attr)
-          end
+          process_link_to_repository_attr(attr) if linkable_files? && repo_visible_to_user?
         end
 
         doc
@@ -100,6 +98,7 @@ module Banzai
         uri = Addressable::URI.parse(html_attr.value)
 
         if uri.relative? && uri.path.present?
+          preserve_original_link(html_attr, html_attr.parent)
           html_attr.value = rebuild_relative_uri(uri).to_s
           html_attr.parent.add_class('gfm')
         end

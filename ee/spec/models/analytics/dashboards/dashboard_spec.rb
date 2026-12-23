@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Analytics::Dashboards::Dashboard, feature_category: :product_analytics do
+RSpec.describe Analytics::Dashboards::Dashboard, feature_category: :custom_dashboards_foundation do
   let_it_be(:group) { create(:group) }
   let_it_be(:user) { create(:user) }
   let_it_be_with_refind(:project) do
@@ -20,6 +20,10 @@ RSpec.describe Analytics::Dashboards::Dashboard, feature_category: :product_anal
   end
 
   before do
+    # Duo and SDLC trends is hidden once Explore is reachable, and these expectations are
+    # written against the legacy dashboards app.
+    stub_feature_flags(explore_analytics_dashboards: false)
+
     allow(Ability).to receive(:allowed?)
       .with(user, :read_enterprise_ai_analytics, anything)
       .and_return(true)
@@ -44,7 +48,7 @@ RSpec.describe Analytics::Dashboards::Dashboard, feature_category: :product_anal
   shared_examples 'returns the value streams dashboard' do
     it 'returns the value streams dashboard' do
       expect(dashboard).to be_a(described_class)
-      expect(dashboard.title).to eq('Value Streams Dashboard')
+      expect(dashboard.title).to eq('Value stream dashboard')
       expect(dashboard.slug).to eq('value_streams_dashboard')
       expect(dashboard.description).to eq('Track key DevSecOps metrics throughout the development lifecycle.')
       expect(dashboard.filters).to be_nil
@@ -104,7 +108,7 @@ RSpec.describe Analytics::Dashboards::Dashboard, feature_category: :product_anal
 
     context 'when yaml is valid' do
       let(:config_yaml) do
-        File.open(Rails.root.join('ee/spec/fixtures/product_analytics/dashboard_example_1.yaml')).read
+        File.open(Rails.root.join('ee/spec/fixtures/analytics/dashboard_example_1.yaml')).read
       end
 
       it 'returns nil' do
@@ -123,6 +127,34 @@ description: with missing properties
 
       it 'returns schema errors' do
         expect(dashboard.errors).to eq(["root is missing required keys: panels"])
+      end
+
+      it 'still exposes the descriptive fields' do
+        expect(dashboard.title).to eq('not good yaml')
+        expect(dashboard.description).to eq('with missing properties')
+      end
+
+      it 'does not parse the rest of the definition' do
+        expect(Analytics::Dashboards::Panel).not_to receive(:from_data)
+
+        expect(dashboard.grid_height).to be_nil
+        expect(dashboard.filters).to be_nil
+        expect(dashboard.panels).to be_nil
+      end
+    end
+
+    context 'when yaml has a malformed structure' do
+      let(:config_yaml) do
+        <<-YAML
+---
+title: malformed structure
+version: '2'
+panels: not a list
+        YAML
+      end
+
+      it 'returns schema errors instead of raising' do
+        expect(dashboard.errors).to eq(["property '/panels' is not of type: array"])
       end
     end
 
@@ -171,12 +203,22 @@ description: with missing properties
       it 'returns a collection of builtin dashboards' do
         expect(dashboards.map(&:title)).to match_array(
           [
-            'Value Streams Dashboard',
+            'Value stream dashboard',
             'DORA metrics analytics',
             'GitLab Duo and SDLC trends',
             'Merge request analytics'
           ]
         )
+      end
+
+      context 'when the user can reach Explore analytics dashboards' do
+        before do
+          stub_feature_flags(explore_analytics_dashboards: true)
+        end
+
+        it 'excludes Duo and SDLC trends from the list' do
+          expect(dashboards.map(&:title)).not_to include('GitLab Duo and SDLC trends')
+        end
       end
 
       context 'when configuration project is set' do
@@ -205,13 +247,76 @@ description: with missing properties
         end
       end
 
+      context 'when the configuration cache is enabled', :use_clean_rails_memory_store_caching do
+        let(:cached_config_project) { create(:project, :with_product_analytics_dashboard, group: group) }
+        let(:repository) { cached_config_project.repository }
+
+        before do
+          allow(resource_parent).to receive(:analytics_dashboards_configuration_project)
+            .and_return(cached_config_project)
+        end
+
+        it 'serves the second request without reading the repository', :request_store do
+          first = described_class.for(container: resource_parent, user: user)
+
+          expect(repository).not_to receive(:tree)
+          expect(repository).not_to receive(:blob_data_at)
+
+          second = nil
+          expect { second = described_class.for(container: resource_parent, user: user) }
+            .not_to change { Gitlab::GitalyClient.get_request_count }
+          expect(second.map(&:slug)).to eq(first.map(&:slug))
+        end
+
+        it 'makes one Gitaly request on a warm cache for a freshly loaded project in a new request', :request_store do
+          described_class.for(container: resource_parent, user: user)
+          allow(resource_parent).to receive(:analytics_dashboards_configuration_project)
+            .and_return(Project.find(cached_config_project.id))
+          Gitlab::SafeRequestStore.clear!
+
+          expect { described_class.for(container: resource_parent, user: user) }
+            .to change { Gitlab::GitalyClient.get_request_count }.by(1)
+        end
+
+        it 'reads the repository again after a new commit to the configuration project' do
+          expect(described_class.for(container: resource_parent, user: user).map(&:slug))
+            .not_to include('dashboard_example_2')
+
+          repository.create_file(
+            cached_config_project.creator,
+            '.gitlab/analytics/dashboards/dashboard_example_2/dashboard_example_2.yaml',
+            File.read(Rails.root.join('ee/spec/fixtures/analytics/dashboard_example_1.yaml')),
+            message: 'test',
+            branch_name: 'master'
+          )
+          allow(resource_parent).to receive(:analytics_dashboards_configuration_project)
+            .and_return(Project.find(cached_config_project.id))
+
+          expect(described_class.for(container: resource_parent, user: user).map(&:slug))
+            .to include('dashboard_example_1', 'dashboard_example_2')
+        end
+
+        context 'when the feature flag is disabled' do
+          before do
+            stub_feature_flags(customizable_dashboards_config_cache: false)
+          end
+
+          it 'reads the repository on every request' do
+            expect(repository).to receive(:tree).twice.and_call_original
+            expect(repository).to receive(:blob_data_at).twice.and_call_original
+
+            2.times { described_class.for(container: resource_parent, user: user) }
+          end
+        end
+      end
+
       context 'when the dashboard file does not exist in the directory' do
         before do
           # Invalid dashboard - should not be included
           project.repository.create_file(
             project.creator,
             '.gitlab/analytics/dashboards/dashboard_example_1/project_dashboard_example_wrongly_named.yaml',
-            File.open(Rails.root.join('ee/spec/fixtures/product_analytics/dashboard_example_1.yaml')).read,
+            File.open(Rails.root.join('ee/spec/fixtures/analytics/dashboard_example_1.yaml')).read,
             message: 'test',
             branch_name: 'master'
           )
@@ -220,7 +325,7 @@ description: with missing properties
           project.repository.create_file(
             project.creator,
             '.gitlab/analytics/dashboards/dashboard_example_2/dashboard_example_2.yaml',
-            File.open(Rails.root.join('ee/spec/fixtures/product_analytics/dashboard_example_1.yaml')).read,
+            File.open(Rails.root.join('ee/spec/fixtures/analytics/dashboard_example_1.yaml')).read,
             message: 'test',
             branch_name: 'master'
           )
@@ -228,7 +333,7 @@ description: with missing properties
 
         it 'excludes the dashboard from the list' do
           expected_dashboards =
-            ["Value Streams Dashboard", "GitLab Duo and SDLC trends",
+            ["Value stream dashboard", "GitLab Duo and SDLC trends",
               "DORA metrics analytics", "Merge request analytics", "Dashboard Example 1"]
 
           expect(dashboards.map(&:title)).to eq(expected_dashboards)
@@ -242,8 +347,18 @@ description: with missing properties
       subject(:dashboards) { described_class.for(container: resource_parent, user: user) }
 
       it 'returns a collection of builtin dashboards' do
-        expect(dashboards.map(&:title)).to match_array(['Value Streams Dashboard', 'DORA metrics analytics',
+        expect(dashboards.map(&:title)).to match_array(['Value stream dashboard', 'DORA metrics analytics',
           'GitLab Duo and SDLC trends', 'Contributions Dashboard'])
+      end
+
+      context 'when the user can reach Explore analytics dashboards' do
+        before do
+          stub_feature_flags(explore_analytics_dashboards: true)
+        end
+
+        it 'excludes Duo and SDLC trends from the list' do
+          expect(dashboards.map(&:title)).not_to include('GitLab Duo and SDLC trends')
+        end
       end
 
       context 'when configuration project is set' do
@@ -254,7 +369,7 @@ description: with missing properties
         it 'returns custom and builtin dashboards' do
           expect(dashboards).to be_a(Array)
           expect(dashboards.map(&:title)).to match_array(
-            ['Value Streams Dashboard', 'GitLab Duo and SDLC trends', 'DORA metrics analytics',
+            ['Value stream dashboard', 'GitLab Duo and SDLC trends', 'DORA metrics analytics',
               'Dashboard Example 1', 'Contributions Dashboard']
           )
         end
@@ -269,7 +384,7 @@ description: with missing properties
           project.repository.create_file(
             project.creator,
             '.gitlab/analytics/dashboards/dashboard_example_1/group_dashboard_example_wrongly_named.yaml',
-            File.open(Rails.root.join('ee/spec/fixtures/product_analytics/dashboard_example_1.yaml')).read,
+            File.open(Rails.root.join('ee/spec/fixtures/analytics/dashboard_example_1.yaml')).read,
             message: 'test',
             branch_name: 'master'
           )
@@ -277,7 +392,7 @@ description: with missing properties
 
         it 'excludes the dashboard from the list' do
           expect(dashboards.map(&:title)).to match_array(
-            ['Value Streams Dashboard', 'GitLab Duo and SDLC trends', 'DORA metrics analytics',
+            ['Value stream dashboard', 'GitLab Duo and SDLC trends', 'DORA metrics analytics',
               'Dashboard Example 1', 'Contributions Dashboard']
           )
         end
@@ -308,6 +423,167 @@ description: with missing properties
         expect { described_class.for(container: invalid_object, user: user) }
           .to raise_error(ArgumentError, error_message)
       end
+    end
+  end
+
+  describe '.find_by_slug' do
+    let_it_be(:container) { create(:group) }
+    let_it_be(:multi_dashboard_config_project) do
+      create(:project, :with_product_analytics_dashboard, group: container).tap do |config_project|
+        example = File.read(Rails.root.join('ee/spec/fixtures/analytics/dashboard_example_1.yaml'))
+
+        { 'dashboard_example_2' => 'Dashboard Example 2', 'value_streams_dashboard' => 'Custom VSD' }
+          .each do |folder, title|
+          config_project.repository.create_file(
+            config_project.creator,
+            ".gitlab/analytics/dashboards/#{folder}/#{folder}.yaml",
+            example.sub('title: Dashboard Example 1', "title: #{title}"),
+            message: 'test',
+            branch_name: 'master'
+          )
+        end
+      end
+    end
+
+    let(:repository) { multi_dashboard_config_project.repository }
+    let(:slug) { 'dashboard_example_2' }
+
+    subject(:dashboard) { described_class.find_by_slug(container: container, user: user, slug: slug) }
+
+    before do
+      allow(container).to receive(:analytics_dashboards_configuration_project)
+        .and_return(multi_dashboard_config_project)
+    end
+
+    it 'returns the same dashboard as filtering the full list' do
+      listed = described_class.for(container: container, user: user).find { |d| d.slug == slug }
+
+      expect(listed.title).to eq('Dashboard Example 2')
+      expect(dashboard).to have_attributes(
+        slug: slug,
+        title: 'Dashboard Example 2',
+        user_defined: true,
+        config_project: multi_dashboard_config_project,
+        container: container
+      )
+      expect(dashboard.panels.map(&:title)).to eq(listed.panels.map(&:title))
+    end
+
+    it 'reads only the requested dashboard folder' do
+      expect(repository).not_to receive(:tree)
+      expect(repository).to receive(:blob_data_at)
+        .with(repository.root_ref_sha, ".gitlab/analytics/dashboards/#{slug}/#{slug}.yaml")
+        .once.and_call_original
+
+      expect(dashboard.slug).to eq(slug)
+    end
+
+    it 'makes fewer Gitaly requests than listing every dashboard', :request_store do
+      described_class.for(container: container, user: user)
+
+      list_requests = gitaly_requests { described_class.for(container: container, user: user) }
+      slug_requests = gitaly_requests { described_class.find_by_slug(container: container, user: user, slug: slug) }
+
+      expect(slug_requests).to be < list_requests
+    end
+
+    context 'when the slug is a builtin dashboard that a custom folder also uses' do
+      let(:slug) { 'value_streams_dashboard' }
+
+      it 'returns the builtin one, like the full list does, without reading the repository' do
+        listed = described_class.for(container: container, user: user).find { |d| d.slug == slug }
+        expect(listed.user_defined).to be(false)
+
+        expect(repository).not_to receive(:blob_data_at)
+
+        expect(dashboard).to have_attributes(title: 'Value stream dashboard', user_defined: false)
+      end
+    end
+
+    context 'when no dashboard has the slug' do
+      let(:slug) { 'not_a_real_dashboard' }
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the container has no configuration project' do
+      before do
+        allow(container).to receive(:analytics_dashboards_configuration_project).and_return(nil)
+      end
+
+      it { is_expected.to be_nil }
+
+      context 'when the slug is a builtin dashboard' do
+        let(:slug) { 'value_streams_dashboard' }
+
+        it 'still returns the builtin dashboard' do
+          expect(dashboard).to have_attributes(title: 'Value stream dashboard', user_defined: false)
+        end
+      end
+    end
+
+    context 'when the slug cannot be a dashboard folder' do
+      where(slug: [
+        'visualizations', 'dashboard_example_2/dashboard_example_2', 'dashboard_example_2\\dashboard_example_2',
+        '..', '.', ".\n", "dashboard_example_2\0", 'a' * 256, ''
+      ])
+
+      with_them do
+        it 'returns nil without reading the repository' do
+          expect(repository).not_to receive(:blob_data_at)
+
+          expect(dashboard).to be_nil
+        end
+      end
+    end
+
+    context 'when the configuration cache is enabled', :use_clean_rails_memory_store_caching do
+      it 'serves the second lookup without reading the repository', :request_store do
+        described_class.find_by_slug(container: container, user: user, slug: slug)
+
+        expect(repository).not_to receive(:blob_data_at)
+        expect { expect(dashboard.slug).to eq(slug) }.not_to change { Gitlab::GitalyClient.get_request_count }
+      end
+
+      it 'serves a lookup from the files a list request cached' do
+        described_class.for(container: container, user: user)
+
+        expect(repository).not_to receive(:blob_data_at)
+        expect(dashboard.slug).to eq(slug)
+      end
+
+      context 'when no dashboard has the slug' do
+        let(:slug) { 'not_a_real_dashboard' }
+
+        it 'does not cache the miss' do
+          expect(repository).to receive(:blob_data_at).twice.and_call_original
+
+          2.times { expect(described_class.find_by_slug(container: container, user: user, slug: slug)).to be_nil }
+        end
+      end
+    end
+
+    context 'when the configuration project has an empty repository' do
+      let_it_be(:empty_config_project) { create(:project, group: container) }
+
+      before do
+        allow(container).to receive(:analytics_dashboards_configuration_project).and_return(empty_config_project)
+      end
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when resource is not a project or a group' do
+      it 'raises error' do
+        expect { described_class.find_by_slug(container: double, user: user, slug: slug) }
+          .to raise_error(ArgumentError, /A group or project must be provided/)
+      end
+    end
+
+    def gitaly_requests
+      before = Gitlab::GitalyClient.get_request_count
+      yield
+      Gitlab::GitalyClient.get_request_count - before
     end
   end
 
@@ -351,8 +627,8 @@ description: with missing properties
 
     it 'is expected to contain a panel with the correct views' do
       expect(panels.first.views).to match([
-        { text: 'Line', visualization: have_attributes(slug: 'cube_line_chart', type: 'LineChart') },
-        { text: 'Bar', visualization: have_attributes(slug: 'cube_bar_chart', type: 'BarChart') }
+        { text: 'Line', visualization: have_attributes(slug: 'line_chart', type: 'LineChart') },
+        { text: 'Bar', visualization: have_attributes(slug: 'bar_chart', type: 'BarChart') }
       ])
     end
   end
@@ -361,7 +637,7 @@ description: with missing properties
     let(:dashboard_1) { described_class.for(container: project, user: user).first }
     let(:dashboard_2) do
       config_yaml =
-        File.open(Rails.root.join('ee/spec/fixtures/product_analytics/dashboard_example_1.yaml')).read
+        File.open(Rails.root.join('ee/spec/fixtures/analytics/dashboard_example_1.yaml')).read
       config_yaml = Gitlab::Config::Loader::Yaml.new(config_yaml).load_raw!
 
       described_class.new(
@@ -473,6 +749,14 @@ description: with missing properties
 
         it { is_expected.to be_nil }
       end
+
+      context 'when the user can reach Explore analytics dashboards' do
+        before do
+          stub_feature_flags(explore_analytics_dashboards: true)
+        end
+
+        it { is_expected.to be_nil }
+      end
     end
 
     context 'for projects' do
@@ -488,6 +772,14 @@ description: with missing properties
       context 'when clickhouse is not enabled' do
         before do
           allow(Gitlab::ClickHouse).to receive(:globally_enabled_for_analytics?).and_return(false)
+        end
+
+        it { is_expected.to be_nil }
+      end
+
+      context 'when the user can reach Explore analytics dashboards' do
+        before do
+          stub_feature_flags(explore_analytics_dashboards: true)
         end
 
         it { is_expected.to be_nil }
@@ -549,7 +841,7 @@ description: with missing properties
       end
 
       it 'loads the dashboard config' do
-        expect(dashboard_config["title"]).to eq('Value Streams Dashboard')
+        expect(dashboard_config["title"]).to eq('Value stream dashboard')
       end
     end
   end

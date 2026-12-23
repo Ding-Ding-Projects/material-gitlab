@@ -6,6 +6,7 @@
 .js-infinite-scrolling-root
   %ul.content_list.gl-list-none.gl-pl-0.project-activity.js-infinite-scrolling-content{ :"data-href" => activity_project_path(@project) }
   .js-infinite-scrolling-page-end
+    .js-infinite-scrolling-error
     .js-infinite-scrolling-loading
       .loading
         = render Pajamas::SpinnerComponent.new(size: :md)

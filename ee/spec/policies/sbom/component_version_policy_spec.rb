@@ -9,6 +9,6 @@ RSpec.describe Sbom::ComponentVersionPolicy, feature_category: :vulnerability_ma
   subject { described_class.new(user, sbom_component_version) }
 
   describe "reading Sbom::ComponentVersion present in GitLab" do
-    it { is_expected.to be_allowed(:read_component_version) }
+    it { expect_allowed(:read_component_version) }
   end
 end

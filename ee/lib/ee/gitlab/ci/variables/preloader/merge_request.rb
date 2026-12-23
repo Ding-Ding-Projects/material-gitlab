@@ -23,7 +23,7 @@ module EE
                   { approval_project_rule: [:protected_branches, :group_users, :users] }
                 ],
                 target_project: [
-                  regular_or_any_approver_approval_rules: [:protected_branches, :group_users, :users]
+                  { regular_or_any_approver_approval_rules: [:protected_branches, :group_users, :users] }
                 ]
               },
               :scan_result_policy_violations,
@@ -48,7 +48,7 @@ module EE
             def committer_approval_preloads
               commit_preloads = [{ merge_request_commits_metadata: [:commit_author, :committer] }]
 
-              if ::Feature.disabled?(:mr_diff_commits_read_new_table, merge_request.project)
+              unless ::MergeRequestDiffCommit.read_new_commits_table?(merge_request.target_project_id)
                 commit_preloads += [:commit_author, :committer]
               end
 

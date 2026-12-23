@@ -51,11 +51,11 @@ RSpec.describe Vulnerabilities::NamespaceStatistics::UpdateProjectAncestorsStati
 
     context 'when there is a project statistics record' do
       let_it_be(:project_statistic) do
-        create(:vulnerability_statistic, project: project, total: 4, critical: 3, low: 1)
+        create(:vulnerability_statistic, project: project, traversal_ids: original_parent_group.traversal_ids,
+          total: 4, critical: 3, low: 1)
       end
 
-      it 'decreases statistics from original ancestors and increases new ancestors',
-        quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/10451' do
+      it 'decreases statistics from original ancestors and increases new ancestors' do
         original = original_parent_statistic
 
         expect { update_ancestors }

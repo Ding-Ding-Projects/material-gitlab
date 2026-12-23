@@ -43,7 +43,10 @@ module Commits
     end
 
     def perform_cherry_pick(message)
-      author_kwargs = { author_name: current_user.name, author_email: current_user.commit_email_or_default }
+      author_kwargs = {
+        author_name: current_user.name,
+        author_email: Gitlab::Git::User.verified_commit_email_or_primary_email(current_user)
+      }
 
       repository.cherry_pick(current_user, @commit, @branch_name, message,
         start_project: @start_project, start_branch_name: @start_branch, dry_run: @dry_run,

@@ -7,9 +7,12 @@ RSpec.describe 'Setting blocking merge requests', feature_category: :code_review
 
   let_it_be(:project) { create(:project, :repository) }
   let_it_be(:current_user) { create(:user, developer_of: project) }
-  let_it_be(:merge_request) { create(:merge_request, source_project: project, source_branch: 'feature-a') }
+  let_it_be(:merge_request) do
+    create(:merge_request, :skip_diff_creation, source_project: project, source_branch: 'feature-a')
+  end
+
   let_it_be(:blocking_merge_request) do
-    create(:merge_request, source_project: project, source_branch: 'feature-b')
+    create(:merge_request, :skip_diff_creation, source_project: project, source_branch: 'feature-b')
   end
 
   let(:input) { { blocking_merge_request_references: ["!#{blocking_merge_request.iid}"] } }

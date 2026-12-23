@@ -8,6 +8,7 @@
     when: always
 
 retrieve-tests-metadata:
+  description: "Downloads timing, flaky and quarantine data that RSpec jobs use for sharding and retries"
   extends:
     - .tests-metadata-state
     - .fast-no-clone-job
@@ -17,15 +18,23 @@ retrieve-tests-metadata:
   stage: prepare
   needs: []
   variables:
+    BALANCING_ENV: balancing.env
     FILES_TO_DOWNLOAD: >
       scripts/setup/tests-metadata.rb
+      scripts/setup/decide-test-balancing.rb
   before_script:
     - apk add --no-cache --update curl  # Not present in ruby-alpine, so we add it manually
     - !reference [".fast-no-clone-job", before_script]
   script:
     - ruby scripts/setup/tests-metadata.rb retrieve
+    - ruby scripts/setup/decide-test-balancing.rb > "${BALANCING_ENV}"
+    - cat "${BALANCING_ENV}"
+  artifacts:
+    reports:
+      dotenv: $BALANCING_ENV
 
 update-tests-metadata:
+  description: "Merges test timing, flaky and mapping reports that later pipelines use to shard tests"
   extends:
     - .tests-metadata-state
     - .test-metadata:rules:update-tests-metadata
@@ -40,7 +49,9 @@ update-tests-metadata:
       optional: true
     - job: rspec:artifact-collector part-b
       optional: true
-    - job: rspec:artifact-collector ee unit
+    - job: rspec:artifact-collector ee unit-a
+      optional: true
+    - job: rspec:artifact-collector ee unit-b
       optional: true
     - job: rspec:artifact-collector ee remainder
       optional: true
@@ -56,6 +67,7 @@ update-tests-metadata:
       update_tests_mapping
 
 verify-tests-metadata:
+  description: "Blocks malformed knapsack, flaky or quarantine files that later pipelines cannot parse"
   extends:
     - .default-retry
     - .test-metadata:rules:update-tests-metadata
@@ -70,15 +82,24 @@ verify-tests-metadata:
     - scripts/setup/tests-metadata.rb verify
 
 export-predictive-test-metrics:
+  description: "Measures how well predictive selection finds the specs that fail in the full run"
   stage: post-test
   when: always
   extends:
-    - .yarn-cache
     - .with-ci-node-image
     - .test-metadata:rules:export-predictive-test-metrics
+  cache:
+    - !reference [.node-modules-cache]
+    - !reference [.tooling-inline-gems-cache]
   variables:
     GLCI_PREDICTIVE_TEST_METRICS_OUTPUT_DIR: "tmp/predictive_tests"
+    GEM_HOME: "${CI_PROJECT_DIR}/vendor/tooling-gems"
+    # The variables of .repo-from-artifacts without its needs, which would start this job
+    # before the tests it reports on.
+    GIT_STRATEGY: "${CI_FETCH_REPO_GIT_STRATEGY}"
+    GIT_DEPTH: "2"
   dependencies:
+    - clone-gitlab-repo
     # required to generate predictive jest test list
     - graphql-schema-dump
     # required to fetch knapsack report and get the projected test runtime metric
@@ -87,7 +108,7 @@ export-predictive-test-metrics:
   before_script:
     - source ./scripts/utils.sh
     - source ./scripts/rspec_helpers.sh
-    - yarn_install_script
+    - otel_span --kind dependency_install -- yarn_install_script
     - retrieve_failed_tests "${GLCI_PREDICTIVE_TEST_METRICS_OUTPUT_DIR}" "oneline" "latest"
   script:
     - |
@@ -105,12 +126,18 @@ export-predictive-test-metrics:
   allow_failure: true
 
 export-diff-stats:
+  description: "Records per-MR diff stats in ClickHouse for analytics on MR size and changed files"
   stage: post-test
   extends:
     - .default-retry
     - .test-metadata:rules:export-diff-stats
   image: ${GITLAB_DEPENDENCY_PROXY_ADDRESS}ruby:${RUBY_VERSION}
   needs: []
+  variables:
+    # DiffStatsExporter diffs base_sha..source_sha, fetching only base_sha itself
+    # (--depth=1). In a merged results pipeline source_sha is HEAD's second parent, so the
+    # default of 1 leaves it out of the clone and the revision range is invalid.
+    GIT_DEPTH: "2"
   script:
     - tooling/bin/export_diff_stats
   allow_failure: true

@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: 環境、パッケージ、レビューアプリ、GitLab Pages。
 title: アプリケーションをデプロイおよびリリースする
 ---
@@ -26,7 +26,7 @@ title: アプリケーションをデプロイおよびリリースする
 ## 関連トピック {#related-topics}
 
 - [Auto DevOps](autodevops/_index.md)はGitLab CI/CDを活用した自動化ワークフローです。ソフトウェアサプライチェーン全体（アプリケーションのビルド、テスト、lint、パッケージ化、デプロイ、セキュリティ対策、監視）をサポートします。大多数のユースケースに対応する、すぐに使える一連のテンプレートを提供します。
-- [自動デプロイ](autodevops/stages.md#auto-deploy)は、GitLab CI/CDを使用したソフトウェアのデプロイに特化したDevOpsステージです。自動デプロイには、EC2およびECSのデプロイメントのサポートが組み込まれています。
+- [自動デプロイ](autodevops/stages.md#auto-deploy)は、GitLab CI/CDを使用したソフトウェアのデプロイに特化したDevOpsステージです。Auto Deployには、EC2およびECSのデプロイメントのサポートが組み込まれています。
 - Kubernetesクラスターにデプロイするには、[Kubernetes向けGitLabエージェント](../user/clusters/agent/install/_index.md)を使用してください。
 - Dockerイメージを使用してGitLab CI/CDからAWSコマンドを実行します。[AWSへのデプロイ](../ci/cloud_deployment/_index.md)を円滑にするには、テンプレートを使用します。
 - GitLab Runnerからアクセス可能なあらゆる種類のインフラストラクチャをターゲットにするには、GitLab CI/CDを使用します。[ユーザー定義および事前定義済みの環境変数](../ci/variables/_index.md)とCI/CDテンプレートは、さまざまなデプロイ戦略の設定をサポートします。

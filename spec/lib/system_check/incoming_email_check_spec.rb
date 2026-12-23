@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe SystemCheck::IncomingEmailCheck do
+  subject(:check) { described_class.new }
+
   before do
     allow(Rails).to receive(:env).and_return(ActiveSupport::StringInquirer.new('production'))
   end
@@ -16,7 +18,7 @@ RSpec.describe SystemCheck::IncomingEmailCheck do
       it 'does not run any checks' do
         expect(SystemCheck).not_to receive(:run)
 
-        subject.multi_check
+        check.multi_check
       end
     end
 
@@ -33,7 +35,7 @@ RSpec.describe SystemCheck::IncomingEmailCheck do
             SystemCheck::IncomingEmail::MailRoomRunningCheck
           ])
 
-        subject.multi_check
+        check.multi_check
       end
     end
 
@@ -49,7 +51,7 @@ RSpec.describe SystemCheck::IncomingEmailCheck do
             SystemCheck::IncomingEmail::MailRoomRunningCheck
           ])
 
-        subject.multi_check
+        check.multi_check
       end
     end
   end

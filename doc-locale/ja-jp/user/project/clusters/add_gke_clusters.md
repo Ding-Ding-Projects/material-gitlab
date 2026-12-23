@@ -1,7 +1,7 @@
 ---
 stage: Deploy
 group: Environments
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: GKEクラスターをクラスター証明書で接続する（非推奨）
 ---
 
@@ -44,7 +44,7 @@ GitLabから新しいGKEクラスターを作成するには、[Infrastructure a
 
 {{< /history >}}
 
-前提要件:
+前提条件:
 
 - アクセス権を設定した[Google Cloud請求先アカウント](https://cloud.google.com/billing/docs/how-to/manage-billing-account)。
 - Kubernetes Engine APIおよび関連サービスが有効になっています。すぐに動作するはずですが、プロジェクトの作成後、最大10分かかる場合があります。詳細については、[Kubernetes Engineドキュメントの「はじめに」セクション](https://cloud.google.com/kubernetes-engine/docs/deploy-app-cluster#before-you-begin)を参照してください。

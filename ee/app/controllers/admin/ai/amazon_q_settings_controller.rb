@@ -19,7 +19,7 @@ module Admin
                     ::Ai::AmazonQ::CreateService
                   end
 
-        response = service.new(current_user, permitted_params).execute
+        response = service.new(current_user, permitted_params, organization: admin_current_organization).execute
 
         message = if response.success?
                     { notice: s_('AmazonQ|Amazon Q Settings have been saved.') }
@@ -36,7 +36,7 @@ module Admin
       def disconnect
         return head :unprocessable_entity unless ::Ai::AmazonQ.connected?
 
-        response = ::Ai::AmazonQ::DestroyService.new(current_user).execute
+        response = ::Ai::AmazonQ::DestroyService.new(current_user, organization: admin_current_organization).execute
 
         if response.success?
           head :ok
@@ -88,9 +88,7 @@ module Admin
       end
 
       def permitted_params
-        params
-          .permit(:role_arn, :availability, :auto_review_enabled)
-          .merge(organization_id: admin_current_organization.id)
+        params.permit(:role_arn, :availability, :auto_review_enabled)
       end
     end
   end

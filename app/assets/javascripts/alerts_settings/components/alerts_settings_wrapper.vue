@@ -1,11 +1,11 @@
 <script>
 import { GlAlert, GlTabs, GlTab } from '@gitlab/ui';
+import { HTTP_STATUS_FORBIDDEN } from '@gitlab/frontend-utils';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
 import createHttpIntegrationMutation from 'ee_else_ce/alerts_settings/graphql/mutations/create_http_integration.mutation.graphql';
 import updateHttpIntegrationMutation from 'ee_else_ce/alerts_settings/graphql/mutations/update_http_integration.mutation.graphql';
 import { createAlert, VARIANT_SUCCESS } from '~/alert';
 import { fetchPolicies } from '~/lib/graphql';
-import { HTTP_STATUS_FORBIDDEN } from '~/lib/utils/http_status';
 import { i18n, tabIndices } from '../constants';
 import destroyHttpIntegrationMutation from '../graphql/mutations/destroy_http_integration.mutation.graphql';
 import resetHttpTokenMutation from '../graphql/mutations/reset_http_token.mutation.graphql';
@@ -336,18 +336,16 @@ export default {
 <template>
   <gl-tabs data-testid="alert-integration-settings">
     <gl-tab :title="$options.i18n.settingsTabs.currentIntegrations">
-      <!-- eslint-disable vue/v-on-event-hyphenation -->
       <gl-alert
         v-if="showSuccessfulCreateAlert"
         class="gl-mb-3"
         :primary-button-text="$options.i18n.integrationCreated.btnCaption"
         :title="$options.i18n.integrationCreated.title"
-        @primaryAction="viewCreatedIntegration"
+        @primary-action="viewCreatedIntegration"
         @dismiss="showSuccessfulCreateAlert = false"
       >
         {{ $options.i18n.integrationCreated.successMsg }}
       </gl-alert>
-      <!-- eslint-enable vue/v-on-event-hyphenation -->
       <crud-component
         ref="alertsCrud"
         :title="$options.i18n.card.title"

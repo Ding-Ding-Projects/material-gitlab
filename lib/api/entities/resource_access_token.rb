@@ -2,16 +2,29 @@
 
 module API
   module Entities
-    class ResourceAccessToken < Entities::PersonalAccessTokenWithLastUsedIps
+    class ResourceAccessToken < Entities::PersonalAccessToken
+      # rubocop:disable API/AccessLevelStringType -- Introduced before the cop
       expose :access_level,
         documentation: {
           type: 'Integer',
           example: 40,
           description: 'Access level. Valid values are 10 (Guest), 20 (Reporter), 30 (Developer) \
       , 40 (Maintainer), and 50 (Owner). Defaults to 40.',
-          values: [10, 20, 30, 40, 50]
+          values: [10, 20, 30, 40, 50],
+          nullable: true
         } do |token, _options|
-        token.user.members.first.access_level
+        token.user.members.first&.access_level
+      end
+      # rubocop:enable API/AccessLevelStringType
+
+      expose :role,
+        documentation: {
+          type: 'String',
+          example: 'Maintainer',
+          desc: 'Name of the default or custom role for the token. Null when the bot user has no membership.',
+          nullable: true
+        } do |token, _options|
+        token.user.members.first&.human_access
       end
 
       expose :resource_type,

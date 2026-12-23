@@ -31,7 +31,7 @@ RSpec.describe 'Project.runners', feature_category: :runner_core do
   subject(:request) { post_graphql(query, current_user: user) }
 
   context 'when the user is a project admin' do
-    before do
+    before_all do
       project.add_maintainer(user)
     end
 
@@ -45,7 +45,7 @@ RSpec.describe 'Project.runners', feature_category: :runner_core do
   end
 
   context 'when the user is a project developer' do
-    before do
+    before_all do
       project.add_developer(user)
     end
 
@@ -66,7 +66,7 @@ RSpec.describe 'Project.runners', feature_category: :runner_core do
     let_it_be(:other_org_project) { create(:project, group: other_org_group) }
     let_it_be(:other_org_runner) { create(:ci_runner, :project, projects: [other_org_project]) }
 
-    before do
+    before_all do
       project.add_maintainer(user)
     end
 

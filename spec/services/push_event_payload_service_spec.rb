@@ -51,7 +51,7 @@ RSpec.describe PushEventPayloadService, feature_category: :source_code_managemen
     it 'returns a String limited to 70 characters' do
       service = described_class.new(event, commits: [{ message: 'a' * 100 }])
 
-      expect(service.commit_title).to eq(('a' * 67) + '...')
+      expect(service.commit_title).to eq("#{'a' * 67}...")
     end
 
     it 'does not truncate the commit message if it is shorter than 70 characters' do

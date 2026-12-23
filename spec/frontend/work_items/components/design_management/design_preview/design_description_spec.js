@@ -114,28 +114,36 @@ describe('DesignDescription', () => {
       expect(findEditDescriptionButton().exists()).toBe(true);
     });
 
-    it('renders save button when editor is open', async () => {
-      createComponent();
+    describe('when editor is open', () => {
+      beforeEach(async () => {
+        createComponent();
 
-      await findEditDescriptionButton().vm.$emit('click');
-
-      expect(findSaveDescriptionButton().exists()).toBe(true);
-      expect(findSaveDescriptionButton().attributes('disabled')).toBeUndefined();
-    });
-
-    it('renders add a description button when there is no description', () => {
-      createComponent({
-        design: designDescriptionFactory({
-          description: '',
-          descriptionHtml: '',
-        }),
+        await findEditDescriptionButton().vm.$emit('click');
       });
 
-      expect(findMarkdownEditor().exists()).toBe(false);
-      expect(findAddDesignDescriptionButton().exists()).toBe(true);
+      it('renders save button', () => {
+        expect(findSaveDescriptionButton().exists()).toBe(true);
+        expect(findSaveDescriptionButton().attributes('disabled')).toBeUndefined();
+      });
     });
 
-    it('renders description form when add a description button is clicked', async () => {
+    describe('when there is no description', () => {
+      beforeEach(() => {
+        createComponent({
+          design: designDescriptionFactory({
+            description: '',
+            descriptionHtml: '',
+          }),
+        });
+      });
+
+      it('renders add a description button', () => {
+        expect(findMarkdownEditor().exists()).toBe(false);
+        expect(findAddDesignDescriptionButton().exists()).toBe(true);
+      });
+    });
+
+    it('renders description form after add a description button is clicked', async () => {
       createComponent({
         design: designDescriptionFactory({
           description: '',
@@ -152,32 +160,40 @@ describe('DesignDescription', () => {
       expect(findAddDesignDescriptionButton().exists()).toBe(false);
     });
 
-    it('resets description text if empty when form is closed', async () => {
-      createComponent();
+    describe('when form is closed', () => {
+      beforeEach(async () => {
+        createComponent();
 
-      await findEditDescriptionButton().vm.$emit('click');
+        await findEditDescriptionButton().vm.$emit('click');
 
-      findMarkdownEditor().vm.$emit('input', '');
+        findMarkdownEditor().vm.$emit('input', '');
 
-      await findCancelDescriptionButton().vm.$emit('click');
+        await findCancelDescriptionButton().vm.$emit('click');
+      });
 
-      expect(findDesignContent().text()).toEqual('Description test');
+      it('resets description text if empty', () => {
+        expect(findDesignContent().text()).toEqual('Description test');
+      });
     });
 
-    it('does not open a second confirmation dialog when cancel is triggered multiple times rapidly', async () => {
-      createComponent({ descriptionText: 'updated description' });
+    describe('when cancel is triggered multiple times rapidly', () => {
+      beforeEach(async () => {
+        createComponent({ descriptionText: 'updated description' });
 
-      await findEditDescriptionButton().vm.$emit('click');
+        await findEditDescriptionButton().vm.$emit('click');
 
-      findCancelDescriptionButton().vm.$emit('click');
-      findCancelDescriptionButton().vm.$emit('click');
+        findCancelDescriptionButton().vm.$emit('click');
+        findCancelDescriptionButton().vm.$emit('click');
 
-      await nextTick();
+        await nextTick();
+      });
 
-      expect(confirmAction).toHaveBeenCalledTimes(1);
+      it('does not open a second confirmation dialog', () => {
+        expect(confirmAction).toHaveBeenCalledTimes(1);
+      });
     });
 
-    it('triggers mutation when form is submitted and hides the form', async () => {
+    it('triggers mutation and hides the form after the form is submitted', async () => {
       createComponent({
         designUpdateMutationHandler: mockDesignUpdateResponseHandler,
       });
@@ -201,39 +217,49 @@ describe('DesignDescription', () => {
       expect(findMarkdownEditor().exists()).toBe(false);
     });
 
-    it('tracks save markdown event when form is submitted', async () => {
-      const trackingSpy = mockTracking(undefined, null, jest.spyOn);
+    describe('when form is submitted', () => {
+      let trackingSpy;
 
-      createComponent({
-        designUpdateMutationHandler: mockDesignUpdateResponseHandler,
+      beforeEach(async () => {
+        trackingSpy = mockTracking(undefined, null, jest.spyOn);
+
+        createComponent({
+          designUpdateMutationHandler: mockDesignUpdateResponseHandler,
+        });
+
+        await findEditDescriptionButton().vm.$emit('click');
+        findMarkdownEditor().vm.$emit('input', updatedDescription);
+        findSaveDescriptionButton().vm.$emit('click');
+
+        await waitForPromises();
       });
 
-      await findEditDescriptionButton().vm.$emit('click');
-      findMarkdownEditor().vm.$emit('input', updatedDescription);
-      findSaveDescriptionButton().vm.$emit('click');
-
-      await waitForPromises();
-
-      expect(trackingSpy).toHaveBeenCalledWith(undefined, 'save_markdown', {
-        label: 'markdown_editor',
-        property: 'WorkItem_DesignDescription',
+      it('tracks save markdown event', () => {
+        expect(trackingSpy).toHaveBeenCalledWith(undefined, 'save_markdown', {
+          label: 'markdown_editor',
+          property: 'WorkItem_DesignDescription',
+        });
       });
     });
 
-    it('shows error message when mutation fails', async () => {
-      createComponent({
-        descriptionText: updatedDescription,
-        designUpdateMutationHandler: updateDescriptionMutationError,
+    describe('when mutation fails', () => {
+      beforeEach(async () => {
+        createComponent({
+          descriptionText: updatedDescription,
+          designUpdateMutationHandler: updateDescriptionMutationError,
+        });
+
+        await findEditDescriptionButton().vm.$emit('click');
+        findMarkdownEditor().vm.$emit('input', updatedDescription);
+        findSaveDescriptionButton().vm.$emit('click');
+
+        await waitForPromises();
       });
 
-      await findEditDescriptionButton().vm.$emit('click');
-      findMarkdownEditor().vm.$emit('input', updatedDescription);
-      findSaveDescriptionButton().vm.$emit('click');
-
-      await waitForPromises();
-
-      expect(findAlert().exists()).toBe(true);
-      expect(findAlert().text()).toBe(UPDATE_DESCRIPTION_ERROR);
+      it('shows error message', () => {
+        expect(findAlert().exists()).toBe(true);
+        expect(findAlert().text()).toBe(UPDATE_DESCRIPTION_ERROR);
+      });
     });
 
     describe('content has checkboxes', () => {
@@ -278,36 +304,40 @@ describe('DesignDescription', () => {
         }),
       );
 
-      it.each`
+      describe.each`
         assertionName  | mockUpdateCheckboxesResponseHandler              | checkboxIndex | checked  | expectedDesignDescription
         ${'checked'}   | ${mockCheckedDescriptionUpdateResponseHandler}   | ${1}          | ${true}  | ${'- [x] todo 1\n- [x] todo 2'}
         ${'unchecked'} | ${mockUnCheckedDescriptionUpdateResponseHandler} | ${0}          | ${false} | ${'- [ ] todo 1\n- [ ] todo 2'}
       `(
-        'updates the store object when checkbox is $assertionName',
-        async ({
+        'when checkbox is $assertionName',
+        ({
           mockUpdateCheckboxesResponseHandler,
           checkboxIndex,
           checked,
           expectedDesignDescription,
         }) => {
-          createComponent({
-            design: checkboxDesignDescription,
-            descriptionText: mockCheckboxDescription,
-            designUpdateMutationHandler: mockUpdateCheckboxesResponseHandler,
+          beforeEach(() => {
+            createComponent({
+              design: checkboxDesignDescription,
+              descriptionText: mockCheckboxDescription,
+              designUpdateMutationHandler: mockUpdateCheckboxesResponseHandler,
+            });
+
+            findCheckboxAtIndex(checkboxIndex).setChecked(checked);
           });
 
-          findCheckboxAtIndex(checkboxIndex).setChecked(checked);
+          it('updates the store object', async () => {
+            expect(mockUpdateCheckboxesResponseHandler).toHaveBeenCalledWith({
+              input: {
+                description: expectedDesignDescription,
+                id: 'gid:/gitlab/Design/1',
+              },
+            });
 
-          expect(mockUpdateCheckboxesResponseHandler).toHaveBeenCalledWith({
-            input: {
-              description: expectedDesignDescription,
-              id: 'gid:/gitlab/Design/1',
-            },
+            await waitForPromises();
+
+            expect(renderGFM).toHaveBeenCalled();
           });
-
-          await waitForPromises();
-
-          expect(renderGFM).toHaveBeenCalled();
         },
       );
 
@@ -322,18 +352,23 @@ describe('DesignDescription', () => {
         expect(findCheckboxAtIndex(1).attributes().disabled).toBeDefined();
       });
 
-      it('re-enables the checkbox when the form is closed without making any changes', async () => {
-        createComponent({
-          design: checkboxDesignDescription,
-          descriptionText: mockCheckboxDescription,
+      describe('when the form is closed without making any changes', () => {
+        beforeEach(async () => {
+          createComponent({
+            design: checkboxDesignDescription,
+            descriptionText: mockCheckboxDescription,
+          });
+
+          await findEditDescriptionButton().vm.$emit('click');
+          await findCancelDescriptionButton().vm.$emit('click');
         });
 
-        await findEditDescriptionButton().vm.$emit('click');
-        await findCancelDescriptionButton().vm.$emit('click');
-        expect(findCheckboxAtIndex(0).attributes().disabled).toBeUndefined();
+        it('re-enables the checkbox', () => {
+          expect(findCheckboxAtIndex(0).attributes().disabled).toBeUndefined();
+        });
       });
 
-      it('re-enables the checkbox when the form is submitted with no changes to the description', async () => {
+      it('re-enables the checkbox after the form is submitted with no changes to the description', async () => {
         createComponent({
           design: checkboxDesignDescription,
           descriptionText: mockCheckboxDescription,

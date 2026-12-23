@@ -73,7 +73,7 @@ const Template = (args, { argTypes }) => ({
 
 export default {
   component: GroupsProjectsTransferModal,
-  title: 'groups_projects/transfer_modal',
+  title: 'groups_projects/components/transfer_modal',
 };
 
 export const Default = Template.bind({});

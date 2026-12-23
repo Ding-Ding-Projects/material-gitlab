@@ -47,7 +47,7 @@ module Analytics
           # This classification only affects billing metadata. In the worst case, a non-browser
           # client that happens to send a stale CSRF header matching a session token could be
           # misclassified as `frontend`; it does not grant access or weaken request security.
-          Gitlab::RequestForgeryProtection.verified?(request.env.merge('REQUEST_METHOD' => 'POST'))
+          Gitlab::RequestForgeryProtection.verified?(request.env, request_method: 'POST')
         end
 
         def ai_workflows_token?(oauth_access_token)

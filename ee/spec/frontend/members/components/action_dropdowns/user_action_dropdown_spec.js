@@ -1,6 +1,6 @@
+import { GlDisclosureDropdown } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import DisableTwoFactorDropdownItem from 'ee/members/components/action_dropdowns/disable_two_factor_dropdown_item.vue';
-import LdapOverrideDropdownItem from 'ee/members/components/action_dropdowns/ldap_override_dropdown_item.vue';
 import BanMemberDropdownItem from 'ee/members/components/action_dropdowns/ban_member_dropdown_item.vue';
 import waitForPromises from 'helpers/wait_for_promises';
 import { member } from 'jest/members/mock_data';
@@ -13,7 +13,7 @@ import { stubComponent } from 'helpers/stub_component';
 describe('UserActionDropdown', () => {
   let wrapper;
 
-  const createComponent = (propsData = {}, { showRoleDetailsInDrawer = false } = {}) => {
+  const createComponent = (propsData = {}) => {
     wrapper = shallowMount(UserActionDropdown, {
       stubs: {
         BanMemberDropdownItem: stubComponent(BanMemberDropdownItem),
@@ -21,7 +21,6 @@ describe('UserActionDropdown', () => {
       },
       provide: {
         namespace: MEMBERS_TAB_TYPES.user,
-        glFeatures: { showRoleDetailsInDrawer },
       },
       propsData: {
         member,
@@ -36,7 +35,7 @@ describe('UserActionDropdown', () => {
 
   const findDisableTwoFactorDropdownItem = () =>
     wrapper.findComponent(DisableTwoFactorDropdownItem);
-  const findLdapOverrideDropdownItem = () => wrapper.findComponent(LdapOverrideDropdownItem);
+  const findDropdown = () => wrapper.findComponent(GlDisclosureDropdown);
   const findBanMemberDropdownItem = () => wrapper.findComponent(BanMemberDropdownItem);
 
   describe('when `canDisableTwoFactor` permission', () => {
@@ -64,8 +63,8 @@ describe('UserActionDropdown', () => {
   });
 
   describe('when member is LDAP user', () => {
-    describe('when member is not overridden', () => {
-      it('renders LDAP override dropdown item with correct text', async () => {
+    describe('when overriding is the only permission', () => {
+      beforeEach(async () => {
         await createComponent({
           permissions: { canOverride: true },
           member: {
@@ -73,67 +72,35 @@ describe('UserActionDropdown', () => {
             isOverridden: false,
           },
         });
-
-        const ldapOverrideDropdownItem = findLdapOverrideDropdownItem();
-        expect(ldapOverrideDropdownItem.exists()).toBe(true);
-        expect(ldapOverrideDropdownItem.html()).toContain(I18N.editPermissions);
-      });
-    });
-
-    it('does not show LDAP override dropdown item if showRoleDetailsInDrawer feature flag is on', () => {
-      createComponent(
-        {
-          permissions: { canOverride: true },
-          member: { ...member, isOverridden: false },
-        },
-        { showRoleDetailsInDrawer: true },
-      );
-
-      expect(findLdapOverrideDropdownItem().exists()).toBe(false);
-    });
-
-    describe('when member is overridden', () => {
-      it('does not render the LDAP override dropdown item', async () => {
-        await createComponent({
-          permissions: { canOverride: true },
-          member: {
-            ...member,
-            isOverridden: true,
-          },
-        });
-
-        expect(findLdapOverrideDropdownItem().exists()).toBe(false);
-      });
-    });
-  });
-
-  describe('when member is standard user', () => {
-    it('does not render the LDAP override dropdown item', async () => {
-      await createComponent({
-        permissions: { canOverride: false },
       });
 
-      expect(findLdapOverrideDropdownItem().exists()).toBe(false);
+      it('does not render the dropdown', () => {
+        expect(findDropdown().exists()).toBe(false);
+      });
     });
   });
 
   describe('Ban member dropdown item', () => {
-    it.each`
+    describe.each`
       isCurrentUser | canBan   | rendered
       ${true}       | ${true}  | ${false}
       ${true}       | ${false} | ${false}
       ${false}      | ${true}  | ${true}
       ${false}      | ${false} | ${false}
     `(
-      'rendered=$rendered when isCurrentUser=$isCurrentUser and canBan=$canBan',
-      async ({ isCurrentUser, canBan, rendered }) => {
-        await createComponent({
-          permissions: { canBan },
-          isCurrentUser,
+      'when isCurrentUser=$isCurrentUser and canBan=$canBan',
+      ({ isCurrentUser, canBan, rendered }) => {
+        beforeEach(() => {
+          return createComponent({
+            permissions: { canBan },
+            isCurrentUser,
+          });
         });
 
-        const dropdownItem = findBanMemberDropdownItem();
-        expect(dropdownItem.exists()).toBe(rendered);
+        it('renders the dropdown item as expected', () => {
+          const dropdownItem = findBanMemberDropdownItem();
+          expect(dropdownItem.exists()).toBe(rendered);
+        });
       },
     );
   });

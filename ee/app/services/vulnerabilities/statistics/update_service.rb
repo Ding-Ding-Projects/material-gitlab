@@ -3,7 +3,7 @@
 module Vulnerabilities
   module Statistics
     class UpdateService
-      LETTER_GRADE_SQL = <<~SQL
+      LETTER_GRADE_SQL = <<~SQL.freeze
         CASE
         WHEN TARGET.critical + EXCLUDED.critical > 0 THEN
           #{Statistic.letter_grades[:f]}
@@ -18,7 +18,7 @@ module Vulnerabilities
         END
       SQL
 
-      UPSERT_SQL = <<~SQL
+      UPSERT_SQL = <<~SQL.freeze
         INSERT INTO #{Statistic.table_name} AS target (project_id, archived, traversal_ids, %{insert_attributes}, letter_grade, created_at, updated_at)
           VALUES (%{project_id}, %{archived}, %{traversal_ids}, %{insert_values}, %{letter_grade}, now(), now())
         ON CONFLICT (project_id)
@@ -57,7 +57,7 @@ module Vulnerabilities
         format(
           UPSERT_SQL,
           project_id: stat_diff.project_id,
-          archived: project.archived,
+          archived: project.self_or_ancestors_archived?,
           traversal_ids: "'{#{project.namespace.traversal_ids_as_sql}}'",
           insert_attributes: insert_attributes,
           insert_values: insert_values,

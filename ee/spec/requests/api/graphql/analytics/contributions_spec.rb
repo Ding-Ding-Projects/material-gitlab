@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe '(Group|Project|Organization).analytics.contributions (aggregation engine)',
   :click_house, time_travel_to: '2026-01-30',
-  feature_category: :product_analytics do
+  feature_category: :value_stream_management do
   include GraphqlHelpers
   include ClickHouseHelpers
 
@@ -13,7 +13,7 @@ RSpec.describe '(Group|Project|Organization).analytics.contributions (aggregatio
   let_it_be(:group2) { create(:group, organization: organization) }
   let_it_be(:project1) { create(:project, group: group) }
   let_it_be(:project2) { create(:project, group: group2) }
-  let_it_be(:current_user) { create(:user, reporter_of: [group, group2]) }
+  let_it_be(:current_user) { create(:user, organization: organization, reporter_of: [group, group2]) }
   let_it_be(:non_member) { create(:user) }
 
   let_it_be(:user1) { create(:user) }
@@ -52,8 +52,9 @@ RSpec.describe '(Group|Project|Organization).analytics.contributions (aggregatio
   end
 
   before do
+    stub_feature_flags(aggregation_engine_request_limits: false)
     stub_licensed_features(contribution_analytics: true)
-    allow(Gitlab::ClickHouse).to receive(:globally_enabled_for_analytics?).and_return(true)
+    allow(Gitlab::ClickHouse).to receive_messages(globally_enabled_for_analytics?: true, siphon_enabled?: true)
 
     rows = contributions_data.map do |c|
       {
@@ -140,6 +141,42 @@ RSpec.describe '(Group|Project|Organization).analytics.contributions (aggregatio
       end
     end
 
+    context 'when filtering by author Global ID and grouping by author' do
+      let(:query) do
+        <<~QUERY
+          query {
+            #{resource_query} {
+              analytics {
+                contributions#{field_arguments(%(authorId: ["#{user1.to_global_id}"]))} {
+                  aggregated {
+                    nodes {
+                      dimensions {
+                        author { id }
+                      }
+                      totalCount
+                    }
+                  }
+                }
+              }
+            }
+          }
+        QUERY
+      end
+
+      it 'returns contributions scoped to the given author with the resolved association' do
+        post_graphql(query, current_user: current_user)
+
+        expect(graphql_errors).to be_nil
+
+        nodes = graphql_data.dig(query_type, 'analytics', 'contributions', 'aggregated', 'nodes')
+
+        expect(nodes).to eq([{
+          'dimensions' => { 'author' => { 'id' => user1.to_global_id.to_s } },
+          'totalCount' => 3
+        }])
+      end
+    end
+
     context 'when querying without filters' do
       let(:query) do
         <<~QUERY
@@ -217,6 +254,15 @@ RSpec.describe '(Group|Project|Organization).analytics.contributions (aggregatio
 
     it_behaves_like 'contributions query'
     it_behaves_like 'reports inaccessible sources'
+    it_behaves_like 'a Siphon-dependent aggregation engine' do
+      let(:siphon_query) { access_query }
+    end
+
+    it_behaves_like 'an aggregation engine authorizing granular tokens',
+      :contributions, :read_contribution_analytics, :read_group do
+      let(:boundary_object) { group }
+      let(:engine_query) { access_query }
+    end
   end
 
   context 'for project' do
@@ -230,6 +276,12 @@ RSpec.describe '(Group|Project|Organization).analytics.contributions (aggregatio
 
     it_behaves_like 'contributions query'
     it_behaves_like 'reports inaccessible sources'
+
+    it_behaves_like 'an aggregation engine authorizing granular tokens',
+      :contributions, :read_contribution_analytics, :read_project do
+      let(:boundary_object) { project1 }
+      let(:engine_query) { access_query }
+    end
   end
 
   context 'for organization' do
@@ -287,6 +339,32 @@ RSpec.describe '(Group|Project|Organization).analytics.contributions (aggregatio
         expect(graphql_data.dig(query_type, 'analytics', 'contributions', 'aggregated', 'nodes'))
           .to eq([{ 'totalCount' => 9 }])
       end
+    end
+  end
+
+  describe 'negative filters' do
+    let(:query) do
+      <<~QUERY
+        query {
+          group(fullPath: "#{group.full_path}") {
+            analytics {
+              contributions(authorIdNot: ["#{user1.to_global_id}"]) {
+                aggregated {
+                  nodes { totalCount }
+                }
+              }
+            }
+          }
+        }
+      QUERY
+    end
+
+    it 'excludes contributions by the given author' do
+      post_graphql(query, current_user: current_user)
+
+      expect(graphql_errors).to be_nil
+      expect(graphql_data.dig('group', 'analytics', 'contributions', 'aggregated', 'nodes'))
+        .to eq([{ 'totalCount' => 5 }])
     end
   end
 end

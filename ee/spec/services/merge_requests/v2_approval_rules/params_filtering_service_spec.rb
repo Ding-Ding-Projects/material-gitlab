@@ -46,11 +46,7 @@ RSpec.describe MergeRequests::V2ApprovalRules::ParamsFilteringService, feature_c
         end
 
         before do
-          allow(Ability).to receive(:allowed?).and_call_original
-          allow(Ability)
-            .to receive(:allowed?)
-                  .with(user, :update_approvers, merge_request)
-                  .and_return(can_update_approvers?)
+          stub_ability(user, merge_request, update_approvers: can_update_approvers?)
         end
 
         context 'when user can update approvers' do

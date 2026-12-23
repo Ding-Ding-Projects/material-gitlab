@@ -106,10 +106,16 @@ describe('Value Stream Analytics utils', () => {
       expect(res).toEqual(labelEventIds);
     });
 
-    it('will return an empty array when there are no matches', () => {
-      const ev = [{ _type: 'simple' }, { type: 'simple' }, { t: 'simple' }];
-      expect(getLabelEventsIdentifiers(ev)).toEqual([]);
-      expect(getLabelEventsIdentifiers([])).toEqual([]);
+    describe('when there are no matches', () => {
+      let ev;
+      beforeEach(() => {
+        ev = [{ _type: 'simple' }, { type: 'simple' }, { t: 'simple' }];
+      });
+
+      it('will return an empty array', () => {
+        expect(getLabelEventsIdentifiers(ev)).toEqual([]);
+        expect(getLabelEventsIdentifiers([])).toEqual([]);
+      });
     });
   });
 

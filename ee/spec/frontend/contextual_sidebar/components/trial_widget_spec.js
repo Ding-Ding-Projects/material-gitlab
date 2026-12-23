@@ -2,6 +2,7 @@ import { GlProgressBar } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import TrialWidget from 'ee/contextual_sidebar/components/trial_widget.vue';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
+import { makeMockUserCalloutDismisser } from 'helpers/mock_user_callout_dismisser';
 import { makeMockUserGroupCalloutDismisser } from 'helpers/mock_user_group_callout_dismisser';
 import UserGroupCalloutDismisser from '~/vue_shared/components/user_group_callout_dismisser.vue';
 import UserCalloutDismisser from '~/vue_shared/components/user_callout_dismisser.vue';
@@ -22,7 +23,7 @@ describe('TrialWidget component', () => {
   const findUserCalloutDismisser = () => wrapper.findComponent(UserCalloutDismisser);
 
   const provide = {
-    trialType: 'duo_enterprise',
+    trialType: 'ultimate_with_dap',
     daysRemaining: 40,
     percentageComplete: 33,
     trialDiscoverPagePath: '/discover',
@@ -46,7 +47,7 @@ describe('TrialWidget component', () => {
       },
       stubs: {
         UserGroupCalloutDismisser: makeMockUserGroupCalloutDismisser(mockCalloutOptions),
-        UserCalloutDismisser: makeMockUserGroupCalloutDismisser(mockCalloutOptions),
+        UserCalloutDismisser: makeMockUserCalloutDismisser(mockCalloutOptions),
       },
     });
   };
@@ -59,25 +60,28 @@ describe('TrialWidget component', () => {
       expect(findRootElement().attributes('id')).toBe('trial-sidebar-widget');
     });
 
-    it('shows the expected days remaining text when trial is active', () => {
-      createComponent({ daysRemaining: 30, percentageComplete: 50 });
-      expect(wrapper.text()).toContain('30 days left in trial');
-    });
-
     it('does not render the dismiss button during active trial', () => {
       createComponent({ percentageComplete: 50 });
       expect(findDismissButton().exists()).toBe(false);
     });
 
-    it('does not render when callout is dismissed', () => {
-      createComponent({}, { shouldShowCallout: false });
+    describe('when callout is dismissed', () => {
+      beforeEach(() => {
+        createComponent({}, { shouldShowCallout: false });
+      });
 
-      expect(findRootElement().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findRootElement().exists()).toBe(false);
+      });
     });
 
     describe('when trial is active', () => {
       beforeEach(() => {
         createComponent({ daysRemaining: 30, percentageComplete: 50 });
+      });
+
+      it('shows the expected days remaining text', () => {
+        expect(wrapper.text()).toContain('30 days left in trial');
       });
 
       it('renders the progress bar', () => {
@@ -118,7 +122,7 @@ describe('TrialWidget component', () => {
         });
 
         it('shows correct body', () => {
-          expect(wrapper.text()).toContain('Your trial of GitLab Duo Enterprise has ended');
+          expect(wrapper.text()).toContain('Your trial of GitLab Ultimate has ended');
         });
 
         it('renders the progress bar', () => {
@@ -142,16 +146,20 @@ describe('TrialWidget component', () => {
             expect(trackEventSpy).toHaveBeenCalledWith(
               'click_dismiss_button_on_trial_widget',
               {
-                label: 'gitlab_duo_enterprise',
+                label: 'ultimate_with_gitlab_duo_agent_platform',
               },
               undefined,
             );
           });
 
-          it('calls the dismiss function when dismiss button is clicked', () => {
-            findDismissButton().vm.$emit('click');
+          describe('when dismiss button is clicked', () => {
+            beforeEach(() => {
+              findDismissButton().vm.$emit('click');
+            });
 
-            expect(userGroupCalloutDismissSpy).toHaveBeenCalled();
+            it('calls the dismiss function', () => {
+              expect(userGroupCalloutDismissSpy).toHaveBeenCalled();
+            });
           });
         });
       });
@@ -160,13 +168,8 @@ describe('TrialWidget component', () => {
 
   describe('widget title', () => {
     it.each([
-      ['duo_pro', 'GitLab Duo Pro Trial', 'Your trial of GitLab Duo Pro has ended'],
-      [
-        'duo_enterprise',
-        'GitLab Duo Enterprise Trial',
-        'Your trial of GitLab Duo Enterprise has ended',
-      ],
       ['ultimate_with_dap', 'GitLab Ultimate Trial', 'Your trial of GitLab Ultimate has ended'],
+      ['self_managed_ultimate', 'GitLab Ultimate Trial', 'Your trial of GitLab Ultimate has ended'],
     ])('renders correctly for %s', (trialType, activeTitle, expiredTitle) => {
       createComponent({ trialType, daysRemaining: 30, percentageComplete: 50 });
       expect(findWidgetTitle().text()).toBe(activeTitle);
@@ -192,9 +195,8 @@ describe('TrialWidget component', () => {
 
   describe('when trial has expired', () => {
     it.each([
-      ['duo_pro', 'Your trial of GitLab Duo Pro has ended'],
-      ['duo_enterprise', 'Your trial of GitLab Duo Enterprise has ended'],
       ['ultimate_with_dap', 'Your trial of GitLab Ultimate has ended'],
+      ['self_managed_ultimate', 'Your trial of GitLab Ultimate has ended'],
     ])('shows correct title and upgrade text for %s', (trialType, expiredTitle) => {
       createComponent({ trialType, daysRemaining: -1, percentageComplete: 110 });
 

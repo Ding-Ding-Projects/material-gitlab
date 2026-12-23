@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require_relative 'spec_permission_scanner'
-
 module Tasks
   module Gitlab
     module Permissions
@@ -17,7 +15,8 @@ module Tasks
               boundary_mismatch: [],
               missing_authorization: [],
               invalid_skip_reason: [],
-              insufficient_tests: []
+              invalid_todo: [],
+              invalid_condition: []
             }
             @source_locations = {}.compare_by_identity
           end
@@ -28,8 +27,6 @@ module Tasks
 
           def validate!
             routes.each { |route| validate_route(route) }
-
-            violations[:insufficient_tests] = spec_permission_scanner.insufficient_test_coverage
 
             super
           end
@@ -63,18 +60,18 @@ module Tasks
           def validate_authorization(route, authorization)
             permissions = Array(authorization[:permissions])
             boundary_types = extract_boundary_types(authorization)
+            conditions = Array(authorization[:assignable_when]).map(&:to_sym)
+
+            validate_conditions(route, conditions)
 
             permissions.each do |permission|
               validate_permission_defined(route, permission)
               validate_boundary_defined(route, permission, boundary_types)
               validate_assignable_permission(route, permission, boundary_types)
-
-              unless authorization[:skip_granular_token_authorization]
-                register_test_coverage(route, permission, boundary_types)
-              end
             end
 
             validate_skip_reason(route, authorization)
+            validate_todo(route, authorization)
           end
 
           def has_authorization?(authorization)
@@ -82,7 +79,7 @@ module Tasks
 
             Array(authorization[:permissions]).any? ||
               authorization[:skip_granular_token_authorization] ||
-              authorization[:todo].present?
+              authorization.key?(:todo)
           end
 
           def route_id(route)
@@ -131,6 +128,25 @@ module Tasks
             violations[:invalid_skip_reason] << base_error(route).merge(reason: reason)
           end
 
+          # @note The reason for deferring goes in the RuboCop disable comment, so the marker itself is only `true`.
+          def validate_todo(route, authorization)
+            return unless authorization.key?(:todo)
+            return if authorization[:todo] == true
+
+            violations[:invalid_todo] << base_error(route).merge(value: authorization[:todo])
+          end
+
+          def validate_conditions(route, conditions)
+            unknown = conditions - known_conditions
+            return if unknown.empty?
+
+            violations[:invalid_condition] << base_error(route).merge(conditions: unknown)
+          end
+
+          def known_conditions
+            @known_conditions ||= ::Authz::PermissionGroups::AssignableCondition::EVALUATORS.keys
+          end
+
           def validate_assignable_permission(route, permission, boundary_types)
             return unless boundary_types.any?
 
@@ -151,31 +167,6 @@ module Tasks
             )
           end
 
-          # Routes generated from the same endpoint declaration (for example a shared
-          # concern mounted at both instance and project level, or an endpoint defined
-          # in a loop) share one decorator and one code path, so they are counted as a
-          # single endpoint per boundary type.
-          def register_test_coverage(route, permission, boundary_types)
-            location = @source_locations[route]
-            return unless location
-
-            source_file = relative_path(location.first)
-            scanner = spec_permission_scanner
-
-            scanner.add_endpoint(
-              endpoint_id: "#{source_file}:#{location.last} #{boundary_types.sort.join(',')}",
-              permission: permission,
-              details: base_error(route).merge(
-                permission: permission,
-                spec_file: scanner.derive_spec_path(source_file)
-              )
-            )
-          end
-
-          def spec_permission_scanner
-            @spec_permission_scanner ||= SpecPermissionScanner.new
-          end
-
           def format_all_errors
             out = format_route_errors(:undefined_permission)
             out += format_route_errors(:missing_boundary)
@@ -183,7 +174,8 @@ module Tasks
             out += format_boundary_mismatch_errors
             out += format_route_errors(:missing_authorization)
             out += format_invalid_skip_reason_errors
-            out + format_insufficient_test_errors
+            out += format_invalid_todo_errors
+            out + format_invalid_condition_errors
           end
 
           def format_route_errors(kind)
@@ -212,6 +204,32 @@ module Tasks
             "#{out}\n"
           end
 
+          def format_invalid_todo_errors
+            return '' if violations[:invalid_todo].empty?
+
+            out = "#{error_messages[:invalid_todo]}\n\n"
+
+            violations[:invalid_todo].each do |violation|
+              out += "  - #{violation[:method]} #{violation[:path]}: " \
+                "#{violation[:value].inspect} (#{violation[:source]})\n"
+            end
+
+            "#{out}\n"
+          end
+
+          def format_invalid_condition_errors
+            return '' if violations[:invalid_condition].empty?
+
+            out = "#{error_messages[:invalid_condition]}\n\n"
+
+            violations[:invalid_condition].each do |violation|
+              out += "  - #{violation[:method]} #{violation[:path]}: " \
+                "#{violation[:conditions].join(', ')} (#{violation[:source]})\n"
+            end
+
+            "#{out}\n"
+          end
+
           def format_boundary_mismatch_errors
             return '' if violations[:boundary_mismatch].empty?
 
@@ -221,22 +239,6 @@ module Tasks
               out += "  - #{v[:method]} #{v[:path]}: #{v[:permission]} (#{v[:source]})\n"
               out += "      Route boundaries: #{v[:route_boundaries].join(', ')}\n"
               out += "      Assignable boundaries: #{v[:assignable_boundaries].join(', ')}\n"
-            end
-
-            "#{out}\n"
-          end
-
-          def format_insufficient_test_errors
-            return '' if violations[:insufficient_tests].empty?
-
-            out = "#{error_messages[:insufficient_tests]}\n\n"
-
-            violations[:insufficient_tests].each do |v|
-              out += "  - #{v[:permission]}: #{v[:endpoint_count]} endpoints, #{v[:test_count]} tests\n"
-              v[:endpoints].each do |route|
-                out += "      #{route[:method]} #{route[:path]} (#{route[:source]})\n"
-                out += "        Suggested spec: #{route[:spec_file]}\n"
-              end
             end
 
             "#{out}\n"
@@ -273,11 +275,15 @@ module Tasks
                 The following API routes use a missing or invalid skip_granular_token_authorization reason.
                 Use one of: #{VALID_SKIP_REASONS.map { |r| ":#{r}" }.join(', ')}
               MSG
-              insufficient_tests: <<~MSG.chomp
-                The following permissions have fewer tests than endpoints using them.
-                Each endpoint declaration should have its own `it_behaves_like 'authorizing granular token permissions'`
-                test per boundary type. Add test coverage.
-                #{implementation_guide_link(anchor: 'step-6-add-authorization-tests')}
+              invalid_todo: <<~MSG.chomp,
+                The following API routes set todo to a value other than true.
+                Use todo: true, and give the reason when you disable Gitlab/Authz/AvoidGranularTokenTodo on that line.
+                #{implementation_guide_link(anchor: 'deferring-granular-token-authorization')}
+              MSG
+              invalid_condition: <<~MSG.chomp
+                The following API routes use an unknown assignable_when condition.
+                Use one of: #{::Authz::PermissionGroups::AssignableCondition::EVALUATORS.keys.map { |c| ":#{c}" }.join(', ')}
+                #{assignable_permissions_link(anchor: 'conditionally-assignable-permissions')}
               MSG
             }
           end

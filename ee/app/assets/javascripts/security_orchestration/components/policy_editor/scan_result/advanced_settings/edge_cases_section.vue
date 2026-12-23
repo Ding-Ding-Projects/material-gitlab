@@ -1,7 +1,5 @@
 <script>
 import { GlIcon, GlFormCheckbox, GlPopover, GlFormInput, GlFormGroup } from '@gitlab/ui';
-import { __, s__ } from '~/locale';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import {
   UNBLOCK_RULES_KEY,
   UNBLOCK_RULES_TEXT,
@@ -18,14 +16,6 @@ export default {
     UNBLOCK_RULES_TEXT,
     TIME_WINDOW_TEXT,
     TIME_WINDOW_POPOVER_DESC,
-    popoverTitle: __('Information'),
-    popoverDesc: s__(
-      'ScanResultPolicy|When enabled, approval rules do not block merge requests when a scan is required by a scan execution policy or a pipeline execution policy but a required scan artifact is missing from the target branch. This option only works when the project or group has an existing scan execution policy or pipeline execution policy with matching scanners.',
-    ),
-    timeWindowLabel: s__(
-      'ScanResultPolicy|Use security reports from pipelines completed within the last',
-    ),
-    timeWindowUnit: s__('ScanResultPolicy|minutes'),
   },
   components: {
     GlIcon,
@@ -34,7 +24,6 @@ export default {
     GlFormInput,
     GlFormGroup,
   },
-  mixins: [glFeatureFlagsMixin()],
   props: {
     policyTuning: {
       type: Object,
@@ -107,8 +96,12 @@ export default {
       <gl-icon :id="$options.POPOVER_TARGET_SELECTOR" name="information-o" />
     </gl-form-checkbox>
 
-    <gl-popover :target="$options.POPOVER_TARGET_SELECTOR" :title="$options.i18n.popoverTitle">
-      {{ $options.i18n.popoverDesc }}
+    <gl-popover :target="$options.POPOVER_TARGET_SELECTOR" :title="__('Information')">
+      {{
+        s__(
+          'ScanResultPolicy|When enabled, approval rules do not block merge requests when a scan is required by a scan execution policy or a pipeline execution policy but a required scan artifact is missing from the source branch. This option only works when the project or group has an existing scan execution policy or pipeline execution policy with matching scanners.',
+        )
+      }}
     </gl-popover>
 
     <div class="gl-mt-3">
@@ -127,7 +120,12 @@ export default {
       </gl-popover>
 
       <div v-if="timeWindowValueEnabled" class="gl-mt-3 gl-rounded-base gl-p-3">
-        <gl-form-group :label="$options.i18n.timeWindowLabel" class="gl-mb-0">
+        <gl-form-group
+          :label="
+            s__('ScanResultPolicy|Use security reports from pipelines completed within the last')
+          "
+          class="gl-mb-0"
+        >
           <div class="gl-flex gl-items-center gl-gap-3">
             <gl-form-input
               :value="timeWindowValue"
@@ -137,7 +135,7 @@ export default {
               class="gl-w-20"
               @input="updateTimeWindowValue"
             />
-            <span class="gl-text-gray-700">{{ $options.i18n.timeWindowUnit }}</span>
+            <span class="gl-text-gray-700">{{ s__('ScanResultPolicy|minutes') }}</span>
           </div>
         </gl-form-group>
       </div>

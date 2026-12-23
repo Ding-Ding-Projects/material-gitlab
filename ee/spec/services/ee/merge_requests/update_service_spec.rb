@@ -5,10 +5,13 @@ require 'spec_helper'
 RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_category: :code_review_workflow do
   include ProjectForksHelper
 
-  let(:project) { create(:project, :repository) }
-  let(:user) { create(:user) }
-  let(:user2) { create(:user) }
-  let(:user3) { create(:user) }
+  let_it_be_with_refind(:user) { create(:user) }
+  let_it_be_with_refind(:user2) { create(:user) }
+  let_it_be_with_refind(:user3) { create(:user) }
+  let_it_be_with_refind(:project) do
+    create(:project, :repository, maintainers: user, developers: [user2, user3])
+  end
+
   let(:label) { create(:label, project: project) }
   let(:label2) { create(:label) }
   let(:current_user) { user }
@@ -24,12 +27,6 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
       source_project: project,
       author: create(:user)
     )
-  end
-
-  before do
-    project.add_maintainer(user)
-    project.add_developer(user2)
-    project.add_developer(user3)
   end
 
   describe '#execute' do
@@ -62,19 +59,36 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
       described_class.new(project: project, current_user: current_user, params: opts).execute(merge_request)
     end
 
-    it 'publishes updated event' do
-      expect { update_merge_request(title: 'New title') }
-        .to publish_event(::MergeRequests::UpdatedEvent).with(
-          merge_request_id: merge_request.id
-        )
+    context 'when an AI service account edits a merge request whose description has a quick action' do
+      let_it_be(:current_user) { create(:user, :ai_service_account) }
+      let(:pipeline_service) { instance_double(MergeRequests::CreatePipelineService, allowed?: true) }
+
+      before_all do
+        project.add_developer(current_user)
+      end
+
+      before do
+        ::Gitlab::Auth::Identity.fabricate(current_user).link!(user)
+        merge_request.update_column(:description, "x\n/run_pipeline")
+        allow(MergeRequests::CreatePipelineService).to receive(:new).and_return(pipeline_service)
+      end
+
+      it 'updates the title without running the quick action', :aggregate_failures do
+        expect(pipeline_service).not_to receive(:execute_async)
+
+        expect { update_merge_request(title: 'New title') }.not_to raise_error
+        expect(merge_request.reload.title).to eq('New title')
+      end
     end
 
     context 'when code owners changes' do
-      let(:code_owner) { create(:user) }
+      let_it_be(:code_owner) { create(:user) }
+
+      before_all do
+        project.add_maintainer(code_owner)
+      end
 
       before do
-        project.add_maintainer(code_owner)
-
         allow(merge_request).to receive(:code_owners).and_return([], [code_owner])
       end
 
@@ -101,7 +115,10 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
       end
 
       with_them do
-        let(:project) { create(:project, :repository, approvals_before_merge: project_value) }
+        let(:project) do
+          create(:project, :repository, approvals_before_merge: project_value,
+            maintainers: user, developers: [user2, user3])
+        end
 
         it "does not update" do
           merge_request.update!(approvals_before_merge: mr_before_value)
@@ -151,10 +168,55 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
       it_behaves_like 'triggers GraphQL subscription mergeRequestMergeStatusUpdated' do
         let(:action) { update_merge_request(override_requested_changes: true) }
       end
+
+      context 'when GitLab Duo requested changes' do
+        before do
+          stub_licensed_features(audit_events: true)
+          create(:merge_request_requested_changes, merge_request: merge_request, project: project,
+            user: duo_code_review_bot)
+        end
+
+        it 'records an audit event authored by the user' do
+          expect { update_merge_request(override_requested_changes: true) }
+            .to change { AuditEvents::ProjectAuditEvent.count }.by(1)
+          expect(AuditEvents::ProjectAuditEvent.order(:id).last).to have_attributes(
+            author_id: current_user.id,
+            details: include(event_name: 'duo_code_review_requested_changes_overridden')
+          )
+        end
+
+        it 'does not record an audit event when the override is removed' do
+          merge_request.update!(override_requested_changes: true)
+
+          expect { update_merge_request(override_requested_changes: false) }
+            .not_to change { AuditEvents::ProjectAuditEvent.count }
+        end
+
+        it 'still publishes the state event when the audit event fails' do
+          error = ActiveRecord::StatementInvalid.new('audit failed')
+          allow(::Gitlab::Audit::Auditor).to receive(:audit).and_raise(error)
+          expect(::Gitlab::ErrorTracking).to receive(:track_exception)
+            .with(error, merge_request_id: merge_request.id)
+
+          expect { update_merge_request(override_requested_changes: true) }
+            .to publish_event(MergeRequests::OverrideRequestedChangesStateEvent)
+        end
+      end
+
+      it 'does not record an audit event when only a user requested changes' do
+        stub_licensed_features(audit_events: true)
+        create(:merge_request_requested_changes, merge_request: merge_request, project: project, user: user2)
+
+        expect { update_merge_request(override_requested_changes: true) }
+          .not_to change { AuditEvents::ProjectAuditEvent.count }
+      end
     end
 
     context 'merge' do
+      # Merging writes to the git repository, which the database rollback does not undo.
+      let(:project) { create(:project, :repository, maintainers: user, developers: [user2, user3]) }
       let(:opts) { { merge: merge_request.diff_head_sha } }
+      let(:updated_merge_request) { MergeRequest.find(merge_request.id) }
 
       context 'when not approved' do
         before do
@@ -162,13 +224,12 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
 
           perform_enqueued_jobs do
             update_merge_request(opts)
-            @merge_request = MergeRequest.find(merge_request.id)
           end
         end
 
         it 'is valid and remains open', :aggregate_failures do
-          expect(@merge_request).to be_valid
-          expect(@merge_request.state).to eq('opened')
+          expect(updated_merge_request).to be_valid
+          expect(updated_merge_request.state).to eq('opened')
         end
       end
 
@@ -179,26 +240,27 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
 
           perform_enqueued_jobs do
             update_merge_request(opts)
-            @merge_request = MergeRequest.find(merge_request.id)
           end
         end
 
-        it { expect(@merge_request).to be_valid }
+        it { expect(updated_merge_request).to be_valid }
 
         it 'is in the "merge" state', :sidekiq_might_not_need_inline do
-          expect(@merge_request.state).to eq('merged')
+          expect(updated_merge_request.state).to eq('merged')
         end
       end
     end
 
     context 'updating target_branch' do
-      let(:existing_approver) { create(:user) }
-      let(:new_approver) { create(:user) }
+      let_it_be(:existing_approver) { create(:user) }
+      let_it_be(:new_approver) { create(:user) }
 
-      before do
+      before_all do
         project.add_developer(existing_approver)
         project.add_developer(new_approver)
+      end
 
+      before do
         perform_enqueued_jobs
 
         merge_request.approvals.create!(user_id: existing_approver.id, patch_id_sha: merge_request.current_patch_id_sha)
@@ -242,6 +304,76 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
         end
 
         let(:execute) { update_merge_request(target_branch: 'main') }
+      end
+
+      it 'rechecks the automatic policy bypass' do
+        expect(Security::ScanResultPolicies::AutomaticMergeRequestBypass)
+          .to receive(:schedule_recheck).with(merge_request, actor: current_user)
+
+        update_merge_request(target_branch: 'video')
+      end
+    end
+
+    context 'when the target branch changes on a DAP Software Factory project' do
+      let_it_be_with_reload(:project) do
+        create(:project, :repository, :in_group, maintainers: user, developers: [user2, user3])
+      end
+
+      before do
+        stub_licensed_features(ai_catalog: true)
+        stub_feature_flags(dap_software_factory: project)
+      end
+
+      it 'schedules a validation when the merge request stops targeting the default branch' do
+        expect(Ai::DapFactory::ValidateMergeRequestWorker).to receive(:perform_async).with(merge_request.id)
+
+        update_merge_request(target_branch: 'video')
+      end
+
+      it 'schedules a validation when the merge request starts targeting the default branch' do
+        merge_request.update!(target_branch: 'video')
+
+        expect(Ai::DapFactory::ValidateMergeRequestWorker).to receive(:perform_async).with(merge_request.id)
+
+        update_merge_request(target_branch: 'master')
+      end
+
+      it 'does not schedule a validation when neither branch is the default branch' do
+        merge_request.update!(target_branch: 'video')
+
+        expect(Ai::DapFactory::ValidateMergeRequestWorker).not_to receive(:perform_async)
+
+        update_merge_request(target_branch: 'markdown')
+      end
+
+      it 'does not schedule a validation when the target branch does not change' do
+        expect(Ai::DapFactory::ValidateMergeRequestWorker).not_to receive(:perform_async)
+
+        update_merge_request(title: 'New title')
+      end
+
+      context 'when the Software Factory is off for the project' do
+        before do
+          stub_feature_flags(dap_software_factory: false)
+        end
+
+        it 'does not schedule a validation' do
+          expect(Ai::DapFactory::ValidateMergeRequestWorker).not_to receive(:perform_async)
+
+          update_merge_request(target_branch: 'video')
+        end
+      end
+
+      context 'when Duo features are disabled for the project' do
+        before do
+          project.project_setting.update!(duo_features_enabled: false)
+        end
+
+        it 'does not schedule a validation' do
+          expect(Ai::DapFactory::ValidateMergeRequestWorker).not_to receive(:perform_async)
+
+          update_merge_request(target_branch: 'video')
+        end
       end
     end
 
@@ -309,6 +441,50 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
               it 'deletes existing approval rules' do
                 expect(rules).to be_empty
               end
+            end
+
+            context 'when the user cannot update approvers' do
+              # The author could edit approval rules while they were a Developer, but they
+              # have since been demoted and must no longer be able to reset the rules a
+              # Maintainer added to their merge request.
+              let(:project) { create(:project, :repository, maintainers: user, developers: [user2, user3]) }
+              let(:current_user) { merge_request.author }
+
+              before do
+                project.add_reporter(current_user)
+
+                update_merge_request(reset_approval_rules_to_defaults: true)
+              end
+
+              it 'does not allow the user to update approvers' do
+                expect(Ability.allowed?(current_user, :update_approvers, merge_request)).to be(false)
+              end
+
+              it_behaves_like 'undeletable existing approval rules'
+            end
+
+            context 'when an assignee who is not the author cannot update approvers' do
+              # `:update_merge_request` is enabled for any assignee who can read the merge
+              # request, so being able to edit the merge request must not be enough on its
+              # own to reset the rules a Maintainer added.
+              let(:project) { create(:project, :public, :repository, maintainers: user, developers: [user2, user3]) }
+              let(:guest) { create(:user, guest_of: project) }
+              let(:current_user) { guest }
+
+              before do
+                merge_request.assignees = [guest]
+
+                update_merge_request(reset_approval_rules_to_defaults: true)
+              end
+
+              it 'allows the user to update the merge request but not the approvers' do
+                aggregate_failures do
+                  expect(Ability.allowed?(current_user, :update_merge_request, merge_request)).to be(true)
+                  expect(Ability.allowed?(current_user, :update_approvers, merge_request)).to be(false)
+                end
+              end
+
+              it_behaves_like 'undeletable existing approval rules'
             end
 
             context 'when MR is merged' do
@@ -387,6 +563,63 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
         update_merge_request(reviewer_ids: [user.id, user2.id])
       end
 
+      context 'with the ai suggested reviewers subscription' do
+        it 'does not trigger when the recommend reviewers flow is unavailable' do
+          expect(::GraphqlTriggers).not_to receive(:merge_request_ai_suggested_reviewers_updated)
+
+          update_merge_request(reviewer_ids: [user.id])
+        end
+
+        it 'triggers when the recommend reviewers flow is available' do
+          allow(::Gitlab::Duo::RecommendReviewers).to receive(:available?).with(merge_request.project).and_return(true)
+
+          expect(::GraphqlTriggers).to receive(:merge_request_ai_suggested_reviewers_updated).with(merge_request)
+
+          update_merge_request(reviewer_ids: [user.id])
+        end
+      end
+
+      context 'with ai suggested reviewers tracking' do
+        before do
+          create(:ai_suggested_reviewer, merge_request: merge_request, user: user)
+          create(:ai_suggested_reviewer, merge_request: merge_request, user: user3)
+          merge_request.update!(reviewers: [user])
+          allow(::Gitlab::Duo::RecommendReviewers).to receive(:available?).with(merge_request.project).and_return(true)
+        end
+
+        it 'tracks only the suggested users newly added as reviewers' do
+          expect { update_merge_request(reviewer_ids: [user.id, user2.id, user3.id]) }
+            .to trigger_internal_events('assign_duo_suggested_reviewer')
+            .with(
+              user: current_user,
+              project: project,
+              additional_properties: { property: merge_request.id.to_s, value: 1 }
+            )
+            .and increment_usage_metrics(
+              'counts.count_total_assign_duo_suggested_reviewer',
+              'counts.count_total_assign_duo_suggested_reviewer_monthly',
+              'counts.count_total_assign_duo_suggested_reviewer_weekly',
+              'sums.sum_total_assign_duo_suggested_reviewer',
+              'sums.sum_total_assign_duo_suggested_reviewer_monthly',
+              'sums.sum_total_assign_duo_suggested_reviewer_weekly',
+              'redis_hll_counters.count_distinct_property_from_assign_duo_suggested_reviewer_monthly',
+              'redis_hll_counters.count_distinct_property_from_assign_duo_suggested_reviewer_weekly'
+            )
+        end
+
+        it 'does not track when no suggested user is added' do
+          expect { update_merge_request(reviewer_ids: [user2.id]) }
+            .not_to trigger_internal_events('assign_duo_suggested_reviewer')
+        end
+
+        it 'does not track when the recommend reviewers flow is unavailable' do
+          allow(::Gitlab::Duo::RecommendReviewers).to receive(:available?).with(merge_request.project).and_return(false)
+
+          expect { update_merge_request(reviewer_ids: [user3.id]) }
+            .not_to trigger_internal_events('assign_duo_suggested_reviewer')
+        end
+      end
+
       it 'sets reviewer state as requested changes if user has previously requested changes' do
         create(:merge_request_requested_changes, merge_request: merge_request, project: merge_request.project,
           user: user)
@@ -426,8 +659,8 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
             empty?: empty
           )
 
-          allow(merge_request).to receive(:ai_review_merge_request_allowed?)
-            .with(current_user)
+          allow(::Gitlab::Duo::CodeReview).to receive(:allowed_for_merge_request?)
+            .with(user: current_user, merge_request: merge_request)
             .and_return(ai_review_allowed)
         end
 
@@ -468,11 +701,133 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
         context 'when the merge_request_diff is persisted' do
           include_examples 'starts automatic code review'
         end
+
+        context 'when the params carry a Duo Code Review level' do
+          before do
+            stub_application_setting(instance_level_ai_beta_features_enabled: true)
+            allow(::Gitlab::Duo::CodeReview).to receive(:dap?).and_return(true)
+          end
+
+          it 'enqueues the review with that level' do
+            expect(::Ai::DuoWorkflows::CodeReview::StartReviewWorker)
+              .to receive(:perform_async).with(merge_request.id, current_user.id, nil, 'lite')
+
+            update_merge_request(reviewer_ids: [duo_code_review_bot.id], duo_code_review_level: 'lite')
+          end
+
+          context 'when the duo_code_review_standard_flow feature flag is disabled' do
+            before do
+              stub_feature_flags(duo_code_review_standard_flow: false)
+            end
+
+            it 'enqueues the review without a level' do
+              expect(::Ai::DuoWorkflows::CodeReview::StartReviewWorker)
+                .to receive(:perform_async).with(merge_request.id, current_user.id)
+
+              update_merge_request(reviewer_ids: [duo_code_review_bot.id], duo_code_review_level: 'lite')
+            end
+          end
+        end
+
+        # Regression test for https://gitlab.com/gitlab-org/gitlab/-/work_items/612038: the
+        # scoped user answers true to composite? while linked?, keyed on the primary, is false.
+        context 'when the requester carries a composite identity override (a flow re-request)' do
+          let(:duo_add_on) { create(:gitlab_subscription_add_on, :duo_core) }
+          let_it_be(:service_account) { create(:user, :ai_service_account) }
+
+          before_all do
+            # Ability#with_composite_identity_check re-runs the check as the primary, so the
+            # service account has to hold the permission too, as it does in a real project.
+            project.add_developer(service_account)
+          end
+
+          before do
+            project.project_setting.update!(duo_features_enabled: true, duo_foundational_flows_enabled: true)
+            create(:gitlab_subscription_add_on_purchase, :self_managed, add_on: duo_add_on)
+            allow(::Gitlab::Duo::CodeReview).to receive(:dap?).and_return(true)
+
+            # What resolve_composite_identity_user leaves behind: link under the service account,
+            # override stamped on the scoped human.
+            ::Gitlab::Auth::Identity.fabricate(service_account)
+              .link!(current_user, context: :authentication)
+            current_user.composite_identity_enforced!
+          end
+
+          it 'resolves an actor, enqueues the review for the scoped human, and does not report ' \
+            'a billing failure', :aggregate_failures do
+            expect(::Ai::DuoWorkflows::CodeReview::StartReviewWorker)
+              .to receive(:perform_async).with(merge_request.id, current_user.id)
+            expect(::Gitlab::AppLogger).not_to receive(:info)
+              .with(hash_including(message: a_string_matching(/no billable human/)))
+
+            update_merge_request(reviewer_ids: [duo_code_review_bot.id])
+          end
+
+          context 'when the request carries the workflow id of the flow' do
+            let(:parent_workflow) { create(:duo_workflows_workflow, project: project, user: user) }
+
+            let(:duo_workflow_id) { parent_workflow.id.to_s }
+
+            def update_merge_request(opts)
+              ::Gitlab::ApplicationContext.with_context(duo_workflow_id: duo_workflow_id) { super }
+            end
+
+            before do
+              stub_ability(current_user, parent_workflow, update_duo_workflow: true)
+            end
+
+            it 'enqueues the review with the flow as its parent' do
+              expect(::Ai::DuoWorkflows::CodeReview::StartReviewWorker)
+                .to receive(:perform_async).with(merge_request.id, current_user.id, parent_workflow.id)
+
+              update_merge_request(reviewer_ids: [duo_code_review_bot.id])
+            end
+
+            context 'when the user may not update the workflow' do
+              let(:duo_workflow_id) { create(:duo_workflows_workflow, project: project).id.to_s }
+
+              it 'enqueues the review without a parent' do
+                expect(::Ai::DuoWorkflows::CodeReview::StartReviewWorker)
+                  .to receive(:perform_async).with(merge_request.id, current_user.id)
+
+                update_merge_request(reviewer_ids: [duo_code_review_bot.id])
+              end
+            end
+
+            context 'when ai_flow_trigger_chaining is disabled' do
+              before do
+                stub_feature_flags(ai_flow_trigger_chaining: false)
+              end
+
+              it 'enqueues the review without a parent' do
+                expect(::Ai::DuoWorkflows::CodeReview::StartReviewWorker)
+                  .to receive(:perform_async).with(merge_request.id, current_user.id)
+
+                update_merge_request(reviewer_ids: [duo_code_review_bot.id])
+              end
+            end
+
+            context 'when duo_code_review_clean_identity_start is disabled' do
+              before do
+                stub_feature_flags(duo_code_review_clean_identity_start: false)
+              end
+
+              it 'starts the review with the flow as its parent' do
+                expect(::Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService).to receive(:new)
+                  .with(user: current_user, merge_request: merge_request, parent_workflow: parent_workflow, level: nil)
+                  .and_return(instance_double(::Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService,
+                    execute: nil))
+
+                update_merge_request(reviewer_ids: [duo_code_review_bot.id])
+              end
+            end
+          end
+        end
       end
     end
 
     describe '#schedule_policy_synchronization' do
-      let_it_be_with_reload(:project) { create(:project) }
+      let_it_be_with_reload(:project) { create(:project, maintainers: user, developers: [user2, user3]) }
       let_it_be_with_reload(:merge_request) { create(:ee_merge_request, source_project: project) }
       let_it_be_with_reload(:protected_branch) { create(:protected_branch, project: project, name: 'feature-2') }
       let_it_be(:policy_configuration) { create(:security_orchestration_policy_configuration, project: project) }
@@ -599,15 +954,14 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
         allow(service).to receive(:execute_hooks)
 
         perform_enqueued_jobs do
-          @merge_request = service.execute(merge_request)
-          @merge_request.reload
+          service.execute(merge_request).reload
         end
       end
 
       it 'executes hooks with update action' do
         expect(service).to have_received(:execute_hooks)
           .with(
-            @merge_request,
+            merge_request,
             'update',
             old_associations: {
               approval_rules: [],
@@ -725,14 +1079,12 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
       end
 
       before do
-        allow(project).to receive_messages(
-          auto_duo_code_review_enabled: auto_duo_code_review,
-          auto_duo_code_review_settings_available?: true
-        )
+        allow(project).to receive(:auto_duo_code_review_enabled).and_return(auto_duo_code_review)
+        allow(::Gitlab::Duo::CodeReview).to receive(:automatic_review_available?).with(project).and_return(true)
         allow(project.project_setting).to receive(:duo_features_enabled?).and_return(duo_enabled_project_setting)
 
-        allow(merge_request).to receive(:ai_review_merge_request_allowed?)
-          .with(merge_request.author)
+        allow(::Gitlab::Duo::CodeReview).to receive(:allowed_for_merge_request?)
+          .with(user: merge_request.author, merge_request: merge_request)
           .and_return(ai_review_allowed)
       end
 
@@ -813,15 +1165,42 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
 
           context 'with DAP enabled' do
             before do
-              allow(::Ai::DuoCodeReview).to receive(:dap?).and_return(true)
+              allow(::Gitlab::Duo::CodeReview).to receive(:dap?).and_return(true)
+              stub_ability(merge_request.author, project, create_duo_workflow_for_ci: true)
             end
 
-            it 'uses the MR author via DAP service, not the trigger user' do
-              expect(Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService).to receive(:new)
-                .with(user: have_attributes(id: merge_request.author.id), merge_request: anything)
-                .and_return(instance_double(Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService, execute: nil))
+            it 'uses the MR author via DAP flow start, not the trigger user' do
+              expect(Ai::DuoWorkflows::CodeReview::StartReviewWorker)
+                .to receive(:perform_async).with(merge_request.id, merge_request.author.id)
 
               update_merge_request(opts)
+            end
+
+            context 'when a flow of the trigger user marks the merge request as ready' do
+              let_it_be(:service_account) { create(:user, :ai_service_account) }
+              let(:parent_workflow) { create(:duo_workflows_workflow, project: project, user: current_user) }
+
+              def update_merge_request(opts)
+                ::Gitlab::ApplicationContext.with_context(duo_workflow_id: parent_workflow.id.to_s) { super }
+              end
+
+              before_all do
+                project.add_developer(service_account)
+              end
+
+              before do
+                ::Gitlab::Auth::Identity.fabricate(service_account).link!(current_user, context: :authentication)
+                current_user.composite_identity_enforced!
+
+                stub_ability(current_user, parent_workflow, update_duo_workflow: true)
+              end
+
+              it 'starts the automatic review for the MR author without a parent' do
+                expect(Ai::DuoWorkflows::CodeReview::StartReviewWorker)
+                  .to receive(:perform_async).with(merge_request.id, merge_request.author.id)
+
+                update_merge_request(opts)
+              end
             end
           end
         end
@@ -851,7 +1230,7 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
         let(:duo_enabled_project_setting) { false }
 
         before do
-          allow(project).to receive(:auto_duo_code_review_settings_available?).and_return(false)
+          allow(::Gitlab::Duo::CodeReview).to receive(:automatic_review_available?).with(project).and_return(false)
         end
 
         it 'does not add Duo as a reviewer' do
@@ -879,6 +1258,162 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
           update_merge_request(opts)
 
           expect(merge_request.reviewers).to be_empty
+        end
+      end
+    end
+
+    describe 'Automatic Duo security review' do
+      let(:author) { create(:user) }
+      let_it_be(:security_reviewer) { create(:user, :service_account) }
+      let(:flow_trigger) do
+        instance_double(::Ai::FlowTrigger, service_account: security_reviewer, service_account_id: security_reviewer.id)
+      end
+
+      let(:worker) { ::Ai::FlowTriggers::AutomaticSecurityReviewWorker }
+      let(:ready) { { title: 'Awesome merge_request' } }
+      let(:merge_request) do
+        create(:merge_request, :simple, title: 'Draft: Awesome merge_request', source_project: project, author: author)
+      end
+
+      before_all do
+        project.add_developer(security_reviewer)
+      end
+
+      before do
+        stub_licensed_features(security_scan_profiles: true)
+        stub_application_setting(instance_level_ai_beta_features_enabled: true)
+        profile = create(:security_scan_profile, namespace: project.root_ancestor, scan_type: :business_logic,
+          projects: [project])
+        create(:security_scan_profile_trigger, scan_profile: profile, trigger_type: :merge_request_pipeline,
+          configuration_values: { post_review_threads: true })
+        allow(::Gitlab::Duo::SecurityReview::Automatic).to receive(:trigger_for).and_return(flow_trigger)
+        stub_ability(author, project, trigger_ai_flow: true, create_duo_workflow_for_ci: true)
+      end
+
+      it 'assigns the flow when another user marks it ready, billing the author', :aggregate_failures do
+        service = described_class.new(project: project, current_user: current_user, params: ready)
+        allow(service).to receive(:execute_flow_triggers).and_call_original
+        expect(worker).to receive(:perform_async).with(merge_request.id)
+
+        service.execute(merge_request)
+
+        expect(merge_request.reviewers).to eq [security_reviewer]
+        expect(service).not_to have_received(:execute_flow_triggers).with(anything, [security_reviewer], anything)
+      end
+
+      it 'does not run again when the merge request is marked ready a second time' do
+        expect(worker).to receive(:perform_async).once
+
+        update_merge_request(ready)
+        update_merge_request(title: 'Draft: Awesome merge_request')
+        update_merge_request(ready)
+      end
+
+      context 'when the flow service account is already a reviewer' do
+        before do
+          merge_request.update!(reviewers: [security_reviewer])
+        end
+
+        it 'does not start the flow' do
+          expect(worker).not_to receive(:perform_async)
+
+          update_merge_request(ready)
+        end
+      end
+
+      context 'when the flow is assigned manually in the same update' do
+        it 'starts it once, as the current user, through the flow triggers' do
+          service = described_class.new(project: project, current_user: current_user,
+            params: ready.merge(reviewer_ids: [security_reviewer.id]))
+
+          allow(service).to receive(:execute_flow_triggers).and_call_original
+          expect(worker).not_to receive(:perform_async)
+
+          service.execute(merge_request)
+
+          expect(service).to have_received(:execute_flow_triggers)
+            .with(merge_request, [security_reviewer], :assign_reviewer).once
+        end
+      end
+
+      context 'when the author cannot run the flow' do
+        before do
+          stub_ability(author, project, create_duo_workflow_for_ci: false)
+        end
+
+        it 'does not assign the flow' do
+          expect(worker).not_to receive(:perform_async)
+
+          update_merge_request(ready)
+
+          expect(merge_request.reviewers).to be_empty
+        end
+      end
+
+      context 'when the Business Logic scan profile is not attached' do
+        before do
+          Security::ScanProfileProject.by_project_id(project.id).delete_all
+        end
+
+        it 'does not assign the flow' do
+          update_merge_request(ready)
+
+          expect(merge_request.reviewers).to be_empty
+        end
+      end
+
+      describe 'IP address of the request that marks the merge request ready' do
+        let(:ip_address) { '203.0.113.7' }
+        let(:job) { worker.jobs.last }
+
+        subject(:mark_ready) { Gitlab::IpAddressState.with(ip_address) { update_merge_request(ready) } }
+
+        shared_examples 'runs the review without the IP' do
+          it 'runs the review without the IP', :aggregate_failures do
+            mark_ready
+
+            expect(job).to include('args' => [merge_request.id])
+            expect(job).not_to have_key('ip_address_state')
+          end
+        end
+
+        context 'when another user, whose IP is not the author\'s, marks it ready' do
+          it_behaves_like 'runs the review without the IP'
+        end
+
+        context 'when the author marks it ready' do
+          let(:author) { create(:user, developer_of: project) }
+          let(:current_user) { author }
+
+          it 'runs the review with the IP, so the server-side turns it starts sign it' do
+            mark_ready
+
+            expect(job).to include('args' => [merge_request.id], 'ip_address_state' => ip_address)
+          end
+
+          context 'when the request has no IP' do
+            let(:ip_address) { nil }
+
+            it_behaves_like 'runs the review without the IP'
+          end
+
+          context 'when duo_workflow_execute_forward_client_ip is disabled for the author' do
+            before do
+              stub_feature_flags(duo_workflow_execute_forward_client_ip: create(:user))
+            end
+
+            it_behaves_like 'runs the review without the IP'
+          end
+
+          context 'when a flow acting for the author marks it ready' do
+            let(:service_account) { create(:user, :ai_service_account, developer_of: project) }
+
+            before do
+              ::Gitlab::Auth::Identity.fabricate(service_account).link!(author, context: :authentication)
+            end
+
+            it_behaves_like 'runs the review without the IP'
+          end
         end
       end
     end
@@ -994,7 +1529,7 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
         end
 
         context 'approval_rules_attributes _destroy param is set' do
-          let(:approval_rules_attributes) { [id: existing_v2_rule.id, _destroy: 1] }
+          let(:approval_rules_attributes) { [{ id: existing_v2_rule.id, _destroy: 1 }] }
 
           it 'deletes only v2 approval rules, not v1' do
             expect { execute }.to change { v2_rules.count }.from(2).to(1).and not_change { v1_rules.count }
@@ -1057,7 +1592,9 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
     end
 
     context 'when a service account linked to a flow trigger' do
-      let(:service_account) { create(:service_account, username: 'flow-trigger-1', composite_identity_enforced: true) }
+      let_it_be(:service_account) do
+        create(:service_account, username: 'flow-trigger-1', composite_identity_enforced: true)
+      end
 
       let(:review_flow_trigger) do
         create(:ai_flow_trigger, project: project, event_types: [2], user: service_account)
@@ -1071,12 +1608,19 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
 
       let(:run_service) { instance_double(::Ai::FlowTriggers::RunService) }
 
-      before do
-        project.add_developer(service_account)
+      let(:oauth_app) do
+        create(:oauth_application, name: 'Duo Workflow', scopes: %w[ai_workflows mcp user:*])
+      end
 
+      before_all do
+        project.add_developer(service_account)
+      end
+
+      before do
         allow(::Gitlab::Llm::StageCheck).to receive(:available?).and_return(true)
         stub_ee_application_setting(duo_features_enabled: true)
         ::Ai::Setting.for_organization(current_user.organization).update!(duo_core_features_enabled: true)
+        ::Ai::Setting.for_organization(project.organization).update!(duo_workflow_oauth_application: oauth_app)
       end
 
       context 'when this account is assigned', :sidekiq_inline do
@@ -1087,7 +1631,7 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
           expect(::Ai::FlowTriggers::RunService).to receive(:new)
             .with(
               project: project, current_user: current_user,
-              resource: merge_request, flow_trigger: assign_flow_trigger
+              resource: merge_request, flow_trigger: assign_flow_trigger, parent_workflow: nil
             ).and_return(run_service)
 
           update_merge_request({ assignee_ids: [service_account.id] })
@@ -1102,10 +1646,106 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
           expect(::Ai::FlowTriggers::RunService).to receive(:new)
             .with(
               project: project, current_user: current_user,
-              resource: merge_request, flow_trigger: review_flow_trigger
+              resource: merge_request, flow_trigger: review_flow_trigger, parent_workflow: nil
             ).and_return(run_service)
 
           update_merge_request({ reviewer_ids: [service_account.id] })
+        end
+
+        it 'keeps the human as the attributed actor' do
+          review_flow_trigger
+
+          allow(::Ai::FlowTriggers::RunService).to receive(:new).and_wrap_original do |method, **kwargs|
+            method.call(**kwargs).tap do |service|
+              allow(service).to receive(:execute).and_return(ServiceResponse.success)
+            end
+          end
+
+          update_merge_request({ reviewer_ids: [service_account.id] })
+
+          expect(::Gitlab::Auth::Identity.new(service_account).link_context).to eq(:permission_check)
+          expect(::Gitlab::Auth::Identity.resolve_composite_identity_actor(current_user)).to eq(current_user)
+        end
+      end
+
+      context 'when requesting review from two accounts at once' do
+        let_it_be(:other_service_account) do
+          create(:service_account, username: 'flow-trigger-2', composite_identity_enforced: true)
+        end
+
+        let(:other_review_flow_trigger) do
+          create(:ai_flow_trigger, project: project, event_types: [2], user: other_service_account)
+        end
+
+        let(:triggered_for) { [] }
+
+        before_all do
+          project.add_developer(other_service_account)
+        end
+
+        before do
+          review_flow_trigger
+          other_review_flow_trigger
+
+          allow(::Ai::FlowTriggers::RunService).to receive(:new).and_wrap_original do |method, **kwargs|
+            method.call(**kwargs).tap do |service|
+              allow(service).to receive(:execute) do
+                triggered_for << kwargs[:flow_trigger].service_account.username
+                ServiceResponse.success
+              end
+            end
+          end
+        end
+
+        it 'assigns both reviewers and triggers both AI flows' do
+          expect { update_merge_request({ reviewer_ids: [service_account.id, other_service_account.id] }) }
+            .not_to raise_error
+
+          expect(merge_request.reload.reviewers).to contain_exactly(service_account, other_service_account)
+          expect(triggered_for).to contain_exactly('flow-trigger-1', 'flow-trigger-2')
+        end
+
+        it 'keeps the human as the attributed actor for both service accounts' do
+          update_merge_request({ reviewer_ids: [service_account.id, other_service_account.id] })
+
+          expect(::Gitlab::Auth::Identity.new(service_account).link_context).to eq(:permission_check)
+          expect(::Gitlab::Auth::Identity.new(other_service_account).link_context).to eq(:permission_check)
+          expect(::Gitlab::SafeRequestStore.store[::Gitlab::Auth::Identity::AUTHENTICATED_IDENTITY_KEY]).to be_nil
+          expect(::Gitlab::Auth::Identity.resolve_composite_identity_actor(current_user)).to eq(current_user)
+        end
+      end
+
+      context 'when requesting review from a service account with an inherited group trigger' do
+        let(:group) { create(:group) }
+        let(:project) { create(:project, :repository, group: group, maintainers: user, developers: [user2, user3]) }
+        let(:inherited_sa) do
+          create(:service_account, username: 'inherited-sa', composite_identity_enforced: true,
+            provisioned_by_group: group)
+        end
+
+        let(:inheritance_consumer) do
+          create(:ai_catalog_item_consumer, :inheritance, group: group, service_account: inherited_sa)
+        end
+
+        let(:inherited_trigger) do
+          create(:ai_flow_trigger, :for_inheritance_consumer,
+            group: group,
+            ai_catalog_item_consumer: inheritance_consumer,
+            event_types: [Ai::FlowTrigger::EVENT_TYPES[:assign_reviewer]])
+        end
+
+        before do
+          project.add_developer(inherited_sa)
+          inherited_trigger
+        end
+
+        it 'triggers the AI flow for the inherited trigger' do
+          expect(::Ai::FlowTriggers::RunService).to receive(:new).with(
+            hash_including(flow_trigger: inherited_trigger)
+          ).and_return(run_service)
+          expect(run_service).to receive(:execute)
+
+          update_merge_request({ reviewer_ids: [inherited_sa.id] })
         end
       end
     end
@@ -1113,8 +1753,8 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
     describe '#use_duo_agent_platform?' do
       let(:service) { described_class.new(project: project, current_user: user, params: {}) }
 
-      it 'delegates to Ai::DuoCodeReview.dap?' do
-        expect(::Ai::DuoCodeReview).to receive(:dap?)
+      it 'delegates to Gitlab::Duo::CodeReview.dap?' do
+        expect(::Gitlab::Duo::CodeReview).to receive(:dap?)
           .with(user: user, container: merge_request.project)
           .and_call_original
 

@@ -6,6 +6,7 @@ module Types
     description 'Represents a file or directory in the project repository that has been locked.'
 
     authorize :read_path_locks
+    authorize_granular_token permissions: :read_code, boundary: :project, boundary_type: :project
 
     expose_permissions Types::PermissionTypes::Projects::PathLock
 

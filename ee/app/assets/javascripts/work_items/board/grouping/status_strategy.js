@@ -1,33 +1,34 @@
 import { s__ } from '~/locale';
-import { sortStatuses } from 'ee/work_items/utils';
-import getBoardNamespaceStatusesQuery from 'ee_else_ce/work_items/board/graphql/get_namespace_statuses.query.graphql';
+import { getStatuses } from 'ee/work_items/utils';
 import namespaceWorkItemTypesQuery from '~/work_items/graphql/namespace_work_item_types.query.graphql';
 import { WIDGET_TYPE_STATUS } from '~/work_items/constants';
-import { findStatusWidget, getWorkItemTypeAllowedStatusMap } from '~/work_items/utils';
+import {
+  findStatusWidget,
+  getWorkItemTypeAllowedStatusMap,
+  isStatusWidget,
+} from '~/work_items/utils';
 
-// Status grouping is EE-only (statuses don't exist in CE), so grouping by
-// status in CE resolves to no strategy.
+// Statuses don't exist in CE, so this real strategy only ships in EE.
 /** @type {import('~/work_items/board/grouping/index').GroupingStrategy} */
 export const statusStrategy = {
   property: 'status',
 
   label: s__('WorkItems|Status'),
 
-  valuesQuery: getBoardNamespaceStatusesQuery,
+  // Same query as `gateQuery`, so Apollo makes one request for both.
+  valuesQuery: namespaceWorkItemTypesQuery,
 
-  // Sort columns by category (triage, to_do, in_progress, done, cancelled) for a
-  // consistent order rather than the order the API returns them in.
+  // Only statuses some work item type's lifecycle allows, so the columns match the
+  // status dropdown. Statuses taken out of every lifecycle stay in the namespace but
+  // get no column; items still on them are shown under the status they're mapped to.
   extractValues(data) {
-    return sortStatuses(data?.namespace?.rootNamespace?.statuses?.nodes ?? []);
+    return getStatuses(data?.namespace?.workItemTypes?.nodes ?? []);
   },
 
-  columnFilter(value) {
+  groupFilter(value) {
     return { status: { name: value.name } };
   },
 
-  // The column value id a work item currently belongs to.
-  // Used to move the card to the matching column when its status changes
-  // via the detail panel. Null when the item has no status.
   itemValueId(item) {
     return findStatusWidget(item)?.status?.id ?? null;
   },
@@ -36,9 +37,7 @@ export const statusStrategy = {
     return { statusWidget: { status: value.id } };
   },
 
-  // Widgets-draft fragment read by the create modal (via setNewWorkItemCache) so a
-  // work item created in this column is pre-populated with the column's status. The
-  // column value already carries the status fields the draft expects ({ id, name, ... }).
+  // The column value already has the status fields the draft expects ({ id, name, ... }).
   newItemDraft(value) {
     return { [WIDGET_TYPE_STATUS]: { status: value } };
   },
@@ -46,7 +45,8 @@ export const statusStrategy = {
   patchCard(node, value) {
     const statusWidget = findStatusWidget(node);
     if (statusWidget) {
-      // Leading spread preserves any status fields the column value omits.
+      // Spread the old status first so any fields the column value doesn't carry
+      // (it might be a partial object) don't get wiped out.
       statusWidget.status = { ...statusWidget.status, ...value };
     }
   },
@@ -57,20 +57,33 @@ export const statusStrategy = {
       : { type: 'none' };
   },
 
-  // Gate: a work item type's Status widget definition limits which statuses it can take.
-  // In CE `allowedStatuses` is absent, so the map is empty and every drop is allowed.
+  // A work item type's Status widget can limit which statuses it's allowed to take.
+  // In CE, `allowedStatuses` isn't there, so the map ends up empty and every drop is allowed.
   gateQuery: namespaceWorkItemTypesQuery,
 
   extractGateData(data) {
-    return getWorkItemTypeAllowedStatusMap(data?.namespace?.workItemTypes?.nodes ?? []);
+    const workItemTypes = data?.namespace?.workItemTypes?.nodes ?? [];
+    return {
+      allowedStatusesByTypeId: getWorkItemTypeAllowedStatusMap(workItemTypes),
+      typeNamesWithStatus: workItemTypes
+        .filter((type) => type.widgetDefinitions?.some((widget) => isStatusWidget(widget)))
+        .map((type) => type.name),
+    };
   },
 
   isDropAllowed({ item, value, gateData }) {
-    const allowedStatuses = gateData?.[item?.workItemType?.id];
-    // No constraint recorded for this type (CE, or a type with no status widget) -> allow.
+    const allowedStatuses = gateData?.allowedStatusesByTypeId?.[item?.workItemType?.id];
+    // No constraint recorded for this type (CE, or a type with no status widget): allow it.
     if (!allowedStatuses) {
       return true;
     }
     return allowedStatuses.some((status) => status.id === value.id);
+  },
+
+  // Unlike isDropAllowed, this answers "no" until the gate data lands. Callers use it
+  // to decide whether to offer creating a type, and offering then withdrawing a button
+  // is worse than it appearing a beat late.
+  supportsWorkItemType({ typeName, gateData }) {
+    return Boolean(gateData?.typeNamesWithStatus?.includes(typeName));
   },
 };

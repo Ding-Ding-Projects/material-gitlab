@@ -2,7 +2,14 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::Chain::Requests::AiGateway, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Chain::Requests::AiGateway, feature_category: :chat_engine do
+  before do
+    # The model definitions are not available here, so a pinned model is sent as is. The ModelMetadata spec covers a
+    # pinned model that the definitions no longer list.
+    allow(::Ai::ModelSelection::ModelDefinitions).to receive(:fetch)
+      .and_return(::Ai::ModelSelection::ModelDefinitions.new(ServiceResponse.error(message: 'Not available')))
+  end
+
   let_it_be(:user) { create(:user) }
   let(:tracking_context) { { action: 'chat', request_id: 'uuid' } }
 
@@ -47,7 +54,7 @@ RSpec.describe Gitlab::Llm::Chain::Requests::AiGateway, feature_category: :duo_c
   describe '#request' do
     let(:logger) { instance_double(Gitlab::Llm::Logger) }
     let(:ai_client) { double }
-    let(:endpoint) { "#{described_class::BASE_PROMPTS_CHAT_V2_ENDPOINT}/#{unit_primitive}" }
+    let(:endpoint) { "/v2/prompts/chat/#{unit_primitive}" }
     let(:url) { "#{::Gitlab::AiGateway.url}#{endpoint}" }
     let(:model) { nil }
     let(:prompt_version) { "2.0.0" }
@@ -71,24 +78,45 @@ RSpec.describe Gitlab::Llm::Chain::Requests::AiGateway, feature_category: :duo_c
 
     let(:response) { 'Hello World' }
 
+    # `response` as the gateway streams it: a PromptResponse frame on v2, so the
+    # parser runs. The flag-disabled context overrides it with v1's bare text.
+    let(:streamed_body) { %({"content":#{Gitlab::Json.dump(response)}}\n) }
+
+    # The /v2/prompts endpoint streams newline-delimited PromptResponse objects.
+    let(:frames) do
+      <<~FRAMES
+        {"content":"Hi "}
+        {"content":"John!"}
+      FRAMES
+    end
+
+    let(:usage_frames) do
+      <<~FRAMES
+        {"content":"Hi "}
+        {"content":"John!","usage":{"claude-sonnet-4-5":{"input_tokens":10,"output_tokens":20}}}
+      FRAMES
+    end
+
     subject(:request) { instance.request(prompt, unit_primitive: unit_primitive) }
 
     before do
       allow(Gitlab::Llm::Logger).to receive(:build).and_return(logger)
       allow(logger).to receive(:conditional_info)
-      allow(instance).to receive(:ai_client).and_return(ai_client)
+      allow(::Gitlab::Llm::AiGateway::Client).to receive(:new).and_return(ai_client)
     end
 
     shared_examples 'performing request to the AI Gateway' do
       it 'returns the response from AI Gateway' do
-        expect(ai_client).to receive(:stream).with(url: url, body: body).and_return(response)
+        expect(ai_client).to receive(:stream).with(url: url, body: body, feature_setting: anything)
+          .and_yield(streamed_body).and_return(streamed_body)
 
         expect(request).to eq(response)
       end
     end
 
     it 'logs the request and response' do
-      expect(ai_client).to receive(:stream).with(url: url, body: body).and_return(response)
+      expect(ai_client).to receive(:stream).with(url: url, body: body, feature_setting: anything)
+        .and_yield(streamed_body).and_return(streamed_body)
       expect(logger).to receive(:conditional_info).with(
         user,
         a_hash_including(
@@ -101,18 +129,89 @@ RSpec.describe Gitlab::Llm::Chain::Requests::AiGateway, feature_category: :duo_c
       request
     end
 
-    it 'calls the AI Gateway streaming endpoint and yields response without stripping it' do
-      expect(ai_client).to receive(:stream).with(url: url, body: body).and_yield(response)
-        .and_return(response)
+    it 'logs the token usage the streamed frames report, one entry for each model' do
+      expect(ai_client).to receive(:stream).with(url: url, body: body, feature_setting: anything)
+        .and_yield(usage_frames).and_return(usage_frames)
 
-      expect { |b| instance.request(prompt, unit_primitive: unit_primitive, &b) }.to yield_with_args(response)
+      request
+
+      expect(logger).to have_received(:conditional_info).with(
+        user,
+        a_hash_including(
+          message: "Made request to AI Client",
+          response_from_llm: 'Hi John!',
+          token_usage: [{ model_name: 'claude-sonnet-4-5', input_tokens: 10, output_tokens: 20 }]
+        ))
+    end
+
+    it 'logs no token usage when no streamed frame reports it' do
+      expect(ai_client).to receive(:stream).with(url: url, body: body, feature_setting: anything)
+        .and_yield(frames).and_return(frames)
+
+      request
+
+      expect(logger).not_to have_received(:conditional_info).with(user, a_hash_including(:token_usage))
+    end
+
+    it 'calls the AI Gateway streaming endpoint and yields the content of each frame' do
+      expect(ai_client).to receive(:stream).with(url: url, body: body, feature_setting: anything).and_yield(frames)
+        .and_return(frames)
+
+      expect { |b| instance.request(prompt, unit_primitive: unit_primitive, &b) }
+        .to yield_successive_args('Hi ', 'John!')
+    end
+
+    it 'returns the answer text rather than the frames that carried it' do
+      expect(ai_client).to receive(:stream).with(url: url, body: body, feature_setting: anything).and_yield(frames)
+        .and_return(frames)
+
+      expect(request).to eq('Hi John!')
+    end
+
+    it 'returns empty text rather than the frames when no frame carries content' do
+      frames_without_content = %(not json at all\n{"usage":{"model":{"input_tokens":10,"output_tokens":20}}}\n)
+      allow(logger).to receive(:warn)
+      expect(ai_client).to receive(:stream).with(url: url, body: body, feature_setting: anything)
+        .and_yield(frames_without_content).and_return(frames_without_content)
+
+      expect(request).to eq('')
+    end
+
+    it 'reassembles a frame the gateway split across two fragments' do
+      expect(ai_client).to receive(:stream).with(url: url, body: body, feature_setting: anything)
+        .and_yield('{"content":"Hi ').and_yield(%("}\n)).and_return(frames)
+
+      expect { |b| instance.request(prompt, unit_primitive: unit_primitive, &b) }.to yield_with_args('Hi ')
+    end
+
+    it 'yields a final frame that arrived without its delimiter' do
+      expect(ai_client).to receive(:stream).with(url: url, body: body, feature_setting: anything)
+        .and_yield(frames.chomp).and_return(frames.chomp)
+
+      expect { |b| instance.request(prompt, unit_primitive: unit_primitive, &b) }
+        .to yield_successive_args('Hi ', 'John!')
+    end
+
+    it 'propagates a forbidden response rather than answering with a partial frame' do
+      expect(ai_client).to receive(:stream).with(url: url, body: body, feature_setting: anything)
+        .and_yield('{"content":"Hi ').and_raise(::Gitlab::AiGateway::ForbiddenError)
+
+      expect { request }.to raise_error(::Gitlab::AiGateway::ForbiddenError)
+    end
+
+    it 'propagates an unreachable gateway' do
+      expect(ai_client).to receive(:stream).with(url: url, body: body, feature_setting: anything)
+        .and_raise(::Gitlab::Llm::AiGateway::Client::ConnectionError)
+
+      expect { request }.to raise_error(::Gitlab::Llm::AiGateway::Client::ConnectionError)
     end
 
     it_behaves_like 'performing request to the AI Gateway'
 
     it_behaves_like 'tracks events for AI requests', 4, 2, klass: 'Gitlab::Llm::Anthropic::Client' do
       before do
-        allow(ai_client).to receive(:stream).with(url: url, body: body).and_return(response)
+        allow(ai_client).to receive(:stream).with(url: url, body: body, feature_setting: anything)
+          .and_yield(streamed_body).and_return(streamed_body)
       end
     end
 
@@ -122,7 +221,8 @@ RSpec.describe Gitlab::Llm::Chain::Requests::AiGateway, feature_category: :duo_c
       it_behaves_like 'performing request to the AI Gateway'
       it_behaves_like 'tracks events for AI requests', 4, 2, klass: 'Gitlab::Llm::VertexAi::Client' do
         before do
-          allow(ai_client).to receive(:stream).with(url: url, body: body).and_return(response)
+          allow(ai_client).to receive(:stream).with(url: url, body: body, feature_setting: anything)
+            .and_yield(streamed_body).and_return(streamed_body)
         end
       end
     end
@@ -131,7 +231,7 @@ RSpec.describe Gitlab::Llm::Chain::Requests::AiGateway, feature_category: :duo_c
       let(:model) { 'test' }
 
       it 'returns nothing' do
-        expect(ai_client).not_to receive(:stream).with(url: url, body: anything)
+        expect(ai_client).not_to receive(:stream)
 
         expect(request).to be_nil
       end
@@ -145,11 +245,128 @@ RSpec.describe Gitlab::Llm::Chain::Requests::AiGateway, feature_category: :duo_c
       end
     end
 
+    context 'when the instance is on an offline cloud license' do
+      before do
+        create_current_license(cloud_licensing_enabled: true, offline_cloud_licensing_enabled: true)
+      end
+
+      context 'and no AI Gateway URL is set' do
+        before do
+          stub_application_setting(ai_gateway_url: nil)
+        end
+
+        it 'raises a connection error naming the URL and does not request the AI Gateway' do
+          expect(ai_client).not_to receive(:stream)
+
+          expect { request }.to raise_error(
+            ::Gitlab::AiGateway::NoCloudConnectorTokenError,
+            'An offline cloud license is not issued a cloud connector access token, so this request would ' \
+              'reach the cloud connector without one. Set the "Local AI Gateway URL" in your GitLab Duo settings'
+          ) { |error| expect(error).to be_a(::Gitlab::Llm::AiGateway::Client::ConnectionError) }
+        end
+      end
+
+      context 'and an AI Gateway URL is set' do
+        before do
+          stub_application_setting(ai_gateway_url: 'http://local-aigw:5052')
+        end
+
+        it 'raises a connection error naming the model assignment and does not request the AI Gateway' do
+          expect(ai_client).not_to receive(:stream)
+
+          expect { request }.to raise_error(
+            ::Gitlab::AiGateway::NoCloudConnectorTokenError,
+            'An offline cloud license is not issued a cloud connector access token, so the Local AI Gateway ' \
+              'would reject this request. Assign a self-hosted model to the "General Chat" feature settings in ' \
+              'your GitLab Duo settings'
+          )
+        end
+
+        context 'and duo chat is self-hosted' do
+          before do
+            create(:ai_feature_setting, feature: :duo_chat)
+          end
+
+          it 'requests the AI Gateway' do
+            expect(ai_client).to receive(:stream)
+              .with(url: "http://local-aigw:5052#{endpoint}", body: anything, feature_setting: anything)
+              .and_yield(streamed_body).and_return(streamed_body)
+
+            expect(request).to eq(response)
+          end
+        end
+      end
+    end
+
+    context 'when no AI Gateway URL is set on an online cloud license' do
+      before do
+        create_current_license(cloud_licensing_enabled: true)
+        stub_application_setting(ai_gateway_url: nil)
+      end
+
+      it_behaves_like 'performing request to the AI Gateway'
+    end
+
+    context 'when no AI Gateway URL is set and the instance has no license' do
+      before do
+        allow(License).to receive(:current).and_return(nil)
+        stub_application_setting(ai_gateway_url: nil)
+      end
+
+      it_behaves_like 'performing request to the AI Gateway'
+    end
+
     context 'when ai_prompts_v2 feature flag is disabled' do
       let(:endpoint) { "#{described_class::BASE_PROMPTS_CHAT_ENDPOINT}/#{unit_primitive}" }
+      let(:streamed_body) { response }
 
       before do
         stub_feature_flags(ai_prompts_v2: false)
+      end
+
+      it_behaves_like 'performing request to the AI Gateway'
+
+      it 'calls the AI Gateway streaming endpoint and yields response without stripping it' do
+        expect(ai_client).to receive(:stream).with(url: url, body: body, feature_setting: anything).and_yield(response)
+          .and_return(response)
+
+        expect { |b| instance.request(prompt, unit_primitive: unit_primitive, &b) }.to yield_with_args(response)
+      end
+
+      it 'leaves a v1 answer that happens to look like a frame alone' do
+        expect(ai_client).to receive(:stream).with(url: url, body: body, feature_setting: anything).and_yield(frames)
+          .and_return(frames)
+
+        yielded = []
+        answer = instance.request(prompt, unit_primitive: unit_primitive) { |content| yielded << content }
+
+        expect(yielded).to eq([frames])
+        expect(answer).to eq(frames)
+      end
+
+      it 'builds no parser, and answers with the client body' do
+        expect(Gitlab::Llm::Chain::Requests::PromptResponseParser).not_to receive(:new)
+        expect(ai_client).to receive(:stream).with(url: url, body: body, feature_setting: anything).and_yield(response)
+          .and_return(response)
+
+        expect(request).to eq(response)
+      end
+
+      it 'logs no token usage for a v1 answer that happens to look like a frame reporting it' do
+        expect(ai_client).to receive(:stream).with(url: url, body: body, feature_setting: anything)
+          .and_yield(usage_frames).and_return(usage_frames)
+
+        request
+
+        expect(logger).to have_received(:conditional_info)
+          .with(user, a_hash_including(message: "Made request to AI Client", response_from_llm: usage_frames))
+        expect(logger).not_to have_received(:conditional_info).with(user, a_hash_including(:token_usage))
+      end
+    end
+
+    context 'when ai_prompts_v2 is enabled for this user only' do
+      before do
+        stub_feature_flags(ai_prompts_v2: user)
       end
 
       it_behaves_like 'performing request to the AI Gateway'
@@ -254,7 +471,18 @@ RSpec.describe Gitlab::Llm::Chain::Requests::AiGateway, feature_category: :duo_c
           expect(Gitlab::Llm::PromptVersions).to receive(:version_for_prompt).with('chat/explain_code', 'mistral')
                                                                              .and_call_original
 
-          expect(ai_client).to receive(:stream).with(url: url, body: body).and_return(response)
+          expect(ai_client).to receive(:stream).with(url: url, body: body, feature_setting: anything)
+            .and_yield(streamed_body).and_return(streamed_body)
+          expect(request).to eq(response)
+        end
+
+        # Without the feature setting, the token is minted from a lookup on the unit primitive,
+        # which misses the self-hosted setting and makes the gateway reject the request.
+        it 'passes the resolved feature setting so the token is minted for it' do
+          expect(ai_client).to receive(:stream)
+            .with(hash_including(feature_setting: self_hosted_sub_feature_setting))
+            .and_yield(streamed_body).and_return(streamed_body)
+
           expect(request).to eq(response)
         end
 
@@ -284,7 +512,41 @@ RSpec.describe Gitlab::Llm::Chain::Requests::AiGateway, feature_category: :duo_c
           end
 
           it 'uses the passed prompt version' do
-            expect(ai_client).to receive(:stream).with(url: url, body: body).and_return(response)
+            expect(ai_client).to receive(:stream).with(url: url, body: body, feature_setting: anything)
+              .and_yield(streamed_body).and_return(streamed_body)
+            expect(request).to eq(response)
+          end
+        end
+      end
+
+      context 'with a unit primitive that has no feature setting of its own' do
+        let_it_be(:general_chat_setting) do
+          create(:ai_feature_setting, feature: :duo_chat, provider: :self_hosted)
+        end
+
+        let(:unit_primitive) { :merge_request_reader }
+
+        # Reader tools have no sub-feature setting of their own, so this resolves through the
+        # General Chat fallback -- the path that skipped self-signing and returned 401 for
+        # air-gapped self-hosted instances.
+        it 'falls back to the General Chat setting so the token is minted for it' do
+          expect(ai_client).to receive(:stream)
+            .with(hash_including(feature_setting: general_chat_setting))
+            .and_yield(streamed_body).and_return(streamed_body)
+
+          expect(request).to eq(response)
+        end
+
+        context 'when ai_prompts_v2 feature flag is disabled' do
+          before do
+            stub_feature_flags(ai_prompts_v2: false)
+          end
+
+          it 'falls back to the General Chat setting so the token is minted for it' do
+            expect(ai_client).to receive(:stream)
+              .with(hash_including(feature_setting: general_chat_setting))
+              .and_return(response)
+
             expect(request).to eq(response)
           end
         end
@@ -306,9 +568,7 @@ RSpec.describe Gitlab::Llm::Chain::Requests::AiGateway, feature_category: :duo_c
       before do
         allow(Gitlab::Llm::Logger).to receive(:build).and_return(logger)
         allow(logger).to receive(:conditional_info)
-        allow_next_instance_of(described_class) do |instance|
-          allow(instance).to receive(:ai_client).and_return(ai_client)
-        end
+        allow(::Gitlab::Llm::AiGateway::Client).to receive(:new).and_return(ai_client)
       end
 
       context 'with namespace model selection', :saas_gitlab_com_subscriptions do
@@ -344,7 +604,7 @@ RSpec.describe Gitlab::Llm::Chain::Requests::AiGateway, feature_category: :duo_c
                   prompt_version: a_kind_of(String)
                 )
               )
-            ).and_return(response)
+            ).and_yield(streamed_body).and_return(streamed_body)
 
             gateway = described_class.new(
               user,

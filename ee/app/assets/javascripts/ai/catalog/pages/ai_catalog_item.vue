@@ -4,12 +4,14 @@ import emptySearchSvg from '@gitlab/svgs/dist/illustrations/empty-state/empty-se
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import ErrorsAlert from '~/vue_shared/components/errors_alert.vue';
 import { fetchPolicies } from '~/lib/graphql';
+import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { TYPENAME_PROJECT, TYPENAME_GROUP } from '~/graphql_shared/constants';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { TYPENAME_AI_CATALOG_ITEM } from 'ee/graphql_shared/constants';
-import { AI_CATALOG_TYPE_FOUNDATIONAL_AGENT } from '../constants';
-import { resolveVersion } from '../utils';
+import { AI_CATALOG_TYPE_FLOW, AI_CATALOG_TYPE_FOUNDATIONAL_AGENT } from '../constants';
+import { resolveVersion, transformFoundationalAgentToItem } from '../utils';
 import { getRegistryItem } from '../item_type_registry';
+import { breadcrumbState, itemKeyFromRoute } from '../router/breadcrumb_state';
 
 export default {
   name: 'AiCatalogItem',
@@ -18,6 +20,7 @@ export default {
     GlEmptyState,
     GlLoadingIcon,
   },
+  mixins: [glFeatureFlagsMixin()],
   inject: {
     isGlobalNamespace: {},
     isGroupNamespace: {
@@ -60,15 +63,29 @@ export default {
 
         const hasGroup = Boolean(this.projectId ? this.rootGroupId : this.groupId);
         const groupId = this.projectId ? this.rootGroupId : this.groupId;
+        const hasProject = Boolean(this.projectId);
 
-        return {
+        const variables = {
           id: convertToGraphQLId(TYPENAME_AI_CATALOG_ITEM, this.$route.params.id),
           showSoftDeleted: !this.isGlobalNamespace,
-          hasProject: Boolean(this.projectId),
+          hasProject,
           projectId: convertToGraphQLId(TYPENAME_PROJECT, this.projectId || '0'),
           hasGroup,
           groupId: convertToGraphQLId(TYPENAME_GROUP, groupId || '0'),
+          versionForProjectId: hasProject
+            ? convertToGraphQLId(TYPENAME_PROJECT, this.projectId)
+            : null,
+          versionForGroupId:
+            !hasProject && Boolean(this.groupId)
+              ? convertToGraphQLId(TYPENAME_GROUP, this.groupId)
+              : null,
         };
+
+        if (this.itemType === AI_CATALOG_TYPE_FLOW) {
+          variables.withVariables = hasProject && Boolean(this.glFeatures.aiCatalogFlowVariables);
+        }
+
+        return variables;
       },
       // fetchPolicy needed to refresh item after updating triggers
       fetchPolicy: fetchPolicies.CACHE_AND_NETWORK,
@@ -84,6 +101,9 @@ export default {
           return {};
         }
         return item;
+      },
+      result() {
+        this.updateTitle(this.aiCatalogItem.name);
       },
       error(error) {
         this.errors = [this.itemRegistry.errorMessage];
@@ -130,39 +150,23 @@ export default {
       };
     },
   },
-  watch: {
-    'aiCatalogItem.name': {
-      handler(name) {
-        if (!this.baseTitle) {
-          const { pageTitle } = this.itemRegistry;
-          this.baseTitle = document.title.includes(pageTitle)
-            ? document.title
-            : `${pageTitle} · ${document.title}`;
-        }
-        if (name) document.title = `${name} · ${this.baseTitle}`;
-      },
-    },
+  beforeUnmount() {
+    breadcrumbState.clearName();
   },
   methods: {
-    transformFoundationalAgentToItem(foundationalAgent) {
-      return {
-        ...foundationalAgent,
-        itemType: AI_CATALOG_TYPE_FOUNDATIONAL_AGENT,
-        foundational: true,
-        public: true,
-        latestVersion: {
-          humanVersionName: foundationalAgent.version,
-          versionName: foundationalAgent.version,
-          systemPrompt: foundationalAgent.systemPrompt,
-          tools: {
-            nodes: foundationalAgent.tools,
-          },
-          mcpServers: {
-            nodes: [],
-          },
-        },
-      };
+    updateTitle(name) {
+      if (!this.baseTitle) {
+        const { pageTitle } = this.itemRegistry;
+        this.baseTitle = document.title.includes(pageTitle)
+          ? document.title
+          : `${pageTitle} · ${document.title}`;
+      }
+      if (!name) return;
+
+      document.title = `${name} · ${this.baseTitle}`;
+      breadcrumbState.setName(itemKeyFromRoute(this.$route), name);
     },
+    transformFoundationalAgentToItem,
   },
   emptySearchSvg,
 };

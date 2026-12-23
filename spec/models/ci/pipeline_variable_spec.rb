@@ -7,7 +7,14 @@ RSpec.describe Ci::PipelineVariable, feature_category: :continuous_integration d
 
   it_behaves_like "CI variable"
 
+  it 'belongs to a pipeline through composite keys, as the inverse of its variables' do
+    is_expected.to belong_to(:pipeline).class_name('Ci::Pipeline')
+      .with_query_constraints([:pipeline_id, :partition_id]).with_primary_key([:id, :partition_id])
+      .inverse_of(:variables)
+  end
+
   it { is_expected.to validate_presence_of(:key) }
+  it { is_expected.to delegate_method(:project).to(:pipeline) }
 
   describe '#hook_attrs' do
     let(:variable) { create(:ci_pipeline_variable, key: 'foo', value: 'bar') }
@@ -18,20 +25,9 @@ RSpec.describe Ci::PipelineVariable, feature_category: :continuous_integration d
     it { is_expected.to eq({ key: 'foo', value: 'bar' }) }
   end
 
-  describe 'partitioning' do
-    context 'with pipeline' do
-      let(:pipeline) { build(:ci_pipeline, partition_id: 123) }
-      let(:variable) { build(:ci_pipeline_variable, pipeline: pipeline, partition_id: nil) }
-
-      it 'copies the partition_id from pipeline' do
-        expect { variable.valid? }.to change { variable.partition_id }.from(nil).to(123)
-      end
-    end
-  end
-
   describe '#ensure_project_id' do
     it 'sets the project_id before validation on create if it is nil' do
-      variable = build(:ci_pipeline_variable)
+      variable = build(:ci_pipeline_variable, pipeline: build(:ci_pipeline, project: create(:project)))
       variable.pipeline.project_id = variable.pipeline.project.id
       expect do
         variable.save!
@@ -60,7 +56,7 @@ RSpec.describe Ci::PipelineVariable, feature_category: :continuous_integration d
     subject(:readonly) { variable.readonly? }
 
     context 'when variable is not persisted' do
-      let(:variable) { build(:ci_pipeline_variable) }
+      let(:variable) { build(:ci_pipeline_variable, pipeline: build(:ci_pipeline, project: create(:project))) }
 
       it { is_expected.to be false }
 

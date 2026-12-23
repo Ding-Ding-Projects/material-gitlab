@@ -11,7 +11,7 @@ import {
 import { helpPagePath } from '~/helpers/help_page_helper';
 import { s__ } from '~/locale';
 
-export const FOUNDATIONAL_AGENTS_AVAILABILITY_VALUES = {
+const FOUNDATIONAL_AGENTS_AVAILABILITY_VALUES = {
   enabled: 'enabled',
   disabled: 'disabled',
   default: 'use_default',
@@ -41,7 +41,7 @@ export default {
     GlTableLite,
     GlCollapsibleListbox,
   },
-  inject: ['showFoundationalAgentsPerAgentAvailability'],
+  inject: ['showFoundationalAgentsPerAgentAvailability', 'isGroupSettings'],
   props: {
     foundationalAgentsEnabled: {
       type: Boolean,
@@ -76,6 +76,15 @@ export default {
       }
 
       return s__('FoundationalAgents|Foundational agents');
+    },
+    foundationalAgentsDescription() {
+      return this.isGroupSettings
+        ? s__(
+            'FoundationalAgents|When turned on, foundational agents are available for projects in this group. %{linkStart}What are foundational agents%{linkEnd}?',
+          )
+        : s__(
+            'FoundationalAgents|When turned on, foundational agents are available for the instance. %{linkStart}What are foundational agents%{linkEnd}?',
+          );
     },
     description() {
       if (this.showFoundationalAgentsPerAgentAvailability) {
@@ -170,7 +179,7 @@ export default {
 };
 </script>
 <template>
-  <div>
+  <div id="foundational-agents-availability">
     <h2 class="gl-heading-3 gl-mb-2 gl-mt-6" data-testid="agents-subsection-header">
       {{ s__('AiPowered|Agents') }}
     </h2>
@@ -179,13 +188,7 @@ export default {
     </p>
     <template v-if="showFoundationalAgentsPerAgentAvailability">
       <h3 class="gl-heading-4 gl-mb-2">{{ s__('FoundationalAgents|Foundational agents') }}</h3>
-      <gl-sprintf
-        :message="
-          s__(
-            'FoundationalAgents|When turned on, foundational agents are available for projects in this group. %{linkStart}What are foundational agents%{linkEnd}?',
-          )
-        "
-      >
+      <gl-sprintf :message="foundationalAgentsDescription">
         <template #link="{ content }">
           <gl-link :href="$options.foundationalAgentsHelpPath">{{ content }}</gl-link>
         </template>

@@ -9,8 +9,11 @@ module Mutations
           'Omit fullPath to update settings for the current organization.'
 
         include Mutations::ResolvesGroup
+        include Mutations::WorkItems::RequiresFullPathForGranularTokens
 
         authorize :update_work_item_setting
+        authorize_granular_token permissions: :update_work_item_setting, boundary_argument: :full_path,
+          boundary_type: :group
 
         argument :full_path, GraphQL::Types::ID,
           required: false,

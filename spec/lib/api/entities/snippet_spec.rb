@@ -9,7 +9,7 @@ RSpec.describe ::API::Entities::Snippet, feature_category: :source_code_manageme
 
   let(:entity) { described_class.new(snippet) }
 
-  subject { entity.as_json }
+  subject(:json) { entity.as_json }
 
   shared_examples 'common attributes' do
     it { expect(subject[:id]).to eq snippet.id }
@@ -81,7 +81,7 @@ RSpec.describe ::API::Entities::Snippet, feature_category: :source_code_manageme
         end
 
         it 'has the raw url' do
-          expect(file[:raw_url]).to match(raw_url)
+          expect(file[:raw_url]).to end_with(raw_url)
         end
 
         context 'when repository does not exist' do
@@ -96,14 +96,16 @@ RSpec.describe ::API::Entities::Snippet, feature_category: :source_code_manageme
       context 'with PersonalSnippet' do
         it_behaves_like 'snippet files' do
           let(:snippet) { personal_snippet }
-          let(:raw_url) { "/-/snippets/#{snippet.id}/raw/#{ref}/#{blob.path}" }
+          let(:raw_url) { "/-/snippets/#{snippet.id}/raw/#{ref}/#{blob.path}?ref_type=heads" }
         end
       end
 
       context 'with ProjectSnippet' do
         it_behaves_like 'snippet files' do
           let(:snippet) { project_snippet }
-          let(:raw_url) { "#{snippet.project.full_path}/-/snippets/#{snippet.id}/raw/#{ref}/#{blob.path}" }
+          let(:raw_url) do
+            "#{snippet.project.full_path}/-/snippets/#{snippet.id}/raw/#{ref}/#{blob.path}?ref_type=heads"
+          end
         end
       end
     end
@@ -115,11 +117,11 @@ RSpec.describe ::API::Entities::Snippet, feature_category: :source_code_manageme
     it_behaves_like 'common attributes'
 
     it 'returns snippet web_url attribute' do
-      expect(subject[:web_url]).to match("/-/snippets/#{snippet.id}")
+      expect(json[:web_url]).to match("/-/snippets/#{snippet.id}")
     end
 
     it 'returns snippet raw_url attribute' do
-      expect(subject[:raw_url]).to match("/-/snippets/#{snippet.id}/raw")
+      expect(json[:raw_url]).to match("/-/snippets/#{snippet.id}/raw")
     end
   end
 
@@ -129,11 +131,11 @@ RSpec.describe ::API::Entities::Snippet, feature_category: :source_code_manageme
     it_behaves_like 'common attributes'
 
     it 'returns snippet web_url attribute' do
-      expect(subject[:web_url]).to match("#{snippet.project.full_path}/-/snippets/#{snippet.id}")
+      expect(json[:web_url]).to match("#{snippet.project.full_path}/-/snippets/#{snippet.id}")
     end
 
     it 'returns snippet raw_url attribute' do
-      expect(subject[:raw_url]).to match("#{snippet.project.full_path}/-/snippets/#{snippet.id}/raw")
+      expect(json[:raw_url]).to match("#{snippet.project.full_path}/-/snippets/#{snippet.id}/raw")
     end
   end
 end

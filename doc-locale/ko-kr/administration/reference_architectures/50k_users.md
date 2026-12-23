@@ -1,7 +1,7 @@
 ---
 stage: GitLab Delivery
 group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "최대 50,000명의 사용자 또는 1000 RPS에 대한 고가용성, 데이터베이스 복제 및 인프라 크기 조정을 갖춘 GitLab Self-Managed 인스턴스를 배포합니다."
 title: '참조 아키텍처: 최대 1000 RPS 또는 50,000명의 사용자'
 ---

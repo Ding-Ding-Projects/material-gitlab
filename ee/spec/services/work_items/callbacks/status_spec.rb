@@ -5,9 +5,9 @@ require 'spec_helper'
 RSpec.describe WorkItems::Callbacks::Status, feature_category: :team_planning do
   let_it_be(:current_user) { create(:user) }
   let_it_be(:group) { create(:group, :public) }
-  let_it_be(:project) { create(:project, :public, group: group) }
+  let_it_be(:project) { create(:project, :public, group: group, reporters: current_user) }
   let_it_be_with_reload(:work_item) { create(:work_item, :task, project: project) }
-  let_it_be_with_reload(:unsupported_work_item) { create(:work_item, :ticket, project: project) }
+  let_it_be(:unsupported_work_item) { create(:work_item, :incident, project: project) }
 
   let(:in_progress_status) { build(:work_item_system_defined_status, :in_progress) }
   let(:done_status) { build(:work_item_system_defined_status, :done) }
@@ -17,10 +17,6 @@ RSpec.describe WorkItems::Callbacks::Status, feature_category: :team_planning do
   let(:status_update_service) { instance_double(WorkItems::Widgets::Statuses::UpdateService) }
 
   subject(:callback) { described_class.new(issuable: item, current_user: current_user, params: params) }
-
-  before_all do
-    project.add_reporter(current_user)
-  end
 
   before do
     stub_licensed_features(work_item_status: true)
@@ -104,13 +100,23 @@ RSpec.describe WorkItems::Callbacks::Status, feature_category: :team_planning do
     subject(:run_callback) { callback.after_create }
 
     context 'when feature is not available' do
-      let(:params) { { status: done_status } }
+      let(:params) { { status: in_progress_status } }
 
       before do
         stub_licensed_features(work_item_status: false)
       end
 
-      it_behaves_like 'does not call services to create current status record'
+      it_behaves_like 'handle status for open state' do
+        let(:status) { in_progress_status }
+      end
+
+      context 'when rows are not written without a license' do
+        before do
+          stub_feature_flags(work_item_status_rows_without_license: false)
+        end
+
+        it_behaves_like 'does not call services to create current status record'
+      end
     end
 
     shared_examples 'sets the default status' do
@@ -251,6 +257,16 @@ RSpec.describe WorkItems::Callbacks::Status, feature_category: :team_planning do
         end
       end
 
+      context "when status has neither open nor closed state" do
+        let(:params) { { status: in_progress_status } }
+
+        before do
+          allow(in_progress_status).to receive(:state).and_return(nil)
+        end
+
+        it_behaves_like 'does not call services to create current status record'
+      end
+
       context "when status name param is given" do
         let(:params) { { name: in_progress_status.name } }
 
@@ -321,6 +337,49 @@ RSpec.describe WorkItems::Callbacks::Status, feature_category: :team_planning do
         it_behaves_like 'does not call services to create current status record'
       end
     end
+
+    # Close and reopen save the work item again. Resource events for the update read
+    # previous_changes, so the update's own changes must survive that second save.
+    shared_examples 'keeps previous_changes from the earlier save' do
+      it 'keeps previous_changes from the earlier save' do
+        item.update!(weight: 3)
+
+        expect { run_callback }.to change { item.state }.to(expected_state)
+        expect(item.previous_changes).to include('weight' => [nil, 3])
+        expect(item.previous_changes).not_to include('state_id')
+      end
+    end
+
+    context 'when the status closes the work item' do
+      let(:params) { { status: done_status } }
+      let(:expected_state) { 'closed' }
+
+      it_behaves_like 'keeps previous_changes from the earlier save'
+    end
+
+    context 'when the status reopens the work item' do
+      let(:params) { { status: in_progress_status } }
+      let(:expected_state) { 'opened' }
+
+      before do
+        item.close!
+      end
+
+      it_behaves_like 'keeps previous_changes from the earlier save'
+    end
+
+    context 'when the status changes between open statuses' do
+      let(:params) { { status: in_progress_status } }
+
+      it 'keeps previous_changes after the status system note touches the work item' do
+        item.update_column(:updated_at, 2.minutes.ago)
+        item.update!(weight: 3)
+
+        expect { run_callback }.to change { item.notes.system.count }.by(1)
+        expect(item.current_status.status).to eq(in_progress_status)
+        expect(item.previous_changes).to include('weight' => [nil, 3])
+      end
+    end
   end
 
   describe '#after_update_commit' do
@@ -356,6 +415,48 @@ RSpec.describe WorkItems::Callbacks::Status, feature_category: :team_planning do
       let(:status_params) { { status: in_progress_status } }
 
       it_behaves_like 'publishes a StatusChangedEvent'
+    end
+
+    context 'when the namespace has no status license' do
+      let_it_be_with_refind(:unlicensed_item) { create(:work_item, :issue, project: project) }
+
+      before do
+        stub_licensed_features(work_item_status: false)
+      end
+
+      it 'writes the row without publishing' do
+        callback = described_class.new(issuable: unlicensed_item, current_user: current_user, params: {})
+        callback.after_create
+
+        expect(unlicensed_item.current_status).to be_present
+        expect { callback.after_update_commit }.not_to publish_event(::WorkItems::StatusChangedEvent)
+      end
+    end
+
+    # Board drags resolve the issuable through IssuesFinder, so the callback
+    # operates on a plain Issue rather than a WorkItem.
+    context 'when the issuable is a plain Issue' do
+      let_it_be_with_reload(:plain_issue) { create(:issue, project: project) }
+
+      let(:work_item) { Issue.find(plain_issue.id) }
+      let(:status_params) { { status: in_progress_status } }
+
+      before_all do
+        described_class.new(issuable: plain_issue, current_user: current_user, params: {}).after_create
+      end
+
+      it_behaves_like 'publishes a StatusChangedEvent'
+
+      context 'when status is set to the same value' do
+        before do
+          initial_change = described_class.new(issuable: plain_issue, current_user: current_user,
+            params: status_params)
+          initial_change.after_update
+          initial_change.after_update_commit
+        end
+
+        it_behaves_like 'does not publish a StatusChangedEvent'
+      end
     end
 
     context 'when custom lifecycle status_id changes' do

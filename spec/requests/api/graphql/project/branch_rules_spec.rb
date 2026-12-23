@@ -8,13 +8,13 @@ RSpec.describe 'getting list of branch rules for a project', feature_category: :
   let_it_be(:project, freeze: false) { create(:project, :repository, :public) }
   let_it_be(:current_user) { create(:user) }
 
-  let(:variables) { { path: project.full_path } }
+  let(:variables) { { full_path: project.full_path } }
   let(:fields) { all_graphql_fields_for('BranchRule') }
   let(:query) do
     <<~GQL
-    query($path: ID!, $n: Int, $cursor: String) {
-      project(fullPath: $path) {
-        branchRules(first: $n, after: $cursor) {
+    query($fullPath: ID!, $first: Int, $after: String) {
+      project(fullPath: $fullPath) {
+        branchRules(first: $first, after: $after) {
           pageInfo {
             hasNextPage
             endCursor
@@ -31,9 +31,24 @@ RSpec.describe 'getting list of branch rules for a project', feature_category: :
     GQL
   end
 
-  context 'when the user does not have read_protected_branch abilities' do
+  context 'when the user is not signed in' do
     before do
+      post_graphql(query, current_user: nil, variables: variables)
+    end
+
+    it_behaves_like 'a working graphql query'
+
+    it 'hides branch rules data' do
+      expect(branch_rules_data).to be_empty
+    end
+  end
+
+  context 'when the user does not have read_branch_rule abilities' do
+    before_all do
       project.add_guest(current_user)
+    end
+
+    before do
       post_graphql(query, current_user: current_user, variables: variables)
     end
 
@@ -44,7 +59,7 @@ RSpec.describe 'getting list of branch rules for a project', feature_category: :
     end
   end
 
-  context 'when the user does have read_protected_branch abilities' do
+  context 'when the user does have read_branch_rule abilities' do
     before do
       project.add_maintainer(current_user)
     end
@@ -54,8 +69,8 @@ RSpec.describe 'getting list of branch rules for a project', feature_category: :
 
       let(:query) do
         <<~GQL
-            query($path: ID!) {
-              project(fullPath: $path) {
+            query($fullPath: ID!) {
+              project(fullPath: $fullPath) {
                 branchRules {
                   nodes {
                     matchingBranchesCount
@@ -166,9 +181,9 @@ RSpec.describe 'getting list of branch rules for a project', feature_category: :
 
       context 'when limiting the number of results' do
         let(:branch_rule_limit) { 2 }
-        let(:variables) { { path: project.full_path, n: branch_rule_limit } }
+        let(:variables) { { full_path: project.full_path, first: branch_rule_limit } }
         let(:next_variables) do
-          { path: project.full_path, n: branch_rule_limit, cursor: last_cursor }
+          { full_path: project.full_path, first: branch_rule_limit, after: last_cursor }
         end
 
         it_behaves_like 'a working graphql query'
@@ -192,6 +207,49 @@ RSpec.describe 'getting list of branch rules for a project', feature_category: :
             )
           end
         end
+      end
+    end
+  end
+
+  describe 'granular PAT authorization' do
+    let_it_be(:user) { create(:user, maintainer_of: project) }
+    let_it_be(:protected_branch) { create(:protected_branch, project: project) }
+
+    let(:boundary_object) { project }
+    let(:query) { graphql_query_for(:project, { full_path: project.full_path }, 'branchRules { nodes { id } }') }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_project, :read_branch_rule]
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+      let(:parent_data_path) { %i[project] }
+      let(:field_data_path) { %i[project branch_rules] }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_project, :read_branch_rule] do
+      let(:query) do
+        graphql_query_for(:project, { full_path: project.full_path },
+          'branchRules { nodes { squashOption { option } } }')
+      end
+
+      let(:skipped_data_path) { [:project, :branch_rules, :nodes, 0, :squash_option, :option] }
+    end
+
+    context 'when a granular token reads the project and its branch rules' do
+      let(:pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project),
+          permissions: %w[read_project read_branch_rule])
+      end
+
+      it 'returns the branch rules', :aggregate_failures do
+        request
+
+        expect(graphql_errors).to be_nil
+        expect(graphql_data_at(:project, :branch_rules, :nodes).pluck('id')).to contain_exactly(
+          Projects::AllBranchesRule.new(project).to_global_id.to_s,
+          Projects::BranchRule.new(project, protected_branch).to_global_id.to_s
+        )
       end
     end
   end

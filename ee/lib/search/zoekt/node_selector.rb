@@ -3,16 +3,20 @@
 module Search
   module Zoekt
     class NodeSelector
+      include ::Gitlab::Loggable
+
       # Cache TTL for sticky sessions - 5 minutes provides good balance between
       # session consistency and load rebalancing
       CACHE_TTL = 5.minutes.to_i
 
-      attr_reader :enabled_namespace, :search_level, :root_ancestor
+      NoReadyReplicaError = Class.new(ArgumentError)
+
+      attr_reader :enabled_namespace, :search_level, :root_ancestor, :project
 
       def self.for_project(project)
         root_ancestor = project.root_ancestor
-        enabled_namespace = root_ancestor&.zoekt_enabled_namespace
-        new(enabled_namespace: enabled_namespace, search_level: :project, root_ancestor: root_ancestor).nodes
+        enabled_ns = root_ancestor&.zoekt_enabled_namespace
+        new(enabled_namespace: enabled_ns, search_level: :project, root_ancestor: root_ancestor, project: project).nodes
       end
 
       def self.for_group(group)
@@ -25,10 +29,11 @@ module Search
         new(enabled_namespace: nil, search_level: :global, root_ancestor: nil).nodes
       end
 
-      def initialize(enabled_namespace:, search_level:, root_ancestor:)
+      def initialize(enabled_namespace:, search_level:, root_ancestor:, project: nil)
         @enabled_namespace = enabled_namespace
         @search_level = search_level
         @root_ancestor = root_ancestor
+        @project = project
       end
 
       def nodes
@@ -36,9 +41,25 @@ module Search
 
         validate_enabled_namespace!
         fetch_nodes_from_cache
+      rescue NoReadyReplicaError
+        return project_nodes if project && project_nodes.present?
+        raise unless enabled_namespace.replicas.ready.exists?
+
+        logger.error(build_structured_payload_labkit(
+          message: 'No online nodes found for ready replicas',
+          zoekt_enabled_namespace_id: enabled_namespace.id
+        ))
+
+        raise ::Search::Zoekt::Errors::NodeUnavailableError,
+          "No online nodes found for ready replicas in zoekt enabled namespace #{enabled_namespace.id}"
       end
 
       private
+
+      def project_nodes
+        @project_nodes ||= Node.for_search.searchable_for_project(project, root_namespace_id: root_ancestor.id)
+          .limit(1).load
+      end
 
       def global?
         search_level == :global
@@ -91,13 +112,28 @@ module Search
 
       def validate_result!(result)
         if result.replica.blank?
-          raise ArgumentError, "No ready replica found for namespace: #{enabled_namespace.inspect}"
+          raise NoReadyReplicaError, "No ready replica found for namespace: #{enabled_namespace.inspect}"
         end
 
         return unless result.nodes.empty?
 
-        raise ArgumentError,
-          "No online nodes found for replica #{result.replica.id} in namespace: #{enabled_namespace.inspect}"
+        # Unlike the two raises above, this one means the backend is genuinely unavailable rather
+        # than misconfigured, so it degrades to a 503 instead of surfacing as an application bug.
+        # That also makes the message reachable by GraphQL clients, so it carries ids only and the
+        # row goes to the log.
+        logger.error(build_structured_payload_labkit(
+          message: 'No online nodes found for replica',
+          zoekt_replica_id: result.replica.id,
+          zoekt_enabled_namespace: enabled_namespace.attributes
+        ))
+
+        raise ::Search::Zoekt::Errors::NodeUnavailableError,
+          "No online nodes found for replica #{result.replica.id} " \
+            "in zoekt enabled namespace #{enabled_namespace.id}"
+      end
+
+      def logger
+        @logger ||= ::Search::Zoekt::Logger.build
       end
     end
   end

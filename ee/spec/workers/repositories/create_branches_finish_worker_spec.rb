@@ -38,8 +38,6 @@ RSpec.describe Repositories::CreateBranchesFinishWorker, feature_category: :sour
 
   describe '#perform' do
     context 'when project does not exist' do
-      let(:job_args) { [] }
-
       it 'cleans up the waiter key' do
         expect(Gitlab::JobWaiter).to receive(:delete_key).with(waiter_key)
         expect(Gitlab::Cache::Import::Caching).to receive(:expire)

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::Chain::Concerns::AiDependent, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Chain::Concerns::AiDependent, feature_category: :chat_engine do
   let_it_be(:user) { create(:user) }
 
   let(:options) { { suggestions: "", input: "" } }
@@ -16,7 +16,7 @@ RSpec.describe Gitlab::Llm::Chain::Concerns::AiDependent, feature_category: :duo
     )
   end
 
-  let(:logger) { instance_double('Gitlab::Llm::Logger') }
+  let(:logger) { instance_double(Gitlab::Llm::Logger) }
 
   describe '#prompt' do
     it "returns prompt" do

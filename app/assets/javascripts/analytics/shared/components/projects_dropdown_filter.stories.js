@@ -64,3 +64,10 @@ MultiSelect.args = {
   groupNamespace: 'gitlab-fake',
   multiSelect: true,
 };
+
+export const Disabled = Template.bind({});
+Disabled.args = {
+  groupNamespace: 'gitlab-fake',
+  defaultProjects: [nodes[0]],
+  disabled: true,
+};

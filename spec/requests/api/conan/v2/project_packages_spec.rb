@@ -24,7 +24,9 @@ RSpec.describe API::Conan::V2::ProjectPackages, feature_category: :package_regis
   end
 
   shared_examples 'package without revisions returns not found' do |resource: 'Revision'|
-    let_it_be(:package) { create(:conan_package, project: project, without_revisions: true) }
+    let_it_be(:package) do
+      create(:conan_package, project: project, without_revisions: true, without_package_files: true)
+    end
 
     it_behaves_like 'conan structured error response', status: :not_found,
       message: "404 #{resource} Not Found"
@@ -95,7 +97,7 @@ RSpec.describe API::Conan::V2::ProjectPackages, feature_category: :package_regis
 
     context 'when the limit is reached' do
       before do
-        stub_const("#{described_class}::MAX_FILES_COUNT", 1)
+        stub_const("#{described_class.name}::MAX_FILES_COUNT", 1)
       end
 
       it 'limits the number of files to MAX_FILES_COUNT' do
@@ -414,15 +416,20 @@ RSpec.describe API::Conan::V2::ProjectPackages, feature_category: :package_regis
           'time' => package.created_at.iso8601(3)
         )
       end
+    end
 
-      context 'when packages_conan_v1_revisions_backward_compatibility is disabled' do
-        before do
-          stub_feature_flags(packages_conan_v1_revisions_backward_compatibility: false)
-        end
-
-        it_behaves_like 'conan structured error response', status: :not_found,
-          message: '404 Revision Not Found'
+    context 'when the only v1 file is not installable' do
+      let_it_be(:package) do
+        create(:conan_package, project: project, without_package_files: true, without_revisions: true,
+          without_package_references: true)
       end
+
+      let_it_be(:pending_destruction_v1_file) do
+        create(:conan_package_file, :conan_recipe_file, :pending_destruction, package: package)
+      end
+
+      it_behaves_like 'conan structured error response', status: :not_found,
+        message: '404 Revision Not Found'
     end
 
     it_behaves_like 'enforcing read_packages job token policy'
@@ -511,7 +518,7 @@ RSpec.describe API::Conan::V2::ProjectPackages, feature_category: :package_regis
       end
 
       context 'with only one revision' do
-        let_it_be_with_reload(:package) { create(:conan_package, project: project) }
+        let_it_be_with_reload(:package) { create(:conan_package, project: project, without_package_files: true) }
         let_it_be(:recipe_revision) { package.conan_recipe_revisions.first.revision }
 
         it_behaves_like 'triggers an internal event', event: 'delete_package_from_registry'
@@ -559,7 +566,7 @@ RSpec.describe API::Conan::V2::ProjectPackages, feature_category: :package_regis
 
       context 'when the number of files to delete is greater than the maximum allowed' do
         before do
-          stub_const("#{described_class}::MAX_FILES_COUNT", 1)
+          stub_const("#{described_class.name}::MAX_FILES_COUNT", 1)
         end
 
         it_behaves_like 'conan structured error response', status: :unprocessable_entity,
@@ -660,7 +667,7 @@ RSpec.describe API::Conan::V2::ProjectPackages, feature_category: :package_regis
 
     context 'when the max revisions count is reached' do
       before do
-        stub_const("#{described_class}::MAX_PACKAGE_REVISIONS_COUNT", 1)
+        stub_const("#{described_class.name}::MAX_PACKAGE_REVISIONS_COUNT", 1)
       end
 
       it 'limits the number of files to MAX_PACKAGE_REVISIONS_COUNT' do
@@ -727,14 +734,6 @@ RSpec.describe API::Conan::V2::ProjectPackages, feature_category: :package_regis
           'revision' => ::Packages::Conan::FileMetadatum::DEFAULT_REVISION,
           'time' => package.created_at.iso8601(3)
         )
-      end
-
-      context 'when packages_conan_v1_revisions_backward_compatibility is disabled' do
-        before do
-          stub_feature_flags(packages_conan_v1_revisions_backward_compatibility: false)
-        end
-
-        it_behaves_like 'returns 404 when resource does not exist'
       end
 
       context 'when package reference is fabricated' do
@@ -832,12 +831,12 @@ RSpec.describe API::Conan::V2::ProjectPackages, feature_category: :package_regis
     let_it_be(:additional_package_revision) { create(:conan_package_revision, package: package) }
 
     let_it_be(:additional_package_file_1) do
-      create(:conan_package_file,  :conan_package, package: package,
+      create(:conan_package_file, :conan_package, package: package,
         conan_package_revision: additional_package_revision, file_name: 'additional_conan_package_1.tgz')
     end
 
     let_it_be(:additional_package_file_2) do
-      create(:conan_package_file,  :conan_package, package: package,
+      create(:conan_package_file, :conan_package, package: package,
         conan_package_reference: additional_package_reference, file_name: 'additional_conan_package_2.tgz')
     end
 
@@ -900,15 +899,6 @@ RSpec.describe API::Conan::V2::ProjectPackages, feature_category: :package_regis
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(json_response).to include(reference.reference => reference.info)
-      end
-
-      context 'when packages_conan_v1_revisions_backward_compatibility is disabled' do
-        before do
-          stub_feature_flags(packages_conan_v1_revisions_backward_compatibility: false)
-        end
-
-        it_behaves_like 'returning response status with message', status: :not_found,
-          message: '404 Revision Not Found'
       end
 
       context 'when recipe_revision is fabricated' do
@@ -1073,7 +1063,7 @@ RSpec.describe API::Conan::V2::ProjectPackages, feature_category: :package_regis
 
       context 'when the number of files to delete is greater than the maximum allowed' do
         before do
-          stub_const("#{described_class}::MAX_FILES_COUNT", 1)
+          stub_const("#{described_class.name}::MAX_FILES_COUNT", 1)
         end
 
         it_behaves_like 'conan structured error response', status: :unprocessable_entity,

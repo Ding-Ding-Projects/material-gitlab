@@ -80,6 +80,7 @@ RSpec.describe Security::Attributes::DestroyService, feature_category: :security
           audit_event = AuditEventReader.last
           expect(audit_event.details).to include(
             event_name: 'security_attribute_deleted',
+            organization_id: namespace.organization_id,
             author_name: user.name,
             custom_message: "Deleted security attribute #{attribute.name}",
             attribute_name: attribute.name,

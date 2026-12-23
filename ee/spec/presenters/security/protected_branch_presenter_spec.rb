@@ -19,9 +19,9 @@ RSpec.describe Security::ProtectedBranchPresenter, feature_category: :security_p
     end
 
     describe '#can_destroy?' do
-      let(:ability) { :destroy_protected_branch }
+      let(:ability) { :delete_protected_branch }
 
-      context 'when user has no ability to destroy_protected_branch' do
+      context 'when user has no ability to delete_protected_branch' do
         let(:allowed) { false }
 
         subject { presenter.can_destroy? }
@@ -29,7 +29,7 @@ RSpec.describe Security::ProtectedBranchPresenter, feature_category: :security_p
         it { is_expected.to be_falsey }
       end
 
-      context 'when user has ability to destroy_protected_branch' do
+      context 'when user has ability to delete_protected_branch' do
         let(:allowed) { true }
 
         subject { presenter.can_destroy? }
@@ -77,17 +77,17 @@ RSpec.describe Security::ProtectedBranchPresenter, feature_category: :security_p
     end
 
     describe '#can_unprotect_branch?' do
-      let(:ability) { :destroy_protected_branch }
+      let(:ability) { :delete_protected_branch }
 
       subject { presenter.can_unprotect_branch? }
 
-      context 'when user has no ability to destroy_protected_branch' do
+      context 'when user has no ability to delete_protected_branch' do
         let(:allowed) { false }
 
         it { is_expected.to be_falsey }
       end
 
-      context 'when user has ability to destroy_protected_branch' do
+      context 'when user has ability to delete_protected_branch' do
         let(:allowed) { true }
 
         it { is_expected.to be_truthy }

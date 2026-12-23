@@ -1,8 +1,8 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import createDefaultClient from '~/lib/graphql';
-import PipelineVariablesDefaultRole from './pipeline_variables_default_role.vue';
-import PipelineVariablesMigration from './pipeline_variables_migration.vue';
+import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
+import PipelineVariablesGroupSettings from './pipeline_variables_group_settings.vue';
 
 Vue.use(VueApollo);
 
@@ -19,22 +19,13 @@ export default (containerId = 'js-pipeline-variables-default-role') => {
 
   const { fullPath } = containerEl.dataset;
 
-  return new Vue({
+  return initVueApp({
     el: containerEl,
     name: 'PipelineVariablesRootGroupSettings',
     apolloProvider,
-    components: {
-      PipelineVariablesDefaultRole,
-      PipelineVariablesMigration,
-    },
     provide: {
       fullPath,
     },
-    render(createElement) {
-      return createElement('div', [
-        createElement(PipelineVariablesDefaultRole),
-        createElement(PipelineVariablesMigration),
-      ]);
-    },
+    component: PipelineVariablesGroupSettings,
   });
 };

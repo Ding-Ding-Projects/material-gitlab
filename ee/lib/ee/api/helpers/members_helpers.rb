@@ -16,17 +16,33 @@ module EE
           end
         end
 
+        # @note Under the instance-wide LDAP or SAML membership lock only administrators manage group
+        #   invitations. Listing and updating them are already blocked by GroupPolicy, but deleting isn't.
+        override :authorize_source_invitation!
+        def authorize_source_invitation!(source_type, source, project_permission:, group_permission:)
+          forbidden! if source_type == 'group' && group_membership_locked?(source)
+
+          super
+        end
+
+        def group_membership_locked?(group)
+          group.instance_membership_lock_applies? && !current_user.can_admin_all_resources?
+        end
+
         prepended do
           params :optional_filter_params_ee do
-            optional :with_saml_identity, type: Grape::API::Boolean, desc: "List only members with linked SAML identity"
+            optional :with_saml_identity, type: Grape::API::Boolean, desc: 'If `true`, returns only members with a ' \
+                                                                       'linked SAML identity.'
           end
 
           params :optional_state_filter_ee do
-            optional :state, type: String, desc: 'Filter results by member state', values: %w[awaiting active]
+            optional :state, type: String, desc: 'Filter results by member state. Premium and Ultimate ' \
+                                             'only.', values: %w[awaiting active]
           end
 
           params :optional_put_params_ee do
-            optional :member_role_id, type: Integer, desc: 'The ID of the Member Role to be updated'
+            optional :member_role_id, type: Integer, desc: 'ID of a custom member role to assign to the member. ' \
+                                                       'Set to `null` to remove all custom roles. Ultimate only.'
           end
         end
 
@@ -68,7 +84,7 @@ module EE
         # rubocop: enable CodeReuse/ActiveRecord
 
         def can_view_group_identity?(members_source)
-          can?(current_user, :read_group_saml_identity, members_source)
+          Ability.allowed?(current_user, :read_group_saml_identity, members_source)
         end
 
         def find_member(params)

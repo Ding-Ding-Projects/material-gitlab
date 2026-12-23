@@ -1,4 +1,4 @@
-import Vue from 'vue';
+import Vue, { computed, nextTick, ref } from 'vue';
 import VueApollo from 'vue-apollo';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
@@ -11,7 +11,6 @@ import {
   WORK_ITEM_TYPE_NAME_EPIC,
   WORK_ITEM_TYPE_NAME_ISSUE,
   WORK_ITEM_TYPE_NAME_TASK,
-  WORK_ITEM_TYPE_NAME_TICKET,
   CUSTOM_FIELDS_TYPE_MULTI_SELECT,
   CUSTOM_FIELDS_TYPE_SINGLE_SELECT,
 } from '~/work_items/constants';
@@ -126,43 +125,74 @@ describe('filter tokens', () => {
         icon: 'multiple-choice',
         field,
         fullPath: 'gitlab-org',
-        token: expect.any(Function),
+        token: expect.any(Object),
         operators: OPERATORS_IS,
         unique: field.fieldType !== CUSTOM_FIELDS_TYPE_MULTI_SELECT,
       }));
     };
 
-    it('excludes custom field tokens when feature is disabled', async () => {
-      await mountComponent({ hasCustomFieldsFeature: false });
-      await waitForPromises();
+    describe('when feature is disabled', () => {
+      let customFieldTokens;
 
-      const customFieldTokens = findCustomFieldTokens();
+      beforeEach(async () => {
+        await mountComponent({ hasCustomFieldsFeature: false });
+        await waitForPromises();
+        customFieldTokens = findCustomFieldTokens();
+      });
 
-      expect(customFieldTokens).toHaveLength(0);
-      expect(baseCustomFieldsQueryHandler).not.toHaveBeenCalled(); // Verify query was skipped
+      it('excludes custom field tokens', () => {
+        expect(customFieldTokens).toHaveLength(0);
+        expect(baseCustomFieldsQueryHandler).not.toHaveBeenCalled();
+      });
     });
 
-    it('includes custom field tokens when feature is enabled', async () => {
-      await mountComponent();
-      await waitForPromises();
+    describe('when feature is enabled', () => {
+      let customFieldTokens;
 
-      const customFieldTokens = findCustomFieldTokens();
+      beforeEach(async () => {
+        await mountComponent();
+        await waitForPromises();
+        customFieldTokens = findCustomFieldTokens();
+      });
 
-      expect(customFieldTokens).toHaveLength(3);
+      it('includes custom field tokens', () => {
+        expect(customFieldTokens).toHaveLength(3);
+      });
     });
 
-    it('fetches custom fields when component is mounted', async () => {
-      await mountComponent();
+    it('includes custom field tokens if work item types configuration loads after custom fields', async () => {
+      const typesConfiguration = ref([]);
+      await mountComponent({
+        workItemTypesConfiguration: computed(() => typesConfiguration.value),
+      });
       await waitForPromises();
 
-      expect(baseCustomFieldsQueryHandler).toHaveBeenCalledWith({
-        fullPath: 'gitlab-org',
-        active: true,
+      expect(findCustomFieldTokens()).toHaveLength(0);
+
+      typesConfiguration.value = [
+        { id: 'gid://gitlab/WorkItems::Type/8', name: 'Epic', isFilterableListView: true },
+      ];
+      await nextTick();
+
+      expect(findCustomFieldTokens()).toHaveLength(2);
+    });
+
+    describe('when component is mounted', () => {
+      beforeEach(async () => {
+        await mountComponent();
+        await waitForPromises();
+      });
+
+      it('fetches custom fields', () => {
+        expect(baseCustomFieldsQueryHandler).toHaveBeenCalledWith({
+          fullPath: 'gitlab-org',
+          active: true,
+        });
       });
     });
 
     it('passes custom field tokens to ListView and unique field is based on field type', async () => {
-      await mountComponent();
+      await mountComponent({ hasStatusFeature: false });
       await waitForPromises();
 
       expect(findPlanningViewCE().props('eeSearchTokens')).toHaveLength(3);
@@ -193,177 +223,170 @@ describe('filter tokens', () => {
   });
 
   describe('weight', () => {
-    it('excludes weight token when feature is disabled', async () => {
-      await mountComponent({
-        hasIssueWeightsFeature: false,
-        workItemType: WORK_ITEM_TYPE_NAME_ISSUE,
+    describe('when feature is disabled', () => {
+      let weightToken;
+
+      beforeEach(async () => {
+        await mountComponent({ hasIssueWeightsFeature: false });
+        await waitForPromises();
+        weightToken = findToken(TOKEN_TYPE_WEIGHT);
       });
-      await waitForPromises();
 
-      const weightToken = findToken(TOKEN_TYPE_WEIGHT);
-
-      expect(weightToken).toBeUndefined();
+      it('excludes weight token', () => {
+        expect(weightToken).toBeUndefined();
+      });
     });
 
-    it('excludes weight token when feature is enabled but on epics list', async () => {
-      await mountComponent({
-        hasIssueWeightsFeature: true,
-        workItemType: WORK_ITEM_TYPE_NAME_EPIC,
+    describe('when feature is enabled', () => {
+      let weightToken;
+
+      beforeEach(async () => {
+        await mountComponent({ hasIssueWeightsFeature: true });
+        await waitForPromises();
+        weightToken = findToken(TOKEN_TYPE_WEIGHT);
       });
-      await waitForPromises();
 
-      const weightToken = findToken(TOKEN_TYPE_WEIGHT);
-
-      expect(weightToken).toBeUndefined();
-    });
-
-    it('includes weight token when feature is enabled and not on epics list', async () => {
-      await mountComponent({
-        hasIssueWeightsFeature: true,
-        workItemType: WORK_ITEM_TYPE_NAME_ISSUE,
-      });
-      await waitForPromises();
-
-      const weightToken = findToken(TOKEN_TYPE_WEIGHT);
-
-      expect(weightToken).toMatchObject({
-        type: TOKEN_TYPE_WEIGHT,
-        title: TOKEN_TITLE_WEIGHT,
-        icon: 'weight',
-        token: expect.any(Function),
-        unique: true,
+      it('includes weight token', () => {
+        expect(weightToken).toMatchObject({
+          type: TOKEN_TYPE_WEIGHT,
+          title: TOKEN_TITLE_WEIGHT,
+          icon: 'weight',
+          token: expect.any(Object),
+          unique: true,
+        });
       });
     });
   });
 
   describe('health status', () => {
-    it('excludes health token when feature is disabled', async () => {
-      await mountComponent({
-        hasIssuableHealthStatusFeature: false,
-        workItemType: WORK_ITEM_TYPE_NAME_EPIC,
+    describe('when feature is disabled', () => {
+      let healthToken;
+
+      beforeEach(async () => {
+        await mountComponent({ hasIssuableHealthStatusFeature: false });
+        await waitForPromises();
+        healthToken = findToken(TOKEN_TYPE_HEALTH);
       });
-      await waitForPromises();
 
-      const healthToken = findToken(TOKEN_TYPE_HEALTH);
-
-      expect(healthToken).toBeUndefined();
+      it('excludes health token', () => {
+        expect(healthToken).toBeUndefined();
+      });
     });
 
-    it('includes health token for issues when feature is enabled', async () => {
-      await mountComponent({
-        hasIssuableHealthStatusFeature: true,
-        workItemType: WORK_ITEM_TYPE_NAME_ISSUE,
+    describe('when feature is enabled', () => {
+      let healthToken;
+
+      beforeEach(async () => {
+        await mountComponent({ hasIssuableHealthStatusFeature: true });
+        await waitForPromises();
+        healthToken = findToken(TOKEN_TYPE_HEALTH);
       });
-      await waitForPromises();
 
-      const healthToken = findToken(TOKEN_TYPE_HEALTH);
-
-      expect(healthToken).toMatchObject({
-        type: TOKEN_TYPE_HEALTH,
-        title: TOKEN_TITLE_HEALTH,
-        icon: 'status-health',
-        token: expect.any(Function),
-        unique: true,
+      it('includes health token', () => {
+        expect(healthToken).toMatchObject({
+          type: TOKEN_TYPE_HEALTH,
+          title: TOKEN_TITLE_HEALTH,
+          icon: 'status-health',
+          token: expect.any(Object),
+          unique: true,
+        });
       });
     });
   });
 
   describe('iteration', () => {
-    it('excludes iteration token when feature is disabled', async () => {
-      await mountComponent({
-        hasIterationsFeature: false,
-        workItemType: WORK_ITEM_TYPE_NAME_ISSUE,
+    describe('when feature is disabled', () => {
+      let iterationToken;
+
+      beforeEach(async () => {
+        await mountComponent({ hasIterationsFeature: false });
+        await waitForPromises();
+        iterationToken = findToken(TOKEN_TYPE_ITERATION);
       });
-      await waitForPromises();
 
-      const iterationToken = findToken(TOKEN_TYPE_ITERATION);
-
-      expect(iterationToken).toBeUndefined();
+      it('excludes iteration token', () => {
+        expect(iterationToken).toBeUndefined();
+      });
     });
 
-    it('excludes iteration token when feature is enabled but on epics list', async () => {
-      await mountComponent({
-        hasIterationsFeature: true,
-        workItemType: WORK_ITEM_TYPE_NAME_EPIC,
+    describe('when feature is enabled', () => {
+      let iterationToken;
+
+      beforeEach(async () => {
+        await mountComponent({ hasIterationsFeature: true });
+        await waitForPromises();
+        iterationToken = findToken(TOKEN_TYPE_ITERATION);
       });
-      await waitForPromises();
 
-      const iterationToken = findToken(TOKEN_TYPE_ITERATION);
-
-      expect(iterationToken).toBeUndefined();
-    });
-
-    it('includes iteration token when feature is enabled and not on epics list', async () => {
-      await mountComponent({
-        hasIterationsFeature: true,
-        workItemType: WORK_ITEM_TYPE_NAME_ISSUE,
-      });
-      await waitForPromises();
-
-      const iterationToken = findToken(TOKEN_TYPE_ITERATION);
-
-      expect(iterationToken).toMatchObject({
-        type: TOKEN_TYPE_ITERATION,
-        title: TOKEN_TITLE_ITERATION,
-        icon: 'iteration',
-        token: expect.any(Function),
-        fetchIterations: expect.any(Function),
-        recentSuggestionsStorageKey: 'gitlab-org-work-items-recent-tokens-iteration',
-        fullPath: 'gitlab-org',
-        isProject: false,
+      it('includes iteration token', () => {
+        expect(iterationToken).toMatchObject({
+          type: TOKEN_TYPE_ITERATION,
+          title: TOKEN_TITLE_ITERATION,
+          icon: 'iteration',
+          token: expect.any(Object),
+          fetchIterations: expect.any(Function),
+          recentSuggestionsStorageKey: 'gitlab-org-work-items-recent-tokens-iteration',
+          fullPath: 'gitlab-org',
+          isProject: false,
+        });
       });
     });
   });
 
   describe('status token', () => {
-    it('excludes status token when feature is disabled and group work items list', async () => {
-      await mountComponent({
-        hasStatusFeature: false,
-        isGroup: true,
+    describe('when feature is disabled and group work items list', () => {
+      let statusToken;
+
+      beforeEach(async () => {
+        await mountComponent({
+          hasStatusFeature: false,
+          isGroup: true,
+        });
+        await waitForPromises();
+        statusToken = findToken(TOKEN_TYPE_STATUS);
       });
-      await waitForPromises();
 
-      const statusToken = findToken(TOKEN_TYPE_STATUS);
-
-      expect(statusToken).toBeUndefined();
-    });
-
-    it('includes status token when feature is enabled and group work item lists', async () => {
-      await mountComponent({
-        hasStatusFeature: true,
-        isGroup: true,
-        workItemType: null,
-      });
-      await waitForPromises();
-
-      const statusToken = findToken(TOKEN_TYPE_STATUS);
-
-      expect(statusToken).toMatchObject({
-        type: TOKEN_TYPE_STATUS,
-        title: TOKEN_TITLE_STATUS,
-        icon: 'status',
-        token: expect.any(Function),
-        unique: true,
+      it('excludes status token', () => {
+        expect(statusToken).toBeUndefined();
       });
     });
 
-    it('excludes status token when feature is enabled and epic lists', async () => {
-      await mountComponent({
-        hasStatusFeature: true,
-        isGroup: true,
+    describe('when feature is enabled and group work item lists', () => {
+      let statusToken;
+
+      beforeEach(async () => {
+        await mountComponent({
+          hasStatusFeature: true,
+          isGroup: true,
+        });
+        await waitForPromises();
+        statusToken = findToken(TOKEN_TYPE_STATUS);
       });
-      await waitForPromises();
 
-      const statusToken = findToken(TOKEN_TYPE_STATUS);
-
-      expect(statusToken).toBeUndefined();
+      it('includes status token', () => {
+        expect(statusToken).toMatchObject({
+          type: TOKEN_TYPE_STATUS,
+          title: TOKEN_TITLE_STATUS,
+          icon: 'status',
+          token: expect.any(Object),
+          unique: true,
+        });
+      });
     });
 
-    it('excludes status token when feature is enabled and is service desk list', async () => {
-      await mountComponent({ hasStatusFeature: true, workItemType: WORK_ITEM_TYPE_NAME_TICKET });
-      await waitForPromises();
+    describe.each`
+      hasStatusFeature | included
+      ${true}          | ${true}
+      ${false}         | ${false}
+    `('when hasStatusFeature=$hasStatusFeature', ({ hasStatusFeature, included }) => {
+      beforeEach(async () => {
+        await mountComponent({ hasStatusFeature });
+        await waitForPromises();
+      });
 
-      expect(findToken(TOKEN_TYPE_STATUS)).toBeUndefined();
+      it(`status token inclusion is ${included}`, () => {
+        expect(Boolean(findToken(TOKEN_TYPE_STATUS))).toBe(included);
+      });
     });
   });
 });

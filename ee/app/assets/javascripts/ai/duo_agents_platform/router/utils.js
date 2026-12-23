@@ -2,32 +2,42 @@ import {
   AGENT_PLATFORM_PROJECT_PAGE,
   AGENT_PLATFORM_GROUP_PAGE,
   AGENT_PLATFORM_USER_PAGE,
+  AGENT_PLATFORM_SIDE_PANEL_PAGE,
 } from '../constants';
-import ProjectAgentsPlatformIndex from '../namespace/project/project_agents_platform_index.vue';
-import userAgentsPlatformIndex from '../namespace/user/user_agents_platform_index.vue';
-import ProjectMcpServersIndex from '../namespace/project/project_mcp_servers_index.vue';
-import GroupMcpServersIndex from '../namespace/group/group_mcp_servers_index.vue';
 import {
-  AGENTS_PLATFORM_INDEX_ROUTE,
-  AGENTIC_CHAT_HISTORY_ROUTE,
+  AGENTIC_CHAT_BLOCKED_ROUTE,
   AGENTIC_CHAT_NEW_ROUTE,
   AGENTIC_CHAT_SHOW_ROUTE,
-  CLASSIC_CHAT_HISTORY_ROUTE,
-  CLASSIC_CHAT_NEW_ROUTE,
-  CLASSIC_CHAT_SHOW_ROUTE,
+  MFE_POC_ROUTE,
+  MFE_POC_NEW_ROUTE,
 } from './constants';
+
+export { getDefaultRouteForTab } from './default_route';
 
 export const getNamespaceIndexComponent = (namespace) => {
   if (!namespace) {
     throw new Error(`The namespace argument must be passed to the Vue Router`);
   }
 
-  const componentMappings = {
-    [AGENT_PLATFORM_PROJECT_PAGE]: ProjectAgentsPlatformIndex,
-    [AGENT_PLATFORM_USER_PAGE]: userAgentsPlatformIndex,
-  };
-
-  return componentMappings[namespace];
+  switch (namespace) {
+    case AGENT_PLATFORM_PROJECT_PAGE:
+      return () =>
+        import(
+          /* webpackChunkName: 'duo_project_agents_platform_index' */ '../namespace/project/project_agents_platform_index.vue'
+        );
+    case AGENT_PLATFORM_USER_PAGE:
+      return () =>
+        import(
+          /* webpackChunkName: 'duo_user_agents_platform_index' */ '../namespace/user/user_agents_platform_index.vue'
+        );
+    case AGENT_PLATFORM_SIDE_PANEL_PAGE:
+      return () =>
+        import(
+          /* webpackChunkName: 'duo_agent_session_inbox' */ '../panel/agent_session_inbox.vue'
+        );
+    default:
+      return undefined;
+  }
 };
 
 export const getMcpServersIndexComponent = (namespace) => {
@@ -35,12 +45,20 @@ export const getMcpServersIndexComponent = (namespace) => {
     throw new Error(`The namespace argument must be passed to the Vue Router`);
   }
 
-  const componentMappings = {
-    [AGENT_PLATFORM_PROJECT_PAGE]: ProjectMcpServersIndex,
-    [AGENT_PLATFORM_GROUP_PAGE]: GroupMcpServersIndex,
-  };
-
-  return componentMappings[namespace];
+  switch (namespace) {
+    case AGENT_PLATFORM_PROJECT_PAGE:
+      return () =>
+        import(
+          /* webpackChunkName: 'duo_project_mcp_servers_index' */ '../namespace/project/project_mcp_servers_index.vue'
+        );
+    case AGENT_PLATFORM_GROUP_PAGE:
+      return () =>
+        import(
+          /* webpackChunkName: 'duo_group_mcp_servers_index' */ '../namespace/group/group_mcp_servers_index.vue'
+        );
+    default:
+      return undefined;
+  }
 };
 
 let previousRoute = null;
@@ -49,23 +67,21 @@ export const setPreviousRoute = (route) => {
   previousRoute = route;
 };
 
-/**
- * Returns the default route name for a given tab and chat mode.
- * @param {string} tab - The tab name ('chat', 'sessions', 'suggestions')
- * @param {boolean} isAgenticMode - Whether agentic mode is enabled
- * @returns {string} The route name to navigate to
- */
-export const getDefaultRouteForTab = (tab, isAgenticMode) => {
-  switch (tab) {
-    case 'chat':
-      return isAgenticMode ? AGENTIC_CHAT_SHOW_ROUTE : CLASSIC_CHAT_SHOW_ROUTE;
-    case 'new':
-      return isAgenticMode ? AGENTIC_CHAT_NEW_ROUTE : CLASSIC_CHAT_NEW_ROUTE;
-    case 'history':
-      return isAgenticMode ? AGENTIC_CHAT_HISTORY_ROUTE : CLASSIC_CHAT_HISTORY_ROUTE;
-    case 'sessions':
-      return AGENTS_PLATFORM_INDEX_ROUTE;
-    default:
-      return isAgenticMode ? AGENTIC_CHAT_SHOW_ROUTE : CLASSIC_CHAT_SHOW_ROUTE;
-  }
+// Agentic chat routes and the MFE route that replaces each in the panel.
+// Only agentic chat moves to the MFE; classic chat stays native. Components that
+// navigate to an agentic chat route themselves (the history view selecting a
+// thread or starting a new chat, the SHOW_NEW_CHAT event) are redirected by the
+// panel router rather than taught about the MFE. The blocked state goes too: the
+// MFE renders it from the panel data it receives as pageData.
+const MFE_POC_ROUTE_REDIRECTS = {
+  [AGENTIC_CHAT_SHOW_ROUTE]: MFE_POC_ROUTE,
+  [AGENTIC_CHAT_NEW_ROUTE]: MFE_POC_NEW_ROUTE,
+  [AGENTIC_CHAT_BLOCKED_ROUTE]: MFE_POC_ROUTE,
 };
+
+/**
+ * Returns the MFE route that replaces a native chat route, if any.
+ * @param {string} routeName - The route being navigated to
+ * @returns {string|null} The MFE route name, or null to keep the route
+ */
+export const getMfePocRedirect = (routeName) => MFE_POC_ROUTE_REDIRECTS[routeName] ?? null;

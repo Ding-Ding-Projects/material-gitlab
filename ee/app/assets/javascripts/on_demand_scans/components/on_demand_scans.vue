@@ -1,6 +1,5 @@
 <script>
 import { GlButton, GlLink, GlSprintf, GlScrollableTabs, GlAlert } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import { VARIANT_WARNING } from '~/alert';
 import ConfigurationPageLayout from 'ee/security_configuration/components/configuration_page_layout.vue';
 import { getQueryHeaders } from '~/ci/pipeline_details/graph/utils';
@@ -20,6 +19,7 @@ import SavedTab from './tabs/saved.vue';
 import EmptyState from './empty_state.vue';
 
 export default {
+  name: 'OnDemandScans',
   HELP_PAGE_PATH,
   helpPageAuditorRolePath: HELP_PAGE_AUDITOR_ROLE_PATH,
   VARIANT_WARNING,
@@ -143,23 +143,13 @@ export default {
       PIPELINES_COUNT_POLL_INTERVAL,
     );
   },
-  beforeDestroy() {
+  beforeUnmount() {
     this.pollingVisibilityCleanup?.();
   },
   methods: {
     hideAuditorMessageAlert() {
       this.showAuditorMessageAlert = false;
     },
-  },
-  i18n: {
-    title: s__('OnDemandScans|On-demand scans'),
-    newScanButtonLabel: s__('OnDemandScans|New scan'),
-    description: s__(
-      'OnDemandScans|On-demand scans run outside of DevOps cycle and find vulnerabilities in your projects. %{learnMoreLinkStart}Learn more%{learnMoreLinkEnd}.',
-    ),
-    scanAuditorActionMessage: s__(
-      'OnDemandScans|You cannot perform any action on this page because you only have %{linkStart}auditor-level access%{linkEnd} and are not a member of the project.',
-    ),
   },
 };
 </script>
@@ -174,7 +164,13 @@ export default {
         :variant="$options.VARIANT_WARNING"
         @dismiss="hideAuditorMessageAlert"
       >
-        <gl-sprintf :message="$options.i18n.scanAuditorActionMessage">
+        <gl-sprintf
+          :message="
+            s__(
+              'OnDemandScans|You cannot perform any action on this page because you only have %{linkStart}auditor-level access%{linkEnd} and are not a member of the project.',
+            )
+          "
+        >
           <template #link="{ content }">
             <gl-link :href="$options.helpPageAuditorRolePath" target="_blank">{{
               content
@@ -184,7 +180,7 @@ export default {
       </gl-alert>
     </template>
     <template #heading>
-      {{ $options.i18n.title }}
+      {{ s__('OnDemandScans|On-demand scans') }}
     </template>
     <template #actions>
       <gl-button
@@ -193,11 +189,17 @@ export default {
         :href="newDastScanPath"
         data-testid="new-scan-link"
       >
-        {{ $options.i18n.newScanButtonLabel }}
+        {{ s__('OnDemandScans|New scan') }}
       </gl-button>
     </template>
     <template #description>
-      <gl-sprintf :message="$options.i18n.description">
+      <gl-sprintf
+        :message="
+          s__(
+            'OnDemandScans|On-demand scans run outside of DevOps cycle and find vulnerabilities in your projects. %{learnMoreLinkStart}Learn more%{learnMoreLinkEnd}.',
+          )
+        "
+      >
         <template #learnMoreLink="{ content }">
           <gl-link :href="$options.HELP_PAGE_PATH" data-testid="help-page-link">{{
             content

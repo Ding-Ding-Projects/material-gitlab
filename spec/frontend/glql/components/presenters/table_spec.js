@@ -10,7 +10,13 @@ import TablePresenter from '~/glql/components/presenters/table.vue';
 import HtmlPresenter from '~/glql/components/presenters/html.vue';
 import UserPresenter from '~/glql/components/presenters/user.vue';
 import { useMockLocationHelper } from 'helpers/mock_window_location_helper';
-import { MOCK_FIELDS, MOCK_ISSUES, MOCK_PROJECT } from '../../mock_data';
+import {
+  MOCK_AGGREGATED_DATA_ONE_DIM,
+  MOCK_AGGREGATED_FIELDS_ONE_DIM_ONE_METRIC,
+  MOCK_FIELDS,
+  MOCK_ISSUES,
+  MOCK_PROJECT,
+} from '../../mock_data';
 
 describe('TablePresenter', () => {
   let wrapper;
@@ -22,15 +28,21 @@ describe('TablePresenter', () => {
     window.location.origin = 'https://gitlab.com';
   });
 
-  const createWrapper = async ({ data, fields, ...moreProps }, mountFn = shallowMountExtended) => {
+  const createWrapper = async (
+    { data, fields, provide = {}, ...moreProps },
+    mountFn = shallowMountExtended,
+  ) => {
     wrapper = mountFn(TablePresenter, {
       propsData: { data, fields, ...moreProps },
+      provide,
     });
 
     await nextTick();
   };
 
   const getCells = (row) => row.findAll('td').wrappers.map((td) => td.text());
+  // Collapses the line breaks between a cell's label and its hint.
+  const getCellsText = (row) => getCells(row).map((text) => text.replace(/\s+/g, ' '));
 
   it('renders header rows with sentence cased field names', async () => {
     await createWrapper({ data: MOCK_ISSUES, fields: MOCK_FIELDS });
@@ -40,23 +52,29 @@ describe('TablePresenter', () => {
     expect(headerCells).toEqual(['Title', 'Author', 'State', 'Description']);
   });
 
-  it('renders header rows with granularity when fields have parameters', async () => {
-    const fieldsWithGranularity = [
-      {
-        key: 'finished',
-        label: 'Finished',
-        name: 'finishedAt',
-        type: 'dimension',
-        parameters: { granularity: 'weekly' },
-      },
-      { key: 'totalCount', label: 'Total count', name: 'totalCount', type: 'metric' },
-    ];
+  describe('when fields have parameters', () => {
+    let headerCells;
 
-    await createWrapper({ data: { nodes: [] }, fields: fieldsWithGranularity });
+    beforeEach(async () => {
+      const fieldsWithGranularity = [
+        {
+          key: 'finished',
+          label: 'Finished',
+          name: 'finishedAt',
+          type: 'dimension',
+          parameters: { granularity: 'weekly' },
+        },
+        { key: 'totalCount', label: 'Total count', name: 'totalCount', type: 'metric' },
+      ];
 
-    const headerCells = wrapper.findAllComponents(ThResizable).wrappers.map((th) => th.text());
+      await createWrapper({ data: { nodes: [] }, fields: fieldsWithGranularity });
 
-    expect(headerCells).toEqual(['Finished (weekly)', 'Total count']);
+      headerCells = wrapper.findAllComponents(ThResizable).wrappers.map((th) => th.text());
+    });
+
+    it('renders header rows with granularity', () => {
+      expect(headerCells).toEqual(['Finished (weekly)', 'Total count']);
+    });
   });
 
   it('renders the alias label without the granularity suffix for aliased fields', async () => {
@@ -85,14 +103,38 @@ describe('TablePresenter', () => {
       parameters: { quantile: 0.5 },
     };
 
-    await createWrapper({
-      data: { nodes: [{ p50: 3661 }] },
-      fields: [aliasedField],
-    });
+    await createWrapper(
+      {
+        data: { nodes: [{ p50: 3661 }] },
+        fields: [aliasedField],
+      },
+      mountExtended,
+    );
 
     const fieldPresenter = wrapper.findComponent(FieldPresenter);
     expect(fieldPresenter.props('fieldKey')).toBe('p50');
     expect(fieldPresenter.props('presenterKey')).toBe('durationQuantile');
+  });
+
+  it('renders date bucket dimensions as date-only labels, not relative time', async () => {
+    const monthlyDimension = {
+      key: 'created',
+      label: 'Created',
+      name: 'created',
+      type: 'dimension',
+      parameters: { granularity: 'monthly' },
+    };
+
+    await createWrapper(
+      {
+        data: { nodes: [{ created: '2026-06-01' }, { created: '2026-07-01' }] },
+        fields: [monthlyDimension],
+      },
+      mountExtended,
+    );
+
+    expect(getCells(wrapper.findByTestId('table-row-0'))).toEqual(['Jun 2026']);
+    expect(getCells(wrapper.findByTestId('table-row-1'))).toEqual(['Jul 2026']);
   });
 
   it('renders formatted values, not "None", for aliased parameterised fields', async () => {
@@ -122,7 +164,178 @@ describe('TablePresenter', () => {
 
     const cells = getCells(wrapper.findByTestId('table-row-0'));
 
-    expect(cells).toEqual(['Jun 1, 2026', '1h 1m 1s']);
+    expect(cells).toEqual(['Jun 2026', '1h 1m 1s']);
+  });
+
+  describe('null values', () => {
+    const fields = [
+      { key: 'status', label: 'Status', name: 'status', type: 'dimension' },
+      { key: 'usersCount', label: 'Users', name: 'usersCount', type: 'metric' },
+      { key: 'creditsUsedSum', label: 'Credits', name: 'creditsUsedSum', type: 'metric' },
+    ];
+
+    const projectFields = [
+      { key: 'project', label: 'Project', name: 'project', type: 'dimension' },
+      { key: 'usersCount', label: 'Users', name: 'usersCount', type: 'metric' },
+    ];
+
+    beforeEach(async () => {
+      await createWrapper(
+        {
+          data: { nodes: [{ id: '1', status: null, usersCount: 864, creditsUsedSum: null }] },
+          fields,
+        },
+        mountExtended,
+      );
+    });
+
+    it('renders a dash, not "None", for a null metric', () => {
+      expect(getCells(wrapper.findByTestId('table-row-0'))).toEqual(['None', '864', '—']);
+      expect(wrapper.findByTestId('metric-no-value').exists()).toBe(true);
+    });
+
+    it('names a null group or project bucket instead of rendering "None"', async () => {
+      await createWrapper(
+        {
+          data: { nodes: [{ id: '1', Group: null, project: null, usersCount: 864 }] },
+          fields: [
+            {
+              key: 'Group',
+              field: 'group',
+              label: 'Group',
+              name: 'group',
+              type: 'dimension',
+              // The compiler passes parameters as strings.
+              parameters: { depth: '2' },
+            },
+            { key: 'project', label: 'Project', name: 'project', type: 'dimension' },
+            { key: 'usersCount', label: 'Users', name: 'usersCount', type: 'metric' },
+          ],
+          source: 'DuoWorkflows',
+        },
+        mountExtended,
+      );
+
+      expect(getCellsText(wrapper.findByTestId('table-row-0'))).toEqual([
+        'Not in a subgroup May include subgroups you cannot see',
+        'No project Not tied to a project, or a project you cannot see',
+        '864',
+      ]);
+      expect(wrapper.findAllByTestId('dimension-no-value-hint')).toHaveLength(2);
+    });
+
+    it('explains a null project bucket for agent platform sessions', async () => {
+      await createWrapper(
+        {
+          data: { nodes: [{ id: '1', project: null, usersCount: 864 }] },
+          fields: projectFields,
+          source: 'AgentPlatformSessions',
+        },
+        mountExtended,
+      );
+
+      expect(getCellsText(wrapper.findByTestId('table-row-0'))).toEqual([
+        'No project Not tied to a project, or a project you cannot see',
+        '864',
+      ]);
+    });
+
+    it('names a null project bucket without the hint for pipelines', async () => {
+      await createWrapper(
+        {
+          data: { nodes: [{ id: '1', project: null, usersCount: 864 }] },
+          fields: projectFields,
+          source: 'Pipelines',
+        },
+        mountExtended,
+      );
+
+      expect(getCellsText(wrapper.findByTestId('table-row-0'))).toEqual(['No project', '864']);
+      expect(wrapper.findByTestId('dimension-no-value-hint').exists()).toBe(false);
+    });
+
+    describe('when the source is unknown', () => {
+      beforeEach(async () => {
+        await createWrapper(
+          {
+            data: { nodes: [{ id: '1', project: null, usersCount: 864 }] },
+            fields: projectFields,
+          },
+          mountExtended,
+        );
+      });
+
+      it('names a null project bucket without the hint', () => {
+        expect(getCellsText(wrapper.findByTestId('table-row-0'))).toEqual(['No project', '864']);
+        expect(wrapper.findByTestId('dimension-no-value-hint').exists()).toBe(false);
+      });
+    });
+
+    it('says which depth a null group bucket is missing at', async () => {
+      await createWrapper(
+        {
+          data: { nodes: [{ id: '1', group: null, usersCount: 12 }] },
+          fields: [
+            {
+              key: 'group',
+              label: 'Group',
+              name: 'group',
+              type: 'dimension',
+              parameters: { depth: 3 },
+            },
+            { key: 'usersCount', label: 'Users', name: 'usersCount', type: 'metric' },
+          ],
+        },
+        mountExtended,
+      );
+
+      expect(getCellsText(wrapper.findByTestId('table-row-0'))).toEqual([
+        'No group No group at depth 3',
+        '12',
+      ]);
+    });
+
+    it('treats a group dimension without parameters as depth 1', async () => {
+      await createWrapper(
+        {
+          data: { nodes: [{ id: '1', group: null, usersCount: 5 }] },
+          fields: [
+            { key: 'group', label: 'Group', name: 'group', type: 'dimension' },
+            { key: 'usersCount', label: 'Users', name: 'usersCount', type: 'metric' },
+          ],
+        },
+        mountExtended,
+      );
+
+      expect(getCellsText(wrapper.findByTestId('table-row-0'))).toEqual([
+        'No group No group at depth 1',
+        '5',
+      ]);
+    });
+
+    it('leaves a null project alone outside analytics mode', async () => {
+      await createWrapper(
+        {
+          data: {
+            nodes: [
+              { id: '1', title: 'An issue', webUrl: 'https://gitlab.com/issues/1', project: null },
+            ],
+          },
+          fields: [
+            { key: 'title', label: 'Title', name: 'title' },
+            { key: 'project', label: 'Project', name: 'project' },
+          ],
+        },
+        mountExtended,
+      );
+
+      expect(getCells(wrapper.findByTestId('table-row-0'))).toEqual(['An issue', 'None']);
+      expect(wrapper.findByTestId('dimension-no-value').exists()).toBe(false);
+    });
+
+    it('keeps the null presenter for a null dimension', () => {
+      expect(wrapper.findAllComponents(FieldPresenter)).toHaveLength(2);
+    });
   });
 
   it('renders skeleton loader if loading is true', () => {
@@ -206,7 +419,7 @@ describe('TablePresenter', () => {
       await nextTick();
       await wrapper.findByTestId(`column-${cellIndex}`).trigger('click');
 
-      actualOrder = wrapper.findAll('tbody tr').wrappers.map(getCells);
+      actualOrder = wrapper.findAll('tbody tr').wrappers.map((row) => getCells(row));
     };
 
     beforeEach(async () => {
@@ -255,6 +468,36 @@ describe('TablePresenter', () => {
     });
   });
 
+  describe('when a column sorts by another key', () => {
+    beforeEach(async () => {
+      await createWrapper(
+        {
+          data: {
+            nodes: [
+              { id: '1', name: 'alpha', rank: 2 },
+              { id: '2', name: 'beta', rank: 1 },
+            ],
+          },
+          fields: [{ key: 'name', sortKey: 'rank', label: 'Name', type: 'dimension' }],
+        },
+        mountExtended,
+      );
+
+      await wrapper.findByTestId('column-0').trigger('click');
+    });
+
+    it('orders the rows by the sort key, not the rendered value', () => {
+      expect(wrapper.findAll('tbody tr').wrappers.map((row) => getCells(row))).toEqual([
+        ['beta'],
+        ['alpha'],
+      ]);
+    });
+
+    it('marks the column as the sorted one', () => {
+      expect(wrapper.findByTestId('column-0').findComponent(GlIcon).props('name')).toBe('arrow-up');
+    });
+  });
+
   describe('when sorting by an aliased column', () => {
     const aliasedField = {
       key: 'p50',
@@ -282,7 +525,7 @@ describe('TablePresenter', () => {
     });
 
     it('reorders the rows by the alias key in ascending order', () => {
-      const actualOrder = wrapper.findAll('tbody tr').wrappers.map(getCells);
+      const actualOrder = wrapper.findAll('tbody tr').wrappers.map((row) => getCells(row));
 
       expect(actualOrder).toEqual([['1h'], ['2h']]);
     });
@@ -296,12 +539,257 @@ describe('TablePresenter', () => {
     it('reorders the rows in descending order on a second click', async () => {
       await wrapper.findByTestId('column-0').trigger('click');
 
-      const actualOrder = wrapper.findAll('tbody tr').wrappers.map(getCells);
+      const actualOrder = wrapper.findAll('tbody tr').wrappers.map((row) => getCells(row));
 
       expect(actualOrder).toEqual([['2h'], ['1h']]);
       expect(wrapper.findByTestId('column-0').findComponent(GlIcon).props('name')).toBe(
         'arrow-down',
       );
+    });
+  });
+
+  describe('caption', () => {
+    it('names the table with the panel title for screen readers', async () => {
+      await createWrapper({
+        data: MOCK_ISSUES,
+        fields: MOCK_FIELDS,
+        provide: { getVisualizationTitle: () => 'Group comparison' },
+      });
+
+      const caption = wrapper.findByTestId('table-caption');
+      expect(caption.text()).toBe('Group comparison');
+      expect(caption.classes()).toContain('gl-sr-only');
+    });
+
+    it('has no caption outside a dashboard panel', async () => {
+      await createWrapper({ data: MOCK_ISSUES, fields: MOCK_FIELDS });
+
+      expect(wrapper.findByTestId('table-caption').exists()).toBe(false);
+    });
+  });
+
+  describe('description', () => {
+    const FIELDS = [
+      { key: 'usersCount', label: 'Users', name: 'usersCount', type: 'metric' },
+      { key: 'totalCount', label: 'Sessions', name: 'totalCount', type: 'metric' },
+    ];
+    const DATA = { nodes: [{ usersCount: 1747, totalCount: 18294 }] };
+
+    const findDescription = () => wrapper.findByTestId('description');
+
+    const createTable = (moreProps) => createWrapper({ data: DATA, fields: FIELDS, ...moreProps });
+
+    describe('when the block sets none', () => {
+      beforeEach(async () => {
+        await createTable();
+      });
+
+      it('renders no description', () => {
+        expect(findDescription().exists()).toBe(false);
+      });
+    });
+
+    it('renders a static description above the table', async () => {
+      await createTable({ displayConfig: { description: 'All of Capsule Corp' } });
+
+      expect(findDescription().text()).toBe('All of Capsule Corp');
+    });
+
+    it('fills each placeholder with its formatted value', async () => {
+      await createTable({
+        displayConfig: {
+          description: 'Shares are of the %{usersCount} users and the %{totalCount} sessions.',
+        },
+      });
+
+      expect(findDescription().text()).toBe(
+        'Shares are of the 1,747 users and the 18,294 sessions.',
+      );
+    });
+
+    describe('when the result has no rows', () => {
+      it('renders a static description', async () => {
+        await createTable({
+          data: { nodes: [] },
+          displayConfig: { description: 'All of Capsule Corp' },
+        });
+
+        expect(findDescription().text()).toBe('All of Capsule Corp');
+      });
+
+      it('renders the no-data placeholder for each quoted metric', async () => {
+        await createTable({
+          data: { nodes: [] },
+          displayConfig: { description: '%{usersCount} users' },
+        });
+
+        expect(findDescription().text()).toBe('— users');
+      });
+    });
+
+    describe('while loading', () => {
+      it('renders a static description', async () => {
+        await createTable({
+          data: { nodes: [] },
+          loading: true,
+          displayConfig: { description: 'All of Capsule Corp' },
+        });
+
+        expect(findDescription().text()).toBe('All of Capsule Corp');
+      });
+
+      it('renders no description that quotes a metric', async () => {
+        await createTable({
+          data: { nodes: [] },
+          loading: true,
+          displayConfig: { description: '%{usersCount} users' },
+        });
+
+        expect(findDescription().exists()).toBe(false);
+      });
+    });
+
+    describe('when the query has a dimension', () => {
+      // A placeholder reads the first row, which with a dimension is only one group.
+      it('emits an error for a placeholder', async () => {
+        await createTable({
+          data: MOCK_AGGREGATED_DATA_ONE_DIM,
+          fields: MOCK_AGGREGATED_FIELDS_ONE_DIM_ONE_METRIC,
+          displayConfig: { description: '%{totalCount} sessions' },
+        });
+
+        expect(wrapper.emitted('error')[0][0].message).toBe(
+          'Description placeholders cannot be used with dimensions.',
+        );
+      });
+
+      it('renders a static description', async () => {
+        await createTable({
+          data: MOCK_AGGREGATED_DATA_ONE_DIM,
+          fields: MOCK_AGGREGATED_FIELDS_ONE_DIM_ONE_METRIC,
+          displayConfig: { description: 'Sessions by language' },
+        });
+
+        expect(wrapper.emitted('error')).toBeUndefined();
+        expect(findDescription().text()).toBe('Sessions by language');
+      });
+    });
+
+    it('emits an error for a placeholder naming a metric the query does not select', async () => {
+      await createTable({ displayConfig: { description: 'Across %{creditsUsedSum} credits' } });
+
+      expect(wrapper.emitted('error')[0][0].message).toBe(
+        'Unknown description placeholder: `creditsUsedSum`.',
+      );
+    });
+
+    describe('hiddenMetrics', () => {
+      const headerCells = () =>
+        wrapper.findAllComponents(ThResizable).wrappers.map((th) => th.text());
+
+      describe('when hiddenMetrics does not name the quoted metric', () => {
+        beforeEach(async () => {
+          await createTable({ displayConfig: { description: '%{usersCount} users' } });
+        });
+
+        it('keeps a quoted metric as a column', () => {
+          expect(headerCells()).toEqual(['Users', 'Sessions']);
+        });
+      });
+
+      it('leaves a hidden metric out of the columns but still fills its placeholder', async () => {
+        await createTable({
+          displayConfig: { description: '%{usersCount} users', hiddenMetrics: ['usersCount'] },
+        });
+
+        expect(headerCells()).toEqual(['Sessions']);
+        expect(findDescription().text()).toBe('1,747 users');
+      });
+
+      it('emits an error for a metric the query does not select', async () => {
+        await createTable({ displayConfig: { hiddenMetrics: ['creditsUsedSum'] } });
+
+        expect(wrapper.emitted('error')[0][0].message).toBe(
+          'Unknown metric for `hiddenMetrics`: `creditsUsedSum`.',
+        );
+      });
+    });
+  });
+
+  describe('columnWidths', () => {
+    // Mounted, since the cells truncate inside TableCell.
+    const createTable = (displayConfig) =>
+      createWrapper(
+        {
+          data: MOCK_AGGREGATED_DATA_ONE_DIM,
+          fields: MOCK_AGGREGATED_FIELDS_ONE_DIM_ONE_METRIC,
+          displayConfig,
+        },
+        mountExtended,
+      );
+    const FIXED_LAYOUT_CLASS = '[&>table]:gl-table-fixed';
+    const findTableWrapper = () => wrapper.find('.gl-table-shadow');
+    const headerWidths = () =>
+      wrapper.findAllComponents(ThResizable).wrappers.map((th) => th.element.style.width);
+    const truncatedCells = () => wrapper.findAllByTestId('truncated-cell');
+
+    describe('when no widths are set', () => {
+      beforeEach(async () => {
+        await createTable();
+      });
+
+      it('keeps the automatic layout', () => {
+        expect(findTableWrapper().classes()).not.toContain(FIXED_LAYOUT_CLASS);
+        expect(headerWidths()).toEqual(['', '']);
+        expect(truncatedCells()).toHaveLength(0);
+      });
+    });
+
+    it('fixes the layout and truncates the cells of a sized column', async () => {
+      await createTable({ columnWidths: { language: 40 } });
+
+      expect(findTableWrapper().classes()).toContain(FIXED_LAYOUT_CLASS);
+      expect(headerWidths()).toEqual(['40%', '']);
+      expect(truncatedCells()).toHaveLength(MOCK_AGGREGATED_DATA_ONE_DIM.nodes.length);
+    });
+
+    it('titles a cell with its full text only if the text is cut off', async () => {
+      await createTable({ columnWidths: { language: 40 } });
+      const cell = truncatedCells().at(0);
+
+      await cell.trigger('mouseenter');
+      expect(cell.attributes('title')).toBe('');
+
+      Object.defineProperty(cell.element, 'scrollWidth', { value: 200 });
+      Object.defineProperty(cell.element, 'clientWidth', { value: 100 });
+      await cell.trigger('mouseenter');
+      expect(cell.attributes('title')).toBe(cell.text());
+    });
+
+    it.each`
+      columnWidths           | message
+      ${{ language: '40%' }} | ${'`columnWidths` must map column names to percentages between 1 and 100.'}
+      ${{ language: 0 }}     | ${'`columnWidths` must map column names to percentages between 1 and 100.'}
+      ${['language']}        | ${'`columnWidths` must map column names to percentages between 1 and 100.'}
+      ${{ project: 30 }}     | ${'Unknown column for `columnWidths`: `project`.'}
+    `('emits an error for $columnWidths', async ({ columnWidths, message }) => {
+      await createTable({ columnWidths });
+
+      expect(wrapper.emitted('error')[0][0].message).toBe(message);
+      expect(findTableWrapper().classes()).not.toContain(FIXED_LAYOUT_CLASS);
+    });
+  });
+
+  it('carries the class the dashboard theme styles the rows by on data rows only', async () => {
+    await createWrapper({ data: MOCK_ISSUES, fields: MOCK_FIELDS, loading: true });
+
+    const rows = wrapper.findAll('tbody tr');
+    const dataRows = rows.filter((row) => row.attributes('data-testid')?.startsWith('table-row-'));
+
+    expect(dataRows.length).toBeGreaterThan(0);
+    expect(rows.length).toBeGreaterThan(dataRows.length);
+    rows.forEach((row) => {
+      expect(row.classes('glql-table-row')).toBe(dataRows.includes(row));
     });
   });
 });

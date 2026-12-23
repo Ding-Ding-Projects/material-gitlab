@@ -5,6 +5,8 @@ module Resolvers
     class InheritedVariablesResolver < BaseResolver
       type Types::Ci::ProjectVariableType.connection_type, null: true
 
+      authorize_granular_token permissions: :read_variable, boundary: :itself, boundary_type: :project
+
       argument :sort, Types::Ci::GroupVariablesSortEnum,
         required: false, default_value: :created_desc,
         description: 'Sort variables by the criteria.'

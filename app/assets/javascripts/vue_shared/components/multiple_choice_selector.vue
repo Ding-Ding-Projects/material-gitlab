@@ -24,7 +24,7 @@ export default {
 <template>
   <div class="multiple-choice-selector gl-border gl-block gl-rounded-base">
     <gl-form-checkbox-group :checked="checked" @input="$emit('input', $event)">
-      <template v-if="glSlots().default" #default><slot></slot></template>
+      <template v-if="glSlots().default" #default><slot /></template>
     </gl-form-checkbox-group>
   </div>
 </template>

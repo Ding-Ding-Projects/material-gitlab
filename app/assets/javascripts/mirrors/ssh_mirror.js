@@ -1,9 +1,9 @@
 import $ from 'jquery';
 import { escape } from 'lodash-es';
+import { HTTP_STATUS_NO_CONTENT } from '@gitlab/frontend-utils';
 import { createAlert } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
 import { backOff } from '~/lib/utils/common_utils';
-import { HTTP_STATUS_NO_CONTENT } from '~/lib/utils/http_status';
 import { __ } from '~/locale';
 import AUTH_METHOD from './constants';
 
@@ -29,8 +29,8 @@ export default class SSHMirror {
   init() {
     this.handleRepositoryUrlInput(true);
 
-    this.$repositoryUrl.on('keyup', () => this.handleRepositoryUrlInput());
-    this.$knownHosts.on('keyup', (e) => this.handleSSHKnownHostsInput(e));
+    this.$repositoryUrl.on('input.sshMirror', () => this.handleRepositoryUrlInput());
+    this.$knownHosts.on('input.sshMirror', (e) => this.handleSSHKnownHostsInput(e));
     this.$dropdownAuthType.on('change', (e) => this.handleAuthTypeChange(e));
     this.$btnDetectHostKeys.on('click', (e) => this.handleDetectHostKeys(e));
     this.$btnSSHHostsShowAdvanced.on('click', (e) => this.handleSSHHostsAdvanced(e));
@@ -113,14 +113,13 @@ export default class SSHMirror {
       })
       .catch(({ response }) => {
         // Show failure message when there's an error and re-enable Detect host keys button
-        const failureMessage = response.data
-          ? response.data.message
-          : __('An error occurred while detecting host keys');
+        const failureMessage =
+          response?.data?.message || __('An error occurred while detecting host keys');
         createAlert({
           message: failureMessage,
         });
 
-        $btnLoadSpinner.addClass('hidden');
+        $btnLoadSpinner.addClass('gl-hidden');
         this.$btnDetectHostKeys.enable();
       });
   }
@@ -189,9 +188,9 @@ export default class SSHMirror {
 
   destroy() {
     // eslint-disable-next-line @gitlab/no-global-event-off
-    this.$repositoryUrl.off('keyup');
+    this.$repositoryUrl.off('input.sshMirror');
     // eslint-disable-next-line @gitlab/no-global-event-off
-    this.$form.find('.js-known-hosts').off('keyup');
+    this.$form.find('.js-known-hosts').off('input.sshMirror');
     // eslint-disable-next-line @gitlab/no-global-event-off
     this.$dropdownAuthType.off('change');
     // eslint-disable-next-line @gitlab/no-global-event-off

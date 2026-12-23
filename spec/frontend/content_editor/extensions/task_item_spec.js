@@ -177,18 +177,28 @@ describe('content_editor/extensions/task_item', () => {
       expect(ariaLabel).toBe('Check option in column "Status (important)"');
     });
 
-    it("doesn't set aria-label when no header text is available", () => {
-      const initialDoc = doc(
-        table(
-          tableRow(tableHeader(p('')), tableHeader(p('Header'))),
-          tableRow(tableCell(taskList(taskItem({ taskTableItem: true }))), tableCell(p('content'))),
-        ),
-      );
+    describe('when no header text is available', () => {
+      let checkbox;
 
-      tiptapEditor.commands.setContent(initialDoc.toJSON());
+      beforeEach(() => {
+        const initialDoc = doc(
+          table(
+            tableRow(tableHeader(p('')), tableHeader(p('Header'))),
+            tableRow(
+              tableCell(taskList(taskItem({ taskTableItem: true }))),
+              tableCell(p('content')),
+            ),
+          ),
+        );
 
-      const checkbox = tiptapEditor.view.dom.querySelector('input[type="checkbox"]');
-      expect(checkbox.getAttribute('aria-label')).toBeNull();
+        tiptapEditor.commands.setContent(initialDoc.toJSON());
+
+        checkbox = tiptapEditor.view.dom.querySelector('input[type="checkbox"]');
+      });
+
+      it("doesn't set aria-label", () => {
+        expect(checkbox.getAttribute('aria-label')).toBeNull();
+      });
     });
 
     it('parses a table cell with task-table-item class as a task item', () => {

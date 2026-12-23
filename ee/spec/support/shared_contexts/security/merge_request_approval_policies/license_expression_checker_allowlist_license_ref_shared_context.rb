@@ -43,10 +43,10 @@ RSpec.shared_context 'for license_expression_checker allowlist LicenseRef operat
     # LicenseRef wildcard and case-insensitive matching -> no violation
     # -------------------------------------------------------------------------
 
-    ref(:empty_report) | ref(:license_ref_proprietary)          | ['newly_detected'] | ['LicenseRef-*']            | nil
-    ref(:empty_report) | ref(:license_ref_proprietary)          | ['newly_detected'] | ['licenseref-*']            | nil
+    ref(:empty_report) | ref(:license_ref_proprietary)           | ['newly_detected'] | ['LicenseRef-*']           | nil
+    ref(:empty_report) | ref(:license_ref_proprietary)           | ['newly_detected'] | ['licenseref-*']           | nil
     ref(:empty_report) | ref(:license_ref_proprietary_lowercase) | ['newly_detected'] | ['LicenseRef-*']           | nil
-    ref(:empty_report) | ref(:license_ref_proprietary) | ['newly_detected'] | ['licenseref-proprietary'] | nil
+    ref(:empty_report) | ref(:license_ref_proprietary)           | ['newly_detected'] | ['licenseref-proprietary'] | nil
     ref(:empty_report) | ref(:license_ref_proprietary_lowercase) | ['newly_detected'] | ['LicenseRef-Proprietary'] | nil
 
     # -------------------------------------------------------------------------

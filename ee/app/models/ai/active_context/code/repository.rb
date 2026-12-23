@@ -40,6 +40,7 @@ module Ai
           code_indexing_in_progress: 5,
           embedding_indexing_in_progress: 6,
           ready: 10,
+          pending_retry: 20,
           pending_deletion: 240,
           deleted: 250,
           failed: 255

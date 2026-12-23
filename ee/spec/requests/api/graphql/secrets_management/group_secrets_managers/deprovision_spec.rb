@@ -30,6 +30,14 @@ RSpec.describe 'Deprovision secrets manager on a group', :gitlab_secrets_manager
     end
 
     it_behaves_like 'a mutation on an unauthorized resource'
+
+    context 'when the entitlement denies writes' do
+      before do
+        stub_secrets_manager_entitlement(state: :blocked, blocked_reason: :trial_expired)
+      end
+
+      it_behaves_like 'a mutation on an unauthorized resource'
+    end
   end
 
   context 'when current user is the group owner' do
@@ -48,6 +56,12 @@ RSpec.describe 'Deprovision secrets manager on a group', :gitlab_secrets_manager
           group: a_graphql_entity_for(group),
           status: 'DEPROVISIONING'
         ))
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :deprovision_secrets_manager do
+      let(:user) { current_user }
+      let(:boundary_object) { group }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
     end
 
     it_behaves_like 'internal event tracking' do
@@ -82,14 +96,6 @@ RSpec.describe 'Deprovision secrets manager on a group', :gitlab_secrets_manager
       end
 
       it_behaves_like 'internal event not tracked'
-    end
-
-    context 'and group_secrets_manager feature flag is disabled' do
-      before do
-        stub_feature_flags(group_secrets_manager: false)
-      end
-
-      it_behaves_like 'a mutation on an unauthorized resource'
     end
   end
 end

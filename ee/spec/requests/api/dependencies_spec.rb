@@ -154,22 +154,35 @@ RSpec.describe API::Dependencies, feature_category: :dependency_management do
         stub_licensed_features(dependency_scanning: true, license_scanning: true, security_dashboard: true)
       end
 
-      context 'when a dependency has a GLAM identifier' do
-        before do
-          vuln = create(:vulnerability, :with_finding, project: project)
-          vuln.vulnerability_read.update!(identifier_names: ['GLAM-0001'])
-          create(:sbom_occurrences_vulnerability, occurrence: occurrences.first, vulnerability: vuln)
+      context 'when a dependency matches a malware advisory' do
+        using RSpec::Parameterized::TableSyntax
+
+        let(:occurrence) { occurrences.first }
+
+        where(:case_name, :withdrawn_date, :expected) do
+          'the advisory is active'          | nil          | true
+          'the advisory has been withdrawn' | Date.current | false
         end
 
-        it 'returns true' do
-          request
+        with_them do
+          before do
+            create(:pm_malware_affected_package,
+              malware_advisory: create(:pm_malware_advisory, withdrawn_date: withdrawn_date),
+              purl_type: occurrence.purl_type,
+              package_name: occurrence.name,
+              affected_range: "=#{occurrence.version}")
+          end
 
-          node = json_response.find { |d| d['name'] == occurrences.first.name }
-          expect(node['malware']).to be true
+          it 'reports the expected malware status' do
+            request
+
+            node = json_response.find { |d| d['name'] == occurrence.name }
+            expect(node['malware']).to be expected
+          end
         end
       end
 
-      context 'when the feature flag is enabled and no GLAM identifier is present' do
+      context 'when no advisory matches' do
         it 'returns false' do
           request
 
@@ -177,18 +190,6 @@ RSpec.describe API::Dependencies, feature_category: :dependency_management do
         end
 
         it_behaves_like 'does not have N+1 queries'
-      end
-
-      context 'when the feature flag is disabled' do
-        before do
-          stub_feature_flags(dependency_malware_field_project: false)
-        end
-
-        it 'returns nil' do
-          request
-
-          expect(json_response.first['malware']).to be_nil
-        end
       end
     end
 

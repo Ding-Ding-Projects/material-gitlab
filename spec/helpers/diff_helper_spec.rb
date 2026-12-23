@@ -5,7 +5,9 @@ require 'spec_helper'
 RSpec.describe DiffHelper, feature_category: :code_review_workflow do
   include RepoHelpers
 
-  let(:project) { create(:project, :repository) }
+  let_it_be(:project) { create(:project, :repository) }
+
+  let(:user) { build(:user) }
   let(:repository) { project.repository }
   let(:commit) { project.commit(sample_commit.id) }
   let(:diffs) { commit.raw_diffs }
@@ -14,7 +16,7 @@ RSpec.describe DiffHelper, feature_category: :code_review_workflow do
   let(:diff_file) { Gitlab::Diff::File.new(diff, diff_refs: diff_refs, repository: repository) }
 
   before do
-    allow(helper).to receive(:current_user).and_return(project.owner)
+    allow(helper).to receive(:current_user).and_return(user)
   end
 
   describe 'diff_view' do
@@ -56,13 +58,13 @@ RSpec.describe DiffHelper, feature_category: :code_review_workflow do
     end
 
     it 'returns no collapse true if expanded' do
-      allow(controller).to receive(:params) { { expanded: true } }
+      allow(controller).to receive(:params) { ActionController::Parameters.new(expanded: true) }
       expect(helper.diff_options).to include(expanded: true)
     end
 
     context 'when action name is diff_for_path' do
       before do
-        allow(controller).to receive(:action_name) { 'diff_for_path' }
+        allow(controller).to receive(:action_name).and_return('diff_for_path')
       end
 
       it 'returns expanded true' do
@@ -70,12 +72,12 @@ RSpec.describe DiffHelper, feature_category: :code_review_workflow do
       end
 
       it 'returns paths if param old path' do
-        allow(controller).to receive(:params) { { old_path: 'lib/wadus.rb' } }
+        allow(controller).to receive(:params) { ActionController::Parameters.new(old_path: 'lib/wadus.rb') }
         expect(helper.diff_options[:paths]).to include('lib/wadus.rb')
       end
 
       it 'returns paths if param new path' do
-        allow(controller).to receive(:params) { { new_path: 'lib/wadus.rb' } }
+        allow(controller).to receive(:params) { ActionController::Parameters.new(new_path: 'lib/wadus.rb') }
         expect(helper.diff_options[:paths]).to include('lib/wadus.rb')
       end
 
@@ -85,11 +87,29 @@ RSpec.describe DiffHelper, feature_category: :code_review_workflow do
 
       context 'when file_identifier include .ipynb' do
         before do
-          allow(controller).to receive(:params) { { file_identifier: 'something.ipynb' } }
+          allow(controller).to receive(:params) { ActionController::Parameters.new(file_identifier: 'something.ipynb') }
         end
 
         it 'sets max_patch_bytes_for_file_extension' do
           expect(helper.diff_options[:max_patch_bytes_for_file_extension]).to eq({ '.ipynb' => 1.megabyte })
+        end
+      end
+    end
+
+    it 'uses the extra viewer as main' do
+      expect(helper.diff_options).to include(use_extra_viewer_as_main: true)
+    end
+
+    context 'when action name is a metadata action' do
+      where(:action) { DiffHelper::DIFF_METADATA_ACTIONS }
+
+      with_them do
+        before do
+          allow(controller).to receive(:action_name).and_return(action)
+        end
+
+        it 'does not use the extra viewer as main' do
+          expect(helper.diff_options).to include(use_extra_viewer_as_main: false)
         end
       end
     end
@@ -182,7 +202,7 @@ RSpec.describe DiffHelper, feature_category: :code_review_workflow do
     using RSpec::Parameterized::TableSyntax
 
     let(:line) do
-      double(:line, type: line_type)
+      instance_double(Gitlab::Diff::Line, type: line_type)
     end
 
     # This helper is used to generate the line numbers on the
@@ -276,7 +296,7 @@ RSpec.describe DiffHelper, feature_category: :code_review_workflow do
 
   describe '#parallel_diff_discussions' do
     let(:discussion) { { 'abc_3_3' => 'comment' } }
-    let(:diff_file) { double(line_code: 'abc_3_3') }
+    let(:diff_file) { instance_double(Gitlab::Diff::File, line_code: 'abc_3_3') }
 
     before do
       helper.instance_variable_set(:@grouped_diff_discussions, discussion)
@@ -349,7 +369,7 @@ RSpec.describe DiffHelper, feature_category: :code_review_workflow do
       expect(output).to be_html_safe
       expect(output).to have_css "td:nth-child(1):not(.js-unfold-bottom).diff-line-num.unfold.js-unfold.old_line[data-linenumber='#{old_pos}']", text: '...'
       expect(output).to have_css 'td:nth-child(2).line_content.match.parallel', text: text
-      expect(output).not_to have_css 'td:nth-child(3)'
+      expect(output).to have_no_css 'td:nth-child(3)'
     end
 
     it "allows to generate only right match line for parallel view" do
@@ -358,19 +378,18 @@ RSpec.describe DiffHelper, feature_category: :code_review_workflow do
       expect(output).to be_html_safe
       expect(output).to have_css "td:nth-child(1):not(.js-unfold-bottom).diff-line-num.unfold.js-unfold.new_line[data-linenumber='#{new_pos}']", text: '...'
       expect(output).to have_css 'td:nth-child(2).line_content.match.parallel', text: text
-      expect(output).not_to have_css 'td:nth-child(3)'
+      expect(output).to have_no_css 'td:nth-child(3)'
     end
   end
 
   describe "#diff_nomappinginraw_line" do
     using RSpec::Parameterized::TableSyntax
 
-    let(:line) { double("line") }
+    let(:line) { instance_double(Gitlab::Diff::Line) }
     let(:line_type) { 'line_type' }
 
     before do
-      allow(line).to receive(:rich_text).and_return('line_text')
-      allow(line).to receive(:type).and_return(line_type)
+      allow(line).to receive_messages(rich_text: 'line_text', type: line_type)
     end
 
     it 'generates only single line num' do
@@ -379,7 +398,7 @@ RSpec.describe DiffHelper, feature_category: :code_review_workflow do
       expect(output).to be_html_safe
       expect(output).to have_css 'td:nth-child(1).line_num_1'
       expect(output).to have_css 'td:nth-child(2).line_content', text: 'line_text'
-      expect(output).not_to have_css 'td:nth-child(3)'
+      expect(output).to have_no_css 'td:nth-child(3)'
     end
 
     it 'generates only both line nums' do
@@ -402,9 +421,9 @@ RSpec.describe DiffHelper, feature_category: :code_review_workflow do
         output = diff_nomappinginraw_line(line, ['line_num_1'], ['line_num_2'], ['line_content'])
 
         expect(output).to be_html_safe
-        expect(output).to have_css 'td:nth-child(1).line_num_1' + added_class
-        expect(output).to have_css 'td:nth-child(2).line_num_2' + added_class
-        expect(output).to have_css 'td:nth-child(3).line_content' + added_class, text: 'line_text'
+        expect(output).to have_css "td:nth-child(1).line_num_1#{added_class}"
+        expect(output).to have_css "td:nth-child(2).line_num_2#{added_class}"
+        expect(output).to have_css "td:nth-child(3).line_content#{added_class}", text: 'line_text'
       end
     end
   end
@@ -420,12 +439,14 @@ RSpec.describe DiffHelper, feature_category: :code_review_workflow do
 
     context 'when no limits are hit' do
       before do
-        allow(diff_files).to receive(:overflow_max_bytes?).and_return(false)
-        allow(diff_files).to receive(:overflow_max_files?).and_return(false)
-        allow(diff_files).to receive(:overflow_max_lines?).and_return(false)
-        allow(diff_files).to receive(:collapsed_safe_bytes?).and_return(false)
-        allow(diff_files).to receive(:collapsed_safe_files?).and_return(false)
-        allow(diff_files).to receive(:collapsed_safe_lines?).and_return(false)
+        allow(diff_files).to receive_messages(
+          overflow_max_bytes?: false,
+          overflow_max_files?: false,
+          overflow_max_lines?: false,
+          collapsed_safe_bytes?: false,
+          collapsed_safe_files?: false,
+          collapsed_safe_lines?: false
+        )
       end
 
       it 'returns false and does not log any overflow events' do
@@ -488,32 +509,56 @@ RSpec.describe DiffHelper, feature_category: :code_review_workflow do
     let(:path) { 'path/to/file' }
     let(:sha) { '1234567890' }
 
-    subject do
+    subject(:html_data) do
       helper.diff_file_html_data(project, path, sha)
     end
 
     it 'returns data for project files' do
-      expect(subject).to include(blob_diff_path: helper.project_blob_diff_path(project, "#{sha}/#{path}"))
+      expect(html_data).to include(blob_diff_path: helper.project_blob_diff_path(project, "#{sha}/#{path}"))
+    end
+
+    context 'when the file path contains traversal segments' do
+      let(:path) { 'x/../../../../raw/main' }
+
+      it 'omits the blob_diff_path so no traversal URL reaches the browser' do
+        expect(html_data[:blob_diff_path]).to be_nil
+      end
+    end
+  end
+
+  describe '#diff_file_blob_raw_url and #diff_file_old_blob_raw_url' do
+    before do
+      helper.instance_variable_set(:@project, project)
+    end
+
+    context 'when the file path contains traversal segments' do
+      before do
+        allow(diff_file).to receive(:path_traversal?).and_return(true)
+      end
+
+      it 'returns nil for both raw URLs' do
+        expect(helper.diff_file_blob_raw_url(diff_file)).to be_nil
+        expect(helper.diff_file_old_blob_raw_url(diff_file)).to be_nil
+      end
     end
   end
 
   describe "#collapsed_diff_url" do
     let(:params) do
       {
-        controller: "projects/commit",
+        controller: "projects/compare",
         action: "show",
         namespace_id: "foo",
-        project_id: "bar",
-        id: commit.sha
+        project_id: "bar"
       }
     end
 
-    subject { helper.collapsed_diff_url(diff_file) }
+    subject(:diff_url) { helper.collapsed_diff_url(diff_file) }
 
     it "returns a valid URL" do
       allow(helper).to receive(:safe_params).and_return(params)
 
-      expect(subject).to match(%r{foo/bar/-/commit/#{commit.sha}/diff_for_path})
+      expect(diff_url).to match(%r{foo/bar/-/compare/diff_for_path})
     end
   end
 
@@ -554,23 +599,23 @@ RSpec.describe DiffHelper, feature_category: :code_review_workflow do
   end
 
   describe "#render_fork_suggestion" do
-    subject { helper.render_fork_suggestion }
+    subject(:fork_suggestion) { helper.render_fork_suggestion }
 
     before do
       allow(helper).to receive(:current_user).and_return(current_user)
     end
 
-    context "user signed in" do
+    context "when user is signed in" do
       let(:current_user) { build(:user) }
 
       it "renders the partial" do
         expect(helper).to receive(:render).with(partial: "projects/fork_suggestion").exactly(:once)
 
-        5.times { subject }
+        5.times { fork_suggestion }
       end
     end
 
-    context "guest" do
+    context "when user is not signed in" do
       let(:current_user) { nil }
 
       it { is_expected.to be_nil }
@@ -747,9 +792,10 @@ RSpec.describe DiffHelper, feature_category: :code_review_workflow do
 
   describe '#conflicts_with_types', :use_clean_rails_redis_caching do
     let(:merge_request) do
-      create(
+      build_stubbed(
         :merge_request,
         :conflict,
+        source_project: project,
         merge_status: 'cannot_be_merged'
       )
     end
@@ -794,7 +840,7 @@ RSpec.describe DiffHelper, feature_category: :code_review_workflow do
     end
 
     context 'when merge request can be merged' do
-      let(:merge_request) { create(:merge_request, merge_status: 'can_be_merged') }
+      let(:merge_request) { build_stubbed(:merge_request, source_project: project, merge_status: 'can_be_merged') }
 
       it 'returns nil' do
         expect(helper.conflicts_with_types).to be_nil
@@ -803,8 +849,9 @@ RSpec.describe DiffHelper, feature_category: :code_review_workflow do
 
     context 'when source branch does not exist' do
       let(:merge_request) do
-        create(
+        build_stubbed(
           :merge_request,
+          source_project: project,
           source_branch: 'i-do-no-exist',
           merge_status: 'cannot_be_merged'
         )
@@ -817,8 +864,9 @@ RSpec.describe DiffHelper, feature_category: :code_review_workflow do
 
     context 'when target branch does not exist' do
       let(:merge_request) do
-        create(
+        build_stubbed(
           :merge_request,
+          source_project: project,
           target_branch: 'i-do-no-exist',
           merge_status: 'cannot_be_merged'
         )
@@ -890,7 +938,7 @@ RSpec.describe DiffHelper, feature_category: :code_review_workflow do
 
     context 'when request has w param set' do
       before do
-        allow(controller).to receive(:params) { { w: '1' } }
+        allow(controller).to receive(:params).and_return({ w: '1' })
       end
 
       it { is_expected.to be(true) }
@@ -913,7 +961,7 @@ RSpec.describe DiffHelper, feature_category: :code_review_workflow do
 
       context 'when request has w param set' do
         before do
-          allow(controller).to receive(:params) { { w: '1' } }
+          allow(controller).to receive(:params).and_return({ w: '1' })
         end
 
         it { is_expected.to be(true) }

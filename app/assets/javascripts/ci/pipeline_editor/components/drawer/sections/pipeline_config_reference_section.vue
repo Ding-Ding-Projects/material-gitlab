@@ -1,6 +1,5 @@
 <script>
 import { GlLink, GlSprintf } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import Tracking from '~/tracking';
 import {
   CI_EXAMPLES_LINK,
@@ -17,22 +16,6 @@ export default {
   CI_HELP_LINK,
   CI_NEEDS_LINK,
   CI_YAML_LINK,
-  i18n: {
-    title: s__('PipelineEditorTutorial|Pipeline configuration reference'),
-    firstParagraph: s__('PipelineEditorTutorial|Resources to help with your CI/CD configuration:'),
-    browseExamples: s__(
-      'PipelineEditorTutorial|Browse %{linkStart}CI/CD examples and templates%{linkEnd}',
-    ),
-    viewSyntaxRef: s__(
-      'PipelineEditorTutorial|View %{linkStart}.gitlab-ci.yml syntax reference%{linkEnd}',
-    ),
-    learnMore: s__(
-      'PipelineEditorTutorial|Learn more about %{linkStart}GitLab CI/CD concepts%{linkEnd}',
-    ),
-    needs: s__(
-      'PipelineEditorTutorial|Make your pipeline more efficient with the %{linkStart}Needs keyword%{linkEnd}',
-    ),
-  },
   components: {
     GlLink,
     GlSprintf,
@@ -49,11 +32,20 @@ export default {
 };
 </script>
 <template>
-  <pipeline-editor-drawer-section emoji="gear" :title="$options.i18n.title">
-    <p class="gl-mb-3">{{ $options.i18n.firstParagraph }}</p>
+  <pipeline-editor-drawer-section
+    emoji="gear"
+    :title="s__('PipelineEditorTutorial|Pipeline configuration reference')"
+  >
+    <p class="gl-mb-3">
+      {{ s__('PipelineEditorTutorial|Resources to help with your CI/CD configuration:') }}
+    </p>
     <ul class="gl-mb-0">
       <li>
-        <gl-sprintf :message="$options.i18n.browseExamples">
+        <gl-sprintf
+          :message="
+            s__('PipelineEditorTutorial|Browse %{linkStart}CI/CD examples and templates%{linkEnd}')
+          "
+        >
           <template #link="{ content }">
             <gl-link
               :href="ciExamplesHelpPagePath"
@@ -67,7 +59,11 @@ export default {
         </gl-sprintf>
       </li>
       <li>
-        <gl-sprintf :message="$options.i18n.viewSyntaxRef">
+        <gl-sprintf
+          :message="
+            s__('PipelineEditorTutorial|View %{linkStart}.gitlab-ci.yml syntax reference%{linkEnd}')
+          "
+        >
           <template #link="{ content }">
             <gl-link
               :href="ymlHelpPagePath"
@@ -81,7 +77,13 @@ export default {
         </gl-sprintf>
       </li>
       <li>
-        <gl-sprintf :message="$options.i18n.learnMore">
+        <gl-sprintf
+          :message="
+            s__(
+              'PipelineEditorTutorial|Learn more about %{linkStart}GitLab CI/CD concepts%{linkEnd}',
+            )
+          "
+        >
           <template #link="{ content }">
             <gl-link
               :href="ciHelpPagePath"
@@ -95,7 +97,13 @@ export default {
         </gl-sprintf>
       </li>
       <li>
-        <gl-sprintf :message="$options.i18n.needs">
+        <gl-sprintf
+          :message="
+            s__(
+              'PipelineEditorTutorial|Make your pipeline more efficient with the %{linkStart}Needs keyword%{linkEnd}',
+            )
+          "
+        >
           <template #link="{ content }">
             <gl-link
               :href="needsHelpPagePath"

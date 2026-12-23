@@ -1,13 +1,12 @@
 <script>
 import { GlButton } from '@gitlab/ui';
 import FileIcon from '~/vue_shared/components/file_icon.vue';
-import { createAlert } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
 import { logError } from '~/lib/logger';
 import { contentTypeMultipartFormData } from '~/lib/utils/headers';
-import { numberToHumanSize } from '~/lib/utils/number_utils';
+import { bytesToMiB, numberToHumanSize } from '~/lib/utils/number_utils';
 import { visitUrl, joinPaths } from '~/lib/utils/url_utility';
-import { __ } from '~/locale';
+import { __, sprintf } from '~/locale';
 import UploadDropzone from '~/vue_shared/components/upload_dropzone/upload_dropzone.vue';
 import CommitChangesModal from '~/repository/components/commit_changes_modal.vue';
 import { InternalEvents } from '~/tracking';
@@ -19,13 +18,6 @@ export default {
     UploadDropzone,
     FileIcon,
     CommitChangesModal,
-  },
-  i18n: {
-    REMOVE_FILE_TEXT: __('Remove file'),
-    ERROR_MESSAGE: __('Error uploading file. Please try again.'),
-    DIRECTORY_FILE_ERROR: __(
-      'Directories cannot be uploaded. Please upload a single file instead.',
-    ),
   },
   mixins: [InternalEvents.mixin()],
   props: {
@@ -79,6 +71,7 @@ export default {
       filePreviewURL: null,
       loading: false,
       hasDirectoryUploadError: false,
+      error: null,
     };
   },
   computed: {
@@ -95,6 +88,24 @@ export default {
       this.$refs[this.modalId].show();
     },
     setFile(file) {
+      this.error = null;
+
+      const fileSizeMiB = bytesToMiB(file.size);
+      const maxFileSizeMiB = gon.max_file_size;
+
+      if (maxFileSizeMiB && fileSizeMiB > maxFileSizeMiB) {
+        this.removeFile();
+        this.error = sprintf(
+          __('File is too big (%{fileSize}MiB). Max filesize: %{maxFileSize}MiB.'),
+          {
+            fileSize: fileSizeMiB.toFixed(2),
+            maxFileSize: maxFileSizeMiB,
+          },
+        );
+
+        return;
+      }
+
       this.file = file;
 
       const fileUurlReader = new FileReader();
@@ -127,6 +138,7 @@ export default {
       this.filePreviewURL = null;
     },
     submitForm(formData) {
+      this.error = null;
       return this.replacePath ? this.replaceFile(formData) : this.uploadFile(formData);
     },
     submitRequest(method, url, formData) {
@@ -151,7 +163,10 @@ export default {
             `Failed to ${this.replacePath ? 'replace' : 'upload'} file. See exception details for more information.`,
             e,
           );
-          createAlert({ message: this.$options.i18n.ERROR_MESSAGE });
+          this.error =
+            e.response?.data?.message ||
+            e.response?.data?.error ||
+            __('Error uploading file. Please try again.');
         })
         .finally(() => {
           this.loading = false;
@@ -168,6 +183,7 @@ export default {
       return this.submitRequest('post', calculatedPath, formData);
     },
     handleModalClose() {
+      this.error = null;
       this.hasDirectoryUploadError = false;
     },
   },
@@ -186,6 +202,7 @@ export default {
     :valid="isValid"
     :loading="loading"
     :empty-repo="emptyRepo"
+    :error="error"
     data-testid="upload-blob-modal"
     @close-commit-changes-modal="handleModalClose"
     @submit-form="submitForm"
@@ -214,12 +231,12 @@ export default {
             variant="confirm"
             :disabled="loading"
             @click="removeFile"
-            >{{ $options.i18n.REMOVE_FILE_TEXT }}</gl-button
+            >{{ __('Remove file') }}</gl-button
           >
         </div>
       </upload-dropzone>
       <div v-if="hasDirectoryUploadError" class="gl-mb-6 gl-text-left gl-text-danger">
-        {{ $options.i18n.DIRECTORY_FILE_ERROR }}
+        {{ __('Directories cannot be uploaded. Please upload a single file instead.') }}
       </div>
     </template>
   </commit-changes-modal>

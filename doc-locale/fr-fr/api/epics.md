@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Product Planning
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: API Epics (déprécié)
 description: "Consultez la documentation officielle de l'API GitLab pour les epics. Découvrez comment répertorier, créer, mettre à jour et supprimer des epics dans vos groupes de manière programmatique et efficace."
 ---

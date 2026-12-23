@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: AI-native features and functionality.
 title: GitLab Duo Non-Agentic features
 ---
@@ -14,6 +14,11 @@ title: GitLab Duo Non-Agentic features
 
 {{< /details >}}
 
+> [!warning]
+> GitLab Duo Pro and GitLab Duo Enterprise are no longer available for new purchase.
+> Existing subscribers can continue to use them for their current subscription term.
+> For new AI capabilities, see [GitLab Duo Agent Platform](../duo_agent_platform/_index.md).
+
 The following features are generally available on GitLab.com, GitLab Self-Managed, and GitLab Dedicated.
 They require a Premium or Ultimate subscription and one of the available add-ons.
 
@@ -22,7 +27,7 @@ are available on GitLab Self-Managed only.
 
 | Feature | GitLab Duo Pro | GitLab Duo Enterprise | GitLab Duo with Amazon Q |
 |---------|----------------|----------------------|--------------------------|
-| [Code Suggestions](../project/repository/code_suggestions/_index.md) <sup>1</sup> | {{< yes >}} | {{< yes >}} | {{< yes >}} |
+| [Code Suggestions](../project/repository/code_suggestions/_index.md)[^code-suggestions-available] | {{< yes >}} | {{< yes >}} | {{< yes >}} |
 | [GitLab Duo Non-Agentic Chat](../gitlab_duo_chat/_index.md) | {{< yes >}} | {{< yes >}} | {{< yes >}} |
 | [Code Explanation](../gitlab_duo_chat/examples.md#explain-selected-code) in IDEs | {{< yes >}} | {{< yes >}} | {{< yes >}} |
 | [Refactor Code](../gitlab_duo_chat/examples.md#refactor-code-in-the-ide) in IDEs | {{< yes >}} | {{< yes >}} | {{< yes >}} |
@@ -30,18 +35,16 @@ are available on GitLab Self-Managed only.
 | [Test Generation](../gitlab_duo_chat/examples.md#write-tests-in-the-ide) in IDEs | {{< yes >}} | {{< yes >}} | {{< yes >}} |
 | [Code Explanation](../project/repository/code_explain.md) in GitLab UI | {{< yes >}} | {{< yes >}} | {{< yes >}} |
 | [Discussion Summary](../discussions/_index.md#summarize-issue-discussions-with-gitlab-duo-chat) | {{< no >}} | {{< yes >}} | {{< yes >}} |
-| [Code Review](code_review.md) <sup>2</sup> | {{< no >}} | {{< yes >}} | {{< yes >}} |
+| [Code Review](code_review.md)[^amazon-supports-different] | {{< no >}} | {{< yes >}} | {{< yes >}} |
 | [Root Cause Analysis](../gitlab_duo_chat/examples.md#troubleshoot-failed-cicd-jobs-with-root-cause-analysis) | {{< no >}} | {{< yes >}} | {{< yes >}} |
 | [Vulnerability Explanation](../application_security/analyze/duo.md) | {{< no >}} | {{< yes >}} | {{< yes >}} |
 | [Vulnerability Resolution](../application_security/remediate/duo.md) | {{< no >}} | {{< yes >}} | {{< yes >}} |
 | [Merge Commit Message Generation](../project/merge_requests/duo_in_merge_requests.md#generate-a-merge-commit-message) | {{< no >}} | {{< yes >}} | {{< yes >}} |
 
-**Footnotes**:
-
-1. Code Suggestions is also available as part of the GitLab Duo Agent Platform, without an
-   additional add-on.
-1. Amazon Q supports a different version of this feature.
-   [View how to use Amazon Q to review code](../duo_amazon_q/_index.md#review-a-merge-request).
+[^code-suggestions-available]: Code Suggestions is also available as part of the GitLab Duo Agent Platform, without an
+    additional add-on.
+[^amazon-supports-different]: Amazon Q supports a different version of this feature.
+    [View how to use Amazon Q to review code](../duo_amazon_q/_index.md#review-a-merge-request).
 
 ## Beta and experimental features
 

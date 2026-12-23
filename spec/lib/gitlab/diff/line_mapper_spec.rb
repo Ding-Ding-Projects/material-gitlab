@@ -12,7 +12,7 @@ RSpec.describe Gitlab::Diff::LineMapper, feature_category: :code_review_workflow
   let(:diff) { diffs.first }
   let(:diff_file) { Gitlab::Diff::File.new(diff, diff_refs: commit.diff_refs, repository: repository) }
 
-  subject { described_class.new(diff_file) }
+  subject(:mapper) { described_class.new(diff_file) }
 
   describe '#old_to_new' do
     context "with a diff file" do
@@ -33,12 +33,7 @@ RSpec.describe Gitlab::Diff::LineMapper, feature_category: :code_review_workflow
           12 => 12,
           13 => nil,
           14 => nil,
-          # nil => 15,
-          # nil => 16,
-          # nil => 17,
-          # nil => 18,
-          # nil => 19,
-          # nil => 20,
+          # nil => 15..20 (new-only lines)
           15 => 21,
           16 => 22,
           17 => 23,
@@ -61,7 +56,7 @@ RSpec.describe Gitlab::Diff::LineMapper, feature_category: :code_review_workflow
 
       it 'returns the new line number for the old line number' do
         mapping.each do |old_line, new_line|
-          expect(subject.old_to_new(old_line)).to eq(new_line)
+          expect(mapper.old_to_new(old_line)).to eq(new_line)
         end
       end
     end
@@ -70,7 +65,7 @@ RSpec.describe Gitlab::Diff::LineMapper, feature_category: :code_review_workflow
       let(:diff_file) { nil }
 
       it "returns the same line number" do
-        expect(subject.old_to_new(100)).to eq(100)
+        expect(mapper.old_to_new(100)).to eq(100)
       end
     end
   end
@@ -124,7 +119,7 @@ RSpec.describe Gitlab::Diff::LineMapper, feature_category: :code_review_workflow
 
       it 'returns the old line number for the new line number' do
         mapping.each do |new_line, old_line|
-          expect(subject.new_to_old(new_line)).to eq(old_line)
+          expect(mapper.new_to_old(new_line)).to eq(old_line)
         end
       end
     end
@@ -133,7 +128,7 @@ RSpec.describe Gitlab::Diff::LineMapper, feature_category: :code_review_workflow
       let(:diff_file) { nil }
 
       it "returns the same line number" do
-        expect(subject.new_to_old(100)).to eq(100)
+        expect(mapper.new_to_old(100)).to eq(100)
       end
     end
   end

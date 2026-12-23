@@ -9,9 +9,7 @@ export default {
   name: 'UsageByMonth',
   i18n: {
     USAGE_BY_MONTH_HEADER,
-    DATA_NAME: s__('UsageQuota|Transfer data used by month'),
     MONTH: s__('UsageQuota|Month'),
-    USAGE: __('Usage'),
   },
   components: { GlAreaChart, GlSkeletonLoader },
   props: {
@@ -34,7 +32,7 @@ export default {
     formattedData() {
       return [
         {
-          name: this.$options.i18n.DATA_NAME,
+          name: s__('UsageQuota|Transfer data used by month'),
           data: this.chartData,
         },
       ];
@@ -49,7 +47,7 @@ export default {
           type: 'category',
         },
         yAxis: {
-          name: this.$options.i18n.USAGE,
+          name: __('Usage'),
           nameGap: 65,
           axisLabel: {
             formatter(value) {

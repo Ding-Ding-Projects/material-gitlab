@@ -46,11 +46,16 @@ describe('sidebar reviewers', () => {
   let pinia;
   let queryHandler;
 
-  const mockReviewersResponse = ({ canUpdate = false } = {}) => ({
+  const mockReviewersResponse = ({
+    canUpdate = false,
+    canRerequest = canUpdate,
+    duoCodeReviewDefaultLevel = null,
+  } = {}) => ({
     data: {
       namespace: {
         __typename: 'Project',
         id: 'gid://gitlab/Project/1',
+        duoCodeReviewDefaultLevel,
         issuable: {
           __typename: 'MergeRequest',
           id: 'gid://gitlab/MergeRequest/1',
@@ -61,6 +66,7 @@ describe('sidebar reviewers', () => {
           userPermissions: {
             __typename: 'MergeRequestPermissions',
             adminMergeRequest: canUpdate,
+            updateMergeRequest: canRerequest,
           },
         },
       },
@@ -81,14 +87,13 @@ describe('sidebar reviewers', () => {
 
     wrapper = shallowMountExtended(SidebarReviewers, {
       apolloProvider,
-      pinia,
+      global: { plugins: [pinia] },
       propsData: {
         issuableIid: '1',
         issuableId: 1,
         mediator,
         field: '',
         projectPath: 'projectPath',
-        changing: false,
         ...props,
       },
       provide: {
@@ -125,20 +130,45 @@ describe('sidebar reviewers', () => {
     axiosMock.restore();
   });
 
-  it.each`
+  describe.each`
     copy               | canUpdate | expected
     ${'shows'}         | ${true}   | ${true}
     ${'does not show'} | ${false}  | ${false}
-  `('$copy Assign button when canUpdate is $canUpdate', async ({ canUpdate, expected }) => {
+  `('with canUpdate $canUpdate', ({ copy, canUpdate, expected }) => {
+    beforeEach(async () => {
+      createComponent({
+        queryResponse: mockReviewersResponse({ canUpdate }),
+      });
+      await waitForPromises();
+    });
+
+    it(`${copy} Assign button`, () => {
+      expect(findAssignButton().exists()).toBe(expected);
+    });
+  });
+
+  it('allows re-requesting a review without allowing reviewer edits for users who can only update', async () => {
     createComponent({
-      queryResponse: mockReviewersResponse({ canUpdate }),
+      queryResponse: mockReviewersResponse({ canUpdate: false, canRerequest: true }),
     });
     await waitForPromises();
 
-    expect(findAssignButton().exists()).toBe(expected);
+    expect(findReviewers().props()).toMatchObject({ editable: false, canRerequest: true });
   });
 
-  it('calls the mediator when it saves the reviewers', () => {
+  // The project field is EE-only, so FOSS never queries it.
+  (IS_EE ? describe : describe.skip)('in EE', () => {
+    it('passes the default GitLab Duo Code Review level of the project', async () => {
+      createComponent({
+        queryResponse: mockReviewersResponse({ duoCodeReviewDefaultLevel: 'LITE' }),
+      });
+      await waitForPromises();
+
+      expect(findReviewers().props('duoCodeReviewDefaultLevel')).toBe('LITE');
+    });
+  });
+
+  it('calls the mediator on saving the reviewers', () => {
     createComponent();
 
     expect(mediator.saveReviewers).not.toHaveBeenCalled();
@@ -172,7 +202,7 @@ describe('sidebar reviewers', () => {
       expect(trackEventSpy).toHaveBeenCalledWith('assign_self_as_reviewer_in_mr', {}, undefined);
     });
 
-    it('calls the mediator when assign-self is emitted', async () => {
+    it('calls the mediator after assign-self is emitted', async () => {
       createComponent({
         queryResponse: mockReviewersResponse({ canUpdate: true }),
       });
@@ -195,6 +225,7 @@ describe('sidebar reviewers approval tracking', () => {
       namespace: {
         __typename: 'Project',
         id: 'gid://gitlab/Project/1',
+        duoCodeReviewDefaultLevel: null,
         issuable: {
           __typename: 'MergeRequest',
           id: 'gid://gitlab/MergeRequest/1',
@@ -218,6 +249,7 @@ describe('sidebar reviewers approval tracking', () => {
                   approved: true,
                   reviewState: 'APPROVED',
                   applicableApprovalRules: [],
+                  duoCodeReviewLastLevel: null,
                 },
               },
             ],
@@ -225,6 +257,7 @@ describe('sidebar reviewers approval tracking', () => {
           userPermissions: {
             __typename: 'MergeRequestPermissions',
             adminMergeRequest: true,
+            updateMergeRequest: true,
           },
         },
       },
@@ -253,13 +286,12 @@ describe('sidebar reviewers approval tracking', () => {
     axiosMock.restore();
   });
 
-  it.each`
+  describe.each`
     desc                        | reviewerUsername | expectedReviewer
     ${'user is a reviewer'}     | ${'root'}        | ${1}
     ${'user is not a reviewer'} | ${'other-user'}  | ${0}
-  `(
-    'tracks approval event with reviewer=$expectedReviewer when $desc',
-    async ({ reviewerUsername, expectedReviewer }) => {
+  `('when $desc', ({ reviewerUsername, expectedReviewer }) => {
+    beforeEach(async () => {
       const queryHandler = jest.fn().mockResolvedValue(mockReviewersResponse(reviewerUsername));
       const subscriptionHandler = createMockApolloSubscription();
 
@@ -273,14 +305,13 @@ describe('sidebar reviewers approval tracking', () => {
 
       wrapper = mountExtended(SidebarReviewers, {
         apolloProvider,
-        pinia,
+        global: { plugins: [pinia] },
         propsData: {
           issuableIid: '1',
           issuableId: 1,
           mediator,
           field: '',
           projectPath: 'projectPath',
-          changing: false,
         },
         provide: {
           projectPath: 'projectPath',
@@ -305,7 +336,9 @@ describe('sidebar reviewers approval tracking', () => {
       });
 
       await nextTick();
+    });
 
+    it('tracks approval event with the expected reviewer', () => {
       expect(trackEventSpy).toHaveBeenCalledWith(
         'mr_approved_from_review_drawer',
         {
@@ -315,6 +348,6 @@ describe('sidebar reviewers approval tracking', () => {
         },
         undefined,
       );
-    },
-  );
+    });
+  });
 });

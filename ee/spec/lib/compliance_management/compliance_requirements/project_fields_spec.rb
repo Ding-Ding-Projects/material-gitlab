@@ -44,6 +44,7 @@ RSpec.describe ComplianceManagement::ComplianceRequirements::ProjectFields, feat
     it 'defines expected field mappings from Registry' do
       expect(described_class::FIELD_MAPPINGS.keys).to contain_exactly(
         'default_branch_protected',
+        'default_branch_name',
         'merge_request_prevent_author_approval',
         'merge_request_prevent_committers_approval',
         'project_visibility_not_internal',
@@ -102,12 +103,40 @@ RSpec.describe ComplianceManagement::ComplianceRequirements::ProjectFields, feat
         "merge_requests_approval_rules_prevent_editing",
         "project_user_defined_variables_restricted_to_maintainers",
         "merge_requests_require_code_owner_approval",
-        "cicd_job_token_scope_enabled"
+        "cicd_job_token_scope_enabled",
+        "model_registry_access_level_configured",
+        "model_experiments_access_level_configured",
+        "duo_agentic_flow_audit_events_streaming",
+        "duo_agentic_flow_governance_oversight_configured",
+        "mcp_server_catalog_approved",
+        "delete_tools_require_approval",
+        "prompt_injection_detection_enabled",
+        "agent_instructions_documented",
+        "agent_branch_restrictions_enforced",
+        "agent_identity_composite_enforced"
       )
     end
 
     it 'returns nil for unknown fields' do
       expect(described_class.map_field(project, 'unknown_field')).to be_nil
+    end
+
+    describe 'default_branch_name' do
+      it 'returns the project default branch name' do
+        expect(described_class.map_field(project, 'default_branch_name')).to eq('main')
+      end
+
+      context 'when the project has no default branch' do
+        let(:project_without_default_branch) { build_stubbed(:project) }
+
+        before do
+          allow(project_without_default_branch).to receive(:default_branch).and_return(nil)
+        end
+
+        it 'returns nil' do
+          expect(described_class.map_field(project_without_default_branch, 'default_branch_name')).to be_nil
+        end
+      end
     end
 
     describe 'default_branch_protected' do
@@ -343,8 +372,11 @@ RSpec.describe ComplianceManagement::ComplianceRequirements::ProjectFields, feat
     end
 
     describe 'auth_sso_enabled' do
+      let_it_be(:project_without_group) { create(:project) }
+
       before do
         allow(project).to receive(:group).and_return(namespace)
+        allow(::Gitlab::Auth::Saml::Config).to receive(:sign_in_enabled?).and_return(false)
       end
 
       it 'calls Groups::SsoHelper.saml_provider_enabled? with project.group' do
@@ -353,17 +385,28 @@ RSpec.describe ComplianceManagement::ComplianceRequirements::ProjectFields, feat
         described_class.map_field(project, 'auth_sso_enabled')
       end
 
-      context 'when SAML provider is enabled' do
+      context 'when group SAML provider is enabled' do
         before do
           allow(::Groups::SsoHelper).to receive(:saml_provider_enabled?).with(project.group).and_return(true)
+          allow(::Gitlab::Auth::GroupSaml::Config).to receive(:sign_in_enabled?).and_return(true)
         end
 
         it 'returns true' do
           expect(described_class.map_field(project, 'auth_sso_enabled')).to be true
         end
+
+        context 'when group SAML sign-in is disabled under sign-in restrictions' do
+          before do
+            allow(::Gitlab::Auth::GroupSaml::Config).to receive(:sign_in_enabled?).and_return(false)
+          end
+
+          it 'returns false' do
+            expect(described_class.map_field(project, 'auth_sso_enabled')).to be false
+          end
+        end
       end
 
-      context 'when SAML provider is not enabled' do
+      context 'when group SAML provider is not enabled' do
         before do
           allow(::Groups::SsoHelper).to receive(:saml_provider_enabled?).with(project.group).and_return(false)
         end
@@ -374,10 +417,26 @@ RSpec.describe ComplianceManagement::ComplianceRequirements::ProjectFields, feat
       end
 
       context 'when project has no group' do
-        let_it_be(:project_without_group) { create(:project) }
-
         it 'returns false' do
           expect(described_class.map_field(project_without_group, 'auth_sso_enabled')).to be false
+        end
+      end
+
+      context 'when instance SAML sign-in is enabled' do
+        before do
+          allow(::Gitlab::Auth::Saml::Config).to receive(:sign_in_enabled?).and_return(true)
+        end
+
+        it 'returns true without checking group SAML' do
+          expect(::Groups::SsoHelper).not_to receive(:saml_provider_enabled?)
+
+          expect(described_class.map_field(project, 'auth_sso_enabled')).to be true
+        end
+
+        context 'when project has no group' do
+          it 'returns true' do
+            expect(described_class.map_field(project_without_group, 'auth_sso_enabled')).to be true
+          end
         end
       end
     end
@@ -558,18 +617,16 @@ RSpec.describe ComplianceManagement::ComplianceRequirements::ProjectFields, feat
       let_it_be(:pipeline) { create(:ci_pipeline, :success, project: project) }
 
       before do
-        allow(project.ci_pipelines)
-          .to receive(:newest_first)
-          .with(ref: project.default_branch)
-          .and_return(Ci::Pipeline.where(id: pipeline.id))
+        allow_next_instance_of(Ci::ProjectPipelines, project) do |project_pipelines|
+          allow(project_pipelines).to receive(:latest_in_default_branch).and_return(pipeline)
+        end
       end
 
       context 'when pipeline is nil' do
         before do
-          allow(project.ci_pipelines)
-            .to receive(:newest_first)
-            .with(ref: project.default_branch)
-            .and_return(Ci::Pipeline.none)
+          allow_next_instance_of(Ci::ProjectPipelines, project) do |project_pipelines|
+            allow(project_pipelines).to receive(:latest_in_default_branch).and_return(nil)
+          end
         end
 
         it 'returns false' do
@@ -1593,29 +1650,53 @@ RSpec.describe ComplianceManagement::ComplianceRequirements::ProjectFields, feat
 
       describe 'vulnerabilities_slo_days_over_threshold' do
         it 'returns false when there are no vulnerabilities' do
-          oldest_vulnerability = nil
-          allow(project.vulnerabilities).to receive_message_chain(:with_states, :order_created_at_desc, :with_limit,
-            :first)
-            .and_return(oldest_vulnerability)
           expect(described_class.map_field(project, 'vulnerabilities_slo_days_over_threshold')).to be false
         end
 
-        it 'returns true when there are vulnerabilities older than the threshold' do
-          oldest_vulnerability = instance_double(Vulnerability)
-          allow(oldest_vulnerability).to receive(:created_at).and_return(181.days.ago)
-          allow(project.vulnerabilities).to receive_message_chain(:with_states, :order_created_at_desc, :with_limit,
-            :first)
-            .and_return(oldest_vulnerability)
+        it 'returns true when an active vulnerability is older than the threshold' do
+          create(:vulnerability, :detected, project: project, created_at: 181.days.ago)
+
           expect(described_class.map_field(project, 'vulnerabilities_slo_days_over_threshold')).to be true
         end
 
-        it 'returns false when vulnerabilities are newer than the threshold' do
-          oldest_vulnerability = instance_double(Vulnerability)
-          allow(oldest_vulnerability).to receive(:created_at).and_return(179.days.ago)
-          allow(project.vulnerabilities).to receive_message_chain(:with_states, :order_created_at_desc, :with_limit,
-            :first)
-            .and_return(oldest_vulnerability)
+        it 'returns true when a confirmed vulnerability is older than the threshold' do
+          create(:vulnerability, :confirmed, project: project, created_at: 181.days.ago)
+
+          expect(described_class.map_field(project, 'vulnerabilities_slo_days_over_threshold')).to be true
+        end
+
+        it 'returns false when active vulnerabilities are newer than the threshold' do
+          create(:vulnerability, :detected, project: project, created_at: 179.days.ago)
+
           expect(described_class.map_field(project, 'vulnerabilities_slo_days_over_threshold')).to be false
+        end
+
+        it 'returns true when an old active vulnerability exists alongside a recent one' do
+          create(:vulnerability, :detected, project: project, created_at: 181.days.ago)
+          create(:vulnerability, :detected, project: project, created_at: 1.day.ago)
+
+          expect(described_class.map_field(project, 'vulnerabilities_slo_days_over_threshold')).to be true
+        end
+
+        it 'ignores old vulnerabilities that are resolved or dismissed' do
+          create(:vulnerability, :resolved, project: project, created_at: 181.days.ago)
+          create(:vulnerability, :dismissed, project: project, created_at: 181.days.ago)
+          create(:vulnerability, :detected, project: project, created_at: 1.day.ago)
+
+          expect(described_class.map_field(project, 'vulnerabilities_slo_days_over_threshold')).to be false
+        end
+
+        it 'ignores old active vulnerabilities in other projects' do
+          create(:vulnerability, :detected, project: group_project, created_at: 181.days.ago)
+
+          expect(described_class.map_field(project, 'vulnerabilities_slo_days_over_threshold')).to be false
+        end
+
+        it 'uses the threshold from the context' do
+          create(:vulnerability, :detected, project: project, created_at: 31.days.ago)
+
+          expect(described_class.map_field(project, 'vulnerabilities_slo_days_over_threshold', threshold: 30))
+            .to be true
         end
       end
 
@@ -1722,6 +1803,1686 @@ RSpec.describe ComplianceManagement::ComplianceRequirements::ProjectFields, feat
             self_deletion_scheduled?: false
           )
           expect(described_class.map_field(project, 'project_marked_for_deletion')).to be false
+        end
+      end
+
+      describe 'model_registry_access_level_configured' do
+        context 'when the project has no registered model versions' do
+          it 'returns not_applicable' do
+            expect(described_class.map_field(project, 'model_registry_access_level_configured'))
+              .to eq(:not_applicable)
+          end
+        end
+
+        context 'when the project has registered model versions' do
+          before do
+            create(:ml_model_versions, project: project, model: create(:ml_models, project: project),
+              candidate: nil)
+          end
+
+          using RSpec::Parameterized::TableSyntax
+
+          # PUBLIC is omitted: model feature access levels are validated to at most ENABLED.
+          where(:access_level, :expected_result) do
+            ProjectFeature::DISABLED | true
+            ProjectFeature::PRIVATE  | true
+            ProjectFeature::ENABLED  | false
+          end
+
+          with_them do
+            it 'returns the expected compliance result' do
+              project.project_feature.update!(model_registry_access_level: access_level)
+
+              expect(described_class.map_field(project, 'model_registry_access_level_configured'))
+                .to be expected_result
+            end
+          end
+        end
+      end
+
+      describe 'model_experiments_access_level_configured' do
+        context 'when the project has no recorded experiment runs' do
+          it 'returns true (not applicable)' do
+            expect(described_class.map_field(project, 'model_experiments_access_level_configured')).to be true
+          end
+        end
+
+        # Every model has a default experiment, which this control counts.
+        context 'when the project only has a model registry model' do
+          before do
+            create(:ml_models, project: project)
+          end
+
+          using RSpec::Parameterized::TableSyntax
+
+          where(:access_level, :expected_result) do
+            ProjectFeature::PRIVATE | true
+            ProjectFeature::ENABLED | false
+          end
+
+          with_them do
+            it 'returns the expected compliance result' do
+              project.project_feature.update!(model_experiments_access_level: access_level)
+
+              expect(described_class.map_field(project, 'model_experiments_access_level_configured'))
+                .to be expected_result
+            end
+          end
+        end
+
+        context 'when the project has recorded experiment runs' do
+          before do
+            create(:ml_experiments, project: project)
+          end
+
+          using RSpec::Parameterized::TableSyntax
+
+          # PUBLIC is omitted: model feature access levels are validated to at most ENABLED.
+          where(:access_level, :expected_result) do
+            ProjectFeature::DISABLED | true
+            ProjectFeature::PRIVATE  | true
+            ProjectFeature::ENABLED  | false
+          end
+
+          with_them do
+            it 'returns the expected compliance result' do
+              project.project_feature.update!(model_experiments_access_level: access_level)
+
+              expect(described_class.map_field(project, 'model_experiments_access_level_configured'))
+                .to be expected_result
+            end
+          end
+        end
+      end
+
+      describe 'duo_agentic_flow_audit_events_streaming' do
+        let_it_be(:parent_group) { create(:group) }
+        let_it_be(:subgroup) { create(:group, parent: parent_group) }
+        let_it_be(:subgroup_project) { create(:project, namespace: subgroup) }
+        let_it_be(:other_subgroup) { create(:group, parent: parent_group) }
+
+        subject(:result) { described_class.map_field(subgroup_project, 'duo_agentic_flow_audit_events_streaming') }
+
+        before do
+          allow(::Ai::DuoWorkflow).to receive(:duo_agent_platform_available?).with(subgroup).and_return(true)
+        end
+
+        context 'when the project has no group' do
+          let_it_be(:user) { create(:user, :with_namespace) }
+          let_it_be(:user_project) { create(:project, namespace: user.namespace) }
+
+          it 'returns not applicable' do
+            expect(described_class.map_field(user_project, 'duo_agentic_flow_audit_events_streaming'))
+              .to eq(:not_applicable)
+          end
+        end
+
+        context 'when the Agent Platform is disabled for the group' do
+          before do
+            allow(::Ai::DuoWorkflow).to receive(:duo_agent_platform_available?).with(subgroup).and_return(false)
+          end
+
+          it 'returns not applicable' do
+            expect(result).to eq(:not_applicable)
+          end
+
+          context 'when the group has an active destination' do
+            before do
+              create(:audit_events_group_external_streaming_destination, group: parent_group)
+            end
+
+            it 'returns not applicable' do
+              expect(result).to eq(:not_applicable)
+            end
+          end
+        end
+
+        context 'when the group has no streaming destinations' do
+          it 'returns false' do
+            expect(result).to be false
+          end
+        end
+
+        context 'when the group has only an inactive destination' do
+          before do
+            create(:audit_events_group_external_streaming_destination, :inactive, group: parent_group)
+          end
+
+          it 'returns false' do
+            expect(result).to be false
+          end
+        end
+
+        context 'when the group has an active destination with no filters' do
+          before do
+            create(:audit_events_group_external_streaming_destination, group: parent_group)
+          end
+
+          it 'returns true' do
+            expect(result).to be true
+          end
+        end
+
+        context 'when a namespace filter excludes the group' do
+          before do
+            destination = create(:audit_events_group_external_streaming_destination, group: parent_group)
+            create(:audit_events_streaming_group_namespace_filters,
+              external_streaming_destination: destination, namespace: other_subgroup)
+          end
+
+          it 'returns false' do
+            expect(result).to be false
+          end
+        end
+
+        context 'when a namespace filter targets the group itself' do
+          before do
+            destination = create(:audit_events_group_external_streaming_destination, group: parent_group)
+            create(:audit_events_streaming_group_namespace_filters,
+              external_streaming_destination: destination, namespace: subgroup)
+          end
+
+          it 'returns true' do
+            expect(result).to be true
+          end
+        end
+
+        context 'when a namespace filter targets an ancestor of the group' do
+          before do
+            destination = create(:audit_events_group_external_streaming_destination, group: parent_group)
+            create(:audit_events_streaming_group_namespace_filters,
+              external_streaming_destination: destination, namespace: parent_group)
+          end
+
+          it 'returns true' do
+            expect(result).to be true
+          end
+        end
+
+        context 'when the event type filter includes at least three core event types' do
+          before do
+            destination = create(:audit_events_group_external_streaming_destination, group: parent_group)
+            %w[duo_session_started duo_session_stopped flow_trigger_created].each do |event_type|
+              create(:audit_events_group_event_type_filters,
+                external_streaming_destination: destination, audit_event_type: event_type)
+            end
+          end
+
+          it 'returns true' do
+            expect(result).to be true
+          end
+        end
+
+        context 'when the event type filter includes fewer than three core event types' do
+          before do
+            destination = create(:audit_events_group_external_streaming_destination, group: parent_group)
+            %w[duo_session_started duo_session_stopped event_type_filters_created].each do |event_type|
+              create(:audit_events_group_event_type_filters,
+                external_streaming_destination: destination, audit_event_type: event_type)
+            end
+          end
+
+          it 'returns false' do
+            expect(result).to be false
+          end
+        end
+
+        context 'when a denylist filter covers enough core event types to drop below the minimum' do
+          before do
+            destination = create(:audit_events_group_external_streaming_destination, group: parent_group)
+            %w[duo_session_started duo_session_stopped duo_tool_call_approved flow_trigger_created].each do |event_type|
+              create(:audit_events_group_event_type_filters, kind: :deny,
+                external_streaming_destination: destination, audit_event_type: event_type)
+            end
+          end
+
+          it 'returns false' do
+            expect(result).to be false
+          end
+        end
+
+        context 'when a denylist filter covers fewer core event types than the minimum allows' do
+          before do
+            destination = create(:audit_events_group_external_streaming_destination, group: parent_group)
+            create(:audit_events_group_event_type_filters, kind: :deny,
+              external_streaming_destination: destination, audit_event_type: 'duo_session_started')
+          end
+
+          it 'returns true' do
+            expect(result).to be true
+          end
+        end
+
+        context 'when an allowlisted destination also denylists other core event types' do
+          before do
+            destination = create(:audit_events_group_external_streaming_destination, group: parent_group)
+            %w[duo_session_started duo_session_stopped flow_trigger_created].each do |event_type|
+              create(:audit_events_group_event_type_filters,
+                external_streaming_destination: destination, audit_event_type: event_type)
+            end
+
+            create(:audit_events_group_event_type_filters, kind: :deny,
+              external_streaming_destination: destination, audit_event_type: 'flow_trigger_deleted')
+          end
+
+          it 'returns true' do
+            expect(result).to be true
+          end
+        end
+
+        context 'when one destination is excluded but another qualifies' do
+          before do
+            excluded = create(:audit_events_group_external_streaming_destination, group: parent_group)
+            create(:audit_events_streaming_group_namespace_filters,
+              external_streaming_destination: excluded, namespace: other_subgroup)
+            create(:audit_events_group_external_streaming_destination, group: parent_group)
+          end
+
+          it 'returns true' do
+            expect(result).to be true
+          end
+        end
+      end
+
+      describe 'duo_agentic_flow_governance_oversight_configured' do
+        let_it_be(:root_group) { create(:group) }
+        # Reload so the cached root_ancestor.ai_settings association doesn't leak between examples.
+        let_it_be_with_reload(:project_in_group) { create(:project, namespace: root_group) }
+        let(:mcp_configured_at) { { 'duo_workflow_mcp_enabled' => Time.current.iso8601 } }
+
+        before do
+          allow(::Ai::DuoWorkflow).to receive(:duo_agent_platform_available?).with(project_in_group)
+            .and_return(true)
+        end
+
+        context 'when the project has no group (personal namespace)' do
+          let_it_be(:personal_project) { create(:project) }
+
+          it 'returns not_applicable' do
+            expect(described_class.map_field(personal_project,
+              'duo_agentic_flow_governance_oversight_configured')).to eq(:not_applicable)
+          end
+        end
+
+        context 'when the Duo Agent Platform is unavailable for the group' do
+          before do
+            allow(::Ai::DuoWorkflow).to receive(:duo_agent_platform_available?).with(project_in_group)
+              .and_return(false)
+          end
+
+          it 'returns not_applicable' do
+            expect(described_class.map_field(project_in_group,
+              'duo_agentic_flow_governance_oversight_configured')).to eq(:not_applicable)
+          end
+        end
+
+        context 'when no flow trigger exists for the project' do
+          before do
+            create(:namespace_ai_settings, namespace: root_group, configured_at: mcp_configured_at)
+          end
+
+          it 'returns false' do
+            expect(described_class.map_field(project_in_group,
+              'duo_agentic_flow_governance_oversight_configured')).to be false
+          end
+        end
+
+        context 'when the only flow trigger is inherited from the root group' do
+          before do
+            create(:ai_flow_trigger, :for_inheritance_consumer, group: root_group)
+            create(:namespace_ai_settings, namespace: root_group, configured_at: mcp_configured_at)
+          end
+
+          it 'returns true' do
+            expect(described_class.map_field(project_in_group,
+              'duo_agentic_flow_governance_oversight_configured')).to be true
+          end
+
+          context 'when ai_catalog_group_inherited_consumers is disabled' do
+            before do
+              stub_feature_flags(ai_catalog_group_inherited_consumers: false)
+            end
+
+            it 'returns false (inherited triggers do not fire)' do
+              expect(described_class.map_field(project_in_group,
+                'duo_agentic_flow_governance_oversight_configured')).to be false
+            end
+          end
+        end
+
+        context 'when the only flow trigger is inactive' do
+          before do
+            create(:ai_flow_trigger, :inactive, project: project_in_group)
+            create(:namespace_ai_settings, namespace: root_group, configured_at: mcp_configured_at)
+          end
+
+          it 'returns false' do
+            expect(described_class.map_field(project_in_group,
+              'duo_agentic_flow_governance_oversight_configured')).to be false
+          end
+        end
+
+        context 'when MCP is not explicitly configured on the root ancestor' do
+          before do
+            create(:ai_flow_trigger, project: project_in_group)
+          end
+
+          context 'when no Ai::NamespaceSetting record exists' do
+            it 'returns false' do
+              expect(described_class.map_field(project_in_group,
+                'duo_agentic_flow_governance_oversight_configured')).to be false
+            end
+          end
+
+          context 'when the record exists without any provenance' do
+            before do
+              create(:namespace_ai_settings, namespace: root_group, configured_at: {})
+            end
+
+            it 'returns false' do
+              expect(described_class.map_field(project_in_group,
+                'duo_agentic_flow_governance_oversight_configured')).to be false
+            end
+          end
+
+          context 'when provenance exists only for a different setting' do
+            before do
+              create(:namespace_ai_settings, namespace: root_group,
+                configured_at: { 'web_search_enabled' => Time.current.iso8601 })
+            end
+
+            it 'returns false' do
+              expect(described_class.map_field(project_in_group,
+                'duo_agentic_flow_governance_oversight_configured')).to be false
+            end
+          end
+        end
+
+        context 'when a flow trigger exists and MCP is explicitly configured' do
+          let(:approval_content) do
+            { actions: [{ type: 'require_approval', approvals_required: 1, user_approvers: %w[owner] }] }
+          end
+
+          before do
+            create(:ai_flow_trigger, project: project_in_group)
+            create(:namespace_ai_settings, namespace: root_group, configured_at: mcp_configured_at)
+          end
+
+          context 'when no pipeline_hooks trigger exists' do
+            it 'returns true' do
+              expect(described_class.map_field(project_in_group,
+                'duo_agentic_flow_governance_oversight_configured')).to be true
+            end
+          end
+
+          context 'when a pipeline_hooks trigger exists with a ref filter' do
+            before do
+              ref_rule = { 'field' => 'object_attributes.ref', 'operator' => 'eq', 'value' => 'main' }
+              create(:ai_flow_trigger, project: project_in_group,
+                event_types: [::Ai::FlowTrigger::EVENT_TYPES[:pipeline_hooks]],
+                filter: { 'pipeline_hooks' => { 'rules' => [ref_rule] } })
+            end
+
+            it 'returns true (scoped trigger is not broad-scope)' do
+              expect(described_class.map_field(project_in_group,
+                'duo_agentic_flow_governance_oversight_configured')).to be true
+            end
+          end
+
+          context 'when a pipeline_hooks trigger filter combines ref and other rules' do
+            using RSpec::Parameterized::TableSyntax
+
+            ref = ->(operator, value = 'main') do
+              { 'field' => 'object_attributes.ref', 'operator' => operator, 'value' => value }
+            end
+
+            default_branch = ->(value) do
+              { 'field' => 'object_attributes.default_branch', 'operator' => 'eq', 'value' => value }
+            end
+
+            status = { 'field' => 'object_attributes.status', 'operator' => 'eq', 'value' => 'failed' }
+            all_of = ->(*rules) { { 'type' => 'group', 'match' => 'all', 'rules' => rules } }
+            any_of = ->(*rules) { { 'type' => 'group', 'match' => 'any', 'rules' => rules } }
+            ref_nested_in = ->(depth) { depth.times.reduce(ref['eq']) { |rule, _| all_of[rule] } }
+            max_depth = Gitlab::FilterEvaluator::MAX_DEPTH
+
+            where(:filter, :scoped) do
+              { 'rules' => [ref['eq'], status] }                     | true
+              all_of[ref['in', %w[main stable]], status]             | true
+              any_of[ref['eq'], status]                              | false
+              any_of[ref['eq'], ref['in', %w[stable]]]               | true
+              all_of[ref['ne']]                                      | false
+              all_of[ref['not_in', %w[main]]]                        | false
+              all_of[ref['contains', 'ma']]                          | false
+              all_of[default_branch[true]]                           | true
+              all_of[default_branch[false]]                          | false
+              all_of[status, any_of[ref['eq'], ref['eq', 'stable']]] | true
+              all_of[status, any_of[ref['eq'], status]]              | false
+              any_of[ref['eq'], all_of[ref['eq', 'stable'], status]] | true
+              any_of[ref['eq'], all_of[ref['ne'], status]]           | false
+              ref_nested_in[max_depth]                               | true
+              ref_nested_in[max_depth + 1]                           | false
+            end
+
+            with_them do
+              before do
+                create(:ai_flow_trigger, project: project_in_group,
+                  event_types: [::Ai::FlowTrigger::EVENT_TYPES[:pipeline_hooks]],
+                  filter: { 'pipeline_hooks' => filter })
+              end
+
+              it 'treats the trigger as scoped only when the filter restricts the ref' do
+                expect(described_class.map_field(project_in_group,
+                  'duo_agentic_flow_governance_oversight_configured')).to be scoped
+              end
+            end
+          end
+
+          context 'when a pipeline_hooks trigger filter only covers another event type' do
+            before do
+              action_rule = { 'field' => 'action', 'operator' => 'eq', 'value' => 'created' }
+              create(:ai_flow_trigger, project: project_in_group,
+                event_types: ::Ai::FlowTrigger::EVENT_TYPES.values_at(:pipeline_hooks, :merge_request),
+                filter: { 'merge_request' => { 'rules' => [action_rule] } })
+            end
+
+            it 'returns false (pipeline_hooks events are unfiltered)' do
+              expect(described_class.map_field(project_in_group,
+                'duo_agentic_flow_governance_oversight_configured')).to be false
+            end
+          end
+
+          context 'when a stored pipeline_hooks filter has a malformed shape' do
+            using RSpec::Parameterized::TableSyntax
+
+            where(pipeline_filter: [%w[main], { 'rules' => %w[main] }])
+
+            with_them do
+              before do
+                trigger = create(:ai_flow_trigger, project: project_in_group,
+                  event_types: [::Ai::FlowTrigger::EVENT_TYPES[:pipeline_hooks]])
+                # Bypasses the JSON schema validation to simulate a malformed stored filter.
+                trigger.update_column(:filter, { 'pipeline_hooks' => pipeline_filter })
+              end
+
+              it 'treats the trigger as broad-scope' do
+                expect(described_class.map_field(project_in_group,
+                  'duo_agentic_flow_governance_oversight_configured')).to be false
+              end
+            end
+          end
+
+          context 'when an autonomous scheduled trigger exists' do
+            include_context 'with scheduled triggers available'
+
+            let(:rules_data) do
+              [{ type: :any_merge_request, content: { type: 'any_merge_request', branches: [], commits: 'any' } }]
+            end
+
+            let!(:trigger) { create(:ai_flow_trigger, :autonomous, project: project_in_group) }
+
+            context 'when no approval policy exists' do
+              it 'returns false (autonomous trigger without approval policy)' do
+                expect(described_class.map_field(project_in_group,
+                  'duo_agentic_flow_governance_oversight_configured')).to be false
+              end
+            end
+
+            context 'when an enforced approval policy covers all protected branches' do
+              before do
+                create(:security_policy, linked_projects: [project_in_group], content: approval_content,
+                  approval_policy_rules_data: rules_data)
+              end
+
+              it 'returns true' do
+                expect(described_class.map_field(project_in_group,
+                  'duo_agentic_flow_governance_oversight_configured')).to be true
+              end
+            end
+
+            context "when the approval policy lets the trigger's service account bypass it" do
+              before do
+                create(:security_policy, linked_projects: [project_in_group], content: approval_content,
+                  approval_policy_rules_data: rules_data,
+                  bypass_service_account_ids: [trigger.autonomous_service_account_id])
+              end
+
+              it 'returns false (the agent can skip the approval)' do
+                expect(described_class.map_field(project_in_group,
+                  'duo_agentic_flow_governance_oversight_configured')).to be false
+              end
+            end
+
+            context 'when the approval policy lets a different service account bypass it' do
+              before do
+                create(:security_policy, linked_projects: [project_in_group], content: approval_content,
+                  approval_policy_rules_data: rules_data, bypass_service_account_ids: [create(:service_account).id])
+              end
+
+              it 'returns true' do
+                expect(described_class.map_field(project_in_group,
+                  'duo_agentic_flow_governance_oversight_configured')).to be true
+              end
+            end
+          end
+
+          context 'when an inherited group pipeline_hooks trigger exists without a ref filter' do
+            before do
+              create(:ai_flow_trigger, :for_inheritance_consumer, group: root_group,
+                event_types: [::Ai::FlowTrigger::EVENT_TYPES[:pipeline_hooks]])
+            end
+
+            it 'returns false (broad-scope inherited trigger without approval policy)' do
+              expect(described_class.map_field(project_in_group,
+                'duo_agentic_flow_governance_oversight_configured')).to be false
+            end
+          end
+
+          context 'when an inactive pipeline_hooks trigger exists without a ref filter' do
+            before do
+              create(:ai_flow_trigger, :inactive, project: project_in_group,
+                event_types: [::Ai::FlowTrigger::EVENT_TYPES[:pipeline_hooks]],
+                filter: {})
+            end
+
+            it 'returns true (inactive triggers do not require an approval policy)' do
+              expect(described_class.map_field(project_in_group,
+                'duo_agentic_flow_governance_oversight_configured')).to be true
+            end
+          end
+
+          context 'when a pipeline_hooks trigger exists without a ref filter' do
+            let(:rule_content) { { type: 'any_merge_request', branches: [], commits: 'any' } }
+
+            let!(:trigger) do
+              create(:ai_flow_trigger, project: project_in_group,
+                event_types: [::Ai::FlowTrigger::EVENT_TYPES[:pipeline_hooks]],
+                filter: {})
+            end
+
+            context 'when no approval policy exists' do
+              it 'returns false (broad-scope trigger without approval policy)' do
+                expect(described_class.map_field(project_in_group,
+                  'duo_agentic_flow_governance_oversight_configured')).to be false
+              end
+            end
+
+            context 'when an enforced approval policy covers all protected branches' do
+              before do
+                create(:security_policy, linked_projects: [project_in_group], content: approval_content,
+                  approval_policy_rules_data: [{ type: :any_merge_request, content: rule_content }])
+              end
+
+              it 'returns true' do
+                expect(described_class.map_field(project_in_group,
+                  'duo_agentic_flow_governance_oversight_configured')).to be true
+              end
+            end
+
+            context "when the approval policy lets the trigger's service account bypass it" do
+              before do
+                create(:security_policy, linked_projects: [project_in_group], content: approval_content,
+                  approval_policy_rules_data: [{ type: :any_merge_request, content: rule_content }],
+                  bypass_service_account_ids: [trigger.user_id])
+              end
+
+              it 'returns false (the agent can skip the approval)' do
+                expect(described_class.map_field(project_in_group,
+                  'duo_agentic_flow_governance_oversight_configured')).to be false
+              end
+
+              context 'when another approval policy cannot be bypassed' do
+                before do
+                  create(:security_policy, linked_projects: [project_in_group], content: approval_content,
+                    approval_policy_rules_data: [{ type: :any_merge_request, content: rule_content }])
+                end
+
+                it 'returns true (the other policy still requires an approval)' do
+                  expect(described_class.map_field(project_in_group,
+                    'duo_agentic_flow_governance_oversight_configured')).to be true
+                end
+              end
+            end
+
+            context 'when an enforced approval policy uses branch_type protected' do
+              before do
+                create(:security_policy, linked_projects: [project_in_group], content: approval_content,
+                  approval_policy_rules_data: [{
+                    type: :any_merge_request,
+                    content: rule_content.except(:branches).merge(branch_type: 'protected')
+                  }])
+              end
+
+              it 'returns true' do
+                expect(described_class.map_field(project_in_group,
+                  'duo_agentic_flow_governance_oversight_configured')).to be true
+              end
+            end
+
+            context 'when the only approval policy is in warn mode' do
+              before do
+                create(:security_policy, linked_projects: [project_in_group],
+                  content: approval_content.merge(enforcement_type: 'warn'),
+                  approval_policy_rules_data: [{ type: :any_merge_request, content: rule_content }])
+              end
+
+              it 'returns false (warn mode does not gate merges)' do
+                expect(described_class.map_field(project_in_group,
+                  'duo_agentic_flow_governance_oversight_configured')).to be false
+              end
+            end
+
+            context 'when the approval policy only covers specific branches' do
+              before do
+                create(:security_policy, linked_projects: [project_in_group], content: approval_content,
+                  approval_policy_rules_data: [
+                    { type: :any_merge_request, content: rule_content.merge(branches: %w[release/*]) }
+                  ])
+              end
+
+              it 'returns false (trigger runs on every branch)' do
+                expect(described_class.map_field(project_in_group,
+                  'duo_agentic_flow_governance_oversight_configured')).to be false
+              end
+            end
+
+            context 'when the approval policy rule is deleted' do
+              before do
+                policy = create(:security_policy, linked_projects: [project_in_group], content: approval_content)
+                create(:approval_policy_rule, :any_merge_request, :deleted, security_policy: policy)
+              end
+
+              it 'returns false' do
+                expect(described_class.map_field(project_in_group,
+                  'duo_agentic_flow_governance_oversight_configured')).to be false
+              end
+            end
+
+            context 'when the approval policy may not require an approval on every merge request' do
+              using RSpec::Parameterized::TableSyntax
+
+              any_mr = { type: 'any_merge_request', branches: [], commits: 'any' }
+              unsigned_mr = any_mr.merge(commits: 'unsigned')
+              excepted_mr = any_mr.merge(branch_exceptions: %w[main])
+              excepted_protected_mr = any_mr.except(:branches)
+                .merge(branch_type: 'protected', branch_exceptions: %w[main])
+              wildcard_mr = any_mr.merge(branches: %w[*])
+              mixed_wildcard_mr = any_mr.merge(branches: %w[main *])
+              excepted_wildcard_mr = wildcard_mr.merge(branch_exceptions: %w[main])
+              default_branch_mr = any_mr.except(:branches).merge(branch_type: 'default')
+              scan_finding = {
+                type: 'scan_finding', branches: [], scanners: %w[sast], vulnerabilities_allowed: 0,
+                severity_levels: %w[critical], vulnerability_states: %w[detected]
+              }
+              scan_finding_any_mr = scan_finding.merge(commits: 'any')
+              license_finding = {
+                type: 'license_finding', branches: [], match_on_inclusion_license: true,
+                license_types: %w[MIT], license_states: %w[detected]
+              }
+              approval = ->(count) do
+                { type: 'require_approval', approvals_required: count, user_approvers: %w[owner] }
+              end
+              one_approval = { actions: [approval[1]] }
+              mixed_approvals = { actions: [approval[0], approval[1]] }
+              zero_approvals = { actions: [approval[0]] }
+              bot_message_only = { actions: [{ type: 'send_bot_message', enabled: true }] }
+              settings_only = { approval_settings: { block_branch_modification: true } }
+              branch_bypass = one_approval.merge(
+                bypass_settings: { branches: [{ source: { pattern: '*' }, target: { name: 'main' } }] }
+              )
+
+              where(:policy_content, :rule, :gated) do
+                one_approval     | any_mr                | true
+                mixed_approvals  | any_mr                | true
+                one_approval     | scan_finding          | false
+                one_approval     | license_finding       | false
+                one_approval     | scan_finding_any_mr   | false
+                one_approval     | unsigned_mr           | false
+                bot_message_only | any_mr                | false
+                zero_approvals   | any_mr                | false
+                settings_only    | any_mr                | false
+                one_approval     | excepted_mr           | false
+                one_approval     | excepted_protected_mr | false
+                one_approval     | wildcard_mr           | true
+                one_approval     | mixed_wildcard_mr     | true
+                one_approval     | excepted_wildcard_mr  | false
+                one_approval     | default_branch_mr     | false
+                branch_bypass    | any_mr                | false
+              end
+
+              with_them do
+                before do
+                  create(:security_policy, linked_projects: [project_in_group], content: policy_content,
+                    approval_policy_rules_data: [{ type: rule[:type], content: rule }])
+                end
+
+                it 'counts the policy as a gate only when every merge request needs an approval' do
+                  expect(described_class.map_field(project_in_group,
+                    'duo_agentic_flow_governance_oversight_configured')).to be gated
+                end
+              end
+            end
+          end
+        end
+
+        it 'loads the flow triggers only once' do
+          create(:ai_flow_trigger, project: project_in_group)
+          create(:namespace_ai_settings, namespace: root_group, configured_at: mcp_configured_at)
+
+          recorder = ActiveRecord::QueryRecorder.new do
+            described_class.map_field(project_in_group, 'duo_agentic_flow_governance_oversight_configured')
+          end
+
+          expect(recorder.log.count { |q| q.include?('"ai_flow_triggers"') }).to eq(1)
+        end
+
+        it 'does not load trigger service accounts for a policy that fails the rule check' do
+          create(:namespace_ai_settings, namespace: root_group, configured_at: mcp_configured_at)
+          create(:ai_flow_trigger, :for_catalog_consumer, project: project_in_group,
+            event_types: [::Ai::FlowTrigger::EVENT_TYPES[:pipeline_hooks]])
+          unsigned_rule = { type: 'any_merge_request', branches: [], commits: 'unsigned' }
+          create(:security_policy, linked_projects: [project_in_group],
+            content: { actions: [{ type: 'require_approval', approvals_required: 1, user_approvers: %w[owner] }] },
+            approval_policy_rules_data: [{ type: :any_merge_request, content: unsigned_rule }],
+            bypass_service_account_ids: [create(:service_account).id])
+
+          recorder = ActiveRecord::QueryRecorder.new do
+            described_class.map_field(project_in_group, 'duo_agentic_flow_governance_oversight_configured')
+          end
+
+          expect(recorder.log.count { |q| q.include?('FROM "ai_catalog_item_consumers" WHERE') }).to eq(0)
+        end
+      end
+
+      describe 'mcp_server_catalog_approved' do
+        let_it_be(:mcp_group) { create(:group) }
+        let_it_be(:organization) { mcp_group.organization }
+        let_it_be(:catalog_server) do
+          create(:ai_catalog_mcp_server, organization: organization, url: 'https://mcp.example.com/approved')
+        end
+
+        let(:mcp_json) { nil }
+        let(:repo_files) { mcp_json ? { '.gitlab/duo/mcp.json' => mcp_json } : { 'README.md' => 'readme' } }
+        let(:mcp_project) { create(:project, :custom_repo, namespace: mcp_group, files: repo_files) }
+
+        subject(:result) { described_class.map_field(mcp_project, 'mcp_server_catalog_approved') }
+
+        before do
+          allow(::Ai::DuoWorkflow).to receive(:duo_agent_platform_available?).with(mcp_group).and_return(true)
+        end
+
+        def mcp_json_with_urls(*urls)
+          servers = urls.each_with_index.to_h { |url, index| ["server-#{index}", { 'type' => 'http', 'url' => url }] }
+
+          Gitlab::Json.dump('mcpServers' => servers)
+        end
+
+        def build_agent_version(server_ids, version: '1.0.0')
+          build(:ai_catalog_agent_version, item: nil, version: version, definition: {
+            'system_prompt' => 'Test prompt',
+            'tools' => [],
+            'user_prompt' => '',
+            'mcp_servers' => server_ids
+          })
+        end
+
+        def enable_agent_with_mcp_servers(server_ids, enabled: true, pinned_version_prefix: nil)
+          agent = create(:ai_catalog_agent, organization: organization, versions: [build_agent_version(server_ids)])
+          create(:ai_catalog_item_consumer, project: mcp_project, item: agent, enabled: enabled,
+            pinned_version_prefix: pinned_version_prefix)
+        end
+
+        context 'when the project is in a personal namespace' do
+          let_it_be(:user) { create(:user, :with_namespace) }
+          let_it_be(:user_project) { create(:project, namespace: user.namespace) }
+
+          it 'returns not_applicable' do
+            expect(described_class.map_field(user_project, 'mcp_server_catalog_approved')).to eq(:not_applicable)
+          end
+        end
+
+        context 'when the Agent Platform is disabled for the group' do
+          let(:mcp_json) { mcp_json_with_urls('https://mcp.example.com/unknown') }
+
+          before do
+            allow(::Ai::DuoWorkflow).to receive(:duo_agent_platform_available?).with(mcp_group).and_return(false)
+          end
+
+          it 'returns not_applicable' do
+            expect(result).to eq(:not_applicable)
+          end
+        end
+
+        context 'when no MCP servers are referenced' do
+          it 'returns true' do
+            expect(result).to be true
+          end
+        end
+
+        context 'when the project has no repository' do
+          let_it_be(:mcp_project) { create(:project, namespace: mcp_group) }
+
+          it 'returns true' do
+            expect(result).to be true
+          end
+        end
+
+        context 'with .gitlab/duo/mcp.json' do
+          context 'when every server URL has a catalog entry' do
+            let(:mcp_json) { mcp_json_with_urls(catalog_server.url) }
+
+            it 'returns true' do
+              expect(result).to be true
+            end
+          end
+
+          context 'when a server URL has no catalog entry' do
+            let(:mcp_json) { mcp_json_with_urls(catalog_server.url, 'https://mcp.example.com/unknown') }
+
+            it 'returns false' do
+              expect(result).to be false
+            end
+          end
+
+          context 'when the matching catalog entry belongs to another organization' do
+            let_it_be(:other_org_server) do
+              create(:ai_catalog_mcp_server, organization: create(:organization), url: 'https://mcp.example.com/other-org')
+            end
+
+            let(:mcp_json) { mcp_json_with_urls(other_org_server.url) }
+
+            it 'returns false' do
+              expect(result).to be false
+            end
+          end
+
+          context 'when the matching catalog entry is blocked for an ancestor group' do
+            let(:mcp_json) { mcp_json_with_urls(catalog_server.url) }
+
+            before do
+              create(:ai_catalog_mcp_server_block, organization: organization, namespace: mcp_group,
+                mcp_server: catalog_server)
+            end
+
+            it 'returns false' do
+              expect(result).to be false
+            end
+          end
+
+          context 'when the matching catalog entry is blocked for the project' do
+            let(:mcp_json) { mcp_json_with_urls(catalog_server.url) }
+
+            before do
+              create(:ai_catalog_mcp_server_block, organization: organization,
+                namespace: mcp_project.project_namespace, mcp_server: catalog_server)
+            end
+
+            it 'returns false' do
+              expect(result).to be false
+            end
+          end
+
+          context 'when only stdio servers without a URL are configured' do
+            let(:mcp_json) do
+              Gitlab::Json.dump('mcpServers' => { 'local' => { 'type' => 'stdio', 'command' => 'npx' } })
+            end
+
+            it 'returns true' do
+              expect(result).to be true
+            end
+          end
+
+          context 'when the file has no mcpServers key' do
+            let(:mcp_json) { '{}' }
+
+            it 'returns true' do
+              expect(result).to be true
+            end
+          end
+
+          context 'when the file is not valid JSON' do
+            let(:mcp_json) { '{ "mcpServers": ' }
+
+            it 'returns false' do
+              expect(result).to be false
+            end
+          end
+
+          context 'when mcpServers is not an object' do
+            let(:mcp_json) { Gitlab::Json.dump('mcpServers' => [catalog_server.url]) }
+
+            it 'returns false' do
+              expect(result).to be false
+            end
+          end
+
+          context 'when the file is empty' do
+            let(:mcp_json) { '' }
+
+            it 'returns true' do
+              expect(result).to be true
+            end
+          end
+
+          context 'when the file is not a JSON object' do
+            let(:mcp_json) { Gitlab::Json.dump([catalog_server.url]) }
+
+            it 'returns false' do
+              expect(result).to be false
+            end
+          end
+
+          context 'when a server entry is not an object' do
+            let(:mcp_json) do
+              Gitlab::Json.dump('mcpServers' => {
+                'invalid' => 'https://mcp.example.com/unknown',
+                'approved' => { 'type' => 'http', 'url' => catalog_server.url }
+              })
+            end
+
+            it 'ignores the entry and returns true' do
+              expect(result).to be true
+            end
+          end
+
+          context 'when the file is larger than the size limit' do
+            let(:mcp_json) { mcp_json_with_urls(catalog_server.url) }
+
+            before do
+              stub_const("#{described_class}::MCP_WORKSPACE_CONFIG_MAX_BYTES", 10)
+            end
+
+            it 'returns false without loading the whole blob' do
+              expect(mcp_project.repository).to receive(:blob_at)
+                .with(mcp_project.default_branch, '.gitlab/duo/mcp.json', limit: 10).and_call_original
+
+              expect(result).to be false
+            end
+          end
+        end
+
+        context 'with agent configurations' do
+          context 'when every agent MCP server has a catalog entry' do
+            before do
+              enable_agent_with_mcp_servers([catalog_server.id])
+            end
+
+            it 'returns true' do
+              expect(result).to be true
+            end
+          end
+
+          context 'when an agent references an MCP server that is no longer in the catalog' do
+            before do
+              enable_agent_with_mcp_servers([catalog_server.id, non_existing_record_id])
+            end
+
+            it 'returns false' do
+              expect(result).to be false
+            end
+          end
+
+          context 'when an agent MCP server is blocked for the group' do
+            before do
+              enable_agent_with_mcp_servers([catalog_server.id])
+              create(:ai_catalog_mcp_server_block, organization: organization, namespace: mcp_group,
+                mcp_server: catalog_server)
+            end
+
+            it 'returns false' do
+              expect(result).to be false
+            end
+          end
+
+          context 'when a disabled agent references an MCP server that is not in the catalog' do
+            before do
+              enable_agent_with_mcp_servers([non_existing_record_id], enabled: false)
+            end
+
+            it 'returns true' do
+              expect(result).to be true
+            end
+          end
+
+          context 'when an enabled agent has no resolvable version' do
+            before do
+              consumer = enable_agent_with_mcp_servers([non_existing_record_id])
+              consumer.item.update_column(:latest_version_id, nil)
+            end
+
+            it 'returns true' do
+              expect(result).to be true
+            end
+          end
+        end
+
+        context 'with an agent consumer pinned to a version' do
+          let(:old_version) do
+            build(:ai_catalog_agent_version, item: nil, version: '1.0.0', definition: {
+              'system_prompt' => 'Test prompt', 'tools' => [], 'user_prompt' => '',
+              'mcp_servers' => old_server_ids
+            })
+          end
+
+          let(:new_version) do
+            build(:ai_catalog_agent_version, item: nil, version: '2.0.0', definition: {
+              'system_prompt' => 'Test prompt', 'tools' => [], 'user_prompt' => '',
+              'mcp_servers' => new_server_ids
+            })
+          end
+
+          before do
+            agent = create(:ai_catalog_agent, organization: organization, versions: [old_version, new_version])
+            agent.update!(latest_version: new_version)
+            create(:ai_catalog_item_consumer, project: mcp_project, item: agent, pinned_version_prefix: '1.0.0')
+          end
+
+          context 'when the pinned version references only catalog servers' do
+            let(:old_server_ids) { [catalog_server.id] }
+            let(:new_server_ids) { [non_existing_record_id] }
+
+            it 'ignores the latest version and returns true' do
+              expect(result).to be true
+            end
+          end
+
+          context 'when the pinned version references a server that is not in the catalog' do
+            let(:old_server_ids) { [non_existing_record_id] }
+            let(:new_server_ids) { [catalog_server.id] }
+
+            it 'ignores the latest version and returns false' do
+              expect(result).to be false
+            end
+          end
+        end
+
+        context 'with an agent consumer pinned to a version that does not exist' do
+          before do
+            enable_agent_with_mcp_servers([non_existing_record_id], pinned_version_prefix: '9.9.9')
+          end
+
+          it 'ignores the latest version and returns true without tracking the missing version' do
+            expect(Gitlab::ErrorTracking).not_to receive(:track_and_raise_for_dev_exception)
+
+            expect(result).to be true
+          end
+        end
+
+        context 'when the pinned version number only exists on a different agent' do
+          before do
+            enable_agent_with_mcp_servers([catalog_server.id], pinned_version_prefix: '2.0.0')
+            create(:ai_catalog_agent, organization: organization,
+              versions: [build_agent_version([non_existing_record_id], version: '2.0.0')])
+          end
+
+          it 'ignores the other agent version and returns true' do
+            expect(result).to be true
+          end
+        end
+
+        context 'with both a pinned and an unpinned agent consumer' do
+          it 'returns false when only the pinned agent references a server that is not in the catalog' do
+            enable_agent_with_mcp_servers([non_existing_record_id], pinned_version_prefix: '1.0.0')
+            enable_agent_with_mcp_servers([catalog_server.id])
+
+            expect(result).to be false
+          end
+
+          it 'returns false when only the unpinned agent references a server that is not in the catalog' do
+            enable_agent_with_mcp_servers([catalog_server.id], pinned_version_prefix: '1.0.0')
+            enable_agent_with_mcp_servers([non_existing_record_id])
+
+            expect(result).to be false
+          end
+        end
+
+        it 'resolves pinned versions without a query per consumer' do
+          enable_agent_with_mcp_servers([catalog_server.id], pinned_version_prefix: '1.0.0')
+
+          control = ActiveRecord::QueryRecorder.new do
+            described_class.map_field(mcp_project, 'mcp_server_catalog_approved')
+          end
+
+          enable_agent_with_mcp_servers([catalog_server.id], pinned_version_prefix: '1.0.0')
+          enable_agent_with_mcp_servers([catalog_server.id], pinned_version_prefix: '1.0.0')
+
+          expect { described_class.map_field(mcp_project, 'mcp_server_catalog_approved') }
+            .not_to exceed_query_limit(control)
+        end
+
+        context 'when both agent configurations and mcp.json reference approved servers' do
+          let_it_be(:second_server) do
+            create(:ai_catalog_mcp_server, organization: organization, url: 'https://mcp.example.com/second')
+          end
+
+          let(:mcp_json) { mcp_json_with_urls(second_server.url) }
+
+          before do
+            enable_agent_with_mcp_servers([catalog_server.id])
+          end
+
+          it 'returns true' do
+            expect(result).to be true
+          end
+
+          it 'returns false when the mcp.json server is blocked' do
+            create(:ai_catalog_mcp_server_block, organization: organization, namespace: mcp_group,
+              mcp_server: second_server)
+
+            expect(result).to be false
+          end
+
+          it 'returns false when the agent server is blocked' do
+            create(:ai_catalog_mcp_server_block, organization: organization, namespace: mcp_group,
+              mcp_server: catalog_server)
+
+            expect(result).to be false
+          end
+        end
+      end
+
+      describe 'delete_tools_require_approval' do
+        let_it_be(:group) { create(:group) }
+        let_it_be(:project) { create(:project, namespace: group) }
+
+        subject(:result) { described_class.map_field(project, 'delete_tools_require_approval') }
+
+        before do
+          allow(::Ai::DuoWorkflow).to receive(:duo_agent_platform_available?).with(group).and_return(true)
+          allow(Ai::ToolRules::GovernedMcpTools).to receive(:for).and_return(Ai::ToolRules::GovernedMcpTools.none)
+
+          # Pin the shipped defaults: local, background and messaging tool governance and fail-closed are all off.
+          stub_feature_flags(
+            duo_workflow_local_tool_governance: false,
+            duo_workflow_background_tool_governance: false,
+            duo_workflow_background_fail_closed: false,
+            duo_tool_governance_messaging_surface: false
+          )
+        end
+
+        def create_rule(tool_name, namespace: project.root_ancestor, project: nil, **access_levels)
+          create(:ai_tool_rule, tool_name: tool_name, namespace: namespace, project: project, **access_levels)
+        end
+
+        context 'when the project has no group' do
+          let_it_be(:user) { create(:user, :with_namespace) }
+          let_it_be(:user_project) { create(:project, namespace: user.namespace) }
+
+          it 'returns :not_applicable' do
+            expect(described_class.map_field(user_project, 'delete_tools_require_approval')).to eq(:not_applicable)
+          end
+        end
+
+        context 'when the Agent Platform is disabled for the group' do
+          before do
+            allow(::Ai::DuoWorkflow).to receive(:duo_agent_platform_available?).with(group).and_return(false)
+          end
+
+          it 'returns :not_applicable' do
+            expect(result).to eq(:not_applicable)
+          end
+
+          it 'returns :not_applicable even when every Delete tool is denied on the background surface' do
+            create_rule('run_command', background_access: :deny)
+            create_rule('run_git_command', background_access: :deny)
+
+            expect(result).to eq(:not_applicable)
+          end
+        end
+
+        context 'when no delete tools are governed' do
+          before do
+            allow(described_class).to receive(:delete_category_tool_names).and_return([])
+          end
+
+          it 'returns :not_applicable' do
+            expect(result).to eq(:not_applicable)
+          end
+        end
+
+        context 'when no rules are configured' do
+          it 'returns true because unset delete tools default to ask' do
+            expect(result).to be true
+          end
+        end
+
+        context 'when a delete-category tool is set to always allow on the web surface' do
+          before do
+            create_rule('run_command', web_access: :allow)
+          end
+
+          it 'returns false' do
+            expect(result).to be false
+          end
+        end
+
+        context 'when a delete-category tool is set to always allow on the local surface only' do
+          before do
+            create_rule('run_git_command', local_access: :allow)
+          end
+
+          it 'returns true while local tool governance is off, because local rules are not enforced' do
+            expect(result).to be true
+          end
+
+          it 'returns false while local tool governance is on' do
+            stub_feature_flags(duo_workflow_local_tool_governance: true)
+
+            expect(result).to be false
+          end
+        end
+
+        context 'when a delete-category tool is set to always allow on the background surface only' do
+          before do
+            create_rule('run_command', background_access: :allow)
+          end
+
+          it 'returns true while background tool governance is off, because background flows use the web rules' do
+            expect(result).to be true
+          end
+
+          it 'returns false while background tool governance is on' do
+            stub_feature_flags(duo_workflow_background_tool_governance: true)
+
+            expect(result).to be false
+          end
+        end
+
+        context 'when a delete-category tool is set to always allow on the messaging surface only' do
+          before do
+            create_rule('run_command', web_access: :ask, messaging_access: :allow)
+          end
+
+          it 'returns true while the messaging surface is off, because Slack uses the web rules' do
+            expect(result).to be true
+          end
+
+          it 'returns false while the messaging surface is on' do
+            stub_feature_flags(duo_tool_governance_messaging_surface: true)
+
+            expect(result).to be false
+          end
+        end
+
+        context 'when background tool governance is on' do
+          before do
+            stub_feature_flags(duo_workflow_background_tool_governance: true)
+          end
+
+          context 'when delete-category tools have no background rule' do
+            it 'returns false because an unset ask resolves to allow in a background flow' do
+              expect(result).to be false
+            end
+          end
+
+          context 'when delete-category tools are denied on the background surface' do
+            before do
+              create_rule('run_command', background_access: :deny)
+              create_rule('run_git_command', background_access: :deny)
+            end
+
+            it 'returns true' do
+              expect(result).to be true
+            end
+          end
+
+          context 'when background fail-closed is also on' do
+            before do
+              stub_feature_flags(duo_workflow_background_fail_closed: true)
+            end
+
+            it 'returns true because unset delete tools are denied in a background flow' do
+              expect(result).to be true
+            end
+          end
+        end
+
+        context 'when the namespace allows a delete tool on local and a project rule sets only web' do
+          before do
+            stub_feature_flags(duo_workflow_local_tool_governance: true)
+
+            create_rule('run_command', local_access: :allow)
+            create_rule('run_command', namespace: project.namespace, project: project, web_access: :ask)
+          end
+
+          it 'returns false because the local surface is resolved on its own' do
+            expect(result).to be false
+          end
+        end
+
+        context 'when delete-category tools are set to always ask or always deny' do
+          before do
+            create_rule('run_command', web_access: :ask, local_access: :deny, background_access: :deny)
+            create_rule('run_git_command', web_access: :deny, background_access: :deny)
+          end
+
+          it 'returns true' do
+            expect(result).to be true
+          end
+        end
+
+        context 'when a write-category tool is set to always allow' do
+          before do
+            create_rule('create_issue', web_access: :allow)
+            create_rule('run_command', background_access: :deny)
+            create_rule('run_git_command', background_access: :deny)
+          end
+
+          it 'returns true' do
+            expect(result).to be true
+          end
+        end
+
+        context 'when a project-level rule sets a delete-category tool to always allow' do
+          before do
+            create_rule('run_command', namespace: project.namespace, project: project, web_access: :allow)
+          end
+
+          it 'returns false' do
+            expect(result).to be false
+          end
+        end
+
+        context 'when the project-level rule is stricter than the namespace-level rule' do
+          before do
+            create_rule('run_command', web_access: :allow, background_access: :deny)
+            create_rule('run_command', namespace: project.namespace, project: project,
+              web_access: :deny, background_access: :deny)
+            create_rule('run_git_command', background_access: :deny)
+          end
+
+          it 'returns true because the stricter project rule wins' do
+            expect(result).to be true
+          end
+        end
+
+        context 'when the project-level rule is looser than the namespace-level rule' do
+          before do
+            create_rule('run_command', web_access: :deny, background_access: :deny)
+            create_rule('run_git_command', background_access: :deny)
+
+            # Data that predates the validation can still hold a looser project rule.
+            rule = build(:ai_tool_rule, tool_name: 'run_command', namespace: project.namespace,
+              project: project, web_access: :allow)
+            rule.save!(validate: false)
+          end
+
+          it 'returns true because a project rule cannot loosen the namespace rule' do
+            expect(result).to be true
+          end
+        end
+
+        context 'when the MCP server serves governed tools' do
+          let(:mcp_tools) do
+            instance_double(
+              Ai::ToolRules::GovernedMcpTools,
+              empty?: false,
+              rulable_names: %w[delete_everything read_something],
+              identities_for: []
+            )
+          end
+
+          before do
+            allow(mcp_tools).to receive(:action_type_for).with('delete_everything').and_return(:destroy)
+            allow(mcp_tools).to receive(:action_type_for).with('read_something').and_return(:read)
+            allow(Ai::ToolRules::GovernedMcpTools).to receive(:for).with(group).and_return(mcp_tools)
+          end
+
+          it 'returns false when a destructive MCP tool is set to always allow' do
+            create_rule('delete_everything', web_access: :allow)
+
+            expect(result).to be false
+          end
+
+          it 'returns true when destructive MCP tools are not set to always allow' do
+            create_rule('run_command', background_access: :deny)
+            create_rule('run_git_command', background_access: :deny)
+            create_rule('delete_everything', web_access: :deny, background_access: :deny)
+            create_rule('read_something', web_access: :allow)
+
+            expect(result).to be true
+          end
+        end
+      end
+
+      describe 'prompt_injection_detection_enabled' do
+        let_it_be(:root_group) { create(:group) }
+        let_it_be(:subgroup) { create(:group, parent: root_group) }
+        # Reload so the cached root_ancestor.ai_settings association doesn't leak between examples.
+        let_it_be_with_reload(:subgroup_project) { create(:project, namespace: subgroup) }
+
+        subject(:result) { described_class.map_field(subgroup_project, 'prompt_injection_detection_enabled') }
+
+        before do
+          stub_feature_flags(ai_prompt_scanning: root_group)
+          allow(::Ai::DuoWorkflow).to receive(:duo_agent_platform_available?).with(subgroup).and_return(true)
+        end
+
+        context 'when the project has no group' do
+          let_it_be(:user) { create(:user, :with_namespace) }
+          let_it_be(:user_project) { create(:project, namespace: user.namespace) }
+
+          it 'returns not applicable' do
+            expect(described_class.map_field(user_project, 'prompt_injection_detection_enabled'))
+              .to eq(:not_applicable)
+          end
+        end
+
+        context 'when the Agent Platform is disabled for the group' do
+          before do
+            allow(::Ai::DuoWorkflow).to receive(:duo_agent_platform_available?).with(subgroup).and_return(false)
+            create(:namespace_ai_settings, namespace: root_group, prompt_injection_protection_level: :interrupt)
+          end
+
+          it 'returns not applicable' do
+            expect(result).to eq(:not_applicable)
+          end
+        end
+
+        context 'when prompt injection scanning is not available on the instance' do
+          before do
+            stub_feature_flags(ai_prompt_scanning: false)
+            create(:namespace_ai_settings, namespace: root_group, prompt_injection_protection_level: :interrupt)
+          end
+
+          it 'returns not applicable' do
+            expect(result).to eq(:not_applicable)
+          end
+        end
+
+        context 'when the top-level group has never saved AI settings' do
+          it 'returns false because the default level is log_only' do
+            expect(result).to be false
+          end
+        end
+
+        context 'when the top-level group has a protection level' do
+          using RSpec::Parameterized::TableSyntax
+
+          where(:level, :expected) do
+            :no_checks | false
+            :log_only  | false
+            :interrupt | true
+          end
+
+          with_them do
+            before do
+              create(:namespace_ai_settings, namespace: root_group, prompt_injection_protection_level: level)
+            end
+
+            it { is_expected.to be expected }
+          end
+        end
+      end
+
+      describe 'agent_instructions_documented' do
+        let(:agents_md_content) { "# Project agent instructions\n\n#{'Run bundle exec rspec before pushing. ' * 5}" }
+        let(:files) { { 'AGENTS.md' => agents_md_content, '.gitlab/duo/agent-config.yml' => "image: ruby:3.3\n" } }
+        let(:instructions_project) { create(:project, :custom_repo, files: files, namespace: group) }
+
+        subject(:result) { described_class.map_field(instructions_project, 'agent_instructions_documented') }
+
+        before do
+          allow(::Ai::DuoWorkflow).to receive(:duo_agent_platform_available?)
+            .with(instructions_project).and_return(true)
+        end
+
+        context 'when the Agent Platform is disabled for the project' do
+          before do
+            allow(::Ai::DuoWorkflow).to receive(:duo_agent_platform_available?)
+              .with(instructions_project).and_return(false)
+          end
+
+          it 'returns not applicable even when agent instructions are documented' do
+            expect(result).to eq(:not_applicable)
+          end
+
+          context 'when agent instructions are missing' do
+            let(:files) { { 'README.md' => 'readme' } }
+
+            it 'returns not applicable' do
+              expect(result).to eq(:not_applicable)
+            end
+          end
+        end
+
+        context 'when the project is in a personal namespace' do
+          let_it_be(:user) { create(:user, :with_namespace) }
+          let(:instructions_project) { create(:project, :custom_repo, files: files, namespace: user.namespace) }
+
+          it 'returns not applicable even when agent instructions are documented' do
+            expect(result).to eq(:not_applicable)
+          end
+
+          context 'when agent instructions are missing' do
+            let(:files) { { 'README.md' => 'readme' } }
+
+            it 'returns not applicable' do
+              expect(result).to eq(:not_applicable)
+            end
+          end
+        end
+
+        context 'when the project has no repository' do
+          let_it_be(:instructions_project) { create(:project, namespace: group) }
+
+          it 'returns false' do
+            expect(result).to be false
+          end
+        end
+
+        context 'when the repository is empty' do
+          let_it_be(:instructions_project) { create(:project, :empty_repo, namespace: group) }
+
+          it 'returns false' do
+            expect(result).to be false
+          end
+        end
+
+        context 'when AGENTS.md has more than 100 bytes and .gitlab/duo has a file' do
+          it 'returns true' do
+            expect(result).to be true
+          end
+        end
+
+        context 'when .gitlab/duo only contains a subdirectory with a file' do
+          let(:files) { { 'AGENTS.md' => agents_md_content, '.gitlab/duo/chat-rules/rules.md' => 'rules' } }
+
+          it 'returns true' do
+            expect(result).to be true
+          end
+        end
+
+        context 'when AGENTS.md is absent' do
+          let(:files) { { '.gitlab/duo/agent-config.yml' => "image: ruby:3.3\n" } }
+
+          it 'returns false' do
+            expect(result).to be false
+          end
+        end
+
+        context 'when AGENTS.md is only in a subdirectory' do
+          let(:files) do
+            { 'docs/AGENTS.md' => agents_md_content, '.gitlab/duo/agent-config.yml' => "image: ruby:3.3\n" }
+          end
+
+          it 'returns false' do
+            expect(result).to be false
+          end
+        end
+
+        context 'when AGENTS.md is empty' do
+          let(:agents_md_content) { '' }
+
+          it 'returns false' do
+            expect(result).to be false
+          end
+        end
+
+        context 'when AGENTS.md is exactly 100 bytes' do
+          let(:agents_md_content) { 'a' * 100 }
+
+          it 'returns false' do
+            expect(result).to be false
+          end
+        end
+
+        context 'when AGENTS.md is 101 bytes' do
+          let(:agents_md_content) { 'a' * 101 }
+
+          it 'returns true' do
+            expect(result).to be true
+          end
+        end
+
+        context 'when AGENTS.md exceeds 100 bytes only because of surrounding whitespace' do
+          let(:agents_md_content) { "\n\n#{' ' * 200}# Agents\n#{"\n" * 200}" }
+
+          it 'returns false' do
+            expect(result).to be false
+          end
+        end
+
+        context 'when .gitlab/duo does not exist' do
+          let(:files) { { 'AGENTS.md' => agents_md_content, '.gitlab/CODEOWNERS' => '* @owner' } }
+
+          it 'returns false' do
+            expect(result).to be false
+          end
+        end
+
+        context 'when .gitlab/duo is a file rather than a directory' do
+          let(:files) { { 'AGENTS.md' => agents_md_content, '.gitlab/duo' => 'not a directory' } }
+
+          it 'returns false' do
+            expect(result).to be false
+          end
+        end
+      end
+
+      describe 'agent_branch_restrictions_enforced' do
+        let_it_be(:project) { create(:project) }
+
+        it 'returns the value of the agent branch restrictions field' do
+          expect_next_instance_of(
+            ComplianceManagement::ComplianceRequirements::Fields::AgentBranchRestrictionsEnforced, project
+          ) do |field|
+            expect(field).to receive(:value).and_return(:not_applicable)
+          end
+
+          expect(described_class.map_field(project, 'agent_branch_restrictions_enforced')).to be :not_applicable
+        end
+      end
+
+      describe 'agent_identity_composite_enforced' do
+        it 'returns the value of the agent identity composite enforced field' do
+          expect_next_instance_of(
+            ComplianceManagement::ComplianceRequirements::Fields::AgentIdentityCompositeEnforced, project
+          ) do |field|
+            expect(field).to receive(:value).and_return(:not_applicable)
+          end
+
+          expect(described_class.map_field(project, 'agent_identity_composite_enforced')).to be :not_applicable
         end
       end
     end

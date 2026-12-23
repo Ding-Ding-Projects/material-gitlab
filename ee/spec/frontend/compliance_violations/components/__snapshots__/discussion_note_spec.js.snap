@@ -12,7 +12,7 @@ exports[`DiscussionNote rendering renders with correct timeline structure 1`] = 
       class="js-user-link"
       data-user-id="456"
       data-username="johndoe"
-      href="https://example.com/johndoe"
+      href="/johndoe"
     >
       <gl-avatar-stub
         alt="John Doe"
@@ -53,6 +53,7 @@ exports[`DiscussionNote rendering renders with correct timeline structure 1`] = 
             toggleclass="add-reaction-button btn-default-tertiary"
           />
           <gl-button-stub
+            accessibledisabled="true"
             aria-label="Edit comment"
             buttontextclasses=""
             category="tertiary"

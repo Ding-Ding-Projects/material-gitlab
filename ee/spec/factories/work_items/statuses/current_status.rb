@@ -5,6 +5,11 @@ FactoryBot.define do
     association :work_item
     system_defined
 
+    # Exactly one of the two status columns may be set.
+    after(:build) do |status|
+      status.system_defined_status_id = nil if status.custom_status || status.custom_status_id
+    end
+
     trait :system_defined do
       system_defined_status_id { 1 }
     end

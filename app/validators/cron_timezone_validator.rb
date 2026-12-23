@@ -4,7 +4,7 @@
 #
 # Custom validator for CronTimezone.
 class CronTimezoneValidator < ActiveModel::EachValidator
-  def validate_each(record, attribute, value)
+  def validate_each(record, attribute, _value)
     cron_parser = Gitlab::Ci::CronParser.new(record.cron, record.cron_timezone)
     record.errors.add(attribute, 'syntax is invalid') unless cron_parser.cron_timezone_valid?
   end

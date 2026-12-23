@@ -44,17 +44,17 @@ module API
       end
 
       params do
-        requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+        requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
       end
 
       resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
         params do
-          requires :name, type: String, limit: 255, desc: 'The name of a Terraform state'
+          requires :name, type: String, limit: 255, desc: 'Name of the Terraform state.'
         end
 
         namespace ':id/terraform/state/:name', requirements: STATE_NAME_URI_REQUIREMENTS do
           params do
-            optional :ID, type: String, limit: 255, desc: 'Terraform state lock ID'
+            optional :ID, type: String, limit: 255, desc: 'Terraform state lock ID.'
           end
 
           helpers do
@@ -158,12 +158,14 @@ module API
           route_setting :authentication, basic_auth_personal_access_token: true, job_token_allowed: :basic_auth
           route_setting :authorization, permissions: :create_terraform_state, boundary_type: :project, job_token_policies: :admin_terraform_state
           post do
-            authorize! :admin_terraform_state, user_project
+            authorize! :create_terraform_state, user_project
             check_terraform_state_protection!
 
-            # Direct upload is not supported, so we should have access to the file.
-            file_path = params['file.path']
-            unprocessable_entity!('Terraform state file not found on disk') unless File.exist?(file_path)
+            # Read the path from the Workhorse-verified UploadedFile, not the raw
+            # 'file.path' param, which is attacker-controlled if Workhorse's
+            # multipart preprocessing was bypassed.
+            file_path = params[:file]&.path
+            unprocessable_entity!('Terraform state file not found on disk') unless file_path && File.exist?(file_path)
             data = File.read(file_path)
 
             no_content! if data.empty?
@@ -193,6 +195,7 @@ module API
             failure [
               { code: 403, message: 'Forbidden' },
               { code: 404, message: 'Not found' },
+              { code: 409, message: 'Conflict' },
               { code: 422, message: 'Validation failure' }
             ]
             tags %w[terraform]
@@ -200,11 +203,13 @@ module API
           route_setting :authentication, basic_auth_personal_access_token: true, job_token_allowed: :basic_auth
           route_setting :authorization, permissions: :delete_terraform_state, boundary_type: :project, job_token_policies: :admin_terraform_state
           delete do
-            authorize! :admin_terraform_state, user_project
+            authorize! :delete_terraform_state, user_project
             check_terraform_state_protection!
 
             remote_state_handler.find_with_lock do |state|
-              ::Terraform::States::TriggerDestroyService.new(state, current_user: current_user).execute
+              destroy_result = ::Terraform::States::TriggerDestroyService.new(state, current_user: current_user).execute
+
+              conflict!(destroy_result.message) if destroy_result.error?
             end
 
             body false
@@ -225,8 +230,8 @@ module API
           route_setting :authentication, basic_auth_personal_access_token: true, job_token_allowed: :basic_auth
           route_setting :authorization, permissions: :lock_terraform_state, boundary_type: :project, job_token_policies: :admin_terraform_state
           params do
-            requires :ID, type: String, limit: 255, desc: 'Terraform state lock ID'
-            requires :Operation, type: String, desc: 'Terraform operation'
+            requires :ID, type: String, limit: 255, desc: 'Terraform state lock ID.'
+            requires :Operation, type: String, desc: 'Terraform operation.'
             requires :Info, type: String, desc: 'Terraform info'
             requires :Who, type: String, desc: 'Terraform state lock owner'
             requires :Version, type: String, desc: 'Terraform version'
@@ -234,7 +239,7 @@ module API
             requires :Path, type: String, desc: 'Terraform path'
           end
           post '/lock' do
-            authorize! :admin_terraform_state, user_project
+            authorize! :lock_terraform_state, user_project
             check_terraform_state_protection!
 
             status_code = :ok
@@ -276,16 +281,18 @@ module API
           route_setting :authentication, basic_auth_personal_access_token: true, job_token_allowed: :basic_auth
           route_setting :authorization, permissions: :unlock_terraform_state, boundary_type: :project, job_token_policies: :admin_terraform_state
           params do
-            optional :ID, type: String, limit: 255, desc: 'Terraform state lock ID'
+            optional :ID, type: String, limit: 255, desc: 'Terraform state lock ID.'
           end
           delete '/lock' do
-            authorize! :admin_terraform_state, user_project
+            authorize! :unlock_terraform_state, user_project
             check_terraform_state_protection!
 
             remote_state_handler.unlock!
             status :ok
+            # Clients may read this body; see https://gitlab.com/gitlab-org/gitlab/-/work_items/648435
+            body 200
           rescue ::Terraform::RemoteStateHandler::StateLockedError
-            status :conflict
+            conflict!
           end
         end
       end

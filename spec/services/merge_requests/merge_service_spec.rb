@@ -162,6 +162,67 @@ RSpec.describe MergeRequests::MergeService, feature_category: :code_review_workf
       end
     end
 
+    context 'when a squash commit message was saved with auto-merge' do
+      using RSpec::Parameterized::TableSyntax
+
+      let(:saved_message) { 'Saved with auto-merge' }
+      let(:merge_request) do
+        create(
+          :merge_request,
+          :simple,
+          author: user2,
+          assignees: [user2],
+          squash: true,
+          source_branch: 'improve/awesome',
+          target_branch: 'fix',
+          merge_params: { 'squash_commit_message' => saved_message }
+        )
+      end
+
+      let(:merge_params) do
+        { sha: merge_request.diff_head_sha, squash_commit_message: request_message }.compact.with_indifferent_access
+      end
+
+      let(:request_message) { nil }
+
+      let(:committed_squash_message) do
+        project.commit(merge_request.reload.squash_commit_sha).message.chomp
+      end
+
+      where(:merge_method, :automatic_rebase_enabled, :uses_saved_message) do
+        :merge        | false | false
+        :merge        | true  | false
+        :ff           | true  | true
+        :rebase_merge | true  | true
+      end
+
+      with_them do
+        before do
+          project.update!(merge_method: merge_method)
+          project.project_setting.update!(automatic_rebase_enabled: automatic_rebase_enabled)
+        end
+
+        it 'commits the saved message only when the merge request is rebased automatically' do
+          service.execute(merge_request)
+
+          expect(merge_request.reload).to be_merged
+
+          expected_message = uses_saved_message ? saved_message : merge_request.default_squash_commit_message.chomp
+          expect(committed_squash_message).to eq(expected_message)
+        end
+
+        context 'when the request sends a squash commit message' do
+          let(:request_message) { 'Sent with the merge request' }
+
+          it 'commits the message from the request' do
+            service.execute(merge_request)
+
+            expect(committed_squash_message).to eq(request_message)
+          end
+        end
+      end
+    end
+
     context 'running the service once' do
       let(:ref) { merge_request.to_reference(full: true) }
       let(:jid) { SecureRandom.hex }
@@ -241,8 +302,8 @@ RSpec.describe MergeRequests::MergeService, feature_category: :code_review_workf
       let(:merge_params) { {} }
 
       it 'returns the error' do
-        merge_error = 'Branch has been updated since the merge was requested. '\
-                      'Please review the changes.'
+        merge_error = 'Branch has been updated since the merge was requested. ' \
+          'Please review the changes.'
 
         expect { service.execute(merge_request) }
           .to change { merge_request.merge_error }
@@ -270,7 +331,7 @@ RSpec.describe MergeRequests::MergeService, feature_category: :code_review_workf
         allow(project).to receive(:default_branch).and_return(merge_request.target_branch)
         allow(merge_request).to receive(:commits).and_return(commit_list)
         create(
-          :merge_requests_closing_issues,
+          :merge_request_issue,
           issue: issue2,
           merge_request: merge_request,
           from_mr_description: false
@@ -295,13 +356,13 @@ RSpec.describe MergeRequests::MergeService, feature_category: :code_review_workf
         context 'when the closing work item was created in the merge request description' do
           before do
             create(
-              :merge_requests_closing_issues,
+              :merge_request_issue,
               issue: other_issue,
               merge_request: merge_request,
               from_mr_description: true
             )
             create(
-              :merge_requests_closing_issues,
+              :merge_request_issue,
               issue: group_issue,
               merge_request: merge_request,
               from_mr_description: true
@@ -322,13 +383,13 @@ RSpec.describe MergeRequests::MergeService, feature_category: :code_review_workf
         context 'when the closing work item was not created in the merge request description' do
           before do
             create(
-              :merge_requests_closing_issues,
+              :merge_request_issue,
               issue: other_issue,
               merge_request: merge_request,
               from_mr_description: false
             )
             create(
-              :merge_requests_closing_issues,
+              :merge_request_issue,
               issue: group_issue,
               merge_request: merge_request,
               from_mr_description: false
@@ -357,13 +418,13 @@ RSpec.describe MergeRequests::MergeService, feature_category: :code_review_workf
 
         before do
           create(
-            :merge_requests_closing_issues,
+            :merge_request_issue,
             issue: other_issue,
             merge_request: merge_request,
             from_mr_description: false
           )
           create(
-            :merge_requests_closing_issues,
+            :merge_request_issue,
             issue: group_issue,
             merge_request: merge_request,
             from_mr_description: false
@@ -441,7 +502,7 @@ RSpec.describe MergeRequests::MergeService, feature_category: :code_review_workf
         end
 
         it 'closes issues on Jira issue tracker' do
-          expect_any_instance_of(Integrations::Jira).to receive(:close_issue).with(merge_request, jira_issue, user).once
+          expect(project.external_issue_tracker).to receive(:close_issue).with(merge_request, jira_issue, user).once
 
           service.execute(merge_request)
         end
@@ -475,8 +536,10 @@ RSpec.describe MergeRequests::MergeService, feature_category: :code_review_workf
           it 'closes issues on Jira issue tracker including those mentioned in the squash and merge commit' do
             # Doing this as we can't rely on the order that the parsed issues will be returned
             calls = []
-            allow_any_instance_of(Integrations::Jira).to receive(:close_issue) do |_, *args|
-              calls << args
+            allow_next_found_instance_of(Integrations::Jira) do |instance|
+              allow(instance).to receive(:close_issue) do |*args|
+                calls << args
+              end
             end
 
             service.execute(merge_request)
@@ -496,7 +559,9 @@ RSpec.describe MergeRequests::MergeService, feature_category: :code_review_workf
             commit = double('commit', safe_message: "Fixes #{jira_issue.to_reference}")
             allow(merge_request).to receive(:commits).and_return([commit])
 
-            expect_any_instance_of(Integrations::Jira).not_to receive(:close_issue)
+            allow_next_found_instance_of(Integrations::Jira) do |instance|
+              expect(instance).not_to receive(:close_issue)
+            end
 
             service.execute(merge_request)
           end
@@ -703,7 +768,7 @@ RSpec.describe MergeRequests::MergeService, feature_category: :code_review_workf
 
       context 'when source is missing' do
         it 'logs and saves error' do
-          allow(merge_request).to receive(:diff_head_sha) { nil }
+          allow(merge_request).to receive(:diff_head_sha).and_return(nil)
 
           error_message = 'No source for merge'
 
@@ -733,6 +798,44 @@ RSpec.describe MergeRequests::MergeService, feature_category: :code_review_workf
           hash_including(
             merge_request_info: merge_request.to_reference(full: true),
             message: a_string_matching(error_message)
+          )
+        )
+      end
+
+      it 'logs and saves the strategy message if the merge strategy fails during the git merge' do
+        error_message = 'Automatic rebase before merge failed: there are conflicting files'
+
+        allow_next_instance_of(MergeRequests::MergeStrategies::FromSourceBranch) do |strategy|
+          allow(strategy).to receive(:execute_git_merge!)
+            .and_raise(MergeRequests::MergeStrategies::StrategyError, error_message)
+        end
+
+        service.execute(merge_request)
+
+        expect(merge_request.merge_error).to eq(error_message)
+        expect(Gitlab::AppLogger).to have_received(:error).with(
+          hash_including(
+            merge_request_info: merge_request.to_reference(full: true),
+            message: a_string_matching(error_message)
+          )
+        )
+      end
+
+      it 'saves a conflict message and logs the Gitaly error on a merge conflict' do
+        gitaly_message = 'merging commits: merge: there are conflicting files'
+
+        allow_next_instance_of(MergeRequests::MergeStrategies::FromSourceBranch) do |strategy|
+          allow(strategy).to receive(:execute_git_merge!)
+            .and_raise(Gitlab::Git::MergeConflictError, gitaly_message)
+        end
+
+        service.execute(merge_request)
+
+        expect(merge_request.merge_error).to eq(described_class::CONFLICT_ERROR_MESSAGE)
+        expect(Gitlab::AppLogger).to have_received(:error).with(
+          hash_including(
+            merge_request_info: merge_request.to_reference(full: true),
+            message: a_string_matching(gitaly_message)
           )
         )
       end
@@ -770,7 +873,7 @@ RSpec.describe MergeRequests::MergeService, feature_category: :code_review_workf
       end
 
       it 'logs and saves error if commit is not created' do
-        allow_any_instance_of(Repository).to receive(:merge).and_return(false)
+        allow(project.repository).to receive(:merge).and_return(false)
         allow(service).to receive(:execute_hooks)
 
         service.execute(merge_request)
@@ -819,7 +922,7 @@ RSpec.describe MergeRequests::MergeService, feature_category: :code_review_workf
         it 'logs and saves error if there is an error when squashing' do
           error_message = 'Squashing failed: Squash the commits locally, resolve any conflicts, then push the branch.'
 
-          allow_any_instance_of(MergeRequests::SquashService).to receive(:squash!).and_return(nil)
+          allow(project.repository).to receive(:squash).and_raise(StandardError, 'squash failed')
           merge_request.update!(squash: true)
 
           service.execute(merge_request)
@@ -860,7 +963,7 @@ RSpec.describe MergeRequests::MergeService, feature_category: :code_review_workf
 
         context 'when fast-forward merge is not allowed and automatic rebase is off' do
           before do
-            allow_any_instance_of(Repository).to receive(:ancestor?).and_return(nil)
+            allow(project.repository).to receive(:ancestor?).and_return(nil)
             project.project_setting.update!(automatic_rebase_enabled: false)
           end
 
@@ -894,7 +997,7 @@ RSpec.describe MergeRequests::MergeService, feature_category: :code_review_workf
 
         context 'with failing CI' do
           before do
-            allow(merge_request.project).to receive(:only_allow_merge_if_pipeline_succeeds) { true }
+            allow(merge_request.project).to receive(:only_allow_merge_if_pipeline_succeeds).and_return(true)
             allow_next_instance_of(MergeRequests::Mergeability::CheckCiStatusService) do |check|
               allow(check).to receive(:mergeable_ci_state?).and_return(false)
             end
@@ -914,8 +1017,8 @@ RSpec.describe MergeRequests::MergeService, feature_category: :code_review_workf
 
         context 'with unresolved discussions' do
           before do
-            allow(merge_request.project).to receive(:only_allow_merge_if_all_discussions_are_resolved) { true }
-            allow(merge_request).to receive(:mergeable_discussions_state?) { false }
+            allow(merge_request.project).to receive(:only_allow_merge_if_all_discussions_are_resolved).and_return(true)
+            allow(merge_request).to receive(:mergeable_discussions_state?).and_return(false)
           end
 
           it 'logs and saves error' do

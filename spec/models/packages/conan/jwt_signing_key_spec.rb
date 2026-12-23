@@ -117,7 +117,12 @@ RSpec.describe Packages::Conan::JwtSigningKey, feature_category: :package_regist
   end
 
   describe 'seeding concurrency' do
-    it 'creates only one record when multiple callers race to seed an empty table' do
+    it 'creates only one record when multiple callers race to seed an empty table', :delete do
+      allow(described_class).to receive(:in_lock).and_wrap_original do |method, key, **options, &block|
+        # Wait about 2 s for the lease, not 150 ms, so a slow insert in CI does not raise FailedToObtainLockError.
+        method.call(key, **options.merge(retries: 40), &block)
+      end
+
       threads = Array.new(3) { Thread.new { described_class.current_secret_key } }
       threads.each(&:join)
 

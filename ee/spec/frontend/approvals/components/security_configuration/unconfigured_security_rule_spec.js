@@ -40,9 +40,14 @@ describe('UnconfiguredSecurityRule component', () => {
       expect(findButton().exists()).toBe(true);
     });
 
-    it('emits the "enable" event when the button is clicked', () => {
-      findButton().vm.$emit('click');
-      expect(wrapper.emitted('enable')).toEqual([[]]);
+    describe('when the button is clicked', () => {
+      beforeEach(() => {
+        findButton().vm.$emit('click');
+      });
+
+      it('emits the "enable" event', () => {
+        expect(wrapper.emitted('enable')).toEqual([[]]);
+      });
     });
   });
 });

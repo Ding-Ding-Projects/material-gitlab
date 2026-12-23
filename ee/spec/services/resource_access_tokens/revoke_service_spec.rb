@@ -3,10 +3,10 @@
 require 'spec_helper'
 
 RSpec.describe ResourceAccessTokens::RevokeService, feature_category: :system_access do
-  subject { described_class.new(user, resource, access_token).execute }
+  subject(:revoke_access_token) { described_class.new(user, resource, access_token).execute }
 
   let_it_be(:user) { create(:user) }
-  let_it_be(:resource_bot) { create(:user, :project_bot) }
+  let_it_be(:resource_bot, reload: true) { create(:user, :project_bot) }
 
   let(:access_token) { create(:personal_access_token, user: resource_bot) }
 
@@ -17,11 +17,11 @@ RSpec.describe ResourceAccessTokens::RevokeService, feature_category: :system_ac
 
   shared_examples 'audit event details' do
     it 'creates an audit event' do
-      expect { subject }.to change { AuditEventReader.count }.from(0).to(1)
+      expect { revoke_access_token }.to change { AuditEventReader.count }.from(0).to(1)
     end
 
     it 'logs author and resource info', :aggregate_failures do
-      subject
+      revoke_access_token
 
       audit_event = AuditEventReader.where(author_id: user.id).last
 
@@ -44,7 +44,7 @@ RSpec.describe ResourceAccessTokens::RevokeService, feature_category: :system_ac
       it_behaves_like 'audit event details'
 
       it 'logs project access token details', :aggregate_failures do
-        subject
+        revoke_access_token
 
         audit_event = AuditEventReader.where(author_id: user.id).last
 
@@ -70,7 +70,7 @@ RSpec.describe ResourceAccessTokens::RevokeService, feature_category: :system_ac
         it_behaves_like 'audit event details'
 
         it 'logs the find error message' do
-          subject
+          revoke_access_token
 
           audit_event = AuditEventReader.where(author_id: user.id).last
           custom_message = <<~MESSAGE.squish
@@ -100,7 +100,7 @@ RSpec.describe ResourceAccessTokens::RevokeService, feature_category: :system_ac
         it_behaves_like 'audit event details'
 
         it 'logs the permission error message' do
-          subject
+          revoke_access_token
 
           audit_event = AuditEventReader.where(author_id: user.id).last
           custom_message = <<~MESSAGE.squish

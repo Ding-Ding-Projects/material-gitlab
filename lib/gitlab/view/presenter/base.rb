@@ -9,7 +9,6 @@ module Gitlab
         extend ActiveSupport::Concern
 
         include Gitlab::Routing
-        include Gitlab::Allowable
 
         # Presenters should always access the subject through an explicit getter defined with
         # `presents ..., as:`, the `__subject__` method is only intended for internal use.
@@ -17,11 +16,7 @@ module Gitlab
           @subject
         end
 
-        def can?(user, action, overridden_subject = nil)
-          super(user, action, overridden_subject || __subject__)
-        end
-
-        # delegate all #can? queries to the subject
+        # @note DeclarativePolicy calls this, so permission checks on a presenter use the presented object's policy.
         def declarative_policy_delegate
           __subject__
         end

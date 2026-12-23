@@ -6,7 +6,12 @@ module Mutations
       class Delete < BaseMutation
         graphql_name 'AiFlowTriggerDelete'
 
-        authorize :manage_ai_flow_triggers
+        authorize :delete_ai_flow_trigger
+        authorize_granular_token permissions: :delete_ai_flow_trigger,
+          boundaries: [
+            { boundary_argument: :id, boundary: :project, boundary_type: :project },
+            { boundary_argument: :id, boundary: :group, boundary_type: :group }
+          ]
 
         argument :id, ::Types::GlobalIDType[::Ai::FlowTrigger],
           required: true,

@@ -38,7 +38,11 @@ describe('TooltipOnTruncate component', () => {
     });
   };
 
-  const createWrappedComponent = ({ propsData, ...options }) => {
+  const createWrappedComponent = ({
+    propsData,
+    slotContent = '<div>{{title}}</div>',
+    ...options
+  }) => {
     const WrappedTooltipOnTruncate = {
       ...TooltipOnTruncate,
       directives: {
@@ -56,7 +60,7 @@ describe('TooltipOnTruncate component', () => {
         },
         template: `
           <TooltipOnTruncate :title="title" truncate-target="child">
-            <div>{{title}}</div>
+            ${slotContent}
           </TooltipOnTruncate>
         `,
         components: {
@@ -137,7 +141,7 @@ describe('TooltipOnTruncate component', () => {
         },
       });
 
-      expect(hasHorizontalOverflow).toHaveBeenLastCalledWith(wrapper.element.childNodes[0]);
+      expect(hasHorizontalOverflow).toHaveBeenLastCalledWith(wrapper.element.firstElementChild);
 
       await nextTick();
 
@@ -159,12 +163,36 @@ describe('TooltipOnTruncate component', () => {
         },
       });
 
-      expect(hasHorizontalOverflow).toHaveBeenLastCalledWith(wrapper.element.childNodes[0]);
+      expect(hasHorizontalOverflow).toHaveBeenLastCalledWith(wrapper.element.firstElementChild);
 
       await nextTick();
 
       expect(getTooltipValue()).toMatchObject({
         disabled: true,
+      });
+    });
+
+    describe('when the slot renders non-element nodes before the child', () => {
+      beforeEach(async () => {
+        hasHorizontalOverflow.mockReturnValueOnce(true);
+        createWrappedComponent({
+          propsData: { title: MOCK_TITLE },
+          slotContent: `
+            <span v-if="false"></span>
+            <div data-testid="truncated-child">{{title}}</div>
+          `,
+        });
+        await nextTick();
+      });
+
+      it('measures the slotted element', () => {
+        const target = parent.find('[data-testid="truncated-child"]').element;
+
+        expect(hasHorizontalOverflow).toHaveBeenLastCalledWith(target);
+        expect(getTooltipValue()).toMatchObject({
+          title: MOCK_TITLE,
+          disabled: false,
+        });
       });
     });
   });
@@ -192,21 +220,21 @@ describe('TooltipOnTruncate component', () => {
   });
 
   describe('tooltip customization', () => {
-    it.each`
-      property       | mockValue
-      ${'placement'} | ${'bottom'}
-      ${'boundary'}  | ${'viewport'}
-    `('sets $property when the tooltip is rendered', ({ property, mockValue }) => {
-      hasHorizontalOverflow.mockReturnValueOnce(true);
-      createComponent({
-        propsData: {
-          [property]: mockValue,
-        },
+    describe('when the tooltip is rendered', () => {
+      beforeEach(() => {
+        hasHorizontalOverflow.mockReturnValueOnce(true);
+        createComponent({
+          propsData: {
+            placement: 'bottom',
+          },
+        });
       });
 
-      expect(hasHorizontalOverflow).toHaveBeenLastCalledWith(wrapper.element);
-      expect(getTooltipValue()).toMatchObject({
-        [property]: mockValue,
+      it('sets placement', () => {
+        expect(hasHorizontalOverflow).toHaveBeenLastCalledWith(wrapper.element);
+        expect(getTooltipValue()).toMatchObject({
+          placement: 'bottom',
+        });
       });
     });
   });

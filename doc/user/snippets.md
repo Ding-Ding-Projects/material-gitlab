@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Agentic Preview
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Use snippets to store and share code, text, and files from your browser. Snippets support version control, commenting, and embedding.
 title: Snippets
 ---
@@ -24,7 +24,7 @@ You can create and manage your snippets with:
 
 - The GitLab user interface.
 - The [GitLab for VS Code extension](../editor_extensions/visual_studio_code/projects.md#create-a-snippet).
-- The [`glab` CLI](../editor_extensions/gitlab_cli/_index.md).
+- The [`glab` CLI](https://docs.gitlab.com/cli/).
 
 ![A code snippet showing sample content in GitLab.](img/snippet_sample_v16_6.png)
 
@@ -56,6 +56,11 @@ access the project.
 > and snippets. Existing snippets using the `Internal` visibility setting keep this setting.
 > For more information, see [issue 12388](https://gitlab.com/gitlab-org/gitlab/-/issues/12388).
 
+To edit or delete a project snippet that another user created, you must have the
+Maintainer or Owner role for the project.
+This rule applies to project snippets of every visibility level.
+For more information, see [project permissions](permissions.md#projects).
+
 For personal snippets, the snippet's visibility setting controls access directly:
 
 - **Public**: Anyone can access the snippet without authentication.
@@ -74,7 +79,7 @@ You can create snippets in multiple ways, depending on whether you want to creat
        [`glab snippet create`](https://gitlab.com/gitlab-org/cli/-/blob/main/docs/source/snippet/create.md) command.
        For full instructions, see the command's documentation.
      - If you installed the [GitLab for VS Code extension](../editor_extensions/visual_studio_code/_index.md),
-       use the [`Gitlab: Create snippet` command](https://marketplace.visualstudio.com/items?itemName=GitLab.gitlab-workflow#create-snippet).
+       use the [`Gitlab: Create snippet`](https://marketplace.visualstudio.com/items?itemName=GitLab.gitlab-workflow) command.
    - To create a project snippet: Go to your project's page. Select
      **Create new** ({{< icon name="plus" >}}). Below **In this project**, select **New snippet**.
 1. In **Title**, add a title.
@@ -153,6 +158,25 @@ example, if the snippet's filename is `http://a-weird-filename.me` it is
 changed to `http-a-weird-filename-me` to be included in the snippet's
 repository. As snippets are stored by ID, changing their filenames breaks
 direct or embedded links to the snippet.
+
+## Preview Markdown files
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/246399) in GitLab 19.4.
+
+{{< /history >}}
+
+When you create or edit a snippet, you can view a live preview of Markdown files.
+
+To preview a Markdown file in a snippet:
+
+1. Create a snippet, or go to an existing snippet and select **Edit**.
+1. Give the file a Markdown filename, such as `example.md`.
+1. Right-click in the file's editor and select **Preview Markdown**.
+
+The preview appears next to your content and updates as you type.
+To close the preview, right-click the editor and select **Hide Live Preview**.
 
 ## Add or remove multiple files
 
@@ -238,7 +262,7 @@ Embedded snippets display a header that shows:
 
 For example:
 
-<script src="https://gitlab.com/gitlab-org/gitlab-foss/snippets/1717978.js"></script>
+<script src="https://gitlab.com/gitlab-org/gitlab-foss/-/snippets/1717978.js"></script>
 
 ## Download snippets
 

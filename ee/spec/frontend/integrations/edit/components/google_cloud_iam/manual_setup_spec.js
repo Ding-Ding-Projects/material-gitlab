@@ -1,5 +1,6 @@
 import { GlButton, GlLink, GlSprintf, GlModal } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
+import { nextTick } from 'vue';
 import ManualSetup from 'ee/integrations/edit/components/google_cloud_iam/manual_setup.vue';
 import ClipboardButton from '~/vue_shared/components/clipboard_button.vue';
 
@@ -39,15 +40,23 @@ describe('ManualSetup', () => {
       );
     });
 
-    it('renders modal when clicked', async () => {
-      const modal = findModal();
-      expect(modal.isVisible()).toBe(true);
+    it('does not show the modal before the button is clicked', () => {
+      expect(findModal().props('visible')).toBe(false);
+    });
 
-      await modalButton.trigger('click');
+    describe('when clicked', () => {
+      beforeEach(async () => {
+        modalButton.vm.$emit('click');
+        await nextTick();
+      });
 
-      expect(modal.props('modalId')).toBe('google-cloud-iam-non-admin-instructions');
-      expect(modal.isVisible()).toBe(true);
-      expect(modal.text()).toContain(helpTextPoolId);
+      it('renders modal', () => {
+        const modal = findModal();
+
+        expect(modal.props('modalId')).toBe('google-cloud-iam-non-admin-instructions');
+        expect(modal.props('visible')).toBe(true);
+        expect(modal.text()).toContain(helpTextPoolId);
+      });
     });
   });
 

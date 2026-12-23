@@ -6,7 +6,8 @@ module Security
       {
         'type' => 'object',
         'properties' => {
-          'security_policy_id' => { 'type' => 'integer' }
+          'security_policy_id' => { 'type' => 'integer' },
+          'triggered_by_assign' => { 'type' => 'boolean' }
         },
         'required' => %w[security_policy_id]
       }

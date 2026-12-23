@@ -138,25 +138,31 @@ describe('StandardsAdherenceTableV2', () => {
     describe('row selection', () => {
       const selectedItem = { id: '1', name: 'Selected Item' };
 
-      it('updates selectedStatus when a row is selected', async () => {
-        findGroupedTable().vm.$emit('row-selected', selectedItem);
-        await nextTick();
-        await nextTick();
-        expect(findDetailsDrawer().props('status')).toEqual(selectedItem);
+      describe('when a row is selected', () => {
+        beforeEach(async () => {
+          findGroupedTable().vm.$emit('row-selected', selectedItem);
+          await nextTick();
+          await nextTick();
+        });
+
+        it('updates selectedStatus', () => {
+          expect(findDetailsDrawer().props('status')).toEqual(selectedItem);
+        });
       });
 
-      it('does not update selectedStatus when the same row is selected again', async () => {
-        // First selection
-        findGroupedTable().vm.$emit('row-selected', selectedItem);
-        await nextTick();
-        await nextTick();
-        expect(findDetailsDrawer().props('status')).toEqual(selectedItem);
+      describe('when the same row is selected again', () => {
+        beforeEach(async () => {
+          findGroupedTable().vm.$emit('row-selected', selectedItem);
+          await nextTick();
+          await nextTick();
+          findGroupedTable().vm.$emit('row-selected', selectedItem);
+          await nextTick();
+          await nextTick();
+        });
 
-        // Select the same item again
-        findGroupedTable().vm.$emit('row-selected', selectedItem);
-        await nextTick();
-        await nextTick();
-        expect(findDetailsDrawer().props('status')).toEqual(selectedItem);
+        it('does not update selectedStatus', () => {
+          expect(findDetailsDrawer().props('status')).toEqual(selectedItem);
+        });
       });
 
       it('passes selected status to details drawer', async () => {
@@ -166,36 +172,42 @@ describe('StandardsAdherenceTableV2', () => {
         expect(findDetailsDrawer().props('status')).toEqual(selectedItem);
       });
 
-      it('clears selected status when DetailsDrawer emits close', async () => {
-        findGroupedTable().vm.$emit('row-selected', selectedItem);
-        await nextTick();
+      describe('when DetailsDrawer emits close', () => {
+        beforeEach(async () => {
+          findGroupedTable().vm.$emit('row-selected', selectedItem);
+          await nextTick();
+          findDetailsDrawer().vm.$emit('close');
+          await nextTick();
+        });
 
-        findDetailsDrawer().vm.$emit('close');
-        await nextTick();
-
-        expect(findDetailsDrawer().props('status')).toBe(null);
+        it('clears selected status', () => {
+          expect(findDetailsDrawer().props('status')).toBe(null);
+        });
       });
     });
   });
 
   describe('error handling', () => {
-    it('sets generic error message when fetch fails', async () => {
-      GroupedLoader.mockImplementation(
-        createMockLoader({
-          loadPage: jest.fn().mockRejectedValue(new Error('Network error')),
-        }),
-      );
+    describe('when fetch fails', () => {
+      beforeEach(async () => {
+        GroupedLoader.mockImplementation(
+          createMockLoader({
+            loadPage: jest.fn().mockRejectedValue(new Error('Network error')),
+          }),
+        );
+        createComponent();
 
-      createComponent();
+        // one tick to trigger load (double for Vue.js 3)
+        await nextTick();
+        await nextTick();
+        // and another to display failure
+        await nextTick();
+        await nextTick();
+      });
 
-      // one tick to trigger load (double for Vue.js 3)
-      await nextTick();
-      await nextTick();
-      // and another to display failure
-      await nextTick();
-      await nextTick();
-
-      expect(findAlert().text()).toContain('There was an error');
+      it('sets generic error message', () => {
+        expect(findAlert().text()).toContain('There was an error');
+      });
     });
 
     it('sets specific error message for GraphQL field missing error', async () => {
@@ -234,52 +246,73 @@ describe('StandardsAdherenceTableV2', () => {
 
     const findPagination = () => wrapper.findComponent(GlKeysetPagination);
 
-    it('displays pagination component when pageInfo is available', () => {
-      expect(findPagination().exists()).toBe(true);
+    describe('when pageInfo is available', () => {
+      it('displays pagination component', () => {
+        expect(findPagination().exists()).toBe(true);
+      });
     });
 
-    it('loads next page when next is clicked', async () => {
-      findPagination().vm.$emit('next');
+    describe('when next is clicked', () => {
+      beforeEach(() => {
+        findPagination().vm.$emit('next');
+      });
 
-      expect(GroupedLoader.mock.instances[0].loadNextPage).toHaveBeenCalled();
+      it('loads next page', async () => {
+        expect(GroupedLoader.mock.instances[0].loadNextPage).toHaveBeenCalled();
 
-      await waitForNextPageLoad();
+        await waitForNextPageLoad();
 
-      expect(findGroupedTable().props('items')).toEqual([
-        { group: null, children: [{ id: '3', name: 'Requirement 3' }] },
-      ]);
+        expect(findGroupedTable().props('items')).toEqual([
+          { group: null, children: [{ id: '3', name: 'Requirement 3' }] },
+        ]);
+      });
     });
 
-    it('loads previous page when prev is clicked', async () => {
-      findPagination().vm.$emit('prev');
+    describe('when prev is clicked', () => {
+      beforeEach(() => {
+        findPagination().vm.$emit('prev');
+      });
 
-      expect(GroupedLoader.mock.instances[0].loadPrevPage).toHaveBeenCalled();
+      it('loads previous page', async () => {
+        expect(GroupedLoader.mock.instances[0].loadPrevPage).toHaveBeenCalled();
 
-      await waitForNextPageLoad();
+        await waitForNextPageLoad();
 
-      expect(findGroupedTable().props('items')).toEqual(mockItems.data);
+        expect(findGroupedTable().props('items')).toEqual(mockItems.data);
+      });
     });
 
-    it('updates page size and reloads data when page size changes', async () => {
+    describe('when page size changes', () => {
       const newPageSize = 50;
-      findPageSizeSelector().vm.$emit('input', newPageSize);
 
-      expect(GroupedLoader.mock.instances[0].setPageSize).toHaveBeenCalledWith(newPageSize);
-      expect(GroupedLoader.mock.instances[0].loadPage).toHaveBeenCalled();
+      beforeEach(() => {
+        findPageSizeSelector().vm.$emit('input', newPageSize);
+      });
 
-      await waitForNextPageLoad();
-      expect(wrapper.findComponent(PageSizeSelector).props('value')).toBe(newPageSize);
+      it('updates page size and reloads data', async () => {
+        expect(GroupedLoader.mock.instances[0].setPageSize).toHaveBeenCalledWith(newPageSize);
+        expect(GroupedLoader.mock.instances[0].loadPage).toHaveBeenCalled();
+
+        await waitForNextPageLoad();
+        expect(wrapper.findComponent(PageSizeSelector).props('value')).toBe(newPageSize);
+      });
     });
 
-    it('shows PageSizeSelector when groupBy is not set', () => {
-      expect(findPageSizeSelector().exists()).toBe(true);
+    describe('when groupBy is not set', () => {
+      it('shows PageSizeSelector', () => {
+        expect(findPageSizeSelector().exists()).toBe(true);
+      });
     });
 
-    it('hides PageSizeSelector when groupBy is set', async () => {
-      findFiltersBar().vm.$emit('update:groupBy', 'project');
-      await nextTick();
+    describe('when groupBy is set', () => {
+      beforeEach(async () => {
+        findFiltersBar().vm.$emit('update:group-by', 'project');
+        await nextTick();
+      });
 
-      expect(findPageSizeSelector().exists()).toBe(false);
+      it('hides PageSizeSelector', () => {
+        expect(findPageSizeSelector().exists()).toBe(false);
+      });
     });
   });
 
@@ -288,18 +321,22 @@ describe('StandardsAdherenceTableV2', () => {
       GroupedLoader.mockImplementation(createMockLoader());
     });
 
-    it('passes the filters to the GroupedLoader when they change', async () => {
-      createComponent();
-      await nextTick();
-      const newFilters = { projectId: 123 };
+    describe('when filters change', () => {
+      let newFilters;
 
-      // Find the filters bar component and emit the updated filters
-      const filtersBar = wrapper.findComponent(FiltersBar);
-      filtersBar.vm.$emit('update:filters', newFilters);
-      await nextTick();
+      beforeEach(async () => {
+        createComponent();
+        await nextTick();
+        newFilters = { projectId: 123 };
+        const filtersBar = wrapper.findComponent(FiltersBar);
+        filtersBar.vm.$emit('update:filters', newFilters);
+        await nextTick();
+      });
 
-      expect(GroupedLoader.mock.instances[0].setFilters).toHaveBeenCalledWith(newFilters);
-      expect(GroupedLoader.mock.instances[0].loadPage).toHaveBeenCalled();
+      it('passes the filters to the GroupedLoader', () => {
+        expect(GroupedLoader.mock.instances[0].setFilters).toHaveBeenCalledWith(newFilters);
+        expect(GroupedLoader.mock.instances[0].loadPage).toHaveBeenCalled();
+      });
     });
 
     describe('correctly sets with-projects', () => {
@@ -338,8 +375,10 @@ describe('StandardsAdherenceTableV2', () => {
       await nextTick();
     });
 
-    it('displays empty state message when no items', () => {
-      expect(wrapper.text()).toContain('No statuses found.');
+    describe('when no items', () => {
+      it('displays empty state message', () => {
+        expect(wrapper.text()).toContain('No statuses found.');
+      });
     });
 
     it('displays help text with link in empty state', () => {
@@ -349,9 +388,8 @@ describe('StandardsAdherenceTableV2', () => {
 
     it('displays correct link in empty state', () => {
       expect(findEmptyLink().attributes('href')).toBe(
-        '/user/compliance/compliance_frameworks/_index',
+        '/help/user/compliance/compliance_frameworks/_index#requirements',
       );
-      expect(findEmptyLink().attributes('anchor')).toBe('requirements');
       expect(findEmptyLink().attributes('target')).toBe('_blank');
     });
 
@@ -370,27 +408,29 @@ describe('StandardsAdherenceTableV2', () => {
       createComponent();
     });
 
-    it('updates groupBy when groupBy changes', async () => {
-      const newGroupBy = 'project';
-      findFiltersBar().vm.$emit('update:groupBy', newGroupBy);
-      await nextTick();
+    describe('when groupBy changes', () => {
+      it('updates groupBy', async () => {
+        const newGroupBy = 'project';
+        findFiltersBar().vm.$emit('update:group-by', newGroupBy);
+        await nextTick();
 
-      expect(GroupedLoader.mock.instances[0].setGroupBy).toHaveBeenCalledWith(newGroupBy);
-      expect(GroupedLoader.mock.instances[0].loadPage).toHaveBeenCalled();
-    });
+        expect(GroupedLoader.mock.instances[0].setGroupBy).toHaveBeenCalledWith(newGroupBy);
+        expect(GroupedLoader.mock.instances[0].loadPage).toHaveBeenCalled();
+      });
 
-    it('sets loading state when groupBy changes', async () => {
-      await nextTick();
+      it('sets loading state', async () => {
+        await nextTick();
 
-      const newGroupBy = 'project';
-      findFiltersBar().vm.$emit('update:groupBy', newGroupBy);
-      await nextTick();
-      expect(findLoadingIcon().exists()).toBe(true);
+        const newGroupBy = 'project';
+        findFiltersBar().vm.$emit('update:group-by', newGroupBy);
+        await nextTick();
+        expect(findLoadingIcon().exists()).toBe(true);
+      });
     });
 
     it('passes groupBy to GroupedTable', async () => {
       const newGroupBy = 'project';
-      findFiltersBar().vm.$emit('update:groupBy', newGroupBy);
+      findFiltersBar().vm.$emit('update:group-by', newGroupBy);
       await nextTick();
       await waitForNextPageLoad();
 

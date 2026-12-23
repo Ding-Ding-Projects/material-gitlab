@@ -707,7 +707,7 @@ export default class Notes {
     const serverErrorMessage = error?.response?.data?.errors;
 
     const alertMessage = serverErrorMessage
-      ? sprintf(COMMENT_FORM.error, { reason: serverErrorMessage.toLowerCase() }, false)
+      ? sprintf(COMMENT_FORM.error, { reason: serverErrorMessage }, false)
       : COMMENT_FORM.GENERIC_UNSUBMITTABLE_NETWORK;
 
     return this.addAlert({

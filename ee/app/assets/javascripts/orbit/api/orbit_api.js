@@ -1,16 +1,11 @@
-// REST API bindings for the Orbit query engine and schema endpoint.
+// API bindings for the Orbit query engine and schema.
 import { buildApiUrl } from '~/api/api_utils';
 import axios from '~/lib/utils/axios_utils';
+import orbitQueryTemplatesQuery from '../graphql/queries/orbit_query_templates.query.graphql';
+import orbitSchemaQuery from '../graphql/queries/orbit_schema.query.graphql';
 
 const ORBIT_QUERY_PATH = '/api/:version/orbit/query';
 const ORBIT_NAMED_QUERY_PATH = '/api/:version/orbit/query/:name';
-const ORBIT_TEMPLATES_PATH = '/api/:version/orbit/query/templates';
-const ORBIT_SCHEMA_PATH = '/api/:version/orbit/schema';
-const ORBIT_STATUS_PATH = '/api/:version/orbit/status';
-const ORBIT_TOOLS_PATH = '/api/:version/orbit/tools';
-const ORBIT_GRAPH_STATUS_PATH = '/api/:version/orbit/graph_status';
-
-const GRAPH_STATUS_TIMEOUT_MS = 15000;
 
 /** POST a structured query to the Orbit query engine. */
 export const executeOrbitQuery = (query, { responseFormat = 'raw', sourceType } = {}) => {
@@ -31,31 +26,48 @@ export const executeOrbitNamedQuery = (
 };
 
 /**
- * GET the named-query catalog: each entry's `raw_query` is the query DSL
+ * Query the named-query catalog: each entry's `query` is the GQL text
  * already rendered for the current user (identity bindings resolved,
  * parameters filled with their declared examples) and executable as-is via
- * `executeOrbitQuery`.
+ * `executeOrbitQuery`. Null when the user cannot use Orbit.
  */
-export const fetchOrbitTemplates = () => axios.get(buildApiUrl(ORBIT_TEMPLATES_PATH));
-
-/** GET the Orbit schema introspection (node types, edges, domains). */
-export const fetchOrbitSchema = ({ expand, responseFormat = 'raw' } = {}) => {
-  const params = { response_format: responseFormat };
-  if (expand) params.expand = expand;
-  return axios.get(buildApiUrl(ORBIT_SCHEMA_PATH), { params });
+export const fetchOrbitTemplates = async (apollo) => {
+  const { data } = await apollo.query({ query: orbitQueryTemplatesQuery });
+  return data.orbit?.queryTemplates ?? null;
 };
 
-/** GET Orbit access and cluster health status. */
-export const fetchOrbitStatus = () =>
-  axios.get(buildApiUrl(ORBIT_STATUS_PATH), { params: { response_format: 'raw' } });
+const toSchemaNode = (node) => ({
+  name: node.name,
+  domain: node.domain.name,
+  description: node.description,
+  primary_key: node.primaryKey,
+  label_field: node.labelProperty,
+  properties: node.properties.nodes.map((property) => ({
+    name: property.name,
+    data_type: property.dataType,
+    nullable: property.nullable,
+    enum_values: property.enumValues,
+  })),
+  style: node.display,
+});
 
-/** GET the list of available Orbit tools. */
-export const fetchOrbitTools = () => axios.get(buildApiUrl(ORBIT_TOOLS_PATH));
+const toSchemaEdge = (edge) => ({
+  name: edge.name,
+  description: edge.description,
+  variants: edge.endpoints.nodes.map(({ source, target }) => ({
+    source_type: source.name,
+    target_type: target.name,
+  })),
+});
 
-/** GET graph indexing status (state + entity counts) for a namespace. */
-export const fetchGraphStatus = (fullPath, { signal } = {}) =>
-  axios.get(buildApiUrl(ORBIT_GRAPH_STATUS_PATH), {
-    params: { full_path: fullPath, response_format: 'raw' },
-    timeout: GRAPH_STATUS_TIMEOUT_MS,
-    signal,
-  });
+/** Query the Orbit schema (node kinds and edge kinds). Null when the user cannot use Orbit. */
+export const fetchOrbitSchema = async (apollo, { fetchPolicy } = {}) => {
+  const { data } = await apollo.query({ query: orbitSchemaQuery, fetchPolicy });
+  const schema = data.orbit?.schema;
+  if (!schema) return null;
+
+  return {
+    nodes: schema.nodes.nodes.map(toSchemaNode),
+    edges: schema.edges.nodes.map(toSchemaEdge),
+  };
+};

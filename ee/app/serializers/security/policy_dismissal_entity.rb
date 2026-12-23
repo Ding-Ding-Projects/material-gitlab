@@ -52,7 +52,7 @@ module Security
     private
 
     def can_read_merge_request?(policy_dismissal)
-      can?(current_user, :read_merge_request, policy_dismissal.merge_request)
+      Ability.allowed?(current_user, :read_merge_request, policy_dismissal.merge_request)
     end
 
     def current_user

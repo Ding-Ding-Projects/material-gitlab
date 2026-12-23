@@ -8,7 +8,7 @@ function getMediaSrc(node, useCanonicalSrc = true) {
 }
 
 function image(state, node) {
-  const { alt, title, width, height, isReference } = node.attrs;
+  const { alt, title, width, height, float, controlsList, isReference } = node.attrs;
 
   const realSrc = escape(getMediaSrc(node, state.options.useCanonicalSrc));
   // eslint-disable-next-line @gitlab/require-i18n-strings
@@ -18,15 +18,21 @@ function image(state, node) {
     const quotedTitle = title ? ` ${quote(title)}` : '';
     const sourceExpression = isReference ? `[${realSrc}]` : `(${realSrc}${quotedTitle})`;
 
-    const sizeAttributes = [];
+    const attributeList = [];
     if (width) {
-      sizeAttributes.push(`width=${JSON.stringify(width)}`);
+      attributeList.push(`width=${JSON.stringify(width)}`);
     }
     if (height) {
-      sizeAttributes.push(`height=${JSON.stringify(height)}`);
+      attributeList.push(`height=${JSON.stringify(height)}`);
+    }
+    if (float) {
+      attributeList.push(`.float-${float}`);
+    }
+    if (controlsList === 'nodownload') {
+      attributeList.push(`controlslist=${controlsList}`);
     }
 
-    const attributes = sizeAttributes.length ? `{${sizeAttributes.join(' ')}}` : '';
+    const attributes = attributeList.length ? `{${attributeList.join(' ')}}` : '';
 
     state.write(`![${escape(alt || '')}]${sourceExpression}${attributes}`);
   }

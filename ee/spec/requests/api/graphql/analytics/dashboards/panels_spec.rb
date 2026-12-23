@@ -3,7 +3,7 @@
 require 'spec_helper'
 require 'rspec-parameterized'
 
-RSpec.describe 'Query.project(id).dashboards.panels(id)', feature_category: :product_analytics do
+RSpec.describe 'Query.project(id).dashboards.panels(id)', feature_category: :custom_dashboards_foundation do
   include GraphqlHelpers
 
   let_it_be(:user) { create(:user) }
@@ -78,8 +78,8 @@ RSpec.describe 'Query.project(id).dashboards.panels(id)', feature_category: :pro
             'type' => 'LineChart'
           ),
           'views' => [
-            { 'text' => 'Line', 'visualization' => { 'slug' => 'cube_line_chart', 'type' => 'LineChart' } },
-            { 'text' => 'Bar', 'visualization' => { 'slug' => 'cube_bar_chart', 'type' => 'BarChart' } }
+            { 'text' => 'Line', 'visualization' => { 'slug' => 'line_chart', 'type' => 'LineChart' } },
+            { 'text' => 'Bar', 'visualization' => { 'slug' => 'bar_chart', 'type' => 'BarChart' } }
           ]
         )
       )

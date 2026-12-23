@@ -13,6 +13,9 @@ module Ai
       belongs_to :workflow, class_name: 'Ai::DuoWorkflows::Workflow'
       belongs_to :project, optional: true
       belongs_to :namespace, optional: true
+      # Goes away with the legacy checkpoints table; already nil for incremental
+      # workflows, which write no full row. Writes join either table by
+      # (workflow_id, thread_ts), so no append-only-header equivalent is added.
       belongs_to :checkpoint, ->(write) { where(workflow_id: write.workflow_id) },
         foreign_key: :thread_ts, primary_key: :thread_ts, inverse_of: :checkpoint_writes, optional: true
 

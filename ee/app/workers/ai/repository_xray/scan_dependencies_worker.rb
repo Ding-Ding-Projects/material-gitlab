@@ -13,6 +13,9 @@ module Ai
       urgency :low
       idempotent!
 
+      # Every run upserts into xray_reports, so back off while that table is under pressure.
+      defer_on_database_health_signal :gitlab_main_org, [:xray_reports], 1.minute
+
       deduplicate :until_executed, if_deduplicated: :reschedule_once,
         ttl: Ai::RepositoryXray::ScanDependenciesService::LEASE_TIMEOUT
 
@@ -21,6 +24,7 @@ module Ai
           response = Ai::RepositoryXray::ScanDependenciesService.new(project).execute
 
           log_hash_metadata_on_done(
+            Labkit::Fields::GL_ORGANIZATION_ID => project.organization_id,
             status: response.status,
             message: response.message,
             **response.payload

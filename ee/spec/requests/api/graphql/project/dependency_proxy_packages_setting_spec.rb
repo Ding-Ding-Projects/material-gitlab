@@ -121,10 +121,8 @@ RSpec.describe 'getting dependency proxy for packages settings for a project', f
 
     context 'with packages feature disabled in the project' do
       before do
-        # package registry project settings lives in two locations:
-        # project.project_feature.package_registry_access_level and project.packages_enabled.
-        # Both are synced with callbacks. Here for test setup, we need to make sure that
-        # both are properly set.
+        # The package registry setting lives in project_feature.package_registry_access_level and
+        # packages_enabled, synced by callbacks. Set both for test setup.
         project.update!(package_registry_access_level: 'disabled', packages_enabled: false)
       end
 
@@ -137,6 +135,32 @@ RSpec.describe 'getting dependency proxy for packages settings for a project', f
       end
 
       it_behaves_like 'returning a blank response'
+    end
+  end
+
+  context 'with a fine-grained personal access token' do
+    let_it_be(:maintainer) { create(:user, maintainer_of: project) }
+    let_it_be(:setting) { create(:dependency_proxy_packages_setting, project: project) }
+
+    let(:user) { maintainer }
+    let(:boundary_object) { project }
+    let(:setting_fields) { 'mavenExternalRegistryUrl' }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_project, :read_dependency_proxy_package_setting] do
+      let(:skipped_data_path) { %i[project dependencyProxyPackagesSetting mavenExternalRegistryUrl] }
+    end
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+      let(:parent_data_path) { %i[project] }
+      let(:field_data_path) { %i[project dependencyProxyPackagesSetting] }
+    end
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field',
+      [:read_project, :read_package] do
+      let(:parent_data_path) { %i[project] }
+      let(:field_data_path) { %i[project dependencyProxyPackagesSetting] }
     end
   end
 end

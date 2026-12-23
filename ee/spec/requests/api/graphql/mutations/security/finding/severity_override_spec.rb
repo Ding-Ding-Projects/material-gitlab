@@ -107,7 +107,7 @@ RSpec.describe Mutations::Security::Finding::SeverityOverride, feature_category:
         # For ease of code search, related feature flag: turn_off_vulnerability_read_create_db_trigger_function
         context 'when the severity override succeeds', skip: 'temporarily produces too many queries in test env' do
           it 'returns the security finding with updated severity' do
-            Gitlab::QueryLimiting.with_suppressed do
+            Gitlab::QueryLimiting.with_suppressed_globally do
               post_graphql_mutation(mutation, current_user: current_user)
             end
 
@@ -198,5 +198,43 @@ RSpec.describe Mutations::Security::Finding::SeverityOverride, feature_category:
 
       it_behaves_like 'a mutation that returns a top-level access error'
     end
+  end
+
+  describe 'fine-grained token authorization' do
+    include_context 'with dependency scanning security report findings'
+
+    let_it_be(:scan) do
+      create(:security_scan, :latest_successful, scan_type: :dependency_scanning, pipeline: pipeline,
+        build: artifact.job)
+    end
+
+    let_it_be(:security_finding) do
+      create(:security_finding, severity: report_finding.severity, uuid: report_finding.uuid, scan: scan)
+    end
+
+    let_it_be(:user) { create(:user, maintainer_of: project) }
+
+    let(:boundary_object) { project }
+    let(:mutation_name) { :security_finding_severity_override }
+    let(:input_without_path) { { uuid: security_finding.uuid.to_s, severity: 'HIGH' } }
+
+    before do
+      stub_licensed_features(security_dashboard: true)
+      stub_feature_flags(hide_vulnerability_severity_override: false)
+    end
+
+    def observed_state
+      Vulnerabilities::SeverityOverride.count
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :update_vulnerability_severity do
+      let(:authz_mutation) do
+        graphql_mutation(mutation_name, input_without_path.merge(project_path: boundary_object.full_path), 'errors')
+      end
+
+      let(:request) { post_graphql_mutation(authz_mutation, token: { personal_access_token: pat }) }
+    end
+
+    it_behaves_like 'a security finding mutation with an optional project path', :update_vulnerability_severity
   end
 end

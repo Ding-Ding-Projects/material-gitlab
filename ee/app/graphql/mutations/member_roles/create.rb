@@ -10,8 +10,8 @@ module Mutations
       authorize :admin_member_role
       authorize_granular_token permissions: :create_member_role,
         boundaries: [
-          { boundary_argument: :group_path, boundary_type: :group },
-          { boundary: :instance, boundary_type: :instance }
+          { boundary_argument: :group_path, boundary_type: :group, assignable_when: [:saas] },
+          { boundary: :instance, boundary_type: :instance, assignable_when: [:admin, :self_managed] }
         ]
 
       argument :base_access_level,

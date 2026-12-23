@@ -11,6 +11,11 @@ module Types
           "Premium and Ultimate only."
 
         authorize :read_enterprise_ai_analytics
+        authorize_granular_token permissions: :read_enterprise_ai_analytics,
+          boundaries: [
+            { boundary: :itself, boundary_type: :project },
+            { boundary: :itself, boundary_type: :group }
+          ]
 
         field :code_suggestion_events,
           description: 'Events related to code suggestions.',

@@ -11,6 +11,7 @@ module Sidebars
           add_item(background_jobs_menu_item)
           add_item(health_check_menu_item)
           add_item(database_diagnostics_menu_item)
+          add_item(database_pre_upgrade_checks_menu_item)
           add_item(metrics_dashboard_menu_item)
           true
         end
@@ -74,6 +75,15 @@ module Sidebars
             link: admin_database_diagnostics_path,
             active_routes: { controller: 'database_diagnostics' },
             item_id: :database_diagnostics
+          ) { can?(current_user, :read_admin_database_diagnostics) }
+        end
+
+        def database_pre_upgrade_checks_menu_item
+          build_menu_item(
+            title: _('Database pre-upgrade checks'),
+            link: admin_database_pre_upgrade_checks_path,
+            active_routes: { controller: 'database_pre_upgrade_checks' },
+            item_id: :database_pre_upgrade_checks
           ) { can?(current_user, :read_admin_database_diagnostics) }
         end
 

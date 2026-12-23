@@ -5,7 +5,9 @@ module Environments
     def execute
       return ServiceResponse.error(message: 'Before date must be provided') unless params[:before].present?
 
-      return ServiceResponse.error(message: 'Unauthorized') unless can?(current_user, :stop_environment, project)
+      unless Ability.allowed?(current_user, :stop_environment, project)
+        return ServiceResponse.error(message: 'Unauthorized')
+      end
 
       Environment.available
       .deployed_and_updated_before(project.id, params[:before])
@@ -14,7 +16,7 @@ module Environments
         Environments::AutoStopWorker.bulk_perform_async_with_contexts(
           env_batch,
           arguments_proc: ->(environment) { environment.id },
-          context_proc: ->(environment) { { project: project } }
+          context_proc: ->(_environment) { { project: project } }
         )
       end
 

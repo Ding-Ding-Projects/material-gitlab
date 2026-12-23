@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Insights::Reducers::LabelCountPerPeriodReducer do
+RSpec.describe Gitlab::Insights::Reducers::LabelCountPerPeriodReducer, feature_category: :value_stream_management do
   include_context 'Insights issues reducer context'
 
   def find_issuables(project, query)
@@ -56,14 +56,14 @@ RSpec.describe Gitlab::Insights::Reducers::LabelCountPerPeriodReducer do
     }
   end
 
-  subject { reduce(issuable_relation, query[:group_by], query[:collection_labels]) }
+  subject(:reduced_result) { reduce(issuable_relation, query[:group_by], query[:collection_labels]) }
 
   it 'returns issuables with only the needed fields' do
-    expect(subject).to eq(expected)
+    expect(reduced_result).to eq(expected)
   end
 
   it 'avoids N + 1 queries' do
-    control_queries = ActiveRecord::QueryRecorder.new { subject }
+    control_queries = ActiveRecord::QueryRecorder.new { reduced_result }
     create(:labeled_issue, :opened, created_at: Time.utc(2019, 2, 5), labels: [label_bug], project: project)
 
     expect { reduce(find_issuables(project, query), query[:group_by], query[:collection_labels]) }.not_to exceed_query_limit(control_queries)

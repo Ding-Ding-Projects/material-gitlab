@@ -17,6 +17,7 @@ RSpec.describe Security::AnalyzersStatus::SettingsBasedUpdateService, feature_ca
   before do
     stub_const('Security::InventoryFilters::AnalyzerStatusUpdateService', inventory_filters_update_service)
     allow(inventory_filters_update_service).to receive(:execute)
+    stub_licensed_features(security_inventory: true)
   end
 
   shared_examples 'calls inventory filters service once' do
@@ -183,72 +184,61 @@ RSpec.describe Security::AnalyzersStatus::SettingsBasedUpdateService, feature_ca
         end
       end
 
-      context 'when projects have applicable scan profiles' do
-        let_it_be(:scan_profile) do
-          create(:security_scan_profile, scan_type: analyzer_type_sym, namespace: root_group)
+      context 'when security_inventory is not licensed' do
+        before do
+          stub_licensed_features(security_inventory: false)
+          project1.security_setting.update!(setting_field => false)
+          project2.security_setting.update!(setting_field => false)
         end
 
-        context 'when setting is disabled but project has applicable scan profile' do
-          let_it_be(:profile_project_association) do
-            create(:security_scan_profile_project, scan_profile: scan_profile, project: project1)
-          end
+        def analyzer_types_for(project)
+          Security::AnalyzerProjectStatus.where(project: project).pluck(:analyzer_type)
+        end
 
+        it 'writes no rows and does not call the inventory filters service when nothing is enabled' do
+          expect(inventory_filters_update_service).not_to receive(:execute)
+
+          expect { execute }.not_to change { Security::AnalyzerProjectStatus.count }
+        end
+
+        context 'when the project setting is enabled' do
           before do
-            project1.security_setting.update!(setting_field => false)
-            project2.security_setting.update!(setting_field => false)
+            project1.security_setting.update!(setting_field => true)
           end
 
-          it 'creates success status for project with profile and not_configured for project without' do
+          it 'writes rows only for the enabled project', :aggregate_failures do
             execute
 
-            project1_status = Security::AnalyzerProjectStatus
-              .find_by(project: project1, analyzer_type: expected_analyzer_type)
-            project2_status = Security::AnalyzerProjectStatus
-              .find_by(project: project2, analyzer_type: expected_analyzer_type)
-
-            expect(project1_status).to have_attributes(status: 'success')
-            expect(project2_status).to have_attributes(status: 'not_configured')
-          end
-
-          it 'updates aggregated type status based on profile' do
-            execute
-
-            project1_aggregated = Security::AnalyzerProjectStatus
-              .find_by(project: project1, analyzer_type: analyzer_type_sym)
-
-            expect(project1_aggregated).to have_attributes(status: 'success')
+            expect(analyzer_types_for(project1)).to include(expected_analyzer_type.to_s)
+            expect(analyzer_types_for(project2)).to be_empty
           end
 
           include_examples 'calls inventory filters service once'
         end
 
-        context 'when multiple projects have different profile configurations' do
+        context 'when the project already has a status row' do
           before do
-            # project1: setting disabled, has profile -> success
-            create(:security_scan_profile_project, scan_profile: scan_profile, project: project1)
-            project1.security_setting.update!(setting_field => false)
-
-            # project2: setting enabled, no profile -> success
-            project2.security_setting.update!(setting_field => true)
-
-            # project3: setting disabled, no profile -> not_configured
-            project3.security_setting.update!(setting_field => false)
+            create(:analyzer_project_status, project: project1, analyzer_type: expected_analyzer_type, status: :success)
           end
 
-          let(:project_ids) { [project1.id, project2.id, project3.id] }
-
-          it 'creates correct statuses based on setting OR profile' do
+          it 'corrects the stale status to not_configured' do
             execute
 
             expect(Security::AnalyzerProjectStatus.find_by(project: project1, analyzer_type: expected_analyzer_type))
-              .to have_attributes(status: 'success')
-            expect(Security::AnalyzerProjectStatus.find_by(project: project2, analyzer_type: expected_analyzer_type))
-              .to have_attributes(status: 'success')
-            expect(Security::AnalyzerProjectStatus.find_by(project: project3, analyzer_type: expected_analyzer_type))
               .to have_attributes(status: 'not_configured')
           end
+        end
 
-          include_examples 'calls inventory filters service once'
+        context 'when the project only has a pipeline-based status row' do
+          before do
+            create(:analyzer_project_status, project: project1, analyzer_type: pipeline_based_type, status: :success)
+          end
+
+          it 'does not write a setting row' do
+            execute
+
+            expect(analyzer_types_for(project1)).to contain_exactly(pipeline_based_type.to_s)
+          end
         end
       end
 
@@ -424,11 +414,129 @@ RSpec.describe Security::AnalyzersStatus::SettingsBasedUpdateService, feature_ca
         :secret_detection,
         :secret_push_protection_enabled,
         :secret_detection_secret_push_protection
+
+      context 'when security_inventory is not licensed' do
+        before do
+          stub_licensed_features(security_inventory: false)
+          project1.security_setting.update!(secret_push_protection_enabled: false)
+          project2.security_setting.update!(secret_push_protection_enabled: false)
+        end
+
+        context 'when the project has an applicable scan profile' do
+          let_it_be(:scan_profile) do
+            create(:security_scan_profile, scan_type: :secret_detection, namespace: root_group,
+              scan_profile_triggers_attributes: [{ trigger_type: :git_push_event }])
+          end
+
+          let_it_be(:profile_project_association) do
+            create(:security_scan_profile_project, scan_profile: scan_profile, project: project1)
+          end
+
+          it 'writes rows only for the project with the profile', :aggregate_failures do
+            execute
+
+            expect(Security::AnalyzerProjectStatus.where(project: project1).pluck(:analyzer_type))
+              .to include('secret_detection_secret_push_protection')
+            expect(Security::AnalyzerProjectStatus.where(project: project2)).to be_empty
+          end
+        end
+      end
+
+      context 'when projects have applicable scan profiles' do
+        let_it_be(:scan_profile) do
+          create(:security_scan_profile, scan_type: :secret_detection, namespace: root_group,
+            scan_profile_triggers_attributes: [{ trigger_type: :git_push_event }])
+        end
+
+        context 'when setting is disabled but project has applicable scan profile' do
+          let_it_be(:profile_project_association) do
+            create(:security_scan_profile_project, scan_profile: scan_profile, project: project1)
+          end
+
+          before do
+            project1.security_setting.update!(secret_push_protection_enabled: false)
+            project2.security_setting.update!(secret_push_protection_enabled: false)
+          end
+
+          it 'creates success status for project with profile and not_configured for project without' do
+            execute
+
+            project1_status = Security::AnalyzerProjectStatus
+              .find_by(project: project1, analyzer_type: :secret_detection_secret_push_protection)
+            project2_status = Security::AnalyzerProjectStatus
+              .find_by(project: project2, analyzer_type: :secret_detection_secret_push_protection)
+
+            expect(project1_status).to have_attributes(status: 'success')
+            expect(project2_status).to have_attributes(status: 'not_configured')
+          end
+
+          it 'updates aggregated type status based on profile' do
+            execute
+
+            project1_aggregated = Security::AnalyzerProjectStatus
+              .find_by(project: project1, analyzer_type: :secret_detection)
+
+            expect(project1_aggregated).to have_attributes(status: 'success')
+          end
+
+          include_examples 'calls inventory filters service once'
+        end
+
+        context 'when multiple projects have different profile configurations' do
+          before do
+            # project1: setting disabled, has profile -> success
+            create(:security_scan_profile_project, scan_profile: scan_profile, project: project1)
+            project1.security_setting.update!(secret_push_protection_enabled: false)
+
+            # project2: setting enabled, no profile -> success
+            project2.security_setting.update!(secret_push_protection_enabled: true)
+
+            # project3: setting disabled, no profile -> not_configured
+            project3.security_setting.update!(secret_push_protection_enabled: false)
+          end
+
+          let(:project_ids) { [project1.id, project2.id, project3.id] }
+
+          it 'creates correct statuses based on setting OR profile' do
+            execute
+
+            expect(Security::AnalyzerProjectStatus.find_by(project: project1,
+              analyzer_type: :secret_detection_secret_push_protection))
+              .to have_attributes(status: 'success')
+            expect(Security::AnalyzerProjectStatus.find_by(project: project2,
+              analyzer_type: :secret_detection_secret_push_protection))
+              .to have_attributes(status: 'success')
+            expect(Security::AnalyzerProjectStatus.find_by(project: project3,
+              analyzer_type: :secret_detection_secret_push_protection))
+              .to have_attributes(status: 'not_configured')
+          end
+
+          include_examples 'calls inventory filters service once'
+        end
+      end
     end
 
     describe 'container_scanning analyzer' do
       include_examples 'analyzer behavior',
         :container_scanning, :container_scanning_for_registry_enabled, :container_scanning_for_registry
+
+      context 'when the setting is disabled but the project has a container scanning profile' do
+        let(:analyzer_type) { :container_scanning }
+        let(:project_ids) { [project1.id] }
+
+        before do
+          project1.security_setting.update!(container_scanning_for_registry_enabled: false)
+          profile = create(:security_scan_profile, scan_type: :container_scanning, namespace: root_group)
+          create(:security_scan_profile_project, scan_profile: profile, project: project1)
+        end
+
+        it 'does not enable container scanning for registry' do
+          execute
+
+          expect(Security::AnalyzerProjectStatus.find_by(project: project1,
+            analyzer_type: :container_scanning_for_registry)).to have_attributes(status: 'not_configured')
+        end
+      end
     end
 
     context 'when secret push protection is enforced at instance level' do
@@ -453,6 +561,28 @@ RSpec.describe Security::AnalyzersStatus::SettingsBasedUpdateService, feature_ca
       end
 
       include_examples 'calls inventory filters service once'
+    end
+
+    context 'when secret push protection is enforced at instance level and security_inventory is not licensed' do
+      let(:analyzer_type) { :secret_detection }
+
+      before do
+        stub_licensed_features(security_inventory: false)
+        stub_application_setting(secret_push_protection_enforced: true)
+        project1.security_setting.update!(secret_push_protection_enabled: false)
+        project2.security_setting.update!(secret_push_protection_enabled: false)
+      end
+
+      it 'still writes success rows for all projects', :aggregate_failures do
+        execute
+
+        [project1, project2].each do |project|
+          status = Security::AnalyzerProjectStatus
+            .find_by(project: project, analyzer_type: :secret_detection_secret_push_protection)
+
+          expect(status).to have_attributes(status: 'success')
+        end
+      end
     end
 
     context 'when secret push protection is not enforced at instance level' do
@@ -526,7 +656,8 @@ RSpec.describe Security::AnalyzersStatus::SettingsBasedUpdateService, feature_ca
 
       context 'when project has scan profile' do
         let_it_be(:scan_profile) do
-          create(:security_scan_profile, scan_type: :secret_detection, namespace: root_group)
+          create(:security_scan_profile, scan_type: :secret_detection, namespace: root_group,
+            scan_profile_triggers_attributes: [{ trigger_type: :git_push_event }])
         end
 
         let_it_be(:profile_project_association) do
@@ -545,6 +676,27 @@ RSpec.describe Security::AnalyzersStatus::SettingsBasedUpdateService, feature_ca
 
           expect(setting_record).to have_attributes(status: 'success')
           expect(aggregated_record).to have_attributes(status: 'success')
+        end
+      end
+
+      context 'when project has a scan profile with only pipeline triggers' do
+        let_it_be(:scan_profile) do
+          create(:security_scan_profile, scan_type: :secret_detection, namespace: root_group,
+            scan_profile_triggers_attributes: [{ trigger_type: :default_branch_pipeline }])
+        end
+
+        let_it_be(:profile_project_association) do
+          create(:security_scan_profile_project, scan_profile: scan_profile, project: project_without_settings)
+        end
+
+        it 'does not enable secret push protection' do
+          execute
+
+          setting_record = Security::AnalyzerProjectStatus.find_by(
+            project: project_without_settings, analyzer_type: :secret_detection_secret_push_protection
+          )
+
+          expect(setting_record).to have_attributes(status: 'not_configured')
         end
       end
 
@@ -674,11 +826,13 @@ RSpec.describe Security::AnalyzersStatus::SettingsBasedUpdateService, feature_ca
 
       context 'when status is determined by scan profiles' do
         let_it_be(:scan_profile_1) do
-          create(:security_scan_profile, scan_type: :secret_detection, namespace: root_group)
+          create(:security_scan_profile, scan_type: :secret_detection, namespace: root_group,
+            scan_profile_triggers_attributes: [{ trigger_type: :git_push_event }])
         end
 
         let_it_be(:scan_profile_2) do
-          create(:security_scan_profile, scan_type: :secret_detection, namespace: another_root_group)
+          create(:security_scan_profile, scan_type: :secret_detection, namespace: another_root_group,
+            scan_profile_triggers_attributes: [{ trigger_type: :git_push_event }])
         end
 
         before do

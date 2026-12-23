@@ -1,7 +1,7 @@
 <script>
 import { GlCollapsibleListbox } from '@gitlab/ui';
 import { debounce } from 'lodash-es';
-import * as Sentry from '~/sentry/sentry_browser_wrapper';
+import { reportError } from 'ee/security_orchestration/services';
 import Api from 'ee/api';
 import { __ } from '~/locale';
 import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
@@ -112,7 +112,7 @@ export default {
       } catch (error) {
         this.$emit('error', { hasErrored: true, error: this.customErrorMessage });
         this.branches = [];
-        Sentry.captureException(error);
+        reportError(error);
       } finally {
         this.loading = false;
         this.openedOnce = true;

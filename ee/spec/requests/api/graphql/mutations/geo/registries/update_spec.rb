@@ -12,6 +12,124 @@ RSpec.describe Mutations::Geo::Registries::Update, feature_category: :geo_replic
   let_it_be(:primary) { create(:geo_node, :primary) }
   let_it_be(:secondary) { create(:geo_node) }
 
+  specify { expect(described_class).to require_graphql_authorizations(:read_geo_registry) }
+
+  # Every registry class resolves to Geo::RegistryPolicy (Geo::ReplicableRegistry.declarative_policy_class),
+  # and the granular token boundary is :instance, so authorization does not depend on the registry type.
+  context 'with a single representative registry type' do
+    let(:registry_global_id) { create(:geo_lfs_object_registry).to_global_id.to_s }
+
+    context 'when geo licensed feature is not available' do
+      let_it_be(:current_user) { create(:user) }
+
+      let(:mutation) { graphql_mutation(mutation_name, { registry_id: registry_global_id, action: 'RESYNC' }) }
+
+      it_behaves_like 'a mutation that returns a top-level access error'
+    end
+
+    context 'with granular token authorization' do
+      before do
+        stub_current_geo_node(secondary)
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :update_geo_registry do
+        let(:user) { current_user }
+        let(:boundary_object) { :instance }
+        let(:mutation) do
+          graphql_mutation(mutation_name, { registry_id: registry_global_id, action: 'RESYNC' }, 'errors')
+        end
+
+        let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      end
+    end
+  end
+
+  context 'with an upload registry when geo_upload_replication is disabled' do
+    let(:registry) { create(:geo_upload_registry) }
+    let(:mutation) do
+      graphql_mutation(
+        mutation_name,
+        { registry_id: registry.to_global_id.to_s, action: 'RESYNC' },
+        'registry { ... on UploadRegistry { fileId } } errors'
+      )
+    end
+
+    before do
+      stub_current_geo_node(secondary)
+      stub_feature_flags(geo_upload_replication: false)
+    end
+
+    it 'returns an error and does not update the registry' do
+      expect(::Geo::RegistryUpdateService).not_to receive(:new)
+
+      post_graphql_mutation(mutation, current_user: current_user)
+
+      expect(graphql_mutation_response(mutation_name)).to include(
+        'registry' => nil,
+        'errors' => [
+          "Uploads replicate by type, so upload registries can't be updated. " \
+            "You must use the registry for each upload type, such as a ProjectUploadRegistry."
+        ]
+      )
+    end
+
+    context 'when the upload registry does not exist' do
+      let(:registry_global_id) do
+        Gitlab::GlobalId.build(model_name: 'Geo::UploadRegistry', id: non_existing_record_id).to_s
+      end
+
+      let(:mutation) do
+        graphql_mutation(mutation_name, { registry_id: registry_global_id, action: 'RESYNC' }, 'errors')
+      end
+
+      it 'returns the same error' do
+        post_graphql_mutation(mutation, current_user: current_user)
+
+        expect(graphql_mutation_response(mutation_name)).to include(
+          'errors' => [
+            "Uploads replicate by type, so upload registries can't be updated. " \
+              "You must use the registry for each upload type, such as a ProjectUploadRegistry."
+          ]
+        )
+      end
+    end
+
+    context 'when the user is not an admin' do
+      let_it_be(:current_user) { create(:user) }
+
+      let(:mutation) do
+        graphql_mutation(mutation_name, { registry_id: registry.to_global_id.to_s, action: 'RESYNC' }, 'errors')
+      end
+
+      it_behaves_like 'a mutation that returns a top-level access error'
+    end
+  end
+
+  context 'with a project upload registry when geo_upload_replication is disabled' do
+    let(:registry) { create(:geo_project_upload_registry) }
+    let(:mutation) do
+      graphql_mutation(
+        mutation_name,
+        { registry_id: registry.to_global_id.to_s, action: 'RESYNC' },
+        'registry { ... on ProjectUploadRegistry { id } } errors'
+      )
+    end
+
+    before do
+      stub_current_geo_node(secondary)
+      stub_feature_flags(geo_upload_replication: false)
+    end
+
+    it 'updates the registry' do
+      post_graphql_mutation(mutation, current_user: current_user)
+
+      expect(graphql_mutation_response(mutation_name)).to include(
+        'registry' => { 'id' => registry.to_global_id.to_s },
+        'errors' => []
+      )
+    end
+  end
+
   include_context 'with geo registries shared context'
 
   with_them do
@@ -35,25 +153,8 @@ RSpec.describe Mutations::Geo::Registries::Update, feature_category: :geo_replic
       ]
     end
 
-    specify { expect(described_class).to require_graphql_authorizations(:read_geo_registry) }
-
     def mutation_response
       graphql_mutation_response(mutation_name)
-    end
-
-    context 'when geo licensed feature is not available' do
-      let_it_be(:current_user) { create(:user) }
-
-      let(:arguments) do
-        {
-          registry_id: registry_global_id,
-          action: 'RESYNC'
-        }
-      end
-
-      let(:mutation) { graphql_mutation(mutation_name, arguments) }
-
-      it_behaves_like 'a mutation that returns a top-level access error'
     end
 
     shared_examples 'a registry update action' do |action|
@@ -75,7 +176,7 @@ RSpec.describe Mutations::Geo::Registries::Update, feature_category: :geo_replic
 
         let(:mutation) { graphql_mutation(mutation_name, arguments, fields) }
 
-        it do
+        it 'returns the registry fields and no errors' do
           post_graphql_mutation(mutation, current_user: current_user)
 
           expect(mutation_response["errors"]).to eq([])
@@ -94,7 +195,7 @@ RSpec.describe Mutations::Geo::Registries::Update, feature_category: :geo_replic
         let(:mutation) { graphql_mutation(mutation_name, arguments) }
         let(:error) { StandardError.new }
 
-        it do
+        it 'returns the update error message and no registry' do
           post_graphql_mutation(mutation, current_user: current_user)
 
           expect(mutation_response["errors"]).to eq(
@@ -120,22 +221,6 @@ RSpec.describe Mutations::Geo::Registries::Update, feature_category: :geo_replic
 
     context 'with reverify action' do
       it_behaves_like 'a registry update action', 'REVERIFY'
-    end
-
-    context 'with granular token authorization' do
-      before do
-        stub_current_geo_node(secondary)
-      end
-
-      it_behaves_like 'authorizing granular token permissions for GraphQL', :update_geo_registry do
-        let(:user) { current_user }
-        let(:boundary_object) { :instance }
-        let(:mutation) do
-          graphql_mutation(mutation_name, { registry_id: registry_global_id, action: 'RESYNC' }, 'errors')
-        end
-
-        let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
-      end
     end
   end
 end

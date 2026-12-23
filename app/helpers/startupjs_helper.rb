@@ -16,7 +16,7 @@ module StartupjsHelper
 
   def add_page_startup_graphql_call(query, variables = {})
     @graphql_startup_calls ||= []
-    file_location = File.join(Rails.root, "app/graphql/queries/#{query}.query.graphql")
+    file_location = Rails.root.join("app/graphql/queries/#{query}.query.graphql").to_s
 
     return unless File.exist?(file_location)
 

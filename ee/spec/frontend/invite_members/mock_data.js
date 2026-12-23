@@ -86,37 +86,6 @@ export const mockProjectMemberRoles = {
   },
 };
 
-export const mockInstanceMemberRoles = {
-  data: {
-    memberRoles: {
-      nodes: [
-        {
-          baseAccessLevel: {
-            integerValue: 10,
-            stringValue: 'GUEST',
-            __typename: 'AccessLevel',
-          },
-          id: 'gid://gitlab/MemberRole/104',
-          name: 'My role instance 1',
-          description: 'My role instance 1 description',
-          membersCount: 0,
-          editPath: 'edit/path',
-          enabledPermissions: {
-            nodes: [
-              {
-                name: 'Read code',
-                value: 'READ_CODE',
-              },
-            ],
-          },
-          __typename: 'MemberRole',
-        },
-      ],
-      __typename: 'MemberRoleConnection',
-    },
-  },
-};
-
 export const GROUPS_INVITATIONS_PATH = '/api/v4/groups/1/invitations';
 
 const MEMBER_PENDING_APPROVAL = {

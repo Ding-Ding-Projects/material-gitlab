@@ -20,6 +20,28 @@ RSpec.describe DraftNotes::DestroyService, feature_category: :code_review_workfl
     expect(DraftNote.count).to eq(1)
   end
 
+  it "notifies the author's open pages" do
+    draft = create(:draft_note, merge_request: merge_request, author: user)
+
+    allow(Noteable::NotesChannel).to receive(:broadcast_to)
+    expect(Noteable::NotesChannel).to receive(:broadcast_to).with(
+      [merge_request, user], event: 'drafts_updated', action: 'deleted', draft_ids: [draft.id]
+    )
+
+    destroy(draft)
+  end
+
+  it "notifies the author's open pages of every deleted draft" do
+    drafts = create_list(:draft_note, 2, merge_request: merge_request, author: user)
+
+    allow(Noteable::NotesChannel).to receive(:broadcast_to)
+    expect(Noteable::NotesChannel).to receive(:broadcast_to).with(
+      [merge_request, user], event: 'drafts_updated', action: 'deleted', draft_ids: match_array(drafts.map(&:id))
+    )
+
+    destroy # rubocop:disable Rails/SaveBang -- destroy is this spec's helper that runs the service, not ActiveRecord#destroy
+  end
+
   it 'destroys all draft notes for a user in a merge request' do
     create_list(:draft_note, 2, merge_request: merge_request, author: user)
 
@@ -41,22 +63,24 @@ RSpec.describe DraftNotes::DestroyService, feature_category: :code_review_workfl
   end
 
   context 'diff highlight cache clearing' do
-    context 'when destroying all draft notes of a user' do
-      it 'clears highlighting cache if unfold required for any' do
+    context 'when destroying one draft note' do
+      it 'clears highlighting cache if unfold required' do
         drafts = create_list(:draft_note, 2, merge_request: merge_request, author: user)
 
-        allow_any_instance_of(DraftNote).to receive_message_chain(:diff_file, :unfolded?) { true }
+        allow(drafts.first).to receive_message_chain(:diff_file, :unfolded?).and_return(true)
         expect(merge_request).to receive_message_chain(:diffs, :clear_cache)
 
         destroy(drafts.first)
       end
     end
 
-    context 'when destroying one draft note' do
-      it 'clears highlighting cache if unfold required' do
+    context 'when destroying all draft notes of a user' do
+      it 'clears highlighting cache if unfold required for any' do
         create_list(:draft_note, 2, merge_request: merge_request, author: user)
 
-        allow_any_instance_of(DraftNote).to receive_message_chain(:diff_file, :unfolded?) { true }
+        allow_next_found_instance_of(DraftNote) do |draft|
+          allow(draft).to receive_message_chain(:diff_file, :unfolded?).and_return(true)
+        end
         expect(merge_request).to receive_message_chain(:diffs, :clear_cache)
 
         destroy # rubocop:disable Rails/SaveBang

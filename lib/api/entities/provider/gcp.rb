@@ -4,13 +4,13 @@ module API
   module Entities
     module Provider
       class Gcp < Grape::Entity
-        expose :cluster_id
-        expose :status_name
-        expose :gcp_project_id
-        expose :zone
-        expose :machine_type
-        expose :num_nodes
-        expose :endpoint
+        expose :cluster_id, documentation: { type: 'Integer', format: 'int64' }
+        expose :status_name, documentation: { type: 'String' }
+        expose :gcp_project_id, documentation: { type: 'String' }
+        expose :zone, documentation: { type: 'String' }
+        expose :machine_type, documentation: { type: 'String' }
+        expose :num_nodes, documentation: { type: 'Integer' }
+        expose :endpoint, documentation: { type: 'String' }
       end
     end
   end

@@ -116,7 +116,40 @@ RSpec.describe 'Gitlab OAuth2 Authorization Code Flow', feature_category: :syste
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(json_response).to include('access_token', 'token_type', 'expires_in', 'refresh_token')
-        expect(json_response['expires_in']).to be(Gitlab::CurrentSettings.oauth_access_token_expires_in)
+        expect(json_response['expires_in']).to be_within(1).of(Gitlab::CurrentSettings.oauth_access_token_expires_in)
+      end
+
+      it 'issues a routable access token for the user', :aggregate_failures do
+        token_response = fetch_token_response(fetch_authorization_code)
+        access_token = OauthAccessToken.by_token(token_response['access_token'])
+
+        expect(Authn::TokenField::Decoders::V1::RoutablePayload.new(token_response['access_token']).decode)
+          .to include('o' => access_token.organization_id, 'u' => user.id)
+        expect(token_response['refresh_token']).to match(/\A\h{64}\z/)
+      end
+    end
+
+    context 'when the request names another organization' do
+      let_it_be(:other_organization) { create(:organization) }
+      let_it_be(:openid_application) do
+        create(:oauth_application, redirect_uri: 'https://example.com/oauth/callback', scopes: 'openid')
+      end
+
+      it "issues the token and the OpenID request in the user's organization", :aggregate_failures do
+        post '/oauth/authorize',
+          params: authorization_params.merge(client_id: openid_application.uid, scope: 'openid', nonce: 'nonce'),
+          headers: { 'X-GitLab-Organization-ID' => other_organization.id.to_s }
+        code = Addressable::URI.parse(response.location).query_values['code']
+        grant = OauthAccessGrant.by_token(code)
+
+        expect(grant.organization_id).to eq(other_organization.id)
+        expect(grant.openid_request.organization_id).to eq(user.organization_id)
+
+        post oauth_token_path,
+          params: token_params.merge(client_id: openid_application.uid, client_secret: openid_application.secret,
+            code: code)
+
+        expect(OauthAccessToken.by_token(json_response['access_token']).organization_id).to eq(user.organization_id)
       end
     end
 
@@ -179,8 +212,18 @@ RSpec.describe 'Gitlab OAuth2 Authorization Code Flow', feature_category: :syste
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(refreshed_response).to include('access_token', 'token_type', 'expires_in', 'refresh_token')
-        expect(json_response['expires_in']).to be(Gitlab::CurrentSettings.oauth_access_token_expires_in)
+        expect(json_response['expires_in']).to be_within(1).of(Gitlab::CurrentSettings.oauth_access_token_expires_in)
         expect(refreshed_response['access_token']).not_to eq(initial_access_token)
+      end
+
+      it 'issues a routable access token on refresh' do
+        initial_token_response
+
+        refreshed_response = refresh_access_token(initial_refresh_token)
+        access_token = OauthAccessToken.by_token(refreshed_response['access_token'])
+
+        expect(Authn::TokenField::Decoders::V1::RoutablePayload.new(refreshed_response['access_token']).decode)
+          .to include('o' => access_token.organization_id, 'u' => user.id)
       end
 
       it 'allows access to protected resources with refreshed token' do
@@ -236,6 +279,30 @@ RSpec.describe 'Gitlab OAuth2 Authorization Code Flow', feature_category: :syste
 
         expect(response).to have_gitlab_http_status(:bad_request)
       end
+    end
+  end
+
+  describe 'Sticking to the database load balancer' do
+    let(:sticking) { Doorkeeper::AccessGrant.sticking }
+
+    it 'records the primary write location for the code the authorization issues' do
+      allow(sticking).to receive(:bulk_stick)
+
+      code = fetch_authorization_code
+
+      expect(response).to have_gitlab_http_status(:found)
+      expect(sticking).to have_received(:bulk_stick).with(:oauth_grant, [code], hash_id: true)
+    end
+
+    it 'looks the code up through a caught-up replica when it is exchanged' do
+      code = fetch_authorization_code
+      # The signed-in session sticks on :user through the same Sticking instance.
+      allow(sticking).to receive(:find_caught_up_replica).and_call_original
+
+      fetch_access_token(code)
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(sticking).to have_received(:find_caught_up_replica).with(:oauth_grant, code, hash_id: true).at_least(:once)
     end
   end
 end

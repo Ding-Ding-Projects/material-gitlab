@@ -8,7 +8,7 @@ RSpec.describe 'Projects > Members > Maintainer adds member with expiration date
   include Features::InviteMembersModalHelpers
 
   let_it_be(:maintainer) { create(:user) }
-  let_it_be(:project) { create(:project, :with_namespace_settings) }
+  let_it_be(:project) { create(:project, :with_namespace_settings, maintainers: maintainer) }
   let_it_be(:three_days_from_now) { 3.days.from_now.to_date }
   let_it_be(:five_days_from_now) { 5.days.from_now.to_date }
 
@@ -17,7 +17,6 @@ RSpec.describe 'Projects > Members > Maintainer adds member with expiration date
   before do
     travel_to Time.now.utc.beginning_of_day
 
-    project.add_maintainer(maintainer)
     sign_in(maintainer)
   end
 

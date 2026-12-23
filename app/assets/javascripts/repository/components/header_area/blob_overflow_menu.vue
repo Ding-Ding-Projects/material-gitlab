@@ -5,10 +5,11 @@ import glLicensedFeaturesMixin from '~/vue_shared/mixins/gl_licensed_features_mi
 import { __ } from '~/locale';
 import { createAlert } from '~/alert';
 import { isLoggedIn } from '~/lib/utils/common_utils';
+import { getLocationHash } from '~/lib/utils/url_utility';
 import projectInfoQuery from 'ee_else_ce/repository/queries/project_info.query.graphql';
-import { SIMPLE_BLOB_VIEWER, RICH_BLOB_VIEWER } from '~/blob/components/constants';
+import { SIMPLE_BLOB_VIEWER, RICH_BLOB_VIEWER, BLAME_VIEWER } from '~/blob/components/constants';
 import { DEFAULT_BLOB_INFO } from '~/repository/constants';
-import BlobButtonGroup from 'ee_else_ce/repository/components/header_area/blob_button_group.vue';
+import BlobButtonGroup from '~/repository/components/header_area/blob_button_group.vue';
 import { NO_MODIFY_PERMISSION_MESSAGE } from './constants';
 import BlobDefaultActionsGroup from './blob_default_actions_group.vue';
 import BlobDeleteFileGroup from './blob_delete_file_group.vue';
@@ -70,16 +71,6 @@ export default {
       required: false,
       default: false,
     },
-    eeCanCreateLock: {
-      type: Boolean,
-      required: false,
-      default: false,
-    },
-    eeCanDestroyLock: {
-      type: Boolean,
-      required: false,
-      default: false,
-    },
     eeIsLocked: {
       type: Boolean,
       required: false,
@@ -94,9 +85,10 @@ export default {
       variables() {
         return {
           projectPath: this.projectPath,
+          path: this.blobInfo.path,
         };
       },
-      update({ project }) {
+      update({ project } = {}) {
         this.userPermissions = project?.userPermissions || DEFAULT_BLOB_INFO.userPermissions;
       },
       error() {
@@ -113,16 +105,13 @@ export default {
     };
   },
   computed: {
-    isLoading() {
-      return this.$apollo?.queries.projectInfo.loading;
-    },
     viewer() {
       return this.activeViewerType === RICH_BLOB_VIEWER
         ? this.blobInfo.richViewer
         : this.blobInfo.simpleViewer;
     },
     hasRenderError() {
-      return Boolean(this.viewer.renderError);
+      return Boolean(this.viewer?.renderError);
     },
     canModifyFile() {
       return this.glLicensedFeatures.fileLocks ? this.eeCanModifyFile : true;
@@ -132,16 +121,22 @@ export default {
     },
   },
   watch: {
-    // Watch the URL 'plain' query value to know if the viewer needs changing.
-    // This is the case when the user switches the viewer and then goes back through the history
+    // The blob header already tracks the selected viewer, including blame.
+    // This menu is rendered outside that tree, so it follows the same URL
+    // query values the content viewer uses (`plain` and `blame`).
     '$route.query.plain': {
-      handler(plainValue) {
-        this.updateViewerFromQueryParam(plainValue);
+      handler() {
+        this.updateViewerFromQueryParam();
+      },
+    },
+    '$route.query.blame': {
+      handler() {
+        this.updateViewerFromQueryParam();
       },
     },
   },
   mounted() {
-    this.updateViewerFromQueryParam(this.$route?.query?.plain);
+    this.updateViewerFromQueryParam();
 
     const disclosureDropdown = this.$refs.disclosureDropdown?.$el;
     if (disclosureDropdown) {
@@ -149,7 +144,7 @@ export default {
       disclosureDropdown.addEventListener('mouseleave', this.updateDropdownTooltipText);
     }
   },
-  beforeDestroy() {
+  beforeUnmount() {
     const disclosureDropdown = this.$refs.disclosureDropdown?.$el;
     if (disclosureDropdown) {
       disclosureDropdown.removeEventListener('mouseover', this.updateDropdownTooltipText);
@@ -171,9 +166,19 @@ export default {
 
       this.dropdownTooltipText = this.$options.i18n.dropdownTooltip;
     },
-    updateViewerFromQueryParam(plainValue) {
+    updateViewerFromQueryParam() {
+      const query = this.$route?.query;
+      // Blame shows the source with annotations, so Copy contents should stay
+      // enabled, like the header copy button. `plain` alone would still pick
+      // the rich viewer when the file has a preview (`?plain=0&blame=1`).
+      if (query?.blame === '1') {
+        this.switchViewer(BLAME_VIEWER);
+        return;
+      }
+
       const hasRichViewer = Boolean(this.blobInfo.richViewer);
-      const useSimpleViewer = plainValue === '1' || !hasRichViewer;
+      const useSimpleViewer =
+        query?.plain === '1' || getLocationHash()?.startsWith('L') || !hasRichViewer;
       this.switchViewer(useSimpleViewer ? SIMPLE_BLOB_VIEWER : RICH_BLOB_VIEWER);
     },
     switchViewer(newViewer) {
@@ -202,19 +207,17 @@ export default {
     class="gl-mr-0"
     category="tertiary"
   >
-    <blob-repository-actions-group :permalink-path="blobInfo.permalinkPath" />
+    <blob-repository-actions-group
+      :permalink-path="blobInfo.permalinkPath"
+      :is-binary-file-type="isBinaryFileType"
+    />
     <blob-button-group
       v-if="isLoggedIn && !blobInfo.archived"
       ref="buttonGroup"
       :current-ref="currentRef"
-      :project-path="projectPath"
       :is-using-lfs="isUsingLfs"
       :user-permissions="userPermissions"
-      :is-loading="isLoading"
-      :can-create-lock="eeCanCreateLock"
-      :can-destroy-lock="eeCanDestroyLock"
       :is-replace-disabled="!canModifyFile && isLocked"
-      :is-locked="isLocked"
       @show-fork-suggestion="onShowForkSuggestion"
     />
     <blob-default-actions-group

@@ -121,21 +121,26 @@ describe('Container Scanning Counts', () => {
     expect(findVulnerabilityReportlink().attributes('href')).toBe('/vulnerability/report/path');
   });
 
-  it('does not render when disabled', async () => {
-    const requestHandlers = [
-      [
-        getProjectContainerScanning,
-        jest.fn().mockResolvedValue(graphQLProjectContainerScanningForRegistryOffMock),
-      ],
-    ];
+  describe('when disabled', () => {
+    let requestHandlers;
+    let containerScanningForRegistryMock;
 
-    const containerScanningForRegistryMock =
-      graphQLProjectContainerScanningForRegistryOffMock.data.project.containerScanningForRegistry;
+    beforeEach(() => {
+      requestHandlers = [
+        [
+          getProjectContainerScanning,
+          jest.fn().mockResolvedValue(graphQLProjectContainerScanningForRegistryOffMock),
+        ],
+      ];
+      containerScanningForRegistryMock =
+        graphQLProjectContainerScanningForRegistryOffMock.data.project.containerScanningForRegistry;
+      mountComponent({ requestHandlers, containerScanningForRegistryMock });
+    });
 
-    mountComponent({ requestHandlers, containerScanningForRegistryMock });
+    it('does not render', async () => {
+      await waitForApolloRequestRender();
 
-    await waitForApolloRequestRender();
-
-    expect(findCounts().exists()).toBe(false);
+      expect(findCounts().exists()).toBe(false);
+    });
   });
 });

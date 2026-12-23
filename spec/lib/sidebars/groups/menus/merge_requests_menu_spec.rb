@@ -17,7 +17,7 @@ RSpec.describe Sidebars::Groups::Menus::MergeRequestsMenu, feature_category: :na
   describe '#render?' do
     context 'when user can read merge requests' do
       it 'returns true' do
-        expect(menu.render?).to eq true
+        expect(menu.render?).to be true
       end
     end
 
@@ -25,7 +25,7 @@ RSpec.describe Sidebars::Groups::Menus::MergeRequestsMenu, feature_category: :na
       let(:user) { nil }
 
       it 'returns false' do
-        expect(menu.render?).to eq false
+        expect(menu.render?).to be false
       end
     end
   end
@@ -38,7 +38,7 @@ RSpec.describe Sidebars::Groups::Menus::MergeRequestsMenu, feature_category: :na
         pill_count_field: menu.pill_count_field,
         has_pill: menu.has_pill?,
         super_sidebar_parent: Sidebars::Groups::SuperSidebarMenus::CodeMenu,
-        description: 'Collaborate on code changes with built-in review tools',
+        description: 'Review and collaborate on code changes',
         library_icon: 'merge-request'
       }
     end

@@ -13,7 +13,7 @@ module Analytics
         WITH contributors AS (
           SELECT DISTINCT author_id
           FROM "contributions"
-          WHERE startsWith(path, {traversal_path:String})
+          WHERE startsWith(path, {contributions_traversal_path:String})
           AND "contributions"."created_at" >= {from:Date}
           AND "contributions"."created_at" <= {to:Date}
         )
@@ -29,9 +29,9 @@ module Analytics
               argMax(author_id, "contributions_new".version) AS author_id,
               argMax(deleted, "contributions_new".version) AS deleted
             FROM contributions_new
-            WHERE startsWith(path, {traversal_path:String})
+            WHERE startsWith(path, {contributions_traversal_path:String})
             AND "contributions_new"."created_at" >= {from:Date}
-            AND "contributions_new"."created_at" <= {to:Date}
+            AND "contributions_new"."created_at" < {to:Date} + 1
             GROUP BY id
           ) contributions_new
           WHERE deleted = false
@@ -44,7 +44,7 @@ module Analytics
 
       DUO_CHAT_CONTRIBUTORS_COUNT_QUERY = <<~SQL.freeze
         SELECT COUNT(DISTINCT user_id)
-          FROM duo_chat_events_daily
+          FROM ai_usage_events_daily
           WHERE user_id IN (SELECT author_id FROM contributors)
           AND date >= {from:Date}
           AND date <= {to:Date}
@@ -60,7 +60,7 @@ module Analytics
       FIELDS = FIELDS_SUBQUERIES.keys
 
       CONTRIBUTORS_FILTER_REGEX_PATTERN = /where user_id in \(select author_id from contributors\)/i
-      NAMESPACE_PATH_FILTER = 'WHERE startsWith(namespace_path, {traversal_path:String})'
+      TRAVERSAL_PATH_FILTER = 'WHERE startsWith(traversal_path, {traversal_path:String})'
 
       def filter_by_namespace_path_enabled?
         # for Duo Chat we don't want to use the namespace filter. See https://gitlab.com/gitlab-org/gitlab/-/issues/578538
@@ -70,11 +70,10 @@ module Analytics
       private
 
       def placeholders
-        {
-          traversal_path: namespace.traversal_path(with_organization: fetch_contributions_from_new_table?),
-          from: from.to_date.iso8601,
-          to: to.to_date.iso8601
-        }
+        # Legacy contributions paths lack the organization prefix.
+        super.merge(
+          contributions_traversal_path: namespace.traversal_path(with_organization: fetch_contributions_from_new_table?)
+        )
       end
 
       def raw_query
@@ -91,11 +90,11 @@ module Analytics
       end
 
       def replace_contributors_filter(old_query)
-        old_query.gsub(CONTRIBUTORS_FILTER_REGEX_PATTERN, NAMESPACE_PATH_FILTER)
+        old_query.gsub(CONTRIBUTORS_FILTER_REGEX_PATTERN, TRAVERSAL_PATH_FILTER)
       end
 
       def fetch_contributions_from_new_table?
-        Feature.enabled?(:fetch_contributions_data_from_new_tables, namespace)
+        ::Gitlab::ClickHouse.siphon_enabled?('events')
       end
       strong_memoize_attr :fetch_contributions_from_new_table?
     end

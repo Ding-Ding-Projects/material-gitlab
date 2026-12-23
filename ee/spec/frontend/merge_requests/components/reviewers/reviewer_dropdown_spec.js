@@ -13,8 +13,6 @@ let autocompleteUsersMock;
 
 Vue.use(VueApollo);
 
-Vue.config.ignoredElements = ['gl-emoji'];
-
 const createMockUser = ({
   id = 1,
   name = 'Administrator',
@@ -77,9 +75,6 @@ function createComponent({ adminMergeRequest = true, customUsers = [] }) {
       issuableId: '1',
       issuableIid: '1',
       directlyInviteMembers: true,
-    },
-    stubs: {
-      'gl-emoji': true,
     },
   });
 }

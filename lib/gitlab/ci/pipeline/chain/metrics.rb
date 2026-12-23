@@ -53,3 +53,5 @@ module Gitlab
     end
   end
 end
+
+Gitlab::Ci::Pipeline::Chain::Metrics.prepend_mod

@@ -1,7 +1,7 @@
 ---
 key_path: redis_hll_counters.count_distinct_user_id_from_view_group_security_inventory
 description: Count of unique users who viewed the group security inventory page
-product_group: security_platform_management
+product_group: security_controls
 product_categories:
 - security_asset_inventories
 performance_indicator_type: []

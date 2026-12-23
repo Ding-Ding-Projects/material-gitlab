@@ -73,11 +73,13 @@ describe('DependencyExportDropdown component', () => {
       });
     });
 
-    it('dispatches export when item is clicked', () => {
-      items.forEach((item) => {
-        wrapper.findComponentByTestId(item.testId).vm.$emit('action');
-        expect(store.dispatch).toHaveBeenCalledWith('fetchExport', {
-          export_type: item.exportType,
+    describe('when item is clicked', () => {
+      it('dispatches export', () => {
+        items.forEach((item) => {
+          wrapper.findComponentByTestId(item.testId).vm.$emit('action');
+          expect(store.dispatch).toHaveBeenCalledWith('fetchExport', {
+            export_type: item.exportType,
+          });
         });
       });
     });

@@ -23,9 +23,9 @@ RSpec.describe Snippets::CreateService, feature_category: :source_code_managemen
 
     let(:extra_opts) { {} }
     let(:creator) { admin }
-    let(:snippet) { subject.payload[:snippet] }
+    let(:snippet) { response.payload[:snippet] }
 
-    subject { described_class.new(project: project, current_user: creator, params: opts).execute }
+    subject(:response) { described_class.new(project: project, current_user: creator, params: opts).execute }
 
     shared_examples 'a service that creates a snippet' do
       it 'creates a snippet with the provided attributes' do
@@ -47,21 +47,21 @@ RSpec.describe Snippets::CreateService, feature_category: :source_code_managemen
         let(:creator) { user }
 
         it 'responds with an error' do
-          expect(subject).to be_error
+          expect(response).to be_error
         end
 
         it 'responds with a reason' do
-          expect(subject.reason).to eq(described_class::SNIPPET_ACCESS_ERROR)
+          expect(response.reason).to eq(described_class::SNIPPET_ACCESS_ERROR)
         end
 
         it 'does not create a public snippet' do
-          expect(subject.message).to match('has been restricted')
+          expect(response.message).to match('has been restricted')
         end
       end
 
       context 'when user is an admin', :enable_admin_mode do
         it 'responds with success' do
-          expect(subject).to be_success
+          expect(response).to be_success
         end
 
         it 'creates a public snippet' do
@@ -77,7 +77,7 @@ RSpec.describe Snippets::CreateService, feature_category: :source_code_managemen
         end
 
         it 'assigns the correct visibility level' do
-          expect(subject).to be_success
+          expect(response).to be_success
           expect(snippet.visibility_level).to eq(Gitlab::VisibilityLevel::INTERNAL)
         end
       end
@@ -101,23 +101,23 @@ RSpec.describe Snippets::CreateService, feature_category: :source_code_managemen
       let(:extra_opts) { { content: nil } }
 
       it 'responds with an error' do
-        expect(subject).to be_error
+        expect(response).to be_error
       end
 
       it 'does not create the snippet' do
-        expect { subject }.not_to change { Snippet.count }
+        expect { response }.not_to change { Snippet.count }
       end
     end
 
     shared_examples 'creates repository and files' do
       it 'creates repository' do
-        subject
+        response
 
         expect(snippet.repository.exists?).to be_truthy
       end
 
       it 'commits the files to the repository' do
-        subject
+        response
 
         blob = snippet.repository.blob_at(snippet.default_branch, base_opts[:file_name])
 
@@ -134,7 +134,7 @@ RSpec.describe Snippets::CreateService, feature_category: :source_code_managemen
             expect(repository).to receive(:commit_files).with(anything, hash_excluding(:skip_target_sha))
           end
 
-          subject
+          response
         end
       end
 
@@ -148,7 +148,7 @@ RSpec.describe Snippets::CreateService, feature_category: :source_code_managemen
             expect(repository).to receive(:commit_files).with(anything, a_hash_including(skip_target_sha: true))
           end
 
-          subject
+          response
         end
       end
 
@@ -160,7 +160,7 @@ RSpec.describe Snippets::CreateService, feature_category: :source_code_managemen
         end
 
         it 'does not create the snippet' do
-          expect { subject }.not_to change { Snippet.count }
+          expect { response }.not_to change { Snippet.count }
         end
 
         it 'returns a generic creation error' do
@@ -190,7 +190,7 @@ RSpec.describe Snippets::CreateService, feature_category: :source_code_managemen
         end
 
         it 'does not create the snippet' do
-          expect { subject }.not_to change { Snippet.count }
+          expect { response }.not_to change { Snippet.count }
         end
 
         it 'destroys the created repository' do
@@ -198,11 +198,11 @@ RSpec.describe Snippets::CreateService, feature_category: :source_code_managemen
             expect(instance).to receive(:remove).and_call_original
           end
 
-          subject
+          response
         end
 
         it 'destroys the snippet_repository' do
-          subject
+          response
 
           expect(SnippetRepository.count).to be_zero
         end
@@ -210,12 +210,22 @@ RSpec.describe Snippets::CreateService, feature_category: :source_code_managemen
         it 'logs the error' do
           expect(Gitlab::ErrorTracking).to receive(:log_exception).with(error, service: 'Snippets::CreateService')
 
-          subject
+          response
         end
 
         it 'returns a generic error' do
-          expect(subject).to be_error
+          expect(response).to be_error
           expect(snippet.errors[:repository]).to eq ['Error creating the snippet']
+        end
+
+        context 'when the error is a pre-receive rejection' do
+          let(:error) { SnippetRepository::PreReceiveError.new('Your namespace has exceeded its storage limit') }
+
+          it 'returns the rejection message', :aggregate_failures do
+            expect(response).to be_error
+            expect(snippet.errors[:repository])
+              .to eq ['Error creating the snippet - Your namespace has exceeded its storage limit']
+          end
         end
       end
 
@@ -224,7 +234,7 @@ RSpec.describe Snippets::CreateService, feature_category: :source_code_managemen
 
         it 'does not create repository' do
           expect do
-            subject
+            response
           end.not_to change { Snippet.count }
 
           expect(snippet.repository_exists?).to be_falsey
@@ -286,7 +296,7 @@ RSpec.describe Snippets::CreateService, feature_category: :source_code_managemen
       end
 
       it 'commit the files to the repository' do
-        expect(subject).to be_success
+        expect(response).to be_success
 
         blob = snippet.repository.blob_at(snippet.default_branch, file_path)
 
@@ -297,18 +307,21 @@ RSpec.describe Snippets::CreateService, feature_category: :source_code_managemen
         let(:extra_opts) { { content: 'foo', file_name: 'path' } }
 
         it 'a validation error is raised' do
-          expect(subject).to be_error
+          expect(response).to be_error
           expect(snippet.errors.full_messages_for(:content)).to eq ['Content and snippet files cannot be used together']
-          expect(snippet.errors.full_messages_for(:file_name)).to eq ['File name and snippet files cannot be used together']
+          expect(snippet.errors.full_messages_for(:file_name))
+            .to eq ['File name and snippet files cannot be used together']
           expect(snippet.repository.exists?).to be_falsey
         end
       end
 
       context 'when snippet_actions param is invalid' do
-        let(:snippet_actions) { [{ action: 'invalid_action', file_path: 'snippet_file_path.rb', content: 'snippet_content' }] }
+        let(:snippet_actions) do
+          [{ action: 'invalid_action', file_path: 'snippet_file_path.rb', content: 'snippet_content' }]
+        end
 
         it 'a validation error is raised' do
-          expect(subject).to be_error
+          expect(response).to be_error
           expect(snippet.errors.full_messages_for(:snippet_actions)).to eq ['Snippet actions have invalid data']
           expect(snippet.repository.exists?).to be_falsey
         end
@@ -318,17 +331,19 @@ RSpec.describe Snippets::CreateService, feature_category: :source_code_managemen
         let(:snippet_actions) { [{ action: 'delete', file_path: 'snippet_file_path.rb' }] }
 
         it 'a validation error is raised' do
-          expect(subject).to be_error
+          expect(response).to be_error
           expect(snippet.errors.full_messages_for(:snippet_actions)).to eq ['Snippet actions have invalid data']
           expect(snippet.repository.exists?).to be_falsey
         end
       end
 
       context 'when "create" operation does not have file_path or is empty' do
-        let(:snippet_actions) { [{ action: 'create', content: content }, { action: 'create', content: content, file_path: '' }] }
+        let(:snippet_actions) do
+          [{ action: 'create', content: content }, { action: 'create', content: content, file_path: '' }]
+        end
 
         it 'generates the file path for the files' do
-          expect(subject).to be_success
+          expect(response).to be_success
           expect(snippet.repository.blob_at(snippet.default_branch, 'snippetfile1.txt').data).to eq content
           expect(snippet.repository.blob_at(snippet.default_branch, 'snippetfile2.txt').data).to eq content
         end
@@ -356,9 +371,9 @@ RSpec.describe Snippets::CreateService, feature_category: :source_code_managemen
             expect(instance).to receive(:move_temporary_files).and_call_original
           end
 
-          expect_any_instance_of(FileMover).not_to receive(:execute)
+          expect(FileMover).not_to receive(:new)
 
-          subject
+          response
         end
       end
 
@@ -398,8 +413,7 @@ RSpec.describe Snippets::CreateService, feature_category: :source_code_managemen
         end
 
         it 'does not set organization_id to the default organization' do
-          expect(snippet.organization_id)
-            .not_to eq(Organizations::Organization::DEFAULT_ORGANIZATION_ID)
+          expect(snippet.organization).not_to be_default
         end
       end
 
@@ -420,8 +434,8 @@ RSpec.describe Snippets::CreateService, feature_category: :source_code_managemen
         let(:text_file) { "/-/system/user/#{creator.id}/#{text_secret}/text.txt" }
         let(:files) { [picture_file, text_file] }
         let(:description) do
-          "Description with picture: ![picture](/uploads#{picture_file}) and "\
-          "text: [text.txt](/uploads#{text_file})"
+          "Description with picture: ![picture](/uploads#{picture_file}) and " \
+            "text: [text.txt](/uploads#{text_file})"
         end
 
         let(:extra_opts) { { description: description, title: title, files: files } }
@@ -435,10 +449,10 @@ RSpec.describe Snippets::CreateService, feature_category: :source_code_managemen
           stub_file_mover(text_file)
           stub_file_mover(picture_file)
 
-          snippet = subject.payload[:snippet]
+          snippet = response.payload[:snippet]
 
-          expected_description = "Description with picture: "\
-            "![picture](/uploads/-/system/personal_snippet/#{snippet.id}/#{picture_secret}/picture.jpg) and "\
+          expected_description = "Description with picture: " \
+            "![picture](/uploads/-/system/personal_snippet/#{snippet.id}/#{picture_secret}/picture.jpg) and " \
             "text: [text.txt](/uploads/-/system/personal_snippet/#{snippet.id}/#{text_secret}/text.txt)"
 
           expect(snippet.description).to eq(expected_description)
@@ -448,9 +462,11 @@ RSpec.describe Snippets::CreateService, feature_category: :source_code_managemen
           let(:title) { nil }
 
           it 'does not move uploaded files to the snippet' do
-            expect_any_instance_of(described_class).not_to receive(:move_temporary_files)
+            expect_next_instance_of(described_class) do |instance|
+              expect(instance).not_to receive(:move_temporary_files)
+            end
 
-            subject
+            response
           end
         end
       end

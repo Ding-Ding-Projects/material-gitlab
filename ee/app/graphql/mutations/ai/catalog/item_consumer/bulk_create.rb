@@ -7,13 +7,20 @@ module Mutations
         class BulkCreate < BaseMutation
           graphql_name 'AiCatalogItemConsumerBulkCreate'
 
+          description <<~MD
+            Enables a catalog item in multiple projects in the background.
+            Rate limited to 10 requests per minute per user.
+          MD
+
           include TriggerConditionsConverter
+          include ::Mutations::Ai::Catalog::RateLimitable
 
           argument :item_id, ::Types::GlobalIDType[::Ai::Catalog::Item],
             required: true,
             description: 'Global ID of the catalog item to enable.'
 
           MAX_PROJECTS = 100
+          RATE_LIMIT_KEY = :ai_catalog_item_consumer_bulk_create
 
           argument :project_ids, [::Types::GlobalIDType[::Project]],
             required: true,
@@ -34,6 +41,11 @@ module Mutations
             experiment: { milestone: '19.3' },
             description: 'Filter conditions for the auto-created AI Catalog triggers, keyed by event type.'
 
+          argument :trigger_goals, GraphQL::Types::JSON, # rubocop:disable Graphql/JSONType -- keyed by event type, not model backed
+            required: false,
+            experiment: { milestone: '19.5' },
+            description: 'Goals for the auto-created AI Catalog triggers, keyed by event type.'
+
           argument :pinned_version, ::Types::Ai::Catalog::PinnedVersionType,
             required: false,
             description: 'Version to pin the item to, in the format `n.n.n`. ' \
@@ -44,26 +56,30 @@ module Mutations
           validates mutually_exclusive: [:trigger_filter, :trigger_conditions]
 
           authorize :read_ai_catalog_item
+          authorize_granular_token permissions: :create_ai_catalog_item_consumer, boundary_type: :project,
+            per_target: true
 
           def resolve(
             item_id:, project_ids:, trigger_types: nil, trigger_filter: nil, trigger_conditions: nil,
-            pinned_version: nil)
-            raise_resource_not_available_error! unless bulk_create_enabled?
-
+            trigger_goals: nil, pinned_version: nil)
             trigger_filter = convert_trigger_conditions_to_h(trigger_conditions) if trigger_conditions.present?
 
             item = authorized_find!(id: item_id)
+            authorize_granular_token_targets!(::Project.id_in(project_ids.map(&:model_id)))
+
+            return rate_limited_response if rate_limited?(RATE_LIMIT_KEY, scope: { user: current_user })
 
             result = ::Ai::Catalog::ItemConsumers::EnqueueBulkCreateService
-              .new(current_user:, item:, project_ids:, trigger_types:, trigger_filter:, pinned_version:).execute
+              .new(current_user:, item:, project_ids:, trigger_types:, trigger_filter:, trigger_goals:,
+                pinned_version:).execute
 
             { errors: result.errors }
           end
 
           private
 
-          def bulk_create_enabled?
-            Feature.enabled?(:ai_catalog_bulk_item_consumer_create, current_user)
+          def rate_limited_response
+            { errors: [s_('AICatalog|You have enabled items in bulk too many times. Try again in a minute.')] }
           end
         end
       end

@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Set timeouts, protect sensitive information, control behavior with tags and variables, and configure artifact and cache settings of your GitLab Runner.
 title: Configuring runners
 ---
@@ -22,7 +22,13 @@ If you need to configure runners on the machine where you installed GitLab Runne
 
 You can specify a maximum job timeout for each runner to prevent projects
 with longer job timeouts from using the runner. The maximum job timeout is
-used if it is shorter than the job timeout defined in the project.
+used if it is shorter than the job timeout defined in the project:
+
+| Runner timeout | Project timeout | Job times out after |
+|----------------|------------------|----------------------|
+| 24 hours       | 2 hours          | 2 hours              |
+| Not configured | 2 hours          | 2 hours              |
+| 30 minutes     | 2 hours          | 30 minutes           |
 
 To set a runner's maximum timeout, set the `maximum_timeout` parameter in the REST API endpoint [`PUT /runners/:id`](../../api/runners.md#update-runners-details).
 
@@ -38,11 +44,11 @@ On GitLab.com, you cannot override the job timeout for GitLab hosted instance ru
 
 To set the maximum job timeout:
 
-1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **CI/CD** > **Runners**.
-1. To the right of the runner, you want to edit, select **Edit** ({{< icon name="pencil" >}}).
-1. In the **Maximum job timeout** field, enter a value in seconds. The minimum value is 600 seconds (10 minutes).
-1. Select **Save changes**.
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Admin|CI/CD" >}} > {{< ui text="Runners" >}}.
+1. To the right of the runner you want to edit, select {{< ui text="Edit" >}} ({{< icon name="pencil" >}}).
+1. In the {{< ui text="Maximum job timeout" >}} field, enter a value in seconds. The minimum value is 600 seconds (10 minutes).
+1. Select {{< ui text="Save changes" >}}.
 
 ### For a group runner
 
@@ -52,11 +58,11 @@ Prerequisites:
 
 To set the maximum job timeout:
 
-1. In the top bar, select **Search or go to** and find your group.
-1. In the left sidebar, select **Build** > **Runners**.
-1. To the right of the runner you want to edit, select **Edit** ({{< icon name="pencil" >}}).
-1. In the **Maximum job timeout** field, enter a value in seconds. The minimum value is 600 seconds (10 minutes).
-1. Select **Save changes**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
+1. In the left sidebar, select {{< ui text="Navigation|Build" >}} > {{< ui text="Runners" >}}.
+1. To the right of the runner you want to edit, select {{< ui text="Edit" >}} ({{< icon name="pencil" >}}).
+1. In the {{< ui text="Maximum job timeout" >}} field, enter a value in seconds. The minimum value is 600 seconds (10 minutes).
+1. Select {{< ui text="Save changes" >}}.
 
 ### For a project runner
 
@@ -66,35 +72,12 @@ Prerequisites:
 
 To set the maximum job timeout:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **Runners**.
-1. To the right of the runner you want to edit, select **Edit** ({{< icon name="pencil" >}}).
-1. In the **Maximum job timeout** field, enter a value in seconds. The minimum value is 600 seconds (10 minutes). If not defined, the [job timeout for the project](../pipelines/settings.md#set-a-limit-for-how-long-jobs-can-run) is used instead.
-1. Select **Save changes**.
-
-## How maximum job timeout works
-
-**Example 1 - Runner timeout bigger than project timeout**
-
-1. You set the `maximum_timeout` parameter for a runner to 24 hours.
-1. You set the **Maximum job timeout** for a project to **2 hours**.
-1. You start a job.
-1. The job, if running longer, times out after **2 hours**.
-
-**Example 2 - Runner timeout not configured**
-
-1. You remove the `maximum_timeout` parameter configuration from a runner.
-1. You set the **Maximum job timeout** for a project to **2 hours**.
-1. You start a job.
-1. The job, if running longer, times out after **2 hours**.
-
-**Example 3 - Runner timeout smaller than project timeout**
-
-1. You set the `maximum_timeout` parameter for a runner to **30 minutes**.
-1. You set the **Maximum job timeout** for a project to 2 hours.
-1. You start a job.
-1. The job, if running longer, times out after **30 minutes**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="Runners" >}}.
+1. To the right of the runner you want to edit, select {{< ui text="Edit" >}} ({{< icon name="pencil" >}}).
+1. In the {{< ui text="Maximum job timeout" >}} field, enter a value in seconds. The minimum value is 600 seconds (10 minutes). If not defined, the [job timeout for the project](../pipelines/settings.md#set-a-limit-for-how-long-jobs-can-run) is used instead.
+1. Select {{< ui text="Save changes" >}}.
 
 ## Set `script` and `after_script` timeouts
 
@@ -182,8 +165,8 @@ of the forked project do not match the new project namespace, the following mess
 
 To work around this issue, ensure that the instance runner settings are consistent in the forked project and the new namespace.
 
-- If instance runners are **enabled** on the forked project, then this should also be **enabled** on the new namespace.
-- If instance runners are **disabled** on the forked project, then this should also be **disabled** on the new namespace.
+- If instance runners are enabled on the forked project, then this should also be enabled on the new namespace.
+- If instance runners are disabled on the forked project, then this should also be disabled on the new namespace.
 
 ## Reset the runner registration token for a project (deprecated)
 
@@ -202,12 +185,12 @@ That new runner may then be used to obtain the values of secret variables or to 
 
 To reset the registration token:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **Runners**.
-1. To the right of **New project runner**, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}).
-1. Select **Reset registration token**.
-1. Select **Reset token**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="Runners" >}}.
+1. To the right of {{< ui text="Runners|Create project runner" >}}, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}).
+1. Select {{< ui text="Reset registration token" >}}.
+1. Select {{< ui text="Runners|Reset token" >}}.
 
 After you reset the registration token, it is no longer valid and does not register
 any new runners to the project. You should also update the registration token in tools
@@ -258,11 +241,11 @@ Prerequisites:
 
 To automatically rotate runner authentication tokens:
 
-1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **Continuous Integration and Deployment**.
-1. Set a **Runners expiration** time for runners, leave empty for no expiration.
-1. Select **Save changes**.
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Admin|Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="Continuous Integration and Deployment" >}}.
+1. Set the {{< ui text="AdminSettings|Instance runners expiration" >}}, {{< ui text="AdminSettings|Group runners expiration" >}}, or {{< ui text="AdminSettings|Project runners expiration" >}} time. Leave a field empty for no expiration.
+1. Select {{< ui text="Save changes" >}}.
 
 Before the interval expires, runners automatically request a new runner authentication token.
 For more information about token rotation, see
@@ -282,11 +265,11 @@ Prerequisites:
 
 - You must be an administrator.
 
-1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **CI/CD** > **Runners**.
-1. To the right of the runner you want to protect, select **Edit** ({{< icon name="pencil" >}}).
-1. Select the **Protected** checkbox.
-1. Select **Save changes**.
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Admin|CI/CD" >}} > {{< ui text="Runners" >}}.
+1. To the right of the runner you want to protect, select {{< ui text="Edit" >}} ({{< icon name="pencil" >}}).
+1. Select the {{< ui text="Protected" >}} checkbox.
+1. Select {{< ui text="Save changes" >}}.
 
 ### For a group runner
 
@@ -294,11 +277,11 @@ Prerequisites:
 
 - You must have the Owner role for the group.
 
-1. In the top bar, select **Search or go to** and find your group.
-1. In the left sidebar, select **Build** > **Runners**.
-1. To the right of the runner you want to protect, select **Edit** ({{< icon name="pencil" >}}).
-1. Select the **Protected** checkbox.
-1. Select **Save changes**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
+1. In the left sidebar, select {{< ui text="Navigation|Build" >}} > {{< ui text="Runners" >}}.
+1. To the right of the runner you want to protect, select {{< ui text="Edit" >}} ({{< icon name="pencil" >}}).
+1. Select the {{< ui text="Protected" >}} checkbox.
+1. Select {{< ui text="Save changes" >}}.
 
 ### For a project runner
 
@@ -306,12 +289,12 @@ Prerequisites:
 
 - You must have the Owner role for the project.
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **Runners**.
-1. To the right of the runner you want to protect, select **Edit** ({{< icon name="pencil" >}}).
-1. Select the **Protected** checkbox.
-1. Select **Save changes**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="Runners" >}}.
+1. To the right of the runner you want to protect, select {{< ui text="Edit" >}} ({{< icon name="pencil" >}}).
+1. Select the {{< ui text="Protected" >}} checkbox.
+1. Select {{< ui text="Save changes" >}}.
 
 ## Control jobs that a runner can run
 
@@ -330,13 +313,13 @@ Prerequisites:
 
 To control the jobs that an instance runner can run:
 
-1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **CI/CD** > **Runners**.
-1. To the right of the runner you want to edit, select **Edit** ({{< icon name="pencil" >}}).
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Admin|CI/CD" >}} > {{< ui text="Runners" >}}.
+1. To the right of the runner you want to edit, select {{< ui text="Edit" >}} ({{< icon name="pencil" >}}).
 1. Set the runner to run tagged or untagged jobs:
-   - To run tagged jobs, in the **Tags** field, enter the job tags separated with a comma. For example, `macos`, `rails`.
-   - To run untagged jobs, select the **Run untagged jobs** checkbox.
-1. Select **Save changes**.
+   - To run tagged jobs, in the {{< ui text="Tags" >}} field, enter the job tags separated with a comma. For example, `macos`, `rails`.
+   - To run untagged jobs, select the {{< ui text="Run untagged jobs" >}} checkbox.
+1. Select {{< ui text="Save changes" >}}.
 
 ### For a group runner
 
@@ -346,13 +329,13 @@ Prerequisites:
 
 To control the jobs that a group runner can run:
 
-1. In the top bar, select **Search or go to** and find your group.
-1. In the left sidebar, select **Build** > **Runners**.
-1. To the right of the runner you want to edit, select **Edit** ({{< icon name="pencil" >}}).
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
+1. In the left sidebar, select {{< ui text="Navigation|Build" >}} > {{< ui text="Runners" >}}.
+1. To the right of the runner you want to edit, select {{< ui text="Edit" >}} ({{< icon name="pencil" >}}).
 1. Set the runner to run tagged or untagged jobs:
-   - To run tagged jobs, in the **Tags** field, enter the job tags separated with a comma. For example, `macos`, `ruby`.
-   - To run untagged jobs, select the **Run untagged jobs** checkbox.
-1. Select **Save changes**.
+   - To run tagged jobs, in the {{< ui text="Tags" >}} field, enter the job tags separated with a comma. For example, `macos`, `ruby`.
+   - To run untagged jobs, select the {{< ui text="Run untagged jobs" >}} checkbox.
+1. Select {{< ui text="Save changes" >}}.
 
 ### For a project runner
 
@@ -362,14 +345,14 @@ Prerequisites:
 
 To control the jobs that a project runner can run:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **Runners**.
-1. To the right of the runner you want to edit, select **Edit** ({{< icon name="pencil" >}}).
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="Runners" >}}.
+1. To the right of the runner you want to edit, select {{< ui text="Edit" >}} ({{< icon name="pencil" >}}).
 1. Set the runner to run tagged or untagged jobs:
-   - To run tagged jobs, in the **Tags** field, enter the job tags separated with a comma. For example, `macos`, `ruby`.
-   - To run untagged jobs, select the **Run untagged jobs** checkbox.
-1. Select **Save changes**.
+   - To run tagged jobs, in the {{< ui text="Tags" >}} field, enter the job tags separated with a comma. For example, `macos`, `ruby`.
+   - To run untagged jobs, select the {{< ui text="Run untagged jobs" >}} checkbox.
+1. Select {{< ui text="Save changes" >}}.
 
 ### How the runner uses tags
 
@@ -484,13 +467,16 @@ globally or for individual jobs:
 - [`GIT_CLEAN_FLAGS`](#git-clean-flags)
 - [`GIT_FETCH_EXTRA_FLAGS`](#git-fetch-extra-flags)
 - [`GIT_CLONE_EXTRA_FLAGS`](#git-clone-extra-flags)
+- [`GIT_LFS_PULL_FLAGS`](#git-lfs-pull-flags)
 - [`GIT_SUBMODULE_UPDATE_FLAGS`](#git-submodule-update-flags)
 - [`GIT_SUBMODULE_FORCE_HTTPS`](#rewrite-submodule-urls-to-https)
+- [`GIT_LFS_SKIP_SMUDGE`](#skip-git-lfs-objects)
 - [`GIT_DEPTH`](#shallow-cloning) (shallow cloning)
 - [`GIT_SUBMODULE_DEPTH`](#git-submodule-depth)
 - [`GIT_CLONE_PATH`](#custom-build-directories) (custom build directories)
 - [`TRANSFER_METER_FREQUENCY`](#artifact-and-cache-settings) (artifact/cache meter update frequency)
 - [`ARTIFACT_COMPRESSION_LEVEL`](#artifact-and-cache-settings) (artifact archiver compression level)
+- [`ARTIFACT_DIRECT_DOWNLOAD`](#artifact-and-cache-settings) (artifact downloads from object storage)
 - [`CACHE_COMPRESSION_LEVEL`](#artifact-and-cache-settings) (cache archiver compression level)
 - [`CACHE_REQUEST_TIMEOUT`](#artifact-and-cache-settings) (cache request timeout)
 - [`RUNNER_SCRIPT_TIMEOUT`](#set-script-and-after_script-timeouts)
@@ -535,9 +521,11 @@ try to preserve worktrees and try to re-use them by default.
 This has limitations when using the [Docker Machine executor](https://docs.gitlab.com/runner/executors/docker_machine/).
 
 A Git strategy of `none` also re-uses the local working copy, but skips all Git
-operations usually done by GitLab. GitLab Runner pre-clone scripts are also skipped,
-if present. This strategy could mean you need to add `fetch` and `checkout` commands
-to [your `.gitlab-ci.yml` script](../yaml/_index.md#script).
+operations usually done by GitLab. GitLab Runner `pre_get_sources_script` and
+`post_get_sources_script` hooks and the job-level
+[`hooks:pre_get_sources_script`](../yaml/_index.md#hookspre_get_sources_script)
+are also skipped, if present. This strategy could mean you need to add `fetch` and
+`checkout` commands to [your `.gitlab-ci.yml` script](../yaml/_index.md#script).
 
 It can be used for jobs that operate exclusively on artifacts, like a deployment job.
 Git repository data may be present, but it's likely out of date. You should only
@@ -546,8 +534,9 @@ aware that cache and artifact files from previous pipelines might still be prese
 
 Unlike `none`, the `empty` Git strategy deletes and then re-creates
 a dedicated build directory before downloading cache or artifact files.
-With this strategy, the GitLab Runner hook scripts are still run
-(if provided) to allow for further behavior customization.
+Like `none`, this strategy skips the GitLab Runner `pre_get_sources_script` and
+`post_get_sources_script` hooks and the job-level
+`hooks:pre_get_sources_script`, because no Git sources are fetched.
 Use the `empty` Git strategy when:
 
 - You do not need the repository data to be present.
@@ -562,7 +551,7 @@ globally or per-job in the [`variables`](../yaml/_index.md#variables) section.
 The three possible values are `none`, `normal`, and `recursive`:
 
 - `none` means that submodules are not included when fetching the project
-  code. This setting matches the default behavior in versions before 1.10.
+  code. This value is the default when `GIT_SUBMODULE_STRATEGY` is not set.
 
 - `normal` means that only the top-level submodules are included. It's
   equivalent to:
@@ -706,6 +695,66 @@ variables:
 
 If `GIT_CLONE_EXTRA_FLAGS` is not specified, `git clone` uses only the default flags.
 
+### Git LFS pull flags
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/7417) in GitLab Runner 19.6.
+
+{{< /history >}}
+
+Use the `GIT_LFS_PULL_FLAGS` variable to control the behavior of `git lfs pull`.
+You can set it globally or for each job in the [`variables`](../yaml/_index.md#variables) section.
+
+`GIT_LFS_PULL_FLAGS` accepts all options of the
+[`git lfs pull`](https://github.com/git-lfs/git-lfs/blob/main/docs/man/git-lfs-pull.adoc) command.
+The flags are appended to the `git lfs pull` command that the runner runs for the repository after
+checkout, and for each submodule when [`GIT_SUBMODULE_STRATEGY`](#git-submodule-strategy) is set to
+`normal` or `recursive`. In a submodule, patterns are relative to the root of that submodule, not the
+root of the parent repository. An `--include` pattern for paths in the parent repository can exclude
+all Git LFS objects in a submodule.
+
+Use this variable to fetch only the Git LFS objects that a job needs. Jobs that skip large
+objects need less disk space on the runner and check out faster.
+
+If `GIT_LFS_PULL_FLAGS` is:
+
+- Not specified, the runner runs `git lfs pull` without additional flags.
+- Given the value `none`, the runner runs `git lfs pull` without additional flags. Use `none` in a
+  job to clear a value that is set globally.
+
+Files that the flags exclude stay in the working directory as Git LFS pointer files. A job that
+reads one of these files gets a small text file, not the file contents.
+
+For example, to fetch only the Git LFS objects under `assets/` and skip everything under `videos/`:
+
+```yaml
+build:
+  variables:
+    GIT_LFS_PULL_FLAGS: --include=assets/** --exclude=videos/**
+  script:
+    - ls -al assets/
+```
+
+The previous configuration results in the runner calling `git lfs pull` this way:
+
+```shell
+git lfs pull --include='assets/**' --exclude='videos/**'
+```
+
+The runner splits the value of `GIT_LFS_PULL_FLAGS` on whitespace, so patterns that contain
+spaces are not supported. To give more than one pattern, separate them with commas, for example,
+`--include=assets/**,docs/**`. Do not put quotes around patterns in `GIT_LFS_PULL_FLAGS`. The quotes
+become part of the pattern, and the pattern does not match any files.
+
+This variable has no effect when:
+
+- [`GIT_LFS_SKIP_SMUDGE`](#skip-git-lfs-objects) is set to `true`, because the runner skips
+  `git lfs pull`.
+- [`GIT_CHECKOUT`](#git-checkout) is set to `false`, because the runner does not check out the
+  repository or its submodules.
+- [`GIT_STRATEGY`](#git-strategy) is set to `none` or `empty`.
+
 ### Sync or exclude specific submodules from CI jobs
 
 Use the `GIT_SUBMODULE_PATHS` variable to control which submodules have to be synced or updated.
@@ -815,37 +864,88 @@ variables:
 When enabled, GitLab Runner uses a [CI/CD job token](../jobs/ci_job_token.md) to clone the submodules.
 The token uses the permissions of the user executing the job and does not require SSH credentials.
 
-### Shallow cloning
+### Skip Git LFS objects
 
-You can specify the depth of fetching and cloning using `GIT_DEPTH`.
-`GIT_DEPTH` does a shallow clone of the repository and can significantly speed up cloning.
-It can be helpful for repositories with a large number of commits or old, large binaries. The value is
-passed to `git fetch` and `git clone`.
-
-Newly-created projects automatically have a
-[default `git depth` value of `20`](../pipelines/settings.md#limit-the-number-of-changes-fetched-during-clone).
-
-If you use a depth of `1` and have a queue of jobs or retry
-jobs, jobs may fail.
-
-Git fetching and cloning is based on a ref, such as a branch name, so runners
-can't clone a specific commit SHA. If multiple jobs are in the queue, or
-you retry an old job, the commit to be tested must be in the cloned
-Git history. Setting too small a value for `GIT_DEPTH` can make
-it impossible to run these old commits and `unresolved reference` is displayed in
-job logs. You should then reconsider changing `GIT_DEPTH` to a higher value.
-
-Jobs that rely on `git describe` may not work correctly when `GIT_DEPTH` is
-set because only part of the Git history is present.
-
-To fetch or clone only the last 3 commits:
+Use the `GIT_LFS_SKIP_SMUDGE` variable to skip downloading [Git LFS](../../topics/git/lfs/_index.md)
+objects when the runner checks out the repository. When set to `true`, the runner does not
+run `git lfs pull`, and files tracked by Git LFS are checked out as pointer files instead of
+their content.
 
 ```yaml
 variables:
-  GIT_DEPTH: "3"
+  GIT_LFS_SKIP_SMUDGE: "true"
 ```
 
-You can set it globally or per-job in the [`variables`](../yaml/_index.md#variables) section.
+Any tool in the job that reads files tracked by Git LFS reads the pointer files, not the file content.
+For example, a security scanner does not analyze the content of those files, and the job still succeeds.
+
+### Shallow cloning
+
+Use `GIT_DEPTH` to limit how much Git history a job fetches.
+With `GIT_DEPTH`, the job does a shallow clone of the repository, which can significantly speed up cloning.
+The value is passed to `git fetch` and `git clone`.
+
+Newly created projects have a
+[default `git depth` value of `20`](../pipelines/settings.md#limit-the-number-of-changes-fetched-during-clone).
+To fetch the complete history of all branches and tags, set `GIT_DEPTH` to `0`.
+
+Each job fetches the commit of its pipeline by its SHA.
+A queued or retried job finds its commit at any depth, even after the branch moves on or is rewritten.
+
+#### How Git counts depth
+
+The depth counts steps from the pipeline commit. It does not count commits.
+Git follows every parent of a commit, not only the first parent.
+A merge commit has two parents, so each step after a merge commit also fetches commits from the merged branch.
+
+In a project that uses merge commits, a small depth can fetch many commits.
+For example, in a busy repository with merge commits on the default branch, a depth of `20` can fetch thousands of commits.
+A depth of `N` fetches about `N` commits only when the history is linear,
+for example when the project uses [fast-forward merges](../../user/project/merge_requests/methods/_index.md#fast-forward-merge).
+
+#### Choose a depth for each job
+
+Most jobs only need the pipeline commit, for example jobs that build, test, lint, or scan code.
+For these jobs, use `1`. The job fetches only the pipeline commit, which is the least data a clone can fetch:
+
+```yaml
+variables:
+  GIT_DEPTH: "1"
+```
+
+You can set it globally or for each job in the [`variables`](../yaml/_index.md#variables) section.
+
+Some jobs read Git history, for example jobs that run `git log`, `git describe`, or `git merge-base`.
+A shallow clone can make these commands fail, or return an incomplete result without an error.
+For example, `git log -- <path>` stops at the oldest fetched commit.
+
+If a job needs a specific older commit, fetch that commit in the job instead of increasing the depth for all jobs.
+For example, to list the files that a merge request changes:
+
+```yaml
+list-changed-files:
+  variables:
+    GIT_DEPTH: "1"
+  script:
+    - BASE_SHA="${CI_MERGE_REQUEST_TARGET_BRANCH_SHA:-$CI_MERGE_REQUEST_DIFF_BASE_SHA}"
+    - git fetch --depth=1 origin "$BASE_SHA"
+    - git diff --name-only "$BASE_SHA" HEAD
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+```
+
+`BASE_SHA` depends on the pipeline type:
+
+- In [merged results pipelines](../pipelines/merged_results_pipelines.md), `CI_MERGE_REQUEST_TARGET_BRANCH_SHA`
+  is the target branch commit that the merge result is based on.
+- In other merge request pipelines, `CI_MERGE_REQUEST_TARGET_BRANCH_SHA` is empty.
+  The job uses `CI_MERGE_REQUEST_DIFF_BASE_SHA`, the base commit of the merge request diff.
+
+`git diff` compares the two commits directly, so the job does not need the history between them.
+
+After a shallow clone, always pass `--depth` to `git fetch` in your job.
+A `git fetch` without `--depth` or `--deepen` can download the full history of the fetched commit,
+because the shallow clone has no commits in common with it.
 
 ### Git submodule depth
 
@@ -1024,6 +1124,7 @@ variables:
 |------------------------------|-------------|
 | `TRANSFER_METER_FREQUENCY`   | Specify how often to print the meter's transfer rate. It can be set to a duration (for example, `1s` or `1m30s`). A duration of `0` disables the meter (default). When a value is set, the pipeline shows a progress meter for artifact and cache uploads and downloads. |
 | `ARTIFACT_COMPRESSION_LEVEL` | To adjust compression ratio, set to `fastest`, `fast`, `default`, `slow`, or `slowest`. This setting works with the Fastzip archiver only, so the GitLab Runner feature flag [`FF_USE_FASTZIP`](https://docs.gitlab.com/runner/configuration/feature-flags/#available-feature-flags) must also be enabled. |
+| `ARTIFACT_DIRECT_DOWNLOAD`   | Set to `false` to download artifacts through GitLab, instead of asking GitLab to redirect the download to object storage. Default is `true`. If the runner's `config.toml` sets [`direct_download`](https://docs.gitlab.com/runner/configuration/advanced-configuration/#the-runnersartifact-section), or the deprecated `FF_USE_DIRECT_DOWNLOAD` feature flag in `[runners.feature_flags]`, that value takes precedence. Requires GitLab Runner 19.6 or later. |
 | `CACHE_COMPRESSION_LEVEL`    | To adjust compression ratio, set to `fastest`, `fast`, `default`, `slow`, or `slowest`. This setting works with the Fastzip archiver only, so the GitLab Runner feature flag [`FF_USE_FASTZIP`](https://docs.gitlab.com/runner/configuration/feature-flags/#available-feature-flags) must also be enabled. |
 | `CACHE_REQUEST_TIMEOUT`      | Configure the maximum duration of cache upload and download operations for a single job in minutes. Default is `10` minutes. |
 
@@ -1190,7 +1291,7 @@ Then use any of the following environment variables.
 
 | Variable                        | Description |
 |---------------------------------|-------------|
-| `FASTZIP_ARCHIVER_CONCURRENCY`  | The number of files to be concurrently compressed. Default is the number of CPUs available. |
+| `FASTZIP_ARCHIVER_CONCURRENCY`  | The number of files to be concurrently compressed. Default is 1 for artifacts and the number of CPUs available for caches. In GitLab Runner 19.3 and earlier, 19.4.0 to 19.4.5, 19.5.0 to 19.5.4, and 19.6.0 to 19.6.1, the default is the number of CPUs available for both. |
 | `FASTZIP_ARCHIVER_BUFFER_SIZE`  | The buffer size allocated per concurrency for each file. Data exceeding this number moves to scratch space. Default is 2 MiB. |
 | `FASTZIP_EXTRACTOR_CONCURRENCY` | The number of files to be concurrently decompressed. Default is the number of CPUs available. |
 
@@ -1205,8 +1306,14 @@ Therefore, using no buffer, `FASTZIP_ARCHIVER_BUFFER_SIZE: 0`, and only scratch 
 
 `FASTZIP_ARCHIVER_CONCURRENCY` controls how many files are compressed concurrently. As previously mentioned, this setting
 therefore can increase how much memory is being used. It can also increase the temporary data written to the scratch space.
-The default is the number of CPUs available, but given the memory ramifications, this may not always be the best
-setting.
+
+For artifacts, the default is 1. With a higher value, each file is fully compressed to scratch space before it is written
+to the archive, so the artifact upload pauses while a large file compresses. If a proxy between the runner and GitLab
+closes idle connections, the upload can fail with `use of closed network connection`. Increase this value only if your
+artifacts contain many small files.
+
+For caches, the default is the number of CPUs available. Cache archives are written to a local file before they are
+uploaded, so they are not affected by idle connections.
 
 `FASTZIP_EXTRACTOR_CONCURRENCY` controls how many files are decompressed at once. Files from a zip archive can natively
 be read concurrently, so no additional memory is allocated in addition to what the extractor requires. This

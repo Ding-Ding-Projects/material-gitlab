@@ -8,6 +8,7 @@ module Security
       LOCK_TTL = 1.minute
       LOCK_RETRIES = 10
       LOCK_SLEEP_SEC = 0.5.seconds
+      COMPONENT_ASSOCIATION_DELAY = 15.minutes
 
       def initialize(current_user:, project:, params:)
         @current_user = current_user
@@ -35,10 +36,13 @@ module Security
 
       private
 
+      # Components arrive via separate AscpComponentCreate calls 20-100s after the scan
+      # row exists, so an immediate run matches an empty component set. Replace with an
+      # explicit finished state: https://gitlab.com/gitlab-org/gitlab/-/work_items/625027
       def schedule_component_association
         return unless Feature.enabled?(:ascp_component_vulnerability_association, @project)
 
-        Vulnerabilities::UpdateAscpAssociationsWorker.perform_async(@project.id)
+        Vulnerabilities::UpdateAscpAssociationsWorker.perform_in(COMPONENT_ASSOCIATION_DELAY, @project.id)
       end
 
       def lock_key

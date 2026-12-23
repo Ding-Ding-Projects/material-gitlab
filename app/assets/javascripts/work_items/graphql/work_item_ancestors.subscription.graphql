@@ -1,7 +1,7 @@
 #import "./work_item_ancestors.fragment.graphql"
 
 # @feature_category: portfolio_management
-subscription workItemAncestorsUpdated($id: WorkItemID!, $useWorkItemFeatures: Boolean = false) {
+subscription workItemAncestorsUpdated($id: WorkItemID!) {
   workItemUpdated(workItemId: $id) {
     ...WorkItemAncestors
   }

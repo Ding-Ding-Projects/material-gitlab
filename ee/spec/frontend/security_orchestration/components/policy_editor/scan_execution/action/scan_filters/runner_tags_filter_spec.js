@@ -7,11 +7,8 @@ import { NAMESPACE_TYPES } from 'ee/security_orchestration/constants';
 describe('RunnerTagsFilter', () => {
   let wrapper;
 
-  const createComponent = ({ propsData = {} } = {}) => {
+  const createComponent = () => {
     wrapper = shallowMountExtended(RunnerTagsFilter, {
-      propsData: {
-        ...propsData,
-      },
       provide: {
         namespacePath: 'gitlab-org/testPath',
         namespaceType: NAMESPACE_TYPES.PROJECT,
@@ -32,19 +29,24 @@ describe('RunnerTagsFilter', () => {
       expect(findHelpIcon().exists()).toBe(true);
     });
 
-    it('emits event when the tags are updated', () => {
+    describe('when the tags are updated', () => {
       const NEW_TAGS = ['one'];
-      expect(wrapper.emitted('input')).toBe(undefined);
-      findRunnerTagsList().vm.$emit('input', NEW_TAGS);
-      expect(wrapper.emitted('input')).toEqual([[{ tags: NEW_TAGS }]]);
-      expect(wrapper.emitted('remove')).toEqual(undefined);
+
+      it('emits event', () => {
+        expect(wrapper.emitted('input')).toBe(undefined);
+        findRunnerTagsList().vm.$emit('input', NEW_TAGS);
+        expect(wrapper.emitted('input')).toEqual([[{ tags: NEW_TAGS }]]);
+        expect(wrapper.emitted('remove')).toEqual(undefined);
+      });
     });
 
-    it('emits event when no tags are selected', () => {
-      expect(wrapper.emitted('remove')).toBeUndefined();
-      findRunnerTagsList().vm.$emit('input', []);
-      expect(wrapper.emitted('input')).toBeUndefined();
-      expect(wrapper.emitted('remove')).toHaveLength(1);
+    describe('when no tags are selected', () => {
+      it('emits event', () => {
+        expect(wrapper.emitted('remove')).toBeUndefined();
+        findRunnerTagsList().vm.$emit('input', []);
+        expect(wrapper.emitted('input')).toBeUndefined();
+        expect(wrapper.emitted('remove')).toHaveLength(1);
+      });
     });
   });
 });

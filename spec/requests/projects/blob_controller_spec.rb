@@ -12,6 +12,112 @@ RSpec.describe 'Projects blob controller', feature_category: :code_review_workfl
     sign_in(user)
   end
 
+  describe 'repository read rate limit', :clean_gitlab_redis_rate_limiting do
+    let_it_be(:public_project) { create(:project, :public, :repository) }
+
+    def show_blob
+      get project_blob_path(public_project, 'master/README.md')
+    end
+
+    context 'when the limit is disabled (default 0)' do
+      before do
+        sign_out(user)
+      end
+
+      it 'does not throttle repeated requests' do
+        3.times { show_blob }
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
+    context 'when an anonymous per-namespace limit is configured' do
+      before do
+        stub_application_setting(repository_read_request_limit_unauthenticated_per_namespace: 1)
+      end
+
+      it 'throttles anonymous requests over the limit', :aggregate_failures do
+        sign_out(user)
+
+        show_blob
+        expect(response).to have_gitlab_http_status(:ok)
+
+        show_blob
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+
+      it 'does not throttle authenticated requests over the anonymous limit' do
+        3.times { show_blob }
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
+    context 'when a throttled request is short-circuited' do
+      before do
+        sign_out(user)
+        stub_application_setting(repository_read_request_limit_unauthenticated_per_namespace: 1)
+        show_blob
+      end
+
+      it 'returns 429 without making Gitaly calls', :aggregate_failures do
+        expect(Gitlab::GitalyClient).not_to receive(:call)
+
+        show_blob
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+    end
+
+    context 'on the other limited actions' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:action) { %i[diff diff_lines] }
+
+      with_them do
+        before do
+          sign_out(user)
+          stub_application_setting(repository_read_request_limit_unauthenticated_per_namespace: 1)
+          show_blob
+        end
+
+        it 'returns 429 once the limit is exhausted' do
+          get public_send(:"project_blob_#{action}_path", public_project, 'master/README.md')
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+        end
+      end
+    end
+
+    context 'when an authenticated per-user limit is configured' do
+      before do
+        stub_application_setting(repository_read_request_limit: 1)
+      end
+
+      it 'throttles the authenticated user over the per-user limit', :aggregate_failures do
+        show_blob
+        expect(response).to have_gitlab_http_status(:ok)
+
+        show_blob
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+    end
+
+    context 'when observing (flag disabled, default)' do
+      before do
+        sign_out(user)
+        stub_feature_flags(enforce_repository_read_rate_limit: false)
+        stub_application_setting(repository_read_request_limit_unauthenticated_per_namespace: 1)
+      end
+
+      it 'does not throttle requests over the limit' do
+        2.times { show_blob }
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+  end
+
   describe 'GET show' do
     let(:blob_path) { project_blob_path(project, 'master/README.md') }
 
@@ -30,11 +136,117 @@ RSpec.describe 'Projects blob controller', feature_category: :code_review_workfl
       end
     end
 
+    describe 'repository app mount points' do
+      def mount_points
+        Nokogiri::HTML(response.body)
+          .css('#js-repository-app, #js-view-blob-app, #js-repository-blob-header-app')
+          .pluck('id')
+      end
+
+      context 'when repository_single_vue_app is enabled' do
+        before do
+          stub_feature_flags(repository_single_vue_app: user)
+        end
+
+        it 'renders only the single repository app mount point' do
+          get blob_path
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(mount_points).to eq(['js-repository-app'])
+        end
+      end
+
+      context 'when repository_single_vue_app is disabled' do
+        before do
+          stub_feature_flags(repository_single_vue_app: false)
+        end
+
+        it 'renders the legacy mount points' do
+          get blob_path
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(mount_points).to contain_exactly('js-view-blob-app', 'js-repository-blob-header-app')
+        end
+      end
+    end
+
     it 'redirects an encoded extra trailing slash through the missing path flow', :aggregate_failures do
       get "#{blob_path}/%2F"
 
-      expect(response).to redirect_to(project_tree_path(project, 'master'))
-      expect(flash[:notice]).to eq('"README.md/" did not exist on "master"')
+      expect(response).to redirect_to(project_tree_path(project, 'master', ref_type: 'heads'))
+      expect(flash[:notice]).to eq(
+        "<code>README.md/</code> doesn&#39;t exist on <strong class=\"ref-name\">master</strong>, " \
+          "so you&#39;re viewing the root of <strong class=\"ref-name\">master</strong>."
+      )
+    end
+  end
+
+  describe 'GET show for a GeoJSON file' do
+    let_it_be(:geojson_project) do
+      create(:project, :public, :custom_repo, files: { 'map.geojson' => '{"type":"FeatureCollection","features":[]}' })
+    end
+
+    let(:blob_path) { project_blob_path(geojson_project, 'master/map.geojson') }
+
+    context 'when the rich viewer is requested as JSON' do
+      it 'renders the highlighted source', :aggregate_failures do
+        get blob_path, params: { viewer: 'rich' }, as: :json
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['html']).to include('FeatureCollection')
+      end
+    end
+
+    context 'when the blob is expanded on the legacy page' do
+      before do
+        stub_feature_flags(repository_single_vue_app: false)
+      end
+
+      it 'renders the highlighted source', :aggregate_failures do
+        get blob_path, params: { viewer: 'rich', expanded: true }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response.body).to include('FeatureCollection')
+      end
+    end
+  end
+
+  describe 'POST preview' do
+    let(:preview_params) { { content: "# Changed\n", file_path: 'README.md' } }
+
+    it 'renders the preview for an axios XHR request', :aggregate_failures do
+      post project_preview_blob_path(project, 'master/README.md'),
+        params: preview_params,
+        headers: { 'Accept' => 'application/json, text/plain, */*', 'X-Requested-With' => 'XMLHttpRequest' }
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(response.media_type).to eq('text/html')
+      expect(response.body).to include('<div class="file-content md">')
+    end
+
+    it 'returns 404 for a non-HTML format' do
+      post project_preview_blob_path(project, 'master/README.md'), params: preview_params.merge(format: :json)
+
+      expect(response).to have_gitlab_http_status(:not_found)
+    end
+  end
+
+  describe 'GET diff' do
+    let(:diff_params) { { since: 1, to: 5, offset: 10 } }
+
+    it 'renders the diff lines for an axios XHR request', :aggregate_failures do
+      get project_blob_diff_path(project, 'master/CHANGELOG', diff_params),
+        headers: { 'Accept' => 'application/json, text/plain, */*', 'X-Requested-With' => 'XMLHttpRequest' }
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(response.media_type).to eq('text/html')
+      expect(response.body).to include('<tr')
+    end
+
+    it 'returns 404 for a non-HTML format' do
+      get project_blob_diff_path(project, 'master/CHANGELOG', diff_params.merge(format: :json))
+
+      expect(response).to have_gitlab_http_status(:not_found)
     end
   end
 
@@ -124,13 +336,9 @@ RSpec.describe 'Projects blob controller', feature_category: :code_review_workfl
   end
 
   describe 'GET show with an ambiguous branch and tag ref' do
-    # When a branch and a tag share a name, the displayed ref and the download links
-    # must stay anchored to the same ref so they cannot resolve to different content
-    # (https://gitlab.com/gitlab-org/gitlab/-/issues/578988). The blob page threads
-    # ref_type through its download links to keep them consistent.
-    #
-    # 'v1.1.0' exists as both a branch and a tag in the test repository, and
-    # 'bar/branch-test.txt' only exists on the branch (it is absent from the tag).
+    # Branch and tag share a name: download links must stay anchored to the same ref_type
+    # (https://gitlab.com/gitlab-org/gitlab/-/issues/578988). 'v1.1.0' is both a branch and
+    # a tag in the test repo; 'bar/branch-test.txt' exists only on the branch.
     let_it_be(:public_project) { create(:project, :public, :repository) }
 
     let(:file_path) { 'v1.1.0/bar/branch-test.txt' }
@@ -167,7 +375,7 @@ RSpec.describe 'Projects blob controller', feature_category: :code_review_workfl
 
         # The file is absent from the tag, so the blob view cannot render the
         # branch content under the tag ref - it redirects to the tag tree.
-        expect(response).to redirect_to(project_tree_path(public_project, 'v1.1.0'))
+        expect(response).to redirect_to(project_tree_path(public_project, 'v1.1.0', ref_type: 'tags'))
       end
     end
 
@@ -176,6 +384,44 @@ RSpec.describe 'Projects blob controller', feature_category: :code_review_workfl
         get_show(ref_type: nil)
 
         expect(response).to redirect_to(project_tree_path(public_project, 'v1.1.0'))
+      end
+    end
+
+    describe 'ambiguous ref modal mount point' do
+      let(:file_path) { 'v1.1.0/README.md' }
+
+      context 'when repository_single_vue_app is enabled' do
+        before do
+          sign_in(user)
+          stub_feature_flags(repository_single_vue_app: user)
+        end
+
+        it 'flags the ambiguous ref on the single repository app only', :aggregate_failures do
+          get_show(ref_type: nil)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(response.body).to have_css('#js-repository-app[data-ambiguous-ref="true"]')
+          expect(response.body).to have_no_css('#js-ambiguous-ref-modal')
+        end
+
+        it 'does not flag the ref when ref_type is set' do
+          get_show(ref_type: 'heads')
+
+          expect(response.body).to have_css('#js-repository-app[data-ambiguous-ref="false"]')
+        end
+      end
+
+      context 'when repository_single_vue_app is disabled' do
+        before do
+          stub_feature_flags(repository_single_vue_app: false)
+        end
+
+        it 'renders the standalone ambiguous ref modal mount point' do
+          get_show(ref_type: nil)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(response.body).to have_css('#js-ambiguous-ref-modal[data-ambiguous="true"]')
+        end
       end
     end
   end
@@ -200,6 +446,17 @@ RSpec.describe 'Projects blob controller', feature_category: :code_review_workfl
       it_behaves_like 'an ambiguous ref with divergent branch and tag content'
       it_behaves_like 'archive download links anchored to the ref_type', ref_type: 'heads'
       it_behaves_like 'archive download links not anchored to a ref_type'
+
+      context 'when repository_single_vue_app is disabled' do
+        before do
+          stub_feature_flags(repository_single_vue_app: false)
+        end
+
+        it_behaves_like 'archive download links anchored to the ref_type',
+          ref_type: 'heads', selector: '#js-repository-blob-header-app'
+        it_behaves_like 'archive download links not anchored to a ref_type',
+          selector: '#js-repository-blob-header-app'
+      end
     end
 
     context 'with a tag named "refs/heads/release" alongside a branch "release"' do
@@ -211,26 +468,81 @@ RSpec.describe 'Projects blob controller', feature_category: :code_review_workfl
       it_behaves_like 'an ambiguous ref with divergent branch and tag content'
       it_behaves_like 'archive download links anchored to the ref_type', ref_type: 'tags'
       it_behaves_like 'archive download links not anchored to a ref_type'
+
+      context 'when repository_single_vue_app is disabled' do
+        before do
+          stub_feature_flags(repository_single_vue_app: false)
+        end
+
+        it_behaves_like 'archive download links anchored to the ref_type',
+          ref_type: 'tags', selector: '#js-repository-blob-header-app'
+        it_behaves_like 'archive download links not anchored to a ref_type',
+          selector: '#js-repository-blob-header-app'
+      end
     end
   end
 
-  describe 'POST preview' do
+  describe 'POST preview', :aggregate_failures do
     let(:content) { 'Some content' }
 
-    def do_post(content)
+    def do_post(content, id: 'master/CHANGELOG', target_project: project, **extra_params)
       post namespace_project_preview_blob_path(
-        namespace_id: project.namespace,
-        project_id: project,
-        id: 'master/CHANGELOG'
-      ), params: { content: content }
+        namespace_id: target_project.namespace,
+        project_id: target_project,
+        id: id
+      ), params: { content: content }.merge(extra_params)
     end
 
-    context 'when content is within size limit' do
-      it 'returns success and renders the preview' do
-        do_post(content)
+    def expect_markup_preview
+      expect(response).to have_gitlab_http_status(:ok)
+
+      doc = Nokogiri::HTML(response.body)
+      expect(doc.css('.file-content.md')).to be_present
+      expect(doc.css('.diff-file')).to be_empty
+      expect(doc.css('.file-content.md h1').map { |heading| heading.text.strip }).to include('Title')
+    end
+
+    def expect_diff_preview(all_lines_added: false)
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(response.headers['Content-Type']).to include('text/html')
+
+      doc = Nokogiri::HTML(response.body)
+      expect(doc.css('.diff-file')).to be_present
+      expect(doc.css('.line_holder.new')).to be_present
+      expect(doc.css('.line_holder.old')).to be_empty if all_lines_added
+      expect(doc.css('.file-content.md')).to be_empty
+    end
+
+    context 'when content is missing' do
+      it 'returns bad request' do
+        post namespace_project_preview_blob_path(
+          namespace_id: project.namespace,
+          project_id: project,
+          id: 'master/CHANGELOG'
+        )
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+      end
+    end
+
+    context 'when content is not a string' do
+      it 'returns bad request' do
+        post namespace_project_preview_blob_path(
+          namespace_id: project.namespace,
+          project_id: project,
+          id: 'master/CHANGELOG'
+        ), params: Gitlab::Json.generate({ content: 123 }), headers: { 'Content-Type' => 'application/json' }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+      end
+    end
+
+    context 'when content is empty' do
+      it 'renders a diff with removed lines' do
+        do_post('')
 
         expect(response).to have_gitlab_http_status(:ok)
-        expect(response.headers['Content-Type']).to include('text/html')
+        expect(Nokogiri::HTML(response.body).css('.line_holder.old')).to be_present
       end
     end
 
@@ -244,6 +556,160 @@ RSpec.describe 'Projects blob controller', feature_category: :code_review_workfl
 
         expect(response).to have_gitlab_http_status(:payload_too_large)
         expect(json_response['errors']).to include('Preview content too large')
+      end
+    end
+
+    context 'when the user cannot download code from a private project' do
+      let_it_be(:private_project) { create(:project, :private, :repository) }
+
+      it 'redirects an anonymous user to sign in' do
+        sign_out(user)
+
+        do_post(content, target_project: private_project)
+
+        expect(response).to redirect_to(new_user_session_path)
+      end
+
+      it 'does not disclose the project to a non-member' do
+        do_post(content, target_project: private_project)
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+
+      it 'denies a guest member' do
+        private_project.add_guest(user)
+
+        do_post(content, target_project: private_project)
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    context 'without a file_path param' do
+      context 'when the blob is a markup file' do
+        it 'renders the content with the markup renderer' do
+          do_post('# Title', id: 'master/README.md')
+
+          expect_markup_preview
+        end
+      end
+
+      context 'when the blob is not a markup file' do
+        it 'renders a diff' do
+          do_post(content)
+
+          expect_diff_preview
+        end
+      end
+    end
+
+    context 'with a file_path param' do
+      context 'when file_path is a markup file' do
+        where(:file_path, :body) do
+          'docs/doc.org'         | "* Title\n"
+          'docs/doc.md'          | '# Title'
+          '../../../etc/doc.org' | "* Title\n"
+        end
+
+        with_them do
+          it 'renders the content with the markup renderer' do
+            do_post(body, file_path: file_path)
+
+            expect_markup_preview
+          end
+        end
+      end
+
+      context 'when file_path is not a markup file' do
+        where(:case_name, :file_path) do
+          'a non-markup file path' | 'scripts/script.py'
+          'a blank file_path'      | ''
+          'a non-string file_path' | ['docs/doc.rst']
+        end
+
+        with_them do
+          it 'renders a diff' do
+            do_post(content, file_path: file_path)
+
+            expect_diff_preview
+          end
+        end
+      end
+    end
+
+    context 'when the file is new' do
+      def do_post_new_file(content, **extra_params)
+        do_post(content, id: 'master', **extra_params)
+      end
+
+      context 'when file_path is a markup file' do
+        it 'renders the content with the markup renderer' do
+          do_post_new_file("* Title\n", file_path: 'docs/doc.org')
+
+          expect_markup_preview
+        end
+      end
+
+      context 'when file_path is not a markup file' do
+        it 'renders a diff with all lines added' do
+          do_post_new_file(content, file_path: 'scripts/script.py')
+
+          expect_diff_preview(all_lines_added: true)
+        end
+      end
+
+      context 'without a file_path param' do
+        it 'renders a diff with all lines added' do
+          do_post_new_file(content)
+
+          expect_diff_preview(all_lines_added: true)
+        end
+      end
+    end
+
+    context 'when the repository is empty' do
+      let_it_be(:empty_project) { create(:project, :empty_repo, maintainers: user) }
+
+      def do_post_empty_repo(content, **extra_params)
+        do_post(content, id: 'master', target_project: empty_project, **extra_params)
+      end
+
+      it 'renders a markup file_path with the markup renderer' do
+        do_post_empty_repo("* Title\n", file_path: 'docs/doc.org')
+
+        expect_markup_preview
+      end
+
+      it 'renders a diff with all lines added' do
+        do_post_empty_repo(content, file_path: 'scripts/script.py')
+
+        expect_diff_preview(all_lines_added: true)
+      end
+    end
+
+    context 'when the ref does not exist' do
+      it 'returns not found' do
+        do_post(content, id: 'nonexistent-branch', file_path: 'docs/doc.org')
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    context 'when the id contains a path that does not exist' do
+      it 'renders a diff with all lines added' do
+        do_post(content, id: 'master/does/not/exist.py')
+
+        expect_diff_preview(all_lines_added: true)
+      end
+    end
+
+    context 'when creating a new file inside a directory' do
+      # The New file button carries the current directory into the URL,
+      # so the preview id can point at a tree, not a blob.
+      it 'renders a diff with all lines added' do
+        do_post(content, id: 'master/files')
+
+        expect_diff_preview(all_lines_added: true)
       end
     end
   end

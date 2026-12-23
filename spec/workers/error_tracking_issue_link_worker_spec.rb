@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ErrorTrackingIssueLinkWorker, feature_category: :observability do
+RSpec.describe ErrorTrackingIssueLinkWorker, feature_category: :incident_management do
   let_it_be(:error_tracking) { create(:project_error_tracking_setting) }
   let_it_be(:project) { error_tracking.project }
   let_it_be(:issue) { create(:issue, project: project) }
@@ -16,7 +16,7 @@ RSpec.describe ErrorTrackingIssueLinkWorker, feature_category: :observability do
     )
   end
 
-  subject { described_class.new.perform(issue.id) }
+  subject(:perform_worker) { described_class.new.perform(issue.id) }
 
   describe '#perform' do
     it 'creates a link between an issue and a Sentry issue in Sentry' do
@@ -28,7 +28,7 @@ RSpec.describe ErrorTrackingIssueLinkWorker, feature_category: :observability do
           .and_return(true)
       end
 
-      expect(subject).to be true
+      expect(perform_worker).to be true
     end
 
     shared_examples_for 'makes no external API requests' do
@@ -36,7 +36,7 @@ RSpec.describe ErrorTrackingIssueLinkWorker, feature_category: :observability do
         expect_any_instance_of(ErrorTracking::SentryClient).not_to receive(:repos)
         expect_any_instance_of(ErrorTracking::SentryClient).not_to receive(:create_issue_link)
 
-        expect(subject).to be_nil
+        expect(perform_worker).to be_nil
       end
     end
 
@@ -50,7 +50,7 @@ RSpec.describe ErrorTrackingIssueLinkWorker, feature_category: :observability do
             .and_return(true)
         end
 
-        expect(subject).to be true
+        expect(perform_worker).to be true
       end
     end
 
@@ -106,7 +106,7 @@ RSpec.describe ErrorTrackingIssueLinkWorker, feature_category: :observability do
             .and_return(true)
         end
 
-        expect(subject).to be true
+        expect(perform_worker).to be true
       end
     end
   end

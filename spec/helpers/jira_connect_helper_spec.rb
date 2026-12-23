@@ -100,15 +100,38 @@ RSpec.describe JiraConnectHelper, feature_category: :integrations do
       end
 
       it 'assignes public_key_storage_enabled to false' do
-        expect(subject[:public_key_storage_enabled]).to eq(false)
+        expect(subject[:public_key_storage_enabled]).to be(false)
       end
 
       context 'when public_key_storage is enabled' do
         let(:enable_public_keys_storage) { true }
 
         it 'assignes public_key_storage_enabled to true' do
-          expect(subject[:public_key_storage_enabled]).to eq(true)
+          expect(subject[:public_key_storage_enabled]).to be(true)
         end
+      end
+    end
+
+    describe 'show_forge_update_notice' do
+      let(:installation) { build_stubbed(:jira_connect_installation, instance_url: 'https://gitlab.example.com') }
+
+      before do
+        allow(view).to receive(:current_user).and_return(nil)
+      end
+
+      it 'is true for an installation linked to a self-managed instance' do
+        expect(subject[:show_forge_update_notice]).to be(true)
+      end
+
+      it 'is false for an installation on GitLab.com' do
+        expect(helper.jira_connect_app_data([], build_stubbed(:jira_connect_installation))[:show_forge_update_notice])
+          .to be(false)
+      end
+
+      it 'is false when the feature flag is disabled' do
+        stub_feature_flags(jira_connect_forge_update_notice: false)
+
+        expect(subject[:show_forge_update_notice]).to be(false)
       end
     end
 

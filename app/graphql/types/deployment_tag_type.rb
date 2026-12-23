@@ -5,7 +5,10 @@ module Types
   # rubocop:disable Graphql/AuthorizeTypes
   class DeploymentTagType < BaseObject
     graphql_name 'DeploymentTag'
+    feature_category :continuous_delivery
     description 'Tags for a given deployment'
+
+    authorize_granular_token parent_authorizes: :read_deployment
 
     field :name,
       GraphQL::Types::String,

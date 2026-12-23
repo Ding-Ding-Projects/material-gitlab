@@ -40,7 +40,7 @@ RSpec.describe 'Login', :with_current_organization, :clean_gitlab_redis_sessions
       click_button 'Accept terms'
 
       expect(page).to have_current_path(root_path, ignore_query: true)
-      expect(page).not_to have_content(I18n.t('devise.failure.already_authenticated'))
+      expect(page).to have_no_content(I18n.t('devise.failure.already_authenticated'))
     end
 
     it 'does not ask for terms when the user already accepted them' do

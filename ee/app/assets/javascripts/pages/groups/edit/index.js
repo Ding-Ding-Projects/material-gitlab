@@ -11,6 +11,8 @@ import { initServicePingSettingsClickTracking } from 'ee/registration_features_d
 import { createAlert } from '~/alert';
 import { initMergeRequestMergeChecksApp } from 'ee/merge_checks';
 import { initCheckboxControlledInput } from '~/pages/admin/application_settings/account_and_limits';
+import { initReviewOnPushCheckbox } from 'ee/duo_code_review/init_review_on_push_checkbox';
+import { initStandardReviewToggle } from 'ee/duo_code_review/init_standard_review_toggle';
 import { initAiSettings } from 'ee/ai/settings/index';
 import AiGroupSettings from 'ee/ai/settings/pages/ai_group_settings.vue';
 import { __ } from '~/locale';
@@ -75,4 +77,6 @@ if (mergeRequestApprovalSetting) {
 
 initServicePingSettingsClickTracking();
 initMergeRequestMergeChecksApp();
+initReviewOnPushCheckbox();
+initStandardReviewToggle();
 initAiSettings('js-ai-settings', AiGroupSettings, { isGroupSettings: true });

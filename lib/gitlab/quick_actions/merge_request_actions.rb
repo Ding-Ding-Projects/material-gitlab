@@ -9,6 +9,10 @@ module Gitlab
       REBASE_FAILURE_UNMERGEABLE = N_('This merge request is currently in an unmergeable state, and cannot be rebased.')
       REBASE_FAILURE_PROTECTED_BRANCH = N_('This merge request branch is protected from force push.')
       REBASE_FAILURE_REBASE_IN_PROGRESS = N_('A rebase is already in progress.')
+      # /submit_review arguments and the reviewer states they submit
+      SUBMIT_REVIEW_DECISIONS = {
+        'approve' => 'approved', 'reviewed' => 'reviewed', 'requested_changes' => 'requested_changes'
+      }.freeze
 
       included do
         # MergeRequest only quick actions definitions
@@ -19,14 +23,16 @@ module Gitlab
         # /merge
         #
         desc do
-          if strategy = preferred_auto_merge_strategy(quick_action_target)
+          strategy = preferred_auto_merge_strategy(quick_action_target)
+          if strategy
             auto_merge_strategy_copy(strategy, :desc)
           else
             _("Merge immediately")
           end
         end
         explanation do
-          if strategy = preferred_auto_merge_strategy(quick_action_target)
+          strategy = preferred_auto_merge_strategy(quick_action_target)
+          if strategy
             auto_merge_strategy_copy(strategy, :explanation)
           else
             _('Merges this merge request immediately.')
@@ -37,10 +43,14 @@ module Gitlab
             _("The `/merge` quick action requires the SHA of the head of the branch.")
           elsif params[:merge_request_diff_head_sha] != quick_action_target.diff_head_sha
             _("Branch has been updated since the merge was requested.")
-          elsif strategy = preferred_auto_merge_strategy(quick_action_target)
-            auto_merge_strategy_copy(strategy, :feedback)
           else
-            _('Merged this merge request.')
+            strategy = preferred_auto_merge_strategy(quick_action_target)
+
+            if strategy
+              auto_merge_strategy_copy(strategy, :feedback)
+            else
+              _('Merged this merge request.')
+            end
           end
         end
         types MergeRequest
@@ -94,12 +104,17 @@ module Gitlab
             next
           end
 
+          if Gitlab::MergeRequestRebaseRateLimit.throttled?(current_user)
+            @execution_message[:rebase] = Gitlab::MergeRequestRebaseRateLimit.throttled_message
+            next
+          end
+
           # This will be used to avoid simultaneous "/merge" and "/rebase" actions
           @updates[:rebase] = true
 
           branch = quick_action_target.source_branch
 
-          @execution_message[:rebase] = _('Scheduled a rebase of branch %{branch}.') % { branch: branch }
+          @execution_message[:rebase] = format(_('Scheduled a rebase of branch %{branch}.'), branch: branch)
         end
 
         ########################################################################
@@ -108,16 +123,26 @@ module Gitlab
         #
         desc { _('Set the Draft status') }
         explanation do
-          draft_action_message(_("Marks"))
+          noun = quick_action_target.to_ability_name.humanize(capitalize: false)
+          format(if quick_action_target.draft?
+                   _("No change to this %{noun}'s draft status.")
+                 else
+                   _("Marks this %{noun} as a draft.")
+                 end, noun: noun)
         end
         execution_message do
-          draft_action_message(_("Marked"))
+          if quick_action_target.draft?
+            noun = quick_action_target.to_ability_name.humanize(capitalize: false)
+            format(_("No change to this %{noun}'s draft status."), noun: noun)
+          else
+            _("Marked as draft. Can only be merged when marked as ready.")
+          end
         end
 
         types MergeRequest
         condition do
           quick_action_target.respond_to?(:draft?) &&
-            (quick_action_target.new_record? || current_user.can?(:"update_#{quick_action_target.to_ability_name}", quick_action_target))
+            (quick_action_target.new_record? || Ability.allowed?(current_user, :"update_#{quick_action_target.to_ability_name}", quick_action_target))
         end
         command :draft do
           @updates[:wip_event] = 'draft'
@@ -130,19 +155,19 @@ module Gitlab
         desc { _('Set the Ready status') }
         explanation do
           noun = quick_action_target.to_ability_name.humanize(capitalize: false)
-          if quick_action_target.draft?
-            _("Marks this %{noun} as ready.")
-          else
-            _("No change to this %{noun}'s draft status.")
-          end % { noun: noun }
+          format(if quick_action_target.draft?
+                   _("Marks this %{noun} as ready.")
+                 else
+                   _("No change to this %{noun}'s draft status.")
+                 end, noun: noun)
         end
         execution_message do
-          noun = quick_action_target.to_ability_name.humanize(capitalize: false)
           if quick_action_target.draft?
-            _("Marked this %{noun} as ready.")
+            _("Marked as ready. Merging is now allowed.")
           else
-            _("No change to this %{noun}'s draft status.")
-          end % { noun: noun }
+            noun = quick_action_target.to_ability_name.humanize(capitalize: false)
+            format(_("No change to this %{noun}'s draft status."), noun: noun)
+          end
         end
 
         types MergeRequest
@@ -150,7 +175,7 @@ module Gitlab
           # Allow it to mark as draft on MR creation page or through MR notes
           #
           quick_action_target.respond_to?(:draft?) &&
-            (quick_action_target.new_record? || current_user.can?(:"update_#{quick_action_target.to_ability_name}", quick_action_target))
+            (quick_action_target.new_record? || Ability.allowed?(current_user, :"update_#{quick_action_target.to_ability_name}", quick_action_target))
         end
         command :ready do
           @updates[:wip_event] = 'ready' if quick_action_target.draft?
@@ -162,21 +187,19 @@ module Gitlab
         #
         desc { _('Set target branch') }
         explanation do |branch_name|
-          _('Sets target branch to %{branch_name}.') % { branch_name: branch_name }
+          format(_('Sets target branch to %{branch_name}.'), branch_name: branch_name)
         end
         execution_message do |branch_name|
-          _('Set target branch to %{branch_name}.') % { branch_name: branch_name }
+          format(_('Set target branch to %{branch_name}.'), branch_name: branch_name)
         end
         params '<Local branch name>'
         types MergeRequest
         condition do
           quick_action_target.respond_to?(:target_branch) &&
-            (current_user.can?(:"update_#{quick_action_target.to_ability_name}", quick_action_target) ||
+            (Ability.allowed?(current_user, :"update_#{quick_action_target.to_ability_name}", quick_action_target) ||
               quick_action_target.new_record?)
         end
-        parse_params do |target_branch_param|
-          target_branch_param.strip
-        end
+        parse_params(&:strip)
         command :target_branch do |branch_name|
           @updates[:target_branch] = branch_name if project.repository.branch_exists?(branch_name)
         end
@@ -195,6 +218,25 @@ module Gitlab
           next if params[:review_id]
 
           pending_comments_count = quick_action_target.draft_notes.authored_by(current_user).count
+
+          if review_publish_throttled?(pending_comments_count)
+            @execution_message[:submit_review] = [review_publish_throttled_message]
+            next
+          end
+
+          if Feature.enabled?(:ordered_review_decisions, quick_action_target.project)
+            reviewer_state = state.strip.presence
+            # Read before the decision, which can add the user as a reviewer.
+            is_reviewer = quick_action_target.find_reviewer(current_user).present?.to_s
+            @execution_message[:submit_review] = submit_review_with_decision(reviewer_state)
+            @additional_properties[:submit_review] = {
+              is_reviewer: is_reviewer,
+              pending_comments: pending_comments_count,
+              state: reviewer_state
+            }
+            next
+          end
+
           result = DraftNotes::PublishService.new(quick_action_target, current_user).execute
 
           reviewer_state = state.strip.presence
@@ -212,19 +254,32 @@ module Gitlab
           }
 
           if reviewer_state === 'approve'
-            approval_success = ::MergeRequests::ApprovalService
+            approval = ::MergeRequests::ApprovalService
               .new(project: quick_action_target.project, current_user: current_user)
               .execute(quick_action_target)
 
-            @execution_message[:submit_review] << if approval_success
+            @execution_message[:submit_review] << if approval.success?
                                                     _('Approved the current merge request.')
                                                   else
                                                     _('Failed to approve the current merge request.')
                                                   end
-          elsif MergeRequestReviewer.states.key?(reviewer_state)
-            ::MergeRequests::UpdateReviewerStateService
-              .new(project: quick_action_target.project, current_user: current_user)
+
+            if approval.error? && approval.reason == :not_eligible
+              fallback = ::MergeRequests::UpdateReviewerStateService
+                .new(project: quick_action_target.project, current_user: current_user)
+                .execute(quick_action_target, 'reviewed')
+
+              if fallback[:status] == :success
+                @execution_message[:submit_review] <<
+                  _("You can't approve this merge request, so your review was submitted as a comment.")
+              end
+            end
+          elsif %w[reviewed requested_changes].include?(reviewer_state)
+            state_result = ::MergeRequests::UpdateReviewerStateService
+              .new(project: quick_action_target.project, current_user: current_user, fall_back_to_reviewed: true)
               .execute(quick_action_target, reviewer_state)
+
+            @execution_message[:submit_review] << state_result[:warning] if state_result[:warning]
           end
         end
 
@@ -266,6 +321,11 @@ module Gitlab
           @execution_message[:approve] = []
 
           if pending_comments_count > 0 && params[:review_id].blank?
+            if review_publish_throttled?(pending_comments_count)
+              @execution_message[:approve] = [review_publish_throttled_message]
+              next
+            end
+
             result = DraftNotes::PublishService.new(quick_action_target, current_user).execute
 
             @execution_message[:approve] = if result[:status] == :success
@@ -275,7 +335,7 @@ module Gitlab
                                            end
           end
 
-          success = ::MergeRequests::ApprovalService.new(project: quick_action_target.project, current_user: current_user).execute(quick_action_target)
+          success = ::MergeRequests::ApprovalService.new(project: quick_action_target.project, current_user: current_user).execute(quick_action_target).success?
 
           next unless success
 
@@ -320,7 +380,7 @@ module Gitlab
           if users.blank?
             _("Failed to request a review because no user was specified.")
           else
-            _('Requests a review from %{reviewer_users_sentence}.') % { reviewer_users_sentence: reviewer_users_sentence(users) }
+            request_review_explanation(users)
           end
         end
         execution_message do |users = nil|
@@ -333,9 +393,7 @@ module Gitlab
             if processed_users.present?
               [
                 processed_msg,
-                _('Requested a review from %{reviewer_users_sentence}.') % {
-                  reviewer_users_sentence: reviewer_users_sentence(processed_users)
-                }
+                request_review_execution_message(processed_users)
               ].compact.join(' ')
             else
               processed_msg
@@ -347,10 +405,10 @@ module Gitlab
         end
         types MergeRequest
         condition do
-          current_user.can?(:"admin_#{quick_action_target.to_ability_name}", project)
+          Ability.allowed?(current_user, :"admin_#{quick_action_target.to_ability_name}", project)
         end
         parse_params do |reviewer_param|
-          extract_users(reviewer_param)
+          extract_reviewer_users(reviewer_param)
         end
         command :request_review, :assign_reviewer, :reviewer do |users|
           processed_users = process_reviewer_users(users)
@@ -361,7 +419,8 @@ module Gitlab
 
           service = ::MergeRequests::RequestReviewService.new(
             project: quick_action_target.project,
-            current_user: current_user
+            current_user: current_user,
+            params: request_review_params
           )
 
           reviewers_to_add(processed_users).each do |user|
@@ -371,6 +430,7 @@ module Gitlab
             else
               # Assign the user as a reviewer if they are not already
               @updates[:reviewer_ids] << user.id
+              @updates.merge!(request_review_params) if user.duo_code_review_bot?
             end
           end
         end
@@ -388,13 +448,11 @@ module Gitlab
         end
         explanation do |users = nil|
           reviewers = reviewers_for_removal(users)
-          _("Removes %{reviewer_text} %{reviewer_references}.") %
-            { reviewer_text: 'reviewer'.pluralize(reviewers.size), reviewer_references: reviewers.map(&:to_reference).to_sentence }
+          format(_("Removes %{reviewer_text} %{reviewer_references}."), reviewer_text: 'reviewer'.pluralize(reviewers.size), reviewer_references: reviewers.map(&:to_reference).to_sentence)
         end
         execution_message do |users = nil|
           reviewers = reviewers_for_removal(users)
-          _("Removed %{reviewer_text} %{reviewer_references}.") %
-            { reviewer_text: 'reviewer'.pluralize(reviewers.size), reviewer_references: reviewers.map(&:to_reference).to_sentence }
+          format(_("Removed %{reviewer_text} %{reviewer_references}."), reviewer_text: 'reviewer'.pluralize(reviewers.size), reviewer_references: reviewers.map(&:to_reference).to_sentence)
         end
         params do
           quick_action_target.allows_multiple_reviewers? ? '@user1 @user2' : ''
@@ -402,7 +460,7 @@ module Gitlab
         types MergeRequest
         condition do
           reviewers_to_remove?(@updates) &&
-            current_user.can?(:"admin_#{quick_action_target.to_ability_name}", project)
+            Ability.allowed?(current_user, :"admin_#{quick_action_target.to_ability_name}", project)
         end
         parse_params do |unassign_reviewer_param|
           # When multiple users are assigned, all will be unassigned if multiple reviewers are no longer allowed
@@ -424,8 +482,7 @@ module Gitlab
           # only generate the message here if the change would not be traceable otherwise
           # because all reviewers have been assigned and removed immediately
           if removed_reviewers.present? && !reviewers_to_remove?(@updates)
-            @execution_message[:unassign_reviewer] = _("Removed %{reviewer_text} %{reviewer_references}.") %
-              { reviewer_text: 'reviewer'.pluralize(removed_reviewers.size), reviewer_references: removed_reviewers.map(&:to_reference).to_sentence }
+            @execution_message[:unassign_reviewer] = format(_("Removed %{reviewer_text} %{reviewer_references}."), reviewer_text: 'reviewer'.pluralize(removed_reviewers.size), reviewer_references: removed_reviewers.map(&:to_reference).to_sentence)
           end
         end
 
@@ -436,10 +493,57 @@ module Gitlab
           create_pipeline_service.allowed?(quick_action_target)
         end
         command :run_pipeline do
-          create_pipeline_service.execute_async(quick_action_target)
+          create_pipeline_service.execute_async(quick_action_target, user_initiated: true)
 
           @execution_message[:run_pipeline] = _('New pipeline has been triggered and will appear shortly.')
         end
+      end
+
+      # Drafts published here skip the endpoints that charge notes_create. The note carrying
+      # the command was already charged, so the cap leaves room for it.
+      def review_publish_throttled?(pending_comments_count)
+        max_cost = [Gitlab::CurrentSettings.notes_create_limit - 1, 1].max
+
+        ::Gitlab::ApplicationRateLimiter.throttled?(
+          :notes_create,
+          **::Gitlab::NotesCreateRateLimit.rate_limit_options(current_user, cost: [pending_comments_count, max_cost].min)
+        )
+      end
+
+      def review_publish_throttled_message
+        seconds = ::Gitlab::ApplicationRateLimiter.period_for(:notes_create).to_i
+
+        format(_('Too many notes have been created. Try again in %{seconds} seconds.'), seconds: seconds)
+      end
+
+      # @return [Array<String>] the execution messages for /submit_review
+      def submit_review_with_decision(reviewer_state)
+        result = ::MergeRequests::SubmitReviewService.new(
+          project: quick_action_target.project,
+          current_user: current_user,
+          params: { reviewer_state: SUBMIT_REVIEW_DECISIONS[reviewer_state] }
+        ).execute(quick_action_target)
+
+        [
+          result[:status] == :success ? _('Submitted the current review.') : result[:message],
+          *submit_review_decision_messages(reviewer_state, result[:decision])
+        ]
+      end
+
+      def submit_review_decision_messages(reviewer_state, decision)
+        return [] unless decision
+        return Array(decision[:message]) unless reviewer_state == 'approve'
+
+        approved = decision[:state] == 'approved' && decision[:reason].nil?
+        messages = [
+          approved ? _('Approved the current merge request.') : _('Failed to approve the current merge request.')
+        ]
+
+        if decision[:reason] == :not_eligible && decision[:state] == 'reviewed'
+          messages << _("You can't approve this merge request, so your review was submitted as a comment.")
+        end
+
+        messages
       end
 
       def reviewer_users_sentence(users)
@@ -463,15 +567,6 @@ module Gitlab
         else
           [users.first]
         end
-      end
-
-      def draft_action_message(verb)
-        noun = quick_action_target.to_ability_name.humanize(capitalize: false)
-        if !quick_action_target.draft?
-          _("%{verb} this %{noun} as a draft.")
-        else
-          _("No change to this %{noun}'s draft status.")
-        end % { verb: verb, noun: noun }
       end
 
       def reviewers_to_remove?(updates)
@@ -499,6 +594,26 @@ module Gitlab
 
       def preferred_auto_merge_strategy(merge_request)
         merge_orchestration_service.preferred_auto_merge_strategy(merge_request)
+      end
+
+      # Overridden in EE
+      def extract_reviewer_users(reviewer_param)
+        extract_users(reviewer_param)
+      end
+
+      # Overridden in EE
+      def request_review_params
+        {}
+      end
+
+      # Overridden in EE
+      def request_review_explanation(users)
+        format(_('Requests a review from %{reviewer_users_sentence}.'), reviewer_users_sentence: reviewer_users_sentence(users))
+      end
+
+      # Overridden in EE
+      def request_review_execution_message(users)
+        format(_('Requested a review from %{reviewer_users_sentence}.'), reviewer_users_sentence: reviewer_users_sentence(users))
       end
 
       # Overridden in EE

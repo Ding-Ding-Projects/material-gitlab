@@ -1,6 +1,6 @@
 ---
 stage: Plan
-group: Project Management
+group: Work Items
 info: Any user with at least the Maintainer role can merge updates to this content. For details, see <https://docs.gitlab.com/development/development_processes/#development-guidelines-review>.
 title: Fixed items model
 ---
@@ -53,7 +53,7 @@ The simplest pattern defines items inline:
 
 ```ruby
 module Security
-  class StaticTrainingProvider
+  class TrainingProvider
     include ActiveRecord::FixedItemsModel::Model
 
     ITEMS = [
@@ -117,7 +117,7 @@ but the objects are internal and their IDs are never persisted or exposed throug
 an API.
 
 `WidgetDefinition` is a good example. It dynamically generates its items from all
-work item types and their widget configurations. The IDs are throwaway handles —
+work item types and their widget configurations. The IDs are throwaway handles -
 what matters is the combination of `widget_type` and `work_item_type_id`:
 
 ```ruby
@@ -159,26 +159,26 @@ system-defined types and 1001+ for custom types stored in the database.
 
 ```ruby
 # Find by ID (raises RecordNotFound if not found)
-Security::StaticTrainingProvider.find(1)
+Security::TrainingProvider.find(1)
 
 # Find by attributes (returns nil if not found)
-Security::StaticTrainingProvider.find_by(name: "Kontra")
+Security::TrainingProvider.find_by(name: "Kontra")
 
 # Filter by attributes (returns an array)
-Security::StaticTrainingProvider.where(name: "Kontra")
+Security::TrainingProvider.where(name: "Kontra")
 
 # All items
-Security::StaticTrainingProvider.all
+Security::TrainingProvider.all
 
 # Iterate
-Security::StaticTrainingProvider.find_each { |provider| puts provider.name }
+Security::TrainingProvider.find_each { |provider| puts provider.name }
 ```
 
 The `where` method supports multiple conditions and array values:
 
 ```ruby
 WorkItems::TypesFramework::SystemDefined::Type.where(base_type: %w[issue incident])
-WorkItems::TypesFramework::SystemDefined::Type.where(base_type: :issue, icon_name: 'issue-type-issue')
+WorkItems::TypesFramework::SystemDefined::Type.where(base_type: :issue, icon_name: 'work-item-issue')
 ```
 
 Chaining is not supported. The `where` method returns an `Array`, not a
@@ -231,6 +231,8 @@ foreign key with database-level integrity constraints.
 Fixed items models live in memory, so the database cannot enforce
 referential integrity on these columns. Using `_identifier` makes this
 distinction explicit.
+Some older columns, like `plan_name_uid` and `subscription_add_on_uid`,
+predate this convention. Name new columns `_identifier`.
 
 Always pass `foreign_key:` to `belongs_to_fixed_items` to use the
 `_identifier` column name:
@@ -250,6 +252,52 @@ end
 The association caches the resolved object and invalidates automatically when
 the foreign key changes. The cache is also cleared when `reset` is called on
 the ActiveRecord model.
+
+## Replace an existing database table
+
+To convert a lookup table to a fixed items model, spread the change over
+several milestones. During a deployment, the previous release still runs
+and reads the old table and columns, and a revert must not require a
+backfill.
+
+1. Add the fixed items model. Set each item's `id` to a value that is
+   already stored on the referencing rows. If those rows store only the
+   table's auto-incrementing `id`, first add a column with a stable value
+   and backfill it. For example, `plan_name_uid` and
+   `subscription_add_on_uid` hold the same value on every Cell. Nothing
+   reads the model yet.
+1. Move read-only lookups, such as finding a record by name, to the fixed
+   items model.
+1. Remove the foreign key and `NOT NULL` constraint from the legacy
+   `_id` column, and drop indexes that only exist for it. Deploy this
+   before you stop writing the column.
+1. Replace `belongs_to` with `belongs_to_fixed_items` on the stable
+   column. Keep writing the legacy `_id` column in a callback until the
+   previous release no longer reads it.
+1. Stop writing the legacy column and
+   [ignore it](database/avoiding_downtime_in_migrations.md#dropping-columns).
+1. Remove the ActiveRecord model and its factory. Keep the table.
+1. In a later milestone, [drop the table](database/avoiding_downtime_in_migrations.md#dropping-tables)
+   and the legacy columns.
+
+Worked examples:
+
+- Security training providers, completed:
+  [issue](https://gitlab.com/gitlab-org/gitlab/-/work_items/478629),
+  [drop the foreign key](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/209949),
+  [remove the ActiveRecord model](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/238533),
+  [drop the table](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/240211).
+- Subscription add-ons:
+  [add the model](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/255153),
+  [relax the legacy column](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/248390),
+  [convert associations and writers](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/258275).
+- Plans: [issue](https://gitlab.com/gitlab-org/gitlab/-/work_items/571923),
+  [stop writing `ci_pending_builds.plan_id`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/255743),
+  [convert the `PlanLimits` association](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/258860),
+  [convert the `GitlabSubscription` association](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/259099).
+
+For the reasoning behind this conversion, see
+[Cells architecture context](#cells-architecture-context).
 
 ## GlobalID support
 
@@ -275,7 +323,7 @@ Instances support `as_json` and `to_json` with `:only`, `:except`, and
 `:methods` options:
 
 ```ruby
-provider = Security::StaticTrainingProvider.find(1)
+provider = Security::TrainingProvider.find(1)
 
 provider.as_json(only: [:id, :name])
 # => {"id"=>1, "name"=>"Kontra"}
@@ -304,9 +352,9 @@ Two instances are equal if they are the same class and have the same `id`.
 
 The module defines two custom error classes:
 
-- `ActiveRecord::FixedItemsModel::RecordNotFound` — raised by `.find` when no
+- `ActiveRecord::FixedItemsModel::RecordNotFound` - raised by `.find` when no
   item matches the given ID.
-- `ActiveRecord::FixedItemsModel::UnknownAttribute` — raised by `.find_by` or
+- `ActiveRecord::FixedItemsModel::UnknownAttribute` - raised by `.find_by` or
   `.where` when a query references an attribute that is not declared.
 
 Handle `RecordNotFound` the same way you would handle
@@ -386,14 +434,14 @@ end
 For models without a factory, call query methods directly:
 
 ```ruby
-let(:provider) { Security::StaticTrainingProvider.find(1) }
+let(:provider) { Security::TrainingProvider.find(1) }
 ```
 
 ## Contribute
 
 The `FixedItemsModel` implementation is part of the `activerecord-gitlab` gem.
-For questions or changes, reach out to the Project Management group in the
-Plan stage through [`#g_project-management`](https://gitlab.enterprise.slack.com/archives/g_project-management)
+For questions or changes, reach out to the Work Items group in the
+Plan stage through [`#g_work_items`](https://gitlab.enterprise.slack.com/archives/g_work_items)
 or [`#s_plan`](https://gitlab.enterprise.slack.com/archives/s_plan) on Slack.
 
 ### Key files
@@ -416,15 +464,18 @@ bundle install
 bundle exec rspec spec/active_record/fixed_items_model/
 ```
 
-## Production examples
+## Examples in the codebase
 
-| Model | Domain | Pattern | Complexity |
-| ----- | ------ | ------- | ---------- |
-| [`Security::StaticTrainingProvider`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/models/security/static_training_provider.rb) | Security training | `ITEMS` constant | Simple |
-| [`WorkItems::Statuses::SystemDefined::Status`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/models/work_items/statuses/system_defined/status.rb) | Work item statuses | `ITEMS` constant, associations | Medium |
-| [`Ai::FoundationalChatAgent`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/models/ai/foundational_chat_agent.rb) | AI agents | `ITEMS` constant, GlobalID, custom queries | Medium |
-| [`WorkItems::TypesFramework::SystemDefined::Type`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/app/models/work_items/types_framework/system_defined/type.rb) | Work item types | `.fixed_items`, GlobalID, dynamic predicates | Complex |
-| [`WorkItems::TypesFramework::SystemDefined::WidgetDefinition`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/app/models/work_items/types_framework/system_defined/widget_definition.rb) | Widget configs | `auto_generate_ids!`, `.fixed_items`, associations | Complex |
+These examples show each use case. They are not a complete list of models
+that use `FixedItemsModel`.
+
+| Use case | Examples |
+| -------- | -------- |
+| Static catalog defined with `ITEMS` | [`Ai::FoundationalChatAgent`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/models/ai/foundational_chat_agent.rb), [`Ai::Catalog::BuiltInTool`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/models/ai/catalog/built_in_tool.rb) |
+| Items computed with `.fixed_items` | [`WorkItems::TypesFramework::SystemDefined::Type`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/app/models/work_items/types_framework/system_defined/type.rb), [`Ai::Catalog::McpTool`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/models/ai/catalog/mcp_tool.rb) |
+| Internal handles with `auto_generate_ids!` | [`WorkItems::TypesFramework::SystemDefined::WidgetDefinition`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/app/models/work_items/types_framework/system_defined/widget_definition.rb) |
+| Referenced from a database table | [`WorkItems::Statuses::SystemDefined::Status`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/models/work_items/statuses/system_defined/status.rb) from [`WorkItems::Statuses::CurrentStatus`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/models/work_items/statuses/current_status.rb) |
+| Replaced a database table | [`Security::TrainingProvider`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/models/security/training_provider.rb) from [`Security::Training`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/models/security/training.rb), [`GitlabSubscriptions::SystemDefined::AddOn`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/models/gitlab_subscriptions/system_defined/add_on.rb) from [`GitlabSubscriptions::AddOnPurchase`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/models/gitlab_subscriptions/add_on_purchase.rb) |
 
 ## Related topics
 

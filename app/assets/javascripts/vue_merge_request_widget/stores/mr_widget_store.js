@@ -1,5 +1,5 @@
 import getStateKey from 'ee_else_ce/vue_merge_request_widget/stores/get_state_key';
-import { STATUS_CLOSED, STATUS_MERGED, STATUS_OPEN } from '~/issues/constants';
+import { STATUS_CLOSED, STATUS_LOCKED, STATUS_MERGED, STATUS_OPEN } from '~/issues/constants';
 import {
   getTimeago,
   localeDateFormat,
@@ -7,7 +7,6 @@ import {
   timeagoLanguageCode,
 } from '~/lib/utils/datetime_utility';
 import { machine } from '~/lib/utils/finite_state_machine';
-import { cleanLeadingSeparator } from '~/lib/utils/url_utility';
 import { badgeState } from '~/merge_requests/badge_state';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { TYPENAME_CI_STAGE } from '~/graphql_shared/constants';
@@ -23,7 +22,7 @@ import { stateKey } from './state_maps';
 const { format } = getTimeago();
 
 const { states } = STATE_MACHINE;
-const { IDLE } = states;
+const { IDLE, MERGING } = states;
 
 export default class MergeRequestStore {
   constructor(data) {
@@ -37,7 +36,9 @@ export default class MergeRequestStore {
 
     this.stateMachine = machine(STATE_MACHINE.definition);
     this.machineValue = this.stateMachine.value;
-    this.mergeError = data.mergeError;
+    this.preparing = false;
+    this.mergeabilityChecks = null;
+    this.mergeError = null;
     this.multipleApprovalRulesAvailable = data.multiple_approval_rules_available || false;
     this.id = data.id;
     this.autoMergeEnabled = false;
@@ -51,7 +52,6 @@ export default class MergeRequestStore {
   }
 
   initCodeQualityReport(data) {
-    this.blobPath = data.blob_path;
     this.codeQuality = data.codequality_reports_path;
   }
 
@@ -67,7 +67,6 @@ export default class MergeRequestStore {
     const pipelineStatus = data.pipeline ? data.pipeline.details.status : null;
 
     this.squash = data.squash;
-    this.squashIsEnabledByDefault = data.squash_enabled_by_default;
     this.squashIsReadonly = data.squash_readonly;
     this.enableSquashBeforeMerge = this.enableSquashBeforeMerge || true;
     this.squashIsSelected = data.squash_readonly ? data.squash_on_merge : data.squash;
@@ -79,17 +78,15 @@ export default class MergeRequestStore {
     this.targetBranchSha = data.target_branch_sha;
     this.sourceBranch = data.source_branch;
     this.sourceBranchProtected = data.source_branch_protected;
-    this.conflictsDocsPath = data.conflicts_docs_path;
     this.commitMessage = data.default_merge_commit_message;
     this.shortMergeCommitSha = data.short_merged_commit_sha;
     this.mergeCommitSha = data.merged_commit_sha;
-    this.commitMessageWithDescription = data.default_merge_commit_message_with_description;
     this.divergedCommitsCount = data.diverged_commits_count;
     this.pipeline = data.pipeline || {};
     this.pipelineCoverageDelta = data.pipeline_coverage_delta;
     this.buildsWithCoverage = data.builds_with_coverage;
     this.mergePipeline = data.merge_pipeline || {};
-    this.deployments = this.deployments || data.deployments || [];
+    this.deployments = this.deployments || [];
     this.postMergeDeployments = this.postMergeDeployments || [];
     this.commits = data.commits_without_merge_commits || [];
     this.squashCommitMessage = data.default_squash_commit_message;
@@ -118,9 +115,7 @@ export default class MergeRequestStore {
       }
     }
 
-    this.updatedAt = data.updated_at;
     this.metrics = MergeRequestStore.buildMetrics(data.metrics);
-    this.setToAutoMergeBy = MergeRequestStore.formatUserObject(data.merge_user || {});
     this.mergeUserId = data.merge_user_id;
     this.currentUserId = gon.current_user_id;
     this.sourceBranchRemoved = !data.source_branch_exists;
@@ -133,11 +128,8 @@ export default class MergeRequestStore {
     this.ffOnlyEnabled = data.ff_only_enabled;
     this.ffMergePossible = data.ff_merge_possible;
     this.showAutomaticRebaseInfo = data.show_automatic_rebase_info;
-    this.isRemovingSourceBranch = this.isRemovingSourceBranch || false;
     this.mergeRequestState = data.state;
     this.isOpen = this.mergeRequestState === STATUS_OPEN;
-    this.latestSHA = data.diff_head_sha;
-    this.isMergeAllowed = data.mergeable || false;
     this.mergeOngoing = data.merge_ongoing;
     this.allowCollaboration = data.allow_collaboration;
     this.sourceProjectId = data.source_project_id;
@@ -145,17 +137,14 @@ export default class MergeRequestStore {
 
     // CI related
     this.hasCI = data.has_ci;
+    this.pipelineUnavailableReason = data.pipeline_unavailable_reason;
     this.ciStatus = data.ci_status;
     this.isPipelinePassing =
       this.ciStatus === 'success' || this.ciStatus === 'success-with-warnings';
     this.isPipelineFailed = this.ciStatus === 'failed' || this.ciStatus === 'canceled';
-    this.isPipelineSkipped = this.ciStatus === 'skipped';
     this.pipelineDetailedStatus = pipelineStatus;
     this.isPipelineActive = data.pipeline ? data.pipeline.active : false;
     this.pipelineIid = data.pipeline?.iid?.toString() || '';
-    this.pipelineProjectPath = data.pipeline?.project_path
-      ? cleanLeadingSeparator(data.pipeline?.project_path)
-      : '';
     this.isPipelineBlocked =
       data.only_allow_merge_if_pipeline_succeeds && pipelineStatus?.group === 'manual';
     this.faviconOverlayPath = data.favicon_overlay_path;
@@ -165,18 +154,15 @@ export default class MergeRequestStore {
     this.exposedArtifactsPath = data.exposed_artifacts_path;
     this.cancelAutoMergePath = data.cancel_auto_merge_path;
     this.canCancelAutomaticMerge = Boolean(data.cancel_auto_merge_path);
-    this.ciIntegrationJenkins = data.jenkins_integration_active;
     this.retargeted = data.retargeted;
 
-    this.newBlobPath = data.new_blob_path;
     this.sourceBranchPath = data.source_branch_path;
     this.sourceBranchLink = data.source_branch_with_namespace_link;
     this.rebasePath = data.rebase_path;
     this.targetBranchPath = data.target_branch_commits_path;
+    this.divergedCommitsComparePath = data.diverged_commits_compare_path;
     this.targetBranchTreePath = data.target_branch_tree_path;
     this.conflictResolutionPath = data.conflict_resolution_path;
-    this.removeWIPPath = data.remove_wip_path;
-    this.createIssueToResolveDiscussionsPath = data.create_issue_to_resolve_discussions_path;
     this.mergePath = data.merge_path;
     this.mergeCommitPath = data.merged_commit_path;
     this.canPushToSourceBranch = data.can_push_to_source_branch;
@@ -189,9 +175,8 @@ export default class MergeRequestStore {
     this.canRemoveSourceBranch = currentUser.can_remove_source_branch || false;
     this.canCreateIssue = currentUser.can_create_issue || false;
     this.canCherryPickInCurrentMR = currentUser.can_cherry_pick_on_current_merge_request || false;
-    this.canRevertInCurrentMR = currentUser.can_revert_on_current_merge_request || false;
 
-    this.setState();
+    this.setState({ isRestData: true });
   }
 
   setGraphqlData(project) {
@@ -207,28 +192,34 @@ export default class MergeRequestStore {
     this.canMerge = mergeRequest.userPermissions.canMerge;
 
     this.branchMissing =
-      mergeRequest.detailedMergeStatus !== 'NOT_OPEN' &&
-      (this.sourceBranchRemoved || !this.targetBranchSha);
+      mergeRequest.state === 'opened' && (this.sourceBranchRemoved || !this.targetBranchSha);
     this.mergeError = mergeRequest.mergeError;
     this.draft = mergeRequest.draft;
     this.mergeRequestState = mergeRequest.state;
 
     this.commitsCount = mergeRequest.commitCount || this.commitsCount;
-    this.detailedMergeStatus = mergeRequest.detailedMergeStatus || this.detailedMergeStatus;
+    this.preparing = mergeRequest.preparing ?? this.preparing;
+    this.mergeabilityChecks = mergeRequest.mergeabilityChecks ?? this.mergeabilityChecks;
+
+    this.setState();
+  }
+
+  setMergeabilityChecks(checks) {
+    this.mergeabilityChecks = checks;
 
     this.setState();
   }
 
   setGraphqlSubscriptionData(data) {
-    this.commitsCount = data.commitCount || this.commitsCount;
-    this.detailedMergeStatus = data.detailedMergeStatus || this.detailedMergeStatus;
     this.availableAutoMergeStrategies =
       data.availableAutoMergeStrategies || this.availableAutoMergeStrategies;
     this.preferredAutoMergeStrategy = MergeRequestStore.getPreferredAutoMergeStrategy(
       this.availableAutoMergeStrategies,
     );
 
-    this.setState();
+    // The payload is the merge request itself; reshape it like the polled query
+    // so both go through one writer and a push never leaves fields stale.
+    this.setGraphqlData({ ...data.project, mergeRequest: data });
   }
 
   setPipelineStatusData(data, isPostMerge = false) {
@@ -244,7 +235,6 @@ export default class MergeRequestStore {
     this.isPipelineFailed = this.ciStatus === 'failed' || this.ciStatus === 'canceled';
     this.isPipelinePassing =
       this.ciStatus === 'success' || this.ciStatus === 'success-with-warnings';
-    this.isPipelineSkipped = this.ciStatus === 'skipped';
     this.pipelineDetailedStatus = {
       ...this.pipelineDetailedStatus,
       ...data.detailedStatus,
@@ -293,13 +283,15 @@ export default class MergeRequestStore {
     this.showGitpodButton = data.show_gitpod_button;
     this.gitpodUrl = data.gitpod_url;
     this.gitpodEnabled = data.gitpod_enabled;
-    this.userPreferencesGitpodPath = data.user_preferences_gitpod_path;
-    this.userProfileEnableGitpodPath = data.user_profile_enable_gitpod_path;
   }
 
-  setState() {
-    if (this.mergeOngoing) {
+  setState({ isRestData = false } = {}) {
+    if (this.mergeOngoing || this.mergeRequestState === STATUS_LOCKED) {
       this.state = 'merging';
+    } else if (this.isOpen && this.mergeRequestState !== STATUS_OPEN) {
+      // GraphQL saw the merge request leave the open state, but only REST carries the
+      // merged or closed details, so keep the current view until REST confirms it.
+      if (this.mergeRequestState === STATUS_MERGED) this.state = 'merging';
     } else if (this.isOpen) {
       this.state = getStateKey.call(this);
     } else {
@@ -315,45 +307,32 @@ export default class MergeRequestStore {
       }
     }
 
-    this.translateStateToMachine();
+    this.translateStateToMachine(isRestData);
   }
 
   setPaths(data) {
     // Paths are set on the first load of the page and not auto-refreshed
     this.squashBeforeMergeHelpPath = data.squash_before_merge_help_path;
+    this.reportsTabPath = data.reportsTabPath;
     this.mrTroubleshootingDocsPath = data.mr_troubleshooting_docs_path;
     this.ciTroubleshootingDocsPath = data.ci_troubleshooting_docs_path;
-    this.pipelineMustSucceedDocsPath = data.pipeline_must_succeed_docs_path;
     this.mergeRequestBasicPath = data.merge_request_basic_path;
     this.mergeRequestWidgetPath = data.merge_request_widget_path;
     this.mergeRequestCachedWidgetPath = data.merge_request_cached_widget_path;
-    this.emailPatchesPath = data.email_patches_path;
-    this.plainDiffPath = data.plain_diff_path;
-    this.mergeCheckPath = data.merge_check_path;
     this.mergeActionsContentPath = data.commit_change_content_path;
     this.targetProjectFullPath = data.target_project_full_path;
     this.sourceProjectFullPath = data.source_project_full_path;
     this.mergeRequestPipelinesHelpPath = data.merge_request_pipelines_docs_path;
-    this.conflictsDocsPath = data.conflicts_docs_path;
-    this.reviewingDocsPath = data.reviewing_and_managing_merge_requests_docs_path;
     this.ciEnvironmentsStatusPath = data.ci_environments_status_path;
     this.codeCoverageCheckHelpPagePath = data.code_coverage_check_help_page_path;
-    this.licenseComplianceDocsPath = data.license_compliance_docs_path;
     this.eligibleApproversDocsPath = data.eligible_approvers_docs_path;
     this.mergeImmediatelyDocsPath = data.merge_immediately_docs_path;
     this.approvalsHelpPath = data.approvals_help_path;
-    this.newPipelinePath = data.new_project_pipeline_path;
     this.sourceProjectDefaultUrl = data.source_project_default_url;
-    this.userCalloutsPath = data.user_callouts_path;
-    this.migrateJenkinsFeatureId = data.migrate_jenkins_feature_id;
-    this.isDismissedJenkinsMigration = data.is_dismissed_jenkins_migration;
-    this.securityReportsDocsPath = data.security_reports_docs_path;
-    this.securityConfigurationPath = data.security_configuration_path;
 
     // code quality
     const blobPath = data.blob_path || {};
     this.headBlobPath = blobPath.head_path || '';
-    this.baseBlobPath = blobPath.base_path || '';
     this.codequalityReportsPath = data.codequality_reports_path;
   }
 
@@ -363,6 +342,12 @@ export default class MergeRequestStore {
 
   get isMergedState() {
     return this.state === stateKey.merged;
+  }
+
+  get isMergeAllowed() {
+    return Boolean(
+      this.mergeabilityChecks?.every(({ status }) => status !== 'FAILED' && status !== 'CHECKING'),
+    );
   }
 
   static buildMetrics(metrics) {
@@ -390,7 +375,7 @@ export default class MergeRequestStore {
     return {
       name: user.name || '',
       username: user.username || '',
-      webUrl: user.web_url || '',
+      webPath: user.path || '',
       avatarUrl: user.avatar_url || '',
     };
   }
@@ -434,11 +419,6 @@ export default class MergeRequestStore {
     this.shouldRemoveSourceBranch = removeSourceBranch;
   }
 
-  // eslint-disable-next-line class-methods-use-this
-  get hasMergeChecksFailed() {
-    return false;
-  }
-
   get isApprovalNeeded() {
     return this.hasApprovalsAvailable ? !this.isApproved : false;
   }
@@ -461,7 +441,7 @@ export default class MergeRequestStore {
 
     this.machineValue = this.stateMachine.value;
   }
-  translateStateToMachine() {
+  translateStateToMachine(isRestData = false) {
     const transition = stateToTransitionMap[this.state];
     let transitionOptions = {
       state: IDLE,
@@ -470,6 +450,9 @@ export default class MergeRequestStore {
 
     if (transition) {
       transitionOptions = { transition };
+    } else if (this.machineValue === MERGING && !isRestData) {
+      // Only REST data says if a merge is still ongoing, so other data must not cancel it.
+      return;
     }
 
     this.transitionStateMachine(transitionOptions);

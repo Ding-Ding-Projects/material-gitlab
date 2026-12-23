@@ -54,17 +54,15 @@ RSpec.describe Gitlab::Llm::Chain::Tools::TroubleshootJob::Executor, feature_cat
   before do
     stub_application_setting(ci_job_live_trace_enabled: true)
     stub_feature_flags(dap_external_trigger_usage_billing: false)
-    allow(user).to receive(:can?).and_call_original
-    allow(user).to receive(:can?).with(:troubleshoot_job_with_ai, build).and_return(true)
+    allow(Ability).to receive(:allowed?).and_call_original
+    allow(Ability).to receive(:allowed?).with(user, :troubleshoot_job_with_ai, build).and_return(true)
+    # An authorized troubleshoot user can read the trace; authorize now enforces this.
+    allow(Ability).to receive(:allowed?).with(user, :read_build_trace, build).and_return(true)
   end
 
   describe '#name' do
     it 'returns the correct tool name' do
       expect(described_class::NAME).to eq('TroubleshootJob')
-    end
-
-    it 'returns the correct human-readable name' do
-      expect(described_class::HUMAN_NAME).to eq('Troubleshoot Job')
     end
   end
 
@@ -86,7 +84,6 @@ RSpec.describe Gitlab::Llm::Chain::Tools::TroubleshootJob::Executor, feature_cat
 
       before do
         allow(tool).to receive(:provider_prompt_class).and_return(prompt_class)
-        allow(user).to receive(:allowed_to_use?).with(:troubleshoot_job).and_return(true)
       end
 
       context 'when user input is blank' do
@@ -206,7 +203,7 @@ RSpec.describe Gitlab::Llm::Chain::Tools::TroubleshootJob::Executor, feature_cat
         end
 
         before do
-          allow(user).to receive(:can?).with(:read_build_trace, project).and_return(true)
+          allow(Ability).to receive(:allowed?).with(user, :read_build_trace, project).and_return(true)
         end
 
         it 'returns an error message' do
@@ -222,7 +219,7 @@ RSpec.describe Gitlab::Llm::Chain::Tools::TroubleshootJob::Executor, feature_cat
         allow(tool).to receive(:provider_prompt_class).and_return(
           ::Gitlab::Llm::Chain::Tools::TroubleshootJob::Prompts::Anthropic
         )
-        allow(user).to receive(:can?).with(:troubleshoot_job_with_ai, build).and_return(false)
+        allow(Ability).to receive(:allowed?).with(user, :troubleshoot_job_with_ai, build).and_return(false)
       end
 
       context 'when dap_external_trigger_usage_billing flag is disabled' do
@@ -240,8 +237,11 @@ RSpec.describe Gitlab::Llm::Chain::Tools::TroubleshootJob::Executor, feature_cat
       context 'when dap_external_trigger_usage_billing flag is enabled' do
         before do
           stub_feature_flags(dap_external_trigger_usage_billing: true)
-          allow(user).to receive(:allowed_to_use?).with(:troubleshoot_job, root_namespace: build.project.root_ancestor)
-            .and_return(false)
+          allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+            allow(authorizer).to receive(:allowed_to_use?)
+              .with(:troubleshoot_job, root_namespace: build.project.root_ancestor)
+              .and_return(false)
+          end
         end
 
         it 'returns not in current plan error message' do
@@ -255,6 +255,55 @@ RSpec.describe Gitlab::Llm::Chain::Tools::TroubleshootJob::Executor, feature_cat
             "Alternatively, I can help with other questions."
           expect(answer.content).to eq(response)
         end
+      end
+    end
+
+    context 'when the user has the troubleshoot entitlement but cannot read the job trace' do
+      # Lacking :read_build_trace must deny even with the usage entitlement (flag-on path).
+      include_context 'with stubbed LLM authorizer', allowed: true
+
+      before do
+        stub_feature_flags(dap_external_trigger_usage_billing: true)
+        allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+          allow(authorizer).to receive(:allowed_to_use?)
+            .with(:troubleshoot_job, root_namespace: build.project.root_ancestor).and_return(true)
+        end
+        allow(Ability).to receive(:allowed?).with(user, :read_build_trace, build).and_return(false)
+      end
+
+      it 'does not send the trace to the LLM and returns a not-authorized answer', :aggregate_failures do
+        expect(tool).not_to receive(:request)
+        expect(tool.execute.content).to include('This feature is not available with your current configuration')
+      end
+    end
+
+    context 'when the flag is disabled and the user cannot read the job trace' do
+      # Pins the guard on the flag-off branch independently of :troubleshoot_job_with_ai.
+      include_context 'with stubbed LLM authorizer', allowed: true
+
+      before do
+        stub_feature_flags(dap_external_trigger_usage_billing: false)
+        allow(Ability).to receive(:allowed?).with(user, :troubleshoot_job_with_ai, build).and_return(true)
+        allow(Ability).to receive(:allowed?).with(user, :read_build_trace, build).and_return(false)
+      end
+
+      it 'does not send the trace to the LLM and returns a not-authorized answer', :aggregate_failures do
+        expect(tool).not_to receive(:request)
+        expect(tool.execute.content).to include("you don't have access to them, or your session has expired.")
+      end
+    end
+
+    context 'when there is no current user and the job is public' do
+      let_it_be(:public_project) { create(:project, :public) }
+      let(:build) { create(:ci_build, :failed, :trace_live, project: public_project) }
+
+      before do
+        stub_feature_flags(dap_external_trigger_usage_billing: true)
+        allow(context).to receive(:current_user).and_return(nil)
+      end
+
+      it 'is not authorized' do
+        expect(tool.send(:authorize)).to be(false)
       end
     end
 
@@ -306,7 +355,6 @@ RSpec.describe Gitlab::Llm::Chain::Tools::TroubleshootJob::Executor, feature_cat
       include_context 'with stubbed LLM authorizer', allowed: true
 
       before do
-        allow(user).to receive(:allowed_to_use?).with(:troubleshoot_job).and_return(true)
         allow(tool).to receive(:provider_prompt_class).and_return(prompt_class)
 
         allow(Gitlab::Llm::Chain::Requests::AiGateway).to receive(:new).with(

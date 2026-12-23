@@ -3,11 +3,13 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Ci::Pipeline::Chain::Build::Associations, feature_category: :continuous_integration do
+  using RSpec::Parameterized::TableSyntax
+
   let_it_be_with_reload(:project) { create(:project, :small_repo) }
   let_it_be(:user) { create(:user, developer_of: project) }
 
   # Assigning partition_id here to validate it is being propagated correctly
-  let(:pipeline) { Ci::Pipeline.new(partition_id: ci_testing_partition_id) }
+  let(:pipeline) { Ci::Pipeline.new(partition_id: ci_testing_partition_id, project: project) }
   let(:bridge) { nil }
 
   let(:variables_attributes) do
@@ -35,9 +37,14 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Build::Associations, feature_categor
   end
 
   let(:step) { described_class.new(pipeline, command) }
+  let(:count_error) do
+    'The number of pipeline variables exceeds the limit of 2. ' \
+      'For more information, see http://localhost/help/ci/variables/_index.md#pipeline-variable-limits'
+  end
 
   before do
     project.update!(ci_pipeline_variables_minimum_override_role: :developer)
+    stub_feature_flags(ci_pipeline_variable_limits_override: false)
   end
 
   shared_examples 'breaks the chain' do
@@ -143,6 +150,36 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Build::Associations, feature_categor
         it_behaves_like 'assigns pipeline variables'
       end
 
+      shared_examples 'allowing TRIGGER_REQUEST_BODY only when its flag is on' do
+        context 'with TRIGGER_REQUEST_BODY' do
+          let(:variables_attributes) do
+            [
+              { key: 'TRIGGER_PAYLOAD', value: 'some payload' },
+              { key: 'TRIGGER_REQUEST_BODY', value: 'some body' }
+            ]
+          end
+
+          it 'allows both variables' do
+            step.perform!
+
+            expect(step.break?).to be false
+            expect(pipeline.variables.map(&:key)).to contain_exactly('TRIGGER_PAYLOAD', 'TRIGGER_REQUEST_BODY')
+          end
+
+          context 'when the ci_trigger_request_body_variable flag is disabled' do
+            before do
+              stub_feature_flags(ci_trigger_request_body_variable: false)
+            end
+
+            it 'returns an insufficient permissions error' do
+              step.perform!
+
+              expect(pipeline.errors.full_messages).to eq(['Insufficient permissions to set pipeline variables'])
+            end
+          end
+        end
+      end
+
       context 'when source is :trigger with variables other then TRIGGER_PAYLOAD' do
         let(:source) { :trigger }
 
@@ -172,6 +209,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Build::Associations, feature_categor
         end
 
         it_behaves_like 'does not break the chain'
+
+        it_behaves_like 'allowing TRIGGER_REQUEST_BODY only when its flag is on'
       end
 
       context 'when source is :trigger with TRIGGER_PAYLOAD and trigger_api_request is false' do
@@ -231,6 +270,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Build::Associations, feature_categor
 
           expect(pipeline.variables.map(&:key)).to include('TRIGGER_PAYLOAD')
         end
+
+        it_behaves_like 'allowing TRIGGER_REQUEST_BODY only when its flag is on'
       end
 
       context 'when trigger_api_request is true with variables other than TRIGGER_PAYLOAD (CI_JOB_TOKEN path)' do
@@ -344,6 +385,122 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Build::Associations, feature_categor
     end
   end
 
+  describe 'observability' do
+    subject(:observations) do
+      step.perform!
+      command.logger.observations_hash
+    end
+
+    it 'observes the variables count, the largest value bytesize, and the total bytesize' do
+      expect(observations).to include(
+        'pipeline_variables_count' => 2,
+        'pipeline_variables_max_value_bytesize' => 12,
+        'pipeline_variables_total_bytesize' => 28
+      )
+    end
+
+    it 'observes the largest value bytesize per variable type, counting an untyped variable as env_var' do
+      expect(observations).to include('pipeline_variables_max_env_var_value_bytesize' => 12)
+      expect(observations).not_to have_key('pipeline_variables_max_file_value_bytesize')
+    end
+
+    context 'with both variable types' do
+      let(:variables_attributes) do
+        [
+          { key: 'env', value: 'a' * 3 },
+          { key: 'env_bigger', value: 'a' * 7 },
+          { key: 'a_file', value: 'a' * 9, variable_type: 'file' }
+        ]
+      end
+
+      it 'observes each type separately and the overall maximum' do
+        expect(observations).to include(
+          'pipeline_variables_max_value_bytesize' => 9,
+          'pipeline_variables_max_env_var_value_bytesize' => 7,
+          'pipeline_variables_max_file_value_bytesize' => 9
+        )
+      end
+    end
+
+    describe 'variable_type forms' do
+      where(:variable_type, :observed_as) do
+        'env_var' | 'env_var'
+        :env_var  | 'env_var'
+        1         | 'env_var'
+        'file'    | 'file'
+        :file     | 'file'
+        2         | 'file'
+        nil       | 'env_var'
+        ''        | 'env_var'
+        3         | 'env_var'
+        'bogus'   | 'env_var'
+      end
+
+      with_them do
+        let(:variables_attributes) { [{ key: 'first', value: 'ab', variable_type: variable_type }] }
+
+        it 'observes the value under the limit it falls under' do
+          expect(observations).to include("pipeline_variables_max_#{observed_as}_value_bytesize" => 2)
+        end
+      end
+    end
+
+    context 'with a multibyte value' do
+      let(:variables_attributes) { [{ key: 'first', value: 'áé' }] }
+
+      it 'observes the bytesize rather than the character length' do
+        expect(observations).to include(
+          'pipeline_variables_max_value_bytesize' => 4,
+          'pipeline_variables_total_bytesize' => 9
+        )
+      end
+    end
+
+    context 'when variables_attributes is nil' do
+      let(:variables_attributes) { nil }
+
+      it 'observes zeroes and no per-type sizes' do
+        expect(observations).to include(
+          'pipeline_variables_count' => 0,
+          'pipeline_variables_max_value_bytesize' => 0,
+          'pipeline_variables_total_bytesize' => 0
+        )
+        expect(observations.keys).not_to include(
+          'pipeline_variables_max_env_var_value_bytesize', 'pipeline_variables_max_file_value_bytesize'
+        )
+      end
+    end
+
+    context 'when the user cannot set pipeline variables' do
+      before do
+        project.update!(ci_pipeline_variables_minimum_override_role: :maintainer)
+      end
+
+      it 'observes the rejected variables' do
+        expect(observations).to include(
+          'pipeline_variables_count' => 2,
+          'pipeline_variables_max_value_bytesize' => 12
+        )
+      end
+    end
+
+    context 'with duplicate keys' do
+      let(:variables_attributes) do
+        [
+          { key: 'first', value: 'world' },
+          { key: 'first', value: 'second_world' }
+        ]
+      end
+
+      it 'observes the submitted variables' do
+        expect(observations).to include(
+          'pipeline_variables_count' => 2,
+          'pipeline_variables_max_value_bytesize' => 12
+        )
+      end
+    end
+  end
+
   context 'when PipelineVariablesArtifactBuilder raises ActiveModel::ValidationError' do
     let(:variables_attributes) { [{ key: 'invalid-key!', value: 'some-value' }] }
 
@@ -354,6 +511,162 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Build::Associations, feature_categor
 
       expect(pipeline.errors.full_messages)
         .to contain_exactly(a_string_including('Failed to build pipeline variables'))
+    end
+  end
+
+  context 'when the pipeline variables exceed the artifact size limit' do
+    let(:variables_attributes) { [{ key: 'BIG', value: 'a' * 1.kilobyte }] }
+
+    before do
+      stub_const('Ci::PipelineArtifact::FILE_SIZE_LIMIT', 1.kilobyte)
+    end
+
+    it_behaves_like 'breaks the chain'
+
+    it 'returns an error' do
+      step.perform!
+
+      expect(pipeline.errors.full_messages).to contain_exactly(
+        'Failed to build pipeline variables: total size exceeds the limit of 1 KiB'
+      )
+      expect(pipeline.failure_reason).to eq('config_error')
+    end
+
+    context 'when the ci_enforce_pipeline_variables_total_size_limit feature flag is disabled' do
+      before do
+        stub_feature_flags(ci_enforce_pipeline_variables_total_size_limit: false)
+      end
+
+      it_behaves_like 'does not break the chain'
+    end
+  end
+
+  context 'when there are more variables than the limit allows' do
+    let(:variables_attributes) { Array.new(3) { |i| { key: "VAR_#{i}", value: 'x' } } }
+
+    before do
+      project.actual_limits.update!(ci_pipeline_variables_count: 2)
+    end
+
+    it_behaves_like 'breaks the chain'
+
+    it 'returns an error and builds no artifact' do
+      step.perform!
+
+      expect(pipeline.errors.full_messages)
+        .to contain_exactly(count_error)
+      expect(pipeline.pipeline_artifacts_pipeline_variables).to be_nil
+    end
+
+    context 'when the count is at the limit' do
+      let(:variables_attributes) { Array.new(2) { |i| { key: "VAR_#{i}", value: 'x' } } }
+
+      it_behaves_like 'does not break the chain'
+    end
+
+    context 'when the user also cannot set pipeline variables' do
+      before do
+        project.update!(ci_pipeline_variables_minimum_override_role: :maintainer)
+      end
+
+      it 'reports only the count, which is checked first' do
+        step.perform!
+
+        expect(pipeline.errors.full_messages)
+          .to contain_exactly(count_error)
+      end
+    end
+
+    context 'when the limit is 0, so it is not enforced' do
+      before do
+        project.actual_limits.update!(ci_pipeline_variables_count: 0)
+      end
+
+      it_behaves_like 'does not break the chain'
+
+      it 'assigns the variables anyway' do
+        step.perform!
+
+        expect(pipeline.variables.map(&:key)).to match_array(%w[VAR_0 VAR_1 VAR_2])
+      end
+    end
+
+    context 'when the override flag is on for the top-level namespace' do
+      before do
+        stub_feature_flags(ci_pipeline_variable_limits_override: project.root_namespace)
+      end
+
+      it 'keeps the count limit' do
+        step.perform!
+
+        expect(pipeline.errors.full_messages)
+          .to contain_exactly(count_error)
+      end
+    end
+
+    context 'when the limits cannot be resolved' do
+      before do
+        allow(project).to receive(:actual_limits).and_return(nil)
+      end
+
+      it_behaves_like 'does not break the chain'
+
+      it 'assigns the variables anyway' do
+        step.perform!
+
+        expect(pipeline.variables.map(&:key)).to match_array(%w[VAR_0 VAR_1 VAR_2])
+      end
+    end
+  end
+
+  context 'when a variable value is over the size limit' do
+    let(:variables_attributes) { [{ key: 'first', value: 'a' * 11 }] }
+
+    before do
+      project.actual_limits.update!(ci_variable_value_size: 10)
+    end
+
+    it_behaves_like 'breaks the chain'
+
+    it 'returns an error naming the variable' do
+      step.perform!
+
+      expect(pipeline.errors.full_messages)
+        .to contain_exactly(a_string_including('Value for variable first exceeds the 10 B limit'))
+      expect(pipeline.pipeline_artifacts_pipeline_variables).to be_nil
+    end
+
+    context 'when the limit is 0, so it is not enforced' do
+      before do
+        project.actual_limits.update!(ci_variable_value_size: 0)
+      end
+
+      it_behaves_like 'does not break the chain'
+    end
+
+    context 'when the override flag is on for the top-level namespace' do
+      before do
+        stub_feature_flags(ci_pipeline_variable_limits_override: project.root_namespace)
+      end
+
+      it_behaves_like 'breaks the chain'
+    end
+
+    context 'with TRIGGER_PAYLOAD, which the trigger API adds as a file type variable' do
+      let(:source) { :trigger }
+      let(:variables_attributes) { [{ key: 'TRIGGER_PAYLOAD', value: 'a' * 11, variable_type: :file, raw: true }] }
+
+      before do
+        project.actual_limits.update!(ci_variable_file_value_size: 20)
+      end
+
+      it_behaves_like 'does not break the chain'
+
+      context 'when the value is over the file limit' do
+        let(:variables_attributes) { [{ key: 'TRIGGER_PAYLOAD', value: 'a' * 21, variable_type: :file, raw: true }] }
+
+        it_behaves_like 'breaks the chain'
+      end
     end
   end
 end

@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "배포 액세스를 제한하여 환경을 보호합니다. 역할, 사용자 또는 그룹 멤버십을 기반으로 특정 환경에 배포할 수 있는 사용자를 제어합니다."
 title: 보호 환경
 ---

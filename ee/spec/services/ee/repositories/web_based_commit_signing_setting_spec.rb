@@ -8,7 +8,7 @@ RSpec.describe ::Repositories::WebBasedCommitSigningSetting, feature_category: :
 
     using RSpec::Parameterized::TableSyntax
     context 'when repository does not belong to a group or a user' do
-      let_it_be_with_refind(:personal_snippet) { create(:personal_snippet, :repository) }
+      let_it_be_with_refind(:personal_snippet) { create(:personal_snippet) }
       let(:user) { personal_snippet.author }
       let(:repository) { personal_snippet.repository }
 
@@ -43,7 +43,7 @@ RSpec.describe ::Repositories::WebBasedCommitSigningSetting, feature_category: :
         end
 
         context 'when repository belongs to a project' do
-          let_it_be_with_refind(:project) { create(:project, :repository) }
+          let_it_be_with_refind(:project) { create(:project) }
           let(:user) { project.owner }
           let(:repository) { project.repository }
 
@@ -60,7 +60,6 @@ RSpec.describe ::Repositories::WebBasedCommitSigningSetting, feature_category: :
           let(:group) { group_wiki.group }
           let(:user) { create(:user, owner_of: group) }
           let(:repository) { group_wiki.repository }
-          let(:target_sha) { Gitlab::Git::SHA1_BLANK_SHA }
 
           before do
             group.namespace_settings.update!(web_based_commit_signing_enabled: web_based_commit_signing_enabled)

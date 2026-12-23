@@ -110,6 +110,25 @@ RSpec.describe Cd::RolloutStep, feature_category: :continuous_delivery do
       it { is_expected.to handle_events(:approve, :reject, :skip, :cancel, when: :awaiting_approval) }
       it { is_expected.to reject_events(:start, :succeed, :fail_step, when: :awaiting_approval) }
     end
+
+    describe 'callbacks' do
+      describe 'triggering cd_rollout_step_updated' do
+        it 'fires the subscription trigger after commit on any transition' do
+          expect(GraphqlTriggers).to receive(:cd_rollout_step_updated).with(step)
+
+          step.start!
+        end
+
+        it 'does not fire the subscription trigger when the transaction is rolled back' do
+          expect(GraphqlTriggers).not_to receive(:cd_rollout_step_updated)
+
+          Cd::RolloutStep.transaction do
+            step.start!
+            raise ActiveRecord::Rollback
+          end
+        end
+      end
+    end
   end
 
   describe 'sharding key' do

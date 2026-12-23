@@ -28,11 +28,11 @@ module Gitlab
         def attributes
           attrs = super
           html_fields = cached_markdown_fields.html_fields
-          whitelisted = cached_markdown_fields.html_fields_whitelisted
-          exclude_fields = html_fields - whitelisted
+          allowlisted = cached_markdown_fields.html_fields_allowlisted
+          exclude_fields = html_fields - allowlisted
 
           attrs.except!(*exclude_fields)
-          attrs.delete('cached_markdown_version') if whitelisted.empty?
+          attrs.delete('cached_markdown_version') if allowlisted.empty?
 
           attrs
         end
@@ -45,37 +45,86 @@ module Gitlab
           attribute_changed?(field_name)
         end
 
+        def refresh_stale_markdown_cache
+          return refresh_markdown_cache! unless markdown_cache_persistable? && refresh_stale_markdown_cache_async?
+
+          if markdown_cache_awaiting_rollout?
+            self.latest_cached_markdown_version = cached_markdown_version
+          else
+            clear_attribute_changes(refresh_markdown_cache.keys)
+          end
+
+          Gitlab::MarkdownCache::RefreshBatch.add(self)
+        end
+
+        def markdown_cache_current?
+          markdown_cache_version_tier == :current && !cached_markdown_html_missing?
+        end
+
         def save_markdown(updates)
-          # If the record has never been saved before, we don't need to call
-          # `update_columns` (the whole record will get saved at once!),
-          # nor do we want to count a version upgrade here.
-          return unless persisted? && Gitlab::Database.read_write?
+          written = ::Gitlab::Database::QueryAnalyzers::PreventWritesOnGet.allow_write_on_get(
+            url: 'https://gitlab.com/gitlab-org/gitlab/-/issues/608670') do
+            # rubocop:disable CodeReuse/ActiveRecord -- this module is AR-specific; needed here
+            self.class.unscoped
+              .where(self.class.primary_key => id_in_database)
+              .where('COALESCE(cached_markdown_version, 0) <= ?', cached_markdown_version)
+              .where(markdown_render_inputs_in_columns)
+              .update_all(updates) == 1
+            # rubocop:enable CodeReuse/ActiveRecord
+          end
 
-          # `refresh_markdown_cache` writes via `cached_markdown_version_for_write`;
-          # this guard protects against future-version rows from downgrades (i.e.
-          # where persisted > current).
-          return if cached_markdown_version.to_i < cached_markdown_version_in_database.to_i
+          count_version_upgrade if written
 
-          count_version_upgrade
+          updates.each { |name, value| write_attribute(name, value) }
+          clear_attribute_changes(updates.keys)
 
-          update_columns(updates)
+          written
         end
 
         private
 
-        def count_version_upgrade
-          return unless cached_markdown_version.to_i > cached_markdown_version_in_database.to_i
+        def markdown_cache_persistable?
+          persisted? && Gitlab::Database.read_write? &&
+            cached_markdown_fields.markdown_fields.none? { |field| markdown_inputs_changed?(field) }
+        end
 
-          # Concurrent requests both rolling "current" against the same
-          # previous-version row will each pass the guard in save_markdown against
-          # their load-time snapshot, so a single row can be counted more than
-          # once. The counter therefore is an upper bound on rows upgraded, not
-          # necessarily the exact number.
-          kind = Gitlab::MarkdownCache.upgrade_kind(
-            cached_markdown_version_in_database,
-            local_version: local_markdown_version_for_cache
+        def markdown_cache_awaiting_rollout?
+          markdown_cache_version_tier == :previous && !changed? && !cached_markdown_html_missing?
+        end
+
+        def refresh_stale_markdown_cache_async?
+          true
+        end
+
+        def markdown_render_inputs_in_columns
+          markdown_render_inputs.index_with { |column| read_attribute(column) }
+        end
+
+        def markdown_render_inputs
+          fields = cached_markdown_fields.markdown_fields
+          sources = fields.select { |field| can_cache_field?(field) }.map(&:to_s)
+
+          (sources + CacheMarkdownField::INVALIDATED_BY).select { |column| self.class.columns_hash.key?(column) } +
+            fields.flat_map { |field| markdown_invalidating_columns(field) }
+        end
+
+        def markdown_cache_version_tier(version = cached_markdown_version)
+          Gitlab::MarkdownCache.version_tier(version, local_version: local_markdown_version_for_cache)
+        end
+
+        def count_version_upgrade
+          tier = markdown_cache_version_tier(cached_markdown_version_in_database)
+          return if tier == :current
+
+          # Concurrent refreshes of the same previous-version row can each pass
+          # the guarded update in save_markdown, which allows same-version
+          # rewrites, and each compares against its own load-time version, so a
+          # single row can be counted more than once. The counter therefore is an
+          # upper bound on rows upgraded, not necessarily the exact number.
+          Gitlab::MarkdownCache.version_upgrade_counter.increment(
+            class: self.class.name,
+            kind: tier == :previous ? :rollout : :backfill
           )
-          Gitlab::MarkdownCache.version_upgrade_counter.increment(class: self.class.name, kind: kind)
         end
       end
     end

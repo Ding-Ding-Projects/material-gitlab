@@ -3,6 +3,7 @@ import { GlAlert } from '@gitlab/ui';
 import { s__ } from '~/locale';
 
 export default {
+  name: 'DisabledSection',
   components: {
     GlAlert,
   },
@@ -17,27 +18,36 @@ export default {
       required: false,
       default: '',
     },
+    alertTitle: {
+      type: String,
+      required: false,
+      default: '',
+    },
   },
-  i18n: {
-    SYNTAX_ERROR: s__('SecurityOrchestration|Invalid syntax'),
+  computed: {
+    // Distinct from the `title` slot, which renders the section heading.
+    alertTitleText() {
+      return this.alertTitle || s__('SecurityOrchestration|Invalid syntax');
+    },
   },
 };
 </script>
 
 <template>
   <div class="gl-mt-7">
-    <slot name="title"></slot>
+    <slot name="title" />
     <gl-alert
       v-if="disabled"
-      :title="$options.i18n.SYNTAX_ERROR"
+      :title="alertTitleText"
       variant="warning"
       :dismissible="false"
       class="gl-mt-4"
     >
       {{ error }}
     </gl-alert>
-    <div class="gl-relative">
-      <slot></slot>
+    <!-- The overlay only blocks the pointer. inert also blocks keyboard focus and activation. -->
+    <div class="gl-relative" :inert="disabled || null" data-testid="disabled-section-content">
+      <slot />
 
       <div
         v-if="disabled"

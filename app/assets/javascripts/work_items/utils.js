@@ -1,45 +1,29 @@
-import { escapeRegExp, kebabCase, snakeCase, isEmpty, unionBy, union } from 'lodash-es';
+import { camelCase, escapeRegExp, kebabCase, snakeCase, isEmpty } from 'lodash-es';
 import { ref } from 'vue';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
-import { joinPaths, queryToObject } from '~/lib/utils/url_utility';
+import { queryToObject } from '~/lib/utils/url_utility';
+import { groupWorkItemNewPath } from '~/lib/utils/path_helpers/group';
+import { canCreateBranchProjectIssuePath } from '~/lib/utils/path_helpers/issues';
+import { projectNewMergeRequestPath } from '~/lib/utils/path_helpers/merge_requests';
+import { refsProjectPath } from '~/lib/utils/path_helpers/project';
+import { projectBranchesPath } from '~/lib/utils/path_helpers/repository';
+import { newProjectWorkItemPath } from '~/lib/utils/path_helpers/work_items';
 import AccessorUtilities from '~/lib/utils/accessor';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import { getDraft, updateDraft } from '~/lib/utils/autosave';
 import { TYPE_EPIC, TYPE_ISSUE } from '~/issues/constants';
 import Tracking from '~/tracking';
 
 import {
   DEFAULT_PAGE_SIZE_CHILD_ITEMS,
+  DETAIL_VIEW_QUERY_PARAM_NAME,
   NAME_TO_ENUM_MAP,
   NEW_WORK_ITEM_GID,
   STATE_CLOSED,
   WIDGET_TYPE_ASSIGNEES,
-  WIDGET_TYPE_AWARD_EMOJI,
-  WIDGET_TYPE_COLOR,
-  WIDGET_TYPE_CRM_CONTACTS,
-  WIDGET_TYPE_CURRENT_USER_TODOS,
-  WIDGET_TYPE_CUSTOM_FIELDS,
-  WIDGET_TYPE_DESCRIPTION,
-  WIDGET_TYPE_DESIGNS,
-  WIDGET_TYPE_DEVELOPMENT,
-  WIDGET_TYPE_EMAIL_PARTICIPANTS,
-  WIDGET_TYPE_ERROR_TRACKING,
-  WIDGET_TYPE_HEALTH_STATUS,
   WIDGET_TYPE_HIERARCHY,
-  WIDGET_TYPE_ITERATION,
-  WIDGET_TYPE_LABELS,
-  WIDGET_TYPE_LINKED_ITEMS,
-  WIDGET_TYPE_LINKED_RESOURCES,
   WIDGET_TYPE_MILESTONE,
-  WIDGET_TYPE_NOTIFICATIONS,
-  WIDGET_TYPE_NOTES,
-  WIDGET_TYPE_PARTICIPANTS,
-  WIDGET_TYPE_PROGRESS,
-  WIDGET_TYPE_START_AND_DUE_DATE,
   WIDGET_TYPE_STATUS,
-  WIDGET_TYPE_TIME_TRACKING,
-  WIDGET_TYPE_VULNERABILITIES,
-  WIDGET_TYPE_WEIGHT,
   WIDGET_TYPE_BY_FEATURE_KEY,
 } from './constants';
 import {
@@ -65,138 +49,86 @@ export const isAssigneesWidget = (widget) => widget.type === WIDGET_TYPE_ASSIGNE
 
 export const isMilestoneWidget = (widget) => widget.type === WIDGET_TYPE_MILESTONE;
 
-export const isNotesWidget = (widget) => widget.type === WIDGET_TYPE_NOTES;
-
 export const isStatusWidget = (widget) => widget.type === WIDGET_TYPE_STATUS;
 
-export const findAssigneesWidget = (workItem) =>
-  workItem?.features?.assignees ||
-  workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_ASSIGNEES);
+export const findAssigneesWidget = (workItem) => workItem?.features?.assignees;
 
-export const findAwardEmojiWidget = (workItem) =>
-  workItem?.features?.awardEmoji ||
-  workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_AWARD_EMOJI);
+export const findAwardEmojiWidget = (workItem) => workItem?.features?.awardEmoji;
 
-export const findColorWidget = (workItem) =>
-  workItem?.features?.color ||
-  workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_COLOR);
+export const findColorWidget = (workItem) => workItem?.features?.color;
 
-export const findCrmContactsWidget = (workItem) =>
-  workItem?.features?.crmContacts ||
-  workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_CRM_CONTACTS);
+export const findCrmContactsWidget = (workItem) => workItem?.features?.crmContacts;
 
-export const findCurrentUserTodosWidget = (workItem) =>
-  workItem?.features?.currentUserTodos ||
-  workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_CURRENT_USER_TODOS);
+export const findCurrentUserTodosWidget = (workItem) => workItem?.features?.currentUserTodos;
 
-export const findCustomFieldsWidget = (workItem) =>
-  workItem?.features?.customFields ||
-  workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_CUSTOM_FIELDS);
+export const findCustomFieldsWidget = (workItem) => workItem?.features?.customFields;
 
-export const findDescriptionWidget = (workItem) =>
-  workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_DESCRIPTION);
+export const findDescriptionWidget = (workItem) => workItem?.features?.description;
 
-export const findDesignsWidget = (workItem) =>
-  workItem?.features?.designs ||
-  workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_DESIGNS);
+export const findDesignsWidget = (workItem) => workItem?.features?.designs;
 
-export const findDevelopmentWidget = (workItem) =>
-  workItem?.features?.development ||
-  workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_DEVELOPMENT);
+export const findDevelopmentWidget = (workItem) => workItem?.features?.development;
 
-export const findEmailParticipantsWidget = (workItem) =>
-  workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_EMAIL_PARTICIPANTS);
+export const findEmailParticipantsWidget = (workItem) => workItem?.features?.emailParticipants;
 
-export const findErrorTrackingWidget = (workItem) =>
-  workItem?.features?.errorTracking ||
-  workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_ERROR_TRACKING);
+export const findErrorTrackingWidget = (workItem) => workItem?.features?.errorTracking;
 
-export const findHealthStatusWidget = (workItem) =>
-  workItem?.features?.healthStatus ||
-  workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_HEALTH_STATUS);
+export const findHealthStatusWidget = (workItem) => workItem?.features?.healthStatus;
 
-export const findHierarchyWidget = (workItem) =>
-  workItem?.features?.hierarchy ||
-  workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_HIERARCHY);
+export const findHierarchyWidget = (workItem) => workItem?.features?.hierarchy;
 
-export const findIterationWidget = (workItem) =>
-  workItem?.features?.iteration ||
-  workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_ITERATION);
+export const findIterationWidget = (workItem) => workItem?.features?.iteration;
 
-export const findLabelsWidget = (workItem) =>
-  workItem?.features?.labels ||
-  workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_LABELS);
+export const findLabelsWidget = (workItem) => workItem?.features?.labels;
 
-export const findLinkedItemsWidget = (workItem) =>
-  workItem?.features?.linkedItems ||
-  workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_LINKED_ITEMS);
+export const findLinkedItemsWidget = (workItem) => workItem?.features?.linkedItems;
 
 export const findBlockerLinkedItems = (workItem) =>
-  workItem?.features?.linkedItems?.linkedItems?.nodes ||
-  workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_LINKED_ITEMS)?.linkedItems?.nodes;
+  workItem?.features?.linkedItems?.linkedItems?.nodes;
 
 export const findOpenChildItemsCountsByType = (workItem) =>
-  workItem?.features?.hierarchy?.rolledUpCountsByType ||
-  workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_HIERARCHY)?.rolledUpCountsByType;
+  workItem?.features?.hierarchy?.rolledUpCountsByType;
 
-export const findLinkedResourcesWidget = (workItem) =>
-  workItem?.features?.linkedResources ||
-  workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_LINKED_RESOURCES);
+export const findLinkedResourcesWidget = (workItem) => workItem?.features?.linkedResources;
 
-export const findMilestoneWidget = (workItem) =>
-  workItem?.features?.milestone ||
-  workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_MILESTONE);
+export const findMilestoneWidget = (workItem) => workItem?.features?.milestone;
 
-export const findNotificationsWidget = (workItem) =>
-  workItem?.features?.notifications ||
-  workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_NOTIFICATIONS);
+export const findNotificationsWidget = (workItem) => workItem?.features?.notifications;
 
-export const findNotesWidget = (workItem) =>
-  workItem?.features?.notes ||
-  workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_NOTES);
+export const findNotesWidget = (workItem) => workItem?.features?.notes;
 
-export const findParticipantsWidget = (workItem) =>
-  workItem?.features?.participants ||
-  workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_PARTICIPANTS);
+export const findParticipantsWidget = (workItem) => workItem?.features?.participants;
 
-export const findProgressWidget = (workItem) =>
-  workItem?.features?.progress ||
-  workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_PROGRESS);
+export const findProgressWidget = (workItem) => workItem?.features?.progress;
 
-export const findStartAndDueDateWidget = (workItem) =>
-  workItem?.features?.startAndDueDate ||
-  workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_START_AND_DUE_DATE);
+export const findRequesterWidget = (workItem) => workItem?.features?.requester;
 
-export const findStatusWidget = (workItem) =>
-  workItem?.features?.status ||
-  workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_STATUS);
+export const findStartAndDueDateWidget = (workItem) => workItem?.features?.startAndDueDate;
 
-export const findTimeTrackingWidget = (workItem) =>
-  workItem?.features?.timeTracking ||
-  workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_TIME_TRACKING);
+export const findAiSessionWidget = (workItem) => workItem?.features?.aiSession;
 
-export const findVulnerabilitiesWidget = (workItem) =>
-  workItem?.features?.vulnerabilities ||
-  workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_VULNERABILITIES);
+export const findStatusWidget = (workItem) => workItem?.features?.status;
 
-export const findWeightWidget = (workItem) =>
-  workItem?.features?.weight ||
-  workItem?.widgets?.find((widget) => widget.type === WIDGET_TYPE_WEIGHT);
+export const findTimeTrackingWidget = (workItem) => workItem?.features?.timeTracking;
 
-// Builds a widget-type-keyed metadata map from a work item, overlaying migrated `features`
-// over the `widgets[]`-derived map (falls back to `widgets[]` when `features` is absent).
+export const findVulnerabilitiesWidget = (workItem) => workItem?.features?.vulnerabilities;
+
+export const findWeightWidget = (workItem) => workItem?.features?.weight;
+
+/**
+ * Finds a widget by its type, for callers that look widgets up generically.
+ * `features` keys are the camelCased widget type, e.g. `START_AND_DUE_DATE` is `startAndDueDate`.
+ *
+ * @param {Object} workItem - Work item, or any object with `features`
+ * @param {String} type - Widget type, e.g. `MILESTONE`
+ * @returns {Object|undefined} The widget, or `undefined` when the work item doesn't have it
+ */
+export const findWidgetByType = (workItem, type) => workItem?.features?.[camelCase(type)];
+
 export const getMetadataWidgetsFromWorkItem = (workItem) => {
-  const metadataWidgets =
-    workItem?.widgets?.reduce((acc, widget) => {
-      if (widget.type) {
-        acc[widget.type] = widget;
-      }
-      return acc;
-    }, {}) || {};
-
   const { features } = workItem || {};
   if (!features) {
-    return metadataWidgets;
+    return {};
   }
 
   return Object.entries(WIDGET_TYPE_BY_FEATURE_KEY).reduce((acc, [featureKey, widgetType]) => {
@@ -204,7 +136,7 @@ export const getMetadataWidgetsFromWorkItem = (workItem) => {
       acc[widgetType] = { type: widgetType, ...features[featureKey] };
     }
     return acc;
-  }, metadataWidgets);
+  }, {});
 };
 
 export const findHierarchyWidgetChildren = (workItem) =>
@@ -228,6 +160,10 @@ export const formatUserForListbox = (user) => ({
 export const convertTypeEnumToName = (workItemTypeEnum) =>
   Object.keys(NAME_TO_ENUM_MAP).find((name) => NAME_TO_ENUM_MAP[name] === workItemTypeEnum);
 
+// Type names are stored in title case, so mid-sentence interpolation needs sentence case.
+// https://design.gitlab.com/content/ui-text#capitalization
+export const lowercaseWorkItemType = (workItemType) => workItemType?.toLowerCase() ?? '';
+
 /**
  * TODO: Remove this method with https://gitlab.com/gitlab-org/gitlab/-/issues/479637
  * We're currently setting children count per page based on `DEFAULT_PAGE_SIZE_CHILD_ITEMS`
@@ -240,11 +176,18 @@ export const getDefaultHierarchyChildrenCount = () => {
   return Number(children_count) || DEFAULT_PAGE_SIZE_CHILD_ITEMS;
 };
 
+/**
+ * Returns the panel the current URL asks for, or `undefined` when it asks for none.
+ * A panel key doubles as its `?show=` value, so callers compare the result to their own key.
+ */
+export const getRequestedPanel = () =>
+  queryToObject(window.location.search)?.[DETAIL_VIEW_QUERY_PARAM_NAME];
+
 export const formatAncestors = (workItem) =>
   findHierarchyWidgetAncestors(workItem).map((ancestor) => ({
     ...ancestor,
     icon: ancestor.workItemType?.iconName,
-    href: ancestor.webUrl,
+    href: ancestor.webPath,
   }));
 
 export const findHierarchyWidgetDefinition = (workItem) =>
@@ -276,9 +219,8 @@ export const autocompleteDataSources = (autocompleteSourcesPaths = {}) => {
  * Constructs the path for creating a new work item
  */
 export const newWorkItemPath = ({ fullPath, isGroup = false, query = '' }) => {
-  const domain = gon.relative_url_root || '';
-  const basePath = isGroup ? `groups/${fullPath}` : fullPath;
-  return `${domain}/${basePath}/-/work_items/new${query}`;
+  const path = isGroup ? groupWorkItemNewPath(fullPath) : newProjectWorkItemPath(fullPath);
+  return `${path}${query}`;
 };
 
 export const getDisplayReference = (workItemFullPath, workitemReference) => {
@@ -305,20 +247,8 @@ export const sortNameAlphabetically = (a, b) => {
   return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
 };
 
-/**
- * Builds path to Roadmap page pre-filtered by
- * work item iid
- *
- * @param {string} fullPath the path to the group
- * @param {string} iid the iid of the work item
- */
-export const workItemRoadmapPath = (fullPath, iid) => {
-  const domain = gon.relative_url_root || '';
-  // We're hard-coding the values of `layout` & `timeframe_range_type` as those exist in `ee/app/assets/javascripts/roadmap/constants.js`
-  // and importing those here also requires a corresponding file in non-EE scope and that's overengineering a query param.
-  // This won't be needed once https://gitlab.com/gitlab-org/gitlab/-/issues/353191 is resolved.
-  return `${domain}/groups/${fullPath}/-/roadmap?epic_iid=${iid}&layout=MONTHS&timeframe_range_type=CURRENT_YEAR`;
-};
+// CE has no roadmap; the real implementation lives in the EE counterpart.
+export const workItemRoadmapPath = () => null;
 
 /**
  * Builds unique path for new work item
@@ -404,7 +334,15 @@ export const makeDetailPanelUrlParam = (activeItem, fullPath, issuableType = TYP
  * @returns {{item: Object|null, notFound: boolean}}
  */
 export const findDetailPanelWorkItem = (queryParam, items, activeItem) => {
-  const { id, full_path: fullPath } = JSON.parse(atob(queryParam));
+  let parsed;
+  try {
+    parsed = JSON.parse(atob(queryParam));
+  } catch {
+    // The `show` param is shared with non-work-item panels (e.g. the workplan
+    // sentinel), whose values aren't base64-encoded work items. Ignore those.
+    return { item: null, notFound: false };
+  }
+  const { id, full_path: fullPath } = parsed;
 
   if (!id || getIdFromGraphQLId(activeItem?.id) === id) {
     return { item: null, notFound: false };
@@ -482,21 +420,6 @@ export const getWorkItemFeatures = (draftData) => {
   };
 };
 
-export const getWorkItemWidgets = (draftData) => {
-  if (!draftData?.namespace?.workItem) return {};
-
-  const widgets = {};
-  for (const widget of draftData.namespace.workItem.widgets || []) {
-    if (widget.type) {
-      widgets[widget.type] = widget;
-    }
-  }
-  widgets.TITLE = draftData.namespace.workItem.title;
-  widgets.TYPE = draftData.namespace.workItem.workItemType;
-
-  return widgets;
-};
-
 export const updateDraftWorkItemType = ({ fullPath, context, workItemType, relatedItemId }) => {
   const widgetsAutosaveKey = getNewWorkItemWidgetsAutoSaveKey({
     fullPath,
@@ -532,6 +455,7 @@ export const canRouterNav = ({ fullPath, webUrl, isGroup, issueAsWorkItem }) => 
   const escapedFullPath = escapeRegExp(fullPath);
   // eslint-disable-next-line no-useless-escape
   const groupRegex = new RegExp(`groups\/${escapedFullPath}\/-\/(work_items|epics)\/\\d+`);
+  // eslint-disable-next-line @gitlab/no-hardcoded-urls -- Matches against a URL, does not construct one
   const projectRegex = new RegExp(`${escapedFullPath}/-/(work_items|issues)(/\\d+)?/?$`);
   const canGroupNavigate = groupRegex.test(webUrl) && isGroup;
   const canProjectNavigate = projectRegex.test(webUrl) && issueAsWorkItem;
@@ -540,26 +464,22 @@ export const canRouterNav = ({ fullPath, webUrl, isGroup, issueAsWorkItem }) => 
 
 export const createBranchMRApiPathHelper = {
   canCreateBranch({ fullPath, workItemIid }) {
-    return joinPaths(
-      gon.relative_url_root || '',
-      `/${fullPath}/-/issues/${workItemIid}/can_create_branch`,
-    );
+    return canCreateBranchProjectIssuePath(fullPath, workItemIid);
   },
   createBranch(fullPath) {
-    return joinPaths(gon.relative_url_root || '', `/${fullPath}/-/branches`);
+    return projectBranchesPath(fullPath);
   },
   createMR({ fullPath, workItemIid, sourceBranch, targetBranch }) {
-    let url = joinPaths(
-      gon.relative_url_root || '',
-      `/${fullPath}/-/merge_requests/new?merge_request%5Bissue_iid%5D=${workItemIid}&merge_request%5Bsource_branch%5D=${encodeURIComponent(sourceBranch)}`,
-    );
-    if (targetBranch) {
-      url += `&merge_request%5Btarget_branch%5D=${encodeURIComponent(targetBranch)}`;
-    }
-    return url;
+    return projectNewMergeRequestPath(fullPath, {
+      merge_request: {
+        issue_iid: workItemIid,
+        source_branch: sourceBranch,
+        ...(targetBranch && { target_branch: targetBranch }),
+      },
+    });
   },
   getRefs({ fullPath }) {
-    return joinPaths(gon.relative_url_root || '', `/${fullPath}/refs?search=`);
+    return refsProjectPath(fullPath, { search: '' });
   },
 };
 
@@ -606,7 +526,9 @@ export const getWorkItemTypeAllowedStatusMap = (workItemTypeNodes) => {
   const workItemTypeAllowedStatusMap = {};
 
   workItemTypeNodes.forEach((workItemType) => {
-    const statuses = workItemType.widgetDefinitions?.find(isStatusWidget)?.allowedStatuses;
+    const statuses = workItemType.widgetDefinitions?.find((widget) =>
+      isStatusWidget(widget),
+    )?.allowedStatuses;
     if (statuses) {
       workItemTypeAllowedStatusMap[workItemType.id] = statuses;
     }
@@ -641,63 +563,6 @@ export function getLastUsedWorkItemTypeIdForNamespace(namespaceFullPath) {
     return localStorage.getItem(storageKey);
   }
   return null;
-}
-
-const combineWidgets = (fullItem, slimItem) => {
-  const combinedWidgets = unionBy(fullItem.widgets, slimItem?.widgets, 'type');
-
-  return {
-    widgets: combinedWidgets.reduce((acc, widget) => {
-      const slimWidget = slimItem?.widgets.find((w) => w.type === widget.type);
-      const widgetToUse =
-        slimWidget && Object.keys(slimWidget).length > Object.keys(widget).length
-          ? slimWidget
-          : widget;
-      acc.push(widgetToUse);
-      return acc;
-    }, []),
-  };
-};
-
-/**
- *
- * @param {Object} fullItem - The WorkItem query that has all the data
- * @param {Object} slimItem - The WorkItem query that is leaner to get a faster response
- * @returns {Object} - For each feature key, we return the version that has the most data inside a single object.
- */
-const combineFeatures = (fullItem, slimItem) => {
-  const fullItemFeaturesKeys = fullItem?.features ? Object.keys(fullItem.features) : [];
-  const slimItemFeaturesKeys = slimItem?.features ? Object.keys(slimItem.features) : [];
-
-  const featuresUnion = union(fullItemFeaturesKeys, slimItemFeaturesKeys);
-
-  // For each feature, check if the full or slim has more data and use that one.
-  return {
-    features: featuresUnion.reduce((acc, featureName) => {
-      const fullItemData = fullItem?.features[featureName] || {};
-      const slimItemData = slimItem?.features[featureName] || {};
-
-      const dataToUse =
-        Object.keys(slimItemData).length > Object.keys(fullItemData).length
-          ? slimItemData
-          : fullItemData;
-      return { ...acc, [featureName]: dataToUse };
-    }, {}),
-  };
-};
-
-export function combineWorkItemLists(slimList, fullList, workItemFeaturesField = false) {
-  if (isEmpty(fullList)) return slimList;
-
-  return fullList.map((fullItem) => {
-    const slimVersion = slimList.find((item) => item.id === fullItem.id);
-    const combineFeatureFn = workItemFeaturesField ? combineFeatures : combineWidgets;
-
-    return {
-      ...fullItem,
-      ...combineFeatureFn(fullItem, slimVersion),
-    };
-  });
 }
 
 export const saveHiddenMetadataKeysToLocalStorage = (key, hiddenKeys) => {
@@ -759,17 +624,21 @@ export const isCurrentViewWorkItem = () => {
   ].includes(page);
 };
 
+// REST timestamps carry milliseconds but GraphQL `Time` does not. Both write the same cache
+// field, so compare at second precision or a detail query reorders items created in one second.
+const toSecondPrecision = (timestamp) => new Date(Math.floor(Date.parse(timestamp) / 1000) * 1000);
+
 export const getSortValue = (item, sortKey) => {
   switch (sortKey) {
     case CREATED_ASC:
     case CREATED_DESC:
-      return new Date(item.createdAt);
+      return toSecondPrecision(item.createdAt);
     case UPDATED_ASC:
     case UPDATED_DESC:
-      return new Date(item.updatedAt);
+      return toSecondPrecision(item.updatedAt);
     case CLOSED_AT_ASC:
     case CLOSED_AT_DESC:
-      return item.closedAt ? new Date(item.closedAt) : null;
+      return item.closedAt ? toSecondPrecision(item.closedAt) : null;
     case TITLE_ASC:
     case TITLE_DESC:
       return item.title?.toLowerCase() || '';
@@ -822,3 +691,11 @@ export function sortWorkItems(workItems, sortKey, resolveWorkItemSortValue) {
 export function getSortedWorkItems(workItems, sortKey) {
   return sortWorkItems(workItems, sortKey, getSortValue);
 }
+
+// Whether a description system note can compare its version with the previous one.
+export const canCompareDescriptionVersion = (systemNoteMetadata) =>
+  Boolean(
+    systemNoteMetadata?.descriptionDiffAvailable &&
+    systemNoteMetadata.descriptionVersion?.id &&
+    !systemNoteMetadata.descriptionVersion.deleted,
+  );

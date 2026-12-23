@@ -4,6 +4,8 @@ require 'spec_helper'
 
 RSpec.describe Clusters::Providers::Gcp do
   it { is_expected.to belong_to(:cluster) }
+  it { is_expected.to belong_to(:group).optional.class_name('::Group') }
+  it { is_expected.to belong_to(:project).optional.class_name('::Project') }
   it { is_expected.to validate_presence_of(:zone) }
 
   include_examples 'provider status', :cluster_provider_gcp
@@ -15,7 +17,7 @@ RSpec.describe Clusters::Providers::Gcp do
       expect(gcp.zone).to eq('us-central1-a')
       expect(gcp.num_nodes).to eq(3)
       expect(gcp.machine_type).to eq('n1-standard-2')
-      expect(gcp.cloud_run).to eq(false)
+      expect(gcp.cloud_run).to be(false)
     end
   end
 

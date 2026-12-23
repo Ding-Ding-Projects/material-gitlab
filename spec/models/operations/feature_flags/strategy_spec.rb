@@ -2,12 +2,12 @@
 
 require 'spec_helper'
 
-RSpec.describe Operations::FeatureFlags::Strategy do
+RSpec.describe Operations::FeatureFlags::Strategy, feature_category: :feature_flags do
   let_it_be(:project) { create(:project) }
   let_it_be(:feature_flag) { create(:operations_feature_flag, project: project) }
 
   describe 'validations' do
-    it do
+    it 'validates the name is one of the supported strategy names' do
       is_expected.to validate_inclusion_of(:name)
         .in_array(%w[default gradualRolloutUserId flexibleRollout userWithId gitlabUserList])
         .with_message('strategy name is invalid')
@@ -150,8 +150,8 @@ RSpec.describe Operations::FeatureFlags::Strategy do
           invalid_parameters: [
             nil,
             {},
-            *valid_parameters.to_a.combination(1).to_a.map { |p| p.to_h },
-            *valid_parameters.to_a.combination(2).to_a.map { |p| p.to_h },
+            *valid_parameters.to_a.combination(1).to_a.map(&:to_h),
+            *valid_parameters.to_a.combination(2).to_a.map(&:to_h),
             { **valid_parameters, userIds: '4' },
             { **valid_parameters, extra: nil }
           ])
@@ -175,7 +175,7 @@ RSpec.describe Operations::FeatureFlags::Strategy do
           [:stickiness, 'default'],
           [:groupId, 'mygroup']
         ].permutation(3).each do |parameters|
-          it "allows the parameters in the order #{parameters.map { |p| p.first }.join(', ')}" do
+          it "allows the parameters in the order #{parameters.map(&:first).join(', ')}" do
             strategy = build(
               :operations_strategy,
               :flexible_rollout,

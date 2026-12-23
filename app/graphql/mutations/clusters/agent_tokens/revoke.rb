@@ -5,8 +5,11 @@ module Mutations
     module AgentTokens
       class Revoke < BaseMutation
         graphql_name 'ClusterAgentTokenRevoke'
+        feature_category :deployment_management
 
         authorize :admin_cluster
+        authorize_granular_token permissions: :revoke_cluster_agent_token,
+          boundary_argument: :id, boundary: :project, boundary_type: :project
 
         TokenID = ::Types::GlobalIDType[::Clusters::AgentToken]
 

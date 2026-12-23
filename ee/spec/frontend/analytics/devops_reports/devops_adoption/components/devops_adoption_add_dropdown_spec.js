@@ -1,9 +1,11 @@
 import { GlCollapsibleListbox } from '@gitlab/ui';
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
+import { createAlert } from '~/alert';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import DevopsAdoptionAddDropdown from 'ee/analytics/devops_reports/devops_adoption/components/devops_adoption_add_dropdown.vue';
 import {
+  I18N_ENABLE_NAMESPACE_MUTATION_ERROR,
   I18N_GROUP_DROPDOWN_TEXT,
   I18N_GROUP_DROPDOWN_HEADER,
   I18N_ADMIN_DROPDOWN_TEXT,
@@ -24,7 +26,11 @@ import {
   genericDeleteErrorMessage,
 } from '../mock_data';
 
+jest.mock('~/alert');
+
 Vue.use(VueApollo);
+
+const limitErrorMessage = 'Display namespace has reached the limit of 100 enabled namespaces';
 
 const mutateAdd = jest.fn().mockResolvedValue({
   data: {
@@ -43,9 +49,30 @@ const mutateDisable = jest.fn().mockResolvedValue({
 });
 
 const mutateWithErrors = jest.fn().mockRejectedValue(genericDeleteErrorMessage);
+const mutateAddCapped = jest.fn().mockResolvedValue({
+  data: {
+    bulkEnableDevopsAdoptionNamespaces: {
+      enabledNamespaces: [devopsAdoptionNamespaceData.nodes[0]],
+      errors: [limitErrorMessage],
+    },
+  },
+});
+const mutateAddRejected = jest.fn().mockResolvedValue({
+  data: {
+    bulkEnableDevopsAdoptionNamespaces: {
+      enabledNamespaces: [],
+      errors: [limitErrorMessage],
+    },
+  },
+});
 
 describe('DevopsAdoptionAddDropdown', () => {
   let wrapper;
+  const dismiss = jest.fn();
+
+  beforeEach(() => {
+    createAlert.mockReturnValue({ dismiss });
+  });
 
   const createComponent = ({
     enableNamespaceSpy = mutateAdd,
@@ -238,6 +265,71 @@ describe('DevopsAdoptionAddDropdown', () => {
 
           it('does not emit the enabled-namespaces-added event', () => {
             expect(wrapper.emitted('enabled-namespaces-added')).not.toBeDefined();
+          });
+
+          it('shows the generic error', () => {
+            expect(createAlert).toHaveBeenCalledWith({
+              message: I18N_ENABLE_NAMESPACE_MUTATION_ERROR,
+            });
+          });
+        });
+
+        describe('when the mutation rejects some namespaces', () => {
+          beforeEach(async () => {
+            createComponent({
+              enableNamespaceSpy: mutateAddCapped,
+              props: { hasSubgroups: true, groups: groupNodes },
+            });
+
+            findListbox().vm.$emit('select', [getIdFromGraphQLId(groupGids[0])]);
+            await waitForPromises();
+          });
+
+          it('shows the first error from the mutation', () => {
+            expect(createAlert).toHaveBeenCalledTimes(1);
+            expect(createAlert).toHaveBeenCalledWith({ message: limitErrorMessage });
+          });
+
+          it('emits the namespaces that were enabled', () => {
+            const [params] = wrapper.emitted('enabled-namespaces-added')[0];
+            expect(params).toEqual([devopsAdoptionNamespaceData.nodes[0]]);
+          });
+        });
+
+        describe('when the mutation rejects every namespace', () => {
+          beforeEach(async () => {
+            createComponent({
+              enableNamespaceSpy: mutateAddRejected,
+              props: { hasSubgroups: true, groups: groupNodes },
+            });
+
+            findListbox().vm.$emit('select', [getIdFromGraphQLId(groupGids[0])]);
+            await waitForPromises();
+          });
+
+          it('shows the error from the mutation', () => {
+            expect(createAlert).toHaveBeenCalledWith({ message: limitErrorMessage });
+          });
+
+          it('does not emit the enabled-namespaces-added event', () => {
+            expect(wrapper.emitted('enabled-namespaces-added')).not.toBeDefined();
+          });
+
+          it('dismisses the alert once a later request succeeds', async () => {
+            mutateAddRejected.mockResolvedValueOnce({
+              data: {
+                bulkEnableDevopsAdoptionNamespaces: {
+                  enabledNamespaces: [devopsAdoptionNamespaceData.nodes[0]],
+                  errors: [],
+                },
+              },
+            });
+
+            findListbox().vm.$emit('select', [getIdFromGraphQLId(groupGids[1])]);
+            await waitForPromises();
+
+            expect(dismiss).toHaveBeenCalled();
+            expect(createAlert).toHaveBeenCalledTimes(1);
           });
         });
       });

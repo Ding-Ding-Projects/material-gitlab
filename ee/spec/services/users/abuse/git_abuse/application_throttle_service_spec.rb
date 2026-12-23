@@ -15,10 +15,12 @@ RSpec.describe Users::Abuse::GitAbuse::ApplicationThrottleService, feature_categ
     let_it_be(:project) { create(:project) }
 
     let(:mail_instance) { instance_double(ActionMailer::MessageDelivery, deliver_later: true) }
+    let(:ip_address) { '192.0.2.1' }
 
     subject(:execute) { described_class.execute(user, project) }
 
     before do
+      allow(Gitlab::IpAddressState).to receive(:current).and_return(ip_address)
       stub_application_setting(max_number_of_repository_downloads: limit)
       stub_application_setting(max_number_of_repository_downloads_within_time_period: time_period_in_seconds)
       stub_application_setting(git_rate_limit_users_allowlist: allowlist)
@@ -40,7 +42,7 @@ RSpec.describe Users::Abuse::GitAbuse::ApplicationThrottleService, feature_categ
       it 'does not ban the user' do
         execute
 
-        expect(user.banned?).to eq(false)
+        expect(user.banned?).to be(false)
       end
     end
 
@@ -59,7 +61,7 @@ RSpec.describe Users::Abuse::GitAbuse::ApplicationThrottleService, feature_categ
       it 'bans the user' do
         execute
 
-        expect(user.banned?).to eq(true)
+        expect(user.banned?).to be(true)
       end
 
       it 'logs the event', :aggregate_failures do
@@ -101,18 +103,19 @@ RSpec.describe Users::Abuse::GitAbuse::ApplicationThrottleService, feature_categ
         it 'does not ban the user' do
           execute
 
-          expect(user.banned?).to eq(false)
+          expect(user.banned?).to be(false)
         end
       end
 
       describe 'sending notifications' do
         shared_examples 'sends an email' do
-          it do
+          it 'sends the auto-ban email to the recipient and not to inactive admins' do
             opts = {
               max_project_downloads: limit,
               within_seconds: time_period_in_seconds,
               auto_ban_enabled: true,
-              group: nil
+              group: nil,
+              ip_address: ip_address
             }
 
             expect(Notify).to receive(:user_auto_banned_email).with(recipient.id, user.id, opts)
@@ -173,7 +176,7 @@ RSpec.describe Users::Abuse::GitAbuse::ApplicationThrottleService, feature_categ
       it 'does not ban the user' do
         execute
 
-        expect(user.banned?).to eq(false)
+        expect(user.banned?).to be(false)
       end
 
       it 'logs a notification event but not a ban event', :aggregate_failures do
@@ -203,7 +206,8 @@ RSpec.describe Users::Abuse::GitAbuse::ApplicationThrottleService, feature_categ
           max_project_downloads: limit,
           within_seconds: time_period_in_seconds,
           auto_ban_enabled: false,
-          group: nil
+          group: nil,
+          ip_address: ip_address
         }
         expect(Notify).to receive(:user_auto_banned_email).with(admin.id, user.id, opts).once.and_return(mail_instance)
         expect(mail_instance).to receive(:deliver_later)
@@ -254,7 +258,8 @@ RSpec.describe Users::Abuse::GitAbuse::ApplicationThrottleService, feature_categ
           max_project_downloads: limit,
           within_seconds: time_period_in_seconds,
           auto_ban_enabled: true,
-          group: nil
+          group: nil,
+          ip_address: ip_address
         }
         expect(Notify).to receive(:user_auto_banned_email).with(admin.id, user.id, opts).once.and_return(mail_instance)
         expect(mail_instance).to receive(:deliver_later)
@@ -280,7 +285,7 @@ RSpec.describe Users::Abuse::GitAbuse::ApplicationThrottleService, feature_categ
       it 'does not ban the user' do
         execute
 
-        expect(user.banned?).to eq(false)
+        expect(user.banned?).to be(false)
       end
 
       it 'does not log any event' do
@@ -302,7 +307,7 @@ RSpec.describe Users::Abuse::GitAbuse::ApplicationThrottleService, feature_categ
   def mock_throttled_calls(resource, peek_result:, result:)
     key = :unique_project_downloads_for_application
     args = {
-      scope: user,
+      scope: { user: user },
       resource: resource,
       threshold: limit,
       interval: time_period_in_seconds,

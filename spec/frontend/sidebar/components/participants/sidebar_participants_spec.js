@@ -23,32 +23,48 @@ describe('SidebarParticipants component', () => {
   const mountComponent = (propsData) => shallowMount(SidebarParticipants, { propsData });
 
   describe('collapsed sidebar state', () => {
-    it('shows loading spinner when loading', () => {
-      wrapper = mountComponent({ loading: true });
-
-      expect(findLoadingIcon().exists()).toBe(true);
-    });
-
-    it('does not show loading spinner when not loading', () => {
-      wrapper = mountComponent({ loading: false });
-
-      expect(findLoadingIcon().exists()).toBe(false);
-    });
-
-    it('shows participant count when given', () => {
-      wrapper = mountComponent({ participants, participantCount: participants.length });
-
-      expect(findCollapsedIcon().text()).toBe(participants.length.toString());
-    });
-
-    it('shows full participant count when there are hidden participants', () => {
-      wrapper = mountComponent({
-        participants,
-        participantCount: participants.length,
-        numberOfLessParticipants: 1,
+    describe('when loading', () => {
+      beforeEach(() => {
+        wrapper = mountComponent({ loading: true });
       });
 
-      expect(findCollapsedIcon().text()).toBe(participants.length.toString());
+      it('shows loading spinner', () => {
+        expect(findLoadingIcon().exists()).toBe(true);
+      });
+    });
+
+    describe('when not loading', () => {
+      beforeEach(() => {
+        wrapper = mountComponent({ loading: false });
+      });
+
+      it('does not show loading spinner', () => {
+        expect(findLoadingIcon().exists()).toBe(false);
+      });
+    });
+
+    describe('when participants are given', () => {
+      beforeEach(() => {
+        wrapper = mountComponent({ participants, participantCount: participants.length });
+      });
+
+      it('shows participant count', () => {
+        expect(findCollapsedIcon().text()).toBe(participants.length.toString());
+      });
+    });
+
+    describe('when there are hidden participants', () => {
+      beforeEach(() => {
+        wrapper = mountComponent({
+          participants,
+          participantCount: participants.length,
+          numberOfLessParticipants: 1,
+        });
+      });
+
+      it('shows full participant count', () => {
+        expect(findCollapsedIcon().text()).toBe(participants.length.toString());
+      });
     });
 
     it('clicking on participants icon emits `toggle-sidebar` event', () => {

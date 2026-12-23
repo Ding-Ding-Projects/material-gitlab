@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require Rails.root.join('metrics_server', 'metrics_server')
+require Rails.root.join('metrics_server/metrics_server')
 
 # Keep separate directories for separate processes
 def metrics_temp_dir
@@ -115,12 +115,16 @@ Gitlab::Cluster::LifecycleEvents.on_worker_start do
   if Gitlab::Runtime.puma?
     # Since we are observing a metrics server from the Puma primary, we would inherit
     # this supervision thread after forking into workers, so we need to explicitly stop it here.
-    ::MetricsServer::PumaProcessSupervisor.instance.stop if puma_dedicated_metrics_server?
+    # In single mode this hook runs in the primary itself, and stopping the supervisor there would
+    # make its at_exit shutdown a no-op and leave the metrics server running after Puma exits.
+    ::MetricsServer::PumaProcessSupervisor.instance.stop if puma_dedicated_metrics_server? && !puma_master?
 
     Gitlab::Metrics::Samplers::ActionCableSampler.instance(logger: logger).start
   end
 
   if Gitlab::Runtime.sidekiq?
+    Gitlab::NamespaceStatePropagation::Metrics.initialize_reconciliation_counters
+
     @samplers_started = false
 
     Rails.application.config.after_routes_loaded do
@@ -130,7 +134,11 @@ Gitlab::Cluster::LifecycleEvents.on_worker_start do
         # in the background, so wait until all the code is loaded before starting.
         Gitlab::Metrics::Samplers::ConcurrencyLimitSampler.instance(logger: logger).start
         Gitlab::Metrics::Samplers::StatActivitySampler.instance(logger: logger).start
+        Gitlab::Metrics::Samplers::PgbouncerSaturationSampler.instance(logger: logger).start
+        Gitlab::Metrics::Samplers::PgAshSampler.instance(logger: logger).start
+        Gitlab::Metrics::Samplers::DeletionScheduledBacklogSampler.instance(logger: logger).start
         Gitlab::Metrics::Samplers::GlobalSearchSampler.instance(logger: logger).start if Gitlab.ee?
+        Gitlab::Metrics::Samplers::SemanticSearchSampler.instance(logger: logger).start if Gitlab.ee?
         @samplers_started = true
       end
     end

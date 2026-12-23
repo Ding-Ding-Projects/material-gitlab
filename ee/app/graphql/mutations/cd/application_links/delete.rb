@@ -5,6 +5,7 @@ module Mutations
     module ApplicationLinks
       class Delete < ::Mutations::BaseMutation
         graphql_name 'CdApplicationLinkDelete'
+        feature_category :continuous_delivery
         description 'Deletes a link on a continuous deployment application.'
 
         authorize :delete_cd_application_link

@@ -22,9 +22,7 @@ export default {
   },
   computed: {
     toggleExpandLabel() {
-      return this.isExpanded
-        ? this.$options.i18n.hideGroupsLabel
-        : this.$options.i18n.showGroupsLabel;
+      return this.isExpanded ? s__('AiPowered|Hide groups') : s__('AiPowered|Show groups');
     },
     toggleExpandIcon() {
       return this.isExpanded ? 'chevron-down' : 'chevron-right';
@@ -37,10 +35,6 @@ export default {
     onFilter(filter) {
       this.filter = filter;
     },
-  },
-  i18n: {
-    hideGroupsLabel: s__('AiPowered|Hide groups'),
-    showGroupsLabel: s__('AiPowered|Show groups'),
   },
 };
 </script>

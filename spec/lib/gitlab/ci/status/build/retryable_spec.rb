@@ -11,7 +11,7 @@ RSpec.describe Gitlab::Ci::Status::Build::Retryable, feature_category: :continuo
   subject(:status) { described_class.new(core_status) }
 
   describe '#text' do
-    let(:core_status) { double('core status') }
+    let(:core_status) { instance_double(Gitlab::Ci::Status::Success) }
 
     it 'does not override status text' do
       expect(core_status).to receive(:text)

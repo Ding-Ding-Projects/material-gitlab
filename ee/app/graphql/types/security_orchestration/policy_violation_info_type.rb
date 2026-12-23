@@ -6,7 +6,7 @@ module Types
       graphql_name 'PolicyViolationInfo'
       description 'Represents generic policy violation information.'
 
-      include ::Gitlab::Utils::StrongMemoize
+      authorize_granular_token parent_authorizes: :read_vulnerability
 
       field :name,
         type: GraphQL::Types::String,

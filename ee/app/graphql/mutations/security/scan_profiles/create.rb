@@ -45,6 +45,7 @@ module Mutations
         def resolve(namespace_id:, scan_type:, name:, triggers:, strip_defaults:, description: nil)
           namespace = authorized_find!(id: namespace_id)
           validate_namespace!(namespace)
+          validate_scan_type!(namespace, scan_type)
 
           params = {
             scan_type: scan_type,
@@ -66,11 +67,23 @@ module Mutations
         private
 
         def validate_namespace!(namespace)
-          unless namespace.root?
-            raise ::Gitlab::Graphql::Errors::ArgumentError, 'namespace_id must reference a top-level namespace.'
+          return if namespace.root?
+
+          raise ::Gitlab::Graphql::Errors::ArgumentError, 'namespace_id must reference a top-level namespace.'
+        end
+
+        def validate_scan_type!(namespace, scan_type)
+          if scan_type == 'business_logic' &&
+              !::Ai::Catalog::FoundationalFlow::BlSecurity::Definition.scan_profiles_enabled_for?(namespace)
+            raise_resource_not_available_error!
           end
 
-          raise_resource_not_available_error! unless Feature.enabled?(:configurable_security_scan_profiles, namespace)
+          raise_resource_not_available_error! if scan_type == 'skillguard' &&
+            !::Ai::Catalog::FoundationalFlow::SkillguardScan::Definition.scan_profiles_enabled_for?(namespace)
+
+          return unless scan_type == 'triage_and_remediation'
+
+          raise_resource_not_available_error! unless Feature.enabled?(:triage_and_remediation_profile, namespace)
         end
       end
     end

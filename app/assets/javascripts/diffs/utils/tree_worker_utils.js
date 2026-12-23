@@ -99,6 +99,7 @@ export const generateTreeList = (files) => {
               parentPath: parent ? `${parent.path}/` : '/',
               submodule: file.submodule,
               href: file.href,
+              conflictType: file.conflict_type,
             });
           } else {
             Object.assign(entry, {

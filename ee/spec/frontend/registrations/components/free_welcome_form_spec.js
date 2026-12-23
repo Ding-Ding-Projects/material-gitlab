@@ -1,5 +1,5 @@
 import { GlForm, GlFormFields, GlButton } from '@gitlab/ui';
-import Vue from 'vue';
+import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import FreeWelcomeForm from 'ee/registrations/components/free_welcome_form.vue';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
@@ -126,18 +126,26 @@ describe('FreeWelcomeForm', () => {
   });
 
   describe('country and state fields', () => {
-    it('renders the state field when a state-requiring country is selected', async () => {
-      await createComponent();
+    describe('when a state-requiring country is selected', () => {
+      beforeEach(async () => {
+        await createComponent();
+      });
 
-      expect(fieldsProps()).toHaveProperty('country');
-      expect(fieldsProps()).toHaveProperty('state');
+      it('renders the state field', () => {
+        expect(fieldsProps()).toHaveProperty('country');
+        expect(fieldsProps()).toHaveProperty('state');
+      });
     });
 
-    it('does not render the state field when no country is selected', async () => {
-      await createComponent({ userData: { ...defaultUserData, country: '' } });
+    describe('when no country is selected', () => {
+      beforeEach(async () => {
+        await createComponent({ userData: { ...defaultUserData, country: '' } });
+      });
 
-      expect(fieldsProps()).toHaveProperty('country');
-      expect(fieldsProps()).not.toHaveProperty('state');
+      it('does not render the state field', () => {
+        expect(fieldsProps()).toHaveProperty('country');
+        expect(fieldsProps()).not.toHaveProperty('state');
+      });
     });
 
     it('does not render the country field while countries are loading', async () => {
@@ -157,34 +165,102 @@ describe('FreeWelcomeForm', () => {
   });
 
   describe('name fields', () => {
-    it('renders the first and last name fields when showNameFields is true', async () => {
-      await createComponent({ userData: { ...defaultUserData, showNameFields: true } });
+    describe('when showNameFields is true', () => {
+      beforeEach(async () => {
+        await createComponent({ userData: { ...defaultUserData, showNameFields: true } });
+      });
 
-      expect(fieldsProps()).toHaveProperty('first_name');
-      expect(fieldsProps()).toHaveProperty('last_name');
+      it('renders the first and last name fields', () => {
+        expect(fieldsProps()).toHaveProperty('first_name');
+        expect(fieldsProps()).toHaveProperty('last_name');
+      });
     });
 
-    it('does not render the first and last name fields when showNameFields is false', async () => {
-      await createComponent({ userData: { ...defaultUserData, showNameFields: false } });
+    describe('when showNameFields is false', () => {
+      beforeEach(async () => {
+        await createComponent({ userData: { ...defaultUserData, showNameFields: false } });
+      });
 
-      expect(fieldsProps()).not.toHaveProperty('first_name');
-      expect(fieldsProps()).not.toHaveProperty('last_name');
+      it('does not render the first and last name fields', () => {
+        expect(fieldsProps()).not.toHaveProperty('first_name');
+        expect(fieldsProps()).not.toHaveProperty('last_name');
+      });
+    });
+  });
+
+  describe('submitting', () => {
+    let submitSpy;
+
+    beforeEach(async () => {
+      await createComponent();
+      submitSpy = jest.fn();
+      findForm().element.submit = submitSpy;
+    });
+
+    it('submits the form only once on repeated submits', async () => {
+      findFormFields().vm.$emit('submit');
+      findFormFields().vm.$emit('submit');
+      await nextTick();
+
+      expect(submitSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows the submit button as loading after submit', async () => {
+      findFormFields().vm.$emit('submit');
+      await nextTick();
+
+      expect(wrapper.findComponent(GlButton).props('loading')).toBe(true);
     });
   });
 
   describe('group name field', () => {
-    it('is required when there is no namespace', async () => {
-      await createComponent({ namespaceId: null });
+    describe('when there is no namespace', () => {
+      beforeEach(async () => {
+        await createComponent({ namespaceId: null });
+      });
 
-      expect(fieldsProps().group_name.inputAttrs.disabled).toBe(false);
-      expect(fieldsProps().group_name.validators).toHaveLength(1);
+      it('is required', () => {
+        expect(fieldsProps().group_name.inputAttrs.disabled).toBe(false);
+        expect(fieldsProps().group_name.validators).toHaveLength(1);
+      });
     });
 
-    it('is disabled and not required when a namespace is provided', async () => {
-      await createComponent({ namespaceId: 5 });
+    describe('when a namespace is provided', () => {
+      beforeEach(async () => {
+        await createComponent({ namespaceId: 5 });
+      });
 
-      expect(fieldsProps().group_name.inputAttrs.disabled).toBe(true);
-      expect(fieldsProps().group_name.validators).toHaveLength(0);
+      it('is disabled and not required', () => {
+        expect(fieldsProps().group_name.inputAttrs.disabled).toBe(true);
+        expect(fieldsProps().group_name.validators).toHaveLength(0);
+      });
+    });
+  });
+
+  describe('name field validations', () => {
+    beforeEach(async () => {
+      await createComponent({ userData: { ...defaultUserData, showNameFields: true } });
+    });
+
+    it.each`
+      field             | value       | result
+      ${'first_name'}   | ${null}     | ${'First name is required.'}
+      ${'first_name'}   | ${'   '}    | ${'First name is required.'}
+      ${'first_name'}   | ${'John'}   | ${''}
+      ${'last_name'}    | ${null}     | ${'Last name is required.'}
+      ${'last_name'}    | ${'   '}    | ${'Last name is required.'}
+      ${'last_name'}    | ${'Doe'}    | ${''}
+      ${'company_name'} | ${null}     | ${'Company name is required.'}
+      ${'company_name'} | ${'   '}    | ${'Company name is required.'}
+      ${'company_name'} | ${'TestCo'} | ${''}
+      ${'group_name'}   | ${null}     | ${'Group name is required.'}
+      ${'group_name'}   | ${'   '}    | ${'Group name is required.'}
+      ${'group_name'}   | ${'Group'}  | ${''}
+      ${'project_name'} | ${null}     | ${'Project name is required.'}
+      ${'project_name'} | ${'   '}    | ${'Project name is required.'}
+      ${'project_name'} | ${'Proj'}   | ${''}
+    `('validates $field with value of `$value`', ({ field, value, result }) => {
+      expect(fieldsProps()[field].validators[0](value)).toBe(result);
     });
   });
 });

@@ -3,9 +3,10 @@
 module Ai
   module ModelSelection
     class UpdateSelfManagedModelSelectionService
-      def initialize(user, params)
+      def initialize(user, params, catalog: nil)
         @user = user
         @params = params
+        @catalog = catalog
       end
 
       def execute
@@ -23,7 +24,7 @@ module Ai
 
       private
 
-      attr_reader :user, :params
+      attr_reader :user, :params, :catalog
 
       def upsert_feature_setting
         feature_setting = ::Ai::FeatureSetting.find_or_initialize_by_feature(params[:feature])
@@ -37,7 +38,8 @@ module Ai
         ::Ai::ModelSelection::UpsertInstanceFeatureSettingService.new(
           user,
           params[:feature],
-          params[:offered_model_ref]
+          params[:offered_model_ref],
+          catalog: catalog
         ).execute
       end
     end

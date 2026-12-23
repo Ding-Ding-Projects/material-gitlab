@@ -7,7 +7,7 @@ RSpec.describe 'Projects > Show > Access', feature_category: :groups_and_project
     let_it_be(:message_password_auth_enabled) { 'Your account is authenticated with SSO or SAML. To push and pull over HTTP with Git using this account, you must set a password or set up a personal access token to use instead of a password.' }
     let_it_be(:message_password_auth_disabled) { 'Your account is authenticated with SSO or SAML. To push and pull over HTTP with Git using this account, you must set up a personal access token to use instead of a password.' }
 
-    let(:project) { create(:project, :repository, namespace: user.namespace) }
+    let_it_be(:project) { create(:project, :repository, :public) }
 
     context 'with internal auth enabled' do
       before do
@@ -19,7 +19,7 @@ RSpec.describe 'Projects > Show > Access', feature_category: :groups_and_project
         let(:user) { create(:user) }
 
         it 'shows no alert' do
-          expect(page).not_to have_content message_password_auth_enabled
+          expect(page).to have_no_content message_password_auth_enabled
         end
       end
 
@@ -55,7 +55,7 @@ RSpec.describe 'Projects > Show > Access', feature_category: :groups_and_project
           gitlab_sign_in_via('saml', user, 'my-uid')
           visit project_path(project)
 
-          expect(page).not_to have_content message_password_auth_disabled
+          expect(page).to have_no_content message_password_auth_disabled
         end
       end
     end
@@ -69,7 +69,7 @@ RSpec.describe 'Projects > Show > Access', feature_category: :groups_and_project
       end
 
       it 'shows no alert' do
-        expect(page).not_to have_content "You won't be able to pull or push repositories via HTTP until you"
+        expect(page).to have_no_content "You won't be able to pull or push repositories via HTTP until you"
       end
     end
   end

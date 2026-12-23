@@ -26,19 +26,23 @@ describe('WikiSignedOut', () => {
     wrapper = createWrapper();
   });
 
-  it('should render the content correctly when reply is false', () => {
+  it('should render the content correctly if reply is false', () => {
     expect(wrapper.element.textContent).toBe('Please register or sign in to add a comment.');
   });
 
-  it('should render content correctly when reply is true', async () => {
-    wrapper = createWrapper({
-      props: {
-        isReply: true,
-      },
+  describe('when reply is true', () => {
+    beforeEach(async () => {
+      wrapper = createWrapper({
+        props: {
+          isReply: true,
+        },
+      });
+      await nextTick();
     });
 
-    await nextTick();
-    expect(wrapper.element.textContent).toBe('Please register or sign in to reply.');
+    it('should render content correctly', () => {
+      expect(wrapper.element.textContent).toBe('Please register or sign in to reply.');
+    });
   });
 
   it('should render correct link for signin', () => {

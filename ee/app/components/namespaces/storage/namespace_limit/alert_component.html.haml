@@ -16,6 +16,6 @@
     - if purchase_link || usage_quotas_link
       = c.with_actions do
         - if purchase_link
-          = link_button_to _('Purchase more storage'), purchase_link, class: 'gl-alert-action', variant: :confirm
+          = link_button_to _('Purchase more storage'), purchase_link, class: 'gl-alert-action', variant: :confirm, size: :small
         - if usage_quotas_link
-          = link_button_to _('View usage details'), usage_quotas_link, class: 'gl-alert-action'
+          = link_button_to _('View usage details'), usage_quotas_link, class: 'gl-alert-action', size: :small

@@ -1,3 +1,4 @@
+# @feature_category: code_review_workflow
 #import "ee_else_ce/merge_request_dashboard/queries/merge_request_approval.fragment.graphql"
 
 query getProjectMergeRequestsApprovals(
@@ -25,6 +26,10 @@ query getProjectMergeRequestsApprovals(
   $environmentName: String
   $mergedBefore: Time
   $mergedAfter: Time
+  $createdAfter: Time
+  $createdBefore: Time
+  $updatedAfter: Time
+  $updatedBefore: Time
   $not: MergeRequestsResolverNegatedParams
   $or: UnionedMergeRequestFilterInput
   $beforeCursor: String
@@ -58,6 +63,10 @@ query getProjectMergeRequestsApprovals(
       environmentName: $environmentName
       mergedBefore: $mergedBefore
       mergedAfter: $mergedAfter
+      createdAfter: $createdAfter
+      createdBefore: $createdBefore
+      updatedAfter: $updatedAfter
+      updatedBefore: $updatedBefore
       not: $not
       or: $or
       before: $beforeCursor

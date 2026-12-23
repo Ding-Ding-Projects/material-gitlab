@@ -11,11 +11,11 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::Group::StageSummary, 
   let_it_be(:project_2) { create(:project, :repository, namespace: group) }
   let(:from) { 1.day.ago }
 
-  subject { described_class.new(group, options: { from: Time.current, current_user: user }).data }
+  subject(:summary) { described_class.new(group, options: { from: Time.current, current_user: user }).data }
 
   describe '#identifier' do
     it 'returns identifiers for each metric' do
-      identifiers = subject.pluck(:identifier)
+      identifiers = summary.pluck(:identifier)
       expect(identifiers).to eq(%i[issues deploys deployment_frequency])
     end
   end
@@ -30,12 +30,12 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::Group::StageSummary, 
       end
 
       it "finds the number of issues created after it" do
-        expect(subject.first[:value]).to eq('2')
+        expect(summary.first[:value]).to eq('2')
       end
 
       it 'returns the localized title' do
         Gitlab::I18n.with_locale(:ru) do
-          expect(subject.first[:title]).to eq(n_('New issue', 'New issues', 2))
+          expect(summary.first[:title]).to eq(n_('New issue', 'New issues', 2))
         end
       end
 
@@ -45,7 +45,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::Group::StageSummary, 
         end
 
         it "finds issues from them" do
-          expect(subject.first[:value]).to eq('3')
+          expect(summary.first[:value]).to eq('3')
         end
       end
 
@@ -54,10 +54,10 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::Group::StageSummary, 
           travel_to(5.days.from_now) { create(:issue, project: create(:project, namespace: group)) }
         end
 
-        subject { described_class.new(group, options: { from: Time.current, current_user: user, projects: [project.id, project_2.id] }).data }
+        subject(:summary) { described_class.new(group, options: { from: Time.current, current_user: user, projects: [project.id, project_2.id] }).data }
 
         it 'finds issues from those projects' do
-          expect(subject.first[:value]).to eq('2')
+          expect(summary.first[:value]).to eq('2')
         end
       end
 
@@ -69,10 +69,10 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::Group::StageSummary, 
           issue.assignees << assignee
         end
 
-        subject { described_class.new(group, options: { from: Time.current, current_user: user, assignee_username: [assignee.username] }).data }
+        subject(:summary) { described_class.new(group, options: { from: Time.current, current_user: user, assignee_username: [assignee.username] }).data }
 
         it 'finds issues from those projects' do
-          expect(subject.first[:value]).to eq('1')
+          expect(summary.first[:value]).to eq('1')
         end
       end
 
@@ -83,10 +83,10 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::Group::StageSummary, 
           project.issues.last.update!(author: author)
         end
 
-        subject { described_class.new(group, options: { from: Time.current, current_user: user, author_username: [author.username] }).data }
+        subject(:summary) { described_class.new(group, options: { from: Time.current, current_user: user, author_username: [author.username] }).data }
 
         it 'finds issues from those projects' do
-          expect(subject.first[:value]).to eq('1')
+          expect(summary.first[:value]).to eq('1')
         end
       end
 
@@ -104,18 +104,18 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::Group::StageSummary, 
           ).execute(issue)
         end
 
-        subject { described_class.new(group, options: { from: Time.current, current_user: user, label_name: [label1.name, label2.name] }).data }
+        subject(:summary) { described_class.new(group, options: { from: Time.current, current_user: user, label_name: [label1.name, label2.name] }).data }
 
         it 'finds issue with two labels' do
-          expect(subject.first[:value]).to eq('1')
+          expect(summary.first[:value]).to eq('1')
         end
       end
 
       context 'when `from` and `to` parameters are provided' do
-        subject { described_class.new(group, options: { from: 10.days.ago, to: Time.current, current_user: user }).data }
+        subject(:summary) { described_class.new(group, options: { from: 10.days.ago, to: Time.current, current_user: user }).data }
 
         it 'finds issues from 5 days ago' do
-          expect(subject.first[:value]).to eq('2')
+          expect(summary.first[:value]).to eq('2')
         end
       end
     end
@@ -128,7 +128,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::Group::StageSummary, 
       end
 
       it "doesn't find issues from them" do
-        expect(subject.first[:value]).to eq('2')
+        expect(summary.first[:value]).to eq('2')
       end
     end
   end
@@ -141,7 +141,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::Group::StageSummary, 
     let(:ten_days_ago) { current_time - 10.days }
 
     context 'with from date' do
-      subject { described_class.new(group, options: { from: two_days_ago, current_user: user }).data }
+      subject(:summary) { described_class.new(group, options: { from: two_days_ago, current_user: user }).data }
 
       before do
         travel_to(five_days_ago) do
@@ -156,12 +156,12 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::Group::StageSummary, 
       end
 
       it "finds the number of deploys made created after it" do
-        expect(subject.second[:value]).to eq('2')
+        expect(summary.second[:value]).to eq('2')
       end
 
       it 'returns the localized title' do
         Gitlab::I18n.with_locale(:ru) do
-          expect(subject.second[:title]).to eq(n_('Deploy', 'Deploys', 2))
+          expect(summary.second[:title]).to eq(n_('Deploy', 'Deploys', 2))
         end
       end
 
@@ -173,29 +173,29 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::Group::StageSummary, 
         end
 
         it "finds deploys from them" do
-          expect(subject.second[:value]).to eq('3')
+          expect(summary.second[:value]).to eq('3')
         end
       end
 
       context 'with projects specified in options' do
         before do
-          travel_to(Date.today) do
+          travel_to(Date.current) do
             create_deployment(finished_at: current_time, project: create(:project, :repository, namespace: group, name: 'not_applicable'))
           end
         end
 
-        subject { described_class.new(group, options: { from: one_day_ago, current_user: user, projects: [project.id, project_2.id] }).data }
+        subject(:summary) { described_class.new(group, options: { from: one_day_ago, current_user: user, projects: [project.id, project_2.id] }).data }
 
         it 'shows deploys from those projects' do
-          expect(subject.second[:value]).to eq('2')
+          expect(summary.second[:value]).to eq('2')
         end
       end
 
       context 'when `from` and `to` parameters are provided' do
-        subject { described_class.new(group, options: { from: ten_days_ago, to: one_day_ago, current_user: user }).data }
+        subject(:summary) { described_class.new(group, options: { from: ten_days_ago, to: one_day_ago, current_user: user }).data }
 
         it 'finds deployments from 5 days ago' do
-          expect(subject.second[:value]).to eq('2')
+          expect(summary.second[:value]).to eq('2')
         end
       end
     end
@@ -208,7 +208,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::Group::StageSummary, 
       end
 
       it "doesn't find deploys from them" do
-        expect(subject.second[:value]).to eq('-')
+        expect(summary.second[:value]).to eq('-')
       end
     end
 
@@ -216,7 +216,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::Group::StageSummary, 
       let(:from) { ten_days_ago }
       let(:to) { nil }
 
-      subject do
+      subject(:deployment_frequency) do
         described_class.new(group, options: {
           from: from,
           to: to,
@@ -231,13 +231,13 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::Group::StageSummary, 
       end
 
       it 'includes the unit: `/day`' do
-        expect(subject[:unit]).to eq(_('/day'))
+        expect(deployment_frequency[:unit]).to eq(_('/day'))
       end
 
       context 'when `to` is nil' do
         it 'includes range until now' do
           # 1 deployment over 11 days
-          expect(subject[:value]).to eq('0.09')
+          expect(deployment_frequency[:value]).to eq('0.09')
         end
       end
 
@@ -253,7 +253,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::Group::StageSummary, 
 
         it 'returns deployment frequency within `from` and `to` range' do
           # 2 deployments over 21 days
-          expect(subject[:value]).to eq('0.1')
+          expect(deployment_frequency[:value]).to eq('0.1')
         end
       end
     end

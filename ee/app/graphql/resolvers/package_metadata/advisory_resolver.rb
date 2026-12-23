@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 module Resolvers
-  # rubocop: disable Gitlab/BoundedContexts -- this namespace is already established, embedding it deeper into another namespace would make things inconsistent.
   module PackageMetadata
     class AdvisoryResolver < BaseResolver
       include ::PackageMetadata::AdvisoryHelpers
@@ -33,11 +32,10 @@ module Resolvers
       private
 
       def verify_rate_limit!
-        return unless Gitlab::ApplicationRateLimiter.throttled?(:package_metadata, scope: [current_user])
+        return unless Gitlab::ApplicationRateLimiter.throttled?(:package_metadata, scope: { user: current_user })
 
-        raise_resource_not_available_error! 'This endpoint has been requested too many times. Try again later.'
+        raise_resource_not_available_error! ::Gitlab::ApplicationRateLimiter.throttled_error_message
       end
     end
   end
-  # rubocop: enable Gitlab/BoundedContexts
 end

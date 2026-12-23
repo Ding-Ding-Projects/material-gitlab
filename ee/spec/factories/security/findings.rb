@@ -2,7 +2,7 @@
 
 FactoryBot.define do
   factory :security_finding, class: 'Security::Finding' do
-    scanner factory: :vulnerabilities_scanner
+    scanner { association(:vulnerabilities_scanner, project: scan.project) }
     scan factory: :security_scan
 
     severity { :critical }
@@ -28,7 +28,8 @@ FactoryBot.define do
     transient do
       location do
         { report_type: "coverage_fuzzing", crash_type: "Heap-buffer-overflow\nREAD 1",
-          crash_address: "0x602000001573", stacktrace_snippet: "INFO: Seed: 3415817494\nINFO: Loaded 1 modules" }
+          crash_address: "0x602000001573", crash_state: "FuzzMe\nstart\nstart+0x0\n\n",
+          stacktrace_snippet: "INFO: Seed: 3415817494\nINFO: Loaded 1 modules" }
       end
     end
 
@@ -130,6 +131,35 @@ FactoryBot.define do
           raw_source_code_extract: 'AES/ECB/NoPadding',
           remediation_byte_offsets: remediation_byte_offsets
         }
+      end
+    end
+
+    trait :from_report_finding do
+      with_finding_data
+
+      transient do
+        report_finding { raise ArgumentError, 'report_finding is required' }
+      end
+
+      uuid { report_finding.uuid }
+      severity { report_finding.severity }
+      deduplicated { true }
+
+      # (project_id, external_id) is unique, so reuse the scanner across findings of one report.
+      # Factory defaults are skipped so a shared default scanner can't replace the report's scanner.
+      scanner do
+        project = scan.project
+        report_scanner = report_finding.scanner
+
+        skip_factory_default do
+          if report_scanner
+            Vulnerabilities::Scanner.find_by(project_id: project.id, external_id: report_scanner.external_id) ||
+              association(:vulnerabilities_scanner, project: project, external_id: report_scanner.external_id,
+                name: report_scanner.name)
+          else
+            association(:vulnerabilities_scanner, project: project)
+          end
+        end
       end
     end
 

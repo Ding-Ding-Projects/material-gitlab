@@ -3,11 +3,6 @@
 require 'spec_helper'
 
 RSpec.describe Search::Elastic::CommitIndexerWorker, feature_category: :global_search do
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
   let_it_be(:project, freeze: false) { create(:project, :repository) }
   let(:logger_double) { instance_double(Gitlab::Elasticsearch::Logger) }
 
@@ -97,12 +92,7 @@ RSpec.describe Search::Elastic::CommitIndexerWorker, feature_category: :global_s
     end
 
     context 'when force is set' do
-      # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-      # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-      # subject, or an in-memory mutation that survives reload/refind). Do not
-      # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-      # (see gitlab-org/gitlab#602925).
-      let_it_be(:stats, freeze: false) do
+      let_it_be(:stats) do
         create(:project_statistics, with_data: true, project: project, commit_count: 10)
       end
 

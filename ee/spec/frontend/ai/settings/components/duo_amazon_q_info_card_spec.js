@@ -72,18 +72,26 @@ describe('DuoAmazonQInfoCard', () => {
       expect(findDuoConfigurationRowTitlePropByRowIdx(1)).toBe('Automatic Code Reviews');
     });
 
-    it('disables rows when the corresponding prop is false', () => {
-      createComponent({ amazonQReady: false, amazonQAutoReviewEnabled: false });
+    describe('when the corresponding prop is false', () => {
+      beforeEach(() => {
+        createComponent({ amazonQReady: false, amazonQAutoReviewEnabled: false });
+      });
 
-      expect(findDuoConfigurationRows().at(0).props('configValue')).toBe(false);
-      expect(findDuoConfigurationRows().at(1).props('configValue')).toBe(false);
+      it('disables rows', () => {
+        expect(findDuoConfigurationRows().at(0).props('configValue')).toBe(false);
+        expect(findDuoConfigurationRows().at(1).props('configValue')).toBe(false);
+      });
     });
 
-    it('enables rows when the corresponding prop is true', () => {
-      createComponent({ amazonQReady: true, amazonQAutoReviewEnabled: true });
+    describe('when the corresponding prop is true', () => {
+      beforeEach(() => {
+        createComponent({ amazonQReady: true, amazonQAutoReviewEnabled: true });
+      });
 
-      expect(findDuoConfigurationRows().at(0).props('configValue')).toBe(true);
-      expect(findDuoConfigurationRows().at(1).props('configValue')).toBe(true);
+      it('enables rows', () => {
+        expect(findDuoConfigurationRows().at(0).props('configValue')).toBe(true);
+        expect(findDuoConfigurationRows().at(1).props('configValue')).toBe(true);
+      });
     });
   });
 });

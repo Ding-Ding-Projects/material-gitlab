@@ -13,13 +13,49 @@ module Import
     private
 
     def provider_auth
-      return if session[access_token_key].present?
+      return if github_access_token.present?
+      return if ci_cd_only? || reuse_user_credential
 
-      go_to_provider_for_permissions unless ci_cd_only?
+      go_to_provider_for_permissions
+    end
+
+    # Controllers that can reuse a stored credential override this and fill the session.
+    def reuse_user_credential
+      false
     end
 
     def ci_cd_only?
-      %w[1 true].include?(params[:ci_cd_only])
+      %w[1 true].include?(ci_cd_only_param)
+    end
+
+    def ci_cd_only_param
+      params.permit(:ci_cd_only)[:ci_cd_only]
+    end
+
+    def user_credential_id_key
+      :"#{provider_name}_user_credential_id"
+    end
+
+    # Scoped to current_user, so a session ID never yields another user's token.
+    def reused_user_credential
+      credential_id = session[user_credential_id_key]
+      return if credential_id.blank?
+
+      # Keyed on the ID: reuse_user_credential can set it mid-request.
+      strong_memoize_with(:reused_user_credential, credential_id) do
+        current_user.import_user_credentials.find_by_id(credential_id)
+      end
+    end
+
+    # The OAuth or PAT token in the session, or the token of the stored credential a reuse points at.
+    def github_access_token
+      session[access_token_key].presence || reused_user_credential&.access_token
+    end
+
+    # Import::BaseController defines an identical helper, but this concern is also
+    # included by controllers that do not inherit from it.
+    def namespace_id_param
+      params.permit(:namespace_id)[:namespace_id]
     end
 
     def go_to_provider_for_permissions
@@ -33,21 +69,11 @@ module Import
     end
 
     def oauth_client_from_config
-      @oauth_client_from_config ||= ::OAuth2::Client.new(
-        oauth_config.app_id,
-        oauth_config.app_secret,
-        oauth_options.merge(ssl: { verify: oauth_config['verify_ssl'] })
-      )
+      @oauth_client_from_config ||= Gitlab::GithubImport::OauthClient.build(oauth_config)
     end
 
     def oauth_config
-      @oauth_config ||= Gitlab::Auth::OAuth::Provider.config_for('github')
-    end
-
-    def oauth_options
-      return unless oauth_config
-
-      oauth_config.dig('args', 'client_options').to_h.deep_symbolize_keys
+      @oauth_config ||= Gitlab::GithubImport::OauthClient.config
     end
 
     def authorize_url
@@ -56,17 +82,16 @@ module Import
       session[:auth_on_failure_path] = "#{new_project_path}#import_project"
       oauth_client.auth_code.authorize_url(
         redirect_uri: callback_import_url,
-        # read:org only required for collaborator import, which is optional,
-        # but at the time of this OAuth request we do not know which optional
-        # configuration the user will select because the options are only shown
-        # after authenticating
+        # read:org is only needed for the optional collaborator import, but the user
+        # picks options after this OAuth request, so we always ask for it.
         scope: 'repo, read:org',
-        state: state
+        state: state,
+        **extra_authorize_params
       )
     end
 
     def get_token(code)
-      oauth_client.auth_code.get_token(code).token
+      oauth_client.auth_code.get_token(code)
     end
 
     def missing_oauth_config
@@ -87,10 +112,17 @@ module Import
     end
 
     def callback_import_url
-      public_send("users_import_#{provider_name}_callback_url", extra_import_params.merge({ namespace_id: params[:namespace_id] })) # rubocop:disable GitlabSecurity/PublicSend
+      callback_params = extra_import_params.merge({ namespace_id: namespace_id_param })
+      # rubocop:disable GitlabSecurity/PublicSend -- route helper name is derived from the provider
+      public_send("users_import_#{provider_name}_callback_url", callback_params)
+      # rubocop:enable GitlabSecurity/PublicSend
     end
 
     def extra_import_params
+      {}
+    end
+
+    def extra_authorize_params
       {}
     end
   end

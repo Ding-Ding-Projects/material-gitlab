@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'getting AI catalog custom and foundational items', :with_current_organization, feature_category: :workflow_catalog do
+RSpec.describe 'getting AI catalog custom and foundational items', :with_current_organization, feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
   include GraphqlHelpers
 
@@ -36,7 +36,7 @@ RSpec.describe 'getting AI catalog custom and foundational items', :with_current
       expect(response).to have_gitlab_http_status(:success)
       expect(custom_items_nodes).to match_array(catalog_items.map { |item| a_graphql_entity_for(item) })
 
-      foundational_agent_global_ids = Ai::FoundationalChatAgent.all.select(&:public).map do |foundational_agent|
+      foundational_agent_global_ids = Ai::FoundationalChatAgent.where(visibility: 'public').map do |foundational_agent|
         Gitlab::GlobalId.as_global_id(foundational_agent.to_global_id, model_name: "Ai::FoundationalChatAgent").to_s
       end
 
@@ -86,14 +86,9 @@ RSpec.describe 'getting AI catalog custom and foundational items', :with_current
     end
   end
 
-  context 'when selecting versions and their created by users' do
+  context 'when selecting latest versions and their created by users' do
     let(:version_fields) do
       <<~FIELDS
-        versions {
-          nodes {
-            createdBy { username }
-          }
-        }
         latestVersion {
           createdBy { username }
         }
@@ -118,8 +113,6 @@ RSpec.describe 'getting AI catalog custom and foundational items', :with_current
 
       post_graphql(query, current_user: nil) # Warm up
 
-      expect(graphql_data_at(:ai_catalog_custom_and_foundational_items, :nodes, :versions, :nodes).size).to eq(2)
-
       control_count = ActiveRecord::QueryRecorder.new do
         post_graphql(query, current_user: nil)
       end
@@ -131,8 +124,37 @@ RSpec.describe 'getting AI catalog custom and foundational items', :with_current
         post_graphql(query, current_user: nil)
       end.not_to exceed_query_limit(control_count)
 
-      expect(graphql_data_at(:ai_catalog_custom_and_foundational_items, :nodes, :versions, :nodes).size).to eq(4)
       expect(graphql_data_at(:ai_catalog_custom_and_foundational_items, :nodes, :latest_version).compact.size).to eq(2)
+    end
+  end
+
+  describe 'versions field' do
+    let_it_be(:catalog_items) { create_list(:ai_catalog_item, 3, :public, project: project) }
+
+    let(:query) do
+      <<~GRAPHQL
+        {
+          aiCatalogCustomAndFoundationalItems {
+            nodes {
+              ... on AiCatalogItem {
+                versions { nodes { id } }
+              }
+            }
+          }
+        }
+      GRAPHQL
+    end
+
+    it 'resolves versions for one item only, when the versions field call limit is exceeded' do
+      post_graphql(query, current_user: nil)
+
+      versions = nodes.select { |node| node.key?('versions') }.pluck('versions')
+
+      expect(versions.size).to eq(3)
+      expect(versions.compact.size).to eq(1)
+      expect_graphql_errors_to_include(
+        '"versions" field can be requested only for 1 AiCatalogItem(s) at a time.'
+      )
     end
   end
 
@@ -168,13 +190,13 @@ RSpec.describe 'getting AI catalog custom and foundational items', :with_current
     end
   end
 
-  it 'returns only items in the current organization' do
+  it 'returns items in other organizations' do
     item = create(:ai_catalog_item, :public, organization: current_organization)
-    create(:ai_catalog_item, :public, organization: create(:organization))
+    other_organization_item = create(:ai_catalog_item, :public, organization: create(:organization))
 
     post_graphql(query, current_user: nil)
 
-    expect(custom_items_nodes).to contain_exactly(a_graphql_entity_for(item))
+    expect(custom_items_nodes).to include(a_graphql_entity_for(item), a_graphql_entity_for(other_organization_item))
   end
 
   describe 'search argument' do

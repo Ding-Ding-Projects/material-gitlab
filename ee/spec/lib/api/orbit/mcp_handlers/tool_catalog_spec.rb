@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe API::Orbit::McpHandlers::ToolCatalog, feature_category: :knowledge_graph do
   describe 'COMMAND_TOOL_NAMES' do
@@ -9,10 +9,17 @@ RSpec.describe API::Orbit::McpHandlers::ToolCatalog, feature_category: :knowledg
     end
   end
 
+  describe 'DIRECT_TOOL_NAMES' do
+    it 'contains get_orbit_context' do
+      expect(described_class::DIRECT_TOOL_NAMES).to eq(%w[get_orbit_context])
+    end
+  end
+
   describe '.trusted_tool?' do
-    it 'returns true for command tool names' do
+    it 'returns true for command and direct tool names' do
       expect(described_class.trusted_tool?('list_commands')).to be(true)
       expect(described_class.trusted_tool?('invoke_command')).to be(true)
+      expect(described_class.trusted_tool?('get_orbit_context')).to be(true)
     end
 
     it 'returns false for legacy tool names' do

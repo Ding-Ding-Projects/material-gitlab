@@ -27,7 +27,7 @@ RSpec.describe GroupDestroyWorker, feature_category: :groups_and_projects do
     end
 
     with_them do
-      it do
+      it 'deletes the group and its project only when the user is an admin' do
         stub_application_setting(admin_mode: admin_mode_enabled)
         worker_user = user_is_admin ? admin : user
 

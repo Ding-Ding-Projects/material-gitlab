@@ -23,7 +23,7 @@ RSpec.describe 'Merge request > User uses quick actions', :js, feature_category:
       it 'does not recognize the command nor create a note' do
         add_note("/weight 5")
 
-        expect(page).not_to have_content '/weight 5'
+        expect(page).to have_no_text '/weight 5'
       end
     end
   end

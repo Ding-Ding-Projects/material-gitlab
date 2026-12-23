@@ -1,6 +1,5 @@
 <script>
 import { GlDrawer } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import { getContentWrapperHeight } from '~/lib/utils/dom_utils';
 import { DRAWER_Z_INDEX } from '~/lib/utils/constants';
 import { PRE_SCAN_VERIFICATION_STATUS } from '../constants';
@@ -9,12 +8,6 @@ import PreScanVerificationList from './pre_scan_verification_list.vue';
 import PreScanVerificationSummary from './pre_scan_verification_summary.vue';
 
 export default {
-  i18n: {
-    preScanVerificationSidebarHeader: s__('PreScanVerification|Pre-scan verification'),
-    preScanVerificationSidebarInfo: s__(
-      'PreScanVerification|Test your configuration and identify potential errors before running a full scan.',
-    ),
-  },
   name: 'PreScanVerificationSidebar',
   components: {
     GlDrawer,
@@ -61,9 +54,9 @@ export default {
     @close="$emit('close')"
   >
     <template #title>
-      <h4 data-testid="sidebar-header" class="gl-my-0 gl-text-size-h2">
-        {{ $options.i18n.preScanVerificationSidebarHeader }}
-      </h4>
+      <h2 data-testid="sidebar-header" class="gl-heading-scale-500 gl-my-0">
+        {{ s__('PreScanVerification|Pre-scan verification') }}
+      </h2>
     </template>
     <template #default>
       <pre-scan-verification-alert
@@ -75,7 +68,11 @@ export default {
       />
 
       <p class="gl-mb-0 gl-border-0 gl-leading-20 gl-text-subtle">
-        {{ $options.i18n.preScanVerificationSidebarInfo }}
+        {{
+          s__(
+            'PreScanVerification|Test your configuration and identify potential errors before running a full scan.',
+          )
+        }}
       </p>
 
       <pre-scan-verification-summary v-if="!isDefaultStatus" :status="status" />

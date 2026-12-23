@@ -52,31 +52,46 @@ describe('WorkItemMoreActions', () => {
     expect(findTooltip().value).toBe('Display options');
   });
 
-  it('does not render the tooltip when the dropdown is shown', async () => {
-    await findDropdownButton().trigger('click');
+  describe('when the dropdown is shown', () => {
+    beforeEach(async () => {
+      await findDropdownButton().trigger('click');
 
-    await nextTick();
+      await nextTick();
+    });
 
-    expect(findTooltip().value).toBe('');
+    it('does not render the tooltip', () => {
+      expect(findTooltip().value).toBe('');
+    });
   });
 
-  it('does not contain a roadmap page link when supportsRoadmapView is not set', () => {
+  it('does not contain a roadmap page link if supportsRoadmapView is not set', () => {
     expect(findViewRoadmapLink().exists()).toBe(false);
   });
 
-  it('contains a link to the roadmap page when supportsRoadmapView is true', () => {
-    createComponent({
-      workItemType: 'Epic',
-      workItemTypeConfiguration: { supportsRoadmapView: true },
+  describe('when supportsRoadmapView is true', () => {
+    beforeEach(() => {
+      createComponent({
+        workItemType: 'Epic',
+        workItemTypeConfiguration: { supportsRoadmapView: true },
+      });
     });
 
-    const link = findViewRoadmapLink();
+    it('contains a link to the roadmap page', () => {
+      expect(findViewRoadmapLink().text()).toBe('View on a roadmap');
+    });
+  });
 
-    expect(link.text()).toBe('View on a roadmap');
+  (IS_EE ? describe : describe.skip)('in EE', () => {
+    it('links to the roadmap page', () => {
+      createComponent({
+        workItemType: 'Epic',
+        workItemTypeConfiguration: { supportsRoadmapView: true },
+      });
 
-    expect(link.attributes('href')).toBe(
-      '/groups/project/group/-/roadmap?epic_iid=2&layout=MONTHS&timeframe_range_type=CURRENT_YEAR',
-    );
+      expect(findViewRoadmapLink().attributes('href')).toBe(
+        '/groups/project/group/-/roadmap?epic_iid=2&layout=MONTHS&timeframe_range_type=CURRENT_YEAR',
+      );
+    });
   });
 
   describe('shows "View on a roadmap" link', () => {
@@ -106,9 +121,14 @@ describe('WorkItemMoreActions', () => {
     expect(findToggle(1).props('label')).toBe('Status');
   });
 
-  it('show closed toggle emits event when clicked on the dropdown item', () => {
-    findToggleDropdownItem(0).vm.$emit('action');
-    expect(wrapper.emitted('toggle-show-closed')).toStrictEqual([[]]);
+  describe('when clicked on the dropdown item', () => {
+    beforeEach(() => {
+      findToggleDropdownItem(0).vm.$emit('action');
+    });
+
+    it('show closed toggle emits event', () => {
+      expect(wrapper.emitted('toggle-show-closed')).toStrictEqual([[]]);
+    });
   });
 
   describe('tracking', () => {
@@ -132,32 +152,44 @@ describe('WorkItemMoreActions', () => {
   });
 
   describe('metadata visibility functionality', () => {
-    it('emits update-hidden-metadata-keys events correctly when hiding metadata', () => {
-      findToggleDropdownItem(1).vm.$emit('action');
+    describe('when hiding metadata', () => {
+      beforeEach(() => {
+        findToggleDropdownItem(1).vm.$emit('action');
+      });
 
-      expect(wrapper.emitted('update-hidden-metadata-keys')).toBeDefined();
-      expect(wrapper.emitted('update-hidden-metadata-keys')[0][0]).toContain('status');
+      it('emits update-hidden-metadata-keys events correctly', () => {
+        expect(wrapper.emitted('update-hidden-metadata-keys')).toBeDefined();
+        expect(wrapper.emitted('update-hidden-metadata-keys')[0][0]).toContain('status');
+      });
     });
 
-    it('emits update-hidden-metadata-keys events correctly when showing metadata', () => {
-      createComponent({ hiddenMetadataKeys: ['status'] });
+    describe('when showing metadata', () => {
+      beforeEach(() => {
+        createComponent({ hiddenMetadataKeys: ['status'] });
 
-      findToggleDropdownItem(1).vm.$emit('action');
+        findToggleDropdownItem(1).vm.$emit('action');
+      });
 
-      expect(wrapper.emitted('update-hidden-metadata-keys')).toBeDefined();
-      expect(wrapper.emitted('update-hidden-metadata-keys')[0][0]).not.toContain('status');
+      it('emits update-hidden-metadata-keys events correctly', () => {
+        expect(wrapper.emitted('update-hidden-metadata-keys')).toBeDefined();
+        expect(wrapper.emitted('update-hidden-metadata-keys')[0][0]).not.toContain('status');
+      });
     });
 
     describe('dropdown visibility', () => {
-      it('shows tooltip when dropdown is closed', () => {
+      it('shows tooltip if dropdown is closed', () => {
         expect(findTooltip().value).toBe('Display options');
       });
 
-      it('hides tooltip when dropdown is open', async () => {
-        await findDropdownButton().trigger('click');
-        await nextTick();
+      describe('when dropdown is open', () => {
+        beforeEach(async () => {
+          await findDropdownButton().trigger('click');
+          await nextTick();
+        });
 
-        expect(findTooltip().value).toBe('');
+        it('hides tooltip', () => {
+          expect(findTooltip().value).toBe('');
+        });
       });
     });
   });

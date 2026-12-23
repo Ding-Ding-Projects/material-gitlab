@@ -8,6 +8,7 @@ module Types
 
       connection_type_class Types::CountableConnectionType
       authorize :read_merge_train
+      authorize_granular_token permissions: :read_merge_train, boundary: :project, boundary_type: :project
 
       alias_method :merge_train, :object
 

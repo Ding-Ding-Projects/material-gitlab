@@ -4,8 +4,8 @@ require 'spec_helper'
 
 RSpec.describe Gitlab::IssuableMetadata, feature_category: :team_planning do
   let_it_be(:user) { create(:user) }
-  let_it_be(:project1) { create(:project, :public, :repository, creator: user, namespace: user.namespace) }
-  let_it_be(:project2) { create(:project, :public, :repository, creator: user, namespace: user.namespace) }
+  let_it_be(:project1) { create(:project, :public, creator: user, namespace: user.namespace) }
+  let_it_be(:project2) { create(:project, :public, creator: user, namespace: user.namespace) }
 
   context 'with epics' do
     let_it_be(:group) { create(:group) }

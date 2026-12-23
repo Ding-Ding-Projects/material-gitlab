@@ -1,24 +1,22 @@
 package duoworkflow
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/log"
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/secret"
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/version"
 
 	pb "gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/clients/gopb/contract"
-
-	"google.golang.org/protobuf/proto"
 )
 
 var (
@@ -44,16 +42,17 @@ const httpRequestTimeout = 5 * time.Second
 type runHTTPActionHandler struct {
 	backend                   http.Handler
 	token                     string
-	originalReq               *http.Request
+	session                   *session
 	shouldTimeoutHTTPRequests bool
 	// relativeURLRoot is GitLab's URL prefix (e.g. "/gitlab/"), empty at the
 	// domain root. DWS sends unprefixed action paths, so it must be prepended
 	// before re-entering the upstream router.
 	relativeURLRoot string
-	// workflowID is set by the runner after StartWorkflowRequest is received
-	// and is forwarded as the X-Gitlab-Duo-Workflow-Id header so the GitLab
-	// API can correlate tool-originated traffic with the originating workflow.
-	workflowID string
+	// clientType and clientName identify the client that opened the websocket,
+	// as resolved by Rails in the connection config. Forwarded on every action
+	// so the events those calls fire attribute to that client, not to Workhorse.
+	clientType string
+	clientName string
 }
 
 // applyRelativeURLRoot prepends the relative URL root to a DWS action path so
@@ -73,10 +72,11 @@ func (a *runHTTPActionHandler) applyRelativeURLRoot(path string) string {
 }
 
 type nullResponseWriter struct {
-	header       http.Header
-	status       int
-	body         bytes.Buffer
-	logger       *log.Builder
+	header http.Header
+	status int
+	// A strings.Builder rather than a bytes.Buffer: the body ends up in a
+	// proto string field, and Builder.String does not copy it.
+	body         strings.Builder
 	sizeLimitHit bool
 }
 
@@ -84,23 +84,12 @@ func (w *nullResponseWriter) Write(p []byte) (int, error) {
 	available := ActionResponseBodyLimit - w.body.Len()
 	if available <= 0 {
 		w.sizeLimitHit = true
-		w.logger.WithFields(log.Fields{
-			"current_size":    w.body.Len(),
-			"limit":           ActionResponseBodyLimit,
-			"attempted_write": len(p),
-		}).Error("nullResponseWriter: response body limit exceeded, dropping data")
 		return 0, io.ErrShortWrite
 	}
 
 	if len(p) > available {
 		w.sizeLimitHit = true
 		// Write only what fits within the limit
-		w.logger.WithFields(log.Fields{
-			"requested_bytes": len(p),
-			"available_bytes": available,
-			"total_written":   w.body.Len(),
-			"limit":           ActionResponseBodyLimit,
-		}).Error("nullResponseWriter: partial write due to size limit")
 		n, _ := w.body.Write(p[:available])
 		return n, io.ErrShortWrite
 	}
@@ -117,6 +106,10 @@ func (w *nullResponseWriter) WriteHeader(status int) {
 		w.status = status
 	}
 }
+
+// Flush is a no-op because the body is buffered. Handlers such as sendurl
+// stop writing when http.ResponseController.Flush returns an error.
+func (w *nullResponseWriter) Flush() {}
 
 // serveHTTPSafe calls h.ServeHTTP and recovers from http.ErrAbortHandler panics.
 // httputil.ReverseProxy panics with http.ErrAbortHandler when the client disconnects
@@ -143,21 +136,29 @@ func serveHTTPSafe(h http.Handler, w http.ResponseWriter, r *http.Request) (err 
 	return nil
 }
 
-func (a *runHTTPActionHandler) Execute(ctx context.Context, action *pb.Action) (*pb.ClientEvent, error) {
-	req, err := a.buildRequest(ctx, action)
+// Execute answers a RunHTTPRequest action.
+func (a *runHTTPActionHandler) Execute(ctx context.Context, action *pb.Action) *pb.ClientEvent {
+	return &pb.ClientEvent{
+		Response: &pb.ClientEvent_ActionResponse{
+			ActionResponse: &pb.ActionResponse{
+				RequestID: action.RequestID,
+				ResponseType: &pb.ActionResponse_HttpResponse{
+					HttpResponse: a.Do(ctx, action.GetRequestID(), action.GetRunHTTPRequest()),
+				},
+			},
+		},
+	}
+}
+
+// Do sends request to GitLab with the session's token. requestID is logged if the response hits the size limit.
+func (a *runHTTPActionHandler) Do(ctx context.Context, requestID string, request *pb.RunHTTPRequest) *pb.HttpResponse {
+	req, err := a.buildRequest(ctx, request)
 	if err != nil {
-		return nil, err
+		// A request that can't be built fails this action only, not the run.
+		return a.buildResponse(&nullResponseWriter{header: make(http.Header)}, "", err)
 	}
 
-	method := action.GetRunHTTPRequest().Method
-
-	logger := log.WithContextFields(a.originalReq.Context(), log.Fields{
-		"path":       action.GetRunHTTPRequest().Path,
-		"method":     method,
-		"request_id": action.GetRequestID(),
-	})
-
-	logger.Info("Executing HTTP request")
+	method := httpMethodLabel(request.Method)
 
 	if a.shouldTimeoutHTTPRequests {
 		timeoutCtx, cancel := context.WithTimeout(req.Context(), httpRequestTimeout)
@@ -166,13 +167,34 @@ func (a *runHTTPActionHandler) Execute(ctx context.Context, action *pb.Action) (
 	}
 
 	start := time.Now()
-	nrw := &nullResponseWriter{header: make(http.Header), logger: logger}
+	nrw := &nullResponseWriter{header: make(http.Header)}
 	err = serveHTTPSafe(a.backend, nrw, req)
 
 	// check if there is context deadline because the roundtripper converts such errors
 	// to a 502 status bad gateway. We want to provide a more descriptive error to DWS.
 	if a.shouldTimeoutHTTPRequests && errors.Is(req.Context().Err(), context.DeadlineExceeded) {
 		err = errRequestTimedOut
+	}
+
+	// HttpResponse.Body is a protobuf string, so invalid UTF-8 would fail gRPC marshaling.
+	body := nrw.body.String()
+	if nrw.sizeLimitHit {
+		// The limit may have cut a character in half. Drop it rather than turn it into U+FFFD.
+		body = trimIncompleteRune(body)
+	}
+	body = sanitizeUTF8(body)
+	if len(body) > ActionResponseBodyLimit {
+		// Replacement characters are 3 bytes each, so the body can outgrow the limit.
+		// Report it as an error, like serveHTTPSafe does when the backend aborts on a short write.
+		cut := ActionResponseBodyLimit
+		for cut > 0 && !utf8.RuneStart(body[cut]) {
+			cut--
+		}
+		body = body[:cut]
+		nrw.sizeLimitHit = true
+		if err == nil {
+			err = fmt.Errorf("%w (%d bytes)", errResponseBodySizeLimitExceeded, ActionResponseBodyLimit)
+		}
 	}
 
 	httpActionDurationSeconds.WithLabelValues(method).Observe(time.Since(start).Seconds())
@@ -184,17 +206,39 @@ func (a *runHTTPActionHandler) Execute(ctx context.Context, action *pb.Action) (
 		httpActionsTotal.WithLabelValues(method, strconv.Itoa(nrw.status)).Inc()
 	}
 
-	clientEvent := a.buildClientEvent(nrw, err, action)
+	// Logged once here: the writer drops every write past the limit.
+	if nrw.sizeLimitHit {
+		a.session.logger().WithFields(log.Fields{
+			"request_id": requestID,
+			"limit":      ActionResponseBodyLimit,
+		}).Warn("HTTP action response truncated at the size limit")
+	}
 
-	logger.WithFields(log.Fields{
-		"status_code":          nrw.status,
-		"error":                clientEvent.GetActionResponse().GetHttpResponse().Error,
-		"payload_size":         proto.Size(clientEvent),
-		"event_type":           fmt.Sprintf("%T", clientEvent.Response),
-		"action_response_type": fmt.Sprintf("%T", clientEvent.GetActionResponse().GetResponseType()),
-	}).Info("Sending HTTP response event")
+	return a.buildResponse(nrw, body, err)
+}
 
-	return clientEvent, nil
+// trimIncompleteRune removes a trailing, incomplete multi-byte character from s.
+func trimIncompleteRune(s string) string {
+	for i := len(s) - 1; i >= 0 && i > len(s)-utf8.UTFMax; i-- {
+		if utf8.RuneStart(s[i]) {
+			if !utf8.FullRuneInString(s[i:]) {
+				return s[:i]
+			}
+			break
+		}
+	}
+
+	return s
+}
+
+// sanitizeUTF8 returns s with each run of invalid UTF-8 bytes replaced by U+FFFD.
+// Valid strings are returned as is, without copying.
+func sanitizeUTF8(s string) string {
+	if utf8.ValidString(s) {
+		return s
+	}
+
+	return strings.ToValidUTF8(s, "\uFFFD")
 }
 
 // httpActionErrorType maps a transport-level error to a label value for
@@ -212,47 +256,38 @@ func httpActionErrorType(err error) string {
 	}
 }
 
-func (a *runHTTPActionHandler) buildClientEvent(nrw *nullResponseWriter, err error, action *pb.Action) *pb.ClientEvent {
+// buildResponse expects body to be valid UTF-8. Header names are ASCII tokens,
+// so only header values and the error text are sanitized here.
+func (a *runHTTPActionHandler) buildResponse(nrw *nullResponseWriter, body string, err error) *pb.HttpResponse {
 	headers := make(map[string]string, len(nrw.Header()))
 	for k, v := range nrw.Header() {
-		headers[k] = strings.Join(v, ", ")
+		headers[k] = sanitizeUTF8(strings.Join(v, ", "))
 	}
 
-	ce := &pb.ClientEvent{
-		Response: &pb.ClientEvent_ActionResponse{
-			ActionResponse: &pb.ActionResponse{
-				RequestID: action.RequestID,
-				ResponseType: &pb.ActionResponse_HttpResponse{
-					HttpResponse: &pb.HttpResponse{
-						Body:       nrw.body.String(),
-						StatusCode: int32(nrw.status), //nolint:gosec
-						Headers:    headers,
-					},
-				},
-			},
-		},
+	resp := &pb.HttpResponse{
+		Body:       body,
+		StatusCode: int32(nrw.status), //nolint:gosec
+		Headers:    headers,
 	}
 
 	if err != nil {
-		ce.GetActionResponse().GetHttpResponse().Error = err.Error()
+		resp.Error = sanitizeUTF8(err.Error())
 	}
 
-	return ce
+	return resp
 }
 
-func (a *runHTTPActionHandler) buildRequest(ctx context.Context, action *pb.Action) (*http.Request, error) {
-	actionRequest := action.GetRunHTTPRequest()
-
-	var bodyBuffer bytes.Buffer
-	if actionRequest.Body != nil {
-		bodyBuffer.WriteString(*actionRequest.Body)
-	}
-
+func (a *runHTTPActionHandler) buildRequest(ctx context.Context, actionRequest *pb.RunHTTPRequest) (*http.Request, error) {
 	// #nosec G704 -- The request is dispatched in-process to the upstream
 	// GitLab router (serveHTTPSafe), not sent to an attacker-chosen network
 	// host, so the DWS-supplied path cannot cause SSRF.
-	req, err := http.NewRequestWithContext(ctx, actionRequest.Method, a.applyRelativeURLRoot(actionRequest.Path), &bodyBuffer)
+	req, err := http.NewRequestWithContext(ctx, actionRequest.Method, a.applyRelativeURLRoot(actionRequest.Path), strings.NewReader(actionRequest.GetBody()))
 	if err != nil {
+		// The error quotes the URL, and the query string can carry user search text.
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			urlErr.URL, _, _ = strings.Cut(urlErr.URL, "?")
+		}
 		return nil, err
 	}
 	req.Header.Set("Authorization", fmt.Sprintf("Bearer %v", a.token))
@@ -266,19 +301,21 @@ func (a *runHTTPActionHandler) buildRequest(ctx context.Context, action *pb.Acti
 	req.Header.Set("Gitlab-Workhorse", version.GetApplicationVersion())
 	req.Header.Set(secret.RequestHeader, tokenString)
 
-	if a.workflowID != "" {
-		req.Header.Set("X-Gitlab-Duo-Workflow-Id", a.workflowID)
+	// Lets the GitLab API correlate tool-originated traffic with the workflow.
+	if workflowID := a.session.WorkflowID(); workflowID != "" {
+		req.Header.Set("X-Gitlab-Duo-Workflow-Id", workflowID)
 	}
 
-	if clientIP, _, splitHostErr := net.SplitHostPort(a.originalReq.RemoteAddr); splitHostErr == nil {
-		// If we aren't the first proxy retain prior X-Forwarded-For information as a comma+space separated list and fold multiple headers into one.
-		var header string
-		if prior, ok := a.originalReq.Header["X-Forwarded-For"]; ok {
-			header = strings.Join(prior, ", ") + ", " + clientIP
-		} else {
-			header = clientIP
-		}
-		req.Header.Set("X-Forwarded-For", header)
+	if a.clientType != "" {
+		req.Header.Set("X-Gitlab-Client-Type", a.clientType)
+	}
+
+	if a.clientName != "" {
+		req.Header.Set("X-Gitlab-Client-Name", a.clientName)
+	}
+
+	if a.session.forwardedFor != "" {
+		req.Header.Set("X-Forwarded-For", a.session.forwardedFor)
 	}
 
 	return req, nil

@@ -6,6 +6,8 @@ module Mutations
       class Delete < BaseMutation
         graphql_name 'SecurityScanProfileDelete'
 
+        include Gitlab::InternalEventsTracking
+
         AUDIT_EVENT_NAME = 'security_scan_profile_delete'
 
         authorize :delete_security_scan_profiles
@@ -25,7 +27,6 @@ module Mutations
           raise_resource_not_available_error! if profile.deleted?
 
           namespace = profile.namespace
-          raise_resource_not_available_error! unless Feature.enabled?(:configurable_security_scan_profiles, namespace)
 
           return not_deletable_error if profile.gitlab_recommended?
 
@@ -35,6 +36,8 @@ module Mutations
           # rubocop:disable CodeReuse/Worker -- Hard delete and join-record cleanup run asynchronously
           ::Security::ScanProfiles::DeleteScanProfilesWorker.perform_async([profile.id], namespace.id)
           # rubocop:enable CodeReuse/Worker
+
+          track_internal_event('delete_scan_profile', user: current_user, namespace: namespace)
 
           { deleted_scan_profile_id: profile.to_global_id, errors: [] }
         end
@@ -49,6 +52,7 @@ module Mutations
             target: profile,
             message: "Deleted security scan profile '#{profile.name}'",
             additional_details: {
+              organization_id: profile.namespace.organization_id,
               profile_id: profile.id,
               scan_type: profile.scan_type,
               trigger_types: profile.scan_profile_triggers.map(&:trigger_type)

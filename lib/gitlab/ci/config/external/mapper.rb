@@ -5,8 +5,6 @@ module Gitlab
     class Config
       module External
         class Mapper
-          include Gitlab::Utils::StrongMemoize
-
           Error = Class.new(StandardError)
           AmbigiousSpecificationError = Class.new(Error)
           TooManyIncludesError = Class.new(Error)

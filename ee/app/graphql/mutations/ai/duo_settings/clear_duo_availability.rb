@@ -8,6 +8,8 @@ module Mutations
         description 'Clears an admin-locked GitLab Duo availability override from a group.'
 
         authorize :lock_namespace_duo_feature
+        authorize_granular_token permissions: :lock_namespace_duo_feature,
+          boundary_argument: :group_id, boundary_type: :group
 
         argument :group_id, ::Types::GlobalIDType[::Group],
           required: true,

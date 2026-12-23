@@ -1,5 +1,5 @@
 import { shallowMount } from '@vue/test-utils';
-import { GlFormCheckbox } from '@gitlab/ui';
+import { GlBadge, GlFormCheckbox, GlFormCheckboxGroup } from '@gitlab/ui';
 import FoundationalFlowSelector from 'ee/ai/settings/components/foundational_flow_selector.vue';
 
 describe('FoundationalFlowSelector', () => {
@@ -35,10 +35,12 @@ describe('FoundationalFlowSelector', () => {
       },
       stubs: {
         GlFormCheckbox,
+        GlFormCheckboxGroup,
       },
     });
   };
 
+  const findGroup = () => wrapper.findComponent(GlFormCheckboxGroup);
   const findAllCheckboxes = () => wrapper.findAllComponents(GlFormCheckbox);
   const findCheckboxAt = (index) => findAllCheckboxes().at(index);
 
@@ -47,8 +49,17 @@ describe('FoundationalFlowSelector', () => {
       wrapper = createWrapper();
     });
 
-    it('renders a checkbox for each available flow', () => {
+    it('groups the checkboxes under the row title', () => {
+      expect(findGroup().attributes('aria-label')).toBe('Foundational flows');
+    });
+
+    it('renders a checkbox for each available flow, valued by its reference', () => {
       expect(findAllCheckboxes()).toHaveLength(3);
+      expect(findAllCheckboxes().wrappers.map((box) => box.props('value'))).toEqual([
+        'code_review/v1',
+        'bug_triage/v1',
+        'documentation/v1',
+      ]);
     });
 
     it('renders flow names correctly', () => {
@@ -57,36 +68,50 @@ describe('FoundationalFlowSelector', () => {
       expect(findCheckboxAt(2).text()).toContain('Documentation Flow');
     });
 
-    it('renders flow descriptions correctly', () => {
-      expect(findCheckboxAt(0).text()).toContain('Automated code review assistant');
+    it('renders flow descriptions as the checkbox help text', () => {
+      expect(findCheckboxAt(0).find('p').text()).toBe('Automated code review assistant');
       expect(findCheckboxAt(1).text()).toContain('Automatically triages and categorizes bugs');
       expect(findCheckboxAt(2).text()).toContain('Generates documentation from code');
     });
 
-    it('renders descriptionHtml when provided', () => {
-      const flowsWithHtml = [
-        {
-          reference: 'code_review/v1',
-          name: 'Code Review Flow',
-          description: 'Automated code review assistant',
-          descriptionHtml:
-            '<p>Automated code review assistant. <a href="https://example.com">Learn more</a>.</p>',
-        },
-      ];
+    describe('when a flow has descriptionHtml', () => {
+      let flowsWithHtml;
 
-      wrapper = createWrapper({}, { availableFoundationalFlows: flowsWithHtml });
+      beforeEach(() => {
+        flowsWithHtml = [
+          {
+            reference: 'code_review/v1',
+            name: 'Code Review Flow',
+            description: 'Automated code review assistant',
+            descriptionHtml:
+              'Automated code review assistant. <a href="https://example.com">Learn more</a>.',
+          },
+        ];
+        wrapper = createWrapper({}, { availableFoundationalFlows: flowsWithHtml });
+      });
 
-      expect(findCheckboxAt(0).html()).toContain('<a href="https://example.com">Learn more</a>');
-    });
-
-    it('applies correct CSS classes to the container', () => {
-      expect(wrapper.classes()).toContain('gl-ml-6');
-      expect(wrapper.classes()).toContain('gl-mt-3');
+      it('renders descriptionHtml', () => {
+        expect(findCheckboxAt(0).html()).toContain('<a href="https://example.com">Learn more</a>');
+      });
     });
 
     it('sets correct data-testid on checkboxes', () => {
       const checkboxes = wrapper.findAll('[data-testid="foundational-flow-checkbox"]');
       expect(checkboxes).toHaveLength(3);
+    });
+  });
+
+  describe('when a flow appeared after the last save', () => {
+    beforeEach(() => {
+      wrapper = createWrapper(
+        {},
+        { availableFoundationalFlows: [{ ...mockFlows[0], isNew: true }, mockFlows[1]] },
+      );
+    });
+
+    it('marks only that flow as new', () => {
+      expect(findCheckboxAt(0).findComponent(GlBadge).text()).toBe('New');
+      expect(findCheckboxAt(1).findComponent(GlBadge).exists()).toBe(false);
     });
   });
 
@@ -101,156 +126,67 @@ describe('FoundationalFlowSelector', () => {
   });
 
   describe('checkbox selection state', () => {
-    it('shows no checkboxes as checked when value is empty', () => {
-      wrapper = createWrapper({ value: [] });
-
-      findAllCheckboxes().wrappers.forEach((checkbox) => {
-        expect(checkbox.props('checked')).toBe(false);
-      });
-    });
-
-    it('shows selected flows as checked', () => {
+    it('checks the selected flows through the group', () => {
       wrapper = createWrapper({ value: ['code_review/v1', 'documentation/v1'] });
 
-      expect(findCheckboxAt(0).props('checked')).toBe(true);
-      expect(findCheckboxAt(1).props('checked')).toBe(false);
-      expect(findCheckboxAt(2).props('checked')).toBe(true);
+      expect(findGroup().props('checked')).toEqual(['code_review/v1', 'documentation/v1']);
+      expect(findCheckboxAt(0).find('input').element.checked).toBe(true);
+      expect(findCheckboxAt(1).find('input').element.checked).toBe(false);
+      expect(findCheckboxAt(2).find('input').element.checked).toBe(true);
     });
 
-    it('shows all checkboxes as checked when all flows are selected', () => {
-      wrapper = createWrapper({ value: ['code_review/v1', 'bug_triage/v1', 'documentation/v1'] });
+    describe('when value is empty', () => {
+      beforeEach(() => {
+        wrapper = createWrapper({ value: [] });
+      });
 
-      findAllCheckboxes().wrappers.forEach((checkbox) => {
-        expect(checkbox.props('checked')).toBe(true);
+      it('checks nothing', () => {
+        findAllCheckboxes().wrappers.forEach((checkbox) => {
+          expect(checkbox.find('input').element.checked).toBe(false);
+        });
       });
     });
   });
 
   describe('disabled state', () => {
-    describe('when disabled is false', () => {
-      beforeEach(() => {
-        wrapper = createWrapper({ disabled: false });
-      });
+    it('enables all checkboxes by default', () => {
+      wrapper = createWrapper();
 
-      it('enables all checkboxes', () => {
-        findAllCheckboxes().wrappers.forEach((checkbox) => {
-          expect(checkbox.props('disabled')).toBe(false);
-        });
+      findAllCheckboxes().wrappers.forEach((checkbox) => {
+        expect(checkbox.find('input').element.disabled).toBe(false);
       });
     });
 
-    describe('when disabled is true', () => {
-      beforeEach(() => {
-        wrapper = createWrapper({ disabled: true });
-      });
+    it('disables all checkboxes through the group', () => {
+      wrapper = createWrapper({ disabled: true });
 
-      it('disables all checkboxes', () => {
-        findAllCheckboxes().wrappers.forEach((checkbox) => {
-          expect(checkbox.props('disabled')).toBe(true);
-        });
+      expect(findGroup().props('disabled')).toBe(true);
+      findAllCheckboxes().wrappers.forEach((checkbox) => {
+        expect(checkbox.find('input').element.disabled).toBe(true);
       });
     });
   });
 
   describe('checkbox interactions', () => {
-    beforeEach(() => {
-      wrapper = createWrapper({ value: [] });
-    });
-
-    it('emits input event with added flow id when checkbox is checked', async () => {
-      await findCheckboxAt(0).vm.$emit('input', true);
-
-      expect(wrapper.emitted('input')).toHaveLength(1);
-      expect(wrapper.emitted('input')[0]).toEqual([['code_review/v1']]);
-    });
-
-    it('emits input event with multiple flow ids when multiple checkboxes are checked', async () => {
-      await findCheckboxAt(0).vm.$emit('input', true);
-
+    it('emits the references the group reports as checked', () => {
       wrapper = createWrapper({ value: ['code_review/v1'] });
 
-      await findCheckboxAt(2).vm.$emit('input', true);
+      findGroup().vm.$emit('input', ['code_review/v1', 'bug_triage/v1']);
+      findGroup().vm.$emit('input', []);
 
-      expect(wrapper.emitted('input')).toHaveLength(1);
-      expect(wrapper.emitted('input')[0]).toEqual([['code_review/v1', 'documentation/v1']]);
+      expect(wrapper.emitted('input')).toEqual([[['code_review/v1', 'bug_triage/v1']], [[]]]);
     });
 
-    it('emits input event with removed flow id when checkbox is unchecked', async () => {
-      wrapper = createWrapper({ value: ['code_review/v1', 'bug_triage/v1', 'documentation/v1'] });
+    describe('when a checkbox is clicked', () => {
+      beforeEach(() => {
+        wrapper = createWrapper({ value: ['code_review/v1'] });
+      });
 
-      await findCheckboxAt(1).vm.$emit('input', false);
+      it('emits the new selection', async () => {
+        await findCheckboxAt(1).find('input').setChecked(true);
 
-      expect(wrapper.emitted('input')).toHaveLength(1);
-      expect(wrapper.emitted('input')[0]).toEqual([['code_review/v1', 'documentation/v1']]);
-    });
-
-    it('preserves existing selections when adding new flow', async () => {
-      wrapper = createWrapper({ value: ['code_review/v1'] });
-
-      await findCheckboxAt(1).vm.$emit('input', true);
-
-      expect(wrapper.emitted('input')[0]).toEqual([['code_review/v1', 'bug_triage/v1']]);
-    });
-
-    it('preserves existing selections when removing a flow', async () => {
-      wrapper = createWrapper({ value: ['code_review/v1', 'bug_triage/v1', 'documentation/v1'] });
-
-      await findCheckboxAt(1).vm.$emit('input', false);
-
-      expect(wrapper.emitted('input')[0]).toEqual([['code_review/v1', 'documentation/v1']]);
-    });
-  });
-
-  describe('isFlowSelected method', () => {
-    it('returns true for selected flow ids', () => {
-      wrapper = createWrapper({ value: ['code_review/v1', 'documentation/v1'] });
-
-      expect(wrapper.vm.isFlowSelected('code_review/v1')).toBe(true);
-      expect(wrapper.vm.isFlowSelected('documentation/v1')).toBe(true);
-    });
-
-    it('returns false for unselected flow ids', () => {
-      wrapper = createWrapper({ value: ['code_review/v1', 'documentation/v1'] });
-
-      expect(wrapper.vm.isFlowSelected('bug_triage/v1')).toBe(false);
-    });
-
-    it('returns false when value is empty', () => {
-      wrapper = createWrapper({ value: [] });
-
-      expect(wrapper.vm.isFlowSelected('code_review/v1')).toBe(false);
-      expect(wrapper.vm.isFlowSelected('bug_triage/v1')).toBe(false);
-    });
-  });
-
-  describe('toggleFlow method', () => {
-    beforeEach(() => {
-      wrapper = createWrapper({ value: ['code_review/v1'] });
-    });
-
-    it('adds flow id when checked is true', () => {
-      wrapper.vm.toggleFlow('bug_triage/v1', true);
-
-      expect(wrapper.emitted('input')[0]).toEqual([['code_review/v1', 'bug_triage/v1']]);
-    });
-
-    it('removes flow id when checked is false', () => {
-      wrapper.vm.toggleFlow('code_review/v1', false);
-
-      expect(wrapper.emitted('input')[0]).toEqual([[]]);
-    });
-
-    it('adds flow id even if already in the array', () => {
-      wrapper.vm.toggleFlow('code_review/v1', true);
-
-      // The component doesn't prevent duplicates
-      expect(wrapper.emitted('input')[0]).toEqual([['code_review/v1', 'code_review/v1']]);
-    });
-
-    it('handles removing non-existent flow id gracefully', () => {
-      wrapper.vm.toggleFlow('non_existent/v1', false);
-
-      expect(wrapper.emitted('input')[0]).toEqual([['code_review/v1']]);
+        expect(wrapper.emitted('input')).toEqual([[['code_review/v1', 'bug_triage/v1']]]);
+      });
     });
   });
 
@@ -282,16 +218,13 @@ describe('FoundationalFlowSelector', () => {
 
       expect(wrapper.exists()).toBe(true);
     });
+  });
 
-    it('handles rapid checkbox toggling', async () => {
-      wrapper = createWrapper({ value: [] });
+  describe('when described by a note', () => {
+    it('points every checkbox at it', () => {
+      wrapper = createWrapper({ describedBy: 'flows-note' });
 
-      await findCheckboxAt(0).vm.$emit('input', true);
-      await findCheckboxAt(0).vm.$emit('input', false);
-      await findCheckboxAt(0).vm.$emit('input', true);
-
-      expect(wrapper.emitted('input')).toHaveLength(3);
-      expect(wrapper.emitted('input')[2]).toEqual([['code_review/v1']]);
+      expect(wrapper.findAll('[aria-describedby="flows-note"]')).toHaveLength(3);
     });
   });
 });

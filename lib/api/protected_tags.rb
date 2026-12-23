@@ -6,12 +6,12 @@ module API
 
     TAG_ENDPOINT_REQUIREMENTS = ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS.merge(name: ::API::NO_SLASH_URL_PART_REGEX)
 
-    feature_category :source_code_management
+    feature_category :repository_services
 
     helpers Helpers::ProtectedTagsHelpers
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       desc 'List all protected tags' do
@@ -30,10 +30,11 @@ module API
       # rubocop: disable CodeReuse/ActiveRecord
       route_setting :authorization, permissions: :read_protected_tag, boundary_type: :project
       get ':id/protected_tags' do
-        authorize!(:read_protected_tags, user_project)
+        authorize!(:read_protected_tag, user_project)
         protected_tags = user_project.protected_tags.preload(:create_access_levels)
 
-        present paginate(protected_tags), with: Entities::ProtectedTag, project: user_project
+        present paginate(protected_tags), with: Entities::ProtectedTag, project: user_project,
+          current_user: current_user
       end
       # rubocop: enable CodeReuse/ActiveRecord
 
@@ -47,20 +48,22 @@ module API
         tags %w[protected_tags]
       end
       params do
-        requires :name, type: String, desc: 'The name of the tag or wildcard', documentation: { example: 'release*' }
+        requires :name, type: String, desc: 'Name of the tag or wildcard.', documentation: { example: 'release*' }
       end
       # rubocop: disable CodeReuse/ActiveRecord
       route_setting :authorization, permissions: :read_protected_tag, boundary_type: :project
       get ':id/protected_tags/:name', requirements: TAG_ENDPOINT_REQUIREMENTS do
-        authorize!(:read_protected_tags, user_project)
+        authorize!(:read_protected_tag, user_project)
         protected_tag = user_project.protected_tags.find_by!(name: params[:name])
 
-        present protected_tag, with: Entities::ProtectedTag, project: user_project
+        present protected_tag, with: Entities::ProtectedTag, project: user_project,
+          current_user: current_user
       end
       # rubocop: enable CodeReuse/ActiveRecord
 
       desc 'Protect a repository tag' do
-        detail 'Protects a specified repository tag using a wildcard protected tag.'
+        detail 'Protects a single repository tag, or several project repository tags by using a wildcard ' \
+          'protected tag.'
         success code: 201, model: Entities::ProtectedTag
         failure [
           { code: 403, message: 'Unauthenticated' },
@@ -70,19 +73,19 @@ module API
         tags %w[protected_tags]
       end
       params do
-        requires :name, type: String, desc: 'The name of the protected tag', documentation: { example: 'release-1-0' }
+        requires :name, type: String, desc: 'Name of the tag or wildcard.', documentation: { example: 'release-1-0' }
         # rubocop:disable API/AccessLevelStringType -- Introduced before the cop
         optional :create_access_level,
           type: Integer,
           values: ProtectedTag::CreateAccessLevel.allowed_access_levels,
-          desc: 'Access levels allowed to create (defaults: `40`, maintainer access level)',
+          desc: 'Access level allowed to create the protected tag. Defaults to `40` (Maintainer role).',
           documentation: { example: 30 }
         # rubocop:enable API/AccessLevelStringType
         use :optional_params
       end
       route_setting :authorization, permissions: :create_protected_tag, boundary_type: :project
       post ':id/protected_tags' do
-        authorize!(:create_protected_tags, user_project)
+        authorize!(:create_protected_tag, user_project)
         protected_tags_params = {
           name: params[:name],
           create_access_levels_attributes: ::ProtectedRefs::AccessLevelParams.new(:create, params).access_levels
@@ -93,7 +96,8 @@ module API
           protected_tags_params).execute
 
         if protected_tag.persisted?
-          present protected_tag, with: Entities::ProtectedTag, project: user_project
+          present protected_tag, with: Entities::ProtectedTag, project: user_project,
+            current_user: current_user
         else
           render_api_error!(protected_tag.errors.full_messages, 422)
         end
@@ -110,7 +114,7 @@ module API
         tags %w[protected_tags]
       end
       params do
-        requires :name, type: String, desc: 'The name of the protected tag', documentation: { example: 'release-1-0' }
+        requires :name, type: String, desc: 'Name of the tag or wildcard.', documentation: { example: 'release-1-0' }
       end
       # rubocop: disable CodeReuse/ActiveRecord
       route_setting :authorization, permissions: :delete_protected_tag, boundary_type: :project

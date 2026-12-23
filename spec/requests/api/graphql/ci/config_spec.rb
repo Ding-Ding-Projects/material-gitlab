@@ -86,6 +86,37 @@ RSpec.describe 'Query.ciConfig', feature_category: :continuous_integration do
     end
   end
 
+  shared_examples 'returning the config to a granular token with validate_ci_config' do
+    let(:pat) do
+      create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project), permissions: :validate_ci_config)
+    end
+
+    it 'returns the config the session of its user gets', :aggregate_failures do
+      post_graphql_query
+      session_config = graphql_data['ciConfig']
+
+      post_graphql(query, token: { personal_access_token: pat })
+
+      expect(session_config).to include('status' => 'VALID')
+      expect(graphql_errors).to be_nil
+      expect(graphql_data['ciConfig']).to eq(session_config)
+    end
+  end
+
+  it_behaves_like 'authorizing granular token permissions for GraphQL', :validate_ci_config do
+    let(:boundary_object) { project }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+  end
+
+  it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+    :validate_ci_config do
+    let(:boundary_object) { project }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    let(:skipped_data_path) { [:ci_config, :stages, :nodes, 0, :groups, :nodes, 0, :jobs, :nodes, 0, :name] }
+  end
+
+  it_behaves_like 'returning the config to a granular token with validate_ci_config'
+
   it_behaves_like 'a working graphql query' do
     before do
       post_graphql_query
@@ -278,6 +309,7 @@ RSpec.describe 'Query.ciConfig', feature_category: :continuous_integration do
     end
 
     it_behaves_like 'a working graphql query'
+    it_behaves_like 'returning the config to a granular token with validate_ci_config'
 
     it 'returns the correct structure with included files' do
       expect(graphql_data['ciConfig']).to eq(

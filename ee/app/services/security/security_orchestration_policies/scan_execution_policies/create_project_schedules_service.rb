@@ -33,7 +33,9 @@ module Security
         attr_reader :project, :security_policy
 
         def rule_schedules
-          Security::OrchestrationPolicyRuleSchedule.for_scan_execution_policy(security_policy)
+          Security::OrchestrationPolicyRuleSchedule
+            .for_scan_execution_policy(security_policy)
+            .with_configuration
         end
         strong_memoize_attr :rule_schedules
 
@@ -49,7 +51,7 @@ module Security
           rows = rule_schedules.filter_map do |rule_schedule|
             next if rule_schedule.next_run_at.nil?
 
-            capped_time_window = rule_schedule.effective_time_window
+            capped_time_window = rule_schedule.effective_time_window(nil, defer_cap: true)
             delay = capped_time_window.to_i > 0 ? Random.rand(capped_time_window) : 0
 
             {

@@ -1,8 +1,9 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import { createMockSubscription } from 'mock-apollo-client';
-import { GlLink } from '@gitlab/ui';
+import { GlTab } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { RENDER_ALL_SLOTS_TEMPLATE, stubComponent } from 'helpers/stub_component';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import App from '~/merge_request_dashboard/components/app.vue';
@@ -31,7 +32,7 @@ describe('Merge requests app component', () => {
     resolve: jest.fn().mockReturnValue({ href: '/' }),
   };
 
-  function createComponent(lists = null) {
+  function createComponent(lists = null, { filter = '', stubs = {} } = {}) {
     subscriptionHandler = createMockSubscription();
     assigneeQueryMock = jest.fn().mockResolvedValue({
       data: {
@@ -104,17 +105,15 @@ describe('Merge requests app component', () => {
           },
         ],
       },
-      provide: {
-        mergeRequestsSearchDashboardPath: '/search',
-      },
       stubs: {
         MergeRequestsQuery,
         CollapsibleSection,
-        GlLink,
+        SearchList: true,
+        ...stubs,
       },
       mocks: {
         $router,
-        $route: { params: { filter: '' } },
+        $route: { params: { filter } },
       },
     });
   }
@@ -159,30 +158,32 @@ describe('Merge requests app component', () => {
     expect(findCountExplanation().exists()).toBe(false);
   });
 
-  it('renders active count explanation when more than 1 list', async () => {
-    createComponent([
-      [
-        {
-          id: 'assigned',
-          title: 'Assigned merge requests',
-          query: 'assignedMergeRequests',
-          variables: { state: 'opened' },
-        },
-      ],
-      [
-        {
-          id: 'reviewer',
-          title: 'Assigned merge requests',
-          query: 'assignedMergeRequests',
-          variables: { state: 'opened' },
-        },
-      ],
-    ]);
+  describe('when more than 1 list', () => {
+    it('renders active count explanation', async () => {
+      createComponent([
+        [
+          {
+            id: 'assigned',
+            title: 'Assigned merge requests',
+            query: 'assignedMergeRequests',
+            variables: { state: 'opened' },
+          },
+        ],
+        [
+          {
+            id: 'reviewer',
+            title: 'Assigned merge requests',
+            query: 'assignedMergeRequests',
+            variables: { state: 'opened' },
+          },
+        ],
+      ]);
 
-    await waitForPromises();
+      await waitForPromises();
 
-    expect(findMergeRequests()).toHaveLength(2);
-    expect(findCountExplanation().exists()).toBe(true);
+      expect(findMergeRequests()).toHaveLength(2);
+      expect(findCountExplanation().exists()).toBe(true);
+    });
   });
 
   it('does not call $router.push if clicking the current tab', async () => {
@@ -193,70 +194,155 @@ describe('Merge requests app component', () => {
     expect($router.push).not.toHaveBeenCalled();
   });
 
-  it('calls $router.push when clicking different tab to current tab', async () => {
-    createComponent();
+  describe('when clicking different tab to current tab', () => {
+    it('calls $router.push', async () => {
+      createComponent();
 
-    await wrapper.findAllComponentsByTestId('merge-request-dashboard-tab').at(1).vm.$emit('click');
+      await wrapper
+        .findAllComponentsByTestId('merge-request-dashboard-tab')
+        .at(1)
+        .vm.$emit('click');
 
-    expect($router.push).toHaveBeenCalledWith({ path: 'merged' });
+      expect($router.push).toHaveBeenCalledWith({ path: 'merged' });
+    });
+  });
+
+  describe('search tab', () => {
+    const findSearchTab = () => wrapper.findComponentByTestId('merge-request-dashboard-search-tab');
+
+    it('renders a search tab', async () => {
+      createComponent();
+
+      await waitForPromises();
+
+      expect(findSearchTab().exists()).toBe(true);
+    });
+
+    it('pushes the search route with the current user as the default filter', async () => {
+      window.gon.current_username = 'root';
+      createComponent();
+
+      await waitForPromises();
+
+      findSearchTab().vm.$emit('click');
+
+      expect($router.push).toHaveBeenCalledWith({
+        path: 'search',
+        query: { assignee_username: 'root' },
+      });
+    });
+
+    it('stays lazy after being visited so it reloads, unlike the other tabs', async () => {
+      createComponent(null, { filter: 'search' });
+
+      await waitForPromises();
+
+      const activeTab = wrapper.findAllComponentsByTestId('merge-request-dashboard-tab').at(0);
+
+      expect(findSearchTab().props('lazy')).toBe(true);
+
+      activeTab.vm.$emit('click');
+      await waitForPromises();
+      findSearchTab().vm.$emit('click');
+      await waitForPromises();
+
+      expect(activeTab.props('lazy')).toBe(false);
+      expect(findSearchTab().props('lazy')).toBe(true);
+    });
+
+    describe('count badge', () => {
+      const findSearchTabCount = () => wrapper.findByTestId('search-tab-count');
+      const emitCount = async (count) => {
+        wrapper.findComponent({ name: 'SearchList' }).vm.$emit('count-change', count);
+        await waitForPromises();
+      };
+
+      beforeEach(async () => {
+        createComponent(null, {
+          filter: 'search',
+          stubs: { GlTab: stubComponent(GlTab, { template: RENDER_ALL_SLOTS_TEMPLATE }) },
+        });
+        await waitForPromises();
+      });
+
+      it('renders the formatted count only while the search list emits an integer', async () => {
+        expect(findSearchTabCount().exists()).toBe(false);
+
+        await emitCount(0);
+        expect(findSearchTabCount().text()).toBe('0');
+
+        await emitCount(12345);
+        expect(findSearchTabCount().text()).toBe('12,345');
+
+        await emitCount(null);
+        expect(findSearchTabCount().exists()).toBe(false);
+      });
+    });
   });
 
   describe('subscription updates', () => {
-    it('emits refetch.mergeRequests with assignedMergeRequests when current user is an assignee', async () => {
-      createComponent();
+    describe('when current user is an assignee', () => {
+      it('emits `refetch-merge-requests` with assignedMergeRequests', async () => {
+        createComponent();
 
-      await waitForPromises();
+        await waitForPromises();
 
-      subscriptionHandler.next({
-        data: {
-          userMergeRequestUpdated: {
-            id: 1,
-            assignees: {
-              nodes: [
-                {
-                  id: 'gid://gitlab/User/1',
-                },
-              ],
+        subscriptionHandler.next({
+          data: {
+            userMergeRequestUpdated: {
+              id: 1,
+              assignees: {
+                nodes: [
+                  {
+                    id: 'gid://gitlab/User/1',
+                  },
+                ],
+              },
+              author: { id: 'gid://gitlab/User/1' },
+              reviewers: { nodes: [] },
             },
-            author: { id: 'gid://gitlab/User/1' },
-            reviewers: { nodes: [] },
           },
-        },
-      });
+        });
 
-      expect(eventHub.$emit).toHaveBeenCalledWith('refetch.mergeRequests', 'assignedMergeRequests');
-      expect(eventHub.$emit).toHaveBeenCalledWith(
-        'refetch.mergeRequests',
-        'authorOrAssigneeMergeRequests',
-      );
+        expect(eventHub.$emit).toHaveBeenCalledWith(
+          'refetch-merge-requests',
+          'assignedMergeRequests',
+        );
+        expect(eventHub.$emit).toHaveBeenCalledWith(
+          'refetch-merge-requests',
+          'authorOrAssigneeMergeRequests',
+        );
+      });
     });
 
-    it('emits refetch.mergeRequests with assignedMergeRequests when current user is a reviewer', async () => {
-      createComponent();
+    describe('when current user is a reviewer', () => {
+      it('emits `refetch-merge-requests` with assignedMergeRequests', async () => {
+        createComponent();
 
-      await waitForPromises();
+        await waitForPromises();
 
-      subscriptionHandler.next({
-        data: {
-          userMergeRequestUpdated: {
-            id: 1,
-            reviewers: {
-              nodes: [
-                {
-                  id: 'gid://gitlab/User/1',
-                },
-              ],
+        subscriptionHandler.next({
+          data: {
+            userMergeRequestUpdated: {
+              id: 1,
+              reviewers: {
+                nodes: [
+                  {
+                    id: 'gid://gitlab/User/1',
+                  },
+                ],
+              },
+              author: { id: 'gid://gitlab/User/1' },
+              assignees: { nodes: [] },
             },
-            author: { id: 'gid://gitlab/User/1' },
-            assignees: { nodes: [] },
           },
-        },
-      });
+        });
 
-      expect(eventHub.$emit).toHaveBeenCalledWith(
-        'refetch.mergeRequests',
-        'reviewRequestedMergeRequests',
-      );
+        expect(eventHub.$emit).toHaveBeenCalledWith(
+          'refetch-merge-requests',
+          'reviewRequestedMergeRequests',
+        );
+      });
     });
   });
 });

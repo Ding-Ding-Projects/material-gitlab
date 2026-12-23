@@ -15,6 +15,13 @@ module Vulnerabilities
       return if project.blank?
 
       check_class_name.constantize.execute(project)
+
+      Gitlab::AppLogger.info(
+        message: 'Consistency check executed',
+        class_name: check_class_name,
+        gl_project_id: project_id,
+        gl_project_path: project.full_path
+      )
     end
   end
 end

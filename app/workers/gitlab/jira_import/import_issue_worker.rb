@@ -13,7 +13,7 @@ module Gitlab
 
       loggable_arguments 3
 
-      def perform(project_id, jira_issue_id, issue_attributes, waiter_key)
+      def perform(project_id, _jira_issue_id, issue_attributes, waiter_key)
         project = Project.find_by_id(project_id)
         return unless project
 

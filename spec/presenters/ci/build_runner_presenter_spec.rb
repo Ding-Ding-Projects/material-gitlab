@@ -3,9 +3,12 @@
 require 'spec_helper'
 
 RSpec.describe Ci::BuildRunnerPresenter, feature_category: :continuous_integration do
+  using RSpec::Parameterized::TableSyntax
+
   include Ci::PipelineVariableHelpers
 
   let(:presenter) { described_class.new(build) }
+  let(:build) { build_stubbed(:ci_build) }
   let(:archive) { { paths: ['sample.txt'] } }
 
   let(:archive_expectation) do
@@ -18,7 +21,6 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :continuous_integrati
   end
 
   describe '#set_queue_metrics' do
-    let(:build) { create(:ci_build) }
     let(:size) { 10 }
     let(:depth) { 2 }
 
@@ -43,9 +45,17 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :continuous_integrati
     end
   end
 
+  describe '#credentials' do
+    it 'builds the credentials once' do
+      expect(build).to receive(:credentials).once.and_return([])
+
+      2.times { presenter.credentials }
+    end
+  end
+
   describe '#artifacts' do
     context "when option contains archive-type artifacts" do
-      let(:build) { create(:ci_build, options: { artifacts: archive }) }
+      let(:build) { build_stubbed(:ci_build, options: { artifacts: archive }) }
 
       it 'presents correct hash' do
         expect(presenter.artifacts.first).to include(archive_expectation)
@@ -69,7 +79,7 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :continuous_integrati
 
       context 'when artifacts exclude is defined' do
         let(:build) do
-          create(:ci_build, options: { artifacts: { paths: %w[abc], exclude: %w[cde] } })
+          build_stubbed(:ci_build, options: { artifacts: { paths: %w[abc], exclude: %w[cde] } })
         end
 
         it 'includes the list of excluded paths' do
@@ -84,7 +94,7 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :continuous_integrati
 
       context 'when artifacts exclude is not defined' do
         let(:build) do
-          create(:ci_build, options: { artifacts: { paths: %w[abc] } })
+          build_stubbed(:ci_build, options: { artifacts: { paths: %w[abc] } })
         end
 
         it 'does not include an empty list of excluded paths' do
@@ -97,7 +107,7 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :continuous_integrati
       Enums::Ci::JobArtifact.default_file_names.each do |file_type, filename|
         context file_type.to_s do
           let(:report) { { "#{file_type}": [filename] } }
-          let(:build) { create(:ci_build, options: { artifacts: { reports: report } }) }
+          let(:build) { build_stubbed(:ci_build, options: { artifacts: { reports: report } }) }
 
           let(:report_expectation) do
             {
@@ -121,7 +131,7 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :continuous_integrati
       let(:filename) { 'cobertura-coverage.xml' }
       let(:coverage_report) { { path: filename, coverage_format: coverage_format } }
       let(:report) { { coverage_report: coverage_report } }
-      let(:build) { create(:ci_build, options: { artifacts: { reports: report } }) }
+      let(:build) { build_stubbed(:ci_build, options: { artifacts: { reports: report } }) }
 
       let(:expected_coverage_report) do
         {
@@ -145,7 +155,7 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :continuous_integrati
       let(:ds_filename) { 'gl-dependency-scanning-report.json' }
 
       let(:report) { { coverage_report: coverage_report, dependency_scanning: [ds_filename] } }
-      let(:build) { create(:ci_build, options: { artifacts: { reports: report } }) }
+      let(:build) { build_stubbed(:ci_build, options: { artifacts: { reports: report } }) }
 
       let(:expected_coverage_report) do
         {
@@ -174,7 +184,7 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :continuous_integrati
 
     context "when option has both archive and reports specification" do
       let(:report) { { junit: ['junit.xml'] } }
-      let(:build) { create(:ci_build, options: { script: 'echo', artifacts: { **archive, reports: report } }) }
+      let(:build) { build_stubbed(:ci_build, options: { script: 'echo', artifacts: { **archive, reports: report } }) }
 
       let(:report_expectation) do
         {
@@ -202,7 +212,7 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :continuous_integrati
     end
 
     context "when option has no artifact keywords" do
-      let(:build) { create(:ci_build, :no_options) }
+      let(:build) { build_stubbed(:ci_build, :no_options) }
 
       it 'does not present hash' do
         expect(presenter.artifacts).to be_nil
@@ -213,7 +223,7 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :continuous_integrati
   describe '#ref_type' do
     subject { presenter.ref_type }
 
-    let(:build) { create(:ci_build, tag: tag) }
+    let(:build) { build_stubbed(:ci_build, tag: tag) }
     let(:tag) { true }
 
     it 'returns the correct ref type' do
@@ -230,7 +240,7 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :continuous_integrati
   end
 
   describe '#git_depth' do
-    let(:build) { create(:ci_build) }
+    let_it_be_with_refind(:build) { create(:ci_build) }
 
     subject(:git_depth) { presenter.git_depth }
 
@@ -261,9 +271,78 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :continuous_integrati
     end
   end
 
-  describe '#repo_object_format' do
-    let(:build) { create(:ci_build) }
+  describe '#git_depth_source' do
+    let_it_be_with_refind(:build) { create(:ci_build) }
 
+    subject(:git_depth_source) { presenter.git_depth_source }
+
+    it { is_expected.to eq('project_setting') }
+
+    context 'when GIT_DEPTH variable is specified' do
+      before do
+        create_or_replace_pipeline_variables(build.pipeline, { key: 'GIT_DEPTH', value: 1 })
+      end
+
+      it { is_expected.to eq('variable') }
+    end
+
+    context 'when GIT_DEPTH variable is empty' do
+      before do
+        create_or_replace_pipeline_variables(build.pipeline, { key: 'GIT_DEPTH', value: '' })
+      end
+
+      it 'matches the depth sent to the runner' do
+        expect(git_depth_source).to eq('variable')
+        expect(presenter.git_depth).to eq(0)
+      end
+    end
+  end
+
+  describe '#git_strategy' do
+    let_it_be_with_refind(:build) { create(:ci_build) }
+
+    subject(:git_strategy) { presenter.git_strategy }
+
+    where(:variable_value, :allow_git_fetch, :expected) do
+      nil     | true  | 'fetch'
+      nil     | false | 'clone'
+      'none'  | true  | 'none'
+      'empty' | true  | 'empty'
+      'clone' | true  | 'clone'
+      'fetch' | false | 'fetch'
+      'bogus' | true  | 'fetch'
+    end
+
+    with_them do
+      before do
+        build.project.update!(build_allow_git_fetch: allow_git_fetch)
+
+        if variable_value
+          create_or_replace_pipeline_variables(build.pipeline, { key: 'GIT_STRATEGY', value: variable_value })
+        end
+      end
+
+      it { is_expected.to eq(expected) }
+    end
+
+    context 'when GIT_STRATEGY references another variable' do
+      before do
+        build.project.update!(build_allow_git_fetch: false)
+
+        create_or_replace_pipeline_variables(
+          build.pipeline,
+          [{ key: 'GIT_STRATEGY', value: '$MY_STRATEGY' }, { key: 'MY_STRATEGY', value: 'none' }]
+        )
+      end
+
+      it 'returns the expanded value the runner receives' do
+        expect(git_strategy).to eq('none')
+        expect(presenter.runner_variables).to include(a_hash_including(key: 'GIT_STRATEGY', value: 'none'))
+      end
+    end
+  end
+
+  describe '#repo_object_format' do
     subject { presenter.repo_object_format }
 
     it 'delegates the call to #repository_object_format' do
@@ -287,7 +366,7 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :continuous_integrati
     end
 
     context 'when ref is tag' do
-      let(:build) { create(:ci_build, :tag) }
+      let_it_be_with_refind(:build) { create(:ci_build, :tag) }
 
       it 'returns the correct refspecs' do
         is_expected.to contain_exactly(
@@ -357,7 +436,9 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :continuous_integrati
   end
 
   describe '#runner_inputs' do
-    let(:build) { create(:ci_build, options: { inputs: inputs_spec }) }
+    let_it_be(:pipeline) { create(:ci_pipeline) }
+
+    let(:build) { create(:ci_build, pipeline: pipeline, options: { inputs: inputs_spec }) }
 
     let(:inputs_spec) do
       {
@@ -394,7 +475,7 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :continuous_integrati
     end
 
     context 'when the job has no inputs defined' do
-      let(:build) { create(:ci_build, options: nil) }
+      let(:build) { create(:ci_build, pipeline: pipeline, options: nil) }
 
       it 'returns an empty array' do
         expect(presenter.runner_inputs).to eq([])
@@ -529,6 +610,22 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :continuous_integrati
       end
     end
 
+    context 'when a default references another input' do
+      let(:inputs_spec) do
+        {
+          target_env: { type: 'string', default: 'staging' },
+          url: { type: 'string', default: '$[[ inputs.target_env ]].example.com' }
+        }
+      end
+
+      it 'does not interpolate the default' do
+        expect(presenter.runner_inputs).to contain_exactly(
+          { key: :target_env, value: { content: 'staging', type: 'string' } },
+          { key: :url, value: { content: '$[[ inputs.target_env ]].example.com', type: 'string' } }
+        )
+      end
+    end
+
     context 'when a string input has a non-string default' do
       let(:inputs_spec) do
         { text_input: { type: 'string', default: 5 } }
@@ -546,10 +643,9 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :continuous_integrati
     subject(:runner_variables) { presenter.runner_variables }
 
     let_it_be(:project) { create(:project, :repository) }
-
-    let(:sha) { project.repository.commit.sha }
-    let(:pipeline) { create(:ci_pipeline, sha: sha, project: project) }
-    let(:build) { create(:ci_build, pipeline: pipeline) }
+    let_it_be(:sha) { project.repository.commit.sha }
+    let_it_be(:pipeline) { create(:ci_pipeline, sha: sha, project: project) }
+    let_it_be_with_refind(:build) { create(:ci_build, pipeline: pipeline) }
 
     it 'returns an array' do
       is_expected.to be_an_instance_of(Array)
@@ -635,14 +731,29 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :continuous_integrati
   describe '#suspend_options' do
     subject(:suspend_options) { presenter.suspend_options }
 
-    context 'when no suspend options are set' do
-      let(:build) { build_stubbed(:ci_build) }
+    context 'when the build has no job_runtime_environment' do
+      it { is_expected.to be_nil }
+    end
+
+    context 'when ci_suspendable_environment_runner_routing is disabled for the project' do
+      before do
+        stub_feature_flags(ci_suspendable_environment_runner_routing: false)
+        allow(build).to receive(:job_runtime_environment).and_return(
+          build_stubbed(:ci_job_runtime_environment, build: build, suspend_on_success: true,
+            suspend_on_failure: false, runtime_environment: nil)
+        )
+      end
 
       it { is_expected.to be_nil }
     end
 
     context 'when suspend_on_success is set' do
-      let(:build) { build_stubbed(:ci_build, options: { suspend_options: { suspend_on_success: true } }) }
+      before do
+        allow(build).to receive(:job_runtime_environment).and_return(
+          build_stubbed(:ci_job_runtime_environment, build: build, suspend_on_success: true,
+            suspend_on_failure: false, runtime_environment: nil)
+        )
+      end
 
       it 'returns suspend options' do
         expect(suspend_options).to eq(
@@ -653,7 +764,12 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :continuous_integrati
     end
 
     context 'when suspend_on_failure is set' do
-      let(:build) { build_stubbed(:ci_build, options: { suspend_options: { suspend_on_failure: true } }) }
+      before do
+        allow(build).to receive(:job_runtime_environment).and_return(
+          build_stubbed(:ci_job_runtime_environment, build: build, suspend_on_success: false,
+            suspend_on_failure: true, runtime_environment: nil)
+        )
+      end
 
       it 'returns suspend options' do
         expect(suspend_options).to eq(
@@ -663,36 +779,44 @@ RSpec.describe Ci::BuildRunnerPresenter, feature_category: :continuous_integrati
       end
     end
 
-    context 'when environment_key is set' do
-      let(:build) do
-        build_stubbed(:ci_build, options: { suspend_options: { environment_key: 'runner-1/executor-specific-data' } })
+    context 'when runtime_environment_key is set via the linked runtime environment' do
+      let(:runtime_environment) do
+        build_stubbed(:ci_runtime_environment, environment_key: 'runner-1/executor-specific-data')
       end
 
-      it 'returns suspend options with environment_key' do
+      before do
+        allow(build).to receive(:job_runtime_environment).and_return(
+          build_stubbed(:ci_job_runtime_environment, build: build, suspend_on_success: false,
+            suspend_on_failure: false, runtime_environment: runtime_environment)
+        )
+      end
+
+      it 'returns suspend options with runtime_environment_key' do
         expect(suspend_options).to eq(
           suspend_on_success: false,
           suspend_on_failure: false,
-          environment_key: 'runner-1/executor-specific-data'
+          runtime_environment_key: 'runner-1/executor-specific-data'
         )
       end
     end
 
     context 'when all options are set' do
-      let(:build) do
-        build_stubbed(:ci_build, options: {
-          suspend_options: {
-            suspend_on_success: true,
-            suspend_on_failure: true,
-            environment_key: 'runner-1/executor-specific-data'
-          }
-        })
+      let(:runtime_environment) do
+        build_stubbed(:ci_runtime_environment, environment_key: 'runner-1/executor-specific-data')
+      end
+
+      before do
+        allow(build).to receive(:job_runtime_environment).and_return(
+          build_stubbed(:ci_job_runtime_environment, build: build, suspend_on_success: true,
+            suspend_on_failure: true, runtime_environment: runtime_environment)
+        )
       end
 
       it 'returns all suspend options' do
         expect(suspend_options).to eq(
           suspend_on_success: true,
           suspend_on_failure: true,
-          environment_key: 'runner-1/executor-specific-data'
+          runtime_environment_key: 'runner-1/executor-specific-data'
         )
       end
     end

@@ -1,8 +1,10 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import createDefaultClient from '~/lib/graphql';
-import { parseBoolean } from '~/lib/utils/common_utils';
+import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
+import { cacheConfig } from './graphql/cache_config';
 import GovernanceApp from './components/governance_app.vue';
 
 Vue.use(VueApollo);
@@ -22,10 +24,18 @@ export const initGovernanceApp = () => {
     editable,
     aiAuditEventsStorageEnabled,
     aiAuditEventsSettingsPath,
+    aiGovernanceEnabled,
+    permittedTabs,
+    clickHouseEnabled,
+    canRevokeUserAccess,
+    skillguardStatus,
+    policyStorePath,
+    mcpServersAvailable,
+    mcpRegistryUnavailableReason,
   } = el.dataset;
 
   const apolloProvider = new VueApollo({
-    defaultClient: createDefaultClient(),
+    defaultClient: createDefaultClient({}, { cacheConfig }),
   });
 
   return initVueApp({
@@ -43,6 +53,18 @@ export const initGovernanceApp = () => {
           ? true
           : parseBoolean(aiAuditEventsStorageEnabled),
       aiAuditEventsSettingsPath: aiAuditEventsSettingsPath || '',
+      aiGovernanceEnabled:
+        aiGovernanceEnabled === undefined ? true : parseBoolean(aiGovernanceEnabled),
+      permittedTabs: permittedTabs ? JSON.parse(permittedTabs) : [],
+      clickHouseEnabled: parseBoolean(clickHouseEnabled),
+      canRevokeUserAccess: parseBoolean(canRevokeUserAccess),
+      skillguardStatus: skillguardStatus
+        ? convertObjectPropsToCamelCase(JSON.parse(skillguardStatus))
+        : null,
+      policyStorePath: policyStorePath || '',
+      mcpServersAvailable:
+        mcpServersAvailable === undefined ? true : parseBoolean(mcpServersAvailable),
+      mcpRegistryUnavailableReason: mcpRegistryUnavailableReason || '',
       glFeatures: gon.features || {},
     },
     component: GovernanceApp,

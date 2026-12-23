@@ -97,7 +97,7 @@ describe('profile/preferences/components/extensions_marketplace_warning', () => 
           expect(wrapper.emitted('input')).toEqual([[false]]);
         });
 
-        it('opens modal again when value changes', async () => {
+        it('opens modal again after the value is toggled off and on', async () => {
           await setValue(false);
 
           expect(findModal().props('visible')).toBe(false);
@@ -119,7 +119,7 @@ describe('profile/preferences/components/extensions_marketplace_warning', () => 
           expect(wrapper.emitted('input')).toEqual([[false], [true]]);
         });
 
-        it('does not open modal when value changes', async () => {
+        it('does not reopen the modal after the value is toggled off and on', async () => {
           await setValue(false);
 
           expect(findModal().props('visible')).toBe(false);
@@ -141,7 +141,7 @@ describe('profile/preferences/components/extensions_marketplace_warning', () => 
       expect(findModal().props('visible')).toBe(false);
     });
 
-    it('does not open modal when value changes', async () => {
+    it('does not open the modal after the value is toggled off and on', async () => {
       await setValue(false);
 
       expect(findModal().props('visible')).toBe(false);

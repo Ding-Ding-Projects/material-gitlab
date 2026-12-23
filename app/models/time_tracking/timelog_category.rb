@@ -7,7 +7,7 @@ module TimeTracking
 
     self.table_name = "timelog_categories"
 
-    belongs_to :namespace, foreign_key: 'namespace_id'
+    belongs_to :namespace
 
     has_many :timelogs
 

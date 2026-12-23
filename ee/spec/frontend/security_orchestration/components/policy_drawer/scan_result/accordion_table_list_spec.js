@@ -31,6 +31,7 @@ describe('AccordionTableList', () => {
   const findAccordionItem = () => wrapper.findComponent(GlAccordionItem);
   const findTable = () => wrapper.findComponent(GlTableLite);
   const findTableCell = ({ rowIndex, cellIndex, table = 'tbody', cellType = 'td' }) =>
+    // eslint-disable-next-line unicorn/no-array-callback-reference -- Vue Test Utils expects a selector.
     findTable().find(table).findAll('tr').at(rowIndex).findAll(cellType).at(cellIndex);
 
   describe('rendering', () => {
@@ -57,6 +58,28 @@ describe('AccordionTableList', () => {
       expect(
         findTableCell({ rowIndex: 0, cellIndex: 1, table: 'thead', cellType: 'th' }).text(),
       ).toBe('Value');
+    });
+  });
+
+  describe('with a description', () => {
+    beforeEach(() => {
+      createComponent({ props: { description: 'Test description' } });
+    });
+
+    it('renders the description inside the accordion item', () => {
+      expect(
+        findAccordionItem().find('[data-testid="accordion-table-list-description"]').text(),
+      ).toBe('Test description');
+    });
+  });
+
+  describe('without a description', () => {
+    beforeEach(() => {
+      createComponent();
+    });
+
+    it('does not render a description', () => {
+      expect(wrapper.findByTestId('accordion-table-list-description').exists()).toBe(false);
     });
   });
 

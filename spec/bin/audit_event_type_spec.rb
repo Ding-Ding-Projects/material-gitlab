@@ -5,7 +5,7 @@ require 'rspec-parameterized'
 
 load File.expand_path('../../bin/audit-event-type', __dir__)
 
-RSpec.describe 'bin/audit-event-type' do
+RSpec.describe 'bin/audit-event-type', feature_category: :audit_events do
   using RSpec::Parameterized::TableSyntax
 
   describe AuditEventTypeCreator do
@@ -18,8 +18,7 @@ RSpec.describe 'bin/audit-event-type' do
 
     before do
       allow(creator).to receive(:all_audit_event_type_names) { existing_audit_event_types }
-      allow(creator).to receive(:branch_name).and_return('feature-branch')
-      allow(creator).to receive(:editor).and_return(nil)
+      allow(creator).to receive_messages(branch_name: 'feature-branch', editor: nil)
 
       # ignore writes
       allow(File).to receive(:write).and_return(true)
@@ -55,7 +54,7 @@ RSpec.describe 'bin/audit-event-type' do
       end
 
       with_them do
-        it do
+        it 'raises an error explaining why the name is rejected' do
           expect { create_audit_event_type }.to raise_error(ex)
         end
       end
@@ -94,7 +93,7 @@ RSpec.describe 'bin/audit-event-type' do
       end
 
       with_them do
-        it do
+        it 'sets the option to the expected value' do
           options = described_class.parse(Array(argv))
 
           expect(options.public_send(param)).to eq(result)
@@ -172,7 +171,7 @@ RSpec.describe 'bin/audit-event-type' do
       it 'reads saved_to_database from stdin' do
         expect(Readline).to receive(:readline).and_return(saved_to_database)
         expect do
-          expect(described_class.read_saved_to_database).to eq(true)
+          expect(described_class.read_saved_to_database).to be(true)
         end.to output(/Specify whether to persist events to database and JSON logs \[yes, no\]:/).to_stdout
       end
 
@@ -197,7 +196,7 @@ RSpec.describe 'bin/audit-event-type' do
       it 'reads streamed from stdin' do
         expect(Readline).to receive(:readline).and_return(streamed)
         expect do
-          expect(described_class.read_streamed).to eq(true)
+          expect(described_class.read_streamed).to be(true)
         end.to output(/Specify if events should be streamed to external services \(if configured\) \[yes, no\]:/)
                  .to_stdout
       end

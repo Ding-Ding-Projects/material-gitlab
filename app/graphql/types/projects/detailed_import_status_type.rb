@@ -8,6 +8,8 @@ module Types
 
       authorize :read_project
 
+      authorize_granular_token parent_authorizes: :read_project
+
       field :id, ::Types::GlobalIDType[::ProjectImportState],
         description: 'ID of the import state.'
 
@@ -17,12 +19,16 @@ module Types
       field :url, GraphQL::Types::String,
         description: 'Import url.',
         null: true,
-        authorize: :read_project_import
+        authorize: :read_project_import,
+        directives: granular_scope_directive(
+          permissions: :read_project_import, boundary: :project, boundary_type: :project)
 
       field :last_error, GraphQL::Types::String,
         description: 'Last error of the import.',
         null: true,
-        authorize: :read_import_error
+        authorize: :read_import_error,
+        directives: granular_scope_directive(
+          permissions: :read_project_import, boundary: :project, boundary_type: :project)
 
       field :last_update_at, Types::TimeType,
         description: 'Time of the last update.'

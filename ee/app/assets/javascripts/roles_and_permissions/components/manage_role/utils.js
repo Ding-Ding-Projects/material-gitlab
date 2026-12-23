@@ -16,6 +16,13 @@ export const getCustomPermissionsTreeTemplate = () => [
     ],
   },
   {
+    name: s__('MemberRole|Container image'),
+    permissions: [
+      { value: 'PUSH_CONTAINER_IMAGE', children: [{ value: 'PULL_CONTAINER_IMAGE' }] },
+      { value: 'READ_CONTAINER_REGISTRY_PROTECTION_RULE' },
+    ],
+  },
+  {
     name: s__('MemberRole|Continuous delivery'),
     permissions: [{ value: 'MANAGE_DEPLOY_TOKENS' }, { value: 'ADMIN_PROTECTED_ENVIRONMENTS' }],
   },
@@ -27,6 +34,7 @@ export const getCustomPermissionsTreeTemplate = () => [
     name: __('Groups and projects'),
     permissions: [
       { value: 'ADMIN_GROUP_MEMBER' },
+      { value: 'ARCHIVE_SUBGROUP' },
       { value: 'REMOVE_GROUP' },
       { value: 'ARCHIVE_PROJECT' },
       { value: 'REMOVE_PROJECT' },
@@ -39,6 +47,10 @@ export const getCustomPermissionsTreeTemplate = () => [
   {
     name: __('Integrations'),
     permissions: [{ value: 'ADMIN_INTEGRATIONS' }],
+  },
+  {
+    name: s__('MemberRole|Package registry'),
+    permissions: [{ value: 'READ_PACKAGE_PROTECTION_RULE' }],
   },
   {
     name: __('Runner'),
@@ -82,7 +94,17 @@ export const getCustomPermissionsTreeTemplate = () => [
     name: __('Vulnerability management'),
     permissions: [
       { value: 'READ_DEPENDENCY' },
-      { value: 'ADMIN_VULNERABILITY', children: [{ value: 'READ_VULNERABILITY' }] },
+      {
+        value: 'ADMIN_VULNERABILITY',
+        // includedInParent: the parent also grants it, so selecting the parent selects it too.
+        // These must not require ADMIN_VULNERABILITY, or deselecting it would deselect them all.
+        children: [
+          { value: 'READ_VULNERABILITY' },
+          { value: 'UPDATE_VULNERABILITY_SEVERITY', includedInParent: true },
+          { value: 'UPDATE_VULNERABILITY_STATUS', includedInParent: true },
+          { value: 'DISMISS_VULNERABILITY', includedInParent: true },
+        ],
+      },
     ],
   },
   {
@@ -118,6 +140,16 @@ const getPermissionsLookup = (categories) => {
   return keyBy(permissions, (p) => p.value);
 };
 
+// A placeholder without a matching permission is removed, and its children move up a level.
+const removePlaceholders = (permissions = []) =>
+  flatMap(permissions, ({ children, ...permission }) => {
+    const childPermissions = removePlaceholders(children);
+
+    if (!permission.name) return childPermissions;
+
+    return childPermissions.length ? { ...permission, children: childPermissions } : permission;
+  });
+
 // Project the permissions onto the template and return the permissions tree.
 export const getPermissionsTree = (template, permissions) => {
   const lookup = getPermissionsLookup(template);
@@ -139,6 +171,9 @@ export const getPermissionsTree = (template, permissions) => {
   if (unknownPermissions.length) {
     template.push({ name: __('Other'), permissions: unknownPermissions });
   }
-  // Remove categories where all the permissions are only placeholders.
-  return template.filter((category) => category.permissions.some((permission) => permission.name));
+  // Remove the placeholders, for example a permission the backend doesn't load yet, then remove the
+  // categories left empty.
+  return template
+    .map((category) => ({ ...category, permissions: removePlaceholders(category.permissions) }))
+    .filter((category) => category.permissions.length);
 };

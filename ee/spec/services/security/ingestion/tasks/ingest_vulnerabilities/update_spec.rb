@@ -66,14 +66,5 @@ RSpec.describe Security::Ingestion::Tasks::IngestVulnerabilities::Update, featur
          .and change { vulnerability_1.finding_id }.to(new_finding_1.id)
          .and not_change { vulnerability_2.attributes }
     end
-
-    it 'orders the update values by vulnerability_id to keep a consistent row lock order' do
-      finding_map_1.vulnerability_id = 200
-      finding_map_2.vulnerability_id = 100
-
-      ordered_ids = service_object.send(:attributes).map { |attrs| attrs[:id] }
-
-      expect(ordered_ids).to eq([100, 200])
-    end
   end
 end

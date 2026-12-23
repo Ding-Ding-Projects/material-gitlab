@@ -15,6 +15,11 @@ RSpec.describe 'Project active tab', :js, feature_category: :groups_and_projects
       stub_licensed_features(insights: true)
 
       visit project_insights_path(project)
+
+      # Wait for Insights chart skeletons to clear so background
+      # CSRF calls via POST /insights/query aren't bound to the next test
+      find_by_testid('insights-charts')
+      page.has_no_css?('[data-testid="skeleton-chart-bar"]')
     end
 
     it_behaves_like 'page has active tab', _('Analyze')
@@ -33,33 +38,36 @@ RSpec.describe 'Project active tab', :js, feature_category: :groups_and_projects
   end
 
   context 'on project CI/CD' do
-    context 'browsing Pipelines tabs' do
+    context 'when browsing Pipelines tabs' do
       let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
 
-      context 'Security tab' do
+      context 'on the Security tab' do
         before do
           visit security_project_pipeline_path(project, pipeline)
         end
 
-        it_behaves_like 'page has active tab', _('Build')
+        it_behaves_like 'page has active tab', 'Pinned'
+        it_behaves_like 'page has collapsed active tab', _('Build')
         it_behaves_like 'page has active sub tab', _('Pipelines')
       end
 
-      context 'Licenses tab' do
+      context 'on the Licenses tab' do
         before do
           visit licenses_project_pipeline_path(project, pipeline)
         end
 
-        it_behaves_like 'page has active tab', _('Build')
+        it_behaves_like 'page has active tab', 'Pinned'
+        it_behaves_like 'page has collapsed active tab', _('Build')
         it_behaves_like 'page has active sub tab', _('Pipelines')
       end
 
-      context 'Code Quality tab' do
+      context 'on the Code Quality tab' do
         before do
           visit codequality_report_project_pipeline_path(project, pipeline)
         end
 
-        it_behaves_like 'page has active tab', _('Build')
+        it_behaves_like 'page has active tab', 'Pinned'
+        it_behaves_like 'page has collapsed active tab', _('Build')
         it_behaves_like 'page has active sub tab', _('Pipelines')
       end
     end

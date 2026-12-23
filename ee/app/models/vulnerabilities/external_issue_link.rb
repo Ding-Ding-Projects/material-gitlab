@@ -2,8 +2,6 @@
 
 module Vulnerabilities
   class ExternalIssueLink < ::SecApplicationRecord
-    include EachBatch
-
     # Jira API limits reconcileIssues to 50 items max
     # https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-search/#api-rest-api-3-search-jql-get
     RECONCILE_ISSUE_LIMIT = 50

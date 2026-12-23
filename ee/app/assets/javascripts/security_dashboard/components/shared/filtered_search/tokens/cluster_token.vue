@@ -9,6 +9,7 @@ import SearchSuggestion from '../components/search_suggestion.vue';
 import { ALL_ID as ALL_CLUSTER_VALUE } from '../constants';
 
 export default {
+  name: 'ClusterToken',
   components: {
     GlFilteredSearchToken,
     GlLoadingIcon,
@@ -54,7 +55,7 @@ export default {
           gid: c.id,
         })) || [],
       error() {
-        createAlert({ message: this.$options.i18n.loadingError });
+        createAlert({ message: s__('SecurityOrchestration|Failed to load cluster agents.') });
       },
     },
   },
@@ -87,9 +88,6 @@ export default {
         maxOptionsShown: 2,
       });
     },
-    isAgentDashboard() {
-      return Boolean(this.agentName);
-    },
     isLoading() {
       return this.$apollo.queries.clusterAgents.loading;
     },
@@ -120,10 +118,6 @@ export default {
     isClusterSelected(name) {
       return this.selected.includes(name);
     },
-  },
-  i18n: {
-    label: s__('SecurityReports|Cluster'),
-    loadingError: s__('SecurityOrchestration|Failed to load cluster agents.'),
   },
 };
 </script>

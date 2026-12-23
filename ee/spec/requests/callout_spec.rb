@@ -8,7 +8,7 @@ RSpec.describe 'callout alerts', feature_category: :navigation do
   describe 'new_user_signups_cap_reached', :do_not_mock_admin_mode_setting do
     let_it_be(:user) { create(:admin) }
 
-    let(:billable_users) { [double(:billable_user)] }
+    let(:billable_users) { [instance_double(User)] }
     let(:help_page_href) { help_page_path('administration/settings/sign_up_restrictions.md') }
     let(:expected_content) { 'Your instance has reached its user cap' }
 

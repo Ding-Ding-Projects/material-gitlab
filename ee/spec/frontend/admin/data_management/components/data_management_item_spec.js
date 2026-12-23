@@ -1,14 +1,14 @@
 import { shallowMount } from '@vue/test-utils';
 import models from 'test_fixtures/api/admin/data_management/snippet_repositories.json';
 import DataManagementItem from 'ee/admin/data_management/components/data_management_item.vue';
-import GeoListItem from 'ee/geo_shared/list/components/geo_list_item.vue';
+import GeoListItem from 'ee/geo_domain/list/components/geo_list_item.vue';
 import { MOCK_MODEL_TYPES } from 'ee_jest/admin/data_management/mock_data';
 import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
 import { createAlert } from '~/alert';
 import { putModelAction } from 'ee/api/data_management_api';
 import showToast from '~/vue_shared/plugins/global_toast';
 import waitForPromises from 'helpers/wait_for_promises';
-import { VERIFICATION_STATUS_STATES } from 'ee/geo_shared/constants';
+import { VERIFICATION_STATUS_STATES } from 'ee/geo_domain/constants';
 import { joinPaths } from '~/lib/utils/url_utility';
 
 jest.mock('~/alert');

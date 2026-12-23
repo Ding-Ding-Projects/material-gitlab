@@ -528,7 +528,7 @@ RSpec.describe WorkItems::TypesFramework::SystemDefined::Type, feature_category:
     end
 
     context 'when the widget class is not supported' do
-      let(:unsupported_widget_class) { WorkItems::Widgets::EmailParticipants }
+      let(:unsupported_widget_class) { WorkItems::Widgets::Designs }
 
       it 'returns false' do
         expect(type.supports_widget?(resource_parent, unsupported_widget_class)).to be false
@@ -810,11 +810,13 @@ RSpec.describe WorkItems::TypesFramework::SystemDefined::Type, feature_category:
     end
 
     describe '#use_legacy_view?' do
+      let(:resource_parent) { build(:project) }
+
       context 'when configuration_class uses legacy view' do
         it 'returns true' do
           allow(configuration_class).to receive(:use_legacy_view?).and_return(true)
 
-          expect(type.use_legacy_view?).to be true
+          expect(type.use_legacy_view?(resource_parent)).to be true
         end
       end
 
@@ -822,7 +824,7 @@ RSpec.describe WorkItems::TypesFramework::SystemDefined::Type, feature_category:
         it 'returns false' do
           allow(configuration_class).to receive(:use_legacy_view?).and_return(false)
 
-          expect(type.use_legacy_view?).to be false
+          expect(type.use_legacy_view?(resource_parent)).to be false
         end
       end
 
@@ -830,7 +832,7 @@ RSpec.describe WorkItems::TypesFramework::SystemDefined::Type, feature_category:
         it 'returns false as default' do
           allow(configuration_class).to receive(:use_legacy_view?).and_return(nil)
 
-          expect(type.use_legacy_view?).to be false
+          expect(type.use_legacy_view?(resource_parent)).to be false
         end
       end
     end
@@ -857,32 +859,6 @@ RSpec.describe WorkItems::TypesFramework::SystemDefined::Type, feature_category:
           allow(configuration_class).to receive(:can_promote_to_objective?).and_return(nil)
 
           expect(type.can_promote_to_objective?).to be false
-        end
-      end
-    end
-
-    describe '#show_project_selector?' do
-      context 'when configuration_class shows project selector' do
-        it 'returns true' do
-          allow(configuration_class).to receive(:show_project_selector?).and_return(true)
-
-          expect(type.show_project_selector?).to be true
-        end
-      end
-
-      context 'when configuration_class does not show project selector' do
-        it 'returns false' do
-          allow(configuration_class).to receive(:show_project_selector?).and_return(false)
-
-          expect(type.show_project_selector?).to be false
-        end
-      end
-
-      context 'when configuration_class does not respond to show_project_selector?' do
-        it 'returns true as default' do
-          allow(configuration_class).to receive(:show_project_selector?).and_return(nil)
-
-          expect(type.show_project_selector?).to be true
         end
       end
     end
@@ -1110,13 +1086,6 @@ RSpec.describe WorkItems::TypesFramework::SystemDefined::Type, feature_category:
       ticket: true
     }
 
-    it_behaves_like 'work item type configuration', :show_project_selector?, {
-      issue: true,
-      task: true,
-      incident: true,
-      ticket: true
-    }
-
     it_behaves_like 'work item type configuration', :can_be_conversion_target?, {
       issue: true,
       task: true,
@@ -1149,14 +1118,20 @@ RSpec.describe WorkItems::TypesFramework::SystemDefined::Type, feature_category:
       issue: false,
       task: false,
       incident: true,
-      ticket: true
-    }
+      ticket: false
+    }, nil
+
+    context 'when resource_parent is an organization' do
+      it 'returns false for ticket' do
+        expect(described_class.find_by_type(:ticket).use_legacy_view?(build(:organization))).to be(false)
+      end
+    end
 
     it_behaves_like 'work item type configuration', :supports_move_action?, {
       issue: true,
       task: false,
       incident: false,
-      ticket: false
+      ticket: true
     }
 
     it_behaves_like 'work item type configuration', :can_promote_to_objective?, {

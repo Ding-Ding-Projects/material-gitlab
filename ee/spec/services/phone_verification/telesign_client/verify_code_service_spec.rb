@@ -3,9 +3,6 @@
 require 'spec_helper'
 
 RSpec.describe PhoneVerification::TelesignClient::VerifyCodeService, feature_category: :system_access do
-  let(:telesign_customer_xid) { 'foo' }
-  let(:telesign_api_key) { 'bar' }
-
   let(:user) { build(:user) }
   let(:telesign_reference_xid) { '360F69274E0813049191FB5A94308801' }
   let(:verification_code) { '123456' }

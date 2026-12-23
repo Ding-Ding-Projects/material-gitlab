@@ -5,8 +5,13 @@ module Resolvers
     module DevopsAdoption
       class EnabledNamespacesResolver < BaseResolver
         include Gitlab::Graphql::Authorize::AuthorizeResource
-        include Gitlab::Allowable
         include LooksAhead
+
+        authorize_granular_token permissions: :read_devops_adoption,
+          boundaries: [
+            { boundary_argument: :display_namespace_id, boundary_type: :group },
+            { boundary: :instance, boundary_type: :instance, assignable_when: [:admin] }
+          ]
 
         type Types::Analytics::DevopsAdoption::EnabledNamespaceType.connection_type, null: true
 
@@ -38,15 +43,12 @@ module Resolvers
         end
 
         def authorize_global!
-          unless can?(current_user, :view_instance_devops_adoption)
-            raise_resource_not_available_error!
-          end
+          raise_resource_not_available_error! unless Ability.allowed?(current_user, :read_devops_adoption)
         end
 
         def authorize_with_namespace!(display_namespace)
-          unless can?(current_user, :view_group_devops_adoption, display_namespace)
-            raise_resource_not_available_error!
-          end
+          raise_resource_not_available_error! unless Ability.allowed?(current_user, :read_devops_adoption,
+            display_namespace)
         end
       end
     end

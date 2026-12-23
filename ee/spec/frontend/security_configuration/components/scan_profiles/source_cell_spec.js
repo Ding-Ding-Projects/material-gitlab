@@ -86,17 +86,40 @@ describe('SourceCell', () => {
       expect(findPopover().exists()).toBe(false);
     });
 
-    it('shows "No profile applied" when the analyzer status has no source', () => {
-      createWrapper({ item: projectWithSource(null) });
+    it('matches the SKILL_ANALYZER analyzer status for the SKILL_ANALYZER scanner', () => {
+      createWrapper({
+        item: {
+          ...mockProject,
+          securityScanProfiles: [],
+          analyzerStatuses: [
+            { ...mockProjectAnalyzerStatus, analyzerType: 'SKILL_ANALYZER', source: 'YML' },
+          ],
+        },
+        scannerKey: 'SKILL_ANALYZER',
+      });
 
-      expect(rowText()).toContain('No profile applied');
-      expect(findPopover().exists()).toBe(false);
+      expect(rowText()).toContain('YAML configuration');
     });
 
-    it('treats an analyzer source of SECURITY_SCAN_PROFILES as no source when no profile is attached', () => {
-      createWrapper({ item: projectWithSource('SECURITY_SCAN_PROFILES') });
+    describe('when the analyzer status has no source', () => {
+      beforeEach(() => {
+        createWrapper({ item: projectWithSource(null) });
+      });
 
-      expect(rowText()).toContain('No profile applied');
+      it('shows "No profile applied"', () => {
+        expect(rowText()).toContain('No profile applied');
+        expect(findPopover().exists()).toBe(false);
+      });
+    });
+
+    describe('when no profile is attached', () => {
+      beforeEach(() => {
+        createWrapper({ item: projectWithSource('SECURITY_SCAN_PROFILES') });
+      });
+
+      it('treats an analyzer source of SECURITY_SCAN_PROFILES as no source', () => {
+        expect(rowText()).toContain('No profile applied');
+      });
     });
   });
 
@@ -130,7 +153,7 @@ describe('SourceCell', () => {
       it('lists each source with its full label inside the popover', () => {
         const items = findPopover().findAll('li');
         expect(items).toHaveLength(2);
-        expect(items.at(0).text()).toBe(`${mockScanner.name} configuration profile`);
+        expect(items.at(0).text()).toBe(mockScanner.name);
         expect(items.at(1).text()).toBe('Scan execution policy');
       });
     });
@@ -141,6 +164,40 @@ describe('SourceCell', () => {
       expect(findSourcesCount().exists()).toBe(false);
       expect(rowText()).toContain(mockScanner.name);
       expect(findAnalyzerSource().text()).toBe('Configuration profile');
+    });
+  });
+
+  describe('when the project has several profiles of the scan type', () => {
+    const customProfile = {
+      ...mockScanner,
+      id: 'gid://gitlab/Security::ScanProfile/3',
+      name: 'Custom Secret Detection Profile',
+      gitlabRecommended: false,
+    };
+
+    beforeEach(() => {
+      createWrapper({
+        item: {
+          ...projectWithProfileAndSource('YML'),
+          securityScanProfiles: [mockScanner, customProfile, mockScanner2],
+        },
+      });
+    });
+
+    it('shows a source for each profile', () => {
+      expect(findSourcesCount().text()).toBe('3 sources');
+    });
+
+    it('shows each category without duplicates', () => {
+      expect(findAnalyzerSource().text()).toBe('Profile, YAML');
+    });
+
+    it('renders each profile inside the popover', () => {
+      expect(
+        findPopover()
+          .findAll('li')
+          .wrappers.map((item) => item.text()),
+      ).toEqual([mockScanner.name, customProfile.name, 'YAML configuration']);
     });
   });
 

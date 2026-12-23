@@ -6,7 +6,6 @@ module Search
       include ::Gitlab::Loggable
 
       CACHE_TIMEOUT = 5.minutes
-      DEFAULT_UTILIZATION = 0
       HEAP_FACTOR = 0.8
       HEAP_THRESHOLD = 90
       LOAD_FACTOR = 1

@@ -25,19 +25,33 @@ describe('SeverityToken', () => {
     });
   });
 
-  it('renders only icon when `iconOnly` prop is set to `true`', () => {
-    const severity = INCIDENT_SEVERITY.CRITICAL;
-    createComponent({ severity, iconOnly: true });
-    expect(findIcon().classes()).toContain(`icon-${severity.icon}`);
-    expect(findIcon().attributes('name')).toBe(`severity-${severity.icon}`);
-    expect(wrapper.text()).toBe('');
+  describe('when `iconOnly` prop is set to `true`', () => {
+    let severity;
+
+    beforeEach(() => {
+      severity = INCIDENT_SEVERITY.CRITICAL;
+      createComponent({ severity, iconOnly: true });
+    });
+
+    it('renders only icon', () => {
+      expect(findIcon().classes()).toContain(`icon-${severity.icon}`);
+      expect(findIcon().attributes('name')).toBe(`severity-${severity.icon}`);
+      expect(wrapper.text()).toBe('');
+    });
   });
 
   describe('icon size', () => {
-    it('renders the icon in default size when other is not specified', () => {
-      const severity = INCIDENT_SEVERITY.HIGH;
-      createComponent({ severity });
-      expect(findIcon().attributes('size')).toBe('12');
+    describe('when iconSize is not specified', () => {
+      let severity;
+
+      beforeEach(() => {
+        severity = INCIDENT_SEVERITY.HIGH;
+        createComponent({ severity });
+      });
+
+      it('renders the icon in default size', () => {
+        expect(findIcon().attributes('size')).toBe('12');
+      });
     });
 
     it('renders the icon in provided size', () => {

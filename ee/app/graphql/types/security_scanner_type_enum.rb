@@ -5,7 +5,7 @@ module Types
     graphql_name 'SecurityScannerType'
     description 'The type of the security scanner'
 
-    Enums::Security.analyzer_types.each_key do |scanner|
+    Enums::Security.analyzer_types.except(:skillguard).each_key do |scanner|
       upcase_type = scanner.upcase.to_s
       human_type = case scanner
                    when :dast, :sast then upcase_type
@@ -17,5 +17,10 @@ module Types
 
       value upcase_type, description: "#{human_type} scanner"
     end
+
+    # The value stays 'SKILLGUARD' because ProjectSecurityScannersInformation returns upcased analyzer names.
+    value 'SKILL_ANALYZER',
+      value: 'SKILLGUARD',
+      description: 'Skill Analyzer scanner.'
   end
 end

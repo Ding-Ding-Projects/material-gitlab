@@ -33,7 +33,13 @@ RSpec.shared_examples 'PyPI package creation' do |user_type, status, add_member 
 
     context 'with a pre-existing file' do
       it 'rejects the duplicated file' do
-        existing_package = create(:pypi_package, name: base_params[:name], version: base_params[:version], project: project)
+        existing_package = create(
+          :pypi_package,
+          without_package_files: true,
+          name: base_params[:name],
+          version: base_params[:version],
+          project: project
+        )
         create(:package_file, :pypi, package: existing_package, file_name: params[:content].original_filename)
 
         expect { subject }
@@ -65,7 +71,7 @@ RSpec.shared_examples 'PyPI package creation' do |user_type, status, add_member 
 
     context 'with object storage enabled' do
       let(:tmp_object) do
-        fog_connection.directories.new(key: 'packages').files.create( # rubocop:disable Rails/SaveBang
+        fog_connection.directories.new(key: 'packages').files.create( # rubocop:disable Rails/SaveBang -- Fog's `files.create` is not an ActiveRecord method
           key: "tmp/uploads/#{file_name}",
           body: 'content'
         )
@@ -191,7 +197,7 @@ end
 
 RSpec.shared_examples 'rejects PyPI access with unknown project id' do
   context 'with an unknown project' do
-    let(:project) { double('access', id: 1234567890) }
+    let(:project) { instance_double(Project, id: 1234567890) }
 
     it_behaves_like 'unknown PyPI scope id'
   end
@@ -199,7 +205,7 @@ end
 
 RSpec.shared_examples 'rejects PyPI access with unknown group id' do
   context 'with an unknown project' do
-    let(:group) { double('access', id: 1234567890) }
+    let(:group) { instance_double(Group, id: 1234567890) }
 
     it_behaves_like 'unknown PyPI scope id'
   end
@@ -303,7 +309,6 @@ RSpec.shared_examples 'pypi simple API endpoint' do
       end
 
       before do
-        stub_feature_flags(dependency_firewall_phase1: false)
         allow_fetch_cascade_application_setting(attribute: "pypi_package_requests_forwarding", return_value: forward)
       end
 

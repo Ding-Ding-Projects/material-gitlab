@@ -44,7 +44,8 @@ module QA
       #
       # @return [Boolean] true if the resource returns HTTP status code 200
       def exists?(**args)
-        request = Runtime::API::Request.new(api_client, api_get_path)
+        path = "#{api_get_path}#{query_parameters_to_string(query_parameters)}"
+        request = Runtime::API::Request.new(api_client, path)
         response = get(request.url, args)
 
         response.code == HTTP_STATUS_OK
@@ -236,13 +237,33 @@ module QA
       #   wait_for_resource_availability(resource_web_url(create(:issue)))
       def wait_for_resource_availability(resource_web_url)
         return unless Runtime::Address.valid?(resource_web_url)
+        # GET /graphql carries no query, so it cannot confirm anything
+        return if defines_get? && api_get_path == '/graphql'
 
-        Support::Retrier.retry_until(sleep_interval: 3, max_attempts: 5, raise_on_failure: false) do
-          # Until path based routing is supported in cells authenticated get requests are required
-          response_check = QA::Runtime::Env.running_against_cell? ? api_get_from(api_get_path) : get(resource_web_url)
+        response_check = nil
+        available = Support::Retrier.retry_until(sleep_interval: 3, max_attempts: 5, raise_on_failure: false) do
+          response_check = get(availability_check_url(resource_web_url))
+
           Runtime::Logger.debug("Resource availability check for #{resource_web_url} ... #{response_check.code}")
           response_check.code == HTTP_STATUS_OK
         end
+
+        # Elsewhere an unavailable resource is only logged. On a cell it fails the fabrication.
+        return if available || !QA::Runtime::Env.running_against_cell?
+
+        raise(ResourceNotFoundError, <<~MSG.strip)
+          #{self.class.name} at #{resource_web_url} is not available (#{response_check.code}).
+          #{QA::Support::Loglinking.failure_metadata(response_check.headers[:x_request_id])}
+        MSG
+      end
+
+      # Unauthenticated requests are rate limited per IP, and cells need authenticated
+      # requests until they support path-based routing
+      def availability_check_url(resource_web_url)
+        return resource_web_url unless defines_get?
+
+        path = "#{api_get_path}#{query_parameters_to_string(query_parameters)}"
+        Runtime::API::Request.new(api_client, path).url
       end
 
       def extract_graphql_id(item)

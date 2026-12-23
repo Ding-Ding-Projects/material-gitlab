@@ -16,14 +16,19 @@ const EXPLORE_SUGGESTIONS = {
   ],
   user: [s__('Orbit|What did this user author?'), s__('Orbit|Which groups are they in?')],
   mergerequest: [s__('Orbit|Who reviewed this?'), s__('Orbit|What issues does this close?')],
-  workitem: [s__('Orbit|Who is assigned?'), s__('Orbit|What MRs reference this?')],
-  pipeline: [s__('Orbit|Who triggered this pipeline?'), s__('Orbit|Which MR is this for?')],
-  vulnerability: [s__('Orbit|Which project is affected?'), s__('Orbit|What MR fixes this?')],
+  workitem: [s__('Orbit|Who is assigned?'), s__('Orbit|What merge requests reference this?')],
+  pipeline: [
+    s__('Orbit|Who triggered this pipeline?'),
+    s__('Orbit|Which merge request is this for?'),
+  ],
+  vulnerability: [
+    s__('Orbit|Which project is affected?'),
+    s__('Orbit|What merge request fixes this?'),
+  ],
 };
 
 export default defineComponent({
   name: 'ExplorerNodeSidebar',
-  compatConfig: { MODE: 3 },
   components: {
     GlButton,
     GlIcon,
@@ -91,7 +96,7 @@ export default defineComponent({
 
 <template>
   <div
-    class="gl-z-20 gl-w-72 gl-absolute gl-right-3 gl-top-3 gl-max-h-62 gl-overflow-y-auto gl-rounded-lg gl-bg-subtle"
+    class="gl-w-72 gl-max-h-62 gl-overflow-y-auto gl-rounded-lg gl-bg-subtle"
     data-testid="explorer-node-sidebar"
   >
     <div class="gl-flex gl-items-center gl-justify-between gl-px-3 gl-py-2">
@@ -112,7 +117,7 @@ export default defineComponent({
       <div class="gl-mb-2 gl-flex gl-items-center gl-gap-2">
         <router-link
           :to="schemaRoute"
-          class="gl-flex gl-cursor-pointer gl-items-center gl-gap-2 gl-rounded-base gl-border-1 gl-border-solid gl-border-default gl-bg-default gl-px-2 gl-py-1 gl-text-sm gl-text-default hover:gl-bg-strong"
+          class="gl-flex gl-cursor-pointer gl-items-center gl-gap-2 gl-rounded-md gl-border-1 gl-border-solid gl-border-default gl-bg-default gl-px-2 gl-py-1 gl-text-sm gl-text-default hover:gl-bg-strong"
           data-testid="sidebar-node-type"
         >
           <gl-icon v-if="typeIcon" :name="typeIcon" :size="12" :style="{ color: nodeTypeColor }" />

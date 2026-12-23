@@ -24,6 +24,10 @@ RSpec.describe Resolvers::Namespaces::WorkItemsResolver, feature_category: :team
       expect(resolve_items(project_namespace, { iid: project_work_item_1.iid })).to contain_exactly(project_work_item_1)
     end
 
+    it 'does not raise for an iid that does not exist' do
+      expect { resolve_items(project_namespace, { iid: non_existing_record_iid }).to_a }.not_to raise_error
+    end
+
     it 'filters out group level args' do
       # Expect that the include_ancestors param has been filtered out
       expect(::WorkItems::WorkItemsFinder).to receive(:new).with(current_user, {}).and_call_original

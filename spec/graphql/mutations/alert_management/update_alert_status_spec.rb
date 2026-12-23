@@ -12,7 +12,7 @@ RSpec.describe Mutations::AlertManagement::UpdateAlertStatus, feature_category: 
   let(:new_status) { Types::AlertManagement::StatusEnum.values['ACKNOWLEDGED'].value }
   let(:args) { { status: new_status, project_path: project.full_path, iid: alert.iid } }
 
-  specify { expect(described_class).to require_graphql_authorizations(:update_alert_management_alert) }
+  specify { expect(described_class).to require_graphql_authorizations(:update_alert) }
 
   describe '#resolve' do
     subject(:resolve) { mutation_for(project, current_user).resolve(**args) }
@@ -52,10 +52,7 @@ RSpec.describe Mutations::AlertManagement::UpdateAlertStatus, feature_category: 
             allow(finder).to receive(:execute).and_return([alert])
           end
 
-          allow(alert).to receive(:save).and_return(false)
-          allow(alert).to receive(:errors).and_return(
-            double(full_messages: %w[foo bar], :[] => nil)
-          )
+          allow(alert).to receive_messages(save: false, errors: double(full_messages: %w[foo bar], :[] => nil))
           expect(resolve).to eq(
             alert: alert,
             errors: ['foo and bar']
@@ -76,7 +73,7 @@ RSpec.describe Mutations::AlertManagement::UpdateAlertStatus, feature_category: 
     end
 
     it 'raises an error if the resource is not accessible to the user' do
-      expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+      expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
     end
   end
 

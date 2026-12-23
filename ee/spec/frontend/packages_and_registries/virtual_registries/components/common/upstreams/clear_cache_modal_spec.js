@@ -67,19 +67,19 @@ describe('UpstreamClearCacheModal', () => {
       createComponent();
     });
 
-    it('emits canceled event when modal is canceled', () => {
+    it('emits canceled event on modal cancel', () => {
       findModal().vm.$emit('canceled');
 
       expect(wrapper.emitted('canceled')).toHaveLength(1);
     });
 
-    it('emits primary event when modal primary action is triggered', () => {
+    it('emits primary event on modal primary action', () => {
       findModal().vm.$emit('primary');
 
       expect(wrapper.emitted('primary')).toHaveLength(1);
     });
 
-    it('emits change event when modal visibility changes', () => {
+    it('emits change event on modal visibility change', () => {
       findModal().vm.$emit('change', true);
 
       expect(wrapper.emitted('change')).toEqual([[true]]);

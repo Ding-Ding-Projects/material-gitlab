@@ -37,10 +37,15 @@ describe('rankSearchResults', () => {
     expect(run(catalog, 'plan')).toEqual(['analytics', 'ci']);
   });
 
-  it('does not surface an item twice when it matches both endpoint and title', () => {
-    const catalog = [item('repo', 'Repository', 'code')];
+  describe('when an item matches both endpoint and title', () => {
+    let catalog;
+    beforeEach(() => {
+      catalog = [item('repo', 'Repository', 'code')];
+    });
 
-    expect(run(catalog, 'repo', ['repo'])).toEqual(['repo']);
+    it('does not surface an item twice', () => {
+      expect(run(catalog, 'repo', ['repo'])).toEqual(['repo']);
+    });
   });
 
   it('drops endpoint ids with no catalog entry', () => {

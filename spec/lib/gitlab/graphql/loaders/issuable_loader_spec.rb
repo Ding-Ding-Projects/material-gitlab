@@ -2,8 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Graphql::Loaders::IssuableLoader do
-  subject { described_class.new(parent, finder) }
+RSpec.describe Gitlab::Graphql::Loaders::IssuableLoader, feature_category: :api do
+  subject(:loader) { described_class.new(parent, finder) }
 
   let(:params) { HashWithIndifferentAccess.new }
   let(:finder_params) { finder.params.to_h.with_indifferent_access }
@@ -35,7 +35,7 @@ RSpec.describe Gitlab::Graphql::Loaders::IssuableLoader do
       let(:parent) { build_stubbed(factory) }
 
       it 'assignes the parent parameter, and batching_find_alls the finder' do
-        expect(subject.find_all).to contain_exactly(:x, :y, :z)
+        expect(loader.find_all).to contain_exactly(:x, :y, :z)
         expect(finder_params).to include(param_name => parent)
       end
     end
@@ -44,7 +44,7 @@ RSpec.describe Gitlab::Graphql::Loaders::IssuableLoader do
       let(:parent) { build(:merge_request) }
 
       it 'raises an error if we pass an unexpected parent' do
-        expect { subject.find_all }.to raise_error(/Unexpected parent/)
+        expect { loader.find_all }.to raise_error(/Unexpected parent/)
       end
     end
   end
@@ -55,12 +55,12 @@ RSpec.describe Gitlab::Graphql::Loaders::IssuableLoader do
       let(:parent) { build_stubbed(:project) }
 
       it 'batching_find_alls the finder, setting the correct parent parameter' do
-        expect(subject.batching_find_all).to eq([:foo])
+        expect(loader.batching_find_all).to eq([:foo])
         expect(finder_params[:project_id]).to eq(parent)
       end
 
       it 'allows a post-process block' do
-        expect(subject.batching_find_all(&:first)).to eq(:foo)
+        expect(loader.batching_find_all(&:first)).to eq(:foo)
       end
     end
 
@@ -96,7 +96,7 @@ RSpec.describe Gitlab::Graphql::Loaders::IssuableLoader do
 
   private
 
-  def issuable_finder(user: double(:user), params: {}, result: nil)
+  def issuable_finder(user: instance_double(User), params: {}, result: nil)
     new_finder = finder_class.new(user, params)
     allow(new_finder).to receive(:execute).and_return(result) if result
 

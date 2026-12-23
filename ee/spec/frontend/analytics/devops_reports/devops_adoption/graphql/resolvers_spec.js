@@ -1,10 +1,10 @@
 import MockAdapter from 'axios-mock-adapter';
 import { createMockClient } from 'mock-apollo-client';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import { createResolvers } from 'ee/analytics/devops_reports/devops_adoption/graphql';
 import getGroupsQuery from 'ee/analytics/devops_reports/devops_adoption/graphql/queries/get_groups.query.graphql';
 import Api from 'ee/api';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { groupData, groupNodes } from '../mock_data';
 
 const fetchGroupsUrl = Api.buildUrl(Api.groupsPath);
@@ -37,27 +37,39 @@ describe('DevOps GraphQL resolvers', () => {
       );
     });
 
-    it('when receiving groups data', async () => {
-      mockAdapter.onGet(url).reply(HTTP_STATUS_OK, groupData);
-      const result = await mockClient.query({ query: getGroupsQuery });
+    describe('when receiving groups data', () => {
+      let result;
 
-      expect(result.data).toEqual({
-        groups: {
-          __typename: 'Groups',
-          nodes: groupNodes,
-        },
+      beforeEach(async () => {
+        mockAdapter.onGet(url).reply(HTTP_STATUS_OK, groupData);
+        result = await mockClient.query({ query: getGroupsQuery });
+      });
+
+      it('returns the groups', () => {
+        expect(result.data).toEqual({
+          groups: {
+            __typename: 'Groups',
+            nodes: groupNodes,
+          },
+        });
       });
     });
 
-    it('when receiving empty groups data', async () => {
-      mockAdapter.onGet(url).reply(HTTP_STATUS_OK, []);
-      const result = await mockClient.query({ query: getGroupsQuery });
+    describe('when receiving empty groups data', () => {
+      let result;
 
-      expect(result.data).toEqual({
-        groups: {
-          __typename: 'Groups',
-          nodes: [],
-        },
+      beforeEach(async () => {
+        mockAdapter.onGet(url).reply(HTTP_STATUS_OK, []);
+        result = await mockClient.query({ query: getGroupsQuery });
+      });
+
+      it('returns no groups', () => {
+        expect(result.data).toEqual({
+          groups: {
+            __typename: 'Groups',
+            nodes: [],
+          },
+        });
       });
     });
   });

@@ -1,7 +1,7 @@
 ---
-stage: Create
+stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLab의 머지 리퀘스트에 대한 REST API 문서입니다.
 title: 머지 리퀘스트 API
 ---
@@ -9,7 +9,7 @@ title: 머지 리퀘스트 API
 {{< details >}}
 
 - 티어:  Free, Premium, Ultimate
-- 제공 서비스: GitLab.com, GitLab Self-Managed, GitLab Dedicated
+- 제공 서비스:  GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
 
@@ -20,16 +20,16 @@ title: 머지 리퀘스트 API
 - `reference` [GitLab 12.7에서 지원 중단되었습니다](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/20354).
 - `merged_by` [GitLab 14.7에서 지원 중단되었습니다](https://gitlab.com/gitlab-org/gitlab/-/issues/350534).
 - `merge_status` [GitLab 15.6에서 지원 중단되었으며](https://gitlab.com/gitlab-org/gitlab/-/issues/3169#note_1162532204) `detailed_merge_status` 대신 사용합니다.
-- `with_merge_status_recheck` [GitLab 15.11에서 변경되었습니다](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/115948) [플래그](../administration/feature_flags/_index.md) `restrict_merge_status_recheck` 이름으로 권한이 부족한 사용자의 요청에서 무시되도록 합니다. 기본적으로 비활성화됨.
+- `with_merge_status_recheck` [변경](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/115948)되었습니다. GitLab 15.11에서 `restrict_merge_status_recheck`라는 이름의 [기능 플래그](../administration/feature_flags/_index.md)를 사용하여 권한이 부족한 사용자의 요청에 대해 무시되도록 변경되었습니다. 기본적으로 비활성화되었습니다.
 - `approvals_before_merge` [GitLab 16.0에서 지원 중단되었습니다](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/119503).
-- `prepared_at` [GitLab 16.1에서 도입되었습니다](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/122001).
 - `merge_user_id` [GitLab 17.0에서 도입되었습니다](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/140002).
 - `merge_user_username` [GitLab 17.0에서 도입되었습니다](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/140002).
 - `merged_at` 값 `order_by` [GitLab 17.2에서 도입되었습니다](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/147052).
 - `merge_after` [GitLab 17.5에서 도입되었습니다](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/165092).
-- `security_policy_violations` [GitLab 18.4에서 일반적으로 이용 가능합니다](https://gitlab.com/gitlab-org/gitlab/-/issues/473704). 기능 플래그 `policy_mergability_check` 제거됨.
+- `security_policy_violations` [GitLab 18.4에서 일반적으로 이용 가능합니다](https://gitlab.com/gitlab-org/gitlab/-/issues/473704). 기능 플래그 `policy_mergability_check`가 제거되었습니다.
 - `draft` 필터 매개변수 [GitLab 19.0에서 도입되었습니다](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/234098).
 - `wip` 필터 매개변수 [GitLab 19.0에서 지원 중단되었습니다](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/234098).
+- `author.bot` 응답 속성은 GitLab 19.5에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/256381/)되었습니다.
 
 {{< /history >}}
 
@@ -68,7 +68,7 @@ GET /merge_requests?search=foo&in=title
 
 지원되는 속성:
 
-| 속성                   | 유형          | 필수 | 설명 |
+| 속성                   | 형식          | 필수 | 설명 |
 |-----------------------------|---------------|----------|-------------|
 | `approved_by_ids[]`         | 정수 배열 | 아니요       | 주어진 `id`을 가진 모든 사용자의 승인을 받은 머지 리퀘스트를 반환합니다(최대 5명). `None`는 승인되지 않은 머지 리퀘스트를 반환합니다. `Any`은 승인된 머지 리퀘스트를 반환합니다. |
 | `approved_by_usernames[]`   | 문자열 배열  | 아니요       | 주어진 `username`을 가진 모든 사용자의 승인을 받은 머지 리퀘스트를 반환합니다(최대 5명). `None`는 승인되지 않은 머지 리퀘스트를 반환합니다. `Any`은 승인된 머지 리퀘스트를 반환합니다. |
@@ -81,19 +81,21 @@ GET /merge_requests?search=foo&in=title
 | `created_before`            | 날짜/시간      | 아니요       | 주어진 날짜 및 시간 이전에 생성된 머지 리퀘스트를 반환합니다. ISO 8601 형식(`2019-03-15T08:00:00Z`)으로 예상됩니다. |
 | `deployed_after`            | 날짜/시간      | 아니요       | 주어진 날짜/시간 이후에 배포된 머지 리퀘스트를 반환합니다. ISO 8601 형식(`2019-03-15T08:00:00Z`)으로 예상됩니다. |
 | `deployed_before`           | 날짜/시간      | 아니요       | 주어진 날짜/시간 이전에 배포된 머지 리퀘스트를 반환합니다. ISO 8601 형식(`2019-03-15T08:00:00Z`)으로 예상됩니다. |
+| `merged_after`             | 날짜/시간      | 아니요       | 지정된 날짜 및 시간 이후에 병합된 머지 리퀘스트를 반환합니다. ISO 8601 형식(`2019-03-15T08:00:00Z`)으로 예상됩니다. |
+| `merged_before`            | 날짜/시간      | 아니요       | 지정된 날짜 및 시간 이전에 병합된 머지 리퀘스트를 반환합니다. ISO 8601 형식(`2019-03-15T08:00:00Z`)으로 예상됩니다. |
 | `environment`               | 문자열        | 아니요       | 주어진 환경에 배포된 머지 리퀘스트를 반환합니다. |
 | `in`                        | 문자열        | 아니요       | `search` 속성의 범위를 변경합니다. `title`, `description` 또는 쉼표로 결합한 문자열입니다. 기본값은 `title,description`입니다. |
 | `labels`                    | 문자열        | 아니요       | 쉼표로 구분된 레이블 목록과 일치하는 머지 리퀘스트를 반환합니다. `None`은 레이블이 없는 모든 머지 리퀘스트를 나열합니다. `Any`는 최소 하나 이상의 레이블을 가진 모든 머지 리퀘스트를 나열합니다. 미리 정의된 이름은 대소문자를 구분하지 않습니다. |
-| `merge_user_id`             | 정수       | 아니요       | 주어진 사용자 `id`이 병합한 머지 리퀘스트를 반환합니다. `merge_user_username`과 상호 배타적입니다. [GitLab 17.0에 도입됨](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/140002). |
-| `merge_user_username`       | 문자열        | 아니요       | 주어진 `username`이 병합한 머지 리퀘스트를 반환합니다. `merge_user_id`과 상호 배타적입니다. [GitLab 17.0에 도입됨](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/140002). |
+| `merge_user_id`             | 정수       | 아니요       | 주어진 사용자 `id`이 병합한 머지 리퀘스트를 반환합니다. `merge_user_username`과 상호 배타적입니다. GitLab 17.0에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/140002)되었습니다. |
+| `merge_user_username`       | 문자열        | 아니요       | 주어진 `username`이 병합한 머지 리퀘스트를 반환합니다. `merge_user_id`과 상호 배타적입니다. GitLab 17.0에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/140002)되었습니다. |
 | `milestone`                 | 문자열        | 아니요       | 특정 마일스톤의 머지 리퀘스트를 반환합니다. `None`는 마일스톤이 없는 머지 리퀘스트를 반환합니다. `Any`는 할당된 마일스톤이 있는 머지 리퀘스트를 반환합니다. |
 | `my_reaction_emoji`         | 문자열        | 아니요       | 인증된 사용자가 주어진 `emoji`으로 반응한 머지 리퀘스트를 반환합니다. `None`는 반응이 지정되지 않은 이슈를 반환합니다. `Any`는 최소 하나 이상의 반응이 지정된 이슈를 반환합니다. |
 | `non_archived`              | 부울       | 아니요       | `true`이면 보관되지 않은 프로젝트의 머지 리퀘스트만 반환합니다. 기본값은 `false`입니다. |
-| `not`                       | 해시          | 아니요       | 제공된 매개변수와 일치하지 않는 머지 리퀘스트를 반환합니다. 수락: `labels`, `milestone`, `author_id`, `author_username`, `assignee_id`, `assignee_username`, `reviewer_id`, `reviewer_username`, `my_reaction_emoji`. |
-| `order_by`                  | 문자열        | 아니요       | `created_at`, `updated_at`, `merged_at` ([GitLab 17.2에서 도입됨](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/147052)), `label_priority`, `priority`, `milestone_due`, `popularity` 또는 `title` 필드로 정렬된 머지 리퀘스트를 반환합니다. 기본값은 `created_at`입니다. |
+| `not`                       | hash          | 아니요       | 제공된 매개변수와 일치하지 않는 머지 리퀘스트를 반환합니다. 허용: `labels`, `milestone`, `author_id`, `author_username`, `assignee_id`, `assignee_username`, `reviewer_id`, `reviewer_username`, `my_reaction_emoji`. |
+| `order_by`                  | 문자열        | 아니요       | `created_at`, `updated_at`, `merged_at`(GitLab 17.2에서 [도입됨](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/147052)), `label_priority`, `priority`, `milestone_due`, `popularity` 또는 `title` 필드로 정렬된 머지 리퀘스트를 반환합니다. 기본값은 `created_at`입니다. |
 | `reviewer_id`               | 정수 또는 문자열 | 아니요   | 주어진 사용자 `id`를 [검토자](../user/project/merge_requests/reviews/_index.md)로 하는 머지 리퀘스트를 반환합니다. `None`은 검토자가 없는 머지 리퀘스트를 반환합니다. `Any`은 모든 검토자가 있는 머지 리퀘스트를 반환합니다. `reviewer_username`과 상호 배타적입니다. |
 | `reviewer_username`         | 문자열        | 아니요       | 주어진 `username`를 [검토자](../user/project/merge_requests/reviews/_index.md)로 하는 머지 리퀘스트를 반환합니다. `None`은 검토자가 없는 머지 리퀘스트를 반환합니다. `Any`은 모든 검토자가 있는 머지 리퀘스트를 반환합니다. `reviewer_id`과 상호 배타적입니다. |
-| `scope`                     | 문자열        | 아니요       | 주어진 범위의 머지 리퀘스트를 반환합니다: `created_by_me`, `assigned_to_me`, `reviews_for_me` 또는 `all`. `reviews_for_me`는 현재 사용자가 검토자로 할당된 머지 리퀘스트를 반환합니다. `created_by_me`로 기본값이 설정됩니다. |
+| `scope`                     | 문자열        | 아니요       | 주어진 범위의 머지 리퀘스트를 반환합니다. `created_by_me`, `assigned_to_me`, `reviews_for_me` 또는 `all`. `reviews_for_me`는 현재 사용자가 검토자로 할당된 머지 리퀘스트를 반환합니다. `created_by_me`로 기본값이 설정됩니다. |
 | `search`                    | 문자열        | 아니요       | `title` 및 `description`에 대해 머지 리퀘스트를 검색합니다. `in` 속성과 결합합니다. |
 | `sort`                      | 문자열        | 아니요       | `asc` 또는 `desc` 순서로 정렬된 머지 리퀘스트를 반환합니다. 기본값은 `desc`입니다. |
 | `source_branch`             | 문자열        | 아니요       | 주어진 소스 브랜치의 머지 리퀘스트를 반환합니다. |
@@ -104,17 +106,17 @@ GET /merge_requests?search=foo&in=title
 | `view`                      | 문자열        | 아니요       | `simple`이면 `iid`, URL, 제목, 설명 및 머지 리퀘스트의 기본 상태를 반환합니다. |
 | `draft`                         | 부울        | 아니요       | 머지 리퀘스트의 `draft` 상태로 필터링합니다. `true`는 초안 머지 리퀘스트만 반환하고, `false`은 초안이 아닌 머지 리퀘스트를 반환합니다. `wip`과 상호 배타적입니다. |
 | `wip`                           | 문자열         | 아니요       | [GitLab 19.0에서 지원 중단되었습니다](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/234098). `draft` 대신 사용합니다. 머지 리퀘스트의 `wip` 상태로 필터링합니다. `yes`는 초안 머지 리퀘스트만 반환하고, `no`은 초안이 아닌 머지 리퀘스트를 반환합니다. |
-| `with_labels_details`       | 부울       | 아니요       | `true`이면 응답은 labels 필드의 각 레이블에 대한 더 많은 세부 정보를 반환합니다: `:name`, `:color`, `:description`, `:description_html`, `:text_color`. 기본값은 `false`입니다. |
+| `with_labels_details`       | 부울       | 아니요       | `true`이면 응답은 labels 필드의 각 레이블에 대한 더 많은 세부 정보를 반환합니다. `:name`, `:color`, `:description`, `:description_html`, `:text_color`. 기본값은 `false`입니다. |
 | `with_merge_status_recheck` | 부울       | 아니요       | `true`이면 이 프로젝션은 `merge_status` 필드의 비동기 재계산을 요청(보장하지는 않음)합니다. `restrict_merge_status_recheck` [기능 플래그](../administration/feature_flags/_index.md)를 활성화하여 Developer, Maintainer 또는 Owner 역할이 없는 사용자가 요청할 때 이 속성을 무시합니다. |
 
-성공하면 [`200 OK`](rest/troubleshooting.md#status-codes)를 반환합니다. `view`이 `simple`로 설정되면 필드의 하위 집합을 반환합니다. 그렇지 않으면 응답 속성에는 다음이 포함됩니다:
+성공하면 [`200 OK`](rest/troubleshooting.md#status-codes)를 반환합니다. `view`이 `simple`로 설정되면 필드의 하위 집합을 반환합니다. 그렇지 않으면 응답 속성에는 다음이 포함됩니다.
 
-| 속성                                | 유형     | 설명 |
+| 속성                                | 형식     | 설명 |
 |------------------------------------------|----------|-------------|
 | `allow_collaboration`                    | 부울  | `true`이면 이 포크는 대상 브랜치로 병합할 수 있는 멤버 간의 협업을 허용합니다. 포크의 머지 리퀘스트에만 사용됩니다. |
 | `allow_maintainer_to_push`               | 부울  | 지원 중단됨. `allow_collaboration` 대신 사용합니다. |
 | `approvals_before_merge`                 | 정수  | [GitLab 16.0에서 지원 중단되었습니다](https://gitlab.com/gitlab-org/gitlab/-/issues/353097). 승인 규칙을 구성하려면 대신 [머지 리퀘스트 승인 API](merge_request_approvals.md)를 참조하세요. GitLab Premium 및 Ultimate만 해당합니다. |
-| `assignee[]`                             | 객체   | 지원 중단됨. `assignees` 대신 사용합니다. |
+| `assignee[]`                             | 개체   | 지원 중단됨. `assignees` 대신 사용합니다. |
 | `assignees[]`                            | 배열    | 머지 리퀘스트에 할당된 사용자입니다. |
 | `assignees.avatar_url`                   | 문자열   | 담당자의 아바타 이미지에 대한 전체 URL입니다. |
 | `assignees.id`                           | 정수  | 담당자의 고유 ID입니다. |
@@ -124,8 +126,9 @@ GET /merge_requests?search=foo&in=title
 | `assignees.state`                        | 문자열   | 담당자 사용자 계정의 현재 상태입니다. 가능한 값: `active`, `blocked` 또는 `deactivated`. |
 | `assignees.username`                     | 문자열   | 머지 리퀘스트 담당자의 사용자 이름입니다. |
 | `assignees.web_url`                      | 문자열   | 담당자 프로필 페이지에 대한 전체 URL입니다. |
-| `author[]`                               | 객체   | 머지 리퀘스트를 생성한 사용자에 대한 정보가 포함된 객체입니다. |
+| `author[]`                               | 개체   | 머지 리퀘스트를 생성한 사용자에 대한 정보가 포함된 개체입니다. |
 | `author.avatar_url`                      | 문자열   | 작성자의 아바타 이미지에 대한 전체 URL입니다. |
+| `author.bot`                             | 부울  | `true`인 경우 작성자는 봇입니다. 봇 계정 유형 목록은 [BOT_USER_TYPES](https://gitlab.com/gitlab-org/gitlab/-/blob/997c762ef6ec61054ca39231597a909a4c264222/app/models/concerns/has_user_type.rb#L26)를 참조하세요. |
 | `author.id`                              | 정수  | 머지 리퀘스트를 생성한 사용자의 고유 ID입니다. |
 | `author.locked`                          | 부울  | `true`이면 작성자의 계정이 실패한 인증 시도로 인해 잠겨 있으며, 잠금이 만료되거나 관리자가 계정을 잠금 해제할 때까지 로그인할 수 없습니다. |
 | `author.name`                            | 문자열   | 작성자의 표시 이름입니다. 현재 사용자의 권한을 기반으로 수정될 수 있습니다. |
@@ -135,7 +138,7 @@ GET /merge_requests?search=foo&in=title
 | `author.web_url`                         | 문자열   | 작성자 프로필 페이지에 대한 전체 URL입니다. |
 | `blocking_discussions_resolved`          | 부울  | `true`이면 머지 리퀘스트가 병합되기 전에 모든 스레드를 해결해야 합니다. |
 | `closed_at`                              | 날짜시간 | 머지 리퀘스트를 닫을 때의 타임스탬프입니다. |
-| `closed_by[]`                            | 객체   | 머지 리퀘스트를 닫은 사용자에 대한 정보가 포함된 객체입니다. `null`이면 머지 리퀘스트가 열려 있습니다. |
+| `closed_by[]`                            | 개체   | 머지 리퀘스트를 닫은 사용자에 대한 정보가 포함된 개체입니다. `null`이면 머지 리퀘스트가 열려 있습니다. |
 | `closed_by.avatar_url`                   | 문자열   | 닫은 사용자의 아바타 이미지에 대한 전체 URL입니다. |
 | `closed_by.id`                           | 정수  | 머지 리퀘스트를 닫은 사용자의 고유 ID입니다. |
 | `closed_by.locked`                       | 부울  | `true`이면 닫은 사용자의 계정이 실패한 인증 시도로 인해 잠겨 있으며, 잠금이 만료되거나 관리자가 계정을 잠금 해제할 때까지 로그인할 수 없습니다. |
@@ -148,7 +151,7 @@ GET /merge_requests?search=foo&in=title
 | `description`                            | 문자열   | 머지 리퀘스트의 설명입니다. 캐싱을 위해 HTML로 렌더링된 Markdown이 포함되어 있습니다. |
 | `description_html`                       | 문자열   | `render_html`이 설정되면 설명의 렌더링된 HTML 버전입니다. |
 | `detailed_merge_status`                  | 문자열   | 세부 병합 상태 정보입니다. 가능한 값의 목록은 [병합 상태](#merge-status)를 참조하세요. |
-| `discussion_locked`                      | 부울  | `true`이면 스레드가 잠겨 있습니다. 프로젝트 멤버만 잠긴 스레드에서 댓글을 추가, 편집 또는 해결할 수 있습니다. |
+| `discussion_locked`                      | 부울  | `true`이면 스레드가 잠겨 있습니다. 프로젝트 멤버만 잠긴 토론에서 댓글을 추가, 편집 또는 해결할 수 있습니다. |
 | `downvotes`                              | 정수  | 머지 리퀘스트의 다운보트 수입니다. |
 | `draft`                                  | 부울  | `true`이면 머지 리퀘스트가 `draft` 상태로 표시됩니다. |
 | `force_remove_source_branch`             | 부울  | `true`이면 프로젝트 설정이 병합 후 소스 브랜치 삭제를 강제합니다. |
@@ -168,11 +171,11 @@ GET /merge_requests?search=foo&in=title
 | `merge_after`                            | 날짜시간 | 설정되면 머지 리퀘스트를 병합할 수 있는 이후의 타임스탬프입니다. GitLab 17.8에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/510992)되었습니다. |
 | `merge_commit_sha`                       | 문자열   | 설정되면 머지 리퀘스트 커밋의 SHA입니다. 병합될 때까지 `null`을 반환합니다. |
 | `merge_status`                           | 문자열   | 머지 리퀘스트의 상태입니다. 모든 가능한 상태를 고려하는 `detailed_merge_status` 대신 사용합니다. `has_conflicts` 속성에 영향을 미칩니다. 응답 데이터에 대한 중요한 참고 사항은 [단일 머지 리퀘스트 응답 참고 사항](#single-merge-request-response-notes)을 참조하세요. [GitLab 15.6에서 지원 중단되었습니다](https://gitlab.com/gitlab-org/gitlab/-/issues/3169#note_1162532204).  |
-| `merge_user`                             | 객체   | 머지 리퀘스트를 병합했거나 자동 병합으로 설정했거나 `null`인 사용자에 대한 정보가 포함된 객체입니다. |
+| `merge_user`                             | 개체   | 머지 리퀘스트를 병합했거나 자동 병합으로 설정했거나 `null`인 사용자에 대한 정보가 포함된 개체입니다. |
 | `merge_when_pipeline_succeeds`           | 부울  | `true`이면 머지 리퀘스트가 자동 병합으로 설정됩니다. |
 | `merged_at`                              | 날짜시간 | 머지 리퀘스트를 병합할 때의 타임스탬프입니다. |
-| `merged_by[]`                            | 객체   | 지원 중단됨. `merge_user` 대신 사용합니다. |
-| `milestone[]`                            | 객체   | 머지 리퀘스트에 할당된 마일스톤에 대한 정보가 포함된 객체입니다. |
+| `merged_by[]`                            | 개체   | 지원 중단됨. `merge_user` 대신 사용합니다. |
+| `milestone[]`                            | 개체   | 머지 리퀘스트에 할당된 마일스톤에 대한 정보가 포함된 개체입니다. |
 | `milestone.created_at`                   | 날짜시간 | 마일스톤을 생성할 때의 타임스탬프입니다. |
 | `milestone.description`                  | 문자열   | 마일스톤의 설명 텍스트입니다. `null`이면 마일스톤에 설명이 없습니다. |
 | `milestone.due_date`                     | 날짜     | 마일스톤의 기한입니다. `null`이면 마일스톤에 기한이 없습니다. |
@@ -189,7 +192,7 @@ GET /merge_requests?search=foo&in=title
 | `prepared_at`                            | 날짜시간 | 머지 리퀘스트를 준비할 때의 타임스탬프입니다. 이 필드는 모든 [준비 단계](#preparation-steps)가 완료된 후 한 번 채워지며, 더 많은 변경 사항이 추가되면 업데이트되지 않습니다. |
 | `project_id`                             | 정수  | 머지 리퀘스트를 포함하는 프로젝트의 ID입니다. |
 | `reference`                              | 문자열   | 지원 중단됨. `references` 대신 사용합니다. |
-| `references[]`                           | 객체   | 머지 리퀘스트의 모든 내부 참조가 포함된 객체입니다. |
+| `references[]`                           | 개체   | 머지 리퀘스트의 모든 내부 참조가 포함된 개체입니다. |
 | `references.full`                        | 문자열   | `gitlab-org/gitlab!123`과 같은 전체 프로젝트 경로를 포함한 머지 리퀘스트에 대한 완전한 참조입니다. 그룹 또는 프로젝트 간에 요청할 때 `references.relative`와 동일합니다. |
 | `references.relative`                    | 문자열   | 특정 프로젝트 또는 그룹에 상대적인 참조: 현재 프로젝트의 머지 리퀘스트의 경우 `!123`, 같은 그룹의 다른 프로젝트의 경우 `other-project!123`. |
 | `references.short`                       | 문자열   | `!123`과 같은 머지 리퀘스트에 대한 가장 짧은 가능한 참조입니다. 머지 리퀘스트의 프로젝트에서 가져올 때 `references.relative`와 동일합니다. |
@@ -212,10 +215,10 @@ GET /merge_requests?search=foo&in=title
 | `state`                                  | 문자열   | 머지 리퀘스트의 현재 상태입니다. 가능한 값: `opened`, `closed`, `merged` 또는 `locked`. |
 | `target_branch`                          | 문자열   | 대상 브랜치의 이름입니다. |
 | `target_project_id`                      | 정수  | 대상 브랜치의 프로젝트의 ID입니다. |
-| `task_completion_status[]`               | 객체   | 작업 목록 완료 상태에 대한 정보가 포함된 객체입니다. |
+| `task_completion_status[]`               | 개체   | 작업 목록 완료 상태에 대한 정보가 포함된 개체입니다. |
 | `task_completion_status.completed_count` | 정수  | 머지 리퀘스트 설명의 완료된 작업 목록 항목 수입니다. 머지 리퀘스트에 설명이 없거나 작업 목록 항목이 없으면 `0`을 반환합니다. |
 | `task_completion_status.count`           | 정수  | 머지 리퀘스트 설명에서 발견된 총 작업 목록 항목 수입니다. 머지 리퀘스트에 설명이 없거나 작업 목록 항목이 없으면 `0`을 반환합니다. |
-| `time_stats[]`                           | 객체   | 이 머지 리퀘스트에 대한 시간 추적 정보가 포함된 객체입니다. |
+| `time_stats[]`                           | 개체   | 이 머지 리퀘스트에 대한 시간 추적 정보가 포함된 개체입니다. |
 | `time_stats.human_time_estimate`         | 문자열   | `time_stats.time_estimate`의 사람이 읽을 수 있는 형식입니다(예: `3h 30m`). |
 | `time_stats.human_total_time_spent`      | 문자열   | `time_stats.total_time_spent`의 사람이 읽을 수 있는 형식입니다(예: `3h 30m`). |
 | `time_stats.time_estimate`               | 정수  | 머지 리퀘스트를 완료하는 데 필요한 예상 시간(초)입니다. |
@@ -235,7 +238,7 @@ GET /merge_requests?search=foo&in=title
 - 검증이 실패하면 `422 Unprocessable Entity`.
 - `search` 매개변수를 사용하고 요청이 속도 제한된 경우 `429 Too Many Requests`.
 
-응답 예시:
+응답 예:
 
 ```json
 [
@@ -276,6 +279,7 @@ GET /merge_requests?search=foo&in=title
     "upvotes": 0,
     "downvotes": 0,
     "author": {
+      "bot": false,
       "id": 1,
       "name": "Administrator",
       "username": "admin",
@@ -364,7 +368,7 @@ GET /merge_requests?search=foo&in=title
 ### 머지 리퀘스트 목록 응답 참고 사항 {#merge-requests-list-response-notes}
 
 - 머지 리퀘스트를 나열하면 `merge_status`(이는 `has_conflicts`에도 영향을 미칩니다)을 사전에 업데이트하지 않을 수 있습니다. 이는 비용이 큰 작업이 될 수 있습니다. 이 엔드포인트에서 이러한 필드의 값이 필요하면 쿼리에서 `with_merge_status_recheck` 매개변수를 `true`로 설정합니다.
-- 머지 리퀘스트 객체 필드에 대한 참고 사항은 [단일 머지 리퀘스트 응답 참고 사항](#single-merge-request-response-notes)을 참조하세요.
+- 머지 리퀘스트 개체 필드에 대한 참고 사항은 [단일 머지 리퀘스트 응답 참고 사항](#single-merge-request-response-notes)을 참조하세요.
 
 ## 프로젝트 머지 리퀘스트 나열 {#list-project-merge-requests}
 
@@ -382,9 +386,9 @@ GET /projects/:id/merge_requests?my_reaction_emoji=star
 
 지원되는 속성:
 
-| 속성                       | 유형           | 필수 | 설명 |
+| 속성                       | 형식           | 필수 | 설명 |
 | ------------------------------- | -------------- | -------- | ----------- |
-| `id`                            | 정수 또는 문자열 | 예   | 프로젝트의 ID 또는 [URL로 인코딩된 경로](rest/_index.md#namespaced-paths)입니다. |
+| `id`                            | 정수 또는 문자열 | 예   | 프로젝트의 ID 또는 [URL 인코딩 경로](rest/_index.md#namespaced-paths). |
 | `iids[]`                        | 정수 배열  | 아니요       | 제공된 IID와 일치하는 머지 리퀘스트를 반환합니다. |
 | `approved_by_ids[]`             | 정수 배열  | 아니요       | 주어진 `id`을 가진 모든 사용자의 승인을 받은 머지 리퀘스트를 반환합니다(최대 5명). `None`는 승인되지 않은 머지 리퀘스트를 반환합니다. `Any`은 승인된 머지 리퀘스트를 반환합니다. |
 | `approved_by_usernames[]`       | 문자열 배열   | 아니요       | 주어진 `username`을 가진 모든 사용자의 승인을 받은 머지 리퀘스트를 반환합니다(최대 5명). `None`는 승인되지 않은 머지 리퀘스트를 반환합니다. `Any`은 승인된 머지 리퀘스트를 반환합니다. |
@@ -397,18 +401,20 @@ GET /projects/:id/merge_requests?my_reaction_emoji=star
 | `created_before`                | 날짜/시간       | 아니요       | 주어진 날짜 및 시간 이전에 생성된 머지 리퀘스트를 반환합니다. ISO 8601 형식(`2019-03-15T08:00:00Z`)으로 예상됩니다. |
 | `deployed_after`                | 날짜/시간       | 아니요       | 주어진 날짜 및 시간 이후에 배포된 머지 리퀘스트를 반환합니다. ISO 8601 형식(`2019-03-15T08:00:00Z`)으로 예상됩니다. |
 | `deployed_before`               | 날짜/시간       | 아니요       | 주어진 날짜 및 시간 이전에 배포된 머지 리퀘스트를 반환합니다. ISO 8601 형식(`2019-03-15T08:00:00Z`)으로 예상됩니다. |
+| `merged_after`             | 날짜/시간      | 아니요       | 지정된 날짜 및 시간 이후에 병합된 머지 리퀘스트를 반환합니다. ISO 8601 형식(`2019-03-15T08:00:00Z`)으로 예상됩니다. |
+| `merged_before`            | 날짜/시간      | 아니요       | 지정된 날짜 및 시간 이전에 병합된 머지 리퀘스트를 반환합니다. ISO 8601 형식(`2019-03-15T08:00:00Z`)으로 예상됩니다. |
 | `environment`                   | 문자열         | 아니요       | 주어진 환경에 배포된 머지 리퀘스트를 반환합니다. |
 | `in`                            | 문자열         | 아니요       | `search` 속성의 범위를 변경합니다. `title`, `description` 또는 쉼표로 결합한 문자열입니다. 기본값은 `title,description`입니다. |
 | `labels`                        | 문자열         | 아니요       | 쉼표로 구분된 레이블 목록과 일치하는 머지 리퀘스트를 반환합니다. `None`은 레이블이 없는 모든 머지 리퀘스트를 나열합니다. `Any`는 최소 하나 이상의 레이블을 가진 모든 머지 리퀘스트를 나열합니다. 미리 정의된 이름은 대소문자를 구분하지 않습니다. |
-| `merge_user_id`                 | 정수        | 아니요       | 주어진 사용자 `id`이 병합한 머지 리퀘스트를 반환합니다. `merge_user_username`과 상호 배타적입니다. [GitLab 17.0에 도입됨](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/140002). |
-| `merge_user_username`           | 문자열         | 아니요       | 주어진 `username`이 병합한 머지 리퀘스트를 반환합니다. `merge_user_id`과 상호 배타적입니다. [GitLab 17.0에 도입됨](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/140002). |
+| `merge_user_id`                 | 정수        | 아니요       | 주어진 사용자 `id`이 병합한 머지 리퀘스트를 반환합니다. `merge_user_username`과 상호 배타적입니다. GitLab 17.0에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/140002)되었습니다. |
+| `merge_user_username`           | 문자열         | 아니요       | 주어진 `username`이 병합한 머지 리퀘스트를 반환합니다. `merge_user_id`과 상호 배타적입니다. GitLab 17.0에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/140002)되었습니다. |
 | `milestone`                     | 문자열         | 아니요       | 특정 마일스톤의 머지 리퀘스트를 반환합니다. `None`는 마일스톤이 없는 머지 리퀘스트를 반환합니다. `Any`는 할당된 마일스톤이 있는 머지 리퀘스트를 반환합니다. |
 | `my_reaction_emoji`             | 문자열         | 아니요       | 인증된 사용자가 주어진 `emoji`으로 반응한 머지 리퀘스트를 반환합니다. `None`는 반응이 지정되지 않은 이슈를 반환합니다. `Any`는 최소 하나 이상의 반응이 지정된 이슈를 반환합니다. |
-| `not`                           | 해시           | 아니요       | 제공된 매개변수와 일치하지 않는 머지 리퀘스트를 반환합니다. 수락: `labels`, `milestone`, `author_id`, `author_username`, `assignee_id`, `assignee_username`, `reviewer_id`, `reviewer_username`, `my_reaction_emoji`. |
-| `order_by`                      | 문자열         | 아니요       | `created_at`, `updated_at`, `merged_at` ([GitLab 17.2에서 도입됨](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/147052)), `label_priority`, `priority`, `milestone_due`, `popularity` 또는 `title` 필드로 정렬된 머지 리퀘스트를 반환합니다. 기본값은 `created_at`입니다. |
+| `not`                           | hash           | 아니요       | 제공된 매개변수와 일치하지 않는 머지 리퀘스트를 반환합니다. 허용: `labels`, `milestone`, `author_id`, `author_username`, `assignee_id`, `assignee_username`, `reviewer_id`, `reviewer_username`, `my_reaction_emoji`. |
+| `order_by`                      | 문자열         | 아니요       | `created_at`, `updated_at`, `merged_at`(GitLab 17.2에서 [도입됨](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/147052)), `label_priority`, `priority`, `milestone_due`, `popularity` 또는 `title` 필드로 정렬된 머지 리퀘스트를 반환합니다. 기본값은 `created_at`입니다. |
 | `reviewer_id`                   | 정수 또는 문자열 | 아니요    | 주어진 사용자 `id`를 [검토자](../user/project/merge_requests/reviews/_index.md)로 하는 머지 리퀘스트를 반환합니다. `None`은 검토자가 없는 머지 리퀘스트를 반환합니다. `Any`은 모든 검토자가 있는 머지 리퀘스트를 반환합니다. `reviewer_username`과 상호 배타적입니다.  |
 | `reviewer_username`             | 문자열         | 아니요       | 주어진 `username`를 [검토자](../user/project/merge_requests/reviews/_index.md)로 하는 머지 리퀘스트를 반환합니다. `None`은 검토자가 없는 머지 리퀘스트를 반환합니다. `Any`은 모든 검토자가 있는 머지 리퀘스트를 반환합니다. `reviewer_id`과 상호 배타적입니다. |
-| `scope`                         | 문자열         | 아니요       | 주어진 범위의 머지 리퀘스트를 반환합니다: `created_by_me`, `assigned_to_me`, `reviews_for_me` 또는 `all`. `reviews_for_me`는 현재 사용자가 검토자로 할당된 머지 리퀘스트를 반환합니다. `all`로 기본값이 설정됩니다. |
+| `scope`                         | 문자열         | 아니요       | 주어진 범위의 머지 리퀘스트를 반환합니다. `created_by_me`, `assigned_to_me`, `reviews_for_me` 또는 `all`. `reviews_for_me`는 현재 사용자가 검토자로 할당된 머지 리퀘스트를 반환합니다. `all`로 기본값이 설정됩니다. |
 | `search`                        | 문자열         | 아니요       | `title` 및 `description`에 대해 머지 리퀘스트를 검색합니다. `in` 속성과 결합합니다. |
 | `sort`                          | 문자열         | 아니요       | `asc` 또는 `desc` 순서로 정렬된 머지 리퀘스트를 반환합니다. 기본값은 `desc`입니다. |
 | `source_branch`                 | 문자열         | 아니요       | 주어진 소스 브랜치의 머지 리퀘스트를 반환합니다. |
@@ -419,22 +425,23 @@ GET /projects/:id/merge_requests?my_reaction_emoji=star
 | `view`                          | 문자열         | 아니요       | `simple`이면 `iid`, URL, 제목, 설명 및 머지 리퀘스트의 기본 상태를 반환합니다. |
 | `draft`                     | 부울           | 아니요       | 머지 리퀘스트의 `draft` 상태로 필터링합니다. `true`는 초안 머지 리퀘스트만 반환하고, `false`은 초안이 아닌 머지 리퀘스트를 반환합니다. `wip`과 상호 배타적입니다. |
 | `wip`                       | 문자열            | 아니요       | [GitLab 19.0에서 지원 중단되었습니다](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/234098). `draft` 대신 사용합니다. 머지 리퀘스트의 `wip` 상태로 필터링합니다. `yes`는 초안 머지 리퀘스트만 반환하고, `no`은 초안이 아닌 머지 리퀘스트를 반환합니다. |
-| `with_labels_details`           | 부울        | 아니요       | `true`이면 응답은 labels 필드의 각 레이블에 대한 더 많은 세부 정보를 반환합니다: `:name`, `:color`, `:description`, `:description_html`, `:text_color`. 기본값은 `false`입니다. |
+| `with_labels_details`           | 부울        | 아니요       | `true`이면 응답은 labels 필드의 각 레이블에 대한 더 많은 세부 정보를 반환합니다. `:name`, `:color`, `:description`, `:description_html`, `:text_color`. 기본값은 `false`입니다. |
 | `with_merge_status_recheck`     | 부울        | 아니요       | `true`이면 이 프로젝션은 `merge_status` 필드의 비동기 재계산을 요청(보장하지는 않음)합니다. `restrict_merge_status_recheck` [기능 플래그](../administration/feature_flags/_index.md)를 활성화하여 Developer, Maintainer 또는 Owner 역할이 없는 사용자가 요청할 때 이 속성을 무시합니다. |
 
-성공하면 [`200 OK`](rest/troubleshooting.md#status-codes)와 다음 응답 속성을 반환합니다:
+성공하면 [`200 OK`](rest/troubleshooting.md#status-codes)와 다음 응답 속성을 반환합니다.
 
-| 속성                          | 유형     | 설명 |
+| 속성                          | 형식     | 설명 |
 | ---------------------------------- | -------- | ----------- |
 | `[].id`                            | 정수  | 머지 리퀘스트의 ID입니다. |
 | `[].iid`                           | 정수  | 머지 리퀘스트의 내부 ID입니다. |
 | `[].approvals_before_merge`        | 정수  | 이 머지 리퀘스트가 병합되기 전에 필요한 승인 수입니다. 승인 규칙을 구성하려면 [머지 리퀘스트 승인 API](merge_request_approvals.md)를 참조하세요. [GitLab 16.0에서 지원 중단되었습니다](https://gitlab.com/gitlab-org/gitlab/-/issues/353097). Premium 및 Ultimate만 해당합니다. |
-| `[].assignee`                      | 객체   | 머지 리퀘스트의 첫 번째 담당자입니다. |
+| `[].assignee`                      | 개체   | 머지 리퀘스트의 첫 번째 담당자입니다. |
 | `[].assignees`                     | 배열    | 머지 리퀘스트의 담당자입니다. |
-| `[].author`                        | 객체   | 이 머지 리퀘스트를 생성한 사용자입니다. |
-| `[].blocking_discussions_resolved` | 부울  | 머지 리퀘스트를 병합하기 전에 모든 것이 필요한 경우에만 모든 스레드가 해결되었는지 나타냅니다. |
+| `[].author`                        | 개체   | 이 머지 리퀘스트를 생성한 사용자입니다. |
+| `[].author.bot`                    | 부울  | `true`인 경우 작성자는 봇입니다. 봇 계정 유형 목록은 [BOT_USER_TYPES](https://gitlab.com/gitlab-org/gitlab/-/blob/997c762ef6ec61054ca39231597a909a4c264222/app/models/concerns/has_user_type.rb#L26)를 참조하세요. |
+| `[].blocking_discussions_resolved` | 부울  | 모든 토론이 해결되고 머지 리퀘스트를 병합하기 전에 필수인 경우에만 모든 토론이 해결되었음을 나타냅니다. |
 | `[].closed_at`                     | 날짜/시간 | 머지 리퀘스트를 닫을 때의 타임스탬프입니다. |
-| `[].closed_by`                     | 객체   | 이 머지 리퀘스트를 닫은 사용자입니다. |
+| `[].closed_by`                     | 개체   | 이 머지 리퀘스트를 닫은 사용자입니다. |
 | `[].created_at`                    | 날짜/시간 | 머지 리퀘스트를 생성할 때의 타임스탬프입니다. |
 | `[].description`                   | 문자열   | 머지 리퀘스트의 설명입니다. |
 | `[].detailed_merge_status`         | 문자열   | 머지 리퀘스트의 세부 병합 상태입니다. 가능한 값의 목록은 [병합 상태](#merge-status)를 참조하세요. |
@@ -446,15 +453,15 @@ GET /projects/:id/merge_requests?my_reaction_emoji=star
 | `[].labels`                        | 배열    | 머지 리퀘스트의 레이블입니다. |
 | `[].merge_commit_sha`              | 문자열   | 머지 리퀘스트 커밋의 SHA입니다. 병합될 때까지 `null`을 반환합니다. |
 | `[].merge_status`                  | 문자열   | 머지 리퀘스트의 상태입니다. `unchecked`, `checking`, `can_be_merged`, `cannot_be_merged` 또는 `cannot_be_merged_recheck`일 수 있습니다. `has_conflicts` 속성에 영향을 미칩니다. 응답 데이터에 대한 중요한 참고 사항은 [단일 머지 리퀘스트 응답 참고 사항](#single-merge-request-response-notes)을 참조하세요. [GitLab 15.6에서 지원 중단되었습니다](https://gitlab.com/gitlab-org/gitlab/-/issues/3169#note_1162532204). `detailed_merge_status` 대신 사용합니다.  |
-| `[].merge_user`                    | 객체   | 이 머지 리퀘스트를 병합했거나 자동 병합으로 설정했거나 `null`인 사용자입니다. |
+| `[].merge_user`                    | 개체   | 이 머지 리퀘스트를 병합했거나 자동 병합으로 설정했거나 `null`인 사용자입니다. |
 | `[].merge_when_pipeline_succeeds`  | 부울  | 머지 리퀘스트가 자동 병합으로 설정되었는지 나타냅니다. |
 | `[].merged_at`                     | 날짜/시간 | 머지 리퀘스트를 병합할 때의 타임스탬프입니다. |
-| `[].merged_by`                     | 객체   | 이 머지 리퀘스트를 병합했거나 자동 병합으로 설정한 사용자입니다. GitLab 14.7에서 [지원 중단](https://gitlab.com/gitlab-org/gitlab/-/issues/350534)되었으며, [API 버전 5](https://gitlab.com/groups/gitlab-org/-/epics/8115)에서 제거될 예정입니다. `merge_user` 대신 사용합니다.  |
-| `[].milestone`                     | 객체   | 머지 리퀘스트의 마일스톤입니다. |
+| `[].merged_by`                     | 개체   | 이 머지 리퀘스트를 병합했거나 자동 병합으로 설정한 사용자입니다. GitLab 14.7에서 [지원 종료](https://gitlab.com/gitlab-org/gitlab/-/issues/350534)되었으며, [API 버전 5](https://gitlab.com/groups/gitlab-org/-/work_items/8115)에서 제거되도록 예정되어 있습니다. `merge_user` 대신 사용합니다.  |
+| `[].milestone`                     | 개체   | 머지 리퀘스트의 마일스톤입니다. |
 | `[].prepared_at`                   | 날짜/시간 | 머지 리퀘스트를 준비할 때의 타임스탬프입니다. 이 필드는 모든 [준비 단계](#preparation-steps)가 완료된 후 한 번 채워지며, 더 많은 변경 사항이 추가되면 업데이트되지 않습니다. |
 | `[].project_id`                    | 정수  | 머지 리퀘스트가 있는 프로젝트의 ID입니다. 항상 `target_project_id`과 같습니다. |
-| `[].reference`                     | 문자열   | 머지 리퀘스트의 내부 참조입니다. 기본적으로 단축된 형식으로 반환됩니다. GitLab 12.7에서 [지원 중단](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/20354)되었으며, [API 버전 5](https://gitlab.com/groups/gitlab-org/-/epics/8115)에서 제거될 예정입니다. `references` 대신 사용합니다.  |
-| `[].references`                    | 객체   | 머지 리퀘스트의 내부 참조입니다. `short`, `relative` 및 `full` 참조를 포함합니다. `references.relative`는 머지 리퀘스트의 그룹 또는 프로젝트에 상대적입니다. 머지 리퀘스트의 프로젝트에서 가져올 때 `relative`와 `short` 형식이 동일합니다. 그룹 또는 프로젝트 간에 요청할 때 `relative`과 `full` 형식이 동일합니다.|
+| `[].reference`                     | 문자열   | 머지 리퀘스트의 내부 참조입니다. 기본적으로 단축된 형식으로 반환됩니다. GitLab 12.7에서 [지원 종료](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/20354)되었으며, [API 버전 5](https://gitlab.com/groups/gitlab-org/-/work_items/8115)에서 제거되도록 예정되어 있습니다. `references` 대신 사용합니다.  |
+| `[].references`                    | 개체   | 머지 리퀘스트의 내부 참조입니다. `short`, `relative` 및 `full` 참조를 포함합니다. `references.relative`는 머지 리퀘스트의 그룹 또는 프로젝트에 상대적입니다. 머지 리퀘스트의 프로젝트에서 가져올 때 `relative`와 `short` 형식이 동일합니다. 그룹 또는 프로젝트 간에 요청할 때 `relative`과 `full` 형식이 동일합니다. |
 | `[].reviewers`                     | 배열    | 머지 리퀘스트의 검토자입니다. |
 | `[].sha`                           | 문자열   | 머지 리퀘스트의 Diff 헤드 SHA입니다. |
 | `[].should_remove_source_branch`   | 부울  | 병합 후 머지 리퀘스트의 소스 브랜치를 삭제해야 하는지 나타냅니다. |
@@ -466,23 +473,23 @@ GET /projects/:id/merge_requests?my_reaction_emoji=star
 | `[].state`                         | 문자열   | 머지 리퀘스트의 상태입니다. `opened`, `closed`, `merged`, `locked`일 수 있습니다. |
 | `[].target_branch`                 | 문자열   | 머지 리퀘스트의 대상 브랜치입니다. |
 | `[].target_project_id`             | 정수  | 머지 리퀘스트 대상 프로젝트의 ID입니다. |
-| `[].task_completion_status`        | 객체   | 작업 완료 상태입니다. `count`과 `completed_count`를 포함합니다. |
-| `[].time_stats`                    | 객체   | 머지 리퀘스트의 시간 추적 통계입니다. `time_estimate`, `total_time_spent`, `human_time_estimate`, `human_total_time_spent`를 포함합니다. |
+| `[].task_completion_status`        | 개체   | 작업 완료 상태입니다. `count`과 `completed_count`를 포함합니다. |
+| `[].time_stats`                    | 개체   | 머지 리퀘스트의 시간 추적 통계입니다. `time_estimate`, `total_time_spent`, `human_time_estimate`, `human_total_time_spent`를 포함합니다. |
 | `[].title`                         | 문자열   | 머지 리퀘스트의 제목입니다. |
 | `[].updated_at`                    | 날짜/시간 | 머지 리퀘스트가 업데이트된 타임스탬프입니다. |
 | `[].upvotes`                       | 정수  | 머지 리퀘스트의 업보트 수입니다. |
 | `[].user_notes_count`              | 정수  | 머지 리퀘스트의 사용자 노트 수입니다. |
 | `[].web_url`                       | 문자열   | 머지 리퀘스트의 웹 URL입니다. |
-| `[].work_in_progress`              | 부울  | 지원 중단됨:  `draft` 대신 사용합니다. 머지 리퀘스트가 초안인지 나타냅니다. |
+| `[].work_in_progress`              | 부울  | 더 이상 사용되지 않음: `draft` 대신 사용합니다. 머지 리퀘스트가 초안인지 나타냅니다. |
 
-요청 예시:
+요청 예:
 
 ```shell
 curl --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/1/merge_requests"
 ```
 
-응답 예시:
+응답 예:
 
 ```json
 [
@@ -525,6 +532,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
     "upvotes": 0,
     "downvotes": 0,
     "author": {
+      "bot": false,
       "id": 1,
       "name": "Administrator",
       "username": "admin",
@@ -633,9 +641,9 @@ GET /groups/:id/merge_requests?my_reaction_emoji=star
 
 지원되는 속성:
 
-| 속성                   | 유형              | 필수 | 설명 |
+| 속성                   | 형식              | 필수 | 설명 |
 |-----------------------------|-------------------|----------|-------------|
-| `id`                        | 정수 또는 문자열 | 예      | 그룹의 ID 또는 [URL 인코딩 경로](rest/_index.md#namespaced-paths)입니다. |
+| `id`                        | 정수 또는 문자열 | 예      | 그룹의 ID 또는 [URL 인코딩 경로](rest/_index.md#namespaced-paths). |
 | `approved_by_ids[]`         | 정수 배열     | 아니요       | 주어진 `id`을 가진 모든 사용자의 승인을 받은 머지 리퀘스트를 반환합니다(최대 5명). `None`는 승인되지 않은 머지 리퀘스트를 반환합니다. `Any`은 승인된 머지 리퀘스트를 반환합니다. |
 | `approved_by_usernames[]`   | 문자열 배열      | 아니요       | 주어진 `username`을 가진 모든 사용자의 승인을 받은 머지 리퀘스트를 반환합니다(최대 5명). `None`는 승인되지 않은 머지 리퀘스트를 반환합니다. `Any`은 승인된 머지 리퀘스트를 반환합니다. |
 | `approver_ids[]`            | 정수 배열     | 아니요       | 승인 규칙에 따라 지정된 `id`을 가진 모든 사용자가 적격 승인자인 머지 리퀴스트를 반환합니다. `None`는 적격 승인자가 없는 머지 리퀘스트를 반환합니다. `Any`은 최소 한 명 이상의 적격 승인자가 있는 머지 리퀘스트를 반환합니다. Premium 및 Ultimate만 해당합니다. |
@@ -647,19 +655,21 @@ GET /groups/:id/merge_requests?my_reaction_emoji=star
 | `created_before`            | 날짜/시간          | 아니요       | 주어진 날짜 및 시간 이전에 생성된 머지 리퀘스트를 반환합니다. ISO 8601 형식(`2019-03-15T08:00:00Z`)으로 예상됩니다. |
 | `deployed_after`            | 날짜/시간          | 아니요       | 주어진 날짜 및 시간 이후에 배포된 머지 리퀘스트를 반환합니다. ISO 8601 형식(`2019-03-15T08:00:00Z`)으로 예상됩니다. |
 | `deployed_before`           | 날짜/시간          | 아니요       | 주어진 날짜 및 시간 이전에 배포된 머지 리퀘스트를 반환합니다. ISO 8601 형식(`2019-03-15T08:00:00Z`)으로 예상됩니다. |
+| `merged_after`             | 날짜/시간      | 아니요       | 지정된 날짜 및 시간 이후에 병합된 머지 리퀘스트를 반환합니다. ISO 8601 형식(`2019-03-15T08:00:00Z`)으로 예상됩니다. |
+| `merged_before`            | 날짜/시간      | 아니요       | 지정된 날짜 및 시간 이전에 병합된 머지 리퀘스트를 반환합니다. ISO 8601 형식(`2019-03-15T08:00:00Z`)으로 예상됩니다. |
 | `environment`               | 문자열            | 아니요       | 주어진 환경에 배포된 머지 리퀘스트를 반환합니다. |
 | `in`                        | 문자열            | 아니요       | `search` 속성의 범위를 변경합니다. `title`, `description` 또는 쉼표로 결합한 문자열입니다. 기본값은 `title,description`입니다. |
 | `labels`                  | 문자열             | 아니요       | 쉼표로 구분된 레이블 목록과 일치하는 머지 리퀘스트를 반환합니다. `None`은 레이블이 없는 모든 머지 리퀘스트를 나열합니다. `Any`는 최소 하나 이상의 레이블을 가진 모든 머지 리퀘스트를 나열합니다. 미리 정의된 이름은 대소문자를 구분하지 않습니다. |
-| `merge_user_id`             | 정수           | 아니요       | 주어진 사용자 `id`이 병합한 머지 리퀘스트를 반환합니다. `merge_user_username`과 상호 배타적입니다. [GitLab 17.0에 도입됨](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/140002). |
-| `merge_user_username`       | 문자열            | 아니요       | 주어진 `username`이 병합한 머지 리퀘스트를 반환합니다. `merge_user_id`과 상호 배타적입니다. [GitLab 17.0에 도입됨](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/140002). |
+| `merge_user_id`             | 정수           | 아니요       | 주어진 사용자 `id`이 병합한 머지 리퀘스트를 반환합니다. `merge_user_username`과 상호 배타적입니다. GitLab 17.0에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/140002)되었습니다. |
+| `merge_user_username`       | 문자열            | 아니요       | 주어진 `username`이 병합한 머지 리퀘스트를 반환합니다. `merge_user_id`과 상호 배타적입니다. GitLab 17.0에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/140002)되었습니다. |
 | `milestone`                 | 문자열            | 아니요       | 특정 마일스톤의 머지 리퀘스트를 반환합니다. `None`는 마일스톤이 없는 머지 리퀘스트를 반환합니다. `Any`는 할당된 마일스톤이 있는 머지 리퀘스트를 반환합니다. |
 | `my_reaction_emoji`         | 문자열            | 아니요       | 인증된 사용자가 주어진 `emoji`으로 반응한 머지 리퀘스트를 반환합니다. `None`는 반응이 지정되지 않은 이슈를 반환합니다. `Any`는 최소 하나 이상의 반응이 지정된 이슈를 반환합니다. |
 | `non_archived`              | 부울           | 아니요       | `true`이면 보관되지 않은 프로젝트의 머지 리퀘스트만 반환합니다. 기본값은 `true`입니다. |
-| `not`                       | 해시              | 아니요       | 제공된 매개변수와 일치하지 않는 머지 리퀘스트를 반환합니다. 수락: `labels`, `milestone`, `author_id`, `author_username`, `assignee_id`, `assignee_username`, `reviewer_id`, `reviewer_username`, `my_reaction_emoji`. |
-| `order_by`                  | 문자열            | 아니요       | `created_at`, `updated_at`, `merged_at` ([GitLab 17.2에서 도입됨](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/147052)), `label_priority`, `priority`, `milestone_due`, `popularity` 또는 `title` 필드로 정렬된 머지 리퀘스트를 반환합니다. 기본값은 `created_at`입니다. |
+| `not`                       | hash              | 아니요       | 제공된 매개변수와 일치하지 않는 머지 리퀘스트를 반환합니다. 허용: `labels`, `milestone`, `author_id`, `author_username`, `assignee_id`, `assignee_username`, `reviewer_id`, `reviewer_username`, `my_reaction_emoji`. |
+| `order_by`                  | 문자열            | 아니요       | `created_at`, `updated_at`, `merged_at`(GitLab 17.2에서 [도입됨](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/147052)), `label_priority`, `priority`, `milestone_due`, `popularity` 또는 `title` 필드로 정렬된 머지 리퀘스트를 반환합니다. 기본값은 `created_at`입니다. |
 | `reviewer_id`               | 정수 또는 문자열 | 아니요       | 주어진 사용자 `id`를 [검토자](../user/project/merge_requests/reviews/_index.md)로 하는 머지 리퀘스트를 반환합니다. `None`은 검토자가 없는 머지 리퀘스트를 반환합니다. `Any`은 모든 검토자가 있는 머지 리퀘스트를 반환합니다. `reviewer_username`과 상호 배타적입니다. |
 | `reviewer_username`         | 문자열            | 아니요       | 주어진 `username`를 [검토자](../user/project/merge_requests/reviews/_index.md)로 하는 머지 리퀘스트를 반환합니다. `None`은 검토자가 없는 머지 리퀘스트를 반환합니다. `Any`은 모든 검토자가 있는 머지 리퀘스트를 반환합니다. `reviewer_id`과 상호 배타적입니다. |
-| `scope`                     | 문자열            | 아니요       | 주어진 범위의 머지 리퀘스트를 반환합니다: `created_by_me`, `assigned_to_me`, `reviews_for_me` 또는 `all`. `reviews_for_me`는 현재 사용자가 검토자로 할당된 머지 리퀘스트를 반환합니다. `all`로 기본값이 설정됩니다. |
+| `scope`                     | 문자열            | 아니요       | 주어진 범위의 머지 리퀘스트를 반환합니다. `created_by_me`, `assigned_to_me`, `reviews_for_me` 또는 `all`. `reviews_for_me`는 현재 사용자가 검토자로 할당된 머지 리퀘스트를 반환합니다. `all`로 기본값이 설정됩니다. |
 | `search`                    | 문자열            | 아니요       | `title` 및 `description`에 대해 머지 리퀘스트를 검색합니다. `in` 속성과 결합합니다. |
 | `sort`                      | 문자열            | 아니요       | `asc` 또는 `desc` 순서로 정렬된 머지 리퀘스트를 반환합니다. 기본값은 `desc`입니다. |
 | `source_branch`             | 문자열            | 아니요       | 주어진 소스 브랜치의 머지 리퀘스트를 반환합니다. |
@@ -671,19 +681,19 @@ GET /groups/:id/merge_requests?my_reaction_emoji=star
 | `view`                      | 문자열            | 아니요       | `simple`이면 `iid`, URL, 제목, 설명 및 머지 리퀘스트의 기본 상태를 반환합니다. |
 | `draft`                     | 부울           | 아니요       | 머지 리퀘스트의 `draft` 상태로 필터링합니다. `true`는 초안 머지 리퀘스트만 반환하고, `false`은 초안이 아닌 머지 리퀘스트를 반환합니다. `wip`과 상호 배타적입니다. |
 | `wip`                       | 문자열            | 아니요       | [GitLab 19.0에서 지원 중단되었습니다](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/234098). `draft` 대신 사용합니다. 머지 리퀘스트의 `wip` 상태로 필터링합니다. `yes`는 초안 머지 리퀘스트만 반환하고, `no`은 초안이 아닌 머지 리퀘스트를 반환합니다. |
-| `with_labels_details`       | 부울           | 아니요       | `true`이면 응답은 labels 필드의 각 레이블에 대한 더 많은 세부 정보를 반환합니다: `:name`, `:color`, `:description`, `:description_html`, `:text_color`. 기본값은 `false`입니다. |
+| `with_labels_details`       | 부울           | 아니요       | `true`이면 응답은 labels 필드의 각 레이블에 대한 더 많은 세부 정보를 반환합니다. `:name`, `:color`, `:description`, `:description_html`, `:text_color`. 기본값은 `false`입니다. |
 | `with_merge_status_recheck` | 부울           | 아니요       | `true`이면 이 프로젝션은 `merge_status` 필드의 비동기 재계산을 요청(보장하지는 않음)합니다. `restrict_merge_status_recheck` [기능 플래그](../administration/feature_flags/_index.md)를 활성화하여 Developer, Maintainer 또는 Owner 역할이 없는 사용자가 요청할 때 이 속성을 무시합니다. |
 
 응답에서 `group_id`은(는) 머지 리퀘스트가 있는 프로젝트를 포함하는 그룹의 ID를 나타냅니다.
 
-성공하면 [`200 OK`](rest/troubleshooting.md#status-codes)를 반환합니다. `view`이 `simple`로 설정되면 필드의 하위 집합을 반환합니다. 그렇지 않으면 응답 속성에는 다음이 포함됩니다:
+성공하면 [`200 OK`](rest/troubleshooting.md#status-codes)를 반환합니다. `view`이 `simple`로 설정되면 필드의 하위 집합을 반환합니다. 그렇지 않으면 응답 속성에는 다음이 포함됩니다.
 
-| 속성                                | 유형     | 설명 |
+| 속성                                | 형식     | 설명 |
 |------------------------------------------|----------|-------------|
 | `allow_collaboration`                    | 부울  | `true`이면 이 포크는 대상 브랜치로 병합할 수 있는 멤버 간의 협업을 허용합니다. 포크의 머지 리퀘스트에만 사용됩니다. |
 | `allow_maintainer_to_push`               | 부울  | 지원 중단됨. `allow_collaboration` 대신 사용합니다. |
 | `approvals_before_merge`                 | 정수  | [GitLab 16.0에서 지원 중단되었습니다](https://gitlab.com/gitlab-org/gitlab/-/issues/353097). 승인 규칙을 구성하려면 대신 [머지 리퀘스트 승인 API](merge_request_approvals.md)를 참조하세요. GitLab Premium 및 Ultimate만 해당합니다. |
-| `assignee[]`                             | 객체   | 지원 중단됨. `assignees` 대신 사용합니다. |
+| `assignee[]`                             | 개체   | 지원 중단됨. `assignees` 대신 사용합니다. |
 | `assignees[]`                            | 배열    | 머지 리퀘스트에 할당된 사용자입니다. |
 | `assignees.avatar_url`                   | 문자열   | 담당자의 아바타 이미지에 대한 전체 URL입니다. |
 | `assignees.id`                           | 정수  | 담당자의 고유 ID입니다. |
@@ -693,8 +703,9 @@ GET /groups/:id/merge_requests?my_reaction_emoji=star
 | `assignees.state`                        | 문자열   | 담당자 사용자 계정의 현재 상태입니다. 가능한 값: `active`, `blocked` 또는 `deactivated`. |
 | `assignees.username`                     | 문자열   | 머지 리퀘스트 담당자의 사용자 이름입니다. |
 | `assignees.web_url`                      | 문자열   | 담당자 프로필 페이지에 대한 전체 URL입니다. |
-| `author[]`                               | 객체   | 머지 리퀘스트를 생성한 사용자에 대한 정보가 포함된 객체입니다. |
+| `author[]`                               | 개체   | 머지 리퀘스트를 생성한 사용자에 대한 정보가 포함된 개체입니다. |
 | `author.avatar_url`                      | 문자열   | 작성자의 아바타 이미지에 대한 전체 URL입니다. |
+| `author.bot`                             | 부울  | `true`인 경우 작성자는 봇입니다. 봇 계정 유형 목록은 [BOT_USER_TYPES](https://gitlab.com/gitlab-org/gitlab/-/blob/997c762ef6ec61054ca39231597a909a4c264222/app/models/concerns/has_user_type.rb#L26)를 참조하세요. |
 | `author.id`                              | 정수  | 머지 리퀘스트를 생성한 사용자의 고유 ID입니다. |
 | `author.locked`                          | 부울  | `true`이면 작성자의 계정이 실패한 인증 시도로 인해 잠겨 있으며, 잠금이 만료되거나 관리자가 계정을 잠금 해제할 때까지 로그인할 수 없습니다. |
 | `author.name`                            | 문자열   | 작성자의 표시 이름입니다. 현재 사용자의 권한을 기반으로 수정될 수 있습니다. |
@@ -704,7 +715,7 @@ GET /groups/:id/merge_requests?my_reaction_emoji=star
 | `author.web_url`                         | 문자열   | 작성자 프로필 페이지에 대한 전체 URL입니다. |
 | `blocking_discussions_resolved`          | 부울  | `true`이면 머지 리퀘스트가 병합되기 전에 모든 스레드를 해결해야 합니다. |
 | `closed_at`                              | 날짜시간 | 머지 리퀘스트를 닫을 때의 타임스탬프입니다. |
-| `closed_by[]`                            | 객체   | 머지 리퀘스트를 닫은 사용자에 대한 정보가 포함된 객체입니다. `null`이면 머지 리퀘스트가 열려 있습니다. |
+| `closed_by[]`                            | 개체   | 머지 리퀘스트를 닫은 사용자에 대한 정보가 포함된 개체입니다. `null`이면 머지 리퀘스트가 열려 있습니다. |
 | `closed_by.avatar_url`                   | 문자열   | 닫은 사용자의 아바타 이미지에 대한 전체 URL입니다. |
 | `closed_by.id`                           | 정수  | 머지 리퀘스트를 닫은 사용자의 고유 ID입니다. |
 | `closed_by.locked`                       | 부울  | `true`이면 닫은 사용자의 계정이 실패한 인증 시도로 인해 잠겨 있으며, 잠금이 만료되거나 관리자가 계정을 잠금 해제할 때까지 로그인할 수 없습니다. |
@@ -716,7 +727,7 @@ GET /groups/:id/merge_requests?my_reaction_emoji=star
 | `created_at`                             | 날짜시간 | 머지 리퀘스트를 생성할 때의 타임스탬프입니다. |
 | `description`                            | 문자열   | 머지 리퀘스트의 설명입니다. 캐싱을 위해 HTML로 렌더링된 Markdown이 포함되어 있습니다. |
 | `detailed_merge_status`                  | 문자열   | 세부 병합 상태 정보입니다. 가능한 값의 목록은 [병합 상태](#merge-status)를 참조하세요. |
-| `discussion_locked`                      | 부울  | `true`이면 스레드가 잠겨 있습니다. 프로젝트 멤버만 잠긴 스레드에서 댓글을 추가, 편집 또는 해결할 수 있습니다. |
+| `discussion_locked`                      | 부울  | `true`이면 스레드가 잠겨 있습니다. 프로젝트 멤버만 잠긴 토론에서 댓글을 추가, 편집 또는 해결할 수 있습니다. |
 | `downvotes`                              | 정수  | 머지 리퀘스트의 다운보트 수입니다. |
 | `draft`                                  | 부울  | `true`이면 머지 리퀘스트가 `draft` 상태로 표시됩니다. |
 | `force_remove_source_branch`             | 부울  | `true`이면 프로젝트 설정이 병합 후 소스 브랜치 삭제를 강제합니다. |
@@ -736,11 +747,11 @@ GET /groups/:id/merge_requests?my_reaction_emoji=star
 | `merge_after`                            | 날짜시간 | 설정되면 머지 리퀘스트를 병합할 수 있는 이후의 타임스탬프입니다. GitLab 17.8에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/510992)되었습니다. |
 | `merge_commit_sha`                       | 문자열   | 설정되면 머지 리퀘스트 커밋의 SHA입니다. 병합될 때까지 `null`을 반환합니다. |
 | `merge_status`                           | 문자열   | 머지 리퀘스트의 상태입니다. 모든 가능한 상태를 고려하는 `detailed_merge_status` 대신 사용합니다. `has_conflicts` 속성에 영향을 미칩니다. 응답 데이터에 대한 중요한 참고 사항은 [단일 머지 리퀘스트 응답 참고 사항](#single-merge-request-response-notes)을 참조하세요. [GitLab 15.6에서 지원 중단되었습니다](https://gitlab.com/gitlab-org/gitlab/-/issues/3169#note_1162532204).  |
-| `merge_user`                             | 객체   | 머지 리퀘스트를 병합했거나 자동 병합으로 설정했거나 `null`인 사용자에 대한 정보가 포함된 객체입니다. |
+| `merge_user`                             | 개체   | 머지 리퀘스트를 병합했거나 자동 병합으로 설정했거나 `null`인 사용자에 대한 정보가 포함된 개체입니다. |
 | `merge_when_pipeline_succeeds`           | 부울  | `true`이면 머지 리퀘스트가 자동 병합으로 설정됩니다. |
 | `merged_at`                              | 날짜시간 | 머지 리퀘스트를 병합할 때의 타임스탬프입니다. |
-| `merged_by[]`                            | 객체   | 지원 중단됨. `merge_user` 대신 사용합니다. |
-| `milestone[]`                            | 객체   | 머지 리퀘스트에 할당된 마일스톤에 대한 정보가 포함된 객체입니다. |
+| `merged_by[]`                            | 개체   | 지원 중단됨. `merge_user` 대신 사용합니다. |
+| `milestone[]`                            | 개체   | 머지 리퀘스트에 할당된 마일스톤에 대한 정보가 포함된 개체입니다. |
 | `milestone.created_at`                   | 날짜시간 | 마일스톤을 생성할 때의 타임스탬프입니다. |
 | `milestone.description`                  | 문자열   | 마일스톤의 설명 텍스트입니다. `null`이면 마일스톤에 설명이 없습니다. |
 | `milestone.due_date`                     | 날짜     | 마일스톤의 기한입니다. `null`이면 마일스톤에 기한이 없습니다. |
@@ -757,7 +768,7 @@ GET /groups/:id/merge_requests?my_reaction_emoji=star
 | `prepared_at`                            | 날짜시간 | 머지 리퀘스트를 준비할 때의 타임스탬프입니다. 이 필드는 모든 [준비 단계](#preparation-steps)가 완료된 후 한 번 채워지며, 더 많은 변경 사항이 추가되면 업데이트되지 않습니다. |
 | `project_id`                             | 정수  | 머지 리퀘스트를 포함하는 프로젝트의 ID입니다. |
 | `reference`                              | 문자열   | 지원 중단됨. `references` 대신 사용합니다. |
-| `references[]`                           | 객체   | 머지 리퀘스트의 모든 내부 참조가 포함된 객체입니다. |
+| `references[]`                           | 개체   | 머지 리퀘스트의 모든 내부 참조가 포함된 개체입니다. |
 | `references.full`                        | 문자열   | `gitlab-org/gitlab!123`과 같은 전체 프로젝트 경로를 포함한 머지 리퀘스트에 대한 완전한 참조입니다. 그룹 또는 프로젝트 간에 요청할 때 `references.relative`와 동일합니다. |
 | `references.relative`                    | 문자열   | 특정 프로젝트 또는 그룹에 상대적인 참조: 현재 프로젝트의 머지 리퀘스트의 경우 `!123`, 같은 그룹의 다른 프로젝트의 경우 `other-project!123`. |
 | `references.short`                       | 문자열   | `!123`과 같은 머지 리퀘스트에 대한 가장 짧은 가능한 참조입니다. 머지 리퀘스트의 프로젝트에서 가져올 때 `references.relative`와 동일합니다. |
@@ -780,10 +791,10 @@ GET /groups/:id/merge_requests?my_reaction_emoji=star
 | `state`                                  | 문자열   | 머지 리퀘스트의 현재 상태입니다. 가능한 값: `opened`, `closed`, `merged` 또는 `locked`. |
 | `target_branch`                          | 문자열   | 대상 브랜치의 이름입니다. |
 | `target_project_id`                      | 정수  | 대상 브랜치의 프로젝트의 ID입니다. |
-| `task_completion_status[]`               | 객체   | 작업 목록 완료 상태에 대한 정보가 포함된 객체입니다. |
+| `task_completion_status[]`               | 개체   | 작업 목록 완료 상태에 대한 정보가 포함된 개체입니다. |
 | `task_completion_status.completed_count` | 정수  | 머지 리퀘스트 설명의 완료된 작업 목록 항목 수입니다. 머지 리퀘스트에 설명이 없거나 작업 목록 항목이 없으면 `0`을 반환합니다. |
 | `task_completion_status.count`           | 정수  | 머지 리퀘스트 설명에서 발견된 총 작업 목록 항목 수입니다. 머지 리퀘스트에 설명이 없거나 작업 목록 항목이 없으면 `0`을 반환합니다. |
-| `time_stats[]`                           | 객체   | 이 머지 리퀘스트에 대한 시간 추적 정보가 포함된 객체입니다. |
+| `time_stats[]`                           | 개체   | 이 머지 리퀘스트에 대한 시간 추적 정보가 포함된 개체입니다. |
 | `time_stats.human_time_estimate`         | 문자열   | `time_stats.time_estimate`의 사람이 읽을 수 있는 형식입니다(예: `3h 30m`). |
 | `time_stats.human_total_time_spent`      | 문자열   | `time_stats.total_time_spent`의 사람이 읽을 수 있는 형식입니다(예: `3h 30m`). |
 | `time_stats.time_estimate`               | 정수  | 머지 리퀘스트를 완료하는 데 필요한 예상 시간(초)입니다. |
@@ -802,7 +813,7 @@ GET /groups/:id/merge_requests?my_reaction_emoji=star
 - 검증이 실패하면 `422 Unprocessable Entity`.
 - `search` 매개변수를 사용하고 요청이 속도 제한된 경우 `429 Too Many Requests`.
 
-응답 예시:
+응답 예:
 
 ```json
 [
@@ -843,6 +854,7 @@ GET /groups/:id/merge_requests?my_reaction_emoji=star
     "upvotes": 0,
     "downvotes": 0,
     "author": {
+      "bot": false,
       "id": 1,
       "name": "Administrator",
       "username": "admin",
@@ -940,9 +952,9 @@ GET /projects/:id/merge_requests/:merge_request_iid
 
 지원되는 속성:
 
-| 속성                        | 유형              | 필수 | 설명 |
+| 속성                        | 형식              | 필수 | 설명 |
 |----------------------------------|-------------------|----------|-------------|
-| `id`                             | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL로 인코딩된 경로](rest/_index.md#namespaced-paths)입니다. |
+| `id`                             | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL 인코딩 경로](rest/_index.md#namespaced-paths). |
 | `merge_request_iid`              | 정수           | 예      | 머지 리퀘스트의 내부 ID입니다. |
 | `include_diverged_commits_count` | 부울           | 아니요       | `true`이면 응답은 대상 브랜치보다 뒤에 있는 커밋을 포함합니다. |
 | `include_rebase_in_progress`     | 부울           | 아니요       | `true`이면 응답은 리베이스 작업이 진행 중인지 여부를 포함합니다. |
@@ -960,12 +972,12 @@ GET /projects/:id/merge_requests/:merge_request_iid
 
 ### 응답 {#response}
 
-| 속성                                                   | 유형     | 설명 |
+| 속성                                                   | 형식     | 설명 |
 |-------------------------------------------------------------|----------|-------------|
 | `allow_collaboration`                                       | 부울  | `true`이면 이 포크는 대상 브랜치로 병합할 수 있는 멤버 간의 협업을 허용합니다. 포크의 머지 리퀘스트에만 사용됩니다. |
 | `allow_maintainer_to_push`                                  | 부울  | 지원 중단됨. `allow_collaboration` 대신 사용합니다. |
 | `approvals_before_merge`                                    | 정수  | [GitLab 16.0에서 지원 중단되었습니다](https://gitlab.com/gitlab-org/gitlab/-/issues/353097). 승인 규칙을 구성하려면 대신 [머지 리퀘스트 승인 API](merge_request_approvals.md)를 참조하세요. GitLab Premium 및 Ultimate만 해당합니다. |
-| `assignee[]`                                                | 객체   | 지원 중단됨. `assignees` 대신 사용합니다. |
+| `assignee[]`                                                | 개체   | 지원 중단됨. `assignees` 대신 사용합니다. |
 | `assignees[]`                                               | 배열    | 머지 리퀘스트에 할당된 사용자입니다. |
 | `assignees.avatar_url`                                      | 문자열   | 담당자의 아바타 이미지에 대한 전체 URL입니다. |
 | `assignees.id`                                              | 정수  | 담당자의 고유 ID입니다. |
@@ -975,8 +987,9 @@ GET /projects/:id/merge_requests/:merge_request_iid
 | `assignees.state`                                           | 문자열   | 담당자 사용자 계정의 현재 상태입니다. 가능한 값: `active`, `blocked` 또는 `deactivated`. |
 | `assignees.username`                                        | 문자열   | 머지 리퀘스트 담당자의 사용자 이름입니다. |
 | `assignees.web_url`                                         | 문자열   | 담당자 프로필 페이지에 대한 전체 URL입니다. |
-| `author[]`                                                  | 객체   | 머지 리퀘스트를 생성한 사용자에 대한 정보가 포함된 객체입니다. |
+| `author[]`                                                  | 개체   | 머지 리퀘스트를 생성한 사용자에 대한 정보가 포함된 개체입니다. |
 | `author.avatar_url`                                         | 문자열   | 작성자의 아바타 이미지에 대한 전체 URL입니다. |
+| `author.bot`                                                | 부울  | `true`인 경우 작성자는 봇입니다. 봇 계정 유형 목록은 [BOT_USER_TYPES](https://gitlab.com/gitlab-org/gitlab/-/blob/997c762ef6ec61054ca39231597a909a4c264222/app/models/concerns/has_user_type.rb#L26)를 참조하세요. |
 | `author.id`                                                 | 정수  | 머지 리퀘스트를 생성한 사용자의 고유 ID입니다. |
 | `author.locked`                                             | 부울  | `true`이면 작성자의 계정이 실패한 인증 시도로 인해 잠겨 있으며, 잠금이 만료되거나 관리자가 계정을 잠금 해제할 때까지 로그인할 수 없습니다. |
 | `author.name`                                               | 문자열   | 작성자의 표시 이름입니다. 현재 사용자의 권한을 기반으로 수정될 수 있습니다. |
@@ -987,7 +1000,7 @@ GET /projects/:id/merge_requests/:merge_request_iid
 | `blocking_discussions_resolved`                             | 부울  | `true`이면 머지 리퀘스트가 병합되기 전에 모든 스레드를 해결해야 합니다. |
 | `changes_count`                                             | 문자열   | 설정되면 머지 리퀘스트에서 변경한 수입니다. 머지 리퀘스트가 생성되면 비어 있습니다. 비동기적으로 채워집니다. 정수가 아닌 문자열입니다. 머지 리퀘스트에 표시하고 저장하기에 너무 많은 변경 사항이 있으면 값은 1000으로 제한되고 문자열 `"1000+"`을(를) 반환합니다. [새 머지 리퀘스트에 대한 빈 API 필드](#empty-api-fields-for-new-merge-requests)를 참조하세요. |
 | `closed_at`                                                 | 날짜시간 | 머지 리퀘스트를 닫을 때의 타임스탬프입니다. |
-| `closed_by[]`                                               | 객체   | 머지 리퀘스트를 닫은 사용자에 대한 정보가 포함된 객체입니다. `null`이면 머지 리퀘스트가 열려 있습니다. |
+| `closed_by[]`                                               | 개체   | 머지 리퀘스트를 닫은 사용자에 대한 정보가 포함된 개체입니다. `null`이면 머지 리퀘스트가 열려 있습니다. |
 | `closed_by.avatar_url`                                      | 문자열   | 닫은 사용자의 아바타 이미지에 대한 전체 URL입니다. |
 | `closed_by.id`                                              | 정수  | 머지 리퀘스트를 닫은 사용자의 고유 ID입니다. |
 | `closed_by.locked`                                          | 부울  | `true`이면 닫은 사용자의 계정이 실패한 인증 시도로 인해 잠겨 있으며, 잠금이 만료되거나 관리자가 계정을 잠금 해제할 때까지 로그인할 수 없습니다. |
@@ -999,11 +1012,11 @@ GET /projects/:id/merge_requests/:merge_request_iid
 | `created_at`                                                | 날짜/시간 | 머지 리퀘스트를 생성할 때의 타임스탬프입니다. |
 | `description`                                               | 문자열   | 머지 리퀘스트의 설명입니다. 캐싱을 위해 HTML로 렌더링된 Markdown이 포함되어 있습니다. |
 | `detailed_merge_status`                                     | 문자열   | 세부 병합 상태 정보입니다. 가능한 값의 목록은 [병합 상태](#merge-status)를 참조하세요. |
-| `diff_refs[]`                                               | 객체   | 이 머지 리퀘스트의 기본, 헤드 및 시작 SHA의 참조가 있는 객체입니다. 머지 리퀘스트의 최신 diff 버전에 해당합니다. 머지 리퀘스트가 생성되면 비어 있으며 비동기적으로 채워집니다. [새 머지 리퀘스트에 대한 빈 API 필드](#empty-api-fields-for-new-merge-requests)를 참조하세요. |
+| `diff_refs[]`                                               | 개체   | 이 머지 리퀘스트의 기본, 헤드 및 시작 SHA의 참조가 있는 개체입니다. 머지 리퀘스트의 최신 diff 버전에 해당합니다. 머지 리퀘스트가 생성되면 비어 있으며 비동기적으로 채워집니다. [새 머지 리퀘스트에 대한 빈 API 필드](#empty-api-fields-for-new-merge-requests)를 참조하세요. |
 | `diff_refs.base_sha`                                        | 문자열   | 소스 및 대상 브랜치가 분기된 머지 베이스 커밋의 SHA입니다. |
 | `diff_refs.start_sha`                                       | 문자열   | 대상 브랜치 커밋의 SHA입니다. diff의 시작점입니다. 일반적으로 `base_sha`과(와) 동일합니다. |
 | `diff_refs.head_sha`                                        | 문자열   | 소스 브랜치의 헤드 커밋의 SHA입니다. 머지 리퀘스트의 최신 커밋입니다. |
-| `discussion_locked`                                         | 부울  | `true`이면 스레드가 잠겨 있습니다. 프로젝트 멤버만 잠긴 스레드에서 댓글을 추가, 편집 또는 해결할 수 있습니다. |
+| `discussion_locked`                                         | 부울  | `true`이면 스레드가 잠겨 있습니다. 프로젝트 멤버만 잠긴 토론에서 댓글을 추가, 편집 또는 해결할 수 있습니다. |
 | `diverged_commits_count`                                    | 정수  | 설정되면 소스 브랜치가 대상 브랜치보다 뒤에 있는 커밋 수를 포함합니다. |
 | `downvotes`                                                 | 정수  | 머지 리퀘스트의 다운보트 수입니다. |
 | `draft`                                                     | 부울  | `true`이면 머지 리퀘스트가 `draft` 상태로 표시됩니다. |
@@ -1011,13 +1024,13 @@ GET /projects/:id/merge_requests/:merge_request_iid
 | `first_deployed_to_production_at`                           | 날짜/시간 | 첫 배포가 완료된 타임스탐프입니다. |
 | `force_remove_source_branch`                                | 부울  | `true`이면 프로젝트 설정이 병합 후 소스 브랜치 삭제를 강제합니다. |
 | `has_conflicts`                                             | 부울  | `true`이면 머지 리퀘스트에 충돌이 있어 병합할 수 없습니다. `merge_status` 속성에 따라 달라집니다. `merge_status`이 `cannot_be_merged`가 아닌 경우 `false`을 반환합니다. |
-| `head_pipeline[]`                                           | 객체   | 머지 리퀘스트의 소스 브랜치의 HEAD 커밋에서 실행되는 파이프라인입니다. `pipeline` 대신 사용하세요. 더 완전한 정보를 포함하기 때문입니다. 현재 사용자가 이 프로젝트의 파이프라인을 볼 수 있는 경우에만 노출됩니다. |
+| `head_pipeline[]`                                           | 개체   | 머지 리퀘스트의 소스 브랜치의 HEAD 커밋에서 실행되는 파이프라인입니다. `pipeline` 대신 사용하세요. 더 완전한 정보를 포함하기 때문입니다. 현재 사용자가 이 프로젝트의 파이프라인을 볼 수 있는 경우에만 노출됩니다. |
 | `head_pipeline.before_sha`                                  | 문자열   | 이 파이프라인 이전의 커밋의 SHA입니다. |
 | `head_pipeline.committed_at`                                | 날짜시간 | 커밋이 생성된 타임스탐프입니다. |
 | `head_pipeline.coverage`                                    | 숫자   | 테스트 커버리지 백분율(예: `98.29`)입니다. |
 | `head_pipeline.created_at`                                  | 날짜시간 | 파이프라인이 생성된 타임스탐프입니다. |
-| `head_pipeline.detailed_status[]`                           | 객체   | 이 파이프라인의 상세 상태를 포함하는 필드가 있는 객체입니다. |
-| `head_pipeline.detailed_status.action[]`                    | 객체   | 설정되면 이 파이프라인에 대해 사용 가능한 작업을 포함하는 객체입니다. |
+| `head_pipeline.detailed_status[]`                           | 개체   | 이 파이프라인의 상세 상태를 포함하는 필드가 있는 개체입니다. |
+| `head_pipeline.detailed_status.action[]`                    | 개체   | 설정되면 이 파이프라인에 대해 사용 가능한 작업을 포함하는 개체입니다. |
 | `head_pipeline.detailed_status.action.button_title`         | 문자열   | 작업에 대한 버튼 제목입니다. |
 | `head_pipeline.detailed_status.action.confirmation_message` | 문자열   | 작업의 확인 메시지입니다. |
 | `head_pipeline.detailed_status.action.icon`                 | 문자열   | 작업의 아이콘입니다. |
@@ -1049,7 +1062,7 @@ GET /projects/:id/merge_requests/:merge_request_iid
 | `head_pipeline.status`                                      | 문자열   | 파이프라인의 현재 상태입니다. 가능한 값: `success`, `failed`, `running`, `pending` |
 | `head_pipeline.tag`                                         | 부울  | `true`이 참일 경우, 파이프라인이 Git 태그에서 실행되고 있습니다. |
 | `head_pipeline.updated_at`                                  | 날짜시간 | 파이프라인이 마지막으로 업데이트된 시간의 타임스탬프입니다. |
-| `head_pipeline.user[]`                                      | 객체   | 파이프라인을 트리거한 사용자 정보를 포함하는 객체입니다. |
+| `head_pipeline.user[]`                                      | 개체   | 파이프라인을 트리거한 사용자 정보를 포함하는 개체입니다. |
 | `head_pipeline.user.avatar_url`                             | 문자열   | 사용자 프로필 사진의 전체 URL입니다. |
 | `head_pipeline.user.id`                                     | 정수  | 파이프라인을 트리거한 사용자의 고유 ID입니다. |
 | `head_pipeline.user.locked`                                 | 부울  | `true`이 참일 경우, 파이프라인을 트리거한 사용자 계정이 인증 시도 실패로 인해 잠겨 있으며, 잠금이 만료되거나 관리자가 계정을 잠금 해제할 때까지 로그인할 수 없습니다. |
@@ -1078,11 +1091,11 @@ GET /projects/:id/merge_requests/:merge_request_iid
 | `merge_commit_sha`                                          | 문자열   | 설정되면 머지 리퀘스트 커밋의 SHA입니다. 병합될 때까지 `null`을 반환합니다. |
 | `merge_error`                                               | 문자열   | 설정된 경우, 병합이 실패할 때 표시되는 오류 메시지입니다. 병합 가능성을 확인하려면 `detailed_merge_status`을 대신 사용하세요. |
 | `merge_status`                                              | 문자열   | 머지 리퀘스트의 상태입니다. 모든 가능한 상태를 고려하는 `detailed_merge_status` 대신 사용합니다. `has_conflicts` 속성에 영향을 미칩니다. 응답 데이터에 대한 중요한 참고 사항은 [단일 머지 리퀘스트 응답 참고 사항](#single-merge-request-response-notes)을 참조하세요. [GitLab 15.6에서 지원 중단되었습니다](https://gitlab.com/gitlab-org/gitlab/-/issues/3169#note_1162532204).  |
-| `merge_user[]`                                              | 객체   | 이 머지 리퀘스트를 병합한 사용자, 자동 병합으로 설정한 사용자, 또는 `null`입니다. |
+| `merge_user[]`                                              | 개체   | 이 머지 리퀘스트를 병합한 사용자, 자동 병합으로 설정한 사용자, 또는 `null`입니다. |
 | `merge_when_pipeline_succeeds`                              | 부울  | `true`이면 머지 리퀘스트가 자동 병합으로 설정됩니다. |
 | `merged_at`                                                 | 날짜시간 | 머지 리퀘스트를 병합할 때의 타임스탬프입니다. |
-| `merged_by[]`                                               | 객체   | 이 머지 리퀘스트를 병합했거나 자동 병합으로 설정한 사용자입니다. GitLab 14.7에서 [지원 중단](https://gitlab.com/gitlab-org/gitlab/-/issues/350534)되었으며, [API 버전 5](https://gitlab.com/groups/gitlab-org/-/epics/8115)에서 제거될 예정입니다. `merge_user` 대신 사용합니다.  |
-| `milestone[]`                                               | 객체   | 머지 리퀘스트에 할당된 마일스톤에 대한 정보가 포함된 객체입니다. |
+| `merged_by[]`                                               | 개체   | 이 머지 리퀘스트를 병합했거나 자동 병합으로 설정한 사용자입니다. GitLab 14.7에서 [지원 종료](https://gitlab.com/gitlab-org/gitlab/-/issues/350534)되었으며, [API 버전 5](https://gitlab.com/groups/gitlab-org/-/work_items/8115)에서 제거되도록 예정되어 있습니다. `merge_user` 대신 사용합니다.  |
+| `milestone[]`                                               | 개체   | 머지 리퀘스트에 할당된 마일스톤에 대한 정보가 포함된 개체입니다. |
 | `milestone.created_at`                                      | 날짜시간 | 마일스톤을 생성할 때의 타임스탬프입니다. |
 | `milestone.description`                                     | 문자열   | 마일스톤의 설명 텍스트입니다. `null`이면 마일스톤에 설명이 없습니다. |
 | `milestone.due_date`                                        | 날짜     | 마일스톤의 기한입니다. `null`이면 마일스톤에 기한이 없습니다. |
@@ -1096,12 +1109,12 @@ GET /projects/:id/merge_requests/:merge_request_iid
 | `milestone.title`                                           | 문자열   | 마일스톤의 이름입니다. |
 | `milestone.updated_at`                                      | 날짜시간 | 마일스톤을 마지막으로 업데이트할 때의 타임스탬프입니다. |
 | `milestone.web_url`                                         | 문자열   | 마일스톤을 보기 위한 전체 웹 URL입니다. |
-| `pipeline[]`                                                | 객체   | 머지 리퀘스트의 브랜치 HEAD에서 실행되는 파이프라인입니다. `head_pipeline`을 대신 사용하는 것이 좋습니다. 더 많은 정보를 포함합니다. |
+| `pipeline[]`                                                | 개체   | 머지 리퀘스트의 브랜치 HEAD에서 실행되는 파이프라인입니다. `head_pipeline`을 대신 사용하는 것이 좋습니다. 더 많은 정보를 포함합니다. |
 | `prepared_at`                                               | 날짜시간 | 머지 리퀘스트를 준비할 때의 타임스탬프입니다. 이 필드는 모든 [준비 단계](#preparation-steps)가 완료된 후 한 번 채워지며, 더 많은 변경 사항이 추가되면 업데이트되지 않습니다. |
 | `project_id`                                                | 정수  | 머지 리퀘스트를 포함하는 프로젝트의 ID입니다. |
 | `rebase_in_progress`                                        | 부울  | `true`이 참일 경우, Sidekiq이 이 브랜치에서 리베이스 작업을 실행 중입니다. |
-| `reference`                                                 | 문자열   | 지원 중단됨. `references` 대신 사용합니다. GitLab 12.7에서 [지원 중단](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/20354)되었으며, [API 버전 5](https://gitlab.com/groups/gitlab-org/-/epics/8115)에서 제거될 예정입니다. `references` 대신 사용합니다.  |
-| `references[]`                                              | 객체   | 머지 리퀘스트의 모든 내부 참조가 포함된 객체입니다. |
+| `reference`                                                 | 문자열   | 지원 중단됨. `references` 대신 사용합니다. GitLab 12.7에서 [지원 종료](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/20354)되었으며, [API 버전 5](https://gitlab.com/groups/gitlab-org/-/work_items/8115)에서 제거되도록 예정되어 있습니다. `references` 대신 사용합니다.  |
+| `references[]`                                              | 개체   | 머지 리퀘스트의 모든 내부 참조가 포함된 개체입니다. |
 | `references.full`                                           | 문자열   | `gitlab-org/gitlab!123`과 같은 전체 프로젝트 경로를 포함한 머지 리퀘스트에 대한 완전한 참조입니다. 그룹 또는 프로젝트 간에 요청할 때 `references.relative`와 동일합니다. |
 | `references.relative`                                       | 문자열   | 특정 프로젝트 또는 그룹에 상대적인 참조: 현재 프로젝트의 머지 리퀘스트의 경우 `!123`, 같은 그룹의 다른 프로젝트의 경우 `other-project!123`. |
 | `references.short`                                          | 문자열   | `!123`과 같은 머지 리퀘스트에 대한 가장 짧은 가능한 참조입니다. 머지 리퀘스트의 프로젝트에서 가져올 때 `references.relative`와 동일합니다. |
@@ -1125,10 +1138,10 @@ GET /projects/:id/merge_requests/:merge_request_iid
 | `subscribed`                                                | 부울  | `true`이 참일 경우, 현재 인증된 사용자가 이 머지 리퀘스트를 구독합니다. |
 | `target_branch`                                             | 문자열   | 대상 브랜치의 이름입니다. |
 | `target_project_id`                                         | 정수  | 대상 브랜치의 프로젝트의 ID입니다. |
-| `task_completion_status[]`                                  | 객체   | 작업 목록 완료 상태에 대한 정보가 포함된 객체입니다. |
+| `task_completion_status[]`                                  | 개체   | 작업 목록 완료 상태에 대한 정보가 포함된 개체입니다. |
 | `task_completion_status.completed_count`                    | 정수  | 머지 리퀘스트 설명의 완료된 작업 목록 항목 수입니다. 머지 리퀘스트에 설명이 없거나 작업 목록 항목이 없으면 `0`을 반환합니다. |
 | `task_completion_status.count`                              | 정수  | 머지 리퀘스트 설명에서 발견된 총 작업 목록 항목 수입니다. 머지 리퀘스트에 설명이 없거나 작업 목록 항목이 없으면 `0`을 반환합니다. |
-| `time_stats[]`                                              | 객체   | 이 머지 리퀘스트에 대한 시간 추적 정보가 포함된 객체입니다. |
+| `time_stats[]`                                              | 개체   | 이 머지 리퀘스트에 대한 시간 추적 정보가 포함된 개체입니다. |
 | `time_stats.human_time_estimate`                            | 문자열   | `time_stats.time_estimate`의 사람이 읽을 수 있는 형식입니다(예: `3h 30m`). |
 | `time_stats.human_total_time_spent`                         | 문자열   | `time_stats.total_time_spent`의 사람이 읽을 수 있는 형식입니다(예: `3h 30m`). |
 | `time_stats.time_estimate`                                  | 정수  | 머지 리퀘스트를 완료하는 데 필요한 예상 시간(초)입니다. |
@@ -1136,13 +1149,13 @@ GET /projects/:id/merge_requests/:merge_request_iid
 | `title`                                                     | 문자열   | 머지 리퀘스트 제목입니다. |
 | `updated_at`                                                | 날짜/시간 | 머지 리퀘스트를 마지막으로 업데이트할 때의 타임스탬프입니다. |
 | `upvotes`                                                   | 정수  | 머지 리퀘스트의 업보트 수입니다. |
-| `user[]`                                                    | 객체   | 머지 리퀘스트를 요청한 사용자의 권한입니다. |
+| `user[]`                                                    | 개체   | 머지 리퀘스트를 요청한 사용자의 권한입니다. |
 | `user.can_merge`                                            | 부울  | `true`이 참일 경우, 현재 인증된 사용자가 이 머지 리퀘스트를 병합할 수 있습니다. |
 | `user_notes_count`                                          | 정수  | 사용자 댓글 수입니다. |
 | `web_url`                                                   | 문자열   | 머지 리퀘스트를 보기 위한 웹 URL입니다. |
 | `work_in_progress`                                          | 부울  | 지원 중단됨. `draft` 대신 사용합니다. |
 
-응답 예시:
+응답 예:
 
 ```json
 {
@@ -1169,6 +1182,7 @@ GET /projects/:id/merge_requests/:merge_request_iid
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "id": 4155490,
     "username": "marcel.amirault",
     "name": "Marcel Amirault",
@@ -1299,40 +1313,40 @@ GET /projects/:id/merge_requests/:merge_request_iid
 
 모든 가능한 상태를 고려하기 위해 `merge_status` 대신 `detailed_merge_status`을 사용하세요.
 
-- `detailed_merge_status` 필드는 머지 리퀘스트와 관련된 다음 값 중 하나를 포함할 수 있습니다:
-  - `approvals_syncing`:  머지 리퀘스트의 승인이 동기화 중입니다.
-  - `checking`:  Git이 유효한 병합이 가능한지 테스트하고 있습니다.
-  - `ci_must_pass`:  병합 전에 CI/CD 파이프라인이 성공해야 합니다.
-  - `ci_still_running`:  CI/CD 파이프라인이 여전히 실행 중입니다.
-  - `commits_status`:  소스 브랜치는 존재해야 하며 커밋을 포함해야 합니다.
-  - `conflict`:  소스 및 대상 브랜치 간에 충돌이 존재합니다.
-  - `discussions_not_resolved`:  병합 전에 모든 토론이 해결되어야 합니다.
-  - `draft_status`:  머지 리퀘스트가 초안이기 때문에 병합할 수 없습니다.
-  - `jira_association_missing`:  제목 또는 설명이 Jira 이슈를 참조해야 합니다. 구성하려면, [병합할 머지 리퀘스트에 대해 연결된 Jira 이슈 필요](../integration/jira/issues.md#require-associated-jira-issue-for-merge-requests-to-be-merged)을 참조하세요.
-  - `mergeable`:  브랜치가 대상 브랜치로 깔끔하게 병합될 수 있습니다.
-  - `merge_request_blocked`:  다른 머지 리퀘스트에 의해 차단되었습니다.
-  - `merge_time`:  지정된 시간 이후에만 병합될 수 있습니다.
-  - `need_rebase`:  머지 리퀘스트는 리베이스되어야 합니다.
-  - `not_approved`:  병합 전에 승인이 필요합니다.
-  - `not_open`:  머지 리퀘스트는 병합 전에 열려 있어야 합니다.
-  - `preparing`:  머지 리퀘스트 diff가 생성 중입니다.
-  - `requested_changes`:  머지 리퀘스트에는 변경을 요청한 검토자가 있습니다.
-  - `security_policy_pipeline_check`:  보안 정책이 적용될 때 머지 리퀘스트가 병합되기 전에 최신 커밋의 모든 파이프라인이 성공해야 합니다.
-  - `security_policy_violations`:  모든 보안 정책을 충족해야 합니다.
-  - `status_checks_must_pass`:  병합 전에 모든 상태 확인이 통과해야 합니다.
-  - `unchecked`:  Git이 아직 유효한 병합이 가능한지 테스트하지 않았습니다.
-  - `locked_paths`:  다른 사용자가 잠금한 경로는 기본 브랜치로 병합하기 전에 잠금을 해제해야 합니다.
-  - `locked_lfs_files`:  다른 사용자가 잠금한 LFS 파일은 병합 전에 잠금을 해제해야 합니다.
-  - `title_regex`:  제목이 예상 정규식과 일치하는지 확인합니다(프로젝트 설정에서 구성된 경우).
+- `detailed_merge_status` 필드는 머지 리퀘스트와 관련된 다음 값 중 하나를 포함할 수 있습니다.
+  - `approvals_syncing`: 머지 리퀘스트의 승인이 동기화 중입니다.
+  - `checking`: Git이 유효한 병합이 가능한지 테스트하고 있습니다.
+  - `ci_must_pass`: 병합 전에 CI/CD 파이프라인이 성공해야 합니다.
+  - `ci_still_running`: CI/CD 파이프라인이 여전히 실행 중입니다.
+  - `commits_status`: 소스 브랜치는 존재해야 하며 커밋을 포함해야 합니다.
+  - `conflict`: 소스 및 대상 브랜치 간에 충돌이 존재합니다.
+  - `discussions_not_resolved`: 병합 전에 모든 토론이 해결되어야 합니다.
+  - `draft_status`: 머지 리퀘스트가 초안이기 때문에 병합할 수 없습니다.
+  - `jira_association_missing`: 제목 또는 설명이 Jira 이슈를 참조해야 합니다. 구성하려면, [병합할 머지 리퀘스트에 대해 연결된 Jira 이슈 필요](../integration/jira/issues.md#require-associated-jira-issue-for-merge-requests-to-be-merged)을 참조하세요.
+  - `mergeable`: 브랜치가 대상 브랜치로 깔끔하게 병합될 수 있습니다.
+  - `merge_request_blocked`: 다른 머지 리퀘스트에 의해 차단되었습니다.
+  - `merge_time`: 지정된 시간 이후에만 병합될 수 있습니다.
+  - `need_rebase`: 머지 리퀘스트는 리베이스되어야 합니다.
+  - `not_approved`: 병합 전에 승인이 필요합니다.
+  - `not_open`: 머지 리퀘스트는 병합 전에 열려 있어야 합니다.
+  - `preparing`: 머지 리퀘스트 diff가 생성 중입니다.
+  - `requested_changes`: 머지 리퀘스트에는 변경을 요청한 검토자가 있습니다.
+  - `security_policy_pipeline_check`: 보안 정책이 적용될 때 머지 리퀘스트가 병합되기 전에 최신 커밋의 모든 파이프라인이 성공해야 합니다.
+  - `security_policy_violations`: 모든 보안 정책을 충족해야 합니다.
+  - `status_checks_must_pass`: 병합 전에 모든 상태 확인이 통과해야 합니다.
+  - `unchecked`: Git이 아직 유효한 병합이 가능한지 테스트하지 않았습니다.
+  - `locked_paths`: 다른 사용자가 잠금한 경로는 기본 브랜치로 병합하기 전에 잠금을 해제해야 합니다.
+  - `locked_lfs_files`: 다른 사용자가 잠금한 LFS 파일은 병합 전에 잠금을 해제해야 합니다.
+  - `title_regex`: 제목이 예상 정규식과 일치하는지 확인합니다(프로젝트 설정에서 구성된 경우).
 
 ### 준비 단계 {#preparation-steps}
 
-`prepared_at` 필드는 다음 단계가 완료된 후에만 채워집니다:
+`prepared_at` 필드는 다음 단계가 완료된 후에만 채워집니다.
 
 - diff를 생성합니다.
 - 파이프라인을 생성합니다.
 - 병합 가능성을 확인합니다.
-- 모든 Git LFS 객체를 연결합니다.
+- 모든 Git LFS 개체를 연결합니다.
 - 알림을 보냅니다.
 
 `prepared_at` 필드는 머지 리퀘스트에 더 많은 변경사항이 추가되면 업데이트되지 않습니다.
@@ -1347,12 +1361,12 @@ GET /projects/:id/merge_requests/:merge_request_iid/participants
 
 지원되는 속성:
 
-| 속성           | 유형              | 필수 | 설명 |
+| 속성           | 형식              | 필수 | 설명 |
 |---------------------|-------------------|----------|-------------|
-| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL로 인코딩된 경로](rest/_index.md#namespaced-paths)입니다. |
+| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL 인코딩 경로](rest/_index.md#namespaced-paths). |
 | `merge_request_iid` | 정수           | 예      | 머지 리퀘스트의 내부 ID입니다. |
 
-응답 예시:
+응답 예:
 
 ```json
 [
@@ -1385,12 +1399,12 @@ GET /projects/:id/merge_requests/:merge_request_iid/reviewers
 
 지원되는 속성:
 
-| 속성           | 유형              | 필수 | 설명 |
+| 속성           | 형식              | 필수 | 설명 |
 |---------------------|-------------------|----------|-------------|
-| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL로 인코딩된 경로](rest/_index.md#namespaced-paths)입니다. |
+| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL 인코딩 경로](rest/_index.md#namespaced-paths). |
 | `merge_request_iid` | 정수           | 예      | 머지 리퀘스트의 내부 ID입니다. |
 
-응답 예시:
+응답 예:
 
 ```json
 [
@@ -1431,16 +1445,16 @@ GET /projects/:id/merge_requests/:merge_request_iid/commits
 
 지원되는 속성:
 
-| 속성           | 유형              | 필수 | 설명 |
+| 속성           | 형식              | 필수 | 설명 |
 |---------------------|-------------------|----------|-------------|
 | `id`                | 정수 또는 문자열 | 예      | ID 또는 [프로젝트의 URL 인코딩 경로](rest/_index.md#namespaced-paths)입니다. |
 | `merge_request_iid` | 정수           | 예      | 머지 리퀘스트의 내부 ID입니다. |
 
-성공하면 [`200 OK`](rest/troubleshooting.md#status-codes)와 다음 응답 속성을 반환합니다:
+성공하면 [`200 OK`](rest/troubleshooting.md#status-codes)와 다음 응답 속성을 반환합니다.
 
-| 속성                     | 유형         | 설명 |
+| 속성                     | 형식         | 설명 |
 |-------------------------------|--------------|-------------|
-| `commits`                     | 객체 배열 | 머지 리퀘스트의 커밋입니다. |
+| `commits`                     | 개체 배열 | 머지 리퀘스트의 커밋입니다. |
 | `commits[].id`                | 문자열       | 커밋의 ID입니다. |
 | `commits[].short_id`          | 문자열       | 커밋의 짧은 ID입니다. |
 | `commits[].created_at`        | 날짜/시간     | `committed_date` 필드와 동일합니다. |
@@ -1453,18 +1467,18 @@ GET /projects/:id/merge_requests/:merge_request_iid/commits
 | `commits[].committer_name`    | 문자열       | 커밋 작업자의 이름입니다. |
 | `commits[].committer_email`   | 문자열       | 커밋 작업자의 이메일 주소입니다. |
 | `commits[].committed_date`    | 날짜/시간     | 커밋 날짜 및 시간입니다. |
-| `commits[].trailers`          | 객체       | 커밋에 대해 구문 분석된 Git 트레일러입니다. 중복 키는 마지막 값만 포함합니다. |
-| `commits[].extended_trailers` | 객체       | 커밋에 대해 구문 분석된 Git 트레일러입니다. |
+| `commits[].trailers`          | 개체       | 커밋에 대해 구문 분석된 Git 트레일러입니다. 중복 키는 마지막 값만 포함합니다. |
+| `commits[].extended_trailers` | 개체       | 커밋에 대해 구문 분석된 Git 트레일러입니다. |
 | `commits[].web_url`           | 문자열       | 머지 리퀘스트의 웹 URL입니다. |
 
-요청 예시:
+요청 예:
 
 ```shell
 curl --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/1/merge_requests/1/commits"
 ```
 
-응답 예시:
+응답 예:
 
 ```json
 [
@@ -1516,18 +1530,18 @@ GET /projects/:id/merge_requests/:merge_request_iid/blocks
 
 지원되는 속성:
 
-| 속성           | 유형           | 필수 | 설명 |
+| 속성           | 형식           | 필수 | 설명 |
 |---------------------|----------------|----------|-------------|
-| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL로 인코딩된 경로](rest/_index.md#namespaced-paths)입니다. |
+| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL 인코딩 경로](rest/_index.md#namespaced-paths). |
 
-요청 예시:
+요청 예:
 
 ```shell
 curl --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/1/merge_requests/1/blocks"
 ```
 
-응답 예시:
+응답 예:
 
 ```json
 [
@@ -1554,6 +1568,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
       "upvotes": 0,
       "downvotes": 0,
       "author": {
+        "bot": false,
         "id": 2,
         "username": "aiguy123",
         "name": "AI GUY",
@@ -1664,6 +1679,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
       "upvotes": 1,
       "downvotes": 0,
       "author": {
+        "bot": false,
         "id": 2,
         "username": "aiguy123",
         "name": "AI GUY",
@@ -1772,13 +1788,13 @@ DELETE /projects/:id/merge_requests/:merge_request_iid/blocks/:block_id
 
 지원되는 속성:
 
-| 속성           | 유형              | 필수 | 설명 |
+| 속성           | 형식              | 필수 | 설명 |
 |---------------------|-------------------|----------|-------------|
 | `id`                | 정수 또는 문자열 | 예      | 인증된 사용자가 소유한 프로젝트의 ID 또는 [URL 인코딩 경로](rest/_index.md#namespaced-paths)입니다. |
 | `merge_request_iid` | 정수           | 예      | 머지 리퀘스트의 내부 ID입니다. |
 | `block_id`          | 정수           | 예      | 블록의 ID입니다. |
 
-요청 예시:
+요청 예:
 
 ```shell
 curl --request DELETE --header "PRIVATE-TOKEN: <your_access_token>" \
@@ -1801,7 +1817,7 @@ POST /projects/:id/merge_requests/:merge_request_iid/blocks
 
 지원되는 속성:
 
-| 속성                    | 유형              | 필수    | 설명 |
+| 속성                    | 형식              | 필수    | 설명 |
 |------------------------------|-------------------|-------------|-------------|
 | `id`                         | 정수 또는 문자열 | 예         | 인증된 사용자가 소유한 프로젝트의 ID 또는 [URL 인코딩 경로](rest/_index.md#namespaced-paths)입니다. |
 | `merge_request_iid`          | 정수           | 예         | 차단될 머지 리퀘스트의 내부 ID입니다. |
@@ -1841,7 +1857,7 @@ curl --request POST \
 - 차단 머지 리퀘스트를 찾을 수 없으면 `404 Not found`을 반환합니다.
 - 블록이 이미 존재하면 `409 Conflict`을 반환합니다.
 
-응답 예시:
+응답 예:
 
 ```json
 {
@@ -1867,6 +1883,7 @@ curl --request POST \
     "upvotes": 0,
     "downvotes": 0,
     "author": {
+      "bot": false,
       "id": 2,
       "username": "aiguy123",
       "name": "AI GUY",
@@ -1970,18 +1987,18 @@ GET /projects/:id/merge_requests/:merge_request_iid/blockees
 
 지원되는 속성:
 
-| 속성 | 유형              | 필수 | 설명 |
+| 속성 | 형식              | 필수 | 설명 |
 |-----------|-------------------|----------|-------------|
-| `id`      | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL로 인코딩된 경로](rest/_index.md#namespaced-paths)입니다. |
+| `id`      | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL 인코딩 경로](rest/_index.md#namespaced-paths). |
 
-요청 예시:
+요청 예:
 
 ```shell
 curl --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/1/merge_requests/1/blockees"
 ```
 
-응답 예시:
+응답 예:
 
 ```json
 [
@@ -2023,6 +2040,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
       "upvotes": 0,
       "downvotes": 0,
       "author": {
+        "bot": false,
         "id": 40,
         "username": "i-user-0-1720208283",
         "name": "I User0",
@@ -2096,6 +2114,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
       "upvotes": 0,
       "downvotes": 0,
       "author": {
+        "bot": false,
         "id": 1,
         "username": "root",
         "name": "Administrator",
@@ -2168,16 +2187,16 @@ GET /projects/:id/merge_requests/:merge_request_iid/changes
 
 지원되는 속성:
 
-| 속성           | 유형              | 필수 | 설명 |
+| 속성           | 형식              | 필수 | 설명 |
 |---------------------|-------------------|----------|-------------|
-| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL로 인코딩된 경로](rest/_index.md#namespaced-paths)입니다. |
+| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL 인코딩 경로](rest/_index.md#namespaced-paths). |
 | `merge_request_iid` | 정수           | 예      | 머지 리퀘스트의 내부 ID입니다. |
 | `access_raw_diffs`  | 부울           | 아니요       | Gitaly를 통해 변경사항 diffs를 검색합니다. |
-| `unidiff`           | 부울           | 아니요       | 변경사항 diffs를 [통합 diff](https://www.gnu.org/software/diffutils/manual/html_node/Detailed-Unified.html) 형식으로 표시합니다. 기본값은 거짓입니다. [GitLab 16.5에 도입됨](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/130610). |
+| `unidiff`           | 부울           | 아니요       | 변경사항 diffs를 [통합 diff](https://www.gnu.org/software/diffutils/manual/html_node/Detailed-Unified.html) 형식으로 표시합니다. 기본값은 거짓입니다. |
 
 변경사항과 연결된 diffs는 API 또는 UI를 통해 반환된 다른 diffs와 동일한 크기 제한이 적용됩니다. 이러한 제한이 결과에 영향을 미칠 때, `overflow` 필드는 `true` 값을 포함합니다. `access_raw_diffs` 매개변수를 추가하여 이러한 제한 없이 diff 데이터를 검색합니다. 이는 데이터베이스가 아닌 Gitaly에서 직접 diffs에 액세스합니다. 이 방법은 일반적으로 더 느리고 더 많은 리소스를 사용하지만, 데이터베이스 기반 diffs에 적용된 크기 제한의 영향을 받지 않습니다. Gitaly에 내재된 제한이 여전히 적용됩니다.
 
-응답 예시:
+응답 예:
 
 ```json
 {
@@ -2193,6 +2212,7 @@ GET /projects/:id/merge_requests/:merge_request_iid/changes
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "name": "Chad Hamill",
     "username": "jarrett",
     "id": 5,
@@ -2290,10 +2310,7 @@ GET /projects/:id/merge_requests/:merge_request_iid/changes
 
 {{< history >}}
 
-- `generated_file` [도입됨](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/141576) GitLab 16.9 [플래그 사용](../administration/feature_flags/_index.md) `collapse_generated_diff_files`. 기본적으로 비활성화됨.
-- GitLab 16.10에서 [GitLab.com 및 GitLab Self-Managed에서 활성화됨](https://gitlab.com/gitlab-org/gitlab/-/issues/432670).
-- `generated_file` GitLab 16.11에서 [일반적으로 사용 가능](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/148478). 기능 플래그 `collapse_generated_diff_files` 제거됨.
-- `collapsed` 및 `too_large` 응답 속성 [GitLab 18.4에 도입됨](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/199633).
+- GitLab 18.4에서 `collapsed` 및 `too_large` 응답 속성이 [도입](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/199633)되었습니다.
 
 {{< /history >}}
 
@@ -2305,17 +2322,17 @@ GET /projects/:id/merge_requests/:merge_request_iid/diffs
 
 지원되는 속성:
 
-| 속성           | 유형              | 필수 | 설명 |
+| 속성           | 형식              | 필수 | 설명 |
 |---------------------|-------------------|----------|-------------|
-| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL로 인코딩된 경로](rest/_index.md#namespaced-paths)입니다. |
+| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL 인코딩 경로](rest/_index.md#namespaced-paths). |
 | `merge_request_iid` | 정수           | 예      | 머지 리퀘스트의 내부 ID입니다. |
 | `page`              | 정수           | 아니요       | 반환할 결과의 페이지입니다. 기본값은 1입니다. |
 | `per_page`          | 정수           | 아니요       | 페이지당 결과 수입니다. 기본값은 20입니다. |
-| `unidiff`           | 부울           | 아니요       | diffs를 [통합 diff](https://www.gnu.org/software/diffutils/manual/html_node/Detailed-Unified.html) 형식으로 표시합니다. 기본값은 거짓입니다. [GitLab 16.5에 도입됨](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/130610). |
+| `unidiff`           | 부울           | 아니요       | diffs를 [통합 diff](https://www.gnu.org/software/diffutils/manual/html_node/Detailed-Unified.html) 형식으로 표시합니다. 기본값은 거짓입니다. |
 
-성공하면 [`200 OK`](rest/troubleshooting.md#status-codes)와 다음 응답 속성을 반환합니다:
+성공하면 [`200 OK`](rest/troubleshooting.md#status-codes)와 다음 응답 속성을 반환합니다.
 
-| 속성        | 유형    | 설명 |
+| 속성        | 형식    | 설명 |
 |------------------|---------|-------------|
 | `a_mode`         | 문자열  | 파일의 이전 파일 모드입니다. |
 | `b_mode`         | 문자열  | 파일의 새 파일 모드입니다. |
@@ -2329,14 +2346,14 @@ GET /projects/:id/merge_requests/:merge_request_iid/diffs
 | `renamed_file`   | 부울 | 파일이 이름이 변경되었습니다. |
 | `too_large`      | 부울 | 파일 diffs는 제외되며 검색할 수 없습니다. |
 
-요청 예시:
+요청 예:
 
 ```shell
 curl --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/1/merge_requests/1/diffs?page=1&per_page=2"
 ```
 
-응답 예시:
+응답 예:
 
 ```json
 [
@@ -2382,21 +2399,21 @@ GET /projects/:id/merge_requests/:merge_request_iid/raw_diffs
 
 지원되는 속성:
 
-| 속성           | 유형              | 필수 | 설명 |
+| 속성           | 형식              | 필수 | 설명 |
 |---------------------|-------------------|----------|-------------|
-| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL로 인코딩된 경로](rest/_index.md#namespaced-paths)입니다. |
+| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL 인코딩 경로](rest/_index.md#namespaced-paths). |
 | `merge_request_iid` | 정수           | 예      | 머지 리퀘스트의 내부 ID입니다. |
 
-성공하면 [`200 OK`](rest/troubleshooting.md#status-codes)을 반환하고 프로그래밍 방식으로 사용할 원본 diff 응답:
+성공하면 [`200 OK`](rest/troubleshooting.md#status-codes)와 프로그래밍 방식으로 사용할 원본 diff 응답을 반환:
 
-요청 예시:
+요청 예:
 
 ```shell
 curl --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/1/merge_requests/1/raw_diffs"
 ```
 
-응답 예시:
+응답 예:
 
 ```diff
         diff --git a/lib/api/helpers.rb b/lib/api/helpers.rb
@@ -2442,14 +2459,14 @@ GET /projects/:id/merge_requests/:merge_request_iid/pipelines
 
 지원되는 속성:
 
-| 속성           | 유형              | 필수 | 설명 |
+| 속성           | 형식              | 필수 | 설명 |
 |---------------------|-------------------|----------|-------------|
-| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL로 인코딩된 경로](rest/_index.md#namespaced-paths)입니다. |
+| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL 인코딩 경로](rest/_index.md#namespaced-paths). |
 | `merge_request_iid` | 정수           | 예      | 머지 리퀘스트의 내부 ID입니다. |
 
 머지 리퀘스트 파이프라인 목록을 제한하려면 `page` 및 `per_page` 페이지 매김 매개변수를 사용하세요.
 
-응답 예시:
+응답 예:
 
 ```json
 [
@@ -2466,7 +2483,7 @@ GET /projects/:id/merge_requests/:merge_request_iid/pipelines
 
 새 [머지 리퀘스트용 파이프라인](../ci/pipelines/merge_request_pipelines.md)을 생성합니다. 이 끝점에서 생성된 파이프라인은 일반적인 브랜치/태그 파이프라인을 실행하지 않습니다. 작업을 생성하려면 `.gitlab-ci.yml`을 `only: [merge_requests]`으로 구성하세요.
 
-새 파이프라인은 다음과 같을 수 있습니다:
+새 파이프라인은 다음과 같을 수 있습니다.
 
 - 분리된 머지 리퀘스트 파이프라인.
 - [병합된 결과 파이프라인](../ci/pipelines/merged_results_pipelines.md) [프로젝트 설정이 활성화된 경우](../ci/pipelines/merged_results_pipelines.md#enable-merged-results-pipelines).
@@ -2477,12 +2494,12 @@ POST /projects/:id/merge_requests/:merge_request_iid/pipelines
 
 지원되는 속성:
 
-| 속성           | 유형              | 필수 | 설명 |
+| 속성           | 형식              | 필수 | 설명 |
 |---------------------|-------------------|----------|-------------|
-| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL로 인코딩된 경로](rest/_index.md#namespaced-paths)입니다. |
+| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL 인코딩 경로](rest/_index.md#namespaced-paths). |
 | `merge_request_iid` | 정수           | 예      | 머지 리퀘스트의 내부 ID입니다. |
 
-응답 예시:
+응답 예:
 
 ```json
 {
@@ -2532,7 +2549,7 @@ POST /projects/:id/merge_requests/:merge_request_iid/pipelines
 POST /projects/:id/merge_requests
 ```
 
-| 속성                  | 유형              | 필수 | 설명 |
+| 속성                  | 형식              | 필수 | 설명 |
 |----------------------------|-------------------|----------|-------------|
 | `id`                       | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL 인코딩된 경로](rest/_index.md#namespaced-paths) |
 | `source_branch`            | 문자열            | 예      | 소스 브랜치입니다. |
@@ -2553,7 +2570,7 @@ POST /projects/:id/merge_requests
 | `squash`                   | 부울           | 아니요       | `true`이면 머지 시 모든 커밋을 단일 커밋으로 스쿼시합니다. 제공되지 않으면, [프로젝트의 스쿼시 옵션 설정](../user/project/merge_requests/squash_and_merge.md#configure-squash-options-for-a-project)으로 기본 설정됩니다. 프로젝트 설정이 병합 시 이 값을 재정의할 수 있습니다. |
 | `target_project_id`        | 정수           | 아니요       | 대상 프로젝트의 숫자 ID입니다. |
 
-응답 예시:
+응답 예:
 
 ```json
 {
@@ -2572,6 +2589,7 @@ POST /projects/:id/merge_requests
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "id": 1,
     "name": "Administrator",
     "username": "admin",
@@ -2690,9 +2708,9 @@ POST /projects/:id/merge_requests
 PUT /projects/:id/merge_requests/:merge_request_iid
 ```
 
-| 속성                  | 유형              | 필수 | 설명 |
+| 속성                  | 형식              | 필수 | 설명 |
 |----------------------------|-------------------|----------|-------------|
-| `id`                       | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL로 인코딩된 경로](rest/_index.md#namespaced-paths)입니다. |
+| `id`                       | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL 인코딩 경로](rest/_index.md#namespaced-paths). |
 | `merge_request_iid`        | 정수           | 예      | 머지 리퀘스트의 ID입니다. |
 | `add_labels`               | 문자열            | 아니요       | 머지 리퀘스트에 추가할 레이블 이름(쉼표로 구분)입니다. 레이블이 아직 없으면, 새 프로젝트 레이블을 생성하고 머지 리퀘스트에 할당합니다. |
 | `allow_collaboration`      | 부울           | 아니요       | 대상 브랜치로 병합할 수 있는 멤버의 커밋을 허용합니다. |
@@ -2700,7 +2718,7 @@ PUT /projects/:id/merge_requests/:merge_request_iid
 | `assignee_id`              | 정수           | 아니요       | 머지 리퀘스트를 할당할 사용자의 ID입니다. `0`로 설정하거나 모든 담당자를 할당 해제하려면 빈 값을 제공하세요. |
 | `assignee_ids`             | 정수 배열     | 아니요       | 머지 리퀘스트를 할당할 사용자의 ID입니다. `0`로 설정하거나 모든 담당자를 할당 해제하려면 빈 값을 제공하세요. |
 | `description`              | 문자열            | 아니요       | 머지 리퀘스트의 설명입니다. 1,048,576자로 제한됩니다. |
-| `discussion_locked`        | 부울           | 아니요       | 머지 리퀘스트의 토론이 잠겨 있는지 여부를 나타내는 플래그입니다. 잠긴 토론에는 프로젝트 멤버만 댓글을 추가, 편집 또는 해결할 수 있습니다. |
+| `discussion_locked`        | 부울           | 아니요       | 머지 리퀘스트의 토론이 잠겨 있는지 여부를 나타내는 플래그입니다. 프로젝트 멤버만 잠긴 토론에 댓글을 추가, 편집 또는 해결할 수 있습니다. |
 | `labels`                   | 문자열            | 아니요       | 머지 리퀘스트에 대한 쉼표로 구분된 레이블 이름입니다. 모든 레이블을 할당 해제하려면 빈 문자열로 설정합니다. 레이블이 아직 없으면, 새 프로젝트 레이블을 생성하고 머지 리퀘스트에 할당합니다. |
 | `merge_after`              | 문자열            | 아니요       | 머지 리퀘스트를 병합할 수 있는 날짜입니다. GitLab 17.8에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/510992)되었습니다. |
 | `milestone_id`             | 정수           | 아니요       | 머지 리퀘스트에 할당할 마일스톤의 전역 ID입니다. `0`로 설정하거나 빈 값을 제공하여 마일스톤을 할당 해제합니다. `milestone`과 상호 배타적입니다. |
@@ -2710,12 +2728,12 @@ PUT /projects/:id/merge_requests/:merge_request_iid
 | `reviewer_ids`             | 정수 배열     | 아니요       | 머지 리퀘스트의 검토자로 설정된 사용자의 ID입니다. 값을 `0`로 설정하거나 빈 값을 제공하여 모든 검토자를 설정 해제합니다. |
 | `squash`                   | 부울           | 아니요       | `true`이면 머지 시 모든 커밋을 단일 커밋으로 스쿼시합니다. 제공되지 않으면, [프로젝트의 스쿼시 옵션 설정](../user/project/merge_requests/squash_and_merge.md#configure-squash-options-for-a-project)으로 기본 설정됩니다. 프로젝트가 **요구** 또는 **허용하지 않음**으로 스쿼싱을 설정하면 병합 시간에 해당 설정이 우선합니다. |
 | `state_event`              | 문자열            | 아니요       | 새 상태(종료/다시 열기) |
-| `target_branch`            | 문자열            | 아니요       | 대상 브랜치입니다. |
-| `title`                    | 문자열            | 아니요       | 머지 리퀘스트 제목입니다. |
+| `target_branch`            | 문자열            | 아니요       | 대상 브랜치입니다. 머지 리퀘스트가 병합된 경우 무시됩니다. |
+| `title`                    | 문자열            | 아니요       | MR 제목입니다. |
 
 최소한 하나의 필수가 아닌 속성을 포함해야 합니다.
 
-응답 예시:
+응답 예:
 
 ```json
 {
@@ -2732,6 +2750,7 @@ PUT /projects/:id/merge_requests/:merge_request_iid
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "id": 1,
     "name": "Administrator",
     "username": "admin",
@@ -2866,9 +2885,9 @@ PUT /projects/:id/merge_requests/:merge_request_iid
 DELETE /projects/:id/merge_requests/:merge_request_iid
 ```
 
-| 속성           | 유형              | 필수 | 설명 |
+| 속성           | 형식              | 필수 | 설명 |
 |---------------------|-------------------|----------|-------------|
-| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL로 인코딩된 경로](rest/_index.md#namespaced-paths)입니다. |
+| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL 인코딩 경로](rest/_index.md#namespaced-paths). |
 | `merge_request_iid` | 정수           | 예      | 머지 리퀘스트의 내부 ID입니다. |
 
 ```shell
@@ -2879,7 +2898,15 @@ curl --request DELETE \
 
 ## 머지 리퀘스트 병합 {#merge-a-merge-request}
 
-이 API를 사용하여 머지 리퀘스트로 제출된 변경 사항을 수락하고 병합합니다.
+{{< history >}}
+
+- `auto_merge` 요청을 [머지 트레인](../ci/pipelines/merge_trains.md)이 활성화된 프로젝트의 머지 트레인으로 라우팅하는 것이 GitLab 19.1에서 [변경](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/237922)되었으며, `fix_merge_api_train_bypass`라는 이름의 [기능 플래그](../administration/feature_flags/_index.md)를 사용합니다. 기본적으로 비활성화되었습니다. 머지 리퀘스트가 직접 병합되는 대신 머지 트레인에 추가됩니다.
+- 기능 플래그 `fix_merge_api_train_bypass`이 GitLab 19.1에서 제거되었습니다.
+- 머지 리퀘스트 API에서 커밋 `sha`을 요구하는 설정이 GitLab 19.2에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/244421)되었습니다.
+
+{{< /history >}}
+
+머지 리퀘스트에서 제출된 변경 사항을 수락하고 병합합니다.
 
 ```plaintext
 PUT /projects/:id/merge_requests/:merge_request_iid/merge
@@ -2887,22 +2914,23 @@ PUT /projects/:id/merge_requests/:merge_request_iid/merge
 
 지원되는 속성:
 
-| 속성                      | 유형              | 필수 | 설명 |
+| 속성                      | 형식              | 필수 | 설명 |
 |--------------------------------|-------------------|----------|-------------|
-| `id`                           | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL로 인코딩된 경로](rest/_index.md#namespaced-paths)입니다. |
+| `id`                           | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL 인코딩 경로](rest/_index.md#namespaced-paths). |
 | `merge_request_iid`            | 정수           | 예      | 머지 리퀘스트의 내부 ID입니다. |
-| `auto_merge`                   | 부울           | 아니요       | `true`이면 파이프라인이 성공하면 머지 리퀘스트가 병합됩니다. |
+| `auto_merge`                   | 부울           | 아니요       | `true`이면 검사가 통과할 때 머지 리퀘스트가 병합됩니다. |
 | `merge_commit_message`         | 문자열            | 아니요       | 사용자 지정 병합 커밋 메시지입니다. |
 | `merge_when_pipeline_succeeds` | 부울           | 아니요       | [GitLab 17.11에서 더 이상 사용되지 않음](https://gitlab.com/gitlab-org/gitlab/-/issues/521291) `auto_merge` 대신 사용합니다. |
-| `sha`                          | 문자열            | 아니요       | 표시된 경우 이 SHA는 소스 브랜치의 HEAD와 일치해야 합니다. 검토된 커밋만 병합되도록 보장하는 데 사용합니다. |
+| `sha`                          | 문자열            | 조건부 | 표시된 경우 이 SHA는 소스 브랜치의 HEAD와 일치해야 합니다. 검토된 커밋만 병합되도록 보장하는 데 사용합니다. [머지 리퀘스트 API에서 커밋 SHA 요구](../user/group/manage.md#require-a-commit-sha-on-the-merge-requests-api) 설정이 그룹 또는 인스턴스에 대해 활성화된 경우 필수입니다. |
 | `should_remove_source_branch`  | 부울           | 아니요       | `true`이면 소스 브랜치를 제거합니다. |
 | `squash_commit_message`        | 문자열            | 아니요       | 사용자 지정 스쿼시 커밋 메시지입니다. |
 | `squash`                       | 부울           | 아니요       | `true`이면 머지 시 모든 커밋을 단일 커밋으로 스쿼시합니다. |
 
-이 API는 실패 시 특정 HTTP 상태 코드를 반환합니다:
+이 API는 실패 시 특정 HTTP 상태 코드를 반환합니다.
 
 | HTTP 상태 | 메시지                                    | 이유 |
 |-------------|--------------------------------------------|--------|
+| `400`       | `SHA must be provided when merging`        | [머지 리퀘스트 API에서 커밋 SHA 요구](../user/group/manage.md#require-a-commit-sha-on-the-merge-requests-api)가 활성화되어 있지만 `sha` 매개변수가 제공되지 않았습니다. |
 | `401`       | `401 Unauthorized`                         | 이 사용자는 이 머지 리퀘스트를 수락할 권한이 없습니다. |
 | `405`       | `405 Method Not Allowed`                   | 머지 리퀘스트는 병합할 수 없습니다. |
 | `409`       | `SHA does not match HEAD of source branch` | 제공된 `sha` 매개변수가 소스의 HEAD와 일치하지 않습니다. |
@@ -2910,7 +2938,7 @@ PUT /projects/:id/merge_requests/:merge_request_iid/merge
 
 응답 데이터에 대한 중요한 참고 사항은 [단일 머지 리퀘스트 응답 참고 사항](#single-merge-request-response-notes)을 참조하세요.
 
-응답 예시:
+응답 예:
 
 ```json
 {
@@ -2927,6 +2955,7 @@ PUT /projects/:id/merge_requests/:merge_request_iid/merge
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "id": 1,
     "name": "Administrator",
     "username": "admin",
@@ -3065,12 +3094,12 @@ GET /projects/:id/merge_requests/:merge_request_iid/merge_ref
 
 지원되는 속성:
 
-| 속성           | 유형              | 필수 | 설명 |
+| 속성           | 형식              | 필수 | 설명 |
 |---------------------|-------------------|----------|-------------|
-| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL로 인코딩된 경로](rest/_index.md#namespaced-paths)입니다. |
+| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL 인코딩 경로](rest/_index.md#namespaced-paths). |
 | `merge_request_iid` | 정수           | 예      | 머지 리퀘스트의 내부 ID입니다. |
 
-이 API는 특정 HTTP 상태 코드를 반환합니다:
+이 API는 특정 HTTP 상태 코드를 반환합니다.
 
 | HTTP 상태 | 메시지                          | 이유 |
 |-------------|----------------------------------|--------|
@@ -3079,7 +3108,7 @@ GET /projects/:id/merge_requests/:merge_request_iid/merge_ref
 | `400`       | `Merge ref cannot be updated`    |        |
 | `400`       | `Unsupported operation`          | GitLab 데이터베이스가 읽기 전용 모드입니다. |
 
-응답 예시:
+응답 예:
 
 ```json
 {
@@ -3087,7 +3116,12 @@ GET /projects/:id/merge_requests/:merge_request_iid/merge_ref
 }
 ```
 
-## 파이프라인이 성공하면 병합 취소 {#cancel-merge-when-pipeline-succeeds}
+## 파이프라인이 성공할 때 머지 취소(사용 중단) {#cancel-merge-when-pipeline-succeeds-deprecated}
+
+> [!warning]
+> 이 엔드포인트는 GitLab 19.5에서 [사용 중단되었습니다](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/255704). 대신 [`cancel_auto_merge` 엔드포인트](#cancel-auto-merge)를 사용하세요.
+
+머지 리퀘스트의 활성 자동 병합을 취소합니다. 머지 리퀘스트가 [머지 트레인](../ci/pipelines/merge_trains.md)에 있으면 트레인에서도 제거됩니다.
 
 ```plaintext
 POST /projects/:id/merge_requests/:merge_request_iid/cancel_merge_when_pipeline_succeeds
@@ -3095,21 +3129,86 @@ POST /projects/:id/merge_requests/:merge_request_iid/cancel_merge_when_pipeline_
 
 지원되는 속성:
 
-| 속성           | 유형              | 필수 | 설명 |
+| 속성           | 형식              | 필수 | 설명 |
 |---------------------|-------------------|----------|-------------|
-| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL로 인코딩된 경로](rest/_index.md#namespaced-paths)입니다. |
+| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL 인코딩 경로](rest/_index.md#namespaced-paths). |
 | `merge_request_iid` | 정수           | 예      | 머지 리퀘스트의 내부 ID입니다. |
 
-이 API는 특정 HTTP 상태 코드를 반환합니다:
+이 API는 특정 HTTP 상태 코드를 반환합니다.
 
-| HTTP 상태 | 메시지  | 이유 |
-|-------------|----------|--------|
-| `201`       | _(없음)_ | 성공하거나 머지 리퀘스트가 이미 병합됨. |
-| `406`       | `Can't cancel the automatic merge` | 머지 리퀘스트가 종료되었습니다. |
+| HTTP 상태 | `status`  | 이유 |
+|-------------|-----------|--------|
+| `201`       | `success` | 자동 머지가 취소되었습니다. |
+| `201`       | `error`   | 머지 리퀘스트가 자동 머지로 설정되지 않았습니다. |
+| `401`       | _(없음)_  | 이 머지 리퀘스트의 자동 머지를 취소할 권한이 없습니다. |
+| `404`       | _(없음)_  | 머지 리퀘스트가 존재하지 않거나 액세스 권한이 없습니다. |
+
+이 엔드포인트는 머지 리퀘스트를 반환하지 않습니다.
+
+머지 리퀘스트가 존재하고 자동 머지를 취소할 권한이 있으면 엔드포인트가 `201 Created`을 반환합니다. `status` 필드는 자동 머지가 취소되었는지 여부를 지정합니다.
+
+엔드포인트가 자동 머지를 취소할 때의 응답 예:
+
+```json
+{
+  "status": "success"
+}
+```
+
+머지 리퀘스트가 자동 머지로 설정되지 않았을 때의 응답 예:
+
+```json
+{
+  "message": "Can't cancel the automatic merge",
+  "status": "error",
+  "http_status": 406
+}
+```
+
+해당 응답의 `http_status` 필드는 응답의 상태 코드(즉, `201 Created`)가 아닙니다. 결과를 확인하려면 `status` 필드를 확인하세요.
+
+## 자동 머지 취소 {#cancel-auto-merge}
+
+{{< history >}}
+
+- [도입됨](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/255702) \- GitLab 19.5에서 도입되었습니다.
+
+{{< /history >}}
+
+머지 리퀘스트의 활성 자동 머지를 취소합니다. 머지 리퀘스트가 [머지 트레인](../ci/pipelines/merge_trains.md)에 있으면 트레인에서도 제거됩니다.
+
+`cancel_merge_when_pipeline_succeeds`는 머지 리퀘스트가 아닌 상태 해시를 반환하므로, 대신 이 엔드포인트를 사용하세요.
+
+```plaintext
+POST /projects/:id/merge_requests/:merge_request_iid/cancel_auto_merge
+```
+
+지원되는 속성:
+
+| 속성           | 형식              | 필수 | 설명 |
+|---------------------|-------------------|----------|-------------|
+| `id`                | 정수 또는 문자열 | 예      | ID 또는 [프로젝트의 URL 인코딩 경로](rest/_index.md#namespaced-paths)입니다. |
+| `merge_request_iid` | 정수           | 예      | 머지 리퀘스트의 내부 ID입니다. |
+
+이 API는 특정 HTTP 상태 코드를 반환합니다.
+
+| HTTP 상태 | 메시지                            | 이유 |
+|-------------|------------------------------------|--------|
+| `201`       | _(없음)_                           | 성공합니다. 머지 리퀘스트를 반환합니다. |
+| `403`       | `403 Forbidden`                    | 이 머지 리퀘스트의 자동 머지를 취소할 권한이 없습니다. |
+| `409`       | `Can't cancel the automatic merge` | 머지 리퀘스트가 자동 머지로 설정되지 않았습니다. |
 
 응답 데이터에 대한 중요한 참고 사항은 [단일 머지 리퀘스트 응답 참고 사항](#single-merge-request-response-notes)을 참조하세요.
 
-응답 예시:
+요청 예:
+
+```shell
+curl --request POST \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --url "https://gitlab.example.com/api/v4/projects/5/merge_requests/17/cancel_auto_merge"
+```
+
+응답 예:
 
 ```json
 {
@@ -3118,7 +3217,7 @@ POST /projects/:id/merge_requests/:merge_request_iid/cancel_merge_when_pipeline_
   "project_id": 3,
   "title": "test1",
   "description": "fixed login page css paddings",
-  "state": "merged",
+  "state": "opened",
   "created_at": "2017-04-29T08:46:00Z",
   "updated_at": "2017-04-29T08:46:00Z",
   "target_branch": "main",
@@ -3126,6 +3225,7 @@ POST /projects/:id/merge_requests/:merge_request_iid/cancel_merge_when_pipeline_
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "id": 1,
     "name": "Administrator",
     "username": "admin",
@@ -3180,7 +3280,7 @@ POST /projects/:id/merge_requests/:merge_request_iid/cancel_merge_when_pipeline_
   },
   "merge_when_pipeline_succeeds": false,
   "merge_status": "can_be_merged",
-  "detailed_merge_status": "not_open",
+  "detailed_merge_status": "mergeable",
   "merge_error": null,
   "sha": "8888888888888888888888888888888888888888",
   "merge_commit_sha": null,
@@ -3206,23 +3306,9 @@ POST /projects/:id/merge_requests/:merge_request_iid/cancel_merge_when_pipeline_
   "squash": false,
   "subscribed": false,
   "changes_count": "1",
-  "merged_by": { // Deprecated and will be removed in API v5, use `merge_user` instead
-    "id": 87854,
-    "name": "Douwe Maan",
-    "username": "DouweM",
-    "state": "active",
-    "avatar_url": "https://gitlab.example.com/uploads/-/system/user/avatar/87854/avatar.png",
-    "web_url": "https://gitlab.com/DouweM"
-  },
-  "merge_user": {
-    "id": 87854,
-    "name": "Douwe Maan",
-    "username": "DouweM",
-    "state": "active",
-    "avatar_url": "https://gitlab.example.com/uploads/-/system/user/avatar/87854/avatar.png",
-    "web_url": "https://gitlab.com/DouweM"
-  },
-  "merged_at": "2018-09-07T11:16:17.520Z",
+  "merged_by": null, // Deprecated and will be removed in API v5, use `merge_user` instead
+  "merge_user": null,
+  "merged_at": null,
   "merge_after": "2018-09-07T11:16:00.000Z",
   "prepared_at": "2018-09-04T11:16:17.520Z",
   "closed_by": null,
@@ -3258,9 +3344,9 @@ POST /projects/:id/merge_requests/:merge_request_iid/cancel_merge_when_pipeline_
 PUT /projects/:id/merge_requests/:merge_request_iid/rebase
 ```
 
-| 속성           | 유형           | 필수 | 설명 |
+| 속성           | 형식           | 필수 | 설명 |
 |---------------------|----------------|----------|-------------|
-| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL로 인코딩된 경로](rest/_index.md#namespaced-paths)입니다. |
+| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL 인코딩 경로](rest/_index.md#namespaced-paths). |
 | `merge_request_iid` | 정수        | 예      | 머지 리퀘스트의 내부 ID입니다. |
 | `skip_ci`           | 부울        | 아니요       | CI 파이프라인 생성을 건너뛰려면 `true`로 설정합니다. |
 
@@ -3270,7 +3356,7 @@ curl --request PUT \
   --url "https://gitlab.example.com/api/v4/projects/76/merge_requests/1/rebase"
 ```
 
-이 API는 특정 HTTP 상태 코드를 반환합니다:
+이 API는 특정 HTTP 상태 코드를 반환합니다.
 
 | HTTP 상태 | 메시지                                    | 이유 |
 |-------------|--------------------------------------------|--------|
@@ -3280,7 +3366,7 @@ curl --request PUT \
 | `403`       | `Source branch is protected from force push` | 머지 리퀘스트의 소스 브랜치에 푸시할 권한이 없습니다. |
 | `409`       | `Failed to enqueue the rebase operation` | 오래 지속되는 이 요청을 차단했을 수 있습니다. |
 
-요청이 대기열에 성공적으로 추가되면 응답은 다음을 포함합니다:
+요청이 대기열에 성공적으로 추가되면 응답은 다음을 포함합니다.
 
 ```json
 {
@@ -3290,7 +3376,7 @@ curl --request PUT \
 
 [머지 리퀘스트 검색](#retrieve-a-merge-request) 엔드포인트를 `include_rebase_in_progress` 매개변수로 폴링하여 비동기 요청의 상태를 확인할 수 있습니다.
 
-리베이스 작업이 진행 중이면 응답은 다음을 포함합니다:
+리베이스 작업이 진행 중이면 응답은 다음을 포함합니다.
 
 ```json
 {
@@ -3299,7 +3385,7 @@ curl --request PUT \
 }
 ```
 
-리베이스 작업이 성공적으로 완료되면 응답은 다음을 포함합니다:
+리베이스 작업이 성공적으로 완료되면 응답은 다음을 포함합니다.
 
 ```json
 {
@@ -3308,7 +3394,7 @@ curl --request PUT \
 }
 ```
 
-리베이스 작업이 실패하면 응답은 다음을 포함합니다:
+리베이스 작업이 실패하면 응답은 다음을 포함합니다.
 
 ```json
 {
@@ -3331,21 +3417,21 @@ GET /projects/:id/merge_requests/:merge_request_iid/closes_issues
 
 지원되는 속성:
 
-| 속성           | 유형              | 필수 | 설명 |
+| 속성           | 형식              | 필수 | 설명 |
 |---------------------|-------------------|----------|-------------|
 | `id`                | 정수 또는 문자열 | 예      | ID 또는 [프로젝트의 URL 인코딩 경로](rest/_index.md#namespaced-paths)입니다. |
 | `merge_request_iid` | 정수           | 예      | 머지 리퀘스트의 내부 ID입니다. |
 
-성공하면 [`200 OK`](rest/troubleshooting.md#status-codes)과 GitLab 이슈 추적기를 사용할 때 다음 응답 속성을 반환합니다:
+성공하면 [`200 OK`](rest/troubleshooting.md#status-codes)과 GitLab 이슈 추적기를 사용할 때 다음 응답 속성을 반환합니다.
 
-| 속성                   | 유형     | 설명 |
+| 속성                   | 형식     | 설명 |
 |-----------------------------|----------|-------------|
-| `[].assignee`               | 객체   | 이슈의 첫 번째 담당자입니다. |
+| `[].assignee`               | 개체   | 이슈의 첫 번째 담당자입니다. |
 | `[].assignees`              | 배열    | 이슈의 담당자입니다. |
-| `[].author`                 | 객체   | 이 이슈를 만든 사용자입니다. |
+| `[].author`                 | 개체   | 이 이슈를 만든 사용자입니다. |
 | `[].blocking_issues_count`  | 정수  | 이 이슈가 차단하는 이슈의 개수입니다. |
 | `[].closed_at`              | 날짜/시간 | 이슈가 종료된 시간의 타임스탬프입니다. |
-| `[].closed_by`              | 객체   | 이 이슈를 종료한 사용자입니다. |
+| `[].closed_by`              | 개체   | 이 이슈를 종료한 사용자입니다. |
 | `[].confidential`           | 부울  | 이슈가 기밀인지 여부를 나타냅니다. |
 | `[].created_at`             | 날짜/시간 | 이슈가 생성된 시간의 타임스탬프입니다. |
 | `[].description`            | 문자열   | 이슈에 대한 설명입니다. |
@@ -3357,11 +3443,11 @@ GET /projects/:id/merge_requests/:merge_request_iid/closes_issues
 | `[].issue_type`             | 문자열   | 이슈의 유형입니다. `issue`, `incident`, `test_case`, `requirement`, `task`일 수 있습니다. |
 | `[].labels`                 | 배열    | 이슈의 레이블입니다. |
 | `[].merge_requests_count`   | 정수  | 병합 시 이슈를 종료하는 머지 리퀘스트의 개수입니다. |
-| `[].milestone`              | 객체   | 이슈의 마일스톤입니다. |
+| `[].milestone`              | 개체   | 이슈의 마일스톤입니다. |
 | `[].project_id`             | 정수  | 이슈 프로젝트의 ID입니다. |
 | `[].state`                  | 문자열   | 이슈의 상태입니다. `opened` 또는 `closed`일 수 있습니다. |
-| `[].task_completion_status` | 객체   | `count`과 `completed_count`를 포함합니다. |
-| `[].time_stats`             | 객체   | 이슈에 대한 시간 통계입니다. `time_estimate`, `total_time_spent`, `human_time_estimate`, `human_total_time_spent`를 포함합니다. |
+| `[].task_completion_status` | 개체   | `count`과 `completed_count`를 포함합니다. |
+| `[].time_stats`             | 개체   | 이슈에 대한 시간 통계입니다. `time_estimate`, `total_time_spent`, `human_time_estimate`, `human_total_time_spent`를 포함합니다. |
 | `[].title`                  | 문자열   | 이슈의 제목입니다. |
 | `[].type`                   | 문자열   | 이슈의 유형입니다. `issue_type`과 동일하지만 대문자입니다. |
 | `[].updated_at`             | 날짜/시간 | 이슈가 업데이트된 시간의 타임스탬프입니다. |
@@ -3370,14 +3456,14 @@ GET /projects/:id/merge_requests/:merge_request_iid/closes_issues
 | `[].web_url`                | 문자열   | 이슈의 웹 URL입니다. |
 | `[].weight`                 | 정수  | 이슈의 가중치입니다. |
 
-성공하면 [`200 OK`](rest/troubleshooting.md#status-codes)과 Jira와 같은 외부 이슈 추적기를 사용할 때 다음 응답 속성을 반환합니다:
+성공하면 [`200 OK`](rest/troubleshooting.md#status-codes)과 Jira와 같은 외부 이슈 추적기를 사용할 때 다음 응답 속성을 반환합니다.
 
-| 속성  | 유형    | 설명 |
+| 속성  | 형식    | 설명 |
 |------------|---------|-------------|
 | `[].id`    | 정수 | 이슈의 ID입니다. |
 | `[].title` | 문자열  | 이슈의 제목입니다. |
 
-요청 예시:
+요청 예:
 
 ```shell
 curl --header "PRIVATE-TOKEN: <your_access_token>" \
@@ -3487,9 +3573,9 @@ Jira와 같은 외부 이슈 추적기를 사용할 때 응답 예시:
 GET /projects/:id/merge_requests/:merge_request_iid/related_issues
 ```
 
-| 속성           | 유형              | 필수 | 설명 |
+| 속성           | 형식              | 필수 | 설명 |
 |---------------------|-------------------|----------|-------------|
-| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL로 인코딩된 경로](rest/_index.md#namespaced-paths)입니다. |
+| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL 인코딩 경로](rest/_index.md#namespaced-paths). |
 | `merge_request_iid` | 정수           | 예      | 머지 리퀘스트의 내부 ID입니다. |
 
 ```shell
@@ -3563,9 +3649,9 @@ Jira와 같은 외부 이슈 추적기를 사용할 때 응답 예시:
 POST /projects/:id/merge_requests/:merge_request_iid/subscribe
 ```
 
-| 속성           | 유형              | 필수 | 설명 |
+| 속성           | 형식              | 필수 | 설명 |
 |---------------------|-------------------|----------|-------------|
-| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL로 인코딩된 경로](rest/_index.md#namespaced-paths)입니다. |
+| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL 인코딩 경로](rest/_index.md#namespaced-paths). |
 | `merge_request_iid` | 정수           | 예      | 머지 리퀘스트의 내부 ID입니다. |
 
 사용자가 이미 머지 리퀘스트를 구독하고 있으면 엔드포인트가 상태 코드 `HTTP 304 Not Modified`를 반환합니다.
@@ -3576,7 +3662,7 @@ curl --request POST \
   --url "https://gitlab.example.com/api/v4/projects/5/merge_requests/17/subscribe"
 ```
 
-응답 예시:
+응답 예:
 
 ```json
 {
@@ -3593,6 +3679,7 @@ curl --request POST \
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "id": 1,
     "name": "Administrator",
     "username": "admin",
@@ -3726,9 +3813,9 @@ curl --request POST \
 POST /projects/:id/merge_requests/:merge_request_iid/unsubscribe
 ```
 
-| 속성           | 유형              | 필수 | 설명 |
+| 속성           | 형식              | 필수 | 설명 |
 |---------------------|-------------------|----------|-------------|
-| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL로 인코딩된 경로](rest/_index.md#namespaced-paths)입니다. |
+| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL 인코딩 경로](rest/_index.md#namespaced-paths). |
 | `merge_request_iid` | 정수           | 예      | 머지 리퀘스트의 내부 ID입니다. |
 
 ```shell
@@ -3739,7 +3826,7 @@ curl --request POST \
 
 사용자가 머지 리퀘스트를 구독하지 않은 경우 엔드포인트가 상태 코드 `HTTP 304 Not Modified`를 반환합니다.
 
-응답 예시:
+응답 예:
 
 ```json
 {
@@ -3756,6 +3843,7 @@ curl --request POST \
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "id": 1,
     "name": "Administrator",
     "username": "admin",
@@ -3889,9 +3977,9 @@ curl --request POST \
 POST /projects/:id/merge_requests/:merge_request_iid/todo
 ```
 
-| 속성           | 유형              | 필수 | 설명 |
+| 속성           | 형식              | 필수 | 설명 |
 |---------------------|-------------------|----------|-------------|
-| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL로 인코딩된 경로](rest/_index.md#namespaced-paths)입니다. |
+| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL 인코딩 경로](rest/_index.md#namespaced-paths). |
 | `merge_request_iid` | 정수           | 예      | 머지 리퀘스트의 내부 ID입니다. |
 
 ```shell
@@ -3900,7 +3988,7 @@ curl --request POST \
   --url "https://gitlab.example.com/api/v4/projects/5/merge_requests/27/todo"
 ```
 
-응답 예시:
+응답 예:
 
 ```json
 {
@@ -3936,6 +4024,7 @@ curl --request POST \
     "upvotes": 0,
     "downvotes": 0,
     "author": {
+      "bot": false,
       "name": "Jarret O'Keefe",
       "username": "francisca",
       "id": 14,
@@ -4018,9 +4107,9 @@ curl --request POST \
 GET /projects/:id/merge_requests/:merge_request_iid/versions
 ```
 
-| 속성           | 유형    | 필수 | 설명                           |
+| 속성           | 형식    | 필수 | 설명                           |
 |---------------------|---------|----------|---------------------------------------|
-| `id`                | 문자열  | 예      | 프로젝트의 ID입니다.                |
+| `id`                | 문자열  | 예      | 프로젝트의 ID.                |
 | `merge_request_iid` | 정수 | 예      | 머지 리퀘스트의 내부 ID입니다. |
 
 응답의 SHA에 대한 설명은 [API 응답의 SHA](#shas-in-the-api-response)를 참조하세요.
@@ -4030,7 +4119,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/1/merge_requests/1/versions"
 ```
 
-응답 예시:
+응답 예:
 
 ```json
 [{
@@ -4068,7 +4157,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 
 {{< history >}}
 
-- `collapsed` 및 `too_large` 응답 속성 [GitLab 18.4에 도입됨](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/199633).
+- GitLab 18.4에서 `collapsed` 및 `too_large` 응답 속성이 [도입](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/199633)되었습니다.
 
 {{< /history >}}
 
@@ -4080,20 +4169,20 @@ GET /projects/:id/merge_requests/:merge_request_iid/versions/:version_id
 
 지원되는 속성:
 
-| 속성           | 유형    | 필수 | 설명 |
+| 속성           | 형식    | 필수 | 설명 |
 |---------------------|---------|----------|-------------|
 | `id`                | 문자열  | 예      | 프로젝트의 ID입니다. |
 | `merge_request_iid` | 정수 | 예      | 머지 리퀘스트의 내부 ID입니다. |
 | `version_id`        | 정수 | 예      | 머지 리퀘스트 diff 버전의 ID입니다. |
-| `unidiff`           | 부울 | 아니요       | diffs를 [통합 diff](https://www.gnu.org/software/diffutils/manual/html_node/Detailed-Unified.html) 형식으로 표시합니다. 기본값은 거짓입니다. [GitLab 16.5에 도입됨](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/130610). |
+| `unidiff`           | 부울 | 아니요       | diffs를 [통합 diff](https://www.gnu.org/software/diffutils/manual/html_node/Detailed-Unified.html) 형식으로 표시합니다. 기본값은 거짓입니다. |
 
-성공하면 [`200 OK`](rest/troubleshooting.md#status-codes)와 다음 응답 속성을 반환합니다:
+성공하면 [`200 OK`](rest/troubleshooting.md#status-codes)와 다음 응답 속성을 반환합니다.
 
-| 속성                     | 유형         | 설명 |
+| 속성                     | 형식         | 설명 |
 |-------------------------------|--------------|-------------|
 | `id`                          | 정수      | 머지 리퀘스트 diff 버전의 ID입니다. |
 | `base_commit_sha`             | 문자열       | 소스 브랜치와 대상 브랜치 사이의 병합 베이스 커밋 SHA입니다. |
-| `commits`                     | 객체 배열 | 머지 리퀘스트 diff의 커밋입니다. |
+| `commits`                     | 개체 배열 | 머지 리퀘스트 diff의 커밋입니다. |
 | `commits[].id`                | 문자열       | 커밋의 ID입니다. |
 | `commits[].short_id`          | 문자열       | 커밋의 짧은 ID입니다. |
 | `commits[].created_at`        | 날짜/시간     | `committed_date` 필드와 동일합니다. |
@@ -4106,11 +4195,11 @@ GET /projects/:id/merge_requests/:merge_request_iid/versions/:version_id
 | `commits[].committer_name`    | 문자열       | 커밋 작업자의 이름입니다. |
 | `commits[].committer_email`   | 문자열       | 커밋 작업자의 이메일 주소입니다. |
 | `commits[].committed_date`    | 날짜/시간     | 커밋 날짜 및 시간입니다. |
-| `commits[].trailers`          | 객체       | 커밋에 대해 구문 분석된 Git 트레일러입니다. 중복 키는 마지막 값만 포함합니다. |
-| `commits[].extended_trailers` | 객체       | 커밋에 대해 구문 분석된 Git 트레일러입니다. |
+| `commits[].trailers`          | 개체       | 커밋에 대해 구문 분석된 Git 트레일러입니다. 중복 키는 마지막 값만 포함합니다. |
+| `commits[].extended_trailers` | 개체       | 커밋에 대해 구문 분석된 Git 트레일러입니다. |
 | `commits[].web_url`           | 문자열       | 머지 리퀘스트의 웹 URL입니다. |
 | `created_at`                  | 날짜/시간     | 머지 리퀘스트의 생성 날짜 및 시간입니다. |
-| `diffs`                       | 객체 배열 | 머지 리퀘스트 diff 버전의 diff입니다. |
+| `diffs`                       | 개체 배열 | 머지 리퀘스트 diff 버전의 diff입니다. |
 | `diffs[].a_mode`              | 문자열       | 파일의 이전 파일 모드입니다. |
 | `diffs[].b_mode`              | 문자열       | 파일의 새 파일 모드입니다. |
 | `diffs[].collapsed`           | 부울      | 파일 diffs는 제외되지만 요청 시 가져올 수 있습니다. |
@@ -4129,14 +4218,14 @@ GET /projects/:id/merge_requests/:merge_request_iid/versions/:version_id
 | `start_commit_sha`            | 문자열       | 이 버전의 diff가 생성되었을 때의 대상 브랜치의 HEAD 커밋 SHA입니다. |
 | `state`                       | 문자열       | 머지 리퀘스트 diff의 상태입니다. `collected`, `overflow`, `without_files`일 수 있습니다. 더 이상 사용되지 않는 값: `timeout`, `overflow_commits_safe_size`, `overflow_diff_files_limit`, `overflow_diff_lines_limit`. |
 
-요청 예시:
+요청 예:
 
 ```shell
 curl --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/1/merge_requests/1/versions/1"
 ```
 
-응답 예시:
+응답 예:
 
 ```json
 {
@@ -4222,9 +4311,9 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 POST /projects/:id/merge_requests/:merge_request_iid/time_estimate
 ```
 
-| 속성           | 유형              | 필수 | 설명 |
+| 속성           | 형식              | 필수 | 설명 |
 |---------------------|-------------------|----------|-------------|
-| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL로 인코딩된 경로](rest/_index.md#namespaced-paths)입니다. |
+| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL 인코딩 경로](rest/_index.md#namespaced-paths). |
 | `merge_request_iid` | 정수           | 예      | 머지 리퀘스트의 내부 ID입니다. |
 | `duration`          | 문자열            | 예      | `3h30m`와 같은 인간 형식의 기간입니다. |
 
@@ -4234,7 +4323,7 @@ curl --request POST \
   --url "https://gitlab.example.com/api/v4/projects/5/merge_requests/93/time_estimate?duration=3h30m"
 ```
 
-응답 예시:
+응답 예:
 
 ```json
 {
@@ -4253,9 +4342,9 @@ curl --request POST \
 POST /projects/:id/merge_requests/:merge_request_iid/reset_time_estimate
 ```
 
-| 속성           | 유형              | 필수 | 설명 |
+| 속성           | 형식              | 필수 | 설명 |
 |---------------------|-------------------|----------|-------------|
-| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL로 인코딩된 경로](rest/_index.md#namespaced-paths)입니다. |
+| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL 인코딩 경로](rest/_index.md#namespaced-paths). |
 | `merge_request_iid` | 정수           | 예      | 프로젝트의 머지 리퀘스트의 내부 ID입니다. |
 
 ```shell
@@ -4264,7 +4353,7 @@ curl --request POST \
   --url "https://gitlab.example.com/api/v4/projects/5/merge_requests/93/reset_time_estimate"
 ```
 
-응답 예시:
+응답 예:
 
 ```json
 {
@@ -4283,9 +4372,9 @@ curl --request POST \
 POST /projects/:id/merge_requests/:merge_request_iid/add_spent_time
 ```
 
-| 속성           | 유형              | 필수 | 설명 |
+| 속성           | 형식              | 필수 | 설명 |
 |---------------------|-------------------|----------|-------------|
-| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL로 인코딩된 경로](rest/_index.md#namespaced-paths)입니다. |
+| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL 인코딩 경로](rest/_index.md#namespaced-paths). |
 | `merge_request_iid` | 정수           | 예      | 머지 리퀘스트의 내부 ID입니다. |
 | `duration`          | 문자열            | 예      | `3h30m`과 같은 인간 형식의 기간 |
 | `summary`           | 문자열            | 아니요       | 시간이 어떻게 소요되었는지에 대한 요약입니다. |
@@ -4296,7 +4385,7 @@ curl --request POST \
   --url "https://gitlab.example.com/api/v4/projects/5/merge_requests/93/add_spent_time?duration=1h"
 ```
 
-응답 예시:
+응답 예:
 
 ```json
 {
@@ -4315,9 +4404,9 @@ curl --request POST \
 POST /projects/:id/merge_requests/:merge_request_iid/reset_spent_time
 ```
 
-| 속성           | 유형              | 필수 | 설명 |
+| 속성           | 형식              | 필수 | 설명 |
 |---------------------|-------------------|----------|-------------|
-| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL로 인코딩된 경로](rest/_index.md#namespaced-paths)입니다. |
+| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL 인코딩 경로](rest/_index.md#namespaced-paths). |
 | `merge_request_iid` | 정수           | 예      | 프로젝트의 머지 리퀘스트의 내부 ID입니다. |
 
 ```shell
@@ -4326,7 +4415,7 @@ curl --request POST \
   --url "https://gitlab.example.com/api/v4/projects/5/merge_requests/93/reset_spent_time"
 ```
 
-응답 예시:
+응답 예:
 
 ```json
 {
@@ -4345,9 +4434,9 @@ curl --request POST \
 GET /projects/:id/merge_requests/:merge_request_iid/time_stats
 ```
 
-| 속성           | 유형              | 필수 | 설명 |
+| 속성           | 형식              | 필수 | 설명 |
 |---------------------|-------------------|----------|-------------|
-| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL로 인코딩된 경로](rest/_index.md#namespaced-paths)입니다. |
+| `id`                | 정수 또는 문자열 | 예      | 프로젝트의 ID 또는 [URL 인코딩 경로](rest/_index.md#namespaced-paths). |
 | `merge_request_iid` | 정수           | 예      | 머지 리퀘스트의 내부 ID입니다. |
 
 ```shell
@@ -4355,7 +4444,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/5/merge_requests/93/time_stats"
 ```
 
-응답 예시:
+응답 예:
 
 ```json
 {

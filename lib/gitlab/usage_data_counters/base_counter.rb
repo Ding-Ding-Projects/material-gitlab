@@ -40,7 +40,9 @@ module Gitlab::UsageDataCounters
       private
 
       def require_known_event(event)
-        Gitlab::ErrorTracking.track_and_raise_for_dev_exception(UnknownEvent.new, event: event) unless known_events.include?(event.to_s)
+        return if known_events.include?(event.to_s)
+
+        Gitlab::ErrorTracking.track_and_raise_for_dev_exception(UnknownEvent.new, event: event)
       end
 
       def counter_key(event)

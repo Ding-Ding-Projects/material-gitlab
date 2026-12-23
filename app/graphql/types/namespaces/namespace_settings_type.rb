@@ -7,6 +7,7 @@ module Types
       description 'Settings for the namespace'
 
       authorize :admin_group
+      authorize_granular_token permissions: :read_namespace_setting, boundary: :namespace, boundary_type: :group
 
       field :step_up_auth_required_oauth_provider,
         GraphQL::Types::String,

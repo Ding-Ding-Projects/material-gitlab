@@ -1,7 +1,7 @@
 ---
-stage: Create
+stage: GitLab Dedicated
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting direct transfer migrations
 description: "Troubleshooting GitLab direct transfer migrations with Rails console commands, error solutions, and configuration tips."
 ---
@@ -80,7 +80,7 @@ To check if the [group](../../../api/group_relations_export.md#retrieve-the-stat
 successfully exported, run the following command:
 
 ```shell
-curl --request GET --location "https://example.gitlab.com/api/v4/projects/:ID/export_relations/status" \
+curl --request GET --location "https://gitlab.example.com/api/v4/projects/:ID/export_relations/status" \
 --header "PRIVATE-TOKEN: <your_access_token>"
 ```
 
@@ -123,7 +123,7 @@ relations are being exported successfully.
 For example, to trigger the export of a specific project, run the following command:
 
 ```shell
-curl --request POST --location "https://example.gitlab.com/api/v4/projects/:ID/export_relations" \
+curl --request POST --location "https://gitlab.example.com/api/v4/projects/:ID/export_relations" \
 --header "PRIVATE-TOKEN: <your_access_token>" \
 --form 'batched="true"'
 ```
@@ -151,7 +151,10 @@ This error indicates a problem transferring from the source instance. To solve t
 ## Mismatched group or project path names
 
 If a source group or project path doesn't conform to [naming rules](../../reserved_names.md#rules-for-usernames-project-and-group-names-and-slugs), the path is normalized to
-ensure it is valid. For example, `Destination-Project-Path` is normalized to `destination-project-path`.
+ensure it is valid. For example, `_My-Project_` is normalized to `My-Project`.
+
+In GitLab 19.6 and earlier, the path is also converted to lowercase, even when it is valid.
+For example, `Destination-Project-Path` is normalized to `destination-project-path`.
 
 ## Error: `command exited with error code 15 and Unable to save [FILTERED] into [FILTERED]`
 
@@ -209,15 +212,23 @@ When using direct transfer between GitLab instances, you might encounter the fol
 Import::BulkImports::FileDownloadStrategy::ServiceError Invalid content type
 ```
 
-This error is related to how network traffic is routed between instances.
-If a content type other than `application/gzip` is returned,
-your network requests might be bypassing GitLab Workhorse.
+This error occurs when the destination instance downloads an export file from the source instance
+and the response has a content type other than `application/gzip` or `application/octet-stream`.
+The destination checks the content type before the HTTP status code.
+As a result, you also get this error when the source instance returns an error instead of the export file.
+For more information, see [issue 638232](https://gitlab.com/gitlab-org/gitlab/-/issues/638232).
 
-To resolve this issue:
+To find the cause, check the [Workhorse logs](../../../administration/logs/_index.md#workhorse-logs)
+on the source instance for the `export_relations/download` request:
 
-- Check that your Ingress is configured to route traffic through
+- If the `status` is `4xx` or `5xx`, the source instance returned an error. For example, the source instance returns
+  `404` if [migration by direct transfer](../../../administration/settings/import_and_export_settings.md#enable-migration-of-groups-and-projects-by-direct-transfer)
+  is turned off. Keep the setting turned on for the entire migration.
+- If the request is missing from the Workhorse logs, your network requests might be bypassing GitLab Workhorse.
+  Check that your Ingress is configured to route traffic through
   GitLab Workhorse on port `8181` rather than directly to Puma.
-- Consider enabling [proxy downloads](../../../administration/object_storage.md#proxy-download) for object storage.
+- If the `status` is `302`, the source instance redirected the request to object storage.
+  Consider enabling [proxy downloads](../../../administration/object_storage.md#proxy-download) for object storage.
 
 ## Milestone titles appended with `(imported-xx-datetime)`
 
@@ -255,7 +266,7 @@ batches, so most files do not exceed this limit. Only the `repository`, `lfs`, a
 relations are likely to exceed it.
 
 On GitLab Self-Managed and GitLab Dedicated, an administrator can increase the
-[maximum download file size](../../../administration/settings/import_and_export_settings.md#maximum-download-file-size-for-imports-by-direct-transfer).
+[maximum download file size](../../../administration/settings/import_and_export_settings.md#maximum-download-file-size-for-imports-by-direct-or-offline-transfer).
 
 On GitLab.com, the limit is fixed and cannot be raised. To migrate a project that exceeds the
 limit, reduce the size of the affected relation before you migrate:

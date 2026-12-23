@@ -6,15 +6,18 @@ module Pages
       def execute(domain)
         return unless authorized?
 
-        domain.destroy
+        if domain.destroy
+          publish_event(domain)
+          log_audit_event(domain, 'deleted')
+        end
 
-        publish_event(domain)
+        domain
       end
 
       private
 
       def authorized?
-        current_user.can?(:update_pages, project)
+        Ability.allowed?(current_user, :update_pages, project)
       end
 
       def publish_event(domain)

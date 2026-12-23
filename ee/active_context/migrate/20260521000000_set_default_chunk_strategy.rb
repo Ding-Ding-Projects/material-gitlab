@@ -18,7 +18,7 @@ class SetDefaultChunkStrategy < ActiveContext::Migration[1.0]
   end
 
   def skip?
-    ::Gitlab::AiGateway.has_self_hosted_ai_gateway?
+    ::Ai::ActiveContext.user_selects_embedding_model?
   end
 
   def collection

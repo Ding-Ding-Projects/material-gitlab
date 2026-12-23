@@ -88,6 +88,22 @@ RSpec.describe Gitlab::Graphql::Representation::ModelSelection::AllowListPayload
       )
     end
 
+    context 'when the offered models carry the credit gate flag' do
+      let(:offered_models) do
+        super().map do |model|
+          model.merge(requires_paid_credits: model[:ref] == 'model_b')
+        end
+      end
+
+      it 'carries the flag through per row' do
+        rows_by_ref = payload[:models].index_by { |m| m[:ref] }
+
+        expect(rows_by_ref['model_b'][:requires_paid_credits]).to be(true)
+        expect(rows_by_ref['model_a'][:requires_paid_credits]).to be(false)
+        expect(rows_by_ref['model_default'][:requires_paid_credits]).to be(false)
+      end
+    end
+
     context 'when offered_model_ref is blank' do
       let(:feature_setting) do
         build(

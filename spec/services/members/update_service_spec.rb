@@ -102,7 +102,7 @@ RSpec.describe Members::UpdateService, feature_category: :groups_and_projects do
 
     context 'when members are downgraded to guest' do
       shared_examples 'schedules to delete confidential todos' do
-        it do
+        it 'schedules todo deletion and updates the members to guest' do
           members.each do |member|
             expect(TodosDestroyer::EntityLeaveWorker)
               .to receive(:perform_in)
@@ -237,7 +237,7 @@ RSpec.describe Members::UpdateService, feature_category: :groups_and_projects do
       before do
         group_project.group.add_owner(current_user)
         members.each do |member|
-          member.update!(expiry_notified_at: Date.today)
+          member.update!(expiry_notified_at: Date.current)
         end
       end
 
@@ -279,7 +279,7 @@ RSpec.describe Members::UpdateService, feature_category: :groups_and_projects do
 
       before do
         members.each do |member|
-          member.update!(expiry_notified_at: Date.today)
+          member.update!(expiry_notified_at: Date.current)
         end
       end
 
@@ -380,11 +380,13 @@ RSpec.describe Members::UpdateService, feature_category: :groups_and_projects do
     end
 
     context 'without error' do
-      it 'publishes a members updated event' do
-        expect { subject }.to publish_event(Members::UpdatedEvent).with({
-          source_id: group.id,
-          source_type: "Group",
-          user_ids: [members.first.user_id, members.second.user_id]
+      let(:expected_user_ids) { [members.first.user_id, members.second.user_id] }
+
+      it 'publishes a members updated cloud event' do
+        expect { subject }.to publish_event(Members::UpdatedCloudEvent).with({
+          'source_id' => group.id,
+          'source_type' => 'Group',
+          'user_ids' => expected_user_ids
         })
       end
     end
@@ -393,7 +395,8 @@ RSpec.describe Members::UpdateService, feature_category: :groups_and_projects do
       let(:params) { { source: source } }
 
       it 'does not trigger a members updated event' do
-        expect { subject }.not_to publish_event(Members::UpdatedEvent)
+        expect { subject }
+          .to not_publish_event(Members::UpdatedCloudEvent)
       end
     end
 
@@ -403,7 +406,8 @@ RSpec.describe Members::UpdateService, feature_category: :groups_and_projects do
       end
 
       it 'does not trigger a members updated event' do
-        expect { subject }.not_to publish_event(Members::UpdatedEvent)
+        expect { subject }
+          .to not_publish_event(Members::UpdatedCloudEvent)
       end
     end
 
@@ -411,7 +415,8 @@ RSpec.describe Members::UpdateService, feature_category: :groups_and_projects do
       let(:access_level) { -100 }
 
       it 'does not trigger a members updated event' do
-        expect { subject }.not_to publish_event(Members::UpdatedEvent)
+        expect { subject }
+          .to not_publish_event(Members::UpdatedCloudEvent)
       end
     end
   end

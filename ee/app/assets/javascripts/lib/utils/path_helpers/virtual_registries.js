@@ -3,7 +3,6 @@
 // To regenerate, run: bin/rake gitlab:js:routes
 
 import { __jsr } from '~/lib/utils/path_helpers/core';
-import { hasOrganizationScopedPaths } from '~/lib/utils/path_helpers/utils';
 
 
 /**
@@ -18,16 +17,7 @@ import { hasOrganizationScopedPaths } from '~/lib/utils/path_helpers/utils';
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const groupVirtualRegistriesPath = /*#__PURE__*/ (...args) => {
-  const _organizationGroupVirtualRegistriesPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"group_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
-  const _groupVirtualRegistriesPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _organizationGroupVirtualRegistriesPath(gon.current_organization.path, ...args);
-  }
-
-  return _groupVirtualRegistriesPath(...args);
-};
+export const groupVirtualRegistriesPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -41,16 +31,7 @@ export const groupVirtualRegistriesPath = /*#__PURE__*/ (...args) => {
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const groupVirtualRegistriesMavenRegistriesAndUpstreamsPath = /*#__PURE__*/ (...args) => {
-  const _organizationGroupVirtualRegistriesMavenRegistriesAndUpstreamsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"group_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"maven"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]);
-  const _groupVirtualRegistriesMavenRegistriesAndUpstreamsPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"maven"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _organizationGroupVirtualRegistriesMavenRegistriesAndUpstreamsPath(gon.current_organization.path, ...args);
-  }
-
-  return _groupVirtualRegistriesMavenRegistriesAndUpstreamsPath(...args);
-};
+export const groupVirtualRegistriesMavenRegistriesAndUpstreamsPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"maven"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -64,16 +45,7 @@ export const groupVirtualRegistriesMavenRegistriesAndUpstreamsPath = /*#__PURE__
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const groupVirtualRegistriesMavenRegistriesPath = /*#__PURE__*/ (...args) => {
-  const _organizationGroupVirtualRegistriesMavenRegistriesPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"group_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"maven"],[2,[7,"/"],[2,[6,"registries"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]);
-  const _groupVirtualRegistriesMavenRegistriesPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"maven"],[2,[7,"/"],[2,[6,"registries"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _organizationGroupVirtualRegistriesMavenRegistriesPath(gon.current_organization.path, ...args);
-  }
-
-  return _groupVirtualRegistriesMavenRegistriesPath(...args);
-};
+export const groupVirtualRegistriesMavenRegistriesPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"maven"],[2,[7,"/"],[2,[6,"registries"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -87,16 +59,7 @@ export const groupVirtualRegistriesMavenRegistriesPath = /*#__PURE__*/ (...args)
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const newGroupVirtualRegistriesMavenRegistryPath = /*#__PURE__*/ (...args) => {
-  const _newOrganizationGroupVirtualRegistriesMavenRegistryPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"group_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"maven"],[2,[7,"/"],[2,[6,"registries"],[2,[7,"/"],[2,[6,"new"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]]]);
-  const _newGroupVirtualRegistriesMavenRegistryPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"maven"],[2,[7,"/"],[2,[6,"registries"],[2,[7,"/"],[2,[6,"new"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _newOrganizationGroupVirtualRegistriesMavenRegistryPath(gon.current_organization.path, ...args);
-  }
-
-  return _newGroupVirtualRegistriesMavenRegistryPath(...args);
-};
+export const newGroupVirtualRegistriesMavenRegistryPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"maven"],[2,[7,"/"],[2,[6,"registries"],[2,[7,"/"],[2,[6,"new"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -111,16 +74,7 @@ export const newGroupVirtualRegistriesMavenRegistryPath = /*#__PURE__*/ (...args
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const editGroupVirtualRegistriesMavenRegistryPath = /*#__PURE__*/ (...args) => {
-  const _editOrganizationGroupVirtualRegistriesMavenRegistryPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"group_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"maven"],[2,[7,"/"],[2,[6,"registries"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"edit"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]]]]]);
-  const _editGroupVirtualRegistriesMavenRegistryPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"maven"],[2,[7,"/"],[2,[6,"registries"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"edit"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _editOrganizationGroupVirtualRegistriesMavenRegistryPath(gon.current_organization.path, ...args);
-  }
-
-  return _editGroupVirtualRegistriesMavenRegistryPath(...args);
-};
+export const editGroupVirtualRegistriesMavenRegistryPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"maven"],[2,[7,"/"],[2,[6,"registries"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"edit"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -135,16 +89,7 @@ export const editGroupVirtualRegistriesMavenRegistryPath = /*#__PURE__*/ (...arg
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const groupVirtualRegistriesMavenRegistryPath = /*#__PURE__*/ (...args) => {
-  const _organizationGroupVirtualRegistriesMavenRegistryPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"group_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"maven"],[2,[7,"/"],[2,[6,"registries"],[2,[7,"/"],[2,[3,"id"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]]]);
-  const _groupVirtualRegistriesMavenRegistryPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"maven"],[2,[7,"/"],[2,[6,"registries"],[2,[7,"/"],[2,[3,"id"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _organizationGroupVirtualRegistriesMavenRegistryPath(gon.current_organization.path, ...args);
-  }
-
-  return _groupVirtualRegistriesMavenRegistryPath(...args);
-};
+export const groupVirtualRegistriesMavenRegistryPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"maven"],[2,[7,"/"],[2,[6,"registries"],[2,[7,"/"],[2,[3,"id"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -159,16 +104,7 @@ export const groupVirtualRegistriesMavenRegistryPath = /*#__PURE__*/ (...args) =
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const editGroupVirtualRegistriesMavenUpstreamPath = /*#__PURE__*/ (...args) => {
-  const _editOrganizationGroupVirtualRegistriesMavenUpstreamPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"group_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"maven"],[2,[7,"/"],[2,[6,"upstreams"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"edit"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]]]]]);
-  const _editGroupVirtualRegistriesMavenUpstreamPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"maven"],[2,[7,"/"],[2,[6,"upstreams"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"edit"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _editOrganizationGroupVirtualRegistriesMavenUpstreamPath(gon.current_organization.path, ...args);
-  }
-
-  return _editGroupVirtualRegistriesMavenUpstreamPath(...args);
-};
+export const editGroupVirtualRegistriesMavenUpstreamPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"maven"],[2,[7,"/"],[2,[6,"upstreams"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"edit"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -183,16 +119,7 @@ export const editGroupVirtualRegistriesMavenUpstreamPath = /*#__PURE__*/ (...arg
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const groupVirtualRegistriesMavenUpstreamPath = /*#__PURE__*/ (...args) => {
-  const _organizationGroupVirtualRegistriesMavenUpstreamPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"group_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"maven"],[2,[7,"/"],[2,[6,"upstreams"],[2,[7,"/"],[2,[3,"id"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]]]);
-  const _groupVirtualRegistriesMavenUpstreamPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"maven"],[2,[7,"/"],[2,[6,"upstreams"],[2,[7,"/"],[2,[3,"id"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _organizationGroupVirtualRegistriesMavenUpstreamPath(gon.current_organization.path, ...args);
-  }
-
-  return _groupVirtualRegistriesMavenUpstreamPath(...args);
-};
+export const groupVirtualRegistriesMavenUpstreamPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"maven"],[2,[7,"/"],[2,[6,"upstreams"],[2,[7,"/"],[2,[3,"id"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -206,16 +133,7 @@ export const groupVirtualRegistriesMavenUpstreamPath = /*#__PURE__*/ (...args) =
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const groupVirtualRegistriesContainerPath = /*#__PURE__*/ (...args) => {
-  const _organizationGroupVirtualRegistriesContainerPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"group_id":{"r":true},"vueroute":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"container"],[1,[2,[7,"/"],[5,[3,"vueroute"]]]]]]]]]]]]]]]]]]);
-  const _groupVirtualRegistriesContainerPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"vueroute":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"container"],[1,[2,[7,"/"],[5,[3,"vueroute"]]]]]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _organizationGroupVirtualRegistriesContainerPath(gon.current_organization.path, ...args);
-  }
-
-  return _groupVirtualRegistriesContainerPath(...args);
-};
+export const groupVirtualRegistriesContainerPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"vueroute":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"container"],[1,[2,[7,"/"],[5,[3,"vueroute"]]]]]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -229,16 +147,7 @@ export const groupVirtualRegistriesContainerPath = /*#__PURE__*/ (...args) => {
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const groupVirtualRegistriesContainerRegistriesPath = /*#__PURE__*/ (...args) => {
-  const _organizationGroupVirtualRegistriesContainerRegistriesPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"group_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"container"],[2,[7,"/"],[2,[6,"registries"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]);
-  const _groupVirtualRegistriesContainerRegistriesPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"container"],[2,[7,"/"],[2,[6,"registries"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _organizationGroupVirtualRegistriesContainerRegistriesPath(gon.current_organization.path, ...args);
-  }
-
-  return _groupVirtualRegistriesContainerRegistriesPath(...args);
-};
+export const groupVirtualRegistriesContainerRegistriesPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"container"],[2,[7,"/"],[2,[6,"registries"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -252,16 +161,7 @@ export const groupVirtualRegistriesContainerRegistriesPath = /*#__PURE__*/ (...a
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const newGroupVirtualRegistriesContainerRegistryPath = /*#__PURE__*/ (...args) => {
-  const _newOrganizationGroupVirtualRegistriesContainerRegistryPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"group_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"container"],[2,[7,"/"],[2,[6,"registries"],[2,[7,"/"],[2,[6,"new"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]]]);
-  const _newGroupVirtualRegistriesContainerRegistryPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"container"],[2,[7,"/"],[2,[6,"registries"],[2,[7,"/"],[2,[6,"new"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _newOrganizationGroupVirtualRegistriesContainerRegistryPath(gon.current_organization.path, ...args);
-  }
-
-  return _newGroupVirtualRegistriesContainerRegistryPath(...args);
-};
+export const newGroupVirtualRegistriesContainerRegistryPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"container"],[2,[7,"/"],[2,[6,"registries"],[2,[7,"/"],[2,[6,"new"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -276,16 +176,7 @@ export const newGroupVirtualRegistriesContainerRegistryPath = /*#__PURE__*/ (...
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const editGroupVirtualRegistriesContainerRegistryPath = /*#__PURE__*/ (...args) => {
-  const _editOrganizationGroupVirtualRegistriesContainerRegistryPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"group_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"container"],[2,[7,"/"],[2,[6,"registries"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"edit"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]]]]]);
-  const _editGroupVirtualRegistriesContainerRegistryPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"container"],[2,[7,"/"],[2,[6,"registries"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"edit"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _editOrganizationGroupVirtualRegistriesContainerRegistryPath(gon.current_organization.path, ...args);
-  }
-
-  return _editGroupVirtualRegistriesContainerRegistryPath(...args);
-};
+export const editGroupVirtualRegistriesContainerRegistryPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"container"],[2,[7,"/"],[2,[6,"registries"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"edit"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -300,16 +191,7 @@ export const editGroupVirtualRegistriesContainerRegistryPath = /*#__PURE__*/ (..
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const groupVirtualRegistriesContainerRegistryPath = /*#__PURE__*/ (...args) => {
-  const _organizationGroupVirtualRegistriesContainerRegistryPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"group_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"container"],[2,[7,"/"],[2,[6,"registries"],[2,[7,"/"],[2,[3,"id"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]]]);
-  const _groupVirtualRegistriesContainerRegistryPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"container"],[2,[7,"/"],[2,[6,"registries"],[2,[7,"/"],[2,[3,"id"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _organizationGroupVirtualRegistriesContainerRegistryPath(gon.current_organization.path, ...args);
-  }
-
-  return _groupVirtualRegistriesContainerRegistryPath(...args);
-};
+export const groupVirtualRegistriesContainerRegistryPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"container"],[2,[7,"/"],[2,[6,"registries"],[2,[7,"/"],[2,[3,"id"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -323,16 +205,7 @@ export const groupVirtualRegistriesContainerRegistryPath = /*#__PURE__*/ (...arg
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const groupVirtualRegistriesContainerUpstreamsPath = /*#__PURE__*/ (...args) => {
-  const _organizationGroupVirtualRegistriesContainerUpstreamsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"group_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"container"],[2,[7,"/"],[2,[6,"upstreams"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]);
-  const _groupVirtualRegistriesContainerUpstreamsPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"container"],[2,[7,"/"],[2,[6,"upstreams"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _organizationGroupVirtualRegistriesContainerUpstreamsPath(gon.current_organization.path, ...args);
-  }
-
-  return _groupVirtualRegistriesContainerUpstreamsPath(...args);
-};
+export const groupVirtualRegistriesContainerUpstreamsPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"container"],[2,[7,"/"],[2,[6,"upstreams"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -347,16 +220,7 @@ export const groupVirtualRegistriesContainerUpstreamsPath = /*#__PURE__*/ (...ar
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const editGroupVirtualRegistriesContainerUpstreamPath = /*#__PURE__*/ (...args) => {
-  const _editOrganizationGroupVirtualRegistriesContainerUpstreamPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"group_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"container"],[2,[7,"/"],[2,[6,"upstreams"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"edit"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]]]]]);
-  const _editGroupVirtualRegistriesContainerUpstreamPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"container"],[2,[7,"/"],[2,[6,"upstreams"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"edit"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _editOrganizationGroupVirtualRegistriesContainerUpstreamPath(gon.current_organization.path, ...args);
-  }
-
-  return _editGroupVirtualRegistriesContainerUpstreamPath(...args);
-};
+export const editGroupVirtualRegistriesContainerUpstreamPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"container"],[2,[7,"/"],[2,[6,"upstreams"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"edit"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -371,14 +235,5 @@ export const editGroupVirtualRegistriesContainerUpstreamPath = /*#__PURE__*/ (..
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const groupVirtualRegistriesContainerUpstreamPath = /*#__PURE__*/ (...args) => {
-  const _organizationGroupVirtualRegistriesContainerUpstreamPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"group_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"container"],[2,[7,"/"],[2,[6,"upstreams"],[2,[7,"/"],[2,[3,"id"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]]]]]);
-  const _groupVirtualRegistriesContainerUpstreamPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"container"],[2,[7,"/"],[2,[6,"upstreams"],[2,[7,"/"],[2,[3,"id"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _organizationGroupVirtualRegistriesContainerUpstreamPath(gon.current_organization.path, ...args);
-  }
-
-  return _groupVirtualRegistriesContainerUpstreamPath(...args);
-};
+export const groupVirtualRegistriesContainerUpstreamPath = /*#__PURE__*/ __jsr.r({"group_id":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"groups"],[2,[7,"/"],[2,[5,[3,"group_id"]],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"virtual_registries"],[2,[7,"/"],[2,[6,"container"],[2,[7,"/"],[2,[6,"upstreams"],[2,[7,"/"],[2,[3,"id"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]]]);
 

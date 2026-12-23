@@ -45,6 +45,40 @@ RSpec.describe 'Updates an external status check', feature_category: :source_cod
     end
   end
 
+  describe 'granular PAT authorization of the returned external status check' do
+    let(:user) { create(:user, maintainer_of: project) }
+    let(:pat) { create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project), permissions: permissions) }
+    let(:request) do
+      post_graphql_mutation(
+        graphql_mutation(:branch_rule_external_status_check_update, params, 'externalStatusCheck { name } errors'),
+        token: { personal_access_token: pat })
+    end
+
+    context 'when the token can update and read external status checks' do
+      let(:permissions) { %w[update_external_status_check read_external_status_check] }
+
+      it 'returns the updated external status check', :aggregate_failures do
+        request
+
+        expect(graphql_errors).to be_nil
+        expect(external_status_check.reload.name).to eq(external_status_check_name)
+        expect(mutation_response['externalStatusCheck']).to eq('name' => external_status_check_name)
+      end
+    end
+
+    context 'when the token can only update external status checks' do
+      let(:permissions) { %w[update_external_status_check] }
+
+      it 'updates the external status check without returning it', :aggregate_failures do
+        request
+
+        expect(graphql_errors).to be_nil
+        expect(external_status_check.reload.name).to eq(external_status_check_name)
+        expect(mutation_response['externalStatusCheck']).to be_nil
+      end
+    end
+  end
+
   shared_examples 'it expects value not to be null' do
     it 'does not update the external status check record' do
       expect { mutation_request }.to not_change { external_status_check }
@@ -146,8 +180,22 @@ RSpec.describe 'Updates an external status check', feature_category: :source_cod
         it 'returns an error' do
           mutation_request
 
-          expect(mutation_response['errors']).to include('All protected branches not allowed')
+          expect(mutation_response['errors']).to include(
+            _('Cannot configure external status checks with this rule type.')
+          )
           expect(graphql_errors).to be_nil
+        end
+      end
+
+      context 'when the external status check belongs to another project' do
+        let(:external_status_check) { create(:external_status_check) }
+
+        it 'returns a resource not available error and does not update the check', :aggregate_failures do
+          expect { mutation_request }.to not_change { external_status_check.reload.name }
+
+          expect(graphql_errors).to include(
+            a_hash_including('message' => a_string_including("you don't have permission to perform this action"))
+          )
         end
       end
 

@@ -29,7 +29,7 @@ module Llm
     end
 
     def valid?
-      super && resource.ai_review_merge_request_allowed?(user)
+      super && ::Gitlab::Duo::CodeReview.allowed_for_merge_request?(user: user, merge_request: resource)
     end
 
     def create_note

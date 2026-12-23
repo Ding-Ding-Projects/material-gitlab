@@ -21,6 +21,8 @@ module Mutations
               'Can only be used by instance admins'
 
           authorize :delete_ai_catalog_item
+          authorize_granular_token permissions: :delete_ai_catalog_flow,
+            boundary_argument: :id, boundary: :project, boundary_type: :project
 
           def resolve(args)
             id = args.delete(:id)

@@ -7,11 +7,11 @@ RSpec.describe Projects::Members::EffectiveAccessLevelPerUserFinder, '#execute' 
   let_it_be(:project) { create(:project, group: group) }
   let_it_be(:user) { create(:user) }
 
-  # The result set is being converted to json just for the ease of testing.
-  subject { described_class.new(project, user).execute.as_json }
+  subject(:effective_access_levels) { described_class.new(project, user).execute }
 
   context 'a combination of all possible avenues of membership' do
     let_it_be(:another_user) { create(:user) }
+    let_it_be(:unlisted_user) { create(:user) }
     let_it_be(:shared_with_group) { create(:group) }
 
     before_all do
@@ -24,16 +24,23 @@ RSpec.describe Projects::Members::EffectiveAccessLevelPerUserFinder, '#execute' 
       group.add_guest(another_user)
       project.add_developer(user)
       project.add_developer(another_user)
+      project.add_developer(unlisted_user)
     end
 
     it 'includes the highest access level from all avenues of memberships for the specific user alone' do
-      expect(subject.first).to match(hash_including(
-        {
-          'user_id' => user.id,
-          'access_level' => Gitlab::Access::MAINTAINER, # From project_group_link
-          'id' => nil
-        }
-      ))
+      # MAINTAINER comes from the project_group_link
+      expect(effective_access_levels).to contain_exactly([user.id, Gitlab::Access::MAINTAINER])
     end
+
+    it 'takes a list of users or user IDs' do
+      expect(described_class.new(project, [user, another_user.id]).execute)
+        .to contain_exactly([user.id, Gitlab::Access::MAINTAINER], [another_user.id, Gitlab::Access::MAINTAINER])
+    end
+  end
+
+  it 'returns nothing without querying when given no users' do
+    finder = described_class.new(project, [])
+
+    expect(ActiveRecord::QueryRecorder.new { expect(finder.execute).to eq([]) }.count).to eq(0)
   end
 end

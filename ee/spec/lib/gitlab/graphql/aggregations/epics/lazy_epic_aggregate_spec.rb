@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Graphql::Aggregations::Epics::LazyEpicAggregate do
+RSpec.describe Gitlab::Graphql::Aggregations::Epics::LazyEpicAggregate, feature_category: :portfolio_management do
   include_context 'includes EpicAggregate constants'
 
   let(:query_ctx) do
@@ -12,7 +12,6 @@ RSpec.describe Gitlab::Graphql::Aggregations::Epics::LazyEpicAggregate do
   let(:state_key) { lazy_aggregate.state_key }
 
   let(:epic_id) { 37 }
-  let(:epic_iid) { 18 }
   let(:child_epic_id) { 38 }
 
   subject(:lazy_aggregate) { described_class.new(query_ctx, epic_id, WEIGHT_SUM) }
@@ -60,10 +59,10 @@ RSpec.describe Gitlab::Graphql::Aggregations::Epics::LazyEpicAggregate do
 
     let(:epic_info_node) { Gitlab::Graphql::Aggregations::Epics::EpicNode.new(epic_id, [single_record]) }
 
-    subject { described_class.new(query_ctx, epic_id, HEALTH_STATUS_SUM) }
+    subject(:health_status_aggregate) { described_class.new(query_ctx, epic_id, HEALTH_STATUS_SUM) }
 
     before do
-      subject.instance_variable_set(:@lazy_state, fake_state)
+      health_status_aggregate.instance_variable_set(:@lazy_state, fake_state)
     end
 
     context 'if the record has already been loaded' do
@@ -75,7 +74,7 @@ RSpec.describe Gitlab::Graphql::Aggregations::Epics::LazyEpicAggregate do
         expect(epic_info_node).to receive(:aggregate_health_status_sum)
         expect(Gitlab::Graphql::Loaders::BulkEpicAggregateLoader).not_to receive(:new)
 
-        subject.epic_aggregate
+        health_status_aggregate.epic_aggregate
       end
     end
 
@@ -96,15 +95,15 @@ RSpec.describe Gitlab::Graphql::Aggregations::Epics::LazyEpicAggregate do
       before do |example|
         unless example.metadata[:skip_aggregate_loader_mock]
           expect_next_instance_of(Gitlab::Graphql::Loaders::BulkEpicAggregateLoader) do |loader|
-            expect(loader).to receive(:execute).and_return(fake_data)
+            allow(loader).to receive(:execute).and_return(fake_data)
           end
         end
       end
 
       it 'clears the pending IDs' do
-        subject.epic_aggregate
+        health_status_aggregate.epic_aggregate
 
-        lazy_state = subject.instance_variable_get(:@lazy_state)
+        lazy_state = health_status_aggregate.instance_variable_get(:@lazy_state)
 
         expect(lazy_state[:pending_ids]).to be_empty
       end
@@ -123,7 +122,7 @@ RSpec.describe Gitlab::Graphql::Aggregations::Epics::LazyEpicAggregate do
               allow(loader).to receive(:execute).and_return(fake_data)
             end
 
-            subject.epic_aggregate
+            health_status_aggregate.epic_aggregate
           end
         end
 
@@ -135,7 +134,7 @@ RSpec.describe Gitlab::Graphql::Aggregations::Epics::LazyEpicAggregate do
               allow(loader).to receive(:execute).and_return(fake_data)
             end
 
-            subject.epic_aggregate
+            health_status_aggregate.epic_aggregate
           end
         end
       end
@@ -143,19 +142,19 @@ RSpec.describe Gitlab::Graphql::Aggregations::Epics::LazyEpicAggregate do
       context 'if a block is provided' do
         let(:result) { 123 }
 
-        subject do
-          described_class.new(query_ctx, epic_id, HEALTH_STATUS_SUM) do |object|
+        subject(:health_status_aggregate) do
+          described_class.new(query_ctx, epic_id, HEALTH_STATUS_SUM) do |_object|
             result
           end
         end
 
         it 'calls the block' do
-          expect(subject.epic_aggregate).to eq result
+          expect(health_status_aggregate.epic_aggregate).to eq result
         end
       end
 
       it 'creates the parent-child associations', :aggregate_failures do
-        subject.epic_aggregate
+        health_status_aggregate.epic_aggregate
 
         expect(tree[child_epic_id].parent_id).to eq epic_id
         expect(tree[epic_id].children.map(&:epic_id)).to match_array([child_epic_id])
@@ -163,7 +162,7 @@ RSpec.describe Gitlab::Graphql::Aggregations::Epics::LazyEpicAggregate do
 
       context 'for a parent-child relationship' do
         it 'assembles recursive sums for the parent', :aggregate_failures do
-          subject.epic_aggregate
+          health_status_aggregate.epic_aggregate
 
           expect(tree[epic_id]).to have_aggregate(ISSUE_TYPE, COUNT, OPENED_ISSUE_STATE, 2)
           expect(tree[epic_id]).to have_aggregate(ISSUE_TYPE, COUNT, CLOSED_ISSUE_STATE, 4)
@@ -178,7 +177,7 @@ RSpec.describe Gitlab::Graphql::Aggregations::Epics::LazyEpicAggregate do
 
       context 'for a standalone epic with no issues' do
         it 'assembles recursive sums', :aggregate_failures do
-          subject.epic_aggregate
+          health_status_aggregate.epic_aggregate
 
           expect(tree[other_epic_id]).to have_aggregate(ISSUE_TYPE, COUNT, OPENED_ISSUE_STATE, 0)
           expect(tree[other_epic_id]).to have_aggregate(ISSUE_TYPE, COUNT, CLOSED_ISSUE_STATE, 0)
@@ -191,7 +190,7 @@ RSpec.describe Gitlab::Graphql::Aggregations::Epics::LazyEpicAggregate do
   end
 
   def tree
-    lazy_state = subject.instance_variable_get(:@lazy_state)
+    lazy_state = health_status_aggregate.instance_variable_get(:@lazy_state)
     lazy_state[:tree]
   end
 end

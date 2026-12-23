@@ -8,7 +8,7 @@ import {
 import JiraConnectNewBranchPage from '~/jira_connect/branches/pages/index.vue';
 import { sprintf } from '~/locale';
 
-describe('NewBranchForm', () => {
+describe('JiraConnectNewBranchPage', () => {
   let wrapper;
 
   const findPageTitle = () => wrapper.find('h1');
@@ -26,18 +26,19 @@ describe('NewBranchForm', () => {
   }
 
   describe('page title', () => {
-    it.each`
+    describe.each`
       initialBranchName    | pageTitle
       ${undefined}         | ${I18N_PAGE_TITLE_DEFAULT}
       ${'ap1-test-button'} | ${sprintf(I18N_PAGE_TITLE_WITH_BRANCH_NAME, { jiraIssue: 'ap1-test-button' })}
-    `(
-      'sets page title to "$pageTitle" when initial branch name is "$initialBranchName"',
-      ({ initialBranchName, pageTitle }) => {
+    `('when initial branch name is "$initialBranchName"', ({ initialBranchName, pageTitle }) => {
+      beforeEach(() => {
         createComponent({ provide: { initialBranchName } });
+      });
 
+      it(`sets page title to "${pageTitle}"`, () => {
         expect(findPageTitle().text()).toBe(pageTitle);
-      },
-    );
+      });
+    });
   });
 
   it('renders NewBranchForm by default', () => {
@@ -48,12 +49,13 @@ describe('NewBranchForm', () => {
   });
 
   describe('when `success` event emitted from NewBranchForm', () => {
-    it('renders the success state', async () => {
+    beforeEach(async () => {
       createComponent();
 
-      const newBranchForm = findNewBranchForm();
-      await newBranchForm.vm.$emit('success');
+      await findNewBranchForm().vm.$emit('success');
+    });
 
+    it('renders the success state', () => {
       expect(findNewBranchForm().exists()).toBe(false);
       expect(findEmptyState().exists()).toBe(true);
     });

@@ -282,7 +282,7 @@ export default {
         </gl-tab>
       </gl-tabs>
 
-      <slot name="header-actions"></slot>
+      <slot name="header-actions" />
     </div>
 
     <div class="filtered-search-wrapper">
@@ -294,15 +294,15 @@ export default {
         :recent-searches-storage-key="filterSearchKey"
         :class="{ 'gl-border-b-0': showItems }"
         class="row-content-block"
-        @onFilter="handleFilterItems"
+        @on-filter="handleFilterItems"
       />
     </div>
 
     <h4 class="gl-my-5 gl-block @md/panel:gl-hidden">
-      <slot name="title"></slot>
+      <slot name="title" />
     </h4>
 
-    <slot v-if="showItems" name="table"></slot>
+    <slot v-if="showItems" name="table" />
 
     <gl-keyset-pagination
       v-if="showPaginationControls"
@@ -312,6 +312,6 @@ export default {
       @next="handleNextPage"
     />
 
-    <slot v-if="!showItems" name="empty-state"></slot>
+    <slot v-if="!showItems" name="empty-state" />
   </div>
 </template>

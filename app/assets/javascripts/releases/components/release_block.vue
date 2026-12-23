@@ -35,7 +35,6 @@ export default {
     release: {
       type: Object,
       required: true,
-      default: () => ({}),
     },
     sort: {
       type: String,
@@ -133,10 +132,9 @@ export default {
   },
   safeHtmlConfig: { ADD_TAGS: ['gl-emoji'] },
   i18n: {
-    editButton: __('Edit release'),
     editButtonAriaLabel: (title) => sprintf(__('Edit release (%{title})'), { title }),
   },
-  commonCssClasses: 'gl-border-b-1 gl-pb-5 gl-border-b-solid gl-border-default',
+  commonCssClasses: 'gl-border-b-1 gl-pb-5 gl-border-b-solid gl-border-subtle',
 };
 </script>
 <template>
@@ -172,7 +170,7 @@ export default {
         :aria-label="$options.i18n.editButtonAriaLabel(release.name)"
         :href="editLink"
       >
-        {{ $options.i18n.editButton }}
+        {{ __('Edit release') }}
       </gl-button>
     </template>
 
@@ -189,7 +187,7 @@ export default {
         :tag-name="release.tagName"
         :tag-path="release.tagPath"
       />
-      <div class="gl-flex gl-grow gl-flex-col gl-gap-5">
+      <div class="gl-flex gl-min-w-0 gl-grow gl-flex-col gl-gap-5">
         <div v-if="release.descriptionHtml" ref="gfm-content" :class="$options.commonCssClasses">
           <h3 class="gl-heading-3 !gl-mb-2 gl-mt-0">{{ __('Release notes') }}</h3>
           <div
@@ -201,7 +199,7 @@ export default {
 
         <div
           v-if="shouldRenderMilestoneInfo"
-          class="gl-border-b-1 gl-border-default gl-border-b-solid"
+          class="gl-border-b-1 gl-border-subtle gl-border-b-solid"
         >
           <!-- TODO: Switch open* links to opened* once fields have been updated in GraphQL -->
           <release-block-milestone-info

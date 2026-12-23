@@ -319,6 +319,98 @@ RSpec.describe Ai::DuoWorkflow, feature_category: :ai_abstraction_layer do
     end
   end
 
+  describe '#web_search_allowed?' do
+    let_it_be_with_reload(:group) { create(:group, organization: current_org) }
+    let_it_be(:subgroup) { create(:group, parent: group, organization: current_org) }
+    let(:project) { create(:project, group: subgroup, organization: current_org) }
+
+    context 'when on GitLab.com (SaaS)', :saas do
+      it 'is false without a container' do
+        expect(described_class.web_search_allowed?(nil)).to be(false)
+      end
+
+      it 'is false when the top-level group has not allowed it' do
+        expect(described_class.web_search_allowed?(project)).to be(false)
+      end
+
+      context 'when the top-level group allows web search' do
+        before do
+          group.update!(web_search_enabled: true)
+        end
+
+        it 'is true for the group and anything below it' do
+          expect(described_class.web_search_allowed?(group)).to be(true)
+          expect(described_class.web_search_allowed?(project)).to be(true)
+        end
+
+        it 'ignores the instance setting' do
+          Ai::Setting.for_organization(current_org).update!(web_search_enabled: false)
+
+          expect(described_class.web_search_allowed?(project)).to be(true)
+        end
+      end
+    end
+
+    context 'when on a self-managed or dedicated instance' do
+      where(:instance_enabled, :group_enabled, :expected) do
+        false | false | false
+        false | true  | false
+        true  | false | true
+        true  | true  | true
+      end
+
+      with_them do
+        before do
+          Ai::Setting.for_organization(current_org).update!(web_search_enabled: instance_enabled)
+          group.update!(web_search_enabled: group_enabled)
+        end
+
+        it 'follows only the instance setting' do
+          expect(described_class.web_search_allowed?(project)).to be(expected)
+          expect(described_class.web_search_allowed?(nil)).to be(expected)
+        end
+      end
+    end
+  end
+
+  describe '#web_search_denied_domains' do
+    let_it_be_with_reload(:group) { create(:group, organization: current_org) }
+    let_it_be(:subgroup) { create(:group, parent: group, organization: current_org) }
+    let_it_be(:project) { create(:project, group: subgroup, organization: current_org) }
+
+    before do
+      group.ai_settings.update!(web_search_denied_domains: ['example.com'])
+    end
+
+    context 'when on GitLab.com (SaaS)', :saas do
+      it 'returns the top-level group list for anything below it' do
+        expect(described_class.web_search_denied_domains(project)).to eq(['example.com'])
+        expect(described_class.web_search_denied_domains(subgroup)).to eq(['example.com'])
+      end
+
+      it 'is empty without a container' do
+        expect(described_class.web_search_denied_domains(nil)).to eq([])
+      end
+
+      it 'ignores the instance list' do
+        Ai::Setting.for_organization(current_org).update!(web_search_denied_domains: ['example.org'])
+
+        expect(described_class.web_search_denied_domains(project)).to eq(['example.com'])
+      end
+    end
+
+    context 'when on a self-managed or dedicated instance' do
+      before do
+        Ai::Setting.for_organization(current_org).update!(web_search_denied_domains: ['example.org'])
+      end
+
+      it 'returns only the instance list' do
+        expect(described_class.web_search_denied_domains(project)).to eq(['example.org'])
+        expect(described_class.web_search_denied_domains(nil)).to eq(['example.org'])
+      end
+    end
+  end
+
   describe '#duo_agent_platform_available_for_project?' do
     let_it_be_with_reload(:group) { create(:group) }
     let_it_be_with_reload(:project) { create(:project, group: group) }

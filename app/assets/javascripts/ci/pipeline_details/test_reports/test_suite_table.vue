@@ -1,7 +1,6 @@
 <script>
 import {
   GlModalDirective,
-  GlTooltipDirective,
   GlFriendlyWrap,
   GlIcon,
   GlLink,
@@ -11,11 +10,12 @@ import {
   GlSprintf,
 } from '@gitlab/ui';
 import ARTIFACTS_EXPIRED_SVG from '@gitlab/svgs/dist/illustrations/empty-state/empty-pipeline-md.svg?url';
-// eslint-disable-next-line no-restricted-imports
-import { mapState, mapGetters, mapActions } from 'vuex';
+import { mapState, mapActions } from 'pinia';
 import SimpleCopyButton from '~/vue_shared/components/simple_copy_button.vue';
 import { __, s__ } from '~/locale';
 import { helpPagePath } from '~/helpers/help_page_helper';
+import { useTestReportsStore } from '../stores/test_reports';
+import { WRAP_SYMBOLS } from '../stores/test_reports/constants';
 import TestCaseDetails from './test_case_details.vue';
 
 export const i18n = {
@@ -39,7 +39,6 @@ export default {
     TestCaseDetails,
   },
   directives: {
-    GlTooltip: GlTooltipDirective,
     GlModalDirective,
   },
   props: {
@@ -50,8 +49,8 @@ export default {
     },
   },
   computed: {
-    ...mapState('testReports', ['pageInfo']),
-    ...mapGetters('testReports', [
+    ...mapState(useTestReportsStore, [
+      'pageInfo',
       'getSuiteTests',
       'getSuiteTestCount',
       'getSuiteArtifactsExpired',
@@ -61,9 +60,9 @@ export default {
     },
   },
   methods: {
-    ...mapActions('testReports', ['setPage']),
+    ...mapActions(useTestReportsStore, ['setPage']),
   },
-  wrapSymbols: ['::', '#', '.', '_', '-', '/', '\\'],
+  wrapSymbols: WRAP_SYMBOLS,
   i18n,
   learnMorePath: helpPagePath('ci/testing/unit_test_reports', {
     anchor: 'view-test-results-in-pipelines',
@@ -74,7 +73,7 @@ export default {
 
 <template>
   <div>
-    <div v-if="hasSuites" class="test-reports-table js-test-cases-table gl-mb-3">
+    <div v-if="hasSuites" class="js-test-cases-table gl-mb-3">
       <div class="row gl-mt-3">
         <div class="gl-col-12">
           <h4>{{ heading }}</h4>
@@ -84,7 +83,7 @@ export default {
         role="row"
         class="gl-responsive-table-row table-row-header gl-fill-gray-700 gl-font-bold"
       >
-        <div role="rowheader" class="table-section section-20">
+        <div role="rowheader" class="table-section section-15">
           {{ __('Suite') }}
         </div>
         <div role="rowheader" class="table-section section-40">
@@ -96,8 +95,8 @@ export default {
         <div role="rowheader" class="table-section section-10 gl-text-center">
           {{ __('Status') }}
         </div>
-        <div role="rowheader" class="table-section section-10">
-          {{ __('Duration') }}
+        <div role="rowheader" class="table-section section-15">
+          {{ __('Execution time') }}
         </div>
         <div role="rowheader" class="table-section section-10">
           {{ __('Details') }}
@@ -110,7 +109,7 @@ export default {
         class="gl-responsive-table-row gl-items-start gl-rounded-base"
         data-testid="test-case-row"
       >
-        <div class="table-section section-20 section-wrap">
+        <div class="table-section section-15 section-wrap">
           <div role="rowheader" class="table-mobile-header">{{ __('Suite') }}</div>
           <div class="table-mobile-content gl-break-words gl-pr-0 @sm/panel:gl-pr-2">
             <gl-friendly-wrap :symbols="$options.wrapSymbols" :text="testCase.classname" />
@@ -143,9 +142,9 @@ export default {
           </div>
         </div>
 
-        <div class="table-section section-10 section-wrap">
+        <div class="table-section section-15 section-wrap">
           <div role="rowheader" class="table-mobile-header">
-            {{ __('Duration') }}
+            {{ __('Execution time') }}
           </div>
           <div class="table-mobile-content gl-pr-0 @sm/panel:gl-pr-2">
             {{ testCase.formattedTime }}

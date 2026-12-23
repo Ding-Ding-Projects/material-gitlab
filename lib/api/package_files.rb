@@ -30,14 +30,20 @@ module API
     end
 
     params do
-      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project'
-      requires :package_id, type: Integer, desc: 'ID of a package'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
+      requires :package_id, type: Integer, desc: 'ID of the package.'
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       desc 'List all package files' do
         detail 'Lists all package files for a specified package.'
         success ::API::Entities::PackageFile
         is_array true
+        failure [
+          { code: 400, message: 'Bad request' },
+          { code: 401, message: 'Unauthorized' },
+          { code: 403, message: 'Forbidden' },
+          { code: 404, message: 'Not found' }
+        ]
         tags PACKAGE_FILES_TAGS
       end
       params do
@@ -46,12 +52,12 @@ module API
           type: String,
           values: %w[id created_at file_name],
           default: 'id',
-          desc: 'Return package files ordered by `id`, `created_at` or `file_name`'
+          desc: 'Sort results by the specified field.'
         optional :sort,
           type: String,
           values: %w[asc desc],
           default: 'asc',
-          desc: 'Return package files sorted in `asc` or `desc` order.'
+          desc: 'Sort results in ascending or descending order.'
       end
       route_setting :authentication, job_token_allowed: true
       route_setting :authorization, permissions: :read_package, boundary_type: :project,
@@ -66,7 +72,10 @@ module API
       end
 
       desc 'Delete a package file' do
-        detail 'Deletes a specified package file.'
+        detail 'Deletes a specified package file. Deleting a package file can corrupt the package, making it ' \
+          'unusable or unpullable from your package manager client. Deleting a file of a package protected by a ' \
+          'protection rule is forbidden. The protection check is behind a feature flag named ' \
+          '`packages_protected_packages_delete`, disabled by default.'
         success code: 204
         failure [
           { code: 403, message: 'Forbidden' },
@@ -75,13 +84,13 @@ module API
         tags PACKAGE_FILES_TAGS
       end
       params do
-        requires :package_file_id, type: Integer, desc: 'ID of a package file'
+        requires :package_file_id, type: Integer, desc: 'ID of the package file.'
       end
       route_setting :authentication, job_token_allowed: true
       route_setting :authorization, permissions: :delete_package, boundary_type: :project,
         job_token_policies: :admin_packages
       delete ':id/packages/:package_id/package_files/:package_file_id' do
-        authorize_destroy_package!(user_project)
+        authorize_delete_package!(user_project)
 
         # We want to make sure the file belongs to the declared package
         # so we look up the package before looking up the file.
@@ -119,6 +128,7 @@ module API
 
       desc 'Download a package file' do
         detail 'This feature was introduced in GitLab 18.4'
+        produces %w[application/octet-stream]
         success code: 200
         failure [
           { code: 401, message: 'Unauthorized' },
@@ -128,7 +138,10 @@ module API
         tags PACKAGE_FILES_TAGS
       end
       params do
-        requires :package_file_id, type: Integer, desc: 'ID of a package file'
+        requires :package_file_id, type: Integer, desc: 'ID of the package file.'
+        optional :download_mode, type: String, values: %w[proxy direct],
+          desc: 'Requested download transfer mode (`proxy` or `direct`). Only honored when allowed by the ' \
+            'object storage configuration.'
       end
       route_setting :authentication, job_token_allowed: true
       route_setting :authorization, permissions: :download_package, boundary_type: :project,

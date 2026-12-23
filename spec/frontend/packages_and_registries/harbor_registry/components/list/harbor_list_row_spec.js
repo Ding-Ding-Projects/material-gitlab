@@ -66,10 +66,14 @@ describe('Harbor List Row', () => {
     });
 
     describe('loading state', () => {
-      it('shows a loader when metadataLoading is true', () => {
-        mountComponent({ metadataLoading: true });
+      describe('when metadataLoading is true', () => {
+        beforeEach(() => {
+          mountComponent({ metadataLoading: true });
+        });
 
-        expect(findSkeletonLoader().exists()).toBe(true);
+        it('shows a loader', () => {
+          expect(findSkeletonLoader().exists()).toBe(true);
+        });
       });
 
       it('hides the artifacts count while loading', () => {

@@ -1,13 +1,14 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'prometheus/client'
 
-RSpec.describe Gitlab::Metrics::Subscribers::ActionCable, :request_store, feature_category: :durability_metrics do
+RSpec.describe Gitlab::Metrics::Subscribers::ActionCable, feature_category: :durability_metrics do
   let(:subscriber) { described_class.new }
-  let(:counter) { double(:counter) }
-  let(:transmitted_bytes_counter) { double(:counter) }
+  let(:counter) { instance_double(Prometheus::Client::Counter) }
+  let(:transmitted_bytes_counter) { instance_double(Prometheus::Client::Counter) }
   let(:channel_class) { 'IssuesChannel' }
-  let(:event) { double(:event, name: name, payload: payload) }
+  let(:event) { instance_double(ActiveSupport::Notifications::Event, name: name, payload: payload) }
 
   before do
     allow(::Gitlab::Metrics).to receive(:counter).with(

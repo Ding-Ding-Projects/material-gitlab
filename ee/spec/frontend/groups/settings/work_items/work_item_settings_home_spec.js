@@ -62,21 +62,20 @@ describe('WorkItemSettingsHome', () => {
   });
 
   describe('SearchSettings', () => {
-    it('renders SearchSettings component when searchRoot is available', async () => {
-      createComponent();
+    describe('when searchRoot is available', () => {
+      beforeEach(async () => {
+        createComponent();
 
-      await nextTick();
+        await nextTick();
+      });
 
-      expect(findSearchSettings().exists()).toBe(true);
-    });
+      it('renders SearchSettings component', () => {
+        expect(findSearchSettings().exists()).toBe(true);
+      });
 
-    it('passes correct props to SearchSettings', async () => {
-      createComponent();
-
-      await nextTick();
-
-      const searchSettings = findSearchSettings();
-      expect(searchSettings.props('sectionSelector')).toBe('.vue-settings-block');
+      it('passes correct props to SearchSettings', () => {
+        expect(findSearchSettings().props('sectionSelector')).toBe('.vue-settings-block');
+      });
     });
   });
 
@@ -95,7 +94,7 @@ describe('WorkItemSettingsHome', () => {
       ${'CustomFieldsList'}          | ${findCustomFieldsList}          | ${'js-custom-fields-settings'}
       ${'ConfigurableTypesSettings'} | ${findConfigurableTypesSettings} | ${'js-work-item-types-settings'}
     `(
-      'navigates to hash when $component toggle-expand emits true',
+      'navigates to the section hash after $component emits toggle-expand true',
       async ({ componentFinder, sectionId }) => {
         createComponent({ mocks: { $router: mockRouter } });
 
@@ -108,7 +107,7 @@ describe('WorkItemSettingsHome', () => {
       },
     );
 
-    it('clears hash when toggling to false without existing hash', async () => {
+    it('clears hash after toggling to false without existing hash', async () => {
       createComponent({ mocks: { $router: mockRouter, $route: { hash: '' } } });
 
       await findCustomStatusSettings().vm.$emit('toggle-expand', false);
@@ -116,7 +115,7 @@ describe('WorkItemSettingsHome', () => {
       expect(mockRouter.push).not.toHaveBeenCalled();
     });
 
-    it('clears hash when toggling to false with existing hash', async () => {
+    it('clears hash after toggling to false with existing hash', async () => {
       createComponent({
         mocks: {
           $router: mockRouter,
@@ -134,23 +133,31 @@ describe('WorkItemSettingsHome', () => {
   });
 
   describe('Expanded State from Route Hash', () => {
-    it.each`
+    describe.each`
       component                      | componentFinder                  | sectionId
       ${'CustomStatusSettings'}      | ${findCustomStatusSettings}      | ${'js-custom-status-settings'}
       ${'CustomFieldsList'}          | ${findCustomFieldsList}          | ${'js-custom-fields-settings'}
       ${'ConfigurableTypesSettings'} | ${findConfigurableTypesSettings} | ${'js-work-item-types-settings'}
-    `('expands $component when route hash matches section id', ({ componentFinder, sectionId }) => {
-      createComponent({ mocks: { $route: { hash: `#${sectionId}` } } });
+    `('when the route hash matches the $component section id', ({ componentFinder, sectionId }) => {
+      beforeEach(() => {
+        createComponent({ mocks: { $route: { hash: `#${sectionId}` } } });
+      });
 
-      expect(componentFinder().props('expanded')).toBe(true);
+      it('expands the section', () => {
+        expect(componentFinder().props('expanded')).toBe(true);
+      });
     });
 
-    it('does not expand sections when hash does not match', () => {
-      createComponent({ mocks: { $route: { hash: '#other-section' } } });
+    describe('when the route hash matches no section id', () => {
+      beforeEach(() => {
+        createComponent({ mocks: { $route: { hash: '#other-section' } } });
+      });
 
-      expect(findCustomStatusSettings().props('expanded')).toBe(false);
-      expect(findCustomFieldsList().props('expanded')).toBe(false);
-      expect(findConfigurableTypesSettings().props('expanded')).toBe(false);
+      it('expands no section', () => {
+        expect(findCustomStatusSettings().props('expanded')).toBe(false);
+        expect(findCustomFieldsList().props('expanded')).toBe(false);
+        expect(findConfigurableTypesSettings().props('expanded')).toBe(false);
+      });
     });
   });
 

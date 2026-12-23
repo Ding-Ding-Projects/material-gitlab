@@ -16,3 +16,18 @@
       = _('Disable SSL verification for requests to GitLab Observability Backend')
     - c.with_body do
       = render 'gitlab_observability_backend_ssl_verification'
+
+- if ::License.feature_available?(:observability_alerts)
+  = render ::Layouts::SettingsBlockComponent.new(_('GitLab Observability alerts'),
+    id: 'js-observability-alerts-settings',
+    expanded: expanded_by_default?) do |c|
+    - c.with_description do
+      = _('Control whether this instance fetches observability alerts from GitLab Observability cloud (observe.gitlab.com).')
+    - c.with_body do
+      = render 'observability_cloud_alerts'
+
+= render 'admin/application_settings/audit_events_api_limits'
+
+= render 'admin/application_settings/orbit_limits'
+
+= render 'admin/application_settings/duo_agent_platform_limits'

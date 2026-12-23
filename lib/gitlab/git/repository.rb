@@ -13,9 +13,7 @@ module Gitlab
       include Gitlab::Utils::StrongMemoize
 
       REV_LIST_COMMIT_LIMIT = 2_000
-      GITALY_INTERNAL_URL = 'ssh://gitaly/internal.git'
       GITLAB_PROJECTS_TIMEOUT = Gitlab.config.gitlab_shell.git_timeout
-      EMPTY_REPOSITORY_CHECKSUM = '0000000000000000000000000000000000000000'
       DEFAULT_LOG_OPTIONS = {
         limit: 10,
         offset: 0,
@@ -25,8 +23,7 @@ module Gitlab
         skip_merges: false,
         after: nil,
         before: nil,
-        all: false,
-        message_regex: nil
+        all: false
       }.freeze
 
       NoRepository = Class.new(::Gitlab::Git::BaseError)
@@ -79,7 +76,7 @@ module Gitlab
       end
 
       def to_s
-        "<#{self.class.name}: #{self.gl_project_path}>"
+        "<#{self.class.name}: #{gl_project_path}>"
       end
 
       # Support Feature Flag Repository actor
@@ -189,14 +186,13 @@ module Gitlab
       end
 
       def expire_has_local_branches_cache
-        clear_memoization(:has_local_branches)
+        clear_memoization(:has_local_branches?)
       end
 
       def has_local_branches?
-        strong_memoize(:has_local_branches) do
-          uncached_has_local_branches?
-        end
+        uncached_has_local_branches?
       end
+      strong_memoize_attr :has_local_branches?
 
       # Git repository can contains some hidden refs like:
       #   /refs/notes/*
@@ -263,7 +259,10 @@ module Gitlab
         end
       end
 
-      def archive_metadata(ref, storage_path, project_path, format = "tar.gz", append_sha:, path: nil, ref_type: nil)
+      def archive_metadata( # rubocop:disable Metrics/ParameterLists -- all arguments needed
+        ref, storage_path, project_path, format = "tar.gz",
+        append_sha:, path: nil, ref_type: nil, include_lfs_blobs: true, exclude_paths: []
+      )
         ref = ref.presence || root_ref
         return {} if ref.blank?
 
@@ -277,7 +276,10 @@ module Gitlab
 
         {
           'ArchivePrefix' => prefix,
-          'ArchivePath' => archive_file_path(storage_path, commit.id, prefix, format),
+          'ArchivePath' => archive_file_path(
+            storage_path, commit.id, prefix, format,
+            include_lfs_blobs: include_lfs_blobs, exclude_paths: exclude_paths
+          ),
           'CommitId' => commit.id,
           'GitalyRepository' => gitaly_repository.to_h,
           'StoragePath' => storage_path
@@ -315,7 +317,7 @@ module Gitlab
       # be resolved by either removing the cache, or moving the implementation
       # into Gitaly and removing the ArchivePath parameter from the git-archive
       # senddata response.
-      def archive_file_path(storage_path, sha, name, format = "tar.gz")
+      def archive_file_path(storage_path, sha, name, format = "tar.gz", include_lfs_blobs: true, exclude_paths: [])
         # Build file path
         return unless name
 
@@ -333,9 +335,22 @@ module Gitlab
           end
 
         file_name = "#{name}.#{extension}"
-        File.join(storage_path, self.gl_repository, sha, archive_version_path, file_name)
+        File.join(
+          storage_path, gl_repository, sha,
+          archive_variant_path(include_lfs_blobs, exclude_paths), file_name
+        )
       end
       private :archive_file_path
+
+      def archive_variant_path(include_lfs_blobs, exclude_paths)
+        exclude_paths = Array(exclude_paths).uniq.sort
+        return archive_version_path if include_lfs_blobs && exclude_paths.empty?
+
+        variant = { include_lfs_blobs: include_lfs_blobs, exclude_paths: exclude_paths }
+
+        "#{archive_version_path}-#{Digest::SHA256.hexdigest(variant.to_json)[0, 16]}"
+      end
+      private :archive_variant_path
 
       def archive_version_path
         '@v2'
@@ -367,6 +382,15 @@ module Gitlab
         end
       end
 
+      # Object pools are not supported for MVCC repositories (Gitaly rejects
+      # CreateObjectPool / LinkRepositoryToObjectPool with INVALID_ARGUMENT).
+      def mvcc_reference_backend?
+        gitaly_repository_client.repository_info.references.reference_backend == :REFERENCE_BACKEND_MVCC
+      rescue GRPC::BadStatus => e
+        Gitlab::ErrorTracking.track_exception(e)
+        false
+      end
+
       # Return git object directory size in bytes
       def object_directory_size
         gitaly_repository_client.get_object_directory_size.to_f * 1024
@@ -380,18 +404,13 @@ module Gitlab
       #     path: 'app/models',
       #     limit: 10,
       #     offset: 5,
-      #     after: Time.new(2016, 4, 21, 14, 32, 10),
-      #     message_regex: 'project'
+      #     after: Time.new(2016, 4, 21, 14, 32, 10)
       #   )
       def log(options)
-        raise ArgumentError, 'Invalid message_regex pattern' unless valid_message_regex?(options[:message_regex])
-
         options = DEFAULT_LOG_OPTIONS.merge(options)
 
         limit = options[:limit]
-        if limit == 0 || !limit.is_a?(Integer)
-          raise ArgumentError, "invalid Repository#log limit: #{limit.inspect}"
-        end
+        raise ArgumentError, "invalid Repository#log limit: #{limit.inspect}" if limit == 0 || !limit.is_a?(Integer)
 
         # call Gitaly client to fetch commits, if a NotFound happens we return an empty array
         begin
@@ -496,9 +515,10 @@ module Gitlab
       end
 
       def merged_branch_names(branch_names = [], include_identical: false)
-        return [] unless root_ref
+        root_ref_name = root_ref
+        return [] unless root_ref_name
 
-        root_branch = find_branch(root_ref)
+        root_branch = find_branch(root_ref_name)
         return [] unless root_branch
 
         root_sha = root_branch.target
@@ -538,9 +558,7 @@ module Gitlab
       end
 
       def diff_stats(left_id, right_id)
-        if [left_id, right_id].any? { |ref| ref.blank? || Gitlab::Git.blank_ref?(ref) }
-          return empty_diff_stats
-        end
+        return empty_diff_stats if [left_id, right_id].any? { |ref| ref.blank? || Gitlab::Git.blank_ref?(ref) }
 
         stats = wrapped_gitaly_errors do
           gitaly_commit_client.diff_stats(left_id, right_id)
@@ -738,13 +756,14 @@ module Gitlab
         end
       end
 
-      def update_submodule(user:, submodule:, commit_sha:, message:, branch:)
+      def update_submodule(user:, submodule:, commit_sha:, message:, branch:, expected_old_oid: '')
         args = {
           user: user,
           submodule: submodule,
           commit_sha: commit_sha,
           branch: branch,
-          message: message
+          message: message,
+          expected_old_oid: expected_old_oid
         }
 
         wrapped_gitaly_errors do
@@ -822,7 +841,7 @@ module Gitlab
       def info_attributes
         return @info_attributes if @info_attributes
 
-        content = gitaly_repository_client.info_attributes
+        content = wrapped_gitaly_errors { gitaly_repository_client.info_attributes }
         @info_attributes = AttributesParser.new(content)
       end
 
@@ -890,7 +909,9 @@ module Gitlab
       end
 
       def write_ref(ref_path, ref, old_ref: nil)
-        ref_path = "#{Gitlab::Git::BRANCH_REF_PREFIX}#{ref_path}" unless ref_path.start_with?("refs/") || ref_path == "HEAD"
+        unless ref_path.start_with?("refs/") || ref_path == "HEAD"
+          ref_path = "#{Gitlab::Git::BRANCH_REF_PREFIX}#{ref_path}"
+        end
 
         wrapped_gitaly_errors do
           gitaly_repository_client.write_ref(ref_path, ref, old_ref)
@@ -1137,7 +1158,8 @@ module Gitlab
       end
 
       def can_be_merged?(source_sha, target_branch)
-        if target_sha = find_branch(target_branch)&.target
+        target_sha = find_branch(target_branch)&.target
+        if target_sha
           !gitaly_conflicts_client(source_sha, target_sha).conflicts?
         else
           false
@@ -1155,8 +1177,10 @@ module Gitlab
         end
       end
 
-      def search_files_by_regexp(filter, ref = 'HEAD', limit: 0, offset: 0)
-        gitaly_repository_client.search_files_by_regexp(ref, filter, limit: limit, offset: offset).map do |file|
+      def search_files_by_regexp(filter, ref = 'HEAD', limit: 0, offset: 0, timeout: nil)
+        gitaly_repository_client.search_files_by_regexp(
+          ref, filter, limit: limit, offset: offset, timeout: timeout
+        ).map do |file|
           Gitlab::EncodingHelper.encode_utf8(file)
         end
       rescue GRPC::NotFound
@@ -1180,7 +1204,9 @@ module Gitlab
         pagination_params: { page_token: nil, limit: 1000 },
         literal_pathspec: false,
         first_parent: false,
-        order: nil
+        order: nil,
+        follow: false,
+        trailers: false
       )
         # rubocop:enable Metrics/ParameterLists
         pagination_params[:limit] ||= 1000
@@ -1198,7 +1224,9 @@ module Gitlab
             pagination_params: pagination_params,
             literal_pathspec: literal_pathspec,
             first_parent: first_parent,
-            order: order
+            order: order,
+            follow: follow,
+            trailers: trailers
           )
         end
       end
@@ -1236,9 +1264,13 @@ module Gitlab
         end
       end
 
-      def get_patch_id(old_revision, new_revision)
+      # @param old_revision [String]
+      # @param new_revision [String]
+      # @param context_free [Boolean] leave the context lines out of the patch ID
+      # @return [String]
+      def get_patch_id(old_revision, new_revision, context_free: false, whole_diff_hash: true)
         wrapped_gitaly_errors do
-          gitaly_commit_client.get_patch_id(old_revision, new_revision)
+          gitaly_commit_client.get_patch_id(old_revision, new_revision, context_free: context_free, whole_diff_hash: whole_diff_hash)
         end
       end
 
@@ -1272,7 +1304,9 @@ module Gitlab
       end
 
       # rubocop: disable CodeReuse/ActiveRecord -- not an active record operation
-      def detect_generated_files(base, head, changed_paths)
+      # `base` and `head` are the two sides of the diff that `changed_paths` come from.
+      # `.gitattributes` is read from `attributes_revision`.
+      def detect_generated_files(base, head, changed_paths, attributes_revision: base)
         return Set.new if changed_paths.blank?
 
         # We only display diffs upto the diff_max_files size so we can avoid
@@ -1281,7 +1315,7 @@ module Gitlab
 
         # Check .gitattributes overrides first
         checked_files = get_file_attributes(
-          base,
+          attributes_revision,
           changed_paths.map(&:path),
           Gitlab::Git::ATTRIBUTE_OVERRIDES[:generated]
         ).map { |attrs| { path: attrs[:path], generated: attrs[:value] == "set" } }
@@ -1313,14 +1347,6 @@ module Gitlab
       # rubocop: enable CodeReuse/ActiveRecord
 
       private
-
-      def valid_message_regex?(pattern)
-        return true unless pattern
-
-        !!Gitlab::UntrustedRegexp.new(pattern)
-      rescue RegexpError
-        false
-      end
 
       def check_blobs_generated(base, head, changed_paths)
         wrapped_gitaly_errors do

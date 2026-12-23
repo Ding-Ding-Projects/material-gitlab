@@ -5,8 +5,6 @@ require 'spec_helper'
 RSpec.describe Gitlab::HookData::MilestoneBuilder, feature_category: :webhooks do
   let_it_be(:milestone) { create(:milestone) }
 
-  let(:builder) { described_class.new(milestone) }
-
   describe '.safe_hook_attributes' do
     subject(:safe_attribute_keys) { described_class.safe_hook_attributes }
 

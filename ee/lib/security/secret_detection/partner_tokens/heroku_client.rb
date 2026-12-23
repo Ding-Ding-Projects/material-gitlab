@@ -9,15 +9,8 @@ module Security
       class HerokuClient < BaseClient
         API_ENDPOINT = 'https://api.heroku.com/account'
         ACCEPT_HEADER = 'application/vnd.heroku+json; version=3'
-        TOKEN_PATTERN = /\AHRKU-[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\z/
 
         private
-
-        def valid_format?(token_value)
-          return false unless token_value
-
-          token_value.match?(TOKEN_PATTERN)
-        end
 
         def verify_partner_token(token_value)
           response = make_request(

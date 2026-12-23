@@ -19,7 +19,7 @@ describe('SubmitReviewButton', () => {
 
   const createComponent = () => {
     wrapper = shallowMountExtended(SubmitReviewButton, {
-      pinia,
+      global: { plugins: [pinia] },
     });
   };
 
@@ -36,22 +36,37 @@ describe('SubmitReviewButton', () => {
     useBatchComments().isReviewer = true;
   });
 
-  it('shows toggle button when drafts are not empty', () => {
-    useBatchComments().drafts = [{}];
-    useBatchComments().isReviewer = false;
-    createComponent();
-    expect(findButton().exists()).toBe(true);
+  describe('when drafts are not empty', () => {
+    beforeEach(() => {
+      useBatchComments().drafts = [{}];
+      useBatchComments().isReviewer = false;
+      createComponent();
+    });
+
+    it('shows toggle button', () => {
+      expect(findButton().exists()).toBe(true);
+    });
   });
 
-  it('shows toggle button when user is a reviewer', () => {
-    createComponent();
-    expect(findButton().exists()).toBe(true);
+  describe('when user is a reviewer', () => {
+    beforeEach(() => {
+      createComponent();
+    });
+
+    it('shows toggle button', () => {
+      expect(findButton().exists()).toBe(true);
+    });
   });
 
-  it('hides toggle button when user is not a reviewer and there are no drafts', () => {
-    useBatchComments().isReviewer = false;
-    createComponent();
-    expect(findButton().exists()).toBe(false);
+  describe('when user is not a reviewer and there are no drafts', () => {
+    beforeEach(() => {
+      useBatchComments().isReviewer = false;
+      createComponent();
+    });
+
+    it('hides toggle button', () => {
+      expect(findButton().exists()).toBe(false);
+    });
   });
 
   it('shows button in loading state while notes are loading', () => {
@@ -70,10 +85,15 @@ describe('SubmitReviewButton', () => {
     expect(findButton().props('disabled')).toBe(true);
   });
 
-  it('shows button as interactive when all data is loaded', () => {
-    createComponent();
-    expect(findButton().props('loading')).toBe(false);
-    expect(findButton().props('disabled')).toBe(false);
+  describe('when all data is loaded', () => {
+    beforeEach(() => {
+      createComponent();
+    });
+
+    it('shows button as interactive', () => {
+      expect(findButton().props('loading')).toBe(false);
+      expect(findButton().props('disabled')).toBe(false);
+    });
   });
 
   it('shows drafts count', () => {

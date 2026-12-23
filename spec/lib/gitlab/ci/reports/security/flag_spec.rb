@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Ci::Reports::Security::Flag do
+RSpec.describe Gitlab::Ci::Reports::Security::Flag, feature_category: :vulnerability_management do
   subject(:security_flag) { described_class.new(type: 'flagged-as-likely-false-positive', origin: 'post analyzer X', description: 'static string to sink') }
 
   describe '#initialize' do

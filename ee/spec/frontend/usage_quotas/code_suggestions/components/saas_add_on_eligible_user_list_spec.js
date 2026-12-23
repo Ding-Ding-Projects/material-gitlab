@@ -1,5 +1,5 @@
 import Vue, { nextTick } from 'vue';
-import { GlBadge } from '@gitlab/ui';
+import { GlAvatarLink, GlBadge } from '@gitlab/ui';
 import VueApollo from 'vue-apollo';
 import { DEFAULT_PER_PAGE } from '~/api';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
@@ -10,6 +10,7 @@ import waitForPromises from 'helpers/wait_for_promises';
 import {
   mockPaginatedAddOnEligibleUsers,
   mockPaginatedAddOnEligibleUsersWithMembershipType,
+  mockUserWithAddOnAssignment,
 } from 'ee_jest/usage_quotas/code_suggestions/mock_data';
 import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import getAddOnEligibleUsers from 'ee/usage_quotas/add_on/graphql/saas_add_on_eligible_users.query.graphql';
@@ -178,6 +179,17 @@ describe('Add On Eligible User List', () => {
 
         expect(findMembershipTypeBadge().text()).toBe('Group invite');
       });
+
+      it('links the user avatar to the user path', async () => {
+        await createComponent({
+          addOnEligibleUsersHandler: addOnEligibleUsersWithMembershipTypeDataHandler,
+          mountFn: mountExtended,
+        });
+
+        expect(wrapper.findComponent(GlAvatarLink).attributes('href')).toBe(
+          mockUserWithAddOnAssignment.webPath,
+        );
+      });
     });
 
     it('passes the correct sort options to <search-and-sort-bar>', () => {
@@ -227,12 +239,15 @@ describe('Add On Eligible User List', () => {
         );
       });
 
-      it('clears error alert when dismissed', async () => {
-        findAddOnEligibleUsersFetchError().vm.$emit('dismiss');
+      describe('when dismissed', () => {
+        beforeEach(async () => {
+          findAddOnEligibleUsersFetchError().vm.$emit('dismiss');
+          await nextTick();
+        });
 
-        await nextTick();
-
-        expect(findAddOnEligibleUsersFetchError().exists()).toBe(false);
+        it('clears error alert', () => {
+          expect(findAddOnEligibleUsersFetchError().exists()).toBe(false);
+        });
       });
     });
 

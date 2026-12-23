@@ -62,33 +62,33 @@ RSpec.describe Gitlab::Ci::Reports::LicenseScanning::Dependency, feature_categor
     let(:lockfile) { 'Gemfile.lock' }
 
     context "when a project, sha and path are provided" do
-      subject { dependency.blob_path_for(build.project, sha: build.sha) }
+      subject(:blob_path) { dependency.blob_path_for(build.project, sha: build.sha) }
 
       let(:build) { build_stubbed(:ee_ci_build, :success, :license_scan_v2) }
 
-      specify { expect(subject).to eql("/#{build.project.full_path}/-/blob/#{build.sha}/#{lockfile}") }
+      specify { expect(blob_path).to eql("/#{build.project.full_path}/-/blob/#{build.sha}/#{lockfile}") }
     end
 
     context "when a path is not available" do
-      subject { dependency.blob_path_for(build_stubbed(:project)) }
+      subject(:blob_path) { dependency.blob_path_for(build_stubbed(:project)) }
 
       let(:lockfile) { nil }
 
-      specify { expect(subject).to be_nil }
+      specify { expect(blob_path).to be_nil }
     end
 
     context "when a project is not provided" do
-      subject { dependency.blob_path_for(nil) }
+      subject(:blob_path) { dependency.blob_path_for(nil) }
 
-      specify { expect(subject).to eql(lockfile) }
+      specify { expect(blob_path).to eql(lockfile) }
     end
 
     context "when a sha is not provided" do
-      subject { dependency.blob_path_for(project) }
+      subject(:blob_path) { dependency.blob_path_for(project) }
 
       let(:project) { build_stubbed(:project) }
 
-      specify { expect(subject).to eql("/#{project.full_path}/-/blob/main/#{lockfile}") }
+      specify { expect(blob_path).to eql("/#{project.full_path}/-/blob/main/#{lockfile}") }
     end
   end
 

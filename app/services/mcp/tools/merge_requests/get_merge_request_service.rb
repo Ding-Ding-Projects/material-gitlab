@@ -4,10 +4,15 @@ module Mcp
   module Tools
     module MergeRequests
       class GetMergeRequestService < Base::GraphqlService
-        register_version '0.1.0', {
-          description: 'Get a merge request and optionally its diffs, commits, notes, pipelines, or discussions. ' \
-            'By default only the base merge request metadata is returned; request associated data through the ' \
-            '`include` parameter so nothing extra is fetched unless asked for.',
+        register_version VERSIONS[:v0_1_0], {
+          toolset: :merge_requests,
+          human_description: 'Get a merge request.',
+          description: 'Get a merge request and optionally its diffs, commits, notes, pipelines, discussions, ' \
+            'approvals, or conflicts. Omit `include` to get the base merge request metadata, including ' \
+            'assignees. Responses with facets omit assignees. ' \
+            'Use include: ["pipelines"] to list the merge request\'s pipelines, and list_pipelines to ' \
+            'list pipelines of a project by ref or status. After accept_merge_request, call this and ' \
+            'check state to confirm the merge finished.',
           input_schema: {
             type: 'object',
             required: [],
@@ -27,32 +32,69 @@ module Mcp
               },
               include: {
                 type: 'array',
-                description: 'Associated facets to fetch inline, one per call. diffs returns change ' \
-                  'stats only (totals and per-file additions and deletions), not patch text: use the ' \
-                  'get_merge_request_diffs tool for patch text and get_merge_request_conflicts for conflicts. ' \
-                  'notes supports pagination (notes_after/notes_first).',
+                description: 'Associated facets to fetch inline. You can request up to six in one call. ' \
+                  'notes and discussions return the same notes, as a list or as threads, so request one of them. ' \
+                  'diffs returns aggregate change ' \
+                  'stats and a per-file breakdown; set detail=full_patch for raw per-file patch ' \
+                  'text or detail=none for summary counts only. detail=full_patch must be requested with ' \
+                  'diffs alone. When the stored diff exceeds the diff size limits, diffsOverflow is true and ' \
+                  'system_instruction explains how to read the left-out files. conflicts returns raw conflict file ' \
+                  'content (Git conflict markers), only when the merge request cannot be merged and the caller can ' \
+                  'push to the source branch. diffs, notes, commits, pipelines, and discussions support pagination ' \
+                  '(diffs_*, notes_*, commits_*, pipelines_*, discussions_*); for the newest notes, use notes_last ' \
+                  'without notes_first or notes_after. ' \
+                  'approvals returns approved and approvedBy on every tier. approvalsRequired, approvalsLeft, and ' \
+                  'the rule breakdown in approvalState need GitLab Premium or Ultimate; otherwise ' \
+                  'these keys are present but zeroed or empty, not omitted.',
                 items: {
                   type: 'string',
-                  enum: %w[diffs commits notes pipelines discussions]
+                  enum: %w[diffs commits notes pipelines discussions approvals conflicts]
                 },
-                maxItems: 1
+                maxItems: 6
               },
-              notes_after: {
+              detail: {
                 type: 'string',
-                description: 'Cursor for forward pagination of notes. ' \
-                  'Use endCursor from a previous response. Applies only when notes is in include.'
+                description: 'Level of diff detail, applies only when diffs is in include. ' \
+                  'none: summary counts only; stats: per-file additions and deletions; ' \
+                  'full_patch: per-file patch text (raw diff), plus the per-file stats; ' \
+                  'it must be requested with diffs alone, not with other include facets. When the stored diff ' \
+                  'exceeds the diff size limits, diffsOverflow is true and system_instruction explains how to read ' \
+                  'the left-out files.',
+                enum: %w[none stats full_patch]
               },
-              notes_first: {
-                type: 'integer',
-                description: 'Number of notes to return after the cursor (max 100). ' \
-                  'Applies only when notes is in include.',
-                minimum: 1,
-                maximum: 100
-              }
+              **Mcp::Tools::Concerns::CursorPagination.input_schema_params(
+                items: 'files',
+                prefix: 'diffs_',
+                applies_to: 'diffs is in include and detail is full_patch'
+              ),
+              **Mcp::Tools::Concerns::CursorPagination.input_schema_params(
+                items: 'notes',
+                params: %i[first after last before],
+                prefix: 'notes_',
+                applies_to: 'notes is in include'
+              ),
+              **Mcp::Tools::Concerns::CursorPagination.input_schema_params(
+                items: 'commits',
+                prefix: 'commits_',
+                applies_to: 'commits is in include'
+              ),
+              **Mcp::Tools::Concerns::CursorPagination.input_schema_params(
+                items: 'pipelines',
+                prefix: 'pipelines_',
+                applies_to: 'pipelines is in include'
+              ),
+              **Mcp::Tools::Concerns::CursorPagination.input_schema_params(
+                items: 'discussions',
+                prefix: 'discussions_',
+                applies_to: 'discussions is in include'
+              )
             }
           },
           annotations: {
-            readOnlyHint: true
+            title: 'Get merge request',
+            readOnlyHint: true,
+            idempotentHint: true,
+            openWorldHint: false
           }
         }
 
@@ -64,11 +106,6 @@ module Mcp
 
         def perform_v0_1_0(arguments)
           execute_graphql_tool(arguments)
-        end
-
-        override :perform_default
-        def perform_default(arguments = {})
-          perform_v0_1_0(arguments)
         end
       end
     end

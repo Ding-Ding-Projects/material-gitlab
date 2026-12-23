@@ -57,13 +57,13 @@ export default {
       <gl-link class="gl-m-2 gl-hidden @sm/panel:gl-block" :href="$options.workspacesHelpPath">
         {{ $options.i18n.learnMoreHelpLink }}
       </gl-link>
-      <slot name="header"></slot>
+      <slot name="header" />
     </template>
 
     <gl-alert v-if="error" variant="danger" @dismiss="clearError">
       {{ error }}
     </gl-alert>
     <workspace-empty-state v-if="!loading && empty" :new-workspace-path="newWorkspacePath" />
-    <slot v-else name="workspaces-list"></slot>
+    <slot v-else name="workspaces-list" />
   </index-layout>
 </template>

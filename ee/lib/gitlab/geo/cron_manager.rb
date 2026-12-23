@@ -22,16 +22,25 @@ module Gitlab
       ].freeze
 
       PRIMARY_GEO_JOBS = %w[
+        geo_ci_job_artifact_verification_summary_calculator_worker
+        geo_logical_replication_heartbeat_worker
         geo_prune_event_log_worker
       ].freeze
 
       SECONDARY_GEO_JOBS = %w[
         geo_checksum_mismatch_reporting_worker
+        geo_registry_blob_location_backfill_cron_worker
         geo_registry_sync_worker
         geo_repository_registry_sync_worker
         geo_secondary_registry_consistency_worker
         geo_secondary_usage_data_cron_worker
         geo_sync_timeout_cron_worker
+      ].freeze
+
+      # DDL is not replicated, so a logical replication secondary creates its own partitions. It never drops
+      # them, so the dropper stays disabled.
+      LOGICAL_REPLICATION_SECONDARY_JOBS = %w[
+        postgres_dynamic_partitions_manager
       ].freeze
 
       CONFIG_WATCHER = 'geo_sidekiq_cron_config_worker'
@@ -57,8 +66,7 @@ module Gitlab
       def create_watcher!
         job(CONFIG_WATCHER)&.destroy
 
-        # TODO: make shard-aware. See https://gitlab.com/gitlab-com/gl-infra/scalability/-/issues/3430
-        SidekiqSharding::Validator.allow_unrouted_sidekiq_calls do
+        Sidekiq::Client.via(sidekiq_redis_pool) do
           Sidekiq::Cron::Job.create(
             name: CONFIG_WATCHER,
             cron: '*/1 * * * *',
@@ -90,6 +98,9 @@ module Gitlab
 
       def configure_secondary
         names = GEO_ALWAYS_ENABLED_JOBS + SECONDARY_GEO_JOBS
+        if Gitlab::Geo::LogicalReplication.subscriber?(ApplicationRecord.connection)
+          names += LOGICAL_REPLICATION_SECONDARY_JOBS
+        end
 
         disable_all_except!(names)
         enable!(names)
@@ -124,11 +135,15 @@ module Gitlab
       end
 
       def enable_jobs!(jobs)
-        jobs.each { |job| job.enable! unless job.enabled? }
+        Sidekiq::Client.via(sidekiq_redis_pool) do
+          jobs.each { |job| job.enable! unless job.enabled? }
+        end
       end
 
       def disable_jobs!(jobs)
-        jobs.each { |job| job.disable! unless job.disabled? }
+        Sidekiq::Client.via(sidekiq_redis_pool) do
+          jobs.each { |job| job.disable! unless job.disabled? }
+        end
       end
 
       def all_jobs_except(names = [])
@@ -136,7 +151,7 @@ module Gitlab
       end
 
       def all_jobs
-        SidekiqSharding::Validator.allow_unrouted_sidekiq_calls { Sidekiq::Cron::Job.all }
+        Sidekiq::Client.via(sidekiq_redis_pool) { Sidekiq::Cron::Job.all }
       end
 
       def jobs(names)
@@ -144,10 +159,20 @@ module Gitlab
       end
 
       def job(name)
-        SidekiqSharding::Validator.allow_unrouted_sidekiq_calls do
+        Sidekiq::Client.via(sidekiq_redis_pool) do
           Sidekiq::Cron::Job.find(name)
         end
       end
+
+      # Sidekiq::Cron::Job config isn't tied to a specific worker's `store` option, so it
+      # always lives on the main shard, same as everything does before sharding is enabled.
+      def sidekiq_redis_pool
+        _, pool = Gitlab::SidekiqSharding::Router.get_shard_instance( # rubocop:disable Cop/RedisQueueUsage -- assigning a constant is acceptable
+          Gitlab::Redis::Queues::SIDEKIQ_MAIN_SHARD_INSTANCE_NAME
+        )
+        pool
+      end
+      strong_memoize_attr :sidekiq_redis_pool
     end
   end
 end

@@ -142,7 +142,8 @@ RSpec.describe ProjectTeam, feature_category: :groups_and_projects do
 
   describe '#add_member' do
     let_it_be_with_reload(:group) { create(:group) }
-    let(:project) { create(:project, group: group) }
+    let_it_be_with_reload(:project) { create(:project, group: group) }
+
     let(:user) { create(:user) }
 
     context 'when group membership is locked' do
@@ -211,7 +212,7 @@ RSpec.describe ProjectTeam, feature_category: :groups_and_projects do
     let_it_be(:levels) { [] }
     let_it_be(:member_role_ids) { [] }
 
-    before do
+    before_all do
       create(:project_member, :developer, project: project, user: developer, member_role: custom_role)
       create(:project_member, :maintainer, project: project, user: maintainer)
       create(:project_member, :reporter, project: project, user: reporter)
@@ -255,7 +256,7 @@ RSpec.describe ProjectTeam, feature_category: :groups_and_projects do
       let_it_be(:shared_group_user) { create(:user) }
       let_it_be(:shared_group_custom_role) { create(:member_role, namespace: group) }
 
-      before do
+      before_all do
         create(:group_member, :developer, group: shared_group, user: shared_group_user)
 
         create(:group_group_link, :guest,
@@ -280,7 +281,7 @@ RSpec.describe ProjectTeam, feature_category: :groups_and_projects do
       let_it_be(:shared_group_developer) { create(:user) }
       let_it_be(:shared_group_maintainer) { create(:user) }
 
-      before do
+      before_all do
         create(:group_member, :developer, group: shared_group, user: shared_group_developer)
         create(:group_member, :maintainer, group: shared_group, user: shared_group_maintainer)
 
@@ -322,7 +323,7 @@ RSpec.describe ProjectTeam, feature_category: :groups_and_projects do
       let_it_be(:group_custom_role) { create(:member_role, namespace: root_group) }
       let_it_be(:project_custom_role) { create(:member_role, namespace: root_group) }
 
-      before do
+      before_all do
         create(:project_member, :developer, project: test_project, user: user_with_multiple_memberships,
           member_role: project_custom_role)
         create(:group_member, :developer, group: root_group, user: user_with_multiple_memberships,
@@ -395,7 +396,7 @@ RSpec.describe ProjectTeam, feature_category: :groups_and_projects do
     let_it_be(:guest) { create(:user) }
     let_it_be(:non_member) { create(:user) }
 
-    before do
+    before_all do
       create(:project_member, :developer, project: project, user: developer, member_role: custom_role)
       create(:project_member, :maintainer, project: project, user: maintainer)
       create(:project_member, :reporter, project: project, user: reporter)

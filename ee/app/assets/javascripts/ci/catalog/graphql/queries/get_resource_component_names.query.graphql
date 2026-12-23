@@ -7,7 +7,7 @@ query getCatalogResourceComponentNames($fullPath: ID!) {
     versions(first: 1) {
       nodes {
         id
-        components {
+        components(first: 100) {
           nodes {
             id
             name

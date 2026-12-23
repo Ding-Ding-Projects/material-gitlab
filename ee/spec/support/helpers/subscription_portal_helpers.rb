@@ -14,9 +14,7 @@ module SubscriptionPortalHelpers
   end
 
   def billing_plans_data
-    Gitlab::Json.parse(plans_fixture.read).map do |data|
-      data.deep_symbolize_keys
-    end
+    Gitlab::Json.parse(plans_fixture.read).map(&:deep_symbolize_keys)
   end
 
   def stub_cdot_namespace_eligible_trials
@@ -25,6 +23,25 @@ module SubscriptionPortalHelpers
 
       { success: true, data: { namespaces: namespaces_response } }
     end
+  end
+
+  def stub_cdot_trial_lead(success: true, errors: nil)
+    allow(Gitlab::SubscriptionPortal::Client).to receive(:generate_trial_lead)
+      .and_return(success ? { success: true } : { success: false, data: { errors: errors } })
+  end
+
+  def stub_cdot_iterable
+    allow(Gitlab::SubscriptionPortal::Client).to receive(:generate_iterable).and_return({ success: true })
+  end
+
+  def stub_cdot_hand_raise_lead
+    allow(Gitlab::SubscriptionPortal::Client).to receive(:generate_lead).and_return({ success: true })
+  end
+
+  def stub_cdot_trial(success: true, errors: nil, expect_call: false)
+    (expect_call ? expect(Gitlab::SubscriptionPortal::Client) : allow(Gitlab::SubscriptionPortal::Client))
+      .to receive(:generate_trial)
+      .and_return(success ? { success: true } : { success: false, data: { errors: errors } })
   end
 
   def stub_billing_plans(namespace_id, plan = 'free', plans_data = nil, raise_error: nil)
@@ -153,8 +170,7 @@ module SubscriptionPortalHelpers
   #   stub_subscription_trial_types(success: false)
   def stub_subscription_trial_types(trial_types: nil, success: true)
     default_trial_types = {
-      GitlabSubscriptions::Trials::FREE_TRIAL_TYPE => { duration_days: 30 },
-      GitlabSubscriptions::Trials::DUO_ENTERPRISE_TRIAL_TYPE => { duration_days: 60 }
+      GitlabSubscriptions::Trials::FREE_TRIAL_TYPE => { duration_days: 30 }
     }
 
     response = if success

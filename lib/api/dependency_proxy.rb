@@ -13,7 +13,7 @@ module API
 
     params do
       requires :id, types: [String, Integer],
-        desc: 'The ID or URL-encoded path of the group owned by the authenticated user'
+        desc: 'ID or URL-encoded path of the group.'
     end
     resource :groups, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       desc 'Purge the dependency proxy for a group' do
@@ -29,11 +29,13 @@ module API
       delete ':id/dependency_proxy/cache' do
         not_found! unless user_group.dependency_proxy_feature_available?
 
-        # rubocop:disable CodeReuse/Worker
+        # rubocop:disable CodeReuse/Worker -- Existing API endpoint schedules the purge worker directly
         PurgeDependencyProxyCacheWorker.perform_async(current_user.id, user_group.id)
         # rubocop:enable CodeReuse/Worker
 
         status :accepted
+        # Clients may read this body; see https://gitlab.com/gitlab-org/gitlab/-/work_items/648435
+        body 202
       end
     end
   end

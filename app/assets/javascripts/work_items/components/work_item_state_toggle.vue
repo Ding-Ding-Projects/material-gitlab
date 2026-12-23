@@ -1,16 +1,8 @@
 <script>
-import {
-  GlIcon,
-  GlButton,
-  GlDisclosureDropdownItem,
-  GlLoadingIcon,
-  GlModal,
-  GlLink,
-} from '@gitlab/ui';
+import { GlButton, GlDisclosureDropdownItem, GlLoadingIcon, GlModal, GlLink } from '@gitlab/ui';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import Tracking from '~/tracking';
 import { __, s__, sprintf } from '~/locale';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import {
   I18N_WORK_ITEM_ERROR_UPDATING,
   STATE_OPEN,
@@ -22,7 +14,11 @@ import {
   i18n,
   STATE_CLOSED,
 } from '../constants';
-import { findBlockerLinkedItems, findOpenChildItemsCountsByType } from '../utils';
+import {
+  findBlockerLinkedItems,
+  findOpenChildItemsCountsByType,
+  lowercaseWorkItemType,
+} from '../utils';
 import { updateCountsForParent } from '../graphql/cache_utils';
 import updateWorkItemMutation from '../graphql/update_work_item.mutation.graphql';
 import workItemByIidQuery from '../graphql/work_item_by_iid.query.graphql';
@@ -32,14 +28,13 @@ import workItemOpenChildCountQuery from '../graphql/open_child_count.query.graph
 export default {
   name: 'WorkItemStateToggle',
   components: {
-    GlIcon,
     GlButton,
     GlDisclosureDropdownItem,
     GlLoadingIcon,
     GlModal,
     GlLink,
   },
-  mixins: [Tracking.mixin(), glFeatureFlagsMixin()],
+  mixins: [Tracking.mixin()],
   inject: {
     viewContext: { default: VIEW_CONTEXT.fullScreen },
   },
@@ -84,6 +79,11 @@ export default {
       required: false,
       default: null,
     },
+    beforeCommentSubmit: {
+      type: Function,
+      required: false,
+      default: null,
+    },
   },
   emits: ['error', 'submit-comment', 'work-item-state-updated'],
   data() {
@@ -101,7 +101,6 @@ export default {
         return {
           fullPath: this.fullPath,
           iid: this.workItemIid,
-          useWorkItemFeatures: Boolean(this.glFeatures.workItemFeaturesField),
         };
       },
       update(data) {
@@ -122,7 +121,6 @@ export default {
         return {
           fullPath: this.fullPath,
           iid: this.workItemIid,
-          useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
         };
       },
       skip() {
@@ -152,7 +150,6 @@ export default {
         return {
           fullPath: this.fullPath,
           iid: this.workItemIid,
-          useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
         };
       },
       skip() {
@@ -179,7 +176,7 @@ export default {
       return this.workItemState === STATE_OPEN;
     },
     lowercaseWorkItemType() {
-      return this.workItemType.toLowerCase();
+      return lowercaseWorkItemType(this.workItemType);
     },
     toggleWorkItemStateText() {
       let baseText = this.isWorkItemOpen
@@ -264,8 +261,19 @@ export default {
         }),
       };
     },
+    dropdownItem() {
+      return { text: this.toggleWorkItemStateText, icon: this.toggleWorkItemStateIcon };
+    },
   },
   methods: {
+    async onButtonClick() {
+      if (this.hasComment && this.beforeCommentSubmit) {
+        const proceed = await this.beforeCommentSubmit();
+        if (!proceed) return;
+      }
+
+      this.action();
+    },
     async updateWorkItem() {
       this.updateInProgress = true;
 
@@ -315,20 +323,14 @@ export default {
 
 <template>
   <span>
-    <gl-disclosure-dropdown-item v-if="showAsDropdownItem" @action="action">
-      <template #list-item>
-        <template v-if="updateInProgress">
-          <gl-loading-icon inline size="sm" />
-          {{ toggleInProgressText }}
-        </template>
-        <template v-else>
-          <gl-icon :name="toggleWorkItemStateIcon" class="gl-mr-2" variant="subtle" />
-          {{ toggleWorkItemStateText }}
-        </template>
+    <gl-disclosure-dropdown-item v-if="showAsDropdownItem" :item="dropdownItem" @action="action">
+      <template v-if="updateInProgress" #list-item>
+        <gl-loading-icon inline size="sm" class="gl-mr-2" />
+        {{ toggleInProgressText }}
       </template>
     </gl-disclosure-dropdown-item>
 
-    <gl-button v-else :loading="updateInProgress" :disabled="disabled" @click="action">{{
+    <gl-button v-else :loading="updateInProgress" :disabled="disabled" @click="onButtonClick">{{
       toggleWorkItemStateText
     }}</gl-button>
 
@@ -344,7 +346,7 @@ export default {
       <p>{{ blockedByModalBody }}</p>
       <ul>
         <li v-for="issue in blockerItems" :key="issue.workItem.iid">
-          <gl-link :href="issue.workItem.webUrl">#{{ issue.workItem.iid }}</gl-link>
+          <gl-link :href="issue.workItem.webPath">#{{ issue.workItem.iid }}</gl-link>
         </li>
       </ul>
     </gl-modal>

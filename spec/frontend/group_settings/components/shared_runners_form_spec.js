@@ -163,41 +163,27 @@ describe('group_settings/components/shared_runners_form', () => {
       createComponent();
     });
 
-    it('sends correct payload when turned on', async () => {
-      findSharedRunnersToggle().vm.$emit('change', true);
-      await waitForPromises();
-
-      expect(confirmAction).not.toHaveBeenCalled();
-
-      expect(getSharedRunnersSetting()).toEqual(RUNNER_ENABLED_VALUE);
-      expect(findOverrideToggle().props('disabled')).toBe(true);
-    });
-
-    it('sends correct payload when turned off', async () => {
-      findSharedRunnersToggle().vm.$emit('change', false);
-      await waitForPromises();
-
-      expect(confirmAction).toHaveBeenCalledTimes(1);
-      expect(confirmAction).toHaveBeenCalledWith(
-        I18N_CONFIRM_MESSAGE,
-        expect.objectContaining({
-          title: expect.stringContaining(GROUP_NAME),
-        }),
-      );
-
-      expect(getSharedRunnersSetting()).toEqual(RUNNER_DISABLED_VALUE);
-      expect(findOverrideToggle().props('disabled')).toBe(false);
-    });
-
-    describe('when user cancels operation', () => {
-      beforeEach(() => {
-        confirmAction.mockResolvedValue(false);
+    describe('when turned on', () => {
+      beforeEach(async () => {
+        findSharedRunnersToggle().vm.$emit('change', true);
+        await waitForPromises();
       });
 
-      it('sends no payload when turned off', async () => {
+      it('sends correct payload', () => {
+        expect(confirmAction).not.toHaveBeenCalled();
+
+        expect(getSharedRunnersSetting()).toEqual(RUNNER_ENABLED_VALUE);
+        expect(findOverrideToggle().props('disabled')).toBe(true);
+      });
+    });
+
+    describe('when turned off', () => {
+      beforeEach(async () => {
         findSharedRunnersToggle().vm.$emit('change', false);
         await waitForPromises();
+      });
 
+      it('sends correct payload', () => {
         expect(confirmAction).toHaveBeenCalledTimes(1);
         expect(confirmAction).toHaveBeenCalledWith(
           I18N_CONFIRM_MESSAGE,
@@ -206,8 +192,34 @@ describe('group_settings/components/shared_runners_form', () => {
           }),
         );
 
-        expect(updateGroup).not.toHaveBeenCalled();
-        expect(findOverrideToggle().props('disabled')).toBe(true);
+        expect(getSharedRunnersSetting()).toEqual(RUNNER_DISABLED_VALUE);
+        expect(findOverrideToggle().props('disabled')).toBe(false);
+      });
+    });
+
+    describe('when user cancels operation', () => {
+      beforeEach(() => {
+        confirmAction.mockResolvedValue(false);
+      });
+
+      describe('when turned off', () => {
+        beforeEach(async () => {
+          findSharedRunnersToggle().vm.$emit('change', false);
+          await waitForPromises();
+        });
+
+        it('sends no payload', () => {
+          expect(confirmAction).toHaveBeenCalledTimes(1);
+          expect(confirmAction).toHaveBeenCalledWith(
+            I18N_CONFIRM_MESSAGE,
+            expect.objectContaining({
+              title: expect.stringContaining(GROUP_NAME),
+            }),
+          );
+
+          expect(updateGroup).not.toHaveBeenCalled();
+          expect(findOverrideToggle().props('disabled')).toBe(true);
+        });
       });
     });
 
@@ -216,12 +228,16 @@ describe('group_settings/components/shared_runners_form', () => {
         createComponent({ groupIsEmpty: true });
       });
 
-      it('confirmation is not shown when turned off', async () => {
-        findSharedRunnersToggle().vm.$emit('change', false);
-        await waitForPromises();
+      describe('when turned off', () => {
+        beforeEach(async () => {
+          findSharedRunnersToggle().vm.$emit('change', false);
+          await waitForPromises();
+        });
 
-        expect(confirmAction).not.toHaveBeenCalled();
-        expect(getSharedRunnersSetting()).toEqual(RUNNER_DISABLED_VALUE);
+        it('confirmation is not shown', () => {
+          expect(confirmAction).not.toHaveBeenCalled();
+          expect(getSharedRunnersSetting()).toEqual(RUNNER_DISABLED_VALUE);
+        });
       });
     });
   });

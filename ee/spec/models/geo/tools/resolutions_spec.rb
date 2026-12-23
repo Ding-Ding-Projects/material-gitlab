@@ -17,6 +17,12 @@ RSpec.describe Geo::Tools::Resolutions, feature_category: :geo_replication do
         .to be_a(Geo::Tools::Resolutions::DestroyReplicablesWithMissingFiles)
     end
 
+    it 'returns the object pool chain repair for the nesting too deep error' do
+      error_type = Geo::Errors::ErrorType.find_by(name: 'nesting_too_deep')
+
+      expect(described_class.for(error_type)).to be_a(Geo::Tools::Resolutions::RepairObjectPoolChains)
+    end
+
     it 'raises for an unknown strategy' do
       error_type = instance_double(Geo::Errors::ErrorType, resolve_strategy: 'nope')
 

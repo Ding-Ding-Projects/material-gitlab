@@ -27,12 +27,12 @@ RSpec.describe Pajamas::SelectComponent, :aggregate_failures, feature_category: 
     it 'does not overlay an icon element for the chevron' do
       # The chevron is drawn by the .gl-form-select-wrapper::after pseudo-element,
       # so there must be no overlaid icon that could intercept clicks (the 520101 bug).
-      expect(page).not_to have_css('.gl-form-select-wrapper svg')
+      expect(page).to have_no_css('.gl-form-select-wrapper svg')
     end
 
     it 'does not constrain the width' do
       expect(page).to have_css('.gl-form-select-wrapper')
-      expect(page).not_to have_css('.gl-form-select-wrapper.gl-form-select-md')
+      expect(page).to have_no_css('.gl-form-select-wrapper.gl-form-select-md')
     end
   end
 
@@ -56,7 +56,7 @@ RSpec.describe Pajamas::SelectComponent, :aggregate_failures, feature_category: 
 
     it 'marks the matching option as selected' do
       expect(page).to have_css('option[value="20"][selected]')
-      expect(page).not_to have_css('option[value="10"][selected]')
+      expect(page).to have_no_css('option[value="10"][selected]')
     end
   end
 
@@ -77,7 +77,7 @@ RSpec.describe Pajamas::SelectComponent, :aggregate_failures, feature_category: 
 
     it 'ignores it' do
       expect(page).to have_css('.gl-form-select-wrapper')
-      expect(page).not_to have_css('.gl-form-select-enormous')
+      expect(page).to have_no_css('.gl-form-select-enormous')
     end
   end
 

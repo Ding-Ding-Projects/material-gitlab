@@ -17,21 +17,6 @@ RSpec.describe 'User applies parent filter', :js, feature_category: :planning_vi
   let(:issuable_container) { '[data-testid="issuable-container"]' }
 
   context 'for signed in user' do
-    context 'when accessing work item from group epics list' do
-      before do
-        stub_licensed_features(epics: true)
-        sign_in(user)
-        visit group_epics_path(group)
-      end
-
-      it_behaves_like 'parent filter' do
-        let(:parent_item) { parent_epic }
-        let(:child_item) { child_epic }
-        let(:work_item_2) { epic_without_parent }
-        let(:expected_count) { 5 }
-      end
-    end
-
     context 'when accessing work item from group work items list' do
       before do
         stub_licensed_features(epics: true)

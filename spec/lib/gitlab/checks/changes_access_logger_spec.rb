@@ -10,6 +10,7 @@ RSpec.describe Gitlab::Checks::ChangesAccessLogger, feature_category: :source_co
   subject(:logger) do
     described_class.new(
       project: project,
+      total_ref_count: 3,
       destination: destination
     )
   end
@@ -44,6 +45,7 @@ RSpec.describe Gitlab::Checks::ChangesAccessLogger, feature_category: :source_co
 
       new_logger = described_class.new(
         project: project,
+        total_ref_count: 3,
         destination: destination
       )
 
@@ -66,6 +68,7 @@ RSpec.describe Gitlab::Checks::ChangesAccessLogger, feature_category: :source_co
       it "returns the block's value without recording" do
         new_logger = described_class.new(
           project: project,
+          total_ref_count: 3,
           destination: destination
         )
 
@@ -89,6 +92,7 @@ RSpec.describe Gitlab::Checks::ChangesAccessLogger, feature_category: :source_co
           'class' => 'Gitlab::Checks::ChangesAccessLogger',
           'project_id' => project.id,
           'status' => 'ok',
+          'total_ref_count' => 3,
           'changes_access_check_durations' => contain_exactly(
             a_hash_including(name: :push_check, duration_s: a_kind_of(Numeric)),
             a_hash_including(name: :lfs_check, duration_s: a_kind_of(Numeric))
@@ -116,6 +120,7 @@ RSpec.describe Gitlab::Checks::ChangesAccessLogger, feature_category: :source_co
       it 'does not log' do
         new_logger = described_class.new(
           project: project,
+          total_ref_count: 3,
           destination: destination
         )
 

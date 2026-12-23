@@ -1,3 +1,4 @@
+# @feature_category: notifications
 mutation markAsDone($todoId: TodoID!) {
   toggleStatus: todoMarkDone(input: { id: $todoId }) {
     todo {

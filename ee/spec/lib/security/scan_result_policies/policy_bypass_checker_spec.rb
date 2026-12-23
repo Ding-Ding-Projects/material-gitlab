@@ -121,6 +121,7 @@ RSpec.describe Security::ScanResultPolicies::PolicyBypassChecker, feature_catego
     end
 
     context 'when bot_checker allows bypass but has no service_account_id or access_token_ids' do
+      let(:security_policy) { build_stubbed(:security_policy) }
       let(:bot_checker) do
         instance_double(
           Security::ScanResultPolicies::BotBypassChecker,
@@ -356,6 +357,8 @@ RSpec.describe Security::ScanResultPolicies::PolicyBypassChecker, feature_catego
           audit: false
         ).bypass_allowed?
       end
+
+      let(:security_policy) { build_stubbed(:security_policy, content: { bypass_settings: bypass_settings }) }
 
       shared_examples 'grants the bypass without auditing' do
         it 'returns true and does not create an audit log', :aggregate_failures do

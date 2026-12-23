@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::ImportExport::LfsSaver do
+RSpec.describe Gitlab::ImportExport::LfsSaver, feature_category: :importers do
   let(:shared) { project.import_export_shared }
   let(:export_path) { "#{Dir.tmpdir}/project_tree_saver_spec" }
   let(:project) { create(:project) }
@@ -75,7 +75,7 @@ RSpec.describe Gitlab::ImportExport::LfsSaver do
         it 'saves a json file correctly' do
           saver.save # rubocop:disable Rails/SaveBang
 
-          expect(File.exist?(lfs_json_file)).to eq(true)
+          expect(File.exist?(lfs_json_file)).to be(true)
           expect(lfs_json).to eq(
             {
               lfs_object.oid => [

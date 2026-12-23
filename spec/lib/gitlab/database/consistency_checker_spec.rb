@@ -7,6 +7,7 @@ RSpec.describe Gitlab::Database::ConsistencyChecker, feature_category: :cell do
   let(:max_batches) { 4 }
   let(:max_runtime) { described_class::MAX_RUNTIME }
   let(:metrics_counter) { Gitlab::Metrics.client.get(:consistency_checks) }
+  let(:counter_labels) { { source_table: "namespaces", target_table: "ci_namespace_mirrors" } }
 
   subject(:consistency_checker) do
     described_class.new(
@@ -35,8 +36,8 @@ RSpec.describe Gitlab::Database::ConsistencyChecker, feature_category: :cell do
     it 'returns true only if the running time has exceeded MAX_RUNTIME' do
       allow(consistency_checker).to receive(:monotonic_time).and_return(0, max_runtime - 1, max_runtime + 1)
       expect(consistency_checker.monotonic_time).to eq(0)
-      expect(consistency_checker.send(:over_time_limit?)).to eq(false)
-      expect(consistency_checker.send(:over_time_limit?)).to eq(true)
+      expect(consistency_checker.send(:over_time_limit?)).to be(false)
+      expect(consistency_checker.send(:over_time_limit?)).to be(true)
     end
   end
 
@@ -98,8 +99,8 @@ RSpec.describe Gitlab::Database::ConsistencyChecker, feature_category: :cell do
         }
         expect(consistency_checker.execute(start_id: start_id)).to eq(expected_result)
 
-        expect(metrics_counter.get(source_table: "namespaces", result: "mismatch")).to eq(0)
-        expect(metrics_counter.get(source_table: "namespaces", result: "match")).to eq(2)
+        expect(metrics_counter.get(**counter_labels, result: "mismatch")).to eq(0)
+        expect(metrics_counter.get(**counter_labels, result: "match")).to eq(2)
       end
     end
 
@@ -127,8 +128,8 @@ RSpec.describe Gitlab::Database::ConsistencyChecker, feature_category: :cell do
         }
         expect(consistency_checker.execute(start_id: Namespace.first.id)).to eq(expected_result)
 
-        expect(metrics_counter.get(source_table: "namespaces", result: "mismatch")).to eq(1)
-        expect(metrics_counter.get(source_table: "namespaces", result: "match")).to eq(3)
+        expect(metrics_counter.get(**counter_labels, result: "mismatch")).to eq(1)
+        expect(metrics_counter.get(**counter_labels, result: "match")).to eq(3)
       end
     end
 
@@ -156,8 +157,8 @@ RSpec.describe Gitlab::Database::ConsistencyChecker, feature_category: :cell do
         }
         expect(consistency_checker.execute(start_id: Namespace.first.id)).to eq(expected_result)
 
-        expect(metrics_counter.get(source_table: "namespaces", result: "mismatch")).to eq(1)
-        expect(metrics_counter.get(source_table: "namespaces", result: "match")).to eq(3)
+        expect(metrics_counter.get(**counter_labels, result: "mismatch")).to eq(1)
+        expect(metrics_counter.get(**counter_labels, result: "match")).to eq(3)
       end
     end
 
@@ -190,8 +191,8 @@ RSpec.describe Gitlab::Database::ConsistencyChecker, feature_category: :cell do
         }
         expect(consistency_checker.execute(start_id: Namespace.first.id)).to eq(expected_result)
 
-        expect(metrics_counter.get(source_table: "namespaces", result: "mismatch")).to eq(3)
-        expect(metrics_counter.get(source_table: "namespaces", result: "match")).to eq(1)
+        expect(metrics_counter.get(**counter_labels, result: "mismatch")).to eq(3)
+        expect(metrics_counter.get(**counter_labels, result: "match")).to eq(1)
       end
     end
   end

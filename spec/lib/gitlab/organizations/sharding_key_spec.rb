@@ -5,32 +5,14 @@ require 'spec_helper'
 RSpec.describe 'new tables missing sharding_key', feature_category: :organization do
   include ShardingKeySpecHelpers
 
-  # Existing tables can be temporarily exempt from this requirement.
-  # You must add an issue link as sharding_key_issue_url in the db/docs
-  let(:allowed_to_be_missing_sharding_key) do
-    %w[
-      audit_events
-      merge_request_diff_commits
-      merge_request_diff_files
-      merge_request_diff_files_99208b8fac
-    ]
-  end
-
   # Specific tables can be temporarily exempt from this requirement. You must add an issue link in a comment next to
   # the table name to remove this once a decision has been made.
   let(:allowed_to_be_missing_not_null) do
-    # web_hook_logs_daily's check_19dc80d658 is left NOT VALID by
-    # https://gitlab.com/gitlab-org/gitlab/-/work_items/603303 and re-validated (these entries removed)
-    # in https://gitlab.com/gitlab-org/gitlab/-/merge_requests/244171
-    #
-    # push_rules' check_1d23f0a102 is validated on GitLab.com only
-    # (https://gitlab.com/gitlab-org/gitlab/-/work_items/607950) and remains NOT VALID for self-managed
-    # until https://gitlab.com/gitlab-org/gitlab/-/work_items/607955 (19.6, after required stop 19.5)
+    # merge_request_diff_commits is swapped to a non-nullable on GitLab.com only
+    # in db/post_migrate/20260824105520_swap_merge_request_diff_commits_table.rb
+    # https://gitlab.com/groups/gitlab-org/-/work_items/22634 will schedule this swap for self-managed.
     %w[
-      web_hook_logs_daily.organization_id
-      web_hook_logs_daily.group_id
-      web_hook_logs_daily.project_id
-      push_rules.project_id
+      merge_request_diff_commits.project_id
     ]
   end
 
@@ -43,48 +25,29 @@ RSpec.describe 'new tables missing sharding_key', feature_category: :organizatio
   # use the strict, validated form.
   let(:allowed_to_have_loose_multi_column_sharding_constraint) do
     [
-      'events', # has `(group_id IS NOT NULL) OR (project_id IS NOT NULL) OR (personal_namespace_id IS NOT NULL)`
       'notes', # has `num_nonnulls(namespace_id, organization_id, project_id) >= 1`
-      'scan_result_policies', # has `num_nonnulls(namespace_id, project_id) >= 1`
-      # has `num_nonnulls(...) = 1` but left NOT VALID by
-      # https://gitlab.com/gitlab-org/gitlab/-/work_items/603303, re-validated (this entry removed)
-      # in https://gitlab.com/gitlab-org/gitlab/-/merge_requests/244171
-      'web_hook_logs_daily'
+      'scan_result_policies' # has `num_nonnulls(namespace_id, project_id) >= 1`
     ]
   end
 
   # Some reasons to exempt a table:
   #   1. It has no foreign key for performance reasons
   #   2. It does not yet have a foreign key as the index is still being backfilled
+  #
+  # Do NOT add entries here when the sharding key is already covered by a parent
+  # table's loose FK to the sharding root. Those cases pass the FK check automatically
+  # (detected by `sharding_key_covered_by_parent_lfk?`). Adding them here would be
+  # flagged by the 'does not allow entries covered by a parent LFK' test.
   let(:allowed_to_be_missing_foreign_key) do
     [
       'web_hook_logs_daily.organization_id', # No LFK needed: daily partitions are dropped after 7 days
       'web_hook_logs_daily.group_id', # No LFK needed: daily partitions are dropped after 7 days
       'web_hook_logs_daily.project_id', # No LFK needed: daily partitions are dropped after 7 days
-      'ci_deleted_objects.project_id', # LFK already present on p_ci_builds and cascade delete all ci resources
+      'ci_deleted_objects.project_id', # No parent FK chain; rows cleaned up by a dedicated worker
+      'ci_test_balancing_assignments.project_id', # No LFK needed: daily partitions are dropped after 7 days
       'ci_namespace_monthly_usages.namespace_id', # https://gitlab.com/gitlab-org/gitlab/-/issues/321400
-      'ci_pipeline_chat_data.project_id',
-      'p_ci_pipeline_variables.project_id',
-      'ci_pipeline_messages.project_id',
-      'security_findings.project_id', # No LFK needed: sliding_list partitions are detached once stale and purged
-      # LFK already present on ci_pipeline_schedules and cascade delete all ci resources.
-      'ci_pipeline_schedule_variables.project_id',
-      'p_ci_build_trace_metadata.project_id', # LFK already present on p_ci_builds and cascade delete all ci resources
-      'ci_build_trace_chunks.project_id', # LFK already present on p_ci_builds and cascade delete all ci resources
-      'ci_secure_file_states.project_id', # LFK already present on ci_secure_files and cascade delete all ci resources
-      'p_ci_job_annotations.project_id', # LFK already present on p_ci_builds and cascade delete all ci resources
-      'ci_build_pending_states.project_id', # LFK already present on p_ci_builds and cascade delete all ci resources
-      'ci_builds_runner_session.project_id', # LFK already present on p_ci_builds and cascade delete all ci resources
-      'ci_resources.project_id', # LFK already present on ci_resource_groups and cascade delete all ci resources
-      'ci_unit_test_failures.project_id', # LFK already present on ci_unit_tests and cascade delete all ci resources
-      'ci_job_artifact_states.project_id',
-      # LFK already present on p_ci_job_artifacts and cascade delete all ci resources
-      'dast_profiles_pipelines.project_id', # LFK already present on dast_profiles and will cascade delete
-      'dast_scanner_profiles_builds.project_id', # LFK already present on dast_scanner_profiles and will cascade delete
-      'vulnerability_finding_links.project_id', # LFK already present on vulnerability_occurrence with cascade delete
-      'vulnerability_occurrence_identifiers.project_id', # LFK present on vulnerability_occurrence with cascade delete
-      'secret_detection_token_statuses.project_id',
-      # LFK already present on vulnerability_occurrence with cascade delete.
+      # No direct FK/LFK on project_id: LFK already present on merge_request_diff_id, which cascades deletes
+      'merge_request_diff_commits.project_id',
       'ldap_group_links.group_id',
       'namespace_descendants.namespace_id',
       'p_batched_git_ref_updates_deletions.project_id',
@@ -103,8 +66,6 @@ RSpec.describe 'new tables missing sharding_key', feature_category: :organizatio
       'gitlab_subscription_histories.namespace_id',
       # allowed as it points to itself
       'organizations.id',
-      # contains an object storage reference. Group_id is the sharding key but we can't use the usual cascade delete FK.
-      'virtual_registries_packages_maven_cache_entries.group_id',
       # The table contains references in the object storage and thus can't have cascading delete
       # nor being NULL by the definition of a sharding key.
       'packages_nuget_symbols.project_id',
@@ -115,9 +76,24 @@ RSpec.describe 'new tables missing sharding_key', feature_category: :organizatio
       # https://gitlab.com/gitlab-org/gitlab/-/work_items/606941
       'packages_nuget_symbol_states.project_id',
       'packages_package_file_states.project_id',
+      # packages_helm_metadata_caches lacks a hard FK for a different reason: its LFK marks
+      # the parent pending_destruction, CleanupStaleMetadataCacheWorker destroys it, and this
+      # child row is removed via the ON DELETE CASCADE on packages_helm_metadata_cache_id.
+      'packages_helm_metadata_cache_states.project_id',
       'merge_request_commits_metadata.project_id',
       'sbom_vulnerability_scans.project_id',
       'sbom_vulnerability_scan_results.project_id',
+      # Covered through the parent: the workflow_id loose foreign key marks the row pending_destruction
+      # rather than deleting it, so the object storage file can be removed, which the parent check misses.
+      'duo_workflows_session_capsules.namespace_id',
+      # The table contains references in the object storage and thus can't have cascading delete
+      # nor being NULL by the definition of a sharding key.
+      'duo_workflows_session_files.namespace_id',
+      'duo_workflows_session_files.project_id',
+      # Copied from the parent file above, which can reference a deleted project or namespace. A hard FK
+      # would reject those values. Rows are removed via the ON DELETE CASCADE on duo_workflows_session_file_id.
+      'duo_workflows_session_file_states.namespace_id',
+      'duo_workflows_session_file_states.project_id',
       'p_duo_workflows_checkpoints.project_id',
       'p_duo_workflows_checkpoints.namespace_id',
       # No LFK needed: daily partitions are dropped after 30 days via retain_for
@@ -130,6 +106,18 @@ RSpec.describe 'new tables missing sharding_key', feature_category: :organizatio
       'p_knowledge_graph_code_indexing_tasks.project_id',
       # No need for FK, rows will be deleted by the LFK to merge_request_diffs
       'merge_request_diff_commits_b5377a7a34.project_id',
+      # Grants are kept per https://gitlab.com/gitlab-org/gitlab/-/work_items/555382, not with their owner:
+      # OauthAccessGrantArchiveWorker deletes revoked ones only when authn_data_retention_cleanup_enabled is on.
+      'oauth_access_grants.resource_owner_id',
+      # snippet_organization_id is copied from snippets.organization_id, which has no hard FK to organizations.
+      # A hard FK here causes PG::ForeignKeyViolation when a child row is written after the organization is
+      # deleted but before the snippet LFK cleanup runs. Cleanup happens via snippet_id -> snippets CASCADE.
+      # https://gitlab.com/gitlab-org/gitlab/-/work_items/613747
+      'snippet_repositories.snippet_organization_id',
+      'snippet_repository_states.snippet_organization_id',
+      'snippet_statistics.snippet_organization_id',
+      'snippet_user_mentions.snippet_organization_id',
+      'snippet_repository_storage_moves.snippet_organization_id',
       # Sharding key columns (organization_id, namespace_id, project_id, user_id) for LFK deleted records intentionally
       # have no foreign key constraints. These tables track record deletions for async LFK cleanup.
       # The referenced parent record may already be deleted by the time the LFK record is inserted or processed.
@@ -147,19 +135,18 @@ RSpec.describe 'new tables missing sharding_key', feature_category: :organizatio
       "abuse_report_assignees" => "https://gitlab.com/gitlab-org/gitlab/-/issues/553428",
       "abuse_report_labels" => "https://gitlab.com/gitlab-org/gitlab/-/issues/553427",
       "achievement_uploads" => "https://gitlab.com/gitlab-org/gitlab/-/issues/398199",
-      "ai_catalog_item_consumers" => "https://gitlab.com/gitlab-org/gitlab/-/work_items/596012",
       "ai_vectorizable_file_uploads" => "https://gitlab.com/gitlab-org/gitlab/-/issues/398199",
       "alert_management_alert_metric_image_uploads" => "https://gitlab.com/gitlab-org/gitlab/-/issues/398199",
       "appearance_uploads" => "https://gitlab.com/gitlab-org/gitlab/-/issues/398199",
       "bulk_import_export_upload_uploads" => "https://gitlab.com/gitlab-org/gitlab/-/issues/398199",
-      # organization_id backfill in progress; NOT NULL + validated FK land after the BBM completes on prod.
-      "bulk_import_exports" => "https://gitlab.com/gitlab-org/gitlab/-/issues/600457",
       "ci_runner_machines" => "https://gitlab.com/gitlab-org/gitlab/-/issues/525293",
       "ci_runner_taggings" => "https://gitlab.com/gitlab-org/gitlab/-/issues/525293",
       "ci_runner_taggings_instance_type" => "https://gitlab.com/gitlab-org/gitlab/-/issues/525293",
       "ci_runners" => "https://gitlab.com/gitlab-org/gitlab/-/issues/525293",
       "customer_relations_contacts" => "https://gitlab.com/gitlab-org/gitlab/-/issues/549029",
       "design_management_action_uploads" => "https://gitlab.com/gitlab-org/gitlab/-/issues/398199",
+      # organization_id backfill in progress; NOT NULL + validated FK land after the BBM completes on prod.
+      "emails" => "https://gitlab.com/gitlab-org/gitlab/-/work_items/585903",
       # Cell-local table; organization_id is a plain ID column for namespace path resolution, not a sharding key.
       # No FK or LFK is intended - orphaned tasks are handled by the task service.
       "group_secrets_manager_maintenance_tasks" => "https://gitlab.com/gitlab-org/gitlab/-/work_items/597219",
@@ -173,7 +160,6 @@ RSpec.describe 'new tables missing sharding_key', feature_category: :organizatio
       "project_import_export_relation_export_upload_uploads" => "https://gitlab.com/gitlab-org/gitlab/-/issues/398199",
       "project_secrets_managers" => "https://gitlab.com/gitlab-org/gitlab/-/issues/583654",
       "project_uploads" => "https://gitlab.com/gitlab-org/gitlab/-/issues/398199",
-      "push_rules" => "https://gitlab.com/gitlab-org/gitlab/-/issues/476212",
       "slack_integrations_scopes_archived" => "https://gitlab.com/gitlab-org/gitlab/-/issues/584705",
       "snippet_user_mentions" => "https://gitlab.com/gitlab-org/gitlab/-/issues/517825",
       "uploads" => "https://gitlab.com/gitlab-org/gitlab/-/issues/398199",
@@ -184,10 +170,213 @@ RSpec.describe 'new tables missing sharding_key', feature_category: :organizatio
     }
   end
 
-  it 'requires a sharding_key for all org tables', :aggregate_failures do
-    tables_missing_sharding_key.each do |table_name|
-      expect(allowed_to_be_missing_sharding_key).to include(table_name), error_message(table_name)
-    end
+  # Tables that reference organizations and are neither sharding roots nor organization config tables.
+  # This list must only shrink, see
+  # https://docs.gitlab.com/development/organization/sharding/#choose-a-sharding-key-for-organization-data
+  let(:allowed_to_have_organization_id_column) do
+    %w[
+      abuse_events
+      abuse_report_events
+      abuse_report_upload_states
+      abuse_report_uploads
+      achievement_uploads
+      admin_roles
+      agent_organization_authorizations
+      ai_catalog_item_stars
+      ai_catalog_item_version_dependencies
+      ai_catalog_item_versions
+      ai_catalog_items
+      ai_catalog_mcp_server_blocks
+      ai_catalog_mcp_servers
+      ai_catalog_mcp_servers_users
+      ai_conversation_messages
+      ai_conversation_threads
+      ai_settings
+      ai_token_daily_usages
+      ai_usage_events
+      ai_vectorizable_file_uploads
+      alert_management_alert_metric_image_uploads
+      analytics_cycle_analytics_stage_event_hashes
+      appearance_uploads
+      artifact_registry_namespace_mappings
+      authentication_events
+      award_emoji
+      background_operation_jobs
+      background_operation_workers
+      bulk_import_batch_trackers
+      bulk_import_configurations
+      bulk_import_entities
+      bulk_import_export_upload_uploads
+      bulk_import_failures
+      bulk_import_trackers
+      bulk_imports
+      burned_project_routes
+      cd_application_flow_definitions
+      cd_application_links
+      cd_applications
+      cd_artifact_sources
+      cd_deployment_transitions
+      cd_deployments
+      cd_environment_driver_bindings
+      cd_environments
+      cd_rollout_channel_tokens
+      cd_rollout_environments
+      cd_rollout_incoming_events
+      cd_rollout_steps
+      cd_rollout_transitions
+      cd_rollout_workflow_tokens
+      cd_rollouts
+      cd_service_environment_healths
+      cd_services
+      cd_version_set_entries
+      cd_version_sets
+      cd_versions
+      ci_namespace_mirrors
+      ci_project_mirrors
+      ci_runner_machines
+      ci_runner_taggings
+      ci_runner_taggings_group_type
+      ci_runner_taggings_instance_type
+      ci_runner_taggings_project_type
+      ci_runners
+      cluster_platforms_kubernetes
+      cluster_providers_aws
+      cluster_providers_gcp
+      clusters
+      clusters_kubernetes_namespaces
+      custom_dashboard_search_data
+      custom_dashboard_versions
+      custom_dashboards
+      dependency_list_export_part_upload_states
+      dependency_list_export_part_uploads
+      dependency_list_export_parts
+      dependency_list_export_upload_states
+      dependency_list_export_uploads
+      dependency_list_exports
+      design_management_action_uploads
+      emails
+      fork_networks
+      geo_node_organization_links
+      govern_policies
+      govern_policy_enforcements
+      govern_policy_evaluations
+      govern_policy_violations
+      granular_scopes
+      group_secrets_manager_maintenance_tasks
+      group_secrets_managers
+      group_type_ci_runner_machines
+      group_type_ci_runners
+      iam_outbox
+      import_export_upload_uploads
+      import_failures
+      import_offline_configurations
+      import_offline_exports
+      import_placeholder_user_details
+      instance_type_ci_runner_machines
+      instance_type_ci_runners
+      integrations
+      issuable_metric_image_uploads
+      issue_tracker_data
+      jira_connect_installations
+      jira_tracker_data
+      keys
+      labels
+      ldap_admin_role_links
+      loose_foreign_keys_organization_deleted_records
+      member_roles
+      merge_request_diff_commit_users
+      namespace_uploads
+      non_sql_service_pings
+      notes
+      oauth_access_grants
+      oauth_access_tokens
+      oauth_application_granular_scopes
+      oauth_applications
+      oauth_consent_grant_granular_scopes
+      oauth_consent_grants
+      oauth_device_grants
+      oauth_openid_requests
+      organization_ai_user_memories
+      organization_cluster_agent_mappings
+      organization_detail_upload_states
+      organization_detail_uploads
+      organization_foundational_agent_statuses
+      organization_gitlab_subscriptions
+      organization_linked_groups
+      organization_teams
+      organization_user_details
+      organization_users
+      personal_access_token_granular_scopes
+      personal_access_token_last_used_ips
+      personal_access_tokens
+      personal_snippet_upload_states
+      pool_repositories
+      project_import_export_relation_export_upload_uploads
+      project_secrets_manager_maintenance_tasks
+      project_secrets_managers
+      project_topic_upload_states
+      project_topic_uploads
+      project_type_ci_runner_machines
+      project_type_ci_runners
+      project_uploads
+      queries_service_pings
+      raw_usage_data
+      sbom_component_versions
+      sbom_components
+      sbom_source_packages
+      sbom_sources
+      scim_oauth_access_tokens
+      sec_namespace_mirrors
+      sec_project_mirrors
+      security_policy_settings
+      slack_api_scopes
+      slack_integrations
+      slack_integrations_scopes
+      snippet_repositories
+      snippet_repository_states
+      snippet_repository_storage_moves
+      snippet_statistics
+      snippet_uploads
+      snippet_user_mentions
+      snippets
+      spam_logs
+      subscription_add_on_purchases
+      subscription_seat_assignments
+      subscription_user_add_on_assignment_versions
+      subscription_user_add_on_assignments
+      todos
+      topics
+      upcoming_reconciliations
+      uploads
+      user_agent_details
+      user_permission_export_upload_uploads
+      user_upload_states
+      user_uploads
+      vulnerability_archive_export_uploads
+      vulnerability_export_part_upload_states
+      vulnerability_export_part_uploads
+      vulnerability_export_parts
+      vulnerability_export_upload_states
+      vulnerability_export_uploads
+      vulnerability_exports
+      vulnerability_remediation_uploads
+      web_hook_logs_daily
+      web_hooks
+      work_item_custom_types
+      work_item_settings
+      work_item_type_visibility_defaults
+      workforce_hierarchies
+      workforce_hierarchy_sync_defects
+      workforce_people
+      workforce_unit_memberships
+      workforce_units
+      zentao_tracker_data
+    ]
+  end
+
+  it 'requires a sharding_key for all org tables' do
+    expect(tables_missing_sharding_key).to be_empty,
+      tables_missing_sharding_key.map { |table_name| error_message(table_name) }.join("\n")
   end
 
   it 'does not allow a sharding key for cell-local tables', :aggregate_failures do
@@ -201,14 +390,14 @@ RSpec.describe 'new tables missing sharding_key', feature_category: :organizatio
     end
   end
 
-  it 'requires a sharding_key, sharding_key_issue_url, or desired_sharding_key for all org tables',
-    :aggregate_failures do
-    tables_missing_sharding_key_or_sharding_in_progress.each do |table_name|
-      expect(allowed_to_be_missing_sharding_key).to include(table_name),
-        "This table #{table_name} is missing `sharding_key` in the `db/docs` YML file. " \
-          "Alternatively, set either a `sharding_key_issue_url`, or desired_sharding_key` attribute. " \
-          "Please refer to https://docs.gitlab.com/development/organization/#defining-a-sharding-key-for-all-organizational-tables."
+  it 'requires a sharding_key, sharding_key_issue_url, or desired_sharding_key for all org tables' do
+    messages = tables_missing_sharding_key_or_sharding_in_progress.map do |table_name|
+      "This table #{table_name} is missing `sharding_key` in the `db/docs` YML file. " \
+        "Alternatively, set either a `sharding_key_issue_url`, or desired_sharding_key` attribute. " \
+        "Please refer to https://docs.gitlab.com/development/organization/#defining-a-sharding-key-for-all-organizational-tables."
     end
+
+    expect(tables_missing_sharding_key_or_sharding_in_progress).to be_empty, messages.join("\n")
   end
 
   it 'ensures all sharding_key columns exist and reference projects, namespaces or organizations',
@@ -217,22 +406,23 @@ RSpec.describe 'new tables missing sharding_key', feature_category: :organizatio
       allowed_sharding_key_referenced_tables = ::Gitlab::Database::GitlabSchema.sharding_root_tables(gitlab_schema)
 
       sharding_key.each do |column_name, referenced_table_name|
-        expect(column_exists?(table_name, column_name)).to eq(true),
+        expect(column_exists?(table_name, column_name)).to be(true),
           "Could not find sharding key column #{table_name}.#{column_name}"
         expect(referenced_table_name).to be_in(allowed_sharding_key_referenced_tables),
           "#{table_name} uses an incorrect sharding_key (#{referenced_table_name}). " \
             "Allowed values: #{allowed_sharding_key_referenced_tables.to_sentence}"
 
         if allowed_to_be_missing_foreign_key.include?("#{table_name}.#{column_name}")
-          expect(has_foreign_key?(table_name, column_name)).to eq(false),
+          expect(has_foreign_key?(table_name, column_name)).to be(false),
             "The column `#{table_name}.#{column_name}` has a foreign key so cannot be " \
               "allowed_to_be_missing_foreign_key. " \
               "If this is a foreign key referencing the specified table #{referenced_table_name} " \
               "then you must remove it from allowed_to_be_missing_foreign_key"
         else
           next if Gitlab::Database::PostgresPartition.partition_exists?(table_name)
+          next if sharding_key_covered_by_parent_lfk?(table_name, column_name, referenced_table_name)
 
-          expect(has_foreign_key?(table_name, column_name, to_table_name: referenced_table_name)).to eq(true),
+          expect(has_foreign_key?(table_name, column_name, to_table_name: referenced_table_name)).to be(true),
             "Missing a foreign key constraint for `#{table_name}.#{column_name}` " \
               "referencing #{referenced_table_name}. " \
               "All sharding keys must have a foreign key constraint"
@@ -252,11 +442,11 @@ RSpec.describe 'new tables missing sharding_key', feature_category: :organizatio
         has_null_check_constraint = has_null_check_constraint?(table_name, column_name)
 
         if allowed_to_be_missing_not_null.include?("#{table_name}.#{column_name}")
-          expect(not_nullable || has_null_check_constraint).to eq(false),
+          expect(not_nullable || has_null_check_constraint).to be(false),
             "You must remove `#{table_name}.#{column_name}` from allowed_to_be_missing_not_null " \
               "since it now has a valid constraint."
         else
-          expect(not_nullable || has_null_check_constraint).to eq(true),
+          expect(not_nullable || has_null_check_constraint).to be(true),
             "Missing a not null constraint for `#{table_name}.#{column_name}`. " \
               "All sharding keys must be not nullable or have a NOT NULL check constraint"
         end
@@ -271,12 +461,12 @@ RSpec.describe 'new tables missing sharding_key', feature_category: :organizatio
                 "allowed_to_be_missing_not_null contains only #{allowed_columns.to_sentence}. " \
                 "allowed_to_be_missing_not_null must contain all sharding key columns, or none"
           else
-            expect(has_null_check_constraint).to eq(false),
+            expect(has_null_check_constraint).to be(false),
               "You must remove #{allowed_columns.to_sentence} from allowed_to_be_missing_not_null " \
                 "since there is now a valid constraint"
           end
         else
-          expect(has_null_check_constraint).to eq(true),
+          expect(has_null_check_constraint).to be(true),
             "Missing a not null constraint for #{sharding_key_columns.to_sentence} on `#{table_name}`. " \
               "All sharding keys must have a NOT NULL check constraint. For more information on constraints for " \
               "multiple columns, see https://docs.gitlab.com/ee/development/database/not_null_constraints.html#not-null-constraints-for-multiple-columns"
@@ -403,23 +593,23 @@ RSpec.describe 'new tables missing sharding_key', feature_category: :organizatio
     end
   end
 
-  it 'only allows `allowed_to_be_missing_sharding_key` to include tables that are missing a sharding_key',
-    :aggregate_failures do
-    allowed_to_be_missing_sharding_key.each do |exempted_table|
-      expect(tables_missing_sharding_key).to include(exempted_table),
-        "`#{exempted_table}` is not missing a `sharding_key`. " \
-          "You must remove this table from the `allowed_to_be_missing_sharding_key` list."
-    end
+  it 'does not allow new tables that reference organizations' do
+    new_tables = tables_referencing_organizations - allowed_to_have_organization_id_column
+
+    expect(new_tables).to be_empty,
+      "The following tables reference `organizations`: #{new_tables.to_sentence}. " \
+        "Use a sharding key that references the sharding root that owns the row instead. See " \
+        "https://docs.gitlab.com/development/organization/sharding/#choose-a-sharding-key-for-organization-data"
   end
 
-  it 'requires `allowed_to_be_missing_sharding_key` must have sharding_key_issue_url',
-    :aggregate_failures do
-    allowed_to_be_missing_sharding_key.each do |exempted_table|
-      entry = ::Gitlab::Database::Dictionary.entry(exempted_table)
+  it 'only allows `allowed_to_have_organization_id_column` to include tables that need an exemption' do
+    stale_tables = allowed_to_have_organization_id_column - tables_referencing_organizations
 
-      expect(entry&.sharding_key_issue_url).to be_present,
-        "`#{exempted_table}` is missing a `sharding_key_issue_url`."
-    end
+    expect(stale_tables).to be_empty,
+      "The following tables no longer reference `organizations`, or are sharding roots or " \
+        "organization config tables: " \
+        "#{stale_tables.to_sentence}. " \
+        "You must remove them from the `allowed_to_have_organization_id_column` list."
   end
 
   it 'ensures multi-column sharding keys enforce that exactly one column is non-null', :aggregate_failures do
@@ -430,11 +620,11 @@ RSpec.describe 'new tables missing sharding_key', feature_category: :organizatio
       has_strict_constraint = has_exactly_one_not_null_check_constraint?(table_name, sharding_key_columns)
 
       if allowed_to_have_loose_multi_column_sharding_constraint.include?(table_name)
-        expect(has_strict_constraint).to eq(false),
+        expect(has_strict_constraint).to be(false),
           "`#{table_name}` now has a strict `num_nonnulls(...) = 1` check constraint on its sharding key. " \
             "You must remove this table from the `allowed_to_have_loose_multi_column_sharding_constraint` list."
       else
-        expect(has_strict_constraint).to eq(true),
+        expect(has_strict_constraint).to be(true),
           "`#{table_name}` declares a multi-column `sharding_key` (#{sharding_key_columns.to_sentence}) " \
             "but does not have a check constraint enforcing that exactly one of those columns is non-null. " \
             "Add a `num_nonnulls(#{sharding_key_columns.sort.join(', ')}) = 1` check constraint (or for " \
@@ -479,6 +669,23 @@ RSpec.describe 'new tables missing sharding_key', feature_category: :organizatio
       expect(entry&.sharding_key&.keys).to include(column),
         "`#{exemption}` is not a `sharding_key`. " \
           "You must remove this entry from the `allowed_to_be_missing_foreign_key` list."
+    end
+  end
+
+  it 'does not allow `allowed_to_be_missing_foreign_key` entries covered by a parent LFK',
+    :aggregate_failures do
+    allowed_to_be_missing_foreign_key.each do |exemption|
+      table, column = exemption.split('.')
+      entry = ::Gitlab::Database::Dictionary.entry(table)
+      next unless entry&.sharding_key&.key?(column)
+
+      root_table = entry.sharding_key[column]
+      next if Gitlab::Database::PostgresPartition.partition_exists?(table)
+
+      expect(sharding_key_covered_by_parent_lfk?(table, column, root_table)).to be(false),
+        "`#{exemption}` is covered by a parent table's loose FK to `#{root_table}`. " \
+          "Remove it from `allowed_to_be_missing_foreign_key`; the FK check passes automatically " \
+          "when the parent carries the sharding key via a loose FK."
     end
   end
 
@@ -561,6 +768,55 @@ RSpec.describe 'new tables missing sharding_key', feature_category: :organizatio
       entry.table_name if entry.sharding_key.present? &&
         !::Gitlab::Database::GitlabSchema.require_sharding_key?(entry.gitlab_schema)
     end
+  end
+
+  def tables_referencing_organizations
+    # Such as customer_relations_contacts.organization_id, which references customer_relations_organizations.
+    non_organization_fk_tables = ::Gitlab::Database::PostgresForeignKey
+      .by_constrained_columns('organization_id').where.not(referenced_table_name: 'organizations')
+      .map(&:constrained_table_name)
+    # Catches references that have no foreign key or sharding key.
+    organization_id_columns = ApplicationRecord.connection.select_values(<<~SQL) - non_organization_fk_tables
+      SELECT table_name
+      FROM information_schema.columns
+      WHERE column_name = 'organization_id'
+        AND table_schema = 'public'
+    SQL
+    foreign_keys = ::Gitlab::Database::PostgresForeignKey
+      .by_referenced_table_name('organizations').not_inherited.map(&:constrained_table_name)
+    loose_foreign_keys = ::Gitlab::Database::LooseForeignKeys.definitions
+      .select { |definition| definition.to_table == 'organizations' }.map(&:from_table)
+    sharding_keys = all_tables_to_sharding_key
+      .select { |_table_name, sharding_key, _gitlab_schema| sharding_key.value?('organizations') }.map(&:first)
+
+    tables = organization_id_columns | foreign_keys | loose_foreign_keys | sharding_keys
+
+    (tables - sharding_root_tables).reject { |table_name| organization_config_table?(table_name) }
+  end
+
+  def organization_config_table?(table_name)
+    connection = ApplicationRecord.connection
+
+    one_row_per_organization = connection.primary_keys(table_name) == ['organization_id'] ||
+      connection.indexes(table_name).any? do |index|
+        index.unique && index.columns == ['organization_id'] && index.where.nil?
+      end
+    return false unless one_row_per_organization && not_nullable?(table_name, 'organization_id')
+
+    foreign_keys = ::Gitlab::Database::PostgresForeignKey.by_constrained_table_name(table_name).map do |fk|
+      [fk.constrained_columns, fk.referenced_table_name]
+    end
+    loose_foreign_keys = ::Gitlab::Database::LooseForeignKeys.definitions.filter_map do |definition|
+      [[definition.options[:column].to_s], definition.to_table] if definition.from_table == table_name
+    end
+    return false unless (foreign_keys + loose_foreign_keys).uniq == [[['organization_id'], 'organizations']]
+
+    # Parents without a foreign key are still referenced through an _id column.
+    connection.columns(table_name).none? { |column| column.name.end_with?('_id') && column.name != 'organization_id' }
+  end
+
+  def sharding_root_tables
+    Gitlab::Database.all_gitlab_schemas.values.flat_map(&:sharding_root_tables).compact.uniq
   end
 
   def has_organization_id_lfk(lfks)

@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Llm::PromptResolvers::ReviewMergeRequest, feature_category: :duo_code_review do
+RSpec.describe Gitlab::Llm::PromptResolvers::ReviewMergeRequest, feature_category: :dap_code_review do
   describe '.execute' do
     subject(:prompt_version) { described_class.execute }
 

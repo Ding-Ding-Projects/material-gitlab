@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountAiCatalogFlowsEnabledMetric, feature_category: :workflow_catalog do
+RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountAiCatalogFlowsEnabledMetric, feature_category: :ai_catalog_curation do
   let_it_be(:organization) { create(:organization) }
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project, organization: organization) }

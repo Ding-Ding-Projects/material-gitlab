@@ -23,11 +23,11 @@ RSpec.describe IncidentManagement::Incidents::CreateSlaService, feature_category
 
     shared_examples 'no issuable sla created' do
       it 'does not create the issuable sla' do
-        expect { subject }.not_to change { IssuableSla.count }
+        expect { create_issuable_sla_response }.not_to change { IssuableSla.count }
       end
 
       it 'does not return a sla' do
-        expect(response_payload_sla).to eq(nil)
+        expect(response_payload_sla).to be_nil
       end
     end
 
@@ -58,41 +58,39 @@ RSpec.describe IncidentManagement::Incidents::CreateSlaService, feature_category
         let!(:issuable_sla) { create(:issuable_sla, issue: incident) }
 
         it 'returns a success with the sla', :aggregate_failures do
-          expect { subject }.not_to change { IssuableSla.count }
+          expect { create_issuable_sla_response }.not_to change { IssuableSla.count }
 
-          expect(create_issuable_sla_response.success?).to eq(true)
+          expect(create_issuable_sla_response.success?).to be(true)
           expect(response_payload_sla).to be_a(IssuableSla)
         end
       end
 
       it 'creates the issuable sla with the given offset', :aggregate_failures do
-        expect { subject }.to change { IssuableSla.count }
+        expect { create_issuable_sla_response }.to change { IssuableSla.count }
 
         offset_time = incident.created_at + setting.sla_timer_minutes.minutes
         expect(response_payload_sla.due_at).to eq(offset_time)
       end
 
       it 'returns a success with the sla', :aggregate_failures do
-        expect(create_issuable_sla_response.success?).to eq(true)
+        expect(create_issuable_sla_response.success?).to be(true)
         expect(response_payload_sla).to be_a(IssuableSla)
       end
 
       context 'errors when saving' do
         before do
           allow_next_instance_of(IssuableSla) do |issuable_sla|
-            allow(issuable_sla).to receive(:save).and_return(false)
-
             errors = ActiveModel::Errors.new(issuable_sla).tap { |e| e.add(:issue_id, 'error message') }
-            allow(issuable_sla).to receive(:errors).and_return(errors)
+            allow(issuable_sla).to receive_messages(save: false, errors: errors)
           end
         end
 
         it 'does not create the issuable sla' do
-          expect { subject }.not_to change { IssuableSla.count }
+          expect { create_issuable_sla_response }.not_to change { IssuableSla.count }
         end
 
         it 'returns an error', :aggregate_failures do
-          expect(create_issuable_sla_response.error?).to eq(true)
+          expect(create_issuable_sla_response.error?).to be(true)
           expect(response_payload_message).to include('Issue error message')
         end
       end

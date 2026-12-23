@@ -47,14 +47,20 @@ RSpec.describe SnippetInputAction, feature_category: :source_code_management do
     end
 
     with_them do
-      subject { described_class.new(action: action, file_path: file_path, content: content, previous_path: previous_path, allowed_actions: allowed_actions) }
+      subject(:input_action) do
+        described_class.new(
+          action: action,
+          file_path: file_path,
+          content: content,
+          previous_path: previous_path,
+          allowed_actions: allowed_actions
+        )
+      end
 
       specify do
-        expect(subject.valid?).to be is_valid
+        expect(input_action.valid?).to be is_valid
 
-        unless is_valid
-          expect(subject.errors).to include(invalid_field)
-        end
+        expect(input_action.errors).to include(invalid_field) unless is_valid
       end
     end
   end
@@ -67,18 +73,18 @@ RSpec.describe SnippetInputAction, feature_category: :source_code_management do
     let(:options)          { { action: action, file_path: file_path, content: content, previous_path: previous_path } }
     let(:expected_options) { options.merge(action: action.to_sym) }
 
-    subject { described_class.new(**options).to_commit_action }
+    subject(:commit_action) { described_class.new(**options).to_commit_action }
 
     it 'transforms attributes to commit action' do
-      expect(subject).to eq(expected_options)
+      expect(commit_action).to eq(expected_options)
     end
 
-    context 'action is update' do
+    context 'when action is update' do
       let(:action) { 'update' }
 
       context 'when previous_path is present' do
         it 'returns the existing previous_path' do
-          expect(subject).to eq(expected_options)
+          expect(commit_action).to eq(expected_options)
         end
       end
 
@@ -87,7 +93,7 @@ RSpec.describe SnippetInputAction, feature_category: :source_code_management do
         let(:expected_options) { options.merge(action: action.to_sym, previous_path: file_path) }
 
         it 'assigns the file_path to the previous_path' do
-          expect(subject).to eq(expected_options)
+          expect(commit_action).to eq(expected_options)
         end
       end
     end

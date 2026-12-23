@@ -35,14 +35,18 @@ describe('EE SignupSubmitButton', () => {
     expect(findButton().props('loading')).toBe(false);
   });
 
-  it('shows loading state when arkoseState.awaitingToken is true', async () => {
-    arkoseState.awaitingToken = true;
-    await nextTick();
+  describe('when arkoseState.awaitingToken is true', () => {
+    beforeEach(async () => {
+      arkoseState.awaitingToken = true;
+      await nextTick();
+    });
 
-    expect(findButton().props('loading')).toBe(true);
+    it('shows loading state', () => {
+      expect(findButton().props('loading')).toBe(true);
+    });
   });
 
-  it('stops loading when arkoseState.awaitingToken becomes false', async () => {
+  it('stops loading once arkoseState.awaitingToken is reset to false', async () => {
     arkoseState.awaitingToken = true;
     await nextTick();
 

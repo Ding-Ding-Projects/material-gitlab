@@ -3,7 +3,7 @@
 module Ci
   module PipelineTriggers
     class UpdateService
-      include Gitlab::Allowable
+      include Ci::PipelineTriggerRateLimitable
 
       attr_reader :current_user, :description, :trigger
 
@@ -14,13 +14,17 @@ module Ci
       end
 
       def execute
-        unless can?(current_user, :admin_trigger, trigger)
+        throttled = rate_limited_response(trigger.project, trigger: trigger, payload: { trigger: trigger })
+
+        unless Ability.allowed?(current_user, :update_trigger, trigger)
           return ServiceResponse.error(
             message: _('The current user is not authorized to update the pipeline trigger token'),
             payload: { trigger: trigger },
             reason: :forbidden
           )
         end
+
+        return throttled if throttled
 
         if trigger.update(**update_params)
           ServiceResponse.success(payload: { trigger: trigger })

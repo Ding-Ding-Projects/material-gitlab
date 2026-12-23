@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Product Planning
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: API Epic Links (obsolète)
 description: "Consultez la documentation de l'API REST GitLab pour les Epic Links. Découvrez comment gérer, créer et supprimer par programmation des relations d'epic parent et enfant de manière efficace."
 ---

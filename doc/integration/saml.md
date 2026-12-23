@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: SAML SSO for GitLab Self-Managed
 description: Configure enterprise authentication with SAML integration for single sign-on access.
 ---
@@ -46,7 +46,7 @@ For more information on:
    gitlab_rails['omniauth_block_auto_created_users'] = false
    ```
 
-1. Optional. You should automatically link a first-time SAML sign-in with existing GitLab users if their
+1. Optional. You can automatically link SAML sign-in with existing GitLab users if their
    email addresses match. To do this, add the following setting in `/etc/gitlab/gitlab.rb`:
 
    ```ruby
@@ -201,7 +201,6 @@ For more information on:
    an account first, edit `docker-compose.yml`:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
        environment:
@@ -214,7 +213,6 @@ For more information on:
    email addresses match by adding the following setting in `docker-compose.yml`:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
        environment:
@@ -235,7 +233,6 @@ For more information on:
 1. Edit `docker-compose.yml` and add the provider configuration:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
        environment:
@@ -360,7 +357,7 @@ For more information on:
    https://gitlab.example.com/users/auth/saml/metadata
    ```
 
-   At a minimum the IdP **must** provide a claim containing the user's email address
+   At a minimum the IdP must provide a claim containing the user's email address
    using `email` or `mail`. For more information on other available claims, see
    [configuring assertions](#configure-assertions).
 1. On the sign in page there should now be a SAML icon below the regular sign in form.
@@ -386,6 +383,9 @@ Your IdP may need additional configuration. For more information, see
 You can configure GitLab to use multiple SAML IdPs if:
 
 - Each provider has a unique name set that matches a name set in `args`.
+- Each provider name contains only lowercase letters, digits, and underscores, for example `saml_2`.
+  If a provider name contains a hyphen or another special character, for example `saml-2`,
+  GitLab fails to start with an error like `'import/saml-2' is not a supported controller name`.
 - The providers' names are used:
   - In OmniAuth configuration for properties based on the provider name. For example,
     `allowBypassTwoFactor`, `allowSingleSignOn`, and `syncProfileFromProvider`.
@@ -409,7 +409,7 @@ To set up multiple SAML IdPs:
    gitlab_rails['omniauth_providers'] = [
      {
        name: 'saml', # This must match the following name configuration parameter
-       label: 'Provider 1' # Differentiate the two buttons and providers in the UI
+       label: 'Provider 1', # Differentiate the two buttons and providers in the UI
        args: {
                name: 'saml', # This is mandatory and must match the provider name
                assertion_consumer_service_url: 'https://gitlab.example.com/users/auth/saml/callback', # URL must match the name of the provider
@@ -419,7 +419,7 @@ To set up multiple SAML IdPs:
      },
      {
        name: 'saml_2', # This must match the following name configuration parameter
-       label: 'Provider 2' # Differentiate the two buttons and providers in the UI
+       label: 'Provider 2', # Differentiate the two buttons and providers in the UI
        args: {
                name: 'saml_2', # This is mandatory and must match the provider name
                assertion_consumer_service_url: 'https://gitlab.example.com/users/auth/saml_2/callback', # URL must match the name of the provider
@@ -526,16 +526,15 @@ To set up multiple SAML IdPs:
 1. Edit `docker-compose.yml`:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
        environment:
          GITLAB_OMNIBUS_CONFIG: |
-           gitlab_rails['omniauth_allow_single_sign_on'] = ['saml', 'saml1']
+           gitlab_rails['omniauth_allow_single_sign_on'] = ['saml', 'saml_2']
            gitlab_rails['omniauth_providers'] = [
              {
                name: 'saml', # This must match the following name configuration parameter
-               label: 'Provider 1' # Differentiate the two buttons and providers in the UI
+               label: 'Provider 1', # Differentiate the two buttons and providers in the UI
                args: {
                        name: 'saml', # This is mandatory and must match the provider name
                        assertion_consumer_service_url: 'https://gitlab.example.com/users/auth/saml/callback', # URL must match the name of the provider
@@ -545,7 +544,7 @@ To set up multiple SAML IdPs:
              },
              {
                name: 'saml_2', # This must match the following name configuration parameter
-               label: 'Provider 2' # Differentiate the two buttons and providers in the UI
+               label: 'Provider 2', # Differentiate the two buttons and providers in the UI
                args: {
                        name: 'saml_2', # This is mandatory and must match the provider name
                        assertion_consumer_service_url: 'https://gitlab.example.com/users/auth/saml_2/callback', # URL must match the name of the provider
@@ -560,7 +559,6 @@ To set up multiple SAML IdPs:
    account from either of the providers, add the following values to your configuration:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
        environment:
@@ -586,7 +584,7 @@ To set up multiple SAML IdPs:
        providers:
          - {
            name: 'saml', # This must match the following name configuration parameter
-           label: 'Provider 1' # Differentiate the two buttons and providers in the UI
+           label: 'Provider 1', # Differentiate the two buttons and providers in the UI
            args: {
              name: 'saml', # This is mandatory and must match the provider name
              assertion_consumer_service_url: 'https://gitlab.example.com/users/auth/saml/callback', # URL must match the name of the provider
@@ -596,7 +594,7 @@ To set up multiple SAML IdPs:
          }
          - {
            name: 'saml_2', # This must match the following name configuration parameter
-           label: 'Provider 2' # Differentiate the two buttons and providers in the UI
+           label: 'Provider 2', # Differentiate the two buttons and providers in the UI
            args: {
              name: 'saml_2', # This is mandatory and must match the provider name
              strategy_class: 'OmniAuth::Strategies::SAML',
@@ -875,6 +873,13 @@ Prerequisites:
   To tell GitLab where to find these groups, add a `groups_attribute:`
   element to your SAML settings. This attribute is case-sensitive.
 
+  Add `groups_attribute` at the provider level of your SAML settings, as a sibling of `name`
+  and `label`, not inside the provider's `args`.
+  If it's inside `args`, GitLab ignores it without an error and none of the group-based
+  configuration on this page takes effect.
+  The same applies to `required_groups`, `external_groups`, `admin_groups`, and
+  `auditor_groups`.
+
 ### Required groups
 
 Your IdP passes group information to GitLab in the SAML response. To use this
@@ -975,7 +980,6 @@ If the attribute specified in `groups_attribute` is incorrect or missing then al
 1. Edit `docker-compose.yml`:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
        environment:
@@ -1075,7 +1079,7 @@ Example configuration:
                assertion_consumer_service_url: 'https://gitlab.example.com/users/auth/saml/callback',
                idp_cert_fingerprint: '2f:cb:19:57:68:c3:9e:9a:94:ce:c2:c2:e3:2c:59:c0:aa:d7:a3:36:5c:10:89:2e:81:16:b5:d8:3d:40:96:b6',
                # or
-               # idp_cert: '-----BEGIN CERTIFICATE-----\n ... \n-----END CERTIFICATE-----',
+               # idp_cert: "-----BEGIN CERTIFICATE-----\n ... \n-----END CERTIFICATE-----",
 
                idp_sso_target_url: 'https://login.example.com/idp',
                issuer: 'https://gitlab.example.com',
@@ -1107,7 +1111,7 @@ Example configuration:
      assertion_consumer_service_url: 'https://gitlab.example.com/users/auth/saml/callback'
      idp_cert_fingerprint: '2f:cb:19:57:68:c3:9e:9a:94:ce:c2:c2:e3:2c:59:c0:aa:d7:a3:36:5c:10:89:2e:81:16:b5:d8:3d:40:96:b6'
      # or
-     # idp_cert: '-----BEGIN CERTIFICATE-----\n ... \n-----END CERTIFICATE-----',
+     # idp_cert: "-----BEGIN CERTIFICATE-----\n ... \n-----END CERTIFICATE-----",
      idp_sso_target_url: 'https://login.example.com/idp'
      issuer: 'https://gitlab.example.com'
      name_identifier_format: 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent'
@@ -1148,7 +1152,6 @@ Example configuration:
 1. Edit `docker-compose.yml`:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
        environment:
@@ -1224,6 +1227,11 @@ response, configure GitLab to identify:
 Use the `admin_groups` setting to configure GitLab to identify which groups grant
 the user administrator access.
 
+When a user signs in with SAML, or uses SAML to re-authenticate for
+[Admin Mode](../administration/settings/sign_in_restrictions.md#admin-mode),
+GitLab checks whether the user is in a group defined in `admin_groups`.
+If the user is no longer in an administrator group, they lose administrator access and cannot enter Admin Mode.
+
 If the attribute specified in `groups_attribute` is incorrect or missing then users will lose their administrator access.
 
 Example configuration:
@@ -1244,7 +1252,7 @@ Example configuration:
                assertion_consumer_service_url: 'https://gitlab.example.com/users/auth/saml/callback',
                idp_cert_fingerprint: '2f:cb:19:57:68:c3:9e:9a:94:ce:c2:c2:e3:2c:59:c0:aa:d7:a3:36:5c:10:89:2e:81:16:b5:d8:3d:40:96:b6',
                # or
-               # idp_cert: '-----BEGIN CERTIFICATE-----\n ... \n-----END CERTIFICATE-----',
+               # idp_cert: "-----BEGIN CERTIFICATE-----\n ... \n-----END CERTIFICATE-----",
 
                idp_sso_target_url: 'https://login.example.com/idp',
                issuer: 'https://gitlab.example.com',
@@ -1315,7 +1323,6 @@ Example configuration:
 1. Edit `docker-compose.yml`:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
        environment:
@@ -1486,7 +1493,6 @@ Example configuration:
 1. Edit `docker-compose.yml`:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
        environment:
@@ -1555,12 +1561,12 @@ Example configuration:
 
 For information on automatically managing GitLab group membership, see [SAML Group Sync](../user/group/saml_sso/group_sync.md).
 
-### Customize SAML session timeout
+## Customize SAML session timeout
 
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/262074) in GitLab 18.2 [with a feature flag](../administration/feature_flags/_index.md) named `saml_timeout_supplied_by_idp_override`.
-- [Enabled](https://gitlab.com/gitlab-org/gitlab/-/work_items/553931) in GitLab 18.3.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/553931) in GitLab 18.3. Feature flag `saml_timeout_supplied_by_idp_override` removed.
 
 {{< /history >}}
 
@@ -1572,6 +1578,10 @@ value overrides the default SAML session timeout of 24 hours.
 If the instance has a custom [session duration](../administration/settings/account_and_limit_settings.md#session-duration) configured
 that is earlier than the `SessionNotOnOrAfter` timestamp, users must re-authenticate
 when their GitLab user session ends.
+
+Users are prompted to sign in again after their session expires from inactivity. For more
+information, see
+[sign-in prompt on SAML instances](../administration/settings/account_and_limit_settings.md#sign-in-prompt-on-saml-instances).
 
 ## Bypass two-factor authentication
 
@@ -1689,7 +1699,6 @@ list.
    1. Edit `docker-compose.yml`:
 
       ```yaml
-      version: "3.6"
       services:
         gitlab:
           environment:
@@ -1702,7 +1711,7 @@ list.
                            idp_cert_fingerprint: '2f:cb:19:57:68:c3:9e:9a:94:ce:c2:c2:e3:2c:59:c0:aa:d7:a3:36:5c:10:89:2e:81:16:b5:d8:3d:40:96:b6',
                            idp_sso_target_url: 'https://login.example.com/idp',
                            issuer: 'https://gitlab.example.com',
-                           name_identifier_format: 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent'
+                           name_identifier_format: 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent',
                            upstream_two_factor_authn_contexts:
                              %w(
                                urn:oasis:names:tc:SAML:2.0:ac:classes:CertificateProtectedTransport
@@ -1737,7 +1746,7 @@ list.
                         idp_cert_fingerprint: '2f:cb:19:57:68:c3:9e:9a:94:ce:c2:c2:e3:2c:59:c0:aa:d7:a3:36:5c:10:89:2e:81:16:b5:d8:3d:40:96:b6',
                         idp_sso_target_url: 'https://login.example.com/idp',
                         issuer: 'https://gitlab.example.com',
-                        name_identifier_format: 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent'
+                        name_identifier_format: 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent',
                         upstream_two_factor_authn_contexts:
                           [
                             'urn:oasis:names:tc:SAML:2.0:ac:classes:CertificateProtectedTransport',
@@ -1854,7 +1863,6 @@ An example configuration:
 1. Edit `docker-compose.yml`:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
        environment:
@@ -2005,7 +2013,6 @@ An example configuration:
 1. Edit `docker-compose.yml`:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
        environment:
@@ -2135,7 +2142,6 @@ the requirement to select an element before actually signing in.
 1. Edit `docker-compose.yml`:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
        environment:
@@ -2289,7 +2295,6 @@ instead of `email`, let GitLab know by setting it on your configuration:
 1. Edit `docker-compose.yml`:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
        environment:
@@ -2442,7 +2447,6 @@ Configure [`username` or `nickname`](omniauth.md#per-provider-configuration) in 
 1. Edit `docker-compose.yml`:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
        environment:
@@ -2516,6 +2520,7 @@ This also sets the `username` attribute in your SAML Response to the username in
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/505575) `job_title` and `organization` attributes in GitLab 17.8.
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/496518) `location` attribute in GitLab 19.4.
 
 {{< /history >}}
 
@@ -2523,10 +2528,16 @@ To sync profile information from your SAML provider, you must configure `attribu
 
 The supported profile attributes are:
 
+- `address`
 - `job_title`
+- `location`
 - `organization`
 
 These attributes have no default mappings and do not sync unless explicitly configured.
+
+> [!note]
+> Both `address` and `location` map to the user's profile location.
+> If both are defined, GitLab uses the `address` value.
 
 {{< tabs >}}
 
@@ -2547,7 +2558,8 @@ These attributes have no default mappings and do not sync unless explicitly conf
                name_identifier_format: 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent',
                attribute_statements: {
                  organization: ['organization'],
-                 job_title: ['job_title']
+                 job_title: ['job_title'],
+                 location: ['location']
                }
        }
      }
@@ -2580,6 +2592,7 @@ These attributes have no default mappings and do not sync unless explicitly conf
      attribute_statements:
        organization: ['organization']
        job_title: ['job_title']
+       location: ['location']
    ```
 
 1. Create the Kubernetes Secret:
@@ -2618,7 +2631,6 @@ These attributes have no default mappings and do not sync unless explicitly conf
 1. Edit `docker-compose.yml`:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
        environment:
@@ -2634,7 +2646,8 @@ These attributes have no default mappings and do not sync unless explicitly conf
                         name_identifier_format: 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent',
                         attribute_statements: {
                           organization: ['organization'],
-                          job_title: ['job_title']
+                          job_title: ['job_title'],
+                          location: ['location']
                         }
                 }
               }
@@ -2668,7 +2681,8 @@ These attributes have no default mappings and do not sync unless explicitly conf
                      name_identifier_format: 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent',
                      attribute_statements: {
                        organization: ['organization'],
-                       job_title: ['job_title']
+                       job_title: ['job_title'],
+                       location: ['location']
                      }
              }
            }
@@ -2781,7 +2795,6 @@ The value given is added to the current time at which the response is validated.
 1. Edit `docker-compose.yml`:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
        environment:
@@ -2948,7 +2961,6 @@ In the following example, the value of `uid` attribute in the SAML response is s
 1. Edit `docker-compose.yml`:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
        environment:
@@ -3049,14 +3061,8 @@ This makes the key file one long string with no line feeds.
                idp_sso_target_url: 'https://login.example.com/idp',
                issuer: 'https://gitlab.example.com',
                name_identifier_format: 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent',
-               certificate:|
-               -----BEGIN CERTIFICATE-----
-               <redacted>
-               -----END CERTIFICATE-----,
-               private_key:|
-               -----BEGIN PRIVATE KEY-----
-               <redacted>
-               -----END PRIVATE KEY-----
+               certificate: "-----BEGIN CERTIFICATE-----\n<redacted>\n-----END CERTIFICATE-----",
+               private_key: "-----BEGIN PRIVATE KEY-----\n<redacted>\n-----END PRIVATE KEY-----"
        }
      }
    ]
@@ -3086,14 +3092,14 @@ This makes the key file one long string with no line feeds.
      idp_sso_target_url: 'https://login.example.com/idp'
      issuer: 'https://gitlab.example.com'
      name_identifier_format: 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent'
-     certificate:|
-     -----BEGIN CERTIFICATE-----
-     <redacted>
-     ----END CERTIFICATE-----,
-     private_key:|
-     -----BEGIN PRIVATE KEY-----
-     <redacted>
-     -----END PRIVATE KEY-----
+     certificate: |
+       -----BEGIN CERTIFICATE-----
+       <redacted>
+       -----END CERTIFICATE-----
+     private_key: |
+       -----BEGIN PRIVATE KEY-----
+       <redacted>
+       -----END PRIVATE KEY-----
    ```
 
 1. Create the Kubernetes Secret:
@@ -3131,7 +3137,6 @@ This makes the key file one long string with no line feeds.
 1. Edit `docker-compose.yml`:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
        environment:
@@ -3147,14 +3152,8 @@ This makes the key file one long string with no line feeds.
                         idp_sso_target_url: 'https://login.example.com/idp',
                         issuer: 'https://gitlab.example.com',
                         name_identifier_format: 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent',
-                        certificate:|
-                        -----BEGIN CERTIFICATE-----
-                        <redacted>
-                        -----END CERTIFICATE-----,
-                        private_key:|
-                        -----BEGIN PRIVATE KEY-----
-                        <redacted>
-                        -----END PRIVATE KEY-----
+                        certificate: "-----BEGIN CERTIFICATE-----\n<redacted>\n-----END CERTIFICATE-----",
+                        private_key: "-----BEGIN PRIVATE KEY-----\n<redacted>\n-----END PRIVATE KEY-----"
                 }
               }
            ]
@@ -3186,8 +3185,8 @@ This makes the key file one long string with no line feeds.
                      idp_sso_target_url: 'https://login.example.com/idp',
                      issuer: 'https://gitlab.example.com',
                      name_identifier_format: 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent',
-                     certificate: '-----BEGIN CERTIFICATE-----\n<redacted>\n-----END CERTIFICATE-----',
-                     private_key: '-----BEGIN PRIVATE KEY-----\n<redacted>\n-----END PRIVATE KEY-----'
+                     certificate: "-----BEGIN CERTIFICATE-----\n<redacted>\n-----END CERTIFICATE-----",
+                     private_key: "-----BEGIN PRIVATE KEY-----\n<redacted>\n-----END PRIVATE KEY-----"
              }
            }
    ```
@@ -3234,8 +3233,8 @@ To implement signing:
                   idp_sso_target_url: 'https://login.example.com/idp',
                   issuer: 'https://gitlab.example.com',
                   name_identifier_format: 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent',
-                  certificate: '-----BEGIN CERTIFICATE-----\n<redacted>\n-----END CERTIFICATE-----',
-                  private_key: '-----BEGIN PRIVATE KEY-----\n<redacted>\n-----END PRIVATE KEY-----',
+                  certificate: "-----BEGIN CERTIFICATE-----\n<redacted>\n-----END CERTIFICATE-----",
+                  private_key: "-----BEGIN PRIVATE KEY-----\n<redacted>\n-----END PRIVATE KEY-----",
                   security: {
                     authn_requests_signed: true,  # enable signature on AuthNRequest
                     want_assertions_signed: true,  # enable the requirement of signed assertion
@@ -3271,8 +3270,8 @@ To implement signing:
         idp_sso_target_url: 'https://login.example.com/idp'
         issuer: 'https://gitlab.example.com'
         name_identifier_format: 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent'
-        certificate: '-----BEGIN CERTIFICATE-----\n<redacted>\n-----END CERTIFICATE-----'
-        private_key: '-----BEGIN PRIVATE KEY-----\n<redacted>\n-----END PRIVATE KEY-----'
+        certificate: "-----BEGIN CERTIFICATE-----\n<redacted>\n-----END CERTIFICATE-----"
+        private_key: "-----BEGIN PRIVATE KEY-----\n<redacted>\n-----END PRIVATE KEY-----"
         security:
           authn_requests_signed: true  # enable signature on AuthNRequest
           want_assertions_signed: true  # enable the requirement of signed assertion
@@ -3317,7 +3316,6 @@ To implement signing:
    1. Edit `docker-compose.yml`:
 
       ```yaml
-      version: "3.6"
       services:
         gitlab:
           environment:
@@ -3331,8 +3329,8 @@ To implement signing:
                            idp_sso_target_url: 'https://login.example.com/idp',
                            issuer: 'https://gitlab.example.com',
                            name_identifier_format: 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent',
-                           certificate: '-----BEGIN CERTIFICATE-----\n<redacted>\n-----END CERTIFICATE-----',
-                           private_key: '-----BEGIN PRIVATE KEY-----\n<redacted>\n-----END PRIVATE KEY-----',
+                           certificate: "-----BEGIN CERTIFICATE-----\n<redacted>\n-----END CERTIFICATE-----",
+                           private_key: "-----BEGIN PRIVATE KEY-----\n<redacted>\n-----END PRIVATE KEY-----",
                            security: {
                              authn_requests_signed: true,  # enable signature on AuthNRequest
                              want_assertions_signed: true,  # enable the requirement of signed assertion
@@ -3370,8 +3368,8 @@ To implement signing:
                         idp_sso_target_url: 'https://login.example.com/idp',
                         issuer: 'https://gitlab.example.com',
                         name_identifier_format: 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent',
-                        certificate: '-----BEGIN CERTIFICATE-----\n<redacted>\n-----END CERTIFICATE-----',
-                        private_key: '-----BEGIN PRIVATE KEY-----\n<redacted>\n-----END PRIVATE KEY-----',
+                        certificate: "-----BEGIN CERTIFICATE-----\n<redacted>\n-----END CERTIFICATE-----",
+                        private_key: "-----BEGIN PRIVATE KEY-----\n<redacted>\n-----END PRIVATE KEY-----",
                         security: {
                           authn_requests_signed: true,  # enable signature on AuthNRequest
                           want_assertions_signed: true,  # enable the requirement of signed assertion
@@ -3514,7 +3512,6 @@ To configure group SAML SSO:
 1. Edit `docker-compose.yml` to enable OmniAuth and the `group_saml` provider:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
        environment:

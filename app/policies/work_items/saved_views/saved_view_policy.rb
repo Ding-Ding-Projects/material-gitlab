@@ -3,7 +3,7 @@
 module WorkItems
   module SavedViews
     class SavedViewPolicy < BasePolicy
-      delegate { saved_view_container }
+      delegate { @subject.resource_parent }
 
       # Require users be logged in before they can create, read, update or delete saved views
       rule { anonymous }.prevent_all
@@ -14,7 +14,7 @@ module WorkItems
       # Only authors are granted access to shared views that are private
       rule { is_private & ~is_author }.prevent_all
 
-      # Only the author can change a shared saved view's visibility, regardless of role
+      # Only the author can change a shared saved view's visibility
       rule { ~is_author }.prevent :update_saved_view_visibility
 
       condition(:can_read_namespace) do
@@ -29,8 +29,16 @@ module WorkItems
         @subject.private?
       end
 
-      rule { ~can?(:_update_shared_saved_view) & ~is_author }.prevent :update_saved_view
-      rule { ~can?(:_delete_shared_saved_view) & ~is_author }.prevent :delete_saved_view
+      rule { ~can?(:_update_shared_saved_view) }.policy do
+        prevent :update_saved_view
+        prevent :update_saved_view_visibility
+      end
+
+      # Authors below Planner keep delete on their private views, since no one else can see or delete them.
+      rule { ~can?(:_delete_shared_saved_view) & ~is_private }.prevent :delete_saved_view
+
+      rule { can?(:update_saved_view) }.enable :update_work_item_saved_view
+      rule { can?(:delete_saved_view) }.enable :delete_work_item_saved_view
 
       rule { ~is_private }.policy do
         enable :read_saved_view
@@ -44,12 +52,10 @@ module WorkItems
         enable :reorder_saved_view
       end
 
-      private
-
-      def saved_view_container
-        namespace = @subject.namespace
-        namespace.is_a?(Group) ? namespace : namespace.project
-      end
+      rule { can?(:read_saved_view) }.enable :read_work_item_saved_view
+      rule { can?(:subscribe_saved_view) }.enable :subscribe_work_item_saved_view
+      rule { can?(:unsubscribe_saved_view) }.enable :unsubscribe_work_item_saved_view
+      rule { can?(:reorder_saved_view) }.enable :reorder_work_item_saved_view
     end
   end
 end

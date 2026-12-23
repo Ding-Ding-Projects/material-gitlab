@@ -2,6 +2,8 @@
 name: start_group_export
 description: Grants the ability to start a group export.
 deprecated: true
+replaced_by:
+  - create_export
 boundaries:
   - group
 available_for:

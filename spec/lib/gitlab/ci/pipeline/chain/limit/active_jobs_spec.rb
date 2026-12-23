@@ -32,7 +32,7 @@ RSpec.describe ::Gitlab::Ci::Pipeline::Chain::Limit::ActiveJobs do
   let(:step) { described_class.new(pipeline, command) }
   let(:limit) { 10 }
 
-  subject { step.perform! }
+  subject(:perform) { step.perform! }
 
   before do
     create(:plan_limits, plan: default_plan, ci_active_jobs: limit)
@@ -41,7 +41,7 @@ RSpec.describe ::Gitlab::Ci::Pipeline::Chain::Limit::ActiveJobs do
 
   shared_examples 'successful step' do
     it 'doest not fail the pipeline and does not interrupt the chain' do
-      subject
+      perform
 
       expect(pipeline).not_to be_failed
       expect(step).not_to be_break
@@ -55,7 +55,7 @@ RSpec.describe ::Gitlab::Ci::Pipeline::Chain::Limit::ActiveJobs do
     end
 
     it 'fails the pipeline with an error', :aggregate_failures do
-      subject
+      perform
 
       expect(pipeline).to be_failed
       expect(pipeline).to be_job_activity_limit_exceeded
@@ -65,7 +65,7 @@ RSpec.describe ::Gitlab::Ci::Pipeline::Chain::Limit::ActiveJobs do
     it 'logs the failure' do
       allow(Gitlab::AppLogger).to receive(:info)
 
-      subject
+      perform
 
       expect(Gitlab::AppLogger).to have_received(:info).with(
         class: described_class.name,
@@ -78,7 +78,7 @@ RSpec.describe ::Gitlab::Ci::Pipeline::Chain::Limit::ActiveJobs do
     end
 
     it 'breaks the chain' do
-      subject
+      perform
 
       expect(step).to be_break
     end

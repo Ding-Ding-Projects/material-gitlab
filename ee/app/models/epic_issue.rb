@@ -2,7 +2,6 @@
 
 class EpicIssue < ApplicationRecord
   include EpicTreeSorting
-  include EachBatch
   include AfterCommitQueue
   include Epics::MetadataCacheUpdate
 

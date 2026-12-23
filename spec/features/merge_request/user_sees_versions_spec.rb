@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe 'Merge request > User sees versions', :js, feature_category: :code_review_workflow do
-  include MergeRequestDiffHelpers
+  include RapidDiffsDiscussionHelpers
 
   let(:merge_request) do
     create(:merge_request).tap do |mr|
@@ -25,39 +25,33 @@ RSpec.describe 'Merge request > User sees versions', :js, feature_category: :cod
   end
 
   shared_examples 'allows commenting' do |file_name:, line_text:, comment:|
-    it do
-      page.within find_in_panel_by_scrolling('.diff-file', text: file_name) do
-        line_code_element = page.find('.diff-grid-row', text: line_text)
-        # scrolling to element's bottom is required in order for .hover action to work
-        # otherwise, the element could be hidden underneath a sticky header
-        scroll_to_panel_elements_bottom(line_code_element)
+    it 'shows a new diff line comment in the commented file' do
+      wait_for_requests
+      file = diff_file(file_name)
+      line_holder = file.find('[data-hunk-lines]', text: line_text, match: :first)
 
-        line_code_element.hover
-        find_by_testid('left-comment-button', visible: true).click
+      click_diff_line(line_holder)
+      next_discussion_row(line_holder).fill_in('note[note]', with: comment)
 
-        expect(page).to have_selector("form", count: 1)
+      click_button('Add comment now')
 
-        fill_in("note[note]", with: comment)
-        click_button('Add comment now')
+      wait_for_requests
 
-        wait_for_requests
-
-        expect(page).to have_content(comment)
-      end
+      expect(file).to have_text(comment)
     end
   end
 
   describe 'compare with the latest version' do
     it 'show the latest version of the diff' do
       page.within '.mr-version-dropdown' do
-        expect(page).to have_content 'latest version'
+        expect(page).to have_text 'latest version'
       end
 
-      expect(page).to have_content '8 files'
+      expect(page).to have_text '8 files'
     end
 
     it 'has the correct count for changes' do
-      expect(page).to have_content 'Changes 8'
+      expect(page).to have_text 'Changes 8'
     end
 
     it_behaves_like 'allows commenting',
@@ -75,7 +69,7 @@ RSpec.describe 'Merge request > User sees versions', :js, feature_category: :cod
 
       # Wait for the page to load
       page.within '.mr-version-dropdown' do
-        expect(page).to have_content 'version 1'
+        expect(page).to have_text 'version 1'
       end
     end
 
@@ -86,12 +80,12 @@ RSpec.describe 'Merge request > User sees versions', :js, feature_category: :cod
 
       page.within '.mr-version-dropdown' do
         shas = merge_request.merge_request_diffs.map { |diff| Commit.truncate_sha(diff.head_commit_sha) }
-        shas.each { |sha| expect(page).to have_content(sha) }
+        shas.each { |sha| expect(page).to have_text(sha) }
       end
     end
 
     it 'shows comments that were last relevant at that version' do
-      expect(page).to have_content '5 files'
+      expect(page).to have_text '5 files'
 
       position = build(:text_diff_position, :added,
         file: ".gitmodules",
@@ -105,7 +99,7 @@ RSpec.describe 'Merge request > User sees versions', :js, feature_category: :cod
       refresh
       wait_for_requests
 
-      expect(page).to have_css(".diffs .notes[data-discussion-id='#{outdated_diff_note.discussion_id}']")
+      expect(page).to have_css(".diffs [data-discussion-id='#{outdated_diff_note.discussion_id}']")
     end
 
     it_behaves_like 'allows commenting',
@@ -123,12 +117,12 @@ RSpec.describe 'Merge request > User sees versions', :js, feature_category: :cod
 
       # Wait for the page to load
       page.within '.mr-version-compare-dropdown' do
-        expect(page).to have_content 'version 1'
+        expect(page).to have_text 'version 1'
       end
     end
 
     it 'has the correct count for changes' do
-      expect(page).to have_content 'Changes 4'
+      expect(page).to have_text 'Changes 4'
     end
 
     it 'has a path with comparison context and shows comments that were last relevant at that version' do
@@ -138,13 +132,10 @@ RSpec.describe 'Merge request > User sees versions', :js, feature_category: :cod
         diff_id: merge_request_diff3.id,
         start_sha: '6f6d7e7ed97bb5f0054f2b1df789b39ca89b6ff9'
       )
-      expect(page).to have_content '4 files'
+      expect(page).to have_text '4 files'
 
-      additions_content = page.find('.diff-stats.is-compare-versions-header .diff-stats-group [data-testid="js-file-addition-line"]').text
-      deletions_content = page.find('.diff-stats.is-compare-versions-header .diff-stats-group [data-testid="js-file-deletion-line"]').text
-
-      expect(additions_content).to eq '15'
-      expect(deletions_content).to eq '6'
+      expect(find_by_testid('js-file-addition-line', match: :first)).to have_text('15', exact: true)
+      expect(find_by_testid('js-file-deletion-line', match: :first)).to have_text('6', exact: true)
 
       position = build(:text_diff_position,
         file: ".gitmodules",
@@ -162,24 +153,21 @@ RSpec.describe 'Merge request > User sees versions', :js, feature_category: :cod
       refresh
       wait_for_requests
 
-      expect(page).to have_css(".diffs .notes[data-discussion-id='#{outdated_diff_note.discussion_id}']")
+      expect(page).to have_css(".diffs [data-discussion-id='#{outdated_diff_note.discussion_id}']")
     end
 
     it 'show diff between new and old version' do
-      additions_content = page.find('.diff-stats.is-compare-versions-header .diff-stats-group [data-testid="js-file-addition-line"]').text
-      deletions_content = page.find('.diff-stats.is-compare-versions-header .diff-stats-group [data-testid="js-file-deletion-line"]').text
-
-      expect(page).to have_content '4 files'
-      expect(additions_content).to eq '15'
-      expect(deletions_content).to eq '6'
+      expect(page).to have_text '4 files'
+      expect(find_by_testid('js-file-addition-line', match: :first)).to have_text('15', exact: true)
+      expect(find_by_testid('js-file-deletion-line', match: :first)).to have_text('6', exact: true)
     end
 
     it 'returns to latest version when "Show latest version" button is clicked' do
       click_link 'Show latest version'
       page.within '.mr-version-dropdown' do
-        expect(page).to have_content 'latest version'
+        expect(page).to have_text 'latest version'
       end
-      expect(page).to have_content '8 files'
+      expect(page).to have_text '8 files'
     end
 
     it_behaves_like 'allows commenting',
@@ -214,50 +202,46 @@ RSpec.describe 'Merge request > User sees versions', :js, feature_category: :cod
     expect(changed_files).to eq(4)
   end
 
-  describe 'compare with same version' do
-    before do
-      page.within '.mr-version-compare-dropdown' do
-        find('.btn-default').click
-        click_link 'version 1'
-      end
-    end
-
-    it 'has 0 chages between versions' do
-      page.within '.mr-version-compare-dropdown' do
-        expect(find('.gl-dropdown-toggle')).to have_content 'version 1'
-      end
-
-      page.within '.mr-version-dropdown' do
-        find('.btn-default').click
-        click_link 'version 1'
-      end
-      expect(page).to have_content 'No changes between version 1 and version 1'
-    end
-  end
-
-  describe 'compare with newer version' do
+  describe 'picking a version that is not newer than the compared version' do
     before do
       page.within '.mr-version-compare-dropdown' do
         find('.btn-default').click
         click_link 'version 2'
       end
+
+      page.within '.mr-version-compare-dropdown' do
+        expect(page).to have_text 'version 2'
+      end
     end
 
-    it 'sets the compared versions to be the same' do
-      page.within '.mr-version-compare-dropdown' do
-        expect(find('.gl-dropdown-toggle')).to have_content 'version 2'
+    it 'compares the picked version with the target branch' do
+      page.within '.mr-version-dropdown' do
+        find('.btn-default').click
+        click_link 'version 2'
       end
 
+      page.within '.mr-version-compare-dropdown' do
+        expect(page).to have_text merge_request.target_branch
+      end
+
+      expect(page).to have_no_text('No changes between')
+      expect(page).to have_no_current_path(/start_sha/)
+    end
+
+    it 'offers only older versions to compare against' do
       page.within '.mr-version-dropdown' do
         find('.btn-default').click
         click_link 'version 1'
       end
 
       page.within '.mr-version-compare-dropdown' do
-        expect(page).to have_content 'version 1'
-      end
+        expect(page).to have_text merge_request.target_branch
 
-      expect(page).to have_content 'No changes between version 1 and version 1'
+        find('.btn-default').click
+
+        expect(page).to have_no_link('version 2')
+        expect(page).to have_no_link('version 3')
+      end
     end
   end
 
@@ -269,10 +253,10 @@ RSpec.describe 'Merge request > User sees versions', :js, feature_category: :cod
     end
 
     it 'only shows diffs from the commit' do
-      diff_commit_ids = find_all('.diff-file [data-commit-id]').pluck('data-commit-id')
+      diff_refs = find_all('diff-file').map { |file| Gitlab::Json::SafeParser.parse(file['data-file-data'])['diff_refs'] }
 
-      expect(diff_commit_ids).not_to be_empty
-      expect(diff_commit_ids).to all(eq(params[:commit_id]))
+      expect(diff_refs).not_to be_empty
+      expect(diff_refs.map { |refs| refs['head_sha'] }).to all(eq(params[:commit_id]))
     end
 
     it_behaves_like 'allows commenting',

@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Ai::AmazonQValidateCommandSourceService, feature_category: :ai_agents do
   let_it_be(:project) { create(:project) }
   let_it_be(:issue) { create(:issue, project: project) }
-  let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+  let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
 
   describe '#validate' do
     subject(:validate) { described_class.new(command: command, source: source).validate }

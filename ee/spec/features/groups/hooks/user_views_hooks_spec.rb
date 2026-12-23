@@ -7,13 +7,15 @@ RSpec.describe "User views hooks", feature_category: :webhooks do
   let_it_be(:hook) { create(:group_hook, group: group) }
   let_it_be(:user) { create(:user) }
 
-  before do
+  before_all do
     group.add_owner(user)
+  end
 
+  before do
     sign_in(user)
 
     visit(group_hooks_path(group))
   end
 
-  it { expect(page).to have_content(hook.url) }
+  it { expect(page).to have_text(hook.url) }
 end

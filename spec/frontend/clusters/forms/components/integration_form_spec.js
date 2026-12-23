@@ -1,27 +1,21 @@
 import { GlToggle, GlButton } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
-import Vue from 'vue';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
 import IntegrationForm from '~/clusters/forms/components/integration_form.vue';
-import { createStore } from '~/clusters/forms/stores/index';
-
-Vue.use(Vuex);
 
 describe('ClusterIntegrationForm', () => {
   let wrapper;
 
-  const defaultStoreValues = {
+  const defaultFormValues = {
     enabled: true,
     editable: true,
     environmentScope: '*',
     baseDomain: 'testDomain',
   };
 
-  const createWrapper = (storeValues = defaultStoreValues) => {
+  const createWrapper = (formValues = defaultFormValues) => {
     wrapper = shallowMount(IntegrationForm, {
-      store: createStore(storeValues),
       provide: {
+        ...formValues,
         autoDevopsHelpPath: 'topics/autodevops/_index',
         externalEndpointHelpPath: 'user/project/clusters/_index.md#base-domain',
       },
@@ -45,7 +39,7 @@ describe('ClusterIntegrationForm', () => {
 
     it('sets the envScope to default', () => {
       expect(findClusterEnvironmentScopeInput().attributes('value')).toBe(
-        defaultStoreValues.environmentScope,
+        defaultFormValues.environmentScope,
       );
     });
 
@@ -55,7 +49,7 @@ describe('ClusterIntegrationForm', () => {
 
     describe('when editable is false', () => {
       beforeEach(() => {
-        createWrapper({ ...defaultStoreValues, editable: false });
+        createWrapper({ ...defaultFormValues, editable: false });
       });
 
       it('disables toggle if editable is false', () => {
@@ -65,6 +59,14 @@ describe('ClusterIntegrationForm', () => {
       it('does not render the save button', () => {
         expect(findSubmitButton().exists()).toBe(false);
       });
+    });
+  });
+
+  describe.each(['testDomain', undefined])('with baseDomain %p', (baseDomain) => {
+    beforeEach(() => createWrapper({ ...defaultFormValues, baseDomain }));
+
+    it('disables the submit button on mount', () => {
+      expect(findSubmitButton().props('disabled')).toBe(true);
     });
   });
 
@@ -79,7 +81,7 @@ describe('ClusterIntegrationForm', () => {
     it('enables the submit button on changing input values', async () => {
       await findClusterEnvironmentScopeInput().vm.$emit(
         'input',
-        `${defaultStoreValues.environmentScope}1`,
+        `${defaultFormValues.environmentScope}1`,
       );
       expect(findSubmitButton().props('disabled')).toBe(false);
     });

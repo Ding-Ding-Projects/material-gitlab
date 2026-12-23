@@ -1,3 +1,4 @@
+# @feature_category: virtual_registry
 query getMavenUpstreamCacheEntriesCount(
   $id: VirtualRegistriesPackagesMavenUpstreamID!
   $search: String

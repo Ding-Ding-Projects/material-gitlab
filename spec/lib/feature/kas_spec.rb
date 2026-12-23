@@ -3,11 +3,11 @@
 require 'spec_helper'
 
 RSpec.describe Feature::Kas, feature_category: :deployment_management do
-  let_it_be(:cluster) { create(:cluster_agent) }
-  let_it_be(:cluster_2) { create(:cluster_agent) }
+  let(:cluster) { build_stubbed(:cluster_agent) }
+  let(:cluster_2) { build_stubbed(:cluster_agent) }
 
-  let_it_be(:project) { cluster.project }
-  let_it_be(:project_2) { cluster_2.project }
+  let(:project) { cluster.project }
+  let(:project_2) { cluster_2.project }
 
   before do
     allow(Feature::Definition).to receive(:get).and_call_original
@@ -65,8 +65,8 @@ RSpec.describe Feature::Kas, feature_category: :deployment_management do
   end
 
   describe ".server_feature_flags_for_grpc_request" do
-    let(:group) { create(:group) }
-    let(:user) { create(:user) }
+    let(:group) { build_stubbed(:group) }
+    let(:user) { build_stubbed(:user) }
 
     before do
       stub_feature_flags(
@@ -114,7 +114,7 @@ RSpec.describe Feature::Kas, feature_category: :deployment_management do
           'kas-feature-group-flag' => 'false'
         )
 
-        expect(described_class.server_feature_flags_for_grpc_request(user: create(:user))).to eq(
+        expect(described_class.server_feature_flags_for_grpc_request(user: build_stubbed(:user))).to eq(
           'kas-feature-global-flag' => 'true',
           'kas-feature-project-flag' => 'false',
           'kas-feature-user-flag' => 'false',
@@ -132,7 +132,7 @@ RSpec.describe Feature::Kas, feature_category: :deployment_management do
           'kas-feature-group-flag' => 'true'
         )
 
-        expect(described_class.server_feature_flags_for_grpc_request(group: create(:group))).to eq(
+        expect(described_class.server_feature_flags_for_grpc_request(group: build_stubbed(:group))).to eq(
           'kas-feature-global-flag' => 'true',
           'kas-feature-project-flag' => 'false',
           'kas-feature-user-flag' => 'false',
@@ -182,8 +182,8 @@ RSpec.describe Feature::Kas, feature_category: :deployment_management do
   end
 
   describe ".server_feature_flags_for_http_response" do
-    let(:group) { create(:group) }
-    let(:user) { create(:user) }
+    let(:group) { build_stubbed(:group) }
+    let(:user) { build_stubbed(:user) }
 
     before do
       stub_feature_flags(
@@ -231,7 +231,7 @@ RSpec.describe Feature::Kas, feature_category: :deployment_management do
           'group_flag' => 'false'
         )
 
-        expect(described_class.server_feature_flags_for_http_response(user: create(:user))).to eq(
+        expect(described_class.server_feature_flags_for_http_response(user: build_stubbed(:user))).to eq(
           'global_flag' => 'true',
           'project_flag' => 'false',
           'user_flag' => 'false',
@@ -249,7 +249,7 @@ RSpec.describe Feature::Kas, feature_category: :deployment_management do
           'group_flag' => 'true'
         )
 
-        expect(described_class.server_feature_flags_for_http_response(group: create(:group))).to eq(
+        expect(described_class.server_feature_flags_for_http_response(group: build_stubbed(:group))).to eq(
           'global_flag' => 'true',
           'project_flag' => 'false',
           'user_flag' => 'false',
@@ -299,7 +299,7 @@ RSpec.describe Feature::Kas, feature_category: :deployment_management do
   end
 
   describe ".user_actor" do
-    let(:user) { create(:user) }
+    let(:user) { build_stubbed(:user) }
 
     context 'when user is passed in' do
       it 'returns a actor wrapper from user' do
@@ -329,7 +329,7 @@ RSpec.describe Feature::Kas, feature_category: :deployment_management do
   end
 
   describe ".project_actor" do
-    let_it_be(:project) { create(:project) }
+    let(:project) { build_stubbed(:project) }
 
     context 'when project is passed in' do
       it 'returns a actor wrapper from project' do
@@ -345,8 +345,8 @@ RSpec.describe Feature::Kas, feature_category: :deployment_management do
   end
 
   describe ".group_actor" do
-    let_it_be(:group) { create(:group) }
-    let_it_be(:project) { create(:project, group: group) }
+    let(:group) { build_stubbed(:group) }
+    let(:project) { build_stubbed(:project, group: group) }
 
     context 'when project is passed in' do
       it "returns a actor wrapper from project's group" do

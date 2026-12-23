@@ -70,7 +70,7 @@ module EE
           })
         end
 
-        if project.auto_duo_code_review_settings_available?
+        if ::Gitlab::Duo::CodeReview.automatic_review_available?(project)
           settings.push({
             text: s_("DuoCodeReview|GitLab Duo Code Review"),
             href: project_settings_merge_requests_path(project, anchor: 'merge-request-duo-code-review-settings')

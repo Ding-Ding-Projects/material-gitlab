@@ -39,8 +39,8 @@ RSpec.describe Auth::ContainerRegistryAuthenticationService, feature_category: :
         stub_licensed_features(group_ip_restriction: true)
       end
 
-      context 'group with restriction' do
-        context 'address is within the range' do
+      context 'with group restriction' do
+        context 'when address is within the range' do
           before_all do
             create(:ip_restriction, group: group, range: '192.168.0.0/24')
           end
@@ -48,7 +48,7 @@ RSpec.describe Auth::ContainerRegistryAuthenticationService, feature_category: :
           it_behaves_like 'a container registry auth service'
         end
 
-        context 'address is outside the range' do
+        context 'when address is outside the range' do
           before_all do
             create(:ip_restriction, group: group, range: '10.0.0.0/8')
           end
@@ -85,7 +85,7 @@ RSpec.describe Auth::ContainerRegistryAuthenticationService, feature_category: :
       stub_maintenance_mode_setting(true)
     end
 
-    context 'allows developer to pull images' do
+    context 'when developer pulls images' do
       let(:current_params) do
         { scopes: ["repository:#{project.full_path}:pull"] }
       end
@@ -93,7 +93,7 @@ RSpec.describe Auth::ContainerRegistryAuthenticationService, feature_category: :
       it_behaves_like 'a pullable'
     end
 
-    context 'does not allow developer to push images' do
+    context 'when developer pushes images' do
       let(:current_params) do
         { scopes: ["repository:#{project.full_path}:push"] }
       end
@@ -102,7 +102,7 @@ RSpec.describe Auth::ContainerRegistryAuthenticationService, feature_category: :
       it_behaves_like 'logs an auth warning', ['push']
     end
 
-    context 'does not allow developer to delete images' do
+    context 'when developer deletes images' do
       let(:current_params) do
         { scopes: ["repository:#{project.full_path}:delete"] }
       end
@@ -214,15 +214,15 @@ RSpec.describe Auth::ContainerRegistryAuthenticationService, feature_category: :
             code: 'DENIED',
             message: format(
               _("Your action has been rejected because the namespace storage limit has been reached. " \
-              "For more information, " \
-              "visit %{doc_url}."),
+                "For more information, " \
+                "visit %{doc_url}."),
               doc_url: Rails.application.routes.url_helpers.help_page_url('user/storage_usage_quotas.md')
             )
           )
         end
       end
 
-      context 'does not allow developer to push images' do
+      context 'when developer pushes images' do
         context 'when only pushing an image' do
           let(:current_params) do
             { scopes: ["repository:#{project.full_path}:push"] }
@@ -244,7 +244,7 @@ RSpec.describe Auth::ContainerRegistryAuthenticationService, feature_category: :
         end
       end
 
-      context 'allows developers to pull images' do
+      context 'when developer pulls images' do
         let(:current_params) do
           { scopes: ["repository:#{project.full_path}:pull"] }
         end
@@ -252,7 +252,7 @@ RSpec.describe Auth::ContainerRegistryAuthenticationService, feature_category: :
         it_behaves_like 'a pullable'
       end
 
-      context 'allows maintainers to delete images' do
+      context 'when maintainer deletes images' do
         before_all do
           project.add_maintainer(current_user)
         end
@@ -264,8 +264,13 @@ RSpec.describe Auth::ContainerRegistryAuthenticationService, feature_category: :
     context 'when there is no project' do
       let(:project) { nil }
 
+      subject(:auth_response) do
+        described_class.new(current_project, current_user, current_params)
+          .execute(authentication_abilities: authentication_abilities)
+      end
+
       it 'does not return a storage error' do
-        expect(subject[:errors]).to be_nil
+        expect(auth_response[:errors]).to be_nil
       end
     end
   end

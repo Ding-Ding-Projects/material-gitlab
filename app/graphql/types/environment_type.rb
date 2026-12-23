@@ -3,6 +3,7 @@
 module Types
   class EnvironmentType < BaseObject
     graphql_name 'Environment'
+    feature_category :environment_management
     description 'Describes where code is deployed for a project'
 
     present_using ::EnvironmentPresenter

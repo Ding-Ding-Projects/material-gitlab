@@ -2,7 +2,6 @@
 
 module BaseServiceUtility
   extend ActiveSupport::Concern
-  include Gitlab::Allowable
 
   ### Convenience service methods
 

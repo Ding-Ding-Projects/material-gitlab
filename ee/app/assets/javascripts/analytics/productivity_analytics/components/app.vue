@@ -16,7 +16,6 @@ import { getDataZoomOption } from '~/analytics/shared/utils';
 import dateFormat from '~/lib/dateformat';
 import { beginOfDayTime, endOfDayTime } from '~/lib/utils/datetime_utility';
 import UrlSync from '~/vue_shared/components/url_sync.vue';
-import featureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import Scatterplot from '../../shared/components/scatterplot.vue';
 import {
   chartKeys,
@@ -44,8 +43,6 @@ export default {
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [featureFlagsMixin()],
-  expose: ['fetchChartData'],
   props: {
     emptyStateSvgPath: {
       type: String,
@@ -56,6 +53,7 @@ export default {
       required: true,
     },
   },
+  expose: ['fetchChartData'],
   data() {
     return {
       chartKeys,
@@ -222,7 +220,7 @@ export default {
           :y-axis-title="__('Merge requests')"
           :x-axis-title="__('Days')"
           x-axis-type="category"
-          @chartItemClicked="onMainChartItemClicked"
+          @chart-item-clicked="onMainChartItemClicked"
         />
       </metric-chart>
 

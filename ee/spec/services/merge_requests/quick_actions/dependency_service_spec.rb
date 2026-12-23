@@ -5,8 +5,10 @@ require 'spec_helper'
 RSpec.describe MergeRequests::QuickActions::DependencyService, feature_category: :code_review_workflow do
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project, developers: user) }
-  let_it_be(:merge_request) { create(:merge_request, source_project: project) }
-  let_it_be(:other_merge_request) { create(:merge_request, :unique_branches, source_project: project) }
+  let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
+  let_it_be(:other_merge_request) do
+    create(:merge_request, :skip_diff_creation, :unique_branches, source_project: project)
+  end
 
   subject(:service) { described_class.new(merge_request, user, project) }
 
@@ -135,7 +137,7 @@ RSpec.describe MergeRequests::QuickActions::DependencyService, feature_category:
     end
 
     context 'when no block exists' do
-      let_it_be(:unlinked_mr) { create(:merge_request, :unique_branches, source_project: project) }
+      let_it_be(:unlinked_mr) { create(:merge_request, :skip_diff_creation, :unique_branches, source_project: project) }
 
       it 'does nothing' do
         expect { service.destroy_link(unlinked_mr) }

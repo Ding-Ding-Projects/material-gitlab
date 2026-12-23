@@ -19,7 +19,7 @@ RSpec.describe BulkImports::Projects::Pipelines::PushRulePipeline, feature_categ
       'max_file_size' => 1,
       'deny_delete_tag' => true,
       'member_check' => true,
-      'is_sample' => true,
+      'is_sample' => true, # legacy key older sources still send; dropped on import
       'prevent_secrets' => true,
       'reject_unsigned_commits' => true,
       'commit_committer_check' => true,
@@ -41,7 +41,7 @@ RSpec.describe BulkImports::Projects::Pipelines::PushRulePipeline, feature_categ
 
       imported_push_rule = project.push_rule
 
-      push_rule.each_pair do |key, value|
+      push_rule.except('is_sample').each_pair do |key, value|
         expect(imported_push_rule.public_send(key)).to eq(value)
       end
     end

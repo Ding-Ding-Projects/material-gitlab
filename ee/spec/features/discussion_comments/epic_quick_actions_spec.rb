@@ -16,23 +16,23 @@ RSpec.describe 'Epic quick actions', :js, feature_category: :team_planning do
     visit group_epic_path(group, epic)
   end
 
-  context 'note with a quick action' do
+  context 'when note has a quick action' do
     it 'previews a note with quick action' do
       fill_in('Add a reply', with: '/title New Title')
       click_button 'Preview'
 
-      expect(page).to have_content('Changes the title to "New Title".')
+      expect(page).to have_text('Changes the title to "New Title".')
     end
 
     it 'executes the quick action' do
       fill_in('Add a reply', with: '/title New Title')
       click_button 'Comment'
 
-      expect(page).to have_content('Changed the title to "New Title".')
+      expect(page).to have_text('Changed the title to "New Title".')
 
       page.refresh
 
-      expect(page).to have_content('New Title')
+      expect(page).to have_text('New Title')
     end
   end
 end

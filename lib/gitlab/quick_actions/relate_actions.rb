@@ -32,6 +32,8 @@ module Gitlab
 
         desc { _("Remove linked item") }
         explanation do |item|
+          next if item.nil?
+
           format(_('Removes linked item %{ref}.'), ref: dependency_service.format_ref(item))
         end
         execution_message do |item|
@@ -44,7 +46,7 @@ module Gitlab
           dependency_service.parse_params(item_param).first
         end
         command :unlink do |item|
-          next if dependency_service.destroy_link(item)
+          next if item && dependency_service.destroy_link(item)
 
           @execution_message[:unlink] = _('No linked item matches the provided parameter.')
         end

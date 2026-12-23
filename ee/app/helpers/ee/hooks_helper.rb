@@ -5,7 +5,7 @@ module EE
     extend ::Gitlab::Utils::Override
 
     override :test_hook_path
-    def test_hook_path(hook, trigger)
+    def test_hook_path(hook, trigger, organization: nil)
       if hook.is_a?(GroupHook)
         test_group_hook_path(hook.group, hook, trigger: trigger)
       else
@@ -14,7 +14,7 @@ module EE
     end
 
     override :edit_hook_path
-    def edit_hook_path(hook)
+    def edit_hook_path(hook, organization: nil)
       if hook.is_a?(GroupHook)
         edit_group_hook_path(hook.group, hook)
       else
@@ -23,7 +23,7 @@ module EE
     end
 
     override :destroy_hook_path
-    def destroy_hook_path(hook)
+    def destroy_hook_path(hook, organization: nil)
       if hook.is_a?(GroupHook)
         group_hook_path(hook.group, hook)
       else
@@ -32,7 +32,7 @@ module EE
     end
 
     override :hook_log_path
-    def hook_log_path(hook, hook_log)
+    def hook_log_path(hook, hook_log, organization: nil)
       if hook.is_a?(GroupHook)
         hook_log.present.details_path
       else

@@ -10,7 +10,6 @@ RSpec.describe Search::ProjectService, feature_category: :global_search do
 
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project, :public) }
-  let_it_be(:group) { create(:group) }
 
   before do
     stub_ee_application_setting(elasticsearch_search: true, elasticsearch_indexing: true)
@@ -109,10 +108,12 @@ RSpec.describe Search::ProjectService, feature_category: :global_search do
     let(:anonymous_user) { false }
     let(:source) { nil }
 
+    before_all do
+      zoekt_ensure_namespace_indexed!(project.root_namespace)
+    end
+
     before do
       allow(project).to receive(:search_code_with_zoekt?).and_return(search_code_with_zoekt)
-      zoekt_ensure_namespace_indexed!(project.root_namespace)
-
       allow(service).to receive(:zoekt_nodes).and_return zoekt_nodes
     end
 
@@ -142,6 +143,129 @@ RSpec.describe Search::ProjectService, feature_category: :global_search do
         expect(service.use_zoekt?).to be(false)
         expect(service.execute).not_to be_kind_of(::Search::Zoekt::SearchResults)
       end
+
+      it 'does not queue indexing' do
+        expect(::Search::Zoekt::FallbackIndexingTaskWorker).not_to receive(:perform_async)
+
+        service.use_zoekt?
+      end
+    end
+
+    context 'when no Zoekt node has the project' do
+      let(:zoekt_nodes) { Search::Zoekt::Node.none }
+
+      before do
+        allow(project).to receive(:empty_repo?).and_return(false)
+      end
+
+      it 'falls back and queues indexing once' do
+        expect(::Search::Zoekt::FallbackIndexingTaskWorker).to receive(:perform_async).with(project.id).once
+
+        expect(service.use_zoekt?).to be(false)
+        expect(service.search_type).not_to eq('zoekt')
+      end
+
+      it 'queues indexing in the organization context of the project' do
+        expect(::Search::Zoekt::FallbackIndexingTaskWorker).to receive(:perform_async).with(project.id) do
+          expect(Gitlab::ApplicationContext.current).to include(
+            'meta.project' => project.full_path,
+            'meta.organization_id' => project.organization_id
+          )
+        end
+
+        service.use_zoekt?
+      end
+
+      it 'logs the queued indexing' do
+        allow(::Search::Zoekt::FallbackIndexingTaskWorker).to receive(:perform_async).and_return('jid')
+        logger = ::Search::Zoekt::Logger.build
+        allow(::Search::Zoekt::Logger).to receive(:build).and_return(logger)
+
+        expect(logger).to receive(:info).with(hash_including(
+          'message' => 'Queued indexing for project without Zoekt repository on search fallback',
+          Labkit::Fields::GL_PROJECT_ID => project.id
+        ))
+
+        service.use_zoekt?
+      end
+
+      it 'does not log when the job was deduplicated' do
+        allow(::Search::Zoekt::FallbackIndexingTaskWorker).to receive(:perform_async).and_return(nil)
+        logger = ::Search::Zoekt::Logger.build
+        allow(::Search::Zoekt::Logger).to receive(:build).and_return(logger)
+
+        expect(logger).not_to receive(:info)
+
+        service.use_zoekt?
+      end
+
+      context 'when the project already has a Zoekt repository' do
+        before do
+          index = Search::Zoekt::Index.find_by!(namespace_id: project.root_ancestor.id)
+          create(:zoekt_repository, project: project, zoekt_index: index)
+        end
+
+        it 'does not queue indexing' do
+          expect(::Search::Zoekt::FallbackIndexingTaskWorker).not_to receive(:perform_async)
+
+          expect(service.use_zoekt?).to be(false)
+        end
+      end
+
+      context 'when the only Zoekt repository of the project is in another root namespace' do
+        before do
+          create(:zoekt_repository, project: project, state: :ready)
+        end
+
+        it 'falls back and queues indexing', :aggregate_failures do
+          expect(::Search::Zoekt::FallbackIndexingTaskWorker).to receive(:perform_async).with(project.id).once
+
+          expect(service.use_zoekt?).to be(false)
+        end
+      end
+
+      context 'when no replica of the root namespace is ready' do
+        before do
+          Search::Zoekt::Replica.for_namespace(project.root_ancestor.id).update_all(state: :pending)
+        end
+
+        it 'does not queue indexing' do
+          expect(::Search::Zoekt::FallbackIndexingTaskWorker).not_to receive(:perform_async)
+
+          expect(service.use_zoekt?).to be(false)
+        end
+      end
+
+      context 'when the project repository is empty' do
+        before do
+          allow(project).to receive(:empty_repo?).and_return(true)
+        end
+
+        it 'searches with Zoekt and returns no results without queueing indexing', :aggregate_failures do
+          expect(::Search::Zoekt::FallbackIndexingTaskWorker).not_to receive(:perform_async)
+          expect(::Gitlab::Search::Zoekt::Client).not_to receive(:search)
+
+          expect(service.use_zoekt?).to be(true)
+          expect(service.search_type).to eq('zoekt')
+          results = service.execute
+          expect(results).to be_kind_of(::Search::Zoekt::SearchResults)
+          expect(results.formatted_count('blobs')).to eq('0')
+          expect(results.objects('blobs')).to be_empty
+          expect(results.failed?).to be(false)
+        end
+      end
+
+      context 'when Zoekt indexing is not enabled' do
+        before do
+          allow(::Search::Zoekt).to receive(:licensed_and_indexing_enabled?).and_return(false)
+        end
+
+        it 'does not queue the fallback indexing worker' do
+          expect(::Search::Zoekt::FallbackIndexingTaskWorker).not_to receive(:perform_async)
+
+          expect(service.use_zoekt?).to be(false)
+        end
+      end
     end
 
     context 'when project is archived' do
@@ -158,6 +282,23 @@ RSpec.describe Search::ProjectService, feature_category: :global_search do
         ).and_call_original
         result = service.execute
         expect(result).to be_kind_of(::Search::Zoekt::SearchResults)
+      end
+    end
+
+    context 'when num_context_lines is requested' do
+      let(:service) do
+        described_class.new(user, project, search: 'foobar', scope: scope, num_context_lines: 7)
+      end
+
+      it 'forwards the value to the search results' do
+        expect(Search::Zoekt::SearchResults).to receive(:new).with(
+          user,
+          'foobar',
+          nil,
+          hash_including(filters: hash_including(num_context_lines: 7))
+        ).and_call_original
+
+        expect(service.execute).to be_kind_of(::Search::Zoekt::SearchResults)
       end
     end
 
@@ -277,17 +418,27 @@ RSpec.describe Search::ProjectService, feature_category: :global_search do
     context 'with issues' do
       let(:scope) { 'issues' }
 
-      let!(:old_result) { create(:work_item, project: project, title: 'sorted old', created_at: 1.month.ago) }
-      let!(:new_result) { create(:work_item, project: project, title: 'sorted recent', created_at: 1.day.ago) }
-      let!(:very_old_result) { create(:work_item, project: project, title: 'sorted very old', created_at: 1.year.ago) }
+      let_it_be(:old_result) { create(:work_item, project: project, title: 'sorted old', created_at: 1.month.ago) }
+      let_it_be(:new_result) { create(:work_item, project: project, title: 'sorted recent', created_at: 1.day.ago) }
+      let_it_be(:very_old_result) do
+        create(:work_item, project: project, title: 'sorted very old', created_at: 1.year.ago)
+      end
 
-      let!(:old_updated) { create(:work_item, project: project, title: 'updated old', updated_at: 1.month.ago) }
-      let!(:new_updated) { create(:work_item, project: project, title: 'updated recent', updated_at: 1.day.ago) }
-      let!(:very_old_updated) do
+      let_it_be(:old_updated) { create(:work_item, project: project, title: 'updated old', updated_at: 1.month.ago) }
+      let_it_be(:new_updated) { create(:work_item, project: project, title: 'updated recent', updated_at: 1.day.ago) }
+      let_it_be(:very_old_updated) do
         create(:work_item, project: project, title: 'updated very old', updated_at: 1.year.ago)
       end
 
       before do
+        Elastic::ProcessInitialBookkeepingService.track!(
+          old_result,
+          new_result,
+          very_old_result,
+          old_updated,
+          new_updated,
+          very_old_updated
+        )
         ensure_elasticsearch_index!
       end
 
@@ -464,9 +615,23 @@ RSpec.describe Search::ProjectService, feature_category: :global_search do
   describe '#zoekt_nodes' do
     subject(:service) { described_class.new(user, project, scope: 'blobs') }
 
-    it 'calls on Node.searchable_for_project' do
-      expect(Search::Zoekt::Node).to receive(:searchable_for_project).with(project).and_return(:result)
+    it 'calls on Node.searchable_for_project with the project root namespace' do
+      expect(Search::Zoekt::Node).to receive(:searchable_for_project)
+        .with(project, root_namespace_id: project.root_ancestor.id).and_return(:result)
       expect(service.zoekt_nodes).to eq(:result)
+    end
+
+    context 'when the only ready copy of the repository is in another root namespace' do
+      let_it_be(:other_namespace_index) { create(:zoekt_index) }
+
+      before do
+        create(:zoekt_repository, project: project, zoekt_index: other_namespace_index, state: :ready)
+      end
+
+      it 'has no node available for search', :aggregate_failures do
+        expect(other_namespace_index.namespace_id).not_to eq(project.root_ancestor.id)
+        expect(service.zoekt_nodes).to be_empty
+      end
     end
   end
 

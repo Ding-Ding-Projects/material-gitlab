@@ -41,4 +41,40 @@ RSpec.describe Groups::Settings::AccessTokensController, feature_category: :syst
       end
     end
   end
+
+  describe 'GET /:namespace/-/settings/access_tokens', :saas do
+    let(:premium_plan) { Hashie::Mash.new(code: ::Plan::PREMIUM, id: 2, name: 'Premium') }
+
+    subject(:request) { get group_settings_access_tokens_path(resource) }
+
+    before do
+      # Free tier: token creation is unavailable, so the upsell branch renders.
+      stub_licensed_features(resource_access_token: false)
+      allow_next_instance_of(GitlabSubscriptions::FetchSubscriptionPlansService) do |service|
+        allow(service).to receive(:execute).and_return([premium_plan])
+      end
+    end
+
+    it 'renders the premium offer card and suppresses the legacy notice' do
+      request
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(response.body).to include('Try group access tokens with Premium')
+      expect(response.body).not_to include(s_('AccessTokens|Group access token creation is disabled in this group'))
+    end
+
+    context 'when GitLab.com subscriptions are unavailable' do
+      before do
+        stub_saas_features(gitlab_com_subscriptions: false)
+      end
+
+      it 'renders the legacy notice and not the card' do
+        request
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response.body).to include(s_('AccessTokens|Group access token creation is disabled in this group'))
+        expect(response.body).not_to include('Try group access tokens with Premium')
+      end
+    end
+  end
 end

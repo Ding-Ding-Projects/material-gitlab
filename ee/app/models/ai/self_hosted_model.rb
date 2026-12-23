@@ -10,6 +10,10 @@ module Ai
     RELEASE_STATE_BETA = 'BETA'
     RELEASE_STATE_EXPERIMENTAL = 'EXPERIMENTAL'
 
+    # Matches arn:aws:iam::<12 digit account>:role/<optional/path/>role-name. Role names cannot contain
+    # a slash and are at most 64 characters. Also accepts the aws-cn and aws-us-gov partitions.
+    IAM_ROLE_ARN_REGEX = %r{\Aarn:aws(-cn|-us-gov)?:iam::\d{12}:role/(?:[\w+=,.@-]+/)*[\w+=,.@-]{1,64}\z}
+
     MODELS_RELEASE_STATE = {
       mistral: RELEASE_STATE_GA,
       llama3: RELEASE_STATE_BETA,
@@ -31,6 +35,11 @@ module Ai
     validates :endpoint, addressable_url: true, if: :validate_api_endpoint?
     validates :name, presence: true, uniqueness: true
     validates :identifier, length: { maximum: 255 }, allow_nil: true
+    validates :iam_role, length: { maximum: 2048 }, allow_nil: true
+    validates :iam_role, format: { with: IAM_ROLE_ARN_REGEX, message: 'must be a valid IAM role ARN' },
+      allow_blank: true, if: :bedrock?
+    validates :iam_role, absence: { message: 'can only be set for the Amazon Bedrock provider' }, unless: :bedrock?
+    validates :iam_role, absence: { message: 'cannot be set together with an API key' }, if: :bedrock_with_api_token?
 
     scope :ga_models, -> { where(model: ga_model_families) }
 
@@ -84,6 +93,13 @@ module Ai
       identifier.presence || model.to_s
     end
 
+    # AI Gateway rejects an IAM role combined with an API key.
+    def iam_role_metadata
+      return {} unless bedrock? && iam_role.present? && api_token.blank?
+
+      { iam_role: iam_role }
+    end
+
     def to_model_selection
       { ref: model_ref, name: name }
     end
@@ -96,11 +112,11 @@ module Ai
       release_state == RELEASE_STATE_GA
     end
 
-    def unsupported_family_for_duo_agent_platform_code_review?
-      %w[gpt general claude_3 qwen].exclude?(model)
-    end
-
     private
+
+    def bedrock_with_api_token?
+      bedrock? && api_token.present?
+    end
 
     def validate_api_endpoint?
       api? && endpoint.present?

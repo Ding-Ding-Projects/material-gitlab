@@ -73,10 +73,6 @@ module PolicyActor
     false
   end
 
-  def can?(action, subject = :global)
-    Ability.allowed?(self, action, subject)
-  end
-
   def preferred_language
     nil
   end
@@ -105,9 +101,9 @@ module PolicyActor
     false
   end
 
-  def ai_service_account?
+  def composite_ai_service_account?
     false
   end
 end
 
-PolicyActor.prepend_mod_with('PolicyActor')
+PolicyActor.prepend_mod

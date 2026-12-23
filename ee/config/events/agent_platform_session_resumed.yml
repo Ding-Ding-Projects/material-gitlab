@@ -15,6 +15,23 @@ additional_properties:
     description: Environment, eg. web
   value:
     description: Session id
+  verification_run:
+    description: Whether the session is a functional verification run, not real user activity. Verification runs are not billed.
+  resume_duration_seconds:
+    description: >-
+      Seconds from the creation of the session's latest CI workload to the runner reporting that
+      the session resumed. Clamped to 0 if the workload timestamp is in the future. Only sent for
+      sessions that run in CI and have a previous workload, so Chat and CLI sessions never include it.
+  trigger_source:
+    description: What started the session. One of human, system, scheduled, verification, flow.
+  parent_workflow_id:
+    description: Session id of the parent session. Only set for a session started by another session.
+  work_item_id:
+    description: ID of the issue or work item the session works on. Only set when the session has one.
+  merge_request_id:
+    description: ID of the merge request the session works on. Only set when the session has one.
+  ai_catalog_item_id:
+    description: ID of the AI Catalog item the session runs. Only set when the session runs a catalog item.
 product_group: agent_execution
 product_categories:
 - duo_agent_platform

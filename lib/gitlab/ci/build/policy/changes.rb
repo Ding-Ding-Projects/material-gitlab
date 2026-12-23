@@ -9,7 +9,7 @@ module Gitlab
             @globs = Array(globs)
           end
 
-          def satisfied_by?(pipeline, context)
+          def satisfied_by?(pipeline, _context)
             return true if pipeline.modified_paths.nil?
 
             pipeline.modified_paths.any? do |path|

@@ -1,13 +1,13 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import VueRouter from 'vue-router';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import BoardApp from '~/boards/components/board_app.vue';
 import { TYPE_ISSUE, NAMESPACE_GROUP, NAMESPACE_PROJECT } from '~/issues/constants';
 import {
   navigationType,
   isLoggedIn,
-  parseBoolean,
   convertObjectPropsToCamelCase,
 } from '~/lib/utils/common_utils';
 import { queryToObject } from '~/lib/utils/url_utility';
@@ -61,15 +61,8 @@ const apolloProvider = new VueApollo({
 });
 
 function mountBoardApp(el) {
-  const {
-    boardId,
-    fullPath,
-    rootPath,
-    wiHasScopedLabelsFeature,
-    wiGroupPath,
-    wiCanAdminLabel,
-    hasCustomFieldsFeature,
-  } = el.dataset;
+  const { boardId, fullPath, rootPath, wiGroupPath, wiCanCreateLabel, hasCustomFieldsFeature } =
+    el.dataset;
 
   const rawFilterParams = queryToObject(window.location.search, { gatherArrays: true });
 
@@ -79,7 +72,7 @@ function mountBoardApp(el) {
 
   const boardType = el.dataset.parent;
 
-  initVueApp({
+  return initVueApp({
     el,
     name: 'BoardAppRoot',
     router: new VueRouter(),
@@ -92,6 +85,7 @@ function mountBoardApp(el) {
       groupPath: wiGroupPath,
       initialFilterParams,
       boardBaseUrl: el.dataset.boardBaseUrl,
+      workItemBoardViewUrl: el.dataset.workItemBoardViewUrl,
       boardType,
       isGroup: boardType === NAMESPACE_GROUP,
       isGroupBoard: boardType === NAMESPACE_GROUP,
@@ -113,7 +107,7 @@ function mountBoardApp(el) {
       canAdminBoard: parseBoolean(el.dataset.canAdminBoard),
       allowLabelCreate: parseBoolean(el.dataset.canUpdate),
       isSignedIn: isLoggedIn(),
-      canAdminLabel: parseBoolean(wiCanAdminLabel),
+      canCreateLabel: parseBoolean(wiCanCreateLabel),
       // Features
       epicFeatureAvailable: parseBoolean(el.dataset.epicFeatureAvailable),
       iterationFeatureAvailable: parseBoolean(el.dataset.iterationFeatureAvailable),
@@ -128,7 +122,7 @@ function mountBoardApp(el) {
       multipleIssueBoardsAvailable: parseBoolean(el.dataset.multipleBoardsAvailable),
       scopedIssueBoardFeatureEnabled: parseBoolean(el.dataset.scopedIssueBoardFeatureEnabled),
       allowSubEpics: false,
-      hasScopedLabelsFeature: parseBoolean(wiHasScopedLabelsFeature),
+      hasScopedLabelsFeature: parseBoolean(el.dataset.scopedLabels),
       hasSubepicsFeature: parseBoolean(el.dataset.subEpicsFeatureAvailable),
       hasLinkedItemsEpicsFeature: parseBoolean(el.dataset.hasLinkedItemsEpicsFeature),
       hasCustomFieldsFeature: parseBoolean(hasCustomFieldsFeature),
@@ -152,5 +146,5 @@ export default () => {
     }
   });
 
-  mountBoardApp($boardApp);
+  return mountBoardApp($boardApp);
 };

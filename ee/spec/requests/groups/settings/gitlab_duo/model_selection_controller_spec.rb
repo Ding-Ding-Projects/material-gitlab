@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Groups::Settings::GitlabDuo::ModelSelectionController, type: :request, feature_category: :ai_abstraction_layer do
+RSpec.describe Groups::Settings::GitlabDuo::ModelSelectionController, :saas_gitlab_com_subscriptions, feature_category: :ai_abstraction_layer do
   let_it_be_with_reload(:group) { create(:group) }
   let_it_be(:sub_group) { create(:group, parent: group) }
   let_it_be(:owner) { create(:user) }
@@ -13,7 +13,6 @@ RSpec.describe Groups::Settings::GitlabDuo::ModelSelectionController, type: :req
   subject(:get_index) { get group_settings_gitlab_duo_model_selection_index_path(group_param) }
 
   before do
-    stub_saas_features(gitlab_com_subscriptions: true)
     sign_in(owner)
   end
 
@@ -75,6 +74,37 @@ RSpec.describe Groups::Settings::GitlabDuo::ModelSelectionController, type: :req
 
               expect(response).to have_gitlab_http_status(:ok)
               expect(response).to render_template(:index)
+            end
+
+            context 'when the user cannot read model selection' do
+              before do
+                stub_ability(owner, group, read_model_selection: false)
+              end
+
+              it_behaves_like 'returns not found'
+            end
+
+            context 'when the user can read but not update model selection' do
+              before do
+                stub_ability(owner, group, update_model_selection: false)
+              end
+
+              it 'renders the index page' do
+                get_index
+
+                expect(response).to have_gitlab_http_status(:ok)
+              end
+            end
+
+            it 'shows the blocked models alert when the boundary blocks a model' do
+              allow_next_instance_of(Ai::ModelBoundary::BlockedModelsAlertComponent) do |component|
+                allow(component).to receive_messages(render?: true, blocked_count: 2)
+              end
+
+              get_index
+
+              expect(Nokogiri::HTML(response.body).text)
+                .to include('2 models are blocked by your Model governance settings.')
             end
           end
         end

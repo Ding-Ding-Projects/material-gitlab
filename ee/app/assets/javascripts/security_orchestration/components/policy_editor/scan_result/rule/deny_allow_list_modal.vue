@@ -19,19 +19,6 @@ const createLicenseObject = ({ license, exceptions = [] } = {}) => ({
 
 export default {
   ACTION_CANCEL: { text: __('Cancel') },
-  i18n: {
-    denyListTitle: s__('ScanResultPolicy|Edit denylist'),
-    allowListTitle: s__('ScanResultPolicy|Edit allowlist'),
-    denyListButton: s__('ScanResultPolicy|Save denylist'),
-    allowListButton: s__('ScanResultPolicy|Save allowlist'),
-    listDescription: s__('ScanResultPolicy|The product %{verb} use the selected licenses'),
-    denyTableHeader: s__('ScanResultPolicy|Denied license'),
-    allowTableHeader: s__('ScanResultPolicy|Allowed license'),
-    exceptionsHeader: s__('ScanResultPolicy|Exceptions that require approval'),
-    exceptionsDenyHeader: s__('ScanResultPolicy|Exceptions that do not require approval'),
-    addLicenseButton: s__('ScanResultPolicy|Add new license'),
-    disabledTooltip: s__('ScanResultPolicy|All licenses have been selected'),
-  },
   name: 'DenyAllowListModal',
   components: {
     DenyAllowLicenses,
@@ -74,28 +61,28 @@ export default {
       return this.items.map((item) => item.license).filter(Boolean);
     },
     disabledTooltip() {
-      return this.allSelected ? this.$options.i18n.disabledTooltip : '';
+      return this.allSelected ? s__('ScanResultPolicy|All licenses have been selected') : '';
     },
     isDeniedList() {
       return this.listType === DENIED;
     },
     modalTitle() {
       return this.isDeniedList
-        ? this.$options.i18n.denyListTitle
-        : this.$options.i18n.allowListTitle;
+        ? s__('ScanResultPolicy|Edit denylist')
+        : s__('ScanResultPolicy|Edit allowlist');
     },
     primaryAction() {
       return {
         text: this.isDeniedList
-          ? this.$options.i18n.denyListButton
-          : this.$options.i18n.allowListButton,
+          ? s__('ScanResultPolicy|Save denylist')
+          : s__('ScanResultPolicy|Save allowlist'),
         attributes: {
           variant: 'confirm',
         },
       };
     },
     modalDescription() {
-      return sprintf(this.$options.i18n.listDescription, {
+      return sprintf(s__('ScanResultPolicy|The product %{verb} use the selected licenses'), {
         verb: this.isDeniedList ? __('cannot') : __('can'),
       });
     },
@@ -104,8 +91,8 @@ export default {
         {
           key: 'licenses',
           label: this.isDeniedList
-            ? this.$options.i18n.denyTableHeader
-            : this.$options.i18n.allowTableHeader,
+            ? s__('ScanResultPolicy|Denied license')
+            : s__('ScanResultPolicy|Allowed license'),
           thAttr: { 'data-testid': 'list-type-th' },
           thClass: '!gl-pl-0',
           tdClass: '!gl-pl-0 !gl-border-none !gl-pb-3',
@@ -113,8 +100,8 @@ export default {
         {
           key: 'exceptions',
           label: this.isDeniedList
-            ? this.$options.i18n.exceptionsDenyHeader
-            : this.$options.i18n.exceptionsHeader,
+            ? s__('ScanResultPolicy|Exceptions that do not require approval')
+            : s__('ScanResultPolicy|Exceptions that require approval'),
           thAttr: { 'data-testid': 'exception-th' },
           thClass: '!gl-pl-0',
           tdClass: '!gl-pl-0 !gl-border-none !gl-pb-3',
@@ -254,7 +241,7 @@ export default {
         size="small"
         @click="addLicense"
       >
-        {{ $options.i18n.addLicenseButton }}
+        {{ s__('ScanResultPolicy|Add new license') }}
       </gl-button>
     </span>
   </gl-modal>

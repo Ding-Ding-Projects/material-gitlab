@@ -116,3 +116,127 @@ RSpec.shared_examples 'creating wiki page meta record examples' do
     end
   end
 end
+
+RSpec.shared_examples 'finding or creating wiki page meta records for a list of pages' do
+  let!(:existing_meta) { create(:wiki_page_meta, :for_wiki_page, container: container) }
+  let!(:missing_page) { create(:wiki_page, container: container) }
+  let(:existing_page) { container.wiki.find_page(existing_meta.canonical_slug) }
+
+  let(:wiki) { container.wiki }
+
+  subject(:find_records) { described_class.find_or_create_for_pages(wiki, [missing_page, existing_page]) }
+
+  it 'returns a record for each page in order', :aggregate_failures do
+    metas = find_records
+
+    expect(metas.map(&:canonical_slug)).to eq([missing_page.slug, existing_page.slug])
+    expect(metas.last).to eq(existing_meta)
+  end
+
+  it 'creates records for pages without one' do
+    expect { find_records }.to change { described_class.count }.by(1)
+  end
+
+  it 'does not update existing records' do
+    existing_meta.update_columns(title: 'stale title')
+
+    expect(find_records.last.title).to eq('stale title')
+  end
+
+  it 'preloads the last versions of only the pages without a record, in one batch' do
+    other_missing_page = create(:wiki_page, container: container)
+
+    expect(wiki).to receive(:preload_last_versions).with([missing_page, other_missing_page]).once.and_call_original
+
+    described_class.find_or_create_for_pages(wiki, [missing_page, existing_page, other_missing_page])
+  end
+
+  it 'ignores records with the same canonical slug in other containers' do
+    other_meta = create(:wiki_page_meta, container: other_container, canonical_slug: existing_page.slug)
+
+    expect(described_class).to receive(:find_or_create).once.and_call_original
+    expect(find_records).not_to include(other_meta)
+  end
+
+  context 'when every page has a record' do
+    before do
+      missing_page.find_or_create_meta
+    end
+
+    it 'loads them with their canonical slugs and container in one query' do
+      recorder = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+        find_records.each do |meta|
+          meta.canonical_slug
+          meta.container
+        end
+      end
+
+      expect(recorder.count).to eq(1)
+    end
+  end
+
+  context 'when two records share a canonical slug' do
+    let!(:conflicting_meta) { create(:wiki_page_meta, container: container, canonical_slug: 'foobar') }
+
+    before do
+      conflicting_meta.slugs.first.update!(slug: existing_meta.canonical_slug)
+    end
+
+    it 'resolves the conflict through .find_or_create', :aggregate_failures do
+      expect(described_class).to receive(:find_or_create).twice.and_call_original
+
+      expect(find_records.last.canonical_slug).to eq(existing_page.slug)
+      expect(described_class.where(id: [existing_meta, conflicting_meta])).to be_one
+    end
+  end
+end
+
+RSpec.shared_examples 'finding wiki page meta records for a list of pages' do
+  let!(:existing_meta) { create(:wiki_page_meta, :for_wiki_page, container: container) }
+  let!(:missing_page) { create(:wiki_page, container: container) }
+  let(:existing_page) { container.wiki.find_page(existing_meta.canonical_slug) }
+
+  subject(:found) { described_class.find_for_pages([missing_page, existing_page], container) }
+
+  it 'returns the existing records by slug without creating any', :aggregate_failures do
+    expect { found }.not_to change { described_class.count }
+    expect(found).to eq(existing_page.slug => existing_meta)
+  end
+
+  it 'ignores records with the same canonical slug in other containers' do
+    create(:wiki_page_meta, container: other_container, canonical_slug: missing_page.slug)
+
+    expect(found.keys).to eq([existing_page.slug])
+  end
+
+  it 'scopes the slugs by the container' do
+    recorder = ActiveRecord::QueryRecorder.new { found }
+
+    expect(recorder.log.join).to include(%("wiki_page_slugs"."#{sharding_key}" =))
+  end
+
+  context 'when there are more slugs than one batch' do
+    before do
+      stub_const("#{described_class}::FIND_FOR_PAGES_BATCH_SIZE", 1)
+    end
+
+    it 'queries in batches and merges the results' do
+      recorder = ActiveRecord::QueryRecorder.new { found }
+
+      expect(found).to eq(existing_page.slug => existing_meta)
+      expect(recorder.count).to eq(2)
+    end
+  end
+
+  context 'when two records share a canonical slug' do
+    let!(:conflicting_meta) { create(:wiki_page_meta, container: container, canonical_slug: 'foobar') }
+
+    before do
+      conflicting_meta.slugs.first.update!(slug: existing_meta.canonical_slug)
+    end
+
+    it 'leaves the slug out' do
+      expect(found).to be_empty
+    end
+  end
+end

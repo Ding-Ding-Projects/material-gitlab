@@ -1,3 +1,4 @@
+# @feature_category: deployment_management
 #import "~/clusters_list/graphql/fragments/cluster_agent.fragment.graphql"
 
 query getAgentsEE($fullPath: ID!, $isGroup: Boolean = false) {

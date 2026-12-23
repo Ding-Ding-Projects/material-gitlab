@@ -18,6 +18,9 @@ module Types
     field :id, GraphQL::Types::ID,
       null: true, description: 'Global ID of the epic-issue relation.'
 
+    field :relative_position, GraphQL::Types::Int,
+      null: true, description: 'Relative position of the issue (used for positioning in epic tree and issue boards).'
+
     def id
       ::Gitlab::GlobalId.build(object, model_name: 'Issue', id: object.id)
     end

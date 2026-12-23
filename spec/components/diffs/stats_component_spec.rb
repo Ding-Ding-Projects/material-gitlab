@@ -2,14 +2,16 @@
 
 require "spec_helper"
 
-RSpec.describe Diffs::StatsComponent, type: :component do
+RSpec.describe Diffs::StatsComponent, feature_category: :source_code_management do
   include RepoHelpers
 
   subject(:component) do
     described_class.new(diff_files: diff_files)
   end
 
+  # rubocop:disable RSpec/FactoryBot/AvoidCreate -- requires a real repository for commit diffs
   let_it_be(:project, freeze: false) { create(:project, :repository) }
+  # rubocop:enable RSpec/FactoryBot/AvoidCreate
   let_it_be(:repository, freeze: false) { project.repository }
   let_it_be(:commit, freeze: false) { project.commit(sample_commit.id) }
   let_it_be(:diffs, freeze: false) { commit.raw_diffs }
@@ -28,14 +30,15 @@ RSpec.describe Diffs::StatsComponent, type: :component do
       render_inline component
     end
 
-    it { is_expected.to have_selector(".js-diff-stats-dropdown") }
+    it { is_expected.to have_css(".js-diff-stats-dropdown") }
 
     it "renders the data attributes" do
       expect(element["data-changed"]).to eq("1")
       expect(element["data-added"]).to eq("10")
       expect(element["data-deleted"]).to eq("3")
 
-      expect(Gitlab::Json.parse(element["data-files"])).to eq([{
+      # SafeParser: the value comes from rendered HTML, which is untrusted input
+      expect(Gitlab::Json::SafeParser.parse(element["data-files"])).to eq([{
         "href" => "##{Digest::SHA1.hexdigest(diff_file.file_path)}",
         "title" => diff_file.new_path,
         "name" => diff_file.file_path,
@@ -50,19 +53,19 @@ RSpec.describe Diffs::StatsComponent, type: :component do
 
   describe "#diff_file_path_text" do
     it "returns full path by default" do
-      expect(subject.diff_file_path_text(diff_file)).to eq(diff_file.new_path)
+      expect(component.diff_file_path_text(diff_file)).to eq(diff_file.new_path)
     end
 
     it "returns truncated path" do
-      expect(subject.diff_file_path_text(diff_file, max: 10)).to eq("...open.rb")
+      expect(component.diff_file_path_text(diff_file, max: 10)).to eq("...open.rb")
     end
 
     it "returns the path if max is oddly small" do
-      expect(subject.diff_file_path_text(diff_file, max: 3)).to eq(diff_file.new_path)
+      expect(component.diff_file_path_text(diff_file, max: 3)).to eq(diff_file.new_path)
     end
 
     it "returns the path if max is oddly large" do
-      expect(subject.diff_file_path_text(diff_file, max: 100)).to eq(diff_file.new_path)
+      expect(component.diff_file_path_text(diff_file, max: 100)).to eq(diff_file.new_path)
     end
   end
 end

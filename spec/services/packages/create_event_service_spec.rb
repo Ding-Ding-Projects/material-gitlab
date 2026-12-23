@@ -134,7 +134,7 @@ RSpec.describe Packages::CreateEventService, feature_category: :package_registry
     it_behaves_like 'updates the correct metrics'
 
     context 'with a package as scope' do
-      let(:scope) { create(:npm_package) }
+      let(:scope) { create(:npm_package, without_package_files: true) }
       let(:label) { 'npm' }
 
       it_behaves_like 'updates the correct metrics'

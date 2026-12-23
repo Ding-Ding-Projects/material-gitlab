@@ -45,14 +45,21 @@ RSpec.describe 'admin visits dashboard', feature_category: :tooling do
       expect(page).to have_content('Users with highest role Owner 5')
       expect(page).to have_content('Bots 2')
 
-      if Gitlab.ee?
-        expect(page).to have_content('Billable users 79')
-      else
-        expect(page).not_to have_content('Billable users 79')
-      end
-
       expect(page).to have_content('Blocked users 7')
       expect(page).to have_content('Total users (active users + blocked users) 88')
+    end
+
+    it 'shows the billable users amount', if: Gitlab.ee? do
+      visit admin_dashboard_stats_path
+
+      expect(page).to have_content('Billable users 79')
+    end
+
+    it 'does not show the billable users amount', unless: Gitlab.ee? do
+      visit admin_dashboard_stats_path
+
+      expect(page).to have_content('Blocked users 7')
+      expect(page).to have_no_content('Billable users 79')
     end
   end
 

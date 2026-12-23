@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Create Amazon S3 configuration', feature_category: :audit_events do
+RSpec.describe 'Create Amazon S3 configuration', :clean_gitlab_redis_rate_limiting, feature_category: :audit_events do
   include GraphqlHelpers
 
   let_it_be(:group) { create(:group) }
@@ -74,6 +74,8 @@ RSpec.describe 'Create Amazon S3 configuration', feature_category: :audit_events
         group.add_owner(current_user)
       end
 
+      it_behaves_like 'a rate limited audit streaming destination mutation', model: AuditEvents::AmazonS3Configuration
+
       it 'resolves group by full path' do
         expect(::Group).to receive(:find_by_full_path).with(group.full_path).twice
 
@@ -119,10 +121,8 @@ RSpec.describe 'Create Amazon S3 configuration', feature_category: :audit_events
       context 'when there is error while saving' do
         before do
           allow_next_instance_of(AuditEvents::AmazonS3Configuration) do |s3_configuration|
-            allow(s3_configuration).to receive(:save).and_return(false)
-
             errors = ActiveModel::Errors.new(s3_configuration).tap { |e| e.add(:aws_region, 'error message') }
-            allow(s3_configuration).to receive(:errors).and_return(errors)
+            allow(s3_configuration).to receive_messages(save: false, errors: errors)
           end
         end
 

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Mutations::Projects::ProjectSettingsUpdate, feature_category: :duo_code_review do
+RSpec.describe Mutations::Projects::ProjectSettingsUpdate, feature_category: :dap_code_review do
   include GraphqlHelpers
   subject(:mutation) { described_class.new(object: nil, context: query_context, field: nil) }
 
@@ -150,7 +150,6 @@ RSpec.describe Mutations::Projects::ProjectSettingsUpdate, feature_category: :du
 
       before do
         stub_saas_features(duo_chat_on_saas: true)
-        stub_feature_flags(update_sast_vr_setting_permission: true)
         project.project_setting.update!(duo_sast_vr_workflow_enabled: false)
       end
 
@@ -171,16 +170,6 @@ RSpec.describe Mutations::Projects::ProjectSettingsUpdate, feature_category: :du
           expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
         end
       end
-
-      context 'when update_sast_vr_setting_permission feature flag is disabled' do
-        before do
-          stub_feature_flags(update_sast_vr_setting_permission: false)
-        end
-
-        it 'raises an error' do
-          expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
-        end
-      end
     end
 
     context 'when user is a security manager updating duo_sast_fp_detection_enabled' do
@@ -195,7 +184,6 @@ RSpec.describe Mutations::Projects::ProjectSettingsUpdate, feature_category: :du
 
       before do
         stub_saas_features(duo_chat_on_saas: true)
-        stub_feature_flags(update_false_positive_detection_setting_permission: true)
         project.project_setting.update!(duo_sast_fp_detection_enabled: false)
       end
 
@@ -217,16 +205,6 @@ RSpec.describe Mutations::Projects::ProjectSettingsUpdate, feature_category: :du
         end
       end
 
-      context 'when update_false_positive_detection_setting_permission feature flag is disabled' do
-        before do
-          stub_feature_flags(update_false_positive_detection_setting_permission: false)
-        end
-
-        it 'raises an error' do
-          expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
-        end
-      end
-
       context 'when updating both sec AI workflow settings together' do
         subject(:resolve) do
           mutation.resolve(
@@ -237,10 +215,6 @@ RSpec.describe Mutations::Projects::ProjectSettingsUpdate, feature_category: :du
         end
 
         before do
-          stub_feature_flags(
-            update_sast_vr_setting_permission: true,
-            update_false_positive_detection_setting_permission: true
-          )
           project.project_setting.update!(duo_sast_vr_workflow_enabled: false)
         end
 
@@ -267,7 +241,6 @@ RSpec.describe Mutations::Projects::ProjectSettingsUpdate, feature_category: :du
 
       before do
         stub_saas_features(duo_chat_on_saas: true)
-        stub_feature_flags(update_false_positive_detection_setting_permission: true)
         project.project_setting.update!(duo_secret_detection_fp_enabled: false)
       end
 
@@ -289,16 +262,6 @@ RSpec.describe Mutations::Projects::ProjectSettingsUpdate, feature_category: :du
         end
       end
 
-      context 'when update_false_positive_detection_setting_permission feature flag is disabled' do
-        before do
-          stub_feature_flags(update_false_positive_detection_setting_permission: false)
-        end
-
-        it 'raises an error' do
-          expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
-        end
-      end
-
       context 'when updating both duo_secret_detection_fp_enabled and duo_sast_vr_workflow_enabled together' do
         subject(:resolve) do
           mutation.resolve(
@@ -309,10 +272,6 @@ RSpec.describe Mutations::Projects::ProjectSettingsUpdate, feature_category: :du
         end
 
         before do
-          stub_feature_flags(
-            update_sast_vr_setting_permission: true,
-            update_false_positive_detection_setting_permission: true
-          )
           project.project_setting.update!(duo_sast_vr_workflow_enabled: false)
         end
 
@@ -335,10 +294,6 @@ RSpec.describe Mutations::Projects::ProjectSettingsUpdate, feature_category: :du
         end
 
         before do
-          stub_feature_flags(
-            update_sast_vr_setting_permission: false,
-            update_false_positive_detection_setting_permission: true
-          )
           project.project_setting.update!(duo_secret_detection_fp_enabled: true, duo_sast_fp_detection_enabled: true)
         end
 

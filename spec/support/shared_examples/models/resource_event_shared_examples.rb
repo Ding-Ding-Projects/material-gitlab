@@ -126,13 +126,11 @@ RSpec.shared_examples 'a resource event for issues' do
     end
   end
 
-  if described_class.method_defined?(:issuable)
-    describe '#issuable' do
-      let_it_be(:event1, freeze: false) { create(resource_event, issue: issue2) }
+  describe '#issuable', if: described_class.method_defined?(:issuable) do
+    let_it_be(:event1, freeze: false) { create(resource_event, issue: issue2) }
 
-      it 'returns the expected issuable' do
-        expect(event1.issuable).to eq(issue2)
-      end
+    it 'returns the expected issuable' do
+      expect(event1.issuable).to eq(issue2)
     end
   end
 end
@@ -168,13 +166,11 @@ RSpec.shared_examples 'a resource event for merge requests' do
     end
   end
 
-  if described_class.method_defined?(:issuable)
-    describe '#issuable' do
-      let_it_be(:event1, freeze: false) { create(resource_event, merge_request: merge_request2) }
+  describe '#issuable', if: described_class.method_defined?(:issuable) do
+    let_it_be(:event1, freeze: false) { create(resource_event, merge_request: merge_request2) }
 
-      it 'returns the expected issuable' do
-        expect(event1.issuable).to eq(merge_request2)
-      end
+    it 'returns the expected issuable' do
+      expect(event1.issuable).to eq(merge_request2)
     end
   end
 
@@ -185,6 +181,22 @@ RSpec.shared_examples 'a resource event for merge requests' do
       expect(GraphqlTriggers).not_to receive(:work_item_note_created)
       expect(event).not_to receive(:trigger_note_subscription_create)
       event.save!
+    end
+  end
+
+  describe '#merge_request_project' do
+    context 'when the event belongs to a merge request' do
+      let_it_be(:event, freeze: false) { create(resource_event, merge_request: merge_request1) }
+
+      it 'returns the merge request project' do
+        expect(event.merge_request_project).to eq(merge_request1.project)
+      end
+    end
+
+    context 'when the event does not belong to a merge request' do
+      it 'returns nil' do
+        expect(subject.merge_request_project).to be_nil
+      end
     end
   end
 end
@@ -200,6 +212,17 @@ RSpec.shared_examples 'a note for work item resource event' do
     event = build(resource_event, issue: work_item)
 
     expect(event.work_item_synthetic_system_note.class.name).to eq(event.synthetic_note_class.name)
+  end
+
+  context 'with a group level work item' do
+    let_it_be(:group, freeze: false) { create(:group) }
+    let_it_be(:group_work_item, freeze: false) { create(:work_item, :group_level, namespace: group, author: user) }
+
+    it 'builds the synthetic note against the group' do
+      event = build(resource_event, issue: group_work_item)
+
+      expect(event.work_item_synthetic_system_note.resource_parent).to eq(group)
+    end
   end
 
   context 'on callbacks' do

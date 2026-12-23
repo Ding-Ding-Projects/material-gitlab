@@ -146,6 +146,35 @@ RSpec.describe Ai::Context::Dependencies::ConfigFiles::CppConanPy, feature_categ
     end
   end
 
+  context 'when each requirement is on its own line' do
+    it_behaves_like 'stopping at the library cap' do
+      let(:config_file_content) do
+        <<~CONTENT
+          class SampleConan(ConanFile):
+              def requirements(self):
+                  self.requires("lib1/1.0")
+                  self.requires("lib2/2.0")
+                  self.requires("lib3/3.0")
+        CONTENT
+      end
+
+      let(:expected_formatted_lib_names) { ['lib1 (1.0)', 'lib2 (2.0)'] }
+    end
+  end
+
+  context 'when one line lists every requirement' do
+    it_behaves_like 'stopping at the library cap' do
+      let(:config_file_content) do
+        <<~CONTENT
+          class SampleConan(ConanFile):
+              requires = "lib1/1.0", "lib2/2.0", "lib3/3.0"
+        CONTENT
+      end
+
+      let(:expected_formatted_lib_names) { ['lib1 (1.0)', 'lib2 (2.0)'] }
+    end
+  end
+
   it_behaves_like 'parsing an invalid dependency config file'
 
   describe '.matches?' do

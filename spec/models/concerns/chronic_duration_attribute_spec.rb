@@ -13,6 +13,13 @@ RSpec.shared_examples 'ChronicDurationAttribute reader' do
     expect(subject.send(virtual_field)).to eq('2m')
   end
 
+  it 'reads only the source attribute' do
+    subject.send("#{source_field}=", 120)
+    expect(subject).not_to receive(:attributes)
+
+    subject.send(virtual_field)
+  end
+
   context 'when value is set to nil' do
     it 'outputs nil' do
       subject.send("#{source_field}=", nil)
@@ -121,10 +128,10 @@ RSpec.describe 'ChronicDurationAttribute - reader' do
   let(:source_field) { :timeout }
   let(:virtual_field) { :timeout_human_readable }
 
-  subject { create(:ci_build) }
+  subject(:ci_build) { create(:ci_build) }
 
   it "doesn't contain dynamically created writer method" do
-    expect(subject.class).not_to be_public_method_defined("#{virtual_field}=")
+    expect(ci_build.class).not_to be_public_method_defined("#{virtual_field}=")
   end
 
   it_behaves_like 'ChronicDurationAttribute reader'

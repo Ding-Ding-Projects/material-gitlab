@@ -2,10 +2,12 @@
 import { GlLoadingIcon, GlKeysetPagination } from '@gitlab/ui';
 import groupsEmptyStateSvgPath from '@gitlab/svgs/dist/illustrations/empty-state/empty-groups-md.svg?url';
 import { createAlert } from '~/alert';
-import { s__, __ } from '~/locale';
+import { s__ } from '~/locale';
 import GroupsList from '~/vue_shared/components/groups_list/groups_list.vue';
 import { DEFAULT_PER_PAGE } from '~/api';
-import { formatGroups, timestampType } from '~/organizations/shared/utils';
+import { timestampType } from '~/organizations/shared/utils';
+import { formatGraphQLGroups } from '~/vue_shared/components/groups_list/formatter';
+import { editGroupPath } from '~/lib/utils/path_helpers/group';
 import groupsQuery from '../graphql/queries/groups.query.graphql';
 import { SORT_ITEM_NAME, SORT_DIRECTION_ASC } from '../constants';
 import NewGroupButton from './new_group_button.vue';
@@ -15,16 +17,12 @@ export default {
   name: 'GroupsView',
   groupsEmptyStateSvgPath,
   i18n: {
-    errorMessage: s__(
-      'Organization|An error occurred loading the groups. Please refresh the page to try again.',
-    ),
     emptyState: {
       title: s__("Organization|You don't have any groups yet."),
       description: s__(
         'Organization|A group is a collection of several projects. If you organize your projects under a group, it works like a folder.',
       ),
     },
-    group: __('Group'),
   },
   components: {
     GlLoadingIcon,
@@ -101,12 +99,20 @@ export default {
         },
       }) {
         return {
-          nodes: formatGroups(nodes),
+          nodes: formatGraphQLGroups(nodes, (group) => ({
+            editPath: editGroupPath(group.fullPath),
+          })),
           pageInfo,
         };
       },
       error(error) {
-        createAlert({ message: this.$options.i18n.errorMessage, error, captureError: true });
+        createAlert({
+          message: s__(
+            'Organization|An error occurred loading the groups. Please refresh the page to try again.',
+          ),
+          error,
+          captureError: true,
+        });
       },
     },
   },

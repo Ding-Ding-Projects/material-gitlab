@@ -137,6 +137,7 @@ module GitlabSubscriptions
       geo
       generic_alert_fingerprinting
       git_two_factor_enforcement
+      github_continuous_sync
       group_allowed_email_domains
       group_ci_cd_analytics_pipelines
       group_coverage_reports
@@ -223,6 +224,7 @@ module GitlabSubscriptions
       self_hosted_models
       native_secrets_management
       built_in_project_templates_enabled
+      work_item_association_enforcement
     ].freeze
 
     ULTIMATE_FEATURES = %i[
@@ -232,9 +234,12 @@ module GitlabSubscriptions
       api_discovery
       api_fuzzing
       auto_rollback
+      business_logic
+      skillguard
       cluster_receptive_agents
       cluster_image_scanning
       external_status_checks
+      ci_parallel_test_balancing
       ci_runner_controllers
       compliance_pipeline_configuration
       container_registry_immutable_tag_rules
@@ -291,6 +296,7 @@ module GitlabSubscriptions
       sast_custom_rulesets
       sast_fp_reduction
       secret_detection
+      secret_scanning_for_source_code
       security_attributes
       security_configuration_in_ui
       security_dashboard
@@ -313,8 +319,8 @@ module GitlabSubscriptions
       security_exclusions
       security_scans_api
       observability_alerts
-      measure_comment_temperature
       license_information_source
+      workforce_hierarchies
     ].freeze
 
     STARTER_FEATURES_WITH_USAGE_PING = %i[
@@ -369,14 +375,18 @@ module GitlabSubscriptions
     }.freeze
 
     LICENSE_PLANS_TO_SAAS_PLANS = {
-      License::STARTER_PLAN => [::Plan::BRONZE],
-      License::PREMIUM_PLAN => [::Plan::SILVER, ::Plan::PREMIUM, ::Plan::PREMIUM_TRIAL],
+      License::STARTER_PLAN => [::GitlabSubscriptions::SystemDefined::Plan::BRONZE],
+      License::PREMIUM_PLAN => [
+        ::GitlabSubscriptions::SystemDefined::Plan::SILVER,
+        ::GitlabSubscriptions::SystemDefined::Plan::PREMIUM,
+        ::GitlabSubscriptions::SystemDefined::Plan::PREMIUM_TRIAL
+      ],
       License::ULTIMATE_PLAN => [
-        ::Plan::GOLD,
-        ::Plan::ULTIMATE,
-        ::Plan::ULTIMATE_TRIAL,
-        ::Plan::ULTIMATE_TRIAL_PAID_CUSTOMER,
-        ::Plan::OPEN_SOURCE
+        ::GitlabSubscriptions::SystemDefined::Plan::GOLD,
+        ::GitlabSubscriptions::SystemDefined::Plan::ULTIMATE,
+        ::GitlabSubscriptions::SystemDefined::Plan::ULTIMATE_TRIAL,
+        ::GitlabSubscriptions::SystemDefined::Plan::ULTIMATE_TRIAL_PAID_CUSTOMER,
+        ::GitlabSubscriptions::SystemDefined::Plan::OPEN_SOURCE
       ]
     }.freeze
 
@@ -424,6 +434,10 @@ module GitlabSubscriptions
         end
 
         PLANS_BY_FEATURE.fetch(feature, [])
+      end
+
+      def minimum_plan_for(feature)
+        plans_with_feature(feature).min_by { |plan| License::EE_ALL_PLANS.index(plan) }
       end
 
       def saas_plans_with_feature(feature)

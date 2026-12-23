@@ -5,7 +5,7 @@ import GroupAvatar from '~/members/components/avatars/group_avatar.vue';
 import PrivateIcon from '~/members/components/icons/private_icon.vue';
 import { group as member, privateGroup as privateMember } from '../../mock_data';
 
-describe('MemberList', () => {
+describe('GroupAvatar', () => {
   let wrapper;
 
   const group = member.sharedWithGroup;

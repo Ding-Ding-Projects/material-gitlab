@@ -10,7 +10,7 @@ import {
   GlButton,
   GlModalDirective,
 } from '@gitlab/ui';
-import { s__, __ } from '~/locale';
+import { s__ } from '~/locale';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
 import { CONNECT_MODAL_ID } from '~/clusters_list/constants';
 import ConnectToAgentModal from '~/clusters_list/components/connect_to_agent_modal.vue';
@@ -22,17 +22,8 @@ import IntegrationStatus from './integration_status.vue';
 
 export default {
   name: 'AgentsShow',
-  i18n: {
-    installedInfo: s__('ClusterAgents|Created by %{name} %{time}'),
-    loadingError: s__('ClusterAgents|An error occurred while loading your agent'),
-    tokens: s__('ClusterAgents|Access tokens'),
-    unknownUser: s__('ClusterAgents|Unknown user'),
-    activity: __('Activity'),
-    connectButtonText: s__('ClusterAgents|Connect to %{agentName}'),
-  },
   connectModalId: CONNECT_MODAL_ID,
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     clusterAgent: {
       query: getClusterAgentQuery,
       variables() {
@@ -69,6 +60,7 @@ export default {
   inject: ['agentName', 'projectPath'],
   data() {
     return {
+      clusterAgent: undefined,
       cursor: {
         first: MAX_LIST_COUNT,
         last: null,
@@ -80,7 +72,7 @@ export default {
       return this.clusterAgent?.createdAt;
     },
     createdBy() {
-      return this.clusterAgent?.createdByUser?.name || this.$options.i18n.unknownUser;
+      return this.clusterAgent?.createdByUser?.name || s__('ClusterAgents|Unknown user');
     },
     isLoading() {
       return this.$apollo.queries.clusterAgent.loading;
@@ -130,7 +122,7 @@ export default {
         category="secondary"
         variant="confirm"
       >
-        <gl-sprintf :message="$options.i18n.connectButtonText"
+        <gl-sprintf :message="s__('ClusterAgents|Connect to %{agentName}')"
           ><template #agentName>{{ agentName }}</template></gl-sprintf
         >
       </gl-button>
@@ -140,7 +132,7 @@ export default {
 
     <template v-else-if="clusterAgent">
       <p data-testid="cluster-agent-create-info">
-        <gl-sprintf :message="$options.i18n.installedInfo">
+        <gl-sprintf :message="s__('ClusterAgents|Created by %{name} %{time}')">
           <template #name>
             {{ createdBy }}
           </template>
@@ -161,16 +153,16 @@ export default {
         lazy
         class="gl-border-t-1 gl-border-t-default gl-border-t-solid"
       >
-        <gl-tab :title="$options.i18n.activity" query-param-value="activity">
+        <gl-tab :title="__('Activity')" query-param-value="activity">
           <activity-events :agent-name="agentName" :project-path="projectPath" />
         </gl-tab>
 
-        <slot name="ee-security-tab" :cluster-agent-id="clusterAgent.id"></slot>
+        <slot name="ee-security-tab" :cluster-agent-id="clusterAgent.id" />
 
         <gl-tab query-param-value="tokens">
           <template #title>
             <span data-testid="cluster-agent-token-count">
-              {{ $options.i18n.tokens }}
+              {{ s__('ClusterAgents|Access tokens') }}
 
               <gl-badge v-if="tokenCount" class="gl-tab-counter-badge">{{ tokenCount }}</gl-badge>
             </span>
@@ -187,7 +179,7 @@ export default {
           </div>
         </gl-tab>
 
-        <slot name="ee-workspaces-tab" :agent-name="agentName" :project-path="projectPath"></slot>
+        <slot name="ee-workspaces-tab" :agent-name="agentName" :project-path="projectPath" />
       </gl-tabs>
 
       <connect-to-agent-modal
@@ -198,7 +190,7 @@ export default {
     </template>
 
     <gl-alert v-else variant="danger" :dismissible="false">
-      {{ $options.i18n.loadingError }}
+      {{ s__('ClusterAgents|An error occurred while loading your agent') }}
     </gl-alert>
   </section>
 </template>

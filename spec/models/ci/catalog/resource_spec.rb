@@ -23,23 +23,23 @@ RSpec.describe Ci::Catalog::Resource, feature_category: :pipeline_composition do
 
   it { is_expected.to belong_to(:project) }
 
-  it do
+  it 'has many components' do
     is_expected.to(
       have_many(:components).class_name('Ci::Catalog::Resources::Component').with_foreign_key(:catalog_resource_id))
   end
 
-  it do
+  it 'has many component last usages' do
     is_expected.to(
       have_many(:component_last_usages).class_name('Ci::Catalog::Resources::Components::LastUsage')
         .with_foreign_key(:catalog_resource_id))
   end
 
-  it do
+  it 'has many versions' do
     is_expected.to(
       have_many(:versions).class_name('Ci::Catalog::Resources::Version').with_foreign_key(:catalog_resource_id))
   end
 
-  it do
+  it 'has many sync events' do
     is_expected.to(
       have_many(:sync_events).class_name('Ci::Catalog::Resources::SyncEvent').with_foreign_key(:catalog_resource_id))
   end
@@ -168,6 +168,23 @@ RSpec.describe Ci::Catalog::Resource, feature_category: :pipeline_composition do
         .for_verification_level(Namespaces::VerifiedNamespace::VERIFICATION_LEVELS[:gitlab_maintained])
 
       expect(verified_resources).to eq([resource_a])
+    end
+  end
+
+  describe '.excluding_verification_level' do
+    let_it_be(:resource_without_level, freeze: false) do
+      create(:ci_catalog_resource, verification_level: nil)
+    end
+
+    it 'leaves out only the resources with the given verification level, keeping those without one' do
+      expect(described_class.excluding_verification_level(:gitlab_maintained))
+        .to contain_exactly(resource_b, resource_c, resource_without_level)
+    end
+
+    it 'accepts the verification level as its integer value' do
+      expect(described_class.excluding_verification_level(
+        Namespaces::VerifiedNamespace::VERIFICATION_LEVELS[:verified_creator_maintained]
+      )).to contain_exactly(resource_a, resource_c, resource_without_level)
     end
   end
 

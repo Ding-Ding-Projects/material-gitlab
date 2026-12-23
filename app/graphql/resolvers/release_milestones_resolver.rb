@@ -6,7 +6,7 @@ module Resolvers
 
     alias_method :release, :object
 
-    def resolve(**args)
+    def resolve(**_args)
       offset_pagination(release.milestones.order_by_dates_and_title)
     end
   end

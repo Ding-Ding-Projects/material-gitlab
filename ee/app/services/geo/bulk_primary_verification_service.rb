@@ -25,7 +25,7 @@ module Geo
     override :update_scope
     def update_scope
       scope = class_to_update.verification_state_not_pending
-      scope = scope.primary_key_in(params[:identifiers]) if params[:identifiers].present?
+      scope = scope.primary_key_in(params[:identifiers]) unless params[:identifiers].nil?
       scope = scope.with_verification_state(params[:checksum_state]) if params[:checksum_state].present?
 
       scope

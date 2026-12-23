@@ -1,7 +1,15 @@
-import { GlAreaChart, GlLineChart } from '@gitlab/ui/src/charts';
+import { computed, nextTick, ref } from 'vue';
+import { GlAreaChart, GlChartSeriesLabel, GlLineChart } from '@gitlab/ui/src/charts';
 import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import {
+  CHART_STYLE_CLASSIC,
+  CHART_STYLE_MODERN,
+  CHART_STYLER_INJECTION_KEY,
+  createStyler,
+} from '~/explore/analytics_dashboards/components/visualizations/chart_styles';
 import SingleDimensionSeriesChart from '~/glql/components/presenters/chart/single_dimension_series_chart.vue';
-import { chartTooltipStub } from '../../../chart_helpers';
+import StyledTooltipContent from '~/glql/components/presenters/chart/styled_tooltip_content.vue';
+import { chartTooltipStub, hoverRealChart, realChartStubs } from '../../../chart_helpers';
 
 const DIMENSION = { key: 'language', label: 'Language', name: 'language', type: 'dimension' };
 const TOTAL_COUNT = {
@@ -75,7 +83,7 @@ const DATA = {
 describe('SingleDimensionSeriesChart', () => {
   let wrapper;
 
-  const createComponent = (props = {}) => {
+  const createComponent = (props = {}, provide = {}) => {
     wrapper = shallowMountExtended(SingleDimensionSeriesChart, {
       propsData: {
         variant: 'line',
@@ -84,6 +92,7 @@ describe('SingleDimensionSeriesChart', () => {
         metrics: [TOTAL_COUNT],
         ...props,
       },
+      provide,
     });
   };
 
@@ -107,11 +116,15 @@ describe('SingleDimensionSeriesChart', () => {
   });
 
   describe('with empty data', () => {
-    it('renders the chart with no series when nodes is empty', () => {
-      createComponent({ data: { nodes: [] } });
+    describe('when nodes is empty', () => {
+      beforeEach(() => {
+        createComponent({ data: { nodes: [] } });
+      });
 
-      expect(findLineChart().exists()).toBe(true);
-      expect(findLineChart().props('data')).toEqual([]);
+      it('renders the chart with no series', () => {
+        expect(findLineChart().exists()).toBe(true);
+        expect(findLineChart().props('data')).toEqual([]);
+      });
     });
   });
 
@@ -138,6 +151,20 @@ describe('SingleDimensionSeriesChart', () => {
 
     it('disables legend avg/max', () => {
       expect(findLineChart().props('includeLegendAvgMax')).toBe(false);
+    });
+
+    it('has no chart title outside a dashboard panel', () => {
+      expect(findLineChart().attributes('accessible-title')).toBe('');
+    });
+  });
+
+  describe('inside a dashboard panel', () => {
+    beforeEach(() => {
+      createComponent({}, { getVisualizationTitle: () => 'Sessions by language' });
+    });
+
+    it('names the chart with the panel title for assistive technology', () => {
+      expect(findLineChart().attributes('accessible-title')).toBe('Sessions by language');
     });
   });
 
@@ -308,27 +335,31 @@ describe('SingleDimensionSeriesChart', () => {
       ]);
     });
 
-    it('adds the same stack id to every series when stacked', () => {
-      createComponent({ variant: 'area', metrics: [SHOWN, ACCEPTED], stacked: true });
+    describe('when stacked', () => {
+      beforeEach(() => {
+        createComponent({ variant: 'area', metrics: [SHOWN, ACCEPTED], stacked: true });
+      });
 
-      expect(findAreaChart().props('data')).toEqual([
-        {
-          name: 'Shown',
-          stack: 'metrics',
-          data: [
-            ['ruby', 8],
-            ['python', 6],
-          ],
-        },
-        {
-          name: 'Accepted',
-          stack: 'metrics',
-          data: [
-            ['ruby', 5],
-            ['python', 2],
-          ],
-        },
-      ]);
+      it('adds the same stack id to every series', () => {
+        expect(findAreaChart().props('data')).toEqual([
+          {
+            name: 'Shown',
+            stack: 'metrics',
+            data: [
+              ['ruby', 8],
+              ['python', 6],
+            ],
+          },
+          {
+            name: 'Accepted',
+            stack: 'metrics',
+            data: [
+              ['ruby', 5],
+              ['python', 2],
+            ],
+          },
+        ]);
+      });
     });
   });
 
@@ -341,10 +372,14 @@ describe('SingleDimensionSeriesChart', () => {
       expect(yAxisName()).toBe('Total count');
     });
 
-    it('uses the unit label when multiple metrics share the same unit', () => {
-      createComponent({ metrics: [SHOWN, ACCEPTED, REJECTED] });
+    describe('when multiple metrics share the same unit', () => {
+      beforeEach(() => {
+        createComponent({ metrics: [SHOWN, ACCEPTED, REJECTED] });
+      });
 
-      expect(yAxisName()).toBe('Count');
+      it('uses the unit label', () => {
+        expect(yAxisName()).toBe('Count');
+      });
     });
 
     it('uses the unit label for rate metrics', () => {
@@ -353,10 +388,14 @@ describe('SingleDimensionSeriesChart', () => {
       expect(yAxisName()).toBe('Percentage');
     });
 
-    it('omits the y-axis entirely when metrics have mixed units', () => {
-      createComponent({ metrics: [TOTAL_COUNT, ACCEPTANCE_RATE] });
+    describe('when metrics have mixed units', () => {
+      beforeEach(() => {
+        createComponent({ metrics: [TOTAL_COUNT, ACCEPTANCE_RATE] });
+      });
 
-      expect(findLineChart().props('option').yAxis).toBeUndefined();
+      it('omits the y-axis entirely', () => {
+        expect(findLineChart().props('option').yAxis).toBeUndefined();
+      });
     });
   });
 
@@ -369,31 +408,47 @@ describe('SingleDimensionSeriesChart', () => {
       expect(yAxisOption().axisLabel.formatter(2500000)).toBe('2.5M');
     });
 
-    it('formats the y-axis as a percentage when the metric is a rate', () => {
-      createComponent({ metrics: [ACCEPTANCE_RATE] });
-
-      expect(yAxisOption().axisLabel.formatter(0.42)).toBe('42%');
-    });
-
-    it('formats the y-axis as a compact duration when the metric is a quantile', () => {
-      createComponent({
-        metrics: [DURATION_QUANTILE],
-        data: { nodes: [{ language: 'ruby', durationQuantile: 90 }] },
+    describe('when the metric is a rate', () => {
+      beforeEach(() => {
+        createComponent({ metrics: [ACCEPTANCE_RATE] });
       });
 
-      expect(yAxisOption().axisLabel.formatter(10000)).toBe('2.8h');
+      it('formats the y-axis as a percentage', () => {
+        expect(yAxisOption().axisLabel.formatter(0.42)).toBe('42%');
+      });
     });
 
-    it('applies the shared formatter when all metrics share a unit', () => {
-      createComponent({ metrics: [SUCCESS_RATE, FAILURE_RATE] });
+    describe('when the metric is a quantile', () => {
+      beforeEach(() => {
+        createComponent({
+          metrics: [DURATION_QUANTILE],
+          data: { nodes: [{ language: 'ruby', durationQuantile: 90 }] },
+        });
+      });
 
-      expect(yAxisOption().axisLabel.formatter(0.42)).toBe('42%');
+      it('formats the y-axis as a compact duration', () => {
+        expect(yAxisOption().axisLabel.formatter(10000)).toBe('2.8h');
+      });
     });
 
-    it('applies the shared compact count formatter when multiple count metrics are present', () => {
-      createComponent({ metrics: [SHOWN, ACCEPTED, REJECTED] });
+    describe('when all metrics share a unit', () => {
+      beforeEach(() => {
+        createComponent({ metrics: [SUCCESS_RATE, FAILURE_RATE] });
+      });
 
-      expect(yAxisOption().axisLabel.formatter(1500000)).toBe('1.5M');
+      it('applies the shared formatter', () => {
+        expect(yAxisOption().axisLabel.formatter(0.42)).toBe('42%');
+      });
+    });
+
+    describe('when multiple count metrics are present', () => {
+      beforeEach(() => {
+        createComponent({ metrics: [SHOWN, ACCEPTED, REJECTED] });
+      });
+
+      it('applies the shared compact count formatter', () => {
+        expect(yAxisOption().axisLabel.formatter(1500000)).toBe('1.5M');
+      });
     });
   });
 
@@ -406,17 +461,23 @@ describe('SingleDimensionSeriesChart', () => {
       });
     };
 
-    it('formats each series with its own unit when units differ across metrics', () => {
-      const w = mountWithTooltip({
-        metrics: [ACCEPTANCE_RATE, DURATION_QUANTILE],
-        seriesData: [
-          { seriesName: 'Acceptance rate', value: ['ruby', 0.819], color: '#aaa' },
-          { seriesName: 'p95', value: ['ruby', 5252], color: '#bbb' },
-        ],
+    describe('when units differ across metrics', () => {
+      let w;
+
+      beforeEach(() => {
+        w = mountWithTooltip({
+          metrics: [ACCEPTANCE_RATE, DURATION_QUANTILE],
+          seriesData: [
+            { seriesName: 'Acceptance rate', value: ['ruby', 0.819], color: '#aaa' },
+            { seriesName: 'p95', value: ['ruby', 5252], color: '#bbb' },
+          ],
+        });
       });
 
-      expect(w.text()).toContain('81.9%');
-      expect(w.text()).toContain('1h 27m 32s');
+      it('formats each series with its own unit', () => {
+        expect(w.text()).toContain('81.9%');
+        expect(w.text()).toContain('1h 27m 32s');
+      });
     });
 
     it('renders unknown series labels through identity (no unit mapping)', () => {
@@ -467,6 +528,227 @@ describe('SingleDimensionSeriesChart', () => {
 
       expect(w.text()).toContain('1,234');
       expect(w.text()).toContain('567');
+    });
+  });
+
+  describe('chart style', () => {
+    const withStyle = (style) => ({ [CHART_STYLER_INJECTION_KEY]: createStyler(style) });
+    const findTooltipSwatches = () =>
+      wrapper.findComponent(StyledTooltipContent).findAllComponents(GlChartSeriesLabel);
+    const plainSeries = [
+      {
+        name: 'Total count',
+        data: [
+          ['ruby', 21],
+          ['python', 14],
+        ],
+      },
+    ];
+
+    describe('when the style is modern', () => {
+      beforeEach(() => {
+        createComponent({}, withStyle(CHART_STYLE_MODERN));
+      });
+
+      it('styles the line series, washing a single line', () => {
+        const [series] = findLineChart().props('data');
+
+        expect(series).toMatchObject({
+          ...plainSeries[0],
+          showSymbol: false,
+          lineStyle: { width: 2 },
+          emphasis: { disabled: true },
+        });
+        expect(series.areaStyle.color.type).toBe('linear');
+      });
+
+      it('merges the line chart option under its own axes', () => {
+        const { xAxis } = findLineChart().props('option');
+
+        expect(xAxis).toMatchObject({
+          name: 'Language',
+          type: 'category',
+          axisTick: { show: false },
+          axisPointer: { type: 'line', lineStyle: { type: 'dashed' } },
+        });
+        expect(xAxis.axisLabel.formatter('ruby')).toBe('ruby');
+      });
+    });
+
+    describe('when the style is modern and the variant is area', () => {
+      beforeEach(() => {
+        createComponent({ variant: 'area' }, withStyle(CHART_STYLE_MODERN));
+      });
+
+      it('leaves the series as they are', () => {
+        expect(findAreaChart().props('data')).toEqual(plainSeries);
+      });
+
+      it('leaves the option without a styled axis pointer', () => {
+        expect(findAreaChart().props('option').xAxis.axisPointer).toBeUndefined();
+      });
+    });
+
+    describe('when the style is modern and the tooltip opens', () => {
+      beforeEach(() => {
+        const stub = chartTooltipStub({
+          seriesData: [{ seriesName: 'Total count', seriesIndex: 0, value: ['ruby', 21] }],
+        });
+        wrapper = mountExtended(SingleDimensionSeriesChart, {
+          propsData: { variant: 'line', data: DATA, dimension: DIMENSION, metrics: [TOTAL_COUNT] },
+          provide: withStyle(CHART_STYLE_MODERN),
+          stubs: { GlLineChart: stub },
+        });
+      });
+
+      it('colors the swatch with the styled series color', () => {
+        expect(findTooltipSwatches().at(0).props('color')).toBe('light-dark(#1f73ca, #3f8edd)');
+      });
+
+      it('shows the value', () => {
+        expect(wrapper.text()).toContain('21');
+      });
+    });
+
+    describe('when the style is modern and the real chart is hovered', () => {
+      beforeEach(async () => {
+        wrapper = mountExtended(SingleDimensionSeriesChart, {
+          propsData: { variant: 'line', data: DATA, dimension: DIMENSION, metrics: [TOTAL_COUNT] },
+          provide: withStyle(CHART_STYLE_MODERN),
+          stubs: realChartStubs(),
+        });
+
+        await hoverRealChart(wrapper, { row: 0, name: 'ruby', valueAt: (point) => point });
+      });
+
+      it('titles the tooltip with the category', () => {
+        expect(wrapper.text()).toContain('ruby (Language)');
+      });
+
+      it('lists the value', () => {
+        expect(wrapper.text()).toMatch(/Total count\s+21/);
+      });
+
+      it('colors the swatch with the series color', () => {
+        expect(findTooltipSwatches().at(0).props('color')).toBe('light-dark(#1f73ca, #3f8edd)');
+      });
+    });
+
+    describe('when the style is classic', () => {
+      beforeEach(() => {
+        createComponent({}, withStyle(CHART_STYLE_CLASSIC));
+      });
+
+      it('passes the unstyled series', () => {
+        expect(findLineChart().props('data')).toEqual(plainSeries);
+      });
+
+      it('passes the unstyled option', () => {
+        expect(findLineChart().props('option').xAxis.axisPointer).toBeUndefined();
+      });
+    });
+
+    describe('when the style changes from classic to modern', () => {
+      let drawnBefore;
+
+      beforeEach(async () => {
+        const style = ref(CHART_STYLE_CLASSIC);
+        createComponent(
+          {},
+          { [CHART_STYLER_INJECTION_KEY]: computed(() => createStyler(style.value)) },
+        );
+        drawnBefore = findLineChart().element;
+
+        style.value = CHART_STYLE_MODERN;
+        await nextTick();
+      });
+
+      it('passes the styled series', () => {
+        expect(findLineChart().props('data')[0]).toMatchObject({
+          name: 'Total count',
+          showSymbol: false,
+          lineStyle: { width: 2 },
+        });
+      });
+
+      it('draws a new chart, as GlChart would merge into the old options', () => {
+        expect(findLineChart().element).not.toBe(drawnBefore);
+      });
+    });
+
+    describe('when the style changes from modern to classic with the area variant', () => {
+      let drawnBefore;
+
+      beforeEach(async () => {
+        const style = ref(CHART_STYLE_MODERN);
+        createComponent(
+          { variant: 'area' },
+          { [CHART_STYLER_INJECTION_KEY]: computed(() => createStyler(style.value)) },
+        );
+        drawnBefore = findAreaChart().element;
+
+        style.value = CHART_STYLE_CLASSIC;
+        await nextTick();
+      });
+
+      it('keeps the chart, as area charts are not styled', () => {
+        expect(findAreaChart().element).toBe(drawnBefore);
+      });
+    });
+
+    describe('when the style changes from modern to classic', () => {
+      let drawnBefore;
+
+      beforeEach(async () => {
+        const style = ref(CHART_STYLE_MODERN);
+        createComponent(
+          {},
+          { [CHART_STYLER_INJECTION_KEY]: computed(() => createStyler(style.value)) },
+        );
+        drawnBefore = findLineChart().element;
+
+        style.value = CHART_STYLE_CLASSIC;
+        await nextTick();
+      });
+
+      it('passes the classic series', () => {
+        expect(findLineChart().props('data')).toEqual(plainSeries);
+      });
+
+      it('draws a new chart, as GlChart would merge into the old options', () => {
+        expect(findLineChart().element).not.toBe(drawnBefore);
+      });
+    });
+
+    describe('when the style is modern and a metric is removed', () => {
+      let drawnBefore;
+
+      beforeEach(async () => {
+        createComponent({ metrics: [SHOWN, ACCEPTED] }, withStyle(CHART_STYLE_MODERN));
+        drawnBefore = findLineChart().element;
+
+        await wrapper.setProps({ metrics: [SHOWN] });
+      });
+
+      it('draws a new chart, as GlChart would keep drawing the removed series', () => {
+        expect(findLineChart().element).not.toBe(drawnBefore);
+      });
+    });
+
+    describe('when the style is modern and only the data changes', () => {
+      let drawnBefore;
+
+      beforeEach(async () => {
+        createComponent({ metrics: [SHOWN, ACCEPTED] }, withStyle(CHART_STYLE_MODERN));
+        drawnBefore = findLineChart().element;
+
+        await wrapper.setProps({ data: { nodes: DATA.nodes.slice(0, 1) } });
+      });
+
+      it('keeps the chart and passes the new data', () => {
+        expect(findLineChart().element).toBe(drawnBefore);
+        expect(findLineChart().props('data')[0].data).toHaveLength(1);
+      });
     });
   });
 });

@@ -1,41 +1,39 @@
 import { GlTable, GlModal } from '@gitlab/ui';
 import Vue from 'vue';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
 import BadgeSettings from '~/badges/components/badge_settings.vue';
 import BadgeList from '~/badges/components/badge_list.vue';
 import BadgeForm from '~/badges/components/badge_form.vue';
-import createState from '~/badges/store/state';
-import actions from '~/badges/store/actions';
+import { useBadgeSettings } from '~/badges/store';
 import { INITIAL_PAGE } from '~/badges/constants';
 import { createDummyBadge } from '../dummy_badge';
 import { MOCK_PAGINATION } from '../mock_data';
 
-Vue.use(Vuex);
+Vue.use(PiniaVuePlugin);
 
 describe('BadgeSettings component', () => {
   let wrapper;
-  let mockedActions;
+  let pinia;
+  let store;
   const badge = createDummyBadge();
 
   const createComponent = (isEditing = false) => {
-    mockedActions = Object.fromEntries(Object.keys(actions).map((name) => [name, jest.fn()]));
-
-    const store = new Vuex.Store({
-      state: {
-        ...createState(),
-        badges: [badge],
-        pagination: MOCK_PAGINATION,
-        kind: 'project',
-        isEditing,
-      },
-      actions: mockedActions,
+    pinia = createTestingPinia();
+    // store is created before the component is rendered
+    store = useBadgeSettings();
+    store.$patch({
+      badges: [badge],
+      pagination: MOCK_PAGINATION,
+      kind: 'project',
+      isEditing,
     });
+    store.deleteBadge.mockResolvedValue();
 
     wrapper = shallowMountExtended(BadgeSettings, {
-      store,
+      global: { plugins: [pinia] },
       stubs: {
         CrudComponent,
         GlTable,
@@ -51,11 +49,11 @@ describe('BadgeSettings component', () => {
 
   const findModal = () => wrapper.findComponent(GlModal);
 
-  it('calls loadBadges when the component is created', () => {
-    createComponent();
-
-    expect(mockedActions.loadBadges).toHaveBeenCalledWith(expect.any(Object), {
-      page: INITIAL_PAGE,
+  describe('when the component is created', () => {
+    it('calls loadBadges', () => {
+      expect(store.loadBadges).toHaveBeenCalledWith({
+        page: INITIAL_PAGE,
+      });
     });
   });
 

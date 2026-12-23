@@ -18,7 +18,8 @@ module IncidentManagement
 
     validates :name, presence: true, uniqueness: { scope: :project }, length: { maximum: NAME_LENGTH }
     validates :description, length: { maximum: DESCRIPTION_LENGTH }
-    validates :timezone, presence: true, inclusion: { in: :timezones }
+    validates :timezone, presence: true
+    validate :timezone_is_valid_iana, if: :timezone?
 
     scope :for_iid, ->(iid) { where(iid: iid) }
     scope :for_project, ->(project) { where(project: project) }
@@ -27,8 +28,12 @@ module IncidentManagement
 
     private
 
-    def timezones
-      @timezones ||= ActiveSupport::TimeZone.all.map { |tz| tz.tzinfo.identifier }
+    # @note Accepts any IANA identifier, not only those in ActiveSupport::TimeZone.all, so that
+    #   existing rows survive tzdata renames (for example Europe/Kiev to Europe/Kyiv in Rails 8.1).
+    def timezone_is_valid_iana
+      TZInfo::Timezone.get(timezone)
+    rescue TZInfo::InvalidTimezoneIdentifier
+      errors.add(:timezone, :inclusion, value: timezone)
     end
   end
 end

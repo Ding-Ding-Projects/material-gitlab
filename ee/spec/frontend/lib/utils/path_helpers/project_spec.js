@@ -1,6 +1,7 @@
 // To run this spec locally first run `bundle exec rake gitlab:js:routes`
 
 import { sharedPathHelperTests } from 'jest/lib/utils/path_helpers/shared';
+import { projectQualityTestCasePath } from 'ee/lib/utils/path_helpers/project';
 
 const testCases = [
   {
@@ -29,12 +30,14 @@ const testCases = [
   },
 ];
 
-sharedPathHelperTests({ pathHelpersFilePath: 'ee/lib/utils/path_helpers/project', testCases });
+sharedPathHelperTests({
+  pathHelpersFilePath: 'ee/lib/utils/path_helpers/project',
+  testCases,
+  organizationScoped: false,
+});
 
 describe('when shorthand project path helper is not provided the projectFullPath argument', () => {
-  it('throws an error', async () => {
-    const { projectQualityTestCasePath } = await import('ee/lib/utils/path_helpers/project');
-
+  it('throws an error', () => {
     expect(() => {
       projectQualityTestCasePath();
     }).toThrow(new Error('Route missing required keys: projectFullPath'));
@@ -42,9 +45,7 @@ describe('when shorthand project path helper is not provided the projectFullPath
 });
 
 describe('when shorthand project path helper is not provided the projectFullPath argument as a string', () => {
-  it('throws an error', async () => {
-    const { projectQualityTestCasePath } = await import('ee/lib/utils/path_helpers/project');
-
+  it('throws an error', () => {
     expect(() => {
       projectQualityTestCasePath({ projectFullPath: '/foo/bar/baz' });
     }).toThrow(new Error('projectFullPath must be a string'));

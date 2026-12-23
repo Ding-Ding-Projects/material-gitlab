@@ -65,7 +65,7 @@ module Ai
     end
 
     def model_selection_namespace
-      current_user.governing_namespace(root_namespace)
+      ::Ai::UserAuthorizer.for(current_user).governing_namespace(root_namespace)
     end
 
     def instance_level_setting

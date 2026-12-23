@@ -3,7 +3,6 @@
 module Ci
   class RunnerTagging < Ci::ApplicationRecord
     include BulkInsertSafe
-    include EachBatch
 
     MAX_NAME_LENGTH = 255
 
@@ -33,6 +32,10 @@ module Ci
     end
 
     scope :scoped_taggables, -> { scoped_runners }
+
+    scope :scoped_taggables_in_partition, -> do
+      scoped_runners.where(arel_table[:runner_type].eq(Ci::Runner.arel_table[:runner_type]))
+    end
 
     private
 

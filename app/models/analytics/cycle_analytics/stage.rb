@@ -3,15 +3,17 @@
 module Analytics
   module CycleAnalytics
     class Stage < ApplicationRecord
-      MAX_STAGES_PER_VALUE_STREAM = 15
-
-      self.table_name = :analytics_cycle_analytics_group_stages
-
       include Analytics::CycleAnalytics::Stageable
       include Analytics::CycleAnalytics::Parentable
 
+      MAX_STAGES_PER_VALUE_STREAM = 15
+      MAX_STAGES_PER_HIERARCHY = 750
+
+      self.table_name = :analytics_cycle_analytics_group_stages
+
       validates :name, uniqueness: { scope: [:group_id, :group_value_stream_id] }
       validate :max_stages_count, on: :create
+      validate :max_stages_per_hierarchy, on: :create
       validate :validate_default_stage_name
 
       belongs_to :value_stream, class_name: 'Analytics::CycleAnalytics::ValueStream',
@@ -25,15 +27,15 @@ module Analytics
       alias_attribute :value_stream_id, :group_value_stream_id
 
       after_create :ensure_aggregation_record_presence!
-
-      def to_global_id
-        return super if persisted?
-
-        # Returns default name as the id for built in stages at the FOSS level
-        name
-      end
+      after_update :restart_stage_aggregation, if: :saved_change_to_stage_event_hash_id?
 
       def self.distinct_stages_within_hierarchy(namespace)
+        within_hierarchy(namespace)
+          .with_preloaded_labels
+          .select("DISTINCT ON(stage_event_hash_id) #{quoted_table_name}.*")
+      end
+
+      def self.within_hierarchy(namespace)
         # Looking up the whole hierarchy including all kinds (type) of Namespace records.
         # We're doing a custom traversal_ids query because:
         # - The traversal_ids based `self_and_descendants` doesn't include the ProjectNamespace records.
@@ -45,9 +47,19 @@ module Analytics
           .select(Arel.sql('namespaces.traversal_ids[array_length(namespaces.traversal_ids, 1)]').as('id'))
           .where("traversal_ids @> ('{?}')", namespace.id)
 
-        with_preloaded_labels
-          .where(parent_id: all_namespace_ids)
-          .select("DISTINCT ON(stage_event_hash_id) #{quoted_table_name}.*")
+        where(parent_id: all_namespace_ids)
+      end
+
+      # Locks the row against a concurrent edit and tells whether it still has the hash it was read with.
+      def self.share_lock_with_hash?(id, stage_event_hash_id)
+        where(id: id, stage_event_hash_id: stage_event_hash_id).lock('FOR SHARE').exists?
+      end
+
+      def to_global_id
+        return super if persisted?
+
+        # Returns default name as the id for built in stages at the FOSS level
+        name
       end
 
       private
@@ -57,6 +69,27 @@ module Analytics
         return unless value_stream.stages.count >= MAX_STAGES_PER_VALUE_STREAM
 
         errors.add(:value_stream, _('Maximum number of stages per value stream exceeded'))
+      end
+
+      def max_stages_per_hierarchy
+        return unless new_record? && namespace
+
+        root_namespace = namespace.root_ancestor
+        return unless Feature.enabled?(:vsa_hierarchy_stage_limit, root_namespace)
+
+        persisted_count = self.class.within_hierarchy(root_namespace).count
+        return if persisted_count + pending_stages_count <= MAX_STAGES_PER_HIERARCHY
+
+        errors.add(:namespace, _('Maximum number of stages per top-level namespace exceeded'))
+      end
+
+      # Stages submitted together through `stages_attributes` all validate before any is inserted or
+      # destroyed, so unsaved siblings are added to the count and siblings marked for destruction are subtracted.
+      def pending_stages_count
+        return 1 unless value_stream
+
+        siblings = value_stream.stages.target
+        [siblings.count(&:new_record?), 1].max - siblings.count(&:marked_for_destruction?)
       end
 
       def validate_default_stage_name
@@ -71,7 +104,33 @@ module Analytics
       end
 
       def ensure_aggregation_record_presence!
-        stage_aggregation || create_stage_aggregation!(enabled: true, namespace: namespace)
+        return if stage_aggregation
+
+        aggregation = build_stage_aggregation(enabled: true, namespace: namespace)
+        aggregation.complete if backfill_covered_by_existing_stage?
+        aggregation.save!
+      end
+
+      # Stage events are keyed on the stage event hash, so a completed backfill of a stage with the same
+      # hash in this namespace or an ancestor already holds this stage's rows; the namespace crons keep them current.
+      def backfill_covered_by_existing_stage?
+        return false unless Feature.enabled?(:vsa_skip_covered_stage_backfill, namespace.root_ancestor)
+
+        self.class
+          .where(stage_event_hash_id: stage_event_hash_id, parent_id: namespace.traversal_ids)
+          .joins(:stage_aggregation)
+          .merge(StageAggregation.completed)
+          .exists?
+      end
+
+      # The aggregated rows are keyed on the stage event hash, so a stage whose events or labels changed
+      # has nothing aggregated for its new hash yet, whatever its previous backfill covered.
+      def restart_stage_aggregation
+        return unless Feature.enabled?(:vsa_reset_stage_aggregation_on_hash_change, namespace.root_ancestor)
+        return unless stage_aggregation
+
+        stage_aggregation.restart_backfill
+        stage_aggregation.save!
       end
     end
   end

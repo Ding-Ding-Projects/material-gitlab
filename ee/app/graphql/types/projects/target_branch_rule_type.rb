@@ -8,6 +8,7 @@ module Types
       connection_type_class Types::CountableConnectionType
 
       authorize :read_target_branch_rule
+      authorize_granular_token permissions: :read_target_branch_rule, boundary: :project, boundary_type: :project
 
       field :created_at, Types::TimeType, null: false,
         description: 'Timestamp of when the target branch rule was created.'

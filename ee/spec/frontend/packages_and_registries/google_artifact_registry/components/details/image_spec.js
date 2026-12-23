@@ -27,18 +27,26 @@ describe('ArtifactRegistryImageDetails', () => {
     });
   };
 
-  it('renders loader when isLoading is true', () => {
-    createComponent({ propsData: { ...defaultProps, isLoading: true } });
+  describe('when isLoading is true', () => {
+    beforeEach(() => {
+      createComponent({ propsData: { ...defaultProps, isLoading: true } });
+    });
 
-    expect(findLoader().exists()).toBe(true);
-    expect(findList().exists()).toBe(false);
+    it('renders loader', () => {
+      expect(findLoader().exists()).toBe(true);
+      expect(findList().exists()).toBe(false);
+    });
   });
 
-  it('renders list when isLoading is false', () => {
-    createComponent();
+  describe('when isLoading is false', () => {
+    beforeEach(() => {
+      createComponent();
+    });
 
-    expect(findLoader().exists()).toBe(false);
-    expect(findList().exists()).toBe(true);
+    it('renders list', () => {
+      expect(findLoader().exists()).toBe(false);
+      expect(findList().exists()).toBe(true);
+    });
   });
 
   it.each(['mediaType', 'projectId', 'location', 'repository', 'image', 'digest'])(

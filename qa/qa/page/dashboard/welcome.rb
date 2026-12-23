@@ -14,6 +14,10 @@ module QA
           element 'homepage-greeting-header'
         end
 
+        def self.path
+          '/'
+        end
+
         def has_welcome_title?(admin = false)
           # Support both old and new homepage flows
           # Old flow: admin users see "Welcome to GitLab" in the zero-projects state
@@ -23,10 +27,6 @@ module QA
           else
             has_element?('homepage-greeting-header') && has_element?('greeting-message')
           end
-        end
-
-        def self.path
-          '/'
         end
       end
     end

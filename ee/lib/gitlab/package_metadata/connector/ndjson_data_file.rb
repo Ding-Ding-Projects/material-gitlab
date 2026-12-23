@@ -9,7 +9,14 @@ module Gitlab
         Error = Class.new(StandardError)
 
         def parse(text)
-          ::Gitlab::Json.parse(text.force_encoding('UTF-8'))
+          text.force_encoding('UTF-8')
+
+          unless text.valid_encoding?
+            Gitlab::ErrorTracking.track_exception(Error.new("invalid UTF-8 on '#{text.scrub}'"))
+            return
+          end
+
+          ::Gitlab::Json.parse(text)
         rescue JSON::ParserError => e
           Gitlab::ErrorTracking.track_exception(
             Error.new(

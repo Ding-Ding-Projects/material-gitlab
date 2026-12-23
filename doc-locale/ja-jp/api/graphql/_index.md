@@ -1,7 +1,7 @@
 ---
 stage: Developer Experience
 group: API Platform
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: プログラムによるGitLabの操作
 title: GraphQL API
 ---
@@ -179,7 +179,7 @@ GitLab GraphQL APIでは、`id`という名前のフィールドまたは引数�
 
 グローバルIDは、慣例としてクライアント側の一部のライブラリでキャッシュとフェッチに使用されます。
 
-GitLabのグローバルIDは変更される可能性があります。変更された場合、古いグローバルIDの引数としての使用は非推奨となり、[非推奨と破壊的な変更](#breaking-changes)のプロセスに従ってサポートされます。キャッシュされたグローバルIDがGitLab GraphQLの非推奨サイクル期間を超えて有効になることは想定されていません。
+GitLabのグローバルIDは変更される可能性があります。変更された場合、古いグローバルIDの引数としての使用は非推奨となり、[非推奨と破壊的変更](#breaking-changes)のプロセスに従ってサポートされます。キャッシュされたグローバルIDがGitLab GraphQLの非推奨サイクル期間を超えて有効になることは想定されていません。
 
 ## 利用可能なトップレベルクエリ {#available-top-level-queries}
 
@@ -189,20 +189,20 @@ GitLabのグローバルIDは変更される可能性があります。変更さ
 
 GitLabは、クエリを1つのリクエストにまとめることをサポートしています。詳細については、[マルチプレックス](https://graphql-ruby.org/queries/multiplex.html)を参照してください。
 
-## 破壊的な変更 {#breaking-changes}
+## 破壊的変更 {#breaking-changes}
 
 GitLab GraphQL APIは[バージョンなし](https://graphql.org/learn/best-practices/#versioning)であり、APIの変更については、基本的に下位互換性があります。
 
-ただし、GitLabは下位互換性なしでGraphQL APIを変更する場合があります。これらの変更は破壊的な変更と見なされ、フィールド、引数、またはスキーマのその他の部分の削除または名前変更が含まれる場合があります。GitLabは破壊的な変更を作成する場合、[非推奨と削除のプロセス](#deprecation-and-removal-process)に従います。
+ただし、GitLabは下位互換性なしでGraphQL APIを変更する場合があります。これらの変更は破壊的変更と見なされ、フィールド、引数、またはスキーマのその他の部分の削除または名前変更が含まれる場合があります。GitLabは破壊的な変更を作成する場合、[非推奨と削除のプロセス](#deprecation-and-removal-process)に従います。
 
-破壊的な変更がインテグレーションに影響を与えないようにするには、次のようにする必要があります。
+破壊的変更がインテグレーションに影響を与えないようにするには、次のようにする必要があります。
 
 - [非推奨と削除のプロセス](#deprecation-and-removal-process)を理解する。
-- [将来の破壊的な変更のスキーマに対してAPIコールを頻繁に検証](#verify-against-the-future-breaking-change-schema)する。
+- [将来の破壊的変更のスキーマに対してAPIコールを頻繁に検証](#verify-against-the-future-breaking-change-schema)する。
 
 GitLab Self-Managedの場合、EEインスタンスからCEへの[復元](../../update/convert_to_ee/revert.md)は破壊的な変更を引き起こします。
 
-### 破壊的な変更の適用除外 {#breaking-change-exemptions}
+### 破壊的変更の適用除外 {#breaking-change-exemptions}
 
 [GraphQL APIリファレンス](reference/_index.md)で実験とラベル付けされたスキーマアイテムは、非推奨プロセスの対象外です。これらのアイテムは、予告なしにいつでも削除または変更される可能性があります。
 
@@ -220,7 +220,7 @@ GitLab Self-Managedの場合、EEインスタンスからCEへの[復元](../../
 
 {{< /history >}}
 
-すべての非推奨アイテムがすでに削除されているかのように、GraphQL APIを呼び出すことができます。このようにすると、アイテムが実際にスキーマから削除される前に、[破壊的な変更のリリース](#deprecation-and-removal-process)に先立ってAPIコールを検証できます。
+すべての非推奨アイテムがすでに削除されているかのように、GraphQL APIを呼び出すことができます。このようにすると、アイテムが実際にスキーマから削除される前に、[破壊的変更のリリース](#deprecation-and-removal-process)に先立ってAPIコールを検証できます。
 
 これらの呼び出しを行うには、`remove_deprecated=true`クエリパラメータをGraphQL APIエンドポイントに追加します。たとえば、GitLab.comのGraphQLの場合は、`https://gitlab.com/api/graphql?remove_deprecated=true`になります。
 
@@ -237,7 +237,7 @@ GitLab GraphQL APIからの削除対象としてマークされたスキーマ�
 
 非推奨メッセージは、該当する場合、非推奨スキーマアイテムの代替案を提供します。
 
-破壊的な変更が発生しないようにするには、GraphQL APIコールから非推奨スキーマをできるだけ早く削除する必要があります。[非推奨スキーマアイテムなしでスキーマに対するAPIコールを検証](#verify-against-the-future-breaking-change-schema)する必要があります。
+破壊的変更が発生しないようにするには、GraphQL APIコールから非推奨スキーマをできるだけ早く削除する必要があります。[非推奨スキーマアイテムなしでスキーマに対するAPIコールを検証](#verify-against-the-future-breaking-change-schema)する必要があります。
 
 #### 非推奨の例 {#deprecation-example}
 

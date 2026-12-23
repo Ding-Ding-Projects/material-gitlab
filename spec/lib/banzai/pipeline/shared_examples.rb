@@ -13,8 +13,10 @@
 #     heading_text: 'My Heading'
 RSpec.shared_examples 'applies heading localization filter' do |heading_input:, heading_text:|
   it 'localizes heading anchor aria-labels via HeadingLocalizationFilter', :aggregate_failures do
-    allow_next_instance_of(Banzai::Filter::HeadingLocalizationFilter) do |instance|
-      allow(instance).to receive(:_).and_return("Localized '%{heading}'")
+    allow(Banzai.configuration).to receive(:translate).and_call_original
+    allow(Banzai.configuration).to receive(:translate)
+      .with(:heading_anchor_label, heading: anything) do |_key, heading:|
+      "Localized '#{heading}'"
     end
 
     html = described_class.to_html(heading_input, { project: nil })

@@ -20,7 +20,9 @@ RSpec.describe API::ResourceStateEvents do
   context 'when eventable is a Merge Request' do
     it_behaves_like 'resource_state_events API', 'projects', 'merge_requests', 'iid' do
       let(:parent) { project }
-      let(:eventable) { create(:merge_request, source_project: project, target_project: project, author: user) }
+      let(:eventable) do
+        create(:merge_request, :skip_diff_creation, source_project: project, target_project: project, author: user)
+      end
     end
   end
 end

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSubscriptions::TrialsUsage::UserUsage, feature_category: :consumables_cost_management do
+RSpec.describe GitlabSubscriptions::TrialsUsage::UserUsage, feature_category: :usage_visibility do
   let_it_be(:group) { create(:group) }
   let_it_be(:user1) { create(:user) }
   let_it_be(:user2) { create(:user) }
@@ -89,6 +89,25 @@ RSpec.describe GitlabSubscriptions::TrialsUsage::UserUsage, feature_category: :c
 
           expect(users).to contain_exactly(user1)
         end
+      end
+    end
+
+    context 'when the trial usage belongs to an organization' do
+      let_it_be(:organization) { create(:organization) }
+      let_it_be(:organization_user) { create(:user, organization: organization) }
+      let_it_be(:other_group_member) { create(:user, developer_of: create(:group, organization: organization)) }
+
+      let(:trial_usage) do
+        GitlabSubscriptions::TrialsUsage::Base.new(
+          subscription_target: :namespace,
+          subscription_usage_client: subscription_usage_client,
+          namespace: group,
+          organization: organization
+        )
+      end
+
+      it 'returns the organization users instead of the namespace members' do
+        expect(user_usage.users).to contain_exactly(organization_user, other_group_member)
       end
     end
 

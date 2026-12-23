@@ -4,6 +4,7 @@ require 'spec_helper'
 
 RSpec.describe 'Creating an Epic', feature_category: :portfolio_management do
   include GraphqlHelpers
+  include WorkItemTypeVisibilityHelpers
 
   let_it_be(:current_user) { create(:user) }
   let_it_be(:group) { create(:group) }
@@ -57,8 +58,8 @@ RSpec.describe 'Creating an Epic', feature_category: :portfolio_management do
       end
 
       it_behaves_like 'a mutation that returns top-level errors',
-        errors: ['The resource that you are attempting to access does not '\
-                 'exist or you don\'t have permission to perform this action']
+        errors: ['The resource that you are attempting to access does not ' \
+          'exist or you don\'t have permission to perform this action']
     end
 
     context 'when epics are enabled' do
@@ -81,6 +82,16 @@ RSpec.describe 'Creating an Epic', feature_category: :portfolio_management do
         expect(epic_hash['textColor']).to be_color(attributes[:color].contrast)
       end
 
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :create_epic do
+        let(:user) { current_user }
+        let(:boundary_object) { group }
+        let(:mutation) do
+          graphql_mutation(:create_epic, { group_path: group.full_path }.merge(attributes), 'errors')
+        end
+
+        let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      end
+
       context 'when using a named color' do
         before do
           attributes[:color] = 'red'
@@ -96,7 +107,7 @@ RSpec.describe 'Creating an Epic', feature_category: :portfolio_management do
         end
       end
 
-      context 'the color is invalid' do
+      context 'when the color is invalid' do
         before do
           attributes[:color] = 'ne pas une couleur'
         end
@@ -124,6 +135,23 @@ RSpec.describe 'Creating an Epic', feature_category: :portfolio_management do
           errors: ['The list of epic attributes is empty']
 
         it_behaves_like 'does not create the epic'
+      end
+
+      context 'when the epic type is disabled' do
+        where(:flag_enabled) { [true, false] }
+
+        with_them do
+          before do
+            stub_feature_flags(enforce_work_item_type_availability: flag_enabled)
+            disable_work_item_types(group, :epic)
+          end
+
+          it 'does not create the epic and returns errors' do
+            expect { post_graphql_mutation(mutation, current_user: current_user) }.not_to change { WorkItem.count }
+
+            expect(mutation_response['errors']).not_to be_empty
+          end
+        end
       end
 
       context 'when IP restriction restricts access' do

@@ -58,16 +58,55 @@ describe('toggle replies widget for notes', () => {
       expect(findTimeAgoTooltip().exists()).toBe(true);
     });
 
-    it('emits "toggle" event when expand toggle button is clicked', () => {
-      findToggleButton().trigger('click');
+    describe('when expand toggle button is clicked', () => {
+      it('emits "toggle" event', () => {
+        findToggleButton().trigger('click');
 
-      expect(wrapper.emitted('toggle')).toEqual([[]]);
+        expect(wrapper.emitted('toggle')).toEqual([[]]);
+      });
     });
 
-    it('emits "toggle" event when replies button is clicked', () => {
-      findRepliesButton().trigger('click');
+    describe('when replies button is clicked', () => {
+      it('emits "toggle" event', () => {
+        findRepliesButton().trigger('click');
 
-      expect(wrapper.emitted('toggle')).toEqual([[]]);
+        expect(wrapper.emitted('toggle')).toEqual([[]]);
+      });
+    });
+  });
+
+  describe('author links', () => {
+    const findAvatarLinks = () => wrapper.findAll('.js-user-link');
+    const graphqlReply = {
+      author: {
+        id: 'gid://gitlab/User/7',
+        name: 'GraphQL User',
+        username: 'graphql-user',
+        webPath: '/graphql-user',
+        webUrl: 'http://gdk.test:3000/graphql-user',
+      },
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+
+    it('uses the REST author `path`', () => {
+      const restReply = createNoteMock();
+      restReply.author.name = 'REST User';
+      restReply.author.path = '/rest-user';
+      mountComponent({ collapsed: true, replies: [restReply] });
+
+      expect(wrapper.findByRole('link', { text: 'REST User' }).attributes('href')).toBe(
+        '/rest-user',
+      );
+      expect(findAvatarLinks().at(0).attributes('href')).toBe('/rest-user');
+    });
+
+    it('uses the GraphQL author `webPath`', () => {
+      mountComponent({ collapsed: true, replies: [graphqlReply] });
+
+      expect(wrapper.findByRole('link', { text: 'GraphQL User' }).attributes('href')).toBe(
+        '/graphql-user',
+      );
+      expect(findAvatarLinks().at(0).attributes('href')).toBe('/graphql-user');
     });
   });
 
@@ -81,10 +120,12 @@ describe('toggle replies widget for notes', () => {
       expect(findToggleButton().attributes('aria-label')).toBe('Collapse replies');
     });
 
-    it('emits "toggle" event when collapse toggle button is clicked', () => {
-      findToggleButton().trigger('click');
+    describe('when collapse toggle button is clicked', () => {
+      it('emits "toggle" event', () => {
+        findToggleButton().trigger('click');
 
-      expect(wrapper.emitted('toggle')).toEqual([[]]);
+        expect(wrapper.emitted('toggle')).toEqual([[]]);
+      });
     });
   });
 });

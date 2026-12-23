@@ -33,7 +33,7 @@ module Tasks
       license = ::License.current
       abort("No license has been applied.") unless license&.plan
 
-      puts "Today's Date: #{Date.today}"
+      puts "Today's Date: #{Date.current}"
       puts "Current User Count: #{::Gitlab::Utils::UsageData.count(User.active)}"
       puts "Max Historical Count: #{license.historical_max}"
       puts "Max Users in License: #{license.seats}"
@@ -61,12 +61,14 @@ module Tasks
 
       if File.file?(license_file)
         begin
-          ::License.create!(data: File.read(license_file))
+          license = ::License.create!(data: File.read(license_file))
           puts Rainbow("License Added:\n\nFilePath: #{license_file}").green
         rescue ::Gitlab::License::Error, ActiveRecord::RecordInvalid
           puts Rainbow("License Invalid:\n\nFilePath: #{license_file}").red
           raise "License Invalid"
         end
+
+        license.schedule_add_on_purchases_provisioning
       elsif ENV[flag].present?
         puts Rainbow("License File Missing:\n\nFilePath: #{license_file}").red
         raise "License File Missing"

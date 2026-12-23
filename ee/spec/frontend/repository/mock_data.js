@@ -41,14 +41,8 @@ export const headerAppInjected = {
   isFork: false,
   needsToFork: true,
   isGitpodEnabledForUser: false,
-  isBlob: true,
-  showEditButton: true,
   showWebIdeButton: true,
   isGitpodEnabledForInstance: false,
-  showPipelineEditorButton: true,
-  webIdeUrl: 'https://gitlab.com/project/-/ide/',
-  editUrl: 'https://gitlab.com/project/-/edit/main/',
-  pipelineEditorUrl: 'https://gitlab.com/project/-/ci/editor',
   gitpodUrl: 'https://app.ona.com/#https://gitlab.com/project',
   userPreferencesGitpodPath: '/profile/preferences#gitpod',
   userProfileEnableGitpodPath: '/profile/preferences?enable_gitpod=true',
@@ -74,14 +68,11 @@ export const headerAppInjected = {
       path: 'https://gitlab.com/example-group/example-project/-/releases',
     },
   ],
-  downloadArtifacts: [
-    'https://gitlab.com/example-group/example-project/-/jobs/artifacts/main/download?job=build',
-  ],
-  isBinary: false,
   rootRef: 'main',
   newWorkspacePath: '/workspaces/new',
   showNoSshKeyMessage: false,
   userSettingsSshKeysPath: '',
+  customCodeDropdownClients: [],
 };
 
 export const userPermissionsMock = {
@@ -110,10 +101,13 @@ export const getProjectMockWithOverrides = ({
               __typename: 'PathLock',
               id: 'gid://gitlab/PathLock/2',
               path: 'some/file.js',
+              createdAt: '2026-07-13T00:00:00Z',
               user: {
                 id: 'gid://gitlab/User/1',
                 username: 'root',
                 name: 'Administrator',
+                avatarUrl: 'https://www.gravatar.com/avatar/root?s=80',
+                webPath: '/root',
                 __typename: 'UserCore',
               },
               userPermissions: {
@@ -135,11 +129,14 @@ export const exactDirectoryLock = {
   __typename: 'PathLock',
   id: 'gid://gitlab/PathLock/1',
   path: 'test/component',
+  createdAt: '2026-07-13T00:00:00Z',
   user: {
     __typename: 'UserCore',
     id: 'gid://gitlab/User/2',
     username: 'user2',
     name: 'User2',
+    avatarUrl: 'https://www.gravatar.com/avatar/user2?s=80',
+    webPath: '/user2',
   },
   userPermissions: {
     destroyPathLock: true,
@@ -150,11 +147,14 @@ export const upstreamDirectoryLock = {
   __typename: 'PathLock',
   id: 'gid://gitlab/PathLock/3',
   path: 'test',
+  createdAt: '2026-07-13T00:00:00Z',
   user: {
     __typename: 'UserCore',
     id: 'gid://gitlab/User/2',
     username: 'user2',
     name: 'User2',
+    avatarUrl: 'https://www.gravatar.com/avatar/user2?s=80',
+    webPath: '/user2',
   },
   userPermissions: {
     destroyPathLock: true,
@@ -165,11 +165,14 @@ export const downstreamDirectoryLock = {
   __typename: 'PathLock',
   id: 'gid://gitlab/PathLock/2',
   path: 'test/component/icon',
+  createdAt: '2026-07-13T00:00:00Z',
   user: {
     __typename: 'UserCore',
     id: 'gid://gitlab/User/2',
     username: 'user2',
     name: 'User2',
+    avatarUrl: 'https://www.gravatar.com/avatar/user2?s=80',
+    webPath: '/user2',
   },
   userPermissions: {
     destroyPathLock: true,
@@ -194,17 +197,7 @@ export const lockPathMutationMock = {
   data: {
     projectSetLocked: {
       project: {
-        id: 'gid://gitlab/Project/28',
-        pathLocks: {
-          nodes: [
-            {
-              id: 'gid://gitlab/PathLock/26',
-              path: 'test/component',
-              __typename: 'PathLock',
-            },
-          ],
-          __typename: 'PathLockConnection',
-        },
+        id: 'gid://gitlab/Project/7',
         __typename: 'Project',
       },
       errors: [],
@@ -227,7 +220,6 @@ export const blobControlsDataMock = {
           __typename: 'RepositoryBlob',
           id: '5678',
           name: 'file.js',
-          blamePath: 'blame/file.js',
           permalinkPath: 'permalink/file.js',
           path: 'some/file.js',
           storedExternally: false,
@@ -269,14 +261,6 @@ export const blobControlsDataMock = {
       ],
     },
   },
-};
-
-export const currentUserDataMock = {
-  __typename: 'User',
-  id: '1234',
-  gitpodEnabled: true,
-  preferencesGitpodPath: 'preferences/gitpod/path',
-  profileEnableGitpodPath: 'profile/enable/gitpod/path',
 };
 
 export const simpleViewerMock = {

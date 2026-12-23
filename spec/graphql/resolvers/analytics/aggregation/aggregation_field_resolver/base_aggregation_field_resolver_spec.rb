@@ -3,12 +3,12 @@
 require 'spec_helper'
 
 RSpec.describe Resolvers::Analytics::Aggregation::AggregationFieldResolver::BaseAggregationFieldResolver,
-  feature_category: :database do
+  feature_category: :value_stream_management do
   describe '#build_metric_parts' do
     let(:engine_class) do
-      Gitlab::Database::Aggregation::Engine.build do
+      Gitlab::Analytics::Aggregation::Engine.build do
         def self.metrics_mapping
-          { metric: Gitlab::Database::Aggregation::ClickHouse::MetricDefinition }
+          { metric: Gitlab::Analytics::Aggregation::ClickHouse::MetricDefinition }
         end
 
         def self.dimensions_mapping
@@ -62,6 +62,54 @@ RSpec.describe Resolvers::Analytics::Aggregation::AggregationFieldResolver::Base
       parts = resolver.send(:build_metric_parts, [group], engine)
 
       expect(parts).to eq([{ identifier: :"duration.max", parameters: {} }])
+    end
+  end
+
+  describe '#build_order' do
+    let(:resolver) { described_class.new(object: nil, context: double.as_null_object, field: nil) }
+
+    it 'underscores the identifier and parameter keys' do
+      order_input = instance_double(Types::Analytics::Aggregation::OrderType, to_hash: {
+        identifier: 'createdAt',
+        direction: :desc,
+        parameters: { 'customOrigin' => '2026-06-07T00:00:00Z' }
+      })
+
+      expect(resolver.send(:build_order, [order_input])).to eq([{
+        identifier: :created_at,
+        direction: :desc,
+        parameters: { custom_origin: '2026-06-07T00:00:00Z' }
+      }])
+    end
+
+    it 'defaults parameters to an empty hash' do
+      order_input = instance_double(Types::Analytics::Aggregation::OrderType,
+        to_hash: { identifier: 'total', direction: :asc, parameters: nil })
+
+      expect(resolver.send(:build_order, [order_input]))
+        .to eq([{ identifier: :total, direction: :asc, parameters: {} }])
+    end
+  end
+
+  describe '#raise_execution_error!' do
+    let(:resolver) { described_class.new(object: nil, context: double.as_null_object, field: nil) }
+
+    it 'adds the not authorized code for an unauthorized response' do
+      response = ServiceResponse.error(message: "access to metric 'total' is not authorized", reason: :unauthorized)
+
+      expect { resolver.send(:raise_execution_error!, response) }.to raise_error(GraphQL::ExecutionError) { |error|
+        expect(error.message).to eq("access to metric 'total' is not authorized")
+        expect(error.extensions).to eq(code: described_class::NOT_AUTHORIZED_CODE)
+      }
+    end
+
+    it 'raises without extensions for other errors' do
+      response = ServiceResponse.error(message: 'at least one metric is required')
+
+      expect { resolver.send(:raise_execution_error!, response) }.to raise_error(GraphQL::ExecutionError) { |error|
+        expect(error.message).to eq('at least one metric is required')
+        expect(error.extensions).to be_nil
+      }
     end
   end
 end

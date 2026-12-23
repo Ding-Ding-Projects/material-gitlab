@@ -1,6 +1,5 @@
 import {
   computeSphereLayout,
-  computeFlatTopologicalLayout,
   computeZoomLabelVisibility,
   groupNodesBySubtree,
   buildAdjacencyMap,
@@ -90,31 +89,43 @@ describe('graph_layout', () => {
       mockRandom.mockRestore();
     });
 
-    it('keeps all nodes on the front hemisphere when N is small', () => {
-      const nodes = createNodes(5);
+    describe('when N is small', () => {
+      let nodes;
 
-      computeSphereLayout(nodes, []);
+      beforeEach(() => {
+        nodes = createNodes(5);
 
-      nodes.forEach((node) => {
-        expect(node.position.z).toBeGreaterThan(0);
+        computeSphereLayout(nodes, []);
+      });
+
+      it('keeps all nodes on the front hemisphere', () => {
+        nodes.forEach((node) => {
+          expect(node.position.z).toBeGreaterThan(0);
+        });
       });
     });
 
-    it('spreads nodes across the full sphere when N is large', () => {
-      const types = ['class', 'method', 'project', 'user', 'note', 'file', 'directory'];
-      const nodes = Array.from({ length: GRAPH_DEFAULTS.CAP_N_HIGH }, (_, i) => ({
-        id: String(i),
-        type: types[i % types.length],
-        domain: 'core',
-        position: null,
-        connections: new Set(),
-      }));
+    describe('when N is large', () => {
+      let nodes;
 
-      computeSphereLayout(nodes, []);
+      beforeEach(() => {
+        const types = ['class', 'method', 'project', 'user', 'note', 'file', 'directory'];
+        nodes = Array.from({ length: GRAPH_DEFAULTS.CAP_N_HIGH }, (_, i) => ({
+          id: String(i),
+          type: types[i % types.length],
+          domain: 'core',
+          position: null,
+          connections: new Set(),
+        }));
 
-      const zs = nodes.map((n) => n.position.z);
-      expect(Math.min(...zs)).toBeLessThan(0);
-      expect(Math.max(...zs)).toBeGreaterThan(0);
+        computeSphereLayout(nodes, []);
+      });
+
+      it('spreads nodes across the full sphere', () => {
+        const zs = nodes.map((n) => n.position.z);
+        expect(Math.min(...zs)).toBeLessThan(0);
+        expect(Math.max(...zs)).toBeGreaterThan(0);
+      });
     });
   });
 
@@ -166,14 +177,28 @@ describe('graph_layout', () => {
       expect(factor).toBeLessThan(1);
     });
 
-    it('returns 1 when the label coincides with the sphere center', () => {
-      const labelWorld = { x: 0, y: 0, z: 0 };
-      expect(computeBackFaceOpacity({ ...baseArgs, labelWorld })).toBe(1);
+    describe('when the label coincides with the sphere center', () => {
+      let factor;
+
+      beforeEach(() => {
+        factor = computeBackFaceOpacity({ ...baseArgs, labelWorld: { x: 0, y: 0, z: 0 } });
+      });
+
+      it('returns 1', () => {
+        expect(factor).toBe(1);
+      });
     });
 
-    it('returns 1 when the label coincides with the camera', () => {
-      const labelWorld = { ...cameraPos };
-      expect(computeBackFaceOpacity({ ...baseArgs, labelWorld })).toBe(1);
+    describe('when the label coincides with the camera', () => {
+      let factor;
+
+      beforeEach(() => {
+        factor = computeBackFaceOpacity({ ...baseArgs, labelWorld: { ...cameraPos } });
+      });
+
+      it('returns 1', () => {
+        expect(factor).toBe(1);
+      });
     });
   });
 
@@ -194,65 +219,39 @@ describe('graph_layout', () => {
       });
     });
 
-    it('keeps anchors on the front hemisphere (z > 0) when N is small', () => {
-      const { anchors, thetaMax } = computeTypeAnchors(['a', 'b', 'c'], 4, 5);
-      expect(thetaMax).toBe(GRAPH_DEFAULTS.CAP_THETA_MIN);
-      anchors.forEach(({ z }) => {
-        expect(z).toBeGreaterThan(0);
+    describe('when N is small', () => {
+      let anchors;
+      let thetaMax;
+
+      beforeEach(() => {
+        ({ anchors, thetaMax } = computeTypeAnchors(['a', 'b', 'c'], 4, 5));
+      });
+
+      it('keeps anchors on the front hemisphere (z > 0)', () => {
+        expect(thetaMax).toBe(GRAPH_DEFAULTS.CAP_THETA_MIN);
+        anchors.forEach(({ z }) => {
+          expect(z).toBeGreaterThan(0);
+        });
       });
     });
 
-    it('spans the full sphere when N is large', () => {
-      const { anchors, thetaMax } = computeTypeAnchors(
-        ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'],
-        GRAPH_DEFAULTS.CAP_N_HIGH,
-        5,
-      );
-      expect(thetaMax).toBe(GRAPH_DEFAULTS.CAP_THETA_MAX);
-      const zs = Array.from(anchors.values()).map((p) => p.z);
-      expect(Math.min(...zs)).toBeLessThan(0);
-      expect(Math.max(...zs)).toBeGreaterThan(0);
-    });
-  });
+    describe('when N is large', () => {
+      let anchors;
+      let thetaMax;
 
-  describe('computeFlatTopologicalLayout', () => {
-    it('is a no-op for an empty node list', () => {
-      expect(() => computeFlatTopologicalLayout([], [])).not.toThrow();
-    });
-
-    it('assigns z=0 to all nodes', () => {
-      const nodes = createNodes(5);
-
-      computeFlatTopologicalLayout(nodes, []);
-
-      nodes.forEach((node) => {
-        expect(node.position).toBeDefined();
-        expect(node.position.z).toBe(0);
+      beforeEach(() => {
+        ({ anchors, thetaMax } = computeTypeAnchors(
+          ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'],
+          GRAPH_DEFAULTS.CAP_N_HIGH,
+          5,
+        ));
       });
-    });
 
-    it('assigns finite x/y for a single node with no edges', () => {
-      const nodes = createNodes(1);
-
-      computeFlatTopologicalLayout(nodes, []);
-
-      expect(Number.isFinite(nodes[0].position.x)).toBe(true);
-      expect(Number.isFinite(nodes[0].position.y)).toBe(true);
-    });
-
-    it('produces finite x/y for a mix of connected and isolated nodes', () => {
-      const nodes = createNodes(10);
-      const edges = createEdges([
-        [0, 1],
-        [1, 2],
-        [3, 4],
-      ]);
-
-      expect(() => computeFlatTopologicalLayout(nodes, edges)).not.toThrow();
-
-      nodes.forEach((node) => {
-        expect(Number.isFinite(node.position.x)).toBe(true);
-        expect(Number.isFinite(node.position.y)).toBe(true);
+      it('spans the full sphere', () => {
+        expect(thetaMax).toBe(GRAPH_DEFAULTS.CAP_THETA_MAX);
+        const zs = Array.from(anchors.values()).map((p) => p.z);
+        expect(Math.min(...zs)).toBeLessThan(0);
+        expect(Math.max(...zs)).toBeGreaterThan(0);
       });
     });
   });
@@ -260,37 +259,55 @@ describe('graph_layout', () => {
   describe('computeZoomLabelVisibility', () => {
     const defaults = { zoomInFull: 0.6, zoomOutHide: 2.0, fadeWidth: 0.2 };
 
-    it('returns 1 when hovered regardless of zoom or degree', () => {
-      expect(
-        computeZoomLabelVisibility({
+    describe('when hovered', () => {
+      let visibility;
+
+      beforeEach(() => {
+        visibility = computeZoomLabelVisibility({
           ...defaults,
           normalizedDegree: 0,
           zoomFactor: 5,
           isHovered: true,
-        }),
-      ).toBe(1);
+        });
+      });
+
+      it('returns 1 regardless of zoom or degree', () => {
+        expect(visibility).toBe(1);
+      });
     });
 
-    it('returns 1 when zoomFactor is at the fully-zoomed-in threshold', () => {
-      expect(
-        computeZoomLabelVisibility({
+    describe('when zoomFactor is at the fully-zoomed-in threshold', () => {
+      let visibility;
+
+      beforeEach(() => {
+        visibility = computeZoomLabelVisibility({
           ...defaults,
           normalizedDegree: 0,
           zoomFactor: defaults.zoomInFull,
           isHovered: false,
-        }),
-      ).toBe(1);
+        });
+      });
+
+      it('returns 1', () => {
+        expect(visibility).toBe(1);
+      });
     });
 
-    it('returns 1 when zoomFactor is below the fully-zoomed-in threshold', () => {
-      expect(
-        computeZoomLabelVisibility({
+    describe('when zoomFactor is below the fully-zoomed-in threshold', () => {
+      let visibility;
+
+      beforeEach(() => {
+        visibility = computeZoomLabelVisibility({
           ...defaults,
           normalizedDegree: 0,
           zoomFactor: 0.3,
           isHovered: false,
-        }),
-      ).toBe(1);
+        });
+      });
+
+      it('returns 1', () => {
+        expect(visibility).toBe(1);
+      });
     });
 
     it('returns 0 for a degree-0 node at maximum zoom-out', () => {
@@ -376,18 +393,25 @@ describe('graph_layout', () => {
       Object.values(groups).forEach((g) => expect(g).toHaveLength(1));
     });
 
-    it('assigns each subtree to its root when two trees are present', () => {
-      // Tree 1: 0 → 1; Tree 2: 2 → 3
-      const edges = [
-        { source: 0, target: 1 },
-        { source: 2, target: 3 },
-      ];
-      const groups = groupNodesBySubtree(makeNodes(4), edges);
-      expect(Object.keys(groups)).toHaveLength(2);
-      const sizes = Object.values(groups)
-        .map((g) => g.length)
-        .sort();
-      expect(sizes).toEqual([2, 2]);
+    describe('when two trees are present', () => {
+      let groups;
+
+      beforeEach(() => {
+        // Tree 1: 0 → 1; Tree 2: 2 → 3
+        const edges = [
+          { source: 0, target: 1 },
+          { source: 2, target: 3 },
+        ];
+        groups = groupNodesBySubtree(makeNodes(4), edges);
+      });
+
+      it('assigns each subtree to its root', () => {
+        expect(Object.keys(groups)).toHaveLength(2);
+        const sizes = Object.values(groups)
+          .map((g) => g.length)
+          .sort();
+        expect(sizes).toEqual([2, 2]);
+      });
     });
 
     it('handles a multi-parent (diamond) without duplicating the shared child', () => {
@@ -488,8 +512,16 @@ describe('graph_layout', () => {
       expect(getNodeColor({ type: 'unknown_type' })).toBe('#6B7280');
     });
 
-    it('uses domain over type when available', () => {
-      expect(getNodeColor({ domain: 'MergeRequest', type: 'class' })).toBe('#A78BFA');
+    describe('when a domain is available', () => {
+      let color;
+
+      beforeEach(() => {
+        color = getNodeColor({ domain: 'MergeRequest', type: 'class' });
+      });
+
+      it('uses domain over type', () => {
+        expect(color).toBe('#A78BFA');
+      });
     });
   });
 });

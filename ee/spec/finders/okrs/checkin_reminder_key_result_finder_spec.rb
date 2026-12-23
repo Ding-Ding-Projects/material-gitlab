@@ -54,40 +54,40 @@ RSpec.describe Okrs::CheckinReminderKeyResultFinder, feature_category: :team_pla
       end
     end
 
-    subject { finder.execute }
+    subject(:key_results) { finder.execute }
 
     it 'returns an array of work items' do
-      expect(subject.map(&:class)).to match_array([WorkItem, WorkItem])
+      expect(key_results.map(&:class)).to match_array([WorkItem, WorkItem])
 
       # returns only work items in the opened state
-      expect(subject).to match_array([key_result1, key_result6])
-      expect(subject).not_to include(key_result2)
+      expect(key_results).to match_array([key_result1, key_result6])
+      expect(key_results).not_to include(key_result2)
 
       # returns only work items of the type key_result
-      expect(subject).not_to include(sub_objective1)
-      expect(subject).not_to include(sub_objective2)
+      expect(key_results).not_to include(sub_objective1)
+      expect(key_results).not_to include(sub_objective2)
 
       # returns only descendent work items of parent item with the given reminder frequency
-      expect(subject).to match_array([key_result1, key_result6])
+      expect(key_results).to match_array([key_result1, key_result6])
 
       # does not return descendent work items of parent item without the given reminder frequency
-      expect(subject).not_to include(key_result5)
+      expect(key_results).not_to include(key_result5)
 
       # does not include work items that are not descendents
-      expect(subject).not_to include(top_level_objective1)
-      expect(subject).not_to include(top_level_objective2)
-      expect(subject).not_to include(top_level_objective3)
+      expect(key_results).not_to include(top_level_objective1)
+      expect(key_results).not_to include(top_level_objective2)
+      expect(key_results).not_to include(top_level_objective3)
 
       # does not return work items when last_reminder_sent_at is after the configured days in the past
-      expect(subject).not_to include(key_result4)
+      expect(key_results).not_to include(key_result4)
 
       # does not return work items without assignees
-      expect(subject).not_to include(key_result2)
+      expect(key_results).not_to include(key_result2)
     end
   end
 
   describe '#frequency_reminder_date' do
-    subject { finder.send(:frequency_reminder_date) }
+    subject(:reminder_date) { finder.send(:frequency_reminder_date) }
 
     using RSpec::Parameterized::TableSyntax
 
@@ -96,7 +96,7 @@ RSpec.describe Okrs::CheckinReminderKeyResultFinder, feature_category: :team_pla
     end
 
     where(:frequency, :expected_date) do
-      'monthly' | (Date.new(2024, 7, 30)) # - 27.days
+      'monthly' | Date.new(2024, 7, 30) # - 27.days
       'twice_monthly' | Date.new(2024, 8, 13) # - 13.days
       'weekly' | Date.new(2024, 8, 20) # - 6.days
       'foo' | nil

@@ -22,12 +22,21 @@ module BoardsHelper
       has_missing_boards: has_missing_boards?.to_s,
       multiple_boards_available: multiple_boards_available?.to_s,
       board_base_url: board_base_url,
-      wi: work_items_data(board_namespace, current_user)
+      wi: board_work_items_data
     }
   end
 
   def board_namespace
     board.group_board? ? @group : @project
+  end
+
+  def board_work_items_data
+    {
+      group_path: (board.group_board? ? @group : @project.group)&.full_path,
+      can_create_label: can?(current_user, :create_label, board_namespace).to_s,
+      report_abuse_path: add_category_abuse_reports_path,
+      issues_list_path: board.group_board? ? issues_group_path(@group) : project_issues_path(@project)
+    }
   end
 
   def full_path

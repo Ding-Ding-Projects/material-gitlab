@@ -60,7 +60,7 @@ describe('PipelineVariablesMigration', () => {
 
     it('renders the form group with correct label', () => {
       expect(findFormGroup().exists()).toBe(true);
-      expect(findFormGroup().attributes('label')).toBe(
+      expect(findFormGroup().props('label')).toBe(
         "Disable pipeline variables in projects that don't use them",
       );
     });
@@ -104,13 +104,17 @@ describe('PipelineVariablesMigration', () => {
         });
       });
 
-      it('shows success toast when mutation succeeds', async () => {
-        findStartMigrationButton().vm.$emit('click');
-        await waitForPromises();
+      describe('when mutation succeeds', () => {
+        beforeEach(async () => {
+          findStartMigrationButton().vm.$emit('click');
+          await waitForPromises();
+        });
 
-        expect($toast.show).toHaveBeenCalledWith(
-          "Migration started. You'll receive an email notification after all projects have been migrated.",
-        );
+        it('shows success toast', () => {
+          expect($toast.show).toHaveBeenCalledWith(
+            "Migration started. You'll receive an email notification after all projects have been migrated.",
+          );
+        });
       });
 
       it('shows loading state on button during submission', async () => {
@@ -124,7 +128,7 @@ describe('PipelineVariablesMigration', () => {
       });
     });
 
-    describe('GraphQL errors case', () => {
+    describe('when mutation returns errors', () => {
       beforeEach(async () => {
         const mutationHandler = jest.fn().mockResolvedValue({
           data: {
@@ -140,19 +144,19 @@ describe('PipelineVariablesMigration', () => {
         await waitForPromises();
       });
 
-      it('shows alert when mutation returns errors', () => {
+      it('shows alert', () => {
         expect(createAlert).toHaveBeenCalledWith({
           message: 'Migration failed',
         });
         expect($toast.show).not.toHaveBeenCalled();
       });
 
-      it('resets loading state when mutation returns errors', () => {
+      it('resets loading state', () => {
         expect(findStartMigrationButton().props('loading')).toBe(false);
       });
     });
 
-    describe('network errors case', () => {
+    describe('when mutation throws error', () => {
       beforeEach(async () => {
         const mutationHandler = jest.fn().mockRejectedValue(new Error('Network error'));
 
@@ -161,14 +165,14 @@ describe('PipelineVariablesMigration', () => {
         await waitForPromises();
       });
 
-      it('shows alert when mutation throws error', () => {
+      it('shows alert', () => {
         expect(createAlert).toHaveBeenCalledWith({
           message: 'There was a problem starting the pipeline variables migration.',
         });
         expect($toast.show).not.toHaveBeenCalled();
       });
 
-      it('resets loading state when mutation throws error', () => {
+      it('resets loading state', () => {
         expect(findStartMigrationButton().props('loading')).toBe(false);
       });
     });

@@ -152,6 +152,51 @@ RSpec.describe ::Ci::CollectAggregatePipelineAnalyticsService, :click_house, :en
     end
   end
 
+  context 'when filtering by name' do
+    let(:name_search) { 'tier-1' }
+    let(:status_groups) { %i[any success failed] }
+    let(:duration_percentiles) { [50] }
+
+    let(:service) do
+      described_class.new(
+        current_user: current_user,
+        container: project,
+        from_time: from_time,
+        to_time: to_time,
+        status_groups: status_groups,
+        duration_percentiles: duration_percentiles,
+        name_search: name_search)
+    end
+
+    before do
+      insert_ci_pipeline_metadata_to_siphon([
+        { pipeline: pipelines[3], name: 'tier-1-deploy' },
+        { pipeline: pipelines[4], name: 'nightly' },
+        { pipeline: pipelines[5], name: 'tier-1' },
+        { pipeline: pipelines[8], name: 'tier-2' }
+      ])
+    end
+
+    it 'returns aggregate analytics for matching pipelines only' do
+      expect(result).to be_success
+      expect(result.payload[:aggregate]).to eq(
+        count: { any: 2, success: 1, failed: 1 }, duration_statistics: { p50: 75.minutes }
+      )
+    end
+
+    context 'when pipeline_analytics_siphon is disabled' do
+      before do
+        stub_feature_flags(pipeline_analytics_siphon: false)
+      end
+
+      it 'returns an error instead of ignoring the filter' do
+        expect(result).to be_error
+        expect(result.message)
+          .to eq('Filtering by name requires the `pipeline_analytics_siphon` feature flag to be enabled')
+      end
+    end
+  end
+
   context 'when filtering by subgroups' do
     let_it_be(:group, freeze: true) { create(:group) }
     let_it_be(:subgroup1, freeze: true) { create(:group, parent: group) }

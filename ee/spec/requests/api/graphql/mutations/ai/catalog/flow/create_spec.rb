@@ -2,7 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe Mutations::Ai::Catalog::Flow::Create, feature_category: :workflow_catalog do
+RSpec.describe Mutations::Ai::Catalog::Flow::Create, :clean_gitlab_redis_rate_limiting,
+  feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
   include GraphqlHelpers
 
@@ -42,6 +43,13 @@ RSpec.describe Mutations::Ai::Catalog::Flow::Create, feature_category: :workflow
 
   before do
     enable_ai_catalog
+  end
+
+  it_behaves_like 'authorizing granular token permissions for GraphQL', :create_ai_catalog_flow do
+    let(:user) { maintainer }
+    let(:boundary_object) { project }
+    let(:authz_mutation) { graphql_mutation(:ai_catalog_flow_create, params, 'errors') }
+    let(:request) { post_graphql_mutation(authz_mutation, token: { personal_access_token: pat }) }
   end
 
   shared_examples 'an authorization failure' do
@@ -209,5 +217,9 @@ RSpec.describe Mutations::Ai::Catalog::Flow::Create, feature_category: :workflow
 
   it_behaves_like 'an AI catalog create mutation with a visibility argument' do
     let(:mutation_name) { :ai_catalog_flow_create }
+  end
+
+  it_behaves_like 'an AI Catalog save rate limited mutation', :ai_catalog_flow_create, :item do
+    let(:service_class) { ::Ai::Catalog::Flows::CreateService }
   end
 end

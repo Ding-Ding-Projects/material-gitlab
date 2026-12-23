@@ -7,6 +7,7 @@ module Ai
         ai_gateway_url
         ai_gateway_timeout_seconds
         amazon_q_role_arn
+        claude_oauth_application_id
         duo_agent_platform_service_url
         duo_core_features_enabled
         enabled_instance_verbose_ai_logs
@@ -23,6 +24,9 @@ module Ai
         allowed_domains
         denied_domains
         feature_settings
+        require_sandbox
+        auto_model_routing_enabled
+        web_search_denied_domains
       ].freeze
 
       def execute

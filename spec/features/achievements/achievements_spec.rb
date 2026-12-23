@@ -64,7 +64,7 @@ RSpec.describe "Achievements", :js, feature_category: :user_profile do
         find('button[aria-label="Close drawer"]').click
 
         expect(page).to have_current_path("#{group_achievements_path(group)}/")
-        expect(page).not_to have_content('Achievement has been added.')
+        expect(page).to have_no_content('Achievement has been added.')
       end
     end
   end

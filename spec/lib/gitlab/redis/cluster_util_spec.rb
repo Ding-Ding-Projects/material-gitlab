@@ -58,12 +58,10 @@ RSpec.describe Gitlab::Redis::ClusterUtil, feature_category: :scalability do
 
   shared_examples 'batches commands' do
     it 'calls pipelined multiple times' do
-      Gitlab::Instrumentation::RedisClusterValidator.allow_cross_slot_commands do
-        Gitlab::Redis::Cache.with do |c|
-          expect(c).to receive(:pipelined).exactly(times).times.and_call_original
+      Gitlab::Redis::Cache.with do |c|
+        expect(c).to receive(:pipelined).exactly(times).times.and_call_original
 
-          described_class.send(cmd, Array.new(size) { |i| i }, c)
-        end
+        described_class.send(cmd, Array.new(size) { |i| i }, c)
       end
     end
   end
@@ -89,6 +87,32 @@ RSpec.describe Gitlab::Redis::ClusterUtil, feature_category: :scalability do
     end
   end
 
+  describe '.batch' do
+    let(:validator) { Gitlab::Instrumentation::RedisClusterValidator }
+
+    it 'allows cross slot commands while yielding and restores the state afterwards' do
+      allowed = []
+
+      Gitlab::Redis::Cache.with do |c|
+        described_class.batch(%w[a b c], c) do |_pipeline, _subset|
+          allowed << validator.allow_cross_slot_commands?
+          []
+        end
+      end
+
+      expect(allowed).to eq([true])
+      expect(validator.allow_cross_slot_commands?).to be(false)
+    end
+
+    it 'restores the state when the block raises' do
+      Gitlab::Redis::Cache.with do |c|
+        expect { described_class.batch(%w[a], c) { raise 'boom' } }.to raise_error('boom')
+      end
+
+      expect(validator.allow_cross_slot_commands?).to be(false)
+    end
+  end
+
   describe '.batch_get' do
     let(:cmd) { :batch_get }
 
@@ -102,11 +126,9 @@ RSpec.describe Gitlab::Redis::ClusterUtil, feature_category: :scalability do
 
     it_behaves_like 'batches pipelined commands'
 
-    it 'gets multiple keys' do
-      Gitlab::Instrumentation::RedisClusterValidator.allow_cross_slot_commands do
-        Gitlab::Redis::Cache.with do |c|
-          expect(described_class.batch_get(array, c)).to eq(array)
-        end
+    it 'gets multiple keys without an outer allow_cross_slot_commands block' do
+      Gitlab::Redis::Cache.with do |c|
+        expect(described_class.batch_get(array, c)).to eq(array)
       end
     end
   end
@@ -122,11 +144,9 @@ RSpec.describe Gitlab::Redis::ClusterUtil, feature_category: :scalability do
       end
     end
 
-    it 'deletes multiple keys' do
-      Gitlab::Instrumentation::RedisClusterValidator.allow_cross_slot_commands do
-        Gitlab::Redis::Cache.with do |c|
-          expect(described_class.batch_del(array, c)).to eq(array.size)
-        end
+    it 'deletes multiple keys without an outer allow_cross_slot_commands block' do
+      Gitlab::Redis::Cache.with do |c|
+        expect(described_class.batch_del(array, c)).to eq(array.size)
       end
     end
 
@@ -134,7 +154,7 @@ RSpec.describe Gitlab::Redis::ClusterUtil, feature_category: :scalability do
   end
 
   describe '.batch_unlink' do
-    let(:cmd) { :batch_del }
+    let(:cmd) { :batch_unlink }
 
     before do
       Gitlab::Instrumentation::RedisClusterValidator.allow_cross_slot_commands do
@@ -144,11 +164,9 @@ RSpec.describe Gitlab::Redis::ClusterUtil, feature_category: :scalability do
       end
     end
 
-    it 'unlinks multiple keys' do
-      Gitlab::Instrumentation::RedisClusterValidator.allow_cross_slot_commands do
-        Gitlab::Redis::Cache.with do |c|
-          expect(described_class.batch_unlink(array, c)).to eq(array.size)
-        end
+    it 'unlinks multiple keys without an outer allow_cross_slot_commands block' do
+      Gitlab::Redis::Cache.with do |c|
+        expect(described_class.batch_unlink(array, c)).to eq(array.size)
       end
     end
 

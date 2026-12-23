@@ -1,5 +1,4 @@
 import getStateKey from '~/vue_merge_request_widget/stores/get_state_key';
-import { DETAILED_MERGE_STATUS, MWCP_MERGE_STRATEGY } from '~/vue_merge_request_widget/constants';
 
 describe('getStateKey', () => {
   it('should return proper state name', () => {
@@ -17,13 +16,9 @@ describe('getStateKey', () => {
       commitsCount: 2,
       hasConflicts: false,
       draft: false,
-      detailedMergeStatus: 'PREPARING',
+      mergeabilityChecks: [],
     };
     const bound = getStateKey.bind(context);
-
-    expect(bound()).toEqual('preparing');
-
-    context.detailedMergeStatus = 'MERGEABLE';
 
     expect(bound()).toEqual('readyToMerge');
 
@@ -31,10 +26,6 @@ describe('getStateKey', () => {
     context.isSHAMismatch = true;
 
     expect(bound()).toEqual('shaMismatch');
-
-    context.detailedMergeStatus = 'CHECKING';
-
-    expect(bound()).toEqual('checking');
 
     context.commitsCount = 0;
 
@@ -50,28 +41,82 @@ describe('getStateKey', () => {
     expect(bound()).toEqual('archived');
   });
 
-  describe('AutoMergeStrategy "merge_when_checks_pass"', () => {
-    const createContext = (detailedMergeStatus, preferredAutoMergeStrategy, autoMergeEnabled) => ({
-      canMerge: true,
-      commitsCount: 2,
-      detailedMergeStatus,
-      preferredAutoMergeStrategy,
-      autoMergeEnabled,
+  const createContext = (context) => ({
+    commitsCount: 2,
+    canMerge: true,
+    autoMergeEnabled: false,
+    preferredAutoMergeStrategy: null,
+    mergeabilityChecks: [],
+    ...context,
+  });
+
+  describe.each`
+    preparing | commitsCount | expected
+    ${true}   | ${0}         | ${'preparing'}
+    ${true}   | ${2}         | ${'preparing'}
+    ${false}  | ${0}         | ${'nothingToMerge'}
+  `(
+    'when preparing is $preparing and there are $commitsCount commits',
+    ({ preparing, commitsCount, expected }) => {
+      let context;
+
+      beforeEach(() => {
+        context = createContext({ preparing, commitsCount });
+      });
+
+      it(`returns ${expected}`, () => {
+        expect(getStateKey.call(context)).toBe(expected);
+      });
+    },
+  );
+
+  describe('mergeability checks', () => {
+    describe.each`
+      description             | mergeabilityChecks                                      | expected
+      ${'are not loaded'}     | ${null}                                                 | ${null}
+      ${'are still checking'} | ${[{ identifier: 'CI_MUST_PASS', status: 'CHECKING' }]} | ${null}
+      ${'have a failure'}     | ${[{ identifier: 'DRAFT_STATUS', status: 'FAILED' }]}   | ${'mergeChecksFailed'}
+    `('when the checks $description', ({ mergeabilityChecks, expected }) => {
+      let context;
+
+      beforeEach(() => {
+        context = createContext({ mergeabilityChecks });
+      });
+
+      it(`returns ${expected}`, () => {
+        expect(getStateKey.call(context)).toBe(expected);
+      });
     });
 
-    it.each`
-      scenario                   | detailedMergeStatus                   | autoMergeEnabled | state
-      ${'MWCP and not approved'} | ${DETAILED_MERGE_STATUS.NOT_APPROVED} | ${false}         | ${'readyToMerge'}
-      ${'MWCP and approved'}     | ${DETAILED_MERGE_STATUS.MERGEABLE}    | ${false}         | ${'readyToMerge'}
-    `(
-      'when $scenario, state should equal $state',
-      ({ detailedMergeStatus, autoMergeEnabled, state }) => {
-        const bound = getStateKey.bind(
-          createContext(detailedMergeStatus, MWCP_MERGE_STRATEGY, autoMergeEnabled),
-        );
+    describe('when a check fails but an auto-merge strategy is available', () => {
+      let context;
 
-        expect(bound()).toBe(state);
-      },
-    );
+      beforeEach(() => {
+        context = createContext({
+          preferredAutoMergeStrategy: 'merge_when_checks_pass',
+          mergeabilityChecks: [{ identifier: 'CI_MUST_PASS', status: 'FAILED' }],
+        });
+      });
+
+      it('returns readyToMerge', () => {
+        expect(getStateKey.call(context)).toBe('readyToMerge');
+      });
+    });
+
+    describe('when a check fails and auto-merge is already enabled', () => {
+      let context;
+
+      beforeEach(() => {
+        context = createContext({
+          autoMergeEnabled: true,
+          preferredAutoMergeStrategy: 'merge_when_checks_pass',
+          mergeabilityChecks: [{ identifier: 'CI_MUST_PASS', status: 'FAILED' }],
+        });
+      });
+
+      it('returns mergeChecksFailed', () => {
+        expect(getStateKey.call(context)).toBe('mergeChecksFailed');
+      });
+    });
   });
 });

@@ -91,19 +91,27 @@ describe('MetricsFilteredSearch', () => {
   });
 
   describe('cancel button', () => {
-    beforeEach(() => {
-      mount({ loading: true });
-    });
-    it('renders a cancel button when loading', () => {
-      const button = findSubmitButton();
-      expect(button.props('variant')).toBe('danger');
-      expect(button.text()).toBe('Cancel');
-      expect(button.findComponent(GlLoadingIcon).exists()).toBe(true);
-    });
+    describe('when loading', () => {
+      beforeEach(() => {
+        mount({ loading: true });
+      });
 
-    it('emits cancel when clicked', () => {
-      findSubmitButton().vm.$emit('click');
-      expect(wrapper.emitted('cancel')).toHaveLength(1);
+      it('renders a cancel button', () => {
+        const button = findSubmitButton();
+        expect(button.props('variant')).toBe('danger');
+        expect(button.text()).toBe('Cancel');
+        expect(button.findComponent(GlLoadingIcon).exists()).toBe(true);
+      });
+
+      describe('when clicked', () => {
+        beforeEach(() => {
+          findSubmitButton().vm.$emit('click');
+        });
+
+        it('emits cancel', () => {
+          expect(wrapper.emitted('cancel')).toHaveLength(1);
+        });
+      });
     });
   });
 
@@ -206,42 +214,50 @@ describe('MetricsFilteredSearch', () => {
       expect(findGroupByFilter().props('selectedAttributes')).toEqual(['attribute_one']);
     });
 
-    it('does not render the group-by filter when metric type is histogram', () => {
-      mount({
-        searchMetadata: {
-          ...defaultSearchMetadata,
-          type: 'Histogram',
-        },
+    describe('when metric type is histogram', () => {
+      beforeEach(() => {
+        mount({
+          searchMetadata: {
+            ...defaultSearchMetadata,
+            type: 'Histogram',
+          },
+        });
       });
 
-      expect(findGroupByFilter().exists()).toBe(false);
+      it('does not render the group-by filter', () => {
+        expect(findGroupByFilter().exists()).toBe(false);
+      });
     });
   });
 
-  it('emits the submit event when the attributes filter is changed and submit button is clicked', async () => {
+  describe('when the attributes filter is changed', () => {
     const filters = [mockFilter];
 
-    await findFilteredSearchBar().vm.$emit('onFilter', filters);
+    beforeEach(async () => {
+      await findFilteredSearchBar().vm.$emit('on-filter', filters);
+    });
 
-    expect(wrapper.emitted('submit')).toBeUndefined();
+    it('emits the submit event after the submit button is clicked', async () => {
+      expect(wrapper.emitted('submit')).toBeUndefined();
 
-    await findSubmitButton().vm.$emit('click');
+      await findSubmitButton().vm.$emit('click');
 
-    expect(wrapper.emitted('submit')).toEqual([
-      [
-        {
-          attributes: [mockFilter],
-          groupBy: {
-            attributes: defaultSearchMetadata.default_group_by_attributes,
-            func: defaultSearchMetadata.default_group_by_function,
+      expect(wrapper.emitted('submit')).toEqual([
+        [
+          {
+            attributes: [mockFilter],
+            groupBy: {
+              attributes: defaultSearchMetadata.default_group_by_attributes,
+              func: defaultSearchMetadata.default_group_by_function,
+            },
           },
-        },
-      ],
-    ]);
-    expect(findFilteredSearchBar().props('initialFilterValue')).toEqual(filters);
+        ],
+      ]);
+      expect(findFilteredSearchBar().props('initialFilterValue')).toEqual(filters);
+    });
   });
 
-  it('handles the onInput event by removing incomplete filters', async () => {
+  it('handles the on-input event by removing incomplete filters', async () => {
     const filters = [
       mockFilter,
       {
@@ -251,7 +267,7 @@ describe('MetricsFilteredSearch', () => {
       },
     ];
 
-    await findFilteredSearchBar().vm.$emit('onInput', filters);
+    await findFilteredSearchBar().vm.$emit('on-input', filters);
 
     await findSubmitButton().vm.$emit('click');
 
@@ -270,78 +286,90 @@ describe('MetricsFilteredSearch', () => {
     expect(findFilteredSearchBar().props('initialFilterValue')).toEqual([mockFilter]);
   });
 
-  it('emits the filter event when the date range is changed and submit button is clicked', async () => {
+  describe('when the date range is changed', () => {
     const dateRange = {
       value: '24h',
       startDate: new Date('2022-01-01'),
       endDate: new Date('2022-01-02'),
     };
 
-    await findDateRangeFilter().vm.$emit('on-date-range-selected', dateRange);
+    beforeEach(async () => {
+      await findDateRangeFilter().vm.$emit('on-date-range-selected', dateRange);
+    });
 
-    expect(wrapper.emitted('submit')).toBeUndefined();
+    it('emits the filter event after the submit button is clicked', async () => {
+      expect(wrapper.emitted('submit')).toBeUndefined();
 
-    await findSubmitButton().vm.$emit('click');
+      await findSubmitButton().vm.$emit('click');
 
-    expect(wrapper.emitted('submit')).toEqual([
-      [
-        {
-          attributes: [],
-          dateRange,
-          groupBy: {
-            attributes: defaultSearchMetadata.default_group_by_attributes,
-            func: defaultSearchMetadata.default_group_by_function,
+      expect(wrapper.emitted('submit')).toEqual([
+        [
+          {
+            attributes: [],
+            dateRange,
+            groupBy: {
+              attributes: defaultSearchMetadata.default_group_by_attributes,
+              func: defaultSearchMetadata.default_group_by_function,
+            },
           },
-        },
-      ],
-    ]);
-    expect(findDateRangeFilter().props('selected')).toEqual(dateRange);
+        ],
+      ]);
+      expect(findDateRangeFilter().props('selected')).toEqual(dateRange);
+    });
   });
 
-  it('emits the submit event with default group-by when submit button is clicked', async () => {
-    mount(
-      {},
-      {
-        default_group_by_function: 'avg',
-        default_group_by_attributes: ['attribute_one', 'attribute_two'],
-      },
-    );
-    await findSubmitButton().vm.$emit('click');
-
-    expect(wrapper.emitted('submit')).toEqual([
-      [
+  describe('when submit button is clicked', () => {
+    beforeEach(async () => {
+      mount(
+        {},
         {
-          attributes: [],
-          groupBy: {
-            attributes: ['attribute_one', 'attribute_two'],
-            func: 'avg',
-          },
+          default_group_by_function: 'avg',
+          default_group_by_attributes: ['attribute_one', 'attribute_two'],
         },
-      ],
-    ]);
+      );
+      await findSubmitButton().vm.$emit('click');
+    });
+
+    it('emits the submit event with default group-by', () => {
+      expect(wrapper.emitted('submit')).toEqual([
+        [
+          {
+            attributes: [],
+            groupBy: {
+              attributes: ['attribute_one', 'attribute_two'],
+              func: 'avg',
+            },
+          },
+        ],
+      ]);
+    });
   });
 
-  it('emits the submit event when the group-by is changed and submit button is clicked', async () => {
+  describe('when the group-by is changed', () => {
     const groupBy = {
       attributes: ['attribute_one'],
       func: 'sum',
     };
 
-    await findGroupByFilter().vm.$emit('group-by', groupBy);
+    beforeEach(async () => {
+      await findGroupByFilter().vm.$emit('group-by', groupBy);
+    });
 
-    expect(wrapper.emitted('submit')).toBeUndefined();
+    it('emits the submit event after the submit button is clicked', async () => {
+      expect(wrapper.emitted('submit')).toBeUndefined();
 
-    await findSubmitButton().vm.$emit('click');
+      await findSubmitButton().vm.$emit('click');
 
-    expect(wrapper.emitted('submit')).toEqual([
-      [
-        {
-          attributes: [],
-          groupBy,
-        },
-      ],
-    ]);
-    expect(findGroupByFilter().props('selectedFunction')).toEqual(groupBy.func);
-    expect(findGroupByFilter().props('selectedAttributes')).toEqual(groupBy.attributes);
+      expect(wrapper.emitted('submit')).toEqual([
+        [
+          {
+            attributes: [],
+            groupBy,
+          },
+        ],
+      ]);
+      expect(findGroupByFilter().props('selectedFunction')).toEqual(groupBy.func);
+      expect(findGroupByFilter().props('selectedAttributes')).toEqual(groupBy.attributes);
+    });
   });
 });

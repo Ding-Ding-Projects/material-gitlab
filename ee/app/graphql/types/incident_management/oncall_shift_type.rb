@@ -7,6 +7,8 @@ module Types
       graphql_name 'IncidentManagementOncallShift'
       description 'A block of time for which a participant is on-call.'
 
+      authorize_granular_token parent_authorizes: :read_incident_management_oncall_schedule
+
       field :participant,
         ::Types::IncidentManagement::OncallParticipantType,
         null: true,

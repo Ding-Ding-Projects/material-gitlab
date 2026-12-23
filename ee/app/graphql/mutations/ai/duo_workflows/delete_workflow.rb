@@ -7,6 +7,8 @@ module Mutations
         graphql_name 'DeleteDuoWorkflowsWorkflow'
 
         authorize :delete_duo_workflow
+        authorize_granular_token permissions: :delete_duo_workflow,
+          boundary: :user, boundary_type: :user
 
         argument :workflow_id, ::Types::GlobalIDType[::Ai::DuoWorkflows::Workflow],
           required: true,

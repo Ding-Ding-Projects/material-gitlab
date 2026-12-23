@@ -81,22 +81,30 @@ describe('TrialUpgradeSection', () => {
     expect(popover.html()).toContain(exploreLink);
   });
 
-  it('calls `focusDuoChatInput` when exploring GitLab Duo', () => {
-    createWrapper();
-    const popover = findPopovers().at(0);
-    const button = popover.findComponent(GlButton);
-    button.vm.$emit('click');
+  describe('when exploring GitLab Duo', () => {
+    beforeEach(() => {
+      createWrapper();
+      const popover = findPopovers().at(0);
+      const button = popover.findComponent(GlButton);
+      button.vm.$emit('click');
+    });
 
-    expect(focusDuoChatInput).toHaveBeenCalled();
+    it('calls `focusDuoChatInput`', () => {
+      expect(focusDuoChatInput).toHaveBeenCalled();
+    });
   });
 
-  it('does not `focusDuoChatInput` when user does not have access to GitLab Duo', () => {
-    createWrapper({ propsData: { canAccessDuoChat: false } });
-    const popover = findPopovers().at(0);
-    const button = popover.findComponent(GlButton);
-    button.vm.$emit('click');
+  describe('when user does not have access to GitLab Duo', () => {
+    beforeEach(() => {
+      createWrapper({ propsData: { canAccessDuoChat: false } });
+      const popover = findPopovers().at(0);
+      const button = popover.findComponent(GlButton);
+      button.vm.$emit('click');
+    });
 
-    expect(focusDuoChatInput).not.toHaveBeenCalled();
+    it('does not `focusDuoChatInput`', () => {
+      expect(focusDuoChatInput).not.toHaveBeenCalled();
+    });
   });
 
   it.each(

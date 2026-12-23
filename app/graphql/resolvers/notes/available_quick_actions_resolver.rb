@@ -18,8 +18,8 @@ module Resolvers
 
       def resolve
         return [] unless noteable && current_user
-        return [] unless current_user.can?(:use_quick_actions)
-        return [] unless current_user.can?(:create_note, noteable)
+        return [] unless Ability.allowed?(current_user, :use_quick_actions)
+        return [] unless Ability.allowed?(current_user, :create_note, noteable)
 
         container = noteable.resource_parent
         return [] unless container

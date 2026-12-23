@@ -190,7 +190,7 @@ RSpec.describe API::Conan::V1::ProjectPackages, feature_category: :package_regis
 
     describe 'DELETE /api/v4/projects/:id/packages/conan/v1/conans/:package_name/package_version/:package_username' \
       '/:package_channel' do
-      let_it_be_with_reload(:package) { create(:conan_package, project: project) }
+      let_it_be_with_reload(:package) { create(:conan_package, project: project, without_package_files: true) }
 
       subject(:request) do
         delete api("/projects/#{project_id}/packages/conan/v1/conans/#{recipe_path}"), headers: headers

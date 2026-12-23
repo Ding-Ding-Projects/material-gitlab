@@ -40,6 +40,14 @@ describe('ValueStreamAggregationStatus', () => {
       expect(findBadge().text()).toContain('Last updated about 19 hours ago');
     });
 
+    it('makes the badge focusable so the popover is accessible via keyboard and screen readers', () => {
+      expect(findBadge().attributes()).toMatchObject({ tabindex: '0', role: 'button' });
+    });
+
+    it('includes screen reader text describing what the badge does', () => {
+      expect(findBadge().find('.gl-sr-only').text()).toBe('Show data refresh details');
+    });
+
     it('renders the data refresh popover', () => {
       expect(findPopover().exists()).toBe(true);
       expect(findPopover().attributes('title')).toBe(POPOVER_TITLE);

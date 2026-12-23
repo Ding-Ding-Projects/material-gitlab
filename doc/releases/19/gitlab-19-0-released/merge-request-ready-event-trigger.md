@@ -4,7 +4,7 @@ stage: ai-powered
 level: secondary
 tier: [ Premium, Ultimate ]
 offering: [ gitlab_com, self_managed ]
-documentation_link: "../../../user/duo_agent_platform/triggers/"
+documentation_link: "../../../user/duo_agent_platform/automations/"
 work_item: "https://gitlab.com/gitlab-org/gitlab/-/work_items/592454"
 categories: [ Duo Agent Platform ]
 weight: 30

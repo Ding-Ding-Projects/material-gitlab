@@ -37,8 +37,8 @@ RSpec.describe 'Query.project.pipeline.stages', feature_category: :continuous_in
   end
 
   before_all do
-    create(:ci_stage, pipeline: pipeline, name: 'deploy')
-    create(:ci_build, pipeline: pipeline, stage: 'deploy')
+    stage = create(:ci_stage, pipeline: pipeline, name: 'deploy')
+    create(:ci_build, pipeline: pipeline, ci_stage: stage)
   end
 
   it_behaves_like 'authorizing granular token permissions for GraphQL',

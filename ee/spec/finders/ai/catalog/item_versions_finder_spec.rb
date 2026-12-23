@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::ItemVersionsFinder, :aggregate_failures, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::ItemVersionsFinder, :aggregate_failures, feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
 
   let_it_be(:user) { create(:user) }
@@ -82,8 +82,8 @@ RSpec.describe Ai::Catalog::ItemVersionsFinder, :aggregate_failures, feature_cat
   context 'when organization is not provided' do
     let(:params) { {} }
 
-    it 'raises an ArgumentError' do
-      expect { results }.to raise_error(ArgumentError, _('Organization parameter must be specified'))
+    it 'returns public item versions in every organization' do
+      is_expected.to contain_exactly(public_agent, public_flow, public_flow_in_other_org)
     end
   end
 end

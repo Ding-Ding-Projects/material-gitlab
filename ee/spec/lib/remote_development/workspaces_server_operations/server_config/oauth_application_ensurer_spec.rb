@@ -65,8 +65,6 @@ RSpec.describe ::RemoteDevelopment::WorkspacesServerOperations::ServerConfig::Oa
       )
     end
 
-    let(:workspaces_oauth_application_id) { incorrect_workspaces_oauth_application.id }
-
     it "returns the existing application and does not create a new one" do
       expect { returned_value }.not_to change { Doorkeeper::Application.count }
 

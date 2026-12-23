@@ -1,7 +1,7 @@
 ---
 stage: AI Clients
 group: Developer Clients
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Connect and use GitLab Duo in Visual Studio.
 title: GitLab for Visual Studio extension
 ---
@@ -25,10 +25,10 @@ Report any issues, bugs, or feature requests in the
 
 To update your extension to the latest version:
 
-1. In Visual Studio, go to **Extensions** > **Manage Extensions...**.
-1. Select the **Updates** tab.
-1. Search for **GitLab for Visual Studio** published by **GitLab (`gitlab.com`)**.
-1. Select **Update** on the extension to update to the latest version.
+1. In Visual Studio, go to {{< external-ui text="Extensions" >}} > {{< external-ui text="Manage Extensions" >}}.
+1. Select the {{< external-ui text="Updates" >}} tab.
+1. Search for {{< external-ui text="GitLab for Visual Studio" >}} published by **GitLab (`gitlab.com`)**.
+1. Select {{< external-ui text="Update" >}} on the extension to update to the latest version.
 
 ## Related topics
 

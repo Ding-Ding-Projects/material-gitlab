@@ -1,0 +1,10 @@
+---
+name: merge_trains_async_pipeline_cancellation
+description: Cancel replaced and removed merge train pipelines in Sidekiq
+feature_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/642937
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/274741
+rollout_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/637458
+milestone: '19.8'
+group: group::pipeline execution
+type: gitlab_com_derisk
+default_enabled: false

@@ -7,14 +7,16 @@ module Security
         @cache = {}
       end
 
-      def fetch(scan_type, template: 'default')
-        (@cache[[scan_type.to_sym, template]] ||= ci_configuration(scan_type, template)).deep_dup
+      def fetch(scan_type, template: 'default', inputs: {})
+        inputs = inputs.deep_dup.symbolize_keys.freeze
+
+        (@cache[[scan_type.to_sym, template, inputs]] ||= ci_configuration(scan_type, template, inputs)).deep_dup
       end
 
       private
 
-      def ci_configuration(scan_type, template)
-        Gitlab::Ci::Config.new(template_content(scan_type, template)).to_hash
+      def ci_configuration(scan_type, template, inputs)
+        Gitlab::Ci::Config.new(template_content(scan_type, template), inputs: inputs).to_hash
       end
 
       def template_content(scan_type, template)

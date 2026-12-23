@@ -1,9 +1,9 @@
 <script>
 import { GlDropdownItem, GlLoadingIcon, GlIntersectionObserver } from '@gitlab/ui';
-import fuzzaldrinPlus from 'fuzzaldrin-plus';
 import { createAlert } from '~/alert';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { __ } from '~/locale';
+import { filterLabelsByTitle } from '~/labels/utils';
 import { workspaceLabelsQueries } from '../../../queries/constants';
 import LabelItem from './label_item.vue';
 
@@ -40,7 +40,7 @@ export default {
       required: true,
     },
   },
-  emits: ['closeDropdown', 'input'],
+  emits: ['close-dropdown', 'input', 'label-click'],
   data() {
     return {
       labels: [],
@@ -76,9 +76,7 @@ export default {
     },
     visibleLabels() {
       if (this.searchKey) {
-        return fuzzaldrinPlus.filter(this.labels, this.searchKey, {
-          key: ['title'],
-        });
+        return filterLabelsByTitle(this.labels, this.searchKey);
       }
       return this.labels;
     },
@@ -111,17 +109,22 @@ export default {
       }
       this.$emit('input', labels);
     },
+    onLabelClick(label) {
+      this.$emit('label-click');
+      this.handleLabelClick(label);
+    },
     handleLabelClick(label) {
       this.updateSelectedLabels(label);
       if (!this.allowMultiselect) {
-        this.$emit('closeDropdown', this.localSelectedLabels);
+        this.$emit('close-dropdown', this.localSelectedLabels);
       }
     },
     onDropdownAppear() {
       this.isVisible = true;
     },
-    handleFocus(event, index) {
-      if (index === 0 && event.target.classList.contains('is-focused')) {
+    handleFocus(event) {
+      // Only the first label can be active, see `shouldHighlightFirstItem`
+      if (event.target.classList.contains('is-focused')) {
         event.target.classList.remove('is-focused');
 
         // Focus next element (if available) as the first item was already focused.
@@ -137,7 +140,7 @@ export default {
 <template>
   <gl-intersection-observer @appear="onDropdownAppear">
     <div class="js-labels-list">
-      <div ref="labelsListContainer" data-testid="dropdown-content">
+      <div ref="labelsListContainer" data-testid="dropdown-content" @focusin="handleFocus">
         <gl-loading-icon
           v-if="labelsFetchInProgress"
           class="labels-fetch-loading gl-mb-3 gl-h-full gl-w-full gl-items-center"
@@ -152,8 +155,7 @@ export default {
             :active="shouldHighlightFirstItem && index === 0"
             active-class="is-focused"
             data-testid="labels-list"
-            @focus.capture.native="handleFocus($event, index)"
-            @click.capture.native.stop="handleLabelClick(label)"
+            @click.stop="onLabelClick(label)"
           >
             <label-item :label="label" />
           </gl-dropdown-item>

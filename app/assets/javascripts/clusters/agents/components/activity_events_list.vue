@@ -22,22 +22,13 @@ export default {
     GlTooltip: GlTooltipDirective,
   },
   i18n: {
-    emptyText: s__(
-      'ClusterAgents|See agent activity updates, like tokens created or revoked and clusters connected or not connected.',
-    ),
     emptyTooltip: s__('ClusterAgents|What is agent activity?'),
-    error: s__(
-      'ClusterAgents|An error occurred while retrieving agent activity. Reload the page to try again.',
-    ),
-    today: __('Today'),
-    yesterday: __('Yesterday'),
   },
   emptyHelpLink: helpPagePath('user/clusters/agent/work_with_agent', {
     anchor: 'view-an-agents-activity-information',
   }),
   borderClasses: 'gl-border-b-1 gl-border-b-solid gl-border-b-default',
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     agentEvents: {
       query: getAgentActivityEventsQuery,
       variables() {
@@ -55,6 +46,7 @@ export default {
   inject: ['agentName', 'projectPath', 'activityEmptyStateImage'],
   data() {
     return {
+      agentEvents: undefined,
       isError: false,
     };
   },
@@ -100,9 +92,9 @@ export default {
       const date = new Date(dateString);
       let dateName;
       if (isToday(date)) {
-        dateName = this.$options.i18n.today;
+        dateName = __('Today');
       } else if (this.isYesterday(date)) {
-        dateName = this.$options.i18n.yesterday;
+        dateName = __('Yesterday');
       } else {
         dateName = localeDateFormat.asDate.format(date);
       }
@@ -144,7 +136,11 @@ export default {
     </div>
 
     <gl-alert v-else-if="isError" variant="danger" :dismissible="false" class="gl-mt-3">
-      {{ $options.i18n.error }}
+      {{
+        s__(
+          'ClusterAgents|An error occurred while retrieving agent activity. Reload the page to try again.',
+        )
+      }}
     </gl-alert>
 
     <gl-empty-state
@@ -154,7 +150,11 @@ export default {
       :svg-height="150"
     >
       <template #description
-        >{{ $options.i18n.emptyText }}
+        >{{
+          s__(
+            'ClusterAgents|See agent activity updates, like tokens created or revoked and clusters connected or not connected.',
+          )
+        }}
         <gl-link
           v-gl-tooltip
           :href="$options.emptyHelpLink"

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::Items::BaseCreateService, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::Items::BaseCreateService, feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
 
   let_it_be(:maintainer) { create(:user) }

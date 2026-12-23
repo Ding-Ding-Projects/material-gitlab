@@ -38,53 +38,67 @@ describe('MonthsHeaderItemComponent', () => {
       expect(findTimelineHeader().text()).toBe('2018 Jan');
     });
 
-    it('is string containing only Month for current timeline header item when previous header contained Year', () => {
-      createComponent({
-        timeframeIndex: mockTimeframeIndex + 1,
-        timeframeItem: mockTimeframeMonths[mockTimeframeIndex + 1],
+    describe('when previous header contained Year', () => {
+      beforeEach(() => {
+        createComponent({
+          timeframeIndex: mockTimeframeIndex + 1,
+          timeframeItem: mockTimeframeMonths[mockTimeframeIndex + 1],
+        });
       });
 
-      expect(findTimelineHeader().text()).toBe('Feb');
+      it('is string containing only Month for current timeline header item', () => {
+        expect(findTimelineHeader().text()).toBe('Feb');
+      });
     });
   });
 
   describe('timeline header class', () => {
-    it('is empty string when timeframeItem year or month is less than current year or month', () => {
-      createComponent();
-
-      expect(findTimelineHeader().classes()).toStrictEqual(['item-label']);
-    });
-
-    it('includes `label-dark label-bold` when current year and month is same as timeframeItem year and month', () => {
-      createComponent({
-        timeframeItem: new Date(),
+    describe('when timeframeItem year or month is less than current year or month', () => {
+      beforeEach(() => {
+        createComponent();
       });
 
-      expect(findTimelineHeader().classes()).toHaveLength(3);
-      expect(findTimelineHeader().classes()).toContain('label-dark');
-      expect(findTimelineHeader().classes()).toContain('label-bold');
+      it('is empty string', () => {
+        expect(findTimelineHeader().classes()).toStrictEqual(['item-label']);
+      });
     });
 
-    it('includes `label-dark` when current year and month is less than timeframeItem year and month', () => {
-      const timeframeIndex = 2;
-      const timeframeItem = new Date(
-        mockTimeframeMonths[timeframeIndex].getFullYear(),
-        mockTimeframeMonths[timeframeIndex].getMonth() + 2,
-        1,
-      );
-      const currentYear = mockTimeframeMonths[timeframeIndex].getFullYear();
-      const currentMonth = mockTimeframeMonths[timeframeIndex].getMonth() + 1;
-
-      jest.useFakeTimers({ legacyFakeTimers: false });
-      jest.setSystemTime(new Date(`${currentYear}-0${currentMonth}-01T00:00:00Z`));
-
-      createComponent({
-        timeframeIndex,
-        timeframeItem,
+    describe('when current year and month is same as timeframeItem year and month', () => {
+      beforeEach(() => {
+        createComponent({
+          timeframeItem: new Date(),
+        });
       });
 
-      expect(findTimelineHeader().classes()).toHaveLength(2);
-      expect(findTimelineHeader().classes()).toContain('label-dark');
+      it('includes `label-dark label-bold`', () => {
+        expect(findTimelineHeader().classes()).toHaveLength(3);
+        expect(findTimelineHeader().classes()).toContain('label-dark');
+        expect(findTimelineHeader().classes()).toContain('label-bold');
+      });
+    });
+
+    describe('when current year and month is less than timeframeItem year and month', () => {
+      beforeEach(() => {
+        const timeframeIndex = 2;
+        const timeframeItem = new Date(
+          mockTimeframeMonths[timeframeIndex].getFullYear(),
+          mockTimeframeMonths[timeframeIndex].getMonth() + 2,
+          1,
+        );
+        const currentYear = mockTimeframeMonths[timeframeIndex].getFullYear();
+        const currentMonth = mockTimeframeMonths[timeframeIndex].getMonth() + 1;
+        jest.useFakeTimers({ legacyFakeTimers: false });
+        jest.setSystemTime(new Date(`${currentYear}-0${currentMonth}-01T00:00:00Z`));
+        createComponent({
+          timeframeIndex,
+          timeframeItem,
+        });
+      });
+
+      it('includes `label-dark`', () => {
+        expect(findTimelineHeader().classes()).toHaveLength(2);
+        expect(findTimelineHeader().classes()).toContain('label-dark');
+      });
     });
   });
 

@@ -6,6 +6,7 @@ import {
   GlLink,
   GlTooltipDirective,
   GlAnimatedChevronLgDownUpIcon,
+  GlAnimatedChevronLgRightDownIcon,
 } from '@gitlab/ui';
 import { __ } from '~/locale';
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
@@ -18,6 +19,7 @@ export default {
     GlSkeletonLoader,
     GlLink,
     GlAnimatedChevronLgDownUpIcon,
+    GlAnimatedChevronLgRightDownIcon,
   },
   directives: {
     GlTooltip: GlTooltipDirective,
@@ -84,6 +86,11 @@ export default {
       required: false,
       default: null,
     },
+    titleContainerClass: {
+      type: [String, Array, Object],
+      required: false,
+      default: null,
+    },
     titleClass: {
       type: [String, Array, Object],
       required: false,
@@ -95,6 +102,11 @@ export default {
       default: 'h2',
       validator: (value) => ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'div'].includes(value),
     },
+    actionsContainerClass: {
+      type: [String, Array, Object],
+      required: false,
+      default: null,
+    },
     bodyClass: {
       type: [String, Array, Object],
       required: false,
@@ -104,6 +116,12 @@ export default {
       type: [String, Array, Object],
       required: false,
       default: null,
+    },
+    // Shows a right/down chevron instead of down/up and removes the divider before it.
+    plainToggle: {
+      type: Boolean,
+      required: false,
+      default: false,
     },
     persistCollapsedState: {
       type: Boolean,
@@ -242,7 +260,7 @@ export default {
       ]"
       data-testid="crud-header"
     >
-      <div class="gl-flex gl-grow gl-flex-col gl-self-center gl-py-3">
+      <div class="gl-flex gl-grow gl-flex-col gl-self-center gl-py-3" :class="titleContainerClass">
         <component
           :is="titleTag"
           class="gl-mx-0 gl-my-2 gl-inline-flex gl-items-center gl-gap-3 gl-text-base gl-font-bold gl-leading-normal gl-text-heading"
@@ -261,14 +279,14 @@ export default {
 
           <span
             v-if="displayedCount || glSlots().count"
-            class="crud-count gl-inline-flex gl-items-center gl-gap-2 gl-self-start gl-text-sm gl-font-normal gl-text-subtle"
+            class="crud-count gl-relative gl-top-px gl-inline-flex gl-items-center gl-gap-2 gl-self-start gl-text-sm gl-font-normal gl-text-subtle"
             data-testid="crud-count"
           >
             <template v-if="displayedCount">
               <gl-icon v-if="icon" :name="icon" variant="subtle" data-testid="crud-icon" />
               {{ displayedCount }}
             </template>
-            <slot v-if="glSlots().count" name="count"></slot>
+            <slot v-if="glSlots().count" name="count" />
           </span>
         </component>
         <p
@@ -281,8 +299,12 @@ export default {
           </slot>
         </p>
       </div>
-      <div class="gl-my-3 gl-flex gl-items-start gl-gap-3" data-testid="crud-actions">
-        <slot name="actions" :show-form="showForm" :is-form-visible="isFormVisible"></slot>
+      <div
+        class="gl-my-3 gl-flex gl-items-start gl-gap-3"
+        :class="actionsContainerClass"
+        data-testid="crud-actions"
+      >
+        <slot name="actions" :show-form="showForm" :is-form-visible="isFormVisible" />
         <gl-button
           v-if="toggleText && !isFormUsedAndVisible"
           size="small"
@@ -293,7 +315,8 @@ export default {
         >
         <div
           v-if="isCollapsible"
-          class="gl-border-l gl-absolute gl-right-3 gl-top-1/2 gl-flex gl-h-5 -gl-translate-y-1/2 gl-items-center gl-border-strong gl-pl-3"
+          class="gl-absolute gl-right-3 gl-top-1/2 gl-flex gl-h-5 -gl-translate-y-1/2 gl-items-center"
+          :class="{ 'gl-border-l gl-border-strong gl-pl-3': !plainToggle }"
         >
           <gl-button
             v-gl-tooltip
@@ -307,7 +330,12 @@ export default {
             data-testid="crud-collapse-toggle"
             @click="toggleCollapse"
           >
-            <gl-animated-chevron-lg-down-up-icon :is-on="!isCollapsed" variant="default" />
+            <gl-animated-chevron-lg-right-down-icon
+              v-if="plainToggle"
+              :is-on="!isCollapsed"
+              variant="default"
+            />
+            <gl-animated-chevron-lg-down-up-icon v-else :is-on="!isCollapsed" variant="default" />
           </gl-button>
         </div>
       </div>
@@ -318,7 +346,7 @@ export default {
       class="gl-mb-2 gl-rounded-lg gl-bg-default gl-p-3"
       data-testid="crud-form"
     >
-      <slot name="form" :hide-form="hideForm"></slot>
+      <slot name="form" :hide-form="hideForm" />
     </div>
 
     <div
@@ -330,16 +358,16 @@ export default {
       <gl-skeleton-loader v-if="isLoading" :width="400" :lines="3" data-testid="crud-loading" />
 
       <span v-else-if="glSlots().empty" class="gl-text-subtle" data-testid="crud-empty">
-        <slot name="empty"></slot>
+        <slot name="empty" />
       </span>
-      <slot v-else :show-form="showForm"></slot>
+      <slot v-else :show-form="showForm" />
 
       <div
         v-if="glSlots().pagination"
         class="crud-pagination gl-border-t gl-flex gl-justify-center gl-border-t-section gl-p-5"
         data-testid="crud-pagination"
       >
-        <slot name="pagination"></slot>
+        <slot name="pagination" />
       </div>
     </div>
 
@@ -350,7 +378,7 @@ export default {
       :class="footerClass"
       data-testid="crud-footer"
     >
-      <slot name="footer"></slot>
+      <slot name="footer" />
     </footer>
   </component>
 </template>

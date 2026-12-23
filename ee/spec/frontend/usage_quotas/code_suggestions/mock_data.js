@@ -166,13 +166,13 @@ export const currentLicenseData = {
   },
 };
 
-export const mockSMUserWithAddOnAssignment = {
+const mockSMUserWithAddOnAssignment = {
   id: 'gid://gitlab/User/1',
   username: 'userone',
   name: 'User One',
   publicEmail: null,
   avatarUrl: 'path/to/img_userone',
-  webUrl: 'path/to/userone',
+  webPath: 'path/to/userone',
   lastActivityOn: '2023-08-25',
   lastDuoActivityOn: '2023-08-25',
   maxRole: null,
@@ -183,13 +183,13 @@ export const mockSMUserWithAddOnAssignment = {
   __typename: 'AddOnUser',
 };
 
-export const mockSMUserWithNoAddOnAssignment = {
+const mockSMUserWithNoAddOnAssignment = {
   id: 'gid://gitlab/User/2',
   username: 'usertwo',
   name: 'User Two',
   publicEmail: null,
   avatarUrl: 'path/to/img_usertwo',
-  webUrl: 'path/to/usertwo',
+  webPath: 'path/to/usertwo',
   lastActivityOn: '2023-08-22',
   lastDuoActivityOn: null,
   maxRole: null,
@@ -197,13 +197,13 @@ export const mockSMUserWithNoAddOnAssignment = {
   __typename: 'AddOnUser',
 };
 
-export const mockAnotherSMUserWithNoAddOnAssignment = {
+const mockAnotherSMUserWithNoAddOnAssignment = {
   id: 'gid://gitlab/User/3',
   username: 'userthree',
   name: 'User Three',
   publicEmail: null,
   avatarUrl: 'path/to/img_userthree',
-  webUrl: 'path/to/userthree',
+  webPath: 'path/to/userthree',
   lastActivityOn: '2023-03-19',
   lastDuoActivityOn: '2023-01-20',
   maxRole: null,
@@ -221,7 +221,7 @@ export const mockUserWithNoAddOnAssignment = {
   membershipType: null,
 };
 
-export const mockAnotherUserWithNoAddOnAssignment = {
+const mockAnotherUserWithNoAddOnAssignment = {
   ...mockAnotherSMUserWithNoAddOnAssignment,
   membershipType: null,
 };
@@ -289,90 +289,6 @@ export const mockPaginatedAddOnEligibleUsersWithMembershipType = {
         nodes: eligibleUsers.map((user) => ({ ...user, membershipType: 'group_invite' })),
         pageInfo: pageInfoWithMorePages,
       },
-    },
-  },
-};
-
-export const mockNoGroups = {
-  data: {
-    group: {
-      id: 'gid://gitlab/Group/95',
-      name: 'Code Suggestions Group',
-      fullName: 'Code Suggestions Group',
-      fullPath: 'code-suggestions-group',
-      __typename: 'Group',
-      descendantGroups: {
-        nodes: [],
-        pageInfo: {},
-        __typename: 'GroupConnection',
-      },
-    },
-  },
-};
-
-export const mockGroups = {
-  data: {
-    group: {
-      id: 'gid://gitlab/Group/95',
-      name: 'Code Suggestions Group',
-      fullName: 'Code Suggestions Group',
-      fullPath: 'code-suggestions-group',
-      __typename: 'Group',
-      descendantGroups: {
-        nodes: [
-          {
-            id: 'gid://gitlab/Group/99',
-            name: 'Code Suggestions Subgroup',
-            fullName: 'Code Suggestions Group / Code Suggestions Subgroup',
-            fullPath: 'code-suggestions-group/code-suggestions-subgroup',
-            __typename: 'Group',
-          },
-        ],
-        pageInfo: {
-          hasNextPage: false,
-          hasPreviousPage: false,
-          startCursor: null,
-          endCursor: null,
-          __typename: 'PageInfo',
-        },
-        __typename: 'GroupConnection',
-      },
-    },
-  },
-};
-
-export const mockNoProjects = {
-  data: {
-    group: {
-      projects: {
-        nodes: [],
-        __typename: 'ProjectConnection',
-      },
-      __typename: 'Group',
-    },
-  },
-};
-
-export const mockProjects = {
-  data: {
-    group: {
-      id: 'gid://gitlab/Group/13',
-      projects: {
-        nodes: [
-          {
-            id: 'gid://gitlab/Project/20',
-            name: 'A Project',
-            __typename: 'Project',
-          },
-          {
-            id: 'gid://gitlab/Project/19',
-            name: 'Another Project',
-            __typename: 'Project',
-          },
-        ],
-        __typename: 'ProjectConnection',
-      },
-      __typename: 'Group',
     },
   },
 };

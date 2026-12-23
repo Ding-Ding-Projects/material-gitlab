@@ -18,13 +18,13 @@ module AuditEvents
     # Paginate using offset optimization
     #
     # @param [ActiveRecord::Relation] audit_events to paginate
-    # @param [Hash] params containing page and per_page
+    # @param [Hash] params containing page, per_page, and sort
     # @return [ActiveRecord::Relation] paginated results
     def self.paginate_with_offset_optimization(audit_events, params)
-      audit_events.order(id: :desc) # rubocop:disable CodeReuse/ActiveRecord -- needed for offset optimization
-
+      # Same order as pages 1-99; created_at, id matches the
+      # (group_id|project_id, created_at, id) indexes and the partition key.
       Gitlab::Pagination::Offset::PaginationWithIndexOnlyScan.new(
-        scope: audit_events,
+        scope: audit_events.order_by(params[:sort], use_created_at: true),
         page: params[:page],
         per_page: params[:per_page]
       ).paginate_with_kaminari

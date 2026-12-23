@@ -103,7 +103,7 @@ RSpec.describe 'Merge request > User edits MR with approval rules', :js, feature
     end
   end
 
-  context 'feature is disabled' do
+  context 'when feature is disabled' do
     before do
       stub_licensed_features(merge_request_approvers: false)
 
@@ -111,7 +111,7 @@ RSpec.describe 'Merge request > User edits MR with approval rules', :js, feature
     end
 
     it 'cannot see the approval rules input' do
-      expect(page).not_to have_content('Approval rules')
+      expect(page).to have_no_text('Approval rules')
     end
   end
 end

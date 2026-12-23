@@ -1,7 +1,6 @@
 <script>
 import { GlModal, GlSearchBoxByType } from '@gitlab/ui';
-import { s__ } from '~/locale';
-import ScrollScrim from '~/super_sidebar/components/scroll_scrim.vue';
+import ScrollScrim from '~/vue_shared/components/scroll_scrim/scroll_scrim.vue';
 import { GLOBAL_SEARCH_MODAL_CLASS } from '~/super_sidebar/components/global_search/constants';
 import DashboardFrequentProjects from './dashboard_frequent_projects.vue';
 import DashboardFrequentGroups from './dashboard_frequent_groups.vue';
@@ -42,10 +41,6 @@ export default {
   },
   LINK_TO_DASHBOARD_MODAL_ID,
   GLOBAL_SEARCH_MODAL_CLASS,
-  i18n: {
-    title: s__('Dashboards|Select a group or project for this analytics dashboard'),
-    placeholder: s__('Dashboards|Search for a project or group...'),
-  },
 };
 </script>
 

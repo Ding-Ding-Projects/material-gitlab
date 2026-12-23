@@ -12,11 +12,12 @@ RSpec.describe ContainerRegistry::Protection::TagRulePolicy, feature_category: :
 
   context 'for an immutable tag rule' do
     let_it_be(:rule) { build(:container_registry_protection_tag_rule, :immutable, project:) }
+    let(:permission) { :delete_container_registry_protection_tag_rule }
 
-    where(:user_role, :expected_result) do
-      :developer   | :be_disallowed
-      :maintainer  | :be_disallowed
-      :owner       | :be_allowed
+    where(:user_role, :allowed) do
+      :developer   | false
+      :maintainer  | false
+      :owner       | true
     end
 
     with_them do
@@ -24,7 +25,7 @@ RSpec.describe ContainerRegistry::Protection::TagRulePolicy, feature_category: :
         project.send(:"add_#{user_role}", user)
       end
 
-      it { is_expected.to send(expected_result, :destroy_container_registry_protection_tag_rule) }
+      it { allowed ? expect_allowed(permission) : expect_disallowed(permission) }
     end
   end
 end

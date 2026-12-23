@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: 프로젝트의 머지 방법은 머지 전에 커밋을 스쿼시할지 여부와 작업이 머지될 때 머지 커밋이 생성되는지 여부를 결정합니다.
 title: 병합 방법
 ---

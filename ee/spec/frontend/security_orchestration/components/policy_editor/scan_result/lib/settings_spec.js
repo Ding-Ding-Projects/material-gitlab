@@ -28,14 +28,19 @@ describe('buildSettingsList', () => {
     });
   });
 
-  it('returns the default group settings when there are no settings', () => {
-    expect(
-      buildSettingsList({ settings: undefined, options: { namespaceType: NAMESPACE_TYPES.GROUP } }),
-    ).toEqual({
-      ...protectedBranchesConfiguration,
-      ...groupProtectedBranchesConfiguration(false),
-      ...pushingBranchesConfiguration,
-      ...mergeRequestConfiguration,
+  describe('when there are no settings', () => {
+    it('returns the default group settings', () => {
+      expect(
+        buildSettingsList({
+          settings: undefined,
+          options: { namespaceType: NAMESPACE_TYPES.GROUP },
+        }),
+      ).toEqual({
+        ...protectedBranchesConfiguration,
+        ...groupProtectedBranchesConfiguration(false),
+        ...pushingBranchesConfiguration,
+        ...mergeRequestConfiguration,
+      });
     });
   });
 
@@ -137,11 +142,13 @@ describe('organizeGroups', () => {
     { id: 3, name: 'Group 3' },
   ];
 
-  it('should return empty arrays when no ids are provided', () => {
-    const result = organizeGroups({ ids: [], availableGroups: [] });
-    expect(result).toEqual({
-      existingGroups: [],
-      groupsToRetrieve: [],
+  describe('when no ids are provided', () => {
+    it('should return empty arrays', () => {
+      const result = organizeGroups({ ids: [], availableGroups: [] });
+      expect(result).toEqual({
+        existingGroups: [],
+        groupsToRetrieve: [],
+      });
     });
   });
 
@@ -219,7 +226,7 @@ describe('isProjectLevelSettingOverridden', () => {
     ${REQUIRE_PASSWORD_TO_APPROVE}       | ${false} | ${false}
     ${PREVENT_EDITING_APPROVAL_RULES}    | ${false} | ${false}
   `(
-    'returns true when the setting is a project-level setting and is overridden',
+    'returns true only for a project-level setting that is overridden',
     ({ setting, value, expected }) => {
       expect(isProjectLevelSettingOverridden(setting, value)).toEqual(expected);
     },

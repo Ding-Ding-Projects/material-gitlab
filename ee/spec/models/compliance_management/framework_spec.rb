@@ -2,34 +2,37 @@
 
 require 'spec_helper'
 
-RSpec.describe ComplianceManagement::Framework, :models, feature_category: :compliance_management do
+RSpec.describe ComplianceManagement::Framework, :models, feature_category: :compliance_management,
+  factory_default: :keep do
   using RSpec::Parameterized::TableSyntax
+
+  let_it_be(:default_group) { create_default(:group) }
 
   describe 'associations' do
     it { is_expected.to belong_to(:namespace) }
     it { is_expected.to have_many(:projects).through(:project_settings) }
 
-    it do
+    it 'has many project_settings' do
       is_expected.to have_many(:project_settings)
         .class_name('ComplianceManagement::ComplianceFramework::ProjectSettings')
     end
 
-    it do
+    it 'has many compliance_framework_security_policies' do
       is_expected.to have_many(:compliance_framework_security_policies)
           .class_name('ComplianceManagement::ComplianceFramework::SecurityPolicy')
     end
 
-    it do
+    it 'has many security_orchestration_policy_configurations through compliance_framework_security_policies' do
       is_expected.to have_many(:security_orchestration_policy_configurations)
         .class_name('Security::OrchestrationPolicyConfiguration').through(:compliance_framework_security_policies)
     end
 
-    it do
+    it 'has many compliance_requirements' do
       is_expected.to have_many(:compliance_requirements)
         .class_name('ComplianceManagement::ComplianceFramework::ComplianceRequirement')
     end
 
-    it do
+    it 'has many security_policies through compliance_framework_security_policies' do
       is_expected.to have_many(:security_policies)
         .class_name('Security::Policy')
         .through(:compliance_framework_security_policies)
@@ -51,7 +54,7 @@ RSpec.describe ComplianceManagement::Framework, :models, feature_category: :comp
 
     describe 'namespace_is_root_level_group' do
       context 'when namespace is a root group' do
-        let_it_be(:namespace) { create(:group) }
+        let_it_be(:namespace) { build_stubbed(:group) }
         let_it_be(:framework) { build(:compliance_framework, namespace: namespace) }
 
         it 'is valid' do
@@ -60,7 +63,7 @@ RSpec.describe ComplianceManagement::Framework, :models, feature_category: :comp
       end
 
       context 'when namespace is a user namespace' do
-        let_it_be(:namespace) { create(:user_namespace) }
+        let_it_be(:namespace) { build_stubbed(:user_namespace) }
         let_it_be(:framework) { build(:compliance_framework, namespace: namespace) }
 
         it 'is invalid' do
@@ -70,7 +73,7 @@ RSpec.describe ComplianceManagement::Framework, :models, feature_category: :comp
       end
 
       context 'when namespace is a subgroup' do
-        let_it_be(:namespace) { create(:group, :nested) }
+        let_it_be(:namespace) { build_stubbed(:group, :nested) }
         let_it_be(:framework) { build(:compliance_framework, namespace: namespace) }
 
         it 'is invalid' do
@@ -105,14 +108,69 @@ RSpec.describe ComplianceManagement::Framework, :models, feature_category: :comp
 
   describe '#linked_to_security_policy?' do
     let_it_be(:framework, freeze: false) { create(:compliance_framework) }
+    let_it_be(:active_project) { create(:project) }
+    let_it_be(:archived_project) { create(:project, :archived) }
+    let_it_be(:policy_configuration) do
+      create(:security_orchestration_policy_configuration,
+        project: active_project, security_policy_management_project: archived_project)
+    end
 
-    context 'when the framework is referenced by a security policy' do
+    def link_policy_to_framework(policy)
+      create(:compliance_framework_security_policy,
+        framework: framework,
+        policy_configuration: policy.security_orchestration_policy_configuration,
+        security_policy: policy,
+        policy_index: policy.policy_index)
+    end
+
+    context 'when the framework is referenced by a security policy with non-archived projects' do
       before do
-        create(:compliance_framework_security_policy, framework: framework)
+        link_policy_to_framework(
+          create(:security_policy, security_orchestration_policy_configuration: policy_configuration,
+            linked_projects: [active_project])
+        )
       end
 
       it 'returns true' do
         expect(framework.linked_to_security_policy?).to be(true)
+      end
+    end
+
+    context 'when the framework is referenced by a security policy with only archived projects' do
+      before do
+        link_policy_to_framework(
+          create(:security_policy, security_orchestration_policy_configuration: policy_configuration,
+            linked_projects: [archived_project])
+        )
+      end
+
+      it 'returns false' do
+        expect(framework.linked_to_security_policy?).to be(false)
+      end
+    end
+
+    context 'when the framework is referenced by a security policy with archived and active projects' do
+      before do
+        link_policy_to_framework(
+          create(:security_policy, security_orchestration_policy_configuration: policy_configuration,
+            linked_projects: [archived_project, active_project])
+        )
+      end
+
+      it 'returns true' do
+        expect(framework.linked_to_security_policy?).to be(true)
+      end
+    end
+
+    context 'when the framework is referenced by a security policy with no assigned projects' do
+      before do
+        link_policy_to_framework(
+          create(:security_policy, security_orchestration_policy_configuration: policy_configuration)
+        )
+      end
+
+      it 'returns false' do
+        expect(framework.linked_to_security_policy?).to be(false)
       end
     end
 
@@ -133,9 +191,28 @@ RSpec.describe ComplianceManagement::Framework, :models, feature_category: :comp
     end
   end
 
+  describe 'pipeline_configuration_full_path' do
+    let_it_be_with_refind(:framework) { create(:compliance_framework) }
+
+    it 'stores a blank path as NULL' do
+      framework.update!(pipeline_configuration_full_path: '  ')
+
+      expect(framework.reload.pipeline_configuration_full_path).to be_nil
+    end
+
+    it 'does not overwrite the stored path when saving other attributes over a stale blank path' do
+      framework.update_column(:pipeline_configuration_full_path, '')
+      described_class.id_in(framework.id).update_all(pipeline_configuration_full_path: 'owner.yml@group/compliance')
+
+      framework.update!(name: 'Renamed')
+
+      expect(framework.reload.pipeline_configuration_full_path).to eq('owner.yml@group/compliance')
+    end
+  end
+
   describe '.search' do
     let_it_be(:framework, freeze: false) { create(:compliance_framework, name: 'some framework name') }
-    let_it_be(:framework2) { create(:compliance_framework, name: 'another framework') }
+    let_it_be(:framework2) { create(:compliance_framework, name: 'another framework', namespace: framework.namespace) }
 
     it 'returns frameworks with a matching name' do
       expect(described_class.search(framework.name)).to eq([framework])
@@ -160,7 +237,9 @@ RSpec.describe ComplianceManagement::Framework, :models, feature_category: :comp
 
   describe '.sort_by_attribute' do
     let_it_be(:framework_1) { create(:compliance_framework, name: 'Framework A', updated_at: 1.day.ago) }
-    let_it_be(:framework_2) { create(:compliance_framework, name: 'Framework B', updated_at: 5.days.ago) }
+    let_it_be(:framework_2) do
+      create(:compliance_framework, name: 'Framework B', updated_at: 5.days.ago, namespace: framework_1.namespace)
+    end
 
     where(:sort_method, :expected_order) do
       nil              | ['Framework A', 'Framework B']
@@ -182,10 +261,18 @@ RSpec.describe ComplianceManagement::Framework, :models, feature_category: :comp
 
   describe '#approval_settings_from_security_policies' do
     let_it_be(:framework, freeze: false) { create(:compliance_framework) }
-    let_it_be(:policy_configuration1) { create(:security_orchestration_policy_configuration) }
-    let_it_be(:policy_configuration2) { create(:security_orchestration_policy_configuration) }
     let_it_be(:project1) { create(:project) }
     let_it_be(:project2) { create(:project) }
+
+    let_it_be(:policy_configuration1) do
+      create(:security_orchestration_policy_configuration,
+        project: project1, security_policy_management_project: project2)
+    end
+
+    let_it_be(:policy_configuration2) do
+      create(:security_orchestration_policy_configuration,
+        project: project2, security_policy_management_project: project1)
+    end
 
     let_it_be(:policy1) do
       create(:compliance_framework_security_policy,
@@ -240,7 +327,7 @@ RSpec.describe ComplianceManagement::Framework, :models, feature_category: :comp
       end
 
       it 'returns empty array for a project with no policy reads' do
-        project3 = create(:project)
+        project3 = build_stubbed(:project)
 
         expect(framework.approval_settings_from_security_policies(project3)).to eq([])
       end
@@ -253,14 +340,28 @@ RSpec.describe ComplianceManagement::Framework, :models, feature_category: :comp
 
     describe '.with_projects' do
       before do
-        create(:compliance_framework_project_setting, :first_framework, project: project)
-        create(:compliance_framework_project_setting, :second_framework, project: project)
+        create(:compliance_framework_project_setting, :first_framework, project: project,
+          compliance_management_framework: create(:compliance_framework, :first, namespace: namespace))
+        create(:compliance_framework_project_setting, :second_framework, project: project,
+          compliance_management_framework: create(:compliance_framework, :second, namespace: namespace))
       end
 
       it 'returns frameworks associated with given project ids in order of addition' do
         frameworks = described_class.with_projects([project.id])
 
         expect(frameworks.map(&:name)).to eq(['First Framework', 'Second Framework'])
+      end
+    end
+
+    describe '.preload_namespace_route_and_settings' do
+      let_it_be(:framework) { create(:compliance_framework, namespace: namespace) }
+
+      it 'preloads the namespace with its route and settings' do
+        loaded = described_class.preload_namespace_route_and_settings.find(framework.id)
+
+        expect(loaded.association(:namespace)).to be_loaded
+        expect(loaded.namespace.association(:route)).to be_loaded
+        expect(loaded.namespace.association(:namespace_settings)).to be_loaded
       end
     end
 
@@ -285,14 +386,18 @@ RSpec.describe ComplianceManagement::Framework, :models, feature_category: :comp
     end
 
     describe '.ordered_by_addition_time_and_pipeline_existence' do
-      before do
-        create(:compliance_framework_project_setting, :first_framework, project: project)
-        create(:compliance_framework_project_setting, :second_framework, project: project)
-        create(:compliance_framework_project_setting, :third_framework, project: project)
+      before_all do
+        create(:compliance_framework_project_setting, :first_framework, project: project,
+          compliance_management_framework: create(:compliance_framework, :first, namespace: namespace))
+        create(:compliance_framework_project_setting, :second_framework, project: project,
+          compliance_management_framework: create(:compliance_framework, :second, namespace: namespace))
+        create(:compliance_framework_project_setting, :third_framework, project: project,
+          compliance_management_framework: create(:compliance_framework, :third, namespace: namespace))
         create(:compliance_framework_project_setting,
           compliance_management_framework: create(:compliance_framework,
             pipeline_configuration_full_path: 'path/to/pipeline',
-            name: 'Framework with pipeline'),
+            name: 'Framework with pipeline',
+            namespace: namespace),
           project: project, created_at: 5.days.ago
         )
       end
@@ -312,7 +417,7 @@ RSpec.describe ComplianceManagement::Framework, :models, feature_category: :comp
     end
 
     describe '.with_active_controls' do
-      let_it_be(:framework, freeze: false) { create(:compliance_framework) }
+      let_it_be(:framework, freeze: false) { create(:compliance_framework, namespace: namespace) }
       let_it_be(:requirement) { create(:compliance_requirement, framework: framework) }
       let_it_be(:internal_control) do
         create(:compliance_requirements_control, compliance_requirement: requirement)
@@ -325,10 +430,15 @@ RSpec.describe ComplianceManagement::Framework, :models, feature_category: :comp
         )
       end
 
-      let_it_be(:framework_without_controls) { create(:compliance_framework) }
-      let_it_be(:framework_without_projects) { create(:compliance_framework) }
+      let_it_be(:framework_without_controls) do
+        create(:compliance_framework, namespace: namespace, name: 'Framework without controls')
+      end
 
-      before do
+      let_it_be(:framework_without_projects) do
+        create(:compliance_framework, namespace: namespace, name: 'Framework without projects')
+      end
+
+      before_all do
         create(:compliance_framework_project_setting,
           compliance_management_framework: framework_without_controls,
           project: project
@@ -365,12 +475,13 @@ RSpec.describe ComplianceManagement::Framework, :models, feature_category: :comp
   end
 
   describe '.active_framework_ids' do
-    let_it_be(:framework1) { create(:compliance_framework) }
-    let_it_be(:framework2) { create(:compliance_framework) }
-    let_it_be(:framework3) { create(:compliance_framework) }
+    let_it_be(:namespace) { create(:group) }
+    let_it_be(:framework1) { create(:compliance_framework, namespace: namespace, name: 'Framework 1') }
+    let_it_be(:framework2) { create(:compliance_framework, namespace: namespace, name: 'Framework 2') }
+    let_it_be(:framework3) { create(:compliance_framework, namespace: namespace, name: 'Framework 3') }
     let_it_be(:project) { create(:project) }
 
-    before do
+    before_all do
       requirement1 = create(:compliance_requirement, framework: framework1)
       create(:compliance_requirements_control, compliance_requirement: requirement1)
       create(:compliance_framework_project_setting,
@@ -416,9 +527,9 @@ RSpec.describe ComplianceManagement::Framework, :models, feature_category: :comp
 
   describe '.with_project_coverage_for' do
     let_it_be(:namespace) { create(:group) }
-    let_it_be(:project1) { create(:project, group: namespace) }
-    let_it_be(:project2) { create(:project, group: namespace) }
-    let_it_be(:project3) { create(:project, group: namespace) }
+    let_it_be(:creator) { create(:user) }
+    let_it_be(:project1) { create(:project, group: namespace, creator: creator) }
+    let_it_be(:project2) { create(:project, group: namespace, creator: creator) }
 
     let_it_be(:framework1) { create(:compliance_framework, namespace: namespace, name: 'Framework 1') }
     let_it_be(:framework2) { create(:compliance_framework, namespace: namespace, name: 'Framework 2') }
@@ -465,7 +576,7 @@ RSpec.describe ComplianceManagement::Framework, :models, feature_category: :comp
     let_it_be(:project_in_subgroup) { create(:project, namespace: subgroup) }
     let_it_be(:project_in_another_namespace) { create(:project, namespace: another_root_group) }
 
-    before do
+    before_all do
       create(:compliance_framework_project_setting,
         compliance_management_framework: framework_with_projects_and_requirements,
         project: project_in_root
@@ -518,7 +629,7 @@ RSpec.describe ComplianceManagement::Framework, :models, feature_category: :comp
         create(:compliance_framework, namespace: root_group, name: 'Framework with subgroup project')
       end
 
-      before do
+      before_all do
         create(:compliance_framework_project_setting,
           compliance_management_framework: framework_with_subgroup_project,
           project: project_in_subgroup
@@ -558,7 +669,7 @@ RSpec.describe ComplianceManagement::Framework, :models, feature_category: :comp
         create(:compliance_framework, namespace: root_group, name: 'Framework with all controls')
       end
 
-      before do
+      before_all do
         create(:compliance_framework_project_setting,
           compliance_management_framework: framework_with_missing_controls,
           project: project_in_root
@@ -659,7 +770,7 @@ RSpec.describe ComplianceManagement::Framework, :models, feature_category: :comp
         create(:compliance_framework, namespace: root_group, name: 'Framework no projects missing controls')
       end
 
-      before do
+      before_all do
         create(:compliance_requirement, framework: framework_no_projects_missing_controls)
       end
 
@@ -714,7 +825,7 @@ RSpec.describe ComplianceManagement::Framework, :models, feature_category: :comp
         create(:compliance_framework, namespace: root_group, name: 'Complex framework')
       end
 
-      before do
+      before_all do
         create(:compliance_framework_project_setting,
           compliance_management_framework: framework_complex,
           project: project_in_root

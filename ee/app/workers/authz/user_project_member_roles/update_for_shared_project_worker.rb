@@ -2,6 +2,9 @@
 
 module Authz
   module UserProjectMemberRoles
+    # No-op: nothing reads user_project_member_roles and nothing enqueues this anymore. The class
+    # stays until the job removal migration has shipped, so already-queued jobs drain harmlessly.
+    # See https://gitlab.com/gitlab-org/gitlab/-/issues/572176
     class UpdateForSharedProjectWorker
       include ApplicationWorker
 
@@ -12,13 +15,7 @@ module Authz
 
       feature_category :permissions
 
-      def perform(project_group_link_id)
-        link = ProjectGroupLink.find_by_id(project_group_link_id)
-
-        return unless link
-
-        UpdateForSharedProjectService.new(link).execute
-      end
+      def perform(project_group_link_id); end
     end
   end
 end

@@ -6,6 +6,7 @@ import HelpIcon from '~/vue_shared/components/help_icon/help_icon.vue';
 import { convertToGraphQLId, getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { TYPENAME_ISSUE } from '~/graphql_shared/constants';
 import { DOCS_URL } from '~/constants';
+import { groupWorkItemsPath } from '~/lib/utils/path_helpers/group';
 import getIssueCrmContactsQuery from '../../queries/get_issue_crm_contacts.query.graphql';
 import issueCrmContactsSubscription from '../../queries/issue_crm_contacts.subscription.graphql';
 
@@ -26,7 +27,7 @@ export default {
       type: String,
       required: true,
     },
-    groupWorkItemsPath: {
+    groupFullPath: {
       type: String,
       required: true,
     },
@@ -38,6 +39,9 @@ export default {
   },
   apollo: {
     contacts: {
+      context: {
+        batchKey: 'MRSidebarData',
+      },
       query: getIssueCrmContactsQuery,
       variables() {
         return this.queryVariables;
@@ -58,6 +62,8 @@ export default {
           return this.queryVariables;
         },
         updateQuery(prev, { subscriptionData }) {
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
           const draftData = subscriptionData?.data?.issueCrmContactsUpdated;
           if (prev && draftData) return { issue: draftData };
           return prev;
@@ -95,8 +101,9 @@ export default {
       );
     },
     getWorkItemsPath(contactId) {
-      const id = getIdFromGraphQLId(contactId);
-      return `${this.groupWorkItemsPath}?crm_contact_id=${id}`;
+      return groupWorkItemsPath(this.groupFullPath, {
+        crm_contact_id: getIdFromGraphQLId(contactId),
+      });
     },
   },
 };
@@ -104,11 +111,11 @@ export default {
 
 <template>
   <div>
-    <div v-gl-tooltip.left.viewport :title="contactsLabel" class="sidebar-collapsed-icon">
+    <div v-gl-tooltip.left :title="contactsLabel" class="sidebar-collapsed-icon">
       <gl-icon name="users" />
       <span> {{ contactCount }} </span>
     </div>
-    <div class="hide-collapsed help-button gl-float-right">
+    <div class="hide-collapsed help-button gl-float-right gl-mr-2">
       <gl-link :href="$options.crmDocsLink" target="_blank"><help-icon /></gl-link>
     </div>
     <div class="hide-collapsed gl-font-bold gl-leading-20">

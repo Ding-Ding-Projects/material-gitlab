@@ -1,7 +1,7 @@
-import { createPinia, setActivePinia } from 'pinia';
+import { setActivePinia } from 'pinia';
 import discussionWithTwoUnresolvedNotes from 'test_fixtures/merge_requests/resolved_diff_discussion.json';
-import { DESC, ASC, NOTEABLE_TYPE_MAPPING } from '~/notes/constants';
-import { createCustomGetters } from 'helpers/pinia_helpers';
+import { DESC, ASC, NOTEABLE_TYPE_MAPPING, MR_FILTER_OPTIONS } from '~/notes/constants';
+import { createCustomGetters, createTestPinia } from 'helpers/pinia_helpers';
 import { useNotes } from '~/notes/store/legacy_notes';
 import { useDiscussions } from '~/notes/store/discussions';
 import { useLegacyDiffs } from '~/diffs/stores/legacy_diffs';
@@ -59,7 +59,7 @@ describe('Getters Notes Store', () => {
     localGetters = {};
     batchComments = {};
     setActivePinia(
-      createPinia()
+      createTestPinia()
         .use(globalAccessorPlugin)
         .use(
           createCustomGetters(() => ({
@@ -128,6 +128,113 @@ describe('Getters Notes Store', () => {
         expect(discussions).not.toContainEqual(normalDiscussion);
         expect(discussions).toContainEqual(individualBotNote);
       });
+
+      describe('when the status filter is cleared', () => {
+        const systemNote = (iconName) => {
+          const discussion = JSON.parse(JSON.stringify(discussionMock));
+          discussion.notes[0].system = true;
+          discussion.notes[0].system_note_icon_name = iconName;
+          return discussion;
+        };
+
+        beforeEach(() => {
+          store.noteableData = { targetType: 'merge_request' };
+          store.mergeRequestFilters = MR_FILTER_OPTIONS.map(({ value }) => value).filter(
+            (value) => value !== 'status',
+          );
+        });
+
+        it.each(['merge-request-close', 'work-item-issue'])('hides %s system notes', (icon) => {
+          const statusNote = systemNote(icon);
+          discussionsStore.discussions = [statusNote];
+
+          expect(getDiscussions()).not.toContainEqual(statusNote);
+        });
+
+        it('keeps notes from other filters', () => {
+          const labelNote = systemNote('label');
+          discussionsStore.discussions = [labelNote];
+
+          expect(getDiscussions()).toContainEqual(labelNote);
+        });
+      });
+
+      describe('with notes from bots', () => {
+        const botComment = () => {
+          const discussion = JSON.parse(JSON.stringify(discussionMock));
+          discussion.notes[0].author.bot = true;
+          return discussion;
+        };
+
+        const botSystemNote = (attributes) => {
+          const discussion = botComment();
+          discussion.individual_note = true;
+          Object.assign(discussion.notes[0], { system: true, type: null, ...attributes });
+          return discussion;
+        };
+
+        const clearFilter = (clearedValue) => {
+          store.mergeRequestFilters = MR_FILTER_OPTIONS.map(({ value }) => value).filter(
+            (value) => value !== clearedValue,
+          );
+        };
+
+        beforeEach(() => {
+          store.noteableData = { targetType: 'merge_request' };
+        });
+
+        describe('when the bot comments filter is cleared', () => {
+          beforeEach(() => {
+            clearFilter('bot_comments');
+          });
+
+          it('hides comments from bots', () => {
+            const comment = botComment();
+            discussionsStore.discussions = [comment];
+
+            expect(getDiscussions()).not.toContainEqual(comment);
+          });
+
+          it.each([
+            [
+              'merge train',
+              {
+                system_note_icon_name: 'mr-system-note-empty',
+                note: 'removed this merge request from the merge train because the pipeline did not succeed.',
+              },
+            ],
+            ['approval', { system_note_icon_name: 'check', note: 'approved this merge request' }],
+          ])('keeps %s system notes from bots', (_, attributes) => {
+            const systemNote = botSystemNote(attributes);
+            discussionsStore.discussions = [systemNote];
+
+            expect(getDiscussions()).toContainEqual(systemNote);
+          });
+        });
+
+        describe.each([
+          ['labels', { system_note_icon_name: 'label', note: 'added ~1 label' }],
+          [
+            'tracking',
+            {
+              type: 'MilestoneNote',
+              system_note_icon_name: 'milestone',
+              note: 'changed milestone',
+            },
+          ],
+        ])('when the %s filter is cleared', (clearedValue, attributes) => {
+          beforeEach(() => {
+            clearFilter(clearedValue);
+          });
+
+          it('hides system notes from bots in that category', () => {
+            const systemNote = botSystemNote(attributes);
+            discussionsStore.discussions = [systemNote];
+
+            expect(getDiscussions()).not.toContainEqual(systemNote);
+          });
+        });
+      });
     });
 
     describe('without batchComments module', () => {
@@ -157,8 +264,8 @@ describe('Getters Notes Store', () => {
 
       it.each`
         discussionSortOrder | expectation
-        ${ASC}              | ${[individualNote, ...draftComments.map(asDraftDiscussion)]}
-        ${DESC}             | ${[...draftComments.reverse().map(asDraftDiscussion), individualNote]}
+        ${ASC}              | ${[individualNote, ...draftComments.map((draft) => asDraftDiscussion(draft))]}
+        ${DESC}             | ${[...draftComments.reverse().map((draft) => asDraftDiscussion(draft)), individualNote]}
       `(
         'only appends draft comments (discussionSortOrder=$discussionSortOrder)',
         ({ discussionSortOrder, expectation }) => {
@@ -196,16 +303,21 @@ describe('Getters Notes Store', () => {
   });
 
   describe('Collapsed notes', () => {
-    it('should return a single system note when a description was updated multiple times', () => {
-      discussionsStore.discussions = collapseNotesMock;
-      store.$patch({
-        targetNoteHash: 'hash',
-        lastFetchedAt: 'timestamp',
-        notesData: notesDataMock,
-        userData: userDataMock,
-        noteableData: noteableDataMock,
+    describe('when a description was updated multiple times', () => {
+      beforeEach(() => {
+        discussionsStore.discussions = collapseNotesMock;
+        store.$patch({
+          targetNoteHash: 'hash',
+          lastFetchedAt: 'timestamp',
+          notesData: notesDataMock,
+          userData: userDataMock,
+          noteableData: noteableDataMock,
+        });
       });
-      expect(store.filteredDiscussions).toHaveLength(1);
+
+      it('should return a single system note', () => {
+        expect(store.filteredDiscussions).toHaveLength(1);
+      });
     });
   });
 
@@ -379,14 +491,18 @@ describe('Getters Notes Store', () => {
       };
     });
 
-    it('should return IDs ordered by diff when diffOrder param is true', () => {
-      expect(store.unresolvedDiscussionsIdsOrdered(true)).toEqual(['abc', 'def']);
+    describe('when diffOrder param is true', () => {
+      it('should return IDs ordered by diff', () => {
+        expect(store.unresolvedDiscussionsIdsOrdered(true)).toEqual(['abc', 'def']);
+      });
     });
 
-    it('should return IDs ordered by date when diffOrder param is not true', () => {
-      expect(store.unresolvedDiscussionsIdsOrdered(false)).toEqual(['123', '456']);
+    describe('when diffOrder param is not true', () => {
+      it('should return IDs ordered by date', () => {
+        expect(store.unresolvedDiscussionsIdsOrdered(false)).toEqual(['123', '456']);
 
-      expect(store.unresolvedDiscussionsIdsOrdered(undefined)).toEqual(['123', '456']);
+        expect(store.unresolvedDiscussionsIdsOrdered(undefined)).toEqual(['123', '456']);
+      });
     });
   });
 
@@ -510,13 +626,17 @@ describe('Getters Notes Store', () => {
       };
     });
 
-    it('should return the first discussion id by diff when diffOrder param is true', () => {
-      expect(store.firstUnresolvedDiscussionId(true)).toBe('abc');
+    describe('when diffOrder param is true', () => {
+      it('should return the first discussion id by diff', () => {
+        expect(store.firstUnresolvedDiscussionId(true)).toBe('abc');
+      });
     });
 
-    it('should return the first discussion id by date when diffOrder param is not true', () => {
-      expect(store.firstUnresolvedDiscussionId(false)).toBe('123');
-      expect(store.firstUnresolvedDiscussionId(undefined)).toBe('123');
+    describe('when diffOrder param is not true', () => {
+      it('should return the first discussion id by date', () => {
+        expect(store.firstUnresolvedDiscussionId(false)).toBe('123');
+        expect(store.firstUnresolvedDiscussionId(undefined)).toBe('123');
+      });
     });
 
     it('should be falsy if all discussions are resolved', () => {
@@ -571,14 +691,24 @@ describe('Getters Notes Store', () => {
   });
 
   describe('allDiscussionsExpanded', () => {
-    it('returns true when every discussion is expanded', () => {
-      discussionsStore.discussions = [{ expanded: true }, { expanded: true }];
-      expect(store.allDiscussionsExpanded).toBe(true);
+    describe('when every discussion is expanded', () => {
+      beforeEach(() => {
+        discussionsStore.discussions = [{ expanded: true }, { expanded: true }];
+      });
+
+      it('returns true', () => {
+        expect(store.allDiscussionsExpanded).toBe(true);
+      });
     });
 
-    it('returns false when at least one discussion is collapsed', () => {
-      discussionsStore.discussions = [{ expanded: true }, { expanded: false }];
-      expect(store.allDiscussionsExpanded).toBe(false);
+    describe('when at least one discussion is collapsed', () => {
+      beforeEach(() => {
+        discussionsStore.discussions = [{ expanded: true }, { expanded: false }];
+      });
+
+      it('returns false', () => {
+        expect(store.allDiscussionsExpanded).toBe(false);
+      });
     });
   });
 });

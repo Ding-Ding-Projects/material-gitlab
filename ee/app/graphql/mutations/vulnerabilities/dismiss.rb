@@ -5,6 +5,8 @@ module Mutations
     class Dismiss < BaseMutation
       graphql_name 'VulnerabilityDismiss'
 
+      authorize :dismiss_vulnerability
+
       authorize_granular_token permissions: :dismiss_vulnerability,
         boundary_argument: :id, boundary: :project,
         boundary_type: :project

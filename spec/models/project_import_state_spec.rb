@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ProjectImportState, type: :model, feature_category: :importers do
+RSpec.describe ProjectImportState, feature_category: :importers do
   let_it_be(:correlation_id) { 'cid' }
   let_it_be_with_refind(:import_state) { create(:import_state, correlation_id_value: correlation_id) }
 
@@ -10,6 +10,34 @@ RSpec.describe ProjectImportState, type: :model, feature_category: :importers do
 
   describe 'associations' do
     it { is_expected.to belong_to(:project) }
+  end
+
+  describe '#request_channel', :clean_gitlab_redis_shared_state, :request_store do
+    it 'is populated from the request store when the record is created' do
+      Gitlab::Import::RequestChannel.stash(:ui)
+
+      project = create(:project, import_type: 'github', import_url: 'https://github.com/foo/bar.git')
+
+      expect(project.import_state.request_channel).to eq('ui')
+    end
+
+    it 'returns nil when nothing was stored' do
+      expect(import_state.request_channel).to be_nil
+    end
+
+    it 'round-trips a symbol as a string' do
+      import_state.request_channel = :ui
+
+      expect(import_state.request_channel).to eq('ui')
+    end
+
+    it 'is scoped per project' do
+      import_state.request_channel = :congregate
+
+      other_state = create(:import_state)
+
+      expect(other_state.request_channel).to be_nil
+    end
   end
 
   describe 'validations' do
@@ -116,6 +144,18 @@ RSpec.describe ProjectImportState, type: :model, feature_category: :importers do
     end
   end
 
+  describe 'the timed_out flag' do
+    it 'is picked up by mark_as_failed, but does not change its behavior' do
+      import_state = create(:import_state, :started)
+      import_state.timed_out = true
+
+      import_state.mark_as_failed('boom')
+
+      expect(import_state).to be_failed
+      expect(import_state).to be_timed_out
+    end
+  end
+
   describe '#human_status_name' do
     context 'when import_state exists' do
       it 'returns the humanized status name' do
@@ -162,7 +202,7 @@ RSpec.describe ProjectImportState, type: :model, feature_category: :importers do
     end
   end
 
-  describe 'import state transitions' do
+  describe 'import state transitions', :clean_gitlab_redis_shared_state do
     context 'state transition: [:started] => [:finished]' do
       it 'resets last_error' do
         error_message = 'Some error'
@@ -203,9 +243,414 @@ RSpec.describe ProjectImportState, type: :model, feature_category: :importers do
 
         project.import_state.finish
       end
+
+      it 'tracks the finish_project_import internal event' do
+        project = create(:project, :import_started, import_type: 'github')
+
+        expect { project.import_state.finish }
+          .to trigger_internal_events('finish_project_import')
+          .with(
+            project: project,
+            user: project.creator,
+            namespace: project.namespace,
+            additional_properties: { label: 'github' }
+          )
+          .and increment_usage_metrics(
+            'counts.count_total_finish_project_import',
+            'counts.count_total_finish_project_import_weekly',
+            'counts.count_total_finish_project_import_monthly'
+          )
+      end
+
+      it 'does not track the finish_project_import event for built-in template imports' do
+        project = create(:project, :import_started, import_type: 'gitlab_built_in_project_template')
+
+        expect { project.import_state.finish }
+          .not_to trigger_internal_events('finish_project_import')
+      end
+
+      it 'does not track the finish_project_import event for unknown import types' do
+        project = create(:project, :import_started, import_type: 'not_a_real_importer')
+
+        expect { project.import_state.finish }
+          .not_to trigger_internal_events('finish_project_import')
+      end
+
+      it 'includes the hashed import_source when the project has an import URL' do
+        project = create(:project, :import_started, import_type: 'github', import_url: 'https://github.com/foo/bar.git')
+        expected_source = Gitlab::Import::SourceIdentifier.hash(project.safe_import_url(masked: false))
+
+        expect { project.import_state.finish }
+          .to trigger_internal_events('finish_project_import')
+          .with(
+            project: project,
+            user: project.creator,
+            namespace: project.namespace,
+            additional_properties: { label: 'github', property: expected_source, source_hosting: 'cloud' }
+          )
+      end
+
+      it 'includes the fidelity_rate for GitHub imports with fetched records' do
+        project = create(:project, :import_started, import_type: 'github')
+        Gitlab::GithubImport::ObjectCounter.increment(project, :issue, :fetched, value: 4)
+        Gitlab::GithubImport::ObjectCounter.increment(project, :issue, :imported, value: 3)
+
+        expect { project.import_state.finish }
+          .to trigger_internal_events('finish_project_import')
+          .with(
+            project: project,
+            user: project.creator,
+            namespace: project.namespace,
+            additional_properties: { label: 'github', fidelity_rate: 0.75 }
+          )
+      end
+
+      it 'does not include the fidelity_rate for GitHub imports with no fetched records' do
+        project = create(:project, :import_started, import_type: 'github')
+        Gitlab::GithubImport::ObjectCounter.increment(project, :issue, :imported, value: 3)
+
+        expect { project.import_state.finish }
+          .to trigger_internal_events('finish_project_import')
+          .with(
+            project: project,
+            user: project.creator,
+            namespace: project.namespace,
+            additional_properties: { label: 'github' }
+          )
+      end
+
+      it 'does not include the fidelity_rate for non-GitHub imports' do
+        project = create(:project, :import_started, import_type: 'bitbucket')
+        project.import_state.update!(checksums: { 'fetched' => { 'issue' => 4 }, 'imported' => { 'issue' => 3 } })
+
+        expect { project.import_state.finish }
+          .to trigger_internal_events('finish_project_import')
+          .with(
+            project: project,
+            user: project.creator,
+            namespace: project.namespace,
+            additional_properties: { label: 'bitbucket' }
+          )
+      end
+
+      it 'hashes the same import_source regardless of saved credentials' do
+        with_credentials = create(
+          :project, :import_started, import_type: 'github', import_url: 'https://user:pass@github.com/foo/bar.git'
+        )
+        without_credentials = create(
+          :project, :import_started, import_type: 'github', import_url: 'https://github.com/foo/bar.git'
+        )
+
+        expect(with_credentials.import_state.send(:hashed_import_source))
+          .to eq(without_credentials.import_state.send(:hashed_import_source))
+      end
+
+      it 'does not track the finish_project_import event for mirrors' do
+        project = create(:project, :import_started, import_type: 'github')
+        allow(project).to receive(:mirror?).and_return(true)
+        allow(project.import_state).to receive(:project).and_return(project)
+
+        expect { project.import_state.finish }
+          .not_to trigger_internal_events('finish_project_import')
+      end
+    end
+
+    context 'when the project import has relation failures' do
+      let_it_be_with_reload(:project) { create(:project, :import_started, import_type: 'github') }
+      let_it_be(:project_import_failures) do
+        [
+          ['labels', 'ActiveRecord::StatementInvalid'],
+          ['labels', 'ActiveRecord::RecordNotUnique'],
+          ['milestones', 'ActiveRecord::StatementInvalid'],
+          ['milestones', 'ActiveRecord::RecordNotUnique'],
+          [nil, 'ActiveRecord::RecordNotUnique']
+        ].each do |relation_key, exception_class|
+          create(
+            :import_failure, project: project, correlation_id_value: 'import-correlation-id',
+            relation_key: relation_key, exception_class: exception_class, retry_count: 0
+          )
+
+          create(
+            :import_failure, project: project, correlation_id_value: 'import-correlation-id',
+            relation_key: relation_key, exception_class: exception_class, retry_count: nil
+          )
+        end
+      end
+
+      let(:import_state) { project.import_state }
+
+      before do
+        import_state.update!(correlation_id_value: 'import-correlation-id')
+      end
+
+      shared_examples 'tracks rolled-up failed relation events' do |transition|
+        it "fires one fail_import_relation event per relation and exception_class on #{transition}" do
+          properties = {
+            project: project,
+            user: project.creator,
+            namespace: project.namespace
+          }
+
+          additional_properties = {
+            label: 'github',
+            value: 2
+          }
+
+          expect { import_state.public_send(:"#{transition}!") }
+            .to trigger_internal_events('fail_import_relation')
+              .with(**properties, additional_properties: additional_properties
+                .merge(property: 'ActiveRecord::StatementInvalid', relation_key: 'labels')).once
+            .and trigger_internal_events('fail_import_relation')
+              .with(**properties, additional_properties: additional_properties
+                .merge(property: 'ActiveRecord::RecordNotUnique', relation_key: 'labels')).once
+            .and trigger_internal_events('fail_import_relation')
+              .with(**properties, additional_properties: additional_properties
+                .merge(property: 'ActiveRecord::StatementInvalid', relation_key: 'milestones')).once
+            .and trigger_internal_events('fail_import_relation')
+              .with(**properties, additional_properties: additional_properties
+                .merge(property: 'ActiveRecord::RecordNotUnique', relation_key: 'milestones')).once
+            .and trigger_internal_events('fail_import_relation')
+              .with(**properties, additional_properties: additional_properties
+                .merge(property: 'ActiveRecord::RecordNotUnique')).once
+        end
+      end
+
+      it_behaves_like 'tracks rolled-up failed relation events', :finish
+      it_behaves_like 'tracks rolled-up failed relation events', :fail_op
+      it_behaves_like 'tracks rolled-up failed relation events', :cancel
+
+      context 'when the import timed out' do
+        before do
+          import_state.timed_out = true
+        end
+
+        it_behaves_like 'tracks rolled-up failed relation events', :fail_op
+      end
+
+      it 'ignores retried failures and failures from other import attempts' do
+        other_project = create(:project, :import_started, import_type: 'github')
+        other_import_state = other_project.import_state
+        other_import_state.update!(correlation_id_value: 'other-correlation-id')
+        create(
+          :import_failure, project: other_project, correlation_id_value: 'other-correlation-id',
+          relation_key: 'badges', exception_class: 'ActiveRecord::QueryCanceled', retry_count: 1
+        )
+        create(
+          :import_failure, project: other_project,
+          correlation_id_value: 'unrelated-correlation-id',
+          relation_key: 'badges', exception_class: 'ActiveRecord::QueryCanceled', retry_count: 0
+        )
+
+        expect { other_import_state.finish }
+          .not_to trigger_internal_events('fail_import_relation')
+      end
+
+      it 'does not fire the rollup when no correlation id is recorded' do
+        import_state.update!(correlation_id_value: nil)
+
+        expect { import_state.finish }
+          .not_to trigger_internal_events('fail_import_relation')
+      end
+    end
+
+    context 'state transition: [:scheduled] => [:started]' do
+      it 'tracks the start_project_import internal event' do
+        project = create(:project, :import_scheduled, import_type: 'github')
+
+        expect { project.import_state.start }
+          .to trigger_internal_events('start_project_import')
+          .with(
+            project: project,
+            user: project.creator,
+            namespace: project.namespace,
+            additional_properties: { label: 'github' }
+          )
+          .and increment_usage_metrics(
+            'counts.count_total_start_project_import',
+            'counts.count_total_start_project_import_weekly',
+            'counts.count_total_start_project_import_monthly'
+          )
+      end
+
+      it 'forwards request_channel when the importer captured one' do
+        project = create(:project, :import_scheduled, import_type: 'github')
+        project.import_state.request_channel = :ui
+
+        expect { project.import_state.start }
+          .to trigger_internal_events('start_project_import')
+          .with(
+            project: project,
+            user: project.creator,
+            namespace: project.namespace,
+            additional_properties: { label: 'github', request_channel: 'ui' }
+          )
+      end
+
+      it 'includes source_hosting when the project has a resolvable github source' do
+        project = create(
+          :project, :import_scheduled, import_type: 'github', import_url: 'https://api.github.com/foo/bar.git'
+        )
+        expected_source = Gitlab::Import::SourceIdentifier.hash(project.safe_import_url(masked: false))
+
+        expect { project.import_state.start }
+          .to trigger_internal_events('start_project_import')
+          .with(
+            project: project,
+            user: project.creator,
+            namespace: project.namespace,
+            additional_properties: { label: 'github', property: expected_source, source_hosting: 'cloud' }
+          )
+      end
+
+      it 'labels enterprise github as self_hosted' do
+        project = create(
+          :project, :import_scheduled, import_type: 'github', import_url: 'https://ghe.example.com/foo/bar.git'
+        )
+        expected_source = Gitlab::Import::SourceIdentifier.hash(project.safe_import_url(masked: false))
+
+        expect { project.import_state.start }
+          .to trigger_internal_events('start_project_import')
+          .with(
+            project: project,
+            user: project.creator,
+            namespace: project.namespace,
+            additional_properties: { label: 'github', property: expected_source, source_hosting: 'self_hosted' }
+          )
+      end
+
+      it 'labels gitea.com as cloud' do
+        project = create(
+          :project, :import_scheduled, import_type: 'gitea', import_url: 'https://gitea.com/foo/bar.git'
+        )
+        expected_source = Gitlab::Import::SourceIdentifier.hash(project.safe_import_url(masked: false))
+
+        expect { project.import_state.start }
+          .to trigger_internal_events('start_project_import')
+          .with(
+            project: project,
+            user: project.creator,
+            namespace: project.namespace,
+            additional_properties: { label: 'gitea', property: expected_source, source_hosting: 'cloud' }
+          )
+      end
+
+      it 'labels self-hosted gitea as self_hosted' do
+        project = create(
+          :project, :import_scheduled, import_type: 'gitea', import_url: 'https://gitea.example.com/foo/bar.git'
+        )
+        expected_source = Gitlab::Import::SourceIdentifier.hash(project.safe_import_url(masked: false))
+
+        expect { project.import_state.start }
+          .to trigger_internal_events('start_project_import')
+          .with(
+            project: project,
+            user: project.creator,
+            namespace: project.namespace,
+            additional_properties: { label: 'gitea', property: expected_source, source_hosting: 'self_hosted' }
+          )
+      end
+
+      it 'omits source_hosting for non-github/gitea importers' do
+        project = create(
+          :project, :import_scheduled, import_type: 'bitbucket', import_url: 'https://bitbucket.org/foo/bar.git'
+        )
+        expected_source = Gitlab::Import::SourceIdentifier.hash(project.safe_import_url(masked: false))
+
+        expect { project.import_state.start }
+          .to trigger_internal_events('start_project_import')
+          .with(
+            project: project,
+            user: project.creator,
+            namespace: project.namespace,
+            additional_properties: { label: 'bitbucket', property: expected_source }
+          )
+      end
+
+      it 'does not track the start_project_import event for built-in template imports' do
+        project = create(:project, :import_scheduled, import_type: 'gitlab_built_in_project_template')
+
+        expect { project.import_state.start }
+          .not_to trigger_internal_events('start_project_import')
+      end
+
+      it 'does not track the start_project_import event for unknown import types' do
+        project = create(:project, :import_scheduled, import_type: 'not_a_real_importer')
+
+        expect { project.import_state.start }
+          .not_to trigger_internal_events('start_project_import')
+      end
+    end
+
+    context 'state transition: [:scheduled, :started] => [:failed]' do
+      it 'tracks the fail_project_import internal event' do
+        project = create(:project, :import_started, import_type: 'github')
+
+        expect { project.import_state.fail_op }
+          .to trigger_internal_events('fail_project_import')
+          .with(
+            project: project,
+            user: project.creator,
+            namespace: project.namespace,
+            additional_properties: { label: 'github' }
+          )
+      end
+
+      it 'does not track the fail_project_import event for unknown import types' do
+        project = create(:project, :import_started, import_type: 'not_a_real_importer')
+
+        expect { project.import_state.fail_op }
+          .not_to trigger_internal_events('fail_project_import')
+      end
+    end
+
+    context 'when marked as timed out' do
+      it 'tracks the timeout_project_import internal event, not fail_project_import' do
+        project = create(:project, :import_started, import_type: 'github')
+        project.import_state.timed_out = true
+
+        expect { project.import_state.mark_as_failed('boom') }
+          .to trigger_internal_events('timeout_project_import')
+          .with(
+            project: project,
+            user: project.creator,
+            namespace: project.namespace,
+            additional_properties: { label: 'github' }
+          )
+          .and not_trigger_internal_events('fail_project_import')
+      end
+
+      it 'marks the import as completed, in the failed state' do
+        project = create(:project, :import_started, import_type: 'github')
+        project.import_state.timed_out = true
+
+        project.import_state.mark_as_failed('boom')
+
+        expect(project.import_state).to be_completed
+        expect(project.import_state).to be_failed
+      end
     end
 
     context 'state transition: [:none, :scheduled, :started] => [:canceled]' do
+      it 'tracks the cancel_project_import internal event' do
+        project = create(:project, :import_started, import_type: 'github')
+
+        expect { project.import_state.cancel }
+          .to trigger_internal_events('cancel_project_import')
+          .with(
+            project: project,
+            user: project.creator,
+            namespace: project.namespace,
+            additional_properties: { label: 'github' }
+          )
+      end
+
+      it 'does not track the cancel_project_import event for unknown import types' do
+        project = create(:project, :import_started, import_type: 'not_a_real_importer')
+
+        expect { project.import_state.cancel }
+          .not_to trigger_internal_events('cancel_project_import')
+      end
+
       it 'updates the import status' do
         import_state = create(:import_state, :none)
         expect { import_state.cancel }
@@ -251,6 +696,32 @@ RSpec.describe ProjectImportState, type: :model, feature_category: :importers do
       end
     end
 
+    context 'when the importer captured a request_channel' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:transition, :event) do
+        :finish  | 'finish_project_import'
+        :fail_op | 'fail_project_import'
+        :cancel  | 'cancel_project_import'
+      end
+
+      with_them do
+        it 'does not forward request_channel on terminal events' do
+          project = create(:project, :import_started, import_type: 'github')
+          project.import_state.request_channel = :ui
+
+          expect { project.import_state.public_send(transition) }
+            .to trigger_internal_events(event)
+            .with(
+              project: project,
+              user: project.creator,
+              namespace: project.namespace,
+              additional_properties: { label: 'github' }
+            )
+        end
+      end
+    end
+
     context 'state transition: started: [:finished, :canceled, :failed]' do
       using RSpec::Parameterized::TableSyntax
 
@@ -262,11 +733,11 @@ RSpec.describe ProjectImportState, type: :model, feature_category: :importers do
         :transition,
         :expected_checksums
       ) do
-        'github'         | :started   | :finish  | { 'fetched' => {}, 'imported' => {} }
-        'github'         | :started   | :cancel  | { 'fetched' => {}, 'imported' => {} }
-        'github'         | :started   | :fail_op | { 'fetched' => {}, 'imported' => {} }
-        'github'         | :scheduled | :cancel  | {}
-        'gitlab_project' | :started   | :cancel  | {}
+        'github'         | :started   | :finish     | { 'fetched' => {}, 'imported' => {} }
+        'github'         | :started   | :cancel     | { 'fetched' => {}, 'imported' => {} }
+        'github'         | :started   | :fail_op    | { 'fetched' => {}, 'imported' => {} }
+        'github'         | :scheduled | :cancel     | {}
+        'gitlab_project' | :started   | :cancel     | {}
       end
 
       with_them do

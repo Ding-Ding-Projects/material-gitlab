@@ -3,5 +3,5 @@
 require 'spec_helper'
 
 RSpec.describe Resolvers::Geo::ProjectImportExportRelationExportUploadUploadRegistriesResolver, feature_category: :geo_replication do
-  it_behaves_like 'a Geo registries resolver', :geo_project_import_export_relation_export_upload_upload_registry
+  it_behaves_like 'a Geo registries resolver'
 end

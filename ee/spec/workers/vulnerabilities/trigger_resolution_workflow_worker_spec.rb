@@ -34,7 +34,7 @@ RSpec.describe Vulnerabilities::TriggerResolutionWorkflowWorker, feature_categor
       allow(::Ai::Catalog::ItemConsumersFinder).to receive(:new).and_return(
         instance_double(::Ai::Catalog::ItemConsumersFinder, execute: [consumer])
       )
-      allow(worker).to receive(:find_service_account).and_return(service_account)
+      allow(consumer).to receive(:active_service_account).and_return(service_account)
       allow(::Ai::Catalog::Flows::ExecuteService).to receive(:new).and_return(execute_service)
       allow(execute_service).to receive(:execute).and_return(service_result)
     end
@@ -67,13 +67,14 @@ RSpec.describe Vulnerabilities::TriggerResolutionWorkflowWorker, feature_categor
             end
           end
 
-          it 'finds the consumer with the vulnerability author as current_user' do
+          it 'finds the consumer with the vulnerability author as current_user, excluding inherited consumers' do
             expect(::Ai::Catalog::ItemConsumersFinder).to receive(:new).with(
               user,
               params: {
                 project_id: project.id,
                 item_type: Ai::Catalog::Item::FLOW_TYPE,
-                foundational_flow_reference: workflow_definition
+                foundational_flow_reference: workflow_definition,
+                include_inherited: false
               }
             )
 
@@ -89,7 +90,11 @@ RSpec.describe Vulnerabilities::TriggerResolutionWorkflowWorker, feature_categor
                 service_account: service_account,
                 execute_workflow: true,
                 event_type: 'sidekiq_worker',
-                user_prompt: vulnerability.id.to_s
+                source_type: :vulnerability_management,
+                user_prompt: vulnerability.id.to_s,
+                skip_title_generation: true,
+                trigger_source: :system,
+                workflow_attributes: { billing_subject: :service_account }
               }
             )
 
@@ -139,12 +144,14 @@ RSpec.describe Vulnerabilities::TriggerResolutionWorkflowWorker, feature_categor
               Ai::Catalog::ItemConsumer.create!(
                 project: project_with_group,
                 item: flow_item,
-                parent_item_consumer: parent_consumer
+                parent_item_consumer: parent_consumer,
+                kind: :direct
               )
             end
 
             before do
               project_with_group.project_setting.update!(duo_sast_vr_workflow_enabled: true)
+              allow(consumer).to receive(:active_service_account).and_call_original
               allow(::Ai::Catalog::ItemConsumersFinder).to receive(:new).and_return(
                 instance_double(::Ai::Catalog::ItemConsumersFinder, execute: [consumer])
               )
@@ -159,7 +166,11 @@ RSpec.describe Vulnerabilities::TriggerResolutionWorkflowWorker, feature_categor
                   service_account: service_account,
                   execute_workflow: true,
                   event_type: 'sidekiq_worker',
-                  user_prompt: vulnerability_with_group.id.to_s
+                  source_type: :vulnerability_management,
+                  user_prompt: vulnerability_with_group.id.to_s,
+                  skip_title_generation: true,
+                  trigger_source: :system,
+                  workflow_attributes: { billing_subject: :service_account }
                 }
               )
 
@@ -192,6 +203,7 @@ RSpec.describe Vulnerabilities::TriggerResolutionWorkflowWorker, feature_categor
 
             before do
               project_with_group.project_setting.update!(duo_sast_vr_workflow_enabled: true)
+              allow(consumer).to receive(:active_service_account).and_call_original
               allow(::Ai::Catalog::ItemConsumersFinder).to receive(:new).and_return(
                 instance_double(::Ai::Catalog::ItemConsumersFinder, execute: [consumer])
               )
@@ -206,7 +218,11 @@ RSpec.describe Vulnerabilities::TriggerResolutionWorkflowWorker, feature_categor
                   service_account: service_account,
                   execute_workflow: true,
                   event_type: 'sidekiq_worker',
-                  user_prompt: vulnerability_with_group.id.to_s
+                  source_type: :vulnerability_management,
+                  user_prompt: vulnerability_with_group.id.to_s,
+                  skip_title_generation: true,
+                  trigger_source: :system,
+                  workflow_attributes: { billing_subject: :service_account }
                 }
               )
 
@@ -214,7 +230,93 @@ RSpec.describe Vulnerabilities::TriggerResolutionWorkflowWorker, feature_categor
             end
           end
 
+          context 'when a resolution of the vulnerability is in progress' do
+            let_it_be(:live_workflow) { create(:duo_workflows_workflow, :running, project: project, user: user) }
+
+            before_all do
+              create(:vulnerability_triggered_workflow, :resolve_sast_vulnerability,
+                vulnerability_occurrence: finding, workflow: live_workflow)
+            end
+
+            it 'skips the finding and logs why, without raising', :aggregate_failures do
+              expect(::Ai::Catalog::Flows::ExecuteService).not_to receive(:new)
+              expect(Gitlab::AppLogger).to receive(:info).with(hash_including(
+                'message' => 'Vulnerability resolution not started: a resolution is in progress',
+                'vulnerability_id' => vulnerability.id,
+                'live_workflow_id' => live_workflow.id
+              ))
+
+              expect { worker.perform(vulnerability_flag_id) }.not_to change { Vulnerabilities::TriggeredWorkflow.count }
+            end
+
+            context 'when prevent_duplicate_sast_vulnerability_resolutions is disabled' do
+              before do
+                stub_feature_flags(prevent_duplicate_sast_vulnerability_resolutions: false)
+              end
+
+              it 'starts another resolution' do
+                expect(execute_service).to receive(:execute)
+
+                worker.perform(vulnerability_flag_id)
+              end
+            end
+          end
+
+          context 'when the vulnerability has an open merge request from a resolution' do
+            before_all do
+              create(:vulnerabilities_merge_request_link, vulnerability: vulnerability,
+                merge_request: create(:merge_request, :opened, source_project: project),
+                created_by_ai_workflow: true)
+            end
+
+            it 'skips the finding' do
+              expect(::Ai::Catalog::Flows::ExecuteService).not_to receive(:new)
+
+              worker.perform(vulnerability_flag_id)
+            end
+          end
+
+          context 'when the finding is on a tracked non-default branch' do
+            let_it_be(:tracked_context) { create(:security_project_tracked_context, :tracked, project: project) }
+
+            # The worker loads the finding again, so only the database row needs the context.
+            # Updating the shared `finding` would leak the context into other examples.
+            before do
+              Vulnerabilities::Finding.id_in(finding.id)
+                .update_all(security_project_tracked_context_id: tracked_context.id)
+            end
+
+            it 'starts the flow' do
+              expect(execute_service).to receive(:execute)
+
+              worker.perform(vulnerability_flag_id)
+            end
+
+            context 'when auto_sast_vr_non_default_branches was disabled after the job was enqueued' do
+              before do
+                stub_feature_flags(auto_sast_vr_non_default_branches: false)
+              end
+
+              it 'does not start the flow' do
+                expect(::Ai::Catalog::Flows::ExecuteService).not_to receive(:new)
+
+                expect { worker.perform(vulnerability_flag_id) }
+                  .not_to change { Vulnerabilities::TriggeredWorkflow.count }
+              end
+            end
+          end
+
           context 'when workflow service succeeds' do
+            it 'starts the flow and links it under the vulnerability lease' do
+              expect_next_instance_of(::Vulnerabilities::ExclusiveResolutionService, finding,
+                current_user: user) do |service|
+                expect(service).to receive(:execute).and_call_original
+              end
+
+              expect { worker.perform(vulnerability_flag_id) }
+                .to change { Vulnerabilities::TriggeredWorkflow.count }.by(1)
+            end
+
             it 'creates a triggered workflow record' do
               expect do
                 worker.perform(vulnerability_flag_id)
@@ -238,7 +340,8 @@ RSpec.describe Vulnerabilities::TriggerResolutionWorkflowWorker, feature_categor
                         additional_properties: {
                           label: 'automatic',
                           value: vulnerability.id,
-                          property: vulnerability.severity
+                          property: vulnerability.severity,
+                          ref_type: 'default_branch'
                         }
                       )
                       .and increment_usage_metrics('counts.count_total_trigger_sast_vulnerability_resolution_workflow')
@@ -314,7 +417,7 @@ RSpec.describe Vulnerabilities::TriggerResolutionWorkflowWorker, feature_categor
 
           context 'when service account is not found' do
             before do
-              allow(worker).to receive(:find_service_account).and_return(nil)
+              allow(consumer).to receive(:active_service_account).and_return(nil)
             end
 
             it 'logs an error' do
@@ -356,7 +459,7 @@ RSpec.describe Vulnerabilities::TriggerResolutionWorkflowWorker, feature_categor
             it 'logs error message with failure details and raises exception' do
               expect(Gitlab::AppLogger).to receive(:error).with(
                 message: 'Failed to create and start workflow for vulnerability resolution',
-                vulnerability_flag_id: vulnerability_flag.id,
+                vulnerability_id: vulnerability.id,
                 finding_id: finding.id,
                 error: 'Workflow creation failed',
                 reason: :invalid_params
@@ -383,28 +486,201 @@ RSpec.describe Vulnerabilities::TriggerResolutionWorkflowWorker, feature_categor
                 described_class::StartWorkflowServiceError
               )
             end
+
+            context 'when the session was created but its workload did not start' do
+              let(:failed_workflow) { create(:duo_workflows_workflow, :created, project: project) }
+              let(:service_result) do
+                ServiceResponse.error(message: 'Error in creating workload', payload: { workflow: failed_workflow })
+              end
+
+              it 'drops the session before raising' do
+                expect { worker.perform(vulnerability_flag_id) }
+                  .to raise_error(described_class::StartWorkflowServiceError)
+                  .and change { failed_workflow.reload.status_name }.from(:created).to(:failed)
+              end
+            end
+
+            context 'when the start fails for a reason a retry cannot fix' do
+              let(:service_result) do
+                ServiceResponse.error(message: 'Usage quota exceeded', reason: :usage_quota_exceeded)
+              end
+
+              it 'raises an error that Sidekiq does not retry' do
+                expect { worker.perform(vulnerability_flag_id) }
+                  .to raise_error(Vulnerabilities::WorkflowTriggerable::NonRetryableStartError) { |error|
+                    expect(described_class.sidekiq_retry_in_block.call(1, error)).to eq(:kill)
+                  }
+              end
+            end
+          end
+
+          context 'when a flow wrote the flag as part of a chain' do
+            let_it_be(:chain_user) { create(:user, developer_of: project) }
+            let_it_be(:parent_workflow) { create(:duo_workflows_workflow, project: project, user: chain_user) }
+
+            let(:parent_workflow_id) { parent_workflow.id }
+            let(:root_human_may_update_parent) { true }
+
+            subject(:perform) { worker.perform(vulnerability_flag_id, nil, parent_workflow_id) }
+
+            before do
+              vulnerability_flag.update!(workflow: parent_workflow)
+
+              allow(Ability).to receive(:allowed?).with(chain_user, :duo_workflow, anything).and_return(true)
+              allow(Ability).to receive(:allowed?).with(chain_user, :update_duo_workflow, parent_workflow)
+                .and_return(root_human_may_update_parent)
+            end
+
+            shared_examples 'runs the flow for the human who started the chain' do
+              it 'passes the writing workflow as its parent' do
+                expect(::Ai::Catalog::ItemConsumersFinder).to receive(:new).with(chain_user, anything)
+                expect(::Ai::Catalog::Flows::ExecuteService).to receive(:new).with(
+                  project: project,
+                  current_user: chain_user,
+                  params: {
+                    item_consumer: consumer,
+                    service_account: service_account,
+                    execute_workflow: true,
+                    event_type: 'sidekiq_worker',
+                    source_type: :vulnerability_management,
+                    user_prompt: vulnerability.id.to_s,
+                    skip_title_generation: true,
+                    parent_workflow: parent_workflow
+                  }
+                )
+
+                perform
+              end
+            end
+
+            shared_examples 'does not start the flow' do
+              it 'does not call ExecuteService' do
+                expect(::Ai::Catalog::Flows::ExecuteService).not_to receive(:new)
+
+                perform
+              end
+            end
+
+            shared_examples 'logs the skipped chained flow' do |reason|
+              it 'logs the reason' do
+                expect(Gitlab::AppLogger).to receive(:info).with(hash_including(
+                  message: 'Skipped vulnerability resolution workflow started by another workflow',
+                  skip_reason: reason,
+                  parent_workflow_id: parent_workflow_id
+                ))
+
+                perform
+              end
+            end
+
+            it_behaves_like 'runs the flow for the human who started the chain'
+
+            context 'when a later write cleared the workflow on the flag' do
+              before do
+                vulnerability_flag.update!(workflow: nil)
+              end
+
+              it_behaves_like 'runs the flow for the human who started the chain'
+            end
+
+            context 'when the parent workflow no longer exists' do
+              let(:parent_workflow_id) { non_existing_record_id }
+
+              it_behaves_like 'does not start the flow'
+              it_behaves_like 'logs the skipped chained flow', :parent_workflow_not_found
+            end
+
+            context 'when the human who started the chain may no longer update the parent workflow' do
+              let(:root_human_may_update_parent) { false }
+
+              it_behaves_like 'does not start the flow'
+              it_behaves_like 'logs the skipped chained flow', :parent_workflow_not_authorized
+            end
+
+            context 'when the human who started the chain loses duo_workflow permission' do
+              before do
+                allow(Ability).to receive(:allowed?).with(chain_user, :duo_workflow, anything).and_return(false)
+              end
+
+              it_behaves_like 'does not start the flow'
+            end
+
+            context 'when the chain was not started by a human' do
+              let_it_be(:parent_workflow) do
+                create(:duo_workflows_workflow, project: project, user: chain_user, trigger_source: :system)
+              end
+
+              it_behaves_like 'does not start the flow'
+              it_behaves_like 'logs the skipped chained flow', :chain_root_not_human
+            end
+
+            context 'when the workflow service rejects the chain' do
+              let(:service_result) do
+                ServiceResponse.error(message: 'workflow chain is too deep', reason: :trigger_depth_exceeded)
+              end
+
+              it_behaves_like 'logs the skipped chained flow', :trigger_depth_exceeded
+
+              it 'does not raise' do
+                expect { perform }.not_to raise_error
+              end
+            end
+
+            shared_examples 'runs the flow for the vulnerability author without a parent' do
+              it 'does not pass a parent workflow' do
+                expect(::Ai::Catalog::Flows::ExecuteService).to receive(:new).with(
+                  project: project,
+                  current_user: user,
+                  params: hash_excluding(:parent_workflow)
+                )
+
+                perform
+              end
+            end
+
+            context 'when the job was enqueued without a parent workflow' do
+              let(:parent_workflow_id) { nil }
+
+              it_behaves_like 'runs the flow for the vulnerability author without a parent'
+            end
+
+            context 'when ai_flow_trigger_chaining was disabled after the job was enqueued' do
+              before do
+                stub_feature_flags(ai_flow_trigger_chaining: false)
+              end
+
+              it_behaves_like 'runs the flow for the vulnerability author without a parent'
+            end
+
+            context 'when the vulnerability flag no longer exists' do
+              let(:vulnerability_flag_id) { non_existing_record_id }
+
+              it_behaves_like 'does not start the flow'
+            end
+          end
+
+          context 'when the workflow service rejects an unchained run with a chain reason' do
+            let(:service_result) do
+              ServiceResponse.error(message: 'invalid trigger source', reason: :invalid_trigger_source)
+            end
+
+            it 'raises instead of logging a chain skip' do
+              expect(Gitlab::AppLogger).not_to receive(:info).with(hash_including(
+                message: 'Skipped vulnerability resolution workflow started by another workflow'
+              ))
+
+              expect { worker.perform(vulnerability_flag_id) }.to raise_error(
+                described_class::StartWorkflowServiceError
+              )
+            end
           end
         end
       end
 
-      context 'when confidence score is at threshold' do
+      context 'when the detection flow marked the finding as a false positive' do
         before do
           project.project_setting.update!(duo_sast_vr_workflow_enabled: true)
-          vulnerability_flag.update!(confidence_score: 0.6)
-        end
-
-        it 'returns early without calling the workflow service' do
-          expect(::Ai::Catalog::Flows::ExecuteService).not_to receive(:new)
-          expect(Gitlab::AppLogger).not_to receive(:error)
-
-          worker.perform(vulnerability_flag_id)
-        end
-      end
-
-      context 'when confidence score is above threshold' do
-        before do
-          project.project_setting.update!(duo_sast_vr_workflow_enabled: true)
-          vulnerability_flag.update!(confidence_score: 0.8)
+          vulnerability_flag.update!(status: :detected_as_fp, confidence_score: 0.8)
         end
 
         it 'returns early without calling the workflow service' do
@@ -426,6 +702,32 @@ RSpec.describe Vulnerabilities::TriggerResolutionWorkflowWorker, feature_categor
 
           expect { worker.perform(vulnerability_flag_id) }
             .not_to change { ::Vulnerabilities::TriggeredWorkflow.count }
+        end
+      end
+
+      context 'when only a triage_and_remediation profile enables the flow' do
+        before do
+          stub_licensed_features(security_scan_profiles: true)
+          project.project_setting.update!(duo_sast_vr_workflow_enabled: false)
+
+          profile = create(:security_scan_profile, :triage_and_remediation)
+          create(:security_scan_profile_trigger, scan_profile: profile,
+            trigger_type: :sast_vulnerability_resolution)
+          create(:security_scan_profile_project, scan_profile: profile, project: project)
+        end
+
+        it 'calls the workflow service without the project setting' do
+          expect(::Ai::Catalog::Flows::ExecuteService).to receive(:new).and_return(execute_service)
+
+          worker.perform(vulnerability_flag_id)
+        end
+
+        context 'with a bulk execution' do
+          it 'calls the workflow service' do
+            expect(::Ai::Catalog::Flows::ExecuteService).to receive(:new).and_return(execute_service)
+
+            worker.perform(finding.uuid, 'some-execution-id')
+          end
         end
       end
     end
@@ -450,9 +752,45 @@ RSpec.describe Vulnerabilities::TriggerResolutionWorkflowWorker, feature_categor
         allow(::Ai::Catalog::Flows::ExecuteService).to receive(:new).and_raise(error)
       end
 
-      it 'logs and raises the exception' do
+      context 'for an automatic workflow' do
+        it 'logs and raises the exception' do
+          expect(Gitlab::ErrorTracking).to receive(:log_and_raise_exception).with(
+            error,
+            vulnerability_id: vulnerability.id,
+            vulnerability_flag_id: vulnerability_flag_id
+          ).and_call_original
+
+          expect { worker.perform(vulnerability_flag_id) }.to raise_error(error)
+        end
+      end
+
+      context 'for a bulk workflow' do
+        let(:execution_id) { SecureRandom.uuid }
+
+        it 'logs and raises the exception' do
+          expect(Gitlab::ErrorTracking).to receive(:log_and_raise_exception).with(
+            error,
+            vulnerability_id: vulnerability.id,
+            execution_id: execution_id,
+            finding_uuid: finding.uuid
+          ).and_call_original
+
+          expect { worker.perform(finding.uuid, execution_id) }.to raise_error(error)
+        end
+      end
+    end
+
+    context 'when automatic finding lookup raises an exception' do
+      let(:error) { StandardError.new('Database error') }
+
+      before do
+        allow(::Vulnerabilities::Flag).to receive(:with_associations).and_raise(error)
+      end
+
+      it 'logs the vulnerability flag id' do
         expect(Gitlab::ErrorTracking).to receive(:log_and_raise_exception).with(
           error,
+          vulnerability_id: nil,
           vulnerability_flag_id: vulnerability_flag_id
         ).and_call_original
 
@@ -463,9 +801,162 @@ RSpec.describe Vulnerabilities::TriggerResolutionWorkflowWorker, feature_categor
     context 'with workflow tracking' do
       subject(:perform) { worker.perform(item_id, execution_id) }
 
-      it_behaves_like 'a workflow trackable worker', next_item_id: -> { vulnerability_flag.id } do
-        let(:item_id) { vulnerability_flag.id }
-        let(:finding) { vulnerability_flag.finding }
+      it_behaves_like 'a workflow trackable worker', next_item_id: -> { finding.uuid } do
+        let(:item_id) { finding.uuid }
+
+        before do
+          project.project_setting.update!(duo_sast_vr_workflow_enabled: true)
+        end
+      end
+
+      context 'when execution id is provided' do
+        let(:execution_id) { SecureRandom.uuid }
+
+        before do
+          project.project_setting.update!(duo_sast_vr_workflow_enabled: true)
+        end
+
+        context 'without a prior SAST FP detection workflow' do
+          before do
+            triggered_fp_workflow.destroy!
+          end
+
+          it 'runs the workflow' do
+            expect(finding).not_to be_eligible_for_resolution_workflow
+            expect(::Ai::Catalog::Flows::ExecuteService).to receive(:new)
+
+            worker.perform(finding.uuid, execution_id)
+          end
+        end
+
+        context 'with a non-SAST finding' do
+          let_it_be(:non_sast_finding) do
+            create(:vulnerabilities_finding, report_type: :dependency_scanning, project: project)
+          end
+
+          it 'does not run the workflow' do
+            expect(::Ai::Catalog::Flows::ExecuteService).not_to receive(:new)
+
+            worker.perform(non_sast_finding.uuid, execution_id)
+          end
+        end
+
+        context 'without a vulnerability flag' do
+          before do
+            ::Vulnerabilities::Flag.where(id: vulnerability_flag.id).delete_all
+          end
+
+          it 'runs the workflow' do
+            expect(::Ai::Catalog::Flows::ExecuteService).to receive(:new)
+
+            worker.perform(finding.uuid, execution_id)
+          end
+        end
+
+        context 'with an ineligible vulnerability flag' do
+          before do
+            vulnerability_flag.update!(origin: 'post analyzer X', confidence_score: 0.9)
+          end
+
+          it 'runs the workflow' do
+            expect(vulnerability_flag).not_to be_eligible_for_resolution_workflow
+            expect(::Ai::Catalog::Flows::ExecuteService).to receive(:new)
+
+            worker.perform(finding.uuid, execution_id)
+          end
+        end
+
+        context 'when the vulnerability is below high severity' do
+          let_it_be(:medium_vulnerability) do
+            create(:vulnerability, :medium_severity, project: project, author: user)
+          end
+
+          let_it_be(:medium_finding) do
+            create(:vulnerabilities_finding, project: project, vulnerability: medium_vulnerability)
+          end
+
+          it 'runs the workflow' do
+            expect(::Ai::Catalog::Flows::ExecuteService).to receive(:new)
+
+            worker.perform(medium_finding.uuid, execution_id)
+          end
+        end
+
+        context 'when a resolution of the vulnerability is in progress' do
+          before do
+            create(:vulnerability_triggered_workflow, :resolve_sast_vulnerability,
+              vulnerability_occurrence: finding,
+              workflow: create(:duo_workflows_workflow, :created, project: project, user: user))
+          end
+
+          it 'skips the finding without raising, so the bulk run does not retry it' do
+            expect(::Ai::Catalog::Flows::ExecuteService).not_to receive(:new)
+
+            expect { worker.perform(finding.uuid, execution_id) }.not_to raise_error
+          end
+        end
+
+        context 'when vulnerability resolution is disabled' do
+          before do
+            project.project_setting.update!(duo_sast_vr_workflow_enabled: false)
+          end
+
+          it 'does not run the workflow' do
+            expect(::Ai::Catalog::Flows::ExecuteService).not_to receive(:new)
+
+            worker.perform(finding.uuid, execution_id)
+          end
+        end
+
+        context 'when the finding was tracked on a non-default branch' do
+          let_it_be(:branch_context) do
+            create(:security_project_tracked_context, :tracked, project: project, context_name: 'feature-branch')
+          end
+
+          let_it_be_with_refind(:branch_finding) do
+            create(:vulnerabilities_finding, project: project, project_tracked_context: branch_context)
+          end
+
+          let_it_be(:branch_vulnerability) do
+            create(:vulnerability, project: project, author: user,
+              vulnerability_finding: branch_finding, findings: [branch_finding])
+          end
+
+          let(:branch_exists) { false }
+
+          before do
+            allow(Security::VAC).to receive(:enabled?).and_call_original
+            allow(Security::VAC).to receive(:enabled?).with(project).and_return(true)
+            allow_next_found_instance_of(Security::ProjectTrackedContext) do |context|
+              allow(context).to receive(:ref_exists_in_repository?).and_return(branch_exists)
+            end
+          end
+
+          context 'when the branch was deleted' do
+            it 'skips the finding without raising and logs the skip' do
+              expect(::Ai::Catalog::Flows::ExecuteService).not_to receive(:new)
+              expect(Gitlab::AppLogger).to receive(:info).with(
+                message: 'Skipped vulnerability resolution workflow: tracked branch no longer exists',
+                skip_reason: :tracked_branch_deleted,
+                vulnerability_id: branch_vulnerability.id,
+                finding_id: branch_finding.id,
+                Labkit::Fields::GL_PROJECT_ID => project.id
+              )
+
+              expect { worker.perform(branch_finding.uuid, execution_id) }.not_to raise_error
+            end
+          end
+
+          context 'when the branch still exists' do
+            let(:branch_exists) { true }
+
+            it 'runs the workflow' do
+              expect(::Ai::Catalog::Flows::ExecuteService).to receive(:new)
+
+              worker.perform(branch_finding.uuid, execution_id)
+            end
+          end
+        end
       end
     end
   end

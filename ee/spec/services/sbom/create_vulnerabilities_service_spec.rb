@@ -23,6 +23,18 @@ RSpec.describe Sbom::CreateVulnerabilitiesService, feature_category: :software_c
       "#{source.operating_system_name} #{source.operating_system_version&.gsub(/\.\d$/, '')}"
     end
 
+    shared_context 'with a CycloneDX artifact of the sbom' do
+      let(:ci_build) do
+        create(:ee_ci_build, :success, pipeline: pipeline, project: project).tap do |build|
+          create(:ee_ci_job_artifact, job: build, project: project, file_type: :cyclonedx, file_format: :gzip,
+            file: fixture_file_upload(
+              Rails.root.join("ee/spec/fixtures/sbom/third_party/#{sbom_fixture}.cdx.json.gz"), 'application/x-gzip'))
+        end
+      end
+
+      subject(:result) { described_class.execute(ci_build.pipeline_id) }
+    end
+
     shared_examples 'skip processing' do
       it 'does not add vulnerabilities to the database' do
         expect { result }.not_to change { Vulnerability.count }
@@ -112,6 +124,19 @@ RSpec.describe Sbom::CreateVulnerabilitiesService, feature_category: :software_c
         end
       end
 
+      context 'when another transaction is creating the tracked context' do
+        before do
+          allow_next_instance_of(Security::ProjectTrackedContexts::FindOrCreateService) do |instance|
+            allow(instance).to receive(:execute)
+              .and_return(ServiceResponse.error(message: 'Please retry', reason: :tracked_context_busy))
+          end
+        end
+
+        it 'raises a BusyError so the job is retried' do
+          expect { result }.to raise_error(Security::ProjectTrackedContexts::BusyError, 'Please retry')
+        end
+      end
+
       context 'when an existing vulnerability is missing from the report' do
         context 'when report type is matching' do
           before do
@@ -168,24 +193,88 @@ RSpec.describe Sbom::CreateVulnerabilitiesService, feature_category: :software_c
     end
 
     describe 'execute' do
-      context 'when SBOM does not provide GitLab taxonomy properties' do
+      context 'when SBOM does not provide GitLab taxonomy properties', :clean_gitlab_redis_shared_state do
         let!(:ci_build) { create(:ee_ci_build, :cyclonedx_3rd_party, pipeline: pipeline, project: project) }
 
-        it 'has no source' do
-          expect(sbom_report.source).to be_nil
-        end
-
-        it 'persists the missing source error' do
-          expected_error = {
+        let(:expected_error) do
+          {
             "message" => "Required GitLab CycloneDX properties are missing. " \
               "This will prevent vulnerability scanning and may result in incomplete license and package information.",
             "help_link" => "user/application_security/dependency_scanning" \
               "/dependency_scanning_sbom/#bringing-your-own-sbom"
           }
+        end
 
+        it 'has no source' do
+          expect(sbom_report.source).to be_nil
+        end
+
+        it 'persists no error for an SBOM that records no GitLab property' do
           result
 
-          expect(pipeline.sbom_report_ingestion_errors).to eq([[expected_error]])
+          expect(pipeline.sbom_report_ingestion_errors).to be_nil
+        end
+
+        context 'when third_party_sbom_support is disabled' do
+          before do
+            stub_feature_flags(third_party_sbom_support: false)
+          end
+
+          it 'persists the missing source error' do
+            result
+
+            expect(pipeline.sbom_report_ingestion_errors).to eq([[expected_error]])
+          end
+        end
+
+        context 'when third_party_sbom_support is enabled only for another project' do
+          let(:other_project) { build_stubbed(:project) }
+
+          before do
+            stub_feature_flags(third_party_sbom_support: other_project)
+          end
+
+          it 'persists the missing source error' do
+            result
+
+            expect(pipeline.sbom_report_ingestion_errors).to eq([[expected_error]])
+          end
+        end
+
+        context 'when SBOM records only properties that do not start with the GitLab prefix' do
+          let(:sbom_fixture) { 'other_generator_properties_only' }
+
+          include_context 'with a CycloneDX artifact of the sbom'
+
+          it 'persists no error' do
+            result
+
+            expect(pipeline.sbom_report_ingestion_errors).to be_nil
+          end
+
+          context 'when third_party_sbom_support is disabled' do
+            before do
+              stub_feature_flags(third_party_sbom_support: false)
+            end
+
+            it 'persists the missing source error' do
+              result
+
+              expect(pipeline.sbom_report_ingestion_errors).to eq([[expected_error]])
+            end
+          end
+        end
+
+        context 'when SBOM records GitLab properties without the ones of a source' do
+          let(:sbom_fixture) { 'gitlab_properties_without_source' }
+
+          include_context 'with a CycloneDX artifact of the sbom'
+
+          it 'persists the missing source error' do
+            result
+
+            expect(pipeline.sbom_report_ingestion_errors).to eq([[expected_error]])
+          end
         end
 
         it_behaves_like 'skip processing'
@@ -249,6 +338,17 @@ RSpec.describe Sbom::CreateVulnerabilitiesService, feature_category: :software_c
           end
 
           it_behaves_like 'process SBOM report', :container_scanning
+
+          it 'fences the each_batch probe over the occurrences join' do
+            recorder = ActiveRecord::QueryRecorder.new { result }
+
+            probes = recorder.log.select do |sql|
+              sql.include?('occurrences_cte') && sql.match?(/ORDER BY .* LIMIT/)
+            end
+
+            expect(probes).not_to be_empty
+            expect(probes).to all(match(/LATERAL \(SELECT \* FROM "pm_affected_packages" WHERE .* OFFSET 0\)/))
+          end
 
           context 'with multiple affected packages with different advisories associated with a single occurrence' do
             before do

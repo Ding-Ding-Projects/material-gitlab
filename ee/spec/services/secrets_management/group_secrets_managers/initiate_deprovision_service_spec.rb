@@ -16,7 +16,7 @@ RSpec.describe SecretsManagement::GroupSecretsManagers::InitiateDeprovisionServi
     end
 
     context 'when secrets manager exists and is active' do
-      let!(:secrets_manager) { create(:group_secrets_manager, :active, group: group) }
+      let_it_be(:secrets_manager) { create(:group_secrets_manager, :active, group: group) }
 
       subject(:result) { service.execute }
 
@@ -96,8 +96,22 @@ RSpec.describe SecretsManagement::GroupSecretsManagers::InitiateDeprovisionServi
       end
     end
 
+    context 'when secrets manager was read from a replica that has not replayed the activation' do
+      let!(:secrets_manager) { create(:group_secrets_manager, :active, group: group) }
+
+      subject(:result) { service.execute }
+
+      include_context 'with a secrets manager read from a replica that has not replayed the activation'
+
+      it 'destroys the SM and enqueues the worker', :aggregate_failures do
+        expect { result }.to change { SecretsManagement::GroupSecretsManager.count }.by(-1)
+        expect(result).to be_success
+        expect(deprovision_worker_spy).to have_received(:perform_async)
+      end
+    end
+
     context 'when secrets manager is not active' do
-      let!(:secrets_manager) { create(:group_secrets_manager, :deprovisioning, group: group) }
+      let_it_be(:secrets_manager) { create(:group_secrets_manager, :deprovisioning, group: group) }
 
       subject(:result) { service.execute }
 
@@ -110,7 +124,7 @@ RSpec.describe SecretsManagement::GroupSecretsManagers::InitiateDeprovisionServi
     end
 
     context 'when a deprovision task is already pending for the group' do
-      let!(:secrets_manager) { create(:group_secrets_manager, :active, group: group) }
+      let_it_be(:secrets_manager) { create(:group_secrets_manager, :active, group: group) }
 
       before do
         create(:group_secrets_manager_maintenance_task, :deprovision, group: group)
@@ -151,9 +165,9 @@ RSpec.describe SecretsManagement::GroupSecretsManagers::InitiateDeprovisionServi
     end
 
     context 'when active SMs exist' do
-      let_it_be_with_reload(:sm1) { create(:group_secrets_manager, :active, group: groups[0]) }
-      let_it_be_with_reload(:sm2) { create(:group_secrets_manager, :active, group: groups[1]) }
-      let_it_be_with_reload(:sm_provisioning) { create(:group_secrets_manager, group: groups[2]) }
+      let_it_be(:sm1) { create(:group_secrets_manager, :active, group: groups[0]) }
+      let_it_be(:sm2) { create(:group_secrets_manager, :active, group: groups[1]) }
+      let_it_be(:sm_provisioning) { create(:group_secrets_manager, group: groups[2]) }
 
       it 'destroys only the active SMs and lets the trigger insert one task per row', :aggregate_failures do
         active_count = -> { SecretsManagement::GroupSecretsManager.where(status: ::SecretsManagement::BaseSecretsManager::STATUSES[:active]).count }

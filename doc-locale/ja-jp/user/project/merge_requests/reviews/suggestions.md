@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: マージリクエストでコードの改善を提案し、ブラウザから直接、マージリクエストにそれらの改善をコミットします。
 title: 変更を提案する
 ---
@@ -145,7 +145,7 @@ Apply 3 suggestion(s) to 2 file(s)
 
 - メンテナーのロールを持っている必要があります。
 
-これを行うには、次の手順を実行します:
+これを行うには:
 
 1. 上部のバーで、**検索または移動先**を選択して、プロジェクトを見つけます。
 1. **設定** > **マージリクエスト**を選択します。

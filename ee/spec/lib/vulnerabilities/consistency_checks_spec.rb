@@ -28,4 +28,12 @@ RSpec.describe Vulnerabilities::ConsistencyChecks, feature_category: :vulnerabil
       end
     end
   end
+
+  describe '.cooldown_key' do
+    it 'is namespaced per project id' do
+      expect(described_class.cooldown_key(project)).to eq(
+        "vulnerability_consistency_check:last_run:#{project.id}"
+      )
+    end
+  end
 end

@@ -2,9 +2,9 @@
 
 module QA
   RSpec.describe Service::Shellout do
-    let(:wait_thread) { instance_double('Thread') }
-    let(:errored_wait) { instance_double('Process::Status', exited?: true, exitstatus: 1) }
-    let(:non_errored_wait) { instance_double('Process::Status', exited?: true, exitstatus: 0) }
+    let(:wait_thread) { instance_double(Thread) }
+    let(:errored_wait) { instance_double(Process::Status, exited?: true, exitstatus: 1) }
+    let(:non_errored_wait) { instance_double(Process::Status, exited?: true, exitstatus: 0) }
     let(:stdin) { StringIO.new }
     let(:stdout) { [+'logged in as user with password secret'] }
 
@@ -58,6 +58,36 @@ module QA
 
         expect { subject.shell('docker login -u user -p secret', mask_secrets: %w[secret user]) }
           .to raise_error(Service::Shellout::CommandError)
+      end
+    end
+
+    describe '.wait_until_shell_command' do
+      using RSpec::Parameterized::TableSyntax
+
+      let(:cmd) { 'docker inspect gitlab' }
+
+      where(:kwargs, :expected_stream_progress) do
+        {}                         | true
+        { stream_progress: true }  | true
+        { stream_progress: false } | false
+      end
+
+      with_them do
+        it 'passes the expected stream_progress to shell' do
+          expect(described_class).to receive(:shell)
+            .with(cmd, stream_progress: expected_stream_progress).and_yield('ready')
+
+          described_class.wait_until_shell_command(cmd, **kwargs) { |line| line == 'ready' }
+        end
+      end
+    end
+
+    describe '.wait_until_shell_command_matches' do
+      it 'turns off stream_progress' do
+        expect(described_class).to receive(:shell)
+          .with('docker inspect gitlab', stream_progress: false).and_yield('ready')
+
+        described_class.wait_until_shell_command_matches('docker inspect gitlab', /ready/)
       end
     end
   end

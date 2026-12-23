@@ -31,7 +31,7 @@ module GitlabSubscriptions
       end
 
       def content
-        if reason == GitlabSubscriptions::Trials::BaseApplyTrialService::GENERIC_TRIAL_ERROR
+        if reason == GitlabSubscriptions::Trials::ApplyTrialService::GENERIC_TRIAL_ERROR
           safe_format(
             errors_message,
             tag_pair(support_link, :support_link_start, :support_link_end)

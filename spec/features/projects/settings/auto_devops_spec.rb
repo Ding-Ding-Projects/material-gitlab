@@ -17,7 +17,7 @@ RSpec.describe 'Projects Auto DevOps settings', :js, feature_category: :auto_dev
     it 'toggles the extra settings section' do
       extra_settings = '[data-testid="extra-auto-devops-settings"].hidden'
 
-      expect(page).not_to have_selector(extra_settings, visible: :all)
+      expect(page).to have_no_selector(extra_settings, visible: :all)
 
       toggle.click
 
@@ -25,7 +25,7 @@ RSpec.describe 'Projects Auto DevOps settings', :js, feature_category: :auto_dev
 
       toggle.click
 
-      expect(page).not_to have_selector(extra_settings, visible: :all)
+      expect(page).to have_no_selector(extra_settings, visible: :all)
     end
   end
 end

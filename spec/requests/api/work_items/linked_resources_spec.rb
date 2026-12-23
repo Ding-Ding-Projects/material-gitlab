@@ -20,6 +20,8 @@ RSpec.describe API::WorkItems::LinkedResources, feature_category: :portfolio_man
     stub_feature_flags(work_item_rest_api: user)
   end
 
+  it_behaves_like 'work item list routes declaring cursor pagination', 'linked_resources'
+
   shared_examples 'linked_resources endpoint' do
     it 'returns only the resources added to the work item', :aggregate_failures do
       get api(api_request_path, user)
@@ -30,7 +32,7 @@ RSpec.describe API::WorkItems::LinkedResources, feature_category: :portfolio_man
     end
 
     it 'returns 404 when the work item does not exist' do
-      get api(api_request_path.sub("/#{work_item.iid}/", "/#{non_existing_record_iid}/"), user)
+      get api(work_item_path_with_iid(api_request_path, from: work_item.iid), user)
 
       expect(response).to have_gitlab_http_status(:not_found)
     end
@@ -41,21 +43,25 @@ RSpec.describe API::WorkItems::LinkedResources, feature_category: :portfolio_man
       expect(response).to have_gitlab_http_status(:not_found)
     end
 
-    it 'returns forbidden when the feature flag is disabled' do
+    it 'returns not_found when the feature flag is disabled' do
       stub_feature_flags(work_item_rest_api: false)
 
       get api(api_request_path, user)
 
-      expect(response).to have_gitlab_http_status(:forbidden)
+      expect(response).to have_gitlab_http_status(:not_found)
     end
 
-    it 'paginates the response', :aggregate_failures do
-      get api(api_request_path, user), params: { per_page: 1 }
+    # At most one meeting can be added per work item, so the multi-page cursor example does not apply.
+    it 'returns the single page with no pagination headers and ignores page', :aggregate_failures do
+      get api(api_request_path, user), params: { per_page: 1, page: 2 }
 
       expect(response).to have_gitlab_http_status(:ok)
-      expect(json_response.size).to eq(1)
-      expect(response.headers['X-Total']).to eq('1')
+      expect(json_response.pluck('url')).to eq([added_meeting.url])
+      expect(response.headers).not_to include('X-Total', 'X-Page', 'X-Next-Page', 'X-Next-Cursor', 'X-Prev-Cursor',
+        'Link')
     end
+
+    it_behaves_like 'a work item endpoint guarding cursor pagination params'
   end
 
   describe 'GET /projects/:id/-/work_items/:work_item_iid/linked_resources' do
@@ -67,6 +73,16 @@ RSpec.describe API::WorkItems::LinkedResources, feature_category: :portfolio_man
       let(:boundary_object) { project }
       let(:request) do
         get api(api_request_path, personal_access_token: pat)
+      end
+    end
+
+    it_behaves_like 'allows access with the ai_workflows scope' do
+      let(:api_request) { get api(api_request_path, oauth_access_token: oauth_token) }
+
+      it 'returns the linked resources' do
+        api_request
+
+        expect(json_response.pluck('url')).to contain_exactly(added_meeting.url)
       end
     end
   end

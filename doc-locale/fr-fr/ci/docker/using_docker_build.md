@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Utiliser Docker pour créer des images Docker
 description: "Créez et publiez des images de conteneurs dans GitLab CI/CD à l'aide de l'exécuteur shell, Docker-in-Docker, la liaison de socket ou la liaison de pipe."
 ---

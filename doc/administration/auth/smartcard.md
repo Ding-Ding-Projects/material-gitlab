@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Smart card authentication
 description: Authenticate using hardware devices for certificate-based login.
 ---
@@ -74,7 +74,7 @@ database with GitLab:
 - At least one of the `subjectAltName` (SAN) extensions
   must define the user identity (`email`) within the GitLab instance (`URI`).
 - The `URI` must match `Gitlab.config.host.gitlab`.
-- If your certificate contains only **one** SAN email entry, you don't need to
+- If your certificate contains only one SAN email entry, you don't need to
   add or modify it to match the `email` with the `URI`.
 
 For example:
@@ -108,7 +108,7 @@ Certificate:
 {{< /details >}}
 
 GitLab implements a standard way of certificate matching following
-[RFC4523](https://www.rfc-editor.org/rfc/rfc4523). It uses the
+[RFC4523](https://www.rfc-editor.org/info/rfc4523/). It uses the
 `certificateExactMatch` certificate matching rule against the `userCertificate`
 attribute. As a prerequisite, you must use an LDAP server that:
 
@@ -125,10 +125,6 @@ attribute. As a prerequisite, you must use an LDAP server that:
 - [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/577375) in GitLab 18.9. Feature flag `smartcard_ad_formats_v2` removed.
 
 {{< /history >}}
-
-> [!flag]
-> The functionality of this feature is controlled by a feature flag.
-> For more information, see the history.
 
 Active Directory does not support the `certificateExactMatch` rule or the `userCertificate` attribute. Most tools for certificate-based authentication such as smart cards use the `altSecurityIdentities` attribute, which can contain multiple certificates for each user. The data in the field must match [one of the formats Microsoft recommends](https://learn.microsoft.com/en-us/entra/identity/authentication/concept-certificate-based-authentication-certificateuserids#supported-patterns-for-certificate-user-ids).
 
@@ -200,7 +196,7 @@ For self-compiled installations:
 
 1. Configure NGINX to request a client side certificate
 
-   In NGINX configuration, an **additional** server context must be defined with
+   In NGINX configuration, an additional server context must be defined with
    the same configuration except:
 
    - The additional NGINX server context must be configured to run on a different

@@ -88,35 +88,47 @@ describe('Delete Image', () => {
     expect(wrapper.emitted('end')).toEqual([[]]);
   });
 
-  it('when a payload contains an error emits an error event', async () => {
-    mountComponent({ handler: jest.fn().mockResolvedValue(graphQLImageDeleteMockError) });
+  describe('when a payload contains an error', () => {
+    beforeEach(async () => {
+      mountComponent({ handler: jest.fn().mockResolvedValue(graphQLImageDeleteMockError) });
 
-    await doDelete();
-    await waitForPromises();
+      await doDelete();
+      await waitForPromises();
+    });
 
-    expect(wrapper.emitted('error')).toEqual([[['foo']]]);
+    it('emits an error event', () => {
+      expect(wrapper.emitted('error')).toEqual([[['foo']]]);
+    });
   });
 
-  it('when the api call errors emits an error event', async () => {
-    mountComponent({ handler: jest.fn().mockRejectedValue(new Error('error')) });
+  describe('when the api call errors', () => {
+    beforeEach(async () => {
+      mountComponent({ handler: jest.fn().mockRejectedValue(new Error('error')) });
 
-    await doDelete();
-    await waitForPromises();
+      await doDelete();
+      await waitForPromises();
+    });
 
-    expect(wrapper.emitted('error')[0][0]).toEqual([
-      expect.objectContaining({ message: expect.stringContaining('error') }),
-    ]);
+    it('emits an error event', () => {
+      expect(wrapper.emitted('error')[0][0]).toEqual([
+        expect.objectContaining({ message: expect.stringContaining('error') }),
+      ]);
+    });
   });
 
-  it('leaves the cached image status untouched when `useUpdateFn` is false', async () => {
-    mountComponent({ seedCache: true });
+  describe('when `useUpdateFn` is false', () => {
+    beforeEach(async () => {
+      mountComponent({ seedCache: true });
 
-    await doDelete();
-    await waitForPromises();
+      await doDelete();
+      await waitForPromises();
+    });
 
-    expect(readImageDetailsFromCache().containerRepository.status).toBe(
-      containerRepositoryMock.status,
-    );
+    it('leaves the cached image status untouched', () => {
+      expect(readImageDetailsFromCache().containerRepository.status).toBe(
+        containerRepositoryMock.status,
+      );
+    });
   });
 
   it('updateImageStatus reads and writes the image status to the cache', async () => {

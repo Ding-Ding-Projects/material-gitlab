@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: ファイルディレクトリツリーブラウザーを使用して、リポジトリファイルとディレクトリをナビゲートします。
 title: ファイルツリーブラウザー
 ---
@@ -31,7 +31,7 @@ title: ファイルツリーブラウザー
 - リポジトリ階層の表示。
 - ディレクトリ構造のコンテキストを維持しながら、ファイルの切り替え。
 
-## ファイルツリーブラウザーの表示または非表示 {#show-or-hide-the-file-tree-browser}
+## ファイルツリーブラウザーを表示または非表示にする {#show-or-hide-the-file-tree-browser}
 
 ファイルツリーブラウザーを表示または非表示にするには、次の手順に従います:
 
@@ -41,11 +41,11 @@ title: ファイルツリーブラウザー
 
 <kbd>Shift</kbd>+<kbd>F</kbd>を押して、ファイルツリーブラウザーを切り替えることもできます。
 
-## ファイルとディレクトリのナビゲート {#navigate-files-and-directories}
+## ファイルとディレクトリを操作する {#navigate-files-and-directories}
 
-ファイルツリーブラウザーには、展開および折りたたむことができるファイルとディレクトリを含むリポジトリの構造が表示されます。
+ファイルツリーブラウザーには、展開または折りたたみ可能なファイルとディレクトリによるリポジトリの構造が表示されます。
 
-ファイルツリーブラウザー内をナビゲートするには、次の手順に従います:
+ファイルツリーブラウザーで操作するには:
 
 1. ファイルツリーブラウザーを開きます。次のいずれかの操作を行います:
 
@@ -55,13 +55,13 @@ title: ファイルツリーブラウザー
 1. ディレクトリを展開するには、ディレクトリ名の横にある{{< icon name="chevron-right" >}}を選択します。
 1. ファイルを表示するには、ファイル名を選択します。
 
-ネストされたファイルに直接移動すると、ファイルツリーブラウザーは親ディレクトリを自動的に展開し、現在のファイルを強調表示します。
+ネストされたファイルに直接移動すると、ファイルツリーブラウザーは親ディレクトリを自動的に展開し、現在のファイルをハイライト表示します。
 
 ## ファイルの検索 {#search-files}
 
 グローバル検索を使用して、リポジトリ内のファイルを名前で検索します。
 
-ファイルを検索するには、次の手順に従います:
+ファイルを検索するには:
 
 1. ファイルツリーブラウザーを開きます。次のいずれかの操作を行います:
 
@@ -69,7 +69,7 @@ title: ファイルツリーブラウザー
    - <kbd>Shift</kbd>+<kbd>F</kbd>を押します。
 
 1. グローバル検索ダイアログを開くには、**ファイルの検索**を選択するか、<kbd>F</kbd>キーを押します。
-1. 検索するファイル名の一部を入力します。検索結果リストには、一致するファイルとその親ディレクトリが表示されます。
+1. 検索したいファイル名の一部を入力します。検索結果リストには、一致するファイルとその親ディレクトリが表示されます。
 1. 矢印キーを選択または使用して、<kbd>Enter</kbd>キーを押してファイルに移動します。
 
 検索に一致するファイルがない場合、**結果が見つかりませんでした**と表示されます。

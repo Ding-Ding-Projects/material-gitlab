@@ -40,7 +40,7 @@ RSpec.describe Mutations::DastSiteProfiles::Update, feature_category: :dynamic_a
   specify { expect(described_class).to require_graphql_authorizations(:create_on_demand_dast_scan) }
 
   describe '#resolve' do
-    subject do
+    subject(:result) do
       mutation.resolve(
         id: dast_site_profile.to_global_id,
         profile_name: new_profile_name,
@@ -57,13 +57,13 @@ RSpec.describe Mutations::DastSiteProfiles::Update, feature_category: :dynamic_a
 
     context 'when on demand scan feature is enabled' do
       context 'when the user can run a dast scan' do
-        before do
+        before_all do
           project.add_developer(current_user)
         end
 
         it 'calls the dast_site_profile update service' do
-          service = double(::AppSec::Dast::SiteProfiles::UpdateService)
-          result = ServiceResponse.error(message: '')
+          service = instance_double(::AppSec::Dast::SiteProfiles::UpdateService)
+          service_response = ServiceResponse.error(message: '')
 
           service_params = {
             id: dast_site_profile.id,
@@ -85,13 +85,13 @@ RSpec.describe Mutations::DastSiteProfiles::Update, feature_category: :dynamic_a
           }
 
           expect(::AppSec::Dast::SiteProfiles::UpdateService).to receive(:new).and_return(service)
-          expect(service).to receive(:execute).with(service_params).and_return(result)
+          expect(service).to receive(:execute).with(service_params).and_return(service_response)
 
-          subject
+          result
         end
 
         it 'updates the dast_site_profile', :aggregate_failures do
-          dast_site_profile = subject[:id].find
+          dast_site_profile = result[:id].find
 
           expect(dast_site_profile).to have_attributes(
             name: new_profile_name,
@@ -113,19 +113,19 @@ RSpec.describe Mutations::DastSiteProfiles::Update, feature_category: :dynamic_a
         end
 
         it 'returns the complete dast_site_profile' do
-          expect(subject[:dast_site_profile]).to eq(dast_site_profile)
+          expect(result[:dast_site_profile]).to eq(dast_site_profile)
         end
 
         context 'when secret variables already exist' do
           let_it_be(:request_headers_variable) { create(:dast_site_profile_secret_variable, :request_headers, dast_site_profile: dast_site_profile) }
           let_it_be(:password_variable) { create(:dast_site_profile_secret_variable, :password, dast_site_profile: dast_site_profile) }
 
-          before do
+          before_all do
             project.add_maintainer(current_user)
           end
 
           context 'when the arguments are omitted' do
-            subject do
+            subject(:result) do
               mutation.resolve(
                 id: dast_site_profile.to_global_id,
                 profile_name: new_profile_name
@@ -133,14 +133,14 @@ RSpec.describe Mutations::DastSiteProfiles::Update, feature_category: :dynamic_a
             end
 
             it 'does not delete the secret variable' do
-              dast_site_profile = subject[:id].find
+              dast_site_profile = result[:id].find
 
               expect(dast_site_profile.secret_variables).not_to be_empty
             end
           end
 
           context 'when the arguments are empty strings' do
-            subject do
+            subject(:result) do
               mutation.resolve(
                 id: dast_site_profile.to_global_id,
                 profile_name: new_profile_name,
@@ -150,7 +150,7 @@ RSpec.describe Mutations::DastSiteProfiles::Update, feature_category: :dynamic_a
             end
 
             it 'deletes secret variables' do
-              dast_site_profile = subject[:id].find
+              dast_site_profile = result[:id].find
 
               expect(dast_site_profile.secret_variables).to be_empty
             end
@@ -159,13 +159,13 @@ RSpec.describe Mutations::DastSiteProfiles::Update, feature_category: :dynamic_a
 
         context 'when variable creation fails' do
           it 'returns an error and the dast_site_profile' do
-            service = double(AppSec::Dast::SiteProfileSecretVariables::CreateOrUpdateService)
-            result = ServiceResponse.error(payload: create(:dast_site_profile), message: 'Oops')
+            service = instance_double(AppSec::Dast::SiteProfileSecretVariables::CreateOrUpdateService)
+            mock_response = ServiceResponse.error(payload: create(:dast_site_profile), message: 'Oops')
 
             allow(AppSec::Dast::SiteProfileSecretVariables::CreateOrUpdateService).to receive(:new).and_return(service)
-            allow(service).to receive(:execute).and_return(result)
+            allow(service).to receive(:execute).and_return(mock_response)
 
-            expect(subject).to include(errors: ['Oops'])
+            expect(result).to include(errors: ['Oops'])
           end
         end
       end

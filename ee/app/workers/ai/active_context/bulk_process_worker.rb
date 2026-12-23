@@ -16,14 +16,17 @@ module Ai
       include Gitlab::ExclusiveLeaseHelpers
       prepend ::Geo::SkipSecondary
 
+      # Overrides the :global_search set by Search::Worker
+      feature_category :semantic_code_search
       pause_control :active_context
 
       idempotent!
+      deduplicate :until_executing
       worker_resource_boundary :cpu
       urgency :low
       data_consistency :sticky
       loggable_arguments 0, 1
-      defer_on_database_health_signal :gitlab_main
+      defer_on_database_health_signal :gitlab_main, [], 10.minutes
       concurrency_limit -> { 200 }
     end
   end

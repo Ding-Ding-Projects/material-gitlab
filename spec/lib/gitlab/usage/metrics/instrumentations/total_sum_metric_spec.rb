@@ -3,7 +3,7 @@
 require 'fast_spec_helper'
 
 RSpec.describe Gitlab::Usage::Metrics::Instrumentations::TotalSumMetric, :clean_gitlab_redis_shared_state,
-  feature_category: :product_analytics do
+  feature_category: :service_ping do
   let(:time_frame) { 'all' }
   let(:event_selection_rule) do
     instance_double(Gitlab::Usage::EventSelectionRule, redis_keys_for_time_frame: %w[key1 key2])

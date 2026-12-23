@@ -1,8 +1,8 @@
 ---
 stage: Fulfillment
-group: Utilization
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
-description: Understand how GitLab Flex works and manage your allocation.
+group: Usage Visibility
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+description: Understand how GitLab Flex works and manage your reservation.
 title: GitLab Flex
 ---
 
@@ -19,273 +19,283 @@ title: GitLab Flex
 
 {{< /history >}}
 
-GitLab Flex is a purchasing model that covers all GitLab capabilities with a single commitment.
-You can adjust your seats and credits allocation month-to-month, without additional contracts or amendments.
+GitLab Flex is a purchasing model that covers your entire GitLab spend with a single annual commitment.
 
-You commit to an annual dollar amount based on your projected GitLab spend.
-This commitment creates a balance that you draw down from as you consume seats and credits
-for credit-based capabilities, priced according to the [GitLab Rate Card](https://about.gitlab.com/pricing/).
+You commit to a dollar amount for the year based on your projected spend. That commitment becomes a balance you draw down as you use GitLab, at the rates set in your Flex agreement.
 
-GitLab Flex is also available for offline environments.
+Each month you reserve the seats and GitLab Credits you expect to use, and GitLab draws the cost of that reservation down from your balance. Usage above your reservation also draws from your balance, with credits charged at list rate and seats at your negotiated rate. Once your balance is exhausted, GitLab invoices you directly.
+
+You choose how much to reserve each month in the [Flex dashboard](gitlab_flex_dashboard.md), and you can change it without a new contract or amendment.
+
+With GitLab Flex, you do not buy additional seats, and you do not need a quote or contract amendment to add users.
+Instead, you can add users to your Flex subscription for the current month or future months.
 
 > [!note]
-> GitLab Flex subscriptions are governed by their own billing terms for seats and usage.
-> The standard add-on user and overage user billing processes described in the GitLab Subscription Agreement do not apply to Flex purchases.
-> If any Flex terms conflict with the GitLab Subscription Agreement, Flex terms take precedence for your purchase.
-> Standard billing terms continue to apply to non-Flex subscriptions.
+> Flex purchases are governed by their own billing terms for seats and usage, which take precedence over the GitLab Subscription Agreement where the two conflict.
+> The standard add-on user and overage user billing processes do not apply to Flex. They continue to apply to any non-Flex subscriptions you hold.
 
 For a click-through demo, see [GitLab Flex](https://click-through-demo-generator-v-2-d63870.gitlab.io/demos/flex/).
 <!-- Demo published on 2026-07-08 -->
 
-## Offerings
+## Flex versus seat-based subscriptions
 
-| | GitLab.com | GitLab Self-Managed | GitLab Dedicated | Offline environments |
-|---|---|---|---|---|
-| **Metering** | Credit usage is tracked and debited daily. | Credit usage is synced to GitLab servers daily. | Credit usage is tracked by GitLab. | Credit usage is tracked locally and reported twice a year. |
-| **Provisioning** | Is instant, changes apply within minutes. | Requires cloud licensing enabled on your instance. | Requires coordination with your GitLab account team. | GitLab generates and delivers license files. |
-| **Billing** | Reservations debit at month start. Per-use and overage debit as consumed. | Reservations debit at month start. Per-use and overage debit as consumed. | Reservations debit at month start. Per-use and overage debit as consumed. <sup>1</sup> | Reservations debit at month start. Actual usage is reconciled twice a year through [true-up](quarterly_reconciliation.md#annual-true-up). |
-| **Overage handling** | Auto-billed monthly to the payment method on file, or otherwise invoiced in accordance with your applicable payment terms. | Auto-billed monthly to the payment method on file, or otherwise invoiced in accordance with your applicable payment terms. | Auto-billed monthly to the payment method on file, or otherwise invoiced in accordance with your applicable payment terms. | Invoiced twice a year based on reported usage. |
+If you are familiar with a standard seat-based subscription, some common tasks work differently with GitLab Flex.
 
-**Footnotes:**
+| Task | Standard subscription | GitLab Flex |
+|:-----|:----------------------|:------------|
+| Add seats | [Buy more seats](manage_seats.md#buy-more-seats) in the Customers Portal or through your account team. | Increase your seat reservation for the next month in the Flex dashboard. No purchase, quote, or amendment is needed. |
+| Use more seats than you have | Billed as an overage through [quarterly reconciliation](quarterly_reconciliation.md) or at renewal. | Seats above your reservation draw from your balance at your negotiated per-seat rate, based on the highest seat count reached during the month. |
+| Reduce seats | Only at [renewal](manage_seats.md#reduce-seats). | Lower your seat reservation for the next month, as long as your total reservation stays at or above your minimum required reservation. |
+| Change between Premium and Ultimate | Upgrade through the Customers Portal or your account team. | Requires a contract amendment. Contact your account team. |
 
-1. The administration fee and storage are billed separately and do not draw from your GitLab Flex commitment.
+## Availability
 
-## Monthly drawdown cycle
+GitLab Flex is available on GitLab.com, GitLab Self-Managed, and GitLab Dedicated.
 
-GitLab Flex operates on a monthly drawdown cycle based on calendar month.
+> [!note]
+> For GitLab Dedicated, the administration fee and storage are billed separately and do not draw from your Flex balance.
 
-- Beginning of the month
-  - Seat count is set: GitLab sets your reserved seat count for the month, and charges for seats only at the end of the month.
-  - Capabilities become active: GitLab enables all the capabilities you provisioned for the month.
-  - Reserved credits become available: Your organization can start using your monthly credit pool.
-  - Prior month's overage is billed: Any overage from the previous month is billed.
-- During the month
-  - Usage is tracked: GitLab meters your credit consumption in real time for usage-based products.
-  - Reserved credits are consumed first: Your usage draws from your monthly reserved pool first. After you use up the pool, usage draws from your On-Demand spend.
-- End of the month
-  - Unused reserved credits expire: You lose any credits you did not use during the month, and they do not roll over. GitLab already debited the cost of these credits from your balance at the start of the month.
-  - Reservation is debited: GitLab draws down your reserved credit pool and any reserved add-ons from your total Flex balance at your discounted Flex rate. The drawdown reduces your reserved quantity at the discounted rate. It does not charge a separate dollar amount against your total commitment.
-  - Seats are charged at the monthly peak: GitLab counts the highest number of seats you used at any point during the month, and charges for that number. Seats above your reservation are charged at your per-seat rate and draw from your remaining Flex balance.
-  - Overage is calculated: If your total monthly usage is more than your allocation, GitLab bills the extra amount separately at the beginning of the next month.
+### Multiple instances
 
-At the beginning of the next month, a new reservation debits and the drawdown cycle repeats with a new monthly allocation.
+{{< details >}}
 
-## Volume discounts
+- Offering: GitLab Self-Managed
 
-Tiered volume discounts are automatically applied based on your total Flex commitment amount.
-The volume discount does not reduce your commitment value, the reserved credits are debited from your Flex balance at this discounted rate.
-The higher your commitment, the lower your reserved per-credit rate.
-The per-user effective price is a separate component and is determined independently of your volume discount tier.
+{{< /details >}}
+
+You can use a single Flex commitment across multiple GitLab Self-Managed instances by applying the same activation code or license file to each instance.
+
+GitLab aggregates usage across your instances:
+
+- Seats are counted as the high watermark across all instances combined.
+- Credit consumption is totaled across all instances.
+
+Your reservation and balance remain a single pool. You do not allocate portions of your commitment to individual instances.
+
+### Offline environments
+
+{{< details >}}
+
+- Offering: GitLab Self-Managed
+
+{{< /details >}}
+
+GitLab Flex is available for offline environments. You manage your reservation in the Flex dashboard in the same way as any other Flex subscription.
+
+Because an offline instance cannot send usage data to GitLab, you must report your usage yourself each month.
+
+You can report your usage by uploading either:
+
+- The [usage report](../administration/license_usage.md#usage-report), which contains both consumption feature usage and seat usage.
+- The [license usage file](../administration/license_usage.md#license-usage-file), if the usage report is not available on your instance.
+  In this case, credit usage is reconciled twice a year through a sales-assisted true-up process.
+
+If you use GitLab Duo Agent Platform, an administrator must [configure the AI Gateway to send billing events to your GitLab instance](../install/install_ai_gateway.md#send-billing-events-to-an-offline-gitlab-instance) before users start using GitLab Duo Agent Platform.
+The AI Gateway authenticates to your instance with a service account token.
+
+> [!note]
+> Billing events are recorded only after the AI Gateway is configured.
+> GitLab Duo usage from before the setup is not recorded on the instance, does not appear in any later usage report, and cannot be recovered.
+> The credits you reserved for GitLab Duo Agent Platform for that period are still charged and any unused credits expire, so your reservation is consumed without reflecting your actual usage.
+
+You must upload your usage report by the second working day after the end of each month.
+Uploading each month gives you and your GitLab account team the same usage data for conversations about your commitment.
+
+#### Report usage
+
+1. Export a usage report from your instance.
+   The exported file includes consumption feature usage, but the instance displays only seat usage.
+1. [Upload the report](../administration/license_usage.md#upload-a-usage-report) to the Customers Portal for the relevant subscription.
+
+## Capabilities available with GitLab Flex
+
+Your Flex commitment covers your GitLab seats and credit-based capabilities.
+
+You can use [credit-based features](gitlab_credits.md#features) with GitLab Flex.
+
+### Get access to a capability
+
+Your Flex agreement sets your seat tier, and your commitment covers the credit-based capabilities you use:
+
+- Seats are Premium or Ultimate, as set in your Flex agreement. To change tier, contact your GitLab account team, because a tier change requires a contract amendment.
+- Credit-based capabilities, such as GitLab Duo Agent Platform, GitLab Secrets Manager, and Artifact Central, are available as soon as your Flex subscription is activated. You enable a capability the same way as any other GitLab feature, and no contract change or amendment is required. For enablement steps, see the documentation for that capability.
+  On an offline instance, see [Offline environments](#offline-environments) for the AI Gateway setup required before users start using GitLab Duo Agent Platform.
+
+Enabling a capability and reserving credits for it are separate actions. If you enable a capability without reserving credits, its usage is on-demand and draws from your balance at the list rate. To get your discounted rate, [reserve credits](gitlab_flex_dashboard.md#adjust-your-reservation) for that capability for the upcoming month.
+
+## Monthly reservations
+
+A reservation is what you commit to for a single calendar month:
+
+- **Seats**: The number of users who need access to GitLab, at the per-seat rate negotiated with your GitLab account team. That rate applies to every seat, whether or not it is reserved.
+- **Credits**: A monthly pool of GitLab Credits for each credit-based capability, at your discounted per-credit rate. Credits are reserved for each capability separately.
+
+You can change your reservation for the upcoming month without a contract amendment. Reserving credits accurately matters in both directions: reserve too few and you pay list rate for the difference, reserve too many and the unused credits expire.
+
+Your first month's reservation is set as part of your contract. If your contract is future-dated, you can change that reservation in the Flex dashboard before your first month begins.
+
+Reservations carry over from month to month. If you take no action, your current reservation applies again next month.
+
+### Minimum required reservation
+
+Your contract sets a minimum required reservation, which is the lowest monthly amount you can reserve. Changing it requires a contract amendment.
+
+This amount is drawn from your prepaid commitment each month of your term.
+
+If your commitment is exhausted before your term ends, GitLab invoices you directly for the minimum required reservation each remaining month, because no balance remains to debit it from.
+
+Your minimum required reservation is shown on the Flex dashboard.
+
+### Monthly reservation changes
+
+You can change your monthly reservation for the upcoming month in the Flex dashboard, without a contract amendment. The following conditions apply:
+
+- Changes take effect at month boundaries. You cannot change a reservation mid-month. After the change due date passes, that month's reservation is final and you cannot adjust it.
+- Changes are due by the second-to-last day of the month. Submit changes before 11:59 PM UTC on the second-to-last day of the current month to apply them to the next month. For example, submit changes by July 30 to apply them to August. In the Flex dashboard, submit changes before the date shown in the **Reserve by** column for that month.
+- Your reservation cannot exceed 120% of your monthly commitment amount. Your monthly commitment amount is your annual commitment divided by 12. For example, with a $1,200,000 annual commitment, your monthly commitment amount is $100,000 and you can reserve up to $120,000 for a month. This maximum is set when your contract starts and changes during your term only if you buy a mid-term top-off.
+- Your minimum required reservation is fixed. You cannot change the minimum monthly reservation fixed in your contract. This amount remains due for each remaining month of your term, even if your commitment is exhausted before the term ends.
+- Seat tier changes require a contract amendment. To change between Premium and Ultimate, contact your GitLab account team. A tier change takes effect on the first of the month and cannot be applied mid-month.
+
+Spend controls are the exception to the month-boundary rule. You can change a spend control for the current month at any time.
+
+## Add users to your Flex subscription
+
+You do not buy seats with GitLab Flex. Your seat count is managed through your monthly reservation,
+and every seat is charged at the per-seat rate negotiated in your Flex agreement.
+
+To add users:
+
+- **For the current month**: Add the users to your group or instance as usual.
+  Any seats above your reservation draw from your balance at your per-seat rate.
+  You are charged for the highest seat count reached during the month.
+- For the next month and beyond: [Increase your seat reservation](gitlab_flex_dashboard.md#adjust-your-reservation)
+  before the date in the **Reserve by** column. The new reservation carries over to later months until you change it.
+
+> [!note]
+> When [restricted access](manage_seats.md#restricted-access) is turned on, you cannot add users above your seat reservation.
+> You can change this setting [for a top-level group](../user/group/manage.md#turn-on-restricted-access)
+> or [for an instance](../administration/settings/sign_up_restrictions.md#turn-on-restricted-access).
+
+Contact your account team if you need to:
+
+- Change between Premium and Ultimate.
+- Change your minimum required reservation.
+- Discuss options when your consumption is outpacing your commitment.
+
+## On-demand usage
+
+Usage above your monthly reservations is on-demand usage. Usage draws from your monthly reservation first, then accrues as on-demand once the reservation is used up.
+
+While balance remains in your annual commitment, on-demand usage draws from that balance at the [list rate](gitlab_credits.md#on-demand-credits), and GitLab does not invoice it separately. GitLab invoices on-demand usage only after your commitment is fully exhausted.
+
+Because all usage draws from the same annual balance, on-demand usage in one month reduces the balance available for later months. Your remaining balance can become less than the total of the minimum required reservations for the months left in your term.
+
+To track your remaining balance, use the Flex dashboard.
+
+## The monthly cycle
+
+Flex runs on calendar months.
+
+At the start of the month, your reserved seats and credits become available to use, and GitLab debits the cost of your reservation from your balance at your discounted rate.
+
+During the month, each user's included credit allocation is consumed first, then your reserved credits. When your reservation is used up, further usage accrues as on-demand at list rate.
+
+At the end of the month, any unused reserved credits expire. Seats are charged at the highest count reached during the month, so seats above your reservation draw from your balance at your per-seat rate.
+
+If your subscription starts mid-month, your first and last months are prorated and cover only the days remaining in those calendar months.
+
+## Exhausted commitments
+
+Your Flex balance is exhausted when your cumulative drawdown equals your total annual commitment. Depending on your consumption, this can happen before the end of your contract term.
+
+After your balance reaches zero, for each remaining month of your term:
+
+- Direct invoicing begins. GitLab invoices monthly to the payment method on file or otherwise in accordance with your applicable payment terms.
+- Your minimum required reservation is still due. Because no balance remains to debit it from, GitLab invoices you directly for the minimum required reservation fixed in your contract.
+- On-demand usage is invoiced on top. GitLab invoices any on-demand usage in addition to that reservation.
+
+To control consumption and avoid on-demand invoicing, use [spend controls](gitlab_flex_dashboard.md#spend-management) and usage notifications to manage your spend. If your consumption is outpacing your commitment, contact your GitLab account team to discuss your options for the remainder of your term, such as a [mid-term top-off](#mid-term-top-offs).
+
+## Mid-term top-offs
+
+A top-off increases your annual commitment at any point during your contract term.
+It adds to your existing Flex balance without changing your contract end date.
+Your term continues as originally signed, with a larger balance to draw down.
+For a multi-year contract, you can add a top-off to more than one year.
+Each year's top-off amount is available only during that annual term, and any unused balance does not carry over to the next annual term.
+
+A top-off does not change:
+
+- Your minimum required reservation.
+- The seats and credits you have already reserved. To reserve more, [adjust your reservation](gitlab_flex_dashboard.md#adjust-your-reservation).
+
+### Top-off provisioning
+
+A top-off increases your total annual Flex commitment by the amount you purchase in your Order Form.
+GitLab adds this amount to your balance on the start date of the top-off Order Form.
+From that date, your usage draws from the larger balance, including on-demand usage in the current month.
+In the current month, the top-off balance covers usage that would otherwise exhaust your commitment.
+This prevents an on-demand invoice.
+
+A top-off does not trigger any mid-month changes to your current reservation.
+Your reservation for the current month, and for any month whose **Reserve by** date has passed, remains locked as provisioned.
+
+### Reservation maximum after a top-off
+
+A top-off raises the maximum amount you can reserve each month for the rest of your annual term.
+The top-off amount is divided across the remaining months whose **Reserve by** date has not passed, and 120% of that monthly amount is added to your maximum.
+A partial month at the end of your term counts as a fraction of a month.
+
+The higher maximum applies from the next month that you can still change.
+Months whose **Reserve by** date has passed keep their original maximum.
+If you buy more than one top-off, each top-off adds to your maximum in the same way.
+
+For example, your annual commitment is $1,200,000, so your monthly commitment amount is $100,000 and you can reserve up to $120,000 for a month.
+Your term ends on December 31, and you buy a $60,000 top-off on June 10.
+The **Reserve by** dates for July through December have not passed, so the top-off adds $10,000 for each of those six months.
+Your maximum increases by $12,000 to $132,000 for a month.
+
+### Discount tier upgrades from top-offs
+
+If your top-off brings your total annual commitment into a higher volume discount tier, you receive the better tier rate from the first of the following calendar month.
+The upgraded rate applies to your reservations for the rest of your term, not just to the top-off amount.
+The upgraded rate does not apply retroactively to the current month or any prior months.
+
+When the new rate takes effect, your reserved seats and credits carry over unchanged, but they cost less at the lower rate.
+Your minimum required reservation does not change, so the total value of your carried-over reservation might fall below the minimum.
+
+For example, your original commitment is $90,000.
+A mid-term top-off brings your total to $120,000 and places you in the next discount tier.
+From the first of the following month, the same seats and credits cost less under the new rate.
+If their total value is now below your minimum required reservation, reserve more seats or credits for that month.
+Your current month's reservation continues at the original tier rate.
+
+### Request a top-off
+
+To request a top-off, contact your GitLab account team.
+They can confirm the new commitment total and applicable discount tier,
+then issue a mid-term amendment Order Form with the updated annual commitment and contract balance.
 
 ## Buy GitLab Flex
 
-GitLab Flex is available as a recurring annual or multi-year term, for full annual terms of 12 months.
-To buy GitLab Flex, contact your GitLab account team or the [GitLab Sales team](https://about.gitlab.com/sales/).
+GitLab Flex is available as an annual or multi-year term. To buy GitLab Flex, contact your GitLab account team or the [GitLab Sales team](https://about.gitlab.com/sales/).
 
-Your total commitment should account for:
+Your total annual commitment should account for:
 
-- Base seat costs: Number of users × seat tier price (Premium or Ultimate) × 12 months.
-- Expected credit usage: Estimated monthly consumption for credit-based capabilities × 12 months.
-- Growth buffer: Additional capacity for mid-year expansion or new capability adoption.
+- Seats: Number of users × seat tier price (Premium or Ultimate) × 12 months.
+- Usage: Estimated monthly consumption for credit-based capabilities × 12 months.
+- Growth: Additional capacity for mid-year expansion or new capability adoption.
 
-Tiered volume discounts are available and automatically applied based on your total commitment size.
+Each year of a multi-year contract is a separate Flex term with its own contractual commitment amount. Unused balance does not carry over between Flex terms.
 
-Multi-year contracts operate as separate annual pools.
-This means that an unused balance in one year does not carry over to the following year.
-For a multi-year term, your total commitment is the amount for a single year, not the sum of all years.
+Tiered volume discounts are applied automatically based on your total commitment. The higher your commitment, the lower your per-credit rate, so a larger commitment covers more credits rather than costing less.
 
-After you sign your GitLab Flex agreement, you can start provisioning your initial allocation.
+### Activate your subscription
 
-## Provisioning
-
-You can provision and change your allocation in Customers Portal.
-If provisioning is successful, GitLab sends an email confirmation with the allocation information to the subscription ("Sold to") contact.
-
-- On GitLab.com, changes are synced to the namespace.
-- On GitLab Self-Managed and GitLab Dedicated, you receive an [activation code](../administration/license.md) for your instance.
-
-All future reservations are automatically synced to the namespace or instance used in the initial setup.
-
-### Monthly reservation allocation
-
-After you sign your GitLab Flex agreement, you can set your initial monthly reservation from the Flex dashboard.
-
-The reservation management page displays:
-
-- **Minimum required reservation**: The minimum monthly dollar amount fixed in your contract.
-- **Maximum reservation**: The maximum monthly dollar amount available based on your remaining balance.
-- **Seats**: The number of seats to reserve for the month.
-- **Credits (DAP)**: The number of GitLab Credits (Duo Agent Platform) to reserve for the month.
-
-### Adjust your allocation
-
-You can adjust your Flex allocation month-to-month without contract amendments:
-
-- Seat count: Increase or decrease the number of seats.
-- Reserved credit pool: Increase or decrease your monthly use-it-or-lose-it credit reservation.
-- Spend control: Adjust your monthly allocated spend for per-use capabilities.
-
-Prerequisites:
-
-- You must be a billing account manager.
-
-To adjust your allocation for an upcoming billing period:
-
-1. Sign in to [Customers Portal](https://customers.gitlab.com/).
-1. Select **Flex dashboard**.
-1. Select the upcoming billing period, which is marked as editable.
-1. On the reservation management page, update the number of **Seats** and **Credits** (for Duo Agent Platform).
-1. Select **Save reservation**.
-
-After you save, a success message confirms the update. The Flex dashboard shows the new reserved amounts, which apply from the next billing period onward until you change them again.
-
-You can update your reservation as many times as you want before the next billing period begins. Only the most recent saved value takes effect on the 1st of the month.
-
-#### Credits reservation
-
-If you set the number of **Credits** for GitLab Duo Agent Platform to `0`, no credits are reserved for that billing period. Any credit usage draws from your on-demand balance.
-
-#### Allocation adjustment conditions
-
-The following adjustment conditions apply:
-
-- Changes must fit within your monthly starting commitment. This is your initial total commitment divided by number of months in your contract term.
-  For example, if your annual commitment is $120,000, your monthly starting commitment is $120,000 / 12 = $10,000. Each month, your reservation changes must not exceed $10,000. If you have a 2-year subscription, the monthly starting commitment is still $10,000, based on the $120,000 annual term, not the $240,000 combined total divided by 24 months.
-- Due date for changes is the second-to-last day of the month. You must submit changes before 11:59 PM UTC on the second-to-last day of the current month to apply them to the next month.
-  For example, you must submit changes by July 30th so that they apply to the month of August.
-  After a month begins, that month's reservation is final and you can't reduce, reverse, or prorate it.
-- Seat and reservation changes only take effect at month boundaries.
-  You can't change your reservation mid-month.
-- Offering is fixed. You can't change the offering selected in your contract.
-- Minimum monthly reservation is fixed. You can't change the required monthly reservation fixed in your contract.
-- Seat tier changes require contract amendment.
-  If you want to change between Premium and Ultimate tiers, contact your GitLab account team.
-  A tier change takes effect on the first of the month and cannot be applied mid-month.
-
-#### Troubleshooting
-
-The following errors prevent a reservation from being saved:
-
-##### Error: `Invalid value`
-
-The seat or credits quantity is negative.
-
-To resolve this issue, enter a whole number of `0` or greater.
-
-##### Error: `Seats cannot be zero`
-
-The seat quantity is set to `0`.
-
-To resolve this issue, enter a seat count of at least `1`.
-
-##### Error: `Below minimum reservation`
-
-The total reservation value (seats plus credits) is less than the minimum required reservation shown at the top of the page.
-
-To resolve this issue, increase the number of seats or credits until the total meets the minimum.
-
-##### Error: `Above maximum reservation`
-
-The total reservation value (seats plus credits) is greater than the maximum reservation shown at the top of the page.
-
-To resolve this issue, decrease the number of seats or credits until the total does not exceed the maximum.
+After you sign your Flex agreement, activate your subscription for [GitLab.com](manage_subscription.md#link-subscription-to-a-group) or [GitLab Self-Managed](../administration/license.md#activate-gitlab-ee).
 
 ## Renew GitLab Flex
 
-You can renew your GitLab Flex commitment for a one-year or multi-year term in collaboration with the GitLab account team.
+You can renew your GitLab Flex commitment for a one-year or multi-year term in collaboration with your GitLab account team.
 
-90 days before the end of your contract, your GitLab account team contacts you to begin renewal discussions.
-Based on your year-to-date consumption, overage patterns, capacity needs, and growth projections,
-you can choose to increase or decrease your total commitment.
-The new volume discount tier is based on the renewed commitment amount.
-
-## Flex Usage dashboard
-
-The Flex Usage dashboard provides built-in tracking and reporting capabilities.
-
-The dashboard displays:
-
-- **Annual commitment and balance**: Total Flex commitment, year-to-date consumption, and remaining balance.
-- **Monthly allocation**: Seat count, reserved credits, and per-use budget for the current month.
-- **Credit consumption by capability**: Breakdown of credits used for each usage-based product.
-- **Credit consumption by project**: Top projects by credit usage.
-- **Credit consumption by offering**: Usage split between GitLab.com, GitLab Self-Managed, GitLab Dedicated, and offline environments.
-- **Overage summary**: Month-to-date and year-to-date overage.
-
-### Usage and spend controls
-
-To help you control how much you spend against your commitment, you can set spend caps (at the subscription level) and receive budget alerts.
-
-#### Spend caps
-
-Per-capability caps limit how much a specific credit-based capability can consume, so one capability can't drain the shared pool.
-When a capability hits its cap, usage stops while everything else keeps running.
-The cap is per-product, not shared across the pool.
-
-Use per-capability caps for non-critical or experimental features you want to contain.
-
-You can set the following per-capability caps:
-
-- Restricted: No overage past reservation, blocked at the reservation. The spend ceiling equals the reservation.
-- Usage cap: Bounded overage past reservation. The spend ceiling is the reservation plus the capped amount.
-- Unlimited: Unlimited overage past reservation. No spend ceiling.
-
-Each capability has its own independent cap.
-For example, you can cap GitLab Duo at $5,000 while leaving Artifact Registry unlimited.
-
-#### Usage notifications
-
-GitLab sends emails as usage approaches and crosses specific limits, running on the existing budget-guardrail framework.
-Subscription billing contacts receive dollar-based notifications, and namespace administrators receive credit-based notifications.
-
-GitLab sends usage notifications when:
-
-- A product crosses 50%, 80%, or 100% of its monthly reservation. At 100% the product starts drawing per-use and is entering overage.
-- A product first enters overage for the month, billing at the list rate against your total commitment.
-- A capped product crosses 50% or 80% of its cap (warning notification), or reaches 100% and is cut off (cut-off notification).
-
-### View the Flex Usage dashboard
-
-Prerequisites:
-
-- You must be an administrator.
-
-1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Flex Usage**.
-
-### Set a spend cap
-
-To set a per-capability spend cap:
-
-1. Sign in to [Customers Portal](https://customers.gitlab.com/).
-1. Select **Flex dashboard**.
-1. Select a month to display all capabilities.
-1. In the row of the add-on you want to cap, from the **Spend Control** dropdown list, select a cap type.
-   If you enter a value for the cap, it is converted to a dollar figure at that product's rate.
-1. Review the reservation summary to confirm the caps are reflected in your add-ons subtotal and total.
-1. Select **Save**.
-
-### View daily usage by capability
-
-{{< history >}}
-
-- [Introduced](https://gitlab.com/gitlab-org/customers-gitlab-com/-/merge_requests/16457) in GitLab 19.2.
-
-{{< /history >}}
-
-The GitLab Flex dashboard shows a daily usage chart for each capability in your reservation, including seats.
-Use these charts to see how much of each capability you consumed on each day of a billing period.
-
-The chart:
-
-- Shows accumulated usage for each day of the billing period.
-- Shows usage up to the current date for the current billing period.
-- Displays the entire billing period, or only the prorated dates if your contract started or ended mid-period.
-- Highlights in orange any usage above your monthly reservation, including seat overages.
-
-To view daily usage by capability:
-
-1. Sign in to [Customers Portal](https://customers.gitlab.com/).
-1. Select **Flex dashboard**.
-1. In the **Month** column, select the current or a past month.
-1. Select the tab for the capability you want to view.
+Before the end of your contract, your GitLab account team contacts you to begin renewal discussions. Based on your year-to-date consumption, on-demand usage patterns, capacity needs, and growth projections, you can choose to increase or decrease your total commitment. Your new volume discount tier is based on the renewed commitment amount.

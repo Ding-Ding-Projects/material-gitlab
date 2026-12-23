@@ -7,7 +7,6 @@ RSpec.shared_context 'with geo registries shared context' do
     # rubocop:disable Layout/LineLength
     Geo::AbuseReportUploadRegistry            | Types::Geo::AbuseReportUploadRegistryType            | :geo_abuse_report_upload_registry
     Geo::AchievementUploadRegistry            | Types::Geo::AchievementUploadRegistryType            | :geo_achievement_upload_registry
-    Geo::AiVectorizableFileUploadRegistry     | Types::Geo::AiVectorizableFileUploadRegistryType     | :geo_ai_vectorizable_file_upload_registry
     Geo::AlertManagementMetricImageUploadRegistry | Types::Geo::AlertManagementMetricImageUploadRegistryType | :geo_alert_management_metric_image_upload_registry
     Geo::AppearanceUploadRegistry | Types::Geo::AppearanceUploadRegistryType | :geo_appearance_upload_registry
     Geo::BulkImportExportUploadUploadRegistry | Types::Geo::BulkImportExportUploadUploadRegistryType | :geo_bulk_import_export_upload_upload_registry
@@ -19,6 +18,7 @@ RSpec.shared_context 'with geo registries shared context' do
     Geo::DependencyProxyManifestRegistry      | Types::Geo::DependencyProxyManifestRegistryType      | :geo_dependency_proxy_manifest_registry
     Geo::DesignManagementActionUploadRegistry | Types::Geo::DesignManagementActionUploadRegistryType | :geo_design_management_action_upload_registry
     Geo::DesignManagementRepositoryRegistry   | Types::Geo::DesignManagementRepositoryRegistryType   | :geo_design_management_repository_registry
+    Geo::DuoWorkflowsSessionFileRegistry | Types::Geo::DuoWorkflowsSessionFileRegistryType | :geo_duo_workflows_session_file_registry
     Geo::GroupUploadRegistry                  | Types::Geo::GroupUploadRegistryType                  | :geo_group_upload_registry
     Geo::GroupWikiRepositoryRegistry          | Types::Geo::GroupWikiRepositoryRegistryType          | :geo_group_wiki_repository_registry
     Geo::ImportExportUploadUploadRegistry     | Types::Geo::ImportExportUploadUploadRegistryType     | :geo_import_export_upload_upload_registry

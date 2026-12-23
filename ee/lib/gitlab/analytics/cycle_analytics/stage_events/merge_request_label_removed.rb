@@ -14,7 +14,7 @@ module Gitlab
           end
 
           def html_description(options)
-            s_("CycleAnalyticsEvent|%{label_reference} label was removed from the merge request") % { label_reference: options.fetch(:label_html) }
+            format(s_("CycleAnalyticsEvent|%{label_reference} label was removed from the merge request"), label_reference: options.fetch(:label_html))
           end
 
           def object_type

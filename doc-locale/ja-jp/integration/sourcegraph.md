@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: Sourcegraph
 ---
 
@@ -44,7 +44,7 @@ GitLab.comでは、この機能はパブリックプロジェクトでのみ利�
 
 {{< /details >}}
 
-前提要件: 
+前提条件: 
 
 - Sourcegraphインスタンスが、外部サービスとしてGitLabインスタンスで[設定され、実行されている](https://sourcegraph.com/docs/admin)必要があります。
 - SourcegraphインスタンスがGitLabへのHTTPS接続を使用している場合は、Sourcegraphインスタンスの[HTTPSを設定](https://sourcegraph.com/docs/admin/http_https_configuration)する必要があります。
@@ -60,7 +60,7 @@ Sourcegraph内:
 
 ### SourcegraphとGitLabインスタンスを連携する {#configure-your-gitlab-instance-with-sourcegraph}
 
-前提要件: 
+前提条件: 
 
 - 管理者である必要があります。
 
@@ -78,7 +78,7 @@ GitLab Self-Managedのユーザーは、Sourcegraphインテグレーション�
 
 GitLab.comでは、インテグレーションはすべてのパブリックプロジェクトで利用可能です。プライベートプロジェクトはサポートされていません。
 
-前提要件: 
+前提条件: 
 
 - GitLab Self-Managedの場合、Sourcegraphを有効にする必要があります。
 

@@ -25,6 +25,15 @@ RSpec.describe Gitlab::SidekiqMiddleware::ConcurrencyLimit::WorkerExecutionTrack
 
   let(:tracking_hash) { "#{redis_key_prefix}:{#{worker_class_name.underscore}}:executing" }
   let(:tracking_elem) { "#{sidekiq_pid}:tid:#{sidekiq_tid}" }
+  let(:scope_counts_hash) { "#{redis_key_prefix}:{#{worker_class_name.underscore}}:scope_counts" }
+
+  # Tracks the job of another thread the way the middleware does, keeping the scope counts in step.
+  def track(field, value)
+    Gitlab::Redis::QueuesMetadata.with do |c|
+      described_class::TRACK_EXECUTION_START_SCRIPT.eval(c, keys: [tracking_hash, scope_counts_hash],
+        argv: [field, value, ''])
+    end
+  end
 
   subject(:service) { described_class.new(worker_name: worker_class_name, prefix: redis_key_prefix) }
 
@@ -43,7 +52,30 @@ RSpec.describe Gitlab::SidekiqMiddleware::ConcurrencyLimit::WorkerExecutionTrack
       track_execution_start
 
       Gitlab::Redis::QueuesMetadata.with do |c|
-        expect(c.hexists(tracking_hash, tracking_elem)).to eq(true)
+        expect(c.hexists(tracking_hash, tracking_elem)).to be(true)
+      end
+    end
+
+    context 'with a scope key' do
+      subject(:track_execution_start) { service.track_execution_start('namespace:1') }
+
+      it 'stores the scope key beside the start time' do
+        freeze_time do
+          track_execution_start
+
+          Gitlab::Redis::QueuesMetadata.with do |c|
+            expect(c.hget(tracking_hash, tracking_elem)).to eq("#{Time.now.utc.tv_sec}|namespace:1")
+          end
+        end
+      end
+    end
+
+    context 'when the thread is still tracked with another job' do
+      it 'moves the scope count to the new job' do
+        service.track_execution_start('namespace:1')
+
+        expect { service.track_execution_start('namespace:2') }
+          .to change { service.concurrent_counts_by_scope }.from('namespace:1' => 1).to('namespace:2' => 1)
       end
     end
 
@@ -56,7 +88,7 @@ RSpec.describe Gitlab::SidekiqMiddleware::ConcurrencyLimit::WorkerExecutionTrack
         track_execution_start
 
         Gitlab::Redis::QueuesMetadata.with do |c|
-          expect(c.hexists(tracking_hash, tracking_elem)).to eq(false)
+          expect(c.hexists(tracking_hash, tracking_elem)).to be(false)
         end
       end
     end
@@ -76,6 +108,21 @@ RSpec.describe Gitlab::SidekiqMiddleware::ConcurrencyLimit::WorkerExecutionTrack
       end
     end
 
+    context 'with a scope key' do
+      before do
+        service.track_execution_start('namespace:1')
+      end
+
+      it 'releases the scope count once, however often the job ends' do
+        track('other:tid:1', '1|namespace:1')
+
+        expect { service.track_execution_end('namespace:1') }
+          .to change { service.concurrent_counts_by_scope }.from('namespace:1' => 2).to('namespace:1' => 1)
+        expect { service.track_execution_end('namespace:1') }.not_to change { service.concurrent_counts_by_scope }
+        expect(service.concurrent_worker_count).to eq(1)
+      end
+    end
+
     context 'when Thread.current[:sidekiq_capsule] is missing' do
       before do
         Thread.current[:sidekiq_capsule] = nil
@@ -83,9 +130,9 @@ RSpec.describe Gitlab::SidekiqMiddleware::ConcurrencyLimit::WorkerExecutionTrack
 
       it 'exits early without writing to redis' do
         Gitlab::Redis::QueuesMetadata.with do |c|
-          expect(c.hexists(tracking_hash, tracking_elem)).to eq(true)
+          expect(c.hexists(tracking_hash, tracking_elem)).to be(true)
           track_execution_end
-          expect(c.hexists(tracking_hash, tracking_elem)).to eq(true)
+          expect(c.hexists(tracking_hash, tracking_elem)).to be(true)
         end
       end
     end
@@ -114,6 +161,20 @@ RSpec.describe Gitlab::SidekiqMiddleware::ConcurrencyLimit::WorkerExecutionTrack
       it 'returns 0' do
         expect(concurrent_worker_count).to eq(0)
       end
+    end
+  end
+
+  describe '#pipeline_concurrent_worker_count' do
+    it 'counts executing jobs like #concurrent_worker_count', :aggregate_failures do
+      Gitlab::Redis::QueuesMetadata.with { |c| c.hset(tracking_hash, (1..3).flat_map { |i| [i, i] }) }
+      count = nil
+
+      Gitlab::Redis::QueuesMetadata.with do |c|
+        c.pipelined { |pipeline| count = service.pipeline_concurrent_worker_count(pipeline) }
+      end
+
+      expect(count.value).to eq(3)
+      expect(count.value).to eq(service.concurrent_worker_count)
     end
   end
 
@@ -183,6 +244,218 @@ RSpec.describe Gitlab::SidekiqMiddleware::ConcurrencyLimit::WorkerExecutionTrack
     end
   end
 
+  describe '#concurrent_counts_by_scope' do
+    subject(:concurrent_counts_by_scope) { service.concurrent_counts_by_scope }
+
+    it 'returns an empty hash when nothing is executing' do
+      expect(concurrent_counts_by_scope).to eq({})
+    end
+
+    it 'counts executing jobs per scope key, ignoring unscoped jobs' do
+      track('p:tid:1', '100|namespace:1')
+      track('p:tid:2', '100|namespace:1')
+      track('p:tid:3', '100|project:2')
+      track('p:tid:4', '100')
+
+      expect(concurrent_counts_by_scope).to eq('namespace:1' => 2, 'project:2' => 1)
+      expect(service.concurrent_worker_count).to eq(4)
+    end
+  end
+
+  describe 'reservations for resumed jobs' do
+    def tracked
+      Gitlab::Redis::QueuesMetadata.with { |c| c.hgetall(tracking_hash) }
+    end
+
+    def reserve(jids, limit: 4, scope_key: 'namespace:1', scope_limit: 2)
+      service.reserve_resumed_jobs(jids, limit: limit, scope_key: scope_key, scope_limit: scope_limit)
+    end
+
+    describe '#reserve_resumed_jobs' do
+      it 'reserves a slot per job, under the scope' do
+        freeze_time do
+          expect(reserve(%w[j1])).to eq(1)
+
+          expect(tracked).to eq('resumed:j1' => "#{Time.now.utc.tv_sec}|namespace:1")
+        end
+      end
+
+      it 'stops at the scope share, counting executing jobs of the scope' do
+        track('p:tid:1', '1|namespace:1')
+
+        expect(reserve(%w[j1 j2 j3])).to eq(1)
+        expect(tracked.keys).to contain_exactly('p:tid:1', 'resumed:j1')
+      end
+
+      it 'stops at the worker limit, counting every scope' do
+        track('p:tid:1', '1|namespace:2')
+        track('p:tid:2', '1')
+
+        expect(reserve(%w[j1 j2 j3], limit: 3, scope_limit: 5)).to eq(1)
+      end
+
+      it 'reserves under the worker limit only without a scope key' do
+        expect(reserve(%w[j1 j2 j3], limit: 2, scope_key: nil)).to eq(2)
+        expect(tracked).to include('resumed:j1' => anything, 'resumed:j2' => anything)
+      end
+
+      it 'counts executing jobs and reservations of every scope without a scope key' do
+        reserve(%w[j1])
+        track('p:tid:1', '1|namespace:2')
+        track('p:tid:2', '1')
+
+        expect(reserve(%w[j2 j3], scope_key: nil)).to eq(1)
+        expect(tracked.keys).to contain_exactly('resumed:j1', 'resumed:j2', 'p:tid:1', 'p:tid:2')
+      end
+
+      it 'lets jobs without a jid through without a slot' do
+        expect(reserve(['j1', nil, 'j2', 'j3'])).to eq(3)
+        expect(tracked.keys).to contain_exactly('resumed:j1', 'resumed:j2')
+      end
+
+      it 'counts reserving the same job twice once' do
+        reserve(%w[j1])
+
+        expect(reserve(%w[j1 j2])).to eq(2)
+        expect(service.concurrent_worker_count).to eq(2)
+      end
+    end
+
+    describe '#release_reserved_jobs' do
+      it 'removes the reservations' do
+        reserve(%w[j1 j2])
+
+        service.release_reserved_jobs(%w[j1])
+
+        expect(tracked.keys).to contain_exactly('resumed:j2')
+        expect(service.concurrent_counts_by_scope).to eq('namespace:1' => 1)
+      end
+    end
+
+    describe '#track_execution_start with a reserved job' do
+      before do
+        reserve(%w[j1])
+      end
+
+      it 'replaces the reservation with the executing thread' do
+        service.track_execution_start('namespace:1', reserved_jid: 'j1')
+
+        expect(tracked.keys).to contain_exactly(tracking_elem)
+        expect(service.concurrent_counts_by_scope).to eq('namespace:1' => 1)
+      end
+
+      context 'when Thread.current[:sidekiq_capsule] is missing' do
+        before do
+          Thread.current[:sidekiq_capsule] = nil
+        end
+
+        it 'only releases the reservation' do
+          service.track_execution_start('namespace:1', reserved_jid: 'j1')
+
+          expect(tracked).to be_empty
+        end
+      end
+    end
+  end
+
+  describe '#track_scoped_execution_start' do
+    def admit(scope_key = 'namespace:1')
+      service.track_scoped_execution_start(limit: 3, scope_key: scope_key, scope_limit: 2)
+    end
+
+    it 'tracks the execution when the worker and the scope have room' do
+      expect(admit).to be_nil
+      expect(service.concurrent_counts_by_scope).to eq('namespace:1' => 1)
+    end
+
+    it 'counts reservations against the scope share' do
+      service.reserve_resumed_jobs(%w[j1], limit: 3, scope_key: 'namespace:1', scope_limit: 2)
+      admit
+
+      expect(admit).to eq(:scope)
+    end
+
+    it 'takes over an unscoped reservation even when the admission limit is zero', :aggregate_failures do
+      service.reserve_resumed_jobs(%w[j1], limit: 1, scope_key: nil, scope_limit: 0)
+
+      expect(service.track_scoped_execution_start(limit: 0, scope_key: nil, scope_limit: 0,
+        reserved_jid: 'j1')).to be_nil
+      expect(Gitlab::Redis::QueuesMetadata.with { |c| c.hkeys(tracking_hash) }).to contain_exactly(tracking_elem)
+    end
+
+    context 'with the reservation of a resumed job' do
+      def admit_reserved
+        service.track_scoped_execution_start(limit: 3, scope_key: 'namespace:1', scope_limit: 2, reserved_jid: 'j1')
+      end
+
+      before do
+        track('other:tid:1', "#{Time.now.utc.tv_sec}|namespace:1")
+      end
+
+      it 'takes over the reservation even though the scope is at its share' do
+        service.reserve_resumed_jobs(%w[j1], limit: 3, scope_key: 'namespace:1', scope_limit: 2)
+
+        expect(admit_reserved).to be_nil
+        expect(Gitlab::Redis::QueuesMetadata.with { |c| c.hkeys(tracking_hash) })
+          .to contain_exactly('other:tid:1', tracking_elem)
+        expect(service.concurrent_counts_by_scope).to eq('namespace:1' => 2)
+      end
+
+      it 'checks the job like a new one once the reservation was cleaned up' do
+        track('other:tid:2', "#{Time.now.utc.tv_sec}|namespace:1")
+
+        expect(admit_reserved).to eq(:scope)
+        expect(service.concurrent_counts_by_scope).to eq('namespace:1' => 2)
+      end
+
+      context 'when the reservation is of another scope' do
+        it 'releases it and checks the job like a new one' do
+          track('other:tid:2', "#{Time.now.utc.tv_sec}|namespace:1")
+          service.reserve_resumed_jobs(%w[j1], limit: 3, scope_key: nil, scope_limit: 0)
+
+          expect(admit_reserved).to eq(:scope)
+          expect(Gitlab::Redis::QueuesMetadata.with { |c| c.hkeys(tracking_hash) })
+            .to contain_exactly('other:tid:1', 'other:tid:2')
+        end
+
+        it 'admits the job when its scope has room' do
+          service.reserve_resumed_jobs(%w[j1], limit: 3, scope_key: 'namespace:2', scope_limit: 2)
+
+          expect(admit_reserved).to be_nil
+          expect(Gitlab::Redis::QueuesMetadata.with { |c| c.hkeys(tracking_hash) })
+            .to contain_exactly('other:tid:1', tracking_elem)
+          expect(service.concurrent_counts_by_scope).to eq('namespace:1' => 2)
+        end
+      end
+    end
+
+    it 'counts every scope against the worker limit' do
+      service.reserve_resumed_jobs(%w[j1 j2], limit: 3, scope_key: nil, scope_limit: 0)
+      admit('namespace:2')
+
+      expect(admit).to eq(:limit)
+      expect(service.concurrent_worker_count).to eq(3)
+    end
+
+    context 'without a scope key' do
+      before do
+        service.reserve_resumed_jobs(%w[j1], limit: 3, scope_key: 'namespace:1', scope_limit: 2)
+        track('other:tid:1', '1|namespace:1')
+      end
+
+      it 'tracks the execution while the worker has room, ignoring scope shares' do
+        expect(admit(nil)).to be_nil
+        expect(service.concurrent_worker_count).to eq(3)
+      end
+
+      it 'counts executing jobs and reservations of every scope against the worker limit' do
+        admit(nil)
+
+        expect(admit(nil)).to eq(:limit)
+      end
+    end
+  end
+
   describe '#cleanup_stale_trackers' do
     let(:dangling_tid) { 4567 }
     let(:long_running_tid) { 5678 }
@@ -233,6 +506,53 @@ RSpec.describe Gitlab::SidekiqMiddleware::ConcurrencyLimit::WorkerExecutionTrack
 
       it 'only cleans up dangling keys' do
         expect { cleanup_stale_trackers }.to change { service.concurrent_worker_count }.from(4).to(2)
+      end
+    end
+
+    context 'with a reservation of a resumed job that never started' do
+      before do
+        Gitlab::Redis::QueuesMetadata.with do |r|
+          r.hset(tracking_hash, 'resumed:fresh', "#{Time.now.utc.tv_sec}|namespace:1")
+          r.hset(tracking_hash, 'resumed:lost',
+            (Time.now.utc.tv_sec - (2 * described_class::TRACKING_KEY_TTL.to_i)).to_s)
+        end
+      end
+
+      it 'removes it once it is older than TRACKING_KEY_TTL' do
+        cleanup_stale_trackers
+
+        Gitlab::Redis::QueuesMetadata.with { |r| expect(r.hkeys(tracking_hash)).to contain_exactly('resumed:fresh') }
+      end
+    end
+
+    context 'when the trackers carry a scope key' do
+      before do
+        track(tracking_elem, "#{Time.now.utc.tv_sec}|namespace:1")
+        track(dangling_process_thread_id,
+          "#{Time.now.utc.tv_sec - (2 * described_class::TRACKING_KEY_TTL.to_i)}|namespace:1")
+      end
+
+      it 'cleans up the stale one from the scope counts too' do
+        expect { cleanup_stale_trackers }
+          .to change { service.concurrent_counts_by_scope }.from('namespace:1' => 2).to('namespace:1' => 1)
+      end
+
+      it 'recounts scope counts that drifted from the executing hash' do
+        Gitlab::Redis::QueuesMetadata.with do |r|
+          r.hset(scope_counts_hash, 'namespace:1', 7, 'namespace:9', 3)
+          r.hset(tracking_hash, 'other:tid:1', "#{Time.now.utc.tv_sec}|namespace:2")
+        end
+
+        expect { cleanup_stale_trackers }
+          .to change { service.concurrent_counts_by_scope }.to('namespace:1' => 1, 'namespace:2' => 1)
+      end
+    end
+
+    context 'when nothing is executing' do
+      it 'clears the scope counts' do
+        Gitlab::Redis::QueuesMetadata.with { |r| r.hset(scope_counts_hash, 'namespace:1', 2) }
+
+        expect { cleanup_stale_trackers }.to change { service.concurrent_counts_by_scope }.to({})
       end
     end
 

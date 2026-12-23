@@ -217,6 +217,7 @@ export class GitLabDropdown {
 
   // Finds an element inside wrapper element
   getElement(selector) {
+    // eslint-disable-next-line unicorn/no-array-callback-reference -- jQuery expects a selector.
     return this.dropdown.find(selector);
   }
 

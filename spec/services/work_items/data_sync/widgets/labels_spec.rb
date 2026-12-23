@@ -48,6 +48,29 @@ RSpec.describe WorkItems::DataSync::Widgets::Labels, feature_category: :team_pla
 
         expect(target_work_item.reload.labels).to match_array([group_label])
       end
+
+      it 'looks up labels in the target project group' do
+        allow(LabelsFinder).to receive(:new).and_call_original
+
+        callback.after_create
+
+        expect(LabelsFinder).to have_received(:new).with(current_user, hash_including(group_id: group.id))
+      end
+
+      context 'when the user cannot read the target project group' do
+        before do
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(current_user, :read_group, group).and_return(false)
+        end
+
+        it 'does not look up labels in that group' do
+          allow(LabelsFinder).to receive(:new).and_call_original
+
+          callback.after_create
+
+          expect(LabelsFinder).to have_received(:new).with(current_user, hash_including(group_id: nil))
+        end
+      end
     end
   end
 

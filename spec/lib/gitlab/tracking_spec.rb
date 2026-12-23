@@ -402,8 +402,8 @@ RSpec.describe Gitlab::Tracking, feature_category: :application_instrumentation 
         expect(described_class.billing_tracker.app_id).to eq('gitlab_sm_billing')
       end
 
-      it 'uses an app_id with _billing suffix for dedicated instances' do
-        stub_application_setting(snowplow_enabled?: false, gitlab_dedicated_instance?: true)
+      it 'uses an app_id with _billing suffix for dedicated instances', :dedicated, if: Gitlab.ee? do
+        stub_application_setting(snowplow_enabled?: false)
         allow(Gitlab).to receive(:staging?).and_return(false)
         stub_config_setting(host: 'example.com')
 

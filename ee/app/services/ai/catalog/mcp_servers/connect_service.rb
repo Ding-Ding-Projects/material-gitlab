@@ -4,10 +4,13 @@ module Ai
   module Catalog
     module McpServers
       class ConnectService
-        def initialize(mcp_server:, redirect_uri:, return_to:)
+        include Gitlab::Utils::StrongMemoize
+
+        def initialize(mcp_server:, redirect_uri:, return_to:, team_id: nil)
           @mcp_server = mcp_server
           @redirect_uri = redirect_uri
           @return_to = return_to
+          @team_id = team_id
         end
 
         def execute
@@ -18,21 +21,19 @@ module Ai
           pkce = registration_service.generate_pkce
           state = ::Gitlab::Oauth::ClientState.new(
             return_to: return_to,
-            data: { mcp_server_id: mcp_server.id }
+            data: { mcp_server_id: mcp_server.id, team_id: slack_team_id }.compact
           )
-          resource_metadata = registration_service.discover_resource_metadata
           auth_server_metadata = registration_service.discover_metadata
-
-          scope = resource_metadata&.fetch('scopes_supported', nil)&.join(' ')
 
           authorization_url = registration_service.build_authorization_url(
             authorization_endpoint: auth_server_metadata['authorization_endpoint'],
             client_id: mcp_server.oauth_client_id,
             redirect_uri: redirect_uri,
             state: state.encode,
-            scope: scope,
+            scope: requested_scope,
             code_challenge: pkce[:code_challenge],
-            issuer: auth_server_metadata['issuer']
+            issuer: auth_server_metadata['issuer'],
+            extra_params: { team: slack_team_id }.compact
           )
 
           ServiceResponse.success(payload: { authorization_url: authorization_url,
@@ -43,7 +44,32 @@ module Ai
 
         private
 
-        attr_reader :mcp_server, :redirect_uri, :return_to
+        attr_reader :mcp_server, :redirect_uri, :return_to, :team_id
+
+        def requested_scope
+          if ::Ai::Catalog::McpServers::SlackHelper.gitlab_slack_app_server?(mcp_server)
+            return ::SlackIntegration.mcp_user_scopes.join(' ')
+          end
+
+          registration_service.discover_resource_metadata&.fetch('scopes_supported', nil)&.join(' ')
+        end
+
+        def slack_team_id
+          return unless ::Ai::Catalog::McpServers::SlackHelper.gitlab_slack_app_server?(mcp_server)
+          return team_id if ::Ai::Catalog::McpServers::SlackHelper.team_id?(team_id)
+
+          log_ignored_team_id if team_id.present?
+          nil
+        end
+        strong_memoize_attr :slack_team_id
+
+        def log_ignored_team_id
+          ::Gitlab::IntegrationsLogger.info(
+            message: 'Slack workspace ID ignored when connecting the Slack MCP server',
+            slack_workspace_id_first_character: team_id.to_s.first,
+            slack_workspace_id_length: team_id.to_s.length
+          )
+        end
 
         def registration_service
           @registration_service ||= ::Gitlab::Oauth::DynamicRegistrationClient.new(

@@ -1,6 +1,6 @@
 ---
 stage: Plan
-group: Knowledge
+group: Planner Intelligence
 info: Any user with at least the Maintainer role can merge updates to this content. For details, see <https://docs.gitlab.com/development/development_processes/#development-guidelines-review>.
 description: An introduction to reference parsers and reference filters, and a guide to their implementation.
 title: Reference processing
@@ -50,7 +50,7 @@ however do not inherit from either of these classes directly, but from
 [`AbstractReferenceFilter`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/lib/banzai/filter/references/abstract_reference_filter.rb),
 which provides a higher-level interface.
 
-Subclasses of `AbstractReferenceFilter` generally do not override `#call`; instead,
+Subclasses of `AbstractReferenceFilter` generally do not override `#call`. Instead,
 a minimum implementation of `AbstractReferenceFilter` should define:
 
 - `.reference_type`: The type of domain object.

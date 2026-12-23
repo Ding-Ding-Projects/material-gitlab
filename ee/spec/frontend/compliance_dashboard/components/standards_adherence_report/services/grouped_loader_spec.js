@@ -74,39 +74,51 @@ describe('GroupedLoader', () => {
       });
     });
 
-    it('passes orderBy when groupBy is set', async () => {
-      loader.groupBy = GROUP_BY.FRAMEWORKS;
-      await loader.fetchPage();
+    describe('when groupBy is set', () => {
+      beforeEach(async () => {
+        loader.groupBy = GROUP_BY.FRAMEWORKS;
+        await loader.fetchPage();
+      });
 
-      expect(mockGroupRequirementsStatusQuery).toHaveBeenCalledWith({
-        fullPath,
-        filters: {},
-        orderBy: GROUP_BY.FRAMEWORKS,
-        first: DEFAULT_PAGESIZE,
+      it('passes orderBy', () => {
+        expect(mockGroupRequirementsStatusQuery).toHaveBeenCalledWith({
+          fullPath,
+          filters: {},
+          orderBy: GROUP_BY.FRAMEWORKS,
+          first: DEFAULT_PAGESIZE,
+        });
       });
     });
 
-    it('uses last parameter when before cursor is provided', async () => {
-      await loader.fetchPage({ before: 'cursor' });
+    describe('when before cursor is provided', () => {
+      beforeEach(async () => {
+        await loader.fetchPage({ before: 'cursor' });
+      });
 
-      expect(mockGroupRequirementsStatusQuery).toHaveBeenCalledWith({
-        fullPath,
-        filters: {},
-        orderBy: null,
-        last: DEFAULT_PAGESIZE,
-        before: 'cursor',
+      it('uses last parameter', () => {
+        expect(mockGroupRequirementsStatusQuery).toHaveBeenCalledWith({
+          fullPath,
+          filters: {},
+          orderBy: null,
+          last: DEFAULT_PAGESIZE,
+          before: 'cursor',
+        });
       });
     });
 
-    it('uses first parameter when after cursor is provided', async () => {
-      await loader.fetchPage({ after: 'cursor' });
+    describe('when after cursor is provided', () => {
+      beforeEach(async () => {
+        await loader.fetchPage({ after: 'cursor' });
+      });
 
-      expect(mockGroupRequirementsStatusQuery).toHaveBeenCalledWith({
-        fullPath,
-        filters: {},
-        orderBy: null,
-        first: DEFAULT_PAGESIZE,
-        after: 'cursor',
+      it('uses first parameter', () => {
+        expect(mockGroupRequirementsStatusQuery).toHaveBeenCalledWith({
+          fullPath,
+          filters: {},
+          orderBy: null,
+          first: DEFAULT_PAGESIZE,
+          after: 'cursor',
+        });
       });
     });
   });
@@ -127,29 +139,39 @@ describe('GroupedLoader', () => {
       });
     });
 
-    it('calls the Apollo query with the correct parameters when "after" cursor is provided', async () => {
+    describe('when "after" cursor is provided', () => {
       const after = 'next-cursor';
-      await loader.loadUngroupedPage({ after });
 
-      expect(mockGroupRequirementsStatusQuery).toHaveBeenCalledWith({
-        fullPath,
-        filters: {},
-        orderBy: null,
-        first: DEFAULT_PAGESIZE,
-        after,
+      beforeEach(async () => {
+        await loader.loadUngroupedPage({ after });
+      });
+
+      it('calls the Apollo query with the correct parameters', () => {
+        expect(mockGroupRequirementsStatusQuery).toHaveBeenCalledWith({
+          fullPath,
+          filters: {},
+          orderBy: null,
+          first: DEFAULT_PAGESIZE,
+          after,
+        });
       });
     });
 
-    it('calls the Apollo query with the correct parameters when "before" cursor is provided', async () => {
+    describe('when "before" cursor is provided', () => {
       const before = 'prev-cursor';
-      await loader.loadUngroupedPage({ before });
 
-      expect(mockGroupRequirementsStatusQuery).toHaveBeenCalledWith({
-        fullPath,
-        filters: {},
-        orderBy: null,
-        last: DEFAULT_PAGESIZE,
-        before,
+      beforeEach(async () => {
+        await loader.loadUngroupedPage({ before });
+      });
+
+      it('calls the Apollo query with the correct parameters', () => {
+        expect(mockGroupRequirementsStatusQuery).toHaveBeenCalledWith({
+          fullPath,
+          filters: {},
+          orderBy: null,
+          last: DEFAULT_PAGESIZE,
+          before,
+        });
       });
     });
 
@@ -269,22 +291,31 @@ describe('GroupedLoader', () => {
       loader = new GroupedLoader({ apollo: mockApollo.defaultClient, fullPath });
     });
 
-    it('calls loadUngroupedPage when no groupBy is set', async () => {
-      const spy = jest.spyOn(loader, 'loadUngroupedPage');
-      await loader.loadPage();
+    describe('when no groupBy is set', () => {
+      let spy;
 
-      expect(spy).toHaveBeenCalled();
+      beforeEach(async () => {
+        spy = jest.spyOn(loader, 'loadUngroupedPage');
+        await loader.loadPage();
+      });
+
+      it('calls loadUngroupedPage', () => {
+        expect(spy).toHaveBeenCalled();
+      });
     });
 
-    it('calls loadGroupedPage when groupBy is set', async () => {
-      loader.groupBy = GROUP_BY.FRAMEWORKS;
-      const spy = jest
-        .spyOn(loader, 'loadGroupedPage')
-        .mockResolvedValue({ data: [], pageInfo: {} });
+    describe('when groupBy is set', () => {
+      let spy;
 
-      await loader.loadPage();
+      beforeEach(async () => {
+        loader.groupBy = GROUP_BY.FRAMEWORKS;
+        spy = jest.spyOn(loader, 'loadGroupedPage').mockResolvedValue({ data: [], pageInfo: {} });
+        await loader.loadPage();
+      });
 
-      expect(spy).toHaveBeenCalled();
+      it('calls loadGroupedPage', () => {
+        expect(spy).toHaveBeenCalled();
+      });
     });
 
     it('caches grouped page results', async () => {
@@ -477,11 +508,15 @@ describe('GroupedLoader', () => {
         expect(loader.groupPagesCache).toEqual([]);
       });
 
-      it('clears group pages cache when groupBy changes', () => {
-        loader.groupPagesCache = [{ data: [], pageInfo: {} }];
-        loader.setGroupBy(GROUP_BY.PROJECTS);
+      describe('when groupBy changes', () => {
+        beforeEach(() => {
+          loader.groupPagesCache = [{ data: [], pageInfo: {} }];
+          loader.setGroupBy(GROUP_BY.PROJECTS);
+        });
 
-        expect(loader.groupPagesCache).toEqual([]);
+        it('clears group pages cache', () => {
+          expect(loader.groupPagesCache).toEqual([]);
+        });
       });
     });
   });

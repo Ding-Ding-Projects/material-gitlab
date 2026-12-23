@@ -8,12 +8,13 @@ import {
 
 describe('EnableScannersSelectApproach', () => {
   let wrapper;
-  let enableScanners;
+  let wizard;
 
-  const createComponent = ({ approach = APPROACH_QUICK } = {}) => {
-    enableScanners = { approach };
+  const createComponent = ({ approach = APPROACH_QUICK, props = {} } = {}) => {
+    wizard = { approach };
     wrapper = shallowMountExtended(EnableScannersSelectApproach, {
-      provide: { enableScanners },
+      propsData: props,
+      provide: { wizard },
       stubs: { GlCard },
     });
   };
@@ -34,6 +35,39 @@ describe('EnableScannersSelectApproach', () => {
     expect(findRadios().at(1).attributes('value')).toBe(APPROACH_ADVANCED);
   });
 
+  it('renders the scanner wizard copy by default', () => {
+    createComponent();
+
+    expect(findCards().at(0).text()).toContain('Apply recommended defaults');
+    expect(findCards().at(1).text()).toContain('Customize your configuration');
+    expect(wrapper.findByTestId('approach-footnote').text()).toContain('Other scanner types');
+  });
+
+  describe('with copy from the wizard', () => {
+    beforeEach(() => {
+      createComponent({
+        props: {
+          quickTitle: 'Quick title',
+          quickDescription: 'Quick description',
+          advancedTitle: 'Advanced title',
+          advancedDescription: 'Advanced description',
+          footnote: '',
+        },
+      });
+    });
+
+    it('renders its card titles and descriptions', () => {
+      expect(findCards().at(0).text()).toContain('Quick title');
+      expect(findCards().at(0).text()).toContain('Quick description');
+      expect(findCards().at(1).text()).toContain('Advanced title');
+      expect(findCards().at(1).text()).toContain('Advanced description');
+    });
+
+    it('hides the footnote', () => {
+      expect(wrapper.findByTestId('approach-footnote').exists()).toBe(false);
+    });
+  });
+
   it.each([APPROACH_QUICK, APPROACH_ADVANCED])(
     'sets the selected approach to %s on click',
     (approach) => {
@@ -41,7 +75,7 @@ describe('EnableScannersSelectApproach', () => {
 
       findRadioGroup().vm.$emit('input', approach);
 
-      expect(enableScanners.approach).toBe(approach);
+      expect(wizard.approach).toBe(approach);
     },
   );
 });

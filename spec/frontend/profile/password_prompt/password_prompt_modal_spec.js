@@ -51,7 +51,7 @@ describe('Password prompt modal', () => {
 
   describe('confirm button', () => {
     describe('with a valid password', () => {
-      it('emits submit event with password when clicked', async () => {
+      it('emits submit event with password on click', async () => {
         setPassword(mockPassword);
         submitModal();
 

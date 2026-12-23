@@ -1,6 +1,6 @@
 <script>
 import { s__ } from '~/locale';
-import { getMilestone, formatIssueInput, getBoardQuery } from 'ee_else_ce/boards/boards_util';
+import { formatIssueInput, getBoardQuery } from 'ee_else_ce/boards/boards_util';
 
 import { setError } from '../graphql/cache_updates';
 
@@ -9,9 +9,6 @@ import ProjectSelect from './project_select.vue';
 
 export default {
   name: 'BoardNewIssue',
-  i18n: {
-    errorFetchingBoard: s__('Boards|An error occurred while fetching board. Please try again.'),
-  },
   components: {
     BoardNewItem,
     ProjectSelect,
@@ -55,7 +52,7 @@ export default {
       error(error) {
         setError({
           error,
-          message: this.$options.i18n.errorFetchingBoard,
+          message: s__('Boards|An error occurred while fetching board. Please try again.'),
         });
       },
     },
@@ -72,14 +69,13 @@ export default {
     submit({ title }) {
       const labels = this.list.label ? [this.list.label] : [];
       const assignees = this.list.assignee ? [this.list.assignee] : [];
-      const milestone = getMilestone(this.list);
 
       return this.addNewIssueToList({
         issueInput: {
           title,
           labelIds: labels?.map((l) => l.id),
           assigneeIds: assignees?.map((a) => a?.id),
-          milestoneId: milestone?.id,
+          milestoneId: this.list.milestone?.id,
           projectPath: this.projectPath,
         },
       });

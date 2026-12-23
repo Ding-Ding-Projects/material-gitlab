@@ -133,4 +133,98 @@ RSpec.describe Gitlab::Geo::GeoNodeStatusCheck, :geo, feature_category: :geo_rep
       end
     end
   end
+
+  describe 'uploads aggregate rows' do
+    let(:partition) { Geo::ProjectUploadReplicator }
+    let(:legacy_enabled) { false }
+    let(:zero_counts) do
+      { registry_count: 0, synced_count: 0, failed_count: 0, verified_count: 0, verification_failed_count: 0 }
+    end
+
+    let(:geo_node_status) do
+      build(:geo_node_status, geo_node: current_node,
+        uploads_registry_count: 40, uploads_synced_count: 30, uploads_failed_count: 3,
+        uploads_verified_count: 24, uploads_verification_failed_count: 2)
+    end
+
+    before do
+      stub_const('Gitlab::Geo::REPLICATOR_CLASSES', [Geo::UploadReplicator, partition])
+      allow(Geo::UploadReplicator).to receive_messages(replication_enabled?: legacy_enabled,
+        verification_enabled?: legacy_enabled)
+      allow(partition).to receive_messages(replication_enabled?: true, verification_enabled?: true,
+        registry_counts: zero_counts)
+    end
+
+    it 'prints the replication aggregate row' do
+      expect { geo_node_status_check.print_replication_verification_status }
+        .to output(%r{^\s*Uploads replicated: .*failed 3.* / succeeded 30 / total 40 \(75%\)}).to_stdout
+    end
+
+    it 'prints the verification aggregate row' do
+      expect { geo_node_status_check.print_replication_verification_status }
+        .to output(%r{^\s*Uploads verified: .*failed 2.* / succeeded 24 / total 40 \(60%\)}).to_stdout
+    end
+
+    context 'when the legacy replicator is enabled' do
+      let(:legacy_enabled) { true }
+
+      before do
+        allow(Geo::UploadReplicator).to receive(:registry_counts).and_return(zero_counts)
+      end
+
+      it 'prints only the legacy rows' do
+        expect { geo_node_status_check.print_replication_verification_status }
+          .to output(%r{^\s*Uploads replicated: .*succeeded 0 / total 0}).to_stdout
+      end
+
+      it 'does not print the aggregate values' do
+        expect { geo_node_status_check.print_replication_verification_status }
+          .not_to output(/total 40/).to_stdout
+      end
+    end
+
+    describe 'registry count queries' do
+      let(:legacy_enabled) { false }
+      let(:old_methods) do
+        %i[registry_count synced_count failed_count verified_count verification_failed_count]
+      end
+
+      before do
+        allow(Gitlab::Geo).to receive_messages(
+          replication_enabled_replicator_classes: [partition],
+          verification_enabled_replicator_classes: [partition])
+      end
+
+      it 'counts each replicator once across both sections when the flag is enabled', :aggregate_failures do
+        expect(partition).to receive(:registry_counts).once.and_return(zero_counts)
+        old_methods.each { |method| expect(partition).not_to receive(method) }
+
+        expect { geo_node_status_check.print_replication_verification_status }.to output(/replicated/).to_stdout
+      end
+
+      context 'when the flag is disabled' do
+        before do
+          stub_feature_flags(geo_single_pass_registry_counts: false)
+        end
+
+        it 'uses the individual count methods', :aggregate_failures do
+          expect(partition).not_to receive(:registry_counts)
+          old_methods.each { |method| expect(partition).to receive(method).at_least(:once).and_return(0) }
+
+          expect { geo_node_status_check.print_replication_verification_status }.to output(/replicated/).to_stdout
+        end
+      end
+    end
+
+    context 'when no partition is enabled' do
+      before do
+        allow(partition).to receive_messages(replication_enabled?: false, verification_enabled?: false)
+      end
+
+      it 'prints no uploads row' do
+        expect { geo_node_status_check.print_replication_verification_status }
+          .not_to output(/Uploads/).to_stdout
+      end
+    end
+  end
 end

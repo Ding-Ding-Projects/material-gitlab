@@ -6,7 +6,7 @@ RSpec.describe 'Project Environments query', feature_category: :continuous_deliv
   include GraphqlHelpers
 
   let_it_be(:group) { create(:group, :private) }
-  let_it_be(:project) { create(:project, :private, :repository, group: group) }
+  let_it_be(:project) { create(:project, :private, :small_repo, group: group) }
   let_it_be(:environment) { create(:environment, project: project) }
   let_it_be(:developer) { create(:user, developer_of: project) }
   let_it_be(:guest) { create(:user, guest_of: project) }
@@ -125,7 +125,46 @@ RSpec.describe 'Project Environments query', feature_category: :continuous_deliv
       expect(required_approval_count).to eq(0)
     end
 
-    context 'when a specifc user is allowed to deploy' do
+    context 'with a fine-grained personal access token' do
+      let(:boundary_object) { project }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+      let(:protected_environment_path) { [:project, :environment, :protected_environments, :nodes, 0] }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL',
+        [:read_project, :read_environment, :read_protected_environment]
+
+      it_behaves_like 'denying a granular token that only authorizes the parent of a field',
+        [:read_project, :read_environment] do
+        let(:parent_data_path) { %i[project environment] }
+        let(:field_data_path) { protected_environment_path }
+      end
+
+      context 'when the token can read the protected environments of the project' do
+        let(:pat) do
+          create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project),
+            permissions: %w[read_project read_environment read_protected_environment])
+        end
+
+        it 'returns the protected environment', :aggregate_failures do
+          request
+
+          expect(graphql_errors).to be_nil
+          expect(graphql_data_at(*protected_environment_path, :name)).to eq(protected_environment.name)
+        end
+
+        it 'returns its deploy access levels and approval rules', :aggregate_failures do
+          request
+
+          expect(graphql_errors).to be_nil
+          expect(graphql_data_at(*protected_environment_path, :deploy_access_levels, :nodes, :access_level,
+            :string_value)).to contain_exactly('MAINTAINER')
+          expect(graphql_data_at(*protected_environment_path, :approval_rules, :nodes, :access_level,
+            :string_value)).to contain_exactly('DEVELOPER')
+        end
+      end
+    end
+
+    context 'when a specific user is allowed to deploy' do
       let(:deploy_access_levels) { [build(:protected_environment_deploy_access_level, user: deployer)] }
       let(:deployer) { create(:user) }
 
@@ -141,7 +180,7 @@ RSpec.describe 'Project Environments query', feature_category: :continuous_deliv
       end
     end
 
-    context 'when a specifc user is allowed to approve' do
+    context 'when a specific user is allowed to approve' do
       let(:approval_rules) { [build(:protected_environment_approval_rule, user: approver)] }
       let(:approver) { create(:user) }
 
@@ -157,7 +196,7 @@ RSpec.describe 'Project Environments query', feature_category: :continuous_deliv
       end
     end
 
-    context 'when a specifc group is allowed to deploy' do
+    context 'when a specific group is allowed to deploy' do
       let(:deploy_access_levels) { [build(:protected_environment_deploy_access_level, group: deployer)] }
       let(:deployer) { create(:group) }
 
@@ -173,7 +212,7 @@ RSpec.describe 'Project Environments query', feature_category: :continuous_deliv
       end
     end
 
-    context 'when a specifc group is allowed to approve' do
+    context 'when a specific group is allowed to approve' do
       let(:approval_rules) { [build(:protected_environment_approval_rule, group: approver)] }
       let(:approver) { create(:group) }
 
@@ -264,6 +303,58 @@ RSpec.describe 'Project Environments query', feature_category: :continuous_deliv
         subject
 
         expect(graphql_data_at(:project, :environment)).to be_nil
+      end
+    end
+  end
+
+  context 'with a protected environment of the group and a fine-grained personal access token' do
+    let_it_be(:group_developer) { create(:user, developer_of: group) }
+    let_it_be(:production) { create(:environment, :production, project: project) }
+    let_it_be(:group_protected_environment) do
+      create(:protected_environment, :group_level, :maintainers_can_deploy, :maintainers_can_approve, group: group)
+    end
+
+    let(:user) { group_developer }
+    let(:group_scopes) { [] }
+    let(:pat) do
+      create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project),
+        permissions: %w[read_project read_environment read_protected_environment], additional_scopes: group_scopes)
+    end
+
+    let(:query) do
+      graphql_query_for(:project, { full_path: project.full_path },
+        query_graphql_field(:environment, { name: production.name }, protected_environment_fields))
+    end
+
+    let(:protected_environment_fields) do
+      'protectedEnvironments { nodes { name deployAccessLevels { nodes { accessLevel { stringValue } } } ' \
+        'approvalRules { nodes { requiredApprovals } } } }'
+    end
+
+    let(:protected_environments_data) { graphql_data_at(:project, :environment, :protected_environments, :nodes) }
+
+    before do
+      post_graphql(query, token: { personal_access_token: pat })
+    end
+
+    it 'does not return it to a token that reads protected environments of the project only', :aggregate_failures do
+      expect(graphql_errors).to be_nil
+      expect(graphql_data_at(:project, :environment)).to be_present
+      expect(protected_environments_data).to be_empty
+    end
+
+    context 'when the token can read protected environments of the group' do
+      let(:group_scopes) do
+        [{ boundary: ::Authz::Boundary.for(group), permissions: %w[read_protected_environment] }]
+      end
+
+      it 'returns the protected environment of the group with its access levels and rules', :aggregate_failures do
+        expect(graphql_errors).to be_nil
+        expect(protected_environments_data).to contain_exactly({
+          'name' => group_protected_environment.name,
+          'deployAccessLevels' => { 'nodes' => [{ 'accessLevel' => { 'stringValue' => 'MAINTAINER' } }] },
+          'approvalRules' => { 'nodes' => [{ 'requiredApprovals' => 1 }] }
+        })
       end
     end
   end

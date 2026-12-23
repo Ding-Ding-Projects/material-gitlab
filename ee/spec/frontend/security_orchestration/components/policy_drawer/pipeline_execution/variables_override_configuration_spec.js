@@ -4,7 +4,7 @@ import VariablesOverrideConfiguration from 'ee/security_orchestration/components
 import ToggleList from 'ee/security_orchestration/components/scope/toggle_list.vue';
 import { DEFAULT_VARIABLES_OVERRIDE_STATE } from 'ee/security_orchestration/components/policy_editor/pipeline_execution/constants';
 
-describe('VariablesOverrideList', () => {
+describe('VariablesOverrideConfiguration', () => {
   let wrapper;
 
   const createComponent = (props = {}) => {
@@ -25,16 +25,20 @@ describe('VariablesOverrideList', () => {
       createComponent();
     });
 
-    it('does not render accordion when there are no exceptions', () => {
-      expect(findAccordion().exists()).toBe(false);
-      expect(findStatusHeader().text()).toBe(
-        'Settings from outside of the policy cannot override variables when the policy runs.',
-      );
-      expect(findToggleList().exists()).toBe(false);
+    describe('when there are no exceptions', () => {
+      it('does not render accordion', () => {
+        expect(findAccordion().exists()).toBe(false);
+        expect(findStatusHeader().text()).toBe(
+          'Settings from outside of the policy cannot override variables when the policy runs.',
+        );
+        expect(findToggleList().exists()).toBe(false);
+      });
     });
 
-    it('uses DEFAULT_VARIABLES_OVERRIDE_STATE when no props are provided', () => {
-      expect(wrapper.props('variablesOverride')).toEqual(DEFAULT_VARIABLES_OVERRIDE_STATE);
+    describe('when no props are provided', () => {
+      it('uses DEFAULT_VARIABLES_OVERRIDE_STATE', () => {
+        expect(wrapper.props('variablesOverride')).toEqual(DEFAULT_VARIABLES_OVERRIDE_STATE);
+      });
     });
   });
 

@@ -17,7 +17,7 @@ describe('RunnerMaintenanceNoteDetail', () => {
         ...props,
       },
       provide: {
-        glFeatures: { runnerMaintenanceNote: true },
+        glLicensedFeatures: { runnerMaintenanceNote: true },
       },
       ...options,
     });
@@ -58,9 +58,21 @@ describe('RunnerMaintenanceNoteDetail', () => {
     });
   });
 
+  describe('when runner_maintenance_note_for_namespace is enabled', () => {
+    it('note is present', () => {
+      createComponent({
+        provide: {
+          glLicensedFeatures: { runnerMaintenanceNoteForNamespace: true },
+        },
+      });
+
+      expect(findRunnerDetail().exists()).toBe(true);
+    });
+  });
+
   describe('when runner_maintenance_note is disabled', () => {
     const provide = {
-      glFeatures: { runnerMaintenanceNote: false },
+      glLicensedFeatures: { runnerMaintenanceNote: false },
     };
 
     it('note is not present', () => {

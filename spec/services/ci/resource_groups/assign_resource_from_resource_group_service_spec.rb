@@ -15,7 +15,7 @@ RSpec.describe Ci::ResourceGroups::AssignResourceFromResourceGroupService, featu
   end
 
   describe '#execute' do
-    subject { service.execute(resource_group) }
+    subject(:execute) { service.execute(resource_group) }
 
     let(:resource_group) { create(:ci_resource_group, project: project) }
     let!(:ci_build) { create(:ci_build, :waiting_for_resource, project: project, user: user, resource_group: resource_group) }
@@ -27,7 +27,7 @@ RSpec.describe Ci::ResourceGroups::AssignResourceFromResourceGroupService, featu
           .with(a_hash_including(:build, :project, :namespace))
           .and_call_original
 
-        subject
+        execute
 
         expect(ci_build.reload).to be_pending
         expect(ci_build.resource).to be_present
@@ -49,7 +49,7 @@ RSpec.describe Ci::ResourceGroups::AssignResourceFromResourceGroupService, featu
         it 'has a build waiting for resource and does not track the internal event', :aggregate_failures do
           expect(Gitlab::InternalEvents).not_to receive(:track_event)
 
-          subject
+          execute
 
           expect(ci_build.reload).to be_waiting_for_resource
         end
@@ -62,7 +62,7 @@ RSpec.describe Ci::ResourceGroups::AssignResourceFromResourceGroupService, featu
         end
 
         it 'has a pending build' do
-          subject
+          execute
 
           expect(ci_build).to be_pending
         end
@@ -72,7 +72,7 @@ RSpec.describe Ci::ResourceGroups::AssignResourceFromResourceGroupService, featu
         let(:resource_group) { create(:ci_resource_group, process_mode: :oldest_first, project: project) }
 
         it 'requests resource' do
-          subject
+          execute
 
           expect(ci_build.reload).to be_pending
           expect(ci_build.resource).to be_present
@@ -82,7 +82,7 @@ RSpec.describe Ci::ResourceGroups::AssignResourceFromResourceGroupService, featu
           let!(:ci_build_2) { create(:ci_build, :waiting_for_resource, project: project, user: user, resource_group: resource_group) }
 
           it 'requests resource for the job in the oldest pipeline' do
-            subject
+            execute
 
             expect(ci_build.reload).to be_pending
             expect(ci_build.resource).to be_present
@@ -99,11 +99,11 @@ RSpec.describe Ci::ResourceGroups::AssignResourceFromResourceGroupService, featu
               expect(job).to receive(:enqueue_waiting_for_resource).and_call_original
             end
 
-            subject
+            execute
           end
 
           it 'does not change the job status' do
-            subject
+            execute
 
             expect(ci_build.reload).to be_created
             expect(ci_build.resource).to be_nil
@@ -115,7 +115,7 @@ RSpec.describe Ci::ResourceGroups::AssignResourceFromResourceGroupService, featu
         let(:resource_group) { create(:ci_resource_group, process_mode: :newest_first, project: project) }
 
         it 'requests resource' do
-          subject
+          execute
 
           expect(ci_build.reload).to be_pending
           expect(ci_build.resource).to be_present
@@ -125,7 +125,7 @@ RSpec.describe Ci::ResourceGroups::AssignResourceFromResourceGroupService, featu
           let!(:ci_build_2) { create(:ci_build, :waiting_for_resource, project: project, user: user, resource_group: resource_group) }
 
           it 'requests resource for the job in the newest pipeline' do
-            subject
+            execute
 
             expect(ci_build.reload).to be_waiting_for_resource
             expect(ci_build.resource).to be_nil
@@ -142,11 +142,11 @@ RSpec.describe Ci::ResourceGroups::AssignResourceFromResourceGroupService, featu
               expect(job).to receive(:enqueue_waiting_for_resource).and_call_original
             end
 
-            subject
+            execute
           end
 
           it 'does not change the job status' do
-            subject
+            execute
 
             expect(ci_build.reload).to be_created
             expect(ci_build.resource).to be_nil
@@ -159,7 +159,7 @@ RSpec.describe Ci::ResourceGroups::AssignResourceFromResourceGroupService, featu
           parallel_num = 4
 
           blocks = Array.new(parallel_num).map do
-            -> { subject }
+            -> { execute }
           end
 
           run_parallel(blocks)
@@ -174,7 +174,7 @@ RSpec.describe Ci::ResourceGroups::AssignResourceFromResourceGroupService, featu
 
         context 'when build is not a deployable' do
           it 'enqueues the build' do
-            subject
+            execute
 
             expect(ci_build.reload).to be_pending
           end
@@ -193,7 +193,7 @@ RSpec.describe Ci::ResourceGroups::AssignResourceFromResourceGroupService, featu
           end
 
           it 'enqueues the build' do
-            subject
+            execute
 
             expect(ci_build.reload).to be_pending
           end
@@ -204,77 +204,12 @@ RSpec.describe Ci::ResourceGroups::AssignResourceFromResourceGroupService, featu
             end
 
             it 'drops the build with a reason of `failed_outdated_deployment_job`' do
-              subject
+              execute
 
               ci_build.reload
 
               expect(ci_build).to be_failed
               expect(ci_build.failure_reason).to eq 'failed_outdated_deployment_job'
-            end
-          end
-
-          context 'with multiple deployable builds' do
-            before do
-              allow_any_instance_of(Ci::Build).to receive_messages(drop!: true, enqueue_waiting_for_resource: true)
-            end
-
-            it 'avoids N+1 queries when checking outdated deployments' do
-              control_resource_group = create(:ci_resource_group, project: project)
-              control_environment = create(:environment, name: 'control', project: project)
-              create(:ci_resource, resource_group: control_resource_group)
-              create_deploy_job_with_persisted_deployment(
-                user,
-                project,
-                control_resource_group,
-                control_environment.name,
-                'waiting_for_resource'
-              )
-              create_deploy_job_with_persisted_deployment(
-                user,
-                project,
-                control_resource_group,
-                control_environment.name,
-                'success'
-              )
-
-              control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
-                service.execute(control_resource_group)
-              end
-
-              extra_resource_group = create(:ci_resource_group, project: project)
-              extra_environment = create(:environment, name: 'extra', project: project)
-              create_list(:ci_resource, 2, resource_group: extra_resource_group)
-              create_list(:ci_build, 2, :deploy_job,
-                project: project,
-                user: user,
-                resource_group: extra_resource_group,
-                status: 'waiting_for_resource',
-                environment: extra_environment.name) do |deploy_job|
-                create_persisted_deployment(deploy_job, 'created')
-                deploy_job.save!
-              end
-              create_deploy_job_with_persisted_deployment(
-                user,
-                project,
-                extra_resource_group,
-                extra_environment.name,
-                'success'
-              )
-
-              expect { service.execute(extra_resource_group) }
-                .not_to exceed_all_query_limit(control)
-            end
-
-            context 'when resource_group_assignment_preloads is disabled' do
-              before do
-                stub_feature_flags(resource_group_assignment_preloads: false)
-              end
-
-              it 'does not preload last deployments' do
-                expect(::Preloaders::Environments::DeploymentPreloader).not_to receive(:new)
-
-                subject
-              end
             end
           end
         end
@@ -292,7 +227,7 @@ RSpec.describe Ci::ResourceGroups::AssignResourceFromResourceGroupService, featu
         expect_any_instance_of(Ci::Build).not_to receive(:enqueue_waiting_for_resource)
         expect(Ci::ResourceGroups::AssignResourceFromResourceGroupWorker).not_to receive(:perform_in)
 
-        subject
+        execute
 
         expect(ci_build.reload).to be_waiting_for_resource
       end
@@ -306,7 +241,7 @@ RSpec.describe Ci::ResourceGroups::AssignResourceFromResourceGroupService, featu
         it 'releases the stale resource via the resource group and assigns the waiting build' do
           expect(resource_group).to receive(:stale_processables).and_call_original
 
-          subject
+          execute
 
           expect(ci_build.reload).to be_pending
           expect(ci_build.resource).to be_present
@@ -316,7 +251,7 @@ RSpec.describe Ci::ResourceGroups::AssignResourceFromResourceGroupService, featu
   end
 
   def create_deploy_job_with_persisted_deployment(user, project, resource_group, environment_name, status)
-    pipeline = create(:ci_empty_pipeline, project: project, sha: OpenSSL::Digest::SHA256.hexdigest(SecureRandom.hex))
+    pipeline = create(:ci_pipeline, project: project, sha: OpenSSL::Digest::SHA256.hexdigest(SecureRandom.hex))
 
     deploy_job = create(
       :ci_build,

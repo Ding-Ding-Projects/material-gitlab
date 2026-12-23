@@ -2,7 +2,6 @@
 
 module QuickActions
   class InterpretService < BaseContainerService
-    include Gitlab::Utils::StrongMemoize
     include Gitlab::QuickActions::Dsl
     include Gitlab::QuickActions::IssueActions
     include Gitlab::QuickActions::IssuableActions
@@ -39,8 +38,9 @@ module QuickActions
     # Takes a text and interprets the commands that are extracted from it.
     # Returns the content without commands, a hash of changes to be applied to a record
     # and a string containing the execution_message to show to the user.
-    def execute(content, quick_action_target, only: nil)
-      return [content, {}, ''] unless current_user.can?(:use_quick_actions)
+    # Commands in `skip` (`[name, arg]` pairs) are neither checked nor run.
+    def execute(content, quick_action_target, only: nil, skip: [])
+      return [content, {}, ''] unless Ability.allowed?(current_user, :use_quick_actions)
 
       @quick_action_target = quick_action_target
       @updates = {}
@@ -48,36 +48,43 @@ module QuickActions
       @additional_properties = {}
 
       content, commands = extractor.extract_commands(content, only: only)
+      commands -= skip
       extract_updates(commands)
 
       [content, @updates, execution_messages_for(commands), command_names(commands)]
     end
 
-    # Similar to `execute` except also tries to extract any quick actions from original_text,
-    # and if found removes them from the main list of quick actions.
+    # Raises QuickActionsNotAllowedError when the content has quick actions that
+    # the scope validator does not permit. Does not run any command.
+    def check_quick_actions!(content, quick_action_target)
+      return unless Ability.allowed?(current_user, :use_quick_actions)
+
+      @quick_action_target = quick_action_target
+      _, commands = extractor.extract_commands(content)
+      check_quick_actions_availability(command_names(commands))
+    end
+
+    def remove_type_change_success_message(message)
+      %i[type promote_to promote_to_incident promote]
+        .filter_map { |name| success_msg[name] }
+        .uniq
+        .reduce(message) { |text, type_message| text.gsub(type_message, '') }
+        .squish
+    end
+
+    # Similar to `execute`, except that quick actions already in original_text (same command and
+    # argument) are neither checked nor run. All quick actions are removed from the returned content.
     def execute_with_original_text(new_text, quick_action_target, only: nil, original_text: nil)
-      sanitized_new_text, new_command_params, execution_messages, command_names = execute(
-        new_text, quick_action_target, only: only
-      )
+      _, original_commands = extractor.extract_commands(original_text, only: only)
 
-      if original_text
-        _, original_command_params = self.class.new(
-          container: container,
-          current_user: current_user,
-          params: params
-        ).execute(original_text, quick_action_target, only: only)
-
-        new_command_params = (new_command_params.to_a - original_command_params.to_a).to_h if original_command_params
-      end
-
-      [sanitized_new_text, new_command_params, execution_messages, command_names]
+      execute(new_text, quick_action_target, only: only, skip: original_commands)
     end
 
     # Takes a text and interprets the commands that are extracted from it.
     # Returns the content without commands, and array of changes explained.
     # `keep_actions: true` will keep the quick actions in the content.
     def explain(content, quick_action_target, keep_actions: false)
-      return [content, []] unless current_user.can?(:use_quick_actions)
+      return [content, []] unless Ability.allowed?(current_user, :use_quick_actions)
 
       @quick_action_target = quick_action_target
 
@@ -225,7 +232,27 @@ module QuickActions
       end.compact
     end
 
+    def check_quick_actions_availability(command_names)
+      return if skip_quick_actions_check?(command_names)
+      return if params[:scope_validator]&.permit_quick_actions?
+
+      blocked = command_names.reject { |name| allowed_ai_quick_action?(name) }
+      return if blocked.empty?
+
+      raise QuickActionsNotAllowedError, "Quick actions #{blocked.join(', ')} cannot be used with AI workflows or MCP."
+    end
+
+    def allowed_ai_quick_action?(_name)
+      false
+    end
+
+    def skip_quick_actions_check?(command_names)
+      command_names.blank? || params[:scope_validator].blank?
+    end
+
     def extract_updates(commands)
+      check_quick_actions_availability(command_names(commands))
+
       commands.each do |name, arg|
         definition = self.class.definition_by_name(name)
         next unless definition
@@ -261,10 +288,6 @@ module QuickActions
         project: project,
         additional_properties: @additional_properties[quick_action_name]
       )
-    end
-
-    def can?(ability, object)
-      Ability.allowed?(current_user, ability, object)
     end
   end
 end

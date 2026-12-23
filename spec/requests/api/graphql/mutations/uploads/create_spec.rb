@@ -48,6 +48,40 @@ RSpec.describe 'Create an upload', feature_category: :team_planning do
         expect(mutation_response['errors']).to be_empty
       end
 
+      context 'with a 1 MB markdown upload byte budget', :clean_gitlab_redis_rate_limiting do
+        include_context 'with a 1 MB markdown upload byte budget'
+
+        it 'accepts an upload that fits in the remaining budget' do
+          spend_markdown_upload_bytes(1.megabyte - file.size, scope: { user: current_user })
+
+          expect { post_graphql_mutation_with_uploads(mutation, current_user: current_user) }
+            .to change { Upload.count }.by(1)
+          expect(graphql_errors).to be_blank
+        end
+
+        it 'rejects an upload one byte over the remaining budget' do
+          spend_markdown_upload_bytes(1.megabyte - file.size + 1, scope: { user: current_user })
+
+          expect { post_graphql_mutation_with_uploads(mutation, current_user: current_user) }
+            .not_to change { Upload.count }
+          expect_graphql_errors_to_include(::Gitlab::ApplicationRateLimiter.throttled_error_message)
+        end
+
+        context 'when markdown_uploads_rate_limit_enforce is disabled' do
+          before do
+            stub_feature_flags(markdown_uploads_rate_limit_enforce: false)
+          end
+
+          it 'accepts an upload over the budget' do
+            spend_markdown_upload_bytes(1.megabyte, scope: { user: current_user })
+
+            expect { post_graphql_mutation_with_uploads(mutation, current_user: current_user) }
+              .to change { Upload.count }.by(1)
+            expect(graphql_errors).to be_blank
+          end
+        end
+      end
+
       context 'when the upload service fails' do
         let(:current_user) { guest }
 
@@ -74,16 +108,36 @@ RSpec.describe 'Create an upload', feature_category: :team_planning do
     end
   end
 
+  shared_examples 'returning the upload to a granular token' do
+    it 'returns the upload in the payload to a token with create_markdown_upload' do
+      pat = create(:granular_pat, user: developer, boundary: ::Authz::Boundary.for(boundary_object),
+        permissions: :create_markdown_upload)
+      authz_mutation = graphql_mutation(:uploadCreate, params, 'upload { id } errors')
+      upload_params = mutation_to_apollo_uploads_param(authz_mutation, files: file_paths_in_mutation(authz_mutation))
+
+      workhorse_post_with_file(
+        api('/', version: 'graphql', personal_access_token: pat),
+        params: upload_params,
+        file_key: '1'
+      )
+
+      expect(graphql_errors).to be_nil
+      expect(mutation_response).to eq('upload' => { 'id' => Upload.last.to_global_id.to_s }, 'errors' => [])
+    end
+  end
+
   context 'when uploading to a project' do
     let(:extra_params) { { project_path: project.full_path } }
 
     it_behaves_like 'upload creation'
 
+    it_behaves_like 'returning the upload to a granular token' do
+      let(:boundary_object) { project }
+    end
+
     it_behaves_like 'authorizing granular token permissions for GraphQL', :create_markdown_upload do
       let(:user) { developer }
       let(:boundary_object) { project }
-      # Scalar payload fields only: the `upload` field resolves to `FileUpload`,
-      # which has no granular token directive of its own
       let(:mutation) { graphql_mutation(:uploadCreate, params, 'markdown url errors') }
       let(:request) do
         upload_params = mutation_to_apollo_uploads_param(mutation, files: file_paths_in_mutation(mutation))
@@ -100,17 +154,15 @@ RSpec.describe 'Create an upload', feature_category: :team_planning do
   context 'when uploading to a group' do
     let(:extra_params) { { group_path: group.full_path } }
 
-    before do
-      stub_feature_flags(group_uploads_api: group)
-    end
-
     it_behaves_like 'upload creation'
+
+    it_behaves_like 'returning the upload to a granular token' do
+      let(:boundary_object) { group }
+    end
 
     it_behaves_like 'authorizing granular token permissions for GraphQL', :create_markdown_upload do
       let(:user) { developer }
       let(:boundary_object) { group }
-      # Scalar payload fields only: the `upload` field resolves to `FileUpload`,
-      # which has no granular token directive of its own
       let(:mutation) { graphql_mutation(:uploadCreate, params, 'markdown url errors') }
       let(:request) do
         upload_params = mutation_to_apollo_uploads_param(mutation, files: file_paths_in_mutation(mutation))
@@ -119,25 +171,6 @@ RSpec.describe 'Create an upload', feature_category: :team_planning do
           api('/', version: 'graphql', personal_access_token: pat),
           params: upload_params,
           file_key: '1'
-        )
-      end
-    end
-
-    context 'when feature flag is disabled' do
-      let(:current_user) { guest }
-
-      before do
-        stub_feature_flags(group_uploads_api: false)
-      end
-
-      it 'returns a resource not available error' do
-        post_graphql_mutation_with_uploads(mutation, current_user: current_user)
-
-        expect(graphql_errors).to include(
-          a_hash_including(
-            'message' => "The resource that you are attempting to access does not exist " \
-              "or you don't have permission to perform this action"
-          )
         )
       end
     end

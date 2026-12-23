@@ -20,7 +20,6 @@ describe('EE - DastProfilesList', () => {
         tableLabel: 'Profiles Table',
         fields: [{ key: 'profileName' }, { key: 'targetUrl' }, { key: 'validationStatus' }],
         noProfilesMessage: 'no profiles created yet',
-        hasMorePages: false,
         profilesPerPage: 10,
         errorMessage: '',
         errorDetails: [],
@@ -175,7 +174,7 @@ describe('EE - DastProfilesList', () => {
           expect(getLoadMoreButton().exists()).toBe(true);
         });
 
-        it('emits "load-more-profiles" when the load-more button is clicked', async () => {
+        it('emits "load-more-profiles" on load-more button click', async () => {
           expect(wrapper.emitted('load-more-profiles')).toBe(undefined);
 
           await getLoadMoreButton().trigger('click');
@@ -198,7 +197,7 @@ describe('EE - DastProfilesList', () => {
         expect(getDeleteTooltip().attributes('title')).toBe('Delete profile');
       });
 
-      it('opens a modal with the correct title when a delete button is clicked', async () => {
+      it('opens a modal with the correct title on delete button click', async () => {
         expect(getModal().html()).toBe('');
 
         getCurrentProfileDeleteButton().trigger('click');
@@ -210,7 +209,7 @@ describe('EE - DastProfilesList', () => {
         ).not.toBe(null);
       });
 
-      it(`emits "@deleteProfile" with the right payload when the modal's primary action is triggered`, async () => {
+      it(`emits "@deleteProfile" with the right payload on the modal's primary action`, async () => {
         expect(wrapper.emitted('delete-profile')).toBe(undefined);
 
         getCurrentProfileDeleteButton().trigger('click');
@@ -261,7 +260,7 @@ describe('EE - DastProfilesList', () => {
       createFullComponent({ propsData: { profiles: policySiteProfiles } });
       const disabledRow = getAllTableRows()[0];
       const deleteButton = getDeleteButtonWithin(disabledRow);
-      expect(deleteButton.attributes('disabled')).toBeDefined();
+      expect(deleteButton.attributes('aria-disabled')).toBe('true');
     });
 
     it('shows the correct tooltip text', () => {

@@ -258,7 +258,7 @@ RSpec.describe 'ActiveRecord::GitlabPatches::Partitioning::Associations::Preload
         LEFT OUTER JOIN \"jobs\" ON \"jobs\".\"partition_id\" IS NOT NULL
         AND \"jobs\".\"pipeline_id\" = \"pipelines\".\"id\"
         AND \"jobs\".\"partition_id\" = \"pipelines\".\"partition_id\"
-        LEFT OUTER JOIN \"metadata\" ON \"metadata\".\"test_flag\" = 1
+        LEFT OUTER JOIN \"metadata\" ON \"metadata\".\"test_flag\" = #{ActiveRecord::Base.connection.quote(true)}
         AND \"metadata\".\"partition_id\" IS NOT NULL
         AND \"metadata\".\"job_id\" = \"jobs\".\"id\"
         AND \"metadata\".\"partition_id\" = \"jobs\".\"partition_id\"

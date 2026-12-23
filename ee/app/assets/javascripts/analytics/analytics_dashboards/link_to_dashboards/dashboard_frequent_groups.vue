@@ -15,8 +15,12 @@ export default {
       required: true,
     },
   },
+  data() {
+    return {
+      frecentGroups: undefined,
+    };
+  },
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     frecentGroups: {
       query: currentUserFrecentGroupsQueryWithDashboards,
       debounce: DEBOUNCE_DELAY,

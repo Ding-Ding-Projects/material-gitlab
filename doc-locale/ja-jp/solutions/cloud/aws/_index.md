@@ -5,7 +5,7 @@ info: This page is owned by the Solutions Architecture team.
 title: AWSソリューション
 ---
 
-このドキュメントでは、GitLabをアマゾンウェブサービス（AWS）で活用することに関するソリューションについて説明します。
+このドキュメントでは、Amazon Web Services（AWS）上で、またはAWSと連携させてGitLabを活用するためのソリューションについて説明します。
 
 - [AWSからのGitLabパートナーシップ認定と指定](gitlab_aws_partner_designations.md)
 - [GitLab AWSインテグレーションインデックス](gitlab_aws_integration.md)

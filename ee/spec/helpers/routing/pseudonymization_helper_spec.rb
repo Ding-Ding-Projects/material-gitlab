@@ -4,14 +4,14 @@ require 'spec_helper'
 
 RSpec.describe ::Routing::PseudonymizationHelper do
   let_it_be(:group) { create(:group) }
-  let_it_be(:project) { create(:project, group: group) }
-  let_it_be(:organization) { create(:organization) }
+
+  let(:project) { build_stubbed(:project, group: group) }
+  let(:organization) { build_stubbed(:organization) }
 
   before do
     stub_feature_flags(mask_page_urls: true)
     stub_current_organization(organization)
-    allow(helper).to receive(:group).and_return(group)
-    allow(helper).to receive(:project).and_return(project)
+    allow(helper).to receive_messages(group: group, project: project)
   end
 
   shared_examples 'masked url' do
@@ -24,8 +24,8 @@ RSpec.describe ::Routing::PseudonymizationHelper do
     context 'when project/insights page is loaded' do
       let(:masked_url) { "http://localhost/namespace#{group.id}/project#{project.id}/insights" }
       let(:request) do
-        double(
-          :Request,
+        instance_double(
+          ActionDispatch::Request,
           path_parameters: {
             controller: 'projects/insights',
             action: 'show',
@@ -47,8 +47,8 @@ RSpec.describe ::Routing::PseudonymizationHelper do
     context 'when groups/insights page is loaded' do
       let(:masked_url) { "http://localhost/groups/namespace#{group.id}/-/insights" }
       let(:request) do
-        double(
-          :Request,
+        instance_double(
+          ActionDispatch::Request,
           path_parameters: {
             controller: 'groups/insights',
             action: 'show',
@@ -69,8 +69,8 @@ RSpec.describe ::Routing::PseudonymizationHelper do
     context 'when severity, sortBy, sortDesc is present' do
       let(:masked_url) { "http://localhost/namespace#{group.id}/project#{project.id}/-/security/vulnerability_report?severity=high&sortBy=reportType&sortDesc=false&state=all" }
       let(:request) do
-        double(
-          :Request,
+        instance_double(
+          ActionDispatch::Request,
           path_parameters: {
             controller: 'projects/security/vulnerability_report',
             action: 'index',
@@ -92,8 +92,8 @@ RSpec.describe ::Routing::PseudonymizationHelper do
     context 'when _gl, glm_content and gml_source is present' do
       let(:masked_url) { "http://localhost/namespace#{group.id}/project#{project.id}/-/security/vulnerability_report?_gl=foobar&glm_content=register&glm_source=gitlab.com" }
       let(:request) do
-        double(
-          :Request,
+        instance_double(
+          ActionDispatch::Request,
           path_parameters: {
             controller: 'projects/security/vulnerability_report',
             action: 'index',
@@ -119,8 +119,8 @@ RSpec.describe ::Routing::PseudonymizationHelper do
       end
 
       let(:request) do
-        double(
-          :Request,
+        instance_double(
+          ActionDispatch::Request,
           path_parameters: {
             controller: 'projects/security/vulnerability_report',
             action: 'index',
@@ -145,8 +145,8 @@ RSpec.describe ::Routing::PseudonymizationHelper do
       let(:masked_url) { "http://localhost/o/organization#{organization.id}/-/activity" }
 
       let(:request) do
-        double(
-          :Request,
+        instance_double(
+          ActionDispatch::Request,
           path_parameters: {
             controller: 'organizations/organizations',
             action: 'activity',

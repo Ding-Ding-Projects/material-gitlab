@@ -18,7 +18,7 @@ module GitlabSubscriptions
         if authorized_self_managed?
           SelfManaged::StatusWidgetPresenter.new(::License.current, user: user) # rubocop:disable CodeReuse/Presenter -- we use it in this coordinator class
         elsif authorized_gitlab_com?
-          gitlab_com_presenter
+          GitlabCom::StatusWidgetPresenter.new(namespace, user: user) # rubocop:disable CodeReuse/Presenter -- we use it in this coordinator class
         else
           {}.tap { |h| h.define_singleton_method(:attributes) { self } }
         end
@@ -32,22 +32,6 @@ module GitlabSubscriptions
         namespace.present? &&
           ::Gitlab::Saas.feature_available?(:subscriptions_trials) &&
           Ability.allowed?(user, :admin_namespace, namespace)
-      end
-
-      def gitlab_com_presenter
-        widget_presenter = GitlabCom::StatusWidgetPresenter.new(namespace, user: user) # rubocop:disable CodeReuse/Presenter -- we use it in this coordinator class
-        duo_enterprise_presenter = DuoEnterpriseStatusWidgetPresenter.new(namespace, user: user) # rubocop:disable CodeReuse/Presenter -- we use it in this coordinator class
-        duo_pro_presenter = DuoProStatusWidgetPresenter.new(namespace, user: user) # rubocop:disable CodeReuse/Presenter -- we use it in this coordinator class
-
-        if widget_presenter.eligible_for_widget?
-          widget_presenter
-        elsif duo_enterprise_presenter.eligible_for_widget?
-          duo_enterprise_presenter
-        elsif duo_pro_presenter.eligible_for_widget?
-          duo_pro_presenter
-        else
-          {}.tap { |h| h.define_singleton_method(:attributes) { self } }
-        end
       end
     end
   end

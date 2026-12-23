@@ -13,20 +13,28 @@ describe('IssueWeight', () => {
   const findWorkItemAttribute = () => wrapper.findComponent(WorkItemAttribute);
 
   describe('weight text', () => {
-    it('shows 0 when weight is 0', () => {
-      wrapper = mountIssueWeight({
-        weight: 0,
+    describe('when weight is 0', () => {
+      beforeEach(() => {
+        wrapper = mountIssueWeight({
+          weight: 0,
+        });
       });
 
-      expect(findWorkItemAttribute().props('title')).toBe('0');
+      it('shows 0', () => {
+        expect(findWorkItemAttribute().props('title')).toBe('0');
+      });
     });
 
-    it('shows 5 when weight is 5', () => {
-      wrapper = mountIssueWeight({
-        weight: 5,
+    describe('when weight is 5', () => {
+      beforeEach(() => {
+        wrapper = mountIssueWeight({
+          weight: 5,
+        });
       });
 
-      expect(findWorkItemAttribute().props('title')).toBe('5');
+      it('shows 5', () => {
+        expect(findWorkItemAttribute().props('title')).toBe('5');
+      });
     });
   });
 

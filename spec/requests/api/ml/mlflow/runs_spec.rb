@@ -10,7 +10,7 @@ RSpec.describe API::Ml::Mlflow::Runs, feature_category: :mlops do
     create(:ml_experiments, :with_metadata, project: project)
   end
 
-  let_it_be(:candidate) do
+  let_it_be(:candidate, reload: true) do
     create(:ml_candidates,
       :with_metrics_and_params, :with_metadata,
       user: experiment.user, start_time: 1234, experiment: experiment, project: project)
@@ -89,6 +89,8 @@ RSpec.describe API::Ml::Mlflow::Runs, feature_category: :mlops do
 
     let(:request) { post api(route), params: params, headers: headers }
 
+    it_behaves_like 'MLflow|tracks the internal event', 'create_mlflow_run'
+
     it 'creates the run', :aggregate_failures do
       expected_properties = {
         'experiment_id' => params[:experiment_id],
@@ -107,6 +109,52 @@ RSpec.describe API::Ml::Mlflow::Runs, feature_category: :mlops do
           'params' => [],
           'tags' => [{ 'key' => 'hello', 'value' => 'world' }]
         })
+    end
+
+    it_behaves_like 'MLflow|an endpoint that validates tags' do
+      let(:created_tags) { experiment.candidates.order(:id).last.metadata.pluck(:name, :value) }
+    end
+
+    describe 'tags limit' do
+      let(:params) do
+        { experiment_id: experiment.iid.to_s, tags: Array.new(tags_count) { |i| { key: "tag#{i}", value: 'v' } } }
+      end
+
+      let(:request) { post api(route), params: params, headers: headers, as: :json }
+
+      context 'when tags are at the limit' do
+        let(:tags_count) { 1000 }
+
+        it 'creates the run with every tag', :aggregate_failures do
+          is_expected.to have_gitlab_http_status(:ok)
+          expect(json_response['run']['data']['tags'].size).to eq(1000)
+        end
+      end
+
+      context 'when tags are over the limit' do
+        let(:tags_count) { 1001 }
+
+        it 'rejects the request without creating a run', :aggregate_failures do
+          expect { api_response }.not_to change { experiment.candidates.count }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response).to eq(
+            'error_code' => 'INVALID_PARAMETER_VALUE',
+            'message' => 'A request can contain at most 1000 tags. Got 1001 tags.'
+          )
+        end
+
+        context 'when mlflow_enforce_request_limits is disabled' do
+          before do
+            stub_feature_flags(mlflow_enforce_request_limits: false)
+          end
+
+          it 'creates the run with every tag', :aggregate_failures do
+            is_expected.to have_gitlab_http_status(:ok)
+            expect(json_response['run']['data']['tags'].size).to eq(1001)
+          end
+        end
+      end
     end
 
     it_behaves_like 'authorizing granular token permissions', :create_ml_flow_run do
@@ -160,17 +208,17 @@ RSpec.describe API::Ml::Mlflow::Runs, feature_category: :mlops do
       expect(json_response['run']).to include(
         'info' => hash_including(**expected_properties),
         'data' => {
-          'metrics' => [
+          'metrics' => contain_exactly(
             hash_including('key' => candidate.metrics[0].name),
             hash_including('key' => candidate.metrics[1].name)
-          ],
+          ),
           'params' => [
             { 'key' => candidate.params[0].name, 'value' => candidate.params[0].value },
             { 'key' => candidate.params[1].name, 'value' => candidate.params[1].value }
           ],
           'tags' => [
-            { 'key' => candidate.metadata[0].name,  'value' => candidate.metadata[0].value },
-            { 'key' => candidate.metadata[1].name,  'value' => candidate.metadata[1].value }
+            { 'key' => candidate.metadata[0].name, 'value' => candidate.metadata[0].value },
+            { 'key' => candidate.metadata[1].name, 'value' => candidate.metadata[1].value }
           ]
         })
     end
@@ -191,6 +239,18 @@ RSpec.describe API::Ml::Mlflow::Runs, feature_category: :mlops do
 
       it 'gets a run including a valid artifact_uri' do
         expect(json_response['run']['info']['artifact_uri']).to eql("http://www.example.com/gitlab/root/api/v4/projects/#{project_id}/packages/ml_models/candidate:#{candidate.iid}/files/")
+      end
+    end
+
+    context 'when read_ml_candidate_latest_metrics is enabled' do
+      let_it_be(:stored_metric) { create(:ml_candidate_latest_metrics, metric: candidate.metrics.first) }
+
+      include_context 'with the latest ML run metrics read from their table'
+
+      it 'returns the stored latest metrics' do
+        expect(json_response.dig('run', 'data', 'metrics')).to contain_exactly(
+          hash_including('key' => stored_metric.name, 'value' => stored_metric.value)
+        )
       end
     end
 
@@ -233,9 +293,88 @@ RSpec.describe API::Ml::Mlflow::Runs, feature_category: :mlops do
 
     let(:request) { post api(route), params: params, headers: headers }
 
+    context 'when read_ml_candidate_latest_metrics is enabled' do
+      using RSpec::Parameterized::TableSyntax
+
+      let_it_be(:candidate_without_metric) { create(:ml_candidates, experiment: search_experiment, user: nil) }
+      let_it_be(:stored_metrics) do
+        [first_candidate, second_candidate, third_candidate].each do |run|
+          create(:ml_candidate_latest_metrics, metric: run.metrics.first)
+        end
+      end
+
+      let(:params) { default_params.merge('max_results' => 10) }
+      let(:run_ids) { json_response['runs'].map { |run| run.dig('info', 'run_id') } }
+
+      include_context 'with the latest ML run metrics read from their table'
+
+      where(:order_by, :expected_order) do
+        'metrics.metric1 DESC' | %i[third_candidate first_candidate second_candidate candidate_without_metric]
+        'metrics.metric1 ASC'  | %i[second_candidate first_candidate third_candidate candidate_without_metric]
+      end
+
+      with_them do
+        it 'orders by the stored value and returns the runs without the metric last' do
+          expect(run_ids).to eq(expected_order.map { |name| public_send(name).eid })
+        end
+      end
+    end
+
     it 'searches runs for a project', :aggregate_failures do
       is_expected.to have_gitlab_http_status(:ok)
       is_expected.to match_response_schema('ml/search_runs')
+    end
+
+    shared_examples 'a runs search with constant queries' do
+      it_behaves_like 'MLflow|a request with constant queries' do
+        let_it_be(:runs_experiment) { create(:ml_experiments, project: project) }
+
+        def create_run
+          create(:ml_candidates, :with_metrics_and_params, :with_metadata,
+            experiment: runs_experiment, project: project, user: developer).tap do |run|
+            run.metrics.each { |metric| create(:ml_candidate_latest_metrics, metric: metric) }
+          end
+        end
+
+        def perform_request
+          post api(route), params: { experiment_ids: [runs_experiment.iid], max_results: 1000 }, headers: headers
+        end
+
+        def add_records
+          create_run
+          create_run
+        end
+
+        def rendered_count
+          Gitlab::Json.parse(response.body)['runs'].size
+        end
+
+        before do
+          create_run
+        end
+      end
+    end
+
+    it_behaves_like 'a runs search with constant queries'
+
+    context 'when read_ml_candidate_latest_metrics is enabled for the run search' do
+      include_context 'with the latest ML run metrics read from their table'
+
+      it_behaves_like 'a runs search with constant queries'
+    end
+
+    it_behaves_like 'MLflow|tracks the internal event', 'search_mlflow_runs', { label: 'column' }
+
+    context 'when ordering by a metric' do
+      let(:order_by) { 'metrics.metric1 DESC' }
+
+      it_behaves_like 'MLflow|tracks the internal event', 'search_mlflow_runs', { label: 'metric' }
+    end
+
+    context 'when ordering by an unsupported attribute' do
+      let(:order_by) { 'attributes.start_time DESC' }
+
+      it_behaves_like 'MLflow|tracks the internal event', 'search_mlflow_runs', { label: 'none' }
     end
 
     it_behaves_like 'authorizing granular token permissions', :read_ml_flow_run do
@@ -245,6 +384,8 @@ RSpec.describe API::Ml::Mlflow::Runs, feature_category: :mlops do
         post api(route, personal_access_token: pat), params: params
       end
     end
+
+    it_behaves_like 'MLflow|an endpoint that validates pagination parameters'
 
     describe 'pagination and ordering' do
       RSpec.shared_examples 'a paginated search runs request with order' do
@@ -277,7 +418,7 @@ RSpec.describe API::Ml::Mlflow::Runs, feature_category: :mlops do
       end
 
       context 'when order by column is provided', 'and column exists' do
-        let(:order_by) { 'name ASC'  }
+        let(:order_by) { 'name ASC' }
         let(:expected_order) { [second_candidate, third_candidate, first_candidate] }
 
         it_behaves_like 'a paginated search runs request with order'
@@ -297,6 +438,28 @@ RSpec.describe API::Ml::Mlflow::Runs, feature_category: :mlops do
         it_behaves_like 'a paginated search runs request with order'
       end
 
+      context 'when order by metric ascending is provided' do
+        let(:order_by) { 'metrics.metric1 ASC' }
+        let(:expected_order) { [second_candidate, first_candidate, third_candidate] }
+
+        it_behaves_like 'a paginated search runs request with order'
+      end
+
+      context 'when the page token holds a null metric value' do
+        let(:order_by) { 'metrics.metric1' }
+        let(:params) do
+          # The metric sort is `nulls_last`, so a cursor can carry a null metric value.
+          cursor = { 'id' => first_candidate.id.to_s, '_kd' => 'n', 'metric_value' => nil }
+          default_params.merge('page_token' => Base64.urlsafe_encode64(Gitlab::Json.dump(cursor)))
+        end
+
+        it 'accepts the token and returns the runs after the cursor', :aggregate_failures do
+          is_expected.to have_gitlab_http_status(:ok)
+          expect(json_response['runs']).to be_empty
+          expect(json_response['next_page_token']).to be_nil
+        end
+      end
+
       context 'when order by metric is provided', 'and metric does not exist' do
         let(:order_by) { 'metrics.something' }
 
@@ -310,6 +473,144 @@ RSpec.describe API::Ml::Mlflow::Runs, feature_category: :mlops do
         let(:expected_order) { default_order }
 
         it_behaves_like 'a paginated search runs request with order'
+      end
+
+      context 'when order_by is an empty string' do
+        let(:order_by) { '' }
+        let(:expected_order) { default_order }
+
+        it_behaves_like 'a paginated search runs request with order'
+      end
+
+      context 'when order by a metric name with a dot or a space' do
+        before_all do
+          { first_candidate => [0.9, 0.5], second_candidate => [0.5, 0.9], third_candidate => [0.1, 0.1] }
+            .each do |run, (dotted_value, spaced_value)|
+              run.metrics.create!(name: 'val.loss', value: dotted_value)
+              run.metrics.create!(name: 'val loss', value: spaced_value)
+            end
+        end
+
+        where(:order_by, :expected_names) do
+          [
+            ['metrics.val.loss DESC', %i[first_candidate second_candidate third_candidate]],
+            [['metrics.val.loss DESC'], %i[first_candidate second_candidate third_candidate]],
+            [['metrics.`val loss` DESC'], %i[second_candidate first_candidate third_candidate]]
+          ]
+        end
+
+        with_them do
+          let(:expected_order) { expected_names.map { |name| public_send(name) } }
+
+          it_behaves_like 'a paginated search runs request with order'
+        end
+      end
+
+      context 'when order_by is a list' do
+        shared_examples 'an invalid order_by list' do |message|
+          it 'is Bad Request', :aggregate_failures do
+            is_expected.to have_gitlab_http_status(:bad_request)
+            expect(json_response).to include('error_code' => 'INVALID_PARAMETER_VALUE', 'message' => message)
+          end
+        end
+
+        context 'with a column' do
+          let(:order_by) { ['name ASC'] }
+          let(:expected_order) { [second_candidate, third_candidate, first_candidate] }
+
+          it_behaves_like 'a paginated search runs request with order'
+        end
+
+        context 'with a metric' do
+          let(:order_by) { ['metrics.metric1 ASC'] }
+          let(:expected_order) { [second_candidate, first_candidate, third_candidate] }
+
+          it_behaves_like 'a paginated search runs request with order'
+        end
+
+        context 'with an MLflow column name' do
+          where(:order_by) do
+            [
+              [['run_name ASC']],
+              [['attributes.run_name ASC']],
+              [['Name ASC']]
+            ]
+          end
+
+          with_them do
+            let(:expected_order) { [second_candidate, third_candidate, first_candidate] }
+
+            it_behaves_like 'a paginated search runs request with order'
+          end
+
+          context 'with start_time' do
+            let(:order_by) { ['attributes.start_time DESC'] }
+            let(:expected_order) { default_order }
+
+            it_behaves_like 'a paginated search runs request with order'
+          end
+        end
+
+        context 'with several entries' do
+          let(:order_by) { ['metrics.metric1', 'name ASC'] }
+          let(:expected_order) { [third_candidate, first_candidate, second_candidate] }
+
+          it_behaves_like 'a paginated search runs request with order'
+        end
+
+        context 'with a JSON body as sent by the MLflow client' do
+          let(:order_by) { ['metrics.metric1 DESC'] }
+          let(:request) { post api(route), params: params, headers: headers, as: :json }
+
+          it 'orders by the first entry and pages with the token', :aggregate_failures do
+            is_expected.to have_gitlab_http_status(:ok)
+            expect(json_response['runs'].map { |run| run['info']['run_id'] })
+              .to eq([third_candidate.eid, first_candidate.eid])
+
+            post api(route), params: params.merge('page_token' => json_response['next_page_token']),
+              headers: headers, as: :json
+
+            second_page = Gitlab::Json.parse(response.body)
+            expect(second_page['runs'].map { |run| run['info']['run_id'] }).to eq([second_candidate.eid])
+            expect(second_page['next_page_token']).to be_nil
+          end
+        end
+
+        context 'when the list is empty' do
+          let(:order_by) { [] }
+          let(:request) { post api(route), params: params, headers: headers, as: :json }
+
+          it 'uses the default order', :aggregate_failures do
+            is_expected.to have_gitlab_http_status(:ok)
+            expect(json_response['runs'].map { |run| run['info']['run_id'] })
+              .to eq([third_candidate.eid, second_candidate.eid])
+          end
+        end
+
+        context 'with an empty entry' do
+          let(:order_by) { [''] }
+          let(:request) { post api(route), params: params, headers: headers, as: :json }
+
+          it_behaves_like 'an invalid order_by list', 'order_by entries must not be empty'
+        end
+
+        context 'with a blank metric name' do
+          let(:order_by) { ['metrics.`` DESC'] }
+
+          it_behaves_like 'an invalid order_by list', 'Unsupported order_by column: metrics.``'
+        end
+
+        context 'with an unsupported column' do
+          let(:order_by) { ['something DESC'] }
+
+          it_behaves_like 'an invalid order_by list', 'Unsupported order_by column: something'
+        end
+
+        context 'with a parameter' do
+          let(:order_by) { ['params.something'] }
+
+          it_behaves_like 'an invalid order_by list', 'Unsupported order_by column: params.something'
+        end
       end
     end
 
@@ -390,6 +691,8 @@ RSpec.describe API::Ml::Mlflow::Runs, feature_category: :mlops do
     let(:default_params) { { run_id: candidate.eid.to_s, key: 'some_key', value: 10.0, timestamp: Time.now.to_i } }
     let(:request) { post api(route), params: params, headers: headers }
 
+    it_behaves_like 'MLflow|tracks the internal event', 'log_mlflow_run_data', { label: 'log_metric', value: 1 }
+
     it 'logs the metric', :aggregate_failures do
       is_expected.to have_gitlab_http_status(:ok)
       expect(json_response).to be_empty
@@ -405,6 +708,15 @@ RSpec.describe API::Ml::Mlflow::Runs, feature_category: :mlops do
     end
 
     describe 'Error Cases' do
+      context 'when the metric is invalid' do
+        let(:params) { default_params.merge(key: 'a' * 251) }
+
+        it 'does not track the event', :aggregate_failures do
+          expect { api_response }.not_to trigger_internal_events('log_mlflow_run_data')
+          expect(api_response).to have_gitlab_http_status(:bad_request)
+        end
+      end
+
       it_behaves_like 'MLflow|shared error cases'
       it_behaves_like 'MLflow|Requires api scope and write permission'
       it_behaves_like 'MLflow|run_id param error cases'
@@ -416,6 +728,8 @@ RSpec.describe API::Ml::Mlflow::Runs, feature_category: :mlops do
     let(:route) { "/projects/#{project_id}/ml/mlflow/api/2.0/mlflow/runs/log-parameter" }
     let(:default_params) { { run_id: candidate.eid.to_s, key: 'some_key', value: 'value' } }
     let(:request) { post api(route), params: params, headers: headers }
+
+    it_behaves_like 'MLflow|tracks the internal event', 'log_mlflow_run_data', { label: 'log_parameter', value: 1 }
 
     it 'logs the parameter', :aggregate_failures do
       is_expected.to have_gitlab_http_status(:ok)
@@ -436,6 +750,10 @@ RSpec.describe API::Ml::Mlflow::Runs, feature_category: :mlops do
         let(:params) { default_params.tap { |p| p[:key] = candidate.params[0].name } }
 
         it_behaves_like 'MLflow|Bad Request'
+
+        it 'does not track the event' do
+          expect { api_response }.not_to trigger_internal_events('log_mlflow_run_data')
+        end
       end
 
       it_behaves_like 'MLflow|shared error cases'
@@ -449,6 +767,8 @@ RSpec.describe API::Ml::Mlflow::Runs, feature_category: :mlops do
     let(:route) { "/projects/#{project_id}/ml/mlflow/api/2.0/mlflow/runs/set-tag" }
     let(:default_params) { { run_id: candidate.eid.to_s, key: 'some_key', value: 'value' } }
     let(:request) { post api(route), params: params, headers: headers }
+
+    it_behaves_like 'MLflow|tracks the internal event', 'log_mlflow_run_data', { label: 'set_tag', value: 1 }
 
     it 'logs the tag', :aggregate_failures do
       is_expected.to have_gitlab_http_status(:ok)
@@ -498,6 +818,17 @@ RSpec.describe API::Ml::Mlflow::Runs, feature_category: :mlops do
 
     let(:request) { post api(route), params: params, headers: headers }
 
+    it_behaves_like 'MLflow|tracks the internal event', 'log_mlflow_run_data', { label: 'log_batch', value: 4 }
+
+    context 'when the batch has no items' do
+      let(:params) { { run_id: candidate2.eid.to_s } }
+
+      it 'does not track the event', :aggregate_failures do
+        expect { api_response }.not_to trigger_internal_events('log_mlflow_run_data')
+        expect(api_response).to have_gitlab_http_status(:ok)
+      end
+    end
+
     it 'logs parameters and metrics', :aggregate_failures do
       is_expected.to have_gitlab_http_status(:ok)
       expect(json_response).to be_empty
@@ -536,6 +867,98 @@ RSpec.describe API::Ml::Mlflow::Runs, feature_category: :mlops do
       end
     end
 
+    describe 'request limits' do
+      using RSpec::Parameterized::TableSyntax
+
+      let(:request) { post api(route), params: params, headers: headers, as: :json }
+      let(:params) do
+        {
+          run_id: candidate2.eid.to_s,
+          metrics: Array.new(metrics_count) { |i| { key: 'loss', value: 0.5, timestamp: 1552550804, step: i } },
+          params: Array.new(params_count) { |i| { key: "param#{i}", value: 'value' } },
+          tags: Array.new(tags_count) { |i| { key: "tag#{i}", value: 'value' } }
+        }
+      end
+
+      shared_examples 'logs every item in the batch' do
+        it 'logs every item in the batch', :aggregate_failures do
+          is_expected.to have_gitlab_http_status(:ok)
+          expect(candidate2.metrics.count).to eq(metrics_count)
+          expect(candidate2.params.count).to eq(params_count)
+          expect(candidate2.metadata.count).to eq(tags_count)
+        end
+      end
+
+      context 'when the batch is at the limits' do
+        where(:metrics_count, :params_count, :tags_count) do
+          1000 | 0   | 0
+          0    | 100 | 0
+          0    | 0   | 100
+          800  | 100 | 100
+        end
+
+        with_them do
+          it_behaves_like 'logs every item in the batch'
+        end
+      end
+
+      context 'when the batch is over a limit' do
+        where(:metrics_count, :params_count, :tags_count, :entity_name, :limit) do
+          1001 | 0   | 0   | 'metrics'                   | 1000
+          0    | 101 | 0   | 'params'                    | 100
+          0    | 0   | 101 | 'tags'                      | 100
+          801  | 100 | 100 | 'metrics, params, and tags' | 1000
+        end
+
+        with_them do
+          it 'rejects the batch without logging it', :aggregate_failures do
+            is_expected.to have_gitlab_http_status(:bad_request)
+            expect(json_response).to eq(
+              'error_code' => 'INVALID_PARAMETER_VALUE',
+              'message' => "A batch logging request can contain at most #{limit} #{entity_name}. " \
+                "Got #{limit + 1} #{entity_name}. " \
+                "Please split up #{entity_name} across multiple requests and try again."
+            )
+            expect(candidate2.metrics.count + candidate2.params.count + candidate2.metadata.count).to eq(0)
+          end
+
+          context 'when mlflow_enforce_request_limits is disabled' do
+            before do
+              stub_feature_flags(mlflow_enforce_request_limits: false)
+            end
+
+            it_behaves_like 'logs every item in the batch'
+          end
+        end
+      end
+
+      context 'when mlflow_enforce_request_limits is enabled for a single project' do
+        let_it_be(:other_project) { create(:project) }
+
+        let(:metrics_count) { 1001 }
+        let(:params_count) { 0 }
+        let(:tags_count) { 0 }
+
+        context 'when it is this project' do
+          before do
+            stub_feature_flags(mlflow_enforce_request_limits: project)
+          end
+
+          it 'rejects the batch' do
+            is_expected.to have_gitlab_http_status(:bad_request)
+          end
+        end
+
+        context 'when it is another project' do
+          before do
+            stub_feature_flags(mlflow_enforce_request_limits: other_project)
+          end
+
+          it_behaves_like 'logs every item in the batch'
+        end
+      end
+    end
+
     describe 'Error Cases' do
       context 'when required metric key is missing' do
         let(:params) { default_params.tap { |p| p[:metrics] = [p[:metrics][0].delete(:key)] } }
@@ -547,6 +970,71 @@ RSpec.describe API::Ml::Mlflow::Runs, feature_category: :mlops do
         let(:params) { default_params.tap { |p| p[:params] = [p[:params][0].delete(:key)] } }
 
         it_behaves_like 'MLflow|Bad Request'
+      end
+
+      shared_examples 'rejects malformed tags by parameter validation' do
+        context 'when required tag key is missing' do
+          let(:params) { default_params.merge(tags: [{ value: 'tag.value.1' }]) }
+
+          it 'is rejected by parameter validation', :aggregate_failures do
+            is_expected.to have_gitlab_http_status(:bad_request)
+            expect(json_response['error_code']).to eq('INVALID_PARAMETER_VALUE')
+            expect(json_response['message']).to eq('tags[0][key] is missing')
+          end
+        end
+
+        context 'when tags is not an array of key-value pairs' do
+          let(:params) { default_params.merge(tags: 'tag1') }
+
+          it 'is rejected by parameter validation', :aggregate_failures do
+            is_expected.to have_gitlab_http_status(:bad_request)
+            expect(json_response['error_code']).to eq('INVALID_PARAMETER_VALUE')
+            expect(json_response['message']).to start_with('tags is invalid')
+          end
+        end
+      end
+
+      it_behaves_like 'rejects malformed tags by parameter validation'
+
+      context 'when mlflow_enforce_request_limits is disabled' do
+        before do
+          stub_feature_flags(mlflow_enforce_request_limits: false)
+        end
+
+        it_behaves_like 'rejects malformed tags by parameter validation'
+      end
+
+      context 'when an item is not an object or has an empty key' do
+        let(:request) { post api(route), params: params, headers: headers, as: :json }
+        let(:params) { default_params.merge(param => items) }
+
+        where(:param, :items, :message) do
+          [
+            [:metrics, [nil], 'metrics[0] is not an object'],
+            [:params, [[{ key: 'p', value: 'v' }]], 'params[0] is not an object'],
+            [:tags, [false], 'tags[0] is not an object'],
+            [:metrics, [{ key: '', value: 1.0, timestamp: 1 }], 'metrics[0][key] is empty'],
+            [:params, [{ key: nil, value: 'v' }], 'params[0][key] is empty'],
+            [:tags, [{ key: '', value: 'v' }], 'tags[0][key] is empty']
+          ]
+        end
+
+        with_them do
+          it 'rejects the batch without logging it', :aggregate_failures do
+            is_expected.to have_gitlab_http_status(:bad_request)
+            expect(json_response).to eq('error_code' => 'INVALID_PARAMETER_VALUE', 'message' => message)
+            expect(candidate2.metrics.count + candidate2.params.count + candidate2.metadata.count).to eq(0)
+          end
+        end
+      end
+
+      context 'when a key is whitespace only' do
+        let(:params) { default_params.merge(tags: [{ key: ' ', value: 'v' }]) }
+
+        it 'logs the item', :aggregate_failures do
+          is_expected.to have_gitlab_http_status(:ok)
+          expect(candidate2.metadata.reload.pluck(:name)).to eq([' '])
+        end
       end
 
       it_behaves_like 'MLflow|shared error cases'

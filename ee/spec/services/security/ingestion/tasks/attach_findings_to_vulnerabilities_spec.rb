@@ -12,7 +12,6 @@ RSpec.describe Security::Ingestion::Tasks::AttachFindingsToVulnerabilities, feat
     let(:finding_3) { Vulnerabilities::Finding.find(finding_maps.third.finding_id) }
     let(:vulnerability_id_1) { finding_maps.first.vulnerability_id }
     let(:vulnerability_id_2) { finding_maps.second.vulnerability_id }
-    let(:vulnerability_id_3) { finding_maps.third.vulnerability_id }
 
     subject(:attach_findings_to_vulnerabilities) { service_object.execute }
 

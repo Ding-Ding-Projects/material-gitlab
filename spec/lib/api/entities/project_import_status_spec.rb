@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe API::Entities::ProjectImportStatus, :aggregate_failures, feature_category: :importers do
   describe '#as_json' do
-    subject { entity.as_json }
+    subject(:json) { entity.as_json }
 
     let(:correlation_id) { 'cid' }
 
@@ -12,12 +12,12 @@ RSpec.describe API::Entities::ProjectImportStatus, :aggregate_failures, feature_
       let(:entity) { described_class.new(build(:project, import_type: 'import_type')) }
 
       it 'includes basic fields and no failures' do
-        expect(subject[:import_status]).to eq('none')
-        expect(subject[:import_type]).to eq('import_type')
-        expect(subject[:correlation_id]).to be_nil
-        expect(subject[:import_error]).to be_nil
-        expect(subject[:failed_relations]).to eq([])
-        expect(subject[:stats]).to be_nil
+        expect(json[:import_status]).to eq('none')
+        expect(json[:import_type]).to eq('import_type')
+        expect(json[:correlation_id]).to be_nil
+        expect(json[:import_error]).to be_nil
+        expect(json[:failed_relations]).to eq([])
+        expect(json[:stats]).to be_nil
       end
     end
 
@@ -26,11 +26,11 @@ RSpec.describe API::Entities::ProjectImportStatus, :aggregate_failures, feature_
       let(:entity) { described_class.new(project, import_type: 'import_type') }
 
       it 'includes basic fields and no failures' do
-        expect(subject[:import_status]).to eq('scheduled')
-        expect(subject[:import_type]).to eq('import_type')
-        expect(subject[:correlation_id]).to eq(correlation_id)
-        expect(subject[:import_error]).to be_nil
-        expect(subject[:failed_relations]).to eq([])
+        expect(json[:import_status]).to eq('scheduled')
+        expect(json[:import_type]).to eq('import_type')
+        expect(json[:correlation_id]).to eq(correlation_id)
+        expect(json[:import_error]).to be_nil
+        expect(json[:failed_relations]).to eq([])
       end
     end
 
@@ -51,13 +51,13 @@ RSpec.describe API::Entities::ProjectImportStatus, :aggregate_failures, feature_
         # Doesn't show soft failures
         create(:import_failure, :soft_failure)
 
-        expect(subject[:import_status]).to eq('finished')
-        expect(subject[:import_type]).to eq('import_type')
-        expect(subject[:correlation_id]).to eq(correlation_id)
-        expect(subject[:import_error]).to be_nil
-        expect(subject[:failed_relations].length).to eq(1)
+        expect(json[:import_status]).to eq('finished')
+        expect(json[:import_type]).to eq('import_type')
+        expect(json[:correlation_id]).to eq(correlation_id)
+        expect(json[:import_error]).to be_nil
+        expect(json[:failed_relations].length).to eq(1)
 
-        failure = subject[:failed_relations].last
+        failure = json[:failed_relations].last
         expect(failure[:exception_class]).to eq('RuntimeError')
         expect(failure[:source]).to eq('method_call')
         expect(failure[:relation_name]).to eq('issues')
@@ -77,11 +77,11 @@ RSpec.describe API::Entities::ProjectImportStatus, :aggregate_failures, feature_
         end
 
         it 'includes basic fields with import error' do
-          expect(subject[:import_status]).to eq('failed')
-          expect(subject[:import_type]).to eq('import_type')
-          expect(subject[:correlation_id]).to eq(correlation_id)
-          expect(subject[:import_error]).to eq('error')
-          expect(subject[:failed_relations]).to eq([])
+          expect(json[:import_status]).to eq('failed')
+          expect(json[:import_type]).to eq('import_type')
+          expect(json[:correlation_id]).to eq(correlation_id)
+          expect(json[:import_error]).to eq('error')
+          expect(json[:failed_relations]).to eq([])
         end
       end
 
@@ -91,11 +91,11 @@ RSpec.describe API::Entities::ProjectImportStatus, :aggregate_failures, feature_
         end
 
         it 'includes basic fields with import error' do
-          expect(subject[:import_status]).to eq('failed')
-          expect(subject[:import_type]).to eq('import_type')
-          expect(subject[:correlation_id]).to eq(correlation_id)
-          expect(subject[:import_error]).to eq('Ask a maintainer to check the import status for more details.')
-          expect(subject[:failed_relations]).to eq([])
+          expect(json[:import_status]).to eq('failed')
+          expect(json[:import_type]).to eq('import_type')
+          expect(json[:correlation_id]).to eq(correlation_id)
+          expect(json[:import_error]).to eq('Ask a maintainer to check the import status for more details.')
+          expect(json[:failed_relations]).to eq([])
         end
       end
     end
@@ -110,7 +110,7 @@ RSpec.describe API::Entities::ProjectImportStatus, :aggregate_failures, feature_
       end
 
       it 'exposes the import stats' do
-        expect(subject[:stats]).to eq(
+        expect(json[:stats]).to eq(
           'fetched' => { 'issues' => 10 },
           'imported' => { 'issues' => 8 }
         )

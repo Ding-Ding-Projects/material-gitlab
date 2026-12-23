@@ -95,7 +95,6 @@ describe('BoardAddNewColumn', () => {
 
   const mountComponent = ({
     selectedId,
-    provide = {},
     labelsHandler = labelsQueryHandler,
     milestonesHandler = milestonesQueryHandler,
     assigneesHandler = assigneesQueryHandler,
@@ -140,7 +139,6 @@ describe('BoardAddNewColumn', () => {
         issuableType: 'issue',
         fullPath: 'gitlab-org/gitlab',
         boardType: 'project',
-        ...provide,
       },
     });
 
@@ -210,6 +208,21 @@ describe('BoardAddNewColumn', () => {
   });
 
   describe('List types', () => {
+    it.each(['label', 'assignee', 'milestone', 'iteration', 'status'])(
+      'shows the dropdown as searching until the %s query resolves',
+      async (type) => {
+        mountComponent();
+        listTypeSelect(ListType[type]);
+        await nextTick();
+
+        expect(findDropdown().props('searching')).toBe(true);
+
+        await waitForPromises();
+
+        expect(findDropdown().props('searching')).toBe(false);
+      },
+    );
+
     describe('assignee list', () => {
       beforeEach(async () => {
         mountComponent();
@@ -219,7 +232,7 @@ describe('BoardAddNewColumn', () => {
       });
 
       it('sets assignee placeholder text in form', () => {
-        expect(findForm().props('searchLabel')).toBe(BoardAddNewColumn.i18n.value);
+        expect(findForm().props('searchLabel')).toBe('Value');
         expect(findDropdown().props('searchPlaceholder')).toBe(
           listTypeInfo.assignee.searchPlaceholder,
         );
@@ -245,7 +258,7 @@ describe('BoardAddNewColumn', () => {
       });
 
       it('sets iteration placeholder text in form', () => {
-        expect(findForm().props('searchLabel')).toBe(BoardAddNewColumn.i18n.value);
+        expect(findForm().props('searchLabel')).toBe('Value');
         expect(findDropdown().props('searchPlaceholder')).toBe(
           listTypeInfo.iteration.searchPlaceholder,
         );
@@ -275,7 +288,7 @@ describe('BoardAddNewColumn', () => {
       });
 
       it('sets status placeholder text in form', () => {
-        expect(findForm().props('searchLabel')).toBe(BoardAddNewColumn.i18n.value);
+        expect(findForm().props('searchLabel')).toBe('Value');
         expect(findDropdown().props('searchPlaceholder')).toBe('Search status');
       });
 
@@ -426,13 +439,16 @@ describe('BoardAddNewColumn', () => {
       expect(findDropdownButton().classes()).not.toContain('!gl-shadow-inner-1-red-400');
     });
 
-    it('adds proper error styling when field is invalid', async () => {
-      selectItem('');
-      findForm().vm.$emit('add-list');
+    describe('when field is invalid', () => {
+      beforeEach(async () => {
+        selectItem('');
+        findForm().vm.$emit('add-list');
+        await nextTick();
+      });
 
-      await nextTick();
-
-      expect(findDropdownButton().classes()).toContain('!gl-shadow-inner-1-red-400');
+      it('adds proper error styling', () => {
+        expect(findDropdownButton().classes()).toContain('!gl-shadow-inner-1-red-400');
+      });
     });
   });
 });

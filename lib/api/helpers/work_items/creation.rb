@@ -5,22 +5,29 @@ module API
     module WorkItems
       module Creation
         def execute_work_item_creation(resource_parent)
+          ::Gitlab::QueryLimiting.disable!('https://gitlab.com/gitlab-org/gitlab/-/work_items/633143',
+            new_threshold: 110)
+
           check_work_item_rest_api_feature_flag!
           authorize! :create_work_item, resource_parent
+          validate_requested_keys!(available_features: declared_features)
 
           work_item_type = resolve_work_item_type(resource_parent)
           not_found!('Work item type') unless work_item_type
 
-          create_params = build_create_work_item_params(work_item_type)
-          widget_params = extract_feature_params(work_item_type, resource_parent)
-          validate_supported_widgets!(work_item_type, resource_parent, widget_params)
+          validator = ::Gitlab::Auth::ScopeValidator.new(current_user, Gitlab::Auth::RequestAuthenticator.new(request))
+          create_params = build_create_work_item_params(work_item_type).merge(scope_validator: validator)
+          feature_params = extract_feature_params(work_item_type, resource_parent)
+          validate_supported_features!(work_item_type, resource_parent, feature_params)
 
           ::WorkItems::CreateService.new(
             container: resource_parent,
             current_user: current_user,
             params: create_params,
-            widget_params: widget_params
+            widget_params: feature_params
           ).execute
+        rescue QuickActions::InterpretService::QuickActionsNotAllowedError => e
+          forbidden!(e.message)
         end
 
         def render_work_item_creation(result)
@@ -53,8 +60,10 @@ module API
         def extract_feature_params(work_item_type, resource_parent)
           return {} unless params.key?(:features)
 
-          widget_params = params[:features].to_h.deep_symbolize_keys.each_with_object({}) do |(key, value), hash|
-            widget_key = :"#{key}_widget"
+          feature_input = declared_params(include_missing: false)[:features].to_h.deep_symbolize_keys
+
+          feature_params = feature_input.each_with_object({}) do |(key, value), hash|
+            service_key = :"#{key}_widget"
 
             if key == :hierarchy && value.key?(:parent_id)
               parent_id = value.delete(:parent_id)
@@ -63,11 +72,11 @@ module API
               value[:parent] = parent
             end
 
-            hash[widget_key] = value
+            hash[service_key] = value
           end
 
-          strip_disabled_widget_params!(widget_params, work_item_type, resource_parent)
-          widget_params
+          strip_disabled_feature_params!(feature_params, work_item_type, resource_parent)
+          feature_params
         end
       end
     end

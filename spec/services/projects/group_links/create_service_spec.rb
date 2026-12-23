@@ -39,16 +39,21 @@ RSpec.describe Projects::GroupLinks::CreateService, '#execute', feature_category
   end
 
   context 'when user has proper permissions to share a project with a group' do
-    before do
+    before_all do
       group.add_guest(user)
     end
 
     context 'when the user is an OWNER in the project' do
-      before do
+      before_all do
         project.add_owner(user)
       end
 
       it_behaves_like 'shareable'
+
+      it_behaves_like 'leaves the project refresh to the refresh queue' do
+        let(:refresh_action) { subject.execute }
+        let(:queued_refresh_event) { { target_type: :project, target_id: project.id } }
+      end
 
       context 'when sharing it to a group with OWNER access' do
         let(:opts) do
@@ -67,7 +72,7 @@ RSpec.describe Projects::GroupLinks::CreateService, '#execute', feature_category
     it_behaves_like 'not shareable'
 
     context 'when the user has less than OWNER access in the project' do
-      before do
+      before_all do
         group.add_guest(user)
         project.add_maintainer(user)
       end

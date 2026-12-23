@@ -32,7 +32,7 @@ RSpec.describe UserCustomAttribute, feature_category: :user_profile do
     end
 
     describe '.by_updated_at' do
-      subject { described_class.by_updated_at(Date.today.all_day) }
+      subject { described_class.by_updated_at(Date.current.all_day) }
 
       it { is_expected.to match_array([custom_attribute]) }
     end
@@ -42,10 +42,10 @@ RSpec.describe UserCustomAttribute, feature_category: :user_profile do
     let_it_be(:user) { create(:user) }
     let(:abuse_report) { create(:abuse_report, user: user) }
 
-    subject { described_class.set_banned_by_abuse_report(abuse_report) }
+    subject(:set_banned_by_abuse_report) { described_class.set_banned_by_abuse_report(abuse_report) }
 
     it 'adds the abuse report ID to user custom attributes' do
-      subject
+      set_banned_by_abuse_report
 
       custom_attribute = user.custom_attributes.by_key(UserCustomAttribute::AUTO_BANNED_BY_ABUSE_REPORT_ID)
       expect(custom_attribute.map(&:value)).to match([abuse_report.id.to_s])
@@ -55,7 +55,7 @@ RSpec.describe UserCustomAttribute, feature_category: :user_profile do
       let(:abuse_report) { nil }
 
       it 'does not update custom attributes' do
-        subject
+        set_banned_by_abuse_report
 
         custom_attribute = user.custom_attributes.by_key(UserCustomAttribute::AUTO_BANNED_BY_ABUSE_REPORT_ID).first
         expect(custom_attribute).to be_nil
@@ -67,10 +67,10 @@ RSpec.describe UserCustomAttribute, feature_category: :user_profile do
     let_it_be(:user) { create(:user) }
     let(:spam_log) { create(:spam_log, user: user) }
 
-    subject { described_class.set_banned_by_spam_log(spam_log) }
+    subject(:set_banned_by_spam_log) { described_class.set_banned_by_spam_log(spam_log) }
 
     it 'adds the spam log ID to user custom attributes' do
-      subject
+      set_banned_by_spam_log
 
       custom_attribute = user.custom_attributes.by_key(UserCustomAttribute::AUTO_BANNED_BY_SPAM_LOG_ID)
       expect(custom_attribute.map(&:value)).to match([spam_log.id.to_s])
@@ -80,7 +80,7 @@ RSpec.describe UserCustomAttribute, feature_category: :user_profile do
       let(:spam_log) { nil }
 
       it 'does not update custom attributes' do
-        subject
+        set_banned_by_spam_log
 
         custom_attribute = user.custom_attributes.by_key(UserCustomAttribute::AUTO_BANNED_BY_SPAM_LOG_ID).first
         expect(custom_attribute).to be_nil
@@ -91,10 +91,10 @@ RSpec.describe UserCustomAttribute, feature_category: :user_profile do
   describe '.set_auto_banned_by' do
     let_it_be(:user) { create(:user) }
 
-    subject { described_class.set_auto_banned_by(user: user, reason: 'testing') }
+    subject(:set_auto_banned_by) { described_class.set_auto_banned_by(user: user, reason: 'testing') }
 
     it 'adds the auto_banned_by key to user custom attributes' do
-      subject
+      set_auto_banned_by
 
       custom_attribute = user.custom_attributes.by_key(UserCustomAttribute::AUTO_BANNED_BY).first
       expect(custom_attribute.value).to eq('testing')
@@ -102,7 +102,7 @@ RSpec.describe UserCustomAttribute, feature_category: :user_profile do
   end
 
   describe '#upsert_custom_attributes' do
-    subject { described_class.upsert_custom_attributes(custom_attributes) }
+    subject(:upsert_custom_attributes) { described_class.upsert_custom_attributes(custom_attributes) }
 
     let_it_be_with_reload(:user) { create(:user) }
 
@@ -123,7 +123,7 @@ RSpec.describe UserCustomAttribute, feature_category: :user_profile do
     end
 
     it 'adds arkose data to custom attributes' do
-      subject
+      upsert_custom_attributes
 
       expect(user.custom_attributes.count).to eq(4)
 
@@ -180,6 +180,29 @@ RSpec.describe UserCustomAttribute, feature_category: :user_profile do
     end
   end
 
+  describe '.set_deletion_started_at' do
+    let_it_be(:user) { create(:user) }
+
+    subject(:set_deletion_started_at) { described_class.set_deletion_started_at(user) }
+
+    it 'creates a custom attribute with "deletion_started_at" key associated to the user' do
+      freeze_time do
+        expect { set_deletion_started_at }.to change { user.custom_attributes.count }.by(1)
+
+        record = user.custom_attributes.find_by_key(UserCustomAttribute::DELETION_STARTED_AT)
+        expect(record.value).to eq Time.zone.now.to_s
+      end
+    end
+
+    context 'when passed in user is nil' do
+      let(:user) { nil }
+
+      it 'does nothing' do
+        expect { set_deletion_started_at }.not_to change { UserCustomAttribute.count }
+      end
+    end
+  end
+
   describe '#upsert_custom_attribute' do
     let_it_be(:user) { create(:user) }
 
@@ -193,7 +216,7 @@ RSpec.describe UserCustomAttribute, feature_category: :user_profile do
     end
 
     with_them do
-      it do
+      it 'persists the attribute only when user_id, key and value are all present' do
         described_class.upsert_custom_attribute(user_id: id, key: key, value: value)
 
         record_exists = user.custom_attributes.where(key: key, value: value).exists?

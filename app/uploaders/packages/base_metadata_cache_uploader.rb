@@ -10,7 +10,7 @@ module Packages
     alias_method :upload, :model
 
     def filename
-      raise NotImplementedError, 'Metadata cache uploaders must implement filename'
+      raise ::Gitlab::AbstractMethodError, 'Metadata cache uploaders must implement filename'
     end
 
     def store_dir

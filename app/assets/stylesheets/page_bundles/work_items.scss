@@ -14,59 +14,26 @@ $work-item-overview-gap-width: 2rem;
 }
 
 
-// stylelint-disable-next-line gitlab/no-gl-class, gitlab/no-has -- scoped to a specific work-item-view element
+// stylelint-disable-next-line gitlab/no-gl-class -- scoped to a specific work-item-view element
 .gl-modal .work-item-view,
-:where(.page-with-panels) .work-item-view, // when it's in a panel, treat work items like drawers
-.work-item-detail-panel .work-item-view:not(:has(.design-detail)) {
+:where(.page-with-panels) .work-item-view { // when it's in a panel, treat work items like drawers
   container-name: work-item-view;
   container-type: inline-size;
 }
 
-.work-item-detail-panel {
-  // a slight padding is added to the panel itself so that scrollbar does not get covered by the rounded edge of the panel
-  // we're using padding instead of margin so that fixed elements connect with the bottom edge of the panel
-  @apply gl-pt-0;
-  @apply gl-pb-3;
-  @apply gl-h-full;
-  @apply gl-bg-default;
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  contain: layout;
-  transition: none;
+.workplan-editor {
+  margin-inline: calc(var(--container-padding-x) * -1);
 }
 
-.work-item-detail-panel-header {
-  @apply gl-flex;
-  @apply gl-items-center;
-  @apply gl-gap-x-2;
-  @apply gl-bg-default;
-  @apply gl-shadow-none;
-  @apply gl-relative;
-  @apply gl-pl-[--container-padding-x];
-  @apply gl-pr-3;
-  @apply gl-py-2;
-  @apply gl-border-b;
-  z-index: $panel-header-inner-z-index;
-  min-height: $panel-header-inner-height;
-}
-
-.work-item-detail-panel-content {
-  @apply gl-flex-1;
-  @apply gl-px-[--container-padding-x];
-  overflow-x: hidden;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
+// Side panels don't support deep links to headings, so hide GLFM heading anchors.
+[data-testid="work-item-detail-panel"] a.anchor,
+[data-testid="workplan-panel"] a.anchor {
+  @apply gl-hidden;
 }
 
 @include gl-container-width-down(md, panel) {
   .work-item-overview {
     display: block !important;
-  }
-
-  .work-item-container-xs-hidden {
-    display: none !important;
   }
 }
 
@@ -82,18 +49,6 @@ $work-item-overview-gap-width: 2rem;
   }
 }
 
-.work-item-overview-right-sidebar {
-   .work-item-attributes-item {
-    @apply gl-mb-4;
-
-    &:not(:first-child) {
-      @apply gl-pt-4;
-      @apply gl-border-t;
-      @apply gl-border-subtle;
-    }
-  }
-}
-
 // 2-column layout for attributes at sm container widths, where the sidebar
 // sits below content full-width. Reverts to single column at md+, where the
 // sidebar becomes a narrow right column.
@@ -105,7 +60,8 @@ $work-item-overview-gap-width: 2rem;
 
     // First item of the right column has nothing above it within its column,
     // so drop the separator border applied by the sidebar rule above.
-    > .work-item-attributes-item:nth-child(2) {
+    // stylelint-disable-next-line gitlab/no-gl-class
+    > .gl-detail-layout-sidebar-item:nth-child(2) {
       @apply gl-border-t-0;
       @apply gl-pt-0;
     }
@@ -114,7 +70,8 @@ $work-item-overview-gap-width: 2rem;
   @include gl-container-width-up(md) {
     display: block;
 
-    > .work-item-attributes-item:nth-child(2) {
+    // stylelint-disable-next-line gitlab/no-gl-class
+    > .gl-detail-layout-sidebar-item:nth-child(2) {
       @apply gl-border-t;
       @apply gl-pt-4;
     }
@@ -133,14 +90,6 @@ $work-item-overview-gap-width: 2rem;
 @include gl-container-width-up(md) {
    .work-item-attributes-wrapper {
     padding-inline: $gl-spacing-scale-3;
-  }
-
-  .work-item-overview-right-sidebar {
-    margin-top: 0;
-    grid-row-start: 1;
-    grid-column-start: 2;
-    grid-row-end: 50;
-    @apply gl-pb-10;
   }
 }
 
@@ -318,16 +267,6 @@ $disclosure-hierarchy-chevron-dimension: 1.2rem;
     max-width: 17rem !important;
 }
 
-.container-limited {
-  .work-item-sticky-header-text {
-    max-width: $fixed-layout-width;
-  }
-}
-
-.work-item-sticky-header-text {
-  @apply gl-px-[--container-padding-x];
-}
-
 .work-item-description .truncated {
   min-height: 16rem;
   max-height: 80vh;
@@ -337,6 +276,52 @@ $disclosure-hierarchy-chevron-dimension: 1.2rem;
 .is-ghost {
   opacity: 0.3;
   pointer-events: none;
+}
+
+// Styles BOARD_CARD_DROP_INDICATOR_CLASS. The `.board-card-list >` prefix is needed to
+// outrank the card's own utility classes, which load after this page bundle.
+.board-card-list > .board-card-drop-indicator {
+  position: relative;
+  height: 0;
+  min-height: 0;
+  border: 0;
+  pointer-events: none;
+
+  > * {
+    display: none;
+  }
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    top: -1px;
+    height: 2px;
+    border-radius: 1px;
+    background-color: var(--gl-highlight-target-border-color);
+  }
+}
+
+// An empty column has only one drop slot, so while a card is over it the whole
+// empty state becomes the drop layer and the insertion line is hidden.
+.board-card-list.is-drop-target > .board-column-empty-state {
+  border: 2px solid var(--gl-focus-ring-outer-color);
+  border-radius: var(--gl-border-radius-lg);
+  color: var(--gl-text-color-default);
+  padding-block-start: 4rem;
+
+  > * {
+    display: none;
+  }
+
+  &::after {
+    content: attr(data-drop-text);
+    margin-block-end: auto;
+  }
+}
+
+.board-card-list.is-drop-target > .board-card-drop-indicator::after {
+  display: none;
 }
 
 .design-scaler-wrapper {
@@ -389,20 +374,69 @@ $disclosure-hierarchy-chevron-dimension: 1.2rem;
   }
 }
 
+// Fill the panel in board view, so the board takes the height left below the filters.
+.planning-view-board {
+  @apply gl-flex;
+  @apply gl-flex-col;
+  height: var(--panel-content-inner-height);
+
+  // stylelint-disable-next-line gitlab/no-gl-class
+  .gl-base-layout-content {
+    @apply gl-flex;
+    @apply gl-min-h-0;
+    @apply gl-flex-1;
+    @apply gl-flex-col;
+  }
+}
+
 .work-item-list-container, .planning-view {
   .row-content-block {
     @apply gl-bg-transparent;
     @apply gl-border-b-0;
     @apply gl-p-0;
   }
+}
 
-  .sticky-filter {
+.planning-view-filter-bar {
+  @include gl-container-width-up(sm, panel) {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    container-type: scroll-state;
+    container-name: planning-view-filter-bar;
+    // Cancels the inner padding, which only matters once the bar is stuck.
+    margin-top: calc(-1 * #{$gl-spacing-scale-2});
+    margin-bottom: calc(-1 * #{$gl-spacing-scale-3});
+    margin-inline: calc(-1 * var(--container-padding-x));
+  }
+}
+
+.planning-view-filter-bar-inner {
+  @include gl-container-width-up(sm, panel) {
     @apply gl-bg-default;
-    @apply gl-left-0;
     @apply gl-pt-2;
     @apply gl-pb-3;
     @apply gl-px-[--container-padding-x];
-    @apply gl-border-b;
+  }
+
+  @container planning-view-filter-bar scroll-state(stuck: top) {
+    box-shadow: inset 0 -1px 0 var(--gl-border-color-default);
+  }
+}
+
+.work-item-list-group-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+
+  // Keep in sync with the height of .planning-view-filter-bar, which is sticky from the same width.
+  @include gl-container-width-up(sm, panel) {
+    top: calc(2.75rem + #{$gl-spacing-scale-2});
+    box-shadow: 0 calc(-1 * #{$gl-spacing-scale-2}) 0 var(--gl-background-color-default);
+  }
+
+  + .issuable-list {
+    isolation: isolate;
   }
 }
 
@@ -495,6 +529,12 @@ $disclosure-hierarchy-chevron-dimension: 1.2rem;
         @apply gl-hidden
       }
     }
+
+    @include gl-container-width-up(sm, panel) {
+      .note-only-xs {
+        @apply gl-hidden
+      }
+    }
   }
 }
 
@@ -525,16 +565,7 @@ ul.content-list {
 
 // stylelint-disable-next-line gitlab/no-has -- scoped to a specific work-item-detail element
 [data-testid="work-item-detail"]:has(.issue-sticky-header) .flash-container.sticky {
-  top: calc(#{$calc-application-header-height} + var(--work-item-sticky-header-height, 3rem) + $gl-spacing-scale-3);
-}
-
-.work-item-detail-panel .flash-container.sticky {
-  top: 0;
-}
-
-// stylelint-disable-next-line gitlab/no-has -- scoped to a specific work-item-detail element
-.work-item-detail-panel [data-testid="work-item-detail"]:has(.issue-sticky-header) .flash-container.sticky {
-  top: calc(var(--work-item-sticky-header-height, 3rem) + $gl-spacing-scale-3);
+  top: calc(#{$calc-application-header-height} + var(--layout-sticky-header-height, 3rem) + $gl-spacing-scale-3);
 }
 
 /* stylelint-disable-next-line gitlab/no-gl-class, gitlab/no-has -- scoped to specific dropdown items */
@@ -552,9 +583,138 @@ ul.content-list {
   }
 }
 
-// GlDrawer's default max-height uses the viewport (100vh), which is too tall here and cuts
-// off the bottom of the drawer. Size it to the panel instead so it scrolls fully.
-// stylelint-disable-next-line gitlab/no-gl-class -- overriding GlDrawer's inline max-height
-.work-item-display-settings-drawer.gl-drawer {
-  max-height: calc(100% - var(--drawer-top-offset, 0px)) !important;
+// The workplan flow appends a machine-readable copy of its clarifying question
+// to the comment body, fenced as `json:duo-question`. Banzai renders it as a
+// normal code block, so we hide it and instead render a transformed question UI.
+// The copy button goes too: Banzai renders it as the block's sibling, so hiding only
+// the `pre` leaves a control offering to copy something nobody can see.
+// See https://gitlab.com/groups/gitlab-org/-/work_items/22772
+pre[data-lang-params='duo-question'] {
+  &,
+  + copy-code {
+    display: none;
+  }
+}
+
+// `MultipleChoiceSelector` groups its items into one bordered box, while a Duo question
+// shows them as separate cards. Only what has to outrank the component lives here.
+// See https://gitlab.com/gitlab-org/gitlab/-/work_items/608852
+.multiple-choice-selector.duo-question-options {
+  @apply gl-border-none;
+
+  // The items sit inside the checkbox group, so that is what stacks them.
+  > div {
+    @apply gl-flex;
+    @apply gl-flex-col;
+    @apply gl-gap-3;
+  }
+
+  // Matches the single-select list's description.
+  .help-text {
+    @apply gl-text-sm;
+    @apply gl-mt-1;
+    line-height: 1.5;
+  }
+
+  .custom-control {
+    @apply gl-grow;
+  }
+
+  .custom-control-label {
+    line-height: 1.5;
+  }
+
+  // The box is drawn as `label::before`, pinned to the top of the line, not centred.
+  .custom-control.custom-checkbox .custom-control-label {
+    &::before,
+    &::after {
+      top: $gl-spacing-scale-1;
+    }
+  }
+
+  .multiple-choice-selector-item {
+    @apply gl-overflow-hidden;
+    @apply gl-rounded-lg;
+    @apply gl-border-1;
+    @apply gl-border-solid;
+    @apply gl-border-default;
+    @apply gl-px-4;
+    @apply gl-py-3;
+  }
+
+  // Checking an item squares off the corners it shares with a checked neighbour and
+  // pulls it over their borders. All three classes are named to outrank those rules.
+  .multiple-choice-selector-item.duo-question-option.is-checked {
+    @apply gl-rounded-lg;
+    @apply gl-m-0;
+    @apply gl-shadow-none;
+  }
+}
+
+// A linked decision is highlighted the way a linked comment is, so the two deep links feel the
+// same. Tailwind has no utility for the shared timeline token, so the rule lives here.
+.decision-log-item.is-target {
+  background-color: var(--timeline-entry-target-background-color);
+}
+
+// Tailwind has no utility for the illustration base fill token, so the rule lives here.
+.board-empty-state-icon {
+  background-color: var(--gl-illustration-base-fill-color);
+}
+
+// GlAvatarsInline keeps 12px text in its +N badge at every avatar size, which crowds the
+// 16px badge. There is no prop or utility for the badge text, so the rule lives here.
+// stylelint-disable-next-line gitlab/no-gl-class -- the badge is internal to GlAvatarsInline
+.avatars-inline-compact .gl-avatars-inline-badge {
+  font-size: 9px;
+}
+
+// The Workplan status bar flows its Duo gradient while Duo is working, with an aura that
+// follows it. The aura sits behind the bar with `z-index: -1`, so the bar's parent in the
+// Workplan row sets `gl-isolate` to keep it from slipping behind the widget itself.
+.workplan-status-bar-animated {
+  position: relative;
+  background-size: 100% 400%;
+  animation: workplan-status-bar-flow 3s linear infinite;
+
+  @include gl-prefers-reduced-motion-animation;
+
+  &::after {
+    content: '';
+    @apply gl-pointer-events-none;
+    @apply gl-absolute;
+    inset: -2px -3px;
+    z-index: -1;
+    border-radius: inherit;
+    background: inherit;
+    filter: blur(6px);
+    opacity: 0.35;
+    animation:
+      workplan-status-bar-flow 3s linear infinite,
+      workplan-status-bar-aura 3s ease-in-out infinite;
+
+    @include gl-prefers-reduced-motion-animation;
+  }
+}
+
+// The background holds two gradient cycles, so moving it by one cycle loops seamlessly.
+@keyframes workplan-status-bar-flow {
+  from {
+    background-position: 0 66.667%;
+  }
+
+  to {
+    background-position: 0 0;
+  }
+}
+
+@keyframes workplan-status-bar-aura {
+  0%,
+  100% {
+    opacity: 0.2;
+  }
+
+  50% {
+    opacity: 0.6;
+  }
 }

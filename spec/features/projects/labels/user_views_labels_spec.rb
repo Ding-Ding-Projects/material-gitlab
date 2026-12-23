@@ -9,10 +9,13 @@ RSpec.describe "User views labels", feature_category: :team_planning do
   let(:label_titles) { %w[bug enhancement feature] }
   let!(:prioritized_label) { create(:label, project: project, title: 'prioritized-label-name', priority: 1) }
 
+  before_all do
+    project.add_guest(user)
+  end
+
   before do
     label_titles.each { |title| create(:label, project: project, title: title) }
 
-    project.add_guest(user)
     sign_in(user)
 
     visit(project_labels_path(project))
@@ -20,11 +23,11 @@ RSpec.describe "User views labels", feature_category: :team_planning do
 
   it "shows all labels" do
     page.within('.prioritized-labels .manage-labels-list') do
-      expect(page).to have_content('prioritized-label-name')
+      expect(page).to have_text('prioritized-label-name')
     end
 
     page.within('.other-labels .manage-labels-list') do
-      label_titles.each { |title| expect(page).to have_content(title) }
+      label_titles.each { |title| expect(page).to have_text(title) }
     end
   end
 end

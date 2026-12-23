@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountProjectsCreatingCiBuildsMetric, feature_category: :product_analytics do
+RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountProjectsCreatingCiBuildsMetric, feature_category: :service_ping do
   builds_table_name = Ci::Build.table_name
   colname = 'project_id'
 

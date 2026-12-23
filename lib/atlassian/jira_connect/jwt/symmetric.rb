@@ -7,6 +7,7 @@ module Atlassian
         include Gitlab::Utils::StrongMemoize
 
         CONTEXT_QSH_STRING = 'context-qsh'
+        GITLAB_MINTED_CLAIM = 'gitlab_minted'
 
         def initialize(jwt)
           @jwt = jwt
@@ -18,6 +19,10 @@ module Atlassian
 
         def sub_claim
           jwt_headers['sub']
+        end
+
+        def exp_claim
+          jwt_headers['exp']
         end
 
         def valid?(shared_secret)
@@ -34,6 +39,10 @@ module Atlassian
 
         def verify_context_qsh_claim
           qsh_claim == CONTEXT_QSH_STRING
+        end
+
+        def gitlab_minted?
+          jwt_headers[GITLAB_MINTED_CLAIM] == true
         end
 
         private

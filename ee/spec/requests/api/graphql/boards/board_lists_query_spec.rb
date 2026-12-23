@@ -6,8 +6,8 @@ RSpec.describe 'get board lists', feature_category: :planning_views do
   include GraphqlHelpers
 
   let_it_be(:current_user)       { create(:user) }
-  let_it_be(:group)              { create(:group, :private) }
-  let_it_be(:project)            { create(:project, creator_id: current_user.id, group: group) }
+  let_it_be(:group)              { create(:group, :private, reporters: current_user) }
+  let_it_be(:project)            { create(:project, creator_id: current_user.id, group: group, reporters: current_user) }
   let_it_be(:project_milestone)  { create(:milestone, project: project) }
   let_it_be(:project_milestone2) { create(:milestone, project: project) }
   let_it_be(:group_milestone)    { create(:milestone, group: group) }
@@ -56,13 +56,9 @@ RSpec.describe 'get board lists', feature_category: :planning_views do
   end
 
   shared_examples 'group and project board lists query' do
-    let!(:board) { create(:board, resource_parent: board_parent) }
+    let_it_be(:board) { create(:board, resource_parent: board_parent) }
 
     context 'when user can read the board' do
-      before do
-        board_parent.add_reporter(current_user)
-      end
-
       describe 'sorting and pagination' do
         let(:data_path) { [board_parent_type, :boards, :nodes, 0, :lists] }
 
@@ -86,9 +82,9 @@ RSpec.describe 'get board lists', feature_category: :planning_views do
           let!(:milestone_list2) { create(:milestone_list, board: board, milestone: milestone2, position: 2) }
           let!(:assignee_list)   { create(:user_list, board: board, user: assignee, position: 5) }
           let!(:assignee_list2)  { create(:user_list, board: board, user: assignee2, position: 1) }
-          let(:backlog_list)     { board.lists.find_by(list_type: :backlog) }
-          let(:closed_list)      { board.lists.find_by(list_type: :closed) }
-          let(:lists)            { [backlog_list, closed_list, assignee_list2, assignee_list, milestone_list2, milestone_list] }
+          let_it_be(:backlog_list)    { board.lists.find_by(list_type: :backlog) }
+          let_it_be(:closed_list)     { board.lists.find_by(list_type: :closed) }
+          let(:lists) { [backlog_list, closed_list, assignee_list2, assignee_list, milestone_list2, milestone_list] }
 
           context 'when ascending' do
             it_behaves_like 'sorted paginated query' do
@@ -172,8 +168,7 @@ RSpec.describe 'get board lists', feature_category: :planning_views do
       end
 
       describe 'status' do
-        let(:system_defined_status) { build(:work_item_system_defined_status) }
-        let(:custom_status) { create(:work_item_custom_status, namespace: group) }
+        let_it_be(:system_defined_status) { build(:work_item_system_defined_status) }
 
         let(:fields) do
           <<~GQL
@@ -231,6 +226,7 @@ RSpec.describe 'get board lists', feature_category: :planning_views do
         end
 
         context 'with custom status' do
+          let_it_be(:custom_status) { create(:work_item_custom_status, namespace: group) }
           let!(:status_list) { create(:list, list_type: :status, board: board, custom_status: custom_status) }
 
           it 'returns custom status' do
@@ -263,17 +259,17 @@ RSpec.describe 'get board lists', feature_category: :planning_views do
   end
 
   describe 'for a project' do
-    let(:board_parent) { project }
-    let(:milestone)    { project_milestone }
-    let(:milestone2)   { project_milestone2 }
+    let_it_be(:board_parent) { project }
+    let_it_be(:milestone)    { project_milestone }
+    let_it_be(:milestone2)   { project_milestone2 }
 
     it_behaves_like 'group and project board lists query'
   end
 
   describe 'for a group' do
-    let(:board_parent) { group }
-    let(:milestone)    { group_milestone }
-    let(:milestone2)   { group_milestone2 }
+    let_it_be(:board_parent) { group }
+    let_it_be(:milestone)    { group_milestone }
+    let_it_be(:milestone2)   { group_milestone2 }
 
     before do
       allow(board_parent).to receive(:multiple_issue_boards_available?).and_return(false)
@@ -284,6 +280,6 @@ RSpec.describe 'get board lists', feature_category: :planning_views do
 
   def grab_list_data(response_body)
     keys = [:data, board_parent_type, :boards, :edges, 0, :node, :lists, :edges]
-    graphql_dig_at(Gitlab::Json.parse(response_body), *keys)
+    graphql_dig_at(Gitlab::Json::SafeParser.parse(response_body), *keys)
   end
 end

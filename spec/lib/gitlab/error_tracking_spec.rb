@@ -3,7 +3,7 @@
 require 'spec_helper'
 require 'sentry/transport/dummy_transport'
 
-RSpec.describe Gitlab::ErrorTracking, feature_category: :observability do
+RSpec.describe Gitlab::ErrorTracking, feature_category: :scalability do
   let(:exception_backtrace) { ['lib/gitlab/error_tracking.rb:123'] }
   let(:exception) { RuntimeError.new('boom').tap { |e| e.set_backtrace(exception_backtrace) } }
   let(:issue_url) { 'http://gitlab.com/gitlab-org/gitlab-foss/issues/1' }
@@ -86,7 +86,6 @@ RSpec.describe Gitlab::ErrorTracking, feature_category: :observability do
     allow(described_class).to receive(:sentry_configurable?).and_return(true)
 
     allow(Labkit::Correlation::CorrelationId).to receive(:current_id).and_return('cid')
-    allow(I18n).to receive(:locale).and_return('en')
 
     described_class.configure do |config|
       config.encoding = 'json' if config.respond_to?(:encoding=)
@@ -95,8 +94,10 @@ RSpec.describe Gitlab::ErrorTracking, feature_category: :observability do
   end
 
   around do |example|
-    Gitlab::ApplicationContext.with_context(user: user, feature_category: 'feature_a') do
-      example.run
+    Gitlab::I18n.with_locale(:en) do
+      Gitlab::ApplicationContext.with_context(user: user, feature_category: 'feature_a') do
+        example.run
+      end
     end
   end
 
@@ -459,6 +460,104 @@ RSpec.describe Gitlab::ErrorTracking, feature_category: :observability do
       end
     end
 
+    context 'when the error is a CI config timeout' do
+      let(:exception) do
+        Gitlab::Ci::Config::External::Context::TimeoutError.new(Gitlab::Ci::Config::TIMEOUT_MESSAGE)
+      end
+
+      it 'groups by class and message instead of the stack trace' do
+        track_exception
+
+        expect(sentry_event.fingerprint).to eq(
+          ['Gitlab::Ci::Config::External::Context::TimeoutError', Gitlab::Ci::Config::TIMEOUT_MESSAGE]
+        )
+      end
+    end
+
+    context 'when the error is an oversized YAML config' do
+      let(:exception) { Gitlab::Config::Loader::Yaml::DataTooLargeError.new('The parsed YAML is too big') }
+
+      it 'groups by class and message instead of the stack trace' do
+        track_exception
+
+        expect(sentry_event.fingerprint).to eq(
+          ['Gitlab::Config::Loader::Yaml::DataTooLargeError', 'The parsed YAML is too big']
+        )
+      end
+    end
+
+    context 'when the error is an unsupported Validation Service response code' do
+      let(:exception) do
+        Gitlab::Ci::Pipeline::Chain::Validate::External::InvalidResponseCode.new(
+          'Unsupported response code received from Validation Service: 413'
+        )
+      end
+
+      it 'groups by class and message instead of the stack trace' do
+        track_exception
+
+        expect(sentry_event.fingerprint).to eq(
+          [
+            'Gitlab::Ci::Pipeline::Chain::Validate::External::InvalidResponseCode',
+            'Unsupported response code received from Validation Service: 413'
+          ]
+        )
+      end
+    end
+
+    context 'when the error is a locked pipeline persistent ref' do
+      let(:exception) { Ci::PersistentRef::RefLockedError.new('Persistent ref is locked') }
+
+      it 'groups by class and message instead of the stack trace' do
+        track_exception
+
+        expect(sentry_event.fingerprint).to eq(['Ci::PersistentRef::RefLockedError', 'Persistent ref is locked'])
+      end
+    end
+
+    context 'when the error is a request timeout' do
+      where(:exception_class, :message) do
+        [
+          [Rack::Timeout::RequestTimeoutException, 'Request ran for longer than 60000ms'],
+          [Rack::Timeout::RequestTimeoutException, 'Request waited 12ms, then ran for longer than 59988ms'],
+          [Gitlab::RequestContext::RequestDeadlineExceeded, 'Request takes longer than 55 seconds']
+        ]
+      end
+
+      with_them do
+        # rack-timeout exceptions are built from the request env and get their message from `raise`
+        let(:exception) { exception_class.new({}).exception(message) }
+
+        it 'uses the class and caller_id as the custom fingerprint' do
+          Gitlab::ApplicationContext.with_context(caller_id: 'Projects::PipelinesController#show') do
+            track_exception
+          end
+
+          expect(sentry_event.fingerprint).to eq([exception_class.name, 'Projects::PipelinesController#show'])
+        end
+
+        context 'without a caller_id' do
+          it 'uses the class and message as the custom fingerprint' do
+            track_exception
+
+            expect(sentry_event.fingerprint).to eq([exception_class.name, message])
+          end
+        end
+      end
+    end
+
+    context 'when the error has a custom fingerprint that does not depend on the endpoint' do
+      let(:exception) { ActiveRecord::ConnectionTimeoutError.new('could not obtain a connection') }
+
+      it 'does not add the caller_id to the custom fingerprint' do
+        Gitlab::ApplicationContext.with_context(caller_id: 'Projects::PipelinesController#show') do
+          track_exception
+        end
+
+        expect(sentry_event.fingerprint).to eq([exception.class.name, exception.message])
+      end
+    end
+
     context 'when exception is excluded' do
       before do
         stub_const('SubclassRetryError', Class.new(Gitlab::SidekiqMiddleware::RetryError))
@@ -551,7 +650,7 @@ RSpec.describe Gitlab::ErrorTracking, feature_category: :observability do
       end
 
       it 'does not set traces_sample_rate' do
-        expect(Sentry.get_current_client.configuration.traces_sample_rate.present?).to eq false
+        expect(Sentry.get_current_client.configuration.traces_sample_rate.present?).to be false
       end
     end
 
@@ -562,7 +661,7 @@ RSpec.describe Gitlab::ErrorTracking, feature_category: :observability do
       end
 
       it 'sets traces_sample_rate' do
-        expect(Sentry.get_current_client.configuration.traces_sample_rate.present?).to eq true
+        expect(Sentry.get_current_client.configuration.traces_sample_rate.present?).to be true
       end
     end
   end

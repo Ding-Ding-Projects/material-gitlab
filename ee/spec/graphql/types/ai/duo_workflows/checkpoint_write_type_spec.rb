@@ -23,4 +23,11 @@ RSpec.describe Types::Ai::DuoWorkflows::CheckpointWriteType, feature_category: :
         .to include(:api, :read_api, :ai_features, :ai_workflows)
     end
   end
+
+  it 'skips granular token authorization because the parent authorizes', :aggregate_failures do
+    directive = described_class.directives.find { |d| d.is_a?(::Directives::Authz::GranularScope) }
+
+    expect(directive.arguments[:skip_reason]).to eq('parent_authorizes')
+    expect(directive.arguments[:parent_authorizes]).to eq(%w[read_duo_workflow])
+  end
 end

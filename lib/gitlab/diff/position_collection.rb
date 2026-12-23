@@ -23,7 +23,7 @@ module Gitlab
       # positions (https://gitlab.com/gitlab-org/gitlab/issues/33271).
       def unfoldable
         select do |position|
-          position.unfoldable? && valid_head_sha?(position)
+          unfoldable?(position) && valid_head_sha?(position)
         end
       end
 
@@ -31,6 +31,10 @@ module Gitlab
 
       def filtered_positions
         @collection.select { |item| item.is_a?(Position) }
+      end
+
+      def unfoldable?(position)
+        position.unfoldable? || !!position.line_range_start_position&.unfoldable?
       end
 
       def valid_head_sha?(position)

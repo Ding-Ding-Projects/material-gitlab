@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: Agent Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Use AI-native features throughout your development lifecycle.
 title: Get started with the GitLab Duo Agent Platform
 ---
@@ -78,7 +78,7 @@ For more information, see:
 
 - [Flows](../duo_agent_platform/flows/_index.md).
 - [AI Catalog](../duo_agent_platform/ai_catalog.md).
-- [Triggers](../duo_agent_platform/triggers/_index.md).
+- [Automations](../duo_agent_platform/automations/_index.md).
 
 ## Step 4: Monitor and review agent activity
 
@@ -93,7 +93,7 @@ For more information, see:
 
 ## Step 5: Extend capabilities with integrations
 
-To increase the knowledge of your AI agents, use the Knowledge Graph.
+To increase the knowledge of your AI agents, use GitLab Orbit.
 It creates structured representations of your code repositories and
 helps agents and your team better understand relationships between files,
 functions, and dependencies.
@@ -109,7 +109,7 @@ and data sources.
 
 For more information, see:
 
-- [Knowledge Graph](../project/repository/knowledge_graph/_index.md).
+- [GitLab Orbit](https://docs.gitlab.com/orbit/).
 - [MCP clients](../gitlab_duo/model_context_protocol/mcp_clients.md).
 - [MCP server](../model_context_protocol/mcp_server.md).
 

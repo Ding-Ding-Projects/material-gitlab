@@ -5,6 +5,33 @@ require 'spec_helper'
 RSpec.describe EE::MirrorHelper, feature_category: :source_code_management do
   using RSpec::Parameterized::TableSyntax
 
+  describe '#mirror_settings_unavailable_message' do
+    let(:project) { build_stubbed(:project) }
+
+    before do
+      helper.instance_variable_set(:@project, project)
+      allow(Import::Sync::Projects::WritePolicy).to receive(:read_only?).with(project).and_return(read_only)
+    end
+
+    context 'when GitHub updates keep the project read-only' do
+      let(:read_only) { true }
+
+      it 'explains that GitHub updates block mirroring' do
+        expect(helper.mirror_settings_unavailable_message)
+          .to eq("Mirroring isn't available while GitHub updates are on.")
+      end
+    end
+
+    context 'when the project is not read-only' do
+      let(:read_only) { false }
+
+      it 'explains that only administrators can change mirror settings' do
+        expect(helper.mirror_settings_unavailable_message)
+          .to eq('Mirror settings are only available to GitLab administrators.')
+      end
+    end
+  end
+
   describe '#repository_mirrors_available?' do
     let(:project) { build_stubbed(:project) }
 

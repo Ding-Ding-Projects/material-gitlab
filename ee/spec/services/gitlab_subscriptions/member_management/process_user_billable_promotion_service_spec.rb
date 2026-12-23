@@ -15,16 +15,18 @@ RSpec.describe GitlabSubscriptions::MemberManagement::ProcessUserBillablePromoti
   end
 
   let(:group) { create(:group) }
-  let(:project) { create(:project, group: group) }
+  let(:project) { create(:project, group: group, creator: user) }
   let(:another_group) { create(:group) }
   let!(:member_approval) do
     create(:gitlab_subscription_member_management_member_approval, :to_owner,
-      member_namespace: project.project_namespace, user: user, member: nil, old_access_level: nil)
+      member_namespace: project.project_namespace, user: user, member: nil, old_access_level: nil,
+      requested_by: user, reviewed_by: user)
   end
 
   let!(:another_member_approval) do
     create(:gitlab_subscription_member_management_member_approval, :to_developer,
-      member_namespace: another_group, user: user, member: nil, old_access_level: nil)
+      member_namespace: another_group, user: user, member: nil, old_access_level: nil,
+      requested_by: user, reviewed_by: user)
   end
 
   describe '#execute' do
@@ -134,7 +136,9 @@ RSpec.describe GitlabSubscriptions::MemberManagement::ProcessUserBillablePromoti
               member_namespace: member_namespace,
               member: existing_member,
               member_role_id: member_role_id,
-              user: user
+              user: user,
+              requested_by: user,
+              reviewed_by: user
             )
           end
 
@@ -231,7 +235,8 @@ RSpec.describe GitlabSubscriptions::MemberManagement::ProcessUserBillablePromoti
 
         let!(:member_approval) do
           create(:gitlab_subscription_member_management_member_approval, :to_developer,
-            member_namespace: sub_group, user: user, member: nil, old_access_level: nil)
+            member_namespace: sub_group, user: user, member: nil, old_access_level: nil,
+            requested_by: user, reviewed_by: user)
         end
 
         let(:another_member_approval) { nil }
@@ -344,6 +349,15 @@ RSpec.describe GitlabSubscriptions::MemberManagement::ProcessUserBillablePromoti
 
           service.execute
         end
+
+        it_behaves_like 'system hook delivery scoped to the organization',
+          hook_attributes: { member_approval_events: true } do
+          let(:organization) { user.organization }
+
+          def execute_system_hooks
+            service.execute
+          end
+        end
       end
     end
   end
@@ -352,7 +366,9 @@ RSpec.describe GitlabSubscriptions::MemberManagement::ProcessUserBillablePromoti
 
   def expect_member_approval_hook(event_name:, status:)
     expect_next_instance_of(SystemHooksService) do |hook_service|
-      expect(hook_service).to receive(:execute_hooks) do |payload, _|
+      expect(hook_service).to receive(:execute_hooks) do |payload, hooks_scope, organization:|
+        expect(hooks_scope).to eq(:member_approval_hooks)
+        expect(organization).to eq(user.organization)
         expect(payload[:action]).to eq(event_to_action_verb(event_name))
         expect(payload[:object_attributes][:status]).to eq(status)
         expect(payload[:object_kind]).to eq("gitlab_subscription_member_approvals")

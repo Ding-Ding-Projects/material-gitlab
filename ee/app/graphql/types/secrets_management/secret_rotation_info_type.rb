@@ -7,6 +7,8 @@ module Types
       graphql_name 'SecretRotationInfo'
       description 'Rotation configuration and status for a secret.'
 
+      authorize_granular_token parent_authorizes: :read_secret
+
       field :rotation_interval_days, GraphQL::Types::Int, null: false,
         description: 'Number of days between rotation reminders.'
 

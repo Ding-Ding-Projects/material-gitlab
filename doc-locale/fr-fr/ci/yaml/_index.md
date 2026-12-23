@@ -1,21 +1,21 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Référence de syntaxe YAML CI/CD
 description: "Mots-clés de configuration du pipeline, syntaxe, exemples et entrées."
 ---
 
 {{< details >}}
 
-- Édition : Gratuite, GitLab Premium, GitLab Ultimate
-- Offre : GitLab.com, GitLab Self-Managed, GitLab Dedicated
+- Édition : Gratuite, GitLab Premium, GitLab Ultimate
+- Offre : GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
 
 Ce document répertorie les options de configuration du fichier `.gitlab-ci.yml` GitLab. Ce fichier est l'endroit où vous définissez les jobs CI/CD qui constituent votre pipeline.
 
-- Si vous êtes déjà familiarisé avec les [concepts de base de CI/CD](../_index.md), essayez de créer votre propre fichier `.gitlab-ci.yml` en suivant un tutoriel qui présente un pipeline [simple](../quick_start/_index.md) ou [complexe](../quick_start/tutorial.md).
+- Si vous êtes déjà familiarisé avec les [concepts de base CI/CD](../_index.md), essayez de créer votre propre fichier `.gitlab-ci.yml` en suivant un tutoriel qui présente un pipeline [simple](../quick_start/_index.md) ou [complexe](../quick_start/tutorial.md).
 - Pour une collection d'exemples, consultez [les exemples GitLab CI/CD](../examples/_index.md).
 - Pour afficher un grand fichier `.gitlab-ci.yml` utilisé dans une entreprise, consultez le [fichier `.gitlab-ci.yml` pour `gitlab`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab-ci.yml).
 
@@ -181,13 +181,13 @@ Et éventuellement :
 **Informations complémentaires** :
 
 - Seules [certaines variables CI/CD](includes.md#use-variables-with-include) peuvent être utilisées avec les mots-clés `include`.
-- Utilisez la fusion pour personnaliser et remplacer les configurations CI/CD incluses avec les configurations locales.
+- Utilisez la fusion pour personnaliser et remplacer les configurations CI/CD incluses par une configuration locale.
 - Vous pouvez remplacer la configuration incluse en utilisant le même nom de job ou le même mot-clé global dans le fichier `.gitlab-ci.yml`. Les deux configurations sont fusionnées et la configuration du fichier `.gitlab-ci.yml` est prioritaire sur la configuration incluse.
 - Si vous réexécutez un :
   - Job, les fichiers `include` ne sont pas récupérés à nouveau. Tous les jobs d'un pipeline utilisent la configuration récupérée lors de la création du pipeline. Toute modification apportée aux fichiers source `include` n'affecte pas les réexécutions de jobs.
   - Pipeline, les fichiers `include` sont récupérés à nouveau. S'ils ont changé depuis la dernière exécution du pipeline, le nouveau pipeline utilise la configuration modifiée.
 - Vous pouvez avoir jusqu'à 150 inclusions par pipeline par défaut, y compris les inclusions [imbriquées](includes.md#use-nested-includes). De plus :
-  - Dans [GitLab 16.0 et versions ultérieures](https://gitlab.com/gitlab-org/gitlab/-/issues/207270), les utilisateurs de GitLab Self-Managed peuvent modifier la valeur du [nombre maximum d'inclusions](../../administration/cicd/limits.md#maximum-number-of-includes).
+  - Les utilisateurs de GitLab Self-Managed peuvent modifier la valeur du [nombre maximum d'inclusions](../../administration/cicd/limits.md#maximum-number-of-includes).
   - Dans les inclusions imbriquées, le même fichier peut être inclus plusieurs fois, mais les inclusions en double sont comptabilisées dans la limite.
 
 ---
@@ -209,7 +209,7 @@ include:
 
 **Informations complémentaires** :
 
-- Si le projet source du composant est privé, l'utilisateur exécutant le pipeline doit disposer au minimum du rôle Reporter. Pour les projets internes, tout utilisateur authentifié non externe peut accéder au composant. Pour les projets publics, aucune adhésion n'est requise.
+- Si le projet source du composant est privé, l'utilisateur qui exécute le pipeline doit disposer au minimum du rôle Reporter. Pour les projets internes, tout utilisateur authentifié non externe peut accéder au composant. Pour les projets publics, aucune adhésion n'est requise.
 
 **Related topics** :
 
@@ -262,7 +262,7 @@ Pour inclure des fichiers d'un autre projet privé sur la même instance GitLab,
 
 - `include:project` : Le chemin complet du projet GitLab.
 - `include:file` Un chemin de fichier complet, ou un tableau de chemins de fichiers, relatif au répertoire racine (`/`). Les fichiers YAML doivent avoir l'extension `.yml` ou `.yaml`.
-- `include:ref` : Facultatif. La référence depuis laquelle récupérer le fichier. Par défaut, la valeur est `HEAD` du projet lorsqu'elle n'est pas spécifiée.
+- `include:ref` : Facultatif. La référence depuis laquelle récupérer le fichier. Par défaut, la valeur est `HEAD` du projet lorsqu'elle n'est pas spécifiée. Peut être un nom de branche, un nom de tag ou un SHA de commit. Pour éviter toute ambiguïté entre les branches et les tags portant le même nom, utilisez une référence complète telle que `refs/heads/<branch>` ou `refs/tags/<tag>`.
 - Vous pouvez utiliser [certaines variables CI/CD](includes.md#use-variables-with-include).
 
 **Exemple de `include:project`** :
@@ -282,10 +282,13 @@ Vous pouvez également spécifier un `ref` :
 ```yaml
 include:
   - project: 'my-group/my-project'
-    ref: main                                      # Git branch
+    ref: refs/heads/main                           # Git branch, fully qualified
     file: '/templates/.gitlab-ci-template.yml'
   - project: 'my-group/my-project'
-    ref: v1.0.0                                    # Git Tag
+    ref: refs/tags/v1.0.0                          # Git tag, fully qualified
+    file: '/templates/.gitlab-ci-template.yml'
+  - project: 'my-group/my-project'
+    ref: main                                      # Git branch or tag, short form
     file: '/templates/.gitlab-ci-template.yml'
   - project: 'my-group/my-project'
     ref: 787123b47f14b552955ca2786bc9542ae66fee5b  # Git SHA
@@ -296,9 +299,10 @@ include:
 
 - La configuration `include` est toujours évaluée en fonction de l'emplacement du fichier contenant le mot-clé `include`, et non du projet exécutant le pipeline. Si un [`include` imbriqué](includes.md#use-nested-includes) se trouve dans un fichier de configuration d'un autre projet, `include: local` recherche le fichier dans cet autre projet.
 - Au démarrage du pipeline, la configuration du fichier `.gitlab-ci.yml` incluse par toutes les méthodes est évaluée. La configuration est un instantané dans le temps et est conservée dans la base de données. GitLab ne prend en compte aucune modification de la configuration du fichier `.gitlab-ci.yml` référencé jusqu'au démarrage du prochain pipeline.
-- Pour tout projet privé dans `include:project`, l'utilisateur exécutant le pipeline doit disposer au minimum du rôle Reporter. Pour les projets internes, tout utilisateur authentifié non externe peut accéder aux fichiers inclus. Pour les projets publics, aucune adhésion n'est requise. Une erreur `not found or access denied` s'affiche si l'utilisateur ne dispose pas des autorisations suffisantes sur le projet inclus.
+- Pour tout projet privé dans `include:project`, l'utilisateur exécutant le pipeline doit disposer au minimum du rôle Rapporteur. Pour les projets internes, tout utilisateur authentifié non externe peut accéder aux fichiers inclus. Pour les projets publics, aucune adhésion n'est requise. Une erreur `not found or access denied` s'affiche si l'utilisateur ne dispose pas des autorisations suffisantes sur le projet inclus.
 - Soyez prudent lorsque vous incluez le fichier de configuration CI/CD d'un autre projet. Aucun pipeline ni notification n'est déclenché lorsque les fichiers de configuration CI/CD changent. Du point de vue de la sécurité, cela est similaire à l'extraction d'une dépendance tierce. Pour `ref`, envisagez :
   - L'utilisation d'un hachage SHA spécifique, qui devrait être l'option la plus stable. Utilisez le hachage SHA complet de 40 caractères pour vous assurer que le commit souhaité est référencé, car l'utilisation d'un hachage SHA court pour `ref` peut être ambiguë.
+  - Utilisez une référence complète telle que `refs/heads/<branch>` ou `refs/tags/<tag>` plutôt qu'un nom court comme `main`. Un nom court peut correspondre à la fois à une branche et à un tag. Si les deux existent, le fichier est récupéré depuis le tag, même si vous souhaitiez inclure le fichier depuis une branche protégée portant le même nom.
   - L'application des règles de [branche protégée](../../user/project/repository/branches/protected.md) et de [tag protégé](../../user/project/protected_tags.md#prevent-tag-creation-with-branch-names) à `ref` dans l'autre projet. Les tags et branches protégés sont plus susceptibles de passer par un processus de gestion des changements avant d'être modifiés.
 
 ---
@@ -369,7 +373,6 @@ include:
 
 {{< history >}}
 
-- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/issues/391331) dans GitLab 15.11 en tant que fonctionnalité bêta.
 - [En disponibilité générale](https://gitlab.com/gitlab-com/www-gitlab-com/-/merge_requests/134062) dans GitLab 17.0.
 
 {{< /history >}}
@@ -473,12 +476,12 @@ include:
 
 {{< history >}}
 
-- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/issues/351252) dans GitLab 18.9 en tant que [version expérimentale](../../policy/development_stages_support.md#experiment) avec un [feature flag](../../administration/feature_flags/_index.md) nommé `ci_cache_remote_includes`. Désactivé par défaut.
+- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/issues/351252) dans GitLab 18.9 en tant que [version expérimentale](../../policy/development_stages_support.md#experiment) avec un [feature flag](../../administration/feature_flags/_index.md) nommé `ci_cache_remote_includes`. Fonctionnalité désactivée par défaut.
 - [En disponibilité générale](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/235028) dans GitLab 19.0. Le feature flag `ci_cache_remote_includes` a été supprimé.
 
 {{< /history >}}
 
-Utilisez `cache` avec `include:remote` pour mettre en cache le contenu du fichier distant récupéré et réduire les requêtes HTTP. Lorsqu'il est activé, le fichier distant est mis en cache pendant une durée de vie (TTL) spécifiée, améliorant ainsi les performances du pipeline pour les configurations qui utilisent les mêmes inclusions distantes de manière répétée.
+Utilisez `cache` avec `include:remote` pour mettre en cache le contenu du fichier distant récupéré et réduire les requêtes HTTP. Lorsqu'elle est activée, le fichier distant est mis en cache pour une durée de vie (TTL) spécifiée. Cette mise en cache améliore les performances du pipeline pour les configurations qui réutilisent les mêmes inclusions distantes.
 
 Évaluez le compromis entre les performances et la fraîcheur des données lors de la définition des durées de mise en cache. Des durées de mise en cache plus longues améliorent les performances, mais peuvent utiliser du contenu obsolète si le fichier distant change fréquemment.
 
@@ -651,6 +654,12 @@ Dans cet exemple, si `job2` échoue, `job1` est annulé s'il est toujours en cou
 
 #### `workflow:name` {#workflowname}
 
+{{< history >}}
+
+- Les noms longs sont tronqués à 255 caractères, [introduit](https://gitlab.com/gitlab-org/gitlab/-/work_items/632045) dans GitLab 19.6 [avec un feature flag](../../administration/feature_flags/_index.md) nommé `ci_truncate_workflow_name`. Activés par défaut.
+
+{{< /history >}}
+
 Vous pouvez utiliser `name` dans `workflow:` pour définir un nom pour les pipelines.
 
 Tous les pipelines reçoivent le nom défini. Les espaces en début et en fin de nom sont supprimés.
@@ -663,7 +672,7 @@ Tous les pipelines reçoivent le nom défini. Les espaces en début et en fin de
 
 **Exemples de `workflow:name`** :
 
-Un nom de pipeline simple avec une variable prédéfinie :
+Un nom de pipeline avec une variable prédéfinie :
 
 ```yaml
 workflow:
@@ -690,6 +699,7 @@ workflow:
 
 **Informations complémentaires** :
 
+- Si le nom dépasse 255 caractères après l'expansion des variables CI/CD, il est tronqué à 255 caractères.
 - Si le nom est une chaîne vide, aucun nom n'est attribué au pipeline. Un nom composé uniquement de variables CI/CD peut être évalué comme une chaîne vide si toutes les variables sont également vides.
 - `workflow:rules:variables` devient des [variables par défaut](#default-variables) disponibles dans tous les jobs, y compris les jobs [`trigger`](#trigger) qui transmettent les variables aux pipelines downstream par défaut. Si le pipeline downstream utilise la même variable, la [variable est écrasée](../variables/_index.md#cicd-variable-precedence) par la valeur de la variable du pipeline upstream. Assurez-vous de :
   - Utiliser un nom de variable unique dans la configuration du pipeline de chaque projet, comme `PROJECT1_PIPELINE_NAME`.
@@ -856,7 +866,7 @@ Certains mots-clés doivent être définis dans la section d'en-tête d'un fichi
 
 ### `spec` {#spec}
 
-Ajoutez une section `spec` à l'en-tête d'un fichier YAML pour configurer le comportement d'un pipeline lorsqu'une configuration est ajoutée au pipeline avec le mot-clé `include`.
+Ajoutez une section `spec` à l'en-tête d'un fichier YAML pour contrôler le comportement du pipeline qui inclut ce fichier.
 
 Les spécifications doivent être déclarées en haut d'un fichier de configuration, dans une section d'en-tête séparée du reste de la configuration par `---`.
 
@@ -964,7 +974,6 @@ spec:
 
 {{< history >}}
 
-- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/issues/393401) dans GitLab 16.6.
 - La prise en charge des entrées de type tableau a été [introduite](https://gitlab.com/gitlab-org/gitlab/-/issues/566155) dans GitLab 19.0.
 
 {{< /history >}}
@@ -1126,8 +1135,9 @@ spec:
 
 {{< history >}}
 
-- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/206931) dans GitLab 18.6 [avec un indicateur](../../administration/feature_flags/_index.md) nommé `ci_file_inputs`. Désactivé par défaut.
+- [Introduction](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/206931) dans GitLab 18.6 [avec le feature flag](../../administration/feature_flags/_index.md) `ci_file_inputs`. Fonctionnalité désactivée par défaut.
 - [En disponibilité générale](https://gitlab.com/gitlab-org/gitlab/-/issues/579240) dans GitLab 18.9. Le feature flag `ci_file_inputs` a été supprimé.
+- [Modifié](https://gitlab.com/gitlab-org/gitlab/-/issues/590532) dans GitLab 19.4 [avec un feature flag](../../administration/feature_flags/_index.md) nommé `ci_spec_include_own_context`. Fonctionnalité désactivée par défaut.
 
 {{< /history >}}
 
@@ -1179,6 +1189,8 @@ deploy:
 - Les entrées en ligne ne peuvent pas avoir le même nom que les entrées incluses.
 - Lorsque vous incluez plusieurs fichiers d'entrées, ils sont fusionnés dans l'ordre spécifié.
 - Prend en charge les types d'inclusion [`local`](#includelocal), [`remote`](#includeremote) et [`project`](#includeproject). Ne prend pas en charge les inclusions `template`, `component` ou `artifact`.
+- Les emplacements d'inclusion sont résolus par rapport au dépôt et à la référence du fichier qui contient la section `spec`, et non du fichier qui l'a inclus. Un emplacement `local` est local au fichier qui déclare `spec:include`.
+- Vous ne pouvez pas utiliser un emplacement `local` dans un fichier ajouté avec [`include:remote`](#includeremote) ou [`include:template`](#includetemplate), car ces fichiers n'ont pas de dépôt sur lequel effectuer la résolution. Utilisez [`include:project`](#includeproject) à la place.
 
 **Sujets connexes** :
 
@@ -1190,7 +1202,7 @@ deploy:
 
 {{< history >}}
 
-- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/issues/438275) dans GitLab 18.6 en tant que [bêta](../../policy/development_stages_support.md#beta) [avec un flag](../../administration/feature_flags/_index.md) nommé `ci_component_context_interpolation`. Activé par défaut.
+- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/issues/438275) dans GitLab 18.6 en tant que [version bêta](../../policy/development_stages_support.md#beta) [avec un feature flag](../../administration/feature_flags/_index.md) nommé `ci_component_context_interpolation`. Activés par défaut.
 - [En disponibilité générale](https://gitlab.com/gitlab-org/gitlab/-/issues/571986) dans GitLab 18.7. Le feature flag `ci_component_context_interpolation` a été supprimé.
 
 {{< /history >}}
@@ -1287,11 +1299,11 @@ Les rubriques suivantes expliquent comment utiliser les mots-clés pour configur
 
 {{< history >}}
 
-- L'exécution de commandes `after_script` pour les jobs annulés a été [introduite](https://gitlab.com/groups/gitlab-org/-/epics/10158) dans GitLab 17.0.
+- L'exécution des commandes `after_script` pour les jobs annulés a été [introduite](https://gitlab.com/groups/gitlab-org/-/work_items/10158) dans GitLab 17.0.
 
 {{< /history >}}
 
-Utilisez `after_script` pour définir un tableau de commandes à exécuter en dernier, après la fin des sections `before_script` et `script` d'un job. Les commandes `after_script` s'exécutent également lorsque :
+Utilisez `after_script` pour définir les commandes à exécuter en dernier, après que les sections `before_script` et `script` d'un job se sont terminées. Les commandes `after_script` s'exécutent également lorsque :
 
 - Le job est annulé pendant que les sections `before_script` ou `script` sont encore en cours d'exécution.
 - Le job échoue avec un type d'échec `script_failure`, mais pas avec les [autres types d'échec](#retrywhen).
@@ -1300,7 +1312,7 @@ La configuration du job et la configuration par défaut ne sont pas fusionnées.
 
 **Type de mot-clé** : Mot-clé de job. Vous pouvez l'utiliser uniquement dans un job ou dans la [section `default`](#default).
 
-**Valeurs prises en charge** : Un tableau comprenant :
+**Valeurs prises en charge** : une chaîne de caractères ou un tableau de chaînes de caractères, notamment :
 
 - Des commandes sur une seule ligne.
 - Des commandes longues [réparties sur plusieurs lignes](script.md#split-long-commands).
@@ -1326,7 +1338,7 @@ Les scripts que vous spécifiez dans `after_script` s'exécutent dans un nouveau
 - N'ont pas accès aux modifications apportées par les commandes définies dans `before_script` ou `script`, notamment :
   - Les alias de commandes et les variables exportés dans les scripts `script`.
   - Les modifications en dehors de l'arbre de travail (selon l'exécuteur du runner), comme les logiciels installés par un script `before_script` ou `script`.
-- Disposent d'un délai d'expiration distinct. Pour GitLab Runner 16.4 et versions ultérieures, la valeur par défaut est 5 minutes et peut être configurée avec la variable [`RUNNER_AFTER_SCRIPT_TIMEOUT`](../runners/configure_runners.md#set-script-and-after_script-timeouts). Dans GitLab 16.3 et versions antérieures, le délai d'expiration est fixé à 5 minutes.
+- Disposent d'un délai d'expiration distinct. La valeur par défaut est 5 minutes et peut être configurée avec la variable [`RUNNER_AFTER_SCRIPT_TIMEOUT`](../runners/configure_runners.md#set-script-and-after_script-timeouts).
 - N'affectent pas le code de sortie du job. Si la section `script` réussit et que `after_script` expire ou échoue, le job se termine avec le code `0` (`Job Succeeded`).
 - Pour les jobs qui expirent :
   - Les commandes `after_script` ne s'exécutent pas par défaut.
@@ -1506,7 +1518,7 @@ Les chemins sont relatifs au répertoire du projet (`$CI_PROJECT_DIR`) et ne peu
 **Valeurs prises en charge** :
 
 - Un tableau de chemins de fichiers, relatifs au répertoire du projet.
-- Vous pouvez utiliser des caractères génériques avec des modèles [glob](https://en.wikipedia.org/wiki/Glob_(programming)) et [`doublestar.Glob`](https://pkg.go.dev/github.com/bmatcuk/doublestar@v1.2.2?tab=doc#Match).
+- Vous pouvez utiliser des caractères génériques avec des modèles [glob](https://en.wikipedia.org/wiki/Glob_(programming)) et des modèles [`doublestar.Glob`](https://pkg.go.dev/github.com/bmatcuk/doublestar@v1.2.2?tab=doc#Match).
 - Pour les [jobs GitLab Pages](#pages) :
   - Dans [GitLab 17.10 et versions ultérieures](https://gitlab.com/gitlab-org/gitlab/-/issues/428018), le chemin [`pages.publish`](#pagespublish) est automatiquement ajouté à `artifacts:paths`, vous n'avez donc pas besoin de le spécifier à nouveau.
   - Dans [GitLab 17.10 et versions ultérieures](https://gitlab.com/gitlab-org/gitlab/-/issues/428018), lorsque le chemin [`pages.publish`](#pagespublish) n'est pas spécifié, le répertoire `public` est automatiquement ajouté à `artifacts:paths`.
@@ -1545,7 +1557,7 @@ Utilisez `artifacts:exclude` pour empêcher l'ajout de fichiers dans une archive
 **Valeurs prises en charge** :
 
 - Un tableau de chemins de fichiers, relatifs au répertoire du projet.
-- Vous pouvez utiliser des caractères génériques avec des modèles [glob](https://en.wikipedia.org/wiki/Glob_(programming)) ou [`doublestar.PathMatch`](https://pkg.go.dev/github.com/bmatcuk/doublestar@v1.2.2?tab=doc#PathMatch).
+- Vous pouvez utiliser des caractères génériques avec des modèles [glob](https://en.wikipedia.org/wiki/Glob_(programming)) ou des modèles [`doublestar.PathMatch`](https://pkg.go.dev/github.com/bmatcuk/doublestar@v1.2.2?tab=doc#PathMatch).
 
 **Exemple de `artifacts:exclude`** :
 
@@ -1574,7 +1586,7 @@ Cet exemple stocke tous les fichiers dans `binaries/`, mais pas les fichiers `*.
 
 Utilisez `expire_in` pour spécifier la durée de conservation des [artefacts de job](../jobs/job_artifacts.md) avant leur expiration et leur suppression. Le paramètre `expire_in` n'affecte pas :
 
-- Les artefacts du dernier job, à moins que la conservation des artefacts du dernier job ne soit désactivée [au niveau du projet](../jobs/job_artifacts.md#keep-artifacts-from-most-recent-successful-jobs) ou [à l'échelle de l'instance](../../administration/settings/continuous_integration.md#keep-artifacts-from-latest-successful-pipelines).
+- Les artefacts de job du dernier job, sauf si la conservation des artefacts du dernier job est désactivée [pour le projet](../jobs/job_artifacts.md#keep-artifacts-from-most-recent-successful-jobs) ou [au niveau de l'instance](../../administration/settings/continuous_integration.md#keep-artifacts-from-latest-successful-pipelines).
 
 Une fois expirés, les artefacts sont supprimés toutes les heures par défaut (via un job cron) et ne sont plus accessibles.
 
@@ -1682,7 +1694,7 @@ job:
 > [!note]
 > `artifacts:public` est désormais remplacé par [`artifacts:access`](#artifactsaccess) qui offre davantage d'options.
 
-Utilisez `artifacts:public` pour contrôler si les artefacts de job dans les pipelines publics sont disponibles au téléchargement via l'interface GitLab et l'API par les utilisateurs anonymes, ou par les rôles Guest et Reporter.
+Utilisez `artifacts:public` pour contrôler si les artefacts de job dans les pipelines publics sont disponibles au téléchargement via l'interface GitLab et l'API par les utilisateurs anonymes, ou par les rôles Guest et Rapporteur.
 
 > [!warning]
 > Cette option affecte uniquement l'accès via l'interface GitLab et l'API. Les jobs CI/CD utilisant des jetons de job peuvent toujours accéder aux artefacts via l'API du runner, quel que soit ce paramètre. Pour restreindre l'accès par jeton de job, configurez les [paramètres de visibilité CI/CD](../../user/project/settings/_index.md#configure-project-features-and-permissions) de votre projet sur **Uniquement les membres du projet**.
@@ -1691,8 +1703,8 @@ Utilisez `artifacts:public` pour contrôler si les artefacts de job dans les pip
 
 **Valeurs prises en charge** :
 
-- `true` (par défaut) : Les artefacts d'un job dans les pipelines publics sont disponibles au téléchargement par n'importe qui, y compris les utilisateurs anonymes, ou les rôles Guest et Reporter.
-- `false` : Les artefacts du job ne sont disponibles au téléchargement que pour les utilisateurs ayant le rôle Developer, Maintainer ou Owner.
+- `true` (par défaut) : Les artefacts d'un job dans les pipelines publics sont disponibles au téléchargement par n'importe qui, y compris les utilisateurs anonymes, ou les rôles Guest et Rapporteur.
+- `false` : Les artefacts du job ne sont disponibles au téléchargement que pour les utilisateurs ayant le rôle Développeur, Chargé de maintenance ou Propriétaire.
 
 **Exemple de `artifacts:public`** :
 
@@ -1723,9 +1735,9 @@ Vous ne pouvez pas utiliser [`artifacts:public`](#artifactspublic) et `artifacts
 
 **Valeurs prises en charge** :
 
-- `all` (par défaut) : Les artefacts d'un job dans les pipelines publics sont disponibles au téléchargement par n'importe qui, y compris les utilisateurs anonymes, invités et reporters.
-- `developer` : Les artefacts du job ne sont disponibles au téléchargement que pour les utilisateurs ayant le rôle Developer, Maintainer ou Owner.
-- `maintainer` : Les artefacts du job ne sont disponibles au téléchargement que pour les utilisateurs ayant le rôle Maintainer ou Owner.
+- `all` (par défaut) : Les artefacts d'un job dans les pipelines publics sont disponibles au téléchargement par n'importe qui, y compris les utilisateurs anonymes, invités et Rapporteurs.
+- `developer` : Les artefacts du job ne sont disponibles au téléchargement que pour les utilisateurs ayant le rôle Développeur, Chargé de maintenance ou Propriétaire.
+- `maintainer` : Les artefacts du job ne sont disponibles au téléchargement que pour les utilisateurs ayant le rôle Chargé de maintenance ou Propriétaire.
 - `none` : Les artefacts du job ne sont disponibles au téléchargement pour personne.
 
 **Exemple de `artifacts:access`** :
@@ -1768,7 +1780,7 @@ rspec:
 **Informations complémentaires** :
 
 - La combinaison de rapports dans les pipelines parents à l'aide des [artefacts des pipelines enfants](#needspipelinejob) n'est pas prise en charge. Pour plus d'informations, consultez l'[epic 8205](https://gitlab.com/groups/gitlab-org/-/work_items/8205).
-- Pour pouvoir parcourir et télécharger les fichiers de sortie de rapport, incluez le mot-clé [`artifacts:paths`](#artifactspaths). L'artefact est ainsi téléversé et stocké deux fois.
+- Pour parcourir et télécharger les fichiers de sortie du rapport, incluez le mot-clé [`artifacts:paths`](#artifactspaths). L'artefact est ainsi téléversé et stocké deux fois.
 - Les artefacts créés pour `artifacts: reports` sont toujours téléversés, quels que soient les résultats du job (succès ou échec). Vous pouvez utiliser [`artifacts:expire_in`](#artifactsexpire_in) pour définir une date d'expiration pour les artefacts.
 
 ---
@@ -1827,11 +1839,11 @@ job:
 
 ### `before_script` {#before_script}
 
-Utilisez `before_script` pour définir un tableau de commandes à exécuter avant les commandes `script` de chaque job, mais après la restauration des [artefacts](#artifacts).
+Utilisez `before_script` pour définir les commandes à exécuter avant les commandes `script` de chaque job, mais après la restauration des [artefacts](#artifacts).
 
 **Type de mot-clé** : Mot-clé de job. Vous pouvez l'utiliser uniquement dans un job ou dans la [section `default`](#default).
 
-**Valeurs prises en charge** : Un tableau comprenant :
+**Valeurs prises en charge** : une chaîne de caractères ou un tableau de chaînes de caractères, notamment :
 
 - Des commandes sur une seule ligne.
 - Des commandes longues [réparties sur plusieurs lignes](script.md#split-long-commands).
@@ -1868,7 +1880,6 @@ job:
 
 {{< history >}}
 
-- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/issues/330047) dans GitLab 15.0, les caches ne sont pas partagés entre les branches protégées et non protégées.
 - [Mise à jour](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5543) dans GitLab Runner 18.1. Lors du processus de mise en cache, les `symlinks` ne sont plus suivis, ce qui se produisait dans certains cas limites avec les versions précédentes de GitLab Runner.
 
 {{< /history >}}
@@ -1978,13 +1989,22 @@ cache-job:
 
 ##### `cache:key:files` {#cachekeyfiles}
 
+{{< history >}}
+
+- La limite du chemin d'accès aux fichiers a été [modifiée](https://gitlab.com/gitlab-org/gitlab/-/work_items/301161) à 10 dans GitLab 19.5 [avec un feature flag](../../administration/feature_flags/_index.md) nommé `increase_ci_cache_key_files_limit`. Fonctionnalité désactivée par défaut.
+
+{{< /history >}}
+
+> [!flag]
+> La disponibilité de cette fonctionnalité est contrôlée par un feature flag. Pour plus d'informations, consultez l'historique.
+
 Utilisez `cache:key:files` pour générer une nouvelle clé de cache lorsque le contenu des fichiers spécifiés change. Si le contenu reste inchangé, la clé de cache reste cohérente entre les branches et les pipelines. Vous pouvez réutiliser les caches et les reconstruire moins souvent, ce qui accélère les exécutions ultérieures du pipeline.
 
 **Type de mot-clé** : Mot-clé de job. Vous pouvez l'utiliser uniquement dans un job ou dans la [section `default`](#default).
 
 **Valeurs prises en charge** :
 
-- Un tableau d'au maximum deux chemins ou modèles de fichiers.
+- Un tableau de 10 chemins de fichiers ou modèles au maximum.
 
 Les variables CI/CD ne sont pas prises en charge.
 
@@ -2010,7 +2030,7 @@ Cet exemple crée un cache pour les dépendances Ruby et Node.js. Le cache est l
 
 - La `key` du cache est un SHA calculé à partir du contenu des fichiers listés. Si un fichier n'existe pas, il est ignoré dans le calcul de la clé. Si aucun des fichiers spécifiés n'existe, la clé de secours est `default`.
 - Des modèles avec caractères génériques comme `**/package.json` peuvent être utilisés.
-- Un maximum de deux fichiers peut être spécifié. Pour les mises à jour concernant l'augmentation du nombre de chemins ou de modèles autorisés, consultez le [ticket 301161](https://gitlab.com/gitlab-org/gitlab/-/work_items/301161).
+- Un maximum de 10 fichiers peut être spécifié.
 
 ---
 
@@ -2114,7 +2134,7 @@ rspec:
 
 **Informations complémentaires** :
 
-- Vous pouvez combiner `cache:untracked` avec `cache:paths` pour mettre en cache tous les fichiers non suivis, ainsi que les fichiers dans les chemins configurés. Utilisez `cache:paths` pour mettre en cache des fichiers spécifiques, y compris les fichiers suivis ou les fichiers en dehors du répertoire de travail, et utilisez `cache: untracked` pour mettre également en cache tous les fichiers non suivis. Par exemple :
+- Vous pouvez combiner `cache:untracked` avec `cache:paths` pour mettre en cache tous les fichiers non suivis et les fichiers dans les chemins configurés. Utilisez `cache:paths` pour mettre en cache des fichiers spécifiques, y compris les fichiers suivis ou les fichiers en dehors du répertoire de travail, et utilisez `cache: untracked` pour mettre également en cache tous les fichiers non suivis. Par exemple :
 
   ```yaml
   rspec:
@@ -2125,17 +2145,11 @@ rspec:
         - binaries/
   ```
 
-  Dans cet exemple, le job met en cache tous les fichiers non suivis du dépôt, ainsi que tous les fichiers dans `binaries/`. Si des fichiers non suivis se trouvent dans `binaries/`, ils sont couverts par les deux mots-clés.
+  Dans cet exemple, le job met en cache tous les fichiers non suivis dans le dépôt ainsi que tous les fichiers dans `binaries/`. Si des fichiers non suivis se trouvent dans `binaries/`, ils sont couverts par les deux mots-clés.
 
 ---
 
 #### `cache:unprotect` {#cacheunprotect}
-
-{{< history >}}
-
-- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/issues/362114) dans GitLab 15.8.
-
-{{< /history >}}
 
 Utilisez `cache:unprotect` pour configurer un cache partagé entre les branches [protégées](../../user/project/repository/branches/protected.md) et non protégées.
 
@@ -2273,7 +2287,7 @@ Utilisez `coverage` avec une expression régulière personnalisée pour configur
 
 **Valeurs prises en charge** :
 
-- Une expression régulière RE2. Doit commencer et se terminer par `/`. Doit correspondre au numéro de couverture. Peut également correspondre au texte environnant, vous n'avez donc pas besoin d'utiliser un groupe de caractères d'expression régulière pour capturer le numéro exact. Étant donné qu'il utilise la syntaxe RE2, tous les groupes doivent être non capturants.
+- Une expression régulière RE2. Doit commencer et se terminer par `/`. Doit correspondre au numéro de couverture. Peut également correspondre au texte environnant, vous n'avez donc pas besoin d'utiliser un groupe de caractères d'expression régulière pour capturer le numéro exact. Utilisez un groupe capturant pour sélectionner le pourcentage de couverture lorsque la ligne correspondante contient d'autres nombres.
 
 **Exemple de `coverage`** :
 
@@ -2292,6 +2306,7 @@ Dans cet exemple :
 
 - S'il y a plusieurs lignes correspondantes dans la sortie du job, la dernière ligne est utilisée.
 - S'il y a plusieurs correspondances dans une seule ligne, la dernière correspondance est utilisée.
+- Si l'expression régulière utilise des groupes capturants, la dernière capture correspondante est utilisée comme fragment.
 - S'il y a plusieurs numéros de couverture dans le fragment correspondant, le premier numéro est utilisé.
 - Les zéros non significatifs sont supprimés.
 - La sortie de couverture des [pipelines enfants](../pipelines/downstream_pipelines.md#parent-child-pipelines) n'est pas enregistrée. Voir le [ticket 280818](https://gitlab.com/gitlab-org/gitlab/-/issues/280818).
@@ -2308,8 +2323,8 @@ Dans cet exemple :
 
 {{< details >}}
 
-- Édition : GitLab Ultimate
-- Offre : GitLab.com, GitLab Self-Managed, GitLab Dedicated
+- Édition : GitLab Ultimate
+- Offre : GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
 
@@ -2539,7 +2554,6 @@ stop_review_app:
 
 {{< history >}}
 
-- La prise en charge des variables CI/CD a été [introduite](https://gitlab.com/gitlab-org/gitlab/-/issues/365140) dans GitLab 15.4.
 - [Mis à jour](https://gitlab.com/gitlab-org/gitlab/-/issues/437133) pour prendre en charge les actions d'environnement `prepare`, `access` et `verify` dans GitLab 17.7.
 
 {{< /history >}}
@@ -2681,7 +2695,7 @@ deploy:
 **Informations complémentaires** :
 
 - Les environnements créés à partir de cette définition de job se voient attribuer une [édition](../environments/_index.md#deployment-tier-of-environments) basée sur cette valeur.
-- Les environnements existants ne voient pas leur édition mise à jour si cette valeur est ajoutée ultérieurement. Les environnements existants doivent voir leur édition mise à jour via l'[API Environments](../../api/environments.md#update-an-existing-environment).
+- Les environnements existants ne voient pas leur édition mise à jour si cette valeur est ajoutée ultérieurement. La mise à jour de l'édition des environnements existants doit être effectuée via l'[API Environments](../../api/environments.md#update-an-existing-environment).
 
 **Sujets connexes** :
 
@@ -2693,7 +2707,7 @@ deploy:
 
 Utilisez des [variables](../variables/_index.md) CI/CD pour nommer les environnements de manière dynamique.
 
-Par exemple :
+Par exemple :
 
 ```yaml
 deploy as review app:
@@ -2772,13 +2786,6 @@ rubocop:
 
 ### `hooks` {#hooks}
 
-{{< history >}}
-
-- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/issues/356850) dans GitLab 15.6 [avec un indicateur](../../administration/feature_flags/_index.md) nommé `ci_hooks_pre_get_sources_script`. Désactivé par défaut.
-- [Généralement disponible](https://gitlab.com/gitlab-org/gitlab/-/issues/381840) dans GitLab 15.10. Le feature flag `ci_hooks_pre_get_sources_script` a été supprimé.
-
-{{< /history >}}
-
 Utilisez `hooks` pour spécifier des listes de commandes à exécuter sur le runner à certaines étapes de l'exécution du job, par exemple avant la récupération du dépôt Git.
 
 La configuration du job et la configuration par défaut ne sont pas fusionnées. Si le pipeline a [`default:hooks`](#default) défini, et que le job a également `hooks`, la configuration du job est prioritaire et la configuration par défaut n'est pas utilisée.
@@ -2792,13 +2799,6 @@ La configuration du job et la configuration par défaut ne sont pas fusionnées.
 ---
 
 #### `hooks:pre_get_sources_script` {#hookspre_get_sources_script}
-
-{{< history >}}
-
-- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/issues/356850) dans GitLab 15.6 [avec un indicateur](../../administration/feature_flags/_index.md) nommé `ci_hooks_pre_get_sources_script`. Désactivé par défaut.
-- [Généralement disponible](https://gitlab.com/gitlab-org/gitlab/-/issues/381840) dans GitLab 15.10. Le feature flag `ci_hooks_pre_get_sources_script` a été supprimé.
-
-{{< /history >}}
 
 Utilisez `hooks:pre_get_sources_script` pour spécifier une liste de commandes à exécuter sur le runner avant le clonage du dépôt Git et de ses sous-modules. Vous pouvez l'utiliser par exemple pour :
 
@@ -2833,20 +2833,20 @@ job1:
 
 {{< details >}}
 
-- Édition : Gratuite, GitLab Premium, GitLab Ultimate
-- Offre : GitLab.com
-- Statut : Version bêta
+- Édition : Gratuite, GitLab Premium, GitLab Ultimate
+- Offre : GitLab.com
+- Statut : Version bêta
 
 {{< /details >}}
 
 {{< history >}}
 
-- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/142054) dans GitLab 16.9 [avec un feature flag](../../administration/feature_flags/_index.md) nommé `google_cloud_support_feature_flag`. Cette fonctionnalité est en [bêta](../../policy/development_stages_support.md).
+- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/142054) dans GitLab 16.9 [avec un feature flag](../../administration/feature_flags/_index.md) nommé `google_cloud_support_feature_flag`. Cette fonctionnalité est en [version bêta](../../policy/development_stages_support.md).
 - [Activé sur GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/150472) dans GitLab 17.1. Le feature flag `google_cloud_support_feature_flag` a été supprimé.
 
 {{< /history >}}
 
-Cette fonctionnalité est en [bêta](../../policy/development_stages_support.md).
+Cette fonctionnalité est en [version bêta](../../policy/development_stages_support.md).
 
 Utilisez `identity` pour vous authentifier auprès de services tiers à l'aide de la fédération d'identités.
 
@@ -2867,18 +2867,12 @@ job_with_workload_identity:
 
 **Sujets connexes** :
 
-- [Fédération des identités de charge de travail](https://cloud.google.com/iam/docs/workload-identity-federation).
+- [Workload Identity Federation](https://docs.cloud.google.com/iam/docs/workload-identity-federation).
 - [Intégration Google Cloud IAM](../../integration/google_cloud_iam.md).
 
 ---
 
 ### `id_tokens` {#id_tokens}
-
-{{< history >}}
-
-- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/issues/356986) dans GitLab 15.7.
-
-{{< /history >}}
 
 Utilisez `id_tokens` pour créer des [tokens d'identité](../secrets/id_token_authentication.md) afin de vous authentifier auprès de services tiers. Tous les JWT créés de cette façon prennent en charge l'authentification OIDC. Le sous-mot-clé requis `aud` est utilisé pour configurer la revendication `aud` pour le JWT.
 
@@ -3019,13 +3013,6 @@ test-job:
 
 #### `image:docker` {#imagedocker}
 
-{{< history >}}
-
-- [Introduit](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/27919) dans GitLab 16.7. Requiert GitLab Runner 16.7 ou une version ultérieure.
-- L'option d'entrée `user` a été [introduite](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/137907) dans GitLab 16.8.
-
-{{< /history >}}
-
 Utilisez `image:docker` pour transmettre des options aux runners utilisant l'[exécuteur Docker](https://docs.gitlab.com/runner/executors/docker/) ou l'[exécuteur Kubernetes](https://docs.gitlab.com/runner/executors/kubernetes/). Ce mot-clé ne fonctionne pas avec les autres types d'exécuteurs.
 
 **Type de mot-clé** : Mot-clé de job. Vous pouvez l'utiliser uniquement dans un job ou dans la [section `default`](#default).
@@ -3053,6 +3040,7 @@ arm-sql-job:
 
 - `image:docker:platform` correspond à l'[option `docker pull --platform`](https://docs.docker.com/reference/cli/docker/image/pull/#options).
 - `image:docker:user` correspond à l'[option `docker run --user`](https://docs.docker.com/reference/cli/docker/container/run/#options).
+- Avec l'exécuteur Docker, pour exécuter une image conçue pour une architecture différente de celle du host du runner, le host doit disposer d'un support d'émulation enregistré avec `binfmt_misc`. Par exemple, pour [installer les émulateurs QEMU](https://docs.docker.com/build/building/multi-platform/#install-qemu-manually), exécutez `docker run --privileged --rm tonistiigi/binfmt --install all` sur le host. Sans support d'émulation, le job échoue avec un message `exec format error`. Dans GitLab Runner 19.1 et versions antérieures, une valeur `platform` ne correspondant pas au host pouvait être ignorée silencieusement, et le conteneur s'exécutait alors avec l'architecture du host.
 
 ---
 
@@ -3101,15 +3089,6 @@ arm-sql-job:
 ---
 
 #### `image:pull_policy` {#imagepull_policy}
-
-{{< history >}}
-
-- [Introduite](https://gitlab.com/gitlab-org/gitlab/-/issues/21619) dans GitLab 15.1 [avec un flag](../../administration/feature_flags/_index.md) nommé `ci_docker_image_pull_policy`. Désactivé par défaut.
-- [Activé sur GitLab.com et GitLab Self-Managed](https://gitlab.com/gitlab-org/gitlab/-/issues/363186) dans GitLab 15.2.
-- [Généralement disponible](https://gitlab.com/gitlab-org/gitlab/-/issues/363186) dans GitLab 15.4. [Feature flag `ci_docker_image_pull_policy`](https://gitlab.com/gitlab-org/gitlab/-/issues/363186) supprimé.
-- Requiert GitLab Runner 15.1 ou une version ultérieure.
-
-{{< /history >}}
 
 La politique d'extraction que le runner utilise pour récupérer l'image Docker.
 
@@ -3404,13 +3383,9 @@ job2:
 
 ### `interruptible` {#interruptible}
 
-{{< history >}}
+Utilisez `interruptible` pour configurer la fonctionnalité [d'annulation automatique des pipelines redondants](../pipelines/settings.md#auto-cancel-redundant-pipelines). Cette fonctionnalité annule un job avant qu'il ne se termine si un pipeline démarre sur la même référence pour un nouveau commit. Si elle est désactivée, le mot-clé est sans effet.
 
-- La prise en charge des jobs `trigger` a été [introduite](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/138508) dans GitLab 16.8.
-
-{{< /history >}}
-
-Utilisez `interruptible` pour configurer la fonctionnalité d'[annulation automatique des pipelines redondants](../pipelines/settings.md#auto-cancel-redundant-pipelines) afin d'annuler un job avant qu'il ne se termine si un nouveau pipeline sur la même référence démarre pour un commit plus récent. Si la fonctionnalité est désactivée, le mot-clé n'a aucun effet. Le nouveau pipeline doit concerner un commit avec de nouvelles modifications. Par exemple, la fonctionnalité **Annulation automatique des pipelines redondants** n'a aucun effet si vous sélectionnez **Nouveau pipeline** dans l'interface utilisateur pour exécuter un pipeline pour le même commit.
+Par exemple, si vous réexécutez un pipeline pour le même commit avec **Nouveau pipeline**, le mot-clé est sans effet.
 
 Le comportement de la fonctionnalité **Annulation automatique des pipelines redondants** peut être contrôlé par le paramètre [`workflow:auto_cancel:on_new_commit`](#workflowauto_cancelon_new_commit).
 
@@ -3562,7 +3537,7 @@ Cet exemple crée quatre chemins d'exécution :
 - Si `needs` fait référence à un job qui utilise le mot-clé [`parallel`](#parallel), il dépend de tous les jobs créés en parallèle, pas seulement d'un seul job. Il télécharge également les artefacts de tous les jobs parallèles par défaut. Si les artefacts ont le même nom, ils s'écrasent mutuellement et seul le dernier téléchargé est sauvegardé.
   - Pour que `needs` fasse référence à un sous-ensemble de jobs parallélisés (et non à la totalité des jobs parallélisés), utilisez le mot-clé [`needs:parallel:matrix`](#needsparallelmatrix).
 - Vous pouvez faire référence à des jobs dans la même étape que le job que vous configurez.
-- Si `needs` fait référence à un job qui pourrait ne pas être ajouté à un pipeline en raison de `only`, `except` ou `rules`, la création du pipeline pourrait échouer. Utilisez le mot-clé [`needs:optional`](#needsoptional) pour résoudre un échec de création de pipeline.
+- Si `needs` fait référence à un job susceptible d'être exclu du pipeline par `only`, `except` ou `rules`, la création du pipeline peut échouer. Utilisez le mot-clé [`needs:optional`](#needsoptional) pour résoudre un échec de création de pipeline.
 - Si un pipeline contient des jobs avec `needs: []` et des jobs à l'étape [`.pre`](#stage-pre), ils démarreront tous dès que le pipeline est créé. Les jobs avec `needs: []` démarrent immédiatement, et les jobs à l'étape `.pre` démarrent également immédiatement.
 
 ---
@@ -3618,8 +3593,8 @@ Dans cet exemple :
 
 {{< details >}}
 
-- Édition : GitLab Premium, GitLab Ultimate
-- Offre : GitLab.com, GitLab Self-Managed, GitLab Dedicated
+- Édition : GitLab Premium, GitLab Ultimate
+- Offre : GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
 
@@ -3675,7 +3650,7 @@ build_job:
 **Informations complémentaires** :
 
 - Pour télécharger des artefacts depuis un autre pipeline du projet actuel, définissez `project` comme étant le même que le projet actuel, mais utilisez une référence différente de celle du pipeline actuel. Des pipelines s'exécutant simultanément sur la même référence pourraient écraser les artefacts.
-- L'utilisateur qui exécute le pipeline doit avoir le rôle Reporter, Developer, Maintainer ou Owner pour le groupe ou le projet, ou le groupe/projet doit avoir une visibilité publique.
+- L'utilisateur qui exécute le pipeline doit avoir le rôle Rapporteur, Développeur, Chargé de maintenance ou Propriétaire pour le groupe ou le projet, ou le groupe/projet doit avoir une visibilité publique.
 - Vous ne pouvez pas utiliser `needs:project` dans le même job que [`trigger`](#trigger).
 - Lors de l'utilisation de `needs:project` pour télécharger des artefacts depuis un autre pipeline, le job n'attend pas que le job requis se termine. [L'utilisation de `needs` pour attendre la fin des jobs](needs.md) est limitée aux jobs du même pipeline. Assurez-vous que le job requis dans l'autre pipeline se termine avant que le job qui en dépend tente de télécharger les artefacts.
 - Vous ne pouvez pas télécharger des artefacts depuis des jobs qui s'exécutent dans [`parallel`](#parallel).
@@ -3689,7 +3664,13 @@ build_job:
 
 #### `needs:pipeline:job` {#needspipelinejob}
 
-Un [pipeline enfant](../pipelines/downstream_pipelines.md#parent-child-pipelines) peut télécharger des artefacts depuis un job terminé avec succès dans son pipeline parent ou dans un autre pipeline enfant de la même hiérarchie de pipeline parent-enfant.
+{{< history >}}
+
+- L'option `optional` [introduite](https://gitlab.com/gitlab-org/gitlab/-/issues/349538) dans GitLab 19.5.
+
+{{< /history >}}
+
+Un [pipeline enfant](../pipelines/downstream_pipelines.md#parent-child-pipelines) peut télécharger des artefacts depuis un job terminé avec succès. Le job peut se trouver dans son pipeline parent ou dans un autre pipeline enfant de la même hiérarchie.
 
 **Type de mot-clé** : Mot-clé de job. Vous pouvez l'utiliser uniquement dans un job.
 
@@ -3697,6 +3678,7 @@ Un [pipeline enfant](../pipelines/downstream_pipelines.md#parent-child-pipelines
 
 - `needs:pipeline` : Un identifiant de pipeline. Doit être un pipeline présent dans la même hiérarchie de pipeline parent-enfant.
 - `job` : Le job à partir duquel télécharger les artefacts.
+- `optional` : à utiliser avec [`needs:optional`](#needsoptional) pour dépendre d'un job qui n'existe parfois pas dans le pipeline parent.
 
 **Exemple de `needs:pipeline:job`** :
 
@@ -3744,7 +3726,7 @@ Dans cet exemple, le `create-artifact` job dans le pipeline parent crée des art
 
 #### `needs:optional` {#needsoptional}
 
-Pour qu'un job qui n'existe parfois pas dans le pipeline soit requis, ajoutez `optional: true` à la configuration `needs`. Si non défini, `optional: false` est la valeur par défaut.
+Pour qu'un job qui n'existe parfois pas dans le pipeline soit requis, ajoutez `optional: true` à la configuration `needs`. Si non défini, `optional: false` est la valeur par défaut. Vous pouvez utiliser `optional: true` avec [`needs:pipeline:job`](#needspipelinejob) pour dépendre d'un job qui n'existe parfois pas dans un pipeline parent ou dans un autre pipeline enfant.
 
 Les jobs qui utilisent [`rules`](#rules), [`only` ou `except`](deprecated_keywords.md#only--except) et qui sont ajoutés avec [`include`](#include) peuvent ne pas toujours être ajoutés à un pipeline. GitLab vérifie les relations `needs` avant de démarrer un pipeline :
 
@@ -3828,13 +3810,7 @@ upstream_status:
 
 #### `needs:parallel:matrix` {#needsparallelmatrix}
 
-{{< history >}}
-
-- [Introduite](https://gitlab.com/gitlab-org/gitlab/-/issues/254821) dans GitLab 16.3.
-
-{{< /history >}}
-
-Les jobs peuvent utiliser [`parallel:matrix`](#parallelmatrix) pour exécuter un job plusieurs fois en parallèle dans un même pipeline, mais avec des valeurs de variables différentes pour chaque instance du job.
+Les jobs peuvent utiliser [`parallel:matrix`](#parallelmatrix) pour exécuter un job plusieurs fois en parallèle dans un même pipeline. Chaque instance du job utilise des valeurs de variables différentes.
 
 Utilisez `needs:parallel:matrix` pour exécuter des jobs dans le désordre en fonction de jobs parallélisés.
 
@@ -3910,7 +3886,7 @@ Utilisez `pages` pour définir un job [GitLab Pages](../../user/project/pages/_i
 Vous devez :
 
 - Définir `pages: true` pour publier un répertoire nommé `public`
-- Vous pouvez également définir [`pages.publish`](#pagespublish) si vous souhaitez utiliser un autre répertoire de contenu.
+- Vous pouvez également définir [`pages.publish`](#pagespublish) si vous souhaitez utiliser un répertoire de contenu différent.
 - Avoir un fichier `index.html` non vide à la racine du répertoire de contenu.
 
 **Type de mot-clé** : Mot-clé de job ou nom de job (déprécié). Vous pouvez l'utiliser uniquement dans un job.
@@ -3963,7 +3939,6 @@ Cet exemple ne déplace pas le répertoire, mais utilise directement la proprié
 
 {{< history >}}
 
-- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/issues/415821) dans GitLab 16.1.
 - [Modifié](https://gitlab.com/gitlab-org/gitlab/-/issues/500000) pour autoriser les variables lorsqu'elles sont transmises à la propriété `publish` dans GitLab 17.9.
 - [Déplacement](https://gitlab.com/gitlab-org/gitlab/-/issues/428018) de la propriété `publish` sous le mot-clé `pages` dans GitLab 17.9.
 - [Ajout automatique](https://gitlab.com/gitlab-org/gitlab/-/issues/428018) du chemin `pages.publish` à `artifacts:paths` dans GitLab 17.10.
@@ -3990,9 +3965,9 @@ create-pages:
   environment: production
 ```
 
-Cet exemple utilise [Eleventy](https://www.11ty.dev) pour générer un site web statique et exporte les fichiers HTML générés dans le répertoire `dist/`. Ce répertoire est exporté en tant qu'artefact et publié avec GitLab Pages.
+Cet exemple utilise [Eleventy](https://www.11ty.dev) pour générer un site web statique et place les fichiers HTML générés dans le répertoire `dist/`. Ce répertoire est exporté en tant qu'artefact et publié avec GitLab Pages.
 
-Il est également possible d'utiliser des variables dans le champ `pages.publish`. Par exemple :
+Il est également possible d'utiliser des variables dans le champ `pages.publish`. Par exemple :
 
 ```yaml
 create-pages:
@@ -4021,18 +3996,18 @@ Le chemin de publication spécifié doit être relatif à la racine du build.
 
 {{< details >}}
 
-- Édition : GitLab Premium, GitLab Ultimate
-- Offre : GitLab.com, GitLab Self-Managed, GitLab Dedicated
-- Statut : Version bêta
+- Édition : GitLab Premium, GitLab Ultimate
+- Offre : GitLab.com, GitLab Self-Managed, GitLab Dedicated
+- Statut : Version bêta
 
 {{< /details >}}
 
 {{< history >}}
 
-- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/129534) dans GitLab 16.7 en tant que [version expérimentale](../../policy/development_stages_support.md) [avec un indicateur](../../administration/feature_flags/_index.md) nommé `pages_multiple_versions_setting`, désactivé par défaut.
+- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/129534) dans GitLab 16.7 en tant que [version expérimentale](../../policy/development_stages_support.md) [avec un feature flag](../../administration/feature_flags/_index.md) nommé `pages_multiple_versions_setting`, désactivé par défaut.
 - [Activé sur GitLab.com, GitLab Self-Managed et GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/issues/422145) dans GitLab 17.4.
 - [Modifié](https://gitlab.com/gitlab-org/gitlab/-/issues/507423) pour autoriser les points dans GitLab 17.8.
-- [Généralement disponible](https://gitlab.com/gitlab-org/gitlab/-/issues/487161) dans GitLab 17.9. Le feature flag `pages_multiple_versions_setting` a été supprimé.
+- [Disponibilité générale](https://gitlab.com/gitlab-org/gitlab/-/issues/487161) dans GitLab 17.9. Le feature flag `pages_multiple_versions_setting` a été supprimé.
 
 {{< /history >}}
 
@@ -4067,8 +4042,8 @@ Dans cet exemple, un déploiement Pages différent est créé pour chaque branch
 
 {{< details >}}
 
-- Édition : GitLab Premium, GitLab Ultimate
-- Offre : GitLab.com, GitLab Self-Managed, GitLab Dedicated
+- Édition : GitLab Premium, GitLab Ultimate
+- Offre : GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
 
@@ -4113,12 +4088,6 @@ create-pages:
 
 ### `parallel` {#parallel}
 
-{{< history >}}
-
-- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/issues/336576) dans GitLab 15.9, la valeur maximale de `parallel` passe de 50 à 200.
-
-{{< /history >}}
-
 Utilisez `parallel` pour exécuter un job plusieurs fois en parallèle dans un même pipeline.
 
 Plusieurs runners doivent exister, ou un seul runner doit être configuré pour exécuter plusieurs jobs simultanément.
@@ -4155,12 +4124,6 @@ Cet exemple crée 5 jobs s'exécutant en parallèle, nommés de `test 1/5` à `t
 ---
 
 #### `parallel:matrix` {#parallelmatrix}
-
-{{< history >}}
-
-- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/issues/336576) dans GitLab 15.9, le nombre maximum de permutations passe de 50 à 200.
-
-{{< /history >}}
 
 Utilisez `parallel:matrix` pour exécuter un job plusieurs fois en parallèle dans un même pipeline, mais avec des valeurs de variables différentes pour chaque instance du job.
 
@@ -4235,11 +4198,11 @@ L'exemple génère 7 `deploystacks` jobs parallèles, chacun avec des valeurs di
 
 Utilisez `release` pour créer une [release](../../user/project/releases/_index.md).
 
-Le job de release doit avoir accès à la [CLI `glab`](https://gitlab.com/gitlab-org/cli), qui doit se trouver dans le `$PATH`.
+Le job de release doit avoir accès à la [CLI `glab`](https://docs.gitlab.com/cli/), qui doit être dans le `$PATH`.
 
 Si vous utilisez l'[exécuteur Docker](https://docs.gitlab.com/runner/executors/docker/), vous pouvez utiliser cette image depuis le registre de conteneurs GitLab : `registry.gitlab.com/gitlab-org/cli:latest`
 
-Si vous utilisez l'[exécuteur Shell](https://docs.gitlab.com/runner/executors/shell/) ou similaire, [installez la CLI `glab`](https://gitlab.com/gitlab-org/cli#installation) sur le serveur où le runner est enregistré.
+Si vous utilisez l'[exécuteur Shell](https://docs.gitlab.com/runner/executors/shell/) ou similaire, [installez la CLI `glab`](https://docs.gitlab.com/cli/#install-the-cli) sur le serveur où le runner est enregistré.
 
 **Type de mot-clé** : Mot-clé de job. Vous pouvez l'utiliser uniquement dans un job.
 
@@ -4289,10 +4252,12 @@ Cet exemple crée une release :
 - La section `release` s'exécute après le mot-clé `script` et avant le `after_script`.
 - Une release n'est créée que si le script principal du job réussit.
 - Si la release existe déjà, elle n'est pas mise à jour et le job avec le mot-clé `release` échoue.
+- Le mot-clé `release` utilise la [CLI `glab`](https://docs.gitlab.com/cli/) et crée la release avec `glab release create`. La release est authentifiée avec [`CI_JOB_TOKEN`](../jobs/ci_job_token.md) par défaut. Si l'une de ces variables CI/CD est définie dans le job, `glab` utilise ce jeton à la place, dans cet ordre : `GITLAB_TOKEN`, `GITLAB_ACCESS_TOKEN` ou `OAUTH_TOKEN`. Ces jetons ont la [priorité](https://docs.gitlab.com/cli/authentication/#token-precedence) sur `CI_JOB_TOKEN` dans la résolution des jetons de `glab`. Si ce jeton ne dispose pas des portées d'API requises, la release peut échouer avec une erreur 401 Non autorisé.
 
 **Sujets connexes** :
 
 - [Exemple CI/CD du mot-clé `release`](../../user/project/releases/_index.md#creating-a-release-by-using-a-cicd-job).
+- [Migration de `release-cli` vers la CLI `glab`](../../user/project/releases/release_cli.md)
 - [Créer plusieurs releases dans un même pipeline](../../user/project/releases/_index.md#create-multiple-releases-in-a-single-pipeline).
 - [Utiliser une autorité de certification SSL personnalisée](../../user/project/releases/_index.md#use-a-custom-ssl-ca-certificate-authority).
 
@@ -4538,7 +4503,7 @@ test_advanced:
     exit_codes: 137
 ```
 
-`test_advanced` fera l'objet de jusqu'à 2 nouvelles tentatives si le code de sortie est `137` ou en cas d'échec système du runner.
+`test_advanced` est réessayé jusqu'à 2 fois si le code de sortie est `137` ou s'il y a eu une défaillance système du runner.
 
 ---
 
@@ -4565,12 +4530,23 @@ Utilisez `retry:when` avec `retry:max` pour effectuer de nouvelles tentatives po
 - `script_failure` : Réessayer lorsque :
   - Le script a échoué.
   - Le runner n'a pas réussi à extraire l'image Docker. Pour les [exécuteurs](https://docs.gitlab.com/runner/executors/) `docker`, `docker+machine`, `kubernetes`.
+  - Introduit dans GitLab 19.1, certains échecs sont modifiés de `script_failure` vers le plus précis `runner_configuration_error`.
 - `api_failure` : Réessayer en cas d'échec de l'API.
-- `stuck_or_timeout_failure` : Réessayer lorsque le job est bloqué ou a expiré.
+- `stuck_or_timeout_failure` : réessayer lorsque le job est bloqué ou expire. Obsolète depuis GitLab 19.1. Réessaie sur l'une des valeurs `stuck_pending_with_matching_runners`, `stuck_pending_no_matching_runners`, `no_updates_running` ou `no_updates_canceling`. Utilisez ces valeurs à la place. Dans GitLab 19.0 et versions ultérieures, cette raison est conservée uniquement pour les données historiques. Les nouveaux jobs utilisent à la place l'une des raisons plus spécifiques répertoriées ci-dessous. Pour réessayer les jobs dans ces cas, configurez également les nouvelles raisons.
+- `stuck_pending_with_matching_runners` : réessayer lorsque le job reste en état d'attente pendant une période prolongée, même si des runners correspondants sont disponibles.
+- `stuck_pending_no_matching_runners` : réessayer lorsque le job reste en état d'attente car aucun runner ne correspond aux exigences du job (par exemple, les tags ou le statut protégé).
+- `no_updates_running` : réessayer lorsque le job est en cours d'exécution mais n'affiche aucune activité pendant une période prolongée, par exemple parce que le script du job est bloqué ou que le runner perd la connectivité.
+- `no_updates_canceling` : réessayer lorsque le job est en cours d'annulation mais n'affiche aucune activité pendant une période prolongée.
 - `runner_system_failure` : Réessayer en cas d'échec système du runner (par exemple, si la configuration du job a échoué).
+  - Introduit dans GitLab 19.1, certains échecs sont modifiés de `runner_system_failure` vers le plus précis `runner_external_dependency_failure` ou `runner_interrupted`.
+- `runner_configuration_error` : réessayer si le job a échoué en raison d'une erreur de configuration CI/CD ou du runner, par exemple une image ou un tag invalide, une politique de récupération incompatible ou un runner mal configuré.
+- `runner_external_dependency_failure` : réessayer si le runner n'a pas pu atteindre une dépendance externe comme un registre d'images en raison d'un problème réseau ou DNS.
+- `runner_interrupted` : réessayer si le runner a été interrompu pendant l'exécution du job, par exemple lors d'un redémarrage, d'un arrêt ou d'une récupération de l'hôte.
 - `runner_unsupported` : Réessayer si le runner n'est pas pris en charge.
 - `stale_schedule` : Réessayer si un job différé n'a pas pu être exécuté.
-- `job_execution_timeout` : Réessayer si le script a dépassé la durée maximale d'exécution définie pour le job.
+- `job_execution_timeout` : Réessayer si le script a dépassé la durée maximale d'exécution définie pour le job. Obsolète depuis GitLab 19.1. Réessaie sur `server_timeout_running` ou `server_timeout_canceling`. Utilisez ces valeurs à la place.
+- `server_timeout_running` : réessayer lorsqu'un job en cours d'exécution dépasse son temps d'exécution maximum et que l'application du délai d'expiration côté serveur supprime le job.
+- `server_timeout_canceling` : réessayer lorsqu'un job en cours d'annulation dépasse son temps d'exécution maximum et que l'application du délai d'expiration côté serveur supprime le job pendant l'annulation.
 - `archived_failure` : Réessayer si le job est archivé et ne peut pas être exécuté.
 - `unmet_prerequisites` : Réessayer si le job n'a pas réussi à terminer les tâches prérequises.
 - `scheduler_failure` : Réessayer si le planificateur n'a pas réussi à attribuer le job à un runner.
@@ -4597,7 +4573,9 @@ test:
     max: 2
     when:
       - runner_system_failure
-      - stuck_or_timeout_failure
+      - stuck_pending_with_matching_runners
+      - stuck_pending_no_matching_runners
+      - no_updates_running
 ```
 
 ---
@@ -4606,7 +4584,7 @@ test:
 
 {{< history >}}
 
-- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/issues/430037) dans GitLab 16.10 [avec un flag](../../administration/feature_flags/_index.md) nommé `ci_retry_on_exit_codes`. Désactivé par défaut.
+- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/issues/430037) dans GitLab 16.10 [avec un feature flag](../../administration/feature_flags/_index.md) nommé `ci_retry_on_exit_codes`. Fonctionnalité désactivée par défaut.
 - [Activé sur GitLab.com et GitLab Self-Managed](https://gitlab.com/gitlab-org/gitlab/-/issues/430037) dans GitLab 16.11.
 - [Généralement disponible](https://gitlab.com/gitlab-org/gitlab/-/issues/452412) dans GitLab 17.5. Le feature flag `ci_retry_on_exit_codes` a été supprimé.
 
@@ -4698,6 +4676,8 @@ Les clauses `if` sont évaluées :
 - En fonction des valeurs des [variables CI/CD](../variables/_index.md) ou des [variables CI/CD prédéfinies](../variables/predefined_variables.md), avec [quelques exceptions](../variables/where_variables_can_be_used.md#gitlab-ciyml-file).
 - Dans l'ordre, en suivant le [flux d'exécution de `rules`](#rules).
 
+Des règles incohérentes entre les jobs peuvent entraîner un comportement inattendu, bien que les règles [`workflow`](#workflow) puissent aider à atténuer ce problème. Par exemple, il est possible de configurer accidentellement des jobs qui provoquent des [pipelines en double](../jobs/job_rules.md#avoid-duplicate-pipelines).
+
 **Type de mot-clé** : Spécifique au job et au pipeline. Vous pouvez l'utiliser dans un job pour configurer le comportement du job, ou avec [`workflow`](#workflow) pour configurer le comportement du pipeline.
 
 **Valeurs prises en charge** :
@@ -4730,7 +4710,6 @@ job:
 **Sujets connexes** :
 
 - [Expressions `if` courantes pour `rules`](../jobs/job_rules.md#common-if-clauses-with-predefined-variables).
-- [Éviter les pipelines en double](../jobs/job_rules.md#avoid-duplicate-pipelines).
 - [Utiliser `rules` pour exécuter des pipelines de merge request](../pipelines/merge_request_pipelines.md#configure-merge-request-pipelines).
 
 ---
@@ -4741,7 +4720,7 @@ Utilisez `rules:changes` pour spécifier quand ajouter un job à un pipeline en 
 
 Pour les nouveaux pipelines de branche ou lorsqu'il n'y a pas d'événement Git `push`, `rules: changes` s'évalue toujours à true et le job s'exécute toujours. Les pipelines tels que les pipelines de tags, les pipelines planifiés et les pipelines manuels n'ont pas d'événement Git `push` associé. Pour couvrir ces cas, utilisez [`rules: changes: compare_to`](#ruleschangescompare_to) pour spécifier la branche à comparer à la référence du pipeline.
 
-Si vous n'utilisez pas `compare_to`, vous devriez utiliser `rules: changes` uniquement avec des [pipelines de branche](../pipelines/pipeline_types.md#branch-pipeline) ou des [pipelines de merge request](../pipelines/merge_request_pipelines.md), même si `rules: changes` s'évalue toujours à true lors de la création d'une nouvelle branche. Avec :
+Si vous n'utilisez pas `compare_to`, vous devriez utiliser `rules: changes` uniquement avec des [pipelines de branche](../pipelines/pipeline_types.md#branch-pipeline) ou des [pipelines de merge request](../pipelines/merge_request_pipelines.md). Cependant, `rules: changes` s'évalue toujours à vrai lors de la création d'une nouvelle branche. Avec :
 
 - Pour les pipelines de merge request, `rules:changes` compare les modifications avec la branche MR cible.
 - Pour les pipelines de branche, `rules:changes` compare les modifications avec le commit précédent sur la branche.
@@ -4756,7 +4735,7 @@ Un tableau comprenant un nombre quelconque de :
 - Chemins génériques pour :
   - Des répertoires individuels, par exemple `path/to/directory/*`.
   - Un répertoire et tous ses sous-répertoires, par exemple `path/to/directory/**/*`.
-- Chemins [glob](https://en.wikipedia.org/wiki/Glob_(programming)) génériques pour tous les fichiers avec la même extension ou plusieurs extensions, par exemple `*.md` ou `path/to/directory/*.{rb,py,sh}`.
+- Chemins [glob](https://en.wikipedia.org/wiki/Glob_(programming)) génériques pour tous les fichiers avec la même extension ou plusieurs extensions, par exemple `*.md` ou `path/to/directory/*.{rb,py,sh}`. Les chemins commençant par `*` doivent être encadrés par des guillemets doubles (`"`).
 - Chemins génériques vers des fichiers dans le répertoire racine ou tous les répertoires, entre guillemets doubles. Par exemple `"*.json"` ou `"**/*.json"`.
 
 **Exemple de `rules:changes`** :
@@ -4806,12 +4785,6 @@ Dans cet exemple :
 
 ##### `rules:changes:paths` {#ruleschangespaths}
 
-{{< history >}}
-
-- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/90171) dans GitLab 15.2.
-
-{{< /history >}}
-
 Utilisez `rules:changes` pour spécifier qu'un job ne soit ajouté à un pipeline que lorsque des fichiers spécifiques sont modifiés, et utilisez `rules:changes:paths` pour spécifier les fichiers.
 
 `rules:changes:paths` est identique à l'utilisation de [`rules:changes`](#ruleschanges) sans sous-clés. Tous les détails supplémentaires et les sujets connexes sont identiques.
@@ -4849,8 +4822,6 @@ Dans cet exemple, les deux jobs ont le même comportement.
 
 {{< history >}}
 
-- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/issues/293645) dans GitLab 15.3 [avec un indicateur](../../administration/feature_flags/_index.md) nommé `ci_rules_changes_compare`. Activé par défaut.
-- [Généralement disponible](https://gitlab.com/gitlab-org/gitlab/-/issues/366412) dans GitLab 15.5. Le feature flag `ci_rules_changes_compare` a été supprimé.
 - Prise en charge des variables CI/CD [introduite](https://gitlab.com/gitlab-org/gitlab/-/issues/369916) dans GitLab 17.2.
 
 {{< /history >}}
@@ -4894,11 +4865,56 @@ Dans cet exemple, le `docker build` job n'est inclus que lorsque le `Dockerfile`
 
 ---
 
+##### `rules:changes:regexp` {#ruleschangesregexp}
+
+{{< history >}}
+
+- [Introduction](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/236982) dans GitLab 19.2.
+
+{{< /history >}}
+
+Utilisez `rules:changes:regexp` pour faire correspondre les chemins de fichiers modifiés à l'aide d'une expression régulière Ruby plutôt que des modèles glob.
+
+`regexp:` et `paths:` sont mutuellement exclusifs. Utilisez-en exactement un par bloc `rules:changes`.
+
+**Type de mot-clé** : Mot-clé de job. Vous pouvez l'utiliser uniquement dans un job.
+
+**Valeurs prises en charge** :
+
+- Une chaîne d'expression régulière Ruby. La longueur maximale est de 255 caractères. Le modèle est mis en correspondance avec chaque chemin de fichier modifié. La règle est satisfaite si au moins un chemin correspond.
+
+Les variables CI/CD [sont prises en charge](../variables/where_variables_can_be_used.md#gitlab-ciyml-file). Les variables dans le modèle sont développées avant que le modèle ne soit mis en correspondance. La limite de 255 caractères s'applique également au modèle développé.
+
+**Exemple de `rules:changes:regexp`** :
+
+```yaml
+backend-tests:
+  script: rspec
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        regexp: '\A(?!docs/).*'
+```
+
+Dans cet exemple, `backend-tests` s'exécute lorsqu'au moins un fichier modifié se trouve en dehors du répertoire `docs/`.
+
+**Informations complémentaires** :
+
+- Le modèle correspond à n'importe quelle partie du chemin, sauf si vous l'ancrez. Pour correspondre au chemin complet, ancrez le modèle avec `\A` et `\z`.
+- Ancrez les modèles avec `\A` et `\z` plutôt qu'avec `^` et `$`. Git autorise les retours à la ligne dans les chemins de fichiers, et `^` et `$` correspondent aux limites de retour à la ligne. Un modèle comme `^(?!docs/)` peut correspondre à un chemin élaboré contenant un retour à la ligne, tel qu'un fichier sous `docs/` suivi d'un retour à la ligne et d'un autre chemin.
+- Contrairement à `rules:if`, qui utilise RE2, `rules:changes:regexp` utilise le [moteur d'expression régulière natif de Ruby](https://docs.ruby-lang.org/en/3.3/Regexp.html).
+- Les lookahead et lookbehind sont pris en charge.
+- Pour prévenir les attaques ReDoS, le modèle est limité par deux délais d'expiration. Chaque correspondance sur un chemin unique dispose d'un délai d'expiration de 50 ms, et l'évaluation sur tous les chemins dispose d'un budget total de 2 secondes. Si l'un des délais d'expiration est dépassé, le pipeline échoue avec une erreur de configuration.
+- Si le modèle développé dépasse 255 caractères, le pipeline échoue avec une erreur de configuration.
+- Pour des raisons de performance, si plus de 50 000 fichiers ont été modifiés, la règle est évaluée à `true` sans exécuter le modèle.
+- Vous pouvez combiner `regexp:` avec `compare_to:` pour contrôler la référence à comparer.
+
+---
+
 #### `rules:exists` {#rulesexists}
 
 {{< history >}}
 
-- Prise en charge des variables CI/CD [introduite](https://gitlab.com/gitlab-org/gitlab/-/issues/283881) dans GitLab 15.6.
 - Le nombre maximum de vérifications par rapport aux patterns ou chemins de fichiers `exists` [est passé](https://gitlab.com/gitlab-org/gitlab/-/issues/227632) de 10 000 à 50 000 dans GitLab 17.7.
 - Prise en charge des chemins de répertoires [introduite](https://gitlab.com/gitlab-org/gitlab/-/issues/327485) dans GitLab 18.2.
 
@@ -4954,7 +4970,7 @@ Dans cet exemple :
 
 {{< history >}}
 
-- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/issues/386040) dans GitLab 16.11 [avec un flag](../../administration/feature_flags/_index.md) nommé `ci_support_rules_exists_paths_and_project`. Désactivé par défaut.
+- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/issues/386040) dans GitLab 16.11 [avec un feature flag](../../administration/feature_flags/_index.md) nommé `ci_support_rules_exists_paths_and_project`. Fonctionnalité désactivée par défaut.
 - [En disponibilité générale](https://gitlab.com/gitlab-org/gitlab/-/issues/386040) dans GitLab 17.0. Le feature flag `ci_support_rules_exists_paths_and_project` a été supprimé.
 
 {{< /history >}}
@@ -4994,7 +5010,7 @@ Dans cet exemple, les deux jobs ont le même comportement.
 
 {{< history >}}
 
-- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/issues/386040) dans GitLab 16.11 [avec un flag](../../administration/feature_flags/_index.md) nommé `ci_support_rules_exists_paths_and_project`. Désactivé par défaut.
+- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/issues/386040) dans GitLab 16.11 [avec un feature flag](../../administration/feature_flags/_index.md) nommé `ci_support_rules_exists_paths_and_project`. Fonctionnalité désactivée par défaut.
 - [En disponibilité générale](https://gitlab.com/gitlab-org/gitlab/-/issues/386040) dans GitLab 17.0. Le feature flag `ci_support_rules_exists_paths_and_project` a été supprimé.
 
 {{< /history >}}
@@ -5022,6 +5038,51 @@ docker build:
 ```
 
 Dans cet exemple, le job `docker build` n'est inclus que lorsque le `Dockerfile` existe dans le projet `my-group/my-project` sur le commit tagué avec `v1.0.0`.
+
+---
+
+##### `rules:exists:regexp` {#rulesexistsregexp}
+
+{{< history >}}
+
+- [Introduction](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/236982) dans GitLab 19.2.
+
+{{< /history >}}
+
+Utilisez `rules:exists:regexp` pour faire correspondre les chemins de fichiers dans le dépôt à l'aide d'une expression régulière Ruby plutôt que des modèles glob.
+
+`regexp:` et `paths:` sont mutuellement exclusifs. Utilisez-en exactement un par bloc `rules:exists`.
+
+**Type de mot-clé** : Mot-clé de job. Vous pouvez l'utiliser dans le cadre d'un job ou d'un [`include`](#include).
+
+**Valeurs prises en charge** :
+
+- Une chaîne d'expression régulière Ruby. La longueur maximale est de 255 caractères. Le modèle est mis en correspondance avec chaque chemin de fichier dans le dépôt. La règle est satisfaite si au moins un chemin correspond.
+
+Les variables CI/CD [sont prises en charge](../variables/where_variables_can_be_used.md#gitlab-ciyml-file). Les variables dans le modèle sont développées avant que le modèle ne soit mis en correspondance. La limite de 255 caractères s'applique également au modèle développé.
+
+**Exemple de `rules:exists:regexp`** :
+
+```yaml
+run-if-go-files-exist:
+  script: go test ./...
+  rules:
+    - exists:
+        regexp: '\.go$'
+```
+
+Dans cet exemple, le job s'exécute si un fichier `.go` existe quelque part dans le dépôt.
+
+**Informations complémentaires** :
+
+- Le modèle correspond à n'importe quelle partie du chemin, sauf si vous l'ancrez. Pour correspondre au chemin complet, ancrez le modèle avec `\A` et `\z`.
+- Ancrez les modèles avec `\A` et `\z` plutôt qu'avec `^` et `$`. Git autorise les retours à la ligne dans les chemins de fichiers, et `^` et `$` correspondent aux limites de retour à la ligne. Un modèle comme `^(?!docs/)` peut correspondre à un chemin élaboré contenant un retour à la ligne, tel qu'un fichier sous `docs/` suivi d'un retour à la ligne et d'un autre chemin.
+- Contrairement à `rules:if`, qui utilise RE2, `rules:exists:regexp` utilise le [moteur d'expression régulière natif de Ruby](https://docs.ruby-lang.org/en/3.3/Regexp.html).
+- Les lookahead et lookbehind sont pris en charge.
+- Pour prévenir les attaques ReDoS, le modèle est limité par deux délais d'expiration. Chaque correspondance sur un chemin unique dispose d'un délai d'expiration de 50 ms, et l'évaluation sur tous les chemins dispose d'un budget total de 2 secondes. Si l'un des délais d'expiration est dépassé, le pipeline échoue avec une erreur de configuration.
+- Si le modèle développé dépasse 255 caractères, le pipeline échoue avec une erreur de configuration.
+- Pour des raisons de performance, si le dépôt contient plus de 50 000 fichiers, la règle est évaluée à `true` sans exécuter le modèle.
+- Vous pouvez combiner `regexp:` avec `project:` et `ref:` pour effectuer une recherche dans un autre projet.
 
 ---
 
@@ -5105,13 +5166,6 @@ Si la règle correspond, le job est un job manuel avec `allow_failure: true`.
 
 #### `rules:needs` {#rulesneeds}
 
-{{< history >}}
-
-- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/issues/31581) dans GitLab 16.0 [avec un indicateur](../../administration/feature_flags/_index.md) nommé `introduce_rules_with_needs`. Désactivé par défaut.
-- [Généralement disponible](https://gitlab.com/gitlab-org/gitlab/-/issues/408871) dans GitLab 16.2. Le feature flag `introduce_rules_with_needs` a été supprimé.
-
-{{< /history >}}
-
 Utilisez `needs` dans les règles pour mettre à jour la configuration [`needs`](#needs) d'un job pour des conditions spécifiques. Lorsqu'une condition correspond à une règle, la configuration `needs` du job est entièrement remplacée par le `needs` de la règle.
 
 **Type de mot-clé** : Spécifique au job. Vous pouvez l'utiliser uniquement dans un job.
@@ -5191,12 +5245,6 @@ job:
 
 #### `rules:interruptible` {#rulesinterruptible}
 
-{{< history >}}
-
-- [Introduite](https://gitlab.com/gitlab-org/gitlab/-/issues/194023) dans GitLab 16.10.
-
-{{< /history >}}
-
 Utilisez `interruptible` dans les règles pour mettre à jour la valeur [`interruptible`](#interruptible) d'un job pour des conditions spécifiques.
 
 **Type de mot-clé** : Spécifique au job. Vous pouvez l'utiliser uniquement dans un job.
@@ -5227,13 +5275,13 @@ job:
 
 {{< details >}}
 
-- Statut : Expérience
+- Statut : version expérimentale
 
 {{< /details >}}
 
 {{< history >}}
 
-- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/issues/440487) dans GitLab 17.3 [avec un indicateur](../../administration/feature_flags/_index.md) nommé `pipeline_run_keyword`. Désactivé par défaut. Requiert GitLab Runner 17.1.
+- [Introduction](https://gitlab.com/gitlab-org/gitlab/-/issues/440487) dans GitLab 17.3 [avec le feature flag](../../administration/feature_flags/_index.md) `pipeline_run_keyword`. Fonctionnalité désactivée par défaut. Requiert GitLab Runner 17.1.
 - Le feature flag `pipeline_run_keyword` a été [supprimé](https://gitlab.com/gitlab-org/gitlab/-/issues/471925) dans GitLab 17.5.
 
 {{< /history >}}
@@ -5294,7 +5342,7 @@ Tous les jobs, à l'exception des [jobs de déclenchement](#trigger), nécessite
 
 **Type de mot-clé** : Mot-clé de job. Vous pouvez l'utiliser uniquement dans un job.
 
-**Valeurs prises en charge** : Un tableau comprenant :
+**Valeurs prises en charge** : une chaîne de caractères ou un tableau de chaînes de caractères, notamment :
 
 - Des commandes sur une seule ligne.
 - Des commandes longues [réparties sur plusieurs lignes](script.md#split-long-commands).
@@ -5330,8 +5378,8 @@ job2:
 
 {{< details >}}
 
-- Édition : GitLab Premium, GitLab Ultimate
-- Offre : GitLab.com, GitLab Self-Managed, GitLab Dedicated
+- Édition : GitLab Premium, GitLab Ultimate
+- Offre : GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
 
@@ -5343,12 +5391,6 @@ Utilisez `secrets` pour spécifier des [secrets CI/CD](../secrets/_index.md) à 
 ---
 
 #### `secrets:vault` {#secretsvault}
-
-{{< history >}}
-
-- L'option moteur `generic` a été [introduite](https://gitlab.com/gitlab-org/gitlab/-/issues/366492) dans GitLab Runner 16.11.
-
-{{< /history >}}
 
 Utilisez `secrets:vault` pour spécifier les secrets fournis par un [HashiCorp Vault](https://www.vaultproject.io/).
 
@@ -5399,12 +5441,6 @@ job:
 
 #### `secrets:gcp_secret_manager` {#secretsgcp_secret_manager}
 
-{{< history >}}
-
-- [Introduit](https://gitlab.com/groups/gitlab-org/-/epics/11739) dans GitLab 16.8 et GitLab Runner 16.8.
-
-{{< /history >}}
-
 Utilisez `secrets:gcp_secret_manager` pour spécifier les secrets fournis par [GCP Secret Manager](https://cloud.google.com/security/products/secret-manager).
 
 **Type de mot-clé** : Mot-clé de job. Vous pouvez l'utiliser uniquement dans un job.
@@ -5431,13 +5467,36 @@ job:
 
 ---
 
-#### `secrets:azure_key_vault` {#secretsazure_key_vault}
+#### `secrets:gitlab_secrets_manager` {#secretsgitlab_secrets_manager}
 
 {{< history >}}
 
-- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/issues/271271) dans GitLab 16.3 et GitLab Runner 16.3.
+- [Introduction](https://gitlab.com/groups/gitlab-org/-/work_items/21731) dans GitLab 19.0. Nécessite GitLab Runner 19.0 ou une version ultérieure.
 
 {{< /history >}}
+
+Utilisez `secrets:gitlab_secrets_manager` pour spécifier les secrets depuis le [GitLab Secrets Manager](../secrets/secrets_manager/_index.md).
+
+**Type de mot-clé** : Mot-clé de job. Vous pouvez l'utiliser uniquement dans un job.
+
+**Valeurs prises en charge** :
+
+- `name` : Nom du secret.
+- `source` : Facultatif. Source du secret. Par défaut, correspond au projet actuel si non spécifié. Pour un secret de groupe, utilisez `group/<full-path-to-group>`. Le groupe doit être le groupe du projet ou l'un de ses groupes parents.
+
+**Exemple de `secrets:gitlab_secrets_manager`** :
+
+```yaml
+job:
+  secrets:
+    MY_DEPLOY_SECRET:
+      gitlab_secrets_manager:
+        name: deployment_token
+```
+
+---
+
+#### `secrets:azure_key_vault` {#secretsazure_key_vault}
 
 Utilisez `secrets:azure_key_vault` pour spécifier les secrets fournis par un [Azure Key Vault](https://azure.microsoft.com/en-us/products/key-vault/).
 
@@ -5497,13 +5556,6 @@ job:
 
 #### `secrets:token` {#secretstoken}
 
-{{< history >}}
-
-- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/issues/356986) dans GitLab 15.8, contrôlé par le paramètre **Limit JSON Web Token (JWT) access**.
-- [Rendu toujours disponible et paramètre **Limit JSON Web Token (JWT) access** supprimé](https://gitlab.com/gitlab-org/gitlab/-/issues/366798) dans GitLab 16.0.
-
-{{< /history >}}
-
 Utilisez `secrets:token` pour sélectionner explicitement un jeton à utiliser lors de l'authentification auprès du fournisseur de secrets externe en référençant la variable CI/CD du jeton.
 
 **Type de mot-clé** : Mot-clé de job. Vous pouvez l'utiliser uniquement dans un job.
@@ -5529,7 +5581,7 @@ job:
 
 **Informations complémentaires** :
 
-- Lorsque le mot-clé `token` n'est pas défini et qu'un seul jeton est défini, le jeton défini est automatiquement utilisé.
+- Lorsque le mot-clé `token` n'est pas défini et qu'un seul jeton est configuré, ce jeton est automatiquement utilisé.
 - S'il y a plus d'un jeton défini, vous devez spécifier le jeton à utiliser en définissant le mot-clé `token`. Si vous ne spécifiez pas quel jeton utiliser, il n'est pas possible de prédire quel jeton sera utilisé à chaque exécution du job.
 
 ---
@@ -5541,7 +5593,7 @@ Utilisez `services` pour spécifier les images Docker supplémentaires requises 
 La configuration du job et la configuration par défaut ne sont pas fusionnées. Si le pipeline a [`default:services`](#default) défini, et que le job a également `services`, la configuration du job est prioritaire et la configuration par défaut n'est pas utilisée.
 
 > [!warning]
-> Pour activer la mise en réseau inter-services, définissez `FF_NETWORK_PER_BUILD` sur `true`. Sans cet indicateur, les services peuvent ne pas fonctionner correctement. Pour plus d'informations, voir les [feature flags](https://docs.gitlab.com/runner/configuration/feature-flags)
+> Pour activer la mise en réseau inter-services, définissez `FF_NETWORK_PER_BUILD` sur `true`. Sans cet indicateur, les services peuvent ne pas fonctionner correctement. Pour plus d'informations, consultez les [feature flags](https://docs.gitlab.com/runner/configuration/feature-flags/)
 
 **Type de mot-clé** : Mot-clé de job. Vous pouvez l'utiliser uniquement dans un job ou dans la [section `default`](#default).
 
@@ -5656,13 +5708,6 @@ services:
 
 #### `services:docker` {#servicesdocker}
 
-{{< history >}}
-
-- [Introduit](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/27919) dans GitLab 16.7. Requiert GitLab Runner 16.7 ou une version ultérieure.
-- L'option d'entrée `user` a été [introduite](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/137907) dans GitLab 16.8.
-
-{{< /history >}}
-
 Utilisez `services:docker` pour transmettre des options à l'exécuteur Docker d'un GitLab Runner.
 
 **Type de mot-clé** : Mot-clé de job. Vous pouvez l'utiliser uniquement dans un job ou dans la [section `default`](#default).
@@ -5691,6 +5736,7 @@ arm-sql-job:
 
 - `services:docker:platform` correspond à l'[option `docker pull --platform`](https://docs.docker.com/reference/cli/docker/image/pull/#options).
 - `services:docker:user` correspond à l'[option `docker run --user`](https://docs.docker.com/reference/cli/docker/container/run/#options).
+- Avec l'exécuteur Docker, pour exécuter une image de service conçue pour une architecture différente de celle du host du runner, le host doit disposer d'un support d'émulation enregistré avec `binfmt_misc`. Pour plus d'informations, consultez [`image:docker`](#imagedocker).
 
 ---
 
@@ -5813,15 +5859,7 @@ services:
 
 #### `services:pull_policy` {#servicespull_policy}
 
-{{< history >}}
-
-- [Introduite](https://gitlab.com/gitlab-org/gitlab/-/issues/21619) dans GitLab 15.1 [avec un flag](../../administration/feature_flags/_index.md) nommé `ci_docker_image_pull_policy`. Désactivé par défaut.
-- [Activé sur GitLab.com et GitLab Self-Managed](https://gitlab.com/gitlab-org/gitlab/-/issues/363186) dans GitLab 15.2.
-- [Généralement disponible](https://gitlab.com/gitlab-org/gitlab/-/issues/363186) dans GitLab 15.4. [Feature flag `ci_docker_image_pull_policy`](https://gitlab.com/gitlab-org/gitlab/-/issues/363186) supprimé.
-
-{{< /history >}}
-
-La politique d'extraction que le runner utilise pour récupérer l'image Docker. Requiert GitLab Runner 15.1 ou une version ultérieure.
+La politique d'extraction que le runner utilise pour récupérer l'image Docker.
 
 **Type de mot-clé** : Mot-clé de job. Vous pouvez l'utiliser uniquement dans un job ou dans la [section `default`](#default).
 
@@ -6028,7 +6066,7 @@ Dans cet exemple, seuls les runners disposant à la fois des tags `ruby` et `pos
 
 Utilisez `timeout` pour configurer un délai d'expiration pour un job spécifique. Si le job s'exécute plus longtemps que le délai d'expiration, il échoue.
 
-Le délai d'expiration au niveau du job peut être plus long que le [délai d'expiration au niveau du projet](../pipelines/settings.md#set-a-limit-for-how-long-jobs-can-run), mais ne peut pas être plus long que le [délai d'expiration du runner](../runners/configure_runners.md#set-the-maximum-job-timeout).
+Le délai d'expiration au niveau du job peut être supérieur au [délai d'expiration du projet](../pipelines/settings.md#set-a-limit-for-how-long-jobs-can-run), mais ne peut pas être supérieur au [délai d'expiration du runner](../runners/configure_runners.md#set-the-maximum-job-timeout).
 
 **Type de mot-clé** : Mot-clé de job. Vous pouvez l'utiliser uniquement dans un job.
 
@@ -6058,12 +6096,6 @@ test:
 
 ### `trigger` {#trigger}
 
-{{< history >}}
-
-- La prise en charge de `environment` a été [introduite](https://gitlab.com/gitlab-org/gitlab/-/issues/369061) dans GitLab 16.4.
-
-{{< /history >}}
-
 Utilisez `trigger` pour déclarer qu'un job est un « job de déclenchement » qui lance un [pipeline downstream](../pipelines/downstream_pipelines.md) qui est soit :
 
 - [Un pipeline multi-projets](../pipelines/downstream_pipelines.md#multi-project-pipelines).
@@ -6088,7 +6120,7 @@ Les jobs de déclenchement ne peuvent utiliser qu'un ensemble limité de mots-cl
 
 **Valeurs prises en charge** :
 
-- Pour les pipelines multi-projets, le chemin vers le projet downstream. Les variables CI/CD [sont prises en charge](../variables/where_variables_can_be_used.md#gitlab-ciyml-file) dans GitLab 15.3 et versions ultérieures, mais pas les [variables propres aux jobs](../variables/predefined_variables.md#variable-availability). Vous pouvez également utiliser [`trigger:project`](#triggerproject).
+- Pour les pipelines multi-projets, le chemin vers le projet downstream. Les variables CI/CD [sont prises en charge](../variables/where_variables_can_be_used.md#gitlab-ciyml-file), mais pas les [variables spécifiques au job](../variables/predefined_variables.md#variable-availability). Vous pouvez également utiliser [`trigger:project`](#triggerproject).
 - Pour les pipelines enfants, utilisez [`trigger:include`](#triggerinclude).
 
 **Exemple de `trigger`** :
@@ -6146,6 +6178,8 @@ Utilisez `trigger:include` pour déclarer qu'un job est un « job de déclenchem
 
 - Le chemin vers le fichier de configuration du pipeline enfant.
 
+La prise en charge des variables CI/CD dans le chemin est limitée, voir [La variable dans un chemin `trigger:include` est vide ou a une valeur inattendue](../pipelines/downstream_pipelines_troubleshooting.md#variable-in-a-triggerinclude-path-is-empty-or-has-an-unexpected-value). Envisagez d'utiliser plutôt les [inputs](../inputs/_index.md).
+
 **Exemple de `trigger:include`** :
 
 ```yaml
@@ -6162,7 +6196,7 @@ Utilisez :
 - `trigger:include:inputs` pour définir les [entrées CI/CD](../inputs/_index.md) lorsque la configuration du pipeline downstream utilise [`spec:inputs`](#specinputs).
 - `trigger:include:local` pour un chemin vers un fichier de configuration de pipeline enfant lorsque :
   - Combinaison de [plusieurs fichiers de configuration de pipeline enfant](../pipelines/downstream_pipelines.md#combine-multiple-child-pipeline-configuration-files).
-  - Combiné avec `trigger:include:inputs` pour transmettre des entrées au pipeline parent-enfant. Par exemple :
+  - Combiné avec `trigger:include:inputs` pour transmettre des entrées au pipeline parent-enfant. Par exemple :
 
     ```yaml
     staging-job:
@@ -6215,7 +6249,7 @@ Par défaut, le pipeline multi-projets se déclenche pour la branche par défaut
 
 **Valeurs prises en charge** :
 
-- Le chemin vers le projet downstream. Les variables CI/CD [sont prises en charge](../variables/where_variables_can_be_used.md#gitlab-ciyml-file) dans GitLab 15.3 et versions ultérieures, mais pas les [variables propres aux jobs](../variables/predefined_variables.md#variable-availability).
+- Le chemin vers le projet downstream. Les variables CI/CD [sont prises en charge](../variables/where_variables_can_be_used.md#gitlab-ciyml-file), mais pas les [variables spécifiques au job](../variables/predefined_variables.md#variable-availability).
 
 **Exemple de `trigger:project`** :
 
@@ -6277,18 +6311,12 @@ Dans cet exemple, les jobs des étapes suivantes attendent que le pipeline décl
 - Par défaut, les jobs des étapes ultérieures ne démarrent pas tant que le job déclencheur n'est pas terminé.
 - Les [jobs manuels bloquants](../jobs/job_control.md#types-of-manual-jobs) du pipeline downstream doivent s'exécuter avant que le job déclencheur soit marqué comme réussi ou en échec.
 - Lors de l'utilisation de `strategy:depend` (plus recommandé, utilisez `strategy:mirror` à la place) :
-  - Le job déclencheur affiche **en cours** ({{< icon name="status_running" >}}) si le statut du pipeline downstream est **en attente d'une action manuelle** ({{< icon name="status_manual" >}}) en raison de jobs manuels.
+  - Le job de déclenchement affiche **en cours** ({{< icon name="status_running" >}}) si le statut du pipeline downstream est **en attente d'une action manuelle** ({{< icon name="status_manual" >}}) en raison de jobs manuels.
   - Si le pipeline downstream contient un job en échec, mais que le job utilise [`allow_failure: true`](#allow_failure), le pipeline downstream est considéré comme réussi et le job déclencheur affiche **réussi**.
 
 ---
 
 #### `trigger:forward` {#triggerforward}
-
-{{< history >}}
-
-- [Disponible de manière générale](https://gitlab.com/gitlab-org/gitlab/-/issues/355572) dans GitLab 15.1. [Feature flag `ci_trigger_forward_variables`](https://gitlab.com/gitlab-org/gitlab/-/issues/355572) supprimé.
-
-{{< /history >}}
 
 Utilisez `trigger:forward` pour spécifier ce qui doit être transmis au pipeline downstream. Vous pouvez contrôler ce qui est transmis aux [pipelines parent-enfant](../pipelines/downstream_pipelines.md#parent-child-pipelines) et aux [pipelines multi-projets](../pipelines/downstream_pipelines.md#multi-project-pipelines).
 
@@ -6296,8 +6324,8 @@ Les variables transmises ne sont pas retransmises dans les pipelines downstream 
 
 **Valeurs prises en charge** :
 
-- `yaml_variables` : `true` (par défaut), ou `false`. Lorsque la valeur est `true`, les variables définies dans le job déclencheur sont transmises aux pipelines downstream.
-- `pipeline_variables` : `true` ou `false` (par défaut). Lorsque la valeur est `true`, les [variables de pipeline](../variables/_index.md#cicd-variable-precedence) sont transmises au pipeline downstream.
+- `yaml_variables` : `true` (par défaut), ou `false`. Lorsque la valeur est `true`, les variables définies dans le job déclencheur sont transmises aux pipelines downstream. Cela inclut à la fois les [variables par défaut](#default-variables) héritées par les jobs et les variables définies directement dans le bloc `variables` du job de déclenchement.
+- `pipeline_variables` : `true` ou `false` (par défaut). Lorsque la valeur est `true`, les [variables de pipeline](../variables/_index.md#use-pipeline-variables) sont transmises au pipeline downstream. Cela inclut les variables issues des exécutions manuelles de pipeline, des pipelines planifiés et les variables dotenv des jobs répertoriés dans `needs`.
 
 **Exemple de `trigger:forward`** :
 
@@ -6354,6 +6382,7 @@ child3:
 **Informations complémentaires** :
 
 - Les variables CI/CD transmises aux pipelines downstream avec `trigger:forward` sont des [variables de pipeline](../variables/_index.md#cicd-variable-precedence), qui ont une priorité élevée. Si une variable portant le même nom est définie dans le pipeline downstream, cette variable est généralement écrasée par la variable transmise.
+- `forward:yaml_variables` affecte également les variables CI/CD dans un chemin [`trigger:include`](#triggerinclude). Pour plus d'informations, voir [La variable dans un chemin `trigger:include` est vide ou a une valeur inattendue](../pipelines/downstream_pipelines_troubleshooting.md#variable-in-a-triggerinclude-path-is-empty-or-has-an-unexpected-value).
 
 ---
 
@@ -6659,12 +6688,6 @@ variables:
 
 #### `variables:options` {#variablesoptions}
 
-{{< history >}}
-
-- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/105502) dans GitLab 15.7.
-
-{{< /history >}}
-
 Utilisez `variables:options` pour définir un tableau de valeurs [sélectionnables dans l'interface lors de l'exécution manuelle d'un pipeline](../pipelines/_index.md#configure-a-list-of-selectable-prefilled-variable-values).
 
 Doit être utilisé avec `variables: value`, et la chaîne définie pour `value` :
@@ -6696,15 +6719,6 @@ variables:
 ---
 
 ### `variables:expand` {#variablesexpand}
-
-{{< history >}}
-
-- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/issues/353991) dans GitLab 15.6 [avec un indicateur](../../administration/feature_flags/_index.md) nommé `ci_raw_variables_in_yaml_config`. Désactivé par défaut.
-- [Activé sur GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/issues/375034) dans GitLab 15.6.
-- [Activé sur GitLab Self-Managed](https://gitlab.com/gitlab-org/gitlab/-/issues/375034) dans GitLab 15.7.
-- [Disponible de manière générale](https://gitlab.com/gitlab-org/gitlab/-/issues/375034) dans GitLab 15.8. Le feature flag `ci_raw_variables_in_yaml_config` a été supprimé.
-
-{{< /history >}}
 
 Utilisez le mot-clé `expand` pour configurer une variable comme étant développable ou non.
 

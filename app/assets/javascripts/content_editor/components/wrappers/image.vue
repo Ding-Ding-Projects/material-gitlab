@@ -14,11 +14,20 @@ export default {
       const { uploading } = this.node.attrs;
       return uploading && uploadingStates[uploading];
     },
+    floatClass() {
+      const { float } = this.node.attrs;
+      return float && `glfm-float-${float}`;
+    },
   },
 };
 </script>
 <template>
-  <node-view-wrapper v-show="!isStaleUploadedImage" as="span" class="gl-relative gl-inline-block">
+  <node-view-wrapper
+    v-show="!isStaleUploadedImage"
+    as="span"
+    class="gl-relative gl-inline-block"
+    :class="floatClass"
+  >
     <span
       v-for="handle in $options.resizeHandles"
       v-show="selected"

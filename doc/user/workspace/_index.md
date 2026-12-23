@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Remote Development
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Agentic Preview
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Workspaces are virtual sandbox environments for creating and managing your GitLab development environments.
 title: Workspaces
 ---
@@ -25,7 +25,7 @@ A workspace can exist for a maximum of approximately one calendar year, `8760` h
 For a click-through demo, see [GitLab workspaces](https://tech-marketing.gitlab.io/static-demos/workspaces/ws_html.html).
 
 > [!note]
-> A workspace runs on any `linux/amd64` Kubernetes cluster that supports the GitLab agent for Kubernetes (`agentk`). If you need to run `sudo` commands, or
+> A workspace runs on any `linux/amd64` or `linux/arm64` Kubernetes cluster that supports the GitLab agent for Kubernetes (`agentk`). If you need to run `sudo` commands, or
 > build and run containers in your workspace, there might be platform-specific requirements.
 >
 > For more information, see [platform compatibility](configuration.md#platform-compatibility).
@@ -45,9 +45,9 @@ A running workspace remains accessible to the user even if user permissions are 
 
 To manage workspaces from a project:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the upper right, select **Code**.
-1. From the dropdown list, under **Your workspaces**, you can:
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the upper right, select {{< ui text="Code" >}}.
+1. From the dropdown list, under {{< ui text="Workspaces|Your workspaces" >}}, you can:
    - Restart, stop, or terminate an existing workspace.
    - Create a new workspace.
 
@@ -55,7 +55,7 @@ To manage workspaces from a project:
 > When you terminate a workspace, GitLab deletes any unsaved or uncommitted data
 > in that workspace. The data cannot be recovered.
 
-### Deleting resources associated with a workspace
+### Resources deleted with a workspace
 
 When you terminate a workspace, you delete all resources associated with the workspace.
 When you delete a project, `agentk`, user, or token associated with a running workspace:
@@ -71,10 +71,10 @@ To clean up orphaned resources, an administrator must manually delete the worksp
 
 To manage all workspaces associated with `agentk`:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Operate** > **Kubernetes clusters**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Operate" >}} > {{< ui text="Kubernetes clusters" >}}.
 1. Select the agent configured for remote development.
-1. Select the **Workspaces** tab.
+1. Select the {{< ui text="RemoteDevelopment|Workspaces" >}} tab.
 1. From the list, you can restart, stop, or terminate an existing workspace.
 
 > [!warning]
@@ -131,7 +131,7 @@ components:
 The workspace default image includes development tools such as Ruby, Node.js, Rust, Go, Python,
 Java, PHP, GCC, and their corresponding package managers. These tools are updated regularly.
 
-A GitLab default devfile might not be suitable for all development environments configurations.
+A GitLab default devfile might not be suitable for all development environment configurations.
 In these cases, you can create a [custom devfile](#custom-devfile).
 
 ### Custom devfile
@@ -175,7 +175,7 @@ The `container` component type supports the following schema properties only:
 
 | Property             | Description |
 |----------------------|-------------|
-| `image` <sup>1</sup> | Name of the container image to use for the workspace. |
+| `image`[^create-custom-container] | Name of the container image to use for the workspace. |
 | `memoryRequest`      | Minimum amount of memory the container can use. |
 | `memoryLimit`        | Maximum amount of memory the container can use. |
 | `cpuRequest`         | Minimum amount of CPU the container can use. |
@@ -186,13 +186,11 @@ The `container` component type supports the following schema properties only:
 | `command`            | The command to override the container entrypoint. See [`overrideCommand` attribute](#overridecommand-attribute). |
 | `args`               | The arguments for the command of the container. See [`overrideCommand` attribute](#overridecommand-attribute). |
 
-**Footnotes**:
-
-1. When you create custom container images for the `image` property, you can use the
-   [workspace base image](#workspace-base-image) as your foundation.
-   It includes critical configurations for SSH access, user permissions, and workspace
-   compatibility. If you choose not to use the base image, ensure your custom image meets
-   all workspace requirements.
+[^create-custom-container]: When you create custom container images for the `image` property, you can use the
+    [workspace base image](#workspace-base-image) as your foundation.
+    It includes critical configurations for SSH access, user permissions, and workspace
+    compatibility. If you choose not to use the base image, ensure your custom image meets
+    all workspace requirements.
 
 #### `overrideCommand` attribute
 
@@ -225,15 +223,13 @@ are used in the table:
 | `false`           | Specified         | Specified       | Devfile component `command`/`args` used as entrypoint. |
 | `false`           | Specified         | Not specified   | Devfile component `command`/`args` used as entrypoint. |
 | `false`           | Not specified     | Specified       | Container image `Entrypoint`/`Cmd` used. |
-| `false`           | Not specified     | Not specified   | Container exits prematurely (`CrashLoopBackOff`). <sup>1</sup> |
+| `false`           | Not specified     | Not specified   | Container exits prematurely (`CrashLoopBackOff`).[^create-workspace-cannot] |
 
-**Footnotes**:
-
-1. When you create a workspace, it cannot access container image details, for example, from private
-   or internal registries. When `overrideCommand` is `false` and the Devfile doesn't specify `command`
-   or `args`, GitLab does not validate container images or check for required `Entrypoint` or `Cmd` fields.
-   You must ensure that either the Devfile or container specifies these fields, or the container exits
-   prematurely and the workspace fails to start.
+[^create-workspace-cannot]: When you create a workspace, it cannot access container image details, for example, from private
+    or internal registries. When `overrideCommand` is `false` and the Devfile doesn't specify `command`
+    or `args`, GitLab does not validate container images or check for required `Entrypoint` or `Cmd` fields.
+    You must ensure that either the Devfile or container specifies these fields, or the container exits
+    prematurely and the workspace fails to start.
 
 ### User-defined `postStart` events
 
@@ -367,17 +363,27 @@ For other examples, see the [`examples` projects](https://gitlab.com/gitlab-org/
 
 ## Workspace container requirements
 
+{{< history >}}
+
+- Support for ARM64 [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/550128) in GitLab 19.6.
+
+{{< /history >}}
+
 By default, workspaces inject and start the [GitLab VS Code fork](https://gitlab.com/gitlab-org/gitlab-web-ide-vscode-fork)
 in the container that has a defined `gl/inject-editor` attribute in the devfile.
 The workspace container where the GitLab VS Code fork is injected
 must meet the following system requirements:
 
-- System architecture: AMD64
+- System architecture: AMD64 or ARM64
 - System libraries:
   - `glibc` 2.28 and later
   - `glibcxx` 3.4.25 and later
 
 These requirements have been tested on Debian 10.13 and Ubuntu 20.04.
+
+The container image must support the architecture of the node where the workspace runs.
+GitLab injects the GitLab VS Code fork built for the architecture of the node, so the editor
+cannot start in an image built only for another architecture, even if the node can emulate it.
 
 > [!note]
 > GitLab always pulls the workspace tools injector image from the GitLab registry (`registry.gitlab.com`).
@@ -579,7 +585,7 @@ This process is transparent and doesn't affect your development workflow.
 - [Create a workspace](configuration.md#create-a-workspace)
 - [Workspace settings](settings.md)
 - [Troubleshooting Workspaces](workspaces_troubleshooting.md)
-- [GitLab Duo Code Suggestions](../duo_agent_platform/code_suggestions/_index.md)
+- [GitLab Duo Code Suggestions](../project/repository/code_suggestions/_index.md)
 - [GitLab Duo Agentic Chat](../gitlab_duo_chat/agentic_chat.md)
 - [GraphQL API reference](../../api/graphql/reference/_index.md)
 - [Devfile documentation](https://devfile.io/docs/2.2.0/devfile-schema)

@@ -44,6 +44,9 @@ module Gitlab
 
     def build
       strong_memoize(:build) do
+        # Skip the Gitaly and pipeline lookups when the project never produced LSIF artifacts
+        next unless project.job_artifacts.with_file_types(['lsif']).exists?
+
         latest_commits_shas =
           project.repository.commits(commit_sha, limit: LATEST_COMMITS_LIMIT).map(&:sha)
 

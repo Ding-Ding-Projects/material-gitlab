@@ -14,7 +14,7 @@ module Security
       def execute
         return if project.security_policy_bot.present?
 
-        unless skip_authorization || current_user&.can?(:admin_project_member, project)
+        unless skip_authorization || Ability.allowed?(current_user, :create_project_member, project)
           log_bot_creation_status('User not authorized to create security policy bot')
           raise Gitlab::Access::AccessDeniedError
         end

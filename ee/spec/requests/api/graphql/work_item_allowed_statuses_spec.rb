@@ -183,4 +183,11 @@ RSpec.describe 'Querying work item allowed statuses', feature_category: :team_pl
 
     it_behaves_like 'does not return allowed statuses'
   end
+
+  describe 'granular PAT authorization' do
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :read_work_item do
+      let(:boundary_object) { :user }
+      let(:request) { post_graphql(query, current_user: user, token: { personal_access_token: pat }) }
+    end
+  end
 end

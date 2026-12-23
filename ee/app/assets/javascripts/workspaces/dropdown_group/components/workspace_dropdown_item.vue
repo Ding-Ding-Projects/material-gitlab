@@ -2,21 +2,18 @@
 import { GlLink } from '@gitlab/ui';
 import Tracking from '~/tracking';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
-import { s__ } from '~/locale';
 import WorkspaceStateIndicator from '../../common/components/workspace_state_indicator.vue';
 import WorkspaceActions from '../../common/components/workspace_actions.vue';
 import { calculateDisplayState } from '../../common/services/calculate_display_state';
 import { WORKSPACE_STATES } from '../constants';
 
 export default {
+  name: 'WorkspaceDropdownItem',
   components: {
     GlLink,
     WorkspaceStateIndicator,
     WorkspaceActions,
     TimeAgoTooltip,
-  },
-  i18n: {
-    created: s__('Workspaces|Created'),
   },
   mixins: [Tracking.mixin()],
   props: {
@@ -63,7 +60,7 @@ export default {
       <div class="gl-flex gl-gap-2">
         <workspace-state-indicator :workspace-display-state="displayState" />
         <div class="gl-text-sm gl-text-subtle">
-          {{ $options.i18n.created }}
+          {{ s__('Workspaces|Created') }}
           <time-ago-tooltip :time="workspace.createdAt" />
         </div>
       </div>

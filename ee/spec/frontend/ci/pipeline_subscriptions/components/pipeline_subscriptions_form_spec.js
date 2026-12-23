@@ -95,15 +95,19 @@ describe('Pipeline subscriptions form', () => {
       createComponent([[AddPipelineSubscription, failedHandler]]);
     });
 
-    it('shows alert when error occurs', async () => {
-      findInput().vm.$emit('input', '');
+    describe('when error occurs', () => {
+      beforeEach(async () => {
+        findInput().vm.$emit('input', '');
 
-      findSubscribeBtn().vm.$emit('click');
+        findSubscribeBtn().vm.$emit('click');
 
-      await waitForPromises();
+        await waitForPromises();
+      });
 
-      expect(createAlert).toHaveBeenCalledWith({
-        message: 'An error occurred while adding a new pipeline subscription.',
+      it('shows alert', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'An error occurred while adding a new pipeline subscription.',
+        });
       });
     });
   });

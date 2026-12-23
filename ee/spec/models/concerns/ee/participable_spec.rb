@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe EE::Participable, feature_category: :team_planning do
-  context 'participable is an epic' do
+  context 'when participable is an epic' do
     let(:model) { Epic }
     let(:instance) { model.new }
 
@@ -31,9 +31,7 @@ RSpec.describe EE::Participable, feature_category: :team_planning do
 
     describe '#participant?' do
       it 'returns whether the user is a participant' do
-        allow(instance).to receive(:foo).and_return(user2)
-        allow(instance).to receive(:bar).and_return(user3)
-        allow(instance).to receive(:group).and_return(group)
+        allow(instance).to receive_messages(foo: user2, bar: user3, group: group)
 
         expect(instance.participant?(user1)).to be false
         expect(instance.participant?(user2)).to be true

@@ -6,6 +6,8 @@ module Types
     class ImagePullSecretsType < ::Types::BaseObject
       graphql_name 'ImagePullSecrets'
 
+      authorize_granular_token parent_authorizes: :read_workspaces_agent_config
+
       field :name, GraphQL::Types::String,
         null: false, description: 'Name of the Kubernetes image pull secret.'
       field :namespace, GraphQL::Types::String,

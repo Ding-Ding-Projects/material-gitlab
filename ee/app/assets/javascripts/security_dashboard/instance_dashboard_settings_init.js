@@ -1,6 +1,6 @@
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
-import { parseBoolean } from '~/lib/utils/common_utils';
-import ProjectManager from './components/instance/project_manager.vue';
+import ProjectManager from './settings/project_manager.vue';
 import apolloProvider from './graphql/provider';
 
 export default (el) => {

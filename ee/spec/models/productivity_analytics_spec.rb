@@ -171,11 +171,59 @@ RSpec.describe ProductivityAnalytics do
           expect(analytics.histogram_data(type: 'days_to_merge')).to eq(3 => 2, 30 => 1)
         end
       end
+
+      context 'with a merged date range' do
+        let(:finder_options) { super().merge(merged_after: 14.days.ago, merged_before: Time.current) }
+
+        it 'counts only MRs merged within the range' do
+          expect(analytics.histogram_data(type: 'days_to_merge')).to eq(14 => 1, 30 => 1)
+        end
+      end
+
+      context 'with an approved by filter' do
+        let(:approver) { create(:user) }
+        let(:finder_options) { super().merge(approved_by_usernames: [approver.username]) }
+
+        before do
+          [short_mr, short_mr_2, medium_mr].each { |mr| create(:approval, merge_request: mr, user: approver) }
+        end
+
+        it 'counts each approved MR once' do
+          expect(analytics.histogram_data(type: 'days_to_merge')).to eq(3 => 2, 14 => 1)
+        end
+      end
+
+      context 'with a popularity sort' do
+        let(:finder_options) { super().merge(sort: 'popularity') }
+
+        before do
+          create_list(:award_emoji, 2, :upvote, awardable: short_mr)
+        end
+
+        it 'counts each MR once despite its awards' do
+          expect(analytics.histogram_data(type: 'days_to_merge')).to eq(3 => 2, 14 => 1, 30 => 1)
+        end
+      end
+
+      context 'with a days to merge filter' do
+        let(:finder_options) { super().merge(days_to_merge: [3]) }
+
+        it 'counts only MRs with matching days to merge' do
+          expect(analytics.histogram_data(type: 'days_to_merge')).to eq(3 => 2)
+        end
+      end
     end
 
     # Test coverage depends on #histogram_data tests. We want to avoid duplication here, so test only for 1 metric.
     describe '#scatterplot_data' do
       subject(:scatterplot_data) { analytics.scatterplot_data(type: 'days_to_merge') }
+
+      it 'orders MRs by merged_at, then id, newest first' do
+        newest_first = [long_mr, medium_mr, short_mr, short_mr_2].sort_by { |mr| [mr.merged_at, mr.id] }.reverse
+        expected_ids = newest_first.map(&:id)
+
+        expect(scatterplot_data.keys).to eq(expected_ids)
+      end
 
       it 'returns metric values for each MR' do
         expect(scatterplot_data).to match(
@@ -197,6 +245,75 @@ RSpec.describe ProductivityAnalytics do
           }
 
           expect(scatterplot_data).to match(expected_data)
+        end
+      end
+
+      context 'with a popularity sort' do
+        let(:finder_options) { super().merge(sort: 'popularity') }
+
+        before do
+          create_list(:award_emoji, 2, :upvote, awardable: short_mr)
+        end
+
+        it 'returns each MR once despite its awards' do
+          expect(scatterplot_data.keys).to match_array([long_mr.id, medium_mr.id, short_mr.id, short_mr_2.id])
+        end
+      end
+
+      context 'with an approved by filter' do
+        let(:approver) { create(:user) }
+        let(:finder_options) { super().merge(approved_by_usernames: [approver.username]) }
+
+        before do
+          create(:approval, merge_request: long_mr, user: approver)
+          create(:approval, merge_request: medium_mr, user: approver)
+        end
+
+        it 'returns only the approved MRs' do
+          expect(scatterplot_data.keys).to match_array([long_mr.id, medium_mr.id])
+        end
+      end
+
+      context 'with a merged date range' do
+        let(:finder_options) { super().merge(merged_after: 14.days.ago, merged_before: Time.current) }
+
+        it 'returns only MRs merged within the range' do
+          expect(scatterplot_data.keys).to match_array([long_mr.id, medium_mr.id])
+        end
+      end
+
+      context 'when there are more MRs than the scatterplot limit' do
+        before do
+          stub_const("#{described_class}::SCATTERPLOT_LIMIT", 2)
+        end
+
+        it 'returns only the most recently merged MRs up to the limit and reports truncation' do
+          latest = [long_mr, medium_mr, short_mr, short_mr_2].sort_by { |mr| [mr.merged_at, mr.id] }.last(2)
+
+          expect(scatterplot_data.keys).to match_array(latest.map(&:id))
+          expect(analytics.scatterplot_truncated?(type: 'days_to_merge')).to be(true)
+        end
+
+        it 'reports truncation without the data being loaded first' do
+          expect(analytics.scatterplot_truncated?(type: 'days_to_merge')).to be(true)
+        end
+      end
+
+      context 'with an unknown metric type' do
+        it 'returns no data and does not report truncation' do
+          expect(analytics.scatterplot_data(type: 'something_invalid')).to be_nil
+          expect(analytics.scatterplot_truncated?(type: 'something_invalid')).to be(false)
+        end
+      end
+
+      context 'when the number of MRs equals the scatterplot limit' do
+        before do
+          stub_const("#{described_class}::SCATTERPLOT_LIMIT", 4)
+        end
+
+        it 'returns all MRs and does not report truncation' do
+          expect(scatterplot_data.size).to eq(4)
+          expect(analytics.scatterplot_truncated?(type: 'days_to_merge')).to be(false)
         end
       end
     end
@@ -255,7 +372,7 @@ RSpec.describe ProductivityAnalytics do
     subject(:start_date) { described_class.start_date }
 
     let(:application_setting) do
-      instance_double('ApplicationSetting', productivity_analytics_start_date: 'mocked-start-date')
+      instance_double(ApplicationSetting, productivity_analytics_start_date: 'mocked-start-date')
     end
 
     it 'delegates to ApplicationSetting' do

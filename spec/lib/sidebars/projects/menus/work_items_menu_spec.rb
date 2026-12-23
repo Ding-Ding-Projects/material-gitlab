@@ -30,7 +30,7 @@ RSpec.describe Sidebars::Projects::Menus::WorkItemsMenu, feature_category: :navi
   describe '#render?' do
     context 'when user can read issues' do
       it 'returns true' do
-        expect(subject.render?).to be true
+        expect(menu.render?).to be true
       end
     end
 
@@ -38,14 +38,14 @@ RSpec.describe Sidebars::Projects::Menus::WorkItemsMenu, feature_category: :navi
       let(:user) { nil }
 
       it 'returns false' do
-        expect(subject.render?).to be false
+        expect(menu.render?).to be false
       end
     end
   end
 
   describe '#pill_count_field' do
     it 'returns the correct GraphQL field name' do
-      expect(subject.pill_count_field).to eq('openWorkItemsCount')
+      expect(menu.pill_count_field).to eq('openWorkItemsCount')
     end
   end
 
@@ -56,9 +56,7 @@ RSpec.describe Sidebars::Projects::Menus::WorkItemsMenu, feature_category: :navi
   end
 
   describe '#sprite_icon' do
-    subject { menu.sprite_icon }
-
-    it { is_expected.to eq 'issues' }
+    it { expect(menu.sprite_icon).to eq 'work-item-issue' }
   end
 
   describe 'Menu Items' do

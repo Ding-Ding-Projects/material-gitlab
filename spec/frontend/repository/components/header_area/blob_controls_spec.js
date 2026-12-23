@@ -7,6 +7,7 @@ import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import { logError } from '~/lib/logger';
+import { copyToClipboard } from '~/lib/utils/copy_to_clipboard';
 import { visitUrl } from '~/lib/utils/url_utility';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { createAlert } from '~/alert';
@@ -36,6 +37,7 @@ Vue.use(VueApollo);
 jest.mock('~/repository/utils/dom');
 jest.mock('~/alert');
 jest.mock('~/lib/logger');
+jest.mock('~/lib/utils/copy_to_clipboard');
 jest.mock('~/lib/utils/url_utility', () => ({
   ...jest.requireActual('~/lib/utils/url_utility'),
   visitUrl: jest.fn(),
@@ -44,8 +46,8 @@ jest.mock('~/lib/utils/common_utils', () => ({
   isLoggedIn: jest.fn().mockReturnValue(true),
 }));
 jest.mock('~/sentry/sentry_browser_wrapper');
-jest.mock('~/behaviors/shortcuts/shortcuts_toggle', () => ({
-  shouldDisableShortcuts: () => false,
+jest.mock('~/behaviors/shortcuts/shortcuts_disabled', () => ({
+  keyboardShortcutsDisabled: () => false,
 }));
 
 describe('Blob controls component', () => {
@@ -98,7 +100,7 @@ describe('Blob controls component', () => {
 
     await router.push({
       name: 'blobPathDecoded',
-      params: { path: '/some/file.js' },
+      params: { path: 'some/file.js' },
     });
 
     await resetShortcutsForTests();
@@ -124,7 +126,6 @@ describe('Blob controls component', () => {
       propsData: {
         projectPath,
         projectIdAsNumber: 1,
-        isBinary: false,
         refType: 'heads',
         ...props,
       },
@@ -139,7 +140,6 @@ describe('Blob controls component', () => {
 
   const findOpenMrBadge = () => wrapper.findComponent(OpenMrBadge);
   const findFindButton = () => wrapper.findComponentByTestId('find');
-  const findBlameButton = () => wrapper.findComponentByTestId('blame');
   const findWebIdeLink = () => wrapper.findComponent(WebIdeLink);
   const findForkSuggestionModal = () => wrapper.findComponent(ForkSuggestionModal);
   const findOverflowMenu = () => wrapper.findComponent(OverflowMenu);
@@ -160,7 +160,7 @@ describe('Blob controls component', () => {
     it('should render the badge', async () => {
       await createComponent();
       expect(findOpenMrBadge().exists()).toBe(true);
-      expect(findOpenMrBadge().props('blobPath')).toBe('/some/file.js');
+      expect(findOpenMrBadge().props('blobPath')).toBe('some/file.js');
       expect(findOpenMrBadge().props('projectPath')).toBe('some/project');
     });
   });
@@ -171,7 +171,9 @@ describe('Blob controls component', () => {
     });
 
     it('does not render on mobile layout', () => {
-      expect(findFindButton().classes()).toContain('gl-hidden', '@sm/panel:gl-inline-flex');
+      expect(findFindButton().classes()).toEqual(
+        expect.arrayContaining(['gl-hidden', '@md/panel:gl-inline-flex']),
+      );
     });
 
     it('correctly formats tooltip', () => {
@@ -184,76 +186,27 @@ describe('Blob controls component', () => {
       expect(tooltip).toBeDefined();
     });
 
-    it('triggers a `focusSearchFile` shortcut when the findFile button is clicked', () => {
-      jest.spyOn(Shortcuts, 'focusSearchFile').mockResolvedValue();
+    describe('when the Find file button is clicked', () => {
+      let trackEventSpy;
 
-      findFindButton().vm.$emit('click');
+      beforeEach(() => {
+        ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+        jest.spyOn(Shortcuts, 'focusSearchFile').mockResolvedValue();
 
-      expect(Shortcuts.focusSearchFile).toHaveBeenCalled();
-    });
-
-    it('emits a tracking event when the Find file button is clicked', () => {
-      const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
-      jest.spyOn(Shortcuts, 'focusSearchFile').mockResolvedValue();
-
-      findFindButton().vm.$emit('click');
-
-      expect(trackEventSpy).toHaveBeenCalledWith(
-        'click_find_file_button_on_repository_pages',
-        {},
-        undefined,
-      );
-    });
-  });
-
-  describe('Blame button', () => {
-    it('renders a blame button with the correct href', () => {
-      expect(findBlameButton().attributes('href')).toBe('blame/file.js');
-    });
-
-    it('does not render on mobile layout', () => {
-      expect(findBlameButton().classes()).toContain('gl-hidden', '@sm/panel:gl-inline-flex');
-    });
-
-    it('does not render blame button when blobInfo.storedExternally is true', async () => {
-      const blobOverwriteResolver = overrideBlobControlsResolver({ storedExternally: true });
-      await createComponent({ blobControlsResolver: blobOverwriteResolver });
-
-      expect(findBlameButton().exists()).toBe(false);
-    });
-
-    it('does not render blame button when blobInfo.externalStorage is "lfs"', async () => {
-      const blobOverwriteResolver = overrideBlobControlsResolver({
-        storedExternally: true,
-        externalStorage: 'lfs',
+        findFindButton().vm.$emit('click');
       });
-      await createComponent({ blobControlsResolver: blobOverwriteResolver });
 
-      expect(findBlameButton().exists()).toBe(false);
-    });
-
-    it('renders blame button when blobInfo.storedExternally is false and externalStorage is not "lfs"', async () => {
-      const blobOverwriteResolver = overrideBlobControlsResolver({
-        storedExternally: false,
-        externalStorage: null,
+      it('triggers a `focusSearchFile` shortcut', () => {
+        expect(Shortcuts.focusSearchFile).toHaveBeenCalled();
       });
-      await createComponent({ blobControlsResolver: blobOverwriteResolver });
 
-      expect(findBlameButton().exists()).toBe(true);
-    });
-
-    it('calls trackEvent method when clicked on blame button', () => {
-      const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
-
-      findBlameButton().vm.$emit('click');
-
-      expect(trackEventSpy).toHaveBeenCalledWith('click_blame_control_on_blob_page', {}, undefined);
-    });
-
-    it('does not render when the `inline_blame` feature flag is enabled', async () => {
-      await createComponent({ provide: { glFeatures: { inlineBlame: true } } });
-
-      expect(findBlameButton().exists()).toBe(false);
+      it('emits a tracking event', () => {
+        expect(trackEventSpy).toHaveBeenCalledWith(
+          'click_find_file_button_on_repository_pages',
+          {},
+          undefined,
+        );
+      });
     });
   });
 
@@ -283,18 +236,55 @@ describe('Blob controls component', () => {
       });
     });
 
-    it('passes disabled and customTooltipText prop when user has no permission to modify the file', async () => {
-      await createComponent({ provide: { showWebIdeButton: false } });
+    describe('when user has no permission to modify the file', () => {
+      beforeEach(async () => {
+        await createComponent({ provide: { showWebIdeButton: false } });
+      });
 
-      expect(findWebIdeLink().props('disabled')).toBe(true);
-      expect(findWebIdeLink().props('customTooltipText')).toBe(NO_MODIFY_PERMISSION_MESSAGE);
+      it('passes disabled and customTooltipText prop', () => {
+        expect(findWebIdeLink().props('disabled')).toBe(true);
+        expect(findWebIdeLink().props('customTooltipText')).toBe(NO_MODIFY_PERMISSION_MESSAGE);
+      });
     });
 
-    it('renders the WebIdeLink component with showPipelineEditorButton prop as false when pipelineEditorUrl is not available', async () => {
-      const blobOverwriteResolver = overrideBlobControlsResolver({ pipelineEditorPath: null });
-      await createComponent({ blobControlsResolver: blobOverwriteResolver });
+    it.each`
+      fileType      | isBinaryFileType
+      ${'text'}     | ${false}
+      ${'empty'}    | ${false}
+      ${'download'} | ${true}
+    `(
+      'treats a $fileType file as binary: $isBinaryFileType',
+      async ({ fileType, isBinaryFileType }) => {
+        const { simpleViewer } = blobControlsDataMock.repository.blobs.nodes[0];
+        await createComponent({
+          blobControlsResolver: overrideBlobControlsResolver({
+            simpleViewer: { ...simpleViewer, fileType },
+          }),
+        });
 
-      expect(findWebIdeLink().props('showPipelineEditorButton')).toBe(false);
+        expect(findWebIdeLink().props('showEditButton')).toBe(!isBinaryFileType);
+        expect(findOverflowMenu().props('isBinaryFileType')).toBe(isBinaryFileType);
+      },
+    );
+
+    describe('when pipelineEditorUrl is not available', () => {
+      beforeEach(async () => {
+        const blobOverwriteResolver = overrideBlobControlsResolver({ pipelineEditorPath: null });
+        await createComponent({ blobControlsResolver: blobOverwriteResolver });
+      });
+
+      it('renders the WebIdeLink component with showPipelineEditorButton prop as false', () => {
+        expect(findWebIdeLink().props('showPipelineEditorButton')).toBe(false);
+      });
+    });
+
+    it('disables the WebIdeLink component without a tooltip while loading repository blob data', async () => {
+      await createComponent({
+        blobControlsResolver: jest.fn().mockReturnValue(new Promise(() => {})),
+      });
+
+      expect(findWebIdeLink().props('disabled')).toBe(true);
+      expect(findWebIdeLink().props('customTooltipText')).toBe('');
     });
 
     describe('when project query has errors', () => {
@@ -394,15 +384,20 @@ describe('Blob controls component', () => {
   });
 
   describe('BlobOverflow dropdown', () => {
-    it('renders a spinner for BlobOverflowMenu when loading repository blob data', async () => {
-      const loadingBlobControlsResolver = jest.fn().mockResolvedValue(new Promise(() => {}));
-      await createComponent({
-        blobControlsResolver: loadingBlobControlsResolver,
+    describe('when loading repository blob data', () => {
+      beforeEach(async () => {
+        const loadingBlobControlsResolver = jest.fn().mockResolvedValue(new Promise(() => {}));
+        await createComponent({
+          blobControlsResolver: loadingBlobControlsResolver,
+        });
       });
-      expect(findOverflowMenuLoadingIcon().exists()).toBe(true);
+
+      it('renders a spinner for BlobOverflowMenu', () => {
+        expect(findOverflowMenuLoadingIcon().exists()).toBe(true);
+      });
     });
 
-    it('does not render a spinner for BlobOverflowMenu when not loading repository blob data', () => {
+    it('does not render a spinner for BlobOverflowMenu once the data is loaded', () => {
       expect(findOverflowMenuLoadingIcon().exists()).toBe(false);
     });
 
@@ -417,35 +412,25 @@ describe('Blob controls component', () => {
       });
     });
 
-    it('passes the correct isBinary value to BlobOverflow when viewing a binary file', async () => {
-      await createComponent({
-        props: {
-          isBinary: true,
-        },
+    describe('when receives copy event', () => {
+      beforeEach(() => {
+        findOverflowMenu().vm.$emit('copy');
       });
 
-      expect(findOverflowMenu().props('isBinaryFileType')).toBe(true);
+      it('copies to clipboard raw blob text', () => {
+        expect(copyToClipboard).toHaveBeenCalledWith('Example raw text content');
+      });
     });
 
-    it('copies to clipboard raw blob text, when receives copy event', () => {
-      jest.spyOn(navigator.clipboard, 'writeText');
-      findOverflowMenu().vm.$emit('copy');
+    describe('when receives show-fork-suggestion event', () => {
+      beforeEach(async () => {
+        findOverflowMenu().vm.$emit('show-fork-suggestion');
+        await nextTick();
+      });
 
-      expect(navigator.clipboard.writeText).toHaveBeenCalledWith('Example raw text content');
-    });
-
-    it('changes ForkSuggestionModal visibility when receives show-fork-suggestion event', async () => {
-      findOverflowMenu().vm.$emit('show-fork-suggestion');
-      await nextTick();
-
-      expect(findForkSuggestionModal().props('visible')).toBe(true);
-    });
-
-    it('proxy locked-file event', async () => {
-      findOverflowMenu().vm.$emit('locked-file', true);
-      await nextTick();
-
-      expect(wrapper.emitted('locked-file')).toEqual([[true]]);
+      it('changes ForkSuggestionModal visibility', () => {
+        expect(findForkSuggestionModal().props('visible')).toBe(true);
+      });
     });
   });
 

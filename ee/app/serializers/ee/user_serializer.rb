@@ -9,7 +9,7 @@ module EE
       opts = opts.merge(approval_rules: params[:approval_rules] == 'true') if params[:approval_rules]
       opts = opts.merge(target_branch: params[:target_branch]) if params[:target_branch]
 
-      super(resource, opts, entity)
+      super
     end
   end
 end

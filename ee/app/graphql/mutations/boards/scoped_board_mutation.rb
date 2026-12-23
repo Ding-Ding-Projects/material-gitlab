@@ -26,17 +26,11 @@ module Mutations
       private
 
       def parse_arguments(args = {})
-        if args[:assignee_id]
-          args[:assignee_id] = args[:assignee_id].model_id
-        end
+        args[:assignee_id] = args[:assignee_id].model_id if args[:assignee_id]
 
-        if args[:milestone_id]
-          args[:milestone_id] = args[:milestone_id].model_id
-        end
+        args[:milestone_id] = args[:milestone_id].model_id if args[:milestone_id]
 
-        if args[:iteration_cadence_id]
-          args[:iteration_cadence_id] = args[:iteration_cadence_id].model_id
-        end
+        args[:iteration_cadence_id] = args[:iteration_cadence_id].model_id if args[:iteration_cadence_id]
 
         args[:label_ids] &&= args[:label_ids].map do |label_id|
           ::GitlabSchema.parse_gid(label_id, expected_type: ::Label).model_id

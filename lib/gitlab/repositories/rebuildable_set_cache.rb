@@ -6,31 +6,39 @@
 module Gitlab
   module Repositories
     class RebuildableSetCache < Gitlab::SetCache
-      # TTL for rebuild lock flag (prevents stuck rebuilds).
-      # This value is arbitrary and can be adjusted based on observed behavior.
+      # Caps how long a crashed rebuild holds the lock. Keep it longer than a full
+      # rebuild (Gitaly ListRefs plus Redis writes) so two rebuilds never overlap.
       REBUILD_FLAG_TTL = 10.minutes
 
-      # TTL for pending events queue during cache rebuilds.
-      # Matches REBUILD_FLAG_TTL so orphaned events expire before the next rebuild.
+      # Events queued during a rebuild must last until its post-drain.
+      # Leftovers are harmless because #fetch clears the queue before rebuilding.
       PENDING_EVENT_TTL = REBUILD_FLAG_TTL
 
-      # TTL for trust flag (cache self-heals when expired).
-      # This value is arbitrary and can be adjusted based on observed behavior.
-      TRUST_TTL = 1.hour
+      TRUST_TTL = 6.hours
+      TRUST_TTL_JITTER = 30.minutes
       DRAIN_BATCH_SIZE = 1000
 
       # Value used for Redis flag keys (trust, rebuild)
       FLAG_VALUE = '1'
 
+      # Redis cannot store an empty set, so trust must distinguish emptiness from eviction.
+      EMPTY_FLAG_VALUE = 'empty'
+
       MISSING_PROJECT_ERROR =
         'RebuildableSetCache requires a repository with a project ' \
           '(needed for the {project.id} Redis Cluster hash tag)'
 
+      REF_TYPES = {
+        'branch_names' => 'branch',
+        'tag_names' => 'tag'
+      }.freeze
+
       # Cache keys actually backed by this set cache. #expire is called with the
       # full list of repository methods being invalidated (e.g. branch_count,
       # has_visible_content?), but only these have set/trust keys here, so only
-      # these are worth logging.
-      SET_BACKED_KEYS = %w[branch_names tag_names].freeze
+      # these are worth logging. Deriving this list from REF_TYPES ensures every
+      # set-backed key maps to a real ref type instead of the `unknown` fallback.
+      SET_BACKED_KEYS = REF_TYPES.keys.freeze
 
       # Cache key suffixes for different status types
       CACHE_KEYS_STATUSES = {
@@ -53,7 +61,7 @@ module Gitlab
         end
         return -1
       LUA
-      # Returned by SADD_IF_EXISTS_SCRIPT when the set key is absent, so the add could not be applied.
+      # Set key absent, operation not applied.
       SET_ABSENT = -1
 
       # Lua script for atomic SREM only if key exists.
@@ -70,35 +78,53 @@ module Gitlab
         return -1
       LUA
 
-      # Sets the trust flag (KEYS[2]) only if the set (KEYS[1]) still exists, so a
-      # concurrent UNLINK cannot strand a trusted-but-empty cache. ARGV[1] = trust
-      # TTL (seconds), ARGV[2] = flag value. Same-slot via the {project.id} hash
-      # tag. Returns 1 if trust was granted, 0 if the set was absent.
-      TRUST_IF_EXISTS_SCRIPT = <<~LUA
+      # Enqueues the event (KEYS[2]) and applies it to the set (KEYS[1]) atomically, so
+      # the set and the pending queue see concurrent changes in the same order.
+      # ARGV: ref, event, TTL, SADD or SREM. Returns -1 (SET_ABSENT) if the set is missing, else the SADD/SREM result.
+      DUAL_WRITE_SCRIPT = <<~LUA
+        redis.call('LPUSH', KEYS[2], ARGV[2])
+        redis.call('EXPIRE', KEYS[2], tonumber(ARGV[3]))
         if redis.call('EXISTS', KEYS[1]) == 1 then
-          redis.call('SET', KEYS[2], ARGV[2], 'EX', tonumber(ARGV[1]))
-          return 1
+          return redis.call(ARGV[4], KEYS[1], ARGV[1])
         end
-        return 0
+        return -1
+      LUA
+
+      TRUST_GRANTED = 1
+      TRUST_EVENTS_PENDING = 0
+      TRUST_SET_MISMATCH = -1
+
+      # Pending events (KEYS[3]) or a partial set (KEYS[1]) make trust (KEYS[2]) unsafe.
+      # ARGV: trust TTL, trust value, expected size. Keys share the {project.id} hash tag.
+      # Returns TRUST_GRANTED, TRUST_EVENTS_PENDING or TRUST_SET_MISMATCH.
+      GRANT_TRUST_SCRIPT = <<~LUA.freeze
+        if redis.call('LLEN', KEYS[3]) > 0 then
+          return #{TRUST_EVENTS_PENDING}
+        end
+        if redis.call('SCARD', KEYS[1]) ~= tonumber(ARGV[3]) then
+          return #{TRUST_SET_MISMATCH}
+        end
+        redis.call('SET', KEYS[2], ARGV[2], 'EX', tonumber(ARGV[1]))
+        return #{TRUST_GRANTED}
       LUA
 
       # Atomically deletes the trust flag (KEYS[2]) and UNLINKs the set (KEYS[1])
       # so a concurrent rebuild cannot grant trust between the two, which would
       # strand a trusted-but-empty cache. Leaves pending_key/rebuild_flag_key for
-      # an in-flight #write. Same-slot via the {project.id} hash tag. Returns the
-      # number of set keys deleted (0 or 1), matching #expire's contract.
+      # an in-flight #write. Same-slot via the {project.id} hash tag. Returns
+      # [set keys deleted, trust keys deleted], with each count being 0 or 1.
       EXPIRE_KEY_SCRIPT = <<~LUA
-        redis.call('DEL', KEYS[2])
-        return redis.call('UNLINK', KEYS[1])
+        local trust_deleted = redis.call('DEL', KEYS[2])
+        local set_deleted = redis.call('UNLINK', KEYS[1])
+        return {set_deleted, trust_deleted}
       LUA
 
       attr_reader :repository, :namespace, :expires_in
 
       def initialize(repository, extra_namespace: nil, expires_in: 2.weeks)
-        # The multi-key EVALs (expire, grant trust) require the set and trust keys to
-        # share a Redis Cluster slot, which the {project.id} hash tag guarantees. A
-        # project-less repository has no hash tag, so its keys diverge and raise
-        # CROSSSLOT; such repositories must use Gitlab::RepositorySetCache instead.
+        # The multi-key EVALs require the set, trust and pending keys to share a slot via {project.id}.
+        # Project-less repositories have no hash tag and would raise CROSSSLOT;
+        # they must use Gitlab::RepositorySetCache instead.
         raise ArgumentError, MISSING_PROJECT_ERROR unless repository.project
 
         @repository = repository
@@ -124,7 +150,16 @@ module Gitlab
       end
 
       def trusted?(key)
-        exists_in_redis?(trust_key(key))
+        exists, trust_value = with do |redis|
+          redis.multi do |multi|
+            multi.exists?(cache_key(key)) # rubocop:disable CodeReuse/ActiveRecord -- Not ActiveRecord
+            multi.get(trust_key(key))
+          end
+        end
+
+        trusted_state?(trust_value, exists)
+      rescue ::Redis::BaseError
+        false
       end
 
       def rebuilding?(key)
@@ -142,14 +177,7 @@ module Gitlab
 
         set_backed, other = keys.partition { |key| SET_BACKED_KEYS.include?(key.to_s) }
 
-        deleted = expire_with_trust(set_backed) + super(*other)
-
-        set_backed.each do |key|
-          log_event(:cache_marked_untrusted, key)
-          log_event(:cache_expired, key)
-        end
-
-        deleted
+        expire_with_trust(set_backed) + super(*other)
       end
 
       # Handle individual ref changes (add or remove)
@@ -160,50 +188,33 @@ module Gitlab
       def handle_ref_change(key, ref, deleted)
         ref_name = Gitlab::Git.ref_name(ref)
 
-        if rebuilding?(key)
-          log_event(:dual_write, key, ref: ref_name, deleted: deleted)
-          dual_write(key, ref_name, deleted)
-        else
-          log_event(:simple_update, key, ref: ref_name, deleted: deleted)
-          simple_update(key, ref_name, deleted)
-        end
+        result = if rebuilding?(key)
+                   log_event(:dual_write, key, ref: ref_name, deleted: deleted)
+                   dual_write(key, ref_name, deleted)
+                 else
+                   log_event(:simple_update, key, ref: ref_name, deleted: deleted)
+                   simple_update(key, ref_name, deleted)
+                 end
+
+        # An absent-set add was not applied, while an absent-set delete already has the requested outcome.
+        # `skipped` also includes dual-writes queued during a rebuild and applied later
+        # by reconciliation, so it is not solely a signal of updates that were lost.
+        status = result == SET_ABSENT && !deleted ? 'skipped' : 'success'
+        metrics.increment_operation(key: key, operation: 'update', status: status)
+        result
+      rescue StandardError
+        metrics.increment_operation(key: key, operation: 'update', status: 'error')
+        raise
       end
 
-      # Rebuild cache with queue drain mechanism
+      # Use #fetch to read the source under the lock; #write replays queued events because
+      # its value may predate them. #write only exists to satisfy the Gitlab::SetCache
+      # interface; only specs call it, so no production caller relies on its event replay.
       # @param key [String] Cache key
       # @param value [Array<String>] Canonical values from source (e.g., Gitaly)
       # @return [Array<String>] Final cache contents after reconciliation
       def write(key, value)
-        # 1. Acquire rebuild lock (prevents concurrent rebuilds)
-        unless mark_rebuild_in_progress(key)
-          log_event(:rebuild_skipped, key, reason: 'another rebuild in progress')
-          return value
-        end
-
-        begin
-          # Re-check under the lock: another request may have rebuilt and released
-          # the lock just before we acquired it. (The redundant Gitaly call still
-          # happens upstream in #fetch; only the duplicate overwrite is avoided.)
-          smembers, exists, is_trusted = read_with_trust(key)
-
-          if exists && is_trusted
-            log_event(:rebuild_skipped, key, reason: 'cache already rebuilt')
-            # Return the trusted set, not our value: the winner reconciled it with
-            # the pending-event queue, so it is authoritative (like a cache_hit).
-            return smembers
-          end
-
-          perform_rebuild(key, value)
-        ensure
-          # 7. Release rebuild lock
-          mark_rebuild_complete(key)
-        end
-      rescue ::Redis::BaseError => e
-        log_event(:rebuild_failed, key, level: :error,
-          error_class: e.class.name,
-          error_message: e.message)
-        mark_untrusted(key)
-        raise
+        rebuild(key, clear_pending: false) { value }
       end
 
       def fetch(key)
@@ -211,28 +222,46 @@ module Gitlab
 
         if is_trusted
           log_event(:cache_hit, key, count: smembers.size)
+          metrics.increment_operation(key: key, operation: 'fetch', status: 'hit')
           return smembers
         end
 
         log_event(:cache_miss, key, exists: exists, trusted: is_trusted)
 
-        write(key, yield)
+        result = rebuild(key) { yield }
+        metrics.increment_operation(key: key, operation: 'fetch', status: miss_status(exists, result))
+        result
+      rescue StandardError
+        metrics.increment_operation(key: key, operation: 'fetch', status: 'error')
+        raise
       end
 
-      # Searches the cache set using SSCAN with the MATCH option. The MATCH
-      # parameter is the pattern argument.
-      # See https://redis.io/commands/scan#the-match-option for more information.
-      # Returns an Enumerator that enumerates all SSCAN hits.
+      # Returns an Enumerator of values matching the glob pattern: SSCAN MATCH on a trusted hit.
+      # On a miss, matches the block's values without writing. Callers should rebuild
+      # inside the block (e.g., via #fetch) if the cache needs updating.
       def search(key, pattern)
         full_key = cache_key(key)
 
-        with do |redis|
-          is_trusted = redis.exists?(trust_key(key)) # rubocop:disable CodeReuse/ActiveRecord -- Not ActiveRecord
+        enumerator, status = with do |redis|
+          exists, trust_value = redis.multi do |multi|
+            multi.exists?(full_key) # rubocop:disable CodeReuse/ActiveRecord -- Not ActiveRecord
+            multi.get(trust_key(key))
+          end
+          is_trusted = trusted_state?(trust_value, exists)
 
-          write(key, yield) unless is_trusted
-
-          redis.sscan_each(full_key, match: pattern)
+          if is_trusted
+            [redis.sscan_each(full_key, match: pattern), 'hit']
+          else
+            result = yield
+            [match_in_memory(result, pattern), miss_status(exists, result)]
+          end
         end
+
+        metrics.increment_operation(key: key, operation: 'search', status: status)
+        enumerator
+      rescue StandardError
+        metrics.increment_operation(key: key, operation: 'search', status: 'error')
+        raise
       end
 
       # Override to add trust-awareness.
@@ -242,20 +271,120 @@ module Gitlab
       def try_include?(key, value)
         full_key = cache_key(key)
 
-        result, exists, is_trusted = with do |redis|
+        result, exists, trust_value = with do |redis|
           redis.multi do |multi|
             multi.sismember(full_key, value.to_s)
             multi.exists?(full_key) # rubocop:disable CodeReuse/ActiveRecord -- Not ActiveRecord
-            multi.exists?(trust_key(key)) # rubocop:disable CodeReuse/ActiveRecord -- Not ActiveRecord
+            multi.get(trust_key(key))
           end
         end
+        is_trusted = trusted_state?(trust_value, exists)
 
-        return [false, false] unless is_trusted
+        unless is_trusted
+          # No rebuild result is available here; the subsequent adapter fetch classifies it accurately.
+          status = miss_status(exists)
+          metrics.increment_operation(key: key, operation: 'include', status: status)
+          return [false, false]
+        end
 
+        metrics.increment_operation(key: key, operation: 'include', status: 'hit')
         [result, exists]
+      rescue StandardError
+        metrics.increment_operation(key: key, operation: 'include', status: 'error')
+        raise
       end
 
       private
+
+      # @param key [String] Cache key
+      # @param clear_pending [Boolean] Drop queued events before a locked source read
+      # @return [Array<String>] Cache contents, or the source value if another rebuild holds the lock
+      def rebuild(key, clear_pending: true, &)
+        if acquire_rebuild_lock(key)
+          rebuild_under_lock(key, clear_pending: clear_pending, &)
+        else
+          read_source_without_lock(key, &)
+        end
+      end
+
+      # Keeps trust on failure: nothing was written, and another request may hold a valid rebuild.
+      # @param key [String] Cache key
+      # @return [Boolean] Whether the rebuild lock was acquired
+      def acquire_rebuild_lock(key)
+        mark_rebuild_in_progress(key)
+      rescue StandardError => e
+        record_rebuild_error(key, e)
+        raise
+      end
+
+      # Source errors propagate without rebuild metrics or trust changes; the lock holder owns the cache.
+      # @param key [String] Cache key
+      # @return [Array<String>] Source value
+      def read_source_without_lock(key)
+        value = yield
+        log_event(:rebuild_skipped, key, reason: 'another rebuild in progress')
+        metrics.increment_operation(key: key, operation: 'rebuild', status: 'skipped_locked')
+        value
+      end
+
+      # @param key [String] Cache key
+      # @param clear_pending [Boolean] Drop queued events before reading the source
+      # @return [Array<String>] Final cache contents
+      def rebuild_under_lock(key, clear_pending:)
+        result, status = begin
+          # Re-check under the lock: another request may have rebuilt and released
+          # the lock just before we acquired it.
+          smembers, _, is_trusted = read_with_trust(key)
+
+          if is_trusted
+            log_event(:rebuild_skipped, key, reason: 'cache already rebuilt')
+            # Return the trusted set, not our value: the winner reconciled it with
+            # the pending-event queue, so it is authoritative (like a cache_hit).
+            [smembers, 'skipped_trusted']
+          else
+            # A surviving '1' would trust the rebuilt set even if the grant below is refused.
+            mark_untrusted(key)
+            # Only a source read under the lock reflects earlier events; an already-read value needs them replayed.
+            with { |redis| redis.del(pending_key(key)) } if clear_pending
+            [perform_rebuild(key, yield), 'success']
+          end
+        ensure
+          mark_rebuild_complete(key)
+        end
+
+        metrics.increment_operation(key: key, operation: 'rebuild', status: status)
+        result
+      rescue StandardError => e
+        record_rebuild_error(key, e)
+        # A Redis failure may have left the set partially written.
+        mark_untrusted(key) if e.is_a?(::Redis::BaseError)
+        raise
+      end
+
+      # @param key [String] Cache key
+      # @param error [StandardError] Error raised during the rebuild
+      # @return [void]
+      def record_rebuild_error(key, error)
+        metrics.increment_operation(key: key, operation: 'rebuild', status: 'error')
+        return unless error.is_a?(::Redis::BaseError)
+
+        log_event(:rebuild_failed, key, level: :error, error_class: error.class.name, error_message: error.message)
+        nil
+      end
+
+      # Approximates Redis MATCH; bracket expressions and multibyte `?` can differ.
+      def match_in_memory(values, pattern)
+        # File.fnmatch? raises on NUL, and branch names cannot contain it.
+        return [].each if pattern.include?("\0")
+
+        values.select { |value| File.fnmatch?(pattern, value, File::FNM_DOTMATCH) }.each
+      end
+
+      def miss_status(exists, rebuilt_result = nil)
+        # Redis cannot persist empty sets, so an empty rebuilt cache looks absent.
+        # Treat recurring trust expiry for those caches as recoverable.
+        exists || rebuilt_result&.empty? ? 'miss_untrusted' : 'miss_absent'
+      end
 
       # Rebuild the cache while the caller holds the rebuild lock.
       # @param key [String] Cache key
@@ -348,22 +477,16 @@ module Gitlab
         pending = pending_key(key)
         event = encode_event(ref_name, deleted)
 
-        with do |redis|
-          # Enqueue event first for rebuild process to reconcile.
-          # This ensures no events are lost even if a failure occurs
-          # between operations - cache updates self-heal naturally,
-          # but lost events cannot be recovered.
-          redis.pipelined do |pipeline|
-            pipeline.lpush(pending, event)
-            pipeline.expire(pending, PENDING_EVENT_TTL)
-          end
-
-          if deleted
-            remove_if_cache_exists(redis, full_key, ref_name)
-          else
-            add_if_cache_exists(redis, key, full_key, ref_name)
-          end
+        result = with do |redis|
+          redis.eval(
+            DUAL_WRITE_SCRIPT,
+            keys: [full_key, pending],
+            argv: [ref_name, event, PENDING_EVENT_TTL.to_i, deleted ? 'SREM' : 'SADD']
+          )
         end
+
+        mark_untrusted(key) if result == SET_ABSENT && !deleted
+        result
       rescue ::Redis::BaseError => e
         log_event(:dual_write_failed, key, level: :error,
           error_class: e.class.name,
@@ -415,7 +538,7 @@ module Gitlab
 
         with do |redis|
           loop do
-            events = redis.rpop(pending, DRAIN_BATCH_SIZE)
+            events = Gitlab::Redis::Compat.rpop_count(redis, pending, DRAIN_BATCH_SIZE)
             break if events.blank?
 
             events.each do |event|
@@ -478,54 +601,71 @@ module Gitlab
         full_key = cache_key(key)
 
         with do |redis|
-          redis.multi do |multi|
+          smembers, exists, trust_value = redis.multi do |multi|
             multi.smembers(full_key)
             multi.exists?(full_key) # rubocop:disable CodeReuse/ActiveRecord -- Not ActiveRecord
-            multi.exists?(trust_key(key)) # rubocop:disable CodeReuse/ActiveRecord -- Not ActiveRecord
+            multi.get(trust_key(key))
           end
+
+          [smembers, exists, trusted_state?(trust_value, exists)]
         end
       end
 
-      # Trusts an empty set directly (no key to race). A non-empty set is trusted
-      # only if its key survived the rebuild (see TRUST_IF_EXISTS_SCRIPT).
+      def trusted_state?(trust_value, set_exists)
+        trust_value == EMPTY_FLAG_VALUE || (trust_value.present? && set_exists)
+      end
+
       def grant_trust(key, final_set)
-        granted = final_set.empty? ? set_trust_flag(key) : grant_trust_if_present(key)
+        value = final_set.empty? ? EMPTY_FLAG_VALUE : FLAG_VALUE
 
-        return log_event(:rebuild_trust_skipped, key, reason: 'set evicted before trust') unless granted
-
-        log_event(:cache_marked_trusted, key)
-      end
-
-      # Grants trust only if the set key still exists.
-      def grant_trust_if_present(key)
-        full_key = cache_key(key)
-
-        granted = with do |redis|
-          redis.eval(TRUST_IF_EXISTS_SCRIPT, keys: [full_key, trust_key(key)], argv: [TRUST_TTL.to_i, FLAG_VALUE])
+        result = with do |redis|
+          redis.eval(
+            GRANT_TRUST_SCRIPT,
+            keys: [cache_key(key), trust_key(key), pending_key(key)],
+            argv: [trust_ttl, value, final_set.size]
+          )
         end
 
-        granted == 1
+        if result == TRUST_GRANTED
+          metrics.increment_trust_event(key: key, event: 'granted')
+          return log_event(:cache_marked_trusted, key)
+        end
+
+        reason = result == TRUST_EVENTS_PENDING ? 'events pending' : 'set mismatch before trust'
+        metrics.increment_trust_event(key: key, event: 'grant_skipped')
+        log_event(:rebuild_trust_skipped, key, reason: reason)
       end
 
-      def set_trust_flag(key)
-        with { |redis| redis.set(trust_key(key), FLAG_VALUE, ex: TRUST_TTL) }
-
-        true
+      def trust_ttl
+        TRUST_TTL.to_i + rand(TRUST_TTL_JITTER.to_i)
       end
 
       # Atomically deletes the trust flag and set for each trust-backed key.
+      # Returns the number of set keys deleted, matching #expire's contract.
       def expire_with_trust(keys)
         return 0 if keys.empty?
 
         with do |redis|
           keys.sum do |key|
-            redis.eval(EXPIRE_KEY_SCRIPT, keys: [cache_key(key), trust_key(key)])
+            set_deleted, trust_deleted = redis.eval(EXPIRE_KEY_SCRIPT, keys: [cache_key(key), trust_key(key)])
+
+            if trust_deleted.to_i > 0
+              metrics.increment_trust_event(key: key, event: 'revoked')
+              log_event(:cache_marked_untrusted, key)
+            end
+
+            log_event(:cache_expired, key)
+
+            set_deleted.to_i
           end
         end
       end
 
       def mark_untrusted(key)
-        with { |redis| redis.del(trust_key(key)) }
+        deleted = with { |redis| redis.del(trust_key(key)) }
+        return unless deleted.to_i > 0
+
+        metrics.increment_trust_event(key: key, event: 'revoked')
         log_event(:cache_marked_untrusted, key)
       end
 
@@ -562,6 +702,10 @@ module Gitlab
 
       def cache
         Gitlab::Redis::RepositoryCache
+      end
+
+      def metrics
+        @metrics ||= Metrics.new
       end
 
       def with(&blk)

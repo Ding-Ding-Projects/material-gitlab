@@ -2,9 +2,18 @@
 # This is loaded in addition to ee/config/schedule.yml when Gitlab.com? is true
 ---
 
+analytics_orbit_disable_beta_enrollments_worker:
+  class: Analytics::Orbit::DisableBetaEnrollmentsWorker
+  cron: "30 * * * *"
+
 block_pipl_users_worker:
   class: ComplianceManagement::Pipl::BlockPiplUsersWorker
   cron: "0 8 * * *"
+
+# One worker can't keep up with GitLab.com job volume; the sync falls days behind.
+click_house_ci_finished_builds_sync_worker:
+  args:
+    - 5
 
 cleanup_build_name_worker:
   class: Ci::CleanupBuildNameWorker
@@ -24,6 +33,10 @@ gitlab_subscriptions_offline_cloud_license_provision_worker:
 gitlab_subscriptions_schedule_refresh_seats_worker:
   class: GitlabSubscriptions::ScheduleRefreshSeatsWorker
   cron: "0 */6 * * *"
+
+gitlab_subscriptions_trials_schedule_usage_capture_worker:
+  class: GitlabSubscriptions::Trials::ScheduleUsageCaptureWorker
+  cron: "0 1 * * *"
 
 namespaces_schedule_dormant_member_removal_worker:
   class: Namespaces::ScheduleDormantMemberRemovalWorker

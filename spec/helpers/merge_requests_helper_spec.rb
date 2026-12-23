@@ -13,10 +13,12 @@ RSpec.describe MergeRequestsHelper, feature_category: :code_review_workflow do
   include MarkupHelper
   include SafeFormatHelper
 
-  let_it_be(:current_user, freeze: false) { create(:user) }
+  let_it_be(:current_user) { build_stubbed(:user) }
 
   describe '#merge_params' do
+    # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the expected sha comes from the real test repository
     let(:merge_request) { create(:merge_request) }
+    # rubocop:enable RSpec/FactoryBot/AvoidCreate
 
     it 'returns the expected params' do
       expect(merge_params(merge_request)).to eq(
@@ -30,9 +32,23 @@ RSpec.describe MergeRequestsHelper, feature_category: :code_review_workflow do
     end
   end
 
+  describe '#merge_request_discussions_sort' do
+    it 'returns desc when the cookie is desc' do
+      helper.request.cookies[:mr_discussions_sort] = 'desc'
+
+      expect(helper.merge_request_discussions_sort).to eq('desc')
+    end
+
+    it 'returns asc for any other cookie value' do
+      helper.request.cookies[:mr_discussions_sort] = 'other'
+
+      expect(helper.merge_request_discussions_sort).to eq('asc')
+    end
+  end
+
   describe '#format_mr_branch_names' do
     describe 'within the same project' do
-      let(:merge_request) { create(:merge_request) }
+      let(:merge_request) { build_stubbed(:merge_request) }
 
       subject { format_mr_branch_names(merge_request) }
 
@@ -40,9 +56,9 @@ RSpec.describe MergeRequestsHelper, feature_category: :code_review_workflow do
     end
 
     describe 'within different projects' do
-      let(:project) { create(:project) }
-      let(:forked_project) { fork_project(project) }
-      let(:merge_request) { create(:merge_request, source_project: forked_project, target_project: project) }
+      let(:project) { build_stubbed(:project) }
+      let(:forked_project) { build_stubbed(:project) }
+      let(:merge_request) { build_stubbed(:merge_request, source_project: forked_project, target_project: project) }
       let(:source_title) { "#{forked_project.full_path}:#{merge_request.source_branch}" }
       let(:target_title) { "#{project.full_path}:#{merge_request.target_branch}" }
 
@@ -52,37 +68,14 @@ RSpec.describe MergeRequestsHelper, feature_category: :code_review_workflow do
     end
   end
 
-  describe '#diffs_tab_pane_data' do
-    subject { diffs_tab_pane_data(project, merge_request, {}) }
-
-    context 'for endpoint_diff_for_path' do
-      context 'when sub-group project namespace' do
-        let_it_be(:group, freeze: false) { create(:group, :public) }
-        let_it_be(:subgroup, freeze: false) { create(:group, :private, parent: group) }
-        let_it_be(:project, freeze: false) { create(:project, :private, group: subgroup) }
-        let_it_be(:merge_request, freeze: false) do
-          create(:merge_request, source_project: project, target_project: project)
-        end
-
-        it 'returns expected values' do
-          expect(
-            subject[:endpoint_diff_for_path]
-          ).to include("#{project.full_path}/-/merge_requests/#{merge_request.iid}/diff_for_path.json")
-        end
-      end
-    end
-  end
-
   describe '#merge_path_description' do
-    # Using let_it_be(:project) raises the following error, so we use need to use let(:project):
-    #  ActiveRecord::InvalidForeignKey:
-    #    PG::ForeignKeyViolation: ERROR:  insert or update on table "fork_network_members" violates foreign key
-    #      constraint "fk_rails_a40860a1ca"
-    #    DETAIL:  Key (fork_network_id)=(8) is not present in table "fork_networks".
-    let(:project) { create(:project) }
-    let(:forked_project) { fork_project(project) }
-    let(:merge_request_forked) { create(:merge_request, source_project: forked_project, target_project: project) }
-    let(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
+    let(:project) { build_stubbed(:project) }
+    let(:forked_project) { build_stubbed(:project) }
+    let(:merge_request_forked) do
+      build_stubbed(:merge_request, source_project: forked_project, target_project: project)
+    end
+
+    let(:merge_request) { build_stubbed(:merge_request, source_project: project, target_project: project) }
 
     where(:case_name, :mr, :with_arrow, :result) do
       [
@@ -109,7 +102,7 @@ RSpec.describe MergeRequestsHelper, feature_category: :code_review_workflow do
   end
 
   describe '#tab_link_for' do
-    let_it_be(:merge_request) { create(:merge_request, :simple) }
+    let(:merge_request) { build_stubbed(:merge_request, :simple) }
 
     let(:options) { {} }
 
@@ -216,11 +209,11 @@ RSpec.describe MergeRequestsHelper, feature_category: :code_review_workflow do
 
   describe '#merge_request_source_branch' do
     let(:malicious_branch_name) { 'name<script>test</script>' }
-    let(:project) { create(:project) }
-    let(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
-    let(:forked_project) { fork_project(project) }
+    let(:project) { build_stubbed(:project) }
+    let(:merge_request) { build_stubbed(:merge_request, source_project: project, target_project: project) }
+    let(:forked_project) { build_stubbed(:project) }
     let(:merge_request_forked) do
-      create(
+      build_stubbed(
         :merge_request,
         source_project: forked_project,
         source_branch: malicious_branch_name,
@@ -229,64 +222,82 @@ RSpec.describe MergeRequestsHelper, feature_category: :code_review_workflow do
     end
 
     context 'when merge request is a fork' do
-      subject { merge_request_source_branch(merge_request_forked) }
+      subject(:source_branch) { merge_request_source_branch(merge_request_forked) }
 
       it 'does show the fork icon' do
-        expect(subject).to match(/fork/)
+        expect(source_branch).to match(/fork/)
       end
 
       it 'escapes properly' do
-        expect(subject).to include(html_escape(malicious_branch_name))
+        expect(source_branch).to include(html_escape(malicious_branch_name))
       end
     end
 
     context 'when merge request is not a fork' do
-      subject { merge_request_source_branch(merge_request) }
+      subject(:source_branch) { merge_request_source_branch(merge_request) }
 
       it 'does not show the fork icon' do
-        expect(subject).not_to match(/fork/)
+        expect(source_branch).not_to match(/fork/)
       end
     end
   end
 
   describe '#sticky_header_data' do
-    let_it_be(:project, freeze: false) { create(:project) }
-    let_it_be(:draft_merge_request, freeze: false) { create(:merge_request, :opened, :draft_merge_request) }
+    let(:project) { build_stubbed(:project) }
+    let(:draft_merge_request) do
+      build_stubbed(
+        :merge_request, :opened, :draft_merge_request,
+        source_project: project, target_project: project, source_branch: generate(:branch), draft: true
+      )
+    end
+
     let(:imported_merge_request) do
-      create(:merge_request, source_project: project, target_project: project, imported_from: imported_from)
+      build_stubbed(:merge_request, source_project: project, target_project: project, imported_from: imported_from)
     end
 
     context 'when the merge request is not imported' do
-      subject { sticky_header_data(project, imported_merge_request) }
+      subject(:header_data) { sticky_header_data(project, imported_merge_request) }
 
       let(:imported_from) { :none }
 
       it 'returns data with imported set as false' do
-        expect(subject[:imported]).to eq('false')
+        expect(header_data[:imported]).to eq('false')
       end
     end
 
     context 'when the merge request is imported' do
-      subject { sticky_header_data(project, imported_merge_request) }
+      subject(:header_data) { sticky_header_data(project, imported_merge_request) }
 
       let(:imported_from) { :gitlab_migration }
 
       it 'returns data with imported set as true' do
-        expect(subject[:imported]).to eq('true')
+        expect(header_data[:imported]).to eq('true')
       end
     end
 
     context 'when the merge request isDraft' do
-      subject { sticky_header_data(project, draft_merge_request) }
+      subject(:header_data) { sticky_header_data(project, draft_merge_request) }
 
       it 'returns data with is_draft set as true' do
-        expect(subject[:isDraft]).to eq('true')
+        expect(header_data[:isDraft]).to eq('true')
+      end
+    end
+
+    context 'with the reports tab' do
+      subject(:header_data) { sticky_header_data(project, imported_merge_request) }
+
+      let(:imported_from) { :none }
+
+      it 'includes the reports tab before the changes tab' do
+        expect(header_data[:tabs][-2]).to eq(
+          ['reports', _('Reports'), reports_project_merge_request_path(project, imported_merge_request), '-']
+        )
       end
     end
   end
 
   describe '#tab_count_display' do
-    let(:merge_request) { create(:merge_request) }
+    let(:merge_request) { build_stubbed(:merge_request) }
 
     context 'when merge request is preparing' do
       before do
@@ -310,13 +321,15 @@ RSpec.describe MergeRequestsHelper, feature_category: :code_review_workflow do
   describe '#allow_collaboration_unavailable_reason' do
     subject { allow_collaboration_unavailable_reason(merge_request) }
 
+    # rubocop:disable RSpec/FactoryBot/AvoidCreate -- ProtectedBranch.protected? and the author push_code check need a persisted project with a repository
+    let_it_be_with_reload(:public_project) { create(:project, :small_repo, :public) }
+    # rubocop:enable RSpec/FactoryBot/AvoidCreate
+
     let(:merge_request) do
-      create(:merge_request, author: author, source_project: project, source_branch: generate(:branch))
+      build_stubbed(:merge_request, author: author, source_project: project, source_branch: generate(:branch))
     end
 
-    let_it_be(:public_project, freeze: false) { create(:project, :small_repo, :public) }
     let(:project) { public_project }
-    let(:forked_project) { fork_project(project) }
     let(:author) { project.creator }
 
     context 'when the merge request allows collaboration for the user' do
@@ -328,39 +341,50 @@ RSpec.describe MergeRequestsHelper, feature_category: :code_review_workflow do
     end
 
     context 'when the project is private' do
-      let(:project) { create(:project, :empty_repo, :private) }
+      let(:project) { build_stubbed(:project, :private) }
 
       it { is_expected.to eq(_('Not available for private projects')) }
     end
 
     context 'when the source branch is protected' do
-      let!(:protected_branch) { create(:protected_branch, project: project, name: merge_request.source_branch) }
+      let!(:protected_branch) do
+        # rubocop:disable RSpec/FactoryBot/AvoidCreate -- ProtectedBranch.protected? queries the database
+        create(:protected_branch, project: project, name: merge_request.source_branch)
+        # rubocop:enable RSpec/FactoryBot/AvoidCreate
+      end
 
       it { is_expected.to eq(_('Not available for protected branches')) }
     end
 
     context 'when the merge request author cannot push to the source project' do
-      let(:author) { create(:user) }
+      let(:author) { build_stubbed(:user) }
 
       it { is_expected.to eq(_('Merge request author cannot push to target project')) }
+    end
+
+    context 'when the merge request author can push to the source project' do
+      it { is_expected.to be_nil }
     end
   end
 
   describe '#project_merge_requests_list_data' do
-    let(:project) { create(:project) }
+    # rubocop:disable RSpec/FactoryBot/AvoidCreate -- MergeRequestsFinder looks the project up in the database
+    let_it_be(:project) { create(:project) }
+    # rubocop:enable RSpec/FactoryBot/AvoidCreate
 
-    subject { helper.project_merge_requests_list_data(project, current_user) }
+    subject(:list_data) { helper.project_merge_requests_list_data(project, current_user) }
 
     before do
-      allow(helper).to receive(:project).and_return(project)
-      allow(helper).to receive(:current_user).and_return(current_user)
       allow(helper).to receive(:can?).with(current_user, :create_merge_request_in, project).and_return(true)
       allow(helper).to receive(:can?).with(current_user, :admin_merge_request, project).and_return(true)
       allow(helper).to receive(:can?).with(current_user, :create_merge_request_from, project).and_return(true)
       allow(helper).to receive(:can?).with(current_user, :create_merge_request_in, project).and_return(true)
-      allow(helper).to receive(:issuables_count_for_state).and_return(5)
-      allow(helper).to receive(:url_for).and_return("/rss-url")
-      allow(helper).to receive(:export_csv_project_merge_requests_path).and_return('/csv-url')
+      allow(helper).to receive_messages(
+        project: project,
+        current_user: current_user,
+        issuables_count_for_state: 5,
+        url_for: "/rss-url"
+      )
     end
 
     it 'returns the correct data' do
@@ -377,7 +401,6 @@ RSpec.describe MergeRequestsHelper, feature_category: :code_review_workflow do
         show_export_button: 'true',
         issuable_type: :merge_request,
         email: current_user.notification_email_or_default,
-        export_csv_path: '/csv-url',
         rss_url: '/rss-url',
         releases_endpoint: project_releases_path(project, format: :json),
         can_bulk_update: 'true',
@@ -385,7 +408,7 @@ RSpec.describe MergeRequestsHelper, feature_category: :code_review_workflow do
         reset_path: new_issuable_address_project_path(project, issuable_type: 'merge_request')
       }
 
-      expect(subject).to include(expected_data)
+      expect(list_data).to include(expected_data)
     end
 
     context 'with relative_url_root configured' do
@@ -397,9 +420,9 @@ RSpec.describe MergeRequestsHelper, feature_category: :code_review_workflow do
       end
 
       it 'returns relative paths' do
-        expect(subject[:merge_request_target_branches_path])
+        expect(list_data[:merge_request_target_branches_path])
           .to eq('/relative/-/autocomplete/merge_request_target_branches')
-        expect(subject[:merge_request_source_branches_path])
+        expect(list_data[:merge_request_source_branches_path])
           .to eq('/relative/-/autocomplete/merge_request_source_branches')
       end
     end
@@ -409,7 +432,7 @@ RSpec.describe MergeRequestsHelper, feature_category: :code_review_workflow do
     let_it_be(:current_user) { build_stubbed(:user) }
     let(:merge_request) { build_stubbed(:merge_request, author: current_user) }
 
-    subject { helper.identity_verification_alert_data(merge_request) }
+    subject(:alert_data) { helper.identity_verification_alert_data(merge_request) }
 
     before do
       allow(helper).to receive(:current_user).and_return(current_user)
@@ -418,22 +441,26 @@ RSpec.describe MergeRequestsHelper, feature_category: :code_review_workflow do
     it 'returns the correct data' do
       expected_data = { identity_verification_required: 'false' }
 
-      expect(subject).to include(expected_data)
+      expect(alert_data).to include(expected_data)
     end
   end
 
   describe '#group_merge_requests_list_data' do
+    # rubocop:disable RSpec/FactoryBot/AvoidCreate -- MergeRequestsFinder looks the group up in the database
     let(:group) { create(:group) }
+    # rubocop:enable RSpec/FactoryBot/AvoidCreate
 
-    subject { helper.group_merge_requests_list_data(group, current_user) }
+    subject(:list_data) { helper.group_merge_requests_list_data(group, current_user) }
 
     before do
       helper.instance_variable_set(:@projects, [])
 
-      allow(helper).to receive(:project).and_return(group)
-      allow(helper).to receive(:current_user).and_return(current_user)
-      allow(helper).to receive(:issuables_count_for_state).and_return(5)
-      allow(helper).to receive(:url_for).and_return("/rss-url")
+      allow(helper).to receive_messages(
+        project: group,
+        current_user: current_user,
+        issuables_count_for_state: 5,
+        url_for: "/rss-url"
+      )
     end
 
     it 'returns the correct data' do
@@ -454,7 +481,7 @@ RSpec.describe MergeRequestsHelper, feature_category: :code_review_workflow do
         environment_names_path: unfoldered_environment_names_group_path(group, :json)
       }
 
-      expect(subject).to include(expected_data)
+      expect(list_data).to include(expected_data)
     end
   end
 
@@ -508,6 +535,150 @@ RSpec.describe MergeRequestsHelper, feature_category: :code_review_workflow do
       end
 
       it { is_expected.to eq(expected) }
+    end
+  end
+
+  describe '#merge_request_dashboard_search_data' do
+    subject(:data) { helper.merge_request_dashboard_search_data }
+
+    before do
+      allow(helper).to receive_messages(current_user: current_user, default_merge_request_sort: nil)
+    end
+
+    it 'returns the paths and flags the search list needs' do
+      expect(data).to include(
+        has_scoped_labels_feature: 'false',
+        is_public_visibility_restricted: 'false',
+        is_signed_in: 'true'
+      )
+      expect(data[:autocomplete_users_path]).to be_present
+    end
+
+    context 'when there is no current user' do
+      let(:current_user) { nil }
+
+      it { expect(data[:is_signed_in]).to eq('false') }
+    end
+
+    context 'when public visibility is restricted' do
+      before do
+        stub_application_setting(restricted_visibility_levels: [Gitlab::VisibilityLevel::PUBLIC])
+      end
+
+      it { expect(data[:is_public_visibility_restricted]).to eq('true') }
+    end
+
+    context 'when a default sort is set' do
+      before do
+        allow(helper).to receive(:default_merge_request_sort).and_return('merged_at_desc')
+      end
+
+      it { expect(data[:initial_sort]).to eq('merged_at_desc') }
+    end
+
+    context 'when the user has a sort preference' do
+      # rubocop:disable RSpec/FactoryBot/AvoidCreate -- user_preference.update! needs a persisted user
+      let_it_be_with_reload(:current_user) { create(:user) }
+      # rubocop:enable RSpec/FactoryBot/AvoidCreate
+
+      before do
+        current_user.user_preference.update!(merge_requests_sort: 'created_asc')
+      end
+
+      it { expect(data[:initial_sort]).to eq('created_asc') }
+    end
+  end
+
+  describe '#code_dropdown_data' do
+    let_it_be(:merge_request) { build_stubbed(:merge_request) }
+
+    subject(:data) { helper.code_dropdown_data(merge_request) }
+
+    before do
+      allow(helper).to receive(:current_user).and_return(current_user)
+    end
+
+    it 'returns the review and download paths' do
+      expect(data).to eq(
+        web_ide_path: helper.ide_merge_request_path(merge_request),
+        gitpod_path: nil,
+        patches_path: merge_request_path(merge_request, format: :patch),
+        plain_diff_path: merge_request_path(merge_request, format: :diff)
+      )
+    end
+
+    context 'when there is no current user' do
+      let(:current_user) { nil }
+
+      it 'omits the Web IDE path' do
+        expect(data[:web_ide_path]).to be_nil
+      end
+    end
+
+    context 'when Ona is enabled for the instance and the user' do
+      before do
+        stub_application_setting(gitpod_enabled: true, gitpod_url: 'https://gitpod.example.com')
+        allow(current_user).to receive(:gitpod_enabled).and_return(true)
+      end
+
+      it 'builds the Ona path from the configured host, not the request host' do
+        helper.request.host = 'attacker.example.com'
+
+        expect(data[:gitpod_path]).to eq(
+          "https://gitpod.example.com##{Gitlab.config.gitlab.url}" \
+            "/#{merge_request.project.full_path}/-/merge_requests/#{merge_request.iid}"
+        )
+      end
+    end
+  end
+
+  describe '#how_merge_modal_data' do
+    let_it_be(:project) { build_stubbed(:project) }
+    let(:merge_request) { build_stubbed(:merge_request, source_project: project, target_project: project) }
+
+    subject(:data) { helper.how_merge_modal_data(merge_request) }
+
+    before do
+      allow(helper).to receive(:default_url_to_repo).with(project).and_return(project.http_url_to_repo)
+    end
+
+    it 'includes default, HTTP, and SSH clone URLs when all protocols are enabled' do
+      allow(helper).to receive_messages(http_enabled?: true, ssh_enabled?: true)
+
+      expect(data[:source_project_default_url]).to eq(project.http_url_to_repo)
+      expect(data[:source_project_http_url]).to eq(project.http_url_to_repo)
+      expect(data[:source_project_ssh_url]).to eq(project.ssh_url_to_repo)
+    end
+
+    it 'omits the SSH clone URL when the instance only allows HTTP' do
+      allow(helper).to receive_messages(http_enabled?: true, ssh_enabled?: false)
+
+      expect(data[:source_project_http_url]).to eq(project.http_url_to_repo)
+      expect(data[:source_project_ssh_url]).to be_nil
+    end
+
+    it 'omits the HTTP clone URL when the instance only allows SSH' do
+      allow(helper).to receive_messages(http_enabled?: false, ssh_enabled?: true)
+      allow(helper).to receive(:default_url_to_repo).with(project).and_return(project.ssh_url_to_repo)
+
+      expect(data[:source_project_default_url]).to eq(project.ssh_url_to_repo)
+      expect(data[:source_project_http_url]).to be_nil
+      expect(data[:source_project_ssh_url]).to eq(project.ssh_url_to_repo)
+    end
+
+    context 'when the source project is nil' do
+      let(:merge_request) { build_stubbed(:merge_request) }
+
+      before do
+        allow(merge_request).to receive(:source_project).and_return(nil)
+        allow(helper).to receive_messages(http_enabled?: true, ssh_enabled?: true)
+      end
+
+      it 'returns nil clone URLs' do
+        expect(data[:source_project_default_url]).to be_nil
+        expect(data[:source_project_http_url]).to be_nil
+        expect(data[:source_project_ssh_url]).to be_nil
+      end
     end
   end
 end

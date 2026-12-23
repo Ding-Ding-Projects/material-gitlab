@@ -51,7 +51,6 @@ RSpec.describe 'Accessibility: Writing Code', :js, feature_category: :source_cod
   end
 
   before do
-    stub_feature_flags(inline_blame: true)
     sign_in(project_maintainer)
   end
 
@@ -116,7 +115,7 @@ RSpec.describe 'Accessibility: Writing Code', :js, feature_category: :source_cod
       find_by_testid('blame-button').click
       wait_for_requests
 
-      within('#content-body .breadcrumb') do
+      within_testid('repository-breadcrumbs') do
         click_link('README.md')
       end
       wait_for_requests

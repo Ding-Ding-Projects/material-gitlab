@@ -8,7 +8,7 @@ RSpec.describe Gitlab::SlashCommands::Command, feature_category: :integrations d
   let(:chat_name) { double(:chat_name, user: user) }
 
   describe '#execute' do
-    subject do
+    subject(:execute) do
       described_class.new(project, chat_name, params).execute
     end
 
@@ -17,8 +17,8 @@ RSpec.describe Gitlab::SlashCommands::Command, feature_category: :integrations d
       let(:project) { create(:project, has_external_issue_tracker: true) }
 
       it 'displays 404 messages' do
-        expect(subject[:response_type]).to be(:ephemeral)
-        expect(subject[:text]).to start_with('404 not found')
+        expect(execute[:response_type]).to be(:ephemeral)
+        expect(execute[:text]).to start_with('404 not found')
       end
     end
 
@@ -26,9 +26,9 @@ RSpec.describe Gitlab::SlashCommands::Command, feature_category: :integrations d
       let(:params) { { command: '/gitlab', text: "unknown command 123" } }
 
       it 'displays the help message' do
-        expect(subject[:response_type]).to be(:ephemeral)
-        expect(subject[:text]).to start_with('The specified command is not valid')
-        expect(subject[:text]).to include('/gitlab [project name or alias] issue show <id>')
+        expect(execute[:response_type]).to be(:ephemeral)
+        expect(execute[:text]).to start_with('The specified command is not valid')
+        expect(execute[:text]).to include('/gitlab [project name or alias] issue show <id>')
       end
     end
 
@@ -36,8 +36,8 @@ RSpec.describe Gitlab::SlashCommands::Command, feature_category: :integrations d
       let(:params) { { text: "issue create my new issue" } }
 
       it 'rejects the actions' do
-        expect(subject[:response_type]).to be(:ephemeral)
-        expect(subject[:text]).to start_with('You are not allowed')
+        expect(execute[:response_type]).to be(:ephemeral)
+        expect(execute[:text]).to start_with('You are not allowed')
       end
     end
 
@@ -56,8 +56,8 @@ RSpec.describe Gitlab::SlashCommands::Command, feature_category: :integrations d
 
       context 'and user can not create deployment' do
         it 'returns action' do
-          expect(subject[:response_type]).to be(:ephemeral)
-          expect(subject[:text]).to start_with('You are not allowed')
+          expect(execute[:response_type]).to be(:ephemeral)
+          expect(execute[:text]).to start_with('You are not allowed')
         end
       end
 
@@ -70,8 +70,8 @@ RSpec.describe Gitlab::SlashCommands::Command, feature_category: :integrations d
         end
 
         it 'returns action' do
-          expect(subject[:text]).to include('Deployment started from staging to production')
-          expect(subject[:response_type]).to be(:in_channel)
+          expect(execute[:text]).to include('Deployment started from staging to production')
+          expect(execute[:response_type]).to be(:in_channel)
         end
 
         context 'when duplicate action exists' do
@@ -82,8 +82,8 @@ RSpec.describe Gitlab::SlashCommands::Command, feature_category: :integrations d
           end
 
           it 'returns error' do
-            expect(subject[:response_type]).to be(:ephemeral)
-            expect(subject[:text]).to include("Couldn't find a deployment manual action.")
+            expect(execute[:response_type]).to be(:ephemeral)
+            expect(execute[:text]).to include("Couldn't find a deployment manual action.")
           end
         end
       end

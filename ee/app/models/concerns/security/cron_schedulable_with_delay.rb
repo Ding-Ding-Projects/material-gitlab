@@ -17,7 +17,8 @@ module Security
     def set_next_run_at
       self.next_run_at = calculate_next_run_at
 
-      capped_window = effective_time_window(next_run_at)
+      # For new records, defer the cap to allow the full time_window on the first run.
+      capped_window = effective_time_window(next_run_at, defer_cap: new_record?)
       delay = capped_window&.positive? ? Random.rand(capped_window) : 0
       self.next_run_at += delay.seconds
       self.next_run_applied_delay = delay

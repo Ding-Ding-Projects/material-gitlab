@@ -4,7 +4,7 @@ module WorkItems
   # Keeps work_item_positions.relative_positioning_namespace_id (the work item's
   # positioning root, Namespace#work_item_positioning_root) in sync after the
   # hierarchy changes - e.g. a group/project transfer, which moves the root
-  # without touching the issues rows the sync trigger fires on.
+  # without changing the work items themselves.
   #
   # Enqueued via the same path as UpdateNamespaceTraversalIdsService (transfer
   # events for the moved subtree + the healing cron), so it inherits the same

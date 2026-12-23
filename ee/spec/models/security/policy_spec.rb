@@ -6,25 +6,35 @@ RSpec.describe Security::Policy, feature_category: :security_policy_management d
   subject(:policy) { create(:security_policy, :require_approval) }
 
   describe 'associations' do
-    it { is_expected.to belong_to(:security_orchestration_policy_configuration) }
-    it { is_expected.to have_many(:approval_policy_rules) }
-    it { is_expected.to have_many(:undeleted_approval_policy_rules) }
-    it { is_expected.to have_many(:security_policy_project_links) }
-    it { is_expected.to have_many(:projects).through(:security_policy_project_links) }
-    it { is_expected.to have_one(:security_pipeline_execution_policy_config_link) }
-    it { is_expected.to have_many(:security_pipeline_execution_project_schedules) }
-    it { is_expected.to have_many(:approval_policy_merge_request_bypass_events) }
-    it { is_expected.to have_many(:policy_dismissals) }
-    it { is_expected.to have_many(:scan_execution_project_schedules) }
-    it { is_expected.to have_many(:scheduled_pipeline_execution_policy_test_runs) }
+    context 'with association reflections' do
+      subject(:policy) { build(:security_policy, :require_approval) }
 
-    it do
-      is_expected.to validate_uniqueness_of(:security_orchestration_policy_configuration_id).scoped_to(%i[type
-        policy_index])
+      it { is_expected.to belong_to(:security_orchestration_policy_configuration) }
+      it { is_expected.to have_many(:approval_policy_rules) }
+      it { is_expected.to have_many(:undeleted_approval_policy_rules) }
+      it { is_expected.to have_many(:security_policy_project_links) }
+      it { is_expected.to have_many(:projects).through(:security_policy_project_links) }
+      it { is_expected.to have_one(:security_pipeline_execution_policy_config_link) }
+      it { is_expected.to have_many(:security_pipeline_execution_project_schedules) }
+      it { is_expected.to have_many(:approval_policy_merge_request_bypass_events) }
+      it { is_expected.to have_many(:policy_dismissals) }
+      it { is_expected.to have_many(:scan_execution_project_schedules) }
+      it { is_expected.to have_many(:scheduled_pipeline_execution_policy_test_runs) }
     end
   end
 
   describe 'validations' do
+    subject(:policy) { build(:security_policy, :require_approval) }
+
+    context 'when validating uniqueness of the policy configuration scope' do
+      subject(:policy) { create(:security_policy, :require_approval) }
+
+      it 'requires the configuration id to be unique per type and policy index' do
+        is_expected.to validate_uniqueness_of(:security_orchestration_policy_configuration_id).scoped_to(%i[type
+          policy_index])
+      end
+    end
+
     shared_examples 'validates policy content' do
       it { is_expected.to be_valid }
 
@@ -40,38 +50,80 @@ RSpec.describe Security::Policy, feature_category: :security_policy_management d
     describe 'content' do
       context 'when policy_type is approval_policy' do
         it_behaves_like 'validates policy content'
+
+        context 'with mutually exclusive approval removal settings' do
+          before do
+            policy.content = policy.content.deep_merge(
+              approval_settings: {
+                remove_approvals_with_new_commit: true,
+                remove_code_owner_approvals_with_new_commit: true
+              }
+            )
+          end
+
+          it { is_expected.to be_invalid }
+
+          context 'with only one of them enabled' do
+            before do
+              policy.content = policy.content.deep_merge(
+                approval_settings: {
+                  remove_approvals_with_new_commit: false,
+                  remove_code_owner_approvals_with_new_commit: true
+                }
+              )
+            end
+
+            it { is_expected.to be_valid }
+          end
+        end
       end
 
       context 'when policy_type is scan_execution_policy' do
-        subject(:policy) { create(:security_policy, :scan_execution_policy) }
+        subject(:policy) { build(:security_policy, :scan_execution_policy) }
 
         it_behaves_like 'validates policy content'
+
+        context 'with a business_logic action' do
+          before do
+            policy.content = policy.content.merge(actions: [{ scan: 'business_logic' }])
+          end
+
+          it { is_expected.to be_valid }
+        end
       end
 
       context 'when policy_type is pipeline_execution_policy' do
-        subject(:policy) { create(:security_policy, :pipeline_execution_policy) }
+        subject(:policy) { build(:security_policy, :pipeline_execution_policy) }
 
         it_behaves_like 'validates policy content'
+
+        context 'with enforce_on_child_pipelines' do
+          before do
+            policy.content = policy.content.merge(enforce_on_child_pipelines: true)
+          end
+
+          it { is_expected.to be_valid }
+        end
       end
 
       context 'when policy_type is pipeline_execution_schedule_policy' do
-        subject(:policy) { create(:security_policy, :pipeline_execution_schedule_policy) }
+        subject(:policy) { build(:security_policy, :pipeline_execution_schedule_policy) }
 
         it_behaves_like 'validates policy content'
       end
 
       context 'when policy_type is vulnerability_management_policy' do
-        subject(:policy) { create(:security_policy, :vulnerability_management_policy) }
+        subject(:policy) { build(:security_policy, :vulnerability_management_policy) }
 
         it_behaves_like 'validates policy content'
       end
 
       context 'when policy_type is dependency_firewall_policy' do
-        subject(:policy) { create(:security_policy, :dependency_firewall_policy) }
+        subject(:policy) { build(:security_policy, :dependency_firewall_policy) }
 
         context 'when feature flag is enabled' do
           before do
-            stub_feature_flags(dependency_firewall_phase1: true)
+            stub_feature_flags(dependency_firewall_access: true)
           end
 
           it_behaves_like 'validates policy content'
@@ -81,7 +133,7 @@ RSpec.describe Security::Policy, feature_category: :security_policy_management d
           subject(:policy) { build(:security_policy, :dependency_firewall_policy) }
 
           before do
-            stub_feature_flags(dependency_firewall_phase1: false)
+            stub_feature_flags(dependency_firewall_access: false)
           end
 
           it { is_expected.to be_invalid }
@@ -157,6 +209,53 @@ RSpec.describe Security::Policy, feature_category: :security_policy_management d
     it 'returns only the scan execution policy matching the rule schedule configuration and index' do
       expect(described_class.for_rule_schedule(rule_schedule)).to contain_exactly(matching_policy)
     end
+
+    context 'when a disabled scan execution policy comes first' do
+      let(:configuration) { create(:security_orchestration_policy_configuration) }
+      let(:schedule) do
+        create(:security_orchestration_policy_rule_schedule,
+          security_orchestration_policy_configuration: configuration, policy_index: 0)
+      end
+
+      let!(:enabled_policy) do
+        create(:security_policy, :scan_execution_policy,
+          security_orchestration_policy_configuration: configuration, policy_index: 1)
+      end
+
+      before do
+        create(:security_policy, :scan_execution_policy, enabled: false,
+          security_orchestration_policy_configuration: configuration, policy_index: 0)
+      end
+
+      it 'returns the policy at the rule schedule index among enabled policies' do
+        expect(described_class.for_rule_schedule(schedule)).to contain_exactly(enabled_policy)
+      end
+    end
+  end
+
+  describe '#rule_schedule_index' do
+    let_it_be(:configuration) { create(:security_orchestration_policy_configuration) }
+
+    let_it_be(:first_enabled) { create_policy(:scan_execution_policy, policy_index: 0) }
+    let_it_be(:disabled) { create_policy(:scan_execution_policy, policy_index: 1, enabled: false) }
+    let_it_be(:second_enabled) { create_policy(:scan_execution_policy, policy_index: 2) }
+    let_it_be(:deleted) { create_policy(:scan_execution_policy, policy_index: -1) }
+    let_it_be(:approval_policy) { create_policy(:approval_policy, policy_index: 0) }
+
+    def create_policy(*traits, **attrs)
+      create(:security_policy, *traits, security_orchestration_policy_configuration: configuration, **attrs)
+    end
+
+    it 'returns the position among enabled scan execution policies', :aggregate_failures do
+      expect(first_enabled.rule_schedule_index).to eq(0)
+      expect(second_enabled.rule_schedule_index).to eq(1)
+    end
+
+    it 'returns nil for disabled, deleted and other policy types', :aggregate_failures do
+      expect(disabled.rule_schedule_index).to be_nil
+      expect(deleted.rule_schedule_index).to be_nil
+      expect(approval_policy.rule_schedule_index).to be_nil
+    end
   end
 
   describe '.undeleted' do
@@ -169,6 +268,24 @@ RSpec.describe Security::Policy, feature_category: :security_policy_management d
 
       expect(result).to contain_exactly(policy_with_positive_index, policy_with_zero_index)
       expect(result).not_to include(policy_with_negative_index)
+    end
+  end
+
+  describe '.deleted' do
+    let_it_be(:policy_with_positive_index) { create(:security_policy, policy_index: 1) }
+    let_it_be(:policy_with_zero_index) { create(:security_policy, policy_index: 0) }
+    let_it_be(:policy_with_negative_index) { create(:security_policy, policy_index: -1) }
+
+    it 'returns policies with a negative policy_index' do
+      expect(described_class.deleted).to contain_exactly(policy_with_negative_index)
+    end
+  end
+
+  describe '#deleted?' do
+    it 'is true only for a negative policy_index' do
+      expect(build(:security_policy, policy_index: -1)).to be_deleted
+      expect(build(:security_policy, policy_index: 0)).not_to be_deleted
+      expect(build(:security_policy, policy_index: 1)).not_to be_deleted
     end
   end
 
@@ -230,6 +347,35 @@ RSpec.describe Security::Policy, feature_category: :security_policy_management d
 
     it 'returns empty when no policies match the policy_index' do
       expect(described_class.for_policy_index(999)).to be_empty
+    end
+  end
+
+  describe '.with_active_projects' do
+    let_it_be(:archived_project) { create(:project, :archived) }
+    let_it_be(:active_project) { create(:project) }
+    let_it_be(:policy_with_archived_project) { create(:security_policy, linked_projects: [archived_project]) }
+    let_it_be(:policy_with_active_project) { create(:security_policy, linked_projects: [active_project]) }
+    let_it_be(:policy_with_mixed_projects) do
+      create(:security_policy, linked_projects: [archived_project, active_project])
+    end
+
+    let_it_be(:policy_without_projects) { create(:security_policy) }
+
+    it 'returns only policies with at least one non-archived assigned project' do
+      expect(described_class.with_active_projects)
+        .to contain_exactly(policy_with_active_project, policy_with_mixed_projects)
+    end
+
+    context 'when project is in an archived group' do
+      it 'excludes policies where all projects are in archived groups' do
+        archived_group = create(:group)
+        archived_group.update!(archived: true)
+        project_in_archived_group = create(:project, namespace: archived_group)
+        create(:security_policy, linked_projects: [project_in_archived_group])
+
+        expect(described_class.with_active_projects)
+          .to contain_exactly(policy_with_active_project, policy_with_mixed_projects)
+      end
     end
   end
 
@@ -451,6 +597,29 @@ RSpec.describe Security::Policy, feature_category: :security_policy_management d
     end
   end
 
+  describe '#linked_project_ids' do
+    let_it_be(:project) { create(:project) }
+    let_it_be(:other_project) { create(:project) }
+    let_it_be(:policy) { create(:security_policy) }
+
+    before_all do
+      create(:security_policy_project_link, project: project, security_policy: policy)
+      create(:security_policy_project_link, project: other_project, security_policy: create(:security_policy))
+    end
+
+    it 'returns only ids of projects linked to the policy' do
+      expect(policy.linked_project_ids([project.id, other_project.id])).to contain_exactly(project.id)
+    end
+
+    it 'returns only ids in the given list' do
+      expect(policy.linked_project_ids([other_project.id])).to be_empty
+    end
+
+    it 'returns an empty array for blank input' do
+      expect(policy.linked_project_ids([])).to eq([])
+    end
+  end
+
   describe '#update_project_approval_policy_rule_links' do
     let_it_be(:project) { create(:project) }
     let_it_be(:policy) { create(:security_policy) }
@@ -529,16 +698,15 @@ RSpec.describe Security::Policy, feature_category: :security_policy_management d
         end
       end
 
-      unless Security::PolicyRule::SUPPORTED_POLICY_TYPES.include?(policy_type.to_sym)
-        context 'when upserting with unsupported rules in policy hash' do
-          let(:upserted_policy) { policy_configuration.security_policies.last }
-          let(:policy_hash) { super().merge(rules: [{ type: 'pipeline', branches: [] }]) }
+      context 'when upserting with unsupported rules in policy hash',
+        unless: Security::PolicyRule::SUPPORTED_POLICY_TYPES.include?(policy_type.to_sym) do
+        let(:upserted_policy) { policy_configuration.security_policies.last }
+        let(:policy_hash) { super().merge(rules: [{ type: 'pipeline', branches: [] }]) }
 
-          it 'creates the policy without policy rules and does not raise' do
-            expect { upsert! }.to change { policies.count }.by(1)
-            expect(upserted_policy.name).to eq(policy_hash[:name])
-            expect(upserted_rules.count).to be_zero
-          end
+        it 'creates the policy without policy rules and does not raise' do
+          expect { upsert! }.to change { policies.count }.by(1)
+          expect(upserted_policy.name).to eq(policy_hash[:name])
+          expect(upserted_rules.count).to be_zero
         end
       end
     end
@@ -571,20 +739,265 @@ RSpec.describe Security::Policy, feature_category: :security_policy_management d
       end
     end
 
+    context "with pipeline execution schedule policies" do
+      include_examples 'upserts policy', :pipeline_execution_schedule_policy, nil do
+        let(:policy_hash) { build(:pipeline_execution_schedule_policy, name: "foobar") }
+
+        it 'persists the schedules in the policy content' do
+          upsert!
+
+          expect(policy_configuration.security_policies.last.content['schedules'])
+            .to eq(policy_hash[:schedules].as_json)
+        end
+      end
+    end
+
     context "with vulnerability management policies" do
       include_examples 'upserts policy', :vulnerability_management_policy, :vulnerability_management_policy_rules do
         let(:policy_hash) { build(:vulnerability_management_policy, name: "foobar") }
       end
     end
+
+    context "with dependency firewall policies" do
+      include_examples 'upserts policy', :dependency_firewall_policy, :dependency_firewall_policy_rules do
+        let(:policy_hash) { build(:dependency_firewall_policy, name: "foobar") }
+      end
+
+      context 'with an age rule' do
+        let_it_be(:policy_configuration) { create(:security_orchestration_policy_configuration) }
+        let(:policies) { policy_configuration.security_policies.where(type: :dependency_firewall_policy) }
+        let(:policy_hash) do
+          build(:dependency_firewall_policy,
+            name: "foobar",
+            rules: [
+              { type: 'license', denied: [{ name: 'NIST Software License' }] },
+              { type: 'age', denied: [{ newer_than: 7 }] }
+            ])
+        end
+
+        subject(:upsert!) do
+          described_class.upsert_policy(:dependency_firewall_policy, policies, policy_hash, 0, policy_configuration)
+        end
+
+        it 'persists both rules and keeps the age rule content', :aggregate_failures do
+          expect { upsert! }.to change { policies.count }.by(1)
+
+          persisted_rules = policies.order(:id).last.dependency_firewall_policy_rules
+          expect(persisted_rules.map(&:type)).to contain_exactly('license', 'age')
+          expect(persisted_rules.find(&:type_age?).content)
+            .to eq('denied' => [{ 'newer_than' => 7 }])
+        end
+
+        context 'when dependency_firewall_age_rule is disabled' do
+          before do
+            stub_feature_flags(dependency_firewall_age_rule: false)
+          end
+
+          it 'persists the license rule and skips the age rule', :aggregate_failures do
+            expect { upsert! }.to change { policies.count }.by(1)
+
+            persisted_types = policies.order(:id).last.dependency_firewall_policy_rules.map(&:type)
+            expect(persisted_types).to contain_exactly('license')
+          end
+        end
+      end
+
+      context 'with a package_version rule' do
+        let_it_be(:policy_configuration) { create(:security_orchestration_policy_configuration) }
+        let(:policies) { policy_configuration.security_policies.where(type: :dependency_firewall_policy) }
+        let(:policy_hash) do
+          build(:dependency_firewall_policy,
+            name: "foobar",
+            rules: [
+              { type: 'license', denied: [{ name: 'NIST Software License' }] },
+              { type: 'package_version', denied: [{ name: 'lodash', version: '4.17.20' }] }
+            ])
+        end
+
+        subject(:upsert!) do
+          described_class.upsert_policy(:dependency_firewall_policy, policies, policy_hash, 0, policy_configuration)
+        end
+
+        context 'when dependency_firewall_access is enabled' do
+          it 'persists both rules', :aggregate_failures do
+            expect { upsert! }.to change { policies.count }.by(1)
+
+            persisted_types = policies.order(:id).last.dependency_firewall_policy_rules.map(&:type)
+            expect(persisted_types).to contain_exactly('license', 'package_version')
+          end
+        end
+
+        context 'when dependency_firewall_package_version is disabled' do
+          before do
+            stub_feature_flags(dependency_firewall_package_version: false)
+          end
+
+          it 'persists the license rule and skips the package_version rule', :aggregate_failures do
+            expect { upsert! }.to change { policies.count }.by(1)
+
+            persisted_types = policies.order(:id).last.dependency_firewall_policy_rules.map(&:type)
+            expect(persisted_types).to contain_exactly('license')
+          end
+        end
+      end
+    end
   end
 
-  describe '.delete_by_ids' do
-    let_it_be(:policies) { create_list(:security_policy, 3) }
+  describe '.skip_unsupported_rule?' do
+    let_it_be(:policy_configuration) { create(:security_orchestration_policy_configuration) }
 
-    subject(:delete!) { described_class.delete_by_ids(policies.first(2).pluck(:id)) }
+    subject(:skip?) do
+      described_class.skip_unsupported_rule?(policy_type, rule_hash, policy_configuration)
+    end
 
-    it 'deletes by ID' do
-      expect { delete! }.to change { described_class.all }.to(contain_exactly(policies.last))
+    context 'when the policy type is not dependency_firewall_policy' do
+      let(:policy_type) { :approval_policy }
+      let(:rule_hash) { { type: 'age' } }
+
+      it { is_expected.to be false }
+    end
+
+    context 'when the policy type is dependency_firewall_policy' do
+      let(:policy_type) { :dependency_firewall_policy }
+
+      context 'when the rule type is a recognized enum value other than age' do
+        let(:rule_hash) { { type: 'license' } }
+
+        it { is_expected.to be false }
+      end
+
+      context 'when the rule type is risk_severity' do
+        let(:rule_hash) { { type: 'risk_severity' } }
+
+        it { is_expected.to be false }
+      end
+
+      context 'when the rule type is package_version' do
+        let(:rule_hash) { { type: 'package_version' } }
+
+        context 'when dependency_firewall_access is enabled' do
+          it { is_expected.to be false }
+        end
+
+        context 'when dependency_firewall_access is disabled' do
+          before do
+            stub_feature_flags(dependency_firewall_access: false)
+          end
+
+          it { is_expected.to be true }
+        end
+
+        context 'when dependency_firewall_package_version is disabled' do
+          before do
+            stub_feature_flags(dependency_firewall_package_version: false)
+          end
+
+          it { is_expected.to be true }
+        end
+
+        context 'with a project-level policy configuration' do
+          context 'when both flags are enabled for the top-level group only' do
+            before do
+              stub_feature_flags(
+                dependency_firewall_access: policy_configuration.source.root_ancestor,
+                dependency_firewall_package_version: policy_configuration.source.root_ancestor
+              )
+            end
+
+            it { is_expected.to be false }
+          end
+
+          context 'when only the access flag is enabled for the top-level group' do
+            before do
+              stub_feature_flags(
+                dependency_firewall_access: policy_configuration.source.root_ancestor,
+                dependency_firewall_package_version: false
+              )
+            end
+
+            it { is_expected.to be true }
+          end
+
+          context 'when dependency_firewall_access is enabled for an unrelated group only' do
+            before do
+              stub_feature_flags(dependency_firewall_access: create(:group))
+            end
+
+            it { is_expected.to be true }
+          end
+        end
+
+        context 'with a group-level policy configuration' do
+          let_it_be(:policy_configuration) { create(:security_orchestration_policy_configuration, :namespace) }
+
+          context 'when both flags are enabled for the top-level group only' do
+            before do
+              stub_feature_flags(
+                dependency_firewall_access: policy_configuration.source.root_ancestor,
+                dependency_firewall_package_version: policy_configuration.source.root_ancestor
+              )
+            end
+
+            it { is_expected.to be false }
+          end
+
+          context 'when only the access flag is enabled for the top-level group' do
+            before do
+              stub_feature_flags(
+                dependency_firewall_access: policy_configuration.source.root_ancestor,
+                dependency_firewall_package_version: false
+              )
+            end
+
+            it { is_expected.to be true }
+          end
+
+          context 'when dependency_firewall_access is enabled for an unrelated group only' do
+            before do
+              stub_feature_flags(dependency_firewall_access: create(:group))
+            end
+
+            it { is_expected.to be true }
+          end
+        end
+      end
+
+      context 'when the rule type is not a recognized enum value' do
+        let(:rule_hash) { { type: 'unrecognized_rule_type' } }
+
+        it { is_expected.to be true }
+      end
+
+      context 'when the rule type is age' do
+        let(:rule_hash) { { type: 'age' } }
+
+        context 'when both flags are enabled for the top-level group' do
+          before do
+            stub_feature_flags(
+              dependency_firewall_access: policy_configuration.source.root_ancestor,
+              dependency_firewall_age_rule: policy_configuration.source.root_ancestor
+            )
+          end
+
+          it { is_expected.to be false }
+        end
+
+        context 'when only dependency_firewall_age_rule is enabled' do
+          before do
+            stub_feature_flags(dependency_firewall_access: false, dependency_firewall_age_rule: true)
+          end
+
+          it { is_expected.to be true }
+        end
+
+        context 'when dependency_firewall_age_rule is disabled' do
+          before do
+            stub_feature_flags(dependency_firewall_age_rule: false)
+          end
+
+          it { is_expected.to be true }
+        end
+      end
     end
   end
 
@@ -681,7 +1094,7 @@ RSpec.describe Security::Policy, feature_category: :security_policy_management d
 
     context 'when policy is a dependency firewall policy' do
       before do
-        stub_feature_flags(dependency_firewall_phase1: true)
+        stub_feature_flags(dependency_firewall_access: true)
       end
 
       let_it_be(:policy) do
@@ -753,12 +1166,28 @@ RSpec.describe Security::Policy, feature_category: :security_policy_management d
       let(:policy) { approval_policy }
 
       it { is_expected.to contain_exactly(approval_policy_rule) }
+
+      context 'when undeleted_approval_policy_rules is preloaded' do
+        let(:policy) do
+          described_class.where(id: approval_policy.id).preload_approval_policy_rules.first
+        end
+
+        it { is_expected.to contain_exactly(approval_policy_rule) }
+      end
     end
 
     context 'when policy is a scan execution policy' do
       let(:policy) { scan_execution_policy }
 
       it { is_expected.to contain_exactly(scan_execution_policy_rule) }
+
+      context 'when undeleted_approval_policy_rules is preloaded' do
+        let(:policy) do
+          described_class.where(id: scan_execution_policy.id).preload_approval_policy_rules.first
+        end
+
+        it { is_expected.to contain_exactly(scan_execution_policy_rule) }
+      end
     end
 
     context 'when policy is a pipeline execution policy' do
@@ -836,7 +1265,7 @@ RSpec.describe Security::Policy, feature_category: :security_policy_management d
     end
 
     context 'when policy has no rules' do
-      let(:policy) { create(:security_policy, :pipeline_execution_policy) }
+      let(:policy) { build(:security_policy, :pipeline_execution_policy) }
 
       it 'returns empty array' do
         expect(rules_hash).to eq([])
@@ -1082,7 +1511,7 @@ RSpec.describe Security::Policy, feature_category: :security_policy_management d
 
   describe '#policy_scope' do
     let(:policy_scope_data) { { business_impact: { including: [{ id: 1 }] } } }
-    let(:security_policy) { create(:security_policy, scope: policy_scope_data) }
+    let(:security_policy) { build(:security_policy, scope: policy_scope_data) }
 
     subject(:policy_scope) { security_policy.policy_scope }
 
@@ -1093,30 +1522,6 @@ RSpec.describe Security::Policy, feature_category: :security_policy_management d
     it 'delegates scope data correctly' do
       expect(policy_scope.references_any_security_attribute?(1)).to be_truthy
       expect(policy_scope.references_any_security_attribute?(999)).to be_falsey
-    end
-  end
-
-  describe '#scope_has_framework?' do
-    let_it_be(:framework) { create(:compliance_framework) }
-    let(:policy_scope) { {} }
-    let(:security_policy) { create(:security_policy, scope: policy_scope) }
-
-    subject(:scope_has_framework?) { security_policy.scope_has_framework?(framework.id) }
-
-    context 'when scope is empty' do
-      it { is_expected.to be_falsey }
-    end
-
-    context 'when scope contains framework_id' do
-      let(:policy_scope) { { compliance_frameworks: [{ id: framework.id }] } }
-
-      it { is_expected.to be_truthy }
-    end
-
-    context 'when scope has a non existing framework_id' do
-      let(:policy_scope) { { compliance_frameworks: [{ id: non_existing_record_id }] } }
-
-      it { is_expected.to be_falsey }
     end
   end
 
@@ -1142,17 +1547,118 @@ RSpec.describe Security::Policy, feature_category: :security_policy_management d
 
     let_it_be(:violation) { create(:scan_result_policy_violation, approval_policy_rule: approval_policy_rule) }
     let_it_be(:license_policy) { create(:software_license_policy, approval_policy_rule: approval_policy_rule) }
+    let_it_be(:project_link) do
+      create(:approval_policy_rule_project_link, approval_policy_rule: approval_policy_rule,
+        project: approval_project_rule.project)
+    end
 
     it 'deletes all associations and approval_policy_rule' do
       expect { policy.delete_approval_policy_rules }.to change { ApprovalProjectRule.count }.by(-1)
         .and change { ApprovalMergeRequestRule.count }.by(-1)
         .and change { Security::ScanResultPolicyViolation.count }.by(-1)
         .and change { SoftwareLicensePolicy.count }.by(-1)
+        .and change { Security::ApprovalPolicyRuleProjectLink.count }.by(-1)
         .and change { Security::ApprovalPolicyRule.count }.by(-1)
+    end
+
+    it 'deletes project links before project rules to match the merge request sync lock order' do
+      log = ActiveRecord::QueryRecorder.new { policy.delete_approval_policy_rules }.log
+
+      link_delete = log.index { |sql| sql.start_with?('DELETE FROM "approval_policy_rule_project_links"') }
+      rule_delete = log.index { |sql| sql.start_with?('DELETE FROM "approval_project_rules"') }
+
+      expect(link_delete).to be < rule_delete
     end
 
     it 'does not delete approval_policy_rules from other policies' do
       expect { policy.delete_approval_policy_rules }.not_to change { other_policy_rule.reload }
+    end
+
+    context 'with another policy in the same configuration' do
+      let_it_be(:sibling_policy) do
+        create(:security_policy, :require_approval,
+          security_orchestration_policy_configuration: policy.security_orchestration_policy_configuration,
+          policy_index: 1)
+      end
+
+      let_it_be(:sibling_policy_rule) { create(:approval_policy_rule, security_policy: sibling_policy) }
+
+      let(:configuration) { policy.security_orchestration_policy_configuration }
+
+      def create_sibling_rules
+        [
+          create(:approval_project_rule, security_orchestration_policy_configuration: configuration,
+            approval_policy_rule_id: sibling_policy_rule.id),
+          create(:approval_merge_request_rule, security_orchestration_policy_configuration: configuration,
+            approval_policy_rule_id: sibling_policy_rule.id)
+        ]
+      end
+
+      it 'deletes only the rules of the deleted policy' do
+        sibling_rules = create_sibling_rules
+
+        policy.delete_approval_policy_rules
+
+        expect(ApprovalProjectRule.where(security_orchestration_policy_configuration_id: configuration.id))
+          .to match_array(sibling_rules.grep(ApprovalProjectRule))
+        expect(ApprovalMergeRequestRule.where(security_orchestration_policy_configuration_id: configuration.id))
+          .to match_array(sibling_rules.grep(ApprovalMergeRequestRule))
+      end
+
+      it 'does not read the rules of other policies' do
+        stub_const("#{described_class}::APPROVAL_RULES_DELETE_BATCH_SIZE", 1)
+        allow(ApprovalMergeRequestRule).to receive(:each_batch).and_wrap_original do |original, **args, &block|
+          original.call(**args, of: 1, &block)
+        end
+
+        control = nil
+        ApplicationRecord.transaction(requires_new: true) do
+          control = ActiveRecord::QueryRecorder.new { policy.delete_approval_policy_rules }
+          raise ActiveRecord::Rollback
+        end
+
+        3.times { create_sibling_rules }
+
+        expect { policy.delete_approval_policy_rules }.not_to exceed_query_limit(control)
+      end
+    end
+
+    context 'with scan result policy reads' do
+      let_it_be(:second_policy_rule) { create(:approval_policy_rule, security_policy: policy) }
+      let_it_be(:reads) do
+        [approval_policy_rule, second_policy_rule].map do |rule|
+          create(:scan_result_policy_read, approval_policy_rule: rule,
+            security_orchestration_policy_configuration: policy.security_orchestration_policy_configuration)
+        end
+      end
+
+      let_it_be(:other_policy_read) do
+        create(:scan_result_policy_read, approval_policy_rule: other_policy_rule,
+          security_orchestration_policy_configuration: other_policy.security_orchestration_policy_configuration)
+      end
+
+      before do
+        stub_const("#{described_class}::SCAN_RESULT_POLICY_READS_DELETE_BATCH_SIZE", 1)
+      end
+
+      # The policy rule delete cascades to the reads, so they must be gone before it runs
+      it 'deletes the reads of every policy rule in batches before the policy rules', :aggregate_failures do
+        log = ActiveRecord::QueryRecorder.new { policy.delete_approval_policy_rules }.log
+
+        read_deletes = log.each_index.select { |index| log[index].start_with?('DELETE FROM "scan_result_policies"') }
+        rule_delete = log.index { |sql| sql.start_with?('DELETE FROM "approval_policy_rules"') }
+
+        # One statement for each read and a last one that finds none
+        expect(read_deletes.size).to eq(3)
+        expect(read_deletes).to all(be < rule_delete)
+        expect(Security::ScanResultPolicyRead.id_in(reads)).to be_empty
+      end
+
+      it 'keeps the reads of other policies' do
+        policy.delete_approval_policy_rules
+
+        expect(Security::ScanResultPolicyRead).to exist(other_policy_read.id)
+      end
     end
 
     context 'with merged mr rules' do
@@ -1164,12 +1670,151 @@ RSpec.describe Security::Policy, feature_category: :security_policy_management d
       end
 
       before do
-        merged_rule.merge_request.update!(state_id: MergeRequest.available_states[:merged])
+        merged_rule.merge_request.update_column(:state_id, MergeRequest.available_states[:merged])
       end
 
       it 'only deletes unmerged ApprovalMergeRequestRules' do
         expect { policy.delete_approval_policy_rules }.to change { ApprovalMergeRequestRule.count }.by(-1)
         expect(ApprovalMergeRequestRule.exists?(merged_rule.id)).to be_truthy
+      end
+
+      context 'when the merged rules belong to a read' do
+        let_it_be(:read) do
+          create(:scan_result_policy_read, approval_policy_rule: approval_policy_rule,
+            security_orchestration_policy_configuration: policy.security_orchestration_policy_configuration)
+        end
+
+        let_it_be(:second_merged_rule, freeze: false) do
+          create(:approval_merge_request_rule,
+            security_orchestration_policy_configuration: policy.security_orchestration_policy_configuration,
+            approval_policy_rule_id: approval_policy_rule.id
+          )
+        end
+
+        let(:merged_rules) { [merged_rule, second_merged_rule] }
+
+        before do
+          stub_const("#{described_class}::APPROVAL_RULES_DELETE_BATCH_SIZE", 1)
+
+          merged_rules.each do |rule|
+            rule.merge_request.update_column(:state_id, MergeRequest.available_states[:merged])
+            rule.update_columns(scan_result_policy_id: read.id)
+          end
+        end
+
+        # Otherwise deleting the read nullifies all of them in one statement
+        it 'unlinks them from the read before the reads are deleted', :aggregate_failures do
+          linked_rules_left = nil
+          allow(policy).to receive(:delete_scan_result_policy_reads_in_batches).and_wrap_original do |original|
+            linked_rules_left = ApprovalMergeRequestRule.where(scan_result_policy_id: read.id).to_a
+            original.call
+          end
+
+          policy.delete_approval_policy_rules
+
+          expect(linked_rules_left).to be_empty
+          expect(ApprovalMergeRequestRule.id_in(merged_rules).count).to eq(2)
+        end
+      end
+    end
+
+    context 'when a policy sync writes merge request rules during the deletion' do
+      let_it_be(:second_policy_rule) { create(:approval_policy_rule, security_policy: policy) }
+
+      let(:configuration) { policy.security_orchestration_policy_configuration }
+
+      # Merge request rules have no foreign key to the policy rules, so the final delete does not cascade to them
+      it 'deletes the merge request rules written after the first pass' do
+        late_rules = []
+        allow(policy).to receive(:delete_scan_result_policy_reads_in_batches).and_wrap_original do |original|
+          late_rules = [approval_policy_rule, second_policy_rule].map do |rule|
+            create(:approval_merge_request_rule, security_orchestration_policy_configuration: configuration,
+              approval_policy_rule_id: rule.id)
+          end
+          original.call
+        end
+
+        policy.delete_approval_policy_rules
+
+        expect(late_rules.size).to eq(2)
+        expect(ApprovalMergeRequestRule.id_in(late_rules)).to be_empty
+      end
+    end
+
+    context 'when the project rule is the source of merged merge request rules' do
+      let_it_be(:merged_rules) do
+        project = approval_project_rule.project
+
+        Array.new(2) do |index|
+          merge_request = create(:merge_request, :skip_diff_creation, source_project: project, target_project: project,
+            source_branch: "feature-#{index}")
+
+          create(:approval_merge_request_rule, merge_request: merge_request).tap do |rule|
+            create(:approval_merge_request_rule_source, approval_merge_request_rule: rule,
+              approval_project_rule: approval_project_rule)
+            merge_request.update_column(:state_id, MergeRequest.available_states[:merged])
+          end
+        end
+      end
+
+      before do
+        stub_const("#{described_class}::APPROVAL_RULES_DELETE_BATCH_SIZE", 1)
+      end
+
+      # Otherwise deleting the project rule deletes all of its sources in one statement
+      it 'deletes the sources in batches before the project rule', :aggregate_failures do
+        log = ActiveRecord::QueryRecorder.new { policy.delete_approval_policy_rules }.log
+
+        source_deletes = log.each_index.select do |index|
+          log[index].start_with?('DELETE FROM "approval_merge_request_rule_sources"')
+        end
+        rule_delete = log.index { |sql| sql.start_with?('DELETE FROM "approval_project_rules"') }
+
+        # One statement for each source and a last one that finds none
+        expect(source_deletes.size).to eq(3)
+        expect(source_deletes).to all(be < rule_delete)
+        expect(ApprovalMergeRequestRuleSource.where(approval_merge_request_rule_id: merged_rules)).to be_empty
+        expect(ApprovalMergeRequestRule.id_in(merged_rules).count).to eq(2)
+      end
+    end
+
+    context 'with several policy rules and more rows than one batch' do
+      let_it_be(:second_policy_rule) { create(:approval_policy_rule, security_policy: policy) }
+
+      let(:configuration) { policy.security_orchestration_policy_configuration }
+
+      let!(:merged_rule) do
+        create(:approval_merge_request_rule, security_orchestration_policy_configuration: configuration,
+          approval_policy_rule_id: second_policy_rule.id).tap do |rule|
+          rule.merge_request.update!(state_id: MergeRequest.available_states[:merged])
+        end
+      end
+
+      before do
+        stub_const("#{described_class}::APPROVAL_RULES_DELETE_BATCH_SIZE", 1)
+
+        [approval_policy_rule, second_policy_rule].each do |rule|
+          create_list(:approval_project_rule, 2, security_orchestration_policy_configuration: configuration,
+            approval_policy_rule_id: rule.id)
+          create_list(:approval_merge_request_rule, 2, security_orchestration_policy_configuration: configuration,
+            approval_policy_rule_id: rule.id)
+        end
+      end
+
+      it 'deletes the project rules and unmerged merge request rules of every policy rule' do
+        # The final approval_policy_rules delete cascades to project rules, so check them before it runs.
+        project_rules_left = nil
+        allow(policy).to receive(:delete_approval_rules).and_wrap_original do |original|
+          original.call
+          project_rules_left = ApprovalProjectRule
+            .where(security_orchestration_policy_configuration_id: configuration.id).to_a
+        end
+
+        policy.delete_approval_policy_rules
+
+        expect(project_rules_left).to be_empty
+        expect(ApprovalMergeRequestRule.where(security_orchestration_policy_configuration_id: configuration.id))
+          .to contain_exactly(merged_rule)
       end
     end
   end
@@ -1219,17 +1864,26 @@ RSpec.describe Security::Policy, feature_category: :security_policy_management d
     end
 
     let_it_be(:project) { create(:project) }
-    let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+    let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
     let_it_be(:approval_policy_rule) { create(:approval_policy_rule, security_policy: policy) }
     let_it_be(:other_approval_policy_rule) { create(:approval_policy_rule) }
 
     let_it_be(:rules, freeze: false) { policy.approval_policy_rules }
 
+    let_it_be(:scan_result_policy_read) do
+      create(:scan_result_policy_read,
+        project: project,
+        security_orchestration_policy_configuration: policy_configuration,
+        approval_policy_rule: approval_policy_rule
+      )
+    end
+
     let_it_be(:approval_project_rule) do
       create(:approval_project_rule,
         project: project,
         security_orchestration_policy_configuration: policy_configuration,
-        approval_policy_rule: approval_policy_rule
+        approval_policy_rule: approval_policy_rule,
+        scan_result_policy_read: scan_result_policy_read
       )
     end
 
@@ -1245,7 +1899,8 @@ RSpec.describe Security::Policy, feature_category: :security_policy_management d
     let_it_be(:violation) do
       create(:scan_result_policy_violation,
         project: project,
-        approval_policy_rule: approval_policy_rule)
+        approval_policy_rule: approval_policy_rule,
+        scan_result_policy_read: scan_result_policy_read)
     end
 
     let_it_be(:license_policy) do
@@ -1255,11 +1910,20 @@ RSpec.describe Security::Policy, feature_category: :security_policy_management d
       )
     end
 
+    let_it_be(:other_scan_result_policy_read) do
+      create(:scan_result_policy_read,
+        project: project,
+        security_orchestration_policy_configuration: policy_configuration,
+        approval_policy_rule: other_approval_policy_rule
+      )
+    end
+
     let_it_be(:other_approval_project_rule) do
       create(:approval_project_rule,
         project: project,
         security_orchestration_policy_configuration: policy_configuration,
-        approval_policy_rule: other_approval_policy_rule
+        approval_policy_rule: other_approval_policy_rule,
+        scan_result_policy_read: other_scan_result_policy_read
       )
     end
 
@@ -1275,7 +1939,8 @@ RSpec.describe Security::Policy, feature_category: :security_policy_management d
     let_it_be(:other_violation) do
       create(:scan_result_policy_violation,
         project: project,
-        approval_policy_rule: other_approval_policy_rule)
+        approval_policy_rule: other_approval_policy_rule,
+        scan_result_policy_read: other_scan_result_policy_read)
     end
 
     let_it_be(:other_license_policy) do
@@ -1292,15 +1957,195 @@ RSpec.describe Security::Policy, feature_category: :security_policy_management d
         .and change { ApprovalMergeRequestRule.count }.by(-1)
         .and change { SoftwareLicensePolicy.count }.by(-1)
         .and change { Security::ScanResultPolicyViolation.count }.by(-1)
+        .and change { Security::ScanResultPolicyRead.count }.by(-1)
     end
 
     it 'does not delete records from other approval policy rules' do
       policy.delete_approval_policy_rules_for_project(project, rules)
 
       expect(project.approval_rules).to include(other_approval_project_rule)
-      expect(project.approval_merge_request_rules).to include(other_merge_request_rule)
+      expect(ApprovalMergeRequestRule.for_project(project.id)).to include(other_merge_request_rule)
       expect(project.software_license_policies).to include(other_license_policy)
       expect(project.scan_result_policy_violations).to include(other_violation)
+      expect(project.scan_result_policy_reads).to include(other_scan_result_policy_read)
+    end
+
+    context 'when the project rule is the source of merged merge request rules' do
+      let_it_be(:merged_rules) do
+        Array.new(2) do |index|
+          merge_request = create(:merge_request, :skip_diff_creation, source_project: project,
+            source_branch: "merged-#{index}")
+
+          create(:approval_merge_request_rule, merge_request: merge_request).tap do |rule|
+            create(:approval_merge_request_rule_source, approval_merge_request_rule: rule,
+              approval_project_rule: approval_project_rule)
+            merge_request.update_column(:state_id, MergeRequest.available_states[:merged])
+          end
+        end
+      end
+
+      before do
+        stub_const("#{described_class}::APPROVAL_RULES_DELETE_BATCH_SIZE", 1)
+      end
+
+      # Otherwise deleting the read nullifies all of them in one statement
+      it 'unlinks them from the read before the reads are deleted', :aggregate_failures do
+        ApprovalMergeRequestRule.id_in(merged_rules).update_all(scan_result_policy_id: scan_result_policy_read.id)
+
+        linked_rules_left = nil
+        allow(policy).to receive(:delete_scan_result_policy_reads_for_project).and_wrap_original do |original, *args|
+          linked_rules_left = ApprovalMergeRequestRule.where(scan_result_policy_id: scan_result_policy_read.id).to_a
+          original.call(*args)
+        end
+
+        policy.delete_approval_policy_rules_for_project(project, rules)
+
+        expect(linked_rules_left).to be_empty
+        expect(ApprovalMergeRequestRule.id_in(merged_rules).count).to eq(2)
+      end
+
+      # Otherwise deleting the read deletes the project rule and all of its sources in one statement
+      it 'deletes the sources in batches before the reads', :aggregate_failures do
+        sources_count = ApprovalMergeRequestRuleSource.where(approval_project_rule_id: approval_project_rule.id).count
+
+        log = ActiveRecord::QueryRecorder.new { policy.delete_approval_policy_rules_for_project(project, rules) }.log
+
+        source_deletes = log.each_index.select do |index|
+          log[index].start_with?('DELETE FROM "approval_merge_request_rule_sources"')
+        end
+        read_delete = log.index { |sql| sql.start_with?('DELETE FROM "scan_result_policies"') }
+
+        # One statement for each source and a last one that finds none
+        expect(source_deletes.size).to eq(sources_count + 1)
+        expect(source_deletes).to all(be < read_delete)
+        expect(ApprovalMergeRequestRuleSource.where(approval_merge_request_rule_id: merged_rules)).to be_empty
+        expect(ApprovalMergeRequestRule.id_in(merged_rules).count).to eq(2)
+      end
+    end
+
+    context 'with merge request rules that are out of the project scope' do
+      let_it_be(:other_project_merge_request) { create(:merge_request, :skip_diff_creation) }
+      let_it_be(:merged_merge_request) do
+        create(:merge_request, :skip_diff_creation, source_project: project, source_branch: 'merged')
+      end
+
+      let_it_be(:other_project_merge_request_rule) do
+        create(:approval_merge_request_rule,
+          merge_request: other_project_merge_request,
+          security_orchestration_policy_configuration: policy_configuration,
+          approval_policy_rule: approval_policy_rule
+        )
+      end
+
+      let_it_be(:merged_merge_request_rule) do
+        create(:approval_merge_request_rule,
+          merge_request: merged_merge_request,
+          security_orchestration_policy_configuration: policy_configuration,
+          approval_policy_rule: approval_policy_rule
+        ).tap { MergeRequest.id_in(merged_merge_request).update_all(state_id: MergeRequest.available_states[:merged]) }
+      end
+
+      it 'keeps rules of other projects and of merged merge requests' do
+        policy.delete_approval_policy_rules_for_project(project, rules)
+
+        expect(ApprovalMergeRequestRule.where(id: [other_project_merge_request_rule, merged_merge_request_rule]))
+          .to contain_exactly(other_project_merge_request_rule, merged_merge_request_rule)
+        expect(ApprovalMergeRequestRule.exists?(merge_request_rule.id)).to be(false)
+      end
+
+      it 'does not iterate over the merge request rules of other projects' do
+        stub_const("#{described_class}::APPROVAL_MERGE_REQUEST_RULES_BATCH_SIZE", 1)
+
+        control = ActiveRecord::QueryRecorder.new do
+          policy.delete_approval_policy_rules_for_project(project, rules)
+        end
+
+        create_list(:merge_request, 3).each do |mr|
+          create(:approval_merge_request_rule,
+            merge_request: mr,
+            security_orchestration_policy_configuration: policy_configuration,
+            approval_policy_rule: approval_policy_rule
+          )
+        end
+
+        expect { policy.delete_approval_policy_rules_for_project(project, rules) }
+          .not_to exceed_query_limit(control)
+      end
+    end
+
+    context 'when an approval_project_rule has no scan_result_policy_read' do
+      let_it_be(:unlinked_approval_project_rule) do
+        create(:approval_project_rule,
+          project: project,
+          security_orchestration_policy_configuration: policy_configuration,
+          approval_policy_rule: approval_policy_rule
+        )
+      end
+
+      it 'is deleted by the final approval_project_rules pass' do
+        policy.delete_approval_policy_rules_for_project(project, rules)
+
+        expect(ApprovalProjectRule.exists?(unlinked_approval_project_rule.id)).to be(false)
+      end
+
+      it 'survives when only the final pass fails' do
+        allow(policy).to receive(:delete_approval_project_rules_for_project).and_raise('boom')
+
+        expect { policy.delete_approval_policy_rules_for_project(project, rules) }.to raise_error('boom')
+
+        expect(ApprovalProjectRule.exists?(unlinked_approval_project_rule.id)).to be(true)
+      end
+    end
+
+    context 'when a pass fails midway' do
+      using RSpec::Parameterized::TableSyntax
+
+      subject(:delete_rules) { policy.delete_approval_policy_rules_for_project(project, rules) }
+
+      # A read that outlives its approval_project_rule is never recreated by CreateService
+      let(:orphaned_reads) do
+        Security::ScanResultPolicyRead.for_project(project).where.not(
+          id: ApprovalProjectRule.for_project(project.id).where.not(scan_result_policy_id: nil)
+            .select(:scan_result_policy_id)
+        )
+      end
+
+      where(:failing_pass, :read_deleted) do
+        :delete_scan_result_policy_violations_for_project | false
+        :delete_software_license_policies_for_project     | false
+        :delete_scan_result_policy_reads_for_project      | false
+        :delete_approval_merge_request_rules_for_project  | true
+        :delete_approval_project_rules_for_project        | true
+      end
+
+      with_them do
+        it 'never leaves a scan_result_policy_read without its approval_project_rule', :aggregate_failures do
+          allow(policy).to receive(failing_pass).and_raise('boom')
+
+          expect { delete_rules }.to raise_error('boom')
+
+          expect(Security::ScanResultPolicyRead.exists?(scan_result_policy_read.id)).to be(!read_deleted)
+          expect(orphaned_reads).to be_empty
+        end
+      end
+
+      it 'keeps the approval_project_rule while its scan_result_policy_read exists', :aggregate_failures do
+        allow(policy).to receive(:delete_scan_result_policy_reads_for_project).and_raise('boom')
+
+        expect { delete_rules }.to raise_error('boom')
+
+        expect(ApprovalProjectRule.exists?(approval_project_rule.id)).to be(true)
+        expect(Security::ScanResultPolicyRead.exists?(scan_result_policy_read.id)).to be(true)
+      end
+
+      it 'deletes the approval_project_rule together with its scan_result_policy_read', :aggregate_failures do
+        allow(policy).to receive(:delete_approval_project_rules_for_project).and_raise('boom')
+
+        expect { delete_rules }.to raise_error('boom')
+
+        expect(ApprovalProjectRule.exists?(approval_project_rule.id)).to be(false)
+        expect(Security::ScanResultPolicyRead.exists?(scan_result_policy_read.id)).to be(false)
+      end
     end
   end
 
@@ -1465,6 +2310,35 @@ RSpec.describe Security::Policy, feature_category: :security_policy_management d
       end
     end
 
+    context 'when the linked config project belongs to a different organization' do
+      let_it_be(:config_project) { create(:project, :empty_repo, organization: create(:organization)) }
+
+      it 'does not create any link' do
+        expect { update_links }.not_to change { Security::PipelineExecutionPolicyConfigLink.count }
+      end
+    end
+
+    context 'when the policy configuration is namespace-scoped' do
+      let_it_be(:group) { create(:group, organization: config_project.organization) }
+      let_it_be(:configuration) do
+        create(:security_orchestration_policy_configuration, :namespace, namespace: group)
+      end
+
+      let(:policy) do
+        create(:security_policy, :pipeline_execution_policy,
+          security_orchestration_policy_configuration: configuration,
+          content: {
+            content: { include: [{ project: config_project.full_path, file: 'compliance-pipeline.yml' }] },
+            pipeline_config_strategy: 'inject_ci'
+          })
+      end
+
+      it 'creates a new link' do
+        expect { update_links }.to change { Security::PipelineExecutionPolicyConfigLink.count }.by(1)
+        expect(policy.reload.security_pipeline_execution_policy_config_link.project).to eq config_project
+      end
+    end
+
     %i[approval_policy scan_execution_policy vulnerability_management_policy].each do |type|
       context "when policy is #{type}" do
         let(:policy) { create(:security_policy, type) }
@@ -1608,53 +2482,6 @@ RSpec.describe Security::Policy, feature_category: :security_policy_management d
     end
   end
 
-  describe '#prefill_variables' do
-    subject(:prefill_variables) { policy.prefill_variables }
-
-    let(:policy) { build(:security_policy, :pipeline_execution_policy, metadata: metadata) }
-    let(:metadata) { { prefill_variables: { 'VAR' => { value: 'value', description: 'description' } } } }
-
-    it { is_expected.to eq('VAR' => { 'value' => 'value', 'description' => 'description' }) }
-
-    context 'when metadata is empty' do
-      let(:metadata) { {} }
-
-      it { is_expected.to eq({}) }
-    end
-
-    context 'when metadata does not contain prefill_variables' do
-      let(:metadata) { { other: 'property' } }
-
-      it { is_expected.to eq({}) }
-    end
-  end
-
-  describe '#prefill_variables=' do
-    let(:policy) { build(:security_policy, :pipeline_execution_policy, metadata: metadata) }
-    let(:metadata) { {} }
-
-    it 'updates metadata' do
-      policy.prefill_variables = { 'VAR' => { value: 'value', description: 'description' } }
-
-      expect(policy.metadata).to eq(
-        'prefill_variables' => { 'VAR' => { value: 'value', description: 'description' } }
-      )
-    end
-
-    context 'when metadata contains other properties' do
-      let(:metadata) { { other: 'property' } }
-
-      it 'updates extends metadata and keeps the other property' do
-        policy.prefill_variables = { 'VAR' => { value: 'value', description: 'description' } }
-
-        expect(policy.metadata).to eq(
-          'prefill_variables' => { 'VAR' => { value: 'value', description: 'description' } },
-          'other' => 'property'
-        )
-      end
-    end
-  end
-
   describe '#framework_ids_from_scope' do
     let_it_be(:policy) { build(:security_policy) }
 
@@ -1779,6 +2606,173 @@ RSpec.describe Security::Policy, feature_category: :security_policy_management d
 
       it 'returns the next available index' do
         expect(described_class.next_deletion_index).to eq(4)
+      end
+    end
+  end
+
+  describe '.soft_delete_all!' do
+    let_it_be(:configuration) { create(:security_orchestration_policy_configuration) }
+    let_it_be_with_reload(:policy1) do
+      create(:security_policy, :pipeline_execution_schedule_policy,
+        security_orchestration_policy_configuration: configuration,
+        policy_index: 0,
+        enabled: true)
+    end
+
+    let_it_be_with_reload(:policy2) do
+      create(:security_policy, :pipeline_execution_schedule_policy,
+        security_orchestration_policy_configuration: configuration,
+        policy_index: 1,
+        enabled: true)
+    end
+
+    subject(:soft_delete) { described_class.soft_delete_all!([policy1, policy2]) }
+
+    it 'sets policy_index to negative values' do
+      soft_delete
+
+      expect(policy1.reload.policy_index).to be < 0
+      expect(policy2.reload.policy_index).to be < 0
+    end
+
+    it 'disables all policies' do
+      soft_delete
+
+      expect(policy1.reload.enabled).to be(false)
+      expect(policy2.reload.enabled).to be(false)
+    end
+
+    it 'assigns unique negative indices' do
+      soft_delete
+
+      indices = [policy1.reload.policy_index, policy2.reload.policy_index]
+      expect(indices.uniq.size).to eq(2)
+    end
+
+    context 'when policies array is empty' do
+      it 'does nothing' do
+        expect { described_class.soft_delete_all!([]) }.not_to raise_error
+      end
+    end
+
+    context 'when there are already soft-deleted policies' do
+      let_it_be(:deleted_policy) do
+        create(:security_policy, :pipeline_execution_schedule_policy,
+          security_orchestration_policy_configuration: configuration,
+          policy_index: -5,
+          enabled: false)
+      end
+
+      it 'assigns indices that do not conflict with existing soft-deleted policies' do
+        soft_delete
+
+        all_indices = [policy1.reload.policy_index, policy2.reload.policy_index, deleted_policy.reload.policy_index]
+        expect(all_indices.uniq.size).to eq(3)
+      end
+    end
+  end
+
+  describe '.update_security_policy_management_project!' do
+    let_it_be(:old_management_project) { create(:project) }
+    let_it_be(:new_management_project) { create(:project) }
+    let_it_be(:configuration) do
+      create(:security_orchestration_policy_configuration, security_policy_management_project: new_management_project)
+    end
+
+    let_it_be(:other_configuration) do
+      create(:security_orchestration_policy_configuration, security_policy_management_project: old_management_project)
+    end
+
+    let_it_be_with_reload(:stale_policy) do
+      create(:security_policy, security_orchestration_policy_configuration: configuration,
+        security_policy_management_project: old_management_project, policy_index: 0)
+    end
+
+    let_it_be_with_reload(:stale_rule) do
+      create(:approval_policy_rule, security_policy: stale_policy,
+        security_policy_management_project_id: old_management_project.id, rule_index: 0)
+    end
+
+    let_it_be_with_reload(:stale_soft_deleted_rule) do
+      create(:approval_policy_rule, security_policy: stale_policy,
+        security_policy_management_project_id: old_management_project.id, rule_index: -1)
+    end
+
+    let_it_be_with_reload(:stale_scan_execution_policy) do
+      create(:security_policy, :scan_execution_policy, security_orchestration_policy_configuration: configuration,
+        security_policy_management_project: old_management_project, policy_index: 0)
+    end
+
+    let_it_be_with_reload(:stale_scan_execution_rule) do
+      create(:scan_execution_policy_rule, security_policy: stale_scan_execution_policy,
+        security_policy_management_project_id: old_management_project.id)
+    end
+
+    let_it_be_with_reload(:stale_policy_without_rules) do
+      create(:security_policy, :pipeline_execution_schedule_policy,
+        security_orchestration_policy_configuration: configuration,
+        security_policy_management_project: old_management_project, policy_index: 0)
+    end
+
+    let_it_be_with_reload(:current_policy) do
+      create(:security_policy, security_orchestration_policy_configuration: configuration,
+        security_policy_management_project: new_management_project, policy_index: 1)
+    end
+
+    let_it_be_with_reload(:other_configuration_policy) do
+      create(:security_policy, security_orchestration_policy_configuration: other_configuration,
+        security_policy_management_project: old_management_project, policy_index: 0)
+    end
+
+    let_it_be_with_reload(:other_configuration_rule) do
+      create(:approval_policy_rule, security_policy: other_configuration_policy,
+        security_policy_management_project_id: old_management_project.id)
+    end
+
+    subject(:update_management_project) do
+      described_class.for_policy_configuration(configuration)
+        .update_security_policy_management_project!(new_management_project.id)
+    end
+
+    it 'updates policies with a different management project' do
+      expect { update_management_project }
+        .to change { stale_policy.reload.security_policy_management_project_id }
+        .from(old_management_project.id).to(new_management_project.id)
+        .and change { stale_scan_execution_policy.reload.security_policy_management_project_id }
+        .from(old_management_project.id).to(new_management_project.id)
+        .and change { stale_policy_without_rules.reload.security_policy_management_project_id }
+        .from(old_management_project.id).to(new_management_project.id)
+    end
+
+    it 'updates the rules of the updated policies' do
+      expect { update_management_project }
+        .to change { stale_rule.reload.security_policy_management_project_id }
+        .from(old_management_project.id).to(new_management_project.id)
+        .and change { stale_soft_deleted_rule.reload.security_policy_management_project_id }
+        .from(old_management_project.id).to(new_management_project.id)
+        .and change { stale_scan_execution_rule.reload.security_policy_management_project_id }
+        .from(old_management_project.id).to(new_management_project.id)
+    end
+
+    it 'does not update policies that already reference the management project' do
+      expect { update_management_project }.not_to change { current_policy.reload.updated_at }
+    end
+
+    it 'does not update policies or rules outside of the scope' do
+      expect { update_management_project }
+        .to not_change { other_configuration_policy.reload.security_policy_management_project_id }
+        .and not_change { other_configuration_rule.reload.security_policy_management_project_id }
+    end
+
+    context 'when all policies already reference the management project' do
+      it 'only runs the lookup query' do
+        relation = described_class.id_in(current_policy.id)
+
+        recorder = ActiveRecord::QueryRecorder.new do
+          relation.update_security_policy_management_project!(new_management_project.id)
+        end
+
+        expect(recorder.log).to contain_exactly(start_with('SELECT'))
       end
     end
   end
@@ -2167,8 +3161,25 @@ RSpec.describe Security::Policy, feature_category: :security_policy_management d
         user: user,
         reason: reason,
         merge_request: merge_request,
-        security_policy: policy
+        security_policy: policy,
+        merge_request_diff: nil
       )
+    end
+
+    context 'with a merge request diff' do
+      subject(:create_bypass_event!) do
+        policy.create_merge_request_bypass_event!(
+          project: project,
+          user: user,
+          reason: reason,
+          merge_request: merge_request,
+          merge_request_diff: merge_request.merge_request_diff
+        )
+      end
+
+      it 'records the merge request diff' do
+        expect(create_bypass_event!.merge_request_diff).to eq(merge_request.merge_request_diff)
+      end
     end
 
     context 'when creating multiple bypass events for the same merge request and policy' do
@@ -2211,13 +3222,13 @@ RSpec.describe Security::Policy, feature_category: :security_policy_management d
 
   describe '#merge_request_bypassed?' do
     let_it_be(:project) { create(:project) }
-    let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+    let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
     let_it_be(:policy) { create(:security_policy, :approval_policy) }
 
     subject(:merge_request_bypassed?) { policy.merge_request_bypassed?(merge_request) }
 
     context 'when policy is not an approval policy' do
-      let(:policy) { create(:security_policy, :scan_execution_policy) }
+      let(:policy) { build(:security_policy, :scan_execution_policy) }
 
       it { is_expected.to be false }
     end
@@ -2241,7 +3252,7 @@ RSpec.describe Security::Policy, feature_category: :security_policy_management d
 
       context 'when bypass events exist for other merge requests' do
         let_it_be(:other_project) { create(:project) }
-        let_it_be(:other_merge_request) { create(:merge_request, source_project: other_project) }
+        let_it_be(:other_merge_request) { create(:merge_request, :skip_diff_creation, source_project: other_project) }
 
         before do
           create(:approval_policy_merge_request_bypass_event,
@@ -2292,7 +3303,9 @@ RSpec.describe Security::Policy, feature_category: :security_policy_management d
 
         context 'when no bypass event exists for the merge request' do
           let_it_be(:another_project) { create(:project) }
-          let_it_be(:another_merge_request) { create(:merge_request, source_project: another_project) }
+          let_it_be(:another_merge_request) do
+            create(:merge_request, :skip_diff_creation, source_project: another_project)
+          end
 
           before do
             create(:approval_policy_merge_request_bypass_event,
@@ -2317,17 +3330,103 @@ RSpec.describe Security::Policy, feature_category: :security_policy_management d
     end
   end
 
+  describe '#merge_request_automatically_bypassed?' do
+    let_it_be(:project) { create(:project) }
+    let_it_be_with_reload(:merge_request) { create(:merge_request, source_project: project) }
+    let_it_be(:other_merge_request) { create(:merge_request, :unique_branches, source_project: project) }
+    let_it_be(:policy) { create(:security_policy, :approval_policy) }
+
+    let(:policy_with_preload) do
+      described_class.where(id: policy.id).preload(:approval_policy_merge_request_bypass_events).first
+    end
+
+    subject(:automatically_bypassed) { policy.merge_request_automatically_bypassed?(merge_request) }
+
+    context 'when policy is not an approval policy' do
+      let(:policy) { build(:security_policy, :scan_execution_policy) }
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when no bypass event exists for the merge request' do
+      before do
+        create(:approval_policy_merge_request_bypass_event,
+          security_policy: policy, project: project, merge_request: other_merge_request,
+          merge_request_diff: other_merge_request.merge_request_diff)
+      end
+
+      it { is_expected.to be(false) }
+
+      it 'returns false from the preloaded association' do
+        expect(policy_with_preload.merge_request_automatically_bypassed?(merge_request)).to be(false)
+      end
+    end
+
+    context 'when the merge request was bypassed manually' do
+      before_all do
+        create(:approval_policy_merge_request_bypass_event,
+          security_policy: policy, project: project, merge_request: merge_request)
+      end
+
+      it { is_expected.to be(false) }
+
+      it 'returns false from the preloaded association' do
+        expect(policy_with_preload.merge_request_automatically_bypassed?(merge_request)).to be(false)
+      end
+    end
+
+    context 'when the merge request was bypassed automatically' do
+      before_all do
+        create(:approval_policy_merge_request_bypass_event,
+          security_policy: policy, project: project, merge_request: merge_request,
+          merge_request_diff: merge_request.merge_request_diff)
+      end
+
+      it { is_expected.to be(true) }
+
+      context 'when association is preloaded' do
+        it 'returns true without executing additional queries', :aggregate_failures do
+          policy_with_preload
+          merge_request
+
+          expect { policy_with_preload.merge_request_automatically_bypassed?(merge_request) }
+            .not_to exceed_query_limit(0)
+          expect(policy_with_preload.merge_request_automatically_bypassed?(merge_request)).to be(true)
+        end
+      end
+    end
+
+    context 'when the merge request was bypassed automatically for an older diff' do
+      before_all do
+        create(:approval_policy_merge_request_bypass_event,
+          security_policy: policy, project: project, merge_request: merge_request,
+          merge_request_diff: merge_request.merge_request_diff)
+      end
+
+      before do
+        allow(merge_request).to receive(:latest_merge_request_diff_id)
+          .and_return(merge_request.merge_request_diff.id + 1)
+      end
+
+      it { is_expected.to be(false) }
+
+      it 'does not make the merge request bypassed' do
+        expect(policy.merge_request_bypassed?(merge_request)).to be(false)
+      end
+    end
+  end
+
   describe '#merge_request_bypass_allowed?' do
     let_it_be(:project) { create(:project) }
     let_it_be(:user) { create(:user) }
-    let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+    let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
     let_it_be(:policy) { create(:security_policy, :approval_policy) }
 
     subject(:merge_request_bypass_allowed?) { policy.merge_request_bypass_allowed?(merge_request, user) }
 
     context 'when bypass_settings is empty' do
       let(:policy) do
-        create(:security_policy, :approval_policy, content: {
+        build(:security_policy, :approval_policy, content: {
           bypass_settings: {}
         })
       end
@@ -2336,14 +3435,14 @@ RSpec.describe Security::Policy, feature_category: :security_policy_management d
     end
 
     context 'when policy is not an approval policy' do
-      let(:policy) { create(:security_policy, :scan_execution_policy) }
+      let(:policy) { build(:security_policy, :scan_execution_policy) }
 
       it { is_expected.to be false }
     end
 
     context 'when bypass_settings has users configured' do
       let(:policy) do
-        create(:security_policy, :approval_policy, content: {
+        build(:security_policy, :approval_policy, content: {
           bypass_settings: {
             users: [{ id: user.id }]
           }

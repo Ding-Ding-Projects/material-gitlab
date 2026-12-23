@@ -1,7 +1,8 @@
 ---
 stage: Software Supply Chain Security
 group: Authorization
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+description: Configure Git abuse rate limits to notify owners or automatically ban users who download too many repositories in a set time period.
 title: Git abuse rate limit
 ---
 
@@ -29,6 +30,8 @@ Git abuse rate limiting does not apply to top-level group owners, [deploy tokens
 ## Automatic ban notifications
 
 Selected users receive an email notification when a user is banned.
+The email notification includes the IP address of the request that exceeded the limit, when one is available.
+Only users with the Owner role for the group see the IP address.
 
 If automatic banning is disabled, a user is not banned automatically when they exceed the limit. However, notifications are still sent. You can use this setup to determine the correct values of the rate limit settings before enabling automatic banning.
 
@@ -39,7 +42,7 @@ If automatic banning is enabled, an email notification is sent when a user is ab
 1. In the left sidebar, select **Settings** > **Reporting**.
 1. Update the Git abuse rate limit settings:
    1. Enter a number in the **Number of repositories** field, greater than or equal to `0` and less than or equal to `10,000`. This number specifies the maximum amount of unique repositories a user can download in the specified time period before they're banned. When set to `0`, Git abuse rate limiting is disabled.
-   1. Enter a number in the **Reporting time period (seconds)** field, greater than or equal to `0` and less than or equal to `86,400` (10 days). This number specifies the time in seconds a user can download the maximum amount of repositories before they're banned. When set to `0`, Git abuse rate limiting is disabled.
+   1. Enter a number in the **Reporting time period (seconds)** field, greater than or equal to `0` and less than or equal to `864,000` (10 days). This number specifies the time in seconds a user can download the maximum number of repositories before they're banned. When set to `0`, Git abuse rate limiting is disabled.
    1. Optional. Exclude up to `100` users by adding them to the **Excluded users** field. Excluded users are not automatically banned.
    1. Add up to `100` users to the **Send notifications to** field. You must select at least one user. All users with the Owner role for the main group are selected by default.
    1. Optional. Turn on the **Automatically ban users from this namespace when they exceed the specified limits** toggle to enable automatic banning.

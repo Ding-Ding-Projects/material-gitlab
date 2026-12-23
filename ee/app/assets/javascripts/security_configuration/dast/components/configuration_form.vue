@@ -6,7 +6,6 @@ import ConfigurationSnippetModal from 'ee/security_configuration/components/conf
 import { DAST_PROFILES_DRAWER, PRE_SCAN_VERIFICATION_DRAWER } from 'ee/on_demand_scans/constants';
 import { CONFIGURATION_SNIPPET_MODAL_ID } from 'ee/security_configuration/constants';
 import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
-import { s__, __ } from '~/locale';
 import { CODE_SNIPPET_SOURCE_DAST } from '~/ci/pipeline_editor/components/code_snippet_alert/constants';
 import { DAST_HELP_PATH } from '~/security_configuration/constants';
 import {
@@ -43,16 +42,6 @@ export default {
     'scannerProfile',
     'siteProfile',
   ],
-  i18n: {
-    dastConfigurationHeader: s__('DastConfig|DAST CI/CD configuration'),
-    dastConfigurationDescription: s__(
-      "DastConfig|Enable DAST to automatically test for vulnerabilities in your project's running application, website, or API, in the CI/CD pipeline. Configuration changes must be applied to your .gitlab-ci.yml file to take effect. For details of all configuration options, see the %{linkStart}GitLab DAST documentation%{linkEnd}.",
-    ),
-    helpText: s__(`
-      DastConfig|Customize DAST settings to suit your requirements. Configuration changes made here override those provided by GitLab and are excluded from updates. For details of more advanced configuration options, see the %{docsLinkStart}GitLab DAST documentation%{docsLinkEnd}.`),
-    submitButtonText: s__('DastConfig|Generate code snippet'),
-    cancelText: __('Cancel'),
-  },
   data() {
     return {
       selectedScannerProfileName: '',
@@ -106,7 +95,7 @@ export default {
 <template>
   <gl-form @submit.prevent="onSubmit">
     <dast-profiles-configurator
-      :configuration-header="$options.i18n.dastConfigurationHeader"
+      :configuration-header="s__('DastConfig|DAST CI/CD configuration')"
       class="gl-mb-6"
       :full-path="projectPath"
       :scanner-profiles-library-path="scannerProfilesLibraryPath"
@@ -120,7 +109,13 @@ export default {
     >
       <template #description>
         <p>
-          <gl-sprintf :message="$options.i18n.dastConfigurationDescription">
+          <gl-sprintf
+            :message="
+              s__(
+                `DastConfig|Enable DAST to automatically test for vulnerabilities in your project's running application, website, or API, in the CI/CD pipeline. Configuration changes must be applied to your .gitlab-ci.yml file to take effect. For details of all configuration options, see the %{linkStart}GitLab DAST documentation%{linkEnd}.`,
+              )
+            "
+          >
             <template #link="{ content }">
               <gl-link :href="$options.dastConfigurationHelpPath">{{ content }}</gl-link>
             </template>
@@ -153,13 +148,13 @@ export default {
       variant="confirm"
       class="js-no-auto-disable"
       data-testid="dast-configuration-submit-button"
-      >{{ $options.i18n.submitButtonText }}</gl-button
+      >{{ s__('DastConfig|Generate code snippet') }}</gl-button
     >
     <gl-button
       :disabled="isLoading"
       :href="securityConfigurationPath"
       data-testid="dast-configuration-cancel-button"
-      >{{ $options.i18n.cancelText }}</gl-button
+      >{{ __('Cancel') }}</gl-button
     >
 
     <configuration-snippet-modal

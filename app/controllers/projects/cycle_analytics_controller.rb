@@ -10,6 +10,8 @@ class Projects::CycleAnalyticsController < Projects::ApplicationController
   extend ::Gitlab::Utils::Override
 
   before_action :authorize_read_cycle_analytics!
+  before_action :check_project_value_stream_analytics_rate_limit!, only: :show, if: -> { request.format.json? }
+  before_action :validate_project_date_range, only: :show, if: -> { request.format.json? }
 
   track_event :show,
     name: 'p_analytics_valuestream',

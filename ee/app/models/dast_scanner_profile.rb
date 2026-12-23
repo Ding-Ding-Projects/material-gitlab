@@ -57,7 +57,7 @@ class DastScannerProfile < ::SecApplicationRecord
   def can_edit_profile?(user)
     can_edit = true
     ::Dast::ProfilesFinder.new(scanner_profile_id: id, with_project: true).execute.find_each do |profile|
-      unless user.can?(:update_on_demand_dast_scan, profile)
+      unless Ability.allowed?(user, :update_on_demand_dast_scan, profile)
         can_edit = false
         break
       end

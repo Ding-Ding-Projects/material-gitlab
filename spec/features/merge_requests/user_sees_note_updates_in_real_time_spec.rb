@@ -16,7 +16,7 @@ RSpec.describe 'Merge request note updates in real time', :js, feature_category:
     it 'displays the new note' do
       note = create(:note, noteable: merge_request, project: project, note: 'Looks good!')
 
-      expect(page).to have_selector("#note_#{note.id}", text: 'Looks good!')
+      expect(page).to have_css("#note_#{note.id}", text: 'Looks good!')
     end
   end
 
@@ -28,13 +28,13 @@ RSpec.describe 'Merge request note updates in real time', :js, feature_category:
     end
 
     it 'displays the updated note', :aggregate_failures do
-      expect(page).to have_selector("#note_#{existing_note.id}", text: note_text)
+      expect(page).to have_css("#note_#{existing_note.id}", text: note_text)
 
       existing_note.update!(note: updated_text)
-      expect(page).to have_selector("#note_#{existing_note.id}", text: updated_text)
+      expect(page).to have_css("#note_#{existing_note.id}", text: updated_text)
 
       existing_note.resolve!(merge_request.author)
-      expect(page).to have_selector(
+      expect(page).to have_css(
         "#note_#{existing_note.id} .discussion-resolved-text",
         text: /\AResolved .* by #{merge_request.author.name}\z/
       )

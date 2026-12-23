@@ -20,6 +20,16 @@ module Security
           'collect_dependency_firewall_metrics_on_forwarded_package_download_from_package_registry'
       }.freeze
 
+      RULE_TYPE_LABEL_SUFFIXES = {
+        'license' => 'license',
+        'malicious' => 'malicious',
+        'risk_severity' => 'vulnerability',
+        'age' => 'age',
+        'package_version' => 'package-version'
+      }.freeze
+
+      FALLBACK_RULE_TYPE_LABEL_SUFFIX = RULE_TYPE_LABEL_SUFFIXES['license']
+
       def execute
         event_key = determine_event_name
         return unless event_key && INTERNAL_EVENTS_NAMES.key?(event_key)
@@ -63,21 +73,44 @@ module Security
         end
       end
 
+      # @return [Hash{Symbol => Object}]
       def build_additional_properties
-        {
-          label: outcome_label(params[:outcome]),
+        properties = {
+          label: outcome_label(params[:outcome], params[:rule_type]),
           property: params[:cache_hit] ? "1" : "0",
           value: params[:runtime_ms],
           purl: params[:purl]
         }
+        # An absent key rather than a null value: see Security::DependencyFirewall::SessionId.
+        properties[:session_id] = params[:session_id] if params[:session_id]
+        properties[:pmdb_cache] = params[:pmdb_cache] if params[:pmdb_cache] && !container_operation?
+
+        properties
       end
 
-      def outcome_label(outcome)
+      # @return [Boolean]
+      def container_operation?
+        [CONTAINER_PULL, CONTAINER_PUSH].include?(params[:operation])
+      end
+
+      def outcome_label(outcome, rule_type = nil)
         case outcome
         when EnforcementService::SUCCESS_ALLOWED then 'allowed'
-        when EnforcementService::SUCCESS_BLOCKED then 'blocked-license'
-        when EnforcementService::SUCCESS_WARNING then 'warn-license'
+        when EnforcementService::SUCCESS_BLOCKED then "blocked-#{rule_type_suffix(rule_type)}"
+        when EnforcementService::SUCCESS_WARNING then "warn-#{rule_type_suffix(rule_type)}"
         else raise ArgumentError, "DependencyFirewall: unknown outcome #{outcome.inspect}"
+        end
+      end
+
+      # Never raises: tracking must not break enforcement. A missing type reports as license, which
+      # is the historical label, and is sent to error tracking so the mislabel is visible.
+      def rule_type_suffix(rule_type)
+        RULE_TYPE_LABEL_SUFFIXES.fetch(rule_type) do
+          Gitlab::ErrorTracking.track_exception(
+            ArgumentError.new("DependencyFirewall: no event label for rule type #{rule_type.inspect}"),
+            project_id: project.id
+          )
+          FALLBACK_RULE_TYPE_LABEL_SUFFIX
         end
       end
     end

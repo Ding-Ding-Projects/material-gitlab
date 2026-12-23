@@ -3,24 +3,20 @@
 module Security
   module SecurityOrchestrationPolicies
     class EventPublisher
-      def initialize(db_policies:, created_policies:, policies_changes:, deleted_policies:, force_resync: false)
-        @db_policies = db_policies
+      def initialize(created_policies:, policies_changes:, deleted_policies:, sync_reason: :policy_change)
         @created_policies = created_policies
         @policies_changes = policies_changes
         @deleted_policies = deleted_policies
-        @force_resync = force_resync
+        @sync_reason = sync_reason
       end
 
       def publish
-        if force_resync
+        # A force_resync publishes one PolicyConfigurationResyncEvent from PersistSecurityPoliciesWorker instead
+        unless sync_reason == :force_resync
+          # On configuration_assigned, only created_policies can exist, so only created events
+          # need to carry the triggered_by_assign flag
           ::Gitlab::EventStore.publish_group(
-            db_policies.map do |policy|
-              Security::PolicyResyncEvent.new(data: { security_policy_id: policy.id })
-            end
-          )
-        else
-          ::Gitlab::EventStore.publish_group(
-            created_policies.map { |policy| Security::PolicyCreatedEvent.new(data: { security_policy_id: policy.id }) }
+            created_policies.map { |policy| Security::PolicyCreatedEvent.new(data: created_event_data(policy)) }
           )
 
           ::Gitlab::EventStore.publish_group(
@@ -37,7 +33,14 @@ module Security
 
       private
 
-      attr_accessor :created_policies, :policies_changes, :deleted_policies, :db_policies, :force_resync
+      attr_accessor :created_policies, :policies_changes, :deleted_policies, :sync_reason
+
+      def created_event_data(policy)
+        data = { security_policy_id: policy.id }
+        data[:triggered_by_assign] = true if sync_reason == :configuration_assigned
+
+        data
+      end
     end
   end
 end

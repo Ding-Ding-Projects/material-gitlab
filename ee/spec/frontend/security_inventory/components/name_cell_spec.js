@@ -42,20 +42,41 @@ describe('NameCell', () => {
       expect(findTruncate().props('text')).toBe('flightjs');
     });
 
-    it('renders the subgroup path as a link when a subgroupHref is provided', () => {
-      createComponent({ showSearchParam: true, subgroupHref: '#flightjs' });
-      expect(findLink().attributes('href')).toBe('#flightjs');
-      expect(findTruncate().props('text')).toBe('flightjs');
+    describe('when a subgroupHref is provided', () => {
+      beforeEach(() => {
+        createComponent({ showSearchParam: true, subgroupHref: '#flightjs' });
+      });
+
+      it('renders the subgroup path as a link', () => {
+        expect(findLink().attributes('href')).toBe('#flightjs');
+        expect(findTruncate().props('text')).toBe('flightjs');
+      });
     });
 
-    it('renders the subgroup path as plain text when no subgroupHref is provided', () => {
-      createComponent({ showSearchParam: true });
-      expect(findByTestId('name-cell-item-path').exists()).toBe(true);
-      expect(findLink().exists()).toBe(false);
+    describe('when no subgroupHref is provided', () => {
+      beforeEach(() => {
+        createComponent({ showSearchParam: true });
+      });
+
+      it('renders the subgroup path as plain text', () => {
+        expect(findByTestId('name-cell-item-path').exists()).toBe(true);
+        expect(findLink().exists()).toBe(false);
+      });
     });
 
     it('does not render a link', () => {
       expect(findLink().exists()).toBe(false);
+    });
+
+    describe('when a projectHref is provided', () => {
+      beforeEach(() => {
+        createComponent({ projectHref: mockProject.webPath });
+      });
+
+      it('renders the project name as a link', () => {
+        expect(findLink().attributes('href')).toBe(mockProject.webPath);
+        expect(findByTestId('name-cell-item-name').text()).toBe(mockProject.name);
+      });
     });
 
     it('renders the correct avatar props', () => {
@@ -101,6 +122,23 @@ describe('NameCell', () => {
     it('renders the correct link', () => {
       expect(findLink().exists()).toBe(true);
       expect(findLink().attributes('href')).toBe(`#${mockGroup.fullPath}`);
+    });
+
+    describe('when linkSubgroups is false', () => {
+      beforeEach(() => {
+        createComponent({ item: mockGroup, linkSubgroups: false });
+      });
+
+      it('renders the group name as plain text', () => {
+        expect(findLink().exists()).toBe(false);
+        expect(wrapper.text()).toContain(mockGroup.name);
+      });
+    });
+
+    it('ignores projectHref for subgroups', () => {
+      createComponent({ item: mockGroup, linkSubgroups: false, projectHref: mockGroup.webPath });
+
+      expect(findLink().exists()).toBe(false);
     });
 
     it('renders the correct avatar props', () => {

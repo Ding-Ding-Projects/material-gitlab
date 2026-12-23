@@ -6,7 +6,7 @@ title: Writing Ruby consumer contract tests
 ---
 
 Ruby-native Pact consumer tests cover Rails to external service boundaries (for
-example, the Rails monolith calling the Artifact Registry management API). These
+example, the Rails monolith calling the Artifact Central management API). These
 tests use the [`pact` gem](https://github.com/pact-foundation/pact-ruby) and are
 distinct from the [JavaScript consumer tests](consumer_tests.md) used for frontend
 to Rails API boundaries.
@@ -21,13 +21,13 @@ semantically incorrect.
 ## Naming conventions
 
 Directory names under `spec/contracts/consumer/external/` and
-`spec/contracts/contracts/external/` use **underscores**
+`spec/contracts/contracts/external/` use underscores
 (for example, `artifact_registry/`).
 
-Contract filenames use **hyphens**
+Contract filenames use hyphens
 (for example, `gitlab-rails-artifact-registry-repositories-get.json`).
 
-GCS path slugs use **underscores**, matching the directory name
+GCS path slugs use underscores, matching the directory name
 (for example, `gs://.../artifact_registry/18.0/...`).
 
 All contract filenames follow:
@@ -108,7 +108,7 @@ Replace it with the real service client once it exists:
 ```ruby
 # spec/contracts/consumer/external/resources/artifact_registry/repositories.rb
 module ArtifactRegistry
-  module Resources
+  module ContractResources
     module Repositories
       def self.list(slug:, base_url:)
         Faraday.new(url: base_url) do |conn|

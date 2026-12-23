@@ -12,7 +12,7 @@ RSpec.describe Analytics::CycleAnalytics::ValueStreamSetting, feature_category: 
   end
 
   describe 'validations' do
-    it do
+    it 'does not allow more than the maximum number of project ids in project_ids_filter' do
       is_expected.not_to allow_value(Array.new(described_class::MAX_PROJECT_IDS_FILTER + 1, 1))
         .for(:project_ids_filter)
         .with_message('Maximum projects allowed in the filter is 100')

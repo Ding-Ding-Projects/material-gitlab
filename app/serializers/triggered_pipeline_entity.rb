@@ -49,7 +49,7 @@ class TriggeredPipelineEntity < Grape::Entity
   alias_method :pipeline, :object
 
   def can_read_details?
-    can?(request.current_user, :read_pipeline, pipeline)
+    Ability.allowed?(request.current_user, :read_pipeline, pipeline)
   end
 
   def detailed_status

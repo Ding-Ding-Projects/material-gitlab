@@ -17,10 +17,10 @@ RSpec.describe Iterations::CadencesFinder, feature_category: :team_planning do
   let_it_be(:non_automatic_sub_group_iterations_cadence) { build(:iterations_cadence, group: sub_group, automatic: false, duration_in_weeks: 1, title: 'one week iterations').tap { |cadence| cadence.save!(validate: false) } }
   let_it_be(:current_group) { group }
 
-  subject { described_class.new(user, current_group, params).execute }
+  subject(:cadences) { described_class.new(user, current_group, params).execute }
 
   context 'without permissions' do
-    context 'groups and projects' do
+    context 'with groups and projects' do
       subject(:service) { described_class.new(user, current_group, params) }
 
       let(:params) { {} }
@@ -40,9 +40,9 @@ RSpec.describe Iterations::CadencesFinder, feature_category: :team_planning do
       group.add_reporter(user)
     end
 
-    context 'iterations cadences for group' do
+    context 'for iterations cadences of a group' do
       it 'returns iterations cadences' do
-        expect(subject).to contain_exactly(
+        expect(cadences).to contain_exactly(
           active_group_iterations_cadence,
           inactive_group_iterations_cadence,
           automatic_iterations_cadence
@@ -50,11 +50,11 @@ RSpec.describe Iterations::CadencesFinder, feature_category: :team_planning do
       end
     end
 
-    context 'iterations cadences for subgroup' do
+    context 'for iterations cadences of a subgroup' do
       let(:current_group) { sub_group }
 
       it 'returns iterations cadences' do
-        expect(subject).to contain_exactly(
+        expect(cadences).to contain_exactly(
           active_sub_group_iterations_cadence,
           inactive_sub_group_iterations_cadence,
           non_automatic_sub_group_iterations_cadence
@@ -65,7 +65,7 @@ RSpec.describe Iterations::CadencesFinder, feature_category: :team_planning do
         let(:params) { { include_ancestor_groups: true } }
 
         it 'returns ancestor iterations cadences' do
-          expect(subject).to contain_exactly(
+          expect(cadences).to contain_exactly(
             active_group_iterations_cadence,
             inactive_group_iterations_cadence,
             automatic_iterations_cadence,
@@ -84,7 +84,7 @@ RSpec.describe Iterations::CadencesFinder, feature_category: :team_planning do
       it 'filters by exact title' do
         params[:exact_title] = 'one week iterations'
 
-        expect(subject).to contain_exactly(
+        expect(cadences).to contain_exactly(
           active_group_iterations_cadence,
           automatic_iterations_cadence,
           active_sub_group_iterations_cadence,
@@ -95,7 +95,7 @@ RSpec.describe Iterations::CadencesFinder, feature_category: :team_planning do
       it 'filters by title' do
         params[:title] = 'one week'
 
-        expect(subject).to contain_exactly(
+        expect(cadences).to contain_exactly(
           active_group_iterations_cadence,
           automatic_iterations_cadence,
           active_sub_group_iterations_cadence,
@@ -106,13 +106,13 @@ RSpec.describe Iterations::CadencesFinder, feature_category: :team_planning do
       it 'filters by ID' do
         params[:id] = active_sub_group_iterations_cadence.id
 
-        expect(subject).to contain_exactly(active_sub_group_iterations_cadence)
+        expect(cadences).to contain_exactly(active_sub_group_iterations_cadence)
       end
 
       it 'filters by active true' do
         params[:active] = 'true'
 
-        expect(subject).to contain_exactly(
+        expect(cadences).to contain_exactly(
           active_group_iterations_cadence,
           automatic_iterations_cadence,
           active_sub_group_iterations_cadence,
@@ -123,7 +123,7 @@ RSpec.describe Iterations::CadencesFinder, feature_category: :team_planning do
       it 'filters by active false' do
         params[:active] = 'false'
 
-        expect(subject).to contain_exactly(
+        expect(cadences).to contain_exactly(
           inactive_group_iterations_cadence,
           inactive_sub_group_iterations_cadence
         )
@@ -132,7 +132,7 @@ RSpec.describe Iterations::CadencesFinder, feature_category: :team_planning do
       it 'filters by automatic true' do
         params[:automatic] = true
 
-        expect(subject).to contain_exactly(
+        expect(cadences).to contain_exactly(
           active_group_iterations_cadence,
           inactive_group_iterations_cadence,
           automatic_iterations_cadence,
@@ -144,7 +144,7 @@ RSpec.describe Iterations::CadencesFinder, feature_category: :team_planning do
       it 'filters by automatic false' do
         params[:automatic] = false
 
-        expect(subject).to contain_exactly(
+        expect(cadences).to contain_exactly(
           non_automatic_sub_group_iterations_cadence
         )
       end
@@ -152,7 +152,7 @@ RSpec.describe Iterations::CadencesFinder, feature_category: :team_planning do
       it 'filters by duration_in_weeks false' do
         params[:duration_in_weeks] = 2
 
-        expect(subject).to contain_exactly(
+        expect(cadences).to contain_exactly(
           inactive_group_iterations_cadence,
           inactive_sub_group_iterations_cadence
         )

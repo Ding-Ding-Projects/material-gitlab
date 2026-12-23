@@ -9,6 +9,8 @@ FactoryBot.define do
     factory :ai_catalog_agent, traits: [:agent]
     factory :ai_catalog_flow, traits: [:flow]
     factory :ai_catalog_third_party_flow, traits: [:third_party_flow]
+    factory :ai_catalog_skill, traits: [:skill]
+    factory :ai_catalog_software_factory, traits: [:software_factory]
 
     trait :agent do
       item_type { 'agent' }
@@ -20,6 +22,18 @@ FactoryBot.define do
 
     trait :third_party_flow do
       item_type { 'third_party_flow' }
+    end
+
+    trait :skill do
+      item_type { 'skill' }
+      sequence(:name) { |n| "skill-#{n}" }
+      project
+      versions { build_list(:ai_catalog_skill_version, 1, item: nil, directory: name) }
+    end
+
+    trait :software_factory do
+      item_type { 'software_factory' }
+      project
     end
 
     trait :public do
@@ -42,6 +56,11 @@ FactoryBot.define do
       flow
       public # rubocop:disable Layout/EmptyLinesAroundAccessModifier -- false positive, this is a FactoryBot trait
       foundational_flow_reference { "fix_pipeline/v1" }
+    end
+
+    trait :risk_assessment_v1 do
+      with_foundational_flow_reference
+      foundational_flow_reference { "risk_assessment/v1" }
     end
 
     trait :with_released_version do

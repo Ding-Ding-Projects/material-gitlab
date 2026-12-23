@@ -1,4 +1,4 @@
-# @feature_category: duo_chat
+# @feature_category: chat_engine
 query getRuleContent($projectPath: ID!, $paths: [String!]!) {
   project(fullPath: $projectPath) {
     id

@@ -19,7 +19,7 @@ module Packages
       end
 
       def execute
-        return ERRORS[:unauthorized] unless user.can?(:create_package, project)
+        return ERRORS[:unauthorized] unless Ability.allowed?(user, :create_package, project)
 
         response = ERRORS[:failed_to_create_temporary_package]
 

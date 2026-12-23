@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::Chain::Utils::ChatAuthorizer, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Chain::Utils::ChatAuthorizer, feature_category: :chat_engine do
   shared_examples 'chat is authorized' do
     it 'returns true' do
       expect(authorizer.context(context: context).allowed?).to be(true)
@@ -212,14 +212,16 @@ RSpec.describe Gitlab::Llm::Chain::Utils::ChatAuthorizer, feature_category: :duo
     describe '.container' do
       shared_examples 'container authorizer' do
         before do
-          allow(user).to receive(:can?).with(:access_duo_features, container).and_return(duo_features_enabled)
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?)
+            .with(user, :access_duo_features, container).and_return(duo_features_enabled)
         end
 
         context 'when container has duo_features enabled' do
           let(:duo_features_enabled) { true }
 
           it "calls policy with the appropriate arguments" do
-            expect(user).to receive(:can?).with(:access_duo_entry_point)
+            expect(Ability).to receive(:allowed?).with(user, :access_duo_entry_point)
 
             authorizer.container(container: container, user: user)
           end
@@ -238,11 +240,6 @@ RSpec.describe Gitlab::Llm::Chain::Utils::ChatAuthorizer, feature_category: :duo
 
       context 'with a group' do
         let(:container) { create(:group) }
-
-        before do
-          allow(user).to receive(:can?).with(:update_organization, container.organization).and_call_original
-          allow(user).to receive(:can?).with(:admin_all_resources).and_call_original
-        end
 
         it_behaves_like 'container authorizer'
       end
@@ -270,8 +267,9 @@ RSpec.describe Gitlab::Llm::Chain::Utils::ChatAuthorizer, feature_category: :duo
       end
 
       context 'when resource container is authorized' do
-        it 'calls user.can? with the appropriate arguments' do
-          expect(user).to receive(:can?).with('read_issue', resource)
+        it 'calls Ability.allowed? with the appropriate arguments' do
+          allow(Ability).to receive(:allowed?).and_call_original
+          expect(Ability).to receive(:allowed?).with(user, 'read_issue', resource)
 
           authorizer.resource(resource: context.resource, user: context.current_user)
         end
@@ -730,8 +728,9 @@ RSpec.describe Gitlab::Llm::Chain::Utils::ChatAuthorizer, feature_category: :duo
       context 'when ai is enabled for self-managed' do
         include_context 'with duo features enabled and ai chat available for self-managed'
 
-        it 'calls user.can? with the appropriate arguments' do
-          expect(user).to receive(:can?).with('read_issue', resource)
+        it 'calls Ability.allowed? with the appropriate arguments' do
+          allow(Ability).to receive(:allowed?).and_call_original
+          expect(Ability).to receive(:allowed?).with(user, 'read_issue', resource)
 
           authorizer.resource(resource: context.resource, user: context.current_user)
         end

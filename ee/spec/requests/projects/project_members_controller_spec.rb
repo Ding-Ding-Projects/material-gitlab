@@ -41,6 +41,18 @@ RSpec.describe Projects::ProjectMembersController, feature_category: :groups_and
 
             expect(assigns(:pending_promotion_members_count)).to eq(2)
           end
+
+          context 'when read_project_member_invite is denied' do
+            before do
+              stub_ability(user, project, read_project_member_invite: false)
+            end
+
+            it 'does not assign @pending_promotion_members_count' do
+              make_request
+
+              expect(assigns(:pending_promotion_members_count)).to be_nil
+            end
+          end
         end
 
         context 'when user cannot admin project' do
@@ -100,6 +112,45 @@ RSpec.describe Projects::ProjectMembersController, feature_category: :groups_and
   end
 
   describe 'PUT /*namespace_id/:project_id/-/project_members/:id' do
+    context 'with member promotion management enabled' do
+      let_it_be_with_reload(:requester) { create(:project_member, :guest, project: project) }
+      let_it_be(:license) { create(:license, plan: License::ULTIMATE_PLAN) }
+
+      let(:params) { { project_member: { access_level: Gitlab::Access::MAINTAINER } } }
+
+      subject(:make_request) do
+        put namespace_project_project_member_path(namespace_id: group, project_id: project, id: requester),
+          params: params, xhr: true
+      end
+
+      before do
+        stub_application_setting(enable_member_promotion_management: true)
+        allow(License).to receive(:current).and_return(license)
+      end
+
+      context 'when the member is queued for approval' do
+        it 'indicates that the member was queued for approval' do
+          make_request
+
+          expect(requester.reload.human_access).to eq('Guest')
+          expect(response).to have_gitlab_http_status(:success)
+          expect(json_response).to include('enqueued' => true)
+        end
+      end
+
+      context 'when the member was promoted' do
+        it 'returns { using_license: true }' do
+          requester.update!(access_level: Gitlab::Access::REPORTER)
+
+          make_request
+
+          expect(requester.reload.human_access).to eq('Maintainer')
+          expect(response).to have_gitlab_http_status(:success)
+          expect(json_response['using_license']).to be_boolean
+        end
+      end
+    end
+
     context 'with block seat overages enabled', :saas do
       before_all do
         create(:gitlab_subscription, :ultimate, namespace: group, seats: 1)

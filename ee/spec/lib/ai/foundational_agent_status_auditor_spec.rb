@@ -159,6 +159,63 @@ RSpec.describe Ai::FoundationalAgentStatusAuditor, feature_category: :duo_agent_
         end
       end
 
+      context 'when the new statuses leave an agent out' do
+        using RSpec::Parameterized::TableSyntax
+
+        where(:previous_enabled, :default_enabled, :new_default_enabled, :change) do
+          nil   | true  | nil   | nil
+          true  | true  | nil   | nil
+          false | true  | nil   | 'from false to true'
+          nil   | true  | false | 'from true to false'
+          true  | true  | false | 'from true to false'
+          false | true  | false | nil
+          nil   | false | nil   | nil
+          true  | false | nil   | 'from true to false'
+          false | false | nil   | nil
+          nil   | false | true  | 'from false to true'
+          true  | false | true  | nil
+          false | false | true  | 'from false to true'
+        end
+
+        with_them do
+          let(:previous_statuses) { [{ reference: 'agent_1', enabled: previous_enabled }] }
+          let(:expected_messages) { Array(change).map { |text| "Changed foundational agent 'agent_1' status #{text}" } }
+
+          it 'compares the previous status with the default after the save' do
+            messages = []
+            allow(::Gitlab::Audit::Auditor).to receive(:audit) { |args| messages << args[:message] }
+
+            described_class.new(
+              current_user: user, scope: group,
+              previous_statuses: previous_statuses, new_statuses: [],
+              default_enabled: default_enabled, new_default_enabled: new_default_enabled
+            ).execute
+
+            expect(messages).to eq(expected_messages)
+          end
+        end
+      end
+
+      context 'when both previous and new have nil enabled and the default changes with the save' do
+        let(:previous_statuses) { [{ reference: 'agent_1', enabled: nil }] }
+        let(:new_statuses) { [{ reference: 'agent_1', enabled: nil }] }
+
+        it 'emits an audit event with the default before and after the save' do
+          expect(::Gitlab::Audit::Auditor).to receive(:audit).once.with(
+            hash_including(
+              name: 'foundational_agent_status_updated',
+              message: "Changed foundational agent 'agent_1' status from true to false"
+            )
+          )
+
+          described_class.new(
+            current_user: user, scope: group,
+            previous_statuses: previous_statuses, new_statuses: new_statuses,
+            default_enabled: true, new_default_enabled: false
+          ).execute
+        end
+      end
+
       context 'when default_enabled is not provided and scope responds to foundational_agents_default_enabled' do
         let(:previous_statuses) { [{ reference: 'agent_1', enabled: nil }] }
         let(:new_statuses) { [{ reference: 'agent_1', enabled: true }] }

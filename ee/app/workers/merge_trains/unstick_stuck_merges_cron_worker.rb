@@ -16,9 +16,11 @@ module MergeTrains
 
     def perform
       enqueued = Set.new
+      stuck_cars = 0
       in_lock(lease_key, ttl: LEASE_TTL, retries: 0) do
         ::MergeTrains::Car.stuck_cars.each_batch do |batch|
           batch.each do |car|
+            stuck_cars += 1
             key = [car.target_project_id, car.target_branch]
             next if enqueued.include?(key)
 
@@ -27,6 +29,8 @@ module MergeTrains
           end
         end
       end
+
+      log_hash_metadata_on_done(stuck_cars: stuck_cars)
     end
 
     private

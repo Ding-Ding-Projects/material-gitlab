@@ -18,7 +18,7 @@ module GitlabSubscriptions
 
     def render?
       return false unless ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
-      return false unless Ability.allowed?(user, :read_billing, namespace)
+      return false unless Ability.allowed?(user, :read_gitlab_subscription, namespace)
       return false unless ::GitlabSubscriptions::Trials.recently_expired?(namespace)
       return false if user.dismissed_callout_for_group?(feature_name: FEATURE_NAME, group: namespace)
 
@@ -47,7 +47,7 @@ module GitlabSubscriptions
         groupId: namespace.id,
         groupName: namespace.name,
         explorePlansPath: group_billings_path(namespace),
-        upgradeUrl: plan_purchase_url(find_plan(plans_data, ::Plan::PREMIUM)),
+        upgradeUrl: plan_purchase_url(find_plan(plans_data, ::GitlabSubscriptions::SystemDefined::Plan::PREMIUM)),
         purchaseCreditsUrl: ::Gitlab::Routing.url_helpers
           .subscription_portal_gitlab_com_purchase_credits_url(namespace.id),
         hasMonthlyCreditCommitment: monthly_commitment_purchased > 0,

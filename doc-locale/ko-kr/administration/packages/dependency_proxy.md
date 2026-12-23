@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Container Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Dependency Proxy 관리
 description: 자주 액세스하는 업스트림 아티팩트(컨테이너 이미지 및 패키지 포함)를 관리하기 위한 GitLab dependency proxy 관리자 가이드입니다.
 ---

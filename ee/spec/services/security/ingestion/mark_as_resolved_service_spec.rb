@@ -67,6 +67,18 @@ RSpec.describe Security::Ingestion::MarkAsResolvedService, :elastic, feature_cat
           expect(transition.detected).to be(false)
         end
 
+        it 'loads only the finding columns needed for the detection transitions' do
+          expect(::Vulnerabilities::DetectionTransitions::InsertService).to receive(:new)
+            .and_wrap_original do |original, findings, **kwargs|
+              loaded_columns = findings.map { |finding| finding.attribute_names & Vulnerabilities::Finding.column_names }
+              expect(loaded_columns).to contain_exactly(match_array(%w[id project_id vulnerability_id]))
+
+              original.call(findings, **kwargs)
+            end
+
+          command.execute
+        end
+
         context 'when there is a no longer detected vulnerability' do
           let_it_be_with_reload(:no_longer_detected) do
             SecApplicationRecord.feature_flagged_transaction_for(project) do
@@ -297,6 +309,41 @@ RSpec.describe Security::Ingestion::MarkAsResolvedService, :elastic, feature_cat
         expect_vulnerability_not_to_be_resolved(vulnerability.reload)
       end
 
+      context 'when an empty SARIF run covers multiple report types' do
+        let(:command) do
+          described_class.new(pipeline, scanner, [], tracked_context, %w[sast dependency_scanning])
+        end
+
+        let_it_be(:sast_vulnerability) do
+          SecApplicationRecord.feature_flagged_transaction_for(project) do
+            create(:vulnerability, :sast, :with_scanner, :with_read, project: project,
+              present_on_default_branch: true, resolved_on_default_branch: false, scanner: scanner)
+          end
+        end
+
+        let_it_be(:dependency_vulnerability) do
+          SecApplicationRecord.feature_flagged_transaction_for(project) do
+            create(:vulnerability, :dependency_scanning, :with_scanner, :with_read, project: project,
+              present_on_default_branch: true, resolved_on_default_branch: false, scanner: scanner)
+          end
+        end
+
+        let_it_be(:container_vulnerability) do
+          SecApplicationRecord.feature_flagged_transaction_for(project) do
+            create(:vulnerability, :container_scanning, :with_scanner, :with_read, project: project,
+              present_on_default_branch: true, resolved_on_default_branch: false, scanner: scanner)
+          end
+        end
+
+        it 'resolves earlier findings from the same scanner across the inferred types only', :aggregate_failures do
+          command.execute
+
+          expect_vulnerability_to_be_resolved(sast_vulnerability.reload)
+          expect_vulnerability_to_be_resolved(dependency_vulnerability.reload)
+          expect_vulnerability_not_to_be_resolved(container_vulnerability.reload)
+        end
+      end
+
       context 'when only vulnerabilities requiring manual resolution exist and none are secret detection' do
         let_it_be(:generic_vulnerability) do
           SecApplicationRecord.feature_flagged_transaction_for(project) do
@@ -367,12 +414,113 @@ RSpec.describe Security::Ingestion::MarkAsResolvedService, :elastic, feature_cat
             expect_vulnerability_not_to_be_resolved(vulnerability.reload)
           end
 
-          it 'creates a RepresentationInformation record with removed_from_code set to true' do
+          it 'does not mark the vulnerability as removed from code when only some commits were scanned' do
             command.execute
 
-            representation_info = vulnerability.representation_information
-            expect(representation_info).to be_present
-            expect(representation_info.removed_from_code).to be(true)
+            expect(vulnerability.reload.representation_information).to be_nil
+          end
+
+          context 'when the report comes from a full secret detection scan' do
+            let(:command) do
+              described_class.new(pipeline, scanner, ingested_ids, tracked_context, full_secret_detection_scan: true)
+            end
+
+            it 'creates a RepresentationInformation record with removed_from_code set to true' do
+              command.execute
+
+              representation_info = vulnerability.reload.representation_information
+              expect(representation_info).to be_present
+              expect(representation_info.removed_from_code).to be(true)
+            end
+          end
+        end
+      end
+
+      context 'when the scan only reviewed some files' do
+        let(:command) do
+          described_class.new(pipeline, scanner, ingested_ids, tracked_context, reviewed_files: reviewed_files)
+        end
+
+        let(:reviewed_files) { ['reviewed.rb'] }
+
+        let_it_be_with_reload(:in_set) { create_vulnerability_in_file('reviewed.rb') }
+        let_it_be_with_reload(:out_of_set) { create_vulnerability_in_file('other.rb') }
+
+        def create_vulnerability_in_file(file)
+          SecApplicationRecord.feature_flagged_transaction_for(project) do
+            create(:vulnerability, :sast, :with_scanner, :with_read, :with_finding,
+              project: project, present_on_default_branch: true, resolved_on_default_branch: false, scanner: scanner
+            ).tap { |vulnerability| vulnerability.finding.update!(location: { 'file' => file }) }
+          end
+        end
+
+        it 'resolves only vulnerabilities in the reviewed files' do
+          command.execute
+
+          expect_vulnerability_to_be_resolved(in_set.reload)
+          expect_vulnerability_not_to_be_resolved(out_of_set.reload)
+        end
+
+        context 'when the finding path has a leading ./' do
+          let_it_be_with_reload(:dot_slash) { create_vulnerability_in_file('./reviewed.rb') }
+
+          it 'matches it against the reviewed file' do
+            command.execute
+
+            expect_vulnerability_to_be_resolved(dot_slash.reload)
+          end
+        end
+
+        context 'when the reviewed file entry has a leading ./ or /' do
+          let(:reviewed_files) { ['./reviewed.rb', '/other.rb'] }
+
+          it 'matches findings stored without the prefix' do
+            command.execute
+
+            expect_vulnerability_to_be_resolved(in_set.reload)
+            expect_vulnerability_to_be_resolved(out_of_set.reload)
+          end
+        end
+
+        it 'logs only counts of the candidates kept and skipped' do
+          expect(Gitlab::AppJsonLogger).to receive(:info).with(
+            Labkit::Fields::CLASS_NAME => described_class.name,
+            message: 'Narrowed auto-resolve candidates to reviewed files',
+            Labkit::Fields::GL_PROJECT_ID => project.id,
+            scanner_external_id: scanner.external_id,
+            candidate_count: 2,
+            kept_count: 1,
+            skipped_count: 1
+          )
+
+          command.execute
+        end
+
+        context 'when reviewed_files is nil' do
+          let(:reviewed_files) { nil }
+
+          it 'does not log the narrowing' do
+            expect(Gitlab::AppJsonLogger).not_to receive(:info)
+
+            command.execute
+          end
+
+          it 'resolves vulnerabilities in every file' do
+            command.execute
+
+            expect_vulnerability_to_be_resolved(in_set.reload)
+            expect_vulnerability_to_be_resolved(out_of_set.reload)
+          end
+        end
+
+        context 'when reviewed_files is empty' do
+          let(:reviewed_files) { [] }
+
+          it 'resolves nothing' do
+            command.execute
+
+            expect_vulnerability_not_to_be_resolved(in_set.reload)
+            expect_vulnerability_not_to_be_resolved(out_of_set.reload)
           end
         end
       end
@@ -461,6 +609,24 @@ RSpec.describe Security::Ingestion::MarkAsResolvedService, :elastic, feature_cat
             command.execute
 
             expect_vulnerability_to_be_resolved(cvs_cs_vulnerability.reload)
+            expect_vulnerability_not_to_be_resolved(cvs_ds_vulnerability.reload)
+          end
+        end
+
+        context 'when an empty SARIF run comes from a Container Scanning scanner' do
+          let_it_be(:scanner) do
+            create(:vulnerabilities_scanner, project: project, name: 'CS scanner', external_id: 'trivy')
+          end
+
+          let(:command) do
+            described_class.new(pipeline, scanner, ingested_ids, tracked_context,
+              Security::Ingestion::IngestReportsService::SARIF_INFERRED_REPORT_TYPES)
+          end
+
+          it 'does not resolve CVS vulnerabilities', :aggregate_failures do
+            command.execute
+
+            expect_vulnerability_not_to_be_resolved(cvs_cs_vulnerability.reload)
             expect_vulnerability_not_to_be_resolved(cvs_ds_vulnerability.reload)
           end
         end

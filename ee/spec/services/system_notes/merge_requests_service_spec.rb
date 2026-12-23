@@ -77,6 +77,23 @@ RSpec.describe SystemNotes::MergeRequestsService, feature_category: :code_review
     end
   end
 
+  describe '#override_removed_by_requested_changes' do
+    subject(:override_removed_note) do
+      described_class
+        .new(noteable: noteable, container: project, author: author)
+        .override_removed_by_requested_changes
+    end
+
+    it_behaves_like 'a system note' do
+      let(:action) { 'override' }
+    end
+
+    it 'sets the note text' do
+      expect(override_removed_note.note)
+        .to eq('removed the bypass on this merge request because changes were requested')
+    end
+  end
+
   describe '#duo_code_review_started' do
     subject(:duo_code_review_started) do
       described_class

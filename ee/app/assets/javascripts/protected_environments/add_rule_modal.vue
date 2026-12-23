@@ -5,6 +5,7 @@ import { __ } from '~/locale';
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
 
 export default {
+  name: 'AddRuleModal',
   components: {
     GlModal,
   },
@@ -45,8 +46,8 @@ export default {
     @primary="$emit('save-rule')"
     @change="$emit('change', $event)"
   >
-    <template v-if="glSlots()['add-rule-form']" #default
-      ><slot name="add-rule-form"></slot
-    ></template>
+    <template v-if="glSlots()['add-rule-form']" #default>
+      <slot name="add-rule-form" />
+    </template>
   </gl-modal>
 </template>

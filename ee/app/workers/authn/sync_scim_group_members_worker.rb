@@ -35,6 +35,8 @@ module Authn
       return if user_ids.empty? && operation_type != 'replace'
 
       ApplicationRecord.transaction do
+        lock_linked_groups
+
         case operation_type.to_s
         when 'add'
           process_add_members
@@ -49,6 +51,15 @@ module Authn
     private
 
     attr_reader :scim_group_uid, :user_ids, :cache_service
+
+    # Adding a member or changing their role locks the group until this transaction commits. Taking every
+    # group's lock up front in id order stops two jobs that share groups from deadlocking. The flag is
+    # checked per group so this matches the groups that member creation will lock later.
+    def lock_linked_groups
+      Group.id_in(group_links.map(&:group_id)).sort_by(&:id).each do |group|
+        Member.lock_source(group) if Feature.enabled?(:lock_member_creation, group)
+      end
+    end
 
     def process_add_members
       cache_service.add_users(user_ids)
@@ -164,8 +175,10 @@ module Authn
       end
     end
 
+    # Only links to the group being managed are passed. Groups::SyncService adds the user to every group in
+    # its links, so passing links to other groups would change, and lock, groups this job didn't lock up front.
     def sync_user_group_membership(group, user, batch_data)
-      retained_group_links = get_user_retained_group_links(user, batch_data)
+      retained_group_links = get_user_retained_group_links(user, batch_data).select { |link| link.group_id == group.id }
 
       ::Groups::SyncService.new(
         group,

@@ -3,7 +3,6 @@
 module MergeRequests
   class ComplianceViolation < ApplicationRecord
     include BulkInsertSafe
-    include EachBatch
     include FromUnion
 
     self.table_name = 'merge_requests_compliance_violations'
@@ -11,13 +10,11 @@ module MergeRequests
     enum :reason, ::Enums::MergeRequests::ComplianceViolation.reasons
     enum :severity_level, ::Enums::MergeRequests::ComplianceViolation.severity_levels
 
-    scope :with_violating_user, -> { preload(:violating_user) }
     scope :with_merge_requests, -> { preload(merge_request: [{ target_project: :namespace }, { metrics: :merged_by }]) }
     scope :join_merge_requests, -> { with_merge_requests.joins(:merge_request) }
     scope :join_projects, -> { with_merge_requests.joins(merge_request: { target_project: :namespace }) }
     scope :join_metrics, -> { with_merge_requests.joins(merge_request: :metrics) }
 
-    scope :by_approved_by_committer, -> { where(reason: ::Gitlab::ComplianceManagement::Violations::ApprovedByCommitter::REASON) }
     scope :by_group, ->(group) { join_projects.where(merge_requests: { projects: { namespace_id: group.self_and_descendants } }) }
     scope :by_projects, ->(project_ids) { join_merge_requests.where(merge_requests: { target_project_id: project_ids }) }
     scope :merged_before, ->(date) { where("merged_at <= ?", date.end_of_day) }
@@ -42,19 +39,6 @@ module MergeRequests
       }
     validates :reason, presence: true
     validates :severity_level, presence: true
-
-    # The below violations need to either ignore or handle their errors to help prevent the merge process failing
-    VIOLATIONS = [
-      ::Gitlab::ComplianceManagement::Violations::ApprovedByMergeRequestAuthor,
-      ::Gitlab::ComplianceManagement::Violations::ApprovedByCommitter,
-      ::Gitlab::ComplianceManagement::Violations::ApprovedByInsufficientUsers
-    ].freeze
-
-    def self.process_merge_request(merge_request)
-      VIOLATIONS.each do |violation_check|
-        violation_check.new(merge_request).execute
-      end
-    end
 
     def self.sort_by_attribute(sort_option)
       case sort_option

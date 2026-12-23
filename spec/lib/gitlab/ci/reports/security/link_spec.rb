@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Ci::Reports::Security::Link do
+RSpec.describe Gitlab::Ci::Reports::Security::Link, feature_category: :vulnerability_management do
   subject(:security_link) { described_class.new(name: 'CVE-2020-0202', url: 'https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2020-0202') }
 
   describe '#initialize' do

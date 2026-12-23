@@ -45,19 +45,24 @@ describe('MetricsTable', () => {
   });
 
   describe('label', () => {
-    it.each([
+    describe.each([
       ['Sum', '#6699cc'],
       ['Gauge', '#cd5b45'],
       ['Histogram', '#009966'],
       ['ExponentialHistogram', '#ed9121'],
       ['unknown', '#808080'],
-    ])('sets the proper label when metric type is %s', (type, expectedColor) => {
-      mountComponent({
-        metrics: [{ name: 'a metric', description: 'a description', type, attributes: [] }],
+    ])('when metric type is %s', (type, expectedColor) => {
+      beforeEach(() => {
+        mountComponent({
+          metrics: [{ name: 'a metric', description: 'a description', type, attributes: [] }],
+        });
       });
-      const label = wrapper.findComponent(GlLabel);
-      expect(label.props('backgroundColor')).toBe(expectedColor);
-      expect(label.props('title')).toBe(type);
+
+      it('sets the proper label', () => {
+        const label = wrapper.findComponent(GlLabel);
+        expect(label.props('backgroundColor')).toBe(expectedColor);
+        expect(label.props('title')).toBe(type);
+      });
     });
   });
 
@@ -73,10 +78,10 @@ describe('MetricsTable', () => {
           metrics: [{ name: 'a metric', description: 'a description', type: 'Sum', attributes }],
         });
 
-        expect(wrapper.find(`[data-testid="metric-attributes"]`).text()).toMatchInterpolatedText(
+        expect(wrapper.findByTestId('metric-attributes').text()).toMatchInterpolatedText(
           expectedAttributes,
         );
-        const tooltipWrapper = wrapper.find(`[data-testid="metric-attributes-tooltip"]`);
+        const tooltipWrapper = wrapper.findByTestId('metric-attributes-tooltip');
         if (!expectedTooltip) {
           expect(tooltipWrapper.exists()).toBe(false);
         } else {

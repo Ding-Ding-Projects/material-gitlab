@@ -4,8 +4,11 @@ module API
   module Ci
     class JobArtifacts < ::API::Base
       include PaginationParams
+      include APIGuard
 
       helpers ::API::Helpers::ProjectStatsRefreshConflictsHelpers
+
+      allow_access_with_scope :ai_workflows, if: ->(request) { request.get? || request.head? }
 
       before { authenticate_non_get! }
 
@@ -17,27 +20,37 @@ module API
           authorize_read_builds!
         end
 
-        def audit_download(build, filename); end
+        def audit_download(build, filename, artifact: nil); end
 
-        # Returns a strong ETag derived from the archive's sha256 (and an
+        # Returns a strong ETag derived from the artifact's sha256 (and an
         # optional entry path, for the raw file endpoints), or nil when no
         # sha256 is available. Passed to the presenter helpers via the
         # `etag:` kwarg. See gitlab-org/gitlab#371991.
-        def artifact_etag(build, path: nil)
-          archive = build&.job_artifacts_archive
-          return unless archive&.file_sha256
+        def artifact_etag(artifact, path: nil)
+          return unless artifact&.file_sha256
 
-          digest = path ? Digest::SHA256.hexdigest("#{archive.file_sha256}:#{path}") : archive.file_sha256
+          digest = path ? Digest::SHA256.hexdigest("#{artifact.file_sha256}:#{path}") : artifact.file_sha256
           %("#{digest}")
         end
       end
 
       params do
-        requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+        requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
       end
       resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
         desc 'Retrieve job artifacts' do
-          detail 'Retrieves the artifacts archive for the latest successful job on a specified branch or tag.'
+          detail 'Retrieves the artifacts archive for the latest successful job on a specified branch or tag. The ' \
+            'latest successful pipeline is determined by its creation time. The start or end time of individual ' \
+            'jobs does not affect which pipeline is the latest. When `search_recent_successful_pipelines` is ' \
+            '`true`, the search includes up to 100 recent successful pipelines for the ref. Otherwise, for parent ' \
+            'and child pipelines, artifacts are searched in hierarchical order from parent to child. If both ' \
+            'parent and child pipelines have a job with the same name, the artifact from the parent pipeline is ' \
+            'returned. The pipeline must have completed with a `success` status, so any manual jobs in it must ' \
+            'either complete successfully or have `allow_failure: true` set. ' \
+            'On GitLab.com, the request might redirect through a CDN, so clients must follow redirects, for example ' \
+            'with the cURL `--location` option.'
+          produces %w[application/octet-stream]
+          success code: 200
           failure [
             { code: 401, message: 'Unauthorized' },
             { code: 403, message: 'Forbidden' },
@@ -47,13 +60,19 @@ module API
         end
         params do
           requires :ref_name, type: String,
-            desc: 'Branch or tag name in repository. `HEAD` or `SHA` references are not supported.'
-          requires :job,      type: String, desc: 'The name of the job.'
+            desc: 'Branch or tag name in the repository. `HEAD` or SHA references are not supported. For merge ' \
+                  'request pipelines, use `refs/merge-requests/:iid/head` instead of the branch name. For merged ' \
+                  'results pipelines, use `refs/merge-requests/:iid/merge`. For merge train pipelines, use ' \
+                  '`refs/merge-requests/:iid/train`.'
+          requires :job,      type: String, desc: 'Name of the job.'
           optional :job_token, type: String,
-            desc: 'To be used with triggers for multi-project pipelines, ' \
-                  'available only on Premium and Ultimate tiers.'
+            desc: 'CI/CD job token for multi-project pipelines. Premium and Ultimate only.'
           optional :search_recent_successful_pipelines, type: Boolean, default: false,
-            desc: 'Search across recent successful pipelines instead of just the latest one.'
+            desc: 'If `true`, searches across recent successful pipelines instead of just the latest one. ' \
+                  '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/515864) in GitLab 18.7.'
+          optional :download_mode, type: String, values: %w[proxy direct],
+            desc: 'Requested download transfer mode (`proxy` or `direct`). Only honored when allowed by the ' \
+                  'object storage configuration.'
         end
         route_setting :authentication, job_token_allowed: true
         route_setting :authorization, job_token_policies: :read_jobs,
@@ -72,7 +91,8 @@ module API
 
             not_found!('Job') unless latest_build
           else
-            latest_build = user_project.latest_successful_build_for_ref!(params[:job], params[:ref_name])
+            latest_build = ::Ci::ProjectPipelines.new(user_project)
+              .build_with_artifacts_in_latest_successful_pipeline!(name: params[:job], ref: params[:ref_name])
           end
 
           authorize_read_job_artifacts!(latest_build)
@@ -80,29 +100,42 @@ module API
           not_found! unless latest_build.artifacts_file&.exists?
 
           audit_download(latest_build, latest_build.artifacts_file.filename)
-          present_artifacts_file!(latest_build.artifacts_file, etag: artifact_etag(latest_build))
+          present_artifacts_file!(latest_build.artifacts_file, etag: artifact_etag(latest_build.job_artifacts_archive))
         end
 
         desc 'Download a specific file from artifacts archive from a ref' do
-          detail 'This feature was introduced in GitLab 11.5'
+          detail 'Downloads a single file from the artifacts of the latest successful job on a specified branch or ' \
+            'tag. The file is extracted from the archive and streamed to the client. When ' \
+            '`search_recent_successful_pipelines` is `true`, the search includes up to 100 recent successful ' \
+            'pipelines for the ref. Otherwise, for parent and child pipelines, artifacts are searched in ' \
+            'hierarchical order from parent to child. If both parent and child pipelines have a job with the same ' \
+            'name, the artifact from the parent pipeline is returned. The pipeline must have completed with a ' \
+            '`success` status, so any manual jobs in it must either complete successfully or have ' \
+            '`allow_failure: true` set. ' \
+            'On GitLab.com, the request might redirect through a CDN, so clients must follow redirects, for example ' \
+            'with the cURL `--location` option. This feature was introduced in GitLab 11.5'
           failure [
             { code: 400, message: 'Bad request' },
             { code: 401, message: 'Unauthorized' },
             { code: 403, message: 'Forbidden' },
             { code: 404, message: 'Not found' }
           ]
+          success code: 200
           tags ['job_artifacts']
         end
         params do
           requires :ref_name, type: String,
-            desc: 'Branch or tag name in repository. `HEAD` or `SHA` references are not supported.'
-          requires :job, type: String, desc: 'The name of the job.'
+            desc: 'Branch or tag name in the repository. `HEAD` or SHA references are not supported. For merge ' \
+                  'request pipelines, use `refs/merge-requests/:iid/head` instead of the branch name. For merged ' \
+                  'results pipelines, use `refs/merge-requests/:iid/merge`. For merge train pipelines, use ' \
+                  '`refs/merge-requests/:iid/train`.'
+          requires :job, type: String, desc: 'Name of the job.'
           requires :artifact_path, type: String, desc: 'Path to a file inside the artifacts archive.'
           optional :job_token, type: String,
-            desc: 'To be used with triggers for multi-project pipelines, ' \
-                  'available only on Premium and Ultimate tiers.'
+            desc: 'CI/CD job token for multi-project pipelines. Premium and Ultimate only.'
           optional :search_recent_successful_pipelines, type: Boolean, default: false,
-            desc: 'Search across recent successful pipelines instead of just the latest one.'
+            desc: 'If `true`, searches across recent successful pipelines instead of just the latest one. ' \
+                  '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/515864) in GitLab 18.9.'
         end
         route_setting :authentication, job_token_allowed: true
         route_setting :authorization, job_token_policies: :read_jobs,
@@ -122,7 +155,8 @@ module API
 
             not_found!('Job') unless build
           else
-            build = user_project.latest_successful_build_for_ref!(params[:job], params[:ref_name])
+            build = ::Ci::ProjectPipelines.new(user_project)
+              .build_with_artifacts_in_latest_successful_pipeline!(name: params[:job], ref: params[:ref_name])
           end
 
           authorize_read_job_artifacts!(build)
@@ -132,12 +166,23 @@ module API
 
           bad_request! unless path.valid?
 
-          send_artifacts_entry(build.artifacts_file, path, etag: artifact_etag(build, path: params[:artifact_path]))
+          send_artifacts_entry(
+            build.artifacts_file,
+            path,
+            etag: artifact_etag(build.job_artifacts_archive, path: params[:artifact_path])
+          )
         end
 
-        desc 'Download the artifacts archive from a job' do
-          detail 'This feature was introduced in GitLab 8.5'
+        desc 'Download an artifact from a job' do
+          detail 'Downloads the artifacts archive of a specified job. To download a specific report file, such as ' \
+            'JUnit test results, use the `file_type` attribute. ' \
+            'On GitLab.com, the request might redirect through a CDN, so clients must follow redirects, for example ' \
+            'with the cURL `--location` option. This feature was introduced in GitLab 8.5. ' \
+            'The `file_type` attribute was added in GitLab 19.4.'
+          produces %w[application/octet-stream]
+          success code: 200
           failure [
+            { code: 400, message: 'Bad request' },
             { code: 401, message: 'Unauthorized' },
             { code: 403, message: 'Forbidden' },
             { code: 404, message: 'Not found' }
@@ -145,10 +190,19 @@ module API
           tags ['job_artifacts']
         end
         params do
-          requires :job_id, type: Integer, desc: 'The ID of a job'
+          requires :job_id, type: Integer, desc: 'ID of the job.'
+          optional :file_type, type: String, default: 'archive',
+            values: ::Enums::Ci::JobArtifact.downloadable_types,
+            desc: 'Type of artifact to download. Set a specific report type to download that report file directly ' \
+                  'instead of the full artifacts archive. `performance` and `browser_performance` share a report ' \
+                  'group. If the job uploaded both, the requested type is returned, and if it uploaded only one, ' \
+                  'that artifact is returned whichever type was requested. ' \
+                  '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/35805) in GitLab 19.4.'
           optional :job_token, type: String,
-            desc: 'To be used with triggers for multi-project pipelines, ' \
-                  'available only on Premium and Ultimate tiers.'
+            desc: 'CI/CD job token for multi-project pipelines. Premium and Ultimate only.'
+          optional :download_mode, type: String, values: %w[proxy direct],
+            desc: 'Requested download transfer mode (`proxy` or `direct`). Only honored when allowed by the ' \
+                  'object storage configuration.'
         end
         route_setting :authentication, job_token_allowed: true
         route_setting :authorization, job_token_policies: :read_jobs,
@@ -158,12 +212,21 @@ module API
 
           build = find_build!(params[:job_id])
           authorize_read_job_artifacts!(build)
-          audit_download(build, build.artifacts_file.filename) if build.artifacts_file
-          present_artifacts_file!(build.artifacts_file, etag: artifact_etag(build))
+
+          job_artifact = build.artifact_for_type(params[:file_type])
+
+          # The build-level check above reads the archive's accessibility, so
+          # non-archive types need their own check to honor per-artifact
+          # accessibility. Skipped when absent, to keep returning 404 not 403.
+          authorize!(:read_job_artifacts, job_artifact) if job_artifact
+
+          audit_download(build, job_artifact.file.filename, artifact: job_artifact) if job_artifact
+          present_artifacts_file!(job_artifact&.file, etag: artifact_etag(job_artifact))
         end
 
         desc 'List all files in an artifacts archive' do
-          detail 'Lists all files in a specified artifacts archive without extracting them.'
+          detail 'Lists all files and directories in a specified artifacts archive. It reads the artifact metadata ' \
+            'without extracting the archive. This feature was introduced in GitLab 18.8.'
           success code: 200, model: Entities::Ci::JobArtifactEntry
           is_array true
           failure [
@@ -174,12 +237,12 @@ module API
           tags %w[job_artifacts]
         end
         params do
-          requires :job_id, type: Integer, desc: 'ID of a job',
+          requires :job_id, type: Integer, desc: 'ID of the job.',
             documentation: { example: 42 }
           optional :path, type: String, default: '',
-            desc: 'Path to browse in the artifacts archive. Defaults to root directory.',
+            desc: 'Path to browse in the artifacts archive. Defaults to the root directory.',
             documentation: { example: 'coverage/reports' }
-          optional :recursive, type: Boolean, default: false, desc: 'If `true`, return all entries recursively.',
+          optional :recursive, type: Boolean, default: false, desc: 'If `true`, returns all entries recursively.',
             documentation: { example: false }
           optional :job_token, type: String,
             desc: 'CI/CD job token for multi-project pipelines. ' \
@@ -204,26 +267,29 @@ module API
           entry = build.artifacts_metadata_entry(directory, recursive: params[:recursive])
           not_found!('Path') unless entry.exists?
 
-          entries = params[:recursive] ? entry.children : entry.directories(parent: false) + entry.files
+          entries = params[:recursive] ? entry.descendants : entry.directories(parent: false) + entry.files
           present paginate(::Kaminari.paginate_array(entries)), with: Entities::Ci::JobArtifactEntry
         end
 
         desc 'Download a specific file from artifacts archive' do
-          detail 'This feature was introduced in GitLab 10.0'
+          detail 'Downloads a single file from the artifacts of a specified job. The file is extracted from the ' \
+            'archive and streamed to the client. ' \
+            'On GitLab.com, the request might redirect through a CDN, so clients must follow redirects, for example ' \
+            'with the cURL `--location` option. This feature was introduced in GitLab 10.0'
           failure [
             { code: 400, message: 'Bad request' },
             { code: 401, message: 'Unauthorized' },
             { code: 403, message: 'Forbidden' },
             { code: 404, message: 'Not found' }
           ]
+          success code: 200
           tags ['job_artifacts']
         end
         params do
-          requires :job_id, type: Integer, desc: 'The ID of a job'
+          requires :job_id, type: Integer, desc: 'ID of the job.'
           requires :artifact_path, type: String, desc: 'Path to a file inside the artifacts archive.'
           optional :job_token, type: String,
-            desc: 'To be used with triggers for multi-project pipelines, ' \
-                  'available only on Premium and Ultimate tiers.'
+            desc: 'CI/CD job token for multi-project pipelines. Premium and Ultimate only.'
         end
         route_setting :authentication, job_token_allowed: true
         route_setting :authorization, job_token_policies: :read_jobs,
@@ -250,7 +316,7 @@ module API
           legacy_send_artifacts_entry(
             build.artifacts_file,
             path,
-            etag: artifact_etag(build, path: params[:artifact_path])
+            etag: artifact_etag(build.job_artifacts_archive, path: params[:artifact_path])
           )
         end
 
@@ -266,7 +332,7 @@ module API
           tags ['job_artifacts']
         end
         params do
-          requires :job_id, type: Integer, desc: 'The ID of a job'
+          requires :job_id, type: Integer, desc: 'ID of the job.'
         end
         route_setting :authorization, permissions: :preserve_job_artifact, boundary_type: :project
         post ':id/jobs/:job_id/artifacts/keep' do
@@ -281,7 +347,9 @@ module API
         end
 
         desc 'Delete job artifacts' do
-          detail 'Deletes job artifacts from a specified job in a project.'
+          detail 'Deletes job artifacts from a specified job in a project. This includes archived files, metadata, ' \
+            'and report artifacts such as JUnit reports. The job log is not deleted. Artifacts cannot be recovered ' \
+            'after deletion. You must have the Maintainer or Owner role for the project.'
           success code: 204
           failure [
             { code: 401, message: 'Unauthorized' },
@@ -291,7 +359,7 @@ module API
           tags ['job_artifacts']
         end
         params do
-          requires :job_id, type: Integer, desc: 'The ID of a job'
+          requires :job_id, type: Integer, desc: 'ID of the job.'
         end
         route_setting :authorization, permissions: :delete_job_artifact, boundary_type: :project
         delete ':id/jobs/:job_id/artifacts' do
@@ -301,13 +369,19 @@ module API
 
           reject_if_build_artifacts_size_refreshing!(build.project)
 
-          ::Ci::JobArtifacts::DeleteService.new(build).execute
+          ::Ci::JobArtifacts::DeleteService.new(build, current_user: current_user).execute
 
           status :no_content
         end
 
         desc 'Delete all job artifacts in a project' do
-          detail 'Deletes job artifacts from all jobs in a specified project.'
+          detail 'Deletes job artifacts that are eligible for deletion from all jobs in a specified project. By ' \
+            'default, artifacts from the most recently completed pipeline and the most recent successful pipeline ' \
+            'for each ref are kept, regardless of expiration. The request sets the expiry of all deletable job ' \
+            'artifacts to the current time. The files are then deleted by the regular cleanup of expired job ' \
+            'artifacts, which runs asynchronously on a schedule, so deletion might take a short time. Job logs are ' \
+            'never deleted. Artifacts cannot be recovered after deletion. You must have the Maintainer or Owner ' \
+            'role for the project.'
           success code: 202
           failure [
             { code: 401, message: 'Unauthorized' },

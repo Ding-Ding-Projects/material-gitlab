@@ -26,10 +26,14 @@ describe('TestRunStatusBadge', () => {
   const findBadge = () => wrapper.findComponent(GlBadge);
 
   describe('when no test run exists', () => {
-    it('does not render badge when testRun is null', () => {
-      createComponent();
+    describe('when testRun is null', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findBadge().exists()).toBe(false);
+      it('does not render badge', () => {
+        expect(findBadge().exists()).toBe(false);
+      });
     });
   });
 
@@ -66,210 +70,260 @@ describe('TestRunStatusBadge', () => {
   });
 
   describe('subscription', () => {
-    it.each(['RUNNING', 'PENDING'])('subscribes when test run is in %s state', (state) => {
-      const subscriptionHandler = jest.fn().mockResolvedValue({});
-      createComponent({
-        testRun: { id: TEST_RUN_ID, state, completed: false },
-        subscriptionHandler,
+    describe.each(['RUNNING', 'PENDING'])('when test run is in %s state', (state) => {
+      let subscriptionHandler;
+
+      beforeEach(() => {
+        subscriptionHandler = jest.fn().mockResolvedValue({});
+        createComponent({
+          testRun: { id: TEST_RUN_ID, state, completed: false },
+          subscriptionHandler,
+        });
       });
 
-      expect(subscriptionHandler).toHaveBeenCalledWith({ testRunId: TEST_RUN_ID });
+      it('subscribes', () => {
+        expect(subscriptionHandler).toHaveBeenCalledWith({ testRunId: TEST_RUN_ID });
+      });
     });
 
-    it('does not subscribe when test run is completed', () => {
-      const subscriptionHandler = jest.fn();
-      createComponent({
-        testRun: { id: TEST_RUN_ID, state: 'COMPLETE', completed: true },
-        subscriptionHandler,
+    describe('when test run is completed', () => {
+      let subscriptionHandler;
+
+      beforeEach(() => {
+        subscriptionHandler = jest.fn();
+
+        createComponent({
+          testRun: { id: TEST_RUN_ID, state: 'COMPLETE', completed: true },
+          subscriptionHandler,
+        });
       });
 
-      expect(subscriptionHandler).not.toHaveBeenCalled();
+      it('does not subscribe', () => {
+        expect(subscriptionHandler).not.toHaveBeenCalled();
+      });
     });
 
-    it('does not subscribe when there is no test run', () => {
-      const subscriptionHandler = jest.fn();
-      createComponent({ testRun: null, subscriptionHandler });
+    describe('when there is no test run', () => {
+      let subscriptionHandler;
 
-      expect(subscriptionHandler).not.toHaveBeenCalled();
-    });
+      beforeEach(() => {
+        subscriptionHandler = jest.fn();
 
-    it('re-subscribes and updates badge when a new run starts after a previous run completed', async () => {
-      const RUN_1_ID = 'gid://gitlab/Security::ScheduledPipelineExecutionPolicyTestRun/1';
-      const RUN_2_ID = 'gid://gitlab/Security::ScheduledPipelineExecutionPolicyTestRun/2';
-
-      let resolveSubscription;
-      const subscriptionHandler = jest.fn().mockReturnValue(
-        new Promise((resolve) => {
-          resolveSubscription = resolve;
-        }),
-      );
-
-      createComponent({
-        testRun: { id: RUN_1_ID, state: 'RUNNING', completed: false },
-        subscriptionHandler,
+        createComponent({ testRun: null, subscriptionHandler });
       });
 
-      // Run 1 completes via subscription
-      resolveSubscription({
-        data: {
-          securityPolicyScheduleTestRunUpdated: {
-            id: RUN_1_ID,
-            state: 'COMPLETE',
-            completed: true,
-            startedAt: '2024-01-01T00:00:00Z',
-            finishedAt: '2024-01-01T00:05:00Z',
-            duration: 300,
-            errorMessage: null,
-            project: { id: 'gid://gitlab/Project/1', fullPath: 'group/project', name: 'Project' },
+      it('does not subscribe', () => {
+        expect(subscriptionHandler).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when a new run starts after a previous run completed', () => {
+      let RUN_2_ID;
+      let subscriptionHandler;
+
+      beforeEach(async () => {
+        const RUN_1_ID = 'gid://gitlab/Security::ScheduledPipelineExecutionPolicyTestRun/1';
+
+        RUN_2_ID = 'gid://gitlab/Security::ScheduledPipelineExecutionPolicyTestRun/2';
+
+        let resolveSubscription;
+
+        subscriptionHandler = jest.fn().mockReturnValue(
+          new Promise((resolve) => {
+            resolveSubscription = resolve;
+          }),
+        );
+
+        createComponent({
+          testRun: { id: RUN_1_ID, state: 'RUNNING', completed: false },
+          subscriptionHandler,
+        });
+
+        // Run 1 completes via subscription
+        resolveSubscription({
+          data: {
+            securityPolicyScheduleTestRunUpdated: {
+              id: RUN_1_ID,
+              state: 'COMPLETE',
+              completed: true,
+              startedAt: '2024-01-01T00:00:00Z',
+              finishedAt: '2024-01-01T00:05:00Z',
+              duration: 300,
+              errorMessage: null,
+              project: { id: 'gid://gitlab/Project/1', fullPath: 'group/project', name: 'Project' },
+            },
           },
-        },
+        });
+
+        await waitForPromises();
       });
-      await waitForPromises();
-      expect(findBadge().props('variant')).toBe('success');
 
-      // Run 2 starts — parent passes a new testRun prop with a different ID.
-      // Use a deferred promise so we can check the badge state before
-      // the subscription resolves.
-      let resolveRun2Subscription;
-      subscriptionHandler.mockReturnValue(
-        new Promise((resolve) => {
-          resolveRun2Subscription = resolve;
-        }),
-      );
-      await wrapper.setProps({ testRun: { id: RUN_2_ID, state: 'RUNNING', completed: false } });
-      await nextTick();
+      it('re-subscribes and updates badge', async () => {
+        expect(findBadge().props('variant')).toBe('success');
 
-      // Before the subscription resolves, badge should reflect the prop (RUNNING).
-      expect(findBadge().props('variant')).toBe('info');
-      expect(subscriptionHandler).toHaveBeenCalledWith({ testRunId: RUN_2_ID });
+        // Run 2 starts — parent passes a new testRun prop with a different ID.
+        // Use a deferred promise so we can check the badge state before
+        // the subscription resolves.
+        let resolveRun2Subscription;
+        subscriptionHandler.mockReturnValue(
+          new Promise((resolve) => {
+            resolveRun2Subscription = resolve;
+          }),
+        );
+        await wrapper.setProps({ testRun: { id: RUN_2_ID, state: 'RUNNING', completed: false } });
+        await nextTick();
 
-      // Subscription resolves — badge should update to COMPLETE.
-      resolveRun2Subscription({
-        data: {
-          securityPolicyScheduleTestRunUpdated: {
-            id: RUN_2_ID,
-            state: 'COMPLETE',
-            completed: true,
-            startedAt: '2024-01-01T01:00:00Z',
-            finishedAt: '2024-01-01T01:05:00Z',
-            duration: 300,
-            errorMessage: null,
-            project: { id: 'gid://gitlab/Project/1', fullPath: 'group/project', name: 'Project' },
+        // Before the subscription resolves, badge should reflect the prop (RUNNING).
+        expect(findBadge().props('variant')).toBe('info');
+        expect(subscriptionHandler).toHaveBeenCalledWith({ testRunId: RUN_2_ID });
+
+        // Subscription resolves — badge should update to COMPLETE.
+        resolveRun2Subscription({
+          data: {
+            securityPolicyScheduleTestRunUpdated: {
+              id: RUN_2_ID,
+              state: 'COMPLETE',
+              completed: true,
+              startedAt: '2024-01-01T01:00:00Z',
+              finishedAt: '2024-01-01T01:05:00Z',
+              duration: 300,
+              errorMessage: null,
+              project: { id: 'gid://gitlab/Project/1', fullPath: 'group/project', name: 'Project' },
+            },
           },
-        },
+        });
+        await waitForPromises();
+        expect(findBadge().props('variant')).toBe('success');
       });
-      await waitForPromises();
-      expect(findBadge().props('variant')).toBe('success');
     });
 
-    it('hides badge and does not show stale liveTestRun when testRun prop becomes null', async () => {
-      let resolveSubscription;
-      const subscriptionHandler = jest.fn().mockReturnValue(
-        new Promise((resolve) => {
-          resolveSubscription = resolve;
-        }),
-      );
+    describe('when testRun prop becomes null', () => {
+      beforeEach(async () => {
+        let resolveSubscription;
 
-      createComponent({
-        testRun: { id: TEST_RUN_ID, state: 'RUNNING', completed: false },
-        subscriptionHandler,
-      });
+        const subscriptionHandler = jest.fn().mockReturnValue(
+          new Promise((resolve) => {
+            resolveSubscription = resolve;
+          }),
+        );
 
-      resolveSubscription({
-        data: {
-          securityPolicyScheduleTestRunUpdated: {
-            id: TEST_RUN_ID,
-            state: 'COMPLETE',
-            completed: true,
-            startedAt: '2024-01-01T00:00:00Z',
-            finishedAt: '2024-01-01T00:05:00Z',
-            duration: 300,
-            errorMessage: null,
-            project: { id: 'gid://gitlab/Project/1', fullPath: 'group/project', name: 'Project' },
+        createComponent({
+          testRun: { id: TEST_RUN_ID, state: 'RUNNING', completed: false },
+          subscriptionHandler,
+        });
+
+        resolveSubscription({
+          data: {
+            securityPolicyScheduleTestRunUpdated: {
+              id: TEST_RUN_ID,
+              state: 'COMPLETE',
+              completed: true,
+              startedAt: '2024-01-01T00:00:00Z',
+              finishedAt: '2024-01-01T00:05:00Z',
+              duration: 300,
+              errorMessage: null,
+              project: { id: 'gid://gitlab/Project/1', fullPath: 'group/project', name: 'Project' },
+            },
           },
-        },
+        });
+
+        await waitForPromises();
       });
-      await waitForPromises();
-      expect(findBadge().props('variant')).toBe('success');
 
-      // Parent removes the test run (e.g. query refetch returns no nodes)
-      await wrapper.setProps({ testRun: null });
-      await nextTick();
+      it('hides badge and does not show stale liveTestRun', async () => {
+        expect(findBadge().props('variant')).toBe('success');
 
-      expect(findBadge().exists()).toBe(false);
+        // Parent removes the test run (e.g. query refetch returns no nodes)
+        await wrapper.setProps({ testRun: null });
+        await nextTick();
+
+        expect(findBadge().exists()).toBe(false);
+      });
     });
 
-    it('ignores a stale subscription result for a previous run when a new run is already active', async () => {
-      const RUN_1_ID = 'gid://gitlab/Security::ScheduledPipelineExecutionPolicyTestRun/1';
-      const RUN_2_ID = 'gid://gitlab/Security::ScheduledPipelineExecutionPolicyTestRun/2';
-
-      // Subscription for run 1 is deliberately left pending
+    describe('when a new run is already active', () => {
+      let RUN_1_ID;
       let resolveRun1Subscription;
-      const subscriptionHandler = jest.fn().mockReturnValue(
-        new Promise((resolve) => {
-          resolveRun1Subscription = resolve;
-        }),
-      );
 
-      createComponent({
-        testRun: { id: RUN_1_ID, state: 'RUNNING', completed: false },
-        subscriptionHandler,
+      beforeEach(async () => {
+        RUN_1_ID = 'gid://gitlab/Security::ScheduledPipelineExecutionPolicyTestRun/1';
+
+        const RUN_2_ID = 'gid://gitlab/Security::ScheduledPipelineExecutionPolicyTestRun/2';
+
+        // Subscription for run 1 is deliberately left pending
+
+        const subscriptionHandler = jest.fn().mockReturnValue(
+          new Promise((resolve) => {
+            resolveRun1Subscription = resolve;
+          }),
+        );
+
+        createComponent({
+          testRun: { id: RUN_1_ID, state: 'RUNNING', completed: false },
+          subscriptionHandler,
+        });
+
+        // Parent advances to run 2 before run 1's subscription resolves
+        subscriptionHandler.mockResolvedValue({});
+
+        await wrapper.setProps({ testRun: { id: RUN_2_ID, state: 'RUNNING', completed: false } });
+
+        await nextTick();
       });
 
-      // Parent advances to run 2 before run 1's subscription resolves
-      subscriptionHandler.mockResolvedValue({});
-      await wrapper.setProps({ testRun: { id: RUN_2_ID, state: 'RUNNING', completed: false } });
-      await nextTick();
+      it('ignores a stale subscription result for a previous run', async () => {
+        expect(findBadge().props('variant')).toBe('info');
 
-      expect(findBadge().props('variant')).toBe('info');
-
-      // Late-arriving result for run 1 — must NOT update the badge
-      resolveRun1Subscription({
-        data: {
-          securityPolicyScheduleTestRunUpdated: {
-            id: RUN_1_ID,
-            state: 'COMPLETE',
-            completed: true,
-            startedAt: '2024-01-01T00:00:00Z',
-            finishedAt: '2024-01-01T00:05:00Z',
-            duration: 300,
-            errorMessage: null,
-            project: { id: 'gid://gitlab/Project/1', fullPath: 'group/project', name: 'Project' },
+        // Late-arriving result for run 1 — must NOT update the badge
+        resolveRun1Subscription({
+          data: {
+            securityPolicyScheduleTestRunUpdated: {
+              id: RUN_1_ID,
+              state: 'COMPLETE',
+              completed: true,
+              startedAt: '2024-01-01T00:00:00Z',
+              finishedAt: '2024-01-01T00:05:00Z',
+              duration: 300,
+              errorMessage: null,
+              project: { id: 'gid://gitlab/Project/1', fullPath: 'group/project', name: 'Project' },
+            },
           },
-        },
-      });
-      await waitForPromises();
+        });
+        await waitForPromises();
 
-      // Badge must still show run 2's RUNNING state, not run 1's stale COMPLETE
-      expect(findBadge().props('variant')).toBe('info');
+        // Badge must still show run 2's RUNNING state, not run 1's stale COMPLETE
+        expect(findBadge().props('variant')).toBe('info');
+      });
     });
 
-    it('updates badge state when subscription fires', async () => {
-      const subscriptionHandler = jest.fn().mockResolvedValue({
-        data: {
-          securityPolicyScheduleTestRunUpdated: {
-            id: TEST_RUN_ID,
-            state: 'COMPLETE',
-            completed: true,
-            startedAt: '2024-01-01T00:00:00Z',
-            finishedAt: '2024-01-01T00:05:00Z',
-            duration: 300,
-            errorMessage: null,
-            project: { id: 'gid://gitlab/Project/1', fullPath: 'group/project', name: 'Project' },
+    describe('when subscription fires', () => {
+      it('updates badge state', async () => {
+        const subscriptionHandler = jest.fn().mockResolvedValue({
+          data: {
+            securityPolicyScheduleTestRunUpdated: {
+              id: TEST_RUN_ID,
+              state: 'COMPLETE',
+              completed: true,
+              startedAt: '2024-01-01T00:00:00Z',
+              finishedAt: '2024-01-01T00:05:00Z',
+              duration: 300,
+              errorMessage: null,
+              project: { id: 'gid://gitlab/Project/1', fullPath: 'group/project', name: 'Project' },
+            },
           },
-        },
+        });
+        createComponent({
+          testRun: { id: TEST_RUN_ID, state: 'RUNNING', completed: false },
+          subscriptionHandler,
+        });
+
+        expect(findBadge().props('variant')).toBe('info');
+
+        await waitForPromises();
+
+        expect(findBadge().props('variant')).toBe('success');
+        expect(findBadge().text()).toBe('Test complete');
       });
-      createComponent({
-        testRun: { id: TEST_RUN_ID, state: 'RUNNING', completed: false },
-        subscriptionHandler,
-      });
-
-      expect(findBadge().props('variant')).toBe('info');
-
-      await waitForPromises();
-
-      expect(findBadge().props('variant')).toBe('success');
-      expect(findBadge().text()).toBe('Test complete');
     });
   });
 });

@@ -4,8 +4,6 @@ module Gitlab
   module Ci
     module Build
       class Rules
-        include ::Gitlab::Utils::StrongMemoize
-
         Result = Struct.new(
           :when, :start_in, :allow_failure, :variables, :needs, :errors, :auto_cancel, :interruptible,
           keyword_init: true
@@ -33,9 +31,11 @@ module Gitlab
         end
 
         def evaluate(pipeline, context)
-          if @rule_list.nil?
-            Result.new(when: @default_when)
-          elsif matched_rule = match_rule(pipeline, context)
+          return Result.new(when: @default_when) if @rule_list.nil?
+
+          matched_rule = match_rule(pipeline, context)
+
+          if matched_rule
             Result.new(
               when: matched_rule.attributes[:when] || @default_when,
               start_in: matched_rule.attributes[:start_in],

@@ -25,10 +25,9 @@ RSpec.describe 'Getting Ci Cd Setting', feature_category: :continuous_integratio
   let(:settings_data) { graphql_data['project']['ciCdSettings'] }
 
   context 'without permissions' do
-    let(:user) { create(:user) }
+    let(:user) { create(:user, reporter_of: project) }
 
     before do
-      project.add_reporter(user)
       post_graphql(query, current_user: user)
     end
 

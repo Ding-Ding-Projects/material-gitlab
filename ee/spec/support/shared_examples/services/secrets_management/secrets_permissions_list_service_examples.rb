@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+# Including specs must define `default_role_permissions`, the matchers for the
+# role grants written at provision time for that scope.
 RSpec.shared_examples 'a service for listing secrets permissions' do |_resource_type|
   subject(:result) { service.execute }
 
@@ -9,16 +11,10 @@ RSpec.shared_examples 'a service for listing secrets permissions' do |_resource_
         provision_secrets_manager(secrets_manager, user)
       end
 
-      context 'when only the default owner permission exists' do
-        it 'returns the owner permission in the list of permissions' do
+      context 'when only the default role permissions exist' do
+        it 'returns the default role permissions in the list of permissions' do
           expect(result).to be_success
-          expect(result.payload[:secrets_permissions])
-            .to match_array(
-              have_attributes(
-                principal_type: "Role",
-                principal_id: Gitlab::Access::OWNER
-              )
-            )
+          expect(result.payload[:secrets_permissions]).to match_array(default_role_permissions)
         end
       end
 
@@ -42,23 +38,16 @@ RSpec.shared_examples 'a service for listing secrets permissions' do |_resource_
             user: user, actions: %w[write read delete],
             principal: { id: member_role.id, type: 'MemberRole' }
           )
-          update_permission(
-            user: user, actions: %w[write read delete],
-            principal: { id: shared_resource.id, type: 'Group' }
-          )
+          create_legacy_group_policies(secrets_manager, shared_resource.id, read_value: true)
         end
 
-        it 'returns all secrets permissions' do
+        it 'returns all secrets permissions and skips leftover group policies' do
           expect(result).to be_success
 
           expected_actions = a_collection_containing_exactly("write", "read", "delete")
           expect(result.payload[:secrets_permissions])
             .to match_array([
-              have_attributes(
-                principal_type: "Role",
-                principal_id: Gitlab::Access::OWNER,
-                actions: expected_actions
-              ),
+              *default_role_permissions,
               have_attributes(
                 principal_type: "User",
                 principal_id: other_user.id,
@@ -76,13 +65,6 @@ RSpec.shared_examples 'a service for listing secrets permissions' do |_resource_
               have_attributes(
                 principal_type: "MemberRole",
                 principal_id: member_role.id,
-                granted_by: user.id,
-                actions: expected_actions,
-                expired_at: nil
-              ),
-              have_attributes(
-                principal_type: "Group",
-                principal_id: shared_resource.id,
                 granted_by: user.id,
                 actions: expected_actions,
                 expired_at: nil
@@ -114,6 +96,57 @@ RSpec.shared_examples 'a service for listing secrets permissions' do |_resource_
             )
           )
         end
+      end
+
+      context 'when a permission grants update without create' do
+        let!(:update_only_user) { create(:user) }
+
+        before do
+          resource.add_developer(update_only_user)
+
+          update_permission(
+            user: user, actions: %w[read update],
+            principal: { id: update_only_user.id, type: 'User' }
+          )
+        end
+
+        it 'reads the update action back on its own' do
+          expect(result).to be_success
+
+          expect(result.payload[:secrets_permissions]).to include(
+            have_attributes(
+              principal_type: 'User',
+              principal_id: update_only_user.id,
+              actions: a_collection_containing_exactly('read', 'update')
+            )
+          )
+        end
+      end
+    end
+
+    context "when the active secrets manager stores an old root namespace" do
+      before do
+        provision_secrets_manager(secrets_manager, user)
+      end
+
+      include_context 'with an active secrets manager on an old root namespace'
+
+      it 'fails with inactive error' do
+        expect(result).to be_error
+        expect(result.message).to eq('Secrets manager is not active')
+      end
+    end
+
+    context 'when secrets manager was read from a replica that has not replayed the activation' do
+      before do
+        provision_secrets_manager(secrets_manager, user)
+      end
+
+      include_context 'with a secrets manager read from a replica that has not replayed the activation'
+
+      it 'lists the permissions' do
+        expect(result).to be_success
+        expect(result.payload[:secrets_permissions]).to match_array(default_role_permissions)
       end
     end
 

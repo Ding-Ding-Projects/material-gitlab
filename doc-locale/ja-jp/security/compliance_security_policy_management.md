@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
 group: Security Policies
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: 単一の集中管理された場所から、複数のグループやプロジェクトにセキュリティポリシーとコンプライアンスフレームワークを適用する方法を説明します。
 title: インスタンス全体のコンプライアンスとセキュリティポリシー管理
 ---
@@ -163,7 +163,7 @@ curl --request GET \
 
 このスクリプトは、指定されたバックアップファイルに、コンプライアンスとセキュリティポリシーグループのセキュリティポリシープロジェクトにリンクされているすべてのグループのIDを保存します。必要に応じて、これにより、セキュリティポリシープロジェクトへのリンクを含む、以前の状態を復元できます。
 
-前提要件: 
+前提条件: 
 
 - コンプライアンスとセキュリティポリシーグループとして指定するグループにリンクされたセキュリティポリシープロジェクトが必要です。
 

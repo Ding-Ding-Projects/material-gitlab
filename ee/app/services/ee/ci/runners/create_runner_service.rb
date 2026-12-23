@@ -8,7 +8,7 @@ module EE
         extend ::Gitlab::Utils::Override
 
         MINIMUM_TOKEN_EXPIRY_DURATION = 5.minutes
-        MAXIMUM_TOKEN_EXPIRY_DURATION = 15.days
+        MAXIMUM_TOKEN_EXPIRY_DURATION = 21.days
 
         override :execute
         def execute

@@ -6,6 +6,7 @@ module Types
     description 'Represents a DAST scanner profile'
 
     authorize :read_on_demand_dast_scan
+    authorize_granular_token permissions: :read_on_demand_dast_scan, boundary: :project, boundary_type: :project
 
     field :id, ::Types::GlobalIDType[::DastScannerProfile],
       null: false, description: 'ID of the DAST scanner profile.'
@@ -28,13 +29,13 @@ module Types
     field :use_ajax_spider, GraphQL::Types::Boolean,
       null: false,
       description: 'Indicates if the AJAX spider should be used to crawl the target site. ' \
-                   'True to run the AJAX spider in addition to the traditional spider, and false to run only ' \
-                   'the traditional spider.'
+        'True to run the AJAX spider in addition to the traditional spider, and false to run only ' \
+        'the traditional spider.'
 
     field :show_debug_messages, GraphQL::Types::Boolean,
       null: false,
       description: 'Indicates if debug messages should be included in DAST console output. ' \
-                   'True to include the debug messages.'
+        'True to include the debug messages.'
 
     field :edit_path, GraphQL::Types::String,
       null: true, description: 'Relative web path to the edit page of a scanner profile.'

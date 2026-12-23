@@ -26,7 +26,7 @@ RSpec.describe GitlabSchema.types['CustomizableAdminPermission'], feature_catego
   end
 
   it 'returns correct description for a permission' do
-    allow(MemberRole).to receive(:all_customizable_admin_permissions).and_return(permissions)
+    allow(::Gitlab::CustomRoles::Definition).to receive(:admin).and_return(permissions)
 
     expect(
       resolve_field(:description, :read_admin_users)

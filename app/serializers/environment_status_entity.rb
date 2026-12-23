@@ -62,15 +62,11 @@ class EnvironmentStatusEntity < Grape::Entity
     request.current_user
   end
 
-  def can_read_environment?
-    can?(current_user, :read_environment, environment)
-  end
-
   def can_stop_environment?
-    can?(current_user, :stop_environment, environment)
+    Ability.allowed?(current_user, :stop_environment, environment)
   end
 
   def can_rollback_environment?
-    object.deployable && can?(current_user, :play_job, object.deployable)
+    object.deployable && Ability.allowed?(current_user, :play_job, object.deployable)
   end
 end

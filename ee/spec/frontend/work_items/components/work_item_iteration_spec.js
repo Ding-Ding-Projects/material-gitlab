@@ -12,6 +12,7 @@ import {
   groupIterationsResponse,
   groupIterationsResponseWithNoIterations,
   mockIterationWidgetResponse,
+  mockWorkItemFeaturesData,
 } from 'jest/work_items/mock_data';
 import { TRACKING_CATEGORY_SHOW } from '~/work_items/constants';
 import updateWorkItemMutation from '~/work_items/graphql/update_work_item.mutation.graphql';
@@ -32,12 +33,20 @@ describe('WorkItemIteration component', () => {
   const successSearchWithNoMatchingIterations = jest
     .fn()
     .mockResolvedValue(groupIterationsResponseWithNoIterations);
-  const successUpdateWorkItemMutationHandler = jest
-    .fn()
-    .mockResolvedValue(updateWorkItemMutationResponse);
+  const successUpdateWorkItemMutationHandler = jest.fn().mockResolvedValue({
+    data: {
+      workItemUpdate: {
+        ...updateWorkItemMutationResponse.data.workItemUpdate,
+        workItem: {
+          ...updateWorkItemMutationResponse.data.workItemUpdate.workItem,
+          features: mockWorkItemFeaturesData(),
+        },
+      },
+    },
+  });
 
   const showDropdown = () => {
-    findSidebarDropdownWidget().vm.$emit('dropdownShown');
+    findSidebarDropdownWidget().vm.$emit('dropdown-shown');
   };
 
   const createComponent = ({
@@ -47,7 +56,6 @@ describe('WorkItemIteration component', () => {
     searchQueryHandler = successSearchQueryHandler,
     mutationHandler = successUpdateWorkItemMutationHandler,
     isGroup = false,
-    glFeatures = {},
   } = {}) => {
     wrapper = mountFn(WorkItemIteration, {
       apolloProvider: createMockApollo([
@@ -55,9 +63,6 @@ describe('WorkItemIteration component', () => {
         [groupIterationsQuery, groupSuccessQueryHandler],
         [updateWorkItemMutation, mutationHandler],
       ]),
-      provide: {
-        glFeatures,
-      },
       propsData: {
         canUpdate,
         fullPath: 'test-project-path',
@@ -91,10 +96,14 @@ describe('WorkItemIteration component', () => {
   });
 
   describe('Dropdown search', () => {
-    it('shows no items in the dropdown when no results matching', () => {
-      createComponent({ searchQueryHandler: successSearchWithNoMatchingIterations });
+    describe('when no results matching', () => {
+      beforeEach(() => {
+        createComponent({ searchQueryHandler: successSearchWithNoMatchingIterations });
+      });
 
-      expect(findSidebarDropdownWidget().props('listItems')).toHaveLength(0);
+      it('shows no items in the dropdown', () => {
+        expect(findSidebarDropdownWidget().props('listItems')).toHaveLength(0);
+      });
     });
   });
 
@@ -103,51 +112,62 @@ describe('WorkItemIteration component', () => {
       createComponent();
     });
 
-    it('calls successSearchQueryHandler with variables when dropdown is opened', async () => {
-      showDropdown();
-      await waitForPromises();
+    describe('when dropdown is opened', () => {
+      beforeEach(async () => {
+        showDropdown();
+        await waitForPromises();
+      });
 
-      expect(successSearchQueryHandler).toHaveBeenCalledWith({
-        fullPath: 'test-project-path',
-        state: 'opened',
-        title: '',
+      it('calls successSearchQueryHandler with variables', () => {
+        expect(successSearchQueryHandler).toHaveBeenCalledWith({
+          fullPath: 'test-project-path',
+          state: 'opened',
+          title: '',
+        });
       });
     });
 
-    it('calls groupSuccessQueryHandler with variables when dropdown is opened and isGroup is true', async () => {
-      createComponent({ isGroup: true });
+    describe('when dropdown is opened and isGroup is true', () => {
+      beforeEach(async () => {
+        createComponent({ isGroup: true });
+        showDropdown();
+        await waitForPromises();
+      });
 
-      showDropdown();
-      await waitForPromises();
-
-      expect(groupSuccessQueryHandler).toHaveBeenCalledWith({
-        fullPath: 'test-project-path',
-        state: 'opened',
-        title: '',
+      it('calls groupSuccessQueryHandler with variables', () => {
+        expect(groupSuccessQueryHandler).toHaveBeenCalledWith({
+          fullPath: 'test-project-path',
+          state: 'opened',
+          title: '',
+        });
       });
     });
 
-    it('shows the skeleton loader when the items are being fetched on click', async () => {
-      showDropdown();
+    describe('when the items are being fetched on click', () => {
+      it('shows the skeleton loader', async () => {
+        showDropdown();
+        await nextTick();
 
-      await nextTick();
-
-      expect(findSidebarDropdownWidget().props('loading')).toBe(true);
+        expect(findSidebarDropdownWidget().props('loading')).toBe(true);
+      });
     });
 
-    it('shows the iterations in dropdown when the items have finished fetching', async () => {
-      showDropdown();
+    describe('when the items have finished fetching', () => {
+      beforeEach(async () => {
+        showDropdown();
+        await waitForPromises();
+      });
 
-      await waitForPromises();
-
-      expect(findSidebarDropdownWidget().props('loading')).toBe(false);
-      expect(findSidebarDropdownWidget().props('listItems')).toHaveLength(
-        groupIterationsResponse.data.namespace.attributes.nodes.length,
-      );
+      it('shows the iterations in dropdown', () => {
+        expect(findSidebarDropdownWidget().props('loading')).toBe(false);
+        expect(findSidebarDropdownWidget().props('listItems')).toHaveLength(
+          groupIterationsResponse.data.namespace.attributes.nodes.length,
+        );
+      });
     });
 
     it('changes the iteration to null on reset/clear', async () => {
-      findSidebarDropdownWidget().vm.$emit('updateValue', null);
+      findSidebarDropdownWidget().vm.$emit('update-value', null);
       await nextTick();
 
       expect(findSidebarDropdownWidget().props('updateInProgress')).toBe(true);
@@ -160,59 +180,33 @@ describe('WorkItemIteration component', () => {
     it('changes the iteration to the selected iteration', async () => {
       const iterationAtIndex = groupIterationsResponse.data.namespace.attributes.nodes[0];
 
-      findSidebarDropdownWidget().vm.$emit('updateValue', iterationAtIndex.id);
+      findSidebarDropdownWidget().vm.$emit('update-value', iterationAtIndex.id);
       await waitForPromises();
 
       expect(findSidebarDropdownWidget().props('itemValue')).toBe(iterationAtIndex.id);
     });
-
-    describe('when the workItemFeaturesField feature flag is enabled', () => {
-      let mutationSpy;
-
-      beforeEach(() => {
-        mutationSpy = jest.fn().mockResolvedValue(updateWorkItemMutationResponse);
-        createComponent({
-          mutationHandler: mutationSpy,
-          glFeatures: { workItemFeaturesField: true },
-        });
-      });
-
-      it('passes useWorkItemFeatures as true to the mutation', async () => {
-        findSidebarDropdownWidget().vm.$emit('updateValue', null);
-        await waitForPromises();
-
-        expect(mutationSpy).toHaveBeenCalledWith({
-          input: {
-            id: workItemId,
-            iterationWidget: {
-              iterationId: null,
-            },
-          },
-          useWorkItemFeatures: true,
-        });
-      });
-    });
   });
 
   describe('Error handlers', () => {
-    it.each`
+    describe.each`
       errorType          | expectedErrorMessage                                                 | mockValue                              | resolveFunction
       ${'graphql error'} | ${'Something went wrong while updating the Task. Please try again.'} | ${updateWorkItemMutationErrorResponse} | ${'mockResolvedValue'}
       ${'network error'} | ${'Something went wrong while updating the Task. Please try again.'} | ${new Error()}                         | ${'mockRejectedValue'}
-    `(
-      'emits an error when there is a $errorType',
-      async ({ mockValue, expectedErrorMessage, resolveFunction }) => {
+    `('when there is a $errorType', ({ mockValue, expectedErrorMessage, resolveFunction }) => {
+      beforeEach(async () => {
         createComponent({
           mutationHandler: jest.fn()[resolveFunction](mockValue),
           canUpdate: true,
         });
 
-        findSidebarDropdownWidget().vm.$emit('updateValue', null);
+        findSidebarDropdownWidget().vm.$emit('update-value', null);
         await waitForPromises();
+      });
 
+      it('emits an error', () => {
         expect(wrapper.emitted('error')).toEqual([[expectedErrorMessage]]);
-      },
-    );
+      });
+    });
   });
 
   describe('Tracking event', () => {
@@ -220,7 +214,7 @@ describe('WorkItemIteration component', () => {
       const trackingSpy = mockTracking(undefined, wrapper.element, jest.spyOn);
       createComponent({ canUpdate: true });
 
-      findSidebarDropdownWidget().vm.$emit('updateValue', null);
+      findSidebarDropdownWidget().vm.$emit('update-value', null);
       await waitForPromises();
 
       expect(trackingSpy).toHaveBeenCalledWith(TRACKING_CATEGORY_SHOW, 'updated_iteration', {
@@ -245,6 +239,36 @@ describe('WorkItemIteration component', () => {
         'data-reference-type': 'iteration',
         'data-placement': 'left',
       });
+    });
+
+    it('links to the iteration `webPath`', () => {
+      createComponent({
+        mountFn: mountExtended,
+        canUpdate: false,
+        iteration: {
+          ...mockIterationWidgetResponse,
+          webPath: '/groups/gitlab-org/-/iterations/1124',
+          webUrl: 'https://other.example.com/groups/gitlab-org/-/iterations/1124',
+        },
+      });
+
+      expect(wrapper.findByTestId('work-item-iteration-link').attributes('href')).toBe(
+        '/groups/gitlab-org/-/iterations/1124',
+      );
+    });
+
+    it('links to the selected iteration `webPath`', async () => {
+      createComponent({ mountFn: mountExtended });
+      const [, iteration] = groupIterationsResponse.data.namespace.attributes.nodes;
+
+      showDropdown();
+      await waitForPromises();
+      findSidebarDropdownWidget().vm.$emit('update-value', iteration.id);
+      await waitForPromises();
+
+      expect(wrapper.findByTestId('work-item-iteration-link').attributes('href')).toBe(
+        iteration.webPath,
+      );
     });
 
     it('does not use data-milestone attribute', () => {

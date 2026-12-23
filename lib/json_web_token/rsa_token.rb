@@ -4,6 +4,9 @@ module JSONWebToken
   class RSAToken < Token
     ALGORITHM = 'RS256'
 
+    CachedKey = Struct.new(:key, :mtime)
+    KEYS = Concurrent::Map.new
+
     attr_reader :key_file
 
     def initialize(key_file)
@@ -32,14 +35,22 @@ module JSONWebToken
       )
     end
 
-    private
+    # Parsing the PEM dominates the cost of signing, and the registry auth
+    # endpoint signs two tokens per request. Re-read when the file changes.
+    def self.cached_key(key_file)
+      mtime = File.mtime(key_file)
+      cached = KEYS[key_file]
+      return cached.key if cached&.mtime == mtime
 
-    def key_data
-      @key_data ||= File.read(key_file)
+      key = OpenSSL::PKey::RSA.new(File.read(key_file))
+      KEYS[key_file] = CachedKey.new(key, mtime)
+      key
     end
 
+    private
+
     def key
-      @key ||= OpenSSL::PKey::RSA.new(key_data)
+      @key ||= self.class.cached_key(key_file)
     end
 
     def public_key

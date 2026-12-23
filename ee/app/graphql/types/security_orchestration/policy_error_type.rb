@@ -6,6 +6,8 @@ module Types
       graphql_name 'PolicyError'
       description 'Represents an error that can occur during policy evaluation.'
 
+      authorize_granular_token parent_authorizes: :read_vulnerability
+
       field :error,
         type: PolicyViolationErrorTypeEnum,
         null: false,

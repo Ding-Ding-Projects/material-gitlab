@@ -6,7 +6,7 @@ RSpec.describe Security::ScanResultPolicies::FallbackBehaviorTrackingWorker, '#p
   subject(:perform) { described_class.new.perform(merge_request_id) }
 
   context "with merge request" do
-    let_it_be(:merge_request) { create(:merge_request) }
+    let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation) }
     let(:merge_request_id) { merge_request.id }
 
     specify do

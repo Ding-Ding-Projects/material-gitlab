@@ -10,7 +10,7 @@ import * as types from './mutation_types';
 const fetchGroupMembers = memoize((id) => Api.groupMembers(id).then((response) => response.data));
 
 const fetchApprovers = ({ userRecords, groups }) => {
-  const groupUsersAsync = Promise.all(groups.map(fetchGroupMembers));
+  const groupUsersAsync = Promise.all(groups.map((id) => fetchGroupMembers(id)));
 
   return groupUsersAsync
     .then(flatten)

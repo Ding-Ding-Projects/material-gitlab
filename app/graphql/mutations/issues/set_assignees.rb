@@ -11,7 +11,7 @@ module Mutations
         boundary_argument: :project_path, boundary_type: :project
 
       def assign!(issue, users, mode)
-        permitted, forbidden = users.partition { |u| u.can?(:read_issue, issue.resource_parent) }
+        permitted, forbidden = users.partition { |u| Ability.allowed?(u, :read_issue, issue.resource_parent) }
 
         super(issue, permitted, mode)
 

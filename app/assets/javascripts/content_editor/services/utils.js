@@ -1,9 +1,9 @@
-import { memoize } from 'lodash-es';
 import axios from '~/lib/utils/axios_utils';
+import { memoizeAsync } from '~/lib/utils/memoize_async';
 
 export const clamp = (n, min, max) => Math.max(Math.min(n, max), min);
 
-export const memoizedGet = memoize(async (path) => {
+export const memoizedGet = memoizeAsync(async (path) => {
   const { data } = await axios(path, { responseType: 'blob' });
   return data.text();
 });
@@ -67,4 +67,29 @@ export const getColumnHeaderText = (doc, pos) => {
   });
 
   return headerText;
+};
+
+// See lib/banzai/filter/placeholders_post_filter.rb; this carefully matches
+// its behaviour.
+const ENCODED_PLACEHOLDER_REGEX = /%(?:25)?%7B(\w{1,30})%7D/gi;
+
+export const decodePlaceholders = (url) => url?.replace(ENCODED_PLACEHOLDER_REGEX, '%{$1}');
+
+export const parseCanonicalSrc = (element) => {
+  const { canonicalSrc, placeholder } = element.dataset;
+
+  return placeholder === undefined ? canonicalSrc : decodePlaceholders(canonicalSrc);
+};
+
+// The engine percent-encodes footnote names in the ids and links it renders
+// ([^café] links to #fn-caf%C3%A9). A name that does not decode, which only
+// hand-written HTML can produce, is kept as written.
+export const decodeFootnoteName = (name) => {
+  if (!name) return name;
+
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
 };

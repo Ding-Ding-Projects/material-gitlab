@@ -1,14 +1,24 @@
 import Vue from 'vue';
 import VueRouter from 'vue-router';
 import VueApollo from 'vue-apollo';
-import { parseBoolean } from '~/lib/utils/common_utils';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import createDefaultClient from '~/lib/graphql';
 import { injectVueAppBreadcrumbs } from '~/lib/utils/breadcrumbs';
+import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
+import GroupSecurityConfigurationApp from './components/group_security_configuration_app.vue';
 import SecurityConfigurationBreadcrumb from './components/security_configuration_breadcrumb.vue';
-import { routes } from './routes';
+import { createRoutes } from './routes';
 
 Vue.use(VueApollo);
 Vue.use(VueRouter);
+
+const parseScanCoverageBanner = (value) => {
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
+};
 
 export const initSecurityConfiguration = (el) => {
   if (!el) {
@@ -19,19 +29,32 @@ export const initSecurityConfiguration = (el) => {
     groupFullPath,
     groupId,
     groupName,
+    rootGroupName,
     namespaceId,
     securityInventoryPath,
     canReadAttributes,
     canManageAttributes,
     canReadScanProfiles,
     canApplyProfiles,
+    canImproveScanCoverageWithAgent,
+    canAdminRootGroup,
+    scanCoverageBanner,
+    showNewLabels,
+    duoSettingsPath,
+    groupOwnersPath,
+    showBlsaSpotlight,
+    blsaModelSelectionPath,
+    rootGroupId,
+    canReadSecrets,
+    creditsUsagePath,
+    canReadSecurityPolicies,
   } = el.dataset;
 
-  const router = new VueRouter({ routes });
+  const router = new VueRouter({ routes: createRoutes() });
 
   injectVueAppBreadcrumbs(router, SecurityConfigurationBreadcrumb);
 
-  return new Vue({
+  return initVueApp({
     el,
     name: 'SecurityConfigurationRoot',
     router,
@@ -42,15 +65,26 @@ export const initSecurityConfiguration = (el) => {
       groupFullPath,
       groupId,
       groupName,
+      rootGroupName,
       namespaceId,
       securityInventoryPath,
       canReadAttributes: parseBoolean(canReadAttributes),
       canManageAttributes: parseBoolean(canManageAttributes),
       canReadScanProfiles: parseBoolean(canReadScanProfiles),
       canApplyProfiles: parseBoolean(canApplyProfiles),
+      canImproveScanCoverageWithAgent: parseBoolean(canImproveScanCoverageWithAgent),
+      canAdminRootGroup: parseBoolean(canAdminRootGroup),
+      scanCoverageBanner: parseScanCoverageBanner(scanCoverageBanner),
+      showNewLabels: parseBoolean(showNewLabels),
+      duoSettingsPath,
+      groupOwnersPath,
+      showBlsaSpotlight: parseBoolean(showBlsaSpotlight),
+      blsaModelSelectionPath,
+      rootGroupId,
+      canReadSecrets: parseBoolean(canReadSecrets),
+      creditsUsagePath,
+      canReadSecurityPolicies: parseBoolean(canReadSecurityPolicies),
     },
-    render(createElement) {
-      return createElement('router-view');
-    },
+    component: GroupSecurityConfigurationApp,
   });
 };

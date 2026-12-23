@@ -11,7 +11,6 @@ module EE
       extend ::Gitlab::Utils::Override
       include ::Gitlab::Utils::StrongMemoize
 
-      VALIDATE_SCHEMA_VARIABLE_NAME = 'VALIDATE_SCHEMA'
       LICENSED_PARSER_FEATURES = {
         sast: :sast,
         secret_detection: :secret_detection,
@@ -49,14 +48,8 @@ module EE
         delegate :secrets_provider?, to: :secrets_integration
 
         scope :license_scan, -> { joins(:job_artifacts).merge(::Ci::JobArtifact.of_report_type(:license_scanning)) }
-        scope :with_reports_of_type, ->(report_type) do
-          # EE::Enums::Ci::JobArtifact::EE_REPORT_FILE_TYPES has a key
-          # of 'dependency_list' which maps to
-          # 'dependency_scanning'. Pretty much everywhere else in the
-          # codebase we use the naming convention of {report}_scanning
-          report_type = report_type.to_sym.then { |r| r == :dependency_scanning ? :dependency_list : r }
-
-          joins(:job_artifacts).merge(::Ci::JobArtifact.of_report_type(report_type.to_sym))
+        scope :with_sbom_report_artifacts, -> do
+          with_artifacts(::Ci::JobArtifact.of_report_type(:sbom)).preload(:project, job_artifacts: :artifact_report)
         end
         scope :sbom_generation, -> { joins(:job_artifacts).merge(::Ci::JobArtifact.of_report_type(:sbom)) }
         scope :max_build_id_by, ->(build_name, ref, project_path) do
@@ -139,13 +132,24 @@ module EE
 
       def unmerged_security_reports
         security_reports = ::Gitlab::Ci::Reports::Security::Reports.new(pipeline)
+        fanned_out = []
 
         each_report(::Enums::Ci::JobArtifact.security_report_file_types) do |file_type, blob, report_artifact|
           report = security_reports.get_report(file_type, report_artifact)
-          parse_raw_security_artifact_blob(report, blob)
+          result = parse_raw_security_artifact_blob(report, blob)
+
+          # Multi-report parsers (e.g SARIF) return an Array of typed
+          # Security::Report objects that replace the placeholder (an empty/invalid
+          # SARIF returns just the base, kept as-is). Other parsers may return an empty
+          # Array (e.g. DAST scanned resources), which must not drop the base report.
+          next unless result.is_a?(Array) && result.any? && result.all?(::Gitlab::Ci::Reports::Security::Report)
+
+          security_reports.reports.delete(file_type)
+          fanned_out.concat(result)
         end
 
-        security_reports
+        security_reports.reports.map { |type, report| [type.to_s, report] } +
+          fanned_out.map { |report| [report.type.to_s, report] }
       end
 
       def collect_metrics_reports!(metrics_report)
@@ -163,7 +167,7 @@ module EE
 
         artifact_file = legacy ? :requirements : :requirements_v2
 
-        each_report(::Ci::JobArtifact.file_types_for_report(artifact_file)) do |file_type, blob, report_artifact|
+        each_report(::Ci::JobArtifact.file_types_for_report(artifact_file)) do |file_type, blob, _report_artifact|
           ::Gitlab::Ci::Parsers.fabricate!(file_type).parse!(blob, requirements_report)
         end
 
@@ -172,7 +176,10 @@ module EE
 
       def collect_sbom_reports!(sbom_reports_list)
         each_report(::Ci::JobArtifact.file_types_for_report(:sbom)) do |file_type, blob|
-          report = ::Gitlab::Ci::Reports::Sbom::Report.new
+          report = ::Gitlab::Ci::Reports::Sbom::Report.new(
+            third_party_sbom_support: ::Feature.enabled?(:third_party_sbom_support, project)
+          )
+
           ::Gitlab::Ci::Parsers.fabricate!(file_type).parse!(blob, report)
           sbom_reports_list.add_report(report)
         end
@@ -320,9 +327,12 @@ module EE
 
       def dast_configuration_variables
         ::Gitlab::Ci::Variables::Collection.new.tap do |collection|
-          break collection unless (dast_configuration = options[:dast_configuration])
+          dast_configuration = options[:dast_configuration]
+          break collection unless dast_configuration
 
-          if (site_profile = dast_configuration[:site_profile] && dast_site_profile)
+          site_profile = dast_configuration[:site_profile] && dast_site_profile
+
+          if site_profile
             collection.concat(dast_site_profile.ci_variables)
             collection.concat(dast_site_profile.secret_ci_variables(user))
           end
@@ -347,7 +357,7 @@ module EE
 
       def ee_runner_required_feature_names
         strong_memoize(:ee_runner_required_feature_names) do
-          EE_RUNNER_FEATURES.select do |feature, method|
+          EE_RUNNER_FEATURES.select do |_feature, method|
             method.call(self)
           end.keys
         end

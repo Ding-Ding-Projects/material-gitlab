@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Configure GitLab as an OAuth 2.0 authentication identity provider
 ---
 
@@ -48,6 +48,68 @@ To create a new application for your user:
    - The OAuth 2 Client Secret, accessible by selecting **Copy** in the **Secret** field.
    - The **Renew secret** function. Use this function to generate and copy a new secret for this application. Renewing a secret prevents the existing application from functioning until the credentials are updated.
 
+1. [Configure your client application](#configure-your-client-application).
+
+### Fine-grained permissions for a user-owned application
+
+{{< details >}}
+
+- Tier: Free, Premium, Ultimate
+- Offering: GitLab.com, GitLab Self-Managed
+
+{{< /details >}}
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/643898) in GitLab 19.8 [with a feature flag](../administration/feature_flags/_index.md) named `granular_oauth_tokens`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+> This feature is available for testing, but not ready for production use.
+
+To limit the tokens of a user-owned application to specific permissions, declare
+[fine-grained permissions](#fine-grained-permissions-for-oauth-applications) for the application.
+The permissions are the same as the
+[fine-grained permissions for personal access tokens](../auth/tokens/fine_grained_access_tokens.md#available-fine-grained-permissions).
+
+To declare fine-grained permissions for a user-owned application:
+
+1. In the upper-right corner, select your avatar.
+1. Select {{< ui text="CurrentUser|Edit profile" >}}.
+1. In the left sidebar, select {{< ui text="Access" >}} > {{< ui text="Applications" >}}.
+1. Select {{< ui text="Add new application" >}}.
+   To change an existing application instead, next to the application, select {{< ui text="Edit" >}}.
+1. Under {{< ui text="OAuthApplication|Fine-grained permissions" >}}, select the permissions:
+   - To add group and project permissions, under {{< ui text="AccessTokens|Group and project access" >}},
+     select where the permissions apply:
+     - {{< ui text="AccessTokens|All groups and projects I have access to" >}}
+     - {{< ui text="AccessTokens|Only specific groups or projects I have access to" >}}
+
+     If you chose specific groups or projects, select {{< ui text="AccessTokens|Add group or project" >}}
+     and select from the groups and projects you are a member of.
+
+     Then, in the resource and permission selector, on the {{< ui text="AccessTokens|Group and project" >}} tab,
+     select one or more resources and a permission for each resource.
+   - To add user permissions, select the {{< ui text="AccessTokens|User" >}} tab, then select one or more
+     resources and a permission for each resource.
+     For example, to let tokens use the [GitLab MCP server](../user/model_context_protocol/mcp_server.md),
+     expand **Duo**, select **MCP tool**, and select **Execute**.
+   - To add permissions for resources that belong to the instance, select the
+     {{< ui text="AccessTokens|Global" >}} tab, then select one or more resources and a permission for each resource.
+1. Select {{< ui text="Save application" >}}.
+
+The application page lists the declared permissions under {{< ui text="OAuthApplication|Fine-grained permissions" >}}.
+
+An application must have at least one scope or one fine-grained permission.
+To make the application a legacy application again, edit the application, select at least one of the
+{{< ui text="Scopes" >}}, and clear everything under {{< ui text="OAuthApplication|Fine-grained permissions" >}}.
+
+To change the fine-grained permissions with the API instead, see
+[update an application](../api/user_applications.md#update-an-application).
+
 ## Create a group-owned application
 
 To create a new application for a group:
@@ -62,6 +124,11 @@ To create a new application for a group:
    - The OAuth 2 Client ID in the **Application ID** field.
    - The OAuth 2 Client Secret, accessible by selecting **Copy** in the **Secret** field.
    - The **Renew secret** function. Use this function to generate and copy a new secret for this application. Renewing a secret prevents the existing application from functioning until the credentials are updated.
+
+1. [Configure your client application](#configure-your-client-application).
+
+To limit the tokens of a group-owned application to specific permissions, see
+[declare fine-grained permissions for a group-owned application](#declare-fine-grained-permissions-for-a-group-owned-application).
 
 ## Create an instance-wide application
 
@@ -81,9 +148,186 @@ To create an application for your GitLab instance:
 1. In the upper-right corner, select **Admin**.
 1. In the left sidebar, select **Applications**.
 1. Select **New application**.
+1. [Configure your client application](#configure-your-client-application).
 
 When creating an application in the **Admin** area, mark it as **trusted**.
 The user authorization step is automatically skipped for this application.
+
+## Fine-grained permissions for OAuth applications
+
+{{< details >}}
+
+- Tier: Free, Premium, Ultimate
+- Offering: GitLab.com, GitLab Self-Managed
+
+{{< /details >}}
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/633740) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `granular_oauth_tokens`. Disabled by default.
+- Device authorization grant flow [changed](https://gitlab.com/gitlab-org/gitlab/-/work_items/634644) to issue tokens limited to fine-grained permissions in GitLab 19.7.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+> This feature is available for testing, but not ready for production use.
+
+An OAuth application can declare a set of fine-grained permissions.
+Every token the application issues is limited to that set.
+The set is a limit, not an extra grant. A token can perform an action only when both of the
+following are true:
+
+- The declared set includes a permission for the action.
+- The user who authorized the application can perform the action.
+
+The set has two parts:
+
+- User permissions, which apply to the user who authorizes the application. For example,
+  the [MCP tool resource with the Execute permission](../auth/tokens/fine_grained_access_tokens_rest.md#mcp-tool)
+  lets tokens use the [GitLab MCP server](../user/model_context_protocol/mcp_server.md).
+- Group and project permissions, which apply only to the groups and projects that you select.
+
+Tokens from an application with fine-grained permissions have only the `granular` scope.
+The scopes selected on the application are not added to the tokens.
+In the authorization code flow, GitLab ignores the scopes that the client requests.
+In the device authorization grant flow, the client must request a scope that the application has,
+such as `granular`.
+An application without fine-grained permissions is a legacy application, and its tokens have
+the scopes that the client requests.
+
+You can declare fine-grained permissions for the following types of applications:
+
+- User-owned applications, [in the UI](#fine-grained-permissions-for-a-user-owned-application),
+  or with the [User applications API](../api/user_applications.md#update-an-application).
+- Group-owned applications, in the UI.
+- Instance-wide applications, with the [Applications API](../api/applications.md#create-an-application).
+
+You cannot declare fine-grained permissions for applications that MCP clients create with
+dynamic client registration.
+After you create an instance-wide application, you cannot change its fine-grained permissions.
+
+GitLab checks the feature flag for each user. If the flag is disabled for the user who authorizes,
+the application works like a legacy application for that user.
+
+### Declare fine-grained permissions for a group-owned application
+
+Prerequisites:
+
+- The Owner role for the group.
+
+To create a group-owned application with fine-grained permissions:
+
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="Applications" >}}.
+1. Select {{< ui text="Add new application" >}}.
+1. Enter a {{< ui text="Name" >}} and **Redirect URI**.
+1. Optional. Select {{< ui text="Scopes" >}}. Tokens do not use these scopes while the application
+   has fine-grained permissions.
+1. Under {{< ui text="OAuthApplication|Fine-grained permissions" >}}, select the permissions:
+   - To add user permissions, in the resource and permission selector, select the
+     {{< ui text="AccessTokens|User" >}} tab. Select one or more resources, then select a
+     permission for each resource. For example, to let tokens use the GitLab MCP server,
+     expand **Duo**, select **MCP tool**, and select **Execute**.
+   - To add group and project permissions, select {{< ui text="AccessTokens|Add group or project" >}}
+     and select the groups and projects. You can select only the group that owns the application
+     and the subgroups and projects in that group. Then, in the resource and permission selector, select the
+     {{< ui text="AccessTokens|Group and project" >}} tab, select one or more resources, and
+     select a permission for each resource. The permissions apply to every group and project
+     that you select.
+1. Select {{< ui text="Save application" >}}.
+
+The application page lists the declared permissions under
+{{< ui text="OAuthApplication|Fine-grained permissions" >}}.
+
+To create a legacy application instead, leave everything under
+{{< ui text="OAuthApplication|Fine-grained permissions" >}} cleared.
+
+### Authorization for applications with fine-grained permissions
+
+Every user who uses the application authorizes it and receives their own token.
+When a user authorizes the application, GitLab records their consent to the declared
+permissions. The authorization page shows the `granular` scope instead of the scopes that the
+client requested, and lists the fine-grained permissions that the application declares,
+including the permissions for each group and project. GitLab does not name groups and
+projects that you cannot view, but it counts them and lists their permissions.
+
+If the application has {{< ui text="Device authorization grant" >}} turned on, the
+[device authorization grant flow](../api/oauth2.md#device-authorization-grant-flow) records
+consent in the same way. The device confirmation page shows the `granular` scope and the same
+list of declared permissions, and the device receives a token with only the `granular` scope.
+
+If GitLab cannot record the consent, authorization fails with the message
+`Your consent for this application could not be recorded. Try again.`
+
+Trusted instance-wide applications skip the authorization page,
+and GitLab records the consent automatically.
+
+### Revoke an application with fine-grained permissions
+
+When you revoke an application, GitLab revokes your tokens for the application and your consent
+to its fine-grained permissions.
+The next time a client uses the application, you must authorize the application again.
+
+To revoke an application:
+
+1. In the upper-right corner, select your avatar.
+1. Select {{< ui text="CurrentUser|Edit profile" >}}.
+1. In the left sidebar, select {{< ui text="Access" >}} > {{< ui text="Applications" >}}.
+1. In the {{< ui text="Authorized applications" >}} section, next to the application,
+   select {{< ui text="Revoke" >}} and confirm.
+
+## GitLab-provided applications
+
+{{< details >}}
+
+- Tier: Free, Premium, Ultimate
+- Offering: GitLab Self-Managed, GitLab Dedicated
+
+{{< /details >}}
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267195) in GitLab 19.6.
+
+{{< /history >}}
+
+When you upgrade, GitLab creates instance-wide applications for the GitLab CLI (`glab`),
+the GitLab Workflow extension for VS Code, and the GitLab Duo plugin for JetBrains IDEs.
+The applications use the same client IDs as GitLab.com, so these tools can sign in to your instance
+without any user configuration.
+
+The VS Code and JetBrains applications request the `api` scope. The GitLab CLI application requests
+the `openid`, `profile`, `read_user`, `write_repository`, and `api` scopes. None of the applications
+are trusted, so users see the authorization screen.
+GitLab creates only the applications that don't exist yet.
+
+You can edit or delete these applications like any other instance-wide application.
+GitLab doesn't restore them after you delete them.
+
+You cannot recreate a deleted application with the original client ID.
+GitLab generates a new client ID for every application that you create.
+If you create a replacement application, users must configure the new client ID in their tools.
+For example, GitLab CLI users must
+[configure the client ID manually](https://docs.gitlab.com/cli/configuration/#gitlab-access-variables).
+
+## Configure your client application
+
+After you create an application, configure your client with the application ID,
+the secret, and the following endpoints. Replace `gitlab.example.com` with
+`gitlab.com` or the URL of your GitLab instance.
+
+| Endpoint         | URL                                                           | Use |
+|------------------|---------------------------------------------------------------|-----|
+| Authorization    | `https://gitlab.example.com/oauth/authorize`                  | All applications. |
+| Token            | `https://gitlab.example.com/oauth/token`                      | All applications. |
+| User information | `https://gitlab.example.com/oauth/userinfo`                   | Requires the `openid` scope. |
+| Discovery        | `https://gitlab.example.com/.well-known/openid-configuration` | Clients that support OpenID Connect (OIDC) discovery can read the other endpoints from this URL. |
+
+For more information about OIDC, see [GitLab as OpenID Connect identity provider](openid_connect_provider.md#settings-discovery).
+
+For details about each authorization flow, see [OAuth 2.0 identity provider API](../api/oauth2.md).
 
 ## View all authorized applications
 

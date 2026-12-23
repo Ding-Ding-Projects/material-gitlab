@@ -3,8 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe AutoMerge::BaseService, feature_category: :code_review_workflow do
-  let(:project) { create(:project) }
-  let(:user) { create(:user) }
+  let_it_be(:project) { create(:project) }
+  let_it_be(:user) { create(:user) }
   let(:service) { described_class.new(project, user, params) }
   let(:merge_request) { create(:merge_request) }
   let(:params) { {} }
@@ -13,7 +13,7 @@ RSpec.describe AutoMerge::BaseService, feature_category: :code_review_workflow d
     subject { service.execute(merge_request) }
 
     before do
-      allow(AutoMergeProcessWorker).to receive(:perform_async) {}
+      allow(AutoMergeProcessWorker).to receive(:perform_async).and_return(nil)
     end
 
     it 'sets properies to the merge request' do

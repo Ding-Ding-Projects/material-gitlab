@@ -69,11 +69,11 @@ RSpec.describe Gitlab::JiraImport::IssueSerializer, feature_category: :team_plan
       MD
     end
 
-    subject { described_class.new(project, jira_issue, current_user.id, issue_type, params).execute }
+    subject(:serialized_issue) { described_class.new(project, jira_issue, current_user.id, issue_type, params).execute }
 
-    context 'attributes setting' do
+    context 'for attributes setting' do
       it 'sets the basic attributes' do
-        expect(subject).to eq(
+        expect(serialized_issue).to eq(
           iid: iid,
           project_id: project.id,
           namespace_id: project.project_namespace_id,
@@ -91,12 +91,12 @@ RSpec.describe Gitlab::JiraImport::IssueSerializer, feature_category: :team_plan
       end
 
       it 'creates a hash for valid issue' do
-        expect(Issue.new(subject)).to be_valid
+        expect(Issue.new(serialized_issue)).to be_valid
       end
 
-      context 'labels' do
+      context 'for labels' do
         it 'creates all missing labels (on project level)' do
-          expect { subject }.to change { Label.count }.from(3).to(5)
+          expect { serialized_issue }.to change { Label.count }.from(3).to(5)
 
           expect(Label.find_by(title: 'frontend').project).to eq(project)
           expect(Label.find_by(title: 'backend').project).to eq(project)
@@ -106,16 +106,16 @@ RSpec.describe Gitlab::JiraImport::IssueSerializer, feature_category: :team_plan
           let(:labels_field) { %w[bug dev] }
 
           it 'assigns the labels to the Issue hash' do
-            expect(subject[:label_ids]).to match_array([project_label.id, group_label.id])
+            expect(serialized_issue[:label_ids]).to match_array([project_label.id, group_label.id])
           end
 
           it 'does not create new labels' do
-            expect { subject }.not_to change { Label.count }.from(3)
+            expect { serialized_issue }.not_to change { Label.count }.from(3)
           end
         end
       end
 
-      context 'author' do
+      context 'for author' do
         let(:reporter) { double(attrs: { 'displayName' => 'Solver', 'accountId' => 'abcd' }) }
 
         context 'when reporter maps to a valid GitLab user' do
@@ -123,7 +123,7 @@ RSpec.describe Gitlab::JiraImport::IssueSerializer, feature_category: :team_plan
             expect(Gitlab::JiraImport).to receive(:get_user_mapping).with(project.id, 'abcd')
               .and_return(user.id)
 
-            expect(subject[:author_id]).to eq(user.id)
+            expect(serialized_issue[:author_id]).to eq(user.id)
           end
         end
 
@@ -132,7 +132,7 @@ RSpec.describe Gitlab::JiraImport::IssueSerializer, feature_category: :team_plan
             expect(Gitlab::JiraImport).to receive(:get_user_mapping).with(project.id, 'abcd')
               .and_return(nil)
 
-            expect(subject[:author_id]).to eq(current_user.id)
+            expect(serialized_issue[:author_id]).to eq(current_user.id)
           end
         end
 
@@ -142,7 +142,7 @@ RSpec.describe Gitlab::JiraImport::IssueSerializer, feature_category: :team_plan
           it 'defaults the issue author to project creator' do
             expect(Gitlab::JiraImport).not_to receive(:get_user_mapping)
 
-            expect(subject[:author_id]).to eq(current_user.id)
+            expect(serialized_issue[:author_id]).to eq(current_user.id)
           end
         end
 
@@ -152,12 +152,12 @@ RSpec.describe Gitlab::JiraImport::IssueSerializer, feature_category: :team_plan
           it 'defaults the issue author to project creator' do
             expect(Gitlab::JiraImport).not_to receive(:get_user_mapping)
 
-            expect(subject[:author_id]).to eq(current_user.id)
+            expect(serialized_issue[:author_id]).to eq(current_user.id)
           end
         end
       end
 
-      context 'assignee' do
+      context 'for assignee' do
         let(:assignee) { double(attrs: { 'displayName' => 'Solver', 'accountId' => '1234' }) }
 
         context 'when assignee maps to a valid GitLab user' do
@@ -165,7 +165,7 @@ RSpec.describe Gitlab::JiraImport::IssueSerializer, feature_category: :team_plan
             expect(Gitlab::JiraImport).to receive(:get_user_mapping).with(project.id, '1234')
               .and_return(user.id)
 
-            expect(subject[:assignee_ids]).to eq([user.id])
+            expect(serialized_issue[:assignee_ids]).to eq([user.id])
           end
         end
 
@@ -174,27 +174,27 @@ RSpec.describe Gitlab::JiraImport::IssueSerializer, feature_category: :team_plan
             expect(Gitlab::JiraImport).to receive(:get_user_mapping).with(project.id, '1234')
               .and_return(nil)
 
-            expect(subject[:assignee_ids]).to be_nil
+            expect(serialized_issue[:assignee_ids]).to be_nil
           end
         end
 
-        context 'when assginee field is empty' do
+        context 'when assignee field is empty' do
           let(:assignee) { nil }
 
           it 'leaves the assignee empty' do
             expect(Gitlab::JiraImport).not_to receive(:get_user_mapping)
 
-            expect(subject[:assignee_ids]).to be_nil
+            expect(serialized_issue[:assignee_ids]).to be_nil
           end
         end
 
-        context 'when assginee field is missing accountId' do
+        context 'when assignee field is missing accountId' do
           let(:assignee) { double(attrs: { 'displayName' => 'Solver' }) }
 
           it 'leaves the assignee empty' do
             expect(Gitlab::JiraImport).not_to receive(:get_user_mapping)
 
-            expect(subject[:assignee_ids]).to be_nil
+            expect(serialized_issue[:assignee_ids]).to be_nil
           end
         end
 
@@ -206,19 +206,19 @@ RSpec.describe Gitlab::JiraImport::IssueSerializer, feature_category: :team_plan
               expect(Gitlab::JiraImport).to receive(:get_user_mapping).with(project.id, '1234')
                                                                       .and_return(user.id)
 
-              expect(subject[:assignee_ids]).to eq([user.id])
+              expect(serialized_issue[:assignee_ids]).to eq([user.id])
             end
           end
         end
       end
     end
 
-    context 'description formatting' do
+    context 'for description formatting' do
       context 'with plain text description' do
         let(:description_field) { 'plain text description' }
 
         it 'uses the plain text as-is' do
-          expect(subject[:description]).to include('plain text description')
+          expect(serialized_issue[:description]).to include('plain text description')
         end
       end
 
@@ -242,11 +242,11 @@ RSpec.describe Gitlab::JiraImport::IssueSerializer, feature_category: :team_plan
         end
 
         it 'converts ADF to markdown' do
-          expect(subject[:description]).to include('This is ADF formatted text')
+          expect(serialized_issue[:description]).to include('This is ADF formatted text')
         end
 
         it 'includes metadata after converted content' do
-          expect(subject[:description]).to include('**Issue metadata**')
+          expect(serialized_issue[:description]).to include('**Issue metadata**')
         end
       end
 
@@ -259,7 +259,7 @@ RSpec.describe Gitlab::JiraImport::IssueSerializer, feature_category: :team_plan
         end
 
         it 'sanitizes and converts ADF without errors' do
-          expect { subject }.not_to raise_error
+          expect { serialized_issue }.not_to raise_error
         end
       end
 
@@ -278,7 +278,7 @@ RSpec.describe Gitlab::JiraImport::IssueSerializer, feature_category: :team_plan
         end
 
         it 'falls back to text extraction' do
-          expect { subject }.not_to raise_error
+          expect { serialized_issue }.not_to raise_error
         end
       end
 
@@ -286,7 +286,7 @@ RSpec.describe Gitlab::JiraImport::IssueSerializer, feature_category: :team_plan
         let(:description_field) { {} }
 
         it 'handles empty ADF gracefully' do
-          expect(subject[:description]).to include('**Issue metadata**')
+          expect(serialized_issue[:description]).to include('**Issue metadata**')
         end
       end
 
@@ -314,9 +314,9 @@ RSpec.describe Gitlab::JiraImport::IssueSerializer, feature_category: :team_plan
         end
 
         it 'extracts text from nested ADF structures' do
-          expect(subject[:description]).to include('Line 1')
-          expect(subject[:description]).to include('Line 2')
-          expect(subject[:description]).to include('Line 3')
+          expect(serialized_issue[:description]).to include('Line 1')
+          expect(serialized_issue[:description]).to include('Line 2')
+          expect(serialized_issue[:description]).to include('Line 3')
         end
       end
     end
@@ -325,7 +325,7 @@ RSpec.describe Gitlab::JiraImport::IssueSerializer, feature_category: :team_plan
       let(:jira_status) { 'done' }
 
       it 'maps the status to closed' do
-        expect(subject[:state_id]).to eq(2)
+        expect(serialized_issue[:state_id]).to eq(2)
       end
     end
 
@@ -333,7 +333,7 @@ RSpec.describe Gitlab::JiraImport::IssueSerializer, feature_category: :team_plan
       let(:params) { {} }
 
       it 'does not set the iid' do
-        expect(subject[:iid]).to be_nil
+        expect(serialized_issue[:iid]).to be_nil
       end
     end
   end

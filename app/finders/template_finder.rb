@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 class TemplateFinder
-  include Gitlab::Utils::StrongMemoize
-
   VENDORED_TEMPLATES = HashWithIndifferentAccess.new(
     dockerfiles: ::Gitlab::Template::DockerfileTemplate,
     gitignores: ::Gitlab::Template::GitignoreTemplate,
@@ -33,9 +31,7 @@ class TemplateFinder
     end
   end
 
-  attr_reader :type, :project, :params
-
-  attr_reader :vendored_templates
+  attr_reader :type, :project, :params, :vendored_templates
   private :vendored_templates
 
   def initialize(type, project, params = {})

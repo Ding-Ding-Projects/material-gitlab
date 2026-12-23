@@ -161,10 +161,14 @@ describe('SubscriptionActivationModal', () => {
         expect(findInfoAlert().exists()).toBe(false);
       });
 
-      it('resets the component state when closing', async () => {
-        await findGlModal().vm.$emit('hidden');
+      describe('when closing', () => {
+        beforeEach(async () => {
+          await findGlModal().vm.$emit('hidden');
+        });
 
-        expect(findSubscriptionActivationErrors().exists()).toBe(false);
+        it('resets the component state', () => {
+          expect(findSubscriptionActivationErrors().exists()).toBe(false);
+        });
       });
     });
   });

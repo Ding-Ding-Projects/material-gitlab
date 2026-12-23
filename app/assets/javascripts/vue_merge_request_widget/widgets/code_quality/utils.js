@@ -89,7 +89,11 @@ export const transformNewCodeQualityFinding = (finding) => ({
   ...baseCodeQualityFinding(finding),
   link: {
     href: finding.web_url, // eslint-disable-line local-rules/no-web-url
-    text: `${s__('ciReport|in')} ${finding.file_path}:${finding.line}`,
+    text: sprintf(
+      s__('ciReport|in %{filePath}:%{line}'),
+      { filePath: finding.file_path, line: finding.line },
+      false,
+    ),
   },
 });
 
@@ -109,7 +113,11 @@ export const transformNewCodeQualityFinding = (finding) => ({
  */
 export const transformResolvedCodeQualityFinding = (finding) => ({
   ...baseCodeQualityFinding(finding),
-  supportingText: `${s__('ciReport|in')} ${finding.file_path}:${finding.line}`,
+  supportingText: sprintf(
+    s__('ciReport|in %{filePath}:%{line}'),
+    { filePath: finding.file_path, line: finding.line },
+    false,
+  ),
   badge: {
     variant: 'neutral',
     text: s__('ciReport|Fixed'),

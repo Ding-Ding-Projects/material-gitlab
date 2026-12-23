@@ -67,8 +67,337 @@ RSpec.describe API::Helpers, feature_category: :api do
     end
   end
 
+  describe '#declared_params' do
+    include Rack::Test::Methods
+
+    let(:declared_options) { {} }
+    let(:query) { 'parent_param=p&endpoint_param=set' }
+
+    let(:app) do
+      options = declared_options
+
+      Class.new(Grape::API::Instance) do
+        helpers API::Helpers
+        format :json
+
+        params do
+          optional :parent_param, type: String
+        end
+        namespace 'parent' do
+          params do
+            optional :endpoint_param, type: String
+            optional :switch, type: String
+            given :switch do
+              optional :dependent_param, type: String
+            end
+          end
+
+          get 'declared' do
+            declared_params(options)
+          end
+        end
+      end
+    end
+
+    subject(:declared) do
+      get "/parent/declared?#{query}"
+
+      Gitlab::Json.parse(last_response.body)
+    end
+
+    it 'returns only the params declared on the endpoint, including the missing ones' do
+      expect(declared).to eq(
+        'endpoint_param' => 'set',
+        'switch' => nil,
+        'dependent_param' => nil
+      )
+    end
+
+    context 'with include_parent_namespaces: true' do
+      let(:declared_options) { { include_parent_namespaces: true } }
+
+      it 'also returns params declared on the parent namespace' do
+        expect(declared).to include('parent_param' => 'p')
+      end
+    end
+
+    context 'with include_missing: false' do
+      let(:declared_options) { { include_missing: false } }
+
+      it 'omits declared params that were not passed' do
+        expect(declared).to eq('endpoint_param' => 'set')
+      end
+    end
+
+    context 'with evaluate_given: true' do
+      let(:declared_options) { { evaluate_given: true } }
+
+      it 'omits params whose given dependency is not met' do
+        expect(declared).to eq('endpoint_param' => 'set', 'switch' => nil)
+      end
+
+      context 'when the dependency is met' do
+        let(:query) { 'parent_param=p&endpoint_param=set&switch=on&dependent_param=dep' }
+
+        it 'includes the dependent params' do
+          expect(declared).to eq(
+            'endpoint_param' => 'set',
+            'switch' => 'on',
+            'dependent_param' => 'dep'
+          )
+        end
+      end
+    end
+
+    context 'when called more than once in the same request' do
+      let(:declared_calls) { [] }
+
+      let(:app) do
+        calls = declared_calls
+
+        Class.new(Grape::API::Instance) do
+          helpers API::Helpers
+          helpers do
+            define_method(:declared) do |passed_params, **options|
+              calls << options
+              super(passed_params, **options)
+            end
+          end
+          format :json
+
+          helpers do
+            params :shared do
+              optional :endpoint_param, type: String
+              optional :not, type: Hash do
+                optional :nested_param, type: String
+              end
+            end
+          end
+
+          params { use :shared }
+          get 'twice' do
+            { first: declared_params, second: declared_params }
+          end
+
+          params { use :shared }
+          get 'mutated' do
+            mutable = declared_params
+            mutable[:endpoint_param] = 'mutated'
+            mutable[:not][:nested_param] = 'mutated'
+
+            declared_params
+          end
+
+          params { use :shared }
+          get 'params_rewritten' do
+            before = declared_params[:endpoint_param]
+            params[:endpoint_param] = 'rewritten'
+
+            { before: before, after: declared_params[:endpoint_param] }
+          end
+
+          params { use :shared }
+          get 'nested_params_rewritten' do
+            before = declared_params[:not][:nested_param]
+            params[:not][:nested_param] = 'rewritten'
+
+            { before: before, after: declared_params[:not][:nested_param] }
+          end
+
+          params { use :shared }
+          get 'nested_params_rewritten_repeatedly' do
+            reads = (1..500).map do |i|
+              params[:not][:nested_param] = "rewrite-#{i}"
+
+              declared_params[:not][:nested_param]
+            end
+
+            { stale: reads.reject.with_index(1) { |value, i| value == "rewrite-#{i}" } }
+          end
+
+          params { use :shared }
+          get 'nested_key_isolation' do
+            declared_params
+            snapshot = instance_variable_get(:@declared_params).each_key.first.last
+
+            { shares_nested_container: snapshot[:not].equal?(params[:not]) }
+          end
+
+          params { use :shared }
+          get 'params_rewritten_repeatedly' do
+            rewrites = (1..4).map do |i|
+              params[:endpoint_param] = "rewrite-#{i}"
+
+              [declared_params[:endpoint_param], instance_variable_get(:@declared_params).size]
+            end
+
+            { rewrites: rewrites }
+          end
+
+          params { use :shared }
+          get 'two_option_sets' do
+            { all: declared_params, passed_only: declared_params(include_missing: false) }
+          end
+
+          params { use :shared }
+          get 'value_identity' do
+            value = declared_params[:endpoint_param]
+
+            { same_object: value.equal?(params[:endpoint_param]) }
+          end
+        end
+      end
+
+      def get_json(path)
+        get "#{path}?endpoint_param=set&not[nested_param]=nested"
+
+        Gitlab::Json.parse(last_response.body)
+      end
+
+      it 'builds the declared hash once' do
+        expect(get_json('/twice')).to eq(
+          'first' => { 'endpoint_param' => 'set', 'not' => { 'nested_param' => 'nested' } },
+          'second' => { 'endpoint_param' => 'set', 'not' => { 'nested_param' => 'nested' } }
+        )
+
+        expect(declared_calls.size).to eq(1)
+      end
+
+      it 'returns a copy a caller can mutate without affecting the next call' do
+        expect(get_json('/mutated')).to eq(
+          'endpoint_param' => 'set',
+          'not' => { 'nested_param' => 'nested' }
+        )
+      end
+
+      it 'rebuilds the hash when the endpoint rewrites params' do
+        expect(get_json('/params_rewritten')).to eq('before' => 'set', 'after' => 'rewritten')
+
+        expect(declared_calls.size).to eq(2)
+      end
+
+      it 'rebuilds the hash when the endpoint rewrites a nested param in place' do
+        expect(get_json('/nested_params_rewritten')).to eq('before' => 'nested', 'after' => 'rewritten')
+
+        expect(declared_calls.size).to eq(2)
+      end
+
+      it 'does not share the nested containers of params with the memo key' do
+        expect(get_json('/nested_key_isolation')).to eq('shares_nested_container' => false)
+      end
+
+      it 'never serves a stale result when the endpoint rewrites a nested param repeatedly' do
+        expect(get_json('/nested_params_rewritten_repeatedly')).to eq('stale' => [])
+      end
+
+      it 'drops the memo once it holds more results than the limit' do
+        expect(API::Helpers::DECLARED_PARAMS_MEMO_LIMIT).to eq(3)
+
+        expect(get_json('/params_rewritten_repeatedly')).to eq(
+          'rewrites' => [['rewrite-1', 1], ['rewrite-2', 2], ['rewrite-3', 3], ['rewrite-4', 1]]
+        )
+
+        expect(declared_calls.size).to eq(4)
+      end
+
+      it 'hands out the value objects from params rather than copies of them' do
+        expect(get_json('/value_identity')).to eq('same_object' => true)
+      end
+
+      it 'evaluates the feature flag once per request' do
+        allow(Feature).to receive(:enabled?).and_call_original
+        expect(Feature).to receive(:enabled?).with(:api_memoize_declared_params, anything).once.and_call_original
+
+        get_json('/twice')
+      end
+
+      it 'keeps a separate result per options hash' do
+        expect(get_json('/two_option_sets')).to eq(
+          'all' => { 'endpoint_param' => 'set', 'not' => { 'nested_param' => 'nested' } },
+          'passed_only' => { 'endpoint_param' => 'set', 'not' => { 'nested_param' => 'nested' } }
+        )
+
+        expect(declared_calls).to match([
+          { include_parent_namespaces: false },
+          { include_parent_namespaces: false, include_missing: false }
+        ])
+      end
+
+      context 'when the api_memoize_declared_params feature flag is disabled' do
+        before do
+          stub_feature_flags(api_memoize_declared_params: false)
+        end
+
+        it 'builds the declared hash on every call' do
+          expect(get_json('/twice')).to eq(
+            'first' => { 'endpoint_param' => 'set', 'not' => { 'nested_param' => 'nested' } },
+            'second' => { 'endpoint_param' => 'set', 'not' => { 'nested_param' => 'nested' } }
+          )
+
+          expect(declared_calls.size).to eq(2)
+        end
+
+        it 'returns a hash a caller can mutate without affecting the next call' do
+          expect(get_json('/mutated')).to eq(
+            'endpoint_param' => 'set',
+            'not' => { 'nested_param' => 'nested' }
+          )
+        end
+
+        it 'reflects params the endpoint rewrote' do
+          expect(get_json('/params_rewritten')).to eq('before' => 'set', 'after' => 'rewritten')
+          expect(get_json('/nested_params_rewritten')).to eq('before' => 'nested', 'after' => 'rewritten')
+        end
+
+        it 'hands out the value objects from params rather than copies of them' do
+          expect(get_json('/value_identity')).to eq('same_object' => true)
+        end
+      end
+
+      context 'when Grape writes its defaults into the options hash it is given' do
+        # Grape 2.x takes the options positionally and runs `reverse_merge!` on the caller's
+        # hash, so the hash handed to `declared` must not be the one used as the memo key.
+        let(:app) do
+          calls = declared_calls
+
+          Class.new(Grape::API::Instance) do
+            helpers API::Helpers
+            helpers do
+              define_method(:declared) do |passed_params, options = {}|
+                calls << options
+                options.reverse_merge!(include_missing: true, evaluate_given: false)
+
+                super(passed_params, **options)
+              end
+            end
+            format :json
+
+            params do
+              optional :endpoint_param, type: String
+            end
+            get 'twice' do
+              { first: declared_params, second: declared_params }
+            end
+          end
+        end
+
+        it 'still builds the declared hash once' do
+          get '/twice?endpoint_param=set'
+
+          expect(Gitlab::Json.parse(last_response.body)).to eq(
+            'first' => { 'endpoint_param' => 'set' },
+            'second' => { 'endpoint_param' => 'set' }
+          )
+
+          expect(declared_calls.size).to eq(1)
+          expect(declared_calls.first).to include(include_missing: true, evaluate_given: false)
+        end
+      end
+    end
+  end
+
   describe '#find_project' do
-    let(:project) { create(:project) }
+    let_it_be(:project) { create(:project) }
 
     shared_examples 'project finder' do
       context 'when project exists' do
@@ -142,6 +471,163 @@ RSpec.describe API::Helpers, feature_category: :api do
     end
   end
 
+  describe 'reusing lookups recorded by MCP governance' do
+    let_it_be(:project) { create(:project) }
+    let_it_be(:other_project) { create(:project) }
+    let_it_be(:group) { create(:group) }
+    let_it_be(:other_group) { create(:group) }
+
+    let(:lookups) { Mcp::Tools::Concerns::GovernedLookups::Store.new }
+    let(:env) { { Mcp::Tools::Concerns::GovernedLookups::ENV_KEY => lookups } }
+
+    before do
+      allow(helper).to receive(:env).and_return(env)
+    end
+
+    it 'returns the project governance recorded instead of looking it up again' do
+      lookups.record(::Project, project.id, other_project)
+
+      expect(helper.find_project(project.id)).to eq(other_project)
+    end
+
+    it 'treats a recorded miss as not found, even when the project exists' do
+      lookups.record(::Project, project.full_path, nil)
+
+      expect(helper.find_project(project.full_path)).to be_nil
+    end
+
+    it 'looks up a project governance did not record' do
+      expect(helper.find_project(project.id)).to eq(project)
+    end
+
+    it 'returns the group governance recorded instead of looking it up again' do
+      lookups.record(::Group, group.full_path, other_group)
+
+      expect(helper.find_group(group.full_path)).to eq(other_group)
+    end
+
+    it 'returns the namespace governance recorded for an id' do
+      lookups.record(::Namespace, group.id, other_group)
+
+      expect(helper.find_namespace(group.id)).to eq(other_group)
+    end
+
+    it 'finds the project namespace by id when governance recorded no namespace for it' do
+      lookups.record(::Namespace, project.project_namespace.id, nil)
+
+      expect(helper.find_namespace(project.project_namespace.id, allow_project_namespaces: true))
+        .to eq(project.project_namespace)
+    end
+
+    it 'returns the namespace governance recorded for a path' do
+      lookups.record(::Namespace, group.full_path, other_group)
+
+      expect(helper.find_namespace_by_path(group.full_path)).to eq(other_group)
+    end
+
+    it 'finds the project namespace when governance recorded no namespace for the path' do
+      lookups.record(::Namespace, project.full_path, nil)
+
+      expect(helper.find_namespace_by_path(project.full_path, allow_project_namespaces: true))
+        .to eq(project.project_namespace)
+    end
+
+    it 'ignores the recorded group when the lookup is scoped to an organization' do
+      lookups.record(::Group, group.full_path, other_group)
+
+      expect(helper.find_group(group.full_path, organization: group.organization)).to eq(group)
+    end
+  end
+
+  describe '#authorize_job_token_policies!' do
+    let_it_be_with_reload(:project) { create(:project, :private) }
+    let_it_be(:user) { create(:user) }
+    let_it_be(:job_project) { create(:project) }
+
+    let(:project_features) { :package_registry }
+    let(:job_token_policies) { :read_packages }
+
+    subject(:authorize_job_token_policies) { helper.authorize_job_token_policies!(project) }
+
+    before do
+      allow(user).to receive(:ci_job_token_scope).and_return(Ci::JobToken::Scope.new(job_project))
+      allow(helper).to receive(:current_user).and_return(user)
+      allow(helper).to receive(:route_setting).with(:authorization).and_return(
+        allow_public_access_for_enabled_project_features: project_features,
+        job_token_policies: job_token_policies
+      )
+      project.update!(ci_inbound_job_token_scope_enabled: true)
+      project.project_feature.update!(package_registry_access_level: ProjectFeature::PUBLIC)
+    end
+
+    shared_examples 'forbidden' do
+      it 'returns forbidden' do
+        expect(helper).to receive(:forbidden!)
+
+        authorize_job_token_policies
+      end
+    end
+
+    context 'when the private project lets anyone pull from its package registry' do
+      it 'does not return forbidden' do
+        expect(helper).not_to receive(:forbidden!)
+
+        authorize_job_token_policies
+      end
+    end
+
+    context 'when the instance does not let anyone pull from package registries' do
+      before do
+        stub_application_setting(package_registry_allow_anyone_to_pull_option: false)
+      end
+
+      it_behaves_like 'forbidden'
+    end
+
+    context 'when the package registry is only open to project members' do
+      before do
+        project.project_feature.update!(package_registry_access_level: ProjectFeature::ENABLED)
+      end
+
+      it_behaves_like 'forbidden'
+    end
+
+    context 'when the route also requires another project feature' do
+      let(:project_features) { [:package_registry, :repository] }
+
+      it_behaves_like 'forbidden'
+    end
+
+    context 'when the route requires a job token policy other than read_packages' do
+      let(:job_token_policies) { :read_pipelines }
+
+      it_behaves_like 'forbidden'
+    end
+
+    context 'when a public project has no project feature' do
+      before do
+        project.update!(visibility_level: Gitlab::VisibilityLevel::PUBLIC)
+        allow(project).to receive(:project_feature).and_return(nil)
+      end
+
+      it_behaves_like 'forbidden'
+    end
+
+    context 'when the job project is on the allowlist without read_packages' do
+      before do
+        create(:ci_job_token_project_scope_link,
+          source_project: project,
+          target_project: job_project,
+          direction: :inbound,
+          job_token_policies: [],
+          default_permissions: false
+        )
+      end
+
+      it_behaves_like 'forbidden'
+    end
+  end
+
   describe '#find_project!' do
     let_it_be_with_reload(:project) { create(:project, :public) }
     let_it_be(:user) { create(:user) }
@@ -166,8 +652,7 @@ RSpec.describe API::Helpers, feature_category: :api do
 
     context 'when user is authenticated' do
       before do
-        allow(helper).to receive(:current_user).and_return(user)
-        allow(helper).to receive(:initial_current_user).and_return(user)
+        allow(helper).to receive_messages(current_user: user, initial_current_user: user)
       end
 
       context 'public project' do
@@ -186,8 +671,10 @@ RSpec.describe API::Helpers, feature_category: :api do
         let_it_be(:outside_project) { create(:project) }
 
         before do
-          allow(helper).to receive(:route_authentication_setting).and_return(job_token_scope: :project)
-          allow(helper).to receive(:initial_current_user).and_return(user)
+          allow(helper).to receive_messages(
+            route_authentication_setting: { job_token_scope: :project },
+            initial_current_user: user
+          )
           helper.instance_variable_set(:@current_authenticated_job, job)
         end
 
@@ -212,20 +699,24 @@ RSpec.describe API::Helpers, feature_category: :api do
         let_it_be(:outside_project) { create(:project) }
 
         before do
-          allow(helper).to receive(:route_authentication_setting).and_return(job_token_scope: nil)
-          allow(helper).to receive(:initial_current_user).and_return(user)
+          allow(helper).to receive_messages(
+            route_authentication_setting: { job_token_scope: nil },
+            initial_current_user: user
+          )
           helper.instance_variable_set(:@current_authenticated_job, job)
         end
 
         context 'and user does not have permissions to read project' do
           before do
-            allow(helper).to receive(:can?).with(user, :read_project, outside_project).and_return(false)
+            stub_ability(user, outside_project, read_project: false)
           end
 
           context 'with job token' do
             before do
-              allow(user).to receive(:from_ci_job_token?).and_return(true)
-              allow(user).to receive(:ci_job_token_scope).and_return(user.set_ci_job_token_scope!(job))
+              allow(user).to receive_messages(
+                from_ci_job_token?: true,
+                ci_job_token_scope: user.set_ci_job_token_scope!(job)
+              )
             end
 
             it 'returns forbidden without exposing project name' do
@@ -261,8 +752,7 @@ RSpec.describe API::Helpers, feature_category: :api do
 
           context 'without job token scope' do
             before do
-              allow(user).to receive(:from_ci_job_token?).and_return(true)
-              allow(user).to receive(:ci_job_token_scope).and_return(nil)
+              allow(user).to receive_messages(from_ci_job_token?: true, ci_job_token_scope: nil)
             end
 
             it 'returns not_found' do
@@ -354,6 +844,7 @@ RSpec.describe API::Helpers, feature_category: :api do
 
         context "when route settings don't exist" do
           before do
+            allow(helper).to receive(:respond_to?).and_call_original
             allow(helper).to receive(:respond_to?).with(:route_setting).and_return(false)
           end
 
@@ -368,8 +859,7 @@ RSpec.describe API::Helpers, feature_category: :api do
 
     context 'when user is not authenticated' do
       before do
-        allow(helper).to receive(:current_user).and_return(nil)
-        allow(helper).to receive(:initial_current_user).and_return(nil)
+        allow(helper).to receive_messages(current_user: nil, initial_current_user: nil)
       end
 
       context 'public project' do
@@ -384,15 +874,17 @@ RSpec.describe API::Helpers, feature_category: :api do
     end
 
     context 'support for IDs and paths as argument' do
-      let_it_be_with_reload(:project) { create(:project) }
+      let_it_be(:project) { create(:project) }
 
       let(:user) { project.first_owner }
 
       before do
-        allow(helper).to receive(:current_user).and_return(user)
-        allow(helper).to receive(:authorized_project_scope?).and_return(true)
-        allow(helper).to receive(:job_token_authentication?).and_return(false)
-        allow(helper).to receive(:authenticate_non_public?).and_return(false)
+        allow(helper).to receive_messages(
+          current_user: user,
+          authorized_project_scope?: true,
+          job_token_authentication?: false,
+          authenticate_non_public?: false
+        )
       end
 
       shared_examples 'project finder' do
@@ -435,10 +927,123 @@ RSpec.describe API::Helpers, feature_category: :api do
         end
       end
     end
+
+    context 'when the project is requested by a moved path' do
+      let(:old_path) { 'old/project/location' }
+      let(:encoded_path) { CGI.escape(old_path) }
+      let(:query_string) { '' }
+      let(:route_pattern) do
+        Grape::Router::Pattern.new(
+          origin: route_origin, suffix: '(.:format)', anchor: true, params: {}, format: nil, version: 'v4',
+          requirements: route_requirements
+        )
+      end
+
+      let(:route_requirements) { {} }
+      let(:request) do
+        instance_double(Rack::Request, request_method: 'GET', get?: true, path_info: path_info, query_string: query_string)
+      end
+
+      before do
+        project.route.create_redirect(old_path)
+
+        allow(helper).to receive_messages(
+          request: request, route: instance_double(Grape::Router::Route, pattern: route_pattern),
+          params: { id: old_path }, current_user: nil, initial_current_user: nil
+        )
+      end
+
+      def redirect_location
+        helper.find_project!(old_path)
+      rescue API::API::MovedPermanentlyError => e
+        e.location_url
+      end
+
+      context 'with a splat route that disallows a format suffix' do
+        let(:route_origin) { '/api/:version/projects/:id/jobs/artifacts/:ref_name/raw/*artifact_path' }
+        let(:route_requirements) { { ref_name: /.+/, format: /(?!)/ } }
+        let(:path_info) { "/api/v4/projects/#{encoded_path}/jobs/artifacts/feature/foo/raw/out/device.tar.build" }
+        let(:query_string) { 'job=build' }
+
+        it 'keeps the raw splat value, the suffix and the query string' do
+          expect(redirect_location).to eq(
+            "#{Gitlab.config.gitlab.url}/api/v4/projects/#{project.id}/jobs/artifacts/feature/foo/raw/out/device.tar.build?job=build"
+          )
+        end
+      end
+
+      context 'with an optional splat route' do
+        let(:route_origin) { '/api/:version/projects/:id/releases/permalink/latest(/)(*suffix_path)' }
+        let(:path_info) { "/api/v4/projects/#{encoded_path}/releases/permalink/latest" }
+
+        it 'redirects without adding a splat value' do
+          expect(redirect_location)
+            .to eq("#{Gitlab.config.gitlab.url}/api/v4/projects/#{project.id}/releases/permalink/latest")
+        end
+      end
+
+      context 'with an unescaped multi-segment project path' do
+        let(:route_origin) { '/api/:version/projects/:id/-/work_items/:iid' }
+        let(:route_requirements) { { id: API::WorkItems::FULL_PATH_ID_REQUIREMENT } }
+        let(:path_info) { "/api/v4/projects/#{old_path}/-/work_items/5" }
+
+        it 'replaces the whole project path' do
+          expect(redirect_location)
+            .to eq("#{Gitlab.config.gitlab.url}/api/v4/projects/#{project.id}/-/work_items/5")
+        end
+      end
+
+      context 'with a route without an :id capture' do
+        let(:route_origin) { '/api/:version/mcp' }
+        let(:path_info) { '/api/v4/mcp' }
+
+        it 'does not redirect and returns the project' do
+          expect(helper.find_project!(old_path)).to eq(project)
+        end
+      end
+
+      context 'with a route pattern that does not match the request path' do
+        let(:route_origin) { '/api/:version/other/:id' }
+        let(:path_info) { "/api/v4/projects/#{encoded_path}" }
+
+        it 'does not redirect and returns the project' do
+          expect(helper.find_project!(old_path)).to eq(project)
+        end
+      end
+
+      context 'with a route without a splat' do
+        let(:route_origin) { '/api/:version/projects/:id' }
+        let(:path_info) { "/api/v4/projects/#{encoded_path}" }
+        let(:query_string) { 'license=true' }
+
+        it 'redirects to the project ID and keeps the query string' do
+          expect(redirect_location)
+            .to eq("#{Gitlab.config.gitlab.url}/api/v4/projects/#{project.id}?license=true")
+        end
+
+        context 'with a trailing slash and lowercase percent-encoding' do
+          let(:path_info) { "/api/v4/projects/#{encoded_path.downcase}/" }
+
+          it 'redirects using the normalized path' do
+            expect(redirect_location)
+              .to eq("#{Gitlab.config.gitlab.url}/api/v4/projects/#{project.id}?license=true")
+          end
+        end
+
+        context 'with a format suffix' do
+          let(:path_info) { "/api/v4/projects/#{encoded_path}.json" }
+
+          it 'keeps the format suffix' do
+            expect(redirect_location)
+              .to eq("#{Gitlab.config.gitlab.url}/api/v4/projects/#{project.id}.json?license=true")
+          end
+        end
+      end
+    end
   end
 
   describe '#find_pipeline' do
-    let(:pipeline) { create(:ci_pipeline) }
+    let_it_be(:pipeline) { create(:ci_pipeline) }
 
     shared_examples 'pipeline finder' do
       context 'when pipeline exists' do
@@ -502,8 +1107,7 @@ RSpec.describe API::Helpers, feature_category: :api do
 
     context 'when user is authenticated' do
       before do
-        allow(helper).to receive(:current_user).and_return(user)
-        allow(helper).to receive(:initial_current_user).and_return(user)
+        allow(helper).to receive_messages(current_user: user, initial_current_user: user)
       end
 
       context 'public project' do
@@ -517,7 +1121,7 @@ RSpec.describe API::Helpers, feature_category: :api do
 
         context 'without read pipeline permission' do
           before do
-            allow(helper).to receive(:can?).with(user, :read_pipeline, pipeline).and_return(false)
+            stub_ability(user, pipeline, read_pipeline: false)
           end
 
           it_behaves_like 'private project without access'
@@ -526,7 +1130,7 @@ RSpec.describe API::Helpers, feature_category: :api do
 
       context 'with read pipeline permission' do
         before do
-          allow(helper).to receive(:can?).with(user, :read_pipeline, pipeline).and_return(true)
+          stub_ability(user, pipeline, read_pipeline: true)
         end
 
         it 'returns requested pipeline' do
@@ -537,8 +1141,7 @@ RSpec.describe API::Helpers, feature_category: :api do
 
     context 'when user is not authenticated' do
       before do
-        allow(helper).to receive(:current_user).and_return(nil)
-        allow(helper).to receive(:initial_current_user).and_return(nil)
+        allow(helper).to receive_messages(current_user: nil, initial_current_user: nil)
       end
 
       context 'public project' do
@@ -553,16 +1156,18 @@ RSpec.describe API::Helpers, feature_category: :api do
     end
 
     context 'support for IDs and paths as argument' do
-      let_it_be_with_reload(:project) { create(:project) }
+      let_it_be(:project) { create(:project) }
       let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
 
       let(:user) { project.first_owner }
 
       before do
-        allow(helper).to receive(:current_user).and_return(user)
-        allow(helper).to receive(:authorized_project_scope?).and_return(true)
-        allow(helper).to receive(:job_token_authentication?).and_return(false)
-        allow(helper).to receive(:authenticate_non_public?).and_return(false)
+        allow(helper).to receive_messages(
+          current_user: user,
+          authorized_project_scope?: true,
+          job_token_authentication?: false,
+          authenticate_non_public?: false
+        )
       end
 
       shared_examples 'pipeline finder' do
@@ -600,8 +1205,7 @@ RSpec.describe API::Helpers, feature_category: :api do
     let_it_be(:user) { create(:user) }
 
     before do
-      allow(helper).to receive(:current_user).and_return(user)
-      allow(helper).to receive(:initial_current_user).and_return(user)
+      allow(helper).to receive_messages(current_user: user, initial_current_user: user)
     end
 
     context 'when organization is public' do
@@ -686,8 +1290,7 @@ RSpec.describe API::Helpers, feature_category: :api do
 
     context 'when user is authenticated' do
       before do
-        allow(helper).to receive(:current_user).and_return(user)
-        allow(helper).to receive(:initial_current_user).and_return(user)
+        allow(helper).to receive_messages(current_user: user, initial_current_user: user)
       end
 
       context 'public group' do
@@ -703,8 +1306,7 @@ RSpec.describe API::Helpers, feature_category: :api do
 
     context 'when user is not authenticated' do
       before do
-        allow(helper).to receive(:current_user).and_return(nil)
-        allow(helper).to receive(:initial_current_user).and_return(nil)
+        allow(helper).to receive_messages(current_user: nil, initial_current_user: nil)
       end
 
       context 'public group' do
@@ -719,15 +1321,17 @@ RSpec.describe API::Helpers, feature_category: :api do
     end
 
     context 'with support for IDs and paths as arguments' do
-      let_it_be_with_reload(:group) { create(:group) }
+      let_it_be(:group) { create(:group) }
 
       let(:user) { group.first_owner }
 
       before do
-        allow(helper).to receive(:current_user).and_return(user)
-        allow(helper).to receive(:authorized_project_scope?).and_return(true)
-        allow(helper).to receive(:job_token_authentication?).and_return(false)
-        allow(helper).to receive(:authenticate_non_public?).and_return(false)
+        allow(helper).to receive_messages(
+          current_user: user,
+          authorized_project_scope?: true,
+          job_token_authentication?: false,
+          authenticate_non_public?: false
+        )
       end
 
       shared_examples 'group finder' do
@@ -771,11 +1375,12 @@ RSpec.describe API::Helpers, feature_category: :api do
     let_it_be(:organization) { create(:organization) }
 
     before do
-      allow(helper).to receive(:current_user).and_return(group.first_owner)
-      allow(helper).to receive(:job_token_authentication?).and_return(false)
-      allow(helper).to receive(:authenticate_non_public?).and_return(false)
-      allow(helper).to receive(:request)
-        .and_return(instance_double(Rack::Request, request_method: 'GET', get?: true))
+      allow(helper).to receive_messages(
+        current_user: group.first_owner,
+        job_token_authentication?: false,
+        authenticate_non_public?: false,
+        request: instance_double(Rack::Request, request_method: 'GET', get?: true)
+      )
     end
 
     subject { helper.find_group!(group.id, organization: organization) }
@@ -815,8 +1420,7 @@ RSpec.describe API::Helpers, feature_category: :api do
 
     context 'when user is authenticated' do
       before do
-        allow(helper).to receive(:current_user).and_return(user)
-        allow(helper).to receive(:initial_current_user).and_return(user)
+        allow(helper).to receive_messages(current_user: user, initial_current_user: user)
       end
 
       context 'public group' do
@@ -846,8 +1450,7 @@ RSpec.describe API::Helpers, feature_category: :api do
 
     context 'when user is not authenticated' do
       before do
-        allow(helper).to receive(:current_user).and_return(nil)
-        allow(helper).to receive(:initial_current_user).and_return(nil)
+        allow(helper).to receive_messages(current_user: nil, initial_current_user: nil)
       end
 
       context 'public group' do
@@ -860,10 +1463,32 @@ RSpec.describe API::Helpers, feature_category: :api do
         it_behaves_like 'private group without access'
       end
     end
+
+    context 'organization maintenance mode enforcement' do
+      before do
+        allow(helper).to receive_messages(current_user: user, initial_current_user: user)
+      end
+
+      it 'enforces maintenance mode on the accessible group' do
+        expect(helper).to receive(:check_organization_maintenance_mode_for!).with(group)
+
+        helper.find_group_by_full_path!(group.full_path)
+      end
+
+      it 'does not enforce maintenance mode when access is denied' do
+        group.update_column(:visibility_level, Gitlab::VisibilityLevel.level_value('private'))
+        allow(helper).to receive(:authenticate_non_public?).and_return(false)
+        allow(helper).to receive(:not_found!).and_raise('404')
+
+        expect(helper).not_to receive(:check_organization_maintenance_mode_for!)
+
+        expect { helper.find_group_by_full_path!(group.full_path) }.to raise_error('404')
+      end
+    end
   end
 
   describe '#find_namespace' do
-    let(:namespace) { create(:namespace) }
+    let_it_be(:namespace) { create(:namespace) }
 
     shared_examples 'namespace finder' do
       context 'when namespace exists' do
@@ -901,7 +1526,7 @@ RSpec.describe API::Helpers, feature_category: :api do
     end
 
     context 'when namespace is a project namespace' do
-      let_it_be_with_reload(:project) { create(:project) }
+      let_it_be(:project) { create(:project) }
 
       it 'returns nil by id by default' do
         expect(helper.find_namespace(project.project_namespace.id)).to be_nil
@@ -932,7 +1557,7 @@ RSpec.describe API::Helpers, feature_category: :api do
 
   describe '#find_namespace_by_path' do
     context 'when project namespaces are allowed' do
-      let_it_be_with_reload(:project) { create(:project, :private) }
+      let_it_be(:project) { create(:project, :private) }
 
       it 'falls back to the project namespace when not found via namespace lookup' do
         expect(::Namespace).to receive(:find_by_full_path).with(project.full_path).and_return(nil)
@@ -951,19 +1576,18 @@ RSpec.describe API::Helpers, feature_category: :api do
   end
 
   shared_examples 'user namespace finder' do
-    let(:user1) { create(:user) }
+    let_it_be(:user1) { create(:user) }
 
     before do
-      allow(helper).to receive(:current_user).and_return(user1)
-      allow(helper).to receive(:header).and_return(nil)
+      allow(helper).to receive_messages(current_user: user1, header: nil)
       allow(helper).to receive(:not_found!).and_raise('404 Namespace not found')
     end
 
     context 'when namespace is group' do
-      let(:namespace) { create(:group) }
+      let_it_be_with_reload(:namespace) { create(:group) }
 
       context 'when user has access to group' do
-        before do
+        before_all do
           namespace.add_guest(user1)
           namespace.save!
         end
@@ -981,7 +1605,7 @@ RSpec.describe API::Helpers, feature_category: :api do
     end
 
     context "when namespace is user's personal namespace" do
-      let(:namespace) { create(:namespace) }
+      let_it_be_with_reload(:namespace) { create(:namespace) }
 
       context 'when user owns the namespace' do
         before do
@@ -1010,12 +1634,11 @@ RSpec.describe API::Helpers, feature_category: :api do
     it_behaves_like 'user namespace finder'
 
     context 'when namespace is a project namespace' do
-      let_it_be_with_reload(:project) { create(:project, :private) }
+      let_it_be(:project) { create(:project, :private) }
       let(:current_user) { project.first_owner }
 
       before do
-        allow(helper).to receive(:initial_current_user).and_return(current_user)
-        allow(helper).to receive(:current_user).and_return(current_user)
+        allow(helper).to receive_messages(initial_current_user: current_user, current_user: current_user)
       end
 
       it 'renders namespace not found by default' do
@@ -1043,9 +1666,9 @@ RSpec.describe API::Helpers, feature_category: :api do
           let_it_be(:non_member_user) { create(:user) }
           let(:current_user) { non_member_user }
 
-          it 'renders project not found' do
+          it 'renders namespace not found' do
             allow(helper).to receive(:authenticate_non_public?).and_return(false)
-            expect(helper).to receive(:not_found!).with('Project').and_return(nil)
+            expect(helper).to receive(:not_found!).with('Namespace').and_return(nil)
 
             helper.find_namespace!(project.project_namespace.id, allow_project_namespaces: true)
           end
@@ -1067,16 +1690,100 @@ RSpec.describe API::Helpers, feature_category: :api do
         end
       end
     end
+
+    context 'organization maintenance mode enforcement' do
+      let_it_be(:group) { create(:group) }
+      let_it_be(:user) { create(:user) }
+
+      before_all do
+        group.add_guest(user)
+      end
+
+      before do
+        allow(helper).to receive_messages(current_user: user, initial_current_user: user)
+      end
+
+      it 'enforces maintenance mode on the accessible namespace' do
+        expect(helper).to receive(:check_organization_maintenance_mode_for!).with(group)
+
+        helper.find_namespace!(group.id)
+      end
+
+      it 'does not enforce maintenance mode when access is denied' do
+        allow(helper).to receive(:current_user).and_return(create(:user))
+        allow(helper).to receive(:not_found!).and_raise('404')
+
+        expect(helper).not_to receive(:check_organization_maintenance_mode_for!)
+
+        expect { helper.find_namespace!(group.id) }.to raise_error('404')
+      end
+
+      context 'when namespace is a project namespace' do
+        let_it_be_with_reload(:project) { create(:project, :private) }
+
+        it 'enforces maintenance mode on the accessible project namespace' do
+          project.add_developer(user)
+
+          expect(helper).to receive(:check_organization_maintenance_mode_for!).with(project.project_namespace)
+
+          helper.find_namespace!(project.project_namespace.id, allow_project_namespaces: true)
+        end
+
+        it 'does not enforce maintenance mode when project access is denied' do
+          allow(helper).to receive(:authenticate_non_public?).and_return(false)
+          allow(helper).to receive(:not_found!).and_raise('404')
+
+          expect(helper).not_to receive(:check_organization_maintenance_mode_for!)
+
+          expect { helper.find_namespace!(project.project_namespace.id, allow_project_namespaces: true) }
+            .to raise_error('404')
+        end
+      end
+    end
+  end
+
+  describe '#namespace_path_boundary' do
+    let_it_be(:group) { create(:group, :private) }
+    let_it_be(:project) { create(:project, :private, group: group) }
+
+    subject(:boundary) { helper.namespace_path_boundary }
+
+    before do
+      allow(helper).to receive(:params).and_return({ id: path })
+    end
+
+    context 'with a path that does not exist' do
+      let(:path) { "#{group.full_path}/missing" }
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'with a user namespace path' do
+      let(:path) { create(:user_namespace).full_path }
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'with a project path' do
+      let(:path) { project.full_path }
+
+      it { is_expected.to eq(project) }
+    end
+
+    context 'with a group path' do
+      let(:path) { group.full_path }
+
+      it { is_expected.to eq(group) }
+    end
   end
 
   describe '#find_namespace_by_path!' do
     context 'when namespace is a project namespace' do
-      let_it_be_with_reload(:project) { create(:project, :private) }
+      let_it_be(:project) { create(:project, :private) }
       let(:current_user) { project.first_owner }
 
       before do
-        allow(helper).to receive(:initial_current_user).and_return(current_user)
-        allow(helper).to receive(:current_user).and_return(current_user)
+        allow(helper).to receive_messages(initial_current_user: current_user, current_user: current_user)
       end
 
       it 'renders namespace not found by default' do
@@ -1104,9 +1811,9 @@ RSpec.describe API::Helpers, feature_category: :api do
           let_it_be(:non_member_user) { create(:user) }
           let(:current_user) { non_member_user }
 
-          it 'renders project not found' do
+          it 'renders namespace not found' do
             allow(helper).to receive(:authenticate_non_public?).and_return(false)
-            expect(helper).to receive(:not_found!).with('Project').and_return(nil)
+            expect(helper).to receive(:not_found!).with('Namespace').and_return(nil)
 
             helper.find_namespace_by_path!(project.full_path, allow_project_namespaces: true)
           end
@@ -1128,10 +1835,38 @@ RSpec.describe API::Helpers, feature_category: :api do
         end
       end
     end
+
+    context 'organization maintenance mode enforcement' do
+      let_it_be(:group) { create(:group) }
+      let_it_be(:user) { create(:user) }
+
+      before_all do
+        group.add_guest(user)
+      end
+
+      before do
+        allow(helper).to receive_messages(current_user: user, initial_current_user: user)
+      end
+
+      it 'enforces maintenance mode on the accessible namespace' do
+        expect(helper).to receive(:check_organization_maintenance_mode_for!).with(group)
+
+        helper.find_namespace_by_path!(group.full_path)
+      end
+
+      it 'does not enforce maintenance mode when access is denied' do
+        allow(helper).to receive(:current_user).and_return(create(:user))
+        allow(helper).to receive(:not_found!).and_raise('404')
+
+        expect(helper).not_to receive(:check_organization_maintenance_mode_for!)
+
+        expect { helper.find_namespace_by_path!(group.full_path) }.to raise_error('404')
+      end
+    end
   end
 
   describe '#authorized_project_scope?' do
-    let_it_be_with_reload(:project) { create(:project) }
+    let_it_be(:project) { create(:project) }
     let_it_be(:other_project) { create(:project) }
     let_it_be(:job) { create(:ci_build) }
 
@@ -1150,9 +1885,11 @@ RSpec.describe API::Helpers, feature_category: :api do
 
     with_them do
       before do
-        allow(helper).to receive(:job_token_authentication?).and_return(job_token_authentication)
-        allow(helper).to receive(:route_authentication_setting).and_return(job_token_scope: route_setting ? :project : nil)
-        allow(helper).to receive(:current_authenticated_job).and_return(job)
+        allow(helper).to receive_messages(
+          job_token_authentication?: job_token_authentication,
+          route_authentication_setting: { job_token_scope: route_setting ? :project : nil },
+          current_authenticated_job: job
+        )
         allow(job).to receive(:project).and_return(same_job_project ? project : other_project)
       end
 
@@ -1172,10 +1909,8 @@ RSpec.describe API::Helpers, feature_category: :api do
     end
 
     before do
-      allow(helper).to receive(:env).and_return({})
       allow(helper).to receive(:content_type)
-      allow(helper).to receive(:header).and_return({})
-      allow(helper).to receive(:body).and_return('')
+      allow(helper).to receive_messages(env: {}, header: {}, body: '')
       # The senddata helpers call `verify_workhorse_api!` before storing
       # the response header. The synthetic helper class in this spec does
       # not include the Grape framework, so the rescue path's `forbidden!`
@@ -1227,8 +1962,10 @@ RSpec.describe API::Helpers, feature_category: :api do
       allow(helper).to receive(:header)
       allow(helper).to receive(:body).and_return('')
       allow(helper).to receive(:check_download_permission!)
-      allow(builder).to receive(:content_type).and_return('application/zip')
-      allow(builder).to receive(:content_disposition).and_return('attachment; filename="my-project-main.zip"')
+      allow(builder).to receive_messages(
+        content_type: 'application/zip',
+        content_disposition: 'attachment; filename="my-project-main.zip"'
+      )
     end
 
     it 'builds ArchiveHeaderBuilder without ref_type by default' do
@@ -1292,7 +2029,7 @@ RSpec.describe API::Helpers, feature_category: :api do
   describe '#track_event' do
     let_it_be(:user) { create(:user) }
     let_it_be(:namespace) { create(:namespace) }
-    let_it_be_with_reload(:project) { create(:project) }
+    let_it_be(:project) { create(:project, namespace: namespace) }
     let(:event_name) { 'i_compliance_dashboard' }
     let(:unknown_event) { 'unknown' }
 
@@ -1497,7 +2234,7 @@ RSpec.describe API::Helpers, feature_category: :api do
   end
 
   describe "#check_unmodified_since!" do
-    let(:unmodified_since_header) { Time.now.change(usec: 0) }
+    let(:unmodified_since_header) { Time.current.change(usec: 0) }
 
     before do
       allow(helper).to receive(:headers).and_return('If-Unmodified-Since' => unmodified_since_header.to_s)
@@ -1533,7 +2270,7 @@ RSpec.describe API::Helpers, feature_category: :api do
       it 'does not render error' do
         expect(helper).not_to receive(:render_api_error!)
 
-        helper.check_unmodified_since!(Time.now)
+        helper.check_unmodified_since!(Time.current)
       end
     end
 
@@ -1543,7 +2280,7 @@ RSpec.describe API::Helpers, feature_category: :api do
       it 'does not render error' do
         expect(helper).not_to receive(:render_api_error!)
 
-        helper.check_unmodified_since!(Time.now)
+        helper.check_unmodified_since!(Time.current)
       end
     end
   end
@@ -1607,11 +2344,15 @@ RSpec.describe API::Helpers, feature_category: :api do
   end
 
   describe '#apply_etag_or_suppress_rack_etag!' do
+    let(:request_headers) { {} }
     let(:response_headers) { {} }
 
     before do
-      allow(helper).to receive(:headers).and_return(response_headers)
-      allow(helper).to receive(:header) { |key, value| response_headers[key] = value }
+      # Grape: `headers` is the request, `header` with no arguments is the response.
+      allow(helper).to receive(:headers).and_return(request_headers)
+      allow(helper).to receive(:header) do |key = nil, value = nil|
+        key ? response_headers[key] = value : response_headers
+      end
     end
 
     context 'when an etag is provided' do
@@ -1622,11 +2363,31 @@ RSpec.describe API::Helpers, feature_category: :api do
       end
     end
 
-    context 'when no etag is provided and Last-Modified is not set' do
-      it 'sets Last-Modified to 0 to suppress Rack::ETag' do
+    context 'when no etag is provided and neither ETag nor Last-Modified is set' do
+      it 'sets a random weak ETag and no Last-Modified' do
         helper.apply_etag_or_suppress_rack_etag!(nil)
 
-        expect(response_headers).to eq('Last-Modified' => '0')
+        expect(response_headers.keys).to eq(['ETag'])
+        expect(response_headers['ETag']).to match(%r{\AW/"\h{32}"\z})
+      end
+
+      it 'sets a different ETag on each response' do
+        helper.apply_etag_or_suppress_rack_etag!(nil)
+        first_etag = response_headers.delete('ETag')
+
+        helper.apply_etag_or_suppress_rack_etag!(nil)
+
+        expect(response_headers['ETag']).not_to eq(first_etag)
+      end
+    end
+
+    context 'when no etag is provided and an ETag is already set' do
+      let(:response_headers) { { 'ETag' => %("existing") } }
+
+      it 'leaves the ETag unchanged' do
+        helper.apply_etag_or_suppress_rack_etag!(nil)
+
+        expect(response_headers).to eq('ETag' => %("existing"))
       end
     end
 
@@ -1639,6 +2400,17 @@ RSpec.describe API::Helpers, feature_category: :api do
         expect(response_headers).to eq('Last-Modified' => 'Wed, 21 Oct 2015 07:28:00 GMT')
       end
     end
+
+    context 'when no etag is provided and only the request carries ETag and Last-Modified' do
+      let(:request_headers) { { 'ETag' => %("from-client"), 'Last-Modified' => 'Wed, 21 Oct 2015 07:28:00 GMT' } }
+
+      it 'still sets a random weak ETag on the response' do
+        helper.apply_etag_or_suppress_rack_etag!(nil)
+
+        expect(response_headers.keys).to eq(['ETag'])
+        expect(response_headers['ETag']).to match(%r{\AW/"\h{32}"\z})
+      end
+    end
   end
 
   describe '#present_carrierwave_file!' do
@@ -1648,10 +2420,10 @@ RSpec.describe API::Helpers, feature_category: :api do
     let(:extra_response_headers) { {} }
     let(:extra_send_url_params) { {} }
     let(:etag) { nil }
+    let(:cached_redirect) { nil }
 
     before do
-      allow(helper).to receive(:headers).and_return({})
-      allow(helper).to receive(:header)
+      allow(helper).to receive_messages(headers: {}, header: {})
       # See the #send_git_blob describe above: the synthetic helper class
       # does not include Grape, so the `verify_workhorse_api!` rescue path
       # cannot call `forbidden!`. Stub to skip the chokepoint guard.
@@ -1666,7 +2438,8 @@ RSpec.describe API::Helpers, feature_category: :api do
         content_type:,
         extra_response_headers:,
         extra_send_url_params:,
-        etag:
+        etag:,
+        cached_redirect:
       )
     end
 
@@ -1699,14 +2472,56 @@ RSpec.describe API::Helpers, feature_category: :api do
           subject
         end
       end
+
+      context 'with response headers' do
+        let(:response_headers) { {} }
+
+        before do
+          allow(helper).to receive(:header) do |key = nil, value = nil|
+            key ? response_headers[key] = value : response_headers
+          end
+          allow(helper).to receive(:present_disk_file!)
+        end
+
+        context 'when no etag is provided' do
+          it 'sets Last-Modified from the file mtime and no ETag' do
+            subject
+
+            expect(response_headers).to eq('Last-Modified' => File.mtime(artifact.file.path).httpdate)
+          end
+
+          context 'when the file is deleted after the exists? check' do
+            before do
+              allow(File).to receive(:mtime).and_call_original
+              allow(File).to receive(:mtime).with(artifact.file.path).and_raise(Errno::ENOENT)
+            end
+
+            it 'returns not found' do
+              expect(helper).to receive(:not_found!).and_raise('404')
+              expect(helper).not_to receive(:present_disk_file!)
+
+              expect { subject }.to raise_error('404')
+            end
+          end
+        end
+
+        context 'when an etag is provided' do
+          let(:etag) { %("abc123") }
+
+          it 'sets the ETag and no Last-Modified' do
+            subject
+
+            expect(response_headers).to eq('ETag' => etag)
+          end
+        end
+      end
     end
 
     context 'with remote storage' do
       let(:artifact) { create(:ci_job_artifact, :zip, :remote_store) }
 
       before do
-        allow(helper).to receive(:env).and_return({})
-        allow(helper).to receive(:request).and_return(instance_double(Rack::Request, head?: false))
+        allow(helper).to receive_messages(env: {}, request: instance_double(Rack::Request, head?: false))
         stub_artifacts_object_storage(enabled: true)
       end
 
@@ -1733,7 +2548,15 @@ RSpec.describe API::Helpers, feature_category: :api do
         end
 
         context 'with checksum headers' do
-          let(:extra_response_headers) { { 'X-Checksum-SHA256' => 'abc123def456' } }
+          let(:extra_response_headers) { { 'X-Checksum-SHA256' => 'abc123def456', 'X-Blank' => '' } }
+          let(:response_headers) { {} }
+
+          before do
+            allow(helper).to receive(:header) do |key = nil, value = nil|
+              key ? response_headers[key] = value : response_headers
+            end
+            allow(helper).to receive(:redirect)
+          end
 
           it 'sends a redirect without checksum in URL parameters (not supported by object storage)' do
             expect(helper).to receive(:redirect) do |url|
@@ -1742,6 +2565,136 @@ RSpec.describe API::Helpers, feature_category: :api do
 
             subject
           end
+
+          it 'sets the checksum header on the redirect response', :aggregate_failures do
+            subject
+
+            expect(response_headers).to include('X-Checksum-SHA256' => 'abc123def456')
+            expect(response_headers).not_to have_key('X-Blank')
+          end
+
+          context 'when requested with HEAD for an AWS-backed file' do
+            before do
+              allow(helper).to receive(:request).and_return(instance_double(Rack::Request, head?: true))
+            end
+
+            it 'sets the checksum header on the redirect to the signed HEAD URL' do
+              expect(ObjectStorage::S3).to receive(:signed_head_url).with(artifact.file).and_call_original
+
+              subject
+
+              expect(response_headers).to include('X-Checksum-SHA256' => 'abc123def456')
+            end
+          end
+        end
+
+        context 'when requested with HEAD for an AWS-backed file' do
+          before do
+            allow(helper).to receive(:request).and_return(instance_double(Rack::Request, head?: true))
+          end
+
+          it 'redirects to a signed HEAD URL instead of the CDN/file URL' do
+            expect(ObjectStorage::S3).to receive(:signed_head_url).with(artifact.file).and_call_original
+            expect(ObjectStorage::CDN::FileUrl).not_to receive(:new)
+            expect(helper).to receive(:redirect).with(an_instance_of(String))
+
+            subject
+          end
+        end
+      end
+
+      context 'with a cached redirect' do
+        let(:cache_header) { Gitlab::HttpRouter::CachedRedirect::RESPONSE_HEADER }
+        let(:cached_redirect) do
+          Gitlab::HttpRouter::CachedRedirect.new(id: 'project-1-file-2', checksum: 'abc123', tags: %w[gitlab-test])
+        end
+
+        let(:supports_direct_download) { true }
+        let(:allowed_download_modes) { %w[proxy direct] }
+        let(:request_env) { { 'HTTP_X_GITLAB_HTTP_ROUTER_ACCEPT' => 'cached-redirect' } }
+        let(:response_headers) { {} }
+
+        before do
+          stub_artifacts_object_storage(
+            enabled: true, proxy_download: true, allowed_download_modes: allowed_download_modes
+          )
+          allow(helper).to receive(:request)
+            .and_return(instance_double(Rack::Request, head?: false, get?: true, env: request_env))
+          allow(helper).to receive(:header) do |key = nil, value = nil|
+            key ? response_headers[key] = value : response_headers
+          end
+          allow(helper).to receive_messages(redirect: nil, status: nil, body: nil)
+        end
+
+        it 'redirects to the file URL with the cache header and without the CDN', :aggregate_failures do
+          expect(ObjectStorage::CDN::FileUrl).not_to receive(:new)
+
+          subject
+
+          expect(response_headers[cache_header]).to eq(cached_redirect.header_value)
+          expect(helper).to have_received(:redirect).with(an_instance_of(String))
+          expect(helper).not_to have_received(:status)
+        end
+
+        it 'redirects without content parameters when there is no content disposition' do
+          expect(helper).to receive(:redirect) do |url|
+            expect(url).not_to include('response-content-disposition')
+          end
+
+          subject
+        end
+
+        context 'with a content disposition' do
+          let(:content_disposition) { :attachment }
+          let(:content_type) { 'application/zip' }
+
+          it 'redirects with the content parameters', :aggregate_failures do
+            expect(helper).to receive(:redirect) do |url|
+              expect(url).to include('response-content-disposition=attachment')
+              expect(url).to include("response-content-type=#{CGI.escape(content_type)}")
+            end
+
+            subject
+          end
+        end
+
+        context 'with extra response headers' do
+          let(:extra_response_headers) { { 'X-Checksum-SHA256' => 'abc123def456', 'X-Blank' => '' } }
+
+          it 'sets them on the redirect', :aggregate_failures do
+            subject
+
+            expect(response_headers).to include('X-Checksum-SHA256' => 'abc123def456')
+            expect(response_headers).not_to have_key('X-Blank')
+          end
+        end
+
+        shared_examples 'proxying without the cache header' do
+          it 'sends a workhorse header and no cache header', :aggregate_failures do
+            subject
+
+            expect(response_headers).to have_key(Gitlab::Workhorse::SEND_DATA_HEADER)
+            expect(response_headers).not_to have_key(cache_header)
+            expect(helper).not_to have_received(:redirect)
+          end
+        end
+
+        context 'when the endpoint does not support direct download' do
+          let(:supports_direct_download) { false }
+
+          it_behaves_like 'proxying without the cache header'
+        end
+
+        context 'when direct download is not allowed' do
+          let(:allowed_download_modes) { %w[proxy] }
+
+          it_behaves_like 'proxying without the cache header'
+        end
+
+        context 'when the request did not come through the HTTP Router' do
+          let(:request_env) { {} }
+
+          it_behaves_like 'proxying without the cache header'
         end
       end
 
@@ -1844,12 +2797,232 @@ RSpec.describe API::Helpers, feature_category: :api do
         end
 
         context 'when no etag is provided' do
-          it 'sets Last-Modified: 0 to suppress Rack::ETag default' do
+          it 'sets a random weak ETag to suppress Rack::ETag default' do
             allow(helper).to receive(:status)
             allow(helper).to receive(:body)
-            expect(helper).to receive(:header).with('Last-Modified', '0')
+            expect(helper).to receive(:header).with('ETag', %r{\AW/"\h{32}"\z})
 
             subject
+          end
+        end
+      end
+
+      context 'when proxy_download is true' do
+        let(:supports_direct_download) { true }
+        let(:params) { {} }
+        let(:declared_params) { { download_mode: params[:download_mode] } }
+
+        before do
+          allow(helper).to receive(:params).and_return(params)
+          allow(helper).to receive(:declared).with(params, include_parent_namespaces: false).and_return(declared_params)
+          stub_artifacts_object_storage(
+            enabled: true,
+            proxy_download: true,
+            allowed_download_modes: allowed_download_modes
+          )
+        end
+
+        context 'when direct mode is not allowed' do
+          let(:allowed_download_modes) { %w[proxy] }
+
+          it 'sends a workhorse header even if download_mode=direct is requested' do
+            params[:download_mode] = 'direct'
+
+            expect(helper).to receive(:header).with(Gitlab::Workhorse::SEND_DATA_HEADER, an_instance_of(String))
+            expect(helper).to receive(:status).with(:ok)
+            expect(helper).to receive(:body).with('')
+
+            subject
+          end
+        end
+
+        context 'when direct mode is allowed' do
+          let(:allowed_download_modes) { %w[proxy direct] }
+
+          context 'when download_mode param is not provided' do
+            it 'sends a workhorse header' do
+              expect(helper).to receive(:header).with(Gitlab::Workhorse::SEND_DATA_HEADER, an_instance_of(String))
+              expect(helper).to receive(:status).with(:ok)
+              expect(helper).to receive(:body).with('')
+
+              subject
+            end
+          end
+
+          context 'when download_mode=direct is requested' do
+            let(:params) { { download_mode: 'direct' } }
+
+            it 'sends a redirect' do
+              expect(helper).to receive(:redirect).with(an_instance_of(String))
+
+              subject
+            end
+
+            context 'when supports_direct_download is false' do
+              let(:supports_direct_download) { false }
+
+              it 'sends a workhorse header' do
+                expect(helper).to receive(:header).with(Gitlab::Workhorse::SEND_DATA_HEADER, an_instance_of(String))
+                expect(helper).to receive(:status).with(:ok)
+                expect(helper).to receive(:body).with('')
+
+                subject
+              end
+            end
+          end
+
+          context 'when helper does not respond to params' do
+            before do
+              allow(helper).to receive(:respond_to?).and_call_original
+              allow(helper).to receive(:respond_to?).with(:params).and_return(false)
+            end
+
+            it 'sends a workhorse header' do
+              expect(helper).to receive(:header).with(Gitlab::Workhorse::SEND_DATA_HEADER, an_instance_of(String))
+              expect(helper).to receive(:status).with(:ok)
+              expect(helper).to receive(:body).with('')
+
+              subject
+            end
+          end
+        end
+      end
+    end
+  end
+
+  describe '#resolved_download_mode' do
+    let(:file) { instance_double(JobArtifactUploader, allowed_download_modes: allowed_download_modes, default_download_mode: default_download_mode) }
+    let(:declared_params) { { download_mode: params[:download_mode] } }
+
+    subject(:mode) { helper.send(:resolved_download_mode, file, supports_direct_download: supports_direct_download) }
+
+    before do
+      allow(helper).to receive(:respond_to?).and_call_original
+      allow(helper).to receive(:respond_to?).with(:params).and_return(true)
+      allow(helper).to receive(:params).and_return(params)
+      allow(helper).to receive(:respond_to?).with(:declared).and_return(true)
+      allow(helper).to receive(:declared).with(params, include_parent_namespaces: false).and_return(declared_params)
+    end
+
+    context 'when the client requests an allowed mode and the endpoint supports it' do
+      let(:allowed_download_modes) { %i[proxy direct] }
+      let(:default_download_mode) { :proxy }
+      let(:supports_direct_download) { true }
+      let(:params) { { download_mode: 'direct' } }
+
+      it 'returns the requested mode' do
+        expect(mode).to eq(:direct)
+      end
+    end
+
+    context 'when the endpoint does not support direct download' do
+      let(:allowed_download_modes) { %i[proxy direct] }
+      let(:default_download_mode) { :proxy }
+      let(:supports_direct_download) { false }
+      let(:params) { { download_mode: 'direct' } }
+
+      it 'excludes direct from the allowed modes and falls back to the default' do
+        expect(mode).to eq(:proxy)
+      end
+    end
+
+    context 'when no mode is requested' do
+      let(:allowed_download_modes) { %i[proxy direct] }
+      let(:default_download_mode) { :direct }
+      let(:supports_direct_download) { true }
+      let(:params) { {} }
+
+      it 'returns the default mode' do
+        expect(mode).to eq(:direct)
+      end
+    end
+
+    context 'when neither the requested nor the default mode is allowed' do
+      let(:allowed_download_modes) { [:proxy] }
+      let(:default_download_mode) { :direct }
+      let(:supports_direct_download) { true }
+      let(:params) { {} }
+
+      it 'falls back to :proxy' do
+        expect(mode).to eq(:proxy)
+      end
+    end
+  end
+
+  describe '#client_requested_download_mode' do
+    subject(:requested_mode) { helper.send(:client_requested_download_mode) }
+
+    context 'when the helper does not respond to params' do
+      it 'returns nil' do
+        expect(requested_mode).to be_nil
+      end
+    end
+
+    context 'when the helper responds to params' do
+      before do
+        allow(helper).to receive(:respond_to?).and_call_original
+        allow(helper).to receive(:respond_to?).with(:params).and_return(true)
+        allow(helper).to receive(:params).and_return(params)
+      end
+
+      context 'when the helper does not respond to declared' do
+        let(:params) { { download_mode: 'direct' } }
+
+        it 'returns nil' do
+          expect(requested_mode).to be_nil
+        end
+      end
+
+      context 'when the helper responds to declared' do
+        before do
+          allow(helper).to receive(:respond_to?).with(:declared).and_return(true)
+          allow(helper).to receive(:declared).with(params, include_parent_namespaces: false).and_return(declared_params)
+        end
+
+        context 'when download_mode is not declared on the endpoint' do
+          let(:params) { { download_mode: 'direct' } }
+          let(:declared_params) { {} }
+
+          it 'returns nil' do
+            expect(requested_mode).to be_nil
+          end
+        end
+
+        context 'when download_mode is declared on the endpoint' do
+          context 'when download_mode is not provided' do
+            let(:params) { {} }
+            let(:declared_params) { { download_mode: nil } }
+
+            it 'returns nil' do
+              expect(requested_mode).to be_nil
+            end
+          end
+
+          context 'when download_mode is provided with a valid value' do
+            let(:params) { { download_mode: 'direct' } }
+            let(:declared_params) { { download_mode: 'direct' } }
+
+            it 'returns the requested mode as a symbol' do
+              expect(requested_mode).to eq(:direct)
+            end
+          end
+
+          context 'when download_mode is provided with proxy' do
+            let(:params) { { download_mode: 'proxy' } }
+            let(:declared_params) { { download_mode: 'proxy' } }
+
+            it 'returns the requested mode as a symbol' do
+              expect(requested_mode).to eq(:proxy)
+            end
+          end
+
+          context 'when download_mode is provided with an unvalidated/arbitrary value' do
+            let(:params) { { download_mode: 'arbitrary_value' } }
+            let(:declared_params) { { download_mode: 'arbitrary_value' } }
+
+            it 'returns nil and does not convert to symbol' do
+              expect(requested_mode).to be_nil
+            end
           end
         end
       end
@@ -1864,10 +3037,12 @@ RSpec.describe API::Helpers, feature_category: :api do
       subject { helper.present_artifacts_file!(artifact.file) }
 
       before do
-        allow(helper).to receive(:env).and_return({})
-        allow(helper).to receive(:request).and_return(instance_double(Rack::Request, head?: is_head_request))
-        allow(helper).to receive(:headers).and_return({})
-        allow(helper).to receive(:header)
+        allow(helper).to receive_messages(
+          env: {},
+          request: instance_double(Rack::Request, head?: is_head_request),
+          headers: {}
+        )
+        allow(helper).to receive(:header).and_return({})
         stub_artifacts_object_storage(enabled: true)
       end
 
@@ -1955,10 +3130,25 @@ RSpec.describe API::Helpers, feature_category: :api do
     end
   end
 
+  describe '#set_exception_on_request_log' do
+    let(:env) { {} }
+
+    before do
+      allow(helper).to receive(:env).and_return(env)
+    end
+
+    it 'stores the exception in the request environment' do
+      exception = StandardError.new('Request failed')
+
+      helper.set_exception_on_request_log(exception)
+
+      expect(env[described_class::API_EXCEPTION_ENV]).to equal(exception)
+    end
+  end
+
   describe '#render_api_error!' do
     before do
-      allow(helper).to receive(:env).and_return({})
-      allow(helper).to receive(:header).and_return({})
+      allow(helper).to receive_messages(env: {}, header: {})
       allow(helper).to receive(:error!)
     end
 
@@ -1996,8 +3186,7 @@ RSpec.describe API::Helpers, feature_category: :api do
 
   describe '#render_api_error_with_reason!' do
     before do
-      allow(helper).to receive(:env).and_return({})
-      allow(helper).to receive(:header).and_return({})
+      allow(helper).to receive_messages(env: {}, header: {})
       allow(helper).to receive(:error!)
     end
 
@@ -2195,23 +3384,24 @@ RSpec.describe API::Helpers, feature_category: :api do
   end
 
   describe '#boundaries_for_endpoint' do
-    let_it_be_with_reload(:project) { create(:project) }
-    let_it_be_with_reload(:group) { create(:group) }
+    let_it_be(:group) { create(:group) }
+    let_it_be(:project) { create(:project, group: group) }
     let(:access_token) { instance_double(PersonalAccessToken, granular?: true) }
 
     before do
-      allow(helper).to receive(:params).and_return({ id: project.id, group_id: group.id })
-      allow(helper).to receive(:find_project).and_return(project)
-      allow(helper).to receive(:find_group).and_return(group)
-      allow(helper).to receive(:access_token).and_return(access_token)
+      allow(helper).to receive_messages(
+        params: { id: project.id, group_id: group.id },
+        find_project: project,
+        find_group: group,
+        access_token: access_token
+      )
     end
 
     context 'with :boundary authorization setting' do
       subject(:boundary) { helper.send(:boundaries_for_endpoint) }
 
       before do
-        allow(helper).to receive(:authorization_settings).and_return({ boundary: boundary_setting })
-        allow(helper).to receive(:project).and_return(project)
+        allow(helper).to receive_messages(authorization_settings: { boundary: boundary_setting }, project: project)
       end
 
       context 'when setting value responds to call' do
@@ -2274,16 +3464,40 @@ RSpec.describe API::Helpers, feature_category: :api do
       end
     end
 
-    context 'when project boundary returns nil' do
+    context 'when boundaries include callable entries' do
+      let(:other_project) { create(:project) }
+
       before do
-        allow(helper).to receive(:find_project).and_return(nil)
-        allow(helper).to receive(:authorization_settings).and_return({
+        callable_project = other_project
+
+        allow(helper).to receive_messages(project: project, authorization_settings: {
           boundaries: [
-            { boundary_type: :instance },
-            { boundary_type: :project },
-            { boundary_type: :group }
+            { boundary: -> { callable_project }, boundary_type: :project },
+            { boundary: -> {}, boundary_type: :project },
+            { boundary_type: :project }
           ]
         })
+      end
+
+      it 'evaluates each callable and resolves the other entries from the request' do
+        boundary = helper.send(:boundaries_for_endpoint)
+
+        expect(boundary.map(&:boundary)).to eq([other_project, project])
+      end
+    end
+
+    context 'when project boundary returns nil' do
+      before do
+        allow(helper).to receive_messages(
+          find_project: nil,
+          authorization_settings: {
+            boundaries: [
+              { boundary_type: :instance },
+              { boundary_type: :project },
+              { boundary_type: :group }
+            ]
+          }
+        )
       end
 
       it 'returns an array of valid boundaries' do
@@ -2379,22 +3593,25 @@ RSpec.describe API::Helpers, feature_category: :api do
   end
 
   describe '#authorize_granular_token?' do
-    let(:token) { instance_double(PersonalAccessToken) }
-    let_it_be(:user) { create(:user) }
+    let(:token) { instance_double(PersonalAccessToken, scopes: []) }
 
     before do
-      allow(helper).to receive(:access_token).and_return(token)
-      allow(helper).to receive(:initial_current_user).and_return(nil)
-      allow(helper).to receive(:params).and_return({})
-      allow(helper).to receive(:env).and_return({})
-      allow(helper).to receive(:scopes_registered_for_endpoint).and_return(nil)
-      allow(helper).to receive(:validate_and_save_access_token!).and_return(token)
+      allow(helper).to receive_messages(
+        access_token: token,
+        initial_current_user: nil,
+        params: {},
+        env: {},
+        scopes_registered_for_endpoint: nil,
+        validate_and_save_access_token!: token
+      )
     end
 
     context 'when access token is not granular' do
       context 'when token responds to granularity (legacy personal access token)' do
         before do
-          allow(token).to receive(:granular?).and_return(false)
+          allow(token).to receive_messages(
+            granular?: false, subject_to_granular_enforcement?: true, subject_to_granular_authorization?: true
+          )
         end
 
         it 'returns true' do
@@ -2408,7 +3625,26 @@ RSpec.describe API::Helpers, feature_category: :api do
         end
       end
 
-      context 'when token does not respond to granularity (OAuth token)' do
+      context 'when token is not subject to granular enforcement (legacy OAuth token)' do
+        let(:token) do
+          instance_double(OauthAccessToken, scopes: [],
+            granular?: false, subject_to_granular_enforcement?: false, subject_to_granular_authorization?: false)
+        end
+
+        it 'returns false' do
+          allow(helper).to receive(:authorization_settings).and_return({})
+
+          expect(helper.send(:authorize_granular_token?, token)).to be(false)
+        end
+
+        it 'does not authorize granular tokens' do
+          expect(Authz::Tokens::AuthorizeGranularScopesService).not_to receive(:new)
+
+          helper.current_user
+        end
+      end
+
+      context 'when token does not respond to granularity' do
         before do
           allow(token).to receive(:respond_to?).with(:granular?).and_return(false)
         end
@@ -2429,7 +3665,7 @@ RSpec.describe API::Helpers, feature_category: :api do
 
     context 'when access token is granular' do
       before do
-        allow(token).to receive(:granular?).and_return(true)
+        allow(token).to receive_messages(granular?: true, subject_to_granular_authorization?: true)
       end
 
       context 'when skip_granular_token_authorization is not set' do
@@ -2531,6 +3767,89 @@ RSpec.describe API::Helpers, feature_category: :api do
       end
 
       it { expect(helper.send(:archive_etag_matches?, etag)).to be(expected) }
+    end
+  end
+
+  describe '#check_mcp_request_origin!' do
+    let(:user) { build(:user) }
+    let(:token) { build(:personal_access_token, user: user, scopes: [:mcp]) }
+    let(:request_env) { {} }
+    let(:mcp_settings) { { tool_name: :list_pipelines } }
+    let(:helper) do
+      request_env = self.request_env
+      mcp_settings = self.mcp_settings
+
+      Class.new do
+        include API::Helpers
+
+        define_method(:env) { request_env }
+
+        def sudo?
+          false
+        end
+
+        def request
+          nil
+        end
+
+        define_method(:route_setting) { |_key| mcp_settings }
+
+        def scopes_registered_for_endpoint
+          [API::Scope.new(:mcp), API::Scope.new(:api)]
+        end
+
+        def save_auth_failure_in_application_context(*); end
+      end.new
+    end
+
+    subject(:check) { helper.send(:check_mcp_request_origin!, token) }
+
+    it 'rejects a request the MCP server did not dispatch, naming the tool and the other scopes' do
+      expect { check }.to raise_error(Gitlab::Auth::InsufficientScopeError) { |error|
+        expect(error.scopes).to eq([:api])
+        expect(error.description).to eq(
+          "The mcp scope allows this endpoint only through the MCP server at #{Gitlab.config.gitlab.url}/api/v4/mcp: " \
+            "call its list_pipelines tool. To call it directly, use a token with one of the scopes listed in scope."
+        )
+      }
+      expect(::Current.token_info).to include(mcp_request_origin: 'external')
+    end
+
+    context 'when the route is served by an aggregated tool' do
+      let(:mcp_settings) { { tool_name: :gitlab_search_in_instance, aggregators: [Mcp::Tools::Search::SearchService] } }
+
+      it 'names the aggregated tool' do
+        expect { check }.to raise_error(Gitlab::Auth::InsufficientScopeError) { |error|
+          expect(error.description).to include('call its search tool.')
+        }
+      end
+    end
+
+    context 'when the MCP server dispatched the request' do
+      let(:request_env) { { Mcp::Tools::Base::ApiTool::DISPATCH_ENV_KEY => true } }
+
+      it 'allows it and logs the origin' do
+        expect { check }.not_to raise_error
+        expect(::Current.token_info).to include(mcp_request_origin: 'mcp_server')
+      end
+    end
+
+    context 'when another scope of the token authorizes the route' do
+      let(:token) { build(:personal_access_token, user: user, scopes: [:mcp, :api]) }
+
+      it 'allows the request without logging the origin' do
+        expect { check }.not_to raise_error
+        expect(::Current.token_info.to_h).not_to have_key(:mcp_request_origin)
+      end
+    end
+
+    context 'without a token' do
+      let(:token) { nil }
+
+      it 'allows the request without logging the origin' do
+        expect { check }.not_to raise_error
+        expect(::Current.token_info.to_h).not_to have_key(:mcp_request_origin)
+      end
     end
   end
 end

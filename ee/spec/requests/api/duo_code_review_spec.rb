@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe API::DuoCodeReview, feature_category: :duo_code_review do
+RSpec.describe API::DuoCodeReview, feature_category: :dap_code_review do
   let_it_be(:authorized_user) { create(:user) }
   let_it_be(:unauthorized_user) { build(:user) }
 
@@ -45,7 +45,6 @@ RSpec.describe API::DuoCodeReview, feature_category: :duo_code_review do
       }
     end
 
-    let(:review_prompt) { { messages: ['prompt'] } }
     let(:review_response) do
       instance_double(
         HTTParty::Response,
@@ -192,7 +191,7 @@ RSpec.describe API::DuoCodeReview, feature_category: :duo_code_review do
 
         expect(response).to have_gitlab_http_status(:created)
 
-        response_body = ::Gitlab::Json.parse(response.body)
+        response_body = ::Gitlab::Json::SafeParser.parse(response.body)
         extracted_review = <<~REVIEW.strip
         <review>
         <comment file="internal/services/order_orchestrator.go" old_line="" new_line="26">
@@ -229,7 +228,7 @@ RSpec.describe API::DuoCodeReview, feature_category: :duo_code_review do
 
         expect(response).to have_gitlab_http_status(:created)
 
-        response_body = ::Gitlab::Json.parse(response.body)
+        response_body = ::Gitlab::Json::SafeParser.parse(response.body)
         expected_review = <<~REVIEW.strip
         <review>
         <comment file="test.rb" old_line="5" new_line="10">
@@ -243,6 +242,21 @@ RSpec.describe API::DuoCodeReview, feature_category: :duo_code_review do
       end
     end
 
+    context 'when the instance is on an offline cloud license with no AI Gateway URL' do
+      before do
+        create_current_license(cloud_licensing_enabled: true, offline_cloud_licensing_enabled: true)
+        stub_application_setting(ai_gateway_url: nil)
+
+        post api('/duo_code_review/evaluations', current_user), headers: headers, params: body
+      end
+
+      it 'answers with the message naming the setting' do
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(::Gitlab::Json::SafeParser.parse(response.body)['message'])
+          .to include('Set the "Local AI Gateway URL" in your GitLab Duo settings')
+      end
+    end
+
     context 'when response has no review tags' do
       it 'returns the original response when no review tags are found' do
         evaluator_double = instance_double(Gitlab::Llm::Evaluators::ReviewMergeRequest)
@@ -252,7 +266,7 @@ RSpec.describe API::DuoCodeReview, feature_category: :duo_code_review do
         post api('/duo_code_review/evaluations', current_user), headers: headers, params: body
 
         expect(response).to have_gitlab_http_status(:created)
-        expect(::Gitlab::Json.parse(response.body)['review']).to eq('Response without review tags')
+        expect(::Gitlab::Json::SafeParser.parse(response.body)['review']).to eq('Response without review tags')
       end
     end
   end

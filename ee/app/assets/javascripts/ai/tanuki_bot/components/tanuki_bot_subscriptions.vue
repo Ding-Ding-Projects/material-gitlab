@@ -51,6 +51,8 @@ export default normalizeRender({
           };
         },
         result({ data }) {
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
           const requestId = data?.aiCompletionResponse?.requestId;
           const threadId = data?.aiCompletionResponse?.threadId;
 
@@ -71,6 +73,8 @@ export default normalizeRender({
           };
         },
         result({ data }) {
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
           const requestId = data?.aiCompletionResponse?.requestId;
           const threadId = data?.aiCompletionResponse?.threadId;
 

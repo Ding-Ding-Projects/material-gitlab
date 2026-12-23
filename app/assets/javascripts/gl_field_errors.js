@@ -27,6 +27,7 @@ export default class GlFieldErrors {
     ].join(',');
 
     this.state.inputs = this.form
+      // eslint-disable-next-line unicorn/no-array-callback-reference -- jQuery expects a selector.
       .find(validateSelectors)
       .toArray()
       .filter((input) => !input.classList.contains(customValidationFlag))

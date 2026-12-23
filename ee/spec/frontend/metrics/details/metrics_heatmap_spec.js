@@ -98,12 +98,12 @@ describe('MetricsHeatmap', () => {
     });
   });
 
-  describe('chartItemClicked', () => {
+  describe('chart-item-clicked', () => {
     it('emits selected with the correct params', () => {
       const timeIndex = 1;
       const bucketIndex = 2;
       const value = 123;
-      findHeatmap().vm.$emit('chartItemClicked', {
+      findHeatmap().vm.$emit('chart-item-clicked', {
         params: { data: [timeIndex, bucketIndex, value], color: 'color-1' },
       });
       expect(wrapper.emitted('selected')).toHaveLength(1);
@@ -123,7 +123,7 @@ describe('MetricsHeatmap', () => {
     it('does not emit selected if chart is not interactive', () => {
       mountComponent({ chartInteractive: false });
 
-      findHeatmap().vm.$emit('chartItemClicked', {
+      findHeatmap().vm.$emit('chart-item-clicked', {
         params: { data: [1, 2, 3], color: 'color-1' },
       });
 
@@ -132,16 +132,24 @@ describe('MetricsHeatmap', () => {
   });
 
   describe('loading', () => {
-    it('changes the opacity when loading', () => {
-      mountComponent({ loading: true });
+    describe('when loading', () => {
+      beforeEach(() => {
+        mountComponent({ loading: true });
+      });
 
-      expect(findHeatmap().classes()).toContain('gl-opacity-3');
+      it('changes the opacity', () => {
+        expect(findHeatmap().classes()).toContain('gl-opacity-3');
+      });
     });
 
-    it('does not change the opacity when not loading', () => {
-      mountComponent({ loading: false });
+    describe('when not loading', () => {
+      beforeEach(() => {
+        mountComponent({ loading: false });
+      });
 
-      expect(findHeatmap().classes()).not.toContain('gl-opacity-3');
+      it('does not change the opacity', () => {
+        expect(findHeatmap().classes()).not.toContain('gl-opacity-3');
+      });
     });
   });
 

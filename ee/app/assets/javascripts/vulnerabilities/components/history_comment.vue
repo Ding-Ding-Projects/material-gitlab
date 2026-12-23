@@ -1,9 +1,9 @@
 <script>
-import { GlButton, GlLoadingIcon } from '@gitlab/ui';
+import { GlButton, GlFormInput, GlLoadingIcon } from '@gitlab/ui';
 import SafeHtml from '~/vue_shared/directives/safe_html';
-import createNoteMutation from 'ee/security_dashboard/graphql/mutations/note_create.mutation.graphql';
-import destroyNoteMutation from 'ee/security_dashboard/graphql/mutations/note_destroy.mutation.graphql';
-import updateNoteMutation from 'ee/security_dashboard/graphql/mutations/note_update.mutation.graphql';
+import createNoteMutation from 'ee/vulnerabilities/graphql/mutations/note_create.mutation.graphql';
+import destroyNoteMutation from 'ee/vulnerabilities/graphql/mutations/note_destroy.mutation.graphql';
+import updateNoteMutation from 'ee/vulnerabilities/graphql/mutations/note_update.mutation.graphql';
 import EventItem from 'ee/vue_shared/security_reports/components/event_item.vue';
 import { createAlert } from '~/alert';
 import {
@@ -19,6 +19,7 @@ export default {
   name: 'HistoryComment',
   components: {
     GlButton,
+    GlFormInput,
     GlLoadingIcon,
     EventItem,
     HistoryCommentEditor,
@@ -36,20 +37,21 @@ export default {
       required: false,
       default: undefined,
     },
-    /*
-     * Trims the reply holder's trailing padding so the timeline feed's row
-     * rhythm comes from the entry margins alone; the legacy page keeps the
-     * padded card layout.
-     */
-    borderless: {
-      type: Boolean,
-      required: false,
-      default: false,
-    },
     discussionId: {
       type: String,
       required: false,
       default: undefined,
+    },
+    // Renders the comment as its own row on the feed spine instead of as a reply card.
+    feedAligned: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    readOnly: {
+      type: Boolean,
+      required: false,
+      default: false,
     },
   },
   emits: ['comment-updated'],
@@ -81,8 +83,29 @@ export default {
     initialComment() {
       return this.comment?.body;
     },
+    newCommentPlaceholder() {
+      return this.discussionId
+        ? __('Reply…')
+        : s__('vulnerability|Add a comment or @mention someone');
+    },
+    newCommentSaveButtonText() {
+      return this.discussionId ? __('Reply') : s__('vulnerability|Add comment');
+    },
+    newCommentHolderClass() {
+      return this.discussionId ? 'discussion-reply-holder gl-pl-5' : 'discussion-reply-holder';
+    },
     canEditComment() {
-      return this.comment.userPermissions?.adminNote;
+      return !this.readOnly && this.comment.userPermissions?.adminNote;
+    },
+    iconClass() {
+      return this.feedAligned
+        ? 'gl-flex gl-h-6 gl-w-6 gl-items-center gl-justify-center gl-self-start gl-rounded-full gl-bg-strong gl-text-subtle'
+        : 'timeline-icon';
+    },
+    eventItemClass() {
+      return this.feedAligned
+        ? 'gl-my-5 group-first:gl-mt-0'
+        : 'gl-border-t gl-border-subtle gl-p-5';
     },
     noteHtml() {
       return this.isSavingComment ? undefined : this.comment.bodyHtml;
@@ -98,7 +121,10 @@ export default {
         mutation: createNoteMutation,
         variables: {
           noteableId: convertToGraphQLId(TYPENAME_VULNERABILITY, this.vulnerabilityId),
-          discussionId: convertToGraphQLId(TYPENAME_DISCUSSION, this.discussionId),
+          // Without a discussion ID the note starts its own thread instead of replying.
+          discussionId: this.discussionId
+            ? convertToGraphQLId(TYPENAME_DISCUSSION, this.discussionId)
+            : undefined,
           body,
         },
       });
@@ -189,11 +215,13 @@ export default {
 </script>
 
 <template>
+  <!-- The reply holder carries no trailing padding: the row rhythm comes from the entry margins. -->
   <history-comment-editor
-    v-if="isEditingComment"
-    class="discussion-reply-holder"
-    :class="borderless ? 'gl-pl-5' : 'gl-px-5 gl-pb-4'"
+    v-if="isEditingComment && !comment"
+    :class="newCommentHolderClass"
     :initial-comment="initialComment"
+    :placeholder="newCommentPlaceholder"
+    :save-button-text="newCommentSaveButtonText"
     :is-saving="isSavingComment"
     @save="saveComment"
     @cancel="cancelEditingComment"
@@ -204,14 +232,23 @@ export default {
     :id="comment.id"
     :author="comment.author"
     :created-at="comment.updatedAt"
-    :show-action-buttons="canEditComment"
+    :show-action-buttons="canEditComment && !isEditingComment"
     :show-right-slot="isConfirmingDeletion"
     :action-buttons="actionButtons"
     icon-name="comment"
-    icon-class="timeline-icon"
-    class="gl-border-t gl-border-subtle gl-p-5"
+    :icon-class="iconClass"
+    :class="eventItemClass"
   >
-    <div v-safe-html="noteHtml" class="md">
+    <!-- Existing comments edit in place so the author heading and icon stay visible. -->
+    <history-comment-editor
+      v-if="isEditingComment"
+      class="gl-mt-3"
+      :initial-comment="initialComment"
+      :is-saving="isSavingComment"
+      @save="saveComment"
+      @cancel="cancelEditingComment"
+    />
+    <div v-else v-safe-html="noteHtml" class="md">
       <gl-loading-icon size="sm" />
     </div>
 
@@ -235,15 +272,13 @@ export default {
     </template>
   </event-item>
 
-  <div v-else class="discussion-reply-holder" :class="borderless ? 'gl-pl-5' : 'gl-px-5 gl-pb-4'">
-    <!-- gl-block removes the inline textarea's baseline gap below the field. -->
-    <textarea
-      rows="1"
-      :placeholder="s__('vulnerability|Add a comment')"
-      class="reply-placeholder-text-field"
-      :class="{ 'gl-block': borderless }"
-      data-testid="add-comment-textarea"
+  <div v-else :class="newCommentHolderClass">
+    <gl-form-input
+      v-if="!readOnly"
+      class="reply-placeholder-input-field"
+      :placeholder="newCommentPlaceholder"
+      data-testid="add-comment-input"
       @focus="showCommentInput"
-    ></textarea>
+    />
   </div>
 </template>

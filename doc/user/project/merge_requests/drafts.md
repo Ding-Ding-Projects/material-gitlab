@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Prevent an incomplete merge request from merging until it's ready by setting it as a draft.
 title: Draft merge requests
 ---
@@ -24,10 +24,10 @@ cannot merge until you remove the **Draft** flag, even if they meet all other me
 You can flag a merge request as a draft in several ways:
 
 - Viewing a merge request: In the upper-right corner of the merge request,
-  select **Merge request actions** ({{< icon name="ellipsis_v" >}}), then **Mark as draft**.
+  select **More actions** ({{< icon name="ellipsis_v" >}}), then **Mark as draft**.
 - Creating or editing a merge request: You can do either of the following:
   - Add `[Draft]`, `Draft:` or `(Draft)` to the beginning of the merge request's title.
-  - Select **Mark as draft** below the **Title** field
+  - Select **Mark as draft** below the **Title** field.
 - Commenting in an existing merge request: Add the
   [`/draft` quick action](../quick_actions.md#draft)
   in a comment. To mark a merge request as ready, use the [`/ready`](../quick_actions.md#ready) quick action.

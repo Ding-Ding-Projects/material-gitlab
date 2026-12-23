@@ -16,11 +16,10 @@ describe('Text editor component', () => {
     },
   };
 
-  const createComponent = ({ props = {} } = {}) => {
+  const createComponent = () => {
     wrapper = shallowMount(CiConfigMergedPreview, {
       propsData: {
         ciConfigData: mockLintResponse,
-        ...props,
       },
       provide: {
         ciConfigPath: mockCiConfigPath,
@@ -41,7 +40,7 @@ describe('Text editor component', () => {
 
     it('shows an information message that the section is not editable', () => {
       expect(findIcon().exists()).toBe(true);
-      expect(wrapper.text()).toContain(wrapper.vm.$options.i18n.viewOnlyMessage);
+      expect(wrapper.text()).toContain('Full configuration is view only');
     });
 
     it('contains an editor', () => {

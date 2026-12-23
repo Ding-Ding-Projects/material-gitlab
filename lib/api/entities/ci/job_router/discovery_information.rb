@@ -5,7 +5,8 @@ module API
     module Ci
       module JobRouter
         class DiscoveryInformation < Grape::Entity
-          expose :server_url, documentation: { type: 'String', example: 'wss://kas.example.com' }
+          expose :server_url,
+            documentation: { type: 'String', example: 'wss://kas.example.com', desc: 'URL of the Job Router.' }
         end
       end
     end

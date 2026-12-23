@@ -3,7 +3,7 @@ title: CI Expert Agent is now generally available
 tier: [ Free, Premium, Ultimate ]
 offering: [ gitlab_com, self_managed, gitlab_dedicated ]
 stage: verify
-documentation_link: "../../../user/duo_agent_platform/agents/foundational_agents/ci_expert_agent"
+documentation_link: "../../../topics/build_your_application/ci_expert_agent"
 work_item: https://gitlab.com/groups/gitlab-org/-/work_items/21405
 categories: [ Continuous Integration (CI) ]
 level: secondary

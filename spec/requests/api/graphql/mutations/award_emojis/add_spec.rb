@@ -7,7 +7,7 @@ RSpec.describe 'Adding an AwardEmoji', feature_category: :shared do
 
   let_it_be(:current_user) { create(:user) }
   let_it_be(:project) { create(:project) }
-  let_it_be(:awardable) { create(:note, project: project) }
+  let_it_be(:awardable, freeze: false) { create(:note, project: project) }
 
   let(:emoji_name) { AwardEmoji::THUMBS_UP }
   let(:mutation) do
@@ -21,6 +21,17 @@ RSpec.describe 'Adding an AwardEmoji', feature_category: :shared do
 
   def mutation_response
     graphql_mutation_response(:award_emoji_add)
+  end
+
+  it_behaves_like 'authorizing granular token permissions for GraphQL', :create_award_emoji do
+    let(:user) { create(:user, developer_of: project) }
+    let(:boundary_object) { project }
+    let(:mutation) do
+      graphql_mutation(:award_emoji_add,
+        { awardable_id: GitlabSchema.id_from_object(awardable).to_s, name: emoji_name }, 'errors')
+    end
+
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
   end
 
   shared_examples 'a mutation that does not create an AwardEmoji' do
@@ -71,6 +82,21 @@ RSpec.describe 'Adding an AwardEmoji', feature_category: :shared do
         post_graphql_mutation(mutation, current_user: current_user)
 
         expect(mutation_response['awardEmoji']['name']).to eq(emoji_name)
+      end
+
+      context 'when the user has awarded another skin tone of the same emoji' do
+        let(:emoji_name) { 'thumbsup_tone1' }
+
+        before do
+          create(:award_emoji, name: 'thumbsup_tone3', awardable: awardable, user: current_user)
+        end
+
+        it 'replaces it with the new tone' do
+          post_graphql_mutation(mutation, current_user: current_user)
+
+          expect(mutation_response['awardEmoji']['name']).to eq(emoji_name)
+          expect(awardable.award_emoji.awarded_by(current_user).pluck(:name)).to contain_exactly(emoji_name)
+        end
       end
 
       describe 'marking Todos as done' do

@@ -25,11 +25,11 @@ RSpec.describe Todos::Destroy::UnauthorizedFeaturesService, feature_category: :t
   let_it_be(:commit_todo_member)      { create(:on_commit_todo, user: project_member, project: project) }
 
   context 'when user_id is provided' do
-    subject { described_class.new(project.id, user.id).execute }
+    subject(:execute_service) { described_class.new(project.id, user.id).execute }
 
     context 'when all features have same visibility as the project' do
       it 'removes only user issue todos' do
-        expect { subject }.not_to change { Todo.count }
+        expect { execute_service }.not_to change { Todo.count }
       end
     end
 
@@ -40,7 +40,7 @@ RSpec.describe Todos::Destroy::UnauthorizedFeaturesService, feature_category: :t
       end
 
       it 'does not remove any todos' do
-        expect { subject }.not_to change { Todo.count }
+        expect { execute_service }.not_to change { Todo.count }
       end
     end
 
@@ -50,7 +50,7 @@ RSpec.describe Todos::Destroy::UnauthorizedFeaturesService, feature_category: :t
       end
 
       it 'removes only user issue todos' do
-        expect { subject }.to change { Todo.count }.from(9).to(8)
+        expect { execute_service }.to change { Todo.count }.from(9).to(8)
       end
     end
 
@@ -63,7 +63,7 @@ RSpec.describe Todos::Destroy::UnauthorizedFeaturesService, feature_category: :t
       end
 
       it 'removes only user mr and commit todos' do
-        expect { subject }.to change { Todo.count }.from(9).to(7)
+        expect { execute_service }.to change { Todo.count }.from(9).to(7)
       end
     end
 
@@ -73,7 +73,7 @@ RSpec.describe Todos::Destroy::UnauthorizedFeaturesService, feature_category: :t
       end
 
       it 'removes only user merge request todo' do
-        expect { subject }.to change { Todo.count }.from(9).to(8)
+        expect { execute_service }.to change { Todo.count }.from(9).to(8)
       end
     end
 
@@ -84,17 +84,17 @@ RSpec.describe Todos::Destroy::UnauthorizedFeaturesService, feature_category: :t
       end
 
       it 'removes only user merge request and issue todos' do
-        expect { subject }.to change { Todo.count }.from(9).to(7)
+        expect { execute_service }.to change { Todo.count }.from(9).to(7)
       end
     end
   end
 
   context 'when user_id is not provided' do
-    subject { described_class.new(project.id).execute }
+    subject(:execute_service) { described_class.new(project.id).execute }
 
     context 'when all features have same visibility as the project' do
       it 'does not remove any todos' do
-        expect { subject }.not_to change { Todo.count }
+        expect { execute_service }.not_to change { Todo.count }
       end
     end
 
@@ -104,7 +104,7 @@ RSpec.describe Todos::Destroy::UnauthorizedFeaturesService, feature_category: :t
       end
 
       it 'removes only non members issue todos' do
-        expect { subject }.to change { Todo.count }.from(9).to(7)
+        expect { execute_service }.to change { Todo.count }.from(9).to(7)
       end
     end
 
@@ -117,7 +117,7 @@ RSpec.describe Todos::Destroy::UnauthorizedFeaturesService, feature_category: :t
       end
 
       it 'removes only non members mr and commit todos' do
-        expect { subject }.to change { Todo.count }.from(9).to(5)
+        expect { execute_service }.to change { Todo.count }.from(9).to(5)
       end
     end
 
@@ -127,7 +127,7 @@ RSpec.describe Todos::Destroy::UnauthorizedFeaturesService, feature_category: :t
       end
 
       it 'removes only non members merge request todos' do
-        expect { subject }.to change { Todo.count }.from(9).to(7)
+        expect { execute_service }.to change { Todo.count }.from(9).to(7)
       end
     end
 
@@ -138,7 +138,7 @@ RSpec.describe Todos::Destroy::UnauthorizedFeaturesService, feature_category: :t
       end
 
       it 'removes only non members merge request and issue todos' do
-        expect { subject }.to change { Todo.count }.from(9).to(5)
+        expect { execute_service }.to change { Todo.count }.from(9).to(5)
       end
     end
   end

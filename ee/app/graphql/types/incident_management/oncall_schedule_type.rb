@@ -7,6 +7,8 @@ module Types
       description 'Describes an incident management on-call schedule'
 
       authorize :read_incident_management_oncall_schedule
+      authorize_granular_token permissions: :read_incident_management_oncall_schedule,
+        boundary: :project, boundary_type: :project
 
       field :iid,
         GraphQL::Types::String,

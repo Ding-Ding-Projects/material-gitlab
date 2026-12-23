@@ -6,6 +6,7 @@ import {
   AI_CATALOG_AGENTS_ROUTE,
   AI_CATALOG_FLOWS_ROUTE,
   AI_CATALOG_MCP_SERVERS_ROUTE,
+  AI_CATALOG_SKILLS_ROUTE,
 } from 'ee/ai/catalog/router/constants';
 
 describe('AiCatalogNavTabs', () => {
@@ -18,8 +19,8 @@ describe('AiCatalogNavTabs', () => {
   const createComponent = ({
     routeName = AI_CATALOG_AGENTS_ROUTE,
     routeQuery = {},
-    readAiCatalogFlow = true,
     readAiCatalogMcpServer = false,
+    aiCatalogSkills = false,
   } = {}) => {
     wrapper = shallowMountExtended(AiCatalogNavTabs, {
       mocks: {
@@ -31,8 +32,10 @@ describe('AiCatalogNavTabs', () => {
       },
       provide: {
         glAbilities: {
-          readAiCatalogFlow,
           readAiCatalogMcpServer,
+        },
+        glFeatures: {
+          aiCatalogSkills,
         },
       },
     });
@@ -65,39 +68,6 @@ describe('AiCatalogNavTabs', () => {
       const flowsTab = findAllTabs().at(1);
 
       expect(flowsTab.attributes('title')).toBe('Flows');
-    });
-  });
-
-  describe('when readAiCatalogFlow is true', () => {
-    beforeEach(() => {
-      createComponent({ readAiCatalogFlow: true });
-    });
-
-    it('renders the Flows tab', () => {
-      expect(findAllTabs()).toHaveLength(2);
-      expect(findAllTabs().at(1).attributes('title')).toBe('Flows');
-    });
-  });
-
-  describe('when readAiCatalogFlow is null', () => {
-    beforeEach(() => {
-      createComponent({ readAiCatalogFlow: null });
-    });
-
-    it('does not render the Flows tab', () => {
-      expect(findAllTabs()).toHaveLength(1);
-      expect(findAllTabs().at(0).attributes('title')).toBe('Agents');
-    });
-  });
-
-  describe('when readAiCatalogFlow is false', () => {
-    beforeEach(() => {
-      createComponent({ readAiCatalogFlow: false });
-    });
-
-    it('does not render the Flows tab', () => {
-      expect(findAllTabs()).toHaveLength(1);
-      expect(findAllTabs().at(0).attributes('title')).toBe('Agents');
     });
   });
 
@@ -150,27 +120,67 @@ describe('AiCatalogNavTabs', () => {
     });
   });
 
-  describe('navigation', () => {
-    it('navigates to the correct route when tab is clicked', () => {
-      createComponent();
+  describe('Skills tab', () => {
+    describe('when the aiCatalogSkills flag is off', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      const agentsTab = findAllTabs().at(1);
-
-      agentsTab.vm.$emit('click');
-
-      expect(mockRouter.push).toHaveBeenCalledWith({ name: AI_CATALOG_FLOWS_ROUTE, query: {} });
+      it('does not render the Skills tab', () => {
+        expect(findAllTabs().wrappers.map((tab) => tab.attributes('title'))).toEqual([
+          'Agents',
+          'Flows',
+        ]);
+      });
     });
 
-    it('preserves query params when navigating between tabs', () => {
-      createComponent({ routeName: AI_CATALOG_AGENTS_ROUTE, routeQuery: { search: 'test' } });
+    describe('when the aiCatalogSkills flag is on', () => {
+      beforeEach(() => {
+        createComponent({ aiCatalogSkills: true, readAiCatalogMcpServer: true });
+      });
 
-      const flowsTab = findAllTabs().at(1);
+      it('renders the Skills tab after Flows', () => {
+        expect(findAllTabs().wrappers.map((tab) => tab.attributes('title'))).toEqual([
+          'Agents',
+          'Flows',
+          'Skills',
+          'MCP',
+        ]);
+      });
+    });
 
-      flowsTab.vm.$emit('click');
+    it('renders the Skills tab as active on the Skills route', () => {
+      createComponent({ routeName: AI_CATALOG_SKILLS_ROUTE, aiCatalogSkills: true });
 
-      expect(mockRouter.push).toHaveBeenCalledWith({
-        name: AI_CATALOG_FLOWS_ROUTE,
-        query: { search: 'test' },
+      expect(findAllTabs().at(2).attributes('active')).toBe('true');
+    });
+  });
+
+  describe('navigation', () => {
+    describe('when tab is clicked', () => {
+      beforeEach(() => {
+        createComponent();
+        const flowsTab = findAllTabs().at(1);
+        flowsTab.vm.$emit('click');
+      });
+
+      it('navigates to the correct route', () => {
+        expect(mockRouter.push).toHaveBeenCalledWith({ name: AI_CATALOG_FLOWS_ROUTE, query: {} });
+      });
+    });
+
+    describe('when navigating between tabs', () => {
+      beforeEach(() => {
+        createComponent({ routeName: AI_CATALOG_AGENTS_ROUTE, routeQuery: { search: 'test' } });
+        const flowsTab = findAllTabs().at(1);
+        flowsTab.vm.$emit('click');
+      });
+
+      it('preserves query params', () => {
+        expect(mockRouter.push).toHaveBeenCalledWith({
+          name: AI_CATALOG_FLOWS_ROUTE,
+          query: { search: 'test' },
+        });
       });
     });
 

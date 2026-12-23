@@ -1,6 +1,7 @@
 import { GlCard, GlCollapsibleListbox, GlFormGroup } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { stubComponent } from 'helpers/stub_component';
+import { MERGE_REQUEST_ACTIONS } from 'ee/ai/duo_agents_platform/constants';
 import EventActionsConfiguration from 'ee/ai/duo_agents_platform/pages/flow_triggers/components/event_configurations/event_actions_configuration.vue';
 
 describe('EventActionsConfiguration', () => {
@@ -26,7 +27,6 @@ describe('EventActionsConfiguration', () => {
         scope: mockScope,
         field: mockField,
         actions: mockActions,
-        cardTitle: 'Card title',
         listboxHeaderText: 'Listbox header',
         ...props,
       },
@@ -70,13 +70,156 @@ describe('EventActionsConfiguration', () => {
         expect(findListbox().props('items')).toEqual([{ text: 'Merged', value: 'merged' }]);
       });
     });
+
+    describe('with the merge request actions', () => {
+      const findItemValues = () =>
+        findListbox()
+          .props('items')
+          .map(({ value }) => value);
+
+      describe('when dapSoftwareFactory is on', () => {
+        beforeEach(() => {
+          createWrapper({
+            props: { actions: MERGE_REQUEST_ACTIONS },
+            glFeatures: { dapSoftwareFactory: true },
+          });
+        });
+
+        it('offers changes requested', () => {
+          expect(findListbox().props('items')).toContainEqual({
+            text: 'Changes requested',
+            value: 'requested_changes',
+          });
+        });
+      });
+
+      describe('when dapSoftwareFactory is off', () => {
+        beforeEach(() => {
+          createWrapper({ props: { actions: MERGE_REQUEST_ACTIONS } });
+        });
+
+        it('does not offer changes requested', () => {
+          expect(findItemValues()).not.toContain('requested_changes');
+        });
+
+        it('offers merged', () => {
+          expect(findItemValues()).toContain('merged');
+        });
+      });
+
+      describe('when the flow is Duo Developer', () => {
+        beforeEach(() => {
+          createWrapper({
+            props: { actions: MERGE_REQUEST_ACTIONS, foundationalFlowReference: 'developer/v1' },
+            glFeatures: { dapSoftwareFactory: true },
+          });
+        });
+
+        it('offers pipeline failed', () => {
+          expect(findListbox().props('items')).toContainEqual({
+            text: 'Pipeline failed',
+            value: 'pipeline_failed',
+          });
+        });
+
+        it('does not offer pushed', () => {
+          expect(findItemValues()).not.toContain('pushed');
+        });
+      });
+
+      describe('when pushed is selected and the flow is Duo Developer', () => {
+        beforeEach(() => {
+          createWrapper({
+            props: {
+              actions: MERGE_REQUEST_ACTIONS,
+              foundationalFlowReference: 'developer/v1',
+              value: createFilterMock(['pushed']),
+            },
+          });
+        });
+
+        it('keeps pushed listed and selected, so the user can clear it', () => {
+          expect(findItemValues()).toContain('pushed');
+          expect(findListbox().props('selected')).toEqual(['pushed']);
+        });
+      });
+
+      describe('when the flow is Duo Developer and dapSoftwareFactory is off', () => {
+        beforeEach(() => {
+          createWrapper({
+            props: { actions: MERGE_REQUEST_ACTIONS, foundationalFlowReference: 'developer/v1' },
+          });
+        });
+
+        it('does not offer pipeline failed', () => {
+          expect(findItemValues()).not.toContain('pipeline_failed');
+        });
+      });
+
+      describe.each`
+        description                         | foundationalFlowReference
+        ${'another foundational flow'}      | ${'fix_pipeline/v1'}
+        ${'no foundational flow reference'} | ${null}
+      `('when the flow has $description', ({ foundationalFlowReference }) => {
+        beforeEach(() => {
+          createWrapper({
+            props: { actions: MERGE_REQUEST_ACTIONS, foundationalFlowReference },
+            glFeatures: { dapSoftwareFactory: true },
+          });
+        });
+
+        it('does not offer pipeline failed', () => {
+          expect(findItemValues()).not.toContain('pipeline_failed');
+        });
+
+        it('offers the actions of every flow', () => {
+          expect(findItemValues()).toContain('requested_changes');
+          expect(findItemValues()).toContain('pushed');
+        });
+      });
+
+      describe('when pipeline failed is selected and the flow is not Duo Developer', () => {
+        beforeEach(() => {
+          createWrapper({
+            props: {
+              actions: MERGE_REQUEST_ACTIONS,
+              foundationalFlowReference: null,
+              value: createFilterMock(['pipeline_failed']),
+            },
+            glFeatures: { dapSoftwareFactory: true },
+          });
+        });
+
+        it('keeps pipeline failed listed and selected, so the user can clear it', () => {
+          expect(findItemValues()).toContain('pipeline_failed');
+          expect(findListbox().props('selected')).toEqual(['pipeline_failed']);
+        });
+
+        it('stops listing pipeline failed once the user clears it', async () => {
+          await findListbox().vm.$emit('select', []);
+          await wrapper.setProps({ value: wrapper.emitted('input').at(-1)[0] });
+
+          expect(findItemValues()).not.toContain('pipeline_failed');
+        });
+      });
+
+      it('offers pushed', () => {
+        createWrapper({ props: { actions: MERGE_REQUEST_ACTIONS } });
+
+        expect(findListbox().props('items')).toContainEqual({ text: 'Pushed', value: 'pushed' });
+      });
+    });
   });
 
   describe('toggle text', () => {
-    it('shows the placeholder when nothing is selected', () => {
-      createWrapper();
+    describe('when nothing is selected', () => {
+      beforeEach(() => {
+        createWrapper();
+      });
 
-      expect(findListbox().props('toggleText')).toBe('Select a condition');
+      it('falls back to the listbox header', () => {
+        expect(findListbox().props('toggleText')).toBe('Listbox header');
+      });
     });
 
     describe('when actions are selected', () => {
@@ -92,12 +235,6 @@ describe('EventActionsConfiguration', () => {
   });
 
   describe('display props', () => {
-    it('renders the card title in the header', () => {
-      createWrapper();
-
-      expect(wrapper.find('h2').text()).toBe('Card title');
-    });
-
     it('forwards the listbox header text', () => {
       createWrapper();
 
@@ -106,6 +243,8 @@ describe('EventActionsConfiguration', () => {
   });
 
   describe('selection', () => {
+    const statusRule = { field: 'status.name', operator: 'eq', value: 'In progress' };
+
     describe('when an action is selected', () => {
       beforeEach(() => {
         createWrapper({ props: { value: {} } });
@@ -132,15 +271,70 @@ describe('EventActionsConfiguration', () => {
       });
     });
 
-    it('preserves other scopes when updating its own', async () => {
-      createWrapper({ props: { value: { pipeline_hooks: { rules: [] } } } });
+    describe('when the scope has rules for other fields', () => {
+      beforeEach(() => {
+        createWrapper({
+          props: { value: { [mockScope]: { rules: [statusRule] } } },
+        });
+      });
+
+      describe('when the action rule is replaced', () => {
+        beforeEach(async () => {
+          await findListbox().vm.$emit('select', ['approved']);
+        });
+
+        it('keeps them', () => {
+          expect(wrapper.emitted('input')).toEqual([
+            [
+              {
+                [mockScope]: {
+                  rules: [{ field: mockField, operator: 'in', value: ['approved'] }, statusRule],
+                },
+              },
+            ],
+          ]);
+        });
+      });
+
+      describe('when no action is selected', () => {
+        beforeEach(async () => {
+          await findListbox().vm.$emit('select', []);
+        });
+
+        it('keeps them', () => {
+          expect(wrapper.emitted('input')).toEqual([[{ [mockScope]: { rules: [statusRule] } }]]);
+        });
+      });
+    });
+
+    it('drops match, so all rules of the scope must match', async () => {
+      createWrapper({ props: { value: { [mockScope]: { match: 'any', rules: [statusRule] } } } });
 
       await findListbox().vm.$emit('select', ['approved']);
 
-      const approvedFilter = createFilterMock(['approved']);
       expect(wrapper.emitted('input')).toEqual([
-        [{ pipeline_hooks: { rules: [] }, ...approvedFilter }],
+        [
+          {
+            [mockScope]: {
+              rules: [{ field: mockField, operator: 'in', value: ['approved'] }, statusRule],
+            },
+          },
+        ],
       ]);
+    });
+
+    describe('when the actions update their own scope', () => {
+      beforeEach(async () => {
+        createWrapper({ props: { value: { pipeline_hooks: { rules: [] } } } });
+        await findListbox().vm.$emit('select', ['approved']);
+      });
+
+      it('preserves other scopes', () => {
+        const approvedFilter = createFilterMock(['approved']);
+        expect(wrapper.emitted('input')).toEqual([
+          [{ pipeline_hooks: { rules: [] }, ...approvedFilter }],
+        ]);
+      });
     });
   });
 
@@ -162,7 +356,7 @@ describe('EventActionsConfiguration', () => {
       });
 
       it('forwards the feedback message and marks the listbox invalid', () => {
-        expect(findFormGroup().attributes('invalid-feedback')).toBe('Select at least one action.');
+        expect(findFormGroup().props('invalidFeedback')).toBe('Select at least one action.');
         expect(findListbox().props('state')).toBe(false);
       });
     });

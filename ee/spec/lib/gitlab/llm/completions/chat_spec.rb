@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 # rubocop:disable RSpec/MultipleMemoizedHelpers -- there are lots of parameters at play
-RSpec.describe Gitlab::Llm::Completions::Chat, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Completions::Chat, feature_category: :chat_engine do
   include FakeBlobHelpers
 
   let_it_be(:organization) { create(:organization) }
@@ -57,7 +57,10 @@ RSpec.describe Gitlab::Llm::Completions::Chat, feature_category: :duo_chat do
   end
 
   let(:categorize_service) { instance_double(::Llm::ExecuteMethodService) }
-  let(:categorize_service_params) { { question: content, request_id: 'uuid', message_id: prompt_message.id } }
+  let(:categorize_service_params) do
+    { question: content, request_id: 'uuid', message_id: prompt_message.id,
+      root_namespace_id: expected_container&.root_ancestor&.id }
+  end
 
   let(:answer) do
     ::Gitlab::Llm::Chain::Answer.new(
@@ -90,12 +93,14 @@ RSpec.describe Gitlab::Llm::Completions::Chat, feature_category: :duo_chat do
   shared_examples 'success' do
     it 'calls the SingleAction Agent with the right parameters', :snowplow do
       expected_params = [
-        user_input: content,
-        thread: thread,
-        tools: match_array(tools),
-        context: context,
-        response_handler: response_handler,
-        stream_response_handler: stream_response_handler
+        {
+          user_input: content,
+          thread: thread,
+          tools: match_array(tools),
+          context: context,
+          response_handler: response_handler,
+          stream_response_handler: stream_response_handler
+        }
       ]
 
       expect(Gitlab::Llm::Chain::Requests::AiGateway).to receive(:new).with(
@@ -150,12 +155,14 @@ RSpec.describe Gitlab::Llm::Completions::Chat, feature_category: :duo_chat do
 
       it 'correctly initializes response handlers' do
         expected_params = [
-          user_input: content,
-          thread: thread,
-          tools: an_instance_of(Array),
-          context: an_instance_of(Gitlab::Llm::Chain::GitlabContext),
-          response_handler: response_handler,
-          stream_response_handler: stream_response_handler
+          {
+            user_input: content,
+            thread: thread,
+            tools: an_instance_of(Array),
+            context: an_instance_of(Gitlab::Llm::Chain::GitlabContext),
+            response_handler: response_handler,
+            stream_response_handler: stream_response_handler
+          }
         ]
 
         expect_next_instance_of(::Gitlab::Duo::Chat::ReactExecutor, *expected_params) do |instance|
@@ -278,6 +285,10 @@ RSpec.describe Gitlab::Llm::Completions::Chat, feature_category: :duo_chat do
         described_class.new(prompt_message, nil, **options)
       end
 
+      before_all do
+        fallback_namespace.add_developer(user)
+      end
+
       it 'uses root_namespace_global_id fallback when resource_parent is nil' do
         expect(instance.send(:context).ai_request.root_namespace).to eq(fallback_namespace)
       end
@@ -310,6 +321,98 @@ RSpec.describe Gitlab::Llm::Completions::Chat, feature_category: :duo_chat do
       it_behaves_like 'success'
     end
 
+    context 'when resource has no parent and a frontend root_namespace_id is supplied' do
+      let_it_be(:fallback_namespace) { create(:group) }
+      let_it_be(:subgroup) { create(:group, parent: fallback_namespace) }
+
+      let(:resource) { user }
+      let(:root_namespace_id) { fallback_namespace.to_global_id.to_s }
+      let(:options) do
+        {
+          content: content,
+          extra_resource: extra_resource,
+          current_file: current_file,
+          started_at: started_at,
+          additional_context: additional_context,
+          root_namespace_id: root_namespace_id
+        }
+      end
+
+      def expect_categorize_with(expected_root_namespace_id)
+        allow_next_instance_of(::Gitlab::Duo::Chat::ReactExecutor) do |instance|
+          expect(instance).to receive(:execute).and_return(answer)
+        end
+
+        allow(::Gitlab::Llm::Chain::GitlabContext).to receive(:new).and_return(context)
+        expect(::Llm::ExecuteMethodService).to receive(:new)
+          .with(user, user, :categorize_question, hash_including(root_namespace_id: expected_root_namespace_id))
+          .and_return(categorize_service)
+        expect(categorize_service).to receive(:execute)
+
+        execute
+      end
+
+      context 'when the user can access the supplied namespace' do
+        before_all do
+          fallback_namespace.add_developer(user)
+        end
+
+        it 'forwards the fallback namespace id to the categorize service' do
+          expect_categorize_with(fallback_namespace.id)
+        end
+
+        context 'when a subgroup id is supplied' do
+          let(:root_namespace_id) { subgroup.to_global_id.to_s }
+
+          it 'forwards the root ancestor id, not the subgroup id' do
+            expect_categorize_with(fallback_namespace.id)
+          end
+        end
+      end
+
+      context 'when the user cannot access the supplied namespace' do
+        it 'forwards a nil root namespace id' do
+          expect_categorize_with(nil)
+        end
+      end
+
+      context 'when the supplied namespace is public but the user is not a member' do
+        let_it_be(:public_namespace) { create(:group, :public) }
+
+        let(:root_namespace_id) { public_namespace.to_global_id.to_s }
+
+        it 'forwards a nil root namespace id' do
+          expect_categorize_with(nil)
+        end
+      end
+
+      context 'when the supplied namespace id does not resolve' do
+        let(:root_namespace_id) { "gid://gitlab/Namespace/#{non_existing_record_id}" }
+
+        it 'forwards a nil root namespace id' do
+          expect_categorize_with(nil)
+        end
+      end
+    end
+
+    context 'when not on a self-managed cloud-connected instance' do
+      before do
+        allow(::CloudConnector).to receive(:self_managed_cloud_connected?).and_return(false)
+      end
+
+      it 'pushes the ai_model_release and ai_model_catalog feature flags to AI Gateway' do
+        allow(::Gitlab::AiGateway).to receive(:push_feature_flag)
+        allow_next_instance_of(::Gitlab::Duo::Chat::ReactExecutor) do |instance|
+          allow(instance).to receive(:execute).and_return(answer)
+        end
+
+        subject
+
+        expect(::Gitlab::AiGateway).to have_received(:push_feature_flag).with(:ai_model_release, user)
+        expect(::Gitlab::AiGateway).to have_received(:push_feature_flag).with(:ai_model_catalog, user)
+      end
+    end
+
     context 'when on self-managed cloud-connected instance' do
       before do
         allow(::CloudConnector).to receive(:self_managed_cloud_connected?).and_return(true)
@@ -321,7 +424,8 @@ RSpec.describe Gitlab::Llm::Completions::Chat, feature_category: :duo_chat do
         end
 
         expect(::Gitlab::AiGateway).not_to receive(:push_feature_flag).with(:expanded_ai_logging, user)
-        expect(::Gitlab::AiGateway).not_to receive(:push_feature_flag).with(:ai_gateway_multi_default_models, user)
+        expect(::Gitlab::AiGateway).not_to receive(:push_feature_flag).with(:ai_model_release, user)
+        expect(::Gitlab::AiGateway).not_to receive(:push_feature_flag).with(:ai_model_catalog, user)
 
         subject
       end
@@ -431,12 +535,14 @@ RSpec.describe Gitlab::Llm::Completions::Chat, feature_category: :duo_chat do
 
       it 'does not execute question categorization' do
         expected_params = [
-          user_input: content,
-          thread: thread,
-          tools: match_array(tools),
-          context: context,
-          response_handler: response_handler,
-          stream_response_handler: stream_response_handler
+          {
+            user_input: content,
+            thread: thread,
+            tools: match_array(tools),
+            context: context,
+            response_handler: response_handler,
+            stream_response_handler: stream_response_handler
+          }
         ]
 
         allow_next_instance_of(::Gitlab::Duo::Chat::ReactExecutor, *expected_params) do |instance|

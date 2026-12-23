@@ -2,9 +2,10 @@
 import { GlLoadingIcon, GlEmptyState, GlSprintf, GlButton, GlToastMixin } from '@gitlab/ui';
 import EMPTY_CHART_SVG from '@gitlab/svgs/dist/illustrations/status/status-nothing-sm.svg';
 import { uniqueId } from 'lodash-es';
-import { s__, __ } from '~/locale';
+import { visitUrlWithAlerts } from '@gitlab/frontend-utils';
+import { s__ } from '~/locale';
 import { createAlert } from '~/alert';
-import { visitUrl, visitUrlWithAlerts } from '~/lib/utils/url_utility';
+import { visitUrl } from '~/lib/utils/url_utility';
 import {
   prepareTokens,
   processFilters as processFilteredSearchFilters,
@@ -38,13 +39,7 @@ export default {
     error: s__(
       'ObservabilityMetrics|Error: Failed to load metrics details. Try reloading the page.',
     ),
-    metricType: s__('ObservabilityMetrics|Type'),
     lastIngested: s__('ObservabilityMetrics|Last ingested'),
-    cancelledWarning: s__('ObservabilityMetrics|Metrics search has been cancelled.'),
-    createIssueTitle: __('Create issue'),
-    creatingSnapshotError: s__(
-      'ObservabilityMetrics|Error: Unable to create metric snapshot image.',
-    ),
   },
   components: {
     GlSprintf,
@@ -238,7 +233,7 @@ export default {
       this.apiAbortController?.abort();
     },
     cancel() {
-      this.$toast.show(this.$options.i18n.cancelledWarning, {
+      this.$toast.show(s__('ObservabilityMetrics|Metrics search has been cancelled.'), {
         variant: 'danger',
       });
       this.queryCancelled = true;
@@ -281,7 +276,7 @@ export default {
         visitUrlWithAlerts(this.buildIssueUrl(), [
           {
             id: 'metrics-snapshot-creation-failed',
-            message: this.$options.i18n.creatingSnapshotError,
+            message: s__('ObservabilityMetrics|Error: Unable to create metric snapshot image.'),
             variant: 'danger',
           },
         ]);
@@ -325,13 +320,13 @@ export default {
                 :loading="creatingIssue"
                 @click="onCreateIssue"
               >
-                {{ $options.i18n.createIssueTitle }}
+                {{ __('Create issue') }}
               </gl-button>
             </template>
 
             <template #description>
               <p class="gl-my-0 gl-text-default">
-                <strong>{{ $options.i18n.metricType }}:&nbsp;</strong>{{ header.type }}
+                <strong>{{ s__('ObservabilityMetrics|Type') }}:&nbsp;</strong>{{ header.type }}
               </p>
               <p class="gl-my-0 gl-text-default">
                 <strong>{{ $options.i18n.lastIngested }}:&nbsp;</strong>{{ header.lastIngested }}

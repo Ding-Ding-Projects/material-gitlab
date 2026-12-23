@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Product Planning
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "GitLabの作業アイテム間の関係を接続し、追跡する。依存関係を管理し、戦略的な目標を実行にリンクし、横断的なイニシアティブを調整します。"
 title: リンクされたアイテム
 ---

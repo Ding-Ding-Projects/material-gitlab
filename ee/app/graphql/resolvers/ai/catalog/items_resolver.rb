@@ -5,6 +5,7 @@ module Resolvers
     module Catalog
       class ItemsResolver < BaseResolver
         include LooksAhead
+        include ::Ai::Catalog::ItemPolicyPreloading
 
         description 'AI Catalog items.'
 
@@ -28,23 +29,9 @@ module Resolvers
           description: 'Sort order of items.'
 
         def resolve_with_lookahead(**args)
-          items = ::Ai::Catalog::ItemsFinder.new(
-            current_user,
-            params: finder_params(args)
-          ).execute
+          items = ::Ai::Catalog::ItemsFinder.new(current_user, params: args).execute
 
           apply_lookahead(items)
-        end
-
-        def finder_params(params)
-          params[:organization] = current_organization
-          params
-        end
-
-        def preloads
-          {
-            versions: :versions
-          }
         end
       end
     end

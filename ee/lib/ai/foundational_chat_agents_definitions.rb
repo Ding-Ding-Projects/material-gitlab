@@ -11,6 +11,8 @@ module Ai
     PUBLIC_VISIBILITY = Ai::Catalog::Item.visibilities[:public]
     PRIVATE_VISIBILITY = Ai::Catalog::Item.visibilities[:private]
 
+    # coding_environment: 'none' only when every tool in the agent's AI Gateway flow config works
+    # without a checkout; see doc/development/ai_features/foundational_chat_agents.md.
     ITEMS = [
       {
         id: 1,
@@ -20,7 +22,6 @@ module Ai
         flow_version: '^1.0.0',
         name: 'GitLab Duo',
         avatar: 'gitlab-duo-agent.png',
-        public: true,
         visibility: PUBLIC_VISIBILITY,
         item_type: FOUNDATIONAL_AGENT_TYPE,
         verification_level: GITLAB_MAINTAINED,
@@ -35,7 +36,6 @@ module Ai
         name: 'Orbit',
         global_catalog_id: nil,
         avatar: 'gitlab-duo-agent.png',
-        public: true,
         visibility: PUBLIC_VISIBILITY,
         item_type: Ai::Catalog::Item.item_types[Ai::Catalog::Item::FOUNDATIONAL_AGENT_TYPE],
         verification_level: ::Namespaces::VerifiedNamespace::VERIFICATION_LEVELS[:gitlab_maintained],
@@ -50,7 +50,6 @@ module Ai
         name: 'Planner',
         global_catalog_id: 348,
         avatar: 'planner-agent.png',
-        public: true,
         visibility: PUBLIC_VISIBILITY,
         item_type: FOUNDATIONAL_AGENT_TYPE,
         verification_level: GITLAB_MAINTAINED,
@@ -79,7 +78,6 @@ module Ai
         name: 'Security Analyst',
         avatar: 'security-agent.png',
         ultimate_only: true,
-        public: true,
         visibility: PUBLIC_VISIBILITY,
         item_type: FOUNDATIONAL_AGENT_TYPE,
         verification_level: GITLAB_MAINTAINED,
@@ -119,6 +117,9 @@ module Ai
           get_security_finding_details
           list_security_findings
           start_flow
+          get_security_scan_coverage
+          list_security_scan_profiles
+          attach_security_scan_profile
         ],
         description: <<~DESCRIPTION
           Automate vulnerability management and security workflows. The Security Analyst Agent acts as an
@@ -132,17 +133,29 @@ module Ai
         reference: 'analytics_agent',
         global_catalog_id: 1003596,
         version: 'v1',
+        flow_version: '^2.0.0',
+        coding_environment: 'none',
         name: 'Data Analyst',
         avatar: 'analytics-agent.png',
-        public: true,
         visibility: PUBLIC_VISIBILITY,
         item_type: FOUNDATIONAL_AGENT_TYPE,
         verification_level: GITLAB_MAINTAINED,
         tools: %i[
           create_merge_request_note
           get_current_user
+          fetch_glql_schema
           create_work_item_note
           run_glql_query
+        ],
+        suggested_questions: [
+          'How many merge requests were merged in the last 30 days?',
+          'Which issues have been open the longest?',
+          'How many issues were closed this month?',
+          'Which of my merge requests are still open?',
+          'What issues are assigned to me right now?',
+          'Which open issues have no assignee?',
+          'What merge requests am I reviewing?',
+          'Which issues were created this week?'
         ],
         description: <<~DESCRIPTION
           Get help analyzing your GitLab data (powered by GLQL)
@@ -154,7 +167,6 @@ module Ai
         global_catalog_id: 1004583,
         version: 'v1',
         name: 'CI Expert',
-        public: true,
         visibility: PUBLIC_VISIBILITY,
         item_type: FOUNDATIONAL_AGENT_TYPE,
         verification_level: GITLAB_MAINTAINED,
@@ -188,9 +200,9 @@ module Ai
         reference: 'duo_permissions_assistant',
         version: 'v1',
         flow_version: '^2.0.0',
+        coding_environment: 'none',
         name: 'Permissions Assistant',
         global_catalog_id: nil,
-        public: true,
         visibility: PUBLIC_VISIBILITY,
         item_type: FOUNDATIONAL_AGENT_TYPE,
         verification_level: GITLAB_MAINTAINED,
@@ -209,10 +221,10 @@ module Ai
         id: 8,
         reference: 'support_assistant',
         version: 'v1',
+        flow_version: '^1.0.0',
         name: 'Support Assistant',
         global_catalog_id: 1005590,
         avatar: 'gitlab-duo-agent.png',
-        public: true,
         visibility: PUBLIC_VISIBILITY,
         item_type: Ai::Catalog::Item.item_types[Ai::Catalog::Item::FOUNDATIONAL_AGENT_TYPE],
         verification_level: ::Namespaces::VerifiedNamespace::VERIFICATION_LEVELS[:gitlab_maintained],
@@ -227,7 +239,6 @@ module Ai
         version: 'v1',
         name: 'GitLab Duo',
         global_catalog_id: nil,
-        public: false,
         visibility: PRIVATE_VISIBILITY,
         item_type: FOUNDATIONAL_AGENT_TYPE,
         verification_level: GITLAB_MAINTAINED,
@@ -238,12 +249,37 @@ module Ai
       },
       {
         id: 10,
+        reference: 'onboarding_guide',
+        global_catalog_id: 1003979,
+        version: 'v1',
+        name: 'Onboarding Agent',
+        visibility: PUBLIC_VISIBILITY,
+        item_type: FOUNDATIONAL_AGENT_TYPE,
+        verification_level: GITLAB_MAINTAINED,
+        suggested_questions: [
+          'We just bought GitLab. Where should my team start?',
+          'What GitLab setup steps do you recommend for this project?',
+          'Which GitLab features should I adopt first?',
+          'I just moved from GitHub. How do I get started in GitLab?',
+          'We use Jenkins. What does moving to GitLab CI/CD involve?',
+          'How do I set up my first CI/CD pipeline in GitLab?',
+          'How do I turn on security scanning in GitLab?',
+          'How is this project organized, and how do I contribute?',
+          'How should my team plan work with epics and issues?',
+          'How do I get my team started with GitLab Duo?'
+        ],
+        description: <<~DESCRIPTION
+          Personalized, tier-aware GitLab onboarding, from first repo import through DevSecOps adoption.
+        DESCRIPTION
+      },
+      {
+        id: 11,
         reference: 'flow_creator',
         version: 'v1',
         flow_version: '^1.0.0',
+        coding_environment: 'none',
         name: 'Flow Creator',
         global_catalog_id: nil,
-        public: false,
         visibility: PRIVATE_VISIBILITY,
         item_type: FOUNDATIONAL_AGENT_TYPE,
         verification_level: GITLAB_MAINTAINED,

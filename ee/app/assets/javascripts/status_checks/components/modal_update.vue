@@ -1,7 +1,6 @@
 <script>
-// eslint-disable-next-line no-restricted-imports
-import { mapActions } from 'vuex';
-import { s__ } from '~/locale';
+import { mapActions } from 'pinia';
+import { useStatusChecks } from '../store';
 import SharedModal from './shared_modal.vue';
 
 export default {
@@ -16,16 +15,13 @@ export default {
     },
   },
   methods: {
-    ...mapActions(['putStatusCheck']),
+    ...mapActions(useStatusChecks, ['putStatusCheck']),
     // eslint-disable-next-line vue/no-unused-properties -- show() is part of the component's public API.
     show() {
       this.$refs.modal.show();
     },
   },
   modalId: 'status-checks-update-modal',
-  i18n: {
-    title: s__('StatusCheck|Update status check'),
-  },
 };
 </script>
 
@@ -33,7 +29,7 @@ export default {
   <shared-modal
     ref="modal"
     :modal-id="$options.modalId"
-    :title="$options.i18n.title"
+    :title="s__('StatusCheck|Update status check')"
     :status-check="statusCheck"
     :action="putStatusCheck"
   />

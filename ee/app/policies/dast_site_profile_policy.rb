@@ -10,7 +10,7 @@ class DastSiteProfilePolicy < BasePolicy
   # broad project access.
   # See https://gitlab.com/gitlab-org/gitlab/-/issues/517659
   condition(:has_secret_variables, scope: :subject) do
-    @subject.secret_variables.exists?
+    @subject.secret_variables.any?
   end
 
   rule { has_secret_variables & ~can?(:admin_project) }.policy do

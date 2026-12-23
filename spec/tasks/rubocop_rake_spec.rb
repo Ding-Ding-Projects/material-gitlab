@@ -12,6 +12,7 @@ require_relative '../support/matchers/abort_matcher'
 require_relative '../../rubocop/formatter/todo_formatter'
 require_relative '../../rubocop/todo_dir'
 require_relative '../../rubocop/check_graceful_task'
+require_relative '../../rubocop/omniscient_classes_baseline'
 
 RSpec.describe 'rubocop rake tasks', :silence_stdout, feature_category: :tooling do
   include NextInstanceOf
@@ -66,12 +67,17 @@ RSpec.describe 'rubocop rake tasks', :silence_stdout, feature_category: :tooling
 
     around do |example|
       Dir.chdir(tmp_dir) do
+        # RuboCop caches Dir.pwd for the whole process, so reset it after each chdir.
+        ::RuboCop::PathUtil.reset_pwd
+
         ::RuboCop::Formatter::TodoFormatter.with_base_directory(rubocop_todo_dir) do
           with_inflections do
             example.run
           end
         end
       end
+    ensure
+      ::RuboCop::PathUtil.reset_pwd
     end
 
     before do
@@ -92,6 +98,8 @@ RSpec.describe 'rubocop rake tasks', :silence_stdout, feature_category: :tooling
 
         AllCops:
           NewCops: enable # Avoiding RuboCop warnings
+          # Other specs can load RuboCop plugins, which add their cops to the defaults for the whole process.
+          DisabledByDefault: true
 
         Layout/SpaceAroundOperators:
           Enabled: true
@@ -117,7 +125,7 @@ RSpec.describe 'rubocop rake tasks', :silence_stdout, feature_category: :tooling
     context 'without arguments' do
       let(:run_task) { run_rake_task('rubocop:todo:generate') }
 
-      it 'generates TODOs for all RuboCop rules', quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/437144' do
+      it 'generates TODOs for all RuboCop rules' do
         expect { run_task }.to output(<<~OUTPUT).to_stdout
           Generating RuboCop TODOs with:
             rubocop --parallel --format RuboCop::Formatter::TodoFormatter
@@ -180,13 +188,30 @@ RSpec.describe 'rubocop rake tasks', :silence_stdout, feature_category: :tooling
         .map { |path| path.delete_prefix("#{rubocop_todo_dir}/") }
     end
 
+    # The task adds acronyms to the global inflections. Restore them so they don't leak into other specs.
     def with_inflections
-      original = ActiveSupport::Inflector::Inflections.instance_variable_get(:@__instance__)[:en]
-      ActiveSupport::Inflector::Inflections.instance_variable_set(:@__instance__, en: original.dup)
+      inflections = ActiveSupport::Inflector.inflections(:en)
+      original_acronyms = inflections.acronyms.values
 
       yield
     ensure
-      ActiveSupport::Inflector::Inflections.instance_variable_set(:@__instance__, en: original)
+      inflections.clear(:acronyms)
+      original_acronyms.each { |word| inflections.acronym(word) }
+    end
+  end
+
+  describe 'omniscient_classes:baseline' do
+    subject(:run_task) { run_rake_task('rubocop:omniscient_classes:baseline') }
+
+    it 'adds the classes from the cop Include list to the baseline' do
+      baseline = instance_double(RuboCop::OmniscientClassesBaseline)
+
+      expect(RuboCop::OmniscientClassesBaseline).to receive(:new)
+        .with(hash_including(paths: include('app/models/project.rb', 'ee/app/models/ee/project.rb')))
+        .and_return(baseline)
+      expect(baseline).to receive(:add_missing_classes)
+
+      run_task
     end
   end
 

@@ -1,7 +1,10 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import VueRouter from 'vue-router';
+import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
+import SpaRouterView from '~/vue_shared/spa/components/router_view.vue';
 import Translate from '~/vue_shared/translate';
+import { ENVIRONMENTS_SCOPE } from '../constants';
 import { apolloProvider as createApolloProvider } from '../graphql/client';
 import EnvironmentsFolderApp from './environments_folder_app.vue';
 
@@ -29,7 +32,7 @@ export default () => {
         name: 'environments_folder',
         component: EnvironmentsFolderApp,
         props: (route) => ({
-          scope: route.query.scope,
+          scope: route.query.scope || ENVIRONMENTS_SCOPE.ACTIVE,
           page: Number(route.query.page || '1'),
           folderName,
           folderPath,
@@ -44,7 +47,7 @@ export default () => {
     },
   });
 
-  return new Vue({
+  return initVueApp({
     el,
     name: 'RouterViewRoot',
     provide: {
@@ -53,8 +56,6 @@ export default () => {
     },
     apolloProvider,
     router,
-    render(createElement) {
-      return createElement('router-view');
-    },
+    component: SpaRouterView,
   });
 };

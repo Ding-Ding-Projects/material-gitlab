@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: How to create, clone, and use GitLab repositories.
 title: Repository
 ---
@@ -66,8 +66,10 @@ trigger or skip pipelines, and reverting changes, see [commits](../merge_request
 You can clone a repository using the:
 
 - Command line:
-  - [Clone with SSH](../../../topics/git/clone.md#clone-with-ssh)
-  - [Clone with HTTPS](../../../topics/git/clone.md#clone-with-https)
+  - [Clone with SSH](../../../topics/git/clone.md#clone-with-ssh):
+      Use SSH if you have SSH keys configured and want to authenticate without entering credentials for each operation.
+  - [Clone with HTTPS](../../../topics/git/clone.md#clone-with-https):
+      Use HTTPS if you prefer to authenticate with a personal access token or if your network blocks SSH connections.
 - GitLab UI:
   - [Clone and open in Apple Xcode](../../../topics/git/clone.md#clone-and-open-in-apple-xcode)
   - [Clone and open in Visual Studio Code](../../../topics/git/clone.md#clone-and-open-in-visual-studio-code)
@@ -98,13 +100,18 @@ To download a repository's source code as a compressed file:
 The checksums of generated archives can change even if the repository itself doesn't
 change. For example, this occurs if Git or a third-party library that GitLab uses changes.
 
+> [!note]
+> Do not use an archive checksum to confirm that two downloads contain the same repository contents.
+> Instead, verify contents with [signed commits and tags](signed_commits/_index.md).
+
 ## View repository by Git revision
 
 To view all repository files and folders at a specific Git revision, such as a commit SHA,
 branch name, or tag:
 
 1. In the top bar, select **Search or go to** and find your project.
-1. At the top, select to open the **Select Git revision** dropdown list.
+1. To open the {{< ui text="Select Git revision" >}} dropdown list, above the file list,
+   select the branch or tag name (for example, `main`).
 1. Select or search for a Git revision.
 
 You can also view and browse files at a specific Git revision from the [commits](commits/_index.md) page.
@@ -136,6 +143,22 @@ To change this behavior and include additional file types in the default setting
 
 This feature can use excessive CPU. If you experience an issue, see the
 [excessive CPU use](files/_index.md#repository-languages-excessive-cpu-use) troubleshooting section.
+
+## Repository license
+
+GitLab detects the license for a project from a file such as `LICENSE` or
+`COPYING` in the root of the default branch.
+When the root has more than one license file, GitLab prefers `LICENSE`, `COPYING`,
+and their `.md` or `.txt` versions over a variant such as `LICENSE-3RD-PARTY.md`.
+GitLab displays the detected license on the
+[project overview](../working_with_projects.md#project-overview) and when you view the license file.
+
+GitLab compares the license text against the SPDX License List.
+If the text does not match a license in that list, the project overview shows `LICENSE`,
+and the license file view shows `Other`.
+
+[License templates](web_editor.md#from-a-template), including custom instance and group templates,
+do not affect license detection.
 
 ## Repository contributor analytics
 
@@ -169,7 +192,7 @@ When you [rename a user](../../profile/_index.md#change-your-username),
   work after a rename.
 - The redirects are available as long as the original path is not claimed by
   another group, user, or project.
-- [API redirects](../../../api/rest/_index.md#redirects) may need to be followed explicitly.
+- [API redirects](../../../api/rest/_index.md#redirects) might need to be followed explicitly.
 
 After you change a path, you must update the existing URL in the following resources:
 

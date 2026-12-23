@@ -27,7 +27,7 @@ module Users
     attr_reader :identity_params, :user_params, :user, :organization_params
 
     def organization_attributes
-      admin? ? admin_organization_attributes : signup_organization_attributes
+      current_user_admin? ? admin_organization_attributes : signup_organization_attributes
     end
 
     def identity_attributes
@@ -35,7 +35,7 @@ module Users
     end
 
     def build_user
-      if admin?
+      if current_user_admin?
         admin_build_user
       else
         standard_build_user
@@ -45,10 +45,10 @@ module Users
       assign_personal_namespace
     end
 
-    def admin?
+    def current_user_admin?
       return false unless current_user
 
-      current_user.admin?
+      current_user.can_admin_all_resources?
     end
 
     def admin_build_user
@@ -88,7 +88,7 @@ module Users
     def organization_access_level
       return organization_params[:organization_access_level] if organization_params.has_key?(:organization_access_level)
 
-      Organizations::OrganizationUser.home_organization_access_level(user_is_admin: @user.admin?)
+      Organizations::OrganizationUser.home_organization_access_level(user_is_admin: @user.admin?) # rubocop:disable Cop/UserAdmin -- reads the new user's admin flag, not an authorization check
     end
 
     def assign_organization
@@ -163,7 +163,10 @@ module Users
       @user_params = params.slice(*signup_params)
       # if skip_confirmation is set to `true`, devise will set confirmed_at
       # see: https://github.com/heartcombo/devise/blob/8593801130f2df94a50863b5db535c272b00efe1/lib/devise/models/confirmable.rb#L156
-      @user_params[:skip_confirmation] = skip_user_confirmation_email_from_setting if assign_skip_confirmation_from_settings?
+      if assign_skip_confirmation_from_settings?
+        @user_params[:skip_confirmation] = skip_user_confirmation_email_from_setting
+      end
+
       @user_params[:name] = fallback_name if use_fallback_name?
     end
 

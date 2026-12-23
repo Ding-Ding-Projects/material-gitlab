@@ -33,7 +33,7 @@ module API
               end
 
               desc 'The NuGet Metadata Service - Package name level' do
-                detail 'This feature was introduced in GitLab 12.8'
+                detail 'Retrieves metadata for a specified package. This feature was introduced in GitLab 12.8'
                 success code: 200, model: ::API::Entities::Nuget::PackagesMetadata
                 failure [
                   { code: 401, message: 'Unauthorized' },
@@ -43,13 +43,14 @@ module API
                 tags %w[packages_nuget]
               end
               route_setting :authorization, permissions: :read_nuget_package, boundary_type: boundary_type
-              get 'index', format: :json, urgency: :low do
+              get 'index', format: :json, urgency: :low,
+                requirements: ::API::JSON_FORMAT_SUFFIX_REQUIREMENT do
                 present ::Packages::Nuget::PackagesMetadataPresenter.new(find_packages),
                   with: ::API::Entities::Nuget::PackagesMetadata
               end
 
               desc 'The NuGet Metadata Service - Package name and version level' do
-                detail 'This feature was introduced in GitLab 12.8'
+                detail 'Retrieves metadata for a specified package version. This feature was introduced in GitLab 12.8'
                 success code: 200, model: ::API::Entities::Nuget::PackageMetadata
                 failure [
                   { code: 401, message: 'Unauthorized' },
@@ -63,7 +64,8 @@ module API
                   regexp: ::API::NO_SLASH_URL_PART_REGEX, documentation: { example: '1.0.0' }
               end
               route_setting :authorization, permissions: :read_nuget_package, boundary_type: boundary_type
-              get '*package_version', format: :json, urgency: :low do
+              get '*package_version', format: :json, urgency: :low,
+                requirements: ::API::JSON_FORMAT_SUFFIX_REQUIREMENT do
                 present ::Packages::Nuget::PackageMetadataPresenter.new(find_package),
                   with: ::API::Entities::Nuget::PackageMetadata
               end
@@ -71,12 +73,13 @@ module API
 
             # https://docs.microsoft.com/en-us/nuget/api/search-query-service-resource
             params do
-              optional :q, type: String, desc: 'The search term', documentation: { example: 'MyNuGet' }
-              optional :skip, type: Integer, desc: 'The number of results to skip', default: 0,
+              optional :q, type: String, desc: 'Search term.', documentation: { example: 'MyNuGet' }
+              optional :skip, type: Integer, desc: 'Number of results to skip.', default: 0,
                 regexp: NON_NEGATIVE_INTEGER_REGEX, documentation: { example: 1 }
-              optional :take, type: Integer, desc: 'The number of results to return',
+              optional :take, type: Integer, desc: 'Number of results to return.',
                 default: Kaminari.config.default_per_page, regexp: POSITIVE_INTEGER_REGEX, documentation: { example: 1 }
-              optional :prerelease, type: ::Grape::API::Boolean, desc: 'Include prerelease versions', default: true
+              optional :prerelease, type: ::Grape::API::Boolean, desc: 'If `true`, includes prerelease versions in ' \
+                                                                   'the results.', default: true
             end
             namespace '/query' do
               after_validation do
@@ -84,7 +87,8 @@ module API
               end
 
               desc 'The NuGet Search Service' do
-                detail 'This feature was introduced in GitLab 12.8'
+                detail 'Searches for NuGet packages in the repository based on a specified query. ' \
+                  'This feature was introduced in GitLab 12.8'
                 success code: 200, model: ::API::Entities::Nuget::SearchResults
                 failure [
                   { code: 401, message: 'Unauthorized' },
@@ -94,7 +98,7 @@ module API
                 tags %w[packages_nuget]
               end
               route_setting :authorization, permissions: :search_nuget_package, boundary_type: boundary_type
-              get format: :json, urgency: :low do
+              get format: :json, urgency: :low, requirements: ::API::JSON_FORMAT_SUFFIX_REQUIREMENT do
                 track_package_event(
                   'search_package',
                   :nuget,

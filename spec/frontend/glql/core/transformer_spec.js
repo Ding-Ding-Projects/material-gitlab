@@ -29,15 +29,19 @@ describe('transform', () => {
     });
   });
 
-  it('passes undefined source when not provided', async () => {
-    glql.transform.mockResolvedValue({ success: true, data: { nodes: [] } });
+  describe('when source is not provided', () => {
+    beforeEach(async () => {
+      glql.transform.mockResolvedValue({ success: true, data: { nodes: [] } });
 
-    await transform(mockData, { fields: mockFields, mode: mockMode });
+      await transform(mockData, { fields: mockFields, mode: mockMode });
+    });
 
-    expect(glql.transform).toHaveBeenCalledWith(mockData, {
-      fields: mockFields,
-      mode: mockMode,
-      source: undefined,
+    it('passes undefined source', () => {
+      expect(glql.transform).toHaveBeenCalledWith(mockData, {
+        fields: mockFields,
+        mode: mockMode,
+        source: undefined,
+      });
     });
   });
 
@@ -54,11 +58,15 @@ describe('transform', () => {
     expect(result).toEqual(expectedData);
   });
 
-  it('throws an error when result is not successful', async () => {
-    glql.transform.mockResolvedValue({ success: false, error: 'Transform failed' });
+  describe('when result is not successful', () => {
+    beforeEach(() => {
+      glql.transform.mockResolvedValue({ success: false, error: 'Transform failed' });
+    });
 
-    await expect(
-      transform(mockData, { fields: mockFields, mode: mockMode, source: mockSource }),
-    ).rejects.toThrow('Transform failed');
+    it('throws an error', async () => {
+      await expect(
+        transform(mockData, { fields: mockFields, mode: mockMode, source: mockSource }),
+      ).rejects.toThrow('Transform failed');
+    });
   });
 });

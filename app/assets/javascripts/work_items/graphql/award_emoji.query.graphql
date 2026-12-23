@@ -2,33 +2,14 @@
 #import "~/work_items/graphql/award_emoji.fragment.graphql"
 
 # @feature_category: team_planning
-query projectWorkItemAwardEmojis(
-  $fullPath: ID!
-  $iid: String!
-  $after: String
-  $pageSize: Int
-  $useWorkItemFeatures: Boolean = false
-) {
+query projectWorkItemAwardEmojis($fullPath: ID!, $iid: String!, $after: String, $pageSize: Int) {
   namespace(fullPath: $fullPath) {
     id
     workItem(iid: $iid) {
       id
       iid
-      widgets {
-        ... on WorkItemWidgetAwardEmoji {
-          type
-          newCustomEmojiPath
-          awardEmoji(first: $pageSize, after: $after) {
-            pageInfo {
-              ...PageInfo
-            }
-            nodes {
-              ...AwardEmojiFragment
-            }
-          }
-        }
-      }
-      features @include(if: $useWorkItemFeatures) {
+
+      features {
         awardEmoji {
           type
           newCustomEmojiPath

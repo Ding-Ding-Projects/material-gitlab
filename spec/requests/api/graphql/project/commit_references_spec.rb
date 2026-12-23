@@ -237,4 +237,37 @@ RSpec.describe 'Query.project(fullPath).commitReferences(commitSha)', feature_ca
       include_context 'with the limit argument'
     end
   end
+
+  describe 'granular PAT authorization' do
+    let(:user) { current_user }
+    let(:boundary_object) { project }
+    let(:tag_commit_sha) { repository.find_tag(tag_name).dereferenced_target.sha }
+    let(:refs_field) { :tippingTags }
+    let(:commit_sha) { tag_commit_sha }
+    let(:query) do
+      graphql_query_for(:project, { fullPath: project.full_path },
+        query_graphql_field(:commitReferences, { commitSha: commit_sha }, query_graphql_field(refs_field, {}, :names))
+      )
+    end
+
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_project, :read_commit_ref]
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+      let(:parent_data_path) { %i[project] }
+      let(:field_data_path) { %i[project commit_references] }
+    end
+
+    { tippingTags: :tag, containingTags: :tag, tippingBranches: :head, containingBranches: :head }.each do |field, sha|
+      context "with #{field}" do
+        let(:refs_field) { field }
+        let(:commit_sha) { sha == :tag ? tag_commit_sha : repository.commit.id }
+        let(:skipped_data_path) { [:project, :commit_references, field, :names] }
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+          [:read_project, :read_commit_ref]
+      end
+    end
+  end
 end

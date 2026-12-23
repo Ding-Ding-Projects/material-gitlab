@@ -98,15 +98,6 @@ RSpec.describe ApprovalRules::CreateService, feature_category: :source_code_mana
 
         expect(result[:status]).to eq(:error)
       end
-
-      it_behaves_like 'does not record an onboarding progress action' do
-        subject do
-          described_class.new(target, user, {
-            name: nil,
-            approvals_required: 1
-          }).execute
-        end
-      end
     end
 
     context 'when user does not have right to admin project or group' do
@@ -188,10 +179,10 @@ RSpec.describe ApprovalRules::CreateService, feature_category: :source_code_mana
     end
 
     context 'when approval rule with empty users and groups is being created' do
-      subject { described_class.new(target, user, { user_ids: [], group_ids: [] }) }
+      subject(:service) { described_class.new(target, user, { user_ids: [], group_ids: [] }) }
 
       it 'sets default attributes for any-approver rule' do
-        rule = subject.execute[:rule]
+        rule = service.execute[:rule]
 
         expect(rule[:rule_type]).to eq('any_approver')
         expect(rule[:name]).to eq('All Members')
@@ -204,36 +195,23 @@ RSpec.describe ApprovalRules::CreateService, feature_category: :source_code_mana
       end
 
       context 'when multiple approval rules are not enabled' do
-        subject { described_class.new(target, user, { user_ids: [1], group_ids: [] }) }
+        subject(:service) { described_class.new(target, user, { user_ids: [1], group_ids: [] }) }
 
         it 'removes the rule if a regular one is created' do
-          expect { subject.execute }.to change { target.approval_rules.any_approver.count }.from(1).to(0)
+          expect { service.execute }.to change { target.approval_rules.any_approver.count }.from(1).to(0)
         end
       end
 
       context 'when multiple approval rules are enabled' do
-        subject { described_class.new(target, user, { user_ids: [1], group_ids: [] }) }
+        subject(:service) { described_class.new(target, user, { user_ids: [1], group_ids: [] }) }
 
         before do
           stub_licensed_features(multiple_approval_rules: true)
         end
 
         it 'does not remove any approval rule' do
-          expect { subject.execute }.not_to change { target.approval_rules.any_approver.count }
+          expect { service.execute }.not_to change { target.approval_rules.any_approver.count }
         end
-      end
-    end
-  end
-
-  shared_examples 'onboarding progress action' do
-    it_behaves_like 'records an onboarding progress action', :required_mr_approvals_enabled do
-      let(:namespace) { project.namespace }
-
-      subject do
-        described_class.new(target, user, {
-          name: 'security',
-          approvals_required: 1
-        }).execute
       end
     end
   end
@@ -248,7 +226,7 @@ RSpec.describe ApprovalRules::CreateService, feature_category: :source_code_mana
       }
     end
 
-    subject do
+    subject(:response) do
       described_class.new(
         target,
         user,
@@ -262,7 +240,7 @@ RSpec.describe ApprovalRules::CreateService, feature_category: :source_code_mana
       end
 
       it 'returns a reason :access_denied' do
-        expect(subject.reason).to eq(:access_denied)
+        expect(response.reason).to eq(:access_denied)
       end
     end
 
@@ -280,20 +258,20 @@ RSpec.describe ApprovalRules::CreateService, feature_category: :source_code_mana
         end
 
         it 'prevents a non-admin owner from creating the rule' do
-          expect(subject[:status]).to eq(:error)
-          expect(subject[:message]).to include('Prohibited')
-          expect(subject.reason).to eq(:access_denied)
+          expect(response[:status]).to eq(:error)
+          expect(response[:message]).to include('Prohibited')
+          expect(response.reason).to eq(:access_denied)
         end
 
         context 'when user is an admin', :enable_admin_mode do
           let_it_be(:admin) { create(:admin) }
 
-          subject do
+          subject(:response) do
             described_class.new(target, admin, params).execute
           end
 
           it 'allows the admin to create the rule' do
-            expect(subject[:status]).to eq(:success)
+            expect(response[:status]).to eq(:success)
           end
         end
       end
@@ -304,8 +282,8 @@ RSpec.describe ApprovalRules::CreateService, feature_category: :source_code_mana
         end
 
         it 'returns an error' do
-          expect(subject[:status]).to eq(:error)
-          expect(subject[:message]).to eq('The feature approval_group_rules is not enabled.')
+          expect(response[:status]).to eq(:error)
+          expect(response[:message]).to eq('The feature approval_group_rules is not enabled.')
         end
       end
 
@@ -326,8 +304,8 @@ RSpec.describe ApprovalRules::CreateService, feature_category: :source_code_mana
           end
 
           it 'does not associate the group approval rule to the protected branches' do
-            expect(subject[:status]).to eq(:success)
-            expect(subject[:rule].protected_branches).to eq([])
+            expect(response[:status]).to eq(:success)
+            expect(response[:rule].protected_branches).to eq([])
           end
         end
 
@@ -343,7 +321,7 @@ RSpec.describe ApprovalRules::CreateService, feature_category: :source_code_mana
           end
 
           it 'throws a validation error' do
-            expect(subject[:status]).to eq(:error)
+            expect(response[:status]).to eq(:error)
           end
         end
       end
@@ -355,14 +333,30 @@ RSpec.describe ApprovalRules::CreateService, feature_category: :source_code_mana
 
     it_behaves_like "creatable"
 
-    it_behaves_like 'onboarding progress action'
+    it 'does not trigger merge request subscriptions' do
+      expect(GraphqlTriggers).not_to receive(:merge_request_approval_state_updated)
+      expect(GraphqlTriggers).not_to receive(:merge_request_merge_status_updated)
+
+      expect(described_class.new(target, user, name: 'security').execute[:status]).to eq(:success)
+    end
+
+    context 'when the new rule hits a duplicate key' do
+      it 'raises without retrying' do
+        expect_next_instance_of(ApprovalProjectRule) do |rule|
+          expect(rule).to receive(:update).once.and_raise(ActiveRecord::RecordNotUnique)
+        end
+
+        expect { described_class.new(target, user, name: 'security').execute }
+          .to raise_error(ActiveRecord::RecordNotUnique)
+      end
+    end
 
     context 'when protected_branch_ids param is present' do
       let(:protected_branch) { create(:protected_branch, project: target) }
       let(:skip_authorization) { false }
       let(:protected_branch_ids) { [protected_branch.id] }
 
-      subject do
+      subject(:response) do
         described_class.new(
           target,
           user,
@@ -379,19 +373,63 @@ RSpec.describe ApprovalRules::CreateService, feature_category: :source_code_mana
         end
 
         it 'associates the approval rule to the protected branch' do
-          expect(subject[:status]).to eq(:success)
-          expect(subject[:rule].protected_branches).to eq([protected_branch])
+          expect(response[:status]).to eq(:success)
+          expect(response[:rule].protected_branches).to eq([protected_branch])
+        end
+
+        context 'when a protected branch is deleted after it was resolved' do
+          let(:other_branch) { create(:protected_branch, project: target) }
+          let(:protected_branch_ids) { [protected_branch.id, other_branch.id] }
+
+          before do
+            stub_licensed_features(multiple_approval_rules: true, audit_events: true)
+
+            allow_next_instance_of(ApprovalProjectRule) do |rule|
+              allow(rule).to receive(:update).and_wrap_original do |original, params|
+                params[:protected_branches].to_a
+                protected_branch.delete
+                original.call(params)
+              end
+            end
+          end
+
+          it 'retries with the remaining branches and saves one rule' do
+            expect { response }.to change { ApprovalProjectRule.count }.by(1)
+
+            expect(response[:status]).to eq(:success)
+            expect(response[:rule].reload.protected_branches).to contain_exactly(other_branch)
+          end
+
+          it 'audits the creation once', :request_store do
+            rule = response[:rule]
+            events = AuditEventReader.where(target_type: rule.class.name)
+
+            expect(events.map(&:target_id)).to all(eq(rule.id))
+            expect(events.map { |event| event.details[:custom_message] })
+              .to contain_exactly(
+                'Added approval rule with number of required approvals of 1',
+                "Changed target branch to #{other_branch.name} branch"
+              )
+          end
+
+          context 'when it was the only branch' do
+            let(:protected_branch_ids) { [protected_branch.id] }
+
+            it 'raises instead of creating a rule for all branches' do
+              expect { response }.to raise_error(ActiveRecord::InvalidForeignKey)
+                .and not_change { ApprovalProjectRule.count }
+            end
+          end
         end
 
         context 'when user cannot administer project' do
           before do
-            allow(Ability).to receive(:allowed?).and_call_original
-            allow(Ability).to receive(:allowed?).with(user, :admin_project, target).and_return(false)
+            stub_ability(user, target, admin_project: false)
           end
 
           it 'does not associate the approval rule to the protected branch' do
-            expect(subject[:status]).to eq(:success)
-            expect(subject[:rule].protected_branches).to be_empty
+            expect(response[:status]).to eq(:success)
+            expect(response[:rule].protected_branches).to be_empty
           end
         end
 
@@ -399,13 +437,12 @@ RSpec.describe ApprovalRules::CreateService, feature_category: :source_code_mana
           let(:skip_authorization) { true }
 
           before do
-            allow(Ability).to receive(:allowed?).and_call_original
-            allow(Ability).to receive(:allowed?).with(user, :admin_project, target).and_return(false)
+            stub_ability(user, target, admin_project: false)
           end
 
           it 'associates the approval rule to the protected branch' do
-            expect(subject[:status]).to eq(:success)
-            expect(subject[:rule].protected_branches).to match_array([protected_branch])
+            expect(response[:status]).to eq(:success)
+            expect(response[:rule].protected_branches).to match_array([protected_branch])
           end
         end
 
@@ -414,44 +451,67 @@ RSpec.describe ApprovalRules::CreateService, feature_category: :source_code_mana
           let(:protected_branch) { create(:protected_branch, project: another_project) }
 
           it 'does not associate the approval rule to the protected branch' do
-            expect(subject[:status]).to eq(:success)
-            expect(subject[:rule].protected_branches).to be_empty
+            expect(response[:status]).to eq(:success)
+            expect(response[:rule].protected_branches).to be_empty
           end
         end
 
         it 'associates the approval rule to the protected branch' do
-          expect(subject[:status]).to eq(:success)
-          expect(subject[:rule].protected_branches).to match_array([protected_branch])
+          expect(response[:status]).to eq(:success)
+          expect(response[:rule].protected_branches).to match_array([protected_branch])
         end
 
         context 'when the root_namespace of project is a group' do
-          let_it_be(:user, freeze: false) { create(:user) }
           let_it_be(:group, freeze: false) { create(:group) }
-          let_it_be(:project, freeze: false) { create(:project, group: group, maintainers: user) }
+          let_it_be(:grouped_project, freeze: false) { create(:project, group: group, maintainers: user) }
+          let_it_be(:grouped_project_branch) { create(:protected_branch, project: grouped_project) }
           let_it_be(:group_protected_branch) { create(:protected_branch, project: nil, group: group) }
 
-          let(:protected_branch_ids) { [protected_branch.id, group_protected_branch.id] }
+          subject(:result) do
+            described_class.new(
+              grouped_project,
+              user,
+              name: 'developers',
+              approvals_required: 1,
+              protected_branch_ids: [grouped_project_branch.id, group_protected_branch.id]
+            ).execute
+          end
 
-          it 'associates the approval rule to the all protected branches' do
-            expect(subject[:status]).to eq(:success)
-            expect(subject[:rule].protected_branches).to match_array([protected_branch, group_protected_branch])
+          before do
+            stub_licensed_features(multiple_approval_rules: true, group_protected_branches: true)
+          end
+
+          it 'associates the approval rule to all of the project and group protected branches' do
+            expect(result[:status]).to eq(:success)
+            expect(result[:rule].protected_branches).to match_array([grouped_project_branch, group_protected_branch])
+          end
+
+          context 'when the group_protected_branches feature is not licensed' do
+            before do
+              stub_licensed_features(multiple_approval_rules: true, group_protected_branches: false)
+            end
+
+            it 'drops the group protected branches', :aggregate_failures do
+              expect(result[:status]).to eq(:success)
+              expect(result[:rule].protected_branches).to contain_exactly(grouped_project_branch)
+            end
           end
         end
       end
 
       context 'and multiple approval rules is disabled' do
         it 'does not associate the approval rule to the protected branch' do
-          expect(subject[:status]).to eq(:success)
-          expect(subject[:rule].protected_branches).to be_empty
+          expect(response[:status]).to eq(:success)
+          expect(response[:rule].protected_branches).to be_empty
         end
       end
     end
 
     context 'with rule_type set to :report_approver' do
-      let(:result) { subject.execute }
+      let(:result) { service.execute }
 
       context 'without report_type' do
-        subject do
+        subject(:service) do
           described_class.new(target, user,
             { name: 'License-Check', approvals_required: 1, rule_type: :report_approver })
         end
@@ -462,7 +522,7 @@ RSpec.describe ApprovalRules::CreateService, feature_category: :source_code_mana
       context 'with report_type set to any of valid value' do
         using RSpec::Parameterized::TableSyntax
 
-        subject do
+        subject(:service) do
           described_class.new(target, user,
             { name: rule_name, approvals_required: 1, rule_type: :report_approver, report_type: report_type })
         end
@@ -486,7 +546,18 @@ RSpec.describe ApprovalRules::CreateService, feature_category: :source_code_mana
 
     it_behaves_like "creatable"
 
-    it_behaves_like 'onboarding progress action'
+    context 'when the rule is saved' do
+      let(:merge_request) { target }
+
+      it 'invalidates the approval check cache, then triggers the merge request subscriptions' do
+        expect(MergeRequests::Mergeability::CheckApprovedService)
+          .to receive(:new).with(merge_request: merge_request, params: {}).ordered.and_call_original
+        expect(GraphqlTriggers).to receive(:merge_request_approval_state_updated).with(merge_request).ordered
+        expect(GraphqlTriggers).to receive(:merge_request_merge_status_updated).with(merge_request).ordered
+
+        described_class.new(target, user, name: 'security').execute
+      end
+    end
 
     context 'when project rule id is present' do
       let_it_be(:project_user, freeze: false) { create(:user) }
@@ -584,7 +655,7 @@ RSpec.describe ApprovalRules::CreateService, feature_category: :source_code_mana
         it 'ignores assignment' do
           expect(result[:status]).to eq(:success)
           expect(rule.approvals_required).to eq(0)
-          expect(rule.approval_project_rule).to eq(nil)
+          expect(rule.approval_project_rule).to be_nil
         end
 
         it 'does not copy properties from project rule' do
@@ -647,7 +718,7 @@ RSpec.describe ApprovalRules::CreateService, feature_category: :source_code_mana
     let_it_be(:new_groups) { create_list(:group, 2, :private) }
     let_it_be(:destination) { create(:audit_events_group_external_streaming_destination, group: group) }
 
-    subject do
+    subject(:response) do
       described_class.new(
         project,
         user,

@@ -26,7 +26,7 @@ module Resolvers
         return false unless security_finding.report_type == 'secret_detection'
         return false unless project.licensed_feature_available?(:secret_detection_validity_checks)
         return false unless project.security_setting&.validity_checks_enabled
-        return false unless current_user.can?(:read_vulnerability, project)
+        return false unless Ability.allowed?(current_user, :read_vulnerability, project)
 
         true
       end

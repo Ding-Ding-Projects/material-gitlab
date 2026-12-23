@@ -200,7 +200,7 @@ This enhancement helps your team maintain critical security controls while condu
 - Tier: Premium, Ultimate
 - Offering: GitLab.com, GitLab Self-Managed
 - Add-ons: Duo Enterprise
-- Links: [Documentation](../../user/duo_agent_platform/triggers/_index.md) | [Related issue](https://gitlab.com/gitlab-org/gitlab/-/issues/567787)
+- Links: [Documentation](../../user/duo_agent_platform/automations/_index.md) | [Related issue](https://gitlab.com/gitlab-org/gitlab/-/issues/567787)
 
 {{< /details >}}
 
@@ -574,7 +574,7 @@ You can now track the progress of issues directly from the child items widget, g
 
 - Tier: Ultimate
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
-- Links: [Documentation](../../api/graphql/reference/_index.md#pipelinesecurityreportfinding) | [Related issue](https://gitlab.com/gitlab-org/gitlab/-/issues/557940)
+- Links: [Documentation](../../api/graphql/reference/objects.md#pipelinesecurityreportfinding) | [Related issue](https://gitlab.com/gitlab-org/gitlab/-/issues/557940)
 
 {{< /details >}}
 

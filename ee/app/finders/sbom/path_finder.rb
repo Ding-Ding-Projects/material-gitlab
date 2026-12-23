@@ -6,9 +6,9 @@
 # to find all possible paths from root dependencies to a specified target occurrence.
 # It supports cursor-based pagination for efficient handling of large dependency trees.
 #
-# The dependency graph is built from the `sbom_graph_paths` closure table, which stores
-# both direct and transitive relationships between SBOM occurrences. Root nodes are
-# identified as occurrences with no parents or as top-level ancestors.
+# The `sbom_graph_paths` table stores only the direct (parent to child) edges between
+# SBOM occurrences. This class derives the full paths from those edges at read time.
+# Root nodes are occurrences with no parents, or top-level ancestors.
 #
 # @example Basic usage
 #   result = Sbom::PathFinder.execute(target_occurrence)
@@ -40,6 +40,8 @@ module Sbom
   class PathFinder
     include Gitlab::Utils::StrongMemoize
 
+    MAX_LIMIT = 100
+
     attr_reader :occurrence, :after_graph_ids, :before_graph_ids, :limit
     attr_accessor :mode, :collector
 
@@ -51,7 +53,7 @@ module Sbom
       @occurrence = sbom_occurrence
       @after_graph_ids = (after_graph_ids || []).reverse
       @before_graph_ids = (before_graph_ids || []).reverse
-      @limit = limit || 20
+      @limit = (limit || 20).clamp(1, MAX_LIMIT)
       @cache_key_service = Sbom::LatestGraphTimestampCacheKey.new(project: @occurrence.project)
     end
 
@@ -82,6 +84,7 @@ module Sbom
 
     def build_adjacency_list(project_id)
       graph = {}
+      @top_level_ancestor_ids = Set.new
 
       Sbom::GraphPath
         .by_project_and_timestamp(project_id, latest_timestamp)
@@ -89,6 +92,7 @@ module Sbom
         batch.each do |path|
           graph[path.descendant_id] ||= []
           graph[path.descendant_id] << path.ancestor_id
+          @top_level_ancestor_ids.add(path.ancestor_id) if path.top_level_ancestor
         end
       end
 
@@ -123,17 +127,10 @@ module Sbom
         root_nodes.add(node) if graph[node].nil? || graph[node].empty?
       end
 
-      # sbom_graph_path table is actually a closure table, where we
-      # not just store direct links but also links from all top_level occurrences
-      # to all their descendants. We can use this info to fetch all top level nodes.
-      top_level_nodes = Sbom::GraphPath
-                        .top_level_ancestor_nodes_for_timestamp_and_descendant(
-                          latest_timestamp,
-                          occurrence.id
-                        )
-                        .pluck(:ancestor_id).to_set # rubocop:disable CodeReuse/ActiveRecord,Database/AvoidUsingPluckWithoutLimit -- Only need the ancestor_id here, without limit
-
-      root_nodes + top_level_nodes
+      # Traversal only visits nodes reachable from the target, so every top-level parent in the
+      # project is equivalent to the target's reachable ones. The target is excluded so its self
+      # path comes only from should_add_top_level_path?.
+      root_nodes + (@top_level_ancestor_ids - [occurrence.id])
     end
 
     def find_all_id_paths(target_id)

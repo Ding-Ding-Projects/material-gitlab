@@ -15,6 +15,7 @@ import {
   futureSubscriptionsEntryName,
   subscriptionMainTitle,
   exportLicenseUsageBtnText,
+  exportUsageReportBtnText,
   SUBSCRIPTION_ACTIVATION_SUCCESS_EVENT,
   VIEW_ADMIN_SUBSCRIPTION_PAGELOAD,
 } from '../constants';
@@ -35,9 +36,9 @@ export default {
     NoActiveSubscription,
   },
   mixins: [InternalEvents.mixin()],
-  inject: ['customersPortalUrl'],
   i18n: {
     exportLicenseUsageBtnText,
+    exportUsageReportBtnText,
     subscriptionMainTitle,
     subscriptionHistoryFailedTitle,
     subscriptionHistoryFailedMessage,
@@ -46,6 +47,11 @@ export default {
     licenseUsageFilePath: {
       type: String,
       required: true,
+    },
+    billableUsageReportPath: {
+      type: String,
+      required: false,
+      default: '',
     },
     hasActiveLicense: {
       type: Boolean,
@@ -102,6 +108,9 @@ export default {
     canShowSubscriptionDetails() {
       return this.isAdmin && (this.hasActiveLicense || this.hasValidSubscriptionData);
     },
+    canExportBillableUsage() {
+      return this.canShowSubscriptionDetails && Boolean(this.billableUsageReportPath);
+    },
     subscriptionHistory() {
       return [...this.futureLicenseHistoryEntries, ...this.pastLicenseHistoryEntries];
     },
@@ -145,7 +154,15 @@ export default {
     <page-heading :heading="$options.i18n.subscriptionMainTitle">
       <template #actions>
         <gl-button
-          v-if="canShowSubscriptionDetails"
+          v-if="canExportBillableUsage"
+          class="gl-ml-auto"
+          icon="download"
+          data-testid="export-usage-report-btn"
+          :href="billableUsageReportPath"
+          >{{ $options.i18n.exportUsageReportBtnText }}
+        </gl-button>
+        <gl-button
+          v-else-if="canShowSubscriptionDetails"
           class="gl-ml-auto"
           data-testid="export-license-usage-btn"
           :href="licenseUsageFilePath"

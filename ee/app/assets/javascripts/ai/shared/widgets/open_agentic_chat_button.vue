@@ -1,10 +1,8 @@
 <script>
 import { GlButton } from '@gitlab/ui';
+import { DUO_CHAT_EVENT_TOOL_COMPLETED } from '@gitlab-mfe/context';
 import { openDuoChatWithAgent } from 'ee/ai/utils';
-import {
-  subscribeToEvent,
-  DUO_CHAT_TOOL_COMPLETED_EVENT,
-} from 'ee/ai/duo_agentic_chat/events/event_hub';
+import { onDuoChatEvent } from 'ee/ai/duo_chat_host';
 import duoChatAvailableQuery from '../../graphql/duo_chat_available.query.graphql';
 
 export default {
@@ -35,10 +33,20 @@ export default {
       required: false,
       default: null,
     },
+    predefinedPromptTrackingLabels: {
+      type: Array,
+      required: false,
+      default: null,
+    },
     buttonOptions: {
       type: Object,
       required: false,
       default: () => ({}),
+    },
+    icon: {
+      type: String,
+      required: false,
+      default: 'tanuki-ai',
     },
     additionalContext: {
       type: Array,
@@ -57,28 +65,27 @@ export default {
       },
     },
   },
-  emits: ['tool-completed'],
+  emits: ['click', 'tool-completed'],
   data() {
     return {
       duoChatAvailable: false,
     };
   },
   mounted() {
-    this.toolCompletedSubscription = subscribeToEvent(
-      DUO_CHAT_TOOL_COMPLETED_EVENT,
-      this.onToolCompleted,
-    );
+    this.disposeToolCompleted = onDuoChatEvent(DUO_CHAT_EVENT_TOOL_COMPLETED, this.onToolCompleted);
   },
-  beforeDestroy() {
-    this.toolCompletedSubscription.dispose();
+  beforeUnmount() {
+    this.disposeToolCompleted();
   },
   methods: {
     onClick() {
+      this.$emit('click');
       openDuoChatWithAgent({
         agent: this.agent,
         resourceId: this.resourceId,
         welcomeMessage: this.welcomeMessage,
         predefinedPrompts: this.predefinedPrompts,
+        predefinedPromptTrackingLabels: this.predefinedPromptTrackingLabels,
         additionalContext: this.additionalContext,
       });
     },
@@ -89,7 +96,7 @@ export default {
 };
 </script>
 <template>
-  <gl-button v-if="duoChatAvailable" icon="tanuki-ai" v-bind="buttonOptions" @click="onClick">{{
+  <gl-button v-if="duoChatAvailable" :icon="icon" v-bind="buttonOptions" @click="onClick">{{
     buttonText
   }}</gl-button>
 </template>

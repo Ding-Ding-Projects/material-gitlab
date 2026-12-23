@@ -30,9 +30,11 @@ RSpec.shared_examples 'issuable lazy links aggregate' do
 
     shared_examples 'block provided' do
       subject do
+        # rubocop:disable Style/SymbolProc -- A missing result supplies no receiver.
         described_class.new(query_ctx, issuable_id, link_type: link_type) do |result|
           result.do_thing
         end
+        # rubocop:enable Style/SymbolProc
       end
 
       it 'calls the block' do

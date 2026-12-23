@@ -42,8 +42,12 @@ export default {
       result({ data }) {
         // "policyBypassStatuses" are returned regardless of the users ability to bypass them
         // the `allowBypass` flag is used to signify if a user can bypass the policy
-        this.bypassStatuses = get(data, 'project.mergeRequest.policyBypassStatuses', []).filter(
-          ({ allowBypass }) => allowBypass,
+        const statuses = uniqBy(get(data, 'project.mergeRequest.policyBypassStatuses', []), 'id');
+        this.bypassStatuses = statuses.filter(
+          ({ allowBypass, automaticallyBypassed }) => allowBypass && !automaticallyBypassed,
+        );
+        this.automaticBypassStatuses = statuses.filter(
+          ({ automaticallyBypassed }) => automaticallyBypassed,
         );
       },
     },
@@ -61,6 +65,7 @@ export default {
   },
   data() {
     return {
+      automaticBypassStatuses: [],
       bypassStatuses: [],
       policies: [],
       showModal: false,
@@ -100,6 +105,12 @@ export default {
     hasBypassStatuses() {
       return this.bypassStatuses.length > 0;
     },
+    hasAutomaticBypassStatuses() {
+      return this.automaticBypassStatuses.length > 0;
+    },
+    showHelpIcon() {
+      return this.showBypassButton || this.hasAutomaticBypassStatuses;
+    },
     showBypassButton() {
       return this.mr.securityPoliciesPath && (this.hasBypassPolicies || this.hasBypassStatuses);
     },
@@ -115,6 +126,11 @@ export default {
           disabled: !this.enableBypassButton,
           testId: 'bypass-button',
           text: this.bypassButtonText,
+        },
+        this.hasAutomaticBypassStatuses && {
+          disabled: true,
+          testId: 'automatic-bypass-button',
+          text: s__('MergeChecks|Automatically bypassed'),
         },
       ].filter((x) => x);
     },
@@ -155,7 +171,7 @@ export default {
 <template>
   <merge-checks-message :check="check">
     <template v-if="check.status !== 'INACTIVE'">
-      <div v-if="showBypassButton">
+      <div v-if="showHelpIcon">
         <gl-icon
           :id="$options.HELP_ICON_ID"
           data-testid="security-policy-help-icon"
@@ -169,6 +185,13 @@ export default {
           placement="top"
         >
           <template #title>{{ s__('MergeChecks|Bypass security policies') }}</template>
+          <p v-if="hasAutomaticBypassStatuses" data-testid="automatic-bypass-help-text">
+            {{
+              s__(
+                'MergeChecks|Policies are bypassed automatically for merge requests created by a service account or access token listed in the bypass settings of the policy.',
+              )
+            }}
+          </p>
           <p class="gl-mb-0">
             {{
               s__(

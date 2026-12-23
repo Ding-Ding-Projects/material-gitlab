@@ -26,15 +26,15 @@ Agent Platform consists of four separate services:
 
 1. [GitLab instance](https://gitlab.com/gitlab-org/gitlab/)
 1. GitLab Duo Agent Platform Service, which is part of [GitLab AI Gateway](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/)
-1. [GitLab Duo CLI](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/tree/main/packages/cli) (Node/TypeScript executor from `gitlab-lsp`)
-1. [GitLab Duo Agent Platform Webview](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/blob/main/packages/webview_duo_workflow/README.md)
+1. [GitLab Duo CLI](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/tree/main/packages/cli/app) (TypeScript executor from `gitlab-lsp`, distributed as a precompiled binary)
+1. [GitLab Duo Agent Platform Webview](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/blob/main/packages/ls/webview_agentic_chat/README.md)
 
 ### Development Setup for Backend Components
 
 You should [set up GitLab Duo Agent Platform with the GitLab Development Kit (GDK)](https://gitlab-org.gitlab.io/gitlab-development-kit/howto/ai/)
 to run local versions of GitLab and the GitLab Duo Agent Platform Service.
 
-This setup can be used as-is with the [publicly available version of the VS Code Extension](https://marketplace.visualstudio.com/items?itemName=GitLab.gitlab-workflow) or [GitLab Duo CLI](https://www.npmjs.com/package/@gitlab/duo-cli).
+This setup can be used as-is with the [publicly available version of the VS Code Extension](https://marketplace.visualstudio.com/items?itemName=GitLab.gitlab-workflow) or [GitLab Duo CLI](../../user/gitlab_duo_cli/_index.md).
 
 #### Testing Agentic GitLab Duo Chat in Web UI
 
@@ -54,7 +54,7 @@ There is no need to set up the backend components of the Agent Platform to test 
 
 A local build of the UI is required if you are making GitLab Duo Agent Platform UI changes that you need to view locally. A local build is also required if you want to use a version of the UI that has not been released yet.
 
-Refer to the [GitLab Duo Agent Platform README](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/blob/main/packages/webview_duo_workflow/README.md) file in the Language Server project to get started with local development of GitLab Duo Agent Platform UI in the IDE.
+Refer to the [GitLab Duo Agent Platform README](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/blob/main/packages/ls/webview_agentic_chat/README.md) file in the Language Server project to get started with local development of GitLab Duo Agent Platform UI in the IDE.
 
 ## Development settings
 
@@ -131,6 +131,11 @@ The value is request-scoped and not propagated to Sidekiq jobs. `:duo_workflow_i
 belongs to `Gitlab::ApplicationContext::WEB_ONLY_KEYS`, so background jobs do not
 inherit it. To use the value in a job, pass it as an explicit argument.
 
+## AI Catalog agents in a custom flow
+
+For how GitLab serves AI Catalog agents to a custom flow when a session starts,
+see [AI Catalog agents as sub-agents of a custom flow](ai_catalog_sub_agents.md).
+
 ## Evaluate flow
 
 ### Running evals
@@ -139,4 +144,4 @@ To evaluate your local setup, please refer to [GitLab Duo Agent Platform Tests](
 
 ### Comparing results
 
-Once you finish a evaluation and have a experiment ID from LangSmith, compare results using [this notebook](https://gitlab.com/gitlab-org/duo-workflow/testing/notebooks/-/blob/main/notebooks/compare-swe-bench-evals.ipynb?ref_type=heads) from the [GitLab Duo Agent Platform Notebooks](https://gitlab.com/gitlab-org/duo-workflow/testing/notebooks) repo.
+Once you finish an evaluation and have an experiment ID from LangSmith, compare results using [this notebook](https://gitlab.com/gitlab-org/duo-workflow/testing/notebooks/-/blob/main/notebooks/compare-swe-bench-evals.ipynb?ref_type=heads) from the [GitLab Duo Agent Platform Notebooks](https://gitlab.com/gitlab-org/duo-workflow/testing/notebooks) repo.

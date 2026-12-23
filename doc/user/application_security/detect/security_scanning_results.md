@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
-group: Security Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Vulnerability Management
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Security scanning results
 ---
 
@@ -20,7 +20,7 @@ title: Security scanning results
 
 {{< /history >}}
 
-View and act on the results of pipeline security scanning in GitLab. Select security scanners run in
+View and act on the results of pipeline security scanning in GitLab. Security scanners run in
 a pipeline and output security reports. The contents of these reports are processed and presented in
 GitLab.
 
@@ -145,13 +145,26 @@ description.
 
 ### Change status
 
+{{< history >}}
+
+- {{< ui text="VulnerabilityStatusTypes|Confirmed" >}} and {{< ui text="VulnerabilityStatusTypes|Resolved" >}} statuses [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/431818) in GitLab 19.7.
+- The `update_vulnerability_status` and `dismiss_vulnerability` custom permissions were [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/561772) in GitLab 19.7.
+
+{{< /history >}}
+
 You can change the status of a finding or vulnerability in the pipeline's
 security tab. Any changes made to a finding persist when the branch is merged into the default
-branch.
+branch. However, if you resolve a finding in a pipeline for a non-default branch, and the finding
+is detected again after the branch is merged, the vulnerability's status reverts to
+{{< ui text="VulnerabilityStatusTypes|Needs triage" >}}.
 
 Prerequisites:
 
-- The Maintainer role for the project or the `admin_vulnerability` custom permission.
+- The Security Manager, Maintainer, or Owner role for the project, or a custom role with one of
+  these permissions:
+  - `admin_vulnerability`, to change the status to any status.
+  - `update_vulnerability_status`, to change the status to any status except {{< ui text="VulnerabilityStatusTypes|Dismissed" >}}.
+  - `dismiss_vulnerability`, to change the status to {{< ui text="VulnerabilityStatusTypes|Dismissed" >}}.
 
 To change the status of findings or vulnerabilities:
 
@@ -167,7 +180,7 @@ To change the status of findings or vulnerabilities:
         - To select all findings or vulnerabilities on the page, select the checkbox in the table
           header.
 
-     1. In the **Select action** dropdown list, select either **Dismissed** or **Needs Triage**.
+     1. In the {{< ui text="SecurityReports|Select status" >}} dropdown list, select a status.
      1. Select **Change status**.
 
 ### Download a security report

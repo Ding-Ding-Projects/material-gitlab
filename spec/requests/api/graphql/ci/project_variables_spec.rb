@@ -31,8 +31,27 @@ RSpec.describe 'Query.project(fullPath).ciVariables', feature_category: :pipelin
     )
   end
 
+  describe 'granular token authorization' do
+    let_it_be(:maintainer) { create(:user, maintainer_of: project) }
+    let_it_be(:variable) { create(:ci_variable, project: project) }
+
+    let(:user) { maintainer }
+    let(:boundary_object) { project }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_project, :read_variable] do
+      let(:skipped_data_path) { [:project, :ci_variables, :nodes, 0, :key] }
+    end
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+      let(:parent_data_path) { %i[project] }
+      let(:field_data_path) { %i[project ci_variables] }
+    end
+  end
+
   context 'when the user can administer builds' do
-    before do
+    before_all do
       project.add_maintainer(user)
     end
 
@@ -91,6 +110,15 @@ RSpec.describe 'Query.project(fullPath).ciVariables', feature_category: :pipelin
         'raw' => false,
         'environmentScope' => 'production'
       })
+    end
+
+    it 'returns the variable count limit when it is lower and enforced' do
+      stub_feature_flags(ci_variable_count_limit_override: false)
+      project.actual_limits.update!(ci_project_variables_count: 5)
+
+      post_graphql(query, current_user: user)
+
+      expect(graphql_data.dig('project', 'ciVariables', 'limit')).to be(5)
     end
   end
 

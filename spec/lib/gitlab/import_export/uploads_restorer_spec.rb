@@ -29,7 +29,7 @@ RSpec.describe Gitlab::ImportExport::UploadsRestorer do
       end
 
       it 'copies the uploads to the project path' do
-        subject.restore
+        restorer.restore
 
         expect(project.uploads.map { |u| u.retrieve_uploader.filename }).to include('dummy.txt')
       end
@@ -45,7 +45,7 @@ RSpec.describe Gitlab::ImportExport::UploadsRestorer do
       end
 
       it 'copies the uploads to the project path' do
-        subject.restore
+        restorer.restore
 
         expect(project.uploads.map { |u| u.retrieve_uploader.filename }).to include('dummy.txt')
       end

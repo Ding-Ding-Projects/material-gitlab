@@ -18,13 +18,6 @@ RSpec.describe 'Gets registries', feature_category: :geo_replication do
   }
 
   it_behaves_like 'gets registries for', {
-    field_name: 'aiVectorizableFileUploadRegistries',
-    registry_class_name: 'AiVectorizableFileUploadRegistry',
-    registry_factory: :geo_ai_vectorizable_file_upload_registry,
-    registry_foreign_key_field_name: 'aiVectorizableFileUploadId'
-  }
-
-  it_behaves_like 'gets registries for', {
     field_name: 'alertManagementMetricImageUploadRegistries',
     registry_class_name: 'AlertManagementMetricImageUploadRegistry',
     registry_factory: :geo_alert_management_metric_image_upload_registry,
@@ -51,6 +44,20 @@ RSpec.describe 'Gets registries', feature_category: :geo_replication do
     registry_factory: :geo_ci_secure_file_registry,
     registry_foreign_key_field_name: 'ciSecureFileId'
   }
+
+  context 'for container repository registries' do
+    before do
+      stub_container_registry_config(enabled: true)
+      stub_geo_setting(registry_replication: { enabled: true })
+    end
+
+    it_behaves_like 'gets registries for', {
+      field_name: 'containerRepositoryRegistries',
+      registry_class_name: 'ContainerRepositoryRegistry',
+      registry_factory: :geo_container_repository_registry,
+      registry_foreign_key_field_name: 'containerRepositoryId'
+    }
+  end
 
   it_behaves_like 'gets registries for', {
     field_name: 'dependencyListExportPartUploadRegistries',
@@ -95,6 +102,13 @@ RSpec.describe 'Gets registries', feature_category: :geo_replication do
   }
 
   it_behaves_like 'gets registries for', {
+    field_name: 'duoWorkflowsSessionFileRegistries',
+    registry_class_name: 'DuoWorkflowsSessionFileRegistry',
+    registry_factory: :geo_duo_workflows_session_file_registry,
+    registry_foreign_key_field_name: 'duoWorkflowsSessionFileId'
+  }
+
+  it_behaves_like 'gets registries for', {
     field_name: 'groupUploadRegistries',
     registry_class_name: 'GroupUploadRegistry',
     registry_factory: :geo_group_upload_registry,
@@ -127,6 +141,13 @@ RSpec.describe 'Gets registries', feature_category: :geo_replication do
     registry_class_name: 'JobArtifactRegistry',
     registry_factory: :geo_job_artifact_registry,
     registry_foreign_key_field_name: 'artifactId'
+  }
+
+  it_behaves_like 'gets registries for', {
+    field_name: 'lfsObjectRegistries',
+    registry_class_name: 'LfsObjectRegistry',
+    registry_factory: :geo_lfs_object_registry,
+    registry_foreign_key_field_name: 'lfsObjectId'
   }
 
   it_behaves_like 'gets registries for', {
@@ -289,4 +310,52 @@ RSpec.describe 'Gets registries', feature_category: :geo_replication do
     registry_factory: :geo_vulnerability_remediation_upload_registry,
     registry_foreign_key_field_name: 'vulnerabilityRemediationUploadId'
   }
+
+  describe 'granular token authorization' do
+    include GraphqlHelpers
+    include EE::GeoHelpers
+
+    let_it_be(:user) { create(:user, :admin) }
+    let_it_be(:secondary) { create(:geo_node) }
+    let_it_be(:registry) { create(:geo_abuse_report_upload_registry) }
+
+    let(:boundary_object) { :instance }
+    let(:query) { '{ geoNode { abuseReportUploadRegistries { nodes { id } } } }' }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    before do
+      stub_current_geo_node(secondary)
+      stub_current_node_name(secondary.name)
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_geo_node, :read_geo_registry]
+
+    context 'with granular token permissions' do
+      let(:pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(boundary_object), permissions: permissions)
+      end
+
+      context 'when the token has the read_geo_node and read_geo_registry permissions' do
+        let(:permissions) { [:read_geo_node, :read_geo_registry] }
+
+        it 'returns registries' do
+          request
+
+          expect(graphql_data_at(:geo_node, :abuse_report_upload_registries, :nodes))
+            .to contain_exactly('id' => registry.to_global_id.to_s)
+        end
+      end
+
+      context 'when the token only has the read_geo_node permission' do
+        let(:permissions) { [:read_geo_node] }
+
+        it 'does not return registries' do
+          request
+
+          expect(graphql_data_at(:geo_node)).to be_present
+          expect(graphql_data_at(:geo_node, :abuse_report_upload_registries, :nodes)).to be_empty
+        end
+      end
+    end
+  end
 end

@@ -5,9 +5,15 @@ module Security
     class Rule
       include ::Gitlab::Utils::StrongMemoize
 
-      SCANNER_OVERRIDE_ATTRIBUTES = %i[
+      DEPENDENCY_FILTER_ATTRIBUTES = %i[dependency_change dependency_type].freeze
+      SCANNER_OVERRIDE_ATTRIBUTES = (%i[
         vulnerability_attributes severity_levels vulnerabilities_allowed vulnerability_states is_malicious
-      ].freeze
+      ] + DEPENDENCY_FILTER_ATTRIBUTES).freeze
+      ANY_DEPENDENCY = 'any'
+
+      # Infrastructure as Code (IaC) scanning reports its findings under the `sast` report type,
+      # and approval rules reject scanners that are not report types
+      SCANNER_TYPE_ALIASES = { 'sast_iac' => 'sast' }.freeze
 
       def initialize(rule)
         @rule = rule || {}
@@ -47,6 +53,10 @@ module Security
 
       def branch_exceptions
         rule[:branch_exceptions] || []
+      end
+
+      def applies_to_all_protected_branches?
+        branches == [] || (branch_type == "protected" && branch_exceptions.blank?)
       end
 
       def vulnerability_attributes
@@ -108,7 +118,10 @@ module Security
           next false unless hash_like?(scanner)
 
           scanner_hash = scanner.to_h.deep_symbolize_keys
-          SCANNER_OVERRIDE_ATTRIBUTES.any? { |attr| scanner_hash[attr].present? }
+          SCANNER_OVERRIDE_ATTRIBUTES.any? do |attr|
+            value = scanner_hash[attr]
+            value.present? && !(DEPENDENCY_FILTER_ATTRIBUTES.include?(attr) && value == ANY_DEPENDENCY)
+          end
         end
       end
 
@@ -129,22 +142,32 @@ module Security
         if hash_like?(scanner) && use_overrides
           scanner_hash = scanner.to_h.deep_symbolize_keys
           ScannerConfig.new(
-            type: scanner_hash[:type],
+            type: normalize_scanner_type(scanner_hash[:type]),
             vulnerability_attributes: scanner_hash[:vulnerability_attributes] || vulnerability_attributes,
             severity_levels: scanner_hash[:severity_levels] || severity_levels,
             vulnerabilities_allowed: scanner_hash[:vulnerabilities_allowed] || vulnerabilities_allowed,
             vulnerability_states: scanner_hash[:vulnerability_states] || vulnerability_states,
-            is_malicious: scanner_hash.fetch(:is_malicious, false)
+            is_malicious: scanner_hash.fetch(:is_malicious, false),
+            dependency_change: dependency_filter(scanner_hash[:dependency_change]),
+            dependency_type: dependency_filter(scanner_hash[:dependency_type])
           )
         else
           ScannerConfig.new(
-            type: hash_like?(scanner) ? scanner.to_h.deep_symbolize_keys[:type] : scanner.to_s,
+            type: normalize_scanner_type(scanner.to_s),
             vulnerability_attributes: vulnerability_attributes,
             severity_levels: severity_levels,
             vulnerabilities_allowed: vulnerabilities_allowed,
             vulnerability_states: vulnerability_states
           )
         end
+      end
+
+      def dependency_filter(value)
+        value unless value == ANY_DEPENDENCY
+      end
+
+      def normalize_scanner_type(type)
+        SCANNER_TYPE_ALIASES.fetch(type.to_s, type)
       end
 
       def hash_like?(scanner)

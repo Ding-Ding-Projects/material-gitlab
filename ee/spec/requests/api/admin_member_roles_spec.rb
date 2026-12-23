@@ -54,10 +54,25 @@ RSpec.describe API::AdminMemberRoles, :api, feature_category: :permissions do
     end
 
     it_behaves_like "getting member roles"
-    it_behaves_like 'authorizing granular token permissions', :read_admin_member_role do
+    it_behaves_like 'authorizing granular token permissions', :read_admin_role do
       let(:boundary_object) { :instance }
       let(:user) { admin }
       let(:request) { get api("/admin_member_roles", personal_access_token: pat) }
+    end
+
+    context 'when extract_admin_roles_from_member_roles is enabled' do
+      let(:current_user) { admin }
+
+      before do
+        stub_feature_flags(extract_admin_roles_from_member_roles: true)
+      end
+
+      it 'still returns the member roles response' do
+        get_member_roles
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).to match_array(expected_member_roles)
+      end
     end
   end
 

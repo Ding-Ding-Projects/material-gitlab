@@ -1,4 +1,5 @@
 #import "./milestone.fragment.graphql"
+# @feature_category: team_planning
 
 query projectMilestones($fullPath: ID!, $title: String, $state: MilestoneStateEnum) {
   namespace: project(fullPath: $fullPath) {

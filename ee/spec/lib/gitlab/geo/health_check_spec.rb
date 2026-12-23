@@ -75,141 +75,83 @@ RSpec.describe Gitlab::Geo::HealthCheck, :geo, feature_category: :geo_replicatio
           end
         end
 
-        context 'when geo_postgresql_replication_agnostic is enabled' do
-          context 'streaming replication' do
-            it 'returns no error when replication is not working' do
-              allow(ActiveRecord::Base).to receive_message_chain('connection.execute').with(no_args).with('SELECT * FROM pg_last_wal_receive_lsn() as result').and_return(['result' => 'fake'])
-              allow(ActiveRecord::Base).to receive_message_chain('connection.select_values').with(no_args).with('SELECT pid FROM pg_stat_wal_receiver').and_return([])
+        context 'when logical replication is in use' do
+          let(:db_read_only) { false }
+          let(:logical) do
+            instance_double(described_class::Logical, problems: problems)
+          end
 
-              expect(subject.perform_checks).to be_empty
+          let(:problems) { [] }
+
+          before do
+            stub_feature_flags(geo_postgresql_replication_agnostic: true)
+            allow(described_class::Logical).to receive(:new).with(subject).and_return(logical)
+          end
+
+          context 'when replication is healthy' do
+            it 'returns an empty string' do
+              expect(subject.perform_checks).to eq('')
+            end
+
+            it 'returns an error if the Geo database is not fully migrated' do
+              allow(subject).to receive_messages(database_version: '20170101', migration_version: '20170201')
+
+              expect(subject.perform_checks).to include('Geo database version (20170101) does not match latest migration (20170201)')
             end
           end
 
-          context 'archive recovery replication' do
-            it 'returns no error when replication is not working' do
-              allow(subject).to receive(:streaming_replication_enabled?).and_return(false)
-              allow(subject).to receive(:archive_recovery_replication_enabled?).and_return(true)
-              allow(ActiveRecord::Base).to receive_message_chain('connection.execute').with(no_args).with('SELECT * FROM pg_last_xact_replay_timestamp() as result').and_return([{ 'result' => nil }])
+          context 'when there are several problems' do
+            let(:problems) { %w[first second] }
 
-              expect(subject.perform_checks).to be_empty
+            it 'returns all of them, one per line, before the Geo database version check' do
+              allow(subject).to receive_messages(database_version: '20170101', migration_version: '20170201')
+
+              expect(subject.perform_checks).to eq("first\nsecond")
             end
           end
 
-          context 'some sort of replication' do
-            before do
-              allow(subject).to receive(:replication_enabled?).and_return(true)
-            end
+          it 'does not run the streaming checks' do
+            expect(described_class::Streaming).not_to receive(:new)
 
-            it 'returns no error' do
-              allow(subject).to receive(:archive_recovery_replication_enabled?).and_return(false)
-              allow(subject).to receive(:streaming_replication_enabled?).and_return(false)
-
-              # allow the call with :feature_flag_state_logs first
-              allow(Feature).to receive(:disabled?).and_call_original
-
-              expect(subject.perform_checks).to be_empty
-            end
+            subject.perform_checks
           end
         end
 
-        context 'when geo_postgresql_replication_agnostic is disabled' do
+        context 'when the database is a standby' do
+          let(:streaming) { instance_double(described_class::Streaming, problems: problems) }
+          let(:problems) { [] }
+
           before do
-            stub_feature_flags(geo_postgresql_replication_agnostic: false)
+            allow(described_class::Streaming).to receive(:new).and_return(streaming)
           end
 
-          context 'streaming replication' do
-            it 'returns an error when replication is not working' do
-              allow(ActiveRecord::Base).to receive_message_chain('connection.execute').with(no_args).with('SELECT * FROM pg_last_wal_receive_lsn() as result').and_return(['result' => 'fake'])
-              allow(ActiveRecord::Base).to receive_message_chain('connection.select_values').with(no_args).with('SELECT pid FROM pg_stat_wal_receiver').and_return([])
-
-              expect(subject.perform_checks).to match(/Geo node does not appear to be replicating the database from the primary node/)
-            end
-          end
-
-          context 'archive recovery replication' do
-            it 'returns an error when replication is not working' do
-              allow(subject).to receive(:streaming_replication_enabled?).and_return(false)
-              allow(subject).to receive(:archive_recovery_replication_enabled?).and_return(true)
-              allow(ActiveRecord::Base).to receive_message_chain('connection.execute').with(no_args).with('SELECT * FROM pg_last_xact_replay_timestamp() as result').and_return([{ 'result' => nil }])
-
-              expect(subject.perform_checks).to match(/Geo node does not appear to be replicating the database from the primary node/)
-            end
-          end
-
-          context 'some sort of replication' do
-            before do
-              allow(subject).to receive(:replication_enabled?).and_return(true)
+          context 'when replication is healthy' do
+            it 'returns an empty string' do
+              expect(subject.perform_checks).to be_blank
             end
 
-            context 'that is not working' do
-              it 'returns an error' do
-                allow(subject).to receive(:archive_recovery_replication_enabled?).and_return(false)
-                allow(subject).to receive(:streaming_replication_enabled?).and_return(false)
-
-                # allow the call with :feature_flag_state_logs first
-                allow(Feature).to receive(:disabled?).and_call_original
-
-                expect(subject.perform_checks).to match(/Geo node does not appear to be replicating the database from the primary node/)
-              end
-            end
-          end
-        end
-
-        context 'some sort of replication' do
-          before do
-            allow(subject).to receive(:replication_enabled?).and_return(true)
-          end
-
-          context 'that is working' do
-            before do
-              allow(subject).to receive(:replication_working?).and_return(true)
-            end
-
-            it 'returns an error if database is not fully migrated' do
-              allow(subject).to receive(:database_version).and_return('20170101')
-              allow(subject).to receive(:migration_version).and_return('20170201')
+            it 'returns an error if the Geo database is not fully migrated' do
+              allow(subject).to receive_messages(database_version: '20170101', migration_version: '20170201')
 
               message = subject.perform_checks
 
               expect(message).to include('Geo database version (20170101) does not match latest migration (20170201)')
               expect(message).to include('gitlab-rake db:migrate:geo')
             end
+          end
 
-            it 'finally returns an empty string when everything is healthy' do
-              expect(subject.perform_checks).to be_blank
-            end
+          context 'when replication is not working' do
+            let(:problems) { [described_class::Streaming::NOT_REPLICATING_MESSAGE] }
 
-            context 'when in logical replication mode' do
-              before do
-                stub_feature_flags(geo_postgresql_replication_agnostic: true)
-                allow(ApplicationRecord.database).to receive(:recovery?).and_return(false)
-              end
+            where(flag_enabled: [true, false])
 
-              it 'returns an error if databases have pending migrations' do
-                allow(subject).to receive(:pending_migration_databases).and_return([:main, :ci])
+            with_them do
+              it 'reports it, with the flag on or off, without reading subscriptions' do
+                stub_feature_flags(geo_postgresql_replication_agnostic: flag_enabled)
 
-                message = subject.perform_checks
+                expect(Gitlab::Geo::LogicalReplication::SubscriberStatus).not_to receive(:new)
 
-                expect(message).to include('Databases with pending migrations: main, ci')
-                expect(message).to include('gitlab-rake db:migrate')
-              end
-
-              it 'returns empty string when all databases are fully migrated' do
-                allow(subject).to receive(:pending_migration_databases).and_return([])
-
-                expect(subject.perform_checks).to be_blank
-              end
-            end
-
-            context 'when not in logical replication mode' do
-              before do
-                stub_feature_flags(geo_postgresql_replication_agnostic: false)
-              end
-
-              it 'does not check database migrations' do
-                allow(subject).to receive(:pending_migration_databases).and_return([:main])
-
-                expect(subject.perform_checks).to be_blank
+                expect(subject.perform_checks).to eq(described_class::Streaming::NOT_REPLICATING_MESSAGE)
               end
             end
           end
@@ -218,44 +160,53 @@ RSpec.describe Gitlab::Geo::HealthCheck, :geo, feature_category: :geo_replicatio
     end
   end
 
-  describe '#db_replication_lag_seconds' do
+  describe '#replication' do
     before do
-      query = 'SELECT CASE WHEN pg_last_wal_receive_lsn() = pg_last_wal_replay_lsn() THEN 0 ELSE EXTRACT (EPOCH FROM now() - pg_last_xact_replay_timestamp())::INTEGER END AS replication_lag'
-      allow(subject).to receive(:replication_enabled?).and_return(replication_enabled)
-      allow(ApplicationRecord.database).to receive(:pg_last_wal_receive_lsn).and_return('pg_last_wal_receive_lsn')
-      allow(ApplicationRecord.database).to receive(:pg_last_wal_replay_lsn).and_return('pg_last_wal_replay_lsn')
-      allow(ActiveRecord::Base).to receive_message_chain('connection.execute').with(query).and_return([{ 'replication_lag' => lag_in_seconds }])
+      allow(subject).to receive(:logical_replication_mode?).and_return(logical_replication_mode)
     end
 
-    context 'when replication is not enabled' do
-      let(:replication_enabled) { false }
-      let(:lag_in_seconds) { nil }
+    context 'when logical replication is in use' do
+      let(:logical_replication_mode) { true }
 
-      it 'returns nil' do
-        expect(subject.db_replication_lag_seconds).to be_nil
+      it 'returns the logical replication checks' do
+        expect(subject.replication).to be_a(described_class::Logical)
       end
     end
 
-    context 'when there is no lag' do
-      let(:replication_enabled) { true }
-      let(:lag_in_seconds) { nil }
+    context 'when logical replication is not in use' do
+      let(:logical_replication_mode) { false }
 
-      it 'returns 0 seconds' do
-        expect(subject.db_replication_lag_seconds).to eq(0)
-      end
-    end
+      it 'returns the streaming replication checks, built once' do
+        replication = subject.replication
 
-    context 'when there is lag' do
-      let(:replication_enabled) { true }
-      let(:lag_in_seconds) { 7 }
-
-      it 'returns the number of seconds' do
-        expect(subject.db_replication_lag_seconds).to eq(7)
+        expect(replication).to be_a(described_class::Streaming)
+        expect(subject.replication).to be(replication)
       end
     end
   end
 
+  describe 'replication delegation' do
+    let(:replication) do
+      instance_double(described_class::Streaming, enabled?: true, working?: false, lag_seconds: 7, status_fields: {})
+    end
+
+    before do
+      allow(subject).to receive(:replication).and_return(replication)
+    end
+
+    it 'delegates to the replication in use' do
+      expect(subject.replication_enabled?).to be(true)
+      expect(subject.replication_working?).to be(false)
+      expect(subject.db_replication_lag_seconds).to eq(7)
+      expect(subject.replication_status_fields).to eq({})
+    end
+  end
+
   describe '#logical_replication_mode?' do
+    before do
+      stub_current_geo_node(secondary)
+    end
+
     context 'when feature flag is enabled and database is not in recovery' do
       before do
         stub_feature_flags(geo_postgresql_replication_agnostic: true)
@@ -264,6 +215,12 @@ RSpec.describe Gitlab::Geo::HealthCheck, :geo, feature_category: :geo_replicatio
 
       it 'returns true' do
         expect(subject.logical_replication_mode?).to be true
+      end
+
+      it 'checks for recovery once per instance' do
+        2.times { subject.logical_replication_mode? }
+
+        expect(ApplicationRecord.database).to have_received(:recovery?).once
       end
     end
 
@@ -287,6 +244,41 @@ RSpec.describe Gitlab::Geo::HealthCheck, :geo, feature_category: :geo_replicatio
       it 'returns false' do
         expect(subject.logical_replication_mode?).to be false
       end
+    end
+
+    context 'when the site is not a secondary' do
+      before do
+        stub_current_geo_node(create(:geo_node, :primary))
+        stub_feature_flags(geo_postgresql_replication_agnostic: true)
+        allow(ApplicationRecord.database).to receive(:recovery?).and_return(false)
+      end
+
+      it 'returns false' do
+        expect(subject.logical_replication_mode?).to be false
+      end
+    end
+  end
+
+  describe '#tracking_database_needs_migration?' do
+    let(:migration_context) { instance_double(ActiveRecord::MigrationContext) }
+    let(:connection_pool) do
+      instance_double(ActiveRecord::ConnectionAdapters::ConnectionPool, migration_context: migration_context)
+    end
+
+    before do
+      allow(::Geo::TrackingBase).to receive_message_chain(:connection, :pool).and_return(connection_pool)
+    end
+
+    it 'is true when the tracking database has pending migrations' do
+      allow(migration_context).to receive(:needs_migration?).and_return(true)
+
+      expect(subject.tracking_database_needs_migration?).to be(true)
+    end
+
+    it 'is false when the tracking database is up to date' do
+      allow(migration_context).to receive(:needs_migration?).and_return(false)
+
+      expect(subject.tracking_database_needs_migration?).to be(false)
     end
   end
 
@@ -316,46 +308,6 @@ RSpec.describe Gitlab::Geo::HealthCheck, :geo, feature_category: :geo_replicatio
       allow(migration_context).to receive(:needs_migration?).and_return(true)
 
       expect(subject.pending_migration_databases).to eq([:main])
-    end
-  end
-
-  describe '#replication_enabled?' do
-    where(:streaming_replication_enabled, :archive_recovery_replication_enabled, :result) do
-      false | false | false
-      true  | false | true
-      false | true  | true
-    end
-
-    with_them do
-      before do
-        allow(subject).to receive(:streaming_replication_enabled?).and_return(streaming_replication_enabled)
-        allow(subject).to receive(:archive_recovery_replication_enabled?).and_return(archive_recovery_replication_enabled)
-      end
-
-      it 'returns the correct result' do
-        expect(subject.replication_enabled?).to eq(result)
-      end
-    end
-  end
-
-  describe '#replication_working?' do
-    where(:streaming_replication_enabled, :streaming_replication_active, :some_replication_active, :result) do
-      false | nil   | false | false
-      false | nil   | true  | true
-      true  | false | nil   | false
-      true  | true  | nil   | true
-    end
-
-    with_them do
-      before do
-        allow(subject).to receive(:streaming_replication_enabled?).and_return(streaming_replication_enabled)
-        allow(subject).to receive(:streaming_replication_active?).and_return(streaming_replication_active)
-        allow(subject).to receive(:some_replication_active?).and_return(some_replication_active)
-      end
-
-      it 'returns the correct result' do
-        expect(subject.replication_working?).to eq(result)
-      end
     end
   end
 end

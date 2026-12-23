@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Analytics Instrumentation
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Event data
 ---
 
@@ -21,7 +21,7 @@ title: Event data
 
 ## Data tracking for product usage at event level
 
-**Important**: Starting with GitLab 18.0, Self-Managed and Dedicated instances collect event-level data, providing more detailed insights into product usage. Previously, only aggregated metrics were collected from Self-Managed instances.
+Starting with GitLab 18.0, GitLab Self-Managed and GitLab Dedicated instances collect event-level data, providing more detailed insights into product usage. Previously, only aggregated metrics were collected from GitLab Self-Managed instances.
 
 For more information about changes to product usage data collection, read the blog post
 [More granular product usage insights for GitLab Self-Managed and Dedicated](https://about.gitlab.com/blog/more-granular-product-usage-insights-for-gitlab-self-managed-and-dedicated/).
@@ -30,7 +30,7 @@ For more information about changes to product usage data collection, read the bl
 
 Event data tracks interactions (or actions) within the GitLab platform.
 These interactions or actions could be user initiated such as initiating CI/CD pipelines, merging a merge request, triggering a webhook, or creating an issue.
-Actions can also result from background system processing like scheduled pipeline succeeding.
+Actions can also result from background system processing like a scheduled pipeline succeeding.
 The focus of event data collection is on the users' actions and the metadata associated with those actions.
 
 User IDs are pseudonymized to protect privacy, and GitLab does not undertake any processes to re-identify or associate the metrics with individual users.
@@ -180,7 +180,7 @@ helm upgrade gitlab gitlab/gitlab \
 Pass the environment variable when starting the container:
 
 ```shell
-docker run --env GITLAB_PRODUCT_USAGE_DATA_ENABLED=false gitlab/gitlab-ee:latest
+docker run --env GITLAB_PRODUCT_USAGE_DATA_ENABLED=false gitlab/gitlab-ee:<version>-ee.0
 ```
 
 Or in a Docker Compose file:
@@ -188,7 +188,6 @@ Or in a Docker Compose file:
 ```yaml
 services:
   gitlab:
-    image: gitlab/gitlab-ee:latest
     environment:
       GITLAB_PRODUCT_USAGE_DATA_ENABLED: 'false'
 ```
@@ -242,4 +241,4 @@ The log file is located at:
 - `/var/log/gitlab/gitlab-rails/product_usage_data.log` on Linux package installations
 - `/home/git/gitlab/log/product_usage_data.log` on self-compiled installations
 
-While these logs provide thorough visibility into data transmission, they're designed specifically for inspection by security teams rather than feature usage analysis. For more detailed information about logging system, see the [Log system documentation](../logs/_index.md#product-usage-data-log).
+While these logs provide thorough visibility into data transmission, they're designed specifically for inspection by security teams rather than feature usage analysis. For more detailed information about the logging system, see the [Log system documentation](../logs/_index.md#product-usage-data-log).

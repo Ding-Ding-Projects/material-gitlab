@@ -1,9 +1,9 @@
 ---
 key_path: counts.ai_catalog_private_flows
 description: Total number of private AI Catalog flows
-product_group: workflow_catalog
+product_group: ai_catalog
 product_categories:
-- workflow_catalog
+- ai_catalog_curation
 value_type: number
 status: active
 milestone: "18.4"

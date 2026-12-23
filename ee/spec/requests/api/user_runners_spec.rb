@@ -88,8 +88,8 @@ RSpec.describe API::UserRunners, :aggregate_failures, feature_category: :fleet_v
         end
       end
 
-      context 'when token_expires_at is more than 15 days in the future' do
-        let(:token_expires_at) { 16.days.from_now.iso8601 }
+      context 'when token_expires_at is more than 21 days in the future' do
+        let(:token_expires_at) { 22.days.from_now.iso8601 }
 
         it 'returns bad_request' do
           expect do

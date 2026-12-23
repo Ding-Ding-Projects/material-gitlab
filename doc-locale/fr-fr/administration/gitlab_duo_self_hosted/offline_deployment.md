@@ -1,7 +1,7 @@
 ---
 stage: AI-powered
 group: Custom Models
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Déployer GitLab Duo Agent Platform Self-Hosted dans un environnement hors ligne
 description: Transférez les images de conteneurs et les poids de modèles LLM vers votre infrastructure interne pour exécuter GitLab Duo Self-Hosted sans accès à Internet
 ---

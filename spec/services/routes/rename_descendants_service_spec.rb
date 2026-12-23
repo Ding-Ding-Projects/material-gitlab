@@ -23,7 +23,7 @@ RSpec.describe Routes::RenameDescendantsService, feature_category: :groups_and_p
 
   describe '#execute' do
     shared_examples_for 'descendant paths are updated' do
-      it do
+      it 'moves subgroup and project routes from the old path to the new path' do
         expect { execute }.to change {
           subgroup_routes_with_old_path.size
         }.from(4).to(0).and change {
@@ -37,7 +37,7 @@ RSpec.describe Routes::RenameDescendantsService, feature_category: :groups_and_p
     end
 
     shared_examples_for 'descendant paths are not updated' do
-      it do
+      it 'leaves subgroup and project route paths unchanged' do
         expect { execute }
           .to not_change { subgroup_routes_with_old_path.size }
           .and not_change { subgroup_projects_routes_with_old_path.size }
@@ -47,7 +47,7 @@ RSpec.describe Routes::RenameDescendantsService, feature_category: :groups_and_p
     end
 
     shared_examples_for 'descendant names are updated' do
-      it do
+      it 'renames subgroup and project routes from the old name to the new name' do
         expect { execute }.to change {
           subgroup_routes_with_old_name.size
         }.from(4).to(0).and change {
@@ -61,7 +61,7 @@ RSpec.describe Routes::RenameDescendantsService, feature_category: :groups_and_p
     end
 
     shared_examples_for 'descendant names are not updated' do
-      it do
+      it 'leaves subgroup and project route names unchanged' do
         expect { execute }
           .to not_change { subgroup_routes_with_old_name.size }
           .and not_change { subgroup_projects_routes_with_old_name.size }
@@ -74,7 +74,7 @@ RSpec.describe Routes::RenameDescendantsService, feature_category: :groups_and_p
       let(:subgroup_redirect_routes) { RedirectRoute.where(source: subgroups) }
       let(:subgroup_projects_redirect_routes) { RedirectRoute.where(source: subgroup_projects) }
 
-      it do
+      it 'creates old-path redirect routes for every subgroup and project' do
         expect { execute }.to change {
           subgroup_redirect_routes.where('path LIKE ?', '%old-path%').size
         }.from(0).to(4).and change {
@@ -84,7 +84,7 @@ RSpec.describe Routes::RenameDescendantsService, feature_category: :groups_and_p
     end
 
     shared_examples_for 'does not create any redirect_routes' do
-      it do
+      it 'leaves the redirect route count unchanged' do
         expect { execute }.not_to change { RedirectRoute.count }
       end
     end
@@ -153,6 +153,9 @@ RSpec.describe Routes::RenameDescendantsService, feature_category: :groups_and_p
     context 'when cells claims are enabled' do
       before do
         stub_config_cell(enabled: true)
+        # Only the bulk claims path is under test here, so keep the save-time
+        # claim callbacks from reaching Topology Service.
+        allow(Cells::TransactionRecord).to receive(:current_transaction).and_return(nil)
       end
 
       let!(:changes) do
@@ -192,8 +195,8 @@ RSpec.describe Routes::RenameDescendantsService, feature_category: :groups_and_p
           # In practice, descendant routes always have '/' and are not claimable
           allow(Route).to receive(:cells_claims_attributes).and_return({
             path: {
-              type: Cells::Claimable::CLAIMS_BUCKET_TYPE::ROUTES,
-              feature_flag: :cells_claims_routes,
+              type: Cells::Claimable::CLAIMS_CLAIM_TYPE::CLAIM_TYPE_ROUTE,
+              feature_flag: nil,
               if: ->(_record) { true }
             }
           })
@@ -376,6 +379,30 @@ RSpec.describe Routes::RenameDescendantsService, feature_category: :groups_and_p
           path: { saved: true, old_value: 'old-path' },
           name: { saved: true, old_value: 'old-name' }
         }
+      end
+
+      it_behaves_like 'descendant paths are updated'
+      it_behaves_like 'descendant names are updated'
+
+      it 'loads descendants in keyset batches' do
+        expect(Route).to receive(:each_batch_inside_path).and_call_original
+
+        execute
+      end
+
+      context 'when rename_descendant_routes_in_keyset_batches is disabled' do
+        before do
+          stub_feature_flags(rename_descendant_routes_in_keyset_batches: false)
+        end
+
+        it_behaves_like 'descendant paths are updated'
+        it_behaves_like 'descendant names are updated'
+
+        it 'skips keyset batches' do
+          expect(Route).not_to receive(:each_batch_inside_path)
+
+          execute
+        end
       end
 
       it 'bulk updates and bulk inserts records in batches' do

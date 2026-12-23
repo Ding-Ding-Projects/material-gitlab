@@ -17,12 +17,12 @@ module Features
         project: project)
 
       create_and_delete_files(policy_management_project, { '.gitlab/security-policies/policy.yml' => policy_yaml }) do
-        Security::SyncScanPoliciesWorker.new.perform(config.id, 'force_resync' => true)
+        Security::SyncScanPoliciesWorker.new.perform(config.id, 'sync_reason' => 'force_resync')
       end
     end
 
     def policy_yaml
-      raise NotImplementedError, "#{self.class}##{__method__} must be defined in the including spec"
+      raise Gitlab::AbstractMethodError, "#{self.class}##{__method__} must be defined in the including spec"
     end
   end
 end

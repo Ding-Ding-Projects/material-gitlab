@@ -72,14 +72,8 @@ RSpec.describe EE::AccessTokensHelper, feature_category: :system_access do
   describe '#max_expiration_days' do
     subject { helper.send(:max_expiration_days) }
 
-    let(:group) do
-      build(:group, max_personal_access_token_lifetime: group_level_max_personal_access_token_lifetime)
-    end
-
-    let(:group_level_max_personal_access_token_lifetime) { nil }
     let(:instance_level_max_personal_access_token_lifetime) { nil }
     let(:user) { build(:user) }
-    let(:managed_user) { build(:user, managing_group: group) }
 
     before do
       allow(helper).to receive(:current_user) { user }
@@ -100,39 +94,15 @@ RSpec.describe EE::AccessTokensHelper, feature_category: :system_access do
         stub_licensed_features(personal_access_token_expiration_policy: true)
       end
 
-      shared_examples_for 'returns the CE value when no policy applies' do
-        # Falls through to the CE implementation because the EE expiration policy is not enabled for this user.
+      context 'when the instance has a max token lifetime configured' do
+        let(:instance_level_max_personal_access_token_lifetime) { 20 }
+
+        it { is_expected.to eq(20) }
+      end
+
+      context 'when the instance does not have a max token lifetime configured' do
+        # Falls through to the CE implementation because the EE expiration policy is not enabled.
         it { is_expected.to eq(::PersonalAccessToken.max_expiration_lifetime_in_days) }
-      end
-
-      shared_examples_for 'falls back to instance level' do
-        context 'when the instance has a max token lifetime configured' do
-          let(:instance_level_max_personal_access_token_lifetime) { 20 }
-
-          it { is_expected.to eq(20) }
-        end
-
-        context 'when the instance does not have a max token lifetime configured' do
-          it_behaves_like 'returns the CE value when no policy applies'
-        end
-      end
-
-      context 'when the current user belongs to a managed group' do
-        let(:user) { managed_user }
-
-        context 'when the managed group has a max token lifetime configured' do
-          let(:group_level_max_personal_access_token_lifetime) { 10 }
-
-          it { is_expected.to eq(10) }
-        end
-
-        context 'when the managed group does not have a max token lifetime configured' do
-          it_behaves_like 'falls back to instance level'
-        end
-      end
-
-      context 'when the current user does not belong to a managed group' do
-        it_behaves_like 'falls back to instance level'
       end
     end
   end
@@ -147,13 +117,134 @@ RSpec.describe EE::AccessTokensHelper, feature_category: :system_access do
     end
 
     it 'returns agentic_available true when the permissions assistant agent is available' do
-      expect(user).to receive(:foundational_agent_available?).with('duo_permissions_assistant').and_return(true)
+      expect_next_instance_of(::Ai::UserAuthorizer, user) do |authorizer|
+        expect(authorizer).to receive(:foundational_agent_available?)
+          .with('duo_permissions_assistant').and_return(true)
+      end
+
       expect(data[:agentic_available]).to eq('true')
     end
 
     it 'returns agentic_available false when the permissions assistant agent is not available' do
-      expect(user).to receive(:foundational_agent_available?).with('duo_permissions_assistant').and_return(false)
+      expect_next_instance_of(::Ai::UserAuthorizer, user) do |authorizer|
+        expect(authorizer).to receive(:foundational_agent_available?)
+          .with('duo_permissions_assistant').and_return(false)
+      end
+
       expect(data[:agentic_available]).to eq('false')
+    end
+  end
+
+  describe '#show_group_access_tokens_premium_offer?' do
+    let_it_be(:user) { build_stubbed(:user) }
+    let_it_be(:group) { build_stubbed(:group) }
+
+    before do
+      allow(helper).to receive(:current_user).and_return(user)
+      stub_ability(user, group, create_resource_access_token: false)
+      stub_ability(user, group.root_ancestor, read_gitlab_subscription: true)
+      allow(::Gitlab::Saas).to receive(:feature_available?).with(:gitlab_com_subscriptions).and_return(true)
+      allow(group.root_ancestor).to receive(:plan_name_for_upgrading).and_return(::Plan::FREE)
+    end
+
+    it 'returns true for a Free SaaS group owner who cannot create tokens' do
+      expect(helper.show_group_access_tokens_premium_offer?(group)).to be(true)
+    end
+
+    it 'returns false when the user can already create tokens' do
+      stub_ability(user, group, create_resource_access_token: true)
+
+      expect(helper.show_group_access_tokens_premium_offer?(group)).to be(false)
+    end
+
+    it 'returns false when not on SaaS' do
+      allow(::Gitlab::Saas).to receive(:feature_available?).with(:gitlab_com_subscriptions).and_return(false)
+
+      expect(helper.show_group_access_tokens_premium_offer?(group)).to be(false)
+    end
+
+    it 'returns false when the user cannot read billing' do
+      stub_ability(user, group.root_ancestor, read_gitlab_subscription: false)
+
+      expect(helper.show_group_access_tokens_premium_offer?(group)).to be(false)
+    end
+
+    it 'returns false when the group is on a paid plan' do
+      allow(group.root_ancestor).to receive(:plan_name_for_upgrading).and_return(::Plan::PREMIUM)
+
+      expect(helper.show_group_access_tokens_premium_offer?(group)).to be(false)
+    end
+
+    context 'when the user is an Owner of a subgroup but not of the root group' do
+      let(:root_group) { build_stubbed(:group) }
+      let(:subgroup) { build_stubbed(:group, parent: root_group) }
+
+      before do
+        allow(subgroup).to receive(:root_ancestor).and_return(root_group)
+        stub_ability(user, subgroup, create_resource_access_token: false)
+        stub_ability(user, root_group, read_gitlab_subscription: false)
+      end
+
+      it 'returns false because Explore plans and Upgrade target the root group billing page' do
+        expect(helper.show_group_access_tokens_premium_offer?(subgroup)).to be(false)
+      end
+    end
+  end
+
+  describe '#show_project_access_token_upgrade_card?' do
+    let(:group) { build_stubbed(:group) }
+    let(:project) { build_stubbed(:project, group: group) }
+    let(:user) { build_stubbed(:user) }
+
+    subject { helper.show_project_access_token_upgrade_card?(project) }
+
+    before do
+      allow(helper).to receive(:current_user).and_return(user)
+      stub_saas_features(gitlab_com_subscriptions: true)
+      allow(project).to receive(:root_ancestor).and_return(group)
+      allow(group).to receive(:licensed_feature_available?).with(:resource_access_token).and_return(false)
+      stub_ability(user, group, read_gitlab_subscription: true)
+      stub_ability(user, project, create_resource_access_token: false)
+    end
+
+    it { is_expected.to be(true) }
+
+    context 'when not on GitLab.com' do
+      before do
+        stub_saas_features(gitlab_com_subscriptions: false)
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when the project has no group' do
+      it 'returns false' do
+        expect(helper.show_project_access_token_upgrade_card?(build_stubbed(:project))).to be(false)
+      end
+    end
+
+    context 'when the user can create tokens' do
+      before do
+        stub_ability(user, project, create_resource_access_token: true)
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when the user cannot read billing' do
+      before do
+        stub_ability(user, group, read_gitlab_subscription: false)
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when the resource access token feature is licensed' do
+      before do
+        allow(group).to receive(:licensed_feature_available?).with(:resource_access_token).and_return(true)
+      end
+
+      it { is_expected.to be(false) }
     end
   end
 end

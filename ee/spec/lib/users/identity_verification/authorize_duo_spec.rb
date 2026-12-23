@@ -79,7 +79,7 @@ RSpec.describe Users::IdentityVerification::AuthorizeDuo, feature_category: :duo
 
     context 'when an entitlement is given' do
       it 'does not resolve one from the user' do
-        expect(user).not_to receive(:duo_entitlement)
+        expect(::Ai::UserAuthorizer).not_to receive(:for)
 
         identity_verification_required
       end
@@ -91,8 +91,10 @@ RSpec.describe Users::IdentityVerification::AuthorizeDuo, feature_category: :duo
       end
 
       it 'resolves one from the user' do
-        expect(user).to receive(:duo_entitlement)
-          .with(ai_feature, root_namespace: root_namespace).once.and_return(entitlement)
+        expect_next_instance_of(::Ai::UserAuthorizer, user) do |user_authorizer|
+          expect(user_authorizer).to receive(:duo_entitlement)
+            .with(ai_feature, root_namespace: root_namespace).once.and_return(entitlement)
+        end
 
         expect(identity_verification_required).to be(true)
       end

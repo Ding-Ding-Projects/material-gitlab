@@ -3,9 +3,6 @@
 module Vulnerabilities
   class NamespaceStatistic < ::SecApplicationRecord
     include ::Namespaces::Traversal::Traversable
-    include EachBatch
-
-    ignore_columns %i[age_average age_standard_deviation risk_score], remove_with: '18.8', remove_after: '2025-12-20'
 
     self.table_name = 'vulnerability_namespace_statistics'
 

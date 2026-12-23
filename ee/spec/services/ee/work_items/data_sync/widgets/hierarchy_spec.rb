@@ -205,6 +205,23 @@ RSpec.describe WorkItems::DataSync::Widgets::Hierarchy, feature_category: :team_
         end
       end
 
+      context 'when work item to be moved is an issue with a parent link but no epic_issue record' do
+        let_it_be_with_reload(:parent_link) do
+          create(:parent_link, work_item: work_item, work_item_parent: epic.work_item, relative_position: 20)
+        end
+
+        it "creates the missing epic issue record for the target work item", :aggregate_failures do
+          expect { callback.after_save_commit }.to change { EpicIssue.count }.by(1)
+            .and change { WorkItems::ParentLink.count }.by(1)
+
+          target_work_item.reload
+
+          expect(target_work_item.epic).to eq(epic)
+          expect(target_work_item.epic_issue.work_item_parent_link).to eq(target_work_item.parent_link)
+          expect(target_work_item.epic_issue.relative_position).to eq(target_work_item.parent_link.relative_position)
+        end
+      end
+
       context 'when work item to be copied becomes an epic with epic_issue record' do
         let_it_be_with_reload(:target_work_item) { create(:work_item, :epic_with_legacy_epic, namespace: group) }
         let_it_be_with_reload(:parent_link) do

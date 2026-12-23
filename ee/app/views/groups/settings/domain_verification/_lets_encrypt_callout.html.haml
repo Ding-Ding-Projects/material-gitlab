@@ -6,7 +6,7 @@
           - c.with_body do
             = _("Something went wrong while obtaining the Let's Encrypt certificate.")
           - c.with_actions do
-            = link_button_to _('Retry'), retry_auto_ssl_group_settings_domain_verification_path(group, domain_presenter), method: :post, variant: :confirm
+            = link_button_to _('Retry'), retry_auto_ssl_group_settings_domain_verification_path(group, domain_presenter), method: :post, variant: :confirm, size: :small
       .form-group.gl-form-group.js-shown-if-auto-ssl{ class: ("gl-hidden" unless auto_ssl_available_and_enabled) }
         = render Pajamas::AlertComponent.new(dismissible: false) do |c|
           - c.with_body do

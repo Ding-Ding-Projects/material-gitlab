@@ -13,8 +13,8 @@ RSpec.describe 'Merge requests > User lists merge requests', :js, feature_catego
   let(:user4) { create(:user) }
   let(:user5) { create(:user) }
 
-  before do
-    @fix = create(
+  let!(:fix) do
+    merge_request = create(
       :merge_request,
       title: 'fix',
       source_project: project,
@@ -25,9 +25,12 @@ RSpec.describe 'Merge requests > User lists merge requests', :js, feature_catego
       created_at: 1.minute.ago,
       updated_at: 1.minute.ago
     )
-    @fix.metrics.update!(merged_at: 10.seconds.ago, latest_closed_at: 20.seconds.ago)
+    merge_request.metrics.update!(merged_at: 10.seconds.ago, latest_closed_at: 20.seconds.ago)
+    merge_request
+  end
 
-    @markdown = create(
+  before do
+    markdown = create(
       :merge_request,
       title: 'markdown',
       source_project: project,
@@ -39,9 +42,9 @@ RSpec.describe 'Merge requests > User lists merge requests', :js, feature_catego
       updated_at: 2.minutes.ago,
       state: 'merged'
     )
-    @markdown.metrics.update!(merged_at: 10.minutes.ago, latest_closed_at: 10.seconds.ago)
+    markdown.metrics.update!(merged_at: 10.minutes.ago, latest_closed_at: 10.seconds.ago)
 
-    @merge_test = create(
+    merge_test = create(
       :merge_request,
       title: 'merge-test',
       source_project: project,
@@ -49,9 +52,9 @@ RSpec.describe 'Merge requests > User lists merge requests', :js, feature_catego
       created_at: 3.minutes.ago,
       updated_at: 10.seconds.ago
     )
-    @merge_test.metrics.update!(merged_at: 10.seconds.ago, latest_closed_at: 10.seconds.ago)
+    merge_test.metrics.update!(merged_at: 10.seconds.ago, latest_closed_at: 10.seconds.ago)
 
-    @feature = create(
+    feature = create(
       :merge_request,
       title: 'feature',
       source_project: project,
@@ -60,10 +63,10 @@ RSpec.describe 'Merge requests > User lists merge requests', :js, feature_catego
       updated_at: 1.minute.ago,
       state: 'merged'
     )
-    @feature.metrics.update!(merged_at: 10.seconds.ago, latest_closed_at: 10.minutes.ago)
+    feature.metrics.update!(merged_at: 10.seconds.ago, latest_closed_at: 10.minutes.ago)
   end
 
-  context 'merge request reviewers' do
+  context 'with merge request reviewers' do
     before do
       visit_merge_requests(project, reviewer_username: user.username)
     end
@@ -80,7 +83,7 @@ RSpec.describe 'Merge requests > User lists merge requests', :js, feature_catego
     end
 
     it 'does not show reviewers avatar count badge if more_reviewers_count <= 4' do
-      expect(page.all('.issuable-reviewers')[1]).not_to have_css('.avatar-counter')
+      expect(page.all('.issuable-reviewers')[1]).to have_no_css('.avatar-counter')
     end
   end
 
@@ -93,14 +96,14 @@ RSpec.describe 'Merge requests > User lists merge requests', :js, feature_catego
       expect(page).to have_content 'fix'
       expect(page).to have_content "Merged"
 
-      expect(page).not_to have_content "Reviewer"
+      expect(page).to have_no_content "Reviewer"
 
-      click_link @fix.title
+      click_link fix.title
 
       expect(page).to have_content 'fix'
-      expect(page).not_to have_content "Merged"
+      expect(page).to have_no_content "Merged"
       expect(page).to have_content "Reviewer"
-      expect(page).to have_current_path(project_merge_request_path(project, @fix))
+      expect(page).to have_current_path(project_merge_request_path(project, fix))
     end
   end
 
@@ -109,15 +112,15 @@ RSpec.describe 'Merge requests > User lists merge requests', :js, feature_catego
 
     expect(page).to have_current_path_ignoring_trailing_slash(project_merge_requests_path(project), ignore_query: true)
     expect(page).to have_content 'merge-test'
-    expect(page).not_to have_content 'fix'
-    expect(page).not_to have_content 'markdown'
+    expect(page).to have_no_content 'fix'
+    expect(page).to have_no_content 'markdown'
     expect(count_merge_requests).to eq(1)
   end
 
   it 'filters on a specific assignee' do
     visit_merge_requests(project, assignee_username: user.username)
 
-    expect(page).not_to have_content 'merge-test'
+    expect(page).to have_no_content 'merge-test'
     expect(page).to have_content 'fix'
     expect(count_merge_requests).to eq(1)
   end
@@ -160,7 +163,7 @@ RSpec.describe 'Merge requests > User lists merge requests', :js, feature_catego
 
   it 'filters on one label and sorts by milestone due date' do
     label = create(:label, project: project)
-    create(:label_link, label: label, target: @fix)
+    create(:label_link, label: label, target: fix)
 
     visit_merge_requests(project, label_name: [label.name], sort: sort_value_milestone)
 
@@ -177,13 +180,13 @@ RSpec.describe 'Merge requests > User lists merge requests', :js, feature_catego
     end
   end
 
-  context 'while filtering on two labels' do
+  context 'when filtering on two labels' do
     let(:label) { create(:label, project: project) }
     let(:label2) { create(:label, project: project) }
 
     before do
-      create(:label_link, label: label, target: @fix)
-      create(:label_link, label: label2, target: @fix)
+      create(:label_link, label: label, target: fix)
+      create(:label_link, label: label2, target: fix)
     end
 
     it 'sorts by milestone due date' do
@@ -193,7 +196,7 @@ RSpec.describe 'Merge requests > User lists merge requests', :js, feature_catego
       expect(count_merge_requests).to eq(1)
     end
 
-    context 'filter on assignee and' do
+    context 'when filtering on assignee' do
       it 'sorts by milestone due date' do
         visit_merge_requests(
           project,

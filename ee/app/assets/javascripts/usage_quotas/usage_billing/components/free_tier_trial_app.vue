@@ -3,6 +3,7 @@ import { GlAlert, GlSprintf, GlLink, GlTab, GlTabs } from '@gitlab/ui';
 import { logError } from '~/lib/logger';
 import { captureException } from '~/sentry/sentry_browser_wrapper';
 import { helpPagePath } from '~/helpers/help_page_helper';
+import { s__ } from '~/locale';
 import { InternalEvents } from '~/tracking';
 import PageHeading from '~/vue_shared/components/page_heading.vue';
 import { LONG_DATE_FORMAT_WITH_TZ } from '~/vue_shared/constants';
@@ -33,6 +34,7 @@ export default {
       variables() {
         return {
           namespacePath: this.namespacePath,
+          organizationId: this.organizationId,
         };
       },
       update({ trialUsage }) {
@@ -47,6 +49,7 @@ export default {
   },
   inject: {
     namespacePath: { default: '' },
+    organizationId: { default: null },
   },
   data() {
     return {
@@ -72,6 +75,13 @@ export default {
     },
     shouldDisplayUserData() {
       return gon.display_gitlab_credits_user_data;
+    },
+    userDataDisabledMessage() {
+      return this.organizationId
+        ? s__(
+            'UsageBilling|Displaying user data is turned off for this organization. %{linkStart}Learn more%{linkEnd}.',
+          )
+        : s__('UsageBilling|Displaying user data is disabled. %{linkStart}Learn more%{linkEnd}.');
     },
   },
   mounted() {
@@ -126,7 +136,7 @@ export default {
       </section>
 
       <section
-        v-else
+        v-else-if="!organizationId"
         class="gl-flex gl-flex-col gl-gap-5 @md/panel:gl-flex-row"
         data-testid="trial-usage-cards-row"
       >
@@ -135,16 +145,14 @@ export default {
       </section>
 
       <gl-tabs v-if="!isLoading" class="gl-mt-5" lazy>
-        <gl-tab :title="s__('UsageBilling|Usage by user')">
+        <gl-tab
+          data-testid="usage-by-user-tab"
+          :title="s__('UsageBilling|Usage by user')"
+          @click="trackEvent('click_usage_by_user_tab_credits_dashboard')"
+        >
           <trial-usage-by-user-tab v-if="shouldDisplayUserData" />
           <div v-else data-testid="user-data-disabled-alert" class="gl-mt-4 gl-text-subtle">
-            <gl-sprintf
-              :message="
-                s__(
-                  'UsageBilling|Displaying user data is disabled. %{linkStart}Learn more%{linkEnd}.',
-                )
-              "
-            >
+            <gl-sprintf :message="userDataDisabledMessage">
               <template #link="{ content }">
                 <gl-link :href="$options.displayUserDataHelpPath">{{ content }}</gl-link>
               </template>

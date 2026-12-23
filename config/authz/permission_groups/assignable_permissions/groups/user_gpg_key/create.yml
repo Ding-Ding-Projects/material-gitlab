@@ -2,6 +2,8 @@
 name: create_user_gpg_key
 description: Grants the ability to create user GPG keys
 deprecated: true
+replaced_by:
+  - create_gpg_key
 boundaries:
   - user
 available_for:

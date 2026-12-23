@@ -8,6 +8,17 @@ module Mcp
         include Mcp::Tools::Concerns::Versionable
         extend Gitlab::Utils::Override
 
+        # Internal response key naming the sub-tool a call was dispatched to.
+        # `API::Mcp::Handlers::CallTool` reads it for telemetry and strips it before replying.
+        DISPATCH_KEY = :dispatch
+
+        class ToolNotConfiguredError < StandardError
+          def initialize(tool_name)
+            super("#{tool_name} is not available on this GitLab instance due to a " \
+              "server configuration problem.")
+          end
+        end
+
         def self.tool_name
           raise NoMethodError, "#{self.class.name}#tool_name should be implemented in a subclass"
         end
@@ -18,9 +29,14 @@ module Mcp
           @tools = tools
         end
 
+        override :set_cred
+        def set_cred(current_user: nil, access_token: nil)
+          @current_user = current_user
+          @access_token = access_token
+        end
+
         override :execute
         def execute(request: nil, params: nil)
-          @request = request
           @params = params
 
           super
@@ -33,9 +49,15 @@ module Mcp
           params[:arguments] = transform_arguments(arguments)
           tool = select_tool(arguments)
 
-          raise Mcp::Tools::Manager::ToolNotFoundError, self.class.tool_name unless tool
+          raise ToolNotConfiguredError, self.class.tool_name unless tool
 
-          tool.execute(request:, params:)
+          record_dispatch(tool.execute(request: request, params: params, reject_unknown_arguments: false), tool)
+        end
+
+        def record_dispatch(response, tool)
+          return response unless response.is_a?(Hash)
+
+          response.merge(DISPATCH_KEY => { tool_name: tool.name.to_s })
         end
 
         def enhance_response_with_operation(response, operation:, tool_name:, action_description: nil)
@@ -69,7 +91,7 @@ module Mcp
 
         private
 
-        attr_reader :tools, :request, :params
+        attr_reader :tools, :params
 
         def select_tool(_args)
           raise NoMethodError, "#{self.class.name}#select_tool should be implemented in a subclass"

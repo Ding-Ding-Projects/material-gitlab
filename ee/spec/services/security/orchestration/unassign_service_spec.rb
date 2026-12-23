@@ -28,6 +28,26 @@ RSpec.describe Security::Orchestration::UnassignService, :sidekiq_inline, featur
           expect { result }.to change { Security::OrchestrationPolicyRuleSchedule.count }.from(1).to(0)
         end
 
+        context 'with security policies' do
+          let_it_be(:security_policy) do
+            create(:security_policy, :pipeline_execution_schedule_policy,
+              security_orchestration_policy_configuration: container.security_orchestration_policy_configuration,
+              policy_index: 0)
+          end
+
+          before do
+            allow(Security::DeleteOrchestrationConfigurationWorker).to receive(:perform_async)
+          end
+
+          it 'soft-deletes the policies by setting negative policy_index' do
+            expect { result }.to change { security_policy.reload.policy_index }.from(0).to(be < 0)
+          end
+
+          it 'disables the policies' do
+            expect { result }.to change { security_policy.reload.enabled }.from(true).to(false)
+          end
+        end
+
         describe 'deletion' do
           let(:policy_configuration) { container.security_orchestration_policy_configuration }
 
@@ -95,7 +115,9 @@ RSpec.describe Security::Orchestration::UnassignService, :sidekiq_inline, featur
         let(:service) { described_class.new(container: container, current_user: current_user) }
 
         context 'with scan_finding rule' do
-          let_it_be(:merge_request) { create(:merge_request, target_project: container, source_project: container) }
+          let_it_be(:merge_request) do
+            create(:merge_request, :skip_diff_creation, target_project: container, source_project: container)
+          end
 
           let_it_be(:scan_finding_rule) do
             create(:approval_project_rule,

@@ -2,8 +2,15 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::UsageQuotaService, feature_category: :duo_chat do
+RSpec.describe Ai::UsageQuotaService, feature_category: :chat_engine do
   let_it_be(:user) { create(:user) }
+
+  # The online license is the default for this spec.
+  let(:license) { license_of_kind(:online) }
+
+  def license_of_kind(*traits)
+    build(:license, data: build(:gitlab_license, *traits).export)
+  end
 
   describe '#usage_quota_check' do
     let(:event_type) { :rails_on_ui_check }
@@ -22,6 +29,7 @@ RSpec.describe Ai::UsageQuotaService, feature_category: :duo_chat do
     before do
       allow(::Gitlab::SubscriptionPortal::FeatureMetadata)
         .to receive(:for).with(:dap_feature_legacy).and_return(feature_metadata)
+      allow(License).to receive(:current).and_return(license)
     end
 
     shared_examples 'usage quota caching' do
@@ -38,25 +46,38 @@ RSpec.describe Ai::UsageQuotaService, feature_category: :duo_chat do
 
         it 'caches with server-provided TTL when present' do
           allow(::Gitlab::SubscriptionPortal::Client)
-            .to receive(:verify_usage_quota).and_return({ success: true, cache_ttl: 300 })
+            .to receive(:verify_usage_quota).and_return({ success: true, cache_ttl: 120 })
 
           expect(Rails.cache).to receive(:write).with(
             including(/usage_quota_dot_query:\b[a-f0-9]{64}\b/),
             anything,
-            expires_in: 300
+            expires_in: 120
           ).and_call_original
 
           described_class.new(**service_params).execute
         end
 
-        it 'falls back to 1 hour when server does not provide cache TTL' do
+        it 'falls back to 5 minutes when server does not provide cache TTL' do
           allow(::Gitlab::SubscriptionPortal::Client)
             .to receive(:verify_usage_quota).and_return({ success: true })
 
           expect(Rails.cache).to receive(:write).with(
             including(/usage_quota_dot_query:\b[a-f0-9]{64}\b/),
             anything,
-            expires_in: 1.hour
+            expires_in: 5.minutes
+          ).and_call_original
+
+          described_class.new(**service_params).execute
+        end
+
+        it 'keeps a server-provided TTL longer than the fallback' do
+          allow(::Gitlab::SubscriptionPortal::Client)
+            .to receive(:verify_usage_quota).and_return({ success: true, cache_ttl: 1200 })
+
+          expect(Rails.cache).to receive(:write).with(
+            including(/usage_quota_dot_query:\b[a-f0-9]{64}\b/),
+            anything,
+            expires_in: 1200
           ).and_call_original
 
           described_class.new(**service_params).execute
@@ -91,7 +112,7 @@ RSpec.describe Ai::UsageQuotaService, feature_category: :duo_chat do
       end
     end
 
-    context 'when running on GitLab.com', :saas do
+    context 'when running on GitLab.com', :saas, :saas_gitlab_com_subscriptions do
       let(:base_params) { static_params.merge(realm: 'saas') }
 
       shared_examples 'falling back to default namespace' do
@@ -124,10 +145,6 @@ RSpec.describe Ai::UsageQuotaService, feature_category: :duo_chat do
 
       subject(:service_call) { described_class.new(user: user).execute }
 
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
-
       context 'when namespace is not provided' do
         it_behaves_like 'falling back to default namespace'
       end
@@ -140,12 +157,27 @@ RSpec.describe Ai::UsageQuotaService, feature_category: :duo_chat do
 
         context 'when the user can invoke the feature in the given namespace' do
           before do
-            allow(user).to receive(:governing_namespace).with(root_namespace).and_return(root_namespace)
+            allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+              allow(authorizer).to receive(:governing_namespace).with(root_namespace).and_return(root_namespace)
+            end
+          end
+
+          context 'when a subject type is given' do
+            subject(:service_call) do
+              described_class.new(user: user, namespace: namespace, subject_type: :service_account).execute
+            end
+
+            it 'sends it to CustomersDot' do
+              expect(::Gitlab::SubscriptionPortal::Client).to receive(:verify_usage_quota)
+                .with(hash_including(subject_type: :service_account)).and_return({ success: true })
+
+              expect(service_call).to be_success
+            end
           end
 
           context 'when the user is a gitlab team member' do
             before do
-              stub_feature_flags(enable_quota_check_for_team_members: false)
+              stub_feature_flags(internal_ai_usage: false, enable_quota_check_for_team_members: false)
               allow(user).to receive(:gitlab_team_member?).and_return(true)
             end
 
@@ -159,8 +191,65 @@ RSpec.describe Ai::UsageQuotaService, feature_category: :duo_chat do
                 stub_feature_flags(enable_quota_check_for_team_members: true)
               end
 
-              it 'is verifies usage' do
+              it 'verifies usage outside the pilot' do
                 expect(::Gitlab::SubscriptionPortal::Client).to receive(:verify_usage_quota)
+                  .and_return({ success: true })
+
+                expect(service_call).to be_success
+              end
+            end
+
+            context 'when the billing namespace is in the pilot' do
+              before do
+                stub_feature_flags(internal_ai_usage: root_namespace)
+              end
+
+              it 'rejects usage when the quota is exceeded', :aggregate_failures do
+                expect(::Gitlab::SubscriptionPortal::Client).to receive(:verify_usage_quota).with({
+                  **base_params,
+                  user_id: user.id,
+                  root_namespace_id: root_namespace.id
+                }).and_return({ 'data' => { 'errors' => ['402'] } })
+
+                expect(service_call).to be_error
+                expect(service_call.reason).to eq(:usage_quota_exceeded)
+              end
+            end
+
+            context 'when another group is in the pilot' do
+              before do
+                stub_feature_flags(internal_ai_usage: build_stubbed(:group))
+              end
+
+              it 'keeps the team member bypass' do
+                expect(::Gitlab::SubscriptionPortal::Client).not_to receive(:verify_usage_quota)
+                expect(service_call).to be_success
+              end
+            end
+
+            context 'when the billing namespace differs from the requested namespace' do
+              let_it_be(:billing_namespace) { create(:group) }
+
+              before do
+                allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+                  allow(authorizer).to receive(:governing_namespace).with(root_namespace).and_return(billing_namespace)
+                end
+              end
+
+              it 'checks the quota when the billing namespace is in the pilot' do
+                stub_feature_flags(internal_ai_usage: billing_namespace)
+
+                expect(::Gitlab::SubscriptionPortal::Client).to receive(:verify_usage_quota).with(
+                  hash_including(root_namespace_id: billing_namespace.id)
+                ).and_return({ success: true })
+
+                expect(service_call).to be_success
+              end
+
+              it 'keeps the bypass when only the requested namespace is in the pilot' do
+                stub_feature_flags(internal_ai_usage: root_namespace)
+
+                expect(::Gitlab::SubscriptionPortal::Client).not_to receive(:verify_usage_quota)
                 expect(service_call).to be_success
               end
             end
@@ -182,6 +271,16 @@ RSpec.describe Ai::UsageQuotaService, feature_category: :duo_chat do
               })
 
               expect(service_call).to be_success
+            end
+
+            context 'with a legacy license' do
+              let(:license) { license_of_kind(:legacy) }
+
+              it 'calls portal' do
+                expect(::Gitlab::SubscriptionPortal::Client).to receive(:verify_usage_quota)
+
+                expect(service_call).to be_success
+              end
             end
 
             it_behaves_like 'usage quota caching' do
@@ -279,11 +378,7 @@ RSpec.describe Ai::UsageQuotaService, feature_category: :duo_chat do
           .to receive_messages(instance_id: unique_instance_id, instance_uuid: real_unique_instance_id)
       end
 
-      context 'when on paid license' do
-        before do
-          create_current_license
-        end
-
+      context 'with an online cloud license' do
         it 'calls portal with instance id, dap_feature_legacy metadata, and rails_on_ui_check event type' do
           expect(::Gitlab::SubscriptionPortal::FeatureMetadata)
             .to receive(:for).with(:dap_feature_legacy).and_return(feature_metadata)
@@ -298,12 +393,9 @@ RSpec.describe Ai::UsageQuotaService, feature_category: :duo_chat do
         end
       end
 
-      context 'when on trial' do
+      context 'with an online cloud trial license' do
         let(:unique_instance_id) { real_unique_instance_id }
-
-        before do
-          create_current_license(:trial)
-        end
+        let(:license) { license_of_kind(:online, :trial) }
 
         it 'calls portal with instance id, dap_feature_legacy metadata, and rails_on_ui_check event type' do
           expect(::Gitlab::SubscriptionPortal::FeatureMetadata)
@@ -315,7 +407,31 @@ RSpec.describe Ai::UsageQuotaService, feature_category: :duo_chat do
         end
       end
 
+      context 'with an offline cloud license' do
+        let(:license) { license_of_kind(:offline) }
+
+        it 'returns success before the cache read and the portal call' do
+          expect(Rails.cache).not_to receive(:read)
+          expect(::Gitlab::SubscriptionPortal::Client).not_to receive(:verify_usage_quota)
+
+          expect(service_call).to be_success
+        end
+      end
+
+      context 'with a legacy license' do
+        let(:license) { license_of_kind(:legacy) }
+
+        it 'calls portal and enforces its answer' do
+          expect(::Gitlab::SubscriptionPortal::Client)
+            .to receive(:verify_usage_quota).and_return({ 'data' => { 'errors' => ['402'] } })
+
+          expect(service_call.reason).to eq(:usage_quota_exceeded)
+        end
+      end
+
       context 'when no license exists', :without_license do
+        let(:license) { nil }
+
         it 'calls portal with instance id, dap_feature_legacy metadata, and rails_on_ui_check event type' do
           expect(::Gitlab::SubscriptionPortal::FeatureMetadata)
             .to receive(:for).with(:dap_feature_legacy).and_return(feature_metadata)
@@ -327,13 +443,12 @@ RSpec.describe Ai::UsageQuotaService, feature_category: :duo_chat do
       end
     end
 
-    context 'when custom event_type is provided' do
+    context 'when custom event_type is provided', :saas_gitlab_com_subscriptions do
       subject(:service_call) do
         described_class.new(user: user, event_type: :custom_event).execute
       end
 
       before do
-        stub_saas_features(gitlab_com_subscriptions: true)
         allow(user.user_preference).to receive(:duo_default_namespace_with_fallback).and_return(create(:group, id: 999))
         allow(::Gitlab::SubscriptionPortal::Client).to receive(:verify_usage_quota).and_return({ success: true })
       end
@@ -363,7 +478,7 @@ RSpec.describe Ai::UsageQuotaService, feature_category: :duo_chat do
       end
     end
 
-    context 'when workflow_definition is provided' do
+    context 'when workflow_definition is provided', :saas_gitlab_com_subscriptions do
       let_it_be(:default_namespace) { create(:group) }
       let(:workflow_definition) { 'sast_fp_detection/v1' }
 
@@ -375,7 +490,6 @@ RSpec.describe Ai::UsageQuotaService, feature_category: :duo_chat do
       end
 
       before do
-        stub_saas_features(gitlab_com_subscriptions: true)
         allow(user.user_preference).to receive(:duo_default_namespace_with_fallback).and_return(default_namespace)
         allow(::Gitlab::SubscriptionPortal::Client).to receive(:verify_usage_quota).and_return({ success: true })
       end

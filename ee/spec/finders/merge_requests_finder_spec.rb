@@ -8,7 +8,8 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
 
     let(:merged_merge_request) do
       create(
-        :merge_request, :simple, author: user, source_project: project4, target_project: project4, merge_commit_sha: 'rurebf', source_branch: 'test'
+        :merge_request, :simple, author: user, source_project: project4, target_project: project4,
+        merge_commit_sha: 'rurebf', source_branch: 'test'
       )
     end
 
@@ -22,7 +23,7 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
       expect(merge_requests).to contain_exactly(merge_request1)
     end
 
-    context 'merge commit sha' do
+    context 'with merge commit sha' do
       before do
         approver_rule.users << user
         merged_merge_request.mark_as_merged!
@@ -38,7 +39,7 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
       end
     end
 
-    context 'filtering by approver usernames' do
+    context 'when filtering by approver usernames' do
       before do
         approver_rule.users << user
         merged_merge_request.mark_as_merged!
@@ -63,7 +64,7 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
       end
     end
 
-    context 'filtering by approver user IDs' do
+    context 'when filtering by approver user IDs' do
       before do
         approver_rule.users << user
         merged_merge_request.mark_as_merged!
@@ -88,12 +89,17 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
       end
     end
 
-    context 'filtering by scoped label wildcard' do
+    context 'when filtering by scoped label wildcard' do
       let_it_be(:scoped_label_1) { create(:label, project: project4, title: 'devops::plan') }
       let_it_be(:scoped_label_2) { create(:label, project: project4, title: 'devops::create') }
 
-      let_it_be(:scoped_labeled_merge_request_1) { create(:labeled_merge_request, source_project: project4, source_branch: 'branch1', labels: [scoped_label_1]) }
-      let_it_be(:scoped_labeled_merge_request_2) { create(:labeled_merge_request, source_project: project4, source_branch: 'branch2', labels: [scoped_label_2]) }
+      let_it_be(:scoped_labeled_merge_request_1) do
+        create(:labeled_merge_request, source_project: project4, source_branch: 'branch1', labels: [scoped_label_1])
+      end
+
+      let_it_be(:scoped_labeled_merge_request_2) do
+        create(:labeled_merge_request, source_project: project4, source_branch: 'branch2', labels: [scoped_label_2])
+      end
 
       before do
         stub_licensed_features(scoped_labels: true)

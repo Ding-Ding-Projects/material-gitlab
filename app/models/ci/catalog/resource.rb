@@ -11,7 +11,6 @@ module Ci
       include PgFullTextSearchable
       include Gitlab::VisibilityLevel
       include Sortable
-      include EachBatch
 
       self.table_name = 'catalog_resources'
 
@@ -34,6 +33,14 @@ module Ci
       scope :search, ->(query) { pg_full_text_search_in_model(query) }
 
       scope :for_verification_level, ->(level) { where(verification_level: level) }
+
+      # @note `verification_level` is nullable, and a plain `!=` would also drop the NULL rows.
+      scope :excluding_verification_level, ->(level) {
+        level_value = type_for_attribute(:verification_level).serialize(level)
+
+        where(arel_table[:verification_level].is_distinct_from(level_value))
+      }
+
       scope :order_by_created_at_desc, -> { reorder(created_at: :desc) }
       scope :order_by_created_at_asc, -> { reorder(created_at: :asc) }
       scope :order_by_name_desc, -> { reorder(arel_table[:name].desc.nulls_last) }
@@ -100,7 +107,7 @@ module Ci
           ))
         end
 
-        # Used by Ci::ProcessSyncEventsService
+        # Used by Database::ProcessSyncEventsService
         def sync!(event)
           # There may be orphaned records since this table does not enforce FKs
           event.catalog_resource&.sync_with_project!
@@ -137,7 +144,7 @@ module Ci
 
       # These denormalized columns are first synced when a new catalog resource is created.
       # A PG trigger adds a SyncEvent when the associated project updates any of these columns.
-      # A worker processes the SyncEvents with Ci::ProcessSyncEventsService.
+      # A worker processes the SyncEvents with Database::ProcessSyncEventsService.
       def sync_with_project
         self.name = project.name
         self.description = project.description

@@ -38,6 +38,14 @@ RSpec.describe 'Create a container virtual registry', feature_category: :virtual
     stub_licensed_features(container_virtual_registry: true)
   end
 
+  it_behaves_like 'authorizing granular token permissions for GraphQL',
+    :create_container_virtual_registry do
+    let(:user) { current_user }
+    let(:boundary_object) { group }
+    let(:mutation) { graphql_mutation(:containerVirtualRegistryCreate, mutation_params, 'errors') }
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+  end
+
   shared_examples 'returning error message' do
     let(:mutation) { container_virtual_registry_mutation }
     let(:error_msg) do

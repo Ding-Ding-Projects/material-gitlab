@@ -140,7 +140,7 @@ RSpec.describe Resolvers::PackageMetadata::AdvisoryResolver, feature_category: :
 
       before do
         allow(Gitlab::ApplicationRateLimiter).to(
-          receive(:throttled?).with(:package_metadata, scope: [current_user]).and_return(true)
+          receive(:throttled?).with(:package_metadata, scope: { user: current_user }).and_return(true)
         )
       end
 

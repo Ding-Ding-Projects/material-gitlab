@@ -1,7 +1,7 @@
 ---
 stage: GitLab Dedicated
 group: Switchboard
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: GitLab Dedicatedの暗号化は、保存時データと転送時データをAWSテクノロジーで保護し、独自の暗号化キー（BYOK）を持ち込むことをサポートします。
 title: GitLab Dedicatedの暗号化
 ---
@@ -92,7 +92,7 @@ GitLab Dedicatedでは、KMSキーをいくつかの方法で使用できます:
 
 AWSコンソールを使用して、KMSキーを作成します。
 
-前提要件: 
+前提条件: 
 
 - GitLab AWSアカウントIDをGitLab Dedicatedアカウントチームから受け取っている必要があります。
 - GitLab Dedicatedテナントインスタンスはまだ作成されていない必要があります。

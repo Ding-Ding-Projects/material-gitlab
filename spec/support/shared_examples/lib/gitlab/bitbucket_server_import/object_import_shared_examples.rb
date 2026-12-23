@@ -11,6 +11,26 @@ RSpec.shared_examples Gitlab::BitbucketServerImport::ObjectImporter do
 
       described_class.sidekiq_retries_exhausted_block.call(job, StandardError.new)
     end
+
+    context 'when not all arguments are given' do
+      let(:job) { { 'args' => [1, {}], 'jid' => 'jid' } }
+
+      it 'does not notify the waiter' do
+        expect(Gitlab::JobWaiter).not_to receive(:notify)
+
+        described_class.sidekiq_retries_exhausted_block.call(job, StandardError.new)
+      end
+    end
+
+    context 'when the last argument is not a string' do
+      let(:job) { { 'args' => [1, {}, 2], 'jid' => 'jid' } }
+
+      it 'does not notify the waiter' do
+        expect(Gitlab::JobWaiter).not_to receive(:notify)
+
+        described_class.sidekiq_retries_exhausted_block.call(job, StandardError.new)
+      end
+    end
   end
 
   describe '#perform' do

@@ -6,7 +6,14 @@ RSpec.describe Security::ScanResultPolicies::ProcessPipelineCompletionWorker, fe
   let_it_be(:project) { create(:project) }
   let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
   let_it_be(:pipeline_finished_event) do
-    Ci::PipelineFinishedEvent.new(data: { pipeline_id: pipeline.id, status: 'success' })
+    Ci::PipelineFinishedEvent.new(
+      data: {
+        pipeline_id: pipeline.id,
+        status: 'success',
+        source: 'push',
+        partition_id: pipeline.partition_id
+      }
+    )
   end
 
   let_it_be(:reports_ingested_event) do
@@ -18,19 +25,21 @@ RSpec.describe Security::ScanResultPolicies::ProcessPipelineCompletionWorker, fe
 
   subject(:perform) { consume_event(subscriber: described_class, event: event) }
 
-  shared_examples 'schedules SyncFindingsToApprovalRulesWorker' do
-    it 'schedules SyncFindingsToApprovalRulesWorker' do
-      expect(Security::ScanResultPolicies::SyncFindingsToApprovalRulesWorker)
-        .to receive(:perform_async).with(pipeline.id)
+  shared_examples 'syncs findings to approval rules' do
+    it 'executes SyncFindingsToApprovalRulesService without the concurrency-limited worker' do
+      expect_next_instance_of(Security::ScanResultPolicies::SyncFindingsToApprovalRulesService, pipeline) do |service|
+        expect(service).to receive(:execute)
+      end
+      expect(Security::ScanResultPolicies::SyncFindingsToApprovalRulesWorker).not_to receive(:perform_async)
 
       perform
     end
   end
 
-  shared_examples 'does not schedule SyncFindingsToApprovalRulesWorker' do
-    it 'does not schedule SyncFindingsToApprovalRulesWorker' do
-      expect(Security::ScanResultPolicies::SyncFindingsToApprovalRulesWorker)
-        .not_to receive(:perform_async)
+  shared_examples 'does not sync findings to approval rules' do
+    it 'does not sync findings to approval rules' do
+      expect(Security::ScanResultPolicies::SyncFindingsToApprovalRulesService).not_to receive(:new)
+      expect(Security::ScanResultPolicies::SyncFindingsToApprovalRulesWorker).not_to receive(:perform_async)
 
       perform
     end
@@ -81,7 +90,26 @@ RSpec.describe Security::ScanResultPolicies::ProcessPipelineCompletionWorker, fe
                 allow(Security::Scan).to receive(:results_ready?).with(pipeline).and_return(true)
               end
 
-              it_behaves_like 'schedules SyncFindingsToApprovalRulesWorker'
+              it_behaves_like 'syncs findings to approval rules'
+
+              # results_ready? is true before StoreScansWorker creates any scan; ReportsIngestedEvent follows.
+              context 'when security reports are not ingested yet' do
+                before do
+                  allow(Security::Scan).to receive(:ingestion_pending?).with(pipeline).and_return(true)
+                end
+
+                it_behaves_like 'does not sync findings to approval rules'
+
+                it 'logs that the evaluation waits for ingestion' do
+                  allow(Gitlab::AppJsonLogger).to receive(:info)
+                  expect(Gitlab::AppJsonLogger).to receive(:info).with(hash_including(
+                    message: 'Deferring policy evaluation until security reports are ready',
+                    Labkit::Fields::GL_PIPELINE_ID => pipeline.id,
+                    decision: 'deferred', waiting_for: 'ingestion'))
+
+                  perform
+                end
+              end
             end
 
             context 'when scan results are not ready' do
@@ -89,48 +117,65 @@ RSpec.describe Security::ScanResultPolicies::ProcessPipelineCompletionWorker, fe
                 allow(Security::Scan).to receive(:results_ready?).with(pipeline).and_return(false)
               end
 
-              it_behaves_like 'does not schedule SyncFindingsToApprovalRulesWorker'
+              it_behaves_like 'does not sync findings to approval rules'
+
+              it 'logs that the evaluation waits for the scans to be stored' do
+                allow(Gitlab::AppJsonLogger).to receive(:info)
+                expect(Gitlab::AppJsonLogger).to receive(:info).with(hash_including(
+                  message: 'Deferring policy evaluation until security reports are ready',
+                  Labkit::Fields::GL_PIPELINE_ID => pipeline.id,
+                  decision: 'deferred', waiting_for: 'scans_stored'))
+
+                perform
+              end
             end
           end
 
           context 'when project cannot store security reports' do
             let(:can_store_security_reports) { false }
 
-            it_behaves_like 'does not schedule SyncFindingsToApprovalRulesWorker'
+            it_behaves_like 'does not sync findings to approval rules'
           end
         end
 
         context 'when security orchestration policies feature is not licensed' do
           let(:feature_licensed) { false }
 
-          it_behaves_like 'does not schedule SyncFindingsToApprovalRulesWorker'
+          it_behaves_like 'does not sync findings to approval rules'
         end
       end
 
       context 'when pipeline does not exist' do
         let(:event) do
-          Ci::PipelineFinishedEvent.new(data: { pipeline_id: non_existing_record_id, status: 'success' })
+          Ci::PipelineFinishedEvent.new(
+            data: {
+              pipeline_id: non_existing_record_id,
+              status: 'success',
+              source: 'push',
+              partition_id: pipeline.partition_id
+            }
+          )
         end
 
-        it_behaves_like 'does not schedule SyncFindingsToApprovalRulesWorker'
+        it_behaves_like 'does not sync findings to approval rules'
       end
     end
 
     context 'when triggered by ReportsIngestedEvent' do
       let(:event) { reports_ingested_event }
 
-      it_behaves_like 'schedules SyncFindingsToApprovalRulesWorker'
+      it_behaves_like 'syncs findings to approval rules'
 
       context 'when project cannot store security reports' do
         let(:can_store_security_reports) { false }
 
-        it_behaves_like 'does not schedule SyncFindingsToApprovalRulesWorker'
+        it_behaves_like 'does not sync findings to approval rules'
       end
 
       context 'when security orchestration policies feature is not licensed' do
         let(:feature_licensed) { false }
 
-        it_behaves_like 'does not schedule SyncFindingsToApprovalRulesWorker'
+        it_behaves_like 'does not sync findings to approval rules'
       end
 
       context 'when pipeline does not exist' do
@@ -138,7 +183,27 @@ RSpec.describe Security::ScanResultPolicies::ProcessPipelineCompletionWorker, fe
           Security::ReportsIngestedEvent.new(data: { pipeline_id: non_existing_record_id })
         end
 
-        it_behaves_like 'does not schedule SyncFindingsToApprovalRulesWorker'
+        it_behaves_like 'does not sync findings to approval rules'
+      end
+    end
+  end
+
+  describe 'concurrency limit scope' do
+    it 'caps each top-level group at half of the concurrency limit' do
+      expect(described_class.get_concurrency_limit_scope).to include(type: :root_namespace, max_percentage: 0.5)
+    end
+
+    describe 'enabled lambda' do
+      subject(:enabled) { described_class.get_concurrency_limit_scope[:enabled].call }
+
+      it { is_expected.to be(true) }
+
+      context 'when process_pipeline_completion_worker_concurrency_limit_scope is disabled' do
+        before do
+          stub_feature_flags(process_pipeline_completion_worker_concurrency_limit_scope: false)
+        end
+
+        it { is_expected.to be(false) }
       end
     end
   end

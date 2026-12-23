@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Analytics::CycleAnalytics::BaseQueryBuilder do
+RSpec.describe Gitlab::Analytics::CycleAnalytics::BaseQueryBuilder, feature_category: :value_stream_management do
   let_it_be(:group) { create(:group) }
   let_it_be(:subgroup) { create(:group, parent: group) }
   let_it_be(:project_in_group) { create(:project, group: group) }
@@ -35,9 +35,17 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::BaseQueryBuilder do
   end
 
   context 'when the subject is `MergeRequest`' do
-    let(:mr_in_project) { create(:merge_request, source_project: project_in_group, created_at: 5.days.ago) }
-    let(:mr_in_subgroup_project) { create(:merge_request, source_project: project_in_subgroup, created_at: 5.days.ago) }
-    let(:mr_outside_group) { create(:merge_request, source_project: project_outside_group, created_at: 5.days.ago) }
+    let(:mr_in_project) do
+      create(:merge_request, :skip_diff_creation, source_project: project_in_group, created_at: 5.days.ago)
+    end
+
+    let(:mr_in_subgroup_project) do
+      create(:merge_request, :skip_diff_creation, source_project: project_in_subgroup, created_at: 5.days.ago)
+    end
+
+    let(:mr_outside_group) do
+      create(:merge_request, :skip_diff_creation, source_project: project_outside_group, created_at: 5.days.ago)
+    end
 
     before do
       [mr_in_project, mr_in_subgroup_project, mr_outside_group].each do |mr|

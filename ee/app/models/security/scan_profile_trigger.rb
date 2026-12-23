@@ -9,15 +9,31 @@ module Security
       merge_request_pipeline
     ].freeze
 
+    PUSH_RELATED_TRIGGER_TYPE = %w[
+      git_push_event
+    ].freeze
+
     POST_PROCESSING_TRIGGER_TYPE = %w[
       sbom_ingested
+    ].freeze
+
+    REMEDIATION_TRIGGER_TYPES = [
+      *POST_PROCESSING_TRIGGER_TYPE,
+      *Enums::Security.remediation_scan_profile_trigger_types.keys.map(&:to_s)
     ].freeze
 
     ALLOWED_TRIGGER_TYPES_BY_SCAN_TYPE = {
       'sast' => PIPELINE_RELATED_TRIGGER_TYPE,
       'dependency_scanning' => PIPELINE_RELATED_TRIGGER_TYPE,
-      'secret_detection' => [*PIPELINE_RELATED_TRIGGER_TYPE, 'git_push_event'].freeze,
-      'dependency_scanning_post_processing' => POST_PROCESSING_TRIGGER_TYPE
+      'secret_detection' => [*PIPELINE_RELATED_TRIGGER_TYPE, *PUSH_RELATED_TRIGGER_TYPE].freeze,
+      'dependency_scanning_post_processing' => POST_PROCESSING_TRIGGER_TYPE,
+      'triage_and_remediation' => REMEDIATION_TRIGGER_TYPES,
+      # Merge request head pipelines only. Default-branch scans start from Duo Chat or the API;
+      # scheduled scan execution policies come later (!257271).
+      'business_logic' => %w[merge_request_pipeline].freeze,
+      # Default-branch pipelines only: skill_analyzer/v1 dispatches on them, and only
+      # default-branch scans reach the Vulnerability Report.
+      'skillguard' => %w[default_branch_pipeline].freeze
     }.freeze
 
     # Secret push protection only checks that the trigger exists, so a custom config would be silently ignored.
@@ -46,6 +62,18 @@ module Security
       effective = Security::ScanProfiles::Configuration.effective_for(scan_profile, self)
 
       Security::ScanProfiles::Configuration::CiVariables.build(scan_profile.scan_type, effective)
+    end
+
+    def ci_inputs
+      effective = Security::ScanProfiles::Configuration.effective_for(scan_profile, self)
+
+      Security::ScanProfiles::Configuration::CiInputs.build(scan_profile.scan_type, effective)
+    end
+
+    def ci_tags
+      effective = Security::ScanProfiles::Configuration.effective_for(scan_profile, self)
+
+      Security::ScanProfiles::Configuration::CiTags.build(effective)
     end
 
     private

@@ -8,7 +8,7 @@ RSpec.describe IncidentManagement::PendingEscalations::AlertCheckWorker, feature
   let_it_be(:escalation) { create(:incident_management_pending_alert_escalation) }
 
   describe '#perform' do
-    subject { worker.perform(*args) }
+    subject(:perform) { worker.perform(*args) }
 
     context 'with valid escalation' do
       let(:args) { [escalation.id.to_s] }
@@ -18,7 +18,7 @@ RSpec.describe IncidentManagement::PendingEscalations::AlertCheckWorker, feature
           expect(service).to receive(:execute)
         end
 
-        subject
+        perform
       end
     end
 
@@ -27,7 +27,7 @@ RSpec.describe IncidentManagement::PendingEscalations::AlertCheckWorker, feature
 
       it 'does nothing' do
         expect(IncidentManagement::PendingEscalations::CreateService).not_to receive(:new)
-        expect { subject }.not_to raise_error
+        expect { perform }.not_to raise_error
       end
     end
   end

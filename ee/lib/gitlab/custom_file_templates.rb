@@ -25,9 +25,7 @@ module Gitlab
         template_names[category_for(namespace)] = project_template_names
       end
 
-      if instance_enabled?
-        template_names[_('Instance')] = template_names_for(instance_template_project).values.flatten
-      end
+      template_names[_('Instance')] = template_names_for(instance_template_project).values.flatten if instance_enabled?
 
       template_names
     end
@@ -72,9 +70,7 @@ module Gitlab
 
     def instance_template_project
       strong_memoize(:instance_template_project) do
-        if ::License.feature_available?(:custom_file_templates)
-          ::Gitlab::CurrentSettings.file_template_project
-        end
+        ::Gitlab::CurrentSettings.file_template_project if ::License.feature_available?(:custom_file_templates)
       end
     end
 
@@ -91,8 +87,8 @@ module Gitlab
         project
           .ancestors_upto(nil)
           .preload_file_templates
-          .select { |namespace| namespace.checked_file_template_project }
-          .index_with { |namespace| namespace.checked_file_template_project }
+          .select(&:checked_file_template_project)
+          .index_with(&:checked_file_template_project)
       end
     end
 

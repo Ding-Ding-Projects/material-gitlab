@@ -27,7 +27,7 @@ RSpec.describe 'getting the google cloud docker image linked to a project', :fre
   let(:repository) { artifact_registry_integration.artifact_registry_repository }
   let(:image) { 'ruby' }
   let(:digest) { 'sha256:4ca5c21b' }
-  let(:client_double) { instance_double('::GoogleCloud::ArtifactRegistry::Client') }
+  let(:client_double) { instance_double(::GoogleCloud::ArtifactRegistry::Client) }
 
   let(:uri) do
     "#{location}-docker.pkg.dev/#{google_cloud_project_id}/" \
@@ -179,6 +179,47 @@ RSpec.describe 'getting the google cloud docker image linked to a project', :fre
         end
 
         it_behaves_like 'returning a blank response'
+      end
+    end
+  end
+
+  context 'with a fine-grained personal access token' do
+    let(:fields) do
+      <<~QUERY
+        ... on GoogleCloudArtifactRegistryDockerImageDetails {
+          name
+        }
+      QUERY
+    end
+
+    let(:boundary_object) { project }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :read_google_cloud_artifact_registry
+
+    context 'when the token can read the Google Artifact Registry' do
+      let(:pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project),
+          permissions: %w[read_google_cloud_artifact_registry])
+      end
+
+      it 'returns the image', :aggregate_failures do
+        request
+
+        expect_graphql_errors_to_be_empty
+        expect(graphql_data_at(:googleCloudArtifactRegistryRepositoryArtifact, :name)).to eq(docker_image.name)
+      end
+    end
+
+    context 'when the token can only read the project' do
+      let(:pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project), permissions: %w[read_project])
+      end
+
+      it 'does not return the image' do
+        request
+
+        expect(graphql_data_at(:googleCloudArtifactRegistryRepositoryArtifact)).to be_nil
       end
     end
   end

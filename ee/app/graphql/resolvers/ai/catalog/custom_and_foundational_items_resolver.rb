@@ -5,6 +5,7 @@ module Resolvers
     module Catalog
       class CustomAndFoundationalItemsResolver < BaseResolver
         include LooksAhead
+        include ::Ai::Catalog::ItemPolicyPreloading
 
         description 'AI Catalog items, including custom and foundational items.'
 
@@ -33,15 +34,9 @@ module Resolvers
         end
 
         def finder_params(params)
-          params[:organization] = current_organization
           params[:include_foundational_items] = true
+          params[:foundational_items_organization] = current_organization
           params
-        end
-
-        def preloads
-          {
-            versions: :versions
-          }
         end
       end
     end

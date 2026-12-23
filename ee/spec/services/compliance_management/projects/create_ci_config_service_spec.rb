@@ -78,6 +78,20 @@ RSpec.describe ComplianceManagement::Projects::CreateCiConfigService, feature_ca
     it_behaves_like "service response is error"
   end
 
+  context "when the user is throttled" do
+    before do
+      allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+      allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+        .with(:merge_requests_create, hash_including(scope: { user: user })).and_return(true)
+    end
+
+    it "raises an error without creating the branch" do
+      expect { service.execute }
+        .to raise_error(RateLimitedService::RateLimitedError)
+        .and not_change { project.repository.branch_names.size }
+    end
+  end
+
   context "when merge request is successfully created" do
     before do
       allow(SecureRandom).to receive(:hex).and_return("12345678")

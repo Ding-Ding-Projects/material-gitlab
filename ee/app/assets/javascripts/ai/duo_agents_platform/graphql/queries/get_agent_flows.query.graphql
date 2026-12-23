@@ -13,6 +13,7 @@ query getAgentFlows(
   $type: String
   $excludeTypes: [String!]
   $updatedAfter: ISO8601DateTime
+  $mergeRequestIid: String
 ) {
   project(fullPath: $projectPath) {
     id
@@ -28,6 +29,7 @@ query getAgentFlows(
       type: $type
       excludeTypes: $excludeTypes
       updatedAfter: $updatedAfter
+      mergeRequestIid: $mergeRequestIid
     ) {
       pageInfo {
         startCursor

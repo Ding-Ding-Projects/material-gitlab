@@ -18,7 +18,7 @@ RSpec.describe Dast::ProfilesPipeline, :dynamic_analysis,
     end
   end
 
-  context 'loose foreign key on dast_profiles_pipelines.ci_pipeline_id' do
+  context 'with loose foreign key on dast_profiles_pipelines.ci_pipeline_id' do
     it_behaves_like 'cleanup by a loose foreign key' do
       let!(:parent) { create(:ci_pipeline) }
       let!(:model) { create(:dast_profiles_pipeline, ci_pipeline: parent) }

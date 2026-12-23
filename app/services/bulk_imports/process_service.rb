@@ -56,8 +56,6 @@ module BulkImports
     end
 
     def placeholder_references_loaded?
-      return true unless importer_user_mapping_enabled?
-
       store = Import::PlaceholderReferences::Store.new(
         import_source: bulk_import.import_source,
         import_uid: bulk_import.id
@@ -108,10 +106,6 @@ module BulkImports
       started_entities.count >= DEFAULT_BATCH_SIZE
     end
 
-    def importer_user_mapping_enabled?
-      Import::BulkImports::EphemeralData.new(bulk_import.id).importer_user_mapping_enabled?
-    end
-
     def next_batch_size
       [DEFAULT_BATCH_SIZE - started_entities.count, 0].max
     end
@@ -153,7 +147,8 @@ module BulkImports
 
       # Fetch and cache the source ghost user id to avoid repeated API calls.
       # This also avoids inconsistent ghost user mapping if concurrent API responses occasionally fail.
-      BulkImports::SourceInternalUserFinder.new(bulk_import.configuration).set_ghost_user_id
+      BulkImports::SourceInternalUserFinder.new(bulk_import.configuration)
+        .fetch_and_cache_ghost_id_from_source_instance
     end
 
     def import_entity(entity_id)

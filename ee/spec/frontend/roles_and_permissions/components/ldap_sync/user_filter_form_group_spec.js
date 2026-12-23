@@ -57,10 +57,14 @@ describe('UserFilterFormGroup component', () => {
         });
       });
 
-      it('emits input event when textarea is updated', () => {
-        findTextarea().vm.$emit('update', 'uid=john,ou=people,dc=example,dc=com');
+      describe('when textarea is updated', () => {
+        beforeEach(() => {
+          findTextarea().vm.$emit('update', 'uid=john,ou=people,dc=example,dc=com');
+        });
 
-        expect(wrapper.emitted('input')[0][0]).toBe('uid=john,ou=people,dc=example,dc=com');
+        it('emits input event', () => {
+          expect(wrapper.emitted('input')[0][0]).toBe('uid=john,ou=people,dc=example,dc=com');
+        });
       });
 
       it('sends value prop to textarea', async () => {

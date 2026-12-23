@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ProtectedEnvironments::DeployAccessLevelEntity do
+RSpec.describe ProtectedEnvironments::DeployAccessLevelEntity, feature_category: :continuous_delivery do
   describe '#as_json' do
     it 'includes the exposed fields' do
       deploy_access_level = build(:protected_environment_deploy_access_level)

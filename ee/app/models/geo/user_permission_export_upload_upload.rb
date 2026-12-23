@@ -42,11 +42,6 @@ module Geo
       inverse_of: :user_permission_export_upload_upload,
       class_name: 'Geo::UserPermissionExportUploadUploadState'
 
-    scope :with_verification_state, ->(state) {
-      joins(:user_permission_export_upload_upload_state)
-        .where(user_permission_export_upload_upload_states: { verification_state: verification_state_value(state) })
-    }
-
     scope :uploaded_by_user_id_in, ->(ids) { where(uploaded_by_user_id: ids) }
 
     def verification_state_object

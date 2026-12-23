@@ -11,7 +11,7 @@ RSpec.describe DesignManagement::CopyDesignCollection::CopyService, :clean_gitla
 
   let(:target_issue) { create(:issue) }
 
-  subject { described_class.new(project, user, issue: issue, target_issue: target_issue).execute }
+  subject(:copy_result) { described_class.new(project, user, issue: issue, target_issue: target_issue).execute }
 
   before do
     enable_design_management
@@ -19,16 +19,16 @@ RSpec.describe DesignManagement::CopyDesignCollection::CopyService, :clean_gitla
 
   shared_examples 'service error' do |message:|
     it 'returns an error response', :aggregate_failures do
-      expect(subject).to be_kind_of(ServiceResponse)
-      expect(subject).to be_error
-      expect(subject.message).to eq(message)
+      expect(copy_result).to be_kind_of(ServiceResponse)
+      expect(copy_result).to be_error
+      expect(copy_result.message).to eq(message)
     end
   end
 
   shared_examples 'service success' do
     it 'returns a success response', :aggregate_failures do
-      expect(subject).to be_kind_of(ServiceResponse)
-      expect(subject).to be_success
+      expect(copy_result).to be_kind_of(ServiceResponse)
+      expect(copy_result).to be_success
     end
   end
 
@@ -42,7 +42,7 @@ RSpec.describe DesignManagement::CopyDesignCollection::CopyService, :clean_gitla
     include_examples 'service error', message: 'User cannot copy design collection to issue'
 
     context 'when the user also has permission to admin the target issue' do
-      let(:target_repository) { target_issue.project.design_repository }
+      let(:target_repository) { DesignManagement.repository_for(target_issue.project) }
 
       before do
         target_issue.project.add_reporter(user)
@@ -80,13 +80,13 @@ RSpec.describe DesignManagement::CopyDesignCollection::CopyService, :clean_gitla
             end
 
             it 'sets IIDs for new designs above existing ones' do
-              subject
+              copy_result
 
               expect(new_designs).to all(have_attributes(iid: (be > existing.iid)))
             end
 
             it 'does not allow for IID collisions' do
-              subject
+              copy_result
               create(:design, issue: issue_x, project: target_issue.project)
 
               design_iids = target_issue.project.designs.map(&:id)
@@ -95,7 +95,7 @@ RSpec.describe DesignManagement::CopyDesignCollection::CopyService, :clean_gitla
             end
 
             it 'sets imported_from for new designs to :none' do
-              subject
+              copy_result
 
               expect(designs.map(&:reload)).to all(have_attributes(imported_from: 'github'))
 
@@ -106,7 +106,7 @@ RSpec.describe DesignManagement::CopyDesignCollection::CopyService, :clean_gitla
           include_examples 'service success'
 
           it 'creates a design repository for the target project' do
-            expect { subject }.to change { target_repository.exists? }.from(false).to(true)
+            expect { copy_result }.to change { target_repository.exists? }.from(false).to(true)
           end
 
           context 'when the target project already has a design repository' do
@@ -118,7 +118,7 @@ RSpec.describe DesignManagement::CopyDesignCollection::CopyService, :clean_gitla
           end
 
           it 'copies the designs correctly', :aggregate_failures do
-            expect { subject }.to change { target_issue.designs.count }.by(3)
+            expect { copy_result }.to change { target_issue.designs.count }.by(3)
 
             old_designs = issue.designs.ordered
             new_designs = target_issue.designs.ordered
@@ -135,7 +135,7 @@ RSpec.describe DesignManagement::CopyDesignCollection::CopyService, :clean_gitla
           end
 
           it 'copies the design versions correctly', :aggregate_failures do
-            expect { subject }.to change { target_issue.design_versions.count }.by(3)
+            expect { copy_result }.to change { target_issue.design_versions.count }.by(3)
 
             old_versions = issue.design_versions.ordered
             new_versions = target_issue.design_versions.ordered
@@ -151,7 +151,7 @@ RSpec.describe DesignManagement::CopyDesignCollection::CopyService, :clean_gitla
           end
 
           it 'copies the design actions correctly', :aggregate_failures do
-            expect { subject }.to change { DesignManagement::Action.count }.by(3)
+            expect { copy_result }.to change { DesignManagement::Action.count }.by(3)
 
             old_actions = issue.design_versions.ordered.flat_map(&:actions)
             new_actions = target_issue.design_versions.ordered.flat_map(&:actions)
@@ -184,7 +184,7 @@ RSpec.describe DesignManagement::CopyDesignCollection::CopyService, :clean_gitla
               )
             end
 
-            expect { subject }.to change { Note.count }.by(2)
+            expect { copy_result }.to change { Note.count }.by(2)
 
             new_notes = target_issue.designs.first.notes.order_created_at_id_asc
 
@@ -192,8 +192,15 @@ RSpec.describe DesignManagement::CopyDesignCollection::CopyService, :clean_gitla
           end
 
           it 'links the LfsObjects' do
-            expect { subject }.to change { target_issue.project.lfs_objects.count }.by(3)
+            expect { copy_result }.to change { target_issue.project.lfs_objects.count }.by(3)
             .and change { target_issue.project.lfs_objects_projects.count }.by(3)
+          end
+
+          it 'sets oid on the newly linked rows' do
+            copy_result
+
+            new_links = target_issue.project.lfs_objects_projects.where(repository_type: :design)
+            expect(new_links.pluck(:oid)).to match_array(new_links.map { |link| link.lfs_object.oid })
           end
 
           context 'when some LfsObjects are already linked to the design repository' do
@@ -207,19 +214,19 @@ RSpec.describe DesignManagement::CopyDesignCollection::CopyService, :clean_gitla
             end
 
             it 'links the LfsObjects' do
-              expect { subject }.to change { target_issue.project.lfs_objects.count }.by(2)
+              expect { copy_result }.to change { target_issue.project.lfs_objects.count }.by(2)
               .and change { target_issue.project.lfs_objects_projects.count }.by(2)
             end
           end
 
           it 'copies the Git repository data', :aggregate_failures do
-            subject
+            copy_result
 
             expect(commits_on_master(limit: 99)).to include(*target_issue.design_versions.ordered.pluck(:sha))
           end
 
           it 'creates a default branch if none previously existed' do
-            expect { subject }.to change { target_repository.branch_names }.from([]).to([project.design_repository.root_ref])
+            expect { copy_result }.to change { target_repository.branch_names }.from([]).to([DesignManagement.repository_for(project).root_ref])
           end
 
           context 'when default branch exists and is different from source default branch' do
@@ -231,18 +238,18 @@ RSpec.describe DesignManagement::CopyDesignCollection::CopyService, :clean_gitla
             include_examples 'service success'
 
             it 'does not create default branch when one exists' do
-              expect { subject }.not_to change { target_repository.branch_names }
+              expect { copy_result }.not_to change { target_repository.branch_names }
               expect(target_repository.branch_names).to eq(['new-branch'])
             end
 
             it 'does not raise not found error' do
-              expect { subject }.not_to raise_error
+              expect { copy_result }.not_to raise_error
               expect(commits_on_master(limit: 99)).to include(*target_issue.design_versions.ordered.pluck(:sha))
             end
           end
 
           it 'leaves the design collection in the correct copy state' do
-            subject
+            copy_result
 
             expect(target_issue.design_collection).to be_copy_ready
           end
@@ -258,7 +265,7 @@ RSpec.describe DesignManagement::CopyDesignCollection::CopyService, :clean_gitla
             include_examples 'service error', message: 'Designs were unable to be copied successfully'
 
             it 'rollsback all PostgreSQL data created', :aggregate_failures do
-              expect { subject }.not_to change {
+              expect { copy_result }.not_to change {
                 [
                   DesignManagement::Design.count,
                   DesignManagement::Action.count,
@@ -282,11 +289,11 @@ RSpec.describe DesignManagement::CopyDesignCollection::CopyService, :clean_gitla
               issue_2 = create(:issue, project: target_issue.project)
               create(:design, :with_file, issue: issue_2, project: target_issue.project)
 
-              expect { subject }.not_to change { commits_on_master }
+              expect { copy_result }.not_to change { commits_on_master }
             end
 
             it 'sets the design collection copy state' do
-              subject
+              copy_result
 
               expect(target_issue.design_collection).to be_copy_error
             end
@@ -304,7 +311,7 @@ RSpec.describe DesignManagement::CopyDesignCollection::CopyService, :clean_gitla
             end
 
             it 'returns a service error with the correct message' do
-              result = subject
+              result = copy_result
 
               expect(result).to be_error
               expect(result.message).to eq({ message: "Invalid target_sha" })
@@ -324,8 +331,8 @@ RSpec.describe DesignManagement::CopyDesignCollection::CopyService, :clean_gitla
         attributes = config[:"#{model.downcase}_attributes"] || []
         ignored_attributes = config[:"ignore_#{model.downcase}_attributes"]
 
-        expect(attributes + ignored_attributes).to contain_exactly(
-          *DesignManagement.const_get(model, false).column_names
+        expect(attributes + ignored_attributes).to match_array(
+          DesignManagement.const_get(model, false).column_names
         ), failure_message(model)
       end
     end

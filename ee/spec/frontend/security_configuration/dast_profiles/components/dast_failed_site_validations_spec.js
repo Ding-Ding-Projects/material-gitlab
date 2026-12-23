@@ -106,7 +106,7 @@ describe('EE - DastFailedSiteValidations', () => {
       );
     });
 
-    it('shows the validation modal when clicking on a retry button', async () => {
+    it('shows the validation modal on retry button click', async () => {
       expect(findValidationModal().exists()).toBe(false);
 
       findFirstRetryButton().click();

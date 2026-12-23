@@ -36,7 +36,7 @@ RSpec.describe 'Merge request > User creates custom emoji', :js, feature_categor
 
       wait_for_requests
 
-      expect(page).to have_content(':flying_parrot:')
+      expect(page).to have_text(':flying_parrot:')
     end
   end
 
@@ -53,7 +53,7 @@ RSpec.describe 'Merge request > User creates custom emoji', :js, feature_categor
 
       wait_for_requests
 
-      expect(page).not_to have_link('Create new emoji')
+      expect(page).to have_no_link('Create new emoji')
     end
   end
 end

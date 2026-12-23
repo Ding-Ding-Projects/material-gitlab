@@ -4,7 +4,6 @@ module Vulnerabilities
   module Findings
     module FindingDueDates
       class BulkSetDueDatesService
-        include Gitlab::Allowable
         include Gitlab::Utils::StrongMemoize
         include ::Gitlab::InternalEventsTracking
 
@@ -53,6 +52,9 @@ module Vulnerabilities
 
             acc[:assigned] += upsert_batch(value[:upserts])
             acc[:removed] += delete_batch(value[:deletes])
+          ensure
+            # Each write commits on its own, so sync what committed even if a later write fails.
+            sync_changed_vulnerabilities
           end
 
           if updates.present?
@@ -81,7 +83,7 @@ module Vulnerabilities
           raise Gitlab::Access::AccessDeniedError unless
             project.is_a?(::Project) &&
               current_user.is_a?(::User) &&
-              can?(current_user, :admin_vulnerability, project)
+              Ability.allowed?(current_user, :admin_vulnerability, project)
         end
 
         def normalized_updates(errors)
@@ -126,6 +128,7 @@ module Vulnerabilities
                 next
               end
 
+              vulnerability_ids_by_finding_id[finding.id] = finding.vulnerability_id
               due_date = due_dates_by_uuid[finding.uuid]
 
               next result[:deletes] << finding.id if due_date.nil?
@@ -140,7 +143,7 @@ module Vulnerabilities
         end
 
         def findings_by_uuids(uuids)
-          Vulnerabilities::Finding.by_uuid(uuids).select(:id, :uuid, :project_id)
+          Vulnerabilities::Finding.by_uuid(uuids).select(:id, :uuid, :project_id, :vulnerability_id)
         end
 
         def upsert_batch(batch)
@@ -154,11 +157,14 @@ module Vulnerabilities
               "WHERE #{table.name}.#{table[:due_date].name} IS DISTINCT FROM EXCLUDED.#{table[:due_date].name}"
           )
 
-          Vulnerabilities::FindingDueDate.upsert_all(
+          # Unchanged rows are skipped by the WHERE above, so only changed findings are returned.
+          upserted = Vulnerabilities::FindingDueDate.upsert_all(
             batch,
             unique_by: :vulnerability_occurrence_id,
-            on_duplicate: on_duplicate
+            on_duplicate: on_duplicate,
+            returning: :vulnerability_occurrence_id
           )
+          changed_finding_ids.concat(upserted.rows.flatten)
 
           batch.size
         end
@@ -166,7 +172,14 @@ module Vulnerabilities
         def delete_batch(batch)
           return 0 if batch.empty?
 
-          Vulnerabilities::FindingDueDate.by_finding_ids(batch).delete_all
+          existing = Vulnerabilities::FindingDueDate.by_finding_ids(batch)
+          finding_ids = existing.pluck_finding_ids
+          existing.delete_all.tap { changed_finding_ids.concat(finding_ids) }
+        end
+
+        def sync_changed_vulnerabilities
+          ::Vulnerabilities::EsHelper.sync_elasticsearch(vulnerability_ids_by_finding_id.values_at(*changed_finding_ids))
+          changed_finding_ids.clear
         end
 
         def build_upsert_row(finding_id, project_id, due_date)
@@ -191,6 +204,14 @@ module Vulnerabilities
           Time.current
         end
         strong_memoize_attr :now
+
+        def changed_finding_ids
+          @changed_finding_ids ||= []
+        end
+
+        def vulnerability_ids_by_finding_id
+          @vulnerability_ids_by_finding_id ||= {}
+        end
       end
     end
   end

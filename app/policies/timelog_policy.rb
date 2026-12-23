@@ -1,6 +1,17 @@
 # frozen_string_literal: true
 
 class TimelogPolicy < BasePolicy
+  # The timelog's issue, merge request and project fields authorize too, so they share one project instance.
+  def self.preload_for_batch_checks(timelogs, user)
+    ActiveRecord::Associations::Preloader.new(
+      records: timelogs,
+      associations: [{ project: :organization, issue: :project, merge_request: :target_project }]
+    ).call
+
+    ::Ability.preload_for_batch_checks(user, timelogs.filter_map(&:issue))
+    ::Ability.preload_for_batch_checks(user, timelogs.filter_map(&:merge_request))
+  end
+
   delegate { @subject.issuable }
 
   desc "User who created the timelog"
@@ -9,14 +20,7 @@ class TimelogPolicy < BasePolicy
   rule { is_author & can?(:_delete_authored_timelog) }.policy do
     enable :delete_timelog
 
-    # TODO: Remove admin_timelog once the GraphQL TimelogPermissions type
-    # is updated to expose delete_timelog instead. Kept for now to avoid
-    # a breaking change in the GraphQL schema (adminTimelog field).
-    # https://gitlab.com/gitlab-org/gitlab/-/work_items/565573
+    # Backs the adminTimelog GraphQL field, which clients outside the web UI may query.
     enable :admin_timelog
-  end
-
-  rule { can?(:admin_timelog) }.policy do
-    enable :delete_timelog
   end
 end

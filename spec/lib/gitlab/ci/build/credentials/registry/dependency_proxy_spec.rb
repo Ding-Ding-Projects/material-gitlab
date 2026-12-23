@@ -2,23 +2,23 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Build::Credentials::Registry::DependencyProxy do
-  let(:build) { create(:ci_build, name: 'spinach', stage: 'test', stage_idx: 0) }
+RSpec.describe Gitlab::Ci::Build::Credentials::Registry::DependencyProxy, feature_category: :virtual_registry do
+  let(:build) { create(:ci_build, name: 'spinach', stage_idx: 0) }
   let(:gitlab_url) { 'gitlab.example.com:443' }
 
-  subject { described_class.new(build) }
+  subject(:credentials) { described_class.new(build) }
 
   before do
     stub_config_setting(host: 'gitlab.example.com', port: 443)
   end
 
   it 'contains valid dependency proxy credentials' do
-    expect(subject).to be_kind_of(described_class)
+    expect(credentials).to be_kind_of(described_class)
 
-    expect(subject.username).to eq 'gitlab-ci-token'
-    expect(subject.password).to eq build.token
-    expect(subject.url).to eq gitlab_url
-    expect(subject.type).to eq 'registry'
+    expect(credentials.username).to eq 'gitlab-ci-token'
+    expect(credentials.password).to eq build.token
+    expect(credentials.url).to eq gitlab_url
+    expect(credentials.type).to eq 'registry'
   end
 
   describe '.valid?' do

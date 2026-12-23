@@ -3,7 +3,7 @@
 RSpec.shared_examples 'having unique enum values' do
   described_class.defined_enums.each do |name, enum|
     it "has unique values in #{name.inspect}" do
-      duplicated = enum.group_by(&:last).select { |key, value| value.size > 1 }
+      duplicated = enum.group_by(&:last).select { |_key, value| value.size > 1 }
 
       duplicated_values = duplicated.values.map { |value| Hash[value] }
 

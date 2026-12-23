@@ -98,6 +98,12 @@ describe('DockerHubAuthenticationSection', () => {
 
         expect(findSecretInput().props('value')).toBe('');
       });
+
+      it('has a placeholder', () => {
+        mountComponent();
+
+        expect(findSecretInput().props('placeholder')).toBe('*****');
+      });
     });
   });
 
@@ -139,12 +145,15 @@ describe('DockerHubAuthenticationSection', () => {
       });
     });
 
-    it('emits event "success" when apollo mutation successful', async () => {
-      mountComponent();
+    describe('when apollo mutation successful', () => {
+      beforeEach(async () => {
+        mountComponent();
+        await submitForm();
+      });
 
-      await submitForm();
-
-      expect(wrapper.emitted('success')).toBeDefined();
+      it('emits event "success"', () => {
+        expect(wrapper.emitted('success')).toBeDefined();
+      });
     });
 
     it('sets placeholder on secret input field', async () => {
@@ -158,17 +167,19 @@ describe('DockerHubAuthenticationSection', () => {
       expect(findSecretInput().props('placeholder')).toBe('*****');
     });
 
-    it('clears placeholder on secret input field when identity is cleared', async () => {
-      mountComponent();
+    describe('when identity is cleared', () => {
+      beforeEach(async () => {
+        mountComponent();
 
-      expect(findSecretInput().props('placeholder')).toBe('*****');
+        await findIdentityInput().vm.$emit('input', '');
+        await findSecretInput().vm.$emit('input', '');
+        await findForm().vm.$emit('submit', { preventDefault: jest.fn() });
+        await waitForPromises();
+      });
 
-      await findIdentityInput().vm.$emit('input', '');
-      await findSecretInput().vm.$emit('input', '');
-      await findForm().vm.$emit('submit', { preventDefault: jest.fn() });
-      await waitForPromises();
-
-      expect(findSecretInput().props('placeholder')).toBe('');
+      it('clears placeholder on secret input field', () => {
+        expect(findSecretInput().props('placeholder')).toBe('');
+      });
     });
 
     describe.each`

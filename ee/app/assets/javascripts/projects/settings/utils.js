@@ -77,11 +77,11 @@ export const getAccessLevelsRolesAndEEText = (accessLevels) => {
   }
 
   if (accessLevels.groups?.length) {
-    textParts.push(n__('1 group', '%d groups', accessLevels.groups.length));
+    textParts.push(n__('%d group', '%d groups', accessLevels.groups.length));
   }
 
   if (accessLevels.users?.length) {
-    textParts.push(n__('1 user', '%d users', accessLevels.users.length));
+    textParts.push(n__('%d user', '%d users', accessLevels.users.length));
   }
 
   return textParts;

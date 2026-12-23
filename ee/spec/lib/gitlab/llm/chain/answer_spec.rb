@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::Chain::Answer, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Chain::Answer, feature_category: :chat_engine do
   let_it_be(:user) { build_stubbed(:user) }
   let_it_be(:project) { build_stubbed(:project) }
 

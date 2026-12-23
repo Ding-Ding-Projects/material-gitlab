@@ -8,7 +8,7 @@
           %td{ style: "font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;vertical-align:middle;color:#ffffff;text-align:center;" }
             %span
               - if @merge_request.respond_to? :approvals_required
-                = s_('Notify|Merge request was approved (%{approvals}/%{required_approvals})') % { approvals: @merge_request.approvals.count, required_approvals: @merge_request.approvals_required }
+                = s_('Notify|Merge request was approved (%{approvals}/%{required_approvals})') % { approvals: @merge_request.approvals_given, required_approvals: @merge_request.approvals_required }
               - else
                 = s_('Notify|Merge request was approved')
 %tr.spacer

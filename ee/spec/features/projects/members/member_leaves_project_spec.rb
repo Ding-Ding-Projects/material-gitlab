@@ -23,7 +23,7 @@ RSpec.describe 'Projects > Members > Member leaves project', :with_current_organ
     let!(:matching_protected_branch) { create(:protected_branch, authorize_user_to_push: user, authorize_user_to_merge: user, project: project) }
     let!(:non_matching_protected_branch) { create(:protected_branch, authorize_user_to_push: other_user, authorize_user_to_merge: other_user, project: project) }
 
-    context 'user leaves project' do
+    context 'when the user leaves the project' do
       it "removes the user's branch permissions", :js do
         more_actions_dropdown.click
 

@@ -38,10 +38,43 @@ RSpec.describe 'Creating a new on-call schedule', feature_category: :incident_ma
     stub_licensed_features(oncall_schedules: true)
   end
 
-  it_behaves_like 'authorizing granular token permissions for GraphQL', :create_oncall_schedule do
+  it_behaves_like 'authorizing granular token permissions for GraphQL',
+    [:create_oncall_schedule, :read_incident_management_oncall_schedule] do
     let(:user) { current_user }
     let(:boundary_object) { project }
     let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+  end
+
+  context 'when authenticated with a granular personal access token' do
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    let(:pat) do
+      create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project),
+        permissions: permissions.map do |permission|
+          ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+        end)
+    end
+
+    context 'with create_oncall_schedule and read_incident_management_oncall_schedule' do
+      let(:permissions) { [:create_oncall_schedule, :read_incident_management_oncall_schedule] }
+
+      it 'returns the created schedule', :aggregate_failures do
+        request
+
+        expect_graphql_errors_to_be_empty
+        expect(mutation_response.dig('oncallSchedule', 'name')).to eq('New on-call schedule')
+      end
+    end
+
+    context 'with only create_oncall_schedule' do
+      let(:permissions) { [:create_oncall_schedule] }
+
+      it 'creates the schedule without returning it', :aggregate_failures do
+        expect { request }.to change { project.incident_management_oncall_schedules.count }.by(1)
+
+        expect_graphql_errors_to_be_empty
+        expect(mutation_response['oncallSchedule']).to be_nil
+      end
+    end
   end
 
   it 'create a new on-call schedule' do

@@ -107,7 +107,9 @@ module Keeps
         ::HTTParty.post(
           ANTHROPIC_API,
           headers: {
-            'x-api-key' => token
+            'x-api-key' => token,
+            'anthropic-version' => '2023-06-01',
+            'content-type' => 'application/json'
           },
           body: {
             system: system,

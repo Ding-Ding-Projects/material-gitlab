@@ -13,12 +13,24 @@ module EE
       safe_format(message, repository_size_limit_link: repository_size_limit_link)
     end
 
+    override :group_general_settings_data
+    def group_general_settings_data(group)
+      can_edit_repository_size_limit = current_user.can_admin_all_resources? &&
+        License.feature_available?(:repository_size_limit)
+
+      super.merge(
+        can_edit_repository_size_limit: can_edit_repository_size_limit.to_s,
+        repository_size_limit_value: can_edit_repository_size_limit ? group.repository_size_limit.try(:to_mb) : nil,
+        repository_size_limit_lfs_enabled: group.lfs_enabled?.to_s
+      )
+    end
+
     override :subgroup_creation_data
     def subgroup_creation_data(group)
       super.merge({
         identity_verification_required: current_user.requires_identity_verification_to_create_group?(group).to_s,
         identity_verification_path: identity_verification_path,
-        enforce_top_level_group_limit: current_user.enforce_top_level_group_limit?.to_s
+        enforce_top_level_group_limit: ::Namespaces::TopLevelGroupLimit.reached?(current_user).to_s
       })
     end
 
@@ -26,6 +38,19 @@ module EE
       ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions) &&
         group.root? &&
         group.trial?
+    end
+
+    override :show_trial_first_steps_checklist?
+    def show_trial_first_steps_checklist?(group)
+      trial_first_steps_checklist_presenter(group).show_card?
+    end
+
+    def trial_first_steps_checklist_presenter(group)
+      ::GitlabSubscriptions::Trials::FirstStepsChecklistPresenter.new(group, user: current_user)
+    end
+
+    def group_page_retrial_card_presenter(group)
+      ::GitlabSubscriptions::Trials::GroupPageRetrialCardPresenter.new(group, user: current_user)
     end
 
     def show_discover_group_security?(group)
@@ -85,11 +110,11 @@ module EE
         are_experiment_settings_allowed: group.experiment_settings_allowed?.to_s,
         are_prompt_cache_settings_allowed: group.prompt_cache_settings_allowed?.to_s,
         duo_configuration_path: group_settings_gitlab_duo_configuration_index_path(group),
-        duo_governance_path: group_settings_gitlab_duo_governance_index_path(group),
+        duo_governance_path: group_automate_governance_path(group),
         are_duo_core_features_enabled: settings.duo_core_features_enabled.to_s,
         duo_remote_flows_availability: settings.duo_remote_flows_availability.to_s,
         duo_foundational_flows_availability: settings.duo_foundational_flows_availability.to_s,
-        model_switching_enabled: can?(current_user, :admin_group_model_selection, group).to_s,
+        model_switching_enabled: can?(current_user, :read_model_selection, group).to_s,
         model_switching_path: group_settings_gitlab_duo_model_selection_index_path(group),
         gitlab_credits_dashboard_path: gitlab_credits_dashboard_path(group),
         credits_generalization_ui: ::Feature.enabled?(:credits_generalization_ui, group).to_s
@@ -106,7 +131,7 @@ module EE
         is_free_namespace: group.has_free_or_no_subscription?.to_s,
         buy_subscription_path: group_billings_path(group),
         duo_page_path: group_settings_gitlab_duo_path(group)
-      }.merge(duo_pro_trial_link(group), active_duo_add_on_data(group), active_subscription_data(group))
+      }.merge(active_duo_add_on_data(group), active_subscription_data(group))
     end
 
     def active_subscription_data(group)
@@ -120,7 +145,7 @@ module EE
 
     def group_gitlab_subscription(group)
       strong_memoize(:group_gitlab_subscription) do
-        group.gitlab_subscription
+        group.actual_gitlab_subscription
       end
     end
 
@@ -149,16 +174,16 @@ module EE
       case tab
       when :seats
         License.feature_available?(:seat_usage_quotas)
-      when :code_suggestions
-        show_gitlab_duo_settings_app?(group)
       when :pipelines
-        Ability.allowed?(current_user, :admin_ci_minutes, group) &&
+        Ability.allowed?(current_user, :read_compute_minutes, group) &&
           License.feature_available?(:pipelines_usage_quotas)
       when :transfer
         ::Feature.enabled?(:data_transfer_monitoring, group) &&
           License.feature_available?(:transfer_usage_quotas)
       when :pages
         group.root_ancestor == group && License.feature_available?(:pages_multiple_versions)
+      when :requests
+        ::Feature.enabled?(:rate_limit_usage_tab, group)
       else
         false
       end
@@ -203,15 +228,6 @@ module EE
     SUBSCRIPTION_GRACE_PERIOD = 14.days
     private_constant :SUBSCRIPTION_GRACE_PERIOD
 
-    def duo_pro_trial_link(group)
-      if GitlabSubscriptions::DuoPro.no_add_on_purchase_for_namespace?(group) &&
-          GitlabSubscriptions::DuoPro.namespace_eligible?(group)
-        return { duo_pro_trial_href: new_trials_duo_pro_path(namespace_id: group.id) }
-      end
-
-      {}
-    end
-
     def gitlab_credits_dashboard_available?(group)
       return false unless ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
 
@@ -219,7 +235,14 @@ module EE
     end
 
     def gitlab_credits_dashboard_path(group)
-      return if ::Feature.enabled?(:hide_gitlab_credits_page, group) && group.plan_name_for_upgrading == ::Plan::FREE
+      if group.organization_billing_namespace
+        return ::GitlabSubscriptions::OrganizationCreditsDashboard.path_for(group, current_user) ||
+            group_settings_gitlab_credits_dashboard_index_path(group)
+      end
+
+      return if ::Feature.enabled?(:hide_gitlab_credits_page, group) &&
+        group.plan_name_for_upgrading == ::GitlabSubscriptions::SystemDefined::Plan::FREE
+
       return unless gitlab_credits_dashboard_available?(group)
 
       group_settings_gitlab_credits_dashboard_index_path(group)

@@ -6,6 +6,7 @@ import unlinkSecurityPolicyProject from '../../graphql/mutations/unlink_security
 import SppSelector from './spp_selector.vue';
 
 export default {
+  name: 'ProjectModal',
   i18n: {
     modal: {
       header: s__('SecurityOrchestration|Select security policy project'),
@@ -26,15 +27,6 @@ export default {
         'SecurityOrchestration|An error occurred unassigning your security policy project',
       ),
     },
-    unlinkButtonLabel: s__('SecurityOrchestration|Unlink project'),
-    unlinkWarning: s__(
-      'SecurityOrchestration|Unlinking a security policy project will stop enforcing all policies from the linked project on this namespace. The policy project and its policies will not be deleted. Save to confirm this action.',
-    ),
-    disabledWarning: s__('SecurityOrchestration|Only owners can update Security Policy Project'),
-    description: s__(
-      'SecurityOrchestration|Select a project to store your security policies in. %{linkStart}More information.%{linkEnd}',
-    ),
-    emptyPlaceholder: s__('SecurityOrchestration|Choose a project'),
   },
   components: {
     GlAlert,
@@ -45,13 +37,13 @@ export default {
     GlToggle,
     SppSelector,
   },
-  inject: [
-    'disableSecurityPolicyProject',
-    'documentationPath',
-    'namespacePath',
-    'assignedPolicyProject',
-  ],
+  inject: ['documentationPath', 'namespacePath', 'assignedPolicyProject'],
   props: {
+    disableSecurityPolicyProject: {
+      type: Boolean,
+      required: false,
+      default: true,
+    },
     visible: {
       type: Boolean,
       required: false,
@@ -76,6 +68,10 @@ export default {
   computed: {
     selectedProjectId() {
       return this.selectedProject?.id || '';
+    },
+    canUnlink() {
+      // Unlinking needs only the namespace, so a project the user cannot read can still be unlinked.
+      return Boolean(this.selectedProjectId || this.selectedProject?.linkedButUnreadable);
     },
     isModalOkButtonDisabled() {
       if (this.shouldShowUnlinkWarning) {
@@ -215,7 +211,7 @@ export default {
         variant="warning"
         :dismissible="false"
       >
-        {{ $options.i18n.disabledWarning }}
+        {{ s__('SecurityOrchestration|Only owners can update Security Policy Project') }}
       </gl-alert>
       <gl-alert
         v-if="shouldShowUnlinkWarning"
@@ -223,7 +219,11 @@ export default {
         variant="warning"
         :dismissible="false"
       >
-        {{ $options.i18n.unlinkWarning }}
+        {{
+          s__(
+            'SecurityOrchestration|Unlinking a security policy project will stop enforcing all policies from the linked project on this namespace. The policy project and its policies will not be deleted. Save to confirm this action.',
+          )
+        }}
       </gl-alert>
       <div>
         <h5>{{ $options.i18n.modal.subheader }}</h5>
@@ -248,11 +248,11 @@ export default {
           @project-clicked="setSelectedProject"
         />
         <gl-button
-          v-if="selectedProjectId"
+          v-if="canUnlink"
           icon="remove"
           class="gl-ml-3"
           data-testid="unlink-button"
-          :aria-label="$options.i18n.unlinkButtonLabel"
+          :aria-label="s__('SecurityOrchestration|Unlink project')"
           @click="confirmUnlink"
         />
       </div>

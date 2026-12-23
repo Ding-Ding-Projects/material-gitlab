@@ -10,7 +10,7 @@ RSpec.describe 'profiles/accounts/_designated_account_manager.html.haml', featur
     end
 
     it 'renders the `Add account manager` button' do
-      expect(rendered).to have_css("button[type='button']", text: s_('Profiles|Add account manager'))
+      expect(rendered).to have_button(s_('Profiles|Add account manager'), type: 'button')
     end
 
     it 'has the correct form action' do
@@ -25,7 +25,7 @@ RSpec.describe 'profiles/accounts/_designated_account_manager.html.haml', featur
     end
 
     it 'has a submit button with correct text' do
-      expect(rendered).to have_css("button[type='submit']", text: s_('Profiles|Add account manager'))
+      expect(rendered).to have_button(s_('Profiles|Add account manager'), type: 'submit')
     end
 
     it 'contains no account manager' do
@@ -43,7 +43,7 @@ RSpec.describe 'profiles/accounts/_designated_account_manager.html.haml', featur
     end
 
     it "doesn't render the `Add account manager` button" do
-      expect(rendered).to have_no_selector("button[type='button']", text: s_('Profiles|Add account manager'))
+      expect(rendered).to have_no_button(s_('Profiles|Add account manager'), type: 'button')
     end
 
     it 'has the correct form action' do
@@ -60,7 +60,7 @@ RSpec.describe 'profiles/accounts/_designated_account_manager.html.haml', featur
     end
 
     it 'has a submit button with correct text' do
-      expect(rendered).to have_css("button[type='submit']", text: s_('Profiles|Update account manager'))
+      expect(rendered).to have_button(s_('Profiles|Update account manager'), type: 'submit')
     end
 
     it 'contains a table with an edit and delete buttons' do

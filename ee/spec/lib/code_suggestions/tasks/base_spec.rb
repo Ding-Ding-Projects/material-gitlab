@@ -28,14 +28,22 @@ RSpec.describe CodeSuggestions::Tasks::Base, feature_category: :code_suggestions
   end
 
   describe '#prompt_request_params' do
-    it 'raises NotImplementedError' do
-      expect { klass.new(current_user: user).prompt_request_params }.to raise_error(NotImplementedError)
+    it 'raises Gitlab::AbstractMethodError' do
+      expect { klass.new(current_user: user).prompt_request_params }.to raise_error(Gitlab::AbstractMethodError)
     end
   end
 
   describe '#endpoint' do
-    it 'raises NotImplementedError' do
-      expect { klass.new(current_user: user).endpoint }.to raise_error(NotImplementedError)
+    it 'raises Gitlab::AbstractMethodError' do
+      expect { klass.new(current_user: user).endpoint }.to raise_error(Gitlab::AbstractMethodError)
+    end
+  end
+
+  describe '#model_details' do
+    it 'raises Gitlab::AbstractMethodError' do
+      task = Class.new(described_class).new(current_user: user)
+
+      expect { task.feature_disabled? }.to raise_error(Gitlab::AbstractMethodError)
     end
   end
 
@@ -67,12 +75,8 @@ RSpec.describe CodeSuggestions::Tasks::Base, feature_category: :code_suggestions
     end
   end
 
-  describe '#vendored?' do
+  describe '#vendored?', :saas_gitlab_com_subscriptions do
     subject(:vendored?) { klass.new(current_user: user).vendored? }
-
-    before do
-      stub_saas_features(gitlab_com_subscriptions: true)
-    end
 
     it 'returns false' do
       expect(vendored?).to be(false)

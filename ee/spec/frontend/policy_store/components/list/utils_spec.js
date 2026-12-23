@@ -1,4 +1,5 @@
 import {
+  modeDescription,
   modeLabel,
   modeVariant,
   statusLabel,
@@ -18,9 +19,16 @@ describe('policy store list utils', () => {
       expect(modeVariant(mode)).toBe(variant);
     });
 
-    it('falls back to the raw value and neutral variant for unknown modes', () => {
+    it('describes a known mode', () => {
+      expect(modeDescription('warn')).toBe(
+        "People and agents see what the policy requires, and aren't stopped.",
+      );
+    });
+
+    it('falls back to the raw value, neutral variant and no description for unknown modes', () => {
       expect(modeLabel('unknown')).toBe('unknown');
       expect(modeVariant('unknown')).toBe('neutral');
+      expect(modeDescription('unknown')).toBe('');
     });
   });
 

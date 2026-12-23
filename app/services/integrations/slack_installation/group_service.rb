@@ -27,7 +27,7 @@ module Integrations
       end
 
       def authorized?
-        current_user.can?(:admin_group, group)
+        Ability.allowed?(current_user, :update_integration, group)
       end
 
       def find_or_create_integration!
@@ -36,3 +36,5 @@ module Integrations
     end
   end
 end
+
+Integrations::SlackInstallation::GroupService.prepend_mod

@@ -92,19 +92,21 @@ describe('SignUpArkoseApp', () => {
     expect(input.element.value).toBe('');
   });
 
-  it('shows the challenge container when Arkose Labs calls `onShown`', async () => {
-    expect(findChallengeContainer().isVisible()).toBe(false);
+  describe('when Arkose Labs calls `onShown`', () => {
+    it('shows the challenge container', async () => {
+      expect(findChallengeContainer().isVisible()).toBe(false);
 
-    onShown();
-    await nextTick();
+      onShown();
+      await nextTick();
 
-    expect(findChallengeContainer().isVisible()).toBe(true);
-  });
+      expect(findChallengeContainer().isVisible()).toBe(true);
+    });
 
-  it('sets arkoseState.iframeShown when onShown is called', () => {
-    onShown();
+    it('sets arkoseState.iframeShown', () => {
+      onShown();
 
-    expect(arkoseState.iframeShown).toBe(true);
+      expect(arkoseState.iframeShown).toBe(true);
+    });
   });
 
   describe('when Arkose Labs calls onCompleted', () => {
@@ -170,16 +172,18 @@ describe('SignUpArkoseApp', () => {
         expect(arkoseState.awaitingToken).toBe(false);
       });
 
-      it('auto-submits when token arrives before timeout', async () => {
-        onCompleted(MOCK_ARKOSE_RESPONSE);
-        await waitForPromises();
+      describe('when token arrives before timeout', () => {
+        it('auto-submits', async () => {
+          onCompleted(MOCK_ARKOSE_RESPONSE);
+          await waitForPromises();
 
-        expect(mockSubmitEvent.target.submit).toHaveBeenCalled();
-        expect(createAlert).not.toHaveBeenCalled();
-        // It is expected that the loading spinner on the button remains until the redirect happens.
-        // Otherwise users would see a clickable button after the token arrived, but before the
-        // redirect succeeded.
-        expect(arkoseState.awaitingToken).toBe(true);
+          expect(mockSubmitEvent.target.submit).toHaveBeenCalled();
+          expect(createAlert).not.toHaveBeenCalled();
+          // It is expected that the loading spinner on the button remains until the redirect happens.
+          // Otherwise users would see a clickable button after the token arrived, but before the
+          // redirect succeeded.
+          expect(arkoseState.awaitingToken).toBe(true);
+        });
       });
 
       it('does not show error if token arrives before timeout', async () => {
@@ -191,12 +195,14 @@ describe('SignUpArkoseApp', () => {
         expect(createAlert).not.toHaveBeenCalled();
       });
 
-      it('auto-submits when challenge is bypassed during wait', async () => {
-        onError(new Error());
-        await waitForPromises();
+      describe('when challenge is bypassed during wait', () => {
+        it('auto-submits', async () => {
+          onError(new Error());
+          await waitForPromises();
 
-        expect(mockSubmitEvent.target.submit).toHaveBeenCalled();
-        expect(createAlert).not.toHaveBeenCalled();
+          expect(mockSubmitEvent.target.submit).toHaveBeenCalled();
+          expect(createAlert).not.toHaveBeenCalled();
+        });
       });
 
       it('clears previous timeout on repeated submit', async () => {

@@ -15,8 +15,8 @@ RSpec.describe Gitlab::GithubImport::Importer::PullRequests::ReviewRequestImport
   let_it_be(:reviewer) { create(:user, username: 'alice') }
   let_it_be(:source_user) { generate_source_user(project, 1, placeholder_user: create(:user, :placeholder)) }
 
-  let(:client) { instance_double('Gitlab::GithubImport::Client') }
-  let(:merge_request) { create(:merge_request) }
+  let(:client) { instance_double(Gitlab::GithubImport::Client) }
+  let(:merge_request) { create(:merge_request, :skip_diff_creation) }
   let(:review_request) do
     Gitlab::GithubImport::Representation::PullRequests::ReviewRequests.from_json_hash(
       merge_request_id: merge_request.id,
@@ -79,27 +79,6 @@ RSpec.describe Gitlab::GithubImport::Importer::PullRequests::ReviewRequestImport
 
       expect(merge_request.reviewers.size).to eq(1)
       expect(merge_request.reviewers.last.id).to eq(user_namespace.owner_id)
-    end
-  end
-
-  context 'when user contribution mapping is disabled' do
-    before do
-      project.build_or_assign_import_data(data: { user_contribution_mapping_enabled: false }).save!
-      allow_next_instance_of(Gitlab::GithubImport::UserFinder) do |finder|
-        allow(finder).to receive(:find).with(1, reviewer.username).and_return(reviewer.id)
-        allow(finder).to receive(:find).with(2, 'foo').and_return(nil)
-      end
-    end
-
-    it 'imports unique merge request reviewers that were found' do
-      expect { 2.times { importer.execute } }.not_to raise_error
-
-      expect(merge_request.reviewers.size).to eq(1)
-      expect(merge_request.reviewers.first.id).to eq reviewer.id
-    end
-
-    it 'does not push any placeholder references' do
-      expect(user_references).to be_empty
     end
   end
 end

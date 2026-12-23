@@ -42,22 +42,32 @@ describe('Alert Details Sidebar Status', () => {
   });
 
   describe('updating the alert status', () => {
-    it('ensures dropdown is hidden when loading', async () => {
-      createComponent({
-        data: { alert: mockAlert },
+    describe('when loading', () => {
+      beforeEach(async () => {
+        createComponent({
+          data: { alert: mockAlert },
+        });
+        findAlertStatus().vm.$emit('handle-updating', true);
+        await nextTick();
       });
-      findAlertStatus().vm.$emit('handle-updating', true);
-      await nextTick();
-      expect(findStatusLoadingIcon().exists()).toBe(true);
+
+      it('ensures dropdown is hidden', () => {
+        expect(findStatusLoadingIcon().exists()).toBe(true);
+      });
     });
 
-    it('stops updating when the request fails', () => {
-      createComponent({
-        data: { alert: mockAlert },
+    describe('when the request fails', () => {
+      beforeEach(() => {
+        createComponent({
+          data: { alert: mockAlert },
+        });
+        findAlertStatus().vm.$emit('handle-updating', false);
       });
-      findAlertStatus().vm.$emit('handle-updating', false);
-      expect(findStatusLoadingIcon().exists()).toBe(false);
-      expect(findStatus().text()).toBe('Triggered');
+
+      it('stops updating', () => {
+        expect(findStatusLoadingIcon().exists()).toBe(false);
+        expect(findStatus().text()).toBe('Triggered');
+      });
     });
 
     it('renders default translated statuses', () => {
@@ -65,10 +75,12 @@ describe('Alert Details Sidebar Status', () => {
       expect(findStatus().text()).toBe('Triggered');
     });
 
-    it('emits "alert-update" when the status has been updated', () => {
-      expect(wrapper.emitted('alert-update')).toBeUndefined();
-      findAlertStatus().vm.$emit('handle-updating');
-      expect(wrapper.emitted('alert-update')).toEqual([[]]);
+    describe('when the status has been updated', () => {
+      it('emits "alert-update"', () => {
+        expect(wrapper.emitted('alert-update')).toBeUndefined();
+        findAlertStatus().vm.$emit('handle-updating');
+        expect(wrapper.emitted('alert-update')).toEqual([[]]);
+      });
     });
 
     it('renders translated statuses', () => {

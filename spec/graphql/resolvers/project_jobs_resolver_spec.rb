@@ -122,6 +122,61 @@ RSpec.describe Resolvers::ProjectJobsResolver, feature_category: :continuous_int
         end
       end
 
+      context 'when filtering by artifacts' do
+        let_it_be(:successful_build_archive) { create(:ci_job_artifact, :archive, job: successful_build) }
+        let_it_be(:successful_build_trace) { create(:ci_job_artifact, :trace, job: successful_build) }
+        let_it_be(:failed_build_artifact) { create(:ci_job_artifact, job: failed_build) }
+        let_it_be(:pending_build_artifact) { create(:ci_job_artifact, job: pending_build) }
+
+        def execute_page(after)
+          jobs_args = { with_artifacts: true, statuses: [:SUCCESS, :FAILED], first: 1, after: after }.compact
+          query = graphql_query_for(
+            :project,
+            { full_path: project.full_path },
+            query_graphql_field('jobs', jobs_args, 'nodes { id } pageInfo { endCursor hasNextPage }')
+          )
+          graphql_response = GitlabSchema.execute(query, context: { current_user: current_user })
+
+          graphql_dig_at(graphql_response, 'data', 'project', 'jobs')
+        end
+
+        shared_examples 'filters jobs by artifacts' do
+          context 'with withArtifacts argument' do
+            let(:args) { { with_artifacts: true } }
+
+            it 'returns each job with artifacts once' do
+              expect(resolve_jobs(args).to_a).to match_array([pending_build, failed_build, successful_build])
+            end
+          end
+
+          context 'with statuses and sources' do
+            let_it_be(:successful_build_source) { create(:ci_build_source, job: successful_build, source: 'trigger') }
+            let_it_be(:successful_build_two_source) do
+              create(:ci_build_source, job: successful_build_two, source: 'trigger')
+            end
+
+            let(:args) do
+              { with_artifacts: true, sources: %w[trigger],
+                statuses: [Types::Ci::JobStatusEnum.coerce_isolated_input('SUCCESS')] }
+            end
+
+            it { is_expected.to contain_exactly(successful_build) }
+          end
+
+          it 'paginates with keyset cursors in descending ID order' do
+            first_page = execute_page(nil)
+            second_page = execute_page(first_page.dig('pageInfo', 'endCursor'))
+
+            expect(first_page['nodes']).to match([a_graphql_entity_for(failed_build)])
+            expect(first_page.dig('pageInfo', 'hasNextPage')).to be(true)
+            expect(second_page['nodes']).to match([a_graphql_entity_for(successful_build)])
+            expect(second_page.dig('pageInfo', 'hasNextPage')).to be(false)
+          end
+        end
+
+        it_behaves_like 'filters jobs by artifacts'
+      end
+
       context 'when filtering by job kind' do
         context 'when filtering for bridge jobs' do
           let(:args) { { kind: 'BRIDGE' } }
@@ -133,6 +188,24 @@ RSpec.describe Resolvers::ProjectJobsResolver, feature_category: :continuous_int
           let(:args) { { kind: 'BUILD' } }
 
           it { is_expected.to contain_exactly(successful_build, successful_build_two, failed_build, pending_build) }
+        end
+
+        context 'when filtering for bridge jobs by name' do
+          let(:args) { { kind: 'BRIDGE', name: 'Bridge' } }
+
+          it 'returns an argument error' do
+            expect_graphql_error_to_be_created(
+              Gitlab::Graphql::Errors::ArgumentError, 'Filtering by name is not supported for trigger jobs.'
+            ) do
+              resolve_jobs(args)
+            end
+          end
+        end
+
+        context 'when filtering for build jobs by name' do
+          let(:args) { { kind: 'BUILD', name: 'Three' } }
+
+          it { is_expected.to contain_exactly(failed_build, pending_build) }
         end
 
         context 'without kind argument' do

@@ -157,7 +157,7 @@ RSpec.describe API::Experiments, feature_category: :acquisition do
             # because some reporting is done (incorrectly) based on the index
             # of this context.
             expect(contexts[1].to_json).to include({
-              schema: 'iglu:com.gitlab/gitlab_experiment/jsonschema/1-0-0',
+              schema: 'iglu:com.gitlab/gitlab_experiment/jsonschema/1-0-3',
               data: {
                 experiment: 'null_hypothesis',
                 key: anything,
@@ -415,14 +415,11 @@ RSpec.describe API::Experiments, feature_category: :acquisition do
           group.add_developer(user)
         end
 
-        context 'with a granular personal access token' do
-          let(:pat) { create(:granular_pat, user: user) }
-
-          it 'denies access because the endpoint defers granular token authorization' do
+        it_behaves_like 'authorizing granular token permissions', :create_experiment_assignment do
+          let(:boundary_object) { :instance }
+          let(:request) do
             post api("/experiments/#{experiment_name}/assignments", personal_access_token: pat),
               params: { variant: 'candidate', context: { user: target_user.username } }
-
-            expect(response).to have_gitlab_http_status(:forbidden)
           end
         end
 
@@ -500,14 +497,11 @@ RSpec.describe API::Experiments, feature_category: :acquisition do
           group.add_developer(user)
         end
 
-        context 'with a granular personal access token' do
-          let(:pat) { create(:granular_pat, user: user) }
-
-          it 'denies access because the endpoint defers granular token authorization' do
+        it_behaves_like 'authorizing granular token permissions', :delete_experiment_assignment do
+          let(:boundary_object) { :instance }
+          let(:request) do
             delete api("/experiments/#{experiment_name}/assignments", personal_access_token: pat),
               params: { context: { user: target_user.username } }
-
-            expect(response).to have_gitlab_http_status(:forbidden)
           end
         end
 

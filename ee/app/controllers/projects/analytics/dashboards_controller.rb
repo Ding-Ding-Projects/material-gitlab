@@ -4,12 +4,14 @@ module Projects
   module Analytics
     class DashboardsController < Projects::ApplicationController
       include ProductAnalyticsTracking
+      include ::Analytics::RedirectToExploreDashboard
 
-      feature_category :product_analytics
+      feature_category :custom_dashboards_foundation
 
       before_action :dashboards_enabled!, only: [:index]
       before_action :authorize_read_customizable_dashboards!
       before_action :authorize_read_project_level_analytics_dashboard!
+      before_action :redirect_to_explore_dashboard, only: [:index]
       before_action do
         [:read_dora4_analytics, :read_cycle_analytics, :read_security_resource].each do |ability|
           push_frontend_ability(ability: ability, resource: project, user: current_user)
@@ -32,7 +34,11 @@ module Projects
       end
 
       def viewing_single_dashboard?
-        params[:vueroute].present?
+        vueroute_param.present?
+      end
+
+      def dashboards_container
+        project
       end
 
       def track_usage

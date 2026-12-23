@@ -18,10 +18,23 @@ module EE
               to: ::MergeRequests::OverrideRequestedChangesStateEvent
             store.subscribe ::MergeRequests::ProcessAutoMergeFromEventWorker, to: ::MergeRequests::ApprovedEvent
             store.subscribe ::MergeRequests::ProcessAutoMergeFromEventWorker,
-              to: ::MergeRequests::ViolationsUpdatedEvent
+              to: ::MergeRequests::ViolationsUpdatedEvent,
+              if: ->(event) { ::MergeRequests::ProcessAutoMergeFromEventWorker.dispatch?(event) }
+            store.subscribe ::MergeRequests::ProcessAutoMergeFromEventWorker,
+              to: ::MergeRequests::CoverageCheckPassedCloudEvent,
+              if: ->(event) { ::MergeRequests::ProcessAutoMergeFromEventWorker.dispatch?(event) }
             store.subscribe ::MergeRequests::RemoveUserApprovalRulesWorker,
               to: ::ProjectAuthorizations::AuthorizationsRemovedEvent
             store.subscribe ::MergeRequests::ProcessMergeAuditEventWorker, to: ::MergeRequests::MergedEvent
+            store.subscribe ::MergeRequests::CleanupAiSuggestedReviewersWorker,
+              to: ::MergeRequests::MergedEvent,
+              if: ->(event) { ::MergeRequests::CleanupAiSuggestedReviewersWorker.dispatch?(event) }
+            store.subscribe ::MergeRequests::CleanupAiSuggestedReviewersWorker,
+              to: ::MergeRequests::ClosedEvent,
+              if: ->(event) { ::MergeRequests::CleanupAiSuggestedReviewersWorker.dispatch?(event) }
+            store.subscribe ::MergeRequests::RiskAssessments::StoreFinalWorker,
+              to: ::MergeRequests::MergedEvent,
+              if: ->(event) { ::MergeRequests::RiskAssessments::StoreFinalWorker.dispatch?(event) }
           end
         end
       end

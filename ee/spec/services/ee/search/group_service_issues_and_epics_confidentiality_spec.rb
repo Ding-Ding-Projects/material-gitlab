@@ -14,6 +14,7 @@ RSpec.describe Search::GroupService, '#confidentiality', feature_category: :glob
 
     let_it_be_with_refind(:group) { create(:group) }
     let_it_be_with_refind(:project) { create(:project, group: group) }
+    let_it_be_with_reload(:shared_with_group) { create(:group) }
 
     let(:projects) { [project] }
     let(:search_level) { group }
@@ -33,8 +34,10 @@ RSpec.describe Search::GroupService, '#confidentiality', feature_category: :glob
         create(:work_item, :confidential, title: term, project: project)
       end
 
-      where(:project_level, :feature_access_level, :membership, :admin_mode, :expected_count) do
-        confidentiality_table_for_work_item_access
+      include_context 'with search visibility users'
+
+      where(:project_level, :feature_access_level, :access_cases) do
+        access_cases_by_setting(confidentiality_table_for_work_item_access)
       end
 
       with_them do
@@ -61,8 +64,10 @@ RSpec.describe Search::GroupService, '#confidentiality', feature_category: :glob
         create(:work_item, :confidential, :group_level, :epic_with_legacy_epic, namespace: group, title: term)
       end
 
-      where(:project_level, :feature_access_level, :membership, :admin_mode, :expected_count) do
-        confidentiality_table_for_work_item_access
+      include_context 'with search visibility users'
+
+      where(:project_level, :feature_access_level, :access_cases) do
+        access_cases_by_setting(confidentiality_table_for_work_item_access)
       end
 
       with_them do

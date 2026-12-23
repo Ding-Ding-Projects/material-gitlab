@@ -9,7 +9,7 @@ module Gitlab
             @expressions = Array(expressions)
           end
 
-          def satisfied_by?(pipeline, context)
+          def satisfied_by?(_pipeline, context)
             variables = context.variables_hash
 
             statements = @expressions.map do |statement|

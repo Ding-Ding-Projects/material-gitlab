@@ -46,13 +46,11 @@ table_size: small
 | `milestone`                     | String        | yes         | The milestone that introduced this table. |
 | `gitlab_schema`                 | String        | yes         | GitLab schema name. |
 | `notes`                         | String        | no          | Use for comments, as Psych cannot parse YAML comments. |
-| `table_size`                    | String        | yes         | Classification of current table size on GitLab.com. <sup>1</sup> The size includes indexes. For partitioned tables, the size is the size of the largest partition. Valid options are `unknown`, `small` (< 10 GB), `medium` (< 50 GB), `large` (< 100 GB), `over_limit` (above 100 GB). |
+| `table_size`                    | String        | yes         | Classification of current table size on GitLab.com.[^new-table-size] The size includes indexes. For partitioned tables, the size is the size of the largest partition. Valid options are `unknown`, `small` (< 10 GB), `medium` (< 50 GB), `large` (< 100 GB), `over_limit` (above 100 GB). |
 | `sharding_key`                  | Hash          | conditional | Identifies the column used to relate the table to an organization. Only set when the column has a `NOT NULL` constraint. See [Sharding key fields](#sharding-key-fields). |
 | `desired_sharding_key`          | Hash          | conditional | Identifies the intended sharding key column when it exists but doesn't have a `NOT NULL` constraint yet. See [Sharding key fields](#sharding-key-fields). |
 
-**Footnotes**:
-
-1. New tables are usually `small` by default as they contain no data. This attribute is updated automatically monthly.
+[^new-table-size]: New tables are usually `small` by default as they contain no data. This attribute is updated automatically monthly.
 
 ### Process
 
@@ -67,6 +65,16 @@ When adding a table, you should:
    - `gitlab_geo` table: `ee/db/geo/docs/`
 1. Name the file `<table_name>.yml`, and include as much information as you know about the table.
 1. Include this file in the commit with the migration that creates the table.
+1. Add a seed fixture in `db/fixtures/development/` that creates at least one row. The fixture can
+   call your factory, but a `spec/factories/` entry on its own is not enough because nothing invokes
+   it during seeding. Without seed data the table is empty in the dump used by
+   [`db:migrate:multi-version-upgrade`](dbmigrate_multi_version_upgrade_job.md), so migrations
+   touching the table are never exercised, and the `run-dev-fixtures-ee` job fails.
+1. Cover the value shapes that can break a later migration, not only one row.
+   A nullable column needs a null and a value, and a text column needs an empty string.
+   Seed your database, then run `bundle exec rake "gitlab:seed:value_class_report[<table_name>]"`.
+   The task lists each column that still misses a value class,
+   with the value classes the column covers and the ones still missing.
 
 ## Dropping tables
 
@@ -167,6 +175,6 @@ For detailed instructions on adding sharding keys to tables, see the [sharding g
 
 ## Organization transfer support
 
-Tables sharded by `organization_id` must be properly handled when transferring users or groups between organizations. Transfer support status is tracked in a dedicated registry file at `config/organizations/transfer_support.yml`, separate from the database dictionary.
+Tables with an `organization_id` column must be properly handled when transferring users or groups between organizations. Transfer support status is tracked in a dedicated registry file at `config/organizations/transfer_support.yml`, separate from the database dictionary.
 
 For details on status values and how to register transfer support for your table, see the [organization sharding guide](../organization/sharding/_index.md#add-transfer-service-support).

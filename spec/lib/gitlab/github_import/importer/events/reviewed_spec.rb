@@ -16,7 +16,7 @@ RSpec.describe Gitlab::GithubImport::Importer::Events::Reviewed, feature_categor
 
   let_it_be(:source_user) { generate_source_user(project, 1000) }
 
-  let(:client) { instance_double('Gitlab::GithubImport::Client') }
+  let(:client) { instance_double(Gitlab::GithubImport::Client) }
   let(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
 
   let(:issue_event) do

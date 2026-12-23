@@ -37,7 +37,7 @@ export default {
         versions.push({
           id: 'context-commits',
           href: this.contextCommits.href,
-          versionName: this.$options.i18n.previouslyMergedCommits,
+          versionName: __('previously merged commits'),
           commitsText: this.formatContextCommitsText(this.contextCommits.commits_count),
           selected: this.contextCommits.selected,
           addDivider: this.sourceVersions.length > 0,
@@ -45,6 +45,9 @@ export default {
       }
 
       return versions;
+    },
+    hasVersions() {
+      return this.formattedSourceVersions.length > 0 && this.formattedTargetVersions.length > 0;
     },
     isViewingContextCommits() {
       return Boolean(this.contextCommits?.selected);
@@ -108,19 +111,17 @@ export default {
       return n__('%d commit', '%d commits', count);
     },
   },
-  i18n: {
-    compareMessage: s__(
-      'MergeRequest|%{targetStart}Compare%{targetEnd} %{sourceStart}and%{sourceEnd}',
-    ),
-    showLatestVersion: __('Show latest version'),
-    previouslyMergedCommits: __('previously merged commits'),
-  },
 };
 </script>
 
 <template>
-  <div class="gl-max-w-[max-content] gl-flex-1 gl-py-2 @sm/panel:gl-flex @sm/panel:gl-items-center">
-    <gl-sprintf :message="$options.i18n.compareMessage">
+  <div
+    v-if="hasVersions"
+    class="gl-max-w-[max-content] gl-flex-1 gl-py-2 @sm/panel:gl-flex @sm/panel:gl-items-center"
+  >
+    <gl-sprintf
+      :message="s__('MergeRequest|%{targetStart}Compare%{targetEnd} %{sourceStart}and%{sourceEnd}')"
+    >
       <template #target="{ content }">
         <span class="gl-inline-flex gl-items-center gl-whitespace-nowrap">
           {{ content }}
@@ -153,7 +154,7 @@ export default {
       class="gl-ml-3 gl-shrink-0"
       data-testid="show-latest-version-button"
     >
-      {{ $options.i18n.showLatestVersion }}
+      {{ __('Show latest version') }}
     </gl-button>
   </div>
 </template>

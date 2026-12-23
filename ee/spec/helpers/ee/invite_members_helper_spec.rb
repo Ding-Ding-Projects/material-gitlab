@@ -91,7 +91,7 @@ RSpec.describe EE::InviteMembersHelper, feature_category: :groups_and_projects d
     end
 
     context 'when applying the free user cap is not valid' do
-      let!(:group) { create(:group_with_plan, :private, plan: :default_plan) }
+      let_it_be_with_reload(:group) { create(:group_with_plan, :private, plan: :default_plan) }
 
       it 'does not include users limit notification data' do
         expect(helper.common_invite_modal_dataset(project)).not_to have_key(:users_limit_dataset)
@@ -125,7 +125,7 @@ RSpec.describe EE::InviteMembersHelper, feature_category: :groups_and_projects d
     end
 
     context 'when applying the free user cap is valid' do
-      let!(:group) { create(:group_with_plan, :private, plan: :free_plan) }
+      let_it_be_with_reload(:group) { create(:group_with_plan, :private, plan: :free_plan) }
 
       let(:expected_alert_data) do
         {
@@ -234,6 +234,31 @@ RSpec.describe EE::InviteMembersHelper, feature_category: :groups_and_projects d
       it 'does not include users limit notification data' do
         expect(helper.common_invite_modal_dataset(project))
           .to include(manage_member_roles_path: admin_application_settings_roles_and_permissions_path)
+      end
+    end
+
+    describe 'including seat_assignment_model_enabled' do
+      before do
+        allow(::GitlabSubscriptions::SeatAssignmentModel)
+          .to receive(:enabled?).with(project).and_return(enabled)
+      end
+
+      context 'when the seat assignment model is enabled' do
+        let(:enabled) { true }
+
+        it 'is the string true' do
+          expect(helper.common_invite_modal_dataset(project))
+            .to include(seat_assignment_model_enabled: 'true')
+        end
+      end
+
+      context 'when the seat assignment model is disabled' do
+        let(:enabled) { false }
+
+        it 'is the string false' do
+          expect(helper.common_invite_modal_dataset(project))
+            .to include(seat_assignment_model_enabled: 'false')
+        end
       end
     end
   end

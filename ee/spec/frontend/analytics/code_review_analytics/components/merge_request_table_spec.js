@@ -38,7 +38,8 @@ describe('MergeRequestTable component', () => {
 
   const findTable = () => wrapper.findComponent(GlTableLite);
   const findTableRow = (index) => findTable().findAll('tbody tr').at(index);
-  const findReviewTimeCol = (rowIndex) => findTableRow(rowIndex).findAll('td').at(1);
+  const findMrDetailsCol = (rowIndex) => findTableRow(rowIndex).find('th[scope="row"]');
+  const findReviewTimeCol = (rowIndex) => findTableRow(rowIndex).findAll('td').at(0);
 
   const updateMergeRequests = (index, attrs) =>
     mockMergeRequests.map((item, idx) => {
@@ -75,36 +76,59 @@ describe('MergeRequestTable component', () => {
         'Commits',
         'Line changes',
       ];
-      const headers = findTable().findAll('th');
+      const headers = findTable().findAll('thead th');
 
       expect(headers).toHaveLength(tableHeaders.length);
 
       tableHeaders.forEach((headerText, i) => expect(headers.at(i).text()).toEqual(headerText));
     });
 
+    it('renders the merge request cell as a row header', () => {
+      const rowHeader = findMrDetailsCol(0);
+
+      expect(rowHeader.exists()).toBe(true);
+      expect(rowHeader.text()).toContain(mockMergeRequests[0].title);
+    });
+
     describe('review time column', () => {
-      it('shows "days" when the review time is >= 24', () => {
-        bootstrap({ mergeRequests: updateMergeRequests(0, { review_time: 64 }) });
+      describe('when the review time is >= 24', () => {
+        beforeEach(() => {
+          bootstrap({ mergeRequests: updateMergeRequests(0, { review_time: 64 }) });
+        });
 
-        expect(findReviewTimeCol(0).text()).toBe('2 days');
+        it('shows "days"', () => {
+          expect(findReviewTimeCol(0).text()).toBe('2 days');
+        });
       });
 
-      it('shows "hours" when review time is < 24', () => {
-        bootstrap({ mergeRequests: updateMergeRequests(0, { review_time: 18 }) });
+      describe('when review time is < 24', () => {
+        beforeEach(() => {
+          bootstrap({ mergeRequests: updateMergeRequests(0, { review_time: 18 }) });
+        });
 
-        expect(findReviewTimeCol(0).text()).toBe('18 hours');
+        it('shows "hours"', () => {
+          expect(findReviewTimeCol(0).text()).toBe('18 hours');
+        });
       });
 
-      it('shows "< 1 hour" when review time is < 1', () => {
-        bootstrap({ mergeRequests: updateMergeRequests(0, { review_time: 0 }) });
+      describe('when review time is < 1', () => {
+        beforeEach(() => {
+          bootstrap({ mergeRequests: updateMergeRequests(0, { review_time: 0 }) });
+        });
 
-        expect(findReviewTimeCol(0).text()).toBe('< 1 hour');
+        it('shows "< 1 hour"', () => {
+          expect(findReviewTimeCol(0).text()).toBe('< 1 hour');
+        });
       });
 
-      it('shows "-" when review time is null', () => {
-        bootstrap({ mergeRequests: updateMergeRequests(0, { review_time: null }) });
+      describe('when review time is null', () => {
+        beforeEach(() => {
+          bootstrap({ mergeRequests: updateMergeRequests(0, { review_time: null }) });
+        });
 
-        expect(findReviewTimeCol(0).text()).toBe('–');
+        it('shows "-"', () => {
+          expect(findReviewTimeCol(0).text()).toBe('–');
+        });
       });
     });
   });

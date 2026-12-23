@@ -23,7 +23,8 @@ module Gitlab
           :cleanup_service,
           :apply_bfg_object_map_stream,
           build_object_map_enum(io),
-          timeout: GitalyClient.long_timeout
+          timeout: GitalyClient.long_timeout,
+          cancel_abandoned_stream: true
         )
         response.each(&blk)
       end
@@ -56,10 +57,13 @@ module Gitlab
           y << Gitaly::ApplyBfgObjectMapStreamRequest.new(repository: gitaly_repo)
 
           # Now stream the BFG object map file to gitaly in chunks
-          while data = io.read(RepositoryService::MAX_MSG_SIZE)
+          loop do
+            data = io.read(RepositoryService::MAX_MSG_SIZE)
+            break unless data
+
             y << Gitaly::ApplyBfgObjectMapStreamRequest.new(object_map: data)
 
-            break if io&.eof?
+            break if io.eof?
           end
         end
       end

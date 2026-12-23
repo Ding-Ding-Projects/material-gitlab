@@ -67,9 +67,7 @@ module EE
               return "Commit message must contain a DCO signoff"
             end
 
-            if !updated_from_web? && !push_rule.commit_signature_allowed?(commit)
-              return "Commit must be signed with a GPG key"
-            end
+            return "Commit must be signed" if !updated_from_web? && !push_rule.commit_signature_allowed?(commit)
 
             # Check whether author is a GitLab member
             member_error_message = check_member(commit)
@@ -121,9 +119,9 @@ module EE
               committer_is_current_user = committer == user_access.user
 
               if committer_is_current_user && !committer.verified_email?(committer_email)
-                return ERROR_MESSAGES[:committer_not_verified] % { committer_email: committer_email }
+                return format(ERROR_MESSAGES[:committer_not_verified], committer_email: committer_email)
               else
-                return ERROR_MESSAGES[:committer_not_allowed] % { committer_email: committer_email }
+                return format(ERROR_MESSAGES[:committer_not_allowed], committer_email: committer_email)
               end
             end
 

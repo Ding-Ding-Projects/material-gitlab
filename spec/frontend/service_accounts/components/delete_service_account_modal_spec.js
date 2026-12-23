@@ -20,7 +20,7 @@ describe('DeleteServiceAccountModal', () => {
 
   const createComponent = (props = { deleteType: 'soft' }) => {
     wrapper = mountExtended(DeleteServiceAccountModal, {
-      pinia,
+      global: { plugins: [pinia] },
       propsData: {
         name,
         ...props,
@@ -38,7 +38,7 @@ describe('DeleteServiceAccountModal', () => {
   const findInput = () => wrapper.findComponent(GlFormInput);
 
   describe('modal', () => {
-    it('emits cancel event when hidden', () => {
+    it('emits cancel event on hide', () => {
       createComponent();
       expect(wrapper.emitted('cancel')).toBeUndefined();
       findModal().vm.$emit('hide');
@@ -46,7 +46,7 @@ describe('DeleteServiceAccountModal', () => {
       expect(wrapper.emitted('cancel')).toBeDefined();
     });
 
-    it('emits cancel event when closed', () => {
+    it('emits cancel event on close', () => {
       createComponent();
       expect(wrapper.emitted('cancel')).toBeUndefined();
       findModal().vm.$emit('close');
@@ -112,7 +112,7 @@ describe('DeleteServiceAccountModal', () => {
         expect(findCancelButton().text()).toBe('Cancel');
       });
 
-      it('emits cancel event when clicked', () => {
+      it('emits cancel event on click', () => {
         expect(wrapper.emitted('cancel')).toBeUndefined();
         findCancelButton().trigger('click');
 
@@ -135,7 +135,7 @@ describe('DeleteServiceAccountModal', () => {
         });
       });
 
-      it('shows as loading when busy', async () => {
+      it('shows as loading while the store is busy', async () => {
         expect(findSubmitButton().props('loading')).toBe(false);
         store.busy = true;
         await nextTick();
@@ -143,14 +143,14 @@ describe('DeleteServiceAccountModal', () => {
         expect(findSubmitButton().props('loading')).toBe(true);
       });
 
-      it('does not emit submit event when input field is empty', () => {
+      it('does not emit submit event for an empty input field', () => {
         expect(wrapper.emitted('submit')).toBeUndefined();
         findSubmitButton().trigger('click');
 
         expect(wrapper.emitted('submit')).toBeUndefined();
       });
 
-      it('emits submit event when input field is completed property', () => {
+      it('emits submit event once the input field is completed', () => {
         expect(wrapper.emitted('submit')).toBeUndefined();
         findInput().setValue(name);
         findForm().vm.$emit('submit');

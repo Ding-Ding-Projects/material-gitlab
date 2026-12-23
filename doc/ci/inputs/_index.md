@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Use typed, validated input parameters to customize reusable CI/CD templates and components.
 title: CI/CD inputs
 ---
@@ -26,8 +26,8 @@ can be used in similar ways, but have different benefits:
   To define specific values when the pipeline runs, use inputs instead of CI/CD variables.
 - CI/CD variables offer flexible values that can be defined at multiple levels, but can be modified
   throughout pipeline execution. Use variables for values that need to be accessible in the job's runtime environment.
-  You can also use [predefined variables](../variables/predefined_variables.md) with `rules`
-  for dynamic pipeline configuration.
+  You can also use [predefined variables](../variables/predefined_variables.md) with [`include:rules`](../yaml/_index.md#includerules)
+  for dynamic pipeline composition through conditional includes.
 
 ## CI/CD Inputs and variables comparison
 
@@ -87,9 +87,13 @@ With `spec:inputs`:
 
 - Inputs are mandatory if `default` is not specified.
 - Inputs are evaluated and populated when the configuration is fetched during pipeline creation.
-- A string containing an input must be less than 1 MB.
-- A string inside an input must be less than 1 KB.
-- Inputs can use CI/CD variables, but have the same [variable limitations as the `include` keyword](../yaml/includes.md#use-variables-with-include).
+- A string that uses an input, like `echo $[[ inputs.input-id ]]`, must be less than 1 MB.
+- An interpolation block, like `$[[ inputs.input-id ]]`, must be less than 1 KB.
+- CI/CD variables are not expanded in the `spec:inputs` section.
+  For example, a `$VARIABLE` in `default` is kept as literal text,
+  and a `$VARIABLE` in `rules:if` evaluates to `null`.
+  To expand variables in an input value, use the [`expand_vars`](interpolation-functions.md#expand_vars) function
+  where you use the input.
 - If the file that defines `spec:inputs` also contains job definitions, add a YAML document
   separator (`---`) after the header.
 
@@ -165,6 +169,77 @@ In this example:
 - `version` is a mandatory string input that must match the specified regular expression.
 - `export_results` is an optional boolean input. When not specified, it defaults to `true`.
 
+### Reference another input in a default value
+
+{{< details >}}
+
+- Status: Beta
+
+{{< /details >}}
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/606703) as a [beta](../../policy/development_stages_support.md#beta) in GitLab 19.8 [with a feature flag](../../administration/feature_flags/_index.md) named `ci_inputs_default_interpolation`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+> This feature is available for testing, but not ready for production use.
+
+Use the `$[[ inputs.input-id ]]` interpolation format in a `spec:inputs:default` value to derive
+one input's default from the value of another input.
+
+For example:
+
+```yaml
+spec:
+  inputs:
+    stage:
+      default: test
+    job:
+      default: $[[ inputs.stage ]]-job
+---
+
+my-job:
+  stage: $[[ inputs.stage ]]
+  script:
+    - echo "Running $[[ inputs.job ]]"
+```
+
+In this example, the `job` input defaults to `test-job`, derived from the `stage` input default.
+If you set `stage` to `deploy` when the configuration is used, `job` defaults to `deploy-job` instead.
+
+Inputs are resolved in dependency order, not declaration order, so a default value can reference
+an input that is declared after it. The pipeline fails with a validation error when a default
+references its own input, or when two or more defaults reference each other in a loop.
+This error occurs even if you set values for those inputs.
+A default value that references an input that does not exist causes a validation error only
+when the default is used. If you set a value for the input, GitLab does not check the reference.
+
+An interpolated default value can be at most 10 KB, and the combined size of all interpolated default
+values in a `spec:inputs` section can be at most 200 KB. The pipeline fails with a validation error if
+either limit is exceeded. The 10 KB limit counts the full size of each referenced input, even when a
+function such as [`truncate`](interpolation-functions.md#truncate) shortens the result.
+
+You cannot combine an `inputs` reference with another context in a default value, for example
+`$[[ inputs.registry ]]/tool:$[[ component.version ]]`. This example fails with a validation error when the
+default is used. To avoid the error, set a value for the input.
+
+You can reference another input only in a string default value.
+If an `array` default contains `$[[ inputs.input-id ]]`, the input uses the text as written.
+
+On the {{< ui text="Pipeline|Run new pipeline" >}} page, a dependent input's field displays the
+interpolation expression, for example `$[[ inputs.source_code_path ]]/pom.xml`, instead of its
+resolved value. If you leave the field unchanged, the pipeline still resolves a top-level `default`
+against the other input's value. If the default comes from
+[`rules`](#define-conditional-input-options-with-specinputsrules), the input uses the expression as
+written instead. Enter a value only when you want to override the default.
+
+You can only use `$[[ inputs.input-id ]]` with `spec:inputs`,
+not [job inputs](../jobs/job_inputs.md).
+
 ### Input types
 
 You can specify that an input must use a specific type with the optional `spec:inputs:type` keyword.
@@ -215,10 +290,11 @@ test_job:
 
 #### Array type
 
-The content of the items in an array type can be any valid YAML map, sequence, or scalar. More complex YAML features
-like [`!reference`](../yaml/yaml_optimization.md#reference-tags) cannot be used. To reuse a list across
-configuration files, define it as an array input in an
-[external file](#define-pipeline-inputs-in-external-files), which also lets you
+The content of the items in an array type can be any valid YAML map, sequence, or scalar. Do not use
+more complex YAML features like [`!reference`](../yaml/yaml_optimization.md#reference-tags), which
+[can produce unexpected results in input values](#input-value-looks-like-gitlabciconfigyamltagsreference).
+To reuse a list across configuration files, define an array input in an
+[external file](#define-pipeline-inputs-in-external-files). You can then
 [extend it with additional items](#extend-an-array-input-with-additional-items).
 
 When using the value of an array input in a string (for example
@@ -274,9 +350,9 @@ With an input value of `[shared-tag-1, shared-tag-2]`, `test_job` uses
 `[shared-tag-1, shared-tag-2, additional-tag]`.
 
 The input must be the entire array item. When an array item combines the input with other
-text, for example `- prefix-$[[ inputs.tags ]]`, the input is
-[interpolated as a string](#input-types) instead, and the item becomes a single string
-containing the string representation of the array.
+text, for example `- prefix-$[[ inputs.tags ]]`, GitLab
+[interpolates the input as a string](#input-types) instead. The item then becomes a single string
+that contains the array's string representation.
 
 ##### Array inputs with options
 
@@ -321,8 +397,8 @@ The pipeline fails to start if any value in the array input does not match a lis
 {{< /history >}}
 
 Use bracket notation with an index number to access individual elements of an array input.
-Array items are indexed in the order they are defined in the YAML array,
-with positive numbers, and the `[0]` index item is the first item in the array.
+Array items are indexed with positive numbers, in the order they are defined in the YAML array.
+The `[0]` index item is the first item in the array.
 
 For example:
 
@@ -418,6 +494,10 @@ Each rule in the `rules` list can have:
 
 Rules are evaluated in order. The first rule with a matching `if` condition is used.
 The last rule without an `if` condition acts as a fallback when no other rules match.
+
+A rule's `default` value can [reference another input](#reference-another-input-in-a-default-value),
+with the same `$[[ inputs.input-id ]]` syntax as a top-level default. A rule that defines `options`
+cannot reference another input in its `default`, because the `default` must be one of the listed `options`.
 
 For example, to define instance types that vary based on cloud provider and environment:
 
@@ -524,11 +604,11 @@ spec:
 ---
 
 deploy:
-  script: echo "Config: $[[ inputs.custom_config ]]"
+  script: 'echo "Config: $[[ inputs.custom_config ]]"'
 ```
 
 In this example, when `deployment_type` is `custom`, the `custom_config` input appears on
-the **Run new pipeline** page and users must enter a value for it.
+the {{< ui text="Pipeline|Run new pipeline" >}} page and users must enter a value for it.
 
 ### Use boolean inputs with `spec:inputs:rules`
 
@@ -601,6 +681,10 @@ Input values are only available in the same file as the `spec` section defining 
 A file added with `include` cannot access inputs defined in other files, or the including file.
 To use a value from an included file, pass it explicitly with `include:inputs`.
 
+> [!note]
+> Do not use a [`!reference` tag](../yaml/yaml_optimization.md#reference-tags) as an input
+> value or in an input `default:`, because [tags are resolved after inputs are interpolated](#input-value-looks-like-gitlabciconfigyamltagsreference).
+
 #### With multiple `include` entries
 
 Inputs must be specified separately for each include entry. For example:
@@ -650,7 +734,8 @@ You can set input values with:
 - [Pipeline schedules](../pipelines/schedules.md#create-a-pipeline-schedule)
 - The [`trigger` keyword](../pipelines/downstream_pipelines.md#pass-inputs-to-a-downstream-pipeline)
 
-A pipeline can take up to 20 inputs.
+By default, a pipeline can take up to 20 inputs. On GitLab Self-Managed, administrators can
+[change this limit](../../administration/cicd/limits.md#maximum-number-of-cicd-inputs).
 
 Feedback is welcome on [this issue](https://gitlab.com/gitlab-org/gitlab/-/issues/533802).
 
@@ -694,6 +779,10 @@ trigger-job:
 
 {{< /tabs >}}
 
+> [!note]
+> Do not use a [`!reference` tag](../yaml/yaml_optimization.md#reference-tags) as an input
+> value or in an input `default:`, because [tags are resolved after inputs are interpolated](#input-value-looks-like-gitlabciconfigyamltagsreference).
+
 #### Define pipeline inputs in external files
 
 {{< history >}}
@@ -703,8 +792,8 @@ trigger-job:
 
 {{< /history >}}
 
-You can reuse pipeline input definitions across multiple CI/CD configurations by defining them in
-external files and including them a project's pipeline configuration with [`spec:include`](../yaml/_index.md#specinclude).
+To reuse pipeline input definitions across multiple CI/CD configurations, define them in external files,
+then include them in a project's pipeline configuration with [`spec:include`](../yaml/_index.md#specinclude).
 
 Create a file with input definitions, for example in a file named `shared-inputs.yml`:
 
@@ -751,6 +840,46 @@ spec:
 > [!note]
 > You cannot use `spec:include` for [CI/CD component](../components/_index.md#component-spec-section) inputs.
 
+##### Use external input files in configuration from another project
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/590532) in GitLab 19.4 [with a feature flag](../../administration/feature_flags/_index.md) named `ci_spec_include_own_context`. Disabled by default.
+- [Enabled on GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/issues/624232) in GitLab 19.4.
+- [Enabled on GitLab Self-Managed and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/issues/624232) in GitLab 19.7.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/624232) in GitLab 19.8. Feature flag `ci_spec_include_own_context` removed.
+
+{{< /history >}}
+
+When a configuration file is included from another project, the `spec:include` locations in that file
+resolve in the other project's repository and ref.
+The project that runs the pipeline does not affect this resolution.
+
+For example, the `templates/deploy.yml` file in the `my-group/pipelines` project defines its inputs in
+an external file:
+
+```yaml
+spec:
+  include:
+    - local: shared-inputs.yml
+---
+
+deploy:
+  script: echo "Deploying to $[[ inputs.environment ]]"
+```
+
+Another project includes that file in its own `.gitlab-ci.yml` file:
+
+```yaml
+include:
+  - project: 'my-group/pipelines'
+    ref: main
+    file: '/templates/deploy.yml'
+```
+
+In this example, `shared-inputs.yml` is read from the `my-group/pipelines` project, not from the project
+that runs the pipeline.
+
 #### Override inputs from an external file
 
 {{< history >}}
@@ -760,9 +889,8 @@ spec:
 {{< /history >}}
 
 Input keys must be unique across all included files and inline specifications.
-If you define an input with the same key in multiple included files, or in both
-an included file and the `inputs:` section in the `.gitlab-ci.yml` configuration,
-the following error is returned:
+If the same input key appears in multiple included files, or in an included file and the inline `inputs:` section,
+GitLab returns this error:
 
 ```plaintext
 Duplicate input keys found: environment. Input keys must be unique across all included files and inline specifications.
@@ -773,200 +901,22 @@ file or in the inline `inputs:` section, but not both.
 
 ## Specify functions to manipulate input values
 
-You can specify predefined functions in the interpolation block to manipulate the input value.
-The format supported is the following:
-
-```yaml
-$[[ input.input-id | <function1> | <function2> | ... <functionN> ]]
-```
-
-With functions:
-
-- Only [predefined interpolation functions](#predefined-interpolation-functions) are permitted.
-- A maximum of 3 functions may be specified in a single interpolation block.
-- The functions are executed in the sequence they are specified.
-
-```yaml
-spec:
-  inputs:
-    test:
-      default: 'test $MY_VAR'
----
-
-test-job:
-  script: echo $[[ inputs.test | expand_vars | truncate(5,8) ]]
-```
-
-In this example, assuming the input uses the default value and `$MY_VAR` is an unmasked project variable with value `my value`:
-
-1. First, the function [`expand_vars`](#expand_vars) expands the value to `test my value`.
-1. Then [`truncate`](#truncate) applies to `test my value` with a character offset of `5` and length `8`.
-1. The output of `script` would be `echo my value`.
-
-### Predefined interpolation functions
-
-#### `expand_vars`
-
-Use `expand_vars` to expand [CI/CD variables](../variables/_index.md) in the input value.
-
-Only variables you can [use with the `include` keyword](../yaml/includes.md#use-variables-with-include) and which are
-not [masked](../variables/_index.md#mask-a-cicd-variable) can be expanded.
-[Nested variable expansion](../variables/where_variables_can_be_used.md#nested-variable-expansion) is not supported.
-
-> [!note]
-> Environment-scoped project and group variables are not available to `expand_vars`,
-> because input interpolation happens during pipeline creation, before jobs can be
-> assigned to environments. If `expand_vars` cannot find a matching variable, it leaves
-> the literal string (for example, `$MY_VAR`) in the configuration unchanged, which the
-> shell might still expand at runtime. If both an environment-scoped variable and a
-> non-scoped variable exist with the same name, `expand_vars` uses the non-scoped value.
-
-Example:
-
-```yaml
-spec:
-  inputs:
-    test:
-      default: 'test $MY_VAR'
----
-
-test-job:
-  script: echo $[[ inputs.test | expand_vars ]]
-```
-
-In this example, if `$MY_VAR` is unmasked (exposed in job logs) with a value of `my value`, then the input
-would expand to `test my value`.
-
-#### `truncate`
-
-Use `truncate` to shorten the interpolated value. For example:
-
-- `truncate(<offset>,<length>)`
-
-| Name | Type | Description |
-| ---- | ---- | ----------- |
-| `offset` | Integer | Number of characters to offset by. |
-| `length` | Integer | Number of characters to return after the offset. |
-
-Example:
-
-```yaml
-$[[ inputs.test | truncate(3,5) ]]
-```
-
-Assuming the value of `inputs.test` is `0123456789`, then the output would be `34567`.
-
-#### `posix_escape`
-
-{{< history >}}
-
-- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/568289) in GitLab 18.6.
-
-{{< /history >}}
-
-Use `posix_escape` to escape any POSIX _Bourne shell_ control or meta characters in input values.
-`posix_escape` escapes the characters by inserting ` \ ` before relevant characters in the input.
-
-Example:
-
-```yaml
-spec:
-  inputs:
-    test:
-      default: |
-        A string with single ' and double " quotes and   blanks
----
-
-test-job:
-  script: printf '%s\n' $[[ inputs.test | posix_escape ]]
-```
-
-In this example, `posix_escape` escapes characters that could be shell control or metadata characters:
-
-```console
-$ printf '%s\n' A\ string\ with\ single\ \'\ and\ double\ \"\ quotes\ and\ \ \ blanks
-A string with single ' and double " quotes and   blanks
-```
-
-The escaped input preserves special characters and spacing as provided.
-
-> [!warning]
-> Do not rely on `posix_escape` for security purposes with untrusted input values.
-
-`posix_escape` makes a best-effort attempt to preserve the input value exactly, but some
-character combinations could still cause undesired results. Even when using `posix_escape`, it is possible that:
-
-- Shell code included in the string might be executed.
-- Single or double quotes might be used to escape any surrounding quoting.
-- Variable references could be used to access protected variables.
-- Input or output redirection might be used to read or write to local files.
-- Unescaped spaces are used by shells to split a string into multiple arguments.
-
-For security purposes you should ensure that your inputs are trusted. You can use:
-
-- The [`spec:input:type`](../yaml/_index.md#specinputstype) `number` or `boolean`, which cannot contain problematic characters.
-- The [`spec:input:regex`](../yaml/_index.md#specinputsregex) keyword to prevent problematic inputs.
-- The [`spec:input:options`](../yaml/_index.md#specinputsoptions) keyword to define a predefined list of input options.
-
-If you combine `posix_escape` with `expand_vars`, you must set `expand_vars` first.
-Otherwise `posix_escape` would escape the `$` in the variable, preventing expansion.
-For example:
-
-```yaml
-test-job:
-  script: echo $[[ inputs.test | expand_vars | posix_escape ]]
-```
-
-#### `split`
-
-{{< history >}}
-
-- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/19368) in GitLab 19.2
-  [with a feature flag](../../administration/feature_flags/_index.md) named `ci_interpolation_split_function`.
-  Disabled by default.
-- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/603990) in GitLab 19.2.
-  Feature flag `ci_interpolation_split_function` removed.
-
-{{< /history >}}
-
-Use `split` to divide a string input into an array of substrings on a separator. For example:
-
-- `split('<separator>')`
-
-| Name        | Type   | Description |
-| ----------- | ------ | ----------- |
-| `separator` | String | Character or string to split on. |
-
-`split` strips leading and trailing whitespace from each element and removes empty elements.
-
-Example:
-
-```yaml
-spec:
-  inputs:
-    runner_tags:
-      default: 'docker,linux'
----
-
-deploy:
-  tags: $[[ inputs.runner_tags | split(',') ]]
-  script: echo "Deploying..."
-```
-
-In this example, `inputs.runner_tags` with `'docker,linux'` produces `['docker', 'linux']`,
-which is assigned to `tags` as an array.
+You can use predefined functions in the interpolation block to manipulate input values,
+for example `$[[ inputs.test | expand_vars | truncate(5,8) ]]`.
+For the available functions and how to combine them, see
+[CI/CD input interpolation functions](interpolation-functions.md).
 
 ## Troubleshooting
 
 ### YAML syntax errors when using `inputs` in `rules`
 
 When you use input to modify `rules:if` expressions, you might get one of
-[a variety of syntax errors](../jobs/job_troubleshooting.md#this-gitlab-ci-configuration-is-invalid-for-variable-expressions).
+[a variety of syntax errors](../jobs/job_troubleshooting.md#error-this-gitlab-ci-configuration-is-invalid-for-variable-expressions).
 
 These errors are often related to how strings are handled in [CI/CD variable expressions](../jobs/job_rules.md#cicd-variable-expressions).
 Expressions in `rules:if` expect a CI/CD variable compared to a quoted string (`'` or `"`) or another variable.
 When input values are inserted into the `rules` configuration at pipeline runtime,
-the resulting value might not be a quoted string or variable, which causes the error.
+the resulting value might not be a quoted string or variable. This mismatch causes the error.
 
 For example, in the configuration to include:
 
@@ -1011,7 +961,7 @@ rules:
   if: $CI_COMMIT_REF_NAME == "$[[ inputs.branch2 ]]"
 ```
 
-For interpolation functions like [`expand_vars`](#expand_vars),
+For interpolation functions like [`expand_vars`](interpolation-functions.md#expand_vars),
 you might also need to quote the entire `if:` expression. For example:
 
 ```yaml
@@ -1032,3 +982,27 @@ syntax after the input is evaluated. When quotes are nested, use `"` for the inn
 quotes and `'` for the outer quotes, or the inverse.
 
 Jobs names do not need to be quoted.
+
+### Input value looks like `#<Gitlab::Ci::Config::Yaml::Tags::Reference...>`
+
+An input value might contain a string like `#<Gitlab::Ci::Config::Yaml::Tags::Reference:0x000079ec9b09bda0>`
+instead of your expected value.
+
+This happens when you use a [`!reference` tag](../yaml/yaml_optimization.md#reference-tags)
+as an input value. For example:
+
+```yaml
+.my-shared-list:
+  - value1
+  - value2
+
+include:
+  - local: include.yml
+    inputs:
+      my_input: !reference [.my-shared-list]
+```
+
+Inputs are interpolated before reference tags, so the input resolves to the reference tag's
+internal object. For an alternative, you can define an array input in an
+[external file](#define-pipeline-inputs-in-external-files) and
+[extend it with additional items](#extend-an-array-input-with-additional-items).

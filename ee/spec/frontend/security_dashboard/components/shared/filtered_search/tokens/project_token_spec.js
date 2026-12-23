@@ -172,22 +172,23 @@ describe('ee/security_dashboard/components/shared/filtered_search/tokens/project
       );
     });
 
-    it.each([
+    describe.each([
       { active: true, expectedValue: { data: null } },
       { active: false, expectedValue: { data: [] } },
-    ])(
-      'passes "$expectedValue" to the search-token when the dropdown is open: "$active"',
-      ({ active, expectedValue }) => {
+    ])('when the dropdown is open: "$active"', ({ active, expectedValue }) => {
+      beforeEach(() => {
         createComponent({
           propsData: {
             active,
             value: { data: [] },
           },
         });
+      });
 
+      it('passes the expected value to the search-token', () => {
         expect(findFilteredSearchToken().props('value')).toEqual(expectedValue);
-      },
-    );
+      });
+    });
   });
 
   describe('when initialized with selected project ids from the URL', () => {
@@ -254,7 +255,7 @@ describe('ee/security_dashboard/components/shared/filtered_search/tokens/project
         expect(findFirstSearchSuggestionIcon().classes()).not.toContain('gl-invisible');
       });
 
-      it('shows a comma seperated list of selected projects', async () => {
+      it('shows a comma separated list of selected projects', async () => {
         await selectProject(TEST_PROJECTS[0]);
         await selectProject(TEST_PROJECTS[1]);
 

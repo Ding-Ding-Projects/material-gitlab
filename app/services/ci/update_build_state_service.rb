@@ -20,9 +20,7 @@ module Ci
     end
 
     def execute
-      unless accept_available?
-        return update_build_state!
-      end
+      return update_build_state! unless accept_available?
 
       ensure_pending_state!
 
@@ -52,9 +50,7 @@ module Ci
     end
 
     def accept_build_state!
-      build.trace_chunks.live.find_each do |chunk|
-        chunk.schedule_to_persist!
-      end
+      build.trace_chunks.live.find_each(&:schedule_to_persist!) # rubocop:disable CodeReuse/ActiveRecord -- false positive, the block-pass is parsed as an argument
 
       metrics.increment_trace_operation(operation: :accepted)
 
@@ -102,16 +98,30 @@ module Ci
 
         Result.new(status: 200)
       when 'success'
+        record_successful_suspension
         build.success!
 
         Result.new(status: 200)
       when 'failed'
+        record_failed_suspension
         handle_build_failure!
 
         Result.new(status: 200)
       else
         Result.new(status: 400)
       end
+    end
+
+    def record_successful_suspension
+      Ci::RuntimeEnvironments::RecordSuccessfulSuspensionService
+        .new(build, environment_key: params[:runtime_environment_key])
+        .execute
+    end
+
+    def record_failed_suspension
+      Ci::RuntimeEnvironments::RecordFailedSuspensionService
+        .new(build, environment_key: params[:runtime_environment_key])
+        .execute
     end
 
     def handle_build_failure!
@@ -127,8 +137,7 @@ module Ci
       build.job_messages.create!(
         content: params[:failure_message],
         severity: :error,
-        project_id: build.project_id,
-        partition_id: build.partition_id
+        project_id: build.project_id
       )
     end
 
@@ -194,9 +203,7 @@ module Ci
         failure_reason: failure_reason
       )
 
-      unless build_state.present?
-        metrics.increment_trace_operation(operation: :conflict)
-      end
+      metrics.increment_trace_operation(operation: :conflict) unless build_state.present?
 
       build_state || build.pending_state
     end

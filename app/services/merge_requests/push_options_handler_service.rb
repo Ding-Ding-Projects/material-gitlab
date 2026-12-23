@@ -28,8 +28,12 @@ module MergeRequests
         execute_for_branch(branch)
       rescue Gitlab::Access::AccessDeniedError
         errors << 'User access was denied'
+      rescue ::Issuable::Callbacks::Base::Error => e
+        errors << e.message
+      rescue RateLimitedService::RateLimitedError
+        errors << 'Merge request creation rate limit exceeded. Try again later.'
       rescue StandardError => e
-        Gitlab::AppLogger.error(e)
+        Gitlab::ErrorTracking.track_exception(e, project_id: project.id, branch: branch)
         errors << 'An unknown error occurred'
       end
 
@@ -64,12 +68,12 @@ module MergeRequests
         return
       end
 
-      unless current_user&.can?(:read_code, target_project)
+      unless Ability.allowed?(current_user, :read_code, target_project)
         errors << 'User access was denied'
         return
       end
 
-      unless project == target_project || project.in_fork_network_of?(target_project)
+      unless project == target_project || Projects::Forks::Lineage.new(project).same_network_as?(target_project)
         errors << "Projects #{project.full_path} and #{target_project.full_path} are not in the same network"
       end
 
@@ -77,9 +81,7 @@ module MergeRequests
         errors << "Merge requests are not enabled for project #{target_project.full_path}"
       end
 
-      if branches.size > LIMIT
-        errors << "Too many branches pushed (#{branches.size} were pushed, limit is #{LIMIT})"
-      end
+      errors << "Too many branches pushed (#{branches.size} were pushed, limit is #{LIMIT})" if branches.size > LIMIT
 
       if target_option_given? && !valid_target_option?
         errors << 'A merge_request.target push option value must be a branch name'
@@ -134,10 +136,15 @@ module MergeRequests
       ).execute
 
       unless merge_request.errors.present?
+        attributes = merge_request.attributes
+        # The column defaults to false, which CreateService would take as an
+        # explicit choice and so skip the project's default squash setting.
+        attributes = attributes.except('squash') if push_options[:squash].nil?
+
         merge_request = ::MergeRequests::CreateService.new(
           project: project,
           current_user: current_user,
-          params: merge_request.attributes.merge(
+          params: attributes.merge(
             assignee_ids: merge_request.assignee_ids,
             label_ids: merge_request.label_ids
           )
@@ -148,7 +155,7 @@ module MergeRequests
     end
 
     def update!(merge_request)
-      unless current_user.can?(:update_merge_request, merge_request)
+      unless Ability.allowed?(current_user, :update_merge_request, merge_request)
         errors << 'User access was denied'
         return
       end
@@ -157,7 +164,7 @@ module MergeRequests
         project: target_project,
         current_user: current_user,
         params: update_params(merge_request)
-      ).execute(merge_request)
+      ).execute_without_rate_limiting(merge_request)
 
       collect_errors_from_merge_request(merge_request) unless merge_request.valid?
     end
@@ -189,21 +196,33 @@ module MergeRequests
         params[:milestone_id] = milestone.id if milestone
       end
 
-      if params.key?(:description)
-        params[:description] = params[:description].gsub('\n', "\n")
-      end
+      params[:description] = params[:description].gsub('\n', "\n") if params.key?(:description)
 
       params
     end
 
-    def merge_params(branch)
-      return {} unless push_options.key?(:merge_when_pipeline_succeeds) || push_options.key?(:auto_merge)
+    def merge_params(target_branch, source_branch)
+      return {} unless auto_merge_requested?
+      return {} unless allowed_to_auto_merge?(target_branch)
 
       {
         auto_merge_enabled: push_options[:auto_merge] || push_options[:merge_when_pipeline_succeeds],
         merge_user: current_user,
-        sha: changes_by_branch.dig(branch, :newrev)
+        sha: changes_by_branch.dig(source_branch, :newrev)
       }
+    end
+
+    def auto_merge_requested?
+      push_options.key?(:merge_when_pipeline_succeeds) || push_options.key?(:auto_merge)
+    end
+
+    def allowed_to_auto_merge?(target_branch)
+      return true if ::Gitlab::UserAccess.new(current_user, container: target_project)
+        .can_update_branch?(target_branch)
+
+      errors << "merge_request.auto_merge was not applied: you do not have permission " \
+        "to merge into #{target_project.full_path}:#{target_branch}"
+      false
     end
 
     def create_params(branch)
@@ -216,15 +235,19 @@ module MergeRequests
         target_project: target_project
       )
 
-      params.merge!(merge_params(branch))
-
       params[:target_branch] ||= target_project.default_branch
+
+      params.merge!(merge_params(params[:target_branch], branch))
 
       params
     end
 
     def update_params(merge_request)
-      base_params.merge(merge_params(merge_request.source_branch))
+      params = base_params
+      # base_params may change target_branch via the merge_request.target push
+      # option, so resolve the final target branch before the auto-merge check.
+      target_branch = params[:target_branch] || merge_request.target_branch
+      params.merge(merge_params(target_branch, merge_request.source_branch))
     end
 
     def convert_to_user_ids(ids_or_usernames)

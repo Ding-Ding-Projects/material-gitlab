@@ -52,13 +52,19 @@ RSpec.describe 'groupSecretsManager userPermissions', :gitlab_secrets_manager, f
   it_behaves_like 'authorizing granular token permissions for GraphQL', :read_secrets_manager do
     let(:user) { create(:user, maintainer_of: group) }
     let(:boundary_object) { group }
-    # Query a data field, not userPermissions: permission-metadata types are
-    # not readable by granular tokens (they carry no directive by design).
     let(:query) do
       graphql_query_for('groupSecretsManager', { group_path: group.full_path }, 'status')
     end
 
     let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+  end
+
+  it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+    :read_secrets_manager do
+    let(:user) { create(:user, maintainer_of: group) }
+    let(:boundary_object) { group }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    let(:skipped_data_path) { %i[group_secrets_manager user_permissions] }
   end
 
   context 'when current user is a guest' do
@@ -134,6 +140,32 @@ RSpec.describe 'groupSecretsManager userPermissions', :gitlab_secrets_manager, f
       expect(permissions).to eq(
         'readMetadata' => true,
         'createSecrets' => false,
+        'updateSecrets' => false,
+        'deleteSecrets' => false
+      )
+    end
+  end
+
+  context 'when current user has read+create OpenBao grant' do
+    let(:current_user) { create(:user, developer_of: group) }
+
+    before do
+      update_group_secrets_permission(
+        user: owner,
+        group: group,
+        actions: %w[read create],
+        principal: { id: current_user.id, type: 'User' }
+      )
+    end
+
+    # `create` withholds `update` on the data path, which is where both booleans
+    # are read from, so the pair distinguishes create-only from full write.
+    it 'returns createSecrets=true and updateSecrets=false' do
+      post_query
+
+      expect(permissions).to eq(
+        'readMetadata' => true,
+        'createSecrets' => true,
         'updateSecrets' => false,
         'deleteSecrets' => false
       )
@@ -270,28 +302,22 @@ RSpec.describe 'groupSecretsManager userPermissions', :gitlab_secrets_manager, f
     end
   end
 
-  context 'when current user has a grant via Group principal' do
-    # Grant via the group itself as a Group principal. The user is a member of
-    # the group, so the group ID appears in their JWT `groups` claim, and
-    # OpenBao unions the group policy into their effective capabilities.
+  context 'when a leftover Group principal policy exists' do
+    # Group principals were removed. A policy left in OpenBao never attaches,
+    # because the JWT no longer carries a groups claim.
     let(:current_user) { create(:user, developer_of: group) }
 
     before do
-      update_group_secrets_permission(
-        user: owner,
-        group: group,
-        actions: %w[read write],
-        principal: { id: group.id, type: 'Group' }
-      )
+      create_legacy_group_policies(group_secrets_manager, group.id)
     end
 
-    it 'unions group-membership policy into effective capabilities' do
+    it 'does not grant any capability through the group policy' do
       post_query
 
       expect(permissions).to eq(
-        'readMetadata' => true,
-        'createSecrets' => true,
-        'updateSecrets' => true,
+        'readMetadata' => false,
+        'createSecrets' => false,
+        'updateSecrets' => false,
         'deleteSecrets' => false
       )
     end
@@ -335,6 +361,60 @@ RSpec.describe 'groupSecretsManager userPermissions', :gitlab_secrets_manager, f
         'updateSecrets' => false,
         'deleteSecrets' => false
       )
+    end
+  end
+
+  # `readOnly` must stay reachable while the instance is read-only: the read-only
+  # middleware allowlists GraphQL POSTs, and only mutations are refused. The
+  # frontend relies on this query to render the maintenance banner.
+  context 'when the instance is read-only (maintenance mode)' do
+    # Group Maintainers carry no default OpenBao grant, so use the owner's grant.
+    let(:current_user) { owner }
+
+    let(:query) do
+      graphql_query_for(
+        'groupSecretsManager',
+        { group_path: group.full_path },
+        <<~FIELDS
+          readOnly
+          userPermissions {
+            readMetadata
+            createSecrets
+            updateSecrets
+            deleteSecrets
+          }
+        FIELDS
+      )
+    end
+
+    before do
+      stub_maintenance_mode_setting(true)
+    end
+
+    it 'returns readOnly true and zeroes every write while keeping reads', :aggregate_failures do
+      post_query
+
+      expect(graphql_errors).to be_nil
+      expect(graphql_data_at(:group_secrets_manager, :read_only)).to be(true)
+      expect(permissions).to eq(
+        'readMetadata' => true,
+        'createSecrets' => false,
+        'updateSecrets' => false,
+        'deleteSecrets' => false
+      )
+    end
+
+    context 'when maintenance mode is turned off again' do
+      before do
+        stub_maintenance_mode_setting(false)
+      end
+
+      it 'returns readOnly false and the OpenBao capabilities' do
+        post_query
+
+        expect(graphql_data_at(:group_secrets_manager, :read_only)).to be(false)
+        expect(permissions).to include('createSecrets' => true, 'updateSecrets' => true)
+      end
     end
   end
 end

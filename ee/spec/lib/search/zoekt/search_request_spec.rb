@@ -54,6 +54,28 @@ RSpec.describe Search::Zoekt::SearchRequest, feature_category: :global_search do
       json_representation
     end
 
+    describe 'aggregations' do
+      it 'is absent for an ordinary search' do
+        expect(json_representation).not_to have_key(:aggregations)
+      end
+
+      context 'when the request is aggregation-mode' do
+        subject(:json_representation) do
+          described_class.new(current_user: user, query: 'test', **options.merge(aggregation_mode: true)).as_json
+        end
+
+        it 'asks the indexer for language counts' do
+          expect(json_representation[:aggregations]).to eq(['language'])
+        end
+
+        it 'leaves every other payload param untouched' do
+          ordinary = described_class.new(current_user: user, query: 'test', **options).as_json
+
+          expect(json_representation.except(:aggregations)).to eq(ordinary)
+        end
+      end
+    end
+
     context 'when top_level_query feature is unavailable' do
       before do
         stub_zoekt_features(top_level_query: false)
@@ -245,10 +267,10 @@ RSpec.describe Search::Zoekt::SearchRequest, feature_category: :global_search do
         end
       end
 
-      it 'raises an ArgumentError' do
+      it 'raises a NodeUnavailableError' do
         expect do
           described_class.new(current_user: user, group_id: group.id, query: 'test', **options).as_json
-        end.to raise_error(ArgumentError, %r{No online nodes found for replica})
+        end.to raise_error(::Search::Zoekt::Errors::NodeUnavailableError, %r{No online nodes found for replica})
       end
     end
   end
@@ -333,7 +355,8 @@ RSpec.describe Search::Zoekt::SearchRequest, feature_category: :global_search do
         max_line_match_results: 10,
         max_line_match_results_per_file: 5,
         targets: { node1.id => [1, 2, 3] },
-        filters: { language: ['Ruby'] }
+        filters: { language: [Search::Zoekt::SearchResults::UNKNOWN_LANGUAGE] },
+        known_languages: %w[Ruby Go]
       }
     end
 
@@ -345,7 +368,7 @@ RSpec.describe Search::Zoekt::SearchRequest, feature_category: :global_search do
       expect(::Search::Zoekt::CodeQueryBuilder).to receive(:build) do |args|
         expect(args[:options]).to include(
           current_user: user,
-          filters: hash_including(language: ['Ruby']),
+          filters: hash_including(language: [Search::Zoekt::SearchResults::UNKNOWN_LANGUAGE]),
           repo_ids: [1, 2, 3],
           use_traversal_id_queries: false
         )
@@ -353,6 +376,12 @@ RSpec.describe Search::Zoekt::SearchRequest, feature_category: :global_search do
       end
 
       payload
+    end
+
+    it 'forwards known_languages so the Unknown language filter resolves to the complement' do
+      query_string = payload[:forward_to].first[:query][:and][:children].first[:query_string][:query]
+
+      expect(query_string).to eq('case:no test (-lang:Ruby -lang:Go)')
     end
   end
 end

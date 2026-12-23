@@ -51,16 +51,29 @@ const buildInteraction = (overrides = {}) =>
 
 describe('GraphInteraction3D', () => {
   describe('isNodeVisible', () => {
-    it('returns false when the node has no position', () => {
-      const interaction = buildInteraction();
+    describe('when the node has no position', () => {
+      let visible;
 
-      expect(interaction.isNodeVisible({})).toBe(false);
+      beforeEach(() => {
+        visible = buildInteraction().isNodeVisible({});
+      });
+
+      it('returns false', () => {
+        expect(visible).toBe(false);
+      });
     });
 
-    it('returns true when the dot product between node-dir and camera-dir is positive', () => {
-      const interaction = buildInteraction();
-      // Mocked Vec3 returns dot = 0.5 by default which is > 0.
-      expect(interaction.isNodeVisible({ position: { x: 1, y: 0, z: 0 } })).toBe(true);
+    describe('when the dot product between node-dir and camera-dir is positive', () => {
+      let visible;
+
+      beforeEach(() => {
+        visible = buildInteraction().isNodeVisible({ position: { x: 1, y: 0, z: 0 } });
+      });
+
+      it('returns true', () => {
+        // Mocked Vec3 returns dot = 0.5 by default which is > 0.
+        expect(visible).toBe(true);
+      });
     });
   });
 

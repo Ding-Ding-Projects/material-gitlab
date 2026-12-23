@@ -3,20 +3,31 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Metrics::Samplers::DatabaseSampler do
-  subject { described_class.new }
+  subject(:sampler) { described_class.new }
 
   it_behaves_like 'metrics sampler', 'DATABASE_SAMPLER'
 
   describe '#sample' do
     let(:main_load_balancer) do
-      double(:main_load_balancer, host_list: main_host_list, configuration: main_configuration, primary_only?: false)
+      instance_double(Gitlab::Database::LoadBalancing::LoadBalancer,
+        host_list: main_host_list, configuration: main_configuration, primary_only?: false)
     end
 
-    let(:main_configuration) { double(:configuration, connection_specification_name: 'ActiveRecord::Base') }
-    let(:main_host_list) { double(:host_list, hosts: [main_replica_host]) }
-    let(:main_replica_host) { double(:host, pool: main_replica_pool, host: 'main-replica-host', port: 2345) }
+    let(:main_configuration) do
+      instance_double(Gitlab::Database::LoadBalancing::Configuration,
+        connection_specification_name: 'ActiveRecord::Base')
+    end
+
+    let(:main_host_list) { instance_double(Gitlab::Database::LoadBalancing::HostList, hosts: [main_replica_host]) }
+    let(:main_replica_host) do
+      instance_double(Gitlab::Database::LoadBalancing::Host,
+        pool: main_replica_pool, host: 'main-replica-host', port: 2345)
+    end
+
     let(:main_replica_pool) do
-      double(:main_replica_pool, db_config: double(:main_replica_db_config, name: 'main_replica'), stat: stats)
+      instance_double(ActiveRecord::ConnectionAdapters::ConnectionPool,
+        db_config: instance_double(ActiveRecord::DatabaseConfigurations::HashConfig, name: 'main_replica'),
+        stat: stats)
     end
 
     let(:stats) do
@@ -31,14 +42,25 @@ RSpec.describe Gitlab::Metrics::Samplers::DatabaseSampler do
     end
 
     let(:ci_load_balancer) do
-      double(:ci_load_balancer, host_list: ci_host_list, configuration: ci_configuration, primary_only?: false)
+      instance_double(Gitlab::Database::LoadBalancing::LoadBalancer,
+        host_list: ci_host_list, configuration: ci_configuration, primary_only?: false)
     end
 
-    let(:ci_configuration) { double(:configuration, connection_specification_name: 'Ci::ApplicationRecord') }
-    let(:ci_host_list) { double(:host_list, hosts: [ci_replica_host]) }
-    let(:ci_replica_host) { double(:host, pool: ci_replica_pool, host: 'ci-replica-host', port: 3456) }
+    let(:ci_configuration) do
+      instance_double(Gitlab::Database::LoadBalancing::Configuration,
+        connection_specification_name: 'Ci::ApplicationRecord')
+    end
+
+    let(:ci_host_list) { instance_double(Gitlab::Database::LoadBalancing::HostList, hosts: [ci_replica_host]) }
+    let(:ci_replica_host) do
+      instance_double(Gitlab::Database::LoadBalancing::Host,
+        pool: ci_replica_pool, host: 'ci-replica-host', port: 3456)
+    end
+
     let(:ci_replica_pool) do
-      double(:ci_replica_pool, db_config: double(:ci_replica_db_config, name: 'ci_replica'), stat: stats)
+      instance_double(ActiveRecord::ConnectionAdapters::ConnectionPool,
+        db_config: instance_double(ActiveRecord::DatabaseConfigurations::HashConfig, name: 'ci_replica'),
+        stat: stats)
     end
 
     let(:main_labels) do
@@ -82,7 +104,7 @@ RSpec.describe Gitlab::Metrics::Samplers::DatabaseSampler do
       stub_feature_flags(per_thread_db_connection_pool_metrics: false)
 
       described_class::METRIC_DESCRIPTIONS.each_key do |metric|
-        allow(subject.metrics[metric]).to receive(:set)
+        allow(sampler.metrics[metric]).to receive(:set)
       end
 
       allow(Gitlab::Database).to receive(:database_base_models)
@@ -98,7 +120,7 @@ RSpec.describe Gitlab::Metrics::Samplers::DatabaseSampler do
         expect_metrics_with_labels(main_labels)
         expect_metrics_with_labels(ci_labels)
 
-        subject.sample
+        sampler.sample
       end
 
       context 'when replica hosts are configured' do
@@ -113,7 +135,7 @@ RSpec.describe Gitlab::Metrics::Samplers::DatabaseSampler do
           expect_metrics_with_labels(main_replica_labels)
           expect_metrics_with_labels(ci_replica_labels)
 
-          subject.sample
+          sampler.sample
         end
       end
     end
@@ -129,7 +151,7 @@ RSpec.describe Gitlab::Metrics::Samplers::DatabaseSampler do
         expect_metrics_with_labels(main_labels)
         expect_no_metrics_with_labels(ci_labels)
 
-        subject.sample
+        sampler.sample
       end
 
       context 'when the base model has replica connections' do
@@ -144,7 +166,7 @@ RSpec.describe Gitlab::Metrics::Samplers::DatabaseSampler do
           expect_no_metrics_with_labels(ci_labels)
           expect_metrics_with_labels(ci_replica_labels)
 
-          subject.sample
+          sampler.sample
         end
       end
     end
@@ -171,7 +193,7 @@ RSpec.describe Gitlab::Metrics::Samplers::DatabaseSampler do
         allow(Ci::ApplicationRecord.connection_pool).to receive(:extended_stat).and_return(extended_stats)
 
         described_class::EXTENDED_METRIC_DESCRIPTIONS.each_key do |metric|
-          allow(subject.extended_metrics[metric]).to receive(:set)
+          allow(sampler.extended_metrics[metric]).to receive(:set)
         end
       end
 
@@ -182,7 +204,7 @@ RSpec.describe Gitlab::Metrics::Samplers::DatabaseSampler do
         expect_extended_metrics_with_labels(main_labels)
         expect_extended_metrics_with_labels(ci_labels)
 
-        subject.sample
+        sampler.sample
       end
 
       it 'does not emit extended metrics when the feature flag is disabled' do
@@ -192,33 +214,33 @@ RSpec.describe Gitlab::Metrics::Samplers::DatabaseSampler do
         expect_metrics_with_labels(ci_labels)
 
         described_class::EXTENDED_METRIC_DESCRIPTIONS.each_key do |metric|
-          expect(subject.extended_metrics[metric]).not_to receive(:set)
+          expect(sampler.extended_metrics[metric]).not_to receive(:set)
         end
 
-        subject.sample
+        sampler.sample
       end
     end
 
     def expect_metrics_with_labels(labels)
-      expect(subject.metrics[:size]).to receive(:set).with(labels, a_value >= 1)
-      expect(subject.metrics[:connections]).to receive(:set).with(labels, a_value >= 1)
-      expect(subject.metrics[:busy]).to receive(:set).with(labels, a_value >= 0)
-      expect(subject.metrics[:dead]).to receive(:set).with(labels, a_value >= 0)
-      expect(subject.metrics[:idle]).to receive(:set).with(labels, a_value >= 0)
-      expect(subject.metrics[:waiting]).to receive(:set).with(labels, a_value >= 0)
+      expect(sampler.metrics[:size]).to receive(:set).with(labels, a_value >= 1)
+      expect(sampler.metrics[:connections]).to receive(:set).with(labels, a_value >= 1)
+      expect(sampler.metrics[:busy]).to receive(:set).with(labels, a_value >= 0)
+      expect(sampler.metrics[:dead]).to receive(:set).with(labels, a_value >= 0)
+      expect(sampler.metrics[:idle]).to receive(:set).with(labels, a_value >= 0)
+      expect(sampler.metrics[:waiting]).to receive(:set).with(labels, a_value >= 0)
     end
 
     def expect_no_metrics_with_labels(labels)
       described_class::METRIC_DESCRIPTIONS.each_key do |metric|
-        expect(subject.metrics[metric]).not_to receive(:set).with(labels, anything)
+        expect(sampler.metrics[metric]).not_to receive(:set).with(labels, anything)
       end
     end
 
     def expect_extended_metrics_with_labels(labels)
-      expect(subject.extended_metrics[:busy]).to(
+      expect(sampler.extended_metrics[:busy]).to(
         receive(:set).with(labels.merge(thread_name: a_value), a_value >= 0).at_least(:once)
       )
-      expect(subject.extended_metrics[:dead]).to(
+      expect(sampler.extended_metrics[:dead]).to(
         receive(:set).with(labels.merge(thread_name: a_value), a_value >= 0).at_least(:once)
       )
     end

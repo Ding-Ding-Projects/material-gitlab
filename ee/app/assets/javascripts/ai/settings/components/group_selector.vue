@@ -10,6 +10,7 @@ import {
 import { debounce } from 'lodash-es';
 import { __, s__ } from '~/locale';
 import { newGroupPath } from '~/lib/utils/path_helpers/routes';
+import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import searchGroups from 'ee/ai/graphql/search_groups.query.graphql';
 import { SEARCH_DEBOUNCE_MS } from '~/vue_shared/components/ref/constants';
 
@@ -19,6 +20,7 @@ export default {
   directives: {
     GlModal: GlModalDirective,
   },
+  mixins: [glFeatureFlagsMixin()],
   actionCancel: {
     text: __('Cancel'),
   },
@@ -57,7 +59,7 @@ export default {
 
         return {
           search: this.searchTerm,
-          topLevelOnly: true,
+          topLevelOnly: this.glFeatures.duoAdminAccessRulesSubgroups ? null : true,
           parentPath: null,
         };
       },
@@ -92,7 +94,14 @@ export default {
       return this.groups?.find((group) => group?.id === this.selectedGroupId);
     },
     groupNameText() {
-      return this.selectedGroup?.name || s__('AiPowered|Select group');
+      if (!this.selectedGroup) {
+        return s__('AiPowered|Select group');
+      }
+
+      return this.itemDisplayText({
+        text: this.selectedGroup.name,
+        fullPath: this.selectedGroup.fullPath,
+      });
     },
     actionPrimary() {
       return {

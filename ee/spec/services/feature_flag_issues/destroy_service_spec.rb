@@ -33,5 +33,19 @@ RSpec.describe FeatureFlagIssues::DestroyService, feature_category: :feature_fla
 
       expect(::FeatureFlagIssue.count).to eq(1)
     end
+
+    context 'when the project is archived' do
+      let_it_be(:project) { create(:project, :archived) }
+      let_it_be(:developer) { create(:user, developer_of: project) }
+
+      it 'does not unlink the feature flag and the issue' do
+        feature_flag_issue = setup
+
+        result = described_class.new(feature_flag_issue, developer).execute
+
+        expect(result[:http_status]).to eq(404)
+        expect(::FeatureFlagIssue.count).to eq(1)
+      end
+    end
   end
 end

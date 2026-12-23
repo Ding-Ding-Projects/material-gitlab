@@ -7,9 +7,12 @@ module Search
       include Gitlab::Utils::StrongMemoize
 
       UPDATE_BATCH_SIZE = 100
+      COUNT_SAMPLE_INTERVAL = 10.minutes
 
       def migrate
         if completed?
+          set_migration_state(search_after: nil) if search_after_cursor
+
           log "Skipping migration since it is already applied", field_names: field_names, index_name: index_name
 
           return
@@ -38,6 +41,30 @@ module Search
       private
 
       def remaining_documents_count
+        cached_documents_count || fresh_documents_count
+      end
+      strong_memoize_attr :remaining_documents_count
+
+      # refresh_index flushes the whole index, so a cached count is only good enough for logging
+      # progress; it is discarded near a batch's worth of documents so completed? stays fresh.
+      def cached_documents_count
+        count = migration_state[:documents_remaining]
+        sampled_at = migration_state[:documents_remaining_sampled_at]
+
+        return unless count.is_a?(Integer) && sampled_at.present?
+        return if count <= count_sample_floor
+        return if Time.current.to_i - sampled_at.to_i >= COUNT_SAMPLE_INTERVAL
+
+        count
+      end
+
+      def count_sample_floor
+        return batch_size if respond_to?(:batch_size)
+
+        0
+      end
+
+      def fresh_documents_count
         helper.refresh_index(index_name: index_name)
 
         query = {
@@ -52,11 +79,10 @@ module Search
         results = client.search(index: index_name, body: query)
         count = results.dig('aggregations', 'documents', 'doc_count')
 
-        set_migration_state(documents_remaining: count)
+        set_migration_state(documents_remaining: count, documents_remaining_sampled_at: Time.current.to_i)
 
         count
       end
-      strong_memoize_attr :remaining_documents_count
 
       def field_names
         Array.wrap(field_name)
@@ -103,11 +129,19 @@ module Search
             bool: {
               filter: missing_field_filter
             }
-          }
+          },
+          # _doc is per-shard and refresh-unstable, so search_after on it can skip documents.
+          sort: [{ reference_primary_key => { order: 'asc' } }]
         }
+
+        cursor = search_after_cursor
+        query[:search_after] = cursor if cursor
 
         results = client.search(index: index_name, body: query)
         hits = results.dig('hits', 'hits') || []
+
+        # Read the cursor before hits is mapped in place below.
+        next_cursor = next_cursor_for(hits)
 
         document_references = hits.map! do |hit|
           id = hit.dig('_source', reference_primary_key)
@@ -123,7 +157,33 @@ module Search
           bookkeeping_service.track!(*refs)
         end
 
+        # Advance only after every reference is enqueued, so a raise above retries this batch.
+        advance_cursor!(next_cursor, cursor)
+
         document_references
+      end
+
+      def search_after_cursor
+        cursor = migration_state[:search_after]
+
+        cursor.presence
+      end
+
+      # Reindexing is asynchronous, so the documents this batch enqueued still match
+      # missing_field_filter on the next run. A short batch means the cursor reached the end of
+      # the result set, so clearing it re-sweeps anything whose reindex never landed.
+      def next_cursor_for(hits)
+        return if hits.size < query_batch_size
+
+        hits.last['sort']
+      end
+
+      def advance_cursor!(next_cursor, current_cursor)
+        # End of sweep: expire the sample so the next completed? takes a fresh count.
+        state = next_cursor.nil? ? { documents_remaining_sampled_at: nil } : {}
+        state[:search_after] = next_cursor unless next_cursor == current_cursor
+
+        set_migration_state(state) if state.any?
       end
 
       def build_reference(document_type, id, es_id, es_parent)

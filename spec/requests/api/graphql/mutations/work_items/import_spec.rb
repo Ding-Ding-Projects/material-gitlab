@@ -32,6 +32,20 @@ RSpec.describe 'Import work items', feature_category: :team_planning do
   context 'when user has permissions to import work items' do
     let(:current_user) { reporter }
 
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :create_work_item do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:request) do
+        upload_params = mutation_to_apollo_uploads_param(mutation, files: file_paths_in_mutation(mutation))
+
+        workhorse_post_with_file(
+          api('/', version: 'graphql', personal_access_token: pat),
+          params: upload_params,
+          file_key: '1'
+        )
+      end
+    end
+
     context 'with valid CSV file' do
       it 'schedules import job with success message and correct parameters', :aggregate_failures do
         expect(WorkItems::PrepareImportCsvService).to receive(:new) do |received_project, received_user, options|
@@ -159,6 +173,29 @@ RSpec.describe 'Import work items', feature_category: :team_planning do
 
         expect(mutation_response['message']).to eq('Import started')
         expect(mutation_response['errors']).to be_empty
+      end
+    end
+  end
+
+  describe 'rate limiting' do
+    let_it_be(:other_reporter) { create(:user, reporter_of: project) }
+
+    let(:current_user) { reporter }
+
+    def import_as(requesting_user)
+      file = fixture_file_upload('spec/fixtures/work_items_valid.csv')
+      mutation = graphql_mutation(:workItemsCsvImport, { 'projectPath' => project.full_path, 'file' => file })
+
+      post_graphql_mutation_with_uploads(mutation, current_user: requesting_user)
+    end
+
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :issuable_csv_import, graphql: true do
+      def request
+        import_as(reporter)
+      end
+
+      def request_with_second_scope
+        import_as(other_reporter)
       end
     end
   end

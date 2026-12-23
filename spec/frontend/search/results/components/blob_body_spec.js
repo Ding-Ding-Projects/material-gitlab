@@ -5,7 +5,7 @@ import ZoektBlobResultsChunks from '~/search/results/components/blob_body.vue';
 import eventHub from '~/search/results/event_hub';
 import { mockDataForBlobBody } from '../../mock_data';
 
-describe('BlobChunks', () => {
+describe('ZoektBlobResultsChunks', () => {
   let wrapper;
 
   const createComponent = (file = {}) => {
@@ -40,7 +40,7 @@ describe('BlobChunks', () => {
     });
 
     it(`renders all chunks`, async () => {
-      eventHub.$emit('showMore', { id: 'Testjs/Test:file/test.js', state: true });
+      eventHub.$emit('show-more', { id: 'Testjs/Test:file/test.js', state: true });
       await nextTick();
       expect(findBlobChunks()).toHaveLength(4);
     });

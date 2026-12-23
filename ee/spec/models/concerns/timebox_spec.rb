@@ -15,19 +15,19 @@ RSpec.describe Timebox do
 
   describe '#to_reference' do
     it 'raises NotImplementedError' do
-      expect { subject.to_reference }.to raise_error(NotImplementedError)
+      expect { instance.to_reference }.to raise_error(NotImplementedError)
     end
   end
 
   describe '#resource_parent' do
     it 'raises NotImplementedError' do
-      expect { subject.resource_parent }.to raise_error(NotImplementedError)
+      expect { instance.resource_parent }.to raise_error(NotImplementedError)
     end
   end
 
   describe '#merge_requests_enabled?' do
     it 'raises NotImplementedError' do
-      expect { subject.merge_requests_enabled? }.to raise_error(NotImplementedError)
+      expect { instance.merge_requests_enabled? }.to raise_error(NotImplementedError)
     end
   end
 end

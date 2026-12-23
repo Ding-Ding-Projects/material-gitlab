@@ -49,5 +49,57 @@ RSpec.describe 'Export work items', feature_category: :team_planning do
       )
       expect(mutation_response['errors']).to be_empty
     end
+
+    context 'with relative date filters' do
+      let(:input) do
+        {
+          'projectPath' => project.full_path,
+          'relativeDateFilters' => {
+            'createdAfter' => { 'amount' => -7, 'unit' => :DAY },
+            'dueBefore' => { 'amount' => 2, 'unit' => :WEEK }
+          }
+        }
+      end
+
+      it 'schedules the export job with the resolved dates', :freeze_time do
+        expect(IssuableExportCsvWorker).to receive(:perform_async).with(
+          :work_item, current_user.id, project.id,
+          { created_after: 7.days.ago.beginning_of_day, due_before: 2.weeks.from_now.to_date }
+        )
+
+        post_graphql_mutation(mutation, current_user: current_user)
+
+        expect(mutation_response['errors']).to be_empty
+      end
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :read_work_item do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :read_work_item do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:mutation) { graphql_mutation(:work_item_export, input) }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+  end
+
+  context 'with the CSV export rate limit' do
+    let_it_be(:other_guest) { create(:user, guest_of: project) }
+
+    let(:current_user) { guest }
+
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :issuable_csv_export, graphql: true do
+      def request
+        post_graphql_mutation(mutation, current_user: guest)
+      end
+
+      def request_with_second_scope
+        post_graphql_mutation(mutation, current_user: other_guest)
+      end
+    end
   end
 end

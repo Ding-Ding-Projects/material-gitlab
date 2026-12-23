@@ -5,12 +5,14 @@ class Email < ApplicationRecord
   include Gitlab::SQL::Pattern
   include Cells::Claimable
 
-  cells_claims_attribute :email, type: CLAIMS_BUCKET_TYPE::EMAILS, feature_flag: :cells_claims_emails
+  cells_claims_attribute :email, type: CLAIMS_CLAIM_TYPE::CLAIM_TYPE_EMAIL
 
   cells_claims_metadata subject_type: CLAIMS_SUBJECT_TYPE::USER, subject_key: :user_id
 
   belongs_to :user, optional: false
   belongs_to :banned_user, class_name: '::Users::BannedUser', foreign_key: 'user_id', inverse_of: 'emails'
+
+  populate_sharding_key :organization_id, source: :user
 
   validates :email, presence: true, uniqueness: true, devise_email: true
 
@@ -38,14 +40,14 @@ class Email < ApplicationRecord
 
   self.reconfirmable = false # currently email can't be changed, no need to reconfirm
 
-  delegate :username, :can?, :pending_invitations, :accept_pending_invitations!, :organization, to: :user
+  delegate :username, :pending_invitations, :accept_pending_invitations!, :organization, to: :user
 
   def email=(value)
     write_attribute(:email, value.downcase.strip)
   end
 
   def unique_email
-    self.errors.add(:email, 'has already been taken') if primary_email_of_another_user?
+    errors.add(:email, 'has already been taken') if primary_email_of_another_user?
   end
 
   # once email is confirmed, update the gpg signatures
@@ -58,6 +60,10 @@ class Email < ApplicationRecord
   end
 
   private
+
+  def notification_recipient
+    user
+  end
 
   def primary_email_of_another_user?
     User.where(email: email).where.not(id: user_id).exists?

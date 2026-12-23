@@ -53,6 +53,29 @@ RSpec.describe API::ProjectImport, :aggregate_failures, feature_category: :impor
     end
   end
 
+  shared_examples 'passes request_channel to the create project service' do
+    let(:service) do
+      instance_double(
+        ::Import::GitlabProjects::CreateProjectService,
+        execute: ServiceResponse.error(message: 'stubbed', http_status: :bad_request)
+      )
+    end
+
+    it 'defaults to :api' do
+      expect(::Import::GitlabProjects::CreateProjectService)
+        .to receive(:new).with(user, hash_including(request_channel: :api)).and_return(service)
+
+      perform_request({})
+    end
+
+    it 'is :congregate when the caller identifies as Congregate' do
+      expect(::Import::GitlabProjects::CreateProjectService)
+        .to receive(:new).with(user, hash_including(request_channel: :congregate)).and_return(service)
+
+      perform_request({ 'User-Agent' => 'GitLabApiClient' })
+    end
+  end
+
   describe 'POST /projects/import' do
     subject(:perform_archive_upload) { upload_archive(file_upload, workhorse_headers, params) }
 
@@ -96,6 +119,65 @@ RSpec.describe API::ProjectImport, :aggregate_failures, feature_category: :impor
           headers: workhorse_headers,
           send_rewritten_field: true
         )
+      end
+    end
+
+    context 'when a granular token scoped only to the user boundary targets a group namespace' do
+      let(:user_boundary_pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(:user),
+          permissions: [::Authz::PermissionGroups::Assignable.for_permission(:create_project_import).first.name])
+      end
+
+      def upload_archive_with(token, namespace_params)
+        workhorse_finalize(
+          api("/projects/import", personal_access_token: token),
+          method: :post,
+          file_key: :file,
+          params: params.merge(file: file_upload).merge(namespace_params),
+          headers: workhorse_headers,
+          send_rewritten_field: true
+        )
+      end
+
+      it 'denies the import when the group is given as namespace_id', :aggregate_failures do
+        upload_archive_with(user_boundary_pat, namespace_id: namespace.id)
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(json_response['error']).to eq('insufficient_granular_scope')
+      end
+
+      it 'denies the import when the group is given as namespace_path', :aggregate_failures do
+        upload_archive_with(user_boundary_pat, namespace_path: namespace.full_path)
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(json_response['error']).to eq('insufficient_granular_scope')
+      end
+
+      it 'denies the import when the group is given as the deprecated namespace parameter', :aggregate_failures do
+        upload_archive_with(user_boundary_pat, namespace: namespace.full_path)
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(json_response['error']).to eq('insufficient_granular_scope')
+      end
+    end
+
+    context 'when a granular token targets a non-existent namespace path' do
+      let(:user_boundary_pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(:user),
+          permissions: [::Authz::PermissionGroups::Assignable.for_permission(:create_project_import).first.name])
+      end
+
+      it 'returns not found instead of falling back to the user boundary' do
+        workhorse_finalize(
+          api("/projects/import", personal_access_token: user_boundary_pat),
+          method: :post,
+          file_key: :file,
+          params: params.merge(file: file_upload, namespace_path: 'this-namespace-does-not-exist'),
+          headers: workhorse_headers,
+          send_rewritten_field: true
+        )
+
+        expect(response).to have_gitlab_http_status(:not_found)
       end
     end
 
@@ -435,6 +517,12 @@ RSpec.describe API::ProjectImport, :aggregate_failures, feature_category: :impor
       end
     end
 
+    it_behaves_like 'passes request_channel to the create project service' do
+      def perform_request(headers)
+        upload_archive(file_upload, workhorse_headers.merge(headers), params)
+      end
+    end
+
     def upload_archive(file, headers = {}, params = {})
       workhorse_finalize(
         api("/projects/import", user),
@@ -476,6 +564,12 @@ RSpec.describe API::ProjectImport, :aggregate_failures, feature_category: :impor
       end
     end
 
+    it_behaves_like 'passes request_channel to the create project service' do
+      def perform_request(headers)
+        post api('/projects/remote-import', user), params: params, headers: headers
+      end
+    end
+
     it_behaves_like 'authorizing granular token permissions', :create_project_import do
       let(:boundary_object) { :user }
 
@@ -483,6 +577,21 @@ RSpec.describe API::ProjectImport, :aggregate_failures, feature_category: :impor
 
       let(:request) do
         post api('/projects/remote-import', personal_access_token: pat), params: params
+      end
+    end
+
+    context 'when a granular token scoped only to the user boundary targets a group namespace' do
+      let(:user_boundary_pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(:user),
+          permissions: [::Authz::PermissionGroups::Assignable.for_permission(:create_project_import).first.name])
+      end
+
+      it 'denies the cross-boundary import', :aggregate_failures do
+        post api('/projects/remote-import', personal_access_token: user_boundary_pat),
+          params: params.merge(namespace_id: namespace.id)
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(json_response['error']).to eq('insufficient_granular_scope')
       end
     end
 
@@ -561,6 +670,12 @@ RSpec.describe API::ProjectImport, :aggregate_failures, feature_category: :impor
       end
     end
 
+    it_behaves_like 'passes request_channel to the create project service' do
+      def perform_request(headers)
+        post api('/projects/remote-import-s3', user), params: params, headers: headers
+      end
+    end
+
     it_behaves_like 'authorizing granular token permissions', :create_project_import do
       let(:boundary_object) { :user }
 
@@ -568,6 +683,21 @@ RSpec.describe API::ProjectImport, :aggregate_failures, feature_category: :impor
 
       let(:request) do
         post api('/projects/remote-import-s3', personal_access_token: pat), params: params
+      end
+    end
+
+    context 'when a granular token scoped only to the user boundary targets a group namespace' do
+      let(:user_boundary_pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(:user),
+          permissions: [::Authz::PermissionGroups::Assignable.for_permission(:create_project_import).first.name])
+      end
+
+      it 'denies the cross-boundary import', :aggregate_failures do
+        post api('/projects/remote-import-s3', personal_access_token: user_boundary_pat),
+          params: params.merge(namespace_id: namespace.id)
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(json_response['error']).to eq('insufficient_granular_scope')
       end
     end
 
@@ -684,8 +814,28 @@ RSpec.describe API::ProjectImport, :aggregate_failures, feature_category: :impor
     let(:path) { api("/projects/#{project.id}/import/git", user) }
     let(:params) { { import_url: 'https://github.com/vim/vim.git' } }
 
+    before do
+      stub_application_setting(import_sources: ['git'])
+    end
+
     it_behaves_like 'requires authentication' do
       subject { post api("/projects/#{project.id}/import/git", nil), params: params }
+    end
+
+    context 'when git import_sources is disabled #security' do
+      before do
+        stub_application_setting(import_sources: ['gitlab_project'])
+        project.import_state.update!(status: :failed)
+      end
+
+      it 'returns 403 and does not schedule the import' do
+        expect(RepositoryImportWorker).not_to receive(:perform_async)
+
+        post path, params: params
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(project.import_state.reload).to be_failed
+      end
     end
 
     it_behaves_like 'authorizing granular token permissions', :create_project_import do
@@ -704,6 +854,25 @@ RSpec.describe API::ProjectImport, :aggregate_failures, feature_category: :impor
       expect(response).to have_gitlab_http_status(:created)
       expect(project.reload.import_type).to eq('git')
       expect(json_response).to include('import_status' => 'scheduled')
+    end
+
+    describe 'request_channel', :clean_gitlab_redis_shared_state do
+      before do
+        project.import_state.update!(status: :failed)
+        allow(RepositoryImportWorker).to receive(:perform_async).and_return('job-id')
+      end
+
+      it 'defaults to :api' do
+        post path, params: params
+
+        expect(project.import_state.request_channel).to eq('api')
+      end
+
+      it 'is :congregate when the caller identifies as Congregate' do
+        post path, params: params, headers: { 'User-Agent' => 'GitLabApiClient' }
+
+        expect(project.import_state.request_channel).to eq('congregate')
+      end
     end
 
     it 'returns conflict when import is already in progress' do
@@ -924,11 +1093,7 @@ RSpec.describe API::ProjectImport, :aggregate_failures, feature_category: :impor
         project
       end
 
-      let_it_be(:user) { create(:user) }
-
-      before_all do
-        project.add_maintainer(user)
-      end
+      let_it_be(:user) { create(:user, maintainer_of: project) }
 
       it 'returns an array of import statuses' do
         get api("/projects/#{project.id}/relation-imports", user)
@@ -982,6 +1147,7 @@ RSpec.describe API::ProjectImport, :aggregate_failures, feature_category: :impor
           expect(response).to have_gitlab_http_status(:ok)
           expect(response.media_type.to_s).to eq(Gitlab::Workhorse::INTERNAL_API_CONTENT_TYPE)
           expect(json_response).not_to have_key('TempPath')
+          expect(json_response['LocalTempPath']).to eq(Dir.tmpdir)
           expect(json_response['RemoteObject']).to have_key('ID')
           expect(json_response['RemoteObject']).to have_key('GetURL')
           expect(json_response['RemoteObject']).to have_key('StoreURL')

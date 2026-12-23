@@ -3,10 +3,7 @@
 module Vulnerabilities
   class Statistic < ::SecApplicationRecord
     include Ci::Partitionable::AssociationFinder
-    include EachBatch
     include ::Namespaces::Traversal::Traversable
-
-    ignore_columns %i[age_mean age_sum_of_squares risk_score], remove_with: '18.8', remove_after: '2025-12-20'
 
     SEVERITY_LEVELS = Enums::Vulnerability.severity_levels.freeze
 
@@ -48,9 +45,14 @@ module Vulnerabilities
     scope :by_projects, ->(values) { where(project_id: values) }
     scope :by_grade, ->(grade) { where(letter_grade: grade) }
 
-    scope :by_group_excluding_subgroups, ->(group) { where(traversal_ids: group.traversal_ids) }
     scope :by_group, ->(group) { within(group.traversal_ids) }
     scope :unarchived, -> { where(archived: false) }
+    scope :with_severity_at_or_above, ->(severity) {
+      threshold = SEVERITY_LEVELS.fetch(severity)
+      columns = SEVERITY_LEVELS.select { |_, level| level >= threshold }.keys
+
+      where(columns.map { |column| arel_table[column].gt(0) }.reduce(:or))
+    }
     scope :ordered_by_severity, -> {
       severity_cols = ORDER_DIRECTIONS.map(&:first).uniq
       select(:project_id, :letter_grade, *severity_cols)
@@ -74,6 +76,30 @@ module Vulnerabilities
     end
 
     class << self
+      # @param project_ids [Array<Integer>]
+      # @return [Array<Integer>] the given project ids that have at least one statistics row
+      # @note One index probe per project id, so it stays correct when a project has a row per tracked ref.
+      def project_ids_with_statistics(project_ids)
+        return [] if project_ids.empty?
+
+        connection.select_values(sanitize_sql_array([<<~SQL, project_ids.uniq]))
+          SELECT ids.project_id
+          FROM unnest(ARRAY[?]::bigint[]) AS ids(project_id)
+          WHERE EXISTS (
+            SELECT 1 FROM vulnerability_statistics WHERE vulnerability_statistics.project_id = ids.project_id
+          )
+        SQL
+      end
+
+      # Sets the archived value of the given projects' statistics, skipping rows that already have it.
+      #
+      # @param project_ids [Array<Integer>]
+      # @param archived [Boolean]
+      # @return [Integer] the number of updated rows
+      def update_archived_for(project_ids, archived:)
+        by_projects(project_ids).where.not(archived: archived).update_all(archived: archived, updated_at: Time.current)
+      end
+
       # Takes an object which responds to `#[]` method call
       # like an instance of ActiveRecord::Base or a Hash and
       # returns the letter grade value for given object.
@@ -136,6 +162,8 @@ module Vulnerabilities
         default_branch_pipelines = pipelines.select(&:default_branch?)
         return if default_branch_pipelines.empty?
 
+        Namespaces::Preloaders::ProjectArchivedAncestorsPreloader.new(default_branch_pipelines.map(&:project)).execute
+
         default_branch_pipelines.each_slice(BULK_UPSERT_BATCH_SIZE) do |batch|
           bulk_upsert_sql = bulk_upsert_latest_pipeline_id_sql(batch)
           connection.execute(bulk_upsert_sql)
@@ -169,7 +197,7 @@ module Vulnerabilities
           UPSERT_LATEST_PIPELINE_ID_SQL_TEMPLATE,
           table_name: table_name,
           project_id: project.id,
-          archived: project.archived,
+          archived: project.self_or_ancestors_archived?,
           traversal_ids: "'{#{project.namespace.traversal_ids_as_sql}}'",
           latest_pipeline_id: pipeline.id,
           letter_grade: letter_grades[:a]
@@ -194,7 +222,7 @@ module Vulnerabilities
         values = pipelines.map do |pipeline|
           [
             pipeline.project.id,
-            pipeline.project.archived,
+            pipeline.project.self_or_ancestors_archived?,
             Arel::Nodes::SqlLiteral.new("'{#{pipeline.project.namespace.traversal_ids_as_sql}}'"),
             pipeline.id,
             letter_grades[:a],

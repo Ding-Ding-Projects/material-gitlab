@@ -14,10 +14,6 @@ export default {
     GlCollapsibleListbox,
   },
   i18n: {
-    frequentlySearched: __('Frequently searched'),
-    availableGroups: s__('GlobalSearch|All available groups'),
-    nothingFound: s__('GlobalSearch|Nothing found…'),
-    reset: s__('GlobalSearch|Reset'),
     itemsFound(count) {
       return n__('%d item found', '%d items found', count);
     },
@@ -85,7 +81,7 @@ export default {
       this.searchHandler(searchText);
     }, DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
   },
-  beforeDestroy() {
+  beforeUnmount() {
     if (this.debouncedSearch) {
       this.debouncedSearch.cancel();
     }
@@ -105,17 +101,18 @@ export default {
 
       const groups = [
         {
-          text: this.$options.i18n.frequentlySearched,
+          text: __('Frequently searched'),
           options: frequentItems,
         },
         {
-          text: this.$options.i18n.availableGroups,
+          text: s__('GlobalSearch|All available groups'),
           options: nonFrequentItems,
         },
       ].filter((group) => group.options.length > 0);
 
-      // "Any" is a reset option, not a section: render it flat (no group header) above the groups.
-      return [anyOption, ...groups];
+      // "Any" is a reset option, not a section: hide its header. The listbox does not accept
+      // a flat option next to groups.
+      return [{ text: ANY_OPTION.name, textSrOnly: true, options: [anyOption] }, ...groups];
     },
     search(search) {
       this.searchText = search;
@@ -174,10 +171,10 @@ export default {
     :items="showableItems"
     :header-text="headerText"
     :toggle-text="selectedItem[name]"
-    :no-results-text="$options.i18n.nothingFound"
+    :no-results-text="s__('GlobalSearch|Nothing found…')"
     :selected="selectedItem.id"
     :searching="loading"
-    :reset-button-label="$options.i18n.reset"
+    :reset-button-label="s__('GlobalSearch|Reset')"
     :toggle-aria-labelled-by="labelId"
     fluid-width
     searchable

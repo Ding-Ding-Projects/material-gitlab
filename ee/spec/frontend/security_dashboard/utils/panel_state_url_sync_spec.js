@@ -26,48 +26,68 @@ describe('Security Dashboard - Panel State Url Sync', () => {
   });
 
   describe('readFromUrl', () => {
-    it('returns default value when parameter does not exist', () => {
-      setWindowLocation('');
-      expect(
-        readFromUrl({
-          panelId,
-          paramName,
-          defaultValue: 'all',
-        }),
-      ).toBe('all');
+    describe('when parameter does not exist', () => {
+      beforeEach(() => {
+        setWindowLocation('');
+      });
+
+      it('returns default value', () => {
+        expect(
+          readFromUrl({
+            panelId,
+            paramName,
+            defaultValue: 'all',
+          }),
+        ).toBe('all');
+      });
     });
 
-    it('returns default value when parameter value is empty', () => {
-      setWindowLocation('?panelId.paramName=');
-      expect(
-        readFromUrl({
-          panelId,
-          paramName,
-          defaultValue: 'all',
-        }),
-      ).toBe('all');
+    describe('when parameter value is empty', () => {
+      beforeEach(() => {
+        setWindowLocation('?panelId.paramName=');
+      });
+
+      it('returns default value', () => {
+        expect(
+          readFromUrl({
+            panelId,
+            paramName,
+            defaultValue: 'all',
+          }),
+        ).toBe('all');
+      });
     });
 
-    it('returns array of values when default value is an array', () => {
-      setWindowLocation('?panelId.paramName=a,b');
-      expect(
-        readFromUrl({
-          panelId,
-          paramName,
-          defaultValue: [],
-        }),
-      ).toMatchObject(['a', 'b']);
+    describe('when default value is an array', () => {
+      beforeEach(() => {
+        setWindowLocation('?panelId.paramName=a,b');
+      });
+
+      it('returns array of values', () => {
+        expect(
+          readFromUrl({
+            panelId,
+            paramName,
+            defaultValue: [],
+          }),
+        ).toMatchObject(['a', 'b']);
+      });
     });
 
-    it('returns number when default value is a number', () => {
-      setWindowLocation('?panelId.paramName=15');
-      expect(
-        readFromUrl({
-          panelId,
-          paramName,
-          defaultValue: 10,
-        }),
-      ).toBe(15);
+    describe('when default value is a number', () => {
+      beforeEach(() => {
+        setWindowLocation('?panelId.paramName=15');
+      });
+
+      it('returns number', () => {
+        expect(
+          readFromUrl({
+            panelId,
+            paramName,
+            defaultValue: 10,
+          }),
+        ).toBe(15);
+      });
     });
 
     it('returns string value if default value is not array or number', () => {

@@ -59,12 +59,16 @@ describe('StreamDestinationEditorAwsFields', () => {
       expect(findSecretAccessKey().exists()).toBe(false);
     });
 
-    it('displays secret access key input when add new secret access key button is clicked', async () => {
-      await findAddNewSecretAccessKeyButton().vm.$emit('click');
+    describe('when add new secret access key button is clicked', () => {
+      beforeEach(async () => {
+        await findAddNewSecretAccessKeyButton().vm.$emit('click');
+      });
 
-      expect(findAddNewSecretAccessKeyButton().props('disabled')).toBe(true);
-      expect(findCancelNewSecretAccessKeyButton().exists()).toBe(true);
-      expect(findSecretAccessKey().exists()).toBe(true);
+      it('displays secret access key input', () => {
+        expect(findAddNewSecretAccessKeyButton().props('disabled')).toBe(true);
+        expect(findCancelNewSecretAccessKeyButton().exists()).toBe(true);
+        expect(findSecretAccessKey().exists()).toBe(true);
+      });
     });
   });
 });

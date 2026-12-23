@@ -84,6 +84,42 @@ RSpec.describe EE::Noteable do
     end
   end
 
+  describe 'Duo note association preloads', feature_category: :duo_agent_platform do
+    let_it_be(:merge_request) { create(:merge_request) }
+    let_it_be(:diff_note) do
+      create(:diff_note_on_merge_request, noteable: merge_request, project: merge_request.project)
+    end
+
+    describe '#discussions' do
+      it 'does not preload Duo note associations', :aggregate_failures do
+        loaded_notes = merge_request.discussions.flat_map(&:notes)
+
+        expect(loaded_notes).not_to be_empty
+
+        loaded_notes.each do |loaded_note|
+          expect(loaded_note.association(:duo_metadata)).not_to be_loaded
+          expect(loaded_note.association(:duo_workflow_links)).not_to be_loaded
+          expect(loaded_note.association(:duo_created_workflow_link)).not_to be_loaded
+        end
+      end
+    end
+
+    describe '#grouped_diff_discussions' do
+      it 'does not preload Duo note associations', :aggregate_failures do
+        grouped = merge_request.grouped_diff_discussions
+        loaded_notes = grouped.values.flatten.flat_map(&:notes)
+
+        expect(loaded_notes).not_to be_empty
+
+        loaded_notes.each do |loaded_note|
+          expect(loaded_note.association(:duo_metadata)).not_to be_loaded
+          expect(loaded_note.association(:duo_workflow_links)).not_to be_loaded
+          expect(loaded_note.association(:duo_created_workflow_link)).not_to be_loaded
+        end
+      end
+    end
+  end
+
   describe '#discussion_root_note_ids' do
     let_it_be(:issue) { create(:issue) }
     let_it_be(:weight_event) { create(:resource_weight_event, issue: issue) }

@@ -14,7 +14,8 @@ RSpec.describe DependencyManagement::SecurityUpdate::TriggerResolveDependencyBum
   end
 
   let_it_be(:merge_request) do
-    create(:merge_request, source_project: project, target_project: project, author: dep_management_sa,
+    create(:merge_request, :skip_diff_creation,
+      source_project: project, target_project: project, author: dep_management_sa,
       source_branch: "#{DependencyManagement::SecurityUpdate::Request::BRANCH_PREFIX}/foo-1.x")
   end
 
@@ -22,7 +23,7 @@ RSpec.describe DependencyManagement::SecurityUpdate::TriggerResolveDependencyBum
     create(:ci_pipeline, project: project, merge_request: merge_request, status: :failed)
   end
 
-  let(:workflow_definition) { 'resolve_dependency_bump/experimental' }
+  let(:workflow_definition) { 'resolve_dependency_bump/v1' }
   let_it_be(:consumer) { create(:ai_catalog_item_consumer, project: project) }
   let(:execute_service) { instance_double(::Ai::Catalog::Flows::ExecuteService) }
   let(:service_result) do
@@ -30,7 +31,15 @@ RSpec.describe DependencyManagement::SecurityUpdate::TriggerResolveDependencyBum
   end
 
   let(:event) do
-    ::Ci::PipelineFinishedEvent.new(data: { pipeline_id: pipeline.id, status: 'failed' })
+    ::Ci::PipelineFinishedEvent.new(
+      data: {
+        pipeline_id: pipeline.id,
+        status: 'failed',
+        source: 'push',
+        partition_id: pipeline.partition_id,
+        source_ref: pipeline.source_ref
+      }
+    )
   end
 
   subject(:handle_event) { described_class.new.handle_event(event) }
@@ -71,7 +80,14 @@ RSpec.describe DependencyManagement::SecurityUpdate::TriggerResolveDependencyBum
 
     context 'when pipeline does not exist' do
       let(:event) do
-        ::Ci::PipelineFinishedEvent.new(data: { pipeline_id: non_existing_record_id, status: 'failed' })
+        ::Ci::PipelineFinishedEvent.new(
+          data: {
+            pipeline_id: non_existing_record_id,
+            status: 'failed',
+            source: 'push',
+            partition_id: pipeline.partition_id
+          }
+        )
       end
 
       it 'returns early' do
@@ -87,7 +103,14 @@ RSpec.describe DependencyManagement::SecurityUpdate::TriggerResolveDependencyBum
       end
 
       let(:event) do
-        ::Ci::PipelineFinishedEvent.new(data: { pipeline_id: pipeline_without_mr.id, status: 'failed' })
+        ::Ci::PipelineFinishedEvent.new(
+          data: {
+            pipeline_id: pipeline_without_mr.id,
+            status: 'failed',
+            source: 'push',
+            partition_id: pipeline_without_mr.partition_id
+          }
+        )
       end
 
       it 'returns early' do
@@ -99,7 +122,7 @@ RSpec.describe DependencyManagement::SecurityUpdate::TriggerResolveDependencyBum
 
     context 'when MR author is not the dependency management service account' do
       let_it_be(:other_mr) do
-        create(:merge_request, source_project: project, target_project: project, author: owner,
+        create(:merge_request, :skip_diff_creation, source_project: project, target_project: project, author: owner,
           source_branch: 'other-branch')
       end
 
@@ -108,7 +131,14 @@ RSpec.describe DependencyManagement::SecurityUpdate::TriggerResolveDependencyBum
       end
 
       let(:event) do
-        ::Ci::PipelineFinishedEvent.new(data: { pipeline_id: other_pipeline.id, status: 'failed' })
+        ::Ci::PipelineFinishedEvent.new(
+          data: {
+            pipeline_id: other_pipeline.id,
+            status: 'failed',
+            source: 'push',
+            partition_id: other_pipeline.partition_id
+          }
+        )
       end
 
       it 'returns early' do
@@ -147,6 +177,143 @@ RSpec.describe DependencyManagement::SecurityUpdate::TriggerResolveDependencyBum
         expect(::Ai::Catalog::Flows::ExecuteService).not_to receive(:new)
 
         handle_event
+      end
+    end
+
+    context 'when the iteration cap is reached by runs recorded under the old definition' do
+      before do
+        create_list(:duo_workflows_workflow, described_class::MAX_ITERATIONS, :finished,
+          project: project,
+          merge_request: merge_request,
+          user: owner,
+          workflow_definition: 'resolve_dependency_bump/experimental')
+      end
+
+      it 'returns early without enqueueing another workflow' do
+        expect(::Ai::Catalog::Flows::ExecuteService).not_to receive(:new)
+
+        handle_event
+      end
+    end
+
+    context 'when deciding whether to start another run' do
+      using RSpec::Parameterized::TableSyntax
+
+      let_it_be(:batch_merge_request) do
+        create(:merge_request, :skip_diff_creation,
+          source_project: project, target_project: project, author: dep_management_sa,
+          source_branch: DependencyManagement::SecurityUpdate::BatchRequest.source_ref_for('cargo', 'Cargo.lock'))
+      end
+
+      let(:event) do
+        failed_pipeline = create(:ci_pipeline, project: project, merge_request: bump_merge_request, status: :failed)
+
+        ::Ci::PipelineFinishedEvent.new(
+          data: {
+            pipeline_id: failed_pipeline.id,
+            status: 'failed',
+            source: 'push',
+            partition_id: failed_pipeline.partition_id
+          }
+        )
+      end
+
+      def create_runs(count, trait = :finished, definition: workflow_definition)
+        create_list(:duo_workflows_workflow, count, trait,
+          project: project,
+          merge_request: bump_merge_request,
+          user: owner,
+          workflow_definition: definition)
+      end
+
+      where(:bump_merge_request, :finished_runs, :active_runs, :runs_started, :reason) do
+        ref(:batch_merge_request) | (described_class::BATCH_MAX_ITERATIONS - 1) | 0 | 1 | nil
+        ref(:batch_merge_request) | described_class::BATCH_MAX_ITERATIONS       | 0 | 0 | 'cap_reached'
+        ref(:batch_merge_request) | (described_class::BATCH_MAX_ITERATIONS + 1) | 0 | 0 | 'cap_reached'
+        ref(:batch_merge_request) | 0                                           | 1 | 0 | 'active_run'
+        ref(:batch_merge_request) | described_class::BATCH_MAX_ITERATIONS       | 1 | 0 | 'active_run'
+        ref(:merge_request)       | (described_class::MAX_ITERATIONS - 1)       | 0 | 1 | nil
+        ref(:merge_request)       | described_class::MAX_ITERATIONS             | 0 | 0 | 'cap_reached'
+        ref(:merge_request)       | 0                                           | 1 | 0 | 'active_run'
+      end
+
+      with_them do
+        let(:workflow_count) { finished_runs + active_runs }
+
+        before do
+          create_runs(finished_runs)
+          create_runs(active_runs, :running)
+        end
+
+        it 'starts a run only within the cap of the merge request' do
+          handle_event
+
+          expect(::Ai::Catalog::Flows::ExecuteService).to have_received(:new).exactly(runs_started).times
+        end
+
+        it 'records the skip with its reason, or no skip when a run starts' do
+          expected_events =
+            if reason
+              trigger_internal_events('skip_resolve_dependency_bump_workflow').with(
+                project: project,
+                additional_properties: { label: reason, value: bump_merge_request.id, property: workflow_count.to_s }
+              ).and increment_usage_metrics(
+                'counts.count_total_skip_resolve_dependency_bump_workflow_monthly',
+                'counts.count_total_skip_resolve_dependency_bump_workflow_weekly',
+                'counts.count_total_skip_resolve_dependency_bump_workflow'
+              )
+            else
+              trigger_internal_events('trigger_resolve_dependency_bump_workflow').with(
+                project: project,
+                additional_properties: {
+                  label: 'automatic', value: bump_merge_request.id, property: (workflow_count + 1).to_s
+                }
+              ).and not_trigger_internal_events('skip_resolve_dependency_bump_workflow')
+            end
+
+          expect { handle_event }.to expected_events
+        end
+      end
+
+      context 'with a batch merge request' do
+        let(:bump_merge_request) { batch_merge_request }
+
+        it 'starts a run past the cap of a single-dependency merge request' do
+          create_runs(described_class::MAX_ITERATIONS + 1)
+
+          handle_event
+
+          expect(::Ai::Catalog::Flows::ExecuteService).to have_received(:new)
+        end
+
+        it 'counts a run recorded under the old definition toward the cap' do
+          create_runs(described_class::BATCH_MAX_ITERATIONS - 1)
+          create_runs(1, definition: 'resolve_dependency_bump/experimental')
+
+          handle_event
+
+          expect(::Ai::Catalog::Flows::ExecuteService).not_to have_received(:new)
+        end
+
+        it 'counts runs from before a refresh, not only the runs since it' do
+          create_runs(1)
+          create(:ci_pipeline, project: project, merge_request: bump_merge_request, source: :merge_request_event,
+            user: dep_management_sa)
+          create_runs(described_class::BATCH_MAX_ITERATIONS - 1)
+
+          expect { handle_event }.to trigger_internal_events('skip_resolve_dependency_bump_workflow').with(
+            project: project,
+            additional_properties: {
+              label: 'cap_reached',
+              value: bump_merge_request.id,
+              property: described_class::BATCH_MAX_ITERATIONS.to_s
+            }
+          ).and increment_usage_metrics(
+            'counts.count_total_skip_resolve_dependency_bump_workflow_monthly',
+            'counts.count_total_skip_resolve_dependency_bump_workflow_weekly',
+            'counts.count_total_skip_resolve_dependency_bump_workflow'
+          )
+        end
       end
     end
 
@@ -210,7 +377,7 @@ RSpec.describe DependencyManagement::SecurityUpdate::TriggerResolveDependencyBum
 
     context 'when all preconditions are met' do
       shared_examples 'executes the workflow with the resolved service account' do
-        it 'executes the workflow with the setting enabler as current_user' do
+        it 'executes the workflow with the setting enabler as current_user, billed to the service account' do
           expect(::Ai::Catalog::Flows::ExecuteService).to receive(:new).with(
             project: project,
             current_user: owner,
@@ -227,7 +394,8 @@ RSpec.describe DependencyManagement::SecurityUpdate::TriggerResolveDependencyBum
                   "Category" => "merge_request",
                   "Content" => ::Gitlab::Json.dump({ "url" => ::Gitlab::UrlBuilder.build(merge_request) })
                 }
-              ]
+              ],
+              workflow_attributes: { billing_subject: :service_account }
             )
           )
 
@@ -247,6 +415,20 @@ RSpec.describe DependencyManagement::SecurityUpdate::TriggerResolveDependencyBum
         let(:expected_service_account) { consumer.service_account }
 
         it_behaves_like 'executes the workflow with the resolved service account'
+      end
+
+      it 'finds the consumer excluding inherited consumers' do
+        expect(::Ai::Catalog::ItemConsumersFinder).to receive(:new).with(
+          owner,
+          params: {
+            project_id: project.id,
+            item_type: ::Ai::Catalog::Item::FLOW_TYPE,
+            foundational_flow_reference: workflow_definition,
+            include_inherited: false
+          }
+        )
+
+        handle_event
       end
 
       it 'tracks the workflow trigger as an internal event' do

@@ -12,6 +12,8 @@ module Ci
     defer_on_database_health_signal :gitlab_ci, [:p_ci_builds, :ci_pipelines], 1.minute
     idempotent!
 
+    BUILD_BATCH_SIZE = 500
+
     def perform(pipeline_id, inputs_count = nil, template_names = nil, keyword_usage = nil)
       pipeline = Ci::Pipeline.find_by_id(pipeline_id)
       return unless pipeline
@@ -81,13 +83,26 @@ module Ci
     end
 
     def track_build_creation(pipeline)
-      preloaded_builds = pipeline.builds.includes(:user, :job_definition, namespace: :route, project: :namespace) # rubocop:disable CodeReuse/ActiveRecord -- Preload to prevent N+1 queries when tracking events
+      id_token_user_ids = Set.new
 
-      preloaded_builds.each do |build|
-        track_build_created_event(build)
+      Gitlab::InternalEvents.with_batched_redis_writes do
+        # rubocop:disable CodeReuse/ActiveRecord -- Single index scan for ids, then primary key lookups per batch
+        pipeline.builds.pluck(:id).each_slice(BUILD_BATCH_SIZE) do |build_ids|
+          builds = Ci::Build.in_partition(pipeline).id_in(build_ids)
+            .includes(:user, :job_definition, namespace: :route, project: :namespace)
+          # rubocop:enable CodeReuse/ActiveRecord
+
+          builds.each do |build|
+            track_build_created_event(build)
+            next unless build.id_tokens?
+
+            id_token_user_ids << build.user_id if build.user_id
+            track_id_tokens_created_event(build)
+          end
+        end
       end
 
-      track_id_tokens_usage_batch(preloaded_builds.select(&:id_tokens?))
+      track_id_tokens_hll(id_token_user_ids)
     end
 
     def track_build_created_event(build)
@@ -99,31 +114,29 @@ module Ci
       )
     end
 
-    def track_id_tokens_usage_batch(builds_with_tokens)
-      return if builds_with_tokens.empty?
-
-      user_ids = builds_with_tokens.filter_map(&:user_id).uniq
+    def track_id_tokens_hll(user_ids)
+      return if user_ids.empty?
 
       ::Gitlab::UsageDataCounters::HLLRedisCounter.track_event(
         'i_ci_secrets_management_id_tokens_build_created',
-        values: user_ids
+        values: user_ids.to_a
       )
+    end
 
-      builds_with_tokens.each do |build|
-        Gitlab::Tracking.event(
-          build.class.to_s,
-          'create_id_tokens',
-          namespace: build.namespace,
-          user: build.user,
-          label: 'redis_hll_counters.ci_secrets_management.' \
-            'i_ci_secrets_management_id_tokens_build_created_monthly',
-          ultimate_namespace_id: build.namespace.traversal_ids.first,
-          context: [Gitlab::Tracking::ServicePingContext.new(
-            data_source: :redis_hll,
-            event: 'i_ci_secrets_management_id_tokens_build_created'
-          ).to_context]
-        )
-      end
+    def track_id_tokens_created_event(build)
+      Gitlab::Tracking.event(
+        build.class.to_s,
+        'create_id_tokens',
+        namespace: build.namespace,
+        user: build.user,
+        label: 'redis_hll_counters.ci_secrets_management.' \
+          'i_ci_secrets_management_id_tokens_build_created_monthly',
+        ultimate_namespace_id: build.namespace.traversal_ids.first,
+        context: [Gitlab::Tracking::ServicePingContext.new(
+          data_source: :redis_hll,
+          event: 'i_ci_secrets_management_id_tokens_build_created'
+        ).to_context]
+      )
     end
   end
 end

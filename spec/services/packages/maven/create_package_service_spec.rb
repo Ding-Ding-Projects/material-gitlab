@@ -79,7 +79,9 @@ RSpec.describe Packages::Maven::CreatePackageService, feature_category: :package
     end
 
     context 'with an existing package' do
-      let!(:package) { create(:maven_package, project: project, name: path, version: version) }
+      let!(:package) do
+        create(:maven_package, project: project, name: path, version: version, without_package_files: true)
+      end
 
       it_behaves_like 'returning an error service response',
         message: 'Validation failed: Name has already been taken' do
@@ -169,7 +171,6 @@ RSpec.describe Packages::Maven::CreatePackageService, feature_category: :package
           ref(:package_name)                  | :maintainer | 'protected package'
           ref(:package_name)                  | :owner      | 'protected package'
           ref(:package_name)                  | :admin      | 'protected package'
-
           ref(:package_name_pattern_no_match) | :admin      | 'valid package'
         end
 

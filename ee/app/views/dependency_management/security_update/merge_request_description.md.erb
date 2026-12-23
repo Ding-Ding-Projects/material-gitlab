@@ -13,6 +13,10 @@ to patched versions.
 <% dependencies.each do |dep| -%>
 | <%= code_span(dep.name) %> | <%= code_span(dep.previous_version) %> | <%= code_span(dep.version) %> |
 <% end -%>
+<% if earlier_dismissal -%>
+
+An earlier proposal at <%= code_span(earlier_dismissal.version) %> was closed on <%= earlier_dismissal.closed_at.to_date.iso8601 %> in <%= earlier_dismissal.merge_request_reference %>.
+<% end -%>
 
 ---
 

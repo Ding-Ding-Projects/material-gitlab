@@ -71,7 +71,7 @@ module Projects
       end
 
       def job_info(candidate, user)
-        return unless candidate.from_ci? && can?(user, :read_build, candidate.ci_build)
+        return unless candidate.from_ci? && Ability.allowed?(user, :read_build, candidate.ci_build)
 
         build = candidate.ci_build
 
@@ -88,7 +88,7 @@ module Projects
       def user_info(candidate, current_user)
         user =
           if candidate.from_ci?
-            candidate.ci_build.user if can?(current_user, :read_build, candidate.ci_build)
+            candidate.ci_build.user if Ability.allowed?(current_user, :read_build, candidate.ci_build)
           else
             candidate.user
           end

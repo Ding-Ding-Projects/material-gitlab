@@ -5,7 +5,6 @@ module Gitlab
     module Importer
       module PullRequests
         class ReviewRequestImporter
-          include Gitlab::Utils::StrongMemoize
           include ::Import::PlaceholderReferences::Pusher
 
           def initialize(review_request, project, client)

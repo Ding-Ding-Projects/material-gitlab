@@ -179,16 +179,24 @@ describe('GeoSitesApp', () => {
       createComponent();
     });
 
-    it('calls removeSite when modal primary button clicked', () => {
-      findGlModal().vm.$emit('primary');
+    describe('when modal primary button clicked', () => {
+      beforeEach(() => {
+        findGlModal().vm.$emit('primary');
+      });
 
-      expect(actionSpies.removeSite).toHaveBeenCalled();
+      it('calls removeSite', () => {
+        expect(actionSpies.removeSite).toHaveBeenCalled();
+      });
     });
 
-    it('calls cancelSiteRemoval when modal cancel button clicked', () => {
-      findGlModal().vm.$emit('cancel');
+    describe('when modal cancel button clicked', () => {
+      beforeEach(() => {
+        findGlModal().vm.$emit('cancel');
+      });
 
-      expect(actionSpies.cancelSiteRemoval).toHaveBeenCalled();
+      it('calls cancelSiteRemoval', () => {
+        expect(actionSpies.cancelSiteRemoval).toHaveBeenCalled();
+      });
     });
   });
 });

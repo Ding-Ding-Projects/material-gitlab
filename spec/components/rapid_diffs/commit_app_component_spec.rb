@@ -12,6 +12,7 @@ RSpec.describe RapidDiffs::CommitAppComponent, feature_category: :code_review_wo
   let(:sign_in_path) { '/sign_in_path' }
   let(:markdown_docs_path) { '/markdown_docs_path' }
   let(:report_abuse_path) { '/report_abuse' }
+  let(:new_comment_template_paths) { [{ text: 'Your comment templates', href: '/templates' }] }
 
   let(:presenter) do
     instance_double(
@@ -24,6 +25,7 @@ RSpec.describe RapidDiffs::CommitAppComponent, feature_category: :code_review_wo
       sign_in_path: sign_in_path,
       report_abuse_path: report_abuse_path,
       markdown_docs_path: markdown_docs_path,
+      new_comment_template_paths: new_comment_template_paths,
       environment: nil
     )
   end
@@ -49,7 +51,8 @@ RSpec.describe RapidDiffs::CommitAppComponent, feature_category: :code_review_wo
         register_path: register_path,
         sign_in_path: sign_in_path,
         report_abuse_path: report_abuse_path,
-        markdown_docs_path: markdown_docs_path
+        markdown_docs_path: markdown_docs_path,
+        new_comment_template_paths: new_comment_template_paths
       },
       extra_prefetch_endpoints: [discussions_endpoint]
     )
@@ -63,24 +66,34 @@ RSpec.describe RapidDiffs::CommitAppComponent, feature_category: :code_review_wo
     it "renders before_diffs_list slot with new discussion toggle" do
       render_component
 
-      expect(page).to have_selector('[data-new-discussion-toggle][data-click="newDiscussion"][hidden]', visible: :all)
+      expect(page).to have_css('[data-new-discussion-toggle][data-click="newDiscussion"][hidden]', visible: :all)
+
+      tooltip_title = 'Add a comment to this line or drag for multiple lines'
+      expect(page).to have_css(".rd-new-discussion-toggle.has-tooltip[title='#{tooltip_title}']", visible: :all)
     end
   end
 
   context "when user does not have permission to create notes" do
     let(:user_permissions) { { can_create_note: false } }
 
-    it "does not render before_diffs_list slot" do
+    it "renders the file finder mount without the new discussion toggle" do
       render_component
 
-      expect(page).not_to have_selector('[data-new-discussion-toggle]', visible: :all)
+      expect(page).to have_css('#js-diff-file-finder', visible: :all)
+      expect(page).to have_no_css('[data-new-discussion-toggle]', visible: :all)
     end
   end
 
   it "renders commit timeline container in after_diffs_list slot" do
     render_component
 
-    expect(page).to have_selector('[data-commit-timeline]', visible: :all)
+    expect(page).to have_css('[data-commit-timeline]', visible: :all)
+  end
+
+  it "renders the file finder mount in before_diffs_list slot" do
+    render_component
+
+    expect(page).to have_css('#js-diff-file-finder', visible: :all)
   end
 
   def render_component

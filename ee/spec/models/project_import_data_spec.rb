@@ -81,7 +81,7 @@ RSpec.describe ProjectImportData do
       ssh_private_key
       user
     ].each do |field|
-      context "#{field} accessor" do
+      context "with #{field} accessor" do
         it 'sets the value in the credentials hash' do
           import_data.send("#{field}=", 'foo')
 
@@ -134,7 +134,7 @@ RSpec.describe ProjectImportData do
   describe '#ssh_public_key' do
     subject { import_data.ssh_public_key }
 
-    context 'no SSH key' do
+    context 'without SSH key' do
       it { is_expected.to be_nil }
     end
 
@@ -159,7 +159,7 @@ RSpec.describe ProjectImportData do
 
   describe '#regenerate_ssh_private_key' do
     %w[password ssh_public_key].each do |auth_method|
-      context "auth_method is #{auth_method}" do
+      context "when auth_method is #{auth_method}" do
         let(:import_data_attrs) { { auth_method: auth_method } }
 
         it 'regenerates the SSH private key' do

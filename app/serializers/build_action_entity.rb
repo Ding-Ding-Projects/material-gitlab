@@ -3,9 +3,7 @@
 class BuildActionEntity < Grape::Entity
   include RequestAwareEntity
 
-  expose :name do |build|
-    build.name
-  end
+  expose :name, &:name
 
   expose :path do |build|
     play_project_job_path(build.project, build)
@@ -24,7 +22,7 @@ class BuildActionEntity < Grape::Entity
   alias_method :build, :object
 
   def playable?
-    build.playable? && can?(request.current_user, :play_job, build)
+    build.playable? && Ability.allowed?(request.current_user, :play_job, build)
   end
 
   def scheduled?

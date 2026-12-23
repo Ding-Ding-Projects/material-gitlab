@@ -16,36 +16,28 @@ RSpec.describe 'Group Level Work Items', feature_category: :team_planning do
     context 'when the user can read the group' do
       let(:current_user) { developer }
 
-      it 'renders index' do
+      it 'renders index', :aggregate_failures do
         get work_items_path
 
         expect(response).to have_gitlab_http_status(:ok)
-        expect(response.body).to have_pushed_frontend_feature_flags(useWorkItemUrl: true)
+        expect(response).to have_request_urgency(:low)
       end
 
-      context 'for work_items_client_side_boards feature flag' do
-        before do
-          stub_feature_flags(work_items_client_side_boards: current_user)
-        end
-
+      context 'for todo_for_comment feature flag' do
         it 'provides the feature flag set to true' do
+          stub_feature_flags(todo_for_comment: current_user)
+
           get work_items_path
 
-          expect(response).to have_gitlab_http_status(:ok)
-          expect(response.body).to have_pushed_frontend_feature_flags(workItemsClientSideBoards: true)
+          expect(response.body).to have_pushed_frontend_feature_flags(todoForComment: true)
         end
 
-        context 'when disabled' do
-          before do
-            stub_feature_flags(work_items_client_side_boards: false)
-          end
+        it 'provides the feature flag set to false when disabled' do
+          stub_feature_flags(todo_for_comment: false)
 
-          it 'provides the feature flag set to false' do
-            get work_items_path
+          get work_items_path
 
-            expect(response).to have_gitlab_http_status(:ok)
-            expect(response.body).to have_pushed_frontend_feature_flags(workItemsClientSideBoards: false)
-          end
+          expect(response.body).to have_pushed_frontend_feature_flags(todoForComment: false)
         end
       end
     end

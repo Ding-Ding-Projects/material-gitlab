@@ -26,7 +26,7 @@ module ConstructPipelineExecutionPolicies
       policy_scope: policy_scope(policy[:policy_scope]),
       yaml: YAML.dump(
         policy.slice(*POLICY_YAML_ATTRIBUTES, :pipeline_config_strategy, :content, :metadata,
-          :suffix, :skip_ci, :variables_override, :no_pipeline).deep_stringify_keys
+          :suffix, :skip_ci, :variables_override, :no_pipeline, :enforce_on_child_pipelines).deep_stringify_keys
       ),
       config: policy[:config],
       csp: policy[:csp],

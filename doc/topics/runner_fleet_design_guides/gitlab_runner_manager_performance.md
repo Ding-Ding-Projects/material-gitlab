@@ -4,7 +4,7 @@ group: Runner Core
 info: >-
   To determine the technical writer assigned to the Stage/Group associated with
   this page, see
-  <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+  <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Optimize GitLab Runner Manager Pod performance in Kubernetes environments.
 title: Optimize GitLab Runner manager pod performance
 ---
@@ -103,7 +103,7 @@ pods are ephemeral and metrics provide the primary operational visibility.
 
 For monitoring, install [`kube-prometheus-stack`](https://github.com/prometheus-community/helm-charts/blob/main/charts/kube-prometheus-stack/README.md).
 
-To configure monitoring for the Operator, see [Monitor GitLab Runner Operator](https://docs.gitlab.com/runner/monitoring#monitor-gitlab-runner-operator).
+To configure monitoring for the Operator, see [Monitor GitLab Runner Operator](https://docs.gitlab.com/runner/monitoring/#monitor-operator-managed-gitlab-runners).
 
 ## Performance monitoring
 

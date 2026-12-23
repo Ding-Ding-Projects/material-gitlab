@@ -288,6 +288,18 @@ RSpec.describe Ci::UpdateBuildQueueService, feature_category: :continuous_integr
         end
       end
 
+      context 'when the build has no runner' do
+        before do
+          create(:ci_running_build, build: build, project: project, runner: runner)
+          build.runner = nil
+        end
+
+        it 'removes the tracking entry', :aggregate_failures do
+          expect(build_id).to eq build.id
+          expect(Ci::RunningBuild.where(build_id: build.id)).to be_empty
+        end
+      end
+
       context 'when tracking entry does not exist' do
         it 'does nothing if there is no tracking entry to remove' do
           is_expected.to be_nil

@@ -6,10 +6,22 @@ module Types
       graphql_name 'EpicFilters'
 
       class NegatedEpicBoardIssueInputType < BoardIssuableInputBaseType
+        # `authorUsername` (single) is inherited from the base type.
+        # `authorUsernames` is additive so multi-author negation is supported
+        # without changing the existing scalar argument's type. Both map to the
+        # finder's `author_username`.
+        argument :author_usernames, [GraphQL::Types::String],
+          required: false,
+          validates: { length: { maximum: ::WorkItems::SharedFilterArguments::MAX_FIELD_LIMIT } },
+          description: 'Filter by author usernames ' \
+            "(maximum is #{::WorkItems::SharedFilterArguments::MAX_FIELD_LIMIT} usernames)."
+
         argument :custom_field, [::Types::WorkItems::Widgets::CustomFieldFilterInputType],
           required: false,
           experiment: { milestone: '18.4' },
           description: 'Filter by negated custom fields.'
+
+        validates mutually_exclusive: [:author_username, :author_usernames]
       end
 
       argument :not, NegatedEpicBoardIssueInputType,

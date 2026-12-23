@@ -7,14 +7,6 @@ export default {
   components: {
     ToggleList,
   },
-  i18n: {
-    allProjectsButtonText: s__('SecurityOrchestration|Show all included projects'),
-    hideProjectsButtonText: s__('SecurityOrchestration|Hide extra projects'),
-    showMoreProjectsLabel: s__('SecurityOrchestration|Show more projects'),
-    hideMoreProjectsLabel: s__('SecurityOrchestration|Hide extra projects'),
-    allLabel: __('All'),
-    projectsLabel: __('projects'),
-  },
   props: {
     isInstanceLevel: {
       type: Boolean,
@@ -64,9 +56,6 @@ export default {
     allProjectsExcept() {
       return !this.including && (this.projects.length > 0 || this.excludingPersonalProjects);
     },
-    customButtonText() {
-      return this.allProjects ? this.$options.i18n.allProjectsButtonText : null;
-    },
     projectIncludingText() {
       const projects = n__('project', 'projects', this.projects.length);
       return sprintf(__('%{projectLength} %{projects}:'), {
@@ -110,7 +99,7 @@ export default {
       const projectLabel = n__('project', 'projects', projectLength);
 
       return sprintf(message, {
-        allLabel: projectLength === 0 ? this.$options.i18n.allLabel : '',
+        allLabel: projectLength === 0 ? __('All') : '',
         projectCount: projectLength > 0 ? ` ${projectLength}` : '',
         projectLabel,
       }).trim();
@@ -126,11 +115,9 @@ export default {
     <toggle-list
       v-if="toggleListItems.length"
       :bullet-style="bulletStyle"
-      :custom-button-text="$options.i18n.showMoreProjectsLabel"
-      :custom-close-button-text="$options.i18n.hideMoreProjectsLabel"
+      :custom-button-text="s__('SecurityOrchestration|Show more projects')"
+      :custom-close-button-text="s__('SecurityOrchestration|Hide extra projects')"
       :inline-list="inlineList"
-      :default-button-text="customButtonText"
-      :default-close-button-text="$options.i18n.hideProjectsButtonText"
       :items="toggleListItems"
       :items-to-show="projectsToShow"
     />

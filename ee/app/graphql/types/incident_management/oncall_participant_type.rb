@@ -7,6 +7,8 @@ module Types
       graphql_name 'OncallParticipantType'
       description 'The rotation participant and color palette'
 
+      authorize_granular_token parent_authorizes: :read_incident_management_oncall_schedule
+
       field :id,
         Types::GlobalIDType[::IncidentManagement::OncallParticipant],
         null: false,

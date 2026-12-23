@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Query.resource_parent(id).visualizations', feature_category: :product_analytics do
+RSpec.describe 'Query.resource_parent(id).visualizations', feature_category: :custom_dashboards_foundation do
   include GraphqlHelpers
 
   let_it_be(:user) { create(:user) }
@@ -30,7 +30,7 @@ RSpec.describe 'Query.resource_parent(id).visualizations', feature_category: :pr
       query {
         #{resource_parent_type}(fullPath: "#{resource_parent.full_path}") {
           name
-          customizableDashboardVisualizations(slug: "cube_bar_chart") {
+          customizableDashboardVisualizations(slug: "bar_chart") {
             nodes {
                type
                options
@@ -67,7 +67,7 @@ RSpec.describe 'Query.resource_parent(id).visualizations', feature_category: :pr
           ).to eq('BarChart')
           expect(
             graphql_data_at(resource_parent_type, :customizable_dashboard_visualizations, :nodes, 0, :slug)
-          ).to eq('cube_bar_chart')
+          ).to eq('bar_chart')
         end
       end
 
@@ -79,13 +79,13 @@ RSpec.describe 'Query.resource_parent(id).visualizations', feature_category: :pr
         ).to eq('BarChart')
         expect(
           graphql_data_at(resource_parent_type, :customizable_dashboard_visualizations, :nodes, 0, :slug)
-        ).to eq('cube_bar_chart')
+        ).to eq('bar_chart')
         expect(
           graphql_data_at(resource_parent_type, :customizable_dashboard_visualizations, :nodes, 1, :type)
         ).to eq('LineChart')
         expect(
           graphql_data_at(resource_parent_type, :customizable_dashboard_visualizations, :nodes, 1, :slug)
-        ).to eq('cube_line_chart')
+        ).to eq('line_chart')
       end
     end
 

@@ -1,7 +1,6 @@
 <script>
 import { GlFormGroup, GlFormInput, GlPopover } from '@gitlab/ui';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import HelpIcon from '~/vue_shared/components/help_icon/help_icon.vue';
 import Tracking from '~/tracking';
 import WorkItemSidebarWidget from '~/work_items/components/shared/work_item_sidebar_widget.vue';
@@ -25,7 +24,7 @@ export default {
     HelpIcon,
     WorkItemSidebarWidget,
   },
-  mixins: [Tracking.mixin(), glFeatureFlagMixin()],
+  mixins: [Tracking.mixin()],
   inject: {
     getWorkItemTypeConfiguration: 'getWorkItemTypeConfiguration',
     viewContext: { default: VIEW_CONTEXT.fullScreen },
@@ -132,7 +131,6 @@ export default {
                 currentValue: valueAsNumber,
               },
             },
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
           },
         })
         .then(({ data }) => {
@@ -163,7 +161,7 @@ export default {
     :can-update="canUpdate"
     :is-updating="isUpdating"
     data-testid="work-item-progress"
-    @stopEditing="updateProgress"
+    @stop-editing="updateProgress"
   >
     <template #title>
       {{ __('Progress') }}

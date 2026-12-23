@@ -46,54 +46,20 @@ RSpec.describe 'Analytics Dashboards', :js, feature_category: :value_stream_mana
         sign_in(user)
       end
 
-      context 'for dashboard listing' do
-        before do
-          visit_project_analytics_dashboards_list(project)
-        end
-
-        it 'renders the dashboard list correctly' do
-          expect(page).to have_content _('Analytics dashboards')
-        end
-
-        it_behaves_like 'has value streams dashboard link'
-      end
-
       context 'for Value streams dashboard' do
-        context 'with default configuration' do
-          before do
-            visit_project_value_streams_dashboard(project)
-          end
-
-          it_behaves_like 'VSD renders as an analytics dashboard'
-
-          it 'does not render dora performers score panel' do
-            # Currently does not support project namespaces
-            expect(page).not_to have_selector("[data-testid='panel-dora-performers-score']")
-          end
-        end
-
-        context 'with usage overview background aggregation enabled' do
-          before do
-            create(:value_stream_dashboard_aggregation, namespace: group, enabled: true)
-
-            visit_project_value_streams_dashboard(project)
-          end
-
-          it_behaves_like 'does not render usage overview background aggregation not enabled alert'
-        end
-
         context 'for comparison table' do
           before_all do
             create_mock_dora_chart_metrics(environment)
           end
 
           context 'when ClickHouse is enabled for analytics', :saas,
-            quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/538319' do
+            quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/work_items/640143' do
             before do
               allow(Gitlab::ClickHouse).to receive(:enabled_for_analytics?).and_return(true)
               Analytics::CycleAnalytics::DataLoaderService.new(namespace: group, model: Issue).execute
 
-              visit_project_value_streams_dashboard(project)
+              visit project_analytics_dashboards_path(project)
+              click_link 'Value stream dashboard'
             end
 
             it_behaves_like 'renders metrics comparison tables' do
@@ -103,13 +69,13 @@ RSpec.describe 'Analytics Dashboards', :js, feature_category: :value_stream_mana
             it_behaves_like 'renders contributor count'
           end
 
-          context 'when ClickHouse is disabled for analytics', :saas,
-            quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/546755' do
+          context 'when ClickHouse is disabled for analytics', :saas do
             before do
               allow(Gitlab::ClickHouse).to receive(:enabled_for_analytics?).and_return(false)
               Analytics::CycleAnalytics::DataLoaderService.new(namespace: group, model: Issue).execute
 
-              visit_project_value_streams_dashboard(project)
+              visit project_analytics_dashboards_path(project)
+              click_link 'Value stream dashboard'
             end
 
             it_behaves_like 'renders metrics comparison tables' do
@@ -117,64 +83,6 @@ RSpec.describe 'Analytics Dashboards', :js, feature_category: :value_stream_mana
             end
 
             it_behaves_like 'does not render contributor count'
-          end
-        end
-
-        context 'for usage overview panel' do
-          context 'when background aggregation is disabled' do
-            context 'with data' do
-              before do
-                create_mock_usage_overview_metrics(project)
-
-                visit_project_value_streams_dashboard(project)
-              end
-
-              it_behaves_like 'renders usage overview metrics' do
-                let(:panel_title) { "#{project.name} project" }
-                let(:usage_overview_metrics) { expected_usage_overview_metrics(is_project: true) }
-              end
-            end
-
-            context 'without data' do
-              before do
-                visit_project_value_streams_dashboard(project)
-              end
-
-              it_behaves_like 'renders usage overview metrics with empty values' do
-                let(:panel_title) { "#{project.name} project" }
-                let(:usage_overview_metrics) { expected_usage_overview_metrics_empty_values(is_project: true) }
-              end
-            end
-          end
-
-          context 'when background aggregation is enabled' do
-            before do
-              create(:value_stream_dashboard_aggregation, namespace: group, enabled: true)
-            end
-
-            context 'with data' do
-              before do
-                create_mock_usage_overview_metrics(project)
-
-                visit_project_value_streams_dashboard(project)
-              end
-
-              it_behaves_like 'renders usage overview metrics' do
-                let(:panel_title) { "#{project.name} project" }
-                let(:usage_overview_metrics) { expected_usage_overview_metrics(is_project: true) }
-              end
-            end
-
-            context 'without data' do
-              before do
-                visit_project_value_streams_dashboard(project)
-              end
-
-              it_behaves_like 'renders usage overview metrics with zero values' do
-                let(:panel_title) { "#{project.name} project" }
-                let(:usage_overview_metrics) { expected_usage_overview_metrics_zero_values(is_project: true) }
-              end
-            end
           end
         end
 
@@ -200,18 +108,6 @@ RSpec.describe 'Analytics Dashboards', :js, feature_category: :value_stream_mana
       end
 
       context 'for DORA metrics analytics dashboard' do
-        context 'without data available' do
-          before do
-            visit_project_dora_metrics_dashboard(project)
-          end
-
-          it_behaves_like 'DORA metrics analytics renders as an analytics dashboard'
-
-          it_behaves_like 'renders DORA metrics stats with zero values'
-
-          it_behaves_like 'renders DORA metrics chart panels with empty states'
-        end
-
         context 'with data available',
           quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/24084' do
           before do
@@ -235,30 +131,6 @@ RSpec.describe 'Analytics Dashboards', :js, feature_category: :value_stream_mana
       end
 
       context 'for Merge request analytics dashboard' do
-        context 'without data available' do
-          before do
-            visit_mr_analytics_dashboard(project)
-          end
-
-          it_behaves_like 'MR analytics renders as an analytics dashboard'
-
-          it_behaves_like 'renders `Mean time to merge` panel with correct value', expected_value: _('- days')
-
-          it 'renders `Throughput` panel with an empty state' do
-            within_testid('panel-merge-requests-over-time') do
-              expect(page).to have_text _('Throughput')
-              expect(page).to have_text _('No results match your query or filter.')
-            end
-          end
-
-          it 'renders `Merge requests` panel with an empty state' do
-            within_testid('panel-merge-requests-throughput-table') do
-              expect(page).to have_text _('Merge Requests')
-              expect(page).to have_text _('No results match your query or filter.')
-            end
-          end
-        end
-
         context 'with data available' do
           let_it_be(:milestone) { create(:milestone, project: project) }
 

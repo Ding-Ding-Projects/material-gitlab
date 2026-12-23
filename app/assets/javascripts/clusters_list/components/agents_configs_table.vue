@@ -5,15 +5,6 @@ import { MAX_LIST_COUNT, MAX_CONFIGS_SHOWN } from '../constants';
 
 export default {
   name: 'AgentsConfigsTable',
-  i18n: {
-    registerActionText: s__('ClusterAgents|Register an agent'),
-    actionsLabel: __('Actions'),
-    configurationLabel: s__('ClusterAgents|Configuration'),
-    maxAgentsSupport: s__('ClusterAgents|We only support 100 agents on the UI.'),
-    useTerraformText: s__(
-      'ClusterAgents|To manage more agents, %{linkStart}use Terraform%{linkEnd}.',
-    ),
-  },
   terraformDocsLink:
     'https://registry.terraform.io/providers/gitlabhq/gitlab/latest/docs/resources/cluster_agent_token',
   components: {
@@ -50,14 +41,14 @@ export default {
       return [
         {
           key: 'configuration',
-          label: this.$options.i18n.configurationLabel,
+          label: s__('ClusterAgents|Configuration'),
           isRowHeader: true,
           tdClass: `${tdClass} @md/panel:gl-w-4/5`,
           thClass,
         },
         {
           key: 'actions',
-          label: this.$options.i18n.actionsLabel,
+          label: __('Actions'),
           tdClass,
           thClass,
         },
@@ -104,7 +95,7 @@ export default {
 
       <template #cell(actions)="{ item }">
         <gl-button v-if="canAddCluster" size="small" @click="registerAgent(item)">{{
-          $options.i18n.registerActionText
+          s__('ClusterAgents|Register an agent')
         }}</gl-button>
       </template>
     </gl-table>
@@ -115,9 +106,15 @@ export default {
       variant="warning"
       class="gl-my-4"
     >
-      <span v-if="showMaxConfigsAlert">{{ $options.i18n.maxAgentsSupport }}</span>
+      <span v-if="showMaxConfigsAlert">{{
+        s__('ClusterAgents|We only support 100 agents on the UI.')
+      }}</span>
       <span>
-        <gl-sprintf :message="$options.i18n.useTerraformText">
+        <gl-sprintf
+          :message="
+            s__('ClusterAgents|To manage more agents, %{linkStart}use Terraform%{linkEnd}.')
+          "
+        >
           <template #link="{ content }">
             <gl-link :href="$options.terraformDocsLink">{{ content }}</gl-link>
           </template>

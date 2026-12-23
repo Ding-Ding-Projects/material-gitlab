@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: グループイシューボードAPI
 ---
 
@@ -16,7 +16,7 @@ title: グループイシューボードAPI
 
 ユーザーがグループのメンバーではなく、そのグループがプライベートである場合、`GET`リクエストは`404`ステータスコードになります。
 
-## グループ内のすべてのグループイシューボードをリストします {#list-all-group-issue-boards-in-a-group}
+## グループ内のすべてのグループイシューボードのリストを取得する {#list-all-group-issue-boards-in-a-group}
 
 指定されたグループのすべてのグループイシューボードをリストします。
 

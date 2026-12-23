@@ -41,7 +41,7 @@ let spyQuery;
 describe('ProjectsDropdownFilter component', () => {
   let wrapper;
 
-  const createComponent = ({ mountFn = shallowMountExtended, props = {}, stubs = {} } = {}) => {
+  const createComponent = ({ mountFn = shallowMountExtended, props = {} } = {}) => {
     spyQuery = defaultMocks.$apollo.query;
     wrapper = mountFn(ProjectsDropdownFilter, {
       mocks: { ...defaultMocks },
@@ -53,7 +53,6 @@ describe('ProjectsDropdownFilter component', () => {
       stubs: {
         GlButton,
         GlCollapsibleListbox,
-        ...stubs,
       },
     });
   };
@@ -115,28 +114,36 @@ describe('ProjectsDropdownFilter component', () => {
       spyQuery.mockClear();
     });
 
-    it('should apply the correct queryParams when making an API call', async () => {
-      findDropdown().vm.$emit('search', 'gitlab');
+    describe('when making an API call', () => {
+      beforeEach(async () => {
+        findDropdown().vm.$emit('search', 'gitlab');
 
-      await waitForPromises();
+        await waitForPromises();
+      });
 
-      expect(spyQuery).toHaveBeenCalledTimes(1);
+      it('should apply the correct queryParams', () => {
+        expect(spyQuery).toHaveBeenCalledTimes(1);
 
-      expect(spyQuery).toHaveBeenLastCalledWith({
-        query: getProjects,
-        variables: {
-          search: 'gitlab',
-          ...mockVariables,
-        },
+        expect(spyQuery).toHaveBeenLastCalledWith({
+          query: getProjects,
+          variables: {
+            search: 'gitlab',
+            ...mockVariables,
+          },
+        });
       });
     });
 
-    it('should not make an API call when search query is below minimum search length', async () => {
-      findDropdown().vm.$emit('search', 'hi');
+    describe('when search query is below minimum search length', () => {
+      beforeEach(async () => {
+        findDropdown().vm.$emit('search', 'hi');
 
-      await waitForPromises();
+        await waitForPromises();
+      });
 
-      expect(spyQuery).toHaveBeenCalledTimes(0);
+      it('should not make an API call', () => {
+        expect(spyQuery).toHaveBeenCalledTimes(0);
+      });
     });
   });
 
@@ -181,22 +188,26 @@ describe('ProjectsDropdownFilter component', () => {
         expect(findSelectedProjectsLabel().text()).toBe(projects[0].name);
       });
 
-      it('clears all selected items when the clear all button is clicked', async () => {
-        createComponent({
-          mountFn: mountExtended,
-          props: blockDefaultProps,
+      describe('with two projects selected', () => {
+        beforeEach(async () => {
+          createComponent({
+            mountFn: mountExtended,
+            props: blockDefaultProps,
+          });
+          await waitForPromises();
+
+          await selectDropdownItemAtIndex([0, 1]);
         });
-        await waitForPromises();
 
-        await selectDropdownItemAtIndex([0, 1]);
+        it('clears all selected items on reset', async () => {
+          expect(findSelectedProjectsLabel().text()).toBe('2 projects selected');
 
-        expect(findSelectedProjectsLabel().text()).toBe('2 projects selected');
+          await findDropdown().vm.$emit('reset');
 
-        await findDropdown().vm.$emit('reset');
+          expect(findSelectedProjectsLabel().text()).toBe('Select projects');
 
-        expect(findSelectedProjectsLabel().text()).toBe('Select projects');
-
-        expect(wrapper.emitted('selected')).toEqual([[[]]]);
+          expect(wrapper.emitted('selected')).toEqual([[[]]]);
+        });
       });
     });
   });
@@ -281,11 +292,15 @@ describe('ProjectsDropdownFilter component', () => {
       findDropdown().vm.$emit('search', searchQuery);
     });
 
-    it('should add search result to selected projects when selected', async () => {
-      await selectDropdownItemAtIndex([0, 1, 2]);
+    describe('when selected', () => {
+      beforeEach(async () => {
+        await selectDropdownItemAtIndex([0, 1, 2]);
+      });
 
-      expect(findSelectedDropdownItems()).toHaveLength(3);
-      expect(findDropdownButton().text()).toBe('3 projects selected');
+      it('should add search result to selected projects', () => {
+        expect(findSelectedDropdownItems()).toHaveLength(3);
+        expect(findDropdownButton().text()).toBe('3 projects selected');
+      });
     });
   });
 
@@ -302,13 +317,17 @@ describe('ProjectsDropdownFilter component', () => {
         expect(findDropdownItems()).toHaveLength(3);
       });
 
-      it('renders an avatar when the project has an avatarUrl', () => {
-        expect(findDropdownButtonAvatarAtIndex(0).props('src')).toBe(projects[0].avatarUrl);
-        expect(findDropdownButtonIdentIconAtIndex(0).exists()).toBe(false);
+      describe('when the project has an avatarUrl', () => {
+        it('renders an avatar', () => {
+          expect(findDropdownButtonAvatarAtIndex(0).props('src')).toBe(projects[0].avatarUrl);
+          expect(findDropdownButtonIdentIconAtIndex(0).exists()).toBe(false);
+        });
       });
 
-      it("does not render an avatar when the project doesn't have an avatarUrl", () => {
-        expect(findDropdownButtonAvatarAtIndex(1).props('src')).toEqual(null);
+      describe("when the project doesn't have an avatarUrl", () => {
+        it('does not render an avatar', () => {
+          expect(findDropdownButtonAvatarAtIndex(1).props('src')).toEqual(null);
+        });
       });
 
       it('renders the project name', () => {
@@ -331,42 +350,59 @@ describe('ProjectsDropdownFilter component', () => {
         expect(wrapper.emitted('selected')).toEqual([[[projects[0]]]]);
       });
 
-      it('should change selection when new project is clicked', () => {
-        selectDropdownItemAtIndex([1], false);
-
-        expect(wrapper.emitted('selected')).toEqual([[[projects[1]]]]);
-      });
-
-      it('selection should be emptied when a project is deselected', async () => {
-        await selectDropdownItemAtIndex([0], false); // Select the item
-        await selectDropdownItemAtIndex([0], false);
-
-        expect(wrapper.emitted('selected')).toEqual([[[projects[0]]], [[]]]);
-      });
-
-      it('renders an avatar in the dropdown button when the project has an avatarUrl', async () => {
-        createComponent({
-          mountFn: mountExtended,
-          props: blockDefaultProps,
+      describe('when new project is clicked', () => {
+        beforeEach(() => {
+          selectDropdownItemAtIndex([1], false);
         });
-        await waitForPromises();
 
-        await selectDropdownItemAtIndex([0], false);
-
-        expect(findSelectedButtonAvatarItemAtIndex(0).exists()).toBe(true);
-        expect(findSelectedButtonIdentIconAtIndex(0).exists()).toBe(false);
+        it('should change selection', () => {
+          expect(wrapper.emitted('selected')).toEqual([[[projects[1]]]]);
+        });
       });
 
-      it("renders an identicon in the dropdown button when the project doesn't have an avatarUrl", async () => {
-        createComponent({
-          mountFn: mountExtended,
-          props: blockDefaultProps,
+      describe('when a project is deselected', () => {
+        beforeEach(async () => {
+          await selectDropdownItemAtIndex([0], false); // Select the item
+          await selectDropdownItemAtIndex([0], false);
         });
-        await waitForPromises();
 
-        await selectDropdownItemAtIndex([1], false);
-        expect(findSelectedButtonAvatarItemAtIndex(0).exists()).toBe(false);
-        expect(findSelectedButtonIdentIconAtIndex(0).exists()).toBe(true);
+        it('selection should be emptied', () => {
+          expect(wrapper.emitted('selected')).toEqual([[[projects[0]]], [[]]]);
+        });
+      });
+
+      describe('when the project has an avatarUrl', () => {
+        beforeEach(async () => {
+          createComponent({
+            mountFn: mountExtended,
+            props: blockDefaultProps,
+          });
+          await waitForPromises();
+
+          await selectDropdownItemAtIndex([0], false);
+        });
+
+        it('renders an avatar in the dropdown button', () => {
+          expect(findSelectedButtonAvatarItemAtIndex(0).exists()).toBe(true);
+          expect(findSelectedButtonIdentIconAtIndex(0).exists()).toBe(false);
+        });
+      });
+
+      describe("when the project doesn't have an avatarUrl", () => {
+        beforeEach(async () => {
+          createComponent({
+            mountFn: mountExtended,
+            props: blockDefaultProps,
+          });
+          await waitForPromises();
+
+          await selectDropdownItemAtIndex([1], false);
+        });
+
+        it('renders an identicon in the dropdown button', () => {
+          expect(findSelectedButtonAvatarItemAtIndex(0).exists()).toBe(false);
+          expect(findSelectedButtonIdentIconAtIndex(0).exists()).toBe(true);
+        });
       });
     });
   });
@@ -383,13 +419,17 @@ describe('ProjectsDropdownFilter component', () => {
         expect(findDropdownItems()).toHaveLength(3);
       });
 
-      it('renders an avatar when the project has an avatarUrl', () => {
-        expect(findDropdownButtonAvatarAtIndex(0).props('src')).toBe(projects[0].avatarUrl);
-        expect(findDropdownButtonIdentIconAtIndex(0).exists()).toBe(false);
+      describe('when the project has an avatarUrl', () => {
+        it('renders an avatar', () => {
+          expect(findDropdownButtonAvatarAtIndex(0).props('src')).toBe(projects[0].avatarUrl);
+          expect(findDropdownButtonIdentIconAtIndex(0).exists()).toBe(false);
+        });
       });
 
-      it("renders an identicon when the project doesn't have an avatarUrl", () => {
-        expect(findDropdownButtonAvatarAtIndex(1).props('src')).toEqual(null);
+      describe("when the project doesn't have an avatarUrl", () => {
+        it('renders an identicon', () => {
+          expect(findDropdownButtonAvatarAtIndex(1).props('src')).toEqual(null);
+        });
       });
 
       it('renders the project name', () => {
@@ -406,33 +446,45 @@ describe('ProjectsDropdownFilter component', () => {
     });
 
     describe('on project click', () => {
-      it('should add to selection when new project is clicked', async () => {
-        await selectDropdownItemAtIndex([0, 1]);
-
-        expect(findSelectedDropdownItems().at(0).text()).toContain(projects[1].name);
-        expect(findSelectedDropdownItems().at(1).text()).toContain(projects[0].name);
-      });
-
-      it('should remove from selection when clicked again', async () => {
-        await selectDropdownItemAtIndex([0]);
-
-        expect(findSelectedDropdownItems().at(0).text()).toContain(projects[0].name);
-
-        await selectDropdownItemAtIndex([]);
-
-        expect(findSelectedDropdownItems()).toHaveLength(0);
-      });
-
-      it('renders the correct placeholder text when multiple projects are selected', async () => {
-        createComponent({
-          props: { multiSelect: true },
-          mountFn: mountExtended,
+      describe('when new project is clicked', () => {
+        beforeEach(async () => {
+          await selectDropdownItemAtIndex([0, 1]);
         });
-        await waitForPromises();
 
-        await selectDropdownItemAtIndex([0, 1]);
+        it('should add to selection', () => {
+          expect(findSelectedDropdownItems().at(0).text()).toContain(projects[1].name);
+          expect(findSelectedDropdownItems().at(1).text()).toContain(projects[0].name);
+        });
+      });
 
-        expect(findDropdownButton().text()).toBe('2 projects selected');
+      describe('with one project selected', () => {
+        beforeEach(async () => {
+          await selectDropdownItemAtIndex([0]);
+        });
+
+        it('removes it from the selection on second click', async () => {
+          expect(findSelectedDropdownItems().at(0).text()).toContain(projects[0].name);
+
+          await selectDropdownItemAtIndex([]);
+
+          expect(findSelectedDropdownItems()).toHaveLength(0);
+        });
+      });
+
+      describe('when multiple projects are selected', () => {
+        beforeEach(async () => {
+          createComponent({
+            props: { multiSelect: true },
+            mountFn: mountExtended,
+          });
+          await waitForPromises();
+
+          await selectDropdownItemAtIndex([0, 1]);
+        });
+
+        it('renders the correct placeholder text', () => {
+          expect(findDropdownButton().text()).toBe('2 projects selected');
+        });
       });
     });
   });

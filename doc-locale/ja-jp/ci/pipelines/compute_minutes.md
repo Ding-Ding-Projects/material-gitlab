@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: 計算、割り当て、購入情報
 title: コンピューティング時間
 ---
@@ -30,7 +30,7 @@ CI/CDジョブを実行するプロジェクトによるインスタンスRunner
 
 コンピューティングクォータはデフォルトで無効になっていますが、トップレベルグループおよびユーザーネームスペースに対して有効にすることができます。GitLab.comでは、Freeネームスペースでの使用量を制限するために、そのクォータがデフォルトで有効になっています。有料サブスクリプションを購入すると、上限が上がります。
 
-GitLabでホスティングされているGitLab Dedicated上のインスタンスRunnerに、インスタンスRunnerのコンピューティングクォータを適用することはできません。
+GitLab DedicatedのGitLabホストインスタンスRunnerには、インスタンスRunnerのコンピューティングクォータを適用することはできません。
 
 ## インスタンスRunner {#instance-runners}
 
@@ -76,9 +76,9 @@ Job duration / 60 * Cost factor
 
 コンピューティング時間の消費率は、Runnerタイプとプロジェクト設定に応じて異なります。
 
-#### GitLab.comでホストされるRunnerのコスト係数 {#cost-factors-of-hosted-runners-for-gitlabcom}
+#### GitLab.comのホストRunnerのコスト係数 {#cost-factors-of-hosted-runners-for-gitlabcom}
 
-GitLabでホストされるRunnerのコスト係数は、Runnerタイプ（Linux、Windows、macOS）と仮想マシンの設定によって異なります。
+GitLabホストRunnerのコスト係数は、Runnerのタイプ（Linux、Windows、macOS）と仮想マシンの設定によって異なります。
 
 | Runnerタイプ                | マシンサイズ           | コスト係数             |
 |:---------------------------|:-----------------------|:------------------------|
@@ -95,14 +95,14 @@ GitLabでホストされるRunnerのコスト係数は、Runnerタイプ（Linux
 | macOS M2 Pro               | `large`                | `12`（**ステータス**: ベータ版） |
 | Windows                    | `medium`               | `1`（**ステータス**: ベータ版）  |
 
-これらのコスト係数は、GitLab.comでホストされるRunnerに適用されます。
+これらのコスト係数は、GitLab.comのホストRunnerに適用されます。
 
 プロジェクトタイプに応じて一定の割引が適用されます。
 
 | プロジェクトタイプ | コスト係数 | 使用されるコンピューティング時間 |
 |--------------|-------------|---------------------|
 | 標準プロジェクト | [Runnerタイプに基づく](#cost-factors-of-hosted-runners-for-gitlabcom) | （ジョブの実行時間 / 60 × コスト係数）を1分として換算 |
-| [オープンソース団体向けGitLabプログラム](../../subscriptions/community_programs.md#gitlab-for-open-source)のパブリックプロジェクト | `0.5` | ジョブ時間2分を1分として換算 |
+| [GitLab for Open Sourceプログラム](../../subscriptions/community_programs.md#gitlab-for-open-source)の公開プロジェクト | `0.5` | ジョブ時間2分を1分として換算 |
 | [GitLab Open Sourceプログラムプロジェクト](../../subscriptions/community_programs.md#gitlab-for-open-source)のパブリックフォーク | `0.008` | ジョブ時間125分を1分として換算 |
 | [GitLabプロジェクトへのコミュニティコントリビュート](#community-contributions-to-gitlab-projects) | 動的割引 | 次のセクションを参照してください |
 

@@ -11,26 +11,26 @@ RSpec.describe ::SystemNotes::ZoomService, feature_category: :integrations do
   let(:service) { described_class.new(noteable: noteable, container: project, author: author) }
 
   describe '#zoom_link_added' do
-    subject { service.zoom_link_added }
+    subject(:note) { service.zoom_link_added }
 
     it_behaves_like 'a system note' do
       let(:action) { 'pinned_embed' }
     end
 
     it 'sets the zoom link added note text' do
-      expect(subject.note).to eq('added a Zoom call to this issue')
+      expect(note.note).to eq('added a Zoom call to this issue')
     end
   end
 
   describe '#zoom_link_removed' do
-    subject { service.zoom_link_removed }
+    subject(:note) { service.zoom_link_removed }
 
     it_behaves_like 'a system note' do
       let(:action) { 'pinned_embed' }
     end
 
     it 'sets the zoom link removed note text' do
-      expect(subject.note).to eq('removed a Zoom call from this issue')
+      expect(note.note).to eq('removed a Zoom call from this issue')
     end
   end
 end

@@ -8,7 +8,9 @@ RSpec.describe Gitlab::Auth::GroupSaml::MembershipEnforcer, feature_category: :s
   let(:group) { identity.saml_provider.group }
 
   before do
-    allow_any_instance_of(SamlProvider).to receive(:enforced_sso?).and_return(true)
+    allow_next_instance_of(SamlProvider) do |instance|
+      allow(instance).to receive(:enforced_sso?).and_return(true)
+    end
   end
 
   it 'allows adding a user linked to the SAML account as member' do

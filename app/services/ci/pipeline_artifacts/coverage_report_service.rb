@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+
 module Ci
   module PipelineArtifacts
     class CoverageReportService
@@ -20,9 +21,15 @@ module Ci
 
       attr_reader :pipeline
 
+      def generator
+        strong_memoize(:generator) do
+          Gitlab::Ci::Reports::CoverageReportGenerator.new(pipeline)
+        end
+      end
+
       def report
         strong_memoize(:report) do
-          Gitlab::Ci::Reports::CoverageReportGenerator.new(pipeline).report
+          generator.report
         end
       end
 
@@ -39,7 +46,10 @@ module Ci
       def carrierwave_file
         strong_memoize(:carrier_wave_file) do
           CarrierWaveStringFile.new_file(
-            file_content: Gitlab::Json.dump(report),
+            file_content: Gitlab::Json.dump(
+              'files' => report.files,
+              Ci::PipelineArtifact::SOURCE_ACCESS_KEY => generator.source_access
+            ),
             filename: Ci::PipelineArtifact::DEFAULT_FILE_NAMES.fetch(:code_coverage),
             content_type: 'application/json'
           )

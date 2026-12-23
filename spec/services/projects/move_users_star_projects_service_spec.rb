@@ -7,7 +7,7 @@ RSpec.describe Projects::MoveUsersStarProjectsService, feature_category: :groups
   let!(:project_with_stars) { create(:project, namespace: user.namespace) }
   let!(:target_project) { create(:project, namespace: user.namespace) }
 
-  subject { described_class.new(target_project, user) }
+  subject(:service) { described_class.new(target_project, user) }
 
   describe '#execute' do
     before do
@@ -23,7 +23,7 @@ RSpec.describe Projects::MoveUsersStarProjectsService, feature_category: :groups
       expect(target_project.users_star_projects.count).to eq 0
       expect(target_project.star_count).to eq 0
 
-      subject.execute(project_with_stars)
+      service.execute(project_with_stars)
       project_with_stars.reload
       target_project.reload
 
@@ -34,9 +34,9 @@ RSpec.describe Projects::MoveUsersStarProjectsService, feature_category: :groups
     end
 
     it 'rollbacks changes if transaction fails' do
-      allow(subject).to receive(:success).and_raise(StandardError)
+      allow(service).to receive(:success).and_raise(StandardError)
 
-      expect { subject.execute(project_with_stars) }.to raise_error(StandardError)
+      expect { service.execute(project_with_stars) }.to raise_error(StandardError)
       project_with_stars.reload
       target_project.reload
 

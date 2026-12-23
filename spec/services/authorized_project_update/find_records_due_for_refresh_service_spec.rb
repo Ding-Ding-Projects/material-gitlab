@@ -10,7 +10,7 @@ RSpec.describe AuthorizedProjectUpdate::FindRecordsDueForRefreshService, feature
 
   describe '#execute' do
     context 'callbacks' do
-      let(:callback) { double('callback') }
+      let(:callback) { instance_double(Proc) }
 
       context 'incorrect_auth_found_callback callback' do
         let(:user) { create(:user) }
@@ -79,6 +79,100 @@ RSpec.describe AuthorizedProjectUpdate::FindRecordsDueForRefreshService, feature
         it 'returns empty arrays' do
           expect(service.execute).to eq([[], []])
         end
+      end
+    end
+  end
+
+  describe 'skipping projects pending their own refresh' do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:old_project) { create(:project, developers: user, created_at: 1.day.ago) }
+
+    let(:skip) { true }
+    let(:service) { described_class.new(user, skip_projects_pending_refresh: skip) }
+    let(:old_project_row) { { user_id: user.id, project_id: old_project.id, access_level: Gitlab::Access::DEVELOPER } }
+
+    before do
+      user.project_authorizations.delete_all
+    end
+
+    context 'with a project created within the window' do
+      let_it_be(:new_project) { create(:project, developers: user) }
+
+      it 'leaves it out of the additions' do
+        expect(service.execute).to eq([[], [old_project_row]])
+      end
+
+      it 'leaves it out of the removals' do
+        user.project_authorizations.create!(project: new_project, access_level: Gitlab::Access::MAINTAINER)
+
+        expect(service.execute).to eq([[], [old_project_row]])
+      end
+
+      it 'includes it once the window has passed' do
+        travel_to((described_class::RECENTLY_CREATED_PROJECT_WINDOW + 1.minute).from_now) do
+          expect(service.execute.last).to contain_exactly(
+            old_project_row,
+            { user_id: user.id, project_id: new_project.id, access_level: Gitlab::Access::DEVELOPER }
+          )
+        end
+      end
+
+      context 'when the refresh is not a safety-net refresh' do
+        let(:skip) { false }
+
+        it 'includes it' do
+          expect(service.execute.last.pluck(:project_id)).to contain_exactly(old_project.id, new_project.id)
+        end
+      end
+    end
+
+    context 'with an older project whose import is in progress' do
+      let_it_be(:importing_project) do
+        create(:project, :import_started, developers: user, created_at: 1.day.ago)
+      end
+
+      it 'leaves it out' do
+        expect(service.execute).to eq([[], [old_project_row]])
+      end
+
+      it 'does not count as needing a refresh on its own' do
+        user.project_authorizations.create!(project: old_project, access_level: Gitlab::Access::DEVELOPER)
+
+        expect(service.needs_refresh?).to be(false)
+      end
+    end
+  end
+
+  describe 'skipping projects that no longer exist' do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:existing_project) { create(:project, developers: user, created_at: 1.day.ago) }
+
+    let(:skip) { true }
+    let(:service) { described_class.new(user, skip_deleted_projects: skip) }
+
+    before do
+      # Only loose-foreign-key cleanup removes a row once its project is gone, and the model
+      # validates that the project exists, so the stale row is written directly.
+      ProjectAuthorization.new(user: user, project_id: non_existing_record_id, access_level: Gitlab::Access::DEVELOPER)
+        .save!(validate: false)
+    end
+
+    it 'leaves the row out of the removals' do
+      expect(service.execute).to all(be_empty)
+    end
+
+    it 'does not count the row as needing a refresh' do
+      expect(service.needs_refresh?).to be(false)
+    end
+
+    context 'when the refresh is not a safety-net refresh' do
+      let(:skip) { false }
+
+      it 'removes the row' do
+        remove, add = service.execute
+
+        expect(remove).to contain_exactly(non_existing_record_id)
+        expect(add).to be_empty
       end
     end
   end
@@ -219,13 +313,8 @@ RSpec.describe AuthorizedProjectUpdate::FindRecordsDueForRefreshService, feature
       expect(hash.keys).to eq([project.id])
     end
 
-    it 'sets the values to the project authorization rows' do
-      expect(hash.values.length).to eq(1)
-
-      value = hash.values[0]
-
-      expect(value.project_id).to eq(project.id)
-      expect(value.access_level).to eq(Gitlab::Access::OWNER)
+    it 'sets the values to the access levels' do
+      expect(hash.values).to eq([Gitlab::Access::OWNER])
     end
   end
 
@@ -239,18 +328,14 @@ RSpec.describe AuthorizedProjectUpdate::FindRecordsDueForRefreshService, feature
     end
 
     context 'with an authorization' do
-      let(:row) { service.current_authorizations.take }
+      let(:row) { service.current_authorizations.first }
 
       it 'returns the currently authorized projects' do
         expect(service.current_authorizations.length).to eq(1)
       end
 
-      it 'includes the project ID for every row' do
-        expect(row.project_id).to eq(project.id)
-      end
-
-      it 'includes the access level for every row' do
-        expect(row.access_level).to eq(Gitlab::Access::OWNER)
+      it 'returns [project_id, access_level] pairs' do
+        expect(row).to eq([project.id, Gitlab::Access::OWNER])
       end
     end
   end

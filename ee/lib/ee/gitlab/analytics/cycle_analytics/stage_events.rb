@@ -239,7 +239,7 @@ module EE
             override :events
             def events
               strong_memoize(:events) do
-                (super + EE_EVENTS)
+                super + EE_EVENTS
               end
             end
 
@@ -247,7 +247,7 @@ module EE
             def pairing_rules
               strong_memoize(:pairing_rules) do
                 # merging two hashes with array values
-                ::Gitlab::Analytics::CycleAnalytics::StageEvents::PAIRING_RULES.merge(EE_PAIRING_RULES) do |klass, foss_events, ee_events|
+                ::Gitlab::Analytics::CycleAnalytics::StageEvents::PAIRING_RULES.merge(EE_PAIRING_RULES) do |_klass, foss_events, ee_events|
                   foss_events + ee_events
                 end
               end

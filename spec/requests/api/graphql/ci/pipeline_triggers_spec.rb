@@ -5,8 +5,8 @@ require 'spec_helper'
 RSpec.describe 'Query.project.pipelineTriggers', feature_category: :continuous_integration do
   include GraphqlHelpers
 
-  let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project, :public) }
+  let_it_be(:user) { create(:user, owner_of: project) }
   let_it_be(:trigger) { create(:ci_trigger, project: project, owner: user) }
 
   let(:query) do
@@ -26,10 +26,6 @@ RSpec.describe 'Query.project.pipelineTriggers', feature_category: :continuous_i
         }
       }
     )
-  end
-
-  before_all do
-    project.add_owner(user)
   end
 
   it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_project, :read_trigger] do

@@ -19,10 +19,10 @@ RSpec.describe 'Group work items page', feature_category: :team_planning do
     it 'shows sidebar when clicked on "Bulk edit"' do
       click_button 'Bulk edit'
 
-      expect(page).to have_selector('.issues-bulk-update.right-sidebar-expanded', visible: :visible)
+      expect(page).to have_css('.issues-bulk-update.right-sidebar-expanded', visible: :visible)
 
       page.within('.issues-bulk-update') do
-        expect(page).to have_selector('form#work-item-list-bulk-edit')
+        expect(page).to have_css('form#work-item-list-bulk-edit')
       end
     end
 
@@ -34,7 +34,7 @@ RSpec.describe 'Group work items page', feature_category: :team_planning do
       click_button 'Select milestone'
 
       page.within('.gl-new-dropdown-panel', visible: true) do
-        expect(page).to have_selector('li[role="option"]', text: milestone.title)
+        expect(page).to have_css('li[role="option"]', text: milestone.title)
       end
     end
   end

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe API::Admin::Ai::ActiveContext, feature_category: :global_search do
+RSpec.describe API::Admin::Ai::ActiveContext, feature_category: :semantic_code_search do
   let_it_be(:admin) { create(:admin) }
   let_it_be(:user) { create(:user) }
   let_it_be_with_reload(:connection1) do
@@ -191,6 +191,7 @@ RSpec.describe API::Admin::Ai::ActiveContext, feature_category: :global_search d
 
   describe 'PUT /admin/active_context/collections/:id' do
     before do
+      allow(::Ai::ActiveContext::Queues::Code).to receive(:limit_throughput?).and_return(false)
       allow(::Ai::ActiveContext::UpdateQueueShardCountService).to receive(:new).and_call_original
     end
 
@@ -293,7 +294,68 @@ RSpec.describe API::Admin::Ai::ActiveContext, feature_category: :global_search d
       end
     end
 
+    context 'when updating the code_retry shard count' do
+      before do
+        collection.update_options!(queue_shard_count: 16, retry_queue_shard_count: 4)
+      end
+
+      it 'updates only the retry_queue_shard_count option when increasing it' do
+        expect do
+          put api(path, admin, admin_mode: true), params: { retry_queue_shard_count: 8 }
+        end.not_to change { ::Ai::ActiveContext::Task.count }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).to include(
+          'options' => hash_including('retry_queue_shard_count' => 8, 'queue_shard_count' => 16)
+        )
+        expect(collection.reload.retry_queue_shard_count).to eq(8)
+        expect(collection.queue_shard_count).to eq(16)
+      end
+
+      it 'updates only the retry_queue_shard_count option and creates a task when lowering it' do
+        expect do
+          put api(path, admin, admin_mode: true), params: { retry_queue_shard_count: 2 }
+        end.to change { ::Ai::ActiveContext::Task.count }.by(1)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).to include(
+          'options' => hash_including('retry_queue_shard_count' => 2, 'queue_shard_count' => 16)
+        )
+        expect(collection.reload.retry_queue_shard_count).to eq(2)
+        expect(collection.queue_shard_count).to eq(16)
+        expect(::Ai::ActiveContext::Task.last.params).to eq(
+          { 'collection' => 'code', 'queue_shards' => [2, 3], 'queue' => 'code_retry' }
+        )
+      end
+    end
+
+    describe 'invalid shard count params' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:request_params) do
+        [
+          [{}],
+          [{ queue_shard_count: 'many' }],
+          [{ retry_queue_shard_count: 'many' }],
+          [{ queue_shard_count: 4, retry_queue_shard_count: 2 }]
+        ]
+      end
+
+      with_them do
+        it 'returns 400 and does not update the options' do
+          expect { put api(path, admin, admin_mode: true), params: request_params }
+            .not_to change { collection.reload.options }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+        end
+      end
+    end
+
     context 'when updating both options' do
+      before do
+        collection.update_options!(queue_shard_count: 12)
+      end
+
       it 'updates both queue_shard_count and queue_shard_limit' do
         put api(path, admin, admin_mode: true), params: {
           queue_shard_count: 16,
@@ -481,6 +543,7 @@ RSpec.describe API::Admin::Ai::ActiveContext, feature_category: :global_search d
 
   describe 'POST /admin/active_context/dead_queue/replay' do
     let(:path) { '/admin/active_context/dead_queue/replay' }
+    let(:replay_params) { { target_queue: 'retry_queue', source_queue: 'dead_queue' } }
 
     before do
       allow(::ActiveContext::Config).to receive(:queue_classes).and_return([])
@@ -491,7 +554,7 @@ RSpec.describe API::Admin::Ai::ActiveContext, feature_category: :global_search d
     it_behaves_like 'authorizing granular token permissions', :replay_active_context_dead_queue do
       let(:boundary_object) { :instance }
       let(:user) { admin }
-      let(:request) { post api(path, personal_access_token: pat), params: { queue: 'retry_queue' } }
+      let(:request) { post api(path, personal_access_token: pat), params: replay_params }
     end
 
     context 'when the dead queue has items' do
@@ -501,17 +564,19 @@ RSpec.describe API::Admin::Ai::ActiveContext, feature_category: :global_search d
         )
       end
 
-      it 'creates a ReplayDeadQueue task and returns enqueued: true' do
-        expect { post api(path, admin, admin_mode: true), params: { queue: 'retry_queue' } }
+      it 'creates a ReplayQueue task and returns enqueued: true' do
+        expect { post api(path, admin, admin_mode: true), params: replay_params }
           .to change { ::Ai::ActiveContext::Task.count }.by(1)
 
         expect(response).to have_gitlab_http_status(:created)
-        expect(json_response).to include('enqueued' => true, 'queue' => 'retry_queue')
+        expect(json_response).to include('enqueued' => true, 'target_queue' => 'retry_queue')
         expect(json_response['task_id']).to be_present
 
         task = ::Ai::ActiveContext::Task.last
-        expect(task.name).to eq('Ai::ActiveContext::Tasks::ReplayDeadQueue')
-        expect(task.params).to include('queue_name' => 'retry_queue', 'max_score' => 42.0)
+        expect(task.name).to eq('Ai::ActiveContext::Tasks::ReplayQueue')
+        expect(task.params).to include(
+          'source_queue_name' => 'dead_queue', 'target_queue_name' => 'retry_queue', 'max_score' => 42.0
+        )
         expect(task.connection).to eq(connection1)
       end
     end
@@ -524,27 +589,92 @@ RSpec.describe API::Admin::Ai::ActiveContext, feature_category: :global_search d
       end
 
       it 'does not create a task and returns enqueued: false' do
-        expect { post api(path, admin, admin_mode: true), params: { queue: 'retry_queue' } }
+        expect { post api(path, admin, admin_mode: true), params: replay_params }
           .not_to change { ::Ai::ActiveContext::Task.count }
 
         expect(response).to have_gitlab_http_status(:created)
-        expect(json_response).to include('enqueued' => false, 'queue' => 'retry_queue')
+        expect(json_response).to include('enqueued' => false, 'target_queue' => 'retry_queue')
+      end
+    end
+
+    context 'when the source is the retry queue', :freeze_time do
+      it 'creates a task that replays the retry queue up to the current time' do
+        expect { post api(path, admin, admin_mode: true), params: replay_params.merge(source_queue: 'retry_queue') }
+          .to change { ::Ai::ActiveContext::Task.count }.by(1)
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response).to include('enqueued' => true, 'target_queue' => 'retry_queue')
+
+        task = ::Ai::ActiveContext::Task.last
+        expect(task.name).to eq('Ai::ActiveContext::Tasks::ReplayQueue')
+        expect(task.params).to eq({
+          'source_queue_name' => 'retry_queue',
+          'target_queue_name' => 'retry_queue',
+          'max_score' => Time.current.to_f
+        })
+      end
+    end
+
+    context 'when the source is the code retry queue', :freeze_time do
+      before do
+        allow(::ActiveContext::Config).to receive(:queue_classes).and_return([::Ai::ActiveContext::Queues::CodeRetry])
+      end
+
+      it 'creates a task that replays the code retry queue up to the current time' do
+        params = replay_params.merge(source_queue: 'code_retry', target_queue: 'code_retry')
+
+        expect { post api(path, admin, admin_mode: true), params: params }
+          .to change { ::Ai::ActiveContext::Task.count }.by(1)
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response).to include('enqueued' => true, 'target_queue' => 'code_retry')
+
+        expect(::Ai::ActiveContext::Task.last.params).to eq({
+          'source_queue_name' => 'code_retry',
+          'target_queue_name' => 'code_retry',
+          'max_score' => Time.current.to_f
+        })
+      end
+    end
+
+    context 'when the source is not valid' do
+      it 'returns 400' do
+        post api(path, admin, admin_mode: true), params: replay_params.merge(source_queue: 'code')
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+      end
+    end
+
+    context 'when the source_queue param is missing' do
+      it 'returns 400' do
+        post api(path, admin, admin_mode: true), params: replay_params.except(:source_queue)
+
+        expect(response).to have_gitlab_http_status(:bad_request)
       end
     end
 
     context 'when an unknown queue name is provided' do
       it 'returns 400 with a helpful error message' do
-        post api(path, admin, admin_mode: true), params: { queue: 'nonexistent_queue' }
+        post api(path, admin, admin_mode: true), params: replay_params.merge(target_queue: 'nonexistent_queue')
 
         expect(response).to have_gitlab_http_status(:bad_request)
         expect(json_response['message']).to include("Unknown queue 'nonexistent_queue'")
         expect(json_response['message']).to include('retry_queue')
+        expect(json_response['message']).to include('second_retry_queue')
       end
     end
 
-    context 'when queue param is missing' do
+    context 'when the target queue is the dead queue' do
       it 'returns 400' do
-        post api(path, admin, admin_mode: true), params: {}
+        post api(path, admin, admin_mode: true), params: replay_params.merge(target_queue: 'dead_queue')
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+      end
+    end
+
+    context 'when the target_queue param is missing' do
+      it 'returns 400' do
+        post api(path, admin, admin_mode: true), params: replay_params.except(:target_queue)
 
         expect(response).to have_gitlab_http_status(:bad_request)
       end

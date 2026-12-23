@@ -46,13 +46,13 @@ RSpec.describe Gitlab::Seeder, feature_category: :tooling do
     end
 
     it 'disables mail deliveries' do
-      expect(ActionMailer::Base.perform_deliveries).to eq(true)
+      expect(ActionMailer::Base.perform_deliveries).to be(true)
 
       described_class.quiet do
-        expect(ActionMailer::Base.perform_deliveries).to eq(false)
+        expect(ActionMailer::Base.perform_deliveries).to be(false)
       end
 
-      expect(ActionMailer::Base.perform_deliveries).to eq(true)
+      expect(ActionMailer::Base.perform_deliveries).to be(true)
     end
 
     it 'disables new note notifications' do
@@ -65,7 +65,7 @@ RSpec.describe Gitlab::Seeder, feature_category: :tooling do
       notification_service.new_note(note)
 
       described_class.quiet do
-        expect(notification_service.new_note(note)).to eq(nil)
+        expect(notification_service.new_note(note)).to be_nil
       end
 
       notification_service.new_note(note)
@@ -85,6 +85,61 @@ RSpec.describe Gitlab::Seeder, feature_category: :tooling do
         expect(ENV['GITALY_DISABLE_REQUEST_LIMITS']).to eq('true')
       end
       expect(ENV['GITALY_DISABLE_REQUEST_LIMITS']).to eq(original_value)
+    end
+  end
+
+  describe '.without_statement_timeout' do
+    it 'disables and resets the transaction timeout on every database connection around the block' do
+      expect(Gitlab::Database::TransactionTimeout).to receive(:disable).at_least(:once).ordered
+      expect(Gitlab::Database::TransactionTimeout).to receive(:reset).at_least(:once).ordered
+
+      expect { |block| described_class.without_statement_timeout(&block) }.to yield_control
+    end
+  end
+
+  describe '.without_gitaly_timeout' do
+    let_it_be(:setting) { create(:application_setting, gitaly_timeout_default: 55) }
+
+    before do
+      stub_env('IN_MEMORY_APPLICATION_SETTINGS', 'false')
+    end
+
+    it 'sets the Gitaly default timeout to 0 while the block runs and restores it afterwards' do
+      expect(ApplicationSetting).to receive(:expire).twice.and_call_original
+
+      described_class.without_gitaly_timeout do
+        expect(setting.reload.gitaly_timeout_default).to eq(0)
+        expect(ApplicationSetting.current.gitaly_timeout_default).to eq(0)
+      end
+
+      expect(setting.reload.gitaly_timeout_default).to eq(55)
+      expect(ApplicationSetting.current.gitaly_timeout_default).to eq(55)
+    end
+
+    it 'restores the Gitaly default timeout when the block raises' do
+      expect(ApplicationSetting).to receive(:expire).twice.and_call_original
+
+      expect do
+        described_class.without_gitaly_timeout { raise ArgumentError }
+      end.to raise_error(ArgumentError)
+
+      expect(setting.reload.gitaly_timeout_default).to eq(55)
+    end
+  end
+
+  describe '.admin_password' do
+    it 'defaults to the well-known development password' do
+      stub_env('GITLAB_ROOT_PASSWORD', nil)
+
+      expect(described_class.admin_password).to eq(described_class::DEFAULT_ADMIN_PASSWORD)
+      expect(described_class.admin_password_from_env).to be_nil
+    end
+
+    it 'prefers the password from the environment' do
+      stub_env('GITLAB_ROOT_PASSWORD', 'from-env-password')
+
+      expect(described_class.admin_password).to eq('from-env-password')
+      expect(described_class.admin_password_from_env).to eq('from-env-password')
     end
   end
 

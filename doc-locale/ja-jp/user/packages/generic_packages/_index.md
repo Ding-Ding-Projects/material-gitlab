@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: GitLab汎用パッケージリポジトリ
 ---
 
@@ -14,7 +14,7 @@ title: GitLab汎用パッケージリポジトリ
 
 汎用パッケージリポジトリを使用して、プロジェクトのパッケージレジストリにリリースバイナリなどの汎用ファイルを公開および管理します。この機能は、npmやMavenなどの特定のパッケージ形式に適合しないアーティファクトの保存および配布に特に役立ちます。
 
-汎用パッケージリポジトリには、次の機能があります:
+汎用パッケージリポジトリには、次の機能があります。
 
 - あらゆるファイルタイプをパッケージとして保存する場所。
 - パッケージのバージョン管理。
@@ -387,7 +387,7 @@ download:
 
 複数のファイルまたはディレクトリ全体をダウンロードするには、ファイルごとに1回ずつAPIコールを実行するか、追加のツールを使用する必要があります。
 
-リポジトリから複数のファイルをダウンロードする場合は、次のベストプラクティスに従ってください:
+リポジトリから複数のファイルをダウンロードする場合は、次のベストプラクティスに従ってください。
 
 - バージョニング: 一貫性を確保するために、ダウンロードするパッケージの正確なバージョンを常に指定してください。
 - ディレクトリ構造: ダウンロードするときは、ファイル構成を維持するために、パッケージの元のディレクトリ構造を保持します。
@@ -527,7 +527,7 @@ echo "Package download complete"
 
 デフォルトでは、既存のパッケージと同じ名前とバージョンを持つパッケージを公開すると、新しいファイルが既存のパッケージに追加されます。設定で重複するファイル名の公開を無効にすることができます。
 
-前提要件:
+前提条件:
 
 - オーナーロールが必要です。
 

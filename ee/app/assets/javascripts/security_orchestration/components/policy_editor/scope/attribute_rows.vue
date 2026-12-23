@@ -7,13 +7,6 @@ import { buildRows, getInitialCategoryKey, getNonReservedScope, getReservedScope
 
 export default {
   name: 'AttributeRows',
-  i18n: {
-    addRowLabel: s__('SecurityOrchestration|Add another category'),
-    removeRowLabel: s__('SecurityOrchestration|Remove row %{number}'),
-    experimentNotice: s__(
-      'SecurityOrchestration|Experimental feature. Only the four built-in security categories (Business impact, Application, Business unit, and Exposure) are supported. Custom categories are not supported.',
-    ),
-  },
   components: {
     AttributeSelector,
     GlAlert,
@@ -88,7 +81,7 @@ export default {
         .map(({ key }) => key);
     },
     removeRowLabel(index) {
-      return sprintf(this.$options.i18n.removeRowLabel, { number: index + 1 });
+      return sprintf(s__('SecurityOrchestration|Remove row %{number}'), { number: index + 1 });
     },
     onCategoriesLoaded(count) {
       if (this.totalCategoriesCount !== count) this.totalCategoriesCount = count;
@@ -120,7 +113,11 @@ export default {
 <template>
   <div class="gl-flex gl-flex-col gl-gap-3">
     <gl-alert variant="info" class="gl-mb-3" :dismissible="false" data-testid="experiment-notice">
-      {{ $options.i18n.experimentNotice }}
+      {{
+        s__(
+          'SecurityOrchestration|Experimental feature. Only the four built-in security categories (Business impact, Application, Business unit, and Exposure) are supported. Custom categories are not supported.',
+        )
+      }}
     </gl-alert>
     <div
       v-for="(row, index) in rows"
@@ -157,7 +154,7 @@ export default {
         data-testid="add-row"
         @click="addRow"
       >
-        {{ $options.i18n.addRowLabel }}
+        {{ s__('SecurityOrchestration|Add another category') }}
       </gl-button>
     </div>
   </div>

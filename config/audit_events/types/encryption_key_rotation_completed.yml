@@ -1,0 +1,10 @@
+---
+name: encryption_key_rotation_completed
+description: An encryption key rotation completes
+introduced_by_issue: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/281467
+introduced_by_mr: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/281467
+feature_category: cell
+milestone: '19.8'
+saved_to_database: true
+scope: [Instance]
+streamed: true

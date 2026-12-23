@@ -7,15 +7,17 @@ describe('ProductsList', () => {
   /** @type {import('helpers/vue_test_utils_helper').ExtendedWrapper} */
   let wrapper;
 
-  const mockProducts = mockSubscriptionCreditsUsageData.data.subscriptionUsage.products;
-  const mockTotalUsedCredits = mockSubscriptionCreditsUsageData.data.subscriptionUsage.creditsUsed;
+  const mockProducts = mockSubscriptionCreditsUsageData.data.subscriptionUsage.products.map(
+    (product) => ({ ...product, creditsUsedNonBillable: 0, creditsUsedTotal: product.creditsUsed }),
+  );
+  const mockTotalCredits = mockSubscriptionCreditsUsageData.data.subscriptionUsage.creditsUsed;
 
   const createComponent = ({
-    propsData: { products = mockProducts, totalUsedCredits = mockTotalUsedCredits } = {},
+    propsData: { products = mockProducts, totalCredits = mockTotalCredits } = {},
     mountFn = shallowMountExtended,
   } = {}) => {
     wrapper = mountFn(ProductsList, {
-      propsData: { products, totalUsedCredits },
+      propsData: { products, totalCredits },
     });
   };
 
@@ -45,18 +47,53 @@ describe('ProductsList', () => {
       expect(findCell(0, 1).text()).toBe('23%');
     });
 
-    it('renders 0% share when totalUsedCredits is 0', () => {
+    it('calculates the share against totalCredits', () => {
       createComponent({
         propsData: {
-          totalUsedCredits: 0,
+          totalCredits: 6400,
         },
         mountFn: mountExtended,
       });
-      expect(findCell(0, 1).text()).toBe('0%');
+      expect(findCell(0, 1).text()).toBe('50%');
+    });
+
+    describe('when totalCredits is 0', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: {
+            totalCredits: 0,
+          },
+          mountFn: mountExtended,
+        });
+      });
+
+      it('renders 0% share', () => {
+        expect(findCell(0, 1).text()).toBe('0%');
+      });
     });
 
     it('renders the credits used in the third column', () => {
       expect(findCell(0, 2).text()).toBe('3.2k');
+    });
+  });
+
+  describe('when a product has non-billable usage', () => {
+    beforeEach(() => {
+      createComponent({
+        propsData: {
+          products: [{ ...mockProducts[0], creditsUsedNonBillable: 300, creditsUsedTotal: 3500 }],
+          totalCredits: 7000,
+        },
+        mountFn: mountExtended,
+      });
+    });
+
+    it('calculates the share from its total credits', () => {
+      expect(findCell(0, 1).text()).toBe('50%');
+    });
+
+    it('renders its total credits', () => {
+      expect(findCell(0, 2).text()).toBe('3.5k');
     });
   });
 

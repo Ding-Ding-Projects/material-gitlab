@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Pipeline::Seed::Pipeline do
+RSpec.describe Gitlab::Ci::Pipeline::Seed::Pipeline, feature_category: :pipeline_composition do
   let_it_be(:project) { create(:project) }
   let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
 
@@ -58,6 +58,48 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Pipeline do
       end
     end
 
+    context 'when a job needs a job from an earlier stage' do
+      it 'returns nil' do
+        stages_attributes[1][:builds] << {
+          name: 'dag_job',
+          scheduling_type: :dag,
+          needs_attributes: [{ name: 'init', artifacts: true }]
+        }
+
+        expect(seed.errors).to be_nil
+      end
+    end
+
+    context 'when a job needs a job from a later stage' do
+      it 'returns the errors' do
+        stages_attributes[0][:builds] << {
+          name: 'dag_job',
+          scheduling_type: :dag,
+          needs_attributes: [{ name: 'rspec', artifacts: true }]
+        }
+
+        expect(seed.errors).to contain_exactly(
+          "'dag_job' job needs 'rspec' job, but 'rspec' does not exist in the pipeline. " \
+            'This might be because of the only, except, or rules keywords. ' \
+            'To need a job that sometimes does not exist in the pipeline, use needs:optional.'
+        )
+      end
+    end
+
+    context 'when a job needs a job across a stage without jobs' do
+      it 'returns nil' do
+        stages_attributes.insert(1, { name: 'empty', index: 1, builds: [] })
+        stages_attributes[2][:index] = 2
+        stages_attributes[2][:builds] << {
+          name: 'dag_job',
+          scheduling_type: :dag,
+          needs_attributes: [{ name: 'init', artifacts: true }]
+        }
+
+        expect(seed.errors).to be_nil
+      end
+    end
+
     context 'when attributes are not valid' do
       it 'returns the errors' do
         stages_attributes[0][:builds] << {
@@ -68,6 +110,52 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Pipeline do
 
         expect(seed.errors.first).to include(
           "'invalid_job' job needs 'non-existent' job, but 'non-existent' does not exist in the pipeline")
+      end
+    end
+  end
+
+  describe '#rules_parse_failure_seeds' do
+    let(:invalid_rule) do
+      [{ changes: { paths: ['README.md'], compare_to: 'invalid-ref' } }]
+    end
+
+    context 'when no build raised a rules error' do
+      it 'returns no seeds' do
+        expect(seed.rules_parse_failure_seeds).to be_empty
+      end
+    end
+
+    context 'when a stage holds only builds that raised a rules error' do
+      before do
+        stages_attributes << {
+          name: 'scan',
+          index: 2,
+          builds: [
+            { name: 'scan_one', scheduling_type: :stage, rules: invalid_rule },
+            { name: 'scan_two', scheduling_type: :stage, rules: invalid_rule }
+          ]
+        }
+      end
+
+      it 'returns the builds marked as rules parse failures' do
+        expect(seed.rules_parse_failure_seeds.map(&:name)).to contain_exactly('scan_one', 'scan_two')
+      end
+    end
+
+    context 'when the stage survives because another build is included' do
+      before do
+        stages_attributes << {
+          name: 'scan',
+          index: 2,
+          builds: [
+            { name: 'scan', scheduling_type: :stage, rules: invalid_rule },
+            { name: 'lint', scheduling_type: :stage }
+          ]
+        }
+      end
+
+      it 'returns no seeds' do
+        expect(seed.rules_parse_failure_seeds).to be_empty
       end
     end
   end

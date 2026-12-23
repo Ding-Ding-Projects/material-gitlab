@@ -1,37 +1,53 @@
 <script>
 import { GlBadge, GlButton, GlIcon, GlLoadingIcon, GlTooltipDirective } from '@gitlab/ui';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
-import { s__, __, sprintf } from '~/locale';
+import { s__, sprintf } from '~/locale';
+import { InternalEvents } from '~/tracking';
 import OrbitCodeIntelligenceMixin from '../mixins/orbit_code_intelligence_mixin';
+import {
+  EVENT_OPEN_CODE_NAVIGATION_PANEL,
+  EVENT_SELECT_CODE_NAVIGATION_SYMBOL,
+  EVENT_VIEW_CODE_NAVIGATION_TAB,
+  EVENT_CLICK_JUMP_TO_DEFINITION,
+} from '../constants';
 
 export default {
   name: 'OrbitCodePanel',
   components: { CrudComponent, GlBadge, GlButton, GlIcon, GlLoadingIcon },
   directives: { GlTooltip: GlTooltipDirective },
-  mixins: [OrbitCodeIntelligenceMixin],
+  mixins: [OrbitCodeIntelligenceMixin, InternalEvents.mixin()],
   emits: ['close'],
   computed: {
     searchActionTitle() {
       if (!this.selectedDef) return '';
-      return sprintf(this.$options.i18n.searchProjectWide, { name: this.selectedDef.name });
+      return sprintf(s__('Orbit|Search this project for %{name}'), { name: this.selectedDef.name });
+    },
+  },
+  // The panel is v-if'd on the open state, so mounting is the panel being opened.
+  mounted() {
+    this.trackEvent(EVENT_OPEN_CODE_NAVIGATION_PANEL);
+  },
+  methods: {
+    onSelectSymbol(def) {
+      this.trackEvent(EVENT_SELECT_CODE_NAVIGATION_SYMBOL, { label: def.definition_type });
+      this.selectDef(def);
+      // selectDef opens on References. That is a tab view even though nothing
+      // was clicked, so without this References undercounts against Calls.
+      this.trackEvent(EVENT_VIEW_CODE_NAVIGATION_TAB, { property: this.activeTab });
+    },
+    onSelectTab(tab) {
+      if (tab === this.activeTab) return;
+
+      this.trackEvent(EVENT_VIEW_CODE_NAVIGATION_TAB, { property: tab });
+      this.activeTab = tab;
+    },
+    onJumpToDefinition() {
+      this.trackEvent(EVENT_CLICK_JUMP_TO_DEFINITION);
     },
   },
   i18n: {
-    title: s__('Orbit|Code Navigation'),
-    intro: s__(
-      'Orbit|Find definitions and references for functions and other symbols in this file. Click a symbol to see where it is defined and called.',
-    ),
-    noSymbols: s__('Orbit|No indexed symbols in this file.'),
-    noReferences: s__('Orbit|No references found.'),
-    noCalls: s__('Orbit|No outbound calls found.'),
-    callers: s__('Orbit|callers'),
-    references: s__('Orbit|References'),
-    calls: s__('Orbit|Calls'),
-    jumpToDefinition: s__('Orbit|Jump to definition'),
-    searchProjectWide: s__('Orbit|Search this project for %{name}'),
+    title: s__('Orbit|Code navigation'),
     backLabel: s__('Orbit|Back to symbols'),
-    closeLabel: s__('Orbit|Close code navigation panel'),
-    leaveFeedback: __('Leave Feedback'),
     feedbackUrl: 'https://gitlab.com/gitlab-org/gitlab/-/work_items/599149',
   },
 };
@@ -46,12 +62,28 @@ export default {
     title-tag="h3"
     class="!gl-mt-0"
   >
+    <template #title>
+      <span class="gl-flex gl-items-center gl-gap-2">
+        <gl-icon
+          name="orbit"
+          :size="16"
+          variant="subtle"
+          :aria-label="s__('Orbit|Powered by GitLab Orbit')"
+          data-testid="orbit-marker"
+        />
+        {{ $options.i18n.title }}
+        <gl-badge variant="info" size="sm" data-testid="beta-badge">{{
+          s__('Orbit|Beta')
+        }}</gl-badge>
+      </span>
+    </template>
+
     <template #actions>
       <gl-button
         category="tertiary"
         size="small"
         icon="close"
-        :aria-label="$options.i18n.closeLabel"
+        :aria-label="s__('Orbit|Close code navigation panel')"
         @click="$emit('close')"
       />
     </template>
@@ -59,14 +91,22 @@ export default {
     <!-- Symbol list view -->
     <template v-if="!selectedDef">
       <p data-testid="panel-intro" class="gl-mb-3 gl-mt-0 gl-text-sm gl-text-subtle">
-        {{ $options.i18n.intro }}
+        {{
+          s__(
+            'Orbit|Find definitions and references for functions and other symbols in this file. Select a symbol to see where it is defined and called.',
+          )
+        }}
       </p>
       <p
         v-if="!definitions.length"
         data-testid="no-symbols"
         class="gl-m-0 gl-text-sm gl-text-subtle"
       >
-        {{ $options.i18n.noSymbols }}
+        {{
+          s__(
+            'Orbit|No indexed symbols in this file. If GitLab Orbit started to index this project recently, indexing might still be in progress.',
+          )
+        }}
       </p>
       <ul
         v-else
@@ -76,27 +116,31 @@ export default {
         <li
           v-for="{ def, depth } in definitionsTree"
           :key="def.id"
-          data-testid="symbol-item"
           :style="depth ? { paddingLeft: `${depth * 12}px` } : null"
-          class="gl-flex gl-cursor-pointer gl-items-center gl-gap-2 gl-rounded-base gl-px-2 gl-py-1 hover:gl-bg-subtle"
-          @click="selectDef(def)"
         >
-          <gl-icon
-            :name="typeIcon(def.definition_type)"
-            :size="14"
-            :variant="typeVariant(def.definition_type)"
-            :title="def.definition_type"
-            class="gl-shrink-0"
-          />
-          <span class="gl-font-mono gl-truncate gl-text-sm" :title="def.fqn">{{ def.name }}</span>
-          <gl-badge
-            v-if="callersFor(def.id)"
-            size="sm"
-            variant="neutral"
-            class="gl-ml-auto gl-shrink-0"
+          <button
+            type="button"
+            data-testid="symbol-item"
+            class="gl-flex gl-w-full gl-cursor-pointer gl-items-center gl-gap-2 gl-rounded-md gl-border-0 gl-bg-transparent gl-px-2 gl-py-1 gl-text-left hover:gl-bg-subtle focus-visible:gl-focus"
+            @click="onSelectSymbol(def)"
           >
-            {{ callersFor(def.id) }} {{ $options.i18n.callers }}
-          </gl-badge>
+            <gl-icon
+              :name="typeIcon(def.definition_type)"
+              :size="14"
+              :variant="typeVariant(def.definition_type)"
+              :title="def.definition_type"
+              class="gl-shrink-0"
+            />
+            <span class="gl-font-mono gl-truncate gl-text-sm" :title="def.fqn">{{ def.name }}</span>
+            <gl-badge
+              v-if="callersFor(def.id)"
+              size="sm"
+              variant="neutral"
+              class="gl-ml-auto gl-shrink-0"
+            >
+              {{ callersFor(def.id) }} {{ s__('Orbit|callers') }}
+            </gl-badge>
+          </button>
         </li>
       </ul>
     </template>
@@ -144,12 +188,14 @@ export default {
         <div class="gl-flex gl-flex-wrap gl-gap-2">
           <gl-button
             v-if="blobUrl(selectedDef.file_path, selectedDef.start_line)"
+            data-testid="jump-to-definition-button"
             :href="blobUrl(selectedDef.file_path, selectedDef.start_line)"
             category="secondary"
             size="small"
             icon="arrow-right"
+            @click="onJumpToDefinition"
           >
-            {{ $options.i18n.jumpToDefinition }}
+            {{ s__('Orbit|Jump to definition') }}
           </gl-button>
           <gl-button
             v-if="projectSearchUrl(selectedDef.name)"
@@ -176,9 +222,9 @@ export default {
                   ? 'gl-border-strong gl-font-semibold gl-text-default'
                   : 'gl-border-transparent gl-text-subtle'
               "
-              @click="activeTab = 'references'"
+              @click="onSelectTab('references')"
             >
-              {{ $options.i18n.references }}
+              {{ s__('Orbit|References') }}
               <span v-if="!loadingRefs && references.length" class="gl-ml-1"
                 >({{ references.length }})</span
               >
@@ -193,9 +239,9 @@ export default {
                   ? 'gl-border-strong gl-font-semibold gl-text-default'
                   : 'gl-border-transparent gl-text-subtle'
               "
-              @click="activeTab = 'calls'"
+              @click="onSelectTab('calls')"
             >
-              {{ $options.i18n.calls }}
+              {{ s__('Orbit|Calls') }}
               <span v-if="!loadingCallees && callees.length" class="gl-ml-1"
                 >({{ callees.length }})</span
               >
@@ -210,7 +256,7 @@ export default {
               data-testid="no-references"
               class="gl-m-0 gl-text-sm gl-text-subtle"
             >
-              {{ $options.i18n.noReferences }}
+              {{ s__('Orbit|No references found.') }}
             </p>
             <ul
               v-else-if="references.length"
@@ -228,7 +274,7 @@ export default {
                   <li v-for="ref in group.refs" :key="ref.id">
                     <a
                       :href="blobUrl(ref.file_path, ref.start_line)"
-                      class="gl-flex gl-items-center gl-gap-2 gl-rounded-base gl-px-2 gl-py-1 gl-no-underline hover:gl-bg-subtle hover:gl-no-underline"
+                      class="gl-flex gl-items-center gl-gap-2 gl-rounded-md gl-px-2 gl-py-1 gl-no-underline hover:gl-bg-subtle hover:gl-no-underline"
                     >
                       <gl-icon
                         :name="typeIcon(ref.definition_type)"
@@ -256,7 +302,7 @@ export default {
               data-testid="no-calls"
               class="gl-m-0 gl-text-sm gl-text-subtle"
             >
-              {{ $options.i18n.noCalls }}
+              {{ s__('Orbit|No outbound calls found.') }}
             </p>
             <ul
               v-else-if="callees.length"
@@ -274,7 +320,7 @@ export default {
                   <li v-for="callee in group.refs" :key="callee.id">
                     <a
                       :href="blobUrl(callee.file_path, callee.start_line)"
-                      class="gl-flex gl-items-center gl-gap-2 gl-rounded-base gl-px-2 gl-py-1 gl-no-underline hover:gl-bg-subtle hover:gl-no-underline"
+                      class="gl-flex gl-items-center gl-gap-2 gl-rounded-md gl-px-2 gl-py-1 gl-no-underline hover:gl-bg-subtle hover:gl-no-underline"
                     >
                       <gl-icon
                         :name="typeIcon(callee.definition_type)"
@@ -303,7 +349,7 @@ export default {
         target="_blank"
         rel="noopener noreferrer"
         class="gl-text-sm gl-text-subtle hover:gl-text-default"
-        >{{ $options.i18n.leaveFeedback }}</a
+        >{{ __('Leave feedback') }}</a
       >
     </template>
   </crud-component>

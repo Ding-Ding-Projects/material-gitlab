@@ -43,9 +43,11 @@ describe('checkGroupNameRules', () => {
     );
   });
 
-  it('prioritises the start-rule message when multiple rules fail', () => {
-    expect(checkGroupNameRules('-abc!')).toBe(
-      'Group name must start with a letter, digit, emoji, or underscore.',
-    );
+  describe('when multiple rules fail', () => {
+    it('prioritises the start-rule message', () => {
+      expect(checkGroupNameRules('-abc!')).toBe(
+        'Group name must start with a letter, digit, emoji, or underscore.',
+      );
+    });
   });
 });

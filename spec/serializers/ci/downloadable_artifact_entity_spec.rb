@@ -13,11 +13,11 @@ RSpec.describe Ci::DownloadableArtifactEntity, feature_category: :job_artifacts 
   end
 
   describe '#as_json' do
-    subject { entity.as_json }
+    subject(:json) { entity.as_json }
 
     it 'contains required fields', :aggregate_failures do
-      expect(subject).to include(:artifacts)
-      expect(subject[:artifacts].size).to eq(1)
+      expect(json).to include(:artifacts)
+      expect(json[:artifacts].size).to eq(1)
     end
 
     context 'when user cannot read job artifact' do
@@ -26,9 +26,23 @@ RSpec.describe Ci::DownloadableArtifactEntity, feature_category: :job_artifacts 
       end
 
       it 'returns only artifacts readable by user', :aggregate_failures do
-        expect(subject[:artifacts].size).to eq(1)
-        expect(subject[:artifacts].first[:name]).to eq("test:codequality")
+        expect(json[:artifacts].size).to eq(1)
+        expect(json[:artifacts].first[:name]).to eq("test:codequality")
       end
+    end
+
+    it 'does not load the pipeline once per artifact when checking access' do
+      pipeline_queries = -> do
+        ActiveRecord::QueryRecorder.new do
+          described_class.new(Ci::Pipeline.find(pipeline.id), request: request).as_json
+        end.log.grep(/FROM "p_ci_pipelines"/).size
+      end
+
+      control = pipeline_queries.call
+
+      create_list(:ci_build, 2, :success, :codequality_report, pipeline: pipeline)
+
+      expect(pipeline_queries.call).to eq(control)
     end
   end
 end

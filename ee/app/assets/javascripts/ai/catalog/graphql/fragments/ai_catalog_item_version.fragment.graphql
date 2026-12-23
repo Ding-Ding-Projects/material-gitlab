@@ -8,6 +8,7 @@ fragment BaseAiCatalogItemVersion on AiCatalogItemVersion {
     id
     name
     username
-    webUrl
+    webPath
+    avatarUrl
   }
 }

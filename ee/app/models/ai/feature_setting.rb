@@ -7,41 +7,90 @@ module Ai
 
     self.table_name = "ai_feature_settings"
 
+    CODE_GENERATIONS = 0
+    CODE_COMPLETIONS = 1
+    DUO_CHAT = 2
+    DUO_CHAT_EXPLAIN_CODE = 3
+    DUO_CHAT_WRITE_TESTS = 4
+    DUO_CHAT_REFACTOR_CODE = 5
+    DUO_CHAT_FIX_CODE = 6
+    DUO_CHAT_TROUBLESHOOT_JOB = 7
+    GENERATE_COMMIT_MESSAGE = 8
+    SUMMARIZE_NEW_MERGE_REQUEST = 9
+    DUO_CHAT_EXPLAIN_VULNERABILITY = 10
+    RESOLVE_VULNERABILITY = 11
+    SUMMARIZE_REVIEW = 12
+    GLAB_ASK_GIT_COMMAND = 13
+    DUO_CHAT_SUMMARIZE_COMMENTS = 14
+    REVIEW_MERGE_REQUEST = 15
+    DUO_AGENT_PLATFORM = 16
+    DUO_AGENT_PLATFORM_AGENTIC_CHAT = 17
+    SAST_VULNERABILITY_FP_DETECTION = 18
+    SECRET_VULNERABILITY_FP_DETECTION = 19
+    SAST_VULNERABILITY_RESOLUTION = 20
+    REVIEW_MERGE_REQUEST_DAP = 21
+    SECURITY_REVIEW = 22
+    EMBEDDINGS_CODE = 23
+    # FEATURE_DISCOVERY_SEARCH = 24 # removed in https://gitlab.com/gitlab-org/gitlab/-/merge_requests/272229
+    RESOLVE_DEPENDENCY_BUMP = 25
+    DUO_DEVELOPER = 26
+    BL_SECURITY = 27
+    RECOMMEND_REVIEWERS_ASSIGN = 28
+    # RISK_CLASSIFICATION = 29 # removed in https://gitlab.com/gitlab-org/gitlab/-/merge_requests/274160
+    REVIEW_MERGE_REQUEST_DAP_STANDARD = 30
+    VULNERABILITY_CONTEXT_FLOW = 31
+    RISK_ASSESSMENT = 32
+
     STABLE_FEATURES = {
-      code_generations: 0,
-      code_completions: 1,
-      duo_chat: 2,
-      duo_chat_explain_code: 3,
-      duo_chat_write_tests: 4,
-      duo_chat_refactor_code: 5,
-      duo_chat_fix_code: 6,
-      review_merge_request: 15,
-      duo_agent_platform: 16,
-      duo_agent_platform_agentic_chat: 17,
-      review_merge_request_dap: 21,
-      secret_vulnerability_fp_detection: 19
+      code_generations: CODE_GENERATIONS,
+      code_completions: CODE_COMPLETIONS,
+      duo_chat: DUO_CHAT,
+      duo_chat_explain_code: DUO_CHAT_EXPLAIN_CODE,
+      duo_chat_write_tests: DUO_CHAT_WRITE_TESTS,
+      duo_chat_refactor_code: DUO_CHAT_REFACTOR_CODE,
+      duo_chat_fix_code: DUO_CHAT_FIX_CODE,
+      review_merge_request: REVIEW_MERGE_REQUEST,
+      duo_agent_platform: DUO_AGENT_PLATFORM,
+      duo_agent_platform_agentic_chat: DUO_AGENT_PLATFORM_AGENTIC_CHAT,
+      review_merge_request_dap: REVIEW_MERGE_REQUEST_DAP,
+      secret_vulnerability_fp_detection: SECRET_VULNERABILITY_FP_DETECTION,
+      duo_developer: DUO_DEVELOPER,
+      recommend_reviewers_assign: RECOMMEND_REVIEWERS_ASSIGN
     }.freeze
 
     FLAGGED_FEATURES = {
-      duo_chat_troubleshoot_job: 7,
-      generate_commit_message: 8,
-      summarize_new_merge_request: 9,
-      duo_chat_explain_vulnerability: 10,
-      resolve_vulnerability: 11,
-      summarize_review: 12,
-      glab_ask_git_command: 13,
-      duo_chat_summarize_comments: 14,
-      sast_vulnerability_fp_detection: 18,
-      sast_vulnerability_resolution: 20,
-      security_review: 22,
-      embeddings_code: 23,
-      feature_discovery_search: 24,
-      resolve_dependency_bump: 25
+      duo_chat_troubleshoot_job: DUO_CHAT_TROUBLESHOOT_JOB,
+      generate_commit_message: GENERATE_COMMIT_MESSAGE,
+      summarize_new_merge_request: SUMMARIZE_NEW_MERGE_REQUEST,
+      duo_chat_explain_vulnerability: DUO_CHAT_EXPLAIN_VULNERABILITY,
+      resolve_vulnerability: RESOLVE_VULNERABILITY,
+      summarize_review: SUMMARIZE_REVIEW,
+      glab_ask_git_command: GLAB_ASK_GIT_COMMAND,
+      duo_chat_summarize_comments: DUO_CHAT_SUMMARIZE_COMMENTS,
+      sast_vulnerability_fp_detection: SAST_VULNERABILITY_FP_DETECTION,
+      sast_vulnerability_resolution: SAST_VULNERABILITY_RESOLUTION,
+      security_review: SECURITY_REVIEW,
+      embeddings_code: EMBEDDINGS_CODE,
+      resolve_dependency_bump: RESOLVE_DEPENDENCY_BUMP,
+      bl_security: BL_SECURITY,
+      review_merge_request_dap_standard: REVIEW_MERGE_REQUEST_DAP_STANDARD,
+      vulnerability_context_flow: VULNERABILITY_CONTEXT_FLOW,
+      risk_assessment: RISK_ASSESSMENT
     }.freeze
 
     FEATURES = STABLE_FEATURES.merge(FLAGGED_FEATURES)
 
-    FEATURES_UNDER_FLAGS = {}.freeze
+    FEATURES_UNDER_FLAGS = {
+      bl_security: :bl_security_analyzer,
+      review_merge_request_dap_standard: :duo_code_review_standard_flow,
+      vulnerability_context_flow: :sdlc_context_agent_trigger,
+      risk_assessment: :duo_mr_risk_assessment
+    }.freeze
+
+    # Features gated by a foundational flow's own enablement check instead of their flag.
+    FEATURES_UNDER_FOUNDATIONAL_FLOWS = {
+      bl_security: -> { ::Ai::Catalog::FoundationalFlow.bl_security_experimental }
+    }.freeze
 
     belongs_to :self_hosted_model, foreign_key: :ai_self_hosted_model_id, inverse_of: :feature_settings
 
@@ -76,6 +125,12 @@ module Ai
         }.with_indifferent_access.freeze
       end
 
+      def select_allowed(feature_settings)
+        allowed = allowed_features
+
+        feature_settings.select { |feature_setting| allowed.key?(feature_setting.feature) }
+      end
+
       def allowed_features
         allowed_features = STABLE_FEATURES.dup
 
@@ -84,6 +139,10 @@ module Ai
           # have been accepted by the user in order for them to be used.
           # https://handbook.gitlab.com/handbook/legal/testing-agreement/
           allowed_features = allowed_features.merge(FLAGGED_FEATURES)
+        elsif ::Gitlab::CurrentSettings.instance_level_ai_beta_features_enabled?
+          # Turning on the instance-level AI beta setting accepts the beta terms, so flows
+          # enabled for this instance need no separate acceptance.
+          allowed_features = allowed_features.merge(FLAGGED_FEATURES.slice(*flow_features_enabled_for_instance))
         end
 
         if ::License.current&.premium?
@@ -95,7 +154,11 @@ module Ai
 
         # rubocop: disable Gitlab/FeatureFlagKeyDynamic -- The whole goal of this method is to dynamically filter out disabled features
         disabled_features = FEATURES_UNDER_FLAGS.filter_map do |feature, flag|
-          feature if ::Feature.disabled?(flag, :instance)
+          # A flow-backed feature follows its flow's own enablement check (see FoundationalFlow#enabled_for?).
+          flow = foundational_flow_for(feature)
+          enabled = flow ? flow.enabled_for?(:instance) : ::Feature.enabled?(flag, :instance)
+
+          feature unless enabled
         end
         # rubocop: enable Gitlab/FeatureFlagKeyDynamic
 
@@ -125,6 +188,21 @@ module Ai
         end
       end
       strong_memoize_attr(:unit_primitive_to_feature_name_map)
+
+      private
+
+      def foundational_flow_for(feature)
+        FEATURES_UNDER_FOUNDATIONAL_FLOWS[feature]&.call
+      end
+
+      # @note GitLab.com has no instance-level beta opt-in; it goes through the Testing Terms.
+      def flow_features_enabled_for_instance
+        return [] if ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
+
+        FEATURES_UNDER_FOUNDATIONAL_FLOWS.keys.select do |feature|
+          foundational_flow_for(feature).enabled_for?(:instance)
+        end
+      end
     end
 
     def provider_title
@@ -168,7 +246,7 @@ module Ai
         endpoint: self_hosted_model.endpoint,
         api_key: self_hosted_model.api_token,
         identifier: self_hosted_model.identifier
-      }
+      }.merge(self_hosted_model.iam_role_metadata)
     end
 
     def model_request_params

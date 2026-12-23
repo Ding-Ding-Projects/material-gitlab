@@ -11,19 +11,9 @@ module EE
     include ::Gitlab::Utils::StrongMemoize
     include Ci::NamespaceSettings
 
-    NAMESPACE_PLANS_TO_LICENSE_PLANS = {
-      ::Plan::BRONZE => License::STARTER_PLAN,
-      [::Plan::SILVER, ::Plan::PREMIUM, ::Plan::PREMIUM_TRIAL] => License::PREMIUM_PLAN,
-      [
-        ::Plan::GOLD,
-        ::Plan::ULTIMATE,
-        ::Plan::ULTIMATE_TRIAL,
-        ::Plan::ULTIMATE_TRIAL_PAID_CUSTOMER,
-        ::Plan::OPEN_SOURCE
-      ] => License::ULTIMATE_PLAN
-    }.freeze
-
-    LICENSE_PLANS_TO_NAMESPACE_PLANS = NAMESPACE_PLANS_TO_LICENSE_PLANS.invert.freeze
+    # The columns join_actual_gitlab_subscription reads. A subquery that selects them can stand in for the
+    # namespaces table, so the join doesn't read each row a second time.
+    ACTUAL_GITLAB_SUBSCRIPTION_COLUMNS = %i[id organization_id parent_id type].freeze
 
     prepended do
       include EachBatch
@@ -40,7 +30,7 @@ module EE
         foreign_key: :namespace_id,
         inverse_of: :namespace
       has_one :upcoming_reconciliation, inverse_of: :namespace,
-        class_name: "GitlabSubscriptions::UpcomingReconciliation"
+        class_name: "::GitlabSubscriptions::UpcomingReconciliation"
       has_one :system_access_microsoft_application,
         class_name: '::SystemAccess::GroupMicrosoftApplication',
         foreign_key: :group_id,
@@ -49,7 +39,6 @@ module EE
         class_name: '::SystemAccess::GroupMicrosoftApplication',
         foreign_key: :group_id,
         inverse_of: :group
-      has_one :onboarding_progress, class_name: 'Onboarding::Progress'
       has_one :ai_settings, inverse_of: :namespace, class_name: 'Ai::NamespaceSetting', autosave: true
 
       has_many :foundational_agents_status_records,
@@ -57,12 +46,17 @@ module EE
         inverse_of: :namespace,
         foreign_key: 'namespace_id'
 
-      has_many :gitlab_subscription_histories, class_name: "GitlabSubscriptions::SubscriptionHistory"
+      has_many :ai_user_memories,
+        class_name: 'Ai::NamespaceUserMemory',
+        inverse_of: :namespace
+
+      has_many :gitlab_subscription_histories, class_name: "::GitlabSubscriptions::SubscriptionHistory"
+      has_many :trial_usages, class_name: "::GitlabSubscriptions::TrialUsage"
       has_many :ci_minutes_additional_packs, class_name: "Ci::Minutes::AdditionalPack"
       has_many :compliance_management_frameworks, class_name: "ComplianceManagement::Framework"
       has_many :member_roles
       # rubocop:disable Cop/ActiveRecordDependent -- legacy usage
-      has_many :subscription_add_on_purchases, class_name: 'GitlabSubscriptions::AddOnPurchase', dependent: :destroy
+      has_many :subscription_add_on_purchases, class_name: '::GitlabSubscriptions::AddOnPurchase', dependent: :destroy
       # rubocop:enable Cop/ActiveRecordDependent -- legacy usage
       has_many :enabled_foundational_flow_records, class_name: 'Ai::Catalog::EnabledFoundationalFlow',
         foreign_key: :namespace_id, inverse_of: :namespace
@@ -100,6 +94,9 @@ module EE
         foreign_key: :root_namespace_id, inverse_of: :namespace
       has_one :knowledge_graph_enabled_namespace, class_name: '::Analytics::KnowledgeGraph::EnabledNamespace',
         foreign_key: :root_namespace_id, inverse_of: :namespace
+      has_one :knowledge_graph_excluded_namespace, class_name: '::Analytics::KnowledgeGraph::ExcludedNamespace',
+        foreign_key: :root_namespace_id, inverse_of: :namespace
+      has_one :orbit_namespace_enrollment, class_name: '::Analytics::Orbit::NamespaceEnrollment', inverse_of: :namespace
       has_many :namespace_cluster_agent_mappings,
         class_name: 'RemoteDevelopment::NamespaceClusterAgentMapping',
         foreign_key: 'namespace_id',
@@ -119,39 +116,82 @@ module EE
 
       scope :id_greater_than, ->(id) { where(arel_table[:id].gt(id)) }
       scope :include_gitlab_subscription, -> { includes(:gitlab_subscription) }
-      scope :include_gitlab_subscription_with_hosted_plan, -> { includes(gitlab_subscription: :hosted_plan) }
+      scope :include_gitlab_subscription_with_hosted_plan, -> { includes(:gitlab_subscription) }
       scope :join_gitlab_subscription,
         -> { joins("LEFT OUTER JOIN gitlab_subscriptions ON gitlab_subscriptions.namespace_id=namespaces.id") }
 
+      # Joins the subscription that applies to each row: the Organization's for a root group in one of
+      # organization_ids (the Organizations with organization_billing on), else the row's own. Select or pluck
+      # actual_hosted_plan_name_uid_sql with the same ids. With no ids this is join_gitlab_subscription.
+      scope :join_actual_gitlab_subscription, ->(organization_ids) do
+        next join_gitlab_subscription if organization_ids.blank?
+
+        # Only a top-level group joins the Organization's subscription, as in organization_billing_namespace:
+        # a subgroup can keep a stale organization_id during an Organization transfer, and a personal
+        # namespace keeps its own subscription.
+        organization_join = sanitize_sql_array([<<~SQL.squish, ::Group.sti_name, organization_ids])
+          LEFT OUTER JOIN organization_gitlab_subscriptions
+            ON organization_gitlab_subscriptions.organization_id = namespaces.organization_id
+            AND namespaces.parent_id IS NULL
+            AND namespaces.type = ?
+            AND organization_gitlab_subscriptions.organization_id IN (?)
+          LEFT OUTER JOIN gitlab_subscriptions organization_subscriptions
+            ON organization_subscriptions.id = organization_gitlab_subscriptions.gitlab_subscription_id
+        SQL
+
+        joins(organization_join).join_gitlab_subscription
+      end
+
+      # Rows whose id the SQL selects. A join rather than an id IN subquery, so a LIMIT can stop at the first
+      # match, as the queries from before Organization billing do.
+      scope :joined_with_ids_from, ->(ids_sql) do
+        joins("INNER JOIN (#{ids_sql}) candidate_namespaces ON candidate_namespaces.id = namespaces.id")
+      end
+
+      # Rows whose applicable subscription, as join_actual_gitlab_subscription(organization_ids) resolves it, is on
+      # one of plan_name_uids.
+      scope :with_actual_plan_name_uids, ->(plan_name_uids, organization_ids) do
+        join_actual_gitlab_subscription(organization_ids)
+          .where("#{::Namespace.actual_hosted_plan_name_uid_sql(organization_ids)} IN (?)", plan_name_uids)
+      end
+
+      # Rows whose applicable subscription isn't on an active trial. Chain it after
+      # join_actual_gitlab_subscription(organization_ids) or with_actual_plan_name_uids with the same ids.
+      scope :without_actual_active_trial, ->(organization_ids) do
+        trial = ::Namespace.actual_gitlab_subscription_column_sql(:trial, organization_ids)
+        trial_ends_on = ::Namespace.actual_gitlab_subscription_column_sql(:trial_ends_on, organization_ids)
+
+        where("#{trial} IS NOT TRUE OR #{trial_ends_on} <= ?", Date.yesterday)
+      end
+
       scope :not_in_active_trial, -> do
-        left_joins(gitlab_subscription: :hosted_plan)
+        left_joins(:gitlab_subscription)
           .where(gitlab_subscriptions: { trial: [nil, false] })
           .or(GitlabSubscription.where(trial_ends_on: ..Date.yesterday))
-           .allow_cross_joins_across_databases(url: "https://gitlab.com/gitlab-org/gitlab/-/issues/419988")
       end
 
       scope :in_specific_plans, ->(plan_names) do
+        plan_name_uids = ::GitlabSubscriptions::SystemDefined::Plan.uids_for_names(plan_names)
+        # nil also matches namespaces with no subscription (the LEFT JOIN gives a NULL uid)
+        plan_name_uids << nil if plan_names.nil? || Array.wrap(plan_names).include?(nil)
         top_level
-          .left_joins(gitlab_subscription: :hosted_plan)
-          .where(plans: { name: plan_names })
-          .allow_cross_joins_across_databases(url: "https://gitlab.com/gitlab-org/gitlab/-/issues/419988")
+          .left_joins(:gitlab_subscription)
+          .where(gitlab_subscriptions: { hosted_plan_name_uid: plan_name_uids })
       end
 
       scope :not_free, -> do
+        free_plan_uids = ::GitlabSubscriptions::SystemDefined::Plan.uids_for_names(::GitlabSubscriptions::SystemDefined::Plan::FREE)
         top_level
-          .joins(gitlab_subscription: :hosted_plan)
-          .where.not(plans: { name: ::Plan.free.plan_name_uid })
-          .allow_cross_joins_across_databases(url: "https://gitlab.com/gitlab-org/gitlab/-/issues/419988")
+          .joins(:gitlab_subscription)
+          .where.not(gitlab_subscriptions: { hosted_plan_name_uid: free_plan_uids })
       end
 
       scope :with_feature_available_in_plan, ->(feature) do
-        plans = GitlabSubscriptions::Features.saas_plans_with_feature(feature)
-        matcher = ::Plan.by_name(plans)
-          .with_subscriptions
+        plans = ::GitlabSubscriptions::Features.saas_plans_with_feature(feature)
+        matcher = ::GitlabSubscription.by_hosted_plan_name_uids(::GitlabSubscriptions::SystemDefined::Plan.uids_for_names(plans))
           .where("gitlab_subscriptions.namespace_id = namespaces.id")
           .select('1')
         where("EXISTS (?)", matcher)
-          .allow_cross_joins_across_databases(url: "https://gitlab.com/gitlab-org/gitlab/-/issues/419988")
       end
 
       scope :namespace_settings_with_ai_features_enabled, -> do
@@ -165,33 +205,26 @@ module EE
           .where(namespace_settings: { duo_core_features_enabled: true })
       end
 
-      scope :namespace_settings_with_experiment_duo_features_enabled, -> do
-        namespace_settings_with_ai_features_enabled
-          .where(namespace_settings: { duo_features_enabled: true })
-      end
-
       scope :with_ai_supported_plan, ->(feature = :ai_features) do
         plan_names = ::GitlabSubscriptions::Features.saas_plans_with_feature(feature)
+        plan_name_uids = ::GitlabSubscriptions::SystemDefined::Plan.uids_for_names(plan_names)
 
         base = joins("LEFT OUTER JOIN \"gitlab_subscriptions\" \
           ON \"gitlab_subscriptions\".\"namespace_id\" = \"namespaces\".traversal_ids[1]")
-          .joins("LEFT OUTER JOIN \"plans\" ON \"plans\".\"id\" = \"gitlab_subscriptions\".\"hosted_plan_id\"")
 
-        result = if ::Gitlab::Llm::StageCheck::CREDITS_ELIGIBLE_FEATURES.include?(feature)
-                   credits_matcher = ::GitlabSubscriptions::AddOnPurchase
-                     .for_gitlab_credits
-                     .active
-                     .where("namespace_id = namespaces.traversal_ids[1]")
-                     .select('1')
+        if ::Gitlab::Llm::StageCheck::CREDITS_ELIGIBLE_FEATURES.include?(feature)
+          credits_matcher = ::GitlabSubscriptions::AddOnPurchase
+            .for_gitlab_credits
+            .active
+            .where("namespace_id = namespaces.traversal_ids[1]")
+            .select('1')
 
-                   base.where(plans: { name: plan_names }).or(
-                     base.where("EXISTS (?)", credits_matcher)
-                   )
-                 else
-                   base.where(plans: { name: plan_names })
-                 end
-
-        result.allow_cross_joins_across_databases(url: "https://gitlab.com/gitlab-org/gitlab/-/issues/419988")
+          base.where(gitlab_subscriptions: { hosted_plan_name_uid: plan_name_uids }).or(
+            base.where("EXISTS (?)", credits_matcher)
+          )
+        else
+          base.where(gitlab_subscriptions: { hosted_plan_name_uid: plan_name_uids })
+        end
       end
 
       scope :with_group_wiki_repositories, -> do
@@ -204,12 +237,12 @@ module EE
 
       scope :in_active_trial, -> do
         top_level
-        .left_joins(gitlab_subscription: :hosted_plan)
+        .left_joins(:gitlab_subscription)
         .where(gitlab_subscriptions: { trial: true, trial_ends_on: Date.tomorrow.. })
       end
 
       scope :free_or_trial, -> do
-        in_specific_plans([::Plan.free.name]).or(in_active_trial)
+        in_specific_plans([::GitlabSubscriptions::SystemDefined::Plan.free.name]).or(in_active_trial)
       end
 
       delegate :eligible_additional_purchased_storage_size, :additional_purchased_storage_size=,
@@ -218,15 +251,28 @@ module EE
       delegate :duo_core_features_enabled, :duo_core_features_enabled=, :duo_features_enabled,
         :lock_duo_features_enabled, :duo_availability,
         :auto_duo_code_review_enabled, :auto_duo_code_review_enabled=,
+        :auto_duo_code_review_on_push_enabled, :auto_duo_code_review_on_push_enabled=,
+        :duo_code_review_decisions_enabled, :duo_code_review_decisions_enabled=,
+        :duo_code_review_approval_counts_enabled, :duo_code_review_approval_counts_enabled=,
+        :duo_code_review_depth_allowed, :duo_code_review_depth_allowed=,
+        :duo_code_review_default_depth, :duo_code_review_default_depth=,
         :duo_remote_flows_enabled, :lock_duo_remote_flows_enabled,
         :duo_foundational_flows_enabled, :lock_duo_foundational_flows_enabled,
+        :duo_scheduled_triggers_enabled, :lock_duo_scheduled_triggers_enabled,
+        :duo_code_suggestions_enabled, :lock_duo_code_suggestions_enabled,
         :duo_custom_agents_enabled, :lock_duo_custom_agents_enabled,
         :duo_custom_flows_enabled, :lock_duo_custom_flows_enabled,
         :duo_external_agents_enabled, :lock_duo_external_agents_enabled,
         :built_in_project_templates_enabled, :lock_built_in_project_templates_enabled,
         :tool_approval_for_session_enabled, :lock_tool_approval_for_session_enabled,
         :ai_audit_events_storage_enabled, :lock_ai_audit_events_storage_enabled,
+        :ai_governance_enabled, :lock_ai_governance_enabled,
+        :ai_governance_dap_dashboard_enabled, :lock_ai_governance_dap_dashboard_enabled,
+        :ai_governance_external_agents_dashboard_enabled, :lock_ai_governance_external_agents_dashboard_enabled,
+        :ai_governance_mcp_auditing_enabled, :lock_ai_governance_mcp_auditing_enabled,
+        :ai_agent_governance_enforcement, :lock_ai_agent_governance_enforcement,
         :dependency_firewall_enabled,
+        :duo_auto_mode_enabled, :lock_duo_auto_mode_enabled,
         to: :namespace_settings, allow_nil: true
       delegate :pipeline_execution_policies_per_configuration_limit,
         :pipeline_execution_policies_per_configuration_limit=, :scan_execution_policies_per_configuration_limit,
@@ -243,10 +289,12 @@ module EE
         :duo_agent_platform_enabled, :duo_agent_platform_enabled=,
         :ai_usage_data_collection_enabled, :ai_usage_data_collection_enabled=,
         :ai_catalog_restricted_to_group_hierarchy, :ai_catalog_restricted_to_group_hierarchy=,
+        :web_search_enabled, :web_search_enabled=,
+        :duo_workflow_file_attachments_enabled,
+        :external_agent_audit_event_content_enabled,
         to: :ai_settings
 
-      delegate :minimum_access_level_execute, :minimum_access_level_execute_async,
-        :minimum_access_level_manage, :minimum_access_level_enable_on_projects,
+      delegate :minimum_access_level_manage, :minimum_access_level_enable_on_projects,
         :allowed_domains, :allowed_domains=, :denied_domains, :denied_domains=,
         to: :ai_settings,
         allow_nil: true,
@@ -287,6 +335,8 @@ module EE
         :allow_enterprise_bypass_placeholder_confirmation=,
         :enterprise_bypass_expires_at,
         :enterprise_bypass_expires_at=,
+        :allow_non_enterprise_placeholder_reassignment,
+        :allow_non_enterprise_placeholder_reassignment=,
         to: :namespace_settings,
         allow_nil: true
 
@@ -305,6 +355,7 @@ module EE
         !!gitlab_subscription&.trial?
       end
 
+      # @note Reads the own subscription: CustomersDot only knows the nominated group's id for an Organization's.
       def upgradable?
         !!gitlab_subscription&.upgradable?
       end
@@ -312,6 +363,35 @@ module EE
       def trial_extended_or_reactivated?
         !!gitlab_subscription&.trial_extended_or_reactivated?
       end
+    end
+
+    class_methods do
+      # @param organization_ids [Array<Integer>] billed Organization ids passed to join_actual_gitlab_subscription
+      # @return [String] SQL for the applicable subscription's hosted_plan_name_uid
+      # @note A joined Organization subscription wins even when its plan is NULL, as in actual_gitlab_subscription,
+      #   so the plan and the trial columns come from one row.
+      def actual_hosted_plan_name_uid_sql(organization_ids)
+        return 'gitlab_subscriptions.hosted_plan_name_uid' if organization_ids.blank?
+
+        actual_gitlab_subscription_column_sql(:hosted_plan_name_uid, organization_ids)
+      end
+
+      # @param column [Symbol] a gitlab_subscriptions column
+      # @param organization_ids [Array<Integer>] billed Organization ids passed to join_actual_gitlab_subscription
+      # @return [String] SQL for that column of the applicable subscription
+      # @note Reads the Organization's row when join_actual_gitlab_subscription joined one, else the row's own.
+      def actual_gitlab_subscription_column_sql(column, organization_ids)
+        column = connection.quote_column_name(column)
+        return "gitlab_subscriptions.#{column}" if organization_ids.blank?
+
+        "CASE WHEN organization_subscriptions.id IS NULL THEN gitlab_subscriptions.#{column} " \
+          "ELSE organization_subscriptions.#{column} END"
+      end
+    end
+
+    def allow_non_enterprise_placeholder_reassignment?
+      ::Feature.enabled?(:setting_allow_non_enterprise_placeholder_reassignment, self) &&
+        allow_non_enterprise_placeholder_reassignment
     end
 
     def has_active_add_on_purchase?(add_ons)
@@ -338,29 +418,6 @@ module EE
       free_plan? && has_active_gitlab_credits_add_on?
     end
 
-    def auto_duo_code_review_settings_available?
-      return false unless duo_features_enabled
-
-      return true if duo_code_review_dap_available?
-
-      # Classic Duo Enterprise flow fallback
-      has_active_add_on_purchase?([:duo_enterprise])
-    end
-
-    def duo_code_review_dap_available?
-      return false unless duo_foundational_flows_enabled
-
-      workflow_definition = ::Ai::Catalog::FoundationalFlow['code_review/v1']
-      return false unless enabled_flow_catalog_item_ids.include?(workflow_definition&.catalog_item&.id)
-
-      ::Gitlab::Llm::StageCheck.available?(self, :duo_workflow)
-    end
-
-    def foundational_flows_available?
-      !!duo_foundational_flows_enabled &&
-        ::Gitlab::Llm::StageCheck.available?(self, :foundational_flows)
-    end
-
     def duo_beta_flows_enabled?
       if ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
         !!experiment_features_enabled
@@ -384,7 +441,7 @@ module EE
     # being licensed.
     override :licensed_feature_available?
     def licensed_feature_available?(feature)
-      if GitlabSubscriptions::Features.global?(feature)
+      if ::GitlabSubscriptions::Features.global?(feature)
         raise ArgumentError, "Use `License.feature_available?` for features that cannot be restricted to only a " \
           "subset of projects or namespaces"
       end
@@ -401,7 +458,7 @@ module EE
     def feature_available_in_plan?(feature)
       available_features = strong_memoize(:features_available_in_plan) do
         Hash.new do |h, f|
-          h[f] = GitlabSubscriptions::Features.saas_plans_with_feature(f).include?(actual_plan.name)
+          h[f] = ::GitlabSubscriptions::Features.saas_plans_with_feature(f).include?(actual_plan.name)
         end
       end
 
@@ -412,30 +469,75 @@ module EE
       feature_available?(feature.to_sym) && !root_ancestor.trial_active?
     end
 
+    # traversal_ids[1] is already loaded, so a subgroup resolves to its root without
+    # the query root_ancestor would cost, and the cache holds one entry per root.
+    def plan_tier
+      ::GitlabSubscriptions::CachedPlanTier.for_root_namespace_id(traversal_ids.first)
+    end
+
     override :actual_plan
     def actual_plan
       ::Gitlab::SafeRequestStore.fetch(actual_plan_store_key) do
-        next ::Plan.default unless ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
+        unless ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
+          next ::GitlabSubscriptions::SystemDefined::Plan.default
+        end
 
         if parent_id
-          # remove safe navigation and `::Plan.free` with https://gitlab.com/gitlab-org/gitlab/-/issues/508611
-          root_ancestor&.actual_plan || ::Plan.free
+          # remove safe navigation and `SystemDefined::Plan.free` with https://gitlab.com/gitlab-org/gitlab/-/issues/508611
+          root_ancestor&.actual_plan || ::GitlabSubscriptions::SystemDefined::Plan.free
         else
-          subscription = gitlab_subscription || generate_subscription
-          hosted_plan_for(subscription) || ::Plan.free
+          # A group in a billed Organization gets no Free row of its own; one it already has is ignored.
+          subscription = actual_gitlab_subscription || generate_subscription
+          hosted_plan_for(subscription) || ::GitlabSubscriptions::SystemDefined::Plan.free
         end
       end
     end
 
     # This is used to manually set the plan when preloading for a set of namespaces
     def actual_plan=(plan)
-      preloaded_plan = plan || ::Plan.free
+      preloaded_plan = plan || ::GitlabSubscriptions::SystemDefined::Plan.free
 
       ::Gitlab::SafeRequestStore.write(actual_plan_store_key, preloaded_plan) if preloaded_plan
     end
 
     def has_subscription?
-      !root_ancestor.gitlab_subscription.nil?
+      !root_ancestor.actual_gitlab_subscription.nil?
+    end
+
+    # The Organization's nominated group when Organization billing applies to this namespace, otherwise nil.
+    # Readers of "whose subscription or limits apply" fall back to the namespace's own when this is nil.
+    def organization_billing_namespace
+      return unless root_ancestor.group_namespace?
+      # A subgroup can keep a stale organization_id during an Organization transfer, so use the root's.
+      return if ::Organizations::Organization.default?(root_ancestor.organization_id)
+
+      # Every group in the Organization shares the answer, so look it up once per request.
+      store_key = ::GitlabSubscriptions::OrganizationBilling.billing_namespace_store_key(root_ancestor.organization_id)
+      ::Gitlab::SafeRequestStore.fetch(store_key) do
+        organization = root_ancestor.organization
+        ::GitlabSubscriptions::OrganizationBilling.billing_namespace(organization) if organization
+      end
+    end
+    strong_memoize_attr :organization_billing_namespace
+
+    def organization_billing_root_namespace_ids
+      return unless organization_billing_namespace
+
+      organization_id = root_ancestor.organization_id
+
+      ::Gitlab::SafeRequestStore.fetch("organizations:#{organization_id}:billing_root_namespace_ids") do
+        # rubocop:disable Database/AvoidUsingPluckWithoutLimit -- bounded by org TLG count, a limit would under-count the pool
+        ::Group.in_organization(organization_id).top_level.pluck(:id)
+        # rubocop:enable Database/AvoidUsingPluckWithoutLimit
+      end
+    end
+    strong_memoize_attr :organization_billing_root_namespace_ids
+
+    # @note gitlab_subscription stays the namespace's own row because CustomersDot syncs to it.
+    def actual_gitlab_subscription
+      return gitlab_subscription unless root?
+
+      organization_billing_namespace&.gitlab_subscription || gitlab_subscription
     end
 
     def actual_plan_store_key
@@ -443,7 +545,7 @@ module EE
     end
 
     def plan_name_for_upgrading
-      return ::Plan::FREE if trial_active?
+      return ::GitlabSubscriptions::SystemDefined::Plan::FREE if trial_active?
 
       actual_plan_name
     end
@@ -457,11 +559,32 @@ module EE
     end
 
     def total_repository_size_excess
-      total_excess = (total_repository_size_arel - repository_size_limit_arel).sum
-
-      projects_for_repository_size_excess.pick(total_excess) || 0
+      repository_size_excess_for(all_projects)
     end
     strong_memoize_attr :total_repository_size_excess
+
+    # @note In megabytes, pooled across the Organization's top-level groups under Organization billing.
+    def actual_additional_purchased_storage_size
+      return additional_purchased_storage_size unless organization_billing_namespace
+
+      ::Namespaces::Storage::OrganizationPool.new(self).additional_purchased_storage_size
+    end
+
+    # @note Compared with actual_additional_purchased_storage_size, so both read the Organization pool under billing.
+    # @note Pass fresh: true to bypass the Organization cache, for checks that run right after a size change.
+    def actual_repository_size_excess(fresh: false)
+      return total_repository_size_excess unless organization_billing_namespace
+
+      ::Namespaces::Storage::OrganizationPool.new(self).repository_size_excess(fresh: fresh)
+    end
+
+    # @note Public for Namespaces::Storage::OrganizationPool, which sums the excess of every project in the
+    #   Organization against the nominated group's limits.
+    def repository_size_excess_for(projects)
+      total_excess = (total_repository_size_arel - repository_size_limit_arel).sum
+
+      projects_for_repository_size_excess(projects).pick(total_excess) || 0
+    end
 
     def repository_size_excess_project_count
       projects_for_repository_size_excess.count
@@ -476,15 +599,22 @@ module EE
     strong_memoize_attr :total_repository_size
 
     def contains_locked_projects?
-      total_repository_size_excess > additional_purchased_storage_size.megabytes
+      actual_repository_size_excess > actual_additional_purchased_storage_size.megabytes
     end
 
+    # @note Under Organization billing every project uses the nominated group's limit, as the pooled excess does,
+    #   so a group's own override doesn't apply. A project's own limit still does. Organization billing only exists
+    #   on GitLab.com, so other instances skip the Organization lookup.
     def actual_repository_size_limit
+      saas = ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
+      billing_namespace = organization_billing_namespace if saas
+      return billing_namespace.actual_repository_size_limit if billing_namespace && billing_namespace.id != id
+
       return repository_size_limit if repository_size_limit.present?
 
       settings_limit = ::Gitlab::CurrentSettings.repository_size_limit
 
-      return settings_limit unless ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
+      return settings_limit unless saas
 
       actual_plan.actual_limits.repository_size || settings_limit
     end
@@ -560,7 +690,7 @@ module EE
     def eligible_for_retrial?
       ::Feature.enabled?(:saas_ultimate_retrial, root_ancestor) &&
         ::GitlabSubscriptions::Trials.free_plan_expired?(root_ancestor) &&
-        ::GitlabSubscriptions::Trials.namespace_add_on_eligible?(root_ancestor)
+        ::GitlabSubscriptions::Trials.namespace_add_on_eligible?(root_ancestor, fail_fast: true)
     end
 
     # Be sure to call this on root_ancestor since plans are only associated
@@ -605,39 +735,39 @@ module EE
     end
 
     def default_plan?
-      actual_plan_name == ::Plan::DEFAULT
+      actual_plan_name == ::GitlabSubscriptions::SystemDefined::Plan::DEFAULT
     end
 
     def free_plan?
-      actual_plan_name == ::Plan::FREE
+      actual_plan_name == ::GitlabSubscriptions::SystemDefined::Plan::FREE
     end
 
     def premium_plan?
-      actual_plan_name == ::Plan::PREMIUM
+      actual_plan_name == ::GitlabSubscriptions::SystemDefined::Plan::PREMIUM
     end
 
     def premium_trial_plan?
-      actual_plan_name == ::Plan::PREMIUM_TRIAL
+      actual_plan_name == ::GitlabSubscriptions::SystemDefined::Plan::PREMIUM_TRIAL
     end
 
     def ultimate_plan?
-      actual_plan_name == ::Plan::ULTIMATE
+      actual_plan_name == ::GitlabSubscriptions::SystemDefined::Plan::ULTIMATE
     end
 
     def ultimate_trial_plan?
-      actual_plan_name == ::Plan::ULTIMATE_TRIAL
+      actual_plan_name == ::GitlabSubscriptions::SystemDefined::Plan::ULTIMATE_TRIAL
     end
 
     def ultimate_trial_paid_customer_plan?
-      actual_plan_name == ::Plan::ULTIMATE_TRIAL_PAID_CUSTOMER
+      actual_plan_name == ::GitlabSubscriptions::SystemDefined::Plan::ULTIMATE_TRIAL_PAID_CUSTOMER
     end
 
     def opensource_plan?
-      actual_plan_name == ::Plan::OPEN_SOURCE
+      actual_plan_name == ::GitlabSubscriptions::SystemDefined::Plan::OPEN_SOURCE
     end
 
     def plan_eligible_for_trial?
-      ::Plan::PLANS_ELIGIBLE_FOR_TRIAL.include?(actual_plan_name)
+      ::GitlabSubscriptions::SystemDefined::Plan::PLANS_ELIGIBLE_FOR_TRIAL.include?(actual_plan_name)
     end
 
     def free_personal?
@@ -668,6 +798,10 @@ module EE
     def elastic_namespace_ancestry
       separator = '-'
       self_and_ancestor_ids(hierarchy_order: :desc).join(separator) + separator
+    end
+
+    def organization_namespace_ancestry
+      "#{organization_id}/#{elastic_namespace_ancestry}"
     end
 
     def hashed_root_namespace_id
@@ -712,31 +846,31 @@ module EE
     end
 
     def designated_as_csp?
-      return false unless csp_enabled?(self)
+      return false unless csp_enabled?
 
       organization_policy_setting.csp_namespace_id == id
     end
     strong_memoize_attr :designated_as_csp?
 
     def organization_csp_namespace
-      return unless csp_enabled?(self)
+      return unless csp_enabled?
 
       organization_policy_setting.csp_namespace
     end
 
     def all_projects_with_csp_in_batches(of: 1000, only_active: false, &block)
-      relation = designated_as_csp? ? ::Project.all : all_projects
+      relation = designated_as_csp? ? ::Project.in_organization(organization) : all_projects
       relation = relation.not_aimed_for_deletion.non_archived if only_active
       relation.find_in_batches(batch_size: of, &block)
     end
 
     def all_project_ids_with_csp_in_batches(of: 1000, &block)
-      relation = designated_as_csp? ? ::Project.select(:id) : all_project_ids
+      relation = designated_as_csp? ? ::Project.in_organization(organization).select(:id) : all_project_ids
       relation.each_batch(of: of, &block)
     end
 
     def self_and_ancestor_ids_with_csp
-      return self_and_ancestor_ids unless csp_enabled?(self)
+      return self_and_ancestor_ids unless csp_enabled?
 
       # The most top-level group is last
       [*self_and_ancestor_ids, organization_policy_setting.csp_namespace_id].compact.uniq
@@ -756,7 +890,7 @@ module EE
     end
 
     def ancestor_ids_with_csp
-      return ancestor_ids unless csp_enabled?(self)
+      return ancestor_ids unless csp_enabled?
 
       # The most top-level group is last
       [*ancestor_ids, organization_policy_setting.csp_namespace_id].compact.uniq
@@ -812,30 +946,18 @@ module EE
     end
 
     def enabled_flow_catalog_item_ids
-      own_flows = enabled_foundational_flow_records.limit(::Ai::Catalog::Item::FOUNDATIONAL_FLOWS_LIMIT)
-                                                   .pluck(:catalog_item_id)
+      # Use the preloaded records (e.g. via GraphQL lookahead) instead of a fresh pluck query when available,
+      # to avoid re-querying per namespace when this is checked for a batch of merge requests.
+      own_flows =
+        if association(:enabled_foundational_flow_records).loaded?
+          enabled_foundational_flow_records.first(::Ai::Catalog::Item::FOUNDATIONAL_FLOWS_LIMIT).map(&:catalog_item_id)
+        else
+          enabled_foundational_flow_records.limit(::Ai::Catalog::Item::FOUNDATIONAL_FLOWS_LIMIT).pluck(:catalog_item_id)
+        end
+
       return own_flows if own_flows.present?
 
       parent&.enabled_flow_catalog_item_ids || []
-    end
-
-    def sync_enabled_foundational_flows!(target_ids)
-      result = ::Ai::Catalog::FoundationalFlows::SyncService.new(
-        container: self,
-        target_ids: target_ids
-      ).execute
-
-      raise result.message if result.error?
-
-      result
-    end
-
-    def remove_foundational_flow_consumers(catalog_item_ids)
-      return if catalog_item_ids.empty?
-
-      configured_ai_catalog_items
-        .for_catalog_items(catalog_item_ids)
-        .delete_all
     end
 
     def selected_foundational_flow_references
@@ -843,6 +965,7 @@ module EE
         .for_namespace(id)
         .includes(:catalog_item)
         .filter_map { |record| record.catalog_item.foundational_flow_reference }
+        .map { |reference| ::Ai::Catalog::FoundationalFlow.canonical_reference(reference) }
     end
 
     # This method is used to optimize preloading of custom roles on SaaS
@@ -898,35 +1021,56 @@ module EE
       super || build_ai_settings
     end
 
+    # Replaces this root namespace's Duo access rules with the given set.
     def ai_feature_rules=(values)
       return unless ai_feature_rules_applicable?
 
-      values = normalize_ai_feature_rules(values)
+      write_ai_feature_rules(build_ai_feature_rules(normalize_ai_feature_rules(values)))
+    end
 
-      ai_feature_rules.delete_all(:delete_all)
+    # @note Compares the built rows rather than the payload, so entries the setter would drop count as absent.
+    #   Returns :not_applicable off SaaS or on a subgroup, :unchanged when rows match, else :written.
+    def replace_ai_feature_rules(values)
+      return :not_applicable unless ai_feature_rules_applicable?
 
-      return if values.empty?
+      rules = build_ai_feature_rules(normalize_ai_feature_rules(values))
+      submitted = rules.map { |rule| [rule.through_namespace_id, rule.accessible_entity] }.to_set
+      stored = ai_feature_rules.map { |rule| [rule.through_namespace_id, rule.accessible_entity] }.to_set
 
-      rules = build_ai_feature_rules(values)
+      return :unchanged if submitted == stored
 
-      ai_feature_rules.bulk_insert!(rules) if rules.any?
-
-      association(:ai_feature_rules).reset
+      write_ai_feature_rules(rules)
+      :written
     end
 
     private
 
+    # @note Seat control reads the group's own row because BlockSeatOverages counts seats against it.
     def has_paid_hosted_plan?
-      has_subscription? && gitlab_subscription.has_a_paid_hosted_plan?
+      !!gitlab_subscription&.has_a_paid_hosted_plan?
     end
 
     def subscription_not_expired?
-      has_subscription? && !gitlab_subscription.expired?
+      gitlab_subscription.present? && !gitlab_subscription.expired?
     end
 
     def ai_feature_rules_applicable?
       root? &&
         ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
+    end
+
+    def write_ai_feature_rules(rules)
+      # A rejected insert must not leave the namespace with no rules, which the access check reads as
+      # allow-all, so the delete rolls back with it.
+      ::Ai::NamespaceFeatureAccessRule.transaction do
+        ai_feature_rules.delete_all(:delete_all)
+
+        ai_feature_rules.bulk_insert!(rules) if rules.any?
+      end
+    ensure
+      # delete_all marks the association loaded and empty, which a rolled-back save would otherwise
+      # leave in memory while the rows still exist.
+      association(:ai_feature_rules).reset
     end
 
     def normalize_ai_feature_rules(values)
@@ -1013,7 +1157,8 @@ module EE
       return if skip_sync_with_customers_dot
       return unless ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
       return if user_namespace? && owner.privatized_by_abuse_automation?
-      return unless root? && (trial? || actual_plan&.paid?)
+      return unless root?
+      return unless trial? || actual_plan&.paid?
       return if update_to_customerdot_blocked?
 
       ::Namespaces::SyncNamespaceNameWorker.perform_async(id)
@@ -1036,7 +1181,7 @@ module EE
       return if ::Gitlab::Database.read_only?
 
       create_gitlab_subscription(
-        plan_code: Plan::FREE,
+        plan_code: ::GitlabSubscriptions::SystemDefined::Plan::FREE,
         trial: trial_active?,
         start_date: created_at,
         seats: 0
@@ -1048,12 +1193,12 @@ module EE
       arel_table[:repository_size] + arel_table[:lfs_objects_size]
     end
 
-    def projects_for_repository_size_excess
-      projects_subject_to_repository_size_limits
+    def projects_for_repository_size_excess(projects = all_projects)
+      projects_subject_to_repository_size_limits(projects)
         .with_total_repository_size_greater_than(repository_size_limit_arel)
     end
 
-    def projects_subject_to_repository_size_limits
+    def projects_subject_to_repository_size_limits(projects = all_projects)
       projects_with_limits = ::Project.without_unlimited_repository_size_limit
 
       if actual_repository_size_limit.to_i > 0
@@ -1061,7 +1206,7 @@ module EE
         projects_with_limits = projects_with_limits.or(::Project.without_repository_size_limit)
       end
 
-      all_projects.merge(projects_with_limits)
+      projects.merge(projects_with_limits)
     end
 
     def repository_size_limit_arel
@@ -1099,7 +1244,7 @@ module EE
     end
 
     def update_to_customerdot_blocked?
-      ::Gitlab::ApplicationRateLimiter.peek(:update_namespace_name, scope: self)
+      ::Gitlab::ApplicationRateLimiter.peek(:update_namespace_name, scope: { namespace: self })
     end
   end
 end

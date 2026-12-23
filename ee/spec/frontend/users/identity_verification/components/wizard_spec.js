@@ -1,6 +1,6 @@
-import { shallowMount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import MockAdapter from 'axios-mock-adapter';
+import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { visitUrl } from '~/lib/utils/url_utility';
 import axios from '~/lib/utils/axios_utils';
 import { createAlert } from '~/alert';
@@ -24,9 +24,9 @@ jest.mock('~/lib/utils/url_utility', () => {
 });
 
 const VERIFICATION_STEPS = [
-  { title: 'Credit card Verification', index: 0 },
-  { title: 'Phone Number Verification', index: 1 },
-  { title: 'Email Verification', index: 2 },
+  { title: 'Credit card verification', index: 0 },
+  { title: 'Phone number verification', index: 1 },
+  { title: 'Email verification', index: 2 },
 ];
 
 describe('IdentityVerificationWizard', () => {
@@ -37,21 +37,19 @@ describe('IdentityVerificationWizard', () => {
     verificationStatePath: '/users/identity_verification/verification_state',
     successfulVerificationPath: '/users/identity_verification/success',
     phoneExemptionPath: '/users/identity_verification/toggle_phone_exemption',
-    emailVerificationMessage: '',
     unifiedRegistration: false,
   };
 
   const verificationStatePath = `${DEFAULT_PROVIDE.verificationStatePath}?no_cache=1`;
 
   const createComponent = ({ provide } = { provide: {} }) => {
-    wrapper = shallowMount(IdentityVerificationWizard, {
+    wrapper = shallowMountExtended(IdentityVerificationWizard, {
       provide: { ...DEFAULT_PROVIDE, ...provide },
     });
   };
 
   const findSteps = () => wrapper.findAllComponents(VerificationStep);
   const findHeader = () => wrapper.find('h1');
-  const findDescription = () => wrapper.find('p');
 
   const buildVerificationStateResponse = (mockState) => ({
     verification_methods: Object.keys(mockState),
@@ -82,7 +80,7 @@ describe('IdentityVerificationWizard', () => {
     });
 
     it('displays the header', () => {
-      expect(findHeader().text()).toBe('Help us keep GitLab secure');
+      expect(findHeader().text()).toBe('Help keep GitLab secure');
     });
 
     it('renders the GitLab logo', () => {
@@ -90,12 +88,6 @@ describe('IdentityVerificationWizard', () => {
 
       expect(logoImage.exists()).toBe(true);
       expect(logoImage.attributes().alt).toBe('GitLab logo');
-    });
-
-    it('displays the description', () => {
-      expect(findDescription().text()).toBe(
-        `For added security, you'll need to verify your identity.`,
-      );
     });
 
     it('renders the correct verification method components in order', () => {
@@ -150,6 +142,121 @@ describe('IdentityVerificationWizard', () => {
     it('does not center the wrapper', () => {
       expect(wrapper.element.classList).not.toContain('gl-items-center');
       expect(wrapper.element.classList).not.toContain('gl-justify-center');
+    });
+  });
+
+  describe('layout by required verification methods', () => {
+    const findSingleStep = () => findSteps().at(0);
+
+    describe('when only email is required', () => {
+      beforeEach(async () => {
+        mockVerificationState({ email: false });
+        createComponent();
+        await waitForPromises();
+      });
+
+      it('renders the email verification in an unframed step', () => {
+        expect(findSteps()).toHaveLength(1);
+        expect(findSingleStep().props('framed')).toBe(false);
+        expect(findSingleStep().findComponent(EmailVerification).exists()).toBe(true);
+      });
+
+      it('marks the step completed and redirects once verified', async () => {
+        findSingleStep().findComponent(EmailVerification).vm.$emit('completed');
+        await nextTick();
+
+        expect(findSingleStep().props()).toMatchObject({ completed: true, isActive: false });
+
+        jest.runAllTimers();
+
+        expect(visitUrl).toHaveBeenCalledWith(DEFAULT_PROVIDE.successfulVerificationPath);
+      });
+    });
+
+    describe('when only a non-email method is required', () => {
+      beforeEach(async () => {
+        mockVerificationState({ phone: false });
+        createComponent();
+        await waitForPromises();
+      });
+
+      it('uses the single-step layout', () => {
+        expect(findSteps()).toHaveLength(1);
+        expect(findSingleStep().props('framed')).toBe(false);
+        expect(findSingleStep().findComponent(PhoneVerification).exists()).toBe(true);
+      });
+
+      describe('when a phone exemption is granted', () => {
+        beforeEach(async () => {
+          axiosMock.onPatch(DEFAULT_PROVIDE.phoneExemptionPath).reply(HTTP_STATUS_OK, {
+            verification_methods: ['credit_card'],
+            verification_state: { credit_card: false },
+          });
+
+          findSingleStep().findComponent(PhoneVerification).vm.$emit('exemption-requested');
+          await axios.waitForAll();
+        });
+
+        it('swaps in credit card verification', () => {
+          expect(findSteps()).toHaveLength(1);
+          expect(findSingleStep().props('framed')).toBe(false);
+          expect(findSingleStep().findComponent(PhoneVerification).exists()).toBe(false);
+          expect(findSingleStep().findComponent(CreditCardVerification).exists()).toBe(true);
+        });
+      });
+
+      describe('when set-verification-state marks it verified', () => {
+        beforeEach(async () => {
+          findSingleStep()
+            .findComponent(PhoneVerification)
+            .vm.$emit('set-verification-state', buildVerificationStateResponse({ phone: true }));
+          await nextTick();
+        });
+
+        it('marks the step completed', () => {
+          expect(findSingleStep().props()).toMatchObject({ completed: true, isActive: false });
+        });
+      });
+    });
+
+    describe('when the only method requires an Arkose challenge', () => {
+      beforeEach(async () => {
+        axiosMock.onGet(verificationStatePath).replyOnce(HTTP_STATUS_OK, {
+          ...buildVerificationStateResponse({ phone: false }),
+          methods_requiring_arkose_challenge: ['phone'],
+        });
+        createComponent();
+        await waitForPromises();
+      });
+
+      it('passes requireChallenge to the single-step component', () => {
+        expect(findSingleStep().findComponent(PhoneVerification).props('requireChallenge')).toBe(
+          true,
+        );
+      });
+    });
+
+    describe.each`
+      description                        | state                                                 | components
+      ${'email and phone'}               | ${{ email: false, phone: false }}                     | ${[EmailVerification, PhoneVerification]}
+      ${'email and credit card'}         | ${{ email: false, credit_card: false }}               | ${[EmailVerification, CreditCardVerification]}
+      ${'email, phone, and credit card'} | ${{ email: false, phone: false, credit_card: false }} | ${[EmailVerification, PhoneVerification, CreditCardVerification]}
+    `('when $description are required', ({ state, components }) => {
+      beforeEach(async () => {
+        mockVerificationState(state);
+        createComponent();
+        await waitForPromises();
+      });
+
+      it('renders a framed step for each method', () => {
+        expect(findSteps()).toHaveLength(components.length);
+
+        components.forEach((component, index) => {
+          expect(findSteps().at(index).findComponent(component).exists()).toBe(true);
+          expect(findSteps().at(index).props('totalSteps')).toBe(components.length);
+          expect(findSteps().at(index).props('framed')).toBe(true);
+        });
+      });
     });
   });
 
@@ -311,7 +418,7 @@ describe('IdentityVerificationWizard', () => {
 
   describe('A verification component emits set-verification-state', () => {
     beforeEach(async () => {
-      mockVerificationState({ email: false });
+      mockVerificationState({ email: false, phone: false });
       createComponent();
       await waitForPromises();
     });
@@ -322,7 +429,10 @@ describe('IdentityVerificationWizard', () => {
       findSteps()
         .at(0)
         .findComponent(EmailVerification)
-        .vm.$emit('set-verification-state', buildVerificationStateResponse({ email: true }));
+        .vm.$emit(
+          'set-verification-state',
+          buildVerificationStateResponse({ email: true, phone: false }),
+        );
 
       await nextTick();
 

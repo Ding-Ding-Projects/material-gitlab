@@ -1,23 +1,23 @@
 import { GlLoadingIcon } from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
 import MockAdapter from 'axios-mock-adapter';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
 import { GlColumnChart } from '@gitlab/ui/src/charts';
 import axios from '~/lib/utils/axios_utils';
 import IssuesAnalyticsChart from 'ee/issues_analytics/components/issues_analytics_chart.vue';
 import IssuesAnalyticsEmptyState from 'ee/issues_analytics/components/issues_analytics_empty_state.vue';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
-import { createStore } from 'ee/issues_analytics/stores';
+import { useIssuesAnalytics } from 'ee/issues_analytics/stores';
 import { TEST_HOST } from 'helpers/test_constants';
 
-Vue.use(Vuex);
+Vue.use(PiniaVuePlugin);
 
 describe('IssuesAnalyticsChart', () => {
   let wrapper;
+  let pinia;
   let store;
   let axiosMock;
-  let mockDispatch;
   const mockChartData = { '2017-11': 0, '2017-12': 2 };
   const mockChartEmptyData = { '2017-11': 0, '2017-12': 0 };
   const mockBarsData = [
@@ -43,19 +43,18 @@ describe('IssuesAnalyticsChart', () => {
     filters = {},
   } = {}) => {
     axiosMock = new MockAdapter(axios);
-    store = createStore();
-    mockDispatch = jest.spyOn(store, 'dispatch').mockImplementation();
+    pinia = createTestingPinia();
+    store = useIssuesAnalytics();
+    store.fetchChartData.mockResolvedValue();
 
     wrapper = shallowMountExtended(IssuesAnalyticsChart, {
       provide,
-      store,
+      global: { plugins: [pinia] },
     });
 
-    store.state.issueAnalytics = {
-      loading,
-      chartData,
-      filters,
-    };
+    store.loading = loading;
+    store.chartData = chartData;
+    store.filters = filters;
 
     await nextTick();
   };
@@ -69,17 +68,25 @@ describe('IssuesAnalyticsChart', () => {
     axiosMock.restore();
   });
 
-  it('fetches chart data when mounted', async () => {
-    await createComponent();
+  describe('when mounted', () => {
+    beforeEach(async () => {
+      await createComponent();
+    });
 
-    expect(mockDispatch).toHaveBeenCalledWith('issueAnalytics/fetchChartData', TEST_HOST);
+    it('fetches chart data', () => {
+      expect(store.fetchChartData).toHaveBeenCalledWith(TEST_HOST);
+    });
   });
 
-  it('fetches data when filters are applied', async () => {
-    await createComponent({ filters: mockFilters });
+  describe('when filters are applied', () => {
+    beforeEach(async () => {
+      await createComponent({ filters: mockFilters });
+    });
 
-    expect(mockDispatch).toHaveBeenCalledTimes(2);
-    expect(mockDispatch.mock.calls[1]).toEqual(['issueAnalytics/fetchChartData', TEST_HOST]);
+    it('fetches data', () => {
+      expect(store.fetchChartData).toHaveBeenCalledTimes(2);
+      expect(store.fetchChartData).toHaveBeenLastCalledWith(TEST_HOST);
+    });
   });
 
   describe('when there is data', () => {
@@ -96,11 +103,15 @@ describe('IssuesAnalyticsChart', () => {
     });
   });
 
-  it('renders loading state when loading', async () => {
-    await createComponent({ loading: true });
+  describe('when loading', () => {
+    beforeEach(async () => {
+      await createComponent({ loading: true });
+    });
 
-    expect(findLoadingIcon().exists()).toBe(true);
-    expect(findChartContainer().exists()).toBe(false);
+    it('renders loading state', () => {
+      expect(findLoadingIcon().exists()).toBe(true);
+      expect(findChartContainer().exists()).toBe(false);
+    });
   });
 
   describe('when chart data is empty', () => {

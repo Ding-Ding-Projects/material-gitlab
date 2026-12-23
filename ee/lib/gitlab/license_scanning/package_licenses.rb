@@ -123,16 +123,14 @@ module Gitlab
       end
 
       def add_components_without_licenses(components_without_licenses)
-        packages_for_batch = ::PackageMetadata::Package.packages_for(components: components_without_licenses)
-
-        packages_for_batch.each do |package|
+        license_reader.packages_for(components_without_licenses).each do |package|
           requested_data_for_package(package).each do |component|
-            license_ids = license_ids_for(package, component[:version])
+            license_set = licenses_for(package, component[:version])
 
-            next if license_ids.empty?
+            next if license_set.nil?
 
             add_record_with_known_licenses(purl_type: package.purl_type, name: package.name,
-              version: component[:version], license_ids: license_ids, path: component[:path])
+              version: component[:version], license_set: license_set, path: component[:path])
 
             counts = @count_of_components[package.purl_type]
             counts[:with_scan_results] += 1
@@ -141,11 +139,16 @@ module Gitlab
         end
       end
 
-      def license_ids_for(package, version)
-        strong_memoize_with(:license_ids_for, package, version) do
-          package.license_ids_for(version: version)
+      def licenses_for(package, version)
+        strong_memoize_with(:licenses_for, package.purl_type, package.name, version) do
+          package.licenses_for(version)
         end
       end
+
+      def license_reader
+        ::PackageMetadata::API.license_reader # rubocop:disable Gitlab/PackageMetadataBoundary -- Reviewed PMDB reader, through PackageMetadata::API
+      end
+      strong_memoize_attr :license_reader
 
       def requested_data_for_package(package)
         component_data[component_data_key(name: package.name, purl_type: package.purl_type)]
@@ -155,33 +158,37 @@ module Gitlab
       # This allows us to determine which components do not have licenses.
       # Adds a single record with known licenses. This method is used by both the
       # uncompressed and compressed queries.
-      def add_record_with_known_licenses(purl_type:, name:, version:, license_ids:, path:)
+      def add_record_with_known_licenses(purl_type:, name:, version:, license_set:, path:)
         all_records[component_key(name: name, version: version, purl_type: purl_type)] =
           Hashie::Mash.new(
             purl_type: purl_type, name: name, version: version,
-            licenses: licenses_with_names_for(license_ids: license_ids), path: path || ''
+            licenses: licenses_with_names_for(license_set), path: path || ''
           )
       end
 
-      def licenses_with_names_for(license_ids:)
-        return [UNKNOWN_LICENSE] if license_ids.blank?
-
-        license_ids.map do |license_id|
-          spdx_id = spdx_id_for(license_id: license_id)
-
-          {
-            spdx_identifier: spdx_id,
-            name: license_name_for(spdx_id: spdx_id),
-            url: self.class.url_for(spdx_id)
-          }
+      def licenses_with_names_for(license_set)
+        if license_set.spdx_expressions.any?
+          license_set.spdx_expressions.map { |value| expression_hash_for(value) }
+        else
+          license_set.spdx_identifiers.map { |value| license_hash_for(value) }
         end
       end
 
-      # there's only about 500 licenses in the pm_licenses table, and the data doesn't change often, so we use
-      # a cache to avoid a separate sql query every time we need to convert from license_id to spdx_identifier.
-      def spdx_id_for(license_id:)
-        @pm_licenses ||= ::PackageMetadata::License.all.to_h { |license| [license.id, license.spdx_identifier] }
-        @pm_licenses[license_id]
+      def license_hash_for(value)
+        {
+          spdx_identifier: value,
+          name: license_name_for(spdx_id: value),
+          url: self.class.url_for(value)
+        }
+      end
+
+      def expression_hash_for(value)
+        {
+          spdx_identifier: nil,
+          name: value,
+          url: nil,
+          expression: value
+        }
       end
 
       # there's only about 650 _valid_ licenses in the software_licenses table, and the data doesn't change often,
@@ -229,7 +236,6 @@ module Gitlab
           license
         end
 
-        # A component that declares a license is always resolved from the SBOM, never PMDB.
         # A component that declares a license is always resolved from the SBOM, never PMDB.
         # `fetch` only routes components with licenses here, so this fallback is defensive:
         # an empty list would break Reports::LicenseScanning::Report#licenses.

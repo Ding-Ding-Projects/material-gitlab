@@ -7,6 +7,7 @@ module Types
       description 'Represents a flag result for a vulnerability'
 
       authorize :read_vulnerability
+      authorize_granular_token parent_authorizes: :read_vulnerability
 
       def self.authorization_scopes
         super + [:ai_workflows]

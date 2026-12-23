@@ -26,8 +26,8 @@ module Integrations
           def allowed?
             return false unless current_user
 
-            current_user.can?(:read_project, old_project) &&
-              current_user.can?(:read_project, new_project)
+            Ability.allowed?(current_user, :read_project, old_project) &&
+              Ability.allowed?(current_user, :read_project, new_project)
           end
 
           def current_user

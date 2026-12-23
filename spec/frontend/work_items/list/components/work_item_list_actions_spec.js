@@ -1,5 +1,5 @@
 import { GlDisclosureDropdown } from '@gitlab/ui';
-import { createMockDirective } from 'helpers/vue_mock_directive';
+import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import WorkItemListActions from '~/work_items/list/components/work_item_list_actions.vue';
 import WorkItemCsvExportModal from '~/work_items/list/components/work_items_csv_export_modal.vue';
@@ -36,8 +36,6 @@ describe('WorkItemsListActions component', () => {
         calendarPath: null,
         canImportWorkItems: false,
         canAdminProject: false,
-        isGroupIssuesList: false,
-        isEpicsList: false,
         ...injectedProperties,
       },
       propsData: {
@@ -58,6 +56,18 @@ describe('WorkItemsListActions component', () => {
   const findRssLink = () => wrapper.findByTestId('subscribe-rss');
   const findCalendarLink = () => wrapper.findByTestId('subscribe-calendar');
   const findWorkItemByEmail = () => wrapper.findComponent(WorkItemByEmail);
+
+  it('renders a small horizontal ellipsis toggle labelled "More actions"', () => {
+    wrapper = createComponent();
+
+    expect(findDropdown().props()).toMatchObject({
+      icon: 'ellipsis_h',
+      size: 'small',
+      toggleText: 'More actions',
+    });
+    expect(findDropdown().attributes('title')).toBe('More actions');
+    expect(getBinding(findDropdown().element, 'gl-tooltip').modifiers.bottom).toBe(true);
+  });
 
   describe('import/export options', () => {
     describe('when projectImportJiraPath is provided', () => {
@@ -163,7 +173,7 @@ describe('WorkItemsListActions component', () => {
       wrapper = createComponent({ rssPath, calendarPath });
     });
 
-    it('renders the dropdown when rssPath or calendarPath is provided', () => {
+    it('renders the dropdown if rssPath or calendarPath is provided', () => {
       expect(findDropdown().exists()).toBe(true);
     });
 
@@ -197,110 +207,79 @@ describe('WorkItemsListActions component', () => {
       );
     });
 
-    it('returns the original RSS path when urlParams is empty', () => {
-      wrapper = createComponent({ rssPath: baseRssPath }, { urlParams: {} });
+    describe('when urlParams is empty', () => {
+      let rssLink;
 
-      const rssLink = findRssLink();
-      expect(rssLink.attributes('href')).toBe(baseRssPath);
-    });
-
-    it('returns null when rssPath is not provided', () => {
-      wrapper = createComponent({ rssPath: null }, { urlParams: { state: 'opened' } });
-
-      expect(findRssLink().exists()).toBe(false);
-    });
-
-    describe('default type parameters', () => {
-      it('excludes epics for group issues page using negative filter', () => {
-        wrapper = createComponent(
-          { rssPath: baseRssPath },
-          { urlParams: {}, isGroupIssuesList: true, isEpicsList: false },
-        );
-
-        const rssLink = findRssLink();
-        const href = rssLink.attributes('href');
-
-        // Check that epic is excluded using negative filter
-        expect(href).toContain('not%5Btype%5D%5B%5D=epic');
+      beforeEach(() => {
+        wrapper = createComponent({ rssPath: baseRssPath }, { urlParams: {} });
+        rssLink = findRssLink();
       });
 
-      it('adds type=epic for group epics page', () => {
-        wrapper = createComponent(
-          { rssPath: baseRssPath },
-          { urlParams: {}, isGroupIssuesList: false, isEpicsList: true },
-        );
-
-        const rssLink = findRssLink();
-        expect(rssLink.attributes('href')).toContain('type%5B%5D=epic');
-      });
-
-      it('does not add default type for project work items page', () => {
-        wrapper = createComponent(
-          { rssPath: baseRssPath },
-          { urlParams: {}, isGroupIssuesList: false, isEpicsList: false },
-        );
-
-        const rssLink = findRssLink();
+      it('returns the original RSS path', () => {
         expect(rssLink.attributes('href')).toBe(baseRssPath);
       });
+    });
 
-      it('merges default type exclusion with user-provided urlParams', () => {
-        const urlParams = {
-          assignee_username: 'john-doe',
-        };
+    describe('when rssPath is not provided', () => {
+      beforeEach(() => {
+        wrapper = createComponent({ rssPath: null }, { urlParams: { state: 'opened' } });
+      });
 
-        wrapper = createComponent(
-          { rssPath: baseRssPath },
-          { urlParams, isGroupIssuesList: true, isEpicsList: false },
-        );
-
-        const rssLink = findRssLink();
-        const href = rssLink.attributes('href');
-
-        // Check that both default type exclusion and user params are present
-        expect(href).toContain('assignee_username=john-doe');
-        expect(href).toContain('not%5Btype%5D%5B%5D=epic');
+      it('returns null', () => {
+        expect(findRssLink().exists()).toBe(false);
       });
     });
 
     describe('error handling', () => {
-      it('emits error event and falls back to original path when URL construction fails', () => {
-        jest.spyOn(urlUtility, 'mergeUrlParams').mockImplementation(() => {
-          throw new Error('Invalid URL');
+      describe('when URL construction fails', () => {
+        let rssLink;
+
+        beforeEach(() => {
+          jest.spyOn(urlUtility, 'mergeUrlParams').mockImplementation(() => {
+            throw new Error('Invalid URL');
+          });
+          const urlParams = {
+            assignee_username: 'john-doe',
+          };
+          wrapper = createComponent({ rssPath: baseRssPath }, { urlParams });
+          rssLink = findRssLink();
         });
 
-        const urlParams = {
-          assignee_username: 'john-doe',
-        };
+        it('emits error event and falls back to original path', () => {
+          expect(rssLink.exists()).toBe(true);
+          expect(rssLink.attributes('href')).toBe(baseRssPath);
 
-        wrapper = createComponent({ rssPath: baseRssPath }, { urlParams });
-
-        const rssLink = findRssLink();
-        expect(rssLink.exists()).toBe(true);
-        expect(rssLink.attributes('href')).toBe(baseRssPath);
-
-        expect(wrapper.emitted('error')).toBeDefined();
-        expect(wrapper.emitted('error')[0]).toEqual([
-          'An error occurred updating the RSS link. Please refresh the page to try again.',
-        ]);
+          expect(wrapper.emitted('error')).toBeDefined();
+          expect(wrapper.emitted('error')[0]).toEqual([
+            'An error occurred updating the RSS link. Please refresh the page to try again.',
+          ]);
+        });
       });
     });
   });
 
   describe('WorkItemByEmail component', () => {
-    it('does not render when showWorkItemByEmailButton is false', () => {
-      wrapper = createComponent();
+    describe('when showWorkItemByEmailButton is false', () => {
+      beforeEach(() => {
+        wrapper = createComponent();
+      });
 
-      expect(findWorkItemByEmail().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findWorkItemByEmail().exists()).toBe(false);
+      });
     });
 
-    it('renders when showWorkItemByEmailButton is true, and has correct tracking attributes', () => {
-      wrapper = createComponent({}, { showWorkItemByEmailButton: true });
+    describe('when showWorkItemByEmailButton is true', () => {
+      beforeEach(() => {
+        wrapper = createComponent({}, { showWorkItemByEmailButton: true });
+      });
 
-      expect(findWorkItemByEmail().exists()).toBe(true);
-      expect(findWorkItemByEmail().attributes()).toMatchObject({
-        'data-track-action': 'click_email_work_item_project_work_items_empty_list_page',
-        'data-track-label': 'email_work_item_project_work_items_empty_list',
+      it('renders with correct tracking attributes', () => {
+        expect(findWorkItemByEmail().exists()).toBe(true);
+        expect(findWorkItemByEmail().attributes()).toMatchObject({
+          'data-track-action': 'click_email_work_item_project_work_items_empty_list_page',
+          'data-track-label': 'email_work_item_project_work_items_empty_list',
+        });
       });
     });
   });

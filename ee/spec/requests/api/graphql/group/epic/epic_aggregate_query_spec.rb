@@ -36,7 +36,7 @@ RSpec.describe 'Epic aggregates (count and weight)', feature_category: :portfoli
     stub_licensed_features(epics: true)
   end
 
-  context 'count and weight totals' do
+  context 'for count and weight totals' do
     subject { graphql_data.dig('group', 'epics', 'nodes') }
 
     let_it_be(:subgroup) { create(:group, :private, parent: group) }
@@ -194,6 +194,81 @@ RSpec.describe 'Epic aggregates (count and weight)', feature_category: :portfoli
 
       it_behaves_like 'having correct values for', 'hasChildrenWithinTimeframe'
       it_behaves_like 'efficient query'
+    end
+  end
+
+  describe 'aggregate types that skip granular token authorization' do
+    let_it_be(:private_group) { create(:group, :private) }
+    let_it_be(:user) { create(:user, developer_of: private_group) }
+    let_it_be(:private_epic) { create(:epic, group: private_group) }
+
+    let(:target_epic) { private_epic }
+    let(:boundary_object) { private_group }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    context 'when loading the descendant counts' do
+      let(:epic_aggregates_query) { 'nodes { descendantCounts { openedEpics openedIssues } }' }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_group, :read_epic] do
+        let(:skipped_data_path) { [:group, :epics, :nodes, 0, :descendant_counts] }
+      end
+    end
+
+    context 'when loading the descendant weights' do
+      let(:epic_aggregates_query) { 'nodes { descendantWeightSum { openedIssuesTotal closedIssuesTotal } }' }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_group, :read_epic] do
+        let(:skipped_data_path) { [:group, :epics, :nodes, 0, :descendant_weight_sum] }
+      end
+    end
+
+    context 'when loading the health status' do
+      let(:epic_aggregates_query) { 'nodes { healthStatus { issuesAtRisk issuesOnTrack } }' }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_group, :read_epic] do
+        let(:skipped_data_path) { [:group, :epics, :nodes, 0, :health_status] }
+      end
+    end
+
+    context 'when the relatives of the epic are in a group the token does not cover' do
+      let_it_be(:other_group) { create(:group, :private, developers: user) }
+      let_it_be(:other_project) { create(:project, :private, group: other_group) }
+      let_it_be(:other_parent) { create(:epic, group: other_group) }
+      let_it_be(:private_epic) { create(:epic, group: private_group, parent: other_parent) }
+      let_it_be(:other_child) { create(:epic, group: other_group, parent: private_epic) }
+      let_it_be(:other_issue) { create(:issue, project: other_project) }
+      let_it_be(:other_epic_issue) { create(:epic_issue, epic: private_epic, issue: other_issue) }
+
+      let(:epic_aggregates_query) do
+        <<~QUERY
+          nodes {
+            descendantCounts { openedEpics openedIssues }
+            parent { id descendantCounts { openedEpics } }
+            children { nodes { id descendantCounts { openedEpics } } }
+            issues { nodes { id } }
+          }
+        QUERY
+      end
+
+      let(:pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(private_group),
+          permissions: %w[read_group read_work_item])
+      end
+
+      it 'counts them and returns neither them nor their aggregates', :aggregate_failures do
+        request
+
+        expect(graphql_errors).to be_nil
+        expect(graphql_data_at(:group, :epics, :nodes, 0)).to eq(
+          'descendantCounts' => { 'openedEpics' => 1, 'openedIssues' => 1 },
+          'parent' => nil,
+          'children' => { 'nodes' => [] },
+          'issues' => { 'nodes' => [] }
+        )
+      end
     end
   end
 end

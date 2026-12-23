@@ -29,13 +29,16 @@ export default {
 
 <template>
   <div class="panel-header-inner-actions">
-    <slot></slot>
+    <slot />
 
     <div class="panel-header-inner-actions-portal-target js-panel-actions-portal-target"></div>
+    <div
+      class="panel-header-inner-actions-portal-target js-panel-actions-trailing-portal-target"
+    ></div>
 
     <div class="panel-header-controls">
       <template v-if="glSlots()['panel-controls']">
-        <slot name="panel-controls"></slot>
+        <slot name="panel-controls" />
       </template>
       <template v-else>
         <gl-button
@@ -54,6 +57,7 @@ export default {
           category="tertiary"
           icon="close"
           size="small"
+          data-testid="panel-close-button"
           :aria-label="$options.i18n.closePanelText"
           @click="$emit('close')"
         />

@@ -117,24 +117,28 @@ describe('Container protection repository rules project settings', () => {
     expect(findTable().exists()).toBe(true);
   });
 
-  it('hides table when no protection rules exist', async () => {
-    createComponent({
-      containerProtectionRepositoryRuleQueryResolver: jest.fn().mockResolvedValue(
-        containerProtectionRepositoryRuleQueryPayload({
-          nodes: [],
-          pageInfo: {
-            hasNextPage: false,
-            hasPreviousPage: false,
-            startCursor: null,
-            endCursor: null,
-          },
-        }),
-      ),
+  describe('when no protection rules exist', () => {
+    beforeEach(async () => {
+      createComponent({
+        containerProtectionRepositoryRuleQueryResolver: jest.fn().mockResolvedValue(
+          containerProtectionRepositoryRuleQueryPayload({
+            nodes: [],
+            pageInfo: {
+              hasNextPage: false,
+              hasPreviousPage: false,
+              startCursor: null,
+              endCursor: null,
+            },
+          }),
+        ),
+      });
+      await waitForPromises();
     });
-    await waitForPromises();
 
-    expect(wrapper.findComponent(GlTable).exists()).toBe(false);
-    expect(findEmptyText().exists()).toBe(true);
+    it('hides table', () => {
+      expect(wrapper.findComponent(GlTable).exists()).toBe(false);
+      expect(findEmptyText().exists()).toBe(true);
+    });
   });
 
   it('drawer is hidden', async () => {
@@ -200,17 +204,22 @@ describe('Container protection repository rules project settings', () => {
       );
     });
 
-    it('shows alert when graphql api query failed', async () => {
-      const graphqlErrorMessage = 'Error when requesting graphql api';
-      const containerProtectionRepositoryRuleQueryResolver = jest
-        .fn()
-        .mockRejectedValue(new Error(graphqlErrorMessage));
-      createComponent({ containerProtectionRepositoryRuleQueryResolver });
+    describe('when graphql api query failed', () => {
+      let graphqlErrorMessage;
 
-      await waitForPromises();
+      beforeEach(async () => {
+        graphqlErrorMessage = 'Error when requesting graphql api';
+        const containerProtectionRepositoryRuleQueryResolver = jest
+          .fn()
+          .mockRejectedValue(new Error(graphqlErrorMessage));
+        createComponent({ containerProtectionRepositoryRuleQueryResolver });
+        await waitForPromises();
+      });
 
-      expect(findAlert().isVisible()).toBe(true);
-      expect(findAlert().text()).toBe(graphqlErrorMessage);
+      it('shows alert', () => {
+        expect(findAlert().isVisible()).toBe(true);
+        expect(findAlert().text()).toBe(graphqlErrorMessage);
+      });
     });
 
     describe('table pagination', () => {
@@ -231,20 +240,6 @@ describe('Container protection repository rules project settings', () => {
       });
 
       it('calls initial graphql api query with pagination information', () => {
-        const containerProtectionRepositoryRuleQueryResolver = jest
-          .fn()
-          .mockResolvedValue(containerProtectionRepositoryRuleQueryPayload());
-        createComponent({ containerProtectionRepositoryRuleQueryResolver });
-
-        expect(containerProtectionRepositoryRuleQueryResolver).toHaveBeenCalledWith(
-          expect.objectContaining({
-            projectPath: defaultProvidedValues.projectPath,
-            first: 10,
-          }),
-        );
-      });
-
-      it('show alert when grapqhl fails', () => {
         const containerProtectionRepositoryRuleQueryResolver = jest
           .fn()
           .mockResolvedValue(containerProtectionRepositoryRuleQueryPayload());
@@ -459,14 +454,17 @@ describe('Container protection repository rules project settings', () => {
     describe('when modal button "primary" clicked', () => {
       const clickOnModalPrimaryBtn = () => findModal().vm.$emit('primary');
 
-      it('disables the button when graphql mutation is executed', async () => {
-        await createComponentAndClickButtonDeleteInTableRow();
+      describe('when graphql mutation is executed', () => {
+        beforeEach(async () => {
+          await createComponentAndClickButtonDeleteInTableRow();
+          await clickOnModalPrimaryBtn();
+        });
 
-        await clickOnModalPrimaryBtn();
+        it('disables the button', () => {
+          expect(findTableRowButtonDelete(0).attributes('aria-disabled')).toBe('true');
 
-        expect(findTableRowButtonDelete(0).attributes('disabled')).toBe('disabled');
-
-        expect(findTableRowButtonDelete(1).attributes('disabled')).toBeUndefined();
+          expect(findTableRowButtonDelete(1).attributes('aria-disabled')).toBeUndefined();
+        });
       });
 
       it('sends graphql mutation', async () => {

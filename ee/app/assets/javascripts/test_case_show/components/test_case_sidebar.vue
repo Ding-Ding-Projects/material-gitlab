@@ -21,8 +21,6 @@ export default {
     'testCaseId',
     'canEditTestCase',
     'canMoveTestCase',
-    'labelsFetchPath',
-    'labelsManagePath',
     'projectsFetchPath',
     'testCasesPath',
   ],
@@ -118,7 +116,7 @@ export default {
       variant="sidebar"
       :label-create-type="$options.NAMESPACE_PROJECT"
       :labels-filter-base-path="testCasesPath"
-      @toggleCollapse="handleLabelsCollapsedButtonClick"
+      @toggle-collapse="handleLabelsCollapsedButtonClick"
     >
       {{ __('None') }}
     </labels-select-widget>

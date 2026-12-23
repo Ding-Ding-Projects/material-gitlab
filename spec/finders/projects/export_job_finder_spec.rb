@@ -9,13 +9,13 @@ RSpec.describe Projects::ExportJobFinder do
   let(:project_export_job2) { create(:project_export_job, project: project, user: user) }
 
   describe '#execute' do
-    subject { described_class.new(project, user, params).execute }
+    subject(:execute) { described_class.new(project, user, params).execute }
 
     context 'when queried for a project' do
       let(:params) { {} }
 
       it 'scopes to the project' do
-        expect(subject).to contain_exactly(
+        expect(execute).to contain_exactly(
           project_export_job1, project_export_job2
         )
       end
@@ -25,7 +25,7 @@ RSpec.describe Projects::ExportJobFinder do
       let(:params) { { jid: project_export_job1.jid } }
 
       it 'filters records' do
-        expect(subject).to contain_exactly(project_export_job1)
+        expect(execute).to contain_exactly(project_export_job1)
       end
     end
 
@@ -37,7 +37,7 @@ RSpec.describe Projects::ExportJobFinder do
       end
 
       it 'filters records' do
-        expect(subject).to contain_exactly(project_export_job2)
+        expect(execute).to contain_exactly(project_export_job2)
       end
     end
 
@@ -45,7 +45,7 @@ RSpec.describe Projects::ExportJobFinder do
       let(:params) { { status: '1234ad' } }
 
       it 'raises exception' do
-        expect { subject }.to raise_error(described_class::InvalidExportJobStatusError, 'Invalid export job status')
+        expect { execute }.to raise_error(described_class::InvalidExportJobStatusError, 'Invalid export job status')
       end
     end
   end

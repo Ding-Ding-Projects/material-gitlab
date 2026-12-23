@@ -88,18 +88,16 @@ RSpec.describe RemoteDevelopment::WorkspaceVariablePolicy, feature_category: :wo
 
       it_behaves_like 'fixture sanity checks'
 
-      it { is_expected.to(allowed ? be_allowed(ability) : be_disallowed(ability)) }
+      it { allowed ? expect_allowed(ability) : expect_disallowed(ability) }
     end
   end
 
   # NOTE: Leaving this method here for future use. You can also set GITLAB_DEBUG_POLICIES=1. For more details, see:
   #       https://docs.gitlab.com/ee/development/permissions/custom_roles.html#refactoring-abilities
-  # This may be generalized in the future for use across all policy specs
   # Issue: https://gitlab.com/gitlab-org/gitlab/-/issues/463453
   #
   # @param user [User] the user making the request.
-  # @param workspace_variable [RemoteDevelopment::Enums::Workspace::WORKSPACE_VARIABLE_TYPES]
-  # the workspace variable that is the subject of the request.
+  # @param workspace_variable [RemoteDevelopment::WorkspaceVariable] the request subject.
   # @param policy_class [RemoteDevelopment::WorkspaceVariablePolicy] the policy class.
   # @param ability [Symbol] the ability needed by the user to allow the request.
   # @return [nil] This method does not return any value.

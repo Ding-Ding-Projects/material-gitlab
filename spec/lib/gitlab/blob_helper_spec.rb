@@ -5,10 +5,11 @@ require 'spec_helper'
 RSpec.describe Gitlab::BlobHelper, feature_category: :source_code_management do
   include FakeBlobHelpers
 
-  let(:project) { create(:project) }
+  let(:project) { build_stubbed(:project, organization: build_stubbed(:organization)) }
   let(:blob) { fake_blob(path: 'file.txt') }
   let(:bmp_blob) { fake_blob(path: 'file.bmp') }
   let(:webp_blob) { fake_blob(path: 'file.webp') }
+  let(:avif_blob) { fake_blob(path: 'file.avif') }
   let(:large_blob) { fake_blob(path: 'test.pdf', size: 2.megabytes, binary: true) }
 
   describe '#extname' do
@@ -81,6 +82,12 @@ RSpec.describe Gitlab::BlobHelper, feature_category: :source_code_management do
         expect(webp_blob.image?).to be_truthy
       end
     end
+
+    context 'with a .avif file' do
+      it 'returns true' do
+        expect(avif_blob.image?).to be_truthy
+      end
+    end
   end
 
   describe '#mime_type' do
@@ -119,17 +126,37 @@ RSpec.describe Gitlab::BlobHelper, feature_category: :source_code_management do
     it 'returns a regular expression' do
       expect(blob.encoded_newlines_re).to eq(/\r\n|\r|\n/)
     end
+
+    it 'memoizes the regular expression' do
+      first_call = blob.encoded_newlines_re
+
+      expect(blob.encoded_newlines_re).to be(first_call)
+    end
+
+    it 'returns a regular expression with the default newlines when the blob has no data' do
+      blob_without_data = fake_blob(path: 'file.txt', data: nil)
+
+      expect(blob_without_data.encoded_newlines_re).to eq(/\r\n|\r|\n/)
+    end
   end
 
   describe '#ruby_encoding' do
     it 'returns UTF-8' do
       expect(blob.ruby_encoding).to eq('UTF-8')
     end
+
+    it 'returns nil when there is no data' do
+      expect(fake_blob(path: 'file.txt', data: nil).ruby_encoding).to be_nil
+    end
   end
 
   describe '#encoding' do
     it 'returns UTF-8' do
-      expect(blob.ruby_encoding).to eq('UTF-8')
+      expect(blob.encoding).to eq('UTF-8')
+    end
+
+    it 'returns nil when there is no data' do
+      expect(fake_blob(path: 'file.txt', data: nil).encoding).to be_nil
     end
   end
 

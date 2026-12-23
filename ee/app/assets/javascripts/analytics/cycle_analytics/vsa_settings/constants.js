@@ -24,7 +24,7 @@ export const i18n = {
   TITLE_ADD_STAGE: s__('CreateValueStreamForm|New stage'),
   BTN_CANCEL: __('Cancel'),
   TEMPLATE_DEFAULT: s__('CreateValueStreamForm|Create from default template'),
-  TEMPLATE_BLANK: s__('CreateValueStreamForm|Create from no template'),
+  TEMPLATE_BLANK: s__('CreateValueStreamForm|Create without using a template'),
   ISSUE_STAGE_END: s__('CreateValueStreamForm|Issue stage end'),
   PLAN_STAGE_START: s__('CreateValueStreamForm|Plan stage start'),
   CODE_STAGE_START: s__('CreateValueStreamForm|Code stage start'),

@@ -20,14 +20,15 @@ describe('RefUntrackingConfirmation component', () => {
       createComponent();
     });
 
-    it.each([null, createTrackedRef()])(
-      'renders a "GlModal" with correct visibility when refToUntrack is set to "%s"',
-      (refToUntrack) => {
+    describe.each([null, createTrackedRef()])('with refToUntrack set to "%s"', (refToUntrack) => {
+      beforeEach(() => {
         createComponent({ refToUntrack });
+      });
 
+      it('renders a "GlModal" with correct visibility', () => {
         expect(findModal().props('visible')).toBe(refToUntrack !== null);
-      },
-    );
+      });
+    });
 
     it.each`
       refType   | expectedTitle
@@ -41,17 +42,25 @@ describe('RefUntrackingConfirmation component', () => {
   });
 
   describe('vulnerability warning', () => {
-    it('does not show the warning when vulnerabilitiesCount is 0', () => {
-      createComponent({ refToUntrack: createTrackedRef({ vulnerabilitiesCount: 0 }) });
+    describe('when vulnerabilitiesCount is 0', () => {
+      beforeEach(() => {
+        createComponent({ refToUntrack: createTrackedRef({ vulnerabilitiesCount: 0 }) });
+      });
 
-      expect(findVulnerabilityWarning().exists()).toBe(false);
+      it('does not show the warning', () => {
+        expect(findVulnerabilityWarning().exists()).toBe(false);
+      });
     });
 
-    it('shows the warning when vulnerabilitiesCount is greater than 0', () => {
-      createComponent({ refToUntrack: createTrackedRef({ vulnerabilitiesCount: 5 }) });
+    describe('when vulnerabilitiesCount is greater than 0', () => {
+      beforeEach(() => {
+        createComponent({ refToUntrack: createTrackedRef({ vulnerabilitiesCount: 5 }) });
+      });
 
-      expect(findVulnerabilityWarning().exists()).toBe(true);
-      expect(findVulnerabilityWarning().attributes('message')).toContain('%{count}');
+      it('shows the warning', () => {
+        expect(findVulnerabilityWarning().exists()).toBe(true);
+        expect(findVulnerabilityWarning().attributes('message')).toContain('%{count}');
+      });
     });
   });
 
@@ -60,24 +69,31 @@ describe('RefUntrackingConfirmation component', () => {
       createComponent();
     });
 
-    it('emits "confirm" event with correct payload when primary action is triggered', () => {
-      const refToUntrack = createTrackedRef({ id: 'gid://gitlab/TrackedRef/123' });
-      createComponent({ refToUntrack });
+    describe('when primary action is triggered', () => {
+      beforeEach(() => {
+        const refToUntrack = createTrackedRef({ id: 'gid://gitlab/TrackedRef/123' });
+        createComponent({ refToUntrack });
+        findModal().vm.$emit('primary');
+      });
 
-      findModal().vm.$emit('primary');
-
-      expect(wrapper.emitted('confirm')).toHaveLength(1);
-      expect(wrapper.emitted('confirm')[0]).toEqual([
-        {
-          refId: 'gid://gitlab/TrackedRef/123',
-        },
-      ]);
+      it('emits "confirm" event with correct payload', () => {
+        expect(wrapper.emitted('confirm')).toHaveLength(1);
+        expect(wrapper.emitted('confirm')[0]).toEqual([
+          {
+            refId: 'gid://gitlab/TrackedRef/123',
+          },
+        ]);
+      });
     });
 
-    it('emits "cancel" event when modal is hidden', () => {
-      findModal().vm.$emit('hidden');
+    describe('when modal is hidden', () => {
+      beforeEach(() => {
+        findModal().vm.$emit('hidden');
+      });
 
-      expect(wrapper.emitted('cancel')).toHaveLength(1);
+      it('emits "cancel" event', () => {
+        expect(wrapper.emitted('cancel')).toHaveLength(1);
+      });
     });
   });
 });

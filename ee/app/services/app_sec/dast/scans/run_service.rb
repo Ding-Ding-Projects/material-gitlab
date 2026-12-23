@@ -4,9 +4,7 @@ module AppSec
   module Dast
     module Scans
       class RunService < BaseService
-        def execute(
-          branch:, ci_configuration:, dast_profile: nil, dast_site_profile: nil,
-          dast_scanner_profile: nil, scan_execution_policy_context_block: nil)
+        def execute(branch:, ci_configuration:, dast_profile: nil, scan_execution_policy_context_block: nil)
           return ServiceResponse.error(message: 'Insufficient permissions') unless allowed?
 
           service = Ci::CreatePipelineService.new(project, current_user, ref: branch)

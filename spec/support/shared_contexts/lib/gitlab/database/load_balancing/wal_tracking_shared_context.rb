@@ -72,7 +72,7 @@ RSpec.shared_context 'when tracking WAL location reference' do
                  ::Gitlab::Database::LoadBalancing::LoadBalancer::NONE_CAUGHT_UP
                end
 
-      allow(lb).to receive(:select_up_to_date_host).with(current_location).and_return(result)
+      allow(lb).to receive(:select_up_to_date_host).with(current_location, all_hosts: false).and_return(result)
     end
   end
 end

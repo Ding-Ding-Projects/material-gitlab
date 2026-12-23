@@ -38,11 +38,13 @@ module ComplianceManagement
         return {} if framework_ids.blank?
 
         # framework_ids is already limited by the batch size in the worker (100)
-        # so this is safe from the RuboCop perspective
+        # so this is safe from the RuboCop perspective.
+        # Project IDs are sorted so batches stay stable across scheduler runs,
+        # letting job deduplication match them.
         where(framework_id: framework_ids)
           .pluck(:framework_id, :project_id) # rubocop:disable Database/AvoidUsingPluckWithoutLimit -- batch size controlled by caller
           .group_by(&:first)
-          .transform_values { |pairs| pairs.map(&:last) }
+          .transform_values { |pairs| pairs.map(&:last).sort }
       end
 
       private

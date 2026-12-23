@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: semantic-release를 사용하여 npm 패키지를 GitLab 패키지 레지스트리에 게시합니다
 ---
 
@@ -96,9 +96,7 @@ publish:
 1. **설정** > **액세스 토큰**을 선택합니다.
 1. 프로젝트에서 **새 토큰 추가**를 선택합니다.
 1. **토큰 이름** 상자에 토큰 이름을 입력합니다.
-   <!-- markdownlint-disable MD044 -->
 1. **범위 선택** 아래에서 **API** 확인란을 선택합니다.
-   <!-- markdownlint-enable MD044 -->
 1. **Create project access token**을 선택합니다.
 1. 토큰 값을 복사합니다.
 1. 왼쪽 사이드바에서 **설정** > **CI/CD**를 선택합니다.

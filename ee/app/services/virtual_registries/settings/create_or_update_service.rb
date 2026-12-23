@@ -33,7 +33,7 @@ module VirtualRegistries
       private
 
       def allowed?
-        Ability.allowed?(@current_user, :admin_virtual_registry, @group.virtual_registry_policy_subject)
+        Ability.allowed?(@current_user, :update_virtual_registry_setting, @group.virtual_registry_policy_subject)
       end
 
       def virtual_registries_setting_params

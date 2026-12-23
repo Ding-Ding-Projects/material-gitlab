@@ -66,9 +66,7 @@ module Sidebars
         end
 
         def pipelines_editor_menu_item
-          unless context.can_view_pipeline_editor
-            return ::Sidebars::NilMenuItem.new(item_id: :pipelines_editor)
-          end
+          return ::Sidebars::NilMenuItem.new(item_id: :pipelines_editor) unless context.can_view_pipeline_editor
 
           params = {
             branch_name: context.current_ref || context.project.default_branch
@@ -93,7 +91,7 @@ module Sidebars
             container_html_options: { class: 'shortcuts-builds' },
             active_routes: { controller: :jobs },
             item_id: :jobs,
-            description: _('Monitor individual build tasks and their results'),
+            description: _('Monitor build tasks and their results'),
             library_icon: 'job'
           )
         end

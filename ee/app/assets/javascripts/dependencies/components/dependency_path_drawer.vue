@@ -144,7 +144,7 @@ export default {
       this.selectedItem = this.dropdownItems.find((item) => item.value === value);
     },
     formatPath(paths) {
-      return paths.map((path) => `${path.name} @${path.version}`).join(' / ');
+      return paths.map(({ name, version }) => (version ? `${name} @${version}` : name)).join(' / ');
     },
     nextPage(item) {
       this.cursor = {
@@ -161,11 +161,6 @@ export default {
   },
   i18n: {
     drawerTitle: s__('Vulnerability|Dependency paths'),
-    componentTitle: s__('Vulnerability|Component'),
-    circularDependencyBadgeText: s__('Vulnerability|circular dependency'),
-    maxDepthWarning: s__(
-      'Vulnerability|Resolve the vulnerability in these dependencies to see additional paths. GitLab shows a maximum of 20 dependency paths per vulnerability.',
-    ),
   },
   getContentWrapperHeight,
   DRAWER_Z_INDEX,
@@ -186,13 +181,13 @@ export default {
     @close="$emit('close')"
   >
     <template #title>
-      <h4 data-testid="dependency-path-drawer-title" class="gl-my-0 gl-text-size-h2 gl-leading-24">
+      <h2 data-testid="dependency-path-drawer-title" class="gl-heading-scale-500 gl-my-0">
         {{ $options.i18n.drawerTitle }}
-      </h4>
+      </h2>
     </template>
     <template #header>
       <div class="gl-mt-3" data-testid="dependency-path-drawer-header">
-        <strong>{{ $options.i18n.componentTitle }}:</strong>
+        <strong>{{ __('Component') }}:</strong>
         <span>{{ component.name }}</span>
         <span>{{ component.version }}</span>
       </div>
@@ -221,7 +216,7 @@ export default {
           class="gl-border-b gl-py-5 first:!gl-pt-0"
         >
           <gl-badge v-if="dependencyPath.isCyclic" variant="warning" class="!gl-mb-3">{{
-            $options.i18n.circularDependencyBadgeText
+            s__('Vulnerability|circular dependency')
           }}</gl-badge>
           <gl-truncate-text
             :toggle-button-props="$options.truncateToggleButtonProps"

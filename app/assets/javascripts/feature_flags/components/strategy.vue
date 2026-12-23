@@ -9,7 +9,6 @@ import {
   GlTooltipDirective,
 } from '@gitlab/ui';
 import { isNumber } from 'lodash-es';
-import { s__, __ } from '~/locale';
 import HelpIcon from '~/vue_shared/components/help_icon/help_icon.vue';
 import {
   ALL_ENVIRONMENTS_NAME,
@@ -62,19 +61,6 @@ export default {
     },
   },
   emits: ['change', 'delete'],
-
-  i18n: {
-    allEnvironments: __('All environments'),
-    environmentsLabel: __('Environments'),
-    strategyTypeDescription: __('Select strategy activation method'),
-    strategyTypeLabel: s__('FeatureFlag|Type'),
-    environmentsSelectDescription: s__(
-      'FeatureFlag|Select the environment scope for this feature flag',
-    ),
-    considerFlexibleRollout: s__(
-      'FeatureFlags|Consider using the more flexible "Percent rollout" strategy instead.',
-    ),
-  },
 
   strategies: STRATEGY_SELECTIONS,
 
@@ -177,9 +163,9 @@ export default {
 <template>
   <div class="gl-border-b gl-mb-6 gl-flex gl-justify-between gl-gap-3 gl-pb-5">
     <div class="gl-flex gl-flex-col gl-gap-3">
-      <gl-form-group :label="$options.i18n.strategyTypeLabel" :label-for="strategyTypeId">
+      <gl-form-group :label="s__('FeatureFlag|Type')" :label-for="strategyTypeId">
         <template #description>
-          {{ $options.i18n.strategyTypeDescription }}
+          {{ __('Select strategy activation method') }}
           <gl-link
             :aria-label="s__('FeatureFlag|Feature flag strategy documentation')"
             :href="strategyTypeDocsPagePath"
@@ -197,7 +183,9 @@ export default {
       </gl-form-group>
 
       <gl-alert v-if="isPercentUserRollout" variant="tip" :dismissible="false">
-        {{ $options.i18n.considerFlexibleRollout }}
+        {{
+          s__('FeatureFlags|Consider using the more flexible "Percent rollout" strategy instead.')
+        }}
       </gl-alert>
 
       <div v-if="!isDefaultStrategy" data-testid="strategy">
@@ -210,7 +198,7 @@ export default {
 
       <div class="gl-flex gl-flex-col gl-gap-2">
         <label class="gl-mb-0 gl-block" :for="environmentsDropdownId">{{
-          $options.i18n.environmentsLabel
+          __('Environments')
         }}</label>
         <div class="gl-flex gl-flex-col">
           <div class="gl-flex gl-flex-col @md/panel:gl-flex-row @md/panel:gl-items-center">
@@ -221,7 +209,7 @@ export default {
               @add="addEnvironment"
             />
             <span v-if="appliesToAllEnvironments" class="gl-text-subtle">
-              {{ $options.i18n.allEnvironments }}
+              {{ __('All environments') }}
             </span>
             <div v-else class="gl-flex gl-flex-wrap gl-items-center gl-gap-2">
               <gl-token
@@ -238,7 +226,7 @@ export default {
 
       <div class="gl-flex gl-items-baseline gl-gap-2">
         <span class="gl-inline-block gl-py-3">
-          {{ $options.i18n.environmentsSelectDescription }}
+          {{ s__('FeatureFlag|Select the environment scope for this feature flag') }}
         </span>
         <gl-link
           :aria-label="s__('FeatureFlag|Feature flag environment documentation')"

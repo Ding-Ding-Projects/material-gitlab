@@ -494,13 +494,13 @@ RSpec.describe "Git HTTP requests (Geo)", :geo, feature_category: :geo_replicati
         context 'when gl_id is provided in JWT token' do
           context 'but is invalid' do
             where(:geo_gl_id) do
-              %w[
-                key-999
-                key-1
-                key-999
-                junk
-                junk-1
-                kkey-1
+              [
+                "key-#{non_existing_record_id}",
+                "user-#{non_existing_record_id}",
+                'username-does-not-exist',
+                'junk',
+                'junk-1',
+                'kkey-1'
               ]
             end
 
@@ -533,6 +533,26 @@ RSpec.describe "Git HTTP requests (Geo)", :geo, feature_category: :geo_replicati
 
             context 'and the user has push access' do
               let(:geo_gl_id) { "key-#{key.id}" }
+
+              it 'returns a 200' do
+                is_expected.to have_gitlab_http_status(:ok)
+                expect(json_response['GL_ID']).to match("user-#{user.id}")
+                expect(json_response['GL_REPOSITORY']).to match(Gitlab::GlRepository::PROJECT.identifier_for_container(project))
+              end
+            end
+
+            context 'and is in the username format used by SSH certificate authentication' do
+              let(:geo_gl_id) { "username-#{user.username}" }
+
+              it 'returns a 200' do
+                is_expected.to have_gitlab_http_status(:ok)
+                expect(json_response['GL_ID']).to match("user-#{user.id}")
+                expect(json_response['GL_REPOSITORY']).to match(Gitlab::GlRepository::PROJECT.identifier_for_container(project))
+              end
+            end
+
+            context 'and is in the user format' do
+              let(:geo_gl_id) { "user-#{user.id}" }
 
               it 'returns a 200' do
                 is_expected.to have_gitlab_http_status(:ok)
@@ -629,7 +649,7 @@ RSpec.describe "Git HTTP requests (Geo)", :geo, feature_category: :geo_replicati
       end
 
       context 'IP allowed settings' do
-        subject do
+        subject(:http_response) do
           make_request
           response
         end
@@ -638,7 +658,7 @@ RSpec.describe "Git HTTP requests (Geo)", :geo, feature_category: :geo_replicati
           stub_application_setting(geo_node_allowed_ips: '192.34.34.34')
 
           is_expected.to have_gitlab_http_status(:unauthorized)
-          expect(subject.parsed_body).to eq('Request from this IP is not allowed')
+          expect(http_response.parsed_body).to eq('Request from this IP is not allowed')
         end
 
         it 'returns success response' do

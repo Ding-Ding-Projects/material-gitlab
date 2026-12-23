@@ -9,7 +9,7 @@ module Types
       possible_types SecurityOrchestration::GroupSecurityPolicySourceType,
         SecurityOrchestration::ProjectSecurityPolicySourceType
 
-      def self.resolve_type(object, context)
+      def self.resolve_type(object, _context)
         if object[:namespace].present?
           SecurityOrchestration::GroupSecurityPolicySourceType
         else

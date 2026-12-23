@@ -8,7 +8,7 @@ import {
   JOB_STATUS_IDLE,
 } from '~/ci/runner/constants';
 
-describe('RunnerTypeBadge', () => {
+describe('RunnerJobStatusBadge', () => {
   let wrapper;
 
   const findBadge = () => wrapper.findComponent(GlBadge);

@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-RSpec.shared_examples 'issues move service' do |group|
+RSpec.shared_examples 'issues move service' do |_group|
   shared_examples 'updating timestamps' do
     it 'updates updated_at' do
       expect { described_class.new(parent, user, params).execute(issue) }

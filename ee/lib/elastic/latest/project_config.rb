@@ -30,7 +30,12 @@ module Elastic
         indexes :namespace_id, type: :long
 
         indexes :archived, type: :boolean
+        # Also folds in deletion scheduling, which archived does not: ProjectsFinder filters
+        # active on self_and_ancestors_active.
+        indexes :active, type: :boolean
         indexes :traversal_ids, type: :keyword
+        indexes :organization_id, type: :long
+        indexes :organization_traversal_ids, type: :keyword
         indexes :visibility_level, type: :integer
 
         indexes :last_activity_at, type: :date

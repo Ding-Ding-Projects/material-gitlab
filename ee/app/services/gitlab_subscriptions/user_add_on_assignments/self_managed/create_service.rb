@@ -17,7 +17,7 @@ module GitlabSubscriptions
         end
 
         def eligible_for_gitlab_duo_pro_seat?
-          user.eligible_for_self_managed_gitlab_duo_pro?
+          ::Ai::UserAuthorizer.for(user).eligible_for_self_managed_gitlab_duo_pro?
         end
         strong_memoize_attr :eligible_for_gitlab_duo_pro_seat?
 

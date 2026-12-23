@@ -56,7 +56,7 @@ module Resolvers
       end
     end
 
-    def projects_in_scope(args)
+    def projects_in_scope(_args)
       if @project_scope
         Project.id_in(@project_scope.id)
       elsif @group_scope

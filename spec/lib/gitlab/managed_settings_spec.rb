@@ -212,6 +212,38 @@ RSpec.describe Gitlab::ManagedSettings, feature_category: :settings do
         expect { described_class.apply! }.not_to raise_error
         expect(settings.reload.sidekiq_timezone_override).to eq('UTC')
       end
+
+      it 'logs the skip' do
+        expect(Gitlab::AppLogger).to receive(:info).with(hash_including(message: /Skipping managed settings/))
+
+        described_class.apply!
+      end
+    end
+
+    context 'when a managed column does not exist yet' do
+      before do
+        allow(::ApplicationSetting.database).to receive(:cached_column_exists?)
+          .with(:sidekiq_timezone_override).and_return(false)
+      end
+
+      it 'does not raise or change the settings' do
+        expect { described_class.apply! }.not_to raise_error
+        expect(settings.reload.sidekiq_timezone_override).to eq('UTC')
+      end
+    end
+
+    context 'when migrations are pending' do
+      before do
+        allow(Gitlab::ApplicationSettingFetcher).to receive(:needs_migration?).and_return(true)
+      end
+
+      it 'does not validate or change the settings' do
+        expect(described_class).not_to receive(:validate!)
+
+        described_class.apply!
+
+        expect(settings.reload.sidekiq_timezone_override).to eq('UTC')
+      end
     end
 
     context 'when a recognized column has an invalid value' do

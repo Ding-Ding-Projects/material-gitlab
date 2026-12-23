@@ -1,6 +1,8 @@
+import { defineAsyncComponent } from 'vue';
 import { GlFilteredSearchToken } from '@gitlab/ui';
 import { orderBy } from 'lodash-es';
 import Api from '~/api';
+import { getUsers } from '~/rest_api';
 import axios from '~/lib/utils/axios_utils';
 import { autocompleteAwardEmojisPath } from '~/lib/utils/path_helpers/autocomplete';
 import { __ } from '~/locale';
@@ -37,8 +39,9 @@ import MilestoneToken from '~/vue_shared/components/filtered_search_bar/tokens/m
 import { TOKEN_TITLE_EPIC } from 'ee/vue_shared/components/filtered_search_bar/constants';
 import EpicToken from 'ee/vue_shared/components/filtered_search_bar/tokens/epic_token.vue';
 
-const CustomFieldToken = () =>
-  import('ee/vue_shared/components/filtered_search_bar/tokens/custom_field_token.vue');
+const CustomFieldToken = defineAsyncComponent(
+  () => import('ee/vue_shared/components/filtered_search_bar/tokens/custom_field_token.vue'),
+);
 
 export default {
   inject: ['groupFullPath', 'groupMilestonesPath', 'hasCustomFieldsFeature'],
@@ -130,7 +133,7 @@ export default {
           token: UserToken,
           operators: OPERATORS_IS_NOT_OR,
           recentSuggestionsStorageKey: `${this.groupFullPath}-epics-recent-tokens-author_username`,
-          fetchUsers: Api.users.bind(Api),
+          fetchUsers: getUsers,
           defaultUsers: [],
           preloadedUsers,
         },
@@ -208,7 +211,7 @@ export default {
       if (supportsEpic) {
         tokens.push({
           type: TOKEN_TYPE_EPIC,
-          icon: 'epic',
+          icon: 'work-item-epic',
           title: TOKEN_TITLE_EPIC,
           unique: true,
           idProperty: 'iid',

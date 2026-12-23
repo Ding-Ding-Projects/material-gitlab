@@ -3,7 +3,6 @@ import { GlAlert, GlLink, GlSprintf } from '@gitlab/ui';
 import { sortBy } from 'lodash-es';
 import { localeDateFormat } from '~/lib/utils/datetime/locale_dateformat';
 import { helpPagePath } from '~/helpers/help_page_helper';
-import { s__ } from '~/locale';
 import deployFreezesQuery from '../graphql/queries/deploy_freezes.query.graphql';
 
 export default {
@@ -53,11 +52,6 @@ export default {
       return localeDateFormat.asDateTimeFull.format(this.nextDeployFreeze.endTime);
     },
   },
-  i18n: {
-    deployFreezeAlert: s__(
-      'Environments|A freeze period is in effect from %{startTime} to %{endTime}. Deployments might fail during this time. For more information, see the %{docsLinkStart}deploy freeze documentation%{docsLinkEnd}.',
-    ),
-  },
   deployFreezeDocsPath: helpPagePath('user/project/releases/_index', {
     anchor: 'prevent-unintentional-releases-by-setting-a-deploy-freeze',
   }),
@@ -65,7 +59,13 @@ export default {
 </script>
 <template>
   <gl-alert v-if="shouldShowDeployFreezeAlert" :dismissible="false" class="gl-mt-4">
-    <gl-sprintf :message="$options.i18n.deployFreezeAlert">
+    <gl-sprintf
+      :message="
+        s__(
+          'Environments|A freeze period is in effect from %{startTime} to %{endTime}. Deployments might fail during this time. For more information, see the %{docsLinkStart}deploy freeze documentation%{docsLinkEnd}.',
+        )
+      "
+    >
       <template #startTime
         ><span class="gl-font-bold">{{ deployFreezeStartTime }}</span></template
       >

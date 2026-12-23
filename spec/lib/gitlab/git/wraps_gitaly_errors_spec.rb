@@ -87,7 +87,7 @@ RSpec.describe Gitlab::Git::WrapsGitalyErrors, feature_category: :gitaly do
           end
 
           expect { call.call }.to raise_error do |wrapped_error|
-            expect(wrapped_error).to be_a(Gitlab::Git::ResourceExhaustedError)
+            expect(wrapped_error).to be_a(Gitlab::Git::ResponseTooLargeError)
             expect(wrapped_error.message).to eql(
               "The response from Gitaly is too large to load. " \
                 "Maybe, the repository or merge request contains too many commits. " \
@@ -102,6 +102,22 @@ RSpec.describe Gitlab::Git::WrapsGitalyErrors, feature_category: :gitaly do
 
     context 'when receiving GRPC::Core::StatusCodes::NOT_FOUND' do
       subject(:wrapped_gitaly_errors) { wrapper.wrapped_gitaly_errors { raise original_error } }
+
+      context 'with a ListCommitsError detail' do
+        let(:original_error) do
+          status = Google::Rpc::Status.new(
+            code: GRPC::Core::StatusCodes::NOT_FOUND,
+            message: 'commits not found',
+            details: [Google::Protobuf::Any.new(type_url: 'type.googleapis.com/gitaly.ListCommitsError')]
+          )
+
+          GRPC::NotFound.new(status.message, { 'grpc-status-details-bin' => Google::Rpc::Status.encode(status) })
+        end
+
+        it 'wraps in a Gitlab::Git::Repository::CommitNotFound' do
+          expect { wrapped_gitaly_errors }.to raise_error(Gitlab::Git::Repository::CommitNotFound)
+        end
+      end
 
       context 'with Gitaly::FindCommitsError' do
         let(:original_error) do
@@ -178,6 +194,31 @@ RSpec.describe Gitlab::Git::WrapsGitalyErrors, feature_category: :gitaly do
       it "wraps in a Gitlab::Git::Repository::NoRepository" do
         expect { wrapper.wrapped_gitaly_errors { raise original_error } }.to raise_error do |wrapped_error|
           expect(wrapped_error).to be_a(Gitlab::Git::Repository::NoRepository)
+        end
+      end
+    end
+  end
+
+  context 'when wrap GRPC::FailedPrecondition' do
+    context 'with Gitaly::RefExistsError dangling reference detail' do
+      let(:original_error) do
+        new_detailed_error(
+          GRPC::Core::StatusCodes::FAILED_PRECONDITION,
+          'dangling reference',
+          Gitaly::RefExistsError.new(
+            unresolvable_reference: Gitaly::ReferenceUnresolvableError.new(
+              reference_name: "refs/keep-around/deadbeef", oid: "deadbeef"
+            )
+          )
+        )
+      end
+
+      it "wraps in a Gitlab::Git::ReferenceUnresolvableError", :aggregate_failures do
+        expect { wrapper.wrapped_gitaly_errors { raise original_error } }.to raise_error do |wrapped_error|
+          expect(wrapped_error).to be_a(Gitlab::Git::ReferenceUnresolvableError)
+          expect(wrapped_error).to be_a(Gitlab::Git::CommandError)
+          expect(wrapped_error.name).to eql("refs/keep-around/deadbeef")
+          expect(wrapped_error.oid).to eql("deadbeef")
         end
       end
     end

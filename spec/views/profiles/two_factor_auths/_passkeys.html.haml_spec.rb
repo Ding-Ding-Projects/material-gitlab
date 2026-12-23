@@ -22,12 +22,12 @@ RSpec.describe 'profiles/two_factor_auths/_passkeys.html.haml', feature_category
       end
 
       it 'does not show the add passkey button' do
-        expect(rendered).not_to have_link(s_('ProfilesAuthentication|Add passkey'))
+        expect(rendered).to have_no_link(s_('ProfilesAuthentication|Add passkey'))
       end
 
       it 'shows a notice' do
         expect(rendered).to have_text('Passkey sign-in has been restricted for your account.')
-        expect(rendered).not_to have_text(
+        expect(rendered).to have_no_text(
           'Register your passkeys as a WebAuthn device to continue using them for two-factor authentication.'
         )
       end

@@ -11,7 +11,7 @@ module Groups
 
     override :find_repository_storage_move
     def find_repository_storage_move(repository_storage_move_id)
-      ::Groups::RepositoryStorageMove.find(repository_storage_move_id)
+      ::Groups::RepositoryStorageMove.find_by_id(repository_storage_move_id)
     end
 
     override :update_repository_storage

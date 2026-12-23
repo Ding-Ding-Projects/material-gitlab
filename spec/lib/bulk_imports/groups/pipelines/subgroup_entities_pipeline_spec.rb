@@ -17,7 +17,7 @@ RSpec.describe BulkImports::Groups::Pipelines::SubgroupEntitiesPipeline, feature
     })
   end
 
-  subject { described_class.new(context) }
+  subject(:pipeline) { described_class.new(context) }
 
   describe '#run', :clean_gitlab_redis_shared_state do
     before do
@@ -25,11 +25,11 @@ RSpec.describe BulkImports::Groups::Pipelines::SubgroupEntitiesPipeline, feature
         allow(extractor).to receive(:extract).and_return(extracted_data)
       end
 
-      allow(subject).to receive(:set_source_objects_counter)
+      allow(pipeline).to receive(:set_source_objects_counter)
     end
 
     it 'creates entities for the subgroups' do
-      expect { subject.run }.to change { BulkImports::Entity.count }.by(1)
+      expect { pipeline.run }.to change { BulkImports::Entity.count }.by(1)
 
       subgroup_entity = BulkImports::Entity.last
 
@@ -40,8 +40,8 @@ RSpec.describe BulkImports::Groups::Pipelines::SubgroupEntitiesPipeline, feature
     end
 
     it 'does not create duplicate entities on rerun' do
-      expect { subject.run }.to change { BulkImports::Entity.count }.by(1)
-      expect { subject.run }.not_to change { BulkImports::Entity.count }
+      expect { pipeline.run }.to change { BulkImports::Entity.count }.by(1)
+      expect { pipeline.run }.not_to change { BulkImports::Entity.count }
     end
   end
 
@@ -57,7 +57,7 @@ RSpec.describe BulkImports::Groups::Pipelines::SubgroupEntitiesPipeline, feature
         destination_namespace: parent_entity.group.full_path,
         parent_id: parent_entity.id
       }
-      expect { subject.load(context, data) }.to change { BulkImports::Entity.count }.by(1)
+      expect { pipeline.load(context, data) }.to change { BulkImports::Entity.count }.by(1)
       subgroup_entity = BulkImports::Entity.last
 
       expect(subgroup_entity.source_full_path).to eq 'parent/subgroup'

@@ -12,7 +12,7 @@ module ToggleAwardEmoji
     if service[:status] == :success
       render json: { ok: true }
     else
-      render json: { ok: false }
+      render json: { ok: false, message: service[:message] }, status: :unprocessable_entity
     end
   end
 

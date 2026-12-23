@@ -1,4 +1,4 @@
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR } from '~/lib/utils/http_status';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR } from '@gitlab/frontend-utils';
 import { tableSortOrder } from 'ee/analytics/productivity_analytics/constants';
 import * as types from 'ee/analytics/productivity_analytics/store/modules/table/mutation_types';
 import mutations from 'ee/analytics/productivity_analytics/store/modules/table/mutations';
@@ -67,20 +67,28 @@ describe('Productivity analytics table mutations', () => {
   });
 
   describe(types.TOGGLE_SORT_ORDER, () => {
-    it('sets sortOrder "asc" when currently "desc"', () => {
-      state.sortOrder = tableSortOrder.desc.value;
+    describe('when currently "desc"', () => {
+      beforeEach(() => {
+        state.sortOrder = tableSortOrder.desc.value;
 
-      mutations[types.TOGGLE_SORT_ORDER](state);
+        mutations[types.TOGGLE_SORT_ORDER](state);
+      });
 
-      expect(state.sortOrder).toBe(tableSortOrder.asc.value);
+      it('sets sortOrder "asc"', () => {
+        expect(state.sortOrder).toBe(tableSortOrder.asc.value);
+      });
     });
 
-    it('sets sortOrder "desc" when currently "asc"', () => {
-      state.sortOrder = tableSortOrder.asc.value;
+    describe('when currently "asc"', () => {
+      beforeEach(() => {
+        state.sortOrder = tableSortOrder.asc.value;
 
-      mutations[types.TOGGLE_SORT_ORDER](state);
+        mutations[types.TOGGLE_SORT_ORDER](state);
+      });
 
-      expect(state.sortOrder).toBe(tableSortOrder.desc.value);
+      it('sets sortOrder "desc"', () => {
+        expect(state.sortOrder).toBe(tableSortOrder.desc.value);
+      });
     });
   });
 

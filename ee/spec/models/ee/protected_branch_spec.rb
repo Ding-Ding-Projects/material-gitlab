@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe ProtectedBranch, feature_category: :source_code_management do
   subject(:protected_branch) { create(:protected_branch) }
 
-  let(:project) { subject.project }
+  let(:project) { protected_branch.project }
   let(:user) { create(:user) }
 
   it_behaves_like 'protected ref with ee access levels for', :merge
@@ -18,7 +18,7 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
     it { is_expected.to have_many(:required_code_owners_sections).class_name('ProtectedBranch::RequiredCodeOwnersSection') }
     it { is_expected.to have_and_belong_to_many(:approval_project_rules) }
 
-    it do
+    it 'has and belongs to many external status checks' do
       is_expected
         .to have_and_belong_to_many(:external_status_checks)
         .class_name('::MergeRequests::ExternalStatusCheck')
@@ -35,7 +35,6 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
 
     before do
       stub_licensed_features(custom_roles: true)
-      stub_feature_flags(custom_roles_for_protected_branches: true)
       create(:protected_branch_push_access_level, protected_branch: protected_branch, member_role: member_role)
       create(:protected_branch_merge_access_level, protected_branch: protected_branch, member_role: member_role)
       create(:protected_branch_unprotect_access_level, protected_branch: protected_branch, member_role: member_role)
@@ -68,7 +67,7 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
 
     human_association_name = access_level_class.to_s.underscore.humanize.sub('Protected branch/', '')
 
-    context "while checking uniqueness of a role-based #{human_association_name}" do
+    context "when checking uniqueness of a role-based #{human_association_name}" do
       it "allows a single #{human_association_name} for a role (per protected branch)" do
         first_protected_branch = create(:protected_branch, default_access_level: false)
         second_protected_branch = create(:protected_branch, default_access_level: false)
@@ -106,7 +105,7 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
       end
     end
 
-    context "while checking uniqueness of a user-based #{human_association_name}" do
+    context "when checking uniqueness of a user-based #{human_association_name}" do
       it "allows a single #{human_association_name} for a user (per protected branch)" do
         first_protected_branch = create(:protected_branch, default_access_level: false)
         second_protected_branch = create(:protected_branch, default_access_level: false)
@@ -136,7 +135,7 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
       end
     end
 
-    context "while checking uniqueness of a group-based #{human_association_name}" do
+    context "when checking uniqueness of a group-based #{human_association_name}" do
       let(:group) { create(:group) }
 
       it "allows a single #{human_association_name} for a group (per protected branch)" do
@@ -199,6 +198,55 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
         )
       end
     end
+
+    context 'when branch name changes to another exact name and a squash option exists' do
+      let!(:squash_option) { create(:branch_rule_squash_option, project: project, protected_branch: protected_branch) }
+
+      before do
+        protected_branch.name = 'other-branch'
+      end
+
+      it 'is valid' do
+        expect(protected_branch.name_changed?).to be(true)
+        expect(protected_branch).to be_valid
+      end
+    end
+
+    context 'when a squash option is built on a wildcard branch' do
+      where(:wildcard_name) do
+        [['*'], ['release/*'], ['*-stable']]
+      end
+
+      with_them do
+        let(:protected_branch) { create(:protected_branch, name: wildcard_name) }
+
+        before do
+          protected_branch.build_squash_option(project: protected_branch.project)
+        end
+
+        it 'is invalid with error on base' do
+          expect(protected_branch).to be_invalid
+          expect(protected_branch.errors.full_messages).to include(
+            'Squash option cannot be used with wildcard branch rules. Use an exact branch name.'
+          )
+        end
+      end
+    end
+
+    context 'when the name is unchanged and the squash option is already persisted' do
+      before do
+        create(:branch_rule_squash_option, project: project, protected_branch: protected_branch)
+        # Bypass validations to simulate legacy data, proving the validator is skipped.
+        protected_branch.update_column(:name, '*')
+        protected_branch.reload
+        protected_branch.code_owner_approval_required = true
+      end
+
+      it 'does not re-run the wildcard validation on unrelated updates' do
+        expect(protected_branch.name_changed?).to be(false)
+        expect(protected_branch).to be_valid
+      end
+    end
   end
 
   describe "#code_owner_approval_required" do
@@ -235,51 +283,51 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
 
     context 'without unprotect_access_levels' do
       it "doesn't add any additional restriction" do
-        expect(subject.can_unprotect?(user)).to be true
+        expect(protected_branch.can_unprotect?(user)).to be true
       end
     end
 
     context 'with access level set to MAINTAINER' do
       before do
-        subject.unprotect_access_levels.create!(access_level: Gitlab::Access::MAINTAINER)
+        protected_branch.unprotect_access_levels.create!(access_level: Gitlab::Access::MAINTAINER)
       end
 
       it 'prevents access to users' do
-        expect(subject.can_unprotect?(user)).to be(false)
+        expect(protected_branch.can_unprotect?(user)).to be(false)
       end
 
       it 'grants access to maintainers' do
-        expect(subject.can_unprotect?(maintainer)).to be(true)
+        expect(protected_branch.can_unprotect?(maintainer)).to be(true)
       end
 
       it 'prevents access to admins' do
-        expect(subject.can_unprotect?(admin)).to be(false)
+        expect(protected_branch.can_unprotect?(admin)).to be(false)
       end
     end
 
     context 'with access level set to ADMIN' do
       before do
-        subject.unprotect_access_levels.create!(access_level: Gitlab::Access::ADMIN)
+        protected_branch.unprotect_access_levels.create!(access_level: Gitlab::Access::ADMIN)
       end
 
       it 'prevents access to maintainers' do
-        expect(subject.can_unprotect?(maintainer)).to be(false)
+        expect(protected_branch.can_unprotect?(maintainer)).to be(false)
       end
 
       it 'grants access to admins' do
-        expect(subject.can_unprotect?(admin)).to be(true)
+        expect(protected_branch.can_unprotect?(admin)).to be(true)
       end
     end
 
-    context 'multiple access levels' do
+    context 'with multiple access levels' do
       before do
         project.add_developer(user)
-        subject.unprotect_access_levels.create!(user: maintainer)
-        subject.unprotect_access_levels.create!(user: user)
+        protected_branch.unprotect_access_levels.create!(user: maintainer)
+        protected_branch.unprotect_access_levels.create!(user: user)
       end
 
       it 'grants access if any grant access' do
-        expect(subject.can_unprotect?(user)).to be true
+        expect(protected_branch.can_unprotect?(user)).to be true
       end
     end
   end
@@ -290,10 +338,11 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
     let(:branch_name) { "BRANCH_NAME" }
 
     before do
+      stub_licensed_features(group_protected_branches: true)
       allow(project).to receive(:code_owner_approval_required_available?).and_return(true)
     end
 
-    subject { described_class.branch_requires_code_owner_approval?(project, branch_name) }
+    subject(:requires_approval) { described_class.branch_requires_code_owner_approval?(project, branch_name) }
 
     context 'when there are no match branches' do
       it { is_expected.to be(false) }
@@ -321,37 +370,32 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
         before do
           params = object.is_a?(Project) ? { project: object } : { project: nil, group: object }
 
-          create(:protected_branch, name: branch_name, code_owner_approval_required: code_owner_approval_required, **params)
+          create(
+            :protected_branch,
+            name: branch_name,
+            code_owner_approval_required: code_owner_approval_required,
+            **params
+          )
         end
 
         it { is_expected.to eq(result) }
       end
     end
 
-    context 'when there are matched branches - quarantined examples',
-      quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/470328' do
-      using RSpec::Parameterized::TableSyntax
-
-      where(:object, :code_owner_approval_required, :result) do
-        ref(:group) | true | true
+    context 'when a group-level branch requires code owner approval and group protected branches are unlicensed' do
+      before do
+        stub_licensed_features(group_protected_branches: false)
+        create(:protected_branch, name: branch_name, code_owner_approval_required: true, project: nil, group: group)
       end
 
-      with_them do
-        before do
-          params = object.is_a?(Project) ? { project: object } : { project: nil, group: object }
-
-          create(:protected_branch, name: branch_name, code_owner_approval_required: code_owner_approval_required, **params)
-        end
-
-        it { is_expected.to eq(result) }
-      end
+      it { is_expected.to be(false) }
     end
   end
 
   describe '#inherited?' do
     context 'when the `namespace_id` is nil' do
       before do
-        subject.assign_attributes(namespace_id: nil)
+        protected_branch.assign_attributes(namespace_id: nil)
       end
 
       it { is_expected.not_to be_inherited }
@@ -359,7 +403,7 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
 
     context 'when the `namespace_id` is present' do
       before do
-        subject.assign_attributes(namespace_id: 123)
+        protected_branch.assign_attributes(namespace_id: 123)
       end
 
       it { is_expected.to be_inherited }
@@ -382,7 +426,7 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
         it { is_expected.to be_falsey }
 
         it 'does not load group without a reason' do
-          expect { subject }.not_to exceed_query_limit(0)
+          expect { supports_unprotection_restrictions }.not_to exceed_query_limit(0)
         end
       end
 
@@ -404,11 +448,44 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
     end
   end
 
+  describe '.allow_force_push?' do
+    using RSpec::Parameterized::TableSyntax
+
+    let_it_be(:group, freeze: false) { create(:group) }
+    let_it_be(:project, freeze: false) { create(:project, group: group) }
+
+    where(:group_level_value, :project_level_value, :result) do
+      true    | false    | true
+      false   | true     | true
+      true    | nil      | true
+      false   | nil      | false
+      nil     | nil      | false
+    end
+
+    with_them do
+      before do
+        stub_licensed_features(group_protected_branches: true)
+
+        unless group_level_value.nil?
+          create(:protected_branch, allow_force_push: group_level_value, name: "foo", project: nil, group: group)
+        end
+
+        unless project_level_value.nil?
+          create(:protected_branch, allow_force_push: project_level_value, name: "foo", project: project)
+        end
+      end
+
+      it "returns result" do
+        expect(described_class.allow_force_push?(project, "foo")).to eq(result)
+      end
+    end
+  end
+
   describe '#allow_force_push' do
     context 'when is not protected from push by security policy' do
       context 'when the `allow_force_push` is true' do
         before do
-          subject.assign_attributes(allow_force_push: true)
+          protected_branch.assign_attributes(allow_force_push: true)
         end
 
         it { is_expected.to be_allow_force_push }
@@ -416,7 +493,7 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
 
       context 'when the `allow_force_push` is false' do
         before do
-          subject.assign_attributes(allow_force_push: false)
+          protected_branch.assign_attributes(allow_force_push: false)
         end
 
         it { is_expected.not_to be_allow_force_push }
@@ -425,7 +502,7 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
 
     context 'when is protected from push by security policy and the `allow_force_push` is true' do
       before do
-        subject.assign_attributes(allow_force_push: true)
+        protected_branch.assign_attributes(allow_force_push: true)
         allow_next_instance_of(::Security::SecurityOrchestrationPolicies::ProtectedBranchesPushService) do |service|
           allow(service).to receive(:execute).and_return([protected_branch.name])
         end
@@ -448,7 +525,7 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
           let_it_be_with_reload(:group) { create(:group) }
 
           before do
-            subject.assign_attributes(group: group)
+            protected_branch.assign_attributes(group: group)
           end
 
           it { is_expected.to be_allow_force_push }
@@ -563,9 +640,13 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
     end
 
     context 'with project-level protected branch' do
-      let_it_be_with_reload(:project) { create(:project, :small_repo) }
+      let_it_be_with_reload(:root_group) { create(:group) }
+      let_it_be_with_reload(:project) { create(:project, :small_repo, group: root_group) }
       let_it_be_with_refind(:protected_branch) { create(:protected_branch, project: project) }
-      let_it_be_with_refind(:policy_configuration) { create(:security_orchestration_policy_configuration, project: project) }
+      let_it_be_with_refind(:policy_configuration) do
+        create(:security_orchestration_policy_configuration, project: project)
+      end
+
       let(:branch_name) { protected_branch.name }
 
       context 'without blocking approval policy' do
@@ -579,10 +660,21 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
 
         context 'without feature available' do
           before do
-            stub_licensed_features(security_orchestration_policies: false)
+            stub_licensed_features(security_orchestration_policies: false, dependency_firewall: false)
           end
 
           it { is_expected.to be(false) }
+        end
+
+        context 'when the dependency firewall is enforced without the security_orchestration_policies licence' do
+          include_context 'with dependency firewall enforced without security_orchestration_policies licence'
+
+          it { is_expected.to be(true) }
+
+          it 'is false in all cases as expected' do
+            expect(protected_branch.modification_blocked_by_policy?).to be(false)
+            expect(protected_branch.warn_modification_blocked_by_policy?).to be(false)
+          end
         end
 
         context 'with mismatching name' do
@@ -638,10 +730,17 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
 
         context 'when check service returns empty without ignore_warn_mode but returns branch with ignore_warn_mode' do
           before do
-            allow_next_instance_of(::Security::SecurityOrchestrationPolicies::ProtectedBranchesDeletionCheckService) do |service|
+            allow_next_instance_of(
+              ::Security::SecurityOrchestrationPolicies::ProtectedBranchesDeletionCheckService
+            ) do |service|
               allow(service).to receive(:execute).and_return([])
             end
-            allow_next_instance_of(::Security::SecurityOrchestrationPolicies::ProtectedBranchesDeletionCheckService, project: project, current_user: nil, ignore_warn_mode: true) do |service|
+            allow_next_instance_of(
+              ::Security::SecurityOrchestrationPolicies::ProtectedBranchesDeletionCheckService,
+              project: project,
+              current_user: nil,
+              ignore_warn_mode: true
+            ) do |service|
               allow(service).to receive(:execute).and_return([protected_branch])
             end
           end
@@ -651,7 +750,9 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
 
         context 'when check service returns empty regardless of ignore_warn_mode' do
           before do
-            allow_next_instance_of(::Security::SecurityOrchestrationPolicies::ProtectedBranchesDeletionCheckService) do |service|
+            allow_next_instance_of(
+              ::Security::SecurityOrchestrationPolicies::ProtectedBranchesDeletionCheckService
+            ) do |service|
               allow(service).to receive(:execute).and_return([])
             end
           end
@@ -680,10 +781,17 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
       context 'with feature available' do
         context 'when check returns false without ignore_warn_mode but returns true with ignore_warn_mode' do
           before do
-            allow_next_instance_of(::Security::SecurityOrchestrationPolicies::GroupProtectedBranchesDeletionCheckService) do |service|
+            allow_next_instance_of(
+              ::Security::SecurityOrchestrationPolicies::GroupProtectedBranchesDeletionCheckService
+            ) do |service|
               allow(service).to receive(:execute).and_return(false)
             end
-            allow_next_instance_of(::Security::SecurityOrchestrationPolicies::GroupProtectedBranchesDeletionCheckService, group: group, current_user: nil, ignore_warn_mode: true) do |service|
+            allow_next_instance_of(
+              ::Security::SecurityOrchestrationPolicies::GroupProtectedBranchesDeletionCheckService,
+              group: group,
+              current_user: nil,
+              ignore_warn_mode: true
+            ) do |service|
               allow(service).to receive(:execute).and_return(true)
             end
           end
@@ -693,7 +801,9 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
 
         context 'when check service returns false regardless of ignore_warn_mode' do
           before do
-            allow_next_instance_of(::Security::SecurityOrchestrationPolicies::GroupProtectedBranchesDeletionCheckService) do |service|
+            allow_next_instance_of(
+              ::Security::SecurityOrchestrationPolicies::GroupProtectedBranchesDeletionCheckService
+            ) do |service|
               allow(service).to receive(:execute).and_return(false)
             end
           end
@@ -718,10 +828,31 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
 
     context 'without feature available' do
       before do
-        stub_licensed_features(security_orchestration_policies: false)
+        stub_licensed_features(security_orchestration_policies: false, dependency_firewall: false)
       end
 
       it { is_expected.to be(false) }
+    end
+
+    context 'when the dependency firewall is enforced without the security_orchestration_policies licence' do
+      let(:root_group) { group }
+
+      include_context 'with dependency firewall enforced without security_orchestration_policies licence'
+
+      before do
+        allow_next_instance_of(::Security::SecurityOrchestrationPolicies::ProtectedBranchesPushService) do |service|
+          allow(service).to receive(:execute).and_return([])
+        end
+        allow_next_instance_of(
+          ::Security::SecurityOrchestrationPolicies::ProtectedBranchesPushService,
+          project: project,
+          ignore_warn_mode: true
+        ) do |service|
+          allow(service).to receive(:execute).and_return([branch_name])
+        end
+      end
+
+      it { is_expected.to be(true) }
     end
 
     context 'with feature available' do
@@ -734,7 +865,11 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
           allow_next_instance_of(::Security::SecurityOrchestrationPolicies::ProtectedBranchesPushService) do |service|
             allow(service).to receive(:execute).and_return([])
           end
-          allow_next_instance_of(::Security::SecurityOrchestrationPolicies::ProtectedBranchesPushService, project: project, ignore_warn_mode: true) do |service|
+          allow_next_instance_of(
+            ::Security::SecurityOrchestrationPolicies::ProtectedBranchesPushService,
+            project: project,
+            ignore_warn_mode: true
+          ) do |service|
             allow(service).to receive(:execute).and_return([branch_name])
           end
         end
@@ -764,9 +899,36 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
     context 'with group-level protected branch' do
       let_it_be(:protected_branch) { create(:protected_branch, :group_level, group: group) }
 
+      before do
+        stub_licensed_features(security_orchestration_policies: true)
+      end
+
       it 'returns false (group-level branches are not project-level)' do
         expect(result).to be(false)
       end
+
+      it 'returns false without consulting the push service' do
+        expect(::Security::SecurityOrchestrationPolicies::ProtectedBranchesPushService).not_to receive(:new)
+
+        expect(result).to be(false)
+      end
+    end
+  end
+
+  context 'when the entity is neither a project nor a group' do
+    let(:unsupported_entity) { build_stubbed(:user) }
+
+    before do
+      allow(protected_branch).to receive(:entity).and_return(unsupported_entity)
+      allow(::Security::PolicyAvailability).to receive(:any_available?).with(unsupported_entity).and_return(true)
+    end
+
+    it 'does not consult any policy service and reports no blocking' do
+      expect(::Security::SecurityOrchestrationPolicies::ProtectedBranchesDeletionCheckService).not_to receive(:new)
+      expect(::Security::SecurityOrchestrationPolicies::GroupProtectedBranchesDeletionCheckService).not_to receive(:new)
+
+      expect(protected_branch.modification_blocked_by_policy?).to be_falsey
+      expect(protected_branch.warn_modification_blocked_by_policy?).to be_falsey
     end
   end
 
@@ -778,7 +940,9 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
     let_it_be(:policy_project) { create(:project, namespace: group) }
     let_it_be(:current_user) { create(:user) }
 
-    subject { described_class.protected_ref_accessible_to?(anything, current_user, project: policy_project, action: :push) }
+    subject(:accessible) do
+      described_class.protected_ref_accessible_to?(anything, current_user, project: policy_project, action: :push)
+    end
 
     context 'when project is a security policy project and empty' do
       before_all do
@@ -795,7 +959,11 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
 
       context 'when target is a project' do
         before_all do
-          create(:security_orchestration_policy_configuration, security_policy_management_project: policy_project, project: project)
+          create(
+            :security_orchestration_policy_configuration,
+            security_policy_management_project: policy_project,
+            project: project
+          )
         end
 
         where(:role, :expected) do
@@ -816,25 +984,34 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
           let_it_be(:other_project) { create(:project, namespace: group) }
 
           before_all do
-            create(:security_orchestration_policy_configuration, security_policy_management_project: policy_project, project: other_project)
+            create(
+              :security_orchestration_policy_configuration,
+              security_policy_management_project: policy_project,
+              project: other_project
+            )
           end
 
           it 'returns false when user don\'t have permissions to either target projects' do
-            expect(subject).to be(false)
+            expect(accessible).to be(false)
           end
 
           it 'returns true when user have access to one of the target project' do
             project.add_developer(current_user)
             other_project.add_owner(current_user)
 
-            expect(subject).to be(true)
+            expect(accessible).to be(true)
           end
         end
       end
 
       context 'when target is a group' do
         before_all do
-          create(:security_orchestration_policy_configuration, :namespace, security_policy_management_project: policy_project, namespace: group)
+          create(
+            :security_orchestration_policy_configuration,
+            :namespace,
+            security_policy_management_project: policy_project,
+            namespace: group
+          )
         end
 
         where(:role, :expected) do

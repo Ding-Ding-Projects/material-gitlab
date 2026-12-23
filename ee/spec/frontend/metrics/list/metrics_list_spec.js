@@ -18,7 +18,7 @@ import { mockMetricsListResponse } from '../mock_data';
 
 jest.mock('~/alert');
 
-describe('MetricsComponent', () => {
+describe('MetricsList', () => {
   let wrapper;
   let observabilityClientMock;
 
@@ -33,7 +33,7 @@ describe('MetricsComponent', () => {
 
   const findUrlSync = () => wrapper.findComponent(UrlSync);
   const setFilters = async (filters) => {
-    findFilteredSearchBar().vm.$emit('onFilter', filterObjToFilterToken(filters));
+    findFilteredSearchBar().vm.$emit('on-filter', filterObjToFilterToken(filters));
     await waitForPromises();
   };
 
@@ -191,11 +191,13 @@ describe('MetricsComponent', () => {
         });
       });
 
-      it('hides the loading indicator when done', () => {
-        expect(findLoadingIcon().exists()).toBe(false);
-        expect(findFilteredSearchBar().exists()).toBe(true);
-        expect(findInfiniteScrolling().exists()).toBe(true);
-        expect(findMetricsTable().exists()).toBe(true);
+      describe('when done', () => {
+        it('hides the loading indicator', () => {
+          expect(findLoadingIcon().exists()).toBe(false);
+          expect(findFilteredSearchBar().exists()).toBe(true);
+          expect(findInfiniteScrolling().exists()).toBe(true);
+          expect(findMetricsTable().exists()).toBe(true);
+        });
       });
 
       it('updates the query on search submit', () => {

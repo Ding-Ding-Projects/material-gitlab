@@ -6,6 +6,7 @@ import {
 import {
   mergeRequestApprovalSettingsMappers,
   mapApprovalRuleRequest,
+  mapApprovalSettingsResponse,
   excludeDuplicatesInResponse,
 } from 'ee/approvals/mappers';
 import {
@@ -52,6 +53,61 @@ describe('approvals mappers', () => {
       });
       it(`it returns ${expectedReportType} report_type for ${ruleName}`, () => {
         expect(mapApprovalRuleRequest({ name: ruleName }).report_type).toBe(expectedReportType);
+      });
+    });
+  });
+
+  describe('mapApprovalSettingsResponse', () => {
+    describe.each([undefined, false, true])('with filter set to %s', (filter) => {
+      it('maps each approval rule', () => {
+        const response = [
+          { id: 1, approvals_required: 2, source_rule: null },
+          { id: 2, approvals_required: 3, source_rule: { id: 4 } },
+        ];
+
+        expect(mapApprovalSettingsResponse(response, filter)).toStrictEqual({
+          rules: [
+            {
+              id: 1,
+              approvalsRequired: 2,
+              sourceRule: null,
+              hasSource: false,
+              minApprovalsRequired: 0,
+            },
+            {
+              id: 2,
+              approvalsRequired: 3,
+              sourceRule: { id: 4 },
+              hasSource: true,
+              minApprovalsRequired: 0,
+            },
+          ],
+          fallbackApprovalsRequired: undefined,
+        });
+      });
+
+      it('adds a default rule only for an empty response without a filter', () => {
+        expect(mapApprovalSettingsResponse([], filter)).toStrictEqual({
+          rules: filter
+            ? []
+            : [
+                {
+                  id: null,
+                  name: '',
+                  approvalsRequired: 0,
+                  minApprovalsRequired: 0,
+                  approvers: [],
+                  containsHiddenGroups: false,
+                  users: [],
+                  groups: [],
+                  ruleType: 'any_approver',
+                  protectedBranches: [],
+                  appliesToAllProtectedBranches: false,
+                  overridden: false,
+                },
+              ],
+          fallbackApprovalsRequired: undefined,
+        });
       });
     });
   });

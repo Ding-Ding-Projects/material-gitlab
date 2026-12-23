@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Deployments::ApprovalSummary do
+RSpec.describe Deployments::ApprovalSummary, feature_category: :continuous_delivery do
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, :repository, group: group) }
   let_it_be(:group_user_1) { create(:user, developer_of: group) }
@@ -115,6 +115,24 @@ RSpec.describe Deployments::ApprovalSummary do
 
       it { is_expected.to eq(4) }
     end
+
+    context 'when another deployment shares the environment instance and its rules' do
+      include_context 'with one rule has been approved'
+
+      let(:other_deployment) do
+        create(:deployment, project: project, environment: environment).tap do |other|
+          other.environment = deployment.environment
+        end
+      end
+
+      it 'does not read the other deployment approvals' do
+        other_summary = described_class.new(deployment: other_deployment)
+
+        expect(approval_summary.total_pending_approval_count).to eq(3)
+        expect(other_summary.total_pending_approval_count).to eq(4)
+        expect(approval_summary.total_pending_approval_count).to eq(3)
+      end
+    end
   end
 
   describe '#status' do
@@ -163,7 +181,7 @@ RSpec.describe Deployments::ApprovalSummary do
     let(:role_type_rule) { subject.find(&:role?) }
 
     shared_examples 'contains the required approval counts per type' do
-      it do
+      it 'requires two group approvals and one each for the user and role rules' do
         expect(group_type_rule.required_approvals).to eq(2)
         expect(user_type_rule.required_approvals).to eq(1)
         expect(role_type_rule.required_approvals).to eq(1)
@@ -187,7 +205,7 @@ RSpec.describe Deployments::ApprovalSummary do
 
       it 'correctly renders the approval summary' do
         expect(group_type_rule.approvals_for_summary.map(&:user)).to contain_exactly(group_user_1, group_user_2)
-        expect(role_type_rule.approvals_for_summary.map(&:user)).to be_empty
+        expect(user_type_rule.approvals_for_summary.map(&:user)).to be_empty
         expect(role_type_rule.approvals_for_summary.map(&:user)).to be_empty
       end
     end

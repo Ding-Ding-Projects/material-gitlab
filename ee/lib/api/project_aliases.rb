@@ -27,6 +27,7 @@ module API
       desc 'List all project aliases' do
         detail 'Lists all project aliases for the instance.'
         success code: 200, model: ::API::Entities::ProjectAlias
+        is_array true
         failure [
           { code: 403, message: 'Forbidden' },
           { code: 404, message: 'Not found' }
@@ -36,7 +37,9 @@ module API
       params do
         use :pagination
       end
-      route_setting :authorization, permissions: :read_project_alias, boundary_type: :instance
+      route_setting :tier, :premium
+      route_setting :authorization, permissions: :read_project_alias, boundary_type: :instance,
+        assignable_when: [:admin]
       get do
         present paginate(ProjectAlias.all), with: ::API::Entities::ProjectAlias
       end
@@ -51,9 +54,11 @@ module API
         tags %w[project_alias]
       end
       params do
-        requires :name, type: String, desc: 'The alias of the project'
+        requires :name, type: String, desc: 'Name of the alias. Must be unique.'
       end
-      route_setting :authorization, permissions: :read_project_alias, boundary_type: :instance
+      route_setting :tier, :premium
+      route_setting :authorization, permissions: :read_project_alias, boundary_type: :instance,
+        assignable_when: [:admin]
       get ':name' do
         present project_alias, with: ::API::Entities::ProjectAlias
       end
@@ -71,14 +76,16 @@ module API
       params do
         requires :project_id,
           type: String,
-          desc: 'The ID or URL-encoded path of the project',
+          desc: 'ID or URL-encoded path of the project.',
           documentation: { example: 'gitlab-org/gitlab' }
         requires :name,
           type: String,
-          desc: 'The alias of the project',
+          desc: 'Name of the alias. Must be unique.',
           documentation: { example: 'gitlab' }
       end
-      route_setting :authorization, permissions: :create_project_alias, boundary_type: :instance
+      route_setting :tier, :premium
+      route_setting :authorization, permissions: :create_project_alias, boundary_type: :instance,
+        assignable_when: [:admin]
       post do
         project_alias = project.project_aliases.create(name: params[:name])
 
@@ -99,9 +106,11 @@ module API
         tags %w[project_alias]
       end
       params do
-        requires :name, type: String, desc: 'The alias of the project'
+        requires :name, type: String, desc: 'Name of the alias. Must be unique.'
       end
-      route_setting :authorization, permissions: :delete_project_alias, boundary_type: :instance
+      route_setting :tier, :premium
+      route_setting :authorization, permissions: :delete_project_alias, boundary_type: :instance,
+        assignable_when: [:admin]
       delete ':name' do
         project_alias.destroy
 

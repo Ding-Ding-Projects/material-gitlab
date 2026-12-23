@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Google CloudインテグレーションAPI
 ---
 
@@ -43,7 +43,7 @@ title: Google CloudインテグレーションAPI
 GET /projects/:id/google_cloud/setup/wlif.sh
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性                                         | 型             | 必須 | 説明                                                                                                      |
 |---------------------------------------------------|------------------|----------|------------------------------------------------------------------------------------------------------------------|
@@ -81,7 +81,7 @@ GET /projects/:id/google_cloud/setup/integrations.sh
 - [Artifact Registry Reader](https://cloud.google.com/artifact-registry/docs/access-control#roles)ロールは、レポーターロール以上のメンバーに付与されます
 - [Artifact Registry Writer](https://cloud.google.com/artifact-registry/docs/access-control#roles)ロールは、デベロッパーロール以上のメンバーに付与されます
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性                                   | 型    | 必須 | 説明                                                                 |
 |---------------------------------------------|---------|----------|-----------------------------------------------------------------------------|
@@ -113,7 +113,7 @@ GET /projects/:id/google_cloud/setup/runner_deployment_project.sh
 
 このスクリプトは、指定されたGoogle Cloudプロジェクトで準備設定手順を実行します。具体的には、必要なサービスを有効にし、`GRITProvisioner`ロールと`grit-provisioner`サービスアカウントを作成します。
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性                 | 型    | 必須 | 説明                            |
 |---------------------------|---------|----------|----------------------------------------|
